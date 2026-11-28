@@ -51,6 +51,19 @@ void Shaker::excite(std::vector<Mode>& v, int from, int n, float J) {
   for (int k = from; k < from + n; ++k) v[k].re += J * (0.5f + 0.5f * ur());
 }
 
+// The tambourine's head struck at `place` (0 the rim, 1 the centre): the
+// centre sounds its lowest mode, toward the rim the higher ones; `slap` the
+// skin's click to the body. PJ_TAMB_HEAD its level.
+void Shaker::exciteHead(float J, double place, float slap) {
+  static const float kHead = float(knob("PJ_TAMB_HEAD", 10.0));
+  J *= kHead;
+  for (int k = 0; k < headBody_; ++k) {
+    const float w = k == 0 ? float(0.3 + 0.7 * place) : float(1 - 0.5 * place);
+    head_[k].re += J * w * (0.7f + 0.6f * ur());
+  }
+  for (int k = headBody_; k < int(head_.size()); ++k) head_[k].re += J * slap * (0.5f + ur()) * (ur() < 0.5f ? -1 : 1);
+}
+
 // A jingle disc (a bell) struck at a random place on its rim: each of its
 // modes (two, three, four nodal diameters: its first three) driven by its
 // shape there, |cos m phi|: every collision a different mix of the same ring
@@ -151,8 +164,16 @@ Shaker::Shaker(double fs, Type type, uint32_t seed) : type_(type), fs_(fs), dt_(
       // The head (calf or plastic, glued on, the holding hand damping it): its
       // first two modes, heard as the pop of a fist in the centre or the thigh
       // against it (a 10-inch frame drum's (0,1), (1,1); research/tambourine.md 3.4).
+      // Its body: a 10-inch membrane's first modes, (0,1) (1,1) (2,1) (0,2)
+      // (3,1) at 1, 1.59, 2.14, 2.30, 2.65 times the lowest; and the skin's
+      // slap, brief modes at 1-3 kHz (a hard, small striker's click on it).
       addMode(head_, 230, 0.07, 1.0);
-      addMode(head_, 480, 0.045, 0.5);
+      addMode(head_, 366, 0.05, 0.7);
+      addMode(head_, 492, 0.045, 0.55);
+      addMode(head_, 529, 0.04, 0.45);
+      addMode(head_, 610, 0.035, 0.35);
+      headBody_ = int(head_.size());
+      for (double hz : {1100.0, 1420.0, 1830.0, 2350.0, 2950.0}) addMode(head_, hz * (0.97 + 0.06 * ur()), 0.010, 0.5);
       hLpA_ = float(1 - std::exp(-2 * kPi * 4000 * dt_));
       static const double kLow = knob("PJ_TAMB_LOW", 0.3), kHigh = knob("PJ_TAMB_HIGH", 0.6);
       hardHz_ = float(knob("PJ_TAMB_HARDHZ", 9000));
@@ -412,7 +433,8 @@ void Shaker::tambStroke(const TambGesture& g) {
   heightT_ = g.height;
   const double v = g.speed, psi = 2 * M_PI * ur();
   const double frac = std::clamp(0.25 + 0.75 * v / 1.2, 0.25, 1.0);
-  float headJ = 0, frameJ = 0;
+  float headJ = 0, frameJ = 0, slap = 0.3f;
+  double place = 0.5;
   switch (g.drive) {
     case TambGesture::kAgainst: {
       // The frame stops on the other hand, the thigh or the knee: every pair
@@ -421,6 +443,8 @@ void Shaker::tambStroke(const TambGesture& g) {
       throwRattlers(1.15 * v, 1.0, 0.2 * ur(), psi, 0.0015, false, eK);
       frameJ = float(0.025 * v);
       headJ = float((leg ? 0.06 : 0.02) * v);
+      place = leg ? 0.7 : 0.3;
+      slap = leg ? 0.1f : 0.3f;
       break;
     }
     case TambGesture::kAir:
@@ -441,7 +465,11 @@ void Shaker::tambStroke(const TambGesture& g) {
       static const float kH[] = {0.004f, 0.012f, 0.03f, 0.04f, 0.02f, 0.05f, 0.05f};
       float k = kK[g.striker], hj = kH[g.striker];
       if (g.striker == TambGesture::kFingertips) k *= 0.75f + 0.15f * float(std::clamp(g.fingers, 1, 3));
-      const double place = std::clamp(g.place + 0.08 * (ur() - 0.5), 0.0, 1.0);
+      place = std::clamp(g.place + 0.08 * (ur() - 0.5), 0.0, 1.0);
+      // The skin's slap: the small hard striker's (fingertips, fingers), the
+      // fist's and the palm's hardly (soft, broad); a harder stroke the more.
+      static const float kS[] = {1.0f, 0.7f, 0.25f, 0.4f, 0.3f, 0.15f, 0.15f};
+      slap = kS[g.striker] * float(std::clamp(0.5 + 0.5 * v, 0.3, 1.3));
       throwRattlers(k * v, g.striker == TambGesture::kFingertips ? frac * (0.5 + 0.5 * place) : frac,
                     0.15 + 0.8 * (1 - place), psi, 0.003, false, eK);
       headJ = float(hj * v * (0.3 + 0.7 * place));
@@ -452,10 +480,7 @@ void Shaker::tambStroke(const TambGesture& g) {
       break;
   }
   if (frameJ > 0 && !frame_.empty()) excite(frame_, 0, int(frame_.size()), frameJ);
-  if (headJ > 0 && !head_.empty()) {
-    static const double kHead = knob("PJ_TAMB_HEAD", 1.0);
-    excite(head_, 0, int(head_.size()), float(headJ * kHead));
-  }
+  if (headJ > 0 && !head_.empty()) exciteHead(headJ, place, slap);
 }
 
 // The hand stops the jingles: the instrument laid flat, the palm on the head.
@@ -502,7 +527,7 @@ void Shaker::stepRoll() {
   if (roll_.thumb) {
     const double rate = 35 + 35 * std::clamp(s / 1.0, 0.0, 1.0);
     throwRattlers(0.45 * s * (0.6 + 0.8 * ur()), 0.3, 0.7, 2 * M_PI * ur(), 0.001, false, 1.0);
-    if (!head_.empty()) excite(head_, 0, int(head_.size()), float(0.003 * s));
+    if (!head_.empty()) exciteHead(float(0.003 * s), 0.1, 0.8f);
     roll_.next = tNow_ + (0.6 + 0.8 * ur()) / rate;
   } else {
     const double rate = 9 + 5 * ur();

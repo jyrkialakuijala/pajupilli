@@ -3360,7 +3360,8 @@ then and about that hard, and the player chooses what. A gesture is what makes t
 (a hit against the other hand's heel, the thigh or the knee, the frame stopped; a turn in the
 air, down or up; a quick twist of the wrist, the pairs thrown round the ring; a stroke on the
 head with the fingertips, fingers, fist or palm, at the rim (the nearest pairs, no head) or in
-the centre (the head's pop, all the pairs); a shake roll; a thumb roll along the head; a choke),
+the centre (the head's pop: five membrane modes from 230 Hz, and a skin slap at 1–3 kHz from
+the small strikers; `PJ_TAMB_HEAD`, default 10, its level; all the pairs); a shake roll; a thumb roll along the head; a choke),
 where it is held (high: brighter, louder; low against the thigh: darker), its tilt (flat: the
 discs lie on each other, short and dry; upright: they hang free and ring), its strength, the
 lift (the small jingle as the motion begins, `PJ_TAMB_LEAD` 0.10 s before the stroke in a song)
@@ -3370,8 +3371,7 @@ within 0.11 s of the last is a turn in the air (down, up in turn), a key held pa
 (0.4 s live) a roll until released (a thumb roll to velocity 50, else shaken). In a song the
 player plans before it starts, from the meter, the band and the director's verdicts, and prints
 what it read: the file's velocities taken as intent where they vary, otherwise the band's
-loudness and the meter; a transcription's stray notes skipped (one on a strong beat with the
-band playing out kept soft), and its notes that keep sounding with a shaker's (30 % or more)
+loudness and the meter; a transcription's stray notes kept, soft (the fingertips at the rim), and its notes that keep sounding with a shaker's (30 % or more)
 left to the shaker; a run of fast notes a roll; a groove's beats and ands down strokes, the
 in-between up strokes, weaker, and the backbeat with the snare a stopped hit against the hand on
 one of 2 and 4 (the one with less of the tune around it; both where the band plays out); the

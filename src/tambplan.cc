@@ -117,7 +117,7 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
   const bool gridded = onGrid >= 0.7 * n;
   const bool transcribed = !intent && !gridded;
 
-  int nSkipIso = 0, nDouble = 0, nShakerLike = 0, nShakerSoft = 0, nThin = 0, nShakeRoll = 0, nThumbRoll = 0, nDown = 0, nUp = 0,
+  int nStray = 0, nDouble = 0, nShakerLike = 0, nShakerSoft = 0, nThin = 0, nShakeRoll = 0, nThumbRoll = 0, nDown = 0, nUp = 0,
       nBack = 0, nHead = 0, nLeg = 0, nTwist = 0, nChoke = 0, nLeadIn = 0;
   if (plan <= 0) {
     for (TambPlanned& p : out) {  // (the old single stroke at the file's velocity)
@@ -146,8 +146,10 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
   std::vector<double> tt;
   for (int j = 0; j < n; ++j) tt.push_back(out[j].t);
 
-  // A transcription's stray notes: alone within two bars either side, a misheard sound, skipped
-  // (on a strong beat with the band playing out: a soft stroke, it may be real).
+  // A transcription's stray notes: alone within two bars either side, perhaps a misheard sound,
+  // perhaps real: kept, but as a player unsure of them would, soft and small (the fingertips
+  // at the rim); a little more on a strong beat with the band playing out.
+  std::vector<double> strayV(n, 0);
   for (int j = 0; j < n; ++j) {
     if (!transcribed || !live(j)) continue;
     const double b = beatLen(out[j].t);
@@ -155,12 +157,8 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
     if (around < 4) {
       const double q = beatAt(out[j].t);
       const bool strong = std::fabs(q - std::round(q)) < 0.12;
-      if (strong && bandVel(out[j].t) >= 60 && !dir.jazz) {
-        out[j].velocity = 45;
-      } else {
-        out[j].skip = true;
-        ++nSkipIso;
-      }
+      strayV[j] = strong && bandVel(out[j].t) >= 60 && !dir.jazz ? 45 : 30;
+      ++nStray;
     }
   }
 
@@ -229,6 +227,7 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
     g.speed = g.speed2 = 1;
     // How hard: the file's where it means something; else the band's loudness and the meter.
     double v = intent ? p.velocity : std::clamp(band - 12, 35.0, 100.0);
+    if (strayV[j] > 0) v = std::min(v, strayV[j]);
     if (dir.jazz) v -= 10;
     if (dir.amped) v += 6;
     if (shakerHere) { v *= 0.6; ++nShakerSoft; }
@@ -349,11 +348,11 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
     int kept = 0;
     for (int j = 0; j < n; ++j) kept += live(j);
     std::snprintf(buf, sizeof buf,
-                  "  (the tambourine: %d notes, read as %s%s; played %d: skipped %d stray, %d doubled, %d in between left to the hats (or jazz's ride); "
+                  "  (the tambourine: %d notes, read as %s%s; played %d: %d stray kept soft; skipped %d doubled, %d in between left to the hats (or jazz's ride); "
                   "%d left to the shaker (heard twice), %d softer with its note; rolls %d shaken, %d with the thumb; in the groove %d down, %d up, %d backbeats "
                   "against the hand; strokes on the head %d, against the leg %d, twists %d; choked %d; lead-in shakes added %d)",
                   n, intent ? "its velocities meant" : transcribed ? "a transcription (flat, off the grid)" : "flat velocities on the grid",
-                  dir.classical ? ", the concert tambourine" : dir.jazz ? ", jazz" : dir.amped ? ", rock or funk" : "", kept, nSkipIso, nDouble, nThin,
+                  dir.classical ? ", the concert tambourine" : dir.jazz ? ", jazz" : dir.amped ? ", rock or funk" : "", kept, nStray, nDouble, nThin,
                   nShakerLike, nShakerSoft, nShakeRoll, nThumbRoll, nDown, nUp, nBack, nHead, nLeg, nTwist, nChoke, nLeadIn);
     *summary = buf;
   }

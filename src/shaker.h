@@ -153,7 +153,9 @@ class Shaker {
   float gTrim_ = 1;  // (played by gestures: their level to the single stroke's, PJ_TAMB_GTRIM dB)
   float hAt_ = 0.5f, hHi_ = 1, hAll_ = 1, hLpA_ = 0;  // (the shelf's gains at height hAt_; its low-pass)
   int choke_ = 0;                    // samples left of the hand pressing the jingles still
-  std::vector<Mode> head_;           // the head (struck, or the thigh against it): two damped modes
+  std::vector<Mode> head_;           // the head (struck, or the thigh against it): its body's modes, then the slap's
+  int headBody_ = 0;
+  void exciteHead(float J, double place, float slap);
   float stepRattlers();
   float stepScraper();
 

@@ -412,8 +412,9 @@ These are all **[design]** rules drawn from the sources in §10. Each says what 
 - **The one hand-made file is different:** `Spain3.mid` has real velocities (10–100) and most notes
   a 16th before the beat.
 - **[design] What the player does with written notes:**
-  - **Isolated notes** (fewer than about 4 in 8 bars): played only if they land on a strong beat
-    with the band loud; else skipped, or turned to a soft single stroke.
+  - **Isolated notes** (fewer than about 4 in 8 bars): kept, as a soft stroke with the
+    fingertips at the rim (velocity 30; 45 on a strong beat with the band loud). The owner,
+    2026-11-28: "I am unsure what to do with stray notes, perhaps keep them" (they were skipped).
   - **Runs:** quantized in feel to the hats' grid, given the accent shape of §4 (velocity-100 runs
     otherwise sound like a machine), and the lift added.
   - **Notes coinciding with a cabasa or maraca note within 20 ms in a transcription:** a weak
@@ -549,7 +550,12 @@ These are all **[design]** rules drawn from the sources in §10. Each says what 
   - **Tilt:** gravity along the pins (9.81 × (0.15 + 0.85 cos(tilt·90°))), and the bounce
     × (0.75 + 0.5 tilt).
   - **Height:** a shelf above 4 kHz (−5 … +1.5 dB) and a level (−3 … +2 dB), gliding over 20 ms.
-  - **The head:** two damped modes, 230 and 480 Hz.
+  - **The head:** five membrane modes, 230 Hz × 1, 1.59, 2.14, 2.30, 2.65 (the centre sounds the
+    lowest, toward the rim the higher ones), and a skin slap of brief modes at 1.1–3 kHz (strong
+    for fingertips and fingers, weak for the fist and palm). `PJ_TAMB_HEAD` sets its level, 10×
+    the first version's (2026-11-28): below 1.5 kHz the head strokes went from −40 dB to about
+    −21 dB of the jingles' energy.
+    The owner, on Spain3 with base, new (×10) and new2 (×20): "tambourine sounds good". ×10 stays.
   - **A small timed queue** for the lift, the stroke after the lead, the choke and the rolls.
   - `Shaker::ur()` now draws from `Rng` (`src/rng.h`). This changes every shaker's random draws,
     not their statistics.
@@ -578,12 +584,15 @@ These are all **[design]** rules drawn from the sources in §10. Each says what 
   - moving a transcription's notes in time;
   - the band's note lengths (staccato or legato), which `DrumPlanNote` does not carry;
   - the riq's thumb on one pair.
+- **The owner, 2026-11-28,** on the base (old single stroke) and new (gestures and the plan)
+  renders: "new seems better". The plan stays the default (`PJ_TAMB_PLAN=1`).
 
 ## 9. Open questions for the owner
 
 - Should written notes be filtered (§7) by default, or only when the file looks like a
   transcription (flat velocity 100, off grid)?
-- Headed (orchestral) or headless (pop) as the default? Or chosen by the director's style?
+- ~~Headed (orchestral) or headless (pop) as the default?~~ **Decided, the owner, 2026-11-28:** "I like
+  headed tambourine". Headed in every style; no headless variant.
 - How far should the player go in *adding* notes? The owner's principle (§1.1) lets the musician
   decide what is appropriate, so adding is allowed. How bold should it be? Proposed: only lead-ins
   and the choke or ring of a last note, never a new groove where the file has none.

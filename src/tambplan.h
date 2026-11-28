@@ -10,8 +10,8 @@
 //
 //   - Velocities, where they say something (several levels, apart): the intent.
 //     Flat (a transcription's 100): the band's loudness and the meter decide.
-//   - A transcription (flat, off the file's grid): an isolated note is likely
-//     misheard (skipped, or soft on a strong beat); one with a shaker's note
+//   - A transcription (flat, off the file's grid): an isolated note may be
+//     misheard: kept, soft, the fingertips at the rim; one with a shaker's note
 //     is likely the shaker's (softer).
 //   - In a groove: the down strokes on the beats and the ands, the up strokes
 //     between, weaker; the backbeat with the snare a stopped hit against the
