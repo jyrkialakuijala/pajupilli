@@ -530,6 +530,17 @@ spring); a solid-state chorus combo and the rotary speaker as further choices; t
 "boxiness" cut and the chorus / phaser / spring reverb of the mix (the engineer's, not the
 instrument's).
 
+Forced from the command line (2026-11-28, the owner's ask): -inst electric-piano-1:leslie,
+-reinstrument grand-piano=electric-piano-1:leslie (preamp, suitcase, di, combo, leslie;
+src/keysout.h); PJ_TINEPIANO_OUT over it. The FM piano (electric-piano-2) has the same di, combo
+and leslie: its line out direct (its default, unchanged), into the clean combo (its DI 30 %), or
+into the same two Leslies (src/rotary.h LesliePair, shared with the tine piano). Its line is ~6x
+the harp's at a fortissimo chord (peaks 4.1 against 0.66), so it drives the amps that much less:
+the Leslies x1.3 (the tine's 8), the combo x0.32 (the tine's 2), a fortissimo chord into the same
+knees. Levels matched to its DI over a chord, a line and a bass chord: combo -0.4 dB, Leslies
++0.8 dB. On a held chord (close mics) the FM piano's horn modulates at 0.5 Hz slow, 7.7 Hz with
+the mod wheel up.
+
 ## 9. Sources
 
 - [Sh11] G. Shear, *The Electromagnetically Sustained Rhodes Piano*, MS thesis, UC Santa Barbara

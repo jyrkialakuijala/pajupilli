@@ -10,6 +10,11 @@ namespace pajupilli {
 
 bool fmPiano(const Instrument& inst) { return std::strcmp(inst.name, "electric-piano-2") == 0; }
 
+int& fmPianoOut() {
+  static int out = -1;
+  return out;
+}
+
 namespace {
 
 // The factory bank ROM1A (yamahablackboxes.com, rom1a.syx, its checksum good), voice 11
@@ -192,11 +197,45 @@ void FmSynthModel::Env::keyDown(bool d) {
 
 // --- The model.
 
-FmSynthModel::FmSynthModel(const Instrument& inst) : Tube(inst) { (void)kSinInit; }
+FmSynthModel::FmSynthModel(const Instrument& inst) : Tube(inst) {
+  (void)kSinInit;
+  out_ = std::clamp(int(knob("PJ_FMPIANO_OUT", fmPianoOut() >= 0 ? fmPianoOut() : 2)), 2, 4);
+  if (out_ == 3) {
+    // The line out (low impedance, flat) into the clean combo, its DI 30 % under it, lined up with
+    // the mic (as the tine piano's); the line's level x PJ_FMPIANO_AMPIN in volts: a fortissimo
+    // chord near the combo's stages' knees.
+    GuitarAmp::Preset p = GuitarAmp::cleanCombo();
+    p.name = "fm-combo";
+    p.blend = knob("PJ_FMPIANO_BLEND", 0.3);
+    p.diAlign = true;
+    p.hpOut = 10;
+    amp_.reset(new GuitarAmp(inst.fs, p));
+    amp_->connect({1e-3, 600, 10e-12, 1e6}, 100e-12);
+    drive_ = knob("PJ_FMPIANO_AMPIN", 0.32);
+    trim_ = std::pow(10.0, knob("PJ_FMPIANO_COMBO_DB", -0.4) / 20) / drive_;
+  } else if (out_ == 4) {
+    // The Leslies fed the line x PJ_FMPIANO_LESIN (a fortissimo chord into the amps' knees, as the
+    // tine piano's), the two together as loud as one (0.54).
+    les_.setup(inst.fs);
+    drive_ = 0.54 * knob("PJ_FMPIANO_LESIN", 1.3);
+    trim_ = std::pow(10.0, knob("PJ_FMPIANO_LESLIE_DB", 0.8) / 20);
+  }
+}
 
 void FmSynthModel::resetAir() {
   notes_.clear();
   pos_ = 64;
+  if (amp_) amp_->reset();
+  les_.reset();
+}
+
+const float* FmSynthModel::takeSide(int n) {
+  if (out_ != 4) return nullptr;
+  sideOut_.assign(n, 0.0f);
+  const int have = int(side_.size()), m = std::min(n, have);
+  std::copy(side_.end() - m, side_.end(), sideOut_.end() - m);
+  side_.clear();
+  return sideOut_.data();
 }
 
 void FmSynthModel::retune(Note& n) {
@@ -341,7 +380,26 @@ float FmSynthModel::sample() {
     pos_ = 0;
   }
   // (0.25: three carriers at full gain, x 2 each, sum to 6; levels.py sets the instrument's level)
-  last_ = 0.25f * buf_[pos_++];
+  const float x = 0.25f * buf_[pos_++];
+  if (out_ == 3) {
+    last_ = float(trim_ * amp_->process(float(drive_ * x)));
+  } else if (out_ == 4) {
+    double l, r, sum;
+    if (les_.process(float(drive_ * x), l, r, sum)) {
+      // Into the room: the pair's early sound from the cabinets' paths; the late field the rays' mean.
+      static const double kRoomDb = knob("PJ_FMPIANO_LESROOM_DB", 1.7);
+      const double g = trim_ * std::pow(10.0, kRoomDb / 20);
+      les_.queueEarly(float(g * l * outScale()), float(g * r * outScale()));
+      last_ = float(g * sum / Rotary::kRays);
+      side_.push_back(0);
+      return finish(last_);
+    }
+    l *= trim_, r *= trim_;
+    side_.push_back(float(outScale() * 0.5 * (l - r)));
+    last_ = float(0.5 * (l + r));
+  } else {
+    last_ = x;
+  }
   return finish(last_);
 }
 
@@ -384,6 +442,7 @@ void FmSynthPlayer::render(float* out, int n) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
     m_.setBend(2.0 * roll_);
+    m_.setRotaryFast(flutter_ >= 0.5);  // (the mod wheel: fast from 64, as the organ's)
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

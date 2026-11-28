@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 #include "knob.h"
 
@@ -548,6 +549,38 @@ void RotaryRoom::step(const float (*rays)[Rotary::kRays], int nc, double& el, do
 void RotaryRoom::reset() {
   for (Cab& cb : cab_)
     for (auto& ring : cb.ring) std::fill(ring.begin(), ring.end(), 0.0f);
+}
+
+void LesliePair::setup(double fs) {
+  static const double kSpeed[2] = {1.1724, 1.0811};
+  for (int c = 0; c < 2; ++c) les_[c].setup(fs, 7311u + 7919u * c, 0.07, false, kSpeed[c], c ? 1.20 : 0.0, c ? 1.17 : 0.0);
+  room_.setup(fs, {{0.3, 2.0, 25 * M_PI / 180}, {0.3, -2.0, -25 * M_PI / 180}});
+  roomMics_ = std::getenv("PJ_ROTARY_MICS") == nullptr || std::string(std::getenv("PJ_ROTARY_MICS")) != "close";
+}
+
+bool LesliePair::process(float in, double& a, double& b, double& sum) {
+  a = b = 0;
+  float rays[2][Rotary::kRays];
+  for (int c = 0; c < 2; ++c) {
+    float cl, cr;
+    les_[c].process(in, cl, cr, inRoom_ ? rays[c] : nullptr);
+    a += cl, b += cr;
+  }
+  if (!inRoom_) return false;
+  a = b = sum = 0;
+  room_.step(rays, 2, a, b, sum);
+  return true;
+}
+
+void LesliePair::takeEarly(int n, float* l, float* r, float g) {
+  inRoom_ = true;
+  const int have = int(earlyL_.size()), m = std::min(n, have);
+  for (int i = 0; i < m; ++i) {
+    l[n - m + i] += g * earlyL_[have - m + i];
+    r[n - m + i] += g * earlyR_[have - m + i];
+  }
+  earlyL_.clear();
+  earlyR_.clear();
 }
 
 }  // namespace pajupilli

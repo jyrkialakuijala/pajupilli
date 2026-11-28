@@ -14,10 +14,20 @@
 // Unlike an FM synth, each key is played like a piano's unison: in the middle and the treble three
 // whole FM synth voices (generators), 1/7 Hz apart, each with its own slightly different output levels
 // and envelope speeds; in the low range two; in the bass one (that one exactly the FM synth's).
+//
+// What is recorded (fmPianoOut, -inst electric-piano-2:OUTPUT; PJ_FMPIANO_OUT over it): di (2,
+// default) its line out direct; combo (3) into a clean valve 2 x 12 combo, miked, its DI 30 %
+// under it (as the tine piano's); leslie (4) into the two Leslies left and right in the room (the
+// tine piano's, src/rotary.h LesliePair; the mod wheel from 64: fast). The numbers are the tine
+// piano's (src/tinepiano.h), which has the Suitcase's two besides.
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
+
+#include "guitaramp.h"
+#include "rotary.h"
 
 #include "performer.h"
 #include "tube.h"
@@ -25,6 +35,7 @@
 namespace pajupilli {
 
 bool fmPiano(const Instrument& inst);  // -inst electric-piano-2
+int& fmPianoOut();  // the output the command line asked for (2 di, 3 combo, 4 leslie; -1: the DI)
 
 class FmSynthModel : public Tube {
  public:
@@ -35,6 +46,10 @@ class FmSynthModel : public Tube {
   bool asleep() const { return notes_.empty(); }
   double testResponse() const override { return last_; }
   void resetAir() override;
+  void setRotaryFast(bool f) { if (out_ == 4) les_.setFast(f); }
+  const float* takeSide(int n) override;
+  bool ownEarly() const override { return out_ == 4 && les_.roomMics(); }
+  void takeEarly(int n, float* l, float* r, float g) override { les_.takeEarly(n, l, r, g); }
 
   // The FM synth envelope generator (MSFA's Env): levels in 1/2^24 octave, a step every block.
   struct Env {
@@ -80,6 +95,12 @@ class FmSynthModel : public Tube {
   unsigned rng_ = 1;
   float last_ = 0;
   float buf_[64] = {};
+  // the output (see above)
+  int out_ = 2;
+  double trim_ = 1, drive_ = 1;  // its level against the DI's; the line's volts into the amps
+  std::unique_ptr<GuitarAmp> amp_;
+  LesliePair les_;
+  std::vector<float> side_, sideOut_;
 };
 
 // Velocity is the FM synth's (its key velocity sensitivity per operator); the sustain pedal holds the

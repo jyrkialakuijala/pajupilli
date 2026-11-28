@@ -150,19 +150,11 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
   }
   suitcase_ = out_ <= 1;
   if (out_ == 4) {
-    // The organ's two-cabinet set (src/tonewheel.cc): each its parts +-7 % off nominal, its own
-    // speed (x 1.172, x 1.081: their cross ratios far from simple fractions) and horn-to-drum
-    // ratio (the model's own; the published 122's 1.20 slow, 1.17 fast), each its own valve amp,
-    // fed the Stage x8 (PJ_TINEPIANO_LESIN: the Suitcase preamp's gain, a ff chord into the amps'
-    // knees), the two together as loud as one (0.54). Slow until the mod wheel says fast.
-    static const double kSpeed[2] = {1.1724, 1.0811};
-    les_.resize(2);
-    for (int c = 0; c < 2; ++c) les_[c].setup(inst.fs, 7311u + 7919u * c, 0.07, false, kSpeed[c], c ? 1.20 : 0.0, c ? 1.17 : 0.0);
+    // The two Leslies (src/rotary.h LesliePair), fed the Stage x8 (PJ_TINEPIANO_LESIN: the
+    // Suitcase preamp's gain, a ff chord into the amps' knees), the two together as loud as one
+    // (0.54).
+    les_.setup(inst.fs);
     lesIn_ = knob("PJ_TINEPIANO_LESIN", 8.0);
-    // In the room as the organ's left and right cabinets (src/tonewheel.cc): 0.3 m toward the
-    // listener, 2 m either side, each turned 25 degrees in.
-    lesRoom_.setup(inst.fs, {{0.3, 2.0, 25 * M_PI / 180}, {0.3, -2.0, -25 * M_PI / 180}});
-    roomMics_ = std::getenv("PJ_ROTARY_MICS") == nullptr || std::string(std::getenv("PJ_ROTARY_MICS")) != "close";
   }
   {
     static const double kTrimDb[5] = {-1.5, 0, 12.5, 13.0, -2.4};
@@ -318,20 +310,11 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
 }
 
 // (called by the room each block: from then on the Leslies radiate into it, as the organ's)
-void TinePianoModel::takeEarly(int n, float* l, float* r, float g) {
-  inRoom_ = true;
-  const int have = int(earlyL_.size()), m = std::min(n, have);
-  for (int i = 0; i < m; ++i) {
-    l[n - m + i] += g * earlyL_[have - m + i];
-    r[n - m + i] += g * earlyR_[have - m + i];
-  }
-  earlyL_.clear();
-  earlyR_.clear();
-}
+void TinePianoModel::takeEarly(int n, float* l, float* r, float g) { les_.takeEarly(n, l, r, g); }
 
 void TinePianoModel::resetAir() {
   Tube::resetAir();
-  lesRoom_.reset();
+  les_.reset();
   if (amp_) amp_->reset();
   for (Key& K : keys_) {
     for (Mode& m : K.m) m.re = m.im = 0;
@@ -484,22 +467,13 @@ float TinePianoModel::sample() {
   hx_[1] = hx_[0], hx_[0] = e, hy_[1] = hy_[0], hy_[0] = hv;
   double l, r;
   if (out_ == 4) {
-    l = r = 0;
-    float rays[2][Rotary::kRays];
-    for (int c = 0; c < 2; ++c) {
-      float cl, cr;
-      les_[c].process(float(0.54 * lesIn_ * hv), cl, cr, inRoom_ ? rays[c] : nullptr);
-      l += cl, r += cr;
-    }
-    if (inRoom_) {
+    double sum;
+    if (les_.process(float(0.54 * lesIn_ * hv), l, r, sum)) {
       // Into the room: the pair's early sound from the two cabinets' paths; the room's late field
       // fed the rays' mean (all round).
-      double el = 0, er = 0, sum = 0;
-      lesRoom_.step(rays, 2, el, er, sum);
       static const double kRoomDb = knob("PJ_TINEPIANO_LESROOM_DB", 1.7);
       const double g = trim_ * fastPow(10.0, kRoomDb / 20);
-      earlyL_.push_back(float(g * el * outScale()));
-      earlyR_.push_back(float(g * er * outScale()));
+      les_.queueEarly(float(g * l * outScale()), float(g * r * outScale()));
       last_ = float(g * sum / Rotary::kRays);
       side_.push_back(0);
       return finish(last_);

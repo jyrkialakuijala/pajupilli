@@ -36,7 +36,7 @@
 #include "longnote.h"
 #include "rng.h"
 #include "tambplan.h"
-#include "tinepiano.h"
+#include "keysout.h"
 #include "director.h"
 #include "drumkit.h"
 #include "band.h"
@@ -458,7 +458,7 @@ bool setReinstrument(const std::string& spec) {
     std::string to = rule.substr(eq + 1);
     // (TO:N: transposed N semitones; TO:VOICE: the lead singer's voice; both: voice-lead:tenor:-12)
     int shift = kNoShift;
-    std::string voiceName, outName;  // (outName: the tine piano's output, electric-piano-1:leslie)
+    std::string voiceName, outName;  // (outName: an electric piano's output, electric-piano-1:leslie)
     for (size_t colon = to.rfind(':'); colon != std::string::npos; colon = to.rfind(':')) {
       const std::string part = to.substr(colon + 1);
       char* endp = nullptr;
@@ -469,12 +469,12 @@ bool setReinstrument(const std::string& spec) {
           return false;
         }
         shift = int(v);
-      } else if (tinePianoOutNamed(part) >= 0) {
+      } else if (isKeysOutput(part)) {
         outName = part;
       } else {
         JazzSinger probe;
         if (!probe.setVoice(part)) {
-          std::fprintf(stderr, "-reinstrument: %s: want TO:SEMITONES, TO:VOICE or electric-piano-1:OUTPUT (preamp, suitcase, di, combo, leslie; voices: profondo, bass, baritone, tenor, countertenor, contralto, mezzo, soprano, coloratura)\n",
+          std::fprintf(stderr, "-reinstrument: %s: want TO:SEMITONES, TO:VOICE or an electric piano's TO:OUTPUT (preamp, suitcase, di, combo, leslie; voices: profondo, bass, baritone, tenor, countertenor, contralto, mezzo, soprano, coloratura)\n",
                        rule.c_str());
           return false;
         }
@@ -493,11 +493,10 @@ bool setReinstrument(const std::string& spec) {
       return false;
     }
     if (!outName.empty()) {
-      if (!tinepiano(*in)) {
-        std::fprintf(stderr, "-reinstrument: %s: only electric-piano-1 takes an output (:preamp, :suitcase, :di, :combo, :leslie)\n", rule.c_str());
+      if (!setKeysOutput(*in, outName)) {
+        std::fprintf(stderr, "-reinstrument: %s: %s\n", rule.c_str(), keysOutputHelp());
         return false;
       }
-      tinePianoOut() = tinePianoOutNamed(outName);
       std::fprintf(stderr, "  reinstrumented: %s's output: %s\n", in->name, outName.c_str());
     }
     gReinstrument.push_back({from, in});
@@ -2951,6 +2950,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             for (auto& [id, p] : parts)
               if (hears(id, p) && (std::strcmp(p.inst->name, "harmonica") == 0 || std::strcmp(p.inst->name, "timpani") == 0 ||
                                    std::strcmp(p.inst->name, "electric-piano-1") == 0 ||
+                                   std::strcmp(p.inst->name, "electric-piano-2") == 0 ||
                                    std::strcmp(p.inst->name, "fretless-bass") == 0 || std::strncmp(p.inst->name, "vibraphone", 10) == 0 ||
                                    (std::strcmp(p.inst->family, "tonewheel") == 0 && rotaryFrom(p))))
                 p.ens->all(&Performer::setFlutter, e.b / 127.0);

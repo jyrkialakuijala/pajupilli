@@ -68,13 +68,13 @@ class TinePianoModel : public Tube {
   void strike(int key, double speed);
   void damp(int key, bool on);  // the damper on (key up, no pedal) or off
   void setVibrato(double rateHz, double depth) { vibRate_ = rateHz, vibDepth_ = depth; }
-  void setRotaryFast(bool f) { for (Rotary& r : les_) if (r.fast() != f) r.setFast(f); }
+  void setRotaryFast(bool f) { if (out_ == 4) les_.setFast(f); }
   bool asleep() const { return awake_ == 0; }
   const float* takeSide(int n) override;
   double testResponse() const override { return last_; }
   // The two Leslies in a room (output 4; PJ_ROTARY_MICS=close: their close microphones instead):
   // they bring their own early sound to the room's pair, as the organ's (src/rotary.h RotaryRoom).
-  bool ownEarly() const override { return out_ == 4 && roomMics_; }
+  bool ownEarly() const override { return out_ == 4 && les_.roomMics(); }
   void takeEarly(int n, float* l, float* r, float g) override;
   void resetAir() override;
 
@@ -116,11 +116,8 @@ class TinePianoModel : public Tube {
   //   two rotary cabinets (the organ's two-cabinet set: src/rotary.h), their close microphones, no
   //   DI (the mod wheel from 64: fast, as the organ's).
   int out_ = 0;
-  std::vector<Rotary> les_;
+  LesliePair les_;
   double lesIn_ = 8;
-  RotaryRoom lesRoom_;
-  bool roomMics_ = true, inRoom_ = false;
-  std::vector<float> earlyL_, earlyR_;
   bool suitcase_ = true;
   std::unique_ptr<GuitarAmp> amp_;
   double ampIn_ = 1, ampOut_ = 1;

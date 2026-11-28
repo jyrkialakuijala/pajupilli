@@ -136,4 +136,32 @@ class RotaryRoom {
   int pos_ = 0;
 };
 
+// Two Leslies, one left and one right, for an electric piano (src/tinepiano.cc, src/fmsynth.cc):
+// the organ's two-cabinet set (src/tonewheel.cc), each its parts +-7 % off nominal, its own speed
+// (x 1.172, x 1.081: their cross ratios far from simple fractions) and horn-to-drum ratio (the
+// model's own; the published 122's 1.20 slow, 1.17 fast), each its own valve amp. In the room as
+// the organ's left and right cabinets: 0.3 m toward the listener, 2 m either side, each turned 25
+// degrees in; their early sound the listener pair's own (the instrument's ownEarly / takeEarly),
+// or their close microphones (PJ_ROTARY_MICS=close). Slow until setFast.
+class LesliePair {
+ public:
+  void setup(double fs);
+  void setFast(bool f) { for (Rotary& r : les_) if (r.fast() != f) r.setFast(f); }
+  bool roomMics() const { return roomMics_; }
+  // One sample in (to both). Close: a, b the cabinets' left and right (returns false). In the
+  // room (once it has taken early sound): a, b the pair's early sound, sum the rays' sum for the
+  // room's late field (returns true; the caller queues the early sound, scaled, by queueEarly).
+  bool process(float in, double& a, double& b, double& sum);
+  void queueEarly(float l, float r) { earlyL_.push_back(l), earlyR_.push_back(r); }
+  // (the room's call: the queued early sound added, x g; from then on the cabinets radiate)
+  void takeEarly(int n, float* l, float* r, float g);
+  void reset() { room_.reset(); }
+
+ private:
+  Rotary les_[2];
+  RotaryRoom room_;
+  bool roomMics_ = true, inRoom_ = false;
+  std::vector<float> earlyL_, earlyR_;
+};
+
 }  // namespace pajupilli
