@@ -5,6 +5,7 @@
 #include <numeric>
 
 #include "flute.h"
+#include "maqam.h"
 #include "horn.h"
 #include "hornplayer.h"
 #include "bassinst.h"
@@ -319,9 +320,81 @@ std::unique_ptr<Performer> Voice::makePlayer(Tube& t) {
 }
 
 Voice::Voice(const Instrument& inst)
-    : model_(makeModel(inst)), player_(makePlayer(*model_)), rs_(int(inst.fs), 48000) {}
+    : model_(makeModel(inst)), player_(makePlayer(*model_)), rs_(int(inst.fs), 48000) {
+  if (!tunedToMaqam() || inst.plucked() || inst.modal() || inst.circuit() || inst.droneLo >= 0) return;
+  for (int k = 0; k < 12; ++k) bend_ |= tubeCents(k) != 0;
+  if (!bend_) return;
+  // 16-tap Kaiser-windowed sinc, 64 phases (and their neighbours, linearly between).
+  constexpr int kTaps = 16, kPh = 64;
+  const double beta = 7;
+  bh_.resize((kPh + 1) * kTaps);
+  for (int p = 0; p <= kPh; ++p) {
+    double sum = 0;
+    for (int k = 0; k < kTaps; ++k) {
+      const double t = k - (kTaps / 2 - 1) - double(p) / kPh, x = 0.95 * M_PI * t, r = t / (kTaps / 2);
+      const double w = (std::fabs(x) < 1e-9 ? 1 : std::sin(x) / x) * besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r)));
+      bh_[p * kTaps + k] = float(w);
+      sum += w;
+    }
+    for (int k = 0; k < kTaps; ++k) bh_[p * kTaps + k] = float(bh_[p * kTaps + k] / sum);
+  }
+  bin_.assign(kTaps, 0.0f);
+}
 
 void Voice::render(float* out, int n, const float* room) {
+  if (!bend_) { core(out, n, room); return; }
+  constexpr int kTaps = 16, kPh = 64, kBlock = 64;
+  for (int i = 0; i < n;) {
+    const int m = std::min(kBlock, n - i);
+    // The length for the note now (through a glide: between the two), moved as the fingers move, 8 ms.
+    const int note = player_->sounding();
+    double want = ratio_;
+    if (note >= 0) {
+      const double at = player_->soundingAt(), f = std::floor(at + 1e-9), u = at - f;
+      const double c = tubeCents(int(f)) + (u > 1e-9 ? u * (tubeCents(int(f) + 1) - tubeCents(int(f))) : 0.0);
+      want = std::exp2(c / 1200);
+    }
+    const double r0 = ratio_, r1 = ratio_ + (want - ratio_) * (1 - std::exp(-m / (0.008 * 48000)));
+    const double dr = (r1 - r0) / m;
+    ratio_ = r1;
+    // (the last output's window ends kTaps further on)
+    const double span = frac_ + m * r0 + 0.5 * dr * m * (m + 1);
+    const int need = std::max(1, int(span) + 1 + kTaps - int(bin_.size()));
+    bout_.resize(need);
+    const float* rm = nullptr;
+    if (room) {  // (the room's pressure in the model's time)
+      broom_.resize(need);
+      for (int k = 0; k < need; ++k) {
+        const double t = std::min((k + 0.5) * m / need, m - 1.0);
+        const int a = int(t);
+        const float x0 = room[i + a], x1 = room[i + std::min(a + 1, m - 1)];
+        broom_[k] = float(x0 + (t - a) * (x1 - x0));
+      }
+      rm = broom_.data();
+    }
+    core(bout_.data(), need, rm);
+    bin_.insert(bin_.end(), bout_.begin(), bout_.begin() + need);
+    double pos = frac_, r = r0;
+    for (int k = 0; k < m; ++k) {
+      const int a = int(pos);
+      const double ph = (pos - a) * kPh;
+      const int p = int(ph);
+      const float u = float(ph - p);
+      const float *h0 = &bh_[p * kTaps], *h1 = h0 + kTaps, *x = &bin_[a];
+      float s = 0;
+      for (int q = 0; q < kTaps; ++q) s += x[q] * (h0[q] + u * (h1[q] - h0[q]));
+      out[i + k] = s;
+      r += dr;
+      pos += r;
+    }
+    const int used = int(pos);
+    bin_.erase(bin_.begin(), bin_.begin() + used);
+    frac_ = pos - used;
+    i += m;
+  }
+}
+
+void Voice::core(float* out, int n, const float* room) {
   const float g = float(instrument().gain * levelTrim(instrument()));
   if (rs_.identity()) {
     if (room) model_->setRoom(room, n);

@@ -32,11 +32,28 @@ square lead, pad, harmonium, shakuhachi, clarinet, oboe, flute, tenor sax, doubl
 within about 3 c (the trumpet's F and G 4 c beyond). Not settled by this measure: the violin, choir, strings, pizzicato and bandoneon (vibrato, several
 reeds or players; the error in the measure is 5-20 c).
 
+**A file that bends its own quarter tones.** A key held three quarters of its time by one steady bend of 35-65 c is
+that key's pitch: it goes into the table, for every instrument, and the wheel lets go of it. The tonic and
+the name (bayati, rast) from where the neutral tones fall and what the bass rests and ends on; the other keys
+pure fifths from the tonic. [M] Khallina: bayati on G, the A -54 c (the
+file's); five such files in the Arabic folders. Keys bent only part of the time stay on the wheel.
+
+**Any other Arabic piece** (the owner, 2026-11-29: this tuning for all Arabic music): pure fifths alone, where no
+maqam was made out, chords move or quarter tones stay on the wheel; the chain broken at the fifth the piece uses least, its
+middle by use at 0 (no slides there). All 28 recognised files are tuned now; `-maqam off`: equal temperament.
+
+**The blown instruments are not learned anew**: calibration, slurs and ear stay equal temperament's and the tube's
+length does the whole tuning (`Voice`: the model run up to 3.5 % slower or faster, 8 ms between notes); the bagpipes (drones) are
+calibrated to the table as before. [M] hijaz on A against off: clarinet, oboe, flute, trumpet, trombone, tenor sax, horn
+within 1-2 c of the table (the shakuhachi's and recorder's own wander aside). Khallina's clarinet A -54 c (-3 on the
+wheel before); its guitar within 4 c of the table. Left, the models' own, in any music: the clarinet's D5 speaks 13 c flat and
+settles at -8; the oboe's Eb5 speaks 26 c sharp when loud and settles at 0.
+
 ## The iqa'
 
 Cycles: maqsum D T - T D - T -, baladi D D - T D - T -, saidi D T - D D - T -, malfuf D - - T - - T -,
 ayyub D - - T D - T -, masmudi kabir, chiftetelli, samai thaqil (10/8), karsilama and aqsaq (9/8), dawr
-hindi (7/8). The first three were confirmed in notations found on the web [T]; the rest from general
+hindi D - - T - D - (and filled, D T T D - T -) and nawakht D - T D - T - (7/8). The first three were confirmed in notations found on the web [T]; the rest from general
 knowledge, not checked against a source. Malfuf's 3-3-2 is also half the world's, so it is no evidence
 of where a piece comes from.
 
@@ -50,3 +67,54 @@ cadences; delayed arrival going up; the ta'wir (20-50 c and back); the hazzah on
 comes (`src/zahfa.cc`) is [E]. Measured reach of the pitch wheel (c each way at full turn): violin
 (stopped notes), cello, fretless, choir, leads and pads ±200; fiddle and koto ±100; sitar up 500 only;
 steel guitar up 200; winds 2-40, so they slide by half-holing (the glide articulation) instead.
+
+## The two closing dums (the owner's notes, 2026-11-29)
+
+A cycle is circular: its end launches the next first beat. Where it ends with two dums:
+
+| | The first | The second |
+|---|---|---|
+| loudness | 85-100 %: the anchor, heavy and relaxed | 65-80 %: the pickup; both full would be blocky, militaristic |
+| time | on the beat or a few ms behind | 5-15 ms early, by the tempo |
+| tone | open, ringing | tighter: the fingers stay on the skin, the pitch bends up a little, room for the first beat |
+| at a stop (the end, a *waqfa*) | 100 % | 100 %, choked |
+
+[B] `src/midifile.cc` (`PJ_IQA_PICKUP` 0.78, `PJ_IQA_PUSH` 1): two low strokes a quarter or less apart, no third beside them, the next low stroke the cycle's first. The second x 0.78, 2 % of a quarter
+early (5 .. 15 ms), the first 3 ms behind; a hand drum's second held tighter (`HandDrumPlayer::tightNext`), choked at a stop (nothing for a bar). A part with velocities of its own has 40 % of the loudness, one off the grid its
+own times. Double dums inside a cycle (baladi's opening, saidi's middle) are left as they were. The riqq has it in its rows ('d').
+The kick, the surdo and the toms get the loudness and the time, not the tone. No measured source: the numbers are the notes'.
+
+## The riqq
+
+The owner's notes (2026-11-29, three texts): the strokes, the cycles' riqq parts, the three ways of holding
+it, ghosts, rolls, micro-timing; 7/8 and 9/8; the tak-ka mechanics. Built from them (`src/iqa.*` the rows,
+`src/tambplan.cc` the player, `src/shaker.cc` the instrument, `TambGesture::kDum` ...); the numbers are [E].
+
+- **The instrument**, in a Middle Eastern piece only (`PJ_RIQQ` 1; 2 always, 0 never: the tambourine): five
+  double rows of brass, ten pairs (shop pages: five pairs or five double rows, 8.5 in; heavier than a
+  tambourine's), the modes at 0.78 of the tambourine's, ringing 1.3 times as long; the skin's first mode 240 Hz,
+  T60 0.28 s (`PJ_RIQQ_HZ`, `_T60`; no measured riqq found). `PJ_RIQQ_TRIM` -2 dB.
+- **Strokes:** dum (D; d lighter), tek (T; X opened, t light), ka (k), a shake (s; S a snap of the wrist), the rash
+  (r). Each cycle has a row of them on its half slots (`kCycles`). The strong ones 86-100 % of the strong velocity,
+  ka 42 %, shake 45 %; a file's own velocities are kept, its ghosts at most 55 %.
+- **Weaving:** the file's notes take the row's stroke at their place; the row's ghosts and shakes the file did not
+  write are added where the riqq plays (`PJ_RIQQ_FILL` 1, 0 none), never a dum or tek. Left out: the
+  shakes under a busy tune; what the hi-hat and shakers already fill. Without a cycle: the file's velocities and the other
+  drums decide, nothing is added. A piece without a tambourine part gets no riqq.
+- **Held** open; soft (fingers on the jingles, their ring 0.12 s, `PJ_RIQQ_SOFT`) where more than 5.8 strokes
+  a second, until under 5.0, in nawakht always; the jingles alone in phrases where the band has under
+  half its usual notes and is no louder. Chosen per phrase of about four bars.
+- **The rash:** four fingers in turn, 16-20 a second, swelling into every other phrase's downbeat (aqsaq: its 8 and
+  9), out of a long held note, and samai thaqil's 9 and 10, whispered. No stroke ends it: the next downbeat does.
+- **Timing:** a ka or shake into a tek 5 % of a slot early, into a dum 3.5 %, a light dum 4 %; aqsaq's 8 and 9
+  6 % late; the dums and teks on the grid. The hand drums' too (by the same knob as the lean, `PJ_IQA_LEAN`).
+- **Speed:** strokes under 0.14 s apart alternate hands and lose speed (60 % at 0.07 s: the fingers within a
+  centimetre). 9/8 with an eighth under 0.26 s: every sixteenth played.
+
+Where the texts differ from the standard notations: samai thaqil was given with twelve signs for ten eighths: kept as
+D - - T - D D T - -; maqsum, baladi and saidi were written with nine or ten signs for eight: kept as above; both
+dawr hindi rows are recognised.
+
+[M] Maqsum alone, dry: the dum -1 dB (its low band -2, above 2.5 kHz -12), the tek 0 (its low band -18), the ghosts
+and shakes -9 to -14 dB. Songs not Middle Eastern: the drums of three, two with tambourines bit-identical to before. 5655 files: the same 28
+called Middle Eastern.

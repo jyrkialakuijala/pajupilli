@@ -89,6 +89,25 @@ void set(MaqamReading& r, const Maqam& m, int tonic) {
   for (int i = 0; i < 12; ++i) r.tuning.cents[(tonic + i) % 12] = m.c[i] - 100 * i;
 }
 
+// Pure fifths alone, for the keys' use h.
+void frame(MaqamReading& r, const double* h) {
+  int cut = 0;  // (the fifth from this key up is the one left out)
+  double least = 1e9;
+  for (int p = 0; p < 12; ++p) {
+    const double w = std::min(h[p], h[(p + 7) % 12]) + 0.01 * (h[p] + h[(p + 7) % 12]);
+    if (w < least) { least = w; cut = p; }
+  }
+  double mean = 0, all = 0;
+  for (int k = 0; k < 12; ++k) {
+    const int key = (cut + 7 * (k + 1)) % 12;
+    r.tuning.cents[key] = 2.0 * k;
+    mean += h[key] * 2.0 * k;
+    all += h[key];
+  }
+  r.tuning.on = true;
+  for (double& c : r.tuning.cents) c -= all > 0 ? mean / all : 11;
+}
+
 }  // namespace
 
 bool setMaqam(const std::string& s) {
@@ -240,10 +259,78 @@ MaqamReading readMaqam(const MaqamInput& in) {
       std::snprintf(t, sizeof t, " %s %+.0f", kName[(tonic + i) % 12], r.tuning.cents[(tonic + i) % 12]);
       r.why += t;
     }
-  } else if (r.ownTones) {
-    r.why += "\n  the tuning: the file's own (its quarter tones on the pitch wheel), over equal temperament";
+  } else if (r.ownTones && askName != "off" && [&] {
+    // Each key's time, and of it what one steady bend of 35 to 65 c holds: three quarters of it, that is the key's pitch.
+    double all[12] = {}, bent[12] = {}, sum[12] = {};
+    for (const MaqamInput::Note& n : in.notes) {
+      const double len = std::min(double(n.tickOff - n.tick) / std::max(1, in.div), 4.0), c = n.bend * 200.0 / 8192;
+      all[n.key % 12] += len;
+      if (!n.moved && std::fabs(c) >= 35 && std::fabs(c) <= 65) { bent[n.key % 12] += len; sum[n.key % 12] += len * c; }
+    }
+    bool any = false;
+    double c[12] = {};
+    for (int i = 0; i < 12; ++i) {
+      if (bent[i] < 2 || bent[i] < 0.75 * all[i]) continue;
+      c[i] = sum[i] / bent[i];
+      any = r.absorbed[i] = true;
+    }
+    if (!any) return false;
+    // The tonic: the neutral tone is bayati's second, or rast's third or seventh, over the note the bass
+    // rests on and ends on.
+    long endTick = 0;
+    for (const MaqamInput::Note& n : in.notes) endTick = std::max(endTick, n.tick);
+    int lastKey = 128, lastPc = -1;
+    for (const MaqamInput::Note& n : in.notes)
+      if (n.tick >= endTick - 2 * in.div && n.key < lastKey) { lastKey = n.key; lastPc = n.key % 12; }
+    double top = -1;
+    const char* name = "bayati";
+    for (int i = 0; i < 12; ++i) {
+      if (!r.absorbed[i]) continue;
+      // (the neutral tone's key: over it when the bend lowers it; a sixth: husayni, bayati's kin)
+      const int up = c[i] < 0 ? 0 : 1;
+      const struct { int below; const char* name; } kAs[] = {{2 - up, "bayati"}, {9 - up, "bayati"}, {4 - up, "rast"}, {11 - up, "rast"}};
+      for (const auto& a : kAs) {
+        const int t = (i - a.below + 12) % 12;
+        // (and it should have a place for every neutral tone of the file)
+        double fits = 0;
+        for (int j = 0; j < 12; ++j)
+          if (r.absorbed[j]) {
+            const int k = (j - t + 12) % 12 + (c[j] < 0 ? 0 : 1);
+            fits += std::strcmp(a.name, "bayati") == 0 ? k == 2 || k == 9 : k == 4 || k == 11;
+          }
+        const double s = b[t] + 0.7 * h[t] + 0.15 * h[(t + 7) % 12] + (t == lastPc ? 0.3 : 0.0) + 0.5 * (fits - 1);
+        if (s > top) { top = s; tonic = t; name = a.name; }
+      }
+    }
+    // The other keys: pure fifths from it.
+    set(r, *byName("kurd"), tonic);
+    r.maqam = name;
+    for (int i = 0; i < 12; ++i) {
+      if (r.absorbed[i]) r.tuning.cents[i] = float(c[i]);
+    }
+    return true;
+  }()) {
+    r.why += "\n  the tuning: the file's own, for the whole band: " + r.maqam + " on " + kName[tonic] + ", cents against equal temperament:";
+    for (int i = 0; i < 12; ++i) {
+      char t[32];
+      const int k = (tonic + i) % 12;
+      std::snprintf(t, sizeof t, " %s %+.0f%s", kName[k], r.tuning.cents[k], r.absorbed[k] ? " (its own)" : "");
+      r.why += t;
+    }
+  } else if (r.eastern && askName != "off") {
+    // Any other Arabic piece (the owner, 2026-11-29: this tuning for all of them): no neutral degree
+    // made out, or chords moving, or quarter tones kept on the wheel: pure fifths alone, at most some 12 c from
+    // equal temperament. The chain broken where the piece has least use of a fifth, its middle (by use) at 0.
+    frame(r, h);
+    r.tonic = tonic;
+    r.why += std::string("\n  the tuning: pure fifths, cents against equal temperament") + (r.ownTones ? " (and the file's own quarter tones on the wheel)" : "") + ":";
+    for (int i = 0; i < 12; ++i) {
+      char t[32];
+      std::snprintf(t, sizeof t, " %s %+.0f", kName[(tonic + i) % 12], r.tuning.cents[(tonic + i) % 12]);
+      r.why += t;
+    }
   } else if (r.eastern) {
-    r.why += askName == "off" ? "\n  the tuning: equal temperament (asked)" : "\n  the tuning: equal temperament (ajam, or no maqam made out, or chords that move)";
+    r.why += "\n  the tuning: equal temperament (asked)";
   }
   return r;
 }

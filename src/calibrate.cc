@@ -832,6 +832,12 @@ Calibration calibrate(const Instrument& inst, double a4, FILE* log, int lo, int 
     if (log) std::fprintf(log, "calibrate: the %s tunes itself at power-on (autotune)\n", inst.name);
     return cal;
   }
+  // (a blown one in a maqam: learned in equal temperament, its length tunes it: src/maqam.h, Voice)
+  struct Plain {
+    const bool was = keyTuning().on;
+    explicit Plain(bool off) { if (off) keyTuning().on = false; }
+    ~Plain() { keyTuning().on = was; }
+  } plain(inst.droneLo < 0);
   const std::string path = cachePath(inst, a4, lo, hi);
   Calibration cal;
   bool cached = false;

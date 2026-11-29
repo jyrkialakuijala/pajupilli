@@ -28,8 +28,17 @@ struct Iqa {
   double score = 0;      // (how well it fits, up to 1)
   double shift = 0;      // ... the first of them this many quarters into the song
   char role[33] = {};    // 'D', 'T' or '-' per slot
+  // The riqq's row, per half slot (2 n of them; research/maqam.md, "The riqq"): D a dum, d one lighter
+  // and leaning forward, T a tek, X a tek with the jingles snapped, t a light one, k a ka (a ghost), s a
+  // small shake, S an accented one, r a finger roll, '-' nothing.
+  char row[65] = {};
   // What the cycle has at a place of the song (quarter notes): kNone if there is no cycle.
   Role at(double beat, bool* first = nullptr) const;
+  // The riqq row's stroke at a place ('-': none, or not on the row's grid).
+  char stroke(double beat) const;
+  // How many quarters that stroke leans ahead of the grid (behind it: negative): a ghost or a
+  // shake into a tek or a dum, a forward-leaning dum ahead; the long three's last two behind.
+  double lean(double beat) const;
   // How heavy that place is, 0 .. 1 (the cycle's first dum 1, a dum 0.65, a tek 0.4, between 0.05).
   double weight(double beat) const;
 };

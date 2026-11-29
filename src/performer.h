@@ -155,6 +155,7 @@ class Performer {
     }
   }
   int sounding() const { return note_; }
+  double soundingAt() const { return note_ < 0 ? -1 : glideNote(); }  // (through a glide: between two keys)
   bool busy() const { return blowing_; }
   double vibrato() const { return vibDepth_; }  // the vibrato knob's depth (setVibrato)
   // Play this note `cents` off its tempered pitch, tuned by ear with the lips.
@@ -220,7 +221,7 @@ class Performer {
   double glideMix() const;
   // The pitch the glide passes (fractional MIDI note) and its frequency.
   double glideNote() const { return gliding() ? glideFrom_ + (note_ - glideFrom_) * glideMix() : note_; }
-  double glideFrequency() const { return tunedHz(glideNote()); }
+  double glideFrequency() const { return inst_.droneLo >= 0 ? tunedHz(glideNote()) : blownHz(glideNote()); }
   // The lips' setting along the glide: the old note's, moving to the new one's (x this).
   double glideCover(int note, double dyn) const;
   // The fingers' glide for the next fingering (signed s: + rising), once.

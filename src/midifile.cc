@@ -1130,7 +1130,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     di.tonic = song.tonic;
     di.minor = song.minor;
     for (const Song::Tempo& x : song.tempo) di.tempo.push_back({x.t, x.beat, x.len});
-    struct Span { size_t on, off; const Instrument* inst; int program, bend; };
+    struct Span { size_t on, off; const Instrument* inst; int program, bend; bool moved = false; };
     int wheel[16] = {};
     std::vector<Span> spans;
     std::map<int, size_t> open;  // channel * 128 + key -> its span
@@ -1139,7 +1139,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       const Event& e = song.ev[i];
       const int ch = e.status & 15, kind = e.status & 0xf0;
       if (kind == 0xc0) pr[ch] = e.a;
-      if (kind == 0xe0) wheel[ch] = (e.b << 7 | e.a) - 8192;
+      if (kind == 0xe0) {
+        wheel[ch] = (e.b << 7 | e.a) - 8192;
+        for (const auto& [id, k] : open)
+          if (id / 128 == ch && song.ev[spans[k].on].tick < e.tick && wheel[ch] != spans[k].bend) spans[k].moved = true;
+      }
       if ((kind == 0xb0 && (e.a == 11 || e.a == 1 || e.a == 2)) || kind == 0xd0) di.ridden[ch] = true;
       if (kind == 0x90 && e.b > 0) {
         if (ch == 9) di.drums.push_back({long(e.tick), e.a});
@@ -1167,7 +1171,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (size_t k : order) {
       const Event& on = song.ev[spans[k].on];
       di.notes.push_back({long(on.tick), long(song.ev[spans[k].off].tick), on.status & 15, on.a, on.b});
-      di.maqam.notes.push_back({long(on.tick), long(song.ev[spans[k].off].tick), on.status & 15, on.a, spans[k].program, spans[k].bend});
+      di.maqam.notes.push_back({long(on.tick), long(song.ev[spans[k].off].tick), on.status & 15, on.a, spans[k].program, spans[k].bend, spans[k].moved});
     }
     di.jazzBand = jazzBand;
     {  // (what it is called: the file's name, its folder's, its titles and tracks)
@@ -1185,6 +1189,47 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     // instrument is built or calibrated; its rhythm, for the players of the percussion.
     keyTuning() = dir.maqam.tuning;
     iqaPiece() = dir.iqa;
+    // (the file's own steady quarter tones, now the tuning's: the wheel lets go of them)
+    if (dir.maqam.tuning.on && dir.maqam.ownTones) {
+      int freed = 0, kept = 0;
+      for (int ch = 0; ch < 16; ++ch) {
+        if (ch == 9) continue;
+        std::map<int, int> down;   // keys sounding
+        size_t w = SIZE_MAX;       // the wheel event in force
+        bool mine = false, other = false;  // (notes under it: of those tones alone, of others)
+        auto settle = [&] {
+          if (w == SIZE_MAX) return;
+          Event& e = song.ev[w];
+          const double c = ((e.b << 7 | e.a) - 8192) * 200.0 / 8192;
+          if (std::fabs(c) >= 35 && std::fabs(c) <= 65) {
+            if (mine && !other) { e.a = 0; e.b = 64; ++freed; }
+            else if (mine) ++kept;
+          }
+        };
+        auto see = [&](int key) {
+          const double c = w == SIZE_MAX ? 0 : ((song.ev[w].b << 7 | song.ev[w].a) - 8192) * 200.0 / 8192;
+          (dir.maqam.absorbed[key % 12] && std::fabs(c - keyTuning().cents[key % 12]) < 15 ? mine : other) = true;
+        };
+        for (size_t i = 0; i < song.ev.size(); ++i) {
+          const Event& e = song.ev[i];
+          if ((e.status & 15) != ch) continue;
+          const int kind = e.status & 0xf0;
+          if (kind == 0xe0) {
+            settle();
+            w = i;
+            mine = other = false;
+            for (const auto& [k, v] : down) see(k);
+          } else if (kind == 0x90 && e.b > 0) {
+            down[e.a] = 1;
+            see(e.a);
+          } else if (kind == 0x80 || kind == 0x90) {
+            down.erase(e.a);
+          }
+        }
+        settle();
+      }
+      std::fprintf(stderr, "  (the file's own quarter tones: %d turns of the wheel now the tuning's%s)\n", freed, kept ? (", " + std::to_string(kept) + " kept (other notes under them)").c_str() : "");
+    }
     if (!dir.maqam.why.empty()) std::fprintf(stderr, "  (the director: %s)\n", dir.maqam.why.c_str());
     if (!dir.iqaWhy.empty()) std::fprintf(stderr, "  (%s)\n", dir.iqaWhy.c_str());
     // The bass drum the drummer brings for this band (src/drumkit.cc chooseKick; PJ_KICK_KIND: one named).
@@ -2028,7 +2073,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // bowed string's, a voice's, a synth's are the wheel's turns (a channel with its own is left
   // alone); a wind's a cue to its player, and the note before held into it. The note a slide
   // settles on: the hazzah.
-  if (tunedToMaqam() && dir.maqam.tonic >= 0) {
+  if (tunedToMaqam() && dir.maqam.tonic >= 0 && !dir.maqam.maqam.empty()) {
     struct Ln { SlideNote n; size_t on, off; };
     std::vector<Ln> line[16];
     std::map<int, std::pair<size_t, int>> open;  // channel * 128 + key -> its on (event), its place in the line
@@ -2128,6 +2173,18 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (e.status == 0x99 && e.b > 0) { ++vel[e.a][e.b]; congas |= e.a >= 62 && e.a <= 64; }
     const double kLean = knob("PJ_IQA_LEAN", 1);
     int leaned = 0;
+    // (the hand drums' ghosts into a tek or a dum a few ms early, a forward-leaning dum too and lighter: Iqa::lean)
+    for (Event& e : song.ev) {
+      if (e.status != 0x99 || e.b == 0 || e.skip || e.a < 60 || e.a > 64) continue;
+      const double q = double(e.tick) / song.div, ln = dir.iqa.lean(q);
+      if (ln == 0) continue;
+      double len = 0.5;
+      for (const Song::Tempo& x : song.tempo)
+        if (x.t <= e.t) len = x.len;
+      e.t = std::max(0.0, e.t - kLean * ln * len);
+      if (dir.iqa.stroke(q) == 'd') e.b = uint8_t(std::max(1.0, e.b * (1 - 0.14 * std::min(1.0, kLean))));
+    }
+    std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
     for (Event& e : song.ev) {
       if (e.status != 0x99 || e.b == 0 || e.skip || e.a == 54 || (e.a >= 60 && e.a <= 64) || e.a == 69) continue;
       if (e.a == 49 || e.a == 52 || e.a == 55 || e.a == 57) continue;  // (a crash is where it is)

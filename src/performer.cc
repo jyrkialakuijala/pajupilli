@@ -108,7 +108,7 @@ double Performer::coverAt(int note, double dyn) const {
 // an ear correcting, so a fast trill is barely touched and a held note settles).
 void Performer::listen(const float* x, int m, double& corr, double cents, double clock, double slope,
                        double tau, double dead, double range) {
-  const double f0 = tunedHz(note_), w = 2 * M_PI * f0 / fs_;
+  const double f0 = inst_.droneLo >= 0 ? tunedHz(note_) : blownHz(note_), w = 2 * M_PI * f0 / fs_;
   const double ft = f0 * std::exp2(cents / 1200);  // where the ear wants it
   const double r = std::exp(-M_PI * f0 / (3 * fs_));  // Q 3
   const double a1 = 2 * r * std::cos(w), a2 = -r * r;

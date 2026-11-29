@@ -168,11 +168,17 @@ Shaker::Shaker(double fs, Type type, uint32_t seed) : type_(type), fs_(fs), dt_(
       // Its body: a 10-inch membrane's first modes, (0,1) (1,1) (2,1) (0,2)
       // (3,1) at 1, 1.59, 2.14, 2.30, 2.65 times the lowest; and the skin's
       // slap, brief modes at 1-3 kHz (a hard, small striker's click on it).
-      addMode(head_, 230, 0.07, 1.0);
-      addMode(head_, 366, 0.05, 0.7);
-      addMode(head_, 492, 0.045, 0.55);
-      addMode(head_, 529, 0.04, 0.45);
-      addMode(head_, 610, 0.035, 0.35);
+      // A riqq in a Middle Eastern piece (PJ_RIQQ 1; 2: always, 0: never): a tight thin skin on an 8.5-inch
+      // frame, nothing lying on it: its dum rings on (research/maqam.md, "The riqq").
+      static const int kRiqq = int(knob("PJ_RIQQ", 1));
+      riqq_ = kRiqq > 1 || (kRiqq > 0 && iqaPiece().on);
+      static const double kDumHz = knob("PJ_RIQQ_HZ", 240), kDumT = knob("PJ_RIQQ_T60", 0.28);
+      const double hk = riqq_ ? kDumHz / 230 : 1, tk = riqq_ ? kDumT / 0.07 : 1, tk2 = riqq_ ? 0.6 * tk : 1;
+      addMode(head_, 230 * hk, 0.07 * tk, 1.0);
+      addMode(head_, 366 * hk, 0.05 * tk2, 0.7);
+      addMode(head_, 492 * hk, 0.045 * tk2, 0.55);
+      addMode(head_, 529 * hk, 0.04 * tk2, 0.45);
+      addMode(head_, 610 * hk, 0.035 * tk2, 0.35);
       headBody_ = int(head_.size());
       for (double hz : {1100.0, 1420.0, 1830.0, 2350.0, 2950.0}) addMode(head_, hz * (0.97 + 0.06 * ur()), 0.010, 0.5);
       hLpA_ = float(1 - std::exp(-2 * kPi * 4000 * dt_));
@@ -180,7 +186,10 @@ Shaker::Shaker(double fs, Type type, uint32_t seed) : type_(type), fs_(fs), dt_(
       hardHz_ = float(knob("PJ_TAMB_HARDHZ", 9000));
       hard_ = float(knob("PJ_TAMB_HARD", 0.7));
       const int per = kHigh > 0 ? 4 : 3;
-      for (int j = 0; j < 6; ++j) {
+      // (the riqq's: five double rows of brass, heavier and lower than the tambourine's, ringing longer)
+      const int pairs = riqq_ ? 10 : 6;
+      const double fK = riqq_ ? knob("PJ_RIQQ_JINGLE", 0.78) : 1, rK = riqq_ ? 1.3 : 1, jK = riqq_ ? 0.7 : 1;
+      for (int j = 0; j < pairs; ++j) {
         Rattler r;
         r.masses = 2;
         r.gap = float(2e-3 * (0.8 + 0.4 * ur()));
@@ -189,11 +198,11 @@ Shaker::Shaker(double fs, Type type, uint32_t seed) : type_(type), fs_(fs), dt_(
         r.mode0 = int(rattleModes_.size());
         r.perDisc = per;
         for (int d = 0; d < 2; ++d) {
-          const double k = 1 + 0.12 * (ur() - 0.5);
-          addMode(rattleModes_, 3200 * k, 0.30 * (0.7 + 0.6 * ur()), 0.6 * kLow);
-          addMode(rattleModes_, 5600 * k * (1 + 0.04 * (ur() - 0.5)), 0.22 * (0.7 + 0.6 * ur()), 1.0);
-          addMode(rattleModes_, 8100 * k * (1 + 0.04 * (ur() - 0.5)), 0.15 * (0.7 + 0.6 * ur()), 0.9);
-          if (per == 4) addMode(rattleModes_, 12500 * k * (1 + 0.08 * (ur() - 0.5)), 0.10 * (0.7 + 0.6 * ur()), kHigh);
+          const double k = fK * (1 + 0.12 * (ur() - 0.5));
+          addMode(rattleModes_, 3200 * k, 0.30 * rK * (0.7 + 0.6 * ur()), 0.6 * kLow * jK);
+          addMode(rattleModes_, 5600 * k * (1 + 0.04 * (ur() - 0.5)), 0.22 * rK * (0.7 + 0.6 * ur()), 1.0 * jK);
+          addMode(rattleModes_, 8100 * k * (1 + 0.04 * (ur() - 0.5)), 0.15 * rK * (0.7 + 0.6 * ur()), 0.9 * jK);
+          if (per == 4) addMode(rattleModes_, 12500 * k * (1 + 0.08 * (ur() - 0.5)), 0.10 * rK * (0.7 + 0.6 * ur()), kHigh * jK);
         }
         r.nmode = 2 * per;
         r.z[0] = -r.gap;
@@ -371,7 +380,8 @@ void Shaker::throwRattlers(double speed, double frac, double rock, double psi, d
 // jingle as the motion begins), the stroke `lead` s later, a choke after it.
 void Shaker::tambourine(const TambGesture& g) {
   static const float kTrim = float(std::exp(0.11513 * knob("PJ_TAMB_GTRIM", -7.5)));
-  gTrim_ = kTrim;
+  static const float kRiqqTrim = float(std::exp(0.11513 * knob("PJ_RIQQ_TRIM", -2.0)));
+  gTrim_ = riqq_ ? kTrim * kRiqqTrim : kTrim;
   asleep_ = false;
   quiet_ = 0;
   auto at = [&](double t, int what, const TambGesture& x) {
@@ -379,6 +389,23 @@ void Shaker::tambourine(const TambGesture& g) {
     auto it = std::upper_bound(pend_.begin(), pend_.end(), p.at, [](double a, const TPend& b) { return a < b.at; });
     pend_.insert(it, p);
   };
+  if (g.drive == TambGesture::kRash) {
+    // The riqq's finger roll: no attack of its own, grown out of the groove, and the next stroke ends it.
+    roll_.on = true;
+    roll_.rash = true;
+    roll_.finger = 0;
+    roll_.thumb = false;
+    roll_.t0 = roll_.next = tNow_ + g.lead;
+    roll_.end = tNow_ + g.lead + std::max(0.02f, g.dur);
+    roll_.s0 = g.speed;
+    roll_.s1 = g.speed2;
+    roll_.tilt = g.tilt;
+    roll_.dir = 1;
+    roll_.endStroke = false;
+    heightT_ = g.height;
+    damp_ = g.damp;
+    return;
+  }
   if (g.drive == TambGesture::kShakeRoll || g.drive == TambGesture::kThumbRoll) {
     // A roll: a sustained sound, not a rhythm. It begins with an attack (a
     // shake roll: the instrument pushed upright with a stroke; a thumb roll:
@@ -393,6 +420,7 @@ void Shaker::tambourine(const TambGesture& g) {
     at(g.lead, 0, a);
     roll_.on = true;
     roll_.thumb = g.drive == TambGesture::kThumbRoll;
+    roll_.rash = false;
     roll_.t0 = tNow_ + g.lead + 0.03;
     roll_.end = g.dur > 0 ? tNow_ + g.lead + g.dur : 1e18;
     roll_.next = roll_.t0;
@@ -432,8 +460,10 @@ void Shaker::tambStroke(const TambGesture& g) {
   gEff_ = float(9.81 * (0.15 + 0.85 * std::cos(0.5 * M_PI * tilt)) * (0.9 + 0.2 * ur()));
   const double eK = (0.75 + 0.5 * tilt) * (g.height < 0.25 ? 0.85 : 1.0);  // (low: on the leg, damped by it)
   heightT_ = g.height;
+  damp_ = g.damp;
   const double v = g.speed, psi = 2 * M_PI * ur();
   const double frac = std::clamp(0.25 + 0.75 * v / 1.2, 0.25, 1.0);
+  const double dK = eK * (1 - 0.5 * g.damp);  // (the fingers on the jingles: they bounce the less)
   float headJ = 0, frameJ = 0, slap = 0.3f;
   double place = 0.5;
   switch (g.drive) {
@@ -477,6 +507,30 @@ void Shaker::tambStroke(const TambGesture& g) {
       frameJ = float(0.012 * v * (1 - place));  // (at the rim: the frame's knock)
       break;
     }
+    // The riqq (research/maqam.md): two fingers' places on one small drum.
+    case TambGesture::kDum:
+      place = std::clamp(0.8 + 0.1 * (ur() - 0.5), 0.0, 1.0);
+      throwRattlers((0.35 - 0.15 * g.damp) * v, 0.6 * frac, 0.3 * ur(), psi, 0.004, false, dK);
+      headJ = float(0.10 * v);
+      slap = 0.12f;
+      break;
+    case TambGesture::kTek:
+      place = 0.1 * ur();
+      throwRattlers((0.9 - 0.25 * g.damp) * v, std::max(0.5, frac), 0.6 + 0.2 * ur(), 0.4 * (ur() - 0.5), 0.0015, false, dK);
+      headJ = float(0.016 * v);
+      frameJ = float(0.014 * v);
+      slap = float(1.3 * std::clamp(0.5 + 0.5 * v, 0.3, 1.3));
+      break;
+    case TambGesture::kKa:  // (the holding hand's side of the ring; dir -1: the other hand's, as light)
+      place = 0.1 * ur();
+      throwRattlers((0.8 - 0.25 * g.damp) * v, 0.6 * frac, 0.8, (g.dir > 0 ? M_PI : 0) + 0.6 * (ur() - 0.5), 0.0015, false, dK);
+      headJ = float(0.010 * v);
+      frameJ = float(0.010 * v);
+      slap = float(1.0 * std::clamp(0.5 + 0.5 * v, 0.3, 1.3));
+      break;
+    case TambGesture::kSaj:
+      throwRattlers(0.9 * v, 0.7 * frac, 0.9, psi, 0.002, false, dK);
+      break;
     default:
       break;
   }
@@ -525,7 +579,18 @@ void Shaker::stepRoll() {
     return;
   }
   gEff_ = float(9.81 * (0.15 + 0.85 * std::cos(0.5 * M_PI * roll_.tilt)));
-  if (roll_.thumb) {
+  if (roll_.rash) {
+    // Four fingers in turn at one place on the rim (the strong hand's ring finger, the holding
+    // hand's, the strong one's index, the holding one's middle), 16-20 a second; near alike, the
+    // holding hand a little lighter and later.
+    static const float kFinger[] = {1.0f, 0.90f, 0.95f, 0.87f};
+    const int f = roll_.finger++ & 3;
+    const float k = 0.85f * kFinger[f] * (0.94f + 0.12f * ur());
+    throwRattlers((0.8 - 0.25 * damp_) * s * k, 0.6, 0.7, (f & 1 ? M_PI : 0) + 0.5 * (ur() - 0.5), 0.002, false,
+                  (0.75 + 0.5 * roll_.tilt) * (1 - 0.5 * damp_));
+    if (!head_.empty()) exciteHead(float(0.006 * s * k), 0.08, 0.8f);
+    roll_.next = tNow_ + ((f & 1 ? 0.96 : 1.04) + 0.06 * (ur() - 0.5)) / (16 + 4 * a);
+  } else if (roll_.thumb) {
     const double rate = 35 + 35 * std::clamp(s / 1.0, 0.0, 1.0);
     throwRattlers(0.45 * s * (0.6 + 0.8 * ur()), 0.3, 0.7, 2 * M_PI * ur(), 0.001, false, 1.0);
     if (!head_.empty()) exciteHead(float(0.003 * s), 0.1, 0.8f);
@@ -853,6 +918,11 @@ float Shaker::sample() {
     for (std::vector<Mode>* v : {&rattleModes_, &frame_, &head_})
       for (Mode& m : *v) { m.re *= 0.9952f; m.im *= 0.9952f; }
   }
+  if (damp_ > 0) {  // (the riqq's soft position: the fingers on the jingles, a ring of ~120 ms at 1)
+    static const float kSoft = float(knob("PJ_RIQQ_SOFT", 0.12));
+    const float q = 1 - float(6.9078 * dt_) * damp_ / kSoft;
+    for (Mode& m : rattleModes_) { m.re *= q; m.im *= q; }
+  }
   const float dy = y - prevY_, ds = s - prevS_;
   prevY_ = y;
   prevS_ = s;
@@ -1036,7 +1106,7 @@ void ShakerPlayer::tambourineOn(int velocity) {
   const double base = handSpeed(vel, dyn_, kExp) * (1 + 0.05 * hand_rng_.uniform());
   g.speed = float(g.speed * base);
   g.speed2 = float(g.speed2 * base);
-  g.lead = float(lead);
+  g.lead = float(lead > 0 ? std::max(0.0, lead - g.push) : 0.0);
   if (lead <= 0) g.lift = 0;
   sh.tambourine(g);
   tambHeld_ = !tambPlanned_;

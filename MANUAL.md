@@ -3427,7 +3427,10 @@ in-between ones left to the hats when they play sixteenths too, and in jazz; sin
 the head by their strength, a twist into a crash, softer under it; without a drum kit (an
 orchestra) the concert player's ways (the fingers, the fist and the knee in turn, fingertips on
 the thigh); the song's last note choked; where a run begins after two bars' rest and the band
-grows louder, a shake of a beat into it (`PJ_TAMB_LEADINS`, at most 2). `PJ_TAMB_PLAN=0`: every
+grows louder, a shake of a beat into it (`PJ_TAMB_LEADINS`, at most 2). In an Arabic or Middle Eastern
+piece it is a riqq (`research/maqam.md`): heavier brass, a ringing skin, dum, tek, ka, shakes and
+finger rolls by the iqa', ghosts woven between the written notes, held open, soft or by the jingles
+(`PJ_RIQQ`, `PJ_RIQQ_FILL`). `PJ_TAMB_PLAN=0`: every
 key the single stroke of before; `PJ_TAMB_VEXP` 1.0 (the hand's speed by velocity: the striker
 carries the rest), `PJ_TAMB_GTRIM` -7.5 dB (the gestures' level to the single stroke's),
 `PJ_TAMB_HEAD` 1 (the head's pop).

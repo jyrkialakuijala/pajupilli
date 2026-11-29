@@ -65,6 +65,12 @@ class Voice {
   std::unique_ptr<Tube> model_;
   std::unique_ptr<Performer> player_;
   Resampler rs_;
+  // A blown instrument in a maqam with keys beyond its lips' reach (src/maqam.h, tubeCents): the model
+  // runs a little faster or slower than it is heard, as a shorter or longer instrument.
+  bool bend_ = false;
+  double ratio_ = 1, frac_ = 0;       // (model samples a sample heard, now; where between two of them)
+  std::vector<float> bin_, bh_, bout_, broom_;  // (the coming ones, its interpolator's phases, scratch)
+  void core(float* out, int n, const float* room);
   std::vector<float> in_, room_;
   float roomLast_ = 0;
   // A side or directional part with a NaN / Inf in it (its model reset that block): silence in

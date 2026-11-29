@@ -37,9 +37,15 @@ inline double keyCentsAt(double midi) {
 // The frequency of a key (or of a place between two) in the piece's tuning.
 inline double tunedHz(double midi) { return 440 * std::exp2((midi - 69 + keyCentsAt(midi) / 100) / 12); }
 
+// A blown instrument (not one with drones): its lips, its calibration and its practised slurs stay equal
+// temperament's, and the tube's length does the tuning (Voice: the whole instrument a little longer or
+// shorter for that note, as a clarinettist takes another tube; 3.5 % for a quarter tone): nothing to train anew.
+inline double tubeCents(int midi) { return keyCents(midi); }
+inline double blownHz(double midi) { return 440 * std::exp2((midi - 69) / 12); }  // (what such a tube itself plays)
+
 // What the reading hears.
 struct MaqamInput {
-  struct Note { long tick, tickOff; int ch, key; int program; int bend; };  // (bend: the wheel at its start, -8192 .. 8191; no drums)
+  struct Note { long tick, tickOff; int ch, key; int program; int bend; bool moved = false; };  // (bend: the wheel at its start, -8192 .. 8191, moved: turned within it; no drums)
   std::vector<Note> notes;
   std::vector<std::pair<long, int>> drums;  // (tick, key)
   std::string text;  // the file's name, its folder's, the titles and the track names
@@ -50,6 +56,9 @@ struct MaqamInput {
 struct MaqamReading {
   bool eastern = false;   // Arabic or Middle Eastern
   bool ownTones = false;  // ... whose file bends its own quarter tones: they are kept, nothing retuned
+  // ... but for those it always bends alike: they are the tuning's, for every instrument (a wind's lips
+  // and a piano's keys do not reach a quarter tone on the wheel), and the wheel lets go of them.
+  bool absorbed[12] = {};
   std::string maqam;      // "hijaz", ... (empty: none that moves the tuning)
   int tonic = -1;
   KeyTuning tuning;       // (on: to be set)

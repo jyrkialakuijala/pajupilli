@@ -12,6 +12,11 @@ struct TambGesture {
     kHead,       // a stroke on the head (striker, place)
     kShakeRoll,  // a shake roll of dur s, from speed to speed2
     kThumbRoll,  // a thumb (finger) roll along the head of dur s
+    kDum,        // (the riqq) a finger toward the head's middle, the jingles hardly moved
+    kTek,        // (the riqq) the ring finger at the rim, the skin's edge and the jingles at once
+    kKa,         // (the riqq) the holding hand's finger at the rim, the light answer
+    kSaj,        // (the riqq) a finger on the brass itself, no skin
+    kRash,       // (the riqq) a finger roll at the rim of dur s, two fingers in turn, from speed to speed2
     kChoke,      // the jingles stopped: flat, the hand on the head
   };
   enum Striker { kFingertips, kFingers, kFist, kPalm, kHeel, kThigh, kKnee };
@@ -26,6 +31,8 @@ struct TambGesture {
   float lift = 0.0f;      // the small jingle as the motion begins, 0 .. 1 of the stroke
   float lead = 0.0f;      // s from now until the stroke lands (the lift fills it)
   float dur = 0.0f;       // a roll's length (s); 0 for a held key: until released
+  float damp = 0.0f;      // the fingers resting on the jingles: 0 free .. 1 (the riqq's soft position)
+  float push = 0.0f;      // s ahead of the note's time (behind: negative)
   int dir = 1;            // (kAir) +1 a down stroke, -1 an up stroke
   enum Follow { kRing, kHold, kStop } follow = kRing;
   float stopAfter = 0.12f;  // (kStop: s after the stroke)

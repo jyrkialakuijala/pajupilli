@@ -49,14 +49,14 @@ of it exists and what does not.
   second 2 (1 if mixed), a drone 1, a cycle of the rhythms 1, hand drums 1, the instruments 1; against
   it, chords moving on other roots (1 or 2), jazz or rock guitars 2. Five are enough (four with an
   augmented second, or the strong name with a fitting scale or cycle). A file that bends its own quarter
-  tones keeps them and is not retuned; with chords that move, or ajam, equal temperament.
+  tones steadily has them taken into the whole band's table (`research/maqam.md`); with chords that move, or ajam, pure fifths alone.
   `-maqam auto|off|NAME[:TONIC]`, `PJ_DIRECTOR_MAQAM`. [M] 5655 files read: of the 35 in the two Arabic
-  folders 23 are called Middle Eastern (the other 12 have moving chords: equal temperament), and
+  folders 23 are called Middle Eastern (the other 12 score too low: equal temperament), and
   of the 5620 others five, all game music in that style (Egypt, Arabian 2 and 3, Scarab, Bandit Camp).
   Missed there by the points: Arabian, Arabique, Oriental, Desert Voyage, Desert Heat, The Desert (chords
   that move, or a word of colour only).
 - **The iqa'** (`src/iqa.*`). The cycle is read from the drums (low strokes against high). The hand
-  drums play dum, tek and ka (no tumbao), the tambourine a riqq, the cabasa and the director's accents
+  drums play dum, tek and ka (no tumbao), the tambourine a riqq (`research/maqam.md`, "The riqq"), the cabasa and the director's accents
   follow the cycle, the other percussion is leaned on it (`PJ_IQA_LEAN`). `PJ_DIRECTOR_IQA=0`: off.
 - **The zahfa** (`src/zahfa.*`): the maqam's slides, see `research/maqam.md`. `PJ_ZAHFA` (1; 0: none).
 

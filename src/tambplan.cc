@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include "knob.h"
 
@@ -33,7 +34,7 @@ const TambPlanned* plannedTambourine(double t) {
   double bd = 0.03;
   auto it = std::lower_bound(p.begin(), p.end(), t - 0.03, [](const TambPlanned& a, double x) { return a.t < x; });
   for (; it != p.end() && it->t <= t + 0.03; ++it)
-    if (std::fabs(it->t - t) <= bd) { bd = std::fabs(it->t - t); best = &*it; }
+    if (!it->skip && std::fabs(it->t - t) <= bd) { bd = std::fabs(it->t - t); best = &*it; }
   return best;
 }
 
@@ -188,7 +189,8 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
       g.speed2 = intent ? float(std::clamp(double(out[e].velocity) / std::max(1, out[j].velocity), 0.5, 2.0))
                         : bandVel(out[e].t + 1) > bandVel(out[j].t) + 5 ? 1.3f : 1.0f;
       if (!intent) out[j].velocity = int(std::clamp(bandVel(out[j].t) - 10, 35.0, 100.0));
-      (g.drive == TambGesture::kShakeRoll ? nShakeRoll : nThumbRoll)++;
+      if (dir.riqq) g.drive = TambGesture::kRash;
+      (g.drive == TambGesture::kThumbRoll ? nThumbRoll : nShakeRoll)++;
       for (int k = j + 1; k <= e; ++k) out[k].skip = true;
       j = e + 1;
       continue;
@@ -205,7 +207,142 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
       if (live(j) && near(shakers, out[j].t, 0.02, 0.02)) { out[j].skip = true; ++nShakerLike; }
   std::vector<bool> isRoll(n, false);
   for (int j = 0; j < n; ++j)
-    isRoll[j] = live(j) && (out[j].g.drive == TambGesture::kShakeRoll || out[j].g.drive == TambGesture::kThumbRoll);
+    isRoll[j] = live(j) && (out[j].g.drive == TambGesture::kShakeRoll || out[j].g.drive == TambGesture::kRash || out[j].g.drive == TambGesture::kThumbRoll);
+
+  // The riqq: its phrases (about four bars), and how it is held in each.
+  const Iqa& iq = iqaPiece();
+  auto timeAt = [&](double q) {
+    const DrumTempo* s = tempo.empty() ? nullptr : &tempo[0];
+    for (const DrumTempo& x : tempo)
+      if (x.beat <= q) s = &x;
+    return s ? s->t + (q - s->beat) * s->len : q * 0.5;
+  };
+  const double cycQ = iq.n > 0 ? iq.n * iq.slot : 4;
+  const double phraseQ = cycQ * std::max(1.0, std::ceil(16 / cycQ - 1e-6)), shiftQ = iq.n > 0 ? iq.shift : 0;
+  struct RiqqPhrase { float damp = 0; bool soft = false, saj = false; double notes = 0, pitched = 0, hats = 0; double vel = 0; };
+  std::vector<RiqqPhrase> phrases;
+  int nDum = 0, nTek = 0, nKa = 0, nShake = 0, nRash = 0, nFill = 0, nSoft = 0, nSaj = 0;
+  const int phrase0 = 1;  // (one before the first: a pickup)
+  if (dir.riqq) {
+    const int last = int(std::floor((beatAt(tt.back()) - shiftQ) / phraseQ));
+    phrases.resize(std::max(0, last) + phrase0 + 2);
+    std::vector<double> dens;
+    std::vector<double> quick(hats);
+    quick.insert(quick.end(), shakers.begin(), shakers.end());
+    std::sort(quick.begin(), quick.end());
+    for (int k = 0; k < int(phrases.size()); ++k) {
+      RiqqPhrase& p = phrases[k];
+      const double t0 = timeAt(shiftQ + (k - phrase0) * phraseQ), t1 = timeAt(shiftQ + (k - phrase0 + 1) * phraseQ);
+      p.notes = countIn(tt, t0 - 0.03, t1 - 0.03) / phraseQ;
+      p.pitched = countIn(pitchedT, t0 - 0.03, t1 - 0.03) / phraseQ;
+      p.hats = countIn(quick, t0 - 0.03, t1 - 0.03) / phraseQ;
+      for (int j = 0; j < n; ++j)
+        if (tt[j] >= t0 - 0.03 && tt[j] < t1 - 0.03) p.vel = std::max(p.vel, double(out[j].velocity));
+      if (p.pitched > 0 && p.notes > 0) dens.push_back(p.pitched);
+    }
+    std::sort(dens.begin(), dens.end());
+    const double mid = dens.empty() ? 0 : dens[dens.size() / 2];
+    bool soft = false;
+    for (int k = 0; k < int(phrases.size()); ++k) {
+      RiqqPhrase& p = phrases[k];
+      const double t0 = timeAt(shiftQ + (k - phrase0) * phraseQ), len = beatLen(t0);
+      // Soft (the fingers on the jingles) where the strokes come fast: the row's a second, or the
+      // written notes'; let go again only when clearly slower; a loud band wants it more open. Nawakht's
+      // two dums always.
+      double rate = p.notes / len;
+      if (iq.n > 0) {
+        int s = 0;
+        for (int i = 0; i < 2 * iq.n; ++i) s += iq.row[i] != '-' && iq.row[i] != 'r';
+        if (iq.n == 9 && iq.slot * len < 0.26) s = 2 * iq.n;  // (all the sixteenths: riqqRow)
+        rate = std::max(rate, s / (cycQ * len));
+      }
+      const bool out4 = bandVel(t0 + 2 * len) >= std::max(songBand + 8, 80.0);
+      soft = rate > (soft ? 5.0 : 5.8) * (out4 ? 1.2 : 1.0) || std::strcmp(iq.name, "nawakht") == 0;
+      p.soft = soft;
+      // The jingles alone, no skin, under a thin place: the band's notes less than half as many as in
+      // the middle of the song, and not louder.
+      p.saj = mid > 0 && p.pitched > 0 && p.pitched < 0.5 * mid && bandVel(t0 + 0.5 * phraseQ * len) <= songBand + 2;
+      p.damp = p.soft ? (out4 ? 0.7f : 1.0f) : 0.0f;
+      if (p.notes > 0) { nSoft += p.soft; nSaj += p.saj; }
+    }
+  }
+  auto riqqPhrase = [&](double q) -> const RiqqPhrase& {
+    const int k = int(std::floor((q + 0.06 - shiftQ) / phraseQ)) + phrase0;
+    return phrases[std::clamp(k, 0, int(phrases.size()) - 1)];
+  };
+  // The strong strokes' velocity there.
+  auto riqqMain = [&](double q, double v) { return intent ? riqqPhrase(q).vel : std::max(v, 45.0); };
+  // (9/8 at a dance tempo: the sixteenths all played, the ghosts filling every space)
+  auto riqqRow = [&](double q) {
+    const char c = iq.stroke(q);
+    if (c == '-' && iq.n == 9 && iq.slot * beatLen(timeAt(q)) < 0.26) {
+      const double s = (q - shiftQ) / (0.5 * iq.slot);
+      if (std::fabs(s - std::round(s)) < 0.2) return 'k';
+    }
+    return c;
+  };
+  std::vector<double> lows, highs;
+  bool congas = false;
+  for (const DrumPlanNote& x : notes) congas |= x.drum && x.key >= 62 && x.key <= 64;
+  for (const DrumPlanNote& x : notes)
+    if (x.drum && x.key != 54) {
+      const int side = iqaSide(x.key, congas);
+      if (side > 0) lows.push_back(x.t);
+      if (side < 0) highs.push_back(x.t);
+    }
+  auto riqqStroke = [&](double q, double t, double vel) -> char {
+    if (iq.n > 0) {
+      const char c = riqqRow(q);
+      return c == '-' || c == 'r' ? 'k' : c;
+    }
+    const bool lo = near(lows, t, 0.03, 0.03), hi = near(highs, t, 0.03, 0.03);
+    // (its own velocities, where they mean something: a weak note among the phrase's is a ghost whatever else
+    // sounds, an accent a dum on the half bar, else a tek)
+    const double q2 = q / 2, rel = intent ? vel / std::max(1.0, riqqPhrase(q).vel) : 0.8;
+    const bool half = std::fabs(q2 - std::round(q2)) < 0.06, into = near(highs, t + 0.25 * beatLen(t), 0.03, 0.03);
+    const double q16 = q * 4;
+    const bool odd = int(std::lround(q16)) & 1;
+    if (rel < 0.62) return into || odd ? 'k' : 's';
+    if (lo && !hi) return 'D';
+    if (hi) return 'T';
+    if (intent && rel >= 0.85) return half ? 'D' : std::fabs(q - std::round(q)) < 0.12 ? 'T' : 'S';
+    if (lows.empty() && highs.empty() && !intent) {
+      const double q4 = q * 2;
+      if (std::fabs(q4 - std::round(q4)) < 0.12) return half ? 'D' : 'T';
+    }
+    return into || odd ? 'k' : 's';
+  };
+  // A stroke's gesture and its velocity: the strong ones 85-100 % of the strong velocity, the
+  // ghosts 30-50 %; velocities that mean something are kept, a ghost's no higher than 55 %.
+  auto riqqGesture = [&](TambGesture& g, char c, const RiqqPhrase& p, double& v, bool free, double strong) {
+    g.height = 0.5f;
+    g.tilt = p.soft ? 0.8f : 0.9f;
+    g.damp = p.damp;
+    g.speed = g.speed2 = 1;
+    double k = 1;
+    switch (c) {
+      case 'D': g.drive = TambGesture::kDum; k = 1.0; break;
+      case 'd': g.drive = TambGesture::kDum; k = 0.86; break;
+      case 'T': g.drive = TambGesture::kTek; k = 0.92; break;
+      case 'X': g.drive = TambGesture::kTek; k = 1.0; g.damp = 0; g.tilt = 0.95f; break;  // (opened)
+      case 't': g.drive = TambGesture::kTek; k = 0.6; break;
+      case 'k': g.drive = TambGesture::kKa; k = 0.42; break;
+      case 'S': g.drive = TambGesture::kTwist; k = 0.8; g.damp *= 0.5f; break;
+      default:
+        g.drive = p.soft ? TambGesture::kSaj : TambGesture::kAir;
+        g.dir = nShake % 2 ? -1 : 1;
+        k = 0.45;
+        break;
+    }
+    if (p.saj) {  // (no skin: the brass alone, under the voice)
+      if (c != 's' && c != 'S') g.drive = TambGesture::kSaj;
+      g.damp = 0;
+      k *= 0.8;
+    }
+    if (free) v = strong * k;
+    else if (c == 'k' || c == 's') v = std::min(v, 0.55 * strong);
+    (c == 'D' || c == 'd' ? nDum : c == 'T' || c == 'X' || c == 't' ? nTek : c == 'k' ? nKa : nShake)++;
+  };
 
   // Which backbeat in each bar: the one with less of the tune around it (both where the band plays out).
   auto tuneAround = [&](double t, double b) { return countIn(upper, t - 0.5 * b, t + 0.5 * b); };
@@ -235,35 +372,11 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
     g.height = float(std::clamp(0.35 + 0.4 * (v - 40) / 70, 0.2, 0.85)) + (dir.amped ? 0.1f : 0.0f);
     g.tilt = 0.5f;
     if (dir.riqq) {
-      // The riqq: held before the chest, the fingers of both hands. A dum on the head (the
-      // index, near the rim's inside, the jingles still), a tek on the jingles at the rim, what falls
-      // between them the ring fingers' light jingles; played out (a loud band), shaken open: the
-      // heel's stop on the cycle's strong strokes. Without a cycle made out, the beat a tek, the half
-      // bar's and the bar's a dum.
-      const Iqa& iq = iqaPiece();
-      bool first = false;
-      Iqa::Role role = iq.at(q, &first);
-      if (iq.n == 0) role = onBeat && pos16 % 8 == 0 ? Iqa::kDum : onBeat || pos16 % 4 == 2 ? Iqa::kTek : Iqa::kBetween;
-      g.drive = TambGesture::kHead;
-      g.height = 0.5f;
-      g.tilt = 0.75f;
-      if (role == Iqa::kDum) {
-        g.striker = TambGesture::kFingers;
-        g.place = 0.7f;
-        if (!intent) v += first ? 6 : 3;
-      } else if (role == Iqa::kTek) {
-        g.striker = TambGesture::kFingertips;
-        g.fingers = 2;
-        g.place = 0.08f;
-        if (bandLoud && v >= 85) { g.drive = TambGesture::kAgainst; g.striker = TambGesture::kHeel; ++nBack; }
-        if (!intent) v += 2;
-      } else {
-        g.striker = TambGesture::kFingertips;
-        g.fingers = 1;
-        g.place = 0.04f;
-        v -= intent ? 4 : 14;
-      }
-      if (g.drive == TambGesture::kHead) ++nHead;
+      // The riqq (planned from its row below): the stroke at this place of the cycle; without a
+      // cycle what the other drums play there (a low one: a dum, a high one: a tek), else a ghost.
+      const char c = riqqStroke(q, t, p.velocity);
+      riqqGesture(g, c, riqqPhrase(q), v, !intent, riqqMain(q, v));
+      g.push = float(iqaPiece().lean(q) * b);
     } else if (groove) {
       const double hatsNow = countIn(hats, t - 0.5 * b, t + 0.5 * b);
       // (the hi-hat already on sixteenths and the tambourine too: the in-between ones left to the hats)
@@ -372,6 +485,129 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
       ++nLeadIn;
     }
   }
+  // The riqq's own weaving: the row's strokes the file did not write, where it plays at all (the
+  // cycle has a note of its own), and the finger rolls.
+  static const double kFillKnob = knob("PJ_RIQQ_FILL", 1);
+  if (dir.riqq && iq.n > 0 && kFillKnob > 0) {
+    const double first = tt.front(), endT = tt.back();
+    const double h = 0.5 * iq.slot;
+    const long c0 = long(std::floor((beatAt(first) - shiftQ) / cycQ)), c1 = long(std::floor((beatAt(endT) - shiftQ) / cycQ));
+    const int perPhrase = std::max(1, int(std::lround(phraseQ / cycQ)));
+    std::vector<std::pair<double, double>> rolls;  // (s: from, to)
+    auto addRoll = [&](double q0, double q1, double from, double to, double level) {
+      const double t0 = timeAt(q0), t1 = timeAt(q1);
+      if (t1 - t0 < 0.18 || t0 < first || t1 > endT + 0.05) return;
+      const RiqqPhrase& p = riqqPhrase(q0);
+      TambPlanned a;
+      a.t = t0;
+      a.added = true;
+      double v = riqqMain(q0, std::clamp(bandVel(t0) - 8, 35.0, 100.0)) * level;
+      a.velocity = int(std::clamp(std::lround(v), 8L, 127L));
+      a.g.drive = TambGesture::kRash;
+      a.g.dur = float(t1 - t0 - 0.045);
+      a.g.speed = float(from);
+      a.g.speed2 = float(to);
+      a.g.tilt = 0.9f;
+      a.g.height = 0.5f;
+      a.g.damp = 0.6f * p.damp;
+      a.g.follow = TambGesture::kHold;
+      for (int j = 0; j < n; ++j)
+        if (live(j) && tt[j] > t0 - 0.03 && tt[j] < t1 - 0.04) out[j].skip = true;
+      rolls.push_back({t0, t1});
+      added.push_back(a);
+      ++nRash;
+    };
+    for (long cy = c0; cy <= c1; ++cy) {
+      const double q0 = shiftQ + double(cy) * cycQ, t0 = timeAt(q0), t1 = timeAt(q0 + cycQ);
+      const int here = countIn(tt, t0 - 0.03, t1 - 0.03);
+      const bool endOfPhrase = (((cy % perPhrase) + perPhrase) % perPhrase) == perPhrase - 1;
+      const RiqqPhrase& p = riqqPhrase(q0);
+      if (here == 0 || p.notes < 0.4) continue;
+      // The rolls first. The row's own (samai's last two, whispered, every cycle).
+      for (int i = 0; i < 2 * iq.n; ++i)
+        if (iq.row[i] == 'r' && (i == 0 || iq.row[i - 1] != 'r')) {
+          int e = i;
+          while (e < 2 * iq.n && iq.row[e] == 'r') ++e;
+          addRoll(q0 + i * h, q0 + e * h, 0.7, 1.15, 0.28);
+        }
+      // Into the next phrase's downbeat, swelling: aqsaq's long three, else the last quarter (at most
+      // 0.8 s). Where something is played on that downbeat; every other phrase unless the band grows there.
+      const double down = q0 + cycQ, tDown = timeAt(down);
+      const bool lands = near(tt, tDown, 0.04, 0.04) || near(pitchedT, tDown, 0.04, 0.04);
+      const long ph = long(std::floor((q0 - shiftQ) / phraseQ + 1e-6));
+      // (the band over a phrase's half after it against the half before)
+      const double span = 0.5 * phraseQ * beatLen(tDown);
+      auto meanVel = [&](double from, double to) {
+        const auto i0 = std::lower_bound(pitchedT.begin(), pitchedT.end(), from) - pitchedT.begin();
+        const auto i1 = std::lower_bound(pitchedT.begin(), pitchedT.end(), to) - pitchedT.begin();
+        double sum = 0;
+        for (auto i = i0; i < i1; ++i) sum += pitchedV[i];
+        return i1 > i0 ? sum / double(i1 - i0) : songBand;
+      };
+      const double rise = meanVel(tDown - 0.03, tDown + span) - meanVel(tDown - span, tDown - 0.03);
+      if (endOfPhrase && lands && !p.saj && !std::strchr(iq.row, 'r') && (ph % 2 != 0 || rise >= 4) && rise > -8) {
+        const double len = iq.n == 9 ? 2 * iq.slot : std::min(std::max(1.0, 2 * h), 0.8 / beatLen(tDown));
+        addRoll(down - len, down, 0.4, p.soft ? 0.85 : 1.0, 0.75);
+      }
+      // A long held note: nothing new from the band for three beats and something after: the last
+      // beat and a half of it, once a cycle.
+      else if (!p.saj && !std::strchr(iq.row, 'r')) {
+        auto it = std::upper_bound(pitchedT.begin(), pitchedT.end(), t0 - 0.03);
+        for (; it != pitchedT.end() && *it < t1 - 0.03; ++it) {
+          if (it == pitchedT.begin()) continue;
+          const double bl = beatLen(*it), gap = *it - *(it - 1);
+          if (gap >= 3 * bl && gap < 9 * bl) {
+            const double qe = beatAt(*it);
+            addRoll(qe - std::min(1.5, 0.9 / bl), qe, 0.35, 0.9, 0.7);
+            break;
+          }
+        }
+      }
+      // The ghosts and shakes between. What other quick voices already fill (hi-hat, shakers on
+      // sixteenths) is left to them, but for the kas into a tek or dum; a busy tune keeps the small shakes out.
+      for (int i = 0; i < 2 * iq.n; ++i) {
+        const double q = q0 + i * h, t = timeAt(q);
+        const char c = riqqRow(q);
+        if (c == '-' || c == 'r' || c == 'D' || c == 'T' || c == 'X') continue;  // (the strong strokes are the file's to write)
+        if (t < first || t > endT) continue;
+        const double lean = iq.lean(q) * beatLen(t);
+        if (c == 's' && (p.hats >= 3 || tuneAround(t, beatLen(t)) >= 4)) continue;
+        if (c == 'k' && p.hats >= 3 && lean <= 0) continue;
+        bool room = true;
+        for (const auto& [a, e] : rolls) room &= t < a - 0.06 || t > e - 0.06;
+        if (!room || near(tt, t, 0.075, 0.075)) continue;
+        TambPlanned a;
+        a.t = t;
+        a.added = true;
+        double v = std::clamp(bandVel(t) - 8, 35.0, 100.0);
+        riqqGesture(a.g, c, p, v, true, kFillKnob * riqqMain(q, v));
+        a.g.push = float(lean);
+        a.velocity = int(std::clamp(std::lround(v), 6L, 127L));
+        added.push_back(a);
+        ++nFill;
+      }
+    }
+  }
+  std::stable_sort(added.begin(), added.end(), [](const TambPlanned& a, const TambPlanned& b) { return a.t < b.t; });
+  // Its fast strokes (under 0.14 s apart): the hands in turn (a ka after a ka is the strong hand's),
+  // and the fingers stay within a centimetre of the skin: the quicker, the less speed they have
+  // (full at 0.14 s, 60 % at 0.07).
+  if (dir.riqq) {
+    std::vector<TambPlanned*> all;
+    for (TambPlanned& a : out)
+      if (!a.skip) all.push_back(&a);
+    for (TambPlanned& a : added) all.push_back(&a);
+    std::sort(all.begin(), all.end(), [](const TambPlanned* a, const TambPlanned* b) { return a->t < b->t; });
+    bool holding = false;  // (the last stroke was the holding hand's)
+    for (size_t i = 0; i < all.size(); ++i) {
+      TambGesture& g = all[i]->g;
+      const double gap = i ? all[i]->t - all[i - 1]->t : 9;
+      if (g.drive == TambGesture::kKa) g.dir = holding && gap < 0.14 ? -1 : 1;
+      if (gap < 0.14 && (g.drive == TambGesture::kKa || g.drive == TambGesture::kTek || g.drive == TambGesture::kSaj))
+        g.speed *= float(std::clamp(0.6 + 0.4 * (gap - 0.07) / 0.07, 0.6, 1.0));
+      holding = g.drive == TambGesture::kKa && g.dir > 0;
+    }
+  }
   for (const TambPlanned& a : added) out.push_back(a);
 
   if (summary) {
@@ -386,6 +622,13 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
                   dir.riqq ? ", a riqq on its iqa'" : dir.classical ? ", the concert tambourine" : dir.jazz ? ", jazz" : dir.amped ? ", rock or funk" : "", kept, nStray, nDouble, nThin,
                   nShakerLike, nShakerSoft, nShakeRoll, nThumbRoll, nDown, nUp, nBack, nHead, nLeg, nTwist, nChoke, nLeadIn);
     *summary = buf;
+    if (dir.riqq) {
+      std::snprintf(buf, sizeof buf,
+                    "\n  (the riqq: %d dums, %d teks, %d kas, %d shakes, of these %d woven in between the file's notes; %d finger rolls; "
+                    "of its phrases %d with the fingers on the jingles, %d on the jingles alone)",
+                    nDum, nTek, nKa, nShake, nFill, nRash, nSoft, nSaj);
+      *summary += buf;
+    }
   }
   return out;
 }

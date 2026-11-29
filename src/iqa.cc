@@ -9,19 +9,22 @@ namespace pajupilli {
 
 namespace {
 // The cycles, as the theory books and the drummers' notations have them (research/maqam.md), in slots.
-struct Cycle { const char* name; const char* row; };
+struct Cycle { const char* name; const char* row; const char* riqq; };
 const Cycle kCycles[] = {
-    {"maqsum", "DT-TD-T-"},            // (fallahi: the same, quick)
-    {"baladi", "DD-TD-T-"},            // (masmudi saghir)
-    {"saidi", "DT-DD-T-"},
-    {"malfuf", "D--T--T-"},            // (wahda basita at half its speed)
-    {"ayyub", "D--TD-T-"},
-    {"masmudi kabir", "DD-TD-TT"},     // (in quarters)
-    {"chiftetelli", "D-TT-TT-D-D-T---"},
-    {"samai thaqil", "D--T-DDT--"},    // (10/8)
-    {"karsilama", "D-T-D-TTT"},        // (9/8: 2 2 2 3)
-    {"aqsaq", "D-T-D-T-T"},            // (9/8)
-    {"dawr hindi", "DTTD-T-"},         // (7/8)
+    {"maqsum", "DT-TD-T-", "DsT-skT-D-s-T-k-"},            // (fallahi: the same, quick)
+    {"baladi", "DD-TD-T-", "D-d-tkX-D-s-T-k-"},            // (masmudi saghir)
+    {"saidi", "DT-DD-T-", "D-T-S-D-D-S-T-S-"},
+    {"malfuf", "D--T--T-", "D-k-s-T-k-s-T-k-"},            // (wahda basita at half its speed)
+    {"ayyub", "D--TD-T-", "D-s-k-T-D-k-T-k-"},
+    {"masmudi kabir", "DD-TD-TT", "D-d-skT-D-skT-T-"},     // (in quarters)
+    {"chiftetelli", "D-TT-TT-D-D-T---", "D-s-T-T-k-T-T-s-D-s-D-k-T-s-s-k-"},
+    {"samai thaqil", "D--T-DDT--", "D---k-T-k-D-D-T-rrrr"},  // (10/8)
+    {"karsilama", "D-T-D-TTT", "D-k-T-k-D-k-T-T-T-"},      // (9/8: 2 2 2 3)
+    {"aqsaq", "D-T-D-T--", "D-k-T-k-D-k-X-s-k-"},          // (9/8: 2 2 2 3, the owner's notes)
+    {"aqsaq (with the last)", "D-T-D-T-T", "D-k-T-k-D-k-X-k-T-"},
+    {"dawr hindi", "D--T-D-", "D-s-k-T-s-d-k-"},           // (7/8: 3 2 2, the owner's notes)
+    {"dawr hindi (filled)", "DTTD-T-", "D-T-T-D-k-T-k-"},
+    {"nawakht", "D-TD-T-", "D-k-T-D-k-T-k-"},              // (7/8: 3 2 2)
 };
 constexpr double kEnough = 0.60;
 }  // namespace
@@ -49,6 +52,34 @@ Iqa::Role Iqa::at(double beat, bool* first) const {
   const int i = int(((k % n) + n) % n);
   if (first) *first = i == 0;
   return role[i] == 'D' ? kDum : role[i] == 'T' ? kTek : kBetween;
+}
+
+char Iqa::stroke(double beat) const {
+  if (!on || n == 0) return '-';
+  const double half = 0.5 * slot, s = (beat - shift) / half;
+  const long k = std::lround(s);
+  if (std::fabs(s - double(k)) * half > std::min(0.09, 0.4 * half)) return '-';
+  return row[((k % (2 * n)) + 2 * n) % (2 * n)];
+}
+
+double Iqa::lean(double beat) const {
+  if (!on || n == 0) return 0;
+  const int N = 2 * n;
+  const long k = std::lround((beat - shift) / (0.5 * slot));
+  const int i = int(((k % N) + N) % N);
+  const char c = stroke(beat);
+  // (aqsaq's last three held back a little: its 8 and 9)
+  if (n == 9 && i >= 14 && (c == 's' || c == 'k')) return -0.06 * slot;
+  if (c == 'd') return 0.04 * slot;
+  if (c != 'k' && c != 's') return 0;
+  for (int j = 1; j <= 2; ++j) {
+    const char x = row[(i + j) % N];
+    if (x == '-') continue;
+    if (x == 'T' || x == 'X' || x == 't') return 0.05 * slot;
+    if (x == 'D' || x == 'd') return 0.035 * slot;
+    break;
+  }
+  return 0;
 }
 
 double Iqa::weight(double beat) const {
@@ -126,6 +157,8 @@ Iqa readIqa(const std::vector<std::pair<long, int>>& drums, int div, std::string
           q.shift = rot * slot;
           std::memset(q.role, 0, sizeof q.role);
           std::memcpy(q.role, c.row, size_t(n));
+          std::memset(q.row, 0, sizeof q.row);
+          std::memcpy(q.row, c.riqq, size_t(2 * n));
         }
       }
     }

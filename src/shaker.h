@@ -145,6 +145,8 @@ class Shaker {
     float s0 = 1, s1 = 1;               // the speed at its start and end
     int dir = 1;
     float tilt = 0.9f;
+    bool rash = false;
+    int finger = 0;  // (the rash: which of the four)
     bool endStroke = true;  // (false: the next stroke ends it, a lead-in)
   } roll_;
   void stepRoll();
@@ -153,6 +155,8 @@ class Shaker {
   float gTrim_ = 1;  // (played by gestures: their level to the single stroke's, PJ_TAMB_GTRIM dB)
   float hAt_ = 0.5f, hHi_ = 1, hAll_ = 1, hLpA_ = 0;  // (the shelf's gains at height hAt_; its low-pass)
   int choke_ = 0;                    // samples left of the hand pressing the jingles still
+  bool riqq_ = false;                // a riqq: ten heavier pairs, the tight skin (a Middle Eastern piece, PJ_RIQQ)
+  float damp_ = 0;                   // the fingers on the jingles, 0 .. 1
   std::vector<Mode> head_;           // the head (struck, or the thigh against it): its body's modes, then the slap's
   int headBody_ = 0;
   void exciteHead(float J, double place, float slap);
