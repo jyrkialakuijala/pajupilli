@@ -141,6 +141,46 @@ On the collection [meas]:
 The `PJ_KICK_*` size and tuning knobs are now factors on each kind's own values. `PJ_KICK_ZETA*`
 became one factor, `PJ_KICK_DAMP`.
 
+## 6a. The kit tuned for the piece (built 2026-11-28)
+
+The user: "the director and drummer choose the drum in the planning phase, getting the jazz kick
+right is important: C floor tom, F rack tom, Ab bottom snare head, Eb top snare head, and bass drum
+pretty high with a towel up against it, so it doesn't muddy up the acoustic bass. These are for bop
+sizes, 12-14-18. Different sizes will be completely different ranges. Perhaps stack up the
+histogram of all the notes in the piece and see if tuning a semitone or two up or down makes more
+sense harmonically."
+
+`planKit` (`src/drumkit.cc`), called in -play's planning right after `chooseKick` and before the
+drums are built (`src/kittune.h`: read by `kickSpec`, `tomSpec`, `snareSpec`):
+
+| Setup (kick) | Kick | Toms 16-low 16 14 13 12 10 | Snare top / bottom head |
+|---|---|---|---|
+| bop, 12-14-18 (`jazz-kick`, also the 16") | F2, a towel (damping x 2.5) | D2 G2 C3 D3 F3 Bb3 | Eb4 / Ab4 |
+| 20" (`jazz-kick-20`) | C2, open | C2 F2 Bb2 C3 Eb3 Ab3 | D4 / G4 |
+| big band (`jazz-kick-22`) | A1, felt strips | B1 E2 A2 B2 D3 G3 | C4 / F4 |
+| studio (`studio-kick`) | G1, the pillow | A1 C2 E2 G2 A2 D3 | Bb3 / E4 (as built) |
+
+- The toms' and the kick's notes are the heads' in-phase pair, the tension solved for: `tuned`
+  and `tensionForNote`. A snare head's note is its own (0,1) mode, the head alone: what the drummer
+  taps with the other head muted.
+- **The harmonic shift:** the whole kit moves together, -2 .. +2 semitones. The piece's pitch
+  classes are summed in seconds sounding, with the bass's (a bass program, or under C3) counted
+  again, twice. Each drum's note is scored against them: the unison 1, the fifth 0.8, the fourth
+  0.7, the thirds 0.4, the sixths 0.3–0.35, the seconds and sevenths −0.1 .. −0.2, the tritone
+  −0.5, the major seventh −0.6, the semitone −0.8. The kick weighs 3, the 12" and 14" 1.5 each,
+  the other toms and each snare head 0.5. Each semitone moved costs 0.15. `PJ_KIT_TUNE=0`: each
+  drum its own.
+- Printed as "(the kit tuned: ...)". On the collection [meas]:
+  - Caravan: the bop kit as tuned.
+  - Autumn Leaves: the bop kit −1.
+  - Blue Moon: the bop kit +2.
+  - Desafinado: the 20" kit +2.
+  - Take Five: the big band +1.
+  - Disco Boogie: the studio kit −1.
+  - A Hard Day's Night: the studio kit +2.
+- Measured on a C-major vamp, where the bop kit went +2: the kick G2 −1 c, the toms E2 +4,
+  A2 +4, D3 0, E3 0, G3 +1, C4 0 c [meas].
+
 ## 7. Open
 
 - Fit the note's T60, the pair and the glide to recordings of a jazz kick (the separated stems:

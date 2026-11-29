@@ -1,4 +1,5 @@
 #include "shaker.h"
+#include "iqa.h"
 
 #include <algorithm>
 #include <cmath>
@@ -971,7 +972,9 @@ void ShakerPlayer::noteOn(int midi, int velocity) {
       const SongClock& clk = SongClock::get();
       const int beat = clk.valid ? int(std::floor(clk.beat + 0.25)) & 3 : cabCount_ & 3;
       static const double kAccent[4] = {1.0, 0.8, 0.9, 0.7};
-      v *= kAccent[beat];
+      const Iqa& iq = iqaPiece();
+      if (iq.n > 0 && clk.valid) v *= 0.75 + 0.35 * std::min(1.0, 1.5 * iq.weight(clk.beat));  // (the cycle's strokes: src/iqa.h)
+      else v *= kAccent[beat];
     }
     ++cabCount_;
     m_.shaker().cabasa(v, how, cabDir_);

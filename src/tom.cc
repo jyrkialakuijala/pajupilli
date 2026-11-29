@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 
+#include "kittune.h"
 #include "knob.h"
 #include "vmath.h"
 
@@ -116,7 +117,10 @@ TomSpec tomSpec(const char* name) {
   for (const Size& x : kSizes)
     if (std::strcmp(x.name, name) == 0) z = x;
   const double R = z.inch * 0.0254 / 2;
-  s.note = z.note * knob("PJ_TOM_TUNE", 1.0);
+  // (the kit tuned for the piece, src/kittune.h: the drummer's note for this size)
+  const KitTuning& kt = kitTuning();
+  const int ti = tomIndex(z.name);
+  s.note = (kt.set && ti >= 0 && kt.tomHz[ti] > 0 ? kt.tomHz[ti] : z.note) * knob("PJ_TOM_TUNE", 1.0);
   s.depth = z.deep * 0.0254;
   s.batter.radius = s.reso.radius = R;
   s.batter.sigma = knob("PJ_TOM_SIGMA", 0.26);   // coated single ply, 10 mil
@@ -213,13 +217,13 @@ void Tom::stick(double speed, double r, double theta) {
 
 void Tom::brush(double speed, double r, double theta) {
   const double R = bat_.radius() * std::min(r, 0.85);
-  uint32_t h = uint32_t(speed * 1e4) * 2654435761u + uint32_t(theta * 1e4);
-  const double ang = theta + 1.2 + 0.3 * ((h >> 8) * (1.0 / 16777216.0) - 0.5);
+  Rng h((uint64_t(uint32_t(speed * 1e4)) << 32) | uint32_t(int32_t(theta * 1e4)));  // (the same stroke, the same fan)
+  const double ang = theta + 1.2 + 0.3 * (h.unit() - 0.5);
   brush_->jump(R * std::cos(theta), R * std::sin(theta), ang);
   // The pull-out: the fan tilted (its ends land over 1.5 .. 3 mm of height),
   // a hair further after the first touch, no dwell: the hand is already on
   // its way up.
-  brush_->strike(speed, (1.5 + 1.5 * ((h >> 16 & 255) / 255.0)) * 1e-3, 0.3e-3, 0.0);
+  brush_->strike(speed, (1.5 + 1.5 * h.unit()) * 1e-3, 0.3e-3, 0.0);
   dT_ = -1;
   asleep_ = false;
   quiet_ = 0;
@@ -373,10 +377,7 @@ float TomModel::sample() {
 
 TomPlayer::TomPlayer(TomModel& m) : Performer(m), m_(m) {}
 
-double TomPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
-}
+double TomPlayer::ur() { return rng_.unit(); }
 
 double TomPlayer::stickSpeed(int velocity, double dynamics) {
   // ~ velocity^1.5: General MIDI's ~30 dB from 16 to 127 (the drum is about

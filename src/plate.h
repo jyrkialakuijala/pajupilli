@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "rng.h"
 #include "surface.h"
 
 namespace pajupilli {
@@ -101,7 +102,7 @@ class Plate : public Surface {
   float bloomG_ = 1, highG_ = 1;
   double bloomAct_ = 0, bloomPeak_ = 0;
   double bloomTaken_ = 0;
-  uint32_t bloomRng_ = 1;
+  Rng bloomRng_{1};
   void bloom();
 };
 

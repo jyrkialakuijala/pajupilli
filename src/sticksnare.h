@@ -60,7 +60,7 @@ class StickSnare {
   std::vector<Ring> stickRing_, hoop_;
   float hpC_ = 0, lastC_ = 0, side_ = 0;
   double lastF_ = 0, K_ = 2e8;
-  uint32_t rng_ = 12345u;
+  Rng rng_{12345u};
   int quiet_ = 0;
 };
 
@@ -97,14 +97,14 @@ class StickSnarePlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 4241u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(4241) << 32) | s); }
   static double stickSpeed(int velocity, double dynamics);  // m/s
 
  private:
   double ur();
   void rollStep(double dt);
   StickSnareModel& m_;
-  uint32_t rng_ = 4241u;
+  Rng rng_{uint64_t(4241) << 32};
   int hand_ = 0;
   // The roll: held, its velocity; the next hand stroke's time; the bounces
   // to come (time, hand, speed).

@@ -20,6 +20,7 @@
 #include "organplan.h"
 #include "rng.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -665,6 +666,7 @@ OrganTemperament gTemperament = kJyrkiSpectral;
 // key's place on the chain of fifths from Eb to G# (PJ_ORGAN_MEANTONE_LOW, -3; -4: Ab for G#). The
 // well temperaments: each fifth of the circle from C by how far it is tempered from pure.
 double temperamentOf(OrganTemperament temperament, int key) {
+  if (tunedToMaqam()) return keyCents(key);  // (the piece's maqam: src/maqam.h)
   if (temperament == kJyrkiSpectral || temperament == kJyrkiHeuristic || temperament == kTet12) return 0;
   const int pc = key % 12;
   if (temperament == kMeantone) {
@@ -937,7 +939,7 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
       }
       std::fprintf(stderr, "organ: %d pipes retuned from %s\n", n, tf);
     }
-  ji_ = knob("PJ_ORGAN_JI", 1) != 0 && (gTemperament == kJyrkiSpectral || gTemperament == kJyrkiHeuristic);  // (the temperament is the tuning: nothing retunes it)
+  ji_ = knob("PJ_ORGAN_JI", 1) != 0 && !tunedToMaqam() && (gTemperament == kJyrkiSpectral || gTemperament == kJyrkiHeuristic);  // (the temperament is the tuning: nothing retunes it)
   std::fill(std::begin(jiSince_), std::end(jiSince_), -1L);
   std::fill(std::begin(jiPlanAt_), std::end(jiPlanAt_), -1000000L);
   pitchLog_ = std::getenv("PJ_ORGAN_PITCHLOG") != nullptr;
@@ -1252,6 +1254,7 @@ static std::string organCachePath(const char* inst) {
   mix(&st.st_mtime, sizeof st.st_mtime);
   mix(&gDisposition, sizeof gDisposition);
   mix(&gTemperament, sizeof gTemperament);
+  if (tunedToMaqam()) mix(keyTuning().cents, sizeof keyTuning().cents);
   std::vector<std::string> env;
   for (char** e = environ; *e; ++e)
     if (std::strncmp(*e, "PJ_", 3) == 0) {
@@ -1854,8 +1857,8 @@ void OrganModel::buildPaths() {
         w.z = nave_.caseBox(kPlace[pp.enc].caseId).hi.z + 0.05;
         from = nave_.addSource(w, OrganRoom::kNoCase, false, 0.25, 0.0, setOf(pp.enc), pp.hz);
       }
-      uint32_t h = uint32_t(pp.stop + 1) * 2654435761u ^ uint32_t(pp.key + 1) * 40503u ^ uint32_t(pp.enc + 1) * 769u;
-      auto draw = [&] { h = h * 1664525u + 1013904223u; return 2 * ((h >> 8) / 16777216.0) - 1; };
+      Rng h((uint64_t(uint32_t(pp.enc)) << 32) | randomSeed(pp.stop, pp.key));  // (the pipe's own: its stop, key, enclosure)
+      auto draw = [&] { return h.sym(); };
       const double yaw = draw() * 55 * M_PI / 180, pitch = draw() * 20 * M_PI / 180;
       pp.rpuff = nave_.addAimed(from, {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)}, kLobe);
     }

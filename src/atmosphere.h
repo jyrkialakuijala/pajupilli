@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -105,8 +106,8 @@ class AtmosphereModel : public Tube {
   double bend_ = 0, bk_ = 1;
   double sustain_ = 0.5, harmonic_ = 0.5, pluck_ = 0.5, chorus_ = 0.5;
   double dcIn_ = 0, dcOut_ = 0, dcSideIn_ = 0, dcSideOut_ = 0;
-  uint32_t rng_ = 9127;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{9127};
+  double urand() { return rng_.unit(); }
   float last_ = 0;
 };
 

@@ -9,6 +9,7 @@
 
 #include "bass.h"
 #include "performer.h"
+#include "rng.h"
 #include "slurs.h"
 #include "tube.h"
 
@@ -58,8 +59,10 @@ class BassModel : public Tube {
 // the pull's depth and the right hand's way: soft keys (up to 45) the thumb,
 // then (to 72) the flat finger, the index's side along the string, then the
 // stacked pull (index and middle as one), hard ones (from 100)
-// the pull turned outward, the string snapping back onto the fingerboard
-// (fully a slap at 127). Fingertips in turn for fast notes. The hardness
+// the pull leaning a little outward (the string growls on the fingerboard).
+// The slap (the pull turned fully outward, the string snapping back onto the
+// ebony) is the bassist's choice, not the key's: slapNext(), from
+// planBassSlaps. Fingertips in turn for fast notes. The hardness
 // knob down: always the thumb; the air knob up: the outward pull at any
 // velocity; the brightness knob is the place along the string. The joystick
 // slides the stopping finger (sideways) and rocks it (forward: vibrato). The
@@ -82,6 +85,8 @@ class BassPlayer : public Performer {
   void setHold(bool h) override;
   void seed(unsigned s) override;
   static double pluckPlace(double brightness);          // share from the bridge; -1: behind it
+  // The next key is slapped (the pull turned outward, the string snapping back onto the board).
+  void slapNext() { slapNext_ = true; }
   static const char* pluckPlaceName(double brightness);
 
  protected:
@@ -105,9 +110,27 @@ class BassPlayer : public Performer {
   int rakeNext_ = 0;
   double rakeClock_ = 0, rakeDepth_ = 0;
   double vibPhase_ = 0;
-  uint32_t rng_ = 777;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; }
+  bool slapNext_ = false;
+  Rng rng_{777};
+  double urand() { return rng_.sym(); }
 };
+
+// The bassist's slaps, chosen from the score (src/midifile.cc, -play): a slap is how a bassist
+// may say a strong note, now and then, not what a hard key is. After one, the next waits
+// 2 to 16 bars (drawn each time, PJ_BASS_SLAP_MIN / _MAX); then the bassist takes a note
+// that stands out: among the part's loudest quarter and loud in itself (velocity 86 as it
+// arrives, about a file's 100), at least as loud as the rest of its bar and louder
+// than the bar's median (a flat part: its bar's first strong note), not a harmonic (above
+// G4), with time to ring (an eighth or more to the next note). Or an occasion (the owner,
+// 2026-11-28: "perhaps bass slap could happen if there is a crash at the same time and forte or
+// more in other accompaniment"): a crash cymbal struck with the note and the other parts at
+// forte; then any note, after the shortest wait (2 bars). PJ_BASS_SLAP=0: none.
+struct BassSlapNote {
+  long tick;
+  int key, vel;
+  bool crashForte = false;  // (a crash with it, the rest of the band at forte or more)
+};  // (one part's note-ons, in time order)
+std::vector<bool> planBassSlaps(const std::vector<BassSlapNote>& notes, int div, long barTicks, uint64_t seed);
 
 // The same bass under the bow (-inst contrabass). One bow: a key is a stroke,
 // down-bow and up-bow in turn; the key's velocity is the bow's speed (and a
@@ -195,7 +218,7 @@ class BowPlayer : public BassPlayer {
   // somewhere else in the bow, so that a section's bow changes are staggered.
   double seatBow_ = 1;
   bool seated_ = false;
-  uint32_t seatRng_ = 1;
+  Rng seatRng_;
   std::vector<Pending> pend_;
 };
 

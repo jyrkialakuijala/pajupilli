@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -111,8 +112,8 @@ class EchoesModel : public Tube {
   double bend_ = 0, bk_ = 1;
   double rate_ = 0.5, intensity_ = 0.5, volume_ = 0.5, wear_ = 0.5;
   int64_t idle_ = 0, idleLimit_ = 0;
-  uint32_t rng_ = 4721;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{4721};
+  double urand() { return rng_.unit(); }
   float last_ = 0;
 };
 

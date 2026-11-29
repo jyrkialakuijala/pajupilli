@@ -28,6 +28,7 @@
 
 #include "brush.h"
 #include "plate.h"
+#include "rng.h"
 
 namespace pajupilli {
 
@@ -107,7 +108,7 @@ class HiHat {
   // The microphones.
   std::vector<float> micT_[2], micB_[2];
   float prev_[2] = {}, hp_[2] = {}, hpIn_[2] = {};
-  uint32_t rng_ = 12345;
+  Rng rng_{12345};
   float side_ = 0;
   bool asleep_ = true;
   int quiet_ = 0;

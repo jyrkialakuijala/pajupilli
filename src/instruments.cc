@@ -201,6 +201,17 @@ double noteLead(const Instrument& inst) {
   return std::strcmp(inst.name, "maracas") == 0 ? kMaracas : 0.0;
 }
 
+double noteAhead(const Instrument& inst, int key) {
+  // (the double bass, plucked or bowed: its speech slow, its fundamental's bloom after the
+  // attack, the longer the lower; the bassist plays ahead by the wave's length: the lowest note
+  // PJ_BASS_AHEAD_MS (26) early, an octave up half that, two octaves up a quarter (the author,
+  // 2026-11-28: a flat 15 ms "much better" than none; then by the wave, E1 30 ms, then 26)
+  static const double kBass = knob("PJ_BASS_AHEAD_MS", 26) / 1000;
+  if (std::strcmp(inst.name, "double-bass") == 0 || std::strcmp(inst.name, "contrabass") == 0)
+    return kBass * std::exp2(-std::max(0, key - inst.lo) / 12.0);
+  return 0;
+}
+
 bool& noteLeadsApplied() {
   static bool applied = false;
   return applied;

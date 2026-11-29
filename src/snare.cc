@@ -4,7 +4,9 @@
 #include <cmath>
 #include <complex>
 
+#include "kittune.h"
 #include "knob.h"
+#include "rng.h"
 
 namespace pajupilli {
 
@@ -33,6 +35,13 @@ SnareSpec snareSpec() {
   s.snareHead.zeta0 = knob("PJ_SNARE_ZETA0", 0.012);
   s.snareHead.zeta = knob("PJ_SNARE_ZETA2", 0.012);
   s.snareHead.seed = 2;
+  // The kit tuned for the piece (src/kittune.h): each head to its own pitch, the (0,1) mode of the
+  // head alone, f = 2.405 c / (2 pi R), c = sqrt(T / sigma). (The built-in 3000 and 2600 N/m:
+  // the batter's 231 Hz, near Bb3, the snare head's 337 Hz, near E4.)
+  const KitTuning& kt = kitTuning();
+  auto tensionFor = [](double sigma, double R, double f) { const double c = 2 * kPi * R * f / 2.405; return sigma * c * c; };
+  if (kt.set && kt.snareTopHz > 0) s.batter.tension = tensionFor(s.batter.sigma, s.batter.radius, kt.snareTopHz);
+  if (kt.set && kt.snareBottomHz > 0) s.snareHead.tension = tensionFor(s.snareHead.sigma, s.snareHead.radius, kt.snareBottomHz);
   s.air.volume = kPi * 0.178 * 0.178 * knob("PJ_SNARE_DEPTH", 0.14);
   s.wires = int(knob("PJ_SNARE_WIRES", 10));
   s.wireMu = knob("PJ_SNARE_WIREMU", 0.015);
@@ -79,8 +88,8 @@ Snare::Snare(double fs, const SnareSpec& spec)
   cPhi_.assign(size_t(nc_) * nh_, 0);
   cz_.assign(nc_, 0); cv_ = cz_; cf_ = cz_;
   std::vector<float> phi(sn_.modes());
-  uint32_t rng = 777;
-  auto ur = [&]() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) * (1.0 / 16777216.0); };
+  Rng rng(777);
+  auto ur = [&]() { return rng.unit(); };
   const double R = s_.snareHead.radius;
   double meanL = 0;
   for (int w = 0; w < nw_; ++w) {

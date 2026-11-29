@@ -8,6 +8,7 @@
 #include "knob.h"
 #include "slurs.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -58,7 +59,7 @@ void ReedPlayer::aim(double dt) {
 
 void ReedPlayer::seed(unsigned s) {
   aimSeed_ = s;
-  rng_ = 4242u + 7907u * s;
+  rng_.reseed((uint64_t(s) << 32) | 4242);
   vib_.seed(s);
   if (s == 0) return;
   for (int i = 0; i < 4; ++i) urand();
@@ -85,7 +86,7 @@ void ReedPlayer::noteOn(int midi, int velocity) {
       if (!d && !x.pipe.sounding()) d = &x;
     if (!d) { d = &drones_[droneNext_]; droneNext_ = (droneNext_ + 1) % 4; }
     d->midi = midi;
-    d->pipe.start(fs_, 440.0 * std::exp2((midi - 69) / 12.0) * (1 + 0.0015 * urand()), unsigned(midi * 7 + droneNext_));
+    d->pipe.start(fs_, tunedHz(midi) * (1 + 0.0015 * urand()), unsigned(midi * 7 + droneNext_));
     blowing_ = true;
     (void)velocity;
     return;
@@ -99,6 +100,8 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   aimEnd_ = cued_ && cue_.v[kCuePhraseEnd] > 0.5f;
   const Articulation art = articulate(midi, velocity, legato);
   const int from = note_;
+  toneFrom_ = from;
+  toneGap_ = blowing_ ? 0.0 : sinceOff_;
   note_ = midi;
   // A key harder (or softer) than the note can be played: the dynamics stop
   // at the note's calibrated range, and the attack with them (the tongue, the
@@ -267,8 +270,16 @@ void ReedPlayer::applyNote(Attack a) {
   // The start as practised for this note (src/slurs.h): the tongue, the breath, the lips' set.
   // (Not the bag's piper, nor a slur's own touch of the tongue.)
   riseX_ = 1;
-  AttackGesture ag;
-  if (!bag_ && !ringing_ && attackGesture(inst_.name, note_, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &ag)) {
+  AttackGesture ag, tone;
+  const double startDyn = std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0);
+  bool started = !bag_ && !ringing_ && attackGesture(inst_.name, note_, startDyn, &ag);
+  // (... and out of the note before, as practised for the interval: tools/slurs.py tongued)
+  if (!bag_ && !ringing_ && toneGesture(inst_.name, toneFrom_, note_, startDyn, toneGap_, &tone)) {
+    addTone(&ag, tone);
+    started = true;
+  }
+  toneFrom_ = -1;  // (a slur's touch of the tongue, or a note from the stack, is not one)
+  if (started) {
     tongueRelease_ *= ag.release;
     lungAttack_ *= ag.rise;
     riseX_ = ag.rise;

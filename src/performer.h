@@ -8,7 +8,9 @@
 
 #include "calibrate.h"
 #include "director.h"
+#include "rng.h"
 #include "tube.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -29,7 +31,7 @@ class SoundingSet;  // (src/band.h)
 // PJ_VIBNOISE scales the breathing.
 class Vibrato {
  public:
-  void seed(unsigned s) { rng_ = 31337u + 104729u * s; }
+  void seed(unsigned s) { rng_.reseed((uint64_t(s) << 32) | 31337); }
   void setPhase(double ph) { re_ = std::cos(ph); im_ = std::sin(ph); }
   // One block: rate (Hz), the time since the attack (s: a new attack when it
   // goes back), the support (0..1, dynamics), the wander (0 steady .. 1
@@ -41,8 +43,8 @@ class Vibrato {
  private:
   double re_ = 1, im_ = 0, n1_ = 0, rateN_ = 0, d1_ = 0, depthN_ = 0, env_ = 0, last_ = 1e9;
   double delay_ = 0.3, fade_ = 0.4, curve_ = 1, start_ = 1;
-  uint32_t rng_ = 31337;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; }
+  Rng rng_{31337};
+  double urand() { return rng_.sym(); }  // -1 .. 1
 };
 
 class Performer {
@@ -218,7 +220,7 @@ class Performer {
   double glideMix() const;
   // The pitch the glide passes (fractional MIDI note) and its frequency.
   double glideNote() const { return gliding() ? glideFrom_ + (note_ - glideFrom_) * glideMix() : note_; }
-  double glideFrequency() const { return 440 * std::exp2((glideNote() - 69) / 12); }
+  double glideFrequency() const { return tunedHz(glideNote()); }
   // The lips' setting along the glide: the old note's, moving to the new one's (x this).
   double glideCover(int note, double dyn) const;
   // The fingers' glide for the next fingering (signed s: + rising), once.
@@ -249,6 +251,7 @@ class Performer {
   // Articulation.
   double now_ = 0, lastOnAt_ = -1e9, lastOffAt_ = -1e9, lastVel_ = 64;
   int glideFrom_ = -1;
+  double glideCurve_ = 1;  // (a zahfa: > 1 lingers by the note it leaves, < 1 lets go early)
   double glideT_ = 1e9, glideDur_ = 0, holeGlide_ = 0, glideEar_ = 0;
   bool stopping_ = false;
   int lastArt_ = 0;

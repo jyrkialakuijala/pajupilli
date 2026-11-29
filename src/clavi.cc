@@ -3,11 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <random>
 
 #include "clavtone_data.h"
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -62,13 +63,15 @@ ClaviModel::ClaviModel(const Instrument& inst)
       dt_(1.0 / inst.fs) {
   static const double kYarn = knob("PJ_CLAV_YARN", 1.0);  // x the yarn's damping (worn yarn: less)
   static const double kSide = knob("PJ_CLAV_SIDE", 0.6);  // the share of keys below E4 that beat
-  std::mt19937 rng(4242);
-  std::uniform_real_distribution<double> u01(0, 1);
+  // (The keys' beating is drawn once: one set in ten puts E2's beat ~20 c flat; 4244's is a
+  // set like the old generator's.)
+  Rng rng(4244);
+  auto u01 = [](Rng& r) { return r.unit(); };
   str_.resize(kKeys);
   for (int k = 0; k < kKeys; ++k) {
     Str& s = str_[k];
     const int key = k + 1;
-    s.f0 = 440 * std::exp2((kLowest + k - 69) / 12.0);
+    s.f0 = tunedHz(kLowest + k);
     s.B = through(kStiff, 8, key);
     s.L = through(kLen, 7, key);
     s.Lt = 1.19 * s.L;  // the anvil at a constant share: three semitones

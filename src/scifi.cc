@@ -7,6 +7,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -45,7 +46,7 @@ void SciFiModel::keyOn(int midi, int velocity) {
   }
   Note n;
   n.midi = midi;
-  n.f0 = 440 * std::exp2((midi - 69) / 12.0);
+  n.f0 = tunedHz(midi);
   const double oct = (midi - 60) / 12.0;  // octaves from middle C
 
   // The discharge. The drive: 1 (a sine, barely folded) .. the fold knob's 1.5 .. 30, by the

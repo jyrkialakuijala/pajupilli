@@ -1,4 +1,5 @@
 #include "plate.h"
+#include "rng.h"
 #include "vmath.h"
 
 #include <algorithm>
@@ -8,10 +9,7 @@ namespace pajupilli {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-double urand(uint32_t& s) {
-  s = s * 1664525u + 1013904223u;
-  return (s >> 8) * (1.0 / 16777216.0);
-}
+double urand(Rng& r) { return r.unit(); }  // 0 .. 1
 double jd(int m, double x) {  // J_m'
   return m == 0 ? -std::cyl_bessel_j(1.0, x) : std::cyl_bessel_j(double(m - 1), x) - m / x * std::cyl_bessel_j(double(m), x);
 }
@@ -45,7 +43,7 @@ Plate::Plate(double fs, const PlateSpec& spec) : spec_(spec), fs_(fs), dt_(1 / f
   const double fDome = spec.domeRadius > 0 ? std::sqrt(spec.E / spec.rho) / (2 * kPi * spec.domeRadius) : 0;
   struct Mode { double f; int m, nc, fam, kind; double norm, c0, s0, mid; };
   std::vector<Mode> modes;
-  uint32_t rng = 60013u + 7919u * spec.seed;
+  Rng rng((uint64_t(spec.seed) << 32) | 60013);
   int fam = 0;
   for (int m = 0; m < 200; ++m) {
     std::vector<double> roots;
@@ -124,7 +122,7 @@ Plate::Plate(double fs, const PlateSpec& spec) : spec_(spec), fs_(fs), dt_(1 / f
     double sum = 0;
     for (int k = nCore_; k < nTop_; ++k) sum += 1 / freq_[k];
     for (int k = nCore_; k < nTop_; ++k) kickShare_[k] = float(1 / freq_[k] / sum);
-    bloomRng_ = 2654435761u * (spec.seed + 7);
+    bloomRng_.reseed((uint64_t(spec.seed) << 32) | 7);
   }
   coefs();
 }
@@ -148,7 +146,7 @@ void Plate::bloom() {
   if (bloomTaken_ > 0) {
     auto gauss = [this]() {
       float t = 0;
-      for (int j = 0; j < 4; ++j) { bloomRng_ = bloomRng_ * 1664525u + 1013904223u; t += float(bloomRng_ >> 8) * (1.0f / 16777216.0f) - 0.5f; }
+      for (int j = 0; j < 4; ++j) t += 0.5f * bloomRng_.uniform();  // (each in -0.5 .. 0.5)
       return t * 1.7320508f;  // (four uniforms: unit variance)
     };
     for (int k = nCore_; k < nTop_; ++k) v_[k] += float(std::sqrt(2 * spec_.bloomPass * bloomTaken_ * kickShare_[k])) * gauss();

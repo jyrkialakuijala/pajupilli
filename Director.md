@@ -31,6 +31,35 @@ of it exists and what does not.
 - **Organs:** `organ-plan` and tonewheel organ parts take only the shared time; their own plans still do
   their articulation and balance. The migration below is not started.
 
+- **The last chord listened to** (2026-11-28; src/midifile.cc, `PJ_FINAL_LISTEN`, 0: as written). The owner:
+  "the director may choose to listen to the last accord a bit longer then prescribed in the music --
+  especially if it is a middle/low register chord on grand piano, or tubular bells". The last chord
+  (the pitched notes begun within 60 ms of one another, the last such group): its notes on the grand
+  piano and the tubular bells, if their median key is G4 or under, are held × 1.5 and 1.5 s more at
+  G4, up to × 2 and 3.5 s more two octaves lower (at most 7 s more); the sustain pedal on their
+  channel lifts with them. The other parts end as written. It holds whether the director acts or
+  stays out. [M] A piano phrase ending on C2 C3 G3 E4: above −40 dB until 11.7 s against 9.2 s;
+  on the bells (C4 E4 G4) 11.6 against 9.6 s; a high chord (C5–C6) unchanged.
+  Listening: `listen/lastchord-*-{held,written}-listen.wav`.
+
+- **The maqam** (2026-11-29; `src/maqam.*`, `research/maqam.md`). Before the piece starts the director
+  decides whether it is Arabic or Middle Eastern, names its maqam and tonic, and sets one tuning for the
+  whole band. Every instrument is built and calibrated to it; those who tune by ear leave it alone.
+  Evidence, in points: the name 3 (or 2, a word of colour only), its own quarter tones 3, an augmented
+  second 2 (1 if mixed), a drone 1, a cycle of the rhythms 1, hand drums 1, the instruments 1; against
+  it, chords moving on other roots (1 or 2), jazz or rock guitars 2. Five are enough (four with an
+  augmented second, or the strong name with a fitting scale or cycle). A file that bends its own quarter
+  tones keeps them and is not retuned; with chords that move, or ajam, equal temperament.
+  `-maqam auto|off|NAME[:TONIC]`, `PJ_DIRECTOR_MAQAM`. [M] 5655 files read: of the 35 in the two Arabic
+  folders 23 are called Middle Eastern (the other 12 have moving chords: equal temperament), and
+  of the 5620 others five, all game music in that style (Egypt, Arabian 2 and 3, Scarab, Bandit Camp).
+  Missed there by the points: Arabian, Arabique, Oriental, Desert Voyage, Desert Heat, The Desert (chords
+  that move, or a word of colour only).
+- **The iqa'** (`src/iqa.*`). The cycle is read from the drums (low strokes against high). The hand
+  drums play dum, tek and ka (no tumbao), the tambourine a riqq, the cabasa and the director's accents
+  follow the cycle, the other percussion is leaned on it (`PJ_IQA_LEAN`). `PJ_DIRECTOR_IQA=0`: off.
+- **The zahfa** (`src/zahfa.*`): the maqam's slides, see `research/maqam.md`. `PJ_ZAHFA` (1; 0: none).
+
 Not built: the meter map, anacrusis, harmony and cadences, sections, appoggiaturas, sforzando
 from file velocities, the fermata written as a tempo drop, agogic catch-up, phrase shaping,
 drums following the level, tests in `tools/test.py`, the README section. Checked by hand on

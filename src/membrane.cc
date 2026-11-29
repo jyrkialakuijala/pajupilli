@@ -3,17 +3,15 @@
 #include <algorithm>
 #include <cmath>
 
+#include "rng.h"
+
 namespace pajupilli {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRho = 1.2, kC = 343.0;
 
-uint32_t next(uint32_t& s) {
-  s = s * 1664525u + 1013904223u;
-  return s;
-}
-double urand(uint32_t& s) { return (next(s) >> 8) * (1.0 / 16777216.0); }  // 0 .. 1
+double urand(Rng& r) { return r.unit(); }  // 0 .. 1
 }  // namespace
 
 Membrane::Membrane(double fs, const HeadSpec& spec) : spec_(spec), fs_(fs), dt_(1 / fs) {
@@ -21,7 +19,7 @@ Membrane::Membrane(double fs, const HeadSpec& spec) : spec_(spec), fs_(fs), dt_(
   const double jmax = 2 * kPi * spec.top * R / c;
   struct Mode { double f; int m, fam, kind; double norm, vol, c0, s0; int n; double split; };
   std::vector<Mode> modes;
-  uint32_t rng = 9001u + 7919u * spec.seed;
+  Rng rng((uint64_t(9001) << 32) | uint32_t(spec.seed));
   int fam = 0;
   for (int m = 0;; ++m) {
     // The zeros of J_m up to jmax (the first lies above m).

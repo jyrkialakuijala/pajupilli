@@ -48,6 +48,7 @@
 #include "room.h"
 #include "vmath.h"
 #include "voice.h"
+#include "maqam.h"
 
 using namespace pajupilli;
 
@@ -409,6 +410,8 @@ const char kUsage[] =
     "  -play FILE.mid      play a MIDI file: each channel's GM program on its\n"
     "                      instrument (or the nearest built), drums on the\n"
     "                      percussion built; played as it is rendered (or -o)\n"
+    "  -maqam M            with -play: the tuning of Arabic and Middle Eastern music: auto (the\n"
+    "                      director reads it), off, or a maqam (hijaz, rast, bayati, ...: MANUAL.md)\n"
     "  -director M         with -play: the director (Director.md) reads the whole file first\n"
     "                      and gives every part one reading: phrases, dynamics, accents,\n"
     "                      vibrato, a final ritardando, fermatas. auto (default): only\n"
@@ -638,6 +641,9 @@ int run(int argc, char** argv) {
     else if (a == "-play") playFile = next();
     else if (a == "-director") {
       if (!setDirectorMode(next())) { std::fprintf(stderr, "-director: on, off or auto\n"); return 1; }
+    }
+    else if (a == "-maqam") {
+      if (!setMaqam(next())) { std::fprintf(stderr, "-maqam: auto, off or a maqam (hijaz, hijazkar, nikriz, saba, bayati, rast, kurd, nahawand), its tonic after a colon if not the piece's (0 = C .. 11 = B)\n"); return 1; }
     }
     else if (a == "-style") {
       if (!setDirectorStyle(next())) { std::fprintf(stderr, "-style: baroque, french, classical, romantic or auto\n"); return 1; }

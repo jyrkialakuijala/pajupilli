@@ -96,8 +96,8 @@ class RainModel : public Tube {
   double density_ = 0.5, water_ = 0.5, ring_ = 0.5, bowls_ = 0.75;
   double gust_ = 0, gustF_ = 1;  // the wind: an Ornstein-Uhlenbeck walk, its factor on the rate
   int gustCount_ = 0;
-  uint32_t rng_ = 977;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{977};
+  double urand() { return rng_.unit(); }  // 0 .. 1
   float last_ = 0;
 };
 

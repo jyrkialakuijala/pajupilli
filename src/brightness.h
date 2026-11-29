@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -108,8 +109,8 @@ class SingingArcModel : public Tube {
   double bend_ = 0, bk_ = 1;
   double length_ = 0.5, chorus_ = 0.5, hiss_ = 0.5, release_ = 0.5;
   double z1_[2][4][2] = {};  // the down-sampling filters' states (mid, side)
-  uint32_t rng_ = 4057;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{4057};
+  double urand() { return rng_.unit(); }
   float last_ = 0;
 };
 

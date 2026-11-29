@@ -12,6 +12,7 @@
 #include "knob.h"
 #include "songclock.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -27,7 +28,7 @@ const NoteInfo kModalNotes[128] = {
 };
 const Design kModalDesign = {nullptr, 0, nullptr, 0, kModalNotes, 0, 0, false, nullptr, 0, {}, {}};
 
-double hz(double midi) { return 440 * std::exp2((midi - 69) / 12); }
+double hz(double midi) { return tunedHz(midi); }
 
 // A string on the bridge (at x = 0) and the nut: n modes, inharmonicity B,
 // decay t60(f) = 1 / (a + b f^2) style: t60 of mode k = t0 / (1 + (f_k / fc)^2)
@@ -109,7 +110,8 @@ struct ModeList {
   float split;  // doublets: each mode's twin x (1 + split)
 };
 
-void struckDef(ModalSet::Def& d, const ModeList& m, double f0, double mass, uint32_t seed) {
+void struckDef(ModalSet::Def& d, const ModeList& m, double f0, double mass, uint64_t seed) {
+  Rng r(seed);  // (each mode's side: + or -)
   d = ModalSet::Def();
   d.n = std::min(m.n, int(ModalSet::kModes));
   d.modalMass = float(mass);
@@ -120,9 +122,8 @@ void struckDef(ModalSet::Def& d, const ModeList& m, double f0, double mass, uint
     d.freq[k] = float(f);
     d.t60[k] = float(m.t60[k] * fastPow(m.fRef / std::max(f, 20.0), m.tExp));
     d.exc[k] = m.amp[k];
-    seed = seed * 1664525u + 1013904223u;
     d.rad[k] = m.amp[k];
-    d.side[k] = float(0.4 * m.amp[k] * (((seed >> 9) & 1) ? 1 : -1));
+    d.side[k] = float(0.4 * m.amp[k] * ((r.next() >> 63) ? 1 : -1));
   }
 }
 
@@ -797,8 +798,8 @@ void ModalModel::build1() {
       // to 14 kHz), the damping measured as xi = 8e-3 w^-0.4 (t60 18 s at
       // 100 Hz, 4.5 s at 1 kHz, 1.7 s at 5 kHz); struck by a stick for ~1 ms.
       ModalSet c(fs_);
-      uint32_t r = 1234567u;
-      auto rnd = [&]() { r = r * 1664525u + 1013904223u; return (r >> 8) * (1.0 / 16777216.0); };
+      Rng r(1234567);
+      auto rnd = [&]() { return r.unit(); };
       for (int v = 0; v < 3; ++v) {
         ModalSet::Def d;
         d.n = ModalSet::kModes;
@@ -1116,7 +1117,7 @@ void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
     m_.stopString(best, hz(open[best]));
     kotoOpen_[best] = open[best];
   }
-  if (kJi > 0 && !std::equal(open, open + 13, kotoTunedFor_)) kotoTune(open);
+  if (kJi > 0 && !tunedToMaqam() && !std::equal(open, open + 13, kotoTunedFor_)) kotoTune(open);
   const int press = key - open[best];
   // An open string as the tuner left it (kotoTune: by fifths, fourths and octaves); nudged half way
   // only when the rest of the band disagrees by more than 6 c (as experts correct a fifth in
@@ -1124,7 +1125,7 @@ void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
   // first pluck by whatever then rang, a third against a ringing string came out just, -14 c, not
   // the koto's). A press is set anew each time, by ear against all that sounds, its own strings too.
   double cents = 0, want = 0, w = 0;
-  if (kJi > 0) {
+  if (kJi > 0 && !tunedToMaqam()) {  // (a maqam: the ji are placed to it)
     if (press == 0) cents = kotoJi_[best];
     if (band_) {
       want = kotoPull(best, key, midi, &w, press > 0);
@@ -1182,7 +1183,7 @@ void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
   kotoStroke(best, vib, kotoFingerFor(midi, now), amp, midi);
 }
 
-void ModalPlayer::seed(unsigned s) { rng_ = 4711u + 7919u * s; }
+void ModalPlayer::seed(unsigned s) { rng_.reseed((uint64_t(s) << 32) | 4711); }
 
 void ModalPlayer::setMotorPlan(const std::vector<MotorStep>& plan) {
   motor_ = plan;
@@ -1265,8 +1266,13 @@ int ModalPlayer::pickString(int midi) const {
     const ModalModel::Str& st = m_.strings[i];
     if (st.f0 > f * 1.0001) continue;
     if (m_.type() == ModalModel::kBanjo && i == 0 && std::fabs(12 * std::log2(f / st.f0)) > 0.01) continue;  // the 5th: open only
-    if (best < 0 || (keyOf_[st.vib] < 0 && keyOf_[m_.strings[best].vib] >= 0) ||
-        ((keyOf_[st.vib] < 0) == (keyOf_[m_.strings[best].vib] < 0) && st.f0 > m_.strings[best].f0))
+    // (a string only the pedal keeps ringing is free to take: its key is up, no finger is on it. Counted as
+    // taken, each note under the pedal went to a lower string stopped higher up: softer and sooner gone.
+    // Not the sitar: plucked anew while it rings under the pedal, its main string's peak doubled)
+    const bool sitar = m_.type() == ModalModel::kSitar;
+    auto taken = [&](int vib) { return keyOf_[vib] >= 0 && (sitar || held_[keyOf_[vib]]); };
+    if (best < 0 || (!taken(st.vib) && taken(m_.strings[best].vib)) ||
+        (taken(st.vib) == taken(m_.strings[best].vib) && st.f0 > m_.strings[best].f0))
       best = i;
   }
   if (best < 0) {  // below every string: the lowest, tuned down (a scordatura)
@@ -1425,12 +1431,12 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         // blow: a hammer as heavy as the bell's modal mass would bounce on the
         // rim and comb out the tierce).
         mass = 0.05;
-        struckDef(d, {9, kChurchRatio, kChurchT60, kChurchAmp, 1.0f, 1000, 0.003f}, hz(midi), mass, rng_);
+        struckDef(d, {9, kChurchRatio, kChurchT60, kChurchAmp, 1.0f, 1000, 0.003f}, hz(midi), mass, rng_.next());
         for (int k = 0; k < d.n; ++k) d.rad[k] *= 3.5f;  // (as loud as the handbells above)
         mallet = 0.02; K = 1e9; alpha = 2.5;
       } else if (t == ModalModel::kTinkle) {
         mass = 0.005;
-        struckDef(d, {10, kBellRatio, kBellT60, kBellAmp, 1.0f, 1000, 0.001f}, hz(midi), mass, rng_);
+        struckDef(d, {10, kBellRatio, kBellT60, kBellAmp, 1.0f, 1000, 0.001f}, hz(midi), mass, rng_.next());
         mallet = 0.01; K = 5e9;  // the clapper: contact ~0.1 ms
       } else if (t == ModalModel::kAgogo) {
         // (The bell's modal mass against the stick's tip: a tip as heavy as
@@ -1439,11 +1445,11 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         // short.)
         static const double bellMass = knob("PJ_AGOGO_MASS", 0.08), tip = knob("PJ_AGOGO_TIP", 0.006);
         mass = bellMass;
-        struckDef(d, {9, kAgogoRatio, kAgogoT60, kAgogoAmp, 0.0f, 800, 0.03f}, hz(midi), mass, rng_);
+        struckDef(d, {9, kAgogoRatio, kAgogoT60, kAgogoAmp, 0.0f, 800, 0.03f}, hz(midi), mass, rng_.next());
         mallet = tip; K = 3e9;  // a stick's tip: ~0.05 ms
       } else if (t == ModalModel::kWoodblock) {
         mass = 0.03;
-        struckDef(d, {5, kBlockRatio, kBlockT60, kBlockAmp, 1.0f, 800, 0}, hz(midi), mass, rng_);
+        struckDef(d, {5, kBlockRatio, kBlockT60, kBlockAmp, 1.0f, 800, 0}, hz(midi), mass, rng_.next());
         // The stick on wood ~0.5 ms (a harder, shorter contact clicks: its
         // step in velocity spreads over every band); the lip's upper partials
         // a little down too: the knock's click ~8 dB under what it was.
@@ -1458,7 +1464,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         // up to a semitone sharp at first (tension modulation, settling in
         // ~0.25 s).
         mass = 0.3;
-        struckDef(d, {9, kTaikoRatio, kTaikoT60, kTaikoAmp, 0.0f, 100, 0.002f}, hz(midi), mass, rng_);
+        struckDef(d, {9, kTaikoRatio, kTaikoT60, kTaikoAmp, 0.0f, 100, 0.002f}, hz(midi), mass, rng_.next());
         d.glide = 0.12f;
         d.glideRef = 3e-3f;
         mallet = 0.17; K = 3e6; speed = 7.5 * amp;
@@ -1623,9 +1629,7 @@ void ModalPlayer::render(float* out, int n) {
       for (int v = 0; v < ModalModel::kVibBars; ++v) {
         const int pc = (ModalModel::kVibLo + v) % 12;
         const bool acc = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
-        uint32_t h = 2654435761u * uint32_t(v + 1);
-        h ^= h >> 15;
-        const double disc = kDisc * ((h & 0xffff) / 32767.5 - 1);
+        const double disc = kDisc * Rng(uint64_t(v + 1)).sym();  // (the bar's own draw: the same every block)
         const double open = 0.15 + 0.85 * std::fabs(std::cos(fanPh_ + kFanPh + disc + (acc ? rowAcc : 0)));
         s_.setCoupling(v, float(1 - depth * (1 - open)));
       }

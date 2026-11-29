@@ -19,7 +19,7 @@ BellTreeModel::BellTreeModel(const Instrument& inst) : Tube(inst), set_(inst.fs)
   // the bottom, 1.4 s at the top).
   static const double lo = knob("PJ_BELLTREE_LO", 4000), hi = knob("PJ_BELLTREE_HI", 11000);
   const double ratio[3] = {1, 1.62, 2.43}, level[3] = {1, 0.6, 0.35};
-  uint32_t h = 4242;
+  Rng h(4242);
   for (int b = 0; b < kBells; ++b) {
     ModalSet::Def def;
     def.one = true;
@@ -28,14 +28,13 @@ BellTreeModel::BellTreeModel(const Instrument& inst) : Tube(inst), set_(inst.fs)
     const double f0 = hi * fastPow(lo / hi, b / double(kBells - 1));  // b = 0: the top
     int n = 0;
     for (int k = 0; k < 3; ++k) {
-      h = h * 1664525u + 1013904223u;
-      const double f = f0 * ratio[k] * (1 + 0.01 * (((h >> 8) & 0xffff) / 65536.0 - 0.5));
+      const double f = f0 * ratio[k] * (1 + 0.01 * (h.unit() - 0.5));
       if (f > 19500) break;
       def.freq[n] = float(f);
       def.t60[n] = float((1.4 + 1.1 * b / double(kBells - 1)) / (1 + 0.3 * k) * knob("PJ_BELLTREE_T60", 1.0));
       def.exc[n] = 1;
       def.rad[n] = float(level[k] / ratio[k]);
-      def.side[n] = float(0.6 * def.rad[n] * (((h >> 9) & 1) ? 1 : -1) * (b % 2 ? 1 : -1));
+      def.side[n] = float(0.6 * def.rad[n] * (h.unit() < 0.5 ? 1 : -1) * (b % 2 ? 1 : -1));
       ++n;
     }
     def.n = n;
@@ -55,8 +54,7 @@ float BellTreeModel::sample() {
   // The beater reaching the next bell: struck (brass on brass, ~0.05 ms),
   // each a little harder or softer as the hand slides.
   while (next_ < kBells && at_ >= next_ * step_) {
-    rng_ = rng_ * 1664525u + 1013904223u;
-    const double jit = 0.8 + 0.4 * ((rng_ >> 8) * (1.0 / 16777216.0));
+    const double jit = 0.8 + 0.4 * rng_.unit();
     set_.strike(next_, 0.003, speed_ * jit, 1e10, 1.5);  // (the beater lighter than the bells)
     ++next_;
   }

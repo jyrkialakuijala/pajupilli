@@ -61,6 +61,8 @@ class ReedPlayer : public Performer {
   int stackTop_ = 0, stack_[16];
   int keyVel_ = 64;
   double lung_ = 0, lungAttack_ = 0.008, sinceOff_ = 1e9, sinceOn_ = 0;
+  int toneFrom_ = -1;      // (a tongued note's key before, and the gap since it: toneGesture)
+  double toneGap_ = 1e9;
   double riseX_ = 1;  // (a practised start's breath rise, x the plain one: undone at the next slur)
   // A bagpipe: the bag's steady pressure, no lips, no tongue; notes split by grace notes.
   bool bag_ = false;
@@ -77,9 +79,9 @@ class ReedPlayer : public Performer {
   Vibrato vib_;  // its own vibrato (performer.h)
   double flutterPhase_ = 0, flutterRate_ = 27;
   double kEarStart_ = 0, kEarRange_ = 120, kDynP_, kDynLip_, kVelDyn_, kRollLip_, kP_;
-  uint32_t rng_ = 4242;
+  Rng rng_{4242};
   double w1a_ = 0, w1b_ = 0, w2a_ = 0, w2b_ = 0;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; }
+  double urand() { return rng_.sym(); }  // -1 .. 1
 };
 
 }  // namespace pajupilli

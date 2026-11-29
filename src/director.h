@@ -29,6 +29,9 @@
 #include <utility>
 #include <vector>
 
+#include "iqa.h"
+#include "maqam.h"
+
 namespace pajupilli {
 
 // The cue's dimensions.
@@ -56,6 +59,7 @@ enum {
   kCueOwnBusy,    // the band's activity while it sounds: the other parts' note-ons per second
   kCueOwnRamp,    // 0 .. 1: it leads up: the part's next note higher and harder, the band busier after it
   kCueOwnSize,    // 0 .. 1: how far it may grow, considered (0: a pad's note, a chord's, under a melody)
+  kCueSlide,      // a wind's slide into this note from the one before (s; 0: none): the zahfa, src/zahfa.h
   kCueDims
 };
 struct Cue {
@@ -80,6 +84,7 @@ struct DirInput {
   std::vector<std::pair<long, int>> drums;
   bool program[128] = {};
   bool jazzBand = false;
+  MaqamInput maqam;  // (for the maqam: what else it hears, src/maqam.h)
 };
 
 struct Direction {
@@ -116,6 +121,11 @@ struct Direction {
   // (slow: a quarter of 0.75 s or longer, under 80 a minute): room for a keyboard's rotary
   // speaker (the owner's: the electric piano into its Leslies).
   bool sparse = false, ballad = false;
+  // Arabic or Middle Eastern: its maqam, the tuning it sets for the whole band, its iqa' (the
+  // file player puts them in force, keyTuning() and iqaPiece(), before any instrument is built).
+  MaqamReading maqam;
+  Iqa iqa;
+  std::string iqaWhy;
 };
 
 // The director's verdict on the piece being played: jazz or not (false until a file is read).

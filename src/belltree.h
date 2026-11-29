@@ -11,6 +11,7 @@
 
 #include "modal.h"
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -37,7 +38,7 @@ class BellTreeModel : public Tube {
   // bell's speed.
   int next_ = kBells;
   double at_ = 0, step_ = 0, speed_ = 0;
-  uint32_t rng_ = 77;
+  Rng rng_{77};
   float last_ = 0;
   std::vector<float> side_, sideOut_;
 };

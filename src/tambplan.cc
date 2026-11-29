@@ -1,4 +1,5 @@
 #include "tambplan.h"
+#include "iqa.h"
 
 #include <algorithm>
 #include <cmath>
@@ -233,7 +234,37 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
     if (shakerHere) { v *= 0.6; ++nShakerSoft; }
     g.height = float(std::clamp(0.35 + 0.4 * (v - 40) / 70, 0.2, 0.85)) + (dir.amped ? 0.1f : 0.0f);
     g.tilt = 0.5f;
-    if (groove) {
+    if (dir.riqq) {
+      // The riqq: held before the chest, the fingers of both hands. A dum on the head (the
+      // index, near the rim's inside, the jingles still), a tek on the jingles at the rim, what falls
+      // between them the ring fingers' light jingles; played out (a loud band), shaken open: the
+      // heel's stop on the cycle's strong strokes. Without a cycle made out, the beat a tek, the half
+      // bar's and the bar's a dum.
+      const Iqa& iq = iqaPiece();
+      bool first = false;
+      Iqa::Role role = iq.at(q, &first);
+      if (iq.n == 0) role = onBeat && pos16 % 8 == 0 ? Iqa::kDum : onBeat || pos16 % 4 == 2 ? Iqa::kTek : Iqa::kBetween;
+      g.drive = TambGesture::kHead;
+      g.height = 0.5f;
+      g.tilt = 0.75f;
+      if (role == Iqa::kDum) {
+        g.striker = TambGesture::kFingers;
+        g.place = 0.7f;
+        if (!intent) v += first ? 6 : 3;
+      } else if (role == Iqa::kTek) {
+        g.striker = TambGesture::kFingertips;
+        g.fingers = 2;
+        g.place = 0.08f;
+        if (bandLoud && v >= 85) { g.drive = TambGesture::kAgainst; g.striker = TambGesture::kHeel; ++nBack; }
+        if (!intent) v += 2;
+      } else {
+        g.striker = TambGesture::kFingertips;
+        g.fingers = 1;
+        g.place = 0.04f;
+        v -= intent ? 4 : 14;
+      }
+      if (g.drive == TambGesture::kHead) ++nHead;
+    } else if (groove) {
       const double hatsNow = countIn(hats, t - 0.5 * b, t + 0.5 * b);
       // (the hi-hat already on sixteenths and the tambourine too: the in-between ones left to the hats)
       if (odd && hatsNow >= 4 && gn <= 0.3 && !intent) { p.skip = true; ++nThin; continue; }
@@ -315,7 +346,7 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
   // crash marks it), a shake of a beat into it, the first stroke struck. At most twice; not in
   // a classical reading or jazz.
   std::vector<TambPlanned> added;
-  if (!dir.classical && !dir.jazz) {
+  if (!dir.classical && !dir.jazz && !dir.riqq) {
     for (int j = 0; j < n && nLeadIn < int(knob("PJ_TAMB_LEADINS", 2)); ++j) {
       if (!live(j) || isRoll[j]) continue;
       const double t = out[j].t, b = beatLen(t);
@@ -352,7 +383,7 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
                   "%d left to the shaker (heard twice), %d softer with its note; rolls %d shaken, %d with the thumb; in the groove %d down, %d up, %d backbeats "
                   "against the hand; strokes on the head %d, against the leg %d, twists %d; choked %d; lead-in shakes added %d)",
                   n, intent ? "its velocities meant" : transcribed ? "a transcription (flat, off the grid)" : "flat velocities on the grid",
-                  dir.classical ? ", the concert tambourine" : dir.jazz ? ", jazz" : dir.amped ? ", rock or funk" : "", kept, nStray, nDouble, nThin,
+                  dir.riqq ? ", a riqq on its iqa'" : dir.classical ? ", the concert tambourine" : dir.jazz ? ", jazz" : dir.amped ? ", rock or funk" : "", kept, nStray, nDouble, nThin,
                   nShakerLike, nShakerSoft, nShakeRoll, nThumbRoll, nDown, nUp, nBack, nHead, nLeg, nTwist, nChoke, nLeadIn);
     *summary = buf;
   }

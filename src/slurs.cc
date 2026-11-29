@@ -28,6 +28,13 @@ struct AttackRow {
   float dyn;
   AttackGesture g;
 };
+struct ToneRow {
+  const char* inst;
+  int from;      // the key left (sounding MIDI); -1: the general row for the interval
+  int interval;  // semitones, signed
+  float dyn;
+  AttackGesture g;  // (an adjustment to the new note's own start: toneGesture)
+};
 struct TrillRow {
   const char* inst;
   int lo, interval;
@@ -202,6 +209,86 @@ bool attackGesture(const char* inst, int key, double dyn, AttackGesture* g) {
     if (r.dyn <= dyn && (!below || r.dyn > below->dyn)) below = &r;
     if (r.dyn > dyn && (!above || r.dyn < above->dyn)) above = &r;
   }
+  if (!below) *g = above->g;
+  else if (!above) *g = below->g;
+  else {
+    const float t = float((dyn - below->dyn) / (above->dyn - below->dyn));
+    const AttackGesture &a = below->g, &b = above->g;
+    auto l = [t](float x, float y) { return x + (y - x) * t; };
+    *g = {l(a.release, b.release), l(a.rise, b.rise), l(a.push, b.push), l(a.pushT, b.pushT), l(a.lip, b.lip), l(a.lipT, b.lipT),
+          l(a.aperture, b.aperture), l(a.firm, b.firm), l(a.vowel, b.vowel), l(a.vowelAt, b.vowelAt), l(a.setT, b.setT)};
+  }
+  return true;
+}
+
+void addTone(AttackGesture* g, const AttackGesture& a) {
+  g->release *= a.release;
+  g->rise *= a.rise;
+  if (a.push != 0) {
+    g->pushT = g->push != 0 ? 0.5f * (g->pushT + a.pushT) : a.pushT;
+    g->push += a.push;
+  }
+  if (a.lip != 0) {
+    g->lipT = g->lip != 0 ? 0.5f * (g->lipT + a.lipT) : a.lipT;
+    g->lip += a.lip;
+  }
+  const bool set = a.aperture != 0 || a.firm != 0 || a.vowel > g->vowel;
+  g->aperture += a.aperture;
+  g->firm += a.firm;
+  if (a.vowel > g->vowel) {
+    g->vowel = a.vowel;
+    g->vowelAt = a.vowelAt;
+  }
+  if (set) g->setT = std::max(g->setT, a.setT);
+}
+
+bool toneGesture(const char* inst, int from, int to, double dyn, double gap, AttackGesture* g) {
+  if (!gAttacks || from < 0 || from == to || gap >= 0.5) return false;
+  static const bool kOn = knob("PJ_TONES", 1) > 0;
+  static const bool kTry = knob("PJ_TONETRY", 0) > 0;
+  if (kTry) {
+    static const AttackGesture kG = [] {
+      AttackGesture t;
+      t.release = float(knob("PJ_TONETRY_RELEASE", t.release));
+      t.rise = float(knob("PJ_TONETRY_RISE", t.rise));
+      t.push = float(knob("PJ_TONETRY_PUSH", t.push));
+      t.pushT = float(knob("PJ_TONETRY_PUSHT", t.pushT));
+      t.lip = float(knob("PJ_TONETRY_LIP", t.lip));
+      t.lipT = float(knob("PJ_TONETRY_LIPT", t.lipT));
+      t.aperture = float(knob("PJ_TONETRY_APERTURE", t.aperture));
+      t.firm = float(knob("PJ_TONETRY_FIRM", t.firm));
+      t.vowel = float(knob("PJ_TONETRY_VOWEL", t.vowel));
+      t.vowelAt = float(knob("PJ_TONETRY_VOWELAT", t.vowelAt));
+      t.setT = float(knob("PJ_TONETRY_SETT", t.setT));
+      return t;
+    }();
+    *g = kG;
+    return true;
+  }
+  if (!kOn) return false;
+  const int iv = to - from;
+  // At each practised dynamics: the interval's own row from this key if it has one there, else
+  // the general row of the nearest practised interval in the same direction (an own row is a
+  // way found for its dynamics only: used at the others, the horn failed twice as often).
+  int best = 0;
+  for (const ToneRow& r : kToneRows)
+    if (*r.inst && r.from < 0 && (r.interval > 0) == (iv > 0) && std::strcmp(r.inst, inst) == 0 &&
+        (best == 0 || std::abs(r.interval - iv) < std::abs(best - iv)))
+      best = r.interval;
+  if (best == 0) return false;
+  const ToneRow *below = nullptr, *above = nullptr;
+  auto take = [&](const ToneRow& r) {
+    if (r.dyn <= dyn && (!below || r.dyn > below->dyn)) below = &r;
+    if (r.dyn > dyn && (!above || r.dyn < above->dyn)) above = &r;
+  };
+  for (const ToneRow& r : kToneRows) {
+    if (!*r.inst || r.from >= 0 || r.interval != best || std::strcmp(r.inst, inst) != 0) continue;
+    const ToneRow* own = nullptr;
+    for (const ToneRow& o : kToneRows)
+      if (*o.inst && o.from == from && o.interval == iv && o.dyn == r.dyn && std::strcmp(o.inst, inst) == 0) own = &o;
+    take(own ? *own : r);
+  }
+  if (!below && !above) return false;
   if (!below) *g = above->g;
   else if (!above) *g = below->g;
   else {

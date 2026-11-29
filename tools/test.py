@@ -630,9 +630,8 @@ def leads():
     every note in tune (modulo the octave: a locked fifth, an octave divider or
     formants make the period longer than the note's); lead-fifths' fifth locked
     at exactly 3:2; random playing never blows up; NaN recovery; real time."""
-    # Worst error allowed (c): the detuned pairs (charang, the strings) and the
-    # quarter-frequency period of bass+lead measure wider.
-    slack = {'lead-charang': 9, 'lead-bass+lead': 14, 'synth-strings-1': 10, 'synth-strings-2': 8,
+    # Worst error allowed (c): the detuned pairs (charang, the strings) measure wider.
+    slack = {'lead-charang': 9, 'synth-strings-1': 10, 'synth-strings-2': 8,
              'lead-voice': 6, 'synth-voice': 6, 'pad-new-age': 8, 'pad-warm': 7, 'pad-choir': 8, 'pad-sweep': 8,
              'pad-halo': 5, 'pad-polysynth': 5}
     insts = ['lead-saw', 'lead-square', 'lead-calliope', 'lead-chiff', 'lead-charang', 'lead-voice',
@@ -1716,7 +1715,7 @@ def jazz_guitar():
                              '  for (double f = 50; f < 20000; f *= 1.005) { const double d = 20 * std::log10(std::abs(a.response(0, f)) / ref);\n'
                              '    if (d > pk) { pk = d; pf = f; } if (!f3 && f > 300 && d < -3) f3 = f; }\n'
                              '  std::printf("%.2f %.0f %.0f\\n", pk, pf, f3); } }\n')
-        b = subprocess.run(['g++', '-O1', '-std=c++17', '-Isrc', src, 'src/guitaramp.cc', 'src/heard.cc', '-o', exe], capture_output=True, text=True, cwd=ROOT)
+        b = subprocess.run(['g++', '-O1', '-std=c++17', '-Isrc', src, 'src/guitaramp.cc', 'src/bassspeaker.cc', 'src/heard.cc', '-o', exe], capture_output=True, text=True, cwd=ROOT)
     if b.returncode:
         check(f'{inst}: the tone control\'s network (builds)', False, b.stderr.strip()[-300:])
     else:

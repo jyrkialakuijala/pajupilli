@@ -585,3 +585,37 @@ lever, left alone, is a softer felt in the middle: it takes the third and higher
   −26, −23); D#7: −50, −39, −28 (−32, −30, −23); C8: −76, −63, −44 (−32, −47, −45); from
   velocity 60 up as before (−21 to −11), and the notes' levels within 2 dB of before at
   every velocity.
+
+## 13. The wound strings' hammers softer (2026-11-28)
+
+The owner: "the bass hammers on grand piano that are on copper wired strings, they need to be a bit
+softer"; then: "perhaps the felt could harden a bit when hit with high velocity but be softer at
+lower velocities -- think of it as the felt fibers jamming together". In `grandDesign`
+(src/piano.cc), keys 1-20 (A0-E2), fading out by key 25 (A2):
+- the felt × `PJ_PIANO_KWOUND` (0.6);
+- its fibres jam from a force × `PJ_PIANO_PIVOTWOUND` (12; the felt's pivot, 2 N elsewhere), and
+  more steeply from there: the hardening × `PJ_PIANO_COLOURWOUND` (2.0).
+
+A bass note's hardness lies above 1.5 kHz (A0's partials 5-16 are under 450 Hz). There, against
+before (attack 0-150 ms; the body to 1 s alike):
+
+| | v40 | v80 | v115 |
+|---|---|---|---|
+| A0 | −7.8 | −3.7 | −2.3 |
+| E1 | −9.6 | −2.9 | −1.5 |
+| A1 | −6.6 | −2.9 | −1.5 |
+| E2 | −9.4 | −3.0 | −1.7 |
+| F2 | −4.1 | −1.9 | −1.1 |
+
+The level within 0.8 dB; A2 up unchanged.
+
+- The first version (felt × 0.6, hardening × 0.7, the pivot as elsewhere): v40 −4 to −8, v80 −2
+  to −4, v115 −1.5 to −3: softer at every blow alike. Listening: `listen/piano-wound-flat-listen.wav`
+  against `piano-wound-jam-listen.wav` (now) and `piano-wound-before-listen.wav`.
+- A steeper hardening alone undoes it at every velocity: even a v40 blow on the bass's 10 g heads
+  is past the 2 N pivot. Hence the later jamming (× 12); further (× 16, hardening × 2.4) changes
+  under 0.3 dB.
+- Before that: × 0.75 and × 0.85 gave −1 to −2 dB at mezzo-forte, too little. The nap (which holds
+  the middle's overtones back) jumps over the wound keys: × 1.25 deeper gave −21 dB at E2 v40, −0.4
+  at v115.
+- Work: research/gm_compare/work/woundham (notes.mid, passage.mid, an2.py).

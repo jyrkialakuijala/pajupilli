@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -75,7 +76,7 @@ class ScraperModel : public Tube {
   double ur();  // 0 .. 1
   Kind kind_;
   double dt_;
-  uint32_t rng_ = 7771u;
+  Rng rng_{7771u};
   bool asleep_ = true;
   int quiet_ = 0, impacts_ = 0;
   float last_ = 0;
@@ -126,12 +127,12 @@ class ScraperPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 9157u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(s) << 32) | 9157); }
 
  private:
   double ur();
   ScraperModel& m_;
-  uint32_t rng_ = 9157u;
+  Rng rng_{9157u};
 };
 
 }  // namespace pajupilli

@@ -40,6 +40,9 @@ class Rng {
   }
   // Uniform in [-1, 1) (24 bits: a float's mantissa), one or two at a time.
   float uniform() { return float(next() >> 40) * (2.0f / 16777216.0f) - 1; }
+  // Doubles (53 bits): in [0, 1), and in [-1, 1).
+  double unit() { return double(next() >> 11) * (1.0 / 9007199254740992.0); }
+  double sym() { return 2 * unit() - 1; }
   void pair(float& a, float& b) {
     const uint64_t r = next();
     a = float(r >> 40) * (2.0f / 16777216.0f) - 1;

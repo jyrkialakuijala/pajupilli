@@ -6,6 +6,7 @@
 
 #include "harp.h"
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -74,7 +75,7 @@ class HarpPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned s) override { rng_ = 4703u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(4703) << 32) | s); }
 
   // For tests: which string a key went to and its pedal; whether the last gesture was a gliss.
   int stringOf(int midi) const { return keyString_[midi]; }
@@ -86,7 +87,7 @@ class HarpPlayer : public Performer {
   void setPedal(int letter, int pos, int except);
   void dampStrings(int below, double rate, double minEnergy, int except = -1);
   HarpModel& m_;
-  uint32_t rng_ = 4703u;
+  Rng rng_{4703};
   double now_ = 0;
   struct Asked { int midi, velocity; };
   std::vector<Asked> asked_;

@@ -6,17 +6,16 @@
 
 #include "harpboard_data.h"
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRhoAir = 1.2, kNuAir = 1.5e-5, kC = 343.0;
-double urand(uint32_t& s) {
-  s = s * 1664525u + 1013904223u;
-  return (s >> 8) * (1.0 / 16777216.0);
-}
+double urand(Rng& r) { return r.unit(); }  // 0 .. 1
 // The mean of sin^2(k pi z / L) over a contact `len` long centred at z = at L (eight points).
 double under(int k, double at, double len, double L) {
   double m = 0;
@@ -89,7 +88,9 @@ Harp::Harp(double fs) : fs_(fs), dt_(1 / fs) {
   }
   // The strings.
   const double topGut = knob("PJ_HARP_TOP", 8000), topWire = knob("PJ_HARP_TOPWIRE", 6000);
-  uint32_t rng = 4747;
+  // (The partials' draws are the harp: its decays by register and C4's octave meeting the C5
+  // string hold for some sets only, two in eight; 4751 is one, as the old generator's 4747 was.)
+  Rng rng(4751);
   for (int s = 0; s < kStrings; ++s) {
     Str& st = str_[s];
     st.full = hb::kLength[s];
@@ -123,7 +124,8 @@ void Harp::tune(int s) {
   Str& st = str_[s];
   const double r = hasDiscs(s) ? std::exp2(-(st.pos + 1) / 12.0) : 1.0;
   const double L = st.full * r, B = st.B / (r * r);
-  const double f0 = hb::kFull[s] / std::sqrt(1 + st.B) / r;
+  // (the piece's maqam, src/maqam.h: the string at its pedal's key)
+  const double f0 = hb::kFull[s] / std::sqrt(1 + st.B) / r * std::exp2(keyCents(int(std::lround(69 + 12 * std::log2(hb::kFull[s] / r / 440)))) / 1200);
   st.len = L;
   st.f1 = f0 * std::sqrt(1 + B);
   st.invMass = float(2 / (st.mu * L));

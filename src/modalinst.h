@@ -179,8 +179,8 @@ class ModalPlayer : public Performer {
   void kotoNote(int midi, double amp, int& vib);
   int bowKey_ = -1;   // the fiddle: the key under the bow
   double bowDir_ = 1, bowClock_ = 0, bowTarget_ = 0;
-  uint32_t rng_ = 4711;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; }
+  Rng rng_{4711};
+  double urand() { return rng_.sym(); }  // -1 .. 1
 };
 
 }  // namespace pajupilli

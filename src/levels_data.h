@@ -33,7 +33,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"muted-trumpet", 17.9f},
     {"trombone", 9.7f},
     {"tuba", 10.4f},
-    {"brass-section", 4.8f},  // (levels.py measure() untrimmed: -33.0 LUFS against the trimmed instruments' median -28.2; tools/levels.py -emit will redo it)
+    {"brass-section", -4.8f},  // (by hand, 2026-11-28: 9.6 dB under levels.py's +4.8, measured while every seat's first note played 8 dB soft (src/brasssect.cc dynAt): a key now 2 dB over a lone trumpet, as designed)
     {"lead-saw", 0.8f},
     {"lead-square", -2.9f},
     {"lead-calliope", -1.9f},
@@ -41,7 +41,9 @@ constexpr LevelTrim kLevelTrims[] = {
     {"lead-charang", 0.7f},
     {"lead-voice", -1.1f},
     {"lead-fifths", -0.8f},
-    {"lead-bass+lead", -2.3f},
+    {"lead-bass+lead", 7.2f},  // (-2.3 before 2026-11-29: the new patch within 1 dB of the old in the room)
+    {"lead-fusion", 4.5f},  // (measured -32.7 LUFS at three notes, lead-saw -28.2)
+    {"lead-fusion-hot", 0.0f},  // (as loud as lead-fusion at three notes)
     {"synth-bass-1", 0.8f},
     {"synth-bass-2", 2.8f},
     {"synth-strings-1", -2.3f},

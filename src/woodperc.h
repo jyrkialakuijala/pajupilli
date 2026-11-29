@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "modal.h"
+#include "rng.h"
 #include "performer.h"
 #include "tube.h"
 
@@ -61,13 +62,13 @@ class WoodPercPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool) override {}
-  void seed(unsigned s) override { rng_ = s * 2654435761u + 1; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
   static double speed(int velocity, double dynamics);  // m/s
 
  private:
   double ur();
   WoodPercModel& m_;
-  uint32_t rng_ = 4242;
+  Rng rng_{4242};
 };
 
 }  // namespace pajupilli

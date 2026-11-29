@@ -24226,5 +24226,4284 @@
    }
   ]
  },
- "trill_renders": 26607
+ "trill_renders": 26607,
+ "tones": {
+  "general": [
+   {
+    "interval": 1,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 428.1473134825418,
+    "before": 428.1473134825418
+   },
+   {
+    "interval": 1,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 440.35273256681234,
+    "before": 440.35273256681234
+   },
+   {
+    "interval": 1,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 397.77006191638213,
+    "before": 397.77006191638213
+   },
+   {
+    "interval": 2,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 479.82018986760005,
+    "before": 479.82018986760005
+   },
+   {
+    "interval": 2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 506.68388458381895,
+    "before": 506.68388458381895
+   },
+   {
+    "interval": 2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 482.25731274765246,
+    "before": 482.25731274765246
+   },
+   {
+    "interval": 3,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.03,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 431.79726776860326,
+    "before": 471.40986706020135
+   },
+   {
+    "interval": 3,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 482.11029094863744,
+    "before": 482.11029094863744
+   },
+   {
+    "interval": 3,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 463.83422497412823,
+    "before": 463.83422497412823
+   },
+   {
+    "interval": 4,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 419.8124011939012,
+    "before": 419.8124011939012
+   },
+   {
+    "interval": 4,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 466.23925290102625,
+    "before": 466.23925290102625
+   },
+   {
+    "interval": 4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 432.95959814305115,
+    "before": 432.95959814305115
+   },
+   {
+    "interval": 5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 416.4754417441929,
+    "before": 416.4754417441929
+   },
+   {
+    "interval": 5,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 450.4235390482376,
+    "before": 450.4235390482376
+   },
+   {
+    "interval": 5,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 441.94447216661064,
+    "before": 441.94447216661064
+   },
+   {
+    "interval": 7,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 459.22755311962936,
+    "before": 459.22755311962936
+   },
+   {
+    "interval": 7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 449.74127152296296,
+    "before": 449.74127152296296
+   },
+   {
+    "interval": 7,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 451.1869015791957,
+    "before": 451.1869015791957
+   },
+   {
+    "interval": 9,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 376.79876069562033,
+    "before": 376.79876069562033
+   },
+   {
+    "interval": 9,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 433.2626194692407,
+    "before": 433.2626194692407
+   },
+   {
+    "interval": 9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 430.22574614770525,
+    "before": 430.22574614770525
+   },
+   {
+    "interval": 12,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 283.85792242951584,
+    "before": 334.4372603468146
+   },
+   {
+    "interval": 12,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": -0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 362.66766987794347,
+    "before": 383.19202386623647
+   },
+   {
+    "interval": 12,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 270.19532051798274,
+    "before": 356.9092836255103
+   },
+   {
+    "interval": -1,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 439.4448023105219,
+    "before": 439.4448023105219
+   },
+   {
+    "interval": -1,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 435.3207689719844,
+    "before": 435.3207689719844
+   },
+   {
+    "interval": -1,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 425.22845048612317,
+    "before": 425.22845048612317
+   },
+   {
+    "interval": -2,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 486.7303870799793,
+    "before": 486.7303870799793
+   },
+   {
+    "interval": -2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 499.2873790303983,
+    "before": 499.2873790303983
+   },
+   {
+    "interval": -2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 512.918580530516,
+    "before": 512.918580530516
+   },
+   {
+    "interval": -3,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 455.39620418450716,
+    "before": 455.39620418450716
+   },
+   {
+    "interval": -3,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 447.6642343583376,
+    "before": 447.6642343583376
+   },
+   {
+    "interval": -3,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 460.4664154030826,
+    "before": 460.4664154030826
+   },
+   {
+    "interval": -4,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 454.35359033543733,
+    "before": 454.35359033543733
+   },
+   {
+    "interval": -4,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 460.95172966401145,
+    "before": 460.95172966401145
+   },
+   {
+    "interval": -4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 444.65235219566813,
+    "before": 444.65235219566813
+   },
+   {
+    "interval": -5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 484.2715506907911,
+    "before": 484.2715506907911
+   },
+   {
+    "interval": -5,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 463.2303780853089,
+    "before": 463.2303780853089
+   },
+   {
+    "interval": -5,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 479.40657126628207,
+    "before": 479.40657126628207
+   },
+   {
+    "interval": -7,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 480.3135682602659,
+    "before": 480.3135682602659
+   },
+   {
+    "interval": -7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 452.93107884419123,
+    "before": 452.93107884419123
+   },
+   {
+    "interval": -7,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 451.7310838201387,
+    "before": 451.7310838201387
+   },
+   {
+    "interval": -9,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 481.9802432754338,
+    "before": 481.9802432754338
+   },
+   {
+    "interval": -9,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 450.1089037179641,
+    "before": 450.1089037179641
+   },
+   {
+    "interval": -9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 506.41854994766203,
+    "before": 506.41854994766203
+   },
+   {
+    "interval": -12,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 473.9744602077537,
+    "before": 473.9744602077537
+   },
+   {
+    "interval": -12,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 456.3820038585026,
+    "before": 456.3820038585026
+   },
+   {
+    "interval": -12,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 461.3133884806472,
+    "before": 494.3140202088369
+   }
+  ],
+  "own": [
+   {
+    "from": 30,
+    "interval": 9,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.06708,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 379.2593986745927,
+    "before": 512.6299116869752
+   },
+   {
+    "from": 30,
+    "interval": 9,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.06,
+     "lipT": 0.08,
+     "aperture": 0,
+     "firm": -0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 412.3667037103904,
+    "before": 600.0
+   },
+   {
+    "from": 30,
+    "interval": 12,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.01,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 386.3068793512251,
+    "before": 486.2928978068363
+   },
+   {
+    "from": 32,
+    "interval": 1,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.8,
+     "rise": 1.8,
+     "push": -0.3,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": -0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 456.36704238447373,
+    "before": 600.0
+   },
+   {
+    "from": 32,
+    "interval": -1,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.03,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 437.0318742003876,
+    "before": 600.0
+   },
+   {
+    "from": 32,
+    "interval": -3,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0.75,
+     "vowelAt": 0.5,
+     "setT": 0.06
+    },
+    "cost": 342.96398263157175,
+    "before": 477.3944128441479
+   },
+   {
+    "from": 33,
+    "interval": 5,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.06,
+     "lipT": 0.11314,
+     "aperture": 0,
+     "firm": -0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 464.3977010544149,
+    "before": 597.2350360875877
+   },
+   {
+    "from": 33,
+    "interval": 5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": -0.3,
+     "pushT": 0.05,
+     "lip": -0.06,
+     "lipT": 0.11314,
+     "aperture": 0,
+     "firm": -0.25,
+     "vowel": 0.125,
+     "vowelAt": 0.125,
+     "setT": 0.06
+    },
+    "cost": 438.60080625553405,
+    "before": 597.2350360875877
+   },
+   {
+    "from": 33,
+    "interval": 5,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": -0.3,
+     "pushT": 0.05,
+     "lip": -0.08,
+     "lipT": 0.11314,
+     "aperture": 0,
+     "firm": -0.25,
+     "vowel": 0.25,
+     "vowelAt": 0.125,
+     "setT": 0.06
+    },
+    "cost": 417.9437940871196,
+    "before": 597.2350360875877
+   },
+   {
+    "from": 33,
+    "interval": 7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": -0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 372.5427327411121,
+    "before": 473.4229921519315
+   },
+   {
+    "from": 33,
+    "interval": 9,
+    "dyn": 0.3,
+    "g": {
+     "release": 0.74536,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.06,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 390.4940086384838,
+    "before": 595.8445676206557
+   },
+   {
+    "from": 33,
+    "interval": 9,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": -0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 383.92205537304267,
+    "before": 540.0931456814021
+   },
+   {
+    "from": 33,
+    "interval": 9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.03,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.06
+    },
+    "cost": 424.28897955914795,
+    "before": 549.5228362775146
+   },
+   {
+    "from": 33,
+    "interval": 12,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.44897,
+     "rise": 0.3,
+     "push": 0.3,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": 0.075,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 282.6877367369541,
+    "before": 557.3262736248778
+   },
+   {
+    "from": 34,
+    "interval": 5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": -0.3,
+     "pushT": 0.05,
+     "lip": -0.07,
+     "lipT": 0.11314,
+     "aperture": -0.15,
+     "firm": -0.25,
+     "vowel": 0.25,
+     "vowelAt": 0.125,
+     "setT": 0.06
+    },
+    "cost": 421.8636045797316,
+    "before": 596.3765846155492
+   },
+   {
+    "from": 34,
+    "interval": 7,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 2.0,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": -0.15,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 307.36513417290183,
+    "before": 479.53419704635945
+   },
+   {
+    "from": 34,
+    "interval": 12,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": -0.1,
+     "pushT": 0.03727,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": -0.125,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.108
+    },
+    "cost": 362.8021166738774,
+    "before": 487.4429988812206
+   },
+   {
+    "from": 35,
+    "interval": 4,
+    "dyn": 0.5,
+    "g": {
+     "release": 0.74536,
+     "rise": 1.34164,
+     "push": -0.3,
+     "pushT": 0.06708,
+     "lip": -0.07,
+     "lipT": 0.11314,
+     "aperture": -0.075,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 434.5139425438174,
+    "before": 595.870356264084
+   },
+   {
+    "from": 35,
+    "interval": 5,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 2.0,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 296.8583178691221,
+    "before": 458.6007272510555
+   },
+   {
+    "from": 35,
+    "interval": 7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 381.5976070704037,
+    "before": 598.6151277448345
+   },
+   {
+    "from": 35,
+    "interval": 7,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.55556,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 365.5993485366734,
+    "before": 550.0466728540073
+   },
+   {
+    "from": 35,
+    "interval": 9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 343.2631912766484,
+    "before": 495.23076404025306
+   },
+   {
+    "from": 36,
+    "interval": 3,
+    "dyn": 0.5,
+    "g": {
+     "release": 0.55556,
+     "rise": 3.24,
+     "push": -0.2,
+     "pushT": 0.09,
+     "lip": -0.06,
+     "lipT": 0.08,
+     "aperture": 0.0,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.108
+    },
+    "cost": 445.40179513292634,
+    "before": 600.0
+   },
+   {
+    "from": 36,
+    "interval": 4,
+    "dyn": 0.3,
+    "g": {
+     "release": 0.6,
+     "rise": 0.5,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 337.88526317689156,
+    "before": 471.60691605549914
+   },
+   {
+    "from": 37,
+    "interval": 3,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1.34164,
+     "push": -0.3,
+     "pushT": 0.06708,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 469.1305457294433,
+    "before": 589.520540191909
+   },
+   {
+    "from": 37,
+    "interval": 5,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": -0.225,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.06
+    },
+    "cost": 450.20309901294996,
+    "before": 592.8590724924928
+   },
+   {
+    "from": 37,
+    "interval": 7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.03333
+    },
+    "cost": 274.0343956988452,
+    "before": 484.464604258583
+   },
+   {
+    "from": 37,
+    "interval": 12,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": 0.5,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 320.39416359514075,
+    "before": 495.4678917759324
+   },
+   {
+    "from": 37,
+    "interval": 12,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.06,
+     "lipT": 0.05657,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 319.1518458259323,
+    "before": 559.014892526092
+   },
+   {
+    "from": 38,
+    "interval": 2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.06
+    },
+    "cost": 329.3897699781271,
+    "before": 469.65761792700357
+   },
+   {
+    "from": 38,
+    "interval": 4,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.74536,
+     "rise": 1.8,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": -0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 437.0796883145126,
+    "before": 562.3704247157925
+   },
+   {
+    "from": 38,
+    "interval": 7,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.06,
+     "lipT": 0.02828,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 277.47422203872145,
+    "before": 532.1257965132396
+   },
+   {
+    "from": 38,
+    "interval": -9,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.125,
+     "vowel": 1.0,
+     "vowelAt": 1.5,
+     "setT": 0.108
+    },
+    "cost": 442.690516041488,
+    "before": 579.108613285269
+   },
+   {
+    "from": 38,
+    "interval": -9,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.125,
+     "vowel": 1.0,
+     "vowelAt": 1.375,
+     "setT": 0.108
+    },
+    "cost": 431.2709348805265,
+    "before": 579.108613285269
+   },
+   {
+    "from": 39,
+    "interval": 3,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.06708,
+     "lip": 0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 424.83018380939075,
+    "before": 600.0
+   },
+   {
+    "from": 39,
+    "interval": 3,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": -0.2,
+     "pushT": 0.06708,
+     "lip": 0.05,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 312.8094468782144,
+    "before": 550.5046810951703
+   },
+   {
+    "from": 39,
+    "interval": 9,
+    "dyn": 0.3,
+    "g": {
+     "release": 0.74536,
+     "rise": 2.68328,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": 0.03,
+     "lipT": 0.04,
+     "aperture": -0.225,
+     "firm": 0.125,
+     "vowel": 0.125,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 287.35401662961436,
+    "before": 482.7241075398662
+   },
+   {
+    "from": 40,
+    "interval": 2,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.34164,
+     "rise": 1.8,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 436.79473848422515,
+    "before": 553.4853578281615
+   },
+   {
+    "from": 40,
+    "interval": 4,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.02,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.04472
+    },
+    "cost": 291.35573937279264,
+    "before": 538.0274135288024
+   },
+   {
+    "from": 40,
+    "interval": 4,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.375,
+     "setT": 0.04472
+    },
+    "cost": 282.9594389453186,
+    "before": 532.279474871299
+   },
+   {
+    "from": 40,
+    "interval": 5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.25,
+     "setT": 0.06
+    },
+    "cost": 343.63754812138257,
+    "before": 567.2688032778365
+   },
+   {
+    "from": 40,
+    "interval": 5,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.74536,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.02,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 346.7447148598268,
+    "before": 522.3485542438195
+   },
+   {
+    "from": 40,
+    "interval": 7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.06,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.04472
+    },
+    "cost": 320.7607109142341,
+    "before": 478.11739579968685
+   },
+   {
+    "from": 40,
+    "interval": -7,
+    "dyn": 0.3,
+    "g": {
+     "release": 0.74536,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 412.23333410976795,
+    "before": 600.0
+   },
+   {
+    "from": 40,
+    "interval": -7,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0.075,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 478.6906909093652,
+    "before": 600.0
+   },
+   {
+    "from": 40,
+    "interval": 9,
+    "dyn": 0.5,
+    "g": {
+     "release": 0.74536,
+     "rise": 2.68328,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": 0.03,
+     "lipT": 0.04,
+     "aperture": -0.225,
+     "firm": 0.5,
+     "vowel": 0.125,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 279.9092397169457,
+    "before": 487.7192991171543
+   },
+   {
+    "from": 41,
+    "interval": 1,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.125,
+     "vowel": 1.0,
+     "vowelAt": 1.5,
+     "setT": 0.06
+    },
+    "cost": 401.34502273449823,
+    "before": 600.0
+   },
+   {
+    "from": 41,
+    "interval": -1,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.05657,
+     "aperture": 0,
+     "firm": 0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 298.88377263597516,
+    "before": 429.25239163827655
+   },
+   {
+    "from": 41,
+    "interval": 3,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.25,
+     "setT": 0.06
+    },
+    "cost": 333.8238458306282,
+    "before": 559.1002554566178
+   },
+   {
+    "from": 41,
+    "interval": 3,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.08,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.25,
+     "setT": 0.06
+    },
+    "cost": 367.07544488583903,
+    "before": 516.8777898408837
+   },
+   {
+    "from": 41,
+    "interval": 4,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.05,
+     "lipT": 0.02,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 301.2519932361288,
+    "before": 482.33685658315727
+   },
+   {
+    "from": 41,
+    "interval": 4,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.34164,
+     "rise": 0.55556,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.01,
+     "lipT": 0.04,
+     "aperture": 0.075,
+     "firm": 0.125,
+     "vowel": 1.0,
+     "vowelAt": 0.375,
+     "setT": 0.06
+    },
+    "cost": 315.5742638278602,
+    "before": 576.9757516161272
+   },
+   {
+    "from": 41,
+    "interval": 4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.3,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 325.57694529171096,
+    "before": 543.0605096684558
+   },
+   {
+    "from": 41,
+    "interval": 5,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 301.06041973867485,
+    "before": 460.40543328104343
+   },
+   {
+    "from": 41,
+    "interval": 5,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.55556,
+     "rise": 1,
+     "push": -0.3,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.4,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 396.38672576261246,
+    "before": 550.7023694596007
+   },
+   {
+    "from": 42,
+    "interval": -1,
+    "dyn": 0.5,
+    "g": {
+     "release": 0.74536,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.02,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 381.0357940092904,
+    "before": 481.62967778149215
+   },
+   {
+    "from": 42,
+    "interval": -2,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": -0.2,
+     "pushT": 0.06708,
+     "lip": -0.06,
+     "lipT": 0.08,
+     "aperture": 0,
+     "firm": -0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 389.4027797802274,
+    "before": 578.090247151235
+   },
+   {
+    "from": 42,
+    "interval": 4,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.55556,
+     "rise": 1.8,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.03,
+     "lipT": 0.04,
+     "aperture": 0.4,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 397.7479459876549,
+    "before": 507.0459630687195
+   },
+   {
+    "from": 43,
+    "interval": -1,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.375,
+     "setT": 0.06
+    },
+    "cost": 427.12114758633334,
+    "before": 600.0
+   },
+   {
+    "from": 43,
+    "interval": 2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 336.7405269622293,
+    "before": 506.3462498544603
+   },
+   {
+    "from": 43,
+    "interval": -2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.3,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.125,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.06
+    },
+    "cost": 262.1002144198641,
+    "before": 484.9186132671724
+   },
+   {
+    "from": 43,
+    "interval": 3,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.1,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.08,
+     "aperture": 0,
+     "firm": 0.25,
+     "vowel": 1.0,
+     "vowelAt": 0.25,
+     "setT": 0.06
+    },
+    "cost": 399.89032593951583,
+    "before": 592.698667527413
+   },
+   {
+    "from": 43,
+    "interval": 3,
+    "dyn": 0.75,
+    "g": {
+     "release": 2.41495,
+     "rise": 2.68328,
+     "push": -0.1,
+     "pushT": 0.03727,
+     "lip": -0.02,
+     "lipT": 0.02828,
+     "aperture": 0.075,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 413.0586297875934,
+    "before": 535.0099372888305
+   },
+   {
+    "from": 43,
+    "interval": -4,
+    "dyn": 0.5,
+    "g": {
+     "release": 0.55556,
+     "rise": 0.55556,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": -0.06,
+     "lipT": 0.08,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 416.8555428016583,
+    "before": 525.2669368860937
+   },
+   {
+    "from": 43,
+    "interval": 7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 0.55556,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.08,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 281.2898867375603,
+    "before": 458.8703861092163
+   },
+   {
+    "from": 44,
+    "interval": 1,
+    "dyn": 0.3,
+    "g": {
+     "release": 2.41495,
+     "rise": 0.55556,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": -0.15,
+     "firm": -0.75,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 313.7536252603572,
+    "before": 459.8348867237515
+   },
+   {
+    "from": 44,
+    "interval": 1,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.8,
+     "rise": 0.55556,
+     "push": 0.4,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 366.2671895478767,
+    "before": 504.8352016757393
+   },
+   {
+    "from": 44,
+    "interval": 2,
+    "dyn": 0.3,
+    "g": {
+     "release": 2.41495,
+     "rise": 0.74536,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.5,
+     "vowel": 0.125,
+     "vowelAt": 0.125,
+     "setT": 0.06
+    },
+    "cost": 393.6524712500128,
+    "before": 508.02585342551305
+   },
+   {
+    "from": 44,
+    "interval": 2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.4,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 392.036812107441,
+    "before": 523.6319538019659
+   },
+   {
+    "from": 44,
+    "interval": 4,
+    "dyn": 0.3,
+    "g": {
+     "release": 0.74536,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.06,
+     "lipT": 0.08,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 395.91598234935714,
+    "before": 496.9402176828319
+   },
+   {
+    "from": 44,
+    "interval": 5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 363.66973787977605,
+    "before": 488.0688335511386
+   },
+   {
+    "from": 44,
+    "interval": 5,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 2.0,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 409.3820384100415,
+    "before": 529.3726500052298
+   },
+   {
+    "from": 44,
+    "interval": -5,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.06,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 395.0075971741821,
+    "before": 499.8915600753281
+   },
+   {
+    "from": 44,
+    "interval": -5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.0,
+     "rise": 0.55556,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.06,
+     "lipT": 0.08,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 444.4445815845037,
+    "before": 584.8482206512072
+   },
+   {
+    "from": 45,
+    "interval": -3,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.0805
+    },
+    "cost": 398.9142329326706,
+    "before": 505.59066294201847
+   },
+   {
+    "from": 45,
+    "interval": -3,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.55556,
+     "rise": 0.74536,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 406.8581228354756,
+    "before": 559.5199349946399
+   },
+   {
+    "from": 45,
+    "interval": 4,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 357.09125577694283,
+    "before": 525.7391666187762
+   },
+   {
+    "from": 45,
+    "interval": 4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 0.55556,
+     "push": 0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.225,
+     "firm": 0.125,
+     "vowel": 1.0,
+     "vowelAt": 0.375,
+     "setT": 0.06
+    },
+    "cost": 406.53532568208027,
+    "before": 546.4652983937859
+   },
+   {
+    "from": 45,
+    "interval": -4,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.08,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 378.48892733559114,
+    "before": 483.1457110130754
+   },
+   {
+    "from": 46,
+    "interval": -2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.02,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": -0.8,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 339.967650141855,
+    "before": 516.784240710268
+   },
+   {
+    "from": 46,
+    "interval": 4,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.4,
+     "pushT": 0.03727,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 254.98204612400764,
+    "before": 505.38305631605056
+   },
+   {
+    "from": 46,
+    "interval": 4,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.33333,
+     "rise": 0.5,
+     "push": 0.1,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 290.45620026389395,
+    "before": 443.490573680201
+   },
+   {
+    "from": 46,
+    "interval": -4,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.06,
+     "lipT": 0.04,
+     "aperture": 0.075,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 406.93232051125875,
+    "before": 579.217064227464
+   },
+   {
+    "from": 46,
+    "interval": -4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 0.55556,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.03,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 356.8223305490196,
+    "before": 556.5462338500363
+   },
+   {
+    "from": 46,
+    "interval": 5,
+    "dyn": 0.3,
+    "g": {
+     "release": 0.74536,
+     "rise": 1.8,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 347.18654928385,
+    "before": 534.4200125301227
+   },
+   {
+    "from": 46,
+    "interval": 7,
+    "dyn": 0.3,
+    "g": {
+     "release": 0.44721,
+     "rise": 0.5,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.02,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 209.57815360870663,
+    "before": 375.70864876110045
+   },
+   {
+    "from": 46,
+    "interval": -7,
+    "dyn": 0.5,
+    "g": {
+     "release": 0.55556,
+     "rise": 1.34164,
+     "push": -0.2,
+     "pushT": 0.06708,
+     "lip": -0.07,
+     "lipT": 0.11314,
+     "aperture": 0.075,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.0805
+    },
+    "cost": 428.52794310705985,
+    "before": 600.0
+   },
+   {
+    "from": 47,
+    "interval": -1,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1.34164,
+     "push": 0.4,
+     "pushT": 0.02778,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 292.26811905107525,
+    "before": 425.01335623864185
+   },
+   {
+    "from": 47,
+    "interval": 2,
+    "dyn": 0.5,
+    "g": {
+     "release": 0.55556,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.01,
+     "lipT": 0.04,
+     "aperture": -0.15,
+     "firm": 0.75,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 361.2216876249003,
+    "before": 570.0851155017272
+   },
+   {
+    "from": 47,
+    "interval": -2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 0.55556,
+     "push": 0.0,
+     "pushT": 0.05,
+     "lip": -0.02,
+     "lipT": 0.04,
+     "aperture": 0.0,
+     "firm": -0.8,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.0805
+    },
+    "cost": 341.83792417901543,
+    "before": 496.2312838329031
+   },
+   {
+    "from": 47,
+    "interval": 3,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": -0.2,
+     "pushT": 0.09,
+     "lip": 0.03,
+     "lipT": 0.02828,
+     "aperture": -0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 372.5350360860136,
+    "before": 538.1575896978499
+   },
+   {
+    "from": 47,
+    "interval": -3,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.375,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 426.9900326785535,
+    "before": 569.4718841078106
+   },
+   {
+    "from": 47,
+    "interval": 5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.03333
+    },
+    "cost": 354.83637475512467,
+    "before": 483.8383221323725
+   },
+   {
+    "from": 47,
+    "interval": -5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.0805
+    },
+    "cost": 412.25807122358947,
+    "before": 581.7689061889398
+   },
+   {
+    "from": 47,
+    "interval": -5,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.55556,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.625,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 381.2339462697821,
+    "before": 525.0528807841517
+   },
+   {
+    "from": 47,
+    "interval": -9,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.06,
+     "lipT": 0.08,
+     "aperture": 0.15,
+     "firm": -0.25,
+     "vowel": 0.25,
+     "vowelAt": 0,
+     "setT": 0.0805
+    },
+    "cost": 464.00340712351124,
+    "before": 599.9254553296232
+   },
+   {
+    "from": 47,
+    "interval": -9,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.06,
+     "lipT": 0.08,
+     "aperture": 0.15,
+     "firm": -0.25,
+     "vowel": 0.25,
+     "vowelAt": 0,
+     "setT": 0.0805
+    },
+    "cost": 464.00340712351124,
+    "before": 599.9254553296232
+   },
+   {
+    "from": 47,
+    "interval": -9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.08,
+     "lipT": 0.08,
+     "aperture": 0.15,
+     "firm": -0.25,
+     "vowel": 0.25,
+     "vowelAt": 0.125,
+     "setT": 0.0805
+    },
+    "cost": 446.33233351697993,
+    "before": 578.5473197740257
+   },
+   {
+    "from": 48,
+    "interval": 2,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 0.74536,
+     "push": 0.4,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 228.96849952145902,
+    "before": 437.44301843029353
+   },
+   {
+    "from": 48,
+    "interval": 2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.4,
+     "pushT": 0.02071,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 302.1921829591861,
+    "before": 478.852885271609
+   },
+   {
+    "from": 48,
+    "interval": -2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.8,
+     "rise": 1.00001,
+     "push": 0.0,
+     "pushT": 0.05,
+     "lip": -0.01,
+     "lipT": 0.02,
+     "aperture": -0.15,
+     "firm": -0.8,
+     "vowel": 0.25,
+     "vowelAt": 0,
+     "setT": 0.04472
+    },
+    "cost": 360.9546052322037,
+    "before": 532.5438390486383
+   },
+   {
+    "from": 48,
+    "interval": 3,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1.34164,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.05,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": 0.75,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 377.62340729537766,
+    "before": 490.4982772359546
+   },
+   {
+    "from": 48,
+    "interval": -3,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.02,
+     "lipT": 0.05657,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.06
+    },
+    "cost": 327.3455564355876,
+    "before": 481.0195202686913
+   },
+   {
+    "from": 48,
+    "interval": 4,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.375,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 260.3672092490531,
+    "before": 454.3564529731534
+   },
+   {
+    "from": 48,
+    "interval": 4,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.04,
+     "lipT": 0.02,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 340.29833527116995,
+    "before": 461.7815028365834
+   },
+   {
+    "from": 48,
+    "interval": -5,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.06708,
+     "lip": 0.04,
+     "lipT": 0.04,
+     "aperture": 0.075,
+     "firm": 0,
+     "vowel": 0.125,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 335.8541193080645,
+    "before": 482.24624092312297
+   },
+   {
+    "from": 48,
+    "interval": -5,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.06708,
+     "lip": 0.04,
+     "lipT": 0.02828,
+     "aperture": 0.075,
+     "firm": 0,
+     "vowel": 0.0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 390.5176768365933,
+    "before": 491.2149010684324
+   },
+   {
+    "from": 48,
+    "interval": -9,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.8,
+     "rise": 1.8,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.08,
+     "lipT": 0.11314,
+     "aperture": 0.15,
+     "firm": -0.25,
+     "vowel": 0.125,
+     "vowelAt": 0.125,
+     "setT": 0.0805
+    },
+    "cost": 453.36801719543445,
+    "before": 566.9125548686832
+   },
+   {
+    "from": 48,
+    "interval": -9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 0.74536,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 421.12882933162007,
+    "before": 552.1359397535499
+   },
+   {
+    "from": 49,
+    "interval": -1,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.8,
+     "rise": 1.34164,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": -0.03,
+     "lipT": 0.01414,
+     "aperture": -0.075,
+     "firm": 0.25,
+     "vowel": 0.125,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 298.0645907116157,
+    "before": 501.76737102004256
+   },
+   {
+    "from": 49,
+    "interval": 2,
+    "dyn": 0.5,
+    "g": {
+     "release": 0.74536,
+     "rise": 1.8,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.07,
+     "lipT": 0.02828,
+     "aperture": 0.225,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 326.20811508314756,
+    "before": 493.23884944426976
+   },
+   {
+    "from": 49,
+    "interval": 2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.8,
+     "rise": 1.8,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": 0.4,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 298.6113974193342,
+    "before": 450.12115052727313
+   },
+   {
+    "from": 49,
+    "interval": -2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.8,
+     "rise": 1.80002,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.01,
+     "aperture": 0.0,
+     "firm": -0.8,
+     "vowel": 0.0,
+     "vowelAt": -0.25,
+     "setT": 0.04472
+    },
+    "cost": 418.75634647097604,
+    "before": 544.9932101273114
+   },
+   {
+    "from": 49,
+    "interval": 3,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1.34164,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.05,
+     "lipT": 0.04,
+     "aperture": 0.075,
+     "firm": 0.8,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 321.13212287138936,
+    "before": 508.8650847895449
+   },
+   {
+    "from": 49,
+    "interval": 3,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1.34164,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 323.309929742509,
+    "before": 435.27639085242583
+   },
+   {
+    "from": 49,
+    "interval": 4,
+    "dyn": 0.5,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": 0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 266.5341496519118,
+    "before": 443.06896994732824
+   },
+   {
+    "from": 49,
+    "interval": 5,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0.075,
+     "firm": 0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 297.36771758019086,
+    "before": 442.7058911644518
+   },
+   {
+    "from": 49,
+    "interval": -7,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.55556,
+     "rise": 0.55556,
+     "push": 0.2,
+     "pushT": 0.06708,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": -0.75,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 447.11951921430096,
+    "before": 583.3081462137793
+   },
+   {
+    "from": 50,
+    "interval": -2,
+    "dyn": 0.5,
+    "g": {
+     "release": 2.41495,
+     "rise": 1.80002,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.02,
+     "lipT": 0.01,
+     "aperture": 0.0,
+     "firm": -0.8,
+     "vowel": 0.0,
+     "vowelAt": -0.25,
+     "setT": 0.04472
+    },
+    "cost": 261.7190084779474,
+    "before": 411.09279190558925
+   },
+   {
+    "from": 50,
+    "interval": -5,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 260.3317728920829,
+    "before": 390.909499585212
+   },
+   {
+    "from": 51,
+    "interval": 2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 2.0,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.02,
+     "lipT": 0.04,
+     "aperture": 0.075,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 260.5996283532322,
+    "before": 404.63602224757176
+   },
+   {
+    "from": 51,
+    "interval": -4,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.375,
+     "setT": 0.06
+    },
+    "cost": 327.29644868487384,
+    "before": 498.49943368558934
+   },
+   {
+    "from": 51,
+    "interval": -4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.3,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.375,
+     "setT": 0.06
+    },
+    "cost": 402.8384605320258,
+    "before": 504.3841579174981
+   },
+   {
+    "from": 51,
+    "interval": 12,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": 0.4,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.02,
+     "aperture": -0.075,
+     "firm": -0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 376.1000758093613,
+    "before": 536.2304117701976
+   },
+   {
+    "from": 51,
+    "interval": -12,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 0.74536,
+     "push": -0.2,
+     "pushT": 0.06708,
+     "lip": -0.06,
+     "lipT": 0.08,
+     "aperture": -0.075,
+     "firm": 0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 401.08167924641964,
+    "before": 600.0
+   },
+   {
+    "from": 52,
+    "interval": -9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 0.55556,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 372.5934390170693,
+    "before": 482.9956530085137
+   },
+   {
+    "from": 53,
+    "interval": -4,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 0.74536,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.25,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.06
+    },
+    "cost": 310.87373683043154,
+    "before": 488.5388736960139
+   },
+   {
+    "from": 53,
+    "interval": -7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0.25,
+     "vowelAt": -0.125,
+     "setT": 0.06
+    },
+    "cost": 271.6357854569094,
+    "before": 470.5247607876349
+   },
+   {
+    "from": 53,
+    "interval": 12,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": -0.1,
+     "pushT": 0.09,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 457.821870795614,
+    "before": 581.0932131406028
+   },
+   {
+    "from": 54,
+    "interval": -2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1.8,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 229.34860216823125,
+    "before": 418.14655279067756
+   },
+   {
+    "from": 54,
+    "interval": -3,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.03,
+     "lipT": 0.04,
+     "aperture": -0.15,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 325.59188781347063,
+    "before": 437.7514546695236
+   },
+   {
+    "from": 54,
+    "interval": 9,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.74536,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 420.96634442882953,
+    "before": 541.598820601919
+   },
+   {
+    "from": 54,
+    "interval": -9,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.4,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 366.33741873720135,
+    "before": 488.9975522500851
+   },
+   {
+    "from": 55,
+    "interval": -3,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 0.74536,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 1.0,
+     "vowelAt": 0.375,
+     "setT": 0.03333
+    },
+    "cost": 279.7028961525864,
+    "before": 409.9959414967816
+   },
+   {
+    "from": 55,
+    "interval": -3,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.05657,
+     "aperture": 0.15,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 243.257321906161,
+    "before": 427.3958410776757
+   },
+   {
+    "from": 55,
+    "interval": -9,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 0.55556,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 303.3498395156056,
+    "before": 422.6635851423
+   },
+   {
+    "from": 55,
+    "interval": -9,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": 0.04,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 341.2551507485716,
+    "before": 435.24688302066454
+   },
+   {
+    "from": 55,
+    "interval": -12,
+    "dyn": 0.75,
+    "g": {
+     "release": 2.41495,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.125,
+     "vowel": 1.0,
+     "vowelAt": 0.5,
+     "setT": 0.06
+    },
+    "cost": 380.6366001096106,
+    "before": 509.9086816747551
+   },
+   {
+    "from": 56,
+    "interval": -3,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.375,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 344.04945613063643,
+    "before": 452.95686579067535
+   },
+   {
+    "from": 56,
+    "interval": 7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 0.55556,
+     "push": 0.6,
+     "pushT": 0.02778,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": -0.15,
+     "firm": -0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 385.43761580244893,
+    "before": 548.2927602151751
+   },
+   {
+    "from": 56,
+    "interval": -7,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.34164,
+     "rise": 0.74536,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.05,
+     "lipT": 0.04,
+     "aperture": 0.225,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 413.54524981129737,
+    "before": 521.9014207039611
+   },
+   {
+    "from": 56,
+    "interval": 9,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": -0.5,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 445.60904254185493,
+    "before": 572.8968695479241
+   },
+   {
+    "from": 56,
+    "interval": -9,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.74536,
+     "rise": 1.34164,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": -0.01,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": 0.125,
+     "vowel": 1.0,
+     "vowelAt": 0.125,
+     "setT": 0.0805
+    },
+    "cost": 338.3824684143386,
+    "before": 506.82017415665416
+   },
+   {
+    "from": 57,
+    "interval": -3,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.34164,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.06,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 361.0027868393904,
+    "before": 458.90812150318175
+   },
+   {
+    "from": 57,
+    "interval": -9,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.74536,
+     "rise": 1.34164,
+     "push": -0.1,
+     "pushT": 0.06708,
+     "lip": -0.03,
+     "lipT": 0.04,
+     "aperture": -0.075,
+     "firm": -0.125,
+     "vowel": 1.0,
+     "vowelAt": -0.125,
+     "setT": 0.0805
+    },
+    "cost": 389.84741802535075,
+    "before": 524.1035307508748
+   },
+   {
+    "from": 58,
+    "interval": 7,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": -0.15,
+     "firm": -0.625,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 439.80354291353274,
+    "before": 564.6770652403968
+   },
+   {
+    "from": 58,
+    "interval": 7,
+    "dyn": 0.75,
+    "g": {
+     "release": 2.41495,
+     "rise": 1.34164,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": 0.04,
+     "lipT": 0.02828,
+     "aperture": 0,
+     "firm": -0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 276.7075185904697,
+    "before": 486.43303613658895
+   },
+   {
+    "from": 58,
+    "interval": -9,
+    "dyn": 0.5,
+    "g": {
+     "release": 0.55556,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.03,
+     "lipT": 0.04,
+     "aperture": 0.075,
+     "firm": 0.75,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 352.1788236223009,
+    "before": 501.33182351656654
+   },
+   {
+    "from": 58,
+    "interval": -9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1.34164,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 360.1871041403695,
+    "before": 473.44789736003474
+   },
+   {
+    "from": 60,
+    "interval": 4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.4,
+     "pushT": 0.06708,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 178.94218579261565,
+    "before": 431.4940905248587
+   },
+   {
+    "from": 60,
+    "interval": -4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 292.98471057617166,
+    "before": 418.9852798750976
+   },
+   {
+    "from": 61,
+    "interval": -1,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 0.74536,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0.15,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 311.3396383599838,
+    "before": 445.391378499887
+   },
+   {
+    "from": 61,
+    "interval": -3,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.02,
+     "lipT": 0.04,
+     "aperture": 0.4,
+     "firm": -0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 360.45124305598017,
+    "before": 469.684671104664
+   },
+   {
+    "from": 61,
+    "interval": -9,
+    "dyn": 0.3,
+    "g": {
+     "release": 1.8,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0.01,
+     "lipT": 0.04,
+     "aperture": -0.225,
+     "firm": -0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.02484
+    },
+    "cost": 289.32821250401315,
+    "before": 448.75758172613416
+   },
+   {
+    "from": 62,
+    "interval": 1,
+    "dyn": 0.3,
+    "g": {
+     "release": 0.6,
+     "rise": 1.20748,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 335.5642047706033,
+    "before": 488.5173587291813
+   },
+   {
+    "from": 62,
+    "interval": 2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 0.55556,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.225,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 369.1372182723021,
+    "before": 501.5965572515164
+   },
+   {
+    "from": 62,
+    "interval": -4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.8,
+     "rise": 1.34164,
+     "push": -0.1,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.02828,
+     "aperture": 0.075,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 307.08219218160866,
+    "before": 472.06416968102667
+   },
+   {
+    "from": 62,
+    "interval": -9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.02828,
+     "aperture": 0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 332.87022438361055,
+    "before": 441.1520285682294
+   },
+   {
+    "from": 62,
+    "interval": -12,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.1,
+     "pushT": 0.05,
+     "lip": 0.02,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": -0.125,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 229.42760518132906,
+    "before": 461.18299979702454
+   },
+   {
+    "from": 63,
+    "interval": 2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": -0.15,
+     "firm": -0.625,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 390.18603848026254,
+    "before": 547.5446824093051
+   },
+   {
+    "from": 63,
+    "interval": -5,
+    "dyn": 0.75,
+    "g": {
+     "release": 0.74536,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 263.71531146868597,
+    "before": 426.46487884042074
+   },
+   {
+    "from": 64,
+    "interval": -1,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.2,
+     "pushT": 0.05,
+     "lip": -0.05,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 254.4641211850096,
+    "before": 437.40532638328096
+   },
+   {
+    "from": 64,
+    "interval": -4,
+    "dyn": 0.75,
+    "g": {
+     "release": 1.0,
+     "rise": 1.34164,
+     "push": -0.1,
+     "pushT": 0.06708,
+     "lip": -0.04,
+     "lipT": 0.02828,
+     "aperture": 0.075,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 288.08964310453433,
+    "before": 421.004973458339
+   },
+   {
+    "from": 64,
+    "interval": -9,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 2.41495,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.108
+    },
+    "cost": 328.38642838940007,
+    "before": 471.6445710792223
+   },
+   {
+    "from": 65,
+    "interval": -2,
+    "dyn": 0.3,
+    "g": {
+     "release": 1,
+     "rise": 0.74536,
+     "push": 0,
+     "pushT": 0.05,
+     "lip": -0.04,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.25,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 300.45235915370006,
+    "before": 511.1346789295581
+   },
+   {
+    "from": 65,
+    "interval": -2,
+    "dyn": 0.5,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.625,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 392.29127718159,
+    "before": 550.3603450552721
+   },
+   {
+    "from": 65,
+    "interval": -2,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": 0.4,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0,
+     "firm": -0.625,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 392.5030317795323,
+    "before": 558.8675987055044
+   },
+   {
+    "from": 65,
+    "interval": -7,
+    "dyn": 0.75,
+    "g": {
+     "release": 1,
+     "rise": 1,
+     "push": -0.2,
+     "pushT": 0.05,
+     "lip": 0,
+     "lipT": 0.04,
+     "aperture": 0.3,
+     "firm": 0,
+     "vowel": 0,
+     "vowelAt": 0,
+     "setT": 0.06
+    },
+    "cost": 367.3344267794372,
+    "before": 467.43498085556905
+   }
+  ],
+  "renders": 210557
+ }
 }

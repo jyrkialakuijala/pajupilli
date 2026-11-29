@@ -7,6 +7,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -114,12 +115,12 @@ AccordionModel::AccordionModel(const Instrument& inst)
   // the middle at A4, rising slowly with the pitch (tuned in beats, not
   // cents: the low notes wider in cents, ~25 c at most).
   const double beat = knob("PJ_ACC_BEAT", 3.5);
-  uint32_t rng = 0x5eed1234u;
-  auto urand = [&rng] { rng = rng * 1664525u + 1013904223u; return (rng >> 8) * (2.0 / 16777216.0) - 1; };
+  Rng rng(0x5eed1234u);
+  auto urand = [&rng] { return rng.sym(); };
   keys_.resize(kHi - kLo + 1);
   for (int m = kLo; m <= kHi; ++m) {
     Key& k = keys_[m - kLo];
-    const double hz = 440 * std::exp2((m - 69) / 12.0);
+    const double hz = tunedHz(m);
     struct Set { double hz; bool cass; };
     std::vector<Set> sets;
     if (bandoneon_) {

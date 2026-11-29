@@ -33,6 +33,7 @@
 
 #include "freereed.h"
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -98,7 +99,7 @@ class AccordionPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool) override {}  // (no sustain pedal)
-  void seed(unsigned s) override { rng_ = 4242u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
 
  private:
   double pressure(int velocity) const;
@@ -108,8 +109,8 @@ class AccordionPlayer : public Performer {
   int held_ = 0;
   int vel_ = 80;
   double travel_ = 0, travelMax_ = 3.5, lastOff_ = -1e9;
-  uint32_t rng_ = 4242;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{4242};
+  double urand() { return rng_.unit(); }
 };
 
 }  // namespace pajupilli

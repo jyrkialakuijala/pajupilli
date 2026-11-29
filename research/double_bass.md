@@ -420,6 +420,36 @@ within -73 dB, the feet's resonances at the same frequencies and Q (112, 140, 18
 a plucked note -79 dB, a bowed one -84 dB. The body costs 0.14 us a sample instead of 1.8; the
 bass under the bow 4.4 instead of 8.2 G instructions for a 4 s note.
 
+## 7g. The slap is the bassist's choice (2026-11-28)
+
+The owner: "double bass slap note should not be velocity dependant, but the basist should decide if
+it is a good idea to express a high velocity note with such a slap, probably only once per 2-16 bars".
+
+- Before, a key from velocity 100 turned the pull outward, fully at 127 (1.25 rad): every hard note
+  a slap. Now a hard key leans the pull only to 0.3 rad (the string growls on the board).
+- The slap (`BassPlayer::slapNext`) is chosen before the piece (`planBassSlaps`, src/bassinst.cc;
+  wired in src/midifile.cc for the plucked bass, not the bow). After a slap the next waits 2 to 16
+  bars, drawn each time (`PJ_BASS_SLAP_MIN`, `_MAX`; Rng); then the bassist takes a note that
+  stands out:
+  - among the part's loudest quarter and loud in itself (86 as velocities reach the plan, about a
+    file's 100: they arrive scaled, a file's 110 as 96);
+  - the loudest of its bar, louder than the bar's median (a flat bar: its first strong note);
+  - not a harmonic (above G4), with an eighth or more to the next onset (time to ring);
+  - a double stop is slapped whole.
+- **A crash with a loud band is an occasion** (the owner, later the same day: "perhaps bass slap
+  could happen if there is a crash at the same time and forte or more in other accompaniment"): a
+  crash cymbal (49, 57, the china 52) within a 32nd of the note, and the other pitched parts'
+  notes from a beat before to a 32nd after it at forte (their median velocity 84 as they arrive,
+  about a file's 96; two notes at least). Then any note of the bass (not a harmonic, with time to
+  ring) is slapped, once the shortest wait (2 bars) after the last slap is over; the drawn wait
+  starts again from it. [M] `crash.mid` (the bass at 80, never strong by itself; crashes on bars
+  3, 4, 7, 9, 13, the piano at 110 on them except bar 9 at 40): slaps in bars 3, 7, 13. Listening:
+  `listen/bass-slap-crash-listen.wav`.
+- `PJ_BASS_SLAP=0`: no slaps; `2`: the velocity decides, as before.
+- [M] A walking line, 32 bars, the first 16 with accented downbeats, the last 16 flat at 110:
+  slaps in bars 10, 12, 25, 30 (4 of 128 notes). Listening: `listen/bass-slap-chosen-listen.wav`
+  against `bass-slap-by-velocity-listen.wav` (research/gm_compare/work/bassslap/walk.py).
+
 ## 8. Sources found
 
 - Guettler, Buen & Askenfelt, "An in-depth analysis of the double bass–stage floor contact" (the

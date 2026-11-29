@@ -40,9 +40,54 @@ space like oboe and clarinet".
 - **Listening:** `long-<instrument>-moving.wav` against `-still.wav` (the motion and the aiming off; the trumpet's
   bell still).
 
+## The bells beam their highs, and the room answers (2026-11-28, later)
+
+The owner, on the first version: "moving variations sound more interesting -- I think clarinet and oboe as well
+as trumpet are very directional with their sound, and moving should be more easy to notice in how the whole space
+reacts to the sound".
+
+- **The beam** (`Tube::beamOn`, `PJ_BELL_BEAM` scales the orders, 0: none). The bell's sound is split by one-pole
+  crossovers. Above them it goes out as its own room parts, beamed along the bell's axis: a path at angle θ to it
+  hears it × ((1 + cos θ) / 2)^n (`Room`'s lobes: a strength below 0 is a beam of order n).
+  | | crossovers | orders | rest pose |
+  |---|---|---|---|
+  | clarinet | 1.2 / 3.0 kHz | 3 / 7 | 40° down (aimed) |
+  | oboe | 1.4 / 3.2 kHz | 3 / 7 | 40° |
+  | cor anglais | 1.0 / 2.6 kHz | 3 / 6 | 40° |
+  | trumpet | 0.9 / 2.5 kHz | 4 / 12 (below: a lobe of 0.3) | 15° |
+  - An order of 7 is −6 dB at 37° off the axis, 12 at 28°; −6 dB at 30° is a trumpet's at 3–4 kHz.
+  - The reeds' split is of the foot's sound alone (the holes radiate their own share as before).
+  - The trumpet isn't aimed. Its player hands the finished sound to `Tube::feedBeam` and poses the bell
+    (`setBellPose`, from the lift above). Its shelf is then off; played dry (no room), the shelf is as before.
+  - The trumpet's bands sound from the player's place; only the beam turns. Placed at the bell, 45 cm ahead,
+    a held note's harmonics moved through the reflections' combs (the brass-section test's lone G4 4 dB down),
+    and a moving bell would flange. Held still, its sound is now as before: −0.0 dB overall, −0.2 dB in the highs.
+- **The whole room reacts** (`Room::partRev`): a beamed band's share of the reverberant field follows its aim.
+  What it throws into the hall ahead (0.8 × the beam's forward component²) the audience takes; what goes into the
+  stage's floor, ceiling and walls stays. Lifting the bell gives more direct highs and fewer in the reverberation;
+  lowering it, the reverse.
+- **Calibrated at rest:** each band's early sound at the microphones, at the rest pose, carries the energy the
+  same band sent all round would (`pNorm_`), and the field's share is 1 there. Against the aimed reeds without
+  the beam, held still, the highs (2–8 kHz) differ by +0.4 dB (clarinet) and −0.2 dB (oboe).
+- **The reeds move more:** the lift 26° per unit of level (was 18°), the spiral 1.5° → 7° (was 1° → 5°). On the
+  solo test file the clarinet's bell now ranges 31°–58° below the horizontal.
+- **[C] What that does.** With the direct path near the horizontal:
+  - The clarinet's top band (above 3 kHz) is 12 dB stronger in the direct sound at 31° than at 58°, and the
+    reverberation's 5.5 dB weaker. So the direct-to-reverberant ratio of its highs swings about 17 dB.
+  - The trumpet's top band is +1.8 dB lifted to the horizontal, −11 dB at 40°.
+- **[M]** Solo test files (`solo-<instrument>.mid`, five phrases soft to loud, no band), moving against held
+  still: the 2–8 kHz level at the pair moves 1.0 dB rms for the clarinet (1.6 at the 90th percentile), 0.6 for
+  the oboe, 1.7 for the trumpet (2.9; the shelf gave 0.5). The high-band balance between the channels moves
+  1.5 dB (clarinet) and 1.5 dB (trumpet). The direct sound and the reverberation move against each other, so the
+  level moves less than the room's character does.
+- **Listening:** `solo-<instrument>-beam.wav` (all of it), `-beamstill.wav` (the beams, the motion off),
+  `-still.wav` (neither, nor the aiming).
+
 ## Open
 
 - The aiming itself (sounding from its own places, not as a point) changes the level a little against before,
   and the recorder's and flute's balance between their notes. It was not recalibrated.
+- The beam's audience share (0.8) is one number for every room; a church's or a studio's floor ahead isn't an
+  audience.
 - The brass section, the saxophones and the bassoon are not moved. Neither is the pan flute, whose
   tilting forward and back is in its own backlog.

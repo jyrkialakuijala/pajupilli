@@ -15,6 +15,7 @@
 #include "ensemble.h"
 #include "hornplayer.h"
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -867,7 +868,7 @@ struct BrassState {
     int shift = 0;            // semitones it has glided away from its note (a fall, a doit)
     double vg = 1, vgTo = 1;  // its gain (the lead on top; velocity's, -play), now and its goal
     double vib = 0;           // its vibrato now (setVibrato)
-    double dynAt = 0;         // the expression at its attack
+    double dynAt = 1;         // the expression at its attack (1: CC 11 at its full, as B.expr starts)
     bool lead = false, added = false;
   };
   std::vector<Seat> seats;
@@ -887,10 +888,10 @@ struct BrassState {
   double dyn = 0.5, expr = 1;
   double lead = 0;  // (-play: the keys come this early, noteLead)
   bool verbose = false, built = false;
-  unsigned rng = 2062;
+  Rng rng{2062};
   std::string lastShow, pendingShow;
   std::map<std::string, std::unique_ptr<Calibration>> cals;
-  double rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.0; }
+  double rnd() { return rng.unit(); }
   double gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; }
 };
 
@@ -1175,15 +1176,20 @@ void Ensemble::brassRender(float* left, float* right, int n) {
   for (int done = 0; done < n;) {
     const int m = std::min(n - done, 128);
     const double dt = m / 48000.0;
-    int playing = 0;
+    int playing = 0, sounding = 0;
     for (BrassState::Seat& s : B.seats) {
       if (s.want != s.cur && now_ >= s.at) {
         // To its new note before it leaves the old one: a slur on the same breath.
         if (s.want >= 0) {
           const bool fresh = s.cur < 0;
+          // (the expression taken and the player's dynamics set before its key: the key's
+          // velocity is weighed against them. Set after it, a seat's first note met the dynamics
+          // left from its silence, 1.1 clamped to 1, and the key's velocity was clamped away with
+          // them: every seat's first note 8 dB under its others.)
+          if (fresh) s.dynAt = B.expr;
+          kid.f_[s.slot].v->player().setDynamics(std::clamp(B.dyn + 0.6 * (B.expr - s.dynAt), 0.0, 1.0));
           kid.drive(s.slot, s.want, s.vel, true);
           s.noteAt = now_;
-          if (fresh) s.dynAt = B.expr;
           Slot& f = kid.f_[s.slot];
           double g = s.lead ? fastPow(10.0, kLeadDb / 20) : 1.0;
           if (velGain_) g *= fastPow(10.0, velocityGainDb(*B.inst, s.vel) / 20);
@@ -1197,6 +1203,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
       Slot& f = kid.f_[s.slot];
       Performer& p = f.v->player();
       playing += s.cur >= 0 || p.busy();
+      sounding += s.cur >= 0;
       s.vg += (1 - std::exp(-dt / 0.06)) * (s.vgTo - s.vg);
       static const int kOnly = int(knob("PJ_BRASS_ONLY", 0));  // (tests: one seat heard, 1 .. n; the others play on)
       f.vg = kOnly > 0 && s.slot + 1 != kOnly ? 0.0 : s.vg;
@@ -1239,9 +1246,15 @@ void Ensemble::brassRender(float* left, float* right, int n) {
       p.setDynamics(std::clamp(B.dyn + 0.6 * (B.expr - s.dynAt), 0.0, 1.0));
     }
     // The section's level: a key about one trumpet's (+2 dB: B.gain), a voiced chord adding up.
-    const double target = B.gain * std::sqrt(B.keysW / std::max(1, playing));
-    B.g += (1 - std::exp(-dt / 0.03)) * (target - B.g);
-    if (B.g <= 0) B.g = target;
+    // (Shared by the seats holding a note: those still ringing out from the last chord are not
+    // counted, or a soft key after a chord came out as soft as four seats' share, 6-10 dB under
+    // its level. With no seat holding one, the gain stays where it was: the tails die as they were.)
+    (void)playing;
+    if (sounding > 0) {
+      const double target = B.gain * std::sqrt(B.keysW / sounding);
+      if (B.g <= 0) B.g = target;
+      B.g += (1 - std::exp(-dt / 0.03)) * (target - B.g);
+    }
     kid.render(hitL_.data(), hitR_.data(), m);
     const float g = float(B.g);
     for (int i = 0; i < m; ++i) {

@@ -30,6 +30,11 @@ class VocalFolds {
     // (pajupilli, singing: CHANGES.md 2026-11-26, the tract shield) the share of p1, low-passed at shieldHz, taken off
     // every layer's pressure (the string folds; < 0: STRING_P1SUP and STRING_P1SUP_HZ, as built)
     float shield = -1, shieldHz = 0;
+    // (pajupilli, singing: CHANGES.md 2026-11-29) the collision's thickening for this voice; bulge < 0: the knobs'.
+    float bulge = -1, bulgeHz = 600, bulgeZeta = 0.2f;
+    // (pajupilli, singing: CHANGES.md 2026-11-29) the closure plain: no extra damping while touching, no shared
+    // velocity of the closed lanes, no rounding of the heard area, no smoothing of the forces along the cord.
+    bool plain = false;
   };
 
   void reset();

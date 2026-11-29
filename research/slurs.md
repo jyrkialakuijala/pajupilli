@@ -434,3 +434,76 @@ one away mid-practice).
 
 Not done: releases; brass slurs indexed by partial instead of interval; alternate fingerings for
 the slurs that still fail; the director slowing a trill written faster than `trills` says.
+
+## 14. Intervals without a slur: tongued out of the note before (2026-11-28)
+
+The owner: "practice intervals with instruments - with and without slurs". The slurs were practised
+(sections 2-7, 13), and the starts from silence (13.4), but not a note tongued out of another: the
+lips, the reed and the breath are still where the note before left them, and a start practised from
+silence scooped there. The trumpet's C4 -> G4 tongued with the air still flowing began 160-240 c flat
+and rose for 20 ms; from silence the same G4 scoops 6 c.
+
+- **What the player knows** (`src/slurs.h`: `toneGesture`, `addTone`): per interval, direction and
+  dynamics, an adjustment to the new note's own practised start. The release and the breath's rise
+  multiply, the push, the lips, the opening and the firmness add, a vowel replaces a weaker one.
+  General rows per interval; rows of their own for the pairs the general way is far worse on. At
+  each practised dynamics the pair's own row if it has one there, else the general row: an own row
+  used at the other dynamics too doubled the horn's failures (22 -> 45; with the rule, 18).
+- **When:** a tongued note (not a slur) whose key before was another, the air still flowing (gap 0)
+  or stopped less than 0.5 s ago. Later it is a fresh start. Brass (`HornPlayer`) and reeds
+  (`ReedPlayer`; not the bag's piper, nor a slur's own touch of the tongue). `PJ_TONES=0`: none.
+- **The practice** (`tools/slurs.py tongued INST`, part of `recalibrate`): `PJ_TONETRY=1` with
+  `PJ_TONETRY_*` plays one adjustment for every such note (these, `PJ_TONES` and `PJ_RETONGUE` are out
+  of the calibration's cache key: before that, every trial recalibrated, ten minutes a row). Occasions,
+  the worst counting:
+  | | how | the note before |
+  |---|---|---|
+  | legato tongue | the new key over the old one, tongued (`PJ_RETONGUE` 60) | settled (0.5 s) |
+  | "du" | 0.06 s after | settled |
+  | "tu" | 0.16 s after | settled |
+  | "du" | 0.06 s after | a run's note (~0.15-0.3 s) |
+  | legato tongue | over it, the player wandering | a run's note |
+  Judged as a start (13.4), with one change: while the note before is still heard (within 50 c of it
+  or its octave) the new one has not arrived, which counts in the time to speak, but it is no scoop,
+  crack or bump of the new note's. Without that, a semitone's old note counted as a 100 c scoop and
+  over half the trumpet's intervals "cracked".
+- **The search:** the general way per interval (1, 2, 3, 4, 5, 7, 9, 12 up and down; every interval
+  for the trombone and the baritone saxophone) on start notes every major third, on the three
+  settled occasions, mezzo-forte first, then soft and loud from it. Every pair at every dynamics then
+  plays all five occasions with it; those failing or costing over 1.6 x (or 50 ms more than) their
+  interval's median practise alone, from the general way, the plain one, a neighbour's and the
+  seeds (13.4). Kept if a fifth better. 13 instruments, 77 000 - 240 000 renders each, about two
+  hours in all on 14 workers.
+
+**[M] Results** (`verify-tongued`: every interval from every second note, at 0.3, 0.5, 0.75, the
+worst of the five occasions; before: `PJ_TONES=0`):
+
+| | intervals | fail before -> after | crack | speaks, 90 % (ms) | scoop, 90 % (c) | cost mean |
+|---|---|---|---|---|---|---|
+| trumpet | 624 | 3 -> 0 | 16 -> 24 | 78 -> 75 | 135 -> 122 | 268 -> 229 |
+| horn | 747 | 22 -> 18 | 57 -> 57 | 250 -> 245 | 143 -> 136 | 513 -> 455 |
+| trombone | 1278 | 2 -> 3 | 131 -> 106 | 181 -> 163 | 142 -> 136 | 365 -> 337 |
+| tuba | 760 | 101 -> 89 | 45 -> 43 | 274 -> 270 | 129 -> 123 | 495 -> 476 |
+| muted trumpet | 624 | 0 -> 0 | 41 -> 33 | 209 -> 129 | 143 -> 138 | 357 -> 310 |
+| alto sax | 591 | 29 -> 17 | 38 -> 17 | 128 -> 84 | 63 -> 41 | 202 -> 135 |
+| tenor sax | 591 | 14 -> 4 | 36 -> 8 | 155 -> 111 | 45 -> 39 | 186 -> 137 |
+| soprano sax | 539 | 41 -> 19 | 23 -> 14 | 155 -> 116 | 62 -> 39 | 207 -> 146 |
+| baritone sax | 846 | 69 -> 18 | 86 -> 36 | 214 -> 176 | 54 -> 45 | 311 -> 247 |
+| bassoon | 536 | 93 -> 36 | 2 -> 3 | 428 -> 322 | 34 -> 33 | 340 -> 280 |
+| cor anglais | 459 | 22 -> 7 | 37 -> 29 | 107 -> 76 | 58 -> 30 | 170 -> 103 |
+| clarinet | 672 | 7 -> 0 | 41 -> 33 | 108 -> 108 | 77 -> 61 | 192 -> 166 |
+| oboe | 480 | 34 -> 8 | 27 -> 11 | 114 -> 88 | 67 -> 34 | 206 -> 140 |
+
+- The reeds gain most: failures down by half to three quarters, the scoops nearly halved.
+- The brass less: their tongued intervals scoop 120-140 c at the 90th percentile either way, the lips
+  coming from the note before for 10-20 ms. What the adjustment has (the lips' resonance displaced
+  for lipT, the opening, the firmness) does not set the lips onto the new note from its first
+  moment; a number for "the lips set for the new note before the tongue lets go" would be the next
+  thing to try. The trumpet's cracks rose (16 -> 24) while its cost fell.
+- The tuba's and the bassoon's failures are mostly their low notes' own (the 13.4 starts there are
+  weak too).
+- **Not practised:** the flutes and the bowed strings (their starts are their players' own, as in
+  13.4); the singers have theirs (`PJ_SINGER_WAYS`).
+- **Listening:** `listen/tongued-INST-{without,with}-listen.wav` (trumpet, horn, trombone, tuba, alto
+  sax, bassoon, clarinet, oboe): a line of fifteen notes, "du" and "tu" in turn, at mezzo-forte. Not
+  yet heard.

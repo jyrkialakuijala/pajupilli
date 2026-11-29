@@ -10,6 +10,7 @@
 
 #include "performer.h"
 #include "piano.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -74,7 +75,7 @@ class PianoModel : public Tube {
   // The top keys' hammer tick: the hard felt on a short, thin string, a faint hiss of high,
   // inharmonic overtones gone in a few ms (above ~4 kHz; from D6, fully from E7).
   float tick_[kActBands] = {}, tickD_ = 0, tickHp_[kActBands][2] = {}, tickA_ = 0;
-  uint32_t tickRng_ = 12345;
+  Rng tickRng_{12345};
   // The top keys' thump as pearls: resonances on the note's subharmonics (an octave, two and
   // three below), round and short, from C6, fully from C7, in place of the wooden knock's highs.
   static constexpr int kPearls = 8, kPearlModes = 3;
@@ -139,7 +140,7 @@ class PianoPlayer : public Performer {
   int pedalCC_ = 0;
   double pedalT_ = -1, now_ = 0, nextSpeed_ = -1, plannedUp_ = -1;
   bool pedalDown_ = false, lastUp_ = false;
-  uint32_t pedalRng_ = 9157;
+  Rng pedalRng_{9157};
   int lo_ = 0, hi_ = 127;
   bool held_ = false;  // the sustain pedal, as last told (printed when it changes)
   double t_ = 0;       // the player's clock (s)

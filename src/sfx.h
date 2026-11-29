@@ -71,11 +71,11 @@ class Sfx {
   void bravo(double strength);
 
  private:
-  float urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0f / 16777216.0f) - 1; }
+  float urand() { return rng_.uniform(); }  // -1 .. 1
   float u01() { return 0.5f * (urand() + 1); }
   Type t_;
   double fs_, dt_;
-  uint32_t rng_ = 271828;
+  Rng rng_{271828};
   int key_ = 60;
   double vel_ = 0.5, clock_ = 0;
   bool held_ = false;
@@ -140,7 +140,7 @@ class Sfx {
   };
   Shout shout_[3];
   int shoutCtl_ = 0, nextShout_ = 0;
-  uint32_t shoutRng_ = 31337;  // (their own: a shout leaves the clapping as it was)  // the clappers whose palms' air rings (or who clap within this block)
+  Rng shoutRng_{31337};  // (their own: a shout leaves the clapping as it was)  // the clappers whose palms' air rings (or who clap within this block)
   int clapCtl_ = 0;
   // gunshot
   double shotT_ = 1e9, shotT0_ = 0.002, shotP_ = 1, delayN_ = 0.0;

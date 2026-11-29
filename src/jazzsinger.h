@@ -195,7 +195,7 @@ class JazzSinger {
   // Which singer of the rendering this is (before setScore; 0: the first, or the only one): the choices drawn by
   // lot (syllables, modes, vibrato, colours) and the voice's noise and drift are then its own. Without it two
   // singers draw the same at the same note of their parts.
-  void setSinger(int k) { salt_ = uint32_t(k) * 0x9e3779b9u; }
+  void setSinger(int k) { salt_ = uint32_t(k); }
   std::string range() const;  // "C4-C6"
   int outside() const { return outside_; }  // notes outside the voice's range as sung
 

@@ -6,6 +6,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -105,7 +106,7 @@ void PyrophoneModel::keyOn(int midi, int velocity) {
   notes_.emplace_back();
   Note& n = notes_.back();
   n.midi = midi;
-  n.f0 = 440 * std::exp2((midi - 69) / 12.0);
+  n.f0 = tunedHz(midi);
   // The key opens the gas valve: a harder key, a larger flame (its gain over the pipe's losses,
   // cold and hot; its flow; its response's corner when hot) opened faster.
   n.size = 0.15 + 0.85 * std::pow(v, 1.5);

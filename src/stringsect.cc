@@ -107,7 +107,7 @@ struct Ensemble::StringShare {
   std::vector<Seat> seats;
   std::vector<std::shared_ptr<StringClient>> clients;
   double now = 0;
-  unsigned rng = 2026;
+  Rng rng{2026};
 };
 
 std::weak_ptr<Ensemble::StringShare>& Ensemble::theShare() {
@@ -173,12 +173,11 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
         share_->cals.emplace_back(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
         const int sec = int(&d - kStringSections);
         for (int i = 0; i < d.players; ++i) {
-          share_->rng = share_->rng * 1664525u + 1013904223u;
           StringShare::Seat t;
           t.slot = int(members.size());
           t.sec = sec;
           t.late = std::strcmp(d.inst, "contrabass") == 0;
-          t.habit = 0.004 * (i / 2) + 0.005 * ((share_->rng >> 8) / 8388608.0 - 1);
+          t.habit = 0.004 * (i / 2) + 0.005 * share_->rng.sym();
           share_->seats.push_back(t);
           members.push_back(Member{in, share_->cals.back().get()});
         }
@@ -211,8 +210,7 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
     for (int i = 0; i < d.players; ++i) {
       // (its seat: the desks further back answer a little later, 4 ms a desk, and everyone has
       // a habit of its own, up to 5 ms early or late)
-      srng_ = srng_ * 1664525u + 1013904223u;
-      const double habit = 0.004 * (i / 2) + 0.005 * ((srng_ >> 8) / 8388608.0 - 1);
+      const double habit = 0.004 * (i / 2) + 0.005 * srng_.sym();
       sp_.push_back({int(members.size()), sec, -1, -1, 0.0, 64, std::strcmp(d.inst, "contrabass") == 0, habit});
       members.push_back(Member{in, kidCals_.back().get()});
     }
@@ -271,10 +269,7 @@ void Ensemble::shareAssign() {
   static const double kSpread = knob("PJ_STRINGS_SPREAD", 1.0);
   static const double kLate = knob("PJ_PIZZ_MS", 100) / 1000;
   StringShare& sh = *share_;
-  auto rnd = [&]() {  // 0 .. 1
-    sh.rng = sh.rng * 1664525u + 1013904223u;
-    return (sh.rng >> 8) / 16777216.0;
-  };
+  auto rnd = [&]() { return sh.rng.unit(); };  // 0 .. 1
   auto gauss = [&]() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; };
   const int nsec = int(sizeof kStringSections / sizeof kStringSections[0]);
   struct Entry { int who, key; };
@@ -437,10 +432,7 @@ void Ensemble::drive(int slot, int pitch, int velocity, bool on) {
 void Ensemble::sectAssign() {
   static const double kSpread = knob("PJ_STRINGS_SPREAD", 1.0);
   static const double kLate = knob("PJ_PIZZ_MS", 100) / 1000;
-  auto rnd = [&]() {  // 0 .. 1
-    srng_ = srng_ * 1664525u + 1013904223u;
-    return (srng_ >> 8) / 16777216.0;
-  };
+  auto rnd = [&]() { return srng_.unit(); };  // 0 .. 1
   auto gauss = [&]() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; };  // (about a unit normal)
   // A start: 20 ms after the key give or take 15 ms (its standard deviation), anew for every
   // note, on top of the seat's own habit; the slow ensemble's players one after another instead.
@@ -501,6 +493,7 @@ void Ensemble::sectAssign() {
 
 void Ensemble::sectOn(int key, int velocity) {
   key = std::clamp(key, lo_, hi_);
+  sectLate_.erase(std::remove_if(sectLate_.begin(), sectLate_.end(), [key](const LateKey& k) { return k.key == key; }), sectLate_.end());  // (played again: the finger's, not the pedal's)
   if (share_) {
     client_->held[key] = std::clamp(velocity, 1, 127);
     shareAssign();
@@ -512,6 +505,40 @@ void Ensemble::sectOn(int key, int velocity) {
 
 void Ensemble::sectOff(int key) {
   key = std::clamp(key, lo_, hi_);
+  if (sectDepth_ >= 0.1) {  // (played on by the pedal)
+    static const size_t kKeep = size_t(std::max(0.0, knob("PJ_STRINGS_PEDAL_KEYS", 6)));
+    sectLate_.erase(std::remove_if(sectLate_.begin(), sectLate_.end(), [key](const LateKey& k) { return k.key == key; }), sectLate_.end());
+    sectLate_.push_back({key, sectClock_});
+    while (sectLate_.size() > kKeep) {
+      const int old = sectLate_.front().key;
+      sectLate_.erase(sectLate_.begin());
+      sectLetGo(old);
+    }
+    return;
+  }
+  sectLetGo(key);
+}
+
+void Ensemble::sectPedal(int cc) {
+  static const bool kOn = knob("PJ_STRINGS_PEDAL", 1) > 0;
+  if (!kOn || pizzOnly_) return;
+  sectDepth_ = std::clamp(cc / 127.0, 0.0, 1.0);
+  sectPedalStep(0);
+}
+
+// The keys the pedal holds, n samples on: those whose time at this depth is over are let go.
+void Ensemble::sectPedalStep(int n) {
+  sectClock_ += n / 48000.0;
+  if (sectLate_.empty()) return;
+  const double keep = sectDepth_ < 0.1 ? 0.0 : sectDepth_ >= 0.9 ? 1e30 : 0.15 * std::exp(4.6 * sectDepth_);
+  std::vector<int> go;
+  for (size_t i = 0; i < sectLate_.size();)
+    if (sectClock_ - sectLate_[i].up >= keep) { go.push_back(sectLate_[i].key); sectLate_.erase(sectLate_.begin() + i); }
+    else ++i;
+  for (int key : go) sectLetGo(key);
+}
+
+void Ensemble::sectLetGo(int key) {
   if (share_) {
     if (client_->held[key] == 0) return;
     client_->held[key] = 0;
@@ -524,6 +551,7 @@ void Ensemble::sectOff(int key) {
 }
 
 void Ensemble::sectRender(float* left, float* right, int n) {
+  sectPedalStep(n);
   if (share_) { shareRender(left, right, n); return; }
   Ensemble& kid = *kids_[0].ens;
   const float g = kids_[0].gain;

@@ -11,6 +11,7 @@
 
 #include "../src/ebass.h"
 #include "../src/guitar.h"
+#include "../src/rng.h"
 
 using namespace pajupilli;
 
@@ -52,8 +53,8 @@ int main(int argc, char** argv) {
   // Stability: 1000 picks, each string, fret, place (4-27 cm), depth (0.3-4 mm), stiffness
   // (2-20 kN/m), push, slip and direction at random, over strings left ringing.
   Guitar g(kFs, splitCoilBass());
-  uint32_t r = 2026;
-  auto ur = [&]() { r = r * 1664525u + 1013904223u; return (r >> 8) * (1.0 / 16777216.0); };
+  Rng r(2026);
+  auto ur = [&]() { return r.unit(); };
   double peak[4] = {}, worst = 0;
   long bad = 0;
   for (int n = 0; n < 1000; ++n) {

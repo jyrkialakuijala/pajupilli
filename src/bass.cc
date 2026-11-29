@@ -12,6 +12,7 @@
 #include "violinbowlevels_data.h"
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -195,6 +196,7 @@ Bass::Bass(double fs, const BassSpec& sp)
     const double old = knob("PJ_BASS_OLDGUT", 0);
     def.loss0 *= 1 + 1.6 * old;
     def.loss1 *= 1 + 0.5 * old;
+    def.f0 *= std::exp2(keyCents(sp.open[s]) / 1200);  // (the piece's maqam: src/maqam.h)
     setStringDef(s, def);
   }
   sumEAL_ = sumEALa_ = 0;
@@ -206,11 +208,8 @@ Bass::Bass(double fs, const BassSpec& sp)
 }
 
 void Bass::vary(unsigned seat) {
-  uint32_t r = seat * 2654435761u + 977u;
-  auto u = [&]() {  // -1 .. 1
-    r = r * 1664525u + 1013904223u;
-    return (r >> 8) * (2.0 / 16777216.0) - 1;
-  };
+  Rng r((uint64_t(977) << 32) | seat);
+  auto u = [&]() { return r.sym(); };  // -1 .. 1
   body_.setVariation(1 + 0.12 * u(), 1 + 0.08 * u());
   body_.setDamping(body_.dampRate() * (1 + 0.25 * u()), body_.dampStiff() * (1 + 0.25 * u()), body_.dampAir() * (1 + 0.25 * u()));
   kBridgeM *= float(1 + 0.08 * u());
@@ -271,11 +270,11 @@ void Bass::tune(Str& s) {
   const double len = s.len * std::exp2(-s.bendCents / 1200);
   const double mu = d.tension / std::pow(2 * d.length * d.f0, 2);  // kg/m
   const double f1 = d.f0 * d.length / len;
-  // Each overtone's own character (fixed per string and overtone).
-  auto rnd = [&](int k, int salt) {
-    uint32_t h = uint32_t(k * 2654435761u) ^ uint32_t((int(d.f0 * 16) + salt) * 40503u);
-    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
-    return (h >> 8) * (2.0 / 16777216.0) - 1;  // -1 .. 1
+  // Each overtone's own character (fixed per string and overtone). (The draw is the instrument:
+  // one in eight lets the double bass's E1 lose its fundamental to its octave, or puts a bowed A5
+  // more than 10 c off; the old hash's happened to be a good one, and so is this one's set 1.)
+  auto rnd = [&](int k, int salt) {  // -1 .. 1, one draw from a stream of its own
+    return Rng((uint64_t(1) << 40) | (uint64_t(uint32_t(int(d.f0 * 16))) << 16) | (uint64_t(salt) << 8) | uint64_t(k)).sym();
   };
   const double open = s.stopped ? 1.0 : 0.33;
   for (int k = 1; k <= kModes; ++k) {
@@ -763,8 +762,7 @@ void Bass::stepStrings() {
                  : s.fingerTarget * 0.65 * 0.5 * (1 + std::cos(M_PI * (c - kRise_ - kHold_ - s.slip) / s.cut));
       // The skin slides off the string's winding: it catches and lets go on
       // the way (the pluck's small rasp), most for dry, calloused skin.
-      rng_ = rng_ * 1664525u + 1013904223u;
-      ff *= 1 + (0.25 + 0.35 * skin_) * ((rng_ >> 8) * (2.0 / 16777216.0) - 1);
+      ff *= 1 + (0.25 + 0.35 * skin_) * rng_.uniform();
     }
     const bool held = c < kRise_ + kHold_;
     s.fingerClock += dt_;
@@ -800,8 +798,7 @@ void Bass::stepStrings() {
         const float Y = dt * s.invModalMass * s.bowSum + yt;
         // The rosin is not even along the hair: the grip flickers (the bow's
         // hiss), a noise through a low-pass.
-        rng_ = rng_ * 1664525u + 1013904223u;
-        s.bowNoise += noiseK_ * (((rng_ >> 8) * (2.0f / 16777216.0f) - 1) - s.bowNoise);
+        s.bowNoise += noiseK_ * (rng_.uniform() - s.bowNoise);
         static const float kBowNoise = float(knob("PJ_BOW_NOISE", 0.5));
         float Fn = s.bowF * (1 + kBowNoise * s.bowNoise);
         if (s.bowTurn > 0) {

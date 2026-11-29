@@ -49,13 +49,13 @@ class SurdoPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool) override {}
-  void seed(unsigned s) override { rng_ = 811u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(811) << 32) | s); }
   static double malletSpeed(int velocity, double dynamics);  // m/s
 
  private:
   double ur();
   SurdoModel& m_;
-  uint32_t rng_ = 811u;
+  Rng rng_{uint64_t(811) << 32};
 };
 
 }  // namespace pajupilli

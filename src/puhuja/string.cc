@@ -30,7 +30,7 @@ constexpr float kSeg = kLength / kMoving, kLayer = kThickness / L;
 // for a string: the light layer would race ahead), tapered along the cord.
 constexpr float kMass = 0.15f;
 const float kTopMass = param("STRING_TOPMASS", 0.464394f) /* cost 1814 whisper-run1-phon_err */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 0.358205, then 15 % back toward the earlier 0.7614 (Jyrki: the more trained voice) */;  // the superior layer's share
-const float kTaper = param("STRING_TAPER", 0.5019889f) /* cost 1814 whisper-run1-phon_err */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 0.185574, then 15 % back toward the earlier 0.1888 (Jyrki: the more trained voice) */;        // half-sine taper, 1 - kTaper at the anchors
+const float kTaper = param("STRING_TAPER", 0.499821f) /* cost 1814 whisper-run1-phon_err */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 0.185574, then 15 % back toward the earlier 0.1888 (Jyrki: the more trained voice) */;        // half-sine taper, 1 - kTaper at the anchors
 // Natural frequency (Hz) of the fold's lowest mode at tension 1: the wall
 // spring and the string's first mode together. The driver's pitch controller
 // takes up the rest, as for the other fold models.
@@ -51,6 +51,16 @@ const float kShearRel = param("STRING_SHEAR", 6.899f) /* cost Whisper 852 compos
 // Damping ratios while open per layer; extra while touching the wall.
 constexpr float kZeta[L] = {0.1f, 0.4f};
 const float kZetaClosed = param("STRING_ZCLOSED", 0.08202616f) /* cost 5.3123456789012345 schwa-run2-kokoro-dB */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 0.207612, then 15 % back toward the earlier 0.1868 (Jyrki: the more trained voice) */;
+// The collision's thickening (a prototype, off at 0; the author 2026-11-29: "when the voice cords hit together,
+// perhaps they could move the energy to thickening and then this thickening could release energy for getting out
+// of the closed situation"). The tissue does not compress: pressed on the midline it gives way upward and
+// downward. Each lane of each layer has a second coordinate q (cm of the squeeze taken up) with the lane's own
+// mass, a spring to its natural frequency STRING_BULGE_HZ and the damping ratio STRING_BULGE_ZETA. The contact
+// spring feels the squeeze less STRING_BULGE q, and pushes q with STRING_BULGE times its force: the energy of
+// the impact goes into q and comes back through the same spring while the fold is leaving the midline.
+const float kBulge = param("STRING_BULGE", 0.0f);
+const float kBulgeHz = param("STRING_BULGE_HZ", 600.0f);
+const float kBulgeZeta = param("STRING_BULGE_ZETA", 0.2f);
 const float kCollision = param("STRING_COLLISION", 2.79108f);  // collision stiffness / the lane's total stiffness (a knob since 2026-11-07: the closing phase)
 // The share of the air pressure on the surface that drives it.
 // The oral pressure's slow part on the folds' superior surface (2026-11-11,
@@ -72,17 +82,17 @@ const float kCollision = param("STRING_COLLISION", 2.79108f);  // collision stif
 const float kP1Sup = param("STRING_P1SUP", 0.0f), kP1SupHz = param("STRING_P1SUP_HZ", 10.0f);
 const float kKappa = param("STRING_KAPPA", 0.4327f) /* cost Whisper 852 composite 23.90/26.04 92b-cheap9 */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 2.24987, then 15 % back toward the earlier 3 (Jyrki: the more trained voice) */;
 // The cords' own sound: surface area times lateral velocity, both folds.
-const float kSurface = param("STRING_SURFACE", 0.086025414f) /* cost 5.3123456789012345 schwa-run2-kokoro-dB */;
+const float kSurface = param("STRING_SURFACE", 0.0860262f) /* cost 5.3123456789012345 schwa-run2-kokoro-dB */;
 // The abduction rest area scaled for this model's own amplitude.
 const float kRestScale = param("STRING_REST", 0.0212255146f) /* cost Whisper 852 composite 23.90/26.04 92b-cheap9 */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 0.0539805, then 15 % back toward the earlier 0.04671 (Jyrki: the more trained voice) */;
 // Rest width along the cord relative to the mean: front (anterior) against back.
-const float kRestFront = param("STRING_RESTFRONT", 1.5785679f) /* cost 1814 whisper-run1-phon_err */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 1.58689, then 15 % back toward the earlier 1.51 (Jyrki: the more trained voice) */, kRestBack = 2.0f - kRestFront;
+const float kRestFront = param("STRING_RESTFRONT", 1.57751458f) /* cost 1814 whisper-run1-phon_err */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 1.58689, then 15 % back toward the earlier 1.51 (Jyrki: the more trained voice) */, kRestBack = 2.0f - kRestFront;
 constexpr float kRho = 0.00113f;      // air density (g/cm^3)
 // 2026-11-07: 0.005 -> 0.035 (x7, Jyrki's number) with kRound 0.0005 -> 0.000125: the flow lags the area, the pulse
 // skews and its cut-off sharpens; the voiced spectrum's 9 dB deficit against Kokoro at 1-3 kHz closes to 0 and the
 // brightness is harmonic (HNR up in every band), where the fold-knob fits had made noise (ref/opt/zopt3/
 // ZIMTOHRLI_PROGRESS.md sections 11-13). Jyrki: "p12-i7r.25.wav was the best of these". 4-5 dB louder.
-const float kInertance = param("STRING_INERTANCE", 0.008914332f) /* cost Whisper 874 composite 24.40/27.30 94e-inert040 */;  // as folds.cc (a knob since 2026-11-06: it smooths the flow's cut-off, the return phase)
+const float kInertance = param("STRING_INERTANCE", 0.0071314655f) /* cost Whisper 874 composite 24.40/27.30 94e-inert040 */;  // as folds.cc (a knob since 2026-11-06: it smooths the flow's cut-off, the return phase)
 // Discharge coefficient of the glottal orifice (vena contracta): the flow
 // through a slit of area a is that of an ideal orifice of kDischarge x a.
 // Without it the folds passed ~2x a real glottis's flow and the pressure
@@ -161,7 +171,7 @@ __attribute__((noinline)) void traceLine(unsigned mask, float flow, float area) 
 
 void StringFolds::reset() {
   for (int j = 0; j < L; ++j)
-    for (int l = 0; l < N; ++l) x_[j][l] = v_[j][l] = 0;
+    for (int l = 0; l < N; ++l) x_[j][l] = v_[j][l] = q_[j][l] = qv_[j][l] = 0;
   for (int l = 0; l < N; ++l) u_[l] = uOut_[l] = 0;
   uSum_ = uOutSum_ = area_ = 0;
   for (int l = 0; l < kLanes; ++l) aHeard_[l] = 0;
@@ -245,6 +255,11 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
   }
   area_ = aOld;
   const float drive = in.ps - in.p1;
+  // (Input::plain: the closure without its helpers)
+  const bool plain = in.plain;
+  const float zetaClosed = plain ? 0.0f : kZetaClosed;
+  // (Input::bulge: a singer's own thickening; the knobs' otherwise)
+  const float bulge = in.bulge >= 0 ? in.bulge : kBulge, bulgeHz = in.bulge >= 0 ? in.bulgeHz : kBulgeHz, bulgeZeta = in.bulge >= 0 ? in.bulgeZeta : kBulgeZeta;
   const float supHz = in.shield >= 0 ? in.shieldHz : kP1SupHz;  // (Input::shield: a singer's own share and corner)
   if (h != p1LpH_ || supHz != p1LpHz_) p1LpH_ = h, p1LpHz_ = supHz, p1LpA_ = 1.0f - std::exp(-2.0f * kPi * supHz * h);
   p1Lp_ += p1LpA_ * (in.p1 - p1Lp_);
@@ -281,7 +296,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
     // 2026-11-02; shifted by its value at zero a shut lane passes nothing)
     const float z = std::min(std::max(a, 0.0f), aRound) * kRoundInv;
     const float sp = std::max(kRound * (z + fastLog1pUnit(fastExp(-z)) - kLn2), 0.0f);
-    float af = a > aRound ? a : open ? sp : 0.0f;
+    float af = a > aRound || (plain && open) ? a : open ? sp : 0.0f;  // (Input::plain: the area as it is)
     // The heard channel closes no faster than kCloseMs (it opens at once):
     // the area lags, so the flow still answers the pressure instantly (a lag
     // on the flow itself ran away against the sealed tract of a b, 2026-11-01).
@@ -346,8 +361,17 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
       const float kS = kString[j], kSh = kShear[j];
       const I16 touching = gap < 0;
       const V16 kTotal = kW + 4.0f * kS * s1 * s1;  // the lane's share of the lowest mode's stiffness
-      const V16 coll = -kCollision * kTotal * (0.0f < gap ? V16{} : gap) * 0.5f;  // (std::min(gap, 0.0f))
-      const V16 zeta = touching ? V16{} + (kZeta[j] + kZetaClosed * 1.0f) : V16{} + (kZeta[j] + kZetaClosed * 0.0f);
+      V16 coll = -kCollision * kTotal * (0.0f < gap ? V16{} : gap) * 0.5f;  // (std::min(gap, 0.0f))
+      if (bulge > 0) {
+        const V16 q = loadRow(q_[j]), qv = loadRow(qv_[j]), im = loadRow(invMass[j]);
+        const V16 squeeze = -0.5f * (0.0f < gap ? V16{} : gap) - bulge * q;
+        coll = kCollision * kTotal * (squeeze > 0 ? squeeze : V16{});
+        const float w = 6.2831853f * bulgeHz;
+        const V16 qvNew = qv + h * (bulge * coll * im - w * w * q - 2.0f * bulgeZeta * w * qv);
+        storeRow(qv_[j], qvNew);
+        storeRow(q_[j], q + h * qvNew);
+      }
+      const V16 zeta = touching ? V16{} + (kZeta[j] + zetaClosed * 1.0f) : V16{} + (kZeta[j] + zetaClosed * 0.0f);
       const V16 f = loadRow(fAir[j]) + coll - kW * x - zeta * loadRow(damp[j]) * loadRow(v_[j]) +
                     kS * (fromLeft(x) - 2 * x + fromRight(x)) + kSh * (xo - x);
       storeRow(force[j], f);
@@ -355,7 +379,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
   }
   zeroAnchors(force);
   // Continuity of the forces.
-  if (kForceSmooth > 0) {
+  if (kForceSmooth > 0 && !plain) {
     alignas(64) float mean[L][N];
     neighbourMean(force, mean);
     const float keep = 1.0f - kForceSmooth;
@@ -373,7 +397,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
       for (int l = 0; l < N; ++l) v_[j][l] += mix * (mean[j][l] - v_[j][l]);
   }
   // Closed lanes share their layer's velocity.
-  if (kClosedSmoothMs > 0) {
+  if (kClosedSmoothMs > 0 && !plain) {
     const float mix = relaxShare(h, kClosedSmoothMs);
     for (int j = 0; j < L; ++j) {
       float sum = 0;

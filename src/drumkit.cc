@@ -9,8 +9,10 @@
 
 #include "cowbellplan.h"
 #include "drumcal_data.h"
+#include "kittune.h"
 #include "metalperc.h"
 #include "knob.h"
+#include "rng.h"
 
 namespace pajupilli {
 
@@ -174,14 +176,15 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
   std::vector<double> vel(nBars, 0), drumVel(nBars, 0);
   std::vector<double> struck[3];
   int first = -1;
-  uint32_t seed = 2166136261u;  // (FNV-1a over the notes: the same file, the same swirls)
+  // (the notes folded into the seed, each through the generator's own seeding: the same file,
+  // the same swirls)
+  uint64_t seed = 1;
   for (const DrumPlanNote& n : notes) {
     const int bar = std::clamp(int(beatAt(n.t) / 4), 0, nBars - 1);
     ++count[bar];
     vel[bar] += n.velocity;
     for (uint32_t v : {uint32_t(std::lround(n.t * 1000)), uint32_t(n.key), uint32_t(n.velocity), uint32_t(n.drum)}) {
-      seed ^= v;
-      seed *= 16777619u;
+      seed = Rng(seed ^ v).next();
     }
     if (!n.drum) continue;
     ++drumN[bar];
@@ -193,11 +196,8 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
       if (std::strcmp(d.inst, kCym[c]) == 0) struck[c].push_back(n.t);
   }
   if (first < 0) return out;  // (no brushed snare)
-  uint32_t rng = seed;
-  auto ur = [&]() {
-    rng = rng * 1664525u + 1013904223u;
-    return (rng >> 8) * (1.0 / 16777216.0);
-  };
+  Rng rng(seed);
+  auto ur = [&]() { return rng.unit(); };
   // A ballad (a slow beat: 75 to the minute or slower): longer swirls.
   std::vector<double> lens;
   for (const DrumTempo& x : tempo) lens.push_back(x.len);
@@ -414,6 +414,91 @@ const char* chooseKick(const KickSetup& s, std::string* why) {
   if (s.parts <= 3 && (s.brushes || s.ballad)) return say("jazz-kick-16", "a trio or smaller, brushes or a ballad: the 16\"");
   if (s.horns >= 2 && s.bpm < 200) return say("jazz-kick-20", "horns in front: the 20\"");
   return say("jazz-kick", "a small group: the 18\" bebop kick");
+}
+
+KitTuning& kitTuning() {
+  static KitTuning t;
+  return t;
+}
+
+// Each setup's tuning (the drummer's; the owner's for the bop kit). Notes as MIDI keys: the kick's
+// note, its towel; the toms tom-10, 12, 13, 14, 16, 16-low; the snare's top and bottom heads.
+//   The bop kit (12-14-18; the 16" kick's trio too): the 18" high with a towel up against it, so it
+//     does not muddy the acoustic bass; the rack tom F, the floor tom C (a fourth), the rest of the
+//     toms on the chain of fourths (D2 G2 C3 F3 Bb3, the 13" on D3); the snare's top head Eb, its
+//     bottom head Ab (a fourth higher).
+//   The 20" (post-bop, organ trios): a tone under the bop kit throughout, the kick C2, open.
+//   The 22" (big band): the kick A1 with its felt strips; the toms B1 E2 A2 B2 D3 G3 (the 12" D3); the
+//     snare C4 over F4.
+//   The studio kit (pop, rock, funk): the kick G1, the pillow its own; the toms low (rock: a 12"
+//     near A2, a 14" near E2); the snare as built (Bb3 over E4).
+namespace {
+struct KitPlan { const char* kick; int kickKey; double towel; int tom[6]; int snareTop, snareBottom; const char* what; };
+constexpr KitPlan kPlans[] = {
+    {"jazz-kick", 41, 2.5, {58, 53, 50, 48, 43, 38}, 63, 68, "the bop kit, 12-14-18"},
+    {"jazz-kick-16", 43, 2.5, {58, 53, 50, 48, 43, 38}, 63, 68, "the bop kit with the 16\" kick"},
+    {"jazz-kick-20", 36, 1.0, {56, 51, 48, 46, 41, 36}, 62, 67, "the 20\" kit, a tone under the bop kit"},
+    {"jazz-kick-22", 33, 1.0, {55, 50, 47, 45, 40, 35}, 60, 65, "the big band's kit"},
+    {"studio-kick", 31, 1.0, {50, 45, 43, 40, 36, 33}, 58, 64, "the studio kit"},
+};
+double hzOf(double key) { return 440 * std::exp2((key - 69) / 12); }
+// How well an interval (semitones, mod 12) sits: unison and the fifth best, the thirds and sixths
+// well, the seconds and sevenths poorly, the semitone and the tritone worst.
+double fit(int iv) {
+  static const double k[12] = {1.0, -0.8, -0.2, 0.4, 0.4, 0.7, -0.5, 0.8, 0.3, 0.35, -0.1, -0.6};
+  return k[((iv % 12) + 12) % 12];
+}
+}  // namespace
+
+void planKit(const char* kick, const double pc[12], const double bass[12], std::string* why) {
+  static const double kOn = knob("PJ_KIT_TUNE", 1);
+  const KitPlan* p = &kPlans[0];
+  for (const KitPlan& q : kPlans)
+    if (std::strcmp(q.kick, kick) == 0) p = &q;
+  KitTuning& t = kitTuning();
+  // The shift: the whole kit together, -2 .. +2 semitones, its notes against the piece's (the bass's
+  // twice; the kick and the two common toms weighed most), a small cost for each semitone moved.
+  double tot = 0, totB = 0;
+  for (int i = 0; i < 12; ++i) { tot += pc[i]; totB += bass[i]; }
+  struct D { int key; double w; };
+  const D drums[] = {{p->kickKey, 3.0}, {p->tom[1], 1.5}, {p->tom[3], 1.5}, {p->tom[0], 0.5}, {p->tom[2], 0.5},
+                     {p->tom[4], 0.5}, {p->tom[5], 0.5}, {p->snareTop, 0.5}, {p->snareBottom, 0.5}};
+  int shift = 0;
+  double best = -1e9, at0 = 0;
+  if (kOn > 0 && tot + totB > 0) {
+    for (int sh = -2; sh <= 2; ++sh) {
+      double score = 0;
+      for (const D& d : drums)
+        for (int i = 0; i < 12; ++i)
+          score += d.w * fit(d.key + sh - i) * (pc[i] / std::max(1e-9, tot) + 2 * bass[i] / std::max(1e-9, totB));
+      score -= 0.15 * std::abs(sh);
+      if (sh == 0) at0 = score;
+      if (score > best + 1e-9 || (std::abs(score - best) < 1e-9 && std::abs(sh) < std::abs(shift))) { best = score; shift = sh; }
+    }
+  }
+  t = KitTuning();
+  t.set = kOn > 0;
+  t.kick = p->kick;
+  t.kickHz = hzOf(p->kickKey + shift);
+  t.kickDamp = p->towel;
+  for (int i = 0; i < 6; ++i) t.tomHz[i] = hzOf(p->tom[i] + shift);
+  t.snareTopHz = hzOf(p->snareTop + shift);
+  t.snareBottomHz = hzOf(p->snareBottom + shift);
+  if (why) {
+    static const char* const kN[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+    auto nm = [&](int key) { return std::string(kN[((key % 12) + 12) % 12]) + std::to_string(key / 12 - 1); };
+    char b[400];
+    std::string w = p->what;
+    if (shift) w += std::string(", ") + (shift > 0 ? "+" : "") + std::to_string(shift) + " semitone" + (std::abs(shift) > 1 ? "s" : "") + " for the harmony";
+    w += ": the kick " + nm(p->kickKey + shift) + (p->towel > 1 ? " (a towel against it)" : "");
+    w += ", the toms";
+    for (int i = 5; i >= 0; --i) w += " " + nm(p->tom[i] + shift);
+    w += ", the snare " + nm(p->snareTop + shift) + " over " + nm(p->snareBottom + shift);
+    std::snprintf(b, sizeof b, " (fit %+.2f, as tuned %+.2f)", best, at0);
+    if (kOn > 0 && tot + totB > 0) w += b;
+    if (kOn <= 0) w = "each drum its own (PJ_KIT_TUNE=0)";
+    *why = w;
+  }
 }
 
 int drumVelocity(int gmKey, Kit kit, int velocity) {

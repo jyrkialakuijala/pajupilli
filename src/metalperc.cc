@@ -72,14 +72,13 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
       def.modalMass = float(mass);  // (shapes of mean square 1)
       def.zShare = 0;
       int n = 0;
-      uint32_t h = 0x9e3779b9u * (fam + 1);
+      Rng r(uint64_t(fam) + 1);  // (each family its own draws)
       for (int m = 1; n < 40; ++m) {
         const double b = freeRoot(m);
         // Across the plane the corners stiffen the bending: 4 % at the first
         // mode (156 / 162 Hz measured), about 12 % from the fourth up (the
         // recorded triangle's second family), each a little apart.
-        h = h * 1664525u + 1013904223u;
-        const double up = fam == 0 ? 1.0 : 1 + std::min(0.12, 0.04 + 0.027 * (m - 1)) + 0.03 * (((h >> 8) & 0xffff) / 65536.0 - 0.5);
+        const double up = fam == 0 ? 1.0 : 1 + std::min(0.12, 0.04 + 0.027 * (m - 1)) + 0.03 * (r.unit() - 0.5);
         const double f = b * b / (2 * kPi * L_ * L_) * kappa * up;
         if (f > top) break;
         def.freq[n] = float(f);
@@ -101,8 +100,7 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
         def.t60[k] = float(t * knob("PJ_TRI_T60", 1.0));
         // A thin rod radiates its low modes poorly (a line dipole, ka << 1).
         def.rad[k] = float(std::min(2.0, std::pow(f / 2000, 0.5)));
-        h = h * 1664525u + 1013904223u;
-        def.side[k] = float(0.5 * def.rad[k] * (((h >> 9) & 1) ? 1 : -1));
+        def.side[k] = float(0.5 * def.rad[k] * ((r.next() >> 63) ? 1 : -1));
       }
       set_.setVib(fam, def);
     }

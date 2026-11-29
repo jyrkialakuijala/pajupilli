@@ -7,6 +7,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -43,7 +44,8 @@ Performer::Articulation Performer::decide(int midi, int velocity, bool overlap) 
     if (velocity >= kRetongue_ / hard || dv >= kDvTongue_) return kArtTongueLegato;
     // A glide is a gesture: the new key pressed very softly while the old one
     // is held (ordinary legato varies by 30 in velocity: it must not glide).
-    if (kGlide_ > 0 && dv <= -kDvGlide_ && velocity <= kGlideVel_ && prev != midi && std::abs(midi - prev) <= 12) {
+    const double zahfa = cued_ ? double(cue_.v[kCueSlide]) : 0.0;  // (the director asks for a slide: src/zahfa.h)
+    if (kGlide_ > 0 && (zahfa > 0 || (dv <= -kDvGlide_ && velocity <= kGlideVel_)) && prev != midi && std::abs(midi - prev) <= 12) {
       // Can the pitch glide? A pan flute's pipes cannot; a jet's register
       // change on the same fingering is a jump, not a glide (a brass player's
       // lips glide through the partials: a rip).
@@ -57,6 +59,11 @@ Performer::Articulation Performer::decide(int midi, int velocity, bool overlap) 
         glideEar_ = earCorr_;
         const double soft = std::clamp((-dv - kDvGlide_) / 40, 0.0, 1.0);
         glideDur_ = kGlide_ * (0.06 + 0.025 * std::abs(midi - prev)) * (1 + soft);
+        glideCurve_ = 1;
+        if (zahfa > 0) {
+          glideDur_ = kGlide_ * zahfa;
+          glideCurve_ = midi > prev ? 1.7 : 0.8;
+        }
         holeGlide_ = midi > prev ? glideDur_ : -glideDur_;
         return kArtGlide;
       }
@@ -79,7 +86,7 @@ void Performer::released() {
 
 double Performer::glideMix() const {
   if (!gliding()) return 1;
-  const double t = glideT_ / glideDur_;
+  const double t = glideCurve_ == 1 ? glideT_ / glideDur_ : std::pow(glideT_ / glideDur_, glideCurve_);
   return t * t * (3 - 2 * t);
 }
 
@@ -101,7 +108,7 @@ double Performer::coverAt(int note, double dyn) const {
 // an ear correcting, so a fast trill is barely touched and a held note settles).
 void Performer::listen(const float* x, int m, double& corr, double cents, double clock, double slope,
                        double tau, double dead, double range) {
-  const double f0 = noteFrequency(note_), w = 2 * M_PI * f0 / fs_;
+  const double f0 = tunedHz(note_), w = 2 * M_PI * f0 / fs_;
   const double ft = f0 * std::exp2(cents / 1200);  // where the ear wants it
   const double r = std::exp(-M_PI * f0 / (3 * fs_));  // Q 3
   const double a1 = 2 * r * std::cos(w), a2 = -r * r;

@@ -9,6 +9,7 @@
 #include "knob.h"
 #include "songclock.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -65,7 +66,7 @@ PianoDesign harpsichordDesign() {
       // interval from the tonic a ratio of small numbers, every octave
       // alike, the tonic itself where equal temperament has it), or equal.
       const int step = ((midi - tonic) % 12 + 12) % 12;
-      const double tuned = just ? a4 * std::exp2((midi - step - 69) / 12.0) * kJust[step] : a4 * std::exp2((midi - 69) / 12.0);
+      const double tuned = tunedToMaqam() ? a4 / 440 * tunedHz(midi) : just ? a4 * std::exp2((midi - step - 69) / 12.0) * kJust[step] : a4 * std::exp2((midi - 69) / 12.0);
       const double pitch = tuned * (c == 2 ? 2.0 : c == 3 ? 0.5 : 1.0);
       double L, d;
       bool brass;

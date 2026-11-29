@@ -6,6 +6,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -23,12 +24,9 @@ double beam(int n, double u) {
   const double hyp = (std::sinh(B - b) - std::cosh(b) * std::sin(B) + std::sinh(b) * std::cos(B)) / den;
   return hyp + std::cos(b) - sigma * std::sin(b);
 }
-double urand(uint32_t& s) {
-  s = s * 1664525u + 1013904223u;
-  return (s >> 8) * (1.0 / 16777216.0);
-}
+double urand(Rng& s) { return s.unit(); }
 double logLerp(double a, double b, double t) { return a * fastPow(b / a, std::clamp(t, 0.0, 1.0)); }
-double pitch(int midi, double a4 = 440) { return a4 * std::exp2((midi - 69) / 12.0); }
+double pitch(int midi, double a4 = 440) { return a4 / 440 * tunedHz(midi); }
 
 // A bar's bending modes into a key: its shapes under a mallet at `at` (a
 // share of the length; `scatter`: how far the mallet strays, as a share),
@@ -92,10 +90,11 @@ BarDesign celestaDesign() {
   const double a4 = knob("PJ_CEL_A4", 440), feltLoss = knob("PJ_CEL_FELTLOSS", 35), steel = knob("PJ_CEL_STEELLOSS", 1e-4);
   const double boxLoss = knob("PJ_CEL_BOXLOSS", 0.02), boxDetune = knob("PJ_CEL_BOXDETUNE", 0.003), ringK = knob("PJ_CEL_RING", 1.0);
   const double hard = knob("PJ_CEL_HARD", 1.0), off = knob("PJ_CEL_OFFCENTRE", 2e-3), plate = knob("PJ_CEL_PLATE", 11.0);
+  const double restrikeLeft = std::clamp(knob("PJ_CEL_RESTRIKE", 0.5), 0.01, 1.0), restrikeTime = knob("PJ_CEL_RESTRIKE_TIME", 1.5e-3);
   const double damper = knob("PJ_CEL_DAMPER", 46), boxTilt = knob("PJ_CEL_BOXTILT", 0.5), flat = knob("PJ_CEL_OVERTONEFLAT", 0.99);
   const double ring[6] = {12, 11, 9, 6, 3, 1.0};  // s to -60 dB at C3, C4 .. C8
   const double E = 206e9, rho = 7850, nu = 0.29, cb = std::sqrt(E / rho), ct = std::sqrt(E / (2 * (1 + nu)) / rho);
-  uint32_t rng = 88;
+  Rng rng(88);
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
     const int midi = d.lowMidi + i;
@@ -120,7 +119,16 @@ BarDesign celestaDesign() {
       const double sup = 0.006 * std::cos(nt * kPi * 0.2242) * std::sqrt(2.0) / (w / 2);
       k.loss[m] = steel * 2 * kPi * f + feltLoss * sup * sup;
     }
+    // The hammer landing on a plate still ringing (as the grand's, src/piano.cc): the energy left
+    // = PJ_CEL_RESTRIKE (0.5) ^ how far the mode moves where it lands (its share of the largest, at
+    // the plate's ends), the log for the amplitude; a mode that turns within the felt's contact
+    // (PJ_CEL_RESTRIKE_TIME, 1.5 ms) is caught on its half-turns too, so taken up to twice as fast.
+    // The bending modes at the centre: the 1st and the 3rd, 5th move (0.61, 0.71), the 2nd and 4th
+    // have a node there and ring on; the twisting modes by the blow's distance off the axis.
     for (int m = 0; m < k.modes; ++m) {
+      const double fm = k.f1 * k.ratio[m];
+      const double shape = m < 5 ? std::fabs(beam(m, uh)) / 2 : std::fabs(std::cos((m - 4) * kPi * uh)) * std::fabs(offY) / (w / 2);
+      k.restrikeLn[m] = 0.5 * std::log(restrikeLeft) * std::min(1.0, shape) * (1 + std::min(1.0, fm * restrikeTime));
       k.damp[m] = damper * (m < 5 ? 1.0 : 0.3);
       if (k.f1 * k.ratio[m] > 21000) { k.hit[m] = 0; k.rad[m] = 0; }
     }
@@ -167,7 +175,7 @@ BarDesign glockenspielDesign() {
   d.speedLo = 0.3; d.speedHi = 3.5;
   const double E = 206e9, rho = 7850, nu = 0.29, cb = std::sqrt(E / rho), ct = std::sqrt(E / (2 * (1 + nu)) / rho);
   const double zeta = knob("PJ_GLOCK_LOSS", 2e-4), rail = knob("PJ_GLOCK_RAIL", 3.0), hard = knob("PJ_GLOCK_HARD", 1.0);
-  uint32_t rng = 31;
+  Rng rng(31);
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
     const int midi = d.lowMidi + i;
@@ -211,7 +219,7 @@ static BarDesign woodBars(const char* name, int lowMidi, int keys, const double*
   d.lowMidi = lowMidi;
   d.speedLo = 0.3; d.speedHi = 4.0;
   const double rho = 900;  // Honduras rosewood, kg/m^3
-  uint32_t rng = 57 + lowMidi;
+  Rng rng(57 + lowMidi);
   for (int i = 0; i < keys; ++i) {
     BarKey& k = d.key[i];
     const double t = i / (keys - 1.0);
@@ -368,7 +376,7 @@ void tubeModes(double L, double D, double wall, double plug, double plugLen, int
 // longitudinal mode, which only the stroke's share along the tube drives. Each mode's sound is set
 // by its level under a hard impulse (`lv`, dB; fitted to the recorded sets, section 3.1 / 10), the
 // hammer's contact then shaping it by face and speed.
-void tubeKey(BarKey& k, double fs, double D, uint32_t& rng) {
+void tubeKey(BarKey& k, double fs, double D, Rng& rng) {
   static const double lossA = knob("PJ_BELLS_LOSS", 0.11), lossC = knob("PJ_BELLS_LOSSCUBE", 0.025);
   static const double split = knob("PJ_BELLS_SPLIT", 1.0), axial = knob("PJ_BELLS_AXIAL", 0.1);
   static const double rawK = knob("PJ_BELLS_RAWHIDE", 2e8), woodK = knob("PJ_BELLS_WOOD", 1.2e9);
@@ -444,7 +452,7 @@ void tubeKey(BarKey& k, double fs, double D, uint32_t& rng) {
 // small one. Its mass ~ 2 t at C4, x 2 every four semitones down (Chime Master), at least 12 kg
 // (the small bells are thick). The hammer: a padded face and an iron one, heavier for a bigger
 // bell. Old-style tuning (PJ_BELLS_OLDSTYLE): the hum a little sharp, the prime flat.
-void castBellKey(BarKey& k, double fs, bool carillon, uint32_t& rng) {
+void castBellKey(BarKey& k, double fs, bool carillon, Rng& rng) {
   static const double oldStyle = knob("PJ_BELLS_OLDSTYLE", 0), level = knob("PJ_BELLS_BELLLEVEL", 0.45);
   static const double ring = knob("PJ_BELLS_BELLRING", 1.0), split = knob("PJ_BELLS_SPLIT", 1.0);
   static const double padK = knob("PJ_BELLS_PADDED", 4e8), ironK = knob("PJ_BELLS_IRON", 1e10);
@@ -495,7 +503,7 @@ BarDesign tubularBellsDesign() {
   const double damper = knob("PJ_BELLS_DAMPER", 20);
   // The tubes' diameter (mm): 19.05 (3/4", as the recorded sets and the user's video), 31.8 or 38.1.
   const double D = knob("PJ_BELLS_DIAMETER", 19.05) * 1e-3;
-  uint32_t rng = 1515;
+  Rng rng(1515);
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
     const int midi = d.lowMidi + i;
@@ -683,6 +691,15 @@ void Bars::strike(int key, double speed, int face) {
       k.hit[b.pair[m]] = float(h * st);
     }
   for (int m = 0; m < k.nm; ++m) g += double(k.hit[m]) * k.hit[m];
+  // (Still ringing: the mallet's felt, pressed into the moving piece, takes part of each mode's
+  // swing where that mode moves, before its own blow goes in.)
+  if (k.active && !b.pluck)
+    for (int m = 0; m < k.nm; ++m)
+      if (b.restrikeLn[m] < 0) {
+        const float left = float(std::exp(b.restrikeLn[m]));
+        k.q[m] *= left;
+        k.v[m] *= left;
+      }
   if (!k.active) { k.active = true; k.quiet = 0; active_[nActive_++] = key; }
   if (b.pluck) {
     // Bent by the pin and let go: each mode starts from where the bending

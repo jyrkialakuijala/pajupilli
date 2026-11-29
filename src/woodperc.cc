@@ -66,8 +66,8 @@ void WoodPercModel::define(int vib, double f0, double detune) {
   ModalSet::Def def;
   def.one = true;
   def.zShare = 0;
-  uint32_t h = 2654435761u * (vib + 7);
-  auto rnd = [&]() { h = h * 1664525u + 1013904223u; return ((h >> 8) & 0xffffff) / 16777216.0; };
+  Rng h(uint64_t(vib) + 7);  // (each vibrator its own draws)
+  auto rnd = [&]() { return h.unit(); };
   if (kind_ == kClaves) {
     // Free-free bending modes to 20 kHz (four: 1, 2.756, 5.404, 8.933 x).
     // The held clave rings longest in its first mode (held near its nodes),
@@ -169,10 +169,7 @@ const float* WoodPercModel::takeSide(int n) {
 
 WoodPercPlayer::WoodPercPlayer(WoodPercModel& m) : Performer(m), m_(m) {}
 
-double WoodPercPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
-}
+double WoodPercPlayer::ur() { return rng_.unit(); }
 
 double WoodPercPlayer::speed(int velocity, double dynamics) {
   // ~ velocity^1.6: General MIDI's ~30 dB from 16 to 127 (a contact this

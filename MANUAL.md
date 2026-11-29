@@ -448,6 +448,13 @@ brightness, the balance, the falls, fuzz and real time.
 - **Knobs:** dynamics scales the pull, brightness moves the plucking point, vibrato rocks the
   stopping finger.
 
+**Arabic and Middle Eastern music.** In `-play` the director decides, before the piece starts, whether it
+is in a maqam, and tunes the whole band to it (a hijaz on A: Bb +20 c, C# -20 c). `-maqam auto|off|NAME`
+(hijaz, hijazkar, nikriz, saba, bayati, rast, kurd, nahawand; `NAME:TONIC` with 0 = C .. 11 = B), or
+`PJ_DIRECTOR_MAQAM`. The drums follow the iqa' (`PJ_DIRECTOR_IQA=0`: not), lines slide
+(`PJ_ZAHFA=0`: not). Printed at the start. `research/maqam.md`.
+
+
 `-inst cello` (GM 43) is the same construction at a cello's size (`research/cello.md`, its
 last section): C2 to A5, harmonics to C7, pure-fifth open strings, its own vibrato, the endpin on
 a stage floor; a key let go within 100 ms is a pizzicato. `-inst orchestra-hit` (GM 56) scores
@@ -1231,12 +1238,26 @@ classical guitar, in steel, heard through pickups; the amp is a module of its ow
   an accent (15 steps louder), not while bending, not on a full chord; the first stroke of a run
   rings open (`PJ_EGTR_CHUG`, its weight; 0: never). Sixteenths at 160 bpm: 46 dB between the
   strokes (the gate), the chug's centroid near 590 Hz (without the palm 1.7 kHz). A single fretted
-  note from E3 up, held, gets the rock player's wide vibrato, 40–100 cents up and back
-  (`PJ_EGTR_WIDE`). Feedback as on GM 30.
-- **The left hand** as on the classical guitar (frets, vibrato, the mended thirds); the fretting
+  note from E3 up, held, often gets a rock player's vibrato, 12–30 cents up and back
+  (`PJ_EGTR_WIDE`, 1; it was 40–100 on every one). Feedback as on GM 30.
+- **The riff guitarist** (`src/riffplan.cc`, `research/riff_guitar.md`; with `-play`, on GM 30 and 31): a part
+  that is a riff of fourths and fifths with single notes between, in the middle of the neck, short,
+  85–150 a minute, not jazz, is played with bare fingers into a cocked wah (`cockedWah` in
+  `src/guitaramp.cc`: a 1970 British 100 W head behind a fast compressor and a wah left standing, close and
+  dry, 12 % to an 800 ms plate and 5 % to a tap on the sixteenth: `PJ_RIFF_PLATE` dB, `_PLATE_T60`, `_PLATE_PRE`,
+  `PJ_RIFF_SLAP` dB, `_SLAPMS`, `PJ_RIFF_LIVE` (a short room, off); `PJ_RIFF_ROOM=0` the band's room) instead of the pick and the stack; the verdict is printed. The thumb on the low
+  three strings, the upper ones snapped back on the frets; released notes stopped at once; double
+  stops written through to the next let go early; dead hits with the snare and hi-hat in the gaps;
+  quarter-tone pulls on the notes less settled in the chord (b3, 2, 7, the blue notes; hardly the root and fifth; not on releases); its own accents on a part of one velocity. Phrasing by context (tighter
+  under a line, answering in its pauses, rising into a section, `PJ_RIFF_PHRASE`). `PJ_RIFF` 0
+  never, 1 by the verdict (default), 2 always (also live, without the plan). `PJ_RIFF_GHOST`, `_PULL`,
+  `_CUT` scale the added hits, pulls and gaps (0: none); `PJ_RIFF_FRETS=0` no slap on the frets;
+  `PJ_RIFF_SNAP`, `_THUMB` (mm), `_DAMP`, `_DEAD` (1/s), `_CHUCK`; `PJ_WAH_HZ`, `_Q`, `_DB`, `_FLOOR`, `_TOP`, `_MIC`;
+  `PJ_AMP_KLIPP=1` the head's fuzz, `PJ_AMP_HEAD=1` a 30 W combo instead, `PJ_RIFF_PAF=0` the hot pickup.
+- **The left hand** as on the classical guitar (frets, vibrato, the mended thirds, and in a major chord the root and fifth pushed up round its sharp third: `PJ_GUITAR_MAJOR`); the fretting
   hand mutes a released note at once. A pitch bend (`-play`; `-seq`'s `bend X`) pushes the
   highest fretted string of what was last picked, up to two semitones; the rest of the chord stays.
-- Not yet: the dead strokes of funk (the fretting hand's scratch), the archtop (27), pinch
+- Not yet: the dead strokes of funk outside the riff guitarist's, the archtop (27), pinch
   harmonics, drop tunings (notes under E2 are folded up), the other high-gain
   presets (a Rectifier, a boosted British crunch stack, distortion pedals), fret buzz, string squeak, slides
   over frets, chorus and spring reverb, hum on the clean amps; a bass line on GM 29 (louisiana's channel 6) is folded up into the guitar's range, where
@@ -3266,6 +3287,26 @@ to it or takes from it by its phase; it springs off and stays off (one key, one 
 beater: a short, higher, dead thud.
 
     ./pajupilli -inst jazz-kick -seq "on 36 44 wait 0.5 on 36 40 wait 0.5 on 36 105 wait 1"
+
+Bass + Lead (GM 88, `lead-bass+lead`; `research/bass_lead.md`): two staircase oscillators on two clocks all voices share, saw and pulse at
+8', saw and triangle at 16', nearly clean into the filter; the key's speed narrows the pulse and opens the filter.
+
+The clock fusion (`-inst lead-fusion`, `-reinstrument lead-saw=lead-fusion`; `src/clockosc.h`, `research/clock_fusion.md`):
+`lead-fusion-hot`: its mixer twice as hot;
+three 32-step staircase oscillators, each on an analog clock of its own, mixed hot into the transistor ladder as a
+three-oscillator monosynth's. `PJ_FUSION_DRIVE` (1), `PJ_FUSION_DETUNE` (1), `PJ_FUSION_GRID` (0: no divisors).
+With `-play` a hand turns its knobs, and the lead-bass's and synth basses' (`src/knobride.h`): builds into growing sections, closings,
+gentle leanings with the part; `PJ_KNOBRIDE` (1; 0: none).
+
+(The default is the 1980s' gated reverb, the late field up 6 dB while open and -40 dB after a 120 ms hold, where the band has
+synths; the 8 dB expander described next is the option for other eras: `PJ_SNARE_GATE_OTHER=1`, or 2 everywhere.)
+The snare and toms gated (`-play`, `src/snaregate.cc`, `research/gated_snare.md`; the snare's on by the rule, the toms' off): `PJ_SNARE_GATE=1` (default; 0: never) gates
+the stick snare by a rule (a tight rock, metal or synth-pop backbeat; never jazz, brushes, ghost notes or
+rolls), 2 always. Its direct sound is left alone: the room's late field goes down by 8 dB
+(`PJ_SNARE_GATE_RANGE`) after each stroke (`_HOLD` 0.06 s, `_RELEASE` 0.18 s, together under an eighth note;
+`_THRESH`, `_LO`, `_HI` the key; `_BODY` 6 with `_RANGE` 40: a gated reverb, louder). `PJ_TOM_GATE=1` (2: always) gates the
+toms' close sound by 25 dB (`PJ_TOM_GATE_RANGE`), the room carrying their decay; the change is small.
+The verdicts are printed as "the snare's room" and "the toms".
 
 The cymbals (`-inst ride-cymbal`, `ride-cymbal-2`, `crash-cymbal`, `crash-cymbal-2`,
 `splash-cymbal`, `china-cymbal`; `src/cymbal.cc`, `research/cymbals_built.md`): a 22" thin jazz

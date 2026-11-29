@@ -14,6 +14,7 @@
 #include "ensemble.h"
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -163,8 +164,7 @@ SingerPlayer::SingerPlayer(SingerModel& m)
 
 // This singer's own (research/choir.md 11.2), fixed for its seat.
 void SingerPlayer::vary(unsigned seat) {
-  rng_ = 2654435761u * (seat + 1) + 40503u * unsigned(m_.part()) + 17;
-  for (int i = 0; i < 4; ++i) rnd();
+  rng_.reseed((uint64_t(unsigned(m_.part())) << 32) | seat);
   auto trunc = [&](double sd, double lim) { return std::clamp(sd * gauss(), -lim, lim); };
   Singer::Voicing v;
   v.lengthCm = part_.lengthCm * (1 + trunc(0.04, 0.08));
@@ -283,7 +283,7 @@ void SingerPlayer::render(float* out, int n) {
     // The chord's tuning (Ensemble::choirTune): heard and followed in ~80 ms.
     tuneNow_ += (1 - std::exp(-dt / 0.08)) * ((ear_ ? earCents_ : 0) - tuneNow_);
     const double cents = noteCents_ + startOff_ + tuneNow_ + 200 * roll_;
-    const double f0 = 440 * std::exp2((noteNow_ - 69) / 12 + cents / 1200);
+    const double f0 = tunedHz(noteNow_) * std::exp2(cents / 1200);
     // The vibrato: after its delay, in over ~0.35 s.
     const double vib = vibExt_ / 100 * V.vibrato * smooth(t_, vibDelay_, vibDelay_ + 0.35);
     // The vowel: the part's; the women's top opening toward the variant's high vowel.
@@ -377,9 +377,9 @@ struct ChoirState {
   unsigned bandVer[128] = {};
   int role = -1;  // (one voice part only: setChoirRole)
   bool heard[128] = {};
-  unsigned rng = 2027;
+  Rng rng{2027};
   float gain = 1;
-  double rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.0; }
+  double rnd() { return rng.unit(); }
   double gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; }
 };
 
@@ -628,7 +628,7 @@ void Ensemble::choirAssign() {
 // a change); the new ones are placed together, their mean on equal temperament. At most +-25 c.
 void Ensemble::choirTune() {
   ChoirState& C = *choir_;
-  static const bool kOn = ji_ && knob("PJ_CHOIR_JI", 1) != 0;
+  static const bool kOn = ji_ && !tunedToMaqam() && knob("PJ_CHOIR_JI", 1) != 0;
   const bool ear = listens();
   if (!kOn) {  // (no intonation of its own: each note where the band pulls it, or tempered)
     if (ear)

@@ -1,4 +1,5 @@
 #include "handdrum.h"
+#include "iqa.h"
 
 #include "songclock.h"
 
@@ -373,8 +374,7 @@ float HandDrumModel::sample() {
 HandDrumPlayer::HandDrumPlayer(HandDrumModel& m) : Performer(m), m_(m) {}
 
 double HandDrumPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
+  return rng_.unit();
 }
 
 void HandDrumPlayer::noteOn(int midi, int velocity) {
@@ -472,7 +472,41 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       }
     }
   }
-  if (m_.kind() != 2 && stroke != kTone) {
+  // Arabic and Middle Eastern (src/iqa.h): no tumbao. The low strokes are dums (the palm near the
+  // middle, a bass tone; on a bongo's small head the fingers further in), the high ones teks (the
+  // fingers at the rim, thin and ringing; an accented tek of the cycle now and then a sakka, the
+  // slap), what falls between the cycle's strokes a light ka (the other hand's ring finger, at the
+  // rim, softer). The file's muted conga stays muted.
+  const Iqa& iq = iqaPiece();
+  bool tek = false, ka = false;
+  if (m_.kind() != 2 && iq.on && !mute && knob("PJ_HD_STROKE", -1) < 0) {
+    stroke = kTone;
+    const SongClock& clk = SongClock::get();
+    const Iqa::Role role = clk.valid && clk.playing ? iq.at(clk.beat) : Iqa::kNone;
+    const bool dum = drum == 1 ? role != Iqa::kTek : false;
+    partner = false;
+    partnerSpeed = 1;
+    if (dum && role != Iqa::kBetween) {
+      if (m_.kind() == 0) stroke = kBass;
+      else r -= 0.22 + 0.08 * ur();
+    } else if (role == Iqa::kBetween && !(velocity >= 105 && velocity >= velMean_[drum] + 12)) {
+      ka = true;
+    } else if (role == Iqa::kTek && velocity >= velMean_[drum] - 6 && ur() < 0.2) {
+      stroke = kSlap;
+    } else if (drum == 0 || role == Iqa::kTek) {
+      tek = true;
+    }
+    if (tek || ka) {
+      r = std::min(0.93, d.spec().where + 0.12 + 0.05 * ur());
+      partnerSpeed = ka ? 2.0 + 0.15 * ur() : 3.2;
+    }
+  }
+  if (tek || ka) {
+    g.band = 0.6;
+    g.K = 1.7;
+    g.mass = (ka ? 0.7 : 1.0) * (0.9 + 0.2 * ur());
+    g.lift = 1.8;
+  } else if (m_.kind() != 2 && stroke != kTone) {
     if (stroke == kSlap) {
       r = d.spec().where - 0.06 + 0.04 * (ur() - 0.5);
       g.mass = 0.45 * (0.9 + 0.2 * ur());

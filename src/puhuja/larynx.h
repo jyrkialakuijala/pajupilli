@@ -107,6 +107,12 @@ struct LarynxControl {
   // pressure: this share of it, low-passed at shieldHz, is taken off the pressure on the folds' layers, so they
   // feel the drop across them more than the tract's resonance. < 0: as built. Synth::setTractShield.
   float shield = -1, shieldHz = 0;
+  // (pajupilli, singing: CHANGES.md 2026-11-29, the collision's thickening) a singer's own share, resonance and
+  // damping of it. bulge < 0: the knobs' (STRING_BULGE, off). Synth::setFoldBulge.
+  float bulge = -1, bulgeHz = 600, bulgeZeta = 0.2f;
+  // (pajupilli, singing: CHANGES.md 2026-11-29, the plain closure) the closure without four of its helpers.
+  // Synth::setPlainClosure.
+  bool plainClosure = false;
 };
 
 // What the larynx gives back for this sample.
@@ -126,7 +132,7 @@ class Larynx {
   virtual ~Larynx() = default;
   // Sample rate, the voice's base pitch and the shared noise generator (the
   // models draw their micro-variation from it in a fixed order).
-  virtual void init(float fs, float baseF0, uint64_t* rng) = 0;
+  virtual void init(float fs, float baseF0, Rng* rng) = 0;
   virtual void setBaseF0(float f0) { (void)f0; }
   virtual void setPulse(const PulseShape& p) { (void)p; }
   virtual void step(const LarynxControl& c, LarynxOutput& out) = 0;
@@ -195,7 +201,7 @@ class FoldLarynx : public Larynx {
   // for this core (the grid has structural irregularity of its own).
   FoldLarynx(std::unique_ptr<FoldCore> core, const char* name, float microScale = 1)
       : core_(std::move(core)), name_(name), microScale_(microScale) {}
-  void init(float fs, float baseF0, uint64_t* rng) override;
+  void init(float fs, float baseF0, Rng* rng) override;
   void step(const LarynxControl& c, LarynxOutput& out) override;
   bool physical() const override { return true; }
   float flow() const override { return core_->flow(); }
@@ -215,7 +221,7 @@ class FoldLarynx : public Larynx {
 
  private:
   float fs_ = 48000;
-  uint64_t* rng_ = nullptr;
+  Rng* rng_ = nullptr;
   float noise() { return nextNoise(*rng_); }
   std::unique_ptr<FoldCore> core_;
   const char* name_;
@@ -254,7 +260,7 @@ class FoldLarynx : public Larynx {
 // A drawn flow pulse riding on the two-mass folds.
 class PulseLarynx : public Larynx {
  public:
-  void init(float fs, float baseF0, uint64_t* rng) override;
+  void init(float fs, float baseF0, Rng* rng) override;
   void setBaseF0(float f0) override { baseF0_ = f0; }
   void setPulse(const PulseShape& p) override;
   void step(const LarynxControl& c, LarynxOutput& out) override;
@@ -284,7 +290,7 @@ class PulseLarynx : public Larynx {
 class WaveLarynx : public Larynx {
  public:
   explicit WaveLarynx(Carrier kind) : kind_(kind) {}
-  void init(float fs, float baseF0, uint64_t* rng) override;
+  void init(float fs, float baseF0, Rng* rng) override;
   void step(const LarynxControl& c, LarynxOutput& out) override;
   const char* name() const override;
   std::vector<Param> controls() const override;

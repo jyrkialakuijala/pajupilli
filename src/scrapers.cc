@@ -84,11 +84,10 @@ ScraperModel::ScraperModel(const Instrument& inst) : Tube(inst), dt_(1 / inst.fs
     double sl;
     int nTop = 0;
     notch(kGuiroL, &sl, &nTop);
-    uint32_t r = 4242u;
+    Rng r(4242u);
     for (int i = 0; i <= nTop + 1; ++i) {
-      r = r * 1664525u + 1013904223u;
       const double a = std::min(1.0, double(i) / std::max(1, nTop));
-      gNotchHz_.push_back(900 * fastPow(2400.0 / 900, a) * (1 + 0.06 * ((r >> 8) / 16777216.0 - 0.5)));
+      gNotchHz_.push_back(900 * fastPow(2400.0 / 900, a) * (1 + 0.06 * (r.unit() - 0.5)));
     }
   }
   // The cuica's head.
@@ -121,8 +120,7 @@ ScraperModel::ScraperModel(const Instrument& inst) : Tube(inst), dt_(1 / inst.fs
 }
 
 double ScraperModel::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
+  return rng_.unit();
 }
 
 void ScraperModel::resetAir() {
@@ -420,8 +418,7 @@ float ScraperModel::sample() {
 ScraperPlayer::ScraperPlayer(ScraperModel& m) : Performer(m), m_(m) {}
 
 double ScraperPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
+  return rng_.unit();
 }
 
 void ScraperPlayer::noteOn(int midi, int velocity) {

@@ -71,8 +71,8 @@ class SciFiModel : public Tube {
   std::vector<Note> notes_;
   double bend_ = 0;
   double fold_ = 0.5, ratio_ = 0.684, balance_ = -1, ring_ = 0.4;
-  uint32_t rng_ = 12345;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{12345};
+  double urand() { return rng_.unit(); }  // 0 .. 1
   float last_ = 0;
 };
 

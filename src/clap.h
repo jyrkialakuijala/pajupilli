@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -52,7 +53,7 @@ class ClapModel : public Tube {
   double un();
   std::vector<Hit> hits_;
   double gain_ = 1;
-  uint32_t rng_ = 9001;
+  Rng rng_{9001};
   float last_ = 0, sd_ = 0;
   std::vector<float> side_, sideOut_;
 };

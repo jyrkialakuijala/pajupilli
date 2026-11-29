@@ -71,6 +71,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "rng.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -102,7 +103,7 @@ class OrganNave {
     // of the spacing (evenly spaced lengths make many paths through two
     // lines equally long: the taps correlate), primes.
     int maxLen = 0;
-    uint32_t js = 0x1E9971u;
+    Rng js(0x1E9971u);
     for (int k = 0; k < kLines; ++k) {
       const double u = (k + (k == 0 ? 0.0 : 0.45 * rand1(js))) / double(kLines - 1);
       int n = int(mfp / c * fs * (0.3 + 1.0 * u));
@@ -144,7 +145,7 @@ class OrganNave {
     // the right's highs on disjoint lines, even and odd: the lines' powers
     // differ a little, and two taps over the same lines then still correlate
     // by sum(a_k b_k P_k).
-    uint32_t seed = p.seed;
+    Rng seed(p.seed);
     double sgn[kLines];
     for (int k = 0; k < kLines; ++k) sgn[k] = rand1(seed) < 0 ? -1 : 1;
     auto row = [&](float* v, int q, int parity) {
@@ -209,13 +210,12 @@ class OrganNave {
   // the common weights are taken off it: the same energy, in its own place in the church.
   void setZones(int n) {
     zones_.assign(n, Zone{});
-    uint32_t seed = 0x51ed27u;
+    Rng seed(0x51ed27u);
     for (int z = 0; z < n; ++z) {
       Zone& Z = zones_[z];
       double nn = 0;
       for (int k = 0; k < kLines; ++k) {
-        seed = seed * 1664525u + 1013904223u;
-        const double v = (seed >> 8) / 16777216.0 < 0.5 ? -1 : 1;
+        const double v = seed.unit() < 0.5 ? -1 : 1;
         Z.v[k] = float(v);
         nn += v * v;
       }
@@ -360,10 +360,7 @@ class OrganNave {
       if (n % d == 0) return false;
     return true;
   }
-  static double rand1(uint32_t& s) {  // -1 .. 1
-    s = s * 1664525u + 1013904223u;
-    return (s >> 8) / double(1 << 23) - 1;
-  }
+  static double rand1(Rng& r) { return r.sym(); }  // -1 .. 1
   static double interp(const double* t, double f) {  // (log T over log f)
     const double b = std::log2(std::max(f, 1.0) / 62.5);
     if (b <= 0) return t[0];
@@ -509,7 +506,7 @@ class OrganNave {
   bool lens_ = false, anyStatic_ = false;
   double static_[kLines] = {};
   float lensA_[kLines] = {}, lensB_[kLines] = {}, lensPh_[kLines] = {}, lensRate_[kLines] = {};
-  uint32_t lensSeed_ = 1;
+  Rng lensSeed_{1};
 };
 
 }  // namespace pajupilli

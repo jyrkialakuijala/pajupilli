@@ -15,6 +15,7 @@
 
 #include "../src/ebass.h"
 #include "../src/guitar.h"
+#include "../src/rng.h"
 
 using namespace pajupilli;
 
@@ -24,11 +25,8 @@ void check(bool ok, const char* name, const char* detail) {
   std::printf("%s  %s: %s\n", ok ? "ok  " : "FAIL", name, detail);
   if (!ok) ++fails;
 }
-uint32_t rng = 12345;
-double ur() {
-  rng = rng * 1664525u + 1013904223u;
-  return (rng >> 8) * (1.0 / 16777216.0);
-}
+Rng rng(12345);
+double ur() { return rng.unit(); }
 GuitarSpec slapSpec(bool lossless) {
   GuitarSpec g = twoPickupBass();
   g.fretContact = true;

@@ -11,6 +11,7 @@
 #include "instrument.h"
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -154,18 +155,15 @@ FretlessBassPlayer::~FretlessBassPlayer() {
 }
 
 void FretlessBassPlayer::seed(unsigned s) {
-  rng_ = 0x9E3779B97F4A7C15ull * (s + 1) ^ 9001u;
+  rng_.reseed((uint64_t(9001) << 32) | s);
   // The player's own: a bias (0 +- 3 c), his vibrato's rate (4.5-5.5 Hz).
   bias_ = errSd_ > 0 ? 3 * (2 * ur() - 1) : 0.0;
   vibRate_ = 4.6 + 0.8 * ur();
 }
 
 double FretlessBassPlayer::ur() {
-  // (xorshift64*: the landings' statistics want better than a 32-bit LCG's low-order runs)
-  rng_ ^= rng_ >> 12;
-  rng_ ^= rng_ << 25;
-  rng_ ^= rng_ >> 27;
-  return ((rng_ * 2685821657736338717ull) >> 11) * (1.0 / 9007199254740992.0);
+  // (the landings' statistics want better than a 32-bit LCG's low-order runs)
+  return rng_.unit();
 }
 
 double FretlessBassPlayer::gauss() {
@@ -212,7 +210,7 @@ bool FretlessBassPlayer::overlapped(size_t k, int prevMidi) const {
 
 double FretlessBassPlayer::bandPull(int s, int key, double* weight) const {
   *weight = 0;
-  if (!band_ || ji_ <= 0) return 0;
+  if (!band_ || ji_ <= 0 || tunedToMaqam()) return 0;
   // The bass's own partials: its string's, stiffness and all.
   const double B = m_.bass().spec().str[s].B;
   const double f0 = 440 * std::exp2((key - 69) / 12.0);
@@ -409,7 +407,7 @@ void FretlessBassPlayer::steer(int s, double dt) {
   l.age += dt;
   if (l.fret <= 0 || l.harmonic) return;  // (the nut, or a harmonic: nothing to steer)
   // The band, heard again when it changes and every 50 ms.
-  if (band_ && ji_ > 0 && (band_->version() != l.bandVersion || t_ - l.lastSolve > 0.05)) {
+  if (band_ && ji_ > 0 && !tunedToMaqam() && (band_->version() != l.bandVersion || t_ - l.lastSolve > 0.05)) {
     l.bandVersion = band_->version();
     l.lastSolve = t_;
     double w;

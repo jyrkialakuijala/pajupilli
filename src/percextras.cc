@@ -79,13 +79,10 @@ void PercExtrasModel::hit(int key, double v) {
   const Sound kind = kindOf(key);
   if (kind == kNone) return;
   v = std::clamp(v, 0.0, 1.0);
-  auto ur = [&] {  // 0 .. 1
-    rng_ = rng_ * 1664525u + 1013904223u;
-    return (rng_ >> 8) * (1.0 / 16777216.0);
-  };
+  auto ur = [&] { return rng_.unit(); };  // 0 .. 1
   Event e;
   e.kind = kind;
-  e.rng = rng_ ^ 0x9e3779b9u;
+  e.rng.reseed(rng_.next());
   const double fs = 1 / dt_;
   // A struck thing: the stroke's speed ~ velocity^1.6 (m/s, up to 3; about 30 dB from velocity 16 to
   // 127, as General MIDI's curve and the modal percussion); its
@@ -204,8 +201,7 @@ float PercExtrasModel::step(Event& e) {
   const double t = e.t * dt_;
   float y = 0;
   auto white = [&] {
-    e.rng = e.rng * 1664525u + 1013904223u;
-    return float(int32_t(e.rng)) * (1.0f / 2147483648.0f);
+    return e.rng.uniform();
   };
   switch (e.kind) {
     case kHighQ: {

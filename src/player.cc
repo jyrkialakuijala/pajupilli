@@ -237,7 +237,7 @@ void Player::noteOff(int midi) {
 // How hard to kick an upward register slur: with little air the jet needs a
 // firm push, with a lot of air a full kick overblows past the note (piccolo D7).
 void Player::seed(unsigned s) {
-  rng_ = 4242u + 7907u * s;
+  rng_.reseed((uint64_t(s) << 32) | 4242);
   aimSeed_ = s;
   vib_.seed(s);
   tkk_ = knob("PJ_PAN_TKK", 0) > 0;

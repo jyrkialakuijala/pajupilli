@@ -8,7 +8,9 @@
 #include <string>
 
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -134,12 +136,12 @@ HarmoniumModel::HarmoniumModel(const Instrument& inst)
     : Tube(inst), fs2_(2 * inst.fs), expression_(knob("PJ_HARM_EXPR", 1) > 0) {
   const std::vector<Row> rows = registration();
   static const bool percussion = knob("PJ_HARM_PERC", 1) > 0;
-  uint32_t rng = 0x4a3b2c1du;
-  auto urand = [&rng] { rng = rng * 1664525u + 1013904223u; return (rng >> 8) * (2.0 / 16777216.0) - 1; };
+  Rng rng(0x4a3b2c1du);
+  auto urand = [&rng] { return rng.sym(); };  // -1 .. 1
   keys_.resize(kHi - kLo + 1);
   for (int m = kLo; m <= kHi; ++m) {
     Key& k = keys_[m - kLo];
-    const double hz = 440 * std::exp2((m - 69) / 12.0);
+    const double hz = tunedHz(m);
     const bool treble = m >= 65;  // the split: E4 | F4
     for (const Row& row : rows) {
       if (row.trebleOnly && !treble) continue;

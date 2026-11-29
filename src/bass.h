@@ -51,6 +51,7 @@
 
 #include "bassbody.h"
 #include "bodybank.h"
+#include "rng.h"
 
 namespace pajupilli {
 
@@ -267,7 +268,7 @@ class Bass {
   float prevVy_ = 0, prevVz_ = 0, footForce_ = 0, prevFootV_ = 0;
   double skin_ = 1;
   int nextFinger_ = 0;
-  uint32_t rng_ = 12345;
+  Rng rng_{12345};
   bool rest_ = false;  // nothing sounds: not computed (Bass::sample)
   int calm_ = 0;       // samples of stillness so far
   float micFar_ = 0.25f, micHole_ = 0.42f, micPickup_ = 0.33f, micTop_ = 0.08f, width_ = 0.7f, side_ = 0;

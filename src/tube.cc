@@ -260,14 +260,7 @@ Branch Tube::holeBranch(const Hole& h) const {
 }
 
 double Tube::keyDelay() {
-  // Scrambled: the next LCG output is correlated with the stroke jitter.
-  keyRng_ = keyRng_ * 1664525u + 1013904223u;
-  uint32_t r = keyRng_ ^ (keyRng_ >> 16);
-  r *= 0x7feb352du;
-  r ^= r >> 15;
-  r *= 0x846ca68bu;
-  r ^= r >> 16;
-  return kKeySpread_ * ((r >> 8) * (1.0 / 16777216.0));
+  return kKeySpread_ * keyRng_.unit();
 }
 
 void Tube::updateHoles(double dtBlock) {
@@ -299,8 +292,7 @@ void Tube::updateHoles(double dtBlock) {
       h.closing = !opening;
       h.open = padTime(sNow, h.closing);
       // Fingers never land together: each stroke differs by up to +-15 %.
-      keyRng_ = keyRng_ * 1664525u + 1013904223u;
-      const double jitter = 1 + 0.3 * ((keyRng_ >> 8) * (1.0 / 16777216.0) - 0.5);
+      const double jitter = 1 + 0.3 * (keyRng_.unit() - 0.5);
       h.stroke = (byFinger ? 0.010 / fingerSpeed_ : 0.016) * jitter;
       h.wait = 0;
       if ((h.closing ? closers : openers) > 1 && dtBlock > 0) h.wait = keyDelay();
@@ -548,8 +540,17 @@ float Tube::finish(float y) {
       const float d = v - aimDcX_[r] + dcPole_ * aimDcY_[r];
       aimDcX_[r] = v;
       aimDcY_[r] = d;
-      aimBuf_[r].push_back(float(d * kOut_));
+      if (r == beamFoot_) {  // (the bell's highs beamed: their own parts)
+        float low, band[2];
+        beamSplit(float(d * kOut_), &low, band);
+        aimBuf_[r].push_back(low);
+        for (int b = 0; b < beamBands_; ++b) aimBuf_[nRad_ + b].push_back(band[b]);
+      } else {
+        aimBuf_[r].push_back(float(d * kOut_));
+      }
     }
+    if (beamFoot_ >= 0 && aimBuf_[nRad_].size() >= 1 << 15)
+      for (int b = 0; b < beamBands_; ++b) aimBuf_[nRad_ + b].clear();
   }
   outPos_ = (outPos_ + 1) & (kOutRing - 1);
   // DC blocker (~5 Hz).
@@ -576,10 +577,10 @@ float Tube::finish(float y) {
 
 void Tube::spreadOn(double radius, unsigned seed) {
   spread_ = true;
-  spreadRng_ = 2654435761u * (seed + 1);
+  spreadRng_.reseed(seed);
   spreadA_ = float(1 - std::exp(-2 * M_PI * 400 / fs_));
   spreadX_ = float(1 - std::exp(-1 / (0.003 * fs_)));
-  auto rnd = [this]() { spreadRng_ = spreadRng_ * 1664525u + 1013904223u; return (spreadRng_ >> 8) / 16777216.0 * 2 - 1; };
+  auto rnd = [this]() { return spreadRng_.sym(); };
   for (int j = 0; j < kSpread; ++j) {
     const double a = 2 * M_PI * (j + 0.1 * rnd()) / kSpread;  // (even round the rim: the drum's image stays where it stands)
     spreadPlace_[3 * j] = float(radius * std::cos(a));
@@ -597,7 +598,7 @@ void Tube::spreadOn(double radius, unsigned seed) {
 
 void Tube::hit() {
   if (!spread_) return;
-  auto rnd = [this]() { spreadRng_ = spreadRng_ * 1664525u + 1013904223u; return (spreadRng_ >> 8) / 16777216.0 * 2 - 1; };
+  auto rnd = [this]() { return spreadRng_.sym(); };
   double w[kSpread], sum = 0;
   for (int j = 0; j < kSpread; ++j) sum += (w[j] = std::exp(0.9 * (rnd() + rnd())));
   for (int j = 0; j < kSpread; ++j) spreadTo_[j] = float(w[j] / sum);
@@ -608,6 +609,67 @@ void Tube::aimOn(int backHole) {
   aim_ = true;
   aimBack_ = backHole;
   setPose(50 * M_PI / 180, 0, 0);
+}
+
+void Tube::beamOn(int bands, double fc1, double n1, double fc2, double n2, double lowLobe, double refDown) {
+  if (spread_ || bands < 1) return;
+  if (aim_) {
+    beamFoot_ = -1;
+    for (int r = 0; r < nRad_; ++r)
+      if (radKind_[r] == -2) beamFoot_ = r;
+    if (beamFoot_ < 0) return;
+  }
+  beamBands_ = std::min(bands, 2);
+  const double fc[2] = {fc1, fc2}, nn[2] = {n1, n2};
+  const double c = std::cos(refDown);  // (straight ahead, the bell as at rest)
+  for (int b = 0; b < beamBands_; ++b) {
+    beamA_[b] = float(1 - std::exp(-2 * M_PI * fc[b] / fs_));
+    beamN_[b] = float(std::max(0.5, nn[b]));
+    beamG_[b] = float(1 / std::pow(0.5 * (1 + c), beamN_[b]));
+  }
+  beamLowLobe_ = float(lowLobe);
+  if (aim_) setPose(refDown, 0, 0);  // (its rest: the room's reference)
+  else setBellPose(refDown, 0);
+}
+
+void Tube::beamSplit(float x, float* low, float* band) {
+  beamLp_[0] += beamA_[0] * (x - beamLp_[0]);
+  *low = beamLp_[0];
+  if (beamBands_ == 2) {
+    beamLp_[1] += beamA_[1] * (x - beamLp_[1]);
+    band[0] = beamG_[0] * (beamLp_[1] - beamLp_[0]);
+    band[1] = beamG_[1] * (x - beamLp_[1]);
+  } else {
+    band[0] = beamG_[0] * (x - beamLp_[0]);
+  }
+}
+
+void Tube::feedBeam(const float* x, int n) {
+  if (aim_ || !beamBands_) return;
+  if (aimBuf_[0].size() >= 1 << 15)  // (nobody takes them: played without a room)
+    for (int b = 0; b <= beamBands_; ++b) aimBuf_[b].clear();
+  for (int i = 0; i < n; ++i) {
+    float low, band[2];
+    beamSplit(x[i], &low, band);
+    aimBuf_[0].push_back(low);
+    for (int b = 0; b < beamBands_; ++b) aimBuf_[1 + b].push_back(band[b]);
+  }
+}
+
+void Tube::setBellPose(double down, double side) {
+  if (aim_ || !beamBands_) return;
+  const double cd = std::cos(down), sd = std::sin(down), cs = std::cos(side), ss = std::sin(side);
+  const double u[3] = {ss * cd, cs * cd, -sd};
+  for (int j = 0; j <= beamBands_; ++j) {
+    for (int c = 0; c < 3; ++c) {
+      // (at the player's place, as before: the bell 45 cm ahead moved a held note's harmonics
+      // through the reflections' combs, a G4 4 dB down, and a moving bell flanged; the beam turns)
+      aimPlace_[3 * j + c] = 0;
+      aimLobe_[4 * j + c] = float(u[c]);
+    }
+    aimLobe_[4 * j + 3] = j == 0 ? beamLowLobe_ : -beamN_[j - 1];
+  }
+  ++aimMoved_;
 }
 
 void Tube::setPose(double down, double side, double turn) {
@@ -640,11 +702,20 @@ void Tube::setPose(double down, double side, double turn) {
     }
     aimLobe_[4 * r + 3] = a;
   }
+  if (beamFoot_ >= 0)  // (the bell's beamed highs: at the foot, along the axis)
+    for (int b = 0; b < beamBands_; ++b) {
+      const int j = nRad_ + b;
+      for (int c = 0; c < 3; ++c) {
+        aimPlace_[3 * j + c] = aimPlace_[3 * beamFoot_ + c];
+        aimLobe_[4 * j + c] = float(u[c]);
+      }
+      aimLobe_[4 * j + 3] = -beamN_[b];
+    }
   ++aimMoved_;
 }
 
 const float* Tube::takePart(int n, int j) {
-  if (aim_ && j >= 0 && j < nRad_) {
+  if ((aim_ || beamBands_) && j >= 0 && j < parts()) {
     std::vector<float>& p = aimBuf_[j];
     spreadOut_.assign(n, 0.0f);
     const int have = int(p.size()), m = std::min(n, have);

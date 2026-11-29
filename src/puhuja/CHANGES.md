@@ -31,6 +31,15 @@ A change with no entry here is a mistake.
   (folds.h, larynx.cc/.h, line.cc/.h, puhuja.cc/.h, string.cc/.h). The singers on a song measure as before
   (soprano and baritone: pitch, cleanliness and partials the same to 0.2 dB). The entries below remain the
   record of why each singing change exists; none of them is a difference from upstream any more.
+- Brought up to date 2026-11-28 (the author: "let's copy parameter adjustments from puhuja"): puhuja's commit
+  `1ddefe6` ("Knob search deployed, both voices": 120 defaults changed in english.cc, line.cc, puhuja.cc,
+  string.cc and tuned_defaults.h, chosen by a search on speech and approved by the author's ear on speech).
+  Motivation: the singers stand on the speech model, and the author wants its current tuning under them.
+  english.cc, line.cc, string.cc and tuned_defaults.h were byte for byte be11668's here and are now 1ddefe6's;
+  puhuja.cc (which holds the tall mouth of 2026-11-27, not yet upstream) was merged three ways without a
+  conflict; puhuja.h did not change upstream. Upstream's uncommitted work (line.cc, line.h, string.cc) was not
+  taken. The copy now differs from 1ddefe6 only by the tall mouth (puhuja.cc, puhuja.h). The singers'
+  practised data (src/singer_data.h) was learned on the earlier defaults.
 
 ## How it is built
 
@@ -327,6 +336,66 @@ What to try in speech.
   (overtones 2 to 4: -8.2 -> -9.6 dB; partial 3 -4.1 -> -6.7 dB), 2.5 to 6 kHz 0.5 dB less. Not yet heard by the
   author.
 - For puhuja: no use in speech as it is.
+
+### 2026-11-28: one random number generator, xoshiro256** (rng.h)
+- Motivation: the owner's rule, "never cook your own random numbers" (2026-11-28): every random or noise source
+  in pajupilli, this copy included, draws from one well-tested generator, not from hand-made multiply-and-shift
+  steps or hashes.
+- Change: `rng.h` (new): `puhuja::Rng`, the same generator as pajupilli's `src/rng.h` (xoshiro256**, seeded
+  through splitmix64; `next`, `uniform`, `unit`, `sym`, `pair`, `randomSeed`), its own copy so that puhuja
+  builds without pajupilli's headers. `filters.h`: `nextNoise` takes an `Rng&` and returns its `uniform()`
+  (was a multiply-xorshift step on a `uint64_t`). `puhuja.h`: `Synth::rng_` an `Rng` (the same start value as
+  its seed); `larynx.h/.cc`: the larynx models' `init` and their shared `rng_` take an `Rng*`. `puhuja.cc`: the
+  hand-written splitmix64 finaliser gone; `seedNoise` and the per-input-line reseed mix the seed, the line's key
+  and the line tract's tag ("line") through `Rng`'s own seeding. `grid.cc`: the grid larynx's fixed mass
+  inhomogeneity drawn per mass from an `Rng` seeded by (fold, layer, column), not a multiplicative hash.
+  `line.h/.cc`: LINE_NOISE_RNG 1 draws from an `Rng` member (`fixedRng_`, reseeded with the line's noise).
+  Not changed: the line tract's default frication noise (LINE_NOISE_RNG 0, the "first form" in line.cc), still
+  its own generator: its [-2, 0) output is what the tuned defaults were measured with; to be replaced when it can
+  be judged.
+- Default behaviour for speech: every noise draw differs (other streams of the same distributions: uniform in
+  [-1, 1) as before), the folds' jitter, shimmer and micro-variation, the formant path's noise and the grid
+  larynx's mass pattern included; with PUHUJA_SEED the seeds give other draws than before.
+- Judged by: compiles; the distributions are the same, the draws other ones. Not yet measured or heard.
+- For puhuja: as it is.
+
+### 2026-11-29: the collision's thickening (a prototype, off)
+- Motivation: the author, on the singers' rasp: "when the voice cords hit together, perhaps they could move the
+  energy to thickening and then this thickening could release energy for getting out of the closed situation".
+  The collision was a linear spring with almost no loss of its own; more loss (STRING_ZCLOSED 0.3, 1.0) made the
+  cycles less regular, less (0 .. 0.095) changed nothing beyond two renders' spread.
+- Change: string.cc / string.h. Each lane of each layer has a thickening coordinate q (the lane's mass, a spring
+  to STRING_BULGE_HZ, damping ratio STRING_BULGE_ZETA); the contact spring feels the squeeze less STRING_BULGE q
+  and pushes q with STRING_BULGE times its force. STRING_BULGE 0 (the default): the code is not run, speech and
+  singing as before.
+- Judged by: measurement only, one song, unpractised, no vibrato (the vowels' sounding parts; two renders of the
+  same setting differ by 0.5 dB of cleanliness). Tenor, 1 / 600 Hz / 0.2: cleanliness 16 -> 18.7 dB, its worst
+  tenth 9 -> 10.7 dB, the pitch miss's worst tenth 40 -> 34 c, 2.5-5 kHz -3.3 dB, the first 60 ms a little less
+  regular. Baritone: no change. Soprano: much worse (21 -> 14 dB) with the thickening's resonance in her sung
+  range; 1200 Hz costs her 1.4 dB. 300 Hz spoils the tenor too. So the resonance has to stay above the sung
+  pitch; a fixed frequency cannot serve every voice. Not heard by the author.
+- Then (the author, of the tenor's render with 1 / 600 Hz / 0.2: "I like"): a voice's own setting,
+  Synth::setFoldBulge(share, hz, zeta) through LarynxControl and VocalFolds::Input (puhuja.h/.cc, larynx.h/.cc,
+  folds.h, string.cc); share < 0, the default, leaves the knobs' (off). pajupilli gives it to the tenor only.
+- For puhuja: a knob and an API call as they are; whether speech gains is not known.
+
+### 2026-11-29: the plain closure
+- Motivation: the author, after the thickening: it "would allow to adjust heuristics related to the waveform
+  shape that have been built into the vocal cord dynamics", "or remove or simplify some of those heuristics".
+  Four helpers at the closure were fitted on speech: the extra damping while touching (STRING_ZCLOSED), the
+  closed lanes sharing their layer's velocity (STRING_CSMOOTHMS), the rounding of the heard area (STRING_ROUND)
+  and the smoothing of the forces along the cord (STRING_FSMOOTH).
+- Change: Synth::setPlainClosure(bool) through LarynxControl::plainClosure and VocalFolds::Input::plain
+  (puhuja.h/.cc, larynx.h/.cc, folds.h, string.cc): on, the four are left out in StringFolds::step. Off, the
+  default: as before, for speech. pajupilli sets it for every singer.
+- Judged by: one song, unpractised, no vibrato, each voice against itself (the four knobs at 0). Cycle to cycle
+  change of the period: soprano 1.14 -> 0.98 %, mezzo 1.88 -> 1.68, contralto 2.16 -> 1.94, tenor (with the
+  thickening) 2.43 -> 2.17, baritone 3.50 -> 3.08, bass 3.56 -> 3.22, profondo 4.04 -> 3.57. Cleanliness:
+  soprano +1.0 dB, mezzo +0.6, contralto -0.2, tenor +0.4, baritone -1.2, bass -0.6, profondo -1.1; the three
+  low men's pitch misses larger (worst tenth 32-35 -> 40 c) and 4-6 dB more between the partials. 3 dB or more
+  brighter above 2.5 kHz (the tenor gets back what the thickening took). The author heard the low men's:
+  "I like bass-relax and profondo-relax, and baritone also ok". The women's and the tenor's go by the numbers.
+- For puhuja: the API call as it is; for speech each of the four is still a knob to search over.
 
 ## The form of an entry
 

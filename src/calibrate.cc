@@ -19,6 +19,7 @@ extern char** environ;
 #include "knob.h"
 #include "slurs.h"
 #include "voice.h"
+#include "maqam.h"
 
 namespace pajupilli {
 namespace {
@@ -54,7 +55,7 @@ double tryNote(const Instrument& inst, int midi, double cover, double press, dou
   // ear only trims a held note, slowly).
   if (inst.lip()) pl.setEar(false);
   // Low notes build up over a number of periods: listen longer (bass C3: 2x).
-  const double f0 = noteFrequency(midi, a4);
+  const double f0 = (a4 / 440 * tunedHz(midi));
   // A brass note builds up over more periods still (the long bore).
   const double slow = std::max(1.0, 261.6 / f0) * (inst.lip() ? 1.6 : 1.0);
   const int n = int((wobble ? 0.5 : 0.35) * slow * kFs);
@@ -188,7 +189,7 @@ static LipTrial tryLip(const Instrument& inst, int midi, double cover, double pr
   pl.setDynamics(dyn);
   pl.setWander(0);
   pl.setEar(false);
-  const double f0 = noteFrequency(midi, a4);
+  const double f0 = (a4 / 440 * tunedHz(midi));
   const double t0 = f0 < 150 ? 0.7 : 0.5, t1 = f0 < 150 ? 1.6 : 1.2;
   const int n = int(t1 * kFs);
   std::vector<float> x(n);
@@ -238,7 +239,7 @@ static double tryLipSlur(const Instrument& inst, int from, int midi, int fing, d
   pl.noteOn(midi, 64);
   pl.noteOff(from);
   v.render(x.data(), int(x.size()));
-  const double f0 = noteFrequency(midi, a4);
+  const double f0 = (a4 / 440 * tunedHz(midi));
   const int fr = int(std::max(0.05, 6 / f0) * kFs);
   std::vector<double> cs;
   for (int i = int(0.4 * kFs); i + fr <= int(x.size()); i += fr) {
@@ -453,7 +454,7 @@ static bool reedHeld(const Instrument& inst, int m, double a4, double cv, double
   pl.setDynamics(d);
   pl.setWander(0);
   pl.setEar(ear);
-  const double f0 = noteFrequency(m, a4);
+  const double f0 = (a4 / 440 * tunedHz(m));
   const int n = int(0.9 * std::max(1.0, 261.6 / f0) * kFs), a = int(0.6 * n);
   std::vector<float> x(n);
   pl.noteOn(m, 64);
@@ -794,9 +795,11 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
       bool skip = false;
       // (nor a slur's trial gesture, tools/slurs.py: the practice plays the calibrated instrument)
       // (nor an attack's, nor what else the practice sets: the calibration plays plain starts on
-      // a steady player whatever these say)
+      // a steady player whatever these say; nor a tongued interval's: the calibration plays its
+      // notes alone)
       for (const char* k : {"PJ_THREADS=", "PJ_VOICE_THREADS=", "PJ_PLAY_UNTIL=", "PJ_PLAY_TICK=", "PJ_PLAY_LEAD=", "PJ_SLURTRY",
-                            "PJ_ATTACKTRY", "PJ_ATTACKS=", "PJ_SLURS=", "PJ_SLURSPEED=", "PJ_WANDER=", "PJ_PRACTICE_BIN="})
+                            "PJ_ATTACKTRY", "PJ_ATTACKS=", "PJ_SLURS=", "PJ_SLURSPEED=", "PJ_WANDER=", "PJ_PRACTICE_BIN=",
+                            "PJ_TONETRY", "PJ_TONES=", "PJ_RETONGUE="})
         skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
       if (!skip) env.emplace_back(*e);
     }
@@ -804,6 +807,7 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
   for (const std::string& e : env) mix(e.data(), e.size() + 1);
   mix(inst.name, std::strlen(inst.name) + 1);
   mix(&a4, sizeof a4);
+  if (tunedToMaqam()) mix(keyTuning().cents, sizeof keyTuning().cents);
   mix(&lo, sizeof lo);
   mix(&hi, sizeof hi);
   const std::string cache = std::string(home) + "/.cache", dir = cache + "/pajupilli";

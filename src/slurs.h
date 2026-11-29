@@ -84,6 +84,17 @@ struct AttackGesture {
 bool attackGesture(const char* inst, int key, double dyn, AttackGesture* g);
 // The calibration plays plain starts (the practised ones are learned on the calibrated instrument).
 void practisedAttacks(bool on);
+// A tongued note out of another (an interval without a slur, tools/slurs.py tongued): the lips and
+// the breath still where the note before left them, the player starts the new note its own way
+// for that interval. `from` the key before (sounding MIDI), `to` the new one, gap: s since the note
+// before stopped sounding (0: tongued while the air still flows, a legato tongue or a "du"
+// straight after). The adjustment to the note's own start (attackGesture; addTone): release and
+// rise multiply, push, lip, aperture, firm add, a vowel replaces a weaker one. False: none (not
+// practised, the same key, or the note before too long gone: a fresh start, gap 0.5 s or more).
+// PJ_TONES=0: none. PJ_TONETRY=1 with PJ_TONETRY_RELEASE, _RISE, _PUSH, _PUSHT, _LIP, _LIPT,
+// _APERTURE, _FIRM, _VOWEL, _VOWELAT, _SETT: one adjustment for every such note.
+bool toneGesture(const char* inst, int from, int to, double dyn, double gap, AttackGesture* adj);
+void addTone(AttackGesture* g, const AttackGesture& adj);
 
 // The fastest trill between `lo` and `lo + interval` (notes per second: a trill at 6 Hz is 12);
 // 0: not measured. Wider than the widest measured: that one's.

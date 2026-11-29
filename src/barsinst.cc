@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -83,7 +84,7 @@ double BarsPlayer::pull(int key, int midi, double* weight) const {
   }
   BandListener me;
   me.self = self_;
-  me.f0 = 440 * std::exp2((midi - 69) / 12.0);
+  me.f0 = tunedHz(midi);
   me.pl = pl;
   me.pw = pw;
   me.pk = pk;
@@ -109,7 +110,7 @@ void BarsPlayer::noteOn(int midi, int velocity) {
     }();
     static const double lim = knob("PJ_BELLS_TUNE_LIM", 15);
     const int pm = m_.bars().lowMidi() + key;
-    if (spectral && band_ && !m_.bars().ringing(key)) {
+    if (spectral && band_ && !tunedToMaqam() && !m_.bars().ringing(key)) {
       double w = 0;
       const double c = pull(key, pm, &w);
       m_.bars().retune(key, w > 0 ? std::clamp(c, -lim, lim) : 0.0);

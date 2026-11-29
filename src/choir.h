@@ -74,6 +74,7 @@
 
 #include "hum.h"
 #include "performer.h"
+#include "rng.h"
 #include "singer.h"
 #include "tube.h"
 
@@ -149,7 +150,7 @@ class SingerPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 9157u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(9157) << 32) | s); }
   void vary(unsigned seat) override;
   void setVariant(const ChoirVariant& v) { var_ = &v; }
   // The knobs (live's K1..K8 as k 0..7, -seq's "knob K X"): K2 the vowel's colour, dark to bright
@@ -158,12 +159,12 @@ class SingerPlayer : public Performer {
   bool setKnob(int k, double x) override;
 
  private:
-  double rnd() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) / 16777216.0; }
+  double rnd() { return rng_.unit(); }
   double gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; }
   SingerModel& m_;
   const ChoirVariant* var_;
   const ChoirPart& part_;
-  uint32_t rng_ = 9157u;
+  Rng rng_{9157};
   // The seat's own.
   double vibRate_ = 5.3, vibExt_ = 35, vibDelay_ = 0.3, levelDb_ = 0, breath_ = 0.2, vowelSeat_ = 0;
   // The knobs: the vowel (-1: the variant's), the openness; both glided (~40 ms).

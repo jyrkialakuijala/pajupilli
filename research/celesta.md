@@ -309,6 +309,19 @@ pipe's 0.7–0.9 % **[web]**.
   modes. Weight the SA and AA modes by the patch, as piano.md does for the hammer width.
 - Loud blows harden the felt (p > 1), so they are brighter, as on the piano. Over the narrow speed
   range the colour changes little: a celesta's dynamics are mostly level **[est]**.
+- **A blow on a plate still ringing (built 2026-11-28).** The user: "repeated hitting a plate that is
+  still ringing does not only activate new modes, but then the hitting the plate will dampen some
+  existing vibrations".
+  - The model: as the grand's hammer (`src/piano.cc` restrikeLn_). Each mode keeps
+    `PJ_CEL_RESTRIKE` (0.5) of its energy, raised to the power of how far it moves at the blow (its
+    share of the end's swing: the 1st mode 0.61 and the 3rd 0.71 at the centre; the 2nd and 4th have
+    a node there and ring on). A mode that turns within the felt's contact (`PJ_CEL_RESTRIKE_TIME`,
+    1.5 ms) is taken up to twice as fast. `BarKey::restrikeLn`, applied in `Bars::strike` before
+    the new blow.
+  - The hammer's contact was already physical: it meets the moving plate, so the old ring was
+    already cancelled or added to by the phase of the blow. A soft blow (v30) 1 s after a v100 one
+    took the fundamental down by 0.7–10.5 dB as the blow's delay moved through a period. With the
+    felt's loss it takes 2.7–20 dB [meas, C5].
 
 ## 6. Dampers and pedal
 

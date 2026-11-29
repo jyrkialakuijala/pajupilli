@@ -6,6 +6,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -86,7 +87,7 @@ void AtmosphereModel::setBend(double semitones) {
   bend_ = semitones;
   bk_ = std::exp2(semitones / 12);
   for (Note& n : notes_)
-    for (String& s : n.str) tune(s, 440 * std::exp2((n.midi - 69) / 12.0));
+    for (String& s : n.str) tune(s, tunedHz(n.midi));
 }
 
 // Each mode's decay a sample: its own, and the felt's once the key is up.
@@ -112,7 +113,7 @@ void AtmosphereModel::keyOn(int midi, int velocity) {
   }
   Note n;
   n.midi = midi;
-  const double f0 = 440 * std::exp2((midi - 69) / 12.0);
+  const double f0 = tunedHz(midi);
   // The voicing: the top octave's few, short modes are lifted (a gain for the scaling of its
   // strings and board, not modelled).
   n.voice = std::max(1.0, fastPow(f0 / 2093.0, 1.8));

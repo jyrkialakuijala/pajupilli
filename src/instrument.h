@@ -233,6 +233,11 @@ bool velocityAsGain(const Instrument& inst);
 // the note it gets. Live: 0, nothing early.
 double noteLead(const Instrument& inst);
 bool& noteLeadsApplied();
+// (-play) How long before its note an instrument's player plays key, its sound early too (s): a
+// double bassist anticipates the beat by the wave's length, the instrument's slow speech and
+// low-frequency bloom landing the fundamental where it is expected to ring: its lowest note 26 ms
+// (PJ_BASS_AHEAD_MS), an octave up 13, two octaves up 6.5. Unlike noteLead, nothing waits it out.
+double noteAhead(const Instrument& inst, int key);
 int velocityRemap(const Instrument& inst, int velocity, int key = -1);
 const Instrument& concertFlute();
 // All names, comma-separated (for messages).

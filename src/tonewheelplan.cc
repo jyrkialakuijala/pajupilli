@@ -1,6 +1,7 @@
 #include "tonewheelplan.h"
 
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
 
 #include <algorithm>
@@ -713,10 +714,13 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     endDur = secOf(last) - secOf(lastOn);
     if ((held >= 2 && endDur >= 1.5) || (held == 1 && endDur >= 2.5)) endAt = lastOn;
   }
-  // (the ending's and the glissandos' choices drawn from the notes too, their own draws)
-  uint32_t h2 = 0x9e3779b9u;
-  for (const TonewheelNote& n : notes) h2 = (h2 ^ uint32_t(n.pitch * 7919 + n.on * 31 + n.vel)) * 16777619u;
-  auto draw2 = [&h2] { h2 = h2 * 1664525u + 1013904223u; return (h2 >> 8) * (1.0 / 16777216.0); };
+  // (the ending's and the glissandos' choices drawn from the notes too, their own draws: the notes
+  // folded into a seed through the generator's own seeding, each note's onset, pitch and velocity)
+  uint64_t f2 = 2;
+  for (const TonewheelNote& n : notes)
+    f2 = Rng(f2 ^ ((uint64_t(n.on) << 16) | (uint64_t(n.pitch & 0x7f) << 8) | uint64_t(n.vel & 0xff))).next();
+  Rng h2(f2);
+  auto draw2 = [&h2] { return h2.unit(); };
   // The rock organ's ending, about one in two: the run switch off on the final chord, the generator
   // coasting down under the held keys, the chord sinking and fading (the Rotary left as it is).
   static const double kDive = knob("PJ_TONEWHEEL_DIVE", 0.5);      // (the share of rock endings with it)
@@ -730,9 +734,10 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
   if (fileRotary || std::getenv("PJ_TONEWHEEL_ROTARY")) {
     rotaryText = fileRotary ? "the file's" : "set by hand";
   } else {
-    uint32_t h = 2166136261u;
-    for (const TonewheelNote& n : notes) h = (h ^ uint32_t(n.pitch * 131 + n.on)) * 16777619u;
-    auto draw = [&h] { h = h * 1664525u + 1013904223u; return (h >> 8) * (1.0 / 16777216.0); };
+    uint64_t f = 1;  // (the notes folded into a seed, as above)
+    for (const TonewheelNote& n : notes) f = Rng(f ^ ((uint64_t(n.on) << 8) | uint64_t(n.pitch & 0xff))).next();
+    Rng h(f);
+    auto draw = [&h] { return h.unit(); };
     const bool rock = instrument == "rock-organ";
     r.rotaryFast = false;
     plan.rotary.push_back({first, false});

@@ -6,6 +6,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -123,7 +124,7 @@ void AeolianModel::keyOn(int midi, int velocity) {
   // ~0.8 s at the hardest; K2 x 0.25 .. 4).
   n.target = 0.03 + 0.97 * std::pow(v, 1.5);
   n.rate = (0.5 + 0.5 * v) / (0.8 * fastPow(4.0, 2 * swell_ - 1) * fs);
-  const double f0 = 440 * std::exp2((midi - 69) / 12.0);
+  const double f0 = tunedHz(midi);
   const double ringMul = fastPow(4.0, 2 * ring_ - 1);
   // The voicing: a string's swing (in its diameters) grows up the keyboard (~f^0.55: its Q
   // grows); the harp's maker evens the keys out (the strings' gauges and the box's radiation,

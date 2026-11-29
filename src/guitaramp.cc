@@ -85,6 +85,98 @@ GuitarAmp::Preset GuitarAmp::crunchStack() {
   return p;
 }
 
+// A British 100 W head of 1969-71 (research/riff_guitar.md 2; its schematics' part values):
+// no master: V1 (100 k, 1.5 k bypassed: 58x, 7 Hz into the 1 M volume pot, 100 pF bright across it), the
+// two channels' 100 k mixers (half), V2a (820 Ohm unbypassed: 41x; its Miller capacitance from some
+// 14 kHz), V2b a DC-coupled cathode follower into the stack (250 pF, 22 nF, 22 nF, 56 k, 250 k, 1 M,
+// 25 k), four EL34s on 605 V from a silicon bridge (little sag) with feedback and presence.
+// klipp: its fuzz switched in between V1 and the volume pot: a long-tailed pair starved on 80 V,
+// grounded-grid out of a 10 k plate, some 3x [E] and a swing of about +-0.8 V at its grid [E],
+// fed by V1's whole plate.
+GuitarAmp::Preset GuitarAmp::british70(bool klipp) {
+  Preset p = crunchStack();
+  p.name = klipp ? "british-70-fuzz" : "british-70";
+  int n = 0;
+  p.stage[n++] = {58, 0, 7, 0};
+  p.stage[0].divider = klipp ? 1 : 0.5;
+  if (klipp) {
+    p.stage[n] = {3, 0, 15, 0};
+    p.stage[n].swing = 0.4;
+    p.stage[n].divider = 0.5;
+    ++n;
+  }
+  p.stage[n] = {41, 0, 3, 14000};
+  p.stage[n++].follower = knob("PJ_AMP_FOLLOWER", 1.8);
+  p.stages = p.stackAfter = n;
+  p.c1 = 250e-12; p.c2 = 22e-9; p.c3 = 22e-9; p.r1 = 250e3; p.r2 = 1e6; p.r3 = 25e3; p.r4 = 56e3;
+  p.volume = knob("PJ_AMP_GAIN", 0.25);
+  p.bright = 100e-12;
+  p.master = knob("PJ_AMP_MASTER", 1.0);
+  p.sagDepth = 0.08;
+  p.clip = knob("PJ_AMP_CLIP", 45.0);  // (turned up: the power stage at its edge)
+  p.presence = knob("PJ_AMP_PRESENCE", 2.0);
+  p.compRatio = 0;
+  return p;
+}
+
+// A British 30 W combo's drive channel (1999; research/riff_guitar.md 3: its service drawings' part
+// values): V1a (100 k, 1.5 k + 2.2 uF: the bass down), 220 k and 2.35 nF (55 Hz) into the preamp pot's
+// first gang, 100 pF across it; V2b (2.2 k + 680 nF: the bass 7 dB down under ~165 Hz), the second
+// gang; V2a cold (10 k unbypassed, 8.5x); 470 k + 470 k with 470 pF across the upper (the treble whole
+// above ~1 kHz); V3a (820 Ohm, 41x) and its follower; the stack (470 pF, 22 nF, 22 nF, 33 k, 220 k, 1 M,
+// 22 k); four EL84s cathode-biased (they sag and squash early).
+GuitarAmp::Preset GuitarAmp::british30() {
+  Preset p = crunchStack();
+  p.name = "british-30";
+  const double gang = std::clamp(knob("PJ_AMP_GAIN", 0.025), 1e-3, 1.0);
+  p.stage[0] = {58, 0, 5, 0, 70, -5.5};
+  p.stage[0].divider = 0.82;
+  p.stage[1] = {61, 0, 55, 12000, 165, -7.4};
+  p.stage[1].divider = gang;
+  p.stage[2] = {8.5, -1.5, 7, 12000};
+  p.stage[3] = {41, 0, 8, 12000, 0, 0, 1020, -6};
+  p.stage[3].follower = knob("PJ_AMP_FOLLOWER", 1.8);
+  p.stages = p.stackAfter = 4;
+  p.c1 = 470e-12; p.c2 = 22e-9; p.c3 = 22e-9; p.r1 = 220e3; p.r2 = 1e6; p.r3 = 22e3; p.r4 = 33e3;
+  p.volume = gang;
+  p.bright = 100e-12;
+  p.master = knob("PJ_AMP_MASTER", 0.55);  // (its drive volume)
+  p.sagDepth = 0.2;
+  p.clip = knob("PJ_AMP_CLIP", 45.0);
+  p.compRatio = 0;
+  return p;
+}
+
+// The riff guitarist's rig (research/riff_guitar.md): a British 100 W head behind a wah pedal left
+// standing half down (~900 Hz: the nasal honk between 800 Hz and 1.2 kHz), the gain between crunch
+// and lead: the double stops' intervals still clear, a dead hit still barks. A fast compressor in front
+// (a FET limiter's manner: 1 ms, let go in 60 ms, 4:1): the snapped transients do not clip at
+// random and the dead hits come up towards the strokes. PJ_WAH_HZ, _Q, _DB, _FLOOR.
+GuitarAmp::Preset GuitarAmp::cockedWah() {
+  Preset p = knob("PJ_AMP_HEAD", 0) > 0 ? british30() : british70(knob("PJ_AMP_KLIPP", 0) > 0);  // (PJ_AMP_HEAD=1: the 30 W combo)
+  p.name = "cocked-wah";
+  p.treble = knob("PJ_AMP_TREBLE", 0.4);
+  p.mid = knob("PJ_AMP_MID", 0.7);
+  p.bass = knob("PJ_AMP_BASS", 0.45);
+  p.compRatio = knob("PJ_AMP_COMP", 4.0);
+  p.compAt = knob("PJ_AMP_COMPAT", 0.08);
+  p.compRef = 0.35;
+  p.compAttack = 0.001;
+  p.compRelease = knob("PJ_AMP_COMPREL", 0.06);
+  p.wahHz = knob("PJ_WAH_HZ", 900);
+  p.wahQ = knob("PJ_WAH_Q", 4.0);
+  p.wahDb = knob("PJ_WAH_DB", 8);
+  p.wahFloor = knob("PJ_WAH_FLOOR", 0.25);
+  p.wahTop = knob("PJ_WAH_TOP", 1200);
+  // (The stray microphone of the record, as fixed filters: the honk kept after the clipping has
+  // filled the upper middle again, 1.6-2.2 kHz drawn back. PJ_WAH_MIC scales it.)
+  const double mic = knob("PJ_WAH_MIC", 1.0);
+  p.voice[0] = {2, 900, 1.0, 4 * mic};
+  p.voice[1] = {2, 2100, 1.2, -4 * mic};
+  p.voices = 2;
+  return p;
+}
+
 // A high-gain amp's overdrive channel (GM 31: research/distortion_guitar.md 2.1, 10.2; Kuehnel's
 // reading of the circuit): V1a (36 dB; its cathode partly bypassed: the bass 3 dB under the
 // treble below ~170 Hz), the gain pot (470 k with 2000 pF across it, then the 500 k pot: the bass
@@ -614,6 +706,14 @@ GuitarAmp::GuitarAmp(double fs, const Preset& p) : fs_(fs), fsOs_(fs * std::max(
   peaks_ = knob("PJ_AMP_PEAKS", 0) > 0;
   hpOut_ = onePole(1, fsOs_, p.hpOut);
   if (p.inHp > 0) inHp_ = onePole(1, fsOs_, p.inHp);
+  if (p.wahHz > 0) {
+    // (A band-pass, 1 at its peak: w0 / Q s over s^2 + w0 / Q s + w0^2.)
+    const double w = 2 * kPi * p.wahHz / fs, al = std::sin(w) / (2 * p.wahQ), a0 = 1 + al;
+    wahRes_.b0 = al / a0; wahRes_.b1 = 0; wahRes_.b2 = -al / a0;
+    wahRes_.a1 = -2 * std::cos(w) / a0; wahRes_.a2 = (1 - al) / a0;
+    wahLp_ = onePole(0, fs, p.wahTop);
+    wahGain_ = std::pow(10.0, p.wahDb / 20);
+  }
   // The pot between the stages: its share g of 1 MOhm, a capacitor C across the part above the
   // wiper: H(s) = g (1 + s Rt C) / (1 + s g Rt C), Rt = (1 - g) 1 MOhm (the treble passes whole).
   {
@@ -787,8 +887,8 @@ GuitarAmp::GuitarAmp(double fs, const Preset& p) : fs_(fs), fsOs_(fs * std::max(
   // lets go through the grid resistor (~22 ms).
   gridA_ = 1 - std::exp(-1 / (0.0009 * fsOs_));
   gridRel_ = 1 - std::exp(-1 / (0.022 * fsOs_));
-  compAtk_ = 1 - std::exp(-1 / (0.003 * fs));
-  compRel_ = 1 - std::exp(-1 / (0.2 * fs));
+  compAtk_ = 1 - std::exp(-1 / (p.compAttack * fs));
+  compRel_ = 1 - std::exp(-1 / (p.compRelease * fs));
   if (p.compRatio > 1) compMakeup_ = fastPow(p.compRef / p.compAt, 1 - 1 / p.compRatio);
   // Bass: the fixed filters after the stages; the DI's; its drive; the mic's delay; the studio
   // compressor; the DI and the mic lined up.
@@ -1388,8 +1488,7 @@ float GuitarAmp::process(float emf) {
   double e = emf;
   if (p_.hiss > 0) {
     // The pickup's winding and the grid stopper: white, p_.hiss V rms (a uniform's rms is 1/sqrt 3).
-    noise_ ^= noise_ << 13; noise_ ^= noise_ >> 17; noise_ ^= noise_ << 5;
-    e += p_.hiss * 1.7320508 * (noise_ * (2.0 / 4294967296.0) - 1);
+    e += p_.hiss * 1.7320508 * noise_.sym();
   }
   if (!humWave_.empty()) {
     e += p_.hum * humWave_[humAt_];
@@ -1404,6 +1503,8 @@ float GuitarAmp::process(float emf) {
     const double over = compEnv_ / p_.compAt;
     x *= (over > 1 ? fastPow(over, 1 / p_.compRatio - 1) : 1.0) * compMakeup_;
   }
+  // The cocked wah: its resonance over what passes off it.
+  if (p_.wahHz > 0) x = wahGain_ * wahRes_.run(x) + p_.wahFloor * wahLp_.run(x);
   // Bass: the DI taken here (after a stomp box, if any); the amp's path skipped if the DI is all.
   const double d = x;
   // The microphonic tube's ring, at its grid (not the DI's: it is on the splitter, before the head).

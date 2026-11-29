@@ -9,6 +9,7 @@
 #include "knob.h"
 #include "songclock.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -73,6 +74,35 @@ GuitarModel::GuitarModel(const Instrument& inst) : Tube(inst), g_(inst.fs, specF
   kAmpOut_ = float(knob("PJ_EGTR_OUT", 1.0));
 }
 
+void GuitarModel::riff() {
+  if (!g_.electric()) return;
+  GuitarSpec s = electricGuitar("overdriven-guitar");
+  static const double kFrets = knob("PJ_RIFF_FRETS", 1.0);
+  if (kFrets > 0) {
+    // (A fingerpicker's setup, a little high: 1.7-2.2 mm over the 17th fret; kFrets scales it, lower is the larger.)
+    static const double kAction[6] = {2.2e-3, 2.1e-3, 2.0e-3, 1.9e-3, 1.8e-3, 1.7e-3};
+    s.fretContact = true;
+    for (int i = 0; i < 6; ++i) s.action[i] = kAction[i] / kFrets;
+    s.nutClear = 0.4e-3;
+    s.relief = 0.2e-3;
+  }
+  // (A 1958 humbucker at the bridge, not GM 30's hot one: 4.2 H, 8 kOhm, a third less signal.
+  // PJ_RIFF_PAF=0: the hot one.)
+  if (knob("PJ_RIFF_PAF", 1) > 0) {
+    GuitarSpec::Pickup& b = s.pickups[1];
+    b.L = 4.2; b.R = 8.0e3; b.C = 120e-12; b.volts *= 0.67;
+  }
+  g_ = Guitar(instrument().fs, s);
+  if (!amp_) return;  // (PJ_EGTR_DI)
+  amp_.reset(new GuitarAmp(instrument().fs, GuitarAmp::cockedWah()));
+  const GuitarSpec::Pickup& p = s.pickups[s.select[0]];
+  const int n = s.select[1] >= 0 ? 2 : 1;
+  amp_->connect({p.L / n, p.R / n, p.C * n, s.pots}, knob("PJ_EGTR_CABLE", 470e-12));
+  // (As loud as the stack on the same riff: kRiffTrim, K-weighted.)
+  constexpr double kRiffTrim = 0.71;
+  kAmpOut_ = float(kRiffTrim * knob("PJ_EGTR_OUT", 1.0));
+}
+
 void GuitarModel::resetAir() {
   Tube::resetAir();
   g_.reset();
@@ -123,7 +153,7 @@ GuitarPlayer::GuitarPlayer(GuitarModel& m) : Performer(m), m_(m) {
   driven_ = distorted_ || std::strcmp(m.instrument().name, "overdriven-guitar") == 0;
   chug_ = knob("PJ_EGTR_CHUG", 1.0);      // (GM 31: the palm on chugs, x its weight; 0: never)
   octave_ = knob("PJ_EGTR_OCTAVE", 1.0);  // (GM 31: the octave added to a power chord's root and fifth; 0: not)
-  wide_ = knob("PJ_EGTR_WIDE", 1.0);      // (GM 31: the lead's wide vibrato, x 40-100 cents)
+  wide_ = knob("PJ_EGTR_WIDE", 1.0);      // (GM 31: the lead's wide vibrato, x 12-30 cents)
   // (Loud and driven, a string left free would ring up from the amp: the hands keep the strings
   // not being played muted.)
   if (driven_)
@@ -135,11 +165,81 @@ GuitarPlayer::GuitarPlayer(GuitarModel& m) : Performer(m), m_(m) {
   bloomGain_ = knob("PJ_EGTR_BLOOM", 2.0);
   holdAt_ = knob("PJ_EGTR_HOLDAT", 0.12);  // (when the note starts to be held, s)
   holdHz_ = knob("PJ_EGTR_HOLDHZ", 2500.0);  // (its modes held below this)
+  if (driven_ && knob("PJ_RIFF", 1) >= 2) setRiff(RiffPlan{});  // (asked for: also live)
+}
+
+void GuitarPlayer::setRiff(const RiffPlan& plan) {
+  riff_ = true;
+  strokes_ = plan.strokes;
+  chucks_ = plan.chucks;
+  strokeAt_ = chuckAt_ = 0;
+  riffT_ = -1e9;
+  distorted_ = false;  // (no palm on the chugs, no added octaves)
+  driven_ = true;
+  feedback_ = 0;       // (short strokes at a record's level: nothing sings back)
+  kFinger_ = knob("PJ_RIFF_DAMP", 160.0);  // (the plucking fingers back on a string, 1/s)
+  std::fill(cutIn_, cutIn_ + Guitar::kStrings, -1.0);
+  m_.riff();
+  for (int s = 0; s < Guitar::kStrings; ++s) m_.guitar().damp(s, 60);
+}
+
+// The plan's stroke for a key now (within 40 ms; null: none).
+const RiffStroke* GuitarPlayer::riffStroke(int midi) {
+  if (strokes_.empty() || !SongClock::get().playing) return nullptr;
+  const double now = SongClock::get().now;
+  if (strokeAt_ >= strokes_.size() || strokes_[strokeAt_].t > now + 0.04) strokeAt_ = 0;
+  while (strokeAt_ < strokes_.size() && strokes_[strokeAt_].t < now - 0.04) ++strokeAt_;
+  const RiffStroke* best = nullptr;
+  for (size_t i = strokeAt_; i < strokes_.size() && strokes_[i].t <= now + 0.04; ++i)
+    if (strokes_[i].key == midi && (!best || std::fabs(strokes_[i].t - now) < std::fabs(best->t - now))) best = &strokes_[i];
+  return best;
+}
+
+// The plan's dead hits that fall in the n samples to come (the clock tells the block's end).
+void GuitarPlayer::riffTime(int n) {
+  const SongClock& sc = SongClock::get();
+  if (!sc.playing || chucks_.empty()) return;
+  const double t = sc.now - n / fs_;
+  if (std::fabs(t - riffT_) > 0.02) {  // (a start, or a jump)
+    riffT_ = t;
+    chuckAt_ = std::lower_bound(chucks_.begin(), chucks_.end(), t, [](const RiffChuck& c, double v) { return c.t < v; }) - chucks_.begin();
+  }
+  const double end = riffT_ + n / fs_;
+  for (; chuckAt_ < chucks_.size() && chucks_[chuckAt_].t < end; ++chuckAt_) {
+    const RiffChuck& c = chucks_[chuckAt_];
+    bool ringing = !asked_.empty();
+    for (int s = 0; s < Guitar::kStrings; ++s) ringing = ringing || held_[s];
+    if (ringing || !due_.empty()) continue;  // (a key still down: not over a sounding string)
+    // The left hand stays on the last shape without pressing; the fingers brush three strings
+    // round it (four when strong), the thumb's way on the beat, the fingers' off it: 3 ms a string.
+    int lo = 1, hi = 3;
+    for (int s = 0, seen = 0; s < Guitar::kStrings; ++s)
+      if (age_[s] < 1.0 && note_on_[s] >= 0) { if (!seen++) lo = s; hi = std::max(s, lo); }
+    lo = std::clamp(lo - (ur() < 0.5 ? 1 : 0), 0, 3);
+    hi = std::clamp(std::max(hi, lo + (c.strength > 0.7 ? 3 : 2)), lo + 2, 5);
+    const double beat = sc.beat - std::floor(sc.beat);
+    const bool down = beat < 0.1 || beat > 0.9 || std::fabs(beat - 0.5) < 0.1;
+    const double in = std::max(0.0, c.t - riffT_);
+    static const double kDepth = knob("PJ_RIFF_CHUCK", 1.0), kDead = knob("PJ_RIFF_DEAD", 150.0);
+    for (int s = lo; s <= hi; ++s) {
+      const int order = down ? s - lo : hi - s;
+      Due d{};
+      d.in = in + order * 0.003 * (0.8 + 0.4 * ur());
+      d.string = s;
+      d.fret = fretOf_[s] > 0 ? fretOf_[s] : std::clamp(int(hand_) + 1, 1, 9);  // (touched there, not pressed)
+      d.depth = kDepth * 2.4e-3 * c.strength * (0.85 + 0.3 * ur());
+      d.angle = down ? 0.35 : M_PI - 0.35;
+      d.where = 0.75 + 0.15 * ur();
+      d.how = 3;
+      d.dead = kDead * (0.85 + 0.3 * ur());
+      due_.push_back(d);
+    }
+  }
+  riffT_ = end;
 }
 
 double GuitarPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
+  return rng_.unit();
 }
 
 void GuitarPlayer::noteOn(int midi, int velocity) {
@@ -178,7 +278,7 @@ void GuitarPlayer::noteOff(int midi) {
       // string is stopped too, by the side of the picking hand: Jyrki, "G3 doesn't damp when I
       // release the key".)
       if (steel_) { if (!hold_) m_.guitar().damp(s, strumming_ > 0 ? 20 : 45); continue; }
-      if (!hold_) m_.guitar().damp(s, muted_ ? kRelease_ : electric_ ? 60 : 45);
+      if (!hold_) m_.guitar().damp(s, riff_ ? kFinger_ : muted_ ? kRelease_ : electric_ ? 60 : 45);
     }
   if (steel_ && !hold_ && strumming_ <= 0) {
     // The last key let go: the picking hand's side comes down on all the strings, also those
@@ -341,6 +441,8 @@ void GuitarPlayer::play() {
       if (s < minString) c += 4;                                 // the strings in the notes' order
       if (c < cost) { cost = c; best = s; }
     }
+    const RiffStroke* plan = riff_ ? riffStroke(a.midi) : nullptr;
+    if (plan && plan->string >= 0 && !taken[plan->string] && midi - kOpen[plan->string] == plan->fret) best = plan->string;
     if (best < 0) continue;
     const int fret = midi - kOpen[best];
     taken[best] = true;
@@ -351,7 +453,7 @@ void GuitarPlayer::play() {
     // the three bass strings: more flesh, pushed into the top (a rest
     // stroke); the fingers pluck more along it. A soft, single note's
     // fingers come one after another; a loud chord nearly together.
-    const double v = std::clamp(a.velocity, 1, 127) / 127.0;
+    const double v = std::clamp(a.velocity * (plan ? plan->vel : 1.0), 1.0, 127.0) / 127.0;
     const bool thumb = (order == 0 && count > 1) || best < 3;
     const double depth = (0.25e-3 + 2.6e-3 * fastPow(v, 1.4)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) * (0.9 + 0.2 * ur());
     // Flesh alone when soft; a little nail from the middle; much, and its knock, at the hardest.
@@ -490,7 +592,22 @@ void GuitarPlayer::play() {
         palmAt = 0.003 + 0.005 * ur();
       }
     }
-    due_.push_back({delay, best, fret, depthNow, angleNow, nailNow, where, strum ? (strumWay_ > 0 ? 1 : 2) : 0, electric_ || steel_ ? 0.0 : clack, palm, palmAt});
+    int how = 0;
+    if (riff_ && electric_) {
+      // Bare fingers: the thumb's side on the low three strings, the index and middle hooking the
+      // upper ones outwards. A double stop is a pinch, the fingers a breath after the thumb.
+      how = best <= 2 ? 1 : 2;
+      const double k = (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) * (0.94 + 0.12 * ur());
+      static const double kThumb = knob("PJ_RIFF_THUMB", 2.2), kSnap = knob("PJ_RIFF_SNAP", 1.8);  // (mm at the hardest)
+      depthNow = (0.15e-3 + (how == 1 ? kThumb : kSnap) * 1e-3 * std::pow(v, 1.5)) * k;
+      angleNow = how == 1 ? 0.35 + 0.1 * ur() : -(1.0 + 0.15 * ur());  // (the thumb along and a little in; a hook out of the body)
+      where = (how == 1 ? 0.85 : 0.75) * (0.95 + 0.1 * ur());          // (9-10 cm from the saddle)
+      delay = order * 0.0025 * (0.8 + 0.4 * ur());
+      palm = 0;
+    }
+    cutIn_[best] = plan && plan->cut > 0 ? plan->cut + delay : -1;
+    pullCents_[best] = plan ? plan->pull : 0;
+    due_.push_back({delay, best, fret, depthNow, angleNow, nailNow, where, strum ? (strumWay_ > 0 ? 1 : 2) : 0, electric_ || steel_ ? 0.0 : clack, palm, palmAt, how});
     strokeAgo_[2] = strokeAgo_[1]; strokeString_[2] = strokeString_[1];
     strokeAgo_[1] = strokeAgo_[0]; strokeString_[1] = strokeString_[0];
     strokeAgo_[0] = 0; strokeString_[0] = best;
@@ -507,10 +624,11 @@ void GuitarPlayer::play() {
     const double neck = std::clamp((fret - 2) / 5.0, 0.15, 1.0) * (fret > 0 ? 1 : 0);
     const bool will = lone ? kString[best] * neck > 0.1 : ur() < 0.35 + 0.55 * kString[best] * neck;
     vibCents_[best] = will ? vibrato_ * 14 * kString[best] * neck * (0.6 + 0.8 * ur()) : 0;
-    // (GM 31's lead: a single fretted note from E3 up, held, gets the rock player's wide vibrato,
-    // the string bent up and back by a quarter to a whole tone: distortion_guitar.md 8.5.)
+    // (GM 31's lead: a single fretted note from E3 up, held, may get a rock player's vibrato, wider than
+    // the finger's usual: 12-30 cents. It was a quarter to a whole tone on every note: the owner,
+    // 2026-11-29: "too much vibrato". PJ_EGTR_WIDE scales it, 3 as before.)
     if (distorted_ && count == 1 && a.midi >= 52 && fret > 0)
-      vibCents_[best] = vibrato_ * wide_ * (40 + 60 * ur()) * (best < 2 ? 0.6 : 1.0);
+      vibCents_[best] = will ? vibrato_ * wide_ * (12 + 18 * ur()) * (best < 2 ? 0.6 : 1.0) : 0;
     vibHz_[best] = 5.0 + 1.2 * ur();
     vibPh_[best] = 0;
     ++order;
@@ -523,10 +641,18 @@ void GuitarPlayer::play() {
 void GuitarPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   Guitar& g = m_.guitar();
+  if (riff_) riffTime(n);
   if (!asked_.empty()) play();
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    if (riff_)
+      for (int s = 0; s < Guitar::kStrings; ++s)
+        if (cutIn_[s] > 0 && (cutIn_[s] -= m / fs_) <= 0) {  // (the plucking fingers back on the string, the key still down)
+          cutIn_[s] = -1;
+          g.damp(s, kFinger_);
+          held_[s] = false;
+        }
     for (int s = 0; s < Guitar::kStrings; ++s) age_[s] += m / fs_;
     sinceNote_ += m / fs_;
     for (double& a : strokeAgo_) a += m / fs_;
@@ -539,6 +665,39 @@ void GuitarPlayer::render(float* out, int n) {
       static const double kPull[Guitar::kStrings] = {0.0, 0.3, 0.8, 1.0, 1.0, 0.8};  // how well each string can be pulled
       int heldNow = 0;
       for (int s = 0; s < Guitar::kStrings; ++s) heldNow += held_[s] ? 1 : 0;
+      // A major chord's third the guitarist cannot lower: equal temperament has it 14 cents sharp, and a
+      // finger only raises. So the root and the fifth are pushed up round it (13.7 and 15.6 cents: the
+      // third then pure over the root, the fifth pure too), every string sounding them by the same: as
+      // far as the stiffest of them gives, not at all if one is open. Against a root or a fifth another
+      // part has just begun (the bass's), a third of it. PJ_GUITAR_MAJOR (1) scales it.
+      static const double kMajor = knob("PJ_GUITAR_MAJOR", 1.0);
+      int majorRoot = -1;
+      double majorPush = 0;
+      if (kMajor > 0 && pull_ > 0 && heldNow >= 2 && !tunedToMaqam()) {
+        bool pc[12] = {};
+        for (int o = 0; o < Guitar::kStrings; ++o)
+          if (held_[o] && note_on_[o] >= 0) pc[note_on_[o] % 12] = true;
+        for (int r = 0; r < 12; ++r)
+          if (pc[r] && pc[(r + 4) % 12] && !pc[(r + 3) % 12] && !pc[(r + 8) % 12] && !pc[(r + 9) % 12]) { majorRoot = r; break; }
+        if (majorRoot >= 0) {
+          double give = 1;
+          for (int o = 0; o < Guitar::kStrings; ++o) {
+            if (!held_[o] || note_on_[o] < 0) continue;
+            const int up = ((note_on_[o] - majorRoot) % 12 + 12) % 12;
+            if (up == 0 || up == 7) give = std::min(give, fretOf_[o] > 0 ? kPull[o] : 0.0);
+          }
+          const SongClock& sc = SongClock::get();
+          if (sc.valid)
+            for (int q = 24; q < 108; ++q) {
+              const int up = ((q - majorRoot) % 12 + 12) % 12;
+              if (sc.now - sc.lastOn[q] > 2.0 || (up != 0 && up != 7)) continue;
+              bool mine = false;
+              for (int o = 0; o < Guitar::kStrings; ++o) mine = mine || (held_[o] && note_on_[o] == q);
+              if (!mine) { give = std::min(give, 0.33); break; }
+            }
+          majorPush = kMajor * pull_ * give;
+        }
+      }
       for (int s = 0; s < Guitar::kStrings; ++s) {
         // Feedback (the overdriven guitar): a loud note held alone (or in a dyad or power chord),
         // the player standing where it sings. From 0.12 s it holds (its modes below 2.5 kHz given
@@ -583,9 +742,9 @@ void GuitarPlayer::render(float* out, int n) {
             const double ago = clock.now - clock.lastOn[q];
             if (ago < 0 || ago >= since) continue;
             const double w = std::clamp((24 - std::abs(q - note_on_[s])) / 12.0, 0.0, 1.0);
-            uint32_t h = uint32_t(q * 2654435761u) ^ uint32_t(int64_t(clock.lastOn[q] * 1000) * 40503u);
-            h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
-            if ((h >> 8) * (1.0 / 16777216.0) < w) since = ago;
+            // (the draw fixed by the note and its onset: the same each time it is looked at)
+            Rng heard((uint64_t(int64_t(clock.lastOn[q] * 1000)) << 8) | uint64_t(q));
+            if (heard.unit() < w) since = ago;
           }
         }
         // (After such a note the hand waits again, as long as it waited at first.)
@@ -599,7 +758,7 @@ void GuitarPlayer::render(float* out, int n) {
         // just played under it) is pulled up most of the way, and held there.
         double want = 0;
         const bool calm = held_[s] && fretOf_[s] > 0 && kPull[s] > 0 && age_[s] > 0.7 * after && (since > age_[s] - 0.15 || since > after);
-        if (calm && pull_ > 0) {
+        if (calm && pull_ > 0 && !tunedToMaqam()) {
           // The chord, as it sounds on the guitar's strings and in what the
           // band has just played: a minor chord is a root with its minor
           // third (and not one that is only the upper part of a major chord:
@@ -627,11 +786,22 @@ void GuitarPlayer::render(float* out, int n) {
           for (int r = 0; r < 12; ++r)
             if (pc[r] && pc[(r + 4) % 12] && ((p - r) % 12 + 12) % 12 == 2) want = std::max(want, pull_ * kPull[s] * 4.0);
         }
+        if (calm && majorPush > 0) {
+          const int up = ((note_on_[s] - majorRoot) % 12 + 12) % 12;
+          if (up == 0) want = 13.7 * majorPush;
+          else if (up == 7) want = 15.6 * majorPush;
+          else if (up == 2) want = 17.6 * majorPush;  // (the ninth, two pure fifths over the raised root)
+        }
         mend_[s] += (want - mend_[s]) * std::min(1.0, step / (want > mend_[s] ? 0.25 : 0.06));
         // (A pitch bend: the left hand pushing the last string picked; up to two semitones.)
         // (Steel: only up, there is no bar: a wheel rocked both ways is a finger vibrato that
         // returns to the note and never goes under it. Jyrki: "only up the pitch, never down".)
-        const double pushed = (electric_ || steel_) && s == bendString_ ? 200 * (steel_ ? std::max(0.0, roll_) : roll_) : 0.0;
+        double pushed = (electric_ || steel_) && s == bendString_ ? 200 * (steel_ ? std::max(0.0, roll_) : roll_) : 0.0;
+        // (The riff's pull: in from 30 to 110 ms, then half let back over the next 0.3 s.)
+        if (riff_ && pullCents_[s] > 0 && fretOf_[s] > 0 && held_[s] && std::fabs(roll_) < 0.02) {
+          const double u = std::clamp((age_[s] - 0.03) / 0.08, 0.0, 1.0), w = std::clamp((age_[s] - 0.14) / 0.3, 0.0, 1.0);
+          pushed += pullCents_[s] * u * u * (3 - 2 * u) * (1 - 0.5 * w * w * (3 - 2 * w));
+        }
         if (vib_[s] <= 0 && mend_[s] < 0.05 && std::fabs(pushed) < 0.5) { if (vibPh_[s] != 0 || bent_[s]) { g.bend(s, 0); vibPh_[s] = 0; bent_[s] = false; } continue; }
         vibPh_[s] += 2 * M_PI * vibHz_[s] * step;
         // (Pushed up and let back: never flat. On a mended note the vibrato is shallower.)
@@ -646,7 +816,14 @@ void GuitarPlayer::render(float* out, int n) {
         // Where the hand plucks: 12 cm from the bridge, nearer for a brighter sound.
         const double from = std::clamp(0.12 * std::exp2(1 - brightness_) * d.where, 0.03, 0.24);
         if (steel_) g.pick(d.string, d.depth, from, d.angle, d.nail);
-        else if (electric_) {
+        else if (riff_ && electric_) {
+          g.mute(d.string, 0, 0.012);
+          if (d.how == 2) g.pop(d.string, d.depth, from, d.angle, 0.0025, 0.0025, 0.00025);
+          else if (d.how == 3) {
+            g.pluckPad(d.string, d.depth, from, d.angle, 0.005, 0.0015, 0.0005);
+            g.damp(d.string, d.dead);  // (the left hand lies on it)
+          } else g.pluckPad(d.string, d.depth, from, d.angle, 0.006, 0.0025, 0.0006);
+        } else if (electric_) {
           // (The palm lies across all six: the strings not played do not ring along either.)
           for (int s = 0; s < Guitar::kStrings; ++s) g.mute(s, d.palm, d.palmAt);
           g.pick(d.string, d.depth, from, d.angle, d.nail);
@@ -671,8 +848,7 @@ HarmonicsPlayer::HarmonicsPlayer(GuitarModel& m) : Performer(m), m_(m) {
 }
 
 double HarmonicsPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
+  return rng_.unit();
 }
 
 void HarmonicsPlayer::noteOn(int midi, int velocity) {

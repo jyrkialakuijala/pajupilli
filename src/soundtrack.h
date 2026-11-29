@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -107,8 +108,8 @@ class AeolianModel : public Tube {
   int count_ = 0;
   double dcIn_ = 0, dcOut_ = 0, dcSideIn_ = 0, dcSideOut_ = 0;
   double hissLo_ = 0, hissBand_ = 0;  // the slots' hiss (two one-poles)
-  uint32_t rng_ = 4241;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{4241};
+  double urand() { return rng_.unit(); }
   float last_ = 0;
 };
 

@@ -1,6 +1,7 @@
 #include "room.h"
 
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
 
 #include <algorithm>
@@ -36,6 +37,53 @@ const RoomSpec* findRoom(const std::string& name) {
   for (const RoomSpec& r : kRooms)
     if (name == r.name) return &r;
   return nullptr;
+}
+
+void Room::setGate(const DrumGate& s) {
+  Gate& g = gate_;
+  g.on = s.on;
+  g.close = s.close;
+  // The key's band: a second-order band-pass, its -3 dB points at lo and hi.
+  const double f0 = std::sqrt(s.lo * s.hi), w = 2 * M_PI * f0 / fs_, al = std::sin(w) * (s.hi - s.lo) / (2 * f0);
+  g.b0 = float(al / (1 + al));
+  g.a1 = float(-2 * std::cos(w) / (1 + al));
+  g.a2 = float((1 - al) / (1 + al));
+  g.kFast = float(std::exp(-1 / (s.decay * fs_)));
+  g.kSlow = float(1 - std::exp(-1 / (0.05 * fs_)));
+  g.kPeak = float(std::exp(-1 / (6.0 * fs_)));
+  g.kOpen = float(1 - std::exp(-1 / (0.0005 * fs_)));
+  g.kShut = float(1 - std::exp(-1 / (std::max(0.003, s.release) / 3 * fs_)));
+  g.open = s.close ? 1.0f : float(std::pow(10, s.body / 20));
+  g.shut = float(std::pow(10, -s.range / 20));
+  g.thresh = float(std::pow(10, -s.thresh / 20));
+  g.stay = float(std::pow(10, -(s.thresh + 4) / 20));  // (the hysteresis)
+  g.drop = float(std::pow(10, -s.drop / 20));
+  g.hold = int(s.hold * fs_);
+  g.gain = g.shut;
+}
+
+// One sample of the key. A stroke (the fast level jumping over the slow one, within the threshold
+// of the recent loudest) opens it at once; the hold is counted from where the key has fallen
+// `drop` under the stroke's peak or under the closing threshold; then it shuts.
+float Room::Gate::step(float in) {
+  const float y = b0 * (in - x2) - a1 * y1 - a2 * y2;
+  x2 = x1; x1 = in;
+  y2 = y1; y1 = std::fabs(y) > 1e-15f ? y : 0.0f;
+  const float a = std::fabs(y);
+  fast = std::max(a, fast * kFast);
+  slow += (fast - slow) * kSlow;
+  peak = std::max(fast, peak * kPeak);
+  if (fast > 1.7f * slow && fast > std::max(1e-5f, thresh * peak)) {
+    if (left == 0) stroke = 0;  // (a new stroke's own peak)
+    left = hold + 1;
+  }
+  if (left > 0) {
+    stroke = std::max(stroke, fast);
+    if (fast > stay * peak && fast > drop * stroke) left = hold + 1;
+    else --left;
+  }
+  gain += left > 0 ? (open - gain) * kOpen : (shut - gain) * kShut;
+  return gain;
 }
 
 Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec_(spec), x_(x), fs_(fs) {
@@ -75,10 +123,10 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
   // Random unit directions over the lines (fixed seed): no source or listener
   // is aligned with the mixing matrix's own rows (a Hadamard row folds back
   // into a single line after one pass).
-  unsigned seed = 12345;
+  Rng seed(12345);
   auto gauss = [&]() {
     double t = 0;
-    for (int j = 0; j < 4; ++j) { seed = seed * 1664525u + 1013904223u; t += (seed >> 8) / double(1 << 24) - 0.5; }
+    for (int j = 0; j < 4; ++j) t += 0.5 * seed.sym();  // (each in -0.5 .. 0.5)
     return t;
   };
   auto unitRows = [&](std::vector<float>& m, int rows) {
@@ -131,14 +179,18 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
     // less of the direct sound against the reflections and the reverberation)
     const double listener = std::strcmp(spec.name, "concert") == 0 ? knob("PJ_CONCERT_LISTENER", spec.listener) : spec.listener;
     const double ys = std::min(3.0, 0.2 * len), ym = std::min(ys + listener, len - 1);
+    // (further back than the stage's line, RoomSpec::back: towards the front wall, 0.6 m from it at
+    // the least; every path that much sooner, so that a kit back there still plays with the band)
+    const double yb = spec.back > 0 ? std::min(ys, std::max(0.6, ys - spec.back)) : ys, far = listener + (ys - yb);
+    const int lead = int(std::lround((ys - yb) / kC * fs));
     const double alpha = std::min(0.9, absorption / surface);
-    wid_ = wid, len_m_ = len, hei_ = hei, ys_ = ys, alpha_ = alpha;
+    wid_ = wid, len_m_ = len, hei_ = hei, ys_ = ys, alpha_ = alpha, yb_ = yb, lead_ = lead;
     auto refl = [&](double k) { return std::sqrt(1 - std::min(0.95, k * alpha)); };
     const double bSide = refl(0.4), bEnd = refl(0.8), bCeil = refl(0.8), bFloor = refl(2.5);
     auto image = [](int u, double c, double d) { return u % 2 == 0 ? u * d + c : (u + 1) * d - c; };
     for (int s = 0; s < ns; ++s)
       for (int mic = 0; mic < 2; ++mic) {
-        const double sx = std::clamp(wid / 2 + x[s], 0.3, wid - 0.3), sy = ys, sz = std::min(1.2, hei / 2);
+        const double sx = std::clamp(wid / 2 + x[s], 0.3, wid - 0.3), sy = yb, sz = std::min(1.2, hei / 2);
         const double mx = wid / 2 + (mic ? 1.0 : -1.0), my = ym, mz = std::min(1.5, hei / 2);
         const double ax = std::sin(kMicAngle) * (mic ? 1 : -1), ay = -std::cos(kMicAngle);  // towards the stage
         // (PJ_ROOM_ORDER: how many bounces the paths are followed for, 2 .. 5.)
@@ -150,7 +202,7 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
               if (order > kOrder) continue;
               const double dx = image(u, sx, wid) - mx, dy = image(w, sy, len) - my, dz = image(z, sz, hei) - mz;
               const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-              const int d = int(std::lround(r / kC * fs));
+              const int d = std::max(0, int(std::lround(r / kC * fs)) - lead);
               if (d >= kRing - kBlock) continue;
               double g = fastPow(bSide, std::abs(u)) * fastPow(bEnd, std::abs(w));
               // (the height's bounces alternate: an image above met the ceiling first, one below the floor)
@@ -175,11 +227,12 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
               const float whole = tp.gain;
               if (nScat) tp.gain = float(whole * std::sqrt(1 - kScatter));
               early_.push_back(tp);
-              unsigned h = unsigned(s + 1) * 2654435761u ^ unsigned(mic + 1) * 40503u ^ unsigned(u + 8) * 6151u ^ unsigned(w + 8) * 769u ^ unsigned(z + 8) * 97u;
+              // (the draws from the source, the microphone and the image's indices)
+              Rng h((uint64_t(uint16_t(s)) << 48) | (uint64_t(uint16_t(mic)) << 32) | (uint64_t(uint8_t(u + 128)) << 16) |
+                    (uint64_t(uint8_t(w + 128)) << 8) | uint64_t(uint8_t(z + 128)));
               for (int q = 0; q < nScat; ++q) {
-                h = h * 1664525u + 1013904223u;
-                const double extra = mfp * (0.08 + 0.52 * ((h >> 8) / 16777216.0));
-                const int ds = int(std::lround((r + extra) / kC * fs));
+                const double extra = mfp * (0.08 + 0.52 * h.unit());
+                const int ds = std::max(0, int(std::lround((r + extra) / kC * fs)) - lead);
                 if (ds >= kRing - kBlock) continue;
                 Tap sc = tp;
                 sc.delay = ds;
@@ -193,13 +246,13 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
     // omni: energy a^2 + (1 - a)^2 / 3.
     micDiffuse_ = float(std::sqrt(kMicPattern * kMicPattern + (1 - kMicPattern) * (1 - kMicPattern) / 3));
     const double on = kMicPattern + (1 - kMicPattern) * std::cos(kMicAngle);  // the stage's centre, about
-    micGain_ = float(listener /
-                     std::sqrt(on * on + 16 * M_PI / absorption * listener * listener * micDiffuse_ * micDiffuse_));
-    directShare_ = on * on / (on * on + 16 * M_PI / absorption * listener * listener * micDiffuse_ * micDiffuse_);
+    micGain_ = float(far /
+                     std::sqrt(on * on + 16 * M_PI / absorption * far * far * micDiffuse_ * micDiffuse_));
+    directShare_ = on * on / (on * on + 16 * M_PI / absorption * far * far * micDiffuse_ * micDiffuse_);
   }
 }
 
-bool Room::ambienceArray(int count, double near, double far) {
+bool Room::ambienceArray(int count, double near, double far, bool say) {
   const int ns = int(x_.size());
   if (count <= 0 || spec_.volume <= 0 || ambMics_) return false;
   const double margin = 0.5, cx = wid_ / 2, cy = ys_;
@@ -251,7 +304,7 @@ bool Room::ambienceArray(int count, double near, double far) {
   ambFrom_.assign(ns + 1, 0);
   for (int s = 0; s < ns; ++s) {
     ambFrom_[s] = int(amb_.size());
-    const double sx = std::clamp(wid_ / 2 + x_[s], 0.3, wid_ - 0.3), sy = ys_;
+    const double sx = std::clamp(wid_ / 2 + x_[s], 0.3, wid_ - 0.3), sy = yb_;
     for (const Mic& m : mics)
       for (int u = -1; u <= 1; ++u)
         for (int w = -1; w <= 1; ++w)
@@ -259,7 +312,7 @@ bool Room::ambienceArray(int count, double near, double far) {
             if (std::abs(u) + std::abs(w) + std::abs(z) > 1) continue;  // (the direct sound and the six walls once)
             const double dx = image(u, sx, wid_) - m.x, dy = image(w, sy, len_m_) - m.y, dz = image(z, sz, hei_) - mz;
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            const int dl = int(std::lround(r / kC * fs_));
+            const int dl = std::max(0, int(std::lround(r / kC * fs_)) - lead_);
             if (dl >= kRing - kBlock) continue;
             double g = (u ? bSide : 1) * (w ? bEnd : 1) * (z < 0 ? bFloor : z > 0 ? bCeil : 1) / std::max(r, 0.5);
             g *= early;
@@ -269,10 +322,10 @@ bool Room::ambienceArray(int count, double near, double far) {
   ambFrom_[ns] = int(amb_.size());
   // The reverberant field: each mic its own random tap; a channel's is their weighted sum, as
   // long as one tap (an omni's level); left and right as alike as the weights make them.
-  unsigned seed = 777;
+  Rng seed(777);
   auto gauss = [&]() {
     double t = 0;
-    for (int j = 0; j < 4; ++j) { seed = seed * 1664525u + 1013904223u; t += (seed >> 8) / double(1 << 24) - 0.5; }
+    for (int j = 0; j < 4; ++j) t += 0.5 * seed.sym();  // (each in -0.5 .. 0.5)
     return t;
   };
   double L[kLines] = {}, R[kLines] = {};
@@ -291,7 +344,12 @@ bool Room::ambienceArray(int count, double near, double far) {
     ambDir_[kLines + k] = float(level * R[k] / std::sqrt(rr));
   }
   ambMics_ = int(mics.size());
-  std::fprintf(stderr, "  room mics: %d mono omnis %.1f .. %.1f m from the stage, %.1f .. %.1f m across; their reverb's left-right correlation %.2f\n",
+  // (the kit that stands further back, RoomSpec::back: the array adds to its loudness by its
+  // reverberant field, as much as the main pair's, level^2 (1 - directShare) / micDiffuse^2; taken
+  // off again)
+  if (spec_.ambience)
+    micGain_ /= float(std::sqrt(1 + level * level * (1 - directShare_) / (micDiffuse_ * micDiffuse_)));
+  if (say) std::fprintf(stderr, "  room mics: %d mono omnis %.1f .. %.1f m from the stage, %.1f .. %.1f m across; their reverb's left-right correlation %.2f\n",
                ambMics_, nearest, farthest,
                std::min_element(mics.begin(), mics.end(), [](const Mic& a, const Mic& b) { return a.x < b.x; })->x - cx,
                std::max_element(mics.begin(), mics.end(), [](const Mic& a, const Mic& b) { return a.x < b.x; })->x - cx,
@@ -305,13 +363,13 @@ void Room::setAxes(int s, const float* axes) {
     hasDip_.assign(ns, 0);
     dring_.assign(size_t(3) * ns * kSpan, 0.0f);
     // (their own random directions into the network, apart from the sources' own)
-    unsigned seed = 4242;
+    Rng seed(4242);
     inDirDip_.resize(size_t(3) * ns * kLines);
     for (int r = 0; r < 3 * ns; ++r) {
       double nn = 0;
       for (int k = 0; k < kLines; ++k) {
         double t = 0;
-        for (int j = 0; j < 4; ++j) { seed = seed * 1664525u + 1013904223u; t += (seed >> 8) / double(1 << 24) - 0.5; }
+        for (int j = 0; j < 4; ++j) t += 0.5 * seed.sym();  // (each in -0.5 .. 0.5)
         inDirDip_[r * kLines + k] = float(t);
         nn += t * t;
       }
@@ -339,10 +397,35 @@ void Room::partPaths(int s, int np, const float* places, const float* lobes, std
       double lobe = 1;
       if (lobes) {
         const float* L = lobes + 4 * j;
-        lobe = std::max(0.0, 1.0 + L[3] * double(tp.n[0] * L[0] + tp.n[1] * L[1] + tp.n[2] * L[2]));
+        const double c = double(tp.n[0] * L[0] + tp.n[1] * L[1] + tp.n[2] * L[2]);
+        lobe = L[3] >= 0 ? std::max(0.0, 1.0 + L[3] * c) : std::pow(std::max(0.0, 0.5 * (1 + c)), double(-L[3]));
       }
       gn.push_back(float(lobe * tp.gain * std::max(r, 0.5) / std::max(rp, 0.5)));
     }
+  }
+}
+
+// A beamed part's share in the reverberant field (a lobe below 0: Tube::beamOn): what its beam
+// throws into the hall ahead is taken by the audience (0.8 of it), what goes into the stage's
+// floor, its ceiling and its walls stays in the room; as at its first pose, 1. Others: 1.
+void Room::partRev(int s, const float* lobes, bool first) {
+  const int j0 = partFrom_[s], np = partFrom_[s + 1] - j0;
+  if (int(pRev_.size()) < partFrom_.back()) {
+    pRev_.resize(size_t(partFrom_.back()), 1.0f);
+    pRevRef_.resize(pRev_.size(), 0.0f);
+    pRevG_.resize(pRev_.size(), 1.0f);
+  }
+  for (int j = 0; j < np; ++j) {
+    float& w = pRev_[size_t(j0 + j)];
+    if (!lobes || lobes[4 * j + 3] >= 0) { w = 1; continue; }
+    const double ahead = std::max(0.0f, lobes[4 * j + 1]), f = 0.8 * ahead * ahead;
+    // (its first pose: the reference, heard straight ahead as the instrument's sound itself
+    // (beamOn's gain undone here: x its lobe straight ahead then, ((1 + y) / 2)^n))
+    if (first) {
+      pRevRef_[size_t(j0 + j)] = float(f);
+      pRevG_[size_t(j0 + j)] = float(std::pow(0.5 * (1 + double(lobes[4 * j + 1])), double(-lobes[4 * j + 3])));
+    }
+    w = float((1 - f) / std::max(0.05, 1 - double(pRevRef_[size_t(j0 + j)])));
   }
 }
 
@@ -366,6 +449,26 @@ void Room::setParts(int s, int np, const float* places, const float* lobes) {
   std::vector<int> dl;
   std::vector<float> gn;
   partPaths(s, np, places, lobes, dl, gn);
+  // (a beamed part, as first posed: its early sound's energy at the microphones as the same sound
+  // sent all round would give, pRevG_'s reference; kept as it turns)
+  std::vector<float> norm(size_t(np), 1.0f);
+  if (lobes) {
+    std::vector<double> omni;
+    for (const Tap& tp : early_)
+      if (tp.src == s) omni.push_back(tp.gain);
+    const size_t nt = omni.size();
+    for (int j = 0; j < np; ++j) {
+      if (lobes[4 * j + 3] >= 0 || nt == 0) continue;
+      const double g0 = std::pow(0.5 * (1 + double(lobes[4 * j + 1])), double(-lobes[4 * j + 3]));
+      double eo = 0, eb = 0;
+      for (size_t t = 0; t < nt; ++t) {
+        eo += g0 * g0 * omni[t] * omni[t];
+        eb += double(gn[size_t(j) * nt + t]) * gn[size_t(j) * nt + t];
+      }
+      if (eb > 0) norm[size_t(j)] = float(std::sqrt(eo / eb));
+      for (size_t t = 0; t < nt; ++t) gn[size_t(j) * nt + t] *= norm[size_t(j)];
+    }
+  }
   // Insert after the parts of the sources before s.
   const int at = partFrom_[s];
   const size_t tapAt = partTapAt(s);
@@ -379,7 +482,15 @@ void Room::setParts(int s, int np, const float* places, const float* lobes) {
   }
   pring_.insert(pring_.begin() + long(size_t(at) * kSpan), size_t(np) * kSpan, 0.0f);
   pquiet_.insert(pquiet_.begin() + at, np, 1 << 30);
+  if (pNorm_.size() < size_t(partFrom_.back())) pNorm_.resize(size_t(partFrom_.back()), 1.0f);
+  pNorm_.insert(pNorm_.begin() + at, norm.begin(), norm.end());
+  if (!pRev_.empty()) {
+    pRev_.insert(pRev_.begin() + at, np, 1.0f);
+    pRevRef_.insert(pRevRef_.begin() + at, np, 0.0f);
+    pRevG_.insert(pRevG_.begin() + at, np, 1.0f);
+  }
   for (int q = s + 1; q <= ns; ++q) partFrom_[q] += np;
+  partRev(s, lobes, true);
 }
 
 void Room::moveParts(int s, const float* places, const float* lobes) {
@@ -394,10 +505,16 @@ void Room::moveParts(int s, const float* places, const float* lobes) {
   std::vector<int> dl;
   std::vector<float> gn;
   partPaths(s, np, places, lobes, dl, gn);
+  if (!gn.empty() && !pNorm_.empty()) {
+    const size_t nt = gn.size() / size_t(np);
+    for (int j = 0; j < np; ++j)
+      for (size_t t = 0; t < nt; ++t) gn[size_t(j) * nt + t] *= pNorm_[size_t(partFrom_[s] + j)];
+  }
   const size_t tapAt = partTapAt(s);
   std::copy(dl.begin(), dl.end(), pDelayNext_.begin() + long(tapAt));
   std::copy(gn.begin(), gn.end(), pGainNext_.begin() + long(tapAt));
   pMove_[s] = 1;
+  partRev(s, lobes, false);
 }
 
 std::string Room::lateral(int s) const {
@@ -424,6 +541,7 @@ std::string Room::lateral(int s) const {
 // longer than its rings and diffusers remember costs nothing but its own ear.
 void Room::process(const float* const* src, int n, float* const* atSource, float* left, float* right,
                    const float* listenGain) {
+  if (gate_.on && gateBuf_.size() < size_t(n)) gateBuf_.resize(size_t(n), 1.0f);
   const int step = std::min(kBlock, std::min(diffLen_[0], std::min(diffLen_[1], diffLen_[2])));
   // (parts moved since the last call: from where they were to where they are now, across this one)
   for (size_t s = 0; s < pMove_.size(); ++s) {
@@ -551,6 +669,13 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     if (!heard(s)) continue;
     float* in = &din_[size_t(s) * kBlock];
     for (int i = 0; i < n; ++i) in[i] = inGain_ * src[s][o + i];
+    if (!pRev_.empty() && part_)  // (a beamed part's highs: more or less of them into the field, as aimed)
+      for (int j = partFrom_[s]; j < partFrom_[s + 1]; ++j) {
+        const float e = inGain_ * (pRev_[size_t(j)] - 1) * pRevG_[size_t(j)];
+        if (e == 0) continue;
+        const float* pr = &pring_[size_t(j) * kSpan];
+        for (int i = 0; i < n; ++i) in[i] += e * pr[(rpos_ + i) & (kRing - 1)];
+      }
     for (int j = 0; j < kDiff; ++j) {
       float* buf = &diff_[(size_t(s) * kDiff + j) * kDiffRing];
       for (int i = 0; i < n;) {
@@ -621,6 +746,13 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       const float th = std::max(1e-9f, 0.1f * compPeak_);
       const float cg = compEnv_ > th ? fastPow(compEnv_ / th, 1.0f / 8 - 1) : 1.0f;
       g *= 3 * cg;
+    }
+    if (gate_.on) {
+      float in = 0;
+      for (int s = 0; s < ns; ++s) in += src[s][o + i];
+      const float gg = gate_.step(in);
+      if (gate_.close) gateBuf_[size_t(o + i)] = gg;
+      else { amb[0] *= gg; amb[1] *= gg; }
     }
     left[o + i] += g * amb[0];
     right[o + i] += g * amb[1];
@@ -731,6 +863,8 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
         addRun2(e[0], e[1], ring, at, n, gl * t.gl, gl * t.gr);
       }
     }
+  if (gate_.on && gate_.close)
+    for (int i = 0; i < n; ++i) { e[0][i] *= gateBuf_[size_t(o + i)]; e[1][i] *= gateBuf_[size_t(o + i)]; }
   for (int i = 0; i < n; ++i) {
     left[o + i] += lg * e[0][i];
     right[o + i] += lg * e[1][i];

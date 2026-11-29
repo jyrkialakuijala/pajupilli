@@ -818,6 +818,25 @@ All values **[calc]**.
     2001; Rath & Rocchesso, Sounding Objects; Avanzini, Serafin & Rocchesso on friction) **[memory]**.
 - **Brushes on the ride and hi-hat:** the same tap and sweep exciters on the plate's modes.
 
+### 5.6a The swirl's colour: higher (2026-11-29, the owner: "woosh snare could have perhaps higher tune")
+
+- **Sources.** No measurement of a brush sweep was found. Web tuning advice disagrees on the drum: 14" batter
+  from E3–A3 to A–C; bop "cranked", brush players often medium or loose. So the drum's own notes (Eb over Ab,
+  the bop kit's, `planKit`) stay. The owner's pasted guide puts the sweep's main energy at 2–6 kHz, a body at
+  300–800 Hz, air at 7–12 kHz **[pasted, not checked]**.
+- **Recordings** (eight 40 s excerpts of jazz records, Demucs drum stems, the bed between the strokes; not checked by ear
+  to be swirls; the low end bleeds from the bass and is not used). 6–12 kHz is 0–2.4 dB under 2–6 kHz in six, 4.9 over
+  in one, 6.8 under in one. 2–6 kHz over 0.8–2 kHz is mixed: clearly over in four (3–12 dB), about equal in one,
+  1–3 dB under in three. Ours was 10.5 dB under and 3.8 dB under (the same reading); now 4.2 and 0.4 under. GM SoundFonts' swirls are 0.2–0.6 s one-shots: no reference.
+- **Ours was dark.** The left hand alone, level-matched against the new: 0.3–0.8 kHz −2.7 dB of the total,
+  0.8–2 kHz −5.8, 2–6 kHz −7.8, 6–12 kHz −18.9.
+- **Cause.** The wires' contact resonance sat at 3.2 kHz (2e4 N/m, 0.05 g a group) and the grain at 0.18 mm.
+  Cutting the membrane's share alone (PJ_SNARE_SWOOSH_HEAD_DB) mostly lowered the whole swirl: the head's modes to 4.5 kHz
+  carry much of the hiss.
+- **Built.** While a brush lies and is drawn (`Brush::setRestGrain`): contact x 2 (PJ_SNARE_SWOOSH_STIFF), the grain 0.10 mm
+  (PJ_SNARE_SWOOSH_GRAIN), the membrane's share −2 → −6 dB (its loudness kept within 0.3 dB). Taps and slaps
+  are as before. Now −5.2 / −6.2 / −4.6 / −10.4, centroid 1.3 → 2.7 kHz.
+
 ### 5.7 The brush swirled on a cymbal (2026-11-17; built: `src/cymbal.cc` key 84, `src/drumkit.cc` `planCymbalSwirls`)
 
 - **What it is.** The drummer lays a brush (or, more rarely, a stick's tip or shoulder) on the ride or a

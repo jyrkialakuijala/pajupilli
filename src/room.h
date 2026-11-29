@@ -35,6 +35,8 @@
 #include <string>
 #include <vector>
 
+#include "snaregate.h"
+
 namespace pajupilli {
 
 struct RoomSpec {
@@ -47,6 +49,11 @@ struct RoomSpec {
   // held up, not decaying), passes through a gate keyed by the dry sound:
   // each hit opens it for `gate` seconds (s; 0: none), then it shuts fast.
   double gate = 0;
+  // The players this many metres further back from the microphones than the stage's line (as far
+  // as the stage's depth allows), the mix's loudness kept: less direct sound against the room.
+  // And the grand's room microphones (ambienceArray) hear them too.
+  double back = 0;
+  bool ambience = false;
 };
 // "dry" (no room), "studio", "hall" (default), "concert" (a symphony hall), "church"; nullptr if unknown.
 const RoomSpec* findRoom(const std::string& name);
@@ -81,7 +88,9 @@ class Room {
   // reflection off the left wall comes a little sooner than the treble's), instead of the
   // source's own sound; the network and the other players still hear the source's whole sound.
   // lobes (4 each, or null): each part's direction and strength a: a path leaving at angle theta
-  // to it carries the part x (1 + a cos theta).
+  // to it carries the part x (1 + a cos theta); a below 0, a beam of order n = -a (a bell's
+  // highs): x ((1 + cos theta) / 2)^n, and its share in the reverberant field as it points:
+  // what goes into the hall ahead the audience takes, what goes into the stage stays (partRev).
   void setParts(int s, int np, const float* places, const float* lobes = nullptr);
   // Source s's parts (setParts) moved to new places, their lobes turned (a shakuhachi aimed by
   // its player): every path takes its new length and gain over the next process(), the gain
@@ -109,8 +118,14 @@ class Room {
   // PJ_ROOM_AMB_EARLY_DB more on its direct sound and reflections (a channel's: the mics' weighted
   // mean). False: the room is too small for them (the far distance
   // straight out, the near one to each side): nothing changes.
-  bool ambienceArray(int count, double near, double far);
+  bool ambienceArray(int count, double near, double far, bool say = true);
   int ambienceMics() const { return ambMics_; }
+  // A drum gated (src/snaregate.h), keyed by the sources' dry sound in a band: what the room gives
+  // back at the microphones (the reverberant field), or the close sound (the direct and the
+  // reflections) alone. closeGains(): the close gate's gain over the last process() (null: none),
+  // for what the caller adds of the drum itself.
+  void setGate(const DrumGate& g);
+  const float* closeGains() const { return gate_.on && gate_.close ? gateBuf_.data() : nullptr; }
   // Source s's first reflections off the side walls: when, and how much louder
   // in the right channel than the left.
   std::string lateral(int s) const;
@@ -150,6 +165,16 @@ class Room {
   std::vector<float> dGain_;
   // The gate (RoomSpec::gate): the input's envelope, its recent peak, the hold left, the gain.
   float gateFast_ = 0, gateSlow_ = 0, gatePeak_ = 0, gateHold_ = 0, gateGain_ = 0;
+  // (setGate: its key's band-pass and envelopes, the hold left, the gain)
+  struct Gate {
+    bool on = false, close = false;
+    float b0 = 0, a1 = 0, a2 = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    float fast = 0, slow = 0, peak = 0, stroke = 0, gain = 1, open = 1, shut = 1, thresh = 0.1f, stay = 0.06f, drop = 0;
+    float kFast = 0, kSlow = 0, kPeak = 0, kOpen = 0, kShut = 0;
+    int hold = 0, left = 0;
+    float step(float in);
+  } gate_;
+  std::vector<float> gateBuf_;  // (the close gate's gain, sample by sample)
   float compEnv_ = 0, compPeak_ = 0;  // the ambience's compressor: its level, its recent peak
   struct Tap {
     int src, mic, delay;
@@ -176,6 +201,9 @@ class Room {
   std::vector<float> pGainFrom_, pGainNext_;
   std::vector<char> pMove_;
   int rampN_ = 1;
+  // (a beamed part's share in the reverberant field, and its first pose's: partRev)
+  std::vector<float> pRev_, pRevRef_, pRevG_, pNorm_;  // (pNorm_: [part] its early paths' gain, setParts)
+  void partRev(int s, const float* lobes, bool first);
   void partPaths(int s, int np, const float* places, const float* lobes, std::vector<int>& dl, std::vector<float>& gn) const;
   size_t partTapAt(int s) const;
   std::vector<char> hasDip_;    // [source]
@@ -187,7 +215,8 @@ class Room {
   std::vector<int> ambFrom_;    // [source] its first entry in amb_ (and one past the last source's)
   int ambMics_ = 0;
   alignas(64) float ambDir_[2 * kLines] = {};  // the array's reverberant field, left and right (its level in it)
-  double wid_ = 0, len_m_ = 0, hei_ = 0, ys_ = 0, alpha_ = 0;  // (the shoebox, the stage's depth, the walls' absorption)
+  double wid_ = 0, len_m_ = 0, hei_ = 0, ys_ = 0, alpha_ = 0, yb_ = 0;
+  int lead_ = 0;  // (yb_: the players' own depth, ys_ the stage's; the shoebox, the stage's depth, the walls' absorption)
 };
 
 }  // namespace pajupilli

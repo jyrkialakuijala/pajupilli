@@ -28,6 +28,8 @@
 
 #include <cstdint>
 
+#include "rng.h"
+
 namespace pajupilli {
 
 class Singer {
@@ -111,8 +113,8 @@ class Singer {
   int cBound_ = -1;                              // the boundary its jet leaves through (-1: none)
   double cFric_ = 0, fLp_ = 0, fHp_ = 0;         // its noise's drive this block; its band
   bool shaped_ = false;
-  uint32_t rng_ = 1;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; }
+  Rng rng_;
+  double urand() { return rng_.sym(); }  // -1 .. 1
   void shape(double vowel, double len);  // the target areas
   void coefs();                          // per block: the line's coefficients from the areas
 };

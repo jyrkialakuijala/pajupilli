@@ -16,6 +16,8 @@
 #include <cmath>
 #include <vector>
 
+#include "rng.h"
+
 namespace pajupilli {
 
 class DronePipe {
@@ -36,7 +38,7 @@ class DronePipe {
     lp_ = 0;
     on_ = true;
     level_ = 0;
-    rng_ = seed * 2654435761u + 7u;
+    rng_.reseed(seed);
   }
   void stop() { on_ = false; }
   bool sounding() const { return on_ || level_ > 1e-4f; }
@@ -57,8 +59,7 @@ class DronePipe {
     const float refl = -0.96f * lp_;
     // The reed: its reflection from the pressure across it (the bag minus
     // the bore's), clipped as the tongue closes onto the tube.
-    rng_ = rng_ * 1664525u + 1013904223u;
-    const float noise = 0.004f * ((rng_ >> 8) * (2.0f / 16777216.0f) - 1);
+    const float noise = 0.004f * rng_.uniform();
     const float pm = bag * level_ * (1 + noise);
     const float dp = refl - pm;
     const float r = std::clamp(0.7f - 0.3f * dp, -1.0f, 1.0f);
@@ -74,7 +75,7 @@ class DronePipe {
   int n_ = 0, w_ = 0;
   float frac_ = 0, lp_ = 0, lpA_ = 0.5f, level_ = 0;
   bool on_ = false;
-  unsigned rng_ = 1;
+  Rng rng_;
 };
 
 }  // namespace pajupilli

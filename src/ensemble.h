@@ -69,6 +69,7 @@
 #include <vector>
 
 #include "calibrate.h"
+#include "rng.h"
 #include "room.h"
 #include "voice.h"
 
@@ -140,10 +141,12 @@ class Ensemble {
   double keyCents(int key) const;  // where it has key now (c; 0: not tuned by ear)
   double keyShare(int key) const;  // ... how much of its pull is other winds' (SoundingSet::drift)
   void setHold(bool h) {
+    if (strings_) { sectPedal(h ? 127 : 0); return; }
     for (Slot& s : f_) s.v->player().setHold(h);
     for (Section& k : kids_) k.ens->setHold(h);
   }
   void sustainPedal(int cc) {
+    if (strings_) { sectPedal(cc); return; }
     for (Slot& s : f_) s.v->player().sustainPedal(cc);
     for (Section& k : kids_) k.ens->sustainPedal(cc);
   }
@@ -254,6 +257,22 @@ class Ensemble {
   void sectAssign();
   void sectOn(int key, int velocity);
   void sectOff(int key);
+  // The sustain pedal for a string section (the author, 2026-11-28: "strings should take into account the sustain
+  // pedal for -reinstrument grand-piano=strings"): a key let go with the pedal down is played on. The section deals
+  // its keys among the players itself, so the pedal is kept here, not in each bow.
+  // By the pedal's depth, always (the author: "why bother not including half pedaling always, it is a value between
+  // 0..127"): a piano's half pedal lets the dampers brush the strings and the notes die sooner, so a key is played
+  // on for a time that grows with the depth, 0.15 s x e^(4.6 x depth) (a quarter down 0.5 s, half 1.5 s, three
+  // quarters 4.7 s), until the pedal comes up from 0.9 of the way down on, and not at all under a tenth. The pedal
+  // moved while keys are held by it: their times follow.
+  // A piano's pedalled notes die away and a bow's do not, so of the keys held by the pedal alone only the last
+  // PJ_STRINGS_PEDAL_KEYS (6) are kept, the oldest let go. PJ_STRINGS_PEDAL=0: the pedal ignored, as it was.
+  void sectPedal(int cc);
+  void sectLetGo(int key);
+  void sectPedalStep(int n);
+  double sectDepth_ = 0, sectClock_ = 0;
+  struct LateKey { int key; double up; };
+  std::vector<LateKey> sectLate_;  // the keys up under the pedal, oldest first
   void sectRender(float* left, float* right, int n);
   bool strings_ = false, slow_ = false, tremolo_ = false, pizzOnly_ = false;
   std::vector<SectPlayer> sp_;
@@ -351,7 +370,7 @@ class Ensemble {
   bool spectral_ = false;  // (the brass section: the pairs pulled by their partials, as the organ's keys)
   double jiScale_ = 1;     // (the pajupilli intonation's share: the brass section's players lean to equal temperament)
   int sheld_[128] = {};  // the held keys' velocities (0: up)
-  unsigned srng_ = 2026;
+  Rng srng_{2026};
   std::vector<Section> kids_;
   std::vector<std::unique_ptr<Calibration>> kidCals_;
   std::vector<Hit> hits_;

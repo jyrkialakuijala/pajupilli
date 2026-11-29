@@ -3,8 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstdio>
 #include <cstring>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
 
+#include "kittune.h"
 #include "knob.h"
 #include "vmath.h"
 
@@ -50,6 +56,72 @@ const KickKind& kickKind(const char* name) {
 }
 }  // namespace
 
+namespace {
+// The note of the heads' in-phase pair (both moving together, carrying the air): struck at the
+// middle, listened to for half a second, the strongest frequency near the target.
+double kickPairNote(const KickSpec& s, double target) {
+  const double fs = 48000;
+  HeadSpec bs = s.batter, rs = s.reso;
+  bs.top = rs.top = 400;  // (the low modes are what matter here: quick)
+  Membrane b(fs, bs), r(fs, rs);
+  DrumAir air = s.air;
+  std::vector<float> phi(b.modes());
+  b.shape(0, 0, phi.data());
+  b.push(phi.data(), -1.0f);
+  const int n = int(0.5 * fs);
+  std::vector<float> y(n);
+  for (int i = 0; i < n; ++i) {
+    air.couple(b, r, 1 / fs);
+    b.step();
+    r.step();
+    double sum = 0;
+    const float *qb = b.q(), *vb = b.volume(), *qr = r.q(), *vr = r.volume();
+    for (int k = 0; k < b.modes(); ++k) sum += double(vb[k]) * qb[k];
+    for (int k = 0; k < r.modes(); ++k) sum += double(vr[k]) * qr[k];
+    y[i] = float(sum);
+  }
+  auto power = [&](double f) {  // Goertzel, Hann-windowed
+    const double w = 2 * kPi * f / fs, c = 2 * std::cos(w);
+    double s1 = 0, s2 = 0;
+    for (int i = 0; i < n; ++i) {
+      const double s0 = y[i] * (0.5 - 0.5 * std::cos(2 * kPi * i / (n - 1))) + c * s1 - s2;
+      s2 = s1;
+      s1 = s0;
+    }
+    return s1 * s1 + s2 * s2 - c * s1 * s2;
+  };
+  double best = target, bp = -1;
+  for (double f = 0.55 * target; f < 1.45 * target; f += 0.25) {
+    const double p = power(f);
+    if (p > bp) { bp = p; best = f; }
+  }
+  return best;
+}
+// The factor on both heads' tension that puts the pair's note at f (two passes; remembered).
+double tensionForNote(const KickSpec& s, double f) {
+  static std::mutex mu;
+  static std::map<std::string, double> memo;
+  char key[160];
+  std::snprintf(key, sizeof key, "%.4f %.3f %.3f %.4f %.2f", s.batter.radius, s.batter.tension, s.reso.tension, s.depth, f);
+  {
+    std::lock_guard<std::mutex> lk(mu);
+    auto it = memo.find(key);
+    if (it != memo.end()) return it->second;
+  }
+  double k = 1;
+  for (int pass = 0; pass < 3; ++pass) {
+    KickSpec t = s;
+    t.batter.tension *= k;
+    t.reso.tension *= k;
+    const double got = kickPairNote(t, f);
+    k *= (f / got) * (f / got);
+  }
+  std::lock_guard<std::mutex> lk(mu);
+  memo[key] = k;
+  return k;
+}
+}  // namespace
+
 KickSpec kickSpec(const char* name) {
   const KickKind& k = kickKind(name);
   KickSpec s;
@@ -86,6 +158,21 @@ KickSpec kickSpec(const char* name) {
   s.micZ = k.micZ * knob("PJ_KICK_MICZ", 1.0);
   s.click = k.click * knob("PJ_KICK_CLICK", 1);
   s.gain = knob("PJ_KICK_GAIN", 1);
+  // The kit tuned for the piece (src/kittune.h): this drum's note, both heads' tension scaled
+  // together until the heads' in-phase pair is there (as the toms', src/tom.cc tuned); and the
+  // towel against the batter, its damping x kickDamp.
+  const KitTuning& kt = kitTuning();
+  if (kt.set && kt.kick && std::strcmp(kt.kick, name) == 0) {
+    if (kt.kickHz > 0) {
+      const double k = tensionForNote(s, kt.kickHz);
+      s.batter.tension *= k;
+      s.reso.tension *= k;
+    }
+    s.batter.zeta01 *= kt.kickDamp;
+    s.batter.zeta0 *= kt.kickDamp;
+    s.batter.zeta *= kt.kickDamp;
+    s.reso.zeta01 *= std::sqrt(kt.kickDamp);  // (the air couples the towel's loss into the other head's mode too)
+  }
   return s;
 }
 

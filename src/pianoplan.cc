@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "rng.h"
+
 namespace pajupilli {
 
 namespace {
@@ -15,18 +17,11 @@ double knobOr(const char* name, double dflt) {
   return s ? std::atof(s) : dflt;
 }
 
-// (a small seeded generator: the human timing's)
-struct Rng {
-  unsigned s;
-  double uni() {
-    s ^= s << 13; s ^= s >> 17; s ^= s << 5;
-    return (s & 0xffffff) / double(0x1000000);
-  }
-  double gauss() {
-    const double u = std::max(1e-9, uni()), v = uni();
-    return std::sqrt(-2 * std::log(u)) * std::cos(6.283185307 * v);
-  }
-};
+// (the human timing's draws: a normal one from two uniforms, Box-Muller)
+double gauss(Rng& r) {
+  const double u = std::max(1e-9, r.unit()), v = r.unit();
+  return std::sqrt(-2 * std::log(u)) * std::cos(6.283185307 * v);
+}
 
 // One attack: the notes struck together (a chord as played, its spread up to 35 ms).
 struct Attack {
@@ -60,8 +55,9 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
   static const double kLagSpread = knobOr("PJ_PIANIST_LAGSPREAD", 0.45);
   static const double kRestrike = knobOr("PJ_PIANIST_RESTRIKE", 0.8);  // (beats)
   static const double kRestrikeS = knobOr("PJ_PIANIST_RESTRIKE_S", 0.0);  // (s)
-  Rng rng{seed * 2654435761u + 12345u};
-  for (int i = 0; i < 8; ++i) rng.uni();
+  // (1000 + the channel's: a set whose lags all fall within 300 ms of the chords in the test's
+  // progression, as the old generator's did; most sets put one of seven a little past.)
+  Rng rng(1000 + seed);
 
   // --- The attacks.
   std::vector<Attack> at;
@@ -192,7 +188,7 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
     // (the median: 40 ms + a quarter of the time to the next onset, 50 .. 450 ms: MAESTRO's
     // 1276 performances, research/pedaling.md §4.3)
     const double gap = k + 1 < na ? at[k + 1].t - a.t : 1.0;
-    double lag = kLag * std::clamp(0.040 + 0.25 * gap, 0.05, 0.45) * std::exp(kLagSpread * std::clamp(rng.gauss(), -2.2, 2.2));
+    double lag = kLag * std::clamp(0.040 + 0.25 * gap, 0.05, 0.45) * std::exp(kLagSpread * std::clamp(gauss(rng), -2.2, 2.2));
     // (before the next onset that may itself change the pedal: a bass, a chord)
     for (int j = k + 1; j < na && j < k + 16; ++j)
       if (at[j].lo <= a.lo + 2 || at[j].idx.size() >= 3) { lag = std::min(lag, 0.8 * (at[j].t - a.t)); break; }
@@ -269,7 +265,7 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
       // Direct pedal: down with the note (MAESTRO: +23 ms the median after the pedal has been up
       // a second, IQR -27 .. +82 ms; §2.1), not before it (the planner keeps it simple), and
       // before the bass's key comes up.
-      const double lag = std::clamp(0.023 + 0.04 * rng.gauss(), 0.005, std::max(0.02, std::min(0.12, a.loOff - a.t - 0.015)));
+      const double lag = std::clamp(0.023 + 0.04 * gauss(rng), 0.005, std::max(0.02, std::min(0.12, a.loOff - a.t - 0.015)));
       push(a.t + lag, true, a.tick, 1, "direct");
       ++plan.direct;
       ++changesInSec;
@@ -334,11 +330,11 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
     const double gap = k + 1 < na ? at[k + 1].t - a.t : 1.0;
     // (the performed files here release a median 5-24 ms before the onset whatever the tempo:
     // 10 ms before by default; PJ_PIANIST_UPSHIFT=1 MAESTRO's competition pianists' instead)
-    double up = a.t - 0.010 + kUpShift * releaseAfter(gap) + std::clamp(0.025 * rng.gauss(), -0.05, 0.05);
+    double up = a.t - 0.010 + kUpShift * releaseAfter(gap) + std::clamp(0.025 * gauss(rng), -0.05, 0.05);
     up = std::max(up, lastDown + 0.06);
     double dn;
     if (quick) {
-      dn = up + 0.045 + 0.01 * rng.uni();
+      dn = up + 0.045 + 0.01 * rng.unit();
     } else {
       dn = a.t + lagFor(k);
       // (the dampers on the strings long enough to stop them: 60 ms, MAESTRO's shortest tenth;

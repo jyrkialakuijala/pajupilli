@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -51,7 +52,7 @@ class PercExtrasModel : public Tube {
     float noise = 0, noiseTau = 1;                   // an air burst: level, decay (samples)
     double ph = 0;                                   // synth phase (cycles)
     float fr[3] = {}, fi[3] = {};                    // the scratch's formant states
-    uint32_t rng = 1;
+    Rng rng{1};  // (its own noise)
   };
 
  private:
@@ -60,7 +61,7 @@ class PercExtrasModel : public Tube {
   void addMode(Event& e, double hz, double t60, double w, double inP = 1, double inN = 0);
   float step(Event& e);
   std::vector<Event> ev_;
-  uint32_t rng_ = 99991u;
+  Rng rng_{99991u};
   float last_ = 0;
   double dt_;
 };

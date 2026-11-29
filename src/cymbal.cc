@@ -492,8 +492,8 @@ CymbalModel::CymbalModel(const Instrument& inst)
   if (knob("PJ_CYM_PARTS", 1) == 0) return;
   cym_.keepGroups(true);
   const double R = cym_.plate().radius();
-  uint32_t h = 977u + 131u * uint32_t(which_);
-  auto rnd = [&h]() { h = h * 1664525u + 1013904223u; return (h >> 8) / 16777216.0 * 2 - 1; };
+  Rng h((uint64_t(977) << 32) | uint32_t(which_));
+  auto rnd = [&h]() { return h.sym(); };
   for (int j = 0; j < Cymbal::kGroups; ++j) {
     // (round the plate, 0.6 of its radius out, the plate about level)
     const double a = 2 * M_PI * j / Cymbal::kGroups;
@@ -570,9 +570,8 @@ float CymbalModel::sample() {
         const double c = rr > 0 ? (bx * std::cos(a) + by * std::sin(a)) / rr : 0;
         w[j] = 1 - d + d * std::exp(kBeam * (c - 1));
         if (kRock > 0) {
-          uint32_t hs = 2654435761u * uint32_t(j + 1 + 17 * which_);
-          hs ^= hs >> 15;
-          const double ua = (hs & 1023) / 1023.0, ub = ((hs >> 10) & 1023) / 1023.0, uc = ((hs >> 20) & 1023) / 1023.0;
+          Rng hs((uint64_t(uint32_t(which_)) << 8) | uint64_t(j));  // (the group's own, fixed)
+          const double ua = hs.unit(), ub = hs.unit(), uc = hs.unit();
           const double dir = 2 * M_PI * ua, k = kLobe * (0.7 + 0.6 * ub);
           w[j] *= 1 + kRock * std::sin(k * (std::cos(dir) * tx + std::sin(dir) * ty) + 2 * M_PI * uc);
         }
@@ -602,8 +601,7 @@ CymbalPlayer::CymbalPlayer(CymbalModel& m) : Performer(m), m_(m) {
 }
 
 double CymbalPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
+  return rng_.unit();
 }
 
 double CymbalPlayer::stickSpeed(int velocity, double dynamics) {

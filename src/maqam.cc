@@ -1,0 +1,251 @@
+#include "maqam.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace pajupilli {
+
+KeyTuning& keyTuning() {
+  static KeyTuning k;
+  return k;
+}
+
+namespace {
+
+std::string gAsk;  // (-maqam; empty: PJ_DIRECTOR_MAQAM, else auto)
+
+// The maqamat, cents above the tonic for the twelve keys from it. The frame is the one Arabic
+// players tune by, pure fifths and fourths (702, 498; the notes between Pythagorean); the maqam's own
+// degrees on it, between keys:
+//   - hijaz: the augmented second is narrower than the keyboard's 300 c: the second degree raised,
+//     the third lowered (Arel's theory has them at 113 and 385; Arab players lean further: 120, 380,
+//     to the ear). Its second tetrachord, if it is another hijaz (hijazkar), likewise on the fifth.
+//   - rast: the third and seventh neutral; bayati: the second neutral (a little under the middle);
+//   - saba: bayati's second, and the low fourth, under a pure major third: a hijaz on the third degree;
+//   - nikriz: a hijaz on the second degree;
+//   - kurd, nahawand: no neutral degrees: the frame itself (nahawand's leading tone and sixth a hijaz
+//     on the fifth).
+// The keys outside a maqam (its neighbours' degrees, a passing modulation) are the frame's.
+struct Maqam { const char* name; double c[12]; };
+const Maqam kMaqamat[] = {
+    {"hijaz", {0, 120, 204, 294, 380, 498, 612, 702, 792, 906, 996, 1110}},
+    {"hijazkar", {0, 120, 204, 294, 380, 498, 612, 702, 822, 906, 996, 1082}},
+    {"nikriz", {0, 90, 204, 324, 408, 498, 584, 702, 792, 906, 996, 1110}},
+    {"saba", {0, 148, 148, 294, 405, 498, 612, 702, 792, 906, 996, 1110}},
+    {"bayati", {0, 148, 204, 294, 408, 498, 612, 702, 792, 906, 996, 1110}},
+    {"rast", {0, 90, 204, 294, 355, 498, 612, 702, 792, 906, 996, 1057}},
+    {"kurd", {0, 90, 204, 294, 408, 498, 612, 702, 792, 906, 996, 1110}},
+    {"nahawand", {0, 90, 204, 294, 408, 498, 612, 702, 815, 906, 996, 1085}},
+};
+const Maqam* byName(const std::string& n) {
+  for (const Maqam& m : kMaqamat)
+    if (n == m.name) return &m;
+  return nullptr;
+}
+
+// Words in a title or a file's name: each a whole word or (with a *) its beginning. The first group
+// names the music; the second (from "oriental") only its colour, and counts less.
+const char* const kWords[] = {"arab", "arabs", "arabia*", "arabic*", "arabique", "egypt*", "maqam*", "makam", "darbuka*", "darabuka*", "doumbek*", "dumbek*", "habibi*", "habeebi*",
+                              "qanun", "kanun", "riqq", "cairo", "bedouin*", "bellydanc*", "hijaz", "hicaz", "bayati", "nahawand",
+                              "kulthum", "kalthoum", "fairuz", "feiruz", "diab", "raks", "raqs", "misirlou", "miserlou", "oud"};
+const char* const kWeakWords[] = {"oriental", "baghdad", "turkish", "persian", "iran*", "lebanon", "lebanese", "syria*", "morocc*",
+                                  "sahara", "pharaoh*", "sheikh", "desert", "bazaar", "kasbah", "casbah", "scarab*"};
+std::string wordIn(const std::string& text, int* weight) {
+  *weight = 0;
+  std::vector<std::string> w(1);
+  char last = 0;
+  for (char ch : text) {
+    const unsigned char u = (unsigned char)ch;
+    if (std::isalpha(u)) {
+      if (std::isupper(u) && std::islower((unsigned char)last) && !w.back().empty()) w.emplace_back();
+      w.back() += char(std::tolower(u));
+    } else if (!w.back().empty()) {
+      w.emplace_back();
+    }
+    last = ch;
+  }
+  auto match = [](const std::string& x, const char* k) {
+    const size_t n = std::strlen(k);
+    return k[n - 1] == '*' ? x.compare(0, n - 1, k, n - 1) == 0 : x == k;
+  };
+  for (const std::string& x : w)
+    for (const char* k : kWords)
+      if (match(x, k)) { *weight = 3; return x; }
+  for (const std::string& x : w)
+    for (const char* k : kWeakWords)
+      if (match(x, k)) { *weight = 2; return x; }
+  return "";
+}
+
+const char* kName[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+
+void set(MaqamReading& r, const Maqam& m, int tonic) {
+  r.maqam = m.name;
+  r.tonic = tonic;
+  r.tuning.on = true;
+  for (int i = 0; i < 12; ++i) r.tuning.cents[(tonic + i) % 12] = m.c[i] - 100 * i;
+}
+
+}  // namespace
+
+bool setMaqam(const std::string& s) {
+  const std::string n = s.substr(0, s.find(':'));
+  if (n != "auto" && n != "off" && !byName(n)) return false;
+  gAsk = s;
+  return true;
+}
+
+MaqamReading readMaqam(const MaqamInput& in) {
+  MaqamReading r;
+  const char* env = std::getenv("PJ_DIRECTOR_MAQAM");
+  const std::string ask = !gAsk.empty() ? gAsk : env && *env ? env : "auto";
+  const size_t colon = ask.find(':');
+  const std::string askName = ask.substr(0, colon);
+  const int askTonic = colon == std::string::npos ? -1 : ((std::atoi(ask.c_str() + colon + 1) % 12) + 12) % 12;
+
+  // Each pitch class by how long it sounds (a note at most a bar), all and in the bass; the notes the
+  // file itself bends by about a quarter tone.
+  double h[12] = {}, b[12] = {}, total = 0, bassTotal = 0;
+  int own = 0, exotic = 0, rock = 0;
+  for (const MaqamInput::Note& n : in.notes) {
+    const double len = std::min(double(n.tickOff - n.tick) / std::max(1, in.div), 4.0);
+    h[n.key % 12] += len;
+    total += len;
+    if (n.key < 52) { b[n.key % 12] += len; bassTotal += len; }
+    // (40 to 65 c on the wheel's usual two semitones)
+    own += std::abs(n.bend) >= 1600 && std::abs(n.bend) <= 2700;
+    rock += n.program == 29 || n.program == 30;
+    switch (n.program + 1) {  // sitar, banjo, shamisen, koto, bagpipe, fiddle, shanai, dulcimer, shakuhachi, pan flute
+      case 105: case 106: case 107: case 108: case 110: case 111: case 112: case 16: case 76: case 78: ++exotic; break;
+      default: break;
+    }
+  }
+  const Maqam* asked = askName != "auto" && askName != "off" ? byName(askName) : nullptr;
+  if (total <= 0 || (in.notes.size() < 16 && !asked)) return r;
+  for (int i = 0; i < 12; ++i) { h[i] /= total; b[i] = bassTotal > 0.02 * total ? b[i] / bassTotal : h[i]; }
+  const bool ownTones = own >= 12 && own >= 0.01 * double(in.notes.size());
+  const bool rockBand = rock >= 0.03 * double(in.notes.size());  // (the overdriven guitars)
+  const bool exoticBand = exotic >= 0.1 * double(in.notes.size());
+  int hand = 0;  // (bongos, congas, tambourine, clap, GM2's shaker and bells, castanets, surdos: what a darbuka, a riqq are typed on)
+  for (const auto& [t, k] : in.drums)
+    hand += k == 39 || k == 54 || (k >= 60 && k <= 64) || (k >= 82 && k <= 87);
+  const bool handDrums = in.drums.size() >= 32 && hand >= 0.4 * double(in.drums.size());
+  int wordPoints = 0;
+  const std::string word = wordIn(in.text, &wordPoints);
+
+  // The tonic: the note the bass rests on and the tune keeps to (a drone, a pedal).
+  int tonic = 0;
+  double best = -1;
+  for (int t = 0; t < 12; ++t) {
+    const double s = b[t] + 0.7 * h[t] + 0.15 * h[(t + 7) % 12];
+    if (s > best) { best = s; tonic = t; }
+  }
+  if (askTonic >= 0) tonic = askTonic;
+  auto d = [&](int i) { return h[(tonic + i) % 12]; };
+  // How much of the music is triads on other roots than the tonic (Western harmony: a maqam has a drone).
+  double moving = 0;
+  {
+    std::vector<std::pair<long, int>> ev;  // (tick, +-(key + 1))
+    long end = 0;
+    for (const MaqamInput::Note& n : in.notes) {
+      ev.push_back({n.tick, n.key + 1});
+      ev.push_back({n.tickOff, -(n.key + 1)});
+      end = std::max(end, n.tickOff);
+    }
+    std::sort(ev.begin(), ev.end(), [](auto& x, auto& y) { return x.first != y.first ? x.first < y.first : x.second < y.second; });
+    int count[12] = {}, sounding[128] = {};
+    size_t e = 0;
+    long beats = 0, triads = 0;
+    end = std::min(end, 20000L * std::max(1, in.div));  // (a malformed file: not for ever)
+    for (long t = in.div / 4; t < end; t += std::max(1, in.div)) {
+      for (; e < ev.size() && ev[e].first <= t; ++e) {
+        int& c = count[(std::abs(ev[e].second) - 1) % 12];
+        c = std::max(0, c + (ev[e].second > 0 ? 1 : -1));
+        int& k = sounding[(std::abs(ev[e].second) - 1) & 127];
+        k = std::max(0, k + (ev[e].second > 0 ? 1 : -1));
+      }
+      int low = 0;
+      while (low < 128 && !sounding[low]) ++low;
+      ++beats;
+      for (int q = 0; q < 12; ++q)
+        if (q != tonic && low % 12 != tonic && count[q] && count[(q + 7) % 12] && (count[(q + 3) % 12] || count[(q + 4) % 12])) { ++triads; break; }
+    }
+    moving = beats ? double(triads) / double(beats) : 0;
+  }
+  const double drone = b[tonic];
+  const double color = d(1) + d(2) + d(3) + d(4);
+  // An augmented second over the tonic, 1 and 4 with hardly 2 and 3 (hijaz); over the second degree, 3
+  // and 6 without 4 and 5 (nikriz); the low fourth, 3 and 4 side by side without the fourth (saba).
+  const bool hijaz = color > 0.02 && d(1) >= 0.2 * color && d(4) >= 0.2 * color && d(1) + d(4) >= 0.5 * color && d(1) >= d(3);
+  const bool clear = hijaz && d(1) + d(4) >= 0.75 * color;
+  const bool nikriz = !hijaz && d(3) >= 0.04 && d(6) >= 0.04 && d(2) >= 0.03 && d(4) <= 0.25 * d(3) && d(5) <= 0.5 * d(6);
+  const bool saba = !hijaz && !nikriz && d(3) >= 0.06 && d(4) >= 0.06 && d(1) + d(2) >= 0.05 && d(5) <= 0.3 * d(4) && d(7) <= 0.08;
+  const bool augmented = hijaz || nikriz;
+  // (malfuf is the tresillo too, half the world's; the others, whole, are the region's)
+  const bool cycle = in.iqa.n > 0 && in.iqa.score >= 0.7 && std::strcmp(in.iqa.name, "malfuf") != 0;
+  // The evidence, in points: what it is called 3 (or 2); its own quarter tones 3; the scale's augmented second
+  // 2 (a clear one; 1 mixed); a drone in the bass 1; a cycle of its rhythms 1; the hand drums 1; the instruments 1; against it: chords
+  // moving on other roots 2 (some: 1), a jazz band 2. Five of them; or four with the augmented second in
+  // it; or, called so by name (3), no rock or jazz, a cycle of its rhythms or chords
+  // that do not move under a minor third or an augmented second. The name or the quarter tones alone are not enough, nor a scale with nothing else (Spanish, klezmer,
+  // metal).
+  int score = wordPoints + (ownTones ? 3 : 0) + (clear ? 2 : hijaz || nikriz || saba ? 1 : 0) + (drone >= 0.45 ? 1 : 0) +
+              (cycle ? 1 : 0) + (handDrums ? 1 : 0) + (exoticBand ? 1 : 0) - (moving >= 0.25 ? 2 : moving >= 0.12 ? 1 : 0) - (in.jazz || rockBand ? 2 : 0);
+  r.eastern = score >= 5 || (score >= 4 && augmented) ||
+              (wordPoints >= 3 && !in.jazz && !rockBand && (cycle || (moving < 0.25 && (augmented || d(3) > d(4)))));
+  // (nothing in its name nor its drums: a scale over a drone alone is anybody's)
+  if (word.empty() && !handDrums && !cycle && !ownTones) r.eastern = false;
+  r.ownTones = r.eastern && ownTones;
+  r.tonic = tonic;
+
+  // Which maqam: the third, the second, the sixth and the seventh over the tonic. A sequence typed on a
+  // keyboard has no neutral degree: it is bayati or rast only where its typist wavered between the two
+  // keys about one (the second both ways under a minor third; the third both ways).
+  const bool minorThird = d(3) > 2 * d(4), bothThirds = d(3) >= 0.02 && d(4) >= 0.02 && std::min(d(3), d(4)) >= 0.4 * std::max(d(3), d(4));
+  const bool bothSeconds = d(1) >= 0.02 && d(2) >= 0.02 && std::min(d(1), d(2)) >= 0.4 * std::max(d(1), d(2));
+  const bool bothSevenths = d(10) >= 0.02 && d(11) >= 0.02;
+  const char* m = nullptr;
+  if (hijaz) m = d(11) >= 0.03 && d(11) > 2 * d(10) && d(8) > 2 * d(9) ? "hijazkar" : "hijaz";
+  else if (nikriz) m = "nikriz";
+  else if (saba) m = "saba";
+  else if (minorThird && bothSeconds) m = "bayati";
+  else if (score >= 5 && bothThirds && d(4) >= d(3) && d(2) > d(1) && (bothSevenths || d(10) + d(11) >= 0.02)) m = "rast";
+  else if (minorThird) m = d(1) > 2 * d(2) ? "kurd" : "nahawand";
+  const Maqam* use = m ? byName(m) : nullptr;
+  bool forced = false;
+  if (asked) { use = asked; forced = true; }
+
+  char why[500];
+  std::snprintf(why, sizeof why, "%s (%d points: %s%s%s%s%s%s%s%s%s; the bass on %s %.0f %%, triads on other roots %.0f %%)",
+                r.eastern ? "Arabic or Middle Eastern" : "not Middle Eastern", score,
+                word.empty() ? "no word" : ("\"" + word + "\" in its name").c_str(), clear ? ", an augmented second over the tonic" : hijaz ? ", an augmented second, mixed" : "",
+                nikriz ? ", an augmented second over the second degree" : saba ? ", a low fourth" : "", drone >= 0.45 ? ", a drone" : "",
+                cycle ? ", a cycle of its rhythms" : "", handDrums ? ", hand drums" : "", exoticBand ? ", its instruments" : "", ownTones ? ", its own quarter tones" : "", in.jazz ? ", jazz" : rockBand ? ", rock guitars" : "",
+                kName[tonic], 100 * drone, 100 * moving);
+  r.why = why;
+  if (forced || (r.eastern && use && !r.ownTones && moving < 0.3 && askName != "off")) {
+    set(r, *use, tonic);
+    // The degree the typist preferred is the neutral one.
+    if (r.maqam == "bayati" && d(2) > d(1)) {
+      r.tuning.cents[(tonic + 1) % 12] = -10;
+      r.tuning.cents[(tonic + 2) % 12] = -52;
+    }
+    if (r.maqam == "saba") r.tuning.cents[(tonic + (d(2) > d(1) ? 1 : 2)) % 12] = d(2) > d(1) ? -10 : 4;
+    r.why += "\n  the tuning: maqam " + r.maqam + " on " + kName[tonic] + (forced ? " (asked)" : "") + ", cents against equal temperament:";
+    for (int i = 0; i < 12; ++i) {
+      char t[32];
+      std::snprintf(t, sizeof t, " %s %+.0f", kName[(tonic + i) % 12], r.tuning.cents[(tonic + i) % 12]);
+      r.why += t;
+    }
+  } else if (r.ownTones) {
+    r.why += "\n  the tuning: the file's own (its quarter tones on the pitch wheel), over equal temperament";
+  } else if (r.eastern) {
+    r.why += askName == "off" ? "\n  the tuning: equal temperament (asked)" : "\n  the tuning: equal temperament (ajam, or no maqam made out, or chords that move)";
+  }
+  return r;
+}
+
+}  // namespace pajupilli

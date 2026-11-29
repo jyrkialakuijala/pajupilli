@@ -694,3 +694,12 @@ class with the same parts, so the bass stays as it is.
     lose about half as many dB per second (E5: 32 → 17 and 34 → 15).
 - **Not built:** the fit to the separated recordings of §11.2; fret buzz; tension modulation;
   slides, hammer-ons, bends, harmonics; the whole-file fingering (Viterbi); live controls.
+
+## The major chord's third (2026-11-29)
+
+The owner: "as a decoration the guitarist, for a major chord, might push a bit the fundamental and fifth to get the third right". A finger only
+raises, and equal temperament's major third is 14 cents sharp: root +13.7, fifth +15.6 (a ninth +17.6) on the held strings, after the
+same wait as the mended minor thirds. All by the same share, the stiffest string's (0.3 on the A, 0 on the low E); none with a root or fifth
+open; a third of it when another part has just begun the root or fifth. Not on a chord with the minor third, the sixth or the augmented fifth
+in it. Measured (single chords, the far strings' own offsets included): third over root -12 c on the nylon's Bb3 D4 F4 (was -2), -7 on F3 A3 C4
+(was +3); C3 E3 G3 (an open G) and D minor unchanged. `PJ_GUITAR_MAJOR`.

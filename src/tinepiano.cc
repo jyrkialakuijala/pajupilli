@@ -10,7 +10,9 @@
 #include <string>
 
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -97,15 +99,7 @@ double tipE(int midi) {
   return 120;                   // maple under shrink tubing
 }
 
-unsigned hashKey(unsigned a, unsigned b) {
-  unsigned h = 2166136261u ^ (a * 2654435761u) ^ (b * 40503u);
-  h ^= h >> 15, h *= 2246822519u, h ^= h >> 13, h *= 3266489917u, h ^= h >> 16;
-  return h;
-}
-double urand(unsigned& h) {  // -1 .. 1
-  h ^= h << 13, h ^= h >> 17, h ^= h << 5;
-  return (h & 0xffffff) / double(0x800000) - 1;
-}
+double urand(Rng& h) { return h.sym(); }  // -1 .. 1
 
 void setRot(double w, double sigma, double dt, double& c, double& s, double& d) {
   c = std::cos(w * dt), s = std::sin(w * dt), d = std::exp(-sigma * dt);
@@ -180,10 +174,10 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
   for (int k = 0; k < kKeys; ++k) {
     Key& K = keys_[k];
     const int midi = kLowest + k;
-    unsigned h = hashKey(unsigned(midi), 7u);
+    Rng h((uint64_t(uint32_t(midi)) << 8) | 7u);  // (each key its own wear, the same every time)
     const double wear = kWear;
     const double cents = through(kStretch, int(sizeof kStretch / sizeof kStretch[0]), midi) + wear * 2.0 * urand(h);
-    const double f0 = 440 * std::exp2((midi - 69 + cents / 100) / 12.0);
+    const double f0 = tunedHz(midi) * std::exp2(cents / 1200);
     const double L = tineLength(midi) * 1e-3;
     const double ms = through(kSpring, 14, midi) * 1e-3;
     double xs = through(kStrike, 10, midi) + wear * 0.0015 / L * urand(h);
@@ -305,7 +299,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     rbj(b, a, 0, 5000, 0.7, 0, fs);
     cab_[c][2] = {b[0], b[1], b[2], a[0], a[1]};
   }
-  unsigned h = 99;
+  Rng h(99);
   for (double& e : humEps_) e = 0.05 * urand(h);
 }
 

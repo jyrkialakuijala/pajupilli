@@ -45,6 +45,7 @@
 #include <vector>
 
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -102,8 +103,8 @@ class PyrophoneModel : public Tube {
   std::vector<float> side_, sideOut_;
   double bend_ = 0, bk_ = 1;
   double warmth_ = 0.5, puff_ = 0.5, roar_ = 0.5, valve_ = 0.5;
-  uint32_t rng_ = 9127;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{9127};
+  double urand() { return rng_.unit(); }
   float last_ = 0;
 };
 

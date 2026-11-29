@@ -58,6 +58,23 @@ SnarePlayer::SnarePlayer(SnareModel& m) : Performer(m), m_(m) {
   held_ = knob("PJ_SNARE_HELD", 0.42);     // ... of the swirl asked for (key 40), on top of that (x)
   vary_ = knob("PJ_SNARE_VARY", 1.0);      // how much one round differs from the next (0: all alike)
   swoosh_ = knob("PJ_SNARE_SWOOSH", 0.28);  // the circling hands' weight on the head (x)
+  // (less of the drum under the sweep, the author 2026-11-28: "there could be less low frequency sound, less
+  // membrane sound from the swoosh, perhaps -3 db membrane": a lying, drawn brush passes PJ_SNARE_SWOOSH_HEAD_DB
+  // (-6, was -2; -3 first, then "it feels good at -3 db, perhaps could be brought back 1 db") of its press on to the head; a
+  // stroke all of it)
+  {
+    const double g = std::pow(10.0, knob("PJ_SNARE_SWOOSH_HEAD_DB", -6) / 20);
+    // (higher, 2026-11-29: the author, "woosh snare could have perhaps higher tune". The swirl's
+    // energy lay on the membrane (0.3-0.8 kHz 2 dB over 2-6 kHz, 0.8-2 kHz too) and little
+    // above 6 kHz, where records' brushes have nearly as much as in 2-6: the wires' contact twice as stiff and the grain 0.10 mm, not 0.18
+    // (PJ_SNARE_SWOOSH_STIFF, _GRAIN, mm), while the brush lies and is drawn; a stroke as it was.
+    // The membrane's share from -2 to -6 dB with it, the swirl's loudness kept)
+    const double st = knob("PJ_SNARE_SWOOSH_STIFF", 2), gr = knob("PJ_SNARE_SWOOSH_GRAIN", 0.10) * 1e-3 / knob("PJ_BRUSH_GRAIN", 0.18e-3);
+    for (int h = 0; h < 2; ++h) {
+      m_.snare().hand(h).setRestHead(g);
+      m_.snare().hand(h).setRestGrain(st, gr);
+    }
+  }
   pull_ = knob("PJ_SNARE_PULL", 0.8);
   pullWide_ = knob("PJ_SNARE_PULLWIDE", 1.0);
   pullAt_ = 0.75;
@@ -83,10 +100,7 @@ SnarePlayer::SnarePlayer(SnareModel& m) : Performer(m), m_(m) {
   loop_ = knob("PJ_SNARE_LOOP", 1) > 0;  // the left hand circles of its own accord between brush strokes
 }
 
-double SnarePlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
-}
+double SnarePlayer::ur() { return rng_.unit(); }
 
 double SnarePlayer::strokeSpeed(int velocity, double dynamics) {
   const double v = std::clamp(velocity, 1, 127) / 127.0;
@@ -268,9 +282,8 @@ void SnarePlayer::control(double dt) {
       const long phrase = ck.valid ? long(beatNow / 16) : long(swirlFor_ / 8);
       if (phrase != arcPhrase_) {
         arcPhrase_ = phrase;
-        uint32_t hsh = 2654435761u * uint32_t(phrase + 7);
-        hsh ^= hsh >> 13;
-        const double u = (hsh & 0xffff) / 65536.0, w = ((hsh >> 16) & 0xffff) / 65536.0;
+        Rng hr((uint64_t(0xa7c) << 32) | uint32_t(phrase));  // (the phrase's own draws: the same phrase, the same arc)
+        const double u = hr.unit(), w = hr.unit();
         arcTo_ = u < 0.35 ? 1 - kArc * (0.3 + 0.15 * w) : 1;
       }
     } else {
@@ -281,9 +294,8 @@ void SnarePlayer::control(double dt) {
     if (beatI != lastBeat_) {
       lastBeat_ = beatI;
       const int inBar = int(((beatI % 4) + 4) % 4);
-      uint32_t hsh = 40503u * uint32_t(beatI + 11);
-      hsh ^= hsh >> 11;
-      const double u = (hsh & 0xffff) / 65536.0;
+      Rng hr((uint64_t(0x51a) << 32) | uint32_t(beatI));  // (the beat's own draw)
+      const double u = hr.unit();
       if (kSlaps > 0 && swirlFor_ > 8 * barLen && (inBar == 1 || inBar == 3) && !time && !rhAway_ && rhT_ < 0 &&
           sinceTap_ > 2 * barLen / 4 && u < kSlaps * 0.22 * arc_) {
         const double R0 = s.batter().radius();
@@ -294,6 +306,77 @@ void SnarePlayer::control(double dt) {
         slapT_ = 0.15;
       }
     }
+  }
+  // The swirl with two hands (the author, 2026-11-28: "swoosh could be 'two handed' most of the time with the other
+  // brush tapping the membrane tsuuuuuuuuuu-tsut-tsut-uuuuuuu-tsu-tsutsu"). When no strokes come from the file, the
+  // left hand goes round and the right, off its own circle, taps a light figure on the head: three phrases of
+  // two bars in four (PJ_SNARE_TAPS, 0.75), from the swirl's second bar on; in the others both hands go round as
+  // before. The figures, in the bar's beats, the off-beats swung: on 2 and 4; "2 and", "4 and" with them; 2, 4
+  // "and"; and 2 "and", 4 with the two quick ones after it (not in a fast tempo). The first of a group a little
+  // harder, each tap a little elsewhere on the head, towards its edge: a bright "tsut", not a slap.
+  {
+    static const double kTaps = knob("PJ_SNARE_TAPS", 0.75), kTapVel = knob("PJ_SNARE_TAP_VEL", 20);  // (the taps' velocity: light, a group's first; the others 8 under)
+    const SongClock& ck = SongClock::get();
+    const double bl = ck.valid ? ck.beatLen : std::max(pulse_, 0.2);
+    const double beatNow = ck.valid ? ck.beat : swirlFor_ / bl;
+    const bool free = kTaps > 0 && !time && !rhAway_ && rhT_ < 0 && swirlFor_ > 4 * bl && sinceTap_ > 2 * bl;
+    const long phrase = long(std::floor(beatNow / 8));
+    if (phrase != tapPhrase_) {
+      tapPhrase_ = phrase;
+      tapRng_.reseed((uint64_t(0x5a17) << 32) | uint32_t(phrase));
+      const double u = 0.5 + 0.5 * tapRng_.uniform(), w = 0.5 + 0.5 * tapRng_.uniform();
+      tapFig_ = u >= kTaps ? -1 : bl < 0.3 ? int(w * 2) * 2 : int(w * 4);  // (fast: the plain figures, 0 and 2)
+    }
+    static const double kFig[4][5] = {{1, 3, -1, -1, -1}, {1, 1.667, 3, 3.667, -1}, {1, 3, 3.667, -1, -1}, {1, 1.667, 3, 3.333, 3.667}};
+    // The hand listens (the author, 2026-11-28: the taps "could thin out under a singer or a bass solo and answer
+    // the soloist's phrase ends"; the file player's reading of the song, SongClock::tapCues). Under a singer: the
+    // plain 2 and 4 only, 6 softer. In a bass solo: the same, 8 softer, in half of the phrases. After a
+    // phrase end: the figure left, and an answer in the gap on the swung grid from its first beat or off-beat:
+    // two taps, three where there is room, the first 5 harder; in the phrases without a figure too.
+    int mode = -1;
+    double a0 = 0, a1 = 0;
+    if (ck.valid) {
+      const std::vector<SongClock::TapCue>& cues = ck.tapCues;
+      if (beatNow < tapBeat_ || tapCue_ > cues.size()) tapCue_ = 0;  // (the song begun anew)
+      while (tapCue_ < cues.size() && cues[tapCue_].b1 <= beatNow) ++tapCue_;
+      if (tapCue_ < cues.size() && cues[tapCue_].b0 <= beatNow) { mode = cues[tapCue_].kind; a0 = cues[tapCue_].b0; a1 = cues[tapCue_].b1; }
+    }
+    int fig = tapFig_, soft = 0;
+    if (mode == SongClock::kTapThin && fig >= 0) fig = 0, soft = 6;
+    if (mode == SongClock::kTapHush && fig >= 0) fig = phrase & 1 ? -1 : 0, soft = 8;
+    const bool answer = mode == SongClock::kTapAnswer && kTaps > 0;
+    auto tap = [&](int vel) {
+      const double R0 = s.batter().radius();
+      const double r = (0.45 + 0.07 * tapRng_.uniform()) * R0, th = -0.6 + 0.15 * tapRng_.uniform();
+      rh.jump(r * std::cos(th), r * std::sin(th), 1.2);
+      rh.strike(strokeSpeed(std::max(4, vel + int(4 * tapRng_.uniform())), dyn_) * arc_, (3.0 + 0.8 * tapRng_.uniform()) * 1e-3, 0.7e-3, 0.03);
+      rhT_ = -1;
+      slapT_ = 0.1;
+    };
+    tapHand_ = free && (answer || fig >= 0);
+    if (tapHand_ && tapBeat_ >= 0 && beatNow > tapBeat_ && beatNow - tapBeat_ < 1) {
+      if (answer) {
+        // (the grid: every beat and its swung off-beat; the answer from the first of them in the gap)
+        const double g = std::floor(a0);
+        const double first = a0 <= g ? g : a0 <= g + 0.667 ? g + 0.667 : g + 1;
+        const bool on = first - std::floor(first) < 0.1;
+        // (in a fast tempo no quick pair: the tap and the one a beat after it)
+        const double at[3] = {first, first + (bl < 0.3 ? 1 : on ? 0.667 : 0.333), first + (bl < 0.3 ? 2 : 1)};
+        const int n = at[2] <= a1 - 0.2 ? 3 : at[1] <= a1 - 0.2 ? 2 : at[0] <= a1 - 0.2 ? 1 : 0;
+        for (int k = 0; k < n; ++k)
+          if (at[k] > tapBeat_ && at[k] <= beatNow) tap(int(kTapVel) + (k == 0 ? 5 : -3));
+      } else {
+        const double bar0 = 4 * std::floor(tapBeat_ / 4);
+        for (int rep = 0; rep < 2; ++rep)
+          for (int k = 0; k < 5 && kFig[fig][k] >= 0; ++k) {
+            const double at = bar0 + 4 * rep + kFig[fig][k];
+            if (!(at > tapBeat_ && at <= beatNow)) continue;
+            const bool lead = k == 0 || kFig[fig][k] - kFig[fig][k - 1] > 1;
+            tap(int(kTapVel) - (lead ? 0 : 8) - soft);
+          }
+      }
+    }
+    tapBeat_ = beatNow;
   }
   // One whoosh that never stops: the left hand goes round in smooth circles.
   //   - Its tempo is the song's beat (a MIDI file's own; alone: the pulse
@@ -378,7 +461,8 @@ void SnarePlayer::control(double dt) {
   // (its stroke's own sweep done), on its way to the next.
   if (rhAway_ && !rhBusy && rhT_ < 0) rh.rest(0);  // (swirling on a cymbal: only the left hand circles here)
   slapT_ -= dt;
-  if (!time && !rhBusy && !rhAway_ && slapT_ <= 0) {
+  if (tapHand_ && !rhBusy && slapT_ <= 0 && rh.load() > 0) rh.rest(0);  // (off its circle, to tap)
+  if (!time && !rhBusy && !rhAway_ && slapT_ <= 0 && !tapHand_) {
     const Round& rr = now_[1];
     double pr = phase_ + kPi;
     if (pr >= 2 * kPi) pr -= 2 * kPi;

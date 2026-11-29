@@ -52,6 +52,7 @@ struct TambDirection {
   bool classical = false;  // a classical reading (Baroque, Classical, Romantic): the concert tambourine
   bool jazz = false;
   bool amped = false;      // rock, funk or blues
+  bool riqq = false;       // Arabic, Middle Eastern: played as a riqq, on its iqa' (src/iqa.h)
 };
 
 // For every drum-channel key 54 among `notes` (time order): its gesture, and

@@ -6,6 +6,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -156,7 +157,7 @@ void RainModel::keyOn(int midi, int velocity) {
   // The largest drops: the tail cut by breakup, at a size growing with the rate (~1.2 mm in a
   // drizzle, ~4.6 mm in a cloudburst).
   n.dmax = std::clamp(1.5 * std::pow(n.R, 0.25), 0.8, 5.5);
-  const double f0 = 440 * std::exp2((midi - 69) / 12.0);
+  const double f0 = tunedHz(midi);
   const int count = 1 + int(std::lround(4 * bowls_));
   const double dens = 25 * fastPow(32.0, density_);  // drops a second on the note's bowl
   const double centre = std::clamp((midi - 64) / 40.0, -0.6, 0.6);

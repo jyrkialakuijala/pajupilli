@@ -14,7 +14,9 @@
 #include "lead.h"
 #include "parallel.h"
 #include "pianoinst.h"
+#include "snaregate.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -167,6 +169,8 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
           xc.push_back(x[i]);
         }
       if (!xc.empty()) rooms_[c].reset(new Room(*spec[c], xc));
+      if (c == 1 && rooms_[c])
+        if (const DrumGate* dg = drumGate(f_[0].v->instrument().name)) rooms_[c]->setGate(*dg);  // (a gated drum's own room: src/snaregate.h)
       // (an instrument whose sound differs with direction: how it stands in the room)
       for (size_t k = 0; k < roomSlots_[c].size(); ++k)
         if (const float* axes = f_[roomSlots_[c][k]].v->dipoleAxes()) rooms_[c]->setAxes(int(k), axes);
@@ -179,7 +183,7 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
       for (int i : roomSlots_[c])
         grand |= grandPiano(f_[i].v->instrument()) && std::strcmp(f_[i].v->instrument().name, "dulcimer") != 0;
       static const int kAmb = int(knob("PJ_ROOM_AMB", 32));
-      if (grand && kAmb > 0) rooms_[c]->ambienceArray(kAmb, knob("PJ_ROOM_AMB_NEAR", 5), knob("PJ_ROOM_AMB_FAR", 9));
+      if ((grand || (c == 1 && room->ambience)) && kAmb > 0) rooms_[c]->ambienceArray(kAmb, knob("PJ_ROOM_AMB_NEAR", 5), knob("PJ_ROOM_AMB_FAR", 9), grand);
     }
     placeParts();
     room_ = true;
@@ -529,6 +533,7 @@ void Ensemble::split() {
 }
 
 void Ensemble::retune() {
+  if (tunedToMaqam()) return;  // (the maqam is the tuning: the calibration has it)
   int idx[64], note[64], n = 0;
   long long sig = 0;
   for (int i = 0; i < int(f_.size()) && n < 64; ++i) {
@@ -1155,6 +1160,14 @@ void Ensemble::block(float* left, float* right, int n) {
       f_[i].v->side(n);
     } else if (const float* sd = f_[i].v->side(n)) {
       const float g = float(f_[i].vg);
+      const float* cg = room_ && rooms_[1] ? rooms_[1]->closeGains() : nullptr;  // (a gated tom's sides with it)
+      if (cg) {
+        for (int j = 0; j < n; ++j) {
+          left[j] += g * cg[j] * sd[j];
+          right[j] -= g * cg[j] * sd[j];
+        }
+        continue;
+      }
       for (int j = 0; j < n; ++j) {
         left[j] += g * sd[j];
         right[j] -= g * sd[j];

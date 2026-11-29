@@ -69,10 +69,9 @@ HornPlayer::HornPlayer(Horn& h) : Performer(h), horn_(h) {
 }
 
 void HornPlayer::seed(unsigned s) {
-  rng_ = 4242u + 7907u * s;
+  rng_.reseed((uint64_t(4242) << 32) | s);
   vib_.seed(s);
   if (s == 0) return;
-  for (int i = 0; i < 4; ++i) urand();
   vib_.rateMul = 1 + 0.08 * urand();
   vib_.depthMul = 1 + 0.15 * urand();
   flutterRate_ = 27 + 4 * urand();
@@ -85,13 +84,8 @@ void HornPlayer::seed(unsigned s) {
 // push +-15 % and its decay +-20 %.
 void HornPlayer::vary(unsigned seat) {
   static const double kCents = knob("PJ_BRASS_CENTS", 4);
-  uint64_t r = 0x9e3779b97f4a7c15ull * (seat + 1) + 0x1234567ull;
-  auto u = [&]() {  // (splitmix64: the seats' draws independent)
-    uint64_t z = (r += 0x9e3779b97f4a7c15ull);
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
-    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
-    return double((z ^ (z >> 31)) >> 11) * (2.0 / 9007199254740992.0) - 1;
-  };
+  Rng r((uint64_t(0x1234567) << 32) | seat);
+  auto u = [&]() { return r.sym(); };  // (a stream per seat: the seats' draws independent)
   section_ = true;
   // (stratified, not drawn: five players drawn at random can all land within a cent or two)
   static const double kSpread[10] = {0.7, -0.8, 0.2, -0.35, 0.95, -0.55, 0.45, -0.95, 0.05, -0.15};
@@ -181,6 +175,9 @@ void HornPlayer::applyNote(Attack a) {
   const bool glide = gliding();
   horn_.setGlide(takeHoleGlide());
   const bool rested = !blowing_;
+  // (a tongued note out of another: the key before, and how long ago it stopped sounding)
+  const int toneFrom = prevNote_;
+  const double toneGap = rested ? sinceOff_ : 0.0;
   // What the player has practised for this slur (src/slurs.h): none (an instrument that has
   // not practised): the old way below. A slur found unplayable is tongued lightly.
   SlurGesture g;
@@ -311,8 +308,15 @@ void HornPlayer::applyNote(Attack a) {
   // The start as practised for this note (src/slurs.h): the tongue, the breath, the lips' set.
   riseX_ = 1;
   preheard_ = true;
-  AttackGesture ag;
-  if (attackGesture(inst_.name, note_, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &ag)) {
+  AttackGesture ag, tone;
+  const double startDyn = std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0);
+  bool started = attackGesture(inst_.name, note_, startDyn, &ag);
+  // (... and out of the note before, as practised for the interval: tools/slurs.py tongued)
+  if (toneGesture(inst_.name, toneFrom, note_, startDyn, toneGap, &tone)) {
+    addTone(&ag, tone);
+    started = true;
+  }
+  if (started) {
     tongueRelease_ *= ag.release;
     lungAttack_ *= ag.rise;
     riseX_ = ag.rise;
@@ -470,12 +474,21 @@ void HornPlayer::render(float* out, int n) {
       aimAng_[0] += a * (to - aimAng_[0]);
       aimAng_[1] += a * (aimAng_[0] - aimAng_[1]);
       // (a trumpet's bell beams its upper partials: about -3 dB 20 degrees off its axis, -6 at 30)
-      const double off = aimAng_[1] / (30 * deg), off0 = 0.5;
-      aimDb_ = -kTpBeam_ * (off * off - off0 * off0);
-      const float g = float(fastPow(10.0, aimDb_ / 20) - 1), k = aimK_;
-      for (int j = 0; j < m; ++j) {
-        aimLp_ += k * (out[i + j] - aimLp_);
-        out[i + j] += g * (out[i + j] - aimLp_);
+      // In a room the bell beams its highs into it (Tube::beamOn: every path, the floor's and the
+      // ceiling's too, by its own angle; the sound handed over below); played dry, a shelf.
+      if (horn_.beamBands() > 0) {
+        if (std::abs(aimAng_[1] - aimPosed_) > 0.15 * deg) {
+          aimPosed_ = aimAng_[1];
+          horn_.setBellPose(aimAng_[1], 0);
+        }
+      } else {
+        const double off = aimAng_[1] / (30 * deg), off0 = 0.5;
+        aimDb_ = -kTpBeam_ * (off * off - off0 * off0);
+        const float g = float(fastPow(10.0, aimDb_ / 20) - 1), k = aimK_;
+        for (int j = 0; j < m; ++j) {
+          aimLp_ += k * (out[i + j] - aimLp_);
+          out[i + j] += g * (out[i + j] - aimLp_);
+        }
       }
     }
     if (kBellTurn_) {  // (after the ear: the player hears the horn, not the hall)
@@ -488,6 +501,7 @@ void HornPlayer::render(float* out, int n) {
         out[i + j] += g * (out[i + j] - bellLp_);
       }
     }
+    if (horn_.beamBands() > 0) horn_.feedBeam(out + i, m);  // (the finished sound, the bell's bands for the room)
   }
 }
 

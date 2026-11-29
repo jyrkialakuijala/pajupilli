@@ -58,9 +58,13 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 
+#include "clockosc.h"
 #include "knob.h"
+#include "knobride.h"
 #include "performer.h"
+#include "rng.h"
 #include "singer.h"
 #include "tube.h"
 #include "vmath.h"
@@ -142,6 +146,11 @@ struct LeadPatch {
   // The vibrato knob's position at start (live: K6, 0..1 of its travel); -1:
   // the program's usual (0.05 of depth, ~42/127).
   double vibKnob = -1;
+  // Up to three staircase oscillators, on clocks of their own or the instrument's, in place of the core (src/clockosc.h): the mixer's
+  // level into the ladder (0: none); the glide of a slur (s).
+  double fusion = 0, glide = 0;
+  double makeup = 1;  // the output stage's gain after the amplifier (a clean, quiet mix brought up without its hum)
+  ClockOscBank::Osc osc[ClockOscBank::kOsc] = {};
 };
 
 // A lead's default vibrato depth for the live start (Performer::setVibrato's
@@ -166,6 +175,7 @@ class Lead : public Tube {
     int strike = 0;    // counts the attacks (a chiff pings on each)
     double vel = 0.5;  // the attacking key's speed 0..1
     double vowel = 2, breath = 0.35;  // singers: the vowel (0 u, 1 o, 2 a, 3 e, 4 i), breathiness 0..1
+    double detune = 1, drive = 1;     // (the knob rider's, on the clock fusion: x its detune, x its mixer)
     bool gate = false;                // a key (or the hold pedal) down: the crystal's damper off
   };
   const LeadPatch& patch() const { return *patch_; }
@@ -241,6 +251,7 @@ class Lead : public Tube {
   double xtalk_ = 0;      // the others' slopes through the wires (dV/dt on this ramp)
   // The sound circuit (LeadPatch): simple_ = the plain sawtooth (lead-saw).
   const LeadPatch* patch_;
+  std::unique_ptr<ClockOscBank> bank_;
   bool simple_ = true;
   double sound(double saw);           // the core's outputs through the patch's circuit, volts around 0
   double post(double y);              // after the ladder (volts): the chiff, the chorus
@@ -382,8 +393,8 @@ class Lead : public Tube {
   // Ladder (4 stages, 2x oversampled), amplifier.
   double y_[4] = {}, w_[4] = {}, y4Prev_ = 0, g_ = 0.1, res_ = 0.3, vt2_ = 0.0514;
   double level_ = 0;
-  uint32_t rng_ = 1;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; }
+  Rng rng_{1};
+  double urand() { return rng_.sym(); }  // -1 .. 1
 };
 
 class LeadPlayer : public Performer {
@@ -394,12 +405,17 @@ class LeadPlayer : public Performer {
   void render(float* out, int n) override;
   void setHold(bool h) override;
   void seed(unsigned s) override;
+  // (-play: src/knobride.h) Each of its settings' loudness made up: probed on a nominal voice at the part's keys.
+  void setRide(const KnobRide& r);
+  const KnobRide& ride() const { return ride_; }
   // The resonance knob (K3, 0..1) to the ladder's resonance (0..1.05).
   static double resonance(double knob) { return 1.05 * fastPow(std::clamp(knob, 0.0, 1.0), 0.6); }
 
  private:
   void gate(bool on, bool retrigger);
   Lead& lead_;
+  KnobRide ride_;
+  bool probing_ = false;  // (a probe: the ride's first point held, no song)
   int held_[128] = {};
   int stackTop_ = 0, stack_[16];
   int keyVel_ = 64;
@@ -421,8 +437,8 @@ class LeadPlayer : public Performer {
   double velAmt_ = 0.5, sinceOnClock_ = 0;
   double noteVibDepth_ = 1, noteVibRate_ = 1, noteVibDelay_ = 0.35, noteVibFade_ = 0.6,
          noteVibCurve_ = 1, noteVibStart_ = 1;  // this note's vibrato (a new one each attack)
-  uint32_t rng_ = 4242;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; }
+  Rng rng_{4242};
+  double urand() { return rng_.sym(); }  // -1 .. 1
 };
 
 }  // namespace pajupilli

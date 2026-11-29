@@ -40,6 +40,8 @@
 
 #include <cstdint>
 
+#include "rng.h"
+
 namespace pajupilli {
 
 class ModalSet {
@@ -186,8 +188,8 @@ class ModalSet {
   bool keepEach_ = false;
   float eachY_[kMaxVib] = {};
   int ctl_ = 0;
-  uint32_t rng_ = 99991;
-  float urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0f / 16777216.0f) - 1; }
+  Rng rng_{99991};
+  float urand() { return rng_.uniform(); }  // -1 .. 1
 };
 
 // Mode shapes for the usual vibrators (helpers for the patches).

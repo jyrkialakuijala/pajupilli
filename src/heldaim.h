@@ -4,11 +4,11 @@
 // player sways a bit; the shakuhachi only up and down (its blowing is delicate), as a trumpet
 // raises and lowers its bell.
 //
-//   - Every kind: the instrument lifts (towards the hall) as the playing grows loud, on an accent
+//   - Every kind: the instrument lifts (towards the hall; a reed's bell the most, its highs beamed) as the playing grows loud, on an accent
 //     and in the high register, and sinks into a phrase's end; between phrases it rests lower.
 //   - kUpDown (the shakuhachi): only that.
 //   - kFree (clarinet, oboe, recorder): around it the bell circles, a small ellipse (wider than
-//     tall), its radius growing over a long note from about 1 to 5 degrees (a spiral outwards),
+//     tall), its radius growing over a long note from about 1.5 to 7 degrees (a spiral outwards),
 //     falling back between notes; each phrase its own speed (0.17 .. 0.28 turns a second) and sense.
 //   - kTransverse (the flute): the body sways, the flute and the face turning with it, 2 degrees,
 //     growing to 5 over a long note, at 0.15 .. 0.25 Hz; the foot a little below the lips.
@@ -48,14 +48,14 @@ class HeldAim {
     double d = rest(), s = 0;
     if (on) {
       const double lift = kind_ == kTransverse ? 0.25 : 1.0;
-      d = rest() - lift * (18 * deg * (loud - 0.5) + 6 * deg * high + 5 * deg * accent);
+      d = rest() - lift * ((kind_ == kFree ? 26 : 18) * deg * (loud - 0.5) + 6 * deg * high + 5 * deg * accent);
       if (ending) d += lift * 10 * deg * std::min(1.0, sinceOn / 0.8);  // (bowing into the phrase's end)
     } else if (sinceOff < 1.5) {
       d = down_[0];  // (a short rest: held where it was)
     }
     // (the circling or the sway: wider over a long note, settling between notes)
     const double grow = on ? std::clamp(sinceOn / 3, 0.0, 1.0) : 0.0;
-    const double rTo = kind_ == kFree ? (on ? 1 + 4 * grow : 0.5) * deg : kind_ == kTransverse ? (on ? 2 + 3 * grow : 1.5) * deg : 0.0;
+    const double rTo = kind_ == kFree ? (on ? 1.5 + 5.5 * grow : 0.7) * deg : kind_ == kTransverse ? (on ? 2 + 3 * grow : 1.5) * deg : 0.0;
     radius_ += (1 - std::exp(-dt / 0.8)) * (rTo - radius_);
     phase_ += 2 * M_PI * rate_ * sense_ * dt;
     if (phase_ > 2 * M_PI) phase_ -= 2 * M_PI;

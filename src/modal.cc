@@ -2,6 +2,7 @@
 #include "vmath.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -73,11 +74,17 @@ void ModalSet::coefs(Vib& v) {
   const Def& d = v.def;
   v.nv = std::min(int(kModes), (d.n + 15) & ~15);
   const double r = v.ratio * v.glideNow;
+  // z: each mode a hair off y's, its sign drawn once for the mode's number.
+  static const auto kSplitSign = [] {
+    std::array<signed char, kModes> sg{};
+    Rng g(kModes);
+    for (signed char& x : sg) x = (g.next() >> 63) ? 1 : -1;
+    return sg;
+  }();
   for (int p = 0; p < 2; ++p)
     for (int k = 0; k < kModes; ++k) {
       double f = k < d.n ? d.freq[k] * r : 0;
-      // z: each mode a hair off y's, its sign from the mode's number.
-      if (p == 1) f *= 1 + d.split * (((k * 2654435761u) >> 7) & 1 ? 1 : -1);
+      if (p == 1) f *= 1 + d.split * kSplitSign[k];
       if (f <= 0 || f > 0.45 * fs_ || d.t60[k] <= 0) {
         v.c00[p][k] = v.c01[p][k] = v.c10[p][k] = v.c11[p][k] = 0;
         continue;

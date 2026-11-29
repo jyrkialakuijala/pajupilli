@@ -9,6 +9,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -59,12 +60,12 @@ HarmonicaModel::HarmonicaModel(const Instrument& inst) : Tube(inst), fs2_(2 * in
   ct_ = 40e-6 / (kRho * kC * kC);  // the mouth, ~40 cm^3
   ch_ = 75e-6 / (kRho * kC * kC);  // the cupped hands, ~75 cm^3 of air
   check_ = std::getenv("PJ_HARP_CHECK") != nullptr;
-  uint32_t rng = 0xa5a5f00du;
-  auto urand = [&rng] { rng = rng * 1664525u + 1013904223u; return (rng >> 8) * (2.0 / 16777216.0) - 1; };
+  Rng rng(0xa5a5f00du);
+  auto urand = [&rng] { return rng.sym(); };  // -1 .. 1
   for (int h = 0; h < kHoles; ++h)
     for (int row = 0; row < 2; ++row)
       for (int dir = 0; dir < 2; ++dir) {
-        const double hz = 440 * std::exp2((noteOf(h, row, dir) - 69) / 12.0);
+        const double hz = tunedHz(noteOf(h, row, dir));
         FreeReedBuild b = harmonicaReed(hz);
         b.set *= 1 + 0.05 * urand();  // each reed gapped by hand
         Reed r;
@@ -233,8 +234,7 @@ float HarmonicaModel::step() {
   const double um = g * (pm_ - ph_) - k;
   lung_ = std::clamp(lung_ - um * dt / 3e-3, 0.0, 1.0);  // ~3 L to spend
   // The hand tremolo's flutter: ~6.5 Hz, its period wandering ~12 %.
-  rng_ = rng_ * 1664525u + 1013904223u;
-  tremWander_ += (((rng_ >> 8) * (2.0 / 16777216.0) - 1) - tremWander_) * 2e-4;
+  tremWander_ += (rng_.sym() - tremWander_) * 2e-4;
   tremPh_ += 2 * M_PI * tremHz_ * (1 + 3 * tremWander_) * dt;
   if (tremPh_ > 2 * M_PI) tremPh_ -= 2 * M_PI;
   handA_ += (handTarget_ - handA_) * std::min(1.0, dt / std::max(handTau_, 1e-3));

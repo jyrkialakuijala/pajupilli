@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <vector>
 
+#include "rng.h"
 #include "performer.h"
 #include "snare.h"
 #include "tube.h"
@@ -98,7 +99,7 @@ class SnarePlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 99991u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(99991) << 32) | s); }
   // The beat (the swirl's turns follow it): beats per minute, and where in
   // the bar it is now (in beats, 0 .. 4).
   void setBeat(double bpm, double inBar) { bpm_ = bpm; beat_ = inBar; }
@@ -108,7 +109,7 @@ class SnarePlayer : public Performer {
   double ur();
   void control(double dt);
   SnareModel& m_;
-  uint32_t rng_ = 99991u;
+  Rng rng_{uint64_t(99991) << 32};
   bool swirl_ = false;
   double load_ = 0, bpm_ = 120, beat_ = 0, phase_ = 0;
   bool loop_ = true;
@@ -135,6 +136,13 @@ class SnarePlayer : public Performer {
   // the snare nothing for a while, a slap of the right hand now and then on two or four.
   double swirlFor_ = 0, arc_ = 1, arcTo_ = 1, slapT_ = 0;  // (slapT_: the slap's hand off the circle a moment)
   long arcPhrase_ = -1, lastBeat_ = -1;
+  // The swirl with two hands: the right hand's taps while the left goes round (control()).
+  Rng tapRng_{0x7a95};
+  double tapBeat_ = -1;   // the beat the taps were last looked at
+  long tapPhrase_ = -1;   // the two bars a figure was drawn for
+  int tapFig_ = -1;       // the figure (-1: none, both hands go round)
+  bool tapHand_ = false;  // the right hand is tapping, not circling
+  size_t tapCue_ = 0;     // (the next of the song clock's tap cues)
 };
 
 }  // namespace pajupilli

@@ -12,6 +12,7 @@
 #include "brasssect.h"
 #include "ensemble.h"
 #include "knob.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -30,7 +31,7 @@ constexpr double kSlew = 200, kQuickest = 0.1, kLetBe = 3;
 
 int Ensemble::windEar(const Instrument& in) {
   static const bool kOn = knob("PJ_WIND_EAR", 1) > 0;
-  if (!kOn) return -1;
+  if (!kOn || tunedToMaqam()) return -1;
   if (brassSectionInstrument(in)) return kBandBrass;
   // (the choir: its singers hear the band as the winds do, src/choir.cc choirEar)
   if (std::strcmp(in.family, "choir") == 0) return knob("PJ_CHOIR_EAR", 1) > 0 ? kBandChoir : -1;

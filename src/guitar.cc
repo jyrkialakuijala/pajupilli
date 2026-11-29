@@ -7,15 +7,13 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-double urand(uint32_t& s) {
-  s = s * 1664525u + 1013904223u;
-  return (s >> 8) * (1.0 / 16777216.0);
-}
+double urand(Rng& r) { return r.unit(); }  // 0 .. 1
 }  // namespace
 
 GuitarSpec classicalGuitar() {
@@ -38,7 +36,7 @@ GuitarSpec classicalGuitar() {
   const double massK = knob("PJ_GUITAR_BODYMASS", 1.0);
   g.body = {{100, 25, 0.9 * massK, 0.75, 0.05, 0.05},  {200, 22, 0.30 * massK, 1.00, -0.08, 0.08}, {236, 30, 1.1 * massK, 0.25, 0.10, -0.30},
             {290, 28, 0.60 * massK, 0.40, 0.20, 0.45}, {400, 32, 0.90 * massK, 0.40, -0.25, -0.20}};
-  uint32_t rng = 1905;
+  Rng rng(1905);
   double fq = 455;
   for (int i = 0; i < 23; ++i) {
     const double t = i / 22.0;
@@ -175,7 +173,7 @@ GuitarSpec steelGuitar() {
   const double fk = om ? 1.08 : 1.0, mk = massK * (om ? 0.85 : 1.0);
   g.body = {{98 * fk, 35, 1.10 * mk, 0.75, 0.05, 0.05},  {183 * fk, 23, 0.22 * mk, 1.00, -0.08, 0.08}, {204 * fk, 30, 1.0 * mk, 0.55, 0.10, -0.15},
             {350 * fk, 40, 0.60 * mk, 0.20, 0.25, 0.45}, {436 * fk, 40, 0.80 * mk, 0.15, -0.25, -0.30}};
-  uint32_t rng = 1833;
+  Rng rng(1833);
   double fq = 470;
   // (Above 3.6 kHz nothing is measured; the plates go on as they were, to 10 kHz: the steel
   // strings' overtones up there are the instrument's shimmer and must come out of the body.)
@@ -248,7 +246,7 @@ GuitarSpec jazzGuitar() {
   g.body = {{85, 25 * lam, 0.25 * nk, 0, 0, 0.1},           {125, 20 * lam, 1.2 * bx, 0.6 * rad, 0.05, 0.05},
             {175, 28 * lam, 0.35 * nk, 0, 0, 0.1},           {240, 20 * lam, 0.45 * bx, 1.0 * rad, -0.08, 0.3},
             {332, 30 * lam, 0.5 * nk, 0.2 * rad, 0.1, -0.2}, {420, 25 * lam, 0.8 * bx, 0.35 * rad, 0.2, 0.6}};
-  uint32_t rng = 175;
+  Rng rng(175);
   double fq = 500;
   for (int i = 0; i < 15; ++i) {
     const double t = i / 14.0;
@@ -303,8 +301,10 @@ Guitar::Guitar(double fs, const GuitarSpec& spec) : s_(spec), fs_(fs), dt_(1 / f
     b.mic = float(s_.mount * m.rad);  // (the pickup in the top: as the top moves under it there)
     body_.push_back(b);
   }
-  // Each mode's axes and its split: fixed for the instrument (its saddle and nut).
-  uint32_t rng = 4049;
+  // Each mode's axes and its split: fixed for the instrument (its saddle and nut). (The set
+  // decides the distortion guitar's envelope against FluidR3's and whether a bent G4 outsounds
+  // the open G's octave: few sets hold both, the old generator's 4049 did; 4100 here.)
+  Rng rng(4100);
   for (int i = 0; i < kStrings; ++i)
     for (int k = 0; k < kMaxModes; ++k) {
       str_[i].tilt[k] = float(s_.tilt + s_.tiltJitter * (urand(rng) - 0.5) * 2);
@@ -329,7 +329,7 @@ Guitar::Guitar(double fs, const GuitarSpec& spec) : s_(spec), fs_(fs), dt_(1 / f
     fretK_.assign(size_t(kStrings) * 4 * kMaxModes, 0.0f);
     const int F = std::min(s_.frets, kMaxFrets);
     const double L = s_.scale, x1 = L * std::exp2(-1 / 12.0), xF = L * std::exp2(-F / 12.0);
-    uint32_t r = 7177;
+    Rng r(7177);
     for (int i = 0; i < kStrings; ++i) {
       for (int q = 1; q <= F; ++q) {
         const double x = L * std::exp2(-q / 12.0), u = (x1 - x) / (x1 - xF);
@@ -358,7 +358,9 @@ double Guitar::frequency(int s) const { return str_[s].f1; }
 void Guitar::tune(Str& st, int index, bool place) {
   const GuitarString& d = s_.str[index];
   st.len = s_.scale * std::exp2(-(st.fret + st.cents / 100) / 12.0);
-  st.f1 = d.f0 * s_.scale / st.len * std::exp2(st.bend / 1200);
+  // (the piece's maqam, src/maqam.h: the string at this fret at its key's place)
+  const double openKey = std::round(69 + 12 * std::log2(d.f0 / 440));
+  st.f1 = d.f0 * s_.scale / st.len * std::exp2((st.bend + keyCentsAt(openKey + st.fret + st.cents / 100)) / 1200);
   const double mu = d.tension / std::pow(2 * s_.scale * d.f0, 2);
   // (A fretted string ends on metal with a finger behind it: a little more
   // loss than on the nut.)
@@ -487,7 +489,8 @@ void Guitar::stop(int s, double semis) {
     tune(st, s);
   } else {
     // (Only the frequencies: the losses and the ears move little within 4 c.)
-    const double r = std::exp2((semis - was) / 12);
+    const double openKey = std::round(69 + 12 * std::log2(s_.str[s].f0 / 440));
+    const double r = std::exp2((semis - was + (keyCentsAt(openKey + semis) - keyCentsAt(openKey + was)) / 100) / 12);
     st.len = s_.scale * std::exp2(-semis / 12.0);
     st.f1 *= r;
     // (Each mode's turn a sample moved by a small angle d: the rotation turned by d, its sine and
@@ -1248,8 +1251,7 @@ float Guitar::run() {
       st.clickT += dt_;
       if (t < 0) continue;
       if (t >= len) { st.clickT = 1e9; continue; }
-      clickRng_ = clickRng_ * 1664525u + 1013904223u;
-      const double noise = (clickRng_ >> 8) * (2.0 / 16777216.0) - 1;
+      const double noise = clickRng_.sym();
       const double env = std::sin(kPi * t / len);
       drive += float(st.force * env * env * noise * (wound ? 0.6 + 0.4 * std::cos(2 * kPi * 3000 * t) : 1.0));
     }

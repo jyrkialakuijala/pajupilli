@@ -99,10 +99,7 @@ float SurdoModel::sample() {
 
 SurdoPlayer::SurdoPlayer(SurdoModel& m) : Performer(m), m_(m) {}
 
-double SurdoPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
-}
+double SurdoPlayer::ur() { return rng_.unit(); }
 
 double SurdoPlayer::malletSpeed(int velocity, double dynamics) {
   // ~ velocity^1.3 (the drum about linear in the mallet's speed; the felt

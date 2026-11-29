@@ -47,6 +47,7 @@
 #include "guitar.h"
 #include "guitaramp.h"
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -128,7 +129,7 @@ class FretlessBassPlayer : public Performer {
   std::vector<Pend> pend_;
   double t_ = 0, wait_ = 0, sinceNote_ = 10, hand_ = 3;
   int last_ = -1, finger_ = 0;
-  uint64_t rng_ = 9001;
+  Rng rng_{9001};
   const SoundingSet* band_ = nullptr;
   int self_ = -1;
   bool bendSeen_ = false;

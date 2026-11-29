@@ -65,13 +65,13 @@ void Rotary::setup(double fs, uint32_t seed, double spread, bool log, double spe
   a1500_ = 1 - std::exp(-2 * M_PI * 1500 * dt_);
   a800_ = 1 - std::exp(-2 * M_PI * 800 * dt_);
   log_ = log;
-  rng_ = seed * 2654435761u + 99u;
-  auto urand = [this] { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; };
+  rng_.reseed((uint64_t(seed) << 8) | 1);
+  auto urand = [this] { return rng_.sym(); };  // -1 .. 1
   // (a cabinet's parts off nominal, each by up to `spread` either way, its own draws: the motors'
   // strength, the crossover's parts, the horn's and the drum's radii, the
   // cabinet's inner reverberation)
-  uint32_t srng = seed * 40503u + 12345u;
-  auto off = [&srng, spread] { srng = srng * 1664525u + 1013904223u; return 1 + spread * ((srng >> 8) * (2.0 / 16777216.0) - 1); };
+  Rng srng((uint64_t(seed) << 8) | 2);
+  auto off = [&srng, spread] { return 1 + spread * srng.sym(); };
   // (the speeds are set outright per cabinet, the user's ratios: not spread, only the pulleys' +-3 %
   // below; their draws kept so the others stay as they were)
   off(), off(), off(), off();
@@ -168,10 +168,8 @@ void Rotary::setup(double fs, uint32_t seed, double spread, bool log, double spe
 }
 
 double Rotary::normal() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  const double a = std::max((rng_ >> 8) * (1.0 / 16777216.0), 1e-12);
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return std::sqrt(-2 * std::log(a)) * std::cos(2 * M_PI * (rng_ >> 8) * (1.0 / 16777216.0));
+  const double a = std::max(rng_.unit(), 1e-12);
+  return std::sqrt(-2 * std::log(a)) * std::cos(2 * M_PI * rng_.unit());
 }
 
 void Rotary::process(float in, float& left, float& right, float* rays) {

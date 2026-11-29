@@ -7,22 +7,19 @@ namespace pajupilli {
 
 namespace {
 constexpr int kTex = 8192;
-double urand(uint32_t& s) {
-  s = s * 1664525u + 1013904223u;
-  return (s >> 8) * (1.0 / 16777216.0);
-}
+double urand(Rng& s) { return s.unit(); }
 }  // namespace
 
 Brush::Brush(double fs, Surface& head, const BrushSpec& spec, uint32_t seed)
     : head_(head), s_(spec), fs_(fs), dt_(1 / fs),
-      n_(spec.modes > 0 ? std::min(spec.modes, head.modes()) : head.modes()), rng_(4711u + 104729u * seed) {
+      n_(spec.modes > 0 ? std::min(spec.modes, head.modes()) : head.modes()), rng_((uint64_t(4711) << 32) | seed) {
   full_.assign(head.modes(), 0.0f);
   tip_.resize(s_.tips);
   phi_.assign(size_t(s_.tips) * n_, 0.0f);
   // The grain: heights at one grain's spacing, each a little like its
   // neighbour (the wire end is as wide as a grain or two), unit rms.
   tex_.resize(kTex);
-  uint32_t r = 31337u + seed;
+  Rng r((uint64_t(31337) << 32) | seed);
   double y = 0, sum2 = 0;
   for (int i = 0; i < kTex + 64; ++i) {
     const double w = urand(r) + urand(r) + urand(r) - 1.5;
@@ -181,6 +178,7 @@ void Brush::step() {
   const double cOwn = s_.together * cf, cAll = (1 - s_.together) * cf;
   const double cTip = 2 * s_.tipLoss * std::sqrt(kf * s_.tipMass);
   touching_ = 0;
+  const double contact = s_.contact * (mode_ == kRest ? restStiff_ : 1.0), grain = s_.grain * (mode_ == kRest ? restGrain_ : 1.0);
   for (int i = 0; i < nt; ++i) {
     Tip& t = tip_[i];
     const float* phi = &phi_[size_t(i) * n_];
@@ -188,7 +186,7 @@ void Brush::step() {
     const double fFan = kf * (zHandle_ - t.h - t.z) + (cOwn + cTip) * (vHandle_ - t.v) + cAll * (vHandle_ - vbar);
     fHandle -= fFan;
     // The grain under the end, read as it is drawn along.
-    t.travel += moved / s_.grain;
+    t.travel += moved / grain;
     if (t.travel >= kTex) t.travel -= kTex;
     const int j = int(t.travel);
     const double fr = t.travel - j;
@@ -210,20 +208,20 @@ void Brush::step() {
     const double pen = zh + g - t.z;  // how far the end is into the film
     double fc = 0;
     if (pen > 0) {
-      fc = stiff_ * s_.contact * pen * std::max(0.0, 1 + s_.contactLoss * (vh - t.v));
+      fc = stiff_ * contact * pen * std::max(0.0, 1 + s_.contactLoss * (vh - t.v));
       // Drawn along, the wire leans on the grain it meets: its press on
       // the head rises and falls with the grain, in proportion to the press.
       const int j2 = (j * 7 + 1234) % kTex;
       fc *= std::max(0.0, 1 + s_.drag * (1 + s_.bite * lead) * (tex_[j2] + fr * (tex_[(j2 + 7) % kTex] - tex_[j2])) * std::min(1.0, moved * fs_ / 0.05));
       ++touching_;
-      scrape_ += float(stiff_ * s_.contact * g);
+      scrape_ += float(stiff_ * contact * g);
     }
     t.on = pen > 0;
     t.v += dt_ * (fFan + fc) / s_.tipMass;
     t.z += dt_ * t.v;
     if (fc > 0) {
       float* f = head_.force();
-      const float g = float(-fc);
+      const float g = float(-fc) * (mode_ == kRest ? restHead_ : 1.0f);
       for (int k = 0; k < n_; ++k) f[k] += phi[k] * g;
     }
     force_ += float(fc);

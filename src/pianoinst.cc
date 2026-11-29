@@ -13,6 +13,7 @@
 #include "knob.h"
 #include "brightgrand.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -53,12 +54,10 @@ static PianoDesign honkyTonkDesign(PianoDesign d) {
   d.tackTime = knob("PJ_HONKY_TACKTIME", 3e-4);
   d.tackGap = knob("PJ_HONKY_TACKGAP", 0.3e-3);  // (the face uneven by up to 0.3 mm)
   d.seed = 1923;
-  uint32_t rng = 777u;
+  Rng rng(777);
   auto normal = [&rng] {
-    rng = rng * 1664525u + 1013904223u;
-    const double a = std::max((rng >> 8) * (1.0 / 16777216.0), 1e-12);
-    rng = rng * 1664525u + 1013904223u;
-    return std::sqrt(-2 * std::log(a)) * std::cos(2 * M_PI * (rng >> 8) * (1.0 / 16777216.0));
+    const double a = std::max(rng.unit(), 1e-12);
+    return std::sqrt(-2 * std::log(a)) * std::cos(2 * M_PI * rng.unit());
   };
   static const double kWorn = knob("PJ_HONKY_WORN", 8.0);
   // (a bar-room upright's bright, metallic voice: the hammers hard and narrow, the strings' highs
@@ -113,7 +112,7 @@ void tuneTheGrand(PianoDesign* d) {
     tuneByPartials(d, 43, 54, true);
   } else if (gPianoTuning != "partials") {
     OrganTemperament t;
-    if (organTuningByName(gPianoTuning, t))
+    if (!tunedToMaqam() && organTuningByName(gPianoTuning, t))
       for (int key = 1; key <= 88; ++key) d->key[key - 1].f1 *= std::exp2(temperamentCentsOf(t, key + 20) / 1200);
   }
 }
@@ -367,8 +366,7 @@ float PianoModel::sample() {
   if (actOn_)
     for (int b = 0; b < kActBands; ++b) {
       if (tick_[b] < 1e-7f) continue;
-      tickRng_ = tickRng_ * 1664525u + 1013904223u;
-      float w = tick_[b] * ((tickRng_ >> 8) * (2.0f / 16777216.0f) - 1);
+      float w = tick_[b] * tickRng_.uniform();
       tick_[b] *= tickD_;
       for (float& z : tickHp_[b]) {  // (two one-pole high-passes)
         const float lo = z + (1 - tickA_) * (w - z);
@@ -544,8 +542,7 @@ double PianoPlayer::pedalMoved(bool h) {
   double speed = nextSpeed_;
   nextSpeed_ = -1;
   if (speed <= 0) {
-    pedalRng_ = pedalRng_ * 1664525u + 1013904223u;
-    speed = 0.15 * (0.75 + 0.5 * ((pedalRng_ >> 8) / 16777216.0));
+    speed = 0.15 * (0.75 + 0.5 * pedalRng_.unit());
   }
   m_.piano().pedal(h, speed);
   return speed;

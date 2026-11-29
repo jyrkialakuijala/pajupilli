@@ -52,6 +52,9 @@ class StringFolds {
   // Displacement (cm, outward > 0) and velocity: [layer][lane].
   alignas(64) float x_[kLayers][kLanes] = {};
   alignas(64) float v_[kLayers][kLanes] = {};
+  // (STRING_BULGE: the tissue's thickening where the fold is pressed on the midline, and its velocity)
+  alignas(64) float q_[kLayers][kLanes] = {};
+  alignas(64) float qv_[kLayers][kLanes] = {};
   alignas(64) float restW_[kLanes] = {};  // rest slit width per lane (cm; both folds together)
   alignas(64) float u_[kLanes] = {}, uOut_[kLanes] = {};  // flow per lane channel, and through the rounded area
   float uSum_ = 0, uOutSum_ = 0;

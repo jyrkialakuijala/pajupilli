@@ -30,6 +30,7 @@
 #include <cstring>
 #include <vector>
 
+#include "rng.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -200,10 +201,11 @@ class OrganRoom {
           const double pier = arcade ? (p.order == 1 ? 0.75 : 0.87) : 1.0;
           taps_[m][i].push_back({ringIndex(m, cls(p), dark), d, float(g * aimed * pier)});
           if (arcade && p.order == 1) {
-            uint32_t h = uint32_t((s.alias >= 0 ? s.alias : int(i)) + 1) * 2654435761u ^ uint32_t(m + 1) * 40503u ^ uint32_t(std::lround(p.r * 100));
+            // (the draws from the source, the microphone and the path's length in cm)
+            Rng h((uint64_t(uint32_t(s.alias >= 0 ? s.alias : int(i))) << 40) | (uint64_t(m & 0xff) << 32) |
+                  uint32_t(std::lround(p.r * 100)));
             for (int q = 0; q < 2; ++q) {
-              h = h * 1664525u + 1013904223u;
-              const double extra = 2 * 6.0 * (0.7 + 0.6 * ((h >> 8) / 16777216.0)) / kC;
+              const double extra = 2 * 6.0 * (0.7 + 0.6 * h.unit()) / kC;
               const int da = d + int(std::lround(extra * fs_));
               if (da < kRingN - kBlock) taps_[m][i].push_back({ringIndex(m, cls(p), std::min(2, dark + 1)), da, float(g * aimed * 0.42)});
             }

@@ -28,6 +28,7 @@
 
 #include "freereed.h"
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -98,7 +99,7 @@ class HarmonicaModel : public Tube {
   double prevUo_ = 0, prevUm_ = 0;
   int earReed_ = -1;
   double earMean_ = 0, earPrev_ = 0, earPeriod_ = 1e9, earAge_ = 1e9;
-  uint32_t rng_ = 99991;
+  Rng rng_{99991};
   long violations_ = 0;
   int refreshCount_ = 0;  // samples since the active reeds were last looked at
   bool check_ = false;
@@ -113,7 +114,7 @@ class HarmonicaPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool) override {}
-  void seed(unsigned s) override { rng_ = 1234567u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(1234567) << 32) | s); }
   void setAccompaniment(double busy) override { busy_ += 0.01 * (busy - busy_); }
 
  private:
@@ -135,8 +136,8 @@ class HarmonicaPlayer : public Performer {
   bool handsOpen_ = false, endBreath_ = false;
   double busy_ = 0;            // the other parts in the harmonica's register (-play)
   double habitTrem_ = 0;       // the player's own hand tremolo on this long note
-  uint32_t rng_ = 1234567;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{1234567};
+  double urand() { return rng_.unit(); }
 };
 
 }  // namespace pajupilli

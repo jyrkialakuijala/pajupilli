@@ -16,6 +16,7 @@
 #include "horn.h"
 #include "slurs.h"
 #include "performer.h"
+#include "rng.h"
 
 namespace pajupilli {
 
@@ -61,7 +62,7 @@ class HornPlayer : public Performer {
   // listener (radians, two lags), heard as the sound above its beaming (~1.5 kHz) PJ_TP_BEAM (6) dB
   // x (angle / 30 degrees)^2 against its usual 15 degrees. PJ_TP_AIM=0: still.
   bool kBellAim_ = false;
-  double kTpBeam_ = 6, aimAng_[2] = {0.26, 0.26}, aimDrift_ = 0, aimDb_ = 0;
+  double kTpBeam_ = 6, aimAng_[2] = {0.26, 0.26}, aimDrift_ = 0, aimDb_ = 0, aimPosed_ = -1;
   float aimLp_ = 0, aimK_ = 0.18f;
   double atkPush_ = 0;
   // A slur to another partial: the lips overshoot towards it and the air
@@ -78,11 +79,11 @@ class HornPlayer : public Performer {
   int prevSlideNote_ = -1;  // (the last note, for its slide position)
   double kSlideTongue_;
   int prevPartial_ = -1;
-  uint32_t rng_ = 4242;
+  Rng rng_{4242};
   bool section_ = false;   // (vary: a section's player)
   double seatCents_ = 0;   // its own offset from the note (c)
   double w1a_ = 0, w1b_ = 0, w2a_ = 0, w2b_ = 0;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; }
+  double urand() { return rng_.sym(); }
 };
 
 }  // namespace pajupilli

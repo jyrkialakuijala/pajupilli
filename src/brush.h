@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "rng.h"
 #include "surface.h"
 
 namespace pajupilli {
@@ -93,13 +94,22 @@ class Brush {
   double x() const { return x_; }
   double y() const { return y_; }
   double load() const { return mode_ == kRest ? load_ : 0; }
+  // How much of a lying, drawn brush's press reaches the head (1: all of it): a sweep's wires ride the film's grain
+  // and hiss themselves; less of that pressed into the head is less of the drum under the sweep. A stroke: all of it.
+  void setRestHead(double x) { restHead_ = float(x); }
+  // A lying, drawn brush's wires on the film: the film's give under an end stiffer by `stiff` and the
+  // coating's grain finer by `grain` (a share of BrushSpec's), so the swirl hisses higher; a stroke
+  // keeps BrushSpec's (1, 1: alike).
+  void setRestGrain(double stiff, double grain) { restStiff_ = stiff; restGrain_ = grain; }
+  float restHead_ = 1;
+  double restStiff_ = 1, restGrain_ = 1;
   bool up() const { return mode_ == kUp; }
   bool touching() const { return touching_ > 0; }
   // One sample, before the head's step(): the ends against the head.
   void step();
   float force() const { return force_; }      // the ends' contact forces, summed (N)
   float scrape() const { return scrape_; }    // ... the part of it that is the grain (N)
-  void seed(uint32_t s) { rng_ = 4711u + 104729u * s; }
+  void seed(uint32_t s) { rng_.reseed((uint64_t(4711) << 32) | s); }
 
  private:
   void layout(double share = 1);  // the ends' own places in the footprint, new for each stroke
@@ -127,7 +137,7 @@ class Brush {
   int n_, next_ = 0, touching_ = 0, active_ = 0;
   double stiff_ = 1, drawn_ = 0;
   float force_ = 0, scrape_ = 0;
-  uint32_t rng_;
+  Rng rng_;
 };
 
 }  // namespace pajupilli

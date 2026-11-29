@@ -24,6 +24,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "rng.h"
+
 namespace pajupilli {
 
 class BodyBank {
@@ -32,11 +34,8 @@ class BodyBank {
     const int n = std::max(0, int((hi - lo) / spacing));
     n_ = n;
     for (auto* v : {&b0_, &a1_, &a2_, &x1_, &x2_, &y1_, &y2_, &ps_, &pd_, &m_, &d0_, &d1_, &d2_}) v->assign(n, 0.0f);
-    uint32_t r = seed * 2654435761u + 12345u;
-    auto rnd = [&]() {  // -1 .. 1
-      r = r * 1664525u + 1013904223u;
-      return (r >> 8) * (2.0 / 16777216.0) - 1;
-    };
+    Rng r((uint64_t(12345) << 32) | seed);
+    auto rnd = [&]() { return r.sym(); };  // -1 .. 1
     for (int k = 0; k < n; ++k) {
       const double f = lo + (k + 0.5 + 0.4 * rnd()) * spacing;
       const double w = 2 * M_PI * f / fs, alpha = std::sin(w) / (2 * q);

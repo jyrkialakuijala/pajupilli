@@ -166,6 +166,16 @@ static void readJazz(const DirInput& in, Direction& d) {
 Direction direct(const DirInput& in) {
   Direction d;
   readJazz(in, d);
+  if (gMode >= 0) {
+    MaqamInput mi = in.maqam;
+    mi.drums = in.drums;
+    mi.div = in.div;
+    mi.jazz = d.jazz;
+    std::string iqaWhy;
+    mi.iqa = readIqa(in.drums, std::max(1, in.div), &iqaWhy);
+    d.maqam = readMaqam(mi);
+    if (d.maqam.eastern && knob("PJ_DIRECTOR_IQA", 1.0) > 0) { d.iqa = mi.iqa; d.iqaWhy = iqaWhy; }
+  }
   const std::vector<DirNote>& nt = in.notes;
   const int n = int(nt.size());
   d.cues.assign(n, Cue{{0.5f, 0.5f, 0, 0.5f, 0, 1, 0, 1, 1, 0, 0, 0}});
@@ -505,6 +515,7 @@ Direction direct(const DirInput& in) {
     }
   }
   auto weight = [&](long tick) {
+    if (d.iqa.n > 0) return d.iqa.weight(double(tick) / double(div));  // (the cycle's own strokes, not the bar's)
     const long pos = tick % bar;
     if (pos == 0) return 1.0;
     if (compound) {

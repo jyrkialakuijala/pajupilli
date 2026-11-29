@@ -32,6 +32,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "rng.h"
+
 namespace pajupilli {
 
 // One key's strings, hammer and damper, as built.
@@ -433,7 +435,7 @@ class Piano {
   bool asleep_ = true;
   bool allStrings_ = false;  // (awake: every string computed, wake())
   int clock_ = 0;
-  uint32_t rng_ = 4242;
+  Rng rng_{4242};
   float pick_ = 0;        // the pickup's signal, this sample
   // The dampers' and the trapwork's noise (pedalNoise): the landings under way, the rail's
   // knocks in the case (a release and a press may overlap), where they enter the board, and
@@ -446,7 +448,7 @@ class Piano {
   int knocks_ = 0;           // (those under way)
   std::vector<float> trapPhi_;
   void knock(double impulse, double T, int at = -1);
-  uint32_t noiseRng_ = 1;
+  Rng noiseRng_{1};
   void land(Key& k);
   float stretch(Str& s);
 };

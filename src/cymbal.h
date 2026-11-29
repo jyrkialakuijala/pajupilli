@@ -38,6 +38,7 @@
 
 #include "brush.h"
 #include "performer.h"
+#include "rng.h"
 #include "plate.h"
 #include "tube.h"
 
@@ -232,7 +233,7 @@ class CymbalPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 52361u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(52361) << 32) | s); }
   static double stickSpeed(int velocity, double dynamics);  // m/s
 
  private:
@@ -256,7 +257,7 @@ class CymbalPlayer : public Performer {
   Turn swAim_, swNow_;
   double swThTo_ = 0, swThHome_ = 0;
   int swTurn_ = 0;
-  uint32_t rng_ = 52361u;
+  Rng rng_{52361};
   // The drift: where the hand is, where it goes, strokes left at this place.
   double bow_ = 0, bowTo_ = 0, home_ = 0, wander_ = 0, thWander_ = 0;
   int held_ = 0, side_ = 1;

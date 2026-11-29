@@ -7,6 +7,7 @@
 #include "knob.h"
 #include "oversample_data.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -180,7 +181,7 @@ void SingingArcModel::keyOn(int midi, int velocity) {
   }
   Note n;
   n.midi = midi;
-  n.f0 = 440 * std::exp2((midi - 69) / 12.0);
+  n.f0 = tunedHz(midi);
   // The key sets the arc's length (the column's share of the voltage: a harder key, a longer
   // arc; K1 the stroke) and, by its rheostat, its current.
   n.phi = std::clamp(0.30 + 0.1 * v + 0.3 * (length_ - 0.5), 0.28, kPhiHi);

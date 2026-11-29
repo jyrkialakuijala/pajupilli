@@ -489,6 +489,18 @@ Status of each step on 2026-11-27:
    to -60 dB [meas]); the next stroke clears every key let go with the full damper (the player
    moving on, no smear); `PJ_BELLS_HALFPEDAL=1`: the full stop at once. Not yet: hand damping,
    damped strokes, the damper's own release sound.
+   **Short notes let ring by context — built (2026-11-28, the user: "sometimes it is good,
+   sometimes it is too much ... if the piece is busy or there is an incompatible harmonic change,
+   then dampen them earlier").** The director (`src/midifile.cc`, before the last-chord listening)
+   holds a short note's key down to on + R: R = `PJ_BELLS_RING` 3 s (a ballad x1.4) x the band's
+   quiet around it (onsets a second over [on − 1, on + 2] s, drums at half: full at ≤ 2/s, none at
+   ≥ 8/s). It is let go earlier at the first onset group that clashes with the bell's pitch class
+   (semitone or major seventh 1, tritone 0.6, whole tone 0.35; each weighed by its length up to
+   0.5 s, the bass under C3 x1.5; a sum ≥ 1), and just before the same key is struck again. Then
+   the half pedal as above. A held key also survives the next stroke's clearing, so consonant
+   notes chime together. Checked on a two-chord test: C5 rang to 3 s over C major; G4 was cut at
+   the D♭ chord (A♭ a semitone from it); with a busy line (8 notes a second) nothing was extended.
+   `PJ_BELLS_RING=0`: as written.
 7. **Swing — not yet.**
 8. **Tuning — built** (section 9): `BarsPlayer::pull` at each stroke of a key not ringing, its
    own ringing bells heard too (`hearOwn`), ±15 c; `kBandChime` and `bandRatio` in `src/band.*`

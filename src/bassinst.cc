@@ -7,8 +7,10 @@
 #include <cstring>
 
 #include "knob.h"
+#include "rng.h"
 #include "slurs.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -61,7 +63,8 @@ double stopLength(const Bass& b, int s, int semis) {
   if (!semis) return 0;
   static const double kRingTune = knob("PJ_RING_TUNE", 1.0);
   const BassSpec& sp = b.spec();
-  const double et = semis + sp.openFlat[s];
+  const double et = semis + sp.openFlat[s] + (keyCents(sp.open[s] + semis) - keyCents(sp.open[s])) / 100;  // (a maqam: its degrees)
+  if (tunedToMaqam()) return b.openLength(s) / std::exp2(et / 12.0);
   const double fEt = sp.strings[s].f0 * std::exp2(et / 12.0);
   return b.openLength(s) / std::exp2((et + kRingTune * ringCents(sp, fEt) / 100) / 12.0);
 }
@@ -319,7 +322,7 @@ const char* BassPlayer::pluckPlaceName(double brightness) {
 
 BassPlayer::BassPlayer(BassModel& m) : Performer(m), m_(m), open_(m.bass().spec().open), top_(m.bass().spec().top) {}
 
-void BassPlayer::seed(unsigned s) { rng_ = 777u + 7919u * s; }
+void BassPlayer::seed(unsigned s) { rng_.reseed((uint64_t(777) << 32) | s); }
 
 void BassPlayer::setHold(bool h) {
   hold_ = h;
@@ -361,6 +364,8 @@ int BassPlayer::pickString(int midi) const {
 
 void BassPlayer::noteOn(int midi, int velocity) {
   if (midi < inst_.lo || midi > inst_.hi) return;
+  const bool slapped = slapNext_;  // (the bassist's choice for this note: planBassSlaps)
+  slapNext_ = false;
   static const double glideVel = knob("PJ_GLIDEVEL", 45), dvGlide = knob("PJ_DVGLIDE", 30);
   Bass& b = m_.bass();
   // The left hand alone: a soft key under a held one, on that key's string.
@@ -475,11 +480,15 @@ void BassPlayer::noteOn(int midi, int velocity) {
   // The pull's direction, the air knob: along the top (round, sustaining) at
   // its rest and below; turned up, more and more outward, so that the string
   // swings back onto the fingerboard (the growl, then the slap).
-  // A hard key does the same by itself: from velocity 100 the pull turns
-  // outward (the snap), fully at 127 (the slap).
+  // A hard key leans the pull a little outward (from velocity 100, to 0.3 rad at 127: the
+  // string growls). The slap itself (1.25 rad, the string snapping back onto the ebony) is not
+  // the key's: the bassist chooses it, now and then, for a strong note (planBassSlaps, from
+  // the score; slapNext). PJ_BASS_SLAP=2: the key's velocity again, as before 2026-11-28.
+  static const double kSlapMode = knob("PJ_BASS_SLAP", 1);
   const double snap = std::clamp((velocity - 100) / 27.0, 0.0, 1.0);
-  const double angle = std::max(std::clamp(0.05 + 1.25 * (air_ - 0.35) / 0.65, 0.0, 1.3),
-                                1.25 * snap * snap * (3 - 2 * snap)) + 0.06 * urand() + (ways & kWAngle ? 0.3 : 0.0);
+  const double lean = (kSlapMode > 1.5 ? 1.25 : 0.3) * snap * snap * (3 - 2 * snap);
+  const double angle = std::max(std::clamp(0.05 + 1.25 * (air_ - 0.35) / 0.65, 0.0, 1.3), slapped ? 1.25 : lean) +
+                       0.06 * urand() + (ways & kWAngle ? 0.3 : 0.0);
   // The hand, by the key's velocity: soft (up to 45) the thumb; then (to
   // 72) the flat finger, the index's side along the string; then the stacked
   // pull (index and middle as one); hard (from 100) the same pull turned
@@ -495,7 +504,9 @@ void BassPlayer::noteOn(int midi, int velocity) {
     b.pluck(s, semis ? b.openLength(s) / std::exp2((semis + b.spec().openFlat[s]) / 12.0) : 0, 1.3 * depth, 0.085 + 0.01 * urand(), 0.05, 0);
     b.touch(s, harmonic);
   } else {
-    b.pluck(s, semis ? b.openLength(s) / std::exp2((semis + b.spec().openFlat[s]) / 12.0) : 0, depth, where, angle, finger);
+    // (a maqam: the finger at its degree; src/maqam.h)
+    const double deg = (keyCents(b.spec().open[s] + semis) - keyCents(b.spec().open[s])) / 100;
+    b.pluck(s, semis ? b.openLength(s) / std::exp2((semis + b.spec().openFlat[s] + deg) / 12.0) : 0, depth, where, angle, finger);
   }
   harm_[s] = harmonic != 0;
   sinceAny_ = 0;
@@ -643,11 +654,8 @@ void BowPlayer::seed(unsigned s) {
 // draw the bow alike (speed and pressure 10 %). Each is somewhere else in its bow, so the
 // section's bow changes never fall together.
 void BowPlayer::vary(unsigned seat) {
-  uint32_t r = seat * 2246822519u + 4099u;
-  auto u = [&]() {  // -1 .. 1
-    r = r * 1664525u + 1013904223u;
-    return (r >> 8) * (2.0 / 16777216.0) - 1;
-  };
+  Rng r((uint64_t(4099) << 32) | seat);
+  auto u = [&]() { return r.sym(); };  // -1 .. 1
   seatCents_ = 6 * u();
   vib_.rateMul = 1 + 0.12 * u();
   vib_.depthMul = 1 + 0.3 * u();
@@ -658,12 +666,11 @@ void BowPlayer::vary(unsigned seat) {
   travel_ = 0.5 * (1 + u()) * seatBow_ * m_.bass().spec().bowLength;
   dir_ = u() > 0 ? 1 : -1;
   seated_ = true;
-  seatRng_ = r | 1;
+  seatRng_ = r;  // (its strokes go on drawing from the seat's stream)
   // Its section's habits, shared by the players of one kind of instrument and different from
   // the other sections': the vibrato's rate (7 % either way) and depth (15 %), when it begins,
   // the bow's speed (8 %: so its turning points) and pressure.
-  r = uint32_t(m_.bass().spec().strings[0].f0 * 16) * 2654435761u + 977u;
-  u();
+  r.reseed((uint64_t(977) << 32) | uint32_t(m_.bass().spec().strings[0].f0 * 16));
   vib_.rateMul *= 1 + 0.07 * u();
   vib_.depthMul *= 1 + 0.15 * u();
   seatVibDelay_ += 0.03 * (1 + u());
@@ -883,9 +890,9 @@ void BowPlayer::strike(int midi, int velocity) {
     dir_ = sinceAny_ > 1.0 ? 1 : -dir_;
     travel_ = 0;
     if (seated_) {  // (one of a section: anywhere in the first 3/4 of its bow, and either way)
-      seatRng_ = seatRng_ * 1664525u + 1013904223u;
-      travel_ = 0.75 * ((seatRng_ >> 8) / 16777216.0) * seatBow_ * m_.bass().spec().bowLength;
-      if (sinceAny_ > 1.0 && (seatRng_ & 0x80000000u)) dir_ = -1;
+      const double x = seatRng_.unit();
+      travel_ = 0.75 * x * seatBow_ * m_.bass().spec().bowLength;
+      if (sinceAny_ > 1.0 && x >= 0.5) dir_ = -1;
     }
   }
   place(s, midi, stopNote, harmonic);
@@ -1045,6 +1052,62 @@ void BowPlayer::render(float* out, int n) {
     }
     m_.process(out + i, m);
   }
+}
+
+
+std::vector<bool> planBassSlaps(const std::vector<BassSlapNote>& notes, int div, long barTicks, uint64_t seed) {
+  std::vector<bool> slap(notes.size(), false);
+  static const double kMode = knob("PJ_BASS_SLAP", 1);
+  if (kMode < 0.5 || kMode > 1.5 || notes.empty()) return slap;  // (2: the velocity decides, in the player)
+  static const int kMin = std::max(1, int(knob("PJ_BASS_SLAP_MIN", 2))), kMax = std::max(kMin, int(knob("PJ_BASS_SLAP_MAX", 16)));
+  const long bar = barTicks > 0 ? barTicks : 4L * div;
+  Rng rng(seed);
+  auto wait = [&] { return kMin + std::min(kMax - kMin, int(0.5 * (rng.uniform() + 1) * (kMax - kMin + 1))); };
+  // Each bar's loudest note and median (the part's own accents).
+  std::vector<int> barMax, barMed;
+  for (size_t i = 0; i < notes.size();) {
+    const long b = notes[i].tick / bar;
+    size_t j = i;
+    std::vector<int> v;
+    for (; j < notes.size() && notes[j].tick / bar == b; ++j) v.push_back(notes[j].vel);
+    std::sort(v.begin(), v.end());
+    for (size_t k = i; k < j; ++k) {
+      barMax.push_back(v.back());
+      barMed.push_back(v[v.size() / 2]);
+    }
+    i = j;
+  }
+  // Strong: among the part's loudest quarter, and loud in itself (86: the file's 100 or so, as
+  // the velocities arrive here, scaled for the room).
+  std::vector<int> all;
+  for (const BassSlapNote& n : notes) all.push_back(n.vel);
+  std::sort(all.begin(), all.end());
+  const int strong = std::max(86, all[all.size() * 3 / 4]);
+  long allowed = (notes[0].tick / bar + wait()) * bar;  // (not straight away: the first after a wait too)
+  long soonest = 0;  // (a crash's occasion: the shortest wait after the last slap)
+  for (size_t i = 0; i < notes.size(); ++i) {
+    const BassSlapNote& n = notes[i];
+    if (n.key > 67) continue;
+    // With a crash and the band at forte, any note may be slapped once the shortest wait is over.
+    const bool occasion = n.crashForte && n.tick >= soonest;
+    if (!occasion && (n.tick < allowed || n.vel < strong || n.vel < barMax[i])) continue;
+    // A flat bar (its loudest is its median): only its first strong note.
+    if (!occasion && barMax[i] <= barMed[i]) {
+      bool first = true;
+      for (size_t k = i; k-- > 0 && notes[k].tick / bar == n.tick / bar;)
+        if (notes[k].vel >= n.vel && notes[k].tick < n.tick) first = false;
+      if (!first) continue;
+    }
+    long next = -1;  // (time to ring: an eighth to the next onset)
+    for (size_t k = i + 1; k < notes.size() && next < 0; ++k)
+      if (notes[k].tick > n.tick) next = notes[k].tick;
+    if (next >= 0 && next - n.tick < div / 2) continue;
+    slap[i] = true;
+    for (size_t k = i + 1; k < notes.size() && notes[k].tick == n.tick; ++k) slap[k] = true;  // (a double stop: both)
+    allowed = (n.tick / bar + wait()) * bar;
+    soonest = (n.tick / bar + kMin) * bar;
+  }
+  return slap;
 }
 
 }  // namespace pajupilli

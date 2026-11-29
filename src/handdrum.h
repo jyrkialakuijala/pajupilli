@@ -23,6 +23,7 @@
 
 #include "membrane.h"
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -143,12 +144,12 @@ class HandDrumPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 6007u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(6007) << 32) | s); }
 
  private:
   double ur();
   HandDrumModel& m_;
-  uint32_t rng_ = 6007u;
+  Rng rng_{6007};
   // The two hands (0 right, 1 left): each lands on its own side of the head, the left a little
   // further in and lighter. A drum's strokes in quick succession alternate them; after a pause
   // its lead hand (the right) starts again. Per drum: the last stroke's time, hand and velocity.

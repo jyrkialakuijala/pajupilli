@@ -91,6 +91,7 @@
 #include <vector>
 
 #include "bassspeaker.h"
+#include "rng.h"
 
 namespace pajupilli {
 
@@ -137,6 +138,7 @@ class GuitarAmp {
     int oversample;                       // 1, 2 or 4
     double compRatio = 0, compAt = 0.05;  // the compressor pedal (0: none) and its threshold (V)
     double compRef = 0.2;                 // a peak it leaves where it was (V: its make-up)
+    double compAttack = 0.003, compRelease = 0.2;  // s
     // High gain (research/distortion_guitar.md 10). All off by default.
     bool adaa = false;                    // the stages' curves antialiased (first order)
     double knee = 3;                      // the power stage's knee: 3 (EL34), 2 (6L6: softer)
@@ -192,11 +194,18 @@ class GuitarAmp {
     // A bright input's coupling capacitor into its grid leak (Hz: a first-order high-pass before
     // the first stage; 0: none).
     double inHp = 0;
+    // A wah pedal left standing ("cocked"), before the first stage: its inductor's resonance at
+    // wahHz (Hz; 0: none), its Q, its gain there (wahDb), and what of the signal passes off the
+    // resonance (wahFloor, x; under a low-pass at wahTop: a wah lets little above it).
+    double wahHz = 0, wahQ = 2.5, wahDb = 8, wahFloor = 0.25, wahTop = 5000;
   };
   static Preset cleanCombo();
   static Preset cleanComboComp();
   static Preset crunchStack();
   static Preset slo();
+  static Preset british70(bool klipp);  // a British 100 W head of 1969-71, its fuzz stage in or out (research/riff_guitar.md 2)
+  static Preset british30();           // a British 30 W combo's drive channel (research/riff_guitar.md 3)
+  static Preset cockedWah();       // the riff guitarist's (research/riff_guitar.md): british70 behind a wah pedal left standing
   static Preset fliptopDi();       // GM 34: a two-pickup bass's DI and an fliptop bass amp, optical compressor
   // The bass stack's two channels (the Ampeg preamps of 1971-72: research/bass_amps.md 13.9): 1
   // "Bright" (the input through 0.005 uF into 220 k, a 145 Hz cut, then the Bass/Treble stack and
@@ -276,6 +285,9 @@ class GuitarAmp {
   int nCab_ = 0, nPost_ = 0;
   Tube t_[kMaxStages];
   OnePole pot_, hpOut_, inHp_;
+  Biquad wahRes_;
+  OnePole wahLp_;
+  double wahGain_ = 1;
   // The tone stack: third order, direct form (transposed).
   double tb_[4] = {}, ta_[4] = {}, tz_[3] = {};
   // The James stack: two biquads (at the stages' rate); the fixed filters after the stages.
@@ -300,7 +312,7 @@ class GuitarAmp {
   double sag_ = 0, sagA_ = 0, gridA_ = 0, gridRel_ = 0;
   double compEnv_ = 0, compAtk_ = 0, compRel_ = 0, compMakeup_ = 1;
   // The noise: a generator's state, the hum's one period, where in it.
-  uint32_t noise_ = 0x9e3779b9u;
+  Rng noise_{20260};
   std::vector<float> humWave_;
   size_t humAt_ = 0;
   // The gate: its detector, open or not, its hold left (s), its gain now (dB) and as a factor.

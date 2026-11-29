@@ -143,7 +143,7 @@ class TonewheelModel : public Tube {
   double mains_ = 0;  // the grid's drift (relative speed)
   // The generator's loading: each wheel's voltage sags a little with the contacts it feeds.
   double load_[kWheels + 1] = {}, loadNext_[kWheels + 1] = {};
-  uint32_t flRng_ = 1, dirtRng_ = 12345;
+  Rng flRng_{1}, dirtRng_{12345};
   std::vector<Key> keys_;
   TonewheelRegistration reg_;
   double gainU_[9] = {}, gainL_[9] = {}, gainP_[2] = {};
@@ -193,7 +193,7 @@ class TonewheelModel : public Tube {
   };
   std::vector<Cab> cab_;
   RotaryRoom room_;  // (their paths to the listener's pair: src/rotary.h)
-  uint32_t rng_ = 1;
+  Rng rng_{1};
   float last_ = 0;
   std::vector<float> side_, sideOut_;
   bool roomMics_ = true, inRoom_ = false;
@@ -269,7 +269,7 @@ class TonewheelPlayer : public Performer {
     r.rotaryFast = rotaryFast_;  // (the Rotary stays as it is turning)
     m_.setRegistration(r);
   }
-  void seed(unsigned s) override { rng_ = 777u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(777) << 32) | s); }
 
  private:
   void ride(double dt);
@@ -291,8 +291,8 @@ class TonewheelPlayer : public Performer {
   double exprShape_ = 1;
   double velSmooth_ = 90, rate_ = 0, sinceSwitch_ = 1e9, sinceNote_ = 1e9, intensity_ = 0, usual_ = 2;
   bool rotaryFast_ = false;
-  uint32_t rng_ = 777;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (1.0 / 16777216.0); }
+  Rng rng_{uint64_t(777) << 32};
+  double urand() { return rng_.unit(); }
 };
 
 }  // namespace pajupilli

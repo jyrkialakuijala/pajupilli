@@ -10,6 +10,7 @@
 #include "knob.h"
 #include "pianoboard_data.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -138,7 +139,41 @@ PianoDesign grandDesign() {
       s.K *= fastPow(knob("PJ_PIANO_KTOP2", 0.5), soft2);
       s.colour = std::max(0.0, s.colour - knob("PJ_PIANO_COLOURTOP2", 1.0) * soft2);
     }
+    // The copper-wound strings' hammers voiced a bit softer (the owner, 2026-11-28: "the bass
+    // hammers on grand piano that are on copper wired strings, they need to be a bit softer"), and
+    // then softer for a gentle blow but hardening under a hard one ("think of it as the felt
+    // fibers jamming together"): on keys 1-20 (to E2), back to the rest by key 25 (A2), the felt
+    // x PJ_PIANO_KWOUND (0.6), its fibres jamming from a force x PJ_PIANO_PIVOTWOUND (12) and
+    // more steeply there, the hardening x PJ_PIANO_COLOURWOUND (2.0). Above 1.5 kHz (a bass
+    // note's hardness: its partials 5-16 lie under 1 kHz), against before: -4 to -9.5 dB at
+    // velocity 40, -2 to -4 at 80, -1 to -2 at 115; the level within 0.8 dB. (The nap, which
+    // holds the middle's overtones back, jumps here: x 1.25 deeper, -21 dB at E2 v40, -0.4 at v115.)
+    {
+      const double w = std::clamp((25 - key) / 5.0, 0.0, 1.0);
+      s.K *= fastPow(knob("PJ_PIANO_KWOUND", 0.6), w);
+      s.colour *= lerp(1.0, knob("PJ_PIANO_COLOURWOUND", 2.0), w);
+    }
     s.pivot = knob("PJ_PIANO_PIVOT", 2.0);
+    {  // (the wound strings' felt: from what force its fibres jam, x PJ_PIANO_PIVOTWOUND, above)
+      const double w = std::clamp((25 - key) / 5.0, 0.0, 1.0);
+      s.pivot *= fastPow(knob("PJ_PIANO_PIVOTWOUND", 12.0), w);
+    }
+    // The top two octaves a little harder already under a gentle blow (the owner, 2026-11-28:
+    // "the highest 2 octaves could have a little bit harder felt already at low velocity, but
+    // don't overdo the effect"): the felt x PJ_PIANO_TOP2LOW (1.5) from C6 up (fading in from
+    // F#5), and its hardening lessened so that at PJ_PIANO_TOP2MEET (8) times the
+    // gentle blow's force the felt is where it was: a hard blow as before, the soft ones firmer.
+    // (The felt F = K d^p, past the pivot p + colour; K x a and 1/(p + c') = 1/(p + c) +
+    // ln a / (p ln r) keep the compression at r x pivot.)
+    {
+      const double top2 = std::clamp((key - 58) / 6.0, 0.0, 1.0);
+      const double a = fastPow(knob("PJ_PIANO_TOP2LOW", 1.5), top2), r = knob("PJ_PIANO_TOP2MEET", 8.0);
+      if (a != 1 && r > 1) {
+        const double inv = 1 / (s.p + s.colour) + std::log(a) / (s.p * std::log(r));
+        s.K *= a;
+        s.colour = std::max(0.0, 1 / inv - s.p);
+      }
+    }
     // The keys evened across the bass break: the board gives the lowest plain strings ~3 dB more
     // than the top wound ones (their partials 2-4, which the long bridge's end radiates better).
     // PJ_PIANO_BREAKEVEN (dB): the wound keys up by it at key 20, none at key 12; the plain ones
@@ -346,7 +381,8 @@ void Piano::build() {
     dumpKey_ = dump ? int(knob("PJ_PIANO_FORCEKEY", -1)) : -1;
   }
   pickSide_ = float(d_.pickupSide);
-  rng_ = d_.seed;
+  // (Its draws: one stream per purpose, from the instrument's seed.)
+  rng_.reseed(uint64_t(d_.seed) << 8);
   const int kB = nB_, kP = nP_, kKeys = nKeys_;
   // The felt, hardening more steeply from a gentle blow's force up.
   PianoKey sc[PianoDesign::kMaxKeys];
@@ -446,8 +482,7 @@ void Piano::build() {
       st.key = k;
       st.off = total_;
       st.n = count[k];
-      rng_ = rng_ * 1664525u + 1013904223u;
-      const double r = (rng_ >> 8) / 16777216.0;
+      const double r = rng_.unit();
       st.tanH = float((j == 1 ? -1 : 1) * d_.tilt * (0.55 + 0.9 * r));
       total_ += st.n;
       str_.push_back(st);
@@ -476,13 +511,13 @@ void Piano::build() {
   bloomFloor_.assign(total_, 1.0f);
 
   const double hamW = d_.hammerWidth;
-  uint32_t rng2 = d_.seed * 2654435761u + 1;  // (the out-of-tune piano's own draws: the others stay as they are)
-  auto draw2 = [&]() { rng2 = rng2 * 1664525u + 1013904223u; return (rng2 >> 8) / 16777216.0; };
+  Rng rng2((uint64_t(d_.seed) << 8) | 1);  // (the out-of-tune piano's own draws: the others stay as they are)
+  auto draw2 = [&]() { return rng2.unit(); };
   if (d_.tackHard > 0) {
     // (the tacks: each key's hammer meets one or two of its strings with a metal head, the rest
     // with softer felt around it; its face uneven, each string met at its own moment; its own draws)
-    uint32_t rng3 = d_.seed * 40503u + 7;
-    auto draw3 = [&]() { rng3 = rng3 * 1664525u + 1013904223u; return (rng3 >> 8) / 16777216.0; };
+    Rng rng3((uint64_t(d_.seed) << 8) | 2);
+    auto draw3 = [&]() { return rng3.unit(); };
     for (int k = 0; k < keys(); ++k) {
       const int ns = key_[k].ns;
       const int hit = int(draw3() * ns), two = ns > 2 && draw3() < 0.4 ? (hit + 1 + int(draw3() * (ns - 1))) % ns : -1;
@@ -502,8 +537,7 @@ void Piano::build() {
     const int j = int(&st - &str_[key_[st.key].s0]);
     // The unison: the strings of a key a little apart (cents): the middle
     // one true, the outer ones either side, never quite evenly.
-    rng_ = rng_ * 1664525u + 1013904223u;
-    const double r = (rng_ >> 8) / 16777216.0;
+    const double r = rng_.unit();
     // (PJ_PIANO_UNIDET >= 0: every unison exactly that far apart (cents), for the coupling study)
     static const double kUniDet = knob("PJ_PIANO_UNIDET", -1);
     const double spread = kUniDet >= 0 ? kUniDet : lerp(d_.unisonCents[0], d_.unisonCents[1], st.key / 87.0) * (0.7 + 0.6 * r);
@@ -540,6 +574,7 @@ void Piano::build() {
     // (A support that does not move takes from every mode alike.)
     const double support = nB_ ? 0.0 : s.tension / (s.len * std::max(d_.supportR, 1.0));
     const double supportFc = d_.supportFc;
+    cents += keyCents(st.key + 21);  // (the piece's maqam: src/maqam.h)
     const double f0 = s.f1 / std::sqrt(1 + s.B) * std::exp2(cents / 1200);
     const double modalMass = s.mu * s.len / 2;
     // Sideways the string is tuned a little apart from up-and-down (the
@@ -550,8 +585,7 @@ void Piano::build() {
     // Apart, the sideways swing is heard by itself: weaker, far longer, and
     // drifting against the other.
     const double kSideTune = d_.sideTuneCents;
-    rng_ = rng_ * 1664525u + 1013904223u;
-    const double rs = (rng_ >> 8) / 16777216.0;
+    const double rs = rng_.unit();
     const double sideTune = std::exp2((rs < 0.5 ? -1 : 1) * kSideTune * (0.5 + std::fmod(rs * 2, 1.0)) / 1200);
     const double rate0 = s.damperRate;
     double comply = 0;
@@ -605,10 +639,9 @@ void Piano::build() {
         const double place = std::clamp((52 - (st.key + 21)) / 16.0, 0.0, 1.0);
         const double up = std::clamp(std::log2(f / 350) / 1.5, 0.0, 1.0);
         if (place * up > 0) {
-          uint32_t h = uint32_t(st.key + 1) * 2654435761u ^ uint32_t(n) * 40503u;
-          h = h * 1664525u + 1013904223u;
-          const double r = (h >> 8 & 0xffff) / 65536.0;
-          const bool late = (h >> 24) % 3 == 0;
+          Rng h((uint64_t(st.key) << 16) | uint64_t(n));
+          const double r = h.unit();
+          const bool late = h.next() % 3 == 0;
           const double ms = late ? 80 * fastPow(220.0 / 80, r) : 15 * fastPow(4.0, r);
           bloomTau_[m] = float(ms * 1e-3 * fs_);
           const double db = -(late ? 16.0 : 7.0) * std::min(1.5, d_.bloom) * place * up;
@@ -792,12 +825,9 @@ void Piano::build() {
   {
     // Each damper's regulation: how much of the lift it still has to fall when the others touch
     // (0 .. damperSpread m), fixed for the instrument; its own draws.
-    uint32_t r = d_.seed * 2246822519u + 3;
-    for (int k = 0; k < kKeys; ++k) {
-      r = r * 1664525u + 1013904223u;
-      key_[k].landDelay = float(d_.damperSpread * ((r >> 8) / 16777216.0));
-    }
-    noiseRng_ = d_.seed * 3266489917u + 11;
+    Rng r((uint64_t(d_.seed) << 8) | 3);
+    for (int k = 0; k < kKeys; ++k) key_[k].landDelay = float(d_.damperSpread * r.unit());
+    noiseRng_.reseed((uint64_t(d_.seed) << 8) | 4);
   }
   // (The board's data: [patch][resonance], this board's count of each.)
   for (int p = 0; p < kP; ++p)
@@ -839,11 +869,8 @@ void Piano::build() {
       yhi = std::max(yhi, double(d_.board.patchPos[2 * p + 1]));
     }
     std::vector<double> ys(n, 0.0), zs(n);
-    uint32_t r = d_.seed * 2654435761u + 77;
-    for (int m = 1; m < n; ++m) {
-      r = r * 1664525u + 1013904223u;
-      ys[m] = ys[m - 1] + 0.02 + 0.09 * ((r >> 8) / 16777216.0);
-    }
+    Rng r((uint64_t(d_.seed) << 8) | 5);
+    for (int m = 1; m < n; ++m) ys[m] = ys[m - 1] + 0.02 + 0.09 * r.unit();
     const double shift = 0.5 * (ylo + yhi) - 0.5 * (ys[0] + ys[n - 1]);
     for (double& y : ys) y += shift;
     auto near = [&](double y, double z) {  // (its sum of 1 / d over the patches)
@@ -1159,8 +1186,7 @@ void Piano::damper(int key, bool down, double speed, double loud) {
     // (the contact: the head let go from where it was lifted to, falling; the felt meets the
     // strings when it gets there, and takes them as the contact does)
     if (speed < 0) {
-      noiseRng_ = noiseRng_ * 1664525u + 1013904223u;
-      speed = d_.damperFall * (0.75 + 0.5 * ((noiseRng_ >> 8) / 16777216.0));
+      speed = d_.damperFall * (0.75 + 0.5 * noiseRng_.unit());
     }
     if (noise_ > 0) {
       k.hy = 0.3e-3f + k.landDelay + k.dW / (dFeltK_ * std::max(1, k.ns));  // (from its rest)
@@ -1188,8 +1214,7 @@ void Piano::damper(int key, bool down, double speed, double loud) {
     // ones touch, over its speed (0 .. ~4 ms at 0.12 m/s: the landings of a pedal's release
     // smeared into a "chuff", not one click).
     if (speed < 0) {
-      noiseRng_ = noiseRng_ * 1664525u + 1013904223u;
-      speed = d_.damperFall * (0.75 + 0.5 * ((noiseRng_ >> 8) / 16777216.0));
+      speed = d_.damperFall * (0.75 + 0.5 * noiseRng_.unit());
     }
     const double T = d_.damperContact;
     k.landN = std::max(2, int(T * fs_ + 0.5));

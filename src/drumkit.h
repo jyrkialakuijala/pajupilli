@@ -50,6 +50,11 @@ struct KickSetup {
   double kicksPerBeat = 0, kickVel = 0, kickOnBeat = 0;  // the drum channel's 35/36: how many, how hard, on the beat
 };
 const char* chooseKick(const KickSetup& s, std::string* why);
+// The kit tuned for the piece (src/kittune.h), with its bass drum chosen: each setup's tuning (the
+// bop kit, 12-14-18: rack tom F3, floor tom C3, the snare's heads Eb4 over Ab4, the 18" high with a
+// towel), the whole kit then a semitone or two up or down where its notes sit better in the
+// piece's harmony: pc[12] the notes' pitch classes (seconds sounding), bass[12] the bass's.
+void planKit(const char* kick, const double pc[12], const double bass[12], std::string* why);
 const char*& chosenKick();
 double drumTrimDb(const char* inst);  // what is over +6 dB: the direct sound alone
 const char* drumName(int gmKey);  // General MIDI's name of the key ("" outside 35 .. 81)

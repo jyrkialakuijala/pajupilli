@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -269,17 +270,14 @@ void FmSynthModel::keyOn(int midi, int velocity) {
   n.midi = midi;
   n.gens.resize(ng);
   n.norm = 1 / std::sqrt(double(ng));
-  const double f0 = 440 * std::exp2((midi - 69) / 12.0);
+  const double f0 = tunedHz(midi);
   const double kRateScale = 44100.0 / instrument().fs;
   for (int gi = 0; gi < ng; ++gi) {
     Gen& g = n.gens[gi];
     const double dHz = ng > 1 ? kSpread * (gi - (ng - 1) / 2.0) / 7.0 : 0.0;
-    // the generator's own ways: fixed per key and generator
-    unsigned h = 2166136261u ^ unsigned(midi * 131 + gi * 7919);
-    auto u = [&h] {  // -1 .. 1
-      h ^= h << 13, h ^= h >> 17, h ^= h << 5;
-      return (h & 0xffffff) / double(0x800000) - 1;
-    };
+    // the generator's own ways: fixed per key and generator (a stream seeded by the two)
+    Rng r((uint64_t(uint32_t(midi)) << 32) | uint32_t(gi));
+    auto u = [&r] { return r.sym(); };  // -1 .. 1
     const double vary = ng > 1 ? kVary : 0.0;
     for (int i = 0; i < 6; ++i) {
       const OpParams& p = v.op[i];
@@ -294,8 +292,7 @@ void FmSynthModel::keyOn(int midi, int velocity) {
       o.env.init(p.rates, p.levels, ol, scaleRate(midi, p.rs), kRateScale * std::exp(vary * 0.03 * u()));
       o.logfreq = oscFreq(f0 + dHz, p);
       // Key sync off: each operator's phase wherever its free-running oscillator is.
-      rng_ = rng_ * 1664525u + 1013904223u;
-      o.phase = v.oks ? 0 : (rng_ >> 8);
+      o.phase = v.oks ? 0 : uint32_t(rng_.next() >> 40);  // (24 bits)
       o.gain = 0;
     }
   }

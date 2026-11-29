@@ -6,6 +6,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -131,7 +132,7 @@ void EchoesModel::keyOn(int midi, int velocity) {
   notes_.emplace_back();
   Note& n = notes_.back();
   n.midi = midi;
-  n.f0 = 440 * std::exp2((midi - 69) / 12.0);
+  n.f0 = tunedHz(midi);
   // The fork's own losses (its mounting and the box take the note's energy over seconds; the
   // clang's modes die in a fraction of one) and the damper's felt.
   const double f = n.f0;
@@ -144,9 +145,7 @@ void EchoesModel::keyOn(int midi, int velocity) {
     n.sDamp[k] = 6.91 / (k ? 0.08 : tDamp);
   }
   // Each box cut a little off its fork (fixed per key).
-  uint32_t hsh = uint32_t(midi) * 2654435761u;
-  hsh ^= hsh >> 13;
-  n.boxDetune = kBoxCut * (2 * ((hsh & 1023) / 1023.0) - 1);
+  n.boxDetune = kBoxCut * Rng(uint64_t(midi)).sym();
   n.pan = std::clamp((midi - 64) / 100.0, -0.2, 0.2);
   std::memset(n.re, 0, sizeof(n.re));
   std::memset(n.im, 0, sizeof(n.im));

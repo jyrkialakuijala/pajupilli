@@ -28,7 +28,23 @@ plan. The code is in `src/midifile.cc` (the swirls, the ending) and `src/drumkit
   play around it (`PJ_SWIRL_UNDER`), and the ending's strokes are set against the band's last
   notes (the bass drum a little over them, the crash under them).
 
-Not built: everything below.
+- **The swirl with two hands, the tapping hand listening.** When the file gives no snare strokes,
+  the left brush circles and the right taps light figures (three two-bar phrases in four,
+  `PJ_SNARE_TAPS`). The file player reads the song for it (`PJ_SNARE_TAPS_LISTEN=0`: off):
+  - under a singer's phrase the taps are thinned to a soft 2 and 4;
+  - after a phrase end of the lead (the singer; without one, a wind playing one note at a time)
+    with two beats or more of silence, a short answer of two or three taps in the gap, from half a
+    beat after the last note;
+  - in a bass solo (two bars or more without the lead, the bass busy or high, the others no
+    busier than it) only the lightest 2 and 4, in every other phrase.
+
+- **The snare's swirl is higher, and the kit stands further back (2026-11-29).** The swirl's hiss
+  (2–6 kHz) now leads its membrane (`research/jazz_drums.md` 5.6a). The drums of a jazz set with a grand
+  (jazz, a piano and an upright bass, or the brushed snare) stand 1.5 m behind the band's line
+  (`PJ_DRUM_BACK`, 0: as before), direct 27 % instead of 45 %, and the grand's room microphones hear them.
+  Their loudness stays within 0.5 dB and their time is unchanged.
+
+Not built: everything below, but for these taps (part of section 4's singer and bass solo rows).
 
 ## 2. Brush breaks
 
@@ -119,6 +135,8 @@ Built of this: only the two bars without swirl before the final note (section 1)
 built yet.
 
 ## 5. Next steps, in order of use
+
+(The ride and the hi-hat in the groove, their accents, swing and variation: `Hihat.md`.)
 
 1. A setup figure in the bar before the final note (so the hit is not a surprise).
 2. The final crash choked when the band's last note is short, left to ring when it is held.

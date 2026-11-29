@@ -121,9 +121,9 @@ class Player : public Performer {
   double kDynH_, kDynP_, kVelDyn_;
   double kAttackKick_;
   // Slow random wander of breath support, jet aim and lip opening (~0.3-4 Hz).
-  uint32_t rng_ = 4242;
+  Rng rng_{4242};
   double w1a_ = 0, w1b_ = 0, w2a_ = 0, w2b_ = 0, w3a_ = 0, w3b_ = 0;
-  double urand() { rng_ = rng_ * 1664525u + 1013904223u; return (rng_ >> 8) * (2.0 / 16777216.0) - 1; }
+  double urand() { return rng_.sym(); }  // -1 .. 1
   double velDyn_ = 0, velDynTarget_ = 0;  // dynamics offset from key velocity
   // A practised slur (src/slurs.h; tools/slurs.py, kind 'jet'): on top of the register kick, the
   // air pushed or eased at the change, the lips' jet shortened (up) or lengthened (down) and

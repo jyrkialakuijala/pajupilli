@@ -73,8 +73,7 @@ void StickSnare::rimShot(int hand, double speed, double theta) {
   // at one point: the modes do not all start together, and the crack has no
   // needle of a peak), the same energy as a single kick.
   auto kick = [&](Ring& r, double a) {
-    rng_ = rng_ * 1664525u + 1013904223u;
-    const double ph = 2 * kPi * ((rng_ >> 8) * (1.0 / 16777216.0));
+    const double ph = 2 * kPi * rng_.unit();
     const double w = std::sqrt(std::max(1e-9, -double(r.a21) / std::max(1e-9, double(r.a12))));  // its pulsatance
     r.v += float(a * std::cos(ph));
     r.x += float(a * std::sin(ph) / w);
@@ -184,10 +183,7 @@ float StickSnareModel::sample() {
 
 StickSnarePlayer::StickSnarePlayer(StickSnareModel& m) : Performer(m), m_(m) {}
 
-double StickSnarePlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
-}
+double StickSnarePlayer::ur() { return rng_.unit(); }
 
 double StickSnarePlayer::stickSpeed(int velocity, double dynamics) {
   // ~ velocity^1.75 (General MIDI's ~30 dB from 16 to 127; the drum gives a

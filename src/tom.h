@@ -124,14 +124,14 @@ class TomPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 6131u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(6131) << 32) | s); }
   static double stickSpeed(int velocity, double dynamics);  // m/s
   static double brushSpeed(int velocity, double dynamics);  // m/s
 
  private:
   double ur();
   TomModel& m_;
-  uint32_t rng_ = 6131u;
+  Rng rng_{uint64_t(6131) << 32};
 };
 
 }  // namespace pajupilli

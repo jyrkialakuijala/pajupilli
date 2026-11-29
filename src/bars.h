@@ -37,6 +37,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "rng.h"
+
 namespace pajupilli {
 
 struct BarKey {
@@ -48,6 +50,9 @@ struct BarKey {
   double hitVary[kModes] = {}; // ... and what is added x a number in -1 .. 1, new for each stroke
   double loss[kModes] = {};    // its own loss (1/s)
   double damp[kModes] = {};    // the damper's on it, resting (1/s)
+  // A mallet landing on it still ringing (as the grand's hammer, src/piano.cc restrikeLn_): the log
+  // of what is left of each mode's swing, by how far the mode moves where it lands (0: nothing taken).
+  double restrikeLn[kModes] = {};
   double couple[kModes] = {};  // its push on the resonator's air and the air's on it (1/s^2)
   double rad[kModes] = {};     // its sound at a microphone, Pa per unit acceleration
   bool resonator = false;
@@ -144,7 +149,7 @@ class Bars {
   std::vector<Case> case_;
   float knockIn_ = 0;
   bool knockOn_ = false;
-  uint32_t rng_ = 2024;
+  Rng rng_{2024};
 };
 
 }  // namespace pajupilli

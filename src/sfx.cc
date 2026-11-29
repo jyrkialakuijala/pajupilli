@@ -328,7 +328,7 @@ bool Sfx::applauding() const {
 }
 
 void Sfx::bravo(double strength) {
-  const uint32_t keep = rng_;
+  const Rng keep = rng_;
   rng_ = shoutRng_;
   const int n = strength > 0.95 ? 3 : strength > 0.85 ? 2 : 1;
   for (int i = 0; i < n; ++i) {
@@ -338,7 +338,7 @@ void Sfx::bravo(double strength) {
     // women (~260-330 Hz, 15 cm); each from his own seat, a little later than
     // the first.
     const bool woman = u01() < 0.3;
-    s.v.init(fs_, rng_ >> 8, 5 + i);
+    s.v.init(fs_, unsigned(rng_.next() >> 40), 5 + i);
     s.note = woman ? 70 : 45;
     s.f = woman ? 260 + 70 * u01() : 150 + 40 * u01();
     s.lung = 1300 + 900 * strength * (0.8 + 0.2 * u01());

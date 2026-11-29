@@ -7,6 +7,7 @@
 
 #include "hihat.h"
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -56,7 +57,7 @@ class HiHatPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 31337u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(31337) << 32) | s); }
 
  private:
   double ur();
@@ -64,7 +65,7 @@ class HiHatPlayer : public Performer {
   void stroke(int velocity);
   void control(double dt);
   HiHatModel& m_;
-  uint32_t rng_ = 31337u;
+  Rng rng_{31337};
   enum Foot { kDown, kReady, kOpen } foot_ = kDown;
   double leanX_ = 0, leanY_ = 0;
   double strokeIn_ = -1, closeIn_ = -1, liftIn_ = -1, since42_ = 100;

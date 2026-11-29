@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "maqam.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -25,9 +26,15 @@ constexpr int kFoot[9] = {-12, 7, 0, 12, 19, 24, 28, 31, 36};
 int teethOf(int n) { return n >= 85 ? 192 : 2 << ((n - 1) / 12); }
 int gearOf(int n) { return n >= 85 ? 5 + (n - 85) : (n - 1) % 12; }
 
-struct Rng {
-  uint32_t s;
-  double u() { s = s * 1664525u + 1013904223u; return (s >> 8) * (1.0 / 16777216.0); }
+// The organ's draws: one Rng (src/rng.h) per purpose, seeded by the organ's serial, what the
+// draws are for (a tag) and which wheel, shaft or key: the same organ, the same wheels.
+uint64_t seedOf(uint32_t serial, int tag, int i) {
+  return (uint64_t(serial) << 32) | (uint64_t(uint32_t(tag) & 0xff) << 24) | (uint32_t(i) & 0xffffff);
+}
+struct Draws {
+  explicit Draws(uint64_t seed) : g(seed) {}
+  Rng g;
+  double u() { return g.unit(); }
   double n() {  // (a normal draw)
     const double a = std::max(u(), 1e-12), b = u();
     return std::sqrt(-2 * std::log(a)) * std::cos(2 * M_PI * b);
@@ -178,11 +185,11 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
   const double fs = inst.fs;
   const uint32_t serial = uint32_t(knob("PJ_TONEWHEEL_SERIAL", 1957));
   const double age = knob("PJ_TONEWHEEL_AGE", 1.0);
-  rng_ = serial * 2654435761u + 5u;
+  rng_.reseed(seedOf(serial, 8, 0));
   for (int g = 0; g < 12; ++g) {
-    turnsPerSec_[g] = 20 * kRatio[g];
+    turnsPerSec_[g] = 20 * kRatio[g] * std::exp2(keyCents(g) / 1200);  // (shaft 0 is C; the piece's maqam, src/maqam.h: the gears cut for it)
     inc_[g] = uint32_t(std::llround(turnsPerSec_[g] / fs * 4294967296.0));
-    Rng r{serial * 7919u + uint32_t(g) * 104729u};
+    Draws r{seedOf(serial, 1, g)};
     phase_[g] = uint32_t(r.u() * 4294967296.0);  // (where each shaft stood when the motor was started)
   }
   // Each wheel: one revolution of its pickup's voltage (research/tonewheel_organ.md §3.3, §4).
@@ -196,14 +203,14 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     const int T = teethOf(n);
     int N = 1024;
     while (N < 32 * T) N <<= 1;
-    Rng r{serial * 31337u + uint32_t(n) * 2246822519u};
+    Draws r{seedOf(serial, 2, n)};
     // The wheel's eccentricity and ovality: its tone swells and fades once a revolution.
     const double ma = age * 0.035 * (0.3 + std::fabs(r.n())), pa = 2 * M_PI * r.u();
     // The shaft's own (both its wheels alike, no other shaft): bent, its wheels' gap to their
     // pickups swelling and closing once a turn; its driven gear's runout and ovality, the shaft
     // turning a little fast and slow once and twice a turn (its angle off by up to ~1e-3 rad:
     // ~1 c of vibrato at the rotation rate); where it stood when the motor started.
-    Rng rs{serial * 15485863u + uint32_t(shaftOf_[n]) * 2654435761u};
+    Draws rs{seedOf(serial, 3, shaftOf_[n])};
     const double msh = age * 0.03 * (0.3 + std::fabs(rs.n())), psh = 2 * M_PI * rs.u();
     const double de1 = knob("PJ_TONEWHEEL_SHAFT", 1.0) * age * 6e-4 * std::fabs(rs.n()), pe1 = 2 * M_PI * rs.u();
     const double de2 = 0.4 * de1 * rs.u(), pe2 = 2 * M_PI * rs.u();
@@ -254,7 +261,7 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     std::vector<double> sa(kSubs + 1, 0.0), sp(kSubs + 1, 0.0);
     {
       static const double kSubDb = knob("PJ_TONEWHEEL_SUBS", -40.0);
-      Rng rsub{serial * 92821u + uint32_t(n) * 3266489917u};
+      Draws rsub{seedOf(serial, 4, n)};
       double e2 = 0;
       for (int k = 1; k <= kSubs; ++k) {
         if (k % T == 0) continue;
@@ -308,7 +315,7 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
   // wheels, less low down (research/tonewheel_organ.md §3.1: the couplings absorb, not remove).
   {
     const double ctlDt = 32 / fs, sigma = knob("PJ_TONEWHEEL_FLUTTER", 1.0) * age * 1.5e-4;
-    Rng r{serial * 4099u + 17u};
+    Draws r{seedOf(serial, 5, 0)};
     for (int n = 1; n <= kWheels; ++n) {
       double x = 0, v = 0, sum = 0;
       const int steps = int(5 / ctlDt);
@@ -320,7 +327,7 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
       }
       flG_[n] = sigma / std::max(std::sqrt(sum / steps), 1e-12);
     }
-    flRng_ = serial * 6007u + 3u;
+    flRng_.reseed(seedOf(serial, 7, 0));
   }
   microRing_.assign(size_t(0.02 * fs) + 8, 0.0f);
   // The scanner's line (~0.8 ms).
@@ -592,12 +599,11 @@ void TonewheelModel::moveDrawbars(double dt) {
 // the key's speed; each bounces a few times (research/tonewheel_organ.md §6.2;
 // research/tonewheel_character.md §3).
 void TonewheelModel::schedule(Key& k, int velocity, bool closing) {
-  Rng order{uint32_t(knob("PJ_TONEWHEEL_SERIAL", 1957)) * 97u + uint32_t(k.div * 128 + k.midi) * 2654435761u};
+  Draws order{seedOf(uint32_t(knob("PJ_TONEWHEEL_SERIAL", 1957)), 6, k.div * 128 + k.midi)};
   int slot[9];
   for (int j = 0; j < 9; ++j) slot[j] = j;
   for (int j = 8; j > 0; --j) std::swap(slot[j], slot[int(order.u() * (j + 1))]);
-  rng_ = rng_ * 1664525u + 1013904223u;
-  Rng r{rng_};
+  Draws r{rng_.next()};
   const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
   const double spread = closing ? (velocity < 20 ? (10 + (20 - velocity) * 4.5) * 1e-3 : (0.1 + 2.9 * (1 - v) * (1 - v)) * 1e-3)
                                 : (0.3 + 1.2 * r.u()) * 1e-3;
@@ -700,10 +706,8 @@ float TonewheelModel::sample() {
     static const double kMains = knob("PJ_TONEWHEEL_MAINS", 1.0);
     const double cdt = 32 * dt;
     auto noise = [this] {
-      flRng_ = flRng_ * 1664525u + 1013904223u;
-      const double a = std::max((flRng_ >> 8) * (1.0 / 16777216.0), 1e-12);
-      flRng_ = flRng_ * 1664525u + 1013904223u;
-      return std::sqrt(-2 * std::log(a)) * std::cos(2 * M_PI * (flRng_ >> 8) * (1.0 / 16777216.0));
+      const double a = std::max(flRng_.unit(), 1e-12);
+      return std::sqrt(-2 * std::log(a)) * std::cos(2 * M_PI * flRng_.unit());
     };
     mains_ += -mains_ * cdt / 20 + kMains * 3e-4 * std::sqrt(2 * cdt / 20) * noise();
     const double common = noise();
@@ -756,8 +760,8 @@ float TonewheelModel::sample() {
       static const double kDirt = knob("PJ_TONEWHEEL_DIRT", 0.3) * knob("PJ_TONEWHEEL_AGE", 1.0);
       if (c.brk > 0) c.brk -= dt;
       else if (c.closed && kDirt > 0) {
-        dirtRng_ = dirtRng_ * 1664525u + 1013904223u;  // (its own draws: the wheels' flutter is the generator's alone)
-        if ((dirtRng_ >> 8) * (1.0 / 16777216.0) < kDirt * 0.03 * dt) c.brk = 1e-4 + 1.9e-3 * ((dirtRng_ >> 4) & 0xfff) / 4096.0;
+        // (its own draws: the wheels' flutter is the generator's alone)
+        if (dirtRng_.unit() < kDirt * 0.03 * dt) c.brk = 1e-4 + 1.9e-3 * dirtRng_.unit();
       }
       // The contact's resistance falls over ~0.15 ms as it closes, and breaks at once.
       const double target = c.closed && c.brk <= 0 ? 1 : 0;
@@ -877,8 +881,7 @@ float TonewheelModel::sample() {
   static const double kA = 1 - std::exp(-2 * M_PI * 1000 / fs), kShelfA = 1 - std::exp(-2 * M_PI * 250 / fs);
   static const double kValve = knob("PJ_TONEWHEEL_VALVE", 1.0) * 0.45;
   static const double kMod = knob("PJ_TONEWHEEL_MICROMOD", 0.6);  // (the valves hear ~1/8 of the signal: ~1 % of gain)
-  rng_ = rng_ * 1664525u + 1013904223u;
-  const double hiss = 2e-6 * ((rng_ >> 8) * (2.0 / 16777216.0) - 1);  // (the preamp's hiss)
+  const double hiss = 2e-6 * rng_.sym();  // (the preamp's hiss)
   double y = 0, yc[4];
   float l = 0, r = 0;
   for (int c = 0; c < nc; ++c) {

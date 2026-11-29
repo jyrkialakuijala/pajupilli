@@ -40,6 +40,7 @@
 #include "guitar.h"
 #include "guitaramp.h"
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -102,7 +103,7 @@ class BassLinePlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 4242u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
 
  protected:
   static constexpr int kStrings = 4;
@@ -125,7 +126,7 @@ class BassLinePlayer : public Performer {
 
  private:
   void play();
-  uint32_t rng_ = 4242u;
+  Rng rng_{4242};
   std::vector<Asked> asked_;
 };
 

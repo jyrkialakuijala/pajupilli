@@ -324,8 +324,7 @@ float HiHat::sample() {
     for (int k = 0; k < bot_.modes(); ++k) s += mb[k] * vB[k];
     y[mic] = (s - prev_[mic]) * float(fs_);
     prev_[mic] = s;
-    rng_ = rng_ * 1664525u + 1013904223u;
-    const float w = ((rng_ >> 8) * (1.0f / 8388608.0f) - 1.0f) * 1.73f;  // unit rms
+    const float w = rng_.uniform() * 1.73f;  // unit rms
     const float a = float(std::exp(-2 * kPi * 1500 * dt_));
     hp_[mic] = a * (hp_[mic] + w - hpIn_[mic]);
     hpIn_[mic] = w;

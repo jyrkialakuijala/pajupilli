@@ -2,6 +2,8 @@
 // circles): set by the MIDI file player as it renders; not valid live.
 #pragma once
 
+#include <vector>
+
 namespace pajupilli {
 
 struct SongClock {
@@ -27,6 +29,12 @@ struct SongClock {
   // The ending: from this moment of the song (s) no brush circles on the snare of its own accord or because
   // the file holds a swirl (two bars before the final note; the file player sets it). Strokes still sound.
   double brushEnd = 1e18;
+  // What the brushed snare's tapping hand listens to (the file player's reading of the whole song, in the
+  // song's beats, in order, not overlapping): under a singer the taps thinned to a soft 2 and 4; in a bass
+  // solo only the lightest of them, half as often; after a soloist's phrase end a short answer in the gap.
+  enum TapKind { kTapThin, kTapHush, kTapAnswer };
+  struct TapCue { double b0, b1; int kind; };
+  std::vector<TapCue> tapCues;
   SongClock() { for (double& t : lastOn) t = -1e9; }
   static SongClock& get() {
     static SongClock c;

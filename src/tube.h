@@ -8,6 +8,7 @@
 
 #include "bore.h"
 #include "instrument.h"
+#include "rng.h"
 
 namespace pajupilli {
 
@@ -35,8 +36,8 @@ class Tube {
   virtual void selectPipe(int /*midi*/) {}
   // Another instrument and player of the same kind: its own noise and key timing.
   virtual void seed(unsigned s) {
-    rng_ = 22222u + 7919u * s;
-    keyRng_ = 777u + 104729u * s;
+    rng_.reseed((uint64_t(22222) << 32) | s);
+    keyRng_.reseed((uint64_t(777) << 32) | s);
   }
 
   // Render n mono samples (Pa at 1 m, roughly).
@@ -71,8 +72,8 @@ class Tube {
   // listener, z up), and each one's last n samples (taken once, in the output's units, without
   // the instrument's gain: as takeDipole). The parts add up to the output; the room gives every
   // path from the instrument each part's own length.
-  virtual int parts() const { return spread_ ? kSpread + 1 : aim_ ? nRad_ : 0; }
-  virtual const float* partPlaces() const { return spread_ ? spreadPlace_ : aim_ ? aimPlace_ : nullptr; }
+  virtual int parts() const { return spread_ ? kSpread + 1 : aim_ ? nRad_ + beamBands_ : beamBands_ ? 1 + beamBands_ : 0; }
+  virtual const float* partPlaces() const { return spread_ ? spreadPlace_ : aim_ || beamBands_ ? aimPlace_ : nullptr; }
   virtual const float* takePart(int n, int j);
   // A drum's sound spread over its rim (spreadOn): below ~400 Hz from its middle (the last part;
   // the lows go out alike all round), above it in kSpread parts round the rim of `radius` (m), each
@@ -85,7 +86,8 @@ class Tube {
   void hit();
   // Each part's lobe (4 per part: a unit direction in the instrument's frame, as its places, and
   // a strength a: a path leaving at angle theta to it is heard x (1 + a cos theta)), or null.
-  virtual const float* partLobes() const { return spread_ ? spreadLobe_ : aim_ ? aimLobe_ : nullptr; }
+  // (a strength below 0: a beam of order n = -a, heard x ((1 + cos theta) / 2)^n: src/room.h)
+  virtual const float* partLobes() const { return spread_ ? spreadLobe_ : aim_ || beamBands_ ? aimLobe_ : nullptr; }
   // An instrument held in the hands and aimed by its player (the shakuhachi): every opening
   // radiates from its own place as the instrument is held (aimOn), a part each (the embouchure
   // at the lips, each tone hole, the foot), the room giving each its own paths. setPose: the
@@ -101,6 +103,19 @@ class Tube {
   // its foot dips below the lips, `side` the body's turn to the listener's right (the flute and
   // the face turning with it); its holes look up, a little out.
   void setTransverse(bool t) { transverse_ = t; }
+  // A bell that beams its highs (the owner, 2026-11-28: the clarinet, the oboe and the trumpet
+  // "very directional with their sound", the whole space reacting as they move): above fc1 (and
+  // again above fc2, when bands is 2) the bell's sound goes out in a beam of order n1 (n2) along
+  // its axis, the room's every path, direct or off a wall, hearing it by its own angle; below fc1
+  // as before. Aimed (aimOn), it is the foot's sound that is split; otherwise the player hands
+  // its finished sound over (feedBeam) and poses the bell (setBellPose: the bell's axis `down`
+  // radians below the horizontal, swung `side` to the listener's right; the bands sound from the
+  // player's place, only their beam turning). Each band is scaled so
+  // that straight ahead with the bell refDown below the horizontal it is heard as before.
+  void beamOn(int bands, double fc1, double n1, double fc2, double n2, double lowLobe, double refDown);
+  int beamBands() const { return beamBands_; }
+  void feedBeam(const float* x, int n);
+  void setBellPose(double down, double side);
   int partsMoved() const { return aimMoved_; }
   bool aimed() const { return aim_; }
   bool transverse() const { return transverse_; }
@@ -210,19 +225,16 @@ class Tube {
   static constexpr int kOutRing = 1024;
   float outRing_[kOutRing] = {};
   int outPos_ = 0;
-  uint32_t rng_ = 22222;
+  Rng rng_{uint64_t(22222) << 32};
   double noiseNorm_ = 1;
-  double whiteNoise() {
-    rng_ = rng_ * 1664525u + 1013904223u;
-    return int32_t(rng_) * (1.0 / 2147483648.0) * 1.732 * noiseNorm_;
-  }
+  double whiteNoise() { return rng_.sym() * 1.732 * noiseNorm_; }
   float dcX_ = 0, dcY_ = 0, dcPole_ = 0.99935f;
   // (spreadOn: the rim's parts, their places and lobes, the weights now and dealt for this hit,
   // the lows' one pole, the parts' samples waiting for the room)
   bool spread_ = false;
   float spreadPlace_[3 * (kSpread + 1)] = {}, spreadLobe_[4 * (kSpread + 1)] = {};
   float spreadW_[kSpread] = {}, spreadTo_[kSpread] = {}, spreadLow_ = 0, spreadA_ = 0, spreadX_ = 0;
-  uint32_t spreadRng_ = 1;
+  Rng spreadRng_{1};
   std::vector<float> spreadBuf_[kSpread + 1], spreadOut_;
   // (aimOn: each radiator's place along the instrument (m from the top) and kind (-1 the
   // embouchure, -2 the foot, else its hole), its gain at 1 m, this sample's sound, its DC
@@ -233,8 +245,13 @@ class Tube {
   float radX_[kMaxHoles + 2] = {}, radGain1_[kMaxHoles + 2] = {}, aimNow_[kMaxHoles + 2] = {};
   int radKind_[kMaxHoles + 2] = {};
   float aimDcX_[kMaxHoles + 2] = {}, aimDcY_[kMaxHoles + 2] = {};
-  float aimPlace_[3 * (kMaxHoles + 2)] = {}, aimLobe_[4 * (kMaxHoles + 2)] = {};
-  std::vector<float> aimBuf_[kMaxHoles + 2];
+  float aimPlace_[3 * (kMaxHoles + 4)] = {}, aimLobe_[4 * (kMaxHoles + 4)] = {};
+  std::vector<float> aimBuf_[kMaxHoles + 4];
+  // (beamOn: the bands, their one poles' coefficients and states, orders, gains; the low part's
+  // lobe; the foot's radiator when aimed)
+  int beamBands_ = 0, beamFoot_ = -1;
+  float beamA_[2] = {}, beamLp_[2] = {}, beamN_[2] = {}, beamG_[2] = {}, beamLowLobe_ = 0;
+  void beamSplit(float x, float* low, float* band);
   int ctl_ = 0;
   double testDp_ = 0;
   const float* room_ = nullptr;
@@ -248,7 +265,7 @@ class Tube {
   float thudCos_ = 1, thudSin_ = 0, thudDecay_ = 0;
   int thudLeft_ = 0;  // samples until every thud has died out
   int nPumping_ = 0;
-  uint32_t keyRng_ = 777;
+  Rng keyRng_{uint64_t(777) << 32};
   // Key impact: a few damped modes of the key and the tube wall.
   static constexpr int kTickModes = 3;
   double tickRe_[kTickModes] = {}, tickIm_[kTickModes] = {}, tickCos_[kTickModes] = {},

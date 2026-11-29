@@ -66,7 +66,7 @@ class JazzGuitarPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned s) override { rng_ = 2707u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(2707) << 32) | s); }
 
  private:
   static constexpr int kS = Guitar::kStrings;
@@ -87,7 +87,7 @@ class JazzGuitarPlayer : public Performer {
   void single(const Asked& a);
   void sounding(int s, int midi, int fret, int vel, bool ghost);
   GuitarModel& m_;
-  uint32_t rng_ = 2707u;
+  Rng rng_{2707};
   std::vector<Asked> asked_;
   std::vector<Due> due_;
   int strNote_[kS], fret_[kS] = {}, vel_[kS] = {};

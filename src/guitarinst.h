@@ -12,6 +12,8 @@
 #include "guitar.h"
 #include "guitaramp.h"
 #include "performer.h"
+#include "riffplan.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -50,6 +52,9 @@ class GuitarModel : public Tube {
   static constexpr double kAcousticCal_ = 0.083;
  public:
   GuitarAmp* amp() { return amp_.get(); }
+  // The riff guitarist's guitar and rig (research/riff_guitar.md): the frets in the strings' way (a
+  // snapped string slaps back on them), the amp behind the cocked wah.
+  void riff();
 };
 
 // The guitarist (research/guitars.md 7). MIDI gives notes; a guitar wants a
@@ -137,6 +142,9 @@ class GuitarModel : public Tube {
 //     belongs a pure fifth over that third, 18 cents above where the frets
 //     put it, and is pulled up 17; a minor chord's major seventh 11 and
 //     its major thirteenth 18; a major chord's ninth 4.
+//     In a major chord of his own he pushes the root and the fifth up instead (13.7 and 15.6 cents), for
+//     the third is 14 cents sharp and no finger lowers it: not with one of them open, a third of it
+//     against another part's root or fifth.
 //   - A key let go: the finger lifts off its fret, or the hand lies on the
 //     open string: the note is damped. The sustain pedal lets everything ring.
 // On an electric (research/electric_guitars.md 7) the same left hand, and a pick in the right:
@@ -162,23 +170,31 @@ class GuitarModel : public Tube {
 //   - Pitch bend is the left hand pushing a string: the last note picked bends, the rest of a
 //     chord stays where it is. The fretting hand lifts off a released note and lies on the
 //     string at once (an electric player mutes what is not playing).
+//   - The riff guitarist (src/riffplan.h; by the part's verdict, with -play): bare fingers. The thumb's
+//     side takes the three low strings (wide and soft), the index and middle snap the upper ones
+//     outwards (they come back on the frets); a double stop is a pinch. A key let go, or the plan's
+//     earlier end: the plucking fingers drop back on the strings (they stop within 30 ms, not 100).
+//     The plan's dead hits: the left hand lying on the strings at the last shape, three or four of
+//     them brushed by the fingers: a click with hardly a pitch. The plan's pulls: both fingers of
+//     a double stop drag their strings sideways right after the attack, half let back.
 class GuitarPlayer : public Performer {
  public:
+  void setRiff(const RiffPlan& plan);
   explicit GuitarPlayer(GuitarModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned s) override { rng_ = 777u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(777) << 32) | s); }
 
  private:
   double ur();
   void play();  // the notes that came together: strings, frets, the hand
   GuitarModel& m_;
-  uint32_t rng_ = 777u;
+  Rng rng_{777};
   struct Asked { int midi, velocity; };
   std::vector<Asked> asked_;
-  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; };
+  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; };  // (how: 0 as the guitar is played, 1 the thumb, 2 snapped, 3 a dead hit: `dead` 1/s)
   std::vector<Due> due_;
   int note_on_[Guitar::kStrings];   // the MIDI note each string sounds (-1: none)
   bool held_[Guitar::kStrings] = {};  // its key still down
@@ -228,6 +244,16 @@ class GuitarPlayer : public Performer {
   int fed_[Guitar::kStrings] = {};  // (0 not yet, 1 held, 2 bloomed, 3 the fundamental let go)
   int bloomK_[Guitar::kStrings] = {};
   int velOf_[Guitar::kStrings] = {};
+  // The riff guitarist: the plan, where in it, the player's own clock on the song's (s); each
+  // string's time to its early end (s; < 0: none) and its pull (cents).
+  const RiffStroke* riffStroke(int midi);
+  void riffTime(int n);
+  bool riff_ = false;
+  std::vector<RiffStroke> strokes_;
+  std::vector<RiffChuck> chucks_;
+  size_t strokeAt_ = 0, chuckAt_ = 0;
+  double riffT_ = -1e9, kFinger_ = 160;
+  double cutIn_[Guitar::kStrings] = {}, pullCents_[Guitar::kStrings] = {};
 };
 
 // GM 32, Guitar Harmonics (research/electric_guitars.md 2.6, 9): the clean three-pickup solid-body on its
@@ -256,7 +282,7 @@ class HarmonicsPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 919u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(919) << 32) | s); }
   // Where pitch `midi` is played: string, fret, harmonic (false: nowhere; `taken`: strings in use).
   bool place(int midi, const bool* taken, int* string, int* fret, int* n) const;
 
@@ -264,7 +290,7 @@ class HarmonicsPlayer : public Performer {
   double ur();
   void play();
   GuitarModel& m_;
-  uint32_t rng_ = 919u;
+  Rng rng_{919};
   struct Asked { int midi, velocity; };
   std::vector<Asked> asked_;
   struct Due { double in; int string, fret, n; double depth, where, angle, rise, touch, off; };

@@ -22,8 +22,7 @@ ClapModel::ClapModel(const Instrument& inst) : Tube(inst) {
 }
 
 double ClapModel::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
+  return rng_.unit();
 }
 
 double ClapModel::un() {  // about normal: the sum of four uniforms

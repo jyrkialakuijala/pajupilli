@@ -59,8 +59,7 @@ HarpPlayer::HarpPlayer(HarpModel& m) : Performer(m), m_(m) {
 }
 
 double HarpPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
+  return rng_.unit();
 }
 
 void HarpPlayer::noteOn(int midi, int velocity) {

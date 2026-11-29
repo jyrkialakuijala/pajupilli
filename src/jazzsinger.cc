@@ -19,8 +19,10 @@
 #include <unistd.h>
 
 #include "knob.h"
+#include "rng.h"
 #include "singer_data.h"
 #include "puhuja/puhuja.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -189,6 +191,23 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   static const float kMassX = float(knobD("PJ_SINGER_FOLD_MASS", 1)), kPower = float(knobD("PJ_SINGER_FOLD_POWER", 0));
   static const float kKneeX = float(knobD("PJ_SINGER_KNEE_X", 1)), kPower2 = float(knobD("PJ_SINGER_FOLD_POWER2", 1.5));
   s.setFoldMass(vt.mass * kMassX, vt.kneeHz * kKneeX, kPower > 0 ? kPower : vt.power, vt.knee2Hz * kKneeX, kPower2);
+  // The tenor's folds thicken where they meet (2026-11-29, the author's idea: "when the voice cords hit together,
+  // perhaps they could move the energy to thickening and then this thickening could release energy for getting
+  // out of the closed situation"; of the render with 1 / 600 Hz / 0.2: "I like"). His vowels 2.6 dB cleaner, the
+  // worst tenth of his pitch misses 40 -> 34 c, 2.5-5 kHz 3.3 dB less. Only he: the baritone does not change with
+  // it, and the soprano is spoilt by a thickening that rings in her sung range (src/puhuja/CHANGES.md).
+  // PJ_SINGER_BULGE (the tenor's share; 0: none), PJ_SINGER_BULGE_HZ, PJ_SINGER_BULGE_ZETA.
+  static const float kBulge = float(knobD("PJ_SINGER_BULGE", 1)), kBulgeHz = float(knobD("PJ_SINGER_BULGE_HZ", 600)), kBulgeZeta = float(knobD("PJ_SINGER_BULGE_ZETA", 0.2));
+  s.setFoldBulge(!std::strcmp(vt.name, "tenor") ? kBulge : -1.0f, kBulgeHz, kBulgeZeta);  // (the others: puhuja's knobs, off)
+  // The closure plain (2026-11-29, the author: the thickening "would allow to adjust heuristics related to the
+  // waveform shape that have been built into the vocal cord dynamics ... or remove or simplify some of those"):
+  // four of the speech model's helpers at the closure are left out for every singer (Synth::setPlainClosure).
+  // Measured on a song: the cycles steadier in all nine voices, 3 dB or more of brightness above 2.5 kHz; the
+  // women and the tenor as clean or cleaner; the baritone, bass and profondo 0.6-1.2 dB less clean with larger
+  // pitch misses, and the author of their renders: "I like bass-relax and profondo-relax, and baritone also ok".
+  // PJ_SINGER_PLAIN=0: the helpers back.
+  static const bool kPlain = knobD("PJ_SINGER_PLAIN", 1) > 0;
+  s.setPlainClosure(kPlain);
   // The folds shielded from half of the mouth's sound pressure (2026-11-26): where the sung pitch met the vowel's
   // first resonance ("ah" at G#5 and A5, "ee" at E4, "oo" at F4) the folds broke into a rough swing a semitone
   // flat, which no mass, closure or breath cured. PJ_SINGER_SHIELD=-1: the folds as the speaker has them.
@@ -389,9 +408,11 @@ float levelOf(int vi, int key) {
   return l[size_t(std::clamp(key - (kVoices[vi].lo - kMapPad), 0, int(l.size()) - 1))];
 }
 
-uint32_t mix(uint32_t x) {
-  x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
-  return x;
+// A choice drawn by lot, fixed by the singer, what it is for (`site`), how many times the phrase was sung
+// before and the note: the same each time the song is planned. (A stream seeded by the four, its first
+// number's high 32 bits.)
+uint32_t draw(uint32_t singer, int site, int again, uint32_t note) {
+  return uint32_t(Rng((uint64_t(singer & 0xff) << 56) | (uint64_t(site & 0xff) << 48) | (uint64_t(again & 0xffff) << 32) | note).next() >> 32);
 }
 
 
@@ -501,7 +522,7 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
   {
     static const float kBuoy = float(knobD("PJ_SINGER_BUOY_C", 5));
     for (SungNote& sn : note_)
-      if (sn.cents > -6) sn.cents += kBuoy;
+      if (sn.cents > -6 || tunedToMaqam()) sn.cents += tunedToMaqam() ? 0.0f : kBuoy;
   }
   if (std::getenv("PJ_SINGER_TRACE"))
     for (const SungNote& n : note_)
@@ -521,6 +542,10 @@ std::vector<float> JazzSinger::tuning() const {
 // partials (the choir's template) towards theirs, followed by its weight as the winds follow it
 // (src/windear.cc). One tuning a note: the pitch is set when the note is rendered.
 void JazzSinger::tune(std::vector<HeardNote> heard) {
+  if (tunedToMaqam()) {  // (the piece's maqam, not the others' spectra: src/maqam.h)
+    for (SungNote& n : note_) n.cents = float(keyCents(n.key));
+    return;
+  }
   const char* name = std::getenv("PJ_SINGER_TUNING");
   if (name && std::strcmp(name, "jyrki-spectral") != 0) return;  // (tet12, or anything else: tempered)
   if (heard.empty()) return;
@@ -778,7 +803,7 @@ void JazzSinger::plan(Style style) {
     char fav = 0;
     static const char kFavC[] = "bdlwmnSzgt", kFavV[] = "uiaoeE";
     for (size_t k = 0; k < phrase_.size(); ++k) {
-      const uint32_t r = mix(salt_ + uint32_t(k) * 2246822519u + 4099u);
+      const uint32_t r = draw(salt_, 1, 0, uint32_t(k));
       const int u = int((r >> 4) % 100);
       if (k < 2) mode = 0;
       else if (mode == 0) mode = u < 50 ? 0 : u < 85 ? 1 : 2;
@@ -826,7 +851,7 @@ void JazzSinger::plan(Style style) {
       // (the accompaniment around the note: the other parts' notes a second, over two seconds)
       const double busy = (std::upper_bound(others_.begin(), others_.end(), s.on + 1) -
                            std::lower_bound(others_.begin(), others_.end(), s.on - 1)) / 2.0;
-      const uint32_t r = mix(salt_ + uint32_t(i) * 2654435761u + 17);
+      const uint32_t r = draw(salt_, 2, 0, uint32_t(i));
       const bool first = i == a, last = i == b - 1, leg = bound(i);
       const bool ghost = !first && s.vel < 0.6 * usualVel && d < 0.3;
       const double energy = std::clamp(0.5 * loud + 0.3 * high + 0.2 * std::clamp(double(s.accent), -1.0, 1.0) +
@@ -875,7 +900,7 @@ void JazzSinger::plan(Style style) {
         // the buzzing ones on the accents and the beats, when there is time for two or three consonants; a quick
         // note "duh" with no closing; a held one "doom". (PJ_SINGER_BASS_SYL=0: the usual scat.)
         if (bassSyl_) {
-          const uint32_t rb = mix(salt_ + uint32_t(i) * 2246822519u + 101u * uint32_t(again_[i]) + 7u);
+          const uint32_t rb = draw(salt_, 3, again_[i], uint32_t(i));
           // (calmer, the author after hearing it: "it doesn't seem as many syllabes as it is sung, and a more calm
           // singing for the bass would be artistically better, perhaps another phrasing for 1/8th notes or whatever
           // the hectic activity is dadam or da-am or a-dam could help". So the quick notes, under 0.7 of a beat, are
@@ -920,11 +945,11 @@ void JazzSinger::plan(Style style) {
         if (d < kPlainUnder) {
           static const char* const kRunC[] = {"dbd", "dbd", "ddb", "bdd"};
           static const char* const kRunV[] = {"uaa", "aau", "uaa", "aua"};
-          if (!(i > a && ioi(i - 1) < kPlainUnder)) { quickAt = 0; quickPat = int(mix(salt_ + uint32_t(i) * 7919u + 13u * uint32_t(again_[i])) >> 5) % 4; }
+          if (!(i > a && ioi(i - 1) < kPlainUnder)) { quickAt = 0; quickPat = int(draw(salt_, 4, again_[i], uint32_t(i)) >> 5) % 4; }
           y.cons[0] = first ? 'd' : kRunC[quickPat][quickAt % 3];
           // (most of them with the mouth left open, the air let out: no closing consonant; three in
           // four after a run's first, the vowel going straight on, with an h where the pitch repeats)
-          if (quickAt > 0 && !first && (mix(salt_ + uint32_t(i) * 2654435761u + 5u) >> 6) % 4 != 0) y.cons[0] = s.key == note_[i - 1].key ? 'h' : 0;
+          if (quickAt > 0 && !first && (draw(salt_, 5, 0, uint32_t(i)) >> 6) % 4 != 0) y.cons[0] = s.key == note_[i - 1].key ? 'h' : 0;
           y.nucleus = kRunV[quickPat][quickAt % 3];
           ++quickAt;
           lastV = y.nucleus;
@@ -934,7 +959,7 @@ void JazzSinger::plan(Style style) {
         {
           double total = 0;
           int pick = -1;
-          const uint32_t rr = mix(salt_ + uint32_t(i) * 40503u + 977u * uint32_t(again_[i]) + 31u);  // (a phrase sung again draws anew)
+          const uint32_t rr = draw(salt_, 6, again_[i], uint32_t(i));  // (a phrase sung again draws anew)
           std::vector<std::pair<int, double>> cand;
           for (int e = 0; e < kLexN; ++e) {
             const std::vector<Syllable>& w = lexicon()[e];
@@ -1069,7 +1094,7 @@ void JazzSinger::plan(Style style) {
     if (fav)
       for (int i = a; i < b; ++i) {
         Syllable& y = syl_[i];
-        if (fixed[i] || y.coda || y.cons[1] || (mix(salt_ + uint32_t(i) * 1597334677u + 71u) >> 7) % 2) continue;
+        if (fixed[i] || y.coda || y.cons[1] || (draw(salt_, 7, 0, uint32_t(i)) >> 7) % 2) continue;
         const double d = ioi(i);
         if (std::strchr("uiaoeE", fav)) {
           if (std::strchr("aui@o", y.nucleus) && !(fav == 'E' && d < 0.3)) y.nucleus = fav;
@@ -1406,7 +1431,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       double depth = kVib * (n.cued ? n.vibDepth : len > 0.45 ? 1.0 : 0.0), delay = n.cued ? n.vibDelay : 0.25;
       // (a man scatting: when the vibrato comes in a long note, and how deep, src/jazzsinger.h)
       if (scat && kVoices[voice_].woman < 0.5f && len > 0.45) {
-        const uint32_t r = mix(salt_ + uint32_t(p.first + j) * 2246822519u + 101u);
+        const uint32_t r = draw(salt_, 8, 0, uint32_t(p.first + j));
         const double u = (r >> 8) % 1000 / 1000.0;
         if (!n.cued) depth = kVib;
         if (u < 0.80) delay = (0.42 + 0.16 * ((r >> 20) % 100) / 100.0) * len;  // about half-way
@@ -1428,11 +1453,11 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       // the notes with the time for it begin at PJ_SINGER_VIB_QUICKEN_FROM (0.7) of the rate and reach it over
       // PJ_SINGER_VIB_QUICKEN_S (0.6 s); the rest keep the rate and only grow in depth.
       static const double kQuick = knobD("PJ_SINGER_VIB_QUICKEN", 0.4), kQuickFrom = knobD("PJ_SINGER_VIB_QUICKEN_FROM", 0.7), kQuickS = std::max(0.05, knobD("PJ_SINGER_VIB_QUICKEN_S", 0.6));
-      const bool quicken = len - delay > 0.5 && (mix(salt_ + uint32_t(p.first + j) * 2654435761u + 977u) >> 9) % 1000 < 1000 * kQuick;
+      const bool quicken = len - delay > 0.5 && (draw(salt_, 9, 0, uint32_t(p.first + j)) >> 9) % 1000 < 1000 * kQuick;
       const int steps = std::max(2, int(len / 0.02));
       // How a long note develops (src/jazzsinger.h): which way, from where the play is going.
       static const double kDevelop = knobD("PJ_SINGER_DEVELOP", 1), kTurn = knobD("PJ_SINGER_TURN", 1);
-      const uint32_t rd = mix(salt_ + uint32_t(p.first + j) * 3266489917u + 7u);
+      const uint32_t rd = draw(salt_, 10, 0, uint32_t(p.first + j));
       const double devAmp = kDevelop * std::clamp((len - 0.6) / 0.6 + 0.5, 0.0, 1.0) * (len >= 0.6 ? 1.0 : 0.0);
       const double trend = playV_[p.first + j];
       const int devKind = std::fabs(trend) > 0.08 && (rd >> 4) % 10 < 7 ? (trend > 0 ? 0 : 1) : (rd >> 8) % 8 == 0 ? 3 : 2;  // up, down, swell, dip

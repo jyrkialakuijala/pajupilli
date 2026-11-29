@@ -7,6 +7,7 @@
 
 #include "knob.h"
 #include "vmath.h"
+#include "maqam.h"
 
 namespace pajupilli {
 
@@ -39,7 +40,7 @@ double ratioOf(int m, int n, double ideal) {
   return r;
 }
 
-double midiHz(double midi) { return 440 * std::exp2((midi - 69) / 12); }
+double midiHz(double midi) { return tunedHz(midi); }
 }  // namespace
 
 bool timpaniInstrument(const Instrument& inst) { return std::strcmp(inst.name, "timpani") == 0; }
@@ -295,10 +296,7 @@ TimpaniPlayer::TimpaniPlayer(TimpaniModel& m) : Performer(m), m_(m) {
   std::fill(rollKey_, rollKey_ + 8, -1);
 }
 
-double TimpaniPlayer::ur() {
-  rng_ = rng_ * 1664525u + 1013904223u;
-  return (rng_ >> 8) * (1.0 / 16777216.0);
-}
+double TimpaniPlayer::ur() { return rng_.unit(); }
 
 int TimpaniPlayer::drumFor(int midi) {
   for (int i = 0; i < 5; ++i)

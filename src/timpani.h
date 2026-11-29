@@ -114,7 +114,7 @@ class TimpaniPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_ = 7151u + 7919u * s; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(7151) << 32) | s); }
   static double malletSpeed(int velocity);  // m/s
   static int drumFor(int midi);
 
@@ -123,7 +123,7 @@ class TimpaniPlayer : public Performer {
   void strike(int d, double speed, double r, double theta, double hard = 1);
   double rollRate(int d) const;  // strokes a second
   TimpaniModel& m_;
-  uint32_t rng_ = 7151u;
+  Rng rng_{uint64_t(7151) << 32};
   double now_ = 0;
   int hand_ = 0;
   int lastKey_ = -1;  // (the key struck last: another key begins with the leading hand again)

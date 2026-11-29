@@ -69,7 +69,7 @@ class Shaker {
   float side() const { return side_; }
   bool asleep() const { return asleep_; }
   void reset();
-  void seed(uint32_t s) { rng_.reseed(s * 2654435761u + 1u); }
+  void seed(uint32_t s) { rng_.reseed(s); }
 
  private:
   struct Mode {  // a two-pole resonator: state, rotation per sample, output gain

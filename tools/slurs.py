@@ -10,13 +10,17 @@ interval, register and dynamics, and the results are written as a table the play
   tools/slurs.py practice INST           search the gestures, write tools/slurs/INST.json
   tools/slurs.py attacks INST           search every note's tongued start, add them to tools/slurs/INST.json
   tools/slurs.py verify-attacks INST     (after a rebuild) every start without and with the table
+  tools/slurs.py tongued INST            search how each interval is tongued (no slur): out of the note
+                                         before, legato-tongued, "du", "tu"; adds them to the json
+  tools/slurs.py verify-tongued INST     (after a rebuild) every tongued interval without and with the table
+  tools/slurs.py one-tongued INST FROM TO DYN [NAME=VALUE ...]   one tongued interval on each occasion
   tools/slurs.py trills INST             measure the trills, add them to tools/slurs/INST.json
   tools/slurs.py trillways INST          rehearse the trills' own way, each kind of trill (steady,
                                          quickening, growing, dying away, swelling, linked on), and
                                          measure how fast each goes; replaces `trills`
   tools/slurs.py emit                    rewrite src/slur_data.h from tools/slurs/*.json
   tools/slurs.py verify INST             (after a rebuild) play the grid again, compare with the json
-  tools/slurs.py recalibrate [INST ...]  practice + attacks + trillways + emit + make + verify, all of it
+  tools/slurs.py recalibrate [INST ...]  practice + attacks + tongued + trillways + emit + make + verify, all of it
   tools/slurs.py audition INST -o FILE   for the ear: what changed most, before and after, in one WAV
   tools/slurs.py one INST FROM TO DYN [NAME=VALUE ...]   one slur, its numbers (and -w FILE.wav)
 
@@ -797,8 +801,10 @@ def aknobs(g):
     return k
 
 
-def analyse_attack(x, fs, m, t0, hold=AHOLD):
-    """A tongued note from t0 (s): how it speaks."""
+def analyse_attack(x, fs, m, t0, hold=AHOLD, left=None):
+    """A tongued note from t0 (s): how it speaks. left: the key sounding before it (a tongued
+    interval): while that is still heard the new note has not arrived (it counts in the time to
+    speak), but it is no scoop, crack or bump of the new one's."""
     fm = freq(m)
     i0, i1 = max(0, int((t0 - 0.02) * fs)), min(len(x), int((t0 + hold + 0.03) * fs))
     t, f, cl, lev = track(x[i0:i1], fs, fm / 1.35, min(fm * 3.3, 0.45 * fs))
@@ -828,6 +834,11 @@ def analyse_attack(x, fs, m, t0, hold=AHOLD):
     hop = float(tt[1] - tt[0]) if len(tt) > 1 else 0.002
     voiced = (clm > 0.85) & (lv > Lb - 15)
     dev = np.abs(c - pb)
+    if left is not None:  # (the old note still heard, or its octave, the tracker's: not the new one's)
+        ca = np.abs((medfilt(cents(f[mm], freq(left)), 7) + 600) % 1200 - 600)
+        old = (ca < 50) & ~(np.abs(c - pb) < tol)
+        voiced = voiced & ~old
+        lv = np.where(old, Lb, lv)
     res.update(ok=True, settle=1e3 * speak,
                over=float(dev[voiced & (dev < 150) & (tt <= speak + 0.02)].max(initial=0.0)),
                # (junk: another partial sounding first, a crack)
@@ -1022,6 +1033,209 @@ def verify_attacks(inst, jobs, quick):
         if label == 'after':
             for (m, d), r in sorted(worst.items(), key=lambda kv: -acost(kv[1]))[:8]:
                 print('  %-4s dyn %.2f  %s' % (name(m), d, afmt(r)))
+
+
+# ---- Tongued intervals ----
+# A note tongued out of another (no slur): the lips, the reed and the breath are still where the
+# note before left them, and a start practised from silence can scoop, crack or bark there. Per
+# interval, direction and dynamics, the adjustment to the new note's own start (src/slurs.h:
+# toneGesture, addTone: the release and the rise multiply, the push, the lips, the opening, the
+# firmness add). On these occasions: a legato tongue (the new key tongued while the air still
+# flows), a "du" just after (0.06 s), a "tu" after a breath of a rest (0.16 s), each out of a
+# settled note (0.5 s); a "du" and a legato tongue out of a run's note, the second on the
+# wandering player.
+TONE_HOLD = 0.5
+TOCC_SEARCH = [('legato', TONE_HOLD, 0), ('du', TONE_HOLD, 0), ('tu', TONE_HOLD, 0)]
+TOCC = TOCC_SEARCH + [('du', 'quick', 0), ('legato', 'quick', 1)]
+TONE_GAP = dict(du=0.06, tu=0.16)
+
+
+def tknobs(g):
+    k = {'PJ_TONETRY': 1}
+    for name, _, _, _ in APARAMS:
+        k['PJ_TONETRY_' + name.upper()] = g.get(name, APLAIN[name])
+    return k
+
+
+def tone(inst, a, b, dyn, knobs, occ, tag='t', keep=None):
+    """B tongued out of A (occ: how, how long A sounded, the player wandering): B's start."""
+    mode, hold, wander = occ
+    h = min(0.3, 1.5 * quick_pre(a)) if hold == 'quick' else hold
+    k = dict(knobs or {})
+    if wander:
+        k['PJ_WANDER'] = wander
+    if mode == 'legato':  # (the new key over the old one, tongued: src/performer.cc, PJ_RETONGUE)
+        k['PJ_RETONGUE'] = 60
+        seq, t0 = 'on %d 64 wait %g on %d 64 off %d wait %g off %d' % (a, h, b, a, AHOLD, b), h
+    else:
+        gap = TONE_GAP[mode]
+        seq, t0 = 'on %d 64 wait %g off %d wait %g on %d 64 wait %g off %d' % (a, h, a, gap, b, AHOLD, b), h + gap
+    fs, x = render(inst, seq, dyn, k, keep, tag)
+    r = analyse_attack(x, fs, b, t0, left=a)
+    if r['ok']:
+        r['effort'] = (sum(ms * abs(float(k.get('PJ_TONETRY_' + n.upper(), 0.0))) for n, ms in AEFFORT_MS.items())
+                       + 4.0 * abs(math.log(float(k.get('PJ_TONETRY_RELEASE', 1.0))))
+                       + 4.0 * abs(math.log(float(k.get('PJ_TONETRY_RISE', 1.0)))))
+    elif not speaks(inst, b, dyn, 64, tag) or not speaks(inst, a, dyn, 64, tag):
+        r['skip'] = True  # (a note that does not speak tongued alone: not a matter for the interval)
+        r['why'] = 'a note does not speak tongued'
+    return r
+
+
+def job_tone(w):
+    inst, a, b, d, knobs, occ, tag = w
+    return tone(inst, a, b, d, knobs, occ, tag)
+
+
+def job_tone_all(w):
+    """A tongued interval on all its occasions: the worst of them."""
+    inst, a, b, d, knobs, tag = w
+    rs = [tone(inst, a, b, d, knobs, occ, tag) for occ in TOCC]
+    if any(r.get('skip') for r in rs):
+        return [r for r in rs if r.get('skip')][0]
+    return max(rs, key=acost)
+
+
+class ToneSearcher:
+    def __init__(self, inst, jobs):
+        self.inst, self.jobs, self.n, self.memo = inst, jobs, 0, {}
+
+    def costs(self, gestures, cells, occs):
+        keys = [(gi, (a, b, d), occ, tuple(sorted(g.items()))) for gi, g in enumerate(gestures) for (a, b, d) in cells for occ in occs]
+        todo = sorted(set((k[1], k[2], k[3]) for k in keys if (k[1], k[2], k[3]) not in self.memo), key=repr)
+        rs = pmap(job_tone, [(self.inst, c[0], c[1], c[2], tknobs(dict(g)), occ, 't%d' % i) for i, (c, occ, g) in enumerate(todo)], self.jobs)
+        for k, r in zip(todo, rs):
+            self.memo[k] = None if r.get('skip') else min(FAIL, acost(r))
+        self.n += len(todo)
+        tot = [[] for _ in gestures]
+        for gi, c, occ, g in keys:
+            if self.memo[(c, occ, g)] is not None:
+                tot[gi].append(self.memo[(c, occ, g)])
+        # (the worst counts too: a way that leaves one start cracking is not learned)
+        return [float(np.mean(t) * 0.7 + np.max(t) * 0.3) if t else 0.0 for t in tot]
+
+    def moves(self, g, scale):
+        out = []
+        for name, lo, hi, (kind, step) in aparams(self.inst):
+            for sign in (1, -1):
+                v = g[name] * step ** (sign * scale) if kind == 'x' else g[name] + sign * step * scale
+                v = min(hi, max(lo, v))
+                if abs(v - g[name]) > 1e-9:
+                    out.append(dict(g, **{name: round(v, 5)}))
+        return out
+
+    def search(self, starts, cells, occs, scales):
+        cs = self.costs(starts, cells, occs)
+        k = int(np.argmin(cs))
+        g, best = dict(starts[k]), cs[k]
+        for scale in scales:
+            cand = self.moves(g, scale)
+            cc = self.costs(cand, cells, occs)
+            better = sorted([(c, i) for i, c in enumerate(cc) if c < best - 0.5])
+            if not better:
+                continue
+            combo, seen = dict(g), set()
+            for c, i in better:
+                nm = [n for n in cand[i] if cand[i][n] != g[n]][0]
+                if nm not in seen:
+                    seen.add(nm)
+                    combo[nm] = cand[i][nm]
+            c2 = self.costs([combo], cells, occs)[0] if len(seen) > 1 else 1e9
+            if c2 < better[0][0]:
+                g, best = combo, c2
+            else:
+                best, g = better[0][0], cand[better[0][1]]
+        return g, best, cs[0]
+
+
+def tone_pairs(inst, step):
+    info = INSTRUMENTS[inst]
+    return [(a, a + s * iv, d) for a in range(info['lo'], info['hi'] + 1, step) for iv in intervals(inst) for s in (1, -1)
+            for d in DYNS if info['lo'] <= a + s * iv <= info['hi']]
+
+
+def tongued(inst, jobs, quick):
+    """Every interval tongued (no slur): the general way per interval, direction and dynamics,
+    then every pair with it; the ones far worse than their interval's others practise alone."""
+    if INSTRUMENTS[inst]['kind'] in ('jet', 'bow'):
+        print('%s: its tongued notes are its player\'s own (not practised here)' % inst)
+        return
+    warm(inst)
+    info = INSTRUMENTS[inst]
+    S = ToneSearcher(inst, jobs)
+    general = []
+    plain = dict(APLAIN)
+    for sign in (1, -1):
+        prev = plain
+        for iv in intervals(inst):
+            cells = [(a, a + sign * iv, 0.5) for a in anchors(inst, sign * iv, 6 if quick else 4)]
+            if not cells:
+                continue
+            g, c, _ = S.search([plain] + ([prev] if prev != plain else []), cells, TOCC_SEARCH, [1] if quick else [1, 0.5])
+            c0 = S.costs([plain], cells, TOCC_SEARCH)[0]
+            if c > 0.95 * c0:
+                g, c = plain, c0
+            prev = g
+            general.append(dict(interval=sign * iv, dyn=0.5, g=g, cost=c, before=c0))
+            print('%s tongued %+3d mf: %5.0f -> %5.0f  %s' % (inst, sign * iv, c0, c, ashow(g)), flush=True)
+            for d in ([] if quick else [0.3, 0.75]):
+                cd = [(a, b, d) for (a, b, _) in cells]
+                gd, cg, _ = S.search([g, plain], cd, TOCC_SEARCH, [0.5])
+                c0 = S.costs([plain], cd, TOCC_SEARCH)[0]
+                if cg > 0.95 * c0:
+                    gd, cg = plain, c0
+                general.append(dict(interval=sign * iv, dyn=d, g=gd, cost=cg, before=c0))
+                print('%s tongued %+3d %.2f: %5.0f -> %5.0f  %s' % (inst, sign * iv, d, c0, cg, ashow(gd)), flush=True)
+    gen = {(r['interval'], r['dyn']): r['g'] for r in general}
+    # Every pair with its general way, on all its occasions: which need their own?
+    pairs = tone_pairs(inst, 2 if quick else 1)
+    rs = pmap(job_tone_all, [(inst, a, b, d, tknobs(gen[(b - a, d)]), 'tp%d' % i) for i, (a, b, d) in enumerate(pairs)], jobs)
+    base = [None if r.get('skip') else min(FAIL, acost(r)) for r in rs]
+    groups = {}
+    for (a, b, d), c in zip(pairs, base):
+        if c is not None:
+            groups.setdefault((b - a, d), []).append(c)
+    hard = [(a, b, d, c) for (a, b, d), c in zip(pairs, base)
+            if c is not None and (c >= FAIL or c > max(1.6 * np.median(groups[(b - a, d)]), np.median(groups[(b - a, d)]) + 50))]
+    print('%s: %d tongued intervals, %d need their own way' % (inst, len(pairs), len(hard)), flush=True)
+    own = []
+    S2 = ToneSearcher(inst, jobs)
+    for (a, b, d, c0) in hard:
+        S2.memo = {}
+        g0 = gen[(b - a, d)]
+        near = [o['g'] for o in own if o['interval'] == b - a and abs(o['from'] - a) <= 2][-1:]
+        starts = [g0, plain] + near + aseeds(inst, g0)
+        g, c, cg = S2.search(starts, [(a, b, d)], TOCC, [1, 0.5])
+        if c < 0.8 * cg:
+            own.append({'from': a, 'interval': b - a, 'dyn': d, 'g': g, 'cost': c, 'before': cg})
+        print('%s tongued %-4s -> %-4s %.2f: %5.0f -> %5.0f  %s' % (inst, name(a), name(b), d, cg, c, ashow(g)), flush=True)
+    path = os.path.join(DATA, inst + '.json')
+    with open(path) as f:
+        data = json.load(f)
+    data['tones'] = dict(general=general, own=own, renders=S.n + S2.n + len(TOCC) * len(pairs))
+    with open(path, 'w') as f:
+        json.dump(data, f, indent=1)
+    print('%s: tongued intervals: %d general rows, %d own, %d renders' % (inst, len(general), len(own), data['tones']['renders']))
+
+
+def verify_tongued(inst, jobs, quick):
+    """Every tongued interval on all its occasions, without the table and with it."""
+    if INSTRUMENTS[inst]['kind'] in ('jet', 'bow'):
+        return
+    warm(inst)
+    pairs = tone_pairs(inst, 3 if quick else 2)
+    for label, knobs in (('before', {'PJ_TONES': 0}), ('after', None)):
+        rs = pmap(job_tone_all, [(inst, a, b, d, knobs, 'vt%d' % i) for i, (a, b, d) in enumerate(pairs)], jobs)
+        v = [r for r in rs if not r.get('skip')]
+        oks = [r for r in v if r['ok']]
+        st = [r['settle'] for r in oks] or [0]
+        print('%s tongued %-6s: %d intervals, %d fail, %d crack, speaks median %.0f ms (90 %%: %.0f), scoop 90 %% %.0f c, cost mean %.0f' % (
+            inst, label, len(v), len(v) - len(oks), sum(1 for r in oks if r['junk'] > 6), np.median(st), np.percentile(st, 90),
+            np.percentile([r['over'] for r in oks] or [0], 90), np.mean([min(FAIL, acost(r)) for r in v])), flush=True)
+        if label == 'after':
+            worst = sorted([(acost(r), p, r) for p, r in zip(pairs, rs) if not r.get('skip')], key=lambda x: -x[0])[:8]
+            for _, (a, b, d), r in worst:
+                print('  %-4s -> %-4s dyn %.2f  %s' % (name(a), name(b), d, afmt(r)))
 
 
 # ---- Trills ----
@@ -1351,6 +1565,7 @@ def emit(write=True):
            'static const SlurRow kSlurRows[] = {']
     tr = []
     at = []
+    to = []
 
     def row(inst, frm, r):
         g = r['g']
@@ -1381,6 +1596,10 @@ def emit(write=True):
                 continue
             at.append('    {"%s", %d, %s, {%s}},' % (inst, r['key'], cfloat(r['dyn']),
                                                    ', '.join(cfloat(r['g'].get(n, APLAIN[n])) for n, _, _, _ in APARAMS)))
+        tn = d.get('tones', {})
+        for r in list(tn.get('general', [])) + sorted(tn.get('own', []), key=lambda r: (r['from'], r['interval'], r['dyn'])):
+            to.append('    {"%s", %d, %d, %s, {%s}},' % (inst, r.get('from', -1), r['interval'], cfloat(r['dyn']),
+                                                       ', '.join(cfloat(r['g'].get(n, APLAIN[n])) for n, _, _, _ in APARAMS)))
         for r in d.get('trills', []):
             tr.append('    {"%s", %d, %d, %s},' % (inst, r['lo'], r['interval'], cfloat(r['rate'])))
     out.append('    {"", 0, 0, 0, 0, {}},')
@@ -1389,6 +1608,12 @@ def emit(write=True):
     out.append('static const AttackRow kAttackRows[] = {')
     out += at
     out.append('    {"", 0, 0, {}},')
+    out.append('};')
+    out.append('// {instrument, the key left (-1: the general way), interval, dynamics, the adjustment to the new note\'s')
+    out.append('//  own start: {release, rise, push, pushT, lip, lipT, aperture, firm, vowel, vowelAt, setT}}')
+    out.append('static const ToneRow kToneRows[] = {')
+    out += to
+    out.append('    {"", 0, 0, 0, {}},')
     out.append('};')
     out.append('// {instrument, the lower key, interval, the fastest trill that speaks (notes per second)}')
     out.append('static const TrillRow kTrillRows[] = {')
@@ -1513,6 +1738,17 @@ def main(argv):
     elif cmd == 'verify-attacks':
         for inst in insts:
             verify_attacks(inst, jobs, quick)
+    elif cmd == 'tongued':
+        for inst in insts:
+            tongued(inst, jobs, quick)
+    elif cmd == 'verify-tongued':
+        for inst in insts:
+            verify_tongued(inst, jobs, quick)
+    elif cmd == 'one-tongued':
+        knobs = dict(kv.split('=') for kv in args[5:])
+        for occ in TOCC:
+            r = tone(args[1], int(args[2]), int(args[3]), float(args[4]), knobs, occ, keep=wav)
+            print('%s -> %s dyn %s %s: %s' % (name(int(args[2])), name(int(args[3])), args[4], occ, afmt(r) if not r.get('skip') else 'skip'))
     elif cmd == 'trills':
         for inst in insts:
             trills(inst, jobs, quick)
@@ -1540,12 +1776,14 @@ def main(argv):
         for inst in insts:
             practice(inst, jobs, quick)
             attacks(inst, jobs, quick)
+            tongued(inst, jobs, quick)
             trillways(inst, jobs, quick)
         emit()
         make()
         for inst in insts:
             verify(inst, jobs, quick)
             verify_attacks(inst, jobs, quick)
+            verify_tongued(inst, jobs, quick)
     else:
         print(__doc__)
         return 1

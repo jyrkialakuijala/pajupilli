@@ -20,6 +20,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "rng.h"
+
 namespace pajupilli {
 
 class Rotary {
@@ -105,7 +107,7 @@ class Rotary {
   std::vector<float> fdn_[4];
   int fdnPos_[4] = {}, fdnLen_[4] = {};
   double fdnG_[4] = {};
-  uint32_t rng_ = 1;
+  Rng rng_{1};
 };
 
 // Rotary cabinets standing in a room, heard by the listener's pair (the organ's, src/tonewheel.cc;
