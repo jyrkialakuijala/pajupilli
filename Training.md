@@ -125,6 +125,35 @@ vowel a mouth resonance held through the note. Measured on every third note:
 
 Nothing in the music chooses syllables yet.
 
+### The singers (2026-11-29)
+
+The lead singers practise too (`-singer-practice`, written to `src/singer_data.h`): per voice, note
+and vowel, what the folds need to hold the pitch and an even loudness. From a day of changing the
+folds (the speech synthesizer's new defaults, the thickening at the collision, the plain closure):
+
+- **The practice belongs to the folds it was made on.** After a change to the fold model the old
+  table is a correction for folds that are gone. The tenor's thickening measured 15.8 dB clean on
+  the old practice and 18.6 dB after its own. A fold change is judged only after practising on it,
+  and the comparison is practised against practised.
+- **One voice at a time** (`PJ_SINGER_PRACTICE_VOICE`) while trying a change; all nine only when it
+  is kept. The copy of the table from before is kept beside the trial.
+- **Practice trades pitch for loudness.** It also evens the vowels' loudness, and where the pitch was
+  already good it gave some up: the soprano 0.8 to 1.9 cents, the coloratura 0.7 to 1.5. After a
+  round the note-by-vowel pitch miss was 0.8 to 2.1 cents, the mezzo 3.9.
+- **A fold change that helps one voice can spoil another.** The thickening helps only when its own
+  resonance lies above the sung pitch: at 600 Hz good for the tenor, nothing for the baritone,
+  harmful for the soprano, no net gain for the alto at 600 to 1800 Hz. Such a setting is per voice.
+- **Helpers built for one fault hide others.** The four helpers that shaped the closure (extra
+  damping while touching, two smoothings, a rounding) were removed together: the cycles steadier
+  in every voice and 3 to 5 dB more above 2.5 kHz. The low men measured worse (0.6 to 1.2 dB less
+  clean, larger pitch misses) and the owner liked them by ear. The ear decided.
+- **What the measures cannot say.** Two renders of the same thing differ by about 0.5 dB in
+  cleanliness, 0.07 points in cycle irregularity and 2 cents; less than that is no finding. The
+  pitch reading is coarse for the basses and fails on the profondo's lowest notes, which are left
+  out, not counted as misses.
+- **Sweep both ways.** The contact damping was first tried only upwards (worse at 0.3 and 1.0);
+  downwards, from 0.095 to 0, nothing could be told apart. That it could simply go was found a day late.
+
 ## 3. What building it taught us
 
 - **The workers must be told where the binary is.** The tool copied the binary so another
@@ -147,6 +176,13 @@ Nothing in the music chooses syllables yet.
   player's natural unsteadiness, the notes tuned off equal temperament) made slurs fail that
   had passed. The trumpet's first survey showed 4 failures of 378; with both speeds, three
   occasions and its own gestures the practice covers 2460 and leaves none.
+- **A shared tree spoils a before and after.** Another session changed the singers' random numbers
+  in the minute the "before" binary was copied, and the comparison showed that change, not ours.
+  The "before" is now built from a scratch copy of the tree with only the change in question taken
+  out, and both binaries are copied before a long practice starts.
+- **A render that was liked cannot always be made again.** The same setting built a day later was
+  not sample for sample the liked one (other work had changed the singer's random choices). Keep the
+  WAV and the binary that made it until the change is in.
 - **Cost of a full round.** About 200,000 to 300,000 renders an instrument, 10 to 20 minutes on
   24 workers when the machine is otherwise free; a thorough round (every interval, every slur a
   little worse than typical) about 800,000.
@@ -199,4 +235,7 @@ cost to 0 and 170; trombone 8 and 505 to 0 and 237; horn 24 and 577 to 15 and 35
     python3 -I tools/colours.py exercise INST      which syllables carry where
     python3 -I tools/colours.py line INST KEY      "da ta da te ti da" on one note
 
-Switches for comparing by ear: `PJ_SLURS=0`, `PJ_SLURSPEED=0`, `PJ_ATTACKS=0`, `PJ_TRILLWAYS=0`.
+    ./pajupilli -singer-practice                   the singers' notes, intervals and starts; build again
+                                                   (PJ_SINGER_PRACTICE_VOICE one voice, _JOBS processes)
+
+Switches for comparing by ear: `PJ_SINGER_PRACTISED=0`, `PJ_SLURS=0`, `PJ_SLURSPEED=0`, `PJ_ATTACKS=0`, `PJ_TRILLWAYS=0`.

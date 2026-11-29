@@ -174,6 +174,21 @@ PianoDesign grandDesign() {
         s.colour = std::max(0.0, 1 / inv - s.p);
       }
     }
+    // The top 20 keys 4 % harder, and more so under a gentle blow, for presence and brilliance (the
+    // owner, 2026-11-29: "the highest octave or highest 20 keys of the grand-piano, the felt could
+    // be 4 % harder on them -- especially so on low velocity notes"): the felt x PJ_PIANO_TOPHARD
+    // (1.04) at every force, and x PJ_PIANO_TOPHARDLOW (1.04) more at a gentle blow, that part gone
+    // at PJ_PIANO_TOP2MEET times its force (as above). Fading in from F6 (key 69), full from C7.
+    {
+      const double top = std::clamp((key - 68) / 8.0, 0.0, 1.0);
+      const double a = fastPow(knob("PJ_PIANO_TOPHARDLOW", 1.04), top), r = knob("PJ_PIANO_TOP2MEET", 8.0);
+      if (a != 1 && r > 1) {
+        const double inv = 1 / (s.p + s.colour) + std::log(a) / (s.p * std::log(r));
+        s.K *= a;
+        s.colour = std::max(0.0, 1 / inv - s.p);
+      }
+      s.K *= fastPow(knob("PJ_PIANO_TOPHARD", 1.04), top);
+    }
     // The keys evened across the bass break: the board gives the lowest plain strings ~3 dB more
     // than the top wound ones (their partials 2-4, which the long bridge's end radiates better).
     // PJ_PIANO_BREAKEVEN (dB): the wound keys up by it at key 20, none at key 12; the plain ones
