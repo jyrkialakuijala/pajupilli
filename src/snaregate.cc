@@ -18,7 +18,7 @@ constexpr TomSet kToms[6] = {
     {"tom-10", 100, 350, 0.060, 0.22, false}, {"tom-12", 100, 320, 0.070, 0.26, false}, {"tom-13", 90, 300, 0.080, 0.30, false},
     {"tom-14", 75, 250, 0.090, 0.40, true},   {"tom-16", 60, 200, 0.110, 0.50, true},   {"tom-16-low", 50, 200, 0.130, 0.60, true},
 };
-struct Gates { DrumGate snare, tom[6]; } gGates;
+struct Gates { DrumGate snare, tom[6]; bool close = false; } gGates;
 
 double median(std::vector<double> v) {
   if (v.empty()) return 0;
@@ -229,6 +229,8 @@ std::string planDrumGates(const DrumGateInput& in) {
   tomNo(2 * busy > with && with >= 4, "a groove on the toms");
   tomNo(tQuiet > 0.25 * nt, "quiet strokes among them");
   const bool tOn = kTomMode >= 2 ? !in.brushes : kTomMode == 1 && tno.empty();
+  static const int kClose = int(knob("PJ_TOM_CLOSE", 1));
+  gGates.close = kClose >= 2 ? !in.brushes : kClose == 1 && tno.empty();
   const double longer = in.ballad || in.bpm < 80 ? 1.33 : 1.0;
   for (int i = 0; i < 6; ++i) {
     DrumGate& q = gGates.tom[i];
@@ -243,6 +245,14 @@ std::string planDrumGates(const DrumGateInput& in) {
     q.lo = s.lo;
     q.hi = s.hi;
     q.decay = 0.025;
+    if (gGates.close && !tOn) {  // (close-miked: little of the room, and that shut soon)
+      q.on = true;
+      q.close = false;
+      q.body = knob("PJ_TOM_CLOSE_ROOM", -9);
+      q.range = -q.body + knob("PJ_TOM_CLOSE_RANGE", 14);
+      q.release = 0.25;
+      q.hold = 0.06;
+    }
   }
   std::snprintf(b, sizeof b, "  (the toms: %s%s%s (%d strokes, median velocity %.0f, %.0f %% quiet, busy in %d of %d windows with them)",
                 tno.empty() ? "gated" : "open: ", tno.c_str(),
@@ -255,9 +265,12 @@ std::string planDrumGates(const DrumGateInput& in) {
                   1000 * gGates.tom[5].release);
     say += b;
   }
+  if (gGates.close) say += tOn ? "; close-miked" : "; close-miked, little of the room";
   say += ")\n";
   return say;
 }
+
+bool tomsClose() { return gGates.close; }
 
 const DrumGate* drumGate(const char* inst) {
   if (gGates.snare.on && std::strcmp(inst, "stick-snare") == 0) return &gGates.snare;

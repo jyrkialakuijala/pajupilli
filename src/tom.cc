@@ -1,5 +1,7 @@
 #include "tom.h"
 
+#include "snaregate.h"
+
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -125,6 +127,8 @@ TomSpec tomSpec(const char* name) {
   s.batter.radius = s.reso.radius = R;
   s.batter.sigma = knob("PJ_TOM_SIGMA", 0.26);   // coated single ply, 10 mil
   s.reso.sigma = knob("PJ_TOM_SIGMA2", 0.18);    // clear, 7 mil
+  // (A rock record's: src/snaregate.h.)
+  const bool close = tomsClose();
   // Both heads at the same lug pitch, 1.75 x the note (research/toms.md 2.2):
   // the lug pitch is a head's own (1,1). (The tension is then solved for.)
   const double lug = 1.75 * s.note;
@@ -144,11 +148,11 @@ TomSpec tomSpec(const char* name) {
   s.air.vent = knob("PJ_TOM_VENT", 6);
   s.stickMass = knob("PJ_TOM_STICKMASS", 0.015);
   s.stickK = knob("PJ_TOM_STICKK", 2e8);
-  s.micZ = knob("PJ_TOM_MICZ", 0.4);
+  s.micZ = knob("PJ_TOM_MICZ", close ? knob("PJ_TOM_CLOSE_MICZ", 0.07) : 0.4);
   s.under = knob("PJ_TOM_UNDER", 0.5);
-  s.click = knob("PJ_TOM_CLICK", 1);
+  s.click = knob("PJ_TOM_CLICK", close ? knob("PJ_TOM_CLOSE_CLICK", 3.7) : 1);
   s.tss = knob("PJ_TOM_TSS", 1);
-  s.gain = knob("PJ_TOM_GAIN", 1);
+  s.gain = knob("PJ_TOM_GAIN", close ? knob("PJ_TOM_CLOSE_GAIN", 0.47) : 1);
   // The brush: as the snare's (research/toms.md 4.5), held firmly (the
   // pull-out stroke).
   s.brush.tips = int(knob("PJ_BRUSH_TIPS", 24));
@@ -342,11 +346,30 @@ float Tom::sample() {
   return mono;
 }
 
-TomModel::TomModel(const Instrument& inst) : Tube(inst), tom_(inst.fs, tomSpec(inst.name)) {}
+TomModel::TomModel(const Instrument& inst) : Tube(inst), tom_(inst.fs, tomSpec(inst.name)) {
+  const double db = knob("PJ_TOM_CLOSE_EQ", 13), hz = knob("PJ_TOM_CLOSE_EQHZ", 2600), q = knob("PJ_TOM_CLOSE_EQQ", 0.55);
+  if (!tomsClose() || db == 0) return;
+  strip_ = true;
+  const double A = std::pow(10.0, db / 40), w = 2 * kPi * hz / inst.fs, al = std::sin(w) / (2 * q), a0 = 1 + al / A;
+  eb_[0] = (1 + al * A) / a0;
+  eb_[1] = ea_[0] = -2 * std::cos(w) / a0;
+  eb_[2] = (1 - al * A) / a0;
+  ea_[1] = (1 - al / A) / a0;
+}
+
+float TomModel::strip(float x, int c) {
+  const double y = eb_[0] * x + eb_[1] * ex_[c][0] + eb_[2] * ex_[c][1] - ea_[0] * ey_[c][0] - ea_[1] * ey_[c][1];
+  ex_[c][1] = ex_[c][0];
+  ex_[c][0] = x;
+  ey_[c][1] = ey_[c][0];
+  ey_[c][0] = std::fabs(y) > 1e-15 ? y : 0;
+  return float(y);
+}
 
 void TomModel::resetAir() {
   Tube::resetAir();
   tom_.reset();
+  for (int c = 0; c < 2; ++c) ex_[c][0] = ex_[c][1] = ey_[c][0] = ey_[c][1] = 0;
 }
 
 const float* TomModel::takeSide(int n) {
@@ -371,7 +394,9 @@ float TomModel::sample() {
     tom_.setOutside(kRoom * pRoom_, kRoom * far);
   }
   last_ = g * tom_.sample();
-  side_.push_back(g * float(outScale()) * tom_.side());
+  float sd = tom_.side();
+  if (strip_) { last_ = strip(last_, 0); sd = strip(sd, 1); }
+  side_.push_back(g * float(outScale()) * sd);
   return finish(last_);
 }
 

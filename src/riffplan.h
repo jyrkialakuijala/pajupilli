@@ -23,6 +23,11 @@
 //     the line's pauses the answer: more of them, digging in; into a section that grows the last bar
 //     rises, into one that thins it eases and its last double stop rings; a section's first stroke
 //     leans in and rings longer. PJ_RIFF_PHRASE scales it (0: none).
+//   - Exposed: where no line sings over it for two bars or more (its own opening, a break; a fill of
+//     less than a bar does not count) the riff is the solo: nearer, PJ_RIFF_NEAR dB (3), eased back under
+//     a line. PJ_RIFF_NEAR_ALL=1: as near throughout; PJ_RIFF_NEAR=0: as before.
+//   - Alone (exposed, and for two bars or more nothing of the band's below C3, key 48): its low end up
+//     PJ_RIFF_LOW dB (5) from 200 Hz down (a shelf, half of it at PJ_RIFF_LOWHZ, 275), on the direct sound. PJ_RIFF_LOW_ALL=1: wherever exposed.
 // PJ_RIFF: 0 never, 1 by the verdict, 2 always; PJ_RIFF_GHOST, _PULL, _CUT scale the three (0: none).
 #pragma once
 
@@ -32,7 +37,7 @@
 namespace pajupilli {
 
 struct RiffNote { double t, off, beat, offBeat; int key, vel; };  // the part's notes (s; quarters)
-struct RiffBand { double t, off; int key; };                       // the band's other notes (not the drums), by onset
+struct RiffBand { double t, off; int key; int vel = 96; };                       // the band's other notes (not the drums), by onset
 struct RiffHit { double t; bool snare; };                          // the drummer's snare and hi-hat (s)
 struct RiffStroke {
   double t;         // the note's onset (s)
@@ -43,15 +48,22 @@ struct RiffStroke {
   int string = -1, fret = 0;  // where (-1: the player's choice)
 };
 struct RiffChuck { double t, strength; };  // a dead hit (strength 0..1)
+struct RiffNear { double t, db; bool alone; };  // (from t on; alone: nothing else low either)
 struct RiffPlan {
   bool riff = false;
   std::vector<RiffStroke> strokes;  // by onset
   std::vector<RiffChuck> chucks;    // by time
+  std::vector<RiffNear> nearer;     // by time: how much nearer it is heard
   std::string summary;
 };
 
 // notes by onset; hits by time; quarter: the piece's usual quarter (s); tonic: its key (0 = C; -1: not known).
 RiffPlan planRiff(const std::vector<RiffNote>& notes, const std::vector<RiffHit>& hits, double quarter, bool jazz, int tonic = -1,
                   const std::vector<RiffBand>& band = {});
+
+// A line's notes against the harmony, for its vibrato: on the chord's root or fifth (the key's, where the
+// band is silent) it is sometimes left out, sometimes later; on the others as usual.
+struct SettledNote { double t; int key; char vib; int vel; double off; float tires; };  // (vib 0 as usual, 1 later, 2 none; tires: the cycle its vibrato begins to slow, 0: not)
+std::vector<SettledNote> planSettled(const std::vector<RiffBand>& line, const std::vector<RiffBand>& band, double quarter, int tonic, std::string* say);
 
 }  // namespace pajupilli

@@ -106,6 +106,10 @@ class TomModel : public Tube {
   void controlStep() override {}
   float sample() override;
   Tom tom_;
+  // The desk's presence on a rock record's close toms (tomsClose): a broad bell, the mono and the side.
+  bool strip_ = false;
+  double eb_[3] = {}, ea_[2] = {}, ex_[2][2] = {}, ey_[2][2] = {};
+  float strip(float x, int c);
   float last_ = 0;
   std::vector<float> side_, sideOut_;
   std::vector<float> delay_;  // the room's pressure, for the far head

@@ -174,7 +174,56 @@ RiffPlan planRiff(const std::vector<RiffNote>& notes, const std::vector<RiffHit>
   if (!plan.riff) { plan.summary = std::string("the pick and the stack: ") + say; return plan; }
 
   static const double kPhrase = knob("PJ_RIFF_PHRASE", 1.0);
-  const Context ctx = kPhrase > 0 ? hear(band, hits, notes, quarter) : Context{};
+  const Context heard = hear(band, hits, notes, quarter);
+  const Context ctx = kPhrase > 0 ? heard : Context{};
+  // Where it is exposed, by half bars: no line (three onsets) over it; a line's gap shorter than two
+  // bars is the singer's breath, a line shorter than a bar a fill.
+  static const double kNear = knob("PJ_RIFF_NEAR", 3.0);
+  static const bool kNearAll = knob("PJ_RIFF_NEAR_ALL", 0) > 0;
+  double nearBeats = 0, aloneBeats = 0;
+  if (kNear != 0) {
+    std::vector<char> sung;
+    const int n = int(std::floor(notes.back().beat / 2)) + 1;
+    for (int h = 0; h < n; ++h) sung.push_back(!kNearAll && h < int(heard.line.size()) && heard.line[size_t(h)] >= 3);
+    auto flip = [&](char what, int shorter) {
+      for (int a = 0; a < n;) {
+        int e = a;
+        while (e < n && sung[size_t(e)] == sung[size_t(a)]) ++e;
+        if (sung[size_t(a)] == what && e - a < shorter && (a > 0 || what)) std::fill(sung.begin() + a, sung.begin() + e, char(!what));
+        a = e;
+      }
+    };
+    flip(1, 2);
+    flip(0, 4);
+    auto timeOf = [&](double beat) {  // (by the part's own notes)
+      auto it = std::lower_bound(notes.begin(), notes.end(), beat, [](const RiffNote& a, double v) { return a.beat < v; });
+      if (it == notes.begin()) return -1e9;
+      if (it == notes.end()) return notes.back().t + (beat - notes.back().beat) * quarter;
+      const RiffNote &a = *(it - 1), &b = *it;
+      return b.beat - a.beat > 1e-6 ? a.t + (beat - a.beat) * (b.t - a.t) / (b.beat - a.beat) : b.t;
+    };
+    const int from = std::max(0, int(std::floor(notes.front().beat / 2)));
+    // (Alone: no low note of the band's sounding for two bars or more.)
+    static const bool kLowAll = knob("PJ_RIFF_LOW_ALL", 0) > 0;
+    std::vector<char> low(size_t(n), 0);
+    for (const RiffBand& b : band) {
+      if (b.key >= 48) continue;
+      for (int h = from; h < n; ++h)
+        if (b.t < timeOf(2.0 * h + 2) && b.off > std::max(0.0, timeOf(2.0 * h)) + 0.05) low[size_t(h)] = 1;
+    }
+    for (int a = 0; a < n;) {  // (a gap in the bass shorter than two bars is not being alone)
+      int e = a;
+      while (e < n && low[size_t(e)] == low[size_t(a)]) ++e;
+      if (!low[size_t(a)] && e - a < 4 && a > from) std::fill(low.begin() + a, low.begin() + e, 1);
+      a = e;
+    }
+    auto isAlone = [&](int h) { return !sung[size_t(h)] && (kLowAll || !low[size_t(h)]); };
+    for (int h = from; h < n; ++h) {
+      aloneBeats += isAlone(h) ? 2 : 0;
+      nearBeats += sung[size_t(h)] ? 0 : 2;
+      if (h == from || sung[size_t(h)] != sung[size_t(h - 1)] || isAlone(h) != isAlone(h - 1)) plan.nearer.push_back({h == from ? -1e9 : timeOf(2.0 * h), sung[size_t(h)] ? 0 : kNear, isAlone(h)});
+    }
+  }
   int under = 0, answers = 0, grows = 0, thins = 0;
   for (int c : ctx.change) { grows += c > 0; thins += c < 0; }
   // The strokes and the gaps between them. A choice is drawn by its place in two bars (and by what
@@ -286,7 +335,39 @@ RiffPlan planRiff(const std::vector<RiffNote>& notes, const std::vector<RiffHit>
   char tail[400];
   std::snprintf(tail, sizeof tail, "; %d let go early, %zu dead hits, %d pulls (%s; the key %d; %d releases left straight; %d chords by the key alone); phrasing: %d strokes under a line, %d in its pauses, sections %d growing %d thinning%s", cuts, plan.chucks.size(), pulls, deg.c_str(), tonic, kept, byKey, under, answers, grows, thins, flat ? ", its own accents" : "");
   plan.summary = std::string("a riff: bare fingers, the cocked wah: ") + say + tail;
+  if (!plan.nearer.empty()) {
+    std::snprintf(tail, sizeof tail, "; exposed %.0f of %.0f bars, %+.1f dB there; alone %.0f;", nearBeats / 4, (notes.back().beat - notes.front().beat) / 4, kNear, aloneBeats / 4);
+    plan.summary += tail;
+    for (const RiffNear& x : plan.nearer)
+      if (x.t > 0) { std::snprintf(tail, sizeof tail, " %s%.0f s", x.alone ? "alone " : x.db ? "from " : "to ", x.t); plan.summary += tail; }
+  }
   return plan;
+}
+
+std::vector<SettledNote> planSettled(const std::vector<RiffBand>& line, const std::vector<RiffBand>& band, double quarter, int tonic, std::string* say) {
+  std::vector<SettledNote> out;
+  static const double kNone = knob("PJ_SETTLED_NONE", 0.4), kLater = knob("PJ_SETTLED_LATER", 0.35), kTires = knob("PJ_LEAD_ECHO_TIRES", 0.5);
+  int none = 0, later = 0, settled = 0;
+  for (size_t i = 0; i < line.size(); ++i) {
+    int root = chordRoot(band, line[i].t, quarter);
+    if (root < 0) root = tonic;
+    const int d = root < 0 ? -1 : ((line[i].key - root) % 12 + 12) % 12;
+    SettledNote n{line[i].t, line[i].key, 0, line[i].vel, line[i].off, 0};
+    Rng tire(randomSeed(int(i) + 5001, line[i].key));
+    const bool tires = tire.unit() < kTires;
+    const double at = 10 + 2.5 * tire.sym();
+    if (tires) n.tires = float(at);
+    if (d == 0 || d == 7) {
+      ++settled;
+      const double u = Rng(randomSeed(int(i) + 1, line[i].key)).unit();
+      n.vib = u < kNone ? 2 : u < kNone + kLater ? 1 : 0;
+      none += n.vib == 2;
+      later += n.vib == 1;
+    }
+    out.push_back(n);
+  }
+  if (say) *say = "roots and fifths " + std::to_string(settled) + " of " + std::to_string(line.size()) + " notes: " + std::to_string(none) + " without vibrato, " + std::to_string(later) + " with it later";
+  return out;
 }
 
 }  // namespace pajupilli

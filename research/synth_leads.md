@@ -505,3 +505,24 @@ left out) and their mass-normalised shapes go to `src/glass_data.h`.
   against the others, scatter 2.5 dB (2.9 without the leveller; ~2 dB of it is there with the
   cascade out, in -play though not in -note: not the cascade's), centroid 12.2 ERB (was 13.6: the attack's burst lifted F3–F5).
   Trim −3.4 dB (levels.py −28.5 LUFS, median −28.2).
+
+## The lead's echo, ducked, in the song's time (2026-11-29)
+
+`src/leadecho.h`, `PJ_LEAD_ECHO=1` (off at first, see below): a file's synth lead with a line of its own (median key from G3, under a
+quarter of its notes in chords) has one delay of a note's length (the dotted eighth first, whichever is nearest 0.35 s),
+following the tempo map by crossfades. The return is ducked 11 dB while the lead plays and let up when its sound is 18 dB
+under its usual loudest; repeats darker (3.2 kHz) and thinner (250 Hz) each time, from side to side. `PJ_LEAD_ECHO_DB` (-6), `_FB` (0.38), `_DUCK` (11), `_BEATS`.
+
+The owner: "could the lead echo vibrato lock to the bpm of the piece", "1/8 notes perhaps?": `PJ_LEAD_ECHO_VIB` (cents; 0, off), one cycle per
+eighth, the pitch true on every sixteenth of the grid and off between; the two sides opposite (their mean the written pitch), the return only (no
+build-up in the loop: at a dotted eighth the loop would cancel it every second repeat), a third of it under the playing. Measured on a tone: +-4.0 c under the playing at 12, zero on
+the beat; the echo's level +0.1 dB.
+
+The owner, of no echo / plain / 12 c / 25 c: 12 c "sounded best": the default (`PJ_LEAD_ECHO` 1, `_VIB` 12; not in jazz or Baroque pieces). "When it is a ground tone of
+the accord or the fifth, sometimes don't use the vibrato or delay it more": the chord heard from the other parts (the key where silent); on its root or fifth
+40 % of the notes have no echo vibrato, 35 % have it a quarter later. `PJ_LEAD_SETTLED=1` (off) does the same to the lead's own vibrato.
+Then: "15 cents at full velocity and from 5 cents at lowest velocity": the echoed note's, linear, `PJ_LEAD_ECHO_VIB` 15, `_VIBLO` 5.
+The owner: "computed with a rotating oscillator, initially follows 1/8 but gets more tired and (sometimes) after 10 cycles or so slows down by 10 %, also after
+key release ... an exponential decay of the vibrato speed", and "some phase noise ... doesn't always proceed the same speed". A wheel of fixed radius: its pitch swing is radius times speed,
+so it shrinks as it slows. Drawn to the eighths' phase while the note is held (never a jump); half the notes tire from turn 10 (7.5 to 12.5), to 0.9 over a few turns; from
+the echoed release the speed falls by 1/e in 0.6 s; the speed wanders by 5 % rms over 0.4 s (`Rng`). Measured on a tone without the wander: 4.46 Hz, 4.03 Hz after tiring, 2.4 Hz 0.5 s after the release.

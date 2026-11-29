@@ -361,8 +361,14 @@ const DrumCalState& drumCal() {
 // (The gain is the player's, as velocity's is: the room hears it too (ensemble.cc: vg). The level
 // trim is not: it moves the direct sound alone, and a kick trimmed 5 dB down in a hall came out
 // 1-2 dB softer and further away. As velocity's, at most +6 dB into the room; what is over goes to the trim.)
-double drumGainDb(const char* inst) { return drumCal().on ? std::min(drumCal().gainOf(inst), 6.0) : 0; }
-double drumTrimDb(const char* inst) { return drumCal().on ? std::max(drumCal().gainOf(inst) - 6.0, 0.0) : 0; }
+// The toms over the SoundFonts' level by PJ_TOM_DB (2 dB, the owner's ear, 2026-11-29), after the velocity
+// map: the same strokes, louder.
+static double drumLevelDb(const char* inst) {
+  static const double tom = knob("PJ_TOM_DB", 2.0);
+  return drumCal().gainOf(inst) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0);
+}
+double drumGainDb(const char* inst) { return drumCal().on ? std::min(drumLevelDb(inst), 6.0) : 0; }
+double drumTrimDb(const char* inst) { return drumCal().on ? std::max(drumLevelDb(inst) - 6.0, 0.0) : 0; }
 
 const char*& chosenKick() {
   static const char* k = [] { const char* e = std::getenv("PJ_KICK_KIND"); return e && *e ? e : nullptr; }();

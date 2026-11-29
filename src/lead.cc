@@ -1875,6 +1875,19 @@ void LeadPlayer::gate(bool on, bool retrigger) {
   blowing_ = on;
 }
 
+// The note's vibrato by what it is in the harmony (the file's onset of it nearest to now).
+void LeadPlayer::settle(int midi) {
+  if (settled_.empty() || !SongClock::get().playing) return;
+  const double now = SongClock::get().now;
+  auto it = std::lower_bound(settled_.begin(), settled_.end(), now - 0.1, [](const SettledNote& a, double v) { return a.t < v; });
+  const SettledNote* best = nullptr;
+  for (; it != settled_.end() && it->t < now + 0.1; ++it)
+    if (it->key == midi && (!best || std::fabs(it->t - now) < std::fabs(best->t - now))) best = &*it;
+  if (!best || best->vib == 0) return;
+  if (best->vib == 2) noteVibDepth_ = 0;
+  else noteVibDelay_ += settledLater_;
+}
+
 void LeadPlayer::noteOn(int midi, int velocity) {
   if (!info(midi)) return;
   held_[midi] = 1;
@@ -1894,6 +1907,7 @@ void LeadPlayer::noteOn(int midi, int velocity) {
   } else {
     velAmt_ = velocity / 127.0;
     gate(true, true);
+    settle(midi);
   }
 }
 

@@ -63,6 +63,7 @@
 #include "clockosc.h"
 #include "knob.h"
 #include "knobride.h"
+#include "riffplan.h"
 #include "performer.h"
 #include "rng.h"
 #include "singer.h"
@@ -407,6 +408,7 @@ class LeadPlayer : public Performer {
   void seed(unsigned s) override;
   // (-play: src/knobride.h) Each of its settings' loudness made up: probed on a nominal voice at the part's keys.
   void setRide(const KnobRide& r);
+  void setSettled(std::vector<SettledNote> n, double later) { settled_ = std::move(n); settledLater_ = later; }
   const KnobRide& ride() const { return ride_; }
   // The resonance knob (K3, 0..1) to the ladder's resonance (0..1.05).
   static double resonance(double knob) { return 1.05 * fastPow(std::clamp(knob, 0.0, 1.0), 0.6); }
@@ -415,6 +417,9 @@ class LeadPlayer : public Performer {
   void gate(bool on, bool retrigger);
   Lead& lead_;
   KnobRide ride_;
+  std::vector<SettledNote> settled_;  // (the roots and fifths' vibrato, src/riffplan.h: none or later)
+  double settledLater_ = 0.4;
+  void settle(int midi);
   bool probing_ = false;  // (a probe: the ride's first point held, no song)
   int held_[128] = {};
   int stackTop_ = 0, stack_[16];

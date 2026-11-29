@@ -69,3 +69,16 @@ unbypassed, 470 k + 470 k with 470 pF (the circuit drawing seems to say 22 nF; t
 V3a 820 Ohm, its follower, the stack 33 k / 470 pF / 22 nF / 22 nF / 220 k / 1 M / 22 k, four EL84s cathode-biased
 (56 Ohm), 290 V. Left out: the op-amp effects loop and the spring reverb. [E]: the gains, biases and knobs (the gang at
 0.025, the drive volume 0.55). Newer than the record: an alternative, not the default.
+
+## Exposed: the riff as the solo (2026-11-29)
+
+The owner: the overdriven guitar "has exposed positions in Money for Nothing; it should be considered a solo or near
+instrument, and get something like +2 dB". Where no line of the band's (three onsets from C4 up in half a bar) is over it
+for two bars or more, the direct sound is up `PJ_RIFF_NEAR` (3; 2 at first, the owner: "another 1 dB") dB and its plate and tap are not; eased over about
+half a second. Fills under a bar do not count. In Money for Nothing: 175 of its 219 bars, up to the voice's entry at 125 s and between its
+phrases; measured +1.9 dB of the part there at 2, 0 under the line. `PJ_RIFF_NEAR_ALL=1`: throughout; `PJ_RIFF_NEAR=0`: as before.
+
+The owner: "+3 dB is good, perhaps also some more bass when it is alone, like +6 dB below 120 Hz, this will make attacks more
+earthy". Alone: exposed and no band note under C3 sounding for two bars or more (8 bars here, 97-111 s): a low shelf on the direct sound,
+6 dB, its half-way point at 165 Hz (at 120 the riff's 98 Hz roots got 4.3 dB). `PJ_RIFF_LOW`, `_LOWHZ`, `_LOW_ALL`.
+Then "200 Hz lower, and 1 dB less", read as from 200 Hz down: 5 dB, the half-way point at 275 Hz.

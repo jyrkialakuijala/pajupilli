@@ -1254,6 +1254,11 @@ classical guitar, in steel, heard through pickups; the amp is a module of its ow
   `_CUT` scale the added hits, pulls and gaps (0: none); `PJ_RIFF_FRETS=0` no slap on the frets;
   `PJ_RIFF_SNAP`, `_THUMB` (mm), `_DAMP`, `_DEAD` (1/s), `_CHUCK`; `PJ_WAH_HZ`, `_Q`, `_DB`, `_FLOOR`, `_TOP`, `_MIC`;
   `PJ_AMP_KLIPP=1` the head's fuzz, `PJ_AMP_HEAD=1` a 30 W combo instead, `PJ_RIFF_PAF=0` the hot pickup.
+  Where no line is over it for two bars or more the riff is nearer, `PJ_RIFF_NEAR` dB (3; 0: not;
+  `PJ_RIFF_NEAR_ALL=1`: throughout). Alone there (nothing else low for two bars) its
+  low end is up too, `PJ_RIFF_LOW` dB (5) from 200 Hz down (`PJ_RIFF_LOWHZ`, 275, its half-way point; `PJ_RIFF_LOW_ALL=1`: wherever exposed). `PJ_LEAD_ECHO` (1; 0: none; 2: in jazz and Baroque pieces too) gives a synth lead's line an echo in the
+  song's time, ducked while it plays (`PJ_LEAD_ECHO_DB`, `_FB`, `_DUCK`, `_BEATS`;
+  `_VIB` (15) cents at the hardest velocity, `_VIBLO` (5) at the softest (`_VIB` 0: none) a vibrato of the repeats, on the chord's root and fifth sometimes none or a quarter later (`PJ_SETTLED` 1, `_NONE` 0.4, `_LATER` 0.35; `PJ_LEAD_SETTLED=1`: the lead's own vibrato too) on the song's eighths, `_VIBBEATS` 2 cycles a quarter; a wheel of fixed radius: on half of the notes (`_TIRES`) slower by `_TIRED` 0.1 after some ten turns, run down after the key-up, `_RUNDOWN` 0.6 s to 1/e, its speed wandering by `_WANDER` 0.05).
 - **The left hand** as on the classical guitar (frets, vibrato, the mended thirds, and in a major chord the root and fifth pushed up round its sharp third: `PJ_GUITAR_MAJOR`); the fretting
   hand mutes a released note at once. A pitch bend (`-play`; `-seq`'s `bend X`) pushes the
   highest fretted string of what was last picked, up to two semitones; the rest of the chord stays.
@@ -3305,7 +3310,9 @@ the stick snare by a rule (a tight rock, metal or synth-pop backbeat; never jazz
 rolls), 2 always. Its direct sound is left alone: the room's late field goes down by 8 dB
 (`PJ_SNARE_GATE_RANGE`) after each stroke (`_HOLD` 0.06 s, `_RELEASE` 0.18 s, together under an eighth note;
 `_THRESH`, `_LO`, `_HI` the key; `_BODY` 6 with `_RANGE` 40: a gated reverb, louder). `PJ_TOM_GATE=1` (2: always) gates the
-toms' close sound by 25 dB (`PJ_TOM_GATE_RANGE`), the room carrying their decay; the change is small.
+toms' close sound by 25 dB (`PJ_TOM_GATE_RANGE`), the room carrying their decay; the change is small. The toms are `PJ_TOM_DB` (2) dB over the SoundFonts' level. `PJ_TOM_CLOSE` (1: an
+amplified band's loud fills by the toms' rule; 0 never, 2 always with sticks): a rock record's toms, close microphones
+(`_MICZ` 0.07 m), harder click (`_CLICK` 3.7), presence (`_EQ` 13 dB round `_EQHZ` 2600) and little of the room (`_ROOM` -9 dB, `_RANGE` 14), level-matched (`_GAIN` 0.47).
 The verdicts are printed as "the snare's room" and "the toms".
 
 The cymbals (`-inst ride-cymbal`, `ride-cymbal-2`, `crash-cymbal`, `crash-cymbal-2`,

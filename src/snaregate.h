@@ -15,6 +15,9 @@
 //   many dB up while open (the gated reverb proper; a plain expander: _BODY 0, _RANGE 8, _HOLD 0.06).
 //   PJ_SNARE_GATE_OTHER (0): the plain expander (8 dB, 60 ms, nothing turned up) where the rule holds but the
 //   band is another era's (few synths): 1; everywhere the rule holds, in place of the gated reverb: 2.
+//   PJ_TOM_CLOSE (1): where the toms' rule holds (an amplified band's loud fills) the toms of a rock
+//   record: close microphones, the desk's presence (src/tom.cc) and the room's late field -9 dB (PJ_TOM_CLOSE_ROOM),
+//   shut a further PJ_TOM_CLOSE_RANGE (14) dB after the stroke. 0: never, 2: always with sticks. (Without PJ_TOM_GATE.)
 //   PJ_TOM_GATE_RANGE (25) dB, _HOLD (1), _RELEASE (1): x each drum's own, _DROP (10) dB, _THRESH (20) dB.
 #pragma once
 
@@ -40,6 +43,8 @@ struct DrumGate {
 };
 // PJ_SNARE_GATE's and PJ_TOM_GATE's verdicts for the piece, kept for drumGate(); to print.
 std::string planDrumGates(const DrumGateInput& in);
+// The toms close-miked for the piece (PJ_TOM_CLOSE; before a file is read: no).
+bool tomsClose();
 // The piece's gate on an instrument (nullptr: none; before a file is read: none).
 const DrumGate* drumGate(const char* inst);
 

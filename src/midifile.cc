@@ -48,6 +48,7 @@
 #include "ensemble.h"
 #include "fretless.h"
 #include "guitarinst.h"
+#include "leadecho.h"
 #include "steelplate.h"
 #include "knobride.h"
 #include "lead.h"
@@ -549,6 +550,14 @@ struct Part {
   const Instrument* inst;
   std::unique_ptr<Ensemble> ens;
   std::unique_ptr<SteelPlate> plate, live;  // (the riff guitarist's)
+  std::vector<RiffNear> nearer;             // (... and where it is exposed, heard nearer: src/riffplan.h)
+  size_t nearNext = 0;
+  float nearGain = -1, lowMix = -1;         // (its level; its low end's share, when alone)
+  double lowX[2][2] = {}, lowY[2][2] = {};
+  std::unique_ptr<LeadEcho> echo;           // (a lead synth's, if asked for: src/leadecho.h)
+  double echoBeats = 0;
+  std::vector<SettledNote> settled;         // (its notes' vibrato by the harmony)
+  size_t settledNext = 0;
   float gmGain = 1;  // the program's level at the fader (src/gmlevels_data.h)
   float dirGain = 1;  // (a wind: the director's level as the player's loudness, PJ_DIRECTOR_WINDDB)
   // An organ played by a plan (organ-plan: src/organplan.h): its tracks to
@@ -2233,7 +2242,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (auto it = down.find(id); it != down.end()) { riffHeard[it->second].n.off = e.t; down.erase(it); }
       if (kind == 0x90 && e.b > 0) {
         down[id] = riffHeard.size();
-        riffHeard.push_back({ch, {e.t, e.t + 0.3, e.a}});
+        riffHeard.push_back({ch, {e.t, e.t + 0.3, e.a, e.b}});
       }
     }
   }
@@ -3076,9 +3085,78 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
     std::fprintf(stderr, "  %s %2d: %s\n", p.inst->name, ch + 1, ride.summary.c_str());
   }
+  const bool leadEcho = knob("PJ_LEAD_ECHO", 1) >= 2 ||
+                        (knob("PJ_LEAD_ECHO", 1) > 0 && !jazzPiece() && !(dir.acts && dir.style == Direction::kBaroque));
+  // A synth lead's vibrato on the chord's root or fifth: sometimes none, sometimes a quarter later
+  // (planSettled, src/riffplan.h). PJ_SETTLED (1): for its echo's vibrato; PJ_LEAD_SETTLED (0): for its own too.
+  if (!song.tempo.empty())
+    for (auto& [id, p] : parts) {
+      const bool echo = leadEcho && knob("PJ_LEAD_ECHO_VIB", 15) > 0, own = knob("PJ_LEAD_SETTLED", 0) > 0;
+      const int ch = id / 128;
+      if (ch == 9 || std::strncmp(p.inst->name, "lead-", 5) != 0 || (!echo && !own)) continue;
+      std::vector<RiffBand> line, band;
+      for (const RiffHeard& h : riffHeard) (h.ch == ch ? line : band).push_back(h.n);
+      std::vector<double> len;
+      for (const Song::Tempo& x : song.tempo) len.push_back(x.len);
+      std::nth_element(len.begin(), len.begin() + len.size() / 2, len.end());
+      const double quarter = len[len.size() / 2];
+      std::string say;
+      p.settled = planSettled(line, band, quarter, song.tonic, &say);
+      if (knob("PJ_SETTLED", 1) <= 0)
+        for (SettledNote& n : p.settled) n.vib = 0;
+      std::fprintf(stderr, "  %s %2d: %s\n", p.inst->name, ch + 1, say.c_str());
+      if (own)
+        for (int q = 0; q < p.ens->size(); ++q)
+          if (auto* lp = dynamic_cast<LeadPlayer*>(&p.ens->player(q))) lp->setSettled(p.settled, quarter);
+    }
+  // A lead synth's echo in the song's time, ducked under the playing (src/leadecho.h): a synth lead with a
+  // line of its own (from G3 up, few chords). PJ_LEAD_ECHO=0: none; 1: not in jazz nor a Baroque piece; 2: there too. _DB: the first repeat's level, _FB, _DUCK (dB),
+  // _BEATS (quarters; 0: by the tempo).
+  if (leadEcho && !song.tempo.empty())
+    for (auto& [id, p] : parts) {
+      const int ch = id / 128, prog = id % 128;
+      if (ch == 9 || std::strncmp(p.inst->name, "lead-", 5) != 0) continue;
+      std::vector<int> keys;
+      double last = -1, chords = 0;
+      int pr = 0;
+      for (const Event& e : song.ev) {
+        if ((e.status & 15) != ch) continue;
+        if ((e.status & 0xf0) == 0xc0) pr = e.a;
+        if ((e.status & 0xf0) != 0x90 || e.b == 0 || pr != prog) continue;
+        chords += e.t - last < 0.025;
+        last = e.t;
+        keys.push_back(e.a);
+      }
+      if (keys.empty()) continue;
+      std::nth_element(keys.begin(), keys.begin() + keys.size() / 2, keys.end());
+      const int mid = keys[keys.size() / 2];
+      if (mid < 55 || chords > 0.25 * keys.size()) {
+        std::fprintf(stderr, "  %s %2d: no echo (%s)\n", p.inst->name, ch + 1, mid < 55 ? "a bass line" : "chords");
+        continue;
+      }
+      std::vector<double> len;
+      for (const Song::Tempo& x : song.tempo) len.push_back(x.len);
+      std::nth_element(len.begin(), len.begin() + len.size() / 2, len.end());
+      const double quarter = len[len.size() / 2], asked = knob("PJ_LEAD_ECHO_BEATS", 0);
+      LeadEcho::Spec es;
+      es.fs = kRate;
+      es.sendDb = knob("PJ_LEAD_ECHO_DB", es.sendDb);
+      es.feedback = std::clamp(knob("PJ_LEAD_ECHO_FB", es.feedback), 0.0, 0.9);
+      es.duckDb = knob("PJ_LEAD_ECHO_DUCK", es.duckDb);
+      es.vibCents = std::max(0.0, knob("PJ_LEAD_ECHO_VIB", 15));
+      es.vibPerQuarter = std::max(0.05, knob("PJ_LEAD_ECHO_VIBBEATS", 2));
+      es.wander = std::max(0.0, knob("PJ_LEAD_ECHO_WANDER", es.wander));
+      es.seed = unsigned(ch + 1);
+      p.echoBeats = asked > 0 ? asked : echoBeats(quarter);
+      p.echo.reset(new LeadEcho(es));
+      std::fprintf(stderr, "  %s %2d: an echo of %.3g quarters (%.0f ms), ducked %.0f dB under the playing, vibrato %.0f c at %.3g a quarter (%.1f Hz)\n", p.inst->name, ch + 1, p.echoBeats, 1e3 * p.echoBeats * quarter, es.duckDb, es.vibCents, es.vibPerQuarter, es.vibPerQuarter / quarter);
+    }
   // The riff guitarists take their plans (read above).
   for (auto& [id, plan] : riffPlans)
-    if (auto* gp = dynamic_cast<GuitarPlayer*>(&parts.at(id).ens->player(0))) gp->setRiff(plan);
+    if (auto* gp = dynamic_cast<GuitarPlayer*>(&parts.at(id).ens->player(0))) {
+      gp->setRiff(plan);
+      parts.at(id).nearer = plan.nearer;
+    }
   // A vibraphone's motor, set as a vibist sets it (between sections, not ridden), bar by bar by
   // how exposed the part is: among many instruments the openings on the eighth notes (by the
   // song's clock: the vibraphone stands out); alone (a solo piece, or a solo passage in a slow
@@ -4247,11 +4325,79 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           p->ens->render(p->l.data(), p->r.data(), kBlock);
           // (the lead singer's own plate, behind the voice: src/jazzsinger.h)
           if (p->singer) p->singer->halo(p->l.data(), p->r.data(), kBlock, p->singerSide);
+          std::array<float, kBlock> dl, dr;
           if (p->plate || p->live) {
             // (Both fed the close microphone's sound, not each other's.)
-            std::array<float, kBlock> dl, dr;
             std::copy(p->l.begin(), p->l.begin() + kBlock, dl.begin());
             std::copy(p->r.begin(), p->r.begin() + kBlock, dr.begin());
+          }
+          if (p->echo) {
+            size_t k = 0;
+            while (k + 1 < song.tempo.size() && song.tempo[k + 1].t <= now) ++k;
+            p->echo->setTime(p->echoBeats * song.tempo[k].len);
+            if (!p->settled.empty()) {
+              // (the note in the first repeat: the last begun an echo's time ago; a later vibrato a quarter later, over an eighth)
+              const double len = song.tempo[k].len, then = now - p->echoBeats * len;
+              while (p->settledNext < p->settled.size() && p->settled[p->settledNext].t <= then) ++p->settledNext;
+              const SettledNote* s = p->settledNext ? &p->settled[p->settledNext - 1] : nullptr;
+              // (by the velocity: from PJ_LEAD_ECHO_VIBLO cents at the softest to PJ_LEAD_ECHO_VIB at the hardest)
+              static const double knobVib = std::max(0.05, knob("PJ_LEAD_ECHO_VIBBEATS", 2));
+              static const double hi = knob("PJ_LEAD_ECHO_VIB", 15), lo = knob("PJ_LEAD_ECHO_VIBLO", 5);
+              const double loud = s ? (lo + (hi - lo) * std::clamp((s->vel - 1) / 126.0, 0.0, 1.0)) / std::max(hi, 1e-6) : 1.0;
+              // (The wheel: on the eighths; a tired note's after some ten turns slows by PJ_LEAD_ECHO_TIRED, 0.1, over a few;
+              // the key up, it runs down: PJ_LEAD_ECHO_RUNDOWN s, 0.6, to 1/e.)
+              static const double tired = knob("PJ_LEAD_ECHO_TIRED", 0.1), down = knob("PJ_LEAD_ECHO_RUNDOWN", 0.6);
+              double speed = 1;
+              if (s) {
+                auto turns = [&](double t) { return (t - s->t - (s->vib == 1 ? len : 0.0)) * knobVib / len; };
+                const double held = turns(std::min(then, s->off));
+                if (s->tires > 0 && held > s->tires) speed -= tired * (1 - std::exp(-(held - s->tires) / 3));
+                if (then > s->off && down > 0) speed *= std::exp(-(then - s->off) / down);
+              }
+              p->echo->setBeat(song.tempo[k].beat + (now - song.tempo[k].t) / len, len, speed, speed >= 1);
+              p->echo->setVibrato(loud * (!s || s->vib == 0 ? 1.0 : s->vib == 2 ? 0.0 : std::clamp((then - s->t - len) / (0.5 * len), 0.0, 1.0)));
+            }
+            p->echo->add(p->l.data(), p->r.data(), kBlock);
+          }
+          if (!p->nearer.empty()) {
+            // (Nearer: the direct sound, not its plate; moved over about half a second.)
+            while (p->nearNext < p->nearer.size() && p->nearer[p->nearNext].t <= now) ++p->nearNext;
+            const double db = p->nearNext ? p->nearer[p->nearNext - 1].db : 0;
+            const float to = float(std::pow(10.0, db / 20));
+            if (p->nearGain < 0) p->nearGain = to;
+            static const float a = 1 - std::exp(-1.0f / (0.2f * float(kRate)));
+            // (Alone, its low end: a low shelf, mixed in as the level moves.)
+            struct Shelf { double b0, b1, b2, a1, a2; bool on; };
+            static const Shelf sh = [] {
+              const double dB = knob("PJ_RIFF_LOW", 5), A = std::pow(10.0, dB / 40), w = 2 * M_PI * knob("PJ_RIFF_LOWHZ", 275) / kRate;
+              const double c = std::cos(w), al = std::sin(w) / 2 * std::sqrt(2.0), q = 2 * std::sqrt(A) * al, a0 = (A + 1) + (A - 1) * c + q;
+              return Shelf{A * ((A + 1) - (A - 1) * c + q) / a0, 2 * A * ((A - 1) - (A + 1) * c) / a0, A * ((A + 1) - (A - 1) * c - q) / a0,
+                           -2 * ((A - 1) + (A + 1) * c) / a0, ((A + 1) + (A - 1) * c - q) / a0, dB != 0};
+            }();
+            const float toLow = sh.on && p->nearNext && p->nearer[p->nearNext - 1].alone ? 1.0f : 0.0f;
+            if (p->lowMix < 0) p->lowMix = toLow;
+            if (sh.on)
+              for (int i = 0; i < kBlock; ++i) {
+                p->lowMix += a * (toLow - p->lowMix);
+                for (int c = 0; c < 2; ++c) {
+                  float& s = (c ? p->r : p->l)[size_t(i)];
+                  double* x = p->lowX[c];
+                  double* y = p->lowY[c];
+                  const double v = sh.b0 * s + sh.b1 * x[0] + sh.b2 * x[1] - sh.a1 * y[0] - sh.a2 * y[1];
+                  x[1] = x[0];
+                  x[0] = s;
+                  y[1] = y[0];
+                  y[0] = std::fabs(v) > 1e-15 ? v : 0;
+                  s += p->lowMix * float(v - s);
+                }
+              }
+            for (int i = 0; i < kBlock; ++i) {
+              p->nearGain += a * (to - p->nearGain);
+              p->l[size_t(i)] *= p->nearGain;
+              p->r[size_t(i)] *= p->nearGain;
+            }
+          }
+          if (p->plate || p->live) {
             for (SteelPlate* s : {p->plate.get(), p->live.get()})
               if (s) s->add(dl.data(), dr.data(), p->l.data(), p->r.data(), kBlock);
           }

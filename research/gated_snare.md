@@ -117,3 +117,13 @@ the rule, with synths at least 13 % of the notes as the mark of the era (without
 "Let's keep the other as an option for other eras of music": the 8 dB expander, `PJ_SNARE_GATE_OTHER=1` where the
 rule holds without the synths, 2 everywhere it holds. The sections above call the expander the default: no longer. The
 toms' gate stays off. Synths cannot tell a decade: an 80s-styled arrangement of an older song passes.
+
+## The toms close-miked (2026-11-29)
+
+The owner: "gated toms are too reverberant and possibly too dark spectrally". What was heard was not gated: the toms were open
+in the hall (PJ_TOM_GATE 0). Measured on the six drums alone (velocity 110): the hall added 2 to 19 dB to the energy after 150 ms against dry, and
+1-3 kHz was 12-22 dB under FluidR3's toms, 3-8 kHz 12-18 dB. Where the toms' rule holds: the microphones at 7 cm, the stick's
+click x3, a 12 dB bell at 2.6 kHz (Q 0.55), the late field -9 dB and 14 dB further down after the stroke; each drum's
+loudness kept within 0.7 dB. The toms without the rule (jazz, brushes, soft, a tom groove) are unchanged. `PJ_TOM_CLOSE`.
+The owner, between that and a brighter one (click x5, 15 dB, gain 0.45): "70 % new and 30 % new2 would be ideal": click x3.7, 13 dB, gain 0.47 (the
+amplitudes' mix), the default.
