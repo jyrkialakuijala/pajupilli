@@ -71,6 +71,7 @@ class JazzGuitarPlayer : public Performer {
   void setPlan(const JazzPlan& plan);
   // (-reinstrument) Keys under the low E: octave and twelfth pinched; over the top fret: harmonics.
   void setBeyond(bool on) { beyond_ = on; }
+  void setPlaces(const std::vector<FitPlace>& p) { places_ = p; placeAt_ = 0; }
   void seed(unsigned s) override { rng_.reseed((uint64_t(2707) << 32) | s); }
 
  private:
@@ -78,7 +79,7 @@ class JazzGuitarPlayer : public Performer {
   struct Asked { int midi, velocity; bool ghost; int key; };  // (key: the one asked for; midi: the pitch played)
   // What the right hand will do, and when: a pick, the thumb, the fingers, a hammer, a dead
   // stroke (the string damped as it is struck), a let-go.
-  enum Kind { kPick, kThumb, kFingers, kHammer, kDead, kRelease, kDamp, kGlide, kHarm };
+  enum Kind { kPick, kThumb, kFingers, kHammer, kDead, kRelease, kDamp, kGlide, kHarm, kTick };
   struct Touch { double depth, from, push, slip, angle; double tip = 1; };
   struct Due { double in; Kind kind; int string, fret; Touch t; double dampAfter, dampRate; int n = 0; };
   struct Grip { int string[kS], fret[kS]; double cost; };
@@ -94,18 +95,31 @@ class JazzGuitarPlayer : public Performer {
   bool harmonic(const Asked& a, const bool* avoid);
   bool beyond(std::vector<Asked>& notes);
   bool beyond_ = false, pinch_ = false;
+  bool placedPlay(std::vector<Asked>& notes);
+  void pluckHarmonic(const Asked& a, const HarmonicSpot& h, double delay);
+  std::vector<FitPlace> places_;
+  size_t placeAt_ = 0;
+  bool pluck_ = false;
+  bool glideNow_ = false;  // (the note to come begins a glissando)
+  int force_ = -1;              // (the plan's string for the note to come)
+  const Grip* grip_ = nullptr;  // (and its grip)
   double pure_[kS] = {};
   void sounding(int s, int midi, int fret, int vel, bool ghost);
   // The plan, and what of it is under way on each string: a stroke's own (vibrato, curl, cut, fall), a glide.
   const JazzStroke* planned(int midi);
   void take(int s, const JazzStroke* p);
-  void glide(int s, double from, double to, double secs, double wait = 0);
+  void glide(int s, double from, double to, double secs, double wait = 0, bool even = false);
   std::vector<JazzStroke> plan_;
   size_t planAt_ = 0;
   double light_ = 1;
   float lightGain_ = 1;
   struct Own { bool on = false, joins = false, fallen = false; double vib = 0, vibIn = 0, curl = 0, cut = 0, fall = 0, trill = 0, trillTo = 0, ring = -1; } own_[kS];
-  struct Glide { bool on = false, off = false; double from = 0, to = 0, secs = 0.05, t = 0; } glide_[kS];
+  struct Glide { bool on = false, off = false, even = false; double from = 0, to = 0, secs = 0.05, t = 0, last = -1e9, hop = 1; } glide_[kS];
+  // The let-go: what lies on each string (fret places), moving with a hand that shifts.
+  void letGo(int s, int key, bool calm);
+  void shift(double frets);
+  struct Let { bool on = false, left = false; int n = 0; Guitar::Rest r[3]; double fret[3] = {}, move = 0, t = 0, secs = 0, age = 0, tick = 0; } let_[kS];
+  double letgo_ = 1;
   double place1_ = 0;  // (this stroke's place, the plan's)
   GuitarModel& m_;
   Rng rng_{2707};

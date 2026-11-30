@@ -291,7 +291,7 @@ void SnarePlayer::control(double dt) {
   static const double kHand = knob("PJ_SNARE_HAND", 1);
   const bool handKept = kHand > 0 && SongClock::get().handNow();
   // A slow ballad's backbeat (the owner's notes, 2026-11-30; with the hands the other way round: the left sweeps, the right slaps): under 85 a minute, in
-  // jazz, in four, the right hand free and the file's drummer not on the snare (none in the bar before this one nor in it): dry flat slaps
+  // jazz, in four, the right hand free and the file's drummer not on the snare (none in the bar before this one nor in it; a swirl it holds two beats or more is the sweep): dry flat slaps
   // on 2 and 4, behind the beat (6 ms at 85 a minute, 22 at 55 and under), against a sweep of two beats a round, constant in weight and volume. Where
   // little happens in the melody, between them a feather-light tap on the swung "and" of 2 and of 4 (a fifth of a slap), and at the end of every second four bars,
   // half the times, a firmer one on the last "and" into the next. Under a busy melody, a singer or a bass solo the slaps alone, 4 to 6 dB softer.
@@ -304,15 +304,15 @@ void SnarePlayer::control(double dt) {
     const double lay = kLay * 1e-3 * (6 + 16 * std::clamp((85 - bpm) / 30, 0.0, 1.0));
     const double b = ck.beat - (ck.lateNow() + lay) / bl;
     const long bar = long(std::floor(b / 4));
-    if (!own || !ck.valid || kBallad <= 0) {
+    if (!ck.valid || kBallad <= 0) {
       ballad_ = false;
       balladBeat_ = -1;
     } else {
       if (bar != balladBar_ || balladBeat_ < 0) {
         balladBar_ = bar;
-        ballad_ = ck.jazz && std::lround(ck.beatsPerBar) == 4 && bpm < (ballad_ ? 90 : 85) && swirlFor_ > 4 * bl && !asked && !rhAway_ && !handKept && !ck.snareIn(4 * bar - 4, 4 * bar + 4.2);
+        ballad_ = ck.jazz && std::lround(ck.beatsPerBar) == 4 && bpm < (ballad_ ? 90 : 85) && swirlFor_ > 4 * bl && !rhAway_ && !handKept && !ck.snareIn(4 * bar - 4, 4 * bar + 4.2);
       }
-      if (handKept || rhAway_ || asked) ballad_ = false;
+      if (handKept || rhAway_) ballad_ = false;
       if (ballad_ && balladBeat_ >= 0 && b > balladBeat_ && b - balladBeat_ < 0.5) {
         const bool busy = ck.melodyNow() >= kRoom;
         double soft = busy ? std::pow(10.0, -4 * 0.8 / 20) : 1;
@@ -694,7 +694,7 @@ void SnarePlayer::control(double dt) {
     }
   }
   const double bear = 0.5 + (kBear - 0.5) * alone_ * (1 - figureIn_), ease0 = std::max(0.3, 0.8 - 0.3 * (bear - 0.5));
-  lh.rest(load * (1 + (kAlone - 1) * alone_) * (1 + (kFigureLoad * kWayLoad[figureWay_] - 1) * figureIn_) * (1 + figureIn_ * (swell - 1)) * rl.load * (ease0 + bear * (1 - balladIn_) * (pull - 1) / std::max(pull_, 1e-6) + 0.1 * balladIn_) * dynK);
+  lh.rest(load * (1 + 0.35 * balladIn_) * (1 + (kAlone - 1) * alone_) * (1 + (kFigureLoad * kWayLoad[figureWay_] - 1) * figureIn_) * (1 + figureIn_ * (swell - 1)) * rl.load * (ease0 + bear * (1 - balladIn_) * (pull - 1) / std::max(pull_, 1e-6) + 0.1 * balladIn_) * dynK);
   // The right hand, when it has no stroke to play: circling too, on its own
   // side and the other way round, half a turn behind (its pull falls where
   // the left hand eases). Between strokes that are coming it is in the air

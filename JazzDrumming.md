@@ -64,6 +64,13 @@ plan. The code is in `src/midifile.cc` (the swirls, the ending) and `src/drumkit
   4 % of hysteresis at a border; outside a figure the swirl as above. `PJ_SNARE_FIGURE` (0: off), `_WAY` (0-3, one of them), `_DEPTH` 0.6 (how much it swells), `_LOAD`, `_CREST`.
   The owner's notes for the ride's skip (a dotted eighth at 80, a triplet at 120, 60 : 40 at 160) are straighter at speed than our drummer's swing (0.71, 0.70, 0.66 of the
   beat): not changed, the ride being good by ear.
+- **A slow ballad's backbeat (2026-11-30, the owner's notes).** Under 85 a minute (out again over 90), in jazz and in four, the right hand free, the file's
+  drummer not on the snare in the bar before nor in it (a swirl it holds two beats or more is the sweep): the left hand sweeps round in two beats, constant (no pull, no phrase shaping), the right, lifted between,
+  slaps dry and flat on 2 and 4, 6 ms behind the beat at 85 a minute to 22 at 55 and under; where little happens in the melody a feather-light tap on the swung "and" of 2 and 4 (a fifth of a
+  slap) and, half the times at the end of eight bars, a firmer one on the last "and". Under a busy melody, a singer or a bass solo the slaps alone, 4-6 dB softer. [M] a ballad at 62: the slap
+  16 dB over the sweep, the ghosts 12 under it. (The hands the other way round than in the notes: our left sweeps.) `PJ_SNARE_BALLAD`, `_VEL` 84, `_GHOST` 0.2, `_LAY` 1.
+- **The drummer's own strokes on the file's scale (2026-11-30).** The taps and slaps the drummer adds skipped the drums' calibration (`drumVelocity`) that the file's strokes get: a tap was as fast as a file's stroke
+  of velocity 100, a slap beyond any. Now as a file's slap of 72 (taps; the others 12 under) and 80-100 (`PJ_SNARE_OWNCAL`; `PJ_SNARE_TAP_VEL`): the taps 4-5 dB softer, the slaps more.
 - **Weight and taps (2026-11-30).** The swirl's weight goes over two beats to what a key 40 or a stroke asks (it jumped 5 dB on each press and release of
   a file's key 40). The taps fall on the band's beat (`SongClock::bandLate`), no tap and slap together, and no taps at all under an active melody.
 - **The swirl lags and catches up (2026-11-29, the owner's notes).** The hand lands behind the band's beat by 2 + 16 y ms (at most 4 % of a
@@ -119,6 +126,19 @@ plan. The code is in `src/midifile.cc` (the swirls, the ending) and `src/drumkit
   feathered bass drum with the bass, the bombs ahead, the tom fills free. It moves times only; the notes added, muted, cut short or left out around it (the snare's ghosts
   on the middle partial, the bassist's dead notes, the comping chords) are in `Pocket.md` 1.3.
   In full: `Pocket.md`; the reasons: `Microtiming.md`.
+
+- **The room by the tempo (2026-11-30, `PJ_JAZZ_ROOM` 1; 0: the hall as before).** The owner: "fast jazz should
+  use small hall, ballads can still use the hall", and of "Cubano Chant" at 190 a minute: "better with small
+  hall". The hall's 1.8 s runs fast notes together. A jazz piece under 80 a minute (`PJ_JAZZ_ROOM_SLOW`, the
+  director's ballad) keeps the hall (2500 m3, 1.8 s); from 160 a minute (`PJ_JAZZ_ROOM_FAST`) up it plays in
+  the small hall (600 m3, 0.95 s); between them in a room between the two (at 113 a minute about 1230 m3, 1.3 s).
+  Only where no room was asked for with `-room`, and after the rules for timpani, an organ, Arabic music and
+  pop. The kit stands behind the band's line in the small hall as in the hall.
+- **The güiro up (2026-11-30, the owner of the same piece: "guiro doesn't seem loud enough").** 3 dB over the
+  SoundFonts' level (`PJ_GUIRO_DB`), and its soft scrapes brought nearer its firm ones: a velocity under 96
+  moves half the way to 96 (`PJ_GUIRO_SOFT` 0.5; 0: the fonts' curve). In that piece the long scrape, the
+  pattern's accent, is written at velocity 45 against the short strokes' 86 and came out about 8 dB under
+  them.
 
 Not built: everything below, but for these taps (part of section 4's singer and bass solo rows).
 

@@ -35,6 +35,9 @@ bool brushKitWanted();
 Drum drumFor(int gmKey, Kit kit = brushKitWanted() ? Kit::kBrush : Kit::kStandard, bool gs = false);
 // The stroke that sounds a key at the SoundFonts' level for this velocity, and the instrument's
 // gain (dB) that goes with it (drumkit.cc; tools/gmcompare.py kits --emit).
+// The charrasca's keys (short, long) in a piece where it plays for the triangle (src/midifile.cc).
+constexpr int kKeyCharrasca = 120;  // (88 .. 119 are the cowbell's strokes, 124 .. 127 the brushes')
+bool& charrascaPlays();
 int drumVelocity(int gmKey, Kit kit, int velocity);
 double drumGainDb(const char* inst);  // the player's share (the room hears it)
 // The bass drum the drummer brought for this piece (src/kick.cc kKicks): keys 35 and 36 play it.

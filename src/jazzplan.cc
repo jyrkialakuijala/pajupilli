@@ -150,14 +150,12 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
     for (size_t j = k; j-- > 0 && g[ph[k].a].beat - g[ph[j].a].beat < 8 * barBeats;)
       if (alike(g, notes, ph[j], ph[k])) { ph[k].told = ph[j].told + 1; ph[k].like = ph[j].like; break; }
   }
-  for (const Phrase& p : ph)
-    if (p.b - p.a >= 3) plan.lines.push_back({g[p.a].t, g[p.b - 1].off});
   std::vector<JazzStroke> st(notes.size());
   // The pick's way in a quick run: where every other note is the louder, the louder are the down strokes; else the beat is
   // down, and the notes after it up and down in turn. (The hand swings on through a slurred note.) By eight notes: a run
   // may turn over.
   static const double kWay = knob("PJ_JAZZ_WAY", 1), kWayVel = knob("PJ_JAZZ_WAYVEL", 4);
-  int runs = 0, byVel = 0, turned = 0;
+  int runs = 0, byVel = 0, turned = 0, glissandi = 0, halves = 0;
   if (kWay > 0)
     for (const Phrase& p : ph) {
       auto X = [&](size_t k) -> const JazzNote& { return notes[g[k].n[0]]; };
@@ -420,10 +418,72 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
       const double len = std::max(N(j).off - N(j).t, j + 1 < n ? ioi[j + 1] : 0.0);
       if (ioi[j] > 0.14 && len > 1.6 * std::min(ioi[j], 0.4) && u2[j] < kSlide * (std::abs(iv) <= 2 ? 0.3 : 0.2)) wants[j] = 2;
     }
+    // Half steps and whole steps: with time for it (not a quick run), a joined half step is the same finger slid a fret, a joined
+    // whole step another finger (hammered, pulled), the hand staying where it is; now and then a half step that would have
+    // been picked is slid too. Quick: the fingers switch.
+    static const double kHalf = knob("PJ_JAZZ_HALFSTEP", 1);
+    // A half step and a whole step one way (1-1-3 up, 3-3-1 down): picked once, slid, then the other finger, hammered or pulled
+    // (an accent: picked): the hand moved a fret without a stretch. Slid down to eighths at 250 (0.12 s); past that only into the
+    // phrase's last note.
+    if (kHalf > 0)
+      for (size_t j = 1; j + 1 < n; ++j) {
+        const int a = key[j] - key[j - 1], b = key[j + 1] - key[j];
+        if (std::abs(a) != 1 || b != 2 * a || ioi[j] < 0.12 || ioi[j] > 0.8 || ioi[j + 1] < 0.12) continue;
+        if (N(j).t - N(j - 1).off > 0.5 * ioi[j] + 0.02 || N(j).vel > vm + 14) continue;
+        Rng r(randomSeed(int(j) + 9501, key[j] * 7 + int(p.a) * 131));
+        if (r.unit() > 0.7 * kHalf) continue;
+        wants[j] = 3;
+        wants[j + 1] = N(j + 1).vel <= vm + 14 && N(j + 1).t - N(j).off < 0.5 * ioi[j + 1] + 0.02 && r.unit() < 0.6 ? 1 : 0;
+        ++j;
+      }
+    if (kHalf > 0 && n >= 3 && std::abs(key[n - 1] - key[n - 2]) == 1 && ioi[n - 1] >= 0.07 && ioi[n - 1] < 0.15 && !wants[n - 1] && N(n - 1).t - N(n - 2).off < 0.03 &&
+        Rng(randomSeed(9701 + int(p.a), key[n - 1])).unit() < 0.5 * kHalf)
+      wants[n - 1] = 3;
+    if (kHalf > 0)
+      for (size_t j = 1; j < n; ++j) {
+        if (wants[j] == 3) continue;
+        const int iv = std::abs(key[j] - key[j - 1]);
+        if (iv < 1 || iv > 2 || ioi[j] < 0.15 || ioi[j] > 0.8 || N(j).t - N(j - 1).off > 0.5 * ioi[j] + 0.02) continue;
+        Rng r(randomSeed(int(j) + 9001, key[j] * 7 + int(p.a) * 131));
+        const bool accent = N(j).vel > vm + 14;
+        if (iv == 1) {
+          if (wants[j] == 1 && !accent && r.unit() < 0.85 * kHalf) wants[j] = 3;
+          else if (wants[j] == 2) wants[j] = 3;
+          else if (!wants[j] && !accent && r.unit() < 0.22 * kHalf * (placeOf(N(j).beat) == 0 ? 1.0 : 0.5)) wants[j] = 3;
+        } else if (wants[j] == 2 && r.unit() < 0.7 * kHalf) wants[j] = 1;
+      }
     for (size_t j = 3; j < n; ++j)
       if (wants[j] && wants[j - 1] && wants[j - 2]) wants[j] = 0;
-    const std::vector<int> str = fingering(key, ioi, wants, frets, hand);
+    std::vector<int> str = fingering(key, ioi, wants, frets, hand);
     if (str.empty() || str[0] < 0) continue;
+    // A chromatic run, quick and one way: one finger pressed firmly, gliding over the frets of one string (picked once; a long
+    // one again on a beat).
+    static const double kGliss = knob("PJ_JAZZ_GLISS", 1);
+    std::vector<char> gliss(n, 0);  // (1 glided into, 2 in it but picked)
+    for (size_t j = 0; kGliss > 0 && j + 3 < n;) {
+      size_t e = j;
+      const int way = key[j + 1] - key[j];
+      while (std::abs(way) == 1 && e + 1 < n && key[e + 1] - key[e] == way && ioi[e + 1] <= 0.13 && N(e + 1).t - N(e).off < 0.06) ++e;
+      if (e - j < 3) { ++j; continue; }
+      const int lo = std::min(key[j], key[e]), hi = std::max(key[j], key[e]);
+      int best = -1;
+      double bc = 1e9;
+      for (int s = 0; s < 6; ++s) {
+        if (lo - kOpen[s] < 1 || hi - kOpen[s] > frets) continue;
+        const double c = std::fabs(key[j] - kOpen[s] - 1 - hand) + (s == str[j] ? -1.5 : 0.0);
+        if (c < bc) { bc = c; best = s; }
+      }
+      if (best < 0) { j = e; continue; }
+      size_t from = j;
+      for (size_t k = j; k <= e; ++k) {
+        str[k] = best;
+        wants[k] = 0;
+        gliss[k] = k == j || (k - from >= 6 && placeOf(N(k).beat) == 0) ? 2 : 1;
+        if (gliss[k] == 2) from = k;
+      }
+      ++glissandi;
+      j = e;
+    }
     // The statement's way: said, said again inwardly, then firmer and otherwise.
     const double tell = told == 0 ? 0 : told == 1 ? -1 : told % 2 == 0 ? 0.9 : -0.6;
     for (size_t j = 0; j < n; ++j) {
@@ -455,6 +515,12 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
         const bool dips = key[j] < key[j - 1] && key[j] < key[j + 1] && a == 1;
         if (x.vel <= 0.62 * nb || (flat && dips && rng.unit() < 0.35 * kGhost)) { s.how = JazzStroke::kGhost; s.soft = x.vel <= 0.62 * nb && kDouble <= 0; if (flat) s.vel *= 0.6; ++ghosts; }
       }
+      if (gliss[j] == 1) {
+        s.how = JazzStroke::kSlide;
+        s.from = key[j - 1] - key[j];
+        s.secs = std::clamp(0.4 * ioi[j], 0.01, 0.035);
+        st[id(j - 1)].joins = true;
+      } else if (gliss[j] == 2) s.how = JazzStroke::kPick;
       // The joins.
       if (wants[j] && s.how == JazzStroke::kPick && j > 0 && str[j] == str[j - 1] && st[id(j - 1)].how != JazzStroke::kGhost) {
         JazzStroke& b = st[id(j - 1)];
@@ -463,6 +529,15 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
           s.how = JazzStroke::kSlur;
           b.joins = true;
           ++slurs;
+        } else if (wants[j] == 3 && s.fret > 0 && b.fret > 0) {
+          // (One fret, the finger pressed on: short, its arrival where the note was.)
+          s.how = JazzStroke::kSlide;
+          s.from = -iv;
+          s.secs = std::clamp(0.028 + 0.022 * rng.unit() + 0.04 * std::clamp((ioi[j] - 0.3) / 0.5, 0.0, 1.0), 0.02, 0.25 * ioi[j]);
+          s.even = true;
+          dt[id(j)] -= 0.55 * s.secs;  // (it leans back by a few ms)
+          b.joins = true;
+          ++halves;
         } else if (wants[j] == 2 && s.fret > 0 && b.fret > 0) {
           s.how = JazzStroke::kSlide;
           s.from = -iv;
@@ -472,7 +547,7 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
           ++slides;
         }
       }
-      if (s.how == JazzStroke::kPick && s.fret >= 3 && kSlide > 0) {
+      if (s.how == JazzStroke::kPick && s.fret >= 3 && kSlide > 0 && !gliss[j]) {
         const bool start = j == 0 && before > 0.25 * q && sound > 0.22;
         const bool longOne = j > 0 && sound > 0.9 * q && sound > 0.4;
         double pr = start ? 0.2 + 0.2 * std::clamp((sound - 0.3) / 0.6, 0.0, 1.0) : longOne ? 0.3 : 0.0;
@@ -606,6 +681,8 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
   std::snprintf(say, sizeof say, "%d notes of line in %zu phrases (%d told again)%s%s: %d slurs, %d slides, %d scoops, %d swallowed, %d falls, %d breaths, %d vibratos, %d curls, %d chords slid into; %d anticipated, %d enclosures, %d trills, %d in octaves; picked %.0f softer",
                 lineNotes, ph.size(), restated, plan.grid ? ", on the grid" : ", as played", flat ? ", its own dynamics" : "", slurs, slides, scoops, ghosts, falls, breaths, vibs, curls, chordSlides, antic, encl, trills, octaves, plan.lightBy);
   plan.summary = say;
+  if (halves) { std::snprintf(say, sizeof say, "; %d half steps slid by one finger", halves); plan.summary += say; }
+  if (glissandi) { std::snprintf(say, sizeof say, "; %d chromatic runs glided", glissandi); plan.summary += say; }
   if (runs) {
     std::snprintf(say, sizeof say, "; the pick: %d quick runs, the louder notes down in %d (%d of them off the beat), else the beat down", runs, byVel, turned);
     plan.summary += say;

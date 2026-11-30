@@ -25,6 +25,11 @@ bool brushKitWanted() {
   return k && std::strcmp(k, "brush") == 0;
 }
 
+bool& charrascaPlays() {
+  static bool on = false;
+  return on;
+}
+
 // Arabic and Middle Eastern pieces (src/iqa.h): the hand drum a file types on congas or bongos is a
 // darbuka (src/handdrum.cc, research/darbuka.md); with both, the congas. PJ_DARBUKA=0: as written.
 static bool darbukaPlays() {
@@ -124,6 +129,8 @@ Drum drumFor(int k, Kit kit, bool gs) {
     case 65: case 66: return {"timbale", k};                                 // high, low timbal
     case 58: return {"vibraslap", 58};
     case 71: case 72: return {"pea-whistle", k};                             // 71 short, 72 long
+    case kKeyCharrasca: case kKeyCharrasca + 1:  // (the file player's own, for a Latin piece's triangle)
+      return {charrascaPlays() ? "charrasca" : nullptr, charrascaPlays() ? k - kKeyCharrasca + 73 : -1};
     case 73: case 74: return {"guiro", k};                                   // 73 short, 74 long
     case 78: case 79: return {"cuica", k};                                   // 78 mute, 79 open
     case 80: case 81: return {"triangle", k};                                // mute, open triangle
@@ -470,9 +477,9 @@ const DrumCalState& drumCal() {
 // The toms over the SoundFonts' level by PJ_TOM_DB (2 dB, the owner's ear, 2026-11-29), after the velocity
 // map: the same strokes, louder.
 // The güiro likewise by PJ_GUIRO_DB (the owner's ear, 2026-11-30, of a Latin jazz piece: "guiro doesn't seem loud
-// enough"; its soft scrapes are lifted more, below in the file player).
+// enough"; its soft scrapes are lifted more: drumVelocity).
 static double drumLevelDb(const char* inst) {
-  static const double tom = knob("PJ_TOM_DB", 2.0), guiro = knob("PJ_GUIRO_DB", 4.0);
+  static const double tom = knob("PJ_TOM_DB", 2.0), guiro = knob("PJ_GUIRO_DB", 3.0);
   return drumCal().gainOf(inst) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0) + (std::strcmp(inst, "guiro") == 0 ? guiro : 0.0);
 }
 double drumGainDb(const char* inst) { return drumCal().on ? std::min(drumLevelDb(inst), 6.0) : 0; }
@@ -619,6 +626,14 @@ int drumVelocity(int gmKey, Kit kit, int velocity) {
   const DrumCalState& s = drumCal();
   const int k = kit == Kit::kStandard ? 0 : kit == Kit::kJazz ? 1 : 2;
   if ((gmKey >= kKeyCowbellStroke0 && gmKey < kKeyCowbellStroke0 + 16) || (gmKey >= kKeyCowbellMounted0 && gmKey < kKeyCowbellMounted0 + 16)) gmKey = 56;  // (a cowbell stroke: as the cowbell's key)
+  // (The güiro's soft scrapes come nearer its firm ones: a velocity under 96 is moved PJ_GUIRO_SOFT (0.5) of
+  // the way to 96. In the piece the owner named, the long scrape, the pattern's accent, is written at
+  // velocity 45 against the short strokes' 86, and by the fonts' curve came out 8 dB under them: 6.5 dB
+  // of that is given back, the short strokes hardly moved. 0: the fonts' curve.)
+  if ((gmKey == 73 || gmKey == 74) && velocity >= 1 && velocity < 96) {
+    static const double soft = std::clamp(knob("PJ_GUIRO_SOFT", 0.5), 0.0, 1.0);
+    velocity = int(std::lround(velocity + soft * (96 - velocity)));
+  }
   if (!s.on || gmKey < 0 || gmKey > 127 || velocity < 1 || !s.has[k][gmKey]) return velocity;
   return s.map[k][gmKey][std::min(velocity, 127)];
 }

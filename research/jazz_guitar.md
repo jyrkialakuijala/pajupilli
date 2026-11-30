@@ -1076,3 +1076,61 @@ unchanged; `PJ_BEYOND` 0: folded by octaves as before, bit for bit on seven guit
   (`nextInPool()`: mended); the steel drums are silent at 52-59, as before, when a file asks for them there.
   By ear (2026-11-30): vibraphone, marimba and jazz guitar low lines "good" (the guitar's file with the fifth still at
   its first level; 60 % then chosen for it too).
+
+### 13.7 Letting go (2026-11-30)
+
+By the user's text: the left hand eases off, the finger left on the string; unused fingers, the palm or the picking fingers help;
+the damping is never perfect and can leave new sounds. Before: every mode alike at 200 /s. Now (`Guitar::letGo()`,
+`PJ_JAZZ_LETGO` 0: before): the string leaves its fret and is the open string's whole length, its shape and motion projected on
+those modes, under up to three fingers (12-14 mm) that take a mode by its shape squared where they lie. What has its node under
+the finger rings on: a ghost of the harmonic at the 5th, 7th, 12th fret. A second finger off the node most often; one time in
+fifteen a single light one; low on the neck others further up; an open string under the picking fingers; a calm long note under
+the palm. The tick as the string leaves the fret goes by how hard it still swings, now and then twice. A hand that shifts drags
+the fingers still lying on strings along them. Falls in level at 20 / 40 / 100 ms (12 notes, eight each): median as before within
+about 10 dB at 40 ms (-30 to -54), the worst of eight -19 to -42; E5 (12th fret) -18 / -30 / -63, its worst -14 / -19 / -34.
+A slide's finger loses a little at each fret's crown (`PJ_JAZZ_CROWN`). A quick chromatic run (four notes or more, 0.13 s or less)
+is one finger gliding on one string, picked once, again on a beat after six (`PJ_JAZZ_GLISS`; stella: 3). By ear (2026-11-30): "great".
+
+### 13.8 Another instrument's part on six strings (2026-11-30)
+
+`src/guitarfit.cc` (`PJ_FIT` 0: as before): the whole part laid out beforehand for every guitar under -reinstrument: strings, frets,
+harmonics, what is left out or let go early; a beam search (64) over the onsets. Stella's piano part (832 notes, mostly chords
+of four to seven keys): 164 left out, none of the 180 tops, 16 as harmonics, 3 let go early. A study of held high arpeggios:
+nothing left out, the top string kept for the top note, four harmonics, four basses an octave up. By ear (2026-11-30): the study "great", stella "good".
+
+### 13.9 Half steps by one finger; a harmonic's finger and pluck of flesh (2026-11-30)
+
+- From the user's text: with time for it, a joined half step is the same finger slid a fret (kept as loud as it was), a joined
+  whole step another finger, hammered or pulled; a half step and a whole step one way is 1-1-3 up, 3-3-1 down, picked once (an
+  accent: the whole step picked). Down to 0.12 s a note (eighths at 250); quicker, only into a phrase's last note
+  (`PJ_JAZZ_HALFSTEP` 0: not). Stella: 22 and 11, dontmean 21; arrivals a few ms late. The slid note 1-4 dB under the picked one
+  over 0.23 s, as the string itself falls.
+- The harmonics above the top fret ("like a steel point"): the touch is a soft pad 8-11 mm wide (a raised cosine of pressure),
+  off the node by up to a millimetre or two, sideways swing held 0.45-0.7 as much, rolling off as it lifts; the pluck 2-3.5 mm
+  of pick or 6-9 mm of fingertip, some mm off its place, its direction across the string never the same
+  (`Guitar::touchPad()`, `harmonicGesture()`; `PJ_HARM_FLESH` 0: as before). Pitch within 2.7 cents as before; from one to the
+  next the level and the colour vary; the parts above the harmonic 9 dB more on the jazz guitar.
+  GM 32's own player is as it was. By ear: waiting.
+
+### 13.10 A white-key glissando on a guitar (2026-11-30)
+
+`findGlissandi()` (`src/guitarfit.cc`; -reinstrument only; `PJ_FIT_GLISS` 0: the keys one by one): seven or more neighbouring
+white keys down, 75 ms a key at most on the whole, become one finger pressed on, gliding down every fret in the same time, from
+the same first key to the same last one; the fewest strings that reach (picked again at each, 0.8 of the velocity). The last key
+picked again if held over 0.3 s, else arrived at. A first key over the top fret is a harmonic that rings until the glide; a last one
+under F2 a note of its own. Over the crowns a fifth of a slide's loss. A test of four (79-60, 84-48, 96-43, 77-57): on the jazz
+guitar the pitch within about a semitone of the straight line, both ends on their keys; the level falls 12-15 dB over an octave
+and a half on one string (the clean guitar's 25). A scale at 110 ms a key is left alone. By ear: waiting.
+The frets in place (asked for: a smaller room, the frets in place; 2026-11-30): the string ends on the fret next to the finger until
+the finger is past it, then at once on the next (`Guitar::hop()`, its shape and motion kept), and knocks on its crown, the harder
+the more it swings (`PJ_GLISS_TICK` 1); `PJ_GLISS_FRETS` 0: the pitch eased between the frets. Only the long glides; a slide of a
+fret or a few is as it was. By ear (2026-11-30): frets "ok", with the knock doubled "ok" too; 1 kept.
+
+### 13.11 The soloist digs in (2026-11-30)
+
+The 6 dB of 13.4 moved up and down as the line came and went (stella's channel 4: dips at 114-116 and 141-142 s): asked for
+instead: velocity +16 where it is the soloist, no change of level (`PJ_JAZZ_SOLOVEL` 16, added after the plan's own scaling;
+`PJ_JAZZ_NEAR` 0 now). A solo holds over gaps of eight bars. Stella 43-93 s: guitar alone +2.0 dB (60-1500 Hz +1.8, 1.5-5 kHz
++0.5); against the rest -6.3 dB without, -4.2 with, -0.2 with the old 6 dB. Heard unsmoothed note by note. By ear: the heuristic does not
+work with the jazz guitar: both taken out; only the distortion guitar keeps its own (`PJ_RIFF_NEAR`).
+

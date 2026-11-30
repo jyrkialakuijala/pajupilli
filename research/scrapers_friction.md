@@ -217,3 +217,18 @@ Not done:
 - the cuica's off-centre stick (its asymmetric shapes, SCK15);
 - the samba apito's three tones;
 - fitting to recordings. None of these instruments is in the separated stems.
+
+## 6. Charrasca (built 2026-11-30, not yet heard by the owner)
+
+- **Why:** the owner: a file may type a metal scraper on the triangle. First both in parallel; then "the triangle could be
+  removed when charrasca is playing". General MIDI's own
+  scraper is the gourd (73, 74).
+- **What:** `-inst charrasca` (73 short, 74 long): a steel tube, notches 2.6 mm apart and 0.45 mm deep, a fork of three
+  wires, each climbing and dropping by itself; the tube's air and eight shell modes, 1.3 to 10.7 kHz, driven by the
+  force's change [design; no measured charrasca found; "porro" is the Colombian rhythm].
+- **[M]** one stroke, velocity 100: centroid 3.8 to 3.9 kHz (the guiro 0.4).
+- **When** (src/midifile.cc, `PJ_CHARRASCA` 1; 2 both in parallel, 0 off): a Latin piece (a word in its name, or all six of bongo/conga,
+  timbale, clave, guiro, cowbell, maracas/cabasa with 16 notes or more) whose triangle has 32 strokes or more and keeps
+  two or more in 70 % of its bars. Each triangle stroke becomes a scrape (81 long, 80 short); in a bar of the file's own
+  guiro the triangle stays. Of 5992 files six kinds and a patterned triangle: The Peanut Vendor, a drum demo, two Black MIDIs.
+- **Level:** about 6 dB under the guiro of the same piece.

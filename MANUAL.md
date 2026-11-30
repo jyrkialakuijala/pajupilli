@@ -1407,7 +1407,7 @@ jazz guitarist into a clean jazz amp.
   falls, chords slid into; a part picked hard throughout is picked softer into more gain. A part on the grid
   also: laid back and caught up, restatements anticipated or in octaves, enclosures, trills.
   `PJ_JAZZ_PLAN` (0 none, 1 in jazz, 2 always), `PJ_JAZZ_SLUR`, `_SLIDE`, `_GHOST`, `_DYN`, `_BREATH`, `_VIB`,
-  `_CURL`, `_CHORDSLIDE`, `_LAY`, `_ORN`, `_LIGHT`, `_TIME`, `_ROOTLESS`, `_FLESH` (each 0: none), `_NEAR` (dB nearer where it is the soloist: 6), `PJ_JAZZ_PLANDEBUG=1`.
+  `_CURL`, `_CHORDSLIDE`, `_LAY`, `_ORN`, `_LIGHT`, `_TIME`, `_ROOTLESS`, `_FLESH` (each 0: none), `_LETGO` (a string let go: fingers lying on it; 0: a plain damper), `_GLISS`, `_HALFSTEP` (half steps slid by one finger), `_CROWN`, `PJ_JAZZ_PLANDEBUG=1`.
   The time (a part on the grid only; `Pocket.md` 1.9): comping behind the ride, four to the bar with it, a line laid back or pushed.
   A line's up stroke is rounder and a little louder than the down stroke, which has the bite (`PJ_JAZZ_UPDARK` 1; 0: as a chord's); an
   accent off the beat takes the down stroke. In a quick run the louder of every other note are down, else the beat is (`PJ_JAZZ_WAY`). Chords:
@@ -3291,7 +3291,8 @@ drums); the first rule that matches wins; `organ` is the church organ by its pla
 registration, articulation). A channel remapped onto any tonewheel organ (`tonewheel`, `drawbar-organ`, ...) joins the
 file's tonewheel organ, one instrument and one plan.
 On a guitar, keys under E2 are pinched as octave and twelfth, keys over the top fret played as harmonics up to C8
-(`PJ_BEYOND` 0: folded by octaves). Bars and tines (vibraphone, marimba, xylophone, celesta, glockenspiel, music box, kalimba,
+(`PJ_BEYOND` 0: folded by octaves; `PJ_HARM_FLESH` 0: the finger and the pluck as points); the part is laid out on the six strings beforehand, what does not fit left out, inner notes
+first (`PJ_FIT` 0: not); a glissando down the white keys is one finger gliding down the frets (`PJ_FIT_GLISS` 0: not). Bars and tines (vibraphone, marimba, xylophone, celesta, glockenspiel, music box, kalimba,
 steel drums, dulcimer) strike the first octave under their compass as octave and twelfth (the twelfth 60 % of it).
 
 **The winds tune by ear to the band** (`src/windear.cc`, `src/band.h`; `research/fretless_bass.md`
@@ -3562,6 +3563,9 @@ A3), faster as it gets louder, its depth the roll's level, following the express
 takes `wheel X` and `expr X` (the mod wheel and the expression, 0..1) for such tests.
 
     ./pajupilli -inst timpani -room concert -seq "on 45 100 wait 1 on 52 100 wait 1.5 wheel 0.5 on 45 60 wait 3 off 45 wheel 0 wait 2"
+
+The charrasca (`-inst charrasca`, a metal scraper; keys 73 short, 74 long; `src/scrapers.cc`): in a Latin piece it
+plays a patterned triangle's strokes in its place (`PJ_CHARRASCA=2`: along with it, `0`: not).
 
 The darbuka (`-inst darbuka`; `src/handdrum.cc`, `research/darbuka.md`): a plastic head over a goblet's bowl and
 neck. Keys 61, 64 the dum, 60, 63 the tek, 62 the ka, 65 the sakka (choked). In a Middle Eastern piece it

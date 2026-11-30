@@ -35,6 +35,7 @@ JazzGuitarPlayer::JazzGuitarPlayer(GuitarModel& m) : Performer(m), m_(m) {
   thumb_ = int(std::lround(knob("PJ_JAZZ_THUMB", 1)));
   release_ = knob("PJ_JAZZ_RELEASE", 200);
   chk_ = knob("PJ_JAZZ_CHK", 1.0);
+  letgo_ = knob("PJ_JAZZ_LETGO", 1.0);
   gather_ = knob("PJ_JAZZ_GATHER", 0.008);
   debug_ = knob("PJ_JAZZ_DEBUG", 0) > 0;
   stats_ = knob("PJ_JAZZ_STATS", 0) > 0;
@@ -92,14 +93,60 @@ void JazzGuitarPlayer::noteOff(int midi) {
     Touch t{};
     t.depth = 0.03e-3 * chk_ * (0.5 + vel_[s] / 127.0);
     due_.push_back({0.005, kRelease, s, fret_[s], t, 0, release_});
+    if (letgo_ > 0) due_.back().n = age_[s] > 0.8 && vel_[s] < 72 && ur() < 0.4 ? 2 : 1;  // (2: calm, the palm)
   }
+}
+
+// A string let go: the left hand's fingers (or, an open string, the right hand's) lying on it; a calm long note under the palm.
+// A practised hand: a second finger off the first's node, most often; now and then (one in fifteen) only the one, lightly.
+void JazzGuitarPlayer::letGo(int s, int, bool calm) {
+  Guitar& g = m_.guitar();
+  const double L = g.spec().scale;
+  const auto at = [&](double fret) { return L * std::exp2(-fret / 12.0); };
+  Let& l = let_[s];
+  l = Let{};
+  l.on = true;
+  const bool poor = ur() < 1.0 / 15;
+  const double firm = (poor ? 0.45 : 0.8 + 0.4 * ur()) / std::max(0.2, letgo_);
+  const int f = int(std::lround(g.stopped(s)));
+  double lay = poor ? 9 : 26 * firm;
+  const auto put = [&](double fret, double where, double width, double rate) {
+    l.fret[l.n] = fret;
+    l.r[l.n++] = {where, width, rate * firm};
+  };
+  if (calm) {
+    // (The palm's edge by the saddle: the highs first, the note darkening away in a fifth of a second.)
+    put(-1, 0.012 + 0.006 * ur(), 0.02, 900);
+    lay = 14 * firm;
+  }
+  if (f > 0) {
+    l.left = true;
+    const double y = f - 0.35 + 0.2 * ur();
+    put(y, at(y), 0.014, calm ? 250 : 650);
+    // (Low on the neck the finger lies near the string's end, where it moves little: the hand's others further up.)
+    if (!poor && l.n < 3) { const double z = y + 1.4 + 1.6 * ur() + (f < 4 ? 1.5 : 0.0); put(z, at(z), 0.012, calm ? 150 : 420); }
+    if (!poor && f < 4 && l.n < 3) { const double z = y + 4 + 2 * ur(); put(z, at(z), 0.012, 320); }
+  } else {
+    // (Open: the picking fingers back on it, or the side of the hand.)
+    put(-1, 0.09 + 0.06 * ur(), 0.014, 600);
+    if (!poor && l.n < 3) put(-1, 0.02 + 0.01 * ur(), 0.02, 900);
+  }
+  g.letGo(s, l.r, l.n, lay);
+  if (debug_) say(stderr, "let go s%d f%d%s%s: %d on it, firm %.2f\n", 6 - s, f, calm ? " calm" : "", poor ? " lightly" : "", l.n, firm);
+}
+
+// The hand moves `frets` up the neck: fingers still lying on strings sweep along them (ghosts of harmonics as they cross nodes).
+void JazzGuitarPlayer::shift(double frets) {
+  if (letgo_ <= 0 || std::fabs(frets) < 2) return;
+  for (Let& l : let_)
+    if (l.on && l.left && l.age < 0.25) { l.move = frets; l.t = 0; l.secs = std::clamp(0.02 + 0.012 * std::fabs(frets), 0.04, 0.12); }
 }
 
 void JazzGuitarPlayer::setHold(bool h) {
   hold_ = h;
   if (!h)
     for (int s = 0; s < kS; ++s)
-      if (!held_[s] && strNote_[s] >= 0) m_.guitar().damp(s, release_);
+      if (!held_[s] && strNote_[s] >= 0) { if (letgo_ > 0 && !let_[s].on) letGo(s, strNote_[s], false); else if (letgo_ <= 0) m_.guitar().damp(s, release_); }
 }
 
 void JazzGuitarPlayer::setPlan(const JazzPlan& plan) {
@@ -139,13 +186,16 @@ void JazzGuitarPlayer::take(int s, const JazzStroke* p) {
 }
 
 // The finger slides on string s, pressed, from one fret to another (after `wait` s).
-void JazzGuitarPlayer::glide(int s, double from, double to, double secs, double wait) {
+void JazzGuitarPlayer::glide(int s, double from, double to, double secs, double wait, bool even) {
+  glide_[s].even = even;
+  glide_[s].hop = 1;
   glide_[s].on = true;
   glide_[s].off = false;
   glide_[s].from = from;
   glide_[s].to = to;
   glide_[s].secs = std::max(0.01, secs);
   glide_[s].t = -wait;
+  glide_[s].last = -1e9;
 }
 
 // The touch for velocity v (0..1): where, how deep, how fast, the angle (12.1).
@@ -320,6 +370,7 @@ bool JazzGuitarPlayer::voice(std::vector<Asked>& notes, Grip& grip) {
 // A note now sounding on string s.
 void JazzGuitarPlayer::sounding(int s, int midi, int fret, int vel, bool ghost) {
   if (pure_[s] != 0) { pure_[s] = 0; m_.guitar().bend(s, 0); }
+  let_[s].on = false;
   strNote_[s] = ghost ? -1 : midi;
   held_[s] = !ghost;
   fret_[s] = fret;
@@ -339,7 +390,8 @@ void JazzGuitarPlayer::chord(std::vector<Asked>& notes) {
   ++nChords_;
   nNotes_ += long(asked);
   const long droppedBefore = nDropped_;
-  if (!voice(notes, grip)) { ++nFailed_; return; }
+  if (grip_) grip = *grip_;
+  else if (!voice(notes, grip)) { ++nFailed_; return; }
   {
     // (Was the top note kept? Folded, it is the same pitch class at the top.)
     if (notes.back().midi % 12 != topAsked % 12) { ++nTopDropped_; if (debug_) say(stderr, "top dropped: asked top %d\n", topAsked); }
@@ -354,6 +406,7 @@ void JazzGuitarPlayer::chord(std::vector<Asked>& notes) {
     if (grip.fret[i] > 0) { fsum += grip.fret[i]; ++fn; }
   if (fn) {
     const double pos = fsum / fn - 1;
+    shift(pos - hand_);
     if (nChords_ > 1) { moveSum_ += std::fabs(pos - hand_); ++moves_; }
     hand_ = std::clamp(pos, 1.0, 15.0);
   }
@@ -380,7 +433,7 @@ void JazzGuitarPlayer::chord(std::vector<Asked>& notes) {
   if (!plan_.empty())
     for (const Asked& a : notes)
       if (const JazzStroke* p = planned(a.key)) flesh = flesh || p->flesh;
-  const bool fingers = pinch_ || (!fourBar_ && !allGhost && (flesh || (vmean < 50 && gapBefore_ >= 1.5 * bl)));
+  const bool fingers = pinch_ || pluck_ || (!fourBar_ && !allGhost && (flesh || (vmean < 50 && gapBefore_ >= 1.5 * bl)));
   // The rake's way: down on the beat and on anticipations; up on a quick off-beat.
   // (With the plan: a short off-beat chord by the up stroke, its treble strings first.)
   const bool up = !fourBar_ && !fingers && !onBeat && ((gapBefore_ < 0.45 && pickWay_ > 0) || (!plan_.empty() && frac > 0.4 && frac < 0.85));
@@ -415,6 +468,7 @@ void JazzGuitarPlayer::chord(std::vector<Asked>& notes) {
     const double delay = fingers ? 0.003 * ur() : at;
     at += perString * (0.85 + 0.3 * ur());
     if (idx < 0) {
+      if (held_[s] || !places_.empty()) continue;  // (it sounds another voice)
       // The skipped string: the fretting hand's finger lies on it; the pick crosses it: a click.
       Touch t = touch(0.6 * vv, up, s);
       due_.push_back({delay, kDead, s, std::max(0, fret_[s]), t, 0, 600});
@@ -493,7 +547,7 @@ void JazzGuitarPlayer::single(const Asked& a) {
   int midi = a.midi;
   while (midi > top) midi -= 12;
   while (midi < kOpen[0]) midi += 12;
-  const JazzStroke* p = planned(a.midi);
+  const JazzStroke* p = glideNow_ ? nullptr : planned(a.key);
   place1_ = p ? p->place : 0;
   // A slur: a step of 1-2 semitones from the note before, quickly, on the same string, onto the
   // beat (or anywhere when the beat is not known), about half the time.
@@ -505,7 +559,7 @@ void JazzGuitarPlayer::single(const Asked& a) {
     // (Planned: where the string still sounds the note before.)
     const int b = p->string;
     slur = p->how == JazzStroke::kSlur && b >= 0 && b == lastString_ && strNote_[b] == lastMidi_ && (held_[b] || own_[b].ring > 0) && !a.ghost;
-  } else if (lastString_ >= 0 && std::abs(step) >= 1 && std::abs(step) <= 2 && gapBefore_ < 0.3 && onBeat && strNote_[lastString_] == lastMidi_) {
+  } else if (!glideNow_ && lastString_ >= 0 && std::abs(step) >= 1 && std::abs(step) <= 2 && gapBefore_ < 0.3 && onBeat && strNote_[lastString_] == lastMidi_) {
     const int f = midi - kOpen[lastString_];
     slur = f >= 1 && f <= g.frets() && ur() < 0.5 && !a.ghost;
   }
@@ -513,6 +567,7 @@ void JazzGuitarPlayer::single(const Asked& a) {
   const bool slide = p && p->how == JazzStroke::kSlide && p->string >= 0 && p->string == lastString_ && strNote_[lastString_] == lastMidi_ &&
                      (held_[lastString_] || own_[lastString_].ring > 0) && !a.ghost && fret_[lastString_] > 0;
   if (slur) best = lastString_;
+  else if (force_ >= 0 && !slide && midi >= kOpen[force_] && midi - kOpen[force_] <= g.frets()) best = force_;
   else if (p && p->string >= 0 && kOpen[p->string] + p->fret == midi && !(held_[p->string] && strNote_[p->string] != midi && strNote_[p->string] != lastMidi_)) best = p->string;
   else {
     double cost = 1e9;
@@ -566,17 +621,17 @@ void JazzGuitarPlayer::single(const Asked& a) {
     g.damp(best, 170 * kTake);
   }
   due_.push_back({slur ? 0.004 : 0.0, kind, best, scoop ? int(fret + p->from) : fret, t, ghost ? 0.015 + 0.01 * ur() : 0.0, ghost ? 150.0 : 0.0});
-  sounding(best, a.midi, fret, a.velocity, a.ghost);
+  sounding(best, a.key, fret, a.velocity, a.ghost);
   take(best, ghost ? nullptr : p);
-  if (slide) glide(best, was, fret, p->secs);
+  if (slide) glide(best, was, fret, p->secs, 0, p->even);
   if (scoop) glide(best, fret + p->from, fret, p->secs, t.push);
-  if (fret > 0) hand_ += 0.4 * (fret - 1 - hand_);
+  if (fret > 0) { shift(fret - 1 - hand_); hand_ += 0.4 * (fret - 1 - hand_); }
   // (The other strings, not holding a note, under the hands: they do not ring along.)
   for (int s = 0; s < kS; ++s)
     if (s != best && !held_[s] && !hold_) g.damp(s, 40);
   hand_ = std::clamp(hand_, 1.0, 15.0);
   lastString_ = best;
-  lastMidi_ = midi;
+  lastMidi_ = a.key;
   lastVel_ = a.velocity;
   bendString_ = fret > 0 ? best : -1;
   if (debug_) say(stderr, "note %d s%d f%d %s%s%s v%d: %.0f mm from the saddle, %.2f mm, push %.1f ms, slip %.2f ms\n", a.midi, 6 - best, fret,
@@ -624,6 +679,12 @@ bool JazzGuitarPlayer::harmonic(const Asked& a, const bool* avoid) {
   Guitar& g = m_.guitar();
   HarmonicSpot h;
   if (!harmonicSpot(g, a.key, avoid, hand_, &h)) return false;
+  pluckHarmonic(a, h, 0.004);
+  return true;
+}
+
+void JazzGuitarPlayer::pluckHarmonic(const Asked& a, const HarmonicSpot& h, double delay) {
+  Guitar& g = m_.guitar();
   const double v = std::clamp(a.velocity / 127.0, 0.0, 1.0);
   Touch t{};
   t.depth = std::min(5e-3, (0.12e-3 + 2.4e-3 * std::pow(v, 1.5)) * h.dig * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) * (0.93 + 0.14 * ur()));
@@ -633,11 +694,71 @@ bool JazzGuitarPlayer::harmonic(const Asked& a, const bool* avoid) {
   for (int s = 0; s < kS; ++s)
     if (s != h.string && !held_[s] && !hold_) g.damp(s, 40);
   if (strNote_[h.string] >= 0) g.damp(h.string, 1500);
-  due_.push_back({0.004, kHarm, h.string, h.fret, t, a.ghost ? 0.06 : 0.0, a.ghost ? release_ : 0.0, h.n});
+  due_.push_back({delay, kHarm, h.string, h.fret, t, a.ghost ? 0.06 : 0.0, a.ghost ? release_ : 0.0, h.n});
   sounding(h.string, a.key, h.fret, a.velocity, a.ghost);
   if (h.fret > 0) hand_ = std::clamp(hand_ + 0.4 * (h.fret - 1 - hand_), 1.0, 15.0);
   lastString_ = lastMidi_ = bendString_ = -1;
   if (debug_) say(stderr, "harmonic %d: s%d f%d n%d %s, %.0f mm, %.2f mm\n", a.key, 6 - h.string, h.fret, h.n, h.fret ? "touched" : "natural", 1e3 * t.from, 1e3 * t.depth);
+}
+
+// A part laid out beforehand (src/guitarfit.h): each note where it was put; what was left out stays out. (false: a note unknown.)
+bool JazzGuitarPlayer::placedPlay(std::vector<Asked>& notes) {
+  struct On { Asked a; int string, fret; const FitPlace* p; };
+  std::vector<On> on;
+  std::vector<std::pair<Asked, HarmonicSpot>> high;
+  bool pinch = false;
+  for (const Asked& a : notes) {
+    const FitPlace* p = placeNow(places_, &placeAt_, a.key);
+    if (!p) return false;
+    if (p->string < 0) continue;
+    HarmonicSpot h;
+    double c = 0;
+    if (p->n > 0 && harmonicAt(m_.guitar().spec(), a.key, p->string, p->n, hand_, &h, &c)) { high.push_back({a, h}); continue; }
+    if (p->n > 0) return false;
+    Asked b = a;
+    b.midi = p->string2 >= 0 ? p->midi + 12 : p->midi;
+    on.push_back({b, p->string, p->fret, p});
+    if (p->string2 >= 0) {
+      b.midi = p->midi + 19;
+      on.push_back({b, p->string2, p->fret2, p});
+      pinch = true;
+    }
+  }
+  std::sort(on.begin(), on.end(), [](const On& x, const On& y) { return x.string < y.string; });
+  for (size_t i = 1; i < on.size(); ++i)
+    if (on[i].string == on[i - 1].string) return false;
+  if (on.size() == 1) {
+    force_ = on[0].string;
+    glideNow_ = on[0].p->glideSecs > 0;
+    single(on[0].a);
+    force_ = -1;
+    glideNow_ = false;
+  } else if (on.size() > 1) {
+    Grip g{};
+    std::vector<Asked> v;
+    bool apart = !high.empty();
+    for (size_t i = 0; i < on.size(); ++i) {
+      g.string[i] = on[i].string;
+      g.fret[i] = on[i].fret;
+      apart = apart || (i > 0 && on[i].string - on[i - 1].string > 1) || (i > 0 && on[i].a.midi < on[i - 1].a.midi);
+      v.push_back(on[i].a);
+    }
+    grip_ = &g;
+    pinch_ = pinch;
+    pluck_ = apart;  // (strings apart: the thumb and the fingers)
+    chord(v);
+    grip_ = nullptr;
+    pinch_ = pluck_ = false;
+  }
+  // A glissando: the finger pressed on, down the neck; a long way: it lightens over the crowns (a fifth of a slide's loss).
+  for (const On& o : on)
+    if (o.p->glideSecs > 0 && o.p->string == o.string) {
+      const double wait = 0.008;
+      glide(o.string, o.fret, o.p->glideTo, std::max(0.03, o.p->glideSecs - gather_ - wait), wait);
+      glide_[o.string].hop = 0.2;
+    }
+  double at = on.empty() ? 0.004 : 0.002;
+  for (const auto& [a, h] : high) { pluckHarmonic(a, h, at); at += 0.003 + 0.002 * ur(); }
   return true;
 }
 
@@ -689,13 +810,15 @@ void JazzGuitarPlayer::play() {
   std::sort(notes.begin(), notes.end(), [](const Asked& a, const Asked& b) { return a.midi < b.midi; });
   if (!plan_.empty())
     for (Asked& a : notes) {
-      const JazzStroke* p = planned(a.midi);
+      const FitPlace* fp = places_.empty() ? nullptr : placeNow(places_, &placeAt_, a.midi);
+      const JazzStroke* p = fp && fp->glideSecs > 0 ? nullptr : planned(a.midi);
       a.velocity = std::clamp(int(std::lround(a.velocity * light_ * (p ? p->vel : 1.0))), 1, 127);
     }
   place1_ = 0;
   double vm = 0;
   for (const Asked& a : notes) vm += a.velocity / double(notes.size());
-  if (beyond_ && beyond(notes)) {}
+  if (!places_.empty() && placedPlay(notes)) {}
+  else if (beyond_ && beyond(notes)) {}
   else if (notes.size() == 1) single(notes[0]);
   else if (notes.size() == 2 && notes[1].midi - notes[0].midi == 12) octave(notes[0], notes[1]);
   else chord(notes);
@@ -717,19 +840,51 @@ void JazzGuitarPlayer::render(float* out, int n) {
     sinceNote_ += dt;
     int heldNow = 0;
     for (int s = 0; s < kS; ++s) { age_[s] += dt; heldNow += held_[s]; }
+    if (letgo_ > 0)
+      for (int s = 0; s < kS; ++s) {
+        Let& l = let_[s];
+        if (!l.on) continue;
+        if ((l.age += dt) > 1.5) { l.on = false; continue; }
+        if (l.move == 0 || l.t >= l.secs) continue;
+        l.t += dt;
+        if ((l.tick += dt) < 0.002 && l.t < l.secs) continue;
+        l.tick = 0;
+        const double x = std::min(1.0, l.t / l.secs), go = l.move * x * x * (3 - 2 * x), L = g.spec().scale;
+        for (int j = 0; j < l.n; ++j)
+          if (l.fret[j] >= 0) l.r[j].at = L * std::exp2(-std::clamp(l.fret[j] + go, 0.3, double(g.frets())) / 12.0);
+        g.rest(s, l.r, l.n);
+      }
     // The left hand's vibrato: a single held note, nothing new for 0.7 s; shallow (6 cents),
     // in over 0.4 s. Pitch bend: the last single note's string.
     for (int s = 0; s < kS; ++s) {
       Own& o = own_[s];
       // (A breath before the next phrase; a string rung on for a join that did not come.)
-      if (o.cut > 0 && held_[s] && age_[s] >= o.cut) { o.cut = 0; held_[s] = false; if (!hold_) g.damp(s, 0.6 * release_); }
-      if (o.ring > 0 && (o.ring -= dt) <= 0) { o.ring = -1; if (!hold_ && !held_[s]) g.damp(s, release_); }
+      if (o.cut > 0 && held_[s] && age_[s] >= o.cut) { o.cut = 0; held_[s] = false; if (!hold_) { if (letgo_ > 0) letGo(s, strNote_[s], false); else g.damp(s, 0.6 * release_); } }
+      if (o.ring > 0 && (o.ring -= dt) <= 0) { o.ring = -1; if (!hold_ && !held_[s]) { if (letgo_ > 0) letGo(s, strNote_[s], false); else g.damp(s, release_); } }
       // A glide: the finger over the frets, resting a little on each (the crowns), the string's swing kept.
       if (glide_[s].on) {
         Glide& gl = glide_[s];
         gl.t += dt;
         if (gl.t > 0) {
-          const double x = std::min(1.0, gl.t / gl.secs), at = gl.from + (gl.to - gl.from) * x * x * (3 - 2 * x);
+          const double x = std::min(1.0, gl.t / gl.secs), at = gl.from + (gl.to - gl.from) * (gl.hop < 1 ? x : x * x * (3 - 2 * x));
+          // (The string hops over each fret's crown: it loses a little, its highs more.)
+          static const double kCrown = knob("PJ_JAZZ_CROWN", 1.0);
+          if (kCrown > 0 && !gl.even && gl.last > -1e8 && std::lround(at) != std::lround(gl.last)) g.crown(s, 0.07 * kCrown * gl.hop, 0.02 * kCrown * gl.hop);
+          gl.last = at;
+          static const bool kHop = knob("PJ_GLISS_FRETS", 1) > 0;
+          if (kHop && gl.hop < 1) {
+            // (A glissando: the frets. The string ends on the fret next to the finger until the finger is past it.)
+            const int on = x >= 1 ? int(std::lround(gl.to)) : gl.to < gl.from ? int(std::ceil(at - 1e-6)) : int(std::floor(at + 1e-6));
+            static const double kTick = knob("PJ_GLISS_TICK", 1);
+            if (on != int(std::lround(g.stopped(s)))) {
+              // (... and knocks on its crown, the harder the more it swings.)
+              const double swing = std::min(1.5, g.modeAmp(s, 1) / 0.25);
+              g.hop(s, on);
+              if (kTick > 0 && swing > 0.02) g.pick(s, 0.016e-3 * kTick * swing * (0.6 + 0.8 * ur()), 0.015, 1.2, 0.0004, 0.004);
+            }
+            if (x >= 1) gl.on = false;
+            continue;
+          }
           const double f = std::floor(at), r = at - f, step = std::clamp((r - 0.25) / 0.5, 0.0, 1.0);
           g.stop(s, x >= 1 ? gl.to : f + step * step * (3 - 2 * step));
           if (x >= 1) gl.on = false;
@@ -787,8 +942,7 @@ void JazzGuitarPlayer::render(float* out, int n) {
           break;
         case kHarm:
           g.fret(d.string, d.fret);
-          g.touch(d.string, d.n, 0.03 + 0.03 * ur(), 300, 0.004, (ur() - 0.5) * 0.0014);
-          g.pick(d.string, t.depth, t.from, t.angle, t.push);
+          harmonicGesture(g, d.string, d.fret, d.n, t.depth, t.from, t.angle, t.push, 1.0, d.fret == 0, rng_);
           break;
         case kGlide:
           g.damp(d.string, 0);  // (the finger stays down; what is heard is the string's own sound, moved: render())
@@ -800,7 +954,21 @@ void JazzGuitarPlayer::render(float* out, int n) {
           break;
         case kRelease:
           if (held_[d.string]) break;  // (struck again meanwhile)
+          if (d.n > 0) {
+            // (The finger lifting: the string that still swings hard ticks on the fret, a hard one twice.)
+            const double swing = g.modeAmp(d.string, 1), k = std::clamp(swing / 0.25, 0.0, 1.6);
+            const double tick = d.n == 2 ? 0.4 * k * t.depth : k * t.depth;
+            if (tick > 1e-7) g.pick(d.string, tick, 0.02, 1.2, 0.0008, 0.008);
+            letGo(d.string, 0, d.n == 2);
+            if (k > 1 && d.n == 1 && ur() < 0.3) { Touch again = t; again.depth = 0.4 * tick; due_.push_back({0.006 + 0.004 * ur(), kTick, d.string, 0, again, 0, 26}); }
+            break;
+          }
           if (t.depth > 0) g.pick(d.string, t.depth, 0.02, 1.2, 0.0008, 0.008);
+          g.damp(d.string, d.dampRate);
+          break;
+        case kTick:
+          if (held_[d.string] || !let_[d.string].on) break;
+          g.pick(d.string, t.depth, 0.02, 1.2, 0.0008, 0.008);
           g.damp(d.string, d.dampRate);
           break;
         case kDamp:

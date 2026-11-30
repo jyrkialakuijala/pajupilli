@@ -430,7 +430,12 @@ void GuitarPlayer::play() {
     int midi = a.midi;
     const int key = a.key >= 0 ? a.key : a.midi;
     HarmonicSpot h;
-    if (beyond_ && midi > top && harmonicSpot(g, midi, taken, hand_, &h)) {
+    const FitPlace* fp = placeNow(places_, &placeAt_, key);
+    if (fp && fp->string < 0) continue;  // (left out)
+    double hc = 0;
+    const bool laid = fp && fp->n > 0 && !taken[fp->string] && harmonicAt(g.spec(), midi, fp->string, fp->n, hand_, &h, &hc);
+    if (fp && fp->n == 0 && fp->string2 < 0) midi = fp->midi;
+    if (laid || (beyond_ && midi > top && harmonicSpot(g, midi, taken, hand_, &h))) {
       const double v = std::clamp(a.velocity, 1, 127) / 127.0;
       const double depth = std::min(5e-3, (0.12e-3 + 2.4e-3 * std::pow(v, 1.5)) * h.dig * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) * (0.93 + 0.14 * ur()));
       taken[h.string] = true;
@@ -439,6 +444,7 @@ void GuitarPlayer::play() {
       due_.back().harm = h.n;
       cutIn_[h.string] = -1;
       if (pure_[h.string] != 0) g.bend(h.string, 0);
+      gliss_[h.string].on = false;
       pullCents_[h.string] = pure_[h.string] = 0;
       note_on_[h.string] = key;
       octaveAdded_[h.string] = false;
@@ -479,6 +485,10 @@ void GuitarPlayer::play() {
     }
     const RiffStroke* plan = riff_ ? riffStroke(key) : nullptr;
     if (plan && plan->string >= 0 && !taken[plan->string] && midi - kOpen[plan->string] == plan->fret) best = plan->string;
+    if (fp && fp->n == 0) {
+      const int s = a.pinch == 2 ? fp->string2 : fp->string;
+      if (s >= 0 && !taken[s] && midi - kOpen[s] >= 0 && midi - kOpen[s] <= g.frets()) best = s;
+    }
     if (best < 0) continue;
     const int fret = midi - kOpen[best];
     taken[best] = true;
@@ -650,6 +660,8 @@ void GuitarPlayer::play() {
       strum = false;
     }
     if (pure_[best] != 0) g.bend(best, 0);
+    gliss_[best].on = false;
+    if (fp && fp->glideSecs > 0) gliss_[best] = {true, double(fret), fp->glideTo, std::max(0.03, fp->glideSecs - delay - 0.006), -(delay + 0.006), double(fret)};
     pure_[best] = a.pinch == 2 ? kPureFifth : 0;
     cutIn_[best] = plan && plan->cut > 0 ? plan->cut + delay : -1;
     pullCents_[best] = plan ? plan->pull : 0;
@@ -855,6 +867,27 @@ void GuitarPlayer::render(float* out, int n) {
         bent_[s] = true;
       }
     }
+    // A glissando: the finger pressed on, resting a little on each fret.
+    for (int s = 0; s < Guitar::kStrings; ++s) {
+      Gliss& q = gliss_[s];
+      if (!q.on || (q.t += m / fs_) <= 0) continue;
+      const double x = std::min(1.0, q.t / q.secs), at = q.from + (q.to - q.from) * x, f = std::floor(at), r = std::clamp((at - f - 0.25) / 0.5, 0.0, 1.0);
+      if (std::lround(at) != std::lround(q.last)) g.crown(s, 0.014, 0.004);
+      q.last = at;
+      static const bool kHop = knob("PJ_GLISS_FRETS", 1) > 0;
+      if (kHop) {
+        const int on = x >= 1 ? int(std::lround(q.to)) : q.to < q.from ? int(std::ceil(at - 1e-6)) : int(std::floor(at + 1e-6));
+        static const double kTick = knob("PJ_GLISS_TICK", 1);
+        if (on != int(std::lround(g.stopped(s)))) {
+          // (... and knocks on its crown, the harder the more it swings.)
+          const double swing = std::min(1.5, g.modeAmp(s, 1) / 0.25);
+          g.hop(s, on);
+          if (kTick > 0 && swing > 0.02) g.pick(s, 0.016e-3 * kTick * swing * (0.6 + 0.8 * ur()), 0.015, 1.2, 0.0004, 0.004);
+        }
+      } else g.stop(s, x >= 1 ? q.to : f + r * r * (3 - 2 * r));
+      fretOf_[s] = int(std::lround(at));
+      if (x >= 1) q.on = false;
+    }
     for (size_t j = 0; j < due_.size();) {
       if ((due_[j].in -= m / fs_) <= 0) {
         const Due& d = due_[j];
@@ -862,8 +895,7 @@ void GuitarPlayer::render(float* out, int n) {
         if (pure_[d.string] != 0) g.bend(d.string, pure_[d.string]);
         if (d.harm) {
           g.mute(d.string, 0, 0.012);
-          g.touch(d.string, d.harm, (0.03 + 0.03 * ur()) * (electric_ ? 1.0 : 1.8), electric_ ? 300 : 500, 0.004, (ur() - 0.5) * 0.0014);
-          g.pick(d.string, d.depth, d.where, electric_ ? d.angle : 1.0, d.nail * (electric_ ? 1.0 : 0.6));
+          harmonicGesture(g, d.string, d.fret, d.harm, d.depth, d.where, electric_ ? d.angle : 1.0, d.nail * (electric_ ? 1.0 : 0.6), electric_ ? 1.0 : 1.7, electric_ || steel_ ? d.fret == 0 : false, rng_);
           due_.erase(due_.begin() + j);
           continue;
         }
@@ -894,37 +926,83 @@ void GuitarPlayer::render(float* out, int n) {
 }
 
 // Over the top fret (guitarinst.h).
-bool harmonicSpot(const Guitar& g, int midi, const bool* avoid, double hand, HarmonicSpot* spot) {
+bool harmonicAt(const GuitarSpec& sp, int midi, int s, int n, double hand, HarmonicSpot* spot, double* cost) {
   static const int kOpen[Guitar::kStrings] = {40, 45, 50, 55, 59, 64};
   static const struct { int n, up; double natural, touched; } kH[] = {
       {2, 12, 0.0, 3.5}, {3, 19, 0.5, 8.0}, {4, 24, 1.0, 10.0}, {6, 31, 10.0, 1e9}, {8, 36, 12.0, 1e9}, {5, 28, 14.0, 1e9}};
-  const GuitarSpec& sp = g.spec();
   const bool mag = !sp.pickups.empty() && sp.select[0] >= 0;
+  for (const auto& h : kH) {
+    if (h.n != n) continue;
+    const int f = midi - kOpen[s] - h.up;
+    if (f < 0 || f > sp.frets || (f > 0 && h.touched > 1e8)) return false;
+    const double len = sp.scale * std::exp2(-f / 12.0), where = std::clamp(len / (2 * h.n), 0.03, 0.16);
+    double ear = 1;
+    if (mag) {
+      double sum = 0, m = 0;
+      for (int sel : {sp.select[0], sp.select[1]})
+        if (sel >= 0 && sel < int(sp.pickups.size())) { sum += std::sin(h.n * M_PI * sp.pickups[sel].at[s] / len); ++m; }
+      ear = std::fabs(sum) / std::max(1.0, m);
+    }
+    double c = f == 0 ? h.natural : h.touched + 0.12 * std::fabs(f - hand) + (f > 12 ? 0.1 * (f - 12) : 0.0);
+    const double shape = std::max(0.03, ear * std::fabs(std::sin(h.n * M_PI * where / len)));
+    c -= 0.7 * 20 * std::log10(shape);  // (near a node of the pickup's, or a weak place to pick: elsewhere if can be)
+    // (Dug in where the pickup or the pick gives little of it, for the higher partials, and on an acoustic.)
+    static const double kDig = knob("PJ_BEYOND_DIG", 0.8), kDigAc = knob("PJ_BEYOND_DIGAC", 1.0);
+    *cost = c;
+    *spot = {s, f, h.n, where, (mag ? kDig : kDigAc * (sp.frets < 20 ? 0.4 : 1.0)) * std::clamp(std::pow(shape, -0.9) * std::pow(h.n / 2.0, 0.6) * (mag ? std::exp2((midi - 88) / 18.0) : 1.0), 0.4, 4.0)};
+    return true;
+  }
+  return false;
+}
+
+bool harmonicSpot(const Guitar& g, int midi, const bool* avoid, double hand, HarmonicSpot* spot) {
   double best = 1e8;
   for (int s = 0; s < Guitar::kStrings; ++s) {
     if (avoid && avoid[s]) continue;
-    for (const auto& h : kH) {
-      const int f = midi - kOpen[s] - h.up;
-      if (f < 0 || f > g.frets() || (f > 0 && h.touched > 1e8)) continue;
-      const double len = sp.scale * std::exp2(-f / 12.0), where = std::clamp(len / (2 * h.n), 0.03, 0.16);
-      double ear = 1;
-      if (mag) {
-        double sum = 0, n = 0;
-        for (int sel : {sp.select[0], sp.select[1]})
-          if (sel >= 0 && sel < int(sp.pickups.size())) { sum += std::sin(h.n * M_PI * sp.pickups[sel].at[s] / len); ++n; }
-        ear = std::fabs(sum) / std::max(1.0, n);
-      }
-      double c = f == 0 ? h.natural : h.touched + 0.12 * std::fabs(f - hand) + (f > 12 ? 0.1 * (f - 12) : 0.0);
-      const double shape = std::max(0.03, ear * std::fabs(std::sin(h.n * M_PI * where / len)));
-      c -= 0.7 * 20 * std::log10(shape);  // (near a node of the pickup's, or a weak place to pick: elsewhere if can be)
-      if (c >= best) continue;
-      best = c;
-      // (Dug in where the pickup or the pick gives little of it, for the higher partials, and on an acoustic.)
-      static const double kDig = knob("PJ_BEYOND_DIG", 0.8), kDigAc = knob("PJ_BEYOND_DIGAC", 1.0);
-      *spot = {s, f, h.n, where, (mag ? kDig : kDigAc * (g.frets() < 20 ? 0.4 : 1.0)) * std::clamp(std::pow(shape, -0.9) * std::pow(h.n / 2.0, 0.6) * (mag ? std::exp2((midi - 88) / 18.0) : 1.0), 0.4, 4.0)};
+    for (int n : {2, 3, 4, 6, 8, 5}) {
+      HarmonicSpot h;
+      double c = 0;
+      if (harmonicAt(g.spec(), midi, s, n, hand, &h, &c) && c < best) { best = c; *spot = h; }
     }
   }
   return best < 1e7;
+}
+
+void harmonicGesture(Guitar& g, int string, int fret, int n, double depth, double from, double angle, double rise, double hold, bool nail, Rng& rng) {
+  static const double kFlesh = knob("PJ_HARM_FLESH", 1.0);
+  const double len = g.spec().scale * std::exp2(-fret / 12.0);
+  if (kFlesh <= 0) {
+    g.touch(string, n, (0.03 + 0.03 * rng.unit()) * (hold > 1 ? 1.8 : 1.0), hold > 1 ? 500 : 300, 0.004, rng.sym() * 0.0007);
+    g.pick(string, depth, from, angle, rise);
+    return;
+  }
+  // (The sum of three even draws: mostly near, seldom far.)
+  const auto near3 = [&] { return (rng.sym() + rng.sym() + rng.sym()) / 3; };
+  // The pad: 8-11 mm; off the node by a millimetre or two, less where the partial is high and the string short (it would not sound:
+  // the hand that plays it aims closer), a touched one by feel alone: a little more.
+  const double aim = std::min(0.0028, 0.016 * len / n) * kFlesh;
+  const double off = near3() * aim * (fret ? 1.2 : 1.0);
+  const double width = std::min((0.008 + 0.003 * rng.unit()) * kFlesh, 0.16 * len / n);
+  const double rate = (190 + 160 * rng.unit()) * hold, secs = (0.024 + 0.034 * rng.unit()) * (hold > 1 ? 1.4 : 1.0);
+  g.touchPad(string, n, secs, rate, width, off, 0.45 + 0.25 * rng.unit(), near3() * 0.0006 * kFlesh);
+  // The stroke: a pick's edge 2-3.5 mm on the string, a fingertip 6-9 mm; a few mm off the best place; its way across the string
+  // never the same twice (both directions swing).
+  const double draw = nail ? 0.0020 + 0.0015 * rng.unit() : 0.006 + 0.003 * rng.unit();
+  const double at = std::clamp(from + near3() * 0.008 * kFlesh, 0.02, 0.45 * len);
+  g.pick(string, depth * (hold > 1 ? 0.9 : 0.82), at, angle + (nail ? 0.18 : 0.35) * near3() + (nail ? 0.0 : 0.25), rise * (nail ? 1.0 : 1.25), draw * kFlesh);
+}
+
+GuitarSpec guitarSpec(const Instrument& inst) { return specFor(inst); }
+
+const FitPlace* placeNow(const std::vector<FitPlace>& places, size_t* at, int key) {
+  if (places.empty() || !SongClock::get().playing) return nullptr;
+  const double now = SongClock::get().now;
+  if (*at >= places.size() || places[*at].t > now + 0.07) *at = 0;
+  while (*at < places.size() && places[*at].t < now - 0.07) ++*at;
+  const FitPlace* best = nullptr;
+  for (size_t i = *at; i < places.size() && places[i].t <= now + 0.07; ++i)
+    if (places[i].key == key && (!best || std::fabs(places[i].t - now) < std::fabs(best->t - now))) best = &places[i];
+  return best;
 }
 
 // GM 32 (guitarinst.h): every note a harmonic.

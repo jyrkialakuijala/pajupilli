@@ -25,7 +25,7 @@
 
 namespace pajupilli {
 
-bool scraper(const Instrument& inst);  // -inst guiro, cuica, vibraslap, pea-whistle
+bool scraper(const Instrument& inst);  // -inst guiro, charrasca, cuica, vibraslap, pea-whistle
 
 // A resonance as a decaying rotation (complex state), driven by a force or
 // pressure each sample; its output is the imaginary part.
@@ -42,7 +42,7 @@ struct Ring {
 
 class ScraperModel : public Tube {
  public:
-  enum class Kind { kGuiro, kCuica, kVibraslap, kWhistle };
+  enum class Kind { kGuiro, kCuica, kVibraslap, kWhistle, kCharrasca };
   explicit ScraperModel(const Instrument& inst);
   Kind kind() const { return kind_; }
   // The guiro: a stroke of length len (m) over dur (s), pressing with press
@@ -70,6 +70,7 @@ class ScraperModel : public Tube {
   void controlStep() override {}
   float sample() override;
   float guiro();
+  float charrasca();
   float cuica();
   float vibraslap();
   float whistle();
@@ -95,6 +96,13 @@ class ScraperModel : public Tube {
   Ring gRidge_[4];
   int gRing_ = 0, gNotch_ = -1, gCount_ = 0;
   bool gConnected_ = false;
+
+  // Charrasca: a steel tube's fine notches, a wire fork's tines (each its height, speed, contact).
+  static constexpr int kTines = 3;
+  double ty_[kTines] = {}, tv_[kTines] = {}, tOff_[kTines] = {}, tPress_[kTines] = {};
+  bool tTouch_[kTines] = {};
+  std::vector<Ring> mBody_;
+  float mLast_ = 0;
 
   // Cuica: the head's (0,n) modes at its centre (displacement, speed), their
   // pitch now (the thumb), the cloth.

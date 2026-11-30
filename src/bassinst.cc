@@ -197,6 +197,7 @@ extern const Instrument kPlucked[] = {
     {"triangle", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"cowbell", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The guiro, cuica, vibraslap and whistle (src/scrapers.cc): General MIDI's drum keys 73/74, 78/79, 58, 71/72 (the pea whistle).
+    {"charrasca", 0, 73, 74, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"guiro", 0, 73, 74, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"cuica", 0, 78, 79, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"vibraslap", 0, 58, 58, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},

@@ -409,11 +409,16 @@ void Guitar::tune(Str& st, int index, bool place) {
     }
     // (A harmonic's fingertip at 1/n of the sounding length: each mode by its shape squared
     // there, over the fingertip's width.)
-    if (st.touchN > 1) palm += st.touchRate * underFinger(k, st.len / st.touchN + st.touchOff, st.touchWidth, st.len);
+    for (int j = 0; j < st.restN; ++j) palm += st.rests[j].rate * underFinger(k, st.rests[j].at, st.rests[j].width, st.len);
+    double pad = 0, padAlong = 0;
+    if (st.touchN > 1 && st.touchPad) {
+      pad = st.touchRate * underPad(k, st.len / st.touchN + st.touchOff, st.touchWidth, st.len);
+      padAlong = pad * st.touchAlong;
+    } else if (st.touchN > 1) palm += st.touchRate * underFinger(k, st.len / st.touchN + st.touchOff, st.touchWidth, st.len);
     // (The fretless's fingertip: the double bass's loss at the stopping finger, fingerLoss of it.)
     if (s_.fingerLoss > 0 && stopped) palm += s_.fingerLoss * (0.3 + 0.12 * k + 15 * (f / 4000) * (f / 4000));
-    st.decay[0][i] = on ? float(std::exp(-(loss * s_.towardsLoss + palm) * dt_)) : 0.0f;
-    st.decay[1][i] = on ? float(std::exp(-(loss + palm) * dt_)) : 0.0f;
+    st.decay[0][i] = on ? float(std::exp(-(loss * s_.towardsLoss + palm + pad) * dt_)) : 0.0f;
+    st.decay[1][i] = on ? float(std::exp(-(loss + palm + padAlong) * dt_)) : 0.0f;
     st.slope[i] = float(d.tension * k * kPi / st.len * ((k & 1) ? -1.0 : 1.0));   // its pull on the bridge per unit swing (N/m)
     st.bridgeIn[i] = float(2.0 / (k * kPi) * ((k & 1) ? -1.0 : 1.0));              // the bridge's acceleration into it
   }
@@ -470,6 +475,15 @@ void Guitar::push(Str& st, const float* shape, float (*to)[kMaxModes], double an
 void Guitar::fret(int s, int fret) {
   Str& st = str_[s];
   fret = std::clamp(fret, 0, s_.frets);
+  if (st.restN) {  // (lying under fingers, its whole length: pressed down again)
+    st.restN = 0;
+    if (fret == st.fret && st.cents == 0) tune(st, s, false);
+    else {
+      const double was = st.len;
+      const int n = st.n;
+      project(st, was, s_.scale * std::exp2(-fret / 12.0), n);
+    }
+  }
   if (fret == st.fret && st.cents == 0) return;
   st.fret = fret;
   st.cents = 0;
@@ -477,6 +491,79 @@ void Guitar::fret(int s, int fret) {
   st.bend = 0;
   tune(st, s);
   if (s_.fretContact) placeFrets(s);
+}
+
+// The string's shape and motion in the modes of a string `from` m long, put into those of one `to` m long (both end at the bridge):
+// the part they share, the rest still. (Before tune(): the physical directions by each mode's own axes.)
+void Guitar::project(Str& st, double from, double to, int nFrom) {
+  const double L = std::min(from, to);
+  static thread_local float in[4][kMaxModes];
+  for (int i = 0; i < kMaxModes; ++i) {
+    const bool on = i < nFrom;
+    in[0][i] = on ? st.q[0][i] * st.ct[i] - st.q[1][i] * st.st[i] : 0;
+    in[1][i] = on ? st.q[0][i] * st.st[i] + st.q[1][i] * st.ct[i] : 0;
+    in[2][i] = on ? st.v[0][i] * st.ct[i] - st.v[1][i] * st.st[i] : 0;
+    in[3][i] = on ? st.v[0][i] * st.st[i] + st.v[1][i] * st.ct[i] : 0;
+  }
+  for (int m = 1; m <= std::min(s_.modes, int(kMaxModes)); ++m) {
+    const double a = m * kPi / to;
+    double out[4] = {};
+    for (int k = 1; k <= nFrom; ++k) {
+      const double b = k * kPi / from, d = a - b, u = a + b;
+      double x = (std::fabs(d) < 1e-9 ? 0.5 * L : std::sin(d * L) / (2 * d)) - std::sin(u * L) / (2 * u);
+      if ((m + k) & 1) x = -x;  // (shapes counted from the far end)
+      for (int j = 0; j < 4; ++j) out[j] += x * in[j][k - 1];
+    }
+    const double g = 2 / to;
+    const int i = m - 1;
+    const double c = st.ct[i], sn = st.st[i];
+    st.q[0][i] = float(g * (out[0] * c + out[1] * sn));
+    st.q[1][i] = float(g * (-out[0] * sn + out[1] * c));
+    st.v[0][i] = float(g * (out[2] * c + out[3] * sn));
+    st.v[1][i] = float(g * (-out[2] * sn + out[3] * c));
+  }
+}
+
+void Guitar::letGo(int s, const Rest* r, int n, double lay) {
+  Str& st = str_[s];
+  if (st.fret > 0 || st.cents > 0) {
+    project(st, st.len, s_.scale, st.n);
+    st.fret = 0;
+    st.cents = st.placed = 0;
+    st.bend = 0;
+  }
+  st.restN = std::min(n, 3);
+  std::copy(r, r + st.restN, st.rests);
+  tune(st, s);
+  damp(s, lay);
+}
+
+void Guitar::rest(int s, const Rest* r, int n) {
+  Str& st = str_[s];
+  if (!st.restN) return;
+  st.restN = std::min(n, 3);
+  std::copy(r, r + st.restN, st.rests);
+  tune(st, s, false);
+}
+
+void Guitar::hop(int s, int fret) {
+  Str& st = str_[s];
+  fret = std::clamp(fret, 0, s_.frets);
+  if (fret == st.fret && st.cents == 0) return;
+  project(st, st.len, s_.scale * std::exp2(-fret / 12.0), st.n);
+  st.fret = fret;
+  st.cents = 0;
+  st.placed = fret;
+  tune(st, s);
+  if (s_.fretContact) placeFrets(s);
+}
+
+void Guitar::crown(int s, double a, double b) {
+  Str& st = str_[s];
+  for (int i = 0; i < st.n; ++i) {
+    const float k = float(std::exp(-(a + b * (i + 1))));
+    for (int d = 0; d < 2; ++d) { st.q[d][i] *= k; st.v[d][i] *= k; }
+  }
 }
 
 // The fretless's finger (research/fretless_bass.md 3.3, 8.2). A length changing slowly keeps each
@@ -703,8 +790,34 @@ double Guitar::underFinger(double k, double at, double width, double len) {
   return m;
 }
 
+double Guitar::underPad(double k, double at, double width, double len) {
+  // (A raised cosine of pressure over the pad, eleven points.)
+  double m = 0, w = 0;
+  for (int j = 0; j < 11; ++j) {
+    const double u = (j + 0.5) / 11 - 0.5, p = 0.5 + 0.5 * std::cos(2 * kPi * u), sn = std::sin(k * kPi * (at + width * u) / len);
+    m += p * sn * sn;
+    w += p;
+  }
+  return m / w;
+}
+
+void Guitar::touchPad(int s, int n, double secs, double rate, double width, double off, double along, double roll) {
+  touch(s, n, 0, 0);
+  Str& st = str_[s];
+  st.touchN = n > 1 && secs > 0 ? n : 0;
+  st.touchLeft = secs;
+  st.touchRate = rate;
+  st.touchWidth = width;
+  st.touchOff = off;
+  st.touchPad = true;
+  st.touchAlong = along;
+  st.touchRoll = roll;
+  tune(st, s, false);
+}
+
 void Guitar::touch(int s, int n, double secs, double rate, double width, double off) {
   Str& st = str_[s];
+  st.touchPad = false;
   st.touchN = n > 1 && secs > 0 ? n : 0;
   st.touchLeft = secs;
   st.touchRate = rate;
@@ -1056,6 +1169,7 @@ void Guitar::reset() {
     for (int d = 0; d < 2; ++d) { std::fill(st.q[d], st.q[d] + kMaxModes, 0.0f); std::fill(st.v[d], st.v[d] + kMaxModes, 0.0f); }
     st.clock = 1e9;
     st.pkOn = false;
+    st.restN = 0;
     st.active = false;
   }
   for (int i = 0; i < kStrings; ++i)
@@ -1162,6 +1276,7 @@ float Guitar::run() {
       // The harmonic's fingertip lifts: its hold halved every 6 ms (a sudden release would set
       // free what the bridge forces the touched modes to).
       st.touchRate *= 0.5;
+      if (st.touchPad) st.touchOff += st.touchRoll;
       st.touchLeft = 0.006;
       if (st.touchRate < 2) st.touchN = 0;
       tune(st, int(&st - str_), false);

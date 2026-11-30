@@ -25,8 +25,26 @@ bool jazzGuitarInstrument(const Instrument& inst);  // GM 27: the laminated arch
 // Beyond the fingerboard (-reinstrument: a part written for another instrument; research/jazz_guitar.md 13.6). Over the top fret: a
 // harmonic, the open string's (n = 2, 3, 4, 6, 8; 5 is 14 cents flat) or a stopped string touched at 1/n; where, how hard.
 struct HarmonicSpot { int string = -1, fret = 0, n = 2; double where = 0.06, dig = 1; };
+// (On string s as its n-th: false if there is none there; *cost: how awkward and weak.)
+bool harmonicAt(const GuitarSpec& spec, int midi, int s, int n, double hand, HarmonicSpot* spot, double* cost);
+GuitarSpec guitarSpec(const Instrument& inst);
+// The gesture: the pad laid on the node, the string drawn by a pick's edge (a natural harmonic) or the flesh (a touched one: the
+// picking hand's own finger is on the node), neither quite where it should be. PJ_HARM_FLESH 0: both as points.
+void harmonicGesture(Guitar& g, int string, int fret, int n, double depth, double from, double angle, double rise, double hold, bool nail, Rng& rng);
+// Where a note of a part laid out beforehand is played (src/guitarfit.h).
+struct FitPlace {
+  double t = 0;
+  int key = 0, midi = 0;         // (asked; played)
+  int string = -1, fret = 0;     // (-1: left out)
+  int n = 0;                     // a harmonic's number (0: none)
+  int string2 = -1, fret2 = 0;   // a pinch's twelfth
+  double glideTo = -1, glideSecs = 0;  // a glissando: the finger pressed on, to that fret
+  double cut = 0;                // let go at (s; 0: as written)
+};
 bool harmonicSpot(const Guitar& g, int midi, const bool* avoid, double hand, HarmonicSpot* spot);
 constexpr int kGuitarReachLo = 28, kGuitarReachHi = 108;
+// The place for a key now (within 70 ms; null: none); *at moves on.
+const FitPlace* placeNow(const std::vector<FitPlace>& places, size_t* at, int key);
 constexpr double kPureFifth = 1.955;  // (cents over the tempered one)
 
 class GuitarModel : public Tube {
@@ -188,6 +206,7 @@ class GuitarPlayer : public Performer {
  public:
   void setRiff(const RiffPlan& plan);
   void setBeyond(bool on) { beyond_ = on; }
+  void setPlaces(const std::vector<FitPlace>& p) { places_ = p; placeAt_ = 0; }
   explicit GuitarPlayer(GuitarModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
@@ -203,6 +222,9 @@ class GuitarPlayer : public Performer {
   struct Asked { int midi, velocity; int key = -1; int pinch = 0; };  // (key: the one asked for, where it is another; pinch: 1 the thumb's, 2 the finger's)
   std::vector<Asked> asked_;
   bool beyond_ = false;
+  std::vector<FitPlace> places_;
+  size_t placeAt_ = 0;
+  struct Gliss { bool on = false; double from = 0, to = 0, secs = 0.1, t = 0, last = 0; } gliss_[Guitar::kStrings];
   double pure_[Guitar::kStrings] = {};  // (a pinched fifth's cents over the tempered one)
   struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; int harm = 0; };  // (how: 0 as the guitar is played, 1 the thumb, 2 snapped, 3 a dead hit: `dead` 1/s)
   std::vector<Due> due_;

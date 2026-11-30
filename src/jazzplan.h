@@ -69,6 +69,7 @@ struct JazzStroke {
   double vib = 0, vibIn = 0.35;  // the vibrato's depth (cents), when it begins (s)
   double curl = 0;           // cents
   double place = 0;          // the hand along the string: -1 neck .. 1 bridge
+  bool even = false;         // a slide that keeps its swing (a half step pressed on: as loud as the note picked)
   int way = 0;               // the pick: 1 down, -1 up (0: the player's choice)
   bool soft = false;         // a swallowed note the file's velocity already plays under its neighbours: not softened again
   bool flesh = false;        // a chord plucked by the fingers, all its notes at once
@@ -83,8 +84,6 @@ struct JazzPlan {
   std::vector<JazzMove> moves;
   std::vector<JazzDrop> drops;
   std::vector<JazzAdd> adds;
-  struct Line { double t, off; };
-  std::vector<Line> lines;          // its line, phrase by phrase (s): where it may be the soloist
   std::string summary;
 };
 

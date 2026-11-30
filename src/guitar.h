@@ -229,6 +229,22 @@ class Guitar {
   // over the fingertip: the modes not multiples of n die under it, n, 2n, 3n ... ring on. Call
   // after fret(); n < 2: lifted at once.
   void touch(int s, int n, double secs, double rate, double width = 0.004, double off = 0);
+  // The same by a fingertip as it is (research/jazz_guitar.md 13.9): a soft pad, pressing most at its middle, `width` m to where it
+  // ends, `off` m beside the node; what moves along the top it holds only `along` as much as what moves towards the board; as it
+  // lifts it rolls `roll` m further off.
+  void touchPad(int s, int n, double secs, double rate, double width, double off, double along, double roll);
+  // The left hand eases off (research/jazz_guitar.md 13.7): the string leaves its fret and is the open string's whole length again,
+  // its shape and motion kept (projected on those modes), under fingers that lie on it: each `at` m from the bridge, `width` m wide,
+  // taking `rate` (1/s) times a mode's shape squared there: what has a node under them all rings on, faintly. `lay`: what the
+  // skin takes of everything (1/s). rest(): the fingers moved. Until fret().
+  struct Rest { double at, width, rate; };
+  void letGo(int s, const Rest* r, int n, double lay);
+  void rest(int s, const Rest* r, int n);
+  // A firm finger sliding over a fret's crown: each mode's swing loses exp(-(a + b k)).
+  void crown(int s, double a, double b);
+  // The finger pressed on past a fret: the string at once as long as the next one makes it, its shape and motion kept (the kink
+  // where it ended is what a fret passed is heard by).
+  void hop(int s, int fret);
   // Feedback, as a player finds it (research/electric_guitars.md 5): standing where the amp's
   // sound comes back in phase with mode k of string s, so that mode gets back what it loses,
   // up to a level the amp's compression sets: `level` times the amplitude mode `ref` has now.
@@ -285,8 +301,12 @@ class Guitar {
     double dampRate = 0;
     double clickT = 1e9;              // the pick's click: s since the stroke began (idle: 1e9)
     double muteDepth = 0, muteAt = 0.012;
+    Rest rests[3] = {};               // fingers lying on it (letGo())
+    int restN = 0;
     int touchN = 0;                   // a harmonic's finger: at 1/touchN (0: none), how long yet
     double touchLeft = 0, touchRate = 0, touchWidth = 0.004, touchOff = 0;
+    bool touchPad = false;
+    double touchAlong = 1, touchRoll = 0;
     int fbMode[2] = {-1, -1};         // feedback: the modes held (-1: none), their levels, rates
     double fbTarget[2] = {}, fbRate[2] = {};
     int holdN = 0;                    // the low modes held, their levels and own losses
@@ -310,7 +330,9 @@ class Guitar {
     double cents = 0, placed = 0;
     double fretIdle = 0;
   };
+  void project(Str& st, double from, double to, int nFrom);
   void tune(Str& st, int index, bool place = true);
+  static double underPad(double k, double at, double width, double len);
   static double underFinger(double k, double at, double width, double len);  // the same under a fingertip
   static double underPalm(double k, double at, double len);  // a mode's mean shape^2 under the palm  // place: the pickups' ears too (a new length)
   void shapeAt(Str& st, float* shape, double fromBridge, double width, double apart = 0);
