@@ -40,6 +40,14 @@ A change with no entry here is a mistake.
   conflict; puhuja.h did not change upstream. Upstream's uncommitted work (line.cc, line.h, string.cc) was not
   taken. The copy now differs from 1ddefe6 only by the tall mouth (puhuja.cc, puhuja.h). The singers'
   practised data (src/singer_data.h) was learned on the earlier defaults.
+- Brought up to date 2026-11-30 (the author: "let's bring these improvements to puhuja and pajupilli"): the 12
+  parameter changes of puhuja's commit `d852b8a` ("Greedy search 3 deployed": EN_AA_PRE_VLESS, LINE_AW_GLIDE_FROM,
+  LINE_AY_GLIDE_TO, LINE_CAV_13_FA, LINE_DH_AC, LINE_HF_BW_F, LINE_NG_AN, LINE_OW_END_LIPL, LINE_UW_XC, LINE_V12_WC,
+  LINE_V6_AOR, SPLAN_BORROWEDW, each about 5 %), and nothing else of it: puhuja's thickening defaults (STRING_BULGE 1
+  since its d3a1995) stay out, so a singer whose setFoldBulge share is < 0 stays without it. Motivation: the
+  singers stand on the speech model, and the author wants its current tuning under them. Files: english.cc, line.cc,
+  puhuja.cc, tuned_defaults.h. Judged by: puhuja's search on speech (not an independent gate); the singers have not
+  been measured or heard with it, and their practised data (src/singer_data.h) was learned before it.
 
 ## How it is built
 
