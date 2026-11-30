@@ -48,6 +48,15 @@ A change with no entry here is a mistake.
   singers stand on the speech model, and the author wants its current tuning under them. Files: english.cc, line.cc,
   puhuja.cc, tuned_defaults.h. Judged by: puhuja's search on speech (not an independent gate); the singers have not
   been measured or heard with it, and their practised data (src/singer_data.h) was learned before it.
+- Three more 2026-11-30 (the author: "copy over more puhuja parameter changes"): the next three steps the same
+  search accepted after `d852b8a`, from its list of accepted values (puhuja's ref/opt/greedy/g3.best.params, steps
+  13 to 15): LINE_CAV_12_FA -0.416063333 -> -0.395260172 (tuned_defaults.h), LINE_W_VOT 1.0151839 -> 0.964424734
+  and SPLAN_ER_PLACE_W 1.0066969 -> 0.956362093 (puhuja.cc), each x0.95. Not yet a commit of puhuja's: they stood
+  uncommitted in its deployment worktree with the same values. The step the search was still trying
+  (SPLAN_GLIDE_END) is left out. Motivation as above. Judged by: puhuja's search on speech (each step accepted on
+  its dictionary and pairs counts; not an independent gate, not heard); all fifteen values of the list checked
+  against this copy. The singers have not been measured or heard with it; their practised data was learned
+  before it.
 
 ## How it is built
 
