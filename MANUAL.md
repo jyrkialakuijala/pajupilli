@@ -103,7 +103,7 @@ roughness (Sethares, from the partials) drops by 21 %.
 
     ./pajupilli -live -ensemble                  # bass, alto, two flutes, piccolo
     ./pajupilli -live -ensemble alto,flute,flute # any list
-    ./pajupilli -live -room church               # dry, studio, hall (default), concert, church
+    ./pajupilli -live -room church               # dry, studio, smallhall, hall (default), concert, church
     ./pajupilli -ensemble -polydemo -o choir.wav # with a five-voice chorale (stereo)
 
 A flute choir instead of a pool of one instrument: the keys are at sounding pitch over the
@@ -683,6 +683,34 @@ right:
   partials above it (1: off).
 - **Cost:** about 9 % of a core for a single note, 32 % with the pedal down (the stretching
   adds ~0.75 % of a core per loud bass key while it lasts; the dampers' landing only its 8 ms).
+
+With `-play` the low notes are struck ahead so that they are heard with the rest: 26 ms (`PJ_PIANO_AHEAD_MS`; 0: as
+written) x sqrt((1 + c²) / (r² + c²)) x 2^(-velocity / 64), r the frequency over E1's, c 0.6 (`PJ_PIANO_AHEAD_LOW`):
+halved up an octave, less steep under E1, a half at velocity 64, a quarter at 127 (`PJ_PIANO_AHEAD_VEL`: the velocity
+that halves it; 0: none); the grand, bright, upright and honky-tonk pianos. The releases stay as written, but a key
+struck again is let go just before.
+
+**The shortest notes.** A key or string let go at once does not stop the stroke: the release waits until it is played (`strokeHold`,
+`PJ_STROKE_HOLD` 1; 0: as before): pianos 25 ms, the double bass 35, guitars and electric basses 20-25, harpsichord, clavi and
+electric pianos 20, the vibraphone 30, the pizzicato section 60. In files and live. The jazz guitar's ghost stroke (a note of zero
+length), the harp's étouffé and the bassist's dead notes are as they were.
+
+The soft pedal (CC 67): a grand's una corda, half for fresher felt, full also off the third string; an upright's hammers nearer. With `-play` the pianist
+uses it in quiet places (`PJ_UNACORDA=0`: not), taps or rocks a foot in a jazz solo, duo or trio (`PJ_FOOT=0`: not), and may breathe (`PJ_PIANO_BREATH=1`): `Pocket.md` 1.5-1.7. Decorative runs: `PJ_RUN_SLOW`, `PJ_RUN_MORE`.
+
+The basses are played ahead likewise (`PJ_BASS_AHEAD` scales it, 0: none), each by its own equation of the key's
+frequency over E1's, r, and the velocity v, in ms (`research/gm_compare/work/pianoahead`):
+
+| Bass | ms ahead (0 at least) |
+|---|---|
+| double bass, plucked | 15 (the finger's pull, `PJ_BASS_PULL_MS`) + 27.5 r^-0.25 2^(-v/54); a slap: the pull and a quarter of the rest |
+| double bass, bowed | 92 r^-0.11 2^(-v/39), at most 30 (`PJ_BASS_BOW_MAX`) |
+| electric, fingers | 14.2 x 2^(-v/40) - 3.6 |
+| electric, pick | 25.3 r^-0.17 2^(-v/48) - 3.2 |
+| fretless | 16.7 x 2^(-v/77) - 4.5 |
+| slap 1, 2 | 7.6 r^-0.66 2^(-v/116) - 5.6; 5.3 r^-0.39 2^(-v/200) - 4.6 |
+
+In jazz the drummer, the bassist and the pianist then lean ahead or behind by agreement (`PJ_POCKET`; `Pocket.md`).
 
 ### Bright piano (semi-concert grand)
 
@@ -1369,6 +1397,23 @@ jazz guitarist into a clean jazz amp.
   soft notes among them, 2 every single line). `PJ_JAZZ_PLACE`, `PJ_JAZZ_MOVE`, `PJ_JAZZ_PICKMM`,
   `PJ_JAZZ_EDGE`, `PJ_JAZZ_TIPW`, `PJ_JAZZ_PICKUP` (1 bridge, 2 both, 3 neck), `PJ_JAZZ_DEBUG=1`,
   `PJ_JAZZ_STATS=1`.
+- **The line** (2026-11-29, `research/jazz_guitar.md` 13): an up stroke sounds within 1-2 dB of a down
+  one (`PJ_JAZZ_UP`; it was 5-11 dB under, so a line's off-beats sank); a hammer-on or pull-off
+  2-6 dB under a picked note (it was over), its blow calibrated through the amp.
+- **The reading of the part** (`-play`, a jazz piece; `src/jazzplan.h` says it all): phrases and their
+  restatements (said, said again inwardly, then firmer and otherwise), the phrase's fingering chosen
+  as a whole, slurs off the off-beat into the beat, slides and scoops that arrive in time, swallowed notes,
+  accents where the line turns, a breath between phrases, vibrato by the harmony, blue notes curled,
+  falls, chords slid into; a part picked hard throughout is picked softer into more gain. A part on the grid
+  also: laid back and caught up, restatements anticipated or in octaves, enclosures, trills.
+  `PJ_JAZZ_PLAN` (0 none, 1 in jazz, 2 always), `PJ_JAZZ_SLUR`, `_SLIDE`, `_GHOST`, `_DYN`, `_BREATH`, `_VIB`,
+  `_CURL`, `_CHORDSLIDE`, `_LAY`, `_ORN`, `_LIGHT`, `_TIME`, `_ROOTLESS`, `_FLESH` (each 0: none), `_NEAR` (dB nearer where it is the soloist: 6), `PJ_JAZZ_PLANDEBUG=1`.
+  The time (a part on the grid only; `Pocket.md` 1.9): comping behind the ride, four to the bar with it, a line laid back or pushed.
+  A line's up stroke is rounder and a little louder than the down stroke, which has the bite (`PJ_JAZZ_UPDARK` 1; 0: as a chord's); an
+  accent off the beat takes the down stroke. In a quick run the louder of every other note are down, else the beat is (`PJ_JAZZ_WAY`). Chords:
+  An up stroke is brighter, a little louder; its softness is left to the velocity (`PJ_JAZZ_DOUBLE` 1: softened again) (`PJ_JAZZ_UPTONE` 0.7, `PJ_JAZZ_UPLIGHT` 0 a lighter hand; 0: a down stroke's tone), less so in a quick run.
+- **`PJ_JAZZ_VOICE=1`:** a carved archtop with a floating mini-humbucker (25 in., clear of the top; estimated
+  coil), the tone more open. Not the default.
 - **Against FluidR3's Jazz Guitar** (louisiana ch7, 43 s): FluidR3 is much brighter (centroid 901
   Hz against 348; 0.8–2 kHz −4 dB against −17), its velocity a two-layer switch; here the colour
   moves continuously with the touch. Even with the tone full up the centroid is 419 Hz: the neck
@@ -3245,6 +3290,9 @@ program picks (`grand-piano`, `electric-grand`), its family (`piano`) or `*` (ev
 drums); the first rule that matches wins; `organ` is the church organ by its plan (pedal, manuals,
 registration, articulation). A channel remapped onto any tonewheel organ (`tonewheel`, `drawbar-organ`, ...) joins the
 file's tonewheel organ, one instrument and one plan.
+On a guitar, keys under E2 are pinched as octave and twelfth, keys over the top fret played as harmonics up to C8
+(`PJ_BEYOND` 0: folded by octaves). Bars and tines (vibraphone, marimba, xylophone, celesta, glockenspiel, music box, kalimba,
+steel drums, dulcimer) strike the first octave under their compass as octave and twelfth (the twelfth 60 % of it).
 
 **The winds tune by ear to the band** (`src/windear.cc`, `src/band.h`; `research/fretless_bass.md`
 7.6): every brass part (trumpet, muted trumpet, trombone, horn, tuba, the brass section) and every
@@ -3295,11 +3343,16 @@ beater: a short, higher, dead thud.
 
 Bass + Lead (GM 88, `lead-bass+lead`; `research/bass_lead.md`): two staircase oscillators on two clocks all voices share, saw and pulse at
 8', saw and triangle at 16', nearly clean into the filter; the key's speed narrows the pulse and opens the filter.
+Its triangle's 62 steps wander in length, differently to the left and the right (one clock, one bass; `PJ_OSC_TWIN=0`: one).
+Knobs (live's, `-seq`'s `knob K X`, `PJ_LEAD_KNOBS=k1,k4,k5,k6,k7`; `research/wave_morph.md`) shape the triangle: K1 falling saw, triangle (middle),
+rising saw; K4 triangle, sine, square; K5 the LFOs' depth; K6 noise; K7 an Ah, K8 an Eh, K3 an Oh (together: between
+them). A hard key's LFOs reach further for 0.12 s (`PJ_OSC_ATTACK`, 1.5; 0: no). (There K1 is no filter spread, K3 no resonance, K4-K7 not vibrato, hardness, release, K8 no volume.) `PJ_LEAD_KNOBS` takes two more: k8,k3. In a room 60 % of its energy is reverb (`PJ_LEADBASS_REVERB`). `lead-bass+lead-nolfo` (`-inst`, or `-reinstrument lead-bass+lead=lead-bass+lead-nolfo`): the same, the triangle still.
 
 The clock fusion (`-inst lead-fusion`, `-reinstrument lead-saw=lead-fusion`; `src/clockosc.h`, `research/clock_fusion.md`):
 `lead-fusion-hot`: its mixer twice as hot;
 three 32-step staircase oscillators, each on an analog clock of its own, mixed hot into the transistor ladder as a
 three-oscillator monosynth's. `PJ_FUSION_DRIVE` (1), `PJ_FUSION_DETUNE` (1), `PJ_FUSION_GRID` (0: no divisors).
+The synth basses are 7 % reverb (`PJ_SYNTHBASS_REVERB`); the director reads their parts as one line or as polyphonic (`PJ_BASS_MONO`).
 With `-play` a hand turns its knobs, and the lead-bass's and synth basses' (`src/knobride.h`): builds into growing sections, closings,
 gentle leanings with the part; `PJ_KNOBRIDE` (1; 0: none).
 
@@ -3361,7 +3414,8 @@ ballads (low velocity, few notes a beat), ending on a phrase's or a section's en
 changes, or into a crash), one in a short piece, one more each 40 bars, three at most, at least eight bars
 apart. It swirls on the ride, or a crash if the file plays the ride then, never on a cymbal the
 file strikes then (it lifts before a stroke on it). The choice is seeded from the file's notes:
-the same file plays the same way every time. Each swirl is listed as the file is read.
+the same file plays the same way every time. Each swirl is listed as the file is read. It prefers to go and come back as the melody
+comes again, after a rare crash, or where the melody rests, and leaves an active melody alone (`JazzDrumming.md` 1).
 `PJ_SWIRL=0`: none; `PJ_SWIRL_MAX`: at most this many.
 
     ./pajupilli -inst ride-cymbal -seq "on 84 60 wait 6 off 84"
@@ -3508,6 +3562,13 @@ A3), faster as it gets louder, its depth the roll's level, following the express
 takes `wheel X` and `expr X` (the mod wheel and the expression, 0..1) for such tests.
 
     ./pajupilli -inst timpani -room concert -seq "on 45 100 wait 1 on 52 100 wait 1.5 wheel 0.5 on 45 60 wait 3 off 45 wheel 0 wait 2"
+
+The darbuka (`-inst darbuka`; `src/handdrum.cc`, `research/darbuka.md`): a plastic head over a goblet's bowl and
+neck. Keys 61, 64 the dum, 60, 63 the tek, 62 the ka, 65 the sakka (choked). In a Middle Eastern piece it
+plays the congas, or the bongos where there are no congas (`PJ_DARBUKA=0`: as written).
+
+A wind's part that is one line has one player, its overlaps slurred (`PJ_WIND_ONE=0`: not); in a maqam piece a
+channel holding only the line's own quarter tone joins it (`PJ_MAQAM_JOIN=0`: not).
 
 The hand drums (`-inst conga`, `bongo`, `timbale`; `src/handdrum.cc`, `research/hand_drums.md`):
 each a pair, General MIDI's 62 (mute hi conga), 63 (open hi conga), 64 (low conga), 60, 61

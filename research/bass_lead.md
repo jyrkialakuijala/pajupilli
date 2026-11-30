@@ -136,11 +136,54 @@ voices share, a pulse width per patch and a place for absent oscillators.
 
 Measured against the old patch: f/4 gone (-58 dB or less against -3); 3f/2 -5..-11 against -4..-5; centroid at velocity 96 in the GM
 probe 7.45 ERB against 5.92 (the fonts 9.2-10.3: still darker); tuning 1-2 c flat over C2-C7 (the clocks' middle
-heard at the 16'; it was -6 to -11); level within 1 dB under the old one's in the default room (a 3.3 dB trim moved it 2.4), `levels_data.h` -2.3 to +7.2 (dry it is then 3 dB louder: the clock oscillators lose 2 dB in the room where the old patch gained 1, cause not found); dry level by velocity parallel to the old within 0.4 dB, the velocity row unchanged; every other
+heard at the 16'; it was -6 to -11); level within 1 dB under the old one's in the default room (a 3.3 dB trim moved it 2.4), `levels_data.h` -2.3 to +7.2 (dry it is then 3 dB louder: the clock oscillators lose 2 dB in the room where the old patch gained 1: the room is fed each sound without its level trim, and this patch's trim is 9.5 dB higher; mended by the reverb share, section 8); dry level by velocity parallel to the old within 0.4 dB, the velocity row unchanged; every other
 lead tried bit-identical (`lead-fusion`, `-hot`, `lead-saw`, `lead-calliope`, `pad-metallic`, `synth-bass-2` and others).
-Not heard by the user yet. `synth-bass-1/2` on the same oscillators: a possible second step.
+Heard (the user, 2026-11-29): on a test line "line-new.wav was best so far", over the old patch, no 16' saw, the pulse the other way and a brighter filter (cutoff 16, sustain 0.45): kept. `synth-bass-1/2` on the same oscillators: a possible second step.
 
 A first draft in the Model D's way, written before the SH-101 study, was taken out again, never heard or validly measured.
+
+## 7. Moving waves (2026-11-29; the moving triangle kept, the rest off)
+
+The user: the C64's square with an LFO on its width; a "pulse width" for the triangle, between saw and square by shape-based
+interpolation; each of the 32 steps with an LFO of its own on its length, +-20 % or so, the period kept. In
+`src/clockosc.h` (`Osc::pwm`, `shape`, `shapeMod`, `warp`; every patch's 0, and without them `lead-fusion`(`-hot`) is bit-identical and
+`lead-bass+lead` the same to -164 dB). To try: `PJ_OSC_PWM=0.2`, `PJ_OSC_SHAPE` (-1 saw, 0, 1 square), `PJ_OSC_SHAPEMOD=0.8`,
+`PJ_OSC_WARP=0.2`. The LFOs are the voice's own, free (the edge 0.7 Hz, the shape 0.45 **[I]**, the steps' below; the sweeps' within 15 %), and latched
+once a period. The shape goes along time (the peak moves; the flanks steepen and the tops flatten), its fundamental held.
+Tuning: unchanged with shape; a swept pulse, below.
+Two corrections by the user: no steps; then "continuous modulations with sine waves", the square's edge moving +-20 % within the wave, the
+average at zero, the up and down levels compensating. So now: the LFOs are sines; `pwm` moves the edge by up to
+0.2 of the period (never within 4 % of an end); `warp` moves the same edge by 32 LFOs summed, the same reach (32 independent
+lengths of +-20 % would have moved it about 1 % rms, 4 % at most **[C]**). Measured on a square at 110 Hz (60 s):
+width 0.30-0.70, levels +-1.15 to +-1.55 (filter ripple included), mean 2e-5 over the minute, at most 0.015 in any 0.1 s.
+Tuning read by `-scale`: the moving edge reads up to 11 c flat (pwm 0.2 on `lead-bass+lead`), 8 on a square alone.
+
+The triangle's (the user: "32 LFOs each defining how long the respective 32-level step is, or 62 LFOs if down-steps are separate"):
+`triWarp`, `triLfos`: the ladder's 32 levels up and down, 62 steps, each an LFO on its length (at most +-20 % at first, +-50 % below), the period kept and the
+average zero. `PJ_OSC_TRIWARP` (0 .. 0.5), `PJ_OSC_TRILFOS=32` or 62 (default). Alone at 110 Hz, 0.1 s windows for a minute, dB of full scale:
+fundamental -2 steady; 2nd harmonic (0 in a true triangle) -40 rms up to -30 with 32, -36 up to -27 with 62; 3rd -21 +-2; the grain at
+61 and 63, steady -47 and -38 when still (the folded triangle's), moves between -36 and nothing. So a small colour, mostly
+at the grain and the 2nd; tuning unchanged.
+Then (the user) the steps' LFOs as triangle waves on 32-bit integers: each a wrapping phase, one addition a control block, read as
+a signed number (its size is the triangle). `warp`'s 32 the same; the edge's and the shape's single sweeps stay sines.
+Each its own speed (the user): 0.45 Hz (`PJ_OSC_LFO` **[I]**) x a uniform random 0.5 .. 2. The figures above are the sines' at 0.15-1.2 Hz.
+Then +-50 % for the triangle's step lengths (the user; the square's edge stays at 20 %): `PJ_OSC_TRIWARP` up to 0.5. Measured as above:
+32 LFOs: mean 1.0e-06, worst 0.1 s 4.3e-04, peak 1.09; rms dB (min..max)  h1 -2 (-2..-1)  h2 -32 (-78..-23)  h3 -21 (-28..-18)  h5 -30 (-41..-25)  h61 -52 (-87..-42)  h63 -52 (-103..-41);
+62 LFOs: mean -1.5e-07, worst 0.1 s 5.8e-04, peak 1.06; rms dB (min..max)  h1 -2 (-2..-1)  h2 -30 (-57..-21)  h3 -21 (-25..-19)  h5 -30 (-42..-26)  h61 -53 (-82..-44)  h63 -54 (-85..-46) (dB of full scale; h = harmonic).
+
+Kept (the user, of the ten renders): with the triangle's 62 LFOs at +-50 % "organic, analog": now `lead-bass+lead` itself (GM 88),
+`osc[1].triWarp = 0.5`; line-new, "like I remember crumar bit 01 sound": `lead-bass+lead-nolfo`, the same with the triangle still.
+The knobs for the others stay, off. The LFOs' speeds then widened from 0.5 .. 2 to 0.25 .. 4 times the base (the user), still
+uniform: the mean speed goes 0.56 to 0.96 Hz; `PJ_OSC_LFOLOG=1` spreads them evenly over the octaves instead (median 0.45 Hz).
+The figures above were measured at 0.5 .. 2. Then the Akai knobs and the stereo pair: `wave_morph.md`.
+
+## 8. The room (2026-11-29)
+
+The user: "by default lead-bass could participate more in the reverb, perhaps 60 % reverb and 40 % dry sound". `leadBassSend` in `src/ensemble.cc`
+(`PJ_LEADBASS_REVERB`, 0.6; below 0: as before): the reverberant field's energy at the microphones against the direct sound's, the instrument's level
+kept by formula. Measured (one line, K-weighted): in the hall the reverberant share was 20.0 % and is 61.5 % (early reflections counted as dry; the send +8.1 dB), loudness +0.2 dB;
+in the studio 16 -> 36 %, concert 9 -> 37 %, church 16 -> 45 % (there the early reflections are strong: counted as reverb the dry part is 40 % or less, not measured), loudness -0.9 to -1.3 dB. Dry room and every other
+instrument tried (`lead-saw`) byte-identical; both bass + lead patches take it. The room also reaches the other players' resonances more **[I: not measured]**.
 
 ## Sources
 

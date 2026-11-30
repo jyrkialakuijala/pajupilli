@@ -1290,10 +1290,13 @@ int ModalPlayer::nextInPool() {
   double e = 1e30;
   for (int k = 0; k < m_.pool; ++k) {
     const int i = (next_ + k) % m_.pool;
-    const double ei = s_.energy(i) * (keyOf_[i] >= 0 && held_[keyOf_[i]] ? 4 : 1);
+    double ei = s_.energy(i) * (keyOf_[i] >= 0 && held_[keyOf_[i]] ? 4 : 1);
+    // (Struck this moment, its energy still to come: not free.)
+    if (tookAt_[i] > 0 && clock_ + 1 - tookAt_[i] < 0.02) ei += 1e20;
     if (ei < e) { e = ei; best = i; }
   }
   next_ = (best + 1) % m_.pool;
+  tookAt_[best] = clock_ + 1;
   return best;
 }
 

@@ -60,6 +60,7 @@ class BarsPlayer : public Performer {
   void seed(unsigned) override {}
   void setBand(const SoundingSet* band, int self) override { band_ = band; self_ = self; }
   double tuning(int key) const override { return cents_[key & 127]; }
+  int lowest() const { return m_.bars().lowMidi(); }
 
  private:
   int keyOf(int midi) const;

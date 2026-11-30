@@ -518,6 +518,61 @@ static void reedEar(const Instrument& inst, int m, double a4, double press, Cali
   }
 }
 
+// How the note starts by itself, over its dynamics, as the player will play it (its lips' line),
+// and what the ear's trim is worth. Where the ear's trim could not be taken into the lips (the
+// attack would not hold), the tube's length can have it instead (Voice, in a maqam).
+static void reedOffsets(const Instrument& inst, int m, double a4, Calibration* cal) {
+  if (inst.droneLo >= 0) return;
+  auto play = [&](double d, bool ear, double* early, double* late, double* corr) {
+    Voice v(inst);
+    Performer& pl = v.player();
+    pl.coverTrim[m] = cal->cover[m];
+    pl.coverLoTrim[m] = cal->coverLo[m];
+    pl.coverHiTrim[m] = cal->coverHi[m];
+    pl.pressTrim[m] = cal->press[m];
+    pl.dynLo[m] = cal->dynLo[m];
+    pl.dynHi[m] = cal->dynHi[m];
+    static const double kVelDyn = knob("PJ_VELDYN", 0.35);
+    const int vel = std::clamp(int(std::lround(64 + 63 * (d - 0.5) / kVelDyn)), 1, 127);  // (from the key, its accent with it)
+    pl.setDynamics(d - kVelDyn * (vel - 64) / 63.0);
+    pl.setWander(0);
+    pl.setEar(ear);
+    const double f0 = a4 / 440 * tunedHz(m), slow = std::max(1.0, 261.6 / f0);
+    const int n = int(0.8 * slow * kFs), a = int(0.10 * slow * kFs), b = int(0.35 * slow * kFs), c = int(0.5 * slow * kFs);
+    std::vector<float> x(n);
+    pl.noteOn(m, vel);
+    v.render(x.data(), n);
+    if (rms(x.data() + a, b - a) < 1e-3) return false;
+    double clear = 0;
+    *early = 1200 * std::log2(estimatePitch(x.data() + a, b - a, kFs, f0 / 1.3, f0 * 1.3, &clear) / f0);
+    if (clear < 0.6 || std::fabs(*early) > 60) return false;
+    *late = 1200 * std::log2(estimatePitch(x.data() + c, n - c, kFs, f0 / 1.3, f0 * 1.3) / f0);
+    *corr = pl.earCorr();
+    return true;
+  };
+  const double lo = cal->dynLo[m], hi = std::max(lo, double(cal->dynHi[m]));
+  double last = 0, sx = 0, sy = 0, own[Calibration::kOffs] = {};
+  for (int k = 0; k < Calibration::kOffs; ++k) {
+    const double d = lo + (hi - lo) * k / (Calibration::kOffs - 1);
+    double e = 0, l = 0, c = 0, e2 = 0, l2 = 0, c2 = 0;
+    if (play(d, false, &e, &l, &c)) {
+      if (std::getenv("PJ_CALDEBUG")) std::fprintf(stderr, "  %d at %.2f early %+.0f late %+.0f\n", m, d, e, l);
+      last = l;
+      if (play(d, true, &e2, &l2, &c2) && std::fabs(c2) > 0.01) {
+        sx += c2 * c2;
+        sy += c2 * (l2 - l);
+        own[k] = (l2 - l) / c2;
+      }
+    }
+    cal->off[m][k] = float(std::clamp(last, -40.0, 40.0));
+  }
+  const double all = sx > 0 ? std::clamp(sy / sx, 0.0, 400.0) : 0.0;
+  for (int k = 0; k < Calibration::kOffs; ++k) cal->earSlope[m][k] = float(own[k] > 0 ? std::min(own[k], 400.0) : all);
+  if (std::getenv("PJ_CALDEBUG"))
+    std::fprintf(stderr, "  %d starts %+.0f %+.0f %+.0f %+.0f %+.0f c, the ear %.0f c\n", m, cal->off[m][0], cal->off[m][1], cal->off[m][2],
+                 cal->off[m][3], cal->off[m][4], all);
+}
+
 static void reedRange(const Instrument& inst, int m, double a4, double best, double press, Calibration* cal) {
   constexpr double kTol = kReedTol;
   auto limit = [best](double cv) { return std::clamp(cv, 0.75 * best, 1.35 * best); };
@@ -693,6 +748,7 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
   if (inst.reed() && !std::getenv("PJ_CALOLDREED")) {
     reedRange(inst, m, a4, bestCover, bestPress, cal);
     reedEar(inst, m, a4, bestPress, cal);
+    reedOffsets(inst, m, a4, cal);
     return;
   }
   // Softest dynamics: every step from there up to mezzo-forte must hold the

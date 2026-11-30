@@ -433,6 +433,7 @@ Direction direct(const DirInput& in) {
     if (baroque) {
       const bool ec = echo(p);
       echoes += ec;
+      if (ec) d.echoes.push_back({s, e});
       const double l = 0.5 + kDyn * (0.25 * (texture[p] - meanTex) - (ec ? 0.10 : 0.0));
       arc.push_back({s, float(l)});
       arc.push_back({std::max(s, e - bar / 2), float(l)});
@@ -1157,11 +1158,13 @@ Direction direct(const DirInput& in) {
   // (the winds' own reading ends here: the time, the mutes and the other parts are the file's)
   if (d.vibOnly) {
     d.mutes.clear();
+    d.echoes.clear();
     d.summary = outWhy + "\n  the vibrato planned for every part (only that: the rest is the file's)";
     return d;
   }
   if (self) {
     d.mutes.clear();
+    d.echoes.clear();
     int lines = 0, notes = 0, sighs = 0;
     for (int ch = 0; ch < 16; ++ch) { lines += !spoken[ch].empty(); notes += int(spoken[ch].size()); }
     for (char c : sighFrom) sighs += c;
@@ -1308,6 +1311,35 @@ Direction direct(const DirInput& in) {
                 baroque ? "detached, leaps and before strong beats more" : "legato, a breath at each phrase end", why);
   d.summary = buf;
   return d;
+}
+
+BassVoices bassVoices(std::vector<BassNote> notes) {
+  BassVoices v;
+  for (BassNote& n : notes)
+    if (n.off > 1e8) n.off = n.on + 0.2;  // (never released)
+  std::sort(notes.begin(), notes.end(), [](const BassNote& a, const BassNote& b) { return a.on != b.on ? a.on < b.on : a.key < b.key; });
+  std::vector<char> chord(notes.size(), 0);
+  size_t held = 0;
+  for (size_t i = 0; i < notes.size(); ++i) {
+    const BassNote& a = notes[i];
+    bool joined = false;
+    for (size_t j = i + 1; j < notes.size() && (notes[j].on < a.off || notes[j].on - a.on < 0.03); ++j) {
+      const BassNote& b = notes[j];
+      if (b.key == a.key) continue;
+      if (b.on - a.on < 0.03) chord[i] = chord[j] = 1;
+      else if (std::min(a.off, b.off) - b.on > std::max(0.12, 0.5 * std::min(b.off - b.on, a.off - a.on))) joined = true;
+    }
+    held += joined;
+  }
+  const double n = std::max<size_t>(notes.size(), 1);
+  v.chords = std::count(chord.begin(), chord.end(), 1) / n;
+  v.held = held / n;
+  const double force = knob("PJ_BASS_MONO", -1);
+  v.mono = force >= 0 ? force > 0 : gMode >= 0 && v.chords <= 0.02 && v.held <= 0.02;
+  char buf[160];
+  std::snprintf(buf, sizeof buf, "%s (chords %.1f %%, held together %.1f %%)", v.mono ? "one line, monophonic" : "polyphonic", 100 * v.chords, 100 * v.held);
+  v.why = buf;
+  return v;
 }
 
 }  // namespace pajupilli

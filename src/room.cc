@@ -17,6 +17,10 @@ constexpr RoomSpec kRooms[] = {
     {"dry", 0, 0, 2},
     {"booth", 40, 0.3, 1.5},      // a small, dead room (a drum booth)
     {"studio", 150, 0.5, 2},      // a small studio, damped
+    // (a small hall: the geometric middle of the studio and the hall in volume and decay; a house's reception hall,
+    // a takht's place; the microphones as near as keeps the hall's share of direct sound, the critical
+    // distance being 1.5 m here against 2.1)
+    {"smallhall", 600, 0.95, 2},
     {"hall", 2500, 1.8, 3},       // a chamber-music hall
     {"concert", 18000, 2.0, 8},   // a symphony hall: where the timpani belong (research/timpani.md 12.8b)
     {"church", 15000, 4.0, 6},    // a stone church
@@ -88,9 +92,15 @@ float Room::Gate::step(float in) {
 
 Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec_(spec), x_(x), fs_(fs) {
   const int ns = int(x.size());
-  // A shoebox 2 : 1.4 : 0.7 (length, width, height), its surface and mean free path.
-  const double v = std::max(spec.volume, 1.0), a = std::cbrt(v / (2 * 1.4 * 0.7));
-  const double len = 2 * a, wid = 1.4 * a, hei = 0.7 * a;
+  // A shoebox 2.604 : 2.134 : 1 (length, width, height), its surface and mean free path. No two sides in a small
+  // integer ratio (the owner, 2026-11-30: their reflections and modes would fall together; before, 2 : 1.4 : 0.7,
+  // the width twice the height): of the shapes with that one's surface within 1 %, the farthest from every
+  // ratio p/q up to 9 (log distance x sqrt(pq)), then the evenest first 400 modes; 0.5 % of those within 0.02 of
+  // their mean spacing of the next, 28 % before. PJ_ROOM_SHAPE=0: as before.
+  const bool shape = knob("PJ_ROOM_SHAPE", 1) > 0;
+  const double rl = shape ? 2.1340 * 1.2200 : 2, rw = shape ? 2.1340 : 1.4, rh = shape ? 1 : 0.7;
+  const double v = std::max(spec.volume, 1.0), a = std::cbrt(v / (rl * rw * rh));
+  const double len = rl * a, wid = rw * a, hei = rh * a;
   const double surface = 2 * (len * wid + len * hei + wid * hei);
   const double mfp = 4 * v / surface;
   const double rt = std::max(spec.rt60, 0.05), rtHigh = rt / 3;  // walls and air take the highs
@@ -383,6 +393,59 @@ void Room::setAxes(int s, const float* axes) {
         tp.dg[k] = tp.gain * (axes[3 * k] * tp.n[0] + axes[3 * k + 1] * tp.n[1] + axes[3 * k + 2] * tp.n[2]);
 }
 
+void Room::setSway(int s, const float* w, int np) {
+  const int ns = int(x_.size());
+  np = std::min({np, kSway, kLines});
+  if (swN_.empty()) {
+    swN_.assign(ns, 0);
+    swE_.assign(size_t(ns) * kSway * kLines, 0.0f);
+    swDir_.assign(size_t(ns) * kLines, 0.0f);
+    swLp_.assign(size_t(ns), 0.0f);
+    swA_ = float(1 - std::exp(-2 * M_PI * 1000 / fs_));
+  }
+  if (swN_[s] != np) {  // (its parts' directions: random, at right angles to each other; their shares of the field)
+    swN_[s] = np;
+    Rng seed((uint64_t(60607) << 32) | uint32_t(s));
+    double sum = 0;
+    for (int j = 0; j < np; ++j) {
+      double v[kLines], nn;
+      for (double& x : v) { x = 0; for (int q = 0; q < 4; ++q) x += 0.5 * seed.sym(); }
+      for (int i = 0; i < j; ++i) {
+        const float* e = &swE_[(size_t(s) * kSway + i) * kLines];
+        double d = 0, ee = 0;
+        for (int k = 0; k < kLines; ++k) { d += v[k] * e[k]; ee += double(e[k]) * e[k]; }
+        for (int k = 0; k < kLines; ++k) v[k] -= d / ee * e[k];
+      }
+      nn = 0;
+      for (double x : v) nn += x * x;
+      const double out = std::max(0.0, std::sin(2 * M_PI * j / np));  // (towards the audience)
+      const double share = 1 - 0.5 * out;
+      sum += share;
+      for (int k = 0; k < kLines; ++k) swE_[(size_t(s) * kSway + j) * kLines + k] = float(std::sqrt(share / nn) * v[k]);
+    }
+    for (int j = 0; j < np; ++j)
+      for (int k = 0; k < kLines; ++k) swE_[(size_t(s) * kSway + j) * kLines + k] /= float(std::sqrt(sum));
+  }
+  float* dir = &swDir_[size_t(s) * kLines];
+  for (int k = 0; k < kLines; ++k) dir[k] = 0;
+  for (int j = 0; j < np; ++j) {
+    const float* e = &swE_[(size_t(s) * kSway + j) * kLines];
+    for (int k = 0; k < kLines; ++k) dir[k] += w[j] * e[k];
+  }
+}
+
+void Room::setUpDown(int s, const float* axis, double floor, double fc) {
+  const size_t ns = x_.size();
+  if (upA_.empty()) {
+    upA_.assign(ns, 0.0f);
+    upLp_.assign(ns, 0.0f);
+    upRing_.assign(ns * kSpan, 0.0f);
+  }
+  upA_[s] = float(1 - std::exp(-2 * M_PI * fc / fs_));
+  for (Tap& tp : early_)
+    if (tp.src == s && !tp.scattered) tp.up = float(upDown(double(axis[0] * tp.n[0] + axis[1] * tp.n[1] + axis[2] * tp.n[2]), floor) - 1);
+}
+
 // Each of source s's np parts' delay and gain on each of its taps (part by part, in early_'s order).
 void Room::partPaths(int s, int np, const float* places, const float* lobes, std::vector<int>& dl,
                      std::vector<float>& gn) const {
@@ -398,7 +461,7 @@ void Room::partPaths(int s, int np, const float* places, const float* lobes, std
       if (lobes) {
         const float* L = lobes + 4 * j;
         const double c = double(tp.n[0] * L[0] + tp.n[1] * L[1] + tp.n[2] * L[2]);
-        lobe = L[3] >= 0 ? std::max(0.0, 1.0 + L[3] * c) : std::pow(std::max(0.0, 0.5 * (1 + c)), double(-L[3]));
+        lobe = L[3] >= 10 ? upDown(c, L[3] - 10.0) : L[3] >= 0 ? std::max(0.0, 1.0 + L[3] * c) : std::pow(std::max(0.0, 0.5 * (1 + c)), double(-L[3]));
       }
       gn.push_back(float(lobe * tp.gain * std::max(r, 0.5) / std::max(rp, 0.5)));
     }
@@ -628,6 +691,17 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       if (at < kBlock) ring[kRing + at] = in[i];  // (the ring's start again past its end: a run never wraps)
       any += std::fabs(in[i]);
     }
+    if (!upA_.empty() && upA_[s] > 0) {  // (its highs, for the paths that take them by their angle)
+      float* ur = &upRing_[size_t(s) * kSpan];
+      float lp = upLp_[s];
+      for (int i = 0; i < n; ++i) {
+        lp += upA_[s] * (in[i] - lp);
+        const int at = (rpos_ + i) & (kRing - 1);
+        ur[at] = in[i] - lp;
+        if (at < kBlock) ur[kRing + at] = in[i] - lp;
+      }
+      upLp_[s] = lp;
+    }
     if (dips && hasDip_[s])
       for (int k = 0; k < 3; ++k) {
         const float* d = dip_ ? dip_[3 * s + k] : nullptr;
@@ -771,7 +845,14 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       if (!heard(s)) continue;
       const float in = din_[size_t(s) * kBlock + i];
       const float* dir = &inDir_[s * kLines];
-      for (int k = 0; k < kLines; ++k) y[k] += dir[k] * in;
+      if (!swN_.empty() && swN_[s] > 0) {
+        swLp_[s] += swA_ * (in - swLp_[s]);
+        const float lo = swLp_[s], hi = in - lo;
+        const float* sd = &swDir_[size_t(s) * kLines];
+        for (int k = 0; k < kLines; ++k) y[k] += dir[k] * lo + sd[k] * hi;
+      } else {
+        for (int k = 0; k < kLines; ++k) y[k] += dir[k] * in;
+      }
       // (The directional parts' power into the reverberant field: each a third of what the
       // same sound sent all round would give.)
       if (dips && hasDip_[s])
@@ -847,6 +928,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       const Tap& tp = early_[k];
       const int at = (rpos_ - tp.delay) & (kRing - 1);
       addRun(e[tp.mic], ring, at, n, gl * tp.gain);
+      if (tp.up != 0) addRun(e[tp.mic], &upRing_[size_t(s) * kSpan], at, n, gl * tp.gain * tp.up);
       if (dip)
         for (int c = 0; c < 3; ++c) addRun(e[tp.mic], &dring_[size_t(3 * s + c) * kSpan], at, n, gl * tp.dg[c]);
     }

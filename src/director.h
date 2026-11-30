@@ -107,7 +107,8 @@ struct Direction {
   std::vector<std::pair<long, float>> level[16];      // per channel: (tick, level), linear between
   std::vector<std::pair<long, long>> phrases;         // (start, end) ticks
   std::vector<std::pair<long, double>> fermatas;      // (tick, hold factor)
-  std::vector<std::pair<long, bool>> mutes;           // (tick, on): where the mutes go on and come off
+  std::vector<std::pair<long, bool>> mutes;           // (tick, on): where the mutes go on and come off (the pianist's answer: the soft pedal)
+  std::vector<std::pair<long, long>> echoes;          // (a Baroque piece's phrases that echo the one before: start, end)
   std::string summary;                                // what it decided, to print
   // Is it jazz (whatever else the reading says: the style above is the classical one's): the
   // players choose their own ways from it (the electric bass's DI share). What it heard, to print.
@@ -141,6 +142,14 @@ bool setDirectorMode(const std::string& mode);
 // a style given also turns the director on (as -director on), unless it is off. False: no such style.
 bool setDirectorStyle(const std::string& style);
 Direction direct(const DirInput& in);
+
+// A synth bass's part read (the owner, 2026-11-29: "perhaps the director decides if the synth bass are polyphonic"): one
+// line, played as a monosynth's (its overlaps slurred), or more than one. Chords: the share of the notes struck within 30 ms of
+// another; held: those another note joins for at least 0.12 s and half of the shorter. Over 2 % of either: polyphonic. (A chord in a
+// part read as a line still gets its own voices.) PJ_BASS_MONO: 1 always a line, 0 never.
+struct BassNote { double on, off; int key; };
+struct BassVoices { bool mono = false; double chords = 0, held = 0; std::string why; };
+BassVoices bassVoices(std::vector<BassNote> notes);
 // A level curve at a tick.
 float levelAt(const std::vector<std::pair<long, float>>& curve, long tick);
 

@@ -70,8 +70,9 @@ Ensemble::Ensemble(const std::vector<Member>& members, bool verbose, const RoomS
 }
 
 Ensemble::Ensemble(const Instrument& inst, const Calibration& cal, int maxFlutes, bool verbose,
-                   const RoomSpec* room)
+                   const RoomSpec* room, int players)
     : verbose_(verbose), ji_(std::getenv("PJ_JI") ? std::atof(std::getenv("PJ_JI")) != 0 : true) {
+  seats_ = players;
   pool_ = true;  // (so many voices of one instrument, not so many players: see block())
   if (std::strcmp(inst.family, "choir") == 0) {  // (the choir: its parts' singers, src/choir.cc)
     std::fill(owner_, owner_ + 128, -1);
@@ -98,7 +99,57 @@ Ensemble::Ensemble(const Instrument& inst, const Calibration& cal, int maxFlutes
   init(std::vector<Member>(inst.oneVoice() ? 1 : std::max(1, maxFlutes), Member{&inst, &cal}), room);
 }
 
+// A drum whose highs go up and down (PJ_DRUM_UPDOWN) is heard quieter at the microphones: its loudness made up
+// again, the pattern alone changed (measured at -10 dB, one drum alone in the hall with its room mics:
+// total power; scaled with the depth; PJ_DRUM_UPDOWN_MAKE x it).
+static float upDownMake(const Instrument& in) {
+  static const double upDb = knob("PJ_DRUM_UPDOWN", -10), k = knob("PJ_DRUM_UPDOWN_MAKE", 1);
+  // (the owner, 2026-11-29: "cymbal is much too silent, perhaps +8 db": the ride PJ_RIDE_DB, the crashes, the splash and
+  // the china PJ_CRASH_DB, in a room, direct and reverberant alike; then "a little loud, perhaps 2 db too much": 6)
+  static const double rideDb = knob("PJ_RIDE_DB", 6), crashDb = knob("PJ_CRASH_DB", 6);
+  const std::string n = in.name;
+  auto has = [&](const char* w) { return n.find(w) != std::string::npos; };
+  const bool ride = has("ride-cymbal"), cymbal = has("cymbal") && !has("reverse");
+  const float louder = float(fastPow(10.0, (ride ? rideDb : cymbal ? crashDb : 0) / 20));
+  if (upDb >= 0) return louder;
+  const double db = ride ? 2.8 : cymbal ? 3.1 : has("hi-hat") ? 2.1 : has("brush-snare") ? 1.0 : has("stick-snare") ? 0.8 : 0.0;
+  return louder * float(fastPow(10.0, k * db * (-upDb / 10) / 20));
+}
+
+// The synth basses' (the owner, 2026-11-29: "doesn't need much reverb, perhaps 7 %") and the bass + lead's place in the room (the owner, 2026-11-29: "by default lead-bass could participate more in the reverb,
+// perhaps 60 % reverb and 40 % dry sound"): of the energy at the microphones the reverberant field's share,
+// PJ_LEADBASS_REVERB (0.6; below 0: as the others, where the room gets the sound without its level trim). Its
+// total loudness kept. Returns the send (x the room's sound, the direct alike), `make` the gain on both; 1 in a dry room.
+static float leadBassSend(const Instrument& in, const Room& room, double g, float* make) {
+  const double directShare = room.directShare();
+  static const double leadShare = knob("PJ_LEADBASS_REVERB", 0.6), bassShare = knob("PJ_SYNTHBASS_REVERB", 0.07);
+  *make = 1;
+  const bool lead = std::strncmp(in.name, "lead-bass+lead", 14) == 0, bass = std::strncmp(in.name, "synth-bass", 10) == 0;
+  const double share = lead ? leadShare : bass ? bassShare : -1;
+  if (share <= 0 || share >= 1 || directShare > 0.99) return 1;
+  // (What a bass's own spectrum brings of the formula's reverberant energy, measured on a line of keys 36-48,
+  // 2026-11-29, in the bass's room of the larger halls (the studio) and of the studio (the booth); to be measured again
+  // when the patches change.)
+  const bool booth = std::strcmp(room.spec().name, "booth") == 0;
+  const double c = std::strcmp(in.name, "synth-bass-1") == 0 ? (booth ? 0.091 : 0.257) : std::strcmp(in.name, "synth-bass-2") == 0 ? (booth ? 0.227 : 0.82) : 1.0;
+  const double r0 = c * (1 - directShare) / (directShare * g * g), r1 = share / (1 - share);
+  *make = float(std::sqrt((1 + r0) / (1 + r1)));
+  return float(std::sqrt(r1 / r0));
+}
+
+// The cymbals' and the hi-hat's sound sent into the room more, PJ_CYM_REVERB (0: as before; 1: their
+// trim up over the grand's made up in full). They are trimmed up to be heard (the crash +27 dB, the
+// hi-hat +20, the ride +11..16, the grand +12), and the room gets each sound without its trim: a
+// crash's reverberation stands 15 dB under the grand's, against its direct sound.
+static float cymbalSend(const Instrument& in) {
+  static const double k = knob("PJ_CYM_REVERB", 0);
+  if (k <= 0 || (!std::strstr(in.name, "cymbal") && !std::strstr(in.name, "hi-hat"))) return 1;
+  static const double grand = levelTrim(*findInstrument("grand-piano"));
+  return float(fastPow(std::max(1.0, levelTrim(in) / grand), k));
+}
+
 void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
+  std::fill(offAt_, offAt_ + 128, -1.0);
   std::fill(owner_, owner_ + 128, -1);
   std::fill(pitch_, pitch_ + 128, -1);
   f_.resize(members.size());
@@ -154,6 +205,9 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
     std::vector<double> x(n);
     const double gap = n > 16 ? 0.45 : n > 6 ? 0.8 : 1.0;  // (a string section: 24 players in 10 m)
     for (int k = 0; k < n; ++k) x[order[k]] = (k - (n - 1) / 2.0) * gap;
+    // (so many players: the voices beyond them only let their tails ring, where they sit)
+    if (seats_ > 0 && seats_ < n)
+      for (int i = 0; i < n; ++i) x[i] = i % seats_ - (seats_ - 1) / 2.0;
     // (a section seated as it sits: the brass section's rows, src/brasssect.cc)
     for (int i = 0; i < n; ++i)
       if (members[i].x < 1e8) x[i] = members[i].x;
@@ -174,6 +228,14 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
       // (an instrument whose sound differs with direction: how it stands in the room)
       for (size_t k = 0; k < roomSlots_[c].size(); ++k)
         if (const float* axes = f_[roomSlots_[c][k]].v->dipoleAxes()) rooms_[c]->setAxes(int(k), axes);
+      // (a drum lying flat: its highs up and down; PJ_DRUM_UPDOWN dB across, 0: alike all round)
+      const double upDb = knob("PJ_DRUM_UPDOWN", -10);
+      if (upDb < 0)
+        for (size_t k = 0; k < roomSlots_[c].size(); ++k)
+          if (f_[roomSlots_[c][k]].v->model().upDown()) {
+            const float up[3] = {0, 0, 1};
+            rooms_[c]->setUpDown(int(k), up, std::pow(10.0, upDb / 20), 1000);
+          }
     }
     // (a grand recorded: mono room microphones around it, PJ_ROOM_AMB (32, two AVX-512 vectors'
     // worth) at PJ_ROOM_AMB_NEAR .. PJ_ROOM_AMB_FAR m, under the main pair; 0: none)
@@ -283,6 +345,7 @@ int Ensemble::pickFree(int key, int* pitch) const {
       static const int kWindLeap = int(knob("PJ_WINDLEAP", 127));
       c = wind && f_[i].lastNote >= 0 && std::abs(f_[i].lastNote - p) <= kWindLeap && age < keepTails_ ? -1e9 + age : -age;
     }
+    if (mono_) c = f_[i].lastNote < 0 ? 1e9 + i : -f_[i].lastOff;  // (a monosynth: its own voice)
     if (c < bestCost) { bestCost = c; best = i; *pitch = p; }
   }
   return best;
@@ -446,13 +509,46 @@ int Ensemble::reach(int key) const {
 }
 
 void Ensemble::noteOn(int key, int velocity) {
+  if (trickLo_ <= 0 || key < 0 || key > 127) { keyOn(key, velocity); return; }
+  if (key >= trickLo_ - 12 && key < trickLo_) {
+    for (int i = 0; i < 2; ++i) {
+      const int t = key + (i ? 19 : 12);
+      const int v = std::clamp(int(std::lround(velocity * (i ? trickFifth_ : 1.0))), 1, 127);
+      const bool now = owner_[t] >= 0 && now_ - pressT_[t] < 0.02;  // (the chord has it already)
+      by_[t] |= uint8_t(1 << i);
+      if (!now || vel_[t] < v) keyOn(t, v);
+    }
+    return;
+  }
+  plain_[key] = true;
+  if (by_[key] && owner_[key] >= 0 && now_ - pressT_[key] < 0.02 && vel_[key] >= velocity) return;
+  keyOn(key, velocity);
+}
+
+void Ensemble::noteOff(int key) {
+  if (trickLo_ <= 0 || key < 0 || key > 127) { keyOff(key); return; }
+  if (key >= trickLo_ - 12 && key < trickLo_) {
+    for (int i = 0; i < 2; ++i) {
+      const int t = key + (i ? 19 : 12);
+      if (!(by_[t] & (1 << i))) continue;
+      by_[t] &= uint8_t(~(1 << i));
+      if (!by_[t] && !plain_[t]) keyOff(t);
+    }
+    return;
+  }
+  plain_[key] = false;
+  if (!by_[key]) keyOff(key);
+}
+
+void Ensemble::keyOn(int key, int velocity) {
   if (choir_) { choirOn(key, velocity); return; }
   if (brass_) { brassOn(key, velocity); return; }
   if (strings_) { sectOn(key, velocity); return; }
   if (!kids_.empty()) { hitOn(key, velocity); return; }
   key = reach(key);
   if (key < 0 || key > 127) return;
-  if (owner_[key] >= 0) noteOff(key);
+  if (offs_ > 0 && offAt_[key] >= 0) { offAt_[key] = -1; --offs_; }  // (struck again: let go for it)
+  if (owner_[key] >= 0) release(key);
   bool chord = false;
   for (int k = 0; k < 128; ++k)
     if (owner_[k] >= 0 && now_ - pressT_[k] < kChord) chord = true;
@@ -475,6 +571,7 @@ void Ensemble::noteOn(int key, int velocity) {
     if (std::strcmp(f_[0].v->instrument().family, "pad") == 0 || std::strcmp(f_[0].v->instrument().family, "fx") == 0)
       own = true;  // (nor the effects: a struck plate does not slide)
   }
+  if (mono_ && h > 0 && !chord) own = false;
   if (mixed_) {
     if (own && deal(key, velocity)) return;
     // A slur, or no free instrument reaches the note: the nearest instrument
@@ -496,19 +593,28 @@ void Ensemble::noteOn(int key, int velocity) {
   take(f, key, p, velocity);
 }
 
-void Ensemble::noteOff(int key) {
+void Ensemble::keyOff(int key) {
   if (choir_) { choirOff(key); return; }
   if (brass_) { brassOff(key); return; }
   if (strings_) { sectOff(key); return; }
   if (!kids_.empty()) { hitOff(std::clamp(key, lo_, hi_), true, false); return; }
   key = reach(key);
   if (key < 0 || key > 127 || owner_[key] < 0) return;
+  // (the stroke is under way; let go at its very moment, the jazz guitar's ghost stroke)
+  const Instrument& in = f_[owner_[key]].v->instrument();
+  const double hold = strokeHold(in), since = now_ - pressT_[key];
+  if (hold > 0 && since < hold && !(since < 1e-4 && std::strcmp(in.name, "jazz-guitar") == 0)) {
+    if (offAt_[key] < 0) ++offs_;
+    offAt_[key] = pressT_[key] + hold;
+    return;
+  }
   release(key);
 }
 
 // Two keys held together on one flute for longer than a slur's overlap: the
 // older note is another line; give it a flute of its own.
 void Ensemble::split() {
+  if (mono_) return;
   for (int i = 0; i < int(f_.size()); ++i) {
     Slot& s = f_[i];
     if (s.held < 2) continue;
@@ -933,6 +1039,13 @@ void Ensemble::render(float* out, int n) {
 }
 
 void Ensemble::block(float* left, float* right, int n) {
+  if (offs_ > 0)
+    for (int k = 0; k < 128; ++k)
+      if (offAt_[k] >= 0 && now_ >= offAt_[k]) {
+        offAt_[k] = -1;
+        --offs_;
+        if (owner_[k] >= 0) release(k);
+      }
   if (f_.size() > 1) split();
   // (The winds by ear, src/windear.cc: a pull moved enough asks the section to solve again.)
   const bool ear = listens();
@@ -1057,12 +1170,17 @@ void Ensemble::block(float* left, float* right, int n) {
       static const float kGrand = float(fastPow(10.0, knob("PJ_PIANO_REVERB", 1.0) / 20));
       static const float kTraverso = float(fastPow(10.0, knob("PJ_BAROQUE_FLUTE_REVERB", 6.0) / 20));
       const char* nm = f_[i].v->instrument().name;
-      const float send = std::strcmp(nm, "grand-piano") == 0 ? kGrand : std::strcmp(nm, "baroque-flute") == 0 ? kTraverso : 1.0f;
-      const float g = float(f_[i].v->instrument().gain * levelTrim(f_[i].v->instrument())) / send;
+      const float send = std::strcmp(nm, "grand-piano") == 0 ? kGrand : std::strcmp(nm, "baroque-flute") == 0 ? kTraverso : cymbalSend(f_[i].v->instrument());
+      float make = 1;
+      const int rc = reverbChannel(f_[i].v->instrument());
+      const float gTrim = float(f_[i].v->instrument().gain * levelTrim(f_[i].v->instrument()));
+      const float lead = rooms_[rc] ? leadBassSend(f_[i].v->instrument(), *rooms_[rc], gTrim, &make) : 1.0f;
+      f_[i].roomMake = make;
+      const float g = gTrim / (send * lead);
       // (Velocity's gain is the player's: the room hears it too, early and
       // late. It is at most +6 dB, velocityGainDb.)
       // (an instrument with its own late field, the organ's nave: nothing)
-      const float gs = f_[i].v->ownLate() ? 0.0f : float(f_[i].vg) / (g * k);
+      const float gs = f_[i].v->ownLate() ? 0.0f : float(f_[i].vg) * upDownMake(f_[i].v->instrument()) * make / (g * k);
       for (int j = 0; j < n; ++j) srcBuf_[size_t(i) * n + j] = buf_[i][j] * gs;
       src[i] = &srcBuf_[size_t(i) * n];
       at[i] = f_[i].room.data();
@@ -1081,7 +1199,7 @@ void Ensemble::block(float* left, float* right, int n) {
         for (int d = 0; d < 3; ++d)
           if (const float* p = f_[i].v->dipole(n, d)) {
             float* o = &dipBuf_[(size_t(3) * i + d) * n];
-            const float gd = float(f_[i].vg) / k;
+            const float gd = float(f_[i].vg) * upDownMake(f_[i].v->instrument()) / k;
             for (int j = 0; j < n; ++j) o[j] = p[j] * gd;
             dipSrc[size_t(3) * i + d] = o;
           }
@@ -1105,11 +1223,15 @@ void Ensemble::block(float* left, float* right, int n) {
         const int np = f_[i].v->parts();
         if (!np || !std::count(go.begin(), go.end(), i)) continue;
         if (rooms_[c]->partFrom(int(q) + 1) - rooms_[c]->partFrom(int(q)) != np) continue;  // (the room does not know them)
+        // (a swaying cymbal's highs into the reverberation where it sends them: PJ_CYM_SWAYREV, 0: not)
+        static const bool kSway = knob("PJ_CYM_SWAYREV", 1) > 0;
+        int nw = 0;
+        if (const float* w = kSway ? f_[i].v->model().sway(&nw) : nullptr) rooms_[c]->setSway(int(q), w, nw);
         if (const int mv = f_[i].v->partsMoved(); mv != f_[i].moved) {  // (aimed anew: the parts' new places)
           f_[i].moved = mv;
           rooms_[c]->moveParts(int(q), f_[i].v->partPlaces(), f_[i].v->partLobes());
         }
-        const float gp = float(f_[i].vg) / k;
+        const float gp = float(f_[i].vg) * upDownMake(f_[i].v->instrument()) / k;
         for (int j = 0; j < np; ++j)
           if (const float* p = f_[i].v->part(n, j)) {
             const size_t at = size_t(rooms_[c]->partFrom(int(q)) + j);
@@ -1159,7 +1281,7 @@ void Ensemble::block(float* left, float* right, int n) {
       // the instrument's directional parts: this one dropped)
       f_[i].v->side(n);
     } else if (const float* sd = f_[i].v->side(n)) {
-      const float g = float(f_[i].vg);
+      const float g = float(f_[i].vg) * (room_ ? f_[i].roomMake : 1.0f);
       const float* cg = room_ && rooms_[1] ? rooms_[1]->closeGains() : nullptr;  // (a gated tom's sides with it)
       if (cg) {
         for (int j = 0; j < n; ++j) {

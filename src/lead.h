@@ -177,6 +177,9 @@ class Lead : public Tube {
     double vel = 0.5;  // the attacking key's speed 0..1
     double vowel = 2, breath = 0.35;  // singers: the vowel (0 u, 1 o, 2 a, 3 e, 4 i), breathiness 0..1
     double detune = 1, drive = 1;     // (the knob rider's, on the clock fusion: x its detune, x its mixer)
+    double attack = 0;                // the steps' LFOs reach further (src/clockosc.h, setAttack)
+    bool shaped = false;              // the wave's knobs turned (src/clockosc.h, Shape)
+    ClockOscBank::Shape shape;
     bool gate = false;                // a key (or the hold pedal) down: the crystal's damper off
   };
   const LeadPatch& patch() const { return *patch_; }
@@ -205,6 +208,12 @@ class Lead : public Tube {
  private:
   void controlStep() override;
   float sample() override;
+  // A patch whose triangle has a twin (its sides' difference kept, 0 while there is none).
+  bool sided() const {
+    for (const ClockOscBank::Osc& o : patch_->osc)
+      if (o.twin) return true;
+    return false;
+  }
   double coreStep(double& out);  // one sample of the core: the band-limited ramp
   void autotune();
 
@@ -392,6 +401,9 @@ class Lead : public Tube {
   // Autotune: cents per C (MIDI 0, 12, ... 120), interpolated.
   double tune_[11] = {};
   // Ladder (4 stages, 2x oversampled), amplifier.
+  double yR_[4] = {}, wR_[4] = {}, y4PrevR_ = 0;  // the right's ladder (a twin: src/clockosc.h)
+  bool stereo_ = false;  // (a twin's right: its own ladder and amplifier)
+  double xR_ = 0;  // the right's drive this sample
   double y_[4] = {}, w_[4] = {}, y4Prev_ = 0, g_ = 0.1, res_ = 0.3, vt2_ = 0.0514;
   double level_ = 0;
   Rng rng_{1};
@@ -406,6 +418,9 @@ class LeadPlayer : public Performer {
   void render(float* out, int n) override;
   void setHold(bool h) override;
   void seed(unsigned s) override;
+  // The bass + lead's own knobs (research/wave_morph.md): K1 falling saw .. triangle .. rising saw, K4 triangle .. sine ..
+  // square, K5 the 62 LFOs' depth, K6 noise, K7 Ah, K8 Eh, K3 Oh.
+  bool setKnob(int k, double x) override;
   // (-play: src/knobride.h) Each of its settings' loudness made up: probed on a nominal voice at the part's keys.
   void setRide(const KnobRide& r);
   void setSettled(std::vector<SettledNote> n, double later) { settled_ = std::move(n); settledLater_ = later; }
@@ -416,6 +431,8 @@ class LeadPlayer : public Performer {
  private:
   void gate(bool on, bool retrigger);
   Lead& lead_;
+  bool shaped_ = false;
+  ClockOscBank::Shape shape_;
   KnobRide ride_;
   std::vector<SettledNote> settled_;  // (the roots and fifths' vibrato, src/riffplan.h: none or later)
   double settledLater_ = 0.4;

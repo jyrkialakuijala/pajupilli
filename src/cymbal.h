@@ -186,6 +186,7 @@ class CymbalModel : public Tube {
   const float* partPlaces() const override { return partPlace_.empty() ? Tube::partPlaces() : partPlace_.data(); }
   const float* partLobes() const override { return partLobe_.empty() ? Tube::partLobes() : partLobe_.data(); }
   const float* takePart(int n, int j) override;
+  const float* sway(int* np) const override { *np = Cymbal::kGroups; return part_.empty() ? nullptr : aimW_; }
 
  private:
   std::vector<float> partPlace_, partLobe_, partOut_;

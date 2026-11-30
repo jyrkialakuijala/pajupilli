@@ -636,6 +636,10 @@ void Bass::control() {
 }
 
 float Bass::sample(float testForce) {
+  if (thumpT_ < thumpLen_) {  // (the hand's flesh: a raised cosine)
+    testForce += float(thumpF_ * 0.5 * (1 - std::cos(2 * M_PI * thumpT_ / thumpLen_)));
+    thumpT_ += dtOut_;
+  }
   // At rest (no string sounding, the body rung out: see below) nothing is computed but the
   // hands' clocks, until a string is touched again. (A string section's players idle were its
   // bodies' modes stepped all the same: most of a symphony's time.)

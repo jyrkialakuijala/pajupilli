@@ -243,6 +243,10 @@ class Piano {
   const PianoDesign& design() const { return d_; }
   // The felt's hardness (1: as voiced; the stiffness K times this).
   void setVoicing(double hardness) { voicing_ = float(hardness); }
+  // The grand's soft pedal, 0 .. 1 (una corda; Pocket.md 1.6): the action shifted aside. From a third down the hammers fall on fresher
+  // felt, softer and deeper in its nap; from two thirds they miss the leftmost string of a note of three or two, which
+  // then only rings with the others (the action shifts right). Taken by the strokes that follow.
+  void setUnaCorda(double depth) { una_ = float(depth < 0 ? 0 : depth > 1 ? 1 : depth); }
   // One sample: the two microphones' mean (Pa), side(): half their difference;
   // or the pickup (N).
   float sample(float testForce = 0);
@@ -328,6 +332,7 @@ class Piano {
     float nap = 0, napK = 0, napPack = 0;  // the felt's nap: thickness (m), stiffness (N/m a string), packing
     float pluckK = 0, pluckLimit = 0, pluckSide = 0, pluckSoft = 0, pluckSnap = 0, pluckSnapLo = 1500, pluckSnapHi = 5000, pluckSnapTilt = 0;  // a plectrum in the hammer's place
     float eta = 0, vh = 0, force = 0;  // its place (m, from the strings' rest) and speed
+    float una = 0;        // (its stroke's soft pedal)
     bool hammerOn = false;
     bool hasDamper = true, damperDown = true;
     bool noSym = false;
@@ -363,7 +368,7 @@ class Piano {
   float kSide_ = 0, pickSide_ = 0;
   double fs_;
   float dt_;
-  float voicing_ = 1;
+  float voicing_ = 1, una_ = 0;
   std::vector<Str> str_;
   std::vector<float> wdt_, cs0_, sn0_, cs10_, sn10_;  // (each mode's turn per sample at rest)
   std::vector<float> restrikeLn_;  // (each mode: the log of what a restrike leaves of its swing)

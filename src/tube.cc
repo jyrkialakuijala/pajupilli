@@ -575,7 +575,7 @@ float Tube::finish(float y) {
   return out;
 }
 
-void Tube::spreadOn(double radius, unsigned seed) {
+void Tube::spreadOn(double radius, unsigned seed, int axis, double floor) {
   spread_ = true;
   spreadRng_.reseed(seed);
   spreadA_ = float(1 - std::exp(-2 * M_PI * 400 / fs_));
@@ -591,6 +591,18 @@ void Tube::spreadOn(double radius, unsigned seed) {
     const double nn = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     for (int k = 0; k < 3; ++k) spreadLobe_[4 * j + k] = float(d[k] / nn);
     spreadLobe_[4 * j + 3] = 0.8f;
+    if (axis > 0) {
+      double u[3] = {0.35 * std::cos(a), 0.35 * std::sin(a), 1};
+      if (axis == 2) {
+        u[1] = 1; u[2] = 0.35 * std::sin(a);
+        // (the bass drum's head stands: its rim round a circle in x and z)
+        spreadPlace_[3 * j + 1] = 0;
+        spreadPlace_[3 * j + 2] = float(radius * std::sin(a));
+      }
+      const double un = std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+      for (int k = 0; k < 3; ++k) spreadLobe_[4 * j + k] = float(u[k] / un);
+      spreadLobe_[4 * j + 3] = float(10 + floor);
+    }
     spreadW_[j] = spreadTo_[j] = 1.0f / kSpread;
   }
   spreadLobe_[4 * kSpread + 2] = 1;  // (the middle: no lobe)

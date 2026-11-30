@@ -46,8 +46,25 @@ middle by use at 0 (no slides there). All 28 recognised files are tuned now; `-m
 length does the whole tuning (`Voice`: the model run up to 3.5 % slower or faster, 8 ms between notes); the bagpipes (drones) are
 calibrated to the table as before. [M] hijaz on A against off: clarinet, oboe, flute, trumpet, trombone, tenor sax, horn
 within 1-2 c of the table (the shakuhachi's and recorder's own wander aside). Khallina's clarinet A -54 c (-3 on the
-wheel before); its guitar within 4 c of the table. Left, the models' own, in any music: the clarinet's D5 speaks 13 c flat and
-settles at -8; the oboe's Eb5 speaks 26 c sharp when loud and settles at 0.
+wheel before); its guitar within 4 c of the table. 
+**A reed's note in tune from its start** (2026-11-29; `Calibration::off`, `ReedPlayer::pitchTrim`, `PJ_REED_LENGTH` 1, 0 off; in a maqam
+only). Where the ear's trim could not be taken into the lips (the attack would not hold), the note began off
+and was pulled in over 0.2 s. Each reed note's error by itself is measured at five dynamics when it is calibrated, and what the
+ear's trim is worth; the tube's length takes it off at once, then (0.15 s, slower than a vibrato) what the ear
+still hears. The reed itself is untouched. [M] Khallina, cents, before -> now (target; guitar): clarinet D -13 -> +4 (+2;
++4), G +1 -> +2 (0; 0), C +4 -> -1 (-2; 0), Bb -6 -> -6 (-6; -4), Eb -6 -> -7 (-8; -6), A -54 -> -53 (-54); oboe Eb +22 -> -4
+(-8; -6), D +1 -> +2, G +2 -> +1.
+
+**The small hall** (the owner, 2026-11-30; `PJ_MAQAM_ROOM` 1, 0: the hall, or pop's studio): a piece tuned to a maqam
+plays in `smallhall`, 600 m3, RT60 0.95 s, the microphones 2 m away: the geometric middle of the studio and the hall.
+12.4 x 10.2 x 4.8 m, about a Cairo house's reception hall, a takht's place [judgement, not measured there]. A bazaar's
+own sound (a street, open or vaulted) is not modelled. A timpani's or an organ's room goes before it. [M] The room against the direct sound, the player in the middle: +2.7 dB, the hall
++1.6; the same at 2 m to the side: +3.0 in both.
+
+**The vibrato an ornament** (the owner's notes, 2026-11-29; `PJ_MAQAM_VIB` 1, 0 as everywhere else): in a Middle
+Eastern piece a wind, a bowed string or a choir has it at a phrase's end, on a peak, on the longest note of three seconds
+and where a slide settles; a quarter wider and 12 % slower, from a third of the note on, half as wide on a neutral
+degree; the other notes plain (a very long one a trace). [E]
 
 ## The iqa'
 

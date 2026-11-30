@@ -958,3 +958,121 @@ Not met, or met loosely:
 - **The first half second's fall** of the mid and high notes: 6–12 dB/s (FluidR3 13–30), the tail
   7–12 dB/s on the high ones (FluidR3 3–6).
 - The velocity range 15–18 dB with the strip (12.3).
+
+---
+
+## 13. The line, and the reading of the part (2026-11-29)
+
+The owner's brief: articulation and touch (hammer-ons, pull-offs, slides, dynamic contrast, space),
+phrasing (rhythmic and octave displacement, motif development), embellishments (enclosures,
+chromatic pickups, trills); and players' advice **[owner, quoted from players' forums]**: time, tone, ideas, notes in that
+order; soloists tell a story ("say it, say it again, again a little differently, then something new") in 2-, 4-, 8-bar
+statements; the notes frame the space; on a guitar legato is an action, possible only where
+the fingering allows; pick towards p, the range kept for accents; practise in the sound of the final
+amp.
+
+### 13.1 Two faults found by listening through the amp (measured)
+
+| | before | now |
+|---|---|---|
+| Up stroke against down, repeated notes, D3-E5, v45-105 | -4.7 .. -11.4 dB | 0.0 .. -2.7 |
+| Slurred second note against the first, picked (semitones and tones, v50, v90) | -2.9 .. +2.3 dB | -1.9 .. -7.1 |
+| The same note picked again instead | -3.3 .. -9.0 dB (an up stroke) | +1.8 .. -1.9 |
+
+- The up stroke was thrown at pi + 0.12 rad, almost along the top; the pickup hears the swing towards it. It is now the
+  down stroke's line reversed, 0.88 as steep. In a swung line the up strokes are the off-beats, where the accents belong.
+- The slur kept all the string sounded and added a blow. The finger now takes some (170 /s for 4 ms) and its blow's depth
+  is 0.19 (hammer) or 0.23 (pull) of the pick's: near the string's end the low modes take the depth, not the place.
+
+### 13.2 The plan
+
+`src/jazzplan.h` states the rules. Its probabilities are estimates **[E]**, not counts from recordings. A human's performance keeps its
+notes and its time (only a slide's or scoop's start comes earlier, so that it arrives on time); notes are put in and times moved only on a part 90 % on the grid.
+Choices are drawn by the phrase's first telling, so a restatement is articulated alike; from the third on anew.
+
+stella (a played bebop line, 220 a minute): 458 line notes, 101 slurs, 22 swallowed, 2 slides, 2 scoops: at that tempo a guitarist's
+means are slurs and swallowed notes. Played 1 dB from the old player's level.
+
+### 13.3 The time, and the two strokes
+
+**[owner's notes, 2026-11-29]** The rules are in `src/jazzplan.h` and `Pocket.md` 1.9. "On the grid" is now read from the notes as written: before,
+a straight-written part that the program had swung was taken for a human's, and got no time and no put-in notes.
+
+The up stroke's tone, measured on seven pitches at v80, 0.2 s a note, the amp's strip off: without it 1.3 / 1.9 / 1.6 dB under the down stroke at
+60-500 / 500-1500 / 1500-5000 Hz (a level, no tone); with it -0.1 / +0.8 / +2.8 (scatter between the pitches 0.7 / 0.8 / 2.2). At 0.1 s a note -0.3 / -0.4 / +0.6.
+What did it: the string drawn outward (a steeper line; the pickup hears more, taken back by a 29 % lighter stroke) and a place 25 % nearer
+the bridge. The sharper edge alone gives 1 dB (behind this amp's dark tone); a quicker push beats with the string's period (scatter 2.9 dB) and is not used.
+A slurred note is not an up stroke: its depth stays.
+
+### 13.4 The soloist's level (2026-11-29)
+
+By ear: in `stella.mid` (43-93 s) the guitar was "perhaps 3 dB too silent", so that the up stroke's tone could not be
+judged. Measured: the soloing guitar 7 dB under the rest of the band, its fitted loudness 6 dB under the comping piano
+(-26.6 against -20.5 LUFS). Where the plan's line (phrases of three notes or more) is not under another melody instrument
+(sounding over 35 % of the phrase: reeds, brass, pipes, voices, fiddle, vibraphone, harmonica, synth leads) it is heard
+nearer, stretches less than two bars apart joined: `PJ_JAZZ_NEAR`, 6 dB (3 tried first, then 3 more asked for; 0: as
+before, bit for bit). Guitar against the rest: -7.1 dB before, -4.1 at 3, -1.2 at 6. Comping unchanged. By ear: waiting.
+
+By ear, the up stroke's tone (13.3): "right between" tone 0 and 1; at 1 some notes lost level and brightness and
+disappeared. Note by note against tone 0 (`stella.mid` 43-93 s, guitar alone, 292 notes): on average +0.5 dB and +1.7 dB
+at 1.5-5 kHz, but two notes over 1 dB quieter and duller both (one by 2.8 and 4.0 dB). Now `PJ_JAZZ_UPTONE` 0.7 and the
+lighter hand's loss halved (`PJ_JAZZ_UPLIGHT` 0.145, was 0.29): +0.7 and +1.7 dB, no note over 1 dB quieter and duller both
+(two quieter, fourteen duller alone). By ear: waiting.
+
+Then, on request ("if the velocity data already covers the down/up velocity, don't double it"; "only change the color, and
+possibly make it even louder"): the stroke is colour only. `PJ_JAZZ_UPLIGHT` 0 (no lighter hand): repeated notes, up
+against down, +1.7 dB on average and never under 0 (15 pitch and velocity pairs). Where the velocities vary (spread 6 and
+over, all of it gone at 10) the plan no longer adds its own accents, off-beats, arc and retelling level to them, and a
+swallowed note recognised by its low velocity is not struck at 0.6 of it again (`PJ_JAZZ_DOUBLE` 1: as before). A part of
+one velocity is unchanged. By ear: waiting.
+
+The direction reversed for single lines (the user's text on clean-amp masters: the down stroke has the bite, the up stroke is
+darker, rounder, nearer the fundamental; and by ear it was the up stroke's fewer partials that made notes sink).
+`PJ_JAZZ_UPDARK` 1 (0: 13.3's brighter one, still used for chords, whose treble strings come first): the slip twice as long,
+the contact half as wide again, the depth +30 %, the angle factor 1.05, a third of it in runs at 80 ms a note. Repeated
+notes, up against down (12 pitches, velocities 60 and 100): +1.4 dB in all, +1.8 below 500 Hz, -0.9 at 500-1500, -2.2 at
+1500-5000 (scatter by pitch 0.8, 0.9, 2.1, 2.6; the least -0.6 in all). Tried: the contact's width alone does nothing; the
+place along the string and more slip scatter more. An accent off the beat (14 over the running mean, 0.16 s or more after
+the note before) takes the down stroke. `stella.mid` 43-93 s, guitar alone, against the brighter one: -0.2 dB in all, -2.1
+at 1.5-5 kHz. By ear (2026-11-30): the dark one "seems the best" of bright, dark and plain.
+
+The pick's way in a quick run (2026-11-30; notes under 0.3 s apart, four or more, judged by eights): where odd and even
+notes differ in velocity (4 or more against their neighbours, over twice its standard error; `PJ_JAZZ_WAYVEL`), the louder
+are down; else the beat is down and the rest alternate from it, whatever the string crossing (`PJ_JAZZ_WAY` 0: as before).
+A synthetic run with the louder notes on or off the beat, or all of one velocity: every picked note as it should. `stella`:
+27 of 74 runs by velocity, 12 of them off the beat down; `dontmean` 17 of 42. By ear (2026-11-30, `stella`): "probably more
+interesting".
+
+### 13.5 Not done
+
+The chords are not revoiced (drop-2, quartal): the file's notes are kept, only a low root doubled by the bass is left out. A single line does not choose the
+thumb or the fingers by its sense. The amp's bass control (`PJ_JAZZ_BASS` 3 dB at 150 Hz) is as the owner approved it, against the notes' "bass low".
+The answer to the snare is a level only, no added chord. The pick transient's own lateness was not measured.
+
+Two-bar question and answer with the other players (Microtiming.md 3); a line's articulation practised per string and fret
+(Training.md), not one depth for all; sweep economy across three strings; the floating voice's coil is estimated and not compared with a recording.
+
+### 13.6 Beyond the fingerboard (-reinstrument; 2026-11-30)
+
+A part written for another instrument, given to a guitar (`src/jazzguitar.cc`, `src/guitarinst.cc`; a guitar's own parts are
+unchanged; `PJ_BEYOND` 0: folded by octaves as before, bit for bit on seven guitars).
+- Under E2 (keys 28-39; lower folded up into them): the octave and the twelfth, thumb and finger closing within 0.4 ms, the
+  fifth pure (+1.955 cents): the missing note's 2nd and 3rd partials. Jazz guitar, keys 28-39: partials 2 and 3 within 4 dB,
+  the fundamental 55-75 dB under; as loud as E2's neighbours within 2 dB. In a chord of two or three keys, where a hand holds it.
+- Over the top fret, to C8 (`harmonicSpot()`): the open string's harmonic (n 2, 3, 4; 6, 8 and the flat 5 dearly) or a stopped
+  string's touched at 1/n (2, 3, 4), chosen also by what pick and pickup hear there, dug in where they hear little. One such
+  key over others at once. Pitch within 3 cents. First 0.25 s against the last fretted notes (-30 to -32 dB): jazz 85-103
+  -29 to -38, 104-108 -37 to -43; clean weak at 86-89 (-44 to -48 against -34); steel weak at 87-90; nylon level, but its
+  partial under the stroke's noise from 102 up (a different colour rather than a pitch). By ear (2026-11-30): the high line "great", the low
+  line the same.
+- A chord's folded note now answers to its own key's release.
+- The fifth (asked for, 2026-11-30): 60 % of the octave's amplitude, -4.4 dB, in sound (RMS of 0.6 s, keys 28-39): jazz -4.5,
+  clean -4.6, steel -4.3, nylon -4.3 (scattered, 8.8 dB), muted -4.9; overdriven and distortion guitars by the depth alone (their
+  amps even it out). The pair is as loud as E2-G2 within 1 dB.
+- The same for other instruments under their compass, the first octave down, two strokes together (`Ensemble::setTrick`):
+  vibraphone, marimba, xylophone, celesta, glockenspiel, music box, kalimba, steel drums, dulcimer. A key the chord already
+  has is not struck again. 3rd against 2nd partial: vibraphone -5.4 dB, marimba -5.2, celesta -4.1, glockenspiel -2.6, music box
+  -3.7, kalimba -4.1, xylophone -14 (its bars die fast). Two things found: a kalimba chord over ringing tines lost notes
+  (`nextInPool()`: mended); the steel drums are silent at 52-59, as before, when a file asks for them there.
+  By ear (2026-11-30): vibraphone, marimba and jazz guitar low lines "good" (the guitar's file with the fifth still at
+  its first level; 60 % then chosen for it too).

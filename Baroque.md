@@ -147,6 +147,43 @@ named in the file.
 - **The Baroque oboe and flute:** fork-fingered notes veiled and a little softer (the
   cross-fingering's colour), from the fingering tables.
 
+### The piano as a Baroque ensemble (the owner's notes, 2026-11-29)
+
+The modern piano played with the harpsichord's varied articulation and a flute's or a singer's breath: weight, small contours and silence between gestures, not swells and pedal.
+
+| Advice | Here |
+|---|---|
+| speaking detache by default, a spectrum of non-legato | built for every part (Baroque detaching of short notes); one degree, not a spectrum by voice |
+| two- and three-note slurs: lean on the first, taper and shorten the last | the sigh (a step down) is built; slurred groups in general are not |
+| dissonance leaned on, resolution released | built (`PJ_DIRECTOR_HARMONY`) |
+| strong and weak beats; upbeats light and moving on | the good and bad notes, built |
+| dances: the sarabande's second beat, the gigue's lilt | built (`PJ_DIRECTOR_DANCE`) |
+| think across the bar line: three-note upbeats and sequences drive to the cadence | not built |
+| counterpoint: the subject its own articulation, the episodes lighter | not built: no subject is found |
+| a voice ending while another enters recedes | not built |
+| terraces at the structure's joints, small inflections inside | terraces built (texture, echo); ritornellos are not found |
+| dry by default; a shallow half pedal on long basses, broken chords, the last cadence | `-pianist` in Baroque pedals only long chords; a half pedal is not built |
+
+First to try: taper of a voice where another enters, and the slur groups; both need the voices of a keyboard part told apart.
+
+### Jazz and Baroque (the owner: they "can have interesting connections")
+
+Two musics of a bass line, a shorthand of chords and players who complete them on the spot. What is built for one may serve the other:
+
+| Baroque | Jazz | What could be shared |
+|---|---|---|
+| *notes inegales* (long-short by taste and tempo) | swing | one curve: the ratio by the tempo, the director's course (`swingCourse`), straight where it runs; the inegal ratio is a fixed 0.6 today |
+| the figured bass, realised at the keyboard | chord symbols, comping | the comping rules (short chords, space for the lead, locked on hits) for a continuo player |
+| a walking bass (Bach, Corelli) | the walking bass | the bassist's least freedom, the pulse's keeper (`Pocket.md`); Baroque spread 0 |
+| the melody's rubato over a steady bass | laying back over the rhythm section | the pocket's P with B = 0: the same equation |
+| good and bad notes, DA-da | da-DAH, off-beats accented | opposite signs of one weight: `planLineWeight` with its dB turned round |
+| dances' own accents | 2 and 4; Latin claves | a table of weights by the metre's kind |
+| the sigh, dissonance and release | blue notes, tensions resolved | `PJ_DIRECTOR_HARMONY` in jazz (none there now) |
+| terraces, ritornello and episode | choruses, trading, shout | the grooves by section instead of by 8 bars |
+| ornaments, *tirate* (runs into a note) | decorative runs | the run slowing into its goal is off in the Baroque, as the figures are structure; a *tirata* is an ornament and could have it, small |
+| breaths in the line | breaths, space | the breath plan (`Pocket.md` 1.7) |
+| hemiola at the cadence | cross rhythm, 3 over 4 | one finder of threes against the metre |
+
 ## Priorities
 
 1. Dissonance and resolution (needs a light chord reading per beat).

@@ -28,6 +28,7 @@ class ReedPlayer : public Performer {
   explicit ReedPlayer(Reed& r);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
+  double pitchTrim() const override;
   void setHold(bool h) override;
   void render(float* out, int n) override;
   void seed(unsigned s) override;
@@ -78,6 +79,9 @@ class ReedPlayer : public Performer {
   double velAccent_ = 0, velDyn_ = 0, velDynTarget_ = 0;
   Vibrato vib_;  // its own vibrato (performer.h)
   double flutterPhase_ = 0, flutterRate_ = 27;
+  double playedDyn_ = 0.5;
+  double trimHeard_ = 0;  // (pitchTrim: what the ear hears beyond what is known of the note, cents)
+  int trimNote_ = -1;
   double kEarStart_ = 0, kEarRange_ = 120, kDynP_, kDynLip_, kVelDyn_, kRollLip_, kP_;
   Rng rng_{4242};
   double w1a_ = 0, w1b_ = 0, w2a_ = 0, w2b_ = 0;

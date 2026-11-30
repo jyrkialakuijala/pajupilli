@@ -67,6 +67,11 @@ class Tube {
   // violins have their resonances in the same places).
   virtual void vary(unsigned /*seat*/) {}
   virtual const float* dipoleAxes() const { return nullptr; }
+  // A drum lying flat, its whole sound one point (the brushed snare): its highs up and down (Room::setUpDown).
+  virtual bool upDown() const { return false; }
+  // A swaying instrument's highs, dealt over its parts now (a cymbal's groups, weights about 1; *np of
+  // them, round it from its right): the reverberant field takes them so too (Room::setSway); null: none.
+  virtual const float* sway(int* /*np*/) const { return nullptr; }
   // A model made of parts at their own places (a vibraphone's bars): their number, each one's
   // place (3 per part, m from the instrument's centre: x to the listener's right, y towards the
   // listener, z up), and each one's last n samples (taken once, in the output's units, without
@@ -82,7 +87,10 @@ class Tube {
   // ~3 ms as the new stroke begins. In a room every path takes its own mix: the drum sounds from
   // a place, not a point, and each stroke throws its sound a little differently.
   static constexpr int kSpread = 6;
-  void spreadOn(double radius, unsigned seed);
+  // axis: the highs' lobes out round the drum (0), or along the head's axis both ways, little across it
+  // (Room::upDown, its floor): 1 up and down (a drum lying, a cymbal), 2 ahead and back (a bass drum), each part's axis
+  // leaning out by its own place.
+  void spreadOn(double radius, unsigned seed, int axis = 0, double floor = 0.3);
   void hit();
   // Each part's lobe (4 per part: a unit direction in the instrument's frame, as its places, and
   // a strength a: a path leaving at angle theta to it is heard x (1 + a cos theta)), or null.

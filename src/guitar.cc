@@ -209,10 +209,14 @@ GuitarSpec steelGuitar() {
 //     strings (3.8-3.4 mm); mounted in the top: it moves with it (mount 0.4) and hears the body.
 //     A bridge humbucker too (PJ_JAZZ_PICKUP: 1 bridge, 2 both, 3 neck, the default).
 //   - 500 k volume (full up); the tone pot and its 22 nF are the amp's input (guitaramp.h Source).
+//   - PJ_JAZZ_VOICE=1: the carved archtop with a floating pickup: 25 in., carved spruce (no laminate's
+//     damping), the mini-humbucker hung from the fingerboard's end clear of the top (mount 0): its coils 12 mm
+//     apart and narrower, 2.6 H [E]: the highs reach further; the tone pot at 150 k (guitarinst.cc).
 GuitarSpec jazzGuitar() {
   GuitarSpec g;
   g.name = "jazz-guitar";
-  g.scale = 0.628;
+  const bool floating = knob("PJ_JAZZ_VOICE", 0) >= 1;
+  g.scale = floating ? 0.635 : 0.628;
   g.frets = 20;
   const double lossT = knob("PJ_JAZZ_LOSS", 1.0), lossHigh = knob("PJ_JAZZ_LOSSHIGH", 1.0);
   const double f[6] = {82.41, 110.0, 146.83, 196.0, 246.94, 329.63};
@@ -237,7 +241,7 @@ GuitarSpec jazzGuitar() {
   g.tiltJitter = 0.3;
   g.towardsLoss = knob("PJ_JAZZ_TOWARDS", 2.0);
   // The body: f, Q, mass under the bridge (kg), its sound, its side, its share of the along-pull.
-  const double lam = 0.8, rad = 0.5, mk = knob("PJ_JAZZ_BODYMASS", 1.0);
+  const double lam = floating ? 1.0 : 0.8, rad = floating ? 0.8 : 0.5, mk = knob("PJ_JAZZ_BODYMASS", 1.0);
   // (The masses: the research's table (2.3) x8 for the box, x100 for the neck's three modes, fitted
   // with the losses above to Rau17's open low E through the pickup: harmonics 1-5 15 dB down in 5.7,
   // 3.4, 0.5, 1.2, 1.0 s against 5.45, 4.49, 0.86, 0.87, 1.12. The table's own drained the
@@ -256,11 +260,20 @@ GuitarSpec jazzGuitar() {
     fq *= 1.11;
   }
   g.radiate = 9.6e-3;
-  g.mount = knob("PJ_JAZZ_MOUNT", 0.4);
+  g.mount = knob("PJ_JAZZ_MOUNT", floating ? 0.0 : 0.4);
   const double hv = 0.8 * 2.6 * 0.15 * knob("PJ_JAZZ_VOLTS", 1.0), hw = 5e-3;
   g.pickups = {
       {"neck", {0.169, 0.169, 0.169, 0.169, 0.169, 0.169}, {3.8e-3, 3.7e-3, 3.6e-3, 3.6e-3, 3.5e-3, 3.4e-3}, hw, 0.018, 4.4, 7.8e3, 120e-12, hv},
       {"bridge", {0.046, 0.045, 0.044, 0.043, 0.042, 0.041}, {3.0e-3, 2.9e-3, 2.8e-3, 2.8e-3, 2.7e-3, 2.6e-3}, hw, 0.018, 4.4, 7.8e3, 120e-12, hv}};
+  if (floating) {
+    GuitarSpec::Pickup& p = g.pickups[0];
+    for (double& a : p.at) a = 0.184;
+    p.width = 4e-3;
+    p.apart = 0.012;
+    p.L = 2.6;
+    p.R = 6.5e3;
+    p.C = 90e-12;
+  }
   static const int kSel[3][2] = {{1, -1}, {1, 0}, {0, -1}};
   const int pos = std::clamp(int(knob("PJ_JAZZ_PICKUP", 3)), 1, 3) - 1;
   g.select[0] = kSel[pos][0];

@@ -233,11 +233,16 @@ bool velocityAsGain(const Instrument& inst);
 // the note it gets. Live: 0, nothing early.
 double noteLead(const Instrument& inst);
 bool& noteLeadsApplied();
-// (-play) How long before its note an instrument's player plays key, its sound early too (s): a
-// double bassist anticipates the beat by the wave's length, the instrument's slow speech and
-// low-frequency bloom landing the fundamental where it is expected to ring: its lowest note 26 ms
-// (PJ_BASS_AHEAD_MS), an octave up 13, two octaves up 6.5. Unlike noteLead, nothing waits it out.
-double noteAhead(const Instrument& inst, int key);
+// (-play) How long before its note an instrument's player plays key at velocity, its sound early too
+// (s), so that it is heard on the beat: the basses (each its own equation: a double bassist 33 .. 19 ms,
+// an electric one 8 .. 0) and the pianos (not the electric grand: E1 26 ms at the softest, a half at 64, a
+// quarter at 127, halving an octave). Unlike noteLead, nothing waits it out.
+double noteAhead(const Instrument& inst, int key, int velocity);
+// (of which the finger's pull before it lets the string go (s): a plucked double bass's 15 ms)
+double notePull(const Instrument& inst);
+// A key or string let go sooner than this after its stroke (s; 0: at once): the stroke is already under way, at its own velocity,
+// and a finger cannot call it back (the owner, 2026-11-29): the release waits for it.
+double strokeHold(const Instrument& inst);
 int velocityRemap(const Instrument& inst, int velocity, int key = -1);
 const Instrument& concertFlute();
 // All names, comma-separated (for messages).

@@ -481,7 +481,7 @@ const char kUsage[] =
     "  -ensemble [LIST]    a flute choir instead of -poly: bass, alto, two flutes\n"
     "                      and a piccolo (default LIST bass,alto,flute,flute,piccolo);\n"
     "                      notes go to the instrument they suit, chords low to high\n"
-    "  -room NAME          dry, studio, hall (default), concert or church: the instruments\n"
+    "  -room NAME          dry, studio, smallhall, hall (default), concert or church: the instruments\n"
     "                      play in it and hear it in their bores; stereo out\n"
     "\n"
     "Environment: PJ_NOCAL (skip calibration), PJ_NOCALCACHE (ignore the cache),\n"
@@ -719,7 +719,7 @@ int run(int argc, char** argv) {
     }
     else if (a == "-room") {
       room = findRoom(next());
-      if (!room) { std::fprintf(stderr, "-room: dry, studio, hall, concert or church\n"); return 1; }
+      if (!room) { std::fprintf(stderr, "-room: dry, studio, smallhall, hall, concert or church\n"); return 1; }
       roomGiven = true;
     }
     else if (a == "-fuzz") { const double fs = std::atof(next()); return fuzz(fs, unsigned(std::atoi(next()))); }
@@ -763,7 +763,7 @@ int run(int argc, char** argv) {
     else if (a == "-brassvoice") return brassVoiceDemo(next());  // (the brass section's voicer alone: src/brasssect.h)
     else if (a == "-roomimp") {
       const RoomSpec* rs = findRoom(next());
-      if (!rs) { std::fprintf(stderr, "-roomimp: dry, studio, hall, concert or church\n"); return 1; }
+      if (!rs) { std::fprintf(stderr, "-roomimp: dry, studio, smallhall, hall, concert or church\n"); return 1; }
       return roomImpulse(*rs);
     }
     else if (a == "-piano_close") setenv("PJ_PIANO_CLOSE_DB", next(), 1);

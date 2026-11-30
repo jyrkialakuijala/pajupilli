@@ -503,7 +503,16 @@ CymbalModel::CymbalModel(const Instrument& inst)
     const double b = a + 0.3 * rnd();
     double d[3] = {std::cos(b), std::sin(b), 0.35};
     const double nn = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    partLobe_.insert(partLobe_.end(), {float(d[0] / nn), float(d[1] / nn), float(d[2] / nn), 1.0f});
+    // (the owner, 2026-11-29: a drum set sends its highs up and down into the space: each group's
+    // along the plate's axis both ways, leaning out by its bearing; PJ_DRUM_UPDOWN, dB in the
+    // plate's plane against along its axis, -10; 0: out round the cymbal, as before)
+    const double upDb = knob("PJ_DRUM_UPDOWN", -10);
+    if (upDb < 0) {
+      const double un = std::sqrt(1 + 0.35 * 0.35);
+      partLobe_.insert(partLobe_.end(), {float(0.35 * std::cos(b) / un), float(0.35 * std::sin(b) / un), float(1 / un), float(10 + std::pow(10.0, upDb / 20))});
+    } else {
+      partLobe_.insert(partLobe_.end(), {float(d[0] / nn), float(d[1] / nn), float(d[2] / nn), 1.0f});
+    }
   }
   partPlace_.insert(partPlace_.end(), {0.0f, 0.0f, 0.0f});
   partLobe_.insert(partLobe_.end(), {0.0f, 0.0f, 1.0f, 0.0f});

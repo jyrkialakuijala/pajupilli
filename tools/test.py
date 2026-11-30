@@ -635,7 +635,7 @@ def leads():
              'lead-voice': 6, 'synth-voice': 6, 'pad-new-age': 8, 'pad-warm': 7, 'pad-choir': 8, 'pad-sweep': 8,
              'pad-halo': 5, 'pad-polysynth': 5}
     insts = ['lead-saw', 'lead-square', 'lead-calliope', 'lead-chiff', 'lead-charang', 'lead-voice',
-             'lead-fifths', 'lead-bass+lead', 'synth-bass-1', 'synth-bass-2', 'synth-strings-1',
+             'lead-fifths', 'lead-bass+lead', 'lead-bass+lead-nolfo', 'synth-bass-1', 'synth-bass-2', 'synth-strings-1',
              'synth-strings-2', 'synth-voice', 'synth-brass-1', 'synth-brass-2', 'melodic-tom', 'synth-drum',
              'pad-new-age', 'pad-warm', 'pad-polysynth', 'pad-choir', 'pad-bowed', 'pad-metallic', 'pad-halo',
              'pad-sweep', 'fx-crystal']
@@ -1748,6 +1748,86 @@ def jazz_guitar():
     f1 = pk(196.0)
     c10 = 1200 * math.log2(pk(10 * f1) / (10 * f1))
     check(f'{inst}: the wound G (partial 10 within 2 c of 10 f1)', abs(c10) <= 2, f'{c10:+.1f} c')
+    # The strokes of a line: repeated notes picked down and up in turn (the up strokes within 3.5 dB of
+    # the down: they were 5-11 under); a note hammered or pulled 1-9 dB under one picked (it was over).
+    ud, ok = [], True
+    for n in (50, 62, 76):
+        p = run(['-inst', inst, '-room', 'dry', '-seq', ' '.join(f'on {n} 75 wait 0.2 off {n}' for _ in range(12)) + ' wait 0.4', '-o', wav],
+                env={'PJ_JAZZ_DEBUG': '1', 'PJ_JAZZ_STRIP': '0'})
+        fs, x = wavfile.read(wav)
+        x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+        lines = [l for l in (p.stderr + p.stdout).split('\n') if 'note ' in l and ' down v' in l or ' up v' in l]
+        lv = {'up': [], 'down': []}
+        for i, l in enumerate(lines):
+            lv['up' if ' up v' in l else 'down'].append(10 * math.log10((x[int((0.2 * i + 0.03) * fs):int((0.2 * i + 0.15) * fs)] ** 2).mean() + 1e-30))
+        d = np.mean(lv['up']) - np.mean(lv['down']) if lv['up'] and lv['down'] else -99
+        ok = ok and abs(d) <= 3.5
+        ud.append(f'{d:+.1f}')
+    check(f'{inst}: up strokes as loud as down', ok, ' '.join(ud) + ' dB (D3 D4 E5)')
+    # The plan's time (src/jazzplan.h): a straight-written swung trio, the guitar on the grid: comping behind, then four
+    # to the bar with the ride, then a line.
+    ev, T = [], 480
+    def put(ch, b, l, k, v):
+        ev.append((round(b * T), 1, bytes([0x90 | ch, k, v])))
+        ev.append((round((b + l) * T), 0, bytes([0x80 | ch, k, 0])))
+    for bar in range(24):
+        B, r = 4 * bar, (38, 43, 36, 45)[bar % 4]
+        for q in range(4):
+            put(1, B + q, 0.9, r + (0, 4, 7, 9)[q], 88)
+            put(9, B + q, 0.1, 51, 85)
+            if q % 2:
+                put(9, B + q + 0.5, 0.1, 51, 66)
+                put(9, B + q, 0.1, 44, 70)
+        if bar < 8:
+            for k in (53, 59, 64):
+                put(3, B, 0.9, k, 80)
+                put(3, B + 2.5, 0.5, k, 80)
+        elif bar < 16:
+            for q in range(4):
+                for k in (53, 59, 64):
+                    put(3, B + q, 0.4, k, 75)
+        else:
+            for e in range(7):
+                put(3, B + 0.5 * e, 0.48, (69, 72, 74, 76, 77, 76, 74)[e], 88)
+    for b in (0, 64):
+        put(2, b, 1, 60, 30)
+    def vlq(n):
+        o = [n & 127]
+        while n > 127:
+            n >>= 7
+            o.insert(0, 128 | n & 127)
+        return bytes(o)
+    trk, last = bytes([0, 0xff, 0x51, 3]) + (60000000 // 140).to_bytes(3, 'big') + bytes([0, 0xc1, 32, 0, 0xc2, 0, 0, 0xc3, 26]), 0
+    for t, _, m in sorted(ev, key=lambda e: (e[0], e[1])):
+        trk, last = trk + vlq(t - last) + m, t
+    trk += bytes([0, 0xff, 0x2f, 0])
+    mid = os.path.join(ROOT, 'tools', '.jazz.mid')
+    with open(mid, 'wb') as f:
+        f.write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, T) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
+    p = run(['-play', mid, '-o', wav], env={'PJ_JAZZ_PLANDEBUG': '1'})
+    os.remove(mid)
+    os.remove(wav)
+    tm = re.findall(r'time +[0-9.]+ beat +([0-9.]+) +\d+ +([-+][0-9.]+) ms', p.stderr + p.stdout)
+    comp = [float(d) for b, d in tm if float(b) < 32]
+    four = [float(d) for b, d in tm if 36 <= float(b) < 64]
+    check(f'{inst}: straight-written and swung, the part is on the grid; comping behind, four to the bar with the ride',
+          'on the grid' in p.stderr + p.stdout and len(comp) > 20 and len(four) > 40 and 5 < np.mean(comp) < 30 and -10 < np.mean(four) < 3,
+          f'comping {np.mean(comp) if comp else 0:+.1f} ms, four to the bar {np.mean(four) if four else 0:+.1f} ms')
+    sl, ok = [], True
+    for a, b in ((55, 57), (63, 62), (69, 71)):
+        p = run(['-inst', inst, '-room', 'dry', '-seq', ' '.join(f'on {a} 70 wait 0.2 off {a} on {b} 70 wait 0.2 off {b} wait 0.8' for _ in range(10)), '-o', wav],
+                env={'PJ_JAZZ_DEBUG': '1'})
+        fs, x = wavfile.read(wav)
+        x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+        lines = [l for l in (p.stderr + p.stdout).split('\n') if 'note ' in l][1::2]
+        lv = {True: [], False: []}
+        for i, l in enumerate(lines):
+            lv['hammer' in l or 'pull' in l].append(10 * math.log10((x[int((1.2 * i + 0.23) * fs):int((1.2 * i + 0.35) * fs)] ** 2).mean() + 1e-30))
+        d = np.mean(lv[True]) - np.mean(lv[False]) if lv[True] and lv[False] else 99
+        ok = ok and -9 <= d <= -1
+        sl.append(f'{d:+.1f}')
+    os.remove(wav)
+    check(f'{inst}: a slurred note under a picked one', ok, ' '.join(sl) + ' dB')
     # The touch speaks: G3, D4, A4 at velocity 30, 60, 90, 120: the centroid and the 2-5 kHz share of
     # the first 50 ms rise with each step, the share by 15 dB or more over the range, the centroid
     # by 10 % or more (FluidR3's two layers: 600-800 Hz soft, 1.3-1.6 kHz loud; this archtop is
@@ -3292,7 +3372,12 @@ def hand_drums():
         rng.append(lafmax(hi, fs) - lafmax(lo, fs))
     check('hand drums: velocity 16 .. 127 on the GM curve (~30 dB)', all(22 < r < 40 for r in rng),
           ' '.join(f'{r:.1f}' for r in rng) + ' dB (conga, bongo, timbale)')
-    for inst, seed in (('conga', '1'), ('bongo', '2'), ('timbale', '3')):
+    f, sp = spectrum(*render('darbuka', 61))
+    dum = f[np.argmax(sp)]
+    f, sp = spectrum(*render('darbuka', 60))
+    tek = f[np.argmax(sp)]
+    check('darbuka: the dum on the neck, the tek over the (0,1)', 95 < dum < 140 and 500 < tek < 900, f'{dum:.0f} and {tek:.0f} Hz')
+    for inst, seed in (('conga', '1'), ('bongo', '2'), ('timbale', '3'), ('darbuka', '4')):
         r = run(['-inst', inst, '-fuzz', '10', seed])
         check(f'fuzz 10 s ({inst})', r.returncode == 0, r.stdout.strip())
     ns = max(cpu_time(['-inst', inst, '-fuzz', '10', '1'], env={'PJ_NOCAL': '1'}) for inst in ('conga', 'bongo', 'timbale')) / (10 * 48000) * 1e9

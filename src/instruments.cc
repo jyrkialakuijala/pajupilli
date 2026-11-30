@@ -201,14 +201,74 @@ double noteLead(const Instrument& inst) {
   return std::strcmp(inst.name, "maracas") == 0 ? kMaracas : 0.0;
 }
 
-double noteAhead(const Instrument& inst, int key) {
-  // (the double bass, plucked or bowed: its speech slow, its fundamental's bloom after the
-  // attack, the longer the lower; the bassist plays ahead by the wave's length: the lowest note
-  // PJ_BASS_AHEAD_MS (26) early, an octave up half that, two octaves up a quarter (the author,
-  // 2026-11-28: a flat 15 ms "much better" than none; then by the wave, E1 30 ms, then 26)
-  static const double kBass = knob("PJ_BASS_AHEAD_MS", 26) / 1000;
-  if (std::strcmp(inst.name, "double-bass") == 0 || std::strcmp(inst.name, "contrabass") == 0)
-    return kBass * std::exp2(-std::max(0, key - inst.lo) / 12.0);
+double notePull(const Instrument& inst) {
+  static const double kPull = knob("PJ_BASS_PULL_MS", 15) * knob("PJ_BASS_AHEAD", 1) / 1000;
+  return std::strcmp(inst.name, "double-bass") == 0 ? kPull : 0.0;
+}
+
+double strokeHold(const Instrument& inst) {
+  // (A piano's key is at its bed as the hammer strikes, and has to rise half its dip, some 5 mm, before the damper is down again:
+  // 25 ms by the quickest finger. A plucked string is first drawn aside and let go: the double bass's pull is 15 ms, then the stopping
+  // finger lifts. A plectrum, a jack's quill, a tine's hammer, a mallet: ~15-20 ms. The pizzicato section's players pluck up to ~40 ms
+  // apart. PJ_STROKE_HOLD scales it (1; 0: none).)
+  static const double kOn = knob("PJ_STROKE_HOLD", 1);
+  struct Hold { const char* name; double ms; };
+  static const Hold kHolds[] = {
+      {"grand-piano", 25}, {"bright-piano", 25}, {"upright-piano", 25}, {"honky-tonk", 25}, {"electric-grand", 25},
+      {"electric-piano-1", 20}, {"electric-piano-2", 20}, {"harpsichord", 20}, {"clavi", 20}, {"celesta", 20}, {"glockenspiel", 20},
+      {"vibraphone", 30}, {"marimba", 20}, {"dulcimer", 20}, {"double-bass", 35}, {"pizzicato-strings", 60},
+      {"nylon-guitar", 20}, {"steel-guitar", 20}, {"jazz-guitar", 25}, {"clean-guitar", 20}, {"muted-guitar", 20}, {"overdriven-guitar", 20},
+      {"distortion-guitar", 20}, {"guitar-harmonics", 20}, {"electric-bass", 25}, {"pick-bass", 20}, {"fretless-bass", 25},
+      {"slap-bass-1", 20}, {"slap-bass-2", 20}, {"sitar", 20}, {"banjo", 20}, {"shamisen", 20}, {"koto", 20}, {"kalimba", 15},
+      {"timpani", 20}, {"steel-drums", 20}, {"taiko", 20}, {"melodic-tom", 20}, {"synth-drum", 20}};
+  for (const Hold& h : kHolds)
+    if (std::strcmp(inst.name, h.name) == 0) return kOn * h.ms / 1000;
+  return 0;
+}
+
+double noteAhead(const Instrument& inst, int key, int velocity) {
+  // (the basses (the author, 2026-11-28: the double bass ahead, "much better"; 2026-11-29: each by
+  // its own equation, with the velocity): measured as the piano's below (research/gm_compare/work/
+  // pianoahead: perb.py, fitb.py; E1 .. G3, velocities 32-127; how late a note is heard and how late
+  // in the bands it shares with a chord over it, their mean), ms:
+  //     max(0, D + A r^-p 2^(-v / V)),  r = f / f(E1)
+  // The double bass's D is its finger's pull, 15 ms on every key and at every velocity before the
+  // string is let go (PJ_BASS_PULL_MS); the error 24.7 ms rms with none, 12.7 by the wave's length
+  // as before, 3.1 with this. Bowed: the tone's growth alone, under 30 ms (PJ_BASS_BOW_MAX; soft
+  // strokes swell for longer, but the bows beside it do not play ahead). The electric ones speak at
+  // once, the same by the amplifier and the DI; the slap basses' snap lands before the beat's
+  // loudness, hardly ahead. PJ_BASS_AHEAD scales all (1; 0: none).)
+  struct BassAhead { const char* name; double D, A, p, V; };
+  static const BassAhead kBasses[] = {
+      {"double-bass", knob("PJ_BASS_PULL_MS", 15), 27.5, 0.25, 54}, {"contrabass", 0, 92, 0.11, 39},
+      {"electric-bass", -3.6, 14.2, 0, 40},  {"pick-bass", -3.2, 25.3, 0.17, 48},
+      {"fretless-bass", -4.5, 16.7, 0, 77},  {"slap-bass-1", -5.6, 7.6, 0.66, 116},
+      {"slap-bass-2", -4.6, 5.3, 0.39, 200}};
+  static const double kBass = knob("PJ_BASS_AHEAD", 1), kBow = knob("PJ_BASS_BOW_MAX", 30);
+  for (const BassAhead& b : kBasses)
+    if (std::strcmp(inst.name, b.name) == 0) {
+      double ms = b.D + b.A * std::exp2(-b.p * (key - 28) / 12.0 - std::clamp(velocity, 1, 127) / b.V);
+      if (std::strcmp(b.name, "contrabass") == 0) ms = std::min(ms, kBow);
+      return kBass * std::max(0.0, ms) / 1000;
+    }
+  // (the pianist's (the author, 2026-11-29): the bassist's rule by the key and, as a hard blow's
+  // overtones ring and are heard sooner, shorter by the velocity: a half at 64, a quarter at 127:
+  //     A sqrt((1 + c^2) / (r^2 + c^2)) 2^(-v / 64),  r = f / f(E1),
+  // A = PJ_PIANO_AHEAD_MS (26), E1's at the softest, c = PJ_PIANO_AHEAD_LOW (0.6): up the keyboard
+  // halved an octave, under E1 growing less (those notes are heard by their overtones, not their
+  // fundamental; 0: by the wave). Against our grand's own sound through an ear's filter bank
+  // (research/gm_compare/work/pianoahead): how late a note is heard (to a fixed loudness, for the
+  // keys up to C6, velocities 32-127), and how late in the bands a low note shares with the chord
+  // over it: their mean 7.4 ms rms with none, 1.3 with this (9.9 without the velocity).
+  // PJ_PIANO_AHEAD_VEL (64): the velocity that halves it (0: none).)
+  static const double kPiano = knob("PJ_PIANO_AHEAD_MS", 26) / 1000, kLow = knob("PJ_PIANO_AHEAD_LOW", 0.6),
+                      kVel = knob("PJ_PIANO_AHEAD_VEL", 64);
+  for (const char* n : {"grand-piano", "bright-piano", "upright-piano", "honky-tonk"})
+    if (std::strcmp(inst.name, n) == 0) {
+      const double r = std::exp2((key - 28) / 12.0);
+      return kPiano * std::sqrt((1 + kLow * kLow) / (r * r + kLow * kLow)) *
+             (kVel > 0 ? std::exp2(-std::clamp(velocity, 1, 127) / kVel) : 1.0);
+    }
   return 0;
 }
 

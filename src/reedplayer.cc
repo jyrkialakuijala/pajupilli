@@ -70,6 +70,19 @@ void ReedPlayer::seed(unsigned s) {
   flutterPhase_ = M_PI * (1 + urand());
 }
 
+double ReedPlayer::pitchTrim() const {
+  static const double kOn = knob("PJ_REED_LENGTH", 1);
+  if (note_ < 0 || bag_ || kOn <= 0) return 0;
+  const double lo = dynLo[note_], hi = std::max(lo, dynHi[note_]);
+  const double u = hi > lo ? std::clamp((playedDyn_ - lo) / (hi - lo), 0.0, 1.0) * (Calibration::kOffs - 1) : 0;
+  const int k = std::min(int(u), Calibration::kOffs - 2);
+  const double e = startOff[note_][k] + (u - k) * (startOff[note_][k + 1] - startOff[note_][k]);
+  const double s = earSlope[note_][k] + (u - k) * (earSlope[note_][k + 1] - earSlope[note_][k]);
+  // (from what is known of the note to what is heard of it, slower than a vibrato: 0.15 s)
+  const double known = e + (ear_ ? earCorr_ * s : 0);
+  return kOn * std::clamp((ear_ ? earCents_ : 0) - (known + trimHeard_), -45.0, 45.0);
+}
+
 void ReedPlayer::setHold(bool h) {
   hold_ = h;
   if (!h && stackTop_ == 0) blowing_ = false;
@@ -339,6 +352,7 @@ void ReedPlayer::render(float* out, int n) {
     if (note_ >= 0) {
       const double dyn = bag_ ? std::clamp(0.5, dynLo[note_], std::max(dynLo[note_], dynHi[note_]))
                               : std::clamp(dyn_ + breathCtl_ + velDyn_, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));
+      playedDyn_ = dyn;
       const double lo = noteFrequency(inst_.lo), hi = noteFrequency(inst_.hi);
       const double fw = glideFrequency() * std::exp2(-inst_.transpose / 12.0);
       const double u = std::clamp(std::log(fw / lo) / std::log(hi / lo), 0.0, 1.0);
@@ -427,6 +441,17 @@ void ReedPlayer::render(float* out, int n) {
     }
     // (An error over 120 cents is another regime, not a matter for the lips:
     // chasing the attack's flat start pushed the duduk's A4 into G4.)
+    if (note_ >= 0 && (trimNote_ != note_ || earClock_ < 0.06)) {
+      trimNote_ = note_;
+      trimHeard_ = 0;
+    } else if (ear_ && note_ >= 0 && std::fabs(heard_) < 35) {
+      const double lo = dynLo[note_], hi = std::max(lo, dynHi[note_]);
+      const double u = hi > lo ? std::clamp((playedDyn_ - lo) / (hi - lo), 0.0, 1.0) * (Calibration::kOffs - 1) : 0;
+      const int k = std::min(int(u), Calibration::kOffs - 2);
+      const double known = startOff[note_][k] + (u - k) * (startOff[note_][k + 1] - startOff[note_][k]) +
+                           earCorr_ * (earSlope[note_][k] + (u - k) * (earSlope[note_][k + 1] - earSlope[note_][k]));
+      trimHeard_ += (1 - std::exp(-bdt / 0.15)) * (heard_ + earCents_ - known - trimHeard_);
+    }
     if (ear_ && note_ >= 0 && earClock_ > kEarStart_) listen(out + i, m, earCorr_, earCents_, earClock_, 150, 0.05, 0, kEarRange_);
   }
 }

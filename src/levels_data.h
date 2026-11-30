@@ -42,6 +42,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"lead-voice", -1.1f},
     {"lead-fifths", -0.8f},
     {"lead-bass+lead", 7.2f},  // (-2.3 before 2026-11-29: the new patch within 1 dB of the old in the room)
+    {"lead-bass+lead-nolfo", 7.2f},  // (as lead-bass+lead)
     {"lead-fusion", 4.5f},  // (measured -32.7 LUFS at three notes, lead-saw -28.2)
     {"lead-fusion-hot", 0.0f},  // (as loud as lead-fusion at three notes)
     {"synth-bass-1", 0.8f},

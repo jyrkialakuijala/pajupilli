@@ -494,6 +494,10 @@ void Ensemble::sectAssign() {
 void Ensemble::sectOn(int key, int velocity) {
   key = std::clamp(key, lo_, hi_);
   sectLate_.erase(std::remove_if(sectLate_.begin(), sectLate_.end(), [key](const LateKey& k) { return k.key == key; }), sectLate_.end());  // (played again: the finger's, not the pedal's)
+  if (pizzOnly_) {
+    pizzOn_[key] = sectClock_;
+    pizzOff_.erase(std::remove_if(pizzOff_.begin(), pizzOff_.end(), [key](const auto& p) { return p.first == key; }), pizzOff_.end());
+  }
   if (share_) {
     client_->held[key] = std::clamp(velocity, 1, 127);
     shareAssign();
@@ -516,6 +520,10 @@ void Ensemble::sectOff(int key) {
     }
     return;
   }
+  if (pizzOnly_) {  // (every player's pluck is under way: strokeHold)
+    static const double kHold = strokeHold(*findInstrument("pizzicato-strings"));
+    if (sectClock_ - pizzOn_[key] < kHold) { pizzOff_.push_back({key, pizzOn_[key] + kHold}); return; }
+  }
   sectLetGo(key);
 }
 
@@ -529,6 +537,12 @@ void Ensemble::sectPedal(int cc) {
 // The keys the pedal holds, n samples on: those whose time at this depth is over are let go.
 void Ensemble::sectPedalStep(int n) {
   sectClock_ += n / 48000.0;
+  for (size_t i = 0; i < pizzOff_.size();)
+    if (sectClock_ >= pizzOff_[i].second) {
+      const int key = pizzOff_[i].first;
+      pizzOff_.erase(pizzOff_.begin() + i);
+      sectLetGo(key);
+    } else ++i;
   if (sectLate_.empty()) return;
   const double keep = sectDepth_ < 0.1 ? 0.0 : sectDepth_ >= 0.9 ? 1e30 : 0.15 * std::exp(4.6 * sectDepth_);
   std::vector<int> go;

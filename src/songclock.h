@@ -2,6 +2,8 @@
 // circles): set by the MIDI file player as it renders; not valid live.
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace pajupilli {
@@ -35,6 +37,47 @@ struct SongClock {
   enum TapKind { kTapThin, kTapHush, kTapAnswer };
   struct TapCue { double b0, b1; int kind; };
   std::vector<TapCue> tapCues;
+  // The brushes' swirl: from this beat on, the beats a turn takes (1 a quarter note, 2 a half, 0.5 a swung eighth, 4 a bar), by 8 bars;
+  // the file player's reading of the tempo, the texture and the bass's feel (src/rideplan.h planSwirl). Empty: by the tempo alone.
+  std::vector<std::pair<double, double>> swirlTurns;
+  double beatsPerBar = 4;
+  // How much happens in the melody (piano, guitar, leads: what begins from middle C up), by the beat, 0 .. 1 (src/drumkit.h melodyActivity): the
+  // swirl's decorations are kept for where it is little. Empty: not known.
+  std::vector<float> melody;
+  // The swirl's lag by the beat (planSwirlLag, src/rideplan.h): how late its pull lands (s), how deep it trails before (0 .. 1). Empty: 0.4 deep.
+  std::vector<float> swirlLate, swirlDeep;
+  // What drives the swirl's wheel: the strokes that keep the time, in order: when (s), which beat it is, how much it weighs.
+  struct Pulse { double t, beat; float w; };
+  std::vector<Pulse> pulses;
+  // By the beat: whether the drummer's right hand keeps the time on the ride or the hi-hat (none left for the snare), and how late the
+  // band's beat is against the file's clock (s).
+  std::vector<char> handKept;
+  std::vector<float> bandLate;
+  // Where the ride repeats its figure r---r-r- (src/rideplan.h planRidePatterns), in the file's beats, in order: from b0 to b1, `len` beats long from `phase`,
+  // its strokes at 0, half of it, and `skip` (of it). The swirl goes with it.
+  struct Figure { double b0, b1, len, phase, skip; };
+  std::vector<Figure> figures;
+  // A jazz piece (its slow ones: the brushes' backbeat, src/snareinst.cc), and the file's own strokes on the snare, in the band's beats, in order.
+  bool jazz = false;
+  std::vector<double> snareStrokes;
+  bool snareIn(double b0, double b1) const {
+    auto it = std::lower_bound(snareStrokes.begin(), snareStrokes.end(), b0);
+    return it != snareStrokes.end() && *it < b1;
+  }
+  bool handNow() const {
+    if (!valid || handKept.empty()) return false;
+    return handKept[std::clamp<long>(long(std::floor(beat)), 0, long(handKept.size()) - 1)];
+  }
+  double lateNow() const {
+    if (!valid || bandLate.empty()) return 0;
+    const double q = std::clamp(beat, 0.0, double(bandLate.size()) - 1.001);
+    const size_t k = std::min(bandLate.size() - 1, size_t(q)), k1 = std::min(k + 1, bandLate.size() - 1);
+    return bandLate[k] + (q - k) * (bandLate[k1] - bandLate[k]);
+  }
+  double melodyNow() const {
+    if (!valid || melody.empty()) return 0;
+    return melody[std::clamp<long>(long(std::floor(beat)), 0, long(melody.size()) - 1)];
+  }
   SongClock() { for (double& t : lastOn) t = -1e9; }
   static SongClock& get() {
     static SongClock c;

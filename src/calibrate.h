@@ -23,6 +23,11 @@ struct Calibration {
   float cents[128];     // remaining error after calibration (mezzo-forte)
   int fingering[128];   // which fingering (0 standard, 1 the alternate: brass)
   bool ok[128];
+  // A reed's note as it starts, before the ear: its error (cents) at kOffs dynamics from dynLo to
+  // dynHi, and what the ear's trim of the lips (log) then moves it (Performer::pitchTrim).
+  static constexpr int kOffs = 5;
+  float off[128][kOffs] = {};
+  float earSlope[128][kOffs] = {};
   Calibration() {
     for (int i = 0; i < 128; ++i) {
       cover[i] = coverLo[i] = coverHi[i] = press[i] = jet[i] = 1;

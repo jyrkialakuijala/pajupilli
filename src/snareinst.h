@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <vector>
 
+#include "songclock.h"
 #include "rng.h"
 #include "performer.h"
 #include "snare.h"
@@ -36,6 +37,7 @@ class SnareModel : public Tube {
     return dipOut_[k].data();
   }
   const float* dipoleAxes() const override { return aim_ ? kAxes : nullptr; }
+  bool upDown() const override { return true; }
   void resetAir() override;
 
  private:
@@ -65,11 +67,13 @@ class SnareModel : public Tube {
 // whenever brush strokes are played there is one whoosh under them that
 // never stops.
 //   - The left hand goes round in smooth circles that never stop, a turn
-//     every two beats (one a beat when slow, one a bar when very fast). It
-//     takes its tempo from the song (a MIDI file's own beat; alone, the
-//     pulse heard in the strokes) and keeps it: it does not jump to double
-//     or half. Each turn has its pull, where the hand speeds up and bears
-//     down, on the second and fourth beat.
+//     a quarter note at medium tempos, a half note at fast ones, a swung
+//     eighth at slow and sparse ones, a bar at very fast ones (rideplan.h
+//     swirlTurn; alone, by the pulse heard in the strokes). Each turn has its
+//     pull, where the hand speeds up and bears down, on the beat; on the
+//     second and fourth the stronger, or only there (a turn of two).
+//   - Where the ride repeats r---r-r- the swirl goes with it: by the tempo a
+//     circle a figure, a figure of eight or an oval over two, or short strokes.
 //   - The right hand's stroke is drawn on across the head and lifts, on top
 //     of that.
 //   - No two rounds are alike: each turn has its own place on the head
@@ -78,7 +82,8 @@ class SnareModel : public Tube {
 //     one turn is a flat sweep across and back.
 //   - With no strokes for a while (or the swirl held): the right hand
 //     circles too, on its own side, the other way round and half a turn
-//     behind.
+//     behind; not where it keeps the time on the ride or the hi-hat (then the left
+//     hand alone, steadier and bearing down more).
 //   - Once begun it does not stop for bars without a stroke: only for a
 //     general pause (the whole band silent) or the song's end, and it begins
 //     again with the next brush stroke. (Alone, with no song to go by: after
@@ -113,13 +118,20 @@ class SnarePlayer : public Performer {
   bool swirl_ = false;
   double load_ = 0, bpm_ = 120, beat_ = 0, phase_ = 0;
   bool loop_ = true;
-  double sinceTap_ = 100, gap_ = 0.5, ownLoad_ = 0.4, gaps_[4] = {};
+  double sinceTap_ = 100, gap_ = 0.5, ownLoad_ = 0.4, weight_ = 0, gaps_[4] = {};
   int nGaps_ = 0;
   bool sweeps_ = true;
   static constexpr int kWarp = 256;
   double pull_ = 0.8, pullWide_ = 1.0, pullAt_ = 0.75, warpW_[kWarp], warpT_[kWarp], warpN_ = 1;
   double pulse_ = 0.5, swoosh_ = 0.28;
-  int misses_ = 0, turnBeats_ = 0;
+  int misses_ = 0;
+  // The swirl's wheel: a rotator z = re + i im on the unit circle, turning by its own speed (turns/s), which has inertia. Its phase is
+  // the round's time; the hand's angle is the arm's geometry on it (the pull). What the band plays pushes it; alone it coasts.
+  double wRe_ = 1, wIm_ = 0, wSpeed_ = 0, wShove_ = 0;  // (wShove_: a push still to be given, turns)
+  size_t wPulse_ = 0;
+  double wNow_ = -1, wTurn_ = 0;
+  double turnCut_ = 1;  // (the planned turn halved, or doubled, where the tempo leaves it outside what a hand does)
+  double turnBeats_ = 0;  // (beats a turn of the swirl)
   bool brushing_ = false;
   // One round's own way: where its middle is and how wide it is (shares of
   // the usual), the brush's slant, weight and pull, and how much of it is a
@@ -141,6 +153,14 @@ class SnarePlayer : public Performer {
   double tapBeat_ = -1;   // the beat the taps were last looked at
   long tapPhrase_ = -1;   // the two bars a figure was drawn for
   int tapFig_ = -1;       // the figure (-1: none, both hands go round)
+  SongClock::Figure figure_{0, 0, 2, 0, 0.83};  // (the ride's figure the swirl goes with, and how far: 0 .. 1)
+  double figureIn_ = 0;
+  int figureWay_ = 1;  // (how the hand goes with it, by the tempo)
+  // A slow ballad's backbeat: slaps on 2 and 4 against a constant sweep (decided by the bar; balladIn_: how far in).
+  bool ballad_ = false;
+  long balladBar_ = -1;
+  double balladBeat_ = -1, balladIn_ = 0;
+  double alone_ = 0;  // (1: the left hand swirls alone, the right keeping the time on a cymbal)
   bool tapHand_ = false;  // the right hand is tapping, not circling
   size_t tapCue_ = 0;     // (the next of the song clock's tap cues)
 };

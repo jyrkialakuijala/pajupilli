@@ -4,6 +4,9 @@ Status (2026-11-18): a first version is built (`src/director.{h,cc}`, glue in `s
 `-director on|off|auto`). The rest of this file is still the plan; "Built so far" below says what
 of it exists and what does not.
 
+The mutes' other answer, the pianist's soft pedal: `research/una_corda.md` 5.
+Who leans ahead or behind, and why (energy, anticipation, response between the players): `Microtiming.md`.
+
 ## Built so far
 
 - **Detection** (quantized share, flat velocities, few tempo events; per-channel "ridden" by CC 11,

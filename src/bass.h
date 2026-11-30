@@ -180,6 +180,8 @@ class Bass {
   // The left hand lies on the string: it dies at `rate` (1/s; a firm stop ~70,
   // a light touch ~10 lets it ring out).
   void damp(int s, double rate = 40);
+  // A light thump of the hand on the top, by the bridge: a soft push of `force` (N), `secs` long.
+  void thump(double force, double secs = 0.007) { thumpF_ = force; thumpLen_ = secs; thumpT_ = 0; }
   // The mute (con sordino): its mass on the bridge's top, which lowers the bridge's own
   // resonances and holds the upper overtones back from the body (veiled, softer).
   void setMute(bool on) { kBridgeM = float(spec_.bridgeM + (on ? spec_.muteM : 0.0)); }
@@ -274,6 +276,7 @@ class Bass {
   float micFar_ = 0.25f, micHole_ = 0.42f, micPickup_ = 0.33f, micTop_ = 0.08f, width_ = 0.7f, side_ = 0;
   bool kSymp_, kAfter_, kTail_, kBridge_, kTmod_, kBoard_;
   float dipScale_ = 1;  // PJ_DIPOLE: the directional parts against the physical (1; 0: none)
+  double thumpF_ = 0, thumpLen_ = 0.007, thumpT_ = 1e9;  // (s from its start)
   double kAlive_ = 1;  // PJ_BASS_ALIVE: the two directions' differences and the string's irregularities
   static constexpr double kRise_ = 0.012, kHold_ = 0.003;
 };

@@ -351,7 +351,7 @@ void Voice::render(float* out, int n, const float* room) {
     double want = ratio_;
     if (note >= 0) {
       const double at = player_->soundingAt(), f = std::floor(at + 1e-9), u = at - f;
-      const double c = tubeCents(int(f)) + (u > 1e-9 ? u * (tubeCents(int(f) + 1) - tubeCents(int(f))) : 0.0);
+      const double c = tubeCents(int(f)) + (u > 1e-9 ? u * (tubeCents(int(f) + 1) - tubeCents(int(f))) : 0.0) + player_->pitchTrim();
       want = std::exp2(c / 1200);
     }
     const double r0 = ratio_, r1 = ratio_ + (want - ratio_) * (1 - std::exp(-m / (0.008 * 48000)));

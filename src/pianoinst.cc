@@ -377,6 +377,10 @@ float PianoModel::sample() {
     }
   if (hallAct_ != 1)
     for (float& a : act) a *= hallAct_;
+  static const float kLoud = float(1 - std::exp(-1 / (4.0 * fs_)));
+  loud_ += kLoud * (y * y - loud_);
+  if (footOn_) act[1] += footSample();
+  if (brT_ < brLen_) act[2] += breathSample();
   for (int b = 0; b < kActBands; ++b) y += act[b];
   last_ = y;
   side_.push_back(sd);
@@ -440,6 +444,136 @@ void PianoModel::actionKnock(int key, double hammerSpeed) {
   if (top > 0) tick_[b] += float(kTick * top) * a;
 }
 
+// (the floor's modes: Hz, the ring to -60 dB (s), how much a push there is heard)
+// (a light stroke's own loudness by its roll, flat to its side in quarters: the toes', the ball's)
+static double lightOwn(int kind, double side) {
+  static const double kOwn[2][5] = {{0.0618, 0.0358, 0.0213, 0.0198, 0.0237}, {0.0935, 0.0534, 0.0276, 0.0205, 0.0243}};
+  const double* o = kOwn[kind == 3];
+  const double x = std::clamp(side, 0.0, 1.0) * 4;
+  const int i = std::min(3, int(x));
+  return o[i] + (x - i) * (o[i + 1] - o[i]);
+}
+
+void PianoModel::foot(int kind, double strength) {
+  const bool stamp = kind == 2 || kind == 4;
+  static const double kDb = knob("PJ_FOOT_DB", -15), kSole = knob("PJ_FOOT_SOLE", 1);
+  strength = std::clamp(strength, 0.0, 1.0);
+  if (kDb <= -100 || strength <= 0) return;
+  static const double kF[kFloorModes] = {62, 88, 128, 212, 365, 640, 1180}, kT60[kFloorModes] = {0.30, 0.26, 0.20, 0.13, 0.09, 0.06, 0.04};
+  for (int k = 0; k < kFloorModes; ++k) {
+    const double g = std::exp(-6.9078 / (kT60[k] * fs_));
+    flC_[k] = float(g * std::cos(2 * M_PI * kF[k] / fs_));
+    flS_[k] = float(g * std::sin(2 * M_PI * kF[k] / fs_));
+  }
+  const bool heel = kind == 4;
+  // The roll: a slow drift to its own side, a new posture one stroke in six, flatter when pressed harder.
+  static const double kRoll = knob("PJ_FOOT_ROLL", 1);
+  double side = 0;
+  if (!stamp) {
+    if (footRng_.unit() < 1 / 6.0) roll_ = footRng_.unit();
+    else roll_ += 0.35 * (0.45 - roll_) + 0.28 * footRng_.sym();
+    roll_ = std::clamp(roll_, 0.0, 1.0);
+    side = std::clamp(0.5 + kRoll * (roll_ - 0.5) * 1.6 - 0.35 * (strength - 0.4), 0.0, 1.0);
+  }
+  const double flat = 1 - side;
+  clickD_ = float(std::exp(-1 / ((stamp ? 0.0025 : 0.0012 + 0.0038 * flat) * fs_)));
+  clickHiA_ = float(1 - std::exp(-2 * M_PI * (stamp ? 1200 : 500 + 1500 * side) / fs_));  // (what is taken off below)
+  clickLoA_ = float(1 - std::exp(-2 * M_PI * (stamp ? 3800 : 5000 - 1800 * side) / fs_));
+  if (side > 0.2) {
+    const double f = 1100 + 1500 * footRng_.unit(), g = std::exp(-6.9078 / ((0.010 + 0.012 * side) * fs_));
+    soC_ = float(g * std::cos(2 * M_PI * f / fs_));
+    soS_ = float(g * std::sin(2 * M_PI * f / fs_));
+  }
+  // (each kind's own loudness for a = 1: its loudest 30 ms, or a third of its peak)
+  const double own = heel ? 0.26 : stamp ? 0.27 : lightOwn(kind, side);
+  // (the piano's level over the last seconds, so that the foot is even; strength: 1.5 dB either way)
+  const double a = std::sqrt(double(loud_)) * std::pow(10.0, (std::min(kDb, -6.0) + 3 * (strength - 0.5)) / 20) / own * (1 + 0.04 * footRng_.sym());
+  const double gap = (stamp ? 0.007 : 0.0015 + 0.0125 * side) * (1 + 0.25 * footRng_.sym()), len = (heel ? 0.005 : stamp ? 0.011 : (kind == 3 ? 0.0035 : 0.0022) * (0.8 + 0.7 * side)) * (1 + 0.1 * footRng_.sym());
+  for (int k = 0; k < (heel ? 1 : 2); ++k) {
+    Contact& q = sole_[soleNext_];
+    soleNext_ = (soleNext_ + 1) % 4;
+    q.t = 0;
+    q.at = k * gap;
+    q.len = len;
+    q.tap = !stamp;
+    // (flat: both contacts hard and together; on its side: the edge light, the rest soft)
+    const double ball = k ? 0.45 + 0.5 * flat : 0.35 + 0.65 * flat;
+    q.force = a * (heel ? 0.75 : stamp ? (k ? 0.7 : 1.0) : ball * (kind == 3 ? 0.6 : 0.28) * (0.6 + 0.8 * flat));
+    q.click = a * kSole * (heel ? 1.1 : stamp ? 0.9 : (k ? 0.15 + 0.6 * flat : 0.35 + 0.9 * flat));
+    q.edge = !stamp && k == 0 ? a * kSole * 0.9 * std::max(0.0, side - 0.2) : 0;
+  }
+  footOn_ = true;
+}
+
+void PianoModel::breath(bool in, double secs, double strength) {
+  static const double kDb = knob("PJ_BREATH_DB", -60);
+  brIn_ = in;
+  brLen_ = std::clamp(secs, 0.1, 4.0);
+  brT_ = 0;
+  // (a forte's level here, 0.16 rms; the noise's own level after its filters 0.12 (in), 0.06 (out))
+  brAmp_ = std::clamp(strength, 0.0, 1.0) * 0.16 * std::pow(10.0, kDb / 20) / (in ? 0.12 : 0.06);
+}
+
+float PianoModel::breathSample() {
+  const double u = brT_ / brLen_;
+  brT_ += 1.0 / fs_;
+  // (in: swelling to three quarters and cut off as the glottis closes; out: a quick start, sighing away)
+  const double env = brIn_ ? (u < 0.75 ? std::sin(0.5 * M_PI * u / 0.75) : std::cos(0.5 * M_PI * (u - 0.75) / 0.25))
+                           : std::min(1.0, u / 0.08) * (1 - u) * (1 - u);
+  // (in: 700 Hz .. 4 kHz, opening as the flow rises; out: 250 Hz .. 1.6 kHz)
+  const float hi = float(1 - std::exp(-2 * M_PI * (brIn_ ? 1800 + 2200 * env : 900 + 700 * env) / fs_));
+  const float lo = float(1 - std::exp(-2 * M_PI * (brIn_ ? 700 : 250) / fs_));
+  const float w = breathRng_.uniform();
+  brHi_ += hi * (w - brHi_);
+  brLo_[0] += lo * (brHi_ - brLo_[0]);
+  return float(brAmp_ * env) * (brHi_ - brLo_[0]);
+}
+
+float PianoModel::footSample() {
+  const double dt = 1.0 / fs_;
+  float force = 0, light = 0;  // (the leg's; the toes')
+  bool busy = false;
+  for (Contact& q : sole_) {
+    if (q.t > 1) continue;
+    busy = true;
+    const double u = (q.t - q.at) / q.len;
+    if (u >= 0 && u < 1) (q.tap ? light : force) += float(q.force * 0.5 * (1 - std::cos(2 * M_PI * u)) * dt / q.len);  // (a push of one impulse)
+    // (the taps' highs 8 dB further down than the heel's: the owner, "still less"; PJ_FOOT_TAPHIGHS dB)
+    static const float kTapHi = float(std::pow(10.0, knob("PJ_FOOT_TAPHIGHS", -8) / 20));
+    if (q.t <= q.at && q.t + dt > q.at) { clickEnv_ += float(q.click) * (q.tap ? kTapHi : 1.0f); soRe_ += float(q.edge) * kTapHi; }
+    q.t += dt;
+    if (u >= 1) q.t = 2;
+  }
+  // (the toes move the boards under them, hardly the floor: the heel stands on it)
+  static const float kToes[kFloorModes] = {0.02f, 0.05f, 0.15f, 0.6f, 1.0f, 0.7f, 0.5f};
+  // (the highs 12 dB down, from 365 Hz on by steps: the owner; PJ_FOOT_HIGHS dB)
+  static const float kHi = float(std::pow(10.0, knob("PJ_FOOT_HIGHS", -12) / 20));
+  static const float kShare[kFloorModes] = {0.8f, 1.0f, 0.75f, 0.5f, 0.4f * std::pow(kHi, 0.35f), 0.35f * std::pow(kHi, 0.75f), 0.3f * kHi};
+  float out = 0, e = 0;
+  for (int k = 0; k < kFloorModes; ++k) {
+    const float re = flRe_[k] + force + kToes[k] * light, im = flIm_[k];
+    flRe_[k] = flC_[k] * re - flS_[k] * im;
+    flIm_[k] = flS_[k] * re + flC_[k] * im;
+    out += kShare[k] * flIm_[k];
+    e += std::fabs(flRe_[k]) + std::fabs(flIm_[k]);
+  }
+  if (clickEnv_ > 1e-7f) {  // (the sole's scrape and slap: noise, 1.2 .. 3.8 kHz)
+    const float w = clickEnv_ * footRng_.uniform();
+    clickEnv_ *= clickD_;
+    clickHi_ += clickHiA_ * (w - clickHi_);
+    clickLo_ += clickLoA_ * ((w - clickHi_) - clickLo_);
+    out += kHi * clickLo_;
+  }
+  if (std::fabs(soRe_) + std::fabs(soIm_) > 1e-9f) {
+    const float re = soRe_, im = soIm_;
+    soRe_ = soC_ * re - soS_ * im;
+    soIm_ = soS_ * re + soC_ * im;
+    out += kHi * soIm_;
+  }
+  if (!busy && e < 1e-8f && clickEnv_ <= 1e-7f) footOn_ = false;
+  return out;
+}
+
 const float* PianoModel::takePart(int n, int j) {
   if (j < 0 || j >= int(part_.size())) return nullptr;
   std::vector<float>& p = part_[j];
@@ -480,8 +614,14 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   blowing_ = true;
   m_.piano().damper(key, false);
   const double hs = hammerSpeed(velocity, dyn_);
-  m_.piano().strike(key, hs);
-  m_.actionKnock(key, hs);
+  m_.piano().strike(key, hs * (1 - 0.25 * nearer_));
+  m_.actionKnock(key, hs * (1 - 0.25 * nearer_));
+}
+
+void PianoPlayer::softPedal(int cc) {
+  const double d = std::clamp(cc, 0, 127) / 127.0;
+  if (upright(m_.instrument())) nearer_ = d;
+  else m_.piano().setUnaCorda(d);
 }
 
 void PianoPlayer::noteOff(int midi) {

@@ -1126,6 +1126,7 @@ void Piano::strike(int key, double speed) {
   k.eta = k.pluckK > 0 ? lowest : lowest - 1e-4f;  // (a plectrum starts touching its string)
   // (the voicing above and below goes by the blow as played; only the energy by the mass)
   k.vh = float(speed * (d_.massPower != 1 && nKeys_ > 48 ? fastPow(std::max(k.mh / key_[48].mh, 1.0f), (d_.massPower - 1) / 2) : 1.0));
+  k.una = una_;
   k.hammerOn = true;
   k.restrikeT = (d_.restrike > 0 || (d_.repluck > 0 && k.pluckK > 0)) && rang ? 0 : -1;
   if (d_.bloom > 0 && !rang) k.bloomT = 0;  // (a string still ringing is not made to duck)
@@ -1155,7 +1156,11 @@ void Piano::strike(int key, double speed) {
     const double upK = std::clamp((key + 21 - kBrillFrom) * (1 / 6.0), 0.0, 1.0);
     const double hardK = std::clamp(std::log(speed / 0.9) / std::log(1.8 / 0.9), 0.0, 1.0);
     const double brill = upK * hardK * std::log(kBrill);
-    k.napPack = float(d_.napPack * std::exp((1 - a1) * std::log(kSoft) + a2 * std::log(kHard) + mid + brill));
+    // (the soft pedal: the felt beside the grooves, its nap standing: PJ_UNA_NAP)
+    static const double kUnaNap = knob("PJ_UNA_NAP", 1.8);
+    const double unaUp = std::clamp((key + 21 - 69) / 18.0, 0.0, 1.0);  // (less up the treble, where the blow lasts half a period)
+    const double unaNap = 1 + (kUnaNap - 1) * (1 - 0.9 * unaUp) * std::min(1.0, 1.5 * una_);
+    k.napPack = float(unaNap * d_.napPack * std::exp((1 - a1) * std::log(kSoft) + a2 * std::log(kHard) + mid + brill));
   }
   if (d_.vowelDb > 0 && speed > 0)
     for (int j = 0; j < k.ns; ++j) blowVowel(speed, d_.vowelDb, k.f1, k.B, str_[k.s0 + j].n, key + 21, vw_ + str_[k.s0 + j].off);
@@ -1596,8 +1601,16 @@ float Piano::rearStep(Key& k, float own) {
 void Piano::hammer(Key& k) {
   if (k.pluckK > 0) { pluck(k); return; }
   static const float kHyst = float(knob("PJ_PIANO_HYST", 0.25));  // s/m: more force pressing than releasing
-  const float K0 = k.K * voicing_, p = k.p;
-  const float hm = dt_ * dt_ / k.mh;
+  static const float kUnaK = float(knob("PJ_UNA_FELT", 0.6));  // (the fresher felt's stiffness, x)
+  const float unaUp = k.una > 0 ? std::clamp(float(12 * std::log2(k.f1 / 440.0)) / 18, 0.0f, 1.0f) : 0.0f;
+  const float K0 = k.K * voicing_ * (1 - (1 - kUnaK) * (1 - 0.8f * unaUp) * std::min(1.0f, 1.5f * k.una)), p = k.p;
+  // (shifted right, the hammer passes the leftmost string, a pair's too: una corda)
+  static const int kUnaPair = int(knob("PJ_UNA_PAIRS", 1));
+  const int missed = k.una > 0.66f && (k.ns == 3 || (k.ns == 2 && kUnaPair > 0)) ? 0 : -1;
+  // (one string fewer is a softer spring: the treble's blow, half a period long, would last longer and cancel
+  // the fundamental at some keys: there the hammer's mass goes with it and the contact keeps its time)
+  const float mh = missed >= 0 ? k.mh * (1 - unaUp / 3) : k.mh;
+  const float hm = dt_ * dt_ / mh;
   float yFree[kMaxStr], F[kMaxStr] = {0, 0, 0};
   for (int j = 0; j < k.ns; ++j) {
     const Str& s = str_[k.s0 + j];
@@ -1615,6 +1628,7 @@ void Piano::hammer(Key& k) {
   float total = 0;
   for (int sweep = 0; sweep < 3; ++sweep) {
     for (int j = 0; j < k.ns; ++j) {
+      if (j == missed) continue;
       Str& s = str_[k.s0 + j];
       const float others = total - F[j];
       const float A = s.comply + hm, b = reach - s.gap - yFree[j] - hm * others;
@@ -1692,7 +1706,7 @@ void Piano::hammer(Key& k) {
   }
   k.force = total;
   // (The hammer falls back: its weight and the action's spring.)
-  k.vh -= dt_ * (total / k.mh + 30.0f);
+  k.vh -= dt_ * (total / mh + 30.0f);
   k.eta += dt_ * k.vh;
   // Falling away from the strings: caught by the action.
   if (total <= 0 && k.vh < 0) {

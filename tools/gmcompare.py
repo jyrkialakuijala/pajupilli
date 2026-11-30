@@ -1044,7 +1044,7 @@ LV_ANCHOR = 'grand-piano'  # (each synth's yardstick: not moved)
 # matched apart the section came out 5 dB under a trumpet at G4: tools/test.py brass_section.)
 LV_TIED = {'brass-section': 'trumpet'}
 # Instruments no GM program plays, at another's level (src/clockosc.h).
-LV_EXTRA = {'lead-fusion': 'lead-saw', 'lead-fusion-hot': 'lead-saw'}
+LV_EXTRA = {'lead-fusion': 'lead-saw', 'lead-fusion-hot': 'lead-saw', 'lead-bass+lead-nolfo': 'lead-bass+lead'}
 # By ear, dB on top of the fonts' mean (the owner, 2026-11-29: "lead-bass+lead seems to be too loud, calibrate it with
 # timidity levels": against the rest of the band in Money for Nothing, 40-130 s, Timidity's own FluidR3 +0.8 dB, ours +3.0).
 LV_OFFSET = {'lead-bass+lead': -2.2}

@@ -1,7 +1,7 @@
 // The room the instruments play in: a reverberant space of its own that they
 // all sound into and that sounds back into them.
 //
-// - The room is a shoebox (2 : 1.4 : 0.7) of the given volume. The players sit
+// - The room is a shoebox (2.604 : 2.134 : 1, no small integer ratios) of the given volume. The players sit
 //   on a line across the stage near the front wall (high instruments on the
 //   left); the listener is a pair of microphones 2 m apart further into the
 //   room, aimed out to the sides (55 degrees, between omni and cardioid).
@@ -32,6 +32,7 @@
 // block anyway.
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -55,7 +56,7 @@ struct RoomSpec {
   double back = 0;
   bool ambience = false;
 };
-// "dry" (no room), "studio", "hall" (default), "concert" (a symphony hall), "church"; nullptr if unknown.
+// "dry" (no room), "studio", "smallhall", "hall" (default), "concert" (a symphony hall), "church"; nullptr if unknown.
 const RoomSpec* findRoom(const std::string& name);
 
 class Room {
@@ -79,6 +80,23 @@ class Room {
   // with opposite signs, and nothing straight ahead. The reverberant field takes the three
   // parts' power (a third of each: its mean over all directions).
   void setAxes(int s, const float* axes);
+  // A source that sends its highs along an axis, both ways, and little in the plane across it (a
+  // drum's head, up and down; the axis in the room's frame, as setAxes): above fc (one pole) each
+  // early path takes them by its own angle, upDown(); the reverberant field the whole sound as
+  // before (the power's total is kept). Below fc alike all round. (A source with parts has them in its lobes.)
+  void setUpDown(int s, const float* axis, double floor, double fc);
+  // A source swaying (a cymbal on its tilter, the owner 2026-11-29: "it sends the energy in different places of the
+  // room with its sway, changing the reverberation dynamics"): its highs (over ~1 kHz) go into the reverberant
+  // field along np directions of their own over the delay lines, weighted as they are dealt now (w,
+  // about 1 each; round the source, the first to the listener's right, the second on towards them):
+  // the place in the hall they go to turns with them, and what goes towards the audience (which takes half
+  // of it) loses level. Weights of 1: the level as before.
+  void setSway(int s, const float* w, int np);
+  // ... the gain of a path at cos `c` to the axis: `floor` across it against 1 along it, the mean power over all directions 1.
+  static double upDown(double c, double floor) {
+    const double f2 = floor * floor;
+    return std::sqrt((f2 + (1 - f2) * c * c) / (f2 + (1 - f2) / 3));
+  }
   // The sources' three parts for the next process() ([3 * source + k], n samples each; null: none).
   void setDipoles(const float* const* dip) { dip_ = dip; }
   // A source made of parts at their own places (a vibraphone's bars; Tube::parts): np parts at
@@ -88,7 +106,8 @@ class Room {
   // reflection off the left wall comes a little sooner than the treble's), instead of the
   // source's own sound; the network and the other players still hear the source's whole sound.
   // lobes (4 each, or null): each part's direction and strength a: a path leaving at angle theta
-  // to it carries the part x (1 + a cos theta); a below 0, a beam of order n = -a (a bell's
+  // to it carries the part x (1 + a cos theta); a from 10 up: upDown() about it, the floor a - 10
+  // (a drum's head); a below 0, a beam of order n = -a (a bell's
   // highs): x ((1 + cos theta) / 2)^n, and its share in the reverberant field as it points:
   // what goes into the hall ahead the audience takes, what goes into the stage stays (partRev).
   void setParts(int s, int np, const float* places, const float* lobes = nullptr);
@@ -182,6 +201,7 @@ class Room {
     int u, w, z;              // the image (walls hit)
     float n[3] = {0, 0, 0};   // the path's direction as it leaves the source
     float dg[3] = {0, 0, 0};  // the source's three directional parts' gains on it
+    float up = 0;             // (setUpDown: the highs' gain on it, less 1)
     bool scattered = false;   // (a part of a wall's scattered cluster, not the mirror path)
   };
   const float* const* dip_ = nullptr;
@@ -207,6 +227,12 @@ class Room {
   void partPaths(int s, int np, const float* places, const float* lobes, std::vector<int>& dl, std::vector<float>& gn) const;
   size_t partTapAt(int s) const;
   std::vector<char> hasDip_;    // [source]
+  // (setSway: [source] how many; [source][part][line] their directions; [source][line] the mix now; the one pole's state)
+  static constexpr int kSway = 16;
+  std::vector<int> swN_;
+  std::vector<float> swE_, swDir_, swLp_;
+  float swA_ = 0;
+  std::vector<float> upA_, upLp_, upRing_;  // (setUpDown: [source] the one pole (0: none), its state; [source][kSpan] the highs)
   std::vector<float> dring_;    // [3 * source + k][kSpan]
   std::vector<float> inDirDip_; // [3 * source + k][line], unit length
   std::vector<Tap> early_;      // to the microphones: direct and reflections

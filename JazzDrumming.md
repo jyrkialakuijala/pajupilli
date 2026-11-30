@@ -28,6 +28,56 @@ plan. The code is in `src/midifile.cc` (the swirls, the ending) and `src/drumkit
   play around it (`PJ_SWIRL_UNDER`), and the ending's strokes are set against the band's last
   notes (the bass drum a little over them, the crash under them).
 
+- **The swirl's speed (2026-11-29, the owner).** A turn lasts 0.3 to 0.8 s whatever the tempo (sluggish past 1 s, jerky under 0.2), so the
+  note value changes: a swung eighth (3 : 2) under 75 a minute, a quarter note to 160, a half note to 380, then a bar. A dense texture moves the
+  first two borders down (to 64 and 150 at the most), a sparse one up (to 78 and 184), a two-feel to 60 and 150; decided by 8 bars, each kept unless 10 % past its border; a waltz has quarters to 205, then a bar; where the tempo moves in a phrase a turn is halved or doubled to stay within 0.25-1 s; outside jazz time by the tempo alone
+  (`swirlTurn` in `src/rideplan.h`; `PJ_SNARE_TURN`, beats a turn: fixed). It was two beats, one under 71: at 110 (sixteengoing.mid) heard as perhaps twice too
+  slow. The hand gathers speed into the beat and lets go behind it (`PJ_SNARE_SKEW` 1), the pull on the beat, the stronger on 2 and 4
+  (`PJ_SNARE_TURN24` 0.35). A quicker turn is lighter on the head, as loud as before: within 1 dB at 2-6 kHz (`PJ_SNARE_TURNLOAD` 1; 0: 5 dB louder a doubling).
+
+- **The swirl is a wheel (2026-11-30, the owner: "an independent wheel (rotator with real and cosine part)").** `src/snareinst.cc`: z = re + i im
+  on the unit circle, z' = i w z, |z| held at 1; w' = (W - w) / 2 beats (`PJ_SNARE_INERTIA`): it keeps its own speed, and W is on its way to a
+  new one two beats before it comes. The strokes that keep the time, as played (the ride 1, the foot 0.9, the bass 0.5, the bass drum 0.25: `SongClock::pulses`), push
+  it, 0.22 of what it is off (`PJ_SNARE_PUSH`) over 40 ms, and its speed a little; between them, and alone, it coasts. The hand's angle is the arm's geometry on the
+  wheel (the pull). So the swirl goes with the band, not the file's clock: in sixteengoing.mid the hand is within -2 +- 12 ms of the ride where the
+  band is +- 36 ms about the clock; in goodbait.mid, whose band is 49 ms ahead of it, -1 +- 4 ms.
+
+- **The swirl under the ride (2026-11-30, the owner: "too slow (not in the ideal range, or just confused)").** In sixteengoing.mid a turn was a quarter
+  note (0.55 s, in the range), but its pulse weak: the snare alone in the 1.5-9 kHz envelope 0.14 at once a beat, 0.05-0.07 at the slower rates and
+  between. Two causes: the right hand, which was on the ride, circled on the snare too, the other way round, half a turn behind; and the
+  turns differed from one another (weight, place, the stronger 2 and 4). Where the right hand keeps the time (three strokes of it on the ride in the two bars
+  around, or seven on the hi-hat; `SongClock::handKept`) it neither circles nor taps nor slaps (`PJ_SNARE_HAND`), and the left hand alone, over two beats in and out, is steadier
+  (`PJ_SNARE_STEADY` 0.8), its 2 and 4 less marked, bears down more through the pull (`PJ_SNARE_BEAR` 1.6) and takes the missing hand's weight (`PJ_SNARE_ALONE` 2.2: as loud as before within 0.2 dB).
+  Then 0.39 at once a beat, 0.02-0.04 slower. Nothing changed where no ride is kept (goodbait.mid).
+- **The swirl goes with the ride's figure (2026-11-30, the owner: "if there is a repeating ride pattern of r---r-r- then this pattern must match the
+  swoosh pattern", "two ding, ding-a's match a swoosh", with notes by tempo).** `planRidePatterns` (`src/rideplan.h`) finds where the ride repeats it (two beats long; one
+  and four are looked for too): three of five figures in a row exact, three bars or less of something else belonging to it. While it lasts and the right hand is on
+  the ride, the wheel's turn and place are the figure's (the bar's quarter note 60 / x):
+
+  | a minute | the swoosh | turning on | swelling on |
+  |---|---|---|---|
+  | under 85 | a wide circle a figure | | 2 and 4 |
+  | 85-115 | a lazy figure of eight over two figures | 1 and 3 | 2 and 4 |
+  | 115-150 | an oval over two figures | 2 and 4 | 1 and 3, gathered through the skip |
+  | over 150 | short lateral strokes, there and back a figure | every beat | through the skip, a snap on 2 and 4 |
+
+  4 % of hysteresis at a border; outside a figure the swirl as above. `PJ_SNARE_FIGURE` (0: off), `_WAY` (0-3, one of them), `_DEPTH` 0.6 (how much it swells), `_LOAD`, `_CREST`.
+  The owner's notes for the ride's skip (a dotted eighth at 80, a triplet at 120, 60 : 40 at 160) are straighter at speed than our drummer's swing (0.71, 0.70, 0.66 of the
+  beat): not changed, the ride being good by ear.
+- **Weight and taps (2026-11-30).** The swirl's weight goes over two beats to what a key 40 or a stroke asks (it jumped 5 dB on each press and release of
+  a file's key 40). The taps fall on the band's beat (`SongClock::bandLate`), no tap and slap together, and no taps at all under an active melody.
+- **The swirl lags and catches up (2026-11-29, the owner's notes).** The hand lands behind the band's beat by 2 + 16 y ms (at most 4 % of a
+  beat) and, the deeper y, trails more through the round and catches up more. y (0 tight .. 1 deep) goes by the song (`planSwirlLag` in
+  `src/rideplan.h`): deeper in the first solos, a two-feel, under a sparse melody, through the last eight bars, in a break, and over the four bars before a
+  section, where it is let go on its first beat; tighter in a shout, under a busy melody, where the band is loud; walking at most 0.55. `PJ_SNARE_LAG` scales it (1).
+  The cymbal's swirl has its own time, not this.
+  Known: the sound's loudest is 0.16 of a turn (90 ms at 110) after the hand's pull, by the place on the head, with any pull or none; `PJ_SNARE_CREST` (0; 0.16: the sound on the beat).
+
+- **Where the swoosh is decorated, and where the brush changes drums (2026-11-29, the owner).** Decorations are kept for where not much
+  happens in the melody (`melodyActivity`, by the beat: the onsets from middle C up): the swirl's slaps and flat sweeps
+  (`PJ_SNARE_ROOM` 0.4), its taps (none under an active melody; the answers in the gaps as before), the cymbal's swirls (`PJ_SWIRL_ROOM` 0.5). The brush goes to the cymbal and back where the melody comes
+  again, in the bar after a rare crash, or where the melody rests (`PJ_SWIRL_MOMENTS` 1; `planCymbalSwirls`), by the piece's own bars. No cymbal swirl where the ride or the hi-hat keeps the time (a stroke and a half a bar): no hand is free.
+
 - **The swirl with two hands, the tapping hand listening.** When the file gives no snare strokes,
   the left brush circles and the right taps light figures (three two-bar phrases in four,
   `PJ_SNARE_TAPS`). The file player reads the song for it (`PJ_SNARE_TAPS_LISTEN=0`: off):
@@ -43,6 +93,32 @@ plan. The code is in `src/midifile.cc` (the swirls, the ending) and `src/drumkit
   (jazz, a piano and an upright bass, or the brushed snare) stand 1.5 m behind the band's line
   (`PJ_DRUM_BACK`, 0: as before), direct 27 % instead of 45 %, and the grand's room microphones hear them.
   Their loudness stays within 0.5 dB and their time is unchanged.
+
+- **The drums send their highs up and down (2026-11-29, `PJ_DRUM_UPDOWN` -10 dB; 0: as before).** Snare, toms,
+  cymbals, hi-hat: above ~400 Hz (a brushed snare 1 kHz) strongest along the head's axis both ways, 10 dB weaker in
+  its plane, power kept; the bass drum, whose head stands, ahead and back; the lows all round. Loudness
+  at the microphones made up per drum (ride 2.8, crash 3.1, hi-hat 2.1, brushed snare 1.0, snare 0.8 dB). The
+  trumpet's forward beam was there already (`Tube::beamOn`). No measured drum directivity was found.
+- **The cymbals 6 dB louder (2026-11-29, the owner: "much too silent, perhaps +8 db", then "perhaps 2 db too much").** The ride (`PJ_RIDE_DB` 6), the
+  crashes, the splash and the china (`PJ_CRASH_DB` 6), direct sound and reverberation alike, in a room; the hi-hat
+  as it was.
+- **A swaying cymbal turns its reverberation (`Room::setSway`, `PJ_CYM_SWAYREV`).** The plate's rock swept only
+  the direct sound and wall reflections; its highs now enter the reverberant field along directions that turn with it,
+  and what goes towards the audience is half taken. With today's levels it is heard on the ride, hardly on the
+  crashes: the level trims (crash +27 dB) lower a cymbal's reverberation by as much. `PJ_CYM_REVERB=1` (default 0)
+  makes up the trim over the grand's: the crash's reverberation 16 dB up.
+
+- **The pocket (2026-11-29, `planPocket` in `src/rideplan.h`, `PJ_POCKET`).** The director, the drummer and the bassist agree
+  who is ahead and who behind: wide (the bass early, the drummer behind), driven (the reverse), a climax (both
+  early), a ballad's syrup (both behind), interplay (a trio in which nobody keeps the time: each floats, one in turn holds the
+  reference, all meet on beat 1 of every four bars). Their offsets follow coupled differential
+  equations whose coupling keeps the tempo (one early, the other pulled behind), driven by the tempo
+  to come, the grooves, the band's level and its rise, and the swing course. At most 8 ms for the bassist, 12 the drummer, 18 the
+  pianist. A player who leans in the file keeps it and the other answers; a pianist who played the file in is left alone. Each
+  drum has its own place: the foot on the beat or early, the comping snare behind, its accents on it, the
+  feathered bass drum with the bass, the bombs ahead, the tom fills free. It moves times only; the notes added, muted, cut short or left out around it (the snare's ghosts
+  on the middle partial, the bassist's dead notes, the comping chords) are in `Pocket.md` 1.3.
+  In full: `Pocket.md`; the reasons: `Microtiming.md`.
 
 Not built: everything below, but for these taps (part of section 4's singer and bass solo rows).
 

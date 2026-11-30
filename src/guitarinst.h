@@ -22,6 +22,13 @@ bool guitarInstrument(const Instrument& inst);
 bool guitarHarmonics(const Instrument& inst);  // GM 32: the clean three-pickup solid-body played in harmonics
 bool jazzGuitarInstrument(const Instrument& inst);  // GM 27: the laminated archtop (src/jazzguitar.h's player)
 
+// Beyond the fingerboard (-reinstrument: a part written for another instrument; research/jazz_guitar.md 13.6). Over the top fret: a
+// harmonic, the open string's (n = 2, 3, 4, 6, 8; 5 is 14 cents flat) or a stopped string touched at 1/n; where, how hard.
+struct HarmonicSpot { int string = -1, fret = 0, n = 2; double where = 0.06, dig = 1; };
+bool harmonicSpot(const Guitar& g, int midi, const bool* avoid, double hand, HarmonicSpot* spot);
+constexpr int kGuitarReachLo = 28, kGuitarReachHi = 108;
+constexpr double kPureFifth = 1.955;  // (cents over the tempered one)
+
 class GuitarModel : public Tube {
  public:
   explicit GuitarModel(const Instrument& inst);
@@ -180,6 +187,7 @@ class GuitarModel : public Tube {
 class GuitarPlayer : public Performer {
  public:
   void setRiff(const RiffPlan& plan);
+  void setBeyond(bool on) { beyond_ = on; }
   explicit GuitarPlayer(GuitarModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
@@ -192,9 +200,11 @@ class GuitarPlayer : public Performer {
   void play();  // the notes that came together: strings, frets, the hand
   GuitarModel& m_;
   Rng rng_{777};
-  struct Asked { int midi, velocity; };
+  struct Asked { int midi, velocity; int key = -1; int pinch = 0; };  // (key: the one asked for, where it is another; pinch: 1 the thumb's, 2 the finger's)
   std::vector<Asked> asked_;
-  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; };  // (how: 0 as the guitar is played, 1 the thumb, 2 snapped, 3 a dead hit: `dead` 1/s)
+  bool beyond_ = false;
+  double pure_[Guitar::kStrings] = {};  // (a pinched fifth's cents over the tempered one)
+  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; int harm = 0; };  // (how: 0 as the guitar is played, 1 the thumb, 2 snapped, 3 a dead hit: `dead` 1/s)
   std::vector<Due> due_;
   int note_on_[Guitar::kStrings];   // the MIDI note each string sounds (-1: none)
   bool held_[Guitar::kStrings] = {};  // its key still down

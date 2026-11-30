@@ -89,8 +89,9 @@ class Ensemble {
   };
   Ensemble(const std::vector<Member>& members, bool verbose, const RoomSpec* room = nullptr);
   // maxFlutes of one instrument.
+  // players: so many seats on the stage for them (0: one each); a line's spare voices sit in its player's.
   Ensemble(const Instrument& inst, const Calibration& cal, int maxFlutes, bool verbose,
-           const RoomSpec* room = nullptr);
+           const RoomSpec* room = nullptr, int players = 0);
   void noteOn(int midi, int velocity);
   void noteOff(int midi);
   // A player setting, for every flute.
@@ -154,7 +155,12 @@ class Ensemble {
   void render(float* out, int n);                 // ... mono
   int resets() const;
   int lines() const { return lines_; }
+  // (-play: the director's reading, bassVoices) A monosynth: a key over a held one takes its voice (a slur, or the pluck again if
+  // it is hard), the next note the voice played last; a chord's keys get voices of their own.
+  void setMono(bool on) { mono_ = on; }
   int size() const { return int(f_.size()); }
+  // A player who can go beyond the instrument's range (-reinstrument: a guitarist's harmonics).
+  void setReach(int lo, int hi) { for (Slot& s : f_) { s.lo = std::min(s.lo, lo); s.hi = std::max(s.hi, hi); lo_ = std::min(lo_, s.lo); hi_ = std::max(hi_, s.hi); } }
   Performer& player(int i) { return f_[i].v->player(); }
   Tube& model(int i) { return f_[i].v->model(); }
   void placeParts();  // (the rooms take the parts a model has taken on since: Tube::spreadOn)  // (an organ's plan talks to its player)
@@ -184,6 +190,7 @@ class Ensemble {
     double sg = 1;           // (a shared string orchestra's player: its part's fader, x vgTo)
     int earSelf = -2;        // (... and the part it plays for, the band's channel; -2: the ensemble's)
     std::vector<float> room; // the room's pressure here, next block
+    float roomMake = 1;      // (a bass + lead's gain in the room with its send: leadBassSend)
     int moved = 0;           // (its parts' pose the room has: Tube::partsMoved)
     // The band's pull (the winds by ear): the note it is for; now, where it goes, how firmly (the
     // weight); when it was last heard, the band's version then; what the section's solve last
@@ -376,14 +383,32 @@ class Ensemble {
   std::vector<Hit> hits_;
   std::vector<float> hitL_, hitR_;
   bool mixed_ = false;
+  bool mono_ = false;
+  int seats_ = 0;  // (players on the stage; 0: one seat each voice)
   double keepTails_ = 0;
   bool velGain_ = false;
   bool panned_ = false;  // a stereo mix by each voice's pan (no room)
   double healAt_ = 0;    // when the tuning last healed (s)
   int lo_ = 127, hi_ = 0;
+  // (-reinstrument) Keys up to an octave under `lowest`: struck as their octave and twelfth together, the missing note's 2nd and
+  // 3rd partials, the twelfth's velocity x `fifth`.
+ public:
+  void setTrick(int lowest, double fifth) { trickLo_ = lowest; trickFifth_ = fifth; }
+ private:
+  void keyOn(int key, int velocity);
+  void keyOff(int key);
+  int trickLo_ = 0;
+  double trickFifth_ = 0.7;
+  bool plain_[128] = {};    // (asked for itself)
+  uint8_t by_[128] = {};    // (struck for a low key: bit 0 as its octave, 1 as its twelfth)
   int owner_[128];
   int pitch_[128];
   double pressT_[128] = {};
+  // The releases waiting for their strokes (strokeHold): when each key's is due (-1: none), how many.
+  double offAt_[128] = {};
+  int offs_ = 0;
+  std::vector<std::pair<int, double>> pizzOff_;  // (the pizzicato section's, by sectClock_)
+  double pizzOn_[128] = {};
   int vel_[128] = {};
   double now_ = 0, calm_ = 0, mix_ = 1;
   int lines_ = 1;

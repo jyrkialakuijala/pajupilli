@@ -64,7 +64,7 @@ To see the full list:
 | `-volume DB` | Raises or lowers the whole mix of a MIDI file, for example `-volume -6` |
 | `-start_time T` | Starts a MIDI file at `T`, in seconds or `m:ss` |
 | `-transpose N` | Shifts notes by `N` semitones |
-| `-room NAME` | Plays in `dry`, `studio`, `hall` (default), `concert` or `church` |
+| `-room NAME` | Plays in `dry`, `studio`, `smallhall`, `hall` (default), `concert` or `church` |
 | `-reinstrument A=B` | Plays one instrument's part on another, for example `grand-piano=organ` |
 | `-pianist` | Plans each piano part's sustain pedal from its notes |
 | `-hammer_pos X` | Sets where the grand's hammers strike, as a share of the string (default 0.125) |

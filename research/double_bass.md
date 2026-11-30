@@ -445,10 +445,31 @@ it is a good idea to express a high velocity note with such a slap, probably onl
   starts again from it. [M] `crash.mid` (the bass at 80, never strong by itself; crashes on bars
   3, 4, 7, 9, 13, the piano at 110 on them except bar 9 at 40): slaps in bars 3, 7, 13. Listening:
   `listen/bass-slap-crash-listen.wav`.
+- **No slap under 100 quarter notes a minute** (the owner, 2026-11-30), by the tempo at the note,
+  a crash's occasion too (`PJ_BASS_SLAP_BPM`).
 - `PJ_BASS_SLAP=0`: no slaps; `2`: the velocity decides, as before.
 - [M] A walking line, 32 bars, the first 16 with accented downbeats, the last 16 flat at 110:
   slaps in bars 10, 12, 25, 30 (4 of 128 notes). Listening: `listen/bass-slap-chosen-listen.wav`
   against `bass-slap-by-velocity-listen.wav` (research/gm_compare/work/bassslap/walk.py).
+
+## 7h. The right hand for punch: the owner's notes (2026-11-29) against the model
+
+| Technique | Notes | Model |
+|---|---|---|
+| the hook (Ray Brown, McBride): the index's whole side, pulled through to rest on the next lower string | massive, round, a fingerboard click at the front | the flat finger (4: 35 mm of the index's side), velocities 46-72. No click of its own, no rest stroke |
+| two fingers in turn (Carter, Pedersen): the pads at 45 degrees, rest strokes | faster, even, a lighter transient | fingers 0 and 1, notes under ~0.21 s apart, and by the bridge |
+| the stack (Chambers, Jones): index and middle as one | the most volume, thick; slow blues, a loud band | finger 2, velocities 73 and over |
+| the slap (Foster, Hinton, Dixon): the string pulled off the board and let snap, then the flat hand on the strings on 2 and 4 | a clack like a snare's | the snap is built and the bassist's choice (7g). The palm's tap is not |
+| the place: over the fingerboard's end | fat, woody, the walking sweet spot | `pluckPlace`, loud notes a little nearer the bridge; fast ones near it |
+| the angle: slightly down towards the board | a click on the front without more loudness | only from velocity 100 (0.3 rad) |
+| plucking upward | uncontrolled rattle, the fundamental choked | not done but by the air knob |
+
+Not built, in the order worth trying, each by ear first (the bass's sound is approved):
+1. The **rest stroke**: the finger lands on the next lower string and stops it for the moment; nothing is damped there now.
+2. The **click** as a choice (a small lean on chosen notes at any velocity), to lock with the ride's attack.
+3. The technique by the **piece** (the stack in a slow blues or against horns, alternating when fast, the hook in between), not only
+   by the velocity: the same thought as 7g.
+4. The **palm's tap** on 2 and 4 of a slapped early swing.
 
 ## 8. Sources found
 

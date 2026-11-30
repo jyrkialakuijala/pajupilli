@@ -97,6 +97,7 @@ constexpr GmLevel kGmLevels[] = {
     {"lead-voice", 6.4f},  // GM 86 Lead 6 (voice)
     {"lead-fifths", 4.4f},  // GM 87 Lead 7 (fifths)
     {"lead-bass+lead", 6.2f},  // GM 88 Lead 8 (bass + lead); 2.2 dB under the fonts' mean (LV_OFFSET)
+    {"lead-bass+lead-nolfo", 6.2f},  // (no GM program: as lead-bass+lead)
     {"pad-new-age", 1.4f},  // GM 89 Pad 1 (new age)
     {"pad-warm", 5.0f},  // GM 90 Pad 2 (warm)
     {"pad-polysynth", 5.6f},  // GM 91 Pad 3 (polysynth)

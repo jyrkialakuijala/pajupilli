@@ -100,6 +100,7 @@ Iqa readIqa(const std::vector<std::pair<long, int>>& drums, int div, std::string
     congas |= k >= 62 && k <= 64;
     end = std::max(end, t);
   }
+  q.congas = congas;
   if (drums.size() < 32) {
     *why = "the iqa': too few strokes to read";
     return q;

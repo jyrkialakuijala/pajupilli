@@ -55,6 +55,7 @@
 #include <vector>
 
 #include "guitarinst.h"
+#include "jazzplan.h"
 
 namespace pajupilli {
 
@@ -66,26 +67,46 @@ class JazzGuitarPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  // (-play) The part read beforehand (src/jazzplan.h).
+  void setPlan(const JazzPlan& plan);
+  // (-reinstrument) Keys under the low E: octave and twelfth pinched; over the top fret: harmonics.
+  void setBeyond(bool on) { beyond_ = on; }
   void seed(unsigned s) override { rng_.reseed((uint64_t(2707) << 32) | s); }
 
  private:
   static constexpr int kS = Guitar::kStrings;
-  struct Asked { int midi, velocity; bool ghost; };
+  struct Asked { int midi, velocity; bool ghost; int key; };  // (key: the one asked for; midi: the pitch played)
   // What the right hand will do, and when: a pick, the thumb, the fingers, a hammer, a dead
   // stroke (the string damped as it is struck), a let-go.
-  enum Kind { kPick, kThumb, kFingers, kHammer, kDead, kRelease, kDamp };
-  struct Touch { double depth, from, push, slip, angle; };
-  struct Due { double in; Kind kind; int string, fret; Touch t; double dampAfter, dampRate; };
+  enum Kind { kPick, kThumb, kFingers, kHammer, kDead, kRelease, kDamp, kGlide, kHarm };
+  struct Touch { double depth, from, push, slip, angle; double tip = 1; };
+  struct Due { double in; Kind kind; int string, fret; Touch t; double dampAfter, dampRate; int n = 0; };
   struct Grip { int string[kS], fret[kS]; double cost; };
   double ur();
-  Touch touch(double v, bool up, int string);
+  Touch touch(double v, bool up, int string, bool line = false);
   bool finger(const std::vector<int>& notes, Grip& g, bool comp) const;
   bool voice(std::vector<Asked>& notes, Grip& g);
   void play();
   void chord(std::vector<Asked>& notes);
   void octave(const Asked& lo, const Asked& hi);
   void single(const Asked& a);
+  bool pinch(const Asked& a);
+  bool harmonic(const Asked& a, const bool* avoid);
+  bool beyond(std::vector<Asked>& notes);
+  bool beyond_ = false, pinch_ = false;
+  double pure_[kS] = {};
   void sounding(int s, int midi, int fret, int vel, bool ghost);
+  // The plan, and what of it is under way on each string: a stroke's own (vibrato, curl, cut, fall), a glide.
+  const JazzStroke* planned(int midi);
+  void take(int s, const JazzStroke* p);
+  void glide(int s, double from, double to, double secs, double wait = 0);
+  std::vector<JazzStroke> plan_;
+  size_t planAt_ = 0;
+  double light_ = 1;
+  float lightGain_ = 1;
+  struct Own { bool on = false, joins = false, fallen = false; double vib = 0, vibIn = 0, curl = 0, cut = 0, fall = 0, trill = 0, trillTo = 0, ring = -1; } own_[kS];
+  struct Glide { bool on = false, off = false; double from = 0, to = 0, secs = 0.05, t = 0; } glide_[kS];
+  double place1_ = 0;  // (this stroke's place, the plan's)
   GuitarModel& m_;
   Rng rng_{2707};
   std::vector<Asked> asked_;

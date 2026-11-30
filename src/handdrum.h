@@ -28,7 +28,7 @@
 
 namespace pajupilli {
 
-bool handDrum(const Instrument& inst);  // -inst conga, bongo, timbale
+bool handDrum(const Instrument& inst);  // -inst conga, bongo, timbale, darbuka
 
 struct HandDrumSpec {
   HeadSpec head;
@@ -36,6 +36,8 @@ struct HandDrumSpec {
   double footA = 0.1;      // the foot's radius (m): the end correction 0.6 a
   double pipeQ = 12;       // its modes' Q (wall and radiation losses)
   int pipeModes = 3;
+  // A goblet instead (darbuka): the bowl's air a spring, the neck's a mass (Helmholtz). 0: none.
+  double bowlV = 0, neckA = 0, neckL = 0;  // m^3, the neck's radius and length (m)
   // The striker: a hand (fingers) or a stick.
   double mass = 0.03;      // kg
   double K = 1e6;          // N/m^alpha
@@ -120,8 +122,8 @@ class HandDrum {
 class HandDrumModel : public Tube {
  public:
   explicit HandDrumModel(const Instrument& inst);
-  HandDrum& drum(int i) { return *drums_[i]; }
-  int kind() const { return kind_; }  // 0 conga, 1 bongo, 2 timbale
+  HandDrum& drum(int i) { return *drums_[kind_ == 3 ? 0 : i]; }
+  int kind() const { return kind_; }  // 0 conga, 1 bongo, 2 timbale, 3 darbuka (one drum, both [0] and [1])
   double testResponse() const override { return last_; }
   void resetAir() override;
 
@@ -142,6 +144,8 @@ class HandDrumPlayer : public Performer {
   explicit HandDrumPlayer(HandDrumModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int) override {}
+  // The next stroke held tighter, 0 .. 1 (an Arabic phrase's second closing dum; 1: the stop's, choked).
+  void tightNext(double how) { tight_ = how; }
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
   void seed(unsigned s) override { rng_.reseed((uint64_t(6007) << 32) | s); }
@@ -156,6 +160,9 @@ class HandDrumPlayer : public Performer {
   double now_ = 0;
   double lastT_[2] = {-1e9, -1e9};
   int lastHand_[2] = {1, 1}, lastVel_[2] = {0, 0};
+  void darbukaStroke(int midi, int velocity);
+  double lastAny_ = -1e9;
+  double tight_ = 0;
   double velMean_[2] = {80, 80};  // (each drum's recent velocity: what is an accent here)
 };
 

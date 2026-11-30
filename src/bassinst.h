@@ -87,6 +87,10 @@ class BassPlayer : public Performer {
   static double pluckPlace(double brightness);          // share from the bridge; -1: behind it
   // The next key is slapped (the pull turned outward, the string snapping back onto the board).
   void slapNext() { slapNext_ = true; }
+  // (the next note a dead one: the left hand's fingers draped on the string, a woody thud, no pitch)
+  void deadNext() { deadNext_ = true; }
+  // (the next note no string's: a light thump of the hand on the body; a loud dead note)
+  void thumpNext() { thumpNext_ = true; }
   static const char* pluckPlaceName(double brightness);
 
  protected:
@@ -111,6 +115,10 @@ class BassPlayer : public Performer {
   double rakeClock_ = 0, rakeDepth_ = 0;
   double vibPhase_ = 0;
   bool slapNext_ = false;
+  bool deadNext_ = false;
+  bool thumpNext_ = false;
+  double lastDepth_ = 0.004;  // (m, the last played note's pull; a dead note's is a share of it)
+  int lastPlayed_ = 2;        // (and its finger: src/bass.cc)
   Rng rng_{777};
   double urand() { return rng_.sym(); }
 };
@@ -124,11 +132,13 @@ class BassPlayer : public Performer {
 // G4), with time to ring (an eighth or more to the next note). Or an occasion (the owner,
 // 2026-11-28: "perhaps bass slap could happen if there is a crash at the same time and forte or
 // more in other accompaniment"): a crash cymbal struck with the note and the other parts at
-// forte; then any note, after the shortest wait (2 bars). PJ_BASS_SLAP=0: none.
+// forte; then any note, after the shortest wait (2 bars). None where the tempo is under
+// 100 quarter notes a minute (the owner, 2026-11-30; PJ_BASS_SLAP_BPM). PJ_BASS_SLAP=0: none.
 struct BassSlapNote {
   long tick;
   int key, vel;
   bool crashForte = false;  // (a crash with it, the rest of the band at forte or more)
+  double bpm = 120;         // (the tempo at it)
 };  // (one part's note-ons, in time order)
 std::vector<bool> planBassSlaps(const std::vector<BassSlapNote>& notes, int div, long barTicks, uint64_t seed);
 

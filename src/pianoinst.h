@@ -64,12 +64,43 @@ class PianoModel : public Tube {
   // is in (the front region of the board over it, for the room). Under the strings in the middle
   // of the keyboard; in the top octave much of the note: its thunk. (PJ_PIANO_ACTION: how loud.)
   void actionKnock(int key, double hammerSpeed);
+  // The pianist's left foot on the floor (Pocket.md 1.5): strength 0 .. 1. A stamp: the flat sole and the leg's mass,
+  // the heel and then the ball 7 ms after, a contact of 11 ms, the stage floor's low modes (62, 88, 128 Hz) and little above. A tap:
+  // the heel down, the ball and then the toes 9 ms after, light, a contact of 2 ms: the boards (210 Hz .. 1.2 kHz) and the
+  // sole's click (1 .. 4 kHz, gone in 8 ms). Kinds 1 the tap, 2 the flat stamp; Monk's rocking right foot: 3 the ball (and tip) on 1 and 3,
+  // 4 the heel on 2 and 4 (the heel's hard block, one contact of 5 ms, under the stamp, a sharper knock).
+  // The ball's and the toes' strokes differ by how the sole meets the floor (the owner: "slap vs. tap"): flat, all of it at
+  // once, a slap (the boards driven, a broad burst of 0.5 .. 5 kHz, 5 ms); on its side first, a tap (the edge's tick,
+  // narrow, a ring of the sole at 1.1 .. 2.6 kHz, the rest rolled down 5 .. 14 ms later, soft). The foot's roll drifts
+  // from stroke to stroke and now and then changes altogether (PJ_FOOT_ROLL: how much, 1).
+  // Its loudness is the piano's of the last seconds, usually 15 dB under (PJ_FOOT_DB; the owner: "never exceed", "usually like
+  // -15 db under"), 1.5 dB either way by its strength: even, under the music (scaled to the last 40 ms it varied by 15 dB: "not even enough"). PJ_FOOT_SOLE 1: leather, 0: rubber (no click).
+  void foot(int kind, double strength);
+  // A breath through the nose and the mouth, `secs` long: in (brighter, rising) or out (darker, falling). Its
+  // level: PJ_BREATH_DB, -60, under a forte of the piano (breathing 10 .. 25 dB SPL against a piano's 60 .. 100).
+  void breath(bool in, double secs, double strength);
 
  private:
   static constexpr int kActBands = 4, kActModes = 4;
   float actRe_[kActBands][kActModes] = {}, actIm_[kActBands][kActModes] = {};
   float actC_[kActBands][kActModes] = {}, actS_[kActBands][kActModes] = {}, actD_[kActBands][kActModes] = {};
   bool actOn_ = false;
+  static constexpr int kFloorModes = 7;
+  struct Contact { double t = 1e9, at = 0, len = 0.01, force = 0, click = 0; double edge = 0; bool tap = false; };  // (t: s since the foot came; its contact at `at`)
+  Contact sole_[4];
+  int soleNext_ = 0;
+  float flRe_[kFloorModes] = {}, flIm_[kFloorModes] = {}, flC_[kFloorModes] = {}, flS_[kFloorModes] = {};
+  float clickEnv_ = 0, clickD_ = 0, clickLo_ = 0, clickHi_ = 0, clickHiA_ = 0, clickLoA_ = 0;
+  bool footOn_ = false;
+  double roll_ = 0.4;  // (0 flat .. 1 on its side)
+  float soRe_ = 0, soIm_ = 0, soC_ = 0, soS_ = 0;  // (the sole's edge, ringing)
+  float loud_ = 0;  // (the piano's power, smoothed over 4 s: the foot's strokes are scaled to it)
+  double brT_ = 1e9, brLen_ = 1, brAmp_ = 0;
+  bool brIn_ = true;
+  float brLo_[2] = {}, brHi_ = 0;
+  Rng breathRng_{6133};
+  float breathSample();
+  Rng footRng_{4111};
   float actGain_ = 0, hallAct_ = 1, blendAct_ = 1;
   double hallShare_ = 0;
   // The top keys' hammer tick: the hard felt on a short, thin string, a faint hiss of high,
@@ -101,6 +132,7 @@ class PianoModel : public Tube {
   int boxLen_[3] = {2, 2, 2};
   void controlStep() override {}
   float sample() override;
+  float footSample();
   Piano piano_;
   float last_ = 0;
   std::vector<float> side_, sideOut_;
@@ -129,6 +161,11 @@ class PianoPlayer : public Performer {
   void planGentleRelease() { lastUp_ = true; }
   void seed(unsigned) override {}
   static double hammerSpeed(int velocity, double dynamics);  // m/s
+  void foot(int kind, double strength) { m_.foot(kind, strength); }
+  void breath(bool in, double secs, double strength) { m_.breath(in, secs, strength); }
+  // The soft pedal (CC 67): a grand's una corda; an upright's moves the hammers nearer (a softer blow, the
+  // same felt and strings).
+  void softPedal(int cc);
 
  private:
   int fold(int midi) const;
@@ -144,6 +181,7 @@ class PianoPlayer : public Performer {
   int lo_ = 0, hi_ = 127;
   bool held_ = false;  // the sustain pedal, as last told (printed when it changes)
   double t_ = 0;       // the player's clock (s)
+  double nearer_ = 0;  // (an upright's soft pedal)
 };
 
 }  // namespace pajupilli

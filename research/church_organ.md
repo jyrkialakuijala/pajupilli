@@ -628,7 +628,7 @@ well as excites the space itself."*
 - **Diffuse late reverb** with frequency-dependent decay (per band), dense enough to sound smooth
   (no flutter, no metallic ring) over 6-7 s.
 
-**What `src/room.*` does now [read]:** a shoebox (2 : 1.4 : 0.7), the `church` at 15 000 m³ and
+**What `src/room.*` does now [read]:** a shoebox (2 : 1.4 : 0.7; since 2026-11-30 2.604 : 2.134 : 1), the `church` at 15 000 m³ and
 RT60 **4.0 s**, a 16-line FDN with one low-pass per line (shorter T60 at high frequencies), early
 reflections to 2nd order per source and microphone (24 each), the listener 6 m from a line of
 players, the direct sound of every player to every other (O(n²)).
@@ -880,7 +880,7 @@ beyond that the diffuse field. Each reflection band-shaped, about **300 Hz to 8 
 best at 1-4 kHz, more so at second order; and **each image a discrete, delayed copy at its own
 geometric time**, so that transients stay sharp (no FIRs, diffusers or allpasses on the images).
 
-- **`src/room.*` now** [read]: a shoebox 2 : 1.4 : 0.7; images to second order off all six surfaces
+- **`src/room.*` now** [read]: a shoebox 2 : 1.4 : 0.7 (since 2026-11-30 2.604 : 2.134 : 1); images to second order off all six surfaces
   (24 + the direct, per source and microphone), 1/r, delayed r/c, each wall a frequency-independent
   sqrt(1 - alpha) (side walls 0.4x, ends and ceiling 0.8x, the floor 2.5x the mean); no air
   absorption; direction only through two spaced, angled microphones; `lateral()` reports the first

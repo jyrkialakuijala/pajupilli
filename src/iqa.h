@@ -22,6 +22,7 @@ namespace pajupilli {
 struct Iqa {
   enum Role { kNone, kDum, kTek, kBetween };
   bool on = false;       // a Middle Eastern piece
+  bool congas = false;   // (the file has congas: they, not its bongos, are the darbuka)
   const char* name = ""; // the cycle (n 0: none made out)
   int n = 0;             // its slots ...
   double slot = 0.5;     // ... each so many quarter notes

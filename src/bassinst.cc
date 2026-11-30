@@ -203,6 +203,7 @@ extern const Instrument kPlucked[] = {
     {"pea-whistle", 0, 71, 72, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The hand drums (src/handdrum.cc): General MIDI's 60, 61 (bongos), 62 .. 64 (congas), 65, 66 (timbales).
     {"conga", 0, 62, 64, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    {"darbuka", 0, 60, 65, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"bongo", 0, 60, 61, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"timbale", 0, 65, 66, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The small sounds below 35 (src/percextras.cc; research/gm2_extras.md).
@@ -366,10 +367,18 @@ void BassPlayer::noteOn(int midi, int velocity) {
   if (midi < inst_.lo || midi > inst_.hi) return;
   const bool slapped = slapNext_;  // (the bassist's choice for this note: planBassSlaps)
   slapNext_ = false;
+  if (thumpNext_) {  // (its strength by the last pull, as a dead note's: PJ_BASS_THUMP, N a mm)
+    thumpNext_ = false;
+    static const double kThump = knob("PJ_BASS_THUMP", 0.8);
+    m_.bass().thump(kThump * lastDepth_ * 1000 * (1 + 0.1 * urand()), 0.007 * (1 + 0.15 * urand()));
+    return;
+  }
+  const bool dead = deadNext_;  // (planBassChoices)
+  deadNext_ = false;
   static const double glideVel = knob("PJ_GLIDEVEL", 45), dvGlide = knob("PJ_DVGLIDE", 30);
   Bass& b = m_.bass();
   // The left hand alone: a soft key under a held one, on that key's string.
-  if (lastString_ >= 0 && key_[lastString_] >= 0 && velocity <= glideVel && velocity - lastVel_ <= -dvGlide &&
+  if (!dead && lastString_ >= 0 && key_[lastString_] >= 0 && velocity <= glideVel && velocity - lastVel_ <= -dvGlide &&
       midi >= open_[lastString_] && midi - open_[lastString_] <= 24 && midi <= top_ && !harm_[lastString_]) {
     const int s = lastString_;
     const int from = key_[s], semis = midi - open_[s];
@@ -402,7 +411,7 @@ void BassPlayer::noteOn(int midi, int velocity) {
   // before it pulls (Bass::pluck's holdDamp): a clean second attack. In a run of the same note
   // the pairs follow one another. (PJ_BASS_PAIRS=0: off.)
   static const bool kPairs = knob("PJ_BASS_PAIRS", 1) > 0;
-  const bool again = kPairs && midi == lastMidi_ && midi <= top_ && sinceAny_ < 1.2 && pluckPlace(brightness_) >= 0;
+  const bool again = !dead && kPairs && midi == lastMidi_ && midi <= top_ && sinceAny_ < 1.2 && pluckPlace(brightness_) >= 0;
   pairPos_ = again ? pairPos_ ^ 1 : 0;
   const bool second = again && pairPos_ == 1;
   enum { kWFinger = 1, kWPlace = 2, kWAngle = 4, kWString = 8, kWSlide = 16, kWVib = 32 };
@@ -453,6 +462,11 @@ void BassPlayer::noteOn(int midi, int velocity) {
   double depth = std::min(0.012, (0.002 + 0.007 * v * v) * (0.6 + 0.8 * dyn_) * (1 + 0.06 * urand()));
   if (second && std::abs(velocity - lastVel_) < 12)  // (keys alike: the hand shapes the two)
     depth = std::min(0.012, depth * (echo ? 0.78 : 1.2));
+  // (a dead note: the same hand, a share of the pull it just made; its loudness is that of the
+  // quarters round it, not the key's: PJ_BASS_DEAD_DEPTH)
+  static const double kDeadDepth = knob("PJ_BASS_DEAD_DEPTH", 0.8);
+  if (dead) depth = kDeadDepth * lastDepth_ * (1 + 0.06 * urand());
+  else lastDepth_ = depth;
   // Where: the brightness knob (pluckPlace); loud notes a little nearer the
   // bridge.
   const double place = pluckPlace(brightness_);
@@ -499,6 +513,8 @@ void BassPlayer::noteOn(int midi, int velocity) {
                : fast > 0.3 ? -1 : velocity <= kFlatVel ? 4 : 2;
   if ((ways & kWFinger) && hardness_ > 0.75)  // (the other finger: a tip after a pad, the other tip after a tip)
     finger = lastFinger_ == 0 ? 1 : lastFinger_ == 1 ? 0 : (urand() < 0 ? 0 : 1);
+  if (dead) finger = lastPlayed_;
+  else lastPlayed_ = finger;
   lastFinger_ = finger;
   if (harmonic) {  // a fingertip near the bridge; the other hand's finger touches
     b.pluck(s, semis ? b.openLength(s) / std::exp2((semis + b.spec().openFlat[s]) / 12.0) : 0, 1.3 * depth, 0.085 + 0.01 * urand(), 0.05, 0);
@@ -525,12 +541,16 @@ void BassPlayer::noteOn(int midi, int velocity) {
     for (int k = 0; k < 4; ++k)  // (the hand lies across the others too)
       if (k != s && key_[k] < 0) b.damp(k, 60);
   }
+  // A dead note in a line: two or three fingers flat on this string (PJ_BASS_DEAD_DAMP, 1/s); the
+  // others are left as they are.
+  static const double kDead = knob("PJ_BASS_DEAD_DAMP", 220);
+  if (dead && !harmonic) b.damp(s, kDead);
   // Stopped notes are slid into a little from below (5-20 c, more when loud;
   // gone in ~50 ms): the finger settles.
   scoop_[s] = semis > 0 && !harmonic && fast < 0.3 ? (5 + 15 * v) * (0.5 + 0.5 * std::fabs(urand())) : 0;
   if ((ways & kWSlide) && semis > 0) scoop_[s] = 50 + 50 * std::fabs(urand());  // (a quarter- to a semitone below)
   vibSoon_[s] = (ways & kWVib) && semis > 0;
-  lastMidi_ = midi;
+  lastMidi_ = dead ? -1 : midi;  // (no pair made with a dead note)
   if (semis > 0) hand_ = semis;
   key_[s] = midi;
   since_[s] = 0;
@@ -1060,6 +1080,7 @@ std::vector<bool> planBassSlaps(const std::vector<BassSlapNote>& notes, int div,
   static const double kMode = knob("PJ_BASS_SLAP", 1);
   if (kMode < 0.5 || kMode > 1.5 || notes.empty()) return slap;  // (2: the velocity decides, in the player)
   static const int kMin = std::max(1, int(knob("PJ_BASS_SLAP_MIN", 2))), kMax = std::max(kMin, int(knob("PJ_BASS_SLAP_MAX", 16)));
+  static const double kSlow = knob("PJ_BASS_SLAP_BPM", 100);
   const long bar = barTicks > 0 ? barTicks : 4L * div;
   Rng rng(seed);
   auto wait = [&] { return kMin + std::min(kMax - kMin, int(0.5 * (rng.uniform() + 1) * (kMax - kMin + 1))); };
@@ -1088,6 +1109,7 @@ std::vector<bool> planBassSlaps(const std::vector<BassSlapNote>& notes, int div,
   for (size_t i = 0; i < notes.size(); ++i) {
     const BassSlapNote& n = notes[i];
     if (n.key > 67) continue;
+    if (n.bpm < kSlow - 0.05) continue;  // (a file's 100 is 99.9999)
     // With a crash and the band at forte, any note may be slapped once the shortest wait is over.
     const bool occasion = n.crashForte && n.tick >= soonest;
     if (!occasion && (n.tick < allowed || n.vel < strong || n.vel < barMax[i])) continue;

@@ -3,7 +3,9 @@
 #include <cmath>
 #include <cstring>
 
+#include "drumkit.h"
 #include "knob.h"
+#include "rideplan.h"
 #include "songclock.h"
 #include "vmath.h"
 
@@ -82,10 +84,13 @@ SnarePlayer::SnarePlayer(SnareModel& m) : Performer(m), m_(m) {
   // The hand's pace round the circle, and the time it has taken to each place.
   {
     double t = 0;
+    const double skew = std::clamp(knob("PJ_SNARE_SKEW", 1), 0.0, 2.0);
     for (int i = 0; i < kWarp; ++i) {
       double d = 2 * kPi * ((i + 0.5) / kWarp - pullAt_);
       d -= 2 * kPi * std::floor(d / (2 * kPi) + 0.5);
-      warpW_[i] = 1 + pull_ * std::exp(-d * d / (2 * pullWide_ * pullWide_));
+      // (the hand gathers speed into the beat and lets go behind it, PJ_SNARE_SKEW; 0: alike on both sides)
+      const double w = pullWide_ * (d < 0 ? 1 + 0.25 * skew : 1 - 0.4 * skew);
+      warpW_[i] = 1 + pull_ * std::exp(-d * d / (2 * w * w));
       warpT_[i] = t;
       t += 1 / warpW_[i] / kWarp;
     }
@@ -101,6 +106,17 @@ SnarePlayer::SnarePlayer(SnareModel& m) : Performer(m), m_(m) {
 }
 
 double SnarePlayer::ur() { return rng_.unit(); }
+
+// The drummer's own strokes (not the file's) on the file's scale: a stroke of velocity `v` as a file's slap would be played (the drums'
+// calibration, drumkit.h), between its steps.
+static double ownSpeed(double v, double dyn) {
+  static const bool kOwn = knob("PJ_SNARE_OWNCAL", 1) > 0;
+  v = std::clamp(v, 1.0, 126.0);
+  const int i = int(v);
+  if (!kOwn) return SnarePlayer::strokeSpeed(i, dyn);
+  const double a = SnarePlayer::strokeSpeed(drumVelocity(39, Kit::kBrush, i), dyn), b = SnarePlayer::strokeSpeed(drumVelocity(39, Kit::kBrush, i + 1), dyn);
+  return a + (v - i) * (b - a);
+}
 
 double SnarePlayer::strokeSpeed(int velocity, double dynamics) {
   const double v = std::clamp(velocity, 1, 127) / 127.0;
@@ -118,7 +134,7 @@ void SnarePlayer::noteOn(int midi, int velocity) {
   if (midi == 40) {  // the swirl: the left hand
     swirl_ = true;
     load_ = 0.15 + 1.1 * fastPow(std::clamp(velocity, 1, 127) / 127.0, 1.3);
-    if (!brushing_) ownLoad_ = held_ * load_;  // (and the brushing goes on when the key is let go)
+    if (!brushing_) ownLoad_ = held_ * load_, weight_ = 0;  // (and the brushing goes on when the key is let go)
     brushing_ = true;
     return;
   }
@@ -245,6 +261,9 @@ void SnarePlayer::control(double dt) {
       rhBusy = false;
     }
   }
+  // (the swirl's decorations, its slaps, its taps, its flat sweeps, only where not much happens in the melody:
+  // PJ_SNARE_ROOM, the most of SongClock::melody, 0.4; over 1: anywhere)
+  static const double kRoom = knob("PJ_SNARE_ROOM", 0.4);
   // Both brushes on the head. Asked for (key 40 held), or of the drummer's
   // own accord: brush strokes are being played, so between them the head is
   // never left alone, and for a while after the last.
@@ -268,6 +287,62 @@ void SnarePlayer::control(double dt) {
     return;
   }
   const bool time = own && sinceTap_ < 1.5 * gap_;  // strokes are coming
+  // (The right hand on the ride or the hi-hat keeps the time: not on the head too, neither circling nor tapping. PJ_SNARE_HAND=0: as if it had three.)
+  static const double kHand = knob("PJ_SNARE_HAND", 1);
+  const bool handKept = kHand > 0 && SongClock::get().handNow();
+  // A slow ballad's backbeat (the owner's notes, 2026-11-30; with the hands the other way round: the left sweeps, the right slaps): under 85 a minute, in
+  // jazz, in four, the right hand free and the file's drummer not on the snare (none in the bar before this one nor in it): dry flat slaps
+  // on 2 and 4, behind the beat (6 ms at 85 a minute, 22 at 55 and under), against a sweep of two beats a round, constant in weight and volume. Where
+  // little happens in the melody, between them a feather-light tap on the swung "and" of 2 and of 4 (a fifth of a slap), and at the end of every second four bars,
+  // half the times, a firmer one on the last "and" into the next. Under a busy melody, a singer or a bass solo the slaps alone, 4 to 6 dB softer.
+  // Decided by the bar. PJ_SNARE_BALLAD (1; 0: none), _VEL (a slap, on the file's scale), _GHOST, _LAY (its lag, x).
+  {
+    static const double kBallad = knob("PJ_SNARE_BALLAD", 1), kVel = knob("PJ_SNARE_BALLAD_VEL", 84), kGhost = knob("PJ_SNARE_BALLAD_GHOST", 0.2),
+                        kLay = knob("PJ_SNARE_BALLAD_LAY", 1);
+    const SongClock& ck = SongClock::get();
+    const double bl = std::max(ck.beatLen, 0.1), bpm = 60 / bl;
+    const double lay = kLay * 1e-3 * (6 + 16 * std::clamp((85 - bpm) / 30, 0.0, 1.0));
+    const double b = ck.beat - (ck.lateNow() + lay) / bl;
+    const long bar = long(std::floor(b / 4));
+    if (!own || !ck.valid || kBallad <= 0) {
+      ballad_ = false;
+      balladBeat_ = -1;
+    } else {
+      if (bar != balladBar_ || balladBeat_ < 0) {
+        balladBar_ = bar;
+        ballad_ = ck.jazz && std::lround(ck.beatsPerBar) == 4 && bpm < (ballad_ ? 90 : 85) && swirlFor_ > 4 * bl && !asked && !rhAway_ && !handKept && !ck.snareIn(4 * bar - 4, 4 * bar + 4.2);
+      }
+      if (handKept || rhAway_ || asked) ballad_ = false;
+      if (ballad_ && balladBeat_ >= 0 && b > balladBeat_ && b - balladBeat_ < 0.5) {
+        const bool busy = ck.melodyNow() >= kRoom;
+        double soft = busy ? std::pow(10.0, -4 * 0.8 / 20) : 1;
+        for (const SongClock::TapCue& c : ck.tapCues)
+          if (ck.beat >= c.b0 && ck.beat < c.b1 && c.kind != SongClock::kTapAnswer) soft = std::pow(10.0, -6 * 0.8 / 20);
+        auto stroke = [&](double at, double level, bool flat) {  // (at: in the bar, beats; level: of a slap's loudness)
+          at += 4.0 * bar;
+          if (!(at > balladBeat_ && at <= b)) return;
+          const double R0 = s.batter().radius();
+          const double r = ((flat ? 0.34 : 0.45) + 0.04 * (ur() - 0.5)) * R0, th = -0.6 + 0.15 * (ur() - 0.5);
+          rh.jump(r * std::cos(th), r * std::sin(th), 1.2);
+          const double v = ownSpeed(kVel + 5 * (ur() - 0.5), dyn_) * slapGain() * soft * fastPow(level, 0.8);  // (1.25 dB of sound a dB of speed)
+          if (flat) rh.strike(v, 0.5e-3, 1.5e-3, 0.03);
+          else rh.strike(v, 2.5e-3, 0.7e-3, 0.02);
+          rhT_ = -1;
+          slapT_ = 0.15;
+        };
+        Rng br((uint64_t(0xba11ad) << 32) | uint32_t(bar));  // (the bar's own draw)
+        const bool cue = bar % 8 == 7 && br.unit() < 0.5;
+        stroke(1, 1, true);
+        stroke(3, 1.06, true);
+        if (!busy && soft == 1) {
+          stroke(1.667, kGhost, false);
+          stroke(3.667, cue ? 0.6 : kGhost, cue);
+        }
+      }
+      balladBeat_ = b;
+    }
+    balladIn_ += ((ballad_ ? 1.0 : 0.0) - balladIn_) * std::min(1.0, dt / (2 * bl));
+  }
   // A swirl going on and on: after eight bars of it, its phrases (four bars) now and then
   // lighter (about one in three, to 55 .. 70 %), easing there over a beat; and when no strokes
   // come, a slap of the right hand into the round now and then, on two or four (fewer in the
@@ -284,7 +359,7 @@ void SnarePlayer::control(double dt) {
         arcPhrase_ = phrase;
         Rng hr((uint64_t(0xa7c) << 32) | uint32_t(phrase));  // (the phrase's own draws: the same phrase, the same arc)
         const double u = hr.unit(), w = hr.unit();
-        arcTo_ = u < 0.35 ? 1 - kArc * (0.3 + 0.15 * w) : 1;
+        arcTo_ = u < 0.35 && !ballad_ ? 1 - kArc * (0.3 + 0.15 * w) : 1;
       }
     } else {
       arcTo_ = 1;
@@ -296,12 +371,12 @@ void SnarePlayer::control(double dt) {
       const int inBar = int(((beatI % 4) + 4) % 4);
       Rng hr((uint64_t(0x51a) << 32) | uint32_t(beatI));  // (the beat's own draw)
       const double u = hr.unit();
-      if (kSlaps > 0 && swirlFor_ > 8 * barLen && (inBar == 1 || inBar == 3) && !time && !rhAway_ && rhT_ < 0 &&
-          sinceTap_ > 2 * barLen / 4 && u < kSlaps * 0.22 * arc_) {
+      if (kSlaps > 0 && swirlFor_ > 8 * barLen && (inBar == 1 || inBar == 3) && !time && !handKept && !tapHand_ && !ballad_ && !rhAway_ && rhT_ < 0 &&
+          sinceTap_ > 2 * barLen / 4 && u < kSlaps * 0.22 * arc_ && (ck.melody.empty() || ck.melodyNow() < kRoom)) {
         const double R0 = s.batter().radius();
         const double r = (0.3 + 0.15 * ur()) * R0, th = -0.6 + 0.3 * (ur() - 0.5);
         rh.jump(r * std::cos(th), r * std::sin(th), 1.2);
-        rh.strike(strokeSpeed(55 + int(25 * ur()), dyn_) * slapGain(), 0.5e-3, 3e-3, 0.035);
+        rh.strike(ownSpeed(80 + int(20 * ur()), dyn_) * slapGain(), 0.5e-3, 3e-3, 0.035);
         rhT_ = -1;
         slapT_ = 0.15;
       }
@@ -315,11 +390,11 @@ void SnarePlayer::control(double dt) {
   // "and"; and 2 "and", 4 with the two quick ones after it (not in a fast tempo). The first of a group a little
   // harder, each tap a little elsewhere on the head, towards its edge: a bright "tsut", not a slap.
   {
-    static const double kTaps = knob("PJ_SNARE_TAPS", 0.75), kTapVel = knob("PJ_SNARE_TAP_VEL", 20);  // (the taps' velocity: light, a group's first; the others 8 under)
+    static const double kTaps = knob("PJ_SNARE_TAPS", 0.75), kTapVel = knob("PJ_SNARE_TAP_VEL", 72);  // (the taps' velocity on the file's scale: a group's first; the others 12 under)
     const SongClock& ck = SongClock::get();
     const double bl = ck.valid ? ck.beatLen : std::max(pulse_, 0.2);
-    const double beatNow = ck.valid ? ck.beat : swirlFor_ / bl;
-    const bool free = kTaps > 0 && !time && !rhAway_ && rhT_ < 0 && swirlFor_ > 4 * bl && sinceTap_ > 2 * bl;
+    const double beatNow = ck.valid ? ck.beat - ck.lateNow() / std::max(bl, 0.1) : swirlFor_ / bl;  // (the band's beat)
+    const bool free = kTaps > 0 && !time && !handKept && !ballad_ && !rhAway_ && rhT_ < 0 && swirlFor_ > 4 * bl && sinceTap_ > 2 * bl;
     const long phrase = long(std::floor(beatNow / 8));
     if (phrase != tapPhrase_) {
       tapPhrase_ = phrase;
@@ -342,19 +417,21 @@ void SnarePlayer::control(double dt) {
       if (tapCue_ < cues.size() && cues[tapCue_].b0 <= beatNow) { mode = cues[tapCue_].kind; a0 = cues[tapCue_].b0; a1 = cues[tapCue_].b1; }
     }
     int fig = tapFig_, soft = 0;
-    if (mode == SongClock::kTapThin && fig >= 0) fig = 0, soft = 6;
+    // (the melody has the room: no taps)
+    if (fig >= 0 && ck.melodyNow() >= kRoom) fig = -1;
+    if (mode == SongClock::kTapThin && fig >= 0) fig = 0, soft = std::max(soft, 6);
     if (mode == SongClock::kTapHush && fig >= 0) fig = phrase & 1 ? -1 : 0, soft = 8;
     const bool answer = mode == SongClock::kTapAnswer && kTaps > 0;
     auto tap = [&](int vel) {
       const double R0 = s.batter().radius();
       const double r = (0.45 + 0.07 * tapRng_.uniform()) * R0, th = -0.6 + 0.15 * tapRng_.uniform();
       rh.jump(r * std::cos(th), r * std::sin(th), 1.2);
-      rh.strike(strokeSpeed(std::max(4, vel + int(4 * tapRng_.uniform())), dyn_) * arc_, (3.0 + 0.8 * tapRng_.uniform()) * 1e-3, 0.7e-3, 0.03);
+      rh.strike(ownSpeed(std::max(4, vel + int(4 * tapRng_.uniform())), dyn_) * arc_, (3.0 + 0.8 * tapRng_.uniform()) * 1e-3, 0.7e-3, 0.03);
       rhT_ = -1;
       slapT_ = 0.1;
     };
-    tapHand_ = free && (answer || fig >= 0);
-    if (tapHand_ && tapBeat_ >= 0 && beatNow > tapBeat_ && beatNow - tapBeat_ < 1) {
+    tapHand_ = ballad_ || (free && (answer || fig >= 0));
+    if (tapHand_ && !ballad_ && tapBeat_ >= 0 && beatNow > tapBeat_ && beatNow - tapBeat_ < 1) {
       if (answer) {
         // (the grid: every beat and its swung off-beat; the answer from the first of them in the gap)
         const double g = std::floor(a0);
@@ -364,7 +441,7 @@ void SnarePlayer::control(double dt) {
         const double at[3] = {first, first + (bl < 0.3 ? 1 : on ? 0.667 : 0.333), first + (bl < 0.3 ? 2 : 1)};
         const int n = at[2] <= a1 - 0.2 ? 3 : at[1] <= a1 - 0.2 ? 2 : at[0] <= a1 - 0.2 ? 1 : 0;
         for (int k = 0; k < n; ++k)
-          if (at[k] > tapBeat_ && at[k] <= beatNow) tap(int(kTapVel) + (k == 0 ? 5 : -3));
+          if (at[k] > tapBeat_ && at[k] <= beatNow) tap(int(kTapVel) + (k == 0 ? 8 : -5));
       } else {
         const double bar0 = 4 * std::floor(tapBeat_ / 4);
         for (int rep = 0; rep < 2; ++rep)
@@ -372,7 +449,7 @@ void SnarePlayer::control(double dt) {
             const double at = bar0 + 4 * rep + kFig[fig][k];
             if (!(at > tapBeat_ && at <= beatNow)) continue;
             const bool lead = k == 0 || kFig[fig][k] - kFig[fig][k - 1] > 1;
-            tap(int(kTapVel) - (lead ? 0 : 8) - soft);
+            tap(int(kTapVel) - (lead ? 0 : 12) - 2 * soft);
           }
       }
     }
@@ -380,29 +457,132 @@ void SnarePlayer::control(double dt) {
   }
   // One whoosh that never stops: the left hand goes round in smooth circles.
   //   - Its tempo is the song's beat (a MIDI file's own; alone: the pulse
-  //     heard in the strokes), a turn every two beats; at a slow beat (two
-  //     of them longer than 1.7 s) one turn a beat, at a very fast one a
-  //     turn a bar. Once chosen it is kept: only when a turn would take less
-  //     than 0.4 s or more than 2 s does the hand change to another.
+  //     heard in the strokes), a turn by the song's plan (swirlTurn), alone
+  //     the same without the texture: 0.3 to 0.8 s a turn whatever the tempo.
   //   - Each turn has its pull: through one part of the circle (drawn
   //     towards the drummer) the hand speeds up and bears down, and eases
   //     round the rest. The pull falls on the beat: the second and the
   //     fourth when a turn takes two.
   const SongClock& clock = SongClock::get();
   const double B = clock.valid ? clock.beatLen : pulse_;
-  if (turnBeats_ == 0 || turnBeats_ * B < 0.4 || turnBeats_ * B > 2.0) turnBeats_ = 2 * B > 1.7 ? 1 : 2 * B < 0.45 ? 4 : 2;
+  // (PJ_SNARE_TURN: the beats a turn takes, whatever the tempo; 0: as above. A turn a beat or less: the pulls on 2 and 4 the
+  // stronger, PJ_SNARE_TURN24.)
+  static const double kTurn = knob("PJ_SNARE_TURN", 0), k24 = knob("PJ_SNARE_TURN24", 0.35);
+  if (kTurn > 0) turnBeats_ = kTurn;
+  else if (clock.valid && !clock.swirlTurns.empty()) {
+    double want = clock.swirlTurns.front().second;
+    for (const auto& [from, turn] : clock.swirlTurns)
+      if (clock.beat >= from - 0.01) want = turn;
+    // (the tempo moving within the phrase: never over a second, nor under a quarter of one; back only well inside)
+    if (want * B * turnCut_ > 1.0) turnCut_ *= want == 3 ? 1 / 3.0 : 0.5;
+    else if (want * B * turnCut_ < 0.25) turnCut_ *= 2;
+    else if (turnCut_ != 1 && want * B < 0.85 && want * B > 0.3) turnCut_ = 1;
+    turnBeats_ = std::clamp(want * turnCut_, 0.5, 4.0);
+  } else {
+    turnBeats_ = swirlTurn({60 / std::max(B, 0.1), 2.2, false, clock.valid ? clock.beatsPerBar : 4.0}, turnBeats_);
+  }
+  // With the ride's figure r---r-r- (the owner, 2026-11-30: "two ding, ding-a's match a swoosh", and notes by tempo), by the figure's quarter note:
+  //   0  under 85 a minute: a wide circle a figure, quickest on its second stroke (2 and 4): one sweep over two would stall;
+  //   1  to 115: one lazy figure of eight over two figures (a bar), turning on their first strokes (1 and 3), quickest on 2 and 4;
+  //   2  to 150: one oval over two figures, turning on 2 and 4, gathering through the skip into 3 and 1;
+  //   3  quicker: short lateral strokes, there and back a figure, turning on each of its strokes, a snap on 2 and 4.
+  // (PJ_SNARE_FIGURE_WAY: one of them whatever the tempo. Kept until 4 % past a border.)
+  static const int kWay = int(knob("PJ_SNARE_FIGURE_WAY", -1));
+  const SongClock::Figure* figure = nullptr;
+  if (clock.valid && handKept && kTurn <= 0)
+    for (const SongClock::Figure& f : clock.figures)
+      if (clock.beat >= f.b0 - 0.5 && clock.beat < f.b1) figure = &f;
+  if (figure) {
+    const double bpm = 120 / (figure->len * std::max(B, 0.05)), at[3] = {85, 115, 150};
+    int way = 0;
+    for (int i = 0; i < 3; ++i)
+      if (bpm >= at[i] * (figureIn_ < 0.01 ? 1 : figureWay_ > i ? 0.96 : 1.04)) way = i + 1;
+    figureWay_ = kWay >= 0 ? std::min(kWay, 3) : way;
+    turnBeats_ = (figureWay_ == 1 || figureWay_ == 2 ? 2 : 1) * figure->len;
+  }
+  if (ballad_ && !figure && kTurn <= 0) turnBeats_ = 2;  // (the ballad's sweep)
+  figureIn_ += ((figure ? 1.0 : 0.0) - figureIn_) * std::min(1.0, dt / std::max(B, 0.1));
+  if (figure) figure_ = *figure;
   const double P = turnBeats_ * B;
-  // Where in its turn the hand is (as a share of the turn's time), and where
-  // the song says it should be: it leans gently towards that.
-  const double at = phase_ / (2 * kPi);
-  const int ti = std::min(int(at * kWarp), kWarp - 1);
-  double lock = 0;
-  if (clock.valid) {
-    // (The pull's middle half a turn's time after the turn's first beat.)
-    const double want = std::fmod(clock.beat / turnBeats_ + 0.5 + warpT_[int(pullAt_ * kWarp)], 1.0);
-    double err = want - warpT_[ti];
-    err -= std::floor(err + 0.5);
-    lock = std::clamp(2.0 * err, -0.3, 0.3);
+  const int ti = std::min(int(phase_ / (2 * kPi) * kWarp), kWarp - 1);
+  static const double kLag = knob("PJ_SNARE_LAG", 1);
+  double swungPace = 1, late = 0.0084, deep = 0.42;
+  if (clock.valid && !clock.swirlLate.empty()) {
+    const double q = std::clamp(clock.beat, 0.0, double(clock.swirlLate.size()) - 1.001);
+    const size_t k = std::min(clock.swirlLate.size() - 1, size_t(q)), k1 = std::min(k + 1, clock.swirlLate.size() - 1);
+    late = clock.swirlLate[k] + (q - k) * (clock.swirlLate[k1] - clock.swirlLate[k]);
+    deep = clock.swirlDeep[k];
+  }
+  // The wheel (the owner, 2026-11-30: "an independent wheel (rotator with real and cosine part) and the rhythm of the piece
+  // would give it speed, it would also try to maintain its own speed or prepare for a new speed"): z' = i w z, |z| held at 1.
+  //     w' = (W - w) / inertia:  its own speed kept, drawn over `inertia` (PJ_SNARE_INERTIA, 2 beats) to the speed W the piece
+  // asks for, W already on its way to the next one two beats before a change. Each stroke of those who keep the time (the ride, the foot, the
+  // bass) tells the wheel where that beat is: it is pushed, in its place by PJ_SNARE_PUSH (0.22 of what it is off) and in its speed, and flies
+  // on by itself between them, and where nobody plays.
+  {
+    static const double kInertia = knob("PJ_SNARE_INERTIA", 2), kPush = knob("PJ_SNARE_PUSH", 0.22);
+    // (PJ_SNARE_CREST: the hand this share of a turn early; the swirl is loudest, by the place on the head, 0.16 of a turn after its pull)
+    static const double kCrest = knob("PJ_SNARE_CREST", 0);
+    static const double kFigureCrest = knob("PJ_SNARE_FIGURE_CREST", 0.0);  // (with the ride's figure: the hand this share of a turn early)
+    // Where in its turn the wheel should be at this beat: (the pull's middle half a turn's time after the turn's first beat; of a turn a beat
+    // or less, on it; the eighths swung 3 : 2; the hand behind it by SongClock::swirlLate, PJ_SNARE_LAG scaling it).
+    const double pullT = warpT_[int(pullAt_ * kWarp)];
+    auto wantAt = [&](double beat) {
+      double b = beat - kLag * late / std::max(B, 0.1) + (figure ? kFigureCrest : kCrest) * turnBeats_;
+      if (turnBeats_ < 1) {
+        const double f = b - std::floor(b);
+        b = std::floor(b) + (f < 0.6 ? f / 1.2 : 0.5 + (f - 0.6) / 0.8);
+      }
+      if (figure) {  // (0: a turnaround)
+        const double w = (b - figure->phase - (figureWay_ == 2 ? 0.5 * figure->len : 0.0)) / turnBeats_;
+        return w - std::floor(w);
+      }
+      const double w = b / turnBeats_ + (turnBeats_ <= 1 ? 0.0 : 0.5) + pullT;
+      return w - std::floor(w);
+    };
+    if (turnBeats_ < 1 && clock.valid) {
+      const double b = clock.beat - kLag * late / std::max(B, 0.1), f = b - std::floor(b);
+      swungPace = f < 0.6 ? 1 / 1.2 : 1 / 0.8;
+    }
+    double W = 1 / P;
+    if (clock.valid && kTurn <= 0)  // (the next speed, prepared: over the two beats before it)
+      for (const auto& [from, turn] : clock.swirlTurns)
+        if (const double to = from - clock.beat; to > 0.01 && to < 2 && turnCut_ == 1) W *= fastPow(turnBeats_ / turn, 1 - to / 2);
+    const bool fresh = wSpeed_ <= 0 || (clock.valid && (clock.now < wNow_ - 0.001 || clock.now > wNow_ + 0.5));
+    if (fresh) {  // (begun, or begun elsewhere in the song: as if it had been turning)
+      wSpeed_ = W;
+      const double ph = clock.valid ? 2 * kPi * wantAt(clock.beat) : phase_;
+      wRe_ = std::cos(ph);
+      wIm_ = std::sin(ph);
+      wShove_ = 0;
+      wPulse_ = 0;
+      while (wPulse_ < clock.pulses.size() && clock.pulses[wPulse_].t < clock.now) ++wPulse_;
+    }
+    wNow_ = clock.valid ? clock.now : -1;
+    wSpeed_ += (W - wSpeed_) * std::min(1.0, dt / (std::max(0.05, kInertia) * B));
+    auto push = [&](double beat, double w) {  // (a beat heard now)
+      const double is = std::atan2(wIm_, wRe_) / (2 * kPi) + wShove_;
+      double err = wantAt(beat) - is;
+      err -= std::floor(err + 0.5);
+      const bool far = std::fabs(wSpeed_ * P - 1) > 0.15;  // (on its way to another speed: its place comes after)
+      const double by = kPush * w * (far ? 0.2 : 1.0) * std::clamp(err, -0.25, 0.25);
+      wShove_ += by;
+      wSpeed_ = std::clamp(wSpeed_ * (1 + 0.12 * by * turnBeats_), 0.5 * W, 2 * W);
+    };
+    if (clock.valid && !clock.pulses.empty()) {
+      for (; wPulse_ < clock.pulses.size() && clock.pulses[wPulse_].t <= clock.now; ++wPulse_) push(clock.pulses[wPulse_].beat, clock.pulses[wPulse_].w);
+    } else if (clock.valid) {
+      const double b0 = clock.beat - dt / std::max(B, 0.1);  // (no one to hear: the song's own beat)
+      if (std::floor(b0) != std::floor(clock.beat)) push(std::floor(clock.beat), 1);
+    }
+    const double give = wShove_ * std::min(1.0, dt / 0.04);  // (a shove, over 40 ms)
+    wShove_ -= give;
+    const double da = 2 * kPi * (wSpeed_ * swungPace * dt + give), c = std::cos(da), sn = std::sin(da), re = wRe_;
+    wRe_ = re * c - wIm_ * sn;
+    wIm_ = re * sn + wIm_ * c;
+    const double g = 0.5 * (3 - (wRe_ * wRe_ + wIm_ * wIm_));
+    wRe_ *= g;
+    wIm_ *= g;
   }
   // No two rounds alike. At the top of each turn the hand takes new aims for
   // the next one and eases into them over the turn:
@@ -415,9 +595,15 @@ void SnarePlayer::control(double dt) {
   //   - how strong that turn's pull is;
   //   - and now and then, at the end of a phrase (every eighth turn, most
   //     times), one turn is not a circle but a sweep across and back, flat.
-  if (phase_ < lastPhase_) {
+  static const double kSteady = knob("PJ_SNARE_STEADY", 0.8), kBear = knob("PJ_SNARE_BEAR", 1.6), kAlone = knob("PJ_SNARE_ALONE", 2.2), kFigureLoad = knob("PJ_SNARE_FIGURE_LOAD", 1);
+  static const double kWayLoad[4] = {2.2, 2.4, 2.6, 2.2};  // (as loud as without the figure)
+  // (The left hand alone under the ride: over a bar into it and out of it.)
+  alone_ += ((handKept && turnBeats_ <= 1 ? 1.0 : 0.0) - alone_) * std::min(1.0, dt / (2 * std::max(B, 0.1)));
+  if (phase_ < lastPhase_ - kPi) {  // (round)
     ++turn_;
-    const double v = vary_;
+    // (Under the ride its quick turns, of a beat or less, are alike: what is heard through the cymbal is then the turn itself, not the difference
+    // from one turn to the next, which comes over two and four beats: a slower, confused swirl. PJ_SNARE_STEADY, how much.)
+    const double v = vary_ * (1 - kSteady * std::max({alone_, figureIn_, balladIn_})), k24now = k24 * (1 - 0.7 * alone_);
     if (--zoneHold_ <= 0) {
       if (ur() < 0.65) zone_ = -zone_;
       zoneHold_ = 2 + int(3 * ur());
@@ -431,8 +617,14 @@ void SnarePlayer::control(double dt) {
       r.ry = 1 + v * (0.16 * z + 0.26 * (ur() - 0.5));
       r.ang = v * 0.5 * (ur() - 0.5);
       r.load = 1 + v * (0.2 * z + 0.5 * (ur() - 0.5));
-      r.pull = 1 + v * 1.0 * (ur() - 0.5);
-      r.wipe = v > 0 && turn_ % 8 == 7 && ur() < 0.7 * v && h == 0 ? 1 : 0;
+      r.pull = (1 + v * 1.0 * (ur() - 0.5)) * (1 + 0.7 * kLag * (deep - 0.42));  // (deep: it trails more, and catches up more)
+      if (turnBeats_ <= 1 && clock.valid) {  // (the beat this turn's pull falls on)
+        const double on = clock.beat + turnBeats_ * warpT_[int(pullAt_ * kWarp)];
+        const bool off = turnBeats_ < 1 && std::fabs(on - std::round(on)) > 0.25;
+        const long in = std::lround(on) % std::max(1L, std::lround(clock.beatsPerBar));  // (a waltz's: on 2)
+        r.pull *= off ? 1 - 1.5 * k24now : (in & 1) ? 1 + k24now : 1 - k24now;
+      }
+      r.wipe = v > 0 && turn_ % 8 == 7 && ur() < 0.7 * v && h == 0 && !figure && !ballad_ && clock.melodyNow() < kRoom ? 1 : 0;
     }
   }
   lastPhase_ = phase_;
@@ -446,23 +638,71 @@ void SnarePlayer::control(double dt) {
   }
   const Round& rl = now_[0];
   const double pull = 1 + rl.pull * (warpW_[ti] - 1);  // 1 at ease .. more at the pull's middle
-  const double load = (asked ? held_ * load_ : ownLoad_) * arc_;
-  phase_ += 2 * kPi / P * (1 + rl.pull * (warpN_ - 1)) * pull * (1 + lock) * dt;
-  if (phase_ >= 2 * kPi) phase_ -= 2 * kPi;
+  // (a quicker turn is lighter on the head, so that the swirl is as loud as with the turns its level was set by: two beats, one under 71 a minute,
+  // four over 267; PJ_SNARE_TURNLOAD the exponent, 0: none)
+  static const double kTurnLoad = knob("PJ_SNARE_TURNLOAD", 1);
+  const double usual = 2 * B > 1.7 ? 1 : 2 * B < 0.45 ? 4 : 2;
+  // (The weight: what is asked for, or the strokes' own, drawn over two beats, so that keys pressed and let go do not jolt the hand.)
+  {
+    const double to = asked ? held_ * load_ : ownLoad_;
+    weight_ = weight_ <= 0 ? to : weight_ + (to - weight_) * std::min(1.0, dt / (2 * std::max(B, 0.1)));
+  }
+  const double load = weight_ * arc_ * fastPow(turnBeats_ / usual, kTurnLoad);
+  // (The hand's angle: the wheel's, drawn on by the arm: quicker through the pull, easing round the rest, as much as this round's pull.)
+  {
+    double u = std::atan2(wIm_, wRe_) / (2 * kPi);
+    u -= std::floor(u);
+    int i = int(std::upper_bound(warpT_, warpT_ + kWarp, u) - warpT_) - 1;
+    i = std::clamp(i, 0, kWarp - 1);
+    const double t0 = warpT_[i], t1 = i + 1 < kWarp ? warpT_[i + 1] : 1.0;
+    const double bent = (i + (u - t0) / std::max(1e-9, t1 - t0)) / kWarp;
+    phase_ = 2 * kPi * (u + (1 - figureIn_) * (1 - balladIn_) * std::clamp(rl.pull, 0.0, 2.0) * (bent - u));  // (the sweep: no pull, its two halves alike)
+    phase_ -= 2 * kPi * std::floor(phase_ / (2 * kPi));
+  }
   // (The sweep across and back: the same turn, its far side folded flat.)
   const double sy = (1 - rl.wipe) * std::sin(phase_) + rl.wipe * 0.3 * std::sin(2 * phase_);
-  const double xl = (-0.26 + rl.cx + 0.36 * rl.rx * std::cos(phase_)) * R, yl = (0.08 + rl.cy + 0.33 * rl.ry * sy) * R;
+  // (With the ride's figure: the motion by its way: wide and round; wide and a figure of eight; an oval of 4 to 5 inches' half; short and flat. Nearer the head's
+  // middle, so that the two ends sound alike.)
+  static const double kWide[4] = {1.1, 1.1, 0.95, 0.6}, kFlat[4] = {0, 0.7, 0.35, 0.8}, kEight[4] = {0, 0.35, 0, 0};
+  const double wide = 1 + figureIn_ * (kWide[figureWay_] - 1), eight = figureIn_ * kEight[figureWay_];
+  const double syf = (1 - eight) * (1 - figureIn_ * kFlat[figureWay_]) * sy + eight * std::sin(2 * phase_);
+  const double xl = (-0.26 + 0.12 * figureIn_ + rl.cx + 0.36 * wide * rl.rx * std::cos(phase_)) * R, yl = (0.08 + rl.cy + 0.33 * rl.ry * syf) * R;
   if (lh.up()) lh.jump(xl, yl, 2.2 + rl.ang);
   lh.place(xl, yl, 2.2 + rl.ang);
-  lh.rest(load * rl.load * (0.8 + 0.5 * (pull - 1) / std::max(pull_, 1e-6)) * dynK);
+  // (Alone it bears down more through the pull and lets go more behind it, PJ_SNARE_BEAR, the turn's mean as it was, and carries the missing
+  // hand's weight, PJ_SNARE_ALONE.)
+  // (With the ride's figure it bears down in the swells and lets go into the turnarounds, PJ_SNARE_FIGURE_DEPTH; its mean 1.)
+  double swell = 1;
+  if (figureIn_ > 0.01) {
+    static const double kDepth = knob("PJ_SNARE_FIGURE_DEPTH", 0.6);
+    const double h = phase_ / (2 * kPi);
+    if (figureWay_ == 0) {
+      swell = 1 - kDepth * std::cos(phase_);  // (most on the second stroke, half a circle on)
+    } else if (figureWay_ == 1) {
+      swell = 1 - 0.5 * kDepth * std::cos(2 * phase_);
+    } else {
+      // Way 2: each half of the oval, from the second stroke to the next: gathering through the skip into the first, half way. Way 3: out, even; back,
+      // gathering through the skip; the turn on the second a snap.
+      const double u = figureWay_ == 2 ? 2 * h - std::floor(2 * h) : h, sk = std::clamp(figure_.skip, 0.7, 0.92);
+      if (figureWay_ == 2) {
+        const double x = u - 0.45, w = x < 0 ? 0.2 : 0.16;
+        swell = 1 - 0.4 * kDepth + kDepth * 0.9 * std::exp(-0.5 * x * x / (w * w));
+      } else {
+        const double x = u - sk, w = x < 0 ? 0.14 : 0.08, y = u - 0.5, z = u - 0.25;
+        swell = 1 - 0.5 * kDepth + kDepth * (0.6 * std::exp(-0.5 * z * z / 0.01) + 0.9 * std::exp(-0.5 * x * x / (w * w)) + 1.0 * std::exp(-0.5 * y * y / 0.0025));
+      }
+    }
+  }
+  const double bear = 0.5 + (kBear - 0.5) * alone_ * (1 - figureIn_), ease0 = std::max(0.3, 0.8 - 0.3 * (bear - 0.5));
+  lh.rest(load * (1 + (kAlone - 1) * alone_) * (1 + (kFigureLoad * kWayLoad[figureWay_] - 1) * figureIn_) * (1 + figureIn_ * (swell - 1)) * rl.load * (ease0 + bear * (1 - balladIn_) * (pull - 1) / std::max(pull_, 1e-6) + 0.1 * balladIn_) * dynK);
   // The right hand, when it has no stroke to play: circling too, on its own
   // side and the other way round, half a turn behind (its pull falls where
   // the left hand eases). Between strokes that are coming it is in the air
   // (its stroke's own sweep done), on its way to the next.
-  if (rhAway_ && !rhBusy && rhT_ < 0) rh.rest(0);  // (swirling on a cymbal: only the left hand circles here)
+  if ((rhAway_ || (handKept && slapT_ <= 0)) && !rhBusy && rhT_ < 0) rh.rest(0);  // (swirling on a cymbal: only the left hand circles here)
   slapT_ -= dt;
   if (tapHand_ && !rhBusy && slapT_ <= 0 && rh.load() > 0) rh.rest(0);  // (off its circle, to tap)
-  if (!time && !rhBusy && !rhAway_ && slapT_ <= 0 && !tapHand_) {
+  if (!time && !rhBusy && !rhAway_ && !handKept && slapT_ <= 0 && !tapHand_) {
     const Round& rr = now_[1];
     double pr = phase_ + kPi;
     if (pr >= 2 * kPi) pr -= 2 * kPi;

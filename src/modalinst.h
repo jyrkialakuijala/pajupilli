@@ -139,6 +139,7 @@ class ModalPlayer : public Performer {
   double sinceOn_[ModalSet::kMaxVib] = {};
   double lastCents_[ModalSet::kMaxVib] = {};  // the bend last applied to each
   int next_ = 0;
+  double tookAt_[ModalSet::kMaxVib] = {};  // (when nextInPool() gave it, 1 s on: 0 never)
   bool hold_ = false;
   bool held_[128] = {};
   double bend_ = 0, vibPh_ = 0, clock_ = 0;

@@ -86,6 +86,27 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.mass = 0.015; s.K = 1.5e6; s.alpha = 1.5; s.loss = 2.0;
     s.where = 0.85; s.band = 0.022; s.returnHz = 15; s.vmax = 5;
     s.micZ = 0.35; s.micX = 0.12;
+  } else if (kind == 3) {  // darbuka (the Egyptian tabla): a plastic head over a cast goblet (research/darbuka.md)
+    s.head.radius = 0.11;
+    s.head.sigma = knob("PJ_DARB_SIGMA", 0.36);
+    // (the head's own (0,1), the outside air on it, before the bowl's spring; that puts the tek's (1,1)
+    // and up where the bright ones are and the bowl's air takes the (0,1) further up, the neck's low: the dum)
+    s.head.tension = tensionFor(s.head, knob("PJ_DARB_HEAD", 330) * tune);
+    s.head.top = knob("PJ_DARB_TOP", 5000);
+    s.head.zeta01 = knob("PJ_DARB_Z01", 0.05); s.head.zeta0 = 0.012; s.head.zeta = knob("PJ_DARB_ZETA", 0.0045);
+    s.head.lossKnee = knob("PJ_DARB_KNEE", 3500);
+    s.head.split = 0.008;
+    s.head.stretch = knob("PJ_DARB_STRETCH", 0.3e6)  /* (stepped outright: a light head this tight blows up at 0.9e6) */;
+    s.head.seed = 27;
+    s.bowlV = knob("PJ_DARB_BOWL", 0.0050);
+    s.neckA = knob("PJ_DARB_NECK", 0.055);
+    s.neckL = 0.20;
+    s.footA = 0.095;
+    s.pipeQ = knob("PJ_DARB_Q", 14);
+    s.mass = 0.015; s.K = 2e6; s.alpha = 1.5; s.loss = 1.2;
+    s.where = 0.9; s.band = 0.014; s.returnHz = 18; s.vmax = 6;
+    s.micZ = 0.4; s.micX = 0.12;
+    s.gain = knob("PJ_DARB_GAIN", 3.7);
   } else {  // timbales: thin plastic heads, steel shells, sticks
     s.head.radius = high ? 0.178 : 0.190;
     s.head.sigma = 0.22;
@@ -120,13 +141,14 @@ HandDrumSpec handSpec(int kind, bool high) {
 int kindOf(const Instrument& inst) {
   if (std::strcmp(inst.name, "bongo") == 0) return 1;
   if (std::strcmp(inst.name, "timbale") == 0) return 2;
+  if (std::strcmp(inst.name, "darbuka") == 0) return 3;
   return 0;
 }
 }  // namespace
 
 bool handDrum(const Instrument& inst) {
   return std::strcmp(inst.name, "conga") == 0 || std::strcmp(inst.name, "bongo") == 0 ||
-         std::strcmp(inst.name, "timbale") == 0;
+         std::strcmp(inst.name, "timbale") == 0 || std::strcmp(inst.name, "darbuka") == 0;
 }
 
 HandDrum::HandDrum(double fs, const HandDrumSpec& spec) : s_(spec), fs_(fs), dt_(1 / fs), head_(fs, spec.head) {
@@ -145,6 +167,19 @@ HandDrum::HandDrum(double fs, const HandDrumSpec& spec) : s_(spec), fs_(fs), dt_
     drive_ = -2 * kRho * kC * kC / (A * L);
     // The foot as a point source, rho / (4 pi d) dU/dt, a little later than the head.
     const double d0 = std::hypot(s_.micX, s_.micZ), df = std::hypot(s_.micX, s_.micZ + s_.pipeL);
+    footK_ = kRho / (4 * kPi * df);
+    footDelay_.assign(std::max(1, int(std::lround((df - d0) / kC * fs_))), 0.0f);
+  }
+  // The goblet's air: the bowl's pressure p'' + g p' + w^2 p = D U', D = -rho c^2 / V, as a pipe's one
+  // mode; the neck's outflow what the head draws in less what the bowl's air takes.
+  if (s_.bowlV > 0) {
+    np_ = 1;
+    const double A = kPi * s_.neckA * s_.neckA, L = s_.neckL + 0.3 * s_.neckA + 0.6 * s_.footA;
+    pw_[0] = kC * std::sqrt(A / (s_.bowlV * L));
+    pg_[0] = pw_[0] / s_.pipeQ;
+    pmean_[0] = 1;
+    drive_ = -kRho * kC * kC / s_.bowlV;
+    const double d0 = std::hypot(s_.micX, s_.micZ), df = std::hypot(s_.micX, s_.micZ + 0.43);
     footK_ = kRho / (4 * kPi * df);
     footDelay_.assign(std::max(1, int(std::lround((df - d0) / kC * fs_))), 0.0f);
   }
@@ -326,7 +361,8 @@ float HandDrum::sample() {
     // Out of the foot: what the head draws in, less what the air in the pipe
     // took by its springiness.
     const double A = kPi * s_.head.radius * s_.head.radius, L = s_.pipeL + 0.6 * s_.footA;
-    const double Uout = -U + A * L / (kRho * kC * kC) * (pbar - pbar1_) * fs_;
+    const double Uout = s_.bowlV > 0 ? -U - s_.bowlV / (kRho * kC * kC) * (pbar - pbar1_) * fs_
+                                     : -U + A * L / (kRho * kC * kC) * (pbar - pbar1_) * fs_;
     pbar1_ = pbar;
     const double s = footK_ * Uout;
     const float y = float((s - footPrev_) * fs_);
@@ -357,7 +393,7 @@ float HandDrum::sample() {
 
 HandDrumModel::HandDrumModel(const Instrument& inst) : Tube(inst), kind_(kindOf(inst)) {
   drums_.emplace_back(new HandDrum(inst.fs, handSpec(kind_, true)));
-  drums_.emplace_back(new HandDrum(inst.fs, handSpec(kind_, false)));
+  if (kind_ != 3) drums_.emplace_back(new HandDrum(inst.fs, handSpec(kind_, false)));
 }
 
 void HandDrumModel::resetAir() {
@@ -367,7 +403,7 @@ void HandDrumModel::resetAir() {
 
 float HandDrumModel::sample() {
   static const float g = float(knob("PJ_HD_OUT", 1.0 / 8));
-  last_ = g * (drums_[0]->sample() + drums_[1]->sample());
+  last_ = g * (drums_[0]->sample() + (kind_ != 3 ? drums_[1]->sample() : 0.0f));
   return finish(last_);
 }
 
@@ -381,6 +417,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
+  if (m_.kind() == 3) { darbukaStroke(midi, velocity); return; }
   // Which drum, and how: General MIDI's keys; others alternate high and low.
   int drum = midi % 2 ? 1 : 0;
   bool mute = false;
@@ -561,7 +598,96 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   } else if (mute) {
     g.muteForce = 1; g.muteTime = 1;
   }
+  if (tight_ > 0) {  // (the fingers stay on the skin a little longer: shorter, a little higher)
+    g.muteForce = std::max(g.muteForce, 0.25 + 1.0 * tight_);
+    g.muteTime = std::max(g.muteTime, 0.2 + 1.2 * tight_);
+    g.muteDamp = std::max(g.muteDamp, 0.25 + 1.0 * tight_);
+    tight_ = 0;
+  }
   d.strike(speed * partnerSpeed, r, th, g);
+}
+
+// The darbuka's strokes (research/darbuka.md). The right hand: the dum, the fingers flat a third of the way
+// out, heavy, soft and lifted at once (the neck's air and the head's (0,1)); the tek, the ring
+// finger's tip on the rim's edge, light and hard (the (1,1) up, the low left out). The left, resting
+// over the rim: the ka, the tek's lighter answer. The sakka: the cupped palm pressed into the middle, a
+// choked crack. Keys: 61 and 64 a dum, 60 and 63 a tek (or, between the cycle's strokes, a ka), 62 a ka, 65 a
+// sakka. In quick succession the high strokes alternate the hands; under 0.14 s they lose speed.
+void HandDrumPlayer::darbukaStroke(int midi, int velocity) {
+  HandDrum& d = m_.drum(0);
+  static const double ex = knob("PJ_HD_VEXP", 1.25);
+  const double v = std::clamp(velocity, 1, 127) / 127.0;
+  const double speed = d.spec().vmax * fastPow(v, ex) * (0.75 + 0.5 * std::clamp(dyn_, 0.0, 1.0)) * (1 + 0.04 * (ur() - 0.5));
+  const int side = midi == 61 || midi == 64 ? 1 : 0;
+  const Iqa& iq = iqaPiece();
+  const SongClock& clk = SongClock::get();
+  const Iqa::Role role = iq.on && clk.valid && clk.playing ? iq.at(clk.beat) : Iqa::kNone;
+  const double mean = velMean_[side];
+  velMean_[side] += 0.15 * (velocity - velMean_[side]);
+  const double gap = now_ - lastT_[side], any = now_ - lastAny_;
+  const int hand = gap < 0.25 ? 1 - lastHand_[side] : 0;
+  lastT_[side] = lastAny_ = now_;
+  lastHand_[side] = hand;
+  lastVel_[side] = velocity;
+  enum { kDum, kTek, kKa, kSakka } stroke = side ? kDum : kTek;
+  if (midi == 62) stroke = kKa;
+  else if (midi == 65) stroke = kSakka;
+  else if (!side && hand) stroke = kKa;
+  else if (!side && role == Iqa::kBetween && !(velocity >= 105 && velocity >= mean + 12)) stroke = kKa;
+  else if (!side && role == Iqa::kTek && velocity >= mean + 8 && ur() < 0.25) stroke = kSakka;
+  static const double kDumMass = knob("PJ_DARB_DUMMASS", 3), kDumK = knob("PJ_DARB_DUMK", 0.04);
+  static const double kTekK = knob("PJ_DARB_TEKK", 12), kTekV = knob("PJ_DARB_TEKV", 2.7), kTekM = knob("PJ_DARB_TEKM", 0.35);
+  static const double kDumLift = knob("PJ_DARB_DUMLIFT", 0.45), kDumV = knob("PJ_DARB_DUMV", 1.25);
+  const double roll = any < 0.14 && stroke != kDum ? 0.6 + 0.4 * std::clamp((any - 0.07) / 0.07, 0.0, 1.0) : 1.0;
+  HandDrum::Gesture g;
+  double r = 0, th = -kPi / 2 + 0.3 * (ur() - 0.5), k = 1;
+  switch (stroke) {
+    case kDum:
+      r = 0.34 + 0.1 * ur();
+      g.mass = kDumMass * (0.9 + 0.2 * ur());
+      g.K = kDumK;
+      g.band = 2.4;
+      g.lift = kDumLift;
+      k = kDumV;
+      break;
+    case kTek:
+      r = 0.93 + 0.04 * ur();
+      th += 0.5;
+      g.mass = kTekM * (0.9 + 0.2 * ur());
+      g.K = kTekK;
+      g.band = 0.6;
+      g.lift = 1.6;
+      g.click = 1.6;
+      k = kTekV;
+      break;
+    case kKa:
+      r = 0.88 + 0.06 * ur();
+      th -= 1.9;  // (the other side: the left hand over the rim)
+      g.mass = 0.8 * kTekM * (0.9 + 0.2 * ur());
+      g.K = 0.6 * kTekK;
+      g.band = 0.6;
+      g.lift = 1.6;
+      g.click = 1.3;
+      k = kTekV * (hand || midi == 62 ? 0.55 : 0.45);
+      break;
+    case kSakka:
+      r = 0.3 + 0.12 * ur();
+      g.mass = 1.0;
+      g.K = 1.4;
+      g.band = 2.0;
+      g.click = 2.5 * (0.8 + 0.4 * ur());
+      g.muteForce = 1.2; g.muteTime = 0.5; g.muteDamp = 0.2; g.muteR = 0.62;  // (beside the blow: the two not on one spot)
+      k = 0.8;
+      break;
+  }
+  if (tight_ > 0) {
+    g.muteForce = std::max(g.muteForce, 0.25 + 1.0 * tight_);
+    g.muteTime = std::max(g.muteTime, 0.2 + 1.2 * tight_);
+    g.muteDamp = std::max(g.muteDamp, 0.06 + 0.14 * tight_);
+    g.muteR = r < 0.6 ? 0.62 : 0.5;  // (beside the blow: two implicit forces on one spot of so light a head blow up)
+    tight_ = 0;
+  }
+  d.strike(speed * k * roll, r, th, g);
 }
 
 void HandDrumPlayer::render(float* out, int n) {

@@ -82,11 +82,18 @@ struct CymbalSwirl {
   double on, off;      // s
   int key, velocity;   // a kKeySwirl* key
   int bar0, bars;      // (where: the bar it begins on, from 0, and how many)
+  char in = '-', back = '-';  // (why there, and why back: m the melody again, c after a rare crash, r the melody rests)
 };
 // The swirls for a song: its note-ons in time order and its tempo map. The
 // same notes give the same swirls (the choice is seeded from them).
 // PJ_SWIRL=0: none; PJ_SWIRL_MAX: at most this many.
-std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, bool gs);
+// How much happens in the melody, by the beat (0 .. 1): its onsets (what begins from middle C up, a chord once) a beat, over
+// the beat before to the two after: none to 0.4 a beat 0, 2 or more 1.
+std::vector<float> melodyActivity(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo);
+// The brush goes from the snare to the cymbal and back where the owner hears it belong (2026-11-29): where the melody comes again, the
+// bar after a rare crash, where the melody rests (PJ_SWIRL_MOMENTS, how much they weigh; 0: not asked);
+// and only where not much happens in the melody (PJ_SWIRL_ROOM, the most of melodyActivity over it, 0.5; 1: anywhere).
+std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, bool gs, double beatsPerBar = 4);
 
 class DrumKit {
  public:

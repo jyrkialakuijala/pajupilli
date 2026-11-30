@@ -140,6 +140,7 @@ class Performer {
   // the tempered one; the ear tunes it from there (a chord's correction on top), not to the
   // tempered pitch. 0 for every other note.
   double ownCents[128] = {};
+  float startOff[128][Calibration::kOffs] = {}, earSlope[128][Calibration::kOffs] = {};
   void setCalibration(const Calibration& c) {
     for (int i = 0; i < 128; ++i) {
       const NoteInfo* ni = inst_.design && i >= inst_.lo && i <= inst_.hi ? noteInfo(inst_, i) : nullptr;
@@ -152,9 +153,13 @@ class Performer {
       pressTrim[i] = c.press[i];
       jetTrim[i] = c.jet[i];
       fingering[i] = c.fingering[i];
+      for (int k = 0; k < Calibration::kOffs; ++k) { startOff[i][k] = c.off[i][k]; earSlope[i][k] = c.earSlope[i][k]; }
     }
   }
   int sounding() const { return note_; }
+  // What the instrument's length should add (cents) so that the note stands in tune whatever its
+  // lips and its ear do now (a reed: Calibration::off; Voice uses it in a maqam).
+  virtual double pitchTrim() const { return 0; }
   double soundingAt() const { return note_ < 0 ? -1 : glideNote(); }  // (through a glide: between two keys)
   bool busy() const { return blowing_; }
   double vibrato() const { return vibDepth_; }  // the vibrato knob's depth (setVibrato)

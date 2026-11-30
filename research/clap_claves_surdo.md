@@ -168,6 +168,69 @@ samples (timidity, `/etc/timidity/fluidr3_gm.cfg`): recordings of real instrumen
     the rim strokes are not built;
   - the bell tree sweeps only downward.
 
+## 7.2 The hands (built 2026-11-29)
+
+The owner: "I think we will build a physical model of hands and make them clap, for a hand clap we
+need three pairs of hand that clap somewhat instantenously -- more same timing when energetic, less
+coherently when 'laid back'", and "often there are two claps in a row, making the first a bit
+angled and the second one more closed". `src/clap.cc`, `PJ_CLAP_HANDS` 1 (0: the group of 7.1).
+
+**What is worked out, per person and per clap** (two steps a sample):
+
+- **The hands:** one mass (0.25 to 0.4 kg) closing at the stroke's speed, let go 1.5 ms before
+  they meet. The tissue where they meet is a stiffening contact that loses most of what it takes;
+  the hands do not bounce.
+- **The angle:** the rim's gap runs from x at the end that meets first to x + tilt at the far end
+  (0.4 to 5 mm). The closing therefore rolls along the rim, and the opening shrinks gradually.
+- **The air:** the pocket's volume from the gap; its pressure from the squeeze less the flow out;
+  the flow through what is open of the rim plus the gaps that stay (1.5 to 2 cm²), with its
+  inertia, the jet's own loss and the tissue's (Q 3 to 5.5). The pitch is not set: it is the
+  flow's inertia against the pocket's spring, and it falls as the rim shuts.
+- **The sound:** only the pocket's compression radiates (the air the hands push aside is taken
+  back by the air filling in behind them: with the whole outflow as the source the clap was a
+  thump under 500 Hz). The jet's hiss follows the flow's speed squared, so a hard clap is
+  brighter. The thud is the contact force through a low band.
+  - The owner on the first render: "there is quite a bit more 'bass' in a hand clap". The thud
+    had been set so low that it was not there (under 500 Hz: 15 to 18 dB under the whole clap,
+    where the group of 7.1 has 2 to 3 dB). `PJ_CLAP_THUD` 0.1: 2 to 5 dB under, at the same peak
+    level.
+  - The owner next: "the hands will resonate a bit making the sound longer even if it is without
+    reflections". The thud became two resonances of the hands themselves, set going by the contact
+    force: the palms' flesh (120 to 230 Hz, Q 4 to 7) and the fingers and bones (450 to 900 Hz,
+    Q 5 to 8, half as strong). `PJ_CLAP_RING` scales their Q.
+  - Of three strengths of the thud the owner chose the weakest ("bass-0.05.wav was best, but there
+    is much we will do later"): under 500 Hz about 9 to 14 dB under the whole clap at velocity 105.
+    With the ringing hands that is `PJ_CLAP_THUD` 0.1 (0.2 gave 4 to 8 dB).
+  - And: "there should be some more highs, too perhaps 30 % higher Hz". `PJ_CLAP_PITCH` 1.3: the
+    pockets smaller by its square (their pitches about 1.95, 1.3 and 0.9 kHz) and the hiss's band up
+    by it (3.3 to 7.2 kHz). That is above the measured hand shapes' 0.5 to 1.6 kHz; the ear decides.
+- **Three people**, kept from clap to clap: flat, palm on palm and cupped (pockets of 12 to 55
+  cm³, about 1.5, 1.0 and 0.7 kHz, then all 1.3 times higher, below: the measured hand shapes' 0.5 to 1.6 kHz, `research/pop_drums.md`
+  C.3). Each has a habit of being early or late.
+- **Together:** the spread between them is 2.5 ms when struck hardest and 12 ms when softest
+  (`PJ_CLAP_TIGHT`, `PJ_CLAP_LOOSE`), from the key's velocity (40 to 110), or `PJ_CLAP_FEEL` 0 to
+  1 outright. The first to land is on the note. `ClapModel::clap(speed, angle, tight)` takes the
+  feel from a player that knows the piece; none sets it yet.
+- **Two in a row:** a clap is a little angled (0.45); one that follows another within 0.4 s
+  (`PJ_CLAP_PAIR`) is flatter and more closed (0.1): a larger pocket, less roll. The model cannot
+  know that a clap is the first of a pair, so every lone clap is "a bit angled" too. Keys 38 and
+  40 ask for the angled and the closed clap outright (for a file player that looks ahead).
+- **Hardly parted** (under 150 ms since the last clap): less speed (to 0.35), a smaller pocket
+  (to 0.6: the pitch up to 1.3 times), less roll, and a pocket still ringing keeps its ring.
+
+**From the owner's pasted notes on clap synthesis** (2026-11-29; an assistant's summary, its
+numbers without sources):
+
+- Taken: the hands that barely separate between fast claps (the scaling above is its formula); the
+  hinged, rolling closure (here the tilt); lower Q for soft tissue.
+- Comes out of the model by itself, so not added as a rule: the pitch falling over the first
+  milliseconds as the pocket collapses; brighter hiss at higher speed.
+- Not taken: the recipe of noise bursts through fixed band-pass filters (that is the group of 7.1
+  and the machine clap); second and third "finger channel" resonances at 1.8 and 3.4 times the
+  first (no source found for them; the fingers' pocket could be modelled as a second cavity if the
+  ear misses it); stereo offsets of the jet. Which end is the hinge (heels or finger tips) is not
+  told apart: one tilt serves for both.
+
 ## 8. Sources
 
 - **[FKLZJ25]** Y. Fu, A. Kiyama, G. Liu, L. Zhang, S. Jung, "Revealing the sound, flow

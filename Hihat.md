@@ -1,5 +1,7 @@
 # The ride and the hi-hat: rhythmic emphasis and naturalness (study, 2026-11-28)
 
+(The timing between the drummer, the bassist and the pianist, and what it expresses: `Microtiming.md`.)
+
 The owner: "I feel that the drummer needs to play the ride particularly, but also the hi-hat, with
 more rhytmic emphasis and naturality -- now it is like bureaucrat playing -- might fit to some
 pieces but it is too boring for most jazz pieces, study how to emphasize the ride and hi-hat".
@@ -23,7 +25,13 @@ A study and a plan. **Built (2026-11-28, `src/rideplan.{h,cc}`, wired in src/mid
     quantized file the time loosened (2 and 4 sd 3 ms, the rest 6 ms).
   - **The hi-hat:** the foot on 2 and 4 12 ms ahead on a quantized file and following the band; a
     stick on the closed hat accented as the ride is.
-  - **A played-in ride** keeps its accents and times. It gets the lean if its beats are even, and
+  - **A played-in ride is made straight** (2026-11-30, the owner: "the ride must be straight and follow more precisely the
+    advice on jazz drumming"; `PJ_RIDE_STRAIGHT` 0.85, 0: as below). The band's beat is followed through its drift from the file's clock
+    (`bandBeat`: ride, foot, bass, bass drum, each one's own place taken off). On it: the beats, the skips at the tempo's swing (0.6, and 0.4 the
+    drummer's own; straight eighths where the ride's are), middle partials; a ride and its bell within 40 ms one stroke; the foot 10 ms ahead
+    on 2 and 4; the levels to the plan's (2 and 4 +1 dB, the skip -6), a third of its own left, two thirds of its accents. Eight bars over
+    60 ms off any beat are left. sixteengoing.mid: 28 ms off before, 4 after; its quarters' gaps sd 21 -> 9 ms, the pocket's leans included.
+  - **Where not straightened** it keeps its accents and times. It gets the lean if its beats are even, and
     half the band's following.
   - `PJ_RIDE_PLAN=0`: the file's strokes.
 - **[M]** jazzy.mid (a flat ride at 61, quantized), the ride alone without the kick and snare:

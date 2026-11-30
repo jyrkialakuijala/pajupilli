@@ -1,4 +1,8 @@
+#include <set>
+#include <map>
 #include "drumkit.h"
+
+#include "iqa.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +23,13 @@ namespace pajupilli {
 bool brushKitWanted() {
   const char* k = std::getenv("PJ_KIT");
   return k && std::strcmp(k, "brush") == 0;
+}
+
+// Arabic and Middle Eastern pieces (src/iqa.h): the hand drum a file types on congas or bongos is a
+// darbuka (src/handdrum.cc, research/darbuka.md); with both, the congas. PJ_DARBUKA=0: as written.
+static bool darbukaPlays() {
+  static const bool k = knob("PJ_DARBUKA", 1) > 0;
+  return k && iqaPiece().on;
 }
 
 Drum drumFor(int k, Kit kit, bool gs) {
@@ -108,8 +119,8 @@ Drum drumFor(int k, Kit kit, bool gs) {
     case 50: return {"tom-10", brush ? 74 : 50};      // high tom
     case 56: return {"cowbell", 56};                                          // cowbell
     case 67: case 68: return {"agogo", k == 68 ? 83 : 90};                    // agogo, low / high
-    case 60: case 61: return {"bongo", k};                                   // bongos: macho, hembra
-    case 62: case 63: case 64: return {"conga", k};                          // mute hi, open hi, low conga
+    case 60: case 61: return {!iqaPiece().congas && darbukaPlays() ? "darbuka" : "bongo", k};                                   // bongos: macho, hembra
+    case 62: case 63: case 64: return {darbukaPlays() ? "darbuka" : "conga", k};                          // mute hi, open hi, low conga
     case 65: case 66: return {"timbale", k};                                 // high, low timbal
     case 58: return {"vibraslap", 58};
     case 71: case 72: return {"pea-whistle", k};                             // 71 short, 72 long
@@ -150,7 +161,26 @@ const char* drumName(int k) {
   return k >= 35 && k <= 81 ? kNames[k - 35] : "";
 }
 
-std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, bool gs) {
+std::vector<float> melodyActivity(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo) {
+  std::set<long> on;  // (quarters of a beat)
+  double end = 0;
+  for (const DrumPlanNote& n : notes) {
+    const DrumTempo* m = nullptr;
+    for (const DrumTempo& x : tempo)
+      if (x.t <= n.t) m = &x;
+    const double b = m ? m->beat + (n.t - m->t) / m->len : n.t / 0.5;
+    end = std::max(end, b);
+    if (!n.drum && n.key >= 60) on.insert(std::lround(4 * b));
+  }
+  std::vector<float> out(size_t(end) + 2, 0.0f);
+  for (size_t q = 0; q < out.size(); ++q) {
+    const auto a = on.lower_bound(4 * long(q) - 4), z = on.lower_bound(4 * long(q) + 12);
+    out[q] = float(std::clamp((std::distance(a, z) / 4.0 - 0.4) / 1.6, 0.0, 1.0));
+  }
+  return out;
+}
+
+std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, bool gs, double bpb) {
   std::vector<CymbalSwirl> out;
   if (knob("PJ_SWIRL", 1) <= 0 || notes.empty()) return out;
   // The tempo map both ways (none: 120 to the minute).
@@ -166,9 +196,9 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
       if (x.beat <= b) m = &x;
     return m ? m->t + (b - m->beat) * m->len : b * 0.5;
   };
-  // Bar by bar (four beats, from the song's start): how many notes, how
+  // Bar by bar (from the song's start): how many notes, how
   // loud, the brushed snare's strokes; and when each cymbal is struck.
-  const int nBars = int(beatAt(notes.back().t) / 4) + 1;
+  const int nBars = int(beatAt(notes.back().t) / bpb) + 1;
   if (nBars < 8) return out;
   static const char* const kCym[3] = {"ride-cymbal", "crash-cymbal-2", "crash-cymbal"};
   static const int kKey[3] = {kKeySwirlRide, kKeySwirlCrash2, kKeySwirlCrash};
@@ -180,7 +210,7 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
   // the same swirls)
   uint64_t seed = 1;
   for (const DrumPlanNote& n : notes) {
-    const int bar = std::clamp(int(beatAt(n.t) / 4), 0, nBars - 1);
+    const int bar = std::clamp(int(beatAt(n.t) / bpb), 0, nBars - 1);
     ++count[bar];
     vel[bar] += n.velocity;
     for (uint32_t v : {uint32_t(std::lround(n.t * 1000)), uint32_t(n.key), uint32_t(n.velocity), uint32_t(n.drum)}) {
@@ -210,16 +240,80 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
   for (int b = 0; b < nBars; ++b) {
     if (count[b] == 0) continue;
     const double quiet = std::clamp((105 - vel[b] / count[b]) / 60, 0.0, 1.0);
-    const double sparse = 1 / (1 + count[b] / 4.0 / 3);
+    const double sparse = 1 / (1 + count[b] / bpb / 3);
     calm[b] = std::sqrt(quiet * sparse);
   }
   auto busy = [&](int b0, int b1) {  // notes a beat over bars b0 .. b1 - 1, and their mean velocity
     int n = 0;
     double v = 0;
     for (int b = std::max(b0, 0); b < std::min(b1, nBars); ++b) { n += count[b]; v += vel[b]; }
-    return std::make_pair(n / (4.0 * std::max(1, b1 - b0)), n ? v / n : 0.0);
+    return std::make_pair(n / (bpb * std::max(1, b1 - b0)), n ? v / n : 0.0);
   };
   const int last = nBars - 1;
+  // The moments to switch at, by bar line: how good (0 .. 1), and why.
+  static const double kMoments = knob("PJ_SWIRL_MOMENTS", 1);
+  std::vector<double> moment(nBars + 1, 0.0);
+  std::vector<char> why(nBars + 1, '-');
+  bool melodic = false;
+  {
+    auto better = [&](int b, double v, char c) {
+      if (b > 0 && b < nBars && v > moment[b]) { moment[b] = v; why[b] = c; }
+    };
+    // The melody: the highest key sounding first in each eighth, from middle C up.
+    std::map<long, int> top;
+    for (const DrumPlanNote& n : notes)
+      if (!n.drum && n.key >= 60) {
+        int& k = top[std::lround(2 * beatAt(n.t))];
+        k = std::max(k, n.key);
+      }
+    melodic = top.size() >= 16;
+    const long e8 = std::lround(2 * bpb);
+    // (the share of four bars' melody that is the same there: at most as many as either has)
+    auto same = [&](int p, int q) {
+      int np = 0, nq = 0, eq = 0;
+      for (auto it = top.lower_bound(p * e8); it != top.end() && it->first < (p + 4) * e8; ++it) {
+        ++np;
+        for (long d : {0L, 1L, -1L}) {  // (an eighth early or late, as it is played)
+          const auto o = top.find(it->first + (q - p) * e8 + d);
+          if (o != top.end() && o->second % 12 == it->second % 12) { ++eq; break; }
+        }
+      }
+      for (auto it = top.lower_bound(q * e8); it != top.end() && it->first < (q + 4) * e8; ++it) ++nq;
+      return np >= 6 && nq >= 6 ? double(eq) / std::max(np, nq) : 0.0;
+    };
+    if (melodic) {
+      for (int b = 4; b + 4 <= nBars; b += 1) {
+        double most = 0;
+        for (int d = 4; d <= b; d += 4) most = std::max(most, same(b - d, b));
+        // (where it begins to come again, not in the middle of it)
+        double mid = 0;
+        for (int d = 4; d <= b - 2; d += 4) mid = std::max(mid, same(b - 2 - d, b - 2));
+        if (most >= 0.55) better(b, std::min(1.0, 0.4 + most) * (b % 4 == 0 ? 1.0 : mid < most - 0.15 ? 0.8 : 0.3), 'm');
+      }
+      // The melody rests: no note of it begun from a beat and a half before the bar line to half a beat after, better the longer.
+      for (int b = 1; b < nBars; ++b) {
+        const long at = b * e8;
+        auto next = top.lower_bound(at - 2);
+        if (next == top.begin()) continue;
+        const long prev = std::prev(next)->first, nx = next == top.end() ? at + 99 : next->first;
+        if (nx <= at + 1 || prev > at - 3) continue;
+        better(b, std::clamp((nx - prev - 4) / 6.0, 0.4, 1.0), 'r');
+      }
+    }
+    // A rare crash: none other within eight bars, under one for every eight bars in all: the bar after it.
+    std::vector<int> crash;
+    for (const DrumPlanNote& n : notes)
+      if (n.drum && (n.key == 49 || n.key == 57 || n.key == 52 || n.key == 55)) {
+        const int bar = int((beatAt(n.t) + 0.3) / bpb);
+        if (crash.empty() || crash.back() != bar) crash.push_back(bar);
+      }
+    if (8 * int(crash.size()) <= nBars + 8)
+      for (size_t k = 0; k < crash.size(); ++k)
+        if ((k == 0 || crash[k] - crash[k - 1] >= 8) && (k + 1 == crash.size() || crash[k + 1] - crash[k] >= 8)) better(crash[k] + 1, 1.0, 'c');
+  }
+  const bool ask = kMoments > 0 && melodic;
+  static const double kRoom = knob("PJ_SWIRL_ROOM", 0.5);
+  const std::vector<float> active = melodyActivity(notes, tempo);
   struct Cand { double score; int s, e, c; };
   std::vector<Cand> cand;
   for (int e = first + 3; e <= last + 1; ++e) {
@@ -244,7 +338,7 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
       // Which cymbal: the ride, else a crash, the first the file does not
       // strike from a beat before the swirl to its end. A stroke on it just
       // after: the swirl leads into it (and lifts first).
-      const double on = timeAt(4.0 * s0), off = timeAt(4.0 * e);
+      const double on = timeAt(bpb * s0), off = timeAt(bpb * e);
       int pick = -1;
       double into = 0;
       for (int k = 0; k < 3 && pick < 0; ++k) {
@@ -256,7 +350,19 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
       }
       if (pick < 0) continue;
       const double fit = ballad ? (L >= 4 ? 0.1 : 0.0) : (L <= 4 ? 0.1 : -0.05);
-      cand.push_back({1.5 * c + end + into + fit + (ballad ? 0.15 : 0) + 0.15 * ur(), s0, e, pick});
+      // (to the cymbal, and back, at their moments; neither: rather not)
+      double turn = 0;
+      if (ask) turn = kMoments * (0.45 * moment[s0] + (e <= last ? 0.35 * moment[e] : 0.2) - (moment[s0] < 0.3 ? 0.35 : 0.0));
+      else if (kMoments > 0) turn = kMoments * 0.2 * (moment[s0] + (e <= last ? moment[e] : 0.0));
+      double kept = 0;  // (the ride or the hi-hat keeping the time: no hand is free)
+      for (const DrumPlanNote& n : notes)
+        if (n.drum && n.t >= on - 0.5 * beatLen && n.t < off && (n.key == 51 || n.key == 59 || n.key == 53 || n.key == 42 || n.key == 46)) kept += 1.0 / L;
+      if (kept >= 1.5) continue;
+      double act = 0;
+      for (int q = int(bpb * s0); q < int(bpb * e) && q < int(active.size()); ++q) act += active[q] / (bpb * L);
+      if (act > kRoom) continue;  // (the melody has the room)
+      turn += 0.5 * (0.3 - act);
+      cand.push_back({turn + 1.5 * c + end + into + fit + (ballad ? 0.15 : 0) + 0.15 * ur(), s0, e, pick});
       if (c < 0.45) cand.back().score = -1;  // (not in a loud, busy passage)
     }
   }
@@ -271,7 +377,7 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
     int n = 0;
     for (int b = k.s; b < k.e; ++b) { v += drumN[b] ? drumVel[b] : vel[b]; n += drumN[b] ? drumN[b] : count[b]; }
     const int velocity = int(std::clamp(v / std::max(n, 1), 45.0, 90.0));
-    out.push_back({timeAt(4.0 * k.s), timeAt(4.0 * k.e) - 0.06, kKey[k.c], velocity, k.s, k.e - k.s});
+    out.push_back({timeAt(bpb * k.s), timeAt(bpb * k.e) - 0.06, kKey[k.c], velocity, k.s, k.e - k.s, why[k.s], k.e <= last ? why[k.e] : '-'});
   }
   std::sort(out.begin(), out.end(), [](const CymbalSwirl& a, const CymbalSwirl& b) { return a.on < b.on; });
   return out;
@@ -363,9 +469,11 @@ const DrumCalState& drumCal() {
 // 1-2 dB softer and further away. As velocity's, at most +6 dB into the room; what is over goes to the trim.)
 // The toms over the SoundFonts' level by PJ_TOM_DB (2 dB, the owner's ear, 2026-11-29), after the velocity
 // map: the same strokes, louder.
+// The güiro likewise by PJ_GUIRO_DB (the owner's ear, 2026-11-30, of a Latin jazz piece: "guiro doesn't seem loud
+// enough"; its soft scrapes are lifted more, below in the file player).
 static double drumLevelDb(const char* inst) {
-  static const double tom = knob("PJ_TOM_DB", 2.0);
-  return drumCal().gainOf(inst) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0);
+  static const double tom = knob("PJ_TOM_DB", 2.0), guiro = knob("PJ_GUIRO_DB", 4.0);
+  return drumCal().gainOf(inst) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0) + (std::strcmp(inst, "guiro") == 0 ? guiro : 0.0);
 }
 double drumGainDb(const char* inst) { return drumCal().on ? std::min(drumLevelDb(inst), 6.0) : 0; }
 double drumTrimDb(const char* inst) { return drumCal().on ? std::max(drumLevelDb(inst) - 6.0, 0.0) : 0; }

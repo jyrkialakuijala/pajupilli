@@ -218,6 +218,14 @@ const LeadPatch kPatches[] = {
     // loud; at 20 mV (all four) into the ladder, clean, and so to the amplifier. The key's speed opens the filter.
     [] { LeadPatch p{"lead-bass+lead"}; p.saw = 0; p.fusion = 0.25; p.makeup = 4;
          p.osc[0] = {0, -2, 1.0, 0, -1.2, true, 0.35, 0.15}; p.osc[1] = {-12, 2, 1.0, 1.24, 0, true};
+         p.osc[1].twin = true;
+         p.osc[1].triWarp = 0.5;  // (the triangle's 62 steps each wandering in length: the owner, "organic, analog")
+         p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.85; p.cutoff = 10; p.fltEnv = 1.3; p.fltA = 0.002; p.fltD = 0.35;
+         p.fltS = 0.3; p.resScale = 0.6; p.relMul = 0.4; return p; }(),
+    // ... the same, its triangle still (the owner, 2026-11-29: "like I remember crumar bit 01 sound").
+    [] { LeadPatch p{"lead-bass+lead-nolfo"}; p.saw = 0; p.fusion = 0.25; p.makeup = 4;
+         p.osc[0] = {0, -2, 1.0, 0, -1.2, true, 0.35, 0.15}; p.osc[1] = {-12, 2, 1.0, 1.24, 0, true};
+         p.osc[1].twin = true;
          p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.85; p.cutoff = 10; p.fltEnv = 1.3; p.fltA = 0.002; p.fltD = 0.35;
          p.fltS = 0.3; p.resScale = 0.6; p.relMul = 0.4; return p; }(),
     // The synth versions of the acoustic families (GM 39, 40, 51, 52, 55, 63, 64).
@@ -347,6 +355,7 @@ extern const Instrument kLeads[] = {
     {"lead-voice", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"lead-fifths", 0, 36, 89, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"lead-bass+lead", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
+    {"lead-bass+lead-nolfo", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"lead-fusion", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"lead-fusion-hot", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"synth-bass-1", 0, 28, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
@@ -570,6 +579,10 @@ void Lead::resetAir() {
   std::fill(y_, y_ + 4, 0.0);
   std::fill(w_, w_ + 4, 0.0);
   y4Prev_ = 0;
+  std::fill(yR_, yR_ + 4, 0.0);
+  std::fill(wR_, wR_ + 4, 0.0);
+  y4PrevR_ = 0;
+  side_.clear();
   if (!simple_) {
     vStart_ = vPre_ = v_;
     resetD_ = -1;
@@ -748,6 +761,8 @@ void Lead::controlStep() {
   slope_ = coreCurrent(noteW, temp) / C_;
   if (!simple_) {
     const LeadPatch& P = *patch_;
+    if (bank_) bank_->setAttack(ctl_.attack);
+    if (bank_ && ctl_.shaped) bank_->setShape(ctl_.shape);
     if (bank_) bank_->control(ctl_.note + lfoDepthMul_ * ctl_.vibDepth * lfo, ctl_.vel, blockDt, ctl_.detune);
     if (core2_) {
       const double n2 = noteW + P.secondSemis + P.detune;
@@ -1151,7 +1166,10 @@ double Lead::sound(double saw) {
   if (bank_) {
     // (kIn 0.035 V a volt: 0.63 V here is the 22 mV an oscillator at full has at the ladder.)
     static const double kDrive = knob("PJ_FUSION_DRIVE", 1.0);
-    return 0.63 * kDrive * ctl_.drive * P.fusion * bank_->sample();
+    const double l = 0.63 * kDrive * ctl_.drive * P.fusion;
+    const double m = bank_->sample();
+    xR_ = l * bank_->right();
+    return l * m;
   }
   const double mid = 0.5 * (vhi_ + vlo_), half = 0.5 * (vhiNow_ - vloNow_);
   const double r = saw - mid;
@@ -1539,9 +1557,16 @@ float Lead::sample() {
   const double ka = kAnalog_;
   const double x = (simple_ ? (saw - mid) : sound(saw)) * kIn + testDp_;  // (tests: a drive into the ladder)
   testDp_ = 0;
+  const bool twins = bank_ && bank_->twins();
+  if (twins && !stereo_) {  // (the right's ladder starts as the left's)
+    std::copy(y_, y_ + 4, yR_);
+    std::copy(w_, w_ + 4, wR_);
+    y4PrevR_ = y4Prev_;
+    stereo_ = true;
+  }
   // (The state and the block's constants in locals: the stores to y_ and w_ would otherwise
   // make every one of them be read again; one reciprocal of VT for the ten tanh.)
-  {
+  auto ladder = [&](const double x, double* y_, double* w_, double& y4Prev_) {
     const double ivt = 2 / vt2_, isk = ivt * (64 / M_LN2), lim = 19 * vt2_, vg = vt2_ * g_, r4 = 4 * res_;
     const double o0 = ka * vo[0], o1 = ka * vo[1], o2 = ka * vo[2], o3 = ka * vo[3], o4 = ka * vo[4];
     double y0 = y_[0], y1 = y_[1], y2 = y_[2], y3 = y_[3], w0 = w_[0], w1 = w_[1], w2 = w_[2], w3 = w_[3];
@@ -1563,7 +1588,9 @@ float Lead::sample() {
     y_[0] = y0; y_[1] = y1; y_[2] = y2; y_[3] = y3;
     w_[0] = w0; w_[1] = w1; w_[2] = w2; w_[3] = w3;
     y4Prev_ = yp;
-  }
+  };
+  ladder(x, y_, w_, y4Prev_);
+  if (twins) ladder(xR_ * kIn, yR_, wR_, y4PrevR_);
   // The amplifier: an OTA, gain from its bias current (the envelope), a soft
   // limit on its input.
   level_ += 0.02 * (ctl_.level - level_);
@@ -1576,6 +1603,19 @@ float Lead::sample() {
   // leaks the always-running oscillator; its control feedthrough steps with
   // the bias (the DC blocker makes it a thump); hum picked up on the way out.
   double vca = patch_->makeup * (level_ * 2.0 * ladderTanh(y, 38, 1, 64 / M_LN2) + ka * bleed_ * y) + ka * ft_ * level_ + board().hum;
+  if (bank_ && sided()) {
+    // The twin: the right through its own ladder and an amplifier alike; the middle out, the difference to the sides.
+    double side = 0;
+    if (twins) {
+      const double yr = yR_[3] / kIn * (1 + 2 * res_);
+      const double r = patch_->makeup * (level_ * 2.0 * ladderTanh(yr, 38, 1, 64 / M_LN2) + ka * bleed_ * yr) + ka * ft_ * level_ + board().hum;
+      side = 0.5 * (vca - r);
+      vca = 0.5 * (vca + r);
+    }
+    const double g = 0.3 * outScale() * inst_.gain * levelTrim(inst_);
+    if (side_.size() > (1u << 17)) side_.erase(side_.begin(), side_.begin() + (1 << 16));
+    side_.push_back(std::isfinite(side) ? float(g * side) : 0.0f);
+  }
   if (!simple_ && patch_->pipes > 0) vca += pipeMid_;  // the pipes, past the amplifier
   // Into the mixer's 1 kohm: the ground's current. (A NaN stays in this voice:
   // it resets itself; the board must not keep it.)
@@ -1600,7 +1640,7 @@ float Lead::sample() {
 }
 
 const float* Lead::takeSide(int n) {
-  if (simple_ || (patch_->pipes == 0 && patch_->plate == 0 && patch_->cascade == 0)) return nullptr;
+  if (simple_ || (patch_->pipes == 0 && patch_->plate == 0 && patch_->cascade == 0 && !sided())) return nullptr;
   sideOut_.assign(n, 0.0f);
   const int have = int(side_.size()), m = std::min(n, have);
   std::copy(side_.end() - m, side_.end(), sideOut_.end() - m);
@@ -1802,7 +1842,33 @@ static double keyFormant(int key) {
   return table[std::clamp(key, 0, 127)];
 }
 
-LeadPlayer::LeadPlayer(Lead& l) : Performer(l), lead_(l) {}
+LeadPlayer::LeadPlayer(Lead& l) : Performer(l), lead_(l) {
+  // PJ_LEAD_KNOBS="k1,k4,k5,k6,k7[,k8,k3]" (0..1; below 0: untouched): the wave's knobs from the start.
+  double k[7] = {-1, -1, -1, -1, -1, -1, -1};
+  const char* e = std::getenv("PJ_LEAD_KNOBS");
+  if (e && std::sscanf(e, "%lf,%lf,%lf,%lf,%lf,%lf,%lf", &k[0], &k[1], &k[2], &k[3], &k[4], &k[5], &k[6]) >= 5) {
+    static const int kAt[7] = {0, 3, 4, 5, 6, 7, 2};
+    for (int i = 0; i < 7; ++i)
+      if (k[i] >= 0) setKnob(kAt[i], k[i]);
+  }
+}
+
+bool LeadPlayer::setKnob(int k, double x) {
+  if (std::strncmp(lead_.instrument().name, "lead-bass+lead", 14) != 0) return false;
+  x = std::clamp(x, 0.0, 1.0);
+  switch (k) {
+    case 0: shape_.rise = ClockOscBank::riseOf(x); break;
+    case 3: shape_.dwell = ClockOscBank::dwellOf(x); break;
+    case 4: shape_.lfos = 0.5 * x; break;
+    case 5: shape_.noise = x; break;
+    case 6: shape_.ah = x; break;
+    case 7: shape_.eh = x; break;
+    case 2: shape_.oh = x; break;
+    default: return false;
+  }
+  shaped_ = true;
+  return true;
+}
 
 void LeadPlayer::seed(unsigned s) {
   rng_.reseed((uint64_t(4242) << 32) | s);
@@ -2030,6 +2096,14 @@ void LeadPlayer::render(float* out, int n) {
       c.drive = k.drive;
       c.level *= fastPow(10.0, k.gainDb / 20);
     }
+    {
+      // The LFOs' reach at the attack: the key's speed squared, gone in ~0.12 s (a hundredth: not at all).
+      static const double kAttack = knob("PJ_OSC_ATTACK", 1.5), kTau = knob("PJ_OSC_ATTACKTAU", 0.12);
+      const double a = kAttack * velAmt_ * velAmt_ * std::exp(-sinceOnClock_ / std::max(kTau, 1e-3));
+      c.attack = a > 0.01 ? a : 0;
+    }
+    c.shaped = shaped_;
+    c.shape = shape_;
     c.strike = strike_;
     c.gate = gate_;
     c.vel = velAmt_;
