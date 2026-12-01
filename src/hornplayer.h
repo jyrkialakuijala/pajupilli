@@ -13,6 +13,7 @@
 
 #include <cstdint>
 
+#include "airnoise.h"
 #include "horn.h"
 #include "slurs.h"
 #include "performer.h"
@@ -31,9 +32,13 @@ class HornPlayer : public Performer {
   // One of a brass section (src/brasssect.cc): its own pitch a few cents off (the lips aim
   // there: the players beat as a section's do), its own attack.
   void vary(unsigned seat) override;
+  // A breath taken in, heard softly (src/airnoise.h): s, litres, through the nose.
+  void inhale(double secs, double litres, bool nose);
+  bool inhaling() const { return airIn_.on(); }
   double seatCents() const { return seatCents_; }
 
  private:
+  AirNoise airIn_;
   enum Attack { kSlur, kBreath, kDa, kTa, kAccent };
   void applyNote(Attack a);
   void stopBlowing();

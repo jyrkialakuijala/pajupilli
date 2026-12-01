@@ -1,5 +1,7 @@
 #include "director.h"
 #include "velline.h"
+#include "breathplan.h"
+#include "volumeline.h"
 #include "heard.h"
 
 #include <algorithm>
@@ -33,6 +35,17 @@ double lenAt(const std::vector<DirTempo>& tm, double beat) {
     len = x.len;
   }
   return len;
+}
+
+// Seconds at a beat.
+double secsAt(const std::vector<DirTempo>& tm, double beat) {
+  if (tm.empty()) return 0.5 * beat;
+  const DirTempo* y = &tm.front();
+  for (const DirTempo& x : tm) {
+    if (x.beat > beat + 1e-9) break;
+    y = &x;
+  }
+  return y->t + (beat - y->beat) * y->len;
 }
 
 }  // namespace
@@ -321,6 +334,52 @@ Direction direct(const DirInput& in) {
         s += 4 * bar;
       }
       if (e > s) d.phrases.push_back({s, e});
+    }
+  }
+  // (PJ_LINES: the melody's phrases found together, not each long note an end: of all ways to cut its
+  // line, the one with the strongest cuts (a rest, a note long for the line, a leap after, a bar line or
+  // the upbeat to one) whose phrases are near four bars, or two or eight.)
+  static const bool kLinePhrases = knob("PJ_LINES", 0) > 0 && knob("PJ_LINE_PHRASES", 1) > 0;
+  if (kLinePhrases) {
+    std::vector<int> ln;  // (its top line)
+    for (int i = 0; i < n; ++i)
+      if (nt[i].ch == melody) {
+        if (!ln.empty() && nt[ln.back()].tick == nt[i].tick) { if (nt[i].key > nt[ln.back()].key) ln.back() = i; }
+        else ln.push_back(i);
+      }
+    const size_t m = ln.size();
+    if (m >= 8) {
+      std::vector<double> ioi;
+      for (size_t k = 1; k < m; ++k) ioi.push_back(double(nt[ln[k]].tick - nt[ln[k - 1]].tick));
+      std::nth_element(ioi.begin(), ioi.begin() + ioi.size() / 2, ioi.end());
+      const double md = std::max(1.0, ioi[ioi.size() / 2]);
+      std::vector<double> cutv(m, 0), best(m + 1, -1e18);
+      std::vector<size_t> from(m + 1, 0);
+      for (size_t k = 1; k < m; ++k) {
+        const DirNote &a = nt[ln[k - 1]], &b = nt[ln[k]];
+        const double rest = double(std::max(0L, b.tick - a.tickOff)) / div, held = double(b.tick - a.tick);
+        double v = 1.2 * std::min(2.5, rest) + 0.55 * std::clamp(std::log2(held / md), -1.0, 2.5) + 0.04 * std::min(12, std::abs(b.key - a.key));
+        const long pos = b.tick % bar;
+        v += pos == 0 ? 0.7 : pos >= bar - div ? 0.45 : pos == bar / 2 ? 0.1 : -0.3;
+        v += (b.tick - nt[ln[0]].tick + div) / bar % 4 == 0 && (pos == 0 || pos >= bar - div) ? 0.5 : 0.0;
+        cutv[k] = v;
+      }
+      best[0] = 0;
+      for (size_t k = 1; k <= m; ++k)
+        for (size_t j = k; j-- > 0;) {
+          const long s0 = nt[ln[j]].tick, e0 = k < m ? nt[ln[k]].tick : nt[ln[m - 1]].tickOff;
+          const double lb = double(e0 - s0) / bar;
+          if (lb > 10 && j + 1 < k) break;
+          const double off = std::min({std::fabs(std::log2(lb / 4)), 0.35 + std::fabs(std::log2(lb / 2)), 0.6 + std::fabs(std::log2(lb / 8))});
+          const double sc = best[j] + (k < m ? cutv[k] : 0.0) - 1.1 * off * off - 1.0 - (lb < 1.4 ? 1.0 : 0.0);
+          if (sc > best[k]) best[k] = sc, from[k] = j;
+        }
+      std::vector<long> b;
+      for (size_t k = m; k > 0; k = from[k]) b.push_back(nt[ln[from[k]]].tick);
+      std::reverse(b.begin(), b.end());
+      b[0] = std::min(b[0], long(nt[0].tick));
+      d.phrases.clear();
+      for (size_t k = 0; k < b.size(); ++k) d.phrases.push_back({b[k], k + 1 < b.size() ? b[k + 1] : std::max(lastOff, b[k] + 1)});
     }
   }
   const int np = int(d.phrases.size());
@@ -883,6 +942,63 @@ Direction direct(const DirInput& in) {
   std::vector<char> parts(n, 0);  // (a note that parts from the next: a phrase's end, a breath, a resolution, a portato)
   long sinceBreath[16];
   std::fill(sinceBreath, sinceBreath + 16, -1L);
+  // A trumpet's breaths, on the air it has (src/breathplan.h; PJ_TP_BREATH: with the volume lines, off without).
+  std::vector<float> airLen(n, -1.0f), airDb(n, 0.0f);  // (a note's length as the plan has it, of its own; < 0: not planned)
+  std::vector<char> airAfter(n, 0);                     // (a breath after this note)
+  int airTaken = 0, airCut = 0, airNose = 0;
+  double airLeast = 1, airMost = 0;
+  static const bool kTpBreath = knob("PJ_TP_BREATH", knob("PJ_LINES", 0)) > 0;
+  for (int ch = 0; ch < 16 && kTpBreath; ++ch) {
+    if (!in.trumpet[ch] || in.ridden[ch]) continue;
+    std::vector<int> idx;
+    int chords = 0;
+    for (int i = 0; i < n; ++i)
+      if (nt[i].ch == ch) { chords += !idx.empty() && nt[idx.back()].tick == nt[i].tick; idx.push_back(i); }
+    if (idx.empty() || chords > 0) continue;  // (a section's chords: not one player)
+    std::vector<AirNote> ln;
+    for (int i : idx) {
+      const DirNote& x = nt[i];
+      AirNote a{secsAt(in.tempo, double(x.tick) / div), secsAt(in.tempo, double(x.tickOff) / div), x.key, x.vel};
+      a.quarter = lenAt(in.tempo, double(x.tickOff) / div);
+      a.last = nextIn[i] < 0 || phraseOf(nt[nextIn[i]].tick) != phraseOf(x.tick);
+      a.bound = sighFrom[i];
+      ln.push_back(a);
+    }
+    const AirPlan ap = planTrumpetAir(ln, !d.gridded);
+    if (d.inhale.empty()) d.inhale.assign(n, {});
+    double sum = 0, secs = 0;
+    std::vector<double> eff;
+    size_t run = 0;
+    auto settle = [&](size_t to) {  // (the effort about its breath's own average: Breathing.md 4.6)
+      const double av = secs > 0 ? sum / secs : 0;
+      for (size_t k = run; k < to; ++k) airDb[idx[k]] = float(-0.8 * (eff[k] - av) / 2);
+      run = to;
+      sum = secs = 0;
+    };
+    for (size_t k = 0; k < idx.size(); ++k) {
+      if (ap.before[k].secs > 0) {
+        settle(k);
+        d.inhale[idx[k]] = {float(ap.before[k].secs), float(ap.before[k].litres), ap.before[k].nose};
+        if (k > 0) airAfter[idx[k - 1]] = 1;
+      }
+      eff.push_back(-chestPressure(ap.fill[k]));
+      const double s = std::max(0.01, ln[k].off - ln[k].on);
+      sum += s * eff.back();
+      secs += s;
+      airLen[idx[k]] = float(std::clamp((ap.off[k] - ln[k].on) / s, 0.1, 1.0));
+    }
+    settle(idx.size());
+    airTaken += ap.taken;
+    airCut += ap.cut;
+    airNose += ap.noses;
+    airLeast = std::min(airLeast, ap.least);
+    airMost = std::max(airMost, ap.most);
+    if (std::getenv("PJ_LINE_LOG"))
+      for (size_t k = 0; k < idx.size(); ++k)
+        if (ap.before[k].secs > 0)
+          std::fprintf(stderr, "   air: ch %d before beat %.2f: %.2f s, %.1f l, to %.0f %%%s (the note before x%.2f)\n", ch + 1, double(nt[idx[k]].tick) / div,
+                       ap.before[k].secs, ap.before[k].litres, 100 * ap.before[k].depth, ap.before[k].nose ? ", the nose" : "", k ? airLen[idx[k - 1]] : 1.0f);
+  }
   const double vibBase = baroque ? 0.5 : romantic ? 1.0 : 0.8;
   for (int i = 0; i < n; ++i) {
     const DirNote& x = nt[i];
@@ -907,7 +1023,10 @@ Direction direct(const DirInput& in) {
     double len = 1;
     if (baroque && dur <= div && gapless && !lastOfPhrase)
       len = std::abs(nt[nx].key - x.key) > 2 || weight(nt[nx].tick) >= 0.6 ? 0.80 : 0.93;
-    if (lastOfPhrase && gapless) {  // the breath: ~0.12 s, at most 17 % of the note
+    // (the volume lines: a bow, and lungs filled not long ago, go on over a join with no rest: no gap)
+    const double ranOn = sinceBreath[x.ch] < 0 ? 0.0 : double(x.tickOff - sinceBreath[x.ch]) / div * lenAt(in.tempo, double(x.tick) / div);
+    const bool onward = kLinePhrases && in.cont[x.ch] && lastOfPhrase && gapless && !baroque && (!in.wind[x.ch] || ranOn < 3.5);
+    if (lastOfPhrase && gapless && !onward && airLen[i] < 0) {  // the breath: ~0.12 s, at most 17 % of the note
       const double breath = 0.12 / lenAt(in.tempo, double(x.tickOff) / div) * div;
       len = 1 - std::min(0.17 * dur, breath) / dur;
     }
@@ -917,13 +1036,13 @@ Direction direct(const DirInput& in) {
     bool breathe = false;
     if (speech) {
       if (sighFrom[i]) { len = 1; acc += 0.25; }  // (leaned on, slurred into its resolution)
-      if (sighTo[i]) { len = std::min(len, 0.75); acc -= 0.2; }  // (the resolution: softer, lifted)
+      if (sighTo[i]) { len = std::min(len, kLinePhrases && !baroque ? 1.0 : 0.75); acc -= 0.2; }  // (the resolution: softer, lifted)
       // The breath: the time since the line last had air (a rest, a phrase's end, a breath).
       if (sinceBreath[x.ch] < 0 || pv < 0 || x.tick - nt[pv].tickOff >= div / 8) sinceBreath[x.ch] = x.tick;
       const double ran = double(x.tickOff - sinceBreath[x.ch]) / div * lenAt(in.tempo, double(x.tick) / div);
-      if (lastOfPhrase || !gapless) {
+      if ((lastOfPhrase && !onward) || !gapless) {
         sinceBreath[x.ch] = -1;
-      } else if (ran >= kBreathe && !sighFrom[i]) {
+      } else if (airLen[i] < 0 && ran >= kBreathe && !sighFrom[i]) {
         const long ndur = nt[nx].tickOff - nt[nx].tick;
         const bool good = w >= 0.35 && (std::abs(nt[nx].key - x.key) > 2 || dur > ndur);
         breathe = good || (ran >= 1.8 * kBreathe && weight(nt[nx].tick) >= 0.35);
@@ -934,6 +1053,10 @@ Direction direct(const DirInput& in) {
           sinceBreath[x.ch] = -1;
         }
       }
+    }
+    if (airLen[i] >= 0) {  // (a trumpet's: the plan's)
+      len = std::min(len, double(airLen[i]));
+      breathe = airAfter[i];
     }
     // (a flute's leap up: tongued softly, "dah", not "tah": the top note eased into)
     const int leapUp = flutes(x.ch) && !chord && pv >= 0 && x.tick - nt[pv].tickOff < div / 2 ? x.key - nt[pv].key : 0;
@@ -984,7 +1107,7 @@ Direction direct(const DirInput& in) {
     if (speech || leapUp >= 3 || trillAt[i] || repAt[i] || harm) c.v[kCueAccent] = float(std::clamp(acc * kAcc, -1.0, 1.0));
     c.v[kCueLength] = float(1 + (len - 1) * std::min(1.0, kAll));
     c.v[kCueLegato] = gapless && !lastOfPhrase && !breathe && !taka[i] && !repAt[i] && !repeatNext && len > 0.9 ? 1.0f : 0.0f;
-    parts[i] = chord || lastOfPhrase || breathe || sighTo[i] || repAt[i] || taka[i] || repeatNext;
+    parts[i] = chord || lastOfPhrase || breathe || (sighTo[i] && !(kLinePhrases && !baroque)) || repAt[i] || taka[i] || repeatNext;
     c.v[kCuePhraseEnd] = lastOfPhrase ? (p == np - 1 ? 2.0f : 1.0f) : 0.0f;
     c.v[kCuePhraseStart] = pv < 0 || phraseOf(nt[pv].tick) != p ? 1.0f : 0.0f;
     c.v[kCueClimax] = i == climax[p] ? 1.0f : 0.0f;
@@ -1037,10 +1160,15 @@ Direction direct(const DirInput& in) {
   int joinN[4] = {}, joinParts = 0;
   static const double kJoins = knob("PJ_JOINS", 1);
   for (int ch = 0; kJoins > 0 && ch < 16; ++ch) {
-    if (!in.flute[ch]) continue;
+    if (!in.flute[ch] && !in.joins[ch]) continue;
     std::vector<int> ln;
-    for (int i = 0; i < n; ++i)
-      if (nt[i].ch == ch && (ln.empty() || nt[ln.back()].tick != nt[i].tick)) ln.push_back(i);
+    int stacked = 0;
+    for (int i = 0; i < n; ++i) {
+      if (nt[i].ch != ch) continue;
+      if (ln.empty() || nt[ln.back()].tick != nt[i].tick) ln.push_back(i);
+      else ++stacked;
+    }
+    if (!in.flute[ch] && stacked > 0.03 * ln.size()) continue;  // (chords: a section's, double stops)
     auto sec = [&](long ticks, int i) { return double(ticks) / div * lenAt(in.tempo, double(nt[i].tick) / div); };
     auto over = [&](int a, int b) { return sec(nt[a].tickOff - nt[b].tick, b); };  // (> 0: overlapped, < 0: a gap; s)
     int pairs = 0, overlapped = 0, touching = 0;
@@ -1082,16 +1210,18 @@ Direction direct(const DirInput& in) {
     const std::vector<char> jn = planJoins(line, js);
     ++joinParts;
     for (size_t k = 1; k < ln.size(); ++k) {
-      d.cues[ln[k]].v[kCueJoin] = float(jn[k]);
+      // (a bow: the brushed note a change of bow, a portato only where one key is said again)
+      const bool turn = in.joins[ch] && !in.wind[ch] && jn[k] == kJoinSemi;
+      d.cues[ln[k]].v[kCueJoin] = float(turn ? char(kJoinTongue) : jn[k]);
       ++joinN[int(jn[k])];
-      if (jn[k] == kJoinSlur || jn[k] == kJoinSemi) {  // (the note before it sounds to its end)
+      if (jn[k] == kJoinSlur || (jn[k] == kJoinSemi && !turn)) {  // (the note before it sounds to its end)
         d.cues[ln[k - 1]].v[kCueLength] = std::max(d.cues[ln[k - 1]].v[kCueLength], 1.0f);
         d.cues[ln[k - 1]].v[kCueLegato] = 1;
       }
     }
   }
   if (joinParts)
-    std::fprintf(stderr, "  the flutes' joins (%d parts): %d slurred, %d semi-slurred, %d tongued, %d their own\n", joinParts, joinN[kJoinSlur],
+    std::fprintf(stderr, "  the joins (%d parts): %d slurred, %d semi-slurred, %d tongued, %d their own\n", joinParts, joinN[kJoinSlur],
                  joinN[kJoinSemi], joinN[kJoinTongue], joinN[kJoinOwn]);
 
   // --- A wind line's own shape (PJ_WIND_ARC, 1; Baroque x0.5, Classical x0.8, Romantic x1): each
@@ -1151,10 +1281,12 @@ Direction direct(const DirInput& in) {
   std::vector<LineNote> velLine[16];
   static const double kVelLine = knob("PJ_VELLINE", 1.0);
   int lineParts = 0, lineGlides = 0, lineAccents = 0;
+  static const bool kLines = knob("PJ_LINES", 0) > 0;
+  auto lineOf = [&](int ch) { return kLines && in.cont[ch] && !in.rides[ch] && chNotes[ch] >= 3; };
   if (self && kVelLine > 0) {
     d.keyVel.assign(n, 0);
     for (int ch = 0; ch < 16; ++ch) {
-      if (!speaks(ch) || chNotes[ch] < 3) continue;
+      if ((!speaks(ch) && !lineOf(ch)) || chNotes[ch] < 3) continue;
       std::vector<VelNote> part;
       std::vector<int> idx;
       for (int i = 0; i < n; ++i)
@@ -1223,6 +1355,87 @@ Direction direct(const DirInput& in) {
       d.level[ch].push_back({t, std::clamp(levelAt(arc, t) + off + bump + soft + said(t) + own, 0.05f, 0.95f)});
     }
   }
+  // --- The volume lines (PJ_LINES; VolumeLines.md): every continuous part's level as one curve.
+  std::string lineWhy;
+  if (airTaken > 0) {
+    char b4[200];
+    std::snprintf(b4, sizeof b4, "\n  the trumpet's air: %d breaths (%d out of a note's end, %d through the nose), the deepest to %.0f %%, the least left %.0f %%", airTaken, airCut, airNose, 100 * airMost, 100 * airLeast);
+    lineWhy = b4;
+  }
+  if (kLines && std::getenv("PJ_LINE_LOG")) {
+    std::string z = "  phrases (beats):";
+    for (auto& [a, b] : d.phrases) z += " " + std::to_string(double(a) / div).substr(0, 5) + "-" + std::to_string(double(b) / div).substr(0, 5);
+    std::fprintf(stderr, "%s\n", z.c_str());
+    for (int i = 0; i < n; ++i) if (d.cues[i].v[kCueLength] < 0.95) std::fprintf(stderr, "   short: ch %d beat %.2f x%.2f end %g\n", nt[i].ch + 1, double(nt[i].tick) / div, d.cues[i].v[kCueLength], d.cues[i].v[kCuePhraseEnd]);
+  }
+  if (kLines && !d.phrases.empty()) {
+    LineSetting ls;
+    ls.div = div;
+    ls.bar = bar;
+    ls.end = lastOff + bar;
+    std::vector<double> q4;
+    for (const DirTempo& x : in.tempo) q4.push_back(x.len);
+    if (!q4.empty()) { std::nth_element(q4.begin(), q4.begin() + q4.size() / 2, q4.end()); ls.quarter = q4[q4.size() / 2]; }
+    ls.style = d.jazz ? 3 : d.amped || (!in.drums.empty() && !baroque) ? 4 : baroque ? 0 : romantic ? 2 : 1;
+    ls.phrases = d.phrases;
+    if (baroque)  // (the terraces)
+      for (const auto& a : arc) ls.base.push_back({a.first, 20 * (a.second - 0.5)});
+    for (long t = 0; t < lastOff + bar; t += bar) ls.busy.push_back({t, std::log2(std::max(1e-3, activity(t)) / medAct)});
+    std::vector<LinePart> lp;
+    for (int ch = 0; ch < 16; ++ch) {
+      if (!lineOf(ch)) continue;
+      LinePart q;
+      q.ch = ch;
+      std::vector<int> idx;
+      for (int i = 0; i < n; ++i) if (nt[i].ch == ch) idx.push_back(i);
+      int chords = 0;
+      size_t sp = 0;
+      for (size_t k = 0; k < idx.size(); ++k) {
+        const int i = idx[k];
+        LineWish w{nt[i].tick, nt[i].tickOff, nt[i].key, nt[i].vel};
+        w.weight = weight(nt[i].tick);
+        w.diss = diss[i];
+        w.resolves = resolves[i];
+        w.chord = (k > 0 && nt[idx[k - 1]].tick == nt[i].tick) || (k + 1 < idx.size() && nt[idx[k + 1]].tick == nt[i].tick);
+        w.first = d.cues[i].v[kCuePhraseStart] > 0.5f;
+        w.last = d.cues[i].v[kCuePhraseEnd] > 0.5f;
+        while (sp + 1 < spoken[ch].size() && spoken[ch][sp].on < nt[i].tick) ++sp;
+        if (sp < spoken[ch].size() && spoken[ch][sp].on == nt[i].tick) { w.ownDb = 20 * spoken[ch][sp].at; w.ownEndDb = 20 * spoken[ch][sp].end; }
+        if (k < velLine[ch].size() && velLine[ch].size() == idx.size()) { w.fileDb = 20 * velLine[ch][k].at; w.fileEndDb = 20 * velLine[ch][k].end; }
+        w.ownDb += airDb[i];
+        w.ownEndDb += airDb[i];
+        chords += w.chord;
+        q.notes.push_back(w);
+      }
+      q.slope = in.contSlope[ch];
+      q.melodic = chords < int(idx.size()) / 2;
+      // (a part that has its own velocities has said a share of it)
+      if (!velLine[ch].empty()) q.size = 0.6;
+      lp.push_back(std::move(q));
+    }
+    const LinePlan pl = planVolumeLines(lp, ls);
+    int goals = 0, shaped = 0;
+    for (const PlannedLine& x : pl.parts) {
+      d.level[x.ch].clear();
+      d.lined[x.ch] = true;
+      d.lines = true;
+      for (const auto& [t, db] : x.db) d.level[x.ch].push_back({t, float(std::clamp(0.5 + kAll * knob("PJ_LINE_DB", 1.0) * db / 20, 0.05, 0.95))});
+      goals += x.goals;
+      shaped += x.shaped;
+    }
+    if (d.lines) {
+      static const char* const kLs[] = {"Baroque", "Classical", "Romantic", "jazz", "pop"};
+      char b3[200];
+      std::snprintf(b3, sizeof b3, "\n  volume lines (%s): %d parts, %d phrases with a goal, %d long notes shaped, the foreground handed on %d times", kLs[ls.style], int(pl.parts.size()), goals, shaped, pl.handovers);
+      lineWhy += b3;
+      if (const char* f = std::getenv("PJ_LINE_DUMP")) {
+        if (FILE* o = std::fopen(f, "w")) {
+          for (const PlannedLine& x : pl.parts) for (const auto& [t, db] : x.db) std::fprintf(o, "%d %.4f %.3f\n", x.ch + 1, double(t) / div, db);
+          std::fclose(o);
+        }
+      }
+    }
+  }
   for (int i = 0; i < n; ++i) {
     d.cues[i].v[kCueLevel] = std::clamp(levelAt(d.level[nt[i].ch], nt[i].tick) + trillDyn[i], 0.05f, 0.95f);
     d.cues[i].v[kCueLevelEnd] = std::clamp(levelAt(d.level[nt[i].ch], nt[i].tickOff) + trillDyn[i], 0.05f, 0.95f);
@@ -1232,7 +1445,7 @@ Direction direct(const DirInput& in) {
   if (d.vibOnly) {
     d.mutes.clear();
     d.echoes.clear();
-    d.summary = outWhy + "\n  the vibrato planned for every part (only that: the rest is the file's)";
+    d.summary = outWhy + "\n  the vibrato planned for every part (only that: the rest is the file's)" + lineWhy;
     return d;
   }
   if (self) {
@@ -1246,7 +1459,7 @@ Direction direct(const DirInput& in) {
     std::snprintf(b2, sizeof b2, "\n  the winds read their own lines (%s%s): %d notes of %d lines, %d sighs, %d breaths, "
                   "each phrase to its high point, with the piece's drama",
                   kStyleS[d.style], gStyle >= 0 ? ", -style" : "", notes, lines, sighs, breaths);
-    d.summary = outWhy + b2;
+    d.summary = outWhy + b2 + lineWhy;
     if (quickened || dissonant || dance != kNoDance) {
       std::snprintf(b2, sizeof b2, "\n  %d trills played alive, %d dissonances leaned on, %d resolutions eased%s%s",
                     quickened, dissonant, resolved, dance != kNoDance ? ", a " : "", kDanceName[dance]);
@@ -1387,7 +1600,7 @@ Direction direct(const DirInput& in) {
   sum += strf("  vibrato: %s; articulation: %s  (%s)",
                 baroque ? "an ornament, long notes only" : romantic ? "always, widest at the climaxes" : "light, on the longer notes",
                 baroque ? "detached, leaps and before strong beats more" : "legato, a breath at each phrase end", why);
-  d.summary = sum;
+  d.summary = sum + lineWhy;
   return d;
 }
 

@@ -24,6 +24,9 @@ bool nameOf(int p, CallWord* w) {
   return true;
 }
 
+// A word that tells the others something (who plays, where they are), not a cheer.
+bool isCue(CallWord w) { return w != CallWord::kYeah && w != CallWord::kGoOn && w != CallWord::kPickIt; }
+
 }  // namespace
 
 LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<double>& beatTimes, const std::vector<double>& bars, double from,
@@ -135,7 +138,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   // The voices. A place at the end of a solo (or of an eight of one) that ends at bar e: the last bar's first beat, or a beat of the one before.
   int words = 0, unisons = 0;
   double voiceFree[4] = {-1e9, -1e9, -1e9, -1e9};
-  double lastCall = -1e9, lastBegin = -1e9;
+  double lastCall = -1e9;
   std::uint64_t saying = 1;
   auto someone = [&](int notA, int notB) {
     for (;;) {
@@ -151,16 +154,16 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
     if (debug) std::fprintf(stderr, "    (%7.2f s  %d: \"%s\", the stress at %.2f, over %.2f s before the end of the solo)\n", begin, who, callWordText(w), t, until - over);
     LifeEvent e{begin, who, LifeEvent::kWord, strength};
     e.said = std::move(s);
+    e.cue = isCue(w);
     plan.ev.push_back(std::move(e));
     voiceFree[who] = over;
     lastCall = t;
-    lastBegin = begin;
     ++words;
     return true;
   };
   // At the end of bar e (exclusive), the second-last bar first when `early`.
-  auto callAtEnd = [&](CallWord w, int who, int e, int soloFrom, double strength, bool early, double before1 = 1e9) {
-    const double until = std::min(before1, at(barAt(e)) - 0.04), notBefore = at(barAt(std::max(soloFrom + 2, e - 3)));
+  auto callAtEnd = [&](CallWord w, int who, int e, int soloFrom, double strength, bool early) {
+    const double until = at(barAt(e)) - 0.04, notBefore = at(barAt(std::max(soloFrom + 2, e - 3)));
     const double lastBar = barAt(e - 1), before = barAt(e - 2);
     const int beats = std::max(1, int(std::lround(lastBar - before)));
     if (!early && sayAt(w, who, at(lastBar) + 0.012 * gauss(), notBefore, until, strength)) return true;
@@ -183,7 +186,8 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   auto personOfCh = [&](int ch) { return ch >= 0 ? personOf(program[ch]) : -1; };
   const CallWord kHype[3] = {CallWord::kYeah, CallWord::kGoOn, CallWord::kPickIt};
   int hype = int(3 * rng.unit()) % 3, again = int(2 * rng.unit()) % 2;
-  bool yee = false;
+  bool home = false;
+  CallWord homeWord = rng.unit() < 0.5 ? CallWord::kTakeItHome : CallWord::kBringItHome;
   for (std::size_t k = 0; k < solo.size(); ++k) {
     const Solo& s = solo[k];
     const int now = personOfCh(s.ch);
@@ -215,37 +219,49 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
     const int nextWho = personOfCh(next.ch);
     const int caller = someone(nextWho, now);
     CallWord name;
+    const double choice = rng.unit();
+    // (a cue stands alone: no cheer beside it)
     if (last && callAtEnd(CallWord::kLastTime, caller, s.to, s.from, 1.0, true)) {
-      together(barAt(s.to - 1), 0.75);
-    } else if (next.ch >= 0 && nameOf(program[next.ch], &name) && rng.unit() < 0.8 * calls && callAtEnd(name, caller, s.to, s.from, 0.95, false)) {
-      // (and one glad of the one who played, in the second-last bar)
-      const int other = someone(caller, now);
-      const double nameAt = lastBegin;
-      if (rng.unit() < 0.5 * calls) {
-        const double v = at(barAt(s.to - 2)) + 0.02 * gauss();
-        if (!yee && nextWho != other && nameAt - v > 0.7 && at(barAt(s.to)) - v > 1.15 && v > voiceFree[other]) {
-          plan.ev.push_back({v, other, LifeEvent::kYeeHaw, 0.85});
-          voiceFree[other] = v + 1.1;
-          yee = true;
-        } else {
-          callAtEnd(CallWord::kYeah, other, s.to, s.from, 0.7, true, lastBegin);
-        }
-      }
+    } else if (next.ch >= 0 && nameOf(program[next.ch], &name) && choice < 0.6 * calls && callAtEnd(name, caller, s.to, s.from, 0.95, false)) {
+    } else if (!home && choice < 0.85 * calls && callAtEnd(homeWord, caller, s.to, s.from, 0.95, true)) {
+      home = true;  // (it can end a solo too, the owner; once, and the tune's own end then says it the other way)
+      homeWord = homeWord == CallWord::kTakeItHome ? CallWord::kBringItHome : CallWord::kTakeItHome;
     } else {
       together(barAt(s.to - 1), 0.8);
     }
   }
-  // Home: the last eight of the tune (or its last four), called in the two bars before them.
+  const double tEnd = notes.back().t;
+  // Home: it says that the song ends soon (the owner). Called in the two bars before its last four (eight if those are short, two if long),
+  // with no more than 10 s to go and 4 s clear before the whoop after the last note.
   if (solo.size()) {
     const Solo& s = solo.back();
-    for (int back : {8, 4}) {
+    for (int back : {4, 8, 2}) {
       const int e = nBars - back;
+      if (tEnd + 0.4 - at(barAt(e)) < std::min(4.0, space) || tEnd - at(barAt(e - 1)) > 10) continue;
       if (e - 2 < s.from + 4 || at(barAt(e - 1)) - lastCall < 0.7 * space) continue;
-      if (callAtEnd(rng.unit() < 0.5 ? CallWord::kTakeItHome : CallWord::kBringItHome, someone(personOfCh(s.ch), -1), e, s.from, 1.0, true)) break;
+      if (callAtEnd(homeWord, someone(personOfCh(s.ch), -1), e, s.from, 1.0, true)) break;
     }
   }
+  // A cue has space around it: no cheer within `space` s of it, before or after.
+  {
+    auto over = [](const LifeEvent& e) { return e.t + (e.said ? double(e.said->x.size()) / 48000 : 0.45); };
+    std::vector<std::pair<double, double>> cue;
+    for (const LifeEvent& e : plan.ev) if (e.cue) cue.push_back({e.t, over(e)});
+    auto crowded = [&](const LifeEvent& e) {
+      if (e.cue || e.kind == LifeEvent::kStomp || e.kind == LifeEvent::kClap) return false;
+      for (const auto& [a, b] : cue) if (e.t < b + space && over(e) > a - space) return true;
+      return false;
+    };
+    for (const LifeEvent& e : plan.ev)
+      if (debug && crowded(e)) std::fprintf(stderr, "    (%7.2f s  %d: a cheer left out, a cue is near)\n", e.t, e.who);
+    plan.ev.erase(std::remove_if(plan.ev.begin(), plan.ev.end(), crowded), plan.ev.end());
+    words = int(std::count_if(plan.ev.begin(), plan.ev.end(), [](const LifeEvent& e) { return e.kind == LifeEvent::kWord; }));
+    unisons = 0;
+    double hey = -1e9;
+    for (const LifeEvent& e : plan.ev)
+      if (e.kind == LifeEvent::kHey) { unisons += e.t - hey > 1; hey = e.t; }
+  }
   // The end: a whoop and a "hey" after the last note.
-  const double tEnd = notes.back().t;
   plan.ev.push_back({tEnd + 0.40 + 0.05 * rng.unit(), 2, LifeEvent::kWhoop, 0.9});
   plan.ev.push_back({tEnd + 0.62 + 0.1 * rng.unit(), 0, LifeEvent::kYeeHaw, 0.8});
   // The hands: 2 and 4 (the beats the bass leaves), begun four bars into the solo that begins nearest the middle.
@@ -276,15 +292,69 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
     }
     if (debug) std::fprintf(stderr, "    (claps from bar %d, %.2f s, to bar %d, %.2f s)\n", begin + 1, at(barAt(begin)), stop, at(barAt(stop)));
   }
+  // The fingers of those who rest (a draw of their own: the rest of the plan stays).
+  int taps = 0;
+  if (bars4) {
+    Rng tr(randomSeed(int(notes.size()), 4713));
+    auto tg = [&] { return (tr.sym() + tr.sym() + tr.sym()) / 1.7; };
+    const int stop = nBars - (barLen < 1.6 ? 4 : 2);
+    const double back = unit == 2 ? phase + 1 : from + 1;
+    std::map<int, std::vector<char>> plays;  // (channel: the bars with notes of its own)
+    std::map<int, int> prog;
+    for (const LifeNote& n : notes) {
+      if (n.beat < from - 1e-6 || n.ch == 9) continue;
+      auto& v = plays[n.ch];
+      v.resize(std::size_t(nBars), 0);
+      v[std::size_t(barOf(n.beat))] = 1;
+      prog[n.ch] = n.program;
+    }
+    // Free: two bars or more after the last note, a bar or more before the next one.
+    std::map<int, std::vector<char>> idle;
+    for (const auto& [ch, v] : plays) {
+      const int who = personOf(prog[ch]);
+      if (who < 0) continue;
+      auto& f = idle[ch];
+      f.assign(std::size_t(nBars), 1);
+      for (int b = 0; b < nBars; ++b)
+        if (v[std::size_t(b)]) for (int j = -1; j <= 1; ++j) if (b + j >= 0 && b + j < nBars) f[std::size_t(b + j)] = 0;
+    }
+    int last = -1;
+    for (int b = 4; b < stop; b += 8) {
+      const int e = std::min(stop, b + 8);
+      // One of those free for four bars of these, another than the last one if there is one.
+      std::vector<int> can;
+      for (const auto& [ch, f] : idle) {
+        int n = 0;
+        for (int j = b; j < e; ++j) n += f[std::size_t(j)];
+        if (n >= 4) can.push_back(ch);
+      }
+      const double go = tr.unit(), pick = tr.unit();
+      if (can.empty() || go > 0.75) continue;
+      if (can.size() > 1) can.erase(std::remove(can.begin(), can.end(), last), can.end());
+      const int ch = can[std::min(can.size() - 1, std::size_t(pick * double(can.size())))];
+      last = ch;
+      const double habit = 0.005 * tg(), own = 1 + 0.1 * tg();
+      if (debug) std::fprintf(stderr, "    (fingers on the body: channel %d program %d, bars %d to %d, from %.2f s)\n", ch + 1, prog[ch], b + 1, e, at(barAt(b)));
+      for (double x = back; x < barAt(e) - 1e-6; x += 2) {
+        const int bar = barOf(x);
+        if (bar < b || bar >= e || !idle[ch][std::size_t(bar)]) continue;
+        const bool f = free.on.empty() || free.at(x);
+        const double four = std::lround(x - barAt(bar)) == 3 ? 1.1 : 1.0;
+        LifeEvent t{at(x) + 0.002 + habit + 0.005 * tg(), personOf(prog[ch]), LifeEvent::kTap, own * four * (f ? 1.0 : 0.85) * (bar == b ? 0.75 : 1.0) * (1 + 0.1 * tg())};
+        t.box = personOf(prog[ch]);
+        plan.ev.push_back(t);
+        ++taps;
+      }
+    }
+  }
   std::stable_sort(plan.ev.begin(), plan.ev.end(), [](const LifeEvent& a, const LifeEvent& b) { return a.t < b.t; });
   char say[240];
-  std::snprintf(say, sizeof say, "%d beats stamped, %zu solos; %d calls in words, %d \"hey\"s together, %sa whoop and a yee-haw at the end; %d claps", stomps, solo.size(), words, unisons,
-                yee ? "a yee-haw, " : "", claps);
+  std::snprintf(say, sizeof say, "%d beats stamped, %zu solos; %d calls in words, %d \"hey\"s together, a whoop and a yee-haw at the end; %d claps, %d finger slaps on a body", stomps, solo.size(), words, unisons, claps, taps);
   plan.summary = say;
   return plan;
 }
 
-BandPerson::BandPerson(int who, const std::vector<LifeEvent>& ev, double fs, double t0) : who_(who), fs_(fs), t_(t0), rng_(randomSeed(who, 6101)) {
+BandPerson::BandPerson(int who, const std::vector<LifeEvent>& ev, double fs, double t0) : who_(who), fs_(fs), t_(t0), rng_(randomSeed(who, 6101)), tapRng_(randomSeed(who, 6301)) {
   for (const LifeEvent& e : ev)
     if (e.who == who && e.t >= t0) ev_.push_back(e);
   // The floor: boards on joists (src/pianoinst.cc's stage floor), each place its own.
@@ -358,6 +428,80 @@ float BandPerson::stomp() {
   return out;
 }
 
+// The body: where its air and its wood ring (Hz), how long with the hand near (T60), how much of each is heard under the fingers.
+void BandPerson::setBox(int box) {
+  if (box == box_) return;
+  box_ = box;
+  struct Box { double f[kBoxModes], q[kBoxModes]; float share[kBoxModes]; };
+  static const Box kBox[4] = {
+      // A steel-string's top: the air 100, the top 195 and 235, the long and the cross dipoles ...
+      {{100, 195, 235, 372, 470, 620, 880, 1350, 2100}, {13, 17, 17, 18, 18, 18, 18, 18, 16}, {0.5f, 1.0f, 0.5f, 0.6f, 0.4f, 0.4f, 0.35f, 0.25f, 0.15f}},
+      // The double bass's top, at the shoulder: the air 62, the wood 105 up.
+      {{62, 105, 125, 168, 235, 330, 470, 720, 1150}, {12, 15, 15, 15, 15, 15, 15, 15, 14}, {0.5f, 1.0f, 0.6f, 0.6f, 0.6f, 0.5f, 0.4f, 0.3f, 0.2f}},
+      // The banjo: the resonator's wooden back and the pot's air behind the head.
+      {{205, 290, 385, 510, 690, 930, 1250, 1700, 2500}, {9, 11, 12, 14, 14, 14, 14, 14, 12}, {0.6f, 1.0f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f, 0.3f, 0.2f}},
+      // The fiddle (as src/modalinst.cc's body, the strings damped).
+      {{275, 420, 470, 540, 700, 1000, 1400, 2000, 2800}, {18, 22, 25, 25, 20, 18, 18, 16, 14}, {0.8f, 0.4f, 1.0f, 0.9f, 0.5f, 0.45f, 0.4f, 0.3f, 0.2f}}};
+  const Box& b = kBox[box & 3];
+  Rng own(randomSeed(who_, 6302 + box));
+  for (int k = 0; k < kBoxModes; ++k) {
+    const double f = b.f[k] * (1 + 0.03 * own.sym()), r = std::exp(-M_PI * f / (b.q[k] * fs_));
+    bc_[k] = float(r * std::cos(2 * M_PI * f / fs_));
+    bs_[k] = float(r * std::sin(2 * M_PI * f / fs_));
+    bshare_[k] = b.share[k];
+    bre_[k] = bim_[k] = 0;
+  }
+}
+
+void BandPerson::startTap(double strength) {
+  strength = std::clamp(strength, 0.2, 1.5);
+  // Three fingers, nearly together; a harder slap is a shorter contact.
+  float place[kBoxModes];
+  for (float& p : place) p = float(1 + 0.25 * tapRng_.sym());
+  double at = 0;
+  for (int k = 0; k < 3; ++k) {
+    Finger& q = fing_[fingNext_];
+    fingNext_ = (fingNext_ + 1) % 8;
+    q.t = 0;
+    q.at = at;
+    q.len = 0.0015 * std::pow(strength, -0.2) * (1 + 0.15 * tapRng_.sym());
+    q.force = strength * (k == 1 ? 1.0 : 0.7) * (1 + 0.1 * tapRng_.sym());
+    for (int m = 0; m < kBoxModes; ++m) q.place[m] = place[m] * float(1 + 0.1 * tapRng_.sym());
+    at += 0.0008 + 0.0012 * tapRng_.unit();
+  }
+}
+
+float BandPerson::tap() {
+  const double dt = 1 / fs_;
+  float in[kBoxModes] = {}, out = 0;
+  for (Finger& q : fing_) {
+    if (q.t > 1) continue;
+    const double u = (q.t - q.at) / q.len;
+    if (u >= 0 && u < 1) {
+      const float f = float(q.force * 0.5 * (1 - std::cos(2 * M_PI * u)) * dt / q.len);
+      for (int k = 0; k < kBoxModes; ++k) in[k] += f * q.place[k];
+    }
+    if (q.t <= q.at && q.t + dt > q.at) skin_ += float(q.force);
+    q.t += dt;
+    if (u >= 1) q.t = 2;
+  }
+  for (int k = 0; k < kBoxModes; ++k) {
+    const float re = bre_[k] + in[k];
+    bre_[k] = bc_[k] * re - bs_[k] * bim_[k];
+    bim_[k] = bs_[k] * re + bc_[k] * bim_[k];
+    out += bshare_[k] * bim_[k];
+  }
+  if (skin_ > 1e-7f) {  // (the skin on the varnish: noise, 1.2 .. 4.5 kHz, gone in 4 ms)
+    static const float a = float(1 - std::exp(-2 * M_PI * 4500 / 48000.0)), b = float(1 - std::exp(-2 * M_PI * 1200 / 48000.0));
+    const float w = skin_ * tapRng_.uniform();
+    skin_ *= float(std::exp(-1 / (0.0015 * fs_)));
+    skinLp_ += a * (w - skinLp_);
+    skinHp_ += b * (skinLp_ - skinHp_);
+    out += 0.25f * (skinLp_ - skinHp_);
+  }
+  return out;
+}
+
 float BandPerson::shout() {
   if (vt_ >= len_ + 0.08) return 0;
   constexpr int kCtl = 32;
@@ -406,16 +550,19 @@ float BandPerson::shout() {
 
 void BandPerson::render(float* out, int n) {
   static const float kStomp = float(1.15 * std::pow(10.0, knob("PJ_BAND_STOMP", 0) / 20)), kShout = float(4e-3 * 7.1 * std::pow(10.0, knob("PJ_BAND_SHOUT", 0) / 20));
-  static const float kWords = float(0.9 * std::pow(10.0, knob("PJ_BAND_WORDS", 0) / 20)), kClap = float(0.5 * std::pow(10.0, knob("PJ_BAND_CLAP", 0) / 20));
+  static const float kWords = float(0.9 * std::pow(10.0, knob("PJ_BAND_WORDS", 0) / 20)), kClap = float(0.63 * std::pow(10.0, knob("PJ_BAND_CLAP", 0) / 20));
+  static const float kTapGain = float(0.25 * std::pow(10.0, knob("PJ_BAND_TAP", 0) / 20));
   for (int i = 0; i < n; ++i) {
     while (next_ < ev_.size() && ev_[next_].t <= t_) {
       const LifeEvent& e = ev_[next_++];
       if (e.kind == LifeEvent::kStomp) startStomp(e.strength);
       else if (e.kind == LifeEvent::kClap) { if (hands_) hands_->clap(1.7 * std::clamp(e.strength, 0.2, 1.6)); }
+      else if (e.kind == LifeEvent::kTap) { setBox(e.box); startTap(e.strength); }
       else if (e.kind == LifeEvent::kWord) { if (!say_) say_ = e.said, sayAt_ = 0; }
       else if (vt_ >= len_ + 0.08) startShout(e.kind, e.strength);
     }
     out[i] = kStomp * stomp() + kShout * shout();
+    if (box_ >= 0) out[i] += kTapGain * tap();
     if (say_) {
       out[i] += kWords * say_->x[sayAt_++];
       if (sayAt_ >= say_->x.size()) say_.reset();

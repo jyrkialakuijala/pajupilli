@@ -5,15 +5,19 @@
 //   - the foot: the bass player's boot on the bass's beats, 2-5 ms loose, softer in the plain fours and firmer in the free ones, a
 //     second boot in the second half; all of them on the downbeat of a new solo;
 //   - the voices only where a solo is ending (the owner: "they shouldn't shout something when someone just started their solo ... first
-//     beat of last bar or any beat on second last bar"): the next one's name ("Fiddle!"), "last time!" before the last solo, a "hey!"
-//     together, a "yeah!" for the one who played; over before the next begins;
+//     beat of last bar or any beat on second last bar"): the next one's name ("Fiddle!"), "last time!" before the last solo, once "take it home!", or a "hey!"
+//     together; over before the next begins. A cue (a name, "last time", "take it home" ...) has space around it: no cheer ("hey", "yeah",
+//     "go on", "pick it", a yee-haw) within PJ_BAND_SPACE s of it (the owner: "those need some space around them");
 //   - in a long solo, at the end of an eight of its later part by the same rule, "pick it!", "go on!"; "one more time!" where its next
-//     part repeats the one before; "take it home!" eight or four bars before the tune ends; a whoop and a yee-haw after the last note;
+//     part repeats the one before; "take it home!" when it ends soon (before its last four bars, within 10 s); a whoop and a yee-haw after the last note;
 //   - the hands on 2 and 4, from four bars into the solo that begins nearest the middle to four bars before the end (two in a slow
 //     tune): one person begins, the others join over four bars.
+//   - the fingers: one whose part rests slaps the body of the instrument they hold on 2 and 4 (the owner), in stretches of eight bars or so,
+//     from two bars after their last note to a bar before their next. The body: its air and wood modes, struck by two or three fingertips
+//     (the place a little different each time), the strings damped.
 //   Who leads: bar by bar, the loudest part of single notes (its velocity x its volume), three bars of four.
 // Not notes: nothing in the file moves. PJ_BAND_LIFE 1 (0: none; 2: alone, the instruments silent), PJ_BAND_STOMP, PJ_BAND_SHOUT,
-// PJ_BAND_WORDS and PJ_BAND_CLAP dB, PJ_BAND_CALLS x how often, PJ_BAND_SPACE (6) s between them, PJ_BAND_DEBUG 1: the plan.
+// PJ_BAND_WORDS, PJ_BAND_CLAP and PJ_BAND_TAP dB, PJ_BAND_CALLS x how often, PJ_BAND_SPACE (6) s between them, PJ_BAND_DEBUG 1: the plan.
 #pragma once
 
 #include <memory>
@@ -29,12 +33,14 @@
 namespace pajupilli {
 
 struct LifeEvent {
-  enum Kind { kStomp, kHey, kHup, kYeeHaw, kWhoop, kWord, kClap };
+  enum Kind { kStomp, kHey, kHup, kYeeHaw, kWhoop, kWord, kClap, kTap };
   double t = 0;      // s, the song's clock
   int who = 0;       // 0 .. 3
   Kind kind = kStomp;
   double strength = 1;
   std::shared_ptr<const SpokenCall> said = nullptr;  // kWord
+  bool cue = false;  // a word that tells something: no cheer near it
+  int box = 0;       // kTap: whose body (0 guitar, 1 double bass, 2 banjo, 3 fiddle)
 };
 struct LifeNote { double t, beat; int ch, key, program; float loud; };  // by onset; loud: velocity x volume
 struct LifePlan {
@@ -72,6 +78,16 @@ class BandPerson {
   std::size_t sayAt_ = 0;
   float sayGain_ = 1;
   std::unique_ptr<ClapModel> hands_;
+  // The fingers on the instrument's body.
+  static constexpr int kBoxModes = 9;
+  struct Finger { double t = 1e9, at = 0, len = 0.002, force = 0; float place[kBoxModes] = {}; } fing_[8];
+  int fingNext_ = 0, box_ = -1;
+  float bre_[kBoxModes] = {}, bim_[kBoxModes] = {}, bc_[kBoxModes] = {}, bs_[kBoxModes] = {}, bshare_[kBoxModes] = {};
+  float skin_ = 0, skinLp_ = 0, skinHp_ = 0;
+  void setBox(int box);
+  void startTap(double strength);
+  float tap();
+  Rng tapRng_;
   // The voice.
   Singer v_;
   LifeEvent::Kind kind_ = LifeEvent::kHey;

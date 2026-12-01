@@ -236,6 +236,7 @@ class BowPlayer : public BassPlayer {
   // pressure and place at the change; a crossing's overlap and the new string's pick-up).
   bool slurWay(int from, int to, int velocity, double sounded);
   SlurGesture gesture_;
+  double sincePulse_ = 1e9;  // s since a portato's pulse (the same stroke, eased and leaned on again)
   double sinceSlur_ = 1e9;  // s since a practised slur began (its string: lastString_)
   bool crossed_ = false;    // ... which crossed to another string
   // One of a section (vary): its stops this much off (cents), its bow's speed x and pressure +,

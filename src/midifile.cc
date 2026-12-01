@@ -78,12 +78,76 @@
 #include "knob.h"
 #include "songclock.h"
 #include "vmath.h"
+#include "hornplayer.h"
+#include "volumeline.h"
 
 namespace pajupilli {
 
 namespace {
 
 constexpr int kRate = 48000, kBlock = 64;
+
+// The volume lines (VolumeLines.md; PJ_LINES, 0): which instruments' level goes on being played
+// through the note.
+bool linesOn() {
+  static const bool on = knob("PJ_LINES", 0) > 0;
+  return on;
+}
+bool holdsTone(const Instrument& w) {
+  if (std::strcmp(w.family, "bagpipe") == 0 || std::strcmp(w.family, "organ") == 0 || std::strcmp(w.family, "tonewheel") == 0) return false;
+  if (w.kind == Kind::kFlute || w.kind == Kind::kDuct || w.kind == Kind::kEndBlown || w.reed() || w.lip()) return true;
+  if (bowedBass(w) || brassSectionInstrument(w)) return true;
+  for (const char* n : {"strings", "choir", "fiddle", "harmonica", "accordion", "bandoneon", "orchestra"})
+    if (std::strncmp(w.name, n, std::strlen(n)) == 0 || std::strcmp(w.family, n) == 0) return true;
+  return false;
+}
+// Whose joins are planned as the flutes' are (src/joins.h; with the volume lines; PJ_LINE_JOINS, 1): the solo
+// reeds, the brass players and the bows, and a string section's line.
+bool planJoinsFor(const Instrument& w) {
+  static const bool kOn = linesOn() && knob("PJ_LINE_JOINS", 1) > 0;
+  if (!kOn || !holdsTone(w)) return false;
+  return (w.reed() && std::strcmp(w.family, "accordion") != 0) || (w.lip() && !brassSectionInstrument(w)) || bowedBass(w) || std::strcmp(w.family, "strings") == 0;
+}
+// How a level (0..1) is made by an instrument: the breath or the bow's share of it, and the gain
+// that brings the whole to 20 dB a unit, from what the share is practised to give. key: -1 unknown.
+// dB an octave a wind grows by itself going up (a chromatic scale at one level, K-weighted).
+double lineSlope(const Instrument& w) {
+  static const struct { const char* n; double s; } k[] = {
+      {"trumpet", 5.0}, {"muted-trumpet", 5.0}, {"trombone", 5.8}, {"tuba", 5.4}, {"horn", 2.8}, {"brass-section", 6.9}, {"soprano-sax", 1.5},
+      {"alto-sax", 3.6}, {"tenor-sax", 1.7}, {"baritone-sax", 2.6}, {"oboe", 2.7}, {"english-horn", 2.2}, {"clarinet", 1.7}, {"piccolo", 2.9},
+      {"flute", 2.8}, {"baroque-flute", 2.8}, {"pan-flute", 3.8}, {"shakuhachi", 3.2}, {"whistle", 2.8}, {"ocarina", 4.4}};
+  for (const auto& x : k) if (std::strcmp(x.n, w.name) == 0) return x.s;
+  return 0;
+}
+struct LineMeans { double breath, gainDb; };
+LineMeans lineMeans(const Instrument& w, double lv, int key) {
+  static const double kDb = knob("PJ_LINE_UNITDB", 20), kEven = knob("PJ_LINE_EVEN", 0.5);
+  const double x = lv - 0.5;
+  if (std::strcmp(w.name, "horn") == 0) {  // (its bell and breath give the level; the terrain alone)
+    double db = 0, mid = 0;
+    const bool ok = key >= 0 && windLoudness(w.name, key, 0.5, db, mid);
+    return {x, ok ? -std::clamp(kEven * mid, -4.0, 4.0) : 0.0};
+  }
+  // (what gives its level by itself, measured: the choir's lungs, the free reeds' wind)
+  for (const char* n : {"choir", "harmonica", "accordion", "bandoneon"})
+    if (std::strncmp(w.name, n, std::strlen(n)) == 0 || std::strcmp(w.family, n) == 0) return {x * 0.9, 0};
+  if (std::strcmp(w.name, "fiddle") == 0) return {x, kDb * x};
+  if (bowedBass(w) || std::strncmp(w.family, "strings", 7) == 0 || std::strncmp(w.name, "strings", 7) == 0 || std::strncmp(w.family, "orchestra", 9) == 0)
+    return {x, (kDb - 9) * x};  // (the bow's own ~9 dB a unit: src/bassinst.cc bowSwell)
+  if (brassSectionInstrument(w)) return {0.35 * x, (kDb - 6) * x};
+  // The winds: more breath than a fader's player, for the colour; the rest as their loudness.
+  static const struct { const char* n; double share, even; } kW[] = {
+      {"trumpet", 0.45, 1}, {"trombone", 0.45, 1}, {"muted-trumpet", 0.8, 1}, {"clarinet", 0.45, 1}, {"shakuhachi", 1, 0.5}};
+  double share = 1, even = kEven;
+  for (const auto& k : kW) if (std::strcmp(k.n, w.name) == 0) { share = k.share; even *= k.even; }
+  static const double kShare = knob("PJ_LINE_COLOUR", 1);
+  share = std::min(1.0, share * kShare);
+  const double breath = share * x;
+  double db = 3 * breath, mid = 0, db0 = 0, m0 = 0;
+  if (key >= 0 && windLoudness(w.name, key, 0.5 + breath, db, mid) && windLoudness(w.name, key, 0.5, db0, m0))
+    return {breath, kDb * x - std::clamp(db - mid, -8.0, 8.0) - std::clamp(even * mid, -4.0, 4.0)};
+  return {breath, kDb * x - 3 * breath};
+}
 
 // --- The file.
 
@@ -118,7 +182,8 @@ struct Event {
   bool trill = false;  // (an organ note-on in a trill: kept legato, not articulated)
   int cue = -1;        // (a note-on: the director's cue for it, an index into Direction::cues)
   bool skip = false;   // (-start_time: a note over before the start)
-  uint8_t foot = 0;    // (the pianist's body: the foot 1 a tap, 2 a stamp, 3 a ball, 4 a heel; a breath 5 in, 6 out, a its length / 20 ms; status 0xa0, b the strength)
+  uint8_t foot = 0;    // (the pianist's body: the foot 1 a tap, 2 a stamp, 3 a ball, 4 a heel; a breath 5 in, 6 out, a its length / 20 ms; status 0xa0, b the strength; a trumpeter's 7, 8 the nose: a / 100 s, b / 25 l)
+  uint8_t air = 0, airLitres = 0;  // (a trumpet's note-on: the breath before it, / 100 s (128: the nose), / 25 l: src/breathplan.h)
   float tight = 0;     // (a hand drum's stroke held tighter: the second closing dum)
   bool dead = false;   // (a bass's dead note: planBassChoices)
   bool thump = false;  // (a bass's dead note that is a thump on its body)
@@ -601,6 +666,7 @@ struct Part {
   std::vector<SettledNote> settled;         // (its notes' vibrato by the harmony)
   size_t settledNext = 0;
   float gmGain = 1;  // the program's level at the fader (src/gmlevels_data.h)
+  double lineA = -1e9, lineB = 0, lineGain = -1e9, lineAcc = 0, lineAccNow = 0;  // (the volume line: the body's lag, the gain now, dB)
   float dirGain = 1;  // (a wind: the director's level as the player's loudness, PJ_DIRECTOR_WINDDB)
   // An organ played by a plan (organ-plan: src/organplan.h): its tracks to
   // the Pedal and the manuals, its registration by the bar.
@@ -1433,6 +1499,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     int wheel[16] = {};
     std::vector<Span> spans;
     std::map<int, size_t> open;  // channel * 128 + key -> its span
+    std::map<int, int> rideVal;
+    int rideMoves[16] = {};
     int pr[16] = {};
     for (size_t i = 0; i < song.ev.size(); ++i) {
       const Event& e = song.ev[i];
@@ -1444,6 +1512,14 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (id / 128 == ch && song.ev[spans[k].on].tick < e.tick && wheel[ch] != spans[k].bend) spans[k].moved = true;
       }
       if ((kind == 0xb0 && (e.a == 11 || e.a == 1 || e.a == 2)) || kind == 0xd0) di.ridden[ch] = true;
+      // (a level really ridden: moved while the channel's notes sound, again and again)
+      if (linesOn() && ((kind == 0xb0 && (e.a == 11 || e.a == 2)) || kind == 0xd0)) {
+        const int val = kind == 0xd0 ? e.a : e.b, wh = kind == 0xd0 ? 0 : e.a;
+        const bool sounding = std::any_of(open.begin(), open.end(), [&](const auto& o) { return o.first / 128 == ch; });
+        const auto was = rideVal.find(ch * 128 + wh);
+        if (sounding && was != rideVal.end() && std::abs(was->second - val) >= 2) ++rideMoves[ch];
+        rideVal[ch * 128 + wh] = val;
+      }
       if (kind == 0x90 && e.b > 0) {
         if (ch == 9) di.drums.push_back({long(e.tick), e.a});
         else di.program[pr[ch] & 127] = true;
@@ -1459,6 +1535,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           di.wind[ch] |= (w->kind == Kind::kFlute || w->kind == Kind::kDuct || w->kind == Kind::kEndBlown || w->reed() ||
                           w->lip()) && std::strcmp(w->family, "bagpipe") != 0;
         if (const Instrument* w = spans.back().inst) di.pluck[ch] |= harpsichord(*w);
+        if (const Instrument* w = spans.back().inst) di.joins[ch] |= planJoinsFor(*w);
+        if (const Instrument* w = spans.back().inst) di.trumpet[ch] |= std::strcmp(w->name, "trumpet") == 0 || std::strcmp(w->name, "muted-trumpet") == 0;
+        if (const Instrument* w = spans.back().inst) if (linesOn() && holdsTone(*w)) { di.cont[ch] = true; di.contSlope[ch] = float(lineSlope(*w)); }
         if (const Instrument* w = spans.back().inst)
           di.flute[ch] |= w->kind == Kind::kFlute || w->kind == Kind::kDuct || w->kind == Kind::kEndBlown;
       }
@@ -1473,12 +1552,22 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       di.maqam.notes.push_back({long(on.tick), long(song.ev[spans[k].off].tick), on.status & 15, on.a, spans[k].program, spans[k].bend, spans[k].moved});
     }
     di.jazzBand = jazzBand;
+    {
+      int nn[16] = {};
+      for (const DirNote& x : di.notes) ++nn[x.ch];
+      for (int c = 0; c < 16; ++c) di.rides[c] = rideMoves[c] >= std::max(4, nn[c] / 10);
+    }
     {  // (what it is called: the file's name, its folder's, its titles and tracks)
       std::string p = path;
       const size_t a = p.rfind('/'), b = a == std::string::npos || a == 0 ? std::string::npos : p.rfind('/', a - 1);
       di.maqam.text = (b == std::string::npos ? p : p.substr(b + 1)) + song.names;
     }
+    if (linesOn() && std::getenv("PJ_LINE_LOG"))
+      for (int c = 0; c < 16; ++c)
+        if (di.cont[c]) std::fprintf(stderr, "  (channel %d holds its tone%s%s)\n", c + 1, di.rides[c] ? ", its level ridden in the file" : "", di.ridden[c] ? " (some controller)" : "");
     dir = direct(di);
+    static const bool kRides = knob("PJ_LINE_RIDES", 1) > 0;
+    for (int c = 0; c < 16; ++c) dir.rideLined[c] = linesOn() && kRides && di.rides[c] && di.cont[c];
     std::fprintf(stderr, "%s\n", dir.summary.c_str());
     jazzPiece() = dir.jazz;
     ampedPiece() = dir.amped;
@@ -1789,11 +1878,16 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         }
         // (the organs articulate and balance by their own plans: they take the shared time only)
         if (sp.inst && (std::strcmp(sp.inst->family, "organ") == 0 || isTonewheel(sp.inst))) continue;
+        if (q < dir.inhale.size() && dir.inhale[q].secs > 0) {  // (its breath goes where the note goes: below)
+          on.air = uint8_t(std::clamp(int(std::lround(100 * dir.inhale[q].secs)), 1, 127) + (dir.inhale[q].nose ? 128 : 0));
+          on.airLitres = uint8_t(std::clamp(int(std::lround(25 * dir.inhale[q].litres)), 1, 127));
+        }
         on.cue = int(q);
         if (c.v[kCueLength] != 1) off.tick = on.tick + uint64_t(std::max(1.0, double(off.tick - on.tick) * c.v[kCueLength]));  // (over 1: a harpsichord's over-legato, the director's)
         // Key velocity: the emphasis for all; the level too where velocity is the loudness.
-        double g = 1 + 0.22 * c.v[kCueAccent];
-        if (sp.inst && !velocityAsGain(*sp.inst)) g *= 1 + 1.1 * (c.v[kCueLevel] - 0.5);
+        const bool lined = dir.lined[on.status & 15];  // (its level is its line's: the key keeps a smaller accent)
+        double g = 1 + (lined ? 0.12 : 0.22) * c.v[kCueAccent];
+        if (sp.inst && !velocityAsGain(*sp.inst) && !lined) g *= 1 + 1.1 * (c.v[kCueLevel] - 0.5);
         on.b = uint8_t(std::clamp(int(std::lround(on.b * g)), 1, 127));
       }
       // Mutes: a muted trumpet is another instrument (General MIDI 60): the trumpets' channels
@@ -1817,7 +1911,20 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
       for (int ch = 0; ch < 16; ++ch)
         for (auto& [tick, lv] : dir.level[ch]) dirLevel[ch].push_back({secAt(dir.tempo, song.div, uint64_t(tick)), lv});
-    } else if (dir.self) {
+    }
+    if (!dir.acts && dir.lines) {
+      // (the volume lines of a file with its own performance: the strings' and the others' keys read as a
+      // line and accents too; the winds' below)
+      for (size_t q = 0; q < order.size(); ++q) {
+        Event& on = song.ev[spans[order[q]].on];
+        const int ch = on.status & 15;
+        if (dir.lined[ch] && !(dir.self && di.wind[ch]) && q < dir.keyVel.size() && dir.keyVel[q] > 0) on.b = uint8_t(dir.keyVel[q]);
+      }
+      if (!dir.self)
+        for (int ch = 0; ch < 16; ++ch)
+          for (auto& [tick, lv] : dir.level[ch]) if (dir.lined[ch]) dirLevel[ch].push_back({secAt(di.tempo, song.div, uint64_t(tick)), lv});
+    }
+    if (!dir.acts && dir.self) {
       // The winds' own reading: their notes' cues (the emphasis, the vibrato; a quantized file's
       // lengths, its breaths and sighs: a played one keeps its own but for the breaths) and their
       // levels, at the file's own times.
@@ -1826,10 +1933,14 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         const Span& sp = spans[order[q]];
         const Event& on0 = song.ev[sp.on];
         const int ch = on0.status & 15;
-        if (dir.level[ch].empty()) continue;  // (not a wind line of its own)
+        if (dir.level[ch].empty() || !di.wind[ch]) continue;  // (not a wind line of its own)
         const Cue& c = dir.cues[q];
         Event& on = song.ev[sp.on];
         Event& off = song.ev[sp.off];
+        if (q < dir.inhale.size() && dir.inhale[q].secs > 0) {  // (its breath goes where the note goes: below)
+          on.air = uint8_t(std::clamp(int(std::lround(100 * dir.inhale[q].secs)), 1, 127) + (dir.inhale[q].nose ? 128 : 0));
+          on.airLitres = uint8_t(std::clamp(int(std::lround(25 * dir.inhale[q].litres)), 1, 127));
+        }
         on.cue = int(q);
         if (dir.gridded && q < dir.onShift.size() && (dir.onShift[q] || dir.offShift[q])) {
           on.tick = uint64_t(std::max(0L, long(on.tick) + dir.onShift[q]));
@@ -1838,14 +1949,15 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           off.t = secAt(di.tempo, song.div, off.tick);
           moved = true;
         }
-        const float len = dir.gridded ? c.v[kCueLength] : std::min(1.0f, std::max(c.v[kCueLength], c.v[kCueLegato] > 0 ? 1.0f : 0.83f));
+        const bool aired = di.trumpet[ch] && !dir.inhale.empty();  // (its breaths are planned: src/breathplan.h)
+        const float len = dir.gridded || (aired && c.v[kCueLegato] == 0) ? c.v[kCueLength] : std::min(1.0f, std::max(c.v[kCueLength], c.v[kCueLegato] > 0 ? 1.0f : 0.83f));
         if (len < 1 && off.t > on.t) {
           off.t = on.t + (off.t - on.t) * len;
           off.tick = on.tick + uint64_t(std::max(1.0, double(off.tick - on.tick) * len));
           moved = true;
         }
         if (q < dir.keyVel.size() && dir.keyVel[q] > 0) on.b = uint8_t(dir.keyVel[q]);  // (its line is in the level: src/velline.h)
-        on.b = uint8_t(std::clamp(int(std::lround(on.b * (1 + 0.22 * c.v[kCueAccent]))), 1, 127));
+        on.b = uint8_t(std::clamp(int(std::lround(on.b * (1 + (dir.lined[ch] ? 0.12 : 0.22) * c.v[kCueAccent]))), 1, 127));
       }
       if (moved) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
       for (int ch = 0; ch < 16; ++ch)
@@ -3225,7 +3337,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         }
         // (the director's level curve kept from sinking under the note's start while it sounds)
         auto& lc = dirLevel[x.ch];
-        if (!lc.empty()) {
+        if (!lc.empty() && !dir.lined[x.ch]) {
           size_t q = 0;
           while (q + 1 < lc.size() && lc[q + 1].first <= x.on) ++q;
           float at = lc[q].second;
@@ -3381,7 +3493,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                           std::strcmp(wi->family, "bagpipe") != 0 && !(wi->design && wi->design->pipes);
         if (wind || (wi && bowedBass(*wi))) {
           const LongShape sh = longShape(c, kOwnExp, kOwnCresc, kOwnDecr, 0.9, c.v[kCuePhraseEnd] > 0.5f && c.v[kCuePhraseEnd] < 1.5f, ownRng.uniform());
-          if (sh.on && (sh.exp > 0.005 || sh.cresc > 0.005 || sh.decr > 0.005)) {
+          if (!dir.lined[x.ch] && sh.on && (sh.exp > 0.005 || sh.cresc > 0.005 || sh.decr > 0.005)) {
             auto& oc = ownLevel[x.ch];
             const double vd = c.v[kCueVibDepth] > 0 ? c.v[kCueVibDelay] : 1e9;  // (the vibrato's coming in: eases the sinking)
             double sink = 0;
@@ -3403,6 +3515,29 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (vibSlur[0] + vibSlur[1] + vibSlur[2])
       std::fprintf(stderr, "  (a slur's long high note: the vibrato from 1/8 of it on a first beat: %d, from 3/8: %d, from 5/8: %d)\n", vibSlur[0], vibSlur[1], vibSlur[2]);
     for (auto& oc : ownLevel) std::stable_sort(oc.begin(), oc.end());
+    if (dir.lines) {  // (no sinking while a vibrato waits or comes in: Lines.md 5.2)
+      std::vector<VibHold> vh[16];
+      std::map<int, size_t> down;
+      for (const Event& e : song.ev) {
+        const int ch = e.status & 15, kind = e.status & 0xf0;
+        if (ch == 9 || (kind != 0x90 && kind != 0x80) || !dir.lined[ch]) continue;
+        auto it = down.find(ch * 128 + e.a);
+        if (it != down.end()) { vh[ch][it->second].off = e.t; down.erase(it); }
+        if (kind == 0x90 && e.b > 0 && e.cue >= 0 && e.cue < int(dir.cues.size())) {
+          const float* v = dir.cues[e.cue].v;
+          down[ch * 128 + e.a] = vh[ch].size();
+          vh[ch].push_back({e.t, e.t, v[kCueVibDepth] > 0.05f ? double(v[kCueVibDelay]) : -1.0, 5.0 * std::max(0.5f, v[kCueVibRate])});
+        }
+      }
+      if (std::getenv("PJ_LINE_LOG")) for (int ch = 0; ch < 16; ++ch) if (dir.lined[ch]) { int vb = 0; for (const VibHold& v : vh[ch]) vb += v.delay >= 0; std::fprintf(stderr, "  (line ch %d: %zu points, %zu notes, %d with vibrato)\n", ch + 1, dirLevel[ch].size(), vh[ch].size(), vb); }
+      int held = 0;
+      for (int ch = 0; ch < 16; ++ch)
+        if (dir.lined[ch] && dirLevel[ch].size() > 2) held += holdUnderVibrato(dirLevel[ch], vh[ch], 0.02);
+      std::fprintf(stderr, "  (volume lines: %d notes' level kept from sinking while their vibrato came in)\n", held);
+      if (std::getenv("PJ_LINE_PLANONLY")) {
+        std::exit(0);
+      }
+    }
   }
   // The zahfa (src/zahfa.h): in a maqam, the slides of the parts that play a line on what can slide. A
   // bowed string's, a voice's, a synth's are the wheel's turns (a channel with its own is left
@@ -3994,6 +4129,27 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::sort(pl.begin(), pl.end(), [](const TambPlanned& a, const TambPlanned& b) { return a.t < b.t; });
       tambourinePlan() = pl;
       std::fprintf(stderr, "%s\n", said.c_str());
+    }
+  }
+  // A trumpeter's breaths (src/breathplan.h): each ends at its note, where the note now is, and does
+  // not begin before the tone before it has stopped.
+  {
+    std::vector<Event> in;
+    double lastOff[16];
+    std::fill(lastOff, lastOff + 16, -1e9);
+    for (const Event& e : song.ev) {
+      const int ch = e.status & 15, kind = e.status & 0xf0;
+      if (kind == 0x80 || (kind == 0x90 && e.b == 0)) lastOff[ch] = e.t;
+      if (kind != 0x90 || e.b == 0 || e.air == 0 || e.skip) continue;
+      const double want = 0.01 * (e.air & 127), secs = std::min(want, e.t - (lastOff[ch] + 0.06));  // (the tone's end and the lips' corners opening)
+      if (secs < 0.06) continue;
+      Event x{e.t - secs, 0, uint8_t(0xa0 | ch), uint8_t(std::clamp(int(std::lround(100 * secs)), 1, 127)), e.airLitres};
+      x.foot = e.air & 128 ? 8 : 7;
+      if (x.t >= 0) in.push_back(x);
+    }
+    if (!in.empty()) {
+      song.ev.insert(song.ev.end(), in.begin(), in.end());
+      std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
     }
   }
   // The pianist's soft pedal (planSoftPedal; on since the owner heard it "ok") and breath (planBreath; off till heard).
@@ -4686,7 +4842,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (kind == 0xc0) pr[ch] = e.a;
       if (kind != 0x90 || e.b == 0 || ch == 9 || e.skip) continue;
       const Instrument* w = forProgram(pr[ch]);
-      if (!w || (w->kind != Kind::kFlute && w->kind != Kind::kDuct && w->kind != Kind::kEndBlown) || std::strcmp(w->family, "bagpipe") == 0) continue;
+      if (!w || (w->kind != Kind::kFlute && w->kind != Kind::kDuct && w->kind != Kind::kEndBlown && !planJoinsFor(*w)) || std::strcmp(w->family, "bagpipe") == 0) continue;
       const int id = ch * 128 + pr[ch];
       auto b = before.find(id);
       const bool pan = w->design && w->design->pipes;
@@ -6997,6 +7153,28 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
     }
   }
+  // (PJ_LINE_FILE: every line "channel(1..16) seconds level": the parts' levels given by hand, in
+  // place of the director's; to measure how a part follows a line, and to draw one)
+  bool lineGiven[16] = {};
+  if (const char* lf = std::getenv("PJ_LINE_FILE")) {
+    if (FILE* f = std::fopen(lf, "r")) {
+      int ch;
+      double t, lv;
+      while (std::fscanf(f, "%d %lf %lf", &ch, &t, &lv) == 3)
+        if (ch >= 1 && ch <= 16) {
+          if (!lineGiven[ch - 1]) dirLevel[ch - 1].clear();
+          lineGiven[ch - 1] = true;
+          dirLevel[ch - 1].push_back({t, float(lv)});
+        }
+      std::fclose(f);
+    }
+  }
+  if (const char* lf = std::getenv("PJ_LINE_SECS"))  // (every level in force, by the second)
+    if (FILE* f = std::fopen(lf, "w")) {
+      for (int ch = 0; ch < 16; ++ch)
+        for (const auto& [t, lv] : dirLevel[ch]) std::fprintf(f, "%d %.3f %.4f\n", ch + 1, t, lv);
+      std::fclose(f);
+    }
   auto renderSong = [&]() {
     std::vector<float> l(kBlock), r(kBlock);
     size_t next = 0, tk = 0, ahead = 0;
@@ -7005,6 +7183,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::map<int, int> heldNote;  // channel * 128 + key -> times down (not the drums)
     size_t dirAt[16] = {};       // where each channel's level curve is
     size_t ownAt[16] = {};       // ... and its players' own long-note shapes
+    int lineKey[16];             // (the volume lines: the last key struck on each channel)
+    std::fill(lineKey, lineKey + 16, -1);
     for (size_t n = 0; n < frames; n += kBlock) {
       const double now = (n + kBlock) / double(kRate) + startT;
       {  // the beat, for those who keep time with it
@@ -7027,16 +7207,35 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // (and the winds' and strings' players' own long-note shapes added: ownLevel)
       for (auto& [id, p] : parts) {
           const int ch = id / 128;
-          const bool lvOn = (dir.acts || dir.self) && !dirLevel[ch].empty(), ownOn = !ownLevel[ch].empty();
+          const bool lvOn = (dir.acts || dir.self || dir.lines || lineGiven[ch]) && !dirLevel[ch].empty(), ownOn = !ownLevel[ch].empty();
+          if (dir.rideLined[ch] && holdsTone(*p.inst) && !p.plan && !p.hplan && !brassSectionInstrument(*p.inst)) {
+            // (the file's own ride, a fader until now: its slow part in the breath or the bow as well, the fader's
+            // own gain unchanged: only the colour is new; about 100, the usual)
+            static const double kBody = knob("PJ_LINE_BODY", 0.05);
+            const double dt = double(kBlock) / kRate, want = 0.5 + std::clamp(40 * std::log10(std::max(0.02, chExpr[ch] * 127 / 100.0)) / 20, -0.4, 0.3);
+            if (p.lineA < -1e8) p.lineA = p.lineB = want;
+            const double k = 1 - std::exp(-2 * dt / std::max(1e-3, kBody));
+            p.lineA += k * (want - p.lineA);
+            p.lineB += k * (p.lineA - p.lineB);
+            const LineMeans m = lineMeans(*p.inst, p.lineB, lineKey[ch]);
+            static const double kDb = knob("PJ_LINE_UNITDB", 20);
+            p.ens->all(&Performer::setBreath, m.breath);
+            const double g = m.gainDb - kDb * (p.lineB - 0.5);
+            p.lineGain += (g - p.lineGain) * (p.lineGain < -1e8 ? 1 : 1 - std::exp(-dt / 0.012));
+            p.dirGain = float(fastPow(10.0, p.lineGain / 20));
+            continue;
+          }
           if (ch == 9 || p.plan || p.hplan || (!lvOn && !ownOn)) continue;
           double lv = 0.5;
           if (lvOn) {
+            static const double kLead = linesOn() ? knob("PJ_LINE_BODY", 0.05) : 0.0;
+            const double at = now + (dir.lined[ch] || lineGiven[ch] ? kLead : 0.0);
             const auto& c = dirLevel[ch];
             size_t& k = dirAt[ch];
-            while (k + 1 < c.size() && c[k + 1].first <= now) ++k;
+            while (k + 1 < c.size() && c[k + 1].first <= at) ++k;
             lv = c[k].second;
-            if (k + 1 < c.size() && now > c[k].first)
-              lv += (c[k + 1].second - lv) * (now - c[k].first) / std::max(1e-9, c[k + 1].first - c[k].first);
+            if (k + 1 < c.size() && at > c[k].first)
+              lv += (c[k + 1].second - lv) * (at - c[k].first) / std::max(1e-9, c[k + 1].first - c[k].first);
           }
           double own = 0;
           if (ownOn) {
@@ -7047,6 +7246,24 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             if (now >= c[0].first && k + 1 < c.size() && now > c[k].first)
               d += (c[k + 1].second - d) * (now - c[k].first) / std::max(1e-9, c[k + 1].first - c[k].first);
             own = d;
+          }
+          if (linesOn() && (dir.lined[ch] || lineGiven[ch]) && holdsTone(*p.inst)) {
+            // The volume line through a body: the level cannot jump (a critically damped lag, PJ_LINE_BODY
+            // s, led by as much: it arrives on time), then the instrument's own means.
+            static const double kBody = knob("PJ_LINE_BODY", 0.05);
+            const double dt = double(kBlock) / kRate, want = lv + own;
+            if (p.lineA < -1e8) p.lineA = p.lineB = want;
+            const double k = 1 - std::exp(-2 * dt / std::max(1e-3, kBody));
+            p.lineA += k * (want - p.lineA);
+            p.lineB += k * (p.lineA - p.lineB);
+            const LineMeans m = lineMeans(*p.inst, p.lineB, lineKey[ch]);
+            p.ens->all(&Performer::setBreath, m.breath);
+            p.lineGain += (m.gainDb - p.lineGain) * (p.lineGain < -1e8 ? 1 : 1 - std::exp(-dt / 0.012));
+            // (an accent is an attack: it dies on the line inside the note)
+            p.lineAcc *= std::exp(-dt / 0.15);
+            p.lineAccNow += (1 - std::exp(-dt / 0.008)) * (p.lineAcc - p.lineAccNow);
+            p.dirGain = float(fastPow(10.0, (p.lineGain + p.lineAccNow) / 20));
+            continue;
           }
           // (the player's own shape moves the breath a little, PJ_OWN_BREATH 0.4 of it: a reed's or a
           // brass player's level follows the breath strongly; the rest is heard as its loudness)
@@ -7210,6 +7427,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           // (the file's keys are sounding pitches, and so are the ensemble's: a transposing
           // instrument's `transpose` is between its written notes and these, not added here)
           heldKey[ch * 128 + e.a] = pk;
+          lineKey[ch] = pk;
           if (ch != 9)
             band.on(ch, e.a, heldKey[ch * 128 + e.a], e.b, bandFamily(it->second.inst->family, it->second.inst->name), byEar(it->second),
                     std::strcmp(it->second.inst->name, "koto") == 0);
@@ -7263,7 +7481,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
           if (it->second.singer) { ++it->second.played; continue; }  // (sung from the part read ahead)
           if (e.cue >= 0 && e.cue < int(dir.cues.size()) && (dir.acts || dir.self || dir.vib || e.cue >= ownCueFrom))
+          {
             it->second.ens->direct(dir.cues[e.cue]);
+            // (the accent's own level, PJ_LINE_ACCENT dB for a whole one; a slurred note leans by half)
+            static const double kAcc = knob("PJ_LINE_ACCENT", 3.0);
+            const Cue& c = dir.cues[e.cue];
+            it->second.lineAcc = kAcc * std::max(0.0f, c.v[kCueAccent]) * (c.v[kCueJoin] == 1 ? 0.5 : 1.0);
+          }
           if (it->second.bplan)  // (the brass section: what the song says about this key)
             if (const BrassHint* bh = it->second.bplan->find(e.a, e.t)) it->second.ens->brassHint(*bh);
           if (!it->second.slaps.empty() && it->second.ens->size() > 0 && it->second.slaps.count({e.a, long(e.tick)}))
@@ -7307,7 +7531,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           noteOwner.erase(it);
         } else if (e.foot) {
           for (auto& [id, p] : parts)
-            if (id / 128 == ch && p.ens && p.ens->size() > 0)
+            if (id / 128 == ch && p.ens && p.ens->size() > 0 && e.foot >= 7) {
+              if (auto* hp = dynamic_cast<HornPlayer*>(&p.ens->player(0))) hp->inhale(0.01 * e.a, e.b / 25.0, e.foot == 8);
+            } else if (id / 128 == ch && p.ens && p.ens->size() > 0)
               if (auto* pp = dynamic_cast<PianoPlayer*>(&p.ens->player(0))) e.foot <= 4 ? pp->foot(e.foot, e.b / 127.0) : pp->breath(e.foot == 5, e.a * 0.02, e.b / 127.0);
         } else if (kind == 0xb0) {
           // (a Tonewheel's part hears the controllers of every channel it plays)

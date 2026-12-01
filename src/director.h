@@ -86,6 +86,11 @@ struct DirInput {
   bool ridden[16] = {};  // the channel has its own expression (CC 11, 1, 2 or pressure)
   bool wind[16] = {};    // the channel is a wind player's (a flute, a reed, a brass: it speaks and breathes)
   bool pluck[16] = {};   // ... a harpsichord's (a plucked keyboard: its expression is time, not velocity)
+  bool cont[16] = {};    // ... an instrument whose level goes on being played through the note (a breath, a bow, a bellows)
+  float contSlope[16] = {};  // ... dB an octave it grows by itself going up
+  bool joins[16] = {};   // ... a reed's, a brass player's or a bow's whose joins are planned as the flutes' (src/joins.h)
+  bool trumpet[16] = {}; // ... a trumpet's, open or muted (its breaths planned on the air it has: src/breathplan.h)
+  bool rides[16] = {};   // the channel's level is ridden in the file while its notes sound (not one setting)
   bool flute[16] = {};   // ... a flute's (a transverse flute, a recorder, a pan pipe: its high notes blown hard)
   // For the jazz reading: the drum channel's strokes (tick, key), the programs that play notes,
   // and src/midifile.cc's jazz-trio rule (a piano and an upright bass).
@@ -101,6 +106,9 @@ struct Direction {
   // The vibrato reaches every part (vib), also those the reading leaves alone: a played file's
   // parts, a channel's own expression rides; vibOnly: not acting and no wind's reading, only that.
   bool vib = false, vibOnly = false;
+  bool lines = false;  // (the parts that hold their tone play volume lines, src/volumeline.h: level[], every continuous part's)
+  bool lined[16] = {};
+  bool rideLined[16] = {};  // (a channel whose level the file rides: its ride moves the breath and the bow too)
   bool gridded = false;  // (the file is quantized: its note lengths are the notation's, free to articulate)
   enum Style { kUnknown, kBaroque, kClassical, kRomantic } style = kUnknown;
   std::vector<DirTempo> tempo;                        // the song's new tempo map (if acts)
@@ -109,6 +117,9 @@ struct Direction {
   // only): the line goes into the part's level, the key keeps the accent. Per input note, the
   // velocity to play its key with (0: the file's).
   std::vector<int> keyVel;
+  // Per input note, a trumpet's breath before it: s (0: none), litres, through the nose (empty: none planned).
+  struct Inhale { float secs = 0, litres = 0; bool nose = false; };
+  std::vector<Inhale> inhale;
   // Per input note, its key and its release moved later by so many ticks (a trill played alive,
   // the notes inégales); empty or 0: as written.
   std::vector<long> onShift, offShift;

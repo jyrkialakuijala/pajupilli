@@ -776,6 +776,13 @@ void BassPlayer::render(float* out, int n) {
 //   knob 0     over the fingerboard's end (sul tasto): 0.20
 //   knob 0.32  the usual place (at rest): 0.11
 //   knob 1     at the bridge (sul ponticello): 0.03
+// The bow's speed by the level (0 as written): the swell of a joystick, up only; with the volume
+// lines (PJ_LINES) up and down alike, ~9 dB a unit (the rest is its loudness: src/midifile.cc lineMeans).
+static double bowSwell(double b) {
+  static const bool kLines = knob("PJ_LINES", 0) > 0;
+  static const double kDb = knob("PJ_LINE_BOWDB", 9);
+  return kLines ? fastPow(10.0, kDb * std::clamp(b, -0.5, 0.5) / 20) : 1 + 1.3 * std::max(0.0, b);
+}
 double BowPlayer::bowPlace(double brightness) {
   const double x = std::clamp((brightness - 0.3) / 2.2, 0.0, 1.0);
   return x < 0.32 ? 0.20 * fastPow(0.11 / 0.20, x / 0.32) : 0.11 * fastPow(0.03 / 0.11, (x - 0.32) / 0.68);
@@ -995,6 +1002,7 @@ void BowPlayer::strike(int midi, int velocity) {
   lastOn_ = 0;
   int s, stopNote, harmonic;
   if (sounding > 0 && !chord) {
+    if (cued_ && std::lround(cue_.v[kCueJoin]) == 2) sincePulse_ = 0;  // (portato: src/joins.h)
     // Legato: the same stroke goes on; the note last begun moves.
     int from = lastString_ >= 0 && on_[lastString_] && key_[lastString_] >= 0 ? lastString_ : -1;
     for (int k = 0; k < 4 && from < 0; ++k)
@@ -1107,6 +1115,7 @@ void BowPlayer::render(float* out, int n) {
     sinceAny_ += bdt;
     lastOn_ += bdt;
     sinceSlur_ += bdt;
+    sincePulse_ += bdt;
     if (!pend_.empty()) due(bdt);
     // The arm is not a motor: the bow's speed drifts a little (~1 Hz).
     drift1_ += std::sqrt(6 * bdt / 0.25) * urand() - bdt / 0.25 * drift1_;
@@ -1139,9 +1148,10 @@ void BowPlayer::render(float* out, int n) {
       const double v = vel_[s] / 127.0;
       // The bow's speed: 5 cm/s (pp) to ~50 cm/s (ff), with the dynamics knob
       // and the joystick's swell.
-      double speed = (0.05 + b.spec().bowSpeed * v * v) * (0.6 + 0.8 * dyn_) * (1 + 1.3 * std::max(0.0, breathCtl_)) *
+      double speed = (0.05 + b.spec().bowSpeed * v * v) * (0.6 + 0.8 * dyn_) * bowSwell(breathCtl_) *
                      (1 + 0.05 * wander_ * drift_) * seatSpeed_;
       if (trem) speed *= 0.75;
+      if (sincePulse_ < 0.2) speed *= 1 - 0.5 * std::exp(-std::pow((sincePulse_ - 0.02) / 0.035, 2));
       // A practised slur's bow (slurWay), on the string the slur went to.
       const bool way = s == lastString_ && sinceSlur_ < 2;
       if (way) speed *= std::max(0.1, 1 + gesture_.air * std::exp(-sinceSlur_ / std::max(1e-3f, gesture_.airT)));
@@ -1153,7 +1163,9 @@ void BowPlayer::render(float* out, int n) {
         speed *= fastPow(10.0, std::clamp(-kEven * double(b.spec().bowLevels[li]), -6.0, 6.0) / 20);
       // Its place: the knob's; a louder note nearer the bridge. Between the
       // bridge and the fingerboard's end.
-      const double beta = bowPlace(brightness_) * (1.12 - 0.3 * v);
+      // (PJ_LINES: the level too, 0.45 of a velocity's whole way to a unit of it: nearer the bridge as it grows)
+      static const double kLinePlace = knob("PJ_LINES", 0) > 0 ? knob("PJ_LINE_BOWPLACE", 0.14) : 0.0;
+      const double beta = bowPlace(brightness_) * (1.12 - 0.3 * v - kLinePlace * std::clamp(breathCtl_, -0.5, 0.5));
       // (no nearer the bridge than the hair's width allows, not past the fingerboard's end)
       const double place = way ? std::exp(gesture_.dip * std::exp(-sinceSlur_ / std::max(1e-3f, gesture_.dipT))) : 1.0;
       const double dist = std::clamp(beta * place * b.length(s) / harmN_[s], 0.75 * b.spec().hair, 0.95 * b.spec().boardEnd);

@@ -70,6 +70,7 @@ HornPlayer::HornPlayer(Horn& h) : Performer(h), horn_(h) {
 
 void HornPlayer::seed(unsigned s) {
   rng_.reseed((uint64_t(4242) << 32) | s);
+  airIn_.seed(s);
   vib_.seed(s);
   if (s == 0) return;
   vib_.rateMul = 1 + 0.08 * urand();
@@ -112,7 +113,13 @@ void HornPlayer::noteOn(int midi, int velocity) {
   const bool caught = pendingOff_ > 0;
   pendingOff_ = 0;
   const bool legato = note_ >= 0 && blowing_ && (stackTop_ > 1 || hold_ || caught);
-  const Articulation art = articulate(midi, velocity, legato);
+  Articulation art = articulate(midi, velocity, legato);
+  // (the director's joins, src/joins.h: 1 slurred, 2 the tongue brushing the air that goes on, 3 tongued)
+  if (cued_ && legato && art != kArtGlide) {
+    const int join = int(std::lround(cue_.v[kCueJoin]));
+    if (join == 2 && art == kArtSlur) art = kArtTongueLegato;
+    else if (join == 3 && (art == kArtSlur || art == kArtTongueLegato)) art = kArtTu;
+  }
   note_ = midi;
   // A key softer (or harder) than the note can be played: the dynamics stop at the note's
   // calibrated range, and the attack with them (reedplayer.cc). A soft key's slow breath on a
@@ -160,6 +167,14 @@ void HornPlayer::noteOff(int midi) {
     if (kLegatoGap_ > 0 && sinceOn_ > 0.15) pendingOff_ = kLegatoGap_;
     else stopBlowing();
   }
+}
+
+void HornPlayer::inhale(double secs, double litres, bool nose) {
+  // At 5 l/s PJ_TP_AIR_DB (-46) to the tone of a mezzo-forte note (0.24 rms here), the noise of the
+  // stream by its flow ^ 1.5; a nose has more resistance and is heard less (a slow stream).
+  static const double kDb = knob("PJ_TP_AIR_DB", -46);
+  const double flow = litres / std::max(0.1, secs);
+  airIn_.start(secs, 0.24 * std::pow(10.0, kDb / 20) * std::pow(std::clamp(flow / 5, 0.0, 1.5), 1.5) * (nose ? 0.5 : 1.0), nose, fs_);
 }
 
 void HornPlayer::stopBlowing() {
@@ -295,6 +310,12 @@ void HornPlayer::applyNote(Attack a) {
       tongueClosed_ = 0.003;
       tongueRelease_ = 0.004;
       lungAttack_ = 0.008;
+      if (cued_ && std::lround(cue_.v[kCueJoin]) == 2) {  // (brushed in a planned line: "da", heard)
+        static const double kBrush = knob("PJ_BRASS_BRUSH", 0.012);
+        tongueClosed_ = kBrush;
+        tongueRelease_ = 0.008;
+        tongueFloor_ = 0.1;
+      }
       break;
     case kTa:
     case kAccent: {  // the tongue holds the air while the mouth fills, then lets go
@@ -502,6 +523,7 @@ void HornPlayer::render(float* out, int n) {
         out[i + j] += g * (out[i + j] - bellLp_);
       }
     }
+    if (airIn_.on()) for (int j = 0; j < m; ++j) out[i + j] += airIn_.sample();
     if (horn_.beamBands() > 0) horn_.feedBeam(out + i, m);  // (the finished sound, the bell's bands for the room)
   }
 }

@@ -437,6 +437,15 @@ void Player::applyNote(Attack a) {
       kickT_ = kKickT_;
     }
   }
+  // A recorder's tongued (or breathed) start in its first register: a burst of breath at the tongue's
+  // opening, in the note's own periods, then the low steady pressure (Flute::pulseAt). Over the first
+  // register it does nothing, or cracks a shaky note. The bass's less: at full strength its A3 sounds
+  // the octave first. (PJ_RECORDER_PULSE, 1; 0: none)
+  if (a != kSlur && a != kLu && !soft && flute_.duct() && std::strcmp(inst_.family, "recorder") == 0) {
+    static const double kPulse = knob("PJ_RECORDER_PULSE", 1);
+    const bool first = played(note_) && played(note_)->harmonic == 1;
+    if (kPulse > 0 && first) flute_.startPulse(6.67 * kPulse * (inst_.emb > 1.4 ? 0.6 : 1), noteFrequency(note_ - inst_.transpose), tongueClosed_);
+  }
   // No two attacks alike: the tongue and the push vary by ~+-15 %.
   tongueRelease_ *= 1 + 0.15 * wander_ * urand();
   lungAttack_ *= 1 + 0.15 * wander_ * urand();

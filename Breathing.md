@@ -485,3 +485,28 @@ Breaths are coupled, as the players' time is in `Microtiming.md` and vibratos ma
 - Whether the trace of hurrying on short air belongs anywhere.
 - A vibrato from the breath is a pulse of this same pressure. What a long breath's end does
   to it is not thought through here (`Vibrato.md`).
+
+## 10. The trumpet's breath
+
+The owner's notes on trumpet breathing (2026-12-01), and what each became
+(`src/breathplan.h`, `src/airnoise.h`; on with `PJ_LINES=1`, or alone with `PJ_TP_BREATH=1`; off
+until heard). The open and the muted trumpet, one line at a time; not a brass section.
+
+| The note says | Here |
+|---|---|
+| Through the corners, the lips' centre anchored; "oh" | The lips are not reset: the next note is begun as any tongued one. About 5 l/s; the sound of an open throat (350 Hz to 2.4 kHz) |
+| Low and fast | Its length bounds what it takes: 0.12 s gives 0.6 l, 0.5 s 2.5 l |
+| In tempo, on the subdivision before the entrance | The last quarter, third, half or whole of a beat before the next note; the note before stops there |
+| Rebounding, never held | The breath ends at the next note, wherever swing or time has moved it |
+| 60 to 80 % | The depth is what the phrase to come needs; past 60 % costs a little, past 80 % steeply |
+| The nose, long and quiet | In a rest of 1.5 s or more before a soft note, or before a soft first one |
+
+- **The breaths of a line are chosen together,** over the lungs' state: the cheapest way
+  through, where a breath costs by its place (a phrase's end, a long note, a leap: little; a
+  climb, a leading note: much; inside a sigh: never) and by what it takes of the note before.
+- **Quick lines** have no subdivision to spare: a sip of 0.07 to 0.2 s out of one note.
+- **Air used** (from memory, to be looked up): 0.16 l/s at mezzo-forte, ten times for 25 dB,
+  a little less going up; 4.5 l in all.
+- **The level** leans by the effort (4.6) by 0.8 dB for 2 kPa, under the volume line.
+- **Not done:** the start's slowness and the steadiness by the effort; stale air let out in
+  long rests; trombone, horn, tuba, and the reeds and flutes with their own air.

@@ -198,8 +198,19 @@ on the recorder its notes ask for, by their sounding keys as the file writes the
   gain in `src/gmkeys_data.h`; `check` measures): in a room, the mean over rooms and seats (one seat's own note to note
   differences, ~3 dB, stay). In the `dry` room the alto and tenor are uneven by that.
 
+- A tongued start in the first register is a burst of breath at the tongue's opening (`Flute::pulseAt`: a skewed Gaussian
+  over 2.5 of the note's periods, up to 7.7 times the pressure, 5 times on the bass), then the low steady pressure: the notes
+  speak 10-25 % sooner (the bass's C4 in 66 ms for 79; its F3 hardly, 294 for 295), no sharper. `PJ_RECORDER_PULSE=0`: none.
+
 `-play` prints each channel's choice. `-reinstrument recorder=tenor-recorder` keeps one instrument;
 `-reinstrument flute=recorder` chooses as above. `PJ_RECORDERS=0`: the alto for everything.
+
+**Volume lines in `-play`** (`src/volumeline.*`; a prototype, off: `PJ_LINES=1`; the plan, the measurements and every
+knob in `VolumeLines.md`). The winds, brass, bowed strings, choir, free reeds and the fiddle play their level as one
+continuous line through notes, joins and rests: the director's wishes (the period, the phrase to its goal, the contour,
+a long note's own course), the smoothest curve near them, a body that cannot jump, and the breath, the bow and the
+loudness together so that the line is what sounds. `PJ_LINE_DB` (1) scales it; `PJ_LINE_FILE=f` (channel, second, level)
+draws one by hand.
 
 **The flutes' joins in `-play`** (`src/joins.*`; the flutes, recorders, whistle, ocarina, shakuhachi). Two notes the
 file joins are slurred, semi-slurred or tongued, and each is heard as itself:
@@ -1155,10 +1166,12 @@ classical guitar with nylon strings. E2–B5; notes outside are moved in by octa
   minor third into the major (blues), slurred steps, falls; a blues's notes short in a shuffle and 8 ms late. `PJ_BASS_ORN` (0: none), `PJ_BASS_SLURS`,
   `PJ_BLUES_SHORT` x, `PJ_BLUES_BACK` ms, `PJ_BASS_ORN_STYLE` 0/1/2 (tests).
 - **The band on its stage** (bluegrass; src/bandlife.h): boots on the beat; called in words (src/bandwords.h, puhuja's voice) where a solo is
-  ending, in its last two bars and over before the next begins: the next one's name, "yeah!", "last time!" before the last solo; "pick it!", "go on!", "one more
-  time!" at an eight inside a long one; "take it home!" near the end; unison "hey!"s, a whoop after the last note. Hands clap 2 and 4 from four bars
-  into the solo nearest the middle to four bars before the end (a slow tune: two). Who leads: bar by bar, the loudest part of single notes.
-  `PJ_BAND_LIFE` 1 (0: none; 2: alone), `PJ_BAND_STOMP`, `PJ_BAND_SHOUT`, `PJ_BAND_WORDS` and `PJ_BAND_CLAP` dB, `PJ_BAND_CALLS` x how often,
+  ending, in its last two bars and over before the next begins: the next one's name, "last time!" before the last solo, once perhaps "take it home!"; "pick it!", "go on!", "one more
+  time!" at an eight inside a long one; "take it home!" before the last four bars (within 10 s of the end); unison "hey!"s, a whoop after the last note. A cue (a name, "last time", "one more time",
+  "take it home") has no cheer within `PJ_BAND_SPACE` s of it. Hands clap 2 and 4 from four bars
+  into the solo nearest the middle to four bars before the end (a slow tune: two); one whose part
+  rests slaps the body of their instrument with the fingers on 2 and 4, in stretches of eight bars. Who leads: bar by bar, the loudest part of single notes.
+  `PJ_BAND_LIFE` 1 (0: none; 2: alone), `PJ_BAND_STOMP`, `PJ_BAND_SHOUT`, `PJ_BAND_WORDS`, `PJ_BAND_CLAP` and `PJ_BAND_TAP` dB, `PJ_BAND_CALLS` x how often,
   `PJ_BAND_SPACE` s between calls, `PJ_BAND_DEBUG=1` prints the plan; the voice: `PJ_CALL_PRESS` 1.5, `PJ_CALL_ADDUCT` 0.85, `PJ_CALL_OPEN` 0.05, `PJ_CALL_PITCH` st.
 - **The banjo's phrases** (elsewhere, not in pop, a part on the grid): the first stroke 10 ms early (`PJ_BANJO_EARLY`), the last
   5 to 10 ms late (`PJ_BANJO_LATE` 5, more before a silence), their neighbours 0.3 as far. `PJ_BANJO_PHRASE` scales it

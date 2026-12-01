@@ -335,8 +335,31 @@ void Flute::embouchureGeometry() {
   ecnl_ = kVortex_ * kRho / (2 * 0.6 * 0.6 * sw * sw);  // vortex shedding (vena contracta 0.6)
 }
 
+// A start's burst of breath, over the note's periods from the tongue's opening (peak 1 near 0.8 of a
+// period, over by 2.5): the tongue's pocket of air let go, which starts the air column ringing. Found by
+// a simplex search of free 20-value pressure curves, then of this shape, for the bass recorder's F3 ..
+// C4; the same for every size. (A carrier at the fundamental and its octave added nothing.)
+double Flute::pulseAt(double u) {
+  constexpr double kMu = 0.47, kSigma = 0.68, kSkew = 1.74, kPeak = 1.428;  // (kPeak: the curve's own peak)
+  if (u < 0 || u > 4) return 0;
+  const double z = (u - kMu) / kSigma;
+  return std::exp(-0.5 * z * z) * std::erfc(-kSkew * z / std::sqrt(2.0)) / kPeak;
+}
+
+void Flute::startPulse(double amp, double f0, double wait) {
+  pulseAmp_ = amp;
+  pulseHz_ = f0;
+  pulseT_ = -wait;
+}
+
 void Flute::controlStep() {
   const double blockDt = 16 / fs_;
+  if (pulseAmp_ > 0) {  // (lines between the control steps: at most a 20th of a period apart)
+    pulseT_ += blockDt;
+    const double to = pulseAmp_ * pulseAt(pulseT_ * pulseHz_);
+    pulseStep_ = (to - pulseNow_) / 16;
+    if (pulseT_ * pulseHz_ > 4) pulseAmp_ = pulseNow_ = pulseStep_ = 0;
+  }
   const double a = 1 - std::exp(-blockDt / 0.002);  // 2 ms smoothing
   auto glide = [a](double& c, double t) { c += a * (t - c); };
   glide(cur_.lung, target_.lung);
@@ -432,6 +455,7 @@ void Flute::resetAir() {
     std::fill(g.y1, g.y1 + g.n, 0.0), std::fill(g.y2, g.y2 + g.n, 0.0);
     g.x1 = g.x2 = 0, g.hz[0][0] = g.hz[0][1] = g.hz[1][0] = g.hz[1][1] = 0;
   }
+  pulseNow_ = pulseStep_ = 0;  // (not pulseAmp_: a note just asked for, the ensemble starts it fresh after)
   pm_ = uj_ = 0;
   xi_ = jl1_ = jl2_ = xiLow_ = dl1_ = dl2_ = agcEnv_ = 0;
   noiseLp_ = noiseHp_ = glotLp_ = edgeLow_ = edgeBand_ = 0;
@@ -448,19 +472,21 @@ float Flute::sample() {
   // Jet inertia: rho l dUj/dt = pf - rho Uj^2 / 2.
   uj_ = (uj_ + dt / (kRho * channel_) * pf) / (1 + dt / (2 * channel_) * uj_);
   const double qj = aj * uj_;
+  const double lung = cur_.lung * (1 + pulseNow_);
+  pulseNow_ += pulseStep_;
   // Lungs -> trachea (resistance) -> glottis (Bernoulli orifice) -> mouth.
   // The glottis conductance is linearised at the last pressure drop.
   const double ag = std::max(cur_.glottis, 1e-7);
-  const double dpg = std::max(std::fabs(cur_.lung - pm_), 1.0);
+  const double dpg = std::max(std::fabs(lung - pm_), 1.0);
   const double gg = ag * std::sqrt(2 / (kRho * dpg));  // Q = gg * dp
   const double gIn = 1 / (1 / gg + kAirwayR);
   const double cm = kMouthVol / (kRho * kC * kC);
   // Turbulence in a narrow glottis: an "h" hiss as a pressure source in the
   // mouth, ~ rho v^2 / 2 of the glottal jet, strong only when narrow.
-  const double vg = gIn * (cur_.lung - pm_) / ag;
+  const double vg = gIn * (lung - pm_) / ag;
   glotLp_ += glotA_ * (whiteNoise() - glotLp_);
   const double hiss = kGlotNoise_ * 0.5 * kRho * vg * vg * glotLp_;
-  pm_ = (cm / dt * pm_ + gIn * (cur_.lung + hiss) - qj) / (cm / dt + gIn);
+  pm_ = (cm / dt * pm_ + gIn * (lung + hiss) - qj) / (cm / dt + gIn);
   // --- The jet: convected disturbance, deflection at the labium, flow split.
   const double ujc = std::max(uj_, 0.3);
   // Dispersive jet: short disturbances convect faster. A pure delay at the

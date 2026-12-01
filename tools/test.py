@@ -534,6 +534,68 @@ def recorders():
         check('recorders: the channel its own again on another program', sorted(parts) == ['clarinet', 'soprano-recorder', 'tenor-recorder'], f'{parts}')
 
 
+def volume_lines():
+    """The volume lines (VolumeLines.md; src/volumeline.h; PJ_LINES=1). The level reaches every instrument that holds
+    its tone both ways (a cello, a trumpet, a clarinet, a fiddle: a level from 0.5 to 0.2 takes 4 .. 9 dB), the plan is
+    the same twice, finite, without corners (under 30 dB/s), and four four-bar phrases are found as four."""
+    import struct, tempfile
+    import numpy as np
+    from scipy.io import wavfile
+    def vl(n):
+        o = [n & 127]
+        n >>= 7
+        while n:
+            o.append(128 | n & 127)
+            n >>= 7
+        return bytes(reversed(o))
+    def midi(path, prog, notes, div=480):
+        ev = [(0, 0, bytes([0xc0, prog]))]
+        for b, l, k in notes:
+            ev += [(int(b * div), 2, bytes([0x90, k, 80])), (int((b + l) * div), 1, bytes([0x80, k, 0]))]
+        ev.sort(key=lambda x: x[:2])
+        last, o = 0, b'\x00\xff\x51\x03\x0b\x71\xb0'  # 80 a minute
+        for t, _, e in ev:
+            o += vl(t - last) + e
+            last = t
+        o += b'\x00\xff\x2f\x00'
+        open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, div) + b'MTrk' + struct.pack('>I', len(o)) + o)
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav, txt = (os.path.join(d, f) for f in ('a.mid', 'a.wav', 'a.txt'))
+        for name, prog, key in (('cello', 42, 50), ('trumpet', 56, 69), ('clarinet', 71, 64), ('fiddle', 110, 69)):
+            midi(mid, prog, [(0, 4, key)])
+            open(txt, 'w').write('1 0 0.5\n1 1.2 0.5\n1 1.6 0.2\n1 9 0.2\n')
+            run(['-director', 'off', '-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_LINES='1', PJ_LINE_FILE=txt))
+            fs, x = wavfile.read(wav)
+            x = x.astype(float)
+            lv = [10 * np.log10((x[int(a * fs):int(b * fs)] ** 2).mean() + 1e-9) for a, b in ((0.6, 1.15), (1.9, 2.7))]
+            check('volume lines: %s softens with the level' % name, 4 < lv[0] - lv[1] < 9, '%.1f dB' % (lv[0] - lv[1]))
+        mel = [(0, 1.5, 67), (1.5, .5, 69), (2, 1, 71), (3, 1, 72), (4, 2, 74), (6, 1, 72), (7, 1, 71), (8, 1, 69), (9, 1, 71), (10, 1, 72), (11, 1, 74), (12, 3, 76)]
+        midi(mid, 68, [(b + 16 * q, l, k) for q in range(4) for b, l, k in mel])
+        dumps = []
+        for _ in range(2):
+            r = run(['-play', mid, '-o', wav], env=dict(PJ_LINES='1', PJ_LINE_DUMP=txt, PJ_LINE_LOG='1', PJ_LINE_PLANONLY='1'))
+            dumps.append(np.loadtxt(txt))
+        out = (r.stderr or '') + (r.stdout or '') if hasattr(r, 'stderr') else str(r)
+        out = out.decode(errors='replace') if isinstance(out, bytes) else out
+        a = dumps[0]
+        check('volume lines: the same twice, finite', np.array_equal(a, dumps[1]) and np.isfinite(a).all())
+        sl = np.abs(np.diff(a[:, 2]) / (np.diff(a[:, 1]) * 0.75)).max()
+        check('volume lines: no corners, and not flat', sl < 30 and np.ptp(a[:, 2]) > 2, 'steepest %.1f dB/s, %.1f dB in all' % (sl, np.ptp(a[:, 2])))
+        ph = [l for l in out.splitlines() if 'phrases (beats)' in l]
+        check('volume lines: four phrases of four bars', bool(ph) and len(ph[0].split(':')[1].split()) == 4, ph[0].strip() if ph else 'none printed')
+        # The trumpet's air (src/breathplan.h): a slow line with no rest breathes at its phrases' joins, in tempo, and
+        # never runs dry; a fast one takes sips and does not either.
+        for name, l, lo, hi in (('slow', 1, 0.36, 0.39), ('fast', 0.25, 0.06, 0.2)):
+            sc = [60, 62, 64, 65, 67, 69, 71, 72, 74, 72, 71, 69, 67, 65, 64, 62]
+            midi(mid, 56, [(q * l, l, sc[q % 16]) for q in range(64 if l == 1 else 160)])
+            r = run(['-play', mid, '-o', wav], env=dict(PJ_LINES='1', PJ_LINE_LOG='1', PJ_LINE_PLANONLY='1'))
+            out = (r.stderr or '') + (r.stdout or '') if hasattr(r, 'stderr') else str(r)
+            secs = [float(x) for x in re.findall(r'air: ch 1 before beat [1-9][^:]*: ([0-9.]+) s', out)]
+            least = [float(x) for x in re.findall(r'the least left ([0-9]+) %', out)]
+            check("volume lines: the trumpet's air, a %s line" % name, bool(secs) and all(lo <= x <= hi for x in secs) and bool(least) and least[0] >= 5,
+                  '%s s, least %s %%' % (secs, least))
+
+
 def joins():
     """The flutes' joins (src/joins.h). Each is itself: the level's dip between two joined notes, slurred
     under 2.5 dB (a note's own difference apart), semi-slurred 2 .. 13 dB and more than the slur, tongued
@@ -7140,5 +7202,5 @@ def main():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, joins, brass, leads, strings, bowed_body_modes, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, brush_swirl, gm2_extras, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, electric_guitars, guitar_harmonics, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bagpipe_drones, organ, organ_stops, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel)
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, joins, brass, leads, strings, bowed_body_modes, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, brush_swirl, gm2_extras, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, electric_guitars, guitar_harmonics, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bagpipe_drones, organ, organ_stops, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel)
     sys.exit(main())

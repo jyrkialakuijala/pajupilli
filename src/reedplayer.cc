@@ -111,7 +111,13 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   // (held into the room: a new phrase after a rest or a phrase's end; src/heldaim.h)
   if (!legato && (sinceOff_ > 0.35 || aimEnd_)) aimNew_ = true;
   aimEnd_ = cued_ && cue_.v[kCuePhraseEnd] > 0.5f;
-  const Articulation art = articulate(midi, velocity, legato);
+  Articulation art = articulate(midi, velocity, legato);
+  // (the director's joins, src/joins.h: 1 slurred, 2 the tongue brushing the air that goes on, 3 tongued)
+  if (cued_ && !bag_ && legato && art != kArtGlide) {
+    const int join = int(std::lround(cue_.v[kCueJoin]));
+    if (join == 2 && art == kArtSlur) art = kArtTongueLegato;
+    else if (join == 3 && (art == kArtSlur || art == kArtTongueLegato)) art = kArtTu;
+  }
   const int from = note_;
   toneFrom_ = from;
   toneGap_ = blowing_ ? 0.0 : sinceOff_;
