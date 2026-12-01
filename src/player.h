@@ -130,6 +130,15 @@ class Player : public Performer {
   // settling, the fingers' speed, the lips and air going first (lead), or a soft tongue ("d").
   SlurGesture gesture_;
   bool practised_ = false;
+  // A semi-slur: the director's word for the next note (kCueJoin), whether this note is one, the brush.
+  int joinCue_ = 0;
+  bool semi_ = false;
+  double kSemi_, kSemiClosed_, kSemiRelease_, kSemiFloor_;
+  double semiFloor() const;
+  bool joinTongue_ = false;
+  int kJoinTry_ = 0;
+  double kJoinTongue_, joinLen_ = 0;
+  double touchScale() const;
   int slurDir_ = 0;
   double slurAir_ = 0, slurLip_ = 0, slurDip_ = 0, slurAirT_ = 0.03, slurLipT_ = 0.03, slurDipT_ = 0.08, sinceSlur_ = 1e9;
   double leadLeft_ = 0, leadSpeed_ = 1, tongueFloor_ = 0;

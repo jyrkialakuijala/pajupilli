@@ -11,6 +11,7 @@
 
 #include "modal.h"
 #include "sfx.h"
+#include "banjoplan.h"
 #include "kotoplan.h"
 #include "performer.h"
 #include "tube.h"
@@ -60,6 +61,8 @@ class ModalModel : public Tube {
   // made again. (An obstacle at the nut's end moves with the finger: only the
   // open string reaches it.)
   void stopString(int si, double f);
+  // ... while it rings (the left hand): its motion carried over to the new length.
+  void moveString(int si, double f);
   std::vector<Str> strings;  // the strings (or tines, note areas, bells) in order
   int pool = 0;              // struck things: how many vibrators take turns
   // The reverse cymbal: a crash rendered once (the physical cymbal, src/modal.cc
@@ -124,6 +127,8 @@ class ModalPlayer : public Performer {
   // (-play) The koto's ji through the piece (src/kotoplan.h): each string moved to its planned
   // pitch when next plucked. Empty: the hirajoshi on D (live).
   void setKotoPlan(const KotoPlan& plan);
+  // (-play) The banjo's left hand through the piece (src/banjoplan.h).
+  void setBanjoPlan(const std::vector<BanjoSlur>& plan) { banjo_ = plan; banjoAt_ = 0; }
   // The koto tunes each pluck by ear (research/koto_expressive.md 2): the band it hears, its own
   // ringing strings too ("jyrki-spectral", as the organ's pipes and the winds), and reports it.
   void setBand(const SoundingSet* band, int self) override { band_ = band; self_ = self; }
@@ -134,6 +139,14 @@ class ModalPlayer : public Performer {
   int nextInPool();                  // struck things: the next vibrator
   ModalModel& m_;
   ModalSet& s_;
+  // The banjo's left hand: the plan; a string to ring on past its key (until: clock_), the key it sounded; a slide under way.
+  std::vector<BanjoSlur> banjo_;
+  std::size_t banjoAt_ = 0;
+  double ringTo_[5] = {};
+  int rang_[5] = {-1, -1, -1, -1, -1};
+  struct Slide { int key = -1, to = -1; double next = 0, every = 0, amp = 0; } slide_[5];
+  const BanjoSlur* banjoNow(int key);
+  void banjoTouch(int si, BanjoSlur::How how, double amp, double oldLen);
   int keyOf_[ModalSet::kMaxVib];     // the key each vibrator sounds (-1: none)
   int vibOf_[128];                   // the vibrator a key sounds (-1: none)
   double sinceOn_[ModalSet::kMaxVib] = {};
@@ -142,7 +155,8 @@ class ModalPlayer : public Performer {
   double tookAt_[ModalSet::kMaxVib] = {};  // (when nextInPool() gave it, 1 s on: 0 never)
   bool hold_ = false;
   bool held_[128] = {};
-  double bend_ = 0, vibPh_ = 0, clock_ = 0;
+  double bend_ = 0, clock_ = 0;
+  VibWheel vib_;  // the fiddle's vibrato (vibwheel.h)
   double fanPh_ = 0;  // the vibraphone's fan shaft (rad)
   double fanDepth_ = 1, fanRate_ = 0.7;  // (its motor: running by default, the slowest tremolo)
   // (-play: the motor's plan; each step's disc angle at its start, and the correction the glide

@@ -480,6 +480,16 @@ void Tube::resetAir() {
 void Tube::stepBore(float* pOld, float* jIn) {
   const double dt = 1 / fs_;
   if (roomPos_ < roomN_) pRoom_ = room_[roomPos_++];
+  if (roomLpG_ > 0) {
+    double x = pRoom_;
+    for (auto& z : roomLpZ_) {  // (transposed direct form II)
+      const double y = roomLpG_ * x + z[0];
+      z[0] = 2 * roomLpG_ * x - roomLpA1_ * y + z[1];
+      z[1] = roomLpG_ * x - roomLpA2_ * y;
+      x = y;
+    }
+    pRoom_ = float(x);
+  }
   bore_.step(ec_, pOld, jIn, pRoom_);
   for (int k = 0; k < nLossCells_; ++k) lossAcc_[k] += std::fabs(bore_.s.q[lossCell_[k]]);
   if (nPumping_ > 0)  // pads pushing air into the tube (key clicks)

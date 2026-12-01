@@ -229,13 +229,29 @@ const LeadPatch kPatches[] = {
          p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.85; p.cutoff = 10; p.fltEnv = 1.3; p.fltA = 0.002; p.fltD = 0.35;
          p.fltS = 0.3; p.resScale = 0.6; p.relMul = 0.4; return p; }(),
     // The synth versions of the acoustic families (GM 39, 40, 51, 52, 55, 63, 64).
-    // 39 Synth Bass 1: the ramp and its octave below (/2), a low cutoff that a
-    // fast filter envelope snaps open (a "pluck"), resonant.
-    [] { LeadPatch p{"synth-bass-1"}; p.sub = 0.7; p.ampA = 0.002; p.ampD = 0.6; p.ampS = 0.7; p.cutoff = -12;
+    // 39 Synth Bass 1, the plain, round one (research/synth_bass.md 7): one counter's saw and its folded triangle (the 62
+    // LFOs, left and right), begun with the key; a second saw on a clock of its own 4 c up, quiet, for the
+    // movement; a short filter pluck. No octave under: the keys go down to 20.
+    [] { LeadPatch p{"synth-bass-1"}; p.saw = 0; p.fusion = 0.5; p.makeup = 7.2;
+         p.osc[0] = {0, 4, 0.14, 0, 0}; p.osc[1] = {0, 0, 0.6, 1.0, 0, true};
+         p.osc[1].twin = true; p.osc[1].triWarp = 0.5; p.osc[1].atKey = 0;
+         p.ampA = 0.001; p.ampD = 0.7; p.ampS = 0.15; p.cutoff = -13; p.fltEnv = 1.9; p.fltA = 0.0015; p.fltD = 0.18;
+         p.fltS = 0.08; p.resScale = 0.8; p.relMul = 0.4; return p; }(),
+    // 40 Synth Bass 2, the rubbery one: a pulse, narrower under a harder key, its edge wandering (32 LFOs), and the folded
+    // triangle (62, left and right) on one clock, begun with the key; a resonant filter that opens a little later than the
+    // amplifier; a short glide on a slur.
+    [] { LeadPatch p{"synth-bass-2"}; p.saw = 0; p.fusion = 0.5; p.makeup = 3.54; p.glide = 0.025;
+         p.osc[0] = {0, 0, 0, 0, -0.8, true, 0.42, 0.2}; p.osc[1] = {0, 0, 0, 0.8, 0, true};
+         p.osc[0].warp = 0.06; p.osc[0].atKey = 0.5;
+         p.osc[1].twin = true; p.osc[1].triWarp = 0.5; p.osc[1].atKey = 0.5;
+         p.ampA = 0.001; p.ampD = 0.5; p.ampS = 0.35; p.cutoff = -13; p.fltEnv = 1.6; p.fltA = 0.003; p.fltD = 0.22;
+         p.fltS = 0.08; p.resScale = 1.25; p.relMul = 0.4; return p; }(),
+    // The clean ones, as both were until 2026-11-30: steady, no LFOs, the same from note to note, for a line that is busy itself
+    // (the director's choice, bassLine; research/synth_bass.md 8). 1: the ramp and its octave below (/2), a low
+    // cutoff that a fast filter envelope snaps open, resonant. 2: a narrow pulse ring-modulated by its octave square, a sine.
+    [] { LeadPatch p{"synth-bass-1-clean"}; p.sub = 0.7; p.ampA = 0.002; p.ampD = 0.6; p.ampS = 0.7; p.cutoff = -12;
          p.fltEnv = 1.6; p.fltA = 0.002; p.fltD = 0.12; p.fltS = 0.05; p.resScale = 1.2; p.relMul = 0.4; return p; }(),
-    // 40 Synth Bass 2: a narrow pulse ring-modulated by its octave square
-    // (rubbery), the sine under it, overdriven a little.
-    [] { LeadPatch p{"synth-bass-2"}; p.saw = 0; p.pulse = 0.8; p.pw = 0.3; p.sine = 0.6; p.ring = 0.5;
+    [] { LeadPatch p{"synth-bass-2-clean"}; p.saw = 0; p.pulse = 0.8; p.pw = 0.3; p.sine = 0.6; p.ring = 0.5;
          p.drive = 0.25; p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.6; p.cutoff = -6; p.fltEnv = 1.2; p.fltA = 0.003;
          p.fltD = 0.2; p.fltS = 0.1; p.relMul = 0.4; return p; }(),
     // 51 Synth Strings 1: two cores 12 c apart and a swept pulse, a slow bow
@@ -358,8 +374,10 @@ extern const Instrument kLeads[] = {
     {"lead-bass+lead-nolfo", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"lead-fusion", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"lead-fusion-hot", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
-    {"synth-bass-1", 0, 28, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
-    {"synth-bass-2", 0, 28, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
+    {"synth-bass-1", 0, 20, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
+    {"synth-bass-2", 0, 20, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
+    {"synth-bass-1-clean", 0, 28, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
+    {"synth-bass-2-clean", 0, 28, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
     {"synth-strings-1", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "strings"},
     {"synth-strings-2", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "strings"},
     {"synth-voice", 0, 41, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "voice"},
@@ -478,13 +496,9 @@ void Lead::seed(unsigned s) {
   fcWander_ = resWander_ = Wander();
   // The LFO: where it is at power-on. (Its rate is set per note, by the
   // player: uniform within 15 % of the setting.)
-  lfoRateMul_ = 1;
-  {
-    const double ph = nominal ? 0 : M_PI * urand();
-    lfoRe_ = std::cos(ph);
-    lfoIm_ = std::sin(ph);
-  }
-  lfoWander_ = lfoN1_ = lfoD1_ = lfoDepthNow_ = 0;
+  lfo_ = VibWheel();
+  lfo_.body = WheelBody::circuit();
+  lfo_.setAngleRad(nominal ? 0 : M_PI * urand());
   lfoDepthMul_ = nominal ? 1 : 1 + 0.25 * urand();
   // Comparator thresholds from its divider: th = (v R4 + out R3) / (R3 + R4) = vref.
   vhi_ = (vref_ * (r3_ + r4_) + vsw_ * r3_) / r4_;
@@ -660,24 +674,11 @@ double Lead::lfoStep(double rate, double dt) {
   // each a noise through two low-passes (smooth, nothing faster than about
   // 0.3 Hz: it changes over several cycles, never within one). The speed
   // ~10 % (the phase strays by about a cycle over a few seconds), the depth
-  // ~20 %. PJ_VIBNOISE scales both.
-  static const double kNoise = knob("PJ_VIBNOISE", 1);
-  constexpr double kTau = 0.6, kRate = 0.10, kDepth = 0.20;
-  const double k = std::sqrt(2 * dt / kTau) * std::sqrt(3.0) * std::sqrt(2.0) * kAnalog_ * kNoise;
-  lfoN1_ += k * urand() - dt / kTau * lfoN1_;
-  lfoWander_ += (lfoN1_ - lfoWander_) * dt / kTau;
-  lfoD1_ += k * urand() - dt / kTau * lfoD1_;
-  lfoDepthNow_ += (lfoD1_ - lfoDepthNow_) * dt / kTau;
-  const double a = 2 * M_PI * rate * lfoRateMul_ * std::max(0.3, 1 + kRate * lfoWander_) * dt;
-  const double c = std::cos(a), s = std::sin(a);
-  const double re = lfoRe_ * c - lfoIm_ * s;
-  lfoIm_ = lfoRe_ * s + lfoIm_ * c;
-  lfoRe_ = re;
-  // The amplitude loop: |z| back towards 1.
-  const double m = 1.5 - 0.5 * (lfoRe_ * lfoRe_ + lfoIm_ * lfoIm_);
-  lfoRe_ *= m;
-  lfoIm_ *= m;
-  return lfoRe_ * std::max(0.0, 1 + kDepth * lfoDepthNow_);
+  // ~20 %. PJ_VIBNOISE scales both. The vibrato wheel with a circuit's body
+  // (src/vibwheel.h), its noise drawn from the voice's one source, in its turn.
+  lfo_.steer(dt, rate, kAnalog_, 0, &rng_);
+  lfo_.roll(dt);
+  return lfo_.re() * lfo_.depth();
 }
 
 double Lead::measureC(double note, double C) {
@@ -763,6 +764,7 @@ void Lead::controlStep() {
     const LeadPatch& P = *patch_;
     if (bank_) bank_->setAttack(ctl_.attack);
     if (bank_ && ctl_.shaped) bank_->setShape(ctl_.shape);
+    if (bank_ && ctl_.strike != bankStrike_) { bankStrike_ = ctl_.strike; bank_->strike(); }
     if (bank_) bank_->control(ctl_.note + lfoDepthMul_ * ctl_.vibDepth * lfo, ctl_.vel, blockDt, ctl_.detune);
     if (core2_) {
       const double n2 = noteW + P.secondSemis + P.detune;
@@ -1932,10 +1934,9 @@ void LeadPlayer::gate(bool on, bool retrigger) {
     // gentler each time. Most notes (~90 %) swing at their own rate from the
     // start; now and then (~10 %) one starts slower (55-80 % of it) and
     // speeds up.
-    noteVibDelay_ = 0.35 * (1 + 0.3 * urand());
-    noteVibFade_ = 0.6 * (1 + 0.3 * urand());
-    noteVibCurve_ = std::exp2(0.6 * urand());  // the depth curve's power, 0.66..1.5
-    noteVibStart_ = urand() < -0.8 ? 0.675 + 0.125 * urand() : 1.0;
+    // (the wheel's law of coming in, src/vibwheel.h; the director's delay in place of the
+    // 0.35 s where its cue gives one)
+    noteBloom_.draw(rng_, vibFrom_ > 0 ? vibFrom_ : 0.35, 0.6, vibFrom_ > 0);
   }
   gate_ = on;
   blowing_ = on;
@@ -1951,7 +1952,7 @@ void LeadPlayer::settle(int midi) {
     if (it->key == midi && (!best || std::fabs(it->t - now) < std::fabs(best->t - now))) best = &*it;
   if (!best || best->vib == 0) return;
   if (best->vib == 2) noteVibDepth_ = 0;
-  else noteVibDelay_ += settledLater_;
+  else noteBloom_.from += settledLater_;
 }
 
 void LeadPlayer::noteOn(int midi, int velocity) {
@@ -2041,11 +2042,8 @@ void LeadPlayer::render(float* out, int n) {
     if (P.pitchEnv != 0)  // a drum: the skin's pitch falls from the strike
       c.note += P.pitchEnv * (0.4 + 0.6 * velAmt_) * std::exp(-sinceOnClock_ / P.pitchTau);
     {
-      auto smooth = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); };
-      const double t = sinceOnClock_ - noteVibDelay_;
-      c.vibDepth = 2 * vibDepth_ * noteVibDepth_ * fastPow(smooth(t / noteVibFade_), noteVibCurve_);
-      c.vibRate = vibRate_ * noteVibRate_ *
-                  (noteVibStart_ + (1 - noteVibStart_) * smooth(t / (1.5 * noteVibFade_)));
+      c.vibDepth = 2 * vibDepth_ * noteVibDepth_ * noteBloom_.envAt(sinceOnClock_);
+      c.vibRate = vibRate_ * noteVibRate_ * noteBloom_.quickAt(sinceOnClock_);
     }
     // The filter, on two knobs of its own (the dynamics knob is the level
     // only):

@@ -21,12 +21,13 @@ Shaker::Type typeOf(const Instrument& inst) {
   if (std::strcmp(inst.name, "cabasa") == 0) return Shaker::Type::kCabasa;
   if (std::strcmp(inst.name, "tambourine") == 0) return Shaker::Type::kTambourine;
   if (std::strcmp(inst.name, "jingle-bell") == 0) return Shaker::Type::kJingleBell;
+  if (std::strcmp(inst.name, "caxixi") == 0) return Shaker::Type::kCaxixi;
   return Shaker::Type::kMaracas;
 }
 }  // namespace
 
 bool shakerInstrument(const Instrument& inst) {
-  for (const char* n : {"maracas", "shaker", "cabasa", "tambourine", "jingle-bell"})
+  for (const char* n : {"maracas", "shaker", "cabasa", "tambourine", "jingle-bell", "caxixi"})
     if (std::strcmp(inst.name, n) == 0) return true;
   return false;
 }
@@ -136,6 +137,22 @@ Shaker::Shaker(double fs, Type type, uint32_t seed) : type_(type), fs_(fs), dt_(
       gain_ = float(knob("PJ_SHAKER_GAIN", 1.0) * 2.0e4);
       break;
     }
+    case Type::kCaxixi: {
+      // A basket of seeds with a gourd disc for a bottom (the design's numbers, no recording measured): the disc hard
+      // and bright, the woven side broad, soft (a longer contact) and duller.
+      Shell* s = shell(45, 0.12e-3, 0.38, 0.045, 0);
+      addMode(s->modes, 2700, 0.006, 1.0);
+      addMode(s->modes, 4900, 0.0035, 0.8);
+      addMode(s->modes, 7900, 0.0022, 0.5);
+      s->basket = int(s->modes.size());
+      addMode(s->modes, 1500, 0.0030, 1.4);
+      addMode(s->modes, 2900, 0.0016, 1.5);
+      addMode(s->modes, 5600, 0.0010, 1.4);
+      contactA_ = float(std::exp(-dt_ / 50e-6));
+      basketA_ = float(std::exp(-dt_ / 110e-6));
+      gain_ = float(knob("PJ_SHAKER_GAIN", 1.0) * knob("PJ_CAXIXI_GAIN", 1.0) * 1.0e4);
+      break;
+    }
     case Type::kCabasa: {
       // The corrugated steel cylinder: broad metal resonances (STK: one very
       // broad 3 kHz pole); and the chains' swing at the twist's end.
@@ -240,7 +257,7 @@ void Shaker::reset() {
   for (Shell& s : shells_) {
     for (Particle& p : s.p) { p.u = 0; p.moving = false; }
     for (Mode& m : s.modes) m.re = m.im = 0;
-    for (int k = 0; k < 4; ++k) s.in[k] = s.lp[k] = 0;
+    for (int k = 0; k < 6; ++k) s.in[k] = s.lp[k] = 0;
     s.tick = s.tickLp = 0;
     s.moving = 0;
   }
@@ -286,6 +303,13 @@ void Shaker::hit(Shell& s, float J) {
   for (int k = 1; k < nm; ++k) s.in[k] += J * 0.8f * un();
 }
 
+// A caxixi's: the modes of the wall that is hit.
+void Shaker::hitWall(Shell& s, float J, bool far) {
+  const int from = far ? 0 : s.basket, to = far ? s.basket : int(s.modes.size());
+  s.in[from] += J * (0.6f + 0.4f * ur());
+  for (int k = from + 1; k < to; ++k) s.in[k] += J * 0.8f * un();
+}
+
 float Shaker::stepShell(Shell& s) {
   if (s.moving > 0) {
     const int n = int(s.p.size());
@@ -297,7 +321,8 @@ float Shaker::stepShell(Shell& s) {
       p.x += p.u * float(dt_);
       if (p.x > s.L || p.x < 0) {
         const float J = p.m * (1 + p.e) * std::fabs(p.u);
-        hit(s, p.x > s.L ? J : -J);
+        if (s.basket > 0) hitWall(s, p.x > s.L ? J : -J, p.x > s.L);
+        else hit(s, p.x > s.L ? J : -J);
         p.x = p.x > s.L ? 2 * s.L - p.x : -p.x;
         p.u = -p.u * p.e * (0.85f + 0.3f * ur());
         p.x = std::clamp(p.x, 0.0f, s.L);
@@ -313,7 +338,8 @@ float Shaker::stepShell(Shell& s) {
       if (&a != &b && a.moving && b.moving) {
         const float um = 0.5f * (a.u + b.u), e = 0.5f;
         const float ua = um - e * (a.u - um), ub = um - e * (b.u - um);
-        hit(s, 0.6f * a.m * (a.u - b.u));
+        if (s.basket > 0) hitWall(s, 0.6f * a.m * (a.u - b.u), false);
+        else hit(s, 0.6f * a.m * (a.u - b.u));
         a.u = ua;
         b.u = ub;
       }
@@ -321,10 +347,11 @@ float Shaker::stepShell(Shell& s) {
   }
   // The contact rounds each impulse.
   float y = 0;
-  const int nm = std::min(4, int(s.modes.size()));
+  const int nm = std::min(6, int(s.modes.size()));
   for (int k = 0; k < nm; ++k) {
     Mode& m = s.modes[k];
-    s.lp[k] = contactA_ * s.lp[k] + (1 - contactA_) * s.in[k];
+    const float a = s.basket > 0 && k >= s.basket ? basketA_ : contactA_;
+    s.lp[k] = a * s.lp[k] + (1 - a) * s.in[k];
     s.in[k] = 0;
     const float re = m.re * m.pr - m.im * m.pi + s.lp[k], im = m.re * m.pi + m.im * m.pr;
     m.re = re;
@@ -723,6 +750,10 @@ void Shaker::stroke(double speed, int hand) {
     case Type::kShaker:
       throwShell(shells_[0], speed, hand & 1 ? -1 : 1);
       break;
+    case Type::kCaxixi:  // (hand 0: down on the gourd; 1: turned, the seeds on the woven side, spread along it)
+      if (hand & 1) throwShell(shells_[0], 0.9 * speed, -1, 1.8);
+      else throwShell(shells_[0], speed, 1);
+      break;
     case Type::kCabasa:
       twistOn_ = true;
       twistHeld_ = true;
@@ -1056,7 +1087,7 @@ void ShakerPlayer::noteOn(int midi, int velocity) {
     tambourineOn(velocity);
     return;
   }
-  m_.shaker().stroke(v, hand_);
+  m_.shaker().stroke(v, t == Shaker::Type::kCaxixi ? midi & 1 : hand_);  // (a caxixi's keys: even the gourd, odd the basket)
   hand_ ^= 1;
 }
 

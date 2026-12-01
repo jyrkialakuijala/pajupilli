@@ -107,7 +107,8 @@ class Flute : public Tube {
   // inside through the wall's asymmetries (blown glass is never even: each mode a split pair,
   // beating), radiating as a flow beside the neck's. Bank 0 the bottle at the lips, bank 1 the
   // last one, still ringing. PJ_GLASS scales the coupling (0: no wall), PJ_GLASS_H the wall's
-  // thickness, PJ_GLASS_Q the damping, PJ_GLASS_DB how much louder than a real one it is heard.
+  // thickness, PJ_GLASS_Q the damping, PJ_GLASS_DB how much louder than a real one it is heard,
+  // PJ_GLASS_HAND the hand that holds it (0: none).
   void buildGlass(const PipeDef& p, int midi);
   static constexpr int kGlassModes = 16;
   struct GlassBank {
@@ -121,7 +122,7 @@ class Flute : public Tube {
     double hb0 = 0, hb1 = 0, ha1 = 0, ha2 = 0, hz[2][2] = {};
   };
   GlassBank glass_[2];
-  double kGlass_ = 1, kGlassH_ = 1, kGlassQ_ = 1, kGlassHeard_ = 1;
+  double kGlass_ = 1, kGlassH_ = 1, kGlassQ_ = 1, kGlassHand_ = 1, kGlassHeard_ = 1;
 };
 
 }  // namespace pajupilli

@@ -370,6 +370,7 @@ void HornPlayer::render(float* out, int n) {
     double lungTarget = 0;
     // Vibrato (from the breath), fading in after 300 ms; a horn player seldom uses it.
     // (performer.h: Vibrato, a rotating complex number, breathing.)
+    vib_.cueFrom(vibFrom_);  // (the director's delay, where there is one)
     const double sv = vib_.step(bdt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_,
                                 std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);
     const double vib = vibDepth_ * vib_.depthMul * vib_.env();

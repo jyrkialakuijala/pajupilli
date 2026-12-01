@@ -21,6 +21,7 @@
 #include "knob.h"
 #include "rng.h"
 #include "singer_data.h"
+#include "vibwheel.h"
 #include "puhuja/puhuja.h"
 #include "maqam.h"
 
@@ -1255,6 +1256,91 @@ std::string JazzSinger::weighted() const {
 
 // One rendering of a phrase with the given lengths (ms): each note's sung part, and the rest after
 // it. Returns the sound; vowelAt: when each note's sung part began in it (s); lead: the first's.
+void JazzSinger::vibOf(int index, double len, double* depthOut, double* delayOut, double* hzOut, bool* quickenOut) const {
+  static const double kVib = knobD("PJ_SINGER_VIB", 30), kVibHz = knobD("PJ_SINGER_VIB_HZ", 5.4);
+  const SungNote& n = note_[index];
+  const bool scat = style_ == kJazz || style_ == kBebop || style_ == kBallad || style_ == kFolk;
+  // (without a director: the singer's own habit, a long note's vibrato coming in late)
+  double depth = kVib * (n.cued ? n.vibDepth : len > 0.45 ? 1.0 : 0.0), delay = n.cued ? n.vibDelay : 0.25;
+  // (a man scatting: when the vibrato comes in a long note, and how deep, src/jazzsinger.h)
+  if (scat && kVoices[voice_].woman < 0.5f && len > 0.45) {
+    const uint32_t r = draw(salt_, 8, 0, uint32_t(index));
+    const double u = (r >> 8) % 1000 / 1000.0;
+    if (!n.cued) depth = kVib;
+    if (u < 0.80) delay = (0.42 + 0.16 * ((r >> 20) % 100) / 100.0) * len;  // about half-way
+    else if (u < 0.95) delay = 0.03;                                       // from the beginning
+    else { delay = 0.8 * len; depth *= 0.3; }                              // a trace at the end
+    depth *= (0.75 + 0.6 * n.harm) * std::clamp(1.3 - 0.6 * n.busy / 8.0, 0.7, 1.3);
+  }
+  // (the classical school: a vibrato all through every note that has the time for one, from its
+  // beginning, a little quicker)
+  if (!scat && len > 0.3) {
+    if (!n.cued) depth = kVib;
+    delay = std::min(delay, 0.06);
+  }
+  if (noLevel_) depth = 0;  // (the practice hears the notes plain: no vibrato)
+  // How a vibrato comes in (the author, 2026-11-27: "sometimes vibrato could start with a lower frequency and
+  // ramp up to the normal frequency during the vibrato, other times the vibrato is roughly constant frequency
+  // and only the amplitude of the vibrato ramps up when it is introduced"). PJ_SINGER_VIB_QUICKEN (0.4) of
+  // the notes with the time for it begin at PJ_SINGER_VIB_QUICKEN_FROM (0.7) of the rate and reach it over
+  // PJ_SINGER_VIB_QUICKEN_S (0.6 s); the rest keep the rate and only grow in depth.
+  static const double kQuick = knobD("PJ_SINGER_VIB_QUICKEN", 0.4);
+  *depthOut = depth;
+  *delayOut = delay;
+  *hzOut = kVibHz * (n.cued ? std::clamp(double(n.vibRate), 0.5, 1.6) : 1.0) * (scat ? 1.0 : 1.08);
+  *quickenOut = len - delay > 0.5 && (draw(salt_, 9, 0, uint32_t(index)) >> 9) % 1000 < 1000 * kQuick;
+}
+
+int JazzSinger::meet(JazzSinger& a, JazzSinger& b, uint64_t seed) {
+  static const double kOften = knobD("PJ_SINGER_MEET", 1), kQuickS = std::max(0.05, knobD("PJ_SINGER_VIB_QUICKEN_S", 0.6));
+  if (a.note_.empty() || b.note_.empty()) return 0;
+  a.partnered_ = b.partnered_ = true;
+  if (kOften <= 0) return 0;
+  // Every pair of notes held together with a vibrato each: when both are in (half grown, 0.1 s past their
+  // beginning; one that quickens when it has its rate), and how long they then waver together.
+  struct Pair { int i, j; double begin, in, end, hz; bool phraseEnd; };
+  std::vector<Pair> pairs;
+  auto in = [](const JazzSinger& s, int k, double* hz) {
+    double depth, delay;
+    bool quicken;
+    const SungNote& n = s.note_[k];
+    s.vibOf(k, n.off - n.on, &depth, &delay, hz, &quicken);
+    return depth > 0 ? n.on + delay + (quicken ? kQuickS : 0.1) : 1e18;
+  };
+  size_t j0 = 0;
+  for (size_t i = 0; i < a.note_.size(); ++i) {
+    const SungNote& x = a.note_[i];
+    while (j0 < b.note_.size() && b.note_[j0].off <= x.on) ++j0;
+    for (size_t j = j0; j < b.note_.size() && b.note_[j].on < x.off; ++j) {
+      const SungNote& y = b.note_[j];
+      double hzA, hzB;
+      const double inA = in(a, int(i), &hzA), inB = in(b, int(j), &hzB);
+      const double bothIn = std::max(inA, inB), end = std::min(x.off, y.off) - 0.06;
+      if (end - bothIn >= 0.5) pairs.push_back({int(i), int(j), std::max(x.on, y.on), bothIn, end, std::sqrt(hzA * hzB), x.phraseEnd || y.phraseEnd});
+    }
+  }
+  Rng rng(seed);
+  int made = 0, lastA = -1, lastB = -1;
+  for (size_t k = 0; k < pairs.size(); ++k) {
+    const Pair& p = pairs[k];
+    const double u = rng.unit();
+    if (p.i == lastA || p.j == lastB) continue;  // (a note meets one partner's note)
+    if (u >= kOften * (k + 1 == pairs.size() ? 1.0 : p.phraseEnd ? 0.5 : 0.25)) continue;
+    // (2 s or more of it: they find each other in the hearing, drawn so that with their wander they are within
+    // a tenth of a turn of each other most of the time, never exactly; less: drawn from the two notes' joint
+    // beginning, more firmly, so that the vibratos come in together)
+    const bool heard = p.end - p.in >= 2.0;
+    const Meet m{0, heard ? p.in : p.begin, p.end, p.hz, heard ? 0.5 : 0.75};
+    a.meets_.push_back(m);
+    a.meets_.back().note = p.i;
+    b.meets_.push_back(m);
+    b.meets_.back().note = p.j;
+    lastA = p.i, lastB = p.j;
+    ++made;
+  }
+  return made;
+}
+
 std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& vowelMs, const std::vector<double>& restMs,
                                     const std::vector<double>& sungAt, std::vector<double>* vowelAt, double* lead) const {
   Synth s{float(kFs)};
@@ -1412,8 +1498,16 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
   // the breath's pressure and the vibrato over the phrase's time. sungAt: when each note's sung
   // part begins in the sound (known from the rendering before; none: no expression yet).
   if (!sungAt.empty()) {
-    static const double kDramaDb = knobD("PJ_SINGER_DRAMA_DB", 14), kVib = knobD("PJ_SINGER_VIB", 30), kVibHz = knobD("PJ_SINGER_VIB_HZ", 5.4);
+    static const double kDramaDb = knobD("PJ_SINGER_DRAMA_DB", 14);
     std::vector<Synth::Expr> ex;
+    // (the voice's own angle at the line's last point, turns: it adds up its rate line from the sound's first
+    // sample, straight lines between the points, the first held before it; kept here for a meeting's wheel)
+    double angle = 0;
+    auto put = [&](const Synth::Expr& e) {
+      angle += ex.empty() ? e.vibHz * e.t : 0.5 * (ex.back().vibHz + e.vibHz) * (e.t - ex.back().t);
+      ex.push_back(e);
+    };
+    static const bool kMeetLog = knobD("PJ_SINGER_MEET_LOG", 0) > 0;
     // (the level's dB as pressure: the voice's amplitude goes about as pressure^1.5)
     static const double kWeightDb = knobD("PJ_SINGER_WEIGHT_DB", 3);
     static const double kPulseDb = knobD("PJ_SINGER_PULSE_DB", 1.5);
@@ -1427,33 +1521,31 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       const SungNote& n = note_[p.first + j];
       if (sungAt[j] < 0) continue;
       const double len = vowelMs[j] / 1000, t0 = sungAt[j];
-      // (without a director: the singer's own habit, a long note's vibrato coming in late)
-      double depth = kVib * (n.cued ? n.vibDepth : len > 0.45 ? 1.0 : 0.0), delay = n.cued ? n.vibDelay : 0.25;
-      // (a man scatting: when the vibrato comes in a long note, and how deep, src/jazzsinger.h)
-      if (scat && kVoices[voice_].woman < 0.5f && len > 0.45) {
-        const uint32_t r = draw(salt_, 8, 0, uint32_t(p.first + j));
-        const double u = (r >> 8) % 1000 / 1000.0;
-        if (!n.cued) depth = kVib;
-        if (u < 0.80) delay = (0.42 + 0.16 * ((r >> 20) % 100) / 100.0) * len;  // about half-way
-        else if (u < 0.95) delay = 0.03;                                       // from the beginning
-        else { delay = 0.8 * len; depth *= 0.3; }                              // a trace at the end
-        depth *= (0.75 + 0.6 * n.harm) * std::clamp(1.3 - 0.6 * n.busy / 8.0, 0.7, 1.3);
+      double depth, delay, hz;
+      bool quicken;
+      vibOf(p.first + j, len, &depth, &delay, &hz, &quicken);
+      static const double kQuickFrom = knobD("PJ_SINGER_VIB_QUICKEN_FROM", 0.7), kQuickS = std::max(0.05, knobD("PJ_SINGER_VIB_QUICKEN_S", 0.6));
+      // (a meeting with another singer on this note, JazzSinger::meet: the wheel that draws this vibrato's rate)
+      const Meet* mt = nullptr;
+      for (const Meet& m : meets_)
+        if (m.note == p.first + j) mt = &m;
+      // (A voice's vibrato is not a machine's: its rate wanders within a few pulses (the wheel's body,
+      // src/vibwheel.h), so its phase strays. The author, 2026-12-01, of two singers meeting: "perhaps they don't
+      // need to synchronize perfectly but as part of their phase-noisy vibrato"; and on hearing 8 % with a pull
+      // of 1.0 against the steady vibratos of before: "half way between after and before would be the best ... for
+      // duet singing". So for a singer with a partner 4 % (PJ_SINGER_VIB_WANDER) and half the pull (heard by the
+      // author the same day: "good vibrato sync"; these two figures are the ear's, keep them); a singer alone
+      // as before, steady (PJ_SINGER_VIB_WANDER_SOLO, 0), not heard with it. The noise is the note's own, the
+      // same at every pass of the phrase.)
+      static const double kWanderDuet = std::max(0.0, knobD("PJ_SINGER_VIB_WANDER", 0.04)), kWanderSolo = std::max(0.0, knobD("PJ_SINGER_VIB_WANDER_SOLO", 0));
+      const double kWander = partnered_ ? kWanderDuet : kWanderSolo;
+      VibWheel wheel;
+      const bool turned = mt || (kWander > 0 && depth > 0);
+      if (turned) {
+        wheel.body.rateWander = kWander;
+        wheel.body.depthWander = 0;
+        wheel.seed((uint64_t(salt_ + 1) << 32) | uint32_t(p.first + j));
       }
-      // (the classical school: a vibrato all through every note that has the time for one, from its
-      // beginning, a little quicker)
-      if (!scat && len > 0.3) {
-        if (!n.cued) depth = kVib;
-        delay = std::min(delay, 0.06);
-      }
-      if (noLevel_) depth = 0;  // (the practice hears the notes plain: no vibrato)
-      const double hz = kVibHz * (n.cued ? std::clamp(double(n.vibRate), 0.5, 1.6) : 1.0) * (scat ? 1.0 : 1.08);
-      // How a vibrato comes in (the author, 2026-11-27: "sometimes vibrato could start with a lower frequency and
-      // ramp up to the normal frequency during the vibrato, other times the vibrato is roughly constant frequency
-      // and only the amplitude of the vibrato ramps up when it is introduced"). PJ_SINGER_VIB_QUICKEN (0.4) of
-      // the notes with the time for it begin at PJ_SINGER_VIB_QUICKEN_FROM (0.7) of the rate and reach it over
-      // PJ_SINGER_VIB_QUICKEN_S (0.6 s); the rest keep the rate and only grow in depth.
-      static const double kQuick = knobD("PJ_SINGER_VIB_QUICKEN", 0.4), kQuickFrom = knobD("PJ_SINGER_VIB_QUICKEN_FROM", 0.7), kQuickS = std::max(0.05, knobD("PJ_SINGER_VIB_QUICKEN_S", 0.6));
-      const bool quicken = len - delay > 0.5 && (draw(salt_, 9, 0, uint32_t(p.first + j)) >> 9) % 1000 < 1000 * kQuick;
       const int steps = std::max(2, int(len / 0.02));
       // How a long note develops (src/jazzsinger.h): which way, from where the play is going.
       static const double kDevelop = knobD("PJ_SINGER_DEVELOP", 1), kTurn = knobD("PJ_SINGER_TURN", 1);
@@ -1473,7 +1565,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       const bool push = w >= 0.2 || ex.empty();
       // (no punch: a weighted syllable's pressure is steady and supported, a little eased by its end)
       const double w0 = push ? w : std::min(carried, 0.4), w1 = push ? w - 0.1 * std::max(0.0, w - 0.4) : std::min(w0, 0.15);
-      if (push && (ex.empty() || t0 - 0.06 > ex.back().t)) ex.push_back({std::max(0.0, t0 - 0.06), press(n.level, w0) * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), 0, float(hz)});
+      if (push && (ex.empty() || t0 - 0.06 > ex.back().t)) put({std::max(0.0, t0 - 0.06), press(n.level, w0) * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), 0, float(hz)});
       carried = w1;
       for (int q = 0; q <= steps; ++q) {
         const double x = double(q) / steps, t = t0 + x * len;
@@ -1484,8 +1576,22 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         // quickens is at its depth sooner, and slower at first)
         const double into = x * len - delay;
         const double grow = std::clamp(into / (quicken ? 0.1 : 0.2), 0.0, 1.0) * std::clamp((len - x * len) / 0.06, 0.0, 1.0);
-        const double hzNow = quicken ? hz * (kQuickFrom + (1 - kQuickFrom) * std::clamp(into / kQuickS, 0.0, 1.0)) : hz;
+        double hzNow = quicken ? hz * (kQuickFrom + (1 - kQuickFrom) * std::clamp(into / kQuickS, 0.0, 1.0)) : hz;
         if (!ex.empty() && t <= ex.back().t) continue;
+        if (turned && !ex.empty()) {
+          // (the wheel set to the voice's angle as it will be at this point, its speed wandering, and in a meeting
+          // drawn towards the shared wheel's; that speed written into the line: the angle itself is never set.
+          // The song's time here: the note's own beginning is where its sung part begins.)
+          const double step = t - ex.back().t, song = n.on + (t - t0);
+          const bool drawn = mt && song >= mt->from && song <= mt->to;
+          wheel.sync.pull = drawn ? mt->pull : 0.0;
+          wheel.sync.learn = drawn ? 0.5 : 0.0;
+          wheel.setAngle(angle + ex.back().vibHz * step);
+          wheel.steer(step, hzNow, kWander > 0 ? 1 : 0, mt ? mt->hz * (song - mt->from) : 0.0);
+          hzNow = wheel.speed();
+          if (kMeetLog && drawn && q % 5 == 0)
+            std::fprintf(stderr, "meet: singer %u note %d at %.3f s: %+.3f of a turn from the shared wheel, %.2f Hz\n", unsigned(salt_), p.first + j, song, wheel.err(), hzNow);
+        }
         // (the weight eases over the syllable's first 0.3 s, a long note no longer pressed)
         const double ease = std::min(1.0, x * len / 0.3);
         // (the long note's development: g from -1 to 1 over it)
@@ -1587,7 +1693,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         // vowels, perhaps 20 % more aah". PJ_SINGER_AH (0.2): that share of the way from the vowel's shape to "ah"'s;
         // puhuja's Expr::open goes 0.7 of the way at 1, so 0.2 is 0.29 of it, with the lips opening as they do for it.)
         static const float kAhMix = float(knobD("PJ_SINGER_AH", 0.2) / 0.7);
-        ex.push_back({t, press(level, w0 + (w1 - w0) * ease) * breath * pulse * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), float(depth * grow * (push ? 1.0 : 0.5)), float(hzNow), aim, std::min(1.0f, open + kHeadOpen + kAhMix), adduct, neutral, front, tall});
+        put({t, press(level, w0 + (w1 - w0) * ease) * breath * pulse * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), float(depth * grow * (push ? 1.0 : 0.5)), float(hzNow), aim, std::min(1.0f, open + kHeadOpen + kAhMix), adduct, neutral, front, tall});
       }
     }
     s.setExpression(std::move(ex));

@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 
+#include "joins.h"
 #include "knob.h"
 
 namespace pajupilli {
@@ -879,6 +880,7 @@ Direction direct(const DirInput& in) {
       i = j;
     }
   int breaths = 0, leapsUp = 0, hpsiHeld = 0;
+  std::vector<char> parts(n, 0);  // (a note that parts from the next: a phrase's end, a breath, a resolution, a portato)
   long sinceBreath[16];
   std::fill(sinceBreath, sinceBreath + 16, -1L);
   const double vibBase = baroque ? 0.5 : romantic ? 1.0 : 0.8;
@@ -982,15 +984,23 @@ Direction direct(const DirInput& in) {
     if (speech || leapUp >= 3 || trillAt[i] || repAt[i] || harm) c.v[kCueAccent] = float(std::clamp(acc * kAcc, -1.0, 1.0));
     c.v[kCueLength] = float(1 + (len - 1) * std::min(1.0, kAll));
     c.v[kCueLegato] = gapless && !lastOfPhrase && !breathe && !taka[i] && !repAt[i] && !repeatNext && len > 0.9 ? 1.0f : 0.0f;
+    parts[i] = chord || lastOfPhrase || breathe || sighTo[i] || repAt[i] || taka[i] || repeatNext;
     c.v[kCuePhraseEnd] = lastOfPhrase ? (p == np - 1 ? 2.0f : 1.0f) : 0.0f;
+    c.v[kCuePhraseStart] = pv < 0 || phraseOf(nt[pv].tick) != p ? 1.0f : 0.0f;
+    c.v[kCueClimax] = i == climax[p] ? 1.0f : 0.0f;
+    c.v[kCueMelody] = x.ch == melody ? 1.0f : 0.0f;
     c.v[kCueTongue] = float(tongue[i]);
     c.v[kCueMute] = muted[p] ? 1.0f : 0.0f;
     // Vibrato: none on Baroque passagework, an ornament on its long notes; light in the
     // Classical; always there in the Romantic; widest at the climax, wider when louder.
-    double vib = 0, delay = 0.2;
-    if (baroque) { vib = dur >= div && secs >= 0.5 ? vibBase : 0; delay = 0.35; }
+    // (near: a note too short for it, by how much: for the planner's want, src/midifile.cc)
+    double vib = 0, delay = 0.2, near = 0;
+    if (baroque) { vib = dur >= div && secs >= 0.5 ? vibBase : 0; delay = 0.35; near = std::min(double(dur) / div, secs / 0.5); }
     else if (romantic) { vib = secs >= 0.25 ? vibBase : 0.3; delay = 0.12; }
-    else { vib = secs >= 0.3 ? vibBase : 0; delay = 0.2; }
+    else { vib = secs >= 0.3 ? vibBase : 0; delay = 0.2; near = secs / 0.3; }
+    const double place = (i == climax[p] ? 1.3 : 1.0) * (lastOfPhrase ? 0.7 : 1.0);
+    c.v[kCueVibNear] = vib == 0 ? float(std::min(near, 0.999)) : 0.0f;
+    c.v[kCueVibWould] = float(1 + (vibBase * place - 1) * std::min(1.0, kAll * kVib));
     if (i == climax[p]) vib *= 1.3;
     if (lastOfPhrase) vib *= 0.7;
     c.v[kCueVibDepth] = float(1 + (vib - 1) * std::min(1.0, kAll * kVib));
@@ -1020,6 +1030,69 @@ Direction direct(const DirInput& in) {
       swells[x.ch].push_back({x.tick, x.tick + long(peak * dur), x.tickOff, depth});
     }
   }
+
+  // The flutes' joins: slurred, semi-slurred or tongued (src/joins.h; PJ_JOINS, 1; 0: the players' own).
+  // Planned where the file's joins say nothing: a quantized file's, or a played part whose notes are
+  // nearly all joined alike; a played part that joins some and parts others has said it itself.
+  int joinN[4] = {}, joinParts = 0;
+  static const double kJoins = knob("PJ_JOINS", 1);
+  for (int ch = 0; kJoins > 0 && ch < 16; ++ch) {
+    if (!in.flute[ch]) continue;
+    std::vector<int> ln;
+    for (int i = 0; i < n; ++i)
+      if (nt[i].ch == ch && (ln.empty() || nt[ln.back()].tick != nt[i].tick)) ln.push_back(i);
+    auto sec = [&](long ticks, int i) { return double(ticks) / div * lenAt(in.tempo, double(nt[i].tick) / div); };
+    auto over = [&](int a, int b) { return sec(nt[a].tickOff - nt[b].tick, b); };  // (> 0: overlapped, < 0: a gap; s)
+    int pairs = 0, overlapped = 0, touching = 0;
+    for (size_t k = 1; k < ln.size(); ++k) {
+      const double o = over(ln[k - 1], ln[k]);
+      if (o < -0.25) continue;  // (a rest)
+      ++pairs;
+      overlapped += o > 0.003;
+      touching += o >= -0.03;
+    }
+    if (pairs < 4 || (!d.gridded && overlapped > 0.1 * pairs && overlapped < 0.9 * pairs && touching < 0.97 * pairs)) continue;
+    const JoinStyle js = d.jazz ? JoinStyle::kJazz : d.amped || (!in.drums.empty() && !baroque) ? JoinStyle::kPlain
+                         : baroque ? JoinStyle::kBaroque : romantic ? JoinStyle::kRomantic : JoinStyle::kClassical;
+    const long beatLen = compound ? 3 * div / 2 : div;
+    std::vector<JoinNote> line(ln.size());
+    for (size_t k = 0; k < ln.size(); ++k) {
+      const int i = ln[k];
+      const DirNote& x = nt[i];
+      JoinNote& j = line[k];
+      const long at = x.tick + div / 32;  // (a played note a little before its beat is on it)
+      j.weight = weight(x.tick % beatLen < div / 16 ? x.tick - x.tick % beatLen : x.tick);
+      j.bar = at % bar < div / 8;
+      j.beat = at % beatLen < div / 8;
+      j.offbeat = x.tick % div >= 45 * div / 100 && x.tick % div <= 72 * div / 100;
+      j.trill = trillAt[i] > 0;
+      j.repeat = repAt[i] > 0;
+      j.sigh = sighTo[i] > 0;
+      j.vel = x.vel;
+      j.ioi = sec(k + 1 < ln.size() ? nt[ln[k + 1]].tick - x.tick : x.tickOff - x.tick, i);
+      if (k == 0) continue;
+      const int q = ln[k - 1];
+      const double o = over(q, i);
+      j.first = d.cues[i].v[kCuePhraseStart] > 0.5f;
+      j.step = x.key - nt[q].key;
+      j.velBefore = nt[q].vel;
+      j.before = sec(x.tick - nt[q].tick, i);
+      j.joined = o >= -0.03 && o <= 0.5 * j.before && !(parts[q] && !(d.cues[q].v[kCuePhraseEnd] > 0.5f && o > 0.003)) && nextIn[q] == i;
+    }
+    const std::vector<char> jn = planJoins(line, js);
+    ++joinParts;
+    for (size_t k = 1; k < ln.size(); ++k) {
+      d.cues[ln[k]].v[kCueJoin] = float(jn[k]);
+      ++joinN[int(jn[k])];
+      if (jn[k] == kJoinSlur || jn[k] == kJoinSemi) {  // (the note before it sounds to its end)
+        d.cues[ln[k - 1]].v[kCueLength] = std::max(d.cues[ln[k - 1]].v[kCueLength], 1.0f);
+        d.cues[ln[k - 1]].v[kCueLegato] = 1;
+      }
+    }
+  }
+  if (joinParts)
+    std::fprintf(stderr, "  the flutes' joins (%d parts): %d slurred, %d semi-slurred, %d tongued, %d their own\n", joinParts, joinN[kJoinSlur],
+                 joinN[kJoinSemi], joinN[kJoinTongue], joinN[kJoinOwn]);
 
   // --- A wind line's own shape (PJ_WIND_ARC, 1; Baroque x0.5, Classical x0.8, Romantic x1): each
   // phrase rises to the line's highest note in it and falls after (the melody's own charge), and
@@ -1267,49 +1340,54 @@ Direction direct(const DirInput& in) {
 
   // --- What it decided.
   static const char* const kStyle[] = {"unknown", "Baroque", "Classical", "Romantic"};
-  char buf[800];
-  int nb = std::snprintf(buf, sizeof buf, "director: %s%s, %s; %.0f bars of %g quarters; %d phrases%s; melody on channel %d%s\n",
+  // (A string of any length: a long piece with every line below to say needs more than 800 bytes.)
+  std::string sum = strf("director: %s%s, %s; %.0f bars of %g quarters; %d phrases%s; melody on channel %d%s\n",
                          kStyle[d.style], gStyle >= 0 ? " (-style)" : "", baroque ? "terraced dynamics" : "hairpins to each phrase's climax", bars, barBeats, np,
                          echoes ? (", " + std::to_string(echoes) + " echoes").c_str() : "", melody + 1,
                          bass >= 0 ? (", bass on " + std::to_string(bass + 1)).c_str() : "");
   if (rolled || hpsiHeld)
-    nb += std::snprintf(buf + nb, sizeof buf - nb, "  harpsichord: %d chords rolled (%d broadly, as pillars), %d broken-chord tones held on\n",
+    sum += strf("  harpsichord: %d chords rolled (%d broadly, as pillars), %d broken-chord tones held on\n",
                         rolled, broad, hpsiHeld);
   if (quickened || unequal)
-    nb += std::snprintf(buf + nb, sizeof buf - nb, "  %d trills played alive (slower to quicker), %d eighth pairs unequal (notes inegales)\n",
+    sum += strf("  %d trills played alive (slower to quicker), %d eighth pairs unequal (notes inegales)\n",
                         quickened, unequal);
   if (trillKinds[1] + trillKinds[2] + trillKinds[3] + trillKinds[4] > 0)
-    nb += std::snprintf(buf + nb, sizeof buf - nb, "  long trills: %d growing into the next note, %d with a late emphasis, %d dying away, "
+    sum += strf("  long trills: %d growing into the next note, %d with a late emphasis, %d dying away, "
                         "%d with an emphasis half-way (%d short ones steady)\n",
                         trillKinds[1], trillKinds[2], trillKinds[3], trillKinds[4], trillKinds[0]);
   if (compound || dance != kNoDance || dissonant)
-    nb += std::snprintf(buf + nb, sizeof buf - nb, "  %s%s%s%s; %d dissonances leaned on, %d resolutions eased\n",
+    sum += strf("  %s%s%s%s; %d dissonances leaned on, %d resolutions eased\n",
                         compound ? "compound metre" : "simple metre", dance != kNoDance ? ", a " : "", kDanceName[dance],
                         dance != kNoDance ? "'s weights" : "", dissonant, resolved);
   if (top >= 0 && climax[top] >= 0)
-    nb += std::snprintf(buf + nb, sizeof buf - nb, "  climax bar %ld; ", nt[climax[top]].tick / bar + 1);
+    sum += strf("  climax bar %ld; ", nt[climax[top]].tick / bar + 1);
   else
-    nb += std::snprintf(buf + nb, sizeof buf - nb, "  ");
-  for (auto& [tk, hold] : d.fermatas)
-    if (nb < int(sizeof buf) - 80) nb += std::snprintf(buf + nb, sizeof buf - nb, "fermata bar %ld (x%.2f); ", tk / bar + 1, hold);
-  nb += std::snprintf(buf + nb, sizeof buf - nb, "final rit. over %g quarters (-%.0f %%), the last chord held\n", ritLen,
+    sum += strf("  ");
+  {
+    const size_t kNamed = 12;  // the first ones by their bars, the rest counted
+    size_t i = 0;
+    for (auto& [tk, hold] : d.fermatas)
+      if (i++ < kNamed) sum += strf("fermata bar %ld (x%.2f); ", tk / bar + 1, hold);
+    if (i > kNamed) sum += strf("%zu more fermatas; ", i - kNamed);
+  }
+  sum += strf("final rit. over %g quarters (-%.0f %%), the last chord held\n", ritLen,
                       100 * ritDepth / (1 + ritDepth));
-  if (mutedN) nb += std::snprintf(buf + nb, sizeof buf - nb, "  mutes on in %d of the %d phrases\n", mutedN, np);
+  if (mutedN) sum += strf("  mutes on in %d of the %d phrases\n", mutedN, np);
   {
     int lines = 0, notes = 0, sighs = 0;
     for (int ch = 0; ch < 16; ++ch) { lines += !spoken[ch].empty(); notes += int(spoken[ch].size()); }
     for (char c : sighFrom) sighs += c;
     if (notes)
-      nb += std::snprintf(buf + nb, sizeof buf - nb, "  winds speak: %d notes of %d lines, good and bad notes, %d sighs, %d breaths\n",
+      sum += strf("  winds speak: %d notes of %d lines, good and bad notes, %d sighs, %d breaths\n",
                           notes, lines, sighs, breaths);
     if (takaTrills + leapsUp + repeats + tongueRuns > 0)
-      nb += std::snprintf(buf + nb, sizeof buf - nb, "  flutes: %d leaps up eased into, %d trills tongued ta-ka, %d fast runs double- or triple-tongued, %d accompanying repeated-note starts shaped\n", leapsUp, takaTrills, tongueRuns, repeats);
+      sum += strf("  flutes: %d leaps up eased into, %d trills tongued ta-ka, %d fast runs double- or triple-tongued, %d accompanying repeated-note starts shaped\n", leapsUp, takaTrills, tongueRuns, repeats);
   }
-  if (repeated) nb += std::snprintf(buf + nb, sizeof buf - nb, "  %d repeats (a bar or more said again at once): keyed long / mid / short in turn\n", repeated);
-  std::snprintf(buf + nb, sizeof buf - nb, "  vibrato: %s; articulation: %s  (%s)",
+  if (repeated) sum += strf("  %d repeats (a bar or more said again at once): keyed long / mid / short in turn\n", repeated);
+  sum += strf("  vibrato: %s; articulation: %s  (%s)",
                 baroque ? "an ornament, long notes only" : romantic ? "always, widest at the climaxes" : "light, on the longer notes",
                 baroque ? "detached, leaps and before strong beats more" : "legato, a breath at each phrase end", why);
-  d.summary = buf;
+  d.summary = sum;
   return d;
 }
 
@@ -1340,6 +1418,46 @@ BassVoices bassVoices(std::vector<BassNote> notes) {
   std::snprintf(buf, sizeof buf, "%s (chords %.1f %%, held together %.1f %%)", v.mono ? "one line, monophonic" : "polyphonic", 100 * v.chords, 100 * v.held);
   v.why = buf;
   return v;
+}
+
+BassLine bassLine(std::vector<BassNote> notes) {
+  BassLine l;
+  std::sort(notes.begin(), notes.end(), [](const BassNote& a, const BassNote& b) { return a.on != b.on ? a.on < b.on : a.key < b.key; });
+  std::vector<std::pair<double, int>> line;  // (of what is struck together the lowest)
+  size_t low = 0;
+  for (const BassNote& n : notes) {
+    low += n.key < 28;
+    if (!line.empty() && n.on - line.back().first < 0.03) line.back().second = std::min(line.back().second, n.key);
+    else line.push_back({n.on, n.key});
+  }
+  if (line.size() >= 24) {
+    constexpr size_t kWin = 8;
+    double time = 0, names = 0;
+    size_t moved = 0;
+    for (size_t i = 1; i < line.size(); ++i) {
+      moved += (line[i].second - line[i - 1].second) % 12 != 0;
+      time += std::min(2.0, line[i].first - line[i - 1].first);  // (a rest is not a slow line)
+    }
+    for (size_t i = 0; i + kWin <= line.size(); ++i) {
+      bool in[12] = {};
+      for (size_t j = i; j < i + kWin; ++j) in[line[j].second % 12] = true;
+      names += std::count(in, in + 12, true);
+    }
+    l.moving = double(moved) / (line.size() - 1);
+    l.names = names / (line.size() - kWin + 1);
+    l.changes = moved / std::max(time, 1e-3);
+    l.low = double(low) / notes.size();
+  }
+  static const double kScore = knob("PJ_BASS_CLEAN_AT", 3.5), kRate = knob("PJ_BASS_CLEAN_RATE", 1.2), force = knob("PJ_BASS_CLEAN", -1);
+  // (The clean ones end at key 28: below it they would jump up an octave inside a phrase.)
+  const bool busy = l.moving * l.names >= kScore && l.changes >= kRate, deep = l.low > 0.02;
+  l.clean = force >= 0 ? force > 0 : gMode >= 0 && busy && !deep;
+  char buf[200];
+  std::snprintf(buf, sizeof buf, "%s (%.0f %% of the notes move, %.1f names in 8 notes, %.1f changes a second%s)",
+                l.clean ? "a busy line, the clean voice" : busy && deep ? "a busy line, but too low for the clean voice" : "the full voice",
+                100 * l.moving, l.names, l.changes, deep ? ", low notes" : "");
+  l.why = buf;
+  return l;
 }
 
 }  // namespace pajupilli

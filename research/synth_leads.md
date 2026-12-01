@@ -373,7 +373,7 @@ circuit; lead-saw's path is unchanged (its render is bit-identical).
 | lead-voice | 86 | a narrow pulse and the ramp into four formant band-passes, "oo" (soft key) to "ah" (hard); breath; a two-tap bucket-brigade chorus after the amplifier |
 | lead-fifths | 87 | a second core pre-set 3 c under 3:2, held there by soft sync (at the first core's reset it fires if within 4 % of its top); a sine wavefolder |
 | lead-bass+lead | 88 | (since 2026-11-29, `bass_lead.md` 6) two staircase oscillators on two shared clocks: saw and pulse at 8', saw and triangle (its 62 steps wandering in length; still in `lead-bass+lead-nolfo`) at 16', clean. Before: flip-flops on the resets, the ramp ring-modulated by the ÷2 square |
-| synth-bass-1/2 | 39/40 | the ramp and its ÷2, a fast resonant filter pluck / a narrow pulse ring-modulated by its octave, the sine, a little overdrive |
+| synth-bass-1/2 | 39/40 | since 2026-11-30 on clock oscillators (`synth_bass.md` 7): one counter's saw and folded triangle begun with the key, a short filter pluck / a pulse with moving edges and the triangle, a resonant filter (was: the ramp and its ÷2 / a narrow pulse ring-modulated by its octave, the sine, a little overdrive) |
 | synth-strings-1/2 | 51/52 | two cores 12 / 20 c apart (and a swept pulse), a slow bow, long release, the chorus |
 | synth-voice | 55 | the formant bank, breath, slow onset, the chorus |
 | synth-brass-1/2 | 63/64 | two cores 6 c apart / ramp and wide pulse; the filter opening slower than the amplifier (60 / 110 ms), overshooting |

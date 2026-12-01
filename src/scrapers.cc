@@ -40,10 +40,10 @@ double notch(double x, double* slope, int* idx = nullptr) {
   return kDepth * (1 - (u - kClimb) / (1 - kClimb));
 }
 
-// The charrasca (research/scrapers_friction.md 6): a steel tube, notches 2.6 mm apart and 0.45 mm deep, a
-// fork of three stiff wires (0.5 g each), their tips 5 .. 7 mm apart along the stroke.
-constexpr double kChS = 0.0026, kChDepth = 0.00045, kChClimb = 0.6;
-constexpr double kWireM = 0.0005, kWireK = 350, kWireDamp = 350, kWireContactK = 1.2e7, kWireLoss = 0.5;
+// The charrasca (research/scrapers_friction.md 6): a steel tube, notches 1.5 mm apart and 0.3 mm deep, a
+// fork of three stiff wires (0.3 g each).
+constexpr double kChS = 0.0015, kChDepth = 0.0003, kChClimb = 0.6;
+constexpr double kWireM = 0.0003, kWireK = 350, kWireDamp = 450, kWireContactK = 1.2e7, kWireLoss = 0.5;
 double chNotch(double x, double* slope) {
   double u = x / kChS;
   u -= std::floor(u);
@@ -51,6 +51,22 @@ double chNotch(double x, double* slope) {
   *slope = -kChDepth / ((1 - kChClimb) * kChS);
   return kChDepth * (1 - (u - kChClimb) / (1 - kChClimb));
 }
+
+// The charrasca's four strokes, as the owner's recordings play them: the way (m) and time (s), the speed's
+// fall (1 - u)^fall, the press's swells (how many over the stroke, how deep), how late the second and the third
+// wire land (s), the landing's and the press's share, the direction (up 1, down -1).
+struct ChStroke {
+  double len, dur, fall, swells, deep, late1, late2, land, press, dir;
+};
+constexpr ChStroke kChStroke[4] = {
+    {0.026, 0.040, 1.2, 0.5, 0.6, 0.0001, 0.0003, 18, 0.5, -1},  // 0 down, short
+    {0.300, 0.212, 0.0, 2.2, 0.3, 0.0003, 0.0008, 22, 1.9, 1},  // 1 the long one, two beats of the others
+    {0.054, 0.098, 0.45, 1.05, 0.85, 0.0001, 0.0002, 24, 0.6, 1},  // 2 up, longer
+    {0.038, 0.064, 1.2, 0.5, 0.5, 0.002, 0.011, 20, 0.6, -1},  // 3 down, winding down
+};
+
+// Its modes (Hz, the 60 dB decay in s, the gain), measured.
+#include "charrasca_modes.inc"
 
 // The cuica's head (2): goat skin 0.3 mm (0.39 kg/m^2), 4470 N/m (Statsenko
 // et al.'s model), 18 cm across, the stick (4 g) at its centre. Its (0,n)
@@ -61,6 +77,11 @@ constexpr double kJ1at[6] = {0.5191, -0.3403, 0.2715, -0.2325, 0.2065, -0.1877};
 constexpr double kHeadT60[6] = {0.45, 0.2, 0.14, 0.1, 0.08, 0.06};
 constexpr double kMuS = 0.6, kMuD = 0.3, kMuV = 0.05;  // a damp cloth on bamboo
 }  // namespace
+
+double& charrascaTune() {
+  static double st = 0;
+  return st;
+}
 
 bool scraper(const Instrument& inst) {
   return std::strcmp(inst.name, "guiro") == 0 || std::strcmp(inst.name, "charrasca") == 0 || std::strcmp(inst.name, "cuica") == 0 ||
@@ -91,15 +112,15 @@ ScraperModel::ScraperModel(const Instrument& inst) : Tube(inst), dt_(1 / inst.fs
     gBody_.back().set(fs, b[0], b[1], b[2]);
   }
   gClick_.set(fs, 6000, 2, 1);
-  // The charrasca's tube: the air's first open resonance, the sheet's shell modes (steel, held in a hand).
-  const double tube[9][3] = {{560, 14, 0.05}, {1270, 30, 0.12}, {1930, 38, 0.3}, {2740, 42, 0.6}, {3610, 46, 1.0}, {4830, 48, 1.2}, {6260, 50, 1.2}, {8150, 50, 1.0}, {10700, 45, 0.7}};
+  // The charrasca's sheet: the modes of the owner's recordings (steel, held in a hand).
   const double qx = knob("PJ_CHARRASCA_Q", 1.0);
-  for (const auto& b : tube) {
+  const double size = std::pow(2.0, charrascaTune() / 12);  // (a smaller or larger tube of the same build: the same Q)
+  for (const auto& b : kChModes) {
     mBody_.emplace_back();
-    mBody_.back().set(fs, b[0], b[1] * qx, b[2]);
+    mBody_.back().set(fs, std::min(b[0] * size, 0.46 * fs), qx * kPi * b[0] * b[1] / 6.91, b[2]);
   }
   for (int i = 0; i < kTines; ++i) {
-    tOff_[i] = 0.0061 * i + 0.0009 * (ur() - 0.5);
+    tOff_[i] = 0.0061 * i + 0.0006 * (ur() - 0.5);
     tPress_[i] = 0.85 + 0.3 * ur();
   }
   // Each notch's ring: from ~0.9 kHz at the wide bottom to ~2.4 kHz at the
@@ -208,15 +229,28 @@ void ScraperModel::scrape(double len, double dur, double press, bool connected) 
     gvy_ = -v;
   }
   gOn_ = true;
-  if (kind_ == Kind::kCharrasca) {  // (the fork set down, each wire from just over the notches)
-    gHand_ = kChDepth - press / kWireK;
-    double sl2;
-    for (int i = 0; i < kTines; ++i)
-      if (!stay) {
-        ty_[i] = chNotch(gx_ + tOff_[i], &sl2) + (connected ? 1e-4 : 6e-4 + 2e-4 * i);
-        tv_[i] = connected ? 0 : -(0.1 + 0.2 * std::sqrt(press));
-      }
+  asleep_ = false;
+  quiet_ = 0;
+}
+
+// The charrasca: the fork set down on the notches already moving, its wires one after another, and drawn along.
+void ScraperModel::rake(int stroke, double press, double speed, double force) {
+  const ChStroke& k = kChStroke[stroke];
+  chKind_ = stroke;
+  gDir_ = k.dir;
+  gDur_ = k.dur / speed;
+  gLen_ = k.len * (0.6 + 0.4 * force);
+  gPress_ = press * k.press;
+  gt_ = 0;
+  gOn_ = true;
+  gConnected_ = false;
+  const double late[kTines] = {0, k.late1, k.late2};
+  for (int i = 0; i < kTines; ++i) {
+    const double w = late[i] * (0.7 + 0.6 * ur());
+    tLate_[i] = w;
+    tLand_[i] = k.land * force * (0.12 + 0.3 * std::sqrt(press)) * (0.8 + 0.4 * ur());
   }
+  gx_ = 0.2 + kChS * ur();
   asleep_ = false;
   quiet_ = 0;
 }
@@ -324,24 +358,33 @@ float ScraperModel::charrasca() {
   bool any = gOn_;
   for (int i = 0; i < kTines; ++i) any |= tTouch_[i] || std::fabs(tv_[i]) > 1e-4;
   if (any) {
+    const ChStroke& k = kChStroke[chKind_];
     double v = 0;
     if (gOn_) {
-      v = gDir_ * kPi * gLen_ / (2 * gDur_) * std::sin(kPi * std::min(gt_ / gDur_, 1.0));
+      const double u = std::min(gt_ / gDur_, 1.0);
+      v = gDir_ * gLen_ / gDur_ * (k.fall + 1) * std::pow(1 - u, k.fall);
+      gHand_ = kChDepth - gPress_ / kWireK * (1 + k.deep * std::cos(2 * kPi * k.swells * u)) * (1 - 0.6 * u * u * u * u);
       gt_ += dt_;
-      if (gt_ >= gDur_) {
-        gOn_ = false;
-        if (!gConnected_) gHand_ = 0.01;
-      }
+      if (gt_ >= gDur_) gOn_ = false;
     }
+    if (!gOn_) gHand_ = 0.01;
     constexpr int kSub = 8;
     const double h = dt_ / kSub;
+    for (int i = 0; i < kTines; ++i)
+      if (gOn_ && tLate_[i] >= 0) {
+        // (still in the air: it comes down when its time is, faster than it would fall)
+        tLate_[i] -= dt_;
+        double sl;
+        if (tLate_[i] < 0) { ty_[i] = chNotch(gx_ + tOff_[i], &sl) + 5e-5; tv_[i] = -tLand_[i]; tTouch_[i] = false; }
+      }
     for (int s = 0; s < kSub; ++s) {
-      gx_ = std::clamp(gx_ + v * h, 0.0, kGuiroL);
+      gx_ += v * h;
       for (int i = 0; i < kTines; ++i) {
+        if (gOn_ && tLate_[i] >= 0) continue;
         double slope;
         const double pen = chNotch(gx_ + tOff_[i], &slope) - ty_[i];
         double Fc = 0;
-        if (pen > 0) Fc = std::max(0.0, kWireContactK * std::pow(pen, 1.5) * (1 + kWireLoss * (slope * v - tv_[i])));
+        if (pen > 0) Fc = std::max(0.0, kWireContactK * pen * std::sqrt(pen) * (1 + kWireLoss * (slope * v - tv_[i])));
         if (Fc > 0 && !tTouch_[i]) ++impacts_;
         tTouch_[i] = Fc > 0;
         tv_[i] += ((-kWireK * tPress_[i] * (ty_[i] - gHand_) + Fc) / kWireM - kWireDamp * tv_[i]) * h;
@@ -354,14 +397,13 @@ float ScraperModel::charrasca() {
       for (int i = 0; i < kTines; ++i)
         if (ty_[i] > kChDepth + 2e-3) { tTouch_[i] = false; tv_[i] = 0; }
   }
-  static const float kOut = float(knob("PJ_CHARRASCA_OUT", 0.0017)), kSheet = float(knob("PJ_CHARRASCA_SHEET", 4.0));
-  const float f = float(F);
+  // (the sheet radiates as its acceleration: driven by the force's change)
+  static const float kOut = float(knob("PJ_CHARRASCA_OUT", 0.0021)), kSheet = float(knob("PJ_CHARRASCA_SHEET", 4.0));
+  const float f = float(F), df = kSheet * (f - mLast_);
   float y = 0;
-  // (the sheet radiates as its acceleration: driven by the force's change, the tube's air by the force)
-  const float df = kSheet * (f - mLast_);
-  for (size_t i = 0; i < mBody_.size(); ++i) y += mBody_[i].step(i == 0 ? f : df);
-  y += 0.05f * gClick_.step(df);
-  mLast_ = float(F);
+  for (Ring& r : mBody_) y += r.step(df);
+  y += kChClick * gClick_.step(df);
+  mLast_ = f;
   return kOut * y;
 }
 
@@ -525,10 +567,9 @@ void ScraperPlayer::noteOn(int midi, int velocity) {
       break;
     }
     case ScraperModel::Kind::kCharrasca: {
-      // As the güiro's, over a shorter way: a wire fork is light. 74 long, 73 short.
-      const bool lng = midi == 74 || (midi != 73 && midi % 2 == 0);
-      const double len = (lng ? 0.12 : 0.045) * j, dur = (lng ? 0.2 : 0.075) * (1.7 - 1.1 * v) * j;
-      m_.scrape(len, dur, (0.01 + 1.6 * fastPow(v, 2.0)) * j, velocity <= 45);
+      // 73 down, 74 up, 75 down winding down, 76 the long one (of two strokes' time).
+      static const int kOf[4] = {0, 2, 3, 1};
+      m_.rake(kOf[std::clamp(midi - 73, 0, 3)], (0.1 + 1.5 * fastPow(v, 1.7)) * j, 0.92 + 0.1 * v + 0.08 * (ur() - 0.5), (0.25 + 0.95 * v) * j);
       break;
     }
     case ScraperModel::Kind::kCuica: {

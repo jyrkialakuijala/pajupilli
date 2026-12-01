@@ -91,7 +91,7 @@ double BassSpeaker::run(double u) {
   }
   const double e = vt / s_.series;
   // The trapezoid, the motor and suspension frozen where the cone is.
-  double A[kN][kN], M[5][5], y[5];
+  double A[kN][kN], M[5][5], y[5] = {};
   matrix(st_[1], A);
   const int n = n_;
   for (int r = 0; r < n; ++r) {

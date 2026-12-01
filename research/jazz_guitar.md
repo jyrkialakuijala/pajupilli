@@ -1134,3 +1134,61 @@ instead: velocity +16 where it is the soloist, no change of level (`PJ_JAZZ_SOLO
 +0.5); against the rest -6.3 dB without, -4.2 with, -0.2 with the old 6 dB. Heard unsmoothed note by note. By ear: the heuristic does not
 work with the jazz guitar: both taken out; only the distortion guitar keeps its own (`PJ_RIFF_NEAR`).
 
+### 13.12 The other guitars (2026-11-30)
+
+Asked for: some of this for the other guitars (`src/guitarinst.cc`, `GuitarPlayer`). What was found and what was taken over:
+- The up stroke (13.1's first fault, still in all of them): repeated notes 0.2 s apart, up against down, 8 pitches at v60 and v100: clean
+  -6.7 dB, steel -5.8, muted -7.8, overdriven -2.1, distortion -1.5. Now (`PJ_GUITAR_UP` 1; 0: before) the down stroke's line the other way,
+  its depth kept, off a rounder, wider edge: clean +0.5 (1.5-5 kHz -2.2), steel +0.9 (-1.5), muted -0.6 (-2.7), overdriven -0.8
+  (-1.4), distortion -1.9 (no change: its amp). A palm-muted chug's up stroke is as it was; strums are as they were; nylon is plucked by fingers.
+- The pick stops a string still sounding as it touches it (`PJ_GUITAR_PICKHOLD`; not muted, not distortion): without it the new up stroke
+  added to or cancelled the last note by luck. Level from note to note over a line (108 notes of three velocities, no joins):
+  scatter clean 4.1 -> 1.9 dB, steel 2.4 -> 1.6, overdriven 2.8 -> 1.8, muted 4.9 -> 2.5.
+- The steel guitar's mistakes (by ear: "strange mistakes, a bit like a real beginner guitarist"): a string let go, its whole length again
+  under fingers, lost them at the next key 5 ms later (noteOn() frees the strings the hand lay on), so its open note sounded under the
+  next one, a pull-off nobody meant (open G3 level with A3). Now it keeps its fingers. Beside a planned line the unplayed strings at 12 /s
+  (`PJ_STEEL_LINEIDLE`, 0: 3 /s as before). The strongest foreign partial, the worst ten notes: -7 to -19 dB against the note (25 /s: no more).
+  A held note the part leans on is picked, not joined to (`JazzManner::heldPicked`). Its hammers 0.21, pulls 0.255: slurs start 1.4 dB
+  under picked notes (a slur is a little weaker by nature; before 2.1).
+- The unplayed strings under the hands beside a single line (`PJ_EGTR_IDLE` 40 /s, clean and muted): E3 let go on the clean guitar, the open low
+  E's octave sounded on 4 dB under it for half a second; now -31 dB at 20 ms, -59 at 100.
+- Letting go (13.7; `PJ_GUITAR_LETGO`): all but the riff fingers and a strummed steel. A driven guitar's hands press 2.2 times as
+  firmly and keep their 60 /s (20 ms: overdriven -11 -> -32 dB, distortion -4 -> -35).
+- The joins (13.2, 13.7, 13.9; `PJ_GUITAR_JOINS`, `lineManner()` in `src/jazzplan.cc`): slurs, one-finger half steps, slides, scoops,
+  chromatic runs, the pick's way in quick runs. How much by the guitar: driven as a jazz player, clean and steel 0.7, nylon 0.45 and
+  slurs only (its string is gone too soon: slides 7-16 dB down), muted none; on driven guitars nothing under E3 (the chugs). Only real lines: not where a note sounds on
+  over the next. The time, dynamics, ornaments stay the part's. Second note against first, slurred: clean +0.1 .. +0.4, steel 0 .. +1.9,
+  driven +0.1 .. +1.4; a half step slid: clean -3, steel -1.
+All four knobs 0: bit for bit as before (seven guitars, a live sequence); the jazz guitar unchanged. By ear: waiting.
+
+### 13.13 The right hand: strumming, the fingers, the pick (2026-11-30)
+
+`src/handplan.h`; the user: the guitarist should know whether they strum, finger-pick or play with a pick, the sound changing subtly
+with it; each finger its own; a strumming pattern by tradition and musical intent.
+
+- What the parts are (2,500 files): steel 19 % chordal, 12 % finger-like, 15 % lines; nylon 12 / 13 / 33; clean 5 / 11 / 45. Long held
+  chords about 1 %: nothing is added for them; the pattern is formed from the file's own strokes.
+- The tool by bars (Viterbi, a change 6, 2 after a second's rest): a pinch and a bass sounding on under later notes cost the pick, strums
+  and quick lines the bare hand. Clean: arpeggios stay the pick's, pinches call for fingers.
+- The fingers: thumb 1.4x the pad, 10 % further from the bridge, its force by what it does (a bass player there -1 dB, alone +0.5, an
+  alternating bass 1 and 3 +0.6, 2 and 4 -0.4); middle +0.25 dB; ring -0.9 dB, 8 % nearer, 1-2 ms late, less even; little -1.9 dB, for a fifth
+  string. The melody finger +0.8 dB. Which finger: home strings (thumb 6-4, i 3, m 2, a 1), not the same one again at once, a line i-m in turn.
+- Bare on steel and clean: as loud as the pick string by string, 5-9 dB less above 2 kHz (first attempt, the nylon finger as it was: 24-36 dB).
+- Ups in a strum were 7-9 dB under downs on steel and clean: thrown as a single up stroke now (`PJ_GUITAR_UPSTRUM`; 0: before),
+  3-4 dB under with the pattern's own light ups. Nylon +4.5 dB (`PJ_GUITAR_UPNYLON`).
+- Not built: rasgueado, hybrid picking, a chop by the palm, changing the pattern by the form, which string lies on the beat.
+
+### 13.14 Bluegrass keeps the plain picking; the string band's room; the banjo's phrases (2026-12-01)
+
+The owner, of Wabash: "for the bluegrass style, the more usual picking that we had before can be more authentic
+(wabash-before seems better than wabash-after, even when wabash-after has more flexible guitarist)"; "should be played
+in a smaller hall or studio"; of the banjo's phrasing, "the last note of the phrase could be delayed more by 5-10 ms,
+and the first 10 ms earlier". A string band is read from the programs (MANUAL.md); without drums it is bluegrass, and
+the hand plan and the fingers are off there, bit for bit as before 13.13. Of 5,588 files 20 are read as string bands,
+5 of them without drums (Wabash and four copies of one other song; the survey's count, pop and jazz verdicts come
+first). The banjo's phrases are in `src/midifile.cc`: 17 in Wabash.
+
+The director's share (2026-12-01, the owner: "director can ask for normal picking up for traditional feel, or a ratio of
+this kind of playing to normal playing"): `src/freeplan.h`, `PJ_DIRECTOR_FREE`; at 0.5 Wabash is free in 17 of 35 fours of
+bars: 18 slurs of 39, 2 glided runs of 7, 7 banjo phrases of 17. The default in bluegrass: the owner, of none, half and all,
+"seems the best for me" of the half (`wabash-free-half-listen.wav`).

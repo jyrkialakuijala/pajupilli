@@ -22,7 +22,7 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"DUR_CS_P_Y", 1.00090206f},
     {"DUR_CS_P_ZH", 0.999742268f},
     {"LINE_AG_FRIC", 0.314004579f},
-    {"LINE_CAV_0_FL", -0.06297732f},
+    {"LINE_CAV_0_FL", -0.0598284553f},
     {"LINE_CAV_10_FA", 0.466760491f},
     {"LINE_CAV_10_FL", 0.657520718f},
     {"LINE_CAV_11_FA", -0.166973007f},
@@ -35,7 +35,7 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_13_FL", -0.0392321437f},
     {"LINE_CAV_13_HA", -0.20134969f},
     {"LINE_CAV_14_FA", -0.203772389f},
-    {"LINE_CAV_14_FL", -0.0179536074f},
+    {"LINE_CAV_14_FL", -0.0188512886f},
     {"LINE_CAV_14_HL", 0.872392214f},
     {"LINE_CAV_16_FA", -0.1660575f},
     {"LINE_CAV_16_FL", -0.8396854f},
@@ -119,14 +119,14 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_13_HL", 0.499041781f},  // run14
     {"LINE_CAV_12_HL", -0.296380587f},  // run8
     {"LINE_CAV_14_HA", -0.0261667f},  // run8
-    {"LINE_CAV_1_HL", 0.35288771f},  // run8
+    {"LINE_CAV_1_HL", 0.370532106f},  // run8
     {"LINE_CAV_8_FL", -0.19120417f},  // run8
     {"LIQ_J_LIPA", 1.01614371f},  // run8
     {"LIQ_W_MIX", 0.49846286f},  // run8
     {"LINE_CAV_0_HA", 0.432249426f},  // run7
     {"LINE_CAV_10_HA", 0.6265658f},  // run7
     {"LINE_CAV_10_HL", 0.0936515866f},  // run7
-    {"LINE_CAV_11_HL", 0.0329763436f},  // run7
+    {"LINE_CAV_11_HL", 0.031327527f},  // run7
     {"LINE_CAV_1_FA", -0.28113738f},  // run7
     {"LINE_CAV_2_HA", -0.749368f},  // run7
     {"LINE_CAV_4_FL", -0.77026794f},  // run7

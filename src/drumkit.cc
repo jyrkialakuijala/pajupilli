@@ -25,6 +25,11 @@ bool brushKitWanted() {
   return k && std::strcmp(k, "brush") == 0;
 }
 
+bool& caxixiPlays() {
+  static bool on = false;
+  return on;
+}
+
 bool& charrascaPlays() {
   static bool on = false;
   return on;
@@ -38,6 +43,7 @@ static bool darbukaPlays() {
 }
 
 Drum drumFor(int k, Kit kit, bool gs) {
+  if (caxixiPlays() && (k == kKeyCaxixi || k == kKeyCaxixi + 1)) return {"caxixi", 60 + k - kKeyCaxixi};
   const bool brush = kit == Kit::kBrush;
   // (The brush player's own swirl on a cymbal: -play's keys, not General MIDI's.)
   if (kit != Kit::kStandard) {
@@ -129,7 +135,7 @@ Drum drumFor(int k, Kit kit, bool gs) {
     case 65: case 66: return {"timbale", k};                                 // high, low timbal
     case 58: return {"vibraslap", 58};
     case 71: case 72: return {"pea-whistle", k};                             // 71 short, 72 long
-    case kKeyCharrasca: case kKeyCharrasca + 1:  // (the file player's own, for a Latin piece's triangle)
+    case kKeyCharrasca: case kKeyCharrasca + 1: case kKeyCharrasca + 2: case kKeyCharrasca + 3:  // (the file player's own, for a Latin piece's triangle)
       return {charrascaPlays() ? "charrasca" : nullptr, charrascaPlays() ? k - kKeyCharrasca + 73 : -1};
     case 73: case 74: return {"guiro", k};                                   // 73 short, 74 long
     case 78: case 79: return {"cuica", k};                                   // 78 mute, 79 open

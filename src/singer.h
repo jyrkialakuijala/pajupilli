@@ -29,6 +29,7 @@
 #include <cstdint>
 
 #include "rng.h"
+#include "vibwheel.h"
 
 namespace pajupilli {
 
@@ -106,7 +107,8 @@ class Singer {
   double dx_ = 0.004, len_ = 0.175, lenTarget_ = 0.175;
   double iL_ = 0, radR_ = 0, radL_ = 1, uLipPrev_ = 0;
   double phase_ = 0, f0_ = 220, lung_ = 0, breath_ = 0.2, aMax_ = 0, oq_ = 0.6, cq_ = 0.35;
-  double jit_ = 0, shim_ = 1, scatter_ = 0, drift_ = 0, lenMul_ = 1, vibPh_ = 0, vibRateMul_ = 1;
+  double jit_ = 0, shim_ = 1, scatter_ = 0, drift_ = 0, lenMul_ = 1, vibRateMul_ = 1;
+  VibWheel vib_;  // its own vibrato's wheel (vibwheel.h)
   double nLp_ = 0, nHp_ = 0;
   double vowel_ = 2, whisper_ = 0, jawSet_ = 0;
   double cPlace_ = 1, cTarget_ = 0, cArea_ = 0;  // the constriction: where, the area wanted, now (cm^2; 0 none)

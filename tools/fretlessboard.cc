@@ -58,7 +58,7 @@ std::vector<float> hardA1(double fs, int* hits) {
 }  // namespace
 
 int main() {
-  char d[300];
+  char d[400];
   {
     // Stable.
     Guitar g(48000, fretlessBass());
@@ -96,27 +96,34 @@ int main() {
     check(touched == 0, "fretless board: open strings never touch", d);
   }
   {
-    // Convergence: 48 against 96 kHz.
+    // Convergence: 48 against 96 kHz. The overtones within 30 dB of the fundamental within 1 dB;
+    // the weaker ones (to 40 dB under it) within 2.5 dB: one of those in a beat's trough, its two
+    // polarisations nearly cancelling, moves by a decibel or two with the rate and goes on doing
+    // so at 192 kHz (2026-12-01: h11 at 0.6 s, 35 dB down: 1.61 dB, and 1.53 from 96 to 192 kHz;
+    // twelve draws of the string's mode set 0.35 .. 1.76 dB, nearly always there; the strong
+    // ones within 0.5 dB).
     int h48, h96;
     const std::vector<float> a = hardA1(48000, &h48), b = hardA1(96000, &h96);
-    double worst = 0;
-    std::string where;
+    double worst = 0, worstWeak = 0;
+    std::string where, whereWeak;
     const double f1 = 55.0;
     for (double t : {0.1, 0.3, 0.6})
       for (int k = 1; k <= 12; ++k) {
         const double la = harm(a, 48000, f1 * std::sqrt(1 + 2e-4 * k * k), k, t), lb = harm(b, 96000, f1 * std::sqrt(1 + 2e-4 * k * k), k, t);
         const double ref = harm(a, 48000, f1, 1, 0.1);
         if (la - ref < -40 && lb - ref < -40) continue;  // (both far down: noise)
-        if (std::fabs(la - lb) > worst) {
-          worst = std::fabs(la - lb);
-          char w[64];
-          std::snprintf(w, sizeof w, "h%d at %.1f s", k, t);
-          where = w;
+        const bool weak = la - ref < -30 && lb - ref < -30;
+        double& w = weak ? worstWeak : worst;
+        if (std::fabs(la - lb) > w) {
+          w = std::fabs(la - lb);
+          char at[64];
+          std::snprintf(at, sizeof at, "h%d at %.1f s", k, t);
+          (weak ? whereWeak : where) = at;
         }
       }
-    std::snprintf(d, sizeof d, "a hard A1 on the E string, h1-h12 at 0.1/0.3/0.6 s: at most %.2f dB apart (%s); touching %.2f %% / %.2f %% of the samples",
-                  worst, where.c_str(), 100.0 * h48 / a.size(), 100.0 * h96 / b.size());
-    check(worst < 1.5 && h48 > 0, "fretless board: 48 kHz as 96 kHz", d);
+    std::snprintf(d, sizeof d, "a hard A1 on the E string, h1-h12 at 0.1/0.3/0.6 s: at most %.2f dB apart (%s), those 30-40 dB down %.2f dB (%s); touching %.2f %% / %.2f %% of the samples",
+                  worst, where.c_str(), worstWeak, whereWeak.c_str(), 100.0 * h48 / a.size(), 100.0 * h96 / b.size());
+    check(worst < 1.0 && worstWeak < 2.5 && h48 > 0, "fretless board: 48 kHz as 96 kHz", d);
   }
   {
     // The glide keeps the action: lossless, no board, no finger loss, no neck.

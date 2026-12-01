@@ -535,47 +535,64 @@ def bagpipe():
 
 
 # ---------------------------------------------------------------------------
-# Alto recorder in F (Baroque fingering): a duct (windway ~1.1 x 12 mm), the
-# window and labium at the top, a reverse-conical bore (19 -> 12 mm), a thumb
-# hole and seven finger holes, the lowest two double. The thumb half-holed
-# opens the second register.
+# Recorders: soprano in C, alto in F, tenor in C, bass in F (Baroque fingering): a
+# duct (windway), the window and labium at the top, a reverse-conical bore, a thumb
+# hole and seven finger holes, the lowest two double. The thumb half-holed opens the
+# second and third registers: two octaves and a tone. Each has its own bore, holes, wall
+# and window (a bigger recorder is relatively narrower), all fitted by
+# tools/recorderfit.py, not by design.py's own fit.
 
-def recorder():
+# The chart, by semitones over the lowest note: thumb, 1-5, 6 (its two), 7 (its two); 'h' the thumb pinched.
+RECORDER_CHART = {
+    0: 'xxxxxxxxxx', 1: 'xxxxxxxxxo', 2: 'xxxxxxxxoo', 3: 'xxxxxxxooo', 4: 'xxxxxxoooo', 5: 'xxxxxoxxxx',
+    6: 'xxxxoxxxoo', 7: 'xxxxoooooo', 8: 'xxxoxxoooo', 9: 'xxxooooooo', 10: 'xxoxxooooo', 11: 'xxoooooooo',
+    12: 'xoxooooooo', 13: 'oxxooooooo', 14: 'ooxooooooo', 15: 'ooxxxxxxoo', 16: 'hxxxxxoooo', 17: 'hxxxxoxooo',
+    18: 'hxxxoxoooo', 19: 'hxxxoooooo', 20: 'hxxoxooooo', 21: 'hxxooooooo', 22: 'hxxoxxxxoo', 23: 'hxxoxxoooo',
+    24: 'hxooxxoooo', 26: 'hxoxxoxxoo'}
+# What is played instead, by the size: the chart's own fingering speaks from rest, but in runs and leaps these
+# notes jumped to another resonance (the top but one, an alto's F#6, the chart leaves to the bell covered). Found by
+# playing every fingering near its note on the waveguide, reached from eight notes around it, slurred and tongued, slow
+# and fast (2026-12-01: of 24..32 arrivals 7-19 missed at the worst of them, now 0-2).
+RECORDER_PLAYED = {
+    'soprano-recorder': {18: 'oooxxoxooo', 20: 'hxxxooxoxo', 21: 'hxxxoxxxoo', 22: 'hxxoxoxxoo', 23: 'oxxoooxooo', 24: 'hxoooooooo', 25: 'hxooxxooxo'},
+    'recorder': {18: 'hxxxooxxoo', 20: 'hxxxooxoxo', 21: 'hxxxoxxxoo', 22: 'hxxoxoxxoo', 23: 'oxxoooxooo', 24: 'hxoooooooo', 25: 'hxooxxooxo'},
+    'tenor-recorder': {20: 'hxxxooxoxo', 22: 'hxxoxoxxoo', 23: 'hxooooooxx', 24: 'hxoooooooo', 25: 'hxooxxooxo'},
+    'bass-recorder': {22: 'hxxooxxxoo', 23: 'hxooooooxx', 24: 'hxoooooooo', 25: 'hxooxxooxo'}}
+
+
+def recorder_partial(q):
+    return 1 if q <= 15 else 2 if q <= 21 else 3 if q <= 24 else 4
+
+
+def recorder(name, title, lo, end, bore, fs, dk, wall, emb, jet):
     names = ['T', '1', '2', '3', '4', '5', '6a', '6b', '7a', '7b']
-    ds = [6.0, 6.6, 6.4, 5.6, 6.4, 5.8, 4.8, 3.4, 4.2, 3.0]
-    holes = [hole(n, 0, d, 5.0, flags=FINGER) for n, d in zip(names, ds)]
+    hd = [d * dk for d in (6.2, 5.1, 5.6, 6.0, 5.3, 5.2, 4.7, 2.9, 5.0, 3.0)]
+    x = [v * end / 440 for v in (140, 142, 179, 215, 251, 268, 317, 308, 369, 364)]
+    holes = [hole(n, v, d, wall, flags=FINGER) for n, v, d in zip(names, x, hd)]
+    at = (0, 0.12, 0.3, 0.5, 0.7, 0.88, 0.96, 1.0)
+    shape = (1, 1, 0.926, 0.821, 0.716, 0.642, 0.632, 0.663)
 
-    def bore(end):
-        f = [(0, 19.0), (0.12, 19.0), (0.3, 17.6), (0.5, 15.6), (0.7, 13.6), (0.88, 12.2), (0.96, 12.0), (1.0, 12.6)]
-        return [(u * end, d) for u, d in f]
-    pos = {'T': 'C5', '1': 'E5', '2': 'D5', '3': 'C5', '4': 'B4', '5': 'A4', '6a': 'G4', '6b': 'G4',
-           '7a': 'F#4', '7b': 'F#4'}
-    for h in holes:
-        f = 440 * 2 ** ((midi(pos[h['name']]) - 69) / 12)
-        h['x'] = 349.5e3 / (2 * f) - 45 + (6 if h['name'].endswith('b') else 0)
-    holes[0]['x'] = holes[3]['x'] - 30  # the thumb is above hole 1 on the back
-    core = {
-        midi('F4'): ('xxxxxxxxxx', 1, 1.0), midi('G4'): ('xxxxxxxxoo', 1, 1.0), midi('A4'): ('xxxxxxoooo', 1, 1.0),
-        midi('A#4'): ('xxxxxoxxxx', 1, 0.6), midi('C5'): ('xxxxoooooo', 1, 1.0), midi('D5'): ('xxxooooooo', 1, 1.0),
-        midi('E5'): ('xxoooooooo', 1, 1.0), midi('F5'): ('xoxooooooo', 1, 0.6), midi('G5'): ('ooxooooooo', 1, 0.6),
-        midi('A5'): ('hxxxxxoooo', 2, 0.6), midi('C6'): ('hxxxoooooo', 2, 0.6), midi('D6'): ('hxxooooooo', 2, 0.6),
-        midi('F#4'): ('xxxxxxxxxo', 1, 0.6), midi('G#4'): ('xxxxxxxooo', 1, 0.6),
-    }
+    def bore_fn(end, **b):
+        return [(u * end, bore * b['b%d' % i]) for i, u in enumerate(at)]
+    core = {lo + q: (p, recorder_partial(q), 1.0) for q, p in RECORDER_CHART.items()}
+    return dict(name=name, title=title, family='recorder', kind='duct', transpose=0, lo=lo, hi=lo + 26, fs=fs,
+                gain=1.0, end=end, bore_fn=bore_fn, holes=holes, core=core, gap=4, emb=emb, fit='xd',
+                extra=[('b%d' % i, v, 0.85 * v, 1.15 * v) for i, v in enumerate(shape)], hd=hd, dk=dk,
+                doc="""A duct forms the jet; a reverse-conical bore; the thumb pinched opens
+                the second register. The breath sets the pitch: louder is sharper.""", jet=jet)
 
-    def cand(m, notes):
-        out = []
-        for pat, n, cost in finger_cands(holes, core, m, notes, thumb=0, max_cross=2, half=False, ns=(1, 2, 3)):
-            # the double holes: a finger covers both, or only the larger (a half hole)
-            if pat[6] == 'o' and pat[7] == 'x' or pat[8] == 'o' and pat[9] == 'x':
-                continue
-            out.append((pat, n, cost))
-        return out
-    return dict(name='recorder', title='Alto recorder in F (Baroque fingering), F4..E6', family='recorder',
-                kind='duct', transpose=0, lo=midi('F4'), hi=midi('E6'), fs=48000, gain=1.0, end=440, bore_fn=bore,
-                holes=holes, core=core, candidates=cand, gap=9, emb=1.0, fit='xd',
-                doc="""A duct forms the jet; a reverse-conical bore; the thumb half-holed opens
-                the second register. The breath sets the pitch: louder is sharper.""",
-                jet=dict(h=1.1, width=12, w=3.0, window=12, chimney=2.0, channel=55, y0=0.2, press=250, pressHi=1500))
+
+def recorders():
+    def jet(h, w, window, chimney, channel, y0, press, pressHi):
+        return dict(h=h, width=window, w=w, window=window, chimney=chimney, channel=channel, y0=y0, press=press, pressHi=pressHi)
+    alto = (65, 440, 19.0, 48000, 1.0, 5.0, 1.0, jet(0.95, 1.92, 12, 2.0, 55, 0.3, 80, 2050))
+    return [recorder('recorder', 'Alto (treble) recorder in F (Baroque fingering), F4..G6', *alto),
+            recorder('soprano-recorder', 'Soprano (descant) recorder in C, C5..D7', 72, 294, 13.6, 72000, 0.72, 4.2, 0.8,
+                     jet(0.7, 1.4, 9.5, 1.6, 42, 0.22, 100, 2400)),
+            recorder('tenor-recorder', 'Tenor recorder in C, C4..D6', 60, 587, 24.4, 48000, 1.28, 6.0, 1.2,
+                     jet(1.0, 2.3, 15, 2.4, 70, 0.24, 72, 1800)),
+            recorder('bass-recorder', 'Bass recorder in F, F3..G5', 53, 880, 31.0, 36000, 1.7, 7.0, 1.5,
+                     jet(1.3, 2.9, 18.5, 3.0, 90, 0.2, 52, 1250))]
 
 
 # ---------------------------------------------------------------------------
@@ -857,7 +874,7 @@ def baroque_flute():
 
 
 INSTRUMENTS = {}
-for f in (clarinet, oboe, english_horn, bassoon, duduk, shawm, shehnai, bagpipe, recorder, baroque_flute, whistle, shakuhachi, ocarina, panflute, bottles,
+for f in (clarinet, oboe, english_horn, bassoon, duduk, shawm, shehnai, bagpipe, baroque_flute, whistle, shakuhachi, ocarina, panflute, bottles,
           lambda: sax('soprano-sax', 2 / 3, -2, 48000, dict(width=11e-3, h0=0.8e-3, k=4.5e6, fr=2400, qr=0.3,
                       sr=4.3e-5, press=1700, pressHi=2300, vib=1), 0.5, 'Soprano saxophone in Bb, written Bb3..D6', midi('D6')),
           lambda: sax('alto-sax', 1.0, -9, 48000, dict(width=13e-3, h0=0.8e-3, k=4e6, fr=1900, qr=0.3,
@@ -877,4 +894,6 @@ for f in (clarinet, oboe, english_horn, bassoon, duduk, shawm, shehnai, bagpipe,
                       'Baritone saxophone in Eb, written Bb3..D#6'),
           ):
     s = f()
+    INSTRUMENTS[s['name']] = s
+for s in recorders():
     INSTRUMENTS[s['name']] = s

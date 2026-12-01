@@ -57,6 +57,20 @@ A change with no entry here is a mistake.
   its dictionary and pairs counts; not an independent gate, not heard); all fifteen values of the list checked
   against this copy. The singers have not been measured or heard with it; their practised data was learned
   before it.
+- Twenty-two more 2026-12-01 (the author: "copy most recent puhuja knob-adjustment improvements over to pajupilli"):
+  the knob values of puhuja's five commits after `e8739dd`, to `be79952` (each knob about 5 %, the greedy searches 3
+  and 4 on speech, each made puhuja's default by the author): `e1d7497` STRING_FSMOOTH, LINE_CAV_11_HL,
+  LINE_K_BURST_A, LINE_H_OPEN_MIX, LINE_TH_SHAPE; `71ebff0` LINE_BURST_AREA_SIB (twice), STRING_SMOOTHMS,
+  LINE_AH_LIPA, LINE_CAV_1_HL, LINE_PL2_MIX_K, LINE_INIT_TH_FRIC, LINE_NG_PRE_WC; `9d893ec` LINE_IHS_W,
+  LINE_OW_RAMP_SPLIT, LINE_CAV_14_FL; `5c4a950` LINE_CAV_0_FL, LINE_POST_JET_MIX, LINE_V0_WC, LINE_JH_INIT_FRIC_AG,
+  LINE_T_SLIT_AC_X, LINE_ZH_RE_SCALE; `be79952` GAP_PS_DB. Nothing else: the thickening defaults (STRING_BULGE 1) stay
+  out as before, and puhuja's uncommitted work (line.cc, line.h, string.cc) was not taken. The three steps of the entry
+  above are puhuja's `e8739dd` by now. Files: puhuja.cc, string.cc, tuned_defaults.h. Motivation as above. Judged by:
+  puhuja's searches on speech (an independent gate only of the steps up to e1d7497: dictionary +171 / +238, pairs -22 /
+  +51 in two word orders; several later steps within the noise; GAP_PS_DB heard on speech: "newgap is great"). Checked
+  here: all values of puhuja's g3 and g4 lists are in this copy, and Kennedy's first line is byte-identical to puhuja
+  be79952 with STRING_BULGE 0, both voices. The singers have not been measured or heard with it (STRING_FSMOOTH does
+  not reach them, their closure is plain; STRING_SMOOTHMS does); their practised data was learned before it.
 
 ## How it is built
 

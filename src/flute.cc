@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <cstdio>
-#include <cstdlib>
 
 #include "knob.h"
 #include "rng.h"
@@ -103,9 +101,10 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
   kPanAero_ = knob("PJ_PAN_AERO", 1);
   kPanAim_ = knob("PJ_PAN_AIM", 0.25);
   kGlass_ = knob("PJ_GLASS", 1);
-  kGlassHeard_ = std::pow(10, knob("PJ_GLASS_DB", 65) / 20);
+  kGlassHeard_ = std::pow(10, knob("PJ_GLASS_DB", 38) / 20);
   kGlassH_ = knob("PJ_GLASS_H", 1);
   kGlassQ_ = knob("PJ_GLASS_Q", 1);
+  kGlassHand_ = knob("PJ_GLASS_HAND", 1);
   if (inst.design) {
     buildDesign();
   } else {
@@ -204,6 +203,8 @@ void Flute::buildPipe(int k) {
   addRadiators(true, cork_);
   glass_[1] = glass_[0];  // (the last bottle rings on, undriven)
   glass_[0].n = 0;
+  roomLpG_ = 0;
+  std::memset(roomLpZ_, 0, sizeof(roomLpZ_));
   if (p.neck > 0 && kGlass_ > 0) buildGlass(p, p.midi);
 }
 
@@ -213,27 +214,43 @@ void Flute::buildGlass(const PipeDef& p, int midi) {
   const double E = 60e9, rho = 3100, nu = 0.24, cp = std::sqrt(E / (12 * rho * (1 - nu * nu)));
   const double R = 0.5e-3 * p.d, L = 1e-3 * (p.len - 0.5 * p.neck);
   const double h = kGlassH_ * 1e-3 * std::clamp(std::sqrt(p.d / 70), 0.6, 2.2), hb = 2 * h;
-  struct M { double f, beta, area, mass; };
+  struct M { double f, beta, area, mass, hand; };
   M ms[32];
   int nm = 0;
   const double fMax = std::min(16000.0, 0.4 * fs_);
+  // The bottle is held in the hand: lightly, by the fingertips (10 cm^2 of skin on a 40 mm band at the wall's middle), its base on
+  // the hand. `hand`: how much of a mode's motion (its square, of the whole surface's) the skin shares. On the wall, the fingertips'
+  // part of it, the half waves along it weighed by the band: a jug's hardly, a small bottle's a lot. Under the base, the punt
+  // (0.08 of the width deep, a parabola) leaves the skin, sinking 2 mm in, the outer ring alone; a small bottle's it fills.
+  const double band = std::min(1.0, 0.04 / L), tips = std::min(0.6, 10e-4 / (2 * M_PI * R * L));
+  const double punt = 0.16 * R, ring = punt > 2e-3 ? std::sqrt(1 - 2e-3 / punt) : 0;
+  // (each base mode's W^2 outside radius 0, 0.1 .. 1: clamped circular plates' shapes)
+  static const double kRing[4][11] = {
+      {1, 0.947, 0.8, 0.598, 0.388, 0.211, 0.091, 0.0276, 0.00453, 0.000172, 0},
+      {1, 0.998, 0.972, 0.879, 0.7, 0.465, 0.239, 0.085, 0.016, 0.000685, 0},
+      {1, 1, 0.997, 0.968, 0.87, 0.669, 0.402, 0.165, 0.0351, 0.00168, 0},
+      {1, 0.911, 0.736, 0.631, 0.618, 0.574, 0.409, 0.189, 0.0435, 0.00216, 0}};
   // The base, a clamped plate (Leissa: lambda^2 10.22, 21.26, 34.88, 39.77 for (0,1) (1,1)
   // (2,1) (0,2)): the pressure inside pushes the axisymmetric ones whole (beta: their share of
   // the volume), the others only through the asymmetries.
   const double lam2[4] = {10.22, 21.26, 34.88, 39.77}, bb[4] = {0.55, 0.05, 0.03, 0.15};
   for (int i = 0; i < 4; ++i) {
     const double f = lam2[i] / (2 * M_PI * R * R) * hb * cp;
-    if (f < fMax) ms[nm++] = {f, bb[i], M_PI * R * R, rho * hb};
+    const int at = std::min(9, int(10 * ring));
+    const double hand = kRing[i][at] + (10 * ring - at) * (kRing[i][at + 1] - kRing[i][at]);
+    if (f < fMax) ms[nm++] = {f, bb[i], M_PI * R * R, rho * hb, hand};
   }
   // The wall, a closed cylinder (Soedel): m half waves along it, n lobes round it; driven only
   // through the asymmetries (a low order the likelier).
   const double k0 = E / (rho * R * R * (1 - nu * nu)), t = h * h / (12 * R * R);
-  for (int m = 1; m <= 2; ++m)
+  for (int m = 1; m <= 2; ++m) {
+    const double x = m * M_PI * band, hand = tips * (1 + (m == 1 ? 1 : -1) * std::sin(x) / x);
     for (int n = 2; n <= 7; ++n) {
       const double l = m * M_PI * R / L, q = (l * l + n * n) * (l * l + n * n);
       const double f = std::sqrt(k0 * ((1 - nu * nu) * l * l * l * l / q + t * q)) / (2 * M_PI);
-      if (f < fMax) ms[nm++] = {f, 0.04 / (n * m), 2 * M_PI * R * L, rho * h};
+      if (f < fMax) ms[nm++] = {f, 0.04 / (n * m), 2 * M_PI * R * L, rho * h, hand};
     }
+  }
   std::sort(ms, ms + nm, [](const M& a, const M& b) { return a.f < b.f; });
   nm = std::min(nm, kGlassModes / 2);
   // Each bottle its own: the pairs' split (0.1 .. 0.5 %) and the asymmetry's angle.
@@ -241,7 +258,7 @@ void Flute::buildGlass(const PipeDef& p, int midi) {
   // A mode's velocity on resonance: v = beta p Q / (rho h w); its flow beta v A. A velocity
   // resonator: no response at DC, little at the note far below it. So far a
   // real bottle: its glass ~100 dB under its note, never heard. Ours is heard (PJ_GLASS_DB,
-  // 65 dB louder than that): the wall's ring under the note, and after it.
+  // 38 dB louder than that; at 65, until 2026-12-01, it stood 5 dB over the note and 11 at the attack): the wall's ring under the note, and after it.
   GlassBank& g = glass_[0];
   g = GlassBank();
   if (nm > 0) {
@@ -250,10 +267,19 @@ void Flute::buildGlass(const PipeDef& p, int midi) {
     g.hb1 = -2 * n;
     g.ha1 = 2 * (wc * wc - 1) * n;
     g.ha2 = (1 - M_SQRT2 * wc + wc * wc) * n;
+    // The room's return, under the glass (its lowest mode is 11 notes' frequencies up and more: 0.2 of it is over the note's
+    // second partial). The glass is heard far louder than it is: at 65 dB more, in the hall, it came back to the air at more than it
+    // left (a howl, doubling each 0.1 s, at G4 and C5), and any band's cymbals would have rung it.
+    const double wr = std::tan(M_PI * 0.2 * ms[0].f / fs_), nr = 1 / (1 + M_SQRT2 * wr + wr * wr);
+    roomLpG_ = wr * wr * nr;
+    roomLpA1_ = 2 * (wr * wr - 1) * nr;
+    roomLpA2_ = (1 - M_SQRT2 * wr + wr * wr) * nr;
   }
   for (int i = 0; i < nm; ++i) {
     const double split = 0.003 + 0.002 * rng.uniform(), ang = 0.25 * M_PI * (1 + rng.uniform());
-    const double Q = kGlassQ_ * 900 * std::pow(1000 / ms[i].f, 0.25);
+    // (The skin's resistance: a viscous liquid's, sqrt(rho eta w / 2), flesh 1000 kg/m^3 and 1.5 Pa s: von Gierke, Oestreicher.)
+    const double w0 = 2 * M_PI * ms[i].f, skin = kGlassHand_ * ms[i].hand * std::sqrt(0.5 * 1000 * 1.5 * w0);
+    const double Q = 1 / (1 / (kGlassQ_ * 900 * std::pow(1000 / ms[i].f, 0.25)) + skin / (ms[i].mass * w0));
     for (int k = 0; k < 2; ++k) {
       const double f = ms[i].f * (k ? 1 + 0.5 * split : 1 - 0.5 * split), w = 2 * M_PI * f / fs_;
       const double b = kGlass_ * ms[i].beta * (k ? std::sin(ang) : std::cos(ang));
@@ -282,6 +308,11 @@ void Flute::selectPipe(int midi) {
   eq_ = el_ = 0;
   std::fill(radPrev_, radPrev_ + kMaxHoles + 2, 0.0f);
   std::fill(radPrev2_, radPrev2_ + kMaxHoles + 2, 0.0f);
+  // (The last bottle's glass rings on from where it stands: no step in the window's flow, no click.)
+  double ring = 0;
+  for (int i = 0; i < glass_[1].n; ++i) ring += glass_[1].out[i] * glass_[1].y1[i];
+  for (int r = 0; r < nRad_; ++r)
+    if (radCell_[r] == -1) radPrev_[r] = radPrev2_[r] = float(ring);
   embouchureGeometry();
 }
 
@@ -396,6 +427,7 @@ void Flute::settle() {
 void Flute::resetAir() {
   Tube::resetAir();
   eq_ = el_ = ef_ = 0;
+  std::memset(roomLpZ_, 0, sizeof(roomLpZ_));
   for (GlassBank& g : glass_) {
     std::fill(g.y1, g.y1 + g.n, 0.0), std::fill(g.y2, g.y2 + g.n, 0.0);
     g.x1 = g.x2 = 0, g.hz[0][0] = g.hz[0][1] = g.hz[1][0] = g.hz[1][1] = 0;
@@ -575,12 +607,6 @@ float Flute::sample() {
     }
   }
   // --- Radiation: d(flow)/dt of each opening, delayed to the listener.
-  {  // TEMP: the window's and the glass's d(flow)/dt
-    static FILE* dump = std::getenv("GLASS_DUMP") ? std::fopen(std::getenv("GLASS_DUMP"), "wb") : nullptr;
-    static double e1 = 0, g1 = 0;
-    if (dump) { float v[2] = {float(eq_ - e1), float(qg - g1)}; std::fwrite(v, 4, 2, dump); }
-    e1 = eq_; g1 = qg;
-  }
   float y = radiate(eq_ + qg);
   {  // Edge hiss: the turbulent jet on the labium radiates directly (a dipole,
      // intensity ~ U^6), centred near St = f h / Uj ~ 0.12, airier = more.

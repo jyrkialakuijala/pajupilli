@@ -30,3 +30,63 @@ musette: three 8' sets, the outer two 3.5 beats a second either side of the midd
 middle set in the cassotto. `PJ_ACC_BEAT` changes the beating (0: one set, dry). Should GM 22
 be the musette, a drier two-set ("Italian") tuning, or a single set? Should the cassotto be on?
 GM 24 is the bandoneón (8' + 4'), as the research recommends.
+
+# Action items (2026-12-01, the session on the synth basses and the bass + lead)
+
+Details: `research/synth_bass.md` 7-8, `research/bass_lead.md`, `research/wave_morph.md`.
+
+## Synth basses
+
+- [ ] Run the full test suite (`make test`; builds the scalar binary again, which is older than this work). So far only
+      `leads` was run: its one failure is `fx-crystal`, below.
+- [ ] Commit, when the owner asks: only this work. Parts of `src/clockosc.h`, `src/lead.*`, `src/director.*` (`bassLine`),
+      `src/ensemble.cc` (`leadBassSend`), `src/midifile.cc`, the tables (`velgain`, `gmkeys`, `levels`, `gmlevels`),
+      `tools/test.py`, `MANUAL.md`, `research/synth_bass.md`, `research/synth_leads.md`; other sessions' changes are in some of the same files.
+- [ ] Live playing: always the full voices and polyphonic; the director's choices (full or clean, one line or polyphonic)
+      need the whole part, so they are only in `-play`.
+- [ ] The full or the clean voice per section instead of per part (a simple verse, a busy fill): not tried.
+- [ ] The boundary between them (`PJ_BASS_CLEAN_AT` 3.5): nothing heard between 2.8 (full better) and 3.9 (no difference).
+- [ ] The clean voices below key 28: Bass 2's lower should be easy, Bass 1's has an octave under. Until then low busy parts keep the full voice.
+- [ ] The bass + lead's knobs on the synth basses: not built.
+
+## Bass + lead: not yet judged by ear
+
+- [ ] The spread of the 62 LFOs, the attack's strength, the stereo width.
+- [ ] Keep its octave under? The synth basses have none now; the Bit 01 has it.
+
+## Levels
+
+- [x] The SoundFont level references measured again (2026-12-01; `research/gm_levels.md`, the dated section; `research/gm_compare/levels.json`).
+      The fonts did not move. The piano they are all compared with rose 7.4 dB since the stored measurement, so nearly everything reads 5-8 dB low.
+- [ ] Balance against the piano (the owner decides): as it is, or the grand down by some dB (part of its level was set by ear). `gmcompare.py levels --emit` is
+      not to be run as it stands: it raises nearly everything 5-8 dB, clips at +15 and drops rows (the clean synth basses', `baroque-flute`'s).
+- [ ] The levels are K-weighted, which hardly discounts the piano's stronger bass. A-weighted the piano's rise (C3, C4, C5, velocity 96) is 6.1 dB, not 7.3.
+- [ ] 1.1 dB of the piano's rise (2026-11-28, 17:04 to 20:01) has no cause found.
+- [ ] `gmcompare.py levels` rewrites `research/gm_levels.md` and loses that section, even with `--report-only`.
+
+## Faults found
+
+- [x] `bottle` (GM 77), 2026-12-01: its glass wall (heard 65 dB louder than it is) howled through the room's return. The return is now low-passed under the glass's
+      modes, and the glass is 38 dB up (`PJ_GLASS_DB`; the session that built it ended while trying 43). To be heard. `levels.json` still lacks its entry.
+      Held in the hand by the fingertips, its base on the hand (`PJ_GLASS_HAND` 1; 0: none): the highest glass tones, the small bottles', ring least. Heard 2026-12-01: "with hand is better", kept.
+- [ ] `bottle`: fuzz seed 2 (20 s) peaks at 17 (1.9 without glass; the hand does not matter): a jug's glass at 1240 Hz after a leap from a vial 6 ms earlier.
+      A third bottle taken up while the first still rings cuts that ring off (two glass banks).
+- [ ] `bottle`: soft low notes (keys under about 54) in a rising line of eight notes or more under `-play` do not speak (breath noise only); alone they do.
+- [x] `choir-pad` (GM 92), 2026-12-01: rows in both level tables (18.0 + 5.4 dB), to stand as the other pads. To be heard.
+- [ ] Failing in `choir` and `woodwinds` (2026-12-01, 11:53, these notes the same with the binary before the bottle's change; other sessions were editing the winds): choir 81 +11 c; shawm 64 silent; shehnai 63, 65, 73, 78, 79 silent.
+- [ ] `voice-lead` (GM 86): no row either, but sits right (+0.1 dB).
+- [ ] Other large changes in our own level since 11-23, to be looked at: electric-piano-1 -8.0, taiko -4.4, electric-grand -4.0; shakuhachi +10.8, baritone-sax +6.3, flute +5.7.
+- [ ] `fx-crystal`: its first mode is 38 cents off (C3, C4, C5) in the `leads` test; not from this work.
+
+## Carried from earlier in this session (older; not looked at again)
+
+- [ ] Piano: the top octaves' samples and `PJ_PIANO_TOP2LOW`, to be heard.
+- [ ] Jazz kick: the proposals made, to be decided.
+- [ ] To be heard: the snare's tuning, the towelled kick, the kit's retuning.
+- [ ] The brushes under the ride (`JazzDrumming.md`): the plainer strokes and the 2-and-4 taps; the round and the eight, kept to choose later (only with `PJ_SNARE_UNDER_RIDE=1` now); the eight's lopsided left end;
+  the ballad's sweep at 50 and below; should the sweep over 150 lift too.
+- [ ] Tubular bells: item 6 of `research/tubular_bells.md`'s list.
+- [ ] Brass: the mouthpiece choice, the trumpet's ff tuning, soft trombone notes, a balance pass.
+- [ ] Measure the kick's and the brass's levels again.
+- [ ] Tests that depend on random draws or on picked seeds (`tools/test.py`).
+- [ ] The noise generator in puhuja's `line.cc` (a switch to the proper one exists, `LINE_NOISE_RNG` 1, default off), against the no-home-made-RNG rule (a change needs its `src/puhuja/CHANGES.md` entry).

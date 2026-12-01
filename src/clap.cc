@@ -17,14 +17,14 @@ constexpr double kPi = 3.14159265358979323846;
 
 bool handClap(const Instrument& inst) { return std::strcmp(inst.name, "hand-clap") == 0; }
 
-ClapModel::ClapModel(const Instrument& inst) : Tube(inst) {
+ClapModel::ClapModel(const Instrument& inst, unsigned seed, int people) : Tube(inst), rng_(seed) {
   gain_ = knob("PJ_CLAP_GAIN", 10.0);  // (by its peak: ~0.6 at velocity 100; a clap is short, its loudness over a second low)
   hits_.reserve(32);
   hgain_ = knob("PJ_CLAP_HGAIN", 0.04);
   if (knob("PJ_CLAP_HANDS", 1) != 0) {
     // Three people: flat and angled, palm on palm, cupped (their pockets' pitches about 1.5, 1.0
     // and 0.7 kHz, then x PJ_CLAP_PITCH: the measured hand shapes' 0.5 .. 1.6 kHz, research/pop_drums.md C.3).
-    const int n = std::clamp(int(knob("PJ_CLAP_PEOPLE", 3)), 1, 8);
+    const int n = people > 0 ? people : std::clamp(int(knob("PJ_CLAP_PEOPLE", 3)), 1, 8);
     for (int i = 0; i < n; ++i) {
       Person h;
       const double cup = n == 1 ? 0.5 : (i + 0.3 * un()) / (n - 1.0);  // 0 flat .. 1 cupped

@@ -196,6 +196,15 @@ class JazzSinger {
   // lot (syllables, modes, vibrato, colours) and the voice's noise and drift are then its own. Without it two
   // singers draw the same at the same note of their parts.
   void setSinger(int k) { salt_ = uint32_t(k); }
+  // Two singers' vibratos finding each other on a note they hold together (VibratoWheel.md 7; the author,
+  // 2026-12-01: "it can be fun when two singers lock their vibratos"). After both have their scores and
+  // before either sings: looks through the notes the two hold together with a vibrato each, chooses some
+  // (the piece's last always, a phrase's last one in two, others one in four; PJ_SINGER_MEET x those,
+  // 0: never), and on each has both drawn to one wheel turning at the middle of their two rates. With 2 s
+  // or more of shared vibrato they find each other in the hearing; with less they are drawn from the
+  // notes' beginning, before either vibrato is in, and come in together. Never exactly: each of the two
+  // voices' rates wanders (PJ_SINGER_VIB_WANDER, 4 %), and the pull only keeps them near each other. Returns how many.
+  static int meet(JazzSinger& a, JazzSinger& b, uint64_t seed);
   std::string range() const;  // "C4-C6"
   int outside() const { return outside_; }  // notes outside the voice's range as sung
 
@@ -241,6 +250,14 @@ class JazzSinger {
   void sing(Phrase& p);
   std::vector<float> take(const Phrase& p, const std::vector<double>& vowelMs, const std::vector<double>& restMs,
                           const std::vector<double>& sungAt, std::vector<double>* vowelAt, double* lead) const;
+  // A note's vibrato as the singer will make it (len: its sung length, s): the depth (cents; 0: none), when in
+  // the note it begins (s), its rate (Hz), and whether it begins slower and quickens.
+  void vibOf(int index, double len, double* depth, double* delay, double* hz, bool* quicken) const;
+  // A meeting (meet()): on note `note`, from `from` to `to` (s of the rendering), the vibrato drawn with `pull`
+  // to a wheel of `hz` whose odometer is 0 at `from`.
+  struct Meet { int note; double from, to, hz, pull; };
+  std::vector<Meet> meets_;
+  bool partnered_ = false;  // (another lead singer in the piece: meet() was called with it)
   std::vector<SungNote> note_;
   std::vector<Syllable> syl_;
   void weigh(Style style);

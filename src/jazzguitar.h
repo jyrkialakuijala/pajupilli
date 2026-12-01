@@ -135,7 +135,8 @@ class JazzGuitarPlayer : public Performer {
   std::vector<double> chordOn_, chordLen_;
   int chordMidi_[kS] = {-1, -1, -1, -1, -1, -1};
   bool fourBar_ = false;
-  double vib_[kS] = {}, vibPh_[kS] = {};
+  double vib_[kS] = {};
+  VibWheel vibW_[kS];  // each string's vibrato wheel (vibwheel.h)
   // The knobs.
   double askAge_ = 0, gather_ = 0.008;  // (the keys gathered for this long before they are played)
   double place_ = 0.165, move_ = 1, stiff_ = 17000, edge_ = 0.0003, tipW_ = 0.0025, release_ = 200, chk_ = 1;

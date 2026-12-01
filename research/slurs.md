@@ -507,3 +507,15 @@ worst of the five occasions; before: `PJ_TONES=0`):
 - **Listening:** `listen/tongued-INST-{without,with}-listen.wav` (trumpet, horn, trombone, tuba, alto
   sax, bassoon, clarinet, oboe): a line of fifteen notes, "du" and "tu" in turn, at mezzo-forte. Not
   yet heard.
+
+## 15. The flutes: slurs, semi-slurs, joins (2026-12-01)
+
+The recorders (four), whistle, ocarina, flute, piccolo, alto and bass flutes and the shakuhachi now practise (`tools/slurs.py practice`;
+kind `duct`: the breath, the fingers, the tongue only). Their breath gesture did not reach a duct before (src/player.cc).
+Mean cost of a surveyed slur, failed ones at 1000 (before -> after): soprano 153 -> 89, alto 146 -> 77, tenor 137 -> 76, bass 145 -> 91, whistle
+123 -> 94, ocarina 138 -> 86, flute 167 -> 76, shakuhachi 242 -> 154. Slurs ending in another register (`-slur`, 13 intervals, soft to
+loud): flute 57 -> 2 of 1970, soprano recorder 10 -> 4, alto recorder 7 -> 1, tenor 1 -> 0, piccolo 83 -> 68, shakuhachi 93 -> 28.
+Nine slurs that failed only with the player's own unrest were given rows by hand (a search over the neighbours' ways: alto 66-69,
+bass 51-63, 53-62, 59-63, 61-62, 61-63, flute 79-86, 88-93, 89-93); a new `practice` run drops them.
+The semi-slur: the tongue's opening is ~9 x a flute's jet, so a floor of 0.35 of it dips the level under 1 dB; the brush is
+measured by the jet's own area (`Player::semiFloor`). The joins a line gets: `src/joins.h`, MANUAL.md.

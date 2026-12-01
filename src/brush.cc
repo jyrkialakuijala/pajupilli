@@ -177,6 +177,7 @@ void Brush::step() {
   for (int i = 0; i < active_; ++i) vbar += tip_[i].v / std::max(active_, 1);
   const double cOwn = s_.together * cf, cAll = (1 - s_.together) * cf;
   const double cTip = 2 * s_.tipLoss * std::sqrt(kf * s_.tipMass);
+  const double bitten = mode_ == kRest ? grip_ : 1.0f;
   touching_ = 0;
   const double contact = s_.contact * (mode_ == kRest ? restStiff_ : 1.0), grain = s_.grain * (mode_ == kRest ? restGrain_ : 1.0);
   for (int i = 0; i < nt; ++i) {
@@ -190,7 +191,7 @@ void Brush::step() {
     if (t.travel >= kTex) t.travel -= kTex;
     const int j = int(t.travel);
     const double fr = t.travel - j;
-    double g = s_.rough * (1 + s_.bite * lead) * (tex_[j] + fr * (tex_[(j + 1) % kTex] - tex_[j]));
+    double g = bitten * s_.rough * (1 + s_.bite * lead) * (tex_[j] + fr * (tex_[(j + 1) % kTex] - tex_[j]));
     if (s_.ridge > 0) {
       // The lathing under this end, at its own radius: a ridge, rounded,
       // every groove's width (the end, ~0.3 mm, rides over its crest).
@@ -212,7 +213,7 @@ void Brush::step() {
       // Drawn along, the wire leans on the grain it meets: its press on
       // the head rises and falls with the grain, in proportion to the press.
       const int j2 = (j * 7 + 1234) % kTex;
-      fc *= std::max(0.0, 1 + s_.drag * (1 + s_.bite * lead) * (tex_[j2] + fr * (tex_[(j2 + 7) % kTex] - tex_[j2])) * std::min(1.0, moved * fs_ / 0.05));
+      fc *= std::max(0.0, 1 + bitten * s_.drag * (1 + s_.bite * lead) * (tex_[j2] + fr * (tex_[(j2 + 7) % kTex] - tex_[j2])) * std::min(1.0, moved * fs_ / 0.05));
       ++touching_;
       scrape_ += float(stiff_ * contact * g);
     }

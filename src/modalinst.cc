@@ -255,6 +255,26 @@ void ModalModel::stopString(int si, double f) {
   st.fStop = f;
 }
 
+void ModalModel::moveString(int si, double f) {
+  Str& st = strings[si];
+  const double r = f / st.f0, L = st.L / r;
+  ModalSet::Def d;
+  // (Stopped, a sitar's string ends on a fingertip pressing it to a curved
+  // fret: more loss, the more so the higher up; a shamisen's on the bare
+  // finger (no frets); a banjo's on a metal fret: none.)
+  const double soft = type_ == kSitar ? 0.5 / std::sqrt(r) : type_ == kShamisen ? 0.7 : 1.0;
+  const double t0 = r > 1.0001 ? st.t0 * soft : st.t0;
+  // (a koto's ji is the far end: the tsume still 3 cm from the fixed bridge)
+  stringDef(d, f, L, st.T, st.B * r * r, st.n, t0, st.fc, type_ == kKoto ? st.pluckAt * r : st.pluckAt / r, st.split);
+  if (type_ == kKoto) atFarEnd(d);
+  d.one = st.one;
+  for (const Str::Contact& c : st.contacts)
+    if (c.x < 0.5 * st.L) addContact(d, L, c.x, c.w, c.h, c.K);  // (the bridge's: the nut's is behind the finger)
+    else if (r < 1.0001) addContact(d, L, c.x, c.w, c.h, c.K);
+  set_.setVibMoved(st.vib, d, st.L * st.f0 / (st.fStop > 0 ? st.fStop : st.f0), L);
+  st.fStop = f;
+}
+
 float ModalModel::Bowed::step(float* bridgeForce) {
   // Delays: the whole loop is fs / f (less the filter's few samples), split at the bow.
   const double fs = 48000;
@@ -1300,6 +1320,36 @@ int ModalPlayer::nextInPool() {
   return best;
 }
 
+// The plan's stroke for a key struck now (the song's clock; live: none).
+const BanjoSlur* ModalPlayer::banjoNow(int key) {
+  const SongClock& clk = SongClock::get();
+  if (banjo_.empty() || !clk.playing) return nullptr;
+  const double now = clk.now;
+  if (banjoAt_ >= banjo_.size() || banjo_[banjoAt_].t > now + 0.04) banjoAt_ = 0;
+  while (banjoAt_ < banjo_.size() && banjo_[banjoAt_].t < now - 0.04) ++banjoAt_;
+  const BanjoSlur* best = nullptr;
+  for (std::size_t i = banjoAt_; i < banjo_.size() && banjo_[i].t <= now + 0.04; ++i)
+    if (banjo_[i].key == key && (!best || std::fabs(banjo_[i].t - now) < std::fabs(best->t - now))) best = &banjo_[i];
+  return best;
+}
+
+// The left hand's finger on string si, already at its new length. A hammer: the string thrown onto the fret, a push
+// close to its new end, stopped short by the metal. A pull-off: plucked sideways where the finger left it.
+// PJ_BANJO_HAMMER, PJ_BANJO_PULL: each one's force, x.
+void ModalPlayer::banjoTouch(int si, BanjoSlur::How how, double amp, double oldLen) {
+  const ModalModel::Str& st = m_.strings[si];
+  const double len = st.L * st.f0 / (st.fStop > 0 ? st.fStop : st.f0);
+  static const double kHammer = knob("PJ_BANJO_HAMMER", 1), kPull = knob("PJ_BANJO_PULL", 1);
+  const bool pull = how == BanjoSlur::kPull;
+  const double at = pull ? std::min(oldLen, 0.97 * len) : len - 0.012;
+  float shape[ModalSet::kModes] = {};
+  const int n = s_.def(st.vib).n;
+  for (int k = 1; k <= n; ++k) shape[k - 1] = float(stringShape(k, at, len));
+  s_.setExcitation(st.vib, shape);
+  if (pull) s_.pluck(st.vib, 3 * kPull * amp, 0.0015, 0.0005, 0.0003, 0.3 + 0.1 * urand());
+  else s_.pluck(st.vib, (how == BanjoSlur::kSlide ? 7.0 : si == 1 ? 5.2 : 8.8) * 1.15 * (si == 4 ? 1.12 : 1.0) * std::pow(len / st.L, 1.5) * kHammer * amp, 0.001, 0.0, 0.0005, 1.2 + 0.1 * urand());  // (the wound string's a little less)
+}
+
 void ModalPlayer::noteOn(int midi, int velocity) {
   if (midi < 0 || midi > 127) return;
   const ModalModel::Type t = m_.type();
@@ -1376,9 +1426,35 @@ void ModalPlayer::noteOn(int midi, int velocity) {
           return;
         }
       }
-      const int si = pickString(midi);
+      const BanjoSlur* q = t == ModalModel::kBanjo ? banjoNow(midi) : nullptr;
+      const int si = q ? q->string : pickString(midi);
       const ModalModel::Str& st = m_.strings[si];
       vib = st.vib;
+      if (t == ModalModel::kBanjo) {
+        slide_[si].to = -1;
+        if (q && q->how != BanjoSlur::kPick && rang_[si] == q->from && sinceOn_[vib] > 0.03 && s_.energy(vib) > 0) {
+          // The left hand: no pick. The string rings on at its new length, struck or plucked by the finger there.
+          if (keyOf_[vib] >= 0) vibOf_[keyOf_[vib]] = -1;
+          s_.damp(vib, 0);
+          const double oldLen = st.L * st.f0 / (st.fStop > 0 ? st.fStop : st.f0);
+          if (q->how == BanjoSlur::kSlide) {
+            const int steps = std::abs(midi - q->from);
+            slide_[si] = {q->from, midi, clock_ + q->secs / std::max(1, steps), q->secs / std::max(1, steps), amp};
+          } else {
+            m_.moveString(si, hz(midi));
+            banjoTouch(si, q->how, amp, oldLen);
+          }
+          keyOf_[vib] = midi;
+          vibOf_[midi] = vib;
+          sinceOn_[vib] = 0;
+          lastCents_[vib] = 0;
+          rang_[si] = midi;
+          ringTo_[si] = q->joins ? clock_ + 1.0 : 0;
+          return;
+        }
+        rang_[si] = midi;
+        ringTo_[si] = q && q->joins ? clock_ + 1.0 : 0;
+      }
       if (keyOf_[vib] >= 0 && keyOf_[vib] != midi) vibOf_[keyOf_[vib]] = -1;
       s_.damp(vib, 0);
       // The finger stops the string (its exc: the pluck place, now a larger
@@ -1558,6 +1634,8 @@ void ModalPlayer::noteOff(int midi) {
       if (bowKey_ == midi) bowKey_ = -1;
       break;
     case ModalModel::kBanjo:
+      if (vib < 5 && clock_ < ringTo_[vib]) { ringTo_[vib] = clock_ + 0.25; break; }  // (it rings on into the slur to come)
+      [[fallthrough]];
     case ModalModel::kShamisen:
       s_.damp(vib, 25);  // the left hand lifts
       break;
@@ -1583,25 +1661,43 @@ void ModalPlayer::render(float* out, int n) {
     const double bdt = m / m_.fs();
     clock_ += bdt;
     for (int v = 0; v < ModalSet::kMaxVib; ++v) sinceOn_[v] += bdt;
+    if (m_.type() == ModalModel::kBanjo)
+      for (int si = 0; si < 5; ++si) {
+        // (A slide: fret by fret, the finger pressed on; a string that rang on for a slur that never came.)
+        Slide& sl = slide_[si];
+        if (sl.to >= 0 && clock_ >= sl.next) {
+          sl.key += sl.to > sl.key ? 1 : -1;
+          const ModalModel::Str& st = m_.strings[si];
+          const double oldLen = st.L * st.f0 / (st.fStop > 0 ? st.fStop : st.f0);
+          m_.moveString(si, hz(sl.key));
+          banjoTouch(si, BanjoSlur::kSlide, sl.amp, oldLen);
+          sl.next += sl.every;
+          if (sl.key == sl.to) sl.to = -1;
+        }
+        if (ringTo_[si] > 0 && clock_ >= ringTo_[si]) {
+          ringTo_[si] = 0;
+          if (keyOf_[si] < 0) s_.damp(si, 25);
+        }
+      }
     // The bend (joystick): a sitar's meend pulls the string sideways (only up,
     // to a fourth); the others a semitone either way; a fiddle's vibrato.
     if (keyOf_[0] >= 0 || true) {
       const ModalModel::Type t = m_.type();
       if (t == ModalModel::kSitar || t == ModalModel::kBanjo || t == ModalModel::kShamisen || t == ModalModel::kFiddle ||
           t == ModalModel::kKoto) {
-        vibPh_ += 2 * M_PI * 5.5 * bdt;
+        vib_.turn(bdt, 5.5);  // (the fiddle's wheel, vibwheel.h: the plain turn, read as a sine)
         for (int k = 0; k < 128; ++k) {
           const int v = vibOf_[k];
           if (v < 0) continue;
           if (t == ModalModel::kFiddle) {
-            const double cents = 100 * roll_ + 100 * vibDepth_ * 4 * std::sin(vibPh_) * std::min(1.0, sinceOn_[v] / 0.4);
+            const double cents = 100 * roll_ + 100 * vibDepth_ * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
             m_.bowed[v].fNow = m_.bowed[v].f * std::exp2(cents / 1200);
             continue;
           }
           const ModalModel::Str& sv = m_.strings[v];
           const double base = t == ModalModel::kKoto ? kotoRatio_[v] : hz(k) / (sv.fStop > 0 ? sv.fStop : sv.f0);
           double cents = t == ModalModel::kSitar ? 500 * std::max(0.0, roll_) : 100 * roll_;
-          if (t == ModalModel::kFiddle) cents += 100 * vibDepth_ * 4 * std::sin(vibPh_) * std::min(1.0, sinceOn_[v] / 0.4);
+          if (t == ModalModel::kFiddle) cents += 100 * vibDepth_ * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
           // Only when the bend moves (a meend's or an oshide's glide runs on).
           if (std::fabs(cents - lastCents_[v]) < 0.2) continue;
           lastCents_[v] = cents;

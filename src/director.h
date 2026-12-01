@@ -60,6 +60,14 @@ enum {
   kCueOwnRamp,    // 0 .. 1: it leads up: the part's next note higher and harder, the band busier after it
   kCueOwnSize,    // 0 .. 1: how far it may grow, considered (0: a pad's note, a chord's, under a melody)
   kCueSlide,      // a wind's slide into this note from the one before (s; 0: none): the zahfa, src/zahfa.h
+  // The note's place, for whoever plans a long note's vibrato after the director (src/midifile.cc):
+  kCuePhraseStart,  // 1: the first note of a phrase in its part
+  kCueClimax,       // 1: the phrase's climax (the melody's highest note in it)
+  kCueMelody,       // 1: a note of the part that carries the melody
+  kCueVibNear,      // a note given no vibrato only for being short: its length x 1 / the shortest that gets one (under 1; else 0)
+  kCueVibWould,     // ... and the depth it would have had
+  kCueJoin,         // a flute's note, how it is joined to the one before (src/joins.h): 0 the player's own, 1 slurred,
+                    // 2 semi-slurred (the air kept on, the tongue brushing it), 3 tongued
   kCueDims
 };
 struct Cue {
@@ -150,6 +158,12 @@ Direction direct(const DirInput& in);
 struct BassNote { double on, off; int key; };
 struct BassVoices { bool mono = false; double chords = 0, held = 0; std::string why; };
 BassVoices bassVoices(std::vector<BassNote> notes);
+
+// How complicated a synth bass's line is (the owner, 2026-12-01: the new patches are better for "simpler bass lines with repeated
+// notes", the old, clean ones can be "if bass lines are complicated and the cleanliness of the bass helps in keeping things simple").
+// Octaves count as the same note. PJ_BASS_CLEAN 1 / 0: always / never clean.
+struct BassLine { bool clean = false; double moving = 0, names = 0, changes = 0, low = 0; std::string why; };
+BassLine bassLine(std::vector<BassNote> notes);
 // A level curve at a tick.
 float levelAt(const std::vector<std::pair<long, float>>& curve, long tick);
 

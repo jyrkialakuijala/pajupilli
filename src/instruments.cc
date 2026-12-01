@@ -251,6 +251,10 @@ double noteAhead(const Instrument& inst, int key, int velocity) {
       if (std::strcmp(b.name, "contrabass") == 0) ms = std::min(ms, kBow);
       return kBass * std::max(0.0, ms) / 1000;
     }
+  // (the bass drum (the author, 2026-12-01: 6 ms): its sound starts with the stroke but is heard 3-6 ms after it, its lows
+  // 5-10, more the bigger the drum, the same at every velocity. PJ_KICK_AHEAD_MS; 0: as written.)
+  static const double kKick = knob("PJ_KICK_AHEAD_MS", 6) / 1000;
+  if (std::strncmp(inst.name, "jazz-kick", 9) == 0 || std::strcmp(inst.name, "studio-kick") == 0) return std::max(0.0, kKick);
   // (the pianist's (the author, 2026-11-29): the bassist's rule by the key and, as a hard blow's
   // overtones ring and are heard sooner, shorter by the velocity: a half at 64, a quarter at 127:
   //     A sqrt((1 + c^2) / (r^2 + c^2)) 2^(-v / 64),  r = f / f(E1),

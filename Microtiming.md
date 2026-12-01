@@ -43,7 +43,12 @@ brain compensates the ear's low-frequency delay partly, but sensory dissonance a
 
 The point of it: keys in their rightful times make polyphony and complex harmony easier to follow.
 
-**[plan]** The same measurement for the feathered bass drum (0-8 ms), the toms, the low winds, the timpani.
+**[measured]** The bass drum alone, dry, velocities 48 to 110: its sound starts within 0.5 ms of the stroke, is heard 3-4 ms
+(16"), 4 (18"), 5 (20", 22"), 5-6 (studio) after it, its bands under 120 Hz 5-6, 6-7, 8-9, 9-10, 9-10, against a treble
+piano note; velocity hardly matters. **[owner]** 6 ms ahead, every bass drum (`PJ_KICK_AHEAD_MS`, 6; 0: as written), and
+the son's lane 6 later, so that its beat is heard as it was.
+
+**[plan]** The same measurement for the toms, the low winds, the timpani.
 
 ## 2. The pocket: who leans which way
 
@@ -183,6 +188,47 @@ the player already does is not done again, and an arc against a plain one of the
 
 Only the jazz rules are built. **[plan]** A `Direction` value "drive" for every style, from the same four sources (2.1),
 so that each style maps it to its own timing, level, articulation and tone.
+
+### 4.1 The Cuban son's lanes (`src/sonplan.cc`, built 2026-12-01)
+
+**[owner]** of *The Peanut Vendor*: "currently it feels 'German', there is nothing laid back in the beat"; with a text on the
+son's lanes (the 2-3 clave at the centre; the bass early on 4, the ponche, and the and of 2; the tres on the front edge;
+bongos, maracas and guiro behind, the bongo's low tone on 4 with the bass; the voice behind, back on 4).
+
+**[measured]** The file: kick, side-stick, hi-hat, cowbell, maracas and guiro within about 2 ms of the grid, the side-stick
+velocity 95 +- 0.9 on every quarter; the piano 19 ms late (24 spread) and the bass 4 ms late on its anticipations, both
+played in. The jazz pocket (section 2) leaves it alone.
+
+- **When:** a Cuban word in the name (manisero, peanut vendor, guaracha, guajira, montuno, mambo, salsa, cha cha, rumba) or
+  all six kinds of Latin percussion, 4/4, two drum roles on the grid. `PJ_SON` the depth, 1; 0 as written.
+- **Who moves:** a drum role with 85 % of its strokes within 9 ms of a sixteenth; and the bass as a whole, its own spread
+  kept. The rest, piano and congas here, keep their own timing (rule 4). ms at 166 a minute, longer at slower tempi:
+
+| | beat 1 | off-beat eighths | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| claves | 0 | 0 | 0 | 0 | 0 |
+| side-stick | +1 | +4 | +6 | +3 | -2 |
+| cowbell | 0 | +5 | +6 | +1 | +3 |
+| maracas | +10 | +14 | +10 | +10 | +8 |
+| hi-hat | +5 | +11 | +5 | +5 | +2 |
+| guiro | +4 (long) | +14 | +8 | +4 | +8 |
+| bongos, congas | +8 | +9 (-3 from 4 on) | +8 | +8 | -3 |
+| bass drum (struck 6 early besides) | +8 | 0 on the and of 2 and of 4, else +8 | +8 | +8 | 0 |
+| bass | 0 | -6 on the and of 2, of 3 and of 4, else 0 | 0 | 0 | -6 |
+
+- **Steady in a four-bar phrase, changing between phrases:** +-35 % by the band's level coming against the last four bars:
+  into a rise the drums less late and the bass more early, after it the other way. Each hand wanders by 2 ms, slowly.
+- **Weights:** the side-stick 0.9, 0.68, 0.82, 1 on 1 to 4; the maracas' and the guiro's off-beats lighter.
+- **Not built:** the tres' front edge and the snapped sixteenth pickups (no tres on the grid here, the piano is played),
+  the voice, the softened maracas attack, finding the clave's side.
+
+The ms are a [design] from the text's words, which give no numbers but "a few". **[owner]** then: the bass 3 ms less early
+(it was -9 and -3), since the bass has an advance of its own (`noteAhead`, by key and velocity) that others' few ms may
+include. **[computed]** Here, 547 notes of the plucked double bass: 25 ms (23 to 28), 15 of them the finger's pull before the
+string is let go, so the string speaks 10 ms early (8 to 13) and the lane comes on top: 16 on the anticipations. That
+advance was fitted so that the note is heard on the beat. `PJ_SON_BASS` scales the lane (1; 0: the advance alone).
+**[owner]** of the whole with these (bass -6 / 0, the bass drum's 6 ms in its own advance): "is good".
+A bass already earlier than its lane is left alone (*Manteca*, its bass 11 ms early on the anticipations, had been moved 5 later).
 
 ## 5. Rules for building it
 

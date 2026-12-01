@@ -344,6 +344,7 @@ void ReedPlayer::render(float* out, int n) {
     double lungTarget = 0;
     // Vibrato, fading in after 300 ms: the breath, or the jaw (rp.vib = 1).
     // (performer.h: Vibrato, a rotating complex number, breathing.)
+    vib_.cueFrom(vibFrom_);  // (the director's delay, where there is one)
     const double sv = vib_.step(bdt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_,
                                 std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);
     // (A clarinet, rp.vib < 0, plays straight: classical clarinettists use none.)

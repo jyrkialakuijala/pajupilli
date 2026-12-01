@@ -71,6 +71,7 @@ class ClockOscBank {
     double wSoft = 0.5, wHard = 0.2;
     double pwm = 0, shape = 0, shapeMod = 0, warp = 0, triWarp = 0, triLfos = 62;  // (see above)
     bool twin = false;  // (its triangle twice, on one counter: the left's LFOs, the right's; needs a shared clock)
+    double atKey = -1;  // (at an attack its counter stands here, a share of the period: the same punch each time; below 0: it runs free)
   };
 
   // Where the knobs stand: rise's share of the time (0 a falling saw, 1 a rising), the dwell's exponent (1 a triangle, 1/2 a
@@ -193,6 +194,15 @@ class ClockOscBank {
     std::fill(lineR_, lineR_ + kTaps, 0.0);
     std::fill(partR_, partR_ + kTaps, 0.0);
     for (Peak& p : tractR_) p.s1 = p.s2 = 0;
+  }
+  // An attack: the oscillators that start with the key begin a period (a step's worth of edge, band-limited as the others).
+  void strike() {
+    static const bool kAtKey = knob("PJ_OSC_ATKEY", 1.0) > 0;  // (0: every one free)
+    for (int k = 0; k < kOsc; ++k)
+      if (kAtKey && osc_[k].atKey >= 0 && run_[k].on) {
+        startPeriod(k, run_[k]);
+        if (twinOf_ == k) startPeriod(k, twin_);
+      }
   }
   // Once a control block (dt s): the note (fractional MIDI), the key's speed (0..1: harder, a narrower pulse).
   void control(double note, double vel, double dt, double detune = 1) {
@@ -359,6 +369,16 @@ class ClockOscBank {
       out[1] -= jump * std::sin(p);
     }
   }
+  // The counter to its start: the jump halved over the next fine sample (the edge's middle).
+  void startPeriod(int k, Run& r) {
+    const double from = r.table[r.count], fromS = r.form[r.count];
+    r.count = 0;
+    r.phase = 0;
+    if (r.live) plan(k, r);
+    for (r.phase = osc_[k].atKey * kSteps; r.phase >= r.len[r.count] && r.count < r.n - 1; ++r.count) r.phase -= r.len[r.count];
+    r.prev = 0.5 * (from + r.table[r.count]);
+    r.prevS = 0.5 * (fromS + r.form[r.count]);
+  }
   // A moved oscillator's next period.
   void plan(int k, Run& r) {
     if ((shaped_ && osc_[k].tri != 0) || &r == &twin_ || (attack_ > 0 && osc_[k].tri != 0 && osc_[k].triWarp != 0)) { planShape(k, r); return; }
@@ -385,7 +405,9 @@ class ClockOscBank {
     const double reach = std::min({std::fabs(o.pwm) + std::fabs(o.warp), 0.2, room});
     const double share = std::fabs(o.pwm) + std::fabs(o.warp);
     const double move = share > 0 ? (std::fabs(o.pwm) * std::sin(2 * M_PI * r.pwmPh) + std::fabs(o.warp) * std::tanh(wander / 3.3)) / share : 0;
-    const double edge = (1 - width_ - reach * move) * kSteps;
+    // (Both edges, about the middle of the part that is up: the fundamental's phase stands still, so a moving edge is no pitch.
+    // Past the period's end the part that is up wraps to its beginning.)
+    const double wide = 0.5 * reach * move, edge = (1 - width_ - wide) * kSteps, wrap = std::max(0.0, wide) * kSteps, cut = (1 + std::min(0.0, wide)) * kSteps;
     // The triangle's own steps: where each ends (ticks).
     double end[kTri];
     const bool walks = o.tri != 0 && o.triWarp != 0;
@@ -402,8 +424,12 @@ class ClockOscBank {
     while (at < kSteps - 1e-9 && m < kSegs) {
       double to = std::min(double(sn + 1), double(kSteps));
       if (walks) to = std::min(to, end[tn]);
-      const bool up = at >= edge - 1e-9;
-      if (o.pulse != 0 && !up) to = std::min(to, edge);
+      const bool up = at < wrap - 1e-9 || (at >= edge - 1e-9 && at < cut - 1e-9);
+      if (o.pulse != 0) {
+        if (at < wrap - 1e-9) to = std::min(to, wrap);
+        else if (at < edge - 1e-9) to = std::min(to, edge);
+        else if (at < cut - 1e-9) to = std::min(to, cut);
+      }
       if (to > at + 1e-9) {
         r.table[m] = o.saw * r.saw[sn] + (walks ? o.tri * r.saw[level(tn)] : t[sn]) + (up ? o.pulse : -o.pulse);
         r.len[m] = to - at;

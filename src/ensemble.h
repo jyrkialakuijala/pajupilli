@@ -186,7 +186,7 @@ class Ensemble {
     double noteAt = -1e9;
     double cents = 0;        // its offset from equal temperament
     double gl = 1, gr = 1;   // its pan (no room): gains left and right
-    double vg = 1, vgTo = 1, vgTau = 0.005;  // velocity's gain: now, its goal, how fast (s)
+    double vg = 1, vgTo = 1, vgTau = 0.005, vgAt = -1;  // velocity's gain: now, its goal, how fast (s), when it was set
     double sg = 1;           // (a shared string orchestra's player: its part's fader, x vgTo)
     int earSelf = -2;        // (... and the part it plays for, the band's channel; -2: the ensemble's)
     std::vector<float> room; // the room's pressure here, next block

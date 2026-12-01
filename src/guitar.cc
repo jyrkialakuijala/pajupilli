@@ -709,7 +709,7 @@ void Guitar::bend(int s, double cents) {
   tune(st, s, false);
 }
 
-void Guitar::pluck(int s, double depth, double fromBridge, double angle, double nail, int strum, double clack) {
+void Guitar::pluck(int s, double depth, double fromBridge, double angle, double nail, int strum, double clack, const Touch* touch) {
   Str& st = str_[s];
   st.plant = strum ? 0.0015 : kPlant_;
   st.flesh = strum == 2 ? 0.0038 : strum ? 0.0022 : kFlesh_;
@@ -720,6 +720,13 @@ void Guitar::pluck(int s, double depth, double fromBridge, double angle, double 
   st.hold = strum == 2 ? 200 : strum ? 25 : 300;
   st.wFlesh = strum == 2 ? 0.016 : strum ? 0.011 : 0.009;   // the pad going up; the fingers' backs going down
   st.wNail = strum == 2 ? 0.006 : strum ? 0.003 : 0.0015;   // the nail's face, not its edge
+  if (touch) {
+    st.plant *= touch->plant;
+    st.flesh *= touch->slip;
+    st.nailSlip *= touch->slip;
+    st.wFlesh *= touch->pad;
+    st.wNail *= touch->nail;
+  }
   st.fromBridge = std::clamp(fromBridge, 0.02, 0.5 * st.len);
   // The force that holds the string that far aside there.
   st.force = s_.str[s].tension * depth * st.len / (st.fromBridge * (st.len - st.fromBridge));
@@ -743,14 +750,14 @@ void Guitar::pluck(int s, double depth, double fromBridge, double angle, double 
   quiet_ = 0;
 }
 
-void Guitar::pick(int s, double depth, double fromBridge, double angle, double rise, double width) {
+void Guitar::pick(int s, double depth, double fromBridge, double angle, double rise, double width, double slip, double hold) {
   Str& st = str_[s];
   // The pick's push: one narrow edge (0.8 mm) from first touch to the slip, no flesh; it hardly
   // stops the string as it passes (research/steel_guitar.md 4.1).
   st.plant = std::clamp(rise, 0.0003, 0.004);
   st.flesh = 0;
-  st.nailSlip = 0.00015;
-  st.hold = 40;
+  st.nailSlip = slip;
+  st.hold = hold;
   st.fromBridge = std::clamp(fromBridge, 0.02, 0.5 * st.len);
   st.force = s_.str[s].tension * depth * st.len / (st.fromBridge * (st.len - st.fromBridge));
   st.nail = 1;

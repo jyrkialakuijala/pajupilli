@@ -175,12 +175,15 @@ class Guitar {
   // clack: 0 .. 1, the nail striking the string as the finger takes it, a
   // short knock before the pull (the hardest strokes; flamenco's): it adds
   // to the upper middle of the tone, not to the very top.
-  void pluck(int s, double depth, double fromBridge, double angle, double nail, int strum = 0, double clack = 0);
+  // touch: whose finger (null: the usual one): how wide its pad and its nail lie on the string, how slow the string leaves them (x).
+  struct Touch { double pad = 1, nail = 1, slip = 1, plant = 1; };
+  void pluck(int s, double depth, double fromBridge, double angle, double nail, int strum = 0, double clack = 0, const Touch* touch = nullptr);
   // A pick: string s pushed `depth` (m) aside at `fromBridge` (m), `angle` from the top's plane
   // (rad: a down stroke ~ +0.25, along and a little in; an up stroke ~ pi + 0.12), over `rise`
   // seconds, then slipping off the edge. It passes: the string's sound goes on. width: the
-  // edge's on the string (m; a thumb-pick's 1.5 mm).
-  void pick(int s, double depth, double fromBridge, double angle, double rise = 0.001, double width = 0.0008);
+  // edge's on the string (m; a thumb-pick's 1.5 mm); slip: how long it takes off the edge (s);
+  // hold: what it takes of the string's sound while it touches (1/s).
+  void pick(int s, double depth, double fromBridge, double angle, double rise = 0.001, double width = 0.0008, double slip = 0.00015, double hold = 40);
   // A bass player's finger: the pad (`width` m wide, calloused) takes the string over `rise`
   // seconds, pulls it `depth` aside and lets it slip off in `slip` seconds; no nail.
   void pluckPad(int s, double depth, double fromBridge, double angle, double width, double rise, double slip);

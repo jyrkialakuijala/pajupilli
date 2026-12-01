@@ -138,8 +138,17 @@ void SnarePlayer::noteOn(int midi, int velocity) {
     brushing_ = true;
     return;
   }
+  static const double kSoftOn = std::pow(10.0, knob("PJ_SNARE_UNDER_DB", -6) / 20), kOff = std::pow(10.0, knob("PJ_SNARE_UNDER_OFF_DB", -4) / 20);
+  double kSoft = kSoftOn;  // (off 2 and 4, so much further back: _OFF_DB)
+  if (lifted_) {
+    const SongClock& ck = SongClock::get();
+    const double b = ck.beat - ck.lateNow() / std::max(ck.beatLen, 0.1);
+    const long at = std::lround(b);
+    if (std::fabs(b - at) > 0.2 || (at % std::max(1L, std::lround(ck.beatsPerBar))) % 2 != 1) kSoft *= kOff;
+  }
+   // (under the ride, the left hand lifted: so much softer, and not drawn on)
   if (midi == 37) {  // the cross-stick: no brush stroke, and the left hand is not circling
-    s.crossStick(0.3 + 2.7 * fastPow(std::clamp(velocity, 1, 127) / 127.0, 1.4));
+    s.crossStick((lifted_ ? kSoft : 1.0) * (0.3 + 2.7 * fastPow(std::clamp(velocity, 1, 127) / 127.0, 1.4)));
     sinceTap_ = 100;  // (that hand holds the stick)
     return;
   }
@@ -192,7 +201,7 @@ void SnarePlayer::noteOn(int midi, int velocity) {
   const double th = -0.6 + 0.25 * (ur() - 0.5);
   rhAng_ = 1.2 + 0.2 * (ur() - 0.5);
   b.jump(r * std::cos(th), r * std::sin(th), rhAng_);
-  const double v = strokeSpeed(velocity, dyn_), vel = std::clamp(velocity, 1, 127) / 127.0;
+  const double v = strokeSpeed(velocity, dyn_) * (lifted_ ? fastPow(kSoft, 0.8) : 1.0), vel = std::clamp(velocity, 1, 127) / 127.0;
   if (midi == 39) {  // the slap: flat, pressed in, not drawn
     b.strike(v * slapGain(), 0.5e-3, 3e-3, 0.035);
     rhT_ = -1;
@@ -207,8 +216,8 @@ void SnarePlayer::noteOn(int midi, int velocity) {
   // at a flatter slant (its wire ends arriving over a longer time), leans
   // on the head a little more, and is drawn further and for longer.
   const double room = std::clamp((gap_ / std::max(pulse_, 0.1) - 0.5) / 0.4, 0.0, 1.0);  // 0: half a beat or less .. 1: a beat
-  const double sw = sweeps_ ? tapSwoosh_ * (brushing_ ? 0.5 + 0.5 * room : 0.4) : 0;
-  rhDur_ = sweeps_ ? std::clamp((0.45 + 0.25 * sw) * gap_, 0.05, 0.50) * (0.9 + 0.2 * ur()) : 0;
+  const double sw = sweeps_ && !lifted_ ? tapSwoosh_ * (brushing_ ? 0.5 + 0.5 * room : 0.4) : 0;
+  rhDur_ = sweeps_ && !lifted_ ? std::clamp((0.45 + 0.25 * sw) * gap_, 0.05, 0.50) * (0.9 + 0.2 * ur()) : 0;
   rhV0_ = 0.25 + 0.6 * vel + 0.2 * sw;
   rhX_ = r * std::cos(th); rhY_ = r * std::sin(th);
   const double dir = th + (ur() < 0.7 ? 1 : -1) * (1.3 + 0.5 * ur());  // across, mostly towards the drummer's left
@@ -221,7 +230,7 @@ void SnarePlayer::noteOn(int midi, int velocity) {
   // still and let further in: a fuller slap with more of the drum in it.
   double hard = 1, spread = (2.5 + 1.5 * ur() + 1.2 * sw) * 1e-3, follow = (0.6 + 1.0 * vel + 0.3 * sw) * 1e-3;
   if (brushing_) hard = 1 + (fastPow(10.0, meat_ / 20) - 1) * room;
-  const bool flat = brushing_ && room > 0.5 && !lastFlat_ && ur() < flatShare_;
+  const bool flat = !lifted_ && brushing_ && room > 0.5 && !lastFlat_ && ur() < flatShare_;
   lastFlat_ = flat;
   if (flat) {
     hard *= flatHard_ * slapGain();
@@ -488,17 +497,50 @@ void SnarePlayer::control(double dt) {
   //   3  quicker: short lateral strokes, there and back a figure, turning on each of its strokes, a snap on 2 and 4.
   // (PJ_SNARE_FIGURE_WAY: one of them whatever the tempo. Kept until 4 % past a border.)
   static const int kWay = int(knob("PJ_SNARE_FIGURE_WAY", -1));
+  // (The eight, swelling into 2 and 4 in the ride's gap, up to PJ_SNARE_FIGURE_OVAL a minute, the oval above it to 150: 150, none; 115, as at first. The owner,
+  // 2026-12-01, of the oval at 130: "something is off", "the ride hides the swoosh": its swells, through the skip on to 1 and 3, lie where the ride is busiest.)
+  static const double kOval = knob("PJ_SNARE_FIGURE_OVAL", 150);
   const SongClock::Figure* figure = nullptr;
   if (clock.valid && handKept && kTurn <= 0)
     for (const SongClock::Figure& f : clock.figures)
       if (clock.beat >= f.b0 - 0.5 && clock.beat < f.b1) figure = &f;
   if (figure) {
-    const double bpm = 120 / (figure->len * std::max(B, 0.05)), at[3] = {85, 115, 150};
+    const double bpm = 120 / (figure->len * std::max(B, 0.05)), at[3] = {85, kOval, 150};
     int way = 0;
     for (int i = 0; i < 3; ++i)
       if (bpm >= at[i] * (figureIn_ < 0.01 ? 1 : figureWay_ > i ? 0.96 : 1.04)) way = i + 1;
     figureWay_ = kWay >= 0 ? std::min(kWay, 3) : way;
     turnBeats_ = (figureWay_ == 1 || figureWay_ == 2 ? 2 : 1) * figure->len;
+    // Way 1 has two motions, both kept (the owner, 2026-12-01: "I don't know which is better -- I need more time and experience, can we keep both in a
+    // meaningful way"): under a busy melody an even round oval, plain, its lulls alike; where the melody leaves room the eight, with the deeper lulls.
+    // Eight bars at a time, by the melody of those bars; the hand goes over between them, over two beats. (PJ_SNARE_FIGURE_ROUND: -1 so; 0 always the
+    // eight; 1 always the round. _ROUND_AT: how busy.)
+    static const int kRound = int(knob("PJ_SNARE_FIGURE_ROUND", -1));
+    static const double kRoundAt = knob("PJ_SNARE_FIGURE_ROUND_AT", 0);
+    double to = kRound;
+    if (kRound < 0) {
+      const double len = 8 * std::max(1.0, clock.beatsPerBar);
+      const long ph = long(std::floor((clock.beat + 0.5) / len));
+      if (ph != roundPhrase_) {
+        roundPhrase_ = ph;
+        std::vector<double> by;  // (each phrase's melody; the piece's middle one between busy and not, within 0.45 and 0.85: _ROUND_AT 0)
+        double here = 0;
+        for (long p = 0; double(p) * len < double(clock.melody.size()); ++p) {
+          double sum = 0, n = 0;
+          for (long b = long(p * len), e = long((p + 1) * len); b < e && b < long(clock.melody.size()); ++b) { sum += clock.melody[b]; ++n; }
+          if (n > 0) by.push_back(sum / n);
+          if (p == ph && n > 0) here = sum / n;
+        }
+        double at = kRoundAt;
+        if (at <= 0 && !by.empty()) {
+          std::nth_element(by.begin(), by.begin() + by.size() / 2, by.end());
+          at = std::clamp(by[by.size() / 2], 0.45, 0.85);
+        }
+        roundTo_ = here >= at ? 1 : 0;
+      }
+      to = roundTo_;
+    }
+    roundIn_ += (to - roundIn_) * (figureIn_ < 0.01 ? 1.0 : std::min(1.0, dt / (2 * std::max(B, 0.1))));
   }
   if (ballad_ && !figure && kTurn <= 0) turnBeats_ = 2;  // (the ballad's sweep)
   figureIn_ += ((figure ? 1.0 : 0.0) - figureIn_) * std::min(1.0, dt / std::max(B, 0.1));
@@ -596,7 +638,9 @@ void SnarePlayer::control(double dt) {
   //   - and now and then, at the end of a phrase (every eighth turn, most
   //     times), one turn is not a circle but a sweep across and back, flat.
   static const double kSteady = knob("PJ_SNARE_STEADY", 0.8), kBear = knob("PJ_SNARE_BEAR", 1.6), kAlone = knob("PJ_SNARE_ALONE", 2.2), kFigureLoad = knob("PJ_SNARE_FIGURE_LOAD", 1);
-  static const double kWayLoad[4] = {2.2, 2.4, 2.6, 2.2};  // (as loud as without the figure)
+  // (As loud as without the figure. The circle's, under 85, PJ_SNARE_FIGURE_SLOW: heavier, the owner, 2026-12-01: "could be a bit louder, it doesn't
+  // seem to do its work"; and the more the slower, the brush moving slower: below.)
+  static const double kWayLoad[4] = {knob("PJ_SNARE_FIGURE_SLOW", 4.0), 2.4, 2.6, 2.2};
   // (The left hand alone under the ride: over a bar into it and out of it.)
   alone_ += ((handKept && turnBeats_ <= 1 ? 1.0 : 0.0) - alone_) * std::min(1.0, dt / (2 * std::max(B, 0.1)));
   if (phase_ < lastPhase_ - kPi) {  // (round)
@@ -664,9 +708,55 @@ void SnarePlayer::control(double dt) {
   // (With the ride's figure: the motion by its way: wide and round; wide and a figure of eight; an oval of 4 to 5 inches' half; short and flat. Nearer the head's
   // middle, so that the two ends sound alike.)
   static const double kWide[4] = {1.1, 1.1, 0.95, 0.6}, kFlat[4] = {0, 0.7, 0.35, 0.8}, kEight[4] = {0, 0.35, 0, 0};
-  const double wide = 1 + figureIn_ * (kWide[figureWay_] - 1), eight = figureIn_ * kEight[figureWay_];
-  const double syf = (1 - eight) * (1 - figureIn_ * kFlat[figureWay_]) * sy + eight * std::sin(2 * phase_);
-  const double xl = (-0.26 + 0.12 * figureIn_ + rl.cx + 0.36 * wide * rl.rx * std::cos(phase_)) * R, yl = (0.08 + rl.cy + 0.33 * rl.ry * syf) * R;
+  const double ov = figureWay_ == 1 ? roundIn_ : 0.0, cen = figureIn_ * ov;  // (the round: an even oval about the head's middle, its ends on 1 and 3 alike)
+  const double wide = 1 + figureIn_ * (kWide[figureWay_] - 0.05 * ov - 1), eight = figureIn_ * kEight[figureWay_] * (1 - ov), flat = kFlat[figureWay_] - 0.4 * ov;
+  const double syf = (1 - eight) * (1 - figureIn_ * flat) * sy + eight * std::sin(2 * phase_);
+  const double xl = (-0.26 + 0.12 * figureIn_ + 0.10 * cen + rl.cx + 0.36 * wide * rl.rx * std::cos(phase_)) * R, yl = (0.08 - 0.06 * cen + rl.cy + 0.33 * rl.ry * syf) * R;
+  // Under the ride (PJ_SNARE_UNDER_RIDE: 1 the sweep goes on as ever; 0, after the owner's notes of 2026-12-01, "usually no": it trades places with it).
+  // 0, the default ("lifts is better, but perhaps the remaining brushes should be more rhythmic, simple, repetitive and less loud"): the sweep only in a slow piece (a ballad's, under 85
+  // a minute, out again over 90) or over a brushed ride; else the left hand lifts after the ride's first beat. The file's own strokes are then short
+  // and softer (PJ_SNARE_UNDER_DB). In the last bar before the ride the sweep grows (to 1.35), and it comes back over the ride's last bar.
+  {
+    static const double kUnder = knob("PJ_SNARE_UNDER_RIDE", 0);
+    double to = 1;
+    compT_ -= dt;
+    if (kUnder <= 0 && clock.valid) {
+      const double bt = clock.beat, bpm = 60 / std::max(B, 0.05);
+      underSlow_ = bpm < (underSlow_ ? 90 : 85);
+      const bool ok = underSlow_ || clock.brushedAt(bt) || (figure && figureWay_ == 3);  // (over 150 the short strokes with the ride's figure: "sounds right")
+      if (clock.rideAt(bt)) {
+        if (!ok && clock.rideAt(bt - 1)) {
+          double left = 4;
+          for (int i = 1; i <= 4; ++i)
+            if (!clock.rideAt(bt + i)) { left = i - (bt - std::floor(bt)); break; }
+          to = left < 4 ? std::clamp(1 - left / 4, 0.0, 1.0) : 0;
+        }
+      } else if (!ok) {
+        for (int i = 1; i <= 4; ++i)
+          if (clock.rideAt(bt + i)) { to = 1 + 0.35 * std::clamp(1 - (i - (bt - std::floor(bt))) / 4, 0.0, 1.0); break; }
+      }
+      under_ += (to - under_) * std::min(1.0, dt / (0.5 * std::max(B, 0.1)));
+      const double b = bt - clock.lateNow() / std::max(B, 0.1);
+      lifted_ = !ok && clock.rideAt(bt);
+      // (The left hand then: one plain pattern that does not change, a soft dry tap on 2 and 4, PJ_SNARE_UNDER_VEL on the file's scale (0: none), where the
+      // file has no stroke near it.)
+      static const double kVel = knob("PJ_SNARE_UNDER_VEL", 40);
+      if (lifted_ && kVel > 0 && under_ < 0.05 && !rhBusy && compBeat_ >= 0 && b > compBeat_ && b - compBeat_ < 1) {
+        const long n = std::max(1L, std::lround(clock.beatsPerBar));
+        const long at = long(std::floor(b));
+        if (double(at) > compBeat_ && (at % n) % 2 == 1 && !(n == 3 && at % n != 1) && !clock.snareIn(at - 0.15, at + 0.15)) {
+          lh.jump(-0.42 * R, 0.1 * R, 2.2);
+          lh.strike(ownSpeed(kVel, dyn_), 3.0e-3, 0.7e-3, 0.03);
+          compT_ = 0.15;
+        }
+      }
+      compBeat_ = b;
+    } else {
+      under_ = 1;
+      lifted_ = false;
+    }
+  }
+  if (compT_ > 0) { s.wake(); return; }
   if (lh.up()) lh.jump(xl, yl, 2.2 + rl.ang);
   lh.place(xl, yl, 2.2 + rl.ang);
   // (Alone it bears down more through the pull and lets go more behind it, PJ_SNARE_BEAR, the turn's mean as it was, and carries the missing
@@ -693,8 +783,20 @@ void SnarePlayer::control(double dt) {
       }
     }
   }
+  // (A slow sweep's grip on the coating, PJ_SNARE_SLOW_GRIP, that of a round of 1.46 s, and _EXP its growth with the round's seconds: the owner, 2026-12-01: "the
+  // slower woosh needs to be respectively louder, perhaps there is less friction or energy loss with the membrane". The circle under the ride and
+  // the ballad's sweep. Heard: "all good, perhaps the slow grip can be 0.5 db less loud": 1.5 to 1.39, the ballad's x 0.93.)
+  {
+    static const double kGrip = knob("PJ_SNARE_SLOW_GRIP", 1.39), kExp = knob("PJ_SNARE_SLOW_GRIP_EXP", 1.0);
+    const double by = fastPow(std::max(P, 0.05) / 1.46, kExp), circle = figureWay_ == 0 ? figureIn_ : 0.0;
+    lh.setGrip(1 + circle * (std::clamp(kGrip * by, 1.0, 4.0) - 1) + (1 - circle) * balladIn_ * (std::clamp(0.93 * by, 1.0, 4.0) - 1));  // (the ballad's, by its seconds alone)
+  }
+  static const double kRoundLoad = knob("PJ_SNARE_FIGURE_ROUND_LOAD", 2.6);
+  double wayLoad = kFigureLoad * (figureWay_ == 1 ? kWayLoad[1] + (kRoundLoad - kWayLoad[1]) * roundIn_ : kWayLoad[figureWay_]);
+  if (figureWay_ == 0 && figureIn_ > 0.01)  // (its weight by the round's own seconds, 1.46 s at 82, not by the steps of `usual`)
+    wayLoad *= std::clamp(P / 1.46, 0.9, 1.5) / fastPow(turnBeats_ / usual, kTurnLoad);
   const double bear = 0.5 + (kBear - 0.5) * alone_ * (1 - figureIn_), ease0 = std::max(0.3, 0.8 - 0.3 * (bear - 0.5));
-  lh.rest(load * (1 + 0.35 * balladIn_) * (1 + (kAlone - 1) * alone_) * (1 + (kFigureLoad * kWayLoad[figureWay_] - 1) * figureIn_) * (1 + figureIn_ * (swell - 1)) * rl.load * (ease0 + bear * (1 - balladIn_) * (pull - 1) / std::max(pull_, 1e-6) + 0.1 * balladIn_) * dynK);
+  lh.rest((under_ < 0.05 ? 0.0 : under_) * load * (1 + 0.35 * balladIn_) * (1 + (kAlone - 1) * alone_) * (1 + (wayLoad - 1) * figureIn_) * (1 + figureIn_ * (swell - 1)) * rl.load * (ease0 + bear * (1 - balladIn_) * (pull - 1) / std::max(pull_, 1e-6) + 0.1 * balladIn_) * dynK);
   // The right hand, when it has no stroke to play: circling too, on its own
   // side and the other way round, half a turn behind (its pull falls where
   // the left hand eases). Between strokes that are coming it is in the air

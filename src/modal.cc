@@ -68,6 +68,45 @@ void ModalSet::setVib(int i, const Def& d) {
   coefs(v);
 }
 
+void ModalSet::setVibMoved(int i, const Def& d, double oldLen, double newLen) {
+  Vib& v = vib_[i];
+  const int n0 = v.def.n, n1 = d.n;
+  const double end = std::min(oldLen, newLen);
+  static thread_local float nx[2][kModes], nv[2][kModes];
+  for (int p = 0; p < 2; ++p) {
+    double yEnd = 0, vEnd = 0;  // (at the finger: zero from now on, the rest a straight line off)
+    if (newLen < oldLen)
+      for (int k = 1; k <= n0; ++k) {
+        const double w = std::sin(k * M_PI * end / oldLen);
+        yEnd += w * v.x[p][k - 1];
+        vEnd += w * v.v[p][k - 1];
+      }
+    for (int j = 1; j <= kModes; ++j) {
+      double x = 0, u = 0;
+      if (j <= n1) {
+        const double b = j * M_PI / newLen;
+        for (int k = 1; k <= n0; ++k) {
+          const double a = k * M_PI / oldLen, dm = a - b, dp = a + b;
+          const double in = (std::fabs(dm * end) < 1e-9 ? 0.5 * end : std::sin(dm * end) / (2 * dm)) - std::sin(dp * end) / (2 * dp);
+          x += in * v.x[p][k - 1];
+          u += in * v.v[p][k - 1];
+        }
+        const double ramp = newLen / (j * M_PI) * (j & 1 ? 1 : -1);
+        x = 2 / newLen * (x - ramp * yEnd);
+        u = 2 / newLen * (u - ramp * vEnd);
+      }
+      nx[p][j - 1] = float(x);
+      nv[p][j - 1] = float(u);
+    }
+  }
+  v.rT = -1;
+  setVib(i, d);
+  for (int p = 0; p < 2; ++p) {
+    std::copy(nx[p], nx[p] + kModes, v.x[p]);
+    std::copy(nv[p], nv[p] + kModes, v.v[p]);
+  }
+}
+
 void ModalSet::setExcitation(int i, const float* shape) { std::copy(shape, shape + kModes, vib_[i].exc); }
 
 void ModalSet::coefs(Vib& v) {

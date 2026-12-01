@@ -98,6 +98,16 @@ Player::Player(Flute& f) : Performer(f), flute_(f) {
   kKickT_ = knob("PJ_KICKT", 0.06);
   kickT_ = kKickT_;
   kKickDyn_ = knob("PJ_KICKDYN", 0.9);
+  // The semi-slur's brush of the tongue: how long, its release (s), and how much of the tongue's opening it leaves.
+  kSemi_ = knob("PJ_SEMISLUR", 1);
+  // (By the instrument, for the same 4-6 dB dip in the line: a recorder's windway holds the tone through
+  // it, a whistle's and an ocarina's, loosely coupled, drops it at a feather's touch.)
+  const bool duct = inst_.kind == Kind::kDuct, recorder = std::strcmp(inst_.family, "recorder") == 0;
+  kSemiClosed_ = knob("PJ_SEMI_CLOSED", recorder ? 0.014 : 0.010);
+  kSemiRelease_ = knob("PJ_SEMI_RELEASE", 0.010);
+  kSemiFloor_ = knob("PJ_SEMI_FLOOR", recorder ? 0.45 : duct ? 0.8 : 0.45);
+  kJoinTongue_ = knob("PJ_JOIN_TONGUE", recorder ? 0.020 : duct ? 0.012 : 0.018);  // a note tongued in a joined line (kCueJoin 3): the seal (s)
+  kJoinTry_ = int(knob("PJ_JOINTRY", 0));        // (experiments: every overlapped key joined so)
 }
 
 void Player::noteOn(int midi, int velocity) {
@@ -143,11 +153,15 @@ void Player::noteOn(int midi, int velocity) {
   const int from = note_;
   note_ = midi;
   keyVel_ = velocity;
+  if (kJoinTry_) joinCue_ = kJoinTry_;
+  joinTongue_ = joinCue_ == 3 && legato;
   // research/playing_techniques.md 5.1: overlap = slur; a short gap = "du";
   // from silence, velocity picks a breath attack, "tu" or an accented "t".
   // (Performer::articulate: overlap and velocity also choose tongued legato
   // and a glide.)
-  const Attack a = art == kArtSlur || art == kArtGlide ? kSlur
+  const bool panRun = pipes_ && tongueCue_ > 0;
+  const Attack a = (joinCue_ == 3 && legato && !pipes_ && art != kArtGlide) ? (velocity > 90 / std::max(0.3, hardness_) ? kTu : kDu)
+                   : art == kArtSlur || art == kArtGlide ? kSlur
                    : art == kArtTongueLegato || art == kArtDu ? kDu
                    : art == kArtBreath ? kBreath
                    : art == kArtAccent ? kAccent : kTu;
@@ -163,7 +177,7 @@ void Player::noteOn(int midi, int velocity) {
   if (a == kSlur && art == kArtSlur && !trill_ && from >= 0 && from != midi &&
       slurGesture(inst_.name, from, midi, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &gesture_, sinceOn_)) {
     if (gesture_.fails) {
-      a1 = kDu;
+      a1 = kLu;  // (no gesture found: the lightest tongue, the air kept on)
     } else {
       practised_ = true;
       slurDir_ = midi > from ? 1 : -1;
@@ -184,6 +198,24 @@ void Player::noteOn(int midi, int velocity) {
     a1 = kLu;
   }
   tongueCue_ = 0;
+  // Semi-slurred (the director's kCueJoin, or a live overlapped key struck a little harder than the one
+  // before): the air goes on, the tongue only brushes it ("lu", "ru"). A slur's practised gesture under
+  // it. A pan pipe's is its own "l" (above).
+  semi_ = false;
+  if (!trill_ && art != kArtGlide && from >= 0 && from != midi && legato) {
+    const bool brush = joinCue_ == 2 || (joinCue_ == 0 && art == kArtTongueLegato && velocity < kRetongue_ / std::max(0.3, hardness_));
+    if ((brush || joinCue_ == 1) && pipes_ && !panRun) a1 = kLu;
+    if (brush && !pipes_ && kSemi_ > 0) {
+      if (slurGesture(inst_.name, from, midi, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &gesture_, sinceOn_) && !gesture_.fails) {
+        practised_ = true;
+        slurDir_ = midi > from ? 1 : -1;
+        gesture_.tongue = 0;  // (the brush is the tongue here)
+      }
+      semi_ = true;
+      a1 = kLu;
+    }
+  }
+  joinCue_ = 0;
   // A slur down a semitone or two: bent on the pipe at the lips (a player's choice, a semitone
   // the likelier), and once bent, slurs within its two semitones stay on it (back up unbent).
   {
@@ -252,6 +284,23 @@ void Player::seed(unsigned s) {
   tkk_ = knob("PJ_PAN_TKK", -1) >= 0 ? knob("PJ_PAN_TKK", -1) > 0 : Rng(randomSeed(2, int(s))).next() % 3 == 0;
   vib_.setPhase(M_PI * (1 + urand()));
   flutterPhase_ = M_PI * (1 + urand());
+}
+
+// How much of its opening the tongue leaves in a semi-slur: measured by the jet it feeds, so the brush is
+// the same touch on a piccolo and a bass recorder (the tongue's own opening is ~9 x a flute's jet; the
+// pressure behind the jet falls by 1 / (1 + (jet / opening)^2): PJ_SEMI_FLOOR, x the jet's area).
+double Player::semiFloor() const {
+  const Embouchure& e = flute_.embouchure();
+  const bool duct = flute_.duct();  // (its jet is the windway's)
+  const double jet = 0.8 * (duct ? inst_.design->jet.h * inst_.design->jet.width : e.lipH * e.lipWidth);
+  return std::clamp(kSemiFloor_ * jet / 50e-6, 0.01, 0.6);
+}
+
+// The touch in a line, by the note: a low note's air column rings on longer and needs a longer touch to be
+// heard, (x (440 / f)^0.4); a quick note has no room for it (at most an eighth of it).
+double Player::touchScale() const {
+  const double s = std::clamp(fastPow(440.0 / noteFrequency(std::max(note_, 0)), 0.4), 0.5, 2.0);
+  return joinLen_ > 0 ? std::min(s, 0.125 * joinLen_ / std::max(1e-3, kSemiClosed_)) : s;
 }
 
 double Player::slurKick(int to) {
@@ -335,7 +384,7 @@ void Player::applyNote(Attack a) {
       glottisClock_ = 0;
       break;
     case kDu:  // soft tongue: short seal, gentle release (a practised slur's "d": its own length)
-      tongueClosed_ = soft ? gesture_.tongue : 0.002;
+      tongueClosed_ = soft ? gesture_.tongue : joinTongue_ && !pipes_ ? kJoinTongue_ * touchScale() : 0.002;
       tongueRelease_ = 0.008;
       lungAttack_ = 0.005;
       break;
@@ -344,6 +393,11 @@ void Player::applyNote(Attack a) {
       tongueRelease_ = 0.006;
       lungAttack_ = 0.005;
       tongueFloor_ = 0.35;
+      if (!pipes_) {  // (a fingered flute's: the tongue's brush long enough for the fingers to change under it)
+        tongueClosed_ = (semi_ ? kSemiClosed_ : 0.004) * touchScale();
+        tongueRelease_ = kSemiRelease_;
+        tongueFloor_ = semi_ ? semiFloor() : 0.5 * semiFloor();
+      }
       break;
     case kGu:  // the back of the tongue against the soft palate, gently: a rounder, later start
       tongueClosed_ = 0.003;
@@ -362,7 +416,7 @@ void Player::applyNote(Attack a) {
       // Soft keys: a slow push and a lazy tongue (16 ms); hard keys: a fast
       // push and a sharp release (2 ms).
       const double v = keyVel_ / 127.0;
-      tongueClosed_ = 0.004;
+      tongueClosed_ = joinTongue_ && !pipes_ ? kJoinTongue_ * touchScale() : 0.004;
       tongueRelease_ = 0.002 + 0.014 * (1 - v);
       lungAttack_ = 0.005 * std::exp2((64 - keyVel_) / 40.0);
       break;
@@ -398,6 +452,8 @@ void Player::applyNote(Attack a) {
 // take less of the hand (a small rim: a little rocking bends them far).
 void Player::direct(const Cue& c) {
   Performer::direct(c);
+  joinCue_ = int(std::lround(c.v[kCueJoin]));
+  joinLen_ = c.v[kCueOwnLen];
   if (!pipes_) return;
   tongueCue_ = int(std::lround(c.v[kCueTongue]));
   endSoft_ = c.v[kCuePhraseEnd] > 0.5f && c.v[kCuePhraseEnd] < 1.5f;  // (the piece's own end: as written)
@@ -428,6 +484,7 @@ void Player::aim(double dt) {
     const bool across = inst_.kind == Kind::kFlute;
     const HeldAim::Kind k = std::strcmp(inst_.name, "shakuhachi") == 0 ? HeldAim::kUpDown : across ? HeldAim::kTransverse : HeldAim::kFree;
     held_aim_.setKind(k, randomSeed(11, int(aimSeed_)));
+    if (inst_.kind == Kind::kDuct) held_aim_.setCircle(std::min(1.0, 1 / (inst_.emb * inst_.emb)));  // (a tenor, a bass recorder)
     flute_.setTransverse(across);
   }
   aimSince_ += dt;
@@ -437,7 +494,9 @@ void Player::aim(double dt) {
   }
   const bool on = note_ >= 0 && blowing_;
   const double loud = std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0);
-  const double high = std::clamp((note_ - 69) / 17.0, 0.0, 1.0);
+  // (a recorder's register is its own compass's: four sizes of one instrument)
+  const int low = inst_.kind == Kind::kDuct && inst_.design ? inst_.lo + inst_.transpose + 4 : 69;
+  const double high = std::clamp((note_ - low) / 17.0, 0.0, 1.0);
   const double accent = cued_ ? std::max(0.0, double(cue_.v[kCueAccent])) : 0.0;
   double down = 0, side = 0, turn = 0;
   held_aim_.step(dt, on, loud, high, accent, aimEnd_, aimSince_, sinceOff_, &down, &side, &turn);
@@ -614,7 +673,8 @@ void Player::render(float* out, int n) {
         // The breath tunes by ear on the note (the ear's correction), the
         // roll (pitch bend) blows harder or softer.
         lungTarget = blowing_ ? p0 * coverTrim[en] * glideCover(en, dyn) * trillLip_ * std::exp(0.35 * (dyn - 0.5) + 0.4 * roll_) *
-                                    pressScale_ * (1 + 0.5 * kKickP_ * regKick_)
+                                    pressScale_ * (1 + 0.5 * kKickP_ * regKick_) *
+                                    (sinceSlur_ < 2 ? std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_)) : 1.0)
                               : 0;
       }
     }
@@ -654,6 +714,7 @@ void Player::render(float* out, int n) {
     // glottis is held a little narrowed and pulses (Hwang & Thorpe 2000).
     // Each player's own rotating vibrato (performer.h: Vibrato), its rate
     // drifting a little with the breath support (~1 Hz wander), breathing.
+    vib_.cueFrom(vibFrom_);  // (the director's delay, where there is one)
     const double sv = vib_.step(bdt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_,
                                 std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);
     const double vib = vibDepth_ * vib_.depthMul * vib_.env();

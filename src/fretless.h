@@ -44,6 +44,7 @@
 #include <memory>
 #include <vector>
 
+#include "bassplan.h"
 #include "guitar.h"
 #include "guitaramp.h"
 #include "performer.h"
@@ -81,7 +82,7 @@ class FretlessBassModel : public Tube {
 
 class SoundingSet;
 
-class FretlessBassPlayer : public Performer {
+class FretlessBassPlayer : public Performer, public SlurringBass {
  public:
   explicit FretlessBassPlayer(FretlessBassModel& m);
   ~FretlessBassPlayer() override;
@@ -95,18 +96,21 @@ class FretlessBassPlayer : public Performer {
 
  private:
   static constexpr int kStrings = 4;
-  struct Pend { int midi, vel; double t; bool on; };
+  struct Pend { int midi, vel; double t; bool on; BassStroke plan = {}; };
   // What each string is doing.
   struct Line {
     int midi = -1, key = -1;  // the key it plays, the pitch it sounds (folded)
     bool held = false;
+    bool joins = false;       // it sounds on past its key into the next note (src/bassplan.h), ring s yet
+    double ring = 0;
     int harmonic = 0;         // a natural harmonic's n (0: none)
     int fret = 0;             // the note's place (semitones above the open string; 0: open)
     double x = 0, xv = 0;     // the finger's cents against it, and their speed (c/s)
     double zeta = 0.6, wn = 28;
     double band = 0, bandTo = 0, bandMix = 0;  // the band's pull (c): now, where it goes; how firmly
     double residue = 0;       // this note's own error left after the correction (c)
-    double age = 0, vibDelay = 0.3, vibPhase = 0, vibRate = 5;
+    double age = 0, vibDelay = 0.3, vibRate = 5;
+    VibWheel vib;  // the finger's vibrato (vibwheel.h)
     bool slide = false;
     double slFrom = 0, slT = 0, slDur = 0, slErr = 0;
     double pos = 0;           // where the finger stops the string now (semitones)

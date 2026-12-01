@@ -28,11 +28,36 @@ build/puhuja/%.o: src/puhuja/%.cc $(PUHUJA_HDRS)
 $(PUHUJA_LIB): $(PUHUJA_OBJS)
 	ar rcs $@ $(PUHUJA_OBJS)
 
-pajupilli: $(SRCS) $(HDRS) $(PUHUJA_LIB)
-	$(CXX) $(CXXFLAGS) -o $@ $(SRCS) $(PUHUJA_LIB) $(LDLIBS)
+# Each source compiled by itself, again only when it or a header it includes has changed (-MMD: build/*/*.d),
+# several at once (J jobs unless make is given its own -j). build/*/flags: all again when the flags change.
+J ?= 12
+ifeq ($(filter -j%,$(MAKEFLAGS))$(filter --jobserver%,$(MAKEFLAGS)),)
+MAKEFLAGS += -j$(J)
+endif
+OBJS = $(patsubst src/%.cc,build/fast/%.o,$(SRCS))
+SCALAR_OBJS = $(patsubst src/%.cc,build/scalar/%.o,$(SRCS))
 
-scalar: $(SRCS) $(HDRS) $(PUHUJA_LIB)
-	$(CXX) $(SCALARFLAGS) -o pajupilli-scalar $(SRCS) $(PUHUJA_LIB) $(LDLIBS)
+pajupilli: $(OBJS) $(PUHUJA_LIB)
+	$(CXX) $(CXXFLAGS) -o $@ $(OBJS) $(PUHUJA_LIB) $(LDLIBS)
+
+scalar: pajupilli-scalar
+
+pajupilli-scalar: $(SCALAR_OBJS) $(PUHUJA_LIB)
+	$(CXX) $(SCALARFLAGS) -o $@ $(SCALAR_OBJS) $(PUHUJA_LIB) $(LDLIBS)
+
+build/fast/%.o: src/%.cc build/fast/flags
+	$(CXX) $(CXXFLAGS) -MMD -MP -c -o $@ $<
+
+build/scalar/%.o: src/%.cc build/scalar/flags
+	$(CXX) $(SCALARFLAGS) -MMD -MP -c -o $@ $<
+
+build/fast/flags: FORCE
+	@mkdir -p build/fast; echo '$(CXX) $(CXXFLAGS)' | cmp -s - $@ || echo '$(CXX) $(CXXFLAGS)' > $@
+
+build/scalar/flags: FORCE
+	@mkdir -p build/scalar; echo '$(CXX) $(SCALARFLAGS)' | cmp -s - $@ || echo '$(CXX) $(SCALARFLAGS)' > $@
+
+-include $(OBJS:.o=.d) $(SCALAR_OBJS:.o=.d)
 
 # Show that the bore loops use zmm registers.
 asm: $(SRCS) $(HDRS)
@@ -40,12 +65,13 @@ asm: $(SRCS) $(HDRS)
 
 clean:
 	rm -f pajupilli pajupilli-scalar
+	rm -rf build/fast build/scalar
 
 # Fast checks (PLAN.md step 1): vectorisation, stability, NaN recovery,
 # tuning and registers, scalar parity, real-time margin. Some groups, in parallel:
 # make test T='jazz_guitar fx_*' J=4 (tools/test.py -l lists the groups).
 test: pajupilli scalar
-	python3 -I tools/test.py $(if $(J),-j $(J)) $(T)
+	python3 -I tools/test.py $(if $(filter command line environment,$(origin J)),-j $(J)) $(T)
 
 # The players practise their slurs and trills again (after a change to an instrument or its
 # player): searches the gestures, rewrites src/slur_data.h, rebuilds, checks. Long (an hour or
@@ -53,4 +79,4 @@ test: pajupilli scalar
 slurs: pajupilli
 	python3 -I tools/slurs.py recalibrate $(I)
 
-.PHONY: scalar asm clean test slurs
+.PHONY: scalar asm clean test slurs FORCE

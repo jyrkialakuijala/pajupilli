@@ -11,6 +11,8 @@
 
 #include "guitar.h"
 #include "guitaramp.h"
+#include "handplan.h"
+#include "jazzplan.h"
 #include "performer.h"
 #include "riffplan.h"
 #include "rng.h"
@@ -202,11 +204,28 @@ class GuitarModel : public Tube {
 //     The plan's dead hits: the left hand lying on the strings at the last shape, three or four of
 //     them brushed by the fingers: a click with hardly a pitch. The plan's pulls: both fingers of
 //     a double stop drag their strings sideways right after the attack, half let back.
+//   - (research/jazz_guitar.md 13.12) The pick's two strokes: an up stroke throws the string as a down stroke does, the other way, as
+//     loud; its edge rounder, its contact wider (darker, the partials made up by the depth; evened out in a quick run).
+//     The pick stops a string still sounding as it touches it (PJ_GUITAR_PICKHOLD, x 1500 /s, steel 700; else a stroke adds to what is left by luck).
+//     PJ_GUITAR_UP 0: along the top and lighter, as before (the pickup heard it 6-8 dB under a down stroke).
+//   - A key let go: the finger lifts, the string its whole length again under fingers that lie on it (Guitar::letGo());
+//     PJ_GUITAR_LETGO 0: damped alike at every mode. Not the riff fingers, not a strummed steel's.
+//     The clean guitar's unplayed strings lie under the hands beside a single line (PJ_EGTR_IDLE, 1/s, 0: free).
+//   - The right hand (src/handplan.h, with -play; Strumming.md): strumming, plucking with the fingers, or with a pick, as the part says.
+//     Bare, each finger is its own: the thumb (wide flesh, further from the bridge, its force its own), the index, the middle (a
+//     little stronger), the ring finger (narrower, nearer the bridge, -0.9 dB, a hair late, less even), the little one
+//     only for a fifth string (-1.9 dB). PJ_GUITAR_FINGERS: x how far they differ. Steel and clean: the flesh and a little nail in
+//     place of the pick (PJ_STEEL_BARE, PJ_EGTR_BARE: x their depth).
+//   - With -play, a line's joins read beforehand (lineManner(), src/jazzplan.h): hammer-ons and pull-offs, half steps slid by
+//     one finger, slides, scoops, chromatic runs glided; and which way the pick goes in a quick run. PJ_GUITAR_JOINS 0: none.
 class GuitarPlayer : public Performer {
  public:
   void setRiff(const RiffPlan& plan);
   void setBeyond(bool on) { beyond_ = on; }
   void setPlaces(const std::vector<FitPlace>& p) { places_ = p; placeAt_ = 0; }
+  void plainPicking() { hands1_ = 0; fingers_ = 0; }  // (bluegrass: as PJ_GUITAR_HANDS=0)
+  void setHand(const HandPlan& plan) { hands_ = plan.strokes; handsAt_ = 0; if (!riff_) chucks_ = plan.ghosts; }
+  void setPlan(const JazzPlan& plan) { plan_ = plan.strokes; planAt_ = 0; }
   explicit GuitarPlayer(GuitarModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
@@ -226,8 +245,31 @@ class GuitarPlayer : public Performer {
   size_t placeAt_ = 0;
   struct Gliss { bool on = false; double from = 0, to = 0, secs = 0.1, t = 0, last = 0; } gliss_[Guitar::kStrings];
   double pure_[Guitar::kStrings] = {};  // (a pinched fifth's cents over the tempered one)
-  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; int harm = 0; };  // (how: 0 as the guitar is played, 1 the thumb, 2 snapped, 3 a dead hit: `dead` 1/s)
+  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; int harm = 0; double slip = 0.00015, width = 0.0008, hold = 40; bool bare = false, touched = false; Guitar::Touch touch = {}; };
+  // (how: 0 as the guitar is played, 1 the thumb, 2 snapped, 3 a dead hit: `dead` 1/s, 4 let go, 5 its second tick, 6 hammered or pulled, 7 glided into)
   std::vector<Due> due_;
+  // The right hand (src/handplan.h): the stroke now; the fingers (0 the thumb, the index, the middle, the ring, the little one):
+  // which plucks this string, how long since each last did.
+  const HandStroke* handNow();
+  int finger(int s, int order, int count, bool line);
+  std::vector<HandStroke> hands_;
+  size_t handsAt_ = 0;
+  double fingerAgo_[5] = {10, 10, 10, 10, 10}, hands1_ = 1, fingers_ = 1;
+  int lastFinger_ = 0;
+  // The joins (the plan's): the strings that sound on past their keys (s yet), the fingers sliding.
+  const JazzStroke* planned(int key);
+  std::vector<JazzStroke> plan_;
+  size_t planAt_ = 0;
+  bool joins_[Guitar::kStrings] = {};
+  double ring_[Guitar::kStrings] = {};
+  struct Glide { bool on = false, even = false; double from = 0, to = 0, secs = 0.05, t = 0, last = -1e9; } glide_[Guitar::kStrings];
+  int lineString_ = -1, lineKey_ = -1;
+  // The let-go: what lies on each string (fret places), moving with a hand that shifts; the old way by `rate`.
+  void letGo(int s);
+  void release(int s, double rate);
+  void shift(double frets);
+  struct Let { bool on = false; int n = 0; Guitar::Rest r[3]; double fret[3] = {}, move = 0, t = 0, secs = 0, age = 0, tick = 0; } let_[Guitar::kStrings];
+  double letgo_ = 1, up_ = 1;
   int note_on_[Guitar::kStrings];   // the MIDI note each string sounds (-1: none)
   bool held_[Guitar::kStrings] = {};  // its key still down
   double age_[Guitar::kStrings] = {};
@@ -235,7 +277,8 @@ class GuitarPlayer : public Performer {
   // The left hand's vibrato: how far it is in on each string (0 .. 1), its
   // phase, this note's own depth (cents) and rate (Hz); since the last note
   // was asked for.
-  double vib_[Guitar::kStrings] = {}, vibPh_[Guitar::kStrings] = {}, vibCents_[Guitar::kStrings] = {}, vibHz_[Guitar::kStrings] = {};
+  double vib_[Guitar::kStrings] = {}, vibCents_[Guitar::kStrings] = {}, vibHz_[Guitar::kStrings] = {};
+  VibWheel vibW_[Guitar::kStrings];  // each string's vibrato wheel (vibwheel.h)
   int fretOf_[Guitar::kStrings] = {};
   double sinceNote_ = 10, gapBefore_ = 10, vibrato_ = 1, pace_ = 0.6;
   int vibTick_ = 0;

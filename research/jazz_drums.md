@@ -837,6 +837,43 @@ All values **[calc]**.
   (PJ_SNARE_SWOOSH_GRAIN), the membrane's share −2 → −6 dB (its loudness kept within 0.3 dB). Taps and slaps
   are as before. Now −5.2 / −6.2 / −4.6 / −10.4, centroid 1.3 → 2.7 kHz.
 
+### 5.6b The sweep's level by speed, weight and bite; under the ride (2026-12-01)
+
+Our model, [M] on a held swirl (key 40), a round of 0.375 to 6 s, its load fixed (`PJ_SNARE_TURNLOAD=0`). **Trap: our drummer's own taps play in such a file and hide it (a floor near 66 dB however slow the
+brush): `PJ_SNARE_TAPS=0 PJ_SNARE_SLAPS=0 PJ_SNARE_BALLAD=0 PJ_SNARE_ARC=0`.** A still brush then is silent.
+
+| a round | 0.3-1.5 kHz | 1.5-4 kHz | 4-9 kHz | 9-16 kHz |
+|---|---|---|---|---|
+| 0.375 s | +0.9 | +1.9 | +1.9 | +4.6 |
+| 0.75 s | 0 | 0 | 0 | 0 |
+| 1.5 s | -1.8 | -4.2 | -3.8 | -6.2 |
+| 3 s | -4.5 | -11.0 | -9.3 | -13.6 |
+| 6 s | -10.3 | -18.3 | -16.3 | -21.6 |
+
+(dB against the 0.75 s round.) So at equal weight the hiss falls 4 dB a doubling of the round, then 6 to 7: near the brush's speed itself.
+
+| | 1.5-4 kHz | 4-9 kHz |
+|---|---|---|
+| weight x 2, light (1 to 2) | +2.1 | +2.4 |
+| weight x 2, heavier (2 to 4) | +3.7 | +4.5 |
+| weight x 2, heavy (4 to 8) | +5.0 | +5.7 |
+| the press's rise and fall on the grain (`drag`) 0.5 to 1 | +1.2 | +0.8 |
+| the grain's height (`rough`) x 2 | +4.0 | +3.7 |
+
+(At a round of 1.5 s.) Leaning is the poor way to make a light slow sweep louder; my reading, not shown on its own, is that the pressed brush also holds the head down. The grain's bite gives
+4 dB for nothing. Dry friction is said to fall with the speed (a slow brush settles into the coating and drags harder) **[memory]**; no friction curve was fitted: `Brush::setGrip` scales `rough` and `drag` while a
+brush rests, set by the levels wanted.
+
+**Under the ride.** The snare's 1.5-9 kHz, folded over the bar, against the ride's alone, by the beat (Summer wind 2 at 130): the ride is loudest at each of its strokes (-30 dB) and lowest just before 2 and 4 (-43), where the long stroke
+has died away. A sweep swelling on 1 and 3 through the skip stays 7 dB or more under it everywhere; one swelling into 2 and 4 comes up to -1 and +1 dB. Any swoosh to be heard under a ride swells into that gap. The mean over the bar is the same:
+the place matters, not the loudness. (Ride 9 to 12 dB over the sweep on average: it masks the rest.)
+
+**The figure of eight's path.** x = cos p, y = 0.195 sin p + 0.35 sin 2p (of the head's reach; the plain sine left in to keep the hand from stalling at one end): the brush's speed is 0.30 at one end and
+0.17 at the other, so the two halves of a bar differ. Compute a path's speed at its turnarounds before listening. An even oval centred on the head has its ends at the same speed and distance.
+
+**Comparing renders.** The sweep is contact dynamics: a change in rounding alone (a reordered expression, another compile) starts at 3e-9 and within seconds the waveforms differ by about -25 dB of the signal. Compare levels and
+envelopes, not waveforms; a control build of the same tree tells which. Levels agreed within 0.1 dB.
+
 ### 5.7 The brush swirled on a cymbal (2026-11-17; built: `src/cymbal.cc` key 84, `src/drumkit.cc` `planCymbalSwirls`)
 
 - **What it is.** The drummer lays a brush (or, more rarely, a stick's tip or shoulder) on the ride or a

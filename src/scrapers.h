@@ -25,6 +25,11 @@
 
 namespace pajupilli {
 
+// The charrasca's size for the piece, in semitones of its modes (src/midifile.cc; 0: as recorded), read as it is made;
+// the middle of its ring's two strongest modes (Hz), as recorded.
+double& charrascaTune();
+constexpr double kCharrascaRing = 3108;
+
 bool scraper(const Instrument& inst);  // -inst guiro, charrasca, cuica, vibraslap, pea-whistle
 
 // A resonance as a decaying rotation (complex state), driven by a force or
@@ -51,6 +56,8 @@ class ScraperModel : public Tube {
   // notches between strokes and the next starts where it is (soft playing),
   // else it is lifted and set down again at the stroke's start.
   void scrape(double len, double dur, double press, bool connected = false);
+  // The charrasca: its stroke (0 down, 1 long, 2 up, 3 down winding down), the press (N), the speed (x), the blow (x).
+  void rake(int stroke, double press, double speed, double force);
   // The cuica: the cloth's stroke, peak speed (m/s), grip (N), duration (s),
   // the thumb's pitch ratio at the start and the end, extra damping (x).
   void rub(double speed, double grip, double dur, double thumb0, double thumb1, double damp);
@@ -99,7 +106,8 @@ class ScraperModel : public Tube {
 
   // Charrasca: a steel tube's fine notches, a wire fork's tines (each its height, speed, contact).
   static constexpr int kTines = 3;
-  double ty_[kTines] = {}, tv_[kTines] = {}, tOff_[kTines] = {}, tPress_[kTines] = {};
+  double ty_[kTines] = {}, tv_[kTines] = {}, tOff_[kTines] = {}, tPress_[kTines] = {}, tLate_[kTines] = {}, tLand_[kTines] = {};
+  int chKind_ = 0;
   bool tTouch_[kTines] = {};
   std::vector<Ring> mBody_;
   float mLast_ = 0;

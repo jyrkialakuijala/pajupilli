@@ -1,5 +1,5 @@
 // Shakers and jingles (research/shakers.md): -inst maracas, shaker, cabasa,
-// tambourine, jingle-bell; General MIDI's drum keys 70, 82, 69, 54, 83.
+// tambourine, jingle-bell, caxixi (EthnicBeats.md); General MIDI's drum keys 70, 82, 69, 54, 83.
 //
 // Many small hard things (seeds, grains, beads, jingle discs, bells' balls)
 // thrown about by the hand's stroke, each collision a click ringing a body's
@@ -31,7 +31,7 @@ bool shakerInstrument(const Instrument& inst);  // maracas, shaker, cabasa, tamb
 
 class Shaker {
  public:
-  enum class Type { kMaracas, kShaker, kCabasa, kTambourine, kJingleBell };
+  enum class Type { kMaracas, kShaker, kCabasa, kTambourine, kJingleBell, kCaxixi };
   Shaker(double fs, Type type, uint32_t seed = 1);
   Type type() const { return type_; }
   // A stroke: the hand's speed (m/s) when it stops; hand: which maraca (0, 1),
@@ -85,7 +85,8 @@ class Shaker {
     std::vector<Particle> p;
     std::vector<Mode> modes;
     float L = 0.06f;             // the cavity's free length (m)
-    float in[4] = {}, lp[4] = {};  // per mode: the impulses this sample; the contact's low-pass
+    int basket = 0;              // (a caxixi: the first mode of the near wall, the woven side; the far one is the gourd)
+    float in[6] = {}, lp[6] = {};  // per mode: the impulses this sample; the contact's low-pass
     float tick = 0, tickLp = 0;  // the particles' own clicks against each other
     int moving = 0;
     float pan = 0;
@@ -123,6 +124,7 @@ class Shaker {
   Gest gest_[2];
   double rollT_[2] = {};
   void hit(Shell& s, float J);
+  void hitWall(Shell& s, float J, bool far);
   float stepShell(Shell& s);
   void hitRattlers(double speed);
   // The jingles thrown: each pair (with probability frac) kicked by speed,
@@ -171,6 +173,7 @@ class Shaker {
   std::vector<Mode> rattleModes_, frame_;
   float gEff_ = 9.81f;  // gravity along the jingles' pins (the frame's tilt), per stroke
   float contactA_ = 0;  // the contact's low-pass coefficient (~40 us)
+  float basketA_ = 0;   // ... against a caxixi's woven side
   // The jingles' contact: the frequency a meeting at 1 m/s still reaches
   // (Hz), and how it grows with the speed (Hertz: ~v^0.2 for the contact's
   // brevity; more here, the discs' edges and cupping); 0: every mode alike.

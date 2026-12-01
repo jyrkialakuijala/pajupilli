@@ -252,8 +252,7 @@ class Lead : public Tube {
   // note gets its own rate (uniform within 15 % of the setting), and the angle
   // and the depth wander slowly (~10 % and ~20 %, smooth, over seconds: the integrators' leakage
   // and temperature), so the voices' vibratos drift in and out of phase.
-  double lfoRe_ = 1, lfoIm_ = 0, lfoRateMul_ = 1, lfoWander_ = 0;
-  double lfoN1_ = 0, lfoD1_ = 0, lfoDepthNow_ = 0;  // the speed's and depth's slow noise (unit std)
+  VibWheel lfo_;  // (the wheel of src/vibwheel.h, a circuit's body)
   double lfoDepthMul_ = 1;  // its depth trimmer (the amount's resistor, within 25 %)
   double lfoStep(double rate, double dt);  // the output, Re z, -1..1
   double wanderKick(double rate, double dt);  // a Laplace kick (unit std over time) or 0
@@ -275,7 +274,7 @@ class Lead : public Tube {
   double C2_ = 1e-9, v2_ = 0.3, dead2_ = 0, prev2_ = 0, slope2_ = 0, out2_ = 0, tune2_[11] = {};
   // Noise: breath band, the comb (pitched breath), the chiff's burst and resonator.
   double brLp_ = 0, brHp_ = 0, chiffEnv_ = 0, chiffA_ = 0, chiffB_ = 0, chiffG_ = 0, combLen_ = 100;
-  int lastStrike_ = 0;
+  int lastStrike_ = 0, bankStrike_ = 0;
   std::vector<float> comb_;
   int combPos_ = 0;
   double wob1_ = 0, wob2_ = 0;
@@ -457,8 +456,8 @@ class LeadPlayer : public Performer {
     void step(bool gate, double a, double d, double s, double r, double dt);
   } amp_, flt_;
   double velAmt_ = 0.5, sinceOnClock_ = 0;
-  double noteVibDepth_ = 1, noteVibRate_ = 1, noteVibDelay_ = 0.35, noteVibFade_ = 0.6,
-         noteVibCurve_ = 1, noteVibStart_ = 1;  // this note's vibrato (a new one each attack)
+  double noteVibDepth_ = 1, noteVibRate_ = 1;  // this note's vibrato (a new one each attack) ...
+  WheelBloom noteBloom_{0.35, 0.6, 1, 1, 0.9, false};  // ... and its coming in (src/vibwheel.h)
   Rng rng_{4242};
   double urand() { return rng_.sym(); }  // -1 .. 1
 };

@@ -46,6 +46,8 @@ constexpr GmLevel kGmLevels[] = {
     {"slap-bass-2", 3.9f},  // GM 38 Slap Bass 2
     {"synth-bass-1", 3.9f},  // GM 39 Synth Bass 1
     {"synth-bass-2", 7.7f},  // GM 40 Synth Bass 2
+    {"synth-bass-1-clean", 3.9f},  // (the synth-bass-1 of before 2026-11-30)
+    {"synth-bass-2-clean", 7.7f},  // (the synth-bass-2 of before 2026-11-30)
     {"violin", 7.8f},  // GM 41 Violin
     {"viola", 3.0f},  // GM 42 Viola
     {"cello", 3.4f},  // GM 43 Cello
@@ -81,7 +83,11 @@ constexpr GmLevel kGmLevels[] = {
     {"piccolo", 7.9f},  // GM 73 Piccolo
     {"flute", 8.7f},  // GM 74 Flute
     {"baroque-flute", 8.7f},  // GM 74 Flute (by hand: the flute's program)
-    {"recorder", 10.0f},  // GM 75 Recorder
+    {"recorder", 32.5f},  // GM 75 Recorder (tools/recorderlevels.py)
+    {"soprano-recorder", 31.8f},  // GM 75 Recorder (tools/recorderlevels.py)
+    {"alto-recorder", 32.5f},  // GM 75 Recorder (tools/recorderlevels.py)
+    {"tenor-recorder", 33.0f},  // GM 75 Recorder (tools/recorderlevels.py)
+    {"bass-recorder", 40.5f},  // GM 75 Recorder (tools/recorderlevels.py)
     {"panflute", 10.4f},  // GM 76 Pan Flute
     {"bottle", 4.7f},  // GM 77 Blown Bottle
     {"shakuhachi", 7.2f},  // GM 78 Shakuhachi
@@ -101,6 +107,7 @@ constexpr GmLevel kGmLevels[] = {
     {"pad-new-age", 1.4f},  // GM 89 Pad 1 (new age)
     {"pad-warm", 5.0f},  // GM 90 Pad 2 (warm)
     {"pad-polysynth", 5.6f},  // GM 91 Pad 3 (polysynth)
+    {"choir-pad", 5.4f},  // GM 92 Pad 4 (choir) (by hand, 2026-12-01: 31.0 under the fonts, to stand where the others do, 7.6 under: research/gm_levels.md)
     {"pad-choir", 3.3f},  // GM 92 Pad 4 (choir)
     {"pad-bowed", 3.2f},  // GM 93 Pad 5 (bowed)
     {"pad-metallic", 3.9f},  // GM 94 Pad 6 (metallic)

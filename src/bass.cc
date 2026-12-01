@@ -530,6 +530,23 @@ void Bass::pluck(int si, double stoppedLength, double depth, double where, doubl
   s.active = true;
 }
 
+void Bass::tap(int si, double depth, double from, double angle, bool soft) {
+  Str& s = str_[si];
+  const double len = s.glideT < s.glideDur ? s.lenTo : s.len, x = std::clamp(from, 0.01, 0.4 * len), pad = soft ? 0.03 : 0.016;
+  s.slip = soft ? 0.006 : 0.0026;
+  s.cut = soft ? 0.003 : 0.0007;
+  s.holdDamp = 10;
+  for (int k = 1; k <= kModes; ++k) {
+    const double a = k * M_PI * pad / (2 * len);
+    s.finger[k - 1] = float(std::sin(k * M_PI * x / len) * (a > 1e-9 ? std::sin(a) / a : 1.0));
+  }
+  s.fingerTarget = s.def.tension * depth * len / (x * (len - x));
+  s.fingerAngle = angle;
+  s.fingerClock = 0;
+  s.boardClock = 0;
+  s.active = true;
+}
+
 void Bass::setLength(int si, double stoppedLength, double glide) {
   Str& s = str_[si];
   s.lenFrom = s.len;

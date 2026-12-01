@@ -384,6 +384,18 @@ vortex losses with α_vc 0.6, and a stopped quarter-wave pipe. Where they differ
     a 3 ms seal and 14 ms release; "k" the same firmer. A tongued legato elsewhere is the tip's "l": 0.8 ms,
     the air barely broken.
 
+- **The bottle is held in the hand** (2026-12-01, by request: "held in hand so that the absolute highest glass
+  frequencies get attenuated by the hand"; `Flute::buildGlass`, `PJ_GLASS_HAND` 1, 0: none).
+  - A light hold: 10 cm² of fingertips on a 40 mm band at the wall's middle, and the base on the hand. The skin's
+    resistance is a viscous liquid's, √(ρηω/2) (1000 kg/m³, 1.5 Pa s; after von Gierke and Oestreicher). Each mode is damped
+    by its own share of motion under the skin. The skin's mass is left out. The hold's sizes are judgement, not measured.
+  - Heard (2026-12-01): "with hand is better"; kept as the default.
+  - The punt (0.08 of the width deep) leaves the skin, sinking 2 mm in, only the outer ring of a big base, where a
+    clamped plate hardly moves, its higher modes the most. A small bottle's punt it fills.
+  - **[M]** The ring 60–360 ms after the note, dry, against no hand: C2 0, F#3 −1 (2–4 kHz; −3 at 4–8), C4 −3, F#4 −6.5,
+    C5 −10, E5 −10 dB (8–16 kHz).
+    During the note 0 … −1.6 dB to E5, −4.5 at G#5. Above B5 no glass mode is under 16 kHz.
+
 - **Long notes shaped by the player itself** (2026-11-28, by request: "even if the director is not giving
   instructions, long notes should either have expansion (if there is plenty of other activity), or at least slight
   decrescendo if there is no activity, … with the end of the note when vibrato starts with no or less decrescendo —

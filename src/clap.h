@@ -49,7 +49,8 @@ bool handClap(const Instrument& inst);  // -inst hand-clap
 
 class ClapModel : public Tube {
  public:
-  explicit ClapModel(const Instrument& inst);
+  // seed: whose hands; people: how many (0: PJ_CLAP_PEOPLE)
+  explicit ClapModel(const Instrument& inst, unsigned seed = 9001, int people = 0);
   // A clap of the group: the hands' closing speed (m/s) of the loudest
   // clapper; the others a little softer, later, each their own hands.
   // angle: 0 closed and flat-on .. 1 well angled; < 0: as the hands choose (above). tight: 0 laid
@@ -98,7 +99,7 @@ class ClapModel : public Tube {
   long sinceClap_ = 1 << 30;
   std::vector<Hit> hits_;
   double gain_ = 1;
-  Rng rng_{9001};
+  Rng rng_;
   float last_ = 0, sd_ = 0;
   std::vector<float> side_, sideOut_;
 };

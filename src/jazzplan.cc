@@ -90,14 +90,34 @@ std::vector<int> fingering(const std::vector<int>& key, const std::vector<double
 }
 }  // namespace
 
+JazzManner lineManner(const char* instrument) {
+  const std::string in = instrument;
+  JazzManner m;
+  m.ghost = m.dyn = m.breath = m.vib = m.curl = m.chord = m.fall = m.lay = m.time = m.orn = m.root = m.flesh = m.light = 0;
+  m.lines = true;
+  // (How much by the player: a rock lead's left hand joins as much as a jazz player's or more; a folk or a clean picker less; a
+  // classical hand's ligados seldom, its slides rarer; the muted guitar's palm takes a note that is not picked.)
+  struct { const char* name; double slur, slide, scoop, half, gliss; int lowest; } const k[] = {
+      {"nylon-guitar", 0.45, 0, 0.15, 0, 0, 0}, {"steel-guitar", 0.7, 0.5, 0.4, 0.6, 0.8, 0},       {"clean-guitar", 0.7, 0.6, 0.5, 0.8, 1, 0},
+      {"muted-guitar", 0, 0, 0, 0, 0, 0},             {"overdriven-guitar", 1, 0.8, 0.7, 0.8, 1, 52},     {"distortion-guitar", 1, 0.8, 0.7, 0.8, 1, 52}};
+  m.heldPicked = in == "steel-guitar";
+  const double all = knob("PJ_GUITAR_JOINS", 1);
+  m.slur = m.slide = m.scoop = m.half = m.gliss = 0;
+  for (const auto& x : k)
+    if (in == x.name) {
+      m.slur = all * x.slur; m.slide = all * x.slide; m.scoop = x.scoop; m.half = all * x.half; m.gliss = all * x.gliss; m.lowest = x.lowest;
+    }
+  return m;
+}
+
 JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<RiffBand>& band, double quarter, double barBeats,
-                        int tonic, bool jazz, int frets, const JazzTime& clock) {
+                        int tonic, bool jazz, int frets, const JazzTime& clock, const JazzManner& manner) {
   JazzPlan plan;
   static const int kMode = int(knob("PJ_JAZZ_PLAN", 1));
-  static const double kSlur = knob("PJ_JAZZ_SLUR", 1), kSlide = knob("PJ_JAZZ_SLIDE", 1), kGhost = knob("PJ_JAZZ_GHOST", 1),
-                      kDyn = knob("PJ_JAZZ_DYN", 1), kBreath = knob("PJ_JAZZ_BREATH", 1), kVib = knob("PJ_JAZZ_VIB", 1),
-                      kCurl = knob("PJ_JAZZ_CURL", 1), kChord = knob("PJ_JAZZ_CHORDSLIDE", 1), kLay = knob("PJ_JAZZ_LAY", 1),
-                      kTime = knob("PJ_JAZZ_TIME", 1), kOrn = knob("PJ_JAZZ_ORN", 1), kRoot = knob("PJ_JAZZ_ROOTLESS", 1), kFlesh = knob("PJ_JAZZ_FLESH", 1), kLight = knob("PJ_JAZZ_LIGHT", 1);
+  const double kSlur = knob("PJ_JAZZ_SLUR", 1) * manner.slur, kSlide = knob("PJ_JAZZ_SLIDE", 1) * manner.slide, kGhost = knob("PJ_JAZZ_GHOST", 1) * manner.ghost, kDyn = knob("PJ_JAZZ_DYN", 1) * manner.dyn,
+               kBreath = knob("PJ_JAZZ_BREATH", 1) * manner.breath, kVib = knob("PJ_JAZZ_VIB", 1) * manner.vib, kCurl = knob("PJ_JAZZ_CURL", 1) * manner.curl, kChord = knob("PJ_JAZZ_CHORDSLIDE", 1) * manner.chord,
+               kLay = knob("PJ_JAZZ_LAY", 1) * manner.lay, kTime = knob("PJ_JAZZ_TIME", 1) * manner.time, kOrn = knob("PJ_JAZZ_ORN", 1) * manner.orn, kRoot = knob("PJ_JAZZ_ROOTLESS", 1) * manner.root,
+               kFlesh = knob("PJ_JAZZ_FLESH", 1) * manner.flesh, kLight = knob("PJ_JAZZ_LIGHT", 1) * manner.light;
   static const bool kDebug = knob("PJ_JAZZ_PLANDEBUG", 0) > 0;
   if (notes.empty() || kMode <= 0 || (kMode < 2 && !jazz)) return plan;
   plan.on = true;
@@ -134,10 +154,18 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
   }
   // The phrases: single notes, cut at a rest, at a chord, after a long note.
   std::vector<Phrase> ph;
+  // (Not a line: a note sounding on over the next one's middle, or that an earlier one sounds over.)
+  std::vector<char> over(g.size(), 0);
+  if (manner.lines)
+    for (size_t i = 0; i < g.size(); ++i)
+      for (size_t j = i + 1; j < g.size() && g[j].t < g[i].off; ++j) {
+        const double next = j + 1 < g.size() ? g[j + 1].t : g[j].off;
+        if (g[i].off > g[j].t + std::max(0.03, 0.4 * (std::min(next, g[j].off) - g[j].t))) over[i] = over[j] = 1;
+      }
   for (size_t i = 0; i < g.size();) {
-    if (g[i].n.size() != 1) { ++i; continue; }
+    if (g[i].n.size() != 1 || over[i]) { ++i; continue; }
     size_t e = i + 1;
-    while (e < g.size() && g[e].n.size() == 1) {
+    while (e < g.size() && g[e].n.size() == 1 && !over[e]) {
       const double rest = g[e].t - g[e - 1].off, ioi = g[e].beat - g[e - 1].beat;
       if ((rest > std::max(0.2, 0.45 * q)) || ioi >= 2.0) break;
       ++e;
@@ -421,7 +449,7 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
     // Half steps and whole steps: with time for it (not a quick run), a joined half step is the same finger slid a fret, a joined
     // whole step another finger (hammered, pulled), the hand staying where it is; now and then a half step that would have
     // been picked is slid too. Quick: the fingers switch.
-    static const double kHalf = knob("PJ_JAZZ_HALFSTEP", 1);
+    const double kHalf = knob("PJ_JAZZ_HALFSTEP", 1) * manner.half;
     // A half step and a whole step one way (1-1-3 up, 3-3-1 down): picked once, slid, then the other finger, hammered or pulled
     // (an accent: picked): the hand moved a fret without a stretch. Slid down to eighths at 250 (0.12 s); past that only into the
     // phrase's last note.
@@ -454,17 +482,24 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
       }
     for (size_t j = 3; j < n; ++j)
       if (wants[j] && wants[j - 1] && wants[j - 2]) wants[j] = 0;
+    for (size_t j = 1; j < n; ++j)
+      if (std::min(key[j], key[j - 1]) < manner.lowest || !manner.free.at(N(j).beat)) wants[j] = 0;
+    // (An acoustic string hardly carries a join: a held note the part leans on is picked.)
+    if (manner.heldPicked)
+      for (size_t j = 1; j < n; ++j)
+        if (N(j).off - N(j).t > std::max(0.45, 1.6 * ioi[j]) && N(j).vel > vm + 3) wants[j] = 0;
     std::vector<int> str = fingering(key, ioi, wants, frets, hand);
     if (str.empty() || str[0] < 0) continue;
     // A chromatic run, quick and one way: one finger pressed firmly, gliding over the frets of one string (picked once; a long
     // one again on a beat).
-    static const double kGliss = knob("PJ_JAZZ_GLISS", 1);
+    const double kGliss = knob("PJ_JAZZ_GLISS", 1) * manner.gliss;
     std::vector<char> gliss(n, 0);  // (1 glided into, 2 in it but picked)
     for (size_t j = 0; kGliss > 0 && j + 3 < n;) {
       size_t e = j;
       const int way = key[j + 1] - key[j];
-      while (std::abs(way) == 1 && e + 1 < n && key[e + 1] - key[e] == way && ioi[e + 1] <= 0.13 && N(e + 1).t - N(e).off < 0.06) ++e;
+      while (std::abs(way) == 1 && key[j] >= manner.lowest && e + 1 < n && key[e + 1] - key[e] == way && ioi[e + 1] <= 0.13 && N(e + 1).t - N(e).off < 0.06) ++e;
       if (e - j < 3) { ++j; continue; }
+      if (!manner.free.at(N(j).beat) || !manner.free.at(N(e).beat)) { j = e; continue; }
       const int lo = std::min(key[j], key[e]), hi = std::max(key[j], key[e]);
       int best = -1;
       double bc = 1e9;
@@ -489,7 +524,7 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
     for (size_t j = 0; j < n; ++j) {
       JazzStroke& s = st[id(j)];
       const JazzNote& x = N(j);
-      s.string = str[j];
+      s.string = manner.lines && n < 2 ? -1 : str[j];
       s.fret = key[j] - kOpen[str[j]];
       if (s.fret > 0) hand += 0.3 * (s.fret - 1 - hand);
       const double pos = n > 1 ? double(j) / double(n - 1) : 0.5, sound = x.off - x.t;
@@ -552,7 +587,7 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
         const bool longOne = j > 0 && sound > 0.9 * q && sound > 0.4;
         double pr = start ? 0.2 + 0.2 * std::clamp((sound - 0.3) / 0.6, 0.0, 1.0) : longOne ? 0.3 : 0.0;
         if (tell > 0) pr *= 1.4;
-        if (rng.unit() < kSlide * pr) {
+        if (rng.unit() < kSlide * manner.scoop * pr && manner.free.at(x.beat)) {
           s.how = JazzStroke::kScoop;
           s.from = rng.unit() < 0.72 ? -1 : -2;
           s.secs = (0.045 + 0.04 * rng.unit()) * (s.from < -1 ? 1.25 : 1.0);
@@ -581,8 +616,8 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
       }
       // The end of a phrase: a fall, or a breath before the next.
       if (last) {
-        if (n >= 4 && after > 0.9 * q && sound > 0.12 && sound < 1.2 * q && s.fret >= 6 && s.vib == 0 && rng.unit() < 0.12 * kSlide) { s.fall = 3 + int(2.99 * rng.unit()); ++falls; }
-        if (p.b < g.size() && after < 0.1 * q && after > -0.5 * q && sound > 0.5 * q) {
+        if (n >= 4 && after > 0.9 * q && sound > 0.12 && sound < 1.2 * q && s.fret >= 6 && s.vib == 0 && rng.unit() < 0.12 * kSlide * manner.fall) { s.fall = 3 + int(2.99 * rng.unit()); ++falls; }
+        if (kBreath > 0 && p.b < g.size() && after < 0.1 * q && after > -0.5 * q && sound > 0.5 * q) {
           s.cut = std::max(0.6 * sound, sound - kBreath * std::min(0.2 * q, 0.12));
           ++breaths;
         }
@@ -680,6 +715,7 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
   char say[900];
   std::snprintf(say, sizeof say, "%d notes of line in %zu phrases (%d told again)%s%s: %d slurs, %d slides, %d scoops, %d swallowed, %d falls, %d breaths, %d vibratos, %d curls, %d chords slid into; %d anticipated, %d enclosures, %d trills, %d in octaves; picked %.0f softer",
                 lineNotes, ph.size(), restated, plan.grid ? ", on the grid" : ", as played", flat ? ", its own dynamics" : "", slurs, slides, scoops, ghosts, falls, breaths, vibs, curls, chordSlides, antic, encl, trills, octaves, plan.lightBy);
+  if (manner.lines) std::snprintf(say, sizeof say, "%d notes of line in %zu phrases: %d slurs, %d slides, %d scoops", lineNotes, ph.size(), slurs, slides, scoops);
   plan.summary = say;
   if (halves) { std::snprintf(say, sizeof say, "; %d half steps slid by one finger", halves); plan.summary += say; }
   if (glissandi) { std::snprintf(say, sizeof say, "; %d chromatic runs glided", glissandi); plan.summary += say; }

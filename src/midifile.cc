@@ -34,11 +34,16 @@
 #include "analysis.h"
 #include "brasssect.h"
 #include "calibrate.h"
+#include "bandroom.h"
 #include "bassinst.h"
+#include "bassplan.h"
 #include "cowbellplan.h"
+#include "recorders.h"
 #include "rideplan.h"
 #include "zahfa.h"
+#include "scrapers.h"
 #include "snaregate.h"
+#include "sonplan.h"
 #include "popmode.h"
 #include "longnote.h"
 #include "rng.h"
@@ -46,10 +51,17 @@
 #include "keysout.h"
 #include "director.h"
 #include "drumkit.h"
+#include "implplan.h"
 #include "band.h"
 #include "ensemble.h"
 #include "fretless.h"
 #include "guitarinst.h"
+#include "bandlife.h"
+#include "bassorn.h"
+#include "ebass.h"
+#include "banjoplan.h"
+#include "freeplan.h"
+#include "handplan.h"
 #include "barsinst.h"
 #include "guitarfit.h"
 #include "jazzguitar.h"
@@ -110,6 +122,7 @@ struct Event {
   float tight = 0;     // (a hand drum's stroke held tighter: the second closing dum)
   bool dead = false;   // (a bass's dead note: planBassChoices)
   bool thump = false;  // (a bass's dead note that is a thump on its body)
+  bool addedDead = false;  // (a dead note the bassist put in)
   float ahead = 0;     // (a note-on: s it was moved early to be heard on the beat: noteAhead)
 };
 
@@ -119,12 +132,16 @@ struct Song {
   std::string names;   // every track name and text (for the director: what the piece is called)
   int tonic = -1;      // the key's tonic, a pitch class (-1: not known)
   bool minor = false, keySigned = false;
+  int notesTonic = -1;  // the key its notes fit best, whatever its signature: the fit and how far before the next
+  bool notesMinor = false;
+  double notesFit = 0, notesLead = 0;
   bool gs = false;  // a GS or General MIDI 2 file (else the drum keys below 35 are XG's)
   // The tempo map: from `t` seconds on (at `beat` quarter notes), a quarter lasts `len` s.
   struct Tempo { double t, beat, len; };
   std::vector<Tempo> tempo;
   int div = 480;       // ticks a quarter
   long barTicks = 0;   // a bar (the first time signature; 0: none given, 4/4 taken)
+  std::vector<std::pair<uint64_t, long>> meters;  // every time signature: its tick, a bar's ticks (readers sort it)
 };
 
 uint32_t be(const uint8_t* p, int n) {
@@ -184,6 +201,7 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
         if ((type == 0x03 || type == 0x01) && n < 200 && song->names.size() < 4000)
           song->names += " | " + std::string(d.begin() + p, d.begin() + std::min(end, p + n));
         if (type == 0x03 && song->title.empty() && tr <= 1) song->title.assign(d.begin() + p, d.begin() + std::min(end, p + n));
+        if (type == 0x58 && n >= 2 && p + 2 <= end) song->meters.push_back({tick, std::max(1L, long(d[p]) * div * 4 / (1L << std::min<int>(d[p + 1], 6)))});
         if (type == 0x58 && n >= 2 && p + 2 <= end && song->barTicks == 0)  // the time signature: a bar's ticks
           song->barTicks = long(d[p]) * div * 4 / (1L << std::min<int>(d[p + 1], 6));
         p += n;
@@ -298,7 +316,12 @@ bool gJazzUpright = false;
 // (the director's choice for a Baroque piece: the flute is the one-keyed Baroque flute)
 const Instrument* gBaroqueFlute = nullptr;
 
+// The recorder player's instruments (src/recorders.h): once chosen, the part's notes are put on
+// programs the file does not use, one for each of the recorders.
+const Instrument* gRecorderSlot[128] = {};
+
 const Instrument* forProgram(int prog) {
+  if (const Instrument* rec = gRecorderSlot[prog & 127]) return rec;
   const Instrument* in = nullptr;
   for (const char* nm : kGm[prog & 127])
     if (nm && !in) in = findInstrument(nm);
@@ -330,6 +353,7 @@ bool isTonewheel(const Instrument* in) { return in && std::strcmp(in->family, "t
 
 // Whether -reinstrument put `now` in the place of program prog's own instrument.
 bool reinstrumented(int prog, const Instrument* now) {
+  if (gRecorderSlot[prog & 127]) return false;
   const Instrument* in = nullptr;
   for (const char* nm : kGm[prog & 127])
     if (nm && !in) in = findInstrument(nm);
@@ -590,6 +614,8 @@ struct Part {
   std::unique_ptr<BrassPlan> bplan;
   // The plucked double bass: the notes (key, tick) the bassist slaps (bassinst.h: planBassSlaps).
   std::set<std::pair<int, long>> slaps;
+  // A bass's left hand (bassplan.h): how it plays a note (key, tick).
+  std::map<std::pair<int, long>, BassStroke> bassStrokes;
   // The lead voice's singer, who reads the part ahead and sings it (src/jazzsinger.h): the part's
   // keys do not go to its ensemble, the singer's sound is heard from a place in it.
   std::unique_ptr<JazzSinger> singer;
@@ -641,8 +667,192 @@ static OrganCompany organCompany(const Song& song) {
   return c;
 }
 
+// A piano part written twice, on the bright piano and on the grand (or on two grands): doubled for a richer sound than the
+// synthesizer's one piano had. Ours is rich enough: the grand alone plays it (the owner, 2026-12-01), each note at the velocity
+// that gives the level of the two together: their powers added on General MIDI's curve (33.3 log10 v) with the channels' volume and
+// expression then; where too many notes would pass 127, the larger velocity and 0.05 of the smaller (the owner's). A note is the
+// same if its key is and it begins within 45 ms (an echo comes later). The part is doubled if 80 % of the notes of one channel are
+// the other's too, and at least half of those of the channel dropped. The few notes of its own go on, on the grand, from its own
+// channel. PJ_PLAY_PIANODOUBLE: 0 plays the file as it is, 2 the simple velocity always. Returns the channels folded and kept (bits).
+// (room: the velocities' limit, 127 over the scaling of a hot file to come.)
+static unsigned foldDoubledPiano(Song* song, double room, unsigned* keptOut) {
+  static const int kOn = int(knob("PJ_PLAY_PIANODOUBLE", 1));
+  static const double kWin = knob("PJ_PLAY_PIANODOUBLE_MS", 45) / 1000, kShare = knob("PJ_PLAY_PIANODOUBLE_SHARE", 0.8);
+  if (kOn == 0) return 0;
+  for (int g : {0, 1}) {  // (the listener's own choice of pianos: -reinstrument)
+    const Instrument* in = forProgram(g);
+    if (!in || std::strcmp(in->name, g ? "bright-piano" : "grand-piano") != 0) return 0;
+  }
+  struct N { size_t on, off; double t; int key, vel, prog; double fader; };
+  std::vector<N> notes[16];
+  int prog[16] = {};
+  double vol[16], expr[16];
+  std::fill(vol, vol + 16, 100.0);
+  std::fill(expr, expr + 16, 127.0);
+  std::map<int, std::vector<size_t>> held;  // channel * 128 + key -> its notes sounding
+  for (size_t i = 0; i < song->ev.size(); ++i) {
+    const Event& e = song->ev[i];
+    const int ch = e.status & 15, kind = e.status & 0xf0;
+    if (ch == 9) continue;
+    if (kind == 0xc0) prog[ch] = e.a;
+    if (kind == 0xb0 && e.a == 7) vol[ch] = e.b;
+    if (kind == 0xb0 && e.a == 11) expr[ch] = e.b;
+    if (kind == 0x90 && e.b > 0) {
+      held[ch * 128 + e.a].push_back(notes[ch].size());
+      notes[ch].push_back({i, SIZE_MAX, e.t, e.a, e.b, prog[ch], vol[ch] * expr[ch]});
+    } else if (kind == 0x80 || kind == 0x90) {
+      auto& h = held[ch * 128 + e.a];
+      if (!h.empty()) { notes[ch][h.front()].off = i; h.erase(h.begin()); }
+    }
+  }
+  // Each channel's piano notes, and the piano most of them are on (0 the grand, 1 the bright; -1: not a piano's part).
+  std::vector<size_t> part[16];
+  int piano[16];
+  for (int c = 0; c < 16; ++c) {
+    int n[2] = {};
+    for (size_t k = 0; k < notes[c].size(); ++k)
+      if (notes[c][k].prog <= 1) { part[c].push_back(k); ++n[notes[c][k].prog]; }
+    piano[c] = part[c].size() < 16 ? -1 : n[1] > n[0];
+  }
+  // The pairs of notes: each with the nearest not yet taken.
+  auto match = [&](int keep, int drop) {
+    std::vector<std::pair<size_t, size_t>> m;
+    std::vector<size_t> by[128], from(128, 0);
+    for (size_t k : part[keep]) by[notes[keep][k].key].push_back(k);
+    for (size_t d : part[drop]) {
+      const N& x = notes[drop][d];
+      const auto& b = by[x.key];
+      size_t& f = from[x.key];
+      while (f < b.size() && notes[keep][b[f]].t < x.t - kWin) ++f;
+      size_t best = SIZE_MAX;
+      for (size_t j = f; j < b.size() && notes[keep][b[j]].t <= x.t + kWin; ++j)
+        if (best == SIZE_MAX || std::fabs(notes[keep][b[j]].t - x.t) < std::fabs(notes[keep][b[best]].t - x.t)) best = j;
+      if (best == SIZE_MAX) continue;
+      m.push_back({b[best], d});
+      f = best + 1;
+    }
+    return m;
+  };
+  struct Pair { int keep, drop; std::vector<std::pair<size_t, size_t>> m; };
+  std::vector<Pair> pairs;
+  for (int a = 0; a < 16; ++a)
+    for (int b = a + 1; b < 16; ++b) {
+      if (piano[a] < 0 || piano[b] < 0 || (piano[a] == 1 && piano[b] == 1)) continue;
+      int keep = a, drop = b;
+      if (piano[a] != piano[b] ? piano[a] == 1 : part[b].size() > part[a].size()) std::swap(keep, drop);
+      auto m = match(keep, drop);
+      const double inDrop = double(m.size()) / part[drop].size(), inKeep = double(m.size()) / part[keep].size();
+      if (m.size() >= 16 && std::max(inDrop, inKeep) >= kShare && inDrop >= 0.5) pairs.push_back({keep, drop, std::move(m)});
+    }
+  std::stable_sort(pairs.begin(), pairs.end(), [](const Pair& x, const Pair& y) { return x.m.size() > y.m.size(); });
+  unsigned folded = 0, kept = 0;
+  std::vector<char> gone(song->ev.size(), 0);
+  for (const Pair& pr : pairs) {
+    if (((folded | kept) >> pr.drop & 1) || (folded >> pr.keep & 1)) continue;
+    folded |= 1u << pr.drop;
+    kept |= 1u << pr.keep;
+    // The dropped one's fader the higher: the grand at it (its velocities are for the tone, not for what the fader lacks).
+    std::vector<double> ratio;
+    for (const auto& [k, d] : pr.m)
+      if (notes[pr.keep][k].fader > 0) ratio.push_back(notes[pr.drop][d].fader / notes[pr.keep][k].fader);
+    double up = 1;
+    if (!ratio.empty() && part[pr.keep].size() == notes[pr.keep].size()) {
+      std::nth_element(ratio.begin(), ratio.begin() + ratio.size() / 2, ratio.end());
+      up = ratio[ratio.size() / 2];
+    }
+    const bool itsFader = up > 1.05;
+    if (itsFader) {
+      const double g = std::pow(1 / up, 40 / 33.3);
+      std::vector<char> matched(notes[pr.keep].size(), 0);
+      for (const auto& [k, d] : pr.m) matched[k] = 1;
+      for (size_t k = 0; k < notes[pr.keep].size(); ++k)
+        if (!matched[k]) {  // (its own notes as loud as they were)
+          Event& e = song->ev[notes[pr.keep][k].on];
+          e.b = uint8_t(std::clamp(int(std::lround(e.b * g)), 1, 127));
+        }
+      const size_t n0 = song->ev.size();
+      for (size_t i = 0; i < n0; ++i) {
+        Event c = song->ev[i];
+        if ((c.status & 0xf0) != 0xb0 || (c.a != 7 && c.a != 11)) continue;
+        if ((c.status & 15) == pr.keep) gone[i] = 1;
+        if ((c.status & 15) != pr.drop) continue;
+        c.status = uint8_t(0xb0 | pr.keep);
+        song->ev.push_back(c);
+        gone.push_back(0);
+      }
+    }
+    std::vector<double> want;
+    int over = 0;
+    for (const auto& [k, d] : pr.m) {
+      const N &x = notes[pr.keep][k], &y = notes[pr.drop][d];
+      // (the other's velocity, as it would sound at the kept one's fader: 40 log10 of it)
+      const double f = itsFader ? 1 : x.fader > 0 ? std::pow(y.fader / x.fader, 40 / 33.3) : 0, p = 3.33;
+      const double own = itsFader && y.fader > 0 ? std::pow(x.fader / y.fader, 40 / 33.3) : 1;
+      want.push_back(std::pow(std::pow(x.vel * own, p) + std::pow(y.vel * f, p), 1 / p));
+      over += want.back() > room + 0.5;
+    }
+    const bool simple = kOn == 2 || over > 0.05 * pr.m.size();
+    double was = 0, is = 0;
+    for (size_t j = 0; j < pr.m.size(); ++j) {
+      const auto& [k, d] = pr.m[j];
+      const N &x = notes[pr.keep][k], &y = notes[pr.drop][d];
+      const double v = simple ? std::max(x.vel, y.vel) + 0.05 * std::min(x.vel, y.vel) : want[j];
+      was += x.vel;
+      Event& on = song->ev[x.on];
+      on.b = uint8_t(std::clamp(int(std::lround(v)), 1, int(room)));
+      is += on.b;
+      gone[y.on] = 1;
+      if (y.off == SIZE_MAX) continue;
+      gone[y.off] = 1;
+      // (as long as the longer of the two, to the key's next stroke)
+      if (x.off == SIZE_MAX || song->ev[y.off].t <= song->ev[x.off].t) continue;
+      bool again = false;
+      for (size_t q = k + 1; q < notes[pr.keep].size() && notes[pr.keep][q].t <= song->ev[y.off].t && !again; ++q)
+        again = notes[pr.keep][q].key == x.key;
+      if (again) continue;
+      song->ev[x.off].t = song->ev[y.off].t;
+      song->ev[x.off].tick = song->ev[y.off].tick;
+    }
+    // The pedal, if only the dropped one had it; the place between the two, if each had one place.
+    bool pedal = false;
+    int pan[2] = {64, 64}, pans[2] = {};
+    for (const Event& e : song->ev) {
+      const int ch = e.status & 15;
+      if ((e.status & 0xf0) != 0xb0 || (ch != pr.keep && ch != pr.drop)) continue;
+      if (e.a == 64 && ch == pr.keep) pedal |= e.b >= 64;
+      if (e.a == 10 && (pans[ch == pr.drop] == 0 || pan[ch == pr.drop] != e.b)) { pan[ch == pr.drop] = e.b; ++pans[ch == pr.drop]; }
+    }
+    const bool between = pan[0] != pan[1] && pans[0] <= 1 && pans[1] <= 1 && pans[0] == 1;
+    const size_t n0 = song->ev.size();
+    for (size_t i = 0; i < n0; ++i) {
+      const Event e = song->ev[i];
+      const int ch = e.status & 15, kind = e.status & 0xf0;
+      if (kind == 0xb0 && e.a == 64 && ch == pr.drop && !pedal) {
+        Event c = e;
+        c.status = uint8_t(0xb0 | pr.keep);
+        song->ev.push_back(c);
+        gone.push_back(0);
+      }
+      if (between && kind == 0xb0 && e.a == 10 && ch == pr.keep) song->ev[i].b = uint8_t((pan[0] + pan[1]) / 2);
+      if (kind == 0xc0 && e.a == 1 && ch == pr.drop) song->ev[i].a = 0;  // (its own notes: on the grand)
+    }
+    std::fprintf(stderr, "  (the piano doubled: channel %d plays %zu of its %zu notes with channel %d, the grand alone plays them: velocity %.0f, was %.0f%s%s)\n",
+                 pr.drop + 1, pr.m.size(), part[pr.drop].size(), pr.keep + 1, is / pr.m.size(), was / pr.m.size(),
+                 simple ? ", the larger and 0.05 of the smaller" : itsFader ? ", at the other's fader" : "", between ? ", placed between the two" : "");
+  }
+  *keptOut = kept;
+  if (!folded) return 0;
+  std::vector<Event> left;
+  for (size_t i = 0; i < song->ev.size(); ++i)
+    if (!gone[i]) left.push_back(song->ev[i]);
+  song->ev.swap(left);
+  std::stable_sort(song->ev.begin(), song->ev.end(), [](const Event& a, const Event& b) { return a.tick < b.tick; });
+  return folded;
+}
+
 int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* room, const std::string& device,
                  bool verbose, bool roomGiven) {
+  std::fill(gRecorderSlot, gRecorderSlot + 128, nullptr);
   Song song;
   std::string err;
   if (!readSong(path, &song, &err)) { std::fprintf(stderr, "-play: %s\n", err.c_str()); return 1; }
@@ -658,6 +868,20 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     std::fprintf(stderr, "  transposed %+d semitones%s\n", gPlayTranspose, clipped ? " (some notes clamped to 0..127)" : "");
   }
+  // (the file's median velocity as written: the scaling of a hot file, below, and the room it makes for a doubled piano)
+  static const double kMedian = std::getenv("PJ_PLAY_VELMEDIAN") ? std::atof(std::getenv("PJ_PLAY_VELMEDIAN")) : 96;
+  int med = 0;
+  {
+    std::vector<int> v;
+    for (const Event& e : song.ev)
+      if ((e.status & 0xf0) == 0x90 && e.b > 0) v.push_back(e.b);
+    if (!v.empty()) {
+      std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+      med = v[v.size() / 2];
+    }
+  }
+  unsigned keptPianos = 0;
+  const unsigned foldedPianos = foldDoubledPiano(&song, med > kMedian && kMedian > 0 ? std::min(254.0, 127 * med / kMedian) : 127, &keptPianos);
   // Two channels (or more) on the grand piano: most likely two pianos, and no two grands are
   // alike: the first of those channels plays the bright piano (General MIDI 2, a grand too), the
   // others the grand. (The user's, 2026-11-24. PJ_PLAY_TWOGRANDS=0: all on the one grand's model.)
@@ -666,12 +890,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (const Event& e : song.ev) {
       const int ch = e.status & 15, kind = e.status & 0xf0;
       if (kind == 0xc0) prog[ch] = e.a;
-      if (kind == 0x90 && e.b > 0 && ch != 9 && prog[ch] == 0) ++grandN[ch];
+      if (kind == 0x90 && e.b > 0 && ch != 9 && prog[ch] == 0 && !(foldedPianos >> ch & 1)) ++grandN[ch];
     }
     int first = -1, n = 0;
     for (int ch = 0; ch < 16; ++ch)
-      if (grandN[ch]) { if (first < 0) first = ch; ++n; }
-    if (n >= 2) {
+      if (grandN[ch]) { if (first < 0 && !(keptPianos >> ch & 1)) first = ch; ++n; }
+    if (n >= 2 && first >= 0) {  // (a doubled part is the grand's: foldDoubledPiano)
       for (Event& e : song.ev)
         if (e.status == (0xc0 | first) && e.a == 0) e.a = 1;
       // (and from the start: a channel is on program 1 until told otherwise)
@@ -685,21 +909,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // are scaled together until the median is 96 (PJ_PLAY_VELMEDIAN), keeping
   // their ratios (a constant few dB down on the GM curve, and softer strokes).
   // A file with real dynamics (a median of 40 .. 80) is played as it is.
-  {
-    static const double kMedian = std::getenv("PJ_PLAY_VELMEDIAN") ? std::atof(std::getenv("PJ_PLAY_VELMEDIAN")) : 96;
-    std::vector<int> v;
-    for (const Event& e : song.ev)
-      if ((e.status & 0xf0) == 0x90 && e.b > 0) v.push_back(e.b);
-    if (!v.empty()) {
-      std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
-      const int med = v[v.size() / 2];
-      if (med > kMedian) {
-        const double k = kMedian / med;
-        for (Event& e : song.ev)
-          if ((e.status & 0xf0) == 0x90 && e.b > 0) e.b = uint8_t(std::clamp(int(std::lround(e.b * k)), 1, 127));
-        std::fprintf(stderr, "velocities: median %d, scaled by %.2f (%.1f dB)\n", med, k, 33.3 * std::log10(k));
-      }
-    }
+  if (med > kMedian) {
+    const double k = kMedian / med;
+    for (Event& e : song.ev)
+      if ((e.status & 0xf0) == 0x90 && e.b > 0) e.b = uint8_t(std::clamp(int(std::lround(e.b * k)), 1, 127));
+    std::fprintf(stderr, "velocities: median %d, scaled by %.2f (%.1f dB)\n", med, k, 33.3 * std::log10(k));
   }
   // First pass: which parts there are, and how many notes each holds at once.
   std::map<int, Part> parts;  // key: channel * 128 + program (channel 9: 9 * 128 + drum instrument index)
@@ -728,7 +942,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     static const double maj[12] = {6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88};
     static const double min[12] = {6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17};
-    double best = -1e9, total = 0;
+    double best = -1e9, second = -1e9, total = 0;
     int bt = 0;
     bool bm = false;
     for (double h : hist) total += h;
@@ -740,8 +954,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           sxy += x * y; sx += x; sy += y; sxx += x * x; syy += y * y;
         }
         const double r = (12 * sxy - sx * sy) / std::sqrt(std::max((12 * sxx - sx * sx) * (12 * syy - sy * sy), 1e-30));
-        if (r > best) { best = r; bt = t; bm = m; }
+        if (r > best) { second = best; best = r; bt = t; bm = m; }
+        else second = std::max(second, r);
       }
+    if (total > 0) { song.notesTonic = bt; song.notesMinor = bm; song.notesFit = best; song.notesLead = best - second; }
     if (!song.keySigned || (song.tonic == 0 && !song.minor)) { song.tonic = bt; song.minor = bm; }
     SongClock::get().tonic = song.tonic;
     SongClock::get().minor = song.minor;
@@ -872,6 +1088,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     SongClock::get().swirlDeep.clear();
     SongClock::get().pulses.clear();
     SongClock::get().handKept.clear();
+    SongClock::get().rideKept.clear();
+    SongClock::get().rideBrushed.clear();
     SongClock::get().figures.clear();
     SongClock::get().snareStrokes.clear();
     SongClock::get().jazz = false;
@@ -1549,7 +1767,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         v.v[kCueLevel] = v.v[kCueLevelEnd] = 0.5f;
         v.v[kCueSwellPeak] = 0.5f;
         v.v[kCueLength] = 1;
-        for (int k : {int(kCueVibDepth), int(kCueVibDelay), int(kCueVibRate), int(kCuePhraseEnd), int(kCueTongue)}) v.v[k] = dir.cues[q].v[k];
+        for (int k : {int(kCueVibDepth), int(kCueVibDelay), int(kCueVibRate), int(kCuePhraseEnd), int(kCueTongue), int(kCueJoin), int(kCuePhraseStart), int(kCueClimax), int(kCueMelody), int(kCueVibNear), int(kCueVibWould)})
+          v.v[k] = dir.cues[q].v[k];
         v.v[kCueOnly] = 1;
         on.cue = int(dir.cues.size());
         dir.cues.push_back(v);
@@ -2352,7 +2571,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (ch == 9) {
         if (e.a == 51 || e.a == 59 || e.a == 53) return {e.t, 0, 1.0};
         if (e.a == 44) return {e.t, 1, 0.9};
-        if (e.a == 35 || e.a == 36) return {e.t, 3, 0.25};
+        if (e.a == 35 || e.a == 36) return {e.t + e.ahead, 3, 0.25};
         return {0, -1, 0};
       }
       if (ch == bassChannel || (pg[ch] >= 32 && pg[ch] <= 39)) return {e.t + e.ahead, 2, 0.5};
@@ -2439,7 +2658,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           on.t = x.t;
           on.b = uint8_t(x.velocity);
           if (x.note > 0) on.a = uint8_t(bn[x.note - 1].key);  // (on the string just played)
-          on.dead = x.kind == BassChoice::kAdd;
+          on.dead = on.addedDead = x.kind == BassChoice::kAdd;
           on.thump = x.kind == BassChoice::kThump;
           on.cue = -1;
           on.tick = to.tick > uint64_t(song.div) / 3 ? to.tick - uint64_t(song.div) / 3 : 0;
@@ -2447,7 +2666,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           add.push_back(on);
           on.status = uint8_t(0x80 | (to.status & 15));
           on.b = 0;
-          on.dead = on.thump = false;
+          on.dead = on.thump = on.addedDead = false;
           on.t = std::min(x.t + 0.07, to.t - 0.025);
           add.push_back(on);
         }
@@ -2832,6 +3051,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     struct N { double on, off; int ch, key, vel, cue; const Instrument* inst; };
     std::vector<N> ns;
     std::vector<std::pair<double, int>> ons;  // (time, channel)
+    std::vector<double> metal;  // (when the kit's and the hand percussion's metal is struck or shaken)
     std::map<int, size_t> open;
     int pr[16] = {};
     for (Event& e : song.ev) {
@@ -2853,7 +3073,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
       if (on) {
         ons.push_back({e.t, ch});
-        if (ch == 9) continue;
+        if (ch == 9) {
+          // (metal and other shimmer above a melody: hi-hats, cymbals, the tambourine, cowbell, cabasa, maracas, triangles, shaker, bells)
+          for (int m : {42, 44, 46, 49, 51, 52, 53, 54, 55, 56, 57, 59, 69, 70, 80, 81, 82, 83, 84})
+            if (e.a == m) metal.push_back(e.t);
+          continue;
+        }
         open[ch * 128 + e.a] = ns.size();
         ns.push_back({e.t, e.t + 1, ch, e.a, e.b, e.cue, forProgram(pr[ch])});
       } else if (ch != 9) {
@@ -2862,6 +3087,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
     }
     std::sort(ons.begin(), ons.end());
+    std::sort(metal.begin(), metal.end());
     auto busy = [&](double t0, double t1, int ch) {
       double c = 0;
       for (auto it = std::lower_bound(ons.begin(), ons.end(), std::make_pair(t0, -1)); it != ons.end() && it->first < t1; ++it)
@@ -2887,12 +3113,40 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::fill(runEnd, runEnd + 16, -1e9);
     static const double kOwnExp = knob("PJ_OWN_EXPAND", 0.08), kOwnCresc = knob("PJ_OWN_CRESC", 0.12), kOwnDecr = knob("PJ_OWN_DECR", 0.06);
     Rng ownRng(4242);
+    std::vector<int> prevOf(ns.size(), -1);
     for (int k = int(ns.size()) - 1; k >= 0; --k) {
       nextOf[k] = last[ns[k].ch];
+      if (last[ns[k].ch] >= 0) prevOf[size_t(last[ns[k].ch])] = k;
       last[ns[k].ch] = k;
     }
+    // (which bar a time falls in, by the song's tempo map and its first time signature)
+    const double vibBpb = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
+    auto barOf = [&](double t) {
+      if (song.tempo.empty()) return long(std::floor(t / (0.5 * vibBpb) + 0.02));
+      size_t q = 0;
+      while (q + 1 < song.tempo.size() && song.tempo[q + 1].t <= t) ++q;
+      return long(std::floor((song.tempo[q].beat + (t - song.tempo[q].t) / song.tempo[q].len) / vibBpb + 0.02));
+    };
+    auto barPos = [&](double t) {  // (quarters into its bar)
+      double beat = t / 0.5;
+      if (!song.tempo.empty()) {
+        size_t q = 0;
+        while (q + 1 < song.tempo.size() && song.tempo[q + 1].t <= t) ++q;
+        beat = song.tempo[q].beat + (t - song.tempo[q].t) / song.tempo[q].len;
+      }
+      return beat - vibBpb * std::floor(beat / vibBpb);
+    };
+    int vibSlur[3] = {};
+    // (a long note's vibrato placed, below)
+    Rng vibRng(4243);
+    int prevOfCh[16], vibHalf = 0, vibEarly = 0, vibPlain = 0, vibBegun = 0, vibAcc = 0, vibAccPlain = 0, vibSurfaced = 0, vibSaved = 0;
+    std::fill(prevOfCh, prevOfCh + 16, -1);
+    double vibDry[16] = {}, vibDryEnd[16];  // (how long each part has sounded without vibrato, s; to where that is counted)
+    std::fill(vibDryEnd, vibDryEnd + 16, -1e9);
     for (size_t k = 0; k < ns.size(); ++k) {
       const N& x = ns[k];
+      const int pvk = prevOfCh[x.ch];  // (the part's note before this one)
+      prevOfCh[x.ch] = int(k);
       // (a wind's or a string's note the director left uncued is still shaped by its player: a
       // cue of the context alone, for that, not given to the player)
       const Instrument* xi = x.inst;
@@ -2905,6 +3159,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (!cued && !singing) continue;
       Cue& c = cued ? dir.cues[x.cue] : scratch;
       const double len = x.off - x.on, b = busy(x.on + 0.02, x.off, x.ch);
+      const double vibDelay0 = c.v[kCueVibDelay];  // (the director's own)
       double ramp = 0;
       // (the part's next note: the first begun after this one, within 0.6 s of its end)
       int nx = nextOf[k];
@@ -2922,14 +3177,16 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       const bool line = chN[x.ch] > 0 && chOver[x.ch] < 0.15 * chN[x.ch];
       int pad = 0;
       bool padCh[16] = {};
-      double above = 0;
+      double above = 0, higher = 0;  // higher: the other parts' voices sounding above it, on average over its length
       for (size_t j = 0; j < ns.size(); ++j) {
         const N& y = ns[j];
         if (y.ch == x.ch) continue;
+        if (y.key > x.key) higher += std::max(0.0, std::min(x.off, y.off) - std::max(x.on, y.on));
         if (!padCh[y.ch] && std::fabs(y.on - x.on) < 0.15 && y.off - y.on >= 0.6 * len) { padCh[y.ch] = true; ++pad; }
         if (y.on > x.on + 0.02 && y.on < x.off && y.key > x.key + 2) above += 1;
       }
       above /= std::max(0.25, len);
+      higher /= std::max(0.05, len);
       if (above >= 1.5) ramp *= 0.5;
       if (ramp < 0.6) ramp = 0;
       run[x.ch] = len >= 1.2 && x.on - runEnd[x.ch] < 1.0 ? run[x.ch] + 1 : 0;
@@ -2979,6 +3236,143 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         }
         ++held;
       }
+      // Where a long note's vibrato begins, by its place in the phrase and by what sounds above it; and
+      // less vibrato in what accompanies (the owner, 2026-12-01; VibratoWheel.md 5.3). PJ_VIB_PLACE=0: as
+      // the director gave it.
+      //   - It accompanies: narrower (PJ_VIB_ACC, to x0.65), and up to one note in three plain
+      //     (PJ_VIB_ACC_NONE). By degrees, 0 .. 1: never the melody's part or the lead singer; else as
+      //     far as other parts sound above it (a voice above it throughout: 1; a part that plays a
+      //     line, six tenths of that: it may be a solo under figures), and 0.4 more for a note of a
+      //     chord held by several parts.
+      //   - A line's note of 1.5 s or more that leads (under half accompanying), at a phrase's end, its climax or a turn of the
+      //     line (both neighbours lower, or both higher): exposed, the vibrato begins about half way
+      //     (at most 3 s in). With a lot above it already (a voice above it throughout, or three
+      //     cymbal, hi-hat or shaker strokes a second, count as one): earlier, at the director's
+      //     delay, or one in three plain. Between: between.
+      //   - Such a note beginning a phrase: late (two thirds in), with vibrato from its start, or plain.
+      //   - The want (the owner, 2026-12-01: "after the vibrato has been suppressed too long, it wants to
+      //     surface more easily"): the longer a part has sounded without vibrato, the lower everything
+      //     that holds it back: by up to PJ_VIB_URGE (30 %), half of that after PJ_VIB_URGE_HALF (8 s).
+      //     The delays, the chances of a plain note, and the director's shortest note that gets one.
+      //     A note whose vibrato comes in sets the count back.
+      //   - Saved for the higher note (the owner, 2026-12-01: "save the vibrato amplitude or cut amplitude to
+      //     half if there is a higher (equally long or longer) note in the same or next bar"): a line's note of
+      //     PJ_VIB_SAVE_FROM (1 s) or more with such a note of its part in its bar or the next: x PJ_VIB_SAVE (0.5).
+      {
+        static const bool kPlace = knob("PJ_VIB_PLACE", 1) > 0;
+        static const double kAcc = knob("PJ_VIB_ACC", 0.65), kAccNone = knob("PJ_VIB_ACC_NONE", 0.33);
+        static const bool kSay = knob("PJ_VIB_PLACE_LOG", 0) > 0;  // (every long note placed, to stderr)
+        auto told = [&](const char* what) {
+          if (kSay) std::fprintf(stderr, "  vibrato: %7.2f s  %-14s ch %2d  %4.1f s long: %s (from %.2f s)\n", x.on, x.inst ? x.inst->name : "?", x.ch + 1, len, what,
+                                 double(c.v[kCueVibDelay]));
+        };
+        static const double kUrge = std::clamp(knob("PJ_VIB_URGE", 0.3), 0.0, 0.9), kUrgeHalf = std::max(0.1, knob("PJ_VIB_URGE_HALF", 8));
+        const double ease = kPlace ? 1 - kUrge * (1 - std::exp2(-vibDry[x.ch] / kUrgeHalf)) : 1.0;  // (what holds it back, x this: 1 .. 0.7)
+        if (kPlace && cued && c.v[kCueVibDepth] <= 0 && c.v[kCueVibNear] > 0 && c.v[kCueVibNear] >= ease) {
+          c.v[kCueVibDepth] = c.v[kCueVibWould];  // (short, but long enough by now)
+          ++vibSurfaced;
+        }
+        if (kPlace && cued && c.v[kCueVibDepth] > 0) {
+          const double u = vibRng.unit() / ease, u2 = vibRng.sym(), ua = vibRng.unit() / ease;  // (a plain note's chance x ease)
+          c.v[kCueVibDelay] = float(c.v[kCueVibDelay] * ease);
+          const bool soloist = c.v[kCueMelody] > 0.5f || (x.inst && std::strcmp(x.inst->name, "voice-lead") == 0);
+          const double acc = soloist ? 0.0 : std::min(1.0, std::min(1.0, higher) * (line ? 0.6 : 1.0) + (pad >= 2 ? 0.4 : 0.0));
+          if (acc > 0.05) {
+            ++vibAcc;
+            if (ua < kAccNone * acc) { c.v[kCueVibDepth] = 0; ++vibAccPlain; }
+            else c.v[kCueVibDepth] = float(c.v[kCueVibDepth] * (1 - (1 - kAcc) * acc));
+          }
+          if (c.v[kCueVibDepth] > 0 && acc < 0.5 && line && len >= 1.5) {
+            const double strokes = double(std::lower_bound(metal.begin(), metal.end(), x.off) - std::lower_bound(metal.begin(), metal.end(), x.on - 0.5)) / (len + 0.5);
+            const double cover = higher + strokes / 3;
+            bool turn = false;
+            if (pvk >= 0 && nx >= 0 && x.on - ns[pvk].off < 0.6 && ns[nx].on - x.off < 0.6) {
+              const int a = ns[pvk].key - x.key, d = ns[nx].key - x.key;
+              turn = (a < 0 && d < 0) || (a > 0 && d > 0);
+            }
+            if (c.v[kCuePhraseEnd] > 0.5f || c.v[kCueClimax] > 0.5f || turn) {
+              if (cover >= 1 && u < 1.0 / 3) { c.v[kCueVibDepth] = 0; ++vibPlain; told("plain under what sounds above"); }
+              else {
+                const double half = ease * std::min((0.5 + 0.08 * u2) * len, 3.0), early = std::min(ease * (vibDelay0 > 0 ? vibDelay0 : 0.2), half);
+                const double w = std::clamp((cover - 0.25) / 0.75, 0.0, 1.0);
+                c.v[kCueVibDelay] = float(half + (early - half) * w);
+                ++(w < 0.5 ? vibHalf : vibEarly);
+                told(w < 0.5 ? (c.v[kCuePhraseEnd] > 0.5f ? "a phrase's end, about half way" : c.v[kCueClimax] > 0.5f ? "a climax, about half way" : "a turn, about half way")
+                             : "earlier under what sounds above");
+              }
+            } else if (c.v[kCuePhraseStart] > 0.5f) {
+              if (u < 0.25) c.v[kCueVibDepth] = 0;
+              else if (u < 0.6) c.v[kCueVibDelay] = 0.02f;
+              else c.v[kCueVibDelay] = float(ease * std::min((0.65 + 0.1 * u2) * len, 3.5));
+              ++vibBegun;
+              told(c.v[kCueVibDepth] <= 0 ? "begins a phrase, plain" : c.v[kCueVibDelay] < 0.05f ? "begins a phrase, with vibrato from its start" : "begins a phrase, late");
+            }
+          }
+        }
+      }
+      // A slur's longer, high note on a flute (the owner, 2026-12-01: its vibrato begins an eighth of the way
+      // into the note if it begins on the bar's first beat, else three or five eighths in, the later the lower
+      // it lies under the recent top). In a slur: slurred or semi-slurred
+      // into, or begun with the tongue and slurred on. Longer: 0.5 s, and 1.5 x the shorter neighbour it is bound to; high: within
+      // an octave under the part's highest note of the last PJ_VIB_SLUR_BACK bars (4), and at or above the
+      // middle of that time's range. Three eighths to within PJ_VIB_SLUR_NEAR semitones (3) of that top, else five.
+      // PJ_VIB_SLUR=0: not.
+      {
+        static const bool kSlurVib = knob("PJ_VIB_SLUR", 1) > 0;
+        static const double kBack = knob("PJ_VIB_SLUR_BACK", 4), kNear = knob("PJ_VIB_SLUR_NEAR", 3);
+        auto bound = [&](int q) {  // (slurred or semi-slurred from the note before it)
+          if (q < 0 || ns[q].cue < 0 || ns[q].cue >= int(dir.cues.size())) return false;
+          const int j = int(std::lround(dir.cues[ns[q].cue].v[kCueJoin]));
+          return j == 1 || j == 2;
+        };
+        // (in a slur: led into, or leading on; longer than the note it is slurred to, on either side)
+        const bool in = pvk >= 0 && bound(int(k)), on2 = nx >= 0 && bound(nx);
+        const double other = std::max(in ? x.on - ns[pvk].on : 0.0, on2 ? ns[nx].off - ns[nx].on : 0.0);
+        const bool flute = xi && (xi->kind == Kind::kFlute || xi->kind == Kind::kDuct || xi->kind == Kind::kEndBlown);
+        if (kSlurVib && cued && flute && line && (in || on2) && len >= 0.5 && len >= 1.5 * (in && on2 ? std::min(x.on - ns[pvk].on, ns[nx].off - ns[nx].on) : other) &&
+            (c.v[kCueVibDepth] > 0 || c.v[kCueVibNear] > 0)) {
+          const long bar = barOf(x.on);
+          int top = x.key, low = x.key;
+          for (int q = prevOf[k]; q >= 0 && barOf(ns[q].on) > bar - long(kBack); q = prevOf[q]) {
+            top = std::max(top, ns[q].key);
+            low = std::min(low, ns[q].key);
+          }
+          if (top - x.key < 12 && 2 * x.key >= top + low) {
+            const double pos = barPos(x.on);  // (quarters into its bar)
+            const bool first = pos < 0.15 || pos > vibBpb - 0.06;
+            const double part = first ? 0.125 : top - x.key <= kNear ? 0.375 : 0.625;
+            if (c.v[kCueVibDepth] <= 0) c.v[kCueVibDepth] = c.v[kCueVibWould];
+            c.v[kCueVibDelay] = float(part * len);
+            ++vibSlur[first ? 0 : part < 0.5 ? 1 : 2];
+            static const bool kSay3 = knob("PJ_VIB_PLACE_LOG", 0) > 0;
+            if (kSay3) std::fprintf(stderr, "  vibrato: %7.2f s  %-14s ch %2d  %4.1f s long: a slur's long high note (key %d, the recent top %d, beat %.2f): from %.3f of it\n",
+                                    x.on, xi->name, x.ch + 1, len, x.key, top, pos + 1, part);
+          }
+        }
+      }
+      {
+        static const bool kPlace2 = knob("PJ_VIB_PLACE", 1) > 0;
+        static const double kSave = std::clamp(knob("PJ_VIB_SAVE", 0.5), 0.0, 1.0), kSaveFrom = knob("PJ_VIB_SAVE_FROM", 1.0);
+        if (kPlace2 && cued && c.v[kCueVibDepth] > 0 && line && len >= kSaveFrom && kSave < 1) {
+          const long bar = barOf(x.on);
+          auto tops = [&](int q) { return ns[q].key > x.key && ns[q].off - ns[q].on >= 0.95 * len; };
+          bool higher2 = false;
+          for (int q = prevOf[k]; q >= 0 && !higher2 && barOf(ns[q].on) == bar; q = prevOf[q]) higher2 = tops(q);
+          for (int q = nextOf[k]; q >= 0 && !higher2 && barOf(ns[q].on) <= bar + 1; q = nextOf[q]) higher2 = tops(q);
+          if (higher2) {
+            c.v[kCueVibDepth] = float(c.v[kCueVibDepth] * kSave);
+            ++vibSaved;
+            static const bool kSay2 = knob("PJ_VIB_PLACE_LOG", 0) > 0;
+            if (kSay2) std::fprintf(stderr, "  vibrato: %7.2f s  %-14s ch %2d  %4.1f s long: saved for a higher note near it\n", x.on, x.inst ? x.inst->name : "?", x.ch + 1, len);
+          }
+        }
+      }
+      // (the part's time without vibrato: this note's, unless its vibrato comes in: 0.2 s past its beginning)
+      if (cued) {
+        if (c.v[kCueVibDepth] > 0 && len > c.v[kCueVibDelay] + 0.2) vibDry[x.ch] = 0;
+        else vibDry[x.ch] += std::max(0.0, x.off - std::max(x.on, vibDryEnd[x.ch]));
+        vibDryEnd[x.ch] = std::max(vibDryEnd[x.ch], x.off);
+      }
       // The other winds' and the strings' long notes (not the pan flute's, the bottles': their player
       // shapes its own), through the part's level, as the director's swells come (src/longnote.h).
       {
@@ -3001,6 +3395,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     if (held) std::fprintf(stderr, "  (long last notes of a solo line, the band playing on: %d held to their end, with vibrato)\n", held);
     if (shaped) std::fprintf(stderr, "  (long notes of the winds' and strings' lines shaped by their players: %d)\n", shaped);
+    if (vibHalf + vibEarly + vibPlain + vibBegun + vibAcc + vibSurfaced + vibSaved)
+      std::fprintf(stderr, "  (vibrato placed: long notes at a phrase's end, climax or turn: %d from half way, %d earlier under what sounds above, %d plain; "
+                   "%d beginning a phrase; accompanying notes narrower: %d, of them plain %d; short notes given it after a long time without: %d; "
+                   "saved for a higher note near them: %d)\n",
+                   vibHalf, vibEarly, vibPlain, vibBegun, vibAcc, vibAccPlain, vibSurfaced, vibSaved);
+    if (vibSlur[0] + vibSlur[1] + vibSlur[2])
+      std::fprintf(stderr, "  (a slur's long high note: the vibrato from 1/8 of it on a first beat: %d, from 3/8: %d, from 5/8: %d)\n", vibSlur[0], vibSlur[1], vibSlur[2]);
     for (auto& oc : ownLevel) std::stable_sort(oc.begin(), oc.end());
   }
   // The zahfa (src/zahfa.h): in a maqam, the slides of the parts that play a line on what can slide. A
@@ -3281,10 +3682,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // The charrasca (the owner, 2026-11-30: a file types a scraper on the triangle, GM having no metal one; "the triangle
   // could be removed when charrasca is playing"): a Latin piece, by a word in its name or by all six kinds of Latin
   // percussion in its drum part, whose triangle keeps a pattern (32 strokes or more, two or more in 70 % of the
-  // bars it plays in). Every triangle stroke becomes a scrape of a metal scraper: the open one (81)
-  // long (short if another follows within 0.15 s; a shorter wait just turns the stroke), the muted
-  // (80) short; in a bar with the file's own guiro the triangle stays. PJ_CHARRASCA 1, 2: both in parallel, 0: not.
+  // bars it plays in). Every triangle stroke becomes a scrape of a metal scraper in the hand's cycle of three
+  // (up, down, down winding down); in a bar with the file's own guiro the triangle stays. PJ_CHARRASCA 1, 2: both in parallel, 0: not.
   charrascaPlays() = false;
+  charrascaTune() = 0;
   if (const double kCh = knob("PJ_CHARRASCA", 1); kCh > 0) {
     std::vector<size_t> tri;
     std::map<long, int> bars;
@@ -3312,30 +3713,234 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     const int six = int(std::count_if(kinds, kinds + 6, [](int n) { return n >= 16; }));
     const int dense = int(std::count_if(bars.begin(), bars.end(), [](const auto& b) { return b.second >= 2; }));
     if (tri.size() >= 32 && dense >= 0.7 * bars.size() && (named || six == 6)) {
+      // The hand's cycle (the owner's recordings): up, longer; down; down winding down; and again. Where the cycle is
+      // at each stroke: the cheapest path, an open triangle stroke most likely the up, a muted one the winding
+      // down (a file may type the downs open or muted: Omm, OOm); a wait of two strokes' time is the long stroke.
+      std::vector<double> gaps;  // (in the score's quarters: a ritardando's waits are not longer strokes)
+      for (size_t q = 0; q + 1 < tri.size(); ++q) gaps.push_back((double(song.ev[tri[q + 1]].tick) - double(song.ev[tri[q]].tick)) / song.div);
+      std::vector<double> sorted = gaps;
+      std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+      const double unit = std::max(0.05, sorted[sorted.size() / 2]);
+      gaps.push_back(4 * unit);
+      const size_t n = tri.size();
+      auto wait = [&](size_t q) { return q + 1 < n ? song.ev[tri[q + 1]].t - song.ev[tri[q]].t : 1.0; };  // (s)
+      std::vector<std::array<double, 3>> cost(n);
+      std::vector<std::array<int, 3>> from(n);
+      for (size_t q = 0; q < n; ++q) {
+        const bool open = song.ev[tri[q]].a == 81;
+        const double here[3] = {open ? 0.0 : 2.0, open ? 0.5 : 0.4, open ? 1.0 : 0.0};
+        const int step = q == 0 ? 1 : std::clamp(int(std::lround(gaps[q - 1] / unit)), 1, 12);
+        for (int r = 0; r < 3; ++r) {
+          cost[q][r] = q == 0 ? here[r] + (r ? 0.5 : 0) : 1e9;
+          from[q][r] = r;
+          if (q > 0)
+            for (int p = 0; p < 3; ++p) {
+              const bool next = (p + 1) % 3 == r, skipped = step > 1 && (p + step) % 3 == r, fresh = step >= 4 && r == 0;
+              const double c = cost[q - 1][p] + here[r] + (next || skipped || fresh ? 0.0 : 1.2);
+              if (c < cost[q][r]) { cost[q][r] = c; from[q][r] = p; }
+            }
+        }
+      }
+      std::vector<int> role(n);
+      role[n - 1] = int(std::min_element(cost[n - 1].begin(), cost[n - 1].end()) - cost[n - 1].begin());
+      for (size_t q = n - 1; q > 0; --q) role[q - 1] = from[q][role[q]];
+      // (a muted triangle stroke is a soft note, a scrape of the cycle is not: half way to the strokes round it)
       std::vector<Event> add;
-      int shorts = 0;
-      for (size_t q = 0; q < tri.size(); ++q) {
+      int shorts = 0, longs = 0;
+      for (size_t q = 0; q < n; ++q) {
         const Event& e = song.ev[tri[q]];
         if (guiroBars.count(barOf(e))) continue;
-        const double gap = q + 1 < tri.size() ? song.ev[tri[q + 1]].t - e.t : 1.0;
-        const bool lng = e.a == 81 && gap > 0.15;
+        int top = 0;
+        for (size_t w = q >= 3 ? q - 3 : 0; w <= std::min(n - 1, q + 3); ++w) top = std::max(top, int(song.ev[tri[w]].b));
+        const bool lng = gaps[q] > 1.5 * unit && gaps[q] < 3.5 * unit && wait(q) > 0.26 && wait(q) < 0.8;
+        static const int kKey[3] = {1, 0, 2};
         Event x = e;
-        x.a = uint8_t(kKeyCharrasca + lng);
+        x.a = uint8_t(kKeyCharrasca + (lng ? 3 : kKey[role[q]]));
+        x.b = uint8_t(std::clamp((int(e.b) + top) / 2, 1, 127));
         x.cue = -1;
         add.push_back(x);
-        shorts += !lng;
-        if (kCh < 2) song.ev[tri[q]].skip = true;
+        shorts += role[q] == 2;
+        longs += lng;
         x.status = 0x89;
         x.b = 0;
-        x.t = e.t + std::min(0.2, 0.9 * gap);
+        x.t = e.t + std::min(0.2, 0.9 * wait(q));
         x.tick = e.tick + 1;
         add.push_back(x);
       }
+      if (kCh < 2)
+        for (size_t i : tri)
+          if (!guiroBars.count(barOf(song.ev[i]))) song.ev[i].skip = true;
       if (!add.empty()) {
         charrascaPlays() = true;
+        // Its ring tuned to the key the notes are in (a tube of another size): the G of the recordings on one of the degrees
+        // the owner heard and liked (2026-12-01; research/scrapers_friction.md 6), the nearest with his order weighed.
+        // Not if the key is not clear. PJ_CHARRASCA_TUNE 1, 0: as recorded; PJ_CHARRASCA_DEGREE: semitones over the
+        // tonic (any distance, fractions too); PJ_CHARRASCA_SEMIS: by hand.
+        static const double kTune = knob("PJ_CHARRASCA_TUNE", 1), kDegree = knob("PJ_CHARRASCA_DEGREE", -1);
+        if (kTune > 0 && song.notesTonic >= 0 && song.notesFit >= 0.75 && song.notesLead >= 0.08) {
+          const double ring = 69 + 12 * std::log2(kCharrascaRing / 440);
+          double to = 99;
+          double deg = 0;
+          // (the least change of size, with what each degree is worse than the best, in semitones: the owner's order; the
+          // tritone as 17/12 in major; in minor 7/5 ("great!"), 9/5, the sixth, 11/5)
+          struct Degree { double st, worse; };
+          const double t1712 = 12 * std::log2(17.0 / 12), t75 = 12 * std::log2(7.0 / 5), t95 = 12 * std::log2(9.0 / 5);
+          std::vector<Degree> degrees = {{9, 0}, {11, 0.5}, {10, 0.5}, {5, 1}, {t1712, 1.5}, {2, 2}};
+          if (song.notesMinor) degrees = {{t75, 0}, {t95, 0.75}, {9, 1.5}, {12 * std::log2(11.0 / 10), 1.5}};
+          if (kDegree >= 0) degrees = {{kDegree, 0}};
+          double least = 1e9;
+          for (const Degree& d : degrees) {
+            const double st = std::remainder(song.notesTonic + d.st - ring, 12.0), c = std::fabs(st) + d.worse;
+            if (c < least) { least = c; to = st; deg = d.st; }
+          }
+          static const char* kNames[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+          static const char* kDegrees[12] = {"root", "minor second", "second", "minor third", "third", "fourth", "tritone", "fifth", "minor sixth", "sixth", "minor seventh", "seventh"};
+          if (kDegree >= 0 || std::fabs(to) <= (song.notesMinor ? 5.1 : 3.5)) {
+            charrascaTune() = to;
+            std::fprintf(stderr, "  (the charrasca %+.2f semitones: its ring on %s, the %s (%+.0f cents) of %s%s)\n", to, kNames[(song.notesTonic + int(std::lround(deg))) % 12],
+                         kDegrees[int(std::lround(deg)) % 12], 100 * (deg - std::lround(deg)), kNames[song.notesTonic], song.notesMinor ? " minor" : "");
+          }
+        }
+        charrascaTune() = knob("PJ_CHARRASCA_SEMIS", charrascaTune());
         song.ev.insert(song.ev.end(), add.begin(), add.end());
         std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
-        std::fprintf(stderr, "  (a charrasca %s the triangle: %zu scrapes, %d short; %s%s)\n", kCh < 2 ? "for" : "along with", add.size() / 2, shorts, named ? "named " : "six kinds of Latin percussion", named ? named : "");
+        std::fprintf(stderr, "  (a charrasca %s the triangle: %zu scrapes, %d winding down, %d long; %s%s)\n", kCh < 2 ? "for" : "along with", add.size() / 2, shorts, longs, named ? "named " : "six kinds of Latin percussion", named ? named : "");
+      }
+    }
+  }
+  // A Brazilian piece's triangle that keeps a pattern (EthnicBeats.md): a ganza (the shaker) or a caxixi may be meant, General
+  // MIDI having neither. Not the northeast's (baiao, forro, xote, xaxado): there it is a triangle. An open stroke is the
+  // push or the gourd, a muted one the pull or the woven side; the hand's way back between two strokes an eighth's
+  // pattern apart is heard softly. The ganza, or where metal rings through the piece already (cymbals, hi-hat, bells, vibes: two
+  // strokes or more in half of the triangle's bars) the duller caxixi (the owner, 2026-12-01: the ganza liked with the piano alone,
+  // the caxixi perhaps in a richer texture with metal in it; the ganza gentler, so for ballads). PJ_BRAZIL_TRIANGLE 3: so; 0: as written; 1 the ganza, 2 the caxixi.
+  caxixiPlays() = false;
+  if (int kBr = int(knob("PJ_BRAZIL_TRIANGLE", 3)); kBr > 0 && !charrascaPlays()) {
+    std::string words = " ";
+    for (char ch : path.substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1) + " " + song.names)
+      words += std::isalpha((unsigned char)ch) ? char(std::tolower((unsigned char)ch)) : ' ';
+    auto has = [&](std::initializer_list<const char*> ws) {
+      for (const char* w : ws)
+        if (words.find(std::string(" ") + w) != std::string::npos) return true;
+      return false;
+    };
+    const bool brazil = has({"bossa", "samba", "jobim", "ipanema", "gilberto", "brazil", "brasil", "choro"});
+    const bool northeast = has({"baiao", "forro", "xote", "xaxado"});
+    std::vector<size_t> tri;
+    std::map<long, int> bars;
+    std::map<long, int> ownBars;  // (a bar's maraca, cabasa and shaker strokes of the file's own)
+    std::map<long, int> metalBars;  // (a bar's strokes of ringing metal, the triangle's own not counted)
+    int prog[16] = {};
+    const double bpb = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
+    auto barOf = [&](const Event& e) { return long(std::floor(double(e.tick) / song.div / bpb)); };
+    for (size_t i = 0; i < song.ev.size(); ++i) {
+      const Event& e = song.ev[i];
+      const int ch = e.status & 15;
+      if ((e.status & 0xf0) == 0xc0) prog[ch] = e.a;
+      if ((e.status & 0xf0) != 0x90 || e.b == 0 || e.skip) continue;
+      if (ch != 9) {
+        const int p = prog[ch];  // (celesta, glockenspiel, music box, vibraphone; tubular bells; tinkle bell, agogo, steel drums)
+        if ((p >= 8 && p <= 11) || p == 14 || (p >= 112 && p <= 114)) ++metalBars[barOf(e)];
+        continue;
+      }
+      // (hi-hats, cymbals, tambourine, cowbell, agogos, jingle and bell)
+      for (int k : {42, 44, 46, 49, 51, 52, 53, 54, 55, 56, 57, 59, 67, 68, 83, 84})
+        if (e.a == k) ++metalBars[barOf(e)];
+      if (e.a == 69 || e.a == 70 || e.a == 82) ++ownBars[barOf(e)];
+      if (e.a == 80 || e.a == 81) { tri.push_back(i); ++bars[barOf(e)]; }
+    }
+    const int dense = int(std::count_if(bars.begin(), bars.end(), [](const auto& b) { return b.second >= 2; }));
+    if (brazil && !northeast && tri.size() >= 32 && dense >= 0.7 * bars.size()) {
+      int metal = 0;
+      for (const auto& b : bars)
+        if (auto m = metalBars.find(b.first); m != metalBars.end() && m->second >= 2) ++metal;
+      if (kBr >= 3) kBr = !dir.ballad && 2 * metal >= int(bars.size()) ? 2 : 1;
+      std::vector<Event> add;
+      int strokes = 0, backs = 0;
+      auto put = [&](const Event& from, double t, uint64_t tick, bool open, int velocity, double len) {
+        Event x = from;
+        x.t = t;
+        x.tick = decltype(x.tick)(tick);
+        x.a = uint8_t(kBr == 1 ? 82 : kKeyCaxixi + (open ? 0 : 1));
+        x.b = uint8_t(std::clamp(velocity, 1, 127));
+        x.cue = -1;
+        add.push_back(x);
+        x.status = 0x89;
+        x.b = 0;
+        x.t = t + len;
+        x.tick = decltype(x.tick)(tick + 1);
+        add.push_back(x);
+      };
+      for (size_t q = 0; q < tri.size(); ++q) {
+        Event& e = song.ev[tri[q]];
+        if (ownBars[barOf(e)] >= 3) continue;
+        put(e, e.t, e.tick, e.a == 81, e.b, 0.08);
+        ++strokes;
+        if (q + 1 < tri.size()) {  // (a beat's wait: the hand back, on the eighth between)
+          const Event& nx = song.ev[tri[q + 1]];
+          const double gap = (double(nx.tick) - double(e.tick)) / song.div;
+          if (gap > 0.8 && gap < 1.25) {
+            put(e, 0.5 * (e.t + nx.t), (uint64_t(e.tick) + uint64_t(nx.tick)) / 2, false, int(std::lround(0.3 * (int(e.b) + int(nx.b)))), 0.06);
+            ++backs;
+          }
+        }
+        e.skip = true;
+      }
+      if (!add.empty()) {
+        caxixiPlays() = kBr >= 2;
+        song.ev.insert(song.ev.end(), add.begin(), add.end());
+        std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
+        std::fprintf(stderr, "  (a %s for the triangle: %d strokes, %d of the hand's way back; ringing metal in %d of its %zu bars%s)\n", kBr == 1 ? "ganza" : "caxixi", strokes, backs, metal, bars.size(), dir.ballad ? ", a ballad" : "");
+      }
+    }
+  }
+  // The Cuban son's lanes (sonplan.h, Microtiming.md 4.1): a Cuban piece by a word in its name, or all six kinds of Latin
+  // percussion, whose drums stand on the grid. PJ_SON: the depth, 1; 0: as written.
+  if (static const double kSon = knob("PJ_SON", 1); kSon > 0) {
+    std::string words = " ";
+    for (char ch : path.substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1) + " " + song.names)
+      words += std::isalpha((unsigned char)ch) ? char(std::tolower((unsigned char)ch)) : ' ';
+    bool cuban = false;
+    for (const char* w : {"manisero", "peanut vendor", "guaracha", "guajira", "son cubano", "montuno", "mambo", "salsa", "cha cha", "chachacha", "rumba"})
+      cuban |= words.find(std::string(" ") + w) != std::string::npos;
+    int kinds[6] = {}, pg[16] = {};
+    std::vector<SonNote> notes;
+    std::vector<size_t> at;
+    for (size_t i = 0; i < song.ev.size(); ++i) {
+      const Event& e = song.ev[i];
+      const int ch = e.status & 15, kind = e.status & 0xf0, k = e.a;
+      if (kind == 0xc0) pg[ch] = e.a;
+      if (kind != 0x90 || e.b == 0 || e.skip) continue;
+      double len = 0.5;
+      for (const Song::Tempo& x : song.tempo)
+        if (x.t <= e.t || &x == &song.tempo.front()) len = x.len;
+      notes.push_back({double(e.tick) / song.div, e.t, len, k, e.b, ch == 9, ch != 9 && pg[ch] >= 32 && pg[ch] <= 39 && !e.dead && !e.thump});
+      at.push_back(i);
+      if (ch == 9) {
+        const int q = k >= 60 && k <= 64 ? 0 : k == 65 || k == 66 ? 1 : k == 75 ? 2 : k == 73 || k == 74 ? 3 : k == 56 || (k >= 88 && k < 120) ? 4 : k == 69 || k == 70 ? 5 : -1;
+        if (q >= 0) ++kinds[q];
+      }
+    }
+    if (cuban || std::count_if(kinds, kinds + 6, [](int c) { return c >= 16; }) == 6) {
+      std::string said;
+      const std::vector<SonMove> mv = planSon(notes, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0, kSon, &said);
+      if (!mv.empty()) {
+        std::map<int, double> own;  // (a release goes with its note)
+        size_t j = 0;
+        for (size_t i = 0; i < song.ev.size(); ++i) {
+          Event& e = song.ev[i];
+          const int kind = e.status & 0xf0, id = (e.status & 15) * 128 + e.a;
+          if (j < at.size() && at[j] == i) {
+            own[id] = mv[j].dt;
+            e.t = std::max(0.0, e.t + mv[j].dt);
+            if (mv[j].weight != 1) e.b = uint8_t(std::clamp(int(std::lround(e.b * mv[j].weight)), 1, 127));
+            ++j;
+          } else if (kind == 0x80 || (kind == 0x90 && e.b == 0)) {
+            if (auto o = own.find(id); o != own.end()) { e.t = std::max(0.0, e.t + o->second); own.erase(o); }
+          }
+        }
+        std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
+        std::fprintf(stderr, "  (%s)\n", said.c_str());
       }
     }
   }
@@ -3532,7 +4137,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // sound falls on the beat (a maraca's seeds sliding before the slap) takes
   // time. Its notes' events are moved that much earlier (noteLead), and the
   // player lands the note that much after it is told. A double bassist plays
-  // a little ahead of the beat, the sound early too, and a pianist's low notes (noteAhead).
+  // a little ahead of the beat, the sound early too, and a pianist's low notes and the bass drum (noteAhead).
   // (-pianist: the pedalling planned first, from the chords as written: a low note's advance would
   // take it out of its chord)
   if (gPianist) planPianists(song, dir.acts && dir.style == Direction::kBaroque);
@@ -3597,7 +4202,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         if (ch == 9) {
           if (e.a == 51 || e.a == 59 || e.a == 53) who = 0, w = 1;
           else if (e.a == 44) who = 1, w = 0.9;
-          else if (e.a == 35 || e.a == 36) who = 3, w = 0.25;
+          else if (e.a == 35 || e.a == 36) who = 3, w = 0.25, t += e.ahead;
         } else if (ch == bassChannel || (pg[ch] >= 32 && pg[ch] <= 39)) who = 2, w = 0.5, t += e.ahead;
         if (who < 0) continue;
         DrumTempo m = tm.empty() ? DrumTempo{0, 0, 0.5} : tm.front();
@@ -3641,14 +4246,87 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::sort(ride.begin(), ride.end());
       std::sort(hat.begin(), hat.end());
       sc.handKept.assign(size_t(end) + 8, 0);
+      sc.rideKept.assign(size_t(end) + 8, 0);
+      sc.rideBrushed.assign(size_t(end) + 8, brushKitWanted());
+      for (const Event& e : song.ev) {  // (from each change of kit on; in order)
+        if ((e.status & 0xff) != 0xc9 || brushKitWanted()) continue;
+        DrumTempo m = tm.empty() ? DrumTempo{0, 0, 0.5} : tm.front();
+        for (const DrumTempo& y : tm)
+          if (y.t <= e.t) m = y;
+        // (a change a hair before a beat is that beat's)
+        const long k = long(std::floor(m.beat + (e.t - m.t) / m.len + 0.1));
+        std::fill(sc.rideBrushed.begin() + std::clamp<long>(k, 0, long(sc.rideBrushed.size())), sc.rideBrushed.end(), char(kitFor(e.a) == Kit::kBrush));
+      }
       sc.bandLate.assign(size_t(end) + 8, 0.0f);
       const double bars = sc.beatsPerBar;
       for (size_t k = 0; k < sc.handKept.size(); ++k) {
         auto count = [&](const std::vector<double>& v) {
           return std::lower_bound(v.begin(), v.end(), k + 0.5 + bars) - std::lower_bound(v.begin(), v.end(), k + 0.5 - bars);
         };
+        sc.rideKept[k] = count(ride) >= 3;
         sc.handKept[k] = count(ride) >= 3 || count(hat) >= 7;
         sc.bandLate[k] = float(bandOff.at(double(k)));
+      }
+      // What the drummer holds through the piece, brushes or sticks (src/implplan.h): printed, no sound moved by it.
+      if (const int say = int(knob("PJ_DRUM_HANDS", 1)); say > 0 && !tm.empty() && (jazzBandFile() || brushKitWanted() || std::any_of(song.ev.begin(), song.ev.end(), [](const Event& e) { return (e.status & 0xff) == 0xc9 && kitFor(e.a) == Kit::kBrush; }))) {  // (where the snare is the brushed one)
+        std::vector<ImplBar> ib;
+        auto barOf = [&](double t) {
+          DrumTempo m = tm.front();
+          for (const DrumTempo& y : tm)
+            if (y.t <= t) m = y;
+          return std::max(0.0, (m.beat + (t - m.t) / m.len + 0.1) / std::max(1.0, sc.beatsPerBar));
+        };
+        ImplSetup is;
+        int prog[16] = {}, kitNow = -1;
+        std::vector<double> sum;
+        for (const Event& e : song.ev) {
+          const int ch = e.status & 15, kind = e.status & 0xf0;
+          if (kind != 0xc0 && (kind != 0x90 || e.b == 0)) continue;
+          const size_t k = size_t(barOf(e.t));
+          if (k > 4000) continue;
+          if (ib.size() <= k) ib.resize(k + 1), sum.resize(k + 1, 0.0);
+          if (kind == 0xc0) {
+            prog[ch] = e.a;
+            if (ch == 9) {
+              const int brushes = kitFor(e.a) == Kit::kBrush;
+              if (kitNow >= 0 && brushes != kitNow) ib[k].kit = brushes;
+              else if (kitNow < 0) is.brushKit = brushes;
+              kitNow = brushes;
+            }
+            continue;
+          }
+          if (e.skip) continue;
+          if (ch == 9) {
+            ib[k].ride += e.a == 51 || e.a == 53 || e.a == 59;
+            ib[k].snare += e.a >= 38 && e.a <= 40;
+            ib[k].crash += e.a == 49 || e.a == 57 || e.a == 52 || e.a == 55;
+            continue;
+          }
+          const bool isBass = ch == bassChannel || (prog[ch] >= 32 && prog[ch] <= 39);
+          ib[k].bass += isBass;
+          ib[k].onsets += !isBass;
+          if (!isBass) sum[k] += e.b;
+        }
+        for (size_t k = 0; k < ib.size(); ++k) {
+          if (ib[k].onsets > 0) ib[k].level = sum[k] / ib[k].onsets;
+          for (int b = 0; b < 4; ++b) {
+            const size_t q = size_t((double(k) + b / 4.0) * sc.beatsPerBar);
+            if (q < jazzClock.drive.size()) ib[k].drive += jazzClock.drive[q] / 4;
+          }
+        }
+        is.haveDrive = !jazzClock.drive.empty();
+        {  // (the piece's tempo: over all its beats)
+          const DrumTempo& z = tm.back();
+          const double lastT = song.ev.back().t, all = z.beat + (lastT - z.t) / z.len - tm.front().beat;
+          is.ballad = all > 1 && 60 * all / std::max(1.0, lastT - tm.front().t) < 85;
+        }
+        std::string said;
+        const ImplPlan ip = planImplements(ib, is, &said);
+        if (ip.any) std::fprintf(stderr, "  (%s)\n", said.c_str());
+        if (ip.any && say > 1)
+          for (size_t k = 0; k < ib.size(); ++k)
+            std::fprintf(stderr, "  hands bar %zu ride %.0f snare %.0f level %.0f kit %d: E %+.0f x %+.2f n %.2f s %+.2f\n", k + 1, ib[k].ride, ib[k].snare, ib[k].level, ib[k].kit, ip.evidence[k],
+                         ip.drama[k], ip.novelty[k], ip.state[k]);
       }
       if (knob("PJ_SNARE_FIGURE", 1) > 0) {
         double beatsIn = 0;
@@ -3908,6 +4586,127 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   int prog[16] = {};
   std::map<int, int> sounding;  // part -> notes down now
+  // The recorders (src/recorders.h): a recorder part on the soprano, alto, tenor or bass, a channel
+  // of several by its whole compass, one alone phrase by phrase. Each has a program of its own from
+  // here on, one the file does not use (PJ_RECORDERS=0: the alto for everything, folded by octaves).
+  if (knob("PJ_RECORDERS", 1) > 0 && findInstrument(kRecorderNames[0])) {
+    auto generic = [](const Instrument* in) { return in && std::strcmp(in->name, "recorder") == 0; };
+    std::map<int, std::vector<RecorderNote>> lines;  // channel -> its notes
+    std::map<int, std::vector<size_t>> at;           // ... and their events
+    bool used[128] = {};
+    {
+      int pr[16] = {};
+      std::map<int, size_t> open;  // channel * 128 + key -> its note
+      for (size_t i = 0; i < song.ev.size(); ++i) {
+        const Event& e = song.ev[i];
+        const int ch = e.status & 15, kind = e.status & 0xf0;
+        if (ch == 9) continue;
+        if (kind == 0xc0) pr[ch] = e.a & 127;
+        if (kind == 0xc0 || kind == 0x90) used[pr[ch]] = true;
+        if (kind != 0x90 && kind != 0x80) continue;
+        if (auto it = open.find(ch * 128 + e.a); it != open.end()) { lines[ch][it->second].off = e.t; open.erase(it); }
+        if (kind != 0x90 || e.b == 0 || !generic(forProgram(pr[ch]))) continue;
+        open[ch * 128 + e.a] = lines[ch].size();
+        const bool last = e.cue >= 0 && size_t(e.cue) < dir.cues.size() && dir.cues[e.cue].v[kCuePhraseEnd] > 0.5f;
+        lines[ch].push_back({e.t, song.ev.back().t, e.a, last});
+        at[ch].push_back(i);
+      }
+    }
+    int slot[kRecorders];
+    std::fill(slot, slot + kRecorders, -1);
+    std::map<size_t, int> choice;  // a note-on -> its recorder
+    for (auto& [ch, ns] : lines) {
+      const int phrases = chooseRecorders(&ns, lines.size() > 1);
+      int count[kRecorders] = {};
+      for (size_t k = 0; k < ns.size(); ++k) {
+        choice[at[ch][k]] = ns[k].which;
+        ++count[ns[k].which];
+      }
+      std::string said;
+      for (int r = 0; r < kRecorders; ++r) {
+        if (!count[r]) continue;
+        said += strf("%s%s %d", said.empty() ? "" : ", ", kRecorderNames[r], count[r]);
+        // (a program of the pipes first, so that whatever goes by the groups takes it for one)
+        static const int kPipes[] = {74, 75, 77, 78, 79, 76, 72, 73};
+        for (int q = 0; slot[r] < 0 && q < 8 + 127; ++q) {
+          const int pg = q < 8 ? kPipes[q] : 127 - (q - 8);
+          if (pg > 0 && !used[pg] && !gRecorderSlot[pg]) slot[r] = pg;
+        }
+        if (slot[r] >= 0) gRecorderSlot[slot[r]] = findInstrument(kRecorderNames[r]);
+      }
+      std::fprintf(stderr, "  recorder %2d: %s notes (%s)\n", ch + 1, said.c_str(),
+                   lines.size() > 1 && phrases == 1 ? "its channel's whole compass" : strf("%d phrases, each by its compass", phrases).c_str());
+    }
+    if (!choice.empty()) {
+      std::vector<Event> out;
+      int now[16], own[16] = {};  // (the program in force; the file's)
+      std::fill(now, now + 16, 0);
+      for (size_t i = 0; i < song.ev.size(); ++i) {
+        const Event& e = song.ev[i];
+        const int ch = e.status & 15, kind = e.status & 0xf0;
+        if (kind == 0xc0) now[ch] = own[ch] = e.a & 127;
+        if (kind == 0x90 && e.b > 0 && ch != 9) {
+          const auto it = choice.find(i);
+          const int want = it != choice.end() && slot[it->second] >= 0 ? slot[it->second] : own[ch];
+          if (want != now[ch]) {
+            Event pc = e;
+            pc.status = uint8_t(0xc0 | ch);
+            pc.a = uint8_t(want);
+            pc.b = 0;
+            pc.cue = -1;
+            pc.skip = false;
+            out.push_back(pc);
+            now[ch] = want;
+          }
+        }
+        out.push_back(e);
+      }
+      song.ev.swap(out);
+    }
+  }
+  // The flutes' joins (src/joins.h): the key before a slurred or a semi-slurred note held into it, so
+  // that its player keeps the air on. Only on one part's line: across two recorders there is no slur.
+  {
+    struct Held { size_t on, off; int key; bool more; };
+    std::map<int, Held> before;  // part -> its last note
+    std::map<int, size_t> open;  // channel * 128 + key -> the event that began it
+    std::vector<size_t> offOf(song.ev.size(), size_t(-1));
+    for (size_t k = 0; k < song.ev.size(); ++k) {
+      const Event& e = song.ev[k];
+      const int kind = e.status & 0xf0, ck = (e.status & 15) * 128 + e.a;
+      if (kind != 0x90 && kind != 0x80) continue;
+      if (auto it = open.find(ck); it != open.end()) { offOf[it->second] = k; open.erase(it); }
+      if (kind == 0x90 && e.b > 0) open[ck] = k;
+    }
+    int pr[16] = {}, n = 0;
+    std::vector<std::pair<size_t, double>> move;
+    for (size_t k = 0; k < song.ev.size(); ++k) {
+      const Event& e = song.ev[k];
+      const int ch = e.status & 15, kind = e.status & 0xf0;
+      if (kind == 0xc0) pr[ch] = e.a;
+      if (kind != 0x90 || e.b == 0 || ch == 9 || e.skip) continue;
+      const Instrument* w = forProgram(pr[ch]);
+      if (!w || (w->kind != Kind::kFlute && w->kind != Kind::kDuct && w->kind != Kind::kEndBlown) || std::strcmp(w->family, "bagpipe") == 0) continue;
+      const int id = ch * 128 + pr[ch];
+      auto b = before.find(id);
+      const bool pan = w->design && w->design->pipes;
+      if (b != before.end() && e.cue >= 0 && e.cue < int(dir.cues.size()) && offOf[b->second.on] != size_t(-1)) {
+        const Event& on = song.ev[b->second.on];
+        const Event& off = song.ev[offOf[b->second.on]];
+        const int join = int(std::lround(dir.cues[e.cue].v[kCueJoin]));
+        const double gap = e.t - off.t;
+        if ((join == 1 || join == 2) && !(pan && dir.cues[e.cue].v[kCueTongue] > 0.5f) && b->second.key != e.a && e.t > on.t + 0.03 && gap > -0.012 && gap < 0.045) {
+          move.push_back({offOf[b->second.on], e.t + 0.012});
+          ++n;
+        }
+      }
+      before[id] = {k, 0, e.a, false};
+    }
+    for (const auto& [k, t] : move) {
+      song.ev[k].t = t;
+    }
+    if (n) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+  }
   std::map<int, int> noteOwner;  // channel * 128 + key -> part
   // Each note keeps its voice past its key's release while it dies away:
   // the voices a part needs are the notes sounding at once with their tails.
@@ -3982,6 +4781,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
   }
   for (auto& [k, id] : noteOwner) busy[id].push_back({song.ev.back().t + kTail, -1});  // (never released)
+  for (auto& [id, notes] : bassPart) {  // (a synth bass: the full voice, or the clean one under a busy line)
+    Part& p = parts.at(id);
+    const BassLine bl = bassLine(notes);
+    std::fprintf(stderr, "  %s %2d: %s\n", p.inst->name, id / 128 + 1, bl.why.c_str());
+    if (!bl.clean || std::strstr(p.inst->name, "-clean")) continue;
+    if (const Instrument* c = findInstrument((std::string(p.inst->name) + "-clean").c_str())) p.inst = c;
+  }
   for (auto& [id, marks] : busy) {
     std::sort(marks.begin(), marks.end(), [](auto& a, auto& b) { return a.first != b.first ? a.first < b.first : a.second < b.second; });
     int now = 0, most = 1;
@@ -4004,17 +4810,103 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                    song.keySigned ? "the file's key signature" : "the key its notes fit best");
       break;
     }
+  // A string band (country, bluegrass): the banjo and the fiddle at least a tenth of the notes, with the acoustic
+  // guitars a quarter, and hardly any of an orchestra, brass or distortion guitars. Without drums: bluegrass.
+  bool stringBand = false, bluegrass = false;
+  double bandPicked = 0;
+  {
+    int pg[16] = {};
+    double all = 0, picked = 0, guitars = 0, others = 0, drums = 0;
+    std::map<int, double> byProgram;
+    for (const Event& e : song.ev) {
+      const int ch = e.status & 15;
+      if ((e.status & 0xf0) == 0xc0) pg[ch] = e.a;
+      if ((e.status & 0xf0) != 0x90 || e.b == 0) continue;
+      ++all;
+      if (ch == 9) { ++drums; continue; }
+      const int p = pg[ch];
+      if (p == 105 || p == 110) ++picked;
+      if (p == 24 || p == 25) ++guitars;
+      ++byProgram[p];
+      if (p == 29 || p == 30 || (p >= 40 && p <= 43) || (p >= 48 && p <= 51) || (p >= 56 && p <= 63) ||
+          (p >= 68 && p <= 71) || (p >= 80 && p <= 103))
+        ++others;
+    }
+    int band = 0;  // (a banjo alone is no band)
+    for (const auto& [p, c] : byProgram) band += c >= 0.03 * all;
+    stringBand = band >= 2 && all >= 100 && picked >= 0.1 * all && picked + guitars >= 0.25 * all && others <= 0.1 * all;
+    bluegrass = stringBand && drums < 0.02 * all;
+    bandPicked = all > 0 ? 100 * picked / all : 0;
+  }
+  // The director's share of free playing (src/freeplan.h): a half in bluegrass, for its tradition; all of it elsewhere.
+  FreePlan freePlan;
+  double tuneFrom = -1;
+  if (song.div > 0) {
+    const double share = std::clamp(knob("PJ_DIRECTOR_FREE", bluegrass ? 0.5 : 1.0), 0.0, 1.0);
+    const double bar = song.barTicks > 0 ? std::max(1.0, double(song.barTicks) / song.div) : 4.0;
+    double from = -1, end = 0;
+    int pg[16] = {};
+    for (const Event& e : song.ev) {
+      const int ch = e.status & 15;
+      if ((e.status & 0xf0) == 0xc0) pg[ch] = e.a;
+      if ((e.status & 0xf0) != 0x90 || e.b == 0) continue;
+      const double b = double(e.tick) / song.div;
+      end = std::max(end, b);
+      // (the tune begins with the first picker, its pickup before the bar)
+      if (from < 0 && ch != 9 && ((pg[ch] >= 24 && pg[ch] <= 31) || pg[ch] == 105)) from = std::ceil(b / bar - 0.01) * bar;
+    }
+    tuneFrom = from;
+    if (from >= 0) freePlan = planFree(share, from, end + 0.01, bar);
+    if (!freePlan.on.empty())
+      std::fprintf(stderr, "  (the director asks for free playing in %d of %zu fours of bars, the rest picked normally%s)\n", freePlan.count(), freePlan.on.size(),
+                   bluegrass ? ", for the tradition" : "");
+  }
   // An organ plays in a church, unless -room said otherwise. The timpani belong to a symphony hall
   // (research/timpani.md 12.8b): a piece with timpani plays there, and its organ is then a concert
   // hall's organ, not the timpani brought into a church.
-  RoomSpec jazzRoom;  // (a room between the hall and the small hall, by a jazz piece's tempo; below)
+  BandRoom recordRoom;  // (a rock, pop or electronic piece's room)
+  RoomSpec jazzRoom;  // (a room between two, by a jazz piece's or a ballad's tempo; below)
   if (!roomGiven) {
     bool organ = false, timpani = false;
     for (auto& [id, p] : parts) {
       if (std::strcmp(p.inst->family, "organ") == 0) organ = true;
       if (id / 128 != 9 && id % 128 == 47) timpani = true;  // (General MIDI program 48, counted from 0)
     }
-    if (timpani) {
+    // Electronic music, pop and rock: a record, mixed in the studio, a ballad's room larger (src/bandroom.h). Before
+    // the timpani and the organ: a pop song's one timpani roll does not take it to the concert hall, nor
+    // its organ to church. Arabic pop keeps its small hall, a string band its own.
+    if (knob("PJ_BAND_ROOM", 1) > 0 && !(tunedToMaqam() && knob("PJ_MAQAM_ROOM", 1) > 0) && !stringBand && room && std::strcmp(room->name, "hall") == 0) {
+      BandRoomInput in;
+      int prg[16] = {}, kits[128] = {};
+      double t0 = -1, t1 = 0, tEnd = 0, beats = 0;
+      for (const Event& e : song.ev) {
+        const int ch = e.status & 15, kind = e.status & 0xf0;
+        if (kind == 0xc0) prg[ch] = e.a & 127;
+        if (kind != 0x90 || e.b == 0) continue;
+        tEnd = std::max(tEnd, e.t);
+        if (ch != 9) { ++in.notes[prg[ch]]; continue; }
+        ++in.drums[e.a & 127];
+        ++kits[prg[9]];
+        if (t0 < 0) t0 = e.t;
+        t1 = std::max(t1, e.t);
+        if (e.a >= 37 && e.a <= 40) in.backs.push_back({e.t, e.b});
+      }
+      for (size_t i = 0; i < song.tempo.size(); ++i) {
+        const double a = song.tempo[i].t, b = i + 1 < song.tempo.size() ? std::min(song.tempo[i + 1].t, tEnd) : tEnd;
+        if (b > a) beats += (b - a) / song.tempo[i].len;
+      }
+      if (beats > 0) in.quarter = tEnd / beats;
+      in.kit = int(std::max_element(kits, kits + 128) - kits);
+      in.drumSecs = t0 >= 0 ? t1 - t0 : 0;
+      in.pop = popPiece() && knob("PJ_POP_ROOM", 1) > 0;
+      in.jazz = jazzPiece() || jazzBand;
+      recordRoom = bandRoom(in);
+    }
+    if (recordRoom.studio) {
+      jazzRoom = recordRoom.room;
+      room = &jazzRoom;
+      std::fprintf(stderr, "  (%s)\n", recordRoom.why.c_str());
+    } else if (timpani) {
       room = findRoom("concert");
       std::fprintf(stderr, organ ? "  (timpani and an organ: in the concert hall)\n" : "  (timpani: in the concert hall)\n");
     } else if (organ) {
@@ -4079,6 +4971,16 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                      bpm, jazzRoom.volume, jazzRoom.rt60);
       } else {
         std::fprintf(stderr, "  (a jazz ballad, %.0f a minute: in the hall)\n", bpm);
+      }
+    } else if (room && std::strcmp(room->name, "hall") == 0 && knob("PJ_STRINGBAND_ROOM", 1) > 0) {
+      // (Country and bluegrass, a string band, read above. The owner,
+      // 2026-12-01, of Wabash: "should be played in a smaller hall or studio". PJ_STRINGBAND_ROOM=0: the
+      // hall as before; 2: the studio.)
+      if (stringBand) {
+        const bool studio = knob("PJ_STRINGBAND_ROOM", 1) >= 2;
+        room = findRoom(studio ? "studio" : "smallhall");
+        std::fprintf(stderr, "  (a string band, the banjo and the fiddle %.0f %% of the notes: in the %s)\n", bandPicked,
+                     studio ? "studio" : "small hall");
       }
     }
   }
@@ -4251,7 +5153,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // its touch to the player.
   std::map<int, JazzPlan> jazzPlans;
   for (auto& [id, p] : parts) {
-    if (std::strcmp(p.inst->name, "jazz-guitar") != 0 || id / 128 == 9 || song.tempo.empty()) continue;
+    // (The other guitarists: the joins and the pick's way alone, lineManner(); not the riff's, which has its own plan.)
+    const bool jazzGuitar = std::strcmp(p.inst->name, "jazz-guitar") == 0;
+    if ((!jazzGuitar && (!guitarInstrument(*p.inst) || guitarHarmonics(*p.inst) || riffPlans.count(id) || knob("PJ_GUITAR_JOINS", 1) <= 0)) || id / 128 == 9 || song.tempo.empty()) continue;
     const int ch = id / 128, prog = id % 128;
     auto beatAt = [&](double t) {
       size_t k = 0;
@@ -4306,9 +5210,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         else if (c != ch && (c == bassChannel || (pp[c] >= 32 && pp[c] <= 39)) && !e.dead && !e.thump) clock.basses.push_back({e.t, b, e.a, e.b});
       }
     }
-    const JazzPlan plan = planJazzGuitar(notes, band, quarters[quarters.size() / 2], barBeats, song.tonic, jazzPiece() || jazzTime || jazzBand, 20, clock);
+    JazzManner manner = jazzGuitar ? JazzManner{} : lineManner(p.inst->name);
+    if (!jazzGuitar) manner.free = freePlan;
+    const JazzPlan plan = planJazzGuitar(notes, band, quarters[quarters.size() / 2], barBeats, song.tonic, !jazzGuitar || jazzPiece() || jazzTime || jazzBand, 20, clock,
+                                          manner);
     if (!plan.on) continue;
-    std::fprintf(stderr, "  guitar  %2d: the jazz guitarist: %s\n", ch + 1, plan.summary.c_str());
+    std::fprintf(stderr, "  guitar  %2d: %s: %s\n", ch + 1, jazzGuitar ? "the jazz guitarist" : p.inst->name, plan.summary.c_str());
     for (const JazzMove& m : plan.moves)
       for (size_t j = 0; j < notes.size(); ++j)
         if (notes[j].key == m.key && notes[j].t == m.t) {
@@ -4340,6 +5247,207 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (!plan.moves.empty() || !plan.adds.empty())
       std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
     jazzPlans[id] = plan;
+  }
+  // The banjo's phrases, freer at their extremes (the owner, 2026-12-01: "the last note of the phrase could be delayed
+  // more by 5-10 ms, and the first 10 ms earlier"). A phrase: four strokes or more, up to a silence of half a
+  // beat, or, after two bars, a stroke half as long again as its usual ones. The first stroke PJ_BANJO_EARLY ms
+  // early, the last PJ_BANJO_LATE .. twice that late (the most before a silence); their neighbours lean 0.3 as far.
+  // A part on the grid only: one played in has its own phrasing. PJ_BANJO_PHRASE scales it (0: none).
+  std::map<int, std::vector<BanjoSlur>> banjoSlurs;
+  const double banjoPhrase = knob("PJ_BANJO_PHRASE", 1);
+  for (auto& [id, p] : parts) {
+    if (id / 128 == 9 || (popPiece() && !stringBand) || (banjoPhrase <= 0 && knob("PJ_BANJO_TIME", 1) <= 0 && knob("PJ_BANJO_SLUR", 1) <= 0) || song.div <= 0 || std::strcmp(p.inst->name, "banjo") != 0) continue;
+    const int ch = id / 128, prog = id % 128;
+    struct Stroke { double b, end; std::vector<std::pair<size_t, size_t>> ev; };
+    std::vector<Stroke> st;
+    std::map<int, std::pair<size_t, size_t>> on;  // (key -> the stroke, its note)
+    int pr = 0, grid = 0, notes = 0;
+    for (size_t i = 0; i < song.ev.size(); ++i) {
+      const Event& e = song.ev[i];
+      const int kind = e.status & 0xf0;
+      if (e.status >= 0xf0 || (e.status & 15) != ch) continue;
+      if (kind == 0xc0) pr = e.a;
+      if (kind == 0x90 && e.b > 0) {
+        if (pr != prog || e.skip) continue;
+        const double b = double(e.tick) / song.div;
+        ++notes;
+        grid += std::fabs(b * 12 - std::round(b * 12)) < 0.13 || std::fabs(b * 16 - std::round(b * 16)) < 0.17;
+        if (st.empty() || b - st.back().b > 0.06) st.push_back({b, b, {}});
+        st.back().ev.push_back({i, size_t(-1)});
+        on[e.a] = {st.size() - 1, st.back().ev.size() - 1};
+      } else if (kind == 0x80 || kind == 0x90) {
+        auto it = on.find(e.a);
+        if (it == on.end()) continue;
+        Stroke& x = st[it->second.first];
+        x.ev[it->second.second].second = i;
+        x.end = std::max(x.end, double(e.tick) / song.div);
+        on.erase(it);
+      }
+    }
+    if (st.size() < 4 || grid < 0.8 * notes) continue;
+    const double bar = song.barTicks > 0 ? std::max(1.0, double(song.barTicks) / song.div) : 4.0;
+    std::vector<BanjoStroke> bs;
+    for (const Stroke& x : st) {
+      BanjoStroke y{x.b, x.end, 0.5, {}};
+      size_t q = 0;
+      while (q + 1 < song.tempo.size() && song.tempo[q + 1].beat <= x.b) ++q;
+      if (!song.tempo.empty()) y.spb = song.tempo[q].len;
+      for (const auto& nv : x.ev) y.keys.push_back(song.ev[nv.first].a);
+      std::sort(y.keys.begin(), y.keys.end());
+      y.vel = 0;
+      for (const auto& nv : x.ev) y.vel = std::max(y.vel, int(song.ev[nv.first].b));
+      bs.push_back(y);
+    }
+    const BanjoPlan bplan = planBanjo(bs, bar, freePlan, ch, stringBand && !jazzPiece(), stringBand);
+    const std::vector<double>& dt = bplan.dt;
+    const int phrases = bplan.phrases;
+    for (size_t k = 0; k < st.size(); ++k) {
+      if (dt[k] == 0) continue;
+      for (auto& [n, o] : st[k].ev) {
+        Event& e = song.ev[n];
+        const double was = e.t;
+        e.t = std::max(0.0, was + dt[k]);
+        if (o == size_t(-1)) continue;
+        // (A later last stroke is as long as it was, but a key struck again at once is let go first.)
+        if (dt[k] > 0) song.ev[o].t += dt[k];
+        song.ev[o].t = std::max(song.ev[o].t, e.t + 0.02);
+      }
+    }
+    // (A key struck again: let go before it.)
+    for (size_t k = 0; k < st.size(); ++k)
+      for (auto& [n, o] : st[k].ev) {
+        if (o == size_t(-1)) continue;
+        for (size_t q = k + 1; q < st.size() && st[q].b < st[k].end + 0.2; ++q)
+          for (auto& [n2, o2] : st[q].ev)
+            if (song.ev[n2].a == song.ev[n].a && song.ev[o].t > song.ev[n2].t - 0.002)
+              song.ev[o].t = std::max(song.ev[n].t + 0.005, song.ev[n2].t - 0.002);
+      }
+    for (size_t k = 0; k < st.size(); ++k) {
+      BanjoSlur q = bplan.slurs.empty() ? BanjoSlur{} : bplan.slurs[k];
+      if (q.string < 0 || st[k].ev.size() != 1) continue;
+      q.t = song.ev[st[k].ev[0].first].t;
+      banjoSlurs[id].push_back(q);
+    }
+    if (phrases > 0 || !banjoSlurs[id].empty() || std::any_of(dt.begin(), dt.end(), [](double x) { return x != 0; })) {
+      std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+      std::fprintf(stderr, "  banjo   %2d: %s\n", ch + 1, bplan.summary.c_str());
+    }
+  }
+  // The bassist's left hand (src/bassorn.h): jazz or a blues, by the piece.
+  std::map<int, std::vector<BassOrn>> bassOrns;
+  if (knob("PJ_BASS_ORN", 1) > 0 && song.div > 0 && !song.tempo.empty())
+    for (auto& [id, p] : parts) {
+      const bool upright = std::strcmp(p.inst->name, "double-bass") == 0, electric = std::strcmp(p.inst->name, "electric-bass") == 0 || std::strcmp(p.inst->name, "pick-bass") == 0;
+      if (id / 128 == 9 || (!upright && !electric)) continue;
+      const int ch = id / 128, prog = id % 128;
+      std::vector<BassOrnNote> bn;
+      std::vector<std::pair<size_t, size_t>> at;
+      std::vector<BassOrnBand> band;
+      std::map<int, size_t> on, bandOn;
+      int pg[16] = {};
+      for (size_t i = 0; i < song.ev.size(); ++i) {
+        const Event& e = song.ev[i];
+        const int c = e.status & 15, kind = e.status & 0xf0;
+        if (e.status >= 0xf0) continue;
+        if (kind == 0xc0) pg[c] = e.a;
+        if (c == 9 || (kind != 0x90 && kind != 0x80)) continue;
+        if (c == ch && pg[c] == prog) {
+          if (kind == 0x90 && e.b > 0 && !e.skip) {
+            on[e.a] = bn.size();
+            bn.push_back({e.t, e.t + 0.3, double(e.tick) / song.div, e.a, e.b, e.dead || e.thump});
+            at.push_back({i, size_t(-1)});
+          } else if (auto o = on.find(e.a); o != on.end() && (kind == 0x80 || e.b == 0)) {
+            bn[o->second].off = e.t;
+            at[o->second].second = i;
+            on.erase(o);
+          }
+        } else if (c != ch) {
+          if (kind == 0x90 && e.b > 0 && !e.skip) {
+            bandOn[c * 128 + e.a] = band.size();
+            band.push_back({e.t, e.t + 0.3, e.a});
+          } else if (auto o = bandOn.find(c * 128 + e.a); o != bandOn.end() && (kind == 0x80 || e.b == 0)) {
+            band[o->second].off = e.t;
+            bandOn.erase(o);
+          }
+        }
+      }
+      if (bn.size() < 8) continue;
+      std::vector<double> quarters;
+      for (const Song::Tempo& x : song.tempo) quarters.push_back(x.len);
+      std::nth_element(quarters.begin(), quarters.begin() + quarters.size() / 2, quarters.end());
+      const double q = quarters[quarters.size() / 2], bar = song.barTicks > 0 ? std::max(1.0, double(song.barTicks) / song.div) : 4.0;
+      std::string why;
+      const bool blues = readsBlues(bn, band, bar, &why);
+      const int style = knob("PJ_BASS_ORN_STYLE", -1) >= 0 ? int(knob("PJ_BASS_ORN_STYLE", -1)) : blues ? 2 : (jazzPiece() || jazzBand) ? 1 : 0;  // (PJ_BASS_ORN_STYLE: tests, 0 .. 2)
+      if (style == 0) continue;
+      const BassOrnPlan plan = planBassOrn(bn, band, q, bar, style, electric, ch);
+      if (plan.orn.empty() && !plan.blues) continue;
+      if (plan.summary.empty()) continue;
+      std::fprintf(stderr, "  bass    %2d: %s (%s)\n", ch + 1, plan.summary.c_str(), why.c_str());
+      bool moved = false;
+      for (size_t k = 0; k < bn.size(); ++k) {
+        Event& on2 = song.ev[at[k].first];
+        if (plan.back > 0 && !bn[k].dead) { on2.t += plan.back; moved = true; }
+        if (at[k].second == size_t(-1)) continue;
+        Event& off = song.ev[at[k].second];
+        if (plan.shorten[k] < 1) { off.t = bn[k].t + plan.back + plan.shorten[k] * (bn[k].off - bn[k].t); moved = true; }
+        else if (plan.back > 0 && !bn[k].dead) off.t += plan.back;
+      }
+      // (a slur: the note before sounds on until the finger has moved)
+      for (const BassOrn& o : plan.orn)
+        if (o.kind == BassOrn::kSlur)
+          for (size_t k = 1; k < bn.size(); ++k)
+            if (bn[k].t == o.t && bn[k].key == o.key && at[k - 1].second != size_t(-1)) {
+              Event& off = song.ev[at[k - 1].second];
+              if (off.t < o.t + plan.back + 0.004) { off.t = o.t + plan.back + 0.004; moved = true; }
+            }
+      for (BassOrn o : plan.orn) { o.t += plan.back; bassOrns[id].push_back(o); }
+      if (moved) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+    }
+  // The right hand of the other guitarists (src/handplan.h): strumming, the fingers, or a pick.
+  // (Bluegrass keeps the plain picking from before the hand: the owner, 2026-12-01, of Wabash, "the more usual
+  // picking that we had before can be more authentic". PJ_GUITAR_BLUEGRASS=0: the hand there too.)
+  const bool plainPicking = bluegrass && knob("PJ_GUITAR_BLUEGRASS", 1) > 0;
+  std::map<int, HandPlan> handPlans;
+  for (auto& [id, p] : parts) {
+    if (plainPicking || id / 128 == 9 || song.tempo.empty() || !guitarInstrument(*p.inst) || guitarHarmonics(*p.inst) || riffPlans.count(id) || std::strcmp(p.inst->name, "jazz-guitar") == 0) continue;
+    const int ch = id / 128, prog = id % 128;
+    auto beatAt = [&](double t) {
+      size_t k = 0;
+      while (k + 1 < song.tempo.size() && song.tempo[k + 1].t <= t) ++k;
+      return song.tempo[k].beat + (t - song.tempo[k].t) / song.tempo[k].len;
+    };
+    int pr = 0;
+    std::vector<HandNote> notes;
+    std::map<int, size_t> on;
+    for (const Event& e : song.ev) {
+      const int kind = e.status & 0xf0;
+      if ((e.status & 15) != ch) continue;
+      if (kind == 0xc0) pr = e.a;
+      if (kind == 0x90 && e.b > 0) {
+        if (pr != prog || e.skip) continue;
+        on[e.a] = notes.size();
+        notes.push_back({e.t, e.t + 0.2, e.tick > 0 && song.div > 0 ? double(e.tick) / song.div : beatAt(e.t), e.a, e.b});
+      } else if (kind == 0x80 || kind == 0x90) {
+        auto it = on.find(e.a);
+        if (it != on.end()) {
+          notes[it->second].off = e.t;
+          on.erase(it);
+        }
+      }
+    }
+    if (notes.empty()) continue;
+    std::vector<double> quarters;
+    for (const Song::Tempo& x : song.tempo) quarters.push_back(x.len);
+    std::nth_element(quarters.begin(), quarters.begin() + quarters.size() / 2, quarters.end());
+    std::vector<RiffBand> band;
+    for (const RiffHeard& h : riffHeard)
+      if (h.ch != ch) band.push_back(h.n);
+    const double barBeats = song.barTicks > 0 && song.div > 0 ? std::max(1.0, double(song.barTicks) / song.div) : 4.0;
+    HandPlan plan = planHand(notes, band, quarters[quarters.size() / 2], barBeats, p.inst->name);
+    if (plan.strokes.empty()) continue;
+    std::fprintf(stderr, "  guitar  %2d: %s: %s\n", ch + 1, p.inst->name, plan.summary.c_str());
+    handPlans[id] = std::move(plan);
   }
   // The drums of a jazz set (a brush or jazz kit, jazz, a piano and an upright bass) with a grand
   // in the room (the owner, 2026-11-29: "the drums are too closely mic'ed in comparison to the
@@ -4374,7 +5482,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     // (The riff guitarist dry and close: the cabinet's microphone, no hall (PJ_RIFF_ROOM=0: the band's
     // room). Behind it a plate (PJ_RIFF_PLATE dB, _PLATE_T60 s,
     // _PLATE_PRE ms) and one tap (PJ_RIFF_SLAP dB, _SLAPMS); a short live room (PJ_RIFF_LIVE dB, off). -99: none.)
-    const bool closeUp = riffPlans.count(id) && room && room->volume > 150 && knob("PJ_RIFF_ROOM", 1) > 0;
+    const bool closeUp = riffPlans.count(id) && room && (recordRoom.studio ? !popPiece() : room->volume > 150) && knob("PJ_RIFF_ROOM", 1) > 0;
     bool windLine = false;
     if (auto wp = windPart.find(id); wp != windPart.end() && knob("PJ_WIND_ONE", 1) > 0) {
       const BassVoices wv = bassVoices(wp->second);
@@ -4383,7 +5491,28 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         std::fprintf(stderr, "  %s %2d: %s (chords %.1f %%, held together %.1f %%)\n", p.inst->name, id / 128 + 1,
                      windLine ? "one player's line, its overlaps slurred" : "several players", 100 * wv.chords, 100 * wv.held);
     }
-    p.ens.reset(new Ensemble(*p.inst, *cals[p.inst], poly, verbose, closeUp ? findRoom("dry") : drumsBack && id / 128 == 9 ? &drumRoom : room, windLine ? 1 : 0));
+    // The lead singer in a room up to twice the band's (src/bandroom.h; PJ_SINGER_ROOM).
+    RoomSpec sungRoom;
+    bool sung = false;
+    if (recordRoom.studio && id / 128 != 9 && std::strcmp(p.inst->name, "voice-lead") == 0 && knob("PJ_SINGER_ROOM", 2.0) > 1) {
+      int prog[16] = {};
+      std::vector<double> on;
+      for (const Event& e : song.ev) {
+        if ((e.status & 0xf0) == 0xc0) prog[e.status & 15] = e.a;
+        if ((e.status & 0xf0) == 0x90 && e.b > 0 && (e.status & 15) == id / 128 && prog[e.status & 15] == id % 128) on.push_back(e.t);
+      }
+      std::sort(on.begin(), on.end());
+      double secs = 0;
+      int steps = 0;  // (within phrases; notes sung together are one)
+      for (size_t i = 1; i < on.size(); ++i)
+        if (on[i] - on[i - 1] > 0.04 && on[i] - on[i - 1] < 2) { secs += on[i] - on[i - 1]; ++steps; }
+      double times = 1;
+      sungRoom = singerRoom(recordRoom, secs > 0 ? steps / secs : 0, &times);
+      sung = times > 1.01;
+      if (sung)
+        std::fprintf(stderr, "  (the lead singer, %.1f notes a second: in a room %.2f times the band's (%.0f m3, %.2f s))\n", secs > 0 ? steps / secs : 0.0, times, sungRoom.volume, sungRoom.rt60);
+    }
+    p.ens.reset(new Ensemble(*p.inst, *cals[p.inst], poly, verbose, closeUp ? findRoom("dry") : drumsBack && id / 128 == 9 ? &drumRoom : sung ? &sungRoom : room, windLine ? 1 : 0));
     // (a wind player's line: its overlaps slurs, its tails in its own seat; a chord's notes still get players of their own)
     if (windLine) p.ens->setMono(true);
     if (auto bp = bassPart.find(id); bp != bassPart.end()) {
@@ -4584,6 +5713,80 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (later) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
     if (!notes.empty()) std::fprintf(stderr, "    (the bassist slaps %zu of %zu notes%s)\n", p.slaps.size(), notes.size(), at.c_str());
   }
+  // The basses' left hands: slurs, slides, scoops (src/bassplan.h).
+  for (auto& [id, p] : parts) {
+    if (id / 128 == 9 || !p.ens || p.ens->size() == 0 || song.div <= 0 || song.tempo.empty()) continue;
+    const BassHand hand = bassHand(p.inst->name);
+    static const double kDig = knob("PJ_BASS_SLUR_DIG", 1.08);
+    if (!hand.any() || !dynamic_cast<SlurringBass*>(&p.ens->player(0))) continue;
+    // (The ornaments of a jazz or blues part on the grid (src/bassorn.h) are that part's left hand; in a jazz band's file GM 36 is an upright's
+    // line, whose walk does not slide on a fretless.)
+    if (bassOrns.count(id) || (hand.fretless && jazzBandFile())) continue;
+    std::vector<BassSlurNote> notes;
+    std::vector<std::pair<size_t, size_t>> where;  // (each note's events: on, off)
+    std::map<int, size_t> on;
+    int pg = -1;
+    std::vector<RiffBand> band;
+    for (size_t i = 0; i < song.ev.size(); ++i) {
+      const Event& e = song.ev[i];
+      const int kind = e.status & 0xf0;
+      if ((e.status & 15) != id / 128) continue;
+      if (kind == 0xc0) pg = e.a;
+      if (kind == 0x90 && e.b > 0) {
+        if (e.skip || e.thump || (pg >= 0 ? pg : 0) != id % 128) continue;
+        on[e.a] = notes.size();
+        notes.push_back({e.t + e.ahead, e.t + e.ahead + 0.2, double(e.tick) / song.div, e.a, e.b, e.dead, e.addedDead, p.slaps.count({e.a, long(e.tick)}) > 0});
+        where.push_back({i, size_t(-1)});
+      } else if (kind == 0x80 || kind == 0x90) {
+        auto it = on.find(e.a);
+        if (it == on.end()) continue;
+        notes[it->second].off = e.t + song.ev[where[it->second].first].ahead;
+        where[it->second].second = i;
+        on.erase(it);
+      }
+    }
+    if (notes.size() < 2) continue;
+    for (const RiffHeard& h : riffHeard)
+      if (h.ch != id / 128 && h.ch != 9) band.push_back(h.n);
+    std::vector<double> quarters;
+    for (const Song::Tempo& x : song.tempo) quarters.push_back(x.len);
+    std::nth_element(quarters.begin(), quarters.begin() + quarters.size() / 2, quarters.end());
+    const double barBeats = song.barTicks > 0 ? std::max(1.0, double(song.barTicks) / song.div) : 4.0;
+    BassPlan bp = planBassSlurs(notes, band, quarters[quarters.size() / 2], barBeats, hand, freePlan);
+    if (bp.summary.empty()) continue;
+    std::fprintf(stderr, "    (the bassist's left hand: %s)\n", bp.summary.c_str());
+    // Their events: a join is heard as the finger moves, not a pull and a bloom after it.
+    for (size_t j = 0; j < notes.size(); ++j) {
+      const BassStroke& s = bp.strokes[j];
+      Event& e = song.ev[where[j].first];
+      if (s.how == BassStroke::kSlur || s.how == BassStroke::kSlide) {
+        double t = std::max(0.0, notes[j].t - s.lead);
+        if (where[j].second != size_t(-1)) t = std::min(t, std::max(e.t, song.ev[where[j].second].t - 0.02));
+        e.ahead = float(std::max(0.0, notes[j].t - t));
+        e.t = t;
+      } else if (s.how == BassStroke::kScoop) {
+        const double room = j ? 0.4 * (notes[j].t - notes[j - 1].t) : s.lead;
+        const double by = std::min({s.lead, room, e.t});
+        e.t -= by;
+        e.ahead += float(by);
+      }
+    }
+    for (size_t j = 0; j < notes.size(); ++j) {
+      BassStroke s = bp.strokes[j];
+      Event& e = song.ev[where[j].first];
+      if (s.key >= 0) {  // (a slurred skip: the dead note's key and touch; its finger's pull as any other's)
+        e.a = uint8_t(s.key);
+        e.dead = e.addedDead = false;
+        e.b = uint8_t(std::clamp(int(0.8 * notes[j + 1].vel), 1, 127));
+        if (where[j].second != size_t(-1)) song.ev[where[j].second].a = e.a;
+      }
+      // (The stroke that carries two notes or more is dug in a little.)
+      if (s.joins && s.shift == 0 && s.how == BassStroke::kPluck && s.key < 0) e.b = uint8_t(std::clamp(int(std::lround(e.b * kDig)), 1, std::max(int(e.b), 122)));
+      if (s.shift != 0 && j + 1 < notes.size()) s.shiftIn = std::max(0.02, song.ev[where[j + 1].first].t - e.t + s.shiftIn);
+      if (s.planned()) p.bassStrokes[{e.a, long(e.tick)}] = s;
+    }
+    std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+  }
   // A Tonewheel: its notes by track, its pedals and manuals and drawbars planned (src/tonewheelplan.h).
   for (auto& [id, p] : parts) {
     if (std::strcmp(p.inst->family, "tonewheel") != 0 || id / 128 == 9) continue;
@@ -4724,8 +5927,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // the oboe, the cor anglais and the recorder circling a little, the flutes swayed; heldaim.h;
       // PJ_HELD_AIM=0: the shakuhachi alone)
       static const bool kHeldAim = knob("PJ_HELD_AIM", 1) > 0;
-      static const char* const kHeld[] = {"clarinet", "oboe", "english-horn", "recorder", "flute", "flute-c", "piccolo", "baroque-flute"};
-      bool held = std::strcmp(p.inst->name, "shakuhachi") == 0;
+      static const char* const kHeld[] = {"clarinet", "oboe", "english-horn", "flute", "flute-c", "piccolo", "baroque-flute"};
+      const bool recorder = std::strcmp(p.inst->family, "recorder") == 0;
+      bool held = std::strcmp(p.inst->name, "shakuhachi") == 0 || (kHeldAim && recorder);
       for (const char* nm : kHeld) held = held || (kHeldAim && std::strcmp(p.inst->name, nm) == 0);
       // (the bells that beam their highs, the owner 2026-11-28: "clarinet and oboe as well as
       // trumpet are very directional", the whole space to react as they move; Tube::beamOn.
@@ -4740,7 +5944,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         if (kBeam > 0 && std::strcmp(p.inst->name, b.name) == 0) beam = &b;
       const bool aimIt = held, beamIt = beam && p.ens->mainRoom() && (aimIt || std::strcmp(p.inst->name, "trumpet") == 0);
       if (!aimIt && !beamIt) continue;
-      const int back = std::strcmp(p.inst->name, "shakuhachi") == 0 || std::strcmp(p.inst->name, "recorder") == 0 ? 0 : -1;  // (hole 1, the thumb's: behind)
+      const int back = std::strcmp(p.inst->name, "shakuhachi") == 0 || recorder ? 0 : -1;  // (hole 1, the thumb's: behind)
       for (int q = 0; q < p.ens->size(); ++q) {
         if (aimIt) p.ens->model(q).aimOn(back);
         if (beamIt && (aimIt || p.ens->model(q).instrument().lip()))  // (unaimed: a horn's player hands its sound over)
@@ -4780,14 +5984,42 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     mp->setKotoPlan(plan);
     std::fprintf(stderr, "  koto    %2d: %s\n", ch + 1, plan.summary.c_str());
   }
+  for (auto& [id, orns] : bassOrns) {
+    Part& p = parts.at(id);
+    for (int v = 0; v < p.ens->size(); ++v)
+      if (auto* bp = dynamic_cast<BowPlayer*>(&p.ens->player(v))) (void)bp;
+      else if (auto* bs = dynamic_cast<BassPlayer*>(&p.ens->player(v))) bs->setOrnaments(orns);
+      else if (auto* bl = dynamic_cast<BassLinePlayer*>(&p.ens->player(v))) bl->setOrnaments(orns);
+  }
+  for (auto& [id, slurs] : banjoSlurs) {
+    Part& p = parts.at(id);
+    std::stable_sort(slurs.begin(), slurs.end(), [](const BanjoSlur& a, const BanjoSlur& b) { return a.t < b.t; });
+    for (int v = 0; v < p.ens->size(); ++v)
+      if (auto* mp = dynamic_cast<ModalPlayer*>(&p.ens->player(v))) mp->setBanjoPlan(slurs);
+  }
   for (auto& [id, plan] : jazzPlans) {
     Part& p = parts.at(id);
     for (int v = 0; v < p.ens->size(); ++v)
       if (auto* jp = dynamic_cast<JazzGuitarPlayer*>(&p.ens->player(v))) jp->setPlan(plan);
+      else if (auto* gp = dynamic_cast<GuitarPlayer*>(&p.ens->player(v))) gp->setPlan(plan);
+  }
+  if (plainPicking) {
+    bool any = false;
+    for (auto& [id, p] : parts) {
+      if (id / 128 == 9 || !p.ens) continue;
+      for (int v = 0; v < p.ens->size(); ++v)
+        if (auto* gp = dynamic_cast<GuitarPlayer*>(&p.ens->player(v))) { gp->plainPicking(); any = true; }
+    }
+    if (any) std::fprintf(stderr, "  (bluegrass: the guitars picked plainly)\n");
+  }
+  for (auto& [id, plan] : handPlans) {
+    Part& p = parts.at(id);
+    for (int v = 0; v < p.ens->size(); ++v)
+      if (auto* gp = dynamic_cast<GuitarPlayer*>(&p.ens->player(v))) gp->setHand(plan);
   }
   // The hand on a lead-bass synth's knobs (src/knobride.h).
   for (auto& [id, p] : parts) {
-    static const char* const kRidden[] = {"lead-fusion", "lead-fusion-hot", "lead-bass+lead", "lead-bass+lead-nolfo", "synth-bass-1", "synth-bass-2"};
+    static const char* const kRidden[] = {"lead-fusion", "lead-fusion-hot", "lead-bass+lead", "lead-bass+lead-nolfo", "synth-bass-1", "synth-bass-2", "synth-bass-1-clean", "synth-bass-2-clean"};
     bool rides = false;
     for (const char* nm : kRidden) rides = rides || std::strcmp(p.inst->name, nm) == 0;
     const int ch = id / 128;
@@ -5694,6 +6926,77 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           id / 128 + 1, js->voiceName(), js->singsBass() ? " as a plucked bass" : "", js->transposed(), js->shiftAsked() ? " as asked" : "", js->outside(), int(notes.size()), js->range().c_str(),
           js->weighted().substr(0, std::min<size_t>(js->weighted().find('\n'), 90)).c_str());
     }
+  // Two lead singers' vibratos find each other on some of the notes they hold together (JazzSinger::meet,
+  // VibratoWheel.md 7).
+  {
+    std::vector<JazzSinger*> leads;
+    for (auto& [id, p] : parts)
+      if (p.singer) leads.push_back(p.singer.get());
+    int met = 0;
+    for (size_t a = 0; a < leads.size(); ++a)
+      for (size_t b = a + 1; b < leads.size(); ++b) met += JazzSinger::meet(*leads[a], *leads[b], randomSeed(7700 + int(a), int(b)));
+    if (met) say(stderr, "  (the lead singers' vibratos meet on %d of the notes they hold together)\n", met);
+  }
+  // The band's own noise on its stage (src/bandlife.h): bluegrass.
+  struct LifeSeat { std::unique_ptr<BandPerson> who; std::unique_ptr<Calibration> cal; std::unique_ptr<Ensemble> ens; std::vector<float> l, r; };
+  std::vector<LifeSeat> life;
+  const double kLife = knob("PJ_BAND_LIFE", 1);
+  if (bluegrass && kLife > 0 && !song.tempo.empty() && song.div > 0) {
+    std::vector<LifeNote> ln;
+    int pg[16] = {}, vol[16];
+    std::fill(vol, vol + 16, 100);
+    double lastBeat = 0;
+    auto beatOf = [&](double t) {
+      size_t k = 0;
+      while (k + 1 < song.tempo.size() && song.tempo[k + 1].t <= t) ++k;
+      return song.tempo[k].beat + (t - song.tempo[k].t) / song.tempo[k].len;
+    };
+    auto timeOf = [&](double b) {
+      size_t k = 0;
+      while (k + 1 < song.tempo.size() && song.tempo[k + 1].beat <= b) ++k;
+      return song.tempo[k].t + (b - song.tempo[k].beat) * song.tempo[k].len;
+    };
+    for (const Event& e : song.ev) {
+      const int ch = e.status & 15;
+      if ((e.status & 0xf0) == 0xc0) pg[ch] = e.a;
+      if ((e.status & 0xf0) == 0xb0 && e.a == 7) vol[ch] = e.b;
+      if ((e.status & 0xf0) != 0x90 || e.b == 0 || e.skip) continue;
+      const double b = e.tick > 0 ? double(e.tick) / song.div : beatOf(e.t);
+      ln.push_back({e.t, b, ch, e.a, pg[ch], float(e.b * vol[ch])});
+      lastBeat = std::max(lastBeat, b);
+    }
+    std::vector<double> bt;
+    for (int b = 0; b <= int(lastBeat) + 8; ++b) bt.push_back(timeOf(b));
+    std::vector<double> bars;  // where each bar begins, the file's changes of meter followed
+    {
+      std::vector<std::pair<uint64_t, long>> mt = song.meters;
+      std::stable_sort(mt.begin(), mt.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+      size_t k = 0;
+      double len = 4;
+      for (double b = 0; b <= lastBeat + 1e-6; b += len) {
+        while (k < mt.size() && double(mt[k].first) / song.div <= b + 1e-6) len = std::max(0.25, double(mt[k++].second) / song.div);
+        bars.push_back(b);
+      }
+      bars.push_back(bars.back() + len);
+    }
+    const LifePlan lp = planBandLife(ln, bt, bars, tuneFrom >= 0 ? tuneFrom : 0, freePlan);
+    if (!lp.ev.empty()) {
+      std::fprintf(stderr, "  (the band on its stage: %s)\n", lp.summary.c_str());
+      static const double kPlace[4] = {-0.9, 0.9, -0.3, 0.4};  // (m across the stage)
+      const Instrument* stand = findInstrument("woodblock");
+      for (int w = 0; stand && w < 4; ++w) {
+        LifeSeat q;
+        q.who.reset(new BandPerson(w, lp.ev, kRate, startT));
+        q.cal.reset(new Calibration());
+        q.ens.reset(new Ensemble({{stand, q.cal.get(), kPlace[w]}}, false, room));
+        BandPerson* bp = q.who.get();
+        q.ens->setFeed(0, [bp](float* out, int n) { bp->render(out, n); });
+        q.l.assign(kBlock, 0.0f);
+        q.r.assign(kBlock, 0.0f);
+        life.push_back(std::move(q));
+      }
+    }
+  }
   auto renderSong = [&]() {
     std::vector<float> l(kBlock), r(kBlock);
     size_t next = 0, tk = 0, ahead = 0;
@@ -5965,6 +7268,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             if (const BrassHint* bh = it->second.bplan->find(e.a, e.t)) it->second.ens->brassHint(*bh);
           if (!it->second.slaps.empty() && it->second.ens->size() > 0 && it->second.slaps.count({e.a, long(e.tick)}))
             if (auto* bp = dynamic_cast<BassPlayer*>(&it->second.ens->player(0))) bp->slapNext();
+          if (!it->second.bassStrokes.empty() && it->second.ens->size() > 0 && !e.thump)
+            if (auto bs = it->second.bassStrokes.find({e.a, long(e.tick)}); bs != it->second.bassStrokes.end())
+              if (auto* sb = dynamic_cast<SlurringBass*>(&it->second.ens->player(0))) sb->strokeNext(bs->second);
           if (e.thump && it->second.ens->size() > 0)
             if (auto* bp = dynamic_cast<BassPlayer*>(&it->second.ens->player(0))) bp->thumpNext();
           if (e.dead && it->second.ens->size() > 0)
@@ -6213,6 +7519,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (w > 0) g = float(sum / w);
         }
         for (int j = 0; j < kBlock; ++j) { l[j] += g * p.l[j]; r[j] += g * p.r[j]; }
+      }
+      if (kLife >= 2) { std::fill(l.begin(), l.end(), 0.0f); std::fill(r.begin(), r.end(), 0.0f); }
+      for (LifeSeat& q : life) {
+        q.ens->render(q.l.data(), q.r.data(), kBlock);
+        for (int j = 0; j < kBlock; ++j) { l[j] += q.l[size_t(j)]; r[j] += q.r[size_t(j)]; }
       }
       float* o = &all[2 * n];
       for (int j = 0; j < kBlock; ++j) {

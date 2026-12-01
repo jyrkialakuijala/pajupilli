@@ -11,6 +11,8 @@ worked out here; **[memory]** general knowledge, to be checked; **[design]** a c
 
 ## 1. The triangle
 
+A Latin piece's patterned triangle is played on a charrasca instead: `Charrasca.md`.
+
 ### 1.1 What it is
 
 - **The bar:** a round steel rod (8–12 mm), bent into a triangle with one corner left open. Sides are

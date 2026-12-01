@@ -48,7 +48,7 @@ plan. The code is in `src/midifile.cc` (the swirls, the ending) and `src/drumkit
   turns differed from one another (weight, place, the stronger 2 and 4). Where the right hand keeps the time (three strokes of it on the ride in the two bars
   around, or seven on the hi-hat; `SongClock::handKept`) it neither circles nor taps nor slaps (`PJ_SNARE_HAND`), and the left hand alone, over two beats in and out, is steadier
   (`PJ_SNARE_STEADY` 0.8), its 2 and 4 less marked, bears down more through the pull (`PJ_SNARE_BEAR` 1.6) and takes the missing hand's weight (`PJ_SNARE_ALONE` 2.2: as loud as before within 0.2 dB).
-  Then 0.39 at once a beat, 0.02-0.04 slower. Nothing changed where no ride is kept (goodbait.mid).
+  Then 0.39 at once a beat, 0.02-0.04 slower. Nothing changed where no ride is kept (goodbait.mid). (Since 2026-12-01 the sweep mostly lifts under the ride: below.)
 - **The swirl goes with the ride's figure (2026-11-30, the owner: "if there is a repeating ride pattern of r---r-r- then this pattern must match the
   swoosh pattern", "two ding, ding-a's match a swoosh", with notes by tempo).** `planRidePatterns` (`src/rideplan.h`) finds where the ride repeats it (two beats long; one
   and four are looked for too): three of five figures in a row exact, three bars or less of something else belonging to it. While it lasts and the right hand is on
@@ -57,18 +57,48 @@ plan. The code is in `src/midifile.cc` (the swirls, the ending) and `src/drumkit
   | a minute | the swoosh | turning on | swelling on |
   |---|---|---|---|
   | under 85 | a wide circle a figure | | 2 and 4 |
-  | 85-115 | a lazy figure of eight over two figures | 1 and 3 | 2 and 4 |
-  | 115-150 | an oval over two figures | 2 and 4 | 1 and 3, gathered through the skip |
+  | 85-150 | a lazy figure of eight over two figures | 1 and 3 | 2 and 4 |
   | over 150 | short lateral strokes, there and back a figure | every beat | through the skip, a snap on 2 and 4 |
 
   4 % of hysteresis at a border; outside a figure the swirl as above. `PJ_SNARE_FIGURE` (0: off), `_WAY` (0-3, one of them), `_DEPTH` 0.6 (how much it swells), `_LOAD`, `_CREST`.
-  The owner's notes for the ride's skip (a dotted eighth at 80, a triplet at 120, 60 : 40 at 160) are straighter at speed than our drummer's swing (0.71, 0.70, 0.66 of the
+  This is how it sweeps where it sweeps under the ride; whether it does is the next bullet. How the table came to be, by ear (2026-12-01):
+  - At 110 one swoosh a bar "is better"; half a bar "was just confusing" (that file had the short strokes of "over 150").
+  - At 180 the short strokes "sound right".
+  - At 130 there was first an oval (way 2: turning on 2 and 4, swelling on 1 and 3 through the skip; `PJ_SNARE_FIGURE_OVAL` 115 brings it back above 115): "something is off", "the ride
+    hides the swoosh and perhaps gets it confused". [M] it was 7 dB or more under the ride all through the bar; the eight comes up to the ride (-1 and +1 dB) just before 2 and 4
+    (`research/jazz_drums.md` 5.6b). So the eight goes to 150.
+  - The eight is lopsided: the brush moves at 0.17 at its left end, 0.30 at its right; at 130 the lull on 3 is 5 dB deeper than on 1. Left as heard. Beside it an even oval, the round (a round a bar, its ends on
+    1 and 3 and alike, swelling on 2 and 4; `PJ_SNARE_FIGURE_ROUND_LOAD` 2.6): "now I can hear the round and eight, both"; "I don't know which is better -- I need more time and experience,
+    can we keep both in a meaningful way". Eight bars at a time the round where the melody is at least as busy as in the piece's middle phrase (the median of `melodyActivity`, within 0.45 to
+    0.85), else the eight; the hand goes over in about two beats. `PJ_SNARE_FIGURE_ROUND` -1 so (the default), 0 the eight, 1 the round; `_ROUND_AT` a fixed busyness.
+- **The sweep under the ride: mostly not (2026-12-01, the owner's notes: the sweep and the ride's time trade places, the cymbal masking the sweep; they overlap in a ballad with a stick and a brush, under a
+  brushed ride in a trio, in transition bars; then "lifts is better", of 110 and 130).** While the ride keeps the time (`SongClock::rideKept`, three strokes in the two bars around) the left hand:
+
+  | where | the left hand |
+  |---|---|
+  | under 85 a minute (out again over 90), or a Brush kit (its ride brushed) | sweeps on |
+  | the ride's figure over 150 a minute | sweeps on, the short strokes (liked at 180) |
+  | elsewhere | lifts after the ride's first beat |
+  | the bar before the ride | the sweep grows, to 1.35 of its weight |
+  | the ride's last bar | the sweep comes back |
+
+  Lifted, "the remaining brushes should be more rhythmic, simple, repetitive and less loud": a soft dry tap on 2 and 4 and nothing else (`PJ_SNARE_UNDER_VEL` 40; 0: none; lower than about 40 is the calibration's
+  floor), left out where the file strikes within 0.15 beat; the file's own strokes short, not drawn on, and 6 dB softer (`PJ_SNARE_UNDER_DB`), off 2 and 4 another 4 (`_OFF_DB`). `PJ_SNARE_UNDER_RIDE` 0 all this, the default;
+  1 the sweep goes on as before (and with it the round and the eight at 85 to 150). [M] the snare alone: at 130 it is over -50 dB 11 % of the time (27 with the strokes drawn on), the 95th percentile
+  -43 dB (-33), the taps' peaks -38; at 110 8 % (24), -46 (-36). At 82 (Squeeze Me) and 180 (There will never be another you) nothing changes. The files hardly write it: 15 of bushgrafts hold a swirl two
+  beats or more, 34 of their 189 beats of it under the ride; by their programs most have the Jazz kit, a stick on the ride. Not heard: the plainer strokes. Not built: the looped swoosh of electronic grooves.
+- **A slow sweep is louder for its speed (2026-12-01, the owner: at 82 "could be a bit louder, it doesn't seem to do its work"; "the slower woosh needs to be respectively louder, perhaps there is less
+  friction or energy loss with the membrane").** The circle's weight 2.2 to 4.0 (`PJ_SNARE_FIGURE_SLOW`), by the round's seconds (1.46 at 82; 0.9 to 1.5 times): -56 to -52 dB at 1.5-9 kHz (the median of the snare
+  alone), as at 110, the swells on 2 and 4 8 dB over 1 and 3 (6 before). Then the grain bites more the slower the sweep (`Brush::setGrip`; why not more weight: `research/jazz_drums.md` 5.6b):
+  1.39 at 1.46 s (`PJ_SNARE_SLOW_GRIP`), in proportion to the seconds (`_EXP` 1; 4 at most), the ballad's sweep by its seconds alone, x 0.93. At 82 -50.1 dB, the ballad at 62 +1.4, at 50 +3.2, its slaps
+  as they were. Heard at 1.5 and x 1: "all good, perhaps the slow grip can be 0.5 db less loud", hence these.
+- **The ride's skip.** The owner's notes (a dotted eighth at 80, a triplet at 120, 60 : 40 at 160) are straighter at speed than our drummer's swing (0.71, 0.70, 0.66 of the
   beat): not changed, the ride being good by ear.
 - **A slow ballad's backbeat (2026-11-30, the owner's notes).** Under 85 a minute (out again over 90), in jazz and in four, the right hand free, the file's
   drummer not on the snare in the bar before nor in it (a swirl it holds two beats or more is the sweep): the left hand sweeps round in two beats, constant (no pull, no phrase shaping), the right, lifted between,
   slaps dry and flat on 2 and 4, 6 ms behind the beat at 85 a minute to 22 at 55 and under; where little happens in the melody a feather-light tap on the swung "and" of 2 and 4 (a fifth of a
   slap) and, half the times at the end of eight bars, a firmer one on the last "and". Under a busy melody, a singer or a bass solo the slaps alone, 4-6 dB softer. [M] a ballad at 62: the slap
-  16 dB over the sweep, the ghosts 12 under it. (The hands the other way round than in the notes: our left sweeps.) `PJ_SNARE_BALLAD`, `_VEL` 84, `_GHOST` 0.2, `_LAY` 1.
+  16 dB over the sweep (1.4 nearer since the slow sweep's grip, above), the ghosts 12 under it. (The hands the other way round than in the notes: our left sweeps.) `PJ_SNARE_BALLAD`, `_VEL` 84, `_GHOST` 0.2, `_LAY` 1. The owner (2026-11-30): "the slaps seem great now".
 - **The drummer's own strokes on the file's scale (2026-11-30).** The taps and slaps the drummer adds skipped the drums' calibration (`drumVelocity`) that the file's strokes get: a tap was as fast as a file's stroke
   of velocity 100, a slap beyond any. Now as a file's slap of 72 (taps; the others 12 under) and 80-100 (`PJ_SNARE_OWNCAL`; `PJ_SNARE_TAP_VEL`): the taps 4-5 dB softer, the slaps more.
 - **Weight and taps (2026-11-30).** The swirl's weight goes over two beats to what a key 40 or a stroke asks (it jumped 5 dB on each press and release of

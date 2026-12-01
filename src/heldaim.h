@@ -10,6 +10,7 @@
 //   - kFree (clarinet, oboe, recorder): around it the bell circles, a small ellipse (wider than
 //     tall), its radius growing over a long note from about 1.5 to 7 degrees (a spiral outwards),
 //     falling back between notes; each phrase its own speed (0.17 .. 0.28 turns a second) and sense.
+//     (A tenor or a bass recorder, heavier in the hands or on its strap: a smaller one, setCircle.)
 //   - kTransverse (the flute): the body sways, the flute and the face turning with it, 2 degrees,
 //     growing to 5 over a long note, at 0.15 .. 0.25 Hz; the foot a little below the lips.
 // The pose follows as a body moves: the lift in ~0.3 s twice over, the side in ~0.6 s. PJ_AIM
@@ -35,6 +36,8 @@ class HeldAim {
     down_[0] = down_[1] = rest();
   }
   Kind kind() const { return kind_; }
+  // The circling's width, x this.
+  void setCircle(double x) { circle_ = x; }
   // A new phrase begins (a note after a rest, or after a phrase's end).
   void newPhrase() {
     rate_ = kind_ == kTransverse ? 0.15 + 0.1 * u01() : 0.17 + 0.11 * u01();
@@ -55,7 +58,7 @@ class HeldAim {
     }
     // (the circling or the sway: wider over a long note, settling between notes)
     const double grow = on ? std::clamp(sinceOn / 3, 0.0, 1.0) : 0.0;
-    const double rTo = kind_ == kFree ? (on ? 1.5 + 5.5 * grow : 0.7) * deg : kind_ == kTransverse ? (on ? 2 + 3 * grow : 1.5) * deg : 0.0;
+    const double rTo = kind_ == kFree ? (on ? 1.5 + 5.5 * grow : 0.7) * circle_ * deg : kind_ == kTransverse ? (on ? 2 + 3 * grow : 1.5) * deg : 0.0;
     radius_ += (1 - std::exp(-dt / 0.8)) * (rTo - radius_);
     phase_ += 2 * M_PI * rate_ * sense_ * dt;
     if (phase_ > 2 * M_PI) phase_ -= 2 * M_PI;
@@ -84,7 +87,7 @@ class HeldAim {
   double u01() { return 0.5 * (rng_.uniform() + 1); }
   Kind kind_ = kUpDown;
   Rng rng_{1};
-  double scale_ = 1, rate_ = 0.22, sense_ = 1, phase_ = 0, radius_ = 0;
+  double scale_ = 1, circle_ = 1, rate_ = 0.22, sense_ = 1, phase_ = 0, radius_ = 0;
   double down_[2] = {0.873, 0.873}, side_[2] = {0, 0};
 };
 

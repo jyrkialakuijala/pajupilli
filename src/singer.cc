@@ -80,7 +80,7 @@ void Singer::init(double fs, unsigned seed, int index) {
   lenMul_ = 1 + 0.03 * urand();
   scatter_ = index == 0 ? 0 : 6 * urand();
   vibRateMul_ = 1 + 0.08 * urand();
-  vibPh_ = kPi * urand();
+  vib_.setAngleRad(kPi * urand());
   reset();
 }
 
@@ -200,9 +200,8 @@ void Singer::control(double f0, double vowel, double lung, double breath, double
   // The pitch: the note, this singer's offset and slow drift (a few cents),
   // its own vibrato.
   drift_ += std::sqrt(dt) * 3 * urand() - dt / 1.5 * drift_;
-  vibPh_ += 2 * kPi * vibRate * vibRateMul_ * dt;
-  if (vibPh_ > kPi) vibPh_ -= 2 * kPi;
-  const double cents = scatter_ + drift_ + 100 * vibDepth * std::sin(vibPh_);
+  vib_.turn(dt, vibRate * vibRateMul_);  // (its wheel, vibwheel.h: the plain turn, read as a sine)
+  const double cents = scatter_ + drift_ + 100 * vibDepth * vib_.im();
   f0_ = f0 * std::exp2(cents / 1200);
   // Louder: more of the folds' length opens, the open phase shortens and
   // the closing gets quicker (more high harmonics).

@@ -402,50 +402,197 @@ const NoteInfo kBagpipeNotes[] = {
 };
 const Design kBagpipeDesign = {kBagpipeBore, 5, kBagpipeHoles, 8, kBagpipeNotes, 3.73, 338.9, false, nullptr, 0, {0.009, 0.00035, 3e+07, 2200, 0.15, 4e-05, 0, 1e-05, 7000, 7500, -1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Alto recorder in F (Baroque fingering), F4..E6
-// A duct forms the jet; a reverse-conical bore; the thumb half-holed opens
+// Soprano (descant) recorder in C, C5..D7
+// A duct forms the jet; a reverse-conical bore; the thumb pinched opens
+// the second register. The breath sets the pitch: louder is sharper.
+const BorePoint kSopranoRecorderBore[] = {
+    {0.0, 14.73}, {36.0, 12.54}, {89.9, 11.27}, {149.8, 10.14}, {209.7, 9.06}, {263.7, 8.31}, {287.6, 9.54}, {299.6, 8.98}};
+const HoleDef kSopranoRecorderHoles[] = {
+    {90.0, 4.85, 4.2, 8.0, 15.0, kFingerHole},  // 1 T
+    {91.2, 3.72, 4.2, 8.0, 15.0, kFingerHole},  // 2 1
+    {117.2, 4.53, 4.2, 8.0, 15.0, kFingerHole},  // 3 2
+    {139.9, 4.47, 4.2, 8.0, 15.0, kFingerHole},  // 4 3
+    {164.3, 3.95, 4.2, 8.0, 15.0, kFingerHole},  // 5 4
+    {177.7, 4.10, 4.2, 8.0, 15.0, kFingerHole},  // 6 5
+    {209.3, 3.92, 4.2, 8.0, 15.0, kFingerHole},  // 7 6a
+    {203.2, 2.00, 4.2, 8.0, 15.0, kFingerHole},  // 8 6b
+    {241.8, 3.93, 4.2, 8.0, 15.0, kFingerHole},  // 9 7a
+    {238.7, 2.00, 4.2, 8.0, 15.0, kFingerHole},  // 10 7b
+};
+const NoteInfo kSopranoRecorderNotes[] = {
+    {"xxxxxxxxxx", 1},  // 72 C5 (-40 c passive)
+    {"xxxxxxxxxo", 1},  // 73 C#5 (-42 c passive)
+    {"xxxxxxxxoo", 1},  // 74 D5 (-44 c passive)
+    {"xxxxxxxooo", 1},  // 75 D#5 (-48 c passive)
+    {"xxxxxxoooo", 1},  // 76 E5 (-48 c passive)
+    {"xxxxxoxxxx", 1},  // 77 F5 (-50 c passive)
+    {"xxxxoxxxoo", 1},  // 78 F#5 (-52 c passive)
+    {"xxxxoooooo", 1},  // 79 G5 (-54 c passive)
+    {"xxxoxxoooo", 1},  // 80 G#5 (-39 c passive)
+    {"xxxooooooo", 1},  // 81 A5 (-65 c passive)
+    {"xxoxxooooo", 1},  // 82 A#5 (-55 c passive)
+    {"xxoooooooo", 1},  // 83 B5 (-62 c passive)
+    {"xoxooooooo", 1},  // 84 C6 (-59 c passive)
+    {"oxxooooooo", 1},  // 85 C#6 (-61 c passive)
+    {"ooxooooooo", 1},  // 86 D6 (-57 c passive)
+    {"ooxxxxxxoo", 1},  // 87 D#6 (-54 c passive)
+    {"hxxxxxoooo", 2},  // 88 E6 (-37 c passive)
+    {"hxxxxoxooo", 2},  // 89 F6 (-24 c passive)
+    {"oooxxoxooo", 2},  // 90 F#6 (-13 c passive)
+    {"hxxxoooooo", 2},  // 91 G6 (-22 c passive)
+    {"hxxxooxoxo", 2},  // 92 G#6 (-9 c passive)
+    {"hxxxoxxxoo", 2},  // 93 A6 (-9 c passive)
+    {"hxxoxoxxoo", 3},  // 94 A#6 (-27 c passive)
+    {"oxxoooxooo", 3},  // 95 B6 (-39 c passive)
+    {"hxoooooooo", 3},  // 96 C7 (-20 c passive)
+    {"hxooxxooxo", 4},  // 97 C#7 (-12 c passive)
+    {"hxoxxoxxoo", 4},  // 98 D7 (-18 c passive)
+};
+const Design kSopranoRecorderDesign = {kSopranoRecorderBore, 8, kSopranoRecorderHoles, 10, kSopranoRecorderNotes, 2.49, 299.6, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.0007, 0.0095, 0.0014, 0.0095, 0.0016, 0.042, 0.00022, 100, 2400}};
+
+// Alto (treble) recorder in F (Baroque fingering), F4..G6
+// A duct forms the jet; a reverse-conical bore; the thumb pinched opens
 // the second register. The breath sets the pitch: louder is sharper.
 const BorePoint kRecorderBore[] = {
-    {0.0, 19.00}, {51.9, 19.00}, {129.8, 17.60}, {216.3, 15.60}, {302.8, 13.60}, {380.6, 12.20}, {415.2, 12.00}, {432.5, 12.60}};
+    {0.0, 20.64}, {54.1, 17.58}, {135.2, 15.89}, {225.4, 14.32}, {315.5, 12.82}, {396.7, 11.91}, {432.7, 13.34}, {450.8, 12.57}};
 const HoleDef kRecorderHoles[] = {
-    {138.6, 4.91, 5.0, 8.0, 15.0, kFingerHole},  // 1 T
-    {107.4, 4.36, 5.0, 8.0, 15.0, kFingerHole},  // 2 1
-    {147.6, 3.93, 5.0, 8.0, 15.0, kFingerHole},  // 3 2
-    {215.3, 7.78, 5.0, 8.0, 15.0, kFingerHole},  // 4 3
-    {234.8, 4.19, 5.0, 8.0, 15.0, kFingerHole},  // 5 4
-    {261.2, 5.71, 5.0, 8.0, 15.0, kFingerHole},  // 6 5
-    {286.7, 3.03, 5.0, 8.0, 15.0, kFingerHole},  // 7 6a
-    {270.2, 2.05, 5.0, 8.0, 15.0, kFingerHole},  // 8 6b
-    {358.7, 5.76, 5.0, 8.0, 15.0, kFingerHole},  // 9 7a
-    {347.6, 2.63, 5.0, 8.0, 15.0, kFingerHole},  // 10 7b
+    {134.8, 6.23, 5.0, 8.0, 15.0, kFingerHole},  // 1 T
+    {136.6, 4.75, 5.0, 8.0, 15.0, kFingerHole},  // 2 1
+    {175.9, 5.82, 5.0, 8.0, 15.0, kFingerHole},  // 3 2
+    {210.3, 5.76, 5.0, 8.0, 15.0, kFingerHole},  // 4 3
+    {246.9, 5.07, 5.0, 8.0, 15.0, kFingerHole},  // 5 4
+    {267.2, 5.28, 5.0, 8.0, 15.0, kFingerHole},  // 6 5
+    {314.9, 5.07, 5.0, 8.0, 15.0, kFingerHole},  // 7 6a
+    {305.8, 2.55, 5.0, 8.0, 15.0, kFingerHole},  // 8 6b
+    {364.7, 5.19, 5.0, 8.0, 15.0, kFingerHole},  // 9 7a
+    {360.1, 2.58, 5.0, 8.0, 15.0, kFingerHole},  // 10 7b
 };
 const NoteInfo kRecorderNotes[] = {
-    {"xxxxxxxxxx", 1},  // 65 F4 (+0 c passive)
-    {"xxxxxxxxxo", 1},  // 66 F#4 (+1 c passive)
-    {"xxxxxxxxoo", 1},  // 67 G4 (-1 c passive)
-    {"xxxxxxxooo", 1},  // 68 G#4 (+1 c passive)
-    {"xxxxxxoooo", 1},  // 69 A4 (-3 c passive)
-    {"xxxxxoxxxx", 1},  // 70 A#4 (+1 c passive)
-    {"xxxxoxooxo", 1},  // 71 B4 (-1 c passive)
-    {"xxxxoooooo", 1},  // 72 C5 (-1 c passive)
-    {"oxxxxxooxo", 1},  // 73 C#5 (-1 c passive)
-    {"xxxooooooo", 1},  // 74 D5 (+0 c passive)
-    {"oxxxoxoooo", 1},  // 75 D#5 (+2 c passive)
-    {"xxoooooooo", 1},  // 76 E5 (-0 c passive)
-    {"xoxooooooo", 1},  // 77 F5 (+0 c passive)
-    {"xoooxxoooo", 1},  // 78 F#5 (+0 c passive)
-    {"ooxooooooo", 1},  // 79 G5 (-0 c passive)
-    {"xxxxxxooxo", 1},  // 80 G#5 (+8 c passive)
-    {"hxxxxxoooo", 2},  // 81 A5 (+10 c passive)
-    {"xxxxxoooxo", 1},  // 82 A#5 (+1 c passive)
-    {"xxxxxooooo", 1},  // 83 B5 (+2 c passive)
-    {"hxxxoooooo", 2},  // 84 C6 (+8 c passive)
-    {"xxxoooxooo", 1},  // 85 C#6 (+10 c passive)
-    {"hxxooooooo", 2},  // 86 D6 (-7 c passive)
-    {"xxxxooxxoo", 3},  // 87 D#6 (-1 c passive)
-    {"xxooooxooo", 3},  // 88 E6 (+1 c passive)
+    {"xxxxxxxxxx", 1},  // 65 F4 (-35 c passive)
+    {"xxxxxxxxxo", 1},  // 66 F#4 (-37 c passive)
+    {"xxxxxxxxoo", 1},  // 67 G4 (-38 c passive)
+    {"xxxxxxxooo", 1},  // 68 G#4 (-42 c passive)
+    {"xxxxxxoooo", 1},  // 69 A4 (-42 c passive)
+    {"xxxxxoxxxx", 1},  // 70 A#4 (-44 c passive)
+    {"xxxxoxxxoo", 1},  // 71 B4 (-46 c passive)
+    {"xxxxoooooo", 1},  // 72 C5 (-47 c passive)
+    {"xxxoxxoooo", 1},  // 73 C#5 (-32 c passive)
+    {"xxxooooooo", 1},  // 74 D5 (-58 c passive)
+    {"xxoxxooooo", 1},  // 75 D#5 (-47 c passive)
+    {"xxoooooooo", 1},  // 76 E5 (-54 c passive)
+    {"xoxooooooo", 1},  // 77 F5 (-52 c passive)
+    {"oxxooooooo", 1},  // 78 F#5 (-53 c passive)
+    {"ooxooooooo", 1},  // 79 G5 (-49 c passive)
+    {"ooxxxxxxoo", 1},  // 80 G#5 (-48 c passive)
+    {"hxxxxxoooo", 2},  // 81 A5 (-33 c passive)
+    {"hxxxxoxooo", 2},  // 82 A#5 (-21 c passive)
+    {"hxxxooxxoo", 2},  // 83 B5 (-15 c passive)
+    {"hxxxoooooo", 2},  // 84 C6 (-19 c passive)
+    {"hxxxooxoxo", 2},  // 85 C#6 (-9 c passive)
+    {"hxxxoxxxoo", 2},  // 86 D6 (-8 c passive)
+    {"hxxoxoxxoo", 3},  // 87 D#6 (-25 c passive)
+    {"oxxoooxooo", 3},  // 88 E6 (-39 c passive)
+    {"hxoooooooo", 3},  // 89 F6 (-20 c passive)
+    {"hxooxxooxo", 4},  // 90 F#6 (-11 c passive)
+    {"hxoxxoxxoo", 4},  // 91 G6 (-16 c passive)
 };
-const Design kRecorderDesign = {kRecorderBore, 8, kRecorderHoles, 10, kRecorderNotes, 3.73, 432.5, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.0011, 0.012, 0.003, 0.012, 0.002, 0.055, 0.0002, 250, 1500}};
+const Design kRecorderDesign = {kRecorderBore, 8, kRecorderHoles, 10, kRecorderNotes, 3.73, 450.8, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.00095, 0.012, 0.00192, 0.012, 0.002, 0.055, 0.0003, 80, 2050}};
+
+// Tenor recorder in C, C4..D6
+// A duct forms the jet; a reverse-conical bore; the thumb pinched opens
+// the second register. The breath sets the pitch: louder is sharper.
+const BorePoint kTenorRecorderBore[] = {
+    {0.0, 26.76}, {72.2, 22.57}, {180.6, 20.48}, {300.9, 18.48}, {421.3, 16.56}, {529.7, 15.47}, {577.8, 17.21}, {601.9, 16.13}};
+const HoleDef kTenorRecorderHoles[] = {
+    {179.0, 7.68, 6.0, 8.0, 15.0, kFingerHole},  // 1 T
+    {181.3, 5.85, 6.0, 8.0, 15.0, kFingerHole},  // 2 1
+    {234.0, 7.18, 6.0, 8.0, 15.0, kFingerHole},  // 3 2
+    {280.0, 7.11, 6.0, 8.0, 15.0, kFingerHole},  // 4 3
+    {328.9, 6.25, 6.0, 8.0, 15.0, kFingerHole},  // 5 4
+    {356.2, 6.51, 6.0, 8.0, 15.0, kFingerHole},  // 6 5
+    {420.0, 6.28, 6.0, 8.0, 15.0, kFingerHole},  // 7 6a
+    {407.9, 3.14, 6.0, 8.0, 15.0, kFingerHole},  // 8 6b
+    {487.1, 6.49, 6.0, 8.0, 15.0, kFingerHole},  // 9 7a
+    {481.0, 3.20, 6.0, 8.0, 15.0, kFingerHole},  // 10 7b
+};
+const NoteInfo kTenorRecorderNotes[] = {
+    {"xxxxxxxxxx", 1},  // 60 C4 (-36 c passive)
+    {"xxxxxxxxxo", 1},  // 61 C#4 (-38 c passive)
+    {"xxxxxxxxoo", 1},  // 62 D4 (-39 c passive)
+    {"xxxxxxxooo", 1},  // 63 D#4 (-43 c passive)
+    {"xxxxxxoooo", 1},  // 64 E4 (-44 c passive)
+    {"xxxxxoxxxx", 1},  // 65 F4 (-46 c passive)
+    {"xxxxoxxxoo", 1},  // 66 F#4 (-47 c passive)
+    {"xxxxoooooo", 1},  // 67 G4 (-49 c passive)
+    {"xxxoxxoooo", 1},  // 68 G#4 (-33 c passive)
+    {"xxxooooooo", 1},  // 69 A4 (-60 c passive)
+    {"xxoxxooooo", 1},  // 70 A#4 (-49 c passive)
+    {"xxoooooooo", 1},  // 71 B4 (-56 c passive)
+    {"xoxooooooo", 1},  // 72 C5 (-53 c passive)
+    {"oxxooooooo", 1},  // 73 C#5 (-55 c passive)
+    {"ooxooooooo", 1},  // 74 D5 (-50 c passive)
+    {"ooxxxxxxoo", 1},  // 75 D#5 (-49 c passive)
+    {"hxxxxxoooo", 2},  // 76 E5 (-34 c passive)
+    {"hxxxxoxooo", 2},  // 77 F5 (-21 c passive)
+    {"hxxxoxoooo", 2},  // 78 F#5 (-22 c passive)
+    {"hxxxoooooo", 2},  // 79 G5 (-19 c passive)
+    {"hxxxooxoxo", 2},  // 80 G#5 (-10 c passive)
+    {"hxxooooooo", 2},  // 81 A5 (-22 c passive)
+    {"hxxoxoxxoo", 3},  // 82 A#5 (-26 c passive)
+    {"hxooooooxx", 3},  // 83 B5 (-5 c passive)
+    {"hxoooooooo", 3},  // 84 C6 (-20 c passive)
+    {"hxooxxooxo", 4},  // 85 C#6 (-11 c passive)
+    {"hxoxxoxxoo", 4},  // 86 D6 (-16 c passive)
+};
+const Design kTenorRecorderDesign = {kTenorRecorderBore, 8, kTenorRecorderHoles, 10, kTenorRecorderNotes, 3.73, 601.9, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.001, 0.015, 0.0023, 0.015, 0.0024, 0.07, 0.00024, 72, 1800}};
+
+// Bass recorder in F, F3..G5
+// A duct forms the jet; a reverse-conical bore; the thumb pinched opens
+// the second register. The breath sets the pitch: louder is sharper.
+const BorePoint kBassRecorderBore[] = {
+    {0.0, 33.89}, {109.1, 29.74}, {272.8, 26.88}, {454.6, 24.32}, {636.4, 21.76}, {800.1, 20.57}, {872.8, 21.92}, {909.2, 20.54}};
+const HoleDef kBassRecorderHoles[] = {
+    {275.2, 8.90, 7.0, 8.0, 15.0, kFingerHole},  // 1 T
+    {278.8, 6.77, 7.0, 8.0, 15.0, kFingerHole},  // 2 1
+    {357.8, 8.32, 7.0, 8.0, 15.0, kFingerHole},  // 3 2
+    {427.2, 8.25, 7.0, 8.0, 15.0, kFingerHole},  // 4 3
+    {500.6, 7.24, 7.0, 8.0, 15.0, kFingerHole},  // 5 4
+    {542.2, 7.57, 7.0, 8.0, 15.0, kFingerHole},  // 6 5
+    {637.6, 7.31, 7.0, 8.0, 15.0, kFingerHole},  // 7 6a
+    {619.5, 3.64, 7.0, 8.0, 15.0, kFingerHole},  // 8 6b
+    {740.1, 7.69, 7.0, 8.0, 15.0, kFingerHole},  // 9 7a
+    {730.7, 3.73, 7.0, 8.0, 15.0, kFingerHole},  // 10 7b
+};
+const NoteInfo kBassRecorderNotes[] = {
+    {"xxxxxxxxxx", 1},  // 53 F3 (-31 c passive)
+    {"xxxxxxxxxo", 1},  // 54 F#3 (-33 c passive)
+    {"xxxxxxxxoo", 1},  // 55 G3 (-34 c passive)
+    {"xxxxxxxooo", 1},  // 56 G#3 (-38 c passive)
+    {"xxxxxxoooo", 1},  // 57 A3 (-38 c passive)
+    {"xxxxxoxxxx", 1},  // 58 A#3 (-40 c passive)
+    {"xxxxoxxxoo", 1},  // 59 B3 (-41 c passive)
+    {"xxxxoooooo", 1},  // 60 C4 (-42 c passive)
+    {"xxxoxxoooo", 1},  // 61 C#4 (-27 c passive)
+    {"xxxooooooo", 1},  // 62 D4 (-53 c passive)
+    {"xxoxxooooo", 1},  // 63 D#4 (-42 c passive)
+    {"xxoooooooo", 1},  // 64 E4 (-49 c passive)
+    {"xoxooooooo", 1},  // 65 F4 (-47 c passive)
+    {"oxxooooooo", 1},  // 66 F#4 (-48 c passive)
+    {"ooxooooooo", 1},  // 67 G4 (-44 c passive)
+    {"ooxxxxxxoo", 1},  // 68 G#4 (-44 c passive)
+    {"hxxxxxoooo", 2},  // 69 A4 (-30 c passive)
+    {"hxxxxoxooo", 2},  // 70 A#4 (-19 c passive)
+    {"hxxxoxoooo", 2},  // 71 B4 (-19 c passive)
+    {"hxxxoooooo", 2},  // 72 C5 (-17 c passive)
+    {"hxxoxooooo", 2},  // 73 C#5 (-22 c passive)
+    {"hxxooooooo", 2},  // 74 D5 (-20 c passive)
+    {"hxxooxxxoo", 3},  // 75 D#5 (-24 c passive)
+    {"hxooooooxx", 3},  // 76 E5 (-6 c passive)
+    {"hxoooooooo", 3},  // 77 F5 (-19 c passive)
+    {"hxooxxooxo", 4},  // 78 F#5 (-12 c passive)
+    {"hxoxxoxxoo", 4},  // 79 G5 (-17 c passive)
+};
+const Design kBassRecorderDesign = {kBassRecorderBore, 8, kBassRecorderHoles, 10, kBassRecorderNotes, 4.98, 909.2, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.0013, 0.0185, 0.0029, 0.0185, 0.003, 0.09, 0.0002, 52, 1250}};
 
 // One-keyed Baroque flute (traverso) in D, D4..A6
 // Boxwood: a cylindrical head, a contracting conical body (19 -> 11.6 mm),
@@ -1189,7 +1336,11 @@ extern const Instrument kDesigned[] = {
     {"shawm", 0, 62, 74, 1, 1, 1, 48000, 0, false, false, 0, 0.2, Kind::kDoubleReed, &kShawmDesign, "shawm"},
     {"shehnai", 0, 60, 79, 1, 1, 1, 48000, 0, false, false, 0, 0.25, Kind::kDoubleReed, &kShehnaiDesign, "shehnai"},
     {"bagpipe", 0, 67, 81, 1, 1, 1, 48000, 0, false, false, 0, 0.2, Kind::kDoubleReed, &kBagpipeDesign, "bagpipe", 33},  // (drones down to A1)
-    {"recorder", 0, 65, 88, 1, 1, 1, 48000, 0, false, false, 0, 1, Kind::kDuct, &kRecorderDesign, "recorder"},
+    {"soprano-recorder", 0, 72, 98, 1, 1, 0.8, 72000, 0, false, false, 0, 1, Kind::kDuct, &kSopranoRecorderDesign, "recorder", -1, 0.6},
+    {"recorder", 0, 65, 91, 1, 1, 1, 48000, 0, false, false, 0, 1, Kind::kDuct, &kRecorderDesign, "recorder", -1, 0.6},
+    {"alto-recorder", 0, 65, 91, 1, 1, 1, 48000, 0, false, false, 0, 1, Kind::kDuct, &kRecorderDesign, "recorder", -1, 0.6},  // (-play's name for it: src/recorders.h)
+    {"tenor-recorder", 0, 60, 86, 1, 1, 1.2, 48000, 0, false, false, 0, 1, Kind::kDuct, &kTenorRecorderDesign, "recorder", -1, 0.6},
+    {"bass-recorder", 0, 53, 79, 1, 1, 1.5, 36000, 0, false, false, 0, 1, Kind::kDuct, &kBassRecorderDesign, "recorder", -1, 0.6},
     {"baroque-flute", 0, 62, 93, 1, 1, 0.85, 48000, 0, false, false, 0, 1, Kind::kFlute, &kBaroqueFluteDesign, "flute", -1, 0.5},
     {"whistle", 0, 74, 93, 1, 1, 0.8, 96000, 0, false, false, 0, 0.8, Kind::kDuct, &kWhistleDesign, "whistle"},
     {"shakuhachi", 0, 62, 93, 1, 1, 1.3, 48000, 0, false, false, 0, 1, Kind::kEndBlown, &kShakuhachiDesign, "shakuhachi"},
@@ -1201,6 +1352,6 @@ extern const Instrument kDesigned[] = {
     {"tenor-sax", -14, 58, 87, 1.33333, 1, 1, 36000, 0, false, false, 0, 0.4, Kind::kReed, &kTenorSaxDesign, "sax"},
     {"baritone-sax", -21, 58, 87, 2, 1, 1, 24000, 0, false, false, 0, 0.45, Kind::kReed, &kBaritoneSaxDesign, "sax"},
 };
-extern const int kNumDesigned = 19;
+extern const int kNumDesigned = 23;
 
 }  // namespace pajupilli

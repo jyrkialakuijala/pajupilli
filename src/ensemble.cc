@@ -128,10 +128,11 @@ static float leadBassSend(const Instrument& in, const Room& room, double g, floa
   const double share = lead ? leadShare : bass ? bassShare : -1;
   if (share <= 0 || share >= 1 || directShare > 0.99) return 1;
   // (What a bass's own spectrum brings of the formula's reverberant energy, measured on a line of keys 36-48,
-  // 2026-11-29, in the bass's room of the larger halls (the studio) and of the studio (the booth); to be measured again
+  // 2026-11-30, in the bass's room of the larger halls (the studio) and of the studio (the booth); to be measured again
   // when the patches change.)
   const bool booth = std::strcmp(room.spec().name, "booth") == 0;
-  const double c = std::strcmp(in.name, "synth-bass-1") == 0 ? (booth ? 0.091 : 0.257) : std::strcmp(in.name, "synth-bass-2") == 0 ? (booth ? 0.227 : 0.82) : 1.0;
+  const double c = std::strcmp(in.name, "synth-bass-1") == 0 ? (booth ? 0.432 : 1.064) : std::strcmp(in.name, "synth-bass-2") == 0 ? (booth ? 0.461 : 0.862)
+                 : std::strcmp(in.name, "synth-bass-1-clean") == 0 ? (booth ? 0.091 : 0.257) : std::strcmp(in.name, "synth-bass-2-clean") == 0 ? (booth ? 0.227 : 0.82) : 1.0;
   const double r0 = c * (1 - directShare) / (directShare * g * g), r1 = share / (1 - share);
   *make = float(std::sqrt((1 + r0) / (1 + r1)));
   return float(std::sqrt(r1 / r0));
@@ -213,7 +214,16 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
       if (members[i].x < 1e8) x[i] = members[i].x;
     // The channels' rooms: small is smaller than the main one, large larger
     // (or the same where the main one already is the smallest or largest).
-    const RoomSpec* spec[3] = {findRoom(room->volume > 150 ? "studio" : "booth"), room, findRoom("gated")};
+    // (the basses' by degrees, the booth under a studio, the studio from the small hall up: no jump as a ballad's room grows)
+    const RoomSpec &booth = *findRoom("booth"), &studio = *findRoom("studio");
+    RoomSpec smallRoom = booth;
+    if (const double f = std::min(1.0, std::log(std::max(1.0, room->volume / 150)) / std::log(600 / 150.0)); f >= 1) smallRoom = studio;
+    else if (f > 0) {
+      smallRoom.volume = booth.volume * std::pow(studio.volume / booth.volume, f);
+      smallRoom.rt60 = booth.rt60 * std::pow(studio.rt60 / booth.rt60, f);
+      smallRoom.listener = booth.listener * std::pow(studio.listener / booth.listener, f);
+    }
+    const RoomSpec* spec[3] = {&smallRoom, room, findRoom("gated")};
     for (int c = 0; c < 3; ++c) {
       std::vector<double> xc;
       roomSlots_[c].clear();
@@ -392,6 +402,7 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
   if (velGain_ && velocityAsGain(s.v->instrument())) {
     s.vgTo = fastPow(10.0, velocityGainDb(s.v->instrument(), velocity, key) / 20);
     s.vgTau = s.held ? 0.06 : 0.005;  // a slur moves there as the breath does; an attack at once
+    s.vgAt = now_;
     if (silent) s.vg = s.vgTo;
   } else if (velGain_) {
     velocity = velocityRemap(s.v->instrument(), velocity, key);
@@ -1146,7 +1157,20 @@ void Ensemble::block(float* left, float* right, int n) {
   }
   for (int i : go) playing += f_[i].v->player().busy();
   if (velGain_)
-    for (Slot& s : f_) s.vg += (1 - std::exp(-n / 48000.0 / s.vgTau)) * (s.vgTo * s.sg - s.vg);
+    for (Slot& s : f_) {
+      // (A recorder is 25-30 dB louder at its top than at its bottom, and its keys' gains undo that
+      // (src/gmkeys_data.h): the gain rises no faster than the note before dies away, or a leap down
+      // sounds the old note's ring at the low one's gain, a burst of up to 17 dB; it falls at once, the
+      // new note above speaking as it does. In dB a second, PJ_RECORDER_GAINUP after PJ_RECORDER_GAINWAIT s.)
+      if (std::strcmp(s.v->instrument().family, "recorder") == 0) {
+        static const double up = knob("PJ_RECORDER_GAINUP", 200), down = knob("PJ_RECORDER_GAINDOWN", 3000), wait = knob("PJ_RECORDER_GAINWAIT", 0.03);
+        const double to = std::max(1e-9, s.vgTo * s.sg), dt = n / 48000.0, was = std::max(1e-9, s.vg);
+        if (to < was) s.vg = std::max(to, was * fastPow(10.0, -down * dt / 20));
+        else if (now_ - s.vgAt >= wait) s.vg = std::min(to, was * fastPow(10.0, up * dt / 20));
+        continue;
+      }
+      s.vg += (1 - std::exp(-n / 48000.0 / s.vgTau)) * (s.vgTo * s.sg - s.vg);
+    }
   if (room_) {
     // To pressure at 1 m (Pa) for the room; the listener's microphones keep
     // each instrument's balance (its gain).

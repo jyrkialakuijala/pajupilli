@@ -19,7 +19,7 @@ See `REQUIREMENTS.md` and `research/` for the physics and the numbers.
 
 ## Build
 
-    make            # AVX-512, fast-math (needs libasound2-dev)
+    make            # AVX-512, fast-math (needs libasound2-dev); each source by itself, 12 at once (make J=4: 4), only what changed
     make scalar     # portable reference build
 
 ## Play
@@ -162,7 +162,10 @@ sounding MIDI notes (`./pajupilli -inst bass -note 48`).
 
 | `-inst` | What | Range (written) | Model rate |
 |---|---|---|---|
-| `recorder` | alto recorder in F, Baroque fingering: duct, thumb half-holed for the 2nd register | F4–G6 | 48 kHz |
+| `soprano-recorder` | soprano (descant) recorder in C, Baroque fingering: duct, reverse-conical bore, the thumb pinched for the upper registers | C5–D7 | 72 kHz |
+| `recorder` (`alto-recorder`) | alto (treble) recorder in F | F4–G6 | 48 kHz |
+| `tenor-recorder` | tenor recorder in C | C4–D6 | 48 kHz |
+| `bass-recorder` | bass recorder in F | F3–G5 | 36 kHz |
 | `baroque-flute` | one-keyed Baroque flute (traverso) in D: boxwood, a cylindrical head, a contracting conical body, six small holes and a D# key; fork fingerings (F, G#, Bb, C) softer and veiled; softer and darker than the Boehm flute. `-reinstrument flute=baroque-flute` plays a file's flutes on it | D4–A6 | 48 kHz |
 | `ocarina` | alto C, 12 holes: a vessel (Helmholtz), duct | A4–F6 | 48 kHz |
 | `bottle` | blown bottles, one per note, jugs to vials (Helmholtz): a pan flute of glass, its jet, vibrato kinds, phrase ends and tonguing | C2–C8 | 96 kHz |
@@ -177,6 +180,49 @@ sounding MIDI notes (`./pajupilli -inst bass -note 48`).
 | `bassoon` | flick-key vents for the 2nd register | Bb1–F4 | 24 kHz |
 | `duduk` | in A: a large soft double reed on a cylindrical bore | A3–C#5 | 48 kHz |
 | `shawm` | treble in D: a wide cone, a reed behind a pirouette | D4–A5 | 48 kHz |
+
+**The recorders in `-play`** (`src/recorders.*`). A General MIDI recorder part (program 75) is played
+on the recorder its notes ask for, by their sounding keys as the file writes them:
+
+- **Several channels of recorder** (a consort): each channel on one instrument, the first of
+  soprano, alto, tenor, bass whose compass holds the whole channel.
+- **One channel**: phrase by phrase, each whole phrase on the first of soprano, alto, tenor, bass
+  that holds all of it. A phrase ends where the director reads its end with nothing held over it,
+  or at a silence of `PJ_RECORDER_BREATH` (0.4 s).
+- A phrase wider than any one compass is parted at its best breath (the longest silence, else after
+  the longest note), and its parts again; a chord too wide is shared note by note. A channel of a
+  consort that no one instrument holds is played as a channel alone. Keys under F3 or over D7 go by
+  octaves.
+
+- Each recorder is practised so that every note is equally loud, A-weighted (`tools/recorderlevels.py keys`, each key its own
+  gain in `src/gmkeys_data.h`; `check` measures): in a room, the mean over rooms and seats (one seat's own note to note
+  differences, ~3 dB, stay). In the `dry` room the alto and tenor are uneven by that.
+
+`-play` prints each channel's choice. `-reinstrument recorder=tenor-recorder` keeps one instrument;
+`-reinstrument flute=recorder` chooses as above. `PJ_RECORDERS=0`: the alto for everything.
+
+**The flutes' joins in `-play`** (`src/joins.*`; the flutes, recorders, whistle, ocarina, shakuhachi). Two notes the
+file joins are slurred, semi-slurred or tongued, and each is heard as itself:
+
+- *Slurred*: the fingers (or lips) alone, the air going on, played as practised (`src/slurs.h`, `tools/slurs.py`):
+  the breath, the fingers' speed, the lips' lead (a duct has no lips: its breath, fingers and tongue only). A slur nobody found
+  a way to play gets the lightest brush.
+- *Semi-slurred* ("lu", "ru", portato): the air goes on, the tongue brushes it; the level dips about 4-9 dB for ~20 ms.
+  Live: an overlapping key struck 30 harder than the one before (a very hard one is tongued). `PJ_SEMISLUR=0`: the old "du".
+  `PJ_SEMI_FLOOR` (x the jet's own area), `PJ_SEMI_CLOSED`, `PJ_SEMI_RELEASE` (s).
+- *Tongued*: the tongue closes 12-20 ms (`PJ_JOIN_TONGUE`), longer on low notes, at most about a sixth of a short one.
+
+Which: Baroque: the good notes tongued, passing notes a step away brushed, quick ones slurred in their beat, leaps detached.
+Classical: slurs over the weak beats, the half bar brushed, the bar tongued or brushed, wide leaps up brushed.
+Romantic: long slurs, brushed at a leap or after 4 s. Jazz: the off-beat brushed, slurred onto the beat. Other music: the beats
+brushed, steps and thirds between them slurred. Always: a sigh slurred, a phrase's first note, a repeated key and a key 20
+harder than the one before tongued. Notes the file parts stay parted; a played part that overlaps some notes and parts others
+has said its own joins and keeps them. The pan flute's and the bottles' joins are their own "l". `PJ_JOINS=0`: none planned.
+
+A slur's longer, high note (0.5 s or more, 1.5 x the neighbour it is bound to, in the upper half of the
+part's range in the last `PJ_VIB_SLUR_BACK` 4 bars): its vibrato begins an eighth of the way into it when it begins on the bar's first
+beat, else three eighths, or five eighths when it lies more than `PJ_VIB_SLUR_NEAR` (3) semitones under the recent top.
+`PJ_VIB_SLUR=0`: placed as any other note's. `PJ_VIB_PLACE_LOG=1` prints each.
 
 `./pajupilli -inst NAME -cal` lists, note by note, how the player tunes and which notes do not
 sound in their register (see Status). They play live, in `-poly` pools and in ensembles
@@ -712,6 +758,15 @@ frequency over E1's, r, and the velocity v, in ms (`research/gm_compare/work/pia
 
 In jazz the drummer, the bassist and the pianist then lean ahead or behind by agreement (`PJ_POCKET`; `Pocket.md`).
 
+**A doubled piano.** A file that writes one piano part twice, on the bright piano and the grand (or on two grands), did so
+for a richer sound than a poorer piano had: with `-play` the grand alone plays it (`PJ_PLAY_PIANODOUBLE` 1; 0: as written).
+Doubled: 80 % (`_SHARE`) of one channel's notes are the other's too (the same key within 45 ms, `_MS`; the velocities free), and
+half of the dropped channel's. Each note takes the velocity that gives the level of the two together (their powers added on
+General MIDI's curve, with the volumes and expressions then: two alike, 1.23 times the velocity); where over 5 % would pass 127,
+the larger velocity and 0.05 of the smaller (`2`: always). The grand keeps the longer of the two lengths, the other's pedal
+if it has none, its fader if that is higher, a place between the two; notes only the other had stay, on the grand. Of two
+grand channels the first still plays the bright piano (`PJ_PLAY_TWOGRANDS`), but never a doubled one. Not with `-reinstrument`d pianos.
+
 ### Bright piano (semi-concert grand)
 
 `-inst bright-piano` (GM 2, Bright Acoustic Piano; `src/brightgrand.cc`, research/bright_grand.md),
@@ -1080,6 +1135,42 @@ classical guitar with nylon strings. E2–B5; notes outside are moved in by octa
   third 13 cents, the minor seventh 17, the major seventh 11, the major thirteenth 18. In a major
   chord: the ninth 4.
   The thirds, fifths and sevenths of major and dominant chords stay as fretted. `PJ_GUITAR_PULL`.
+- **The jazz guitarist's hands on the other guitars** (research/jazz_guitar.md 13.12): an up stroke as loud as a down stroke, darker
+  (`PJ_GUITAR_UP`; 0: before), the pick stopping a string it touches (`PJ_GUITAR_PICKHOLD`), a key let go under fingers
+  (`PJ_GUITAR_LETGO`), the clean and the steel guitar's unplayed strings covered beside a line (`PJ_EGTR_IDLE`, `PJ_STEEL_LINEIDLE`, 1/s); with `-play`, slurs, half
+  steps slid by one finger, slides and chromatic glides in single lines (`PJ_GUITAR_JOINS`).
+- **A string band.** When the banjo and the fiddle have a tenth of the notes or more (with the acoustic guitars a
+  quarter, hardly any orchestra, brass or distortion guitar), the band plays in the small hall
+  (`PJ_STRINGBAND_ROOM`: 1; 0 the hall; 2 the studio; `-room` wins). Without drums it is bluegrass, and the guitars
+  keep the plain picking, as `PJ_GUITAR_HANDS=0` (`PJ_GUITAR_BLUEGRASS=0`: the hand there too).
+- **How freely, the director says** (`src/freeplan.h`): a share of a piece's fours of bars is played freely (the guitars' left-hand
+  joins, the banjo's leaning phrase ends), the rest picked as written, the first plainly; everyone has the same ones.
+  `PJ_DIRECTOR_FREE`: the share, 0 all normal .. 1 all free (0.5 in bluegrass, 1 elsewhere; not the jazz guitar).
+- **The banjo's time** (a string band, a part on the grid; `src/banjoplan.h`, research/banjo_koto.md 4b): thumb on the beat, fingers behind it,
+  late upbeats in rolls, melodic lines laid back, clawhammer's loping pair, late pinches; endings 15, 20, 25-35 ms late where the director
+  is free. `PJ_BANJO_TIME` scales it (0: as before, the rule below), `PJ_BANJO_END` the endings, `PJ_BANJO_DEBUG=1` prints the strokes.
+- **The banjo's left hand** (a string band; src/banjoplan.h): hammer-ons, pull-offs and slides planned for the file's close notes on one string,
+  `PJ_BANJO_SLUR` scales how often (0: none), `PJ_BANJO_HAMMER`, `PJ_BANJO_PULL` their force. Pull-offs leave 5-10 ms late, at a cadence 15-25.
+- **The bassist's left hand** (double bass, fingered and picked electric; a blues or jazz, a part on the grid; src/bassorn.h): half steps slid in, the
+  minor third into the major (blues), slurred steps, falls; a blues's notes short in a shuffle and 8 ms late. `PJ_BASS_ORN` (0: none), `PJ_BASS_SLURS`,
+  `PJ_BLUES_SHORT` x, `PJ_BLUES_BACK` ms, `PJ_BASS_ORN_STYLE` 0/1/2 (tests).
+- **The band on its stage** (bluegrass; src/bandlife.h): boots on the beat; called in words (src/bandwords.h, puhuja's voice) where a solo is
+  ending, in its last two bars and over before the next begins: the next one's name, "yeah!", "last time!" before the last solo; "pick it!", "go on!", "one more
+  time!" at an eight inside a long one; "take it home!" near the end; unison "hey!"s, a whoop after the last note. Hands clap 2 and 4 from four bars
+  into the solo nearest the middle to four bars before the end (a slow tune: two). Who leads: bar by bar, the loudest part of single notes.
+  `PJ_BAND_LIFE` 1 (0: none; 2: alone), `PJ_BAND_STOMP`, `PJ_BAND_SHOUT`, `PJ_BAND_WORDS` and `PJ_BAND_CLAP` dB, `PJ_BAND_CALLS` x how often,
+  `PJ_BAND_SPACE` s between calls, `PJ_BAND_DEBUG=1` prints the plan; the voice: `PJ_CALL_PRESS` 1.5, `PJ_CALL_ADDUCT` 0.85, `PJ_CALL_OPEN` 0.05, `PJ_CALL_PITCH` st.
+- **The banjo's phrases** (elsewhere, not in pop, a part on the grid): the first stroke 10 ms early (`PJ_BANJO_EARLY`), the last
+  5 to 10 ms late (`PJ_BANJO_LATE` 5, more before a silence), their neighbours 0.3 as far. `PJ_BANJO_PHRASE` scales it
+  (0: none).
+- **The right hand** (`src/handplan.h`, with `-play`; research/jazz_guitar.md 13.13): the guitarist reads beforehand whether a part is strummed,
+  plucked by the fingers or played with a pick (nylon always bare; muted and driven always the pick; steel and clean by the bar).
+  Plucking, the thumb has its own force and the index, middle, ring and little finger their own strength, width, place and evenness,
+  by 1-2 dB. Strumming, the pattern is formed from the file's strokes: ways by the pendulum, weights, speeds, strings
+  left ringing on light ups and a few ghost strokes by its kind (folk, skank, four to the bar, bass and chord, waltz, sixteenths, ballad, all
+  down). It prints what it found. `PJ_GUITAR_HANDS` (0: before; 2: steel and clean always bare; 3: always the pick), `PJ_GUITAR_PATTERN`,
+  `PJ_GUITAR_FINGERS`, `PJ_GUITAR_THUMB`, `PJ_GUITAR_GHOST` (each x; 0: none), `PJ_GUITAR_UPSTRUM`, `PJ_GUITAR_UPNYLON` (dB),
+  `PJ_GUITAR_HANDSDEBUG=1` (the bars).
 - **Strumming:** three or more strings sounded within 60 ms one after another across the guitar
   (or five or six at once) put the right hand into strumming, and it stays there while such
   chords keep coming. The strings are then caught by a hand passing over them above the soundhole,
@@ -1123,7 +1214,7 @@ classical guitar with nylon strings. E2–B5; notes outside are moved in by octa
 - **The hands:** a strum takes 5.5 ms a string over six strings and 8.6 ms over three; the key's
   release stops the string, open or fretted; while strumming it is only eased off.
 
-Not built yet: fingerstyle, the up stroke leaving out the lowest strings, the 12-string. Knobs:
+Not built yet: the 12-string. Knobs:
 `PJ_STEEL_LOSS`, `PJ_STEEL_LOSSHIGH`, `PJ_STEEL_BODYMASS`, `PJ_STEEL_BODY` (1: an OM),
 `PJ_STEEL_RADHIGH`, `PJ_STEEL_OUT`.
 
@@ -3218,7 +3309,7 @@ synths:
 | Family | Instruments |
 |---|---|
 | Leads (GM 81–88) | `lead-square`, `lead-saw`, `lead-calliope`, `lead-chiff`, `lead-charang`, `lead-voice`, `lead-fifths`, `lead-bass+lead` |
-| Synth bass | `synth-bass-1`, `synth-bass-2` |
+| Synth bass | `synth-bass-1`, `synth-bass-2`; `synth-bass-1-clean`, `synth-bass-2-clean` |
 | Synth strings | `synth-strings-1`, `synth-strings-2` |
 | Synth voice | `synth-voice` |
 | Synth brass | `synth-brass-1`, `synth-brass-2` |
@@ -3338,7 +3429,7 @@ all), and the beater is thrown from where the head is now, so a stroke into a ri
 to it or takes from it by its phase; it springs off and stays off (one key, one stroke). Keys
 35 (lower on the head, more ring) and 36; velocity is the beater's speed (feathered quarters at
 20–70, about 30 dB from 16 to 127). The hold (CC 64; `PJ_KICK_BURY=1`: always) buries the
-beater: a short, higher, dead thud.
+beater: a short, higher, dead thud. With `-play` every bass drum is struck 6 ms ahead, as it is heard late (`PJ_KICK_AHEAD_MS`; 0: as written).
 
     ./pajupilli -inst jazz-kick -seq "on 36 44 wait 0.5 on 36 40 wait 0.5 on 36 105 wait 1"
 
@@ -3353,7 +3444,7 @@ The clock fusion (`-inst lead-fusion`, `-reinstrument lead-saw=lead-fusion`; `sr
 `lead-fusion-hot`: its mixer twice as hot;
 three 32-step staircase oscillators, each on an analog clock of its own, mixed hot into the transistor ladder as a
 three-oscillator monosynth's. `PJ_FUSION_DRIVE` (1), `PJ_FUSION_DETUNE` (1), `PJ_FUSION_GRID` (0: no divisors).
-The synth basses are 7 % reverb (`PJ_SYNTHBASS_REVERB`); the director reads their parts as one line or as polyphonic (`PJ_BASS_MONO`).
+The synth basses are 7 % reverb (`PJ_SYNTHBASS_REVERB`); the director reads their parts as one line or as polyphonic (`PJ_BASS_MONO`). Keys from 20; their counters start with the key (`PJ_OSC_ATKEY=0`: free). A busy line (over 3.5 for the share of notes that move x the different note names in 8 notes, 1.2 changes a second, keys from 28) gets the clean voices `synth-bass-1-clean`, `synth-bass-2-clean`, the patches of before 2026-11-30 (`PJ_BASS_CLEAN` 1 / 0: always / never).
 With `-play` a hand turns its knobs, and the lead-bass's and synth basses' (`src/knobride.h`): builds into growing sections, closings,
 gentle leanings with the part; `PJ_KNOBRIDE` (1; 0: none).
 
@@ -3418,6 +3509,11 @@ file strikes then (it lifts before a stroke on it). The choice is seeded from th
 the same file plays the same way every time. Each swirl is listed as the file is read. It prefers to go and come back as the melody
 comes again, after a rare crash, or where the melody rests, and leaves an active melody alone (`JazzDrumming.md` 1).
 `PJ_SWIRL=0`: none; `PJ_SWIRL_MAX`: at most this many.
+
+On the snare, while the ride keeps the time, the left hand's sweep mostly lifts and it taps a plain 2 and 4
+(`PJ_SNARE_UNDER_RIDE`, 1: the sweep goes on; not under 85 a minute, over a brushed ride, or with the ride's figure over
+150); the file's own strokes are then short and softer. A slow ballad's backbeat, the figures of the sweep by tempo
+and its knobs: `JazzDrumming.md`.
 
     ./pajupilli -inst ride-cymbal -seq "on 84 60 wait 6 off 84"
 
@@ -3564,8 +3660,14 @@ takes `wheel X` and `expr X` (the mod wheel and the expression, 0..1) for such t
 
     ./pajupilli -inst timpani -room concert -seq "on 45 100 wait 1 on 52 100 wait 1.5 wheel 0.5 on 45 60 wait 3 off 45 wheel 0 wait 2"
 
-The charrasca (`-inst charrasca`, a metal scraper; keys 73 short, 74 long; `src/scrapers.cc`): in a Latin piece it
-plays a patterned triangle's strokes in its place (`PJ_CHARRASCA=2`: along with it, `0`: not).
+In a Brazilian piece (a word of bossa, samba, jobim, ipanema, gilberto, brazil, brasil or choro in its name; not baiao, forro, xote or xaxado) a
+triangle that keeps a pattern is played on the ganza (the shaker), or, where cymbals or other metal ring through the piece and it is not a ballad, on the caxixi
+(`-inst caxixi`, even keys the gourd, odd the woven side). `PJ_BRAZIL_TRIANGLE` 3: so; 0: as written; 1: the ganza; 2: the caxixi (EthnicBeats.md 5).
+
+The charrasca (`-inst charrasca`, a metal scraper; keys 73 down, 74 up, 75 down winding down, 76 long; `src/scrapers.cc`): in a Latin piece it
+plays a patterned triangle's strokes in its place (`PJ_CHARRASCA=2`: along with it, `0`: not). Its ring is tuned
+to the key the notes are in, in major its sixth, sevenths, fourth, tritone or ninth (`PJ_CHARRASCA_TUNE=0`: as recorded; `PJ_CHARRASCA_DEGREE=7`: to the fifth, semitones over
+the tonic, fractions too; `PJ_CHARRASCA_SEMIS`: by hand). See `Charrasca.md`.
 
 The darbuka (`-inst darbuka`; `src/handdrum.cc`, `research/darbuka.md`): a plastic head over a goblet's bowl and
 neck. Keys 61, 64 the dum, 60, 63 the tek, 62 the ka, 65 the sakka (choked). In a Middle Eastern piece it
@@ -3780,7 +3882,7 @@ Every model idea is an environment variable (`PJ_*`, see `src/flute.cc` and
   |---|---|---|
   | pan flute | all 30 | — |
   | ocarina | 20 / 21 | F5 -22 c |
-  | recorder | 21 / 24 | A#5, C#6, D6 (second register: the jet barely leaves the first mode) |
+  | recorders (soprano, alto, tenor, bass) | all 27 each (two octaves and a tone) | 12 of 1056 notes of fast runs and leaps miss their register: a leap of a ninth up into it (alto G5–E6, tenor D5–B5, bass G4–E5), a slurred leap of an octave and more down at eight notes a second, once tenor C6–B5 |
   | shakuhachi | 30 / 32 (D4–A6) | D#4 -62 c (a meri note), E5 +16 c; D6 +30 c is its own pitch (lips at rest) |
   | clarinet | 32 / 33 (E3–C6) | one note silent; the altissimo needs the player's vocal tract |
   | saxophones | soprano 26 / 29, alto 28 / 30, tenor 30 / 30, baritone 30 / 30 (the alto scaled x2) | a few top notes; palm keys above D#6 left out (the low mode wins) |

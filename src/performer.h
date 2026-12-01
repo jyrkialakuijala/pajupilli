@@ -10,16 +10,17 @@
 #include "director.h"
 #include "rng.h"
 #include "tube.h"
+#include "vibwheel.h"
 #include "maqam.h"
 
 namespace pajupilli {
 
 class SoundingSet;  // (src/band.h)
 
-// A player's vibrato: a rotating complex number z (a phasor), turned each
-// block by its angle, an amplitude loop holding |z| at 1; its real part is the
-// lung pressure's pulse (the abdomen and the throat). Being a rotation, not a
-// sine of a phase, its speed can wander without a jump:
+// A player's vibrato: the wheel of vibwheel.h with a person's body. A rotating complex number z
+// (a phasor), turned each block by its angle, an amplitude loop holding |z| at 1; its real part
+// is the lung pressure's pulse (the abdomen and the throat). Being a rotation, not a sine of a
+// phase, its speed can wander without a jump:
 //   - Breathing: the speed (~15 %) and the depth (~20 %) wander, each a noise
 //     through two low-passes: the speed's 0.15 s (~1 Hz: it drifts within a
 //     few pulses, never within one), the depth's 0.6 s (~0.3 Hz); scaled by
@@ -28,23 +29,12 @@ class SoundingSet;  // (src/band.h)
 //   - The onset, a random path per attack: none at first; after ~0.3 s the
 //     depth comes in over ~0.4 s (a smoothstep to a random power); most notes
 //     at their rate from the start, ~10 % starting slower (55-80 %).
-// PJ_VIBNOISE scales the breathing.
-class Vibrato {
+// PJ_VIBNOISE scales the breathing. step(dt, rate, sinceOn, support, wander), env(), rateMul and
+// depthMul are the wheel's.
+class Vibrato : public VibWheel {
  public:
-  void seed(unsigned s) { rng_.reseed((uint64_t(s) << 32) | 31337); }
-  void setPhase(double ph) { re_ = std::cos(ph); im_ = std::sin(ph); }
-  // One block: rate (Hz), the time since the attack (s: a new attack when it
-  // goes back), the support (0..1, dynamics), the wander (0 steady .. 1
-  // natural). Returns Re z with the breathing depth; env() is the onset.
-  double step(double dt, double rate, double sinceOn, double support, double wander);
-  double env() const { return env_; }
-  double rateMul = 1, depthMul = 1;  // this player's own
-
- private:
-  double re_ = 1, im_ = 0, n1_ = 0, rateN_ = 0, d1_ = 0, depthN_ = 0, env_ = 0, last_ = 1e9;
-  double delay_ = 0.3, fade_ = 0.4, curve_ = 1, start_ = 1;
-  Rng rng_{31337};
-  double urand() { return rng_.sym(); }  // -1 .. 1
+  void seed(unsigned s) { VibWheel::seed((uint64_t(s) << 32) | 31337); }
+  void setPhase(double ph) { setAngleRad(ph); }
 };
 
 class Performer {
@@ -82,6 +72,7 @@ class Performer {
     hardness_ = std::clamp(1.0 + 0.7 * c.v[kCueAccent], 0.6, 1.9);
     vibDepth_ = 0.05 * c.v[kCueVibDepth] * (inst_.design ? inst_.design->reed.vibScale : 1.0);
     vibRate_ = 5.0 * c.v[kCueVibRate];
+    vibFrom_ = WheelBloom::heard(c.v[kCueVibDelay]);
   }
   // (live) An instrument's own use of the controller's knobs K1..K8 (k 0..7, x 0..1); true if it took
   // the knob (the Tonewheel's drawbars on K1-K4), false to leave it to the common map.
@@ -183,6 +174,9 @@ class Performer {
  protected:
   Cue cue_{};         // the director's last cue (cued_: there was one)
   bool cued_ = false;
+  // The cue's vibrato delay (s into the note; 0: none given, the player's own onset): for the
+  // players that have a vibrato wheel to give it to (winds, brass, synth leads).
+  double vibFrom_ = 0;
   // The pitch of the note from a band-pass around it: each upward zero
   // crossing gives one period; corr (log of the pitch control) follows the
   // error (dcents / dcorr = `slope`) with time constant tau (s), after `clock`

@@ -18,7 +18,11 @@ constexpr LevelTrim kLevelTrims[] = {
     {"shawm", -1.7f},
     {"shehnai", 2.4f},
     {"bagpipe", 0.5f},
-    {"recorder", 5.5f},
+    {"recorder", 7.1f},  // (tools/recorderlevels.py)
+    {"soprano-recorder", 5.8f},  // (tools/recorderlevels.py)
+    {"alto-recorder", 7.1f},  // (tools/recorderlevels.py)
+    {"tenor-recorder", 9.0f},  // (tools/recorderlevels.py)
+    {"bass-recorder", 9.6f},  // (tools/recorderlevels.py)
     {"whistle", 6.9f},
     {"shakuhachi", 1.3f},
     {"ocarina", 1.7f},  // (levels.py measure() untrimmed: -29.9 LUFS on the breath curve, against the median -28.2; tools/levels.py -emit will redo it)
@@ -47,6 +51,8 @@ constexpr LevelTrim kLevelTrims[] = {
     {"lead-fusion-hot", 0.0f},  // (as loud as lead-fusion at three notes)
     {"synth-bass-1", 0.8f},
     {"synth-bass-2", 2.8f},
+    {"synth-bass-1-clean", 0.8f},  // (the synth-bass-1 of before 2026-11-30)
+    {"synth-bass-2-clean", 2.8f},  // (the synth-bass-2 of before 2026-11-30)
     {"synth-strings-1", -2.3f},
     {"synth-strings-2", -1.9f},
     {"synth-voice", 1.3f},
@@ -131,6 +137,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"pad-polysynth", -1.4f},
     {"pad-choir", -5.2f},
     {"choir", 3.7f},  // (measured against flute, oboe, clarinet, trumpet, viola, synth-strings-1, pad-choir; tools/levels.py -emit will redo it)
+    {"choir-pad", 18.0f},  // (by hand, 2026-12-01: levels.py measure() -50.2 LUFS untrimmed, 22.5 under the common level; at levels.py's bound, the rest in gmlevels_data.h)
     {"voice-oohs", 9.8f},  // (levels.py measure() untrimmed: 6.1 dB under choir's -31.4 LUFS; tools/levels.py -emit will redo it)
     {"pad-bowed", 1.5f},
     {"pad-metallic", 10.8f},

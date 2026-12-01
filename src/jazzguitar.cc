@@ -908,9 +908,9 @@ void JazzGuitarPlayer::render(float* out, int n) {
       // (A blue note leaned on: up over a fifth of a second, held there.)
       const double lean = o.curl > 0 && held_[s] ? std::clamp((age_[s] - 0.09) / 0.2, 0.0, 1.0) : 0.0;
       const double pushed = (s == bendString_ ? 200 * roll_ : 0.0) + o.curl * lean * lean * (3 - 2 * lean);
-      if (vib_[s] <= 0 && std::fabs(pushed) < 0.5) { if (vibPh_[s] != 0) { g.bend(s, 0); vibPh_[s] = 0; } continue; }
-      vibPh_[s] += 2 * M_PI * 5.2 * dt;
-      g.bend(s, pushed + vib_[s] * (o.on ? o.vib : 6.0) * (0.5 - 0.5 * std::cos(vibPh_[s])));
+      if (vib_[s] <= 0 && std::fabs(pushed) < 0.5) { if (vibW_[s].turns() != 0) { g.bend(s, 0); vibW_[s].setAngle(0); } continue; }
+      vibW_[s].turn(dt, 5.2);  // (the finger's wheel, vibwheel.h: from the note upwards and back, a turn a push)
+      g.bend(s, pushed + vib_[s] * (o.on ? o.vib : 6.0) * (0.5 - 0.5 * vibW_[s].re()));
     }
     for (size_t j = 0; j < due_.size();) {
       if ((due_[j].in -= dt) > 0) { ++j; continue; }

@@ -37,8 +37,10 @@
 #include <memory>
 #include <vector>
 
+#include "bassplan.h"
 #include "guitar.h"
 #include "guitaramp.h"
+#include "bassorn.h"
 #include "performer.h"
 #include "rng.h"
 #include "tube.h"
@@ -96,7 +98,7 @@ class ElectricBassModel : public Tube {
 // stopped; a new note on another string stops the last (one voice) unless the two came together
 // (a double stop); the strings not played kept muted; pitch bend on the last note's string. What
 // plucks is the player's own (strike()).
-class BassLinePlayer : public Performer {
+class BassLinePlayer : public Performer, public SlurringBass {
  public:
   explicit BassLinePlayer(ElectricBassModel& m);
   void noteOn(int midi, int velocity) override;
@@ -104,10 +106,12 @@ class BassLinePlayer : public Performer {
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
   void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
+  // (-play) The left hand's ornaments (src/bassorn.h).
+  void setOrnaments(const std::vector<BassOrn>& o) { orns_ = o; ornAt_ = 0; }
 
  protected:
   static constexpr int kStrings = 4;
-  struct Asked { int midi, velocity; };
+  struct Asked { int midi, velocity; BassStroke plan; };
   double ur();
   // Before the notes of one moment are struck (how many), and each one: string s at `fret`.
   virtual void begin(int /*count*/) {}
@@ -115,6 +119,13 @@ class BassLinePlayer : public Performer {
   // What the player adds to the cost of taking note a on string s at fret (the slap player's
   // pops want the D and G strings).
   virtual double cost(int /*s*/, int /*fret*/, const Asked& /*a*/) { return 0; }
+  // The plan's joins (src/bassplan.h): the left hand alone, a hammer-on or pull-off from the fret the string is stopped at. ring_: a
+  // string sounding on past its key into the next note (s yet); glide_: a finger pressed on, over the frets (a scoop's: after its stroke).
+  void slur(int s, int from, int fret, double v);
+  virtual bool ownSlurs() const { return false; }  // (strike() makes them)
+  bool joins_[kStrings] = {};
+  double ring_[kStrings] = {};
+  struct Glide { bool on = false, hammer = false; double from = 0, to = 0, secs = 0.1, t = 0, last = -1e9, v = 0; } glide_[kStrings];
   ElectricBassModel& m_;
   double sinceNote_ = 10;  // s since the last notes were struck
   bool ringOn_ = false;    // the notes let ring into each other (drones, chords): no one-voice rule
@@ -124,8 +135,15 @@ class BassLinePlayer : public Performer {
   double hand_ = 3;
   int last_ = -1, lastFret_ = 0;  // the string plucked last, its fret
 
+  // (a fretting finger's move due: s to go, the string, the fret)
+  struct Move { double in = -1; int s = -1, fret = 0; };
+
  private:
   void play();
+  std::vector<BassOrn> orns_;
+  std::size_t ornAt_ = 0;
+  const BassOrn* ornNow(int key);
+  std::vector<Move> moves_;
   Rng rng_{4242};
   std::vector<Asked> asked_;
 };
@@ -194,8 +212,10 @@ class SlapBassPlayer : public BassLinePlayer {
     bool decided = false, prevHeld = false;
     int tech = kThumb;
     double pre = 0;    // how long before its time it starts (the pop's hook)
+    BassStroke plan = {};   // (src/bassplan.h)
   };
   void begin(int count) override;
+  bool ownSlurs() const override { return true; }
   double cost(int s, int fret, const Asked& a) override;
   void strike(int s, int fret, const Asked& a) override;
   void decide(size_t i);

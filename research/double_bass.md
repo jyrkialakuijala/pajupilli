@@ -495,3 +495,13 @@ Not built, in the order worth trying, each by ear first (the bass's sound is app
   https://www.unibw.de/lrt4/veroeffentlichungen/2000_1_basses-_ii-diagnosis.pdf
 - UNSW, torsional modes of steel and gut double bass strings:
   https://www.phys.unsw.edu.au/jw/reprints/WollmanISMA2010.pdf
+
+## The bassist's left hand: ornaments and slurs (`src/bassorn.h`, 2026-12-01)
+
+From two texts the owner gave (unsourced, not checked against recordings): chromatic half steps into a chord's root or third, slurs, falls;
+blues against jazz (the minor third lingered on into the major, short notes in a shuffle, behind the beat). Played into the file's notes: no note
+added, the lines (boxes, turnarounds) not rewritten. A blues is read from the bass's downbeats (85 % on I, IV and V) and the flat seventh in
+45 % of the bars; jazz is the director's verdict. Measured (dry, a test line): pitches right; upright slurs -1 .. -4 dB against the same note plucked
+(one pair, A2 to B2, -14: not explained), the electric's +4 .. -8. Tried and left out: the hiccup on the upright (its string did not settle
+back on the note). Not built: turns, trills and portamento of the bow (the bow player's legato is its own), ghosts in the mordent.
+Not judged by ear yet.

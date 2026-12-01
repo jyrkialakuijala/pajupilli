@@ -86,6 +86,9 @@ class ModalSet {
     struct Lin { int a, b; float g; } lin[kLin] = {};
   };
   void setVib(int i, const Def& d);
+  // The same, of a string that rings on at another length (bridge at 0; m): its shape and its speed carried over, mode
+  // by mode (shorter: up to the new end, the finger holding it there; longer: still beyond the old one).
+  void setVibMoved(int i, const Def& d, double oldLen, double newLen);
   const Def& def(int i) const { return vib_[i].def; }
   int vibs() const { return nVib_; }
   // Every mode of vibrator i x ratio (a string pressed behind the bridge, a

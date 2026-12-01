@@ -262,6 +262,33 @@ Model for pajupilli [G]:
 
 ---
 
+### 4b. The banjo's time (`src/banjoplan.h`, 2026-12-01)
+
+From two texts the owner gave (unsourced, not checked against recordings; their numbers are the targets): a pluck all attack
+sits a little behind the beat. Thumb on the beat, index and middle 10-15 ms behind; the upbeat of a pair at 55-58 % to
+130 a minute, flattening to even above 150; a pinch on 2 or 4 late 15-20 ms; a melodic phrase begins 10-20 ms behind and catches up
+within a bar; clawhammer's brush and drone 15-25 ms late; a phrase's last three strokes 15, 20, 25-35 ms late (a pinch
+20-30), the next phrase back on the beat. Choices made here: the fingers' lateness and the bounce are not added, and the bounce
+is at most 22 ms (57 % of slow eighths would be more). A phrase from a pickup still leans 10 ms ahead (the owner's earlier
+wish), one from a beat is dead on. Only in a string band: in this collection the program is as often a synth's pluck in pop.
+Only where the director's plan is free are the endings stretched (src/freeplan.h); the time itself is everywhere in the band.
+The left hand (later the same day, the owner: "let's add left-hand slurs for banjo"): `BanjoSlur`, `ModalPlayer::banjoTouch`,
+`ModalSet::setVibMoved` (a ringing string's shape projected onto its new length). A hammer pushes the string near its new end,
+1 ms up and 0.5 ms down; a pull-off plucks it sideways where the finger left the fret; a slide passes fret by fret, each a small push.
+Against the same note picked (dry, A-weighted, velocity 90): hammers -3 .. -6 dB, pull-offs -3 .. -5, slides about the same;
+the forces are calibrated to that (as the guitar's slurs, a little weaker than picked), not derived. The plan slurs an interval
+of one to three semitones on one string into a note that is not accented, mostly an upbeat; half as often in plain bars.
+Not built: ghost chicks, and the dropped
+last upbeat of a bar (the file's notes are kept). Clawhammer and melodic lines have not been heard: Wabash is rolls throughout.
+The owner, of before, the time alone, and the time with the endings (Wabash): the last "sounds the best". The default.
+
+### 4c. The band on its stage (`src/bandlife.h`, 2026-12-01)
+
+The owner: "more roughness in bluegrass, like the band syncing with 'hey' 'yi-haa' or stomping or similar, it is too 'studio'". Four
+people in the room, each a boot on boards and a shouting tract (src/singer.h, as the applause's "bravo"); nothing in the file moves.
+Levels set by measurement against the band (A-weighted, Wabash): the firm stamps about 17 dB under it, the stamps into a solo
+about 10 under, the shouts about as loud as it. Not judged by ear yet.
+
 ## Part II: the koto (13-string, sō)
 
 ### 5. Strings

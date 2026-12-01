@@ -1,6 +1,6 @@
 # Synth Bass 1 and 2 (GM 39, 40): preparation (2026-11-29)
 
-Nothing changed yet. Corpus: the user's MIDI files (5923 different files; a part counts once though it stands in several), channel 10 left out.
+Sections 1-4 are from before the new patches (section 7). Corpus: the user's MIDI files (5923 different files; a part counts once though it stands in several), channel 10 left out.
 **[M]** measured, **[I]** our reading.
 
 ## 1. What the parts are **[M]**
@@ -69,3 +69,37 @@ Baseline renders of the present patches were made before any change (2026-11-29)
   it was 35 and 52 % (Bass 1 and 2: the bass already went to its own small room) and is 7.0 %, loudness -0.9 and -0.7 dB K-weighted in the hall; booth factors likewise. The correction for a patch's
   spectrum (0.257 and 0.82) is measured: **measure it again when the patches are rebuilt.**
 - No portamento yet: the patch's glide is 0.
+
+## 7. The new patches (2026-11-30)
+
+Cause of the 28 ms **[M]**: the counters run free, so the first crest of a 20-40 Hz wave falls anywhere in its period. The first 4 ms held 10-81 % of the full peak from
+note to note (sd of the first 10 ms 4.1 dB on a repeated key 36). `gmcompare` measures a 1 ms power envelope, so it also reads the crest itself.
+**The counter starts at the key** (`Osc::atKey`, the share of the period it starts at; < 0 free): the first 10 ms of a repeated key 36 vary by sd 0.46 dB (Bass 1; 4.1 before), Bass 2 1.9 (2.9 before; most of it a file's very first note, and the wandering edge). `PJ_OSC_ATKEY=0`: free.
+
+- **Bass 1**: one counter's saw (0.6) and its folded triangle (1.0; the 62 LFOs, left and right, the fundamental held as `bass_lead.md`), begun with the key; a second saw (0.14)
+  4 c up on its own clock for the movement (0.25 scattered the levels by 2 dB, which hid the velocity steps); a short filter pluck (cutoff -13, envelope 1.9, decay 0.18 s).
+- **Bass 2**: a pulse (42 % under a soft key, 20 % a hard one, its edges wandering by 0.06) and the folded triangle on one clock, begun with the key half way (where both are up: at the counter's zero
+  they cancel partly); a resonant filter (1.25) that opens a little after the amplifier; a 25 ms glide on a slur.
+- **No octave under the note**: keys from 20 (26 Hz: 13 Hz under that was the old sub at +4 dB). Both have the range 20-67.
+- The moved edge of a pulse (`warp`, `pwm`) moved its fundamental's phase, and so its pitch: -16 c at key 20. Now both edges move, about the middle of the part that is up: <= 3 c.
+  (Only Osc::warp and pwm changed, default elsewhere: bass + lead byte-identical.)
+- Level: the patches' output gain set by the dry loudness of keys 36-57 against the old ones' (BS.1770); the trims kept. In the keyboard probe both were 8-10 dB under the fonts' reference, the old patches too
+  (9.1 and 9.2 without the 7 %); the new ones are 8.6 and 8.8: the mix as it was, not the fonts. **Cause (2026-12-01, `gm_levels.md`): the piano they are compared with rose 7.4 dB; the fonts did not move, the basses' trims are unchanged.**
+- Velocity: the gain curve fitted K-weighted (keys 31-55, dry), not A-weighted as the tool does (a bass hardly counts in A, and Bass 2 came out 10 dB too flat): 16.6 and 17.0 dB from 40 to 127 (GM 16.7).
+- Decay over 0.05-0.95 s: 7 (Bass 1) and 4-7 (Bass 2) dB (was 2); release as before.
+- Reverb shares at 7.0 % in the hall and studio: factors c 1.064 (booth 0.432) and 0.862 (booth 0.461).
+- Keyboard evened with `gmcompare`'s method by hand for these two only (shape rms 1.6 -> 0.9, 1.5 -> 0.7 dB).
+- Tuning <= 3 c over the range, DC under 0.2 % of the peak. Old fault still in the tree: `fx-crystal` (38 c).
+- Not done: the knobs of the bass + lead on these.
+- **Heard (2026-12-01)**: old against new on the Emerson, Lake & Palmer part (Bass 1): the new one "sounds better"; kept. Bass 2: section 8. Key-started against free counters (Blade Runner): the key-started "is probably better"; kept.
+
+## 8. The full voice or the clean one (2026-12-01)
+
+- The user, after the old / new pairs: "new is better for simpler bass lines with repeated notes, whereas old can be better if bass lines are complicated and the cleanliness of the bass helps in keeping things simple".
+- Both kept: the new patches are the default; the old ones are `synth-bass-1-clean` and `synth-bass-2-clean` (patch, velocity, key and level tables and reverb factors of before; byte-identical to the old renders).
+- `bassLine` (`src/director.*`) chooses once per part. Score = the share of notes whose name differs from the note before (an octave is the same note) x the mean number of different names in 8 notes.
+  Clean from 3.5 (first 2.2), with 1.2 changes a second at least (a slow wide line is not crowded). `PJ_BASS_CLEAN_AT`, `_RATE`; `PJ_BASS_CLEAN` 1 / 0 forces; `-director off`: never. Printed with `-play`. Live: not built.
+- The excerpts **[M]**: Emerson 0.06, Crockett 0.09, Fable 0.12 (octaves), Always 0.16, Invisible 0.38 and 0.50; Blade Runner 2.32. Corpus (440 parts of 24 notes or more, the same rule in Python): 9 % busy (21 % at 2.2).
+- The clean ones end at key 28 (below, Bass 1's octave under is 20 Hz and less): a part with over 2 % of its notes lower keeps the full voice, so 8.6 % are clean (17.7 % at 2.2).
+- **Heard (2026-12-01)**, full against clean, whole mixes: "clean seemed better in all of them, perhaps with blade runner 'full' was better, the same for busy-vogue, for the Peter Gunn, no big difference, for the corea and prerogative, the clean bass better".
+  So Corea 5.1 and Prerogative 5.1 clean, Criticize 4.0 clean (not named, of "all"), Peter Gunn 3.9 level, Vogue 2.8 and Blade Runner 2.3 full. The boundary 3.5, between. The clean mix of Blade Runner was 1.8 dB louder and still lost, that of Criticize 1.2 dB quieter.

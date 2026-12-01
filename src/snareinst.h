@@ -155,11 +155,16 @@ class SnarePlayer : public Performer {
   int tapFig_ = -1;       // the figure (-1: none, both hands go round)
   SongClock::Figure figure_{0, 0, 2, 0, 0.83};  // (the ride's figure the swirl goes with, and how far: 0 .. 1)
   double figureIn_ = 0;
+  double roundIn_ = 0, roundTo_ = 0;  // (the round oval for the eight, 0 .. 1; what this phrase asks)
+  long roundPhrase_ = -1;
   int figureWay_ = 1;  // (how the hand goes with it, by the tempo)
   // A slow ballad's backbeat: slaps on 2 and 4 against a constant sweep (decided by the bar; balladIn_: how far in).
   bool ballad_ = false;
   long balladBar_ = -1;
   double balladBeat_ = -1, balladIn_ = 0;
+  double under_ = 1, compT_ = 0, compBeat_ = -1;  // (the sweep under the ride; the left hand off it to comp; its beat)
+  bool lifted_ = false;  // (under the ride, the sweep off)
+  bool underSlow_ = false;
   double alone_ = 0;  // (1: the left hand swirls alone, the right keeping the time on a cymbal)
   bool tapHand_ = false;  // the right hand is tapping, not circling
   size_t tapCue_ = 0;     // (the next of the song clock's tap cues)

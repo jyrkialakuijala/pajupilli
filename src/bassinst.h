@@ -10,6 +10,8 @@
 #include "bass.h"
 #include "performer.h"
 #include "rng.h"
+#include "bassorn.h"
+#include "bassplan.h"
 #include "slurs.h"
 #include "tube.h"
 
@@ -76,7 +78,7 @@ class BassModel : public Tube {
 // hammer-on or pull-off (up to two semitones) or a slide. Releasing a key
 // stops its string with the left hand. Vibrato (its knob): the fingertip
 // rocks on a stopped string, after a moment.
-class BassPlayer : public Performer {
+class BassPlayer : public Performer, public SlurringBass {
  public:
   explicit BassPlayer(BassModel& m);
   void noteOn(int midi, int velocity) override;
@@ -91,6 +93,8 @@ class BassPlayer : public Performer {
   void deadNext() { deadNext_ = true; }
   // (the next note no string's: a light thump of the hand on the body; a loud dead note)
   void thumpNext() { thumpNext_ = true; }
+  // (-play) The left hand's ornaments (src/bassorn.h).
+  void setOrnaments(const std::vector<BassOrn>& o) { orns_ = o; ornAt_ = 0; }
   static const char* pluckPlaceName(double brightness);
 
  protected:
@@ -101,6 +105,11 @@ class BassPlayer : public Performer {
   int key_[4] = {-1, -1, -1, -1};      // the key on each string
   double since_[4] = {1e9, 1e9, 1e9, 1e9};  // s since its note began
   int lastVel_ = 64, lastString_ = -1;
+  std::vector<BassOrn> orns_;
+  std::size_t ornAt_ = 0;
+  const BassOrn* ornNow(int key);
+  struct Move { double in = -1; int s = -1, semis = 0; double glide = 0.01; };  // (the left hand's next moves: s to go, the string, its stop, how quickly)
+  std::vector<Move> moves_;
   bool harm_[4] = {};  // a harmonic sounds on the string
   // The same note plucked again: the two as one gesture (bassinst.cc: BassPlayer::noteOn). The
   // last pluck's key and finger, the place in the pair (0 the first, 1 the second), and the
@@ -113,10 +122,18 @@ class BassPlayer : public Performer {
   bool rakeDown_ = false;
   int rakeNext_ = 0;
   double rakeClock_ = 0, rakeDepth_ = 0;
-  double vibPhase_ = 0;
+  VibWheel vibW_;  // the plucking player's left-hand vibrato (vibwheel.h)
   bool slapNext_ = false;
   bool deadNext_ = false;
   bool thumpNext_ = false;
+  // The plan's joins (src/bassplan.h): a string whose key is up but which sounds on into the next note, how long yet (s); the
+  // finger on its way to the next note, when (s; < 0: no).
+  double pluckLength(int s, int semis) const;
+  void letRing(int s);  // (the string that rang on for a join: its finger lifted)
+  bool joins_[4] = {};
+  double ring_[4] = {}, shiftIn_[4] = {-1, -1, -1, -1}, shiftSecs_[4] = {}, scoopIn_[4] = {-1, -1, -1, -1}, scoopSecs_[4] = {};
+  double tapIn_[4] = {-1, -1, -1, -1}, tapDepth_[4] = {};  // (a slide's arrival: the finger stopping)
+  int shiftTo_[4] = {}, scoopTo_[4] = {};
   double lastDepth_ = 0.004;  // (m, the last played note's pull; a dead note's is a share of it)
   int lastPlayed_ = 2;        // (and its finger: src/bass.cc)
   Rng rng_{777};

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "rng.h"
+#include "vibwheel.h"
 
 namespace pajupilli {
 
@@ -26,7 +27,15 @@ inline double echoBeats(double quarter) {
 class LeadEcho {
  public:
   struct Spec { double fs = 48000, sendDb = -6, feedback = 0.38, lowHz = 250, highHz = 3200, duckDb = 11, across = 0.45, vibCents = 0, vibPerQuarter = 2, wander = 0.05, wanderSec = 0.4; unsigned seed = 1; };
-  explicit LeadEcho(const Spec& s) : s_(s), rng_(randomSeed(int(s.seed), 8101)) {
+  explicit LeadEcho(const Spec& s) : s_(s) {
+    // The wheel (src/vibwheel.h) with a motor's body: its speed wandering, 40 ms of inertia; drawn by the
+    // error itself, at once. It counts in the song's time: its rate 1 is vibPerQuarter turns a quarter, rolled
+    // by a sample's share of them in add(), so at a tempo change it follows at once.
+    vib_.seed(randomSeed(int(s.seed), 8101));
+    vib_.body = WheelBody::motor(s.wander, s.wanderSec, 0.04);
+    vib_.sync.straight = true;
+    vib_.sync.ease = vib_.sync.forget = 0;
+    vib_.setSpeed(1);
     line_.assign(size_t(2.0 * s.fs) + 1, 0.0f);
     send_ = float(std::pow(10.0, s.sendDb / 20));
     lp_ = float(1 - std::exp(-2 * M_PI * s.highHz / s.fs));
@@ -52,21 +61,18 @@ class LeadEcho {
   // every repeat has the same. Full in the pauses, a third under the playing.
   // How the note now in the first repeat is to be shaken: 0 .. 1.
   void setVibrato(double x) { want_ = float(x); }
-  // The vibrato is a wheel of fixed radius turning (its phase kept here): `speed` x the eighths' rate, and, at
+  // The vibrato is a wheel of fixed radius turning: `speed` x the eighths' rate, and, at
   // full speed, drawn to the song's phase (a third of a turn's error gone in about two turns, never a jump). Slower, its pitch
   // swings less (the swing is the radius times the speed), and it stops where it is.
   void setBeat(double beat, double quarter, double speed = 1, bool locked = true) {
     perSample_ = 1 / (quarter * s_.fs);
     const double want = beat * s_.vibPerQuarter;
-    if (turn0_) { phase_ = want; rate_ = 1; turn0_ = false; }
-    double err = want - phase_;
-    err -= std::floor(err + 0.5);
-    const double to = speed + (locked ? std::clamp(0.6 * err, -0.3, 0.3) : 0.0);
+    if (turn0_) { vib_.setAngle(want); vib_.setSpeed(1); turn0_ = false; }
     // (Its speed wanders: a first-order noise of `wander` rms, remembered for `wanderSec`; the drawing to the
-    // song's phase keeps its mean.)
-    const double dt = 64 / s_.fs / s_.wanderSec;
-    drift_ += -dt * drift_ + s_.wander * std::sqrt(2 * dt) * std::sqrt(3.0) * rng_.sym();
-    rate_ += std::min(1.0, 64 / (0.04 * s_.fs)) * (to * (1 + drift_) - rate_);  // (its inertia, 40 ms; a block's step)
+    // song's phase keeps its mean. A block's step.)
+    vib_.rateMul = speed;
+    vib_.sync.pull = locked ? 0.6 : 0.0;
+    vib_.steer(64 / s_.fs, 1, 1, want);
   }
   void add(float* l, float* r, int n) {
     if (now_ == 0) return;
@@ -99,12 +105,12 @@ class LeadEcho {
         short_[sAt_] = w;
         const double cyc = s_.vibPerQuarter * perSample_, amp = s_.vibCents * 5.7762e-4 / (2 * M_PI * cyc);  // (samples of delay)
         const float depth = float(std::min(amp, double(kShort / 2 - 8))) * (1 - 0.67f * duck_) * (have_ += gVib_ * (want_ - have_));
-        const float m = depth * float(std::cos(2 * M_PI * phase_)), mid = float(kShort / 2);
+        const float m = depth * float(vib_.re()), mid = float(kShort / 2);
         wl = read(mid + m);
         wr = read(mid - m);
         if (++sAt_ == kShort) sAt_ = 0;
       }
-      phase_ += s_.vibPerQuarter * perSample_ * rate_;
+      vib_.roll(s_.vibPerQuarter * perSample_);
       l[i] += wl * (1 - across * pan_);
       r[i] += wr * (1 + across * pan_);
     }
@@ -124,10 +130,9 @@ class LeadEcho {
   std::vector<float> short_;
   int sAt_ = 0;
   float want_ = 1, have_ = 1, gVib_ = 0;
-  double phase_ = 0, rate_ = 1, perSample_ = 1e-5;
+  double perSample_ = 1e-5;
   bool turn0_ = true;
-  double drift_ = 0;
-  Rng rng_;
+  VibWheel vib_;
   Spec s_;
   std::vector<float> line_;
   size_t at_ = 0, now_ = 0, old_ = 0, turn_ = 0;

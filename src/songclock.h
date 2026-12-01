@@ -52,6 +52,16 @@ struct SongClock {
   // By the beat: whether the drummer's right hand keeps the time on the ride or the hi-hat (none left for the snare), and how late the
   // band's beat is against the file's clock (s).
   std::vector<char> handKept;
+  std::vector<char> rideKept;  // (on the ride)
+  std::vector<char> rideBrushed;  // (the ride struck with a brush: a Brush kit then, by the beat: the kit may change in the piece)
+  bool brushedAt(double b) const {
+    if (rideBrushed.empty()) return false;
+    return rideBrushed[std::clamp<long>(long(std::floor(b)), 0, long(rideBrushed.size()) - 1)];
+  }
+  bool rideAt(double b) const {
+    const long i = long(std::floor(b));
+    return i >= 0 && i < long(rideKept.size()) && rideKept[i];
+  }
   std::vector<float> bandLate;
   // Where the ride repeats its figure r---r-r- (src/rideplan.h planRidePatterns), in the file's beats, in order: from b0 to b1, `len` beats long from `phase`,
   // its strokes at 0, half of it, and `skip` (of it). The swirl goes with it.

@@ -9,6 +9,7 @@
 #include "knob.h"
 #include "rng.h"
 #include "slurs.h"
+#include "songclock.h"
 #include "vmath.h"
 #include "maqam.h"
 
@@ -172,6 +173,7 @@ extern const Instrument kPlucked[] = {
     // Shakers and jingles (src/shaker.cc): General MIDI's drum keys 70, 69, 54; GM2's 82, 83.
     {"maracas", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"shaker", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    {"caxixi", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"cabasa", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"tambourine", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"jingle-bell", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
@@ -197,7 +199,7 @@ extern const Instrument kPlucked[] = {
     {"triangle", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"cowbell", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The guiro, cuica, vibraslap and whistle (src/scrapers.cc): General MIDI's drum keys 73/74, 78/79, 58, 71/72 (the pea whistle).
-    {"charrasca", 0, 73, 74, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    {"charrasca", 0, 73, 76, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"guiro", 0, 73, 74, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"cuica", 0, 78, 79, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"vibraslap", 0, 58, 58, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
@@ -364,7 +366,36 @@ int BassPlayer::pickString(int midi) const {
   return 0;
 }
 
+const BassOrn* BassPlayer::ornNow(int key) {
+  const SongClock& clk = SongClock::get();
+  if (orns_.empty() || !clk.playing) return nullptr;
+  const double now = clk.now;
+  if (ornAt_ >= orns_.size() || orns_[ornAt_].t > now + 0.05) ornAt_ = 0;
+  while (ornAt_ < orns_.size() && orns_[ornAt_].t < now - 0.05) ++ornAt_;
+  const BassOrn* best = nullptr;
+  for (std::size_t i = ornAt_; i < orns_.size() && orns_[i].t <= now + 0.05; ++i)
+    if (orns_[i].key == key && (!best || std::fabs(orns_[i].t - now) < std::fabs(best->t - now))) best = &orns_[i];
+  return best;
+}
+
+// (A stopped string's length as the pluck has it; a maqam: the finger at its degree.)
+double BassPlayer::pluckLength(int s, int semis) const {
+  const Bass& b = m_.bass();
+  if (semis <= 0) return 0;
+  const double deg = (keyCents(b.spec().open[s] + semis) - keyCents(b.spec().open[s])) / 100;
+  return b.openLength(s) / std::exp2((semis + b.spec().openFlat[s] + deg) / 12.0);
+}
+
+void BassPlayer::letRing(int s) {
+  ring_[s] = 0;
+  joins_[s] = false;
+  shiftIn_[s] = scoopIn_[s] = tapIn_[s] = -1;
+  key_[s] = -1;
+  if (!hold_) m_.bass().damp(s, 45);
+}
+
 void BassPlayer::noteOn(int midi, int velocity) {
+  BassStroke plan = takeStroke();  // (the plan's, src/bassplan.h)
   if (midi < inst_.lo || midi > inst_.hi) return;
   const bool slapped = slapNext_;  // (the bassist's choice for this note: planBassSlaps)
   slapNext_ = false;
@@ -378,6 +409,48 @@ void BassPlayer::noteOn(int midi, int velocity) {
   deadNext_ = false;
   static const double glideVel = knob("PJ_GLIDEVEL", 45), dvGlide = knob("PJ_DVGLIDE", 30);
   Bass& b = m_.bass();
+  // The plan's join: the left hand alone, on the string still sounding the note before.
+  if (!dead && (plan.how == BassStroke::kSlur || plan.how == BassStroke::kSlide)) {
+    const int s = plan.string;
+    if (s >= 0 && s == lastString_ && key_[s] == note_ && key_[s] >= 0 && (joins_[s] || ring_[s] > 0) && !harm_[s] && midi >= open_[s] && midi <= top_) {
+      const int from = key_[s], semis = midi - open_[s];
+      const double len = pluckLength(s, semis), was = b.length(s);
+      b.setLength(s, len, plan.secs);
+      tapIn_[s] = -1;
+      if (plan.how == BassStroke::kSlide) {
+        static const double kStop = knob("PJ_BASS_SLIDE_TAP", 1);
+        tapIn_[s] = std::max(0.0, plan.secs - 0.012);
+        tapDepth_[s] = kStop * (midi > from ? 1.0 : 1.8) * (0.3e-3 + 0.8e-3 * velocity / 127.0);
+      }
+      if (plan.how == BassStroke::kSlur) {
+        // (The finger coming down on the board, or drawing the string aside as it leaves.)
+        static const double kTap = knob("PJ_BASS_SLUR_TAP", 1);
+        const double v = velocity / 127.0, to = len > 0 ? len : b.openLength(s);
+        b.tap(s, kTap * (midi > from ? 0.6e-3 + 0.9e-3 * v : 0.8e-3 + 1.8e-3 * v) * (1 + 0.08 * urand()), std::clamp(std::fabs(to - was), 0.02, 0.06), midi > from ? 0.9 : 0.1);
+      }
+      ring_[s] = 0;
+      joins_[s] = plan.joins;
+      shiftIn_[s] = -1;
+      key_[s] = midi;
+      since_[s] = 0.1;
+      scoop_[s] = 0;
+      vibSoon_[s] = false;
+      lastVel_ = velocity;
+      lastMidi_ = -1;  // (no pair of it)
+      if (semis > 0) hand_ = semis;
+      if (plan.shift != 0) { shiftIn_[s] = plan.shiftIn; shiftSecs_[s] = plan.shiftSecs; shiftTo_[s] = semis + int(plan.shift); }
+      note_ = midi;
+      blowing_ = true;
+      return;
+    }
+  }
+  for (int k = 0; k < 4; ++k)  // (one that rang on for a stroke of its own string: the pluck stops it)
+    if (ring_[k] > 0 || joins_[k]) {
+      if (plan.string == k && ring_[k] > 0) { ring_[k] = 0; key_[k] = -1; }
+      else if (ring_[k] > 0) letRing(k);
+      joins_[k] = false;
+      shiftIn_[k] = scoopIn_[k] = tapIn_[k] = -1;
+    }
   // The left hand alone: a soft key under a held one, on that key's string.
   if (!dead && lastString_ >= 0 && key_[lastString_] >= 0 && velocity <= glideVel && velocity - lastVel_ <= -dvGlide &&
       midi >= open_[lastString_] && midi - open_[lastString_] <= 24 && midi <= top_ && !harm_[lastString_]) {
@@ -388,6 +461,25 @@ void BassPlayer::noteOn(int midi, int velocity) {
     key_[s] = midi;
     since_[s] = 0.1;  // (the vibrato goes on)
     note_ = midi;
+    return;
+  }
+  const BassOrn* orn = dead ? nullptr : ornNow(midi);
+  // A planned slur: the finger goes a step on the string that sounds, no pluck.
+  if (orn && orn->kind == BassOrn::kSlur && lastString_ >= 0 && lastMidi_ == orn->from && !harm_[lastString_] && sinceAny_ < 0.6 && midi >= open_[lastString_] &&
+      midi - open_[lastString_] <= 14 && midi <= top_ && (key_[lastString_] < 0 || key_[lastString_] == orn->from)) {
+    const int ls = lastString_;
+    moves_.clear();
+    b.setLength(ls, midi > open_[ls] ? stopLength(b, ls, midi - open_[ls]) : 0, orn->secs);
+    for (int k = 0; k < 4; ++k)  // (the hand lies on the strings that ring along at the old note)
+      if (k != ls && key_[k] < 0) b.damp(k, 30);
+    key_[ls] = midi;
+    since_[ls] = 0;
+    scoop_[ls] = 0;
+    vibSoon_[ls] = false;
+    lastMidi_ = midi;
+    if (midi > open_[ls]) hand_ = midi - open_[ls];
+    note_ = midi;
+    blowing_ = true;
     return;
   }
   // Above G4: harmonics. A natural one where an open string has it (its
@@ -441,6 +533,7 @@ void BassPlayer::noteOn(int midi, int velocity) {
     }
   } else {
     s = pickString(midi);
+    if (plan.string >= 0 && midi >= open_[plan.string] && (key_[plan.string] < 0 || key_[plan.string] == note_)) { s = plan.string; ways &= ~kWString; }
     if (ways & kWString) {  // the same pitch on a neighbouring string, if the hand reaches it
       int alt = -1;
       for (int k : {s - 1, s + 1})
@@ -458,6 +551,9 @@ void BassPlayer::noteOn(int midi, int velocity) {
     }
   }
   const int semis = stopNote - open_[s];
+  moves_.clear();
+  int graceFrom = 0;  // (a half step to start from)
+  if (orn && orn->kind == BassOrn::kGrace && harmonic == 0 && semis + orn->from >= 1) graceFrom = orn->from;
   // The pull: 2 mm (pp) to 9 mm (ff), with the dynamics knob; no two alike.
   const double v = velocity / 127.0;
   double depth = std::min(0.012, (0.002 + 0.007 * v * v) * (0.6 + 0.8 * dyn_) * (1 + 0.06 * urand()));
@@ -523,7 +619,19 @@ void BassPlayer::noteOn(int midi, int velocity) {
   } else {
     // (a maqam: the finger at its degree; src/maqam.h)
     const double deg = (keyCents(b.spec().open[s] + semis) - keyCents(b.spec().open[s])) / 100;
-    b.pluck(s, semis ? b.openLength(s) / std::exp2((semis + b.spec().openFlat[s] + deg) / 12.0) : 0, depth, where, angle, finger);
+    const bool under = !graceFrom && plan.how == BassStroke::kScoop && semis + int(plan.from) >= 1 && s == plan.string;
+    b.pluck(s, under ? pluckLength(s, semis + int(plan.from)) : semis ? b.openLength(s) / std::exp2((semis + graceFrom + b.spec().openFlat[s] + deg) / 12.0) : 0, depth, where, angle, finger);
+    if (under) {
+      scoopIn_[s] = 0.015;  // (from where the string leaves the finger)
+      scoopSecs_[s] = plan.secs;
+      scoopTo_[s] = semis;
+    }
+    if (graceFrom) moves_.push_back({orn->wait, s, semis, orn->secs});
+    else if (orn && orn->kind == BassOrn::kHiccup && semis > 0) {
+      moves_.push_back({orn->wait, s, semis + orn->from, orn->secs});
+      moves_.push_back({orn->wait + 0.055, s, semis, orn->secs});
+    } else if (orn && orn->kind == BassOrn::kFall && semis + orn->from >= 1 && orn->at > 0.1)
+      moves_.push_back({orn->at, s, semis + orn->from, orn->secs});
   }
   harm_[s] = harmonic != 0;
   sinceAny_ = 0;
@@ -550,7 +658,15 @@ void BassPlayer::noteOn(int midi, int velocity) {
   // gone in ~50 ms): the finger settles.
   scoop_[s] = semis > 0 && !harmonic && fast < 0.3 ? (5 + 15 * v) * (0.5 + 0.5 * std::fabs(urand())) : 0;
   if ((ways & kWSlide) && semis > 0) scoop_[s] = 50 + 50 * std::fabs(urand());  // (a quarter- to a semitone below)
+  if (orn) scoop_[s] = 0;  // (the ornament is the way in)
   vibSoon_[s] = (ways & kWVib) && semis > 0;
+  if (plan.how == BassStroke::kScoop) scoop_[s] = 0;
+  joins_[s] = !harmonic && plan.joins && s == plan.string;
+  if (joins_[s] && plan.shift != 0) {
+    shiftIn_[s] = plan.shiftIn;
+    shiftSecs_[s] = plan.shiftSecs;
+    shiftTo_[s] = semis + int(plan.shift);
+  }
   lastMidi_ = dead ? -1 : midi;  // (no pair made with a dead note)
   if (semis > 0) hand_ = semis;
   key_[s] = midi;
@@ -565,6 +681,7 @@ void BassPlayer::noteOff(int midi) {
   bool any = false;
   for (int s = 0; s < 4; ++s) {
     if (key_[s] == midi) {
+      if (joins_[s] && !hold_) { if (ring_[s] <= 0) ring_[s] = 0.35; any = true; continue; }  // (it sounds on into the next)
       key_[s] = -1;
       // The left hand stops the string. A short note is stopped firmly (a
       // clean, dry end); a note held long is let go slowly: the finger lifts
@@ -599,19 +716,30 @@ void BassPlayer::render(float* out, int n) {
     const double bdt = m / fs_;
     tick(bdt);
     sinceAny_ += bdt;
+    if (!moves_.empty()) {  // (the left hand's ornaments, in order)
+      for (Move& mv : moves_) mv.in -= bdt;
+      while (!moves_.empty() && moves_.front().in <= 0) {
+        const Move mv = moves_.front();
+        moves_.erase(moves_.begin());
+        if (mv.s >= 0 && mv.semis >= 0 && !harm_[mv.s] && key_[mv.s] >= 0) m_.bass().setLength(mv.s, mv.semis ? stopLength(m_.bass(), mv.s, mv.semis) : 0, mv.glide);
+      }
+    }
     // Vibrato: slow and wide, on stopped strings, coming in after 250 ms.
-    vibPhase_ += 2 * M_PI * 0.85 * vibRate_ * bdt;
-    if (vibPhase_ > 2 * M_PI) vibPhase_ -= 2 * M_PI;
+    vibW_.turn(bdt, 0.85 * vibRate_);  // (the left hand's wheel, vibwheel.h: the plain turn, read as a sine)
     for (int s = 0; s < 4; ++s) {
       since_[s] += bdt;
+      if (ring_[s] > 0 && (ring_[s] -= bdt) <= 0) letRing(s);
       if (key_[s] < 0) continue;
+      if (shiftIn_[s] >= 0 && (shiftIn_[s] -= bdt) < 0) m_.bass().setLength(s, pluckLength(s, shiftTo_[s]), shiftSecs_[s]);
+      if (tapIn_[s] >= 0 && (tapIn_[s] -= bdt) < 0) m_.bass().tap(s, tapDepth_[s], 0.1, 0.4, true);
+      if (scoopIn_[s] >= 0 && (scoopIn_[s] -= bdt) < 0) m_.bass().setLength(s, pluckLength(s, scoopTo_[s]), scoopSecs_[s]);
       const double in = std::clamp((since_[s] - 0.25) / 0.3, 0.0, 1.0);
       // The stopping finger: the joystick slides it (sideways: up to two
       // semitones either way; pushed forward: it rocks, a vibrato on top of
       // the knob's), and it settles into each note from a little below.
       // (the second of a pair blooming: its own narrow vibrato, from 80 ms, ~12 c)
       const double soon = vibSoon_[s] ? 12 / 230.0 * std::clamp((since_[s] - 0.08) / 0.15, 0.0, 1.0) : 0.0;
-      const double vib = 230 * (vibDepth_ * in + soon + 0.3 * std::max(0.0, breathCtl_)) * std::sin(vibPhase_);
+      const double vib = 230 * (vibDepth_ * in + soon + 0.3 * std::max(0.0, breathCtl_)) * vibW_.im();
       m_.bass().bend(s, key_[s] > open_[s] && !harm_[s] ? vib + 200 * roll_ - scoop_[s] * std::exp(-since_[s] / 0.05) : 0.0);
     }
     // The strings' height over the fingerboard, the air knob: at its rest and

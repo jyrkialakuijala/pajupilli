@@ -41,6 +41,7 @@
 #include <string>
 #include <vector>
 
+#include "freeplan.h"
 #include "riffplan.h"
 
 namespace pajupilli {
@@ -77,6 +78,17 @@ struct JazzStroke {
 struct JazzMove { double t; int key; double dt, len = 0; };       // an onset (as in the file) moved; its length at most len s (0: as written)
 struct JazzDrop { double t; int key; };                           // a note left out (the bass has it)
 struct JazzAdd { double t, off; int key, vel; };                  // a note put in
+// Whose reading it is: how much of each thing (x the knobs). The others' (lineManner(), research/jazz_guitar.md 13.12): the joins and the
+// pick's way alone, of real lines only (no note sounding on over the next two: an arpeggio is not a line); the time, the dynamics,
+// the notes stay the part's. lowest: no joins under it (a driven guitar's chugs).
+struct JazzManner {
+  double slur = 1, slide = 1, scoop = 1, half = 1, gliss = 1;
+  double ghost = 1, dyn = 1, breath = 1, vib = 1, curl = 1, chord = 1, fall = 1, lay = 1, time = 1, orn = 1, root = 1, flesh = 1, light = 1;
+  bool lines = false, heldPicked = false;  // (heldPicked: a held, leaned-on note is not joined to)
+  int lowest = 0;
+  FreePlan free;  // (the director's: where it is picked plainly, no joins, scoops or glided runs)
+};
+JazzManner lineManner(const char* instrument);  // (PJ_GUITAR_JOINS scales; slur 0 and slide 0: none)
 struct JazzPlan {
   bool on = false, grid = false;
   double light = 1, lightBy = 0;    // x every velocity, given back as gain (the median's fall)
@@ -89,6 +101,6 @@ struct JazzPlan {
 
 // notes by onset; band: the other channels' (by onset); tonic: the key (-1: not known).
 JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<RiffBand>& band, double quarter, double barBeats,
-                        int tonic, bool jazz, int frets, const JazzTime& clock = {});
+                        int tonic, bool jazz, int frets, const JazzTime& clock = {}, const JazzManner& manner = {});
 
 }  // namespace pajupilli

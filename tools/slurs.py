@@ -70,7 +70,18 @@ INSTRUMENTS = {
     # way into another register (going up the lips forward, the opening narrower, the aim deeper;
     # coming down the reverse); air, a pressure push or ease, only a helper (it costs a little).
     'baroque-flute': dict(lo=62, hi=93, kind='jet'),
-    'flute': dict(lo=60, hi=96, kind='jet', survey_only=True),  # (not practised: its register kick only)
+    'flute': dict(lo=60, hi=96, kind='jet'),
+    'piccolo': dict(lo=74, hi=107, kind='jet'),
+    'alto': dict(lo=55, hi=83, kind='jet'),
+    'bass': dict(lo=48, hi=74, kind='jet'),
+    'shakuhachi': dict(lo=62, hi=93, kind='jet'),
+    # The ducts (the player has the breath, the fingers and the tongue only: no lips, no aim).
+    'soprano-recorder': dict(lo=72, hi=98, kind='duct'),
+    'recorder': dict(lo=65, hi=91, kind='duct'),
+    'tenor-recorder': dict(lo=60, hi=86, kind='duct'),
+    'bass-recorder': dict(lo=53, hi=79, kind='duct'),
+    'whistle': dict(lo=74, hi=93, kind='duct'),
+    'ocarina': dict(lo=69, hi=89, kind='duct'),
     # The bowed strings (src/bassinst.cc: BowPlayer): the stopped range on the bow.
     # A slur: one stroke, the left hand alone or the bow crossing to the next string; the
     # gesture's numbers read for the bow (src/bassinst.cc: BowPlayer::slurWay).
@@ -300,7 +311,7 @@ def slur(inst, a, b, dyn, knobs=None, keep=None, tag='x', vel=64, hold=HOLD, pre
     if not r['ok'] and not r.get('skip') and not speaks(inst, b, dyn, vel, tag):
         r['skip'] = True  # the note is not there tongued either: not a matter for the slur
         r['why'] = 'the note does not speak tongued'
-    if r['ok'] and INSTRUMENTS.get(inst, {}).get('kind') == 'jet':
+    if r['ok'] and INSTRUMENTS.get(inst, {}).get('kind') in ('jet', 'duct'):
         lt = tongued_level(inst, b, dyn, vel, tag)
         if lt is not None:
             r['lstep'] = float(r['Lb'] - lt)
@@ -516,9 +527,9 @@ PLAIN = dict(fingers=1, lead=0, air=0, airT=0.03, lip=0, lipT=0.03, dip=0, dipT=
 # has its own ways: src/player.cc).
 SET_PARAMS = {'lip': {'aperture', 'firm', 'focus', 'vowel', 'vowelAt', 'setT'},
               'reed': {'firm', 'focus', 'vowel', 'vowelAt', 'setT'},
-              'jet': set(), 'bow': {'firm', 'setT'}}
+              'jet': set(), 'duct': set(), 'bow': {'firm', 'setT'}}
 # (the numbers a kind has no use for)
-UNUSED = {'bow': {'lead', 'tongue', 'floor'}}
+UNUSED = {'bow': {'lead', 'tongue', 'floor'}, 'duct': {'lip', 'lipT', 'dip', 'dipT'}}
 SET_ALL = {'aperture', 'firm', 'focus', 'vowel', 'vowelAt', 'setT'}
 
 
@@ -555,6 +566,9 @@ START = {
     'oboe': {1: dict(PLAIN), -1: dict(PLAIN)},
     'baroque-flute': {1: dict(PLAIN), -1: dict(PLAIN)},
 }
+for _i, _d in INSTRUMENTS.items():
+    if _d['kind'] in ('jet', 'duct'):
+        START.setdefault(_i, {1: dict(PLAIN), -1: dict(PLAIN)})
 FAIL = 600.0  # a failed slur's cost in a mean (ms)
 ASTILL = 400.0  # a practised start costing this much in its mean is left out of the table
 
@@ -649,6 +663,9 @@ def seeds(inst, g):
     out = []
     if kind == 'jet':
         return out
+    if kind == 'duct':  # the breath down or up at the change, the fingers later or quicker, a touch of the tongue
+        return [dict(g, **d) for d in (dict(air=-0.4, airT=0.02), dict(air=0.4, airT=0.02), dict(air=0.2, airT=0.06), dict(lead=0.015, air=-0.3),
+                                       dict(fingers=2.0), dict(fingers=0.6), dict(tongue=0.004, floor=0.0), dict(tongue=0.004, floor=0.1, air=-0.3))]
     if kind == 'bow':  # more or less pressure, a push of the bow, a quicker hand, a slower crossing
         return [dict(g, **d) for d in (dict(lip=0.3), dict(lip=-0.2), dict(air=0.35), dict(air=-0.3), dict(fingers=1.8),
                                        dict(firm=0.5, setT=0.12), dict(firm=-0.5, setT=0.03), dict(lip=0.3, air=0.35, dip=-0.12))]
@@ -970,7 +987,7 @@ def ashow(g):
 def attacks(inst, jobs, quick):
     """Every note's tongued start, by dynamics: up the instrument, each note starting from the
     best of the plain way, the note below's way, and other techniques."""
-    if INSTRUMENTS[inst]['kind'] in ('jet', 'bow'):
+    if INSTRUMENTS[inst]['kind'] in ('jet', 'duct', 'bow'):
         print('%s: its starts are its player\'s own (not practised here)' % inst)
         return
     warm(inst)
@@ -1012,7 +1029,7 @@ def attacks(inst, jobs, quick):
 
 def verify_attacks(inst, jobs, quick):
     """With the table built in, and without it: every note's start on all its occasions."""
-    if INSTRUMENTS[inst]['kind'] in ('jet', 'bow'):
+    if INSTRUMENTS[inst]['kind'] in ('jet', 'duct', 'bow'):
         return
     warm(inst)
     info = INSTRUMENTS[inst]
@@ -1157,7 +1174,7 @@ def tone_pairs(inst, step):
 def tongued(inst, jobs, quick):
     """Every interval tongued (no slur): the general way per interval, direction and dynamics,
     then every pair with it; the ones far worse than their interval's others practise alone."""
-    if INSTRUMENTS[inst]['kind'] in ('jet', 'bow'):
+    if INSTRUMENTS[inst]['kind'] in ('jet', 'duct', 'bow'):
         print('%s: its tongued notes are its player\'s own (not practised here)' % inst)
         return
     warm(inst)
@@ -1220,7 +1237,7 @@ def tongued(inst, jobs, quick):
 
 def verify_tongued(inst, jobs, quick):
     """Every tongued interval on all its occasions, without the table and with it."""
-    if INSTRUMENTS[inst]['kind'] in ('jet', 'bow'):
+    if INSTRUMENTS[inst]['kind'] in ('jet', 'duct', 'bow'):
         return
     warm(inst)
     pairs = tone_pairs(inst, 3 if quick else 2)
@@ -1462,7 +1479,7 @@ class TrillSearcher(Searcher):
 
 def trillways(inst, jobs, quick):
     """The trills' own gestures, and how fast each kind of trill can go with them."""
-    if INSTRUMENTS[inst]['kind'] in ('jet', 'bow'):
+    if INSTRUMENTS[inst]['kind'] in ('jet', 'duct', 'bow'):
         print('%s: its trills are its player\'s own (not practised here)' % inst)
         return
     warm(inst)

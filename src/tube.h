@@ -265,6 +265,9 @@ class Tube {
   const float* room_ = nullptr;
   int roomN_ = 0, roomPos_ = 0;
   float pRoom_ = 0;
+  // (A bottle: the room's pressure low-passed under its glass's modes, two sections, gain roomLpG_ 0: off. The glass is heard
+  // far louder than it is, src/flute.cc, so a room that returned it to the air would make it howl.)
+  double roomLpG_ = 0, roomLpA1_ = 0, roomLpA2_ = 0, roomLpZ_[2][2] = {};
   int resets_ = 0;
   int kRadOnly_;
   double kOut_;

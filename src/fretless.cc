@@ -172,7 +172,7 @@ double FretlessBassPlayer::gauss() {
 }
 
 void FretlessBassPlayer::noteOn(int midi, int velocity) {
-  pend_.push_back({std::clamp(midi, 0, 127), std::clamp(velocity, 1, 127), t_, true});
+  pend_.push_back({std::clamp(midi, 0, 127), std::clamp(velocity, 1, 127), t_, true, takeStroke()});
   note_ = midi;
   blowing_ = true;
 }
@@ -258,15 +258,18 @@ void FretlessBassPlayer::start(size_t k) {
   if (hs < 0 && last_ >= 0) {
     Line& o = line_[last_];
     const int d = midi - o.key, nf = midi - kOpen[last_];
+    const bool planned = (p.plan.how == BassStroke::kSlide || p.plan.how == BassStroke::kSlur) && o.joins && p.plan.string == last_;
     if (o.held && !o.harmonic && o.fret > 0 && d != 0 && std::abs(d) <= 4 && nf >= 1 && nf <= g.frets() && slides_ > 0 &&
-        !jazzBandFile() && overlapped(k, o.midi)) {
-      const double prob = slides_ >= 2 ? 1.0 : slides_ * (std::abs(d) <= 2 ? 0.6 : 0.3);
+        (planned || (!jazzBandFile() && overlapped(k, o.midi)))) {
+      const double prob = slides_ >= 2 || planned ? 1.0 : slides_ * (std::abs(d) <= 2 ? 0.6 : 0.3);
       if (ur() < prob) {
         const int s = last_;
         Line& l = line_[s];
         l.slFrom = l.pos;
         l.slT = 0;
-        l.slDur = std::min(0.3, 0.06 + 0.035 * std::abs(d));
+        l.slDur = planned ? std::max(0.015, p.plan.secs) : std::min(0.3, 0.06 + 0.035 * std::abs(d));
+        l.joins = p.plan.joins;
+        l.ring = 0;
         l.slide = true;
         l.midi = p.midi;
         l.key = midi;
@@ -283,7 +286,7 @@ void FretlessBassPlayer::start(size_t k) {
         l.zeta = 0.6;
         l.wn = 28;
         // (A slow, hard note: the plucking finger adds a light stroke as the slide begins.)
-        if (sinceNote_ > 0.3 && p.vel > 90) g.pluckPad(s, (0.3e-3 + 1.2e-3 * v) * 0.6, 0.09, 0.55, 0.010, 0.003, 0.0012);
+        if (!planned && sinceNote_ > 0.3 && p.vel > 90) g.pluckPad(s, (0.3e-3 + 1.2e-3 * v) * 0.6, 0.09, 0.55, 0.010, 0.003, 0.0012);
         ++slid_;
         sinceNote_ = 0;
         hand_ = std::clamp(hand_ + 0.5 * (nf - 1 - hand_), 1.0, 14.0);
@@ -310,6 +313,8 @@ void FretlessBassPlayer::start(size_t k) {
       if (string_ > 0 && s != string_ - 1) c += 100;  // (PJ_FRETLESS_STRING: tests)
       if (c < cost) { cost = c; best = s; }
     }
+    if (p.plan.string >= 0 && midi >= kOpen[p.plan.string] && midi - kOpen[p.plan.string] <= g.frets() &&
+        !(line_[p.plan.string].held && line_[p.plan.string].age < 0.03)) best = p.plan.string;
     if (best < 0) return;
     fret = midi - kOpen[best];
   }
@@ -324,10 +329,11 @@ void FretlessBassPlayer::start(size_t k) {
   l.midi = p.midi;
   l.key = hs >= 0 ? p.midi : midi;
   l.held = true;
+  l.joins = hn == 0 && p.plan.joins && s == p.plan.string;
   l.harmonic = hn;
   l.fret = hs >= 0 ? 0 : fret;
   l.vibDelay = 0.2 + 0.15 * ur();
-  l.vibPhase = 2 * M_PI * ur();
+  l.vib.setAngle(ur());
   l.vibRate = vibRate_ * (0.95 + 0.1 * ur());
   double e0 = 0, w = 0;
   bool scooped = false;
@@ -393,6 +399,7 @@ void FretlessBassPlayer::start(size_t k) {
 void FretlessBassPlayer::release(int midi) {
   for (int s = 0; s < kStrings; ++s)
     if (line_[s].midi == midi && line_[s].held) {
+      if (line_[s].joins && !hold_) { if (line_[s].ring <= 0) line_[s].ring = 0.35; continue; }  // (it sounds on into the next)
       line_[s].held = false;
       // (The fretting hand eases off and the plucking hand lies on the string: stopped.)
       if (!hold_) m_.bass().damp(s, 40);
@@ -404,6 +411,10 @@ void FretlessBassPlayer::release(int midi) {
 void FretlessBassPlayer::steer(int s, double dt) {
   Line& l = line_[s];
   if (l.midi < 0) return;
+  if (l.ring > 0 && (l.ring -= dt) <= 0) {  // (the join did not come)
+    l.held = l.joins = false;
+    if (!hold_) m_.bass().damp(s, 40);
+  }
   l.age += dt;
   if (l.fret <= 0 || l.harmonic) return;  // (the nut, or a harmonic: nothing to steer)
   // The band, heard again when it changes and every 50 ms.
@@ -457,9 +468,8 @@ void FretlessBassPlayer::steer(int s, double dt) {
   }
   const double tv = l.age - l.vibDelay;
   const double env = l.held && tv > 0 ? (tv < 0.2 ? 0.5 - 0.5 * std::cos(M_PI * tv / 0.2) : 1.0) : 0.0;
-  l.vibPhase += 2 * M_PI * rate * dt;
-  if (l.vibPhase > 2 * M_PI) l.vibPhase -= 2 * M_PI;
-  const double vib = (depth * env + 25 * std::clamp(flutter_, 0.0, 1.0) * (l.held ? 1.0 : 0.0)) * std::sin(l.vibPhase);
+  l.vib.turn(dt, rate);  // (the finger's wheel, vibwheel.h: the plain turn, read as a sine)
+  const double vib = (depth * env + 25 * std::clamp(flutter_, 0.0, 1.0) * (l.held ? 1.0 : 0.0)) * l.vib.im();
   const double pos = std::max(0.3, (l.slide ? l.pos : l.fret + cents / 100) + (vib + 200 * roll_) / 100);
   if (!l.slide) l.pos = l.fret + cents / 100;
   m_.bass().stop(s, pos);

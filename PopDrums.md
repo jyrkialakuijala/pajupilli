@@ -52,6 +52,7 @@ replaced; what it changes here is in its section 7 and 8).
     recordings agree (section 6b): their drums' tails are down 10 dB within 0.1 s.
     The owner, on hearing of it: "let's continue pop with the studio room, probably we want to
     adjust it later a bit but it is ok for now".
+    Since 2026-12-01 rock and electronic music too, and a ballad in a larger room (`research/band_room.md`).
 
 ## 1. Short answer
 

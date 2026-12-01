@@ -1,4 +1,5 @@
 #include "ebass.h"
+#include "songclock.h"
 #include "heard.h"
 #include "director.h"
 
@@ -190,7 +191,7 @@ void BassLinePlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
-  asked_.push_back({midi, velocity});
+  asked_.push_back({midi, velocity, takeStroke()});
 }
 
 void BassLinePlayer::noteOff(int midi) {
@@ -198,10 +199,23 @@ void BassLinePlayer::noteOff(int midi) {
     if (asked_[i].midi == midi) { asked_.erase(asked_.begin() + i); return; }
   for (int s = 0; s < kStrings; ++s)
     if (noteOn_[s] == midi && held_[s]) {
+      if (joins_[s] && !hold_) { if (ring_[s] <= 0) ring_[s] = 0.35; continue; }  // (it sounds on into the next)
       held_[s] = false;
       // (The fretting hand lifts and the plucking hand lies on the string: stopped.)
       if (!hold_) m_.bass().damp(s, offDamp_);
     }
+}
+
+const BassOrn* BassLinePlayer::ornNow(int key) {
+  const SongClock& clk = SongClock::get();
+  if (orns_.empty() || !clk.playing) return nullptr;
+  const double now = clk.now;
+  if (ornAt_ >= orns_.size() || orns_[ornAt_].t > now + 0.05) ornAt_ = 0;
+  while (ornAt_ < orns_.size() && orns_[ornAt_].t < now - 0.05) ++ornAt_;
+  const BassOrn* best = nullptr;
+  for (std::size_t i = ornAt_; i < orns_.size() && orns_[i].t <= now + 0.05; ++i)
+    if (orns_[i].key == key && (!best || std::fabs(orns_[i].t - now) < std::fabs(best->t - now))) best = &orns_[i];
+  return best;
 }
 
 void BassLinePlayer::play() {
@@ -229,6 +243,13 @@ void BassLinePlayer::play() {
       c += this->cost(s, fret, a);
       if (c < cost) { cost = c; best = s; }
     }
+    // The plan's string (src/bassplan.h); the left hand alone where that still sounds the note before.
+    const BassStroke& p = a.plan;
+    bool join = false;
+    if (p.string >= 0 && !ownSlurs() && asked_.size() == 1 && midi == a.midi && midi >= kOpen[p.string] && midi - kOpen[p.string] <= g.frets()) {
+      best = p.string;
+      join = (p.how == BassStroke::kSlur || p.how == BassStroke::kSlide) && last_ == best && held_[best] && joins_[best] && midi - kOpen[best] != lastFret_;
+    }
     if (best < 0) continue;
     const int fret = midi - kOpen[best];
     taken[best] = true;
@@ -239,7 +260,42 @@ void BassLinePlayer::play() {
       g.damp(last_, 40);
       held_[last_] = false;
     }
-    strike(best, fret, a);
+    for (int s = 0; s < kStrings; ++s) {
+      if (ring_[s] > 0 && s != best) { g.damp(s, 40); held_[s] = false; }
+      ring_[s] = 0;
+    }
+    glide_[best].on = false;
+    // (a planned ornament, a line's note only)
+    const BassOrn* orn = asked_.size() == 1 ? ornNow(a.midi) : nullptr;
+    moves_.clear();
+    if (orn && orn->kind == BassOrn::kSlur && last_ == best && lastFret_ >= 0 && std::abs(fret - lastFret_) <= 2 && sinceNote_ < 0.6) {
+      // The left hand alone: the fret changed under the ringing string, a light tug of the finger.
+      g.fret(best, fret);
+      g.pluckPad(best, (0.4e-3 + 4.6e-3 * fastPow(std::clamp(a.velocity, 1, 127) / 127.0, 1.4)) * (fret > lastFret_ ? 0.6 : 0.65), 0.2, 0.4, 0.008, 0.003, 0.0012);
+      noteOn_[best] = a.midi;
+      held_[best] = true;
+      last_ = best;
+      lastFret_ = fret;
+      continue;
+    }
+    if (orn && orn->kind == BassOrn::kGrace && fret + orn->from >= 0 && fret > 0) {
+      strike(best, fret + orn->from, a);
+      moves_.push_back({orn->wait, best, fret});
+    } else if (join && p.how == BassStroke::kSlide && lastFret_ > 0 && fret > 0) {
+      glide_[best] = {true, false, double(lastFret_), double(fret), std::max(0.01, p.secs), 0, -1e9, 0};
+    } else if (join) {
+      slur(best, lastFret_, fret, std::clamp(a.velocity, 1, 127) / 127.0);
+    } else if (p.how == BassStroke::kScoop && (best == p.string || ownSlurs()) && fret + p.from >= 1) {
+      strike(best, int(fret + p.from), a);
+      glide_[best] = {true, p.hammer, fret + p.from, double(fret), std::max(0.01, p.secs), p.hammer ? -p.secs : -0.004, -1e9, std::clamp(a.velocity, 1, 127) / 127.0};
+    } else {
+      strike(best, fret, a);
+      if (orn && orn->kind == BassOrn::kHiccup && fret > 0) {
+        moves_.push_back({orn->wait, best, fret + orn->from});
+        moves_.push_back({orn->wait + 0.055, best, fret});
+      }
+    }
+    for (int s = 0; s < kStrings; ++s) joins_[s] = s == best && p.joins && (best == p.string || ownSlurs());
     noteOn_[best] = a.midi;
     held_[best] = true;
     last_ = best;
@@ -251,6 +307,17 @@ void BassLinePlayer::play() {
   sinceNote_ = 0;
 }
 
+void BassLinePlayer::slur(int s, int from, int fret, double v) {
+  Guitar& g = m_.bass();
+  static const double kHammer = knob("PJ_EBASS_HAMMER", 1), kPull = knob("PJ_EBASS_PULL", 1);
+  const double L = g.spec().scale, x = std::fabs(L * (std::exp2(-from / 12.0) - std::exp2(-fret / 12.0))), d = 0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0);
+  g.fret(s, fret);
+  if (fret > from)  // (the fingertip coming down behind its fret: a light, quick push towards the board)
+    g.pick(s, kHammer * (0.12e-3 + 0.5e-3 * v) * d, std::clamp(x, 0.02, 0.05), 1.2, 0.004, 0.010, 0.0012, 25);
+  else  // (the finger leaving its fret draws the string aside)
+    g.pick(s, kPull * (0.15e-3 + 0.65e-3 * v) * d, std::clamp(x, 0.02, 0.05), 0.2, 0.006, 0.008, 0.0009, 25);
+}
+
 void BassLinePlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   Guitar& g = m_.bass();
@@ -259,6 +326,34 @@ void BassLinePlayer::render(float* out, int n) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
     sinceNote_ += m / fs_;
+    if (!moves_.empty()) {
+      for (Move& mv : moves_) mv.in -= m / fs_;
+      while (!moves_.empty() && moves_.front().in <= 0) {
+        const Move mv = moves_.front();
+        moves_.erase(moves_.begin());
+        if (mv.s >= 0 && held_[mv.s]) g.fret(mv.s, mv.fret);
+      }
+    }
+    for (int s = 0; s < kStrings; ++s) {
+      if (ring_[s] > 0 && (ring_[s] -= m / fs_) <= 0) {  // (the join did not come)
+        held_[s] = joins_[s] = false;
+        if (!hold_) g.damp(s, offDamp_);
+      }
+      Glide& q = glide_[s];
+      if (!q.on || (q.t += m / fs_) <= 0) continue;
+      if (q.hammer) {
+        slur(s, int(q.from), int(q.to), 0.6 * q.v);
+        q.on = false;
+        continue;
+      }
+      // (The finger over the frets, resting a little on each.)
+      const double x = std::min(1.0, q.t / q.secs), at = q.from + (q.to - q.from) * x * x * (3 - 2 * x), f = std::floor(at);
+      const double step = std::clamp((at - f - 0.25) / 0.5, 0.0, 1.0);
+      if (q.last > -1e8 && std::lround(at) != std::lround(q.last)) g.crown(s, 0.03, 0.008);
+      q.last = at;
+      g.stop(s, x >= 1 ? q.to : f + step * step * (3 - 2 * step));
+      if (x >= 1) q.on = false;
+    }
     // Pitch bend: the last note's string pushed (up to two semitones; a fretted note only).
     if (last_ >= 0 && lastFret_ > 0) g.bend(last_, 200 * roll_);
     m_.process(out + i, m);
@@ -370,6 +465,7 @@ double SlapBassPlayer::ur2() {
 void SlapBassPlayer::noteOn(int midi, int velocity) {
   midi = std::clamp(midi, 0, 127);
   Pend p{midi, std::clamp(velocity, 1, 127), now_, true};
+  p.plan = takeStroke();
   // (Legato: the key before it still down, or let go only just now.)
   p.prevHeld = lastArr_ >= 0 && (keyDown_[lastArr_] || now_ - offAt_[lastArr_] < 0.03);
   lastArr_ = midi;
@@ -435,7 +531,10 @@ void SlapBassPlayer::decide(size_t k) {
     rise_[p.midi] = pop && p.midi >= 38 ? 0.010 : 0;
     return;
   }
-  if (!force_ && p.prevHeld && !chordAny && gap < 0.2 && std::abs(d) >= 1 && std::abs(d) <= 3 && v <= lastVel_ + 10) {
+  if (!force_ && (p.plan.how == BassStroke::kSlur || p.plan.how == BassStroke::kSlide) && !chordAny) {
+    p.tech = d > 0 ? kHammer : kPull;  // (the plan's; where the string is not there any more: struck)
+    p.pre = 0;
+  } else if (!force_ && p.prevHeld && !chordAny && gap < 0.2 && std::abs(d) >= 1 && std::abs(d) <= 3 && v <= lastVel_ + 10) {
     p.tech = d > 0 ? kHammer : kPull;
     p.pre = 0;
   } else if (pop) {
@@ -479,6 +578,7 @@ void SlapBassPlayer::render(float* out, int n) {
         for (size_t j = 0; j < g; ++j) {
           tech_[pend_[j].midi] = pend_[j].tech;
           delay_[pend_[j].midi] = wait_ > 0 ? pre - pend_[j].pre : 0.0;
+          strokeNext(pend_[j].plan);
           BassLinePlayer::noteOn(pend_[j].midi, pend_[j].vel);
         }
         pend_.erase(pend_.begin(), pend_.begin() + g);

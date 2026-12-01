@@ -97,11 +97,15 @@ class Brush {
   // How much of a lying, drawn brush's press reaches the head (1: all of it): a sweep's wires ride the film's grain
   // and hiss themselves; less of that pressed into the head is less of the drum under the sweep. A stroke: all of it.
   void setRestHead(double x) { restHead_ = float(x); }
+  // While it lies and is drawn: the grain bites this much more (1: as ever). A slow brush's wires settle into the coating and drag harder on it
+  // (dry friction falls with the speed), which leaning on it does not give: the weight also holds the head down.
+  void setGrip(double x) { grip_ = float(x); }
   // A lying, drawn brush's wires on the film: the film's give under an end stiffer by `stiff` and the
   // coating's grain finer by `grain` (a share of BrushSpec's), so the swirl hisses higher; a stroke
   // keeps BrushSpec's (1, 1: alike).
   void setRestGrain(double stiff, double grain) { restStiff_ = stiff; restGrain_ = grain; }
   float restHead_ = 1;
+  float grip_ = 1;
   double restStiff_ = 1, restGrain_ = 1;
   bool up() const { return mode_ == kUp; }
   bool touching() const { return touching_ > 0; }

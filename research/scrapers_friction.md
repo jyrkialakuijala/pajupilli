@@ -218,17 +218,45 @@ Not done:
 - the samba apito's three tones;
 - fitting to recordings. None of these instruments is in the separated stems.
 
-## 6. Charrasca (built 2026-11-30, not yet heard by the owner)
+## 6. Charrasca (built 2026-11-30, fitted to the owner's recordings)
+
+The overview, the rule and what was heard: `Charrasca.md`.
 
 - **Why:** the owner: a file may type a metal scraper on the triangle. First both in parallel; then "the triangle could be
   removed when charrasca is playing". General MIDI's own
   scraper is the gourd (73, 74).
-- **What:** `-inst charrasca` (73 short, 74 long): a steel tube, notches 2.6 mm apart and 0.45 mm deep, a fork of three
-  wires, each climbing and dropping by itself; the tube's air and eight shell modes, 1.3 to 10.7 kHz, driven by the
-  force's change [design; no measured charrasca found; "porro" is the Colombian rhythm].
-- **[M]** one stroke, velocity 100: centroid 3.8 to 3.9 kHz (the guiro 0.4).
+- **What:** `-inst charrasca` (73 down, 74 up, 75 down winding down, 76 the long stroke, two strokes' time): a steel
+  tube, notches 1.5 mm apart and 0.3 mm deep, a fork of three wires, each climbing and dropping by itself [design];
+  52 modes of the sheet, 0.7 to 17 kHz, driven by the force's change, their pitches, decays (T60 0.25 to 0.4 s, up to
+  0.9 at the bottom) and gains from the owner's recordings (`src/charrasca_modes.inc`).
+- **[M]** the owner's two recordings (one instrument, same modes; the voice after them left out). The second, 50 strokes
+  176 ms apart: long stroke, 210 ms on the notches, then four short: energies +6.7, +0.6, -1.3, +0.2, +0.8 dB, 90 % of it
+  in 204, 64, 45, 60, 81 ms; a short stroke begins with a blow, 3 to 4 dB over its next 10 ms, then falls 2 dB in 10 ms.
+  The first: nine strokes, gaps 188 (after the up), 163, 180 ms. The model: long +6.7 dB over the up (recorded 6.1), the
+  short ones' order within 0.5 dB, 90 % in 211, 67, 56, 60 ms; bands within 1 dB but 2 to 2.8 kHz (-2.7), over 14 kHz (-1.3).
+- **The cycle** (the owner): up, longer; down; down winding down, still short; and again.
 - **When** (src/midifile.cc, `PJ_CHARRASCA` 1; 2 both in parallel, 0 off): a Latin piece (a word in its name, or all six of bongo/conga,
   timbale, clave, guiro, cowbell, maracas/cabasa with 16 notes or more) whose triangle has 32 strokes or more and keeps
-  two or more in 70 % of its bars. Each triangle stroke becomes a scrape (81 long, 80 short); in a bar of the file's own
+  two or more in 70 % of its bars. Each triangle stroke becomes a scrape of the
+  cycle (dynamic programming: an open stroke most likely the up, a muted one the winding down; The Peanut Vendor's own
+  triangle runs Omm, OOm); a wait of two strokes is the long one; in a bar of the file's own
   guiro the triangle stays. Of 5992 files six kinds and a patterned triangle: The Peanut Vendor, a drum demo, two Black MIDIs.
-- **Level:** about 6 dB under the guiro of the same piece.
+- **The ring's pitch** [M], the second recording, A-weighted: in a stroke's first 60 ms no mode over 7 % of the energy; at 60
+  to 160 ms 3094 and 3124 Hz (G7, 16 cents flat in the middle) 47 %, 58 % of what is under 5 kHz on G; in the ends' tails
+  (150 to 400 ms) also 4490 Hz (C#, 637 cents over the middle of the two: a wide tritone) 21 %, 874 and 1789 Hz (A, a whole tone over) 23 %. On the
+  fourth these are 4, 7, 5 (V7's, in the key); on the minor seventh b7, 3, 1 (I7's); on the fifth 5, b2, 6.
+- **Tuning** (`PJ_CHARRASCA_TUNE` 1; 0 as recorded; `PJ_CHARRASCA_DEGREE` by hand): all modes together, once a piece, to the
+  key the notes fit (not the signature; correlation 0.75 or more, 0.08 before the next key). The least change
+  of size, with each degree's place in semitones: in major the sixth 0, the major and the minor seventh 0.5, the fourth 1,
+  the tritone (17/12, 603 cents) 1.5, the ninth 2, at most 3.5; in minor 7/5 (582.5 cents; the owner: "minor 7/5 is
+  great!", "more locked in with minor, more planned and clean, leaves more room for other nuances, tritonus is more
+  anticipation of something happening") 0, 9/5 0.75, the sixth and 11/5 ("we can use 11/5, too in minor"; heard in F minor: "ok") 1.5, at most 5.1. (The ring's two modes are 17 cents apart:
+  17/12 is hardly the tempered tritone, 7/5 a full doublet lower.) The owner (2026-12-01),
+  in C major: the sixth best, then the major seventh, the fourth, the ninth, the minor seventh, "but all were good"; the
+  tritone "a bit of funky sound of anticipation", among the good ones (its place in the middle is ours; the fifth and the
+  root not ranked); so not the order of how many tones are in the key. The Peanut Vendor: signed F, its
+  notes C (0.94); +2.16 semitones, the ring on A.
+- **Ratios over 5** (the owner, 2026-12-01): 7/5 or 9/5 "will make the major harmony sadder in an interesting way, 11/5 and
+  above not" (11/5, 13/5, 17/5 heard and left out); with 6/5, 8/5 heard too: "7/5 and 9/5 are the
+  most interesting from these, also the minor 7th earlier was good and the 6th". Neither is the rule in major (by `PJ_CHARRASCA_DEGREE` 5.825, 10.176).
+- **Level:** about 7 to 8 dB under the guiro of the same piece (estimated from the drums with and without it).

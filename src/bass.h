@@ -141,6 +141,10 @@ class Bass {
   // The left hand moves on a sounding string: a new length over `glide` s
   // (a slide; short: a hammer-on or pull-off), without a pluck.
   void setLength(int s, double stoppedLength, double glide);
+  // The left hand's own little blow or pluck as it comes down on the string or leaves it (a hammer-on, a pull-off): pulled
+  // `depth` (m) aside `from` (m) from the stopped end, and let go; what the string sounds goes on.
+  // soft: a fingertip stopping at a slide's end, flesh alone.
+  void tap(int s, double depth, double from, double angle, bool soft = false);
   // A harmonic (flageolet): a finger lies lightly on the string at 1/n of its
   // sounding length for a moment after the pluck: every overtone that moves
   // there dies under it, and the n-th and its multiples ring on. Call after
