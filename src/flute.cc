@@ -6,6 +6,7 @@
 
 #include "knob.h"
 #include "rng.h"
+#include "songclock.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -100,11 +101,13 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
   // PJ_PAN_AERO 1 on; PJ_PAN_AIM the share of the player's own aim kept on top (0.25).
   kPanAero_ = knob("PJ_PAN_AERO", 1);
   kPanAim_ = knob("PJ_PAN_AIM", 0.25);
-  kGlass_ = knob("PJ_GLASS", 1);
+  kGlass_ = glassSilent ? 0 : knob("PJ_GLASS", 1);
   kGlassHeard_ = std::pow(10, knob("PJ_GLASS_DB", 38) / 20);
   kGlassH_ = knob("PJ_GLASS_H", 1);
   kGlassQ_ = knob("PJ_GLASS_Q", 1);
   kGlassHand_ = knob("PJ_GLASS_HAND", 1);
+  kGlassTune_ = knob("PJ_GLASS_TUNE", 0);
+  kGlassKey_ = knob("PJ_GLASS_KEY", 1);
   if (inst.design) {
     buildDesign();
   } else {
@@ -208,12 +211,50 @@ void Flute::buildPipe(int k) {
   if (p.neck > 0 && kGlass_ > 0) buildGlass(p, p.midi);
 }
 
+thread_local bool Flute::glassSilent = false;
+
 void Flute::buildGlass(const PipeDef& p, int midi) {
   // Lead crystal: E 60 GPa, rho 3100 kg/m^3, nu 0.24. Thin: the wall 1 mm on a 70 mm bottle,
   // ~ the root of the size (1.7 mm on a jug, 0.6 mm on a vial), the base twice the wall.
   const double E = 60e9, rho = 3100, nu = 0.24, cp = std::sqrt(E / (12 * rho * (1 - nu * nu)));
   const double R = 0.5e-3 * p.d, L = 1e-3 * (p.len - 0.5 * p.neck);
-  const double h = kGlassH_ * 1e-3 * std::clamp(std::sqrt(p.d / 70), 0.6, 2.2), hb = 2 * h;
+  double h = kGlassH_ * 1e-3 * std::clamp(std::sqrt(p.d / 70), 0.6, 2.2);
+  // The lowest tone (the base's, or the wall's) by the glass's thickness, base and wall alike.
+  const auto lowest = [&](double h1) {
+    double f = 10.22 / (2 * M_PI * R * R) * 2 * h1 * cp;
+    const double k0 = E / (rho * R * R * (1 - nu * nu)), t = h1 * h1 / (12 * R * R);
+    for (int n = 2; n <= 7; ++n) {
+      const double l = M_PI * R / L, q = (l * l + n * n) * (l * l + n * n);
+      f = std::min(f, std::sqrt(k0 * ((1 - nu * nu) * l * l * l * l / q + t * q)) / (2 * M_PI));
+    }
+    return f;
+  };
+  // Each bottle an ordinary one, its glass blown a little thicker or thinner (at most 11 %: the factors lie 94 to 347 cents apart) so that its lowest tone falls on the
+  // piece's: its tonic x 2^N x 1.4, 1.6, 1.8, 2.2 or 2.4 in a minor key, x 9/8, 11/8, 13/8, 15/8, 17/8 or 19/8 in a major one, the
+  // one nearest the tone it has (the owner's choices). The bottles of a piece ring in its key, a set of their own. PJ_GLASS_KEY 0: as they come; PJ_GLASS_TUNE: kGlassTune_ times each bottle's note.
+  double target = 0;
+  if (kGlassTune_ > 0) {
+    target = kGlassTune_ * noteFrequency(midi);
+  } else if (kGlassKey_ > 0 && SongClock::get().tonic >= 0) {
+    const double f0 = lowest(h), t0 = noteFrequency(60 + SongClock::get().tonic);
+    double best = 1e9;
+    static const double kMinor[] = {1.4, 1.6, 1.8, 2.2, 2.4}, kMajor[] = {9 / 8.0, 11 / 8.0, 13 / 8.0, 15 / 8.0, 17 / 8.0, 19 / 8.0};
+    const bool minor = SongClock::get().minor;
+    for (int n = -8; n <= 8; ++n)
+      for (int i = 0; i < (minor ? 5 : 6); ++i) {
+        const double f = t0 * std::ldexp(minor ? kMinor[i] : kMajor[i], n);
+        if (std::fabs(std::log(f / f0)) < best) best = std::fabs(std::log(f / f0)), target = f;
+      }
+  }
+  if (target > 0) {
+    double lo = 0.25 * h, hi = 4 * h;
+    for (int i = 0; i < 40; ++i) {
+      const double mid = std::sqrt(lo * hi);
+      (lowest(mid) < target ? lo : hi) = mid;
+    }
+    h = std::sqrt(lo * hi);
+  }
+  const double hb = 2 * h;
   struct M { double f, beta, area, mass, hand; };
   M ms[32];
   int nm = 0;

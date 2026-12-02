@@ -113,8 +113,14 @@ class Flute : public Tube {
   // beating), radiating as a flow beside the neck's. Bank 0 the bottle at the lips, bank 1 the
   // last one, still ringing. PJ_GLASS scales the coupling (0: no wall), PJ_GLASS_H the wall's
   // thickness, PJ_GLASS_Q the damping, PJ_GLASS_DB how much louder than a real one it is heard,
-  // PJ_GLASS_HAND the hand that holds it (0: none).
+  // PJ_GLASS_HAND the hand that holds it (0: none), PJ_GLASS_TUNE the lowest glass tone
+  // in the note's frequencies (0: by PJ_GLASS_KEY: on the piece's key, 1, or as the thickness gives it, 0).
   void buildGlass(const PipeDef& p, int midi);
+ public:
+  // (Set on a thread, the bottles made there have no glass: the calibration's, its ear on the air. With the glass tuned to 14.4
+  // of the note it heard the glass: F4 38 c off, its lip half closed.)
+  static thread_local bool glassSilent;
+ private:
   static constexpr int kGlassModes = 16;
   struct GlassBank {
     int n = 0;
@@ -127,7 +133,7 @@ class Flute : public Tube {
     double hb0 = 0, hb1 = 0, ha1 = 0, ha2 = 0, hz[2][2] = {};
   };
   GlassBank glass_[2];
-  double kGlass_ = 1, kGlassH_ = 1, kGlassQ_ = 1, kGlassHand_ = 1, kGlassHeard_ = 1;
+  double kGlass_ = 1, kGlassH_ = 1, kGlassQ_ = 1, kGlassHand_ = 1, kGlassTune_ = 0, kGlassKey_ = 1, kGlassHeard_ = 1;
 };
 
 }  // namespace pajupilli

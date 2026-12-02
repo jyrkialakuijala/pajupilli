@@ -1,4 +1,5 @@
 #include "calibrate.h"
+#include "flute.h"
 
 #include <algorithm>
 #include <atomic>
@@ -796,6 +797,7 @@ static Calibration learn(const Instrument& inst, double a4, int lo, int hi) {
   std::vector<std::thread> pool;
   for (int t = 0; t < nThreads; ++t)
     pool.emplace_back([&] {
+      Flute::glassSilent = true;
       for (int m; (m = next.fetch_add(1)) <= hi;) calibrateNote(inst, m, a4, &cal);
     });
   for (std::thread& th : pool) th.join();

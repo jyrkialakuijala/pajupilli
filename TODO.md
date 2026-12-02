@@ -69,6 +69,9 @@ Details: `research/synth_bass.md` 7-8, `research/bass_lead.md`, `research/wave_m
 - [x] `bottle` (GM 77), 2026-12-01: its glass wall (heard 65 dB louder than it is) howled through the room's return. The return is now low-passed under the glass's
       modes, and the glass is 38 dB up (`PJ_GLASS_DB`; the session that built it ended while trying 43). To be heard. `levels.json` still lacks its entry.
       Held in the hand by the fingertips, its base on the hand (`PJ_GLASS_HAND` 1; 0: none): the highest glass tones, the small bottles', ring least. Heard 2026-12-01: "with hand is better", kept.
+      The lowest glass tone chosen by `PJ_GLASS_TUNE` (× the note; 0: as it falls, 11.3 at C2 … 14.9 at F#5), by the user's idea: 11.2, 12.8, 14.4, 17.6, 8.8 to be heard,
+      then whether by the piece's mode. Built since (`PJ_GLASS_KEY` 1): each bottle an ordinary one, moved to the nearest of
+      the piece's tonic x 2^N x 1.4, 1.6, 1.8, 2.2, 2.4 in minor (at most 174 c, about 11 % thickness), x 9/8 .. 19/8 (odd eighths) in major (at most 145 c); to be heard. Neighbours can share a glass tone (F minor: F4 and G4). The bottles' calibration is now deaf to the glass (it mis-set F4 at 14.4; as-is it heard it too).
 - [ ] `bottle`: fuzz seed 2 (20 s) peaks at 17 (1.9 without glass; the hand does not matter): a jug's glass at 1240 Hz after a leap from a vial 6 ms earlier.
       A third bottle taken up while the first still rings cuts that ring off (two glass banks).
 - [ ] `bottle`: soft low notes (keys under about 54) in a rising line of eight notes or more under `-play` do not speak (breath noise only); alone they do.
