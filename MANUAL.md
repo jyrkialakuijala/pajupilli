@@ -1174,7 +1174,8 @@ classical guitar with nylon strings. E2–B5; notes outside are moved in by octa
   ending, in its last two bars and over before the next begins: the next one's name, "last time!" before the last solo, once perhaps "take it home!"; "pick it!", "go on!", "one more
   time!" at an eight inside a long one; "take it home!" before the last four bars (within 10 s of the end); unison "hey!"s, a whoop after the last note. A cue (a name, "last time", "one more time",
   "take it home") has no cheer within `PJ_BAND_SPACE` s of it. One foot or several on the beat, hands on
-  2 and 4, or the fingers of one whose part rests on the body of their instrument: one after another, each for 32 bars if there is room (at least 16), with
+  2 and 4, or the hands of one whose part rests on the body of their instrument (in a stretch of their own a groove: 1 the fist, 2 the fingers or knuckles, 3 the palm,
+  4-and the fingers rolled, at times for four bars another beat: palm-palm-palm-palm, fist-palm-palm-palm ...; four bars are enough; softly in a pause or under one foot, fingers or knuckles on 2 and 4, when the rest is short): one after another, each for 32 bars if there is room (at least 16), with
   pauses of eight bars between some; the hands last, to four bars (slow: two) before the end. Who leads: bar by bar, the loudest part of single notes.
   `PJ_BAND_LIFE` 1 (0: none; 2: alone), `PJ_BAND_STOMP`, `PJ_BAND_SHOUT`, `PJ_BAND_WORDS`, `PJ_BAND_CLAP` and `PJ_BAND_TAP` dB, `PJ_BAND_CALLS` x how often,
   `PJ_BAND_REST` x how many pauses, `PJ_BAND_SPACE` s between calls, `PJ_BAND_DEBUG=1` prints the plan; the voice: `PJ_CALL_PRESS` 1.5, `PJ_CALL_ADDUCT` 0.85, `PJ_CALL_OPEN` 0.05, `PJ_CALL_PITCH` st.

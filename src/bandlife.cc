@@ -303,14 +303,87 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
       prog[n.ch] = n.program;
       for (int j = -1; j <= 1; ++j) if (barOf(n.beat) + j >= 0 && barOf(n.beat) + j < nBars) f[std::size_t(barOf(n.beat) + j)] = 0;
     }
-    auto resting = [&](int b, int e) {  // (for nearly all of it, sixteen bars on end)
+    // Who can drum on their instrument here: one who rests four bars on end in it (the owner: "even for a shorter time"), for half of it
+    // when it is theirs alone.
+    auto resting = [&](int b, int e, bool most) {
       std::vector<int> can;
       for (const auto& [ch, f] : idle) {
         int n = 0, run = 0, longest = 0;
         for (int j = b; j < e; ++j) { n += f[std::size_t(j)]; run = f[std::size_t(j)] ? run + 1 : 0; longest = std::max(longest, run); }
-        if (longest >= 16 && 10 * n >= 8 * (e - b)) can.push_back(ch);
+        if (longest >= 4 && (!most || 2 * n >= e - b)) can.push_back(ch);
       }
       return can;
+    };
+    // Their fingers on 2 and 4 where they rest four bars or more on end (and no more than `longest`), up to `until`.
+    // groove: 1 the fist, 2 the fingers (or knuckles), 3 the palm, 4-and the fingers rolled (the owner); else fingers or knuckles on 2 and 4.
+    auto fingers = [&](int ch, int b, int e, double until, double level, int longest = 1 << 20, bool groove = false) {
+      const double habit = 0.005 * tg(), own = level * (1 + 0.1 * tg());
+      const int box = personOf(prog[ch]);
+      const bool big = box == 0 || box == 1, knuckles = tr.unit() < 0.35;
+      const LifeEvent::Stroke two = knuckles ? LifeEvent::kKnuckles : LifeEvent::kFingers;
+      auto hit = [&](double beat, LifeEvent::Stroke how, double s, double loose) {
+        const bool fr = free.on.empty() || free.at(beat);
+        LifeEvent t{at(beat) + 0.002 + habit + loose * tg(), personOf(prog[ch]), LifeEvent::kTap, own * s * (fr ? 1.0 : 0.85) * (1 + 0.1 * tg())};
+        t.box = box;
+        t.stroke = how;
+        plan.ev.push_back(t);
+        ++taps;
+      };
+      const std::vector<char>& f = idle[ch];
+      for (int j = b; j < e;) {
+        if (!f[std::size_t(j)]) { ++j; continue; }
+        int k = j;
+        while (k < e && f[std::size_t(k)]) ++k;
+        int whole0 = j, whole1 = k;  // (the whole rest, beyond these bars too)
+        while (whole0 > 0 && f[std::size_t(whole0 - 1)]) --whole0;
+        while (whole1 < nBars && f[std::size_t(whole1)]) ++whole1;
+        const bool fits = k - j >= 4 && whole1 - whole0 <= longest;
+        if (fits && debug) std::fprintf(stderr, "      (the hands of channel %d on its body%s: bars %d to %d, from %.2f s)\n", ch + 1, groove && k - j >= 6 ? ", a groove" : "", j + 1, k, at(barAt(j)));
+        if (fits && !(groove && k - j >= 6))
+          for (double x = back; x < std::min(until, barAt(k)) - 1e-6; x += 2) {
+            const int bar = barOf(x);
+            if (bar < j || bar >= k) continue;
+            hit(x, two, (std::lround(x - barAt(bar)) == 3 ? 1.1 : 1.0) * (bar == j ? 0.75 : 1.0), 0.005);
+          }
+        else if (fits)
+          for (int bar = j, beat = 0; bar < k && barAt(bar) < until - 1e-6; ++bar) {
+            const double one = barAt(bar), end = std::min(until, barAt(bar + 1));
+            if (bar < j + 2) {  // (settling in: 2 and 4)
+              for (double x : {one + 1, one + 3}) if (x < end - 1e-6) hit(x, two, bar == j ? 0.75 : 0.95, 0.005);
+              continue;
+            }
+            // The beat: the groove, and at times for four bars (or eight) another (the owner: "palm-palm-palm-palm, or fist-palm-palm-palm, etc.
+            // varying the beat"), back to the groove more often than not.
+            if ((bar - j - 2) % 4 == 0) {
+              const double v = tr.unit();
+              beat = beat != 0 && v < 0.6 ? 0 : v < 0.5 ? 0 : 1 + int(tr.unit() * 4) % 4;
+            }
+            static const LifeEvent::Stroke F = LifeEvent::kFist, P = LifeEvent::kPalm, G = LifeEvent::kFingers, R = LifeEvent::kRoll;
+            static const LifeEvent::Stroke kBeat[5][4] = {{F, G, P, R}, {P, P, P, P}, {F, P, P, P}, {F, G, F, G}, {F, P, G, R}};
+            for (int q = 0; q < 4; ++q) {
+              LifeEvent::Stroke how = kBeat[beat][q];
+              const double x = one + q;
+              if (x >= end - 1e-6) break;
+              if (how == R) {
+                // The roll: little finger to forefinger, from 4 to its "and" (six of them, from 3-and, at a phrase's last bar), louder to the last.
+                const bool longRoll = (bar - j) % 4 == 3 && kBeat[beat][2] != R;
+                const double from = longRoll ? x - 0.5 : x, to = x + 0.5;
+                const int n = longRoll ? 6 : 4;
+                for (int f = 0; f < n; ++f) {
+                  const double y = from + (to - from) * f / (n - 1);
+                  if (y < end - 1e-6) hit(y, R, 0.45 + 0.35 * f / (n - 1), 0.003);
+                }
+                continue;
+              }
+              if (how == G) how = two;
+              // (the small bodies: no fist; a fiddle's palm is the knuckles)
+              if (!big && how == F) how = box == 2 ? P : LifeEvent::kFingers;
+              if (box == 3 && how == P) how = LifeEvent::kKnuckles;
+              hit(x, how, (q == 0 ? 1.0 : q == 2 ? 0.95 : 0.9) * (how == LifeEvent::kFingers || how == LifeEvent::kKnuckles ? 0.8 : 1.0), 0.006);
+            }
+          }
+        j = k;
+      }
     };
     auto foot = [&](int who, double b0, double e0, double level) {
       const double habit = who == 1 ? 0.003 : 0.005, loose = who == 1 ? 0.0025 : 0.004;
@@ -329,8 +402,8 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
       const bool beforeLast = c + 2 >= cells || (c + 3 == cells && stretch[std::size_t(c) + 1].rest);
       const double b0 = barAt(b), e0 = barAt(e);
       const bool last = c + 1 == cells;
-      std::vector<int> can;
-      if (bars4) can = resting(b, e);
+      std::vector<int> can, some;
+      if (bars4) can = resting(b, e, true), some = resting(b, e, false);
       // What now: the hands last, up to the end's last bars; else what was not just done, the least heard first.
       int kind = kRest;
       const double oneDraw = tr.unit();
@@ -351,7 +424,9 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
       if (debug) std::fprintf(stderr, "    (%s: bars %d to %d, from %.2f s)\n", kName[kind], b + 1, e, at(b0));
       rests += kind == kRest;
       if (kind == kRest) {
-        if (oneDraw < 0.35 && c > 0 && sounded > kFeet) foot(int(4 * tr.unit()) & 3, b0, e0, 0.4);  // (someone alone, softly)
+        // (someone alone, softly: one who rests a short while on their instrument (a long rest is a stretch of its own), or a foot)
+        if (oneDraw < 0.5 && !some.empty()) fingers(lastCh = some[std::size_t(tr.unit() * double(some.size())) % some.size()], b, e, e0, 0.8, 12);
+        else if (oneDraw < 0.35 && c > 0 && sounded > kFeet) foot(int(4 * tr.unit()) & 3, b0, e0, 0.4);
         continue;
       }
       sounded = kind;
@@ -362,6 +437,8 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
         const bool many = kind == kFeet;
         int first = tr.unit() < 0.5 ? 1 : int(4 * tr.unit()) & 3;
         const int count = many ? (tr.unit() < 0.5 ? 2 : 4) : 1;
+        // (under a single foot, one who rests a while may drum on their instrument)
+        if (!many && !some.empty() && tr.unit() < 0.5) fingers(lastCh = some[std::size_t(tr.unit() * double(some.size())) % some.size()], b, e, e0, 0.85, 12);
         for (int j = 0; j < count; ++j) {
           const int w = (first + j) & 3;
           foot(w, barAt(std::min(e, b + j * (slow ? 2 : 4))), leaves(), (w == 1 ? 0.8 : 0.55) * (j ? 0.85 : 1.0) * (count == 4 ? 0.65 : 1.0));  // (four together: no louder than two)
@@ -384,17 +461,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
       } else {
         if (can.size() > 1) can.erase(std::remove(can.begin(), can.end(), lastCh), can.end());
         const int ch = lastCh = can[std::size_t(tr.unit() * double(can.size())) % can.size()];
-        const double habit = 0.005 * tg(), own = 1 + 0.1 * tg(), until = leaves();
-        for (double x = back; x < until - 1e-6; x += 2) {
-          const int bar = barOf(x);
-          if (bar < b || !idle[ch][std::size_t(bar)]) continue;
-          const bool f = free.on.empty() || free.at(x);
-          const double four = std::lround(x - barAt(bar)) == 3 ? 1.1 : 1.0;
-          LifeEvent t{at(x) + 0.002 + habit + 0.005 * tg(), personOf(prog[ch]), LifeEvent::kTap, own * four * (f ? 1.0 : 0.85) * (bar == b ? 0.75 : 1.0) * (1 + 0.1 * tg())};
-          t.box = personOf(prog[ch]);
-          plan.ev.push_back(t);
-          ++taps;
-        }
+        fingers(ch, b, e, leaves(), 1.0, 1 << 20, true);
       }
     }
   }
@@ -504,21 +571,39 @@ void BandPerson::setBox(int box) {
   }
 }
 
-void BandPerson::startTap(double strength) {
-  strength = std::clamp(strength, 0.2, 1.5);
-  // Three fingers, nearly together; a harder slap is a shorter contact.
+// A stroke on the body: its contacts (how long each touches: a harder or bonier one shorter), how wide the touch is (a wide one moves the low
+// modes and hardly the higher ones, whose halves it covers), the skin's slap or the bone's click, and a palm or fist left a moment on the wood.
+void BandPerson::startTap(double strength, LifeEvent::Stroke how) {
+  strength = std::clamp(strength, 0.1, 1.5);
+  struct Way { int n; double len, gap, force, wide, bright, skin, bone, mute, muteT60; };
+  static const Way kWay[5] = {
+      {3, 0.0015, 0.0013, 1.0, 0, 0, 1.0, 0.0, 0, 0},      // fingers: three tips nearly together
+      {2, 0.0007, 0.0009, 0.8, 0, 0.6, 0.25, 1.0, 0, 0},   // knuckles: bone, short, the higher modes
+      {1, 0.0040, 0, 2.2, 2.5, 0, 1.6, 0.0, 0.05, 0.06},   // palm: wide, its slap, it lies a moment on the wood
+      {1, 0.0060, 0, 3.6, 1.8, 0, 0.2, 0.0, 0.03, 0.08},   // fist: its side, heavy and soft
+      {1, 0.0013, 0, 0.55, 0, 0, 0.6, 0.0, 0, 0}};         // one finger of a roll
+  const Way& w = kWay[how];
   float place[kBoxModes];
-  for (float& p : place) p = float(1 + 0.25 * tapRng_.sym());
+  for (int m = 0; m < kBoxModes; ++m) {
+    const double wide = w.wide > 0 ? 1 / (1 + std::pow(m / w.wide, 2)) : 1, bright = 1 + w.bright * (m / double(kBoxModes - 1) - 0.3);
+    place[m] = float(wide * bright * (1 + 0.25 * tapRng_.sym()));
+  }
   double at = 0;
-  for (int k = 0; k < 3; ++k) {
+  for (int k = 0; k < w.n; ++k) {
     Finger& q = fing_[fingNext_];
     fingNext_ = (fingNext_ + 1) % 8;
     q.t = 0;
     q.at = at;
-    q.len = 0.0015 * std::pow(strength, -0.2) * (1 + 0.15 * tapRng_.sym());
-    q.force = strength * (k == 1 ? 1.0 : 0.7) * (1 + 0.1 * tapRng_.sym());
+    q.len = w.len * std::pow(strength, -0.2) * (1 + 0.15 * tapRng_.sym());
+    q.force = w.force * strength * (w.n == 3 && k != 1 ? 0.7 : 1.0) * (1 + 0.1 * tapRng_.sym()) / (w.n == 2 ? 1.4 : 1.0);
+    q.skin = float(w.skin);
+    q.bone = float(w.bone);
     for (int m = 0; m < kBoxModes; ++m) q.place[m] = place[m] * float(1 + 0.1 * tapRng_.sym());
-    at += 0.0008 + 0.0012 * tapRng_.unit();
+    at += w.gap * (0.6 + 0.8 * tapRng_.unit());
+  }
+  if (w.mute > 0) {  // (from when it lands to when it lifts)
+    muteLeft_ = int((w.len + w.mute * (1 + 0.3 * tapRng_.sym())) * fs_);
+    mute_ = float(std::exp(-6.9078 / (w.muteT60 * fs_)));
   }
 }
 
@@ -532,7 +617,7 @@ float BandPerson::tap() {
       const float f = float(q.force * 0.5 * (1 - std::cos(2 * M_PI * u)) * dt / q.len);
       for (int k = 0; k < kBoxModes; ++k) in[k] += f * q.place[k];
     }
-    if (q.t <= q.at && q.t + dt > q.at) skin_ += float(q.force);
+    if (q.t <= q.at && q.t + dt > q.at) { skin_ += float(q.force) * q.skin; bone_ += float(q.force) * q.bone; }
     q.t += dt;
     if (u >= 1) q.t = 2;
   }
@@ -541,6 +626,18 @@ float BandPerson::tap() {
     bre_[k] = bc_[k] * re - bs_[k] * bim_[k];
     bim_[k] = bs_[k] * re + bc_[k] * bim_[k];
     out += bshare_[k] * bim_[k];
+  }
+  if (muteLeft_ > 0) {
+    --muteLeft_;
+    for (int k = 0; k < kBoxModes; ++k) { bre_[k] *= mute_; bim_[k] *= mute_; }
+  }
+  if (bone_ > 1e-7f) {  // (the knuckles' click: noise, 2.5 .. 8 kHz, gone in 1 ms)
+    static const float a = float(1 - std::exp(-2 * M_PI * 8000 / 48000.0)), b = float(1 - std::exp(-2 * M_PI * 2500 / 48000.0));
+    const float w = bone_ * tapRng_.uniform();
+    bone_ *= float(std::exp(-1 / (0.0007 * fs_)));
+    boneLp_ += a * (w - boneLp_);
+    boneHp_ += b * (boneLp_ - boneHp_);
+    out += 0.3f * (boneLp_ - boneHp_);
   }
   if (skin_ > 1e-7f) {  // (the skin on the varnish: noise, 1.2 .. 4.5 kHz, gone in 4 ms)
     static const float a = float(1 - std::exp(-2 * M_PI * 4500 / 48000.0)), b = float(1 - std::exp(-2 * M_PI * 1200 / 48000.0));
@@ -608,7 +705,7 @@ void BandPerson::render(float* out, int n) {
       const LifeEvent& e = ev_[next_++];
       if (e.kind == LifeEvent::kStomp) startStomp(e.strength);
       else if (e.kind == LifeEvent::kClap) { if (hands_) hands_->clap(1.7 * std::clamp(e.strength, 0.2, 1.6)); }
-      else if (e.kind == LifeEvent::kTap) { setBox(e.box); startTap(e.strength); }
+      else if (e.kind == LifeEvent::kTap) { setBox(e.box); startTap(e.strength, e.stroke); }
       else if (e.kind == LifeEvent::kWord) { if (!say_) say_ = e.said, sayAt_ = 0; }
       else if (vt_ >= len_ + 0.08) startShout(e.kind, e.strength);
     }

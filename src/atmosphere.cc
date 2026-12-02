@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "detune.h"
 #include "vmath.h"
 #include "maqam.h"
 
@@ -123,9 +124,8 @@ void AtmosphereModel::keyOn(int midi, int velocity) {
   n.slip = (0.0004 - 0.0003 * v) * fastPow(3.0, 1 - 2 * pluck_);
   const double beta = kPluckAt + 0.02 * (urand() - 0.5);
   // The course: three strings a few cents apart (K4 0 .. 2x), the middle one near the note.
-  const double d = (0.5 + 1.0 * urand()) * 2 * chorus_;
-  const double fr[kStrings] = {f0 * std::exp2(-d / 1200), f0 * std::exp2(0.3 * d * (urand() - 0.5) / 1200),
-                               f0 * std::exp2(d / 1200)};
+  const double d = (0.5 + 1.0 * urand()) * 2 * chorus_ * detuneAll();
+  const double fr[kStrings] = {f0 * centsRatio(-d), f0 * centsRatio(0.3 * d * (urand() - 0.5)), f0 * centsRatio(d)};
   const double pan[kStrings] = {-0.15, 0.0, 0.15};
   // (the plectrum meets the three strings one after another, a little less each time)
   const double delay[kStrings] = {0.0, 0.0015 + 0.002 * urand(), 0.004 + 0.003 * urand()};

@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "detune.h"
 #include "vmath.h"
 #include "maqam.h"
 
@@ -131,10 +132,9 @@ void AeolianModel::keyOn(int midi, int velocity) {
   // not modelled: a gain).
   n.voice = fastPow(f0 / 261.6, -0.55);
   // Three strings on the note, their tensions a few cents apart, and one on the fifth.
-  const double d = 1.5 + 2.5 * urand();
-  const double fr[kStrings] = {f0 * std::exp2(-d / 1200), f0 * std::exp2(d / 1200),
-                               f0 * std::exp2(0.4 * d * (urand() - 0.5) / 1200),
-                               1.5 * f0 * std::exp2((urand() - 0.5) / 1200)};
+  const double d = (1.5 + 2.5 * urand()) * detuneAll();
+  const double fr[kStrings] = {f0 * centsRatio(-d), f0 * centsRatio(d), f0 * centsRatio(0.4 * d * (urand() - 0.5)),
+                               1.5 * f0 * centsRatio(urand() - 0.5)};
   const double gain[kStrings] = {1.0, 0.8, 0.62, 1.1 * fifth_};
   const double pan[kStrings] = {-0.3, 0.3, 0.0, 0.1};
   const double centre = std::clamp((midi - 64) / 40.0, -0.6, 0.6);

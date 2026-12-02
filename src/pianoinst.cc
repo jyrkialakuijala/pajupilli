@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "detune.h"
 #include "brightgrand.h"
 #include "vmath.h"
 #include "maqam.h"
@@ -45,11 +46,11 @@ bool grandPiano(const Instrument& inst) {
 // nap pressed flat, each key's hardness 30 % its own): every blow bright with overtones.
 static PianoDesign honkyTonkDesign(PianoDesign d) {
   d.name = "honky-tonk";
-  d.honkyCents = knob("PJ_HONKY_CENTS", 0.0);  // (the cents recipe: off)
-  d.honkyHz = knob("PJ_HONKY_HZ", 1.0);        // (each string of a key its own ~1 Hz off)
+  d.honkyCents = knob("PJ_HONKY_CENTS", 0.0) * detuneAll();  // (the cents recipe: off)
+  d.honkyHz = knob("PJ_HONKY_HZ", 1.0) * detuneAll();        // (each string of a key its own ~1 Hz off)
   d.flatShare = knob("PJ_HONKY_FLAT", 0.15);
-  d.flatMax = knob("PJ_HONKY_FLATMAX", 25.0);
-  d.flatHz = knob("PJ_HONKY_FLATHZ", 3.0);     // (those strings ~3 Hz flat)
+  d.flatMax = knob("PJ_HONKY_FLATMAX", 25.0) * detuneAll();
+  d.flatHz = knob("PJ_HONKY_FLATHZ", 3.0) * detuneAll();     // (those strings ~3 Hz flat)
   d.tackHard = knob("PJ_HONKY_TACK", 5.0);    // (one or two strings of a key met first by metal: N per m/s)
   d.tackTime = knob("PJ_HONKY_TACKTIME", 3e-4);
   d.tackGap = knob("PJ_HONKY_TACKGAP", 0.3e-3);  // (the face uneven by up to 0.3 mm)
@@ -186,6 +187,14 @@ static PianoDesign designFor(const Instrument& inst) {
       std::fprintf(stderr, "key %d n %d len %.3f T %.0f mu %.5f B %.2e strike %.3f mh %.4f K %.3g p %.2f nap %.2e napK %.0f loss %.3f b2 %.2e lev %.1f pivot %.1f col %.2f\n",
                    key, s.strings, s.len, s.tension, s.mu, s.B, s.strike, s.mh, s.K, s.p, s.nap, s.napK, s.loss, s.b2, s.levelDb, s.pivot, s.colour);
     }
+  // (the concert grand's hammers on the plain strings, F2 up, x PJ_PIANO_PLAINMH: 2 % lighter, the owner 2026-12-02;
+  // the copper-wound strings' (A0 .. E2) as they were)
+  static const double kPlainMh = knob("PJ_PIANO_PLAINMH", 0.98);
+  for (int key = 21; key <= 88 && !bright; ++key) d.key[key - 1].mh *= kPlainMh;
+  // (... and the felt's stiffness K on the lowest 20 keys (A0 .. E2) x PJ_PIANO_LOWFELT: 3 % softer, then 2 % more
+  // (0.97 x 0.98), and above them x PJ_PIANO_HIFELT, 1 % harder: the owner 2026-12-02)
+  static const double kLowFelt = knob("PJ_PIANO_LOWFELT", 0.9506), kHiFelt = knob("PJ_PIANO_HIFELT", 1.01);
+  for (int key = 1; key <= 88 && !bright; ++key) d.key[key - 1].K *= key <= 20 ? kLowFelt : kHiFelt;
   d.massPower = knob("PJ_PIANO_MASSPOWER", 1);  // (1: the blow is 1/2 m v^2, the same v curve on every key; over 1: the bass hammers more)
   d.restrike = knob("PJ_PIANO_RESTRIKE", 0.6);  // (a hammer on a ringing string stops part of its swing: 0 none)
   d.bassLength = knob("PJ_PIANO_BASSLEN", 1);  // (the long strings louder by their length: 1 as it, 0.5 as its root, 0 none)
@@ -277,6 +286,7 @@ void PianoModel::resetAir() {
   // (the honky-tonk's filters and case: a NaN held there would come back every block)
   trebleM_ = trebleS_ = airM_ = airS_ = 0;
   lpZm_[0] = lpZm_[1] = lpZs_[0] = lpZs_[1] = 0;
+  eqM_[0] = eqM_[1] = eqS_[0] = eqS_[1] = 0;  // (the mild high lift's shelves, the same)
   for (Box* b : {&boxM_, &boxS_}) *b = Box();
 }
 

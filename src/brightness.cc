@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "detune.h"
 #include "oversample_data.h"
 #include "vmath.h"
 #include "maqam.h"
@@ -191,13 +192,13 @@ void SingingArcModel::keyOn(int midi, int velocity) {
   // The two arcs: a few cents apart (K2: 0 .. 12 c), panned apart about the key's place; the
   // second is smaller (its sound 0.35 of the first's: the pair beats by up to ~6 dB, not to
   // silence), on the left or the right by the key.
-  const double d = 12 * chorus_ * (0.6 + 0.4 * urand());
+  const double d = 12 * chorus_ * (0.6 + 0.4 * urand()) * detuneAll();
   const double centre = std::clamp((midi - 64) / 40.0, -0.4, 0.4);
   const double side = (midi & 1) ? 0.3 : -0.3;
   for (int k = 0; k < kArcs; ++k) {
     Arc& a = n.arc[k];
     startArc(a, n.phi);
-    a.ratio = std::exp2((k ? (side > 0 ? d : -d) : 0.0) / 1200);  // (the large arc on the note)
+    a.ratio = centsRatio(k ? (side > 0 ? d : -d) : 0.0);  // (the large arc on the note)
     a.pan = std::clamp(centre + (k ? -side : side), -1.0, 1.0);
     a.level = k ? 0.35 : 1.0;
   }

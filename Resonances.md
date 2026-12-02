@@ -32,7 +32,7 @@ all four.
 | Double bass, cello, viola, violin | top and back plates, sound post, the air inside, f-holes | each plate a 16 x 8 grid of masses, the air 16 cells; run as its modes | `src/bassbody.h`, `src/bodymodes.cc` |
 | The same, above 1 kHz | the upper resonances | drawn, not computed: one every 80 to 95 Hz, all of Q about 35 | `src/bodybank.h` |
 | Nylon and steel guitars | the box, top, back | the air with the top near 100 Hz, the top near 200, the back, the next air mode, some twenty more to 3 kHz; each a mass under the bridge | `src/guitar.h` |
-| Jazz guitar (archtop) | carved top | among its resonances 23 from 455 Hz to 3.2 kHz, Q 30 to 55 | `src/guitar.cc` |
+| Jazz guitar (archtop) | carved top | six low resonances (three of them the neck's) and 15 from 500 Hz, Q 25 to 45 (x 0.8 when laminated) | `src/guitar.cc` |
 | Electric guitars, basses | none to speak of | two resonances of the neck under the string's end: the dead spots | `src/guitar.h` |
 | Harp | a tapered board over a box with five holes | resonances computed on a grid, joined to the box's air (153.5 and 172 Hz), broad ones above 2.4 kHz; each string at its own point | `src/harp.h`, `tools/harpboard.py` |
 | Sitar, banjo, shamisen, koto, fiddle | gourd, skin or box | a list of resonances at the bridge, each with its own mass | `src/modal.h`, `src/modalinst.cc` |
@@ -48,7 +48,8 @@ is Q 17. Above that a resonance favours single notes; below, a region.
 | Cello | the air, the main wood resonance | 15 and 37 |
 | Viola | the air at 225 Hz, the wood at 370 Hz | about 23 |
 | Bowed upper resonances | from about 1 kHz | about 35 |
-| Archtop | those from 455 Hz to 3.2 kHz | 30 to 55 |
+| Nylon guitar | its 23 from 455 Hz to 3.2 kHz | 30 to 55 |
+| Archtop | its 15 from 500 Hz | 25 to 45 |
 | Banjo head with its air | 290 Hz | about 3 |
 
 **No two alike.** In a section each player's body is its own: its plates' stiffness varied by
@@ -174,8 +175,11 @@ The third one decides how exact a body must be.
   the treble bridge gives 4.8 times more. A spread that is right in the middle is too tight for
   the top and may be too wide for the bass. The code's spread runs the other way: widest in the
   bass.
-- **The harpsichord's and the dulcimer's boards are still the grand's.** Their bridges give as
-  a piano's does, so their bandwidths, decays and locking are a piano's.
+- **The harpsichord's and the dulcimer's boards are still the grand's,** but their bridges do
+  not give as the grand's does (corrected 2026-12-02, `ResonanceBody.md` 6): neither takes the
+  grand's halved way back into the strings or its treble bridge's rise, the harpsichord's
+  strings have twice the share of the board, and the dulcimer, having no dampers, has a board
+  that no string loads.
 - **The upper resonance bank does not load the strings** (`src/bodybank.h`: "the bridge does
   not feel them"). It colours the sound but takes nothing, so it adds no coupling and no loss
   above 1 kHz.

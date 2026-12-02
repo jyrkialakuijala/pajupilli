@@ -1,0 +1,109 @@
+// The one who blows: what the flutist (player.h), the reed player (reedplayer.h) and the horn
+// player (hornplayer.h) are before their own lips. A player of a wind has lungs that push fast
+// and let go slower, a tongue that seals and opens, a breath support that is never quite still,
+// a vibrato of the body, a tongue that can flutter, and fingers that hold more than one key at
+// a time. These were written three times, once in each player, the same; they are here once.
+// The lips, the reed, the jet, and what each articulation does to them stay each player's own.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+
+#include "performer.h"
+#include "rng.h"
+
+namespace pajupilli {
+
+class WindPlayer : public Performer {
+ public:
+  explicit WindPlayer(Tube& t) : Performer(t) {}
+
+ protected:
+  // The keys held, and their order: a key let go falls back to the one pressed before it.
+  int held_[128] = {};
+  int stackTop_ = 0, stack_[16];
+  int keyVel_ = 64;
+  void pressKey(int midi) {
+    held_[midi] = 1;
+    if (stackTop_ < 16) stack_[stackTop_++] = midi;
+  }
+  void liftKey(int midi) {
+    held_[midi] = 0;
+    int w = 0;
+    for (int r = 0; r < stackTop_; ++r)
+      if (stack_[r] != midi) stack_[w++] = stack_[r];
+    stackTop_ = w;
+  }
+
+  // The lungs' pressure now, following its target: a fast push (lungAttack_, set by the
+  // articulation), a slower release (release_).
+  double lung_ = 0, lungAttack_ = 0.008;
+  void fillLungs(double dt, double target) {
+    const double tc = target > lung_ ? lungAttack_ : release_;
+    lung_ += (1 - std::exp(-dt / tc)) * (target - lung_);
+  }
+  // Time on the note, since the air stopped, since the last slur (s).
+  double sinceOn_ = 0, sinceOff_ = 1e9, sinceSlur_ = 1e9;
+  // The tongue: sealed for tongueClosed_ while the mouth fills, opening over tongueRelease_; what
+  // it leaves open in a brushed join (tongueFloor_).
+  double tongueClock_ = 1e9, tongueClosed_ = 0.004, tongueRelease_ = 0.004, tongueFloor_ = 0;
+  // The key's velocity as dynamics: an accent's overshoot, and an offset that follows its target
+  // in 60 ms.
+  double velAccent_ = 0, velDyn_ = 0, velDynTarget_ = 0;
+  void followVelocity(double dt) { velDyn_ += (1 - std::exp(-dt / 0.06)) * (velDynTarget_ - velDyn_); }
+  // (each instrument's own figures: the pressure's law with the dynamics, the velocity's share, the scale)
+  double kDynP_, kVelDyn_, kP_;
+
+  // The player's own noise and the slow wander made of it: two-pole low-passed noise, ~1 Hz
+  // (the breath's support) and ~2 Hz (the lips, the aim); wanderAt for one more of a player's own.
+  Rng rng_{4242};
+  double urand() { return rng_.sym(); }  // -1 .. 1
+  double w1a_ = 0, w1b_ = 0, w2a_ = 0, w2b_ = 0;
+  void wanderAt(double& a, double& b, double hz, double dt) {
+    const double k = 1 - std::exp(-2 * M_PI * hz * dt);
+    a += k * (urand() * std::sqrt(1 / k) * 0.7 - a);
+    b += k * (a - b);
+  }
+  void wanderOn(double dt) {
+    wanderAt(w1a_, w1b_, 1.0, dt);
+    wanderAt(w2a_, w2b_, 2.0, dt);
+  }
+
+  // Its own vibrato (performer.h: Vibrato), turned a block: the director's delay where there is
+  // one, the rate drifting a little with the lips' wander, the breath's support. Returns the
+  // pulse (-1 .. 1); its depth now as a share of the lungs' pressure.
+  Vibrato vib_;
+  double turnVibrato(double dt) {
+    vib_.cueFrom(vibFrom_);
+    return vib_.step(dt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);
+  }
+  double vibratoDepth() const { return vibDepth_ * vib_.depthMul * vib_.env(); }
+
+  // Flutter tongue: the tip trills against the ridge (~27 Hz, this player's own rate; x rate:
+  // a player whose flutter drifts). Multiplies the tongue's opening.
+  double flutterPhase_ = 0, flutterRate_ = 27;
+  void flutterTongue(double dt, double rate, double& tongue) {
+    if (flutter_ <= 0) return;
+    flutterPhase_ += 2 * M_PI * flutterRate_ * rate * dt;
+    if (flutterPhase_ > 2 * M_PI) flutterPhase_ -= 2 * M_PI;
+    tongue *= 1 - flutter_ * 0.5 * (1 + std::sin(flutterPhase_));
+  }
+
+  // A seeded player's own ways (seed(), after its noise is reseeded): the vibrato's rate +-8 %
+  // and depth +-15 %, the flutter 23 .. 31 Hz, both starting at a random point of their cycles.
+  void ownWays() {
+    vib_.rateMul = 1 + 0.08 * urand();
+    vib_.depthMul = 1 + 0.15 * urand();
+    flutterRate_ = 27 + 4 * urand();
+    vib_.setPhase(M_PI * (1 + urand()));
+    flutterPhase_ = M_PI * (1 + urand());
+  }
+
+  // A slur's gesture (src/slurs.h): the air pushed or eased, the lips' overshoot, the dip, each
+  // with its time; and a practised slur's lead: the fingers go when leadLeft_ runs out.
+  double slurAir_ = 0, slurLip_ = 0, slurDip_ = 0, slurAirT_ = 0.03, slurLipT_ = 0.03, slurDipT_ = 0.08;
+  double leadLeft_ = 0, leadSpeed_ = 1;
+  const char* leadHoles_ = nullptr;
+};
+
+}  // namespace pajupilli

@@ -186,10 +186,12 @@ std::vector<double> planSwirlLag(const std::vector<SwirlLagBeat>& q, double bpb,
 double swirlTurn(const SwirlPhrase& p, double before) {
   const double dense = std::clamp((p.onsets - 2.2) / 1.8, -1.0, 1.0), k = 1 - 0.15 * dense;
   const bool waltz = p.beatsPerBar == 3;
-  // (the borders' tempi: eighth | quarter | half | bar; each 10 % further from where it is now)
-  double b[3] = {p.twoFeel ? 60.0 : std::clamp(75 * k, 60.0, 78.0), p.twoFeel ? 150.0 : std::clamp(160 * k, 150.0, 185.0), 380};
+  // (the borders' tempi: a ballad's half note | quarter | half | bar; each 10 % further from where it is now. A ballad, under
+  // ~85 a minute, turns once in two beats, as its circle under the ride's figure (src/snareinst.cc, way 0), not a swung eighth:
+  // the owner 2026-12-02, of Over the Rainbow at 61 turning an eighth (0.5 s), "way way too much for a ballad".)
+  double b[3] = {p.twoFeel ? 60.0 : std::clamp(85 * k, 75.0, 90.0), p.twoFeel ? 150.0 : std::clamp(160 * k, 150.0, 185.0), 380};
   if (waltz) b[1] = 205, b[2] = 1e9;
-  const double kTurn[4] = {0.5, 1, waltz ? 3.0 : 2.0, 4};
+  const double kTurn[4] = {waltz ? 3.0 : 2.0, 1, waltz ? 3.0 : 2.0, 4};
   for (int i = 0; i < 3; ++i)
     if (before > 0) b[i] *= before > kTurn[i] ? 1 / 1.1 : 1.1;
   int i = 0;

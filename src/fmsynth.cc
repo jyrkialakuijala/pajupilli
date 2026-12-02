@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "detune.h"
 #include "maqam.h"
 
 namespace pajupilli {
@@ -251,7 +252,7 @@ void FmSynthModel::keyOn(int midi, int velocity) {
   // (PJ_DX_SPREAD x); their output levels (+-half a step: 0.4 dB) and envelope speeds (+-3 %)
   // their own (PJ_DX_VARY x; the bass's one generator is the FM synth's own).
   static const int kTwo = int(knob("PJ_DX_ONE", 36)), kThree = int(knob("PJ_DX_TWO", 48));
-  static const double kSpread = knob("PJ_DX_SPREAD", 1.0), kVary = knob("PJ_DX_VARY", 1.0);
+  static const double kSpread = knob("PJ_DX_SPREAD", 1.0) * detuneAll(), kVary = knob("PJ_DX_VARY", 1.0);
   static const int kMax = int(knob("PJ_DX_POLY", 32));  // notes at once (the FM synth's 16 voices; here more)
   const Voice& v = voice();
   const int ng = midi < kTwo ? 1 : midi < kThree ? 2 : 3;
@@ -274,7 +275,7 @@ void FmSynthModel::keyOn(int midi, int velocity) {
   const double kRateScale = 44100.0 / instrument().fs;
   for (int gi = 0; gi < ng; ++gi) {
     Gen& g = n.gens[gi];
-    const double dHz = ng > 1 ? kSpread * (gi - (ng - 1) / 2.0) / 7.0 : 0.0;
+    const double dHz = ng > 1 ? kSpread * eitherSide(gi, ng) / 7.0 : 0.0;  // (in hertz: src/detune.h)
     // the generator's own ways: fixed per key and generator (a stream seeded by the two)
     Rng r((uint64_t(uint32_t(midi)) << 32) | uint32_t(gi));
     auto u = [&r] { return r.sym(); };  // -1 .. 1

@@ -482,10 +482,12 @@ void SnarePlayer::control(double dt) {
     double want = clock.swirlTurns.front().second;
     for (const auto& [from, turn] : clock.swirlTurns)
       if (clock.beat >= from - 0.01) want = turn;
-    // (the tempo moving within the phrase: never over a second, nor under a quarter of one; back only well inside)
-    if (want * B * turnCut_ > 1.0) turnCut_ *= want == 3 ? 1 / 3.0 : 0.5;
+    // (the tempo moving within the phrase: never over a second (a ballad's slow turn, 2 beats under ~85 a minute: 3 s),
+    // nor under a quarter of one; back only well inside)
+    const double most = want >= 2 && B > 0.6 ? 3.0 : 1.0;
+    if (want * B * turnCut_ > most) turnCut_ *= want == 3 ? 1 / 3.0 : 0.5;
     else if (want * B * turnCut_ < 0.25) turnCut_ *= 2;
-    else if (turnCut_ != 1 && want * B < 0.85 && want * B > 0.3) turnCut_ = 1;
+    else if (turnCut_ != 1 && want * B < 0.85 * most && want * B > 0.3) turnCut_ = 1;
     turnBeats_ = std::clamp(want * turnCut_, 0.5, 4.0);
   } else {
     turnBeats_ = swirlTurn({60 / std::max(B, 0.1), 2.2, false, clock.valid ? clock.beatsPerBar : 4.0}, turnBeats_);

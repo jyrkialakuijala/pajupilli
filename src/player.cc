@@ -42,7 +42,9 @@ const Player::Trill Player::kTrills[] = {
     {93, 94, "12", "trill-a6-ais6", 1.0, true},  // A6-Bb6 (A5 + both keys is a minor third up)
 };
 
-Player::Player(Flute& f) : Performer(f), flute_(f) {
+Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
+  tongueRelease_ = 0.005;  // (the flutist's own, until an articulation sets them)
+  lungAttack_ = 0.005;
   kW_ = knob("PJ_W", 1);
   kFace_ = knob("PJ_FACE", 1);
   kY0_ = knob("PJ_Y0", 0.8);
@@ -115,8 +117,7 @@ void Player::noteOn(int midi, int velocity) {
   // (a note the director did not cue just now has no shape of its own: none is carried over)
   if (!ownFresh_) own_.on = false;
   ownFresh_ = false;
-  held_[midi] = 1;
-  if (stackTop_ < 16) stack_[stackTop_++] = midi;
+  pressKey(midi);
   const bool legato = note_ >= 0 && blowing_ && (stackTop_ > 1 || hold_);
   const Articulation art = articulate(midi, velocity, legato);
   // Slurring up into a higher register: the flutist kicks the jet over
@@ -241,17 +242,13 @@ void Player::noteOn(int midi, int velocity) {
 
 void Player::noteOff(int midi) {
   if (midi < 0 || midi > 127) return;
-  held_[midi] = 0;
+  liftKey(midi);
   keyClock_ = 0;
   lastKey_ = midi;
   if (trill_) {  // the trill ends when neither of its notes is held
     const int lo = trill_->lo + inst_.transpose, hi = trill_->hi + inst_.transpose;
     if (!held_[lo] && !held_[hi]) { trill_ = nullptr; trillBase_ = -1; }
   }
-  int w = 0;
-  for (int r = 0; r < stackTop_; ++r)
-    if (stack_[r] != midi) stack_[w++] = stack_[r];
-  stackTop_ = w;
   if (midi != note_) return;
   if (stackTop_ > 0) {  // fall back to the last held key, slurred
     if (info(stack_[stackTop_ - 1])->harmonic > info(note_)->harmonic && !trill_) regKick_ = slurKick(stack_[stackTop_ - 1]);
@@ -278,12 +275,8 @@ void Player::seed(unsigned s) {
   for (int i = 0; i < 4; ++i) urand();
   // Players differ: vibrato rate +-8 %, depth +-15 %, flutter 23..31 Hz, all
   // starting at a random point of their cycles.
-  vib_.rateMul = 1 + 0.08 * urand();
-  vib_.depthMul = 1 + 0.15 * urand();
-  flutterRate_ = 27 + 4 * urand();
+  ownWays();
   tkk_ = knob("PJ_PAN_TKK", -1) >= 0 ? knob("PJ_PAN_TKK", -1) > 0 : Rng(randomSeed(2, int(s))).next() % 3 == 0;
-  vib_.setPhase(M_PI * (1 + urand()));
-  flutterPhase_ = M_PI * (1 + urand());
 }
 
 // How much of its opening the tongue leaves in a semi-slur: measured by the jet it feeds, so the brush is
@@ -694,19 +687,12 @@ void Player::render(float* out, int n) {
     }
     regKick_ *= std::exp(-bdt / kickT_);
     {  // wander: two-pole low-passed noise, ~1 Hz (support), ~2 Hz (aim), ~3 Hz (lips)
-      auto lp2 = [&](double& a, double& b, double hz) {
-        const double k = 1 - std::exp(-2 * M_PI * hz * bdt);
-        a += k * (urand() * std::sqrt(1 / k) * 0.7 - a);
-        b += k * (a - b);
-      };
-      lp2(w1a_, w1b_, 1.0);
-      lp2(w2a_, w2b_, 2.0);
-      lp2(w3a_, w3b_, 3.0);
+      wanderOn(bdt);
+      wanderAt(w3a_, w3b_, 3.0, bdt);
     }
-    velDyn_ += (1 - std::exp(-bdt / 0.06)) * (velDynTarget_ - velDyn_);
+    followVelocity(bdt);
     // Lungs: fast push (5 ms), slower release (30 ms).
-    const double tc = lungTarget > lung_ ? lungAttack_ : release_;
-    lung_ += (1 - std::exp(-bdt / tc)) * (lungTarget - lung_);
+    fillLungs(bdt, lungTarget);
     if (blowing_) lungHeld_ = lung_;  // (the breath the note was held with: its release measured against it)
     // Tongue: closed for 4 ms while the mouth fills, then opens.
     tongueClock_ += bdt;
@@ -717,21 +703,15 @@ void Player::render(float* out, int n) {
     if (tongueFloor_ > 0 && tongueClock_ < tongueClosed_ + tongueRelease_) e.tongue = std::max(e.tongue, tongueFloor_);
     e.tongue *= tongueStop();  // a staccato note ends with the tongue
     // Flutter tongue: the tongue tip trills against the ridge (~27 Hz).
-    if (flutter_ > 0) {
-      // Never a machine: the rate drifts with the player's lips (~3 Hz wander).
-      flutterPhase_ += 2 * M_PI * flutterRate_ * (1 + 0.1 * wander_ * w3b_) * bdt;
-      if (flutterPhase_ > 2 * M_PI) flutterPhase_ -= 2 * M_PI;
-      e.tongue *= 1 - flutter_ * 0.5 * (1 + std::sin(flutterPhase_));
-    }
+    // Never a machine: the rate drifts with the player's lips (~3 Hz wander).
+    flutterTongue(bdt, 1 + 0.1 * wander_ * w3b_, e.tongue);
     // Vibrato: pressure modulation in the mouth, fading in after 300 ms. A
     // share comes from the lungs (abdomen), the rest from the throat: the
     // glottis is held a little narrowed and pulses (Hwang & Thorpe 2000).
     // Each player's own rotating vibrato (performer.h: Vibrato), its rate
     // drifting a little with the breath support (~1 Hz wander), breathing.
-    vib_.cueFrom(vibFrom_);  // (the director's delay, where there is one)
-    const double sv = vib_.step(bdt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_,
-                                std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);
-    const double vib = vibDepth_ * vib_.depthMul * vib_.env();
+    const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
+    const double vib = vibratoDepth();
     // Accented attack: a short pressure overshoot.
     const double accent = 1 + 0.25 * velAccent_ * std::exp(-sinceOn_ / 0.04);
     const double vt = vibThroat_ * vib, vh = vibHand_ * vib, vl = std::max(0.0, 1 - vibThroat_ - vibHand_) * vib;

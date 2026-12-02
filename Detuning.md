@@ -6,6 +6,9 @@ code is, what is apart, how the amount is defined, and its knobs. Read from the 
 2026-11-30; the numbers are the defaults in the code. Nothing here was measured or listened to
 for this catalogue; the beat rates given as examples are computed from those numbers.
 
+From 2026-12-02 section 9 is also the record of bringing these under one system
+(`src/detune.h`); its first step is in the program.
+
 Left out, because they move a whole instrument or a whole note, not two sounders against each
 other: the pianos' stretched tuning, temperaments, the tuning by ear among players, the maqam
 tunings, vibrato (`Vibrato.md`).
@@ -320,3 +323,68 @@ tape echo's wobble: in `Vibrato.md`, section 3.
 - **Flutes and reeds have no seat offset,** unlike strings, brass and choir.
 - **Many of the amounts have no knob:** the electric grand's unisons, the aeolian harp's course,
   the string seats' 6 cents, the choir's 6 cents, the marimba's tube.
+
+## 9. One system (2026-12-02)
+
+The owner, 2026-12-02:
+
+> let's unify the detuning system -- like the one detuning the piano's strings and the one
+> used in electric piano -- where else?
+
+Where else: sections 1 to 7. What section 0 shows every one of them to need is now said once,
+in `src/detune.h`:
+
+| | In `src/detune.h` | Was |
+|---|---|---|
+| The unit | `Apart`: cents, hertz, beats at A4, a share; `apartCents`, `apartHz`, `apartRatio`, `centsRatio` turn an amount at a pitch into what the instrument needs | each place its own formula |
+| The layout | `eitherSide(j, n)`: two sounders half a spread flat and sharp, three one flat, one true, one sharp | written out in the piano and in the FM piano, each its own way |
+| One scale | `detuneAll()`, the knob `PJ_DETUNE` (1): x every unison's spread; 0 is every unison exactly in tune, 2 twice as wide | no common knob; three of the places in 9.1 had none at all |
+
+How wide, each sounder's own share of the spread and when it is drawn (once for the
+instrument, for a seat, at every key press) stay with each instrument: they are its character.
+
+### 9.1 Step 1 as built: several sounders of one note
+
+| # (section 1) | Place | On `src/detune.h` | Its own knob, still there |
+|---|---|---|---|
+| 1 | The pianos' unisons (grand, bright, upright) | layout, scale | `PJ_PIANO_MISTUNE` |
+| 2 | The honky-tonk | hertz to cents, scale (the strings' hertz, the treble's sag, the strings gone flat) | `PJ_HONKY_HZ`, `PJ_HONKY_TREBLEFLAT`, `PJ_HONKY_FLATHZ` |
+| 3 | The electric grand's pairs | layout, scale | none before: now `PJ_DETUNE` |
+| 4 | The dulcimer's courses | layout, scale | `PJ_DULCIMER_MISTUNE` |
+| 5 | The psaltery's course of three | cents to ratio, scale | `PJ_ATMO_CHORUS` |
+| 6 | The aeolian harp's three strings | cents to ratio, scale (the fifth's own half cent is not a unison and is not scaled) | none before |
+| 8 | The FM piano's generators | layout (in hertz), scale | `PJ_DX_SPREAD` |
+| 9 | The two arcs | cents to ratio, scale | `PJ_ARC_CHORUS` |
+| 13 | The accordion's musette | beats to cents, scale | `PJ_ACC_BEAT` |
+| 14 | The harmonium's céleste | beats to hertz, scale | none before |
+
+The pianos, the electric grand, the dulcimer and the harpsichord were already one piece of
+code (the piano's strings, `src/piano.cc`), so the unison there is one place, not four.
+
+**Checked** (*measured*, 2026-12-02): with `PJ_DETUNE` unset, the demo of each of 20
+instruments rendered by the program before and after is the same file to the byte: grand,
+bright and upright piano, honky-tonk, electric grand, dulcimer, harpsichord, both electric
+pianos, the clavinet, the three effects (atmosphere, soundtrack, brightness), accordion,
+bandoneon, reed organ with and without its céleste, a synth string patch, the pad choir and
+the church organ. With `PJ_DETUNE` at 0 and at 3 the grand, the electric grand, the FM
+piano, the psaltery and the honky-tonk change. On the accordion's A4, `PJ_DETUNE=2` gives
+the same file as `PJ_ACC_BEAT=7`. (The accordion's demo lies where its 25 cent cap holds, so
+there a wider musette changes nothing: one A4 was rendered for it.) Nothing was listened to.
+
+### 9.2 The order of work
+
+| Step | What | Sound |
+|---|---|---|
+| 1 | Several sounders of one note on the shared units, layout and scale **[built, 9.1]** | the same |
+| 2 | The rest of sections 4 and 5: the synth voice's two cores, the three clocked oscillators, the pad's three singers, the church organ's céleste and pipes, the seats of strings, brass and choir | the same |
+| 3 | One string's two directions and a resonator beside its bar (sections 3, 6, 7): the same units; whether they belong under the same scale is open (they are not a tuner's choice) | the same |
+| 4 | A unison as one description (unit, spread from bass to top, each sounder's own share, when drawn), so a new instrument states it in one line and gets its knob | the same |
+| 5 | For the ear, each by itself, from section 8: the grand's unisons wider than a twentieth of a cent; the harpsichord's two 8' rows a little apart; a seat's own pitch for flutes and reeds | changes |
+
+### 9.3 Open, for the ear
+
+- **`PJ_DETUNE` itself:** what the instruments are like with every unison exactly in tune, and
+  at twice the spread. Not heard yet.
+- **With `PJ_DETUNE=0` the honky-tonk** loses its strings' spread, the treble's sag and the
+  flat strings' depth, and is a piano with tacks.
+

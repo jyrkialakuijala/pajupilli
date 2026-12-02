@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "detune.h"
 #include "pianoboard_data.h"
 #include "vmath.h"
 #include "maqam.h"
@@ -229,7 +230,7 @@ PianoDesign grandDesign() {
   des.damperContact = knob("PJ_PIANO_DAMPERCONTACT", des.damperContact);  // (the felt's cushion, s)
   des.rimShare = knob("PJ_PIANO_RIMSHARE", des.rimShare);                // (a knock in the case reaching the board)
   tuneByPartials(&des);
-  const double mistune = knob("PJ_PIANO_MISTUNE", 1.0);  // the unisons' spread (x the usual)
+  const double mistune = knob("PJ_PIANO_MISTUNE", 1.0) * detuneAll();  // the unisons' spread (x the usual; src/detune.h)
   des.unisonCents[0] = mistune * 0.08;
   des.unisonCents[1] = mistune * 0.03;
   // (How far off the vertical the blow sets the string swinging: the
@@ -556,7 +557,7 @@ void Piano::build() {
     // (PJ_PIANO_UNIDET >= 0: every unison exactly that far apart (cents), for the coupling study)
     static const double kUniDet = knob("PJ_PIANO_UNIDET", -1);
     const double spread = kUniDet >= 0 ? kUniDet : lerp(d_.unisonCents[0], d_.unisonCents[1], st.key / 87.0) * (0.7 + 0.6 * r);
-    double cents = s.strings == 1 ? 0 : s.strings == 2 ? (j == 0 ? -0.5 : 0.5) * spread : (j - 1) * spread;
+    double cents = eitherSide(j, s.strings) * spread;  // (two: half a spread flat and sharp; three: one flat, one true, one sharp)
     // (an out-of-tune piano: a trichord's outer strings either side of its true middle one, by a
     // spread growing from the bass (x 0.67) to the treble (x 1.33), each key x 0.6 .. 1.4; the
     // wound bichords clean)
@@ -571,14 +572,14 @@ void Piano::build() {
       const double side = s.strings == 2 ? (j == 0 ? -1 : 1) : j - 1.0;
       const double hz = (side != 0 ? side * (0.6 + 0.8 * draw2()) : 0.4 * (draw2() - 0.5) * 2 * 0.5) * d_.honkyHz;
       static const double kCap = knob("PJ_HONKY_CAP", 20.0);
-      cents += std::clamp(1200 * std::log2(1 + hz / s.f1), -kCap, kCap);
+      cents += std::clamp(apartCents(Apart::kHertz, hz, s.f1), -kCap, kCap);
     }
     // (the treble's strings drift flat too, each its own: uniform 0 .. -1 Hz above middle C,
     // 0 .. -2 Hz above C5; PJ_HONKY_TREBLEFLAT scales it)
     if (d_.honkyHz > 0 && st.key + 21 > 60) {
-      static const double kTf = knob("PJ_HONKY_TREBLEFLAT", 1.0);
+      static const double kTf = knob("PJ_HONKY_TREBLEFLAT", 1.0) * detuneAll();
       const double hz = (st.key + 21 > 72 ? 2.0 : 1.0) * kTf * draw2();
-      cents += 1200 * std::log2(1 - hz / s.f1);
+      cents += apartCents(Apart::kHertz, -hz, s.f1);
     }
     if (d_.flatShare > 0 && draw2() < d_.flatShare) {
       // (a string gone flat: by up to flatMax cents, or by about flatHz hertz, x 0.7 .. 1.3,

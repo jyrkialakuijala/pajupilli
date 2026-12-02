@@ -7,8 +7,15 @@
 //     lead changes hands:
 //       one foot, or two or four joining one by one: boots on the bass's beats, 2-5 ms loose, softer in the plain fours;
 //       the hands on 2 and 4, two or four people joining one by one; always the last stretch, to four bars before the end (two if slow);
-//       the fingers of one whose part rests, on 2 and 4 on the body of the instrument they hold, from two bars after their last note to a
-//       bar before their next. The body: its air and wood modes, struck by three fingertips (the place a little different each time), the
+//       the hands of one whose part rests (four bars on end are enough), on 2 and 4 on the body of the instrument they hold, from two
+//       bars after their last note to a bar before their next; in a stretch of their own a groove (the owner): 1 the fist, 2 the
+//       fingers (or knuckles), 3 the palm, 4-and the fingers rolled; in the small bodies the fist and palm become the palm and fingers;
+//       at times for four bars another beat (palm-palm-palm-palm, fist-palm-palm-palm,
+//       fist-fingers-fist-fingers, fist-palm-fingers-roll); just 2 and 4 in its first two bars, and softly in a pause or under a single foot
+//       when they rest a short while (4 to 12 bars). The body: its air and wood
+//       modes, struck by three fingertips, two knuckles, the palm (wide: the low modes, and it lies a moment on the wood) or
+//       the side of a fist (heavy and soft: the air and the lowest wood), or fingers rolled one after another (the place a little
+//       different each time), the
 //       strings damped.
 //   - the voices only where a solo is ending (the owner: "they shouldn't shout something when someone just started their solo ... first
 //     beat of last bar or any beat on second last bar"): the next one's name ("Fiddle!"), "last time!" before the last solo, once "take it home!", or a "hey!"
@@ -42,6 +49,8 @@ struct LifeEvent {
   std::shared_ptr<const SpokenCall> said = nullptr;  // kWord
   bool cue = false;  // a word that tells something: no cheer near it
   int box = 0;       // kTap: whose body (0 guitar, 1 double bass, 2 banjo, 3 fiddle)
+  enum Stroke { kFingers, kKnuckles, kPalm, kFist, kRoll };
+  Stroke stroke = kFingers;  // kTap: with what (kRoll: one finger of a roll)
 };
 struct LifeNote { double t, beat; int ch, key, program; float loud; };  // by onset; loud: velocity x volume
 struct LifePlan {
@@ -81,12 +90,14 @@ class BandPerson {
   std::unique_ptr<ClapModel> hands_;
   // The fingers on the instrument's body.
   static constexpr int kBoxModes = 9;
-  struct Finger { double t = 1e9, at = 0, len = 0.002, force = 0; float place[kBoxModes] = {}; } fing_[8];
+  struct Finger { double t = 1e9, at = 0, len = 0.002, force = 0; float skin = 1, bone = 0; float place[kBoxModes] = {}; } fing_[8];
   int fingNext_ = 0, box_ = -1;
   float bre_[kBoxModes] = {}, bim_[kBoxModes] = {}, bc_[kBoxModes] = {}, bs_[kBoxModes] = {}, bshare_[kBoxModes] = {};
-  float skin_ = 0, skinLp_ = 0, skinHp_ = 0;
+  float skin_ = 0, skinLp_ = 0, skinHp_ = 0, bone_ = 0, boneLp_ = 0, boneHp_ = 0;
+  int muteLeft_ = 0;  // (a palm or a fist left on the wood a moment: the modes damped)
+  float mute_ = 1;
   void setBox(int box);
-  void startTap(double strength);
+  void startTap(double strength, LifeEvent::Stroke how);
   float tap();
   Rng tapRng_;
   // The voice.

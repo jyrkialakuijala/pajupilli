@@ -17,7 +17,8 @@ vibrato), `Hairpins.md` (the line and the gesture are two layers), `Phrases.md`,
 **Decided 2026-12-02.** The owner, of the second prototype (joins; joins with a line 1.6x): both "seemed good", but it was not clear what to listen
 for, and the choice of the method was left to me. Chosen: lines, joins, accents and the trumpet's air on by default; the tune's line
 a quarter larger (`PJ_LINE_FORE` 1.25), those who go with it as before, so a larger line is not a larger swell of the whole band.
-Only solo melodies have been heard so, not the pieces. Before: the suite with the lines on and off on one build (only
+Heard on two pieces the same night: "joy-2 much better than joy-1, manor-2 not worse than manor-1" (a carol with brass
+and horn; a film-like piece with strings and brass). Before: the suite with the lines on and off on one build (only
 the brass section's own balance check differs: it is now run with them off); 21 pieces rendered both ways (no NaN, lengths
 the same); two faults found and mended: the brass section went 33 dB a unit on a loud key alone, and the horn 33 from C5 up,
 whose climax in a carol set the song's peak and turned the whole song 4 dB down (now 2.4: the climax is still the

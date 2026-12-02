@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "detune.h"
 #include "pianoinst.h"
 #include "vmath.h"
 
@@ -107,8 +108,8 @@ PianoDesign electricGrandDesign() {
   for (int key = 55; key <= 88; ++key) d.key[key - 1].f1 = d.key[key - 13].f1 * part(key - 12, 2);
   for (int key = 42; key >= 1; --key)
     d.key[key - 1].f1 = d.key[key + 11].f1 * std::sqrt(part(key + 12, 1) / part(key, 2) * part(key + 12, 2) / part(key, 4));
-  d.unisonCents[0] = 2.0;
-  d.unisonCents[1] = 0.4;
+  d.unisonCents[0] = 2.0 * detuneAll();  // (src/detune.h)
+  d.unisonCents[1] = 0.4 * detuneAll();
   d.bridge = PianoDesign::Bridge::kRigid;
   d.output = PianoDesign::Output::kPickup;
   // The bridge on urethane strips over a duralumin plate (one maker's 1977

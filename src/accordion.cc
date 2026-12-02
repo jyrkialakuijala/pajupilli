@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include "knob.h"
+#include "detune.h"
 #include "vmath.h"
 #include "maqam.h"
 
@@ -114,7 +115,7 @@ AccordionModel::AccordionModel(const Instrument& inst)
   // The musette: the two outer 8' sets this many beats a second apart from
   // the middle at A4, rising slowly with the pitch (tuned in beats, not
   // cents: the low notes wider in cents, ~25 c at most).
-  const double beat = knob("PJ_ACC_BEAT", 3.5);
+  const double beat = knob("PJ_ACC_BEAT", 3.5) * detuneAll();
   Rng rng(0x5eed1234u);
   auto urand = [&rng] { return rng.sym(); };
   keys_.resize(kHi - kLo + 1);
@@ -130,12 +131,11 @@ AccordionModel::AccordionModel(const Instrument& inst)
       sets.push_back({hz, true});
       sets.push_back(m - 12 >= 28 ? Set{hz / 2, true} : Set{2 * hz, true});
     } else {  // the musette: 8' in tune (the cassotto), one flat, one sharp
-      const double b = beat * std::sqrt(hz / 440);
-      const double c = std::min(25.0, 1200 * std::log2(1 + b / hz));
+      const double c = std::min(25.0, apartCents(Apart::kBeats, beat, hz));
       sets.push_back({hz, true});
       if (c > 0.05) {
-        sets.push_back({hz * std::exp2(-c / 1200), false});
-        sets.push_back({hz * std::exp2(c / 1200), false});
+        sets.push_back({hz * centsRatio(-c), false});
+        sets.push_back({hz * centsRatio(c), false});
       }
     }
     double eight[2] = {};  // (the bandoneón: each direction's 8' reed as tuned)

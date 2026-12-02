@@ -31,7 +31,9 @@ plan. The code is in `src/midifile.cc` (the swirls, the ending) and `src/drumkit
 - **The swirl's speed (2026-11-29, the owner).** A turn lasts 0.3 to 0.8 s whatever the tempo (sluggish past 1 s, jerky under 0.2), so the
   note value changes: a swung eighth (3 : 2) under 75 a minute, a quarter note to 160, a half note to 380, then a bar. A dense texture moves the
   first two borders down (to 64 and 150 at the most), a sparse one up (to 78 and 184), a two-feel to 60 and 150; decided by 8 bars, each kept unless 10 % past its border; a waltz has quarters to 205, then a bar; where the tempo moves in a phrase a turn is halved or doubled to stay within 0.25-1 s; outside jazz time by the tempo alone
-  (`swirlTurn` in `src/rideplan.h`; `PJ_SNARE_TURN`, beats a turn: fixed). It was two beats, one under 71: at 110 (sixteengoing.mid) heard as perhaps twice too
+  (`swirlTurn` in `src/rideplan.h`; `PJ_SNARE_TURN`, beats a turn: fixed). **A ballad turns in two beats (2026-12-02, the owner, of Over the Rainbow at 61
+  turning a swung eighth, 0.5 s: "feel like the swoosh is going 4x per second, way way too much for a ballad").** Under ~85 a minute (dense 75, sparse 90) a turn is
+  a half note, as the ballad's circle under the ride's figure; such a turn may last 3 s before it is halved. Over the Rainbow: the high band's swell 2.0 Hz -> 0.5 Hz. It was two beats, one under 71: at 110 (sixteengoing.mid) heard as perhaps twice too
   slow. The hand gathers speed into the beat and lets go behind it (`PJ_SNARE_SKEW` 1), the pull on the beat, the stronger on 2 and 4
   (`PJ_SNARE_TURN24` 0.35). A quicker turn is lighter on the head, as loud as before: within 1 dB at 2-6 kHz (`PJ_SNARE_TURNLOAD` 1; 0: 5 dB louder a doubling).
 

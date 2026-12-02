@@ -11,7 +11,7 @@
 
 namespace pajupilli {
 
-HornPlayer::HornPlayer(Horn& h) : Performer(h), horn_(h) {
+HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   kDynP_ = knob("PJ_HORNDYNP", 1.2);     // breath: x3.3 from pp to ff (or the design's dynP)
   if (inst_.design && inst_.design->lip && inst_.design->lip->dynP > 0 && !std::getenv("PJ_HORNDYNP")) kDynP_ = inst_.design->lip->dynP;
   kDynLip_ = knob("PJ_HORNDYNLIP", 0);
@@ -73,11 +73,7 @@ void HornPlayer::seed(unsigned s) {
   airIn_.seed(s);
   vib_.seed(s);
   if (s == 0) return;
-  vib_.rateMul = 1 + 0.08 * urand();
-  vib_.depthMul = 1 + 0.15 * urand();
-  flutterRate_ = 27 + 4 * urand();
-  vib_.setPhase(M_PI * (1 + urand()));
-  flutterPhase_ = M_PI * (1 + urand());
+  ownWays();
 }
 
 // A section's player (research/brass_section.md 11.3), fixed for its seat: its mean pitch spread
@@ -106,8 +102,7 @@ void HornPlayer::setHold(bool h) {
 
 void HornPlayer::noteOn(int midi, int velocity) {
   if (!info(midi)) return;
-  held_[midi] = 1;
-  if (stackTop_ < 16) stack_[stackTop_++] = midi;
+  pressKey(midi);
   // A key let go a moment ago, the air still on: a keyboard's legato (the
   // fingers seldom overlap the keys), slurred from the old note.
   const bool caught = pendingOff_ > 0;
@@ -151,11 +146,7 @@ void HornPlayer::noteOn(int midi, int velocity) {
 
 void HornPlayer::noteOff(int midi) {
   if (midi < 0 || midi > 127) return;
-  held_[midi] = 0;
-  int w = 0;
-  for (int r = 0; r < stackTop_; ++r)
-    if (stack_[r] != midi) stack_[w++] = stack_[r];
-  stackTop_ = w;
+  liftKey(midi);
   if (midi != note_) return;
   if (stackTop_ > 0) {
     note_ = stack_[stackTop_ - 1];
@@ -378,23 +369,15 @@ void HornPlayer::render(float* out, int n) {
     if (gliding()) glideEar();
     if (ear_ && note_ >= 0) earClock_ += bdt;
     {  // wander: breath support (~1 Hz), lips (~2 Hz)
-      auto lp2 = [&](double& a, double& b, double hz) {
-        const double k = 1 - std::exp(-2 * M_PI * hz * bdt);
-        a += k * (urand() * std::sqrt(1 / k) * 0.7 - a);
-        b += k * (a - b);
-      };
-      lp2(w1a_, w1b_, 1.0);
-      lp2(w2a_, w2b_, 2.0);
+      wanderOn(bdt);
     }
-    velDyn_ += (1 - std::exp(-bdt / 0.06)) * (velDynTarget_ - velDyn_);
+    followVelocity(bdt);
     Embouchure e = horn_.embouchure();
     double lungTarget = 0;
     // Vibrato (from the breath), fading in after 300 ms; a horn player seldom uses it.
     // (performer.h: Vibrato, a rotating complex number, breathing.)
-    vib_.cueFrom(vibFrom_);  // (the director's delay, where there is one)
-    const double sv = vib_.step(bdt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_,
-                                std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);
-    const double vib = vibDepth_ * vib_.depthMul * vib_.env();
+    const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
+    const double vib = vibratoDepth();
     if (note_ >= 0) {
       const double dyn = std::clamp(dyn_ + breathCtl_ + velDyn_, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));
       const double f = glideFrequency();  // (a glide: the lips slide through the partials)
@@ -443,8 +426,7 @@ void HornPlayer::render(float* out, int n) {
       setNow_ = set;
     }
     // Lungs: a fast push, a slower release.
-    const double tc = lungTarget > lung_ ? lungAttack_ : release_;
-    lung_ += (1 - std::exp(-bdt / tc)) * (lungTarget - lung_);
+    fillLungs(bdt, lungTarget);
     tongueClock_ += bdt;
     sinceOn_ += bdt;
     sinceOff_ += bdt;
@@ -452,11 +434,7 @@ void HornPlayer::render(float* out, int n) {
     e.tongue = tongueClock_ < tongueClosed_ ? 0 : std::min(1.0, (tongueClock_ - tongueClosed_) / tongueRelease_);
     e.tongue = tongueFloor_ + (1 - tongueFloor_) * e.tongue;
     e.tongue *= tongueStop();
-    if (flutter_ > 0) {  // flutter tongue (or a growl)
-      flutterPhase_ += 2 * M_PI * flutterRate_ * bdt;
-      if (flutterPhase_ > 2 * M_PI) flutterPhase_ -= 2 * M_PI;
-      e.tongue *= 1 - flutter_ * 0.5 * (1 + std::sin(flutterPhase_));
-    }
+    flutterTongue(bdt, 1, e.tongue);  // flutter tongue (or a growl)
     e.lung = lung_ * (1 + vib * sv) * (1 + 0.03 * wander_ * w1b_);
     e.glottis = 1.5e-4;
     e.noise = 0.01 * noiseCtl_ * std::exp(-setFocus_ * setNow_);

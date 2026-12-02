@@ -207,4 +207,19 @@ moved over by itself and compared.
   push (5 ms against the others' 4 and 8) are set in its constructor.
 - **Not moved yet:** `noteOn`'s rules, the attack tables, the pose, the ear's calls: step 2.
 
-CHECK
+**Checked** (*measured*, 2026-12-02), the program built from the same sources before and
+after the step:
+
+| What was rendered | Result |
+|---|---|
+| The demo of 23 instruments: flute, piccolo, recorder, pan flute, shakuhachi, ocarina, whistle, bottle, oboe, English horn, clarinet, alto and tenor saxophone, bassoon, bagpipe, trumpet, horn, trombone, tuba, the brass section, and a synth lead, a grand piano and a violin beside them | every file the same to the byte |
+| 25 s of random keys, velocities, flutter, vibrato, pedal and overlapping keys (the program's own fuzz run, one seed) on flute, pan flute, recorder, clarinet, alto saxophone, oboe, trumpet, horn, trombone | every sound the same to the byte |
+| Two whole pieces with seated players (a symphony's movement, 9 min; a piano concerto's movement, 12 min) | each the same to the byte |
+| The reference build twice on the symphony | the same file: a difference would have been the step's |
+
+A third piece (a cantata's opening, 25 min) agrees to the byte through its first 19 min: the
+reference render was cut off there while its file was being written, with the same peak
+reported by both.
+
+**Seen on the way:** in the fuzz run the trombone's highest sample is 10.8 and the trumpet's
+2.2 (full scale 1), before and after alike. Not looked into.

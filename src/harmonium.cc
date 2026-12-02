@@ -8,6 +8,7 @@
 #include <string>
 
 #include "knob.h"
+#include "detune.h"
 #include "rng.h"
 #include "vmath.h"
 #include "maqam.h"
@@ -146,7 +147,7 @@ HarmoniumModel::HarmoniumModel(const Instrument& inst)
     for (const Row& row : rows) {
       if (row.trebleOnly && !treble) continue;
       double f = hz * row.foot;
-      if (row.beats > 0) f += row.beats * std::sqrt(f / 440);  // the céleste: its beats rise slowly with pitch
+      if (row.beats > 0) f += apartHz(Apart::kBeats, row.beats * detuneAll(), f);  // the céleste: its beats rise slowly with pitch
       f *= std::exp2(1.0 * urand() / 1200);                   // the tuner's last scrape, ~1 c
       FreeReedBuild b = harmoniumReed(f, row.voicing);
       b.set *= 1 + 0.05 * urand();

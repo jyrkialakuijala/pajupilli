@@ -76,9 +76,10 @@ struct Groove {
   char kind = 'p';
 };
 // The brushes' swirl, how long a turn is (the owner's notes, 2026-11-29; JazzDrumming.md): 0.3 to 0.8 s whatever the tempo (sluggish
-// past 1 s, jerky under 0.2), so the note value changes with it: a swung eighth under 75 a minute, a quarter note to 160, a half note to 380,
-// then a bar. A dense texture moves the first two down (to 64 and 150 at the most), a sparse one up (to 78 and 184); a two-feel takes the half
-// note from 150 and the quarter from 60. A waltz has no half notes: quarters to 205, then a bar. By 8 bars, each kept unless 10 % past its border.
+// past 1 s, jerky under 0.2), so the note value changes with it: a quarter note to 160, a half note to 380, then a bar. A ballad, under
+// ~85 a minute, turns in two beats (2026-12-02, the owner: a swung eighth there, 0.5 s at 61, "way way too much for a ballad"). A dense
+// texture moves the first two borders down (to 75 and 150 at the most), a sparse one up (to 90 and 184); a two-feel takes the half note from
+// 150 and the quarter from 60. A waltz has no half notes: quarters to 205, then a bar. By 8 bars, each kept unless 10 % past its border.
 struct SwirlPhrase { double bpm = 120, onsets = 2; bool twoFeel = false; double beatsPerBar = 4; };  // (onsets: the band's, not the drums', a beat)
 double swirlTurn(const SwirlPhrase& p, double before);  // (before: the phrase before's; 0: none)
 std::vector<Groove> planGrooves(const std::vector<GroovePhrase>& phrases, std::string* summary);

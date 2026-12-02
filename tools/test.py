@@ -2360,7 +2360,7 @@ def pick_bass():
     hfl = lambda x, fs, t1: 10 * math.log10(np.mean(sosfiltfilt(butter(4, 2000, 'high', fs=fs, output='sos'), x)[:int(t1 * fs)] ** 2) + 1e-30)
     # The held pick on its own: the open E of the P, the coil's EMF.
     exe = os.path.join(ROOT, 'tools', '.pickcontact')
-    b = subprocess.run(['g++', '-O3', '-march=native', '-ffast-math', '-std=c++17', '-Isrc', 'tools/pickcontact.cc', 'src/guitar.cc', 'src/bassspec.cc', '-o', exe],
+    b = subprocess.run(['g++', '-O3', '-march=native', '-ffast-math', '-std=c++17', '-Isrc', 'tools/pickcontact.cc', 'src/guitar.cc', 'src/bassspec.cc', 'src/maqam.cc', '-o', exe],
                        capture_output=True, text=True, cwd=ROOT)
     if b.returncode:
         check('pick-bass: tools/pickcontact.cc builds', False, b.stderr.strip()[-300:])
@@ -2572,7 +2572,7 @@ def slap_bass():
     import numpy as np
     from scipy.io import wavfile
     exe = os.path.join(ROOT, 'tools', '.slapfret')
-    b = subprocess.run(['g++', '-O2', '-std=c++17', '-Isrc', 'tools/slapfret.cc', 'src/guitar.cc', 'src/bassspec.cc', '-o', exe],
+    b = subprocess.run(['g++', '-O2', '-std=c++17', '-Isrc', 'tools/slapfret.cc', 'src/guitar.cc', 'src/bassspec.cc', 'src/maqam.cc', '-o', exe],
                        capture_output=True, text=True, cwd=ROOT)
     if b.returncode:
         check('slap: tools/slapfret.cc builds', False, b.stderr.strip()[-300:])
@@ -4062,6 +4062,7 @@ def organ_stops():
     # 2nd or 3rd harmonic within 12 dB of the fundamental: not a sine) and on an even line (the five
     # keys' K-weighted levels within 6 dB: a reed's flow per unit of its scale rose ~27 dB to the top).
     # (speaking within 150 ms, the pedal's within 200)
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
     from levels import k_weight
     rbad, worst = [], {}
     reeds = {'trompete8': 1, 'trompete16': 0.5, 'trompette8': 1, 'oboe8': 1, 'clairon4': 2, 'cromorne8': 1,

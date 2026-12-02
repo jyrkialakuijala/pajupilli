@@ -12,7 +12,7 @@
 
 namespace pajupilli {
 
-ReedPlayer::ReedPlayer(Reed& r) : Performer(r), reed_(r) {
+ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
   kDynP_ = knob("PJ_REEDDYNP", 0.7);    // breath: x2 from pp to ff
   kDynLip_ = knob("PJ_REEDDYNLIP", 0.3);  // louder: the lips give a little
   kVelDyn_ = knob("PJ_VELDYN", 0.35);
@@ -63,11 +63,7 @@ void ReedPlayer::seed(unsigned s) {
   vib_.seed(s);
   if (s == 0) return;
   for (int i = 0; i < 4; ++i) urand();
-  vib_.rateMul = 1 + 0.08 * urand();
-  vib_.depthMul = 1 + 0.15 * urand();
-  flutterRate_ = 27 + 4 * urand();
-  vib_.setPhase(M_PI * (1 + urand()));
-  flutterPhase_ = M_PI * (1 + urand());
+  ownWays();
 }
 
 double ReedPlayer::pitchTrim() const {
@@ -105,8 +101,7 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     return;
   }
   if (!info(midi)) return;
-  held_[midi] = 1;
-  if (stackTop_ < 16) stack_[stackTop_++] = midi;
+  pressKey(midi);
   const bool legato = note_ >= 0 && blowing_ && (stackTop_ > 1 || hold_);
   // (held into the room: a new phrase after a rest or a phrase's end; src/heldaim.h)
   if (!legato && (sinceOff_ > 0.35 || aimEnd_)) aimNew_ = true;
@@ -176,11 +171,7 @@ void ReedPlayer::noteOff(int midi) {
   if (midi < 0 || midi > 127) return;
   for (Drone& d : drones_)
     if (d.midi == midi) { d.pipe.stop(); d.midi = -1; return; }
-  held_[midi] = 0;
-  int w = 0;
-  for (int r = 0; r < stackTop_; ++r)
-    if (stack_[r] != midi) stack_[w++] = stack_[r];
-  stackTop_ = w;
+  liftKey(midi);
   if (midi != note_) return;
   if (stackTop_ > 0) {
     const int from = note_;
@@ -337,24 +328,16 @@ void ReedPlayer::render(float* out, int n) {
     if (gliding()) glideEar();
     if (ear_ && note_ >= 0) earClock_ += bdt;
     {  // wander: breath support (~1 Hz), lips (~2 Hz)
-      auto lp2 = [&](double& a, double& b, double hz) {
-        const double k = 1 - std::exp(-2 * M_PI * hz * bdt);
-        a += k * (urand() * std::sqrt(1 / k) * 0.7 - a);
-        b += k * (a - b);
-      };
-      lp2(w1a_, w1b_, 1.0);
-      lp2(w2a_, w2b_, 2.0);
+      wanderOn(bdt);
     }
-    velDyn_ += (1 - std::exp(-bdt / 0.06)) * (velDynTarget_ - velDyn_);
+    followVelocity(bdt);
     Embouchure e = reed_.embouchure();
     double lungTarget = 0;
     // Vibrato, fading in after 300 ms: the breath, or the jaw (rp.vib = 1).
     // (performer.h: Vibrato, a rotating complex number, breathing.)
-    vib_.cueFrom(vibFrom_);  // (the director's delay, where there is one)
-    const double sv = vib_.step(bdt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_,
-                                std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);
+    const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
     // (A clarinet, rp.vib < 0, plays straight: classical clarinettists use none.)
-    const double vib = rp.vib < 0 ? 0 : vibDepth_ * vib_.depthMul * vib_.env();
+    const double vib = rp.vib < 0 ? 0 : vibratoDepth();
     const double jaw = std::max(0.0, rp.vib);
     if (note_ >= 0) {
       const double dyn = bag_ ? std::clamp(0.5, dynLo[note_], std::max(dynLo[note_], dynHi[note_]))
@@ -396,8 +379,7 @@ void ReedPlayer::render(float* out, int n) {
       }
     }
     // Lungs: a fast push, a slower release.
-    const double tc = lungTarget > lung_ ? lungAttack_ : release_;
-    lung_ += (1 - std::exp(-bdt / tc)) * (lungTarget - lung_);
+    fillLungs(bdt, lungTarget);
     tongueClock_ += bdt;
     sinceOn_ += bdt;
     sinceOff_ += bdt;
@@ -420,11 +402,7 @@ void ReedPlayer::render(float* out, int n) {
     // on the way down: up to 3-4 dB louder after the key was up.)
     if (blowing_) lungHeld_ = lung_;
     else if (lungHeld_ > 0) e.tongue *= std::clamp(lung_ / lungHeld_, 0.0, 1.0);
-    if (flutter_ > 0) {  // flutter tongue (or a growl)
-      flutterPhase_ += 2 * M_PI * flutterRate_ * bdt;
-      if (flutterPhase_ > 2 * M_PI) flutterPhase_ -= 2 * M_PI;
-      e.tongue *= 1 - flutter_ * 0.5 * (1 + std::sin(flutterPhase_));
-    }
+    flutterTongue(bdt, 1, e.tongue);  // flutter tongue (or a growl)
     e.lung = lung_ * (1 + (1 - jaw) * vib * sv) * (1 + 0.04 * wander_ * w1b_);
     e.glottis = 1.5e-4;
     e.noise = 0.01 * noiseCtl_ * std::exp(-setFocus_ * setNow_);

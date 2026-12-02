@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "knob.h"
+#include "detune.h"
 #include "piano.h"
 #include "vmath.h"
 
@@ -58,7 +59,7 @@ PianoDesign dulcimerDesign() {
   }
   tuneByPartials(&des);
   // The courses are never quite in tune with themselves: the shimmer.
-  const double mistune = knob("PJ_DULCIMER_MISTUNE", 1.0);
+  const double mistune = knob("PJ_DULCIMER_MISTUNE", 1.0) * detuneAll();
   des.unisonCents[0] = mistune * 1.2;
   des.unisonCents[1] = mistune * 0.8;
   des.pedalNoise = 0;  // (no dampers)

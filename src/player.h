@@ -5,7 +5,7 @@
 #include "flute.h"
 #include "heldaim.h"
 #include "longnote.h"
-#include "performer.h"
+#include "windplayer.h"
 #include "rng.h"
 #include "slurs.h"
 
@@ -13,7 +13,7 @@
 
 namespace pajupilli {
 
-class Player : public Performer {
+class Player : public WindPlayer {
  public:
   explicit Player(Flute& f);
   void noteOn(int midi, int velocity) override;
@@ -53,10 +53,8 @@ class Player : public Performer {
   double keyClock_ = 1e9, kTrillFast_;
   int lastKey_ = -1;
   Flute& flute_;
-  int held_[128] = {};
-  int stackTop_ = 0, stack_[16];
   double kFace_ = 1;
-  double kW_, kY0_, kY0Exp_, kPipeLips_, kP_, kVibThroat_, breath_;
+  double kW_, kY0_, kY0Exp_, kPipeLips_, kVibThroat_, breath_;
   // A pan flute's vibrato (direct): the director plans it, the player chooses its kind per note:
   // the throat's share (vibThroat_), the hand's (vibHand_: the instrument rocked under the lips,
   // the rim covered and uncovered: pitch and colour, little level), the rest the diaphragm.
@@ -105,26 +103,15 @@ class Player : public Performer {
   bool aimNew_ = false, aimEnd_ = false, aimKind_ = false;
   unsigned aimSeed_ = 0;
   double glottisClock_ = 1e9;
-  Vibrato vib_;  // its own vibrato (performer.h)
-  double lung_ = 0;
-  double tongueClock_ = 1e9, tongueRelease_ = 0.005, tongueClosed_ = 0.004;
-  double lungAttack_ = 0.005, sinceOff_ = 1e9;
-  double flutterPhase_ = 0;
-  double flutterRate_ = 27;  // this player's own
-  double sinceOn_ = 0;
-  double velAccent_ = 0;
-  int keyVel_ = 64;
   bool kLipCloseAll_ = true;
   double regKick_ = 0, kLipClose_ = 0.012, kRelTune_ = 0, lungHeld_ = 0, kKickH_ = 0, kKickY_ = 0, kGeoH_ = 0.5, kGeoY_ = 1, kKickP_, kKickW_, kKickT_, kKickDyn_, kSlurKick_ = 1.9, kVentKickDyn_ = 0,
          kVentKickT_ = 0.04, kickT_ = 0.06;
   double slurKick(int to);  // the register kick for a slur up to `to` (sets its duration)
-  double kDynH_, kDynP_, kVelDyn_;
+  double kDynH_;
   double kAttackKick_;
-  // Slow random wander of breath support, jet aim and lip opening (~0.3-4 Hz).
-  Rng rng_{4242};
-  double w1a_ = 0, w1b_ = 0, w2a_ = 0, w2b_ = 0, w3a_ = 0, w3b_ = 0;
-  double urand() { return rng_.sym(); }  // -1 .. 1
-  double velDyn_ = 0, velDynTarget_ = 0;  // dynamics offset from key velocity
+  // The flutist's third slow wander, the lips' opening (~3 Hz), beside the breath support's and
+  // the jet's aim (src/windplayer.h).
+  double w3a_ = 0, w3b_ = 0;
   // A practised slur (src/slurs.h; tools/slurs.py, kind 'jet'): on top of the register kick, the
   // air pushed or eased at the change, the lips' jet shortened (up) or lengthened (down) and
   // settling, the fingers' speed, the lips and air going first (lead), or a soft tongue ("d").
@@ -140,9 +127,6 @@ class Player : public Performer {
   double kJoinTongue_, joinLen_ = 0;
   double touchScale() const;
   int slurDir_ = 0;
-  double slurAir_ = 0, slurLip_ = 0, slurDip_ = 0, slurAirT_ = 0.03, slurLipT_ = 0.03, slurDipT_ = 0.08, sinceSlur_ = 1e9;
-  double leadLeft_ = 0, leadSpeed_ = 1, tongueFloor_ = 0;
-  const char* leadHoles_ = nullptr;
 };
 
 }  // namespace pajupilli
