@@ -438,13 +438,18 @@ void Player::applyNote(Attack a) {
     }
   }
   // A recorder's tongued (or breathed) start in its first register: a burst of breath at the tongue's
-  // opening, in the note's own periods, then the low steady pressure (Flute::pulseAt). Over the first
-  // register it does nothing, or cracks a shaky note. The bass's less: at full strength its A3 sounds
-  // the octave first. (PJ_RECORDER_PULSE, 1; 0: none)
+  // opening, then the low steady pressure (Flute::pulseAt), up to 3.9 (soprano), 4.8 (alto), 5.7 (tenor)
+  // or 6.9 (bass) times it: each size's best, measured on players the search did not use (the soprano's
+  // octave 10 dB up at twice its share). Above the first register it did nothing, or cracked a shaky note.
+  // (PJ_RECORDER_PULSE, 1: x this; 0: none)
   if (a != kSlur && a != kLu && !soft && flute_.duct() && std::strcmp(inst_.family, "recorder") == 0) {
     static const double kPulse = knob("PJ_RECORDER_PULSE", 1);
     const bool first = played(note_) && played(note_)->harmonic == 1;
-    if (kPulse > 0 && first) flute_.startPulse(6.67 * kPulse * (inst_.emb > 1.4 ? 0.6 : 1), noteFrequency(note_ - inst_.transpose), tongueClosed_);
+    const double size = std::strcmp(inst_.name, "soprano-recorder") == 0 ? 0.5
+                        : std::strcmp(inst_.name, "tenor-recorder") == 0 ? 0.8
+                        : std::strcmp(inst_.name, "bass-recorder") == 0  ? 1.0
+                                                                         : 0.65;  // (the alto, "recorder")
+    if (kPulse > 0 && first) flute_.startPulse(5.9 * size * kPulse, tongueClosed_);
   }
   // No two attacks alike: the tongue and the push vary by ~+-15 %.
   tongueRelease_ *= 1 + 0.15 * wander_ * urand();

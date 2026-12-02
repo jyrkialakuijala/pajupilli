@@ -56,9 +56,9 @@ class Flute : public Tube {
   void resetAir() override;
   // Introspection for tests.
   double mouthPressure() const { return pm_; }
-  // A tongued start's burst: the lungs' pressure x (1 + amp x a skewed Gaussian of the note's periods),
-  // from `wait` s on (the tongue's opening). See Flute::pulseAt.
-  void startPulse(double amp, double f0, double wait);
+  // A tongued start's burst: the lungs' pressure x (1 + amp x a skewed Gaussian in time), from `wait` s
+  // on (the tongue's opening). See Flute::pulseAt.
+  void startPulse(double amp, double wait);
   double jetVelocity() const { return uj_; }
   double windowFlow() const { return eq_; }
   double jetSplit() const { return ef_; }
@@ -86,8 +86,8 @@ class Flute : public Tube {
   double eg_ = 0, ers_ = 0, err_ = 0, ehl_ = 0, esw_ = 1e-4, ecnl_ = 0;
   // Mouth and jet.
   double pm_ = 0, uj_ = 0, tongue_ = 0;
-  double pulseAmp_ = 0, pulseHz_ = 0, pulseT_ = 0, pulseNow_ = 0, pulseStep_ = 0;  // (the burst, its slope a sample)
-  static double pulseAt(double periods);
+  double pulseAmp_ = 0, pulseT_ = 0, pulseNow_ = 0, pulseStep_ = 0;  // (the burst, its slope a sample)
+  static double pulseAt(double ms);
   static constexpr int kHist = 2048;
   float vHist_[kHist] = {};
   int hPos_ = 0;

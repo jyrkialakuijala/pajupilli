@@ -399,13 +399,15 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
   const bool silent = s.held == 0 && !s.v->player().busy() && now_ - s.lastOff > (windLine ? kFreshWind : kFresh);
   // (A one-voice instrument sounds all its keys in one voice: a gain would
   // move the notes still ringing; its stroke is chosen instead.)
+  // (The key's gain by the pitch it sounds: a note under the compass is played octaves up, and the gain of the
+  // file's key, under the table, was its lowest note's: the bass recorder's D3 sounded as D4 23 dB too loud.)
   if (velGain_ && velocityAsGain(s.v->instrument())) {
-    s.vgTo = fastPow(10.0, velocityGainDb(s.v->instrument(), velocity, key) / 20);
+    s.vgTo = fastPow(10.0, velocityGainDb(s.v->instrument(), velocity, pitch) / 20);
     s.vgTau = s.held ? 0.06 : 0.005;  // a slur moves there as the breath does; an attack at once
     s.vgAt = now_;
     if (silent) s.vg = s.vgTo;
   } else if (velGain_) {
-    velocity = velocityRemap(s.v->instrument(), velocity, key);
+    velocity = velocityRemap(s.v->instrument(), velocity, pitch);
   }
   // (A drum at the SoundFonts' level: its one gain, never moving (drumkit.cc).)
   if (!velocityAsGain(s.v->instrument()))

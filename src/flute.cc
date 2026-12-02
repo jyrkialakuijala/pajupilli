@@ -376,30 +376,30 @@ void Flute::embouchureGeometry() {
   ecnl_ = kVortex_ * kRho / (2 * 0.6 * 0.6 * sw * sw);  // vortex shedding (vena contracta 0.6)
 }
 
-// A start's burst of breath, over the note's periods from the tongue's opening (peak 1 near 0.8 of a
-// period, over by 2.5): the tongue's pocket of air let go, which starts the air column ringing. Found by
-// a simplex search of free 20-value pressure curves, then of this shape, for the bass recorder's F3 ..
-// C4; the same for every size. (A carrier at the fundamental and its octave added nothing.)
-double Flute::pulseAt(double u) {
-  constexpr double kMu = 0.47, kSigma = 0.68, kSkew = 1.74, kPeak = 1.428;  // (kPeak: the curve's own peak)
-  if (u < 0 || u > 4) return 0;
-  const double z = (u - kMu) / kSigma;
+// A start's burst of breath from the tongue's opening, the same in time for every note: near its peak as the
+// tongue opens (peak 1 at 0.6 ms), half by 7 ms, gone by about 15: the tongue's pocket of air let go, which
+// starts the air column ringing. Found by a search of shapes for the bass recorder's F3 .. C4 (free 20-value
+// curves, skewed Gaussians in periods, one to eight in ms over 8, 10 and 60 ms, a ring at the note, two pulses):
+// later breath or more pulses gained at most 2 ms, and on the notes above bent the pitch; a ring added nothing.
+double Flute::pulseAt(double ms) {
+  constexpr double kMu = 2.6, kSigma = 5.2, kSkew = -0.6, kPeak = 1.0982;  // (kPeak: the curve's own peak)
+  if (ms < 0 || ms > 30) return 0;
+  const double z = (ms - kMu) / kSigma;
   return std::exp(-0.5 * z * z) * std::erfc(-kSkew * z / std::sqrt(2.0)) / kPeak;
 }
 
-void Flute::startPulse(double amp, double f0, double wait) {
+void Flute::startPulse(double amp, double wait) {
   pulseAmp_ = amp;
-  pulseHz_ = f0;
   pulseT_ = -wait;
 }
 
 void Flute::controlStep() {
   const double blockDt = 16 / fs_;
-  if (pulseAmp_ > 0) {  // (lines between the control steps: at most a 20th of a period apart)
+  if (pulseAmp_ > 0) {  // (lines between the control steps, 0.3 .. 0.4 ms apart)
     pulseT_ += blockDt;
-    const double to = pulseAmp_ * pulseAt(pulseT_ * pulseHz_);
+    const double to = pulseAmp_ * pulseAt(1e3 * pulseT_);
     pulseStep_ = (to - pulseNow_) / 16;
-    if (pulseT_ * pulseHz_ > 4) pulseAmp_ = pulseNow_ = pulseStep_ = 0;
+    if (pulseT_ > 0.03) pulseAmp_ = pulseNow_ = pulseStep_ = 0;
   }
   const double a = 1 - std::exp(-blockDt / 0.002);  // 2 ms smoothing
   auto glide = [a](double& c, double t) { c += a * (t - c); };

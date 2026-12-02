@@ -199,8 +199,10 @@ on the recorder its notes ask for, by their sounding keys as the file writes the
   differences, ~3 dB, stay). In the `dry` room the alto and tenor are uneven by that.
 
 - A tongued start in the first register is a burst of breath at the tongue's opening (`Flute::pulseAt`: a skewed Gaussian
-  over 2.5 of the note's periods, up to 7.7 times the pressure, 5 times on the bass), then the low steady pressure: the notes
-  speak 10-25 % sooner (the bass's C4 in 66 ms for 79; its F3 hardly, 294 for 295), no sharper. `PJ_RECORDER_PULSE=0`: none.
+  in time, the same for every note, its peak 0.6 ms after the tongue opens and gone by about 15 ms), up to 3.9 (soprano),
+  4.8 (alto), 5.7 (tenor) or 6.9 (bass) times the pressure, then the low steady pressure: the first register speaks 15-20 %
+  sooner (the bass's C4 in 43 ms for 60, its F3 hardly: 247 for 272), no sharper, the octave no louder. `PJ_RECORDER_PULSE`:
+  its strength (1; 0: none).
 
 `-play` prints each channel's choice. `-reinstrument recorder=tenor-recorder` keeps one instrument;
 `-reinstrument flute=recorder` chooses as above. `PJ_RECORDERS=0`: the alto for everything.
