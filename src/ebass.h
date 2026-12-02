@@ -40,7 +40,6 @@
 #include "bassplan.h"
 #include "guitar.h"
 #include "guitaramp.h"
-#include "bassorn.h"
 #include "performer.h"
 #include "rng.h"
 #include "tube.h"
@@ -106,7 +105,7 @@ class BassLinePlayer : public Performer, public SlurringBass {
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
   void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
-  // (-play) The left hand's ornaments (src/bassorn.h).
+  // (-play) The left hand's ornaments (src/bassplan.h).
   void setOrnaments(const std::vector<BassOrn>& o) { orns_ = o; ornAt_ = 0; }
 
  protected:

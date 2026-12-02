@@ -6827,11 +6827,12 @@ def brass_section():
     def balance(env=None):
         fs, y = play(tr, env)
         return [10 * np.log10(np.mean(y[int((0.9 + 1.5 * i) * fs):int((1.5 + 1.5 * i) * fs)] ** 2) + 1e-20) for i in range(len(segs))]
-    L = balance({'PJ_BRASS_MODE': 'pop'})
+    # (The volume lines off: the section's own balance, not the plan's shaping of these notes, whose top is the chord.)
+    L = balance({'PJ_BRASS_MODE': 'pop', 'PJ_LINES': '0'})
     check('brass-section: the balance (-play, the pop section: four keys 5-9 dB over one; velocity 40 -> 127 10-16 dB)',
           5 <= L[3] - L[2] <= 9 and 10 <= L[5] - L[4] <= 16, f'{L[3] - L[2]:+.1f}, {L[5] - L[4]:.1f} dB')
     check('brass-section: a key against a trumpet (-play, the pop section: 1-3 dB over it)', 1 <= L[1] - L[0] <= 3, f'{L[1] - L[0]:+.1f} dB')
-    L = balance()
+    L = balance({'PJ_LINES': '0'})
     info('brass-section: the balance as the file player seats it (a key against a trumpet, four keys against one, velocity 40 -> 127)',
          f'{L[1] - L[0]:+.1f}, {L[3] - L[2]:+.1f}, {L[5] - L[4]:.1f} dB')
     # Falls: a full bend down over 0.15 s on a held C5: every player falls (two semitones: the GM

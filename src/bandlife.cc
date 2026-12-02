@@ -34,7 +34,6 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   LifePlan plan;
   if (notes.empty() || beatTimes.size() < 16 || bars.size() < 10) return plan;
   const bool debug = knob("PJ_BAND_DEBUG", 0) > 0;
-  const double endBeat = notes.back().beat;
   auto at = [&](double b) {
     const double x = std::clamp(b, 0.0, double(beatTimes.size() - 1));
     const std::size_t i = std::min(std::size_t(x), beatTimes.size() - 2);
@@ -120,21 +119,6 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   };
   if (debug)
     for (const Solo& s : solo) std::fprintf(stderr, "    (solo: channel %d program %d, bars %d to %d, from %.2f s)\n", s.ch + 1, s.ch >= 0 ? program[s.ch] : -1, s.from + 1, s.to, at(barAt(s.from)));
-  // The feet.
-  const double half = from + 0.45 * (endBeat - from);
-  int stomps = 0;
-  for (double b = phase; b <= endBeat + 1e-6; b += unit) {
-    if (b < barAt(2)) continue;  // (the tune has begun)
-    const bool f = free.on.empty() || free.at(b);
-    const bool one = std::fabs(b - barAt(barOf(b))) < 0.1;
-    plan.ev.push_back({at(b) + 0.003 + 0.0025 * gauss(), 1, LifeEvent::kStomp, (f ? 0.8 : 0.45) * (one ? 1.0 : 0.75) * (1 + 0.1 * gauss())});
-    ++stomps;
-    if (b > half && f && rng.unit() < 0.85) plan.ev.push_back({at(b) + 0.005 + 0.004 * gauss(), 0, LifeEvent::kStomp, 0.5 * (one ? 1.0 : 0.7) * (1 + 0.12 * gauss())});
-  }
-  for (std::size_t k = 1; k < solo.size(); ++k) {
-    for (int w = 0; w < 4; ++w)
-      if (w != 1) plan.ev.push_back({at(barAt(solo[k].from)) + 0.006 + 0.011 * gauss(), w, LifeEvent::kStomp, 0.5 * (1 + 0.15 * gauss())});
-  }
   // The voices. A place at the end of a solo (or of an eight of one) that ends at bar e: the last bar's first beat, or a beat of the one before.
   int words = 0, unisons = 0;
   double voiceFree[4] = {-1e9, -1e9, -1e9, -1e9};
@@ -264,92 +248,159 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   // The end: a whoop and a "hey" after the last note.
   plan.ev.push_back({tEnd + 0.40 + 0.05 * rng.unit(), 2, LifeEvent::kWhoop, 0.9});
   plan.ev.push_back({tEnd + 0.62 + 0.1 * rng.unit(), 0, LifeEvent::kYeeHaw, 0.8});
-  // The hands: 2 and 4 (the beats the bass leaves), begun four bars into the solo that begins nearest the middle.
-  int claps = 0;
-  const double barLen = at(barAt(nBars / 2 + 1)) - at(barAt(nBars / 2));
-  std::size_t from4 = 0;
-  for (std::size_t k = 1; k < solo.size(); ++k)
-    if (!from4 || std::fabs(solo[k].from - 0.5 * nBars) < std::fabs(solo[from4].from - 0.5 * nBars)) from4 = k;
-  const int bars4 = std::lround(barAt(nBars / 2 + 1) - barAt(nBars / 2)) == 4;
-  if (from4 && bars4) {
-    const int begin = solo[from4].from + 4, stop = nBars - (barLen < 1.6 ? 4 : 2);
-    static const int kJoin[4] = {2, 0, 4, 1};  // (bars later)
-    double habit[4], own[4];
-    for (int w = 0; w < 4; ++w) { habit[w] = 0.009 * gauss(); own[w] = 1 + 0.12 * gauss(); }
-    // (the beats between the bass's, or by the bars when it walks)
-    const double back = unit == 2 ? phase + 1 : from + 1;
-    for (double b = back; b < barAt(stop) - 1e-6; b += 2) {
-      const int bar = barOf(b);
-      if (bar < begin || bar >= stop) continue;
-      const bool f = free.on.empty() || free.at(b);
-      for (int w = 0; w < 4; ++w) {
-        if (bar < begin + kJoin[w] || rng.unit() < 0.03) continue;
-        const double grow = std::min(1.0, 0.65 + 0.35 * (bar - begin - kJoin[w]) / 4.0);
-        const double four = std::lround(b - barAt(bar)) == 3 ? 1.06 : 1.0;
-        plan.ev.push_back({at(b) + 0.004 + habit[w] + 0.007 * gauss(), w, LifeEvent::kClap, own[w] * grow * four * (f ? 1.0 : 0.9) * (1 + 0.08 * gauss())});
-        ++claps;
-      }
-    }
-    if (debug) std::fprintf(stderr, "    (claps from bar %d, %.2f s, to bar %d, %.2f s)\n", begin + 1, at(barAt(begin)), stop, at(barAt(stop)));
-  }
-  // The fingers of those who rest (a draw of their own: the rest of the plan stays).
-  int taps = 0;
-  if (bars4) {
-    Rng tr(randomSeed(int(notes.size()), 4713));
+  // Feet, hands, fingers: variations of one thing (the owner), one at a time: each for 32 bars if there is room, at least 16 ("not to change too
+  // fast"), with pauses of eight bars (none, or a single foot) between some. The edges lie a few bars into a solo where one is near.
+  int stomps = 0, claps = 0, taps = 0, rests = 0;
+  {
+    Rng tr(randomSeed(int(notes.size()), 4713));  // (its own draws: the calls stay)
     auto tg = [&] { return (tr.sym() + tr.sym() + tr.sym()) / 1.7; };
-    const int stop = nBars - (barLen < 1.6 ? 4 : 2);
-    const double back = unit == 2 ? phase + 1 : from + 1;
-    std::map<int, std::vector<char>> plays;  // (channel: the bars with notes of its own)
+    const double barLen = at(barAt(nBars / 2 + 1)) - at(barAt(nBars / 2));
+    const bool slow = barLen >= 1.6, bars4 = std::lround(barAt(nBars / 2 + 1) - barAt(nBars / 2)) == 4;
+    const int lead4 = slow ? 2 : 4, stop = nBars - (slow ? 2 : 4);
+    const double back = unit == 2 ? phase + 1 : from + 1;  // (the 2 and the 4: between the bass's beats, or by the bars when it walks)
+    const double restful = knob("PJ_BAND_REST", 1);
+    // The stretches.
+    struct Stretch { int b, e; bool rest; };
+    std::vector<Stretch> stretch;
+    {
+      constexpr int kLeast = 16, kWanted = 32, kPause = 8;
+      std::vector<int> edge;
+      for (const Solo& q : solo) edge.push_back(q.from + lead4);
+      auto snap = [&](int x, int lo, int hi) {
+        int best = x, d = 7;
+        for (int q : edge) if (q >= lo && q <= hi && std::abs(q - x) < d) { d = std::abs(q - x); best = q; }
+        return best;
+      };
+      int x = lead4;
+      // The last one's beginning (it leaves room for another before it, or takes all).
+      int lastFrom = stop - x >= 2 * kLeast ? std::max(x + kLeast, stop - kWanted) : std::max(x, stop - kWanted + 1);
+      if (stop - x >= 2 * kLeast) lastFrom = snap(lastFrom, x + kLeast, stop - kLeast);
+      while (lastFrom > x) {
+        const int room = lastFrom - x;
+        if (room < kLeast) { stretch.push_back({x, lastFrom, true}); break; }
+        const bool pause = tr.unit() < 0.5 * restful;
+        int e = lastFrom;
+        if (room >= kWanted + kPause + kLeast) e = snap(x + kWanted, x + kLeast + 8, lastFrom - kLeast);
+        else if (room > kWanted + kPause) e = snap(x + room / 2, x + kLeast, lastFrom - kLeast);
+        else if (room >= kLeast + 2 * kPause && pause) e = lastFrom - kPause;
+        stretch.push_back({x, e, false});
+        x = e;
+        if (x < lastFrom && (lastFrom - x == kPause || (pause && lastFrom - x >= kPause + kLeast))) {
+          stretch.push_back({x, x + kPause, true});
+          x += kPause;
+        }
+      }
+      if (stop > lastFrom) stretch.push_back({lastFrom, stop, false});
+    }
+    const int cells = int(stretch.size());
+    // Who rests where: two bars or more after the last note of their part, a bar or more before the next one.
+    std::map<int, std::vector<char>> idle;
     std::map<int, int> prog;
     for (const LifeNote& n : notes) {
-      if (n.beat < from - 1e-6 || n.ch == 9) continue;
-      auto& v = plays[n.ch];
-      v.resize(std::size_t(nBars), 0);
-      v[std::size_t(barOf(n.beat))] = 1;
+      if (n.beat < from - 1e-6 || n.ch == 9 || personOf(n.program) < 0) continue;
+      auto& f = idle[n.ch];
+      f.resize(std::size_t(nBars), 1);
       prog[n.ch] = n.program;
+      for (int j = -1; j <= 1; ++j) if (barOf(n.beat) + j >= 0 && barOf(n.beat) + j < nBars) f[std::size_t(barOf(n.beat) + j)] = 0;
     }
-    // Free: two bars or more after the last note, a bar or more before the next one.
-    std::map<int, std::vector<char>> idle;
-    for (const auto& [ch, v] : plays) {
-      const int who = personOf(prog[ch]);
-      if (who < 0) continue;
-      auto& f = idle[ch];
-      f.assign(std::size_t(nBars), 1);
-      for (int b = 0; b < nBars; ++b)
-        if (v[std::size_t(b)]) for (int j = -1; j <= 1; ++j) if (b + j >= 0 && b + j < nBars) f[std::size_t(b + j)] = 0;
-    }
-    int last = -1;
-    for (int b = 4; b < stop; b += 8) {
-      const int e = std::min(stop, b + 8);
-      // One of those free for four bars of these, another than the last one if there is one.
+    auto resting = [&](int b, int e) {  // (for nearly all of it, sixteen bars on end)
       std::vector<int> can;
       for (const auto& [ch, f] : idle) {
-        int n = 0;
-        for (int j = b; j < e; ++j) n += f[std::size_t(j)];
-        if (n >= 4) can.push_back(ch);
+        int n = 0, run = 0, longest = 0;
+        for (int j = b; j < e; ++j) { n += f[std::size_t(j)]; run = f[std::size_t(j)] ? run + 1 : 0; longest = std::max(longest, run); }
+        if (longest >= 16 && 10 * n >= 8 * (e - b)) can.push_back(ch);
       }
-      const double go = tr.unit(), pick = tr.unit();
-      if (can.empty() || go > 0.75) continue;
-      if (can.size() > 1) can.erase(std::remove(can.begin(), can.end(), last), can.end());
-      const int ch = can[std::min(can.size() - 1, std::size_t(pick * double(can.size())))];
-      last = ch;
-      const double habit = 0.005 * tg(), own = 1 + 0.1 * tg();
-      if (debug) std::fprintf(stderr, "    (fingers on the body: channel %d program %d, bars %d to %d, from %.2f s)\n", ch + 1, prog[ch], b + 1, e, at(barAt(b)));
-      for (double x = back; x < barAt(e) - 1e-6; x += 2) {
-        const int bar = barOf(x);
-        if (bar < b || bar >= e || !idle[ch][std::size_t(bar)]) continue;
-        const bool f = free.on.empty() || free.at(x);
-        const double four = std::lround(x - barAt(bar)) == 3 ? 1.1 : 1.0;
-        LifeEvent t{at(x) + 0.002 + habit + 0.005 * tg(), personOf(prog[ch]), LifeEvent::kTap, own * four * (f ? 1.0 : 0.85) * (bar == b ? 0.75 : 1.0) * (1 + 0.1 * tg())};
-        t.box = personOf(prog[ch]);
-        plan.ev.push_back(t);
-        ++taps;
+      return can;
+    };
+    auto foot = [&](int who, double b0, double e0, double level) {
+      const double habit = who == 1 ? 0.003 : 0.005, loose = who == 1 ? 0.0025 : 0.004;
+      for (double b = phase; b < e0 - 1e-6; b += unit) {
+        if (b < b0 - 1e-6) continue;
+        const bool f = free.on.empty() || free.at(b), one = std::fabs(b - barAt(barOf(b))) < 0.1;
+        plan.ev.push_back({at(b) + habit + loose * tg(), who, LifeEvent::kStomp, level * (f ? 1.0 : 0.6) * (one ? 1.0 : 0.73) * (1 + 0.11 * tg())});
+        ++stomps;
+      }
+    };
+    enum { kRest, kOneFoot, kFeet, kHands, kFingers };
+    static const char* const kName[5] = {"nothing", "one foot", "feet", "hands", "fingers on a body"};
+    int sounded = -1, lastCh = -1, heard[5] = {};
+    for (int c = 0; c < cells; ++c) {
+      const int b = stretch[std::size_t(c)].b, e = stretch[std::size_t(c)].e;
+      const bool beforeLast = c + 2 >= cells || (c + 3 == cells && stretch[std::size_t(c) + 1].rest);
+      const double b0 = barAt(b), e0 = barAt(e);
+      const bool last = c + 1 == cells;
+      std::vector<int> can;
+      if (bars4) can = resting(b, e);
+      // What now: the hands last, up to the end's last bars; else what was not just done, the least heard first.
+      int kind = kRest;
+      const double oneDraw = tr.unit();
+      const bool restNow = stretch[std::size_t(c)].rest;
+      if (restNow) kind = kRest;
+      else if (last && bars4) kind = kHands;
+      else {
+        double best = 1e9;
+        for (int k : {int(kOneFoot), int(kFeet), int(kHands), int(kFingers)}) {
+          if (k == sounded || (k <= kFeet && (sounded == kOneFoot || sounded == kFeet))) continue;
+          if (k == kHands && (!bars4 || c == 0 || beforeLast)) continue;
+          if (k == kFingers && can.empty()) continue;
+          if (k == kFeet && c == 0) continue;  // (one begins)
+          const double v = heard[k] + (k == kOneFoot || k == kFeet ? 0.5 * (heard[kOneFoot] + heard[kFeet]) - 0.5 * heard[k] : 0) + 0.9 * tr.unit();
+          if (v < best) { best = v; kind = k; }
+        }
+      }
+      if (debug) std::fprintf(stderr, "    (%s: bars %d to %d, from %.2f s)\n", kName[kind], b + 1, e, at(b0));
+      rests += kind == kRest;
+      if (kind == kRest) {
+        if (oneDraw < 0.35 && c > 0 && sounded > kFeet) foot(int(4 * tr.unit()) & 3, b0, e0, 0.4);  // (someone alone, softly)
+        continue;
+      }
+      sounded = kind;
+      ++heard[kind];
+      // (each leaves a little before the next thing, not all at once)
+      auto leaves = [&] { return last ? e0 : e0 - std::floor(5 * tr.unit()); };
+      if (kind == kOneFoot || kind == kFeet) {
+        const bool many = kind == kFeet;
+        int first = tr.unit() < 0.5 ? 1 : int(4 * tr.unit()) & 3;
+        const int count = many ? (tr.unit() < 0.5 ? 2 : 4) : 1;
+        for (int j = 0; j < count; ++j) {
+          const int w = (first + j) & 3;
+          foot(w, barAt(std::min(e, b + j * (slow ? 2 : 4))), leaves(), (w == 1 ? 0.8 : 0.55) * (j ? 0.85 : 1.0) * (count == 4 ? 0.65 : 1.0));  // (four together: no louder than two)
+        }
+      } else if (kind == kHands) {
+        const bool all = last || tr.unit() < 0.6;
+        const int first = int(4 * tr.unit()) & 3;
+        for (int j = 0; j < (all ? 4 : 2); ++j) {
+          const int w = (first + j) & 3, join = slow ? j : 2 * j;  // (bars later)
+          const double habit = 0.009 * tg(), own = 1 + 0.12 * tg(), until = leaves();
+          for (double x = back; x < until - 1e-6; x += 2) {
+            const int bar = barOf(x);
+            if (bar < b + join || tr.unit() < 0.03) continue;
+            const bool f = free.on.empty() || free.at(x);
+            const double grow = std::min(1.0, 0.65 + 0.35 * (bar - b - join) / 4.0), four = std::lround(x - barAt(bar)) == 3 ? 1.06 : 1.0;
+            plan.ev.push_back({at(x) + 0.004 + habit + 0.007 * tg(), w, LifeEvent::kClap, own * grow * four * (f ? 1.0 : 0.9) * (1 + 0.08 * tg())});
+            ++claps;
+          }
+        }
+      } else {
+        if (can.size() > 1) can.erase(std::remove(can.begin(), can.end(), lastCh), can.end());
+        const int ch = lastCh = can[std::size_t(tr.unit() * double(can.size())) % can.size()];
+        const double habit = 0.005 * tg(), own = 1 + 0.1 * tg(), until = leaves();
+        for (double x = back; x < until - 1e-6; x += 2) {
+          const int bar = barOf(x);
+          if (bar < b || !idle[ch][std::size_t(bar)]) continue;
+          const bool f = free.on.empty() || free.at(x);
+          const double four = std::lround(x - barAt(bar)) == 3 ? 1.1 : 1.0;
+          LifeEvent t{at(x) + 0.002 + habit + 0.005 * tg(), personOf(prog[ch]), LifeEvent::kTap, own * four * (f ? 1.0 : 0.85) * (bar == b ? 0.75 : 1.0) * (1 + 0.1 * tg())};
+          t.box = personOf(prog[ch]);
+          plan.ev.push_back(t);
+          ++taps;
+        }
       }
     }
   }
   std::stable_sort(plan.ev.begin(), plan.ev.end(), [](const LifeEvent& a, const LifeEvent& b) { return a.t < b.t; });
   char say[240];
-  std::snprintf(say, sizeof say, "%d beats stamped, %zu solos; %d calls in words, %d \"hey\"s together, a whoop and a yee-haw at the end; %d claps, %d finger slaps on a body", stomps, solo.size(), words, unisons, claps, taps);
+  std::snprintf(say, sizeof say, "%zu solos; %d calls in words, %d \"hey\"s together, a whoop and a yee-haw at the end; %d foot beats, %d claps, %d finger slaps on a body, %d pauses of none", solo.size(), words, unisons, stomps, claps, taps, rests);
   plan.summary = say;
   return plan;
 }

@@ -75,7 +75,7 @@ LinePlan planVolumeLines(const std::vector<LinePart>& parts, const LineSetting& 
   const Size z = kSize[std::clamp(s.style, 0, 4)];
   static const double kArc = knob("PJ_LINE_ARC", 1), kContour = knob("PJ_LINE_CONTOUR", 1), kNote = knob("PJ_LINE_NOTE", 1),
                       kLean = knob("PJ_LINE_LEAN", 1), kBase = knob("PJ_LINE_BASE", 1), kFollow = knob("PJ_LINE_FOLLOW", 0.65),
-                      kUnder = knob("PJ_LINE_UNDER", 1.0), kSlowT = knob("PJ_LINE_SLOW", 3.0), kFastT = knob("PJ_LINE_FAST", 1.4);
+                      kUnder = knob("PJ_LINE_UNDER", 1.0), kFore = knob("PJ_LINE_FORE", 1.25), kSlowT = knob("PJ_LINE_SLOW", 3.0), kFastT = knob("PJ_LINE_FAST", 1.4);
   const long g = std::max(1L, long(s.div) / 8);
   const size_t N = size_t(s.end / g) + 2;
   const double h = s.quarter * double(g) / s.div;  // (s a step)
@@ -288,8 +288,10 @@ LinePlan planVolumeLines(const std::vector<LinePart>& parts, const LineSetting& 
     for (size_t k = 0; k < N; ++k) {
       const long t = long(k) * g;
       const double f = std::clamp(share[k], 0.0, 1.0);
+      // (the tune's line the larger, PJ_LINE_FORE; those who go with it as before, not one big swell of all)
+      const double big = 1 + f * (kFore - 1);
       const double own = slow[p][k], acc = kFollow * common[k] + (1 - kFollow) * own - kUnder;
-      const double v = f * (own + 0.5) + (1 - f) * acc + (0.6 + 0.4 * f) * fast[p][k] + lineAt(s.base, t) +
+      const double v = f * (big * own + 0.5) + (1 - f) * acc + (0.6 + 0.4 * f) * big * fast[p][k] + lineAt(s.base, t) +
                        kBase * z.busy * std::clamp(lineAt(s.busy, t), -1.5, 1.5) / 1.5;
       pl.db.push_back({t, float(std::clamp(v, -9.0, 8.0))});
     }

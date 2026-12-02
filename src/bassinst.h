@@ -10,7 +10,6 @@
 #include "bass.h"
 #include "performer.h"
 #include "rng.h"
-#include "bassorn.h"
 #include "bassplan.h"
 #include "slurs.h"
 #include "tube.h"
@@ -93,7 +92,7 @@ class BassPlayer : public Performer, public SlurringBass {
   void deadNext() { deadNext_ = true; }
   // (the next note no string's: a light thump of the hand on the body; a loud dead note)
   void thumpNext() { thumpNext_ = true; }
-  // (-play) The left hand's ornaments (src/bassorn.h).
+  // (-play) The left hand's ornaments (src/bassplan.h).
   void setOrnaments(const std::vector<BassOrn>& o) { orns_ = o; ornAt_ = 0; }
   static const char* pluckPlaceName(double brightness);
 

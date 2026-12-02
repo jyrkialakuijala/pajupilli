@@ -779,7 +779,7 @@ void BassPlayer::render(float* out, int n) {
 // The bow's speed by the level (0 as written): the swell of a joystick, up only; with the volume
 // lines (PJ_LINES) up and down alike, ~9 dB a unit (the rest is its loudness: src/midifile.cc lineMeans).
 static double bowSwell(double b) {
-  static const bool kLines = knob("PJ_LINES", 0) > 0;
+  static const bool kLines = knob("PJ_LINES", 1) > 0;
   static const double kDb = knob("PJ_LINE_BOWDB", 9);
   return kLines ? fastPow(10.0, kDb * std::clamp(b, -0.5, 0.5) / 20) : 1 + 1.3 * std::max(0.0, b);
 }
@@ -1164,7 +1164,7 @@ void BowPlayer::render(float* out, int n) {
       // Its place: the knob's; a louder note nearer the bridge. Between the
       // bridge and the fingerboard's end.
       // (PJ_LINES: the level too, 0.45 of a velocity's whole way to a unit of it: nearer the bridge as it grows)
-      static const double kLinePlace = knob("PJ_LINES", 0) > 0 ? knob("PJ_LINE_BOWPLACE", 0.14) : 0.0;
+      static const double kLinePlace = knob("PJ_LINES", 1) > 0 ? knob("PJ_LINE_BOWPLACE", 0.14) : 0.0;
       const double beta = bowPlace(brightness_) * (1.12 - 0.3 * v - kLinePlace * std::clamp(breathCtl_, -0.5, 0.5));
       // (no nearer the bridge than the hair's width allows, not past the fingerboard's end)
       const double place = way ? std::exp(gesture_.dip * std::exp(-sinceSlur_ / std::max(1e-3f, gesture_.dipT))) : 1.0;

@@ -57,7 +57,6 @@
 #include "fretless.h"
 #include "guitarinst.h"
 #include "bandlife.h"
-#include "bassorn.h"
 #include "ebass.h"
 #include "banjoplan.h"
 #include "freeplan.h"
@@ -87,10 +86,10 @@ namespace {
 
 constexpr int kRate = 48000, kBlock = 64;
 
-// The volume lines (VolumeLines.md; PJ_LINES, 0): which instruments' level goes on being played
+// The volume lines (VolumeLines.md; PJ_LINES, 1): which instruments' level goes on being played
 // through the note.
 bool linesOn() {
-  static const bool on = knob("PJ_LINES", 0) > 0;
+  static const bool on = knob("PJ_LINES", 1) > 0;
   return on;
 }
 bool holdsTone(const Instrument& w) {
@@ -123,18 +122,17 @@ struct LineMeans { double breath, gainDb; };
 LineMeans lineMeans(const Instrument& w, double lv, int key) {
   static const double kDb = knob("PJ_LINE_UNITDB", 20), kEven = knob("PJ_LINE_EVEN", 0.5);
   const double x = lv - 0.5;
-  if (std::strcmp(w.name, "horn") == 0) {  // (its bell and breath give the level; the terrain alone)
-    double db = 0, mid = 0;
-    const bool ok = key >= 0 && windLoudness(w.name, key, 0.5, db, mid);
-    return {x, ok ? -std::clamp(kEven * mid, -4.0, 4.0) : 0.0};
-  }
+  // (The horn as the other winds: its bell and breath alone gave 20 dB a unit up to G4, but 33 from C5 up,
+  // the climax of a tune it led 5 dB over the line: 2026-12-02.)
   // (what gives its level by itself, measured: the choir's lungs, the free reeds' wind)
   for (const char* n : {"choir", "harmonica", "accordion", "bandoneon"})
     if (std::strncmp(w.name, n, std::strlen(n)) == 0 || std::strcmp(w.family, n) == 0) return {x * 0.9, 0};
   if (std::strcmp(w.name, "fiddle") == 0) return {x, kDb * x};
   if (bowedBass(w) || std::strncmp(w.family, "strings", 7) == 0 || std::strncmp(w.name, "strings", 7) == 0 || std::strncmp(w.family, "orchestra", 9) == 0)
     return {x, (kDb - 9) * x};  // (the bow's own ~9 dB a unit: src/bassinst.cc bowSwell)
-  if (brassSectionInstrument(w)) return {0.35 * x, (kDb - 6) * x};
+  // (a loud key alone climbs 50 dB a unit of breath, its players going brassy, a chord 25, a soft one 6: 2026-12-02.
+  // With this share 26, 20 and 17 dB a unit; 0.35 gave 33, 22 and 16.)
+  if (brassSectionInstrument(w)) return {0.2 * x, (kDb - 4.5) * x};
   // The winds: more breath than a fader's player, for the colour; the rest as their loudness.
   static const struct { const char* n; double share, even; } kW[] = {
       {"trumpet", 0.45, 1}, {"trombone", 0.45, 1}, {"muted-trumpet", 0.8, 1}, {"clarinet", 0.45, 1}, {"shakuhachi", 1, 0.5}};
@@ -5489,7 +5487,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::fprintf(stderr, "  banjo   %2d: %s\n", ch + 1, bplan.summary.c_str());
     }
   }
-  // The bassist's left hand (src/bassorn.h): jazz or a blues, by the piece.
+  // The bassist's left hand (src/bassplan.h): jazz or a blues, by the piece.
   std::map<int, std::vector<BassOrn>> bassOrns;
   if (knob("PJ_BASS_ORN", 1) > 0 && song.div > 0 && !song.tempo.empty())
     for (auto& [id, p] : parts) {
@@ -5875,7 +5873,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     const BassHand hand = bassHand(p.inst->name);
     static const double kDig = knob("PJ_BASS_SLUR_DIG", 1.08);
     if (!hand.any() || !dynamic_cast<SlurringBass*>(&p.ens->player(0))) continue;
-    // (The ornaments of a jazz or blues part on the grid (src/bassorn.h) are that part's left hand; in a jazz band's file GM 36 is an upright's
+    // (The ornaments of a jazz or blues part on the grid (src/bassplan.h) are that part's left hand; in a jazz band's file GM 36 is an upright's
     // line, whose walk does not slide on a fretless.)
     if (bassOrns.count(id) || (hand.fretless && jazzBandFile())) continue;
     std::vector<BassSlurNote> notes;

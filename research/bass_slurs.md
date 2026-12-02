@@ -2,7 +2,7 @@
 
 Asked for: the left hand's slurs on the basses, "slur patterns in general used in bass groove", after the guitars' (jazz_guitar.md 13.2,
 13.12). Built: `src/bassplan.cc` (`planBassSlurs`), with -play. The jazz and blues parts on the grid have their ornaments
-from `src/bassorn.h` (double_bass.md, "The bassist's left hand"), and there this plan does nothing; nor for a fretless in a jazz band's file.
+from part 2 of `src/bassplan.h` (until 2026-12-02 `src/bassorn.h`; double_bass.md, "The bassist's left hand"), and there this plan does nothing; nor for a fretless in a jazz band's file.
 
 | | double bass | finger | pick | fretless | slap |
 |---|---|---|---|---|---|
@@ -14,7 +14,7 @@ from `src/bassorn.h` (double_bass.md, "The bassist's left hand"), and there this
 | shifts in a walk (plucked, the finger under way) | yes | | | | |
 | a skip slurred into the beat (a dead note made live) | yes | | | | |
 
-(The skips are put in on the grid, where bassorn.h has the part: so far this one hardly comes.)
+(The skips are put in on the grid, where the ornaments have the part: so far this one hardly comes.)
 
 - From off the beat into it 0.5, off-beats 0.28, sixteenths 0.42, into the bar's one 0.12; an accent a tenth of that; pairs, three in a row
   only in a run. Keys held over 1.35, gaps over a third of the interval none, softer than the last 1.4.

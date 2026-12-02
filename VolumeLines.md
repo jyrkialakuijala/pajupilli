@@ -11,8 +11,18 @@ the line goes. The owner, 2026-12-01:
 It joins and builds on `Lines.md` (something is always going on; no sinking under a beginning
 vibrato), `Hairpins.md` (the line and the gesture are two layers), `Phrases.md`, `Breathing.md`
 (one breath, one phrase) and `VibratoWheel.md`. Marked **[proto]** where a prototype exists
-(`PJ_LINES=1`; off by default, and then every render tested is byte for byte as before),
-**[plan]** where not. Measured on 2026-12-01. **Nothing here has been listened to.**
+(`PJ_LINES=1`: the default since 2026-12-02; 0: as before),
+**[plan]** where not. Measured on 2026-12-01.
+
+**Decided 2026-12-02.** The owner, of the second prototype (joins; joins with a line 1.6x): both "seemed good", but it was not clear what to listen
+for, and the choice of the method was left to me. Chosen: lines, joins, accents and the trumpet's air on by default; the tune's line
+a quarter larger (`PJ_LINE_FORE` 1.25), those who go with it as before, so a larger line is not a larger swell of the whole band.
+Only solo melodies have been heard so, not the pieces. Before: the suite with the lines on and off on one build (only
+the brass section's own balance check differs: it is now run with them off); 21 pieces rendered both ways (no NaN, lengths
+the same); two faults found and mended: the brass section went 33 dB a unit on a loud key alone, and the horn 33 from C5 up,
+whose climax in a carol set the song's peak and turned the whole song 4 dB down (now 2.4: the climax is still the
+peak). Twelve pieces with winds, brass or strings (pop, film, carols, Beatles, Orff, a Bach chorale), on against off,
+second by second: the mean -2.4 to +1.5 dB (the file is scaled to its peak), the spread 0.3 to 1.4, at most -5.5 and +4.8.
 
 ## 1. The idea
 
@@ -175,9 +185,9 @@ early to what it can see.
 |---|---|---|
 | Bowed strings, sections | bow speed both ways (9 dB a unit), and nearer the bridge as it grows | 11 dB a unit |
 | Winds | more breath than before (trumpet, trombone, clarinet 0.45 of it; the others all) | what is left, **from a practised map** of key x breath (`src/linemap_data.h`, 19 winds, 9 breaths, `tools/linemap.py`) |
-| Horn | its bell and breath | nothing |
+| Horn | its bell and breath, as the other winds (alone they gave 33 dB a unit from C5 up: 2026-12-02) | what is left, from the map |
 | Choir, free reeds | the lungs, the wind | nothing |
-| Brass section | 0.35 of the breath | 14 dB a unit |
+| Brass section | 0.2 of the breath (0.35 gave a loud key alone 33 dB a unit; now 27) | 15.5 dB a unit |
 | Fiddle | nothing yet (a sample of modes) | all |
 
 Measured after: -8 to -10 dB at 0.1 and +8 to +9 at 0.9 for nearly every string and wind; the
@@ -273,7 +283,7 @@ time 12 dB or more under the usual.
 
 ## 7. Knobs
 
-`PJ_LINES` (0; 1: on). `PJ_LINE_DB` (1) all of it; `_ARC`, `_CONTOUR`, `_NOTE`, `_LEAN`,
+`PJ_LINES` (1; 0: off). `PJ_LINE_DB` (1) all of it; `PJ_LINE_FORE` (1.25) the tune's; `_ARC`, `_CONTOUR`, `_NOTE`, `_LEAN`,
 `_BASE`, `_AGAIN` (1 each); `_FOLLOW` (0.65), `_UNDER` (1 dB) the accompaniment; `_SLOW` (3),
 `_FAST` (1.4) beats; `_BODY` (0.05 s); `_UNITDB` (20); `_EVEN` (0.5); `_COLOUR` (1); `_BOWDB` (9);
 `_BOWPLACE` (0.14); `_RIDES` (1); `_PHRASES` (1).
@@ -288,8 +298,7 @@ phrases, the wishes), `src/midifile.cc` (`lineMeans`, the body, the rides), `src
 ## 8. Steps
 
 1. **Listen** (below): is it a line, is it too much, and which parts of it.
-2. **On by default**, piece by piece as the ear allows. The sure faults first, each by itself:
-   the bow's missing diminuendo, the stray-event `ridden`, the phrases, the second velocity step.
+2. **On by default**: done 2026-12-02.
 3. **The strings' slurs and bows** (3.5): the strings' holes are the largest left.
 4. **The reeds' and brass's joins**, from the flutes' planner.
 5. **Accents inside the note** (4.5).

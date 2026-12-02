@@ -339,7 +339,7 @@ Direction direct(const DirInput& in) {
   // (PJ_LINES: the melody's phrases found together, not each long note an end: of all ways to cut its
   // line, the one with the strongest cuts (a rest, a note long for the line, a leap after, a bar line or
   // the upbeat to one) whose phrases are near four bars, or two or eight.)
-  static const bool kLinePhrases = knob("PJ_LINES", 0) > 0 && knob("PJ_LINE_PHRASES", 1) > 0;
+  static const bool kLinePhrases = knob("PJ_LINES", 1) > 0 && knob("PJ_LINE_PHRASES", 1) > 0;
   if (kLinePhrases) {
     std::vector<int> ln;  // (its top line)
     for (int i = 0; i < n; ++i)
@@ -947,7 +947,7 @@ Direction direct(const DirInput& in) {
   std::vector<char> airAfter(n, 0);                     // (a breath after this note)
   int airTaken = 0, airCut = 0, airNose = 0;
   double airLeast = 1, airMost = 0;
-  static const bool kTpBreath = knob("PJ_TP_BREATH", knob("PJ_LINES", 0)) > 0;
+  static const bool kTpBreath = knob("PJ_TP_BREATH", knob("PJ_LINES", 1)) > 0;
   for (int ch = 0; ch < 16 && kTpBreath; ++ch) {
     if (!in.trumpet[ch] || in.ridden[ch]) continue;
     std::vector<int> idx;
@@ -1281,7 +1281,7 @@ Direction direct(const DirInput& in) {
   std::vector<LineNote> velLine[16];
   static const double kVelLine = knob("PJ_VELLINE", 1.0);
   int lineParts = 0, lineGlides = 0, lineAccents = 0;
-  static const bool kLines = knob("PJ_LINES", 0) > 0;
+  static const bool kLines = knob("PJ_LINES", 1) > 0;
   auto lineOf = [&](int ch) { return kLines && in.cont[ch] && !in.rides[ch] && chNotes[ch] >= 3; };
   if (self && kVelLine > 0) {
     d.keyVel.assign(n, 0);

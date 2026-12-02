@@ -2,22 +2,23 @@
 // stomping or similar, it is too 'studio'"). Four people, each in a place of the room: a boot on a wooden floor, a voice
 // (src/singer.h's tract shouting; words by src/bandwords.h) and beside each a listener's pair of hands (src/clap.h). Planned from the
 // music (planBandLife), never over the tune's beginning:
-//   - the foot: the bass player's boot on the bass's beats, 2-5 ms loose, softer in the plain fours and firmer in the free ones, a
-//     second boot in the second half; all of them on the downbeat of a new solo;
+//   - foot, hands and fingers are variations of one thing, one after another, each for 32 bars if there is room and at least 16, with
+//     pauses of eight bars between some (none of them, or a single foot softly); they begin a few bars into a solo and run over where the
+//     lead changes hands:
+//       one foot, or two or four joining one by one: boots on the bass's beats, 2-5 ms loose, softer in the plain fours;
+//       the hands on 2 and 4, two or four people joining one by one; always the last stretch, to four bars before the end (two if slow);
+//       the fingers of one whose part rests, on 2 and 4 on the body of the instrument they hold, from two bars after their last note to a
+//       bar before their next. The body: its air and wood modes, struck by three fingertips (the place a little different each time), the
+//       strings damped.
 //   - the voices only where a solo is ending (the owner: "they shouldn't shout something when someone just started their solo ... first
 //     beat of last bar or any beat on second last bar"): the next one's name ("Fiddle!"), "last time!" before the last solo, once "take it home!", or a "hey!"
 //     together; over before the next begins. A cue (a name, "last time", "take it home" ...) has space around it: no cheer ("hey", "yeah",
 //     "go on", "pick it", a yee-haw) within PJ_BAND_SPACE s of it (the owner: "those need some space around them");
 //   - in a long solo, at the end of an eight of its later part by the same rule, "pick it!", "go on!"; "one more time!" where its next
 //     part repeats the one before; "take it home!" when it ends soon (before its last four bars, within 10 s); a whoop and a yee-haw after the last note;
-//   - the hands on 2 and 4, from four bars into the solo that begins nearest the middle to four bars before the end (two in a slow
-//     tune): one person begins, the others join over four bars.
-//   - the fingers: one whose part rests slaps the body of the instrument they hold on 2 and 4 (the owner), in stretches of eight bars or so,
-//     from two bars after their last note to a bar before their next. The body: its air and wood modes, struck by two or three fingertips
-//     (the place a little different each time), the strings damped.
 //   Who leads: bar by bar, the loudest part of single notes (its velocity x its volume), three bars of four.
 // Not notes: nothing in the file moves. PJ_BAND_LIFE 1 (0: none; 2: alone, the instruments silent), PJ_BAND_STOMP, PJ_BAND_SHOUT,
-// PJ_BAND_WORDS, PJ_BAND_CLAP and PJ_BAND_TAP dB, PJ_BAND_CALLS x how often, PJ_BAND_SPACE (6) s between them, PJ_BAND_DEBUG 1: the plan.
+// PJ_BAND_WORDS, PJ_BAND_CLAP and PJ_BAND_TAP dB, PJ_BAND_CALLS x how often, PJ_BAND_REST x how many pauses, PJ_BAND_SPACE (6) s between them, PJ_BAND_DEBUG 1: the plan.
 #pragma once
 
 #include <memory>

@@ -496,7 +496,7 @@ Not built, in the order worth trying, each by ear first (the bass's sound is app
 - UNSW, torsional modes of steel and gut double bass strings:
   https://www.phys.unsw.edu.au/jw/reprints/WollmanISMA2010.pdf
 
-## The bassist's left hand: ornaments and slurs (`src/bassorn.h`, 2026-12-01)
+## The bassist's left hand: ornaments and slurs (`src/bassplan.h`, part 2, 2026-12-01)
 
 From two texts the owner gave (unsourced, not checked against recordings): chromatic half steps into a chord's root or third, slurs, falls;
 blues against jazz (the minor third lingered on into the major, short notes in a shuffle, behind the beat). Played into the file's notes: no note
