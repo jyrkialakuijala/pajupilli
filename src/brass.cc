@@ -81,8 +81,8 @@ const NoteInfo kHornNotes[] = {
     {"xoo", 6},   // F4
     {"oxo", 6},   // F#4
     {"ooo", 6},   // G4
-    {"oxx", 8},   // G#4
-    {"xxo", 8},   // A4
+    {"xoo", 7},   // G#4 (2026-12-03: valve 1 on the 7th partial; 2+3 on the 8th learned +21 c at mezzo-forte only, here 0 c, soft to loud)
+    {"oox", 8},   // A4 (2026-12-03: valve 3 alone, a player's remedy for a sharp 1+2; that learned +19 c at mezzo-forte only, this +5 c, soft to loud)
     {"xoo", 8},   // Bb4
     {"oxo", 8},   // B4
     {"ooo", 8},   // C5
@@ -182,7 +182,12 @@ const ValveDef kTrumpetValves[] = {
 const LipParams kTrumpetLips = {0.92e-6, 3.7, 7.5, 0.010, 0.074, 1.46e-5, 7.0, 600, 20000, 0.74,
                                 1.3, 3.0, 1.05, kTrumpetValves, 3, nullptr, 0, 0, 0.9, 870, 30.9, 57.5, 1.2, 2.2};
 
-// Written F#3..C6 (sounding E3..B-flat 5): the standard chart; partial 7 unused.
+// Written F#3..F6 (sounding E3..E-flat 6): the standard chart; partial 7 unused. Above C6 a lead player's
+// (research/trumpet.md 7): C#6 1-2, D6 1, D#6 2, E6 open on the 10th partial, F6 1 on the 12th; the
+// alternates on the 9th and 11th (2026-12-03: each calibrates within 1 c, softest dynamics 0.45-0.50).
+// Played to written D#6: E6 and F6 come out 5-8 dB over C6 (their breath x1.20, x1.45) where the key
+// table stands at its -10 dB floor from sounding A#5 up (src/gmkeys_data.h); C#6..D#6 within 2 dB. The
+// muted trumpet to written D6 (its C#6 and F6 -8 and -10 c at one dynamics only).
 const NoteInfo kTrumpetNotes[] = {
     {"xxx", 2}, {"xox", 2}, {"oxx", 2}, {"xxo", 2}, {"xoo", 2}, {"oxo", 2}, {"ooo", 2},  // F#3..C4
     {"xxx", 3}, {"xox", 3}, {"oxx", 3}, {"xxo", 3}, {"xoo", 3}, {"oxo", 3}, {"ooo", 3},  // C#4..G4
@@ -190,6 +195,7 @@ const NoteInfo kTrumpetNotes[] = {
     {"xxo", 5}, {"xoo", 5}, {"oxo", 5}, {"ooo", 5},                                      // C#5..E5
     {"xoo", 6}, {"oxo", 6}, {"ooo", 6},                                                  // F5..G5
     {"oxx", 8}, {"xxo", 8}, {"xoo", 8}, {"oxo", 8}, {"ooo", 8},                          // G#5..C6
+    {"xxo", 10}, {"xoo", 10}, {"oxo", 10}, {"ooo", 10}, {"xoo", 12},                     // C#6..F6
 };
 
 // Alternates (research/trumpet.md 4.2): 3 for 1+2, the next partial up.
@@ -200,6 +206,7 @@ const NoteInfo kTrumpetAlt[] = {
     {"xxx", 6}, {"xox", 6}, {"oxx", 6}, {"xxo", 6},                                                  // C#5..E5
     {nullptr, 0}, {"xxx", 8}, {"xox", 8},                                                            // F5..G5
     {"xxx", 9}, {"oox", 8}, {nullptr, 0}, {"xxo", 9}, {"xoo", 9},                                    // G#5..C6
+    {"oxo", 9}, {"ooo", 9}, {"xxx", 10}, {"xxo", 10}, {"ooo", 11},                                   // C#6..F6
 };
 
 const Design kTrumpetDesign = {kTrumpetBore, int(sizeof kTrumpetBore / sizeof kTrumpetBore[0]), nullptr, 0,
@@ -502,13 +509,13 @@ const Design kTubaDesign = {kTubaBore, int(sizeof kTubaBore / sizeof kTubaBore[0
 extern const Instrument kBrass[] = {
     {"horn", -7, 48, 84, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kHornDesign, "horn"},
     // B-flat trumpet: sounds a tone below written; 48 kHz (dx 7.5 mm, 190 cells and the loops).
-    {"trumpet", -2, 54, 84, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kTrumpetDesign, "trumpet"},
+    {"trumpet", -2, 54, 87, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kTrumpetDesign, "trumpet"},
     // Tenor trombone (F attachment), at pitch; 32 kHz (dx 11.2 mm, 249 cells, the
     // slide's 134 stretched up to 2x).
     {"trombone", 0, 36, 77, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kTromboneDesign, "trombone"},
     // CC tuba, at pitch; 20 kHz (dx 17.9 mm, 282 cells and the loops).
     {"tuba", 0, 28, 65, 1, 1, 1, 20000, 0, false, false, 0, 0.3, Kind::kLip, &kTubaDesign, "tuba"},
-    {"muted-trumpet", -2, 54, 84, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kMutedTrumpetDesign, "trumpet"},
+    {"muted-trumpet", -2, 54, 86, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kMutedTrumpetDesign, "trumpet"},
 };
 extern const int kNumBrass = int(sizeof kBrass / sizeof kBrass[0]);
 

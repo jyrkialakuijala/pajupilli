@@ -38,6 +38,15 @@ class Player : public WindPlayer {
   int trillBase_ = -1;
   const char* holesFor(int midi);
   char trillHoles_[kHoles + 1] = {};
+  // The tin whistle's cut (PJ_WHISTLE_CUTS): a released note's air kept on for cutWait_; the same
+  // note again within it is joined by a cut, a finger above it lifted for 20-35 ms, not the tongue.
+  double cutWait_ = 0;
+  char cutHoles_[kHoles + 1] = {};
+  Rng cutRng_{randomSeed(4, 0)};
+  bool whistle_ = false;
+  // A pan flute's run (a glide over the pipes): the pipes still to sound, the time to the next.
+  int runNotes_[24] = {}, runN_ = 0, runAt_ = 0, runTarget_ = -1;
+  double runNext_ = 0, runStep_ = 0.03;
   double trillCover_ = 1, kTrillCover_;  // lip coverage for the upper note
   // On a trill key the player listens and tunes with the lips (no fingering
   // change): a band-pass at the note, its zero crossings give the pitch, and

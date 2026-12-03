@@ -1,3 +1,4 @@
+#include <array>
 #include "modalinst.h"
 
 #include <algorithm>
@@ -764,7 +765,11 @@ void ModalModel::build1() {
           d.rad[k] = rad[k];
           d.side[k] = float(0.3 * rad[k] * (k % 2 ? 1 : -1));
         }
-        const double fa = f * std::exp2(-5 / 1200.0), Q = 89 * fastPow(f / 175, -0.963);
+        // (each tube cut by hand: 5 c flat on the mean, its own +-3 c, as the marimba's tubes are each
+        // a little off; exactly -5 c on every key until 2026-12-03. PJ_VIB_TUBESPREAD 0: none)
+        static const double kTubeSpread = knob("PJ_VIB_TUBESPREAD", 3);
+        const double tubeC = -5 + kTubeSpread * Rng(uint64_t(9300 + i)).sym();
+        const double fa = f * std::exp2(tubeC / 1200.0), Q = 89 * fastPow(f / 175, -0.963);
         d.freq[kVibAir] = float(fa);
         d.t60[kVibAir] = float(6.91 / (M_PI * fa / Q));
         d.exc[kVibAir] = 0;
@@ -779,8 +784,10 @@ void ModalModel::build1() {
         // that turns at once into the ringing tone. Their decay is a design
         // value (no measurement found): PJ_VIB_HIGHT60 at 8 kHz, ~f^-0.5.
         static const double kHiT60 = knob("PJ_VIB_HIGHT60", 0.15), kHiExc = knob("PJ_VIB_HIGHEXC", 0.35);
+        // (each a little off the 1.32 ladder, +-3 %, the bar's own draw; a sine of the index until 2026-12-03)
+        Rng scatter(uint64_t(9100 + i));
         for (int k = 0; k < kVibHigh; ++k) {
-          const double fk = std::min(17000.0, f * r[3] * fastPow(1.32, k + 1) * (1 + 0.03 * std::sin(7.3 * (k + 1) + i)));
+          const double fk = std::min(17000.0, f * r[3] * fastPow(1.32, k + 1) * (1 + 0.03 * scatter.sym()));
           const int m = 7 + k;
           d.freq[m] = float(fk);
           d.t60[m] = float(kHiT60 * std::sqrt(8000 / fk));
@@ -1846,6 +1853,7 @@ void ModalPlayer::noteOff(int midi) {
       [[fallthrough]];
     case ModalModel::kShamisen:
       s_.damp(vib, 25);  // the left hand lifts
+      liftLater(vib);
       break;
     case ModalModel::kSitar:
       s_.damp(vib, 2.5);  // the finger leaves the fret, lying on: a slow fade
@@ -1860,6 +1868,11 @@ void ModalPlayer::noteOff(int midi) {
     default:
       break;  // the rest ring on
   }
+}
+
+void ModalPlayer::liftLater(int vib) {
+  static const double kLift = knob("PJ_MODAL_LIFT", 0.12);
+  if (kLift > 0 && vib >= 0 && vib < ModalSet::kMaxVib) liftAt_[vib] = clock_ + kLift;
 }
 
 void ModalPlayer::render(float* out, int n) {
@@ -1884,8 +1897,24 @@ void ModalPlayer::render(float* out, int n) {
         }
         if (ringTo_[si] > 0 && clock_ >= ringTo_[si]) {
           ringTo_[si] = 0;
-          if (keyOf_[si] < 0) s_.damp(si, 25);
+          if (keyOf_[si] < 0) {
+            s_.damp(si, 25);
+            liftLater(si);
+          }
         }
+      }
+    // A string the finger has let go of, once it has stopped it (0.12 s at 25 /s: 26 dB down): open again,
+    // undamped, free to ring in sympathy with the others (and the shamisen's first to its sawari), as a
+    // string is once no finger is on it. Before 2026-12-03 it stayed damped and stopped until plucked again.
+    if (m_.type() == ModalModel::kBanjo || m_.type() == ModalModel::kShamisen)
+      for (size_t si = 0; si < m_.strings.size(); ++si) {
+        const int v = m_.strings[si].vib;
+        if (v < 0 || v >= ModalSet::kMaxVib || liftAt_[v] <= 0 || clock_ < liftAt_[v]) continue;
+        liftAt_[v] = 0;
+        if (keyOf_[v] >= 0) continue;  // (struck again meanwhile)
+        s_.damp(v, 0);
+        const ModalModel::Str& st = m_.strings[si];
+        if (st.fStop > 0 && std::fabs(st.fStop / st.f0 - 1) > 1e-4) m_.moveString(int(si), st.f0);
       }
     // The bend (joystick): a sitar's meend pulls the string sideways (only up,
     // to a fourth); the others a semitone either way; a fiddle's vibrato.
@@ -1933,10 +1962,15 @@ void ModalPlayer::render(float* out, int n) {
       // off its shaft's angle (its set screw: PJ_FAN_DISC rad at most, fixed for its seat).
       static const double kRows = knob("PJ_FAN_ROWS", 0.2), kDisc = knob("PJ_FAN_DISC", 0.06);
       const double rowAcc = kRows + 0.15 * kRows * std::sin(fanPh_);
+      static const auto kDiscAt = [] {  // (each bar's own draw, once)
+        std::array<double, ModalModel::kVibBars> a{};
+        for (int v = 0; v < ModalModel::kVibBars; ++v) a[v] = Rng(uint64_t(v + 1)).sym();
+        return a;
+      }();
       for (int v = 0; v < ModalModel::kVibBars; ++v) {
         const int pc = (ModalModel::kVibLo + v) % 12;
         const bool acc = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
-        const double disc = kDisc * Rng(uint64_t(v + 1)).sym();  // (the bar's own draw: the same every block)
+        const double disc = kDisc * kDiscAt[v];
         const double open = 0.15 + 0.85 * std::fabs(std::cos(fanPh_ + kFanPh + disc + (acc ? rowAcc : 0)));
         s_.setCoupling(v, float(1 - depth * (1 - open)));
       }

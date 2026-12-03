@@ -412,7 +412,7 @@ const char kUsage[] =
     "                      helicopter, applause, gunshot (and the synth leads, pads,\n"
     "                      the double bass: -inst nosuch lists them all).\n"
     "                      Notes are sounding MIDI\n"
-    "                      pitches (flute 59..96, piccolo 74..107, alto 55..83,\n"
+    "                      pitches (flute 59..96, piccolo 74..107, alto 55..88,\n"
     "                      bass 48..74; -note out of range prints the range)\n"
     "  -cfoot              the flute with a C foot (no low B key): same as\n"
     "                      -inst flute-c\n"

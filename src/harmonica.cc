@@ -182,7 +182,12 @@ float HarmonicaModel::step() {
   // The tract (one Helmholtz mode: the throat's inertance, the mouth's volume).
   const double wt = 2 * M_PI * tractHz_;
   const double mt = 1 / (wt * wt * ct_), rt = std::sqrt(mt / ct_) / tractQ_;
-  ut_ = (ut_ + dt / mt * (pL_ * (1 + throat_) - pm_)) / (1 + dt * rt / mt);
+  // (PJ_HARP_SPEND=1: spent lungs, or full ones drawing, cannot push, the chest's last 5 %. Off:
+  // a C major line, all blow notes, ran them empty in 6 s and faded 8 dB, which no player lets
+  // happen; the breaths the player takes, below, keep them in range)
+  static const bool kSpend = knob("PJ_HARP_SPEND", 0) > 0;
+  const double left = !kSpend ? 1.0 : pL_ > 0 ? smooth01(lung_ / 0.05) : pL_ < 0 ? smooth01((1 - lung_) / 0.05) : 1.0;
+  ut_ = (ut_ + dt / mt * (pL_ * (1 + throat_) * left - pm_)) / (1 + dt * rt / mt);
   // The slide (in ~20 ms, back on its spring in ~20) and the lips.
   slide_ = std::clamp(slide_ + (slideIn_ ? dt / 0.020 : -dt / 0.020), 0.0, 1.0);
   const double xs = smooth01(slide_);
@@ -396,7 +401,12 @@ void HarmonicaPlayer::applyBreath() {
   // Bending, the breath is pushed harder; an upward bend is only a softer breath (a few cents).
   // (the throat's vibrato: a pulse of the breath's pressure at the throat, the larger part of it on a plain note)
   static const double kVibP = knob("PJ_HARP_VIBP", 0.25);  // (at the director's usual depth: ~1.5-2 dB, 5-8 c on a plain note)
-  const double p = pressure(int(v)) * (1 + 0.3 * std::min(1.0, -down)) * (1 - 0.4 * std::clamp(bendSt / 2, 0.0, 1.0));
+  double p = pressure(int(v)) * (1 + 0.3 * std::min(1.0, -down)) * (1 - 0.4 * std::clamp(bendSt / 2, 0.0, 1.0));
+  // (... but not past what the reeds stand: a bend's push on a loud note went over 3.1 kPa and B4 at
+  // velocity 124, bent, choked to -84 dB. Over the map's top, 2.7 kPa, the player holds back, the breath
+  // bending softly to 2.95 kPa at most; the plain notes never reach it. PJ_HARP_PCAP 0: as before.)
+  static const double kCap = knob("PJ_HARP_PCAP", 1);
+  if (kCap > 0 && p > 2700) p = 2700 + 250 * std::tanh((p - 2700) / 250);
   m_.setThroat(kVibP * vib_);
   m_.setBreath(dir_ == 0 ? p : -p);
 }
@@ -465,10 +475,22 @@ void HarmonicaPlayer::noteOff(int midi) {
     m_.setBreathTau(0.05);
     m_.setBreath(0);
   }
-  // The phrase's end, or a rest: the hands open ("doo-wah"), more with less around.
+  // The phrase's end: the hands open ("doo-wah"), more with less around. A phrase's last note as the
+  // director marks it (research/harmonica.md 10.1 item 7); without a director, a note long enough to end
+  // one (none under 0.2 s, the full chance from 0.5 s): a detached line's short notes began with the
+  // hands still closing from the last release. PJ_HARP_HANDEND 0: at every release, as before 2026-12-03.
   static const double kAuto = knob("PJ_HARP_HANDS", 1);
+  static const bool kEnd = knob("PJ_HARP_HANDEND", 1) > 0;
   const double drama = kAuto / (1 + 2 * busy_);
-  handOpenAt_ = kAuto > 0 && urand() < 0.35 + 0.65 * drama ? (now_ - noteOnAt_) + 0.15 * urand() : -1;
+  const double ends = !kEnd ? 1 : cued_ ? (cue_.v[kCuePhraseEnd] >= 1 ? 1 : 0) : smooth01((now_ - noteOnAt_ - 0.2) / 0.3);
+  handOpenAt_ = kAuto > 0 && urand() < (0.35 + 0.65 * drama) * ends ? (now_ - noteOnAt_) + 0.15 * urand() : -1;
+}
+
+void HarmonicaModel::nose(double dt, double to, double rate) {
+  static const double kOn = knob("PJ_HARP_NOSE", 1);
+  if (kOn <= 0) return;
+  const double step = kOn * rate * dt / 3.0;  // (L/s of ~3 L)
+  lung_ += std::clamp(to - lung_, -step, step);
 }
 
 void HarmonicaPlayer::render(float* out, int n) {
@@ -523,6 +545,16 @@ void HarmonicaPlayer::render(float* out, int n) {
       blowing_ = !m_.asleep();
     }
     if (held_.empty() && !endBreath_) breathing_ = false;
+    // In a rest, the player breathes through the nose back towards half full (a short rest: a
+    // little, a long one: there).
+    // In any gap between notes, however short, lungs nearly spent (or nearly full on a run of
+    // draws) take a quick sniff (2 L/s: ~0.1 L in a 50 ms gap); in a rest (over 80 ms) the nose
+    // brings them back towards half full at ~1 L/s.
+    if (held_.empty()) {
+      const double fill = m_.lungFill();
+      if (fill < 0.35 || fill > 0.8) m_.nose(dt, fill < 0.35 ? 0.6 : 0.5, 2.0);
+      else if (now_ - offAt_ > 0.08) m_.nose(dt, 0.55, 1.0);
+    }
     // The hands: open on cue (a long note's middle, a phrase's end), over 0.1-0.25 s.
     if (!handsOpen_ && handOpenAt_ >= 0 && now_ - noteOnAt_ > handOpenAt_) {
       handsOpen_ = true;

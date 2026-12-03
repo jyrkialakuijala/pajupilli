@@ -111,6 +111,13 @@ class HarpPlayer : public Performer {
   bool glissPc_[12] = {};
   int pedalsMoved_ = 0;  // (this gesture's)
   double rollStep_ = 1, harmVel_ = 20, rest_ = 1;
+  // The part as read so far (2026-12-03): its touch and its keys' lengths, so a soft note is a
+  // harmonic and a short key an étouffé only where they stand out from the line (a quiet piece is
+  // not all harmonics, a staccato line not all stopped). velN_/lenN_: notes seen.
+  double velAvg_ = 0, lenAvg_ = 0;
+  int velN_ = 0, lenN_ = 0;
+  void keyLength(double len);
+  bool stopShort() const;
   bool keyed_ = false;   // the pedals set to the song's key
   bool verbose_ = false;
 };

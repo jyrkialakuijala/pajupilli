@@ -69,6 +69,22 @@ void HarpPlayer::noteOn(int midi, int velocity) {
   lastEvent_ = now_;
 }
 
+// (A key's length into the part's running mean: the last ~5 keys.)
+void HarpPlayer::keyLength(double len) {
+  lenAvg_ = lenN_ == 0 ? len : lenAvg_ + 0.2 * (len - lenAvg_);
+  ++lenN_;
+}
+
+// A short key is an étouffé where the part's keys are long round it: a key let go at once among
+// held ones is the stop asked. A line of short keys (a sequencer's staccato, a quick figure) is
+// the notes' own length, as the SoundFonts' harps let it ring (research/gm_compare.md 47: "Staccato
+// 78 ms vs 311-400"): it rings on, the rests and the harmony's changes damping it. The first keys
+// (nothing to read yet), and live: as asked. PJ_HARP_STOPREAD=0: every short key, as before.
+bool HarpPlayer::stopShort() const {
+  static const bool kRead = knob("PJ_HARP_STOPREAD", 1) > 0;
+  return !kRead || lenN_ < 3 || lenAvg_ >= 0.3;
+}
+
 void HarpPlayer::noteOff(int midi) {
   midi &= 127;
   for (const Asked& a : asked_)
@@ -78,9 +94,12 @@ void HarpPlayer::noteOff(int midi) {
   if (s < 0) return;
   keyString_[midi] = -1;
   if (heldBy_[s] == midi) heldBy_[s] = -1;
+  const double len = now_ - pluckedAt_[s];
+  const bool stop = stopShort();
+  keyLength(len);
   // Étouffé: a note let go within 0.1 s of its pluck, in no quick passage: the finger put back on
   // the string (its own pluck's place, 1.5 cm), and lifted again.
-  if (!hold_ && glissDir_ == 0 && now_ - pluckedAt_[s] < 0.10 && rest_ > 0) {
+  if (!hold_ && glissDir_ == 0 && len < 0.10 && rest_ > 0 && stop) {
     // (not before the string has left the finger)
     const double at = std::max(now_, pluckedAt_[s] + 0.03);
     lifts_.push_back({-at, s});  // (negative: a damping, not a lift)
@@ -194,7 +213,12 @@ void HarpPlayer::play() {
     while (midi < 24) midi += 12;
     while (midi > 103) midi -= 12;
     // A lone soft note in the harmonics' range: the octave harmonic of the string below.
-    const bool harm = harmVel_ > 0 && asked_.size() <= 2 && a.velocity <= harmVel_ && midi >= 52 && midi <= 93 && gap > 0.12;
+    // (and soft for the part: at most half its recent touch once four notes are read; a file's part
+    // waits for them, live it is as asked. A pianissimo piece is not all harmonics. PJ_HARP_HARMREAD=0:
+    // as before 2026-12-03)
+    static const bool kHarmRead = knob("PJ_HARP_HARMREAD", 1) > 0;
+    const bool standsOut = !kHarmRead || (velN_ >= 4 ? a.velocity <= 0.5 * velAvg_ : !cued_);
+    const bool harm = harmVel_ > 0 && asked_.size() <= 2 && a.velocity <= harmVel_ && midi >= 52 && midi <= 93 && gap > 0.12 && standsOut;
     int pos = 0;
     const int s = choose(harm ? midi - 12 : midi, taken, &pos);
     if (s < 0) continue;
@@ -202,6 +226,10 @@ void HarpPlayer::play() {
     taken.push_back(s);
     notes.push_back({a.midi, a.velocity, s, harm, shortKey_[a.midi & 127]});
     vsum += a.velocity;
+  }
+  for (const Asked& a : asked_) {
+    velAvg_ = velN_ == 0 ? a.velocity : velAvg_ + 0.15 * (a.velocity - velAvg_);
+    ++velN_;
   }
   asked_.clear();
   if (notes.empty()) return;
@@ -357,7 +385,9 @@ void HarpPlayer::play() {
     if (q.shortK) {
       keyString_[q.midi & 127] = -1;
       heldBy_[s] = -1;
-      if (!hold_ && glissDir_ == 0 && gap > 0.15 && rest_ > 0) {
+      const bool stop = stopShort();
+      keyLength(0);
+      if (!hold_ && glissDir_ == 0 && gap > 0.15 && rest_ > 0 && stop) {
         lifts_.push_back({-(at + p.pull + p.slip + 0.03), s});
         lifts_.push_back({at + 0.35, s});
       }

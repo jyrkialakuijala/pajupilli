@@ -448,8 +448,27 @@ void HornPlayer::render(float* out, int n) {
       static const double kJaw = knob("PJ_JAW_VIB", 0.036);
       jawVibNow_ = !armBend && !section_ && kJaw > 0;
       const double jaw = jawVibNow_ ? kJaw * vib / 0.05 * sv : 0.0;
+      // (The wheel down, a trumpeter's lips loosen further than they tighten up: a lip bend reaches about a
+      // semitone down on the low partials and little up. The trumpets' 2nd to 5th partials down x e^(-0.12)
+      // (E3 -86, C4 -73, F4 -59, D5 -80 c, back in tune after); above, and on the horn and the tuba, x e^(-0.06)
+      // as before: there 0.12 fell to the partial below (F5..Bb5) or broke the note (the horn's C3, the tuba's
+      // A#1; they break at 0.06 too, weaknesses.md). Up e^(+0.06). PJ_ROLLDOWN=0.06: as before. Not a
+      // section's seat: its roll counts ~30 c a unit, src/brasssect.cc.)
+      static const double kRollDown = knob("PJ_ROLLDOWN", 0.12);
+      const bool trumpet = std::strstr(inst_.name, "trumpet") != nullptr;
+      // (The horn's and the tuba's slots are narrower for the model: at e^(-0.06) eleven of their low notes
+      // went silent under a full bend and stayed so when the wheel came back (or stayed on another partial),
+      // always bending down, never up. Theirs e^(+0.03) up, e^(-0.015) down (PJ_ROLLNARROW): a sweep of every
+      // key, down, up and back, leaves one, the horn's F#2, whose ear already holds it 18 c down.)
+      static const double kRollNarrow = knob("PJ_ROLLNARROW", 0.03);
+      const double rollK = section_ ? kRollLip_
+                           : trumpet ? (roll_ < 0 && played(note_)->harmonic <= 5 ? std::max(kRollLip_, kRollDown) : kRollLip_)
+                                     : std::min(kRollLip_, kRollNarrow) * (roll_ < 0 ? 0.5 : 1.0);
+      // (A note the calibration holds at one dynamics only sits at its slot's edge: half the reach. The horn's
+      // F2, blown x1.45 and held at mezzo-forte alone, died at 0.03 and holds at 0.02.)
+      const double rollReach = !section_ && dynHi[note_] <= dynLo[note_] + 1e-9 ? 0.5 * rollK : rollK;
       double fl = f * lp.fl * kFl_ * coverAt(note_, dyn) * glideCover(note_, dyn) *
-                  std::exp(-kDynLip_ * (dyn - 0.5) + (armBend ? std::log(2.0) * 200 * roll_ / 1200 : kRollLip_ * roll_) + jaw);
+                  std::exp(-kDynLip_ * (dyn - 0.5) + (armBend ? std::log(2.0) * 200 * roll_ / 1200 : rollReach * roll_) + jaw);
       if (ear_) fl *= std::exp(earCorr_);
       // (a section's player: the lips set for its own pitch and the chord's tuning at once, the
       // ear then trimming: ~600 c for the lips' factor's log, as the ear's own slope)

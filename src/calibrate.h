@@ -37,6 +37,11 @@ struct Calibration {
   static constexpr int kOffs = 5;
   float off[128][kOffs] = {};
   float earSlope[128][kOffs] = {};
+  // A brass note's lips as the walk centred them in tune at dynamics 0, 0.1 .. 1 (multipliers; 0:
+  // not reached). The lips follow these where they are known (Performer::coverAt): the line from
+  // mezzo-forte to the loudest put them too high between (the trumpet's F#4 +10 c at 0.7).
+  static constexpr int kCurve = 11;
+  float curve[128][kCurve] = {};
   Calibration() {
     for (int i = 0; i < 128; ++i) {
       cover[i] = coverLo[i] = coverHi[i] = press[i] = jet[i] = damp[i] = 1;

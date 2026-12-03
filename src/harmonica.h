@@ -67,6 +67,9 @@ class HarmonicaModel : public Tube {
   int breathDir() const { return dir_; }          // the breath's direction now (0 blow, 1 draw)
   double breath() const { return pL_; }
   double lungFill() const { return lung_; }       // 0 empty .. 1 full
+  // Breathing through the nose between notes: the lungs towards `to` at `rate` L/s (PJ_HARP_NOSE:
+  // x the rate, 0: never, as before 2026-12-03, when the lungs filled or emptied only by playing).
+  void nose(double dt, double to, double rate);
   double hands() const { return handA_; }
   bool asleep() const;
   long violations() const { return violations_; }

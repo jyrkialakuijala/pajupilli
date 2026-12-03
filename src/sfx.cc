@@ -1,5 +1,6 @@
 #include "sfx.h"
 #include "vmath.h"
+#include "knob.h"
 
 #include <algorithm>
 #include <cmath>
@@ -194,31 +195,70 @@ void Sfx::ringSet() {
     if (r[i] == last) cur_ = i;
 }
 
+// A bird of its own for each key: its repertoire drawn from the key (Rng seeded by it), so the same key
+// is the same bird. Its range by the key as before; three songs, each an opening phrase, a middle and
+// sometimes an ending, each phrase of one syllable kind: 0 a falling sweep with a hook (the old one),
+// 1 a rising sweep, 2 a whistle (held, a little falling), 3 a trill (quick short falls). Lengths and
+// gaps [est] from a small songbird's: syllables 20-120 ms, trill notes 15-30 ms, 1-1.5 s a song.
+void Sfx::birdOf(int midi) {
+  if (midi == birdKey_) return;
+  birdKey_ = midi;
+  Rng r(midi + 1000);
+  auto u = [&r] { return r.unit(); };
+  const double hi = std::clamp(hz(midi + 36) * 2, 1500.0, 10000.0);
+  for (BirdSong& s : songs_) {
+    s.n = 2 + int(2 * u());
+    for (int i = 0; i < s.n; ++i) {
+      BirdPhrase& p = s.ph[i];
+      p.kind = i == 1 && u() < 0.6 ? 3 : int(4 * u()) % 4;
+      p.n = p.kind == 3 ? 5 + int(8 * u()) : p.kind == 2 ? 1 + int(3 * u()) : 2 + int(4 * u());
+      p.dur = p.kind == 3 ? 0.015 + 0.015 * u() : p.kind == 2 ? 0.08 + 0.12 * u() : 0.04 + 0.05 * u();
+      p.gap = p.kind == 3 ? 0.008 + 0.012 * u() : 0.03 + 0.05 * u();
+      p.hi = hi * (0.75 + 0.3 * u());
+      p.lo = p.hi * (p.kind == 2 ? 0.93 + 0.05 * u() : p.kind == 3 ? 0.7 + 0.15 * u() : 0.45 + 0.2 * u());
+    }
+  }
+}
+
+// One of a guitar's three wound strings on its top (the air and plate modes at the bridge): the
+// low E (82.4 Hz, ~70 N, its winding wire ~0.25 mm), the A (110 Hz, ~75 N, ~0.22 mm) or the D
+// (146.8 Hz, ~78 N, ~0.18 mm), 0.65 m each [est: a light set's figures, not measured]. A finger
+// sliding on it knocks each turn of the winding: the finer the wire, the higher the squeak.
+// (Built once each, each its own vibrator in the set: a slide on another string leaves the last one ringing.)
+void Sfx::fretStringOn(int s) {
+  static const double kF[3] = {82.4, 110.0, 146.8}, kT[3] = {70, 75, 78}, kWire[3] = {0.00025, 0.00022, 0.00018};
+  fretString_ = s;
+  winding_ = kWire[s];
+  if (built_ & (1 << s)) return;
+  built_ |= 1 << s;
+  ModalSet::Def d;
+  const double f0 = kF[s], L = 0.65, T = kT[s], mu = T / (4 * L * L * f0 * f0);
+  d.n = 64;
+  d.modalMass = float(mu * L / 2);
+  d.split = 0.002f;
+  for (int k = 1; k <= d.n; ++k) {
+    const double f = k * f0 * std::sqrt(1 + 1e-4 * k * k);
+    d.freq[k - 1] = float(f);
+    d.t60[k - 1] = float(3 / (1 + (f / 3000) * (f / 3000)));
+    d.exc[k - 1] = float(stringShape(k, 0.4 * L, L));
+    d.bridge[k - 1] = float(k * M_PI * T / L);
+    d.back[k - 1] = float(-2 / (k * M_PI));
+  }
+  set_.setVib(s, d);
+  if (!bodySet_) {
+    const float f[6] = {100, 200, 230, 400, 550, 800}, t60[6] = {0.4f, 0.3f, 0.3f, 0.2f, 0.15f, 0.1f},
+                m[6] = {0.3f, 0.2f, 0.2f, 0.15f, 0.15f, 0.12f}, r[6] = {1, 1, 0.8f, 0.8f, 0.7f, 0.6f},
+                sd[6] = {0.2f, -0.3f, 0.3f, -0.2f, 0.2f, -0.2f};
+    if (!bodySet_) set_.setBody(6, f, t60, m, r, sd);
+    bodySet_ = true;
+  }
+}
+
 Sfx::Sfx(Type t, double fs) : t_(t), fs_(fs), dt_(1 / fs), set_(fs) {
   switch (t_) {
-    case kFret: {
-      // A wound E string (82.4 Hz, 0.65 m, ~70 N) on a guitar's top (its air
-      // and plate modes at the bridge).
-      ModalSet::Def d;
-      const double f0 = 82.4, L = 0.65, T = 70, mu = T / (4 * L * L * f0 * f0);
-      d.n = 64;
-      d.modalMass = float(mu * L / 2);
-      d.split = 0.002f;
-      for (int k = 1; k <= d.n; ++k) {
-        const double f = k * f0 * std::sqrt(1 + 1e-4 * k * k);
-        d.freq[k - 1] = float(f);
-        d.t60[k - 1] = float(3 / (1 + (f / 3000) * (f / 3000)));
-        d.exc[k - 1] = float(stringShape(k, 0.4 * L, L));
-        d.bridge[k - 1] = float(k * M_PI * T / L);
-        d.back[k - 1] = float(-2 / (k * M_PI));
-      }
-      set_.setVib(0, d);
-      const float f[6] = {100, 200, 230, 400, 550, 800}, t60[6] = {0.4f, 0.3f, 0.3f, 0.2f, 0.15f, 0.1f},
-                  m[6] = {0.3f, 0.2f, 0.2f, 0.15f, 0.15f, 0.12f}, r[6] = {1, 1, 0.8f, 0.8f, 0.7f, 0.6f},
-                  sd[6] = {0.2f, -0.3f, 0.3f, -0.2f, 0.2f, -0.2f};
-      set_.setBody(6, f, t60, m, r, sd);
+    case kFret:
+      fretStringOn(0);
       break;
-    }
     case kBreath:
       singer_.init(fs, 3, 0);
       singer_.setWhisper(1);
@@ -369,7 +409,12 @@ void Sfx::noteOn(int midi, double vel) {
   clock_ = 0;
   switch (t_) {
     case kFret:
-      // A slide: up or down the string, faster for higher keys.
+      // A slide: up or down the string, faster for higher keys; the key's third of the range its string (to C3
+      // the low E, to C4 the A, then the D; PJ_FRET_STRINGS=0: the low E always, as before 2026-12-03).
+      {
+        static const bool kStrings = knob("PJ_FRET_STRINGS", 1) > 0;
+        fretStringOn(kStrings ? (midi < 48 ? 0 : midi < 60 ? 1 : 2) : 0);
+      }
       slideT_ = 0;
       slideDur_ = 0.12 + 0.25 * (1 - vel_);
       vMax_ = 0.25 + 1.2 * std::clamp((midi - 36) / 48.0, 0.0, 1.0);
@@ -379,7 +424,7 @@ void Sfx::noteOn(int midi, double vel) {
       wavePeriod_ = 7 + 4 * u01();
       waveSize_ = 0.7 + 0.5 * u01();
       break;
-    case kBird:
+    case kBird: {
       syl_ = 0;
       sylN_ = 3 + int(5 * vel_);
       sylT_ = 0;
@@ -387,9 +432,21 @@ void Sfx::noteOn(int midi, double vel) {
       fLo_ = fHi_ * (0.45 + 0.15 * u01());
       sylDur_ = 0.045 + 0.04 * u01();
       gap_ = 0.03 + 0.03 * u01();
+      static const bool kSongs = knob("PJ_BIRD_SONGS", 1) > 0;
+      if (kSongs) {
+        birdOf(midi);
+        phrase_ = 0;
+        song_ = (song_ + 1 + int(2 * u01())) % 3;  // (the next song: not the one just sung)
+      }
       break;
+    }
     case kHeli:
       rotHz_ = 4 + 2 * std::clamp((midi - 36) / 48.0, 0.0, 1.0);
+      if (spin_ < 0.05) {  // (a new flight, from somewhere on its circle; one still in the air flies on)
+        orbAng_ = 2 * M_PI * u01();
+        orbDir_ = u01() < 0.5 ? -1 : 1;
+        orbBear_ = 0.6 * urand();
+      }
       break;
     case kApplause: {
       // The key: the crowd's size (C2 80 hands' worth .. C6 all 960).
@@ -407,6 +464,22 @@ void Sfx::noteOn(int midi, double vel) {
       shotT_ = 0;
       shotT0_ = std::clamp(0.0015 + 0.0025 * (72 - midi) / 36.0, 0.0012, 0.0045);
       shotP_ = vel_;
+      {
+        // Where this shot is heard from (PJ_GUN_PLACES=0: one place, as before 2026-12-03): 4-12 m from the
+        // muzzle (log-uniform), the gun 1.3-1.7 m above the ground and the ear 1.5-1.9: the ground's
+        // reflection the path difference later (1-3 ms) and 0.4-0.7 as strong (grass to packed earth); the
+        // bullet's crack before the blast by the distance at 343 against ~850 m/s; the blast 1/d, re 6 m.
+        static const bool kPlaces = knob("PJ_GUN_PLACES", 1) > 0;
+        if (kPlaces) {
+          const double d = 4 * std::exp(std::log(3.0) * u01()), h1 = 1.3 + 0.4 * u01(), h2 = 1.5 + 0.4 * u01();
+          shotRefl_ = (std::hypot(d, h1 + h2) - std::hypot(d, h2 - h1)) / 343.0;
+          shotReflG_ = 0.4 + 0.3 * u01();
+          shotLead_ = d * (1 / 343.0 - 1 / 850.0);
+          shotAmp_ = 6 / d;
+        } else {
+          shotLead_ = 0.004, shotRefl_ = 0.0025, shotReflG_ = 0.5, shotAmp_ = 1;
+        }
+      }
       break;
     default:
       break;
@@ -437,17 +510,17 @@ float Sfx::sample(float* side) {
       // The finger's speed along the string: up and down a sine over the slide.
       if (slideT_ < slideDur_) {
         const double v = vMax_ * std::sin(M_PI * slideT_ / slideDur_);
-        windPh_ += v / 0.00025 * dt_ * (1 + 0.1 * urand());
+        windPh_ += v / winding_ * dt_ * (1 + 0.1 * urand());
         if (windPh_ >= 1) {  // a winding knocks the fingertip and the string
           windPh_ -= 1;
-          set_.pluck(0, 0.08 * (0.4 + vel_) * (1 + 0.3 * urand()), dt_, 0, dt_, 1.2);
+          set_.pluck(fretString_, 0.08 * (0.4 + vel_) * (1 + 0.3 * urand()), dt_, 0, dt_, 1.2);
         }
         if (++ctl_ >= 64) {  // the finger moves along: where it touches
           ctl_ = 0;
           float sh[ModalSet::kModes];
           const double x = 0.3 + 0.2 * slideT_ / slideDur_;
           for (int k = 0; k < ModalSet::kModes; ++k) sh[k] = float(stringShape(k + 1, x, 1));
-          set_.setExcitation(0, sh);
+          set_.setExcitation(fretString_, sh);
         }
       }
       slideT_ += dt_;
@@ -546,7 +619,39 @@ float Sfx::sample(float* side) {
     case kBird: {
       // The gestures: syllables (a pressure pulse with a falling tension sweep), gaps.
       double p = -0.5, f = fLo_;
-      if (syl_ < sylN_) {
+      static const bool kSongs = knob("PJ_BIRD_SONGS", 1) > 0;
+      if (kSongs && birdKey_ >= 0) {
+        const BirdSong& sg = songs_[song_];
+        if (phrase_ < sg.n) {
+          const BirdPhrase& ph = sg.ph[phrase_];
+          // (a soft key: fewer syllables in each phrase, as the old song's 3 .. 8)
+          const int n = std::max(1, int(std::lround(ph.n * (0.5 + 0.7 * vel_))));
+          if (sylT_ >= 0 && sylT_ < ph.dur) {
+            const double u = sylT_ / ph.dur;
+            p = std::sin(M_PI * u);
+            const double hi = ph.hi * fHiWobble_, lo = ph.lo * fHiWobble_;
+            switch (ph.kind) {
+              case 0: f = hi * fastPow(lo / hi, u) * (1 + 0.15 * std::exp(-u / 0.08)); break;  // (the hook)
+              case 1: f = lo * fastPow(hi / lo, u); break;
+              case 2: f = hi * fastPow(lo / hi, u); p = std::min(1.0, 4 * std::sin(M_PI * u)); break;
+              default: f = hi * fastPow(lo / hi, u); break;
+            }
+          }
+          sylT_ += dt_;
+          if (sylT_ > ph.dur + ph.gap) {
+            sylT_ = 0;
+            fHiWobble_ = 1 + 0.02 * urand();
+            if (++syl_ >= n) { syl_ = 0; ++phrase_; sylT_ = -0.02 - 0.04 * u01(); }  // (a breath between phrases)
+          }
+        } else if (held_) {  // held: another song after a pause
+          sylT_ += dt_;
+          if (sylT_ > songGap_) {
+            sylT_ = 0; syl_ = 0; phrase_ = 0;
+            song_ = (song_ + 1 + int(2 * u01())) % 3;
+            songGap_ = 0.6 + 1.0 * u01();
+          }
+        }
+      } else if (syl_ < sylN_) {
         if (sylT_ < sylDur_) {
           const double u = sylT_ / sylDur_;
           p = std::sin(M_PI * u);
@@ -666,7 +771,33 @@ float Sfx::sample(float* side) {
     case kHeli: {
       spin_ += (1 - std::exp(-dt_ / (held_ ? 1.5 : 3.0))) * ((held_ ? 1.0 : 0.0) - spin_);
       if (spin_ < 1e-4) break;
-      const double rot = rotHz_ * spin_;
+      // Its flight (PJ_HELI_FLY; 0: one place, as before 2026-12-03): circling 60 m round a point 100 m
+      // off (its bearing within +-34 deg of ahead), 30 m up, at 35 m/s (a 10.8 s turn): 45 .. 163 m away.
+      // Heard: the level 1/r (re 80 m, so the mean stays as before), the air taking more of the highs
+      // the farther (the one-pole's corner ~ 1/r), Doppler on the rotors' and the turbine's rates
+      // (1 / (1 + v_r / c): +-10 %), and its direction (the side signal, the bearing's sine).
+      static const bool kFly = knob("PJ_HELI_FLY", 1) > 0;
+      double dop = 1, gain = 1, lp = 0.45, pan = 0;
+      if (kFly) {
+        constexpr double R = 60, D = 100, H = 30, V = 35, C = 343, Ref = 80;
+        auto at = [&](double a, double* x, double* z) {
+          *x = D * std::sin(orbBear_) + R * std::cos(a);
+          *z = D * std::cos(orbBear_) + R * std::sin(a);
+        };
+        double x, z, x2, z2;
+        at(orbAng_, &x, &z);
+        const double dA = orbDir_ * V / R * dt_;
+        at(orbAng_ + dA, &x2, &z2);
+        const double r = std::sqrt(x * x + z * z + H * H), r2 = std::sqrt(x2 * x2 + z2 * z2 + H * H);
+        dop = 1 / (1 + (r2 - r) / dt_ / C);
+        gain = Ref / r;
+        lp = std::min(0.9, 0.45 * Ref / r);
+        pan = 0.8 * x / std::hypot(x, z);
+        orbAng_ += dA;
+        if (orbAng_ > 2 * M_PI) orbAng_ -= 2 * M_PI;
+        if (orbAng_ < 0) orbAng_ += 2 * M_PI;
+      }
+      const double rot = rotHz_ * spin_ * dop;
       // Four blades: a passage each quarter turn.
       const double prev = rotPh_;
       rotPh_ += 4 * rot * dt_;
@@ -684,10 +815,11 @@ float Sfx::sample(float* side) {
       tailPh_ += 2 * 6.5 * rot * dt_;                                           // the tail rotor (2 blades)
       const double tt = (tailPh_ - std::floor(tailPh_)) / (2 * 6.5 * std::max(rot, 0.1)), zt = (tt - 0.002) / 0.0006;
       o += 0.25 * spin_ * zt * std::exp(-zt * zt);
-      whinePh_ += 6800 * spin_ * dt_;
+      whinePh_ += 6800 * spin_ * dop * dt_;
       o += 0.015 * spin_ * std::sin(2 * M_PI * whinePh_) * (1 + 0.3 * urand());  // the turbine
-      heliLp_ += 0.45 * (o - heliLp_);  // (the air between: the highs go)
-      y = float(0.5 * vel_ * heliLp_);
+      heliLp_ += lp * (o - heliLp_);  // (the air between: the highs go)
+      y = float(0.5 * vel_ * gain * heliLp_);
+      sd += float(pan * y);
       break;
     }
     case kApplause: {
@@ -797,7 +929,7 @@ float Sfx::sample(float* side) {
       break;
     }
     case kGun: {
-      if (shotT_ > 0.3) break;
+      if (shotT_ > 0.3 + shotLead_) break;
       const double t = shotT_, T = shotT0_;
       // The bullet's N-wave, then the blast (Friedlander) and its ground reflection.
       const double tn = 0.0003;
@@ -806,7 +938,7 @@ float Sfx::sample(float* side) {
       // negative phase as large as its positive one, as a far-field pressure must be; with exp(-1.8 t/T)
       // it had 0.25 T of net area, an offset under every shot)
       auto blast = [&](double tb) { return tb >= 0 ? (1 - tb / T) * std::exp(-tb / T) : 0.0; };
-      o += blast(t - 0.004) + 0.5 * blast(t - 0.0065);
+      o += shotAmp_ * (blast(t - shotLead_) + shotReflG_ * blast(t - shotLead_ - shotRefl_));
       heliLp_ += 0.85 * (o - heliLp_);  // (a little band limit)
       y = float(shotP_ * heliLp_);
       shotT_ += dt_;

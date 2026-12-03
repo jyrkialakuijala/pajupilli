@@ -111,7 +111,18 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
   if (inst.design) {
     buildDesign();
   } else {
-    cork_ = kCork * inst.scale;
+    // The alto's cork further from the embouchure than the flute's scaled (x1.5): with the flute's its
+    // third octave's resonances stood 35-60 c over its second's, its D#6 and E6 (written) calibrated +19
+    // and +38 c and the notes above +30..+60 at the lips' limit; with it every note to written A6 within
+    // 2 c (its E6 on its own fingering, src/instruments.cc), the second octave's lips ~1 mm more open.
+    // 2026-12-03, PJ_ALTO_CORK (1: as before). The bass flute the same way (PJ_BASS_CORK, 1): x1.7 puts
+    // written D#6..A6 within 5 c but its D6 (the vented fingering), already 9 dB under its neighbours,
+    // falls 20 dB under (the calibration finds it in tune near its threshold) and its C6's lips reach
+    // their limit; not until the calibration weighs a setting's level.
+    double corkX = 1;
+    if (std::strcmp(inst.name, "alto") == 0) corkX = knob("PJ_ALTO_CORK", 1.5);
+    else if (std::strcmp(inst.name, "bass") == 0) corkX = knob("PJ_BASS_CORK", 1);
+    cork_ = kCork * inst.scale * corkX;
     head_ = knob("PJ_HEAD", inst.head) * 1e-3;
     foot_ = knob("PJ_FOOT", inst.foot) * 1e-3 * inst.scale - head_;
     embLong_ = kEmbLong * inst.emb;

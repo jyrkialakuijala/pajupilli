@@ -1055,8 +1055,16 @@ TonewheelPlayer::TonewheelPlayer(TonewheelModel& m) : Performer(m), m_(m) {
 }
 
 void TonewheelPlayer::noteOn(int midi, int velocity) {
-  // Played live (no plan): the pedals below C2, the upper manual above.
-  noteOnManual(midi < 36 && m_.registration().pedal[0] + m_.registration().pedal[1] > 0 ? TonewheelModel::kPedal
+  // Played live (no plan): an instrument routing to one division plays on it (-inst
+  // tonewheel-lower-manual, -pedal: until 2026-12-03 they took the rule below, the lower manual
+  // played the upper, the pedal its top octave on the upper); else the pedals below C2, the upper
+  // manual above.
+  const char* nm = inst_.name;
+  const int kForced = !std::strcmp(nm, "tonewheel-upper-manual") ? int(TonewheelModel::kUpper)
+                    : !std::strcmp(nm, "tonewheel-lower-manual") ? int(TonewheelModel::kLower)
+                    : !std::strcmp(nm, "tonewheel-pedal") ? int(TonewheelModel::kPedal) : -1;
+  noteOnManual(kForced >= 0 ? kForced
+               : midi < 36 && m_.registration().pedal[0] + m_.registration().pedal[1] > 0 ? TonewheelModel::kPedal
                                                                                           : TonewheelModel::kUpper,
                midi, velocity);
 }

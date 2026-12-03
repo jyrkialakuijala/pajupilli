@@ -50,6 +50,7 @@ PyrophoneModel::PyrophoneModel(const Instrument& inst) : Tube(inst) {
   puff_ = std::clamp(knob("PJ_PYRO_PUFF", 0.5), 0.0, 1.0);
   roar_ = std::clamp(knob("PJ_PYRO_ROAR", 0.5), 0.0, 1.0);
   valve_ = std::clamp(knob("PJ_PYRO_VALVE", 0.5), 0.0, 1.0);
+  keepWarm_ = knob("PJ_PYRO_KEEPWARM", 1) > 0;
 }
 
 void PyrophoneModel::resetAir() {
@@ -96,6 +97,17 @@ void PyrophoneModel::setBend(double semitones) {
   for (Note& n : notes_) tune(n);
 }
 
+double PyrophoneModel::tauWarm() const { return 2 * fastPow(8.0, warmth_); }  // K1: 2 .. 16 s
+
+void PyrophoneModel::rememberPipe(const Note& n) {
+  if (n.midi < 0 || n.midi > 127) return;
+  const double h = n.warm * n.size;
+  // (what the pipe still holds from its last note, against this one's)
+  const double left = pipeHeat_[n.midi] * std::exp(-double(clock_ - pipeAt_[n.midi]) / (tauWarm() * instrument().fs));
+  pipeHeat_[n.midi] = std::max(h, left);
+  pipeAt_[n.midi] = clock_;
+}
+
 void PyrophoneModel::keyOn(int midi, int velocity) {
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   for (Note& n : notes_)
@@ -112,6 +124,14 @@ void PyrophoneModel::keyOn(int midi, int velocity) {
   n.gainHot = 1.8 + 1.4 * v;
   n.cornerHot = 2.5 + 4.5 * v;
   n.open = 0.25 - 0.12 * v;
+  // The pipe as the last note left it, cooled since (a notes still sounding on it counts too):
+  // its warmth for this flame, no hotter than this flame keeps it.
+  if (keepWarm_) {
+    double heat = pipeHeat_[midi] * std::exp(-double(clock_ - pipeAt_[midi]) / (tauWarm() * instrument().fs));
+    for (const Note& o : notes_)
+      if (o.midi == midi && &o != &n) heat = std::max(heat, o.warm * o.size);
+    n.warm = std::min(1.0, heat / n.size);
+  }
   // The flame's puffing: a few Hz, slower under the wider (bass) pipes' larger burners.
   n.pw = kTwoPi * 6.5 * fastPow(n.f0 / 261.63, 0.1) * (0.94 + 0.12 * urand());
   n.px = 2 * urand() - 1;
@@ -130,7 +150,7 @@ void PyrophoneModel::keyOff(int midi) {
 
 float PyrophoneModel::sample() {
   const double fs = instrument().fs, h = 1 / fs;
-  const double tauWarm = 2 * fastPow(8.0, warmth_);           // K1: 2 .. 16 s
+  const double tauWarm = this->tauWarm();                     // K1: 2 .. 16 s
   const double close = std::exp(-h / (0.1 * fastPow(30.0, valve_)));  // K4: 0.1 .. 3 s
   const double depth = 0.6 * puff_;                            // K2: the puffing's swing of the heat
   const double eta = 0.06 * roar_ * roar_;                     // K3: the roar, re the heat's swing
@@ -202,7 +222,10 @@ float PyrophoneModel::sample() {
     }
     n.quiet = (!n.down && n.valve < 1e-4 && e < 1e-12) ? n.quiet + 1 : 0;
   }
+  for (const Note& n : notes_)
+    if (n.quiet > 256 || n.steal == 0) rememberPipe(n);
   notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256 || n.steal == 0; }), notes_.end());
+  ++clock_;
   side_.push_back(float(outScale() * kLevel * side));
   last_ = float(kLevel * out);
   return finish(last_);

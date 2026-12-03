@@ -71,7 +71,7 @@ constexpr GmLevel kGmLevels[] = {
     {"tuba", -2.6f},  // GM 59 Tuba
     {"muted-trumpet", 1.8f},  // GM 60 Muted Trumpet
     {"horn", 0.8f},  // GM 61 French Horn
-    {"brass-section", 13.5f},  // GM 62 Brass Section
+    {"brass-section", 14.0f},  // GM 62 Brass Section
     {"synth-brass-1", 4.1f},  // GM 63 Synth Brass 1
     {"synth-brass-2", 4.3f},  // GM 64 Synth Brass 2
     {"soprano-sax", -5.3f},  // GM 65 Soprano Sax

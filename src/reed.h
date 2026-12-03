@@ -10,7 +10,9 @@
 //   - The flow through the slit: Bernoulli, U = w h sqrt(2 |pm - p| / rho)
 //     (the jet's kinetic energy is lost in the mouthpiece). A double reed's
 //     narrow duct adds a head loss: (pm - p) = rho U^2 / 2 (1 / (w h)^2 + psi / sd^2)
-//     (Vergez et al. 2003, Almeida et al. 2007): the flow saturates sooner.
+//     (Vergez et al. 2003): the flow saturates sooner. Every design keeps psi 0:
+//     Almeida, Vergez & Causse 2007 measured oboe and bassoon reeds working as the
+//     clarinet's, their difference pressure recovery in the staple, not this loss.
 //   - The reed sweeps air as it moves: sr dx/dt into the mouthpiece.
 // The mouthpiece cell's pressure and the reed flow are solved together each
 // sample (trapezoidal, the flow's square root in closed form).

@@ -104,6 +104,14 @@ class PyrophoneModel : public Tube {
   std::vector<float> side_, sideOut_;
   double bend_ = 0, bk_ = 1;
   double warmth_ = 0.5, puff_ = 0.5, roar_ = 0.5, valve_ = 0.5;
+  // Each pipe's heat after its note is gone (the warmth x the flame's size it was warm for) and
+  // when (samples): it cools on, as a released note's does, and a key struck again on it starts
+  // from what is left (PJ_PYRO_KEEPWARM, 0: every note from cold, as before).
+  double pipeHeat_[128] = {};
+  uint64_t pipeAt_[128] = {}, clock_ = 0;
+  bool keepWarm_ = true;
+  double tauWarm() const;
+  void rememberPipe(const Note& n);
   Rng rng_{9127};
   double urand() { return rng_.unit(); }
   float last_ = 0;

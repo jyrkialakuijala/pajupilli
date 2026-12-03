@@ -61,10 +61,30 @@ void ReedPlayer::aim(double dt) {
 void ReedPlayer::seed(unsigned s) {
   aimSeed_ = s;
   rng_.reseed((uint64_t(s) << 32) | 4242);
+  scoopRng_.reseed((uint64_t(s) << 32) | 5151);
   vib_.seed(s);
   if (s == 0) return;
   for (int i = 0; i < 4; ++i) urand();
   ownWays();
+}
+
+double ReedPlayer::scoopNow() const {
+  if (scoopAmt_ == 0 || sinceOn_ >= 0.015 + scoopRise_) return 0;
+  if (sinceOn_ < 0.015) return scoopAmt_;
+  const double u = (sinceOn_ - 0.015) / scoopRise_;
+  return scoopAmt_ * (1 - u * u * (3 - 2 * u));
+}
+
+double ReedPlayer::bendCents() const {
+  static const bool kOn = knob("PJ_REEDBEND", 1) > 0;
+  const double roll = roll_ + scoopNow();
+  if (!kOn || bag_ || roll == 0) return scoopNow() * 100;
+  const char* f = inst_.family;
+  double down = 50, up = 25;
+  if (std::strcmp(f, "sax") == 0) down = 100, up = 40;
+  else if (std::strcmp(f, "clarinet") == 0) down = 60, up = 25;
+  else if (std::strcmp(f, "duduk") == 0) down = 150, up = 50;
+  return roll * (roll < 0 ? down : up);
 }
 
 double ReedPlayer::pitchTrim() const {
@@ -118,6 +138,25 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   toneFrom_ = from;
   toneGap_ = blowing_ ? 0.0 : sinceOff_;
   note_ = midi;
+  // A jazz saxophonist's scoop (PJ_SAX_SCOOP, 1; 0: none, as before 2026-12-03): a tongued note
+  // that starts under its pitch, the jaw dropped, and rises into it. Chosen by rule, as a player
+  // does: seldom on its own (0.1), more on an accent (+0.25, the director's), at a phrase's start
+  // (+0.15) and after a leap up of a third or more (+0.2), at most one in two; a soft key half as
+  // often. 40-80 c under (the lips' roll and the ear's aim), held 15 ms, in by 60-110 ms.
+  scoopAmt_ = 0;
+  {
+    static const bool kScoop = knob("PJ_SAX_SCOOP", 1) > 0;
+    if (kScoop && !legato && !bag_ && jazzPiece() && std::strcmp(inst_.family, "sax") == 0) {
+      const double accent = cued_ ? std::max(0.0, double(cue_.v[kCueAccent])) : 0.0;
+      double p = 0.1 + 0.25 * std::min(1.0, accent) + (sinceOff_ > 0.35 ? 0.15 : 0.0) + (from >= 0 && midi - from >= 4 ? 0.2 : 0.0);
+      p = std::min(p, 0.5) * (velocity < 50 ? 0.5 : 1.0);
+      const double u = scoopRng_.unit(), depth = scoopRng_.unit(), rise = scoopRng_.unit();
+      if (u < p) {
+        scoopAmt_ = -(0.4 + 0.4 * depth);
+        scoopRise_ = 0.06 + 0.05 * rise;
+      }
+    }
+  }
   // A key harder (or softer) than the note can be played: the dynamics stop
   // at the note's calibrated range, and the attack with them (the tongue, the
   // accent, the fingers as for the dynamics it gets). A reed has more states
@@ -360,7 +399,10 @@ void ReedPlayer::render(float* out, int n) {
                      std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_));
       // The lips: calibrated per note and dynamics; a little looser when loud;
       // the bend; the ear; the jaw vibrato.
-      double lip = coverAt(note_, dyn) * glideCover(note_, dyn) * std::exp(-kDynLip_ * (dyn - 0.5) + kRollLip_ * roll_);
+      // (a scoop's jaw drop: faster than the ear, so the lips themselves go most of the way; x3 the
+      // wheel's lip roll, PJ_SCOOPLIP)
+      static const double kScoopLip = knob("PJ_SCOOPLIP", 1.5);
+      double lip = coverAt(note_, dyn) * glideCover(note_, dyn) * std::exp(-kDynLip_ * (dyn - 0.5) + kRollLip_ * roll_ + kScoopLip * scoopNow());
       if (ear_) lip *= std::exp(earCorr_);
       lip *= 1 + 0.04 * wander_ * w2b_;
       if (sinceSlur_ < 2) {  // a practised slur's lips (src/slurs.h)
@@ -441,7 +483,12 @@ void ReedPlayer::render(float* out, int n) {
                            earCorr_ * (earSlope[note_][k] + (u - k) * (earSlope[note_][k + 1] - earSlope[note_][k]));
       trimHeard_ += (1 - std::exp(-bdt / 0.15)) * (heard_ + earCents_ - known - trimHeard_);
     }
-    if (ear_ && note_ >= 0 && earClock_ > kEarStart_) listen(out + i, m, earCorr_, earCents_, earClock_, 150, 0.05, 0, kEarRange_);
+    // The wheel (the lip bend): the ear aims where the lips are taking the note, not back at it; before
+    // 2026-12-03 it aimed at the note and undid the bend (a full wheel down: 2-9 c on the saxes). How far
+    // the lips can bend a reed (PJ_REEDBEND, 0: the old aim): a sax a semitone down and 40 c up (jazz's
+    // lipped bends and falls), the clarinet 60 / 25, the double reeds 50 / 25, the duduk 150 / 50 (its
+    // pitch "bends a long way with the lips").
+    if (ear_ && note_ >= 0 && earClock_ > kEarStart_) listen(out + i, m, earCorr_, earCents_ + bendCents(), earClock_, 150, 0.05, 0, kEarRange_);
   }
 }
 

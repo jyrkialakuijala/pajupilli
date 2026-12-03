@@ -142,15 +142,17 @@ is the old behaviour (no room, silent flutes not computed).
 |---|---|---|---|
 | `flute` | as written, B foot | B3–C7 | 48 kHz |
 | `flute-c` (or `-cfoot`) | as written, C foot | C4–C7 | 48 kHz |
-| `piccolo` | an octave higher | D5–B7 | 96 kHz |
-| `alto` | a fourth lower (in G) | G3–B5 | 36 kHz |
+| `piccolo` | an octave higher; its E7 and A#7 on its own fingerings (the flute's waver or fall 10 dB on the piccolo's bore, `PJ_PICC_E6`, `PJ_PICC_BB6`); the family's A6 on hole 12 closed (the old one 10 dB under its neighbours) | D5–B7 | 96 kHz |
+| `alto` | a fourth lower (in G); its cork further out than the flute's scaled (x1.5, `PJ_ALTO_CORK`) and its own E6 fingering, so its third octave is in tune to written A6 | G3–E6 | 36 kHz |
 | `bass` | an octave lower | C3–D5 | 24 kHz |
 
 The flute has a B foot by default (the "H-Fuß"): one more key, the C hole at 592 mm, and
 the tube on to 633 mm from the embouchure; it adds low B3 and changes the high resonances.
 Players drop it for the weight; here it costs nothing. The controller's octave-down button reaches
-the B. C7 is played without the gizmo (in the model the gizmo makes it 50 cents sharp, 29
-without; the C foot's C7 is 36). `-cfoot` gives the C-foot flute.
+the B. C7 is played without the gizmo (in the model the gizmo makes it 50 cents sharp), with the
+fourth and sixth keys up (`xxxoooxoxxxooxoo`, 2026-12-03): in tune from v40 to v120 at a strong
+breath (x1.45), as a flute's top C is blown; the older fingering played it 28 to 39 cents sharp.
+B6 has the eleventh key down too (the piccolo keeps the old B6). `-cfoot` gives the C-foot flute.
 
 Each is the concert flute resized: tube lengths by the pitch ratio, bores to the real
 instruments' (piccolo ~10.5 mm, alto 26 mm, bass 35 mm), embouchure, lips and jet by about
@@ -181,7 +183,7 @@ the velocity gain (`PJ_DYNP` sets the law for all of them).
 | `ocarina` | alto C, 12 holes: a vessel (Helmholtz), duct | A4–F6 | 48 kHz |
 | `bottle` | blown bottles, one per note, jugs to vials (Helmholtz): a pan flute of glass, its jet, vibrato kinds, phrase ends and tonguing | C2–C8 | 96 kHz |
 | `shakuhachi` | 1.8 (in D), end-blown: the lips cover the rim (meri / kari); otsu, kan and dai-kan by overblowing | D4–A6 | 48 kHz |
-| `panflute` | chromatic nai with bass pipes (bass nai, toyo), one stopped pipe per note; the jet aims itself (a stopped pipe takes no steady flow); a hand, diaphragm and throat vibrato; airy phrase ends; the pipe put down rings on (~25 ms at G4, `PJ_PIPE_RINGON`) | C3–C7 | 96 kHz |
+| `panflute` | chromatic nai with bass pipes (bass nai, toyo), one stopped pipe per note; the jet aims itself (a stopped pipe takes no steady flow); a hand, diaphragm and throat vibrato; airy phrase ends; the pipe put down rings on (~25 ms at G4, `PJ_PIPE_RINGON`); a glide (a soft overlapped key, or the director's slide) a third or more is a run, the jet sliding over the piece's scale's pipes between, ~30 ms each (`PJ_PAN_RUNS`) | C3–C7 | 96 kHz |
 | `clarinet` | in Bb (sounds a tone lower), register key | E3–C6 | 48 kHz |
 | `soprano-sax` | in Bb (a tone lower) | Bb3–D6 (the instrument's keys to F#6: not built) | 48 kHz |
 | `alto-sax` | in Eb (a sixth lower) | Bb3–D#6 (to F#6: not built) | 48 kHz |
@@ -238,6 +240,10 @@ file joins are slurred, semi-slurred or tongued, and each is heard as itself:
   a way to play gets the lightest brush.
 - *Semi-slurred* ("lu", "ru", portato): the air goes on, the tongue brushes it; the level dips about 4-9 dB for ~20 ms.
   Live: an overlapping key struck 30 harder than the one before (a very hard one is tongued). `PJ_SEMISLUR=0`: the old "du".
+- *Cut* (the tin whistle): a repeated note is not tongued but cut, as Irish players separate them: the air stays
+  on 40 ms past a key's release, and the same note again within it is joined by a finger above it lifted for 20-35 ms
+  (the G finger over the bottom hand's notes, else two above the last closed hole; a blip a third or a fourth up). The
+  open C# keeps its tongue. `PJ_WHISTLE_CUTS=0`: tongued, as before 2026-12-03.
   `PJ_SEMI_FLOOR` (x the jet's own area), `PJ_SEMI_CLOSED`, `PJ_SEMI_RELEASE` (s).
 - *Tongued*: the tongue closes 12-20 ms (`PJ_JOIN_TONGUE`), longer on low notes, at most about a sixth of a short one.
 
@@ -263,9 +269,15 @@ the stable scheme for cones and bells), the tone holes with pads or fingers (a f
 or half-holes, a hole), key clicks, the radiation and the room. New:
 
 - **The reed** (`src/reed.*`): a damped mass-spring per unit area driven by the pressure across
-  it, beating on the lay; Bernoulli flow through the slit (a double reed adds the head loss of
-  its duct), the flow it sweeps as it moves; solved with the mouthpiece cell each sample. The lips
+  it, beating on the lay; Bernoulli flow through the slit (a double reed's duct
+  loss, Vergez 2003, is in the code but 0 in every design, `PJ_REEDPSI`: Almeida et al. 2007 measured
+  double reeds working as the clarinet's), the flow it sweeps as it moves; solved with the mouthpiece cell each sample. The lips
   set its rest opening, stiffness and damping; the tongue on the reed stops and damps it.
+  The pitch wheel bends a reed with the lips, and the player's ear aims where the wheel takes the
+  note (before 2026-12-03 it pulled the note back: 2-9 c): a full wheel a sax 100 c down and 40 up,
+  the clarinet 60 / 25, the double reeds 50 / 25, the duduk 150 / 50 (`PJ_REEDBEND`, 0: as before).
+  In a jazz piece a saxophonist scoops some tongued notes: started 40-80 c under and in within
+  ~0.1 s, more often on accents, phrase starts and leaps up (`PJ_SAX_SCOOP`, `PJ_SCOOPLIP`).
 - **Nonlinear tone-hole losses**: at playing levels the flow in a small open hole separates and
   sheds vortices (a resistance ~ rho |u| / 2 Cd^2 S^2 at each end of the chimney, linearised per
   control block). It is what makes a register vent work: it damps the low mode, whose flow
@@ -308,6 +320,11 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
   motion (0: held still); `PJ_SHAKU_AIM=0` makes the instrument one point again, as before.
 - **The calibration** also learns each note's loudest dynamics that still holds its register
   (a soft reed or a vessel breaks above it); the players stay below it.
+  A flute's trial that sounds two of its states at once is not the note: YIN reads a pitch
+  between them, so a trial whose spectral peak lies more than 15 cents from that pitch is
+  discarded (`PJ_CAL_MIXC`, 0 off; `PJ_CAL_MIXALL=0` the Boehm flutes only). A reed's note that
+  does not sound at the lips' plain damping, or that a wandering player breaks at all four of the
+  usual dampings, is tried at x2.0 and x0.65 too (`PJ_CALSILENTDAMP`, `PJ_CALDAMPMORE`, 0 off).
 - **The geometry** (`tools/design.py`, `tools/instruments.py` -> `src/designs.cc`): bores, hole
   and reed sizes typical of the real instruments; the hole positions (and, for the recorder and
   shakuhachi, diameters; for the ocarina only the diameters), the bore's length and the volume at
@@ -331,13 +348,18 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
 | `-inst` | What | Range (written) | Model rate |
 |---|---|---|---|
 | `horn` | single horn in F (sounds a fifth lower), three valves | C3–C6 (partials 2–16) | 32 kHz |
-| `trumpet` | B♭ trumpet (sounds a tone lower), three valves, the 3rd slide kicked out for 1+3, 1+2+3 | F#3–C6 (partials 2–8) | 48 kHz |
-| `muted-trumpet` | the trumpet with a Harmon mute, stem out (GM 60) | F#3–C6 | 48 kHz |
+| `trumpet` | B♭ trumpet (sounds a tone lower), three valves, the 3rd slide kicked out for 1+3, 1+2+3; above C6 a lead player's chart (C#6 1-2, D6 1, D#6 2 on the 10th partial) | F#3–D#6 (partials 2–10) | 48 kHz |
+| `muted-trumpet` | the trumpet with a Harmon mute, stem out (GM 60) | F#3–D6 | 48 kHz |
 | `trombone` | tenor trombone with F attachment: a moving slide | C2–F5 (at pitch) | 32 kHz |
 | `tuba` | CC tuba, four valves | E1–F4 (at pitch) | 20 kHz |
 
 The same air column and room, with these new parts (`research/horns.md` has the physics):
 
+- **On the beat** (`-play`): a solo horn, trumpet, muted trumpet, trombone or tuba starts a note after a rest by
+  its speaking time ahead, as the section's seats do (the key to its sound within 10 dB of its level, measured on
+  the players: the horn 85-150 ms, the trumpet ~30, the trombone 30-45, the tuba 40-60, softer slower;
+  `brassSpeakAhead`, `PJ_BRASS_SOLO_AHEAD`, 0: as written), at most the rest less 30 ms. A slur, or a note tongued
+  straight out of the last, keeps its time.
 - **The bore** (`src/brass.cc`, designed with `tools/brass.py`, a transfer-matrix model that
   mirrors the waveguide): throat, backbore, conical leadpipe, the cylindrical valve section, a
   long cone and a Bessel flare to a 305 mm bell, 342 cells at 32 kHz (the waveguide now holds
@@ -377,7 +399,10 @@ The same air column and room, with these new parts (`research/horns.md` has the 
 - **The calibration** for brass scans each note's lips across its slot and keeps the steady
   ranges between jumps. It picks the setting nearest in tune that stays 2 % clear of a jump. It
   checks the note arrived at by a slur from a fourth below and above, and chooses the fingering
-  and breath that land in tune both ways. It retunes at each dynamic as far as the note holds.
+  and breath that land in tune both ways. It retunes at each dynamic as far as the note holds,
+  and the player's lips go on a straight line from mezzo-forte to the loudest; that leaves the
+  trumpet, the trombone and the tuba 5 to 13 cents sharp between v80 and v110. `PJ_BRASS_LIPCURVE=1`
+  (a trial) has them follow the retunings tenth by tenth of the dynamics instead.
   `-note` prints each held note's pitch and level wobble; `make test` checks them.
 
 The trumpet, trombone and tuba were added on the same machinery, each researched first
@@ -385,6 +410,13 @@ The trumpet, trombone and tuba were added on the same machinery, each researched
 
 (The valved brass's vibrato is the jaw's: the lips' resonance x e^(±0.036) at the director's usual
 depth, about ±18 c, the breath's pulse half with it, `PJ_JAW_VIB`; the trombone's is the arm's, below.)
+
+(The pitch wheel on the valved brass is the lips: the trumpets' bend down x e^(−0.12) on partials 2–5,
+about 60–85 c, back in tune after (`PJ_ROLLDOWN`, 0.06 before 2026-12-03), e^(±0.06) otherwise (~25–50 c);
+the horn's and the tuba's e^(+0.03) up and e^(−0.015) down, ~15 and ~7 c (`PJ_ROLLNARROW`), half that on a
+note the calibration holds at one dynamics only: at 0.06, eleven of their low notes died under a full bend
+down and stayed silent when the wheel came back. Every key of the four swept down, up and back: one fails,
+the horn's F#2, whose ear already holds it 18 c down.)
 
 - **Trumpet**: the Smith-Watkins trumpet that Bilbao & Chick measured (their published bore,
   digitised; its transfer matrices meet their measured resonances 1–7 within 1 %), the main
@@ -529,8 +561,9 @@ Unison fanfare (pop):             G4 -> tp1-3 G4, tb1-2 G3;  C5 -> tp1-3 C5, tb1
   harmony's added notes softer. In `-play` each seat takes the section's key row (`src/gmkeys_data.h`) at the
   note it plays (`PJ_BRASS_KEYROWS`, 0: none, as before 2026-12-03, when it was never asked): the row
   spans 26.6 dB, a low key's unison far under a high one's, so it is wide (−24.6 to +2 dB) and the
-  section's level trim 11.1 dB higher, and 4.6 dB more for its own level (15.7 in all). A unison key is 2 dB over one trumpet in `-play`
-  (`PJ_BRASS_GAIN`), four keys 8.6 dB over one (FluidR3's section: +7 to +9). Velocity is
+  section's level trim 16.2 dB higher in all (−2.2 → 14.0, `src/gmlevels_data.h`). A unison key is about 2 dB over one
+  trumpet in `-play` (`PJ_BRASS_GAIN`), four keys C4 E4 G4 C5 4.1 dB over a lone C4 since the rows (8.6 before;
+  FluidR3's section: +7 to +9; the lone low key stands nearer the chord now, as approved by ear). Velocity is
   brightness: a section player's breath spans 1.6× a soloist's over velocity (`PJ_BRASS_VELDYN`),
   so the 4 kHz octave rises 17 dB against the 1 kHz one from velocity 64 to 112.
 - Falls and doits only from the file's pitch bend (General MIDI's ±2 semitones,
@@ -1193,7 +1226,10 @@ gets its drones all the same (A3 and A2, struck in half a beat before the tune a
   (its free motion over a sample a matrix of four numbers), in two directions a hair apart. Strings
   push a bridge (tension × slope); the body's modes at the bridge move, and their acceleration
   drives every string back: the strings not played ring along. A stopped note is the string made
-  again at its shorter length (frequencies, mass, bridge force, obstacles). A bend or a pressed
+  again at its shorter length (frequencies, mass, bridge force, obstacles); let go on a banjo or a
+  shamisen, the lifting finger stops it (25 /s) and 0.12 s later it is open and free again, ringing
+  in sympathy (the shamisen's first string at its sawari; `PJ_MODAL_LIFT`, 0: damped and stopped
+  until plucked again, as before 2026-12-03). A bend or a pressed
   string retunes it adiabatically (energy / frequency kept), so a bend neither pumps energy in nor
   loses it.
 - **Contact**: an obstacle under a string's end (a sitar's jawari, a shamisen's sawari) is a few
@@ -1241,7 +1277,9 @@ gets its drones all the same (A3 and A2, struck in half a beat before the tune a
   drives the violin body's measured modes (A0, CBR, B1−, B1+, the bridge hill); a modal string
   under a bow needs modes that turn too far in one sample for the friction's solve.
 - **Tinkle bell**: from C5 up a small English handbell (1 : 3 : 4.8 : 5.4 …, doublets); below C5 (down to C3) a tuned church bell, its partials relative to the strike note 0.5 (hum) : 1 (prime) : 1.2 (the minor-third tierce) : 1.5 : 2 (nominal) : 2.5 : 2.67 : 3 : 4, struck once by a soft felt hammer much lighter than the bell (no click: the strike blooms). **Agogo**: conical
-  iron shells (Rayleigh's ring law), the oval mouth splitting each pair. **Steel drums**: one
+  iron shells, nine partials as measured on a recorded pair of agogos (2.0, 2.25, 2.55, 3.73, 5.12 ...
+  times the note, the same at every pitch; research/triangle_cowbell.md 3), the oval mouth splitting
+  each pair. **Steel drums**: one
   note area per key on one pan (they ring in sympathy), modes at 1, 2, 4× coupled as Monteil,
   Thomas & Touzé measured: the octave takes the energy within ~20 ms (the pan's bloom). The
   tenor C4–F#6; under it E3–B3 on a lower pan (a double second's notes, as measured: larger,
@@ -1263,7 +1301,8 @@ gets its drones all the same (A3 and A2, struck in half a beat before the tune a
 - **Bars:** 37 aluminium bars, each its bending modes (tuned 1 : 4 : 10 in the low register by the
   arch underneath; only the fundamental tuned from G#5 up), a torsion and a lateral mode. Alone, a
   low bar rings about 25 s.
-- **Resonators:** under each bar a closed tube tuned 5 cents below it, its air a mode of its own,
+- **Resonators:** under each bar a closed tube tuned 5 cents below it (each cut its own, ±3 c;
+  `PJ_VIB_TUBESPREAD`), its air a mode of its own,
   coupled to the bar's fundamental by a spring (the engine's linear coupling). Open, the tube takes
   most of the fundamental's energy and radiates it: louder, and a low note rings about 4.5 s
   instead of 23.
@@ -2061,11 +2100,13 @@ frets pulled, played by a fretless player who tunes by ear to the band.
   sounds, and the strings it passes over are set, if their pedals are free, to pitches of the
   run (a diminished-seventh glissando sounds four pitches to the octave on every string). A lone
   note at velocity 20 or less, between E3 and A6, is an octave harmonic of the string below (the
-  side of the hand at its middle, the thumb plucking; `PJ_HARP_HARMVEL`).
+  side of the hand at its middle, the thumb plucking; `PJ_HARP_HARMVEL`), if it is also at most half
+  the part's recent touch (from the fifth note; a quiet piece stays plucked; `PJ_HARP_HARMREAD=0`: any).
 - **Damping:** the strings ring on when keys are let go. The palms damp the strings below C5 at a
   rest (no key held for a beat; `PJ_HARP_REST`) and every string at the song's end; the left hand
   stops the bass strings it played that are not in the new harmony when the bass moves; a note let
-  go within 0.1 s of its pluck, not in a quick passage, is étouffé. The sustain pedal: laissez
+  go within 0.1 s of its pluck, not in a quick passage, is étouffé where the keys round it are long
+  (a line of short keys rings on; `PJ_HARP_STOPREAD=0`: every one). The sustain pedal: laissez
   vibrer, no damping. `PJ_HARP_VERBOSE=1` prints every pluck (and its pedal), every glissando.
 - Measured (`tools/test.py`): in tune within 4 cents C1–G7 once a loud pluck has settled; decays
   C2 11 s, A2 9, C4 7, A4 4, C6 2.5, C7 and G7 0.9 s (research's 10–20, 10–15, 7–9, 5–6, 2–3,
@@ -2484,7 +2525,13 @@ outside the range are moved by octaves. Each reed is tuned in place when the ins
   the MIDI file asks (`PJ_HARP_CHECK=1` counts violations). Notes are placed as follows:
   - **A single line:** each note goes where it keeps the breath, then the slide, then the mouth's
     place. C and F exist both ways, and the lungs' fill nudges the choice: drawing when they run
-    empty, blowing when full.
+    empty, blowing when full. Between notes the player breathes through the nose: a quick sniff in
+    any gap when the lungs are nearly spent (or a sigh when nearly full), back towards half full in
+    a rest (`PJ_HARP_NOSE`, 0: as before 2026-12-03).
+  - **The hands open at a phrase's end** ("doo-wah"): its last note as the director marks it, or without one a
+    note of 0.2-0.5 s and over (`PJ_HARP_HANDEND`, 0: at every release as before).
+  - **A bend pushes the breath** (x1.3 at a full bend), but not past what the reeds stand: over 2.7 kPa the
+    player holds back, softly, to 2.95 kPa at most (a loud bent B4 choked at 3.3; `PJ_HARP_PCAP`, 0: as before).
   - **A chord:** it takes the breath whose notes have the higher average velocity, plus a bonus of
     6 per note (a near-tie goes to the side with more notes) and the lungs' leaning. The slide
     position is the one most of those notes want, and the holes must fit four under the lips. The
@@ -2832,7 +2879,7 @@ through its rotary speaker (`src/tonewheel.cc`, `src/rotary.cc`, `src/tonewheelp
     organ grows toward the end. The lower manual and pedals follow, the sliders gliding.
   - **Routing:** `tonewheel-upper-manual`, `tonewheel-lower-manual` and `tonewheel-pedal` are the same one
     tonewheel organ and rotary speaker, their notes kept on that division whatever the plan says, e.g.
-    `-reinstrument grand-piano=tonewheel-upper-manual,double-bass=tonewheel-pedal`.
+    `-reinstrument grand-piano=tonewheel-upper-manual,double-bass=tonewheel-pedal`; played alone (`-inst`, live) too.
   - **The harmonic percussion** (3rd, fast) where the upper manual's line is mostly single notes,
     detached and moving (≥ 60 % single, < 45 % legato, ≥ 1.5 notes a second): the jazz line.
     - Not in legato, chordal, slow or rock playing.
@@ -3036,7 +3083,8 @@ instrument. Each string has its cloth damper.
 
 General MIDI 9–16 on one struck-bar engine (`src/bars.cc`; `research/chromatic_percussion.md`), with
 the vibraphone above and the dulcimer on the piano's strings. Notes outside an instrument's compass
-are folded in by octaves. A mallet meets its bar where the bar is, so a repeated note may add to
+are folded in by octaves; in `-play` a glockenspiel or xylophone part written lower is first moved up
+by whole octaves as one, so a line keeps its shape (`PJ_BARS_PARTSHIFT=0`: key by key). A mallet meets its bar where the bar is, so a repeated note may add to
 the ring or take from it, and no two strokes land in quite the same place.
 
 | `-inst` | GM | Compass (sounding) | What sounds |
@@ -3045,7 +3093,7 @@ the ring or take from it, and no two strokes land in quite the same place.
 | `glockenspiel` | 10 | G5–C8 | thick steel bars, bare, hard mallets: 1 : 2.76 : 5.40 : 8.93, all ringing on |
 | `music-box` | 11 | C4–C8 | a comb's teeth (1 : 6.27 : 17.5), plucked by pins, heard through the box |
 | `vibraphone` | 12 | F3–F6 | (above) |
-| `marimba` | 13 | C2–C7 | rosewood bars tuned 1 : 4 : 10, a tube under each, yarn mallets, a hard stroke through the yarn to the core (brighter; C2–C4, fading out by C5; `PJ_MARIMBA_VELHARD` 0: one mallet) |
+| `marimba` | 13 | C2–C7 | rosewood bars tuned 1 : 4 : 10 where they are long enough (the 10 to C#4, the 4 to D#5; above, as the short bars come out, 2.6 and 6 at C7: `PJ_MARIMBA_UNTUNED` 0, all tuned), a tube under each, yarn mallets, a hard stroke through the yarn to the core (brighter; C2–C4, fading out by C5; `PJ_MARIMBA_VELHARD` 0: one mallet) |
 | `xylophone` | 14 | F4–C8 | rosewood bars tuned 1 : 3 : 6, hard mallets, short notes |
 | `tubular-bells` | 15 | C2–C8 | church bells below C4, brass tubes C4–G5, carillon bells above: three instruments, changing suddenly (below) |
 | `dulcimer` | 16 | G2–A6 | courses of steel strings, light leather-faced hammers, no dampers, in its own box (`src/dulcimer.cc`) |
@@ -3119,14 +3167,19 @@ sounding pitch, every key its own plate, box, hammer and damper.
 ### Sound effects
 
 GM 121–128 as physical systems too (`src/sfx.*`, on the modal instrument's frame):
-`-inst fret-noise` (a fingertip sliding over a wound string's windings, 0.25 mm apart: a squeak
-at the slide's speed, the string and a guitar body ringing with it), `breath-noise` (the choir's
+`-inst fret-noise` (a fingertip sliding over a wound string's windings: a squeak at the slide's
+speed, the string and a guitar body ringing with it; the key chooses the string, to C3 the low E
+(windings 0.25 mm apart), to C4 the A (0.22), then the D (0.18), each ringing on its own, and the
+slide's speed, higher keys faster; `PJ_FRET_STRINGS=0`: the low E always, as before 2026-12-03), `breath-noise` (the choir's
 vocal tract whispering: the folds apart, the glottis's turbulence through the tract, the key
 choosing the mouth's shape), `seashore` (bubbles: each rings at Minnaert's frequency 3.26 / R,
 damped and chirping upward as van den Doel models liquid sounds, their sizes from a power law,
 their rate following each wave's crash, wash and backwash), `bird-tweet` (the syrinx's labia as a
-van der Pol valve driven by pressure and tension gestures after Gardner et al.: syllables sweeping
-down, the beak's resonance following the note), `telephone` (a polarised ringer: the 20 Hz ring
+van der Pol valve driven by pressure and tension gestures after Gardner et al., the beak's
+resonance following the note; each key its own bird, its repertoire drawn from the key: three songs
+of two or three phrases, each phrase one kind of syllable, a falling or rising sweep, a whistle or a
+trill's quick notes; held, it sings them in turn, never the same twice running, 0.6–1.6 s apart;
+`PJ_BIRD_SONGS=0`: one phrase of falling sweeps again every 0.4 s, as before 2026-12-03), `telephone` (a polarised ringer: the 20 Hz ring
 current, as long as the key is held, turns the armature against its spring, ~19 Hz; on it a long
 arm, springy itself, whose steel ball bounces off one small steel gong into the other as it will,
 now and then striking twice, through Hertz contacts solved with the step. The key's velocity is
@@ -3141,12 +3194,16 @@ keys as they ring (in pitch, 0.4 s; a key more, a new gong at once at its key; a
 key fewer, a gong rings out where it is); let go, they hold their pitch. Each gong 16 modes of 4 numbers, frequency, decay,
 shape at the strike, radiation: a stamped bowl's (m, n) families as doublets, ringing 50 % longer
 than steel's Q ~1000), `helicopter` (the blade-vortex slap once a blade passage, the thickness
-noise, the tail rotor, the turbine; spinning up and down), `applause` (an audience of up to 960
+noise, the tail rotor, the turbine; spinning up and down; it circles 60 m round a point 100 m off,
+30 m up, at 35 m/s: nearer and farther, brighter and darker, the Doppler's pitch, left and right;
+`PJ_HELI_FLY=0`: in one place, as before 2026-12-03), `applause` (an audience of up to 960
 clappers in 40 rows, each with their own hands, the air between the palms a resonance as Peltola et
 al. measured; most keep their own rhythm, some seek the beat: slower, their phases pulled toward
 their nearest fellow seekers' and the hall's, so a rhythm emerges in the wash as Neda et al. found;
 the key sets the crowd's size), `gunshot` (the bullet's N-wave, then the muzzle blast as Friedlander's
-wave and its ground reflection; lower keys a larger calibre).
+wave and its ground reflection; lower keys a larger calibre; each shot heard from its own place,
+4–12 m off, the ears and the gun at their own heights: the crack's lead, the reflection's delay and
+strength and the level by the distance drawn per shot, `PJ_GUN_PLACES=0`: one place, as before 2026-12-03).
 
 ### FX 1 (rain)
 
@@ -3429,6 +3486,10 @@ pyrophone (1873): a glass pipe a key with a gas flame inside, which the player's
   against 1.70 at 96.
 - **Release:** the key closes the valve (K4), and the pipe falls silent once the flame's gain
   drops below its losses: 30 dB down in ~0.9 s at the default.
+- **A pipe stays warm:** its warmth outlasts its note and cools at the warming's own pace (K1); a
+  key struck again on it starts from what is left, no hotter than its new flame keeps it
+  (`PJ_PYRO_KEEPWARM`, 0: every note from cold, as before 2026-12-03). C3 struck again 0.6 s after
+  a 4 s note speaks at once (−28 dB in its first quarter second, against −39 from cold).
 - **Tuning:** the lag pulls a pipe flat by cot(phase)/2Q. Each pipe is cut to sing in tune at
   40 % of its warmth. Warm, the pipes are within ±2.5 c from A0 to C8.
 
@@ -4195,6 +4256,7 @@ the pace.
     ./pajupilli -cal                 # what the player learns at startup (cached in ~/.cache/pajupilli)
     ./pajupilli -imp 69              # passive resonances of a fingering (PJ_IMPHOLES: any fingering)
     PJ_TRYFINGER="69=xxxoooo:2" ./pajupilli -inst NAME -note 69   # a key played with any fingering (and resonance), calibrated
+    #   (the sounding key; PJ_TRYDUMP=DIR / PJ_HELDDUMP=DIR write each calibration trial's sound)
     ./pajupilli -slur 71 72 -dyn 0.2 # slur into a note; pitch and level wobble
     ./pajupilli -ramp 60             # register map: the breath swept x0.25 .. x3 and back
     tools/velcurve.py drums          # velocity curves (A-weighted) of every GM drum key, against TiMidity++
@@ -4257,8 +4319,8 @@ Every model idea is an environment variable (`PJ_*`, see `src/flute.cc` and
   | A6-Bb6 | both | `trill-a6-ais6` |
 
   In the D6-Eb6 and A6-Bb6 trills the upper note keeps the lower note's embouchure (with
-  its own, the flute's Eb6 fell an octave). B6 uses the D trill key as a vent (+1 cent;
-  with the D# trill key +21); C7 is best with neither. On the flute the upper notes are within 10 cents; C#-D and C#-D# are sharp on their keys,
+  its own, the flute's Eb6 fell an octave). B6 uses the D trill key as a vent (with the eleventh key
+  down, 0 cents; with the D# trill key +21); C7 is best with neither. On the flute the upper notes are within 10 cents; C#-D and C#-D# are sharp on their keys,
   so the player covers more for them (`PJ_TRILLCOVER` 0 turns that off).
   On a trill key the player listens and tunes with the lips, not the fingers: the coverage
   moves until the note is in tune (time constant 50 ms, `PJ_TRILLTUNE`; 0 = off), and the
@@ -4272,7 +4334,7 @@ Every model idea is an environment variable (`PJ_*`, see `src/flute.cc` and
   | pan flute | all 30 | — |
   | ocarina | 20 / 21 | F5 -22 c |
   | recorders (soprano, alto, tenor, bass) | all 27 each (two octaves and a tone) | 12 of 1056 notes of fast runs and leaps miss their register: a leap of a ninth up into it (alto G5–E6, tenor D5–B5, bass G4–E5), a slurred leap of an octave and more down at eight notes a second, once tenor C6–B5 |
-  | shakuhachi | 30 / 32 (D4–A6) | D#4 -62 c (a meri note), E5 +16 c; D6 +30 c is its own pitch (lips at rest) |
+  | shakuhachi | 30 / 32 (D4–A6) | (D#4 -62 c and E5 +16 c before 2026-12-03; now E4's half-hole meri and the lowest hole shaded, within 5 c); D6 +30 c is its own pitch (lips at rest) |
   | clarinet | 32 / 33 (E3–C6) | one note silent; the altissimo needs the player's vocal tract |
   | saxophones | soprano 26 / 29, alto 28 / 30, tenor 30 / 30, baritone 30 / 30 (the alto scaled x2) | a few top notes; palm keys above D#6 left out (the low mode wins) |
   | oboe | 22 / 28 | Bb3, G#5 silent; B3 +70 c; a few 14–22 c |

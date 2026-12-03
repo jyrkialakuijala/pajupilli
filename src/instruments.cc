@@ -61,10 +61,14 @@ constexpr NoteInfo kNotes[38] = {
     {"xxxxooxxxxooxooo", 3},  // 90 F#6
     {"xxxoxxxxxooooooo", 3},  // 91 G6
     {"xxooxxxoxooooooo", 3},  // 92 G#6
-    {"xxoxxxoxoxxooooo", 3},  // 93 A6
+    {"xxoxxxoxoxxxoooo", 3},  // 93 A6 (hole 12 closed, 2026-12-03: the old xxoxxxoxoxxooooo 10-14 dB under its neighbours, its next resonance 184 c away; now 410)
     {"xooxxooxoxxooxoo", 3},  // 94 Bb6
-    {"xoxxooxxxooooxoo", 3},  // 95 B6 (D trill key as the vent: +1 c; with the D# trill key +21)
-    {"xxxoxxxoxxxooxoo", 4},  // 96 C7 (no gizmo: with it the B foot's C7 is +50 c, without +29)
+    {"xoxxooxxxoxooxoo", 3},  // 95 B6 (D trill key as the vent; the 11th key down, 2026-12-03: the old xoxxooxxxooooxoo
+                              // "+1 c" was a mixture of two states the calibration read between them, played +8..+15 c;
+                              // now 0..+1 c at v40..v120; with the D# trill key +21)
+    {"xxxoooxoxxxooxoo", 4},  // 96 C7 (2026-12-03: the 4th and 6th keys up, of all one or two keys from the old
+                              // xxxoxxxoxxxooxoo, +28..+39 c in -play at the lips' limit: 0 c at v40..v120 by breath x1.45,
+                              // clarity 0.99; no gizmo: with it the B foot's C7 was +50 c)
 };
 
 // Piccolo (C, D foot), alto (G) and bass (C) flutes: Boehm system, the same
@@ -75,7 +79,7 @@ const Instrument kFlutes[] = {
     {"flute", 0, 59, 96, 1.0, 1.0, 1.0, 48000, 633.3, false, true, 0, 1.0},
     {"flute-c", 0, 60, 96, 1.0, 1.0, 1.0, 48000, 600.4, false, false, 0, 1.0},
     {"piccolo", 12, 62, 95, 0.5, 0.55, 0.7071, 96000, 528.0, true, false, -5, 0.7},
-    {"alto", -5, 60, 88, 1.3348, 1.37, 1.1553, 36000, 600.4, false, false, 15, 1.4},
+    {"alto", -5, 60, 93, 1.3348, 1.37, 1.1553, 36000, 600.4, false, false, 15, 1.4},
     {"bass", -12, 60, 86, 2.0, 1.84, 1.4142, 24000, 600.4, false, false, 30, 3.0},
 };
 
@@ -232,6 +236,37 @@ double noteLead(const Instrument& inst) {
   static const double kTamb = knob("PJ_TAMB_LEAD", 0.10);
   if (std::strcmp(inst.name, "tambourine") == 0 && knob("PJ_TAMB_PLAN", 1) > 0) return kTamb;
   return std::strcmp(inst.name, "maracas") == 0 ? kMaracas : 0.0;
+}
+
+double brassSpeakAhead(const Instrument& inst, int key, int velocity) {
+  // (measured 2026-12-03 on the players here, -inst, a key after silence: the key to its sound within
+  // 10 dB of its level 0.6-0.95 s in, every third key at velocities 40, 80, 120, each a median of three
+  // neighbouring keys: a player anticipates the instrument's way, not one note's. The horn's long bore
+  // and its practised starts 85-150 ms; the trumpet ~30, the trombone 30-45, the tuba 40-60; soft
+  // slower. PJ_BRASS_SOLO_AHEAD scales it (1; 0: none, as before).)
+  struct Row { const char* name; int lo, n; float ms[3][14]; };
+  static const Row kRows[] = {
+      {"trumpet", 52, 12, {{119, 54, 36, 36, 34, 39, 39, 39, 34, 33, 30, 30}, {20, 20, 29, 30, 30, 29, 29, 29, 29, 28, 28, 27},
+                           {18, 19, 30, 31, 30, 26, 26, 26, 26, 25, 24, 24}}},
+      {"muted-trumpet", 52, 11, {{43, 40, 38, 38, 66, 66, 65, 38, 38, 39, 39}, {40, 32, 31, 31, 29, 22, 22, 30, 30, 30, 30},
+                                 {40, 24, 21, 24, 22, 22, 22, 22, 23, 25, 25}}},
+      {"trombone", 36, 14, {{31, 31, 31, 63, 63, 53, 49, 49, 45, 45, 47, 63, 63, 50}, {31, 29, 28, 28, 31, 38, 42, 42, 42, 36, 36, 34, 32, 31},
+                            {23, 23, 27, 27, 31, 31, 41, 40, 40, 33, 32, 30, 29, 29}}},
+      {"horn", 41, 13, {{132, 128, 128, 91, 94, 94, 111, 113, 111, 110, 99, 110, 168}, {143, 137, 137, 87, 89, 88, 89, 109, 109, 85, 85, 85, 130},
+                        {154, 147, 147, 95, 94, 93, 94, 109, 109, 75, 66, 75, 81}}},
+      {"tuba", 28, 13, {{49, 43, 43, 44, 46, 69, 76, 95, 95, 62, 54, 52, 52}, {48, 43, 43, 42, 42, 42, 57, 57, 56, 47, 46, 47, 47},
+                        {40, 40, 43, 41, 41, 41, 62, 62, 49, 46, 44, 45, 45}}}};
+  static const double kScale = knob("PJ_BRASS_SOLO_AHEAD", 1);
+  if (kScale <= 0) return 0;
+  for (const Row& r : kRows) {
+    if (std::strcmp(inst.name, r.name) != 0) continue;
+    const double x = std::clamp((key - r.lo) / 3.0, 0.0, r.n - 1.0), y = std::clamp((velocity - 40) / 40.0, 0.0, 2.0);
+    const int i = std::min(int(x), r.n - 2), j = std::min(int(y), 1);
+    const double fx = x - i, fy = y - j;
+    auto at = [&](int jj) { return r.ms[jj][i] + fx * (r.ms[jj][i + 1] - r.ms[jj][i]); };
+    return kScale * (at(j) + fy * (at(j + 1) - at(j))) / 1000;
+  }
+  return 0;
 }
 
 double notePull(const Instrument& inst) {
@@ -428,12 +463,43 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
     }
     return t;
   }();
-  if (midi == kTry.midi && inst.design) {
+  if (midi == kTry.midi && (inst.design || (inst.kind == Kind::kFlute && noteInfo(w)))) {  // (the Boehm flutes too)
     static thread_local NoteInfo n;
-    n = inst.design->notes[w - inst.lo];
+    n = inst.design ? inst.design->notes[w - inst.lo] : *noteInfo(w);
     n.holes = kTry.holes.c_str();
     if (kTry.harmonic > 0) n.harmonic = kTry.harmonic;
     return &n;
+  }
+  // The piccolo's written E6 (its E7): the flute's fingering has two resonances 16 c under and 85 c over
+  // the note on the piccolo's bore and wavered between them (held, +394 c; the family test's "88 silent/
+  // wrong register"). With hole 9 closed and hole 11 open (xxxxxxoxxxoxoooo) one resonance at +28 c, the next 342 c away: calibrated -2 c, soft to loud
+  // (found by -imp over every one and two holes changed, 2026-12-03). PJ_PICC_E6=0: the flute's.
+  if (!inst.design && w == 88 && std::strcmp(inst.name, "piccolo") == 0) {
+    static const bool kOwn = knob("PJ_PICC_E6", 1) > 0;
+    static const NoteInfo kE6 = [] { NoteInfo n = kNotes[88 - 59]; n.holes = "xxxxxxoxxxoxoooo"; return n; }();
+    if (kOwn) return &kE6;
+  }
+  // And its written A#6 (its A#7): the flute's fingering 10 dB under its neighbours and -16 c there; with
+  // holes 7 and 9 closed (xooxxoxxxxxooxoo) level with them (-19 dB between -24 and -19), -2 c, soft from
+  // 0.05. PJ_PICC_BB6=0: the flute's.
+  if (!inst.design && w == 94 && std::strcmp(inst.name, "piccolo") == 0) {
+    static const bool kOwn = knob("PJ_PICC_BB6", 1) > 0;
+    static const NoteInfo kBb6 = [] { NoteInfo n = kNotes[94 - 59]; n.holes = "xooxxoxxxxxooxoo"; return n; }();
+    if (kOwn) return &kBb6;
+  }
+  // And its written B6 (its B7): the flute's new B6 (2026-12-03, the 11th key down) does not sound
+  // in its register on the piccolo's bore; the old one (xoxxooxxxooooxoo) calibrated 0 c there.
+  if (!inst.design && w == 95 && std::strcmp(inst.name, "piccolo") == 0) {
+    static const NoteInfo kB6 = [] { NoteInfo n = kNotes[95 - 59]; n.holes = "xoxxooxxxooooxoo"; return n; }();
+    return &kB6;
+  }
+  // The alto flute's written E6 the same way: the flute's fingering 14-20 c sharp at any cork, ordinary
+  // breath out of reach; hole 9 closed (xxxxxxoxxxxxoooo) +2 c at x1.15, its lips as its neighbours'.
+  // PJ_ALTO_E6=0: the flute's.
+  if (!inst.design && w == 88 && std::strcmp(inst.name, "alto") == 0) {
+    static const bool kOwn = knob("PJ_ALTO_E6", 1) > 0;
+    static const NoteInfo kE6 = [] { NoteInfo n = kNotes[88 - 59]; n.holes = "xxxxxxoxxxxxoooo"; return n; }();
+    if (kOwn) return &kE6;
   }
   return inst.design ? &inst.design->notes[w - inst.lo] : noteInfo(w);
 }

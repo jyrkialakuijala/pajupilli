@@ -254,6 +254,9 @@ bool fileBowsShortKeys();
 double noteAhead(const Instrument& inst, int key, int velocity);
 // (of which the finger's pull before it lets the string go (s): a plucked double bass's 15 ms)
 double notePull(const Instrument& inst);
+// A solo brass player's start ahead of the beat (s), by its own speaking time: the key to its sound within
+// 10 dB of its held level, as the brass section's seats start (src/brasssect.cc speakTime). 0 for others.
+double brassSpeakAhead(const Instrument& inst, int key, int velocity);
 // A key or string let go sooner than this after its stroke (s; 0: at once): the stroke is already under way, at its own velocity,
 // and a finger cannot call it back (the owner, 2026-11-29): the release waits for it.
 double strokeHold(const Instrument& inst);

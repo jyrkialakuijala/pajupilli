@@ -84,6 +84,12 @@ class Sfx {
   int ctl_ = 0;
   // fret-noise
   double slideT_ = 1e9, slideDur_ = 0.3, vMax_ = 0.5, windPh_ = 0;
+  // (the fret noise's string: 0 the low E, 1 the A, 2 the D, chosen by the key; -1 none yet)
+  int fretString_ = -1;
+  double winding_ = 0.00025;  // its winding wire's pitch along the string (m)
+  void fretStringOn(int s);
+  bool bodySet_ = false;
+  int built_ = 0;  // (the strings built, a bit each)
   // breath-noise / helicopter / applause / seashore: an envelope 0..1
   double env_ = 0;
   // seashore
@@ -94,6 +100,16 @@ class Sfx {
   // bird
   double bx_ = 0, by_ = 0, sylT_ = 1e9, sylDur_ = 0.06, gap_ = 0.04, fHi_ = 6000, fLo_ = 3000, tract1_ = 0, tract2_ = 0;
   int syl_ = 0, sylN_ = 0;
+  // The bird's songs (PJ_BIRD_SONGS): each key its own bird (its repertoire drawn from the key), three
+  // songs of two or three phrases; a phrase is n syllables of one kind (a falling or rising sweep, a
+  // whistle, a trill's quick notes), its length, gap and range. Held, it sings them in turn, never the
+  // same twice running, with a pause between.
+  struct BirdPhrase { int kind, n; double dur, gap, hi, lo; };
+  struct BirdSong { BirdPhrase ph[3]; int n; };
+  BirdSong songs_[3];
+  int birdKey_ = -1, song_ = 0, phrase_ = 0;
+  double songGap_ = 0.4, fHiWobble_ = 1;
+  void birdOf(int midi);
   // telephone: the gongs' modes stepped exactly (2x2 per mode), the
   // armature and the ball on its arm (places, m from the middle, + toward
   // side 0; speeds), the ring current's envelope, its rise (s, by the
@@ -118,6 +134,9 @@ class Sfx {
   // helicopter
   double rotPh_ = 0, tailPh_ = 0, rotHz_ = 5, spin_ = 0, whinePh_ = 0, heliLp_ = 0;
   float pulseAmp_[8] = {};
+  // (its flight, PJ_HELI_FLY: circling 60 m round a point 100 m off, 30 m up, at 35 m/s; the angle
+  // round the circle, and the circle's centre's bearing)
+  double orbAng_ = 0, orbDir_ = 1, orbBear_ = 0;
   // applause
   // applause: an audience (rows x seats), each clapper a phase oscillator
   // (its own rate, this beat's jitter); the ones who seek the beat pulled
@@ -145,6 +164,9 @@ class Sfx {
   int clapCtl_ = 0;
   // gunshot
   double shotT_ = 1e9, shotT0_ = 0.002, shotP_ = 1, delayN_ = 0.0;
+  // (each shot's geometry, PJ_GUN_PLACES: the listener's distance, the crack's lead over the blast, the
+  // ground reflection's delay and strength, the blast's level by the distance)
+  double shotLead_ = 0.004, shotRefl_ = 0.0025, shotReflG_ = 0.5, shotAmp_ = 1;
 };
 
 }  // namespace pajupilli

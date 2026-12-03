@@ -21,7 +21,7 @@ tools/gmcompare.py keys. Every key of each program's GM range at velocities 64, 
 | 13 | Marimba | marimba | 1.3 | 1.0 | 3.2 | 49 |
 | 14 | Xylophone | xylophone | 1.8 | 0.7 | 3.6 | 49 |
 | 15 | Tubular Bells | tubular-bells | 1.9 | 1.9 | 3.5 | 49 |
-| 16 | Dulcimer | dulcimer | 2.9 | 2.9 | 3.5 | 49 |
+| 16 | Dulcimer | dulcimer | 3.8 | 3.7 | 3.5 | 49 |
 | 17 | Drawbar Organ | drawbar-organ | 2.3 | 0.9 | 2.9 | 61 |
 | 18 | Percussive Organ | percussive-organ | 3.5 | 1.2 | 1.8 | 61 |
 | 19 | Rock Organ | rock-organ | 3.3 | 1.5 | 3.5 | 61 |
@@ -71,21 +71,21 @@ tools/gmcompare.py keys. Every key of each program's GM range at velocities 64, 
 | 63 | Synth Brass 1 | synth-brass-1 | 1.4 | 1.4 | 3.4 | 45 |
 | 64 | Synth Brass 2 | synth-brass-2 | 1.9 | 1.9 | 3.1 | 45 |
 | 65 | Soprano Sax | soprano-sax | 2.1 | 2.1 | 2.5 | 37 |
-| 66 | Alto Sax | alto-sax | 2.3 | 2.2 | 3.6 | 37 |
-| 67 | Tenor Sax | tenor-sax | 2.1 | 2.1 | 3.8 | 37 |
+| 66 | Alto Sax | alto-sax | 2.0 | 1.9 | 3.6 | 37 |
+| 67 | Tenor Sax | tenor-sax | 2.0 | 1.9 | 3.8 | 37 |
 | 68 | Baritone Sax | baritone-sax | 1.9 | 1.8 | 2.2 | 37 |
-| 69 | Oboe | oboe | 2.8 | 2.6 | 2.5 | 37 |
+| 69 | Oboe | oboe | 2.7 | 2.6 | 2.5 | 37 |
 | 70 | English Horn | english-horn | 2.0 | 2.0 | 2.7 | 37 |
 | 71 | Bassoon | bassoon | 1.2 | 1.2 | 3.2 | 37 |
-| 72 | Clarinet | clarinet | 2.7 | 2.6 | 3.9 | 37 |
+| 72 | Clarinet | clarinet | 2.8 | 2.8 | 3.9 | 37 |
 | 73 | Piccolo | piccolo | 2.8 | 2.5 | 3.1 | 37 |
 | 74 | Flute | flute | 2.0 | 1.6 | 2.4 | 37 |
 | 75 | Recorder | recorder | 3.4 | 3.4 | 2.1 | 37 |
 | 76 | Pan Flute | panflute | 1.5 | 1.5 | 2.5 | 37 |
 | 77 | Blown Bottle | bottle | 1.2 | 0.9 | 2.8 | 37 |
-| 78 | Shakuhachi | shakuhachi | 5.9 | 5.9 | 1.7 | 37 |
-| 79 | Whistle | whistle | 3.0 | 2.9 | 1.6 | 37 |
-| 80 | Ocarina | ocarina | 3.1 | 2.9 | 3.2 | 37 |
+| 78 | Shakuhachi | shakuhachi | 7.5 | 5.2 | 1.7 | 37 |
+| 79 | Whistle | whistle | 3.4 | 3.4 | 1.6 | 37 |
+| 80 | Ocarina | ocarina | 4.3 | 2.7 | 3.2 | 37 |
 | 81 | Lead 1 (square) | lead-square | 1.6 | 1.6 | 2.6 | 49 |
 | 82 | Lead 2 (sawtooth) | lead-saw | 1.2 | 1.2 | 2.9 | 49 |
 | 83 | Lead 3 (calliope) | lead-calliope | 2.3 | 2.3 | 4.3 | 49 |
@@ -115,9 +115,9 @@ tools/gmcompare.py keys. Every key of each program's GM range at velocities 64, 
 | 107 | Shamisen | shamisen | 1.2 | 1.0 | 2.7 | 49 |
 | 108 | Koto | koto | 1.4 | 1.4 | 3.8 | 49 |
 | 109 | Kalimba | kalimba | 1.1 | 1.1 | 5.0 | 49 |
-| 110 | Bagpipe | bagpipe | 3.7 | 3.6 | 3.6 | 49 |
+| 110 | Bagpipe | bagpipe | 3.0 | 2.8 | 3.6 | 49 |
 | 111 | Fiddle | fiddle | 1.8 | 1.8 | 3.4 | 49 |
-| 112 | Shanai | shehnai | 4.6 | 4.5 | 2.6 | 49 |
+| 112 | Shanai | shehnai | 3.3 | 3.2 | 2.6 | 49 |
 | 113 | Tinkle Bell | tinkle-bell | 0.7 | 0.6 | 2.6 | 49 |
 | 114 | Agogo | agogo | 1.1 | 0.9 | 3.2 | 49 |
 | 115 | Steel Drums | steel-drums | 1.1 | 1.1 | 2.9 | 33 |

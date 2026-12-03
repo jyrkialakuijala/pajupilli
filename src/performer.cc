@@ -53,6 +53,13 @@ Performer::Articulation Performer::decide(int midi, int velocity, bool overlap) 
       const bool pipes = inst_.design && inst_.design->nPipes > 0;
       const bool jet = inst_.kind == Kind::kFlute || inst_.kind == Kind::kDuct || inst_.kind == Kind::kEndBlown;
       const bool same = a && b && std::strcmp(a->holes, b->holes) == 0;
+      // (A pan flute's glide is a run: the jet slides over the pipes between, each sounding briefly;
+      // the player plays it, src/player.cc. PJ_PAN_RUNS=0: a plain slur, as before 2026-12-03.)
+      static const bool kRuns = knob("PJ_PAN_RUNS", 1) > 0;
+      if (pipes && kRuns && std::abs(midi - prev) >= 3) {
+        runFrom_ = prev;
+        return kArtSlur;
+      }
       if (!pipes && !(jet && same)) {
         glideFrom_ = prev;
         glideT_ = 0;
@@ -96,6 +103,25 @@ double Performer::glideCover(int note, double dyn) const {
 }
 
 double Performer::coverAt(int note, double dyn) const {
+  // (A brass note's lips where the calibration centred them in tune, tenth by tenth of the
+  // dynamics, between them log-linear, beyond the last reached that one's: PJ_BRASS_LIPCURVE=1, a
+  // trial 2026-12-03 (off: the line from mezzo-forte to the loudest). On, the trumpet, trombone and
+  // tuba keep within +-2 c from v40 to v110 where the line went +5..+13, but the horn's held F#4
+  // and A4 at 0.9 waver 21-29 c, the trombone's repeats spread 1.3 dB, the pop section's balance
+  // falls to +3.2 dB: not yet.)
+  static const bool kCurve = knob("PJ_BRASS_LIPCURVE", 0) > 0;
+  if (kCurve && note >= 0 && note < 128 && coverCurve[note][5] > 0) {
+    const float* c = coverCurve[note];
+    const double x = std::clamp(dyn, 0.0, 1.0) * (Calibration::kCurve - 1);
+    int a = std::min(int(x), Calibration::kCurve - 1), b = std::min(a + 1, Calibration::kCurve - 1);
+    while (a > 0 && !(c[a] > 0)) --a;
+    while (b < Calibration::kCurve - 1 && !(c[b] > 0)) ++b;
+    if (!(c[a] > 0)) { a = 5; while (a > 0 && c[a - 1] > 0) --a; }  // (under the softest reached: it)
+    if (!(c[b] > 0)) { b = 5; while (b < Calibration::kCurve - 1 && c[b + 1] > 0) ++b; }  // (over the loudest)
+    if (x <= a || a == b) return c[a];
+    if (x >= b) return c[b];
+    return std::exp(std::log(c[a]) + (std::log(c[b]) - std::log(c[a])) * (x - a) / (b - a));
+  }
   const double lo = std::max(dynLo[note], 0.15);
   const double cl = std::log(coverLoTrim[note]), cm = std::log(coverTrim[note]), ch = std::log(coverHiTrim[note]);
   const double ct = dyn < 0.5 ? cl + (cm - cl) * std::clamp((dyn - lo) / std::max(0.5 - lo, 1e-3), 0.0, 1.0)

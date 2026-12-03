@@ -1,4 +1,5 @@
 #include "player.h"
+#include "songclock.h"
 #include "heard.h"
 
 #include <cstdio>
@@ -43,6 +44,7 @@ const Player::Trill Player::kTrills[] = {
 };
 
 Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
+  whistle_ = std::strcmp(inst_.family, "whistle") == 0;
   tongueRelease_ = 0.005;  // (the flutist's own, until an articulation sets them)
   lungAttack_ = 0.005;
   kW_ = knob("PJ_W", 1);
@@ -128,6 +130,9 @@ void Player::noteOn(int midi, int velocity) {
   if (!ownFresh_) own_.on = false;
   ownFresh_ = false;
   pressKey(midi);
+  // (a tin whistle's repeated note, its air still on: a cut. Another note: its own attack, as before.)
+  const bool cut = cutWait_ > 0 && midi == note_ && blowing_ && info(midi)->holes[0] != 'o';  // (not over the open C#)
+  cutWait_ = 0;
   const bool legato = note_ >= 0 && blowing_ && (stackTop_ > 1 || hold_);
   const Articulation art = articulate(midi, velocity, legato);
   // Slurring up into a higher register: the flutist kicks the jet over
@@ -243,11 +248,62 @@ void Player::noteOn(int midi, int velocity) {
       }
     }
   }
+  if (cut) {
+    a1 = kSlur;
+    practised_ = false;
+  }
   if (a1 != kSlur) velDyn_ = velDynTarget_;
   // Accent: a pressure overshoot growing with velocity above ~50 (tongued only).
   const double over = std::max(0.0, (velocity - 50) / 77.0);
   velAccent_ = a1 == kAccent ? 1.2 * over : a1 == kTu ? over : a1 == kKu ? 0.6 * over : 0;
+  // A pan flute's run (Performer::decide asked for one: a glide gesture or the director's slide): the
+  // jet slides over the pipes between, each of the piece's scale sounding ~30 ms (the nai's quick
+  // run: 25-40 ms a pipe, a little slower over a wide leap), slurred, the pipes it leaves ringing on;
+  // the note itself last. The scale: the piece's key (major or natural minor), C major when not known.
+  runN_ = 0;
+  runTarget_ = -1;
+  if (pipes_ && runFrom_ >= 0 && art == kArtSlur && runFrom_ != midi) {
+    const SongClock& sc = SongClock::get();
+    const int tonic = sc.tonic >= 0 ? sc.tonic : 0;
+    static const int kMajor[7] = {0, 2, 4, 5, 7, 9, 11}, kMinor[7] = {0, 2, 3, 5, 7, 8, 10};
+    const int* sc7 = sc.tonic >= 0 && sc.minor ? kMinor : kMajor;
+    auto inScale = [&](int k) {
+      const int pc = ((k - tonic) % 12 + 12) % 12;
+      for (int i = 0; i < 7; ++i) if (sc7[i] == pc) return true;
+      return false;
+    };
+    const int dir = midi > runFrom_ ? 1 : -1;
+    for (int k = runFrom_ + dir; k != midi && runN_ < 24; k += dir)
+      if (inScale(k) && info(k)) runNotes_[runN_++] = k;
+    if (runN_ > 0) {
+      runStep_ = std::clamp(0.025 + 0.002 * runN_, 0.025, 0.04);
+      runTarget_ = midi;
+      runAt_ = 0;
+      note_ = runNotes_[runAt_++];
+      pipeNote_ = note_;
+      runNext_ = runStep_;
+    }
+  }
+  runFrom_ = -1;
   applyNote(a1);
+  // The cut: a finger above the note lifted and put back. Which: the G finger (the third hole) over
+  // the bottom hand's notes, else the finger two above the last closed hole, the top one over B; none
+  // over the open C# (it is tongued: as the players do, a "tip" of the tongue). 20-35 ms, the finger
+  // quick. (The whistle players' cuts: Larsen, The Essential Guide to Irish Flute and Tin Whistle.)
+  if (cut) {
+    const char* holes = info(midi)->holes;
+    int k = 0;
+    while (k < kHoles && holes[k] && holes[k] != 'o') ++k;
+    if (k > 0) {
+      const int lift = k >= 4 ? 2 : std::max(0, k - 2);
+      std::strncpy(cutHoles_, holes, kHoles);
+      cutHoles_[lift] = 'o';
+      flute_.setHoles(cutHoles_, 2.0);
+      leadHoles_ = holes;
+      leadSpeed_ = 2.0;
+      leadLeft_ = 0.02 + 0.015 * cutRng_.unit();
+    }
+  }
 }
 
 void Player::noteOff(int midi) {
@@ -259,6 +315,10 @@ void Player::noteOff(int midi) {
     const int lo = trill_->lo + inst_.transpose, hi = trill_->hi + inst_.transpose;
     if (!held_[lo] && !held_[hi]) { trill_ = nullptr; trillBase_ = -1; }
   }
+  if (runTarget_ >= 0 && midi == runTarget_) {  // (let go during its run: the run ends on the pipe it reached)
+    runTarget_ = -1;
+    note_ = midi;
+  }
   if (midi != note_) return;
   if (stackTop_ > 0) {  // fall back to the last held key, slurred
     if (info(stack_[stackTop_ - 1])->harmonic > info(note_)->harmonic && !trill_) regKick_ = slurKick(stack_[stackTop_ - 1]);
@@ -267,6 +327,12 @@ void Player::noteOff(int midi) {
     keyVel_ = 64;  // lifting fingers: the springs do most of the work
     applyNote(kSlur);
   } else if (!hold_) {
+    // (a tin whistle: the air on for 40 ms more, in case the note comes again: a cut)
+    static const bool kCuts = knob("PJ_WHISTLE_CUTS", 1) > 0;
+    if (kCuts && whistle_ && !pipes_) {
+      cutWait_ = 0.04;
+      return;
+    }
     blowing_ = false;  // stop blowing; the fingering stays
     sinceOff_ = 0;
     released();
@@ -316,7 +382,10 @@ double Player::slurKick(int to) {
   const char* h = info(to)->holes;
   if (!inst_.design && h[2] == 'o' && h[3] == 'x') {
     kickT_ = kVentKickT_;
-    return kSlurKick_ * std::clamp(1 + kVentKickDyn_ * (0.5 - dyn), 0.5, 1.5);
+    // (soft, harder still: x(1 + 0.5 (0.5 - dyn)), PJ_VENTKICKSOFT (2 moved the alto flute; 1 swung it 3 c); G5 -> D6 at 0.2 stayed on the
+    // fingering's lower mode, 860 Hz, with the plain kick. Loud as before, kVentKickDyn_ 0.)
+    static const double kSoft = knob("PJ_VENTKICKSOFT", 0.5);
+    return kSlurKick_ * std::clamp(1 + kVentKickDyn_ * (0.5 - dyn) + kSoft * std::max(0.0, 0.5 - dyn), 0.5, 1.5);
   }
   kickT_ = kKickT_;
   return std::clamp(1 + kKickDyn_ * (0.5 - dyn), 0.5, 1.5);
@@ -553,6 +622,26 @@ void Player::render(float* out, int n) {
     }
     if (pipes_) shapeOwn(bdt);
     sinceSlur_ += bdt;
+    if (runTarget_ >= 0 && (runNext_ -= bdt) <= 0) {  // (the run: the next pipe, or the note itself)
+      if (note_ >= 0 && (held_[runTarget_] || hold_)) {
+        const bool last = runAt_ >= runN_;
+        note_ = last ? runTarget_ : runNotes_[runAt_++];
+        pipeNote_ = note_;
+        runNext_ = runStep_;
+        if (last) runTarget_ = -1;
+        applyNote(kSlur);
+      } else {
+        runTarget_ = -1;
+      }
+    }
+    if (cutWait_ > 0 && (cutWait_ -= bdt) <= 0) {  // (no note came: the breath stops as it would have)
+      cutWait_ = 0;
+      if (stackTop_ == 0 && !hold_) {
+        blowing_ = false;
+        sinceOff_ = 0;
+        released();
+      }
+    }
     if (leadLeft_ > 0 && (leadLeft_ -= bdt) <= 0) flute_.setHoles(leadHoles_, leadSpeed_);
     if (gliding()) glideEar();
     double lipTarget = trillCover_;

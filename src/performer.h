@@ -153,6 +153,7 @@ class Performer {
   // tempered pitch. 0 for every other note.
   double ownCents[128] = {};
   float startOff[128][Calibration::kOffs] = {}, earSlope[128][Calibration::kOffs] = {};
+  float coverCurve[128][Calibration::kCurve] = {};  // (Calibration::curve)
   void setCalibration(const Calibration& c) {
     for (int i = 0; i < 128; ++i) {
       const NoteInfo* ni = inst_.design && i >= inst_.lo && i <= inst_.hi ? noteInfo(inst_, i) : nullptr;
@@ -168,6 +169,7 @@ class Performer {
       dampTrim[i] = c.damp[i];
       fingering[i] = c.fingering[i];
       for (int k = 0; k < Calibration::kOffs; ++k) { startOff[i][k] = c.off[i][k]; earSlope[i][k] = c.earSlope[i][k]; }
+      for (int k = 0; k < Calibration::kCurve; ++k) coverCurve[i][k] = c.curve[i][k];
     }
   }
   int sounding() const { return note_; }
@@ -280,6 +282,8 @@ class Performer {
   int glideFrom_ = -1;
   double glideCurve_ = 1;  // (a zahfa: > 1 lingers by the note it leaves, < 1 lets go early)
   double glideT_ = 1e9, glideDur_ = 0, holeGlide_ = 0, glideEar_ = 0;
+  // (a pan flute's glide: a run over the pipes between, src/player.cc; the note it left, -1: none asked)
+  int runFrom_ = -1;
   bool stopping_ = false;
   int lastArt_ = 0;
   double stopClock_ = 1e9;

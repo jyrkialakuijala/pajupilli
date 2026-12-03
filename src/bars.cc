@@ -212,7 +212,8 @@ BarDesign glockenspielDesign() {
 
 static BarDesign woodBars(const char* name, int lowMidi, int keys, const double* ratio, double lenLow, double lenHigh,
                           double widthLow, double widthHigh, double thick, double zeta, double ringShorter,
-                          double malletMass, double kLow, double kHigh, double at, double scatter, double span, double tubeTilt, double overtone) {
+                          double malletMass, double kLow, double kHigh, double at, double scatter, double span, double tubeTilt, double overtone,
+                          const double (*keyRatio)[4] = nullptr) {
   BarDesign d;
   d.name = name;
   d.keys = keys;
@@ -228,7 +229,7 @@ static BarDesign woodBars(const char* name, int lowMidi, int keys, const double*
     const double mass = 0.8 * rho * L * w * thick;  // (the arch carved out of its underside)
     // Struck off the middle (the second mode has a node there), a little
     // elsewhere each time; hung on a cord through its nodes.
-    bendingModes(&k, 4, ratio, mass, L, w, at, scatter, zeta, 0.5, 2.0, 1.0, d.micDist);
+    bendingModes(&k, 4, keyRatio ? keyRatio[i] : ratio, mass, L, w, at, scatter, zeta, 0.5, 2.0, 1.0, d.micDist);
     for (int m = 0; m < k.modes; ++m)
       if (k.f1 * k.ratio[m] > 21000) { k.hit[m] = k.hitVary[m] = 0; k.rad[m] = 0; }
     // The tube: closed below, a quarter of the wavelength long, its mouth
@@ -250,9 +251,28 @@ static BarDesign woodBars(const char* name, int lowMidi, int keys, const double*
 BarDesign marimbaDesign() {
   // Tuned 1 : 4 : 10 (as measured bars come out: 3.92, 9.24, 16.3); yarn mallets, softer in the bass.
   const double r[4] = {1, 3.92, 9.24, 16.27};
+  // Tuned only where the bar is long enough to carve (Yoo et al. 2003, by La Favre's
+  // tuning-marimba.htm): the second mode at two octaves from C2 to D5 (Malletech) or F5 (Yamaha),
+  // falling above to about 2.5 (Malletech) or 2.6 (Yamaha) on the highest bars; the third at 10x
+  // from C2 to C4 or C#4, falling to under 5 or under 7. Here: the second held to D#5, the third
+  // to C#4, then each falls (in the logarithm) to 2.6 and 6.0 at C7; the fourth, never tuned,
+  // keeps its place over the third (PJ_MARIMBA_UNTUNED=0: every bar as tuned, as before).
+  static double kr[61][4];
+  const bool untuned = knob("PJ_MARIMBA_UNTUNED", 1) > 0;
+  auto fall = [](int midi, double r0, int from, double top) {
+    if (midi <= from) return r0;
+    return std::exp(std::log(r0) + (std::log(top) - std::log(r0)) * (midi - from) / double(96 - from));
+  };
+  for (int i = 0; i < 61; ++i) {
+    const int midi = 36 + i;
+    kr[i][0] = 1;
+    kr[i][1] = untuned ? fall(midi, r[1], 75, 2.6) : r[1];
+    kr[i][2] = untuned ? fall(midi, r[2], 61, 6.0) : r[2];
+    kr[i][3] = kr[i][2] * r[3] / r[2];
+  }
   const double hard = knob("PJ_MARIMBA_HARD", 1.0);
   BarDesign d = woodBars("marimba", 36, 61, r, 0.60, 0.19, 0.068, 0.040, 0.022, knob("PJ_MARIMBA_LOSS", 0.0025),
-                  knob("PJ_MARIMBA_TUBE", 1.7), 0.030, hard * 3e6, hard * 4e7, 0.38, 0.05, 2.4, 1.4, knob("PJ_MARIMBA_OVERTONE", 1.0));
+                  knob("PJ_MARIMBA_TUBE", 1.7), 0.030, hard * 3e6, hard * 4e7, 0.38, 0.05, 2.4, 1.4, knob("PJ_MARIMBA_OVERTONE", 1.0), kr);
   // (Yarn over a rubber core: the hard strokes go through to it; see BarsPlayer::noteOn.)
   d.velHard = knob("PJ_MARIMBA_VELHARD", 1.0);
   return d;

@@ -718,7 +718,12 @@ const HoleDef kShakuhachiHoles[] = {
 };
 const NoteInfo kShakuhachiNotes[] = {
     {"xxxxx", 1, true},  // 62 D4 (-0 c passive; its own pitch)
-    {"xxxxx", 1},  // 63 D#4 (-100 c passive)
+    // (D#4: E4's half-hole, the lips covering more (meri); 2026-12-03. Ro lifted 100 c by the lips
+    // (xxxxx, -100 c passive) calibrated to 12 mm uncovered at x2 the breath, outside a player's
+    // range, and still played -60 c, 8 dB over its neighbours. Now -0..+5 c, 4 dB under E4, as a
+    // meri note is; found by -imp over the lowest hole shaded by tenths (xxxx2 holds too, +29 c
+    // passive, but wobbles more))
+    {"xxxxh", 1},  // 63 D#4
     {"xxxxh", 1},  // 64 E4 (+2 c passive)
     {"xxxxo", 1, true},  // 65 F4 (-0 c passive; its own pitch)
     {"xxxho", 1},  // 66 F#4 (+15 c passive)
@@ -731,7 +736,11 @@ const NoteInfo kShakuhachiNotes[] = {
     {"ooooo", 1},  // 73 C#5 (-85 c passive)
     {"xxxxx", 2, true},  // 74 D5 (+0 c passive; its own pitch)
     {"xxxxh", 2},  // 75 D#5 (played in the waveguide)
-    {"xxxxo", 2},  // 76 E5 (played in the waveguide)
+    // (E5: the lowest hole shaded to four tenths, 2026-12-03, its first resonance in line (+30 c x2),
+    // +17 c passive, the lips a little over: 0 c soft to loud, wobble 0.8 c. F5's fingering with the
+    // lips covering 100 c (Tsu meri, as many players do) went to 1.7 mm uncovered, the lips' limit,
+    // and still +10..+16 c. Found by -imp over the five holes shaded by tenths)
+    {"xxxx4", 2},  // 76 E5
     {"xxxxo", 2, true},  // 77 F5 (-0 c passive; its own pitch)
     {"xxxho", 2},  // 78 F#5 (+8 c passive)
     {"xxxoo", 2, true},  // 79 G5 (-0 c passive; its own pitch)
@@ -1257,7 +1266,8 @@ const NoteInfo kTenorSaxNotes[] = {
     {"oxxxxxxxxxooxoxooxoxoo", 2},  // 82 A#5 (+18 c passive)
     {"oxxxxxxxxoxoxoxooxoxoo", 2},  // 83 B5 (+24 c passive)
     {"oxxxxxxxooxoxoxooxoxoo", 2},  // 84 C6 (+36 c passive)
-    {"oxxxxxxoxoxoxoxooxoxoo", 2},  // 85 C#6 (+67 c passive)
+    {"oxxxxoxxxoxoxoxooxoxoo", 2},  // 85 C#6 (2026-12-03: the 6th key up, the 8th down; was oxxxxxxoxoxoxoxooxoxoo, +67 c passive,
+                                     // learned and played +60 c; now -1..+1 c at v40..v110 in -play, level with C5; found among every one or two keys changed)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+32 c passive)
     {"oxxxoxxoxoxoxoxooxoxoo", 2},  // 87 D#6 (+7 c passive)
 };

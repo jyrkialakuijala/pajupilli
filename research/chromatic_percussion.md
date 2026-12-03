@@ -42,6 +42,11 @@ piece where it is.
 - Rosewood (900 kg/m³ **[memory]**), bars 60 cm × 68 mm to 19 cm × 40 mm, 22 mm thick **[memory]**,
   carved underneath so the second mode is two octaves over the first: modelled ratios 1 : 3.92 :
   9.24 : 16.3 **[memory]**. The shapes used are still the uniform bar's **[est]**.
+  (2026-12-03) Only the long bars are tuned: Yoo et al. (2003), as quoted by La Favre
+  (lafavre.us/tuning-marimba.htm), the second mode 4:1 from C2 to D5 (Malletech) or F5 (Yamaha),
+  about 2.5 or 2.6 on the highest bars; the third 10:1 to C4 or C#4, under 5 or under 7 at the
+  top; La Favre's own measured C2: 1 : 4.00 : 10.08 (torsion 1.56, 9.06). Built: the second
+  held to D#5, falling to 2.6 at C7; the third held to C#4, falling to 6.0 (`PJ_MARIMBA_UNTUNED`).
 - Struck at 0.38 of the length, ± 5 % from stroke to stroke **[est]**: the second mode has a node
   at the middle, so the place decides how much of the "fourth harmonic" sounds.
 - Loss: 0.0025 of critical (Q ≈ 200), rising per mode **[est]**. A closed quarter-wave tube under

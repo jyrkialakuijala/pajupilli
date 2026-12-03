@@ -1646,6 +1646,62 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (!said.empty()) std::fprintf(stderr, "%s\n", said.c_str());
     }
   }
+  // The glockenspiel's and the xylophone's narrow compasses (G5 and F4 to C8, sounding): a part written
+  // lower is moved up by whole octaves as one, the shift that leaves the fewest notes outside (the
+  // smallest of equals), so a line keeps its shape; the keys still outside fold one by one as before.
+  // Until 2026-12-03 each key folded alone: a line crossing G5 leapt an octave in the middle.
+  // PJ_BARS_PARTSHIFT=0: as before.
+  if (knob("PJ_BARS_PARTSHIFT", 1) > 0) {
+    struct Narrow { const char* name; int lo, hi; };
+    static const Narrow kNarrow[] = {{"glockenspiel", 79, 108}, {"xylophone", 65, 108}};
+    auto narrow = [](const Instrument* in) -> const Narrow* {
+      if (!in) return nullptr;
+      for (const auto& k : kNarrow)
+        if (!std::strcmp(k.name, in->name)) return &k;
+      return nullptr;
+    };
+    // (per channel and program: how many of its notes lie outside under each shift of 0..3 octaves)
+    std::map<int, std::array<long, 4>> outside;
+    std::map<int, long> count;
+    int pr[16] = {};
+    for (const Event& e : song.ev) {
+      const int ch = e.status & 15, kind = e.status & 0xf0;
+      if (kind == 0xc0) pr[ch] = e.a;
+      if (ch == 9 || kind != 0x90 || e.b == 0) continue;
+      const auto* k = narrow(forProgram(pr[ch]));
+      if (!k) continue;
+      auto& o = outside[ch * 128 + pr[ch]];
+      for (int s = 0; s < 4; ++s) o[s] += e.a + 12 * s < k->lo || e.a + 12 * s > k->hi;
+      ++count[ch * 128 + pr[ch]];
+    }
+    std::map<int, int> shift;
+    for (const auto& [id, o] : outside) {
+      int best = 0;
+      for (int s = 1; s < 4; ++s)
+        if (o[s] < o[best]) best = s;
+      if (best > 0) {
+        shift[id] = 12 * best;
+        std::fprintf(stderr, "  %s on channel %d: the part moved up %d octave%s as one (%ld of %ld notes outside its compass, %ld so)\n",
+                     forProgram(id % 128)->name, id / 128 + 1, best, best > 1 ? "s" : "", o[0], count[id], o[best]);
+      }
+    }
+    if (!shift.empty()) {
+      int pc[16] = {};
+      int moved[16][128];  // (each sounding key's shift, for its note-off)
+      for (auto& r : moved) std::fill(std::begin(r), std::end(r), 0);
+      for (Event& e : song.ev) {
+        const int ch = e.status & 15, kind = e.status & 0xf0;
+        if (kind == 0xc0) pc[ch] = e.a;
+        if (ch == 9 || (kind != 0x90 && kind != 0x80 && kind != 0xa0)) continue;
+        const int key = e.a;
+        if (kind == 0x90 && e.b > 0) {
+          const auto it = shift.find(ch * 128 + pc[ch]);
+          moved[ch][key] = it == shift.end() ? 0 : it->second;
+        }
+        e.a = uint8_t(std::min(127, key + moved[ch][key]));
+      }
+    }
+  }
   // A bagpipe tune with no drones written (no key under the chanter's compass): the piper's drones
   // under it all the same, struck in half a beat before the tune and held to its end, as pipes are
   // played: the tenor an octave and the bass two under the chanter's low A (A3, A2). The file's own
@@ -4586,6 +4642,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     struct Off { size_t i; double was; };
     std::map<int, std::vector<Off>> offs;  // a piano's channel * 128 + key, a bass's channel * 128
     struct On { double was = -1, ahead = 0; int key = -1; } lastOn[16];
+    // (a solo brass player starts a note after a rest by its speaking time ahead (brassSpeakAhead), at most
+    // the rest less 30 ms; a slur or a note tongued straight out of the last as written: by the channel's
+    // keys as written, held and let go)
+    int brassHeld[16] = {};
+    double brassFree[16];
+    for (double& f : brassFree) f = -1e9;
     for (Event& e : song.ev) {
       const int ch = e.status & 15, kind = e.status & 0xf0;
       if (kind == 0xc0) pr[ch] = e.a;
@@ -4601,8 +4663,17 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       const bool on = kind == 0x90 && e.b > 0;
       const bool bass = ch != 9 && std::strcmp(in->family, "bass") == 0;
       const bool piano = ch != 9 && std::strcmp(in->family, "piano") == 0;
-      const double wait = noteLead(*in), ahead = !on || e.thump ? 0 : e.dead ? std::min(notePull(*in), noteAhead(*in, e.a, e.b)) : noteAhead(*in, e.a, e.b);
+      double ahead = !on || e.thump ? 0 : e.dead ? std::min(notePull(*in), noteAhead(*in, e.a, e.b)) : noteAhead(*in, e.a, e.b);
+      const double wait = noteLead(*in);
       const double was = e.t;  // (as written)
+      if (ch != 9 && brassSpeakAhead(*in, 60, 80) > 0) {
+        if (on) {
+          if (brassHeld[ch] == 0) ahead = std::max(ahead, std::min(brassSpeakAhead(*in, e.a, e.b), std::max(0.0, was - brassFree[ch] - 0.03)));
+          ++brassHeld[ch];
+        } else if (brassHeld[ch] > 0 && --brassHeld[ch] == 0) {
+          brassFree[ch] = was;
+        }
+      }
       double lead = wait + ahead;
       const int id = ch * 128 + (piano ? e.a : 0);
       if (on) {

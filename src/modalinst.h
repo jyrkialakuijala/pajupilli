@@ -144,6 +144,10 @@ class ModalPlayer : public Performer {
   std::vector<BanjoSlur> banjo_;
   std::size_t banjoAt_ = 0;
   double ringTo_[5] = {};
+  // (a banjo's or a shamisen's string let go: when the lifting finger has stopped it, the string is open again
+  // and free, by vibrator; 0: none due. PJ_MODAL_LIFT, the seconds, 0: damped and stopped until plucked again)
+  double liftAt_[ModalSet::kMaxVib] = {};
+  void liftLater(int vib);
   int rang_[5] = {-1, -1, -1, -1, -1};
   struct Slide { int key = -1, to = -1; double next = 0, every = 0, amp = 0; } slide_[5];
   const BanjoSlur* banjoNow(int key);
