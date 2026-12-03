@@ -16,6 +16,11 @@ namespace pajupilli {
 
 namespace {
 constexpr double kPiHalf = 1.5707963267948966;
+// (Whether the nylon guitar answers the pitch wheel: PJ_NYLON_BEND, 0 as before 2026-12-03.)
+bool nylonBend() {
+  static const bool k = knob("PJ_NYLON_BEND", 1) > 0;
+  return k;
+}
 // A hammer's and a pull's depth against a picked note's: nylon, steel, the electrics, driven.
 const double kHammer[4] = {0.19, 0.21, 0.19, 0.19}, kPull[4] = {0.30, 0.255, 0.23, 0.23};  // (a little under a picked note; steel: no pickup to hear it)
 }
@@ -40,6 +45,15 @@ GuitarSpec specFor(const Instrument& inst) {
 }  // namespace
 
 GuitarModel::GuitarModel(const Instrument& inst) : Tube(inst), g_(inst.fs, specFor(inst)) {
+  {
+    // (PJ_GTR_TUNING / PJ_GTR_CAPO named: the strings so from the start, -inst too; -play's director: setTuning().)
+    bool ft, fc;
+    const GuitarTuning t = forcedTuning(&ft, &fc);
+    if ((ft || fc) && !guitarHarmonics(inst) && !t.standard()) {
+      tuning_ = t;
+      g_ = Guitar(inst.fs, retuned(specFor(inst), t));
+    }
+  }
   // (PJ_EGTR_DI=1: the pickups' EMF itself, no amp: for looking at the guitar alone.)
   if (!g_.electric() || knob("PJ_EGTR_DI", 0) > 0) return;
   if (jazzGuitarInstrument(inst)) {
@@ -95,7 +109,8 @@ void GuitarModel::riff() {
     GuitarSpec::Pickup& b = s.pickups[1];
     b.L = 4.2; b.R = 8.0e3; b.C = 120e-12; b.volts *= 0.67;
   }
-  g_ = Guitar(instrument().fs, s);
+  g_ = Guitar(instrument().fs, retuned(s, tuning_));
+  riffed_ = true;
   if (!amp_) return;  // (PJ_EGTR_DI)
   amp_.reset(new GuitarAmp(instrument().fs, GuitarAmp::cockedWah()));
   const GuitarSpec::Pickup& p = s.pickups[s.select[0]];
@@ -104,6 +119,14 @@ void GuitarModel::riff() {
   // (As loud as the stack on the same riff: kRiffTrim, K-weighted.)
   constexpr double kRiffTrim = 0.71;
   kAmpOut_ = float(kRiffTrim * knob("PJ_EGTR_OUT", 1.0));
+}
+
+void GuitarModel::setTuning(const GuitarTuning& t) {
+  if (t == tuning_) return;
+  tuning_ = t;
+  if (riffed_) { riff(); return; }
+  g_ = Guitar(instrument().fs, retuned(specFor(instrument()), t));
+  nanSeen_ = 0;
 }
 
 void GuitarModel::resetAir() {
@@ -173,6 +196,12 @@ GuitarPlayer::GuitarPlayer(GuitarModel& m) : Performer(m), m_(m) {
   holdAt_ = knob("PJ_EGTR_HOLDAT", 0.12);  // (when the note starts to be held, s)
   holdHz_ = knob("PJ_EGTR_HOLDHZ", 2500.0);  // (its modes held below this)
   if (driven_ && knob("PJ_RIFF", 1) >= 2) setRiff(RiffPlan{});  // (asked for: also live)
+}
+
+void GuitarPlayer::setTuning(const GuitarTuning& t) {
+  m_.setTuning(t);
+  if (driven_)  // (the new strings under the same hands: the ones not played kept muted)
+    for (int s = 0; s < Guitar::kStrings; ++s) m_.guitar().damp(s, 60);
 }
 
 void GuitarPlayer::setRiff(const RiffPlan& plan) {
@@ -446,7 +475,9 @@ void GuitarPlayer::noteStrum(int way) {
 
 void GuitarPlayer::play() {
   Guitar& g = m_.guitar();
-  static const int kOpen[Guitar::kStrings] = {40, 45, 50, 55, 59, 64};
+  // (The open strings as tuned, the capo's fret their nut: src/gtrtune.h; frets counted from it.)
+  int kOpen[Guitar::kStrings];
+  for (int s = 0; s < Guitar::kStrings; ++s) kOpen[s] = m_.tuning().nut(s);
   const int top = kOpen[5] + g.frets();
   std::sort(asked_.begin(), asked_.end(), [](const Asked& a, const Asked& b) { return a.midi < b.midi; });
   // More notes than strings: keep the bass and the top (the melody), drop inner voices, a note
@@ -797,6 +828,11 @@ void GuitarPlayer::play() {
       if (order == 0) bendString_ = -1;
       if (fret > 0) bendString_ = best;
     }
+    // (The nylon guitar's fingers: the highest fretted note picked bends too.)
+    if (!electric_ && !steel_ && nylonBend()) {
+      if (order == 0) bendString_ = -1;
+      if (fret > 0) bendString_ = best;
+    }
     if (strum && hs && strumWay_ < 0) {
       // The up stroke of a strum: as a single one's, thrown as a down stroke is, the other way (along the top alone the bridge
       // and the pickup hardly hear it: 7-9 dB under); a little lighter. PJ_GUITAR_UPSTRUM (nylon: PJ_GUITAR_UPNYLON, dB).
@@ -1136,7 +1172,10 @@ void GuitarPlayer::render(float* out, int n) {
         // (A pitch bend: the left hand pushing the last string picked; up to two semitones.)
         // (Steel: only up, there is no bar: a wheel rocked both ways is a finger vibrato that
         // returns to the note and never goes under it. Jyrki: "only up the pitch, never down".)
-        double pushed = (electric_ || steel_) && s == bendString_ ? 200 * (steel_ ? std::max(0.0, roll_) : roll_) : 0.0;
+        // (Nylon likewise only up: its strings are pushed as the steel's, further for the same pitch,
+        // PJ_NYLON_BEND 0: the wheel not answered, as before.)
+        const bool upOnly = steel_ || !electric_;
+        double pushed = (electric_ || steel_ || nylonBend()) && s == bendString_ ? 200 * (upOnly ? std::max(0.0, roll_) : roll_) : 0.0;
         // (The riff's pull: in from 30 to 110 ms, then half let back over the next 0.3 s.)
         if (riff_ && pullCents_[s] > 0 && fretOf_[s] > 0 && held_[s] && std::fabs(roll_) < 0.02) {
           const double u = std::clamp((age_[s] - 0.03) / 0.08, 0.0, 1.0), w = std::clamp((age_[s] - 0.14) / 0.3, 0.0, 1.0);
@@ -1256,7 +1295,8 @@ void GuitarPlayer::render(float* out, int n) {
 
 // Over the top fret (guitarinst.h).
 bool harmonicAt(const GuitarSpec& sp, int midi, int s, int n, double hand, HarmonicSpot* spot, double* cost) {
-  static const int kOpen[Guitar::kStrings] = {40, 45, 50, 55, 59, 64};
+  int kOpen[Guitar::kStrings];  // (as the spec is tuned: src/gtrtune.h)
+  for (int i = 0; i < Guitar::kStrings; ++i) kOpen[i] = int(std::lround(69 + 12 * std::log2(sp.str[i].f0 / 440)));
   static const struct { int n, up; double natural, touched; } kH[] = {
       {2, 12, 0.0, 3.5}, {3, 19, 0.5, 8.0}, {4, 24, 1.0, 10.0}, {6, 31, 10.0, 1e9}, {8, 36, 12.0, 1e9}, {5, 28, 14.0, 1e9}};
   const bool mag = !sp.pickups.empty() && sp.select[0] >= 0;

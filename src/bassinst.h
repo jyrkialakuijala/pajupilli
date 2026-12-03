@@ -12,6 +12,7 @@
 #include "rng.h"
 #include "bassplan.h"
 #include "slurs.h"
+#include "stops.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -210,8 +211,26 @@ class BowPlayer : public BassPlayer {
   bool pizzicatoOnly() const { return pizzOnly_; }
   static double bowPlace(double brightness);  // the bow's place, a share of the sounding length
   static const char* bowPlaceName(double brightness);
+  // Double stops (src/stops.h, research/solo_or_section.md): two neighbouring strings under one
+  // bow, its speed and its place shared, its weight shared between them (each string what it
+  // needs, the arm's tilt favouring one a little, and wandering), the second string caught a few
+  // ms after the first; three or four strings only for a moment, then the top two (the bow cannot
+  // hold more). mode 0: none, every key as before (a section's seat plays one key; the orchestra
+  // hit); 1: the director's planned chords only (-play, planNext); 2: also keys struck together
+  // (within 60 ms) read as one chord and fingered as one hand stops it (-inst, live). Default 2.
+  // (PJ_DOUBLE_STOPS=0: none anywhere, every key as before 2026-12-03)
+  void setDoubleStops(int mode);
+  // (-play) The director's plan for the next key (src/director.h planBowedChords): its string (-1:
+  // the player's own choice), and whether it joins the strings sounding, in the same stroke (a
+  // broken chord's upper notes; a second voice against a held note), rather than a slur.
+  void planNext(int string, bool join) { nextString_ = string; nextJoin_ = join; }
 
  private:
+  void joinStop(int s);    // string s begins as one of a double stop (its landing, its share)
+  void dropStop(int s);    // ... ends as one
+  void breakChord();       // more than two strings under the bow: after a moment, the top two
+  bool joinKey(int midi, int velocity, int planS);  // a key joining the strings sounding (planNext)
+  bool planOk(int s, int midi) const;
   void place(int& s, int midi, int& stopNote, int& harmonic) const;
   void start(int s, int midi, int stopNote, int harmonic, int velocity, bool newStroke);
   void lift(int s);
@@ -259,6 +278,17 @@ class BowPlayer : public BassPlayer {
   bool seated_ = false;
   Rng seatRng_;
   std::vector<Pending> pend_;
+  // Double stops (setDoubleStops): the mode; the plan's next string and join; which strings are a
+  // double stop's; s until the bow lands on each; each one's share of the weight (x its own force);
+  // the shared bow's share in each string's speed and place (0 .. 1, gliding: a double stop's end
+  // leaves the other string where it was); the arm's tilt wandering; s since the last chord began.
+  int dsMode_ = 2, nextString_ = -1;
+  bool nextJoin_ = false;
+  bool ds_[4] = {};
+  double land_[4] = {}, dsBal_[4] = {1, 1, 1, 1}, dsBlend_[4] = {};
+  double dsTilt_ = 0, dsTilt1_ = 0, dsSince_ = 1e9;
+  StopHand stop_;
+  Rng dsRng_{4111};  // (its own stream: a chord leaves the single notes' draws as they were)
 };
 
 }  // namespace pajupilli

@@ -67,6 +67,8 @@ class JazzGuitarPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  // (-play) The piece's tuning and capo (src/gtrtune.h): the strings, and the open keys the hand counts from.
+  void setTuning(const GuitarTuning& t);
   // (-play) The part read beforehand (src/jazzplan.h).
   void setPlan(const JazzPlan& plan);
   // (-reinstrument) Keys under the low E: octave and twelfth pinched; over the top fret: harmonics.
@@ -122,6 +124,7 @@ class JazzGuitarPlayer : public Performer {
   double letgo_ = 1;
   double place1_ = 0;  // (this stroke's place, the plan's)
   GuitarModel& m_;
+  int open_[6] = {40, 45, 50, 55, 59, 64};  // (the open strings as tuned, the capo's fret their nut)
   Rng rng_{2707};
   std::vector<Asked> asked_;
   std::vector<Due> due_;

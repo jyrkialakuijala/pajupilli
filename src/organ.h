@@ -1,4 +1,4 @@
-// The church organ (research/church_organ.md), its first ranks, each key its
+// The church organ (research/church_organ.md), every stop built, each key its
 // own pipe (src/organpipe.h: the jet and the column's modes), voiced for its
 // pitch and calibrated when built, at its place in its division
 // (src/organbox.h), every division on a divided chest: the C side on the
@@ -21,7 +21,7 @@
 //   -inst gedackt-rohrgedackt  both drawn, the manuals coupled: each key sounds
 //                         both, from the boxes and from the rail; the swell box
 //                         a little warmer, so the two flutes beat gently.
-// Steady wind for now (the blower and the wind's sag: §4a, later). The keys
+// The wind: the blower, its sag and the reservoirs (src/organwind.h, §4a). The keys
 // have no velocity (a pallet opens the same however the key is struck).
 #pragma once
 

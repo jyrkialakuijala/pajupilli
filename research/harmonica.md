@@ -1,6 +1,6 @@
 # The harmonica (GM 23): a chromatic harmonica as a physical model
 
-Status: 2026-11-16. Research and plan; nothing is built. This deepens `research/free_reeds.md` §5, §7, §8
+Status: 2026-11-16. Research and plan; nothing is built. (2026-12-03: built since: `-inst harmonica`, its test group `harmonica`; see MANUAL.md.) This deepens `research/free_reeds.md` §5, §7, §8
 and §12 (the free reed, the accordion and the bandoneón, built in `src/freereed.h` and
 `src/accordion.cc`), and does not repeat them. The program table in `src/midifile.cc` still sends
 `harmonica` to `lead-square`.

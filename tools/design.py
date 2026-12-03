@@ -257,8 +257,9 @@ def cents(f, t):
 
 def target(spec, m):
     """Passive resonance a written note aims at: its sounding pitch, offset by
-    how the instrument plays against its resonance (spec['offset'], cents)."""
-    return nfreq(m + spec['transpose']) * 2 ** (spec.get('offset', 0) / 1200)
+    how the instrument plays against its resonance (spec['offset'], cents; and per
+    note, spec['offsets'][m], where the played pitch was measured to stand apart)."""
+    return nfreq(m + spec['transpose']) * 2 ** ((spec.get('offset', 0) + spec.get('offsets', {}).get(m, 0)) / 1200)
 
 
 def errors(model, spec, notes, fixed_only=True):

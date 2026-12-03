@@ -13,7 +13,6 @@
 namespace pajupilli {
 
 namespace {
-constexpr int kOpen[Guitar::kStrings] = {40, 45, 50, 55, 59, 64};
 // Where the song's beat is (0 .. 1 within the beat; -1: not known).
 double beatFrac() {
   const SongClock& sc = SongClock::get();
@@ -26,6 +25,7 @@ double beatLen() {
 }  // namespace
 
 JazzGuitarPlayer::JazzGuitarPlayer(GuitarModel& m) : Performer(m), m_(m) {
+  for (int s = 0; s < kS; ++s) open_[s] = m.tuning().nut(s);
   std::fill(strNote_, strNote_ + kS, -1);
   place_ = knob("PJ_JAZZ_PLACE", 0.165);
   move_ = knob("PJ_JAZZ_MOVE", 1.0);
@@ -40,6 +40,11 @@ JazzGuitarPlayer::JazzGuitarPlayer(GuitarModel& m) : Performer(m), m_(m) {
   gather_ = knob("PJ_JAZZ_GATHER", 0.008);
   debug_ = knob("PJ_JAZZ_DEBUG", 0) > 0;
   stats_ = knob("PJ_JAZZ_STATS", 0) > 0;
+}
+
+void JazzGuitarPlayer::setTuning(const GuitarTuning& t) {
+  m_.setTuning(t);
+  for (int s = 0; s < kS; ++s) open_[s] = t.nut(s);
 }
 
 JazzGuitarPlayer::~JazzGuitarPlayer() {
@@ -301,7 +306,7 @@ bool JazzGuitarPlayer::finger(const std::vector<int>& notes, Grip& best, bool co
         return;
       }
       for (int s = from; s <= kS - (n - i); ++s) {
-        const int f = notes[i] - kOpen[s];
+        const int f = notes[i] - p->open_[s];
         if (f < 0 || f > frets) continue;
         cur.string[i] = s;
         cur.fret[i] = f;
@@ -315,16 +320,16 @@ bool JazzGuitarPlayer::finger(const std::vector<int>& notes, Grip& best, bool co
 
 // The voicing (6.3): fold the range, then reduce until a hand can hold it, never the top note.
 bool JazzGuitarPlayer::voice(std::vector<Asked>& notes, Grip& grip) {
-  const int top = kOpen[5] + m_.guitar().frets();
+  const int top = open_[5] + m_.guitar().frets();
   std::sort(notes.begin(), notes.end(), [](const Asked& a, const Asked& b) { return a.midi < b.midi; });
   // (A chord over the top fret: the whole voicing an octave down if its bass allows, so that its
   // top note stays on top.)
-  while (notes.size() > 1 && notes.back().midi > top && notes.front().midi - 12 >= kOpen[0])
+  while (notes.size() > 1 && notes.back().midi > top && notes.front().midi - 12 >= open_[0])
     for (Asked& a : notes) a.midi -= 12;
   for (size_t i = 0; i < notes.size(); ++i) {
     while (notes[i].midi > top) notes[i].midi -= 12;
-    if (notes[i].midi < kOpen[0]) {
-      const int up = notes[i].midi + 12 * ((kOpen[0] - notes[i].midi + 11) / 12);
+    if (notes[i].midi < open_[0]) {
+      const int up = notes[i].midi + 12 * ((open_[0] - notes[i].midi + 11) / 12);
       // (Up an octave if that does not cross the next note; else the bassist has it.)
       if (i + 1 < notes.size() && up > notes[i + 1].midi && notes[i + 1].midi <= top) { notes.erase(notes.begin() + i); --i; ++nDropped_; continue; }
       notes[i].midi = up;
@@ -510,7 +515,7 @@ void JazzGuitarPlayer::octave(const Asked& lo, const Asked& hi) {
   int best = -1, bf = 0, bh = 0;
   double cost = 1e9;
   for (int s = 0; s + 2 < kS; ++s) {
-    const int f = lo.midi - kOpen[s], fh = hi.midi - kOpen[s + 2];
+    const int f = lo.midi - open_[s], fh = hi.midi - open_[s + 2];
     if (f < 1 || fh < 1 || f > m_.guitar().frets() || fh > m_.guitar().frets()) continue;
     const double c = std::fabs((f + fh) * 0.5 - 1 - hand_) + (s == 0 ? 1.0 : 0.0) + (held_[s] || held_[s + 2] ? 4 : 0);
     if (c < cost) { cost = c; best = s; bf = f; bh = fh; }
@@ -544,11 +549,11 @@ void JazzGuitarPlayer::octave(const Asked& lo, const Asked& hi) {
 
 void JazzGuitarPlayer::single(const Asked& a) {
   Guitar& g = m_.guitar();
-  const int top = kOpen[5] + g.frets();
+  const int top = open_[5] + g.frets();
   int midi = a.midi;
-  if (midi < kOpen[0] || midi > top) compassNote(Compass::kFolded, midi, kOpen[0], top);
+  if (midi < open_[0] || midi > top) compassNote(Compass::kFolded, midi, open_[0], top);
   while (midi > top) midi -= 12;
-  while (midi < kOpen[0]) midi += 12;
+  while (midi < open_[0]) midi += 12;
   const JazzStroke* p = glideNow_ ? nullptr : planned(a.key);
   place1_ = p ? p->place : 0;
   // A slur: a step of 1-2 semitones from the note before, quickly, on the same string, onto the
@@ -562,19 +567,19 @@ void JazzGuitarPlayer::single(const Asked& a) {
     const int b = p->string;
     slur = p->how == JazzStroke::kSlur && b >= 0 && b == lastString_ && strNote_[b] == lastMidi_ && (held_[b] || own_[b].ring > 0) && !a.ghost;
   } else if (!glideNow_ && lastString_ >= 0 && std::abs(step) >= 1 && std::abs(step) <= 2 && gapBefore_ < 0.3 && onBeat && strNote_[lastString_] == lastMidi_) {
-    const int f = midi - kOpen[lastString_];
+    const int f = midi - open_[lastString_];
     slur = f >= 1 && f <= g.frets() && ur() < 0.5 && !a.ghost;
   }
   int best = -1;
   const bool slide = p && p->how == JazzStroke::kSlide && p->string >= 0 && p->string == lastString_ && strNote_[lastString_] == lastMidi_ &&
                      (held_[lastString_] || own_[lastString_].ring > 0) && !a.ghost && fret_[lastString_] > 0;
   if (slur) best = lastString_;
-  else if (force_ >= 0 && !slide && midi >= kOpen[force_] && midi - kOpen[force_] <= g.frets()) best = force_;
-  else if (p && p->string >= 0 && kOpen[p->string] + p->fret == midi && !(held_[p->string] && strNote_[p->string] != midi && strNote_[p->string] != lastMidi_)) best = p->string;
+  else if (force_ >= 0 && !slide && midi >= open_[force_] && midi - open_[force_] <= g.frets()) best = force_;
+  else if (p && p->string >= 0 && open_[p->string] + p->fret == midi && !(held_[p->string] && strNote_[p->string] != midi && strNote_[p->string] != lastMidi_)) best = p->string;
   else {
     double cost = 1e9;
     for (int s = 0; s < kS; ++s) {
-      const int f = midi - kOpen[s];
+      const int f = midi - open_[s];
       if (f < 0 || f > g.frets()) continue;
       double c = f == 0 ? 1.5 : std::fabs(f - 1 - hand_) * 0.5 + (std::fabs(f - 1 - hand_) > 4 ? 3 : 0);
       if (f > 0 && (f < 2 || f > 13)) c += 0.5;
@@ -583,7 +588,7 @@ void JazzGuitarPlayer::single(const Asked& a) {
     }
   }
   if (best < 0) return;
-  const int fret = midi - kOpen[best];
+  const int fret = midi - open_[best];
   // A ghost note in a line: much softer than its neighbours.
   const bool ghost = a.ghost || (p ? p->how == JazzStroke::kGhost : a.velocity <= 0.6 * lastVel_ && gapBefore_ < 0.4);
   // The pick's way: down on the beat, up off it when quick; else down and up in turn.
@@ -650,7 +655,7 @@ bool JazzGuitarPlayer::pinch(const Asked& a) {
   double cost = 1e9;
   for (int s = 0; s + 1 < kS; ++s)
     for (int u = s + 1; u <= std::min(kS - 1, s + 2); ++u) {
-      const int f = lo - kOpen[s], h = hi - kOpen[u];
+      const int f = lo - open_[s], h = hi - open_[u];
       if (f < 0 || h < 0 || f > g.frets() || h > g.frets() || (f > 0 && h > 0 && std::abs(f - h) > 4)) continue;
       double c = (u - s - 1) * 0.5 + 0.2 * std::abs(f - h);
       for (int x : {f, h}) c += x == 0 ? 0.3 : 0.4 * std::fabs(x - 1 - hand_);
@@ -658,7 +663,7 @@ bool JazzGuitarPlayer::pinch(const Asked& a) {
       if (c < cost) { cost = c; bs = s; bt = u; }
     }
   if (bs < 0) return false;
-  const int f[2] = {lo - kOpen[bs], hi - kOpen[bt]}, str[2] = {bs, bt};
+  const int f[2] = {lo - open_[bs], hi - open_[bt]}, str[2] = {bs, bt};
   for (int s = 0; s < kS; ++s)
     if (s != bs && s != bt && !held_[s] && !hold_) g.damp(s, 40);
   static const double kLow = knob("PJ_PINCH_LOW", 0.95), kHigh = knob("PJ_PINCH_HIGH", 0.39);
@@ -766,9 +771,9 @@ bool JazzGuitarPlayer::placedPlay(std::vector<Asked>& notes) {
 
 // Keys off the fingerboard among these? Played so (false: as ever, folded by octaves).
 bool JazzGuitarPlayer::beyond(std::vector<Asked>& notes) {
-  const int top = kOpen[5] + m_.guitar().frets();
+  const int top = open_[5] + m_.guitar().frets();
   int lows = 0, highs = 0;
-  for (const Asked& a : notes) { lows += a.midi < kOpen[0]; highs += a.midi > top; }
+  for (const Asked& a : notes) { lows += a.midi < open_[0]; highs += a.midi > top; }
   if (lows + highs == 0) return false;
   if (notes.size() == 1) return lows ? pinch(notes[0]) : harmonic(notes[0], nullptr);
   if (highs == 1 && !lows) {

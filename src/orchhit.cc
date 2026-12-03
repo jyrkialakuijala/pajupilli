@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "bassinst.h"
 #include "ensemble.h"
 #include "knob.h"
 
@@ -100,6 +101,8 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
     Section s;
     s.ens.reset(new Ensemble(std::vector<Member>(d.players, Member{in, kidCals_.back().get()}), false, room));
     s.ens->quiet_ = true;
+    for (Slot& f : s.ens->f_)  // (the hit's cello and bass: their octaves as before, no double stops)
+      if (auto* bp = dynamic_cast<BowPlayer*>(&f.v->player())) bp->setDoubleStops(0);
     s.offs.assign(d.offs, d.offs + d.nOffs);
     s.lo = d.lo;
     s.hi = d.hi;

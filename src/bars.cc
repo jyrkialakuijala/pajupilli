@@ -251,8 +251,11 @@ BarDesign marimbaDesign() {
   // Tuned 1 : 4 : 10 (as measured bars come out: 3.92, 9.24, 16.3); yarn mallets, softer in the bass.
   const double r[4] = {1, 3.92, 9.24, 16.27};
   const double hard = knob("PJ_MARIMBA_HARD", 1.0);
-  return woodBars("marimba", 36, 61, r, 0.60, 0.19, 0.068, 0.040, 0.022, knob("PJ_MARIMBA_LOSS", 0.0025),
+  BarDesign d = woodBars("marimba", 36, 61, r, 0.60, 0.19, 0.068, 0.040, 0.022, knob("PJ_MARIMBA_LOSS", 0.0025),
                   knob("PJ_MARIMBA_TUBE", 1.7), 0.030, hard * 3e6, hard * 4e7, 0.38, 0.05, 2.4, 1.4, knob("PJ_MARIMBA_OVERTONE", 1.0));
+  // (Yarn over a rubber core: the hard strokes go through to it; see BarsPlayer::noteOn.)
+  d.velHard = knob("PJ_MARIMBA_VELHARD", 1.0);
+  return d;
 }
 
 BarDesign xylophoneDesign() {
@@ -668,14 +671,14 @@ void Bars::retune(int key, double cents) {
   coefs(k, b);
 }
 
-void Bars::strike(int key, double speed, int face) {
+void Bars::strike(int key, double speed, int face, double hardness) {
   if (key < 0 || key >= n_) return;
   Key& k = key_[key];
   const BarKey& b = d_.key[key];
   // The face that meets it.
   const bool second = face == 1 && b.mallet2 > 0;
   k.mMass = float(second ? b.mallet2 : b.mallet);
-  k.mK = float(second ? b.K2 : b.K);
+  k.mK = float((second ? b.K2 : b.K) * hardness);
   k.mP = float(second ? b.p2 : b.p);
   k.mHyst = float(second ? b.hyst2 : b.hyst);
   k.knockGain = float(b.knock[second ? 1 : 0]);

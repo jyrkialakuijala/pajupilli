@@ -1,6 +1,6 @@
 # Steelpan (GM 115) and taiko (GM 117): modal models — research notes
 
-Status: 2026-11-14. Research only, nothing implemented. Extends `research/drums.md` §4.4 (modal banks struck
+Status: 2026-11-14. Research only, nothing implemented. (2026-12-03: built since: the steel drums and the taiko on the modal engine, src/modalinst.cc; see MANUAL.md "Ethnic and percussive".) Extends `research/drums.md` §4.4 (modal banks struck
 by a Hunt–Crossley contact, tension modulation, two heads coupled through air). SI units unless marked.
 
 Tags on every number: **[D]** data: quoted from the cited primary source I read (the key says which), or

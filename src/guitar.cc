@@ -379,7 +379,8 @@ void Guitar::tune(Str& st, int index, bool place) {
   // loss than on the nut.)
   // (The fretless's fingertip instead: GuitarSpec::fingerLoss, below.)
   const bool stopped = st.fret > 0 || st.cents > 0;
-  const double end = stopped && s_.fingerLoss <= 0 ? 1.15 : 1.0;
+  // (Open with a capo on: the capo's bar, GuitarSpec::nutLoss.)
+  const double end = stopped ? (s_.fingerLoss <= 0 ? 1.15 : 1.0) : s_.nutLoss;
   const double top = std::min(0.45 * fs_, s_.topHz > 0 ? s_.topHz : 1e9);
   int n = 0;
   for (int k = 1; k <= std::min(s_.modes, int(kMaxModes)); ++k) {
@@ -710,6 +711,7 @@ void Guitar::bend(int s, double cents) {
 }
 
 void Guitar::pluck(int s, double depth, double fromBridge, double angle, double nail, int strum, double clack, const Touch* touch) {
+  depth *= s_.give[s];  // (a slacker string than the spec's: wider for the same hand, gtrtune.h)
   Str& st = str_[s];
   st.plant = strum ? 0.0015 : kPlant_;
   st.flesh = strum == 2 ? 0.0038 : strum ? 0.0022 : kFlesh_;
@@ -751,6 +753,7 @@ void Guitar::pluck(int s, double depth, double fromBridge, double angle, double 
 }
 
 void Guitar::pick(int s, double depth, double fromBridge, double angle, double rise, double width, double slip, double hold) {
+  depth *= s_.give[s];  // (a slacker string than the spec's: wider for the same hand, gtrtune.h)
   Str& st = str_[s];
   // The pick's push: one narrow edge (0.8 mm) from first touch to the slip, no flesh; it hardly
   // stops the string as it passes (research/steel_guitar.md 4.1).
@@ -873,6 +876,7 @@ void Guitar::hold(int s, double hz, double level, double rate) {
 }
 
 void Guitar::pluckPad(int s, double depth, double fromBridge, double angle, double width, double rise, double slip) {
+  depth *= s_.give[s];  // (a slacker string than the spec's: wider for the same hand, gtrtune.h)
   Str& st = str_[s];
   st.plant = std::clamp(rise, 0.0005, 0.01);
   st.flesh = std::clamp(slip, 0.0002, 0.006);
@@ -898,6 +902,7 @@ void Guitar::pluckPad(int s, double depth, double fromBridge, double angle, doub
 
 void Guitar::pickContact(int s, double depth, double fromBridge, double angle, double pushT, double slip, double stiffness,
                          double bendMax, double width) {
+  depth *= s_.give[s];
   Str& st = str_[s];
   // The edge (0.8 mm) where it meets the string: the direction it pushes in is also the one it
   // feels the string's place in (a spring between the two: passive, whatever its numbers).

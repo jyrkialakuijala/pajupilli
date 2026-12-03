@@ -147,12 +147,21 @@ void Tube::finishHoles() {
   // x2: the flow separates at both ends of the chimney (Dalmont et al. 2002 give a
   // loss per end; by ear and the clarinet's upper clarion).
   kHoleNl_ = inst_.design ? knob("PJ_HOLENL", 2) : 0;
+  // The flow's amplitude over several periods (ms; 0: each 16-sample block's own mean |q|, as
+  // before 2026-12-03). A block is a fraction of a period: its mean |q| swung with the phase
+  // the block fell on, the losses stepped every block against the note's period, and the note
+  // was modulated at fs / 16 (3 kHz): lines at 3 kHz +- k f0, the shawm's G4 and D5 had
+  // 1824 Hz (3000 - 3 x 392, 3000 - 2 x 588) at -8 dB of the note, not periodic.
+  kLossTau_ = knob("PJ_HOLENLTAU", 10) * 1e-3;
   nLossCells_ = 0;
   for (int i = 0; i < nHoles_; ++i) {
     if (!hole_[i].present || kHoleNl_ <= 0) continue;
     bool dup = false;
     for (int k = 0; k < nLossCells_; ++k) dup |= lossCell_[k] == hole_[i].cell;
-    if (!dup) { lossR_[nLossCells_] = lossAcc_[nLossCells_] = 0; lossCell_[nLossCells_++] = hole_[i].cell; }
+    if (!dup) {
+      lossR_[nLossCells_] = lossAcc_[nLossCells_] = lossEnv_[nLossCells_] = 0;
+      lossCell_[nLossCells_++] = hole_[i].cell;
+    }
   }
 }
 
@@ -423,9 +432,10 @@ void Tube::holeLosses() {
   if (kHoleNl_ <= 0) return;
   for (int k = 0; k < nLossCells_; ++k) {
     // Mean |q| over the block x pi / 2: the flow's amplitude.
-    const double amp = lossAcc_[k] / 16 * M_PI / 2;
+    const double blk = lossAcc_[k] / 16 * M_PI / 2;
     lossAcc_[k] = 0;
-    const double r = lossK_[k] * amp;
+    lossEnv_[k] += (kLossTau_ > 0 ? 1 - std::exp(-16 / (fs_ * kLossTau_)) : 1) * (blk - lossEnv_[k]);
+    const double r = lossK_[k] * lossEnv_[k];
     if (std::fabs(r - lossR_[k]) <= 0.1 * lossR_[k] + 1e3) continue;
     lossR_[k] = r;
     bool any = false;
@@ -468,7 +478,7 @@ void Tube::resetAir() {
   std::memset(&bore_.s, 0, sizeof(bore_.s));
   // The holes' nonlinear losses live in the coefficients: start them afresh too.
   for (int k = 0; k < nLossCells_; ++k) {
-    lossAcc_[k] = lossR_[k] = 0;
+    lossAcc_[k] = lossR_[k] = lossEnv_[k] = 0;
     bool any = false;
     const Branch b = cellBranch(lossCell_[k], &any);
     bore_.setBranchNow(lossCell_[k], b);

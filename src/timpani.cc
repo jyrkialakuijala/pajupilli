@@ -390,6 +390,37 @@ int TimpaniPlayer::drumFor(int midi) {
   return 4;
 }
 
+// What each drum's pedal reaches: the usual compass (32 in. D2-A2, 29 F2-C3, 26 Bb2-F3, 23 D3-A3,
+// 20 F3-C4), with its own keys above (C2 on the 32, the 20's top to E4).
+static constexpr int kReach[5][2] = {{36, 45}, {41, 49}, {46, 54}, {50, 58}, {53, 64}};
+
+// The drum for a key as the timpanist chooses: its own (the table above) when tuned to it; a drum
+// whose pedal reaches the key and is tuned to it already; its own when that one is quiet; while it
+// still rings at another pitch (struck within half its main tone's T60, no hand on it), a quiet
+// drum whose pedal reaches the key, the nearest in size; else its own, retuned under its ring. So two pitches in one drum's keys (C2 and F2, the tonic and the
+// dominant) ring on two drums (PJ_TIMP_SPREAD 0: always the key's own drum).
+int TimpaniPlayer::chooseDrum(int midi) {
+  const int home = drumFor(midi);
+  static const bool kSpread = knob("PJ_TIMP_SPREAD", 1) > 0;
+  const double f = midiHz(midi);
+  auto tunedTo = [&](int d) { return std::fabs(m_.kettle(d).pitch() / f - 1) < 1e-6; };
+  auto ringing = [&](int d) {
+    const Kettle& k = m_.kettle(d);
+    return !k.asleep() && !handOn_[d] && lastStroke_[d] >= 0 && now_ - lastStroke_[d] < 0.5 * k.t60Main();
+  };
+  if (!kSpread || tunedTo(home)) return home;
+  // (A key once moved stays where it went while that drum keeps its tuning, as a player keeps a
+  // note on one kettle through a passage.)
+  int best = -1;
+  for (int d = 0; d < 5; ++d)
+    if (d != home && midi >= kReach[d][0] && midi <= kReach[d][1] && tunedTo(d) && (best < 0 || std::abs(d - home) < std::abs(best - home))) best = d;
+  if (best >= 0) return best;
+  if (!ringing(home)) return home;
+  for (int d = 0; d < 5; ++d)
+    if (d != home && midi >= kReach[d][0] && midi <= kReach[d][1] && !ringing(d) && (best < 0 || std::abs(d - home) < std::abs(best - home))) best = d;
+  return best >= 0 ? best : home;
+}
+
 double TimpaniPlayer::malletSpeed(int velocity) {
   // research/timpani.md 12.5: pp 0.3-0.7 m/s .. fff 8-11, between the bands' ends in the log.
   static const double kV = knob("PJ_TIMP_VMAX", 1.0);
@@ -413,6 +444,7 @@ double TimpaniPlayer::rollRate(int d) const {
 void TimpaniPlayer::strike(int d, double speed, double r, double theta, double hard) {
   Kettle& k = m_.kettle(d);
   k.damp(false);
+  handOn_[d] = false;
   dampAt_[d] = -1;
   k.stroke(speed, r, theta, hard);
   lastStroke_[d] = now_;
@@ -422,7 +454,7 @@ void TimpaniPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
-  const int d = drumFor(midi);
+  const int d = chooseDrum(midi);
   Kettle& k = m_.kettle(d);
   const double f = midiHz(midi);
   const bool same = std::fabs(k.pitch() / f - 1) < 1e-6;
@@ -507,7 +539,10 @@ void TimpaniPlayer::render(float* out, int n) {
         rollNext_[d] = now_ + (1 + 0.1 * (ur() - 0.5)) / rollRate(d);
       }
       if (dampAt_[d] >= 0 && now_ >= dampAt_[d]) {
-        if (lastStroke_[d] < dampAt_[d] - 0.15) m_.kettle(d).damp(true);
+        if (lastStroke_[d] < dampAt_[d] - 0.15) {
+          m_.kettle(d).damp(true);
+          handOn_[d] = true;
+        }
         dampAt_[d] = -1;
       }
     }

@@ -460,8 +460,21 @@ def shawm():
     # Fingerings chosen by playing them (-cal): E4 with hole 6 shaded two tenths open ('2',
     # src/tube.cc: on the plain fingering the reed went to the octave), F4 with it half open,
     # Bb4 the renaissance cross fingering 1 2 _ 4.)
-    def bore(end, top=1.0):
-        return [(0, 5.0 * top), (end - 80, 28.0), (end - 40, 38.0), (end, 80.0)]
+    # (2026-12-03, the owner: "let's go with smooth bore": one curve, not a cone and two bell
+    # segments. The cone (its top the fitted 'top', 28 mm at 80 mm from the end) plus an
+    # exponential flare reaching the 80 mm rim, 22 mm its length scale, sampled at 100 points
+    # (5 mm, finer than the waveguide's cells). Fitted on it: 13/13 held within 9 c. Its
+    # second resonance on D4 stands sharper of the octave than the segmented bell's
+    # (612 / 301 Hz against 608 / 301) and pulls the played D4 up: D4 aims 17 c flat
+    # (offsets). The fit's own flare length runs to its shortest bound (an abrupt bell:
+    # 12 mm silenced C5, 18 mm too); C5 then takes the cross fingering 1 _ 3 4.)
+    def bore(end, top=1.0, flare=22.0, n=100):
+        d0 = 5.0 * top
+        s = (28.0 - d0) / (end - 80.0)
+        a = 80.0 - (d0 + s * end)
+        e0 = math.exp(-end / flare)
+        return [(x, d0 + s * x + a * (math.exp((x - end) / flare) - e0) / (1 - e0))
+                for x in (end * i / (n - 1) for i in range(n))]
 
     core[midi('D4')] = (core[midi('D4')][0], 1, 3.0)
     fixed = {midi('E4'): ('xxxxx2o', 1), midi('F4'): ('xxxxx5o', 1), midi('A#4'): ('xxoxooo', 1)}
@@ -471,7 +484,7 @@ def shawm():
     return dict(name='shawm', title='Treble shawm in D, D4..D5', family='shawm', kind='dreed', transpose=0,
                 lo=midi('D4'), hi=midi('D5'), fs=48000, gain=0.2, offset=40, end=xs(midi('D4')) + 80, bore_fn=bore,
                 holes=holes, core=core, candidates=cand, gap=12, extra=[('top', 1.0, 0.7, 1.5)],
-                fit='xd', harmonic_fit=0.3, fixed=fixed,
+                fit='xd', harmonic_fit=0.3, fixed=fixed, offsets={midi('D4'): -17},
                 doc="""A wide cone, a flared bell and a large double reed behind a pirouette
                 (the lips barely damp it); seven finger holes.""",
                 reed=dict(width=12e-3, h0=0.6e-3, k=1e7, fr=2500, qr=0.12, sr=5e-5, psi=0, sd=1.6e-5,

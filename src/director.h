@@ -25,6 +25,7 @@
 // same reading.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -178,6 +179,56 @@ BassVoices bassVoices(std::vector<BassNote> notes);
 // Octaves count as the same note. PJ_BASS_CLEAN 1 / 0: always / never clean.
 struct BassLine { bool clean = false; double moving = 0, names = 0, changes = 0, low = 0; std::string why; };
 BassLine bassLine(std::vector<BassNote> notes);
+// A solo bowed program's part (violin, viola, cello, contrabass, fiddle: GM 41-44, 111) read once, at the start:
+// one instrument, its chords as double stops; a few players dividing it (divisi, desks); or the
+// instrument's section (research/solo_or_section.md; Player.md). From the part itself (how many notes
+// sound together and how often; whether one hand stops them on neighbouring strings; unisons; lines
+// moving on their own; held chords), the track's name, the style, and what else the file has.
+// PJ_SOLO_STRINGS=one|few|section|auto (auto).
+struct BowedNote { double on, off; int key, vel; };
+struct BowedSetup {
+  const char* inst = "violin";
+  std::string name;          // the track's name ("": none)
+  bool orchestral = false;   // an orchestra's winds, brass, timpani or harp in the file
+  bool folk = false;         // a string band, bluegrass
+  bool jazz = false, pop = false;
+  bool ensemblePart = false;  // a string ensemble part (GM 49-52) plays too
+  int bowedParts = 1;        // the file's parts on the solo bowed programs, this one too
+  int otherParts = 0;        // ... and the others (drums aside)
+};
+struct BowedChoice {
+  enum Kind { kOne, kFew, kSection } kind = kOne;
+  int players = 1;
+  bool chords = false;       // notes together at all (none: one instrument, every key as before)
+  double together = 0;       // the share of onsets with two or more notes sounding
+  double three = 0;          // ... three or more
+  double stoppable = 1;      // of those, the share one hand stops (src/stops.h)
+  double lines = 0;          // the share of onsets against a note held from before (lines moving on their own)
+  double unisons = 0;        // notes struck on a key already sounding (two players' unison), a share of the notes
+  double held = 0;           // the median length of the chords of three or more (s)
+  int most = 1;              // the most notes sounding together
+  std::string why;
+};
+BowedChoice bowedVoices(const std::vector<BowedNote>& notes, const BowedSetup& s);
+// The one player's chords (BowedChoice::kOne), as players play them (research/solo_or_section.md):
+//   - two notes together: a double stop on two neighbouring strings, fingered as one hand stops it;
+//     one the hand cannot: the lower note an octave up (or down), else the upper an octave down,
+//     else the lower one left out;
+//   - three or four: broken, the lower two first, a moment, then the upper two held (the middle note
+//     of three held through: the bow rolls from one pair to the next); loud and short, three at once,
+//     pressed through, the lowest let go; soft and long, four rolled from the bottom, the top two held;
+//     more than four: the inner notes doubling another's name left out first;
+//   - a note struck against one held from before (another voice): with it, under the bow on the next
+//     string, if the hand reaches both; a chord against a held note: the held one let go.
+// Per note (in the order given): its key (-1: not played), on and off (s), its planned string (-1:
+// the player's), and whether it joins the strings sounding (BowPlayer::planNext).
+struct BowedEdit { int key; double on, off; int string = -1; bool join = false; };
+struct BowedPlan {
+  std::vector<BowedEdit> edit;
+  int stops = 0, broken = 0, crushed = 0, rolled = 0, joined = 0, moved = 0, dropped = 0, letGo = 0;
+  std::string summary;
+};
+BowedPlan planBowedChords(const std::vector<BowedNote>& notes, const char* inst, uint64_t seed);
 // A level curve at a tick.
 float levelAt(const std::vector<std::pair<long, float>>& curve, long tick);
 

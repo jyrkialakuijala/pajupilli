@@ -188,6 +188,19 @@ class Bass {
   // only its far 40 % touching, pressed hardest at its edge furthest from the bridge: pianissimo,
   // a flute-like tone far from the bridge.
   void setBowTilt(int s, double tilt) { str_[s].bowTilt = float(std::clamp(tilt, 0.0, 1.0)); }
+  // String s shares the bow's hair with the other strings so marked (a double stop: BowPlayer).
+  // The hair is not rigid along the stroke: between the frog and the tip it is a spring (a ribbon of
+  // ~160 horsehairs, 2.8e-6 m2 on a violin bow, E ~6 GPa, two segments of half its length: 1.1e5
+  // N/m), with its own mass (a third of the ribbon's, 0.7 g: ~2 kHz, the hair's longitudinal
+  // resonance, c / 2L) and losses (Q ~5); each string's friction pushes it back, and the other
+  // strings under the same hair feel that as the hair's speed changing under them: the two notes'
+  // stick-slip cycles pull at each other (Pitteroff & Woodhouse 1998, the hair's compliance). Each
+  // string feels the others' pushes only: its own were in the single string's measured behaviour all
+  // along. PJ_BOW_HAIR (1; 0: the hair rigid), PJ_BOW_HAIR_Q (5).
+  void shareBow(int s, bool on) {
+    str_[s].bowShared = on;
+    if (!on) str_[s].hairU = str_[s].hairV = 0;
+  }
   // The force for that speed and place: pressure 0 (the least that holds the
   // note) .. 1 (the most the string bears).
   // (harmonic n: the string swings in n parts, each as a string of its own.)
@@ -255,6 +268,10 @@ class Bass {
     float bowTurn = 0;  // (a change of direction under way: the speed it came from)
     double bowDist = 0;
     bool bowOn = false, slipping = true;
+    // (a double stop's: the hair shared (Bass::shareBow); the hair moved by this string's friction:
+    // its displacement and velocity along the stroke at the contact)
+    bool bowShared = false;
+    float hairU = 0, hairV = 0;
     // The finger: a force along its pull (N), rising, held, then slipping off.
     double fingerTarget = 0, fingerClock = 1e9, fingerAngle = 0.3, slip = 0.0012, cut = 0.00015, holdDamp = 12;
     double boardClock = 1e9, dampClock = 0, dampRate = 40, behindClock = 1e9;
@@ -270,6 +287,7 @@ class Bass {
   const BassSpec& spec_;
   // (the instrument's constants, from its spec: named as when they were the bass's alone)
   float kBridgeM, kKy, kCy, kKz, kCz, kTailM, kTailK, kTailC, kBridgeKx, kBridgeCx, kCordK, kCordC;
+  float hairK_ = 0, hairC_ = 0, hairM_ = 1;  // (the bow's hair along the stroke at a contact: Bass::shareBow)
   double kHair, kBridgeH_, kFeet_, kAfterLen_, kBoardEnd_;
   float farLevel_, holeLevel_, pickupLevel_, topLevel_;
   float floorG_ = 0, floorW_ = 0, floorD_ = 0, floorY_ = 0, floorV_ = 0, floorLp_ = 0;  // the stage floor under the endpin

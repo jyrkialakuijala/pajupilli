@@ -190,11 +190,12 @@ class Tube {
   // hole separates and sheds vortices (Dalmont et al. 2002; Atig et al. 2004),
   // a resistance ~ rho |u| / (2 Cd^2 S^2). Linearised for the flow's amplitude
   // over each control block (describing function, 8 / 3 pi), per hole cell.
+  // (The amplitude smoothed over several periods: lossEnv_, kLossTau_.)
   void holeLosses();
   int nLossCells_ = 0;
   int lossCell_[kMaxHoles];
-  double lossAcc_[kMaxHoles] = {}, lossR_[kMaxHoles] = {}, lossK_[kMaxHoles] = {};
-  double kHoleNl_ = 0;
+  double lossAcc_[kMaxHoles] = {}, lossR_[kMaxHoles] = {}, lossK_[kMaxHoles] = {}, lossEnv_[kMaxHoles] = {};
+  double kHoleNl_ = 0, kLossTau_ = 0;
   double kHalf_ = 0.25;  // a half-holed finger hole: the share of its area left open
   double keyDelay();  // a random 0..PJ_KEYSPREAD start delay (s)
   Branch holeBranch(const Hole& h) const;

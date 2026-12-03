@@ -11,6 +11,7 @@
 
 #include "guitar.h"
 #include "guitaramp.h"
+#include "gtrtune.h"
 #include "handplan.h"
 #include "jazzplan.h"
 #include "performer.h"
@@ -82,6 +83,13 @@ class GuitarModel : public Tube {
   // The riff guitarist's guitar and rig (research/riff_guitar.md): the frets in the strings' way (a
   // snapped string slaps back on them), the amp behind the cocked wah.
   void riff();
+  // The piece's tuning and capo (src/gtrtune.h; the director's, or PJ_GTR_TUNING / PJ_GTR_CAPO): the strings rebuilt at it.
+  void setTuning(const GuitarTuning& t);
+  const GuitarTuning& tuning() const { return tuning_; }
+
+ private:
+  GuitarTuning tuning_;
+  bool riffed_ = false;
 };
 
 // The guitarist (research/guitars.md 7). MIDI gives notes; a guitar wants a
@@ -226,6 +234,7 @@ class GuitarPlayer : public Performer {
   void plainPicking() { hands1_ = 0; fingers_ = 0; }  // (bluegrass: as PJ_GUITAR_HANDS=0)
   void setHand(const HandPlan& plan) { hands_ = plan.strokes; handsAt_ = 0; if (!riff_) chucks_ = plan.ghosts; }
   void setPlan(const JazzPlan& plan) { plan_ = plan.strokes; planAt_ = 0; }
+  void setTuning(const GuitarTuning& t);  // (src/gtrtune.h: the strings and the open keys the hand counts from)
   explicit GuitarPlayer(GuitarModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;

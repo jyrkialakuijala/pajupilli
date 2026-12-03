@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "director.h"
 #include "knob.h"
 #include "slurs.h"
 #include "vmath.h"
@@ -336,10 +337,12 @@ void ReedPlayer::render(float* out, int n) {
     // Vibrato, fading in after 300 ms: the breath, or the jaw (rp.vib = 1).
     // (performer.h: Vibrato, a rotating complex number, breathing.)
     const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
-    // (A clarinet, rp.vib < 0, plays straight: classical clarinettists use none; only a file's mod
-    // wheel asks it for one: a jazz or klezmer clarinet's.)
-    const double vib = rp.vib < 0 ? wheelVibratoDepth() : vibratoDepth();
-    const double jaw = std::max(0.0, rp.vib);
+    // (A clarinet, rp.vib < 0, plays straight: classical clarinettists use none; a file's mod
+    // wheel asks it for one, and in a jazz piece (the director's reading) it plays the vibrato
+    // the director plans, from the jaw, as the New Orleans and swing clarinettists do.)
+    const bool straight = rp.vib < 0 && !jazzPiece();
+    const double vib = straight ? wheelVibratoDepth() : vibratoDepth();
+    const double jaw = rp.vib < 0 ? (straight ? 0.0 : 1.0) : rp.vib;
     if (note_ >= 0) {
       const double dyn = bag_ ? std::clamp(0.5, dynLo[note_], std::max(dynLo[note_], dynHi[note_]))
                               : std::clamp(dyn_ + breathCtl_ + velDyn_, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));

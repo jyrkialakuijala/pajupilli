@@ -535,7 +535,10 @@ Step 3 (`src/flute.cc`, `src/player.cc`, `src/calibrate.cc`):
   compliance the clarion came out 10–50 c off.
 - Nonlinear hole losses (`PJ_HOLENL`, 2: both ends of the chimney): without them the clarinet's
   register key only moved the low mode up (197 -> 253 Hz) and the reed stayed on it; with them
-  the clarion speaks. Also the reed's resonance: 3 kHz for the clarinet (2.2 kHz left B5–C6 and
+  the clarion speaks. Their amplitude is the hole's mean |q| smoothed over 10 ms (`PJ_HOLENLTAU`):
+  one 16-sample control block's own mean (until 2026-12-03) swung with the phase and modulated
+  every reed at 3 kHz +- k f0 (the shawm's "1.82 kHz", the bagpipe's C5 -6 dB not periodic).
+  Also the reed's resonance: 3 kHz for the clarinet (2.2 kHz left B5–C6 and
   the altissimo on the wrong regime).
 - Design (`tools/design.py`): positions (diameters, the bore's length, the cone's top volume)
   fitted to every fingering's resonance. Learned on the way: vents must be bounded near the node
@@ -543,6 +546,9 @@ Step 3 (`src/flute.cc`, `src/player.cc`, `src/calibrate.cc`):
   wrong); a cone's octave is set by the volume at its apex, which the reed's compliance is part
   of (the shawm's 5e-5 m^2 reed flattened it 140 c); a duct's register is set by the window
   (the recorder's 4.5 mm kept the first mode up to x3 the breath; 3 mm gives the octave at x1.1).
+  A bore can be one smooth curve sampled finely (the shawm since 2026-12-03, the owner's choice:
+  a cone plus an exponential flare, 100 points); a smooth flare moved D4's second resonance
+  sharp of its octave and the played D4 +26 c, so a note can aim off by itself (`offsets`).
 - Calibration: the pitch control per kind (flute lips, a duct's breath, a reed's lips, an
   end-blown's wider coverage); more starting points when the first does not sound (a duct's pitch
   climbs steeply with the breath: the ocarina's middle notes sat 180 c flat at the planned

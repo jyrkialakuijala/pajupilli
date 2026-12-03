@@ -88,12 +88,23 @@ static PianoDesign honkyTonkDesign(PianoDesign d) {
 
 namespace {
 std::string gPianoTuning = "grand-piano-stretch";
-// Cents against equal temperament, A0 to C8. Precision Strobe's published stretch table for a concert grand:
-const double kConcertStretch[88] = {
+// Cents against equal temperament, A0 to C8. Precision Strobe's published stretch table for a concert grand,
+// as copied on 2026-11-23 (`-tuning grand-piano-stretch-1123`): two of its blocks restart lower, A3 2.5 -> 0
+// (the twelve values of A2..G#3 again) and C5 3.5 -> 0.8, so the semitones G#3-A3 and B4-C5 were 97.5 and
+// 97.3 cents and C5 stood 2.2 cents under A4.
+const double kConcertStretch1123[88] = {
     -17, -16.8, -16.7, -13.1, -12.5, -9.4, -9.2, -8.4, -6, -4, -3.6, -3.4, -3.2, -3, -2.8, -2.4, -2.2, -2.1, -1.9, -1.7, -1.2, -1, -0.8, -0.5,
     0, 0.1, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.5, 1.8, 2.1, 2.5, 0, 0.1, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.5, 1.8, 2.1, 2.5,
     3, 3.2, 3.5, 0.8, 1.1, 1.4, 1.7, 2, 2.3, 2.7, 3, 3.4, 3.8, 4.2, 4.6, 4.9, 5.7, 6.2, 6.9, 7.5, 8.1, 8.7, 9.4, 10,
     11.2, 12, 13, 14.5, 15.7, 16.8, 18, 19.6, 22, 24.5, 26.2, 28.5, 31, 33.8, 36.8, 40.1};
+// The same made continuous (2026-12-03): each block that restarted lower carries on from the note before it
+// by 0.3 cents (the table's own step there), its shape kept; against A4 the bottom 2.8 cents lower (-22.8)
+// and the top 3 higher (+40.1), every semitone 100.1 to 103.6 cents.
+const double kConcertStretch[88] = {
+    -17, -16.8, -16.7, -13.1, -12.5, -9.4, -9.2, -8.4, -6, -4, -3.6, -3.4, -3.2, -3, -2.8, -2.4, -2.2, -2.1, -1.9, -1.7, -1.2, -1, -0.8, -0.5,
+    0, 0.1, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.5, 1.8, 2.1, 2.5, 2.8, 2.9, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.3, 4.6, 4.9, 5.3,
+    5.8, 6.0, 6.3, 6.6, 6.9, 7.2, 7.5, 7.8, 8.1, 8.5, 8.8, 9.2, 9.6, 10.0, 10.4, 10.7, 11.5, 12.0, 12.7, 13.3, 13.9, 14.5, 15.2, 15.8,
+    17.0, 17.8, 18.8, 20.3, 21.5, 22.6, 23.8, 25.4, 27.8, 30.3, 32.0, 34.3, 36.8, 39.6, 42.6, 45.9};
 // A piano-modelling forum study (viewtopic.php?id=12942): its physics-constrained curve and its 4:2.
 const double kVariable[88] = {
     -22, -22, -21, -21, -20, -20, -19, -18, -18, -17, -16, -16, -15, -14, -14, -13, -12, -12, -11, -10, -10, -9, -8, -8, -7, -6, -6, -5, -5, -4,
@@ -105,7 +116,8 @@ const double kRailsback42[88] = {
     21, 23, 25, 27, 29, 32, 34, 37, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70};
 
 void tuneTheGrand(PianoDesign* d) {
-  const double* table = gPianoTuning == "grand-piano-stretch" ? kConcertStretch : gPianoTuning == "stretch-variable" ? kVariable
+  const double* table = gPianoTuning == "grand-piano-stretch" ? kConcertStretch : gPianoTuning == "grand-piano-stretch-1123" ? kConcertStretch1123
+                        : gPianoTuning == "stretch-variable" ? kVariable
                         : gPianoTuning == "railsback-4-2" ? kRailsback42 : nullptr;
   if (table || gPianoTuning == "tet12") {
     const double a4 = table ? table[48] : 0;  // (A4 stays 440 Hz: the orchestra's)
@@ -125,7 +137,7 @@ static double gHammerPos = -1;
 void setPianoHammerPos(double share) { gHammerPos = share; }
 
 bool setPianoTuning(const std::string& name) {
-  for (const char* n : {"grand-piano-stretch", "stretch-variable", "railsback-4-2", "octaves-by-register", "partials", "tet12",
+  for (const char* n : {"grand-piano-stretch", "grand-piano-stretch-1123", "stretch-variable", "railsback-4-2", "octaves-by-register", "partials", "tet12",
                         "meantone", "kirnberger3", "neidhardt", "lehman"})
     if (name == n) {
       gPianoTuning = n;

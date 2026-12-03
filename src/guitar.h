@@ -143,6 +143,12 @@ struct GuitarSpec {
   bool board = false;
   double boardK = 3e4, boardC = 1.5, boardEnd = 0.27, boardAction = 2.5e-3, boardRelief = 0;
   double fingerLoss = 0;
+  // A tuning and a capo (src/gtrtune.h retuned()): the open strings' end, x their losses (1: the nut; a capo's padded bar:
+  // more, as a fret's with a finger behind it); a stroke's swing on each string x this (a slacker string than the one the
+  // spec was made for gives more to the same hand: sqrt(T0 / T)); the capo's fret (scale and frets already from it).
+  double nutLoss = 1;
+  double give[6] = {1, 1, 1, 1, 1, 1};
+  int capo = 0;
 };
 GuitarSpec classicalGuitar();  // with the PJ_GUITAR_* knobs
 GuitarSpec electricGuitar(const char* name);  // "clean-guitar": a three-pickup solid-body

@@ -729,7 +729,7 @@ int run(int argc, char** argv) {
       // (NAME: the organ's, as before; or per instrument: "grand-piano;grand-piano-stretch,organ;tet12")
       const std::string spec = next();
       const char* const kOrganNames = "jyrki-spectral, jyrki-heuristic, tet12, meantone, kirnberger3, neidhardt or lehman";
-      const char* const kPianoNames = "grand-piano-stretch, stretch-variable, railsback-4-2, octaves-by-register, partials, tet12, meantone, kirnberger3, neidhardt or lehman";
+      const char* const kPianoNames = "grand-piano-stretch, grand-piano-stretch-1123, stretch-variable, railsback-4-2, octaves-by-register, partials, tet12, meantone, kirnberger3, neidhardt or lehman";
       for (size_t at = 0; at <= spec.size();) {
         size_t end = spec.find(',', at);
         if (end == std::string::npos) end = spec.size();
@@ -903,7 +903,10 @@ int run(int argc, char** argv) {
     std::unique_ptr<DrumKit> kit;
     if (padDrums) {
       std::fprintf(stderr, "calibrating the drum kit...\n");
-      kit.reset(new DrumKit(room, lopt.verbose));
+      Kit lk;
+      int lp;
+      liveKit(&lk, &lp);
+      kit.reset(new DrumKit(room, lopt.verbose, 4, lk, lp));
       lopt.kit = kit.get();
       lopt.kitOnKeys = kitOnKeys;
     }

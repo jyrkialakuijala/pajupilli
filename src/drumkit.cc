@@ -5,6 +5,7 @@
 #include "iqa.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include <cstring>
 
 #include "cowbellplan.h"
+#include "drummachine.h"
 #include "drumcal_data.h"
 #include "kittune.h"
 #include "metalperc.h"
@@ -23,6 +25,24 @@ namespace pajupilli {
 bool brushKitWanted() {
   const char* k = std::getenv("PJ_KIT");
   return k && std::strcmp(k, "brush") == 0;
+}
+
+// The live kit (-inst drums, -pads drums): PJ_KIT names it: brush (the default), standard (sticks), jazz,
+// orchestra, power, room, electronic, analog; or a kit program's number, 0 .. 127 as sent.
+void liveKit(Kit* kit, int* program) {
+  *kit = Kit::kBrush;
+  *program = 40;
+  const char* k = std::getenv("PJ_KIT");
+  if (!k || !*k) return;
+  static const struct { const char* name; int program; } kNames[] = {
+      {"standard", 0}, {"sticks", 0}, {"room", 8}, {"power", 16}, {"electronic", 24}, {"analog", 25}, {"jazz", 32}, {"brush", 40}, {"orchestra", 48}};
+  int p = -1;
+  for (const auto& n : kNames)
+    if (std::strcmp(k, n.name) == 0) p = n.program;
+  if (p < 0 && std::isdigit((unsigned char)k[0])) p = std::clamp(std::atoi(k), 0, 127);
+  if (p < 0) { std::fprintf(stderr, "PJ_KIT=%s: not a kit (standard, jazz, brush, orchestra, power, room, electronic, analog, or 0 .. 127)\n", k); return; }
+  *program = p;
+  *kit = kitFor(p) == Kit::kBrush ? Kit::kBrush : kitFor(p) == Kit::kJazz ? Kit::kJazz : Kit::kStandard;
 }
 
 bool& caxixiPlays() {
@@ -42,7 +62,29 @@ static bool darbukaPlays() {
   return k && iqaPiece().on;
 }
 
-Drum drumFor(int k, Kit kit, bool gs) {
+bool orchestraKit(int program) { return program == 48; }
+
+Drum drumFor(int k, Kit kit, bool gs, int program) {
+  // The Orchestra kit (GS and General MIDI 2, program 49): keys 41 .. 53 thirteen timpani, F2 .. F3, at
+  // their pitch; the concert bass drum (35, 36: the piece's kick, the big damped one, chooseKick), the
+  // concert snare under sticks (38, 40) and its side stick, the castanets (39), two concert cymbals (57,
+  // 59: the crashes, until a pair clashed by hand is built), its own hi-hat and ride below 35 (27 .. 30)
+  // and GS's sticks and clicks (31 .. 34); the rest as the Standard kit. (Applause, 88: not built.)
+  // The Electronic (24) and Analog (25) kits: the drum machines' circuits (src/drummachine.cc) on the keys
+  // they define; the rest from the Standard kit, as the sets fall back.
+  if ((program == 24 || program == 25) && drumMachineKey(program == 25, k)) return {program == 25 ? "analog-kit" : "electronic-kit", k};
+  if (program == 24 || program == 25) kit = Kit::kStandard;
+  if (orchestraKit(program)) {
+    if (k >= 41 && k <= 53) return {"timpani", k};
+    if (k >= 27 && k <= 29) return {"hi-hat", k == 27 ? 42 : k == 28 ? 44 : 46};
+    if (k == 30) return {"ride-cymbal", 51};
+    if (k >= 31 && k <= 34) return {"perc-extras", k};
+    if (k == 39) return {"perc-extras", 21};
+    if (k == 57) return {"crash-cymbal", 49};
+    if (k == 59) return {"crash-cymbal-2", 57};
+    if (k == 37 || k == 38 || k == 40) return {"stick-snare", k};
+    kit = Kit::kStandard;
+  }
   if (caxixiPlays() && (k == kKeyCaxixi || k == kKeyCaxixi + 1)) return {"caxixi", 60 + k - kKeyCaxixi};
   const bool brush = kit == Kit::kBrush;
   // (The brush player's own swirl on a cymbal: -play's keys, not General MIDI's.)
@@ -403,10 +445,23 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
 // needs the most at velocity 127) and each key's the stroke's strength (drumVelocity: the velocity
 // at which its own curve reaches the fonts' level). PJ_NODRUMCAL: neither.
 namespace {
+// The kit's key the drum's gain is not set by: what the model cannot reach at the fonts' level, given up
+// evenly over the dynamics (as the key tables do, velocityRemap), so the drum's own strokes keep their top:
+// the hi-hat's foot (it set the gain: a file's closed hat at 127 was struck at 98, the open at 53).
+bool givesUp(const char* inst, int key) { return key == 44 && std::strcmp(inst, "hi-hat") == 0; }
+// A key whose model was made louder since the table was measured: its own row moved by as much (dB). The
+// stick snare's side stick, PJ_SSNARE_XSTICK_DB (src/sticksnare.cc; measured +5.9 .. +6.8 dB at velocities
+// 16 .. 127 for 6). (The brushed snare's side stick is the same table row's drum but its own blow: unmoved.)
+double ownShift(const char* inst, int key) {
+  static const double x = knob("PJ_SSNARE_XSTICK_DB", 6.0);
+  return key == 37 && std::strcmp(inst, "stick-snare") == 0 ? x : 0.0;
+}
 struct DrumCalState {
   bool on = false;
-  std::vector<std::pair<std::string, double>> gain;
-  unsigned char map[3][128][128];
+  // (per kit, 0 Standard, 1 Jazz, 2 Brush: the drum's gain, set by that kit's keys; PJ_DRUMCAL_KIT=0: as
+  // before, one gain for the drum in every kit, its neediest key's)
+  std::vector<std::pair<std::string, double>> gain[3];
+  unsigned char map[3][3][128][128];  // (the gain's kit, the stroke's kit, key, velocity)
   bool has[3][128] = {};
   double own(const DrumCal& c, double u) const {  // the key's own level at velocity u, never falling as u rises
     double m = c.own[0];
@@ -430,37 +485,64 @@ struct DrumCalState {
   static const char* canon(const char* inst) {
     return std::strncmp(inst, "jazz-kick", 9) == 0 || std::strcmp(inst, "studio-kick") == 0 ? "jazz-kick" : inst;
   }
-  double gainOf(const char* inst) const {
+  double gainOf(const char* inst, int kit) const {
     inst = canon(inst);
-    for (const auto& g : gain)
+    for (const auto& g : gain[kit])
       if (g.first == inst) return g.second;
     return 0;
+  }
+  static void raise(std::vector<std::pair<std::string, double>>& v, const char* inst, double need) {
+    for (auto& g : v)
+      if (g.first == inst) { g.second = std::max(g.second, need); return; }
+    v.push_back({inst, need});
   }
   DrumCalState() {
     if (std::getenv("PJ_NODRUMCAL") || kDrumCal[0].kit < 0) return;
     on = true;
+    static const bool kByKit = knob("PJ_DRUMCAL_KIT", 1) > 0;
     static const Kit kKits[3] = {Kit::kStandard, Kit::kJazz, Kit::kBrush};
-    for (const DrumCal& c : kDrumCal) {
-      const Drum d = drumFor(c.key, kKits[c.kit], false);
-      if (!d.inst) continue;
+    auto needOf = [&](const DrumCal& c, const char* inst) {
       double need = std::clamp(double(c.target[3]) - own(c, 127), -15.0, 15.0);
       // (an instrument that is a General MIDI program too keeps its level there: its drum keys by the stroke alone)
-      if (std::strcmp(d.inst, "agogo") == 0) need = 0;  // (GM 114)
-      bool found = false;
-      for (auto& g : gain)
-        if (g.first == canon(d.inst)) { g.second = std::max(g.second, need); found = true; }
-      if (!found) gain.push_back({canon(d.inst), need});
+      if (std::strcmp(inst, "agogo") == 0) need = 0;  // (GM 114)
+      return need;
+    };
+    // The old gain, one for every kit (the brushed snare keeps it: its levels and strokes are the owner's, by ear,
+    // 2026-11-30); then each kit's own.
+    static std::vector<DrumCal> rows(std::begin(kDrumCal), std::end(kDrumCal));
+    for (DrumCal& c : rows)
+      if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst)
+        for (float& o : c.own) o += float(ownShift(d.inst, c.key));
+    std::vector<std::pair<std::string, double>> all;
+    for (const DrumCal& c : rows)
+      if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst) raise(all, canon(d.inst), needOf(c, d.inst));
+    for (int g = 0; g < 3; ++g) {
+      for (const DrumCal& c : rows) {
+        const Drum d = drumFor(c.key, kKits[c.kit], false);
+        if (!d.inst || !kByKit || std::strcmp(d.inst, "brush-snare") == 0) continue;
+        if (c.kit == g && !givesUp(d.inst, c.key)) raise(gain[g], canon(d.inst), needOf(c, d.inst));
+      }
+      for (const auto& a : all) {
+        bool found = false;
+        for (const auto& x : gain[g]) found |= x.first == a.first;
+        if (!found) gain[g].push_back(a);  // (a drum with no key of this kit but those that give up, or not by kit)
+      }
     }
-    for (const DrumCal& c : kDrumCal) {
+    for (const DrumCal& c : rows) {
       const Drum d = drumFor(c.key, kKits[c.kit], false);
       if (!d.inst) continue;
-      const double g = gainOf(d.inst);
       has[c.kit][c.key] = true;
-      int u = 1;
-      for (int v = 1; v < 128; ++v) {
-        const double want = target(c, v) - g;
-        while (u < 127 && own(c, u) < want) ++u;
-        map[c.kit][c.key][v] = (unsigned char)u;
+      for (int gk = 0; gk < 3; ++gk) {
+        const double g = gainOf(d.inst, gk);
+        // (what the hardest stroke cannot reach, given up evenly in dB over the fonts' dynamics)
+        const double over = target(c, 127) - g - own(c, 127), range = target(c, 127) - target(c, 1);
+        int u = 1;
+        for (int v = 1; v < 128; ++v) {
+          double want = target(c, v) - g;
+          if (over > 0 && range > 1) want -= std::min(over, 0.9 * range) * (target(c, v) - target(c, 1)) / range;
+          while (u < 127 && own(c, u) < want) ++u;
+          map[gk][c.kit][c.key][v] = (unsigned char)u;
+        }
       }
     }
   }
@@ -469,13 +551,26 @@ const DrumCalState& drumCal() {
   static const DrumCalState s;
   static const bool dbg = [] {
     if (std::getenv("PJ_DRUMCALDBG"))
-      for (const auto& g : s.gain) std::fprintf(stderr, "drumcal: %s %+.1f dB\n", g.first.c_str(), g.second);
+      for (int k = 0; k < 3; ++k)
+        for (const auto& g : s.gain[k]) std::fprintf(stderr, "drumcal: kit %d %s %+.1f dB\n", k, g.first.c_str(), g.second);
+    if (std::getenv("PJ_DRUMCALDBG") && s.on)  // (each kit's strokes for its own keys: file velocity 40, 64, 96, 112, 127)
+      for (int k = 0; k < 3; ++k)
+        for (int key = 35; key < 128; ++key)
+          if (s.has[k][key])
+            std::fprintf(stderr, "drumcal: kit %d key %d: %d %d %d %d %d\n", k, key, s.map[k][k][key][40], s.map[k][k][key][64],
+                         s.map[k][k][key][96], s.map[k][k][key][112], s.map[k][k][key][127]);
     return true;
   }();
   (void)dbg;
   return s;
 }
+int kitIndex(Kit k) { return k == Kit::kStandard ? 0 : k == Kit::kJazz ? 1 : 2; }
 }  // namespace
+
+Kit& drumKitNow() {
+  static Kit k = brushKitWanted() ? Kit::kBrush : Kit::kStandard;
+  return k;
+}
 
 // (The gain is the player's, as velocity's is: the room hears it too (ensemble.cc: vg). The level
 // trim is not: it moves the direct sound alone, and a kick trimmed 5 dB down in a hall came out
@@ -486,7 +581,7 @@ const DrumCalState& drumCal() {
 // enough"; its soft scrapes are lifted more: drumVelocity).
 static double drumLevelDb(const char* inst) {
   static const double tom = knob("PJ_TOM_DB", 2.0), guiro = knob("PJ_GUIRO_DB", 3.0);
-  return drumCal().gainOf(inst) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0) + (std::strcmp(inst, "guiro") == 0 ? guiro : 0.0);
+  return drumCal().gainOf(inst, kitIndex(drumKitNow())) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0) + (std::strcmp(inst, "guiro") == 0 ? guiro : 0.0);
 }
 double drumGainDb(const char* inst) { return drumCal().on ? std::min(drumLevelDb(inst), 6.0) : 0; }
 double drumTrimDb(const char* inst) { return drumCal().on ? std::max(drumLevelDb(inst) - 6.0, 0.0) : 0; }
@@ -497,7 +592,8 @@ const char*& chosenKick() {
 }
 
 // Which bass drum for the piece (research/jazz_kick_sound.md, research/kick.md; the drummer's
-// choice by the band and the room it plays in). In order:
+// choice by the band and the room it plays in). The file's Orchestra kit takes the 22", its Power kit the
+// studio kick. Otherwise, in order:
 //   - Not jazz:
 //       - an orchestra (the director's classical reading, orchestral instruments half the parts or
 //         more, no electric bass, the bass drum sparse: under 0.3 strokes a beat, no groove's kick):
@@ -528,6 +624,9 @@ const char* chooseKick(const KickSetup& s, std::string* why) {
     }
     return k;
   };
+  // (The file's own kit, where it names a drum: the Orchestra kit's concert bass drum, the Power kit's big one.)
+  if (orchestraKit(s.kitProgram)) return say("jazz-kick-22", "the Orchestra kit: its concert bass drum, the big drum, damped");
+  if (s.kitProgram == 16) return say("studio-kick", "the Power kit: the ported, damped studio kick");
   if (!s.jazz) {
     if (s.classical && !s.electricBass && !s.amped && s.orchestral >= std::max(2, (s.parts + 1) / 2) && s.kicksPerBeat < 0.3)
       return say("jazz-kick-22", "an orchestra: the big drum, damped");
@@ -628,9 +727,17 @@ void planKit(const char* kick, const double pc[12], const double bass[12], std::
   }
 }
 
-int drumVelocity(int gmKey, Kit kit, int velocity) {
+int drumVelocity(int gmKey, Kit kit, int velocity, int program) {
   const DrumCalState& s = drumCal();
-  const int k = kit == Kit::kStandard ? 0 : kit == Kit::kJazz ? 1 : 2;
+  const int k = kitIndex(kit);
+  if ((program == 24 || program == 25) && drumMachineKey(program == 25, gmKey)) return velocity;  // (a machine's own accent and level)
+  if (orchestraKit(program) && gmKey >= 27 && gmKey <= 59) {
+    if (gmKey >= 41 && gmKey <= 53) return velocity;  // (the timpani: a General MIDI program's own level)
+    if (gmKey >= 27 && gmKey <= 29) gmKey = gmKey == 27 ? 42 : gmKey == 28 ? 44 : 46;
+    if (gmKey == 30) gmKey = 51;
+    if (gmKey == 59) gmKey = 57;
+    if (gmKey == 57) gmKey = 49;
+  }
   if ((gmKey >= kKeyCowbellStroke0 && gmKey < kKeyCowbellStroke0 + 16) || (gmKey >= kKeyCowbellMounted0 && gmKey < kKeyCowbellMounted0 + 16)) gmKey = 56;  // (a cowbell stroke: as the cowbell's key)
   // (The güiro's soft scrapes come nearer its firm ones: a velocity under 96 is moved PJ_GUIRO_SOFT (0.5) of
   // the way to 96. In the piece the owner named, the long scrape, the pattern's accent, is written at
@@ -641,14 +748,16 @@ int drumVelocity(int gmKey, Kit kit, int velocity) {
     velocity = int(std::lround(velocity + soft * (96 - velocity)));
   }
   if (!s.on || gmKey < 0 || gmKey > 127 || velocity < 1 || !s.has[k][gmKey]) return velocity;
-  return s.map[k][gmKey][std::min(velocity, 127)];
+  return s.map[kitIndex(drumKitNow())][k][gmKey][std::min(velocity, 127)];
 }
 
-DrumKit::DrumKit(const RoomSpec* room, bool verbose, int voices, Kit kit) {
+DrumKit::DrumKit(const RoomSpec* room, bool verbose, int voices, Kit kit, int program) {
   kit_ = kit;
+  program_ = program;
+  drumKitNow() = kit;
   for (int k = 0; k < 128; ++k) {
     part_[k] = key_[k] = -1;
-    const Drum d = drumFor(k, kit, false);
+    const Drum d = drumFor(k, kit, false, program);
     const Instrument* in = d.inst ? findInstrument(d.inst) : nullptr;
     if (!in) continue;
     int p = 0;
@@ -668,7 +777,7 @@ DrumKit::DrumKit(const RoomSpec* room, bool verbose, int voices, Kit kit) {
 
 bool DrumKit::noteOn(int k, int velocity) {
   if (k < 0 || k > 127 || part_[k] < 0) return false;
-  parts_[part_[k]].ens->noteOn(key_[k], drumVelocity(k, kit_, velocity));
+  parts_[part_[k]].ens->noteOn(key_[k], drumVelocity(k, kit_, velocity, program_));
   held_[k] = true;
   return true;
 }

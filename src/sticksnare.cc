@@ -212,9 +212,14 @@ void StickSnarePlayer::noteOn(int midi, int velocity) {
       nextStroke_ = 0;
       bounces_.clear();
       break;
-    case 37:
-      d.crossStick(speed);
+    case 37: {
+      // (The side stick's blow PJ_SSNARE_XSTICK_DB harder than the stroke's speed: at the SoundFonts' level it
+      // needed 6 dB more than the snare could give it and set the drum's one gain, so that a file's hardest
+      // snare stroke was struck at 84 of 127 (weaknesses.md 2.1). The brushed snare's is its own, by ear.)
+      static const double kX = std::pow(10.0, knob("PJ_SSNARE_XSTICK_DB", 6.0) / 20);
+      d.crossStick(speed * kX);
       break;
+    }
     case 39:
     case 41:
       d.rimShot(hand_, std::min(1.25 * speed, 8.0), th);

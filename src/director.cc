@@ -1,4 +1,6 @@
+#include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <tuple>
 #include "director.h"
 #include "velline.h"
@@ -14,6 +16,8 @@
 
 #include "joins.h"
 #include "knob.h"
+#include "rng.h"
+#include "stops.h"
 
 namespace pajupilli {
 
@@ -1745,6 +1749,323 @@ Direction direct(const DirInput& in) {
   Direction d = directOwn(in);
   hearRecording(in, d);
   return d;
+}
+
+
+// ---------------------------------------------------------------- a solo bowed part: one, a few, a section
+
+namespace {
+
+// The track's name read (lower case, in words): +1 one player's ("solo", "fiddle"), -1 a section's
+// (a plural, "strings", "section", "tutti", "divisi", the Italian plurals), 0 neither; `word`: the word.
+// numbered: an orchestral desk numbering ("Violin I", "Vln 2", "1st violins"), a string quartet's too.
+int nameSays(const std::string& name, std::string* word, bool* numbered) {
+  std::vector<std::string> w;
+  std::string cur;
+  for (char c : name + " ") {
+    if (std::isalnum(static_cast<unsigned char>(c))) cur += char(std::tolower(static_cast<unsigned char>(c)));
+    else if (!cur.empty()) { w.push_back(cur); cur.clear(); }
+  }
+  static const std::set<std::string> kOne = {"solo", "soloist", "fiddle", "fiddler"};
+  static const std::set<std::string> kMany = {"violins", "violas", "cellos", "celli", "violoncelli", "basses", "contrabasses",
+                                              "contrabassi", "doublebasses", "vlns", "vlas", "vcs", "vns", "strings", "string",
+                                              "section", "tutti", "divisi", "div", "archi", "violini", "viole", "ensemble"};
+  static const std::set<std::string> kInst = {"violin", "vln", "vn", "vl", "violino", "viola", "vla", "va", "cello", "vc",
+                                              "violoncello", "bass", "contrabass", "cb", "fiddle"};
+  *numbered = false;
+  int says = 0;
+  for (size_t i = 0; i < w.size(); ++i) {
+    if (kOne.count(w[i]) && says == 0) { says = 1; *word = w[i]; }
+    if (kMany.count(w[i])) { says = -1; *word = w[i]; }
+    if (w[i] == "1st" || w[i] == "2nd" || w[i] == "first" || w[i] == "second") *numbered = true;
+    if (kInst.count(w[i]) && i + 1 < w.size() && (w[i + 1] == "i" || w[i + 1] == "ii" || w[i + 1] == "1" || w[i + 1] == "2"))
+      *numbered = true;
+    // ("vln1", "vn2", "violin1")
+    for (const char* stem : {"violin", "vln", "vn", "vl"})
+      if (w[i].size() == std::strlen(stem) + 1 && w[i].compare(0, std::strlen(stem), stem) == 0 && (w[i].back() == '1' || w[i].back() == '2'))
+        *numbered = true;
+  }
+  return says;
+}
+
+const char* plural(const char* inst) {
+  const std::string n = inst;
+  return n == "viola" ? "violas" : n == "cello" ? "cellos" : n == "contrabass" ? "double basses" : n == "fiddle" ? "fiddles" : "violins";
+}
+
+}  // namespace
+
+BowedChoice bowedVoices(const std::vector<BowedNote>& in, const BowedSetup& s) {
+  BowedChoice c;
+  const StopHand hand = stopHand(s.inst);
+  std::vector<BowedNote> notes = in;
+  for (BowedNote& n : notes)
+    if (n.off > 1e8 || n.off <= n.on) n.off = n.on + 0.3;
+  std::sort(notes.begin(), notes.end(), [](const BowedNote& a, const BowedNote& b) { return a.on != b.on ? a.on < b.on : a.key < b.key; });
+  const size_t N = notes.size();
+  // The onsets (notes within 30 ms one), and what sounds with each: the notes struck, and those held
+  // from before as voices of their own (on for longer than a slur's overlap: 0.12 s and half the
+  // shorter note: bassVoices' measure).
+  size_t groups = 0, two = 0, three = 0, stopped = 0, lined = 0, linedStopped = 0, unison = 0;
+  std::vector<int> together;
+  std::vector<double> chordLen;
+  double phrased = 0;
+  size_t steps = 0;
+  for (size_t i = 0; i < N;) {
+    size_t j = i;
+    double end = notes[i].on;
+    std::vector<int> keys;
+    while (j < N && notes[j].on - notes[i].on < 0.03) {
+      if (std::find(keys.begin(), keys.end(), notes[j].key) != keys.end()) ++unison;
+      else keys.push_back(notes[j].key);
+      end = std::max(end, notes[j].off);
+      ++j;
+    }
+    const double t = notes[i].on, dur = end - t;
+    const size_t struck = keys.size();
+    std::vector<int> held;
+    for (size_t k = 0; k < i; ++k) {
+      const BowedNote& h = notes[k];
+      if (h.on >= t - 0.03 || h.off <= t + 0.03) continue;
+      if (std::min(h.off, end) - t <= std::max(0.12, 0.5 * std::min(h.off - h.on, dur))) continue;
+      if (std::find(keys.begin(), keys.end(), h.key) != keys.end()) { ++unison; continue; }
+      if (std::find(held.begin(), held.end(), h.key) == held.end()) held.push_back(h.key);
+    }
+    const int m = int(struck + held.size());
+    ++groups;
+    if (j < N && notes[j].on - t < 2) { phrased += notes[j].on - t; ++steps; }
+    c.most = std::max(c.most, m);
+    if (m >= 2) {
+      ++two;
+      together.push_back(m);
+      three += m >= 3;
+      std::vector<int> all = keys;
+      all.insert(all.end(), held.begin(), held.end());
+      int st[4];
+      // (one hand stops it: two notes, or a chord struck together on neighbouring strings (it is
+      // broken as players break it); three voices held over one another: no bow holds them)
+      const bool ok = int(all.size()) <= 4 && (held.empty() || m == 2) && fingerChord(hand, all.data(), int(all.size()), st);
+      stopped += ok;
+      if (!held.empty()) { ++lined; linedStopped += ok; }
+      if (struck >= 3) chordLen.push_back(dur);
+    }
+    i = j;
+  }
+  c.chords = two > 0 || unison > 0;
+  c.together = groups ? double(two) / groups : 0;
+  c.three = groups ? double(three) / groups : 0;
+  c.stoppable = two ? double(stopped) / two : 1;
+  c.lines = groups ? double(lined) / groups : 0;
+  c.unisons = N ? double(unison) / N : 0;
+  c.held = median(chordLen);
+  std::sort(together.begin(), together.end());
+  const int n95 = together.empty() ? 1 : together[size_t(0.95 * (together.size() - 1))];
+  const double rate = phrased > 0 ? steps / phrased : 0;
+  // What else says how it is meant: the name, the style, the company.
+  std::string word;
+  bool numbered = false;
+  const int named = nameSays(s.name, &word, &numbered);
+  const bool fiddle = std::strcmp(s.inst, "fiddle") == 0;
+  const bool quartet = s.bowedParts >= 2 && s.bowedParts <= 5 && s.otherParts == 0;
+  const bool soloish = named > 0 || fiddle || s.folk || s.jazz || quartet || (s.ensemblePart && named >= 0);
+  const bool sectionish = named < 0 || (s.orchestral && !soloish && (numbered || s.bowedParts >= 3));
+  const int few = std::clamp(n95, 2, 4);
+  std::string why;
+  auto pick = [&](BowedChoice::Kind k, int players, const std::string& w) { c.kind = k; c.players = players; why = w; };
+  if (!c.chords) pick(BowedChoice::kOne, 1, "one line");
+  else if (c.most >= 5) pick(BowedChoice::kSection, 0, strf("%d notes at once: no hand, no desk of players", c.most));
+  else if (c.three >= 0.15 && c.held >= 0.8)
+    pick(soloish ? BowedChoice::kFew : BowedChoice::kSection, soloish ? few : 0,
+         strf("chords of three or four held (%.0f %% of the onsets, %.1f s): a pad", 100 * c.three, c.held));
+  else if (c.unisons >= 0.02) pick(BowedChoice::kFew, few, strf("unisons (%.0f %% of the notes): two players on one note", 100 * c.unisons));
+  else if (c.lines >= 0.05 && lined && double(linedStopped) / lined < 0.8)
+    pick(BowedChoice::kFew, few, strf("lines moving on their own (%.0f %% of the onsets), one hand cannot hold them", 100 * c.lines));
+  else if (c.lines >= (named > 0 || fiddle ? 0.3 : 0.15))
+    // (a soloist's second voice is now and then, a drone, a held note under a turn; lines that go
+    // their own ways through a sixth of the part or more are a divided part: divisi, desks)
+    pick(BowedChoice::kFew, few, strf("two lines moving on their own through %.0f %% of the onsets: divisi", 100 * c.lines));
+  else if (c.stoppable < 0.75)
+    pick(sectionish && c.three >= 0.1 ? BowedChoice::kSection : BowedChoice::kFew, sectionish && c.three >= 0.1 ? 0 : few,
+         strf("chords no hand stops (%.0f %% stopped)", 100 * c.stoppable));
+  else if (sectionish && !soloish && c.together >= 0.05)
+    pick(s.orchestral && c.three >= 0.1 ? BowedChoice::kSection : BowedChoice::kFew, s.orchestral && c.three >= 0.1 ? 0 : few,
+         named < 0 ? strf("a section's part by its name (\"%s\")", word.c_str()) : std::string("an orchestra's part, chords in it"));
+  else pick(BowedChoice::kOne, 1, "its chords as double stops, broken as players break them");
+  // (forced: PJ_SOLO_STRINGS)
+  const char* force = std::getenv("PJ_SOLO_STRINGS");
+  const std::string f = force ? force : "auto";
+  bool forced = true;
+  if (f == "one") c.kind = BowedChoice::kOne, c.players = 1, why = "PJ_SOLO_STRINGS=one";
+  else if (f == "few") c.kind = BowedChoice::kFew, c.players = few, why = "PJ_SOLO_STRINGS=few";
+  else if (f == "section") c.kind = BowedChoice::kSection, c.players = 0, why = "PJ_SOLO_STRINGS=section";
+  else if (gMode < 0) c.kind = BowedChoice::kOne, c.players = 1, c.chords = false, why = "the director off: one, every key as before";
+  else forced = false;
+  (void)forced;
+  const std::string head = c.kind == BowedChoice::kOne ? std::string("one ") + s.inst
+                         : c.kind == BowedChoice::kFew ? strf("%d %s, dividing the part", c.players, plural(s.inst))
+                                                       : strf("a section of %s", plural(s.inst));
+  std::string facts = c.chords ? strf("together %.1f %% of the onsets, three or more %.1f %%, at most %d; one hand stops %.0f %%; lines %.1f %%; unisons %.1f %%",
+                                      100 * c.together, 100 * c.three, c.most, 100 * c.stoppable, 100 * c.lines, 100 * c.unisons)
+                               : std::string("no notes together");
+  facts += strf("; %.1f notes a second", rate);
+  if (!s.name.empty()) facts += strf("; named \"%s\"", s.name.c_str());
+  std::string style = s.folk ? "a string band" : s.jazz ? "jazz" : s.pop ? "pop" : s.orchestral ? "an orchestra's" : quartet ? "a string ensemble's" : "";
+  if (s.ensemblePart) style += std::string(style.empty() ? "" : ", ") + "a string section playing too";
+  if (!style.empty()) facts += "; " + style;
+  c.why = head + ": " + why + " (" + facts + ")";
+  return c;
+}
+
+BowedPlan planBowedChords(const std::vector<BowedNote>& in, const char* inst, uint64_t seed) {
+  BowedPlan p;
+  const StopHand hand = stopHand(inst);
+  const int N = int(in.size());
+  p.edit.resize(N);
+  for (int i = 0; i < N; ++i) p.edit[i] = {in[i].key, in[i].on, in[i].off > 1e8 || in[i].off <= in[i].on ? in[i].on + 0.3 : in[i].off};
+  std::vector<int> ord(N);
+  for (int i = 0; i < N; ++i) ord[i] = i;
+  std::sort(ord.begin(), ord.end(), [&](int a, int b) { return in[a].on != in[b].on ? in[a].on < in[b].on : in[a].key < in[b].key; });
+  Rng rng(seed);
+  static const double kLowFf = knob("PJ_CHORD_LOW_FF", 0.07), kLowMf = knob("PJ_CHORD_LOW", 0.09), kLowP = knob("PJ_CHORD_LOW_P", 0.12),
+                      kRoll = knob("PJ_CHORD_ROLL", 0.05), kOver = 0.012;
+  auto fits = [&](const std::vector<int>& k, int* st) {
+    return int(k.size()) <= 4 && fingerChord(hand, k.data(), int(k.size()), st);
+  };
+  for (int gi = 0; gi < N;) {
+    int gj = gi;
+    const double t0 = in[ord[gi]].on;
+    while (gj < N && in[ord[gj]].on - t0 < 0.03) ++gj;
+    // The notes struck (one key once: a second one on it is no instrument's), and the voices held.
+    std::vector<int> g;
+    for (int q = gi; q < gj; ++q) {
+      const int i = ord[q];
+      bool dup = false;
+      for (int x : g) dup |= p.edit[x].key == p.edit[i].key;
+      if (dup || p.edit[i].key < 0) {
+        if (dup) { p.edit[i].key = -1; ++p.dropped; }
+        continue;
+      }
+      g.push_back(i);
+    }
+    double end = t0;
+    for (int i : g) end = std::max(end, p.edit[i].off);
+    const double dur = end - t0;
+    std::vector<int> held, overlap;
+    for (int q = 0; q < gi; ++q) {
+      const int k = ord[q];
+      if (p.edit[k].key < 0 || p.edit[k].on >= t0 - 0.03 || p.edit[k].off <= t0) continue;
+      const double len = p.edit[k].off - p.edit[k].on;
+      if (std::min(p.edit[k].off, end) - t0 > std::max(0.12, 0.5 * std::min(len, dur))) held.push_back(k);
+      else overlap.push_back(k);
+    }
+    gi = gj;
+    if (g.size() == 1) {
+      // Another voice against a held note: under the bow with it, if one hand stops both.
+      if (held.size() == 1 && p.edit[g[0]].key <= hand.top && p.edit[held[0]].key <= hand.top) {
+        int k[2] = {p.edit[held[0]].key, p.edit[g[0]].key}, st[2];
+        if (fingerChord(hand, k, 2, st)) { p.edit[g[0]].join = true; ++p.joined; }
+      }
+      continue;
+    }
+    if (g.empty()) continue;
+    // A chord: a fresh stroke. What sounds on from before is let go (a voice held: counted).
+    for (int k : overlap) p.edit[k].off = std::min(p.edit[k].off, t0 - 0.001);
+    for (int k : held) { p.edit[k].off = std::min(p.edit[k].off, t0 - 0.001); ++p.letGo; }
+    std::sort(g.begin(), g.end(), [&](int a, int b) { return p.edit[a].key < p.edit[b].key; });
+    // More than four: the inner notes whose name another note has go first, then the inner ones.
+    auto dropInner = [&]() {
+      int best = -1;
+      for (size_t a = 1; a + 1 < g.size(); ++a) {
+        bool doubled = false;
+        for (size_t b = 0; b < g.size(); ++b) doubled |= b != a && p.edit[g[b]].key % 12 == p.edit[g[a]].key % 12;
+        if (doubled) { best = int(a); break; }
+      }
+      if (best < 0) best = int(g.size()) / 2;
+      p.edit[g[best]].key = -1;
+      ++p.dropped;
+      g.erase(g.begin() + best);
+    };
+    while (g.size() > 4) dropInner();
+    auto keysOf = [&]() {
+      std::vector<int> k;
+      for (int i : g) k.push_back(p.edit[i].key);
+      return k;
+    };
+    int st[4];
+    bool ok = fits(keysOf(), st);
+    // Not stopped together: a note moved by an octave (the top one, the tune, last), else one left out.
+    while (!ok && g.size() >= 2) {
+      for (size_t a = 0; a < g.size() && !ok; ++a) {
+        const size_t i = a;  // (the lowest first, the top last)
+        for (int d : {12, -12}) {
+          const int to = p.edit[g[i]].key + d;
+          if (to < hand.open[0] || to > hand.top) continue;
+          bool clash = false;
+          for (int x : g) clash |= p.edit[x].key == to;
+          if (clash) continue;
+          std::vector<int> k = keysOf();
+          k[i] = to;
+          if (fits(k, st)) {
+            p.edit[g[i]].key = to;
+            ++p.moved;
+            ok = true;
+            break;
+          }
+        }
+      }
+      if (ok) break;
+      if (g.size() > 2) dropInner();
+      else {
+        p.edit[g[0]].key = -1;
+        ++p.dropped;
+        g.erase(g.begin());
+      }
+      if (g.size() >= 2) ok = fits(keysOf(), st);
+    }
+    if (g.size() < 2) continue;
+    std::sort(g.begin(), g.end(), [&](int a, int b) { return p.edit[a].key < p.edit[b].key; });
+    {
+      std::vector<int> k = keysOf();
+      fingerChord(hand, k.data(), int(k.size()), st);
+    }
+    for (size_t a = 0; a < g.size(); ++a) p.edit[g[a]].string = st[a];
+    if (g.size() == 2) { ++p.stops; continue; }
+    // Three or four: broken.
+    double vel = 0;
+    for (int i : g) vel += in[i].vel;
+    vel /= double(g.size());
+    const double low = std::min(0.4 * dur, (vel >= 96 ? kLowFf : vel < 64 ? kLowP : kLowMf) * (1 + 0.15 * rng.sym()));
+    if (g.size() == 3 && vel >= 96 && dur <= 0.5) {
+      // Loud and short: the three at once, pressed through, the lowest let go.
+      p.edit[g[0]].off = std::min(p.edit[g[0]].off, t0 + low);
+      ++p.crushed;
+    } else if (g.size() == 4 && vel < 64 && dur >= 0.6) {
+      // Soft and long: rolled from the bottom, each note joining the last, the top two held.
+      const double r = kRoll * (1 + 0.15 * rng.sym());
+      for (size_t a = 1; a < 4; ++a) {
+        p.edit[g[a]].on = t0 + a * r;
+        p.edit[g[a]].join = true;
+      }
+      p.edit[g[0]].off = std::min(p.edit[g[0]].off, t0 + 2 * r + kOver);
+      p.edit[g[1]].off = std::min(p.edit[g[1]].off, t0 + 3 * r + kOver);
+      ++p.rolled;
+    } else {
+      // The lower two, a moment, then the upper two (of three: the middle one held through).
+      const size_t up = 2, keep = g.size() == 4 ? 2 : 1;
+      for (size_t a = up; a < g.size(); ++a) {
+        p.edit[g[a]].on = t0 + low;
+        p.edit[g[a]].join = true;
+      }
+      for (size_t a = 0; a < keep; ++a) p.edit[g[a]].off = std::min(p.edit[g[a]].off, t0 + low + kOver);
+      ++p.broken;
+    }
+    for (int i : g) p.edit[i].off = std::max(p.edit[i].off, p.edit[i].on + 0.03);
+  }
+  p.summary = strf("%d double stops, %d chords broken two and two, %d pressed through, %d rolled; %d notes with a held one",
+                   p.stops, p.broken, p.crushed, p.rolled, p.joined);
+  if (p.letGo) p.summary += strf("; %d held notes let go for a chord", p.letGo);
+  if (p.moved || p.dropped) p.summary += strf("; not stopped as written: %d moved an octave, %d left out", p.moved, p.dropped);
+  return p;
 }
 
 }  // namespace pajupilli

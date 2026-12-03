@@ -241,6 +241,12 @@ bool velocityAsGain(const Instrument& inst);
 // the note it gets. Live: 0, nothing early.
 double noteLead(const Instrument& inst);
 bool& noteLeadsApplied();
+// (-play) A bowed key let go quickly is a short stroke, a staccato or a spiccato, as a file means it
+// (General MIDI has its own pizzicato, program 46): the violin's, the viola's, the cello's and the
+// string sections' players pluck a short key only when played live, where nothing else can ask
+// for a pizzicato, and wait for it (PJ_PIZZ_MS). PJ_PIZZ_FILE=1: a file's short keys plucked too,
+// as before 2026-12-03.
+bool fileBowsShortKeys();
 // (-play) How long before its note an instrument's player plays key at velocity, its sound early too
 // (s), so that it is heard on the beat: the basses (each its own equation: a double bassist 33 .. 19 ms,
 // an electric one 8 .. 0) and the pianos (not the electric grand: E1 26 ms at the softest, a half at 64, a

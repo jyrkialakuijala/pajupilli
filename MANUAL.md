@@ -183,14 +183,14 @@ the velocity gain (`PJ_DYNP` sets the law for all of them).
 | `shakuhachi` | 1.8 (in D), end-blown: the lips cover the rim (meri / kari); otsu, kan and dai-kan by overblowing | D4–A6 | 48 kHz |
 | `panflute` | chromatic nai with bass pipes (bass nai, toyo), one stopped pipe per note; the jet aims itself (a stopped pipe takes no steady flow); a hand, diaphragm and throat vibrato; airy phrase ends | C3–C7 | 96 kHz |
 | `clarinet` | in Bb (sounds a tone lower), register key | E3–C6 | 48 kHz |
-| `soprano-sax` | in Bb (a tone lower) | Bb3–F#6 | 48 kHz |
-| `alto-sax` | in Eb (a sixth lower) | Bb3–F#6 | 48 kHz |
-| `tenor-sax` | in Bb (a ninth lower) | Bb3–F#6 | 36 kHz |
-| `baritone-sax` | in Eb (an octave and a sixth lower) | Bb3–F#6 | 24 kHz |
-| `oboe` | octave keys | Bb3–F6 | 48 kHz |
-| `bassoon` | flick-key vents for the 2nd register | Bb1–F4 | 24 kHz |
+| `soprano-sax` | in Bb (a tone lower) | Bb3–D6 (the instrument's keys to F#6: not built) | 48 kHz |
+| `alto-sax` | in Eb (a sixth lower) | Bb3–D#6 (to F#6: not built) | 48 kHz |
+| `tenor-sax` | in Bb (a ninth lower) | Bb3–D#6 (to F#6: not built) | 36 kHz |
+| `baritone-sax` | in Eb (an octave and a sixth lower) | Bb3–D#6 (to F#6: not built) | 24 kHz |
+| `oboe` | octave keys | Bb3–C#6 (the instrument to F6: not built) | 48 kHz |
+| `bassoon` | flick-key vents for the 2nd register | Bb1–D#4 (the instrument to E5: not built) | 24 kHz |
 | `duduk` | in A: a large soft double reed on a cylindrical bore | A3–C#5 | 48 kHz |
-| `shawm` | treble in D: a wide cone, a reed behind a pirouette | D4–D5 | 48 kHz |
+| `shawm` | treble in D: a wide cone flaring smoothly into its bell, a reed behind a pirouette | D4–D5 | 48 kHz |
 | `shehnai` | in C: a narrow cone, a small reed between the lips, shaded holes for the komal notes | C4–G5 | 48 kHz |
 
 **The recorders in `-play`** (`src/recorders.*`). A General MIDI recorder part (program 75) is played
@@ -272,7 +272,8 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
 - **The reed player** (`src/reedplayer.*`): breath by the note and the dynamics, the lips tune
   (calibrated per note, soft / mezzo-forte / loud), "tu", "du", breath attacks, slurs; vibrato
   from the breath (oboe, bassoon, shawm), the jaw (saxophones) or both (duduk), none on the
-  clarinet; the player listens and tunes each held note with the lips. At the oboe's top
+  clarinet but in a jazz piece (the director's reading: the jaw's, as the saxophones') or from the
+  mod wheel; the player listens and tunes each held note with the lips. At the oboe's top
   (C6, C#6) the player rolls the lips out, taking less reed, as oboists do for the sharp
   third register: less lip on the blades, half the damping at C#6. Bitten harder instead,
   C#6 held its register only at the top of the bite, 19 c sharp; rolled out, it plays in tune.
@@ -319,6 +320,10 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
   reed would not hold were chosen so, by playing them (`tools/instruments.py` `fixed`), and the
   fit can weigh a fingering's second and third resonances too (`harmonic_fit`: the shawm, whose
   reed's compliance at a narrow top had pulled them 170–500 c flat of the octave and twelfth).
+  A bore may be one smooth curve sampled finely instead of a few straight segments: the shawm's
+  is a cone plus an exponential flare (22 mm length scale) in 100 points, 5 mm apart; a note
+  whose played pitch stands apart from its passive resonance can aim off by itself (`offsets`:
+  the shawm's D4, 17 c flat, as its second resonance sits sharper of the octave on this bell).
 
 ### Brass
 
@@ -553,7 +558,9 @@ is in a maqam, and tunes the whole band to it (a hijaz on A: Bb +20 c, C# -20 c)
 
 `-inst cello` (GM 43) is the same construction at a cello's size (`research/cello.md`, its
 last section): C2 to A5, harmonics to C7, pure-fifth open strings, its own vibrato, the endpin on
-a stage floor; a key let go within 100 ms is a pizzicato. `-inst orchestra-hit` (GM 56) scores
+a stage floor; played live, a key let go within 100 ms is a pizzicato (`PJ_PIZZ_MS`; the violin, the viola and the
+string sections too); from a file a short key is a short stroke, a staccato, GM 46 being the pizzicato
+(`PJ_PIZZ_FILE=1`: plucked as before 2026-12-03). `-inst orchestra-hit` (GM 56) scores
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key. With
 `-play`, the director (`Director.md`, `-director on|off|auto`) gives a quantized file one
 reading for all parts.
@@ -621,7 +628,7 @@ the pickup), a large share on the viola, still go out alike all round.
 `-inst strings` and `-inst slow-strings` (GM 49 and 50, String Ensemble 1 and 2;
 `src/stringsect.cc`) are a string orchestra of 24 of these instruments: 12 violins, 6 violas,
 3 cellos, 3 double basses, seated across the stage, violins left, basses right. A key is its
-sounding note (E1 to G7). Each section plays the held keys in its register and divides between
+sounding note (E1 to G7; beyond, octaves in, `PJ_STRINGS_FOLD` 0: the edge note). Each section plays the held keys in its register and divides between
 them as a section does; when the keys change, as few players move as will do, and a player
 moving slurs in its bow. Nothing is chorused: the section's sound is 24 players, no two alike
 (fixed for each seat: its stops a few cents off, its own vibrato rate, depth and delay, its own bow
@@ -756,8 +763,11 @@ right:
 
 - **Strings:** 243 strings on 88 keys (one, two or three per key). Each string is held as its
   bending shapes up to 10 kHz in the bass and 20 kHz in the treble, in two directions of swing,
-  with the stiff wire's sharp partials; the piano is tuned as a tuner does, octave by octave
-  on those partials (stretched: about 6 cents flat at the bottom, 23 sharp at the top).
+  with the stiff wire's sharp partials. It is tuned by a concert grand's published stretch table
+  (`-tuning "grand-piano;grand-piano-stretch"`, the default: against A4 -22.8 cents at A0, +40.1 at
+  C8; made continuous 2026-12-03, `grand-piano-stretch-1123` as copied before, its semitones
+  G#3-A3 and B4-C5 97.5 and 97.3 cents); `octaves-by-register` and `partials` tune as a tuner does,
+  octave by octave on its own partials.
 - **Hammers:** a felt-covered mass thrown at the strings; the felt hardens as it is pressed,
   so a harder key is brighter as well as louder. The felt is soft at its surface (as fitted
   to recordings for gentle blows) and hardens steeply underneath, so a loud note blazes
@@ -771,7 +781,7 @@ right:
   the board; a lifted damper takes its key's load away. A string's sideways swing is tuned
   a little apart from its up-and-down swing and holds the bridge less: a note falls quickly,
   then slowly, the two drifting against each other.
-- **Dampers and pedal:** releasing a key lets its damper down (the top 18 keys have none).
+- **Dampers and pedal:** releasing a key lets its damper down (the top 17 keys, G#6 to C8, have none).
   The sustain pedal lifts all dampers: every string rings along with what is played. A key
   struck again before its sound is gone meets its own waves: repeated notes differ.
   The dampers land as forces: each head (12-20 g) gives its strings its momentum in an 8 ms
@@ -783,7 +793,7 @@ right:
 - **The strings stretch:** a loud blow lengthens a bass string by the square of its swing; its
   lengthwise modes (~16 x the fundamental) ring with the sums of its partials and push the
   bridge along the string (Bank's phantom partials): at ff in the bass 0.6-2.8 dB more 2-5 kHz
-  at the attack, dying with the partials; nothing at mf (`PJ_PIANO_LONG`, 0.7; 0: off).
+  at the attack, dying with the partials; nothing at mf (`PJ_PIANO_LONG`, 0.15, the test's figures at 0.7; 0: off).
 - **Fitted to recordings:** string stiffness, tuning stretch, string loss, unison spread,
   felt hardness and the bridge's stiffness are fitted to notes found in two solo piano
   recordings (`tools/pianofit.py`, research/piano.md section 11): numbers only, no samples.
@@ -1075,6 +1085,10 @@ The GM ethnic (105–112) and percussive (113–120) families, each researched f
 `shamisen`, `koto`, `kalimba`, `fiddle`, `tinkle-bell`, `agogo`, `steel-drums`, `woodblock`, `taiko`,
 `reverse-cymbal` (the bagpipe and shehnai are woodwinds; the melodic tom and synth drum are circuits).
 One voice is one instrument, its player giving the keys to strings, tines, note areas or bells.
+A harder stroke is brighter where the hand or stick allows: the kalimba's nail slides off its tine
+quicker ((127/v)^0.5 x 0.15 ms, `PJ_KALIMBA_SLIPVEL` 0: one release), the agogo's wooden tip touches
+~0.15 ms, shorter the harder (`PJ_AGOGO_K`, 3e8; 3e9 the old ~0.05 ms, the same colour at every
+velocity).
 
 The bagpipe (a woodwind, GM 110) has its drones too: a key below the chanter (G4-A5) down to A1 is a
 drone, a cylindrical pipe sounded by a single beating cane reed from the same bag, its tuning slide
@@ -1181,6 +1195,9 @@ key is held; a pair (A2, A3) sits ~6 dB under the chanter (`PJ_DRONE_GAIN`).
 
 `-inst nylon-guitar` (GM 25; `research/guitars.md`, `src/guitar.cc`): the first of the guitars, the
 classical guitar with nylon strings. E2–B5; notes outside are moved in by octaves.
+The pitch wheel pushes the highest fretted note picked, up only (a finger cannot pull a string
+flat; the wheel's down half is not followed), as on the steel-string; open strings stay
+(`PJ_NYLON_BEND` 0: the wheel not answered, as before 2026-12-03).
 
 - **Strings:** six, each swinging in two directions (towards the top plate and along it), fretted
   by shortening. All six end on one bridge: the strings not played ring along with what is.
@@ -1272,9 +1289,33 @@ classical guitar with nylon strings. E2–B5; notes outside are moved in by octa
   rest stroke nearer the bridge, a softer one is taken nearer the fingerboard on more flesh, even
   ones alternate fingers and wander along the string (further when slow, hardly in a fast run),
   equally loud unless the velocities say otherwise.
-- A first form from the literature's numbers: not yet fitted to recordings, no fret buzz, slides
-  or harmonics. The ring was lengthened by ear (`PJ_GUITAR_RING`; `PJ_GUITAR_RING23` for the first
+- A first form from the literature's numbers: not yet fitted to recordings, no fret buzz (the
+  left hand's slides and joins, and the harmonics over the top fret, are the guitars' shared
+  player's, below). The ring was lengthened by ear (`PJ_GUITAR_RING`; `PJ_GUITAR_RING23` for the first
   and second overtones, `PJ_GUITAR_RING45` for the third and fourth, lengthened less). 0.9 % of a core.
+
+#### The tuning and the capo (every guitar)
+
+With `-play` the director chooses each guitar part's tuning and capo once for the piece (`src/gtrtune.h`,
+`research/guitar_tuning_capo.md`): standard; half a step down; drop D; drop C# (drop D half a step down); DADGAD; open G,
+D or E; and a capo at fret 0-7 on any of them. Never retuned in the middle of a piece. It prints one line a part, e.g.
+`guitar 1: steel-guitar tuned: capo 1, the D shapes; 22 % of the notes on open strings, was 3 % [both: capo 1 | spectral:
+DADGAD, capo 1 | heuristic: standard]`.
+- **How it chooses:** the priors (the effort of each change; the instrument: the jazz archtop and the driven guitars hardly
+  ever, nylon no open tunings; the style: jazz standard, rock drop D and half down, folk, pop and bluegrass a capo, blues and
+  slide the open tunings; the key and its mode: a capo onto the C, D, E, G, A shapes, DADGAD and drop D on D; the mood: dark and
+  slow lower, bright and quick a capo up; the complexity: chromatic or key-changing pieces standard), and the evidence: the
+  whole piece's sounding pitch classes against the open strings and their low partials (clashes counted against), and the part
+  on the strings (notes folded under the lowest string, the share on open strings, the slurs within a position, the reach and
+  the shifts). A change must win clearly.
+- **The strings as tuned:** each at its new tension (x the square of its pitch ratio), its inharmonicity the other way, its
+  losses kept where they were in frequency; a slacker string swings wider under the same hand. A capo shortens every string
+  (the fret numbers count from it) and its padded bar ends the open strings, a little lossier than the nut.
+- A drop-D part's low D sounds in its octave (it was folded up). A part best in standard without a capo renders exactly as before.
+- Knobs: `PJ_GTR_TUNING` (auto; standard, halfdown, dropd, dropcs, dadgad, openg, opend, opene: forced, also with `-inst`),
+  `PJ_GTR_CAPO` (auto; 0-7), `PJ_GTR_RULE` (both; spectral, heuristic: one rule alone), `PJ_GTR_MARGIN` (0.4: how clearly a
+  change must win), `PJ_GTR_CAPOLOSS` (1.1: the capo's bar x a fret's loss), `PJ_GTR_DEBUG` 1 (the best ten candidates, each
+  term), `PJ_GTR_CHOOSEONLY` 1 (print the choice and stop: `tools/gtrtune_survey.py`). Guitar harmonics (GM 32) stay standard.
 
 ### Electric guitars (clean, muted, overdriven, distortion)
 
@@ -1948,9 +1989,9 @@ frets pulled, played by a fretless player who tunes by ear to the band.
 
       ./pajupilli -inst harp -seq "on 36 80 on 48 80 on 55 80 on 64 80 on 72 80 wait 2 on 72 15 wait 1.5"
 
-### Church organ (first ranks)
+### Church organ
 
-The church organ's first three ranks (`src/organ.cc`, `src/organpipe.h`, `src/organbox.h`,
+The church organ (every stop of its disposition built; the first three ranks below, the rest after; `src/organ.cc`, `src/organpipe.h`, `src/organbox.h`,
 `research/church_organ.md`), C2-C7, each key its own pipe: an air jet crossing the mouth (its travel a
 quarter period, deflected by the flow there and by the field around the mouth, a tanh of the
 deflection entering the pipe, its turbulence) driving the column's modes, whose flow deflects the jet
@@ -2064,9 +2105,8 @@ the bass. **To the two microphones in the nave:** below ~300 Hz they hear every 
 bass's wavelengths against the gallery's width, the church's field everywhere: 8' C within ~1 dB
 left to right), above it a few dB more on the enclosure's side (the swell boxes ~6 dB, the
 Hauptwerk and the Positiv ~3: `PJ_ORGAN_WIDTH`); spaced microphones' time difference optionally
-(`PJ_ORGAN_ITD`, s: off by default, as it combs the mono sum). No velocity (a pallet opens the same however the key is struck), no sustain pedal. Steady
-wind for now; the blower and the wind's sag, the other ranks, the church's acoustics follow the
-research's plan. ~15 % of a core for the three ranks together in random playing.
+(`PJ_ORGAN_ITD`, s: off by default, as it combs the mono sum). No velocity (a pallet opens the same however the key is struck), no sustain pedal. The
+wind (its blower and sag) and the church's room are below. ~15 % of a core for the three ranks together in random playing.
 
 **The wind** (`src/organwind.h`, research/church_organ.md §4a): a small network solved every sample.
 A centrifugal blower (Q = Qmax √(1 − P/p0), shut off at 1.25 × the working pressure; Qmax 570 L/s,
@@ -2126,7 +2166,8 @@ lowest key held below G3.
 
 **In `-play`** an organ part (General MIDI's church organ: `organ-plan`, every stop built) is played by
 its plan: every channel on the organ joins one part, its lines each channel's tracks; the plan is
-printed with each change's registration on every division. The planner first recognises the kind of
+printed with each change's registration on every division. A manual's key beyond C2–C7 is played
+octaves in (`PJ_ORGAN_FOLD` 0: silent); the pedal's keys are played as written. The planner first recognises the kind of
 piece: a trio (the right hand on the Hauptwerk, the left on the Positiv, the left moving to the swell
 at each section), a cantus firmus (the melody on the swell's cornet, the accompaniment on the
 Positiv's flutes), a meditative piece (slow, long notes: the swell's Gamba and Voix céleste), a chordal
@@ -2301,7 +2342,9 @@ reeds run at 96 kHz (their puffs are sharp), then a half-band filter takes them 
   the end-plate: one pole at 500 Hz (`PJ_BN_BLOCK`), a darker voice than the accordion's.
 - **Push and pull:** each set has two reeds per plate, one per bellows direction, each tuned a little apart
   (within ~1 c). Every key draws on one bellows. Its pressure follows the arm, ~220 Pa at velocity 0
-  to ~2.2 kPa at 127 (channel pressure adds to it); a harder key pushes it up faster (8-45 ms) and opens
+  to ~2.2 kPa at 127 (channel pressure adds to it). Once a file sends the breath controller (CC 2), CC 2
+  alone is the arm, in place of the keys' velocity: 127 as a key's 127, 0 the bellows at rest and the reeds
+  silent, and the volume lines leave that channel as the file rides it. A harder key pushes it up faster (8-45 ms) and opens
   the pallet faster (2-6 ms). A chord takes more air and sags it a little (`PJ_ACC_SAG`). The bellows
   turn every 2.5-5 s of playing, between notes if they can, under held notes if they must. The
   pressure passes through zero and the pull reeds take over after a ~30 ms gap. The pull side
@@ -2373,7 +2416,10 @@ Mustel / Schiedmayer kind, C2-C7, A = 440. The reeds are blown by the wind, not 
 - **The wind:** the feet tread two feeders in turn, each stroke's changeover a few % dip.
   - With Expression (the default) the reservoir is shut off, so the feet's pressure is the reeds'
     pressure and the dynamics. It runs from ~300 Pa at velocity 0 to ~2.2 kPa at 127, and channel
-    pressure or CC2 adds to it. A harder chord gets a quicker push (15-60 ms).
+    pressure or CC2 adds to it. A harder chord gets a quicker push (15-60 ms). A file's expression
+    (CC 11) is the feet too, not a fader: 127 treads as the keys ask, less eases them, down to the
+    softest pressure the reeds speak at by 0, so a swell is softer and darker together (a held chord
+    at 30: 13 dB down, its spectrum's centre 708 -> 424 Hz; `PJ_HARMONIUM_CC11` 0: the fader).
   - A heavy chord takes more air than the feeders give, and the pressure sags a little.
   - `PJ_HARM_EXPR=0` gives the reservoir's steady ~800 Pa: the organ-like, even tone.
 - **The reeds:** brass tongues (`src/freereed.h`, `sampleDown`). Each sits over its cell *downstream*:
@@ -2872,7 +2918,7 @@ the ring or take from it, and no two strokes land in quite the same place.
 | `glockenspiel` | 10 | G5–C8 | thick steel bars, bare, hard mallets: 1 : 2.76 : 5.40 : 8.93, all ringing on |
 | `music-box` | 11 | C4–C8 | a comb's teeth (1 : 6.27 : 17.5), plucked by pins, heard through the box |
 | `vibraphone` | 12 | F3–F6 | (above) |
-| `marimba` | 13 | C2–C7 | rosewood bars tuned 1 : 4 : 10, a tube under each, yarn mallets |
+| `marimba` | 13 | C2–C7 | rosewood bars tuned 1 : 4 : 10, a tube under each, yarn mallets, a hard stroke through the yarn to the core (brighter; C2–C4, fading out by C5; `PJ_MARIMBA_VELHARD` 0: one mallet) |
 | `xylophone` | 14 | F4–C8 | rosewood bars tuned 1 : 3 : 6, hard mallets, short notes |
 | `tubular-bells` | 15 | C2–C8 | church bells below C4, brass tubes C4–G5, carillon bells above: three instruments, changing suddenly (below) |
 | `dulcimer` | 16 | G2–A6 | courses of steel strings, light leather-faced hammers, no dampers, in its own box (`src/dulcimer.cc`) |
@@ -3401,24 +3447,25 @@ and leak through the closed amplifier with the mains hum, 83 to 101 dB down, hea
 on (`PJ_SYNTH_PREKEY=1`: from the start, as before).
 
 The same core, with a sound circuit of its own between the core and the filter, makes the other
-synths:
+synths. The plain circuits (the leads but the voice, the fifths and the clocked ones; the strings,
+the brass, the pads but the choir) play C1..C8 (24..108):
 
 | Family | Instruments |
 |---|---|
 | Leads (GM 81–88) | `lead-square`, `lead-saw`, `lead-calliope`, `lead-chiff`, `lead-charang`, `lead-voice`, `lead-fifths`, `lead-bass+lead` |
 | Synth bass | `synth-bass-1`, `synth-bass-2`; `synth-bass-1-clean`, `synth-bass-2-clean` |
-| Synth strings | `synth-strings-1`, `synth-strings-2` |
+| Synth strings | `synth-strings-1`, `synth-strings-2` (the string machine's three-line ensemble, `PJ_STRINGS_ENSEMBLE` 0..1, 1; 0: the two-tap chorus as before) |
 | Synth voice | `synth-voice` |
 | Synth brass | `synth-brass-1`, `synth-brass-2` |
 | Percussion | `melodic-tom`, `synth-drum` |
-| Pads (GM 89–96) | `pad-new-age`, `pad-warm`, `pad-polysynth`, `pad-choir`, `pad-bowed`, `pad-metallic`, `pad-halo`, `pad-sweep` |
+| Pads (GM 89–96) | `pad-new-age`, `pad-warm`, `pad-polysynth`, `choir-pad` (its fallback `pad-choir`), `pad-bowed`, `pad-metallic`, `pad-halo`, `pad-sweep` |
 | Effects | `fx-crystal` (GM 99) |
 
 Each pad keeps the core, its vibrato and the ladder, and adds a part of its own:
 
 | Pad | Its circuit |
 |---|---|
-| `pad-new-age` | a bell on each attack: the core's sine ring-modulated by a second core 2.76× above, dying in ~1.6 s |
+| `pad-new-age` | a bell on each attack: the core's sine ring-modulated by a second core 2.76× above, dying in ~1.6 s; struck past the amplifier at the key's level (`PJ_BELL_LV` 0.67; `PJ_BELL_POST=0`: before it, swelling in with the attack) |
 | `pad-warm` | two cores 8 c apart into a saturating output transformer: low notes compress and thicken |
 | `pad-polysynth` | a swept pulse and the octave below through an RC high-pass before the ladder, and the chorus |
 | `pad-choir` | not a circuit: three singers per key, each a vocal tract as in puhuja (a transmission line in puhuja's vowel shapes) on a glottis at the note's pitch. They sing aah, eeh, iih, ooh or uuh: K2 moves the vowel from uuh (left) through ooh, aah (middle) and eeh to iih (right), K3 is their breath |
@@ -3432,15 +3479,24 @@ Lead-saw's circuit:
 
 - **The core:** an expo transistor charges a capacitor through an op-amp integrator; a
   comparator with hysteresis resets it through a MOSFET. In real time it is exact between resets,
-  each reset found between samples, with its dead time, and band-limited with a polyBLEP.
+  each reset found between samples, with its dead time, and band-limited over four samples (the
+  integrated cubic B-spline; `PJ_LEAD_BLEP` 2: the old two-sample polyBLEP, 4: always four).
+- **Oversampled:** the core, the sound circuit and the ladder run at 4× (`PJ_LEAD_OS`, 1..16; 1:
+  as before, the ladder's two steps a sample), the overdrive at 1.5× that and the wavefolder at 2×
+  on patches that play above G4 (`PJ_LEAD_OSDRIVE`, `PJ_LEAD_OSFOLD`), brought back by a Kaiser
+  low-pass (flat to 20 kHz, 80 dB down from 28 kHz, `src/decimator.h`). The amplifier's curve runs
+  at 2× (`PJ_LEAD_OTAOS=0`: at the rate). The fusion, the singers and the glass stay at 1×.
 - **Its parasitics:** emitter resistance (the top a little flat) and leakage (the bottom a little
   sharp, more so when warm).
 - **Each voice its own:** parts and temperature, which drifts slowly. It tunes itself at power-on,
   per octave, as polyphonic analog synths do. The ensemble's pajupilli intonation trims each voice's
   control voltage.
 - **Then:** a 4-pole transistor ladder (Huovilainen's nonlinear model), an OTA amplifier and RC
-  envelopes.
-- **The voices share a board.** Each one's output runs past the others' timing nodes, the
+  envelopes. The ladder's late feedback is made up in closed form, so its resonance sings at the
+  cutoff at every height (`PJ_LADDER_COMP=0`: as before, +68 c at 10 kHz). Tests:
+  `PJ_LADDER_FC` (Hz) and `PJ_LADDER_R` hold the cutoff and resonance, `PJ_LADDER_IN` scales the
+  ladder's input.
+- **The voices of a synthesizer (one patch) share a board.** Each one's output runs past the others' timing nodes, the
   sounding voices pull the supply rail and lift the shared ground, and playing warms the board.
   Each voice has its own 1/f noise, ladder offsets (even harmonics), amplifier thump and bleed,
   and mains hum. `PJ_ANALOG` scales all of this (0: ideal, 1: as sized, more: exaggerated).
@@ -3517,6 +3573,37 @@ controller's lowest C (48) the bass drum (36; `-transpose N` moves them, the oct
 rest). Velocity is the stroke. At the start it lists which key plays what, and which are
 silent (a key with no drum built). Every one of the sixteen pads plays: the cymbals
 (`src/cymbal.cc`) and the hi-hat are built. About 12 % of a core, busy.
+The kit is the Brush kit unless `PJ_KIT` names another: `standard` (sticks), `jazz`, `brush`,
+`orchestra` (timpani on 41..53), `power`, `room`, `electronic`, `analog`, or a kit program's
+number as sent (0..127).
+
+The kits in a file (`-play`, `src/drumkit.cc`). The drum channel's program is the kit:
+
+- Brush (40..47): brushes. Jazz (32..39): the jazz drummer (the brushed snare, the jazz kick),
+  as for a piano with an upright bass (`PJ_KIT_JAZZ=0`: by the band alone, as before).
+- Orchestra (48; GS and General MIDI 2, not XG's 48): timpani on 41..53 (F2..F3, at their
+  pitch), the concert bass drum (the 22", damped), the concert snare under sticks, castanets
+  (39), the concert cymbals (57, 59: the crashes, until a pair clashed by hand is built), its own
+  hi-hat and ride on 27..30 and GS's sticks and clicks on 31..34.
+- Power (16): the studio kick, and the snare's 1980s gate whatever the band (the backbeat's own
+  rules still hold).
+- Electronic (24) and Analog (25): the drum machines (`electronic-kit`, `analog-kit`, below) on the
+  keys their sets define, the Standard kit on the rest, as the sets fall back.
+- Room (8), Standard (0) and the rest: the Standard kit, the piece's own kick and tuning.
+- Each drum's level is set per kit by its own strokes, so a file's hardest stroke is the model's
+  hardest (a snare at 127 struck at 120 of 127, the closed hat and the crashes at 127; before, one
+  gain for every kit set by the neediest key: 84, 99, 91). The hi-hat's foot gives up what it
+  cannot reach (2.5 dB at the top); the stick snare's side stick is struck 6 dB harder
+  (`PJ_SSNARE_XSTICK_DB`) and is as loud as before. The brushed snare is as approved.
+  `PJ_DRUMCAL_KIT=0`: one gain a drum, as before; `PJ_DRUMCALDBG=1` prints the gains and maps.
+
+The drum channel: channel 10, and any channel the file makes a drum part (GS's "use for rhythm
+part", XG's part mode, a bank select to XG's 127 or General MIDI 2's 120 rhythm bank in a file
+that says it is XG or General MIDI 2; on a GS device those banks are melodic) or `PJ_DRUM_CH`
+names (`PJ_DRUM_CH=11,16`): its notes and kit join channel 10, its controllers stay its own. A
+channel 10 the file makes melodic changes places with the drum channel (or a free one). The keys
+below 35 are XG's unless the file says GS or General MIDI 2, or plays only 31..34 before the
+music begins (a count-in: GS's sticks and metronome); `PJ_DRUM_GS=1` or `0` decides.
 
 The jazz bass drum (`-inst jazz-kick`, `jazz-kick-20`; `src/kick.cc`, `research/kick.md`): the
 bebop kick, 18" × 14" (or 20"), both heads on, no port, tuned up to a note (70 Hz; the 20": 60
@@ -3742,6 +3829,44 @@ snare, 33 a bass drum and 34 an open rim shot (research/gm2_extras.md §1, §6).
 
     ./pajupilli -inst perc-extras -seq "on 31 70 wait 0.5 on 31 70 wait 0.5 on 33 60 wait 0.5 on 34 60 wait 1"
 
+The drum machines (`src/drummachine.cc`; research/drums.md 4.4), each one instrument playing
+General MIDI's drum keys itself, for the GS sets the acoustic kits cannot stand in for. The keys
+they do not list are the Standard kit's, as on a GS module (`drumMachineKey()` says which).
+
+- `-inst analog-kit`: the TR-808 (GS "TR-808" set, program 25; GM2 "Analog"), its voice circuits
+  after the published analyses (Werner, Abel & Smith 2014: bass drum, cymbal, cowbell; the
+  service notes). A 1-ms trigger pulse whose height is the accent (4-14 V) rings bridged-T
+  networks (two-pole band-passes) through a diode-clipped pulse shaper; envelopes are
+  diode-charged RC discharges; the metal is six Schmitt-trigger squares (205.3, 304.4, 369.6,
+  522.7, 540, 800 Hz, 48 % duty) through band-passes at 3.44 and 7.1 kHz. The bass drum's network
+  is pulled more than an octave up for its first ms (the click), given its retriggering pulse,
+  and on its deep swings the transistor's leakage lowers the resistance: the pitch starts sharp
+  and sighs down to 56 Hz (about +12 % at velocity 40, +20 % at 127). Each key is one circuit
+  that a new trigger rings again. Keys: 35 bass drum with the decay up (49.5 Hz), 36 bass drum,
+  37 rim shot, 38 snare (173 and 336 Hz networks, the snappy noise), 39 hand clap (three bursts
+  ~10 ms apart, then the tail), 40 snare with the tone and snappy up, 41/43 low, 45/47 mid,
+  48/50 high toms (82-222 Hz), 42 closed hat (shuts 46), 44 the same, shorter, 46 open hat, 49
+  cymbal (three bands), 56 cowbell (540 + 800 Hz, the fast-then-slow envelope), 62/63/64 congas
+  (410, 285, 190 Hz), 70 maracas, 75 claves (2.5 kHz).
+- `-inst electronic-kit`: the GS "Electronic" set (program 24), the mid-80s analog/digital
+  machines: 36 kick (a triangle-core VCO shaped toward a sine, reset by the trigger, falling from
+  about 3.5 times 52 Hz in ~30 ms; an attack pulse and noise click), 38 snare (VCOs at 180 and
+  324 Hz bent down, noise through a VCF swept from 9 to 2.5 kHz), 40 gated snare (the same into a
+  small room's reverb that a gate shuts 0.24 s after the stroke), 41/43/45/47/48/50 the hexagonal
+  pads' synth toms (78-196 Hz, the VCO swept down from about 1.7 times over ~0.12 s, noise through
+  a VCF), 52 reverse cymbal (a crash's bands swelling to a sudden end 1.5 s later).
+
+Velocity is the accent: the trigger's height (the 808's bends and clipping follow it) and the
+rest of General MIDI's curve as level: about 17 dB from 40 to 127. Each key at velocity 100 is
+set to the Standard kit's level for that key: the SoundFonts' targets in `src/drumcal_data.h`
+(measured as `tools/gmcompare.py kits` does, through `-play` against the piano's C3, C4, C5),
+less 8.2 dB, where the Standard kit plays now (`kShiftDb`; 0 once drumcal_data.h is emitted
+again). Peaks stay under 1.5 at 127. Note-offs change nothing. About 0.4 % of a core. Knobs:
+`PJ_DM_OUT` (output x), `PJ_DM_SHIFT` (dB), `PJ_DM_BD_SIGH` (the 808 bass drum's sigh, 0.022).
+
+    ./pajupilli -inst analog-kit -seq "on 36 120 wait 0.4 on 42 90 wait 0.2 on 38 100 wait 0.2 on 46 100 wait 0.2 on 42 90 wait 0.2 on 56 100 wait 1"
+    ./pajupilli -inst electronic-kit -seq "on 36 110 wait 0.4 on 40 110 wait 0.4 on 48 100 wait 0.15 on 45 100 wait 0.15 on 41 110 wait 1.5"
+
 The jazz toms (`-inst tom-10`, `tom-12`, `tom-13`, `tom-14`, `tom-16`, `tom-16-low`; `src/tom.cc`,
 `research/toms.md`): one two-headed drum for each of General MIDI's six tom keys (50, 48, 47, 45,
 43, 41), tuned high and open, both heads at the same lug pitch, on 196, 165, 147, 110, 92.5 and
@@ -3760,7 +3885,10 @@ About 1.6 % of a core per ringing drum.
 
 The timpani (`-inst timpani`, General MIDI program 48; `src/timpani.cc`, `research/timpani.md`):
 five kettledrums (32, 29, 26, 23 and 20 in.) for one timpanist, C2–G♯2, A2–C♯3, D3–F♯3,
-G3–B♭3 and B3–E4 (outside, the outer drums). Each head is a membrane heard as its modes, not
+G3–B♭3 and B3–E4 (outside, the outer drums); while a key's drum still rings at another pitch,
+the key goes to a quiet drum whose pedal reaches it (32 in. to A2, 29 from F2, 26 from B♭2, 23 from
+D3, 20 from F3) and stays there while that drum keeps its tuning, so a tonic and a dominant in one
+drum's keys ring together (`PJ_TIMP_SPREAD` 0: always the key's own drum). Each head is a membrane heard as its modes, not
 a grid: what makes the drum pitched is its partials at 1 : 1.50 : 1.98 : 2.44 : 2.90 on the
 (m, 1) modes, which the air on the head and the kettle's air make out of the ideal membrane's
 1 : 1.34 : 1.66 …; each mode is placed where it was measured (the (0,1) held near 65 Hz + 0.46
@@ -3895,8 +4023,9 @@ Each channel's General MIDI program plays on its instrument, or, where that is n
 on the nearest one that is: the harpsichord and clavi fall back to the upright and the
 electric grand, guitars to the koto and banjo, cello to the contrabass, string
 sections to the synth strings, choirs to the pads. Channel 10's drums go to the percussion
-built (bass drum: the jazz kick; snare and side stick: the brushed snare; hi-hats: the hi-hat; toms, bongos, congas: melodic tom; cowbell,
-agogo; claves, wood blocks); cymbals and hi-hats are not built and stay silent. Each channel
+built, every key 35..87 its own model (the piece's kick; the snare under sticks, or brushed for a Brush or Jazz
+kit and a jazz group; the hi-hat; six toms; the cymbals; the hand drums and small percussion; the kits and
+drum channels: "The kits in a file", above). Each channel
 is a pool of its instrument as big as the most notes sounding at once, counting 1.5 s of tail
 after each release (`PJ_PLAY_TAIL`; at most 32 voices, `PJ_PLAY_VOICES`; a piano: one voice). A
 new note takes the voice released longest ago, so tails ring out; a wind's line keeps to its
@@ -4013,7 +4142,7 @@ Every model idea is an environment variable (`PJ_*`, see `src/flute.cc` and
   | oboe | 22 / 28 | Bb3, G#5 silent; B3 +70 c; a few 14–22 c |
   | bassoon | 28 / 30 | B3 -58 c, Eb4 -32 c (second register) |
   | duduk | 16 / 17 | C4 silent |
-  | shawm | 13 / 13 (D4–D5), all within 8 c (2026-12-03) | D4 at the lips' limit (x0.50); D#4 held from the key ~30 c flat at velocity 80; the second register is open |
+  | shawm | 13 / 13 (D4–D5), all within 9 c, on the smooth bore (2026-12-03) | D4 at the lips' limit (x0.50), +9 c; C5 (cross fingering 1 _ 3 4) holds only at dynamics 0.50; holes 1 and 2 only 12 mm apart; the second register is open |
   | shehnai | 20 / 20 (C4–G5), 19 within 10 c (2026-12-03) | C4 +44 c; D#4 (shaded) speaks with a weak fundamental (its octave ~22 dB stronger) |
 
   | trumpet | 31 / 31 within 1 c after calibration; held notes steady | soft notes stop near mf (softer, they fall into a flat regime); low notes ~20 dB softer than high |

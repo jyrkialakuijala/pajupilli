@@ -161,11 +161,14 @@ std::string planDrumGates(const DrumGateInput& in) {
   reject(in.barBeats != 4 && in.barBeats != 2, "not in four");
   reject(in.crossSticks > 0.2 * (r.strokes + in.crossSticks), "cross-sticks");
   const bool rock = dist >= 0.10 * t, pop = synth >= 0.25 * t && in.bpm >= 105 && in.bpm <= 170;
-  reject(!rock && !pop, "no rock or synth-pop band");
-  reject(slap >= 0.02 * t || clav >= 0.02 * t, "funk: a slapped bass or a clavinet");
-  reject(horns >= 0.10 * t, "horns");
-  reject(ep >= t / 6, "an electric piano");
-  reject(rock ? acou > dist : acou >= 0.10 * t, "acoustic guitars");
+  // (The Power kit is the band's own word for the 1980s' big drums: the band's make-up is not asked.)
+  if (!in.power) {
+    reject(!rock && !pop, "no rock or synth-pop band");
+    reject(slap >= 0.02 * t || clav >= 0.02 * t, "funk: a slapped bass or a clavinet");
+    reject(horns >= 0.10 * t, "horns");
+    reject(ep >= t / 6, "an electric piano");
+    reject(rock ? acou > dist : acou >= 0.10 * t, "acoustic guitars");
+  }
   reject(r.backbeat < 0.7 * r.active || r.active < 4, "no steady backbeat");
   reject(r.onBeat < 0.5, "more off the backbeat than on it");
   reject(r.vel < 90, "a soft backbeat");
@@ -174,7 +177,7 @@ std::string planDrumGates(const DrumGateInput& in) {
   reject(r.drags > 1.0 / 16, "drags or rolls");
   // (The 1980s' gated reverb, or another era's plain expander, an option: PJ_SNARE_GATE_OTHER.)
   static const int kOther = int(knob("PJ_SNARE_GATE_OTHER", 0));
-  const bool eighties = synth >= 0.13 * t || kMode >= 2, mild = kOther >= 2 || (kOther == 1 && !eighties);
+  const bool eighties = synth >= 0.13 * t || kMode >= 2 || in.power, mild = kOther >= 2 || (kOther == 1 && !eighties);
   if (mild) {
     g.range = knob("PJ_SNARE_GATE_RANGE", 8);
     g.body = knob("PJ_SNARE_GATE_BODY", 0);
@@ -192,7 +195,7 @@ std::string planDrumGates(const DrumGateInput& in) {
                   "velocity %.0f +- %.0f; %.0f %% quiet, %.0f %% drags; notes: distorted guitars %.0f %%, synths %.0f %%)",
                   no.empty() ? "gated" : "open: ", no.c_str(),
                   kMode <= 0 ? ", PJ_SNARE_GATE=0: left open" : g.on && !no.empty() ? ", PJ_SNARE_GATE=2: gated" : "",
-                  no.empty() ? (rock ? "rock, " : "synth pop, ") : "", in.bpm, r.strokes, r.backbeat, r.active,
+                  no.empty() ? (in.power ? "the Power kit, " : rock ? "rock, " : "synth pop, ") : "", in.bpm, r.strokes, r.backbeat, r.active,
                   100 * r.onBeat, r.vel, r.spread, 100 * r.quiet, 100 * r.drags, 100 * dist / t, 100 * synth / t);
     say += b;
     if (g.on) {

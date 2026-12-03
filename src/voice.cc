@@ -24,6 +24,7 @@
 #include "hihatinst.h"
 #include "kick.h"
 #include "percextras.h"
+#include "drummachine.h"
 #include "clap.h"
 #include "woodperc.h"
 #include "surdo.h"
@@ -206,6 +207,7 @@ std::unique_ptr<Tube> Voice::makeModel(const Instrument& inst) {
   if (inst.plucked() && scraper(inst)) return std::unique_ptr<Tube>(new ScraperModel(inst));
   if (inst.plucked() && handDrum(inst)) return std::unique_ptr<Tube>(new HandDrumModel(inst));
   if (inst.plucked() && percExtras(inst)) return std::unique_ptr<Tube>(new PercExtrasModel(inst));
+  if (inst.plucked() && drumMachine(inst)) return std::unique_ptr<Tube>(new DrumMachineModel(inst));
   if (inst.plucked() && handClap(inst)) return std::unique_ptr<Tube>(new ClapModel(inst));
   if (inst.plucked() && woodPerc(inst)) return std::unique_ptr<Tube>(new WoodPercModel(inst));
   if (inst.plucked() && surdo(inst)) return std::unique_ptr<Tube>(new SurdoModel(inst));
@@ -303,6 +305,8 @@ std::unique_ptr<Performer> Voice::makePlayer(Tube& t) {
     return std::unique_ptr<Performer>(new HandDrumPlayer(static_cast<HandDrumModel&>(t)));
   if (t.instrument().plucked() && percExtras(t.instrument()))
     return std::unique_ptr<Performer>(new PercExtrasPlayer(static_cast<PercExtrasModel&>(t)));
+  if (t.instrument().plucked() && drumMachine(t.instrument()))
+    return std::unique_ptr<Performer>(new DrumMachinePlayer(static_cast<DrumMachineModel&>(t)));
   if (t.instrument().plucked() && handClap(t.instrument()))
     return std::unique_ptr<Performer>(new ClapPlayer(static_cast<ClapModel&>(t)));
   if (t.instrument().plucked() && woodPerc(t.instrument()))

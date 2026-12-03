@@ -42,7 +42,12 @@ void compassPlain(int key) {
   if (gScope && key >= 0 && key < 128) gScope->moved[key] = 0;
 }
 
+void compassChord(bool moved, int n) {
+  if (gScope) (moved ? gScope->chordMoved : gScope->chordDropped) += n;
+}
+
 bool CompassTally::any() const {
+  if (chordMoved > 0 || chordDropped > 0) return true;
   for (int i = 0; i < kKinds; ++i)
     if (under[i] > 0 || over[i] > 0) return true;
   return false;
@@ -64,6 +69,11 @@ std::string CompassTally::say(int notes) const {
       s += strf("%s%d over %s, %s, %s", said ? "; " : ": ", over[i], said ? "it" : "its compass", keyName(hi[i]).c_str(), kOver[i]);
       said = true;
     }
+  if (chordMoved > 0 || chordDropped > 0) {
+    s += strf("%s%d in chords not as written", said ? "; " : ": ", chordMoved + chordDropped);
+    if (chordMoved > 0) s += strf(", %d moved an octave", chordMoved);
+    if (chordDropped > 0) s += strf(", %d not played", chordDropped);
+  }
   return s;
 }
 

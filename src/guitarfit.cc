@@ -1,4 +1,5 @@
 #include "guitarfit.h"
+#include "gtrtune.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,7 +11,7 @@ namespace pajupilli {
 namespace {
 
 constexpr int kS = Guitar::kStrings;
-constexpr int kOpen[kS] = {40, 45, 50, 55, 59, 64};
+constexpr OpenStrings kOpen{};  // (the part's tuning and capo, src/gtrtune.h planTuning(); standard unless one is in force)
 
 struct Option { int string, fret, n, string2, fret2, midi; double cost; };  // (string -1: left out)
 struct Held { int note = -1, fret = 0; bool hand = false; };                // what a string sounds, whether the left hand stops it

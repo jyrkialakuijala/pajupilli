@@ -143,6 +143,8 @@ void Reed::controlStep() {
 float Reed::sample() {
   const double dt = 1 / fs_;
   // --- The reed: the pressure across it (last sample's) pushes it shut.
+  double rb0 = b0_, rb1 = b1_;  // (how this step's force moves the reed: PJ_REEDIMPLICIT below)
+  bool stopped = false;
   {
     // (Experiments, off by default: PJ_REEDCONTACT.) A double reed's blades
     // need not slam shut: past contactAt of the closure they meet
@@ -159,6 +161,8 @@ float Reed::sample() {
       const double fc = f + contact_ * w2_ * xc;
       x = c00_ * x_ + c01_ * v_ + cb0_ * fc;
       v = c10_ * x_ + c11_ * v_ + cb1_ * fc;
+      rb0 = cb0_;
+      rb1 = cb1_;
     } else {
       x = t00_ * x_ + t01_ * v_ + b0_ * f;
       v = t10_ * x_ + t11_ * v_ + b1_ * f;
@@ -169,11 +173,13 @@ float Reed::sample() {
     if (x_ > H_) {
       x_ = H_;
       if (v_ > 0) v_ = 0;
+      stopped = true;
     }
     // Pulled open no further than about twice its rest opening.
     if (x_ < -2 * H_) {
       x_ = -2 * H_;
       if (v_ < 0) v_ = 0;
+      stopped = true;
     }
   }
   // The tongue on the reed closes the slit.
@@ -214,7 +220,16 @@ float Reed::sample() {
       width *= fastPow(open, meet_);
     }
   }
-  const double ur = sweep * v_;
+  // (Experiments, off by default: PJ_REEDIMPLICIT.) The reed moves by last sample's pressure
+  // difference and sweeps its air into this sample's cell: a lightly damped reed whose swept
+  // compliance (sr / k) is large against the first cell's rang by itself at ~12.8 kHz (the
+  // shawm's old 3.3 mm top, -imp, 2026-12-03; the new top rings again at twice the sweep).
+  // Implicit: the swept flow answers this sample's difference D too (the reed's response to a
+  // force step, rb1 / mu), solved with the slit's flow in the same quadratic; the reed then
+  // corrected by the change of force. Off the stops only.
+  static const bool kImplicit = knob("PJ_REEDIMPLICIT", 0) > 0;
+  const double ki = kImplicit && !stopped ? sweep * rb1 * invMu_ : 0;
+  const double ur = sweep * v_ - ki * dp_;
   // Flow coefficient: Bernoulli through the slit, plus a double reed's duct.
   const double wh = width * h_;
   const double A = wh > 0 ? std::sqrt(2 / kRho) / std::sqrt(1 / (wh * wh) + psi_ / (rp_.sd * rp_.sd + 1e-30)) : 0;
@@ -226,10 +241,15 @@ float Reed::sample() {
     ++primeAt_;
   }
   const double R = pm_ - pOld - beta * (jIn + ur + q);
-  const double bA = beta * A;
-  const double s = 0.5 * (-bA + std::sqrt(bA * bA + 4 * std::fabs(R)));
+  const double bA = beta * A, kk = 1 + beta * ki;
+  const double s = (-bA + std::sqrt(bA * bA + 4 * kk * std::fabs(R))) / (2 * kk);
   const double D = R >= 0 ? s * s : -s * s;
   double u = A * (R >= 0 ? s : -s);
+  if (ki != 0) {
+    const double df = (D - dp_) * invMu_;
+    x_ = std::clamp(x_ + rb0 * df, -2 * H_, H_);
+    v_ += rb1 * df;
+  }
   testDp_ = 0;
   // Turbulence in the slit: a little noise on the flow.
   noiseLp_ += noiseA_ * (whiteNoise() - noiseLp_);

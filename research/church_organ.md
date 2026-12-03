@@ -1,6 +1,6 @@
 # A church organ of ~35 stops, physically modelled — research and plan
 
-Status: 2026-11-16. Research and plan only; nothing is built. The user is thinking of about 35
+Status: 2026-11-16. Research and plan only; nothing is built. (2026-12-03: built since: the church organ, every stop, its wind and its church, src/organ*.{h,cc}; see MANUAL.md "Church organ" and Organ.md.) The user is thinking of about 35
 registers, "possibly the ones from Gloria 355 CC" (a four-division digital church organ). Its
 disposition (pasted by the user) has about 60 speaking stops; §6 proposes a 35-stop selection.
 

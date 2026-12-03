@@ -84,6 +84,9 @@ struct BarDesign {
   double knockF[4] = {}, knockT[4] = {}, knockG[4] = {};
   double micDist = 1.0, micApart = 0.6;
   double speedLo = 0.4, speedHi = 3.0;  // the mallet's speed at the softest and the hardest key (m/s)
+  // A wound mallet's material by the stroke: a soft one lands on the yarn alone, a hard one goes
+  // through it to the core; how much (0: one mallet for every stroke; see Bars::strike).
+  double velHard = 0;
 };
 
 BarDesign celestaDesign();
@@ -104,7 +107,7 @@ class Bars {
   const BarDesign& design() const { return d_; }
   // Key 0 .. keys() - 1. The mallet arrives at `speed` (m/s), with its face 0 or 1 (BarKey's
   // mallet2: the second face, where the key has one).
-  void strike(int key, double speed, int face = 0);
+  void strike(int key, double speed, int face = 0, double hardness = 1);
   // The key's tuning, cents from its design (its modes all moved alike); its coefficients anew.
   void retune(int key, double cents);
   double cents(int key) const { return key_[key].cents; }

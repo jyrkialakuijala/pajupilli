@@ -1,6 +1,6 @@
 # Electric guitars (GM 27–32) and a separate amp and effects module: research
 
-Status: research 2026-11-19. Built: GM 28 (clean-guitar: the three-pickup solid-body, the pick, the pickups,
+Status: research 2026-11-19. (2026-12-03: all six programs are built since: GM 27 the jazz guitar, src/jazzguitar.cc; 31 the distortion guitar; 32 the guitar harmonics; see MANUAL.md. The rest of this line is as it was.) Built: GM 28 (clean-guitar: the three-pickup solid-body, the pick, the pickups,
 and the amp module's clean Twin), GM 29 (muted-guitar: the palm of section 8, the compressor) and
 GM 30 (overdriven-guitar: a twin-humbucker solid-body's humbucker, a compressor, the British crunch stack at crunch, 4x
 oversampled); README "Electric guitars (clean, muted, overdriven)". The rest is not built. GM

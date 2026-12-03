@@ -332,6 +332,13 @@ AccordionPlayer::AccordionPlayer(AccordionModel& m)
 // The arm's push for a key's velocity (Pa): ~220 Pa pianissimo (the reeds
 // just speak) to ~2.2 kPa fortissimo [design; research/free_reeds.md §2.3].
 double AccordionPlayer::pressure(int velocity) const {
+  if (bellowsCtl_ >= 0) {
+    // The breath controller as the arm (General MIDI's CC 2, 0..127): 127 the key's 127 (~2.2 kPa),
+    // down to the reeds' speaking 280 Pa at 0.1; under it on to rest at 0 (a straight line: the
+    // reeds fall silent, the bellows standing still), not a key's floor.
+    const double x = bellowsCtl_;
+    return x >= 0.1 ? 220 * fastPow(10.0, x) : 2200 * fastPow(10.0, 0.1 - 1) * x / 0.1;
+  }
   const double v = std::clamp(velocity / 127.0 + breathCtl_, 0.0, 1.2);
   return 220 * fastPow(10.0, v);
 }

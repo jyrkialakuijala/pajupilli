@@ -774,7 +774,7 @@ void ModalModel::build1() {
     case kTaiko: {
       pool = type_ == kTaiko ? 6 : 12;
       // (A mezzo-forte hit near a tenth of full scale.)
-      gain = type_ == kTinkle ? 0.0008 : type_ == kAgogo ? 0.02 : type_ == kWoodblock ? 0.03 : 0.4;
+      gain = type_ == kTinkle ? 0.0008 : type_ == kAgogo ? 0.017 : type_ == kWoodblock ? 0.03 : 0.4;
       for (int i = 0; i < pool; ++i) {
         ModalSet::Def d;
         d.n = 1;
@@ -1531,7 +1531,12 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       static const float part[3] = {0.25f, 0.13f, 0.08f};
       supportCoupling(d, part);
       s_.setVib(vib, d);
-      s_.pluck(vib, 3.125 * amp, 0.02, 0.002, 0.00015, 1.4);  // a slow press, the nail's quick release
+      // A slow press, the nail's quick release: quicker the harder the thumb flicks it, (127/v)^0.5 x
+      // 0.15 ms (0.31 at velocity 30), so a soft pluck lets the upper modes go more gently
+      // (PJ_KALIMBA_SLIPVEL: the exponent; 0 = one release for all).
+      static const double kSlipVel = knob("PJ_KALIMBA_SLIPVEL", 0.5);
+      const double slip = 0.00015 * std::pow(127.0 / std::clamp(velocity, 1, 127), kSlipVel);
+      s_.pluck(vib, 3.125 * amp, 0.02, 0.002, slip, 1.4);
       break;
     }
     case ModalModel::kTinkle:
@@ -1568,7 +1573,12 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         static const double bellMass = knob("PJ_AGOGO_MASS", 0.08), tip = knob("PJ_AGOGO_TIP", 0.006);
         mass = bellMass;
         struckDef(d, {9, kAgogoRatio, kAgogoT60, kAgogoAmp, 0.0f, 800, 0.03f}, hz(midi), mass, rng_.next());
-        mallet = tip; K = 3e9;  // a stick's tip: ~0.05 ms
+        // A wooden tip on the metal: ~0.15 ms (K 3e8), shorter the harder the stroke (Hertz,
+        // v^-0.2), so a hard one brings out the upper partials: the first 30 ms' centre at C5
+        // 595 -> 628 Hz from velocity 30 to 127 (with K 3e9, ~0.05 ms, every stroke the same
+        // colour); the gain 0.02 -> 0.017 for the level it gained (PJ_AGOGO_K).
+        static const double tipK = knob("PJ_AGOGO_K", 3e8);
+        mallet = tip; K = tipK;
       } else if (t == ModalModel::kWoodblock) {
         mass = 0.03;
         struckDef(d, {5, kBlockRatio, kBlockT60, kBlockAmp, 1.0f, 800, 0}, hz(midi), mass, rng_.next());

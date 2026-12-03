@@ -31,9 +31,9 @@
 //     strokes softly (the slow attack), the bow towards the fingerboard (darker), and they leave
 //     one after another over 350 ms (the long release).
 //
-// The violins, violas and cellos act on a key 100 ms late (their pizzicato's wait: a key let go
-// within it is plucked, which the section then does too); the basses are held back as long.
-// Played from a file the keys come that much early (noteLead). The pizzicato section (GM 46) has
+// Live, the violins, violas and cellos act on a key 100 ms late (their pizzicato's wait: a key let
+// go within it is plucked, which the section then does too); the basses are held back as long.
+// From a file none of it: a short key is a short stroke (fileBowsShortKeys). The pizzicato section (GM 46) has
 // no wait: every seat, the double basses too, plucks each key at once (BowPlayer::pizzKey).
 #include <algorithm>
 #include <cmath>
@@ -198,6 +198,7 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
         ++seat;
         f.v->player().vary(seat);
         f.v->model().vary(seat);
+        if (auto* bp = dynamic_cast<BowPlayer*>(&f.v->player())) bp->setDoubleStops(0);  // (a key each)
       }
     }
     client_.reset(new StringClient);
@@ -247,11 +248,57 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
     ++seat;
     p.vary(seat);
     f.v->model().vary(seat);
+    if (auto* bp = dynamic_cast<BowPlayer*>(&p)) bp->setDoubleStops(0);  // (a key each)
     StringClient way;
     way.slow = slow_;
     way.tremolo = tremolo_;
     way.pizz = pizzOnly_;
     stringWay(p, f.v->instrument(), way);
+  }
+}
+
+Ensemble::BowedSeats& Ensemble::bowedPending() {
+  static BowedSeats b;
+  return b;
+}
+
+void Ensemble::bowedNext(const BowedSeats& b) { bowedPending() = b; }
+
+// A solo bowed part played by a few of its players or by its section (the director's reading,
+// src/director.h bowedVoices): one section of the part's own instrument, its keys dealt as the
+// orchestra's sections deal theirs (sectAssign), each player its own build and habits (vary; seat 1,
+// 2, ...), the desks side by side. Each plays one key (no double stops: that is what the players
+// are for).
+void Ensemble::initBowed(const Instrument& inst, const Calibration& cal, const RoomSpec* room, const BowedSeats& b) {
+  lo_ = inst.lo + inst.transpose;
+  hi_ = inst.hi + inst.transpose;
+  own_ = true;
+  ownSeats_ = b;
+  ownInst_ = inst.name;
+  std::vector<Member> members;
+  for (int i = 0; i < b.players; ++i) {
+    Member m{&inst, &cal};
+    m.x = (i - (b.players - 1) / 2.0) * b.gap;
+    members.push_back(m);
+    const double habit = 0.004 * (i / 2) + 0.005 * srng_.sym();
+    sp_.push_back({i, 0, -1, -1, 0.0, 64, std::strcmp(inst.name, "contrabass") == 0, habit});
+  }
+  Section s;
+  s.ens.reset(new Ensemble(members, false, room));
+  s.ens->quiet_ = true;
+  s.ens->mixFixed_ = b.fixedMix;
+  s.lo = lo_;
+  s.hi = hi_;
+  s.gain = b.gain;
+  s.stops = true;
+  kids_.push_back(std::move(s));
+  strings_ = true;
+  unsigned seat = 0;
+  for (Slot& f : kids_[0].ens->f_) {
+    ++seat;
+    f.v->player().vary(seat);
+    f.v->model().vary(seat);
+    if (auto* bp = dynamic_cast<BowPlayer*>(&f.v->player())) bp->setDoubleStops(0);
   }
 }
 
@@ -277,7 +324,7 @@ void Ensemble::stringWay(Performer& p, const Instrument& in, const StringClient&
 // The shared orchestra's dealing: as sectAssign below, over every client's keys.
 void Ensemble::shareAssign() {
   static const double kSpread = knob("PJ_STRINGS_SPREAD", 1.0);
-  static const double kLate = knob("PJ_PIZZ_MS", 100) / 1000;
+  const double kLate = noteLeadsApplied() && fileBowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;  // (the others' wait: live only)
   StringShare& sh = *share_;
   auto rnd = [&]() { return sh.rng.unit(); };  // 0 .. 1
   auto gauss = [&]() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; };
@@ -449,16 +496,19 @@ void Ensemble::drive(int slot, int pitch, int velocity, bool on) {
 // The held keys dealt to the players (see the top).
 void Ensemble::sectAssign() {
   static const double kSpread = knob("PJ_STRINGS_SPREAD", 1.0);
-  static const double kLate = knob("PJ_PIZZ_MS", 100) / 1000;
+  const double kLate = noteLeadsApplied() && fileBowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;  // (the others' wait: live only)
   auto rnd = [&]() { return srng_.unit(); };  // 0 .. 1
   auto gauss = [&]() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; };  // (about a unit normal)
   // A start: 20 ms after the key give or take 15 ms (its standard deviation), anew for every
   // note, on top of the seat's own habit; the slow ensemble's players one after another instead.
   auto enter = [&]() { return slow_ ? 0.30 * rnd() : std::max(0.0, 0.020 + 0.015 * gauss()); };
   const double off = kSpread * (slow_ ? 0.35 : 0.06), move = kSpread * (slow_ ? 0.10 : 0.03);
-  const int nsec = int(sizeof kStringSections / sizeof kStringSections[0]);
+  // (the orchestra's four sections, or the part's own one: initBowed)
+  const StringSection own{ownInst_, ownSeats_.players, lo_, hi_, ownSeats_.maxDiv, ownSeats_.prefer};
+  const StringSection* secs = own_ ? &own : kStringSections;
+  const int nsec = own_ ? 1 : int(sizeof kStringSections / sizeof kStringSections[0]);
   for (int sec = 0; sec < nsec; ++sec) {
-    const StringSection& d = kStringSections[sec];
+    const StringSection& d = secs[sec];
     // The section's own moment, for all its players alike and anew every time: the sections do
     // not move as one (8 ms give or take; the violas and cellos answer the violins, 4 and 8 ms).
     const double secAt = 0.004 * std::min(sec, 2) + 0.008 * gauss();
@@ -491,6 +541,10 @@ void Ensemble::sectAssign() {
       if (it == keys.end()) spare.push_back(i);       // its key is gone (or it rests)
       else if (++have[it - keys.begin()] > want[it - keys.begin()]) { --have[it - keys.begin()]; spare.push_back(i); }  // one too many there
     }
+    // (the part's own players keep to their lines: the lowest of those moving to the lowest key,
+    // and of two from one key the first desk to the upper line, as divisi is marked)
+    if (own_)
+      std::stable_sort(spare.begin(), spare.end(), [&](int a, int b) { return sp_[a].want != sp_[b].want ? sp_[a].want < sp_[b].want : a > b; });
     size_t next = 0;
     for (size_t k = 0; k < keys.size(); ++k)
       for (; have[k] < want[k] && next < spare.size(); ++have[k]) {
@@ -509,9 +563,21 @@ void Ensemble::sectAssign() {
   }
 }
 
+// A key beyond the section's E1 .. G7 is played an octave (or more) in, as the other instruments'
+// are, not as the edge note (PJ_STRINGS_FOLD 0: the edge note, as before 2026-12-03).
+static int sectFold(int key, int lo, int hi) {
+  static const bool kFold = knob("PJ_STRINGS_FOLD", 1) > 0;
+  if (kFold && hi - lo >= 11) {
+    while (key < lo) key += 12;
+    while (key > hi) key -= 12;
+  }
+  return std::clamp(key, lo, hi);
+}
+
 void Ensemble::sectOn(int key, int velocity) {
-  if (key < lo_ || key > hi_) compassNote(Compass::kClamped, key, lo_, hi_);
-  key = std::clamp(key, lo_, hi_);
+  const int asked = key;
+  key = sectFold(key, lo_, hi_);
+  if (key != asked) compassNote(key % 12 == asked % 12 ? Compass::kFolded : Compass::kClamped, asked, lo_, hi_, key);
   sectLate_.erase(std::remove_if(sectLate_.begin(), sectLate_.end(), [key](const LateKey& k) { return k.key == key; }), sectLate_.end());  // (played again: the finger's, not the pedal's)
   if (pizzOnly_) {
     pizzOn_[key] = sectClock_;
@@ -524,10 +590,15 @@ void Ensemble::sectOn(int key, int velocity) {
   }
   sheld_[key] = std::clamp(velocity, 1, 127);
   sectAssign();
+  if (own_) {  // (more keys than players: one left unplayed, said once at the end)
+    bool taken = false;
+    for (const SectPlayer& p : sp_) taken |= p.want == key;
+    if (!taken) compassChord(false);
+  }
 }
 
 void Ensemble::sectOff(int key) {
-  key = std::clamp(key, lo_, hi_);
+  key = sectFold(key, lo_, hi_);
   if (sectDepth_ >= 0.1) {  // (played on by the pedal)
     static const size_t kKeep = size_t(std::max(0.0, knob("PJ_STRINGS_PEDAL_KEYS", 6)));
     sectLate_.erase(std::remove_if(sectLate_.begin(), sectLate_.end(), [key](const LateKey& k) { return k.key == key; }), sectLate_.end());

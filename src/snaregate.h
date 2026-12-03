@@ -33,6 +33,7 @@ struct DrumGateInput {
   int crossSticks = 0, rolls = 0;       // ... 37; the held rolls (XG 29, GS 25)
   bool brushes = false;                 // a kit not played with sticks (brushes, a jazz kit, an orchestra's)
   bool jazz = false, classical = false, ballad = false, electricBass = false, amped = false;
+  bool power = false;                   // the file chose the Power kit (GS, program 17): the 1980s' big kit, whatever the band
   double bpm = 120, barBeats = 4;       // (bpm: the tempo map's, the median over the snare's strokes)
   int notes[128] = {};                  // the melodic channels' note-ons by GM program (0 ..)
 };

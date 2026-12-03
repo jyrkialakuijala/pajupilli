@@ -83,6 +83,7 @@ class SoundingSet;
 
 class Ensemble {
  public:
+  struct BowedSeats { int players = 0, maxDiv = 1, prefer = 1; bool fixedMix = false; float gain = 1; double gap = 0.8; };  // (bowedNext)
   struct Member {
     const Instrument* inst;
     const Calibration* cal;
@@ -271,6 +272,11 @@ class Ensemble {
     double habit;    // its seat's own lateness (s)
   };
   void initStrings(const Instrument& inst, const RoomSpec* room);
+  void initBowed(const Instrument& inst, const Calibration& cal, const RoomSpec* room, const BowedSeats& b);
+  static BowedSeats& bowedPending();
+  bool own_ = false;  // (initBowed: one section of the part's own instrument)
+  BowedSeats ownSeats_;
+  const char* ownInst_ = nullptr;
   void drive(int slot, int pitch, int velocity, bool on);
   void sectAssign();
   void sectOn(int key, int velocity);
@@ -316,6 +322,14 @@ class Ensemble {
   bool sharedStrings() const { return share_ != nullptr; }
   void setShareGain(float g);
   static void shareStrings(bool on);  // (-play: the string parts built from here on share one orchestra)
+  // (-play: the director's reading of a solo bowed part, src/director.h bowedVoices) The next
+  // Ensemble built for a bowed instrument (violin, viola, cello, contrabass, fiddle) is so many of its
+  // players (each its own build and habits, seated side by side `gap` m apart), dividing the held
+  // keys as a section does (src/stringsect.cc: at most maxDiv keys, the extra ones given up from the
+  // other end than `prefer`'s, the players kept on their lines), their sum at each player's own level
+  // (fixedMix: a few desks, each line as loud as the one instrument's note) or evened to one
+  // player's, x gain (a section). Taken once; players 0: as before.
+  static void bowedNext(const BowedSeats& b);
  private:
   // The choir (src/choir.cc, src/choir.h): one ensemble of singers (kids_[0]), each singer's key
   // dealt by its voice part.

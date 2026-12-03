@@ -136,7 +136,18 @@ void BarsPlayer::noteOn(int midi, int velocity) {
   // brighter, harder stroke more than a louder one.)
   static const double ease = knob("PJ_BELLS_HARD_EASE", 0.75);
   const int face = faceFor(velocity);
-  m_.bars().strike(key, face == 1 && m_.bars().design().key[key].mallet2 > 0 ? speed * ease : speed, face);
+  // (A wound mallet: the yarn takes the soft strokes as it always did, a hard one goes through
+  // to the core: x1.04 of the hardness at velocity 64, x1.17 at 100, x1.35 at 127; hardness
+  // factors on K^(1/3.5), as the vibraphone's. Full up to B3, none from C5: above, the yarn's
+  // contact is as long as the bar's period, and a firmer one raises the fundamental itself (C5
+  // +11 dB at 127, the key table's dynamics); the players' upper mallets are the harder ones.)
+  const double wound = d.velHard * std::clamp((72.0 - (d.lowMidi + key)) / 12.0, 0.0, 1.0);
+  const double hard = wound > 0 ? std::pow(1 + wound * 0.35 * v * v * v, 3.5) : 1.0;
+  // (The stroke a little lighter for it, hardness^-0.3, so the harder head adds its highs more than
+  // its level: at 127 C3 -1 dB, C4 +2, F#4 +3.5; PJ_MARIMBA_VELHARD_KEEP.)
+  static const double keep = knob("PJ_MARIMBA_VELHARD_KEEP", 0.3);
+  const double sp = speed * std::pow(hard, -keep);
+  m_.bars().strike(key, face == 1 && m_.bars().design().key[key].mallet2 > 0 ? sp * ease : sp, face, hard);
   lastStroke_ = clock_;
 }
 

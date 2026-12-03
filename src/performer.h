@@ -92,6 +92,9 @@ class Performer {
 
   void setDynamics(double d) { dyn_ = d; }      // 0 pp .. 1 ff (breath, lip opening)
   void setBreath(double b) { breathCtl_ = b; }   // added to dynamics (joystick, pad pressure)
+  // A file's breath controller (CC 2, 0..1) as the whole of the level, for an instrument that has one
+  // (the accordion's bellows); false: not this one's.
+  virtual bool breathController(double) { return false; }
   void setPressureScale(double s) { pressScale_ = s; }  // multiplies the breath pressure (tests: -ramp)
   void setVibrato(double depth) { vibDepth_ = depth; }  // fraction of lung pressure
   void setVibratoRate(double hz) { vibRate_ = hz; }

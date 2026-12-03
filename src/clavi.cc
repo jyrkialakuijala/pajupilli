@@ -524,6 +524,16 @@ void ClaviPlayer::noteOn(int midi, int velocity) {
   blowing_ = true;
   // The key's speed at the tip: 0.3 (pp) .. 1.5 m/s (ff), a harder touch faster.
   const double v = (0.3 + 1.2 * (velocity - 1) / 126.0) * hardness_ * (0.5 + dyn_);
+  // (a key the hold keeps down, struck again (a file's sustain pedal on the clavinet): the tangent
+  // leaves the string and comes down anew 15 ms later, the string ringing on under the new stroke.
+  // Struck at once it doubled the tangent's bend; left down it was silent)
+  if (hold_ && m_.down(key)) {
+    m_.release(key);
+    again_[key] = 0.015;
+    againSpeed_[key] = v;
+    return;
+  }
+  again_[key] = 0;
   m_.strike(key, v);
 }
 
@@ -555,6 +565,11 @@ void ClaviPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    for (int k = 0; k < ClaviModel::kKeys; ++k)
+      if (again_[k] > 0 && (again_[k] -= m / fs_) <= 0) {
+        again_[k] = 0;
+        if (keyDown_[k]) m_.strike(k, againSpeed_[k]);
+      }
     const double x = std::clamp((brightness_ - 0.3) / 2.2, 0.0, 0.999);
     m_.setTone(kTone >= 0 ? int(kTone) : kOrder[int(x * 7)]);
     m_.setPickup(kPick >= 0 ? int(kPick) : std::min(3, int(std::clamp(air_, 0.0, 0.999) * 4)));

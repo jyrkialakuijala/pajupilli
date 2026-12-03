@@ -10,6 +10,7 @@
 #include <cstring>
 #include <string>
 
+#include "bassinst.h"
 #include "knob.h"
 #include "lead.h"
 #include "parallel.h"
@@ -93,6 +94,15 @@ Ensemble::Ensemble(const Instrument& inst, const Calibration& cal, int maxFlutes
         std::strcmp(inst.name, "tremolo-strings") == 0 || std::strcmp(inst.name, "pizzicato-strings") == 0)
       initStrings(inst, room);
     else initOrchestra(room);
+    return;
+  }
+  // (the director's players for a solo bowed part: src/stringsect.cc initBowed)
+  if (bowedPending().players > 0 && bowedBass(inst)) {
+    const BowedSeats b = bowedPending();
+    bowedPending() = BowedSeats();
+    std::fill(owner_, owner_ + 128, -1);
+    std::fill(pitch_, pitch_ + 128, -1);
+    initBowed(inst, cal, room, b);
     return;
   }
   // (A plucked instrument is one voice: its player takes the keys to its strings.)

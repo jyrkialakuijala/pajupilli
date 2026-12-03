@@ -1,6 +1,6 @@
 # Steel guitars: the steel-string acoustic (GM 26) and the lap, Dobro and pedal steel — research
 
-Status: research only (2026-11-19). Nothing here is implemented. GM "Acoustic Guitar (steel)" is
+Status: research only (2026-11-19). Nothing here is implemented. (2026-12-03: built since: `-inst steel-guitar`, the guitars' shared model and player, src/guitar.cc, src/guitarinst.cc; see MANUAL.md.) GM "Acoustic Guitar (steel)" is
 program 26 counting from 1 (25 from 0). Today `src/midifile.cc`'s `kGm` table sends
 "steel-guitar" to the banjo and then the koto. The classical guitar is built
 (`src/guitar.h/.cc`, `src/guitarinst.h/.cc`, `-inst nylon-guitar`, `research/guitars.md` §13);

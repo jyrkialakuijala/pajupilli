@@ -1,4 +1,5 @@
 #include "jazzplan.h"
+#include "gtrtune.h"
 
 #include <algorithm>
 #include <array>
@@ -11,7 +12,7 @@
 namespace pajupilli {
 
 namespace {
-constexpr int kOpen[6] = {40, 45, 50, 55, 59, 64};
+constexpr OpenStrings kOpen{};  // (the part's tuning and capo, src/gtrtune.h planTuning(); standard unless one is in force)
 
 struct Group { std::vector<size_t> n; double t, beat, off, offBeat; };
 struct Phrase {

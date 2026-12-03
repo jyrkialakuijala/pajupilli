@@ -51,6 +51,7 @@ class ClaviModel : public Tube {
   // The tangent: key speed (m/s at the tip).
   void strike(int key, double speed);
   void release(int key);
+  bool down(int key) const { return key >= 0 && key < kKeys && str_[key].down; }  // (its tangent on the string)
   bool asleep() const;
   Model model() const { return model_; }
   // Pickup selector: 0 centre (rhythm), 1 both in phase, 2 bridge, 3 both out
@@ -127,6 +128,9 @@ class ClaviPlayer : public Performer {
  private:
   ClaviModel& m_;
   bool keyDown_[ClaviModel::kKeys] = {};
+  // (a key the hold keeps down, struck again: the tangent let go, the new stroke this much later, s;
+  // its speed)
+  double again_[ClaviModel::kKeys] = {}, againSpeed_[ClaviModel::kKeys] = {};
 };
 
 }  // namespace pajupilli

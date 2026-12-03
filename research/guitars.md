@@ -703,3 +703,12 @@ same wait as the mended minor thirds. All by the same share, the stiffest string
 open; a third of it when another part has just begun the root or fifth. Not on a chord with the minor third, the sixth or the augmented fifth
 in it. Measured (single chords, the far strings' own offsets included): third over root -12 c on the nylon's Bb3 D4 F4 (was -2), -7 on F3 A3 C4
 (was +3); C3 E3 G3 (an open G) and D minor unchanged. `PJ_GUITAR_MAJOR`.
+
+## The tuning and the capo, chosen for the piece (2026-12-03)
+
+Every guitar (not GM 32's harmonics) may be retuned for a piece, and capoed: standard, half a step down, drop D, drop C#,
+DADGAD, open G, D, E, a capo at 0-7, chosen by the director from the style, key, mood and complexity (the priors) and the
+notes (the open strings against the piece's sound; the part on the strings). The strings are built at their new tension
+(B ~ 1/T, a slacker string swinging wider under the same hand), a capo shortens them and ends the open strings on its padded
+bar; the left hand counts its frets from the capo. The study, the sources, the weights and the numbers:
+`research/guitar_tuning_capo.md`; the code `src/gtrtune.{h,cc}`.

@@ -8,7 +8,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <mutex>
 #include <numeric>
+#include <string>
 #include <vector>
 
 #include "glass_data.h"
@@ -74,15 +77,20 @@ inline double sinTurn(double p) {
 }
 
 // Every note is just a control voltage: no fingerings.
-const NoteInfo kLeadNotes[61] = {
+// (128: as many as any compass here can index, written lo..hi; the plain circuits span 85 keys.)
+const NoteInfo kLeadNotes[128] = {
 #define N {"", 1}
-    N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N,
-    N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N
+    N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N,
+    N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N,
+    N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N,
+    N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N, N,
 #undef N
 };
 const Design kLeadSawDesign = {nullptr, 0, nullptr, 0, kLeadNotes, 0, 0, false, nullptr, 0, {}, {}};
 
-// The board the voices share (all leads in this process: one synthesizer).
+// The board a synthesizer's voices share: one per patch (a part's voices, and every part on that
+// patch: one instrument). (One for the whole process coupled a song's pad and its lead through
+// each other's resets, sag and hum, in the order their voices were made: weaknesses.md 12.2.)
 struct Board {
   struct V {
     bool on = false;
@@ -148,9 +156,20 @@ struct Board {
     hum = scale * 6e-5 * (std::sin(w) + 0.5 * std::sin(3 * w) + 0.25 * std::sin(5 * w));
   }
 };
-Board& board() {
-  static Board b;
+std::deque<Board>& boards() {
+  static std::deque<Board> b;  // (a deque: a board stays where it is as others are added)
   return b;
+}
+Board& boardNo(int i) { return boards()[size_t(i)]; }
+int boardFor(const char* name) {
+  static std::mutex m;
+  static std::vector<std::string> names;
+  std::lock_guard<std::mutex> lock(m);
+  for (size_t i = 0; i < names.size(); ++i)
+    if (names[i] == name) return int(i);
+  names.push_back(name);
+  boards().emplace_back();
+  return int(names.size()) - 1;
 }
 
 }  // namespace
@@ -369,12 +388,15 @@ const LeadPatch kPatches[] = {
 };
 constexpr int kNumPatches = int(sizeof(kPatches) / sizeof(kPatches[0]));
 
+// (The plain circuits over C1..C8 (24..108): the converter and its autotune reach keys 0..120; at
+// 36..96 a lead played as a bass sounded an octave up. The fifths' lock, the singers, the clocked
+// oscillators, the glass and the drums keep theirs.)
 extern const Instrument kLeads[] = {
-    {"lead-saw", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
-    {"lead-square", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
-    {"lead-calliope", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
-    {"lead-chiff", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
-    {"lead-charang", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
+    {"lead-saw", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
+    {"lead-square", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
+    {"lead-calliope", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
+    {"lead-chiff", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
+    {"lead-charang", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"lead-voice", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"lead-fifths", 0, 36, 89, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"lead-bass+lead", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
@@ -385,21 +407,21 @@ extern const Instrument kLeads[] = {
     {"synth-bass-2", 0, 20, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
     {"synth-bass-1-clean", 0, 28, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
     {"synth-bass-2-clean", 0, 28, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
-    {"synth-strings-1", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "strings"},
-    {"synth-strings-2", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "strings"},
+    {"synth-strings-1", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "strings"},
+    {"synth-strings-2", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "strings"},
     {"synth-voice", 0, 41, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "voice"},
-    {"synth-brass-1", 0, 36, 89, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "brass"},
-    {"synth-brass-2", 0, 36, 89, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "brass"},
+    {"synth-brass-1", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "brass"},
+    {"synth-brass-2", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "brass"},
     {"melodic-tom", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "tom"},
     {"synth-drum", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "drum"},
-    {"pad-new-age", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
-    {"pad-warm", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
-    {"pad-polysynth", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
+    {"pad-new-age", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
+    {"pad-warm", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
+    {"pad-polysynth", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
     {"pad-choir", 0, 41, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
-    {"pad-bowed", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
-    {"pad-metallic", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
-    {"pad-halo", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
-    {"pad-sweep", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
+    {"pad-bowed", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
+    {"pad-metallic", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
+    {"pad-halo", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
+    {"pad-sweep", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
     {"fx-crystal", 0, 48, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "fx"},
 };
 extern const int kNumLeads = int(sizeof(kLeads) / sizeof(kLeads[0]));
@@ -437,15 +459,61 @@ Lead::Lead(const Instrument& inst) : Tube(inst) {
   for (const LeadPatch& p : kPatches)
     if (std::strcmp(p.name, inst.name) == 0) patch_ = &p;
   simple_ = patch_ == &kPatches[0];
+  // The string machine's ensemble on the synth strings (PJ_STRINGS_ENSEMBLE, its mix: 0 the chorus as
+  // before, 1 full; heard better than the chorus 2026-12-03): three bucket-brigade lines 120 degrees
+  // apart in place of the two-tap chorus
+  // (the two share one line).
+  static const double kEns = std::clamp(knob("PJ_STRINGS_ENSEMBLE", 1), 0.0, 1.0);
+  if (kEns > 0 && std::strncmp(inst.name, "synth-strings-", 14) == 0) {
+    ownPatch_ = *patch_;
+    ownPatch_.ensemble = kEns;
+    ownPatch_.chorus = 0;
+    patch_ = &ownPatch_;
+  }
   dt_ = 1 / fs_;
   shaped_ = patch_->scat > 0 || patch_->breath > 0 || patch_->formants > 0 || patch_->drive > 0 || patch_->fold > 0 ||
             patch_->hpf > 0;
   flipflops_ = patch_->sub > 0 || patch_->sub2 > 0 || patch_->ring > 0;
+  {
+    // The circuit's own rate (weaknesses.md 12.2: the ramp's and the pulse's resets band-limited by
+    // a two-sample polyBLEP at 48 kHz, the ladder's and the shapers' curves not at all, left
+    // -38 dB off the harmonics at C7 on lead-saw, -25 on the charang). At 2x (4x through the
+    // overdrive and the wavefolder) and decimated: PJ_LEAD_OS=1 as before.
+    static const int kOs = std::clamp(int(knob("PJ_LEAD_OS", 4)), 1, 16);
+    const LeadPatch& P = *patch_;
+    const bool own = P.fusion > 0 || P.singers > 0 || P.plate > 0;
+    // (The overdrive and the wavefolder further where they play high: 1.5x (the charang: 2x left it
+    // at 860 ns a sample) and 2x; a bass's (to G4) at the rest's.)
+    static const double kOsDrive = knob("PJ_LEAD_OSDRIVE", 1.5), kOsFold = knob("PJ_LEAD_OSFOLD", 2);
+    const double more = inst.hi <= 72 ? 1.0 : P.fold > 0 ? kOsFold : P.drive > 0 ? kOsDrive : 1.0;
+    os_ = own || kOs <= 1 ? 1 : std::max(1, int(std::lround(kOs * more)));
+    fsC_ = os_ * fs_;
+    dtC_ = 1 / fsC_;
+    noiseOs_ = std::sqrt(double(os_));  // (white noise at os_ x the rate: as much of it in the band)
+    brA1_ = 1 - std::pow(0.55, 1.0 / os_);
+    brA2_ = 1 - std::pow(0.94, 1.0 / os_);
+    stepRate_ = fs_ * (os_ == 1 ? 2 : os_);  // (alone: two ladder steps a sample; else one a fast sample)
+    dec_.init(os_, fs_);
+    decB_.init(os_, fs_);
+    static const int kBlep = int(knob("PJ_LEAD_BLEP", 0));  // (2 or 4; 0: four when oversampled)
+    const bool four = kBlep == 4 || (kBlep != 2 && os_ > 1);
+    for (Blep* b : {&bR_, &bP_, &bF1_, &bF2_, &b2_}) b->four = four;
+    otaOs_ = os_ > 1 && knob("PJ_LEAD_OTAOS", 1) > 0;
+    if (otaOs_) {
+      up_.init(fs_);
+      otaDec_.init(2, fs_);
+      otaLag_ = up_.delay() / 2;
+      lagY_.assign(otaLag_, 0.0);
+      lagS_.assign(otaLag_, 0.0);
+    }
+    ladderComp_ = knob("PJ_LADDER_COMP", 1) > 0;
+    bellPost_ = knob("PJ_BELL_POST", 1) > 0;
+  }
   if (!simple_) {
-    comb_.assign(4096, 0.0f);
+    comb_.assign(4096 * os_, 0.0f);
     bbd_.assign(2048, 0.0f);
     // The mid scoop: a notch at 650 Hz, Q 0.6 (RBJ), half deep.
-    const double w = 2 * M_PI * 650 / fs_, al = std::sin(w) / (2 * 0.6), a0 = 1 + al;
+    const double w = 2 * M_PI * 650 / fsC_, al = std::sin(w) / (2 * 0.6), a0 = 1 + al;
     nb_[0] = 1 / a0; nb_[1] = -2 * std::cos(w) / a0; nb_[2] = 1 / a0;
     nb_[3] = -2 * std::cos(w) / a0; nb_[4] = (1 - al) / a0;
     const LeadPatch& P = *patch_;
@@ -454,7 +522,7 @@ Lead::Lead(const Instrument& inst) : Tube(inst) {
     if (P.echo > 0) echo_.assign(size_t(0.6 * fs_), 0.0f);
     echoLpA_ = 1 - std::exp(-2 * M_PI * 3500 / fs_);  // the BBD's clock filter
     xfA_ = 1 - std::exp(-2 * M_PI * 25 / fs_);         // the transformer's magnetizing corner
-    hpA_ = 1 - std::exp(-2 * M_PI * std::max(P.hpf, 1.0) / fs_);
+    hpA_ = 1 - std::exp(-2 * M_PI * std::max(P.hpf, 1.0) / fsC_);
   }
   if (patch_->singers > 0) {
     singers_.resize(patch_->singers);
@@ -466,12 +534,13 @@ Lead::Lead(const Instrument& inst) : Tube(inst) {
   // 26 Hz 0.07 dB down).
   jackA_ = 1 - std::exp(-2 * M_PI * 3.4 / fs_);
   kWander_ = knob("PJ_FILTERWANDER", 1);
-  id_ = board().join();
+  boardIx_ = boardFor(inst.name);
+  id_ = boardNo(boardIx_).join();
   seed(0);
 }
 
 Lead::~Lead() {
-  board().leave(id_);
+  boardNo(boardIx_).leave(id_);
   if (roomOut_ > 0 && std::getenv("PJ_ROOMSTATS"))
     std::fprintf(stderr, "room energy: gave %.3g, took back %.3g (%.0f %%; the room offered %.0f %% of it)\n", roomOut_, roomIn_,
                  100 * roomIn_ / roomOut_, 100 * roomWanted_ / roomOut_);
@@ -588,7 +657,7 @@ void Lead::resetAir() {
   Tube::resetAir();
   if (bank_) bank_->reset();
   if (id_ >= 0) {  // this voice's share of the board, cleared
-    Board& b = board();
+    Board& b = boardNo(boardIx_);
     b.output(id_, 0);
     b.v[id_].inbox = 0;
     b.v[id_].slope = 0;
@@ -598,8 +667,20 @@ void Lead::resetAir() {
     }
   }
   for (Singer& g : singers_) g.reset();
-  v_ = vlo_;
+  v_ = vLate_ = vBack_[0] = vBack_[1] = vlo_;
   dead_ = blepNext_ = prevOut_ = 0;
+  bR_.reset(v_);
+  bP_.reset(0);
+  bF1_.reset(0);
+  bF2_.reset(0);
+  b2_.reset(vlo_);
+  dec_.reset();
+  decB_.reset();
+  up_.reset();
+  otaDec_.reset();
+  std::fill(lagY_.begin(), lagY_.end(), 0.0);
+  std::fill(lagS_.begin(), lagS_.end(), 0.0);
+  bellRaw_ = bellGain_ = lvOff_ = 0;
   std::fill(y_, y_ + 4, 0.0);
   std::fill(w_, w_ + 4, 0.0);
   y4Prev_ = 0;
@@ -740,7 +821,7 @@ double Lead::trim(double note) const {
 
 void Lead::controlStep() {
   const double blockDt = 16 / fs_;
-  Board& b = board();
+  Board& b = boardNo(boardIx_);
   b.update(id_, blockDt, kAnalog_);
   if (!simple_ && patch_->plate > 0) {
     glassControl(blockDt);
@@ -785,7 +866,10 @@ void Lead::controlStep() {
                             temp) / C2_;
     }
     const double f0 = noteFrequency(69) * std::exp2((ctl_.note - 69) / 12);
-    combLen_ = std::clamp(fs_ / f0, 2.0, double(comb_.size() - 2));
+    // (The comb at the pitch sounding: the vibrato and the wobble too, the pair's middle; it stood
+    // at the key's while the tone moved.)
+    const double fNowC = noteFrequency(69) * std::exp2((noteW + P.detune / 2 - trim(ctl_.note) / 100 - 69) / 12);
+    combLen_ = std::clamp(fsC_ / fNowC, 2.0, double(comb_.size() - 2));
     if (P.pwm > 0) {  // the width's own triangle, ~0.6 Hz
       pwmPh_ += 2 * M_PI * 0.6 * blockDt;
       if (pwmPh_ > M_PI) pwmPh_ -= 2 * M_PI;
@@ -964,7 +1048,7 @@ void Lead::controlStep() {
       scatFormants(blockDt, f0, F, G);
       static const double q[4] = {9, 13, 18, 20};
       for (int k = 0; k < 4; ++k) {
-        fmG_[k] = std::tan(M_PI * std::min(F[k], 0.45 * fs_) / fs_);
+        fmG_[k] = std::tan(M_PI * std::min(F[k], 0.45 * fs_) / fsC_);
         fmK_[k] = 1 / q[k];
         fmGain_[k] = G[k];
       }
@@ -973,7 +1057,7 @@ void Lead::controlStep() {
       // bridge hill; fixed, whatever the note.
       static const double F[4] = {280, 460, 1150, 2700}, q[4] = {5, 7, 6, 4}, G[4] = {1.0, 0.8, 0.6, 0.45};
       for (int k = 0; k < 4; ++k) {
-        fmG_[k] = std::tan(M_PI * F[k] / fs_);
+        fmG_[k] = std::tan(M_PI * F[k] / fsC_);
         fmK_[k] = 1 / q[k];
         fmGain_[k] = G[k];
       }
@@ -984,7 +1068,7 @@ void Lead::controlStep() {
       const double a = std::clamp(ctl_.vel, 0.0, 1.0), sc = fastPow(f0 / 220, 0.12);
       for (int k = 0; k < 4; ++k) {
         const double f = std::min(sc * (oo[k] + a * (ah[k] - oo[k])), 0.45 * fs_);
-        fmG_[k] = std::tan(M_PI * f / fs_);
+        fmG_[k] = std::tan(M_PI * f / fsC_);
         fmK_[k] = 1 / q[k];
       }
     }
@@ -1006,16 +1090,35 @@ void Lead::controlStep() {
   fcWander_.step(0.53 * kw * wanderKick(8, blockDt), blockDt);
   resWander_.step(0.07 * kw * wanderKick(5, blockDt), blockDt);
   // The ladder's cutoff: an expo current too.
-  const double fc = std::min(
+  // (Tests: PJ_LADDER_FC (Hz) and PJ_LADDER_R hold the cutoff and the resonance, to read where it sings.)
+  static const double kProbeFc = knob("PJ_LADDER_FC", 0), kProbeR = knob("PJ_LADDER_R", -1);  // (PJ_LADDER_IN: x its input)
+  const double fc = kProbeFc > 0 ? std::min(kProbeFc, 0.4 * fs_) : std::min(
       noteFrequency(69) * std::exp2((ctl_.cutoff + fcWander_.x - 69) / 12 * kVT25 / thermalVoltage(temp)), 0.4 * fs_);
-  dG_ = (1 - std::exp(-2 * M_PI * fc / (2 * fs_)) - g_) / 16;
-  dRes_ = (std::clamp(ctl_.res + resWander_.x, 0.0, 1.1) - res_) / 16;
+  // Each stage a one-pole stepped at stepRate_, the feedback the mean of the last two outputs: late,
+  // so its resonance stood sharp of the cutoff and weak (+28 c at 1 kHz, +99 at 4, +180 at 12;
+  // r 1.03, 1.12, 1.21 to sing: review/pads.md). Made up (PJ_LADDER_COMP): the stages' g where the
+  // loop's phase is -180 degrees at the cutoff (theta the stages' share of it, the feedback's 1.5
+  // samples taken out), the resonance scaled by what the loop lacks there of an ideal ladder's
+  // 1/4: an ideal one's peak and its edge of oscillation at r = 1, at every cutoff.
+  const double wc = 2 * M_PI * fc / stepRate_;
+  double gT = 1 - std::exp(-wc), rMul = 1;
+  if (ladderComp_) {
+    const double th = (M_PI - 1.5 * wc) / 4, a = std::sin(th) / std::sin(wc + th);
+    gT = 1 - a;
+    const double h = gT / std::sqrt(1 - 2 * a * std::cos(wc) + a * a), h2 = h * h;
+    rMul = 1 / (4 * std::cos(0.5 * wc) * h2 * h2);
+  }
+  dG_ = (gT - g_) / 16;
+  dRes_ = (rMul * (kProbeR >= 0 ? kProbeR : std::clamp(ctl_.res + resWander_.x, 0.0, 1.1)) - res_) / 16;
   vt2_ = 2 * thermalVoltage(temp);
 }
 
 double Lead::coreStep(double& out) {
-  const double dt = dt_;
-  Board& b = board();
+  const double dt = dtC_;
+  vBack_[1] = vBack_[0];
+  vBack_[0] = v_;
+  vLate_ = vBack_[bR_.four ? 1 : 0];
+  Board& b = boardNo(boardIx_);
   double avail = dt;
   if (dead_ > 0) {
     const double u = std::min(dead_, avail);
@@ -1032,7 +1135,6 @@ double Lead::coreStep(double& out) {
   v_ += slope * avail;
   const double vPre = v_;
   double resetD = -1;
-  double corrPrev = 0, corrCur = 0;
   // The comparator's threshold, with a little noise (its input, ~0.5 mV).
   const double hi = vhiNow_ + 5e-4 * urand();
   if (v_ >= hi) {
@@ -1044,14 +1146,13 @@ double Lead::coreStep(double& out) {
     if (rem >= 0) v_ = vloNow_ + slope * rem;
     else { v_ = vloNow_; dead_ = -rem; }
     b.reset(id_, vloNow_ - hi, kAnalog_);
-    // polyBLEP for the drop h (band-limited minus naive, two samples).
+    // The drop h band-limited (bR_).
     const double h = (v_ - before) + slope * over;  // the step alone (the ramp goes on)
-    corrPrev = h * d * d / 2;
-    corrCur = -h * (1 - d) * (1 - d) / 2;
+    bR_.step(h, d);
     resetD = d;
   }
-  out = prevOut_ + corrPrev;
-  prevOut_ = v_ + corrCur;
+  bR_.push(v_);
+  out = bR_.out();
   if (!simple_) events(slope, vStart, vPre, resetD, resetD >= 0);
   return out;
 }
@@ -1059,7 +1160,7 @@ double Lead::coreStep(double& out) {
 // The comparator (a pulse) and the flip-flops on the core's events, band-
 // limited like the ramp's reset (polyBLEP, one sample late, as the ramp).
 double Lead::events(double slope, double vStart, double vPre, double d, bool reset) {
-  const double dt = dt_;
+  const double dt = dtC_;
   // (The comparator and the flip-flops only where the patch listens to them: sound() reads
   // pulseOut_ with pulse > 0, ff1Out_ and ff2Out_ with sub, sub2 or ring > 0.)
   if (patch_->pulse > 0) {
@@ -1080,13 +1181,11 @@ double Lead::events(double slope, double vStart, double vPre, double d, bool res
     if (wraps && thDn <= vloNow_) wraps = false, thDn = 1e30;  // (within the dead time: at the reset)
     if (!wraps && e >= 1) thDn = 1e30;                           // (the reset ends it)
     auto up = [&](double v) { return (wraps ? (v >= thUp || v < thDn) : (v >= thUp && v < thDn)) ? 1.0 : -1.0; };
-    double cp = 0, cc = 0, s = pulseHi_;
+    double s = pulseHi_;
     auto edge = [&](double to, double dd) {
       const double h = to - s;
       s = to;
-      dd = std::clamp(dd, 0.0, 1.0);
-      cp += h * dd * dd / 2;
-      cc -= h * (1 - dd) * (1 - dd) / 2;
+      bP_.step(h, dd);
     };
     // The ramp's crossings from v0 up to v1 (v1: the naive end of this sample, for the share after each),
     // in order along the ramp.
@@ -1108,29 +1207,23 @@ double Lead::events(double slope, double vStart, double vPre, double d, bool res
     // fundamental the weaker); PJ_PULSE_DC=1 takes it out too.
     static const bool kAllDc = knob("PJ_PULSE_DC", 0) > 0;
     const double mean = kAllDc ? 1 - 2 * pw_ : 2 * (patch_->pw - pw_);
-    pulseOut_ = pulseNext_ + cp - mean;
-    pulseNext_ = pulseHi_ + cc;  // (a state reached without a crossing, a moved threshold: a plain step)
+    bP_.push(pulseHi_);  // (a state reached without a crossing, a moved threshold: a plain step)
+    pulseOut_ = bP_.out() - mean;
   }
   // The flip-flops: the first toggles on every reset, the second on the first's rising edge.
   if (flipflops_) {
-    double c1p = 0, c1c = 0, c2p = 0, c2c = 0;
     if (reset) {
-      const double dd = std::clamp(d, 0.0, 1.0);
-      const double h1 = -2 * ff1_;
-      c1p = h1 * dd * dd / 2;
-      c1c = -h1 * (1 - dd) * (1 - dd) / 2;
+      bF1_.step(-2 * ff1_, d);
       ff1_ = -ff1_;
       if (ff1_ > 0) {
-        const double h2 = -2 * ff2_;
-        c2p = h2 * dd * dd / 2;
-        c2c = -h2 * (1 - dd) * (1 - dd) / 2;
+        bF2_.step(-2 * ff2_, d);
         ff2_ = -ff2_;
       }
     }
-    ff1Out_ = ff1Next_ + c1p;
-    ff1Next_ = ff1_ + c1c;
-    ff2Out_ = ff2Next_ + c2p;
-    ff2Next_ = ff2_ + c2c;
+    bF1_.push(ff1_);
+    bF2_.push(ff2_);
+    ff1Out_ = bF1_.out();
+    ff2Out_ = bF2_.out();
   }
   // The second core: its own ramp, reset at its top; soft sync: at the first
   // core's reset, if it is within the window of its top, it fires then.
@@ -1142,7 +1235,6 @@ double Lead::events(double slope, double vStart, double vPre, double d, bool res
       avail -= u;
     }
     v2_ += slope2_ * avail;
-    double p2 = 0, q2 = 0;
     bool fired = false;
     if (v2_ >= vhiNow_) {
       const double td = (vhiNow_ - vloNow_) / slew_;
@@ -1150,9 +1242,7 @@ double Lead::events(double slope, double vStart, double vPre, double d, bool res
       const double before = v2_;
       if (rem >= 0) v2_ = vloNow_ + slope2_ * rem;
       else { v2_ = vloNow_; dead2_ = -rem; }
-      const double h = (v2_ - before) + slope2_ * over;
-      p2 = h * dd * dd / 2;
-      q2 = -h * (1 - dd) * (1 - dd) / 2;
+      b2_.step((v2_ - before) + slope2_ * over, dd);
       fired = true;
     }
     if (!fired && reset && patch_->syncWin > 0) {
@@ -1161,13 +1251,11 @@ double Lead::events(double slope, double vStart, double vPre, double d, bool res
       if (vhiNow_ - vAt <= patch_->syncWin * (vhiNow_ - vloNow_)) {
         const double before = v2_;
         v2_ = vloNow_ + slope2_ * dd * dt;
-        const double h = v2_ - before;
-        p2 = h * dd * dd / 2;
-        q2 = -h * (1 - dd) * (1 - dd) / 2;
+        b2_.step(v2_ - before, dd);
       }
     }
-    out2_ = prev2_ + p2;
-    prev2_ = v2_ + q2;
+    b2_.push(v2_);
+    out2_ = b2_.out();
   }
   return 0;
 }
@@ -1231,7 +1319,8 @@ double Lead::sound(double saw) {
   if (P.sine > 0) {
     // Full-wave rectified ramp: a triangle (its corners only bend), then a
     // differential pair (tanh) rounds it.
-    const double tri = 2 * std::fabs(v_ - mid) / half - 1;
+    // (The ramp a core sample back, as its band-limited output is: the layers of a mix in step.)
+    const double tri = 2 * std::fabs(vLate_ - mid) / half - 1;
     m += P.sine * half * std::tanh(1.6 * tri) / std::tanh(1.6);
   }
   if (P.sub > 0) m += P.sub * half * ff1Out_;
@@ -1243,24 +1332,24 @@ double Lead::sound(double saw) {
   if (P.bow > 0) {
     // The bow lets go near the end of each ramp (the string's slip): a burst
     // of rosin noise once a period.
-    const double ph = std::clamp((v_ - vloNow_) / (vhiNow_ - vloNow_), 0.0, 1.0);
+    const double ph = std::clamp((vLate_ - vloNow_) / (vhiNow_ - vloNow_), 0.0, 1.0);
     const double w = std::max(0.0, (ph - 0.8) / 0.2);
-    m += P.bow * half * 0.6 * w * w * whiteNoise();
+    m += P.bow * half * 0.6 * w * w * noiseOs_ * whiteNoise();
   }
   if (!shaped_) return m;  // (none of the shapers below: the strings, most pads)
   if (P.scat > 0) {
     m *= srcGain_;
     if (burst_ > 1e-3) {  // the stop's release: a few ms of noise
-      m += half * 0.8 * burst_ * whiteNoise();
-      burst_ *= std::exp(-1 / (0.004 * fs_));
+      m += half * 0.8 * burst_ * noiseOs_ * whiteNoise();
+      burst_ *= std::exp(-1 / (0.004 * fsC_));
     }
   }
   if (P.breath > 0) {
     // A reverse-biased junction's noise, band-passed (~0.5 .. 5 kHz), into a
     // delay-line comb at the note's period: the pipe's resonances.
-    const double wn = whiteNoise();
-    brLp_ += 0.45 * (wn - brLp_);
-    brHp_ += 0.06 * (brLp_ - brHp_);
+    const double wn = noiseOs_ * whiteNoise();
+    brLp_ += brA1_ * (wn - brLp_);
+    brHp_ += brA2_ * (brLp_ - brHp_);
     double b = brLp_ - brHp_;
     if (P.comb > 0) {
       const int n = int(comb_.size());
@@ -1328,7 +1417,7 @@ double Lead::post(double y) {
     y += P.chiff * 1.2 * v1;
     chiffEnv_ *= std::exp(-1 / (0.025 * fs_));
   }
-  if (P.bell > 0 && bellEnv_ > 1e-4) {
+  if (!bellPost_ && P.bell > 0 && bellEnv_ > 1e-4) {  // (PJ_BELL_POST=0: as before, through the amplifier)
     // The bell: the two cores' sines (each ramp rectified and rounded) into a
     // ring modulator; past the ladder, so it rings bright over the pad.
     const double mid = 0.5 * (vhi_ + vlo_), half = 0.5 * (vhiNow_ - vloNow_);
@@ -1553,7 +1642,8 @@ double Lead::post(double y) {
       w += a + fr * (b - a);
     }
     bbdPos_ = (bbdPos_ + 1) % n;
-    y = 0.5 * y + P.ensemble * 0.35 * w;
+    // (x1.24: as loud as the chorus it replaces on the strings, C3..C5 within 1 dB)
+    y = 1.24 * (0.5 * y + P.ensemble * 0.35 * w);
   }
   if (P.chorus > 0) {
     // A bucket-brigade line, two taps swept by their own LFOs (0.6, 0.83 Hz)
@@ -1604,15 +1694,12 @@ float Lead::sample() {
     for (Singer& g : singers_) y += g.sample();
     return finish(float(kGain * y));
   }
-  double saw;
-  coreStep(saw);
   // Into the ladder: the ramp around its middle, attenuated to tens of mV (a
   // transistor ladder's input range: its tanh at 2 VT).
-  const double mid = 0.5 * (vhi_ + vlo_), kIn = 0.035;
+  static const double kProbeIn = knob("PJ_LADDER_IN", 1);
+  const double mid = 0.5 * (vhi_ + vlo_), kIn = 0.035, kInX = kIn * kProbeIn;
   const double* vo = vos_;
   const double ka = kAnalog_;
-  const double x = (simple_ ? (saw - mid) : sound(saw)) * kIn + testDp_;  // (tests: a drive into the ladder)
-  testDp_ = 0;
   g_ += dG_;
   res_ += dRes_;
   const bool twins = bank_ && bank_->twins();
@@ -1624,12 +1711,12 @@ float Lead::sample() {
   }
   // (The state and the block's constants in locals: the stores to y_ and w_ would otherwise
   // make every one of them be read again; one reciprocal of VT for the ten tanh.)
-  auto ladder = [&](const double x, double* y_, double* w_, double& y4Prev_) {
+  auto ladder = [&](const double x, double* y_, double* w_, double& y4Prev_, const int steps) {
     const double ivt = 2 / vt2_, isk = ivt * (64 / M_LN2), lim = 19 * vt2_, vg = vt2_ * g_, r4 = 4 * res_;
     const double o0 = ka * vo[0], o1 = ka * vo[1], o2 = ka * vo[2], o3 = ka * vo[3], o4 = ka * vo[4];
     double y0 = y_[0], y1 = y_[1], y2 = y_[2], y3 = y_[3], w0 = w_[0], w1 = w_[1], w2 = w_[2], w3 = w_[3];
     double yp = y4Prev_;
-    for (int k = 0; k < 2; ++k) {
+    for (int k = 0; k < steps; ++k) {
       const double fb = 0.5 * (y3 + yp);
       yp = y3;
       // (Each differential pair with its offset: its tanh not centred: even harmonics.)
@@ -1647,21 +1734,68 @@ float Lead::sample() {
     w_[0] = w0; w_[1] = w1; w_[2] = w2; w_[3] = w3;
     y4Prev_ = yp;
   };
-  ladder(x, y_, w_, y4Prev_);
-  if (twins) ladder(xR_ * kIn, yR_, wR_, y4PrevR_);
+  // The bell's ring modulator: the two cores' sines (each ramp rectified and rounded), multiplied.
+  const bool bellOn = bellPost_ && !simple_ && patch_->bell > 0;
+  auto bellSine = [&]() {
+    const double half = 0.5 * (vhiNow_ - vloNow_);
+    auto sine = [&](double v) { return std::tanh(1.6 * (2 * std::fabs(v - mid) / half - 1)) / std::tanh(1.6); };
+    return sine(v_) * sine(v2_);
+  };
+  double y3;
+  if (os_ == 1) {
+    double saw;
+    coreStep(saw);
+    const double x = (simple_ ? (saw - mid) : sound(saw)) * kInX + testDp_;  // (tests: a drive into the ladder)
+    testDp_ = 0;
+    ladder(x, y_, w_, y4Prev_, 2);
+    if (twins) ladder(xR_ * kIn, yR_, wR_, y4PrevR_, 2);
+    y3 = y_[3];
+    if (bellOn) bellRaw_ = bellSine();
+  } else {
+    // At the circuit's rate: one ladder step a fast sample, each on its own input.
+    for (int j = 0; j < os_; ++j) {
+      double saw;
+      coreStep(saw);
+      const double x = (simple_ ? (saw - mid) : sound(saw)) * kInX + testDp_;
+      testDp_ = 0;
+      ladder(x, y_, w_, y4Prev_, 1);
+      dec_.put(y_[3]);
+      if (bellOn) decB_.put(bellSine());
+    }
+    y3 = dec_.out();
+    if (bellOn) bellRaw_ = decB_.out();
+  }
   // The amplifier: an OTA, gain from its bias current (the envelope), a soft
   // limit on its input.
   level_ += 0.02 * (ctl_.level - level_);
   // Volts again, with the passband's loss made up in part: the ladder's
   // gain under the cutoff is 1 / (1 + 4r), -14 dB at r = 1; the output stage
   // gives back (1 + 2r) of it (as later ladder designs do).
-  double y = y_[3] / kIn * (1 + 2 * res_);
+  double y = y3 / kIn * (1 + 2 * res_);
   if (!simple_) y = post(y);
   // The OTA: its gain from the envelope's bias current; when closed it still
   // leaks the always-running oscillator; its control feedthrough steps with
   // the bias (the DC blocker makes it a thump); hum picked up on the way out.
-  const double hum = board().humOf(id_);
-  double vca = patch_->makeup * (level_ * 2.0 * ladderTanh(y, 38, 1, 64 / M_LN2) + ka * bleed_ * y) + ka * ft_ * level_ + hum;
+  const double hum = boardNo(boardIx_).humOf(id_);
+  // (The curve at 2x on an oversampled voice: at the output's rate tanh(y / 2) of a C7 left its
+  // folded harmonics ~45 dB down; the bleed beside it and the halo's side as late as it.)
+  double curve, yb = y;
+  if (otaOs_) {
+    double a, b;
+    up_.put(y, a, b);
+    otaDec_.put(ladderTanh(a, 38, 1, 64 / M_LN2));
+    otaDec_.put(ladderTanh(b, 38, 1, 64 / M_LN2));
+    curve = otaDec_.out();
+    yb = lagY_[lagPos_];
+    lagY_[lagPos_] = y;
+    const double cs = lagS_[lagPos_];
+    lagS_[lagPos_] = cascSide_;
+    cascSide_ = cs;
+    if (++lagPos_ == otaLag_) lagPos_ = 0;
+  } else {
+    curve = ladderTanh(y, 38, 1, 64 / M_LN2);
+  }
+  double vca = patch_->makeup * (level_ * 2.0 * curve + ka * bleed_ * yb) + ka * ft_ * level_ + hum;
   if (bank_ && sided()) {
     // The twin: the right through its own ladder and an amplifier alike; the middle out, the difference to the sides.
     double side = 0;
@@ -1680,9 +1814,21 @@ float Lead::sample() {
     side_.push_back(std::isfinite(side) ? float(g * side) : 0.0f);
   }
   if (!simple_ && patch_->pipes > 0) vca += pipeMid_;  // the pipes, past the amplifier
+  if (bellOn) {
+    // The bell past the amplifier, on its own (weaknesses.md 12.2, review/pads.md: through the
+    // pad's 0.18 s attack it swelled in and had no strike): struck at the key's level (without the
+    // envelope), its own decay (bellTau), let go with the pad (the amplifier's release as its share
+    // of where it stood at the release); its gain glides over 0.5 ms (no step at a strike).
+    if (ctl_.gate) lvOff_ = level_;
+    const double rel = ctl_.gate ? 1.0 : lvOff_ > 1e-9 ? std::min(1.0, level_ / lvOff_) : 0.0;
+    static const double kBellLv = knob("PJ_BELL_LV", 0.67);  // (its strike as loud as its old swell's top)
+    const double want = patch_->makeup * kBellLv * ctl_.peak * rel * inharm_ * patch_->bell * 3.0 * bellEnv_;
+    bellGain_ += (1 - std::exp(-1 / (0.0005 * fs_))) * (want - bellGain_);
+    vca += bellGain_ * bellRaw_;
+  }
   // Into the mixer's 1 kohm: the ground's current. (A NaN stays in this voice:
   // it resets itself; the board must not keep it.)
-  board().output(id_, std::isfinite(vca) ? vca * 1e-3 : 0.0);
+  boardNo(boardIx_).output(id_, std::isfinite(vca) ? vca * 1e-3 : 0.0);
   if (!simple_ && patch_->pipes > 0) {
     // The side: the pipes' difference through the same amplifier (its gain
     // at the envelope), at the output's scale and the instrument's trim; at
@@ -1950,7 +2096,7 @@ void LeadPlayer::seed(unsigned s) {
 void LeadPlayer::setRide(const KnobRide& r) {
   ride_ = r;
   if (r.points.empty() || r.probe.empty()) return;
-  const Board keep = board();
+  const Board keep = boardNo(lead_.boardIx());
   // A setting's loudness (K-weighted, dB): the part's keys, 0.6 s each, on a nominal voice.
   auto loudness = [&](const RideKnobs& k) {
     double e = 0;
@@ -1981,7 +2127,7 @@ void LeadPlayer::setRide(const KnobRide& r) {
   };
   const double rest = loudness(RideKnobs{});
   for (KnobRide::Point& q : ride_.points) q.k.gainDb = std::clamp(rest - loudness(q.k), -12.0, 12.0);
-  board() = keep;
+  boardNo(lead_.boardIx()) = keep;
 }
 
 void LeadPlayer::setHold(bool h) {
@@ -2149,7 +2295,8 @@ void LeadPlayer::render(float* out, int n) {
     // General MIDI curve's ~30 dB from 16 to 127 (tools/velcurve.py); the
     // other leads keep a synth's gentle velocity, +-20 %.)
     const bool drum = std::strcmp(lead_.instrument().family, "tom") == 0 || std::strcmp(lead_.instrument().family, "drum") == 0;
-    c.level = amp_.v * (0.4 + 0.6 * dyn) * (drum ? fastPow(std::max(velAmt_, 0.01), 1.6) : 0.6 + 0.4 * velAmt_);
+    c.peak = (0.4 + 0.6 * dyn) * (drum ? fastPow(std::max(velAmt_, 0.01), 1.6) : 0.6 + 0.4 * velAmt_);
+    c.level = amp_.v * c.peak;
     {
       // Singers: the brightness knob is the vowel, u (0.3) o a (rest, 1.0) e i
       // (2.5); PJ_VOWEL (0..4) fixes it; the air knob is their breath.
@@ -2165,6 +2312,7 @@ void LeadPlayer::render(float* out, int n) {
       c.detune = k.detune;
       c.drive = k.drive;
       c.level *= fastPow(10.0, k.gainDb / 20);
+      c.peak *= fastPow(10.0, k.gainDb / 20);
     }
     {
       // The LFOs' reach at the attack: the key's speed squared, gone in ~0.12 s (a hundredth: not at all).

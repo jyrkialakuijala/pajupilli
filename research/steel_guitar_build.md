@@ -1,6 +1,6 @@
 # The steel-string acoustic (GM 26) and its 12-string variation: build supplement
 
-Status: research only (2026-11-19). Nothing here is implemented. This note fills the gaps in
+Status: research only (2026-11-19). Nothing here is implemented. (2026-12-03: built since: `-inst steel-guitar`; see MANUAL.md.) This note fills the gaps in
 `research/steel_guitar.md` (cited below as **SG** §n) and turns it into a buildable
 `steelGuitar()` spec plus guitarist settings. It does not repeat SG: the string chart (SG §2.1),
 the D-28 and Fylde modal data (SG §3), the user's GM 26 file statistics (SG §9) and the slide

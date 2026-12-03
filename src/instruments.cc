@@ -205,8 +205,9 @@ double noteLead(const Instrument& inst) {
   static const double kMaracas = knob("PJ_MARACA_LEAD", 0.12);
   static const double kHit = knob("PJ_HIT_LEAD", 0.12);  // (the orchestra hit's run-ups: src/orchhit.cc)
   if (std::strcmp(inst.name, "orchestra-hit") == 0) return kHit;
-  // (the cello's keys sound 100 ms late, for its pizzicato: src/bassinst.cc)
-  static const double kPizz = knob("PJ_PIZZ_MS", 100) / 1000;
+  // (live, the cello's keys sound 100 ms late, for its pizzicato: src/bassinst.cc; from a file
+  // none: fileBowsShortKeys)
+  static const double kPizz = fileBowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;
   if (std::strcmp(inst.name, "cello") == 0 || std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0) return kPizz;
   // (the string ensembles' players are those: src/stringsect.cc)
   if (std::strcmp(inst.name, "strings") == 0 || std::strcmp(inst.name, "slow-strings") == 0 ||
@@ -306,6 +307,11 @@ double noteAhead(const Instrument& inst, int key, int velocity) {
              (kVel > 0 ? std::exp2(-std::clamp(velocity, 1, 127) / kVel) : 1.0);
     }
   return 0;
+}
+
+bool fileBowsShortKeys() {
+  static const bool k = knob("PJ_PIZZ_FILE", 0) <= 0;
+  return k;
 }
 
 bool& noteLeadsApplied() {

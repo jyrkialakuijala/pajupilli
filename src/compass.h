@@ -21,6 +21,9 @@ struct CompassTally {
   // Keys a note was moved to, not yet taken up by its player: how it was counted (0: not moved;
   // +-(kind + 1): under, over), so a second move is the same note's.
   signed char moved[128] = {};
+  // A chord's notes its players could not play as written (src/director.h planBowedChords; a few
+  // players dividing more notes than they are): moved by an octave, not played.
+  int chordMoved = 0, chordDropped = 0;
   bool any() const;
   // "of 250 notes: 89 under its compass, C2, not played; 3 over it, C7, not played" ("": none)
   std::string say(int notes) const;
@@ -32,6 +35,8 @@ struct CompassTally {
 void compassNote(Compass what, int key, int lo, int hi, int to = -1);
 // A key passed on as written (a later move of it is the file's note's own).
 void compassPlain(int key);
+// A chord's note moved by an octave (moved) or not played: to the tally in scope.
+void compassChord(bool moved, int n = 1);
 
 // The tally notes go to while it is alive (nested scopes: the innermost).
 class CompassScope {

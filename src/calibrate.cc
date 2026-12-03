@@ -210,7 +210,7 @@ HeldTrial judgeHeld(const float* x, int n, double f0, double t0) {
 // (the lips' line over the dynamics, the breath, the jet, the fingering, the starts' offsets;
 // the ear as the player has it), struck from the key at dynamics d (the key's velocity and its
 // accent with it) and held for a second (low notes longer: they build up slower), from silence.
-HeldTrial holdNote(const Instrument& inst, int m, double a4, const Calibration& cal, double d, unsigned seed = 0) {
+HeldTrial holdNote(const Instrument& inst, int m, double a4, const Calibration& cal, double d, unsigned seed = 0, double wander = 0) {
   Voice v(inst);
   if (seed) v.seed(seed);
   Performer& pl = v.player();
@@ -231,7 +231,7 @@ HeldTrial holdNote(const Instrument& inst, int m, double a4, const Calibration& 
   static const double kVelDyn = knob("PJ_VELDYN", 0.35);
   const int vel = std::clamp(int(std::lround(64 + 63 * (d - 0.5) / kVelDyn)), 1, 127);
   pl.setDynamics(d - kVelDyn * (vel - 64) / 63.0);
-  pl.setWander(0);
+  pl.setWander(wander);
   const double f0 = a4 / 440 * tunedHz(m) * std::exp2(own / 1200);
   // (brass: as tryLip listens, the long bore building up; the rest: a second, a low note longer)
   const double slow = std::max(1.0, 261.6 / f0);
@@ -1128,24 +1128,47 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
   if (!kRetry || inst.lip() || (inst.reed() && std::getenv("PJ_CALOLDREED")) || cal->ok[m] || cal->held[m] == Calibration::kHeldNone) return;
   Calibration first;
   copyNote(*cal, &first, m);
-  // (the first damping that holds within 10 c; else the one that holds nearest in tune)
+  // (the steady player's trial is not the whole of it: a setting that holds only when the note
+  // is begun exactly so is no setting. Each is also played by players who wander as they will in
+  // a piece (PJ_CALWANDER trials): the oboe's C4, damped x0.8, held for the steady two and went
+  // to its octave in half the notes of a piece, where the first settings, failing the trial, did
+  // in one of ten. The steadiest wins, then one that holds, then the nearest in tune.)
+  static const int kWanderTrials = int(knob("PJ_CALWANDER", 6));
+  const bool dbg = std::getenv("PJ_CALDEBUG") != nullptr;
+  auto wanders = [&](const Calibration& c) {
+    int broke = 0;
+    const double mid = std::clamp(0.5, double(c.dynLo[m]), std::max(double(c.dynLo[m]), double(c.dynHi[m])));
+    for (int k = 0; k < kWanderTrials; ++k) {
+      // (struck softer and harder too: a piece's keys come at every velocity)
+      const HeldTrial t = holdNote(inst, m, a4, c, std::clamp(mid + 0.15 * (k % 3 - 1), 0.05, 1.0), 2 + k, 1.0);
+      broke += t.kind == Calibration::kHeldRegister || t.kind == Calibration::kHeldOff;
+    }
+    return broke;
+  };
+  tDamp = first.damp[m];
+  int bestBroke = kWanderTrials > 0 ? wanders(first) : 0;
+  if (dbg) std::fprintf(stderr, "  %d the first settings: %d of %d wandering players break\n", m, bestBroke, kWanderTrials);
   Calibration best;
-  bool found = false;
+  copyNote(first, &best, m);
   for (double damp : {1.0, 1.25, 1.5, 0.8}) {
     if (damp != 1 && !inst.reed()) break;  // (a flute, a duct: learned again once)
     tDamp = damp;
     copyNote(Calibration(), cal, m);
     calibrateNoteOnce(inst, m, a4, cal, true);
-    if (std::getenv("PJ_CALDEBUG"))
-      std::fprintf(stderr, "  %d learned again from held settings, the lips' damping x%.2f: %s (%+.0f c)\n", m, damp,
-                   cal->ok[m] ? "holds" : "none holds", cal->cents[m]);
+    const int broke = cal->ok[m] && kWanderTrials > 0 ? wanders(*cal) : kWanderTrials;
+    if (dbg)
+      std::fprintf(stderr, "  %d learned again from held settings, the lips' damping x%.2f: %s (%+.0f c), %d of %d wandering players break\n", m, damp,
+                   cal->ok[m] ? "holds" : "none holds", cal->cents[m], broke, kWanderTrials);
     if (!cal->ok[m]) continue;
-    if (!found || std::fabs(cal->cents[m]) < std::fabs(best.cents[m])) copyNote(*cal, &best, m);
-    found = true;
-    if (std::fabs(cal->cents[m]) <= 10) break;
+    const bool better = broke < bestBroke || (broke == bestBroke && (!best.ok[m] || std::fabs(cal->cents[m]) < std::fabs(best.cents[m])));
+    if (better) {
+      copyNote(*cal, &best, m);
+      bestBroke = broke;
+    }
+    if (bestBroke == 0 && best.ok[m] && std::fabs(best.cents[m]) <= 10) break;
   }
   tDamp = 1;
-  copyNote(found ? best : first, cal, m);
+  copyNote(best, cal, m);
 }
 
 // (PJ_CALSCAN=M: a debugging map of note M held by both players over the lips, the breath and,

@@ -61,6 +61,7 @@
 #include <memory>
 
 #include "clockosc.h"
+#include "decimator.h"
 #include "knob.h"
 #include "knobride.h"
 #include "riffplan.h"
@@ -181,8 +182,10 @@ class Lead : public Tube {
     bool shaped = false;              // the wave's knobs turned (src/clockosc.h, Shape)
     ClockOscBank::Shape shape;
     bool gate = false;                // a key (or the hold pedal) down: the crystal's damper off
+    double peak = 0;                  // the level without the envelope (the bell's own amplifier)
   };
   const LeadPatch& patch() const { return *patch_; }
+  int boardIx() const { return boardIx_; }  // (its synthesizer's board, src/lead.cc)
   void setControls(const Controls& c) { ctl_ = c; }
   void seed(unsigned s) override;
   double testResponse() const override { return v_; }
@@ -224,8 +227,8 @@ class Lead : public Tube {
   double tempC_ = 25, tempDrift_ = 0;
   double re_ = 1.5, leak_ = 1e-9;  // the expo transistor's emitter resistance (ohm), leakage (A)
   double coreCurrent(double note, double tempC) const;
-  // The board (shared by the voices) and this voice's own imperfections.
-  int id_ = -1;
+  // The board (shared by the patch's voices) and this voice's own imperfections.
+  int boardIx_ = 0, id_ = -1;
   double kAnalog_ = 1;
   double tcErr_ = 0;      // the expo's tempco compensation error (share of VT's drift left)
   double vos_[5] = {};    // the ladder pairs' offsets (V)
@@ -267,6 +270,7 @@ class Lead : public Tube {
   double xtalk_ = 0;      // the others' slopes through the wires (dV/dt on this ramp)
   // The sound circuit (LeadPatch): simple_ = the plain sawtooth (lead-saw).
   const LeadPatch* patch_;
+  LeadPatch ownPatch_{""};  // (a patch changed by a knob: PJ_STRINGS_ENSEMBLE)
   std::unique_ptr<ClockOscBank> bank_;
   bool simple_ = true;
   double sound(double saw);           // the core's outputs through the patch's circuit, volts around 0
@@ -404,9 +408,75 @@ class Lead : public Tube {
   // uses the flip-flops (sub, sub2, ring).
   double dt_ = 1.0 / 48000, invC_ = 1e9;
   bool shaped_ = false, flipflops_ = false;
+  // The circuit's own rate: the core, the sound circuit and the ladder run at os_ x the output's
+  // (PJ_LEAD_OS, 2; the overdrive and the wavefolder 2 x that), brought back by dec_ (the bell's
+  // product by decB_); the clocked oscillators (their own 4x), the singers and the glass at 1.
+  int os_ = 1;
+  double fsC_ = 48000, dtC_ = 1.0 / 48000, noiseOs_ = 1, brA1_ = 0.45, brA2_ = 0.06;
+  Decimator dec_, decB_;
+  // The amplifier's curve at 2x too (an oversampled voice's): up_, the curve, otaDec_; what goes
+  // beside it (the closed bleed, the halo's side) as late (otaLag_ samples, a ring).
+  bool otaOs_ = false;
+  Interp2 up_;
+  Decimator otaDec_;
+  int otaLag_ = 0, lagPos_ = 0;
+  std::vector<double> lagY_, lagS_;
+  // The ladder's late feedback made up (PJ_LADDER_COMP): its cutoff and resonance placed where an
+  // ideal ladder's are (the resonance at the cutoff, r 1 the edge of oscillation); the resonance
+  // as the ladder takes it (resEff_: its passband's make-up).
+  bool ladderComp_ = true;
+  double stepRate_ = 96000;
+  // The bell (pad-new-age) past the amplifier, struck (PJ_BELL_POST): its sample, its amplifier's
+  // gain gliding to the strike, the main amplifier's level at the key's release.
+  bool bellPost_ = true;
+  double bellRaw_ = 0, bellGain_ = 0, lvOff_ = 0;
+  bool gateWas_ = false;
+  double vLate_ = 0.3, vBack_[2] = {0.3, 0.3};  // the ramp as late as its band-limited output (one or two back)
+  // A band-limited step train (the ramp's resets, the pulse's edges, the flip-flops, the second
+  // core): the naive signal, and each step's residual spread about it: the two-sample polyBLEP (the
+  // integrated linear B-spline, one sample late), or with four the cubic B-spline's over four
+  // samples (two late; at 2x a C7 ramp's folded content 55 -> 83 dB down, tools: blepsim).
+  struct Blep {
+    bool four = false;
+    double z[3] = {}, c[4] = {};
+    void push(double x) { z[0] = z[1]; z[1] = z[2]; z[2] = x; }
+    // A step of h, d of this sample after it.
+    void step(double h, double d) {
+      d = std::clamp(d, 0.0, 1.0);
+      const double e = 1 - d;
+      if (!four) {
+        c[1] += h * d * d / 2;
+        c[2] -= h * e * e / 2;
+        return;
+      }
+      const double u = d - 1, d2 = d * d, e2 = e * e, u2 = u * u;
+      c[0] += h * d2 * d2 / 24;
+      c[1] += h * (0.5 + 2 * u / 3 - u * u2 / 3 - u2 * u2 / 8);
+      c[2] -= h * (0.5 - 2 * d / 3 + d * d2 / 3 - d2 * d2 / 8);
+      c[3] -= h * e2 * e2 / 24;
+    }
+    double out() {
+      if (!four) {
+        const double o = z[1] + c[1];
+        c[1] = c[2];
+        c[2] = 0;
+        return o;
+      }
+      const double o = z[0] + c[0];
+      c[0] = c[1];
+      c[1] = c[2];
+      c[2] = c[3];
+      c[3] = 0;
+      return o;
+    }
+    void reset(double v) {
+      z[0] = z[1] = z[2] = v;
+      c[0] = c[1] = c[2] = c[3] = 0;
+    }
+  } bR_, bP_, bF1_, bF2_, b2_;
   // Autotune: cents per C (MIDI 0, 12, ... 120), interpolated.
   double tune_[11] = {};
-  // Ladder (4 stages, 2x oversampled), amplifier.
+  // Ladder (4 stages, stepped at stepRate_), amplifier.
   double yR_[4] = {}, wR_[4] = {}, y4PrevR_ = 0;  // the right's ladder (a twin: src/clockosc.h)
   bool stereo_ = false;  // (a twin's right: its own ladder and amplifier)
   double xR_ = 0;  // the right's drive this sample

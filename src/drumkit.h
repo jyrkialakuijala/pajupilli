@@ -1,10 +1,9 @@
-// The drum kit: General MIDI's drum keys (channel 10: 35 .. 81) on the
-// percussion that is built. The MIDI file player (-play) asks drumFor() which
-// instrument plays a key; live (-inst drums, -pads drums) plays a DrumKit:
-// one small pool for each of those instruments, all in the same room.
-//
-// (The kit's own models, cymbals, hi-hat, snare (research/jazz_drums.md,
-// research/cymbal_plan.md), are to be routed here.)
+// The drum kit: General MIDI's drum keys (channel 10: 35 .. 87, GS's and XG's
+// below 35) on the percussion that is built. The MIDI file player (-play) asks
+// drumFor() which instrument plays a key; live (-inst drums, -pads drums) plays a
+// DrumKit: one small pool for each of those instruments, all in the same room.
+// Every key 35 .. 87 has its own model (the kick, the snares, hi-hat, cymbals,
+// toms, the hand drums and small percussion).
 #pragma once
 
 #include <memory>
@@ -30,9 +29,17 @@ inline Kit kitFor(int program) {
   return program >= 40 && program <= 47 ? Kit::kBrush : program >= 32 && program <= 39 ? Kit::kJazz : Kit::kStandard;
 }
 bool brushKitWanted();
+// The live kit by PJ_KIT (drumkit.cc): the drummer and the kit program.
+void liveKit(Kit* kit, int* program);
 // gs: the file says it is GS or General MIDI 2 (what the keys below 35
 // mean; else they are read as XG's).
-Drum drumFor(int gmKey, Kit kit = brushKitWanted() ? Kit::kBrush : Kit::kStandard, bool gs = false);
+// program: the drum channel's kit program as sent (-1: not said): the Orchestra kit (48) has its timpani
+// and concert drums (drumkit.cc).
+Drum drumFor(int gmKey, Kit kit = brushKitWanted() ? Kit::kBrush : Kit::kStandard, bool gs = false, int program = -1);
+bool orchestraKit(int program);
+// The kit the piece is played with (-play: its drum channel's at the first stroke; live: the DrumKit's): its
+// drums' gains (drumGainDb, drumTrimDb) are that kit's.
+Kit& drumKitNow();
 // The stroke that sounds a key at the SoundFonts' level for this velocity, and the instrument's
 // gain (dB) that goes with it (drumkit.cc; tools/gmcompare.py kits --emit).
 // The charrasca's keys (down, up, down winding down, long) in a piece where it plays for the triangle (src/midifile.cc).
@@ -41,7 +48,7 @@ bool& charrascaPlays();
 // The caxixi's keys (the gourd, the woven side) in a piece where it plays for the triangle (EthnicBeats.md).
 constexpr int kKeyCaxixi = 2;
 bool& caxixiPlays();
-int drumVelocity(int gmKey, Kit kit, int velocity);
+int drumVelocity(int gmKey, Kit kit, int velocity, int program = -1);
 double drumGainDb(const char* inst);  // the player's share (the room hears it)
 // The bass drum the drummer brought for this piece (src/kick.cc kKicks): keys 35 and 36 play it.
 // Chosen by chooseKick from the piece's setup (-play); nullptr: the 18" jazz kick. PJ_KICK_KIND
@@ -54,6 +61,7 @@ struct KickSetup {
   int orchestral = 0;     // ... strings, orchestral brass, woodwinds, timpani (GM 41 .. 61, 69 .. 76)
   bool brassSection = false, electricBass = false, uprightBass = false, organ = false, brushes = false;
   double kicksPerBeat = 0, kickVel = 0, kickOnBeat = 0;  // the drum channel's 35/36: how many, how hard, on the beat
+  int kitProgram = -1;    // the drum channel's kit as the file chose it (-1: none said)
 };
 const char* chooseKick(const KickSetup& s, std::string* why);
 // The kit tuned for the piece (src/kittune.h), with its bass drum chosen: each setup's tuning (the
@@ -104,8 +112,8 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
 class DrumKit {
  public:
   // voices: strokes ringing at once on each instrument.
-  // Live, the kit is the Brush kit unless told otherwise.
-  explicit DrumKit(const RoomSpec* room = nullptr, bool verbose = false, int voices = 4, Kit kit = Kit::kBrush);
+  // Live, the kit is the Brush kit unless told otherwise (liveKit, PJ_KIT).
+  explicit DrumKit(const RoomSpec* room = nullptr, bool verbose = false, int voices = 4, Kit kit = Kit::kBrush, int program = -1);
   // A stroke on a drum key; false: nothing is built for it.
   bool noteOn(int gmKey, int velocity);
   void noteOff(int gmKey);
@@ -117,6 +125,7 @@ class DrumKit {
 
  private:
   Kit kit_ = Kit::kBrush;
+  int program_ = -1;
   struct Part {
     const Instrument* inst;
     std::unique_ptr<Calibration> cal;

@@ -1,0 +1,85 @@
+// The drum machines (research/drums.md 4.4; weaknesses.md 13.2): two instruments that each play
+// many General MIDI drum keys themselves, as perc-extras does, for the GS / GM2 drum sets the
+// acoustic kits cannot stand in for.
+//
+// -inst analog-kit: the analog drum machine of the TR-808 family (GS "TR-808" set, program 25;
+// GM2 "Analog" set), its voice circuits modelled block by block after the published analyses
+// (Werner, Abel & Smith, DAFx 2014 bass drum, ICMC 2014 cymbal, AES 2014 cowbell; the service
+// notes): a 1-ms trigger pulse whose height is the accent (4 .. 14 V), pulse shapers (RC
+// differentiators clipped by a diode), bridged-T resonators (two-pole band-passes) rung by the
+// pulse, envelope generators as diode-charged RC discharges, six Schmitt-trigger square
+// oscillators through band-passes for the metal, a noise transistor for the snare's snappy, the
+// clap and the maracas. Each key is one circuit that a new trigger rings again, as on the machine.
+//   35 bass drum, decay long   36 bass drum              37 rim shot     38 snare
+//   39 hand clap               40 snare, tone and snappy up
+//   41 43 low toms  45 47 mid toms  48 50 high toms (each the lower first)
+//   42 closed hat (chokes 46)  44 closed hat, the pedal's   46 open hat   49 cymbal
+//   56 cowbell   62 63 64 congas high, mid, low   70 maracas   75 claves
+//
+// -inst electronic-kit: the GS "Electronic" set (program 24): the mid-80s machines that are part
+// analog, part digital: a kick whose VCO (a triangle core shaped toward a sine) falls from three
+// times its pitch, with an attack click; the hexagonal pads' synth toms (a VCO swept down by an RC
+// envelope, plus noise through a VCF); a snare of a VCO and swept, filtered noise; the same snare
+// through a small room's reverb shut by a gate; the reversed cymbal.
+//   36 kick   38 snare   40 gated snare   41 43 45 47 48 50 toms, low to high   52 reverse cymbal
+// The keys not listed are the Standard kit's (the GS sets' fall-back): drumMachineKey().
+//
+// Velocity is the machine's accent: the trigger's height into the circuits (a hard kick bends
+// higher: the bridged-T's transistor conducts on deeper swings) and, as a level, the rest of
+// General MIDI's curve. Note-offs change nothing. PJ_DM_OUT: the output x this (1).
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "performer.h"
+#include "rng.h"
+#include "tube.h"
+
+namespace pajupilli {
+
+bool analogKit(const Instrument& inst);      // -inst analog-kit
+bool electronicKit(const Instrument& inst);  // -inst electronic-kit
+bool drumMachine(const Instrument& inst);    // either
+// Whether the kit (analog: true; electronic: false) has a sound of its own on this GM key.
+bool drumMachineKey(bool analog, int key);
+
+class DrumMachineModel : public Tube {
+ public:
+  explicit DrumMachineModel(const Instrument& inst);
+  ~DrumMachineModel() override;
+  // A stroke on a GM key; v: 0 .. 1 (the velocity / 127). Keys the kit lacks: nothing.
+  void hit(int key, double v);
+  bool asleep() const;
+  double testResponse() const override { return last_; }
+  void resetAir() override;
+
+  // (the circuits' shared parts, for them)
+  struct Shared;
+  struct Circuit;
+
+ private:
+  void controlStep() override {}
+  float sample() override;
+  bool analog_;
+  std::unique_ptr<Shared> sh_;
+  std::vector<std::unique_ptr<Circuit>> c_;  // by key - 35 (nullptr: none)
+  std::vector<Circuit*> awake_;
+  float last_ = 0, out_ = 1;
+  unsigned tick_ = 0;
+};
+
+class DrumMachinePlayer : public Performer {
+ public:
+  explicit DrumMachinePlayer(DrumMachineModel& m);
+  void noteOn(int midi, int velocity) override;
+  void noteOff(int) override {}
+  void render(float* out, int n) override;
+  void setHold(bool) override {}
+  void seed(unsigned) override {}
+
+ private:
+  DrumMachineModel& m_;
+};
+
+}  // namespace pajupilli

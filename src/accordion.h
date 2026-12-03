@@ -5,8 +5,8 @@
 // Every key opens a pallet over its reeds' chamber; each reed set has two
 // reeds on one plate (src/freereed.h), one speaking on the push, the other on
 // the pull, each a little different. One bellows feeds them all: its
-// pressure follows the arm (the key's velocity: how hard the player pushes;
-// CC2 / channel pressure on top), sags a little under the air a chord takes,
+// pressure follows the arm (the key's velocity: how hard the player pushes,
+// channel pressure on top; once a file sends CC 2, CC 2 alone), sags a little under the air a chord takes,
 // and reverses now and then as the bellows run out, every few seconds,
 // between notes if it can (the push reeds hand over to the pull reeds
 // through a short gap as the pressure passes zero).
@@ -29,6 +29,7 @@
 // (the bass box), the treble from the right.
 #pragma once
 
+#include <algorithm>
 #include <vector>
 
 #include "freereed.h"
@@ -101,9 +102,15 @@ class AccordionPlayer : public Performer {
   void render(float* out, int n) override;
   void setHold(bool) override {}  // (no sustain pedal)
   void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
+  // CC 2: the arm itself, in place of the keys' velocity, from the first one on.
+  bool breathController(double x) override {
+    bellowsCtl_ = std::clamp(x, 0.0, 1.0);
+    return true;
+  }
 
  private:
   double pressure(int velocity) const;
+  double bellowsCtl_ = -1;  // (CC 2, 0..1; < 0: none sent, the keys' velocity and pressure)
   AccordionModel& m_;
   bool bandoneon_;
   bool down_[128] = {};
