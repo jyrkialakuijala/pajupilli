@@ -2103,14 +2103,14 @@ constexpr JustIv kJustIv[12] = {{0.0, 1.0},   {11.7, 0.1},  {3.9, 0.15},  {15.6,
 // anchors x exp(-0.1 / 3 s)); +-35 c.
 void OrganModel::justSolve() {
   int note[64], n = 0;
-  long long sig = 0;
+  unsigned long long sig = 0;
   for (int m = 0; m < 128 && n < 64; ++m) {
     bool down = held_[m];
     for (int d = 0; d < 4; ++d) down |= heldOn_[d][m];
     if (down) {
       if (jiSince_[m] < 0) jiSince_[m] = now_;
       note[n++] = m;
-      sig = sig * 1000003 + m + 1;
+      sig = sig * 1000003u + unsigned(m + 1);
     } else {
       jiSince_[m] = -1;
       jiTarget_[m] = 0;
@@ -2131,7 +2131,7 @@ void OrganModel::justSolve() {
       if (!landing && !ahead[m]) continue;
       list[k++] = m;
       virt[m] = !down;
-      sig = sig * 1000003 + m + 500;
+      sig = sig * 1000003u + unsigned(m + 500);
     }
     if (k > 0) {
       std::copy(list, list + k, note);

@@ -237,13 +237,19 @@ class Lead : public Tube {
   // few a second), each pulled back by a PID loop, so the setting is right on
   // average (the integral term: no lasting bias) and is never left drifting.
   struct Wander {
-    double x = 0, integ = 0;
+    double x = 0, integ = 0, pend = 0;
     // One control block: a kick (0 most of the time), then the PID's pull;
-    // the derivative term, taken implicitly, resists fast change.
+    // the derivative term, taken implicitly, resists fast change. (A kick is a part settling, not a
+    // switch: it comes in over ~5 ms. Taken in one block, the pads' gain stepped a few times a
+    // second, -15 to -20 dB re their level, the most of warm's and bowed's top over 9 kHz:
+    // review/pads.md 3.)
     void step(double kick, double dt) {
       constexpr double kp = 4, ki = 4, kd = 0.5;  // critically damped, ~0.5 s
+      pend += kick;
+      const double in = pend * (1 - std::exp(-dt / 0.005));
+      pend -= in;
       integ += x * dt;
-      x += (kick - dt * (kp * x + ki * integ)) / (1 + kd);
+      x += (in - dt * (kp * x + ki * integ)) / (1 + kd);
     }
   } fcWander_, resWander_;
   double kWander_ = 1;
@@ -405,6 +411,8 @@ class Lead : public Tube {
   bool stereo_ = false;  // (a twin's right: its own ladder and amplifier)
   double xR_ = 0;  // the right's drive this sample
   double y_[4] = {}, w_[4] = {}, y4Prev_ = 0, g_ = 0.1, res_ = 0.3, vt2_ = 0.0514;
+  // (the ladder's cutoff and resonance move sample by sample to the block's settings: per block they stepped)
+  double dG_ = 0, dRes_ = 0;
   double level_ = 0;
   Rng rng_{1};
   double urand() { return rng_.sym(); }  // -1 .. 1

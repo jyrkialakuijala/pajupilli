@@ -852,7 +852,10 @@ def leads():
     # own frequency (by its phase) is within 0.1 c of the note.
     slack = {'lead-charang': 9, 'synth-strings-1': 10, 'synth-strings-2': 8,
              'lead-voice': 6, 'synth-voice': 6, 'pad-new-age': 8, 'pad-warm': 7, 'pad-choir': 8, 'pad-sweep': 8,
-             'pad-halo': 5, 'pad-polysynth': 6}
+             'pad-halo': 5, 'pad-polysynth': 6,
+             # (the filter's wander moves the tracker's reading by a cent: with PJ_FILTERWANDER=0 F#4 reads +3 c,
+             # with it +3 or +4 as its kicks fall; review/pads.md 3's slewed kicks fell the other way)
+             'synth-bass-2-clean': 4}
     insts = ['lead-saw', 'lead-square', 'lead-calliope', 'lead-chiff', 'lead-charang', 'lead-voice',
              'lead-fifths', 'lead-bass+lead', 'lead-bass+lead-nolfo', 'synth-bass-1', 'synth-bass-2', 'synth-bass-1-clean', 'synth-bass-2-clean', 'synth-strings-1',
              'synth-strings-2', 'synth-voice', 'synth-brass-1', 'synth-brass-2', 'melodic-tom', 'synth-drum',
@@ -874,6 +877,27 @@ def leads():
         check(f'NaN recovery ({inst})', r.returncode == 0, r.stdout.strip())
         ns = cpu_time(['-inst', inst, '-note', '57', '-secs', '4'], env={'PJ_NOCAL': '1'}) / (4 * 48000) * 1e9
         check(f'real-time margin ({inst})', ns < 800, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
+    # Silent until the first key (weaknesses.md 2.7): a synth part entering after a second, in -play
+    # and in -seq; its closed amplifiers' bleed and the mains hum (83 to 101 dB down) from the key on.
+    import struct
+    said, bad = [], []
+    with tempfile.TemporaryDirectory() as td:
+        for prog, name in ((38, 'synth-bass-1'), (88, 'pad-new-age'), (95, 'pad-sweep'), (118, 'synth-drum')):
+            trk = (b'\x00\xff\x51\x03' + (500000).to_bytes(3, 'big') + bytes([0, 0xC0, prog]) + b'\x87\x40' + bytes([0x90, 60, 100]) +
+                   b'\x84\x40' + bytes([0x80, 60, 0]) + b'\x87\x40\xff\x2f\x00')
+            mid, wav = os.path.join(td, f'{prog}.mid'), os.path.join(td, f'{prog}.wav')
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
+            run(['-play', mid, '-o', wav])
+            x = wav_mono(wav)
+            pre = max(abs(v) for v in x[:int(0.95 * 48000)])
+            note = max(abs(v) for v in x[48000:int(1.6 * 48000)])
+            seq = os.path.join(td, f'{prog}s.wav')
+            run(['-inst', name, '-seq', 'wait 1 on 60 100 wait 0.3 off 60', '-o', seq])
+            pre2 = max(abs(v) for v in wav_mono(seq)[:int(0.95 * 48000)])
+            said.append(f'{name} {pre:.0e} / {pre2:.0e}')
+            if pre > 0 or pre2 > 0 or note < 1e-3:
+                bad.append(name)
+    check('synths silent before their first key (-play / -seq)', not bad, ', '.join(said) + (f'; sounding: {bad}' if bad else ''))
 
 
 def wav_mono(path):
@@ -5894,7 +5918,8 @@ def choir():
     # In tune: a lone key, the unison of the parts at ease there (cents of the whole choir).
     bad = []
     for m in (40, 48, 60, 72, 81, 84, 33, 36, 96):
-        r = run(['-inst', 'choir', '-note', str(m), '-secs', '2.5'], env={'PJ_THREADS': '4'})
+        # (4 s: the sopranos' vibrato swings ~28 c, and 2.5 s held too few of its cycles: A5 read +11 c, +4 over 4 s)
+        r = run(['-inst', 'choir', '-note', str(m), '-secs', '4'], env={'PJ_THREADS': '4'})
         g = re.search(r'played ([\d.]+) Hz \(([+-]\d+) cents\)', r.stdout)
         c = float(g.group(2)) if g else 1e9
         if m > 84: c += 1200  # (C7: the sopranos an octave down)
@@ -7294,6 +7319,75 @@ def brass_section():
         check(f'real-time margin (brass-section, {mode}: {5 if mode == "pop" else 10} players)', ns < lim,
               f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
 
+def lead_singer():
+    """The lead singer (GM 85, src/jazzsinger.h): a jazz singer who scats a file's part. A short line
+    sounds, finite; its held G4 in tune (within 15 c); the log names the voice and the syllables."""
+    import struct
+    import numpy as np
+    from scipy.io import wavfile
+    def vlq(n):
+        b = [n & 0x7f]; n >>= 7
+        while n: b.insert(0, (n & 0x7f) | 0x80); n >>= 7
+        return bytes(b)
+    ev, first = vlq(0) + b'\xff\x51\x03' + (500000).to_bytes(3, 'big') + vlq(0) + bytes([0xC0, 85]), True
+    for k, d in ((60, 1), (62, 1), (64, 1), (65, 1), (67, 4)):
+        ev += vlq(480 if first else 0) + bytes([0x90, k, 90]) + vlq(480 * d) + bytes([0x80, k, 0]); first = False
+    ev += vlq(960) + b'\xff\x2f\x00'
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 's.mid'), os.path.join(d, 's.wav')
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(ev)) + ev)
+        r = run(['-play', mid, '-room', 'dry', '-o', wav], env={'PJ_PLAY_RINGOUT': '0'})
+        fs, x = wavfile.read(wav)
+    x = x.astype(float).mean(1)
+    seg = x[int(3.0 * fs):int(4.2 * fs)]
+    sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 18))
+    f = np.fft.rfftfreq(1 << 18, 1 / fs)
+    k = np.argmax(sp * ((f > 300) & (f < 500)))
+    cents = 1200 * math.log2(f[k] / 392.0)
+    said = re.search(r'the lead voice sung by an? (\w+).*it begins: ([A-Z ]+)', r.stderr)
+    check('lead singer: a line sung, finite, its held G4 in tune (15 c), the voice and syllables named',
+          np.isfinite(x).all() and np.abs(x).max() > 0.05 and abs(cents) <= 15 and said is not None,
+          f'peak {np.abs(x).max():.2f}, G4 {cents:+.0f} c' + (f', {said.group(1)}: {said.group(2).strip()}' if said else ', not named'))
+
+def organ_janakkala():
+    """The second church organ (-organ janakkala, after Janakkala, Porthan 1993; src/organplan.cc): a file's
+    organ part draws its own stops in every style the plan has: chords (the pleno, which takes the French
+    grand choeur's place: it has no swell and no fonds), slow long notes (the Brustwerk's Querflöte), two
+    lines. Each sounds, finite, and names no stop of the large organ. (The cantus firmus and the trio have
+    their own registrations too, not reached here.)"""
+    import struct
+    import numpy as np
+    from scipy.io import wavfile
+    def smf(path, notes, bpm=90):  # notes: (beat, beats, key, channel)
+        ev = []
+        for b, d, k, ch in notes:
+            ev += [(round(b * 480), 1, bytes([0x90 | ch, k, 80])), (round((b + d) * 480), 0, bytes([0x80 | ch, k, 0]))]
+        data, last = b'\x00\xff\x51\x03' + int(60e6 / bpm).to_bytes(3, 'big') + b'\x00\xc0\x13\x00\xc1\x13', 0
+        for t, _, m in sorted(ev):
+            dt, v = t - last, []
+            v.append(dt & 0x7f)
+            dt >>= 7
+            while dt: v.insert(0, (dt & 0x7f) | 0x80); dt >>= 7
+            data += bytes(v) + m
+            last = t
+        data += b'\x00\xff\x2f\x00'
+        open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(data)) + data)
+    chords = [(4 * i, 4, k, 0) for i, ch in enumerate(([48, 55, 60, 64], [53, 57, 60, 65], [55, 59, 62, 67], [48, 55, 60, 64])) for k in ch]
+    slow = [(8 * i, 8, k, 0) for i, k in enumerate((60, 62, 64, 62))] + [(8 * i, 8, k, 0) for i, k in enumerate((48, 50, 52, 50))]
+    trio = [(0.5 * i, 0.5, 72 + (0, 2, 4, 5, 7, 5, 4, 2)[i % 8], 0) for i in range(32)] + \
+           [(0.5 * i, 0.5, 55 + (0, 4, 7, 4)[i % 4], 1) for i in range(32)]
+    with tempfile.TemporaryDirectory() as d:
+        for name, notes, bpm in (('chords', chords, 90), ('slow', slow, 40), ('two lines', trio, 100)):
+            mid, wav = os.path.join(d, 'o.mid'), os.path.join(d, 'o.wav')
+            smf(mid, notes, bpm)
+            r = run(['-organ', 'janakkala', '-play', mid, '-o', wav], env={'PJ_PLAY_RINGOUT': '0'})
+            info(f"organ janakkala: {name}", "; ".join(l.strip() for l in r.stderr.split("\n") if re.search(r"^ {6}(the|a |meditative)", l))[:200])
+            x = wavfile.read(wav)[1].astype(float) if os.path.exists(wav) else np.zeros(1)
+            stops = set(re.findall(r'([a-z][a-z0-9_]*\d[a-z0-9_]*)', ' '.join(l for l in r.stderr.split('\n') if re.search(r'bar \d+:', l))))
+            foreign = sorted(t for t in stops if not t.startswith('j_') and t not in ('line',))
+            check(f'organ janakkala: {name} sounds from its own stops', np.isfinite(x).all() and np.abs(x).max() > 0.02 and not foreign,
+                  f'peak {np.abs(x).max():.3f}' + (f'; not its stops: {", ".join(foreign[:6])}' if foreign else ''))
+
 def organ_continuo():
     """The church organ under an orchestra is its basso continuo (src/organplan.h; the owner, on
     Bach's Christmas Oratorio): registered by who plays, never the solo plan's build-up to the
@@ -7630,5 +7724,5 @@ def main():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, brush_swirl, gm2_extras, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, electric_guitars, guitar_harmonics, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bagpipe_drones, organ, organ_stops, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel)
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, brush_swirl, gm2_extras, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, electric_guitars, guitar_harmonics, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, lead_singer, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel)
     sys.exit(main())

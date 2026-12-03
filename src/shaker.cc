@@ -1040,7 +1040,9 @@ void ShakerPlayer::noteOn(int midi, int velocity) {
   // a maraca's hits grow with the speed and with the seeds thrown; the
   // shaker's lighter grains, the jingles and bells need a steeper hand.
   const Shaker::Type t = m_.shaker().type();
-  const double ex = t == Shaker::Type::kMaracas ? 1.4 : t == Shaker::Type::kShaker ? 1.35 : t == Shaker::Type::kCabasa ? 1.2 : 1.4;
+  // (the jingle bell 1.2: at the tambourine's 1.4 it spanned 38 dB, its soft shakes 8 dB under the curve)
+  const double ex = t == Shaker::Type::kMaracas ? 1.4 : t == Shaker::Type::kShaker ? 1.35 : t == Shaker::Type::kCabasa ? 1.2 :
+                    t == Shaker::Type::kJingleBell ? 1.2 : 1.4;
   double v = handSpeed(velocity, dyn_, ex);
   // The shaker's pull is the weaker half of its stroke.
   if (m_.shaker().type() == Shaker::Type::kShaker && (hand_ & 1)) v *= 0.7;

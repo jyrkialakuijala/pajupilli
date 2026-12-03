@@ -491,7 +491,9 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
   const double beatsAll = double(endAll) / tpq, perBeat = notes.size() / std::max(1.0, beatsAll);
   const double bpm0 = bpmAt(0);
   const bool meditative = !trio && cantus < 0 && bpm0 <= 66 && allDur[allDur.size() / 2] >= tpq && perBeat < 3;
-  const bool grandChoeur = !trio && cantus < 0 && !meditative && chordal >= 0.5;
+  // (the grand choeur is the French romantic organ's: the North German Janakkala has no swell, no fonds to couple; its
+  // chordal pieces take the pleno. Its registrations named the large organ's stops, which it has not: silence)
+  const bool grandChoeur = !trio && cantus < 0 && !meditative && chordal >= 0.5 && organDisposition() != 1;
   const double minutes = [&] {
     double sec = 0, b = bpmAt(0);
     for (long t = 0; t < endAll; t += tpq) b = bpmAt(t), sec += 60 / b;
@@ -508,17 +510,27 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
     std::map<int, int> man;
     for (int t : upper) man[t] = t == cantus ? 1 : 2;
     if (pedal >= 0) man[pedal] = 3;
-    std::snprintf(buf, sizeof buf, "a cantus firmus (line %d): the melody on the swell's cornet, the accompaniment on the "
-                  "Positiv's flutes; Pedal Subbass 16', Gedacktbass 8'", cantus);
-    fixedPlan(buf, "gedackt8,flute4,nasard223,waldflote2,terz135,rohrgedackt8,gedacktflote4,subbass16,gedacktbass8", 1, man);
+    // (After Janakkala: the melody on the Brustwerk's Gedackt, flute and Octav 2' with the Tertia, a cornet of
+    // its own; the accompaniment on the Rückpositiv's Gedackt 8' and Rohrflöte 4'.)
+    const bool jan = organDisposition() == 1;
+    std::snprintf(buf, sizeof buf, jan ? "a cantus firmus (line %d): the melody on the Brustwerk's Gedackt, Octav 2' and Tertia, the "
+                                         "accompaniment on the Rückpositiv's flutes; Pedal Subbass 16', Octav 8'"
+                                       : "a cantus firmus (line %d): the melody on the swell's cornet, the accompaniment on the "
+                                         "Positiv's flutes; Pedal Subbass 16', Gedacktbass 8'", cantus);
+    fixedPlan(buf, jan ? "j_bw_gedackt8,j_bw_gedacktflot4,j_bw_octav2,j_bw_tertia,j_rp_gedackt8,j_rp_rohrflot4,j_p_subbass16,j_p_octav8"
+                       : "gedackt8,flute4,nasard223,waldflote2,terz135,rohrgedackt8,gedacktflote4,subbass16,gedacktbass8", 1, man);
     return plan;
   }
   if (meditative) {
     std::map<int, int> man;
     for (int t : upper) man[t] = 1;
     if (pedal >= 0) man[pedal] = 3;
-    fixedPlan("meditative (slow, long notes): the swell's strings, the Gamba and the Voix celeste, the box half open; "
-              "Pedal Subbass 16'", "gamba8,celeste8,subbass16", 0.55, man);
+    // (After Janakkala, no strings and no box: the Brustwerk's Querflöte 8', its softest voice.)
+    if (organDisposition() == 1)
+      fixedPlan("meditative (slow, long notes): the Brustwerk's Querflöte 8'; Pedal Subbass 16'", "j_bw_querflot8,j_p_subbass16", 1, man);
+    else
+      fixedPlan("meditative (slow, long notes): the swell's strings, the Gamba and the Voix celeste, the box half open; "
+                "Pedal Subbass 16'", "gamba8,celeste8,subbass16", 0.55, man);
     return plan;
   }
   if (trio) {
@@ -526,10 +538,18 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
     // on the Positiv; at each structural change (a general pause, a tempo's
     // change: a new section) the left hand to the other of the Positiv and the
     // swell, a little more (a clearly slower section a little less).
-    const char* const kLeft[2][3] = {{"rohrgedackt8,gedacktflote4", "rohrgedackt8,posoctave4", "rohrgedackt8,gedacktflote4,sesquialtera"},
-                                     {"gedackt8,flute4", "gedackt8,flute4,nasard223", "gedackt8,flute4,waldflote2"}};
-    const char* const kRight[3] = {"rohrflote8,octave4", "principal8,rohrflote8", "principal8,octave4"};
-    const char* const kBass[3] = {"subbass16,octavbass8", "subbass16,octavbass8,choralbass4", "subbass16,violonbass16,octavbass8,choralbass4"};
+    const bool jan = organDisposition() == 1;  // (after Janakkala: its Rückpositiv, Brustwerk, Hauptwerk and Pedal alike)
+    const char* const kLeftM[2][3] = {{"rohrgedackt8,gedacktflote4", "rohrgedackt8,posoctave4", "rohrgedackt8,gedacktflote4,sesquialtera"},
+                                      {"gedackt8,flute4", "gedackt8,flute4,nasard223", "gedackt8,flute4,waldflote2"}};
+    const char* const kLeftJ[2][3] = {{"j_rp_gedackt8,j_rp_rohrflot4", "j_rp_gedackt8,j_rp_octav4", "j_rp_gedackt8,j_rp_rohrflot4,j_rp_sesquialter"},
+                                      {"j_bw_gedackt8,j_bw_gedacktflot4", "j_bw_querflot8,j_bw_gedacktflot4", "j_bw_gedackt8,j_bw_gedacktflot4,j_bw_octav2"}};
+    const char* const kRightM[3] = {"rohrflote8,octave4", "principal8,rohrflote8", "principal8,octave4"};
+    const char* const kRightJ[3] = {"j_hw_rohrflot8,j_hw_octav4", "j_hw_principal8,j_hw_rohrflot8", "j_hw_principal8,j_hw_octav4"};
+    const char* const kBassM[3] = {"subbass16,octavbass8", "subbass16,octavbass8,choralbass4", "subbass16,violonbass16,octavbass8,choralbass4"};
+    const char* const kBassJ[3] = {"j_p_subbass16,j_p_octav8", "j_p_subbass16,j_p_octav8,j_p_octav4", "j_p_principal16,j_p_subbass16,j_p_octav8,j_p_octav4"};
+    const char* const (&kLeft)[2][3] = jan ? kLeftJ : kLeftM;
+    const char* const (&kRight)[3] = jan ? kRightJ : kRightM;
+    const char* const (&kBass)[3] = jan ? kBassJ : kBassM;
     long endT = 0;
     for (const OrganNote& n : notes) endT = std::max(endT, n.off);
     std::vector<long> secs = {0};

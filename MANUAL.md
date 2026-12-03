@@ -158,8 +158,9 @@ the square root. Same Boehm fingerings; the piccolo has a D foot. Each runs at i
 the bore keeps its 96 points, resampled to 48 kHz. Offline commands take `-inst` too, with
 sounding MIDI notes (`./pajupilli -inst bass -note 48`).
 
-Velocity is the breath: x e^(1.05 (dyn − 0.5)) on the transverse flutes (since 2026-12-03; it
-was 0.6, still the duct and end-blown flutes'), so velocity 16 to 127 about doubles the
+Velocity is the breath: x e^(1.05 (dyn − 0.5)) on the concert flutes (`flute`, `flute-c`; since
+2026-12-03; it was 0.6, still the piccolo's, the alto and bass flutes' (with 1.05 their slurs broke)
+and the duct and end-blown flutes'), so velocity 16 to 127 about doubles the
 pressure, the order of a flutist's pp to ff on one note (Fletcher 1975; the figure from memory,
 not checked against the paper). In the first octave a
 soft key is darker and softer by the jet itself (D4: 5.4 dB from velocity 16 to 127 by the model
@@ -1697,7 +1698,7 @@ amp module's "bass-stack".
   - 10 cm from the saddle, over the coil's bridge end, ±6 mm a stroke (`PJ_PICK_PLACE`; the
     brightness knob moves it);
   - down strokes (along the body and a little into it), and up strokes between them while notes
-    come within 0.3 s (along it and a little out: 30 % deeper, `PJ_PICK_UP`, and still 2.4 dB
+    come within 0.3 s (along it and a little out: 45 % deeper, `PJ_PICK_UP`, and still 2.4 dB
     weaker); `PJ_PICK_DOWN=1` downstrokes only;
   - the palm (`PJ_PICK_MUTE` 0..1: up to depth 8 at 12 mm, lifted a little on accents): the open
     E's 4th harmonic gone in 0.11 s, its fundamental thudding on to -30 dB at 0.46 s. Carol Kaye's
@@ -3395,6 +3396,10 @@ The sustain pedal holds; pitch bend ±2 semitones.
 `-inst lead-saw` is GM's sawtooth lead (82), built from a circuit rather than a stored waveform
 (`research/synth_leads.md`; the reference simulations in `tools/circuit.py` need ngspice).
 
+A synth part is silent until its first key (`-play`, `-seq`): its oscillators run from power-on
+and leak through the closed amplifier with the mains hum, 83 to 101 dB down, heard from that key
+on (`PJ_SYNTH_PREKEY=1`: from the start, as before).
+
 The same core, with a sound circuit of its own between the core and the filter, makes the other
 synths:
 
@@ -3896,7 +3901,7 @@ is a pool of its instrument as big as the most notes sounding at once, counting 
 after each release (`PJ_PLAY_TAIL`; at most 32 voices, `PJ_PLAY_VOICES`; a piano: one voice). A
 new note takes the voice released longest ago, so tails ring out; a wind's line keeps to its
 player (the voice released last, if its note was within a minor third);
-the sustain pedal, volume and expression are followed. Struck and plucked instruments (the
+the sustain pedal, volume and expression are followed. A file rings out: rendered on past 3 s after the last event until half a second of the mix is under -90 dBFS, or under -70 dBFS and falling by less than 1 dB (a synthesizer's own floor), at most 20 s more (`PJ_PLAY_RINGOUT`, s; 0: 3 s as before; playing to the device keeps 3 s). Struck and plucked instruments (the
 modal percussion, the drum synths) take a key's velocity as the stroke's speed, ~velocity^1.6
 (^1.2 for hard bars and the taiko, ^1 for bells): about 30 dB from velocity 16 to 127, as a
 General MIDI player's curve (`tools/velcurve.py`). The others' loudness comes mostly from the

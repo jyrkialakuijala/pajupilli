@@ -123,6 +123,16 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     slideB_ = std::min(bore_.footCell() - 1, int(lp_.slideX1 * 1e-3 / dx));
     slideLen_ = (slideB_ - slideA_) * dx;
   }
+  // The room's pressure on the bell under 4 kHz (two poles, PJ_BRASS_ROOMHZ; 0: all of it): its highs
+  // pass the bell whole, both ways, and ten horns 0.8 m apart in the hall rang one another up at
+  // 11.1 kHz, 400 dB a second, until the guard silenced them (weaknesses.md, summary 1). What a
+  // bore takes from the room to play with lies in its low partials.
+  if (const double hz = knob("PJ_BRASS_ROOMHZ", 4000); hz > 0 && hz < 0.45 * fs_) {
+    const double wr = std::tan(M_PI * hz / fs_), nr = 1 / (1 + M_SQRT2 * wr + wr * wr);
+    roomLpG_ = wr * wr * nr;
+    roomLpA1_ = 2 * (wr * wr - 1) * nr;
+    roomLpA2_ = (1 - M_SQRT2 * wr + wr * wr) * nr;
+  }
   if (lp_.nlLen > 0) {
     nlCell_ = std::clamp(int(lp_.nlX * 1e-3 / dx), 1, bore_.footCell() - 1);
     // A simple wave's sample at pressure p+ arrives earlier by L beta p+ / (rho c^3) (in samples x fs).

@@ -397,7 +397,7 @@ PickBassPlayer::PickBassPlayer(ElectricBassModel& m) : BassLinePlayer(m) {
   mute_ = std::clamp(knob("PJ_PICK_MUTE", 0), 0.0, 1.0);
   felt_ = knob("PJ_PICK_FELT", 0) > 0.5 ? knob("PJ_PICK_FELTDEPTH", 2.0) : 0;
   ringOn_ = knob("PJ_PICK_CHORDS", 0) > 0.5;
-  upGain_ = knob("PJ_PICK_UP", 1.3);
+  upGain_ = knob("PJ_PICK_UP", 1.45);
   pushPp_ = knob("PJ_PICK_PUSHPP", 0.012);
   pushFf_ = knob("PJ_PICK_PUSHFF", 0.003);
   velExp_ = knob("PJ_PICK_VELEXP", 1.8);
@@ -417,8 +417,8 @@ void PickBassPlayer::strike(int s, int fret, const Asked& a) {
   const double v = std::clamp(a.velocity, 1, 127) / 127.0;
   // How far the hand carries the tip: 0.2-3.4 mm (a soft stroke hardly moves the string, a hard
   // one as far as a heavy pick holds it: v40 0.6, v80 1.6, v120 3.1). The up stroke lifts the
-  // string a little out of the body, and the pickup hears less of it: the player digs ~30 % deeper
-  // (PJ_PICK_UP), and it still comes out 2-3 dB weaker. Each stroke its own (+-7 %).
+  // string a little out of the body, and the pickup hears less of it: the player digs ~45 % deeper
+  // (PJ_PICK_UP), and it still comes out 2-3 dB weaker (2026-12-03: at 30 % it had come to 3.2 dB). Each stroke its own (+-7 %).
   const double depth = (0.2e-3 + 3.2e-3 * fastPow(v, velExp_)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) *
                        (up_ ? upGain_ : 1.0) * (0.93 + 0.14 * ur());
   // How quickly: a hard stroke is a fast one (12 ms at pp, 3 at ff, +-20 %); and the string

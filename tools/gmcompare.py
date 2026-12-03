@@ -37,6 +37,8 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 for v in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'): os.environ.setdefault(v, '1')
+# (each program as itself: a key file's piano notes would make GM 36 the jazz group's upright, src/midifile.cc)
+os.environ.setdefault('PJ_JAZZ_UPRIGHT', '0')
 import numpy as np
 from scipy.io import wavfile
 import synthcompare as sc

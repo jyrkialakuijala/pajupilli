@@ -320,6 +320,9 @@ bool velocityAsGain(const Instrument& inst) {
          // (the slap basses: one line, its velocity the player's (thumb or pop, ghost, how hard);
          // the frets cap how loud a slap rings, so the GM curve's level is a gain: src/ebass.cc)
          std::strcmp(inst.name, "slap-bass-1") == 0 || std::strcmp(inst.name, "slap-bass-2") == 0 ||
+         // (the fretless likewise: through its amplifier a softer stroke hardly lowers it, and its keys
+         // asked 5 dB less at the bottom moved 0.7)
+         std::strcmp(inst.name, "fretless-bass") == 0 ||
          std::strcmp(inst.name, "brass-section") == 0;  // (its players' gains: src/brasssect.cc)
 }
 
@@ -331,7 +334,12 @@ int velocityRemap(const Instrument& inst, int velocity, int key) {
   const VelGain* t = velGainOf(inst);
   const double kdb = gmKeyDb(inst, key);
   if (!t && kdb == 0) return velocity;
-  const double want = gmDb(velocity) + kdb;
+  // (What the hardest stroke cannot reach is given up evenly over the dynamics, in dB, so every
+  // velocity keeps its own stroke: asked straight, nylon guitar's C4 (+4.2 dB) struck 127 from
+  // velocity 88 up, and the top third of a file's dynamics played one stroke.)
+  const double top = gmDb(127) - (t ? tableDb(*t, 127) : 0), over = gmDb(127) + kdb - top, range = gmDb(127) - gmDb(1);
+  double want = gmDb(velocity) + kdb;
+  if (over > 0) want -= std::min(over, 0.9 * range) * (gmDb(velocity) - gmDb(1)) / range;
   for (int u = 1; u < 127; ++u)
     if (gmDb(u) - (t ? tableDb(*t, u) : 0) >= want) return u;
   return 127;

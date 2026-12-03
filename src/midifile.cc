@@ -1128,7 +1128,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                      pop.why.c_str(), pop.pop && jazzBand ? "; its piano and upright bass are not a jazz group" : "");
       if (pop.pop) jazzBand = false;
     }
-    gJazzUpright = jazzBandFile() = jazzBand;
+    // (PJ_JAZZ_UPRIGHT=0: GM 36 stays the fretless in a jazz group; tools/gmcompare.py measures each program as itself
+    // so: its key files have a piano's notes in them, and the fretless's row was the double bass's)
+    jazzBandFile() = jazzBand;
+    gJazzUpright = jazzBand && knob("PJ_JAZZ_UPRIGHT", 1) > 0;
   }
   auto kitOf = [&](int program) {
     if (brushKitWanted() || kitFor(program) == Kit::kBrush) return Kit::kBrush;
@@ -6919,9 +6922,18 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // The song is rendered on its own thread into this buffer; the player (or
   // the file) takes what is ready: playing starts once 10 s are ahead, and
   // waits for 10 s again should the rendering fall behind.
-  std::vector<float> all(2 * frames, 0.0f);
-  std::atomic<size_t> ready{0};
   const bool streaming = outWav == nullptr;
+  // (A file rings out: past the 3 s after the last event it is rendered on until half a second of the
+  // mix is under -90 dBFS, or under -70 and no longer falling (by under 1 dB in the half second: a
+  // circuit's floor, a closed amplifier's bleed of its oscillators), at most PJ_PLAY_RINGOUT s more
+  // (20; 0: ends as before). Cut at 3 s, the
+  // pads' releases ended at -34 to -57 dB under their notes, a hall's and the crash's tails likewise:
+  // review/pads.md 4.)
+  static const double kRingOut = knob("PJ_PLAY_RINGOUT", 20);
+  const size_t framesMax = streaming || until > 0 ? frames : frames + size_t(std::max(0.0, kRingOut) * kRate) / kBlock * kBlock;
+  std::atomic<size_t> total{framesMax};
+  std::vector<float> all(2 * framesMax, 0.0f);
+  std::atomic<size_t> ready{0};
   // Rendering on the shared pool (PJ_THREADS, default the cores up to 32): one job a part, the
   // heaviest first (the most voices); the synth circuits all in one job, in their order (one
   // board couples them, sample by sample). Each part's voices go on the same pool in turn
@@ -7282,7 +7294,15 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     size_t ownAt[16] = {};       // ... and its players' own long-note shapes
     int lineKey[16];             // (the volume lines: the last key struck on each channel)
     std::fill(lineKey, lineKey + 16, -1);
-    for (size_t n = 0; n < frames; n += kBlock) {
+    const size_t winBlocks = size_t(0.5 * kRate) / kBlock;
+    size_t winAt = 0;
+    double winE = 0, lastWinE = -1;
+    bool rungOut = false;
+    for (size_t n = 0; n < framesMax; n += kBlock) {
+      if (n >= frames && rungOut) {
+        total.store(n, std::memory_order_release);
+        break;
+      }
       const double now = (n + kBlock) / double(kRate) + startT;
       {  // the beat, for those who keep time with it
         while (tk + 1 < song.tempo.size() && song.tempo[tk + 1].t <= now) ++tk;
@@ -7956,6 +7976,16 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           o[j] = std::copysign(0.9f + 0.1f * std::tanh((m - 0.9f) / 0.1f), o[j]);
         }
       }
+      {  // (each half second's mean square)
+        for (int j = 0; j < 2 * kBlock; ++j) winE += double(o[j]) * o[j];
+        if (++winAt == winBlocks) {
+          const double e = winE / (2.0 * kBlock * winBlocks);
+          rungOut = e < 1e-9 || (e < 1e-7 && lastWinE > 0 && e > 0.79 * lastWinE);
+          lastWinE = e;
+          winAt = 0;
+          winE = 0;
+        }
+      }
       ready.store(n + kBlock, std::memory_order_release);
     }
   };
@@ -7968,12 +7998,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (pct / 10 != lastPct / 10) { std::fprintf(stderr, "\r  %s %3d %%", what, pct); lastPct = pct; }
   };
   if (!streaming) {
-    while (ready.load(std::memory_order_acquire) < frames) {
+    while (ready.load(std::memory_order_acquire) < total.load(std::memory_order_acquire)) {
       progress(ready.load(), "rendering");
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     renderer.join();
-    std::fprintf(stderr, "\r  rendered %.1f s\n", frames / double(kRate));
+    all.resize(2 * total.load());
+    std::fprintf(stderr, "\r  rendered %.1f s\n", total.load() / double(kRate));
   } else {
     snd_pcm_t* pcm = nullptr;
     if (snd_pcm_open(&pcm, device.c_str(), SND_PCM_STREAM_PLAYBACK, 0) < 0 ||

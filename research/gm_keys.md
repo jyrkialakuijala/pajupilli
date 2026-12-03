@@ -1,6 +1,6 @@
 # Each key's level against the SoundFonts
 
-Median over the programs: shape rms 1.8 dB, scatter 1.8 dB.
+Median over the programs: shape rms 1.8 dB, scatter 1.7 dB.
 
 tools/gmcompare.py keys. Every key of each program's GM range at velocities 64, 100 (held 1.2 s), after a piano's C3, C4, C5 at velocity 96 in the same file; loudest 400 ms, K-weighted, against the synth's own piano. **Shape**: pajupilli's level per key less the fonts' mean, each less its own mean over the keys (the instrument's level is research/gm_levels.md's): its rms over the keys, and the **scatter** left after a smooth trend (a quadratic) is taken off. **Fonts sd**: the four fonts' spread per key, its median.
 
@@ -13,7 +13,7 @@ tools/gmcompare.py keys. Every key of each program's GM range at velocities 64, 
 | 5 | Electric Piano 1 | electric-piano-1 | 2.7 | 2.4 | 2.7 | 88 |
 | 6 | Electric Piano 2 | electric-piano-2 | 2.6 | 2.6 | 2.1 | 88 |
 | 7 | Harpsichord | harpsichord | 5.1 | 4.7 | 1.7 | 88 |
-| 8 | clavi | clavi | 1.6 | 1.5 | 2.7 | 88 |
+| 8 | Clavi | clavi | 1.6 | 1.5 | 2.7 | 88 |
 | 9 | Celesta | celesta | 2.6 | 2.6 | 2.7 | 49 |
 | 10 | Glockenspiel | glockenspiel | 2.1 | 1.8 | 2.1 | 49 |
 | 11 | Music Box | music-box | 3.1 | 2.8 | 3.9 | 49 |
@@ -41,7 +41,7 @@ tools/gmcompare.py keys. Every key of each program's GM range at velocities 64, 
 | 33 | Acoustic Bass | double-bass | 2.6 | 2.6 | 2.1 | 33 |
 | 34 | Finger Bass | electric-bass | 1.1 | 1.1 | 2.7 | 33 |
 | 35 | Pick Bass | pick-bass | 1.3 | 1.3 | 3.8 | 33 |
-| 36 | Fretless Bass | fretless-bass | 2.6 | 2.6 | 2.8 | 33 |
+| 36 | Fretless Bass | fretless-bass | 1.9 | 1.9 | 2.8 | 33 |
 | 37 | Slap Bass 1 | slap-bass-1 | 1.2 | 1.2 | 5.3 | 33 |
 | 38 | Slap Bass 2 | slap-bass-2 | 1.1 | 1.1 | 4.2 | 33 |
 | 39 | Synth Bass 1 | synth-bass-1 | 0.8 | 0.8 | 3.1 | 33 |
@@ -51,7 +51,7 @@ tools/gmcompare.py keys. Every key of each program's GM range at velocities 64, 
 | 43 | Cello | cello | 2.2 | 2.2 | 2.4 | 41 |
 | 44 | Contrabass | contrabass | 1.9 | 1.9 | 3.9 | 33 |
 | 45 | Tremolo Strings | tremolo-strings | 1.8 | 1.5 | 4.6 | 61 |
-| 46 | Pizzicato Strings | pizzicato-strings | 3.1 | 2.0 | 3.5 | 61 |
+| 46 | Pizzicato Strings | pizzicato-strings | 1.5 | 1.5 | 3.5 | 61 |
 | 47 | Orchestral Harp | harp | 2.5 | 2.5 | 3.8 | 61 |
 | 48 | Timpani | timpani | 0.7 | 0.7 | 3.6 | 61 |
 | 49 | String Ensemble 1 | strings | 2.2 | 1.8 | 3.7 | 61 |

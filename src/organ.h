@@ -217,7 +217,7 @@ class OrganModel : public Tube {
   long jiPlanAt_[128];  // (set to long ago in the constructor)
   long jiSince_[128] = {};        // when each key went down (samples; -1 up)
   long jiSolved_ = 0;
-  long long jiSig_ = 0;
+  unsigned long long jiSig_ = 0;  // (unsigned: the hash wraps)
   void justSolve();
   void justGlide();
   // The church warming while it plays (PJ_ORGAN_WARMUP_C, 1 C, and

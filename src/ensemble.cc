@@ -386,7 +386,7 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
   s.ageNote = pitch;
   s.noteAt = now_;
   s.cents = 0;
-  tuneSig_ = -1;  // solve again even if the sounding set looks the same
+  tuneSig_ = ~0ull;  // solve again even if the sounding set looks the same
   // Taken from silence (no key, no breath, its last note gone a while, or
   // never played): it starts as a fresh instrument would, its keys and lips
   // already at this note, nothing carried over from where it stood.
@@ -534,6 +534,7 @@ bool Ensemble::countsKeys() const {
 
 void Ensemble::noteOn(int key, int velocity) {
   CompassScope compassScope(&compass_);
+  keyed_ = true;
   if (key >= 0 && key < 128 && countsKeys()) {
     ++presses_[key];
     pressedAt_[key] = now_;
@@ -680,7 +681,7 @@ void Ensemble::split() {
 void Ensemble::retune() {
   if (tunedToMaqam()) return;  // (the maqam is the tuning: the calibration has it)
   int idx[64], note[64], n = 0;
-  long long sig = 0;
+  unsigned long long sig = 0;
   for (int i = 0; i < int(f_.size()) && n < 64; ++i) {
     const Performer& p = f_[i].v->player();
     if (!f_[i].held || !p.busy() || p.sounding() < 0) continue;
@@ -690,7 +691,7 @@ void Ensemble::retune() {
       f_[i].ageNote = note[n];
       f_[i].noteAt = now_;
     }
-    sig = sig * 1000003 + i * 131 + note[n] + 1;
+    sig = sig * 1000003u + unsigned(i * 131 + note[n] + 1);
     ++n;
   }
   // Healing: while the sounding set stays the same (and none is young), the
@@ -1186,6 +1187,11 @@ void Ensemble::block(float* left, float* right, int n) {
     for (int j = 0; j < n; ++j) buf_[feedSlot_][j] *= 0.5f;
     std::copy(buf_[feedSlot_].begin(), buf_[feedSlot_].begin() + n, buf_[feedSlot2_].begin());
   }
+  static const bool kPreKey = knob("PJ_SYNTH_PREKEY", 0) > 0;
+  const bool hush = !keyed_ && !kPreKey;  // (a circuit before its part's first key: nothing out, src/ensemble.h)
+  if (hush)
+    for (int i : go)
+      if (f_[i].v->instrument().circuit()) std::fill(buf_[i].begin(), buf_[i].begin() + n, 0.0f);
   for (int i : go) playing += f_[i].v->player().busy();
   if (velGain_)
     for (Slot& s : f_) {
@@ -1331,9 +1337,9 @@ void Ensemble::block(float* left, float* right, int n) {
     if (!room_)
       for (int j = 0; j < f_[i].v->parts(); ++j) f_[i].v->part(n, j);  // (no room: its sides alone place it)
   for (int i : go)
-    if (room_ && (f_[i].v->ownEarly() || f_[i].v->dipoleAxes() || f_[i].v->parts())) {
+    if ((room_ && (f_[i].v->ownEarly() || f_[i].v->dipoleAxes() || f_[i].v->parts())) || (hush && f_[i].v->instrument().circuit())) {
       // (its own early sound has its sides, or the room gives each of its paths its own mix of
-      // the instrument's directional parts: this one dropped)
+      // the instrument's directional parts: this one dropped; a circuit's before its first key)
       f_[i].v->side(n);
     } else if (const float* sd = f_[i].v->side(n)) {
       const float g = float(f_[i].vg) * (room_ ? f_[i].roomMake : 1.0f);

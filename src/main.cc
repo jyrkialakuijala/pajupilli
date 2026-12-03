@@ -1096,7 +1096,15 @@ int run(int argc, char** argv) {
     std::istringstream is(seq);
     std::string w;
     double t = 0;
-    auto play = [&](double s) { std::vector<float> x(int(s * kFs)); v.render(x.data(), int(x.size())); all.insert(all.end(), x.begin(), x.end()); t += s; };
+    // (a circuit silent until the first key, as a part in -play: src/ensemble.h keyed_)
+    bool keyed = !gInst->circuit() || knob("PJ_SYNTH_PREKEY", 0) > 0;
+    auto play = [&](double s) {
+      std::vector<float> x(int(s * kFs));
+      v.render(x.data(), int(x.size()));
+      if (!keyed) std::fill(x.begin(), x.end(), 0.0f);
+      all.insert(all.end(), x.begin(), x.end());
+      t += s;
+    };
     while (is >> w) {
       if (w == "on") {
         int m = 0, vel = 0;
@@ -1105,6 +1113,7 @@ int run(int argc, char** argv) {
         const bool drone = gInst->droneLo >= 0 && m >= gInst->droneLo + gInst->transpose && m < lo;
         if (!drone && !inRange(m, "-seq")) return 1;
         pl.noteOn(m, vel);
+        keyed = true;
         std::printf("%6.3f s  on  %-4s v%-3d %s\n", t, noteName(m), vel, pl.articulation());
       } else if (w == "off") {
         int m = 0;

@@ -298,8 +298,11 @@ float HandDrum::sample() {
       hit_ = true;
     }
     double Fb = F;
+    // (the fingers lift over their last 30 ms, the press and the flesh's damping alike: let go at once, the
+    // press's release knocked the head, a closed conga 9 dB up again 0.16 s in)
+    const double lifting = mute_ ? std::min(1.0, muteLeft_ / 0.03) : 0.0;
     if (mute_) {
-      Fb -= muteForce_;  // the fingers pressed on
+      Fb -= muteForce_ * lifting;  // the fingers pressed on
       if ((muteLeft_ -= dt_) <= 0) mute_ = false;
     } else if (hit_) {
       // The arm takes it back up, towards 5 cm over the head.
@@ -314,7 +317,7 @@ float HandDrum::sample() {
     // too: the head's speed there cannot be pushed past zero.
     if (mute_ && hit_ && (hitAt_ += dt_) > 2e-3) {
       const double vm = head_.speed(phiMute_.data());
-      const double c = muteDamp_, fd = -c * vm / (1 + c * gMute_ * fs_);
+      const double c = muteDamp_ * lifting, fd = -c * vm / (1 + c * gMute_ * fs_);
       head_.push(phiMute_.data(), float(fd));
     }
     if (!mute_ && hit_ && h - zb_ < -3e-3 && vb_ > 0) active_ = false;
@@ -572,6 +575,11 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       g.muteForce = 0.6 + 0.8 * ur();
       g.muteTime = 0.6 + 0.7 * ur();
       g.muteDamp = 0.7 + 0.6 * ur();
+      // (the closed tone's fingers lie in across the head, a quarter of its radius in from where the hand landed,
+      // where the head's fundamental moves: at the stroke's own place by the rim they barely damped it, the closed
+      // tone 2.9 dB under the open at 0.1 s; now 13. PJ_HD_MUTEIN: how far in, 0: where the hand landed)
+      static const double kIn = knob("PJ_HD_MUTEIN", 0.25);
+      if (kIn > 0) g.muteR = std::max(0.2, d.spec().where - kIn * (0.9 + 0.2 * ur()));
     } else if (partner && ur() < 0.35) {  // the heel: the hand's base dropped in, left a moment
       r = d.spec().where - 0.35 - 0.1 * ur();
       g.mass *= 1.8;

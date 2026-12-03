@@ -164,6 +164,10 @@ class Ensemble {
   // it is hard), the next note the voice played last; a chord's keys get voices of their own.
   void setMono(bool on) { mono_ = on; }
   int size() const { return int(f_.size()); }
+  // (A synthesizer's part, its circuits on, is silent until its first key: the oscillators' bleed
+  // through the closed amplifiers and the mains hum, 83 to 101 dB down, are heard from it on.
+  // weaknesses.md 2.7. PJ_SYNTH_PREKEY=1: from the start, as before.)
+  bool keyed_ = false;
   // A player who can go beyond the instrument's range (-reinstrument: a guitarist's harmonics).
   void setReach(int lo, int hi) { for (Slot& s : f_) { s.lo = std::min(s.lo, lo); s.hi = std::max(s.hi, hi); lo_ = std::min(lo_, s.lo); hi_ = std::max(hi_, s.hi); } }
   Performer& player(int i) { return f_[i].v->player(); }
@@ -424,7 +428,7 @@ class Ensemble {
   std::string playing_ = "none";  // last printed: "2 x flute, piccolo"
   bool verbose_;
   bool ji_;                 // PJ_JI (1): the pajupilli intonation (adaptive just)
-  long long tuneSig_ = -1;  // the sounding set last tuned for
+  unsigned long long tuneSig_ = ~0ull;  // the sounding set last tuned for (unsigned: its hash wraps, review/pads.md 5)
   const SoundingSet* band_ = nullptr;  // (the winds by ear)
   int self_ = -1, earFam_ = -1, earLog_ = 0;
   double earLim_ = 15;

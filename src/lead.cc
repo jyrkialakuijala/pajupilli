@@ -122,6 +122,13 @@ struct Board {
     sumIout += iout - v[i].iout;
     v[i].iout = iout;
   }
+  // The hum, once in the mix: the board's one output stage picks it up, so only its first voice
+  // carries it (added in every voice, eight voices hummed 18 dB over one: review/pads.md 7).
+  double humOf(int i) const {
+    for (size_t j = 0; j < v.size(); ++j)
+      if (v[j].on) return int(j) == i ? hum : 0.0;
+    return 0.0;
+  }
   // Once per control block, by the first voice: the rail, heat, hum.
   void update(int i, double dt, double scale) {
     for (size_t j = 0; j < v.size(); ++j)
@@ -875,11 +882,21 @@ void Lead::controlStep() {
       // (The note with the vibrato, without the core's autotune trim: that
       // corrects the core's own frequency, not the pipes'.)
       const double fNow = noteFrequency(69) * std::exp2((note - trim(ctl_.note) / 100 - 69) / 12);
+      // (Each mode its own slot, 3 k + m, always: one over 0.45 fs is silenced in place. Skipped, it
+      // shifted the later modes' states into other modes' slots under a bend near the top:
+      // review/pads.md 6.)
       int n = 0;
       for (int k = 0; k < 4; ++k)
-        for (int m = 0; m < 3; ++m) {
+        for (int m = 0; m < 3; ++m, ++n) {
           const double f = fNow * kTune[k] * kMode[m];
-          if (f > 0.45 * fs_) continue;
+          if (f > 0.45 * fs_) {
+            pR_[n] = pG_[n] = pW_[n] = hW_[n] = pL_[n] = pRt_[n] = 0;
+            pC_[n] = 1;
+            pS_[n] = 0;
+            pK_[n] = k;
+            pRe_[n] = pIm_[n] = 0;
+            continue;
+          }
           const double th = 2 * M_PI * f / fs_, t60 = 4.0 / fastPow(kMode[m], 0.6);
           pR_[n] = std::exp(-6.9078 / (t60 * fs_));
           pC_[n] = std::cos(th);
@@ -906,7 +923,6 @@ void Lead::controlStep() {
           const double loud = k == 0 ? 1.0 : kUpper * kMore[k];
           pL_[n] = loud * kWeight[m] * (1 - 0.5 * k / 3.0) * shape(0.33);
           pRt_[n] = loud * kWeight[m] * (0.5 + 0.5 * k / 3.0) * shape(0.62);
-          ++n;
         }
       for (int i = n; i < nPipe_; ++i) pRe_[i] = pIm_[i] = 0;
       nPipe_ = n;
@@ -992,8 +1008,8 @@ void Lead::controlStep() {
   // The ladder's cutoff: an expo current too.
   const double fc = std::min(
       noteFrequency(69) * std::exp2((ctl_.cutoff + fcWander_.x - 69) / 12 * kVT25 / thermalVoltage(temp)), 0.4 * fs_);
-  g_ = 1 - std::exp(-2 * M_PI * fc / (2 * fs_));
-  res_ = std::clamp(ctl_.res + resWander_.x, 0.0, 1.1);
+  dG_ = (1 - std::exp(-2 * M_PI * fc / (2 * fs_)) - g_) / 16;
+  dRes_ = (std::clamp(ctl_.res + resWander_.x, 0.0, 1.1) - res_) / 16;
   vt2_ = 2 * thermalVoltage(temp);
 }
 
@@ -1330,7 +1346,10 @@ double Lead::post(double y) {
     // The rosin's grain: a little noise in the friction, which starts the
     // stick-slip from rest.
     static const double kFb = knob("PJ_BOWFORCE", 50), kJoint = knob("PJ_PIPEJOINT", 0.15);
-    const double lv = std::max(level_, 0.0), vb0 = 0.04 + 0.22 * lv, fb = kFb;
+    // (The bow leaves the pipe as the envelope ends: its speed and its weight from 5 % of the level down
+    // to none. Drawn on at 0.04 after the key, its friction pumped a high mode (the 6.89x or 13.5x) on
+    // keys 86-96 to a whistle at 13.6-21.2 kHz, 40 dB under the note and never ending: review/pads.md 1.)
+    const double lv = std::max(level_, 0.0), on = std::min(1.0, lv / 0.05), vb0 = (0.04 + 0.22 * lv) * on, fb = kFb * on;
     double v[4] = {}, f[4];
     // (A mode is a rotation z, the force entering its real part; at resonance
     // the real part is in phase with the force: the velocity.)
@@ -1594,6 +1613,8 @@ float Lead::sample() {
   const double ka = kAnalog_;
   const double x = (simple_ ? (saw - mid) : sound(saw)) * kIn + testDp_;  // (tests: a drive into the ladder)
   testDp_ = 0;
+  g_ += dG_;
+  res_ += dRes_;
   const bool twins = bank_ && bank_->twins();
   if (twins && !stereo_) {  // (the right's ladder starts as the left's)
     std::copy(y_, y_ + 4, yR_);
@@ -1639,13 +1660,14 @@ float Lead::sample() {
   // The OTA: its gain from the envelope's bias current; when closed it still
   // leaks the always-running oscillator; its control feedthrough steps with
   // the bias (the DC blocker makes it a thump); hum picked up on the way out.
-  double vca = patch_->makeup * (level_ * 2.0 * ladderTanh(y, 38, 1, 64 / M_LN2) + ka * bleed_ * y) + ka * ft_ * level_ + board().hum;
+  const double hum = board().humOf(id_);
+  double vca = patch_->makeup * (level_ * 2.0 * ladderTanh(y, 38, 1, 64 / M_LN2) + ka * bleed_ * y) + ka * ft_ * level_ + hum;
   if (bank_ && sided()) {
     // The twin: the right through its own ladder and an amplifier alike; the middle out, the difference to the sides.
     double side = 0;
     if (twins) {
       const double yr = yR_[3] / kIn * (1 + 2 * res_);
-      const double r = patch_->makeup * (level_ * 2.0 * ladderTanh(yr, 38, 1, 64 / M_LN2) + ka * bleed_ * yr) + ka * ft_ * level_ + board().hum;
+      const double r = patch_->makeup * (level_ * 2.0 * ladderTanh(yr, 38, 1, 64 / M_LN2) + ka * bleed_ * yr) + ka * ft_ * level_ + hum;
       side = 0.5 * (vca - r);
       vca = 0.5 * (vca + r);
     }

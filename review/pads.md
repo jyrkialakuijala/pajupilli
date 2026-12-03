@@ -13,7 +13,7 @@ Levels, brightness and release lengths are for the ear to decide; they are liste
 
 ## Defects
 
-1. **pad-metallic whistles forever on high keys** (audio, measured). Keys 86-91, 95 and 96 leave a
+1. **[fixed 2026-12-03]** **pad-metallic whistles forever on high keys** (audio, measured). Keys 86-91, 95 and 96 leave a
    steady tone at 13.6-21.2 kHz (the 6.89x or 13.5x mode), -69 to -87 dBFS, unchanged 25-40 s after
    release; on key 96 it is only 40 dB under the note. The bow speed never reaches zero
    (`lead.cc:1198`, `vb0 = 0.04 + 0.22*lv`) and friction from the previous sample's velocity is
@@ -25,22 +25,22 @@ Levels, brightness and release lengths are for the ear to decide; they are liste
    retriggers reach 0.60 against 0.145 for one note; the file ends with the pipes at -44 dB. A
    six-note chord peaks at -0.9 dBFS. Fix: damp the pipes on gate-off, soft-limit `pipeMid_`, give
    the tail keeper the patch's ring time, soften the hammer (`hamAmp_`, `lead.cc:760`).
-3. **Gain steps about five times a second in all seven circuit pads** (audio, measured). The
+3. **[fixed 2026-12-03]** **Gain steps about five times a second in all seven circuit pads** (audio, measured). The
    resonance wander's kick is applied per 16-sample block (`lead.cc:902`, `:907`, `:1476`). Steps of
    -15 to -20 dB re RMS at block boundaries; on warm, bowed and low new-age notes they are the main
    content above 9 kHz. Gone with `PJ_FILTERWANDER=0` or `PJ_ANALOG=0`. Fix: slew `res_` and `g_`
    per sample (5-10 ms).
-4. **Tails are cut** (audio, pop; measured). A voice is reused 1.5 s after note-off
+4. **[partly fixed 2026-12-03: the file rings out (`PJ_PLAY_RINGOUT`); the voice's reuse at 1.5 s stands]** **Tails are cut** (audio, pop; measured). A voice is reused 1.5 s after note-off
    (`midifile.cc:919`, `kTail`): a new note 1.7 s after a release cut the old tail from -22 dB
    (halo) to -37 dB (warm) re sustain to nothing. The file ends 3.0 s after the last event
    (`midifile.cc:1703`) at -34 to -57 dB re sustain. Fix: the tail per instrument from the patch
    (release x `relMul`, plus the echo for halo); render until the mix is under about -90 dBFS.
-5. **Signed overflow on every chord of four or more notes** (software, UBSan). `ensemble.cc:542`:
+5. **[fixed 2026-12-03]** **Signed overflow on every chord of four or more notes** (software, UBSan). `ensemble.cc:542`:
    `sig = sig * 1000003 + ...` on a `long long`. Make it unsigned.
-6. **Pipe-mode slots are reshuffled when a mode crosses 0.45 fs** (software, audio; reproduced at
+6. **[fixed 2026-12-03]** **Pipe-mode slots are reshuffled when a mode crosses 0.45 fs** (software, audio; reproduced at
    about -68 dB). `lead.cc:793`: `continue` shifts later modes' indices, so `pRe_/pIm_` states move
    to other modes under a pitch bend near the top. Fix: slot `3*k+m` fixed, zero gain out of band.
-7. **The hum adds coherently** (electrical, derived). `board().hum` is added in every voice
+7. **[fixed 2026-12-03]** **The hum adds coherently** (electrical, derived). `board().hum` is added in every voice
    (`lead.cc:1481`): -90 dB becomes about -72 dB at eight voices, and it passes each halo echo. Add
    it once at the mix.
 

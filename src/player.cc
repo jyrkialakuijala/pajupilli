@@ -94,8 +94,10 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
   // against the paper here); with 0.6 it moved the flute's
   // D4 by 3.4 dB and its centroid by 7 % (dry, no gain), now 5.4 dB and 23 % (and -12 .. +2 c, was
   // -4 .. 0). From the second octave up the notes hold only from about mezzo-forte: as before. The
-  // duct and end-blown flutes keep 0.6: the recorders' levels are the owner's (key by key, "never refit").
-  kDynP_ = knob("PJ_DYNP", inst_.kind == Kind::kFlute ? 1.05 : 0.6);
+  // concert flutes only: the piccolo, alto and bass flutes with it broke slurs (tools/test.py family:
+  // piccolo 62->74 at 0.8 8 c, alto 71->74 at 0.2 42 frames off, bass 84->86 25 %); the duct and
+  // end-blown flutes keep 0.6: the recorders' levels are the owner's (key by key, "never refit").
+  kDynP_ = knob("PJ_DYNP", inst_.kind == Kind::kFlute && (!std::strcmp(inst_.name, "flute") || !std::strcmp(inst_.name, "flute-c")) ? 1.05 : 0.6);
   kVelDyn_ = knob("PJ_VELDYN", 0.35);
   air_ = knob("PJ_AIR", 0.35);
   wander_ = knob("PJ_WANDER", 1);

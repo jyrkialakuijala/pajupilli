@@ -76,7 +76,10 @@ violin's string instead. That was never done.
   steps: the body answers 17 dB less at 659 Hz than at 1318 Hz, so the second harmonic was already 14 dB over the
   fundamental; the old stepping's stronger 3rd .. 7th harmonics kept the period readable. A body fault, Step 8.
 
-## Done (2026-12-03): the rest of the viola's fixes, not yet heard
+## Done (2026-12-03): the rest of the viola's fixes, heard and approved
+
+The owner, on the listening pairs (scale G3 .. A6, a phrase at p and at f, before against after): "sound tests are
+very good" (2026-12-03). Keep them.
 
 Step 1 had brought the viola's first three (two steps a sample, the bow's reach with its force, the upper bank).
 The viola had five (`Viola.md`, "Fixed on 2026-11-19"); the other two, and what follows from them, now on the
@@ -131,7 +134,7 @@ octave toward the top" (2026-11-20) no longer holds before or after. The centroi
 (`tools/levels.py`'s measure: 0.1 dB from the 12-02 violin). Viola, cello and double bass render bit for bit as
 before.
 
-**Still open** (none of it heard): B1- at 370 Hz and the weak open A (Step 8, a body refit); the body's 1.3 ..
+**Still open**: B1- at 370 Hz and the weak open A (Step 8, a body refit); the body's 1.3 ..
 1.5 kHz peak (D#6 .. F6 still 5 .. 8 dB over the median with the table, which evens only against neighbours);
 whether the pp is now too dark above 4 kHz (A4 v25: -46 dB; the recordings' louder frames are not brighter: the
 split below) and `bowBright` 0.75 is right for a violin; brightness from f to ff (the reach stops at 0.5 rad a
