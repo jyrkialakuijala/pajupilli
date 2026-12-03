@@ -82,9 +82,33 @@ def horn_profile(L=3830.1, bell=439.1, eps=0.7306, dBellStart=68.7, dMouth=305.0
     return out
 
 
+def with_hand(profile, share=None, length=None):
+    """The player's hand in the bell, as src/horn.cc has it (research/horns.md 4.3): the bell's last `length`
+    mm narrowed, the hand's share of the area growing as the square of the way in to `share` at the mouth
+    (PJ_HORN_HAND, PJ_HAND_SHARE, PJ_HAND_MM as there: 1, 0.45, 110)."""
+    import os
+    share = float(os.environ.get('PJ_HORN_HAND', 1)) * float(os.environ.get('PJ_HAND_SHARE', 0.45)) if share is None else share
+    length = float(os.environ.get('PJ_HAND_MM', 110)) if length is None else length
+    share = min(max(share, 0.0), 0.95)
+    if share <= 0:
+        return profile
+    # (the main slide pushed in for it: PJ_HAND_CUT_MM (32) of the cylinder after the valves, from 1200 mm)
+    cut = float(os.environ.get('PJ_HAND_CUT_MM', 32)) * share / 0.45
+    profile = [(x, d) for x, d in profile if x <= 1200.0] + [(1200.0, diam(profile, 1200.0))] + \
+              [(x - cut, d) for x, d in profile if x - cut > 1200.0]
+    L = profile[-1][0]
+    x0 = L - length
+    out = [(x, d) for x, d in profile if x <= x0]
+    for k in range(45):  # (every 2.5 mm through the hand)
+        x = x0 + length * k / 44
+        s = (x - x0) / length
+        out.append((x, diam(profile, x) * math.sqrt(1 - share * s * s)))
+    return out
+
+
 HORN = dict(
     name='horn', transpose=-7, f0=43.654,  # F1: the open F horn's nominal fundamental
-    profile=horn_profile(),
+    profile=with_hand(horn_profile()),
     cup=1.5e-6,          # cup volume (m^3), lumped at the lips
     throat=5.6,          # the throat starts here (mm): the cup is above it
     # Valves: junction on the bore (mm from the lips), the loop's added length (mm), bore (mm).

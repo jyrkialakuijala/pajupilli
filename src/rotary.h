@@ -38,6 +38,7 @@ class Rotary {
   void setBrake(bool on) { brake_ = on; }
   void setDrive(double d) { drive_ = d; }  // the amp's input gain (1: clean at mezzo-forte)
   bool fast() const { return fast_; }
+  bool braked() const { return brake_; }
   double hornHz() const { return hornW_; }
   double drumHz() const { return drumW_; }
   // One sample of the console signal in; left and right out.

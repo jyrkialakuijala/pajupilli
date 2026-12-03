@@ -84,6 +84,7 @@ class AtmosphereModel : public Tube {
     double drive = 0;       // the force on the next sample
   };
   struct Note {
+    double steal = -1;  // given way to a new note: what is left of its 10 ms fade (-1: not)
     int midi = 0;
     bool down = true;
     double voice = 1;       // the key's level (the voicing)

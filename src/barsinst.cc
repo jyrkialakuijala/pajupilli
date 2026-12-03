@@ -103,7 +103,12 @@ double BarsPlayer::pull(int key, int midi, double* weight) const {
 void BarsPlayer::noteOn(int midi, int velocity) {
   const int key = keyOf(midi);
   const bool tubular = std::strcmp(m_.bars().design().name, "tubular-bells") == 0;
-  if (tubular) {
+  // Every bar instrument tunes each stroke so (the owner, 2026-11-26: struck pitched instruments
+  // "should tune with jyrki-spectral usually"): the celesta, the glockenspiel, the marimba, the
+  // xylophone and the music box as the tubular bells, a bar not ringing set where its own partials
+  // meet the band's, within the same limit (PJ_BARS_TUNE 0: the tubular bells only, as before).
+  static const bool kAllTune = knob("PJ_BARS_TUNE", 1) > 0;
+  if (tubular || kAllTune) {
     static const bool spectral = [] {
       const char* t = std::getenv("PJ_BELLS_TUNING");
       return !t || std::strcmp(t, "tet12") != 0;
@@ -128,10 +133,44 @@ void BarsPlayer::noteOn(int midi, int velocity) {
   down_[key] = true;
   note_ = midi;
   blowing_ = true;
+  m_.bars().damper(key, false);
+  stroke(key, velocity, 1.0);
+  // A roll: on the marimba and the xylophone a note the director says sounds long (its cue's
+  // length: 0.8 s on the marimba, a quarter at 75 bpm, 0.45 on the quickly dying xylophone) is rolled while held, the
+  // hands in turn (PJ_BAR_ROLL 0: never). A chord's notes struck within 30 ms roll together, the
+  // left hand the lower half, the right the upper. A new note elsewhere ends the roll.
+  static const bool kRoll = knob("PJ_BAR_ROLL", 1) > 0;
+  const char* nm = m_.bars().design().name;
+  const bool marimba = std::strcmp(nm, "marimba") == 0, xylo = std::strcmp(nm, "xylophone") == 0;
+  if (kRoll && cued_ && (marimba || xylo)) {
+    const double len = cue_.v[kCueOwnLen];
+    const bool chord = nRoll_ > 0 && clock_ - rollStart_ < 0.03;
+    if (!chord) nRoll_ = 0;
+    if (len >= (xylo ? 0.45 : 0.8) && nRoll_ < 4) {
+      if (nRoll_ == 0) {
+        rollStart_ = clock_;
+        rollVel_ = velocity;
+        hand_ = 0;
+        // Strokes a second: a marimba's low bars rolled slower (they ring), its top and the
+        // xylophone quicker: 7 at C3 to 12 at C6 on the marimba, 12 to 16 on the xylophone.
+        const double u = std::clamp((midi - 48) / 36.0, 0.0, 1.0);
+        rollRate_ = xylo ? 12 + 4 * u : 7 + 5 * u;
+        rollNext_ = clock_ + 1 / rollRate_;
+      }
+      rollKeys_[nRoll_++] = key;
+      std::sort(rollKeys_, rollKeys_ + nRoll_);
+      rollUntil_ = std::max(nRoll_ > 1 ? rollUntil_ : 0.0, clock_ + len);
+    }
+  } else {
+    nRoll_ = 0;
+  }
+}
+
+// One stroke on key at this velocity, x scale of its speed.
+void BarsPlayer::stroke(int key, int velocity, double scale) {
   const BarDesign& d = m_.bars().design();
   const double v = std::clamp(velocity, 1, 127) / 127.0;
-  const double speed = (d.speedLo + (d.speedHi - d.speedLo) * std::pow(v, 1.5)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0));
-  m_.bars().damper(key, false);
+  const double speed = scale * (d.speedLo + (d.speedHi - d.speedLo) * std::pow(v, 1.5)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0));
   // (With the hard face the player strikes a little lighter: the change of face is heard as a
   // brighter, harder stroke more than a louder one.)
   static const double ease = knob("PJ_BELLS_HARD_EASE", 0.75);
@@ -151,9 +190,31 @@ void BarsPlayer::noteOn(int midi, int velocity) {
   lastStroke_ = clock_;
 }
 
+// The roll's next strokes, due by time t: one hand's mallets on its share of the notes, the
+// hands in turn; the strokes a little lighter than the note's first (x0.8), the right hand
+// leading (x1.0 against the left's x0.9), each stroke within +-6 % and +-8 % of a stroke's time
+// (two hands, not a machine). The level follows the director's line (dyn_) through the note.
+void BarsPlayer::rollStep(double t) {
+  while (nRoll_ > 0 && t >= rollNext_) {
+    if (rollNext_ > rollUntil_ - 0.5 / rollRate_) { nRoll_ = 0; break; }
+    const int half = nRoll_ / 2;
+    const int from = nRoll_ == 1 ? 0 : hand_ == 0 ? 0 : half, to = nRoll_ == 1 ? 1 : hand_ == 0 ? half : nRoll_;
+    for (int i = from; i < to; ++i)
+      if (down_[rollKeys_[i]]) stroke(rollKeys_[i], rollVel_, 0.8 * (hand_ ? 1.0 : 0.9) * (1 + 0.06 * rng_.sym()));
+    hand_ ^= 1;
+    rollNext_ += (1 + 0.08 * rng_.sym()) / rollRate_;
+  }
+}
+
 void BarsPlayer::noteOff(int midi) {
   const int key = keyOf(midi);
   down_[key] = false;
+  {  // (a rolled note let go: out of the roll)
+    int k = 0;
+    for (int i = 0; i < nRoll_; ++i)
+      if (rollKeys_[i] != key) rollKeys_[k++] = rollKeys_[i];
+    nRoll_ = k;
+  }
   if (hold_) return;
   // The tubular bells: the player half-pedals a note let go, the felt only touching the tube, so
   // it dies out (PJ_BELLS_HALFPEDAL, 0.2 of the full damper: ~1.7 s to -60 dB on a tube's strike
@@ -175,6 +236,7 @@ void BarsPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    if (nRoll_ > 0) rollStep(clock_ + i / fs_);
     m_.process(out + i, m);
   }
   clock_ += n / fs_;

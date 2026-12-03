@@ -136,6 +136,9 @@ class Tube {
   // ... and its own late field too (the organ's nave, src/organnave.h): the
   // room then hears nothing of it (it comes back in takeEarly).
   virtual bool ownLate() const { return false; }
+  // The room the piece is played in (its name, src/room.cc: "church", "hall", ...; nullptr: none given), told once
+  // before the first sample: a model with a room of its own keeps it only where it belongs (the organ: in a church).
+  virtual void playedIn(const char* /*room*/) {}
   virtual double testResponse() const = 0;
   // Clear all air motion (keys and settings stay); done automatically on NaN.
   virtual void resetAir();

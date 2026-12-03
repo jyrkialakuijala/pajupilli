@@ -248,7 +248,7 @@ double strokeHold(const Instrument& inst) {
   struct Hold { const char* name; double ms; };
   static const Hold kHolds[] = {
       {"grand-piano", 25}, {"bright-piano", 25}, {"upright-piano", 25}, {"honky-tonk", 25}, {"electric-grand", 25},
-      {"electric-piano-1", 20}, {"electric-piano-2", 20}, {"harpsichord", 20}, {"clavi", 20}, {"celesta", 20}, {"glockenspiel", 20},
+      {"electric-piano-1", 20}, {"electric-piano-2", 20}, {"harpsichord", 20}, {"clavi", 20}, {"clavi-late", 20}, {"clavi-early", 20}, {"celesta", 20}, {"glockenspiel", 20},
       {"vibraphone", 30}, {"marimba", 20}, {"dulcimer", 20}, {"double-bass", 35}, {"pizzicato-strings", 60},
       {"nylon-guitar", 20}, {"steel-guitar", 20}, {"jazz-guitar", 25}, {"clean-guitar", 20}, {"muted-guitar", 20}, {"overdriven-guitar", 20},
       {"distortion-guitar", 20}, {"guitar-harmonics", 20}, {"electric-bass", 25}, {"pick-bass", 20}, {"fretless-bass", 25},
@@ -413,6 +413,28 @@ const NoteInfo* noteInfo(int midi) {
 const NoteInfo* noteInfo(const Instrument& inst, int midi) {
   const int w = midi - inst.transpose;
   if (w < inst.lo || w > inst.hi) return nullptr;
+  // (A trial: PJ_TRYFINGER="77=xxxhoooo" or "77=xxxhoooo:2" (its resonance) plays that key so, to
+  // look for a fingering without a build.)
+  static const struct Try { int midi = -1, harmonic = 0; std::string holes; } kTry = [] {
+    Try t;
+    if (const char* e = std::getenv("PJ_TRYFINGER")) {
+      const std::string s = e;
+      const size_t eq = s.find('='), co = s.find(':');
+      if (eq != std::string::npos) {
+        t.midi = std::atoi(s.c_str());
+        t.holes = s.substr(eq + 1, co == std::string::npos ? std::string::npos : co - eq - 1);
+        t.harmonic = co == std::string::npos ? 0 : std::atoi(s.c_str() + co + 1);
+      }
+    }
+    return t;
+  }();
+  if (midi == kTry.midi && inst.design) {
+    static thread_local NoteInfo n;
+    n = inst.design->notes[w - inst.lo];
+    n.holes = kTry.holes.c_str();
+    if (kTry.harmonic > 0) n.harmonic = kTry.harmonic;
+    return &n;
+  }
   return inst.design ? &inst.design->notes[w - inst.lo] : noteInfo(w);
 }
 

@@ -20,6 +20,7 @@ struct Calibration {
   double dynHi[128];    // loudest (the designed instruments; the flutes: 1)
   double press[128];    // lung pressure multiplier
   double jet[128];      // jet length (lip-to-edge) multiplier
+  double jetSoft[128];  // a flute's jet under mezzo-forte: x (breath / mezzo-forte's)^(jetSoft / 2), the lips forward (0: kept)
   double damp[128];     // a reed: the lips' damping on it, multiplier (a note that will not hold its register otherwise)
   float cents[128];     // remaining error after calibration (mezzo-forte)
   int fingering[128];   // which fingering (0 standard, 1 the alternate: brass)
@@ -39,6 +40,7 @@ struct Calibration {
   Calibration() {
     for (int i = 0; i < 128; ++i) {
       cover[i] = coverLo[i] = coverHi[i] = press[i] = jet[i] = damp[i] = 1;
+      jetSoft[i] = 0;
       dynLo[i] = 0;
       dynHi[i] = 1;
       cents[i] = 0;

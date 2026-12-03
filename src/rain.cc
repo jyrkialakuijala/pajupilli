@@ -1,4 +1,5 @@
 #include "rain.h"
+#include "steal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -145,10 +146,7 @@ void RainModel::keyOn(int midi, int velocity) {
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   for (Note& n : notes_)
     if (n.midi == midi && n.down) keyOff(midi);
-  if (int(notes_.size()) >= kMaxNotes) {  // the oldest released note, else the oldest, gives way
-    auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
-    notes_.erase(it != notes_.end() ? it : notes_.begin());
-  }
+  stealVoice(notes_, kMaxNotes);  // (src/steal.h: the one giving way fades)
   Note n;
   n.midi = midi;
   // The rain rate: 0.3 mm/h (a drizzle) .. 90 mm/h (a cloudburst), by the touch.
@@ -222,6 +220,7 @@ float RainModel::sample() {
   }
   double out = 0, side = 0;
   for (Note& n : notes_) {
+    const double out0 = out, side0 = side;  // (a stolen note: its share faded)
     double e = 0;
     for (Bowl& b : n.bowls) {
       if (n.down) {
@@ -243,9 +242,14 @@ float RainModel::sample() {
       out += o;
       side += b.pan * o;
     }
+    if (n.steal >= 0) {
+      out = out0 + (out - out0) * stealGain(n.steal);
+      side = side0 + (side - side0) * stealGain(n.steal);
+      n.steal = std::max(0.0, n.steal - stealStep(instrument().fs));
+    }
     n.quiet = (!n.down && e < 1e-12) ? n.quiet + 1 : 0;
   }
-  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256; }), notes_.end());
+  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256 || n.steal == 0; }), notes_.end());
   for (Bubble& b : bubbles_) {
     const double re = b.decay * (b.re * b.c - b.im * b.s), im = b.decay * (b.re * b.s + b.im * b.c);
     b.re = re;

@@ -8,6 +8,7 @@
 #include "knob.h"
 #include "vmath.h"
 #include "maqam.h"
+#include "band.h"
 
 namespace pajupilli {
 
@@ -403,7 +404,7 @@ int TimpaniPlayer::chooseDrum(int midi) {
   const int home = drumFor(midi);
   static const bool kSpread = knob("PJ_TIMP_SPREAD", 1) > 0;
   const double f = midiHz(midi);
-  auto tunedTo = [&](int d) { return std::fabs(m_.kettle(d).pitch() / f - 1) < 1e-6; };
+  auto tunedTo = [&](int d) { return std::fabs(std::log2(m_.kettle(d).pitch() / f)) * 1200 < 20; };  // (by ear: within 20 c)
   auto ringing = [&](int d) {
     const Kettle& k = m_.kettle(d);
     return !k.asleep() && !handOn_[d] && lastStroke_[d] >= 0 && now_ - lastStroke_[d] < 0.5 * k.t60Main();
@@ -450,14 +451,48 @@ void TimpaniPlayer::strike(int d, double speed, double r, double theta, double h
   lastStroke_[d] = now_;
 }
 
+// The drum's pitch by ear (the owner, 2026-11-26: struck pitched instruments "should tune with
+// jyrki-spectral usually"): the head's pitched family, the (m,1) modes at their measured ratios
+// 1 : 1.50 : 1.98 : 2.44 : 2.90 : 3.37 (research/timpani.md), the principal strongest, pulled to the
+// band's partials, within PJ_TIMP_TUNE_LIM cents (15; PJ_BARS_TUNE 0: none).
+double TimpaniPlayer::earCents(int midi) const {
+  static const bool kTune = knob("PJ_BARS_TUNE", 1) > 0;
+  static const double kLim = knob("PJ_TIMP_TUNE_LIM", 15);
+  if (!kTune || !band_ || tunedToMaqam()) return 0;
+  static const double kR[6] = {1.0, 1.50, 1.98, 2.44, 2.90, 3.37}, kW[6] = {1.0, 0.8, 0.55, 0.35, 0.22, 0.14};
+  double pl[6], pw[6], pk[6];
+  for (int i = 0; i < 6; ++i) pl[i] = std::log2(kR[i]), pw[i] = kW[i], pk[i] = kR[i];
+  BandListener me;
+  me.self = self_;
+  me.f0 = midiHz(midi);
+  me.pl = pl;
+  me.pw = pw;
+  me.pk = pk;
+  me.np = 6;
+  if (const BandNote* own = band_->find(self_, midi)) {
+    me.at = own->at;
+    me.pitch = own->pitch;
+  } else {
+    me.at = band_->now();
+    me.pitch = midi;
+  }
+  double w = 0;
+  const double c = bandPull(*band_, me, &w);
+  return w > 0 ? std::clamp(c, -kLim, kLim) : 0.0;
+}
+
 void TimpaniPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
   const int d = chooseDrum(midi);
   Kettle& k = m_.kettle(d);
-  const double f = midiHz(midi);
-  const bool same = std::fabs(k.pitch() / f - 1) < 1e-6;
+  const double f0 = midiHz(midi);
+  // (the same key again on a drum already tuned to it, by ear or not: the pedal left where it is,
+  // a roll's strokes on one head; a new key: the pedal set by ear)
+  const bool same = std::fabs(std::log2(k.pitch() / f0)) * 1200 < 20;
+  const double f = same ? k.pitch() : f0 * std::exp2(earCents(midi) / 1200);
+  cents_[midi & 127] = 1200 * std::log2(f / f0);
   k.tune(f);
   if (pend_[d].due >= 0) {  // (a written roll's stroke still waiting: it goes now)
     strike(d, pend_[d].speed, pend_[d].r, pend_[d].th, pend_[d].hard);

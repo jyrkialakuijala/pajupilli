@@ -54,7 +54,8 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
   kVibThroat_ = knob("PJ_VIBTHROAT", 0);
   vibThroat_ = kVibThroat_;
   kAim_ = knob("PJ_AIM", 1);
-  pipes_ = inst_.design && inst_.design->pipes;  // (a pan flute; the blown bottles, a pan flute of glass)
+  pipes_ = inst_.design && inst_.design->pipes;
+  shaku_ = std::strcmp(inst_.name, "shakuhachi") == 0;  // (a pan flute; the blown bottles, a pan flute of glass)
   bottles_ = pipes_ && inst_.design->pipes[0].neck > 0;
   kJugTrim_ = knob("PJ_JUGTRIM", kJugTrim_);
   kBend_ = knob("PJ_PAN_BENDK", kBend_);
@@ -470,6 +471,15 @@ void Player::direct(const Cue& c) {
   Performer::direct(c);
   joinCue_ = int(std::lround(c.v[kCueJoin]));
   joinLen_ = c.v[kCueOwnLen];
+  // The shakuhachi's vibrato is the head's (Vibrato.md, "Pipes": the chin moving, pitch and tone going flat and
+  // back, slow and wide): the edge covered more and less, as the pan flute's hand rocking it, most of it the
+  // head's (PJ_SHAKU_HEAD, 0.6; more on a note the director leans on), a little of the breath with it.
+  if (shaku_) {
+    static const double kHead = knob("PJ_SHAKU_HEAD", 0.6);
+    const double deep = std::clamp(double(c.v[kCueVibDepth]) - 0.8, -0.8, 0.7);
+    vibHand_ = std::clamp(kHead * (1 + 0.5 * deep) * (1 + 0.2 * wander_ * urand()), 0.0, 0.85);
+    vibThroat_ = 0;
+  }
   if (!pipes_) return;
   tongueCue_ = int(std::lround(c.v[kCueTongue]));
   endSoft_ = c.v[kCuePhraseEnd] > 0.5f && c.v[kCuePhraseEnd] < 1.5f;  // (the piece's own end: as written)
@@ -597,6 +607,10 @@ void Player::render(float* out, int n) {
       // which the first 1.8 mm is where the jet forms; the jet's convective length
       // is the rest, which makes W f / Uj ~ 0.087 for every note.
       e.jetLen = 100 / std::sqrt(f) * 1e-3 * kW_ * jetTrim[en] * (1 - kKickW_ * regKick_);
+      // (softer than mezzo-forte, where the calibration found the note needs it: the lips come forward
+      // as the breath falls, the jet's length x (the breath's pressure / mezzo-forte's)^(jetSoft / 2),
+      // at 1 its travel time kept: a soft high note held in its register)
+      if (jetSoftTrim[en] > 0 && dyn < 0.5) e.jetLen *= std::exp(jetSoftTrim[en] * 0.5 * kDynP_ * (dyn - 0.5));
       // (a phrase's end on a lower breath: the lips come forward with it, the jet's travel time kept)
       if (endAir_ > 0) e.jetLen *= std::sqrt(std::max(0.2, 1 - kPanEndP_ * endAir_));
       // (a practised slur's lips, the flutist's way into another register: not harder blowing but
@@ -725,7 +739,12 @@ void Player::render(float* out, int n) {
     const double accent = 1 + 0.25 * velAccent_ * std::exp(-sinceOn_ / 0.04);
     const double vt = vibThroat_ * vib, vh = vibHand_ * vib, vl = std::max(0.0, 1 - vibThroat_ - vibHand_) * vib;
     // (the hand: the rim covered a little more and less as the instrument rocks; covered, flatter)
-    if (vh > 0 && note_ >= 0) e.uncovered *= std::exp(kPanHandK_ * vh * sv * (1 - 0.5 * std::clamp((note_ - 79) / 12.0, 0.0, 1.0)));
+    // (the shakuhachi's head: its own reach, the chin over a wide rim, PJ_SHAKU_HEADK; and one-sided, the note
+  // going flat and back from where the lips are (the ear then centres it, slowly): a long A5 or F4 24-48 c peak to
+  // peak, the tone 1-6 dB darker at the bottom)
+  static const double kShakuK = knob("PJ_SHAKU_HEADK", 28);
+  if (vh > 0 && note_ >= 0)
+    e.uncovered *= std::exp((shaku_ ? kShakuK * 0.5 * (sv - 1) : kPanHandK_ * sv) * vh * (1 - 0.5 * std::clamp((note_ - 79) / 12.0, 0.0, 1.0)));
     // Throat: a glottal drop of a fraction d of the lung pressure needs an
     // area Ag = Aj sqrt((1 - d) / d) (Bernoulli, same flow as the lip jet).
     const double d = std::clamp(0.01 + 0.65 * vt * (1 - sv), 0.01, 0.6);

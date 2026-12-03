@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "detune.h"
 #include "knob.h"
 #include "lipcontact.h"
 #include "slurs.h"
@@ -106,7 +107,7 @@ void HornPlayer::vary(unsigned seat) {
   section_ = true;
   // (stratified, not drawn: five players drawn at random can all land within a cent or two)
   static const double kSpread[10] = {0.7, -0.8, 0.2, -0.35, 0.95, -0.55, 0.45, -0.95, 0.05, -0.15};
-  seatCents_ = kCents * kSpread[(seat + 9) % 10];
+  seatCents_ = kCents * detuneAll() * kSpread[(seat + 9) % 10];  // (x every unison's PJ_DETUNE: src/detune.h)
   kAtkP_ *= 1 + 0.15 * u();
   kAtkT_ *= 1 + 0.2 * u();
   // (a section's stab is played from the chest: velocity spans more of the breath, so the loud
@@ -430,7 +431,25 @@ void HornPlayer::render(float* out, int n) {
       // The lips: calibrated per note and dynamics; the bend; the ear.
       static const double kPrehear = knob("PJ_BRASS_PREHEAR", 1);
       static const bool kPrehearSlur = knob("PJ_BRASS_PREHEAR_SLUR", 0) > 0;
-      double fl = f * lp.fl * kFl_ * coverAt(note_, dyn) * glideCover(note_, dyn) * std::exp(-kDynLip_ * (dyn - 0.5) + kRollLip_ * roll_);
+      // (A slide instrument: the wheel moves the arm, General MIDI's +-2 semitones, and the lips follow the
+      // pitch it makes; PJ_SLIDE_BEND 0: the lips' roll alone, as the valved brass.)
+      static const bool kSlideBend = knob("PJ_SLIDE_BEND", 1) > 0;
+      const bool armBend = kSlideBend && horn_.hasSlide() && !section_;  // (a section's seat: its own glide, src/brasssect.cc)
+      // (and the vibrato by the arm, research/trombone.md 7.3: +-18 c at the director's usual depth (classical and
+      // ballad playing +-10..25), out of any position but 1st, where the arm can only go out and the player
+      // keeps the breath's; there and with PJ_SLIDE_VIB 0, the breath's pulse as the other brass)
+      static const double kSlideVib = knob("PJ_SLIDE_VIB", 18);
+      const bool armVib = armBend && kSlideVib > 0 && horn_.slide() > 20;
+      if (armBend) horn_.setSlideBend(200 * roll_ + (armVib ? kSlideVib * vib / 0.05 * sv : 0.0));
+      slideVibNow_ = armVib;
+      // (The valved brass's vibrato by the jaw, the most common on brass (research/trumpet.md 7: the lips' resonance
+      // f_l (1 + A sin), as in NESS): the lips at the director's usual depth x e^(+-PJ_JAW_VIB) (0.036: about +-18 c,
+      // by the wheel's 0.06 for ~30), the breath's pulse half with it. Not a section's seat (its own), not the slide's.)
+      static const double kJaw = knob("PJ_JAW_VIB", 0.036);
+      jawVibNow_ = !armBend && !section_ && kJaw > 0;
+      const double jaw = jawVibNow_ ? kJaw * vib / 0.05 * sv : 0.0;
+      double fl = f * lp.fl * kFl_ * coverAt(note_, dyn) * glideCover(note_, dyn) *
+                  std::exp(-kDynLip_ * (dyn - 0.5) + (armBend ? std::log(2.0) * 200 * roll_ / 1200 : kRollLip_ * roll_) + jaw);
       if (ear_) fl *= std::exp(earCorr_);
       // (a section's player: the lips set for its own pitch and the chord's tuning at once, the
       // ear then trimming: ~600 c for the lips' factor's log, as the ear's own slope)
@@ -486,7 +505,7 @@ void HornPlayer::render(float* out, int n) {
     e.tongue = tongueFloor_ + (1 - tongueFloor_) * e.tongue;
     e.tongue *= tongueStop();
     flutterTongue(bdt, 1, e.tongue);  // flutter tongue (or a growl)
-    e.lung = lung_ * (1 + vib * sv) * (1 + 0.03 * wander_ * w1b_);
+    e.lung = lung_ * (1 + (slideVibNow_ ? 0.25 : jawVibNow_ ? 0.5 : 1.0) * vib * sv) * (1 + 0.03 * wander_ * w1b_);  // (the arm's vibrato: a little of the breath's with it)
     e.glottis = 1.5e-4;
     e.noise = 0.01 * noiseCtl_ * std::exp(-setFocus_ * setNow_);
     e.air = air_ * std::exp(-setFocus_ * setNow_);

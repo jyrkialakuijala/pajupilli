@@ -76,8 +76,26 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   // and backbore from it on.
   const double dx = bore_.dx(), half = 0.5 * dx;
   const Design* dp = &d;
-  auto diam = [dp](double x) { return diameterAt(*dp, x); };
-  setGeometry(diam, half, d.end * 1e-3, d.closedEnd);
+  // The horn player's hand in the bell (research/horns.md 4.3, Dell et al. 2010): the bell's last PJ_HAND_MM
+  // (110) narrowed by the hand, its share of the area growing as the square of the way in to PJ_HAND_SHARE (0.45)
+  // at the mouth, the aperture with it. It strengthens the resonances above ~450 Hz and lowers and darkens.
+  // PJ_HORN_HAND scales it (1; 0: none, bells up, as before 2026-12-03).
+  static const double kHand = knob("PJ_HORN_HAND", 1), kHandShare = knob("PJ_HAND_SHARE", 0.45),
+                      kHandLen = knob("PJ_HAND_MM", 110) * 1e-3;
+  const double hand = std::strcmp(inst.name, "horn") == 0 ? std::clamp(kHand * kHandShare, 0.0, 0.95) : 0.0;
+  // (and the main slide pushed in for it, as a hornist tunes with the hand in: PJ_HAND_CUT_MM (32, 14.5 c) of the
+  // cylinder after the valves taken out, partials 2..16 then -8 .. +9 c of F's series, where the hand left them
+  // -6 .. -23; tools/brass.py's with_hand the same)
+  static const double kCut = knob("PJ_HAND_CUT_MM", 32) * 1e-3;
+  const double cut = hand > 0 ? kCut * hand / 0.45 : 0.0, cutAt = 1.2;
+  const double endX = d.end * 1e-3 - cut;
+  auto diam = [dp, hand, endX, cut, cutAt](double x) {
+    const double dd = diameterAt(*dp, x < cutAt ? x : x + cut);
+    if (hand <= 0 || x <= endX - kHandLen) return dd;
+    const double s = std::min(1.0, (x - (endX - kHandLen)) / kHandLen);
+    return dd * std::sqrt(1 - hand * s * s);
+  };
+  setGeometry(diam, half, endX, d.closedEnd);
   auto area = [&](double x) { const double r = 0.5 * diam(x); return M_PI * r * r; };
   // The cup, and the half cell of throat below the lips (the cell's own
   // volume, from the profile, stands for the rest of it).
@@ -138,7 +156,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     // A simple wave's sample at pressure p+ arrives earlier by L beta p+ / (rho c^3) (in samples x fs).
     nlK_ = nlK0_ = knob("PJ_BRASSY", 1) * lp_.nlLen * 1.2 / (kRho * kC * kC * kC) * fs_;
     // The linear wave's time from here to the bell (to line up with it).
-    nlD0_ = (d.end * 1e-3 - (nlCell_ + 0.5) * dx) / kC * fs_;
+    nlD0_ = (endX - (nlCell_ + 0.5) * dx) / kC * fs_;
     // Above the bell's cut-off the wave passes out whole: its flow grows as
     // sqrt(S) along the flare (its power kept).
     const double sc = bore_.area(nlCell_), sb = M_PI * 0.25 * std::pow(diameterAt(d, d.end * 1e-3), 2);
@@ -165,7 +183,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     bellG_ = 1 / (r2 + 0.5 / (fs_ * c2));
     bellCk_ = 1 / (fs_ * c2);
   }
-  addRadiators(bellCell_ >= 0, d.end * 1e-3);  // (the branch's flow: Tube's "window" radiator, at the bell)
+  addRadiators(bellCell_ >= 0, endX);  // (the branch's flow: Tube's "window" radiator, at the bell)
   target_.tongue = 0;
   target_.lung = 0;
   target_.reed = 200;
@@ -341,9 +359,22 @@ void Horn::slideAhead(double secs) {
 void Horn::setSlide(double mm) {
   slideNow_ = mm;
   if (slideB_ <= slideA_) return;
+  // (the wheel's bend: the air column's length, 1st position's from the table's first semitone
+  // (171.9 mm for 2^(1/12)), x 2^(-cents/1200), the slide's tube carrying the difference)
+  if (slideBendCents_ != 0 && lp_.slide[1] > 0) {
+    const double l0 = lp_.slide[1] / (std::exp2(1 / 12.0) - 1);
+    mm = std::max(0.0, (l0 + mm) * std::exp2(-slideBendCents_ / 1200) - l0);
+  }
   bore_.moveStretch(slideA_, slideB_, 1 + mm * 1e-3 / slideLen_);
   // The slide's tube is more of the narrow bore for the wave to steepen in (7th: 1.2 m more).
   if (lp_.nlLen > 0) nlK_ = nlK0_ * (lp_.nlLen + mm * 1e-3) / lp_.nlLen;
+}
+
+void Horn::setSlideBend(double cents) {
+  if (!lp_.slide || std::fabs(cents - slideBendCents_) < 0.05) return;
+  slideBendCents_ = cents;
+  setSlide(slideNow_);
+  bore_.update();
 }
 
 // Burgers without dispersion: each sample of the outgoing wave travels at

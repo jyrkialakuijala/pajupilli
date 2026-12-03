@@ -882,14 +882,29 @@ AEFFORT_MS = dict(push=6.0, aperture=10.0, firm=6.0, vowel=6.0)
 # only at the instrument's own pitch can scoop or crack there. They are scored also on landing
 # the pitch asked (TUNE_MS a cent of miss past 5 c), plain and re-tongued (the lips coming from
 # the note just played are not where a first note's are).
+# Two more played by other draws of the noise (the seed, a fifth element): a note on the edge of
+# its register (the oboe's D4) went the way of the one draw practised and to its octave in 12 of
+# 16 others (2026-12-03).
 AOCC = [(64, 0, False, None), (100, 0, False, None), (64, 1, False, None), (64, 0, True, None),
-        (64, 0, False, TUNE_C), (64, 0, False, -TUNE_C), (64, 0, True, TUNE_C), (64, 0, True, -TUNE_C)]
+        (64, 0, False, TUNE_C), (64, 0, False, -TUNE_C), (64, 0, True, TUNE_C), (64, 0, True, -TUNE_C),
+        (100, 0, False, None, 2), (100, 0, False, None, 3)]
+# Notes that start plain whatever the search finds: the oboe's D4 (2026-12-03) held its register on
+# every draw and in every place of a phrase with no start practised, and with any start the search
+# found (each better on its own occasions and its checks) went to its octave in a phrase: after G4,
+# after B3, re-tongued 25 ms after itself.
+APLAIN_KEYS = {'oboe': (62,)}
+# (and the start chosen is checked on twelve draws more, against the plain way: AttackSearcher.holds)
+# (from silence and re-tongued after a short rest: the oboe's D4 held from silence and went to its
+# octave re-tongued)
+AVOCC = [(v, 0, again, None, s) for v in (80, 110) for again in (False, True) for s in (4, 5, 6)]
 
 
 def attack(inst, m, dyn, knobs, occ, tag='a', keep=None):
-    vel, wander, again, tune = occ
+    vel, wander, again, tune = occ[:4]
     tu = 'tune %g ' % tune if tune is not None else ''
     k = dict(knobs or {})
+    if len(occ) > 4:
+        k['PJ_SEQ_SEED'] = occ[4]
     if wander:
         k['PJ_WANDER'] = wander
     if again:
@@ -922,6 +937,16 @@ def afmt(r):
 class AttackSearcher:
     def __init__(self, inst, jobs):
         self.inst, self.jobs, self.n, self.memo = inst, jobs, 0, {}
+
+    def holds(self, g, plain, m, d):
+        """The start found, against the plain way, on draws it was not chosen on (AVOCC): false if it
+        fails the note more often. (The oboe's D4: a start that won its ten occasions broke the note on
+        most others; with no start practised it held on all.)"""
+        work = [(self.inst, m, d, aknobs(dict(x)), occ, 'h%d_%d' % (i, j)) for i, x in enumerate((g, plain)) for j, occ in enumerate(AVOCC)]
+        rs = pmap(job_attack, work, self.jobs)
+        self.n += len(work)
+        n = len(AVOCC)
+        return sum(not r['ok'] for r in rs[:n]) <= sum(not r['ok'] for r in rs[n:])
 
     def costs(self, gestures, m, d):
         keys = [(gi, occ, tuple(sorted(g.items()))) for gi, g in enumerate(gestures) for occ in AOCC]
@@ -1005,11 +1030,18 @@ def attacks(inst, jobs, quick):
             plain = dict(APLAIN)
             mine = old.get((m, d))
             starts = [plain] + ([dict(plain, **mine)] if mine and mine != plain else []) + ([prev] if prev else []) + aseeds(inst, plain)
+            if m in APLAIN_KEYS.get(inst, ()):
+                rows.append(dict(key=m, dyn=d, g=dict(plain), cost=0.0, before=0.0))
+                print('%s %-4s %.2f: plain, by hand (APLAIN_KEYS)' % (inst, name(m), d), flush=True)
+                continue
             g, c, c0 = S.search(starts, m, d, [1, 0.5] if quick else [1, 1, 0.5, 0.25])
             if c0 >= FAIL and c >= FAIL:
                 print('%s %-4s %.2f: does not speak tongued' % (inst, name(m), d), flush=True)
                 continue
             if c > 0.9 * c0:  # (no real gain: the plain way stays)
+                g, c = plain, c0
+            elif not S.holds(g, plain, m, d):
+                print('%s %-4s %.2f: the start found breaks the note on other draws: the plain way stays' % (inst, name(m), d), flush=True)
                 g, c = plain, c0
             else:
                 prev = g

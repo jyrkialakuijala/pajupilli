@@ -188,6 +188,8 @@ void Flute::buildPipe(int k) {
   const Design& d = *inst_.design;
   const PipeDef& p = d.pipes[k];
   pipe_ = k;
+  ringOn_ = knob("PJ_PIPE_RINGON", 1) > 0;
+  if (ringOn_) trackPipe(k);
   // (A bottle: the jet meets the neck's rim; the neck widens into the body over 2 mm.)
   const double r = 0.5e-3 * (p.neck > 0 ? p.neckD : p.d);
   // The jet meets the rim at the top; the window branch sits half a cell in.
@@ -204,7 +206,7 @@ void Flute::buildPipe(int k) {
   nHoles_ = 0;
   finishHoles();
   addRadiators(true, cork_);
-  glass_[1] = glass_[0];  // (the last bottle rings on, undriven)
+  for (int b = kGlassBanks - 1; b > 0; --b) glass_[b] = glass_[b - 1];  // (the last bottles ring on, undriven)
   glass_[0].n = 0;
   roomLpG_ = 0;
   std::memset(roomLpZ_, 0, sizeof(roomLpZ_));
@@ -342,8 +344,20 @@ void Flute::selectPipe(int midi) {
   for (int i = 0; i < d->nPipes; ++i)
     if (d->pipes[i].midi == midi - inst_.transpose) k = i;
   if (k == pipe_) return;
-  // Another pipe under the lips: it starts from rest (the old one rings on
-  // briefly in the room, not here).
+  // Another pipe under the lips: it starts from rest; the old one rings on, undriven (its first three
+  // harmonics, as the output carried them: the band-passes' state handed to free resonators at its own decay).
+  if (ringOn_ && pipe_ >= 0) {
+    const double f1 = 440 * std::exp2((d->pipes[pipe_].midi + inst_.transpose - 69) / 12.0);
+    const double tau1 = 0.025 * 392 / f1;  // (G4 ~25 ms: a pipe's Q ~31, each harmonic's time 1/h of it)
+    for (int h = 0; h < kRingH; ++h) {
+      const double w = 2 * M_PI * f1 * (h + 1) / fs_, r = std::exp(-(h + 1) / (tau1 * fs_));
+      ghost1_[h] += track_[h].y1;
+      ghost2_[h] += track_[h].y2;
+      ghostA1_[h] = w < M_PI ? 2 * r * std::cos(w) : 0;
+      ghostA2_[h] = w < M_PI ? r * r : 0;
+    }
+    ghostOn_ = true;
+  }
   buildPipe(k);
   std::memset(&bore_.s, 0, sizeof(bore_.s));
   eq_ = el_ = 0;
@@ -351,10 +365,31 @@ void Flute::selectPipe(int midi) {
   std::fill(radPrev2_, radPrev2_ + kMaxHoles + 2, 0.0f);
   // (The last bottle's glass rings on from where it stands: no step in the window's flow, no click.)
   double ring = 0;
-  for (int i = 0; i < glass_[1].n; ++i) ring += glass_[1].out[i] * glass_[1].y1[i];
+  for (int b = 1; b < kGlassBanks; ++b)
+    for (int i = 0; i < glass_[b].n; ++i) ring += glass_[b].out[i] * glass_[b].y1[i];
+  {
+    static const double kCeil = knob("PJ_GLASS_CEIL", 1.0);  // (as heard: under the ceiling's gain)
+    if (kCeil > 0 && glassEnv_ > kCeil) ring *= kCeil / glassEnv_;
+  }
   for (int r = 0; r < nRad_; ++r)
     if (radCell_[r] == -1) radPrev_[r] = radPrev2_[r] = float(ring);
   embouchureGeometry();
+}
+
+void Flute::trackPipe(int k) {
+  const Design* d = inst_.design;
+  const double f1 = 440 * std::exp2((d->pipes[k].midi + inst_.transpose - 69) / 12.0);
+  for (int h = 0; h < kRingH; ++h) {
+    Ring& t = track_[h];
+    t = Ring{};
+    const double w = 2 * M_PI * f1 * (h + 1) / fs_;
+    if (w >= 0.95 * M_PI) continue;
+    // (RBJ band-pass, 0 dB at its centre, Q 12: a held note's harmonic within ~1 %, settled in a few cycles)
+    const double al = std::sin(w) / (2 * 12), a0 = 1 + al;
+    t.b0 = al / a0;
+    t.a1 = 2 * std::cos(w) / a0;
+    t.a2 = (1 - al) / a0;
+  }
 }
 
 void Flute::embouchureGeometry() {
@@ -496,6 +531,11 @@ void Flute::resetAir() {
     std::fill(g.y1, g.y1 + g.n, 0.0), std::fill(g.y2, g.y2 + g.n, 0.0);
     g.x1 = g.x2 = 0, g.hz[0][0] = g.hz[0][1] = g.hz[1][0] = g.hz[1][1] = 0;
   }
+  for (int h = 0; h < kRingH; ++h) {
+    track_[h].x1 = track_[h].x2 = track_[h].y1 = track_[h].y2 = 0;
+    ghost1_[h] = ghost2_[h] = 0;
+  }
+  ghostOn_ = false;
   pulseNow_ = pulseStep_ = 0;  // (not pulseAmp_: a note just asked for, the ensemble starts it fresh after)
   pm_ = uj_ = 0;
   xi_ = jl1_ = jl2_ = xiLow_ = dl1_ = dl2_ = agcEnv_ = 0;
@@ -649,7 +689,9 @@ float Flute::sample() {
   hPos_ = (hPos_ + 1) & (kHist - 1);
   // --- The glass wall, driven by the air in the body; its flow radiates with the neck's.
   double qg = 0;
-  if (glass_[0].n | glass_[1].n) {
+  bool anyGlass = false;
+  for (const GlassBank& g : glass_) anyGlass |= g.n > 0;
+  if (anyGlass) {
     double pb = bore_.s.p()[bore_.footCell()];
     {
       GlassBank& g = glass_[0];
@@ -660,7 +702,7 @@ float Flute::sample() {
         pb = y;
       }
     }
-    for (int b = 0; b < 2; ++b) {
+    for (int b = 0; b < kGlassBanks; ++b) {
       GlassBank& g = glass_[b];
       const double x = b ? 0 : pb, dx = x - g.x2;
       g.x2 = g.x1;
@@ -672,6 +714,23 @@ float Flute::sample() {
         qg += g.out[k] * y;
       }
     }
+  }
+  // A ceiling on the glass's sound (PJ_GLASS_CEIL: its flow's change per sample through the
+  // window's radiation, 1.0; 0: none). The glass is heard 38 dB louder than it is, and when a
+  // partial of the note sits on one of its modes (a jug's 1240 Hz after a leap, at the fuzz's
+  // breath) it rang up to 17 x full scale at the output (fuzz seed 2; seed 7 13 x). A held scale
+  // at velocity 127 reaches 0.09, random playing 1.5-2 (coincidences too): the ceiling 21 dB over
+  // the music. A follower of its peak (1 ms up, 100 ms down) turns the gain down smoothly.
+  {
+    static const double kCeil = knob("PJ_GLASS_CEIL", 1.0);
+    double gWin = 0;  // (the window's radiation gain: the glass is heard through it)
+    for (int r = 0; r < nRad_; ++r)
+      if (radCell_[r] == -1) gWin = radGain_[r];
+    const double a = std::fabs(qg - glassPrev_) * gWin;
+    glassPrev_ = qg;
+    const double up = 1 - std::exp(-1 / (1e-3 * fs_)), down = 1 - std::exp(-1 / (0.1 * fs_));
+    glassEnv_ += (a > glassEnv_ ? up : down) * (a - glassEnv_);
+    if (kCeil > 0 && glassEnv_ > kCeil) qg *= kCeil / glassEnv_;
   }
   // --- Radiation: d(flow)/dt of each opening, delayed to the listener.
   float y = radiate(eq_ + qg);
@@ -689,6 +748,29 @@ float Flute::sample() {
     const double bp = v1;
     const double u = uj_ / 25;
     y += float(kEdge_ * 4e-3 * (0.25 + cur_.air * cur_.air * 2) * u * u * u * bp);
+  }
+  if (ringOn_) {
+    // (the sounding pipe's harmonics followed; the last pipe's ringing on)
+    for (int h = 0; h < kRingH; ++h) {
+      Ring& t = track_[h];
+      const double o = t.b0 * (y - t.x2) + t.a1 * t.y1 - t.a2 * t.y2;
+      t.x2 = t.x1;
+      t.x1 = y;
+      t.y2 = t.y1;
+      t.y1 = o;
+    }
+    if (ghostOn_) {
+      double g = 0, e = 0;
+      for (int h = 0; h < kRingH; ++h) {
+        const double o = ghostA1_[h] * ghost1_[h] - ghostA2_[h] * ghost2_[h];
+        ghost2_[h] = ghost1_[h];
+        ghost1_[h] = o;
+        g += o;
+        e += o * o;
+      }
+      y += float(g);
+      if (e < 1e-14) ghostOn_ = false;
+    }
   }
   return finish(y);
 }

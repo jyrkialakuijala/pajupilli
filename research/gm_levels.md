@@ -59,13 +59,19 @@ The miss of every other measured program moved by -5.4 to -9.3 dB, by the piano 
 | 110 | bagpipe | +0.0 | -10.2 | +0.0 | +7.4 | -2.9 |
 | 117 | taiko | +0.0 | -11.7 | +0.0 | +7.4 | -4.4 |
 
+- **2026-12-03, the ocarina**: its key row moved under the velocity cap (its keys' gains and the velocity's stop at
+  +6 dB together; the row's top now +2, the level file +12 for it, `tools/gmcompare.py` KY_WIDE/LV_WIDE) and refitted
+  dry. Its trim set so its miss stays its own of before, -5.7 dB (13.0 in `src/gmlevels_data.h`), not brought to 0
+  while the rest read 5-9 dB under through the piano. This section was lost to a rewrite on 2026-12-03 and put back;
+  the tool now keeps the sections between the header and "## Summary".
+
 ## Summary
 
 | | v40 | v64 | v96 | v127 |
 |---|---|---|---|---|
-| mean | -4.9 | -6.9 | -8.0 | -9.0 |
-| mean abs | 5.7 | 7.0 | 8.1 | 9.0 |
-| within 3 dB | 21 % | 9 % | 3 % | 4 % |
+| mean | -4.8 | -6.8 | -7.9 | -8.9 |
+| mean abs | 5.7 | 6.9 | 8.0 | 8.9 |
+| within 3 dB | 21 % | 10 % | 5 % | 6 % |
 
 The fonts' own spread at v96: median sd 3.0 dB. Dynamic range v40-v127: pajupilli median 14.3 dB, fonts 17.5 dB.
 
@@ -77,7 +83,7 @@ The fonts' own spread at v96: median sd 3.0 dB. Dynamic range v40-v127: pajupill
 | 2 | Bright Acoustic Piano | bright-piano | -4.3 | -4.9 | -3.5 | -4.1 | -4.5 | 0.7 | 17.4 / 17.0 | -4.5 / -0.4 |
 | 3 | Electric Grand Piano | electric-grand | -11.7 | -13.7 | -11.1 | -10.6 | -11.5 | 2.2 | 19.9 / 17.8 | -10.1 / 0.4 |
 | 4 | Honky-tonk Piano | honky-tonk | -9.5 | -6.3 | -8.5 | -10.7 | -12.5 | 1.9 | 11.3 / 17.5 | -9.3 / 1.4 |
-| 5 | Electric Piano 1 | electric-piano-1 | -15.5 | -12.5 | -15.0 | -15.9 | -18.5 | 2.0 | 11.5 / 17.6 | -12.4 / 3.6 |
+| 5 | Electric Piano 1 | electric-piano-1 | -16.0 | -13.5 | -14.7 | -16.5 | -19.2 | 2.0 | 11.8 / 17.6 | -12.9 / 3.6 |
 | 6 | Electric Piano 2 | electric-piano-2 | -8.5 | -2.8 | -8.1 | -10.5 | -12.4 | 2.3 | 8.1 / 17.6 | -9.8 / 0.7 |
 | 7 | Harpsichord | harpsichord | -5.9 | +4.3 | -3.5 | -10.7 | -13.7 | 1.4 | -0.4 / 17.5 | -10.0 / 0.7 |
 | 8 | Clavi | clavi | -7.4 | -3.4 | -7.2 | -8.6 | -10.5 | 2.6 | 10.4 / 17.5 | -8.7 / -0.1 |
@@ -143,7 +149,7 @@ The fonts' own spread at v96: median sd 3.0 dB. Dynamic range v40-v127: pajupill
 | 43 | Cello | cello | -6.1 | -6.4 | -6.9 | -6.0 | -5.2 | 2.6 | 18.7 / 17.5 | -0.2 / 5.8 |
 | 44 | Contrabass | contrabass | -6.4 | -6.6 | -6.6 | -6.1 | -6.2 | 3.9 | 18.0 / 17.5 | -2.3 / 3.8 |
 | 45 | Tremolo Strings | tremolo-strings | -6.4 | -6.6 | -6.5 | -6.0 | -6.5 | 3.5 | 17.7 / 17.5 | -2.5 / 3.5 |
-| 46 | Pizzicato Strings | pizzicato-strings | -6.5 | -6.6 | -6.2 | -6.5 | -6.8 | 3.4 | 17.3 / 17.5 | -7.5 / -1.0 |
+| 46 | Pizzicato Strings | pizzicato-strings | -0.3 | -0.1 | +1.7 | -0.6 | -2.2 | 3.4 | 15.4 / 17.5 | -1.6 / -1.0 |
 | 47 | Orchestral Harp | harp | -7.7 | -5.0 | -7.4 | -8.7 | -9.9 | 3.7 | 12.6 / 17.5 | -6.1 / 2.5 |
 | 48 | Timpani | timpani | -8.1 | -11.4 | -11.9 | -5.4 | -3.7 | 4.0 | 25.3 / 17.6 | -7.2 / -1.8 |
 
@@ -169,7 +175,7 @@ The fonts' own spread at v96: median sd 3.0 dB. Dynamic range v40-v127: pajupill
 | 59 | Tuba | tuba | -4.9 | -2.1 | -6.0 | -6.5 | -5.1 | 2.5 | 14.5 / 17.5 | -1.9 / 4.6 |
 | 60 | Muted Trumpet | muted-trumpet | -7.9 | -3.6 | -8.6 | -10.1 | -9.2 | 2.2 | 12.9 / 18.5 | -10.0 / 0.1 |
 | 61 | French Horn | horn | -5.9 | -3.2 | -6.9 | -6.9 | -6.6 | 2.5 | 14.1 / 17.5 | 0.2 / 7.2 |
-| 62 | Brass Section | brass-section | -12.3 | -10.3 | -11.5 | -12.8 | -14.8 | 2.0 | 13.1 / 17.6 | -11.1 / 1.8 |
+| 62 | Brass Section | brass-section | -12.2 | -10.5 | -11.2 | -12.8 | -14.3 | 2.0 | 13.9 / 17.6 | -11.0 / 1.8 |
 | 63 | Synth Brass 1 | synth-brass-1 | -8.1 | -6.8 | -7.8 | -8.5 | -9.3 | 3.2 | 15.1 / 17.5 | -5.9 / 2.6 |
 | 64 | Synth Brass 2 | synth-brass-2 | -8.5 | -8.1 | -8.4 | -8.3 | -9.1 | 3.0 | 16.5 / 17.5 | -5.3 / 3.0 |
 
@@ -197,7 +203,7 @@ The fonts' own spread at v96: median sd 3.0 dB. Dynamic range v40-v127: pajupill
 | 77 | Blown Bottle | | missing | | | | | | | |
 | 78 | Shakuhachi | shakuhachi | +3.5 | +7.2 | +2.4 | +3.2 | +1.3 | 1.9 | 11.6 / 17.5 | 8.5 / 5.3 |
 | 79 | Whistle | whistle | -1.5 | +2.6 | -2.7 | -3.9 | -2.1 | 1.6 | 12.8 / 17.5 | 5.9 / 9.8 |
-| 80 | Ocarina | ocarina | -5.7 | -0.8 | -6.1 | -8.3 | -7.4 | 3.2 | 10.9 / 17.5 | 0.5 / 8.8 |
+| 80 | Ocarina | ocarina | +0.3 | +3.6 | -0.3 | -2.2 | +0.2 | 3.2 | 14.1 / 17.5 | 6.6 / 8.8 |
 
 ## Synth lead
 

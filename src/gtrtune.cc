@@ -345,7 +345,27 @@ double prior(const TuneInput& in, const Piece& pc, const GuitarTuning& t, std::s
         if (why) { char b[96]; std::snprintf(b, sizeof b, "the %s%s shapes", kNote[kk], in.minor ? "m" : ""); say(b); }
       }
     }
-    if (dropd || dropcs) { const int home = dropd ? 2 : 1; if (k == home) { c -= 0.4; say("the low string on the tonic"); } else if (k == pcOf(home + 7)) c -= 0.1; }
+    // Half a step down without a capo: standard's open-chord keys a semitone lower, the flat (horn) keys. Major: Eb Ab Db Gb
+    // (the E, A, D, G shapes), Bb a little (its B shape is barred); minor: Eb C F Bb (Em, C#m, F#m, Bm shapes), G a little.
+    if (half && !t.capo) {
+      const int s = pcOf(k + 1);  // (the standard shape's key)
+      const double m = in.minor ? (s == 4 || s == 1 || s == 6 || s == 11 ? 0.3 : s == 8 ? 0.1 : 0)
+                                : (s == 4 || s == 9 || s == 2 || s == 7 ? 0.3 : s == 11 ? 0.1 : 0);
+      if (m > 0) {
+        c -= m;
+        if (why && m >= 0.3) { char b[96]; std::snprintf(b, sizeof b, "%s%s: open shapes a step down", kNote[k], in.minor ? "m" : ""); say(b); }
+      }
+    }
+    // Drop D (drop C# a semitone lower): the low string's octave on the tonic; A over the open fifth with the low D a heavy IV,
+    // G under one finger at the 5th fret; B minor, D major's relative, between the B on the 5th string and the low D pedal.
+    if (dropd || dropcs) {
+      const int home = dropd ? 2 : 1, r = pcOf(k - home);
+      if (r == 0) { c -= 0.4; say("the low string on the tonic"); }
+      else if (r == 7) c -= in.minor ? 0.15 : 0.1;
+      else if (r == 5) c -= 0.1;
+      else if (r == 9 && in.minor) { c -= 0.15; say("the relative minor over the low pedal"); }
+      else if ((r == 3 || r == 10) && (driven || in.riff)) c -= 0.05;  // (F and C as one-finger power chords on the low string)
+    }
     if (dadgad) {
       if (k == 2) {  // (its sus4 drones: modal and minor more than a major key's thirds)
         c -= in.minor ? 0.7 : 0.2;

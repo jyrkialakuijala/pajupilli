@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "knob.h"
 #include "rng.h"
 #include "vmath.h"
 
@@ -88,7 +89,13 @@ class ReedPipe {
       z_[i] = float(v_.zeta * fastPow(double(k), -v_.modeTilt));
       const double fo = v_.formantHz > 0 ? std::log2(fk / v_.formantHz) / v_.formantOct : 0;
       const double formant = 1 + v_.formantGain * std::exp(-fo * fo);
-      w_[i] = float(fastPow(double(k), v_.bright) * (fk > v_.rollHz ? std::pow(v_.rollHz / fk, 2) : 1.0) * formant);
+      // (k^bright as voiced up to the 16th mode (a Cromorne's 31st), the count it was voiced with; above,
+      // falling from there as (16 / k)^PJ_ORGAN_REEDFALL: grown on with k, the bass's k^2.2 put a
+      // Trompete's C2 9 dB over its 0-500 Hz band at 4-8 kHz)
+      static const double kFall = knob("PJ_ORGAN_REEDFALL", 1.0);
+      const int kv = v_.cylinder ? 31 : 16;
+      const double kw = k <= kv ? fastPow(double(k), v_.bright) : fastPow(double(kv), v_.bright) * fastPow(double(kv) / k, kFall);
+      w_[i] = float(kw * (fk > v_.rollHz ? std::pow(v_.rollHz / fk, 2) : 1.0) * formant);
     }
     // (the topmost modes' radiation faded out, a raised cosine over the last
     // six: cut off hard, the last one rang the harmonic above it, a narrow

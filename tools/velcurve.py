@@ -139,7 +139,8 @@ def render(tmp, name, channel, program, key, hold, kit, raw=False, timidity=True
     mid = os.path.join(tmp, name + '.mid')
     midi_file(mid, channel, program, key, hold, kit)
     ours, theirs = os.path.join(tmp, name + '-p.wav'), os.path.join(tmp, name + '-t.wav')
-    env = dict(os.environ, PJ_PLAY_TAIL='0.2')
+    # (the volume lines off: they read the sweep as a line and moved velocities 32, 72 and 120 by 3-8 dB)
+    env = dict(os.environ, PJ_PLAY_TAIL='0.2', PJ_LINES='0')
     if raw:
         env['PJ_NOVELGAIN'] = '1'
     r = subprocess.run([PAJUPILLI, '-play', mid, '-room', 'dry', '-o', ours], capture_output=True, text=True, env=env)
@@ -196,10 +197,15 @@ def emit():
              '#pragma once', 'namespace pajupilli {', 'constexpr int kVelGainN = %d;' % len(VELS),
              'constexpr int kVelGainVels[kVelGainN] = {%s};' % ', '.join(map(str, VELS)),
              'struct VelGain { const char* name; float db[kVelGainN]; };', 'constexpr VelGain kVelGains[] = {']
+    out = os.path.join(ROOT, 'src', 'velgain_data.h')
+    kept = [l for l in open(out).read().split('\n') if re.match(r'\s*\{".*by hand', l)] if os.path.exists(out) else []
+    for l in kept:
+        per.pop(re.match(r'\s*\{"([^"]+)"', l).group(1), None)  # (a kept row is not also written)
     for inst in sorted(per):
         g = np.median(np.array(per[inst]), 0)  # (several programs or keys on one instrument)
         lines.append('    {"%s", {%s}},' % (inst, ', '.join('%.1f' % x for x in g)))
         print(f'{inst:24s} ' + ' '.join('%5.1f' % x for x in g))
+    lines += kept  # (rows marked "by hand", an instrument with no General MIDI program of its own)
     lines += ['};', '}  // namespace pajupilli', '']
     open(os.path.join(ROOT, 'src', 'velgain_data.h'), 'w').write('\n'.join(lines))
     print('wrote src/velgain_data.h')

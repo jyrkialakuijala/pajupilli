@@ -376,7 +376,7 @@ there a wider musette changes nothing: one A4 was rendered for it.) Nothing was 
 | Step | What | Sound |
 |---|---|---|
 | 1 | Several sounders of one note on the shared units, layout and scale **[built, 9.1]** | the same |
-| 2 | The rest of sections 4 and 5: the synth voice's two cores, the three clocked oscillators, the pad's three singers, the church organ's céleste and pipes, the seats of strings, brass and choir | the same |
+| 2 | The rest of sections 4 and 5: the synth voice's two cores, the three clocked oscillators, the pad's three singers, the church organ's céleste and pipes, the seats of brass and choir **[built 2026-12-03]**, the seats of strings | the same |
 | 3 | One string's two directions and a resonator beside its bar (sections 3, 6, 7): the same units; whether they belong under the same scale is open (they are not a tuner's choice) | the same |
 | 4 | A unison as one description (unit, spread from bass to top, each sounder's own share, when drawn), so a new instrument states it in one line and gets its knob | the same |
 | 5 | For the ear, each by itself, from section 8: the grand's unisons wider than a twentieth of a cent; the harpsichord's two 8' rows a little apart; a seat's own pitch for flutes and reeds | changes |

@@ -490,8 +490,9 @@ float Sfx::sample(float* side) {
           if (f > 0.45 * fs_) break;
           b.re = 0;
           b.im = 1;
-          b.c = float(std::cos(2 * M_PI * f * dt_));
-          b.s = float(std::sin(2 * M_PI * f * dt_));
+          b.w = float(2 * M_PI * f * dt_);
+          b.c = float(std::cos(b.w));
+          b.s = float(std::sin(b.w));
           b.decay = float(std::exp(-d * dt_));
           b.chirp = float(1 + 0.1 * d * dt_);  // the radius shrinking: the pitch rises
           b.amp = float(R / 1e-3 * (0.5 + u01()));
@@ -506,10 +507,16 @@ float Sfx::sample(float* side) {
         const float re = b.re * b.c - b.im * b.s, im = b.re * b.s + b.im * b.c;
         b.re = re * b.decay;
         b.im = im * b.decay;
-        // (chirp: the rotation's angle grows a little each sample)
-        const float s2 = std::min(b.s * b.chirp, 0.95f);
-        b.c = std::sqrt(1 - s2 * s2);
+        // (chirp: the rotation's angle grows a little each sample: the rotation turned by that growth, d, small
+        // enough for cos d = 1 - d^2/2, sin d = d. Its sine scaled and the cosine taken back from it, before
+        // 2026-12-03, kept the cosine positive: no bubble turned past 9.57 kHz and one asked at 20 kHz sounded near 4.8.
+        // A bubble whose pitch would pass 0.45 fs is let go; the ring there is far down by then.)
+        const float d = b.w * (b.chirp - 1), cd = 1 - 0.5f * d * d;
+        const float c2 = b.c * cd - b.s * d, s2 = b.s * cd + b.c * d;
+        b.c = c2;
         b.s = s2;
+        b.w += d;
+        if (b.w > float(2 * M_PI * 0.45)) b.on = false;
         const float o = b.amp * b.re;
         by += o;
         bsd += b.pan * o;

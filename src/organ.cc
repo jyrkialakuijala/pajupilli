@@ -17,6 +17,7 @@
 #include <thread>
 #include <utility>
 
+#include "detune.h"
 #include "knob.h"
 #include "organplan.h"
 #include "rng.h"
@@ -348,6 +349,12 @@ ReedVoicing reedVoicing(Family f, double hz) {
     default:
       break;
   }
+  // The resonator's modes up to ~5 kHz (PJ_ORGAN_REEDTOP, Hz; a Cromorne's odd ones), 16 .. 80 of them:
+  // at 16 alone the Posaune 16''s low C had nothing above 523 Hz and a Trompete 8''s C2 nothing above
+  // 1 kHz, where a recorded reed bass has harmonics to 5 kHz (research/church_organ.md §3, §6).
+  // PJ_ORGAN_REEDTOP=0: 16, as before.
+  static const double kReedTop = knob("PJ_ORGAN_REEDTOP", 5000);
+  if (kReedTop > 0) v.maxModes = std::clamp(int(kReedTop / (hz * (v.cylinder ? 2 : 1))), 16, 80);
   // The treble (C5 up at 8' pitch: research/church_organ.md §8a). The formant
   // is the band the resonator's top radiates best (ka ~ 1 at its flare's
   // mouth); a treble pipe's top is a few mm to 2 cm across, its band higher:
@@ -565,6 +572,10 @@ struct Regulation {
   const char* token;
   float db;
 };
+// (2026-12-03: the reeds' resonators given modes to ~5 kHz, organreed.h, their output trims lowered by
+// what that added at the regulation's keys, K-weighted, so each keeps its balance: the manual 8' and
+// 16' reeds 1.3 .. 3.1 dB, the Pedal's 8' 6.5, its 16' and 32' 10.4 .. 11.1 (their old sound nearly
+// all under 500 Hz); the Cromorne, Clairon, Krumphorn and Schalmey under 0.3, left.)
 const Regulation kRegulation[] = {
     {"octave4", 1.3f},
     {"quinte223", 1.4f},
@@ -572,7 +583,7 @@ const Regulation kRegulation[] = {
     {"rohrflote8", 7.4f},
     {"mixtur5", 6.2f},
     {"cymbel3", 10.0f},
-    {"trompete8", 30.3f},
+    {"trompete8", 28.2f},
     {"gedackt8", 2.4f},
     {"bourdon16", 6.8f},
     {"flute4", 3.0f},
@@ -581,9 +592,9 @@ const Regulation kRegulation[] = {
     {"terz135", 8.0f},
     {"gamba8", 3.5f},
     {"celeste8", 2.9f},
-    {"fagott16", 44.8f},
-    {"trompette8", 32.9f},
-    {"oboe8", 24.2f},
+    {"fagott16", 43.5f},
+    {"trompette8", 31.0f},
+    {"oboe8", 22.6f},
     {"clairon4", 32.5f},  // (its treble evened: re-regulated ~1 dB under the Trompette, its middle as before)
     {"rohrgedackt8", -0.7f},
     {"posoctave4", 0.0f},
@@ -594,15 +605,15 @@ const Regulation kRegulation[] = {
     {"octavbass8", 2.0f},
     {"choralbass4", 3.4f},
     {"pedmixtur4", 7.1f},
-    {"posaune16", 39.0f},
+    {"posaune16", 27.9f},
     {"principal8", 0.0f},
     {"principal16", 1.8f},
     {"fluteharm8", 9.8f},
-    {"trompete16", 33.5f},
+    {"trompete16", 30.5f},
     {"untersatz32", 16.7f},
     {"principalbass16", 14.1f},
     {"violonbass16", 10.7f},
-    {"pedtrompete8", 37.9f},
+    {"pedtrompete8", 31.3f},
     {"salicional8", 4.3f},
     {"blockflote4", 8.0f},
     {"swprincipal8", 11.1f},
@@ -614,52 +625,58 @@ const Regulation kRegulation[] = {
     {"quinte113", 3.7f},
     {"sifflote1", 3.7f},
     {"scharf4", 6.2f},
-    {"dulcian16", 38.4f},
-    {"chamade8", 31.2f},
+    {"dulcian16", 36.7f},
+    {"chamade8", 29.2f},
     {"gedacktbass8", 13.2f},
-    {"contraposaune32", 49.7f},
-    {"klarine4", 39.7f},
-    // (Janakkala's: each as its nearest stop above, to be regulated by ear)
-    {"j_rp_principal8", 4.2f},
+    {"contraposaune32", 39.3f},
+    {"klarine4", 37.7f},
+    // (Janakkala's: each regulated 2026-12-03 to its nearest stop above, alone at the same keys
+    // against its own Principal 8' (A-weighted, 0.6-1.9 s): the Rückpositiv's Principal and
+    // Gedackt as the Positiv's, the Quintadena as the Rohrgedackt, the Querflöt as the Flûte
+    // harmonique, the Tertia as the Terz, the Sedetz as the Sifflöte, the Krumphorn as the Cromorne,
+    // the Schalmey and the Trechterregal as the Oboe, the Pedal's Nachthorn as the Waldflöte; the
+    // Pedal Dulcian 16' (a soft reed, 29 dB under the Posaun when copied) at the Principal 16''s
+    // level, 10 dB under the Hauptwerk's Principal. Still to be judged by ear.)
+    {"j_rp_principal8", -0.9f},
     {"j_rp_gedackt8", 2.4f},
-    {"j_rp_quintadena8", 2.4f},
-    {"j_rp_octav4", 0.0f},
-    {"j_rp_rohrflot4", 1.3f},
-    {"j_rp_waltflot2", 0.7f},
-    {"j_rp_sieflot113", 3.7f},
-    {"j_rp_sesquialter", 2.1f},
-    {"j_rp_scharff4", 6.2f},
-    {"j_rp_dulcian16", 38.4f},
-    {"j_rp_trechterregal8", 24.2f},
-    {"j_hw_quintadena16", 6.8f},
+    {"j_rp_quintadena8", 5.8f},
+    {"j_rp_octav4", 3.0f},
+    {"j_rp_rohrflot4", 4.3f},
+    {"j_rp_waltflot2", -2.1f},
+    {"j_rp_sieflot113", 3.1f},
+    {"j_rp_sesquialter", 9.0f},
+    {"j_rp_scharff4", 4.4f},
+    {"j_rp_dulcian16", 35.7f},
+    {"j_rp_trechterregal8", 18.3f},
+    {"j_hw_quintadena16", 11.1f},
     {"j_hw_principal8", 0.0f},
     {"j_hw_rohrflot8", 7.4f},
     {"j_hw_octav4", 1.3f},
     {"j_hw_flot4", 8.0f},
-    {"j_hw_nassat3", 3.4f},
-    {"j_hw_octav2", 2.8f},
+    {"j_hw_nassat3", 6.1f},
+    {"j_hw_octav2", 3.3f},
     {"j_hw_mixtur5", 6.2f},
-    {"j_hw_cimbel3", 10.0f},
-    {"j_hw_trommet16", 33.5f},
-    {"j_hw_trommet8", 30.3f},
-    {"j_bw_gedackt8", 2.4f},
-    {"j_bw_querflot8", 3.0f},
-    {"j_bw_gedacktflot4", 1.3f},
-    {"j_bw_octav2", 4.5f},
-    {"j_bw_sedetz1", 3.7f},
-    {"j_bw_tertia", 2.1f},
-    {"j_bw_scharff3", 6.2f},
-    {"j_bw_krumphorn8", 31.7f},
-    {"j_bw_schalmey4", 24.2f},
+    {"j_hw_cimbel3", 5.7f},
+    {"j_hw_trommet16", 30.4f},
+    {"j_hw_trommet8", 29.9f},
+    {"j_bw_gedackt8", 3.1f},
+    {"j_bw_querflot8", 7.5f},
+    {"j_bw_gedacktflot4", 7.5f},
+    {"j_bw_octav2", 7.2f},
+    {"j_bw_sedetz1", 1.7f},
+    {"j_bw_tertia", 2.6f},
+    {"j_bw_scharff3", 10.6f},
+    {"j_bw_krumphorn8", 41.0f},
+    {"j_bw_schalmey4", 22.0f},
     {"j_p_principal16", 14.1f},
     {"j_p_subbass16", 8.2f},
     {"j_p_octav8", 2.0f},
     {"j_p_octav4", 3.4f},
-    {"j_p_nachthorn2", 3.0f},
+    {"j_p_nachthorn2", 5.0f},
     {"j_p_mixtur4", 7.1f},
-    {"j_p_posaun16", 39.0f},
-    {"j_p_dulcian16", 38.4f},
-    {"j_p_trommet8", 37.9f},
+    {"j_p_posaun16", 28.0f},
+    {"j_p_dulcian16", 49.0f},
+    {"j_p_trommet8", 31.4f},
 };
 int gDisposition = 0;
 OrganTemperament gTemperament = kJyrkiSpectral;
@@ -1104,8 +1121,10 @@ void OrganModel::addRank(int stop) {
     // the others: two pipes beat at most ~0.44 Hz whatever their pitch, a slow
     // swell; pure intervals alone sound clinical)
     static const double kPipeHz = knob("PJ_ORGAN_DETUNE_HZ", 1.0 / 4.5), kRankHz = knob("PJ_ORGAN_RANK_HZ", 1.0 / 4.5);
-    const double cents = warmCents + st.cents + kDetune * rng.uniform() + temperamentCents(m);
-    const double hz = 440 * std::exp2((m - 69) / 12.0 + cents / 1200) * ratio(m) + rankHz * kRankHz + kPipeHz * rng.uniform();
+    // (the céleste's offset and the pipes' and ranks' life x every unison's PJ_DETUNE: src/detune.h)
+    const double dA = detuneAll();
+    const double cents = warmCents + dA * (st.cents + kDetune * rng.uniform()) + temperamentCents(m);
+    const double hz = 440 * std::exp2((m - 69) / 12.0 + cents / 1200) * ratio(m) + dA * (rankHz * kRankHz + kPipeHz * rng.uniform());
     Pipe pp;
     // (the smallest pipes run oversampled: their jet's travel a few samples
     // at 48 kHz, too coarse for them to lock)
@@ -1935,6 +1954,17 @@ void OrganModel::takeEarly(int n, float* l, float* r, float g) {
     lateL_.clear();
     lateR_.clear();
   }
+}
+
+// Played in another room than a church (the concert hall with the timpani, the hall over a continuo, a band's
+// studio, a -room given): the organ is in that room, not on its gallery in a stone church heard from there; its
+// pipes' paths and the nave give way to the shared room (research/church_organ.md 10a). PJ_ORGAN_OWNROOM=1: its
+// church everywhere, as before 2026-12-03.
+void OrganModel::playedIn(const char* room) {
+  static const bool kOwn = knob("PJ_ORGAN_OWNROOM", 0) > 0;
+  if (kOwn || !room || std::strcmp(room, "church") == 0) return;
+  paths_ = false;
+  naveOn_ = false;
 }
 
 // The organ's own nave (src/organnave.h): a 50 x 18.3 x 21.5 m stone church

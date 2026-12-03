@@ -506,9 +506,23 @@ void ModalModel::build1() {
       struct SD { int midi; double L, T, B; int n; } main[] = {{54, 0.88, 61, 1.8e-5, 64}, {49, 0.88, 40, 1.5e-5, 48},
                                                              {37, 0.88, 35, 3e-5, 32}, {44, 0.88, 40, 3e-5, 32},
                                                              {61, 0.60, 30, 1.2e-5, 32}, {73, 0.45, 28, 1e-5, 16}};
+      // Sa by the piece (PJ_SITAR_SA, 1): its tonic where the strings reach it, A#2 .. E3 round the
+      // usual C#3 (tighter would break the main string, slacker would rattle); F to A the tonic is Pa,
+      // Sa a fifth under it (A#2 .. D3). The strings tuned so are the same strings: tension x r^2,
+      // stiffness's share / r^2. No key known (-note, -seq): C#.
+      static const bool kBySong = knob("PJ_SITAR_SA", 1) > 0;
+      const int tonic = kBySong ? SongClock::get().tonic : -1;
+      const bool minor = SongClock::get().minor;
+      int shift = 0;
+      if (tonic >= 0) {
+        const int up = ((tonic - 1) % 12 + 12) % 12;  // semitones over C#
+        shift = up <= 3 ? up : up >= 9 ? up - 12 : ((tonic - 7 - 1) % 12 + 12) % 12;
+        if (shift > 3) shift -= 12;
+      }
+      const double r = std::exp2(shift / 12.0);
       static const double kJaw = knob("PJ_JAWARI", 1);  // the jawari's curve, x (0: none)
       for (const SD& m : main) {
-        const int i = addString(hz(m.midi), m.L, m.T, m.B, m.n, 11, 1600, 0.22, 0.002);
+        const int i = addString(hz(m.midi + shift), m.L, m.T * r * r, m.B / (r * r), m.n, 11, 1600, 0.22, 0.002);
         ModalSet::Def d = S_def(S, i);
         d.one = m.midi < 49;  // (the drones: y only)
         strings[i].one = d.one;
@@ -520,10 +534,27 @@ void ModalModel::build1() {
         S.setVib(i, d);
       }
       // The tarafs (0.23 mm steel), tuned to the raga's notes (C#4 .. F5),
-      // under the main strings: they ring in sympathy through the bridge.
-      const int taraf[13] = {61, 62, 63, 64, 66, 68, 70, 71, 73, 74, 75, 76, 77};
+      // under the main strings: they ring in sympathy through the bridge. A piece's key known: its scale's
+      // notes (major, or minor with the raised 7th as well, as Kafi and Asavari players add it), from the
+      // 7th under the high Sa up, 13 strings (each 18 N as in the C# set, x r^2 with the shift).
+      int taraf[13] = {61, 62, 63, 64, 66, 68, 70, 71, 73, 74, 75, 76, 77};
+      if (tonic >= 0) {
+        static const int kMaj[] = {0, 2, 4, 5, 7, 9, 11}, kMin[] = {0, 2, 3, 5, 7, 8, 10, 11};
+        const int* sc = minor ? kMin : kMaj;
+        const int ns = minor ? 8 : 7;
+        auto inScale = [&](int m) {
+          const int pc = ((m - tonic) % 12 + 12) % 12;
+          for (int j = 0; j < ns; ++j)
+            if (sc[j] == pc) return true;
+          return false;
+        };
+        int m = 61 + shift - 2, n = 0;  // (from just under the high Sa)
+        while (!inScale(m)) ++m;
+        for (; n < 13; ++m)
+          if (inScale(m)) taraf[n++] = m;
+      }
       for (int t : taraf) {
-        const int i = addString(hz(t), 0.55, 18, 1e-5, 16, 8, 1600, 0.12, 0.003);
+        const int i = addString(hz(t), 0.55, 18 * r * r, 1e-5, 16, 8, 1600, 0.12, 0.003);
         ModalSet::Def d = S_def(S, i);
         d.one = true;  // (y only: they ring along, never plucked)
         strings[i].one = true;
@@ -894,6 +925,7 @@ void ModalModel::build1() {
 
 ModalPlayer::ModalPlayer(ModalModel& m) : Performer(m), m_(m), s_(m.set()) {
   std::fill(keyOf_, keyOf_ + ModalSet::kMaxVib, -1);
+  std::fill(tunedTo_, tunedTo_ + ModalSet::kMaxVib, -1);
   std::fill(vibOf_, vibOf_ + 128, -1);
   if (m_.type() == ModalModel::kKoto)
     for (int i = 0; i < 13; ++i) kotoOpen_[i] = int(std::lround(69 + 12 * std::log2(m_.strings[i].f0 / 440)));
@@ -1387,11 +1419,59 @@ void ModalPlayer::banjoTouch(int si, BanjoSlur::How how, double amp, double oldL
   else s_.pluck(st.vib, (how == BanjoSlur::kSlide ? 7.0 : si == 1 ? 5.2 : 8.8) * 1.15 * (si == 4 ? 1.12 : 1.0) * std::pow(len / st.L, 1.5) * kHammer * amp, 0.001, 0.0, 0.0005, 1.2 + 0.1 * urand());  // (the wound string's a little less)
 }
 
+// The struck instruments tune each stroke by ear as the bars do (src/barsinst.cc; the owner,
+// 2026-11-26: struck pitched instruments "should tune with jyrki-spectral usually"): the
+// vibraphone, the steel pan, the kalimba and the bells of GM 113, their own partials (each mode
+// as struck and radiated: its excitation x its radiation x its frequency) pulled to the band's.
+bool ModalPlayer::foldsKeys() const {
+  static const bool kFold = knob("PJ_MODAL_FOLD", 1) > 0;
+  const ModalModel::Type t = m_.type();
+  return kFold && (t == ModalModel::kVibraphone || t == ModalModel::kKalimba || t == ModalModel::kTinkle);
+}
+
+double ModalPlayer::strikeCents(const ModalSet::Def& d, int fileKey) const {
+  static const bool kTune = knob("PJ_BARS_TUNE", 1) > 0;
+  static const double kLim = knob("PJ_BELLS_TUNE_LIM", 15);
+  if (!kTune || !band_ || tunedToMaqam() || d.n <= 0 || d.freq[0] <= 0) return 0;
+  double pl[32], pw[32], pk[32];
+  int np = 0;
+  for (int k = 0; k < d.n && np < 32; ++k) {
+    if (d.freq[k] > 5000) continue;
+    const double r = d.freq[k] / d.freq[0], w = std::fabs(double(d.exc[k]) * d.rad[k]) * d.freq[k];
+    if (w <= 0) continue;
+    pl[np] = std::log2(r);
+    pw[np] = w;
+    pk[np] = std::max(1.0, r);
+    ++np;
+  }
+  if (np == 0) return 0;
+  BandListener me;
+  me.self = self_;
+  me.f0 = d.freq[0];
+  me.pl = pl;
+  me.pw = pw;
+  me.pk = pk;
+  me.np = np;
+  me.hearOwn = true;
+  if (const BandNote* own = band_->find(self_, fileKey)) {
+    me.at = own->at;
+    me.pitch = own->pitch;
+  } else {
+    me.at = band_->now();
+    me.pitch = fileKey;
+  }
+  double w = 0;
+  const double c = bandPull(*band_, me, &w);
+  return w > 0 ? std::clamp(c, -kLim, kLim) : 0.0;
+}
+
 void ModalPlayer::noteOn(int midi, int velocity) {
   if (midi < 0 || midi > 127) return;
   const ModalModel::Type t = m_.type();
   const Instrument& in = m_.instrument();
-  if (t == ModalModel::kSteelpan && (midi < in.lo || midi > in.hi)) {
+  // (The vibraphone, the kalimba and the bells of GM 113 too: a key outside the compass is played
+  // octaves in, as the bars fold theirs (src/barsinst.cc), not left silent; PJ_MODAL_FOLD 0: silent.)
+  if ((t == ModalModel::kSteelpan || foldsKeys()) && (midi < in.lo || midi > in.hi)) {
     // (a key passed on as written, a slur onto the held pan: by octaves, as its other keys; noteOff the same)
     compassNote(Compass::kFolded, midi, in.lo, in.hi);
     while (midi < in.lo) midi += 12;
@@ -1520,14 +1600,35 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       kotoNote(midi, amp, vib);
       break;
     case ModalModel::kKalimba: {
+      // The same key again is the same tine, plucked again: the thumb's nail on it takes most of its
+      // ring first (as the koto's and the harp's strings); not a second tine at that pitch beside the
+      // first (PJ_KALIMBA_SAME 0: another tine, as before).
+      static const bool kSame = knob("PJ_KALIMBA_SAME", 1) > 0;
+      int own = -1;
+      for (int i = 0; i < m_.pool; ++i)
+        if (tunedTo_[i] == midi) own = i;
+      if (kSame && own >= 0) {
+        static const double kSlipVel = knob("PJ_KALIMBA_SLIPVEL", 0.5);
+        const double slip = 0.00015 * std::pow(127.0 / std::clamp(velocity, 1, 127), kSlipVel);
+        tookAt_[own] = clock_ + 1;
+        vib = own;
+        s_.pluck(vib, 3.125 * amp, 0.02, 0.002, slip, 1.4, 0.8);
+        break;
+      }
       vib = nextInPool();
       if (keyOf_[vib] >= 0) vibOf_[keyOf_[vib]] = -1;
+      tunedTo_[vib] = midi;
       if (s_.energy(vib) < 1e-6) s_.silence(vib);
       ModalSet::Def d = s_.def(vib);
       const double r = hz(midi) / d.freq[0];
       for (int k = 0; k < d.n; ++k) d.freq[k] = float(d.freq[k] * r);
       // Shorter tines (higher) ring a little shorter.
       d.t60[0] = float(3.4 * fastPow(262 / hz(midi), 0.4));
+      {
+        const double c = strikeCents(d, midi), q = std::exp2(c / 1200);
+        for (int k = 0; k < d.n; ++k) d.freq[k] = float(d.freq[k] * q);
+        kotoCents_[midi] = c;
+      }
       static const float part[3] = {0.25f, 0.13f, 0.08f};
       supportCoupling(d, part);
       s_.setVib(vib, d);
@@ -1543,12 +1644,26 @@ void ModalPlayer::noteOn(int midi, int velocity) {
     case ModalModel::kAgogo:
     case ModalModel::kWoodblock:
     case ModalModel::kTaiko: {
-      vib = nextInPool();
-      if (keyOf_[vib] >= 0) vibOf_[keyOf_[vib]] = -1;
+      // (GM 113's bells: a key whose bell still hangs tuned to it strikes that bell again, ringing
+      // or not, not another bell at the same pitch; PJ_TINKLE_SAME 0: another, as before)
+      static const bool kSameBell = knob("PJ_TINKLE_SAME", 1) > 0;
+      int own = -1;
+      if (t == ModalModel::kTinkle && kSameBell)
+        for (int i = 0; i < m_.pool; ++i)
+          if (tunedTo_[i] == midi) own = i;
+      if (own >= 0) {
+        vib = own;
+        if (keyOf_[vib] >= 0 && keyOf_[vib] != midi) vibOf_[keyOf_[vib]] = -1;
+        tookAt_[vib] = clock_ + 1;
+      } else {
+        vib = nextInPool();
+        if (keyOf_[vib] >= 0) vibOf_[keyOf_[vib]] = -1;
+        tunedTo_[vib] = midi;
+      }
       // (Another bell: the quietest one's last ring is cut, if it is all but
       // gone; still ringing, its motion carries over into the new tuning:
       // stopped dead, the sound would click.)
-      if (s_.energy(vib) < 1e-6) s_.silence(vib);
+      if (own < 0 && s_.energy(vib) < 1e-6) s_.silence(vib);
       ModalSet::Def d;
       double mallet = 0.02, K = 1e8, alpha = 1.5, speed = 3.0 * amp, mass = 0.01;
       if (t == ModalModel::kTinkle && midi < 72) {
@@ -1601,7 +1716,14 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         d.glideRef = 3e-3f;
         mallet = 0.17; K = 3e6; speed = 7.5 * amp;
       }
-      s_.setVib(vib, d);
+      if (own < 0) {
+        if (t == ModalModel::kTinkle) {
+          const double c = strikeCents(d, midi), q = std::exp2(c / 1200);
+          for (int k = 0; k < d.n; ++k) d.freq[k] = float(d.freq[k] * q);
+          kotoCents_[midi] = c;
+        }
+        s_.setVib(vib, d);
+      }
       s_.strike(vib, mallet, speed, K, alpha);
       break;
     }
@@ -1618,6 +1740,8 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       if (vib < 0 || vib >= ModalModel::kVibBars) { compassNote(Compass::kSilent, midi, ModalModel::kVibLo, ModalModel::kVibLo + ModalModel::kVibBars - 1); return; }
       s_.damp(vib, 0);
       released_[vib] = false;
+      if (s_.energy(vib) < 1e-6) s_.retune(vib, std::exp2(strikeCents(s_.def(vib), midi) / 1200));  // (a bar at rest: tuned by ear)
+      kotoCents_[midi] = 1200 * std::log2(s_.ratio(vib));
       {
         // The mallets: Mike Balter's Pro Vibe series, PJ_VIB_MALLET 21 (yellow
         // cord, hard), 22 (green, medium hard), 23 (blue, medium: the default),
@@ -1635,6 +1759,28 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         const double h = hardness_ * base * (1 + kVel * (-0.25 + 0.6 * w * w));
         // (alpha 2.0 against 2.5: K rescaled to the same force at 0.2 mm.)
         const double K = 2.6e10 * std::pow(h, 3.5) * fastPow(2e-4, 2.5 - alpha);
+        // Where the mallet lands: never twice on the same spot. The drawn shares (exc) are the free
+        // bar's bending shapes at 0.44 of its length (the second mode's share there 0.54 of the
+        // first's, drawn 0.55); each stroke lands within +-PJ_VIB_SPOT of the length of it (0.015:
+        // +-5 mm on a 35 cm bar), the bending modes' shares following their shapes (the second's
+        // +-3 dB there, the fourth's +-2), and off the bar's middle line by a little more or less
+        // (the torsion's two modes x1 +-0.3). 0: always the same spot, as before.
+        static const double kSpot = knob("PJ_VIB_SPOT", 0.015);
+        if (kSpot > 0) {
+          static const double kBeta[4] = {4.7300, 7.8532, 10.9956, 14.1372};
+          auto phi = [](int n, double x) {
+            const double b = kBeta[n], sg = (std::cosh(b) - std::cos(b)) / (std::sinh(b) - std::sin(b));
+            return std::cosh(b * x) + std::cos(b * x) - sg * (std::sinh(b * x) + std::sin(b * x));
+          };
+          const double x0 = 0.44, x = x0 + kSpot * rng_.sym(), tw = 1 + 0.3 * rng_.sym();
+          const ModalSet::Def& dv = s_.def(vib);
+          float shape[ModalSet::kModes];
+          std::copy(dv.exc, dv.exc + ModalSet::kModes, shape);
+          for (int k = 0; k < 4; ++k) shape[k] = float(shape[k] * std::fabs(phi(k, x) / phi(k, x0)));
+          shape[4] = float(shape[4] * tw);
+          shape[5] = float(shape[5] * tw);
+          s_.setExcitation(vib, shape);
+        }
         s_.strike(vib, 0.022, 2.5 * amp, K, alpha);
       }
       break;
@@ -1644,6 +1790,8 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       vib = midi >= 60 ? midi - 60 : midi >= 52 ? 31 + midi - 52 : -1;
       if (vib < 0 || vib >= 39) { compassNote(Compass::kSilent, midi, 52, 90); return; }
       s_.damp(vib, 0);
+      if (s_.energy(vib) < 1e-6) s_.retune(vib, std::exp2(strikeCents(s_.def(vib), midi) / 1200));  // (a note at rest: tuned by ear)
+      kotoCents_[midi] = 1200 * std::log2(s_.ratio(vib));
       // A rubber-tipped stick (~30 g, Hertz ~5e6: 1-2 ms on the note); the lower pan's fatter
       // tip ~2e6 (the contact ~1.4 x as long).
       s_.strike(vib, 0.03, 2.6 * amp, vib < 31 ? 5e6 : 2e6, 1.5);
@@ -1669,7 +1817,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
 
 void ModalPlayer::noteOff(int midi) {
   if (midi < 0 || midi > 127) return;
-  if (m_.type() == ModalModel::kSteelpan) {  // (as noteOn folds it)
+  if (m_.type() == ModalModel::kSteelpan || foldsKeys()) {  // (as noteOn folds it)
     const Instrument& in = m_.instrument();
     while (midi < in.lo) midi += 12;
     while (midi > in.hi) midi -= 12;

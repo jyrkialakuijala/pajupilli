@@ -198,6 +198,24 @@ bool SingerPlayer::setKnob(int k, double x) {
 
 void SingerPlayer::noteOn(int midi, int velocity) {
   const bool slur = cur_ >= 0 && !releasing_ && lung_ > 1;
+  // A fast run's slurred notes are each pulsed by the breath, not glided through like a siren: the pressure dips
+  // and comes back over 40 % of the notes' spacing (25-60 ms), 25 % deep for notes under 0.25 s apart, none from
+  // 0.4 s (a slow slur stays a glide); the pitch moves there a little faster (22 ms), a breath of air with each
+  // (handover.md 43; coloratura's pulsed melisma). PJ_CHOIR_RUNPULSE: the depth (0: as before 2026-12-03).
+  {
+    static const double kPulse = knob("PJ_CHOIR_RUNPULSE", 0.25);
+    const double ioi = lastOnAt_ >= 0 ? clock_ - lastOnAt_ : 1e9;
+    const double fast = std::clamp((0.4 - ioi) / 0.15, 0.0, 1.0);
+    glideTau_ = 0.035;
+    if (slur && kPulse > 0 && fast > 0) {
+      pulseAt_ = clock_;
+      pulseLen_ = std::clamp(0.4 * ioi, 0.025, 0.06);
+      pulseDepth_ = kPulse * fast;
+      glideTau_ = 0.035 - 0.013 * fast;
+      onsetAir_ += 0.08 * fast;
+    }
+    lastOnAt_ = clock_;
+  }
   cur_ = midi;
   vel_ = velocity;
   releasing_ = false;
@@ -231,6 +249,7 @@ void SingerPlayer::render(float* out, int n) {
     const double dt = m / fs_;
     tick(dt);
     t_ += dt;
+    clock_ += dt;
     if (dClock_ < 1e8 && (dClock_ += dt) > 0.022) {
       m_.singer().setConstriction(0.85, 0);
       dClock_ = 1e9;
@@ -278,14 +297,21 @@ void SingerPlayer::render(float* out, int n) {
     const double breath = std::clamp(breath_ * V.breath + openAir + onsetAir_ + (releasing_ || breathing_ ? 0.25 : 0) +
                                          0.3 * (air_ - 0.35), 0.0, 1.0);
     // The pitch: a slur glides (~80 ms), a fresh start comes in a little flat (60 ms).
-    if (cur_ >= 0) noteNow_ += (1 - std::exp(-dt / 0.035)) * (cur_ - noteNow_);
+    if (cur_ >= 0) noteNow_ += (1 - std::exp(-dt / glideTau_)) * (cur_ - noteNow_);
     startOff_ *= std::exp(-dt / 0.06);
     // The chord's tuning (Ensemble::choirTune): heard and followed in ~80 ms.
     tuneNow_ += (1 - std::exp(-dt / 0.08)) * ((ear_ ? earCents_ : 0) - tuneNow_);
     const double cents = noteCents_ + startOff_ + tuneNow_ + 200 * roll_;
     const double f0 = tunedHz(noteNow_) * std::exp2(cents / 1200);
     // The vibrato: after its delay, in over ~0.35 s.
-    const double vib = vibExt_ / 100 * V.vibrato * smooth(t_, vibDelay_, vibDelay_ + 0.35);
+    // (-play: the director's vibrato on the seat's own: its depth (none on a short note, more at a
+    // climax, less in an accompaniment) and rate as factors, its delay with the seat's own
+    // difference from the usual 0.3 s, so the singers still come in one by one; PJ_CHOIR_DIRVIB 0:
+    // the seat's alone, as before)
+    static const bool kDirVib = knob("PJ_CHOIR_DIRVIB", 1) > 0;
+    const bool dir = kDirVib && cued_;
+    const double vDelay = dir ? std::max(0.05, double(cue_.v[kCueVibDelay]) + vibDelay_ - 0.3) : vibDelay_;
+    const double vib = vibExt_ / 100 * V.vibrato * (dir ? double(cue_.v[kCueVibDepth]) : 1.0) * smooth(t_, vDelay, vDelay + 0.35);
     // The vowel: the part's; the women's top opening toward the variant's high vowel.
     double vowel = std::clamp(vowelNow_ + vowelSeat_, 0.0, 5.0);
     if (part_.female && V.highVowel >= 0) vowel += (V.highVowel - vowel) * smooth(noteNow_, 74, 79);
@@ -301,15 +327,33 @@ void SingerPlayer::render(float* out, int n) {
     }
     m_.singer().setJaw(jaw + jawJit_ + openJaw);
     // The level: the seat's; a strong voice +4 dB at f and ff.
-    const double gain = fastPow(10.0, (levelDb_ + (strong_ ? 4 * smooth(L, 0.7, 0.9) : 0) + V.gainDb + keyTrimDb(noteNow_)) / 20);
+    // (and in a file the variant's key row, gmkeys, at the note sung: never reached before
+    // 2026-12-03, the choir's keys going to its singers past the ensemble's key gains, so the rows
+    // fitted to it had gone to their limits for nothing)
+    double rowDb = 0;
+    if (keyRows_ && var_) {
+      if (rowVar_ != var_) rowVar_ = var_, rowInst_ = findInstrument(var_->name);
+      if (const Instrument* in = rowInst_) {
+        const int k0 = int(std::floor(noteNow_));
+        const double u = noteNow_ - k0, a0 = gmKeyDb(*in, k0);
+        rowDb = a0 + (u > 0 ? u * (gmKeyDb(*in, k0 + 1) - a0) : 0);
+      }
+    }
+    const double gain = fastPow(10.0, (levelDb_ + (strong_ ? 4 * smooth(L, 0.7, 0.9) : 0) + V.gainDb + keyTrimDb(noteNow_) + rowDb) / 20);
     SingerModel::Controls c;
     c.f0 = f0;
     c.vowel = vowel;
-    c.lung = lung_;
+    double pulse = 1;
+    if (pulseAt_ >= 0) {
+      const double u = (clock_ - pulseAt_) / pulseLen_;
+      if (u >= 1) pulseAt_ = -1;
+      else pulse = 1 - pulseDepth_ * 0.5 * (1 - std::cos(2 * M_PI * u));
+    }
+    c.lung = lung_ * pulse;
     c.effort = pitchMul;  // (a high note needs the pressure: it is not sung harder for it)
     c.breath = breath;
     c.vibDepth = vib;
-    c.vibRate = vibRate_;
+    c.vibRate = vibRate_ * (dir ? std::clamp(double(cue_.v[kCueVibRate]), 0.7, 1.4) : 1.0);
     c.gain = gain;
     c.hum = V.hum;
     m_.setControls(c);
@@ -921,6 +965,7 @@ void Ensemble::choirRender(float* left, float* right, int n) {
         s.lastWho = s.wantWho;
       }
       // To its new key before it leaves the old one: a slur.
+      if (auto* sp = dynamic_cast<SingerPlayer*>(&kid.f_[s.slot].v->player())) sp->setKeyRows(velGain_);
       if (s.want >= 0) kid.drive(s.slot, s.want, s.vel, true);
       if (s.cur >= 0) kid.drive(s.slot, s.cur, 0, false);
       s.cur = s.want;

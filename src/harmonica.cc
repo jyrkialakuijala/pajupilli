@@ -155,6 +155,7 @@ void HarmonicaModel::resetAir() {
   Tube::resetAir();
   for (Reed& e : reeds_) e.r.reset();
   pL_ = ut_ = pm_ = ph_ = uo_ = prevUo_ = prevUm_ = holdGap_ = 0;
+  uMean_ = nHp_ = nLp1_ = nLp2_ = prevUn_ = 0;
   breathP_ = 0;
   for (int h = 0; h < kHoles; ++h) lip_[h] = lipTarget_[h] = 0;
   active_.clear();
@@ -181,7 +182,7 @@ float HarmonicaModel::step() {
   // The tract (one Helmholtz mode: the throat's inertance, the mouth's volume).
   const double wt = 2 * M_PI * tractHz_;
   const double mt = 1 / (wt * wt * ct_), rt = std::sqrt(mt / ct_) / tractQ_;
-  ut_ = (ut_ + dt / mt * (pL_ - pm_)) / (1 + dt * rt / mt);
+  ut_ = (ut_ + dt / mt * (pL_ * (1 + throat_) - pm_)) / (1 + dt * rt / mt);
   // The slide (in ~20 ms, back on its spring in ~20) and the lips.
   slide_ = std::clamp(slide_ + (slideIn_ ? dt / 0.020 : -dt / 0.020), 0.0, 1.0);
   const double xs = smooth01(slide_);
@@ -242,9 +243,28 @@ float HarmonicaModel::step() {
   // harmonica faces the listener (its covers' backs forward): projected, ~+3.5 dB.
   static const double kCup = knob("PJ_HARP_CUPPED", 0.012), kOpenA = knob("PJ_HARP_OPEN", 0.035);
   const double proj = 1 + 0.5 * std::clamp((a - kCup) / std::max(kOpenA - kCup, 1e-3), 0.0, 1.0);
-  const double out = proj * kRho / (4 * M_PI) * ((uo_ - prevUo_) + 0.1 * (um - prevUm_)) * fs2_;
+  // The breath's noise (research/harmonica.md 7: about -25 to -35 dB under the tone, -12 to -30 in
+  // transitions and chords): the turbulence of the air through the slots and the lips, a flow
+  // following the mean flow (5 ms) to the 1.5th power (turbulent sound rising faster than the
+  // flow), white noise in a band of ~0.6-5 kHz; radiated as the rest, through the hands
+  // (PJ_HARP_NOISE x; 0: none).
+  static const double kNoise = knob("PJ_HARP_NOISE", 1.0);
+  double un = 0;
+  if (kNoise > 0) {
+    uMean_ += (std::fabs(um) - uMean_) * dt / 0.005;
+    const double w = noise_.uniform();
+    nHp_ += (w - nHp_) * (1 - std::exp(-2 * M_PI * 600 * dt));
+    const double hp = w - nHp_;
+    const double g = 1 - std::exp(-2 * M_PI * 5000 * dt);
+    nLp1_ += (hp - nLp1_) * g;
+    nLp2_ += (nLp1_ - nLp2_) * g;
+    static const double kRef = 2e-4;  // m^3/s: a mezzo-forte note's mean flow
+    un = kNoise * 0.04 * uMean_ * std::sqrt(uMean_ / kRef) * nLp2_;
+  }
+  const double out = proj * kRho / (4 * M_PI) * ((uo_ - prevUo_) + 0.1 * (um - prevUm_) + (un - prevUn_)) * fs2_;
   prevUo_ = uo_;
   prevUm_ = um;
+  prevUn_ = un;
   return float(out);
 }
 
@@ -374,7 +394,10 @@ void HarmonicaPlayer::applyBreath() {
   const double bendSt = 2 * roll_;
   const double down = std::min(bendSt, 0.0) + scoop_;
   // Bending, the breath is pushed harder; an upward bend is only a softer breath (a few cents).
+  // (the throat's vibrato: a pulse of the breath's pressure at the throat, the larger part of it on a plain note)
+  static const double kVibP = knob("PJ_HARP_VIBP", 0.25);  // (at the director's usual depth: ~1.5-2 dB, 5-8 c on a plain note)
   const double p = pressure(int(v)) * (1 + 0.3 * std::min(1.0, -down)) * (1 - 0.4 * std::clamp(bendSt / 2, 0.0, 1.0));
+  m_.setThroat(kVibP * vib_);
   m_.setBreath(dir_ == 0 ? p : -p);
 }
 
@@ -408,6 +431,12 @@ void HarmonicaPlayer::noteOn(int midi, int velocity) {
   handsOpen_ = false;
   handOpenAt_ = urand() < 0.45 * drama ? 0.5 + 0.4 * urand() : -1;
   habitTrem_ = urand() < 0.6 * drama ? (0.25 + 0.25 * urand()) * (0.5 + 0.5 * drama) : 0;
+  // The throat's vibrato: the director's delay (or ~0.35 s), the wheel's law of coming in; this
+  // note's rate a little its own (+-6 %).
+  if (attack || ioi > 0.15) {
+    bloom_.draw(rng_, vibFrom_ > 0 ? vibFrom_ : 0.35, 0.4, vibFrom_ > 0);
+    vibRateK_ = 1 + 0.06 * rng_.sym();
+  }
 }
 
 void HarmonicaPlayer::noteOff(int midi) {
@@ -451,6 +480,21 @@ void HarmonicaPlayer::render(float* out, int n) {
     tick(dt);
     scoop_ *= std::exp(-dt / 0.025);
     const double drama = 1 / (1 + 2 * busy_);
+    // The throat's vibrato (research/harmonica.md 9: the owner's recording 6.0-7.4 Hz, 12-36 c):
+    // the director's cue (depth 1 its usual; none without one, the mod wheel being the hands'),
+    // 6.7 Hz x its rate. It pulses the breath, and on a bent note the tongue's tuning of the
+    // tract with it, which is where the pitch swings most (PJ_HARP_VIBC: cents at depth 1, 22).
+    {
+      static const double kOn = knob("PJ_HARP_THROATVIB", 1);
+      const double depth = kOn * vibDepth_ / 0.05;
+      if (depth > 0 && !held_.empty()) {
+        vibPh_ += 2 * M_PI * 6.7 * (vibRate_ / 5.0) * vibRateK_ * bloom_.quickAt(now_ - noteOnAt_) * dt;
+        if (vibPh_ > 2 * M_PI) vibPh_ -= 2 * M_PI;
+        vib_ = std::min(depth, 2.0) * bloom_.envAt(now_ - noteOnAt_) * std::sin(vibPh_);
+      } else {
+        vib_ = 0;
+      }
+    }
     if (!held_.empty()) {
       applyBreath();
       // The tract: neutral (~500 Hz, Q 3), or tuned ~4 % above the bent pitch of the lead note.
@@ -460,7 +504,8 @@ void HarmonicaPlayer::render(float* out, int n) {
       const double fN = 440 * std::exp2((std::clamp(lead, 48, 98) - 69) / 12.0);
       // Bending, the player tunes the tract above the wanted pitch and listens: too low, the
       // tongue moves the resonance up (the reed pulled less), too high, down (~30 ms).
-      const double want = fN * std::exp2(down / 12);
+      static const double kVibC = knob("PJ_HARP_VIBC", 22);
+      const double want = fN * std::exp2(down / 12 + kVibC / 1200 * vib_ * smooth01(-down / 0.1));
       if (down < -0.02) {
         const double heard = m_.heardHz();
         if (heard > 0) tractCorr_ = std::clamp(tractCorr_ - std::log(heard / want) * dt / 0.03, -0.1, 0.6);

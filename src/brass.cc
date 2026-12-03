@@ -13,8 +13,8 @@ namespace {
 // flare to 305 mm; the leadpipe and the cone meet the cylinder smoothly (a
 // kink reflects: every other partial came out 2-3 dB weaker). The flare and
 // the cone's start are fitted for the most even partials, the length to put
-// them on F1 (43.65 Hz): partials 2..16 within 10 cents (tools/brass.py). No
-// hand in the bell yet: the partials above ~600 Hz are weak, as on an open horn.
+// them on F1 (43.65 Hz): partials 2..16 within 10 cents (tools/brass.py). The
+// hand in the bell is put in by src/horn.cc (PJ_HORN_HAND), with the slide pushed in for it.
 const BorePoint kHornBore[] = {
     {0.0, 4.40}, {11.6, 4.40}, {60.0, 8.00}, {300.0, 9.35}, {325.0, 9.49}, {350.0, 9.62},
     {375.0, 9.75}, {400.0, 9.88}, {425.0, 10.00}, {450.0, 10.11}, {475.0, 10.23}, {500.0, 10.33},
@@ -407,18 +407,20 @@ const LipParams kTubaLips = {9.0e-6, 3.6, 7.5, 0.016, 0.074, 3.2e-5, 12.0, 300, 
 // 1-2-3). The combinations, and a few single valves, are sharp: "+613" pulls
 // the last pressed valve's slide out (mm of tube; tools/brass.py), as tuba
 // players do. Partials 3..5 of the open and single-valve series are flat by
-// 25..50 cents: lipped up.
+// 25..50 cents: lipped up. (2026-12-03: A1's 1+2 unpulled, its +52 put it a further 30 c flat,
+// -52 -> -16 c played at 90, and valves only go out; Ab1's pull 216 -> 150 (-19 -> -4 c), C#2's
+// 186 -> 250 (+20 -> +4 c), by calibrating each.)
 const NoteInfo kTubaNotes[] = {
     {"oxxx+613", 2},  // E1
     {"xxox+480", 2},  // F1
     {"oxox+584", 2},  // F#1
     {"ooox+303", 2},  // G1
-    {"oxxo+216", 2},  // Ab1
-    {"xxoo+52", 2},  // A1
+    {"oxxo+150", 2},  // Ab1
+    {"xxoo", 2},  // A1
     {"xooo", 2},  // Bb1
     {"oxoo", 2},  // B1
     {"oooo", 2},  // C2
-    {"oxox+186", 3},  // C#2
+    {"oxox+250", 3},  // C#2
     {"ooox+168", 3},  // D2
     {"oxxo+366", 3},  // Eb2
     {"xxoo+409", 3},  // E2

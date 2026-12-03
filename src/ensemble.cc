@@ -169,6 +169,7 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
     const Instrument& in = *members[i].inst;
     Slot& s = f_[i];
     s.v.reset(new Voice(in));
+    if (room) s.v->model().playedIn(room->name);
     s.v->seed(unsigned(i));  // each flute its own breath and wander
     s.v->player().setCalibration(*members[i].cal);
     s.lo = in.lo + in.transpose;
@@ -310,6 +311,12 @@ int Ensemble::holding() const {
   return h;
 }
 
+// A bagpipe's drone key (below the chanter, down to its drones): the first piper's, from the one bag;
+// not a voice of its own (a voice each, with a bag each, took the part's level three ways).
+static bool bagDrone(const Instrument& in, int key) {
+  return key >= 0 && key <= 127 && in.droneLo >= 0 && key >= in.droneLo + in.transpose && key < in.lo + in.transpose;
+}
+
 int Ensemble::fold(int f, int key, int* octaves) const {
   const Slot& s = f_[f];
   if (octaves) *octaves = 0;
@@ -416,6 +423,11 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
     s.vgTau = s.held ? 0.06 : 0.005;  // a slur moves there as the breath does; an attack at once
     s.vgAt = now_;
     if (silent) s.vg = s.vgTo;
+  } else if (velGain_ && s.v->player().voicesKeys()) {
+    // (one wind for every key: the key's level is its reeds' voicing, not a change of the wind that every
+    // sounding key would hear; the velocity remapped by the instrument's curve alone)
+    s.v->player().voiceKey(pitch, gmKeyDb(s.v->instrument(), pitch));
+    velocity = velocityRemap(s.v->instrument(), velocity);
   } else if (velGain_) {
     velocity = velocityRemap(s.v->instrument(), velocity, pitch);
   }
@@ -590,6 +602,11 @@ void Ensemble::keyOn(int key, int velocity) {
   if (brass_) { brassOn(key, velocity); return; }
   if (strings_) { sectOn(key, velocity); return; }
   if (!kids_.empty()) { hitOn(key, velocity); return; }
+  if (!f_.empty() && bagDrone(f_[0].v->instrument(), key)) {
+    f_[0].active = true;  // (computed while the drones sound: the player's busy() keeps it)
+    f_[0].v->player().noteOn(key, velocity);
+    return;
+  }
   if (const int r = reach(key); r != key) {
     if (key >= 0 && key <= 127) compassNote(Compass::kFolded, key, lo_, hi_, r);
     key = r;
@@ -648,6 +665,7 @@ void Ensemble::keyOff(int key) {
   if (brass_) { brassOff(key); return; }
   if (strings_) { sectOff(key); return; }
   if (!kids_.empty()) { hitOff(std::clamp(key, lo_, hi_), true, false); return; }
+  if (!f_.empty() && bagDrone(f_[0].v->instrument(), key)) { f_[0].v->player().noteOff(key); return; }
   key = reach(key);
   if (key < 0 || key > 127 || owner_[key] < 0) return;
   // (the stroke is under way; let go at its very moment, the jazz guitar's ghost stroke)

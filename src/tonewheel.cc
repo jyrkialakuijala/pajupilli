@@ -206,13 +206,18 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     while (N < 32 * T) N <<= 1;
     Draws r{seedOf(serial, 2, n)};
     // The wheel's eccentricity and ovality: its tone swells and fades once a revolution.
-    const double ma = age * 0.035 * (0.3 + std::fabs(r.n())), pa = 2 * M_PI * r.u();
+    // (PJ_TONEWHEEL_OWNWOBBLE: the wheel's own share of the once-a-turn swell, 0.33 since 2026-12-03 (was 1: as large
+    // as the shaft's, and the two wheels of a shaft swelled apart, 0.19 alike); the shaft's grows by as much in power,
+    // the swell's size kept)
+    static const double kOwn = knob("PJ_TONEWHEEL_OWNWOBBLE", 0.33);
+    const double kShaftUp = std::sqrt(1 + (1 - kOwn * kOwn) * (0.035 * 0.035) / (0.03 * 0.03));
+    const double ma = kOwn * age * 0.035 * (0.3 + std::fabs(r.n())), pa = 2 * M_PI * r.u();
     // The shaft's own (both its wheels alike, no other shaft): bent, its wheels' gap to their
     // pickups swelling and closing once a turn; its driven gear's runout and ovality, the shaft
     // turning a little fast and slow once and twice a turn (its angle off by up to ~1e-3 rad:
     // ~1 c of vibrato at the rotation rate); where it stood when the motor started.
     Draws rs{seedOf(serial, 3, shaftOf_[n])};
-    const double msh = age * 0.03 * (0.3 + std::fabs(rs.n())), psh = 2 * M_PI * rs.u();
+    const double msh = kShaftUp * age * 0.03 * (0.3 + std::fabs(rs.n())), psh = 2 * M_PI * rs.u();
     const double de1 = knob("PJ_TONEWHEEL_SHAFT", 1.0) * age * 6e-4 * std::fabs(rs.n()), pe1 = 2 * M_PI * rs.u();
     const double de2 = 0.4 * de1 * rs.u(), pe2 = 2 * M_PI * rs.u();
     shaftOff_[shaftOf_[n]] = uint32_t(rs.u() * 4294967296.0);
@@ -279,7 +284,14 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
         }
       }
     }
-    const double level = fastPow(10.0, 0.8 * age * r.n() / 20) / std::max(h[1], 1e-6);
+    // The output by wheel: flat to wheel 43, then a straight line in volts from 12 mV (wheel 44) to 21 mV (wheel 91), as
+    // a restorer calibrated the filtered wheels of an M-series generator (research/tonewheel_organ.md 3.4: +4.9 dB
+    // over wheels 44-91); before 2026-12-03 every wheel alike (PJ_TONEWHEEL_WHEELCURVE=0). Through the cabinet's
+    // drum and horn and the room, high notes had come out under the low ones (-1.6 dB per octave in the hall; the
+    // fonts -0.5 .. +0.1, research/gm_compare.md "17 Drawbar Organ").
+    static const double kCurve = knob("PJ_TONEWHEEL_WHEELCURVE", 1.0);
+    const double curve = n <= 43 ? 1.0 : 1 + kCurve * 0.75 * (std::min(n, 91) - 44) / 47.0;
+    const double level = curve * fastPow(10.0, 0.8 * age * r.n() / 20) / std::max(h[1], 1e-6);
     std::vector<float>& t = table_[n];
     t.resize(N);
     for (int i = 0; i < N; ++i) {
@@ -314,8 +326,9 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
       mean /= N;
       for (float& v : t) v = float(v - mean);
     }
-    // The whole generator's whisper (the pickups hear their neighbours: ~-70 dB each).
-    background_[n] = fastPow(10.0, (-70 + 6 * r.n()) / 20) * (r.u() < 0.5 ? -1 : 1);
+    // The whole generator's whisper (the pickups hear their neighbours: ~-70 dB each; PJ_TONEWHEEL_LEAKDB).
+    static const double kLeakDb = knob("PJ_TONEWHEEL_LEAKDB", -70);
+    background_[n] = fastPow(10.0, (kLeakDb + 6 * r.n()) / 20) * (r.u() < 0.5 ? -1 : 1);
     // Its spring coupling: a torsional resonance of 3-8 Hz, Q ~3.
     flW_[n] = 2 * M_PI * (3 + 5 * r.u());
     flQ_[n] = 2 + 2 * r.u();
@@ -396,23 +409,30 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
 }
 
 void TonewheelModel::setRegistration(const TonewheelRegistration& r) {
+  // (2026-12-03: a tab's switch (the percussion, the lower's vibrato) or the overdrive knob no longer sends the
+  // sliders back to the stored whole-number registration (the lower manual and pedals to the piece's first) nor
+  // lifts a stopped rotor's brake, and the 1' answers the percussion's tab at once, not at the next slider's move)
+  const bool bars = !placed_ || r.upper != reg_.upper || r.lower != reg_.lower || r.pedal != reg_.pedal;
+  const bool speed = !placed_ || (!cab_.empty() && !cab_[0].les.braked() && r.rotaryFast != cab_[0].les.fast());
   reg_ = r;
   // The drawbars' goals: each slider then moves there by its own control (dynamics(); the first
   // registration is where they already stand).
-  for (int d = 0; d < 9; ++d) {
-    goal_[kUpper][d] = r.upper[d];
-    goal_[kLower][d] = r.lower[d];
+  if (bars) {
+    for (int d = 0; d < 9; ++d) {
+      goal_[kUpper][d] = r.upper[d];
+      goal_[kLower][d] = r.lower[d];
+    }
+    goal_[kPedal][0] = r.pedal[0];
+    goal_[kPedal][1] = r.pedal[1];
   }
-  goal_[kPedal][0] = r.pedal[0];
-  goal_[kPedal][1] = r.pedal[1];
   if (!placed_) {
     for (int v = 0; v < 3; ++v)
       for (int d = 0; d < 9; ++d) pos_[v][d] = goal_[v][d];
     placed_ = true;
-    drawbarGains();
   }
+  drawbarGains();
   for (Cab& c : cab_) {
-    c.les.setFast(r.rotaryFast);
+    if (speed) c.les.setFast(r.rotaryFast);
     c.les.setDrive(r.drive);
   }
 }
@@ -640,8 +660,13 @@ void TonewheelModel::schedule(Key& k, int velocity, bool closing) {
   }
   k.since = 0;
   // The contact's resistance falling as it closes: at once under a hard key (a sharp click), over
-  // ~1 ms under a soft one (the step on the busbar rounded: a soft click).
-  if (closing) k.rampClose = (0.12 + 0.88 * (1 - v) * (1 - v)) * 1e-3;
+  // ~1 ms under a soft one (the step on the busbar rounded: a soft click). (The resistance falls from a
+  // few kOhm over 0.1-0.5 ms, research/tonewheel_organ.md 6.2, but into the busbar's load the signal
+  // rises mostly at its end, in about a third of it: PJ_TONEWHEEL_RAMP 0.33, 0.053 ms at velocity 100;
+  // 1 before 2026-12-03. The click then 10-17 dB over a full registration's tone above 5 kHz in its
+  // first 2 ms, the design's 10-20; it had been 5-9, the louder high wheels' tone over it.)
+  static const double kRamp = knob("PJ_TONEWHEEL_RAMP", 0.33);
+  if (closing) k.rampClose = kRamp * (0.12 + 0.88 * (1 - v) * (1 - v)) * 1e-3;
   k.velocity = velocity;
 }
 
@@ -817,7 +842,12 @@ float TonewheelModel::sample() {
     lower += gainL_[d] * bus[kLower][d];
   }
   if (reg_.perc && !reg_.percSoft) upper *= 0.7;  // (the normal percussion drops the manual a little)
-  upper += 1.4 * percGain * percBus;
+  // (the percussion joins after the vibrato, before the expression: it never gets vibrato,
+  // research/tonewheel_organ.md 8.1, tonewheel_character.md 4.6; PJ_TONEWHEEL_PERCVIB=1: through the
+  // scanner, as before 2026-12-03)
+  static const bool kPercVib = knob("PJ_TONEWHEEL_PERCVIB", 0) > 0;
+  const double perc = 1.4 * percGain * percBus;
+  if (kPercVib) upper += perc;
   pedal = gainP_[0] * bus[kPedal][0] + gainP_[1] * bus[kPedal][1];
   // The scanner: a delay line read back and forth (6.87 Hz) by the rotating capacitor; the upper's
   // and the lower's each their own line under the one scanner (so each manual's signal stays its
@@ -828,7 +858,10 @@ float TonewheelModel::sample() {
     if (scanPh_ > 1) scanPh_ -= 1;
     const double tri = scanPh_ < 0.5 ? 2 * scanPh_ : 2 - 2 * scanPh_;
     static const double kDepth[4] = {0, 1.0 / 3, 0.5, 1};
-    const double depth = kDepth[(reg_.vibrato - 1) % 3 + 1] * 0.55e-3 * fs;
+    // (the full sweep 0.72 ms of the line's 0.8 (PJ_TONEWHEEL_SCANMS): V1 / V2 / V3 +-8 / 11 / 20 c, the notes'
+    // +-6-9 / 9-13 / 18-26 (research/tonewheel_organ.md 9); 0.55 ms before 2026-12-03 gave +-6 / 8 / 15)
+    static const double kScan = knob("PJ_TONEWHEEL_SCANMS", 0.72) * 1e-3;
+    const double depth = kDepth[(reg_.vibrato - 1) % 3 + 1] * kScan * fs;
     const double rp = linePos_ - (1 + depth * tri);
     const int i = int(std::floor(rp));
     const double f = rp - i;
@@ -843,6 +876,9 @@ float TonewheelModel::sample() {
     if (reg_.vibLower) L = scan(lineL_, lineLpL_, lower);
     linePos_ = (linePos_ + 1) & m;
   }
+  // (at the gain the chorus gives a partial whose two paths drift in phase, 0.7 x sqrt 2 = 1, as in the
+  // vibratos: a high ping in the chorus was heard ~0.7 through it, a low one up to 1.4)
+  if (!kPercVib) U += perc;
   // The power supply's hum (the mains and its harmonics through the preamp's grounds) under it all.
   static const double kHum = knob("PJ_TONEWHEEL_HUM", 1.0) * 3e-4;
   const double hum = kHum * (std::sin(2 * M_PI * 60 * t_) + 0.5 * std::sin(2 * M_PI * 120 * t_ + 1) + 0.3 * std::sin(2 * M_PI * 180 * t_ + 2));
@@ -867,7 +903,10 @@ float TonewheelModel::sample() {
   // down (PJ_TONEWHEEL_MICRO, dB). A faint loop through the Rotaries (its gain far under 1).
   double micro = 0, vib = 0;
   {
-    static const double kMicro = fastPow(10.0, knob("PJ_TONEWHEEL_MICRO", -22) / 20);  // (of what they hear: ~40 dB under the signal)
+    // (of what they hear: ~40 dB under the signal below the electrodes' resonance, ~22 at its peak. -22 before
+    // 2026-12-03 made the loop -4 dB at the peak: with no Rotary, the console hearing its own steady tone, the G7
+    // wheel (3136 Hz) rang up 7.8 dB over its neighbours in every footage that took it)
+    static const double kMicro = fastPow(10.0, knob("PJ_TONEWHEEL_MICRO", -40) / 20);
     static const double w0 = 2 * M_PI * knob("PJ_TONEWHEEL_MICROHZ", 3300) / fs, q = 8;
     static const double al = std::sin(w0) / (2 * q), a0 = 1 + al, cw = std::cos(w0);
     static const double lb0 = (1 - cw) / 2 / a0, lb1 = (1 - cw) / a0, a1 = -2 * cw / a0, a2 = (1 - al) / a0;

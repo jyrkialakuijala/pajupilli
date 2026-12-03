@@ -1,4 +1,5 @@
 #include "soundtrack.h"
+#include "steal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -115,10 +116,7 @@ void AeolianModel::keyOn(int midi, int velocity) {
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   for (Note& n : notes_)
     if (n.midi == midi && n.down) keyOff(midi);
-  if (int(notes_.size()) >= kMaxNotes) {  // the oldest released note, else the oldest, gives way
-    auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
-    notes_.erase(it != notes_.end() ? it : notes_.begin());
-  }
+  stealVoice(notes_, kMaxNotes);  // (src/steal.h: the one giving way fades)
   Note n;
   n.midi = midi;
   // The shutter: it slides as far as the touch, the quicker the harder (the whole travel in
@@ -209,6 +207,7 @@ float AeolianModel::sample() {
   const double inertia = 1 - std::exp(-1 / (0.05 * fs));  // (the shutter's: 50 ms)
   double out = 0, side = 0, hiss = 0;
   for (Note& n : notes_) {
+    const double out0 = out, side0 = side, hiss0 = hiss;  // (a stolen note: its share faded)
     const double goal = n.down ? n.target : 0.0;
     n.travel = goal > n.travel ? std::min(goal, n.travel + n.rate) : std::max(goal, n.travel - n.rate);
     n.open += (n.travel - n.open) * inertia;
@@ -256,9 +255,15 @@ float AeolianModel::sample() {
       out += n.voice * o;
       side += n.voice * s.pan * o;
     }
+    if (n.steal >= 0) {
+      out = out0 + (out - out0) * stealGain(n.steal);
+      side = side0 + (side - side0) * stealGain(n.steal);
+      hiss = hiss0 + (hiss - hiss0) * stealGain(n.steal);
+      n.steal = std::max(0.0, n.steal - stealStep(instrument().fs));
+    }
     n.quiet = (!n.down && n.open < 1e-4 && e2 < 1e-12) ? n.quiet + 1 : 0;
   }
-  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256; }), notes_.end());
+  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256 || n.steal == 0; }), notes_.end());
   // The slots' hiss: the wind's turbulence through the open shutters, a broad band around 3 kHz.
   {
     const double k1 = 1 - std::exp(-kTwoPi * 6000 / fs), k2 = 1 - std::exp(-kTwoPi * 1500 / fs);

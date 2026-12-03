@@ -56,17 +56,23 @@ def kw(x,sr=48000):
 from concurrent.futures import ThreadPoolExecutor
 P={'trumpet':(56,54,84),'trombone':(57,40,74),'tuba':(58,28,60),'horn':(60,41,77),
 'soprano-sax':(64,58,87),'alto-sax':(65,50,80),'tenor-sax':(66,45,75),'baritone-sax':(67,38,68),'oboe':(68,58,90),'english-horn':(69,52,81),'bassoon':(70,34,72),'clarinet':(71,50,88),
-'piccolo':(72,74,100),'flute':(73,60,94),'recorder':(74,72,93),'panflute':(75,55,91),'shakuhachi':(77,60,88),'whistle':(78,74,96),'ocarina':(79,72,90)}
+'piccolo':(72,74,100),'flute':(73,60,94),'panflute':(75,55,91),'shakuhachi':(77,60,88),'whistle':(78,74,96),'ocarina':(79,72,90),
+# (2026-12-03: each recorder on its own keys, and the winds that took the fallback; a fourth item: the GM
+# instrument the file's program plays, reinstrumented onto this one. "recorder" is the alto's design: its row
+# is written as the alto's below. The old "recorder" row was the soprano's keys under GM 74's name.)
+'soprano-recorder':(74,72,98,'recorder'),'alto-recorder':(74,65,91,'recorder'),'tenor-recorder':(74,60,86,'recorder'),'bass-recorder':(74,53,79,'recorder'),
+'flute-c':(73,60,96,'flute'),'alto':(73,55,83,'flute'),'bass':(73,48,74,'flute'),'baroque-flute':(73,62,93,'flute'),'bottle':(76,48,96),'bagpipe':(109,67,81),'shehnai':(111,60,79),
+'duduk':(68,57,73,'oboe'),'shawm':(68,62,74,'oboe')}
 L=[.1,.2,.3,.4,.5,.6,.7,.8,.9]; S=.6
 def chunk(a):
-    n,pr,keys=a; f=W+'/tmp/m_%s_%d'%(n,keys[0]); D=len(L)*S+.6
+    n,pr,keys=a; base=P[n][3] if len(P[n])>3 else None; f=W+'/tmp/m_%s_%d'%(n,keys[0]); D=len(L)*S+.6
     midi(f+'.mid',{0:(pr,[(i*D*2,len(L)*S*2,k,80) for i,k in enumerate(keys)])},bpm=120)
     with open(f+'.txt','w') as h:
         for i in range(len(keys)):
             for j,l in enumerate(L): h.write(f'1 {i*D+j*S:.3f} {l}\n1 {i*D+j*S+S-.02:.3f} {l}\n')
     # (PJ_LINES=0: the physics alone. With the lines on, by default since 2026-12-02, the line given is played
     # through the map itself, its 20 dB a unit of gain less the map: the map measured itself, ~15 dB a unit.)
-    log=render(f+'.mid',f+'.wav',{'PJ_LINE_FILE':f+'.txt','PJ_WIND_BREATH_SHARE':1,'PJ_DIRECTOR_WINDDB':0,'PJ_LINES':0},['-director','off','-room','dry'])
+    log=render(f+'.mid',f+'.wav',{'PJ_LINE_FILE':f+'.txt','PJ_WIND_BREATH_SHARE':1,'PJ_DIRECTOR_WINDDB':0,'PJ_LINES':0},['-director','off','-room','dry']+(['-reinstrument',base+'='+n] if base else []))
     x,sr=wav(f+'.wav'); y=np.sqrt((np.stack([kw(x[:,c]) for c in range(x.shape[1])],1)**2).mean(1)); os.remove(f+'.wav')
     out=[]
     for i,k in enumerate(keys):
@@ -74,7 +80,7 @@ def chunk(a):
     return n,out
 if __name__=='__main__':
     jobs=[]
-    for n,(pr,lo,hi) in P.items():
+    for n,(pr,lo,hi,*_) in P.items():
         ks=list(range(lo,hi+1))
         for i in range(0,len(ks),6): jobs.append((n,pr,ks[i:i+6]))
     res={}
@@ -104,6 +110,7 @@ if __name__=='__main__':
         out.append('inline const float %s[] = {'%nm)
         for row in s: out.append('    '+' '.join('%.1ff,'%v for v in row))
         out.append('};'); L.append('    {"%s", %d, %d, %s},'%(n,ks[0],len(ks),nm))
+        if n=='alto-recorder': L.append('    {"recorder", %d, %d, %s},'%(ks[0],len(ks),nm))
         j=np.diff(mid[good]); print(f'{n:13s} resid rms {e[good].std():.1f} max {abs(e[good]).max():.1f} semitone rms {j.std():.1f}  bad {(~good).sum()}  breath span {np.median(a[:,8]-a[:,0]):.1f} (.3->.7 {np.median(a[:,6]-a[:,2]):.1f})')
     out.append('inline const LineMap kLineMaps[] = {'); out+=L; out+=['};','}  // namespace pajupilli','']
     open(ROOT+'/src/linemap_data.h','w').write('\n'.join(out))

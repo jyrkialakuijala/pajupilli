@@ -47,11 +47,15 @@ const int kFlatVel = 72;   // up to this: the flat finger; above: the stacked pu
 // equal-tempered. (E on the viola rings with the open A as a fourth, +2 c; F with the C as a
 // fourth's octave, -2 c; the open strings stay as tuned, in pure fifths.)
 double ringCents(const BassSpec& sp, double fEt) {
+  // Rung with an open string by octaves, fifths and fourths only: a just third or sixth (a ratio
+  // with a 5) would put the note 14 c off the scale (F#4 over the open D 16 c flat), and a string
+  // player takes thirds high if anything, never that low (PJ_RING_FIVE 1: as before).
+  static const bool kFive = knob("PJ_RING_FIVE", 0.0) > 0;
   double best = 0, bestScore = 1e9;
   for (int o = 0; o < 4; ++o)
     for (int m = 1; m <= 6; ++m)
       for (int n = 1; n <= 6; ++n) {
-        if (std::gcd(m, n) != 1) continue;
+        if (std::gcd(m, n) != 1 || (!kFive && (m == 5 || n == 5))) continue;
         const double dev = 1200 * std::log2(sp.strings[o].f0 * m / n / fEt);
         const double score = std::fabs(dev) + 2.0 * (m + n);
         if (std::fabs(dev) <= 15 && score < bestScore) bestScore = score, best = dev;

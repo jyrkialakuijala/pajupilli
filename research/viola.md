@@ -811,8 +811,9 @@ its notes, with the bowed string's 1/n slope undone. The first two bodies were t
 - *Onset.* Notes reach full sound in tens of ms, not 100–200 (`BassSpec::attackScale` 0.2,
   `PJ_ARCO_ATTACK`). It is also cleaner: less non-harmonic sound in the first 120 ms.
 - *Spectral tuning.* A stopped note goes where one of its first six overtones meets an open
-  string's, within 15 c of equal temperament (`PJ_RING_TUNE`). The open strings stay in pure
-  fifths.
+  string's, within 15 c of equal temperament (`PJ_RING_TUNE`), by octaves, fifths and fourths only
+  (2026-12-03: a ratio with a 5, a just third or sixth, put the note 14 c off the scale, F#4 over the open D
+  16 c flat; `PJ_RING_FIVE` 1 as before). The open strings stay in pure fifths.
 - *Behind the bridge.* Those string lengths rang with Q up to ~900. Now Q ~40 (`PJ_AFTER_Q`):
   passive, taking energy from the bridge and giving it back within a few dozen cycles. That
   removed a 3.9 kHz whistle on E5.

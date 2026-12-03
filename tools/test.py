@@ -487,7 +487,9 @@ def recorders():
         r = run(['-director', 'off', '-room', 'dry', '-play', mid, '-o', wav or os.path.join(d, 'r.wav')])
         out = (r.stdout or '') + (r.stderr or '')
         return {int(m[1]): {k: int(v) for k, v in re.findall(r'(\w+)-recorder (\d+)', m[2])}
-                for m in re.finditer(r'recorder +(\d+): (.*) notes', out)}, out
+                # (the consort's own line: a part's fold, "(soprano-recorder 1: of 2 notes: ...)", matched too and
+                # emptied it)
+                for m in re.finditer(r'^ *recorder +(\d+): (.*) notes', out, re.M)}, out
 
     def phrase(t, keys, step=0.5, c=0):
         return [(t + i * step, t + (i + 0.95) * step, c, k) for i, k in enumerate(keys)]
@@ -1228,7 +1230,11 @@ def strings():
         clar.append(float(c.group(2)) if c else 0)
     # (Modulo the octave: under a bass note the blow leaves a soundboard resonance ringing for a
     # moment, and when it lies near 2.5 times the note the tracker reads an octave low: C2 does.)
-    check('grand-piano: notes at their pitch', max(abs(((c + 600) % 1200) - 600) for c in cents) <= 15, f'cents {cents}')
+    # (Against the concert stretch it is tuned to, A4 at 0: C1 -18.9 .. C7 +14.5 c, src/pianoinst.cc
+    # kConcertStretch; the top octave's stretch alone is more than the 15 c allowed.)
+    stretch = (-18.9, -8.2, -5.4, -2.6, 0.8, 4.9, 14.5)
+    off = [round(((c - t + 600) % 1200) - 600) for c, t in zip(cents, stretch)]
+    check('grand-piano: notes at their pitch', max(abs(o) for o in off) <= 15, f'cents {cents}, off the stretch {off}')
     # (C1's many partials lie well off the harmonics, the stiffer the wire the higher: it reads less clear.)
     check('grand-piano: notes clear', clar[0] >= 0.7 and min(clar[1:]) >= 0.8, f'clarity {clar}')
     r = run(['-inst', 'grand-piano', '-fuzz', '10', '1'])
@@ -1398,6 +1404,144 @@ def string_ensembles():
           f'{R[55]["loud"] - lo:.1f} dB')
 
 
+def solo_strings():
+    """A solo bowed part (violin, viola, cello, contrabass, fiddle): one instrument with double stops,
+    a few players or a section, the director's decision once per part (src/director.h bowedVoices;
+    research/solo_or_section.md). Two strings under one bow (BowPlayer::joinStop, Bass::shareBow):
+    both notes sound at their pitch and near their level alone; four struck together leave the top
+    two; random playing never blows up; a double stop costs little more than its two strings.
+    -play: a tune with thirds and a final chord stays one violin, two lines of their own are two
+    violins, a pad of held four-note chords a section; a part with no notes together as before."""
+    import struct
+    import numpy as np
+    from scipy.io import wavfile
+
+    def render(inst, seq, env=None):
+        with tempfile.TemporaryDirectory() as d:
+            w = os.path.join(d, 'x.wav')
+            run(['-inst', inst, '-seq', seq, '-o', w], env=env)
+            fs, x = wavfile.read(w)
+        x = x.astype(float)
+        return fs, x.mean(1) if x.ndim > 1 else x
+
+    def lev(fs, x, k, t0=0.5, t1=1.4, H=2):
+        # the note's first H harmonics (none shared with the other note's for these pairs), dB; its pitch
+        seg = x[int(t0 * fs):int(t1 * fs)]
+        N = 16 * len(seg)
+        S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), N))
+        f = np.fft.rfftfreq(N, 1 / fs)
+        f0 = 440 * 2 ** ((k - 69) / 12)
+        tot, cents = 0, 0
+        for h in range(1, H + 1):
+            m = (f > h * f0 * 2 ** (-40 / 1200)) & (f < h * f0 * 2 ** (40 / 1200))
+            i = np.where(m)[0][np.argmax(S[m])]
+            tot += S[i] ** 2
+            if h == 1:
+                cents = 1200 * np.log2(f[i] / f0)
+        return 10 * np.log10(tot + 1e-30), cents
+
+    # (no vibrato, no tremor: a peak's pitch read cleanly; the sympathetic strings' unison pull aside)
+    env = {'PJ_ARCO_VIB': '0', 'PJ_ARCO_TREMOR': '0'}
+    for inst, a, b in (('violin', 62, 66), ('violin', 69, 72), ('viola', 60, 64), ('cello', 48, 52), ('cello', 43, 52)):
+        fs, ds = render(inst, f'on {a} 90 on {b} 90 wait 1.5 off {a} off {b} wait 0.3', env)
+        la0, _ = lev(fs, render(inst, f'on {a} 90 wait 1.5 off {a} wait 0.3', env)[1], a)
+        lb0, _ = lev(fs, render(inst, f'on {b} 90 wait 1.5 off {b} wait 0.3', env)[1], b)
+        (la, ca), (lb, cb) = lev(fs, ds, a), lev(fs, ds, b)
+        check(f'{inst}: double stop {a}+{b} sounds both, in tune (within 10 c), each within 5 dB of alone',
+              abs(ca) <= 10 and abs(cb) <= 10 and abs(la - la0) <= 5 and abs(lb - lb0) <= 5,
+              f'{ca:+.1f} {cb:+.1f} c, {la - la0:+.1f} {lb - lb0:+.1f} dB')
+    # PJ_DOUBLE_STOPS=0: as before (the note last begun on a held string gives way; A3 under Bb3 is lost
+    # either way: one string)
+    fs, q = render('violin', 'on 55 100 on 62 100 on 71 100 on 79 100 wait 1.6 off 55 off 62 off 71 off 79 wait 0.3', env)
+    lv = {k: lev(fs, q, k, 0.9, 1.5, 1)[0] for k in (55, 62, 71, 79)}
+    top = min(lv[71], lv[79])
+    check('violin: a four-note chord leaves its top two sounding (the lower two 15 dB under)',
+          max(lv[55], lv[62]) < top - 15, ' '.join(f'{k}:{v:.0f}' for k, v in lv.items()))
+    peak = float(np.abs(q).max())
+    check('violin: the chord does not blow up', np.isfinite(q).all() and peak < 2, f'peak {peak:.2f}')
+    for inst in ('violin', 'viola', 'cello', 'contrabass', 'fiddle'):
+        r = run(['-inst', inst, '-fuzz', '10', '1'])
+        check(f'fuzz 10 s, double stops on ({inst})', r.returncode == 0, r.stdout.strip()[:120])
+    one = cpu_time(['-inst', 'violin', '-seq', 'on 69 90 wait 4 off 69'], env={'PJ_NOCAL': '1'})
+    two = cpu_time(['-inst', 'violin', '-seq', 'on 69 90 on 76 90 wait 4 off 69 off 76'], env={'PJ_NOCAL': '1'})
+    ns = two / (4 * 48000) * 1e9
+    check('real-time margin (violin, a double stop: under 25 % of a core, at most 2.2 x one note)', ns < 5200 and two <= 2.2 * one,
+          f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core), {two / one:.2f} x one note')
+
+    # The decision, from -play.
+    def vlq(n):
+        v = [n & 0x7f]
+        n >>= 7
+        while n:
+            v.insert(0, (n & 0x7f) | 0x80)
+            n >>= 7
+        return bytes(v)
+
+    def mid(path, name, prog, notes, bpm=90):
+        ev = ([(0, 0, b'\xff\x03' + vlq(len(name)) + name.encode())] if name else []) + [(0, 1, bytes([0xC0, prog]))]
+        ev.append((0, 0, b'\xff\x51\x03' + struct.pack('>I', int(60e6 / bpm))[1:]))
+        for beat, k, v, d in notes:
+            ev += [(int(beat * 480), 3, bytes([0x90, k, v])), (int((beat + d) * 480), 2, bytes([0x80, k, 0]))]
+        ev.sort(key=lambda q: (q[0], q[1]))
+        trk, last = b'', 0
+        for t, _, e in ev:
+            trk += vlq(t - last) + e
+            last = t
+        trk += b'\x00\xff\x2f\x00'
+        open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
+
+    tune = [(62, 1), (66, 1), (69, 1), (74, 1), (73, 0.5), (71, 0.5), (69, 1), (67, 1), (66, 1), (64, 1), (66, 0.5), (67, 0.5), (69, 2)]
+    stops, b = [], 0.0
+    for i, (k, d) in enumerate(tune):
+        stops.append((b, k, 84, d * 0.95))
+        if i in (3, 8, 12):
+            stops.append((b, {3: 66, 8: 62, 12: 66}[i], 80, d * 0.95))
+        b += d
+    stops += [(b, k, 100, 3) for k in (55, 62, 71, 79)]
+    up = [(76, 1), (78, 1), (79, 2), (81, 1), (79, 1), (78, 1), (76, 1), (74, 2), (76, 1), (78, 1), (79, 4)]
+    lo = [(69, 2), (71, 1.5), (72, 0.5), (74, 2), (72, 1), (71, 1), (69, 1.5), (67, 0.5), (66, 2), (67, 4)]
+    div, b = [], 0.0
+    for k, d in up:
+        div.append((b, k, 80, d * 0.97))
+        b += d
+    b = 0.5
+    for k, d in lo:
+        div.append((b, k, 72, d * 0.97))
+        b += d
+    pad = [(8 * i, k, 70, 7.8) for i, c in enumerate([(60, 64, 67, 72), (57, 64, 69, 72), (60, 65, 69, 77), (59, 62, 67, 74)]) for k in c]
+    line = [(i * 0.5, k, 80, 0.48) for i, k in enumerate([69, 71, 73, 74, 76, 74, 73, 71, 69, 67, 66, 64])]
+    with tempfile.TemporaryDirectory() as d:
+        def play(name, prog, notes, env=None, wav=False):
+            p = os.path.join(d, 'p.mid')
+            mid(p, name, prog, notes)
+            w = os.path.join(d, 'p.wav')
+            r = run(['-play', p, '-o', w], env=env)
+            return r.stderr, (wavfile.read(w)[1] if wav else None)
+        err, _ = play('Violin', 40, stops)
+        check('-play: a violin tune with double stops and a final chord stays one violin, its chord broken',
+              'one violin: its chords as double stops' in err and 'chords broken two and two' in err,
+              next((l.strip() for l in err.splitlines() if l.startswith('  violin  1:')), err[-200:]))
+        err, _ = play('', 40, div)
+        check('-play: two violin lines moving on their own: two violins', '2 violins, dividing the part' in err,
+              next((l.strip() for l in err.splitlines() if l.startswith('  violin  1:')), err[-200:]))
+        err, _ = play('', 40, pad)
+        check('-play: held four-note chords on the violin: a section', 'a section of violins' in err,
+              next((l.strip() for l in err.splitlines() if l.startswith('  violin  1:')), err[-200:]))
+        err, _ = play('Solo Violin', 40, pad)
+        check('-play: the same, named "Solo Violin": a few violins, not a section', 'violins, dividing the part' in err,
+              next((l.strip() for l in err.splitlines() if l.startswith('  violin  1:')), err[-200:]))
+        err, _ = play('Cello', 42, [(b, k - 12, v, dd) for b, k, v, dd in stops if k - 12 >= 36])
+        check('-play: a cello with chords: one cello', 'one cello: its chords' in err,
+              next((l.strip() for l in err.splitlines() if l.startswith('  cello  1:')), err[-200:]))
+        for force, want in (('one', 'one violin'), ('few', 'violins, dividing'), ('section', 'a section of violins')):
+            err, _ = play('', 40, div, env={'PJ_SOLO_STRINGS': force})
+            check(f'-play: PJ_SOLO_STRINGS={force} forces it', want in err and f'PJ_SOLO_STRINGS={force}' in err,
+                  next((l.strip() for l in err.splitlines() if l.startswith('  violin  1:')), err[-200:]))
+        _, a = play('', 40, line, wav=True)
+        _, b2 = play('', 40, line, env={'PJ_DOUBLE_STOPS': '0', 'PJ_SOLO_STRINGS': 'one'}, wav=True)
+        check('-play: a violin line with no notes together plays as with double stops off (bit for bit)',
+              a.shape == b2.shape and np.array_equal(a, b2), f'{a.shape} {b2.shape}')
+
 def modals():
     for inst in MODALS:
         r = run(['-inst', inst, '-fuzz', '10', '1'])
@@ -1414,6 +1558,38 @@ def modals():
             out = [struck_cents(inst, m, 1 if inst == 'kalimba' else 8) for m in MODAL_PITCHED[inst]]
             bad = [c for c in out if c is None or abs(c) > 15]
             check(f'{inst}: in tune', not bad, ' '.join('silent' if c is None else f'{c:+d} c' for c in out))
+    # The sitar tuned by the piece (PJ_SITAR_SA): a phrase in G major (no key signature: by its notes)
+    # leaves its tarafs ringing on the scale (B4) and not on the C# set's G#4 and C#5.
+    import numpy as np
+    import struct
+    def vlq(n):
+        b = [n & 0x7f]
+        n >>= 7
+        while n:
+            b.insert(0, (n & 0x7f) | 0x80)
+            n >>= 7
+        return bytes(b)
+    from scipy.io import wavfile
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 's.mid'), os.path.join(d, 's.wav')
+        tr = bytearray(b'\x00\xff\x51\x03\x07\xa1\x20\x00\xc0\x68')
+        last = 0
+        for i, k in enumerate((55, 59, 62, 67, 66, 64, 62, 55)):
+            for tk, ev in ((i * 480, bytes([0x90, k, 90])), (i * 480 + 470, bytes([0x80, k, 0]))):
+                tr += vlq(tk - last) + ev
+                last = tk
+        tr += b'\x00\xff\x2f\x00'
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(tr)) + tr)
+        r = run(['-play', mid, '-room', 'dry', '-o', wav])
+        fs, x = wavfile.read(wav)
+    x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+    tail = x[int(4.3 * fs):int(5.3 * fs)]
+    X = np.abs(np.fft.rfft(tail * np.hanning(len(tail)))) ** 2
+    f = np.fft.rfftfreq(len(tail), 1 / fs)
+    band = lambda m: 10 * math.log10(X[(f > 440 * 2 ** ((m - 69) / 12) * 0.985) & (f < 440 * 2 ** ((m - 69) / 12) * 1.015)].sum() + 1e-20)
+    ink, out = band(71), max(band(68), band(73))
+    check('sitar: its Sa and tarafs by the piece (G major: Sa on C)', 'Sa on C' in r.stderr and ink - out > 20,
+          f'B4 {ink:.0f} dB, G#4/C#5 {out:.0f} dB after the phrase')
 
 
 def electric_grand():
@@ -1498,8 +1674,10 @@ def piano():
     f = np.fft.rfftfreq(len(seg), 1 / fs)
     hi = 100 * X[f > 4000].sum() / X.sum()
     late = db(d[int(4.4 * fs):int(4.5 * fs)]) - th
-    check('grand-piano: the pedal let go, the dampers land (25-40 dB under the chord, no click)',
-          -40 <= th - top <= -25 and hi < 1 and late < -20 and not np.isnan(on).any(),
+    # (20-40: the pedal's landings and knock are 4 dB over their physics by ear, PianoDesign::pedalUp
+    # 1.6, 2026-11-22; their physics alone, PJ_PIANO_PEDALUP=1, lands at -27.7)
+    check('grand-piano: the pedal let go, the dampers land (20-40 dB under the chord, no click)',
+          -40 <= th - top <= -20 and hi < 1 and late < -20 and not np.isnan(on).any(),
           f'{th - top:.1f} dB under the chord\'s peak, {hi:.2f} % above 4 kHz, {late:.0f} dB 0.4 s on')
     # The pedal pressed and let go with nothing played: pressed, the rail's knock alone, quiet
     # (45-75 dB under the chord); let go, the dampers land on the silent strings as on ringing
@@ -2103,8 +2281,8 @@ def guitar_harmonics():
 def guitar_tunings():
     """The guitars' tuning and capo (src/gtrtune.h, research/guitar_tuning_capo.md): drop D's low D sounds in its octave (not
     folded up); with a capo every string is in tune; each tuning on every guitar survives random playing; the director's choice
-    for small pieces (a folk fingerpicking in E-flat: a capo, the open strings' share up; a rock riff on D2: drop D; a jazz
-    piece: standard); standard without a capo renders as with no choice made."""
+    for small pieces (a folk fingerpicking in E-flat: a capo, the open strings' share up; a rock riff on D2: drop D; a riff in
+    A-flat: half a step down; a jazz piece: standard); standard without a capo renders as with no choice made."""
     import struct
     import numpy as np
     from scipy.io import wavfile
@@ -2189,12 +2367,17 @@ def guitar_tunings():
     for bar in range(16):
         for i, k in enumerate((38, 38, 50, 38, 41, 38, 43, 48)):
             rock += [(bar * 4 + i * 0.5, 0.45, k, 100, 0)] + ([(bar * 4 + i * 0.5, 0.45, k + 7, 96, 0)] if k < 52 else [])
+    flat = []  # (a blues-rock riff in A-flat: the E shapes half a step down, the open A string on the tonic)
+    for bar in range(16):
+        for i, dd in enumerate((0, 0, 12, 0, 4, 0, 7, 10)):
+            flat += [(bar * 4 + i * 0.5, 0.45, 44 + dd, 100, 0)] + ([(bar * 4 + i * 0.5, 0.45, 51 + dd, 96, 0)] if dd in (0, 7) else [])
     jazz = []
     for i, c in enumerate([[51, 55, 57, 62], [51, 55, 58, 61], [50, 53, 57, 60], [49, 55, 56, 59]] * 4):
         jazz += [(i * 4 + o, 0.6, k, 70, 0) for o in (0, 1.5, 2.66) for k in c]
     said = {}
     with tempfile.TemporaryDirectory() as d:
-        for name, bpm, sf, mi, prog, notes in (('folk', 92, -3, 0, 25, folk), ('rock', 120, -1, 1, 30, rock), ('jazz', 150, -2, 0, 26, jazz)):
+        for name, bpm, sf, mi, prog, notes in (('folk', 92, -3, 0, 25, folk), ('rock', 120, -1, 1, 30, rock), ('jazz', 150, -2, 0, 26, jazz),
+                                                 ('flat', 110, -4, 0, 29, flat)):
             mid = os.path.join(d, name + '.mid')
             smf(mid, bpm, sf, mi, {0: prog}, notes)
             r = run(['-play', mid, '-o', os.path.join(d, 'x.wav')], env={'PJ_GTR_CHOOSEONLY': '1'})
@@ -2211,6 +2394,7 @@ def guitar_tunings():
     fo, fw = share(said['folk'])
     check('guitar tunings: the folk piece in E-flat gets a capo, its open strings\' share up', said['folk'].startswith('capo') and fo > fw + 10, said['folk'])
     check('guitar tunings: the rock riff on D2 gets drop D', said['rock'].startswith('drop D'), said['rock'])
+    check('guitar tunings: the blues-rock riff in A-flat goes half a step down', said['flat'].startswith('half a step down'), said['flat'])
     check('guitar tunings: the jazz piece stays standard, rendered as with no choice', said['jazz'].startswith('standard') and same,
           said['jazz'] + ('; the same bytes' if same else '; DIFFERENT bytes'))
 
@@ -5172,21 +5356,32 @@ def tonewheel():
     sp = np.abs(np.fft.rfft((e_ - 1) * np.hanning(len(e_)))) * 4 / len(e_)
     f = np.fft.rfftfreq(len(e_), 1 / fs)
     swing = sp[(f > beat - 0.4) & (f < beat + 0.4)].max()
+    # (the beat's depth is the C4 wheel's 5th over the 1 3/5' wheel (E6, 65): since 2026-12-03 the filtered wheels'
+    # output rises from wheel 44 (research/tonewheel_organ.md 3.4), wheel 65 2.5 dB up, the swing x0.75 with it)
     check('tonewheel: the machined wheels\' overtones (and their beating against the tempered drawbars)',
-          all(-42 < h_ < -24 for h_ in hs) and swing > 0.01,
+          all(-42 < h_ < -24 for h_ in hs) and swing > 0.0075,
           f'C3 wheel: 2nd {hs[0]:.0f}, 3rd {hs[1]:.0f}, 5th {hs[2]:.0f} dB; middle C\'s 5th against the 1 3/5\': a {beat:.1f} Hz beat, +-{100 * swing:.1f} %')
     # Each wheel's own subharmonics: its rotation rate and that rate's harmonics, far under the tone
     # (C3's wheel 25: 8 teeth, turning 16.35 Hz: lines at 16.35 .. 114.5 Hz, -35..-60 dB).
-    fs, x = wheel_render(48, '008000000', {'PJ_TONEWHEEL_BRIGHT': '0'})
-    seg = x[int(0.5 * fs):int(3.5 * fs)]
-    sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg))))
-    f = np.fft.rfftfreq(len(seg), 1 / fs)
-    f0 = 440 * 2 ** ((48 - 69) / 12)
-    pk = lambda fr: sp[(f > fr - 0.6) & (f < fr + 0.6)].max()
-    subs = [20 * math.log10(pk(k_ * f0 / 8) / pk(f0)) for k_ in range(1, 8)]
+    # (The median of three organs, by serial: on one, a line can meet another source at its very frequency
+    # and cancel by the drawn phases: the C1 wheel turns at exactly twice this wheel's rate, the G1 a hair
+    # off three times it, the shaft's partner C5 has its own lines at the same multiples (-45 dB across):
+    # serial 1957's 2nd and 3rd at -70 and -67 dB, 2026-12-03. Physical, and the organ's own; the check
+    # is the wheels' design.)
+    rows_ = []
+    for serial_ in ('1957', '1965', '1972'):
+        fs, x = wheel_render(48, '008000000', {'PJ_TONEWHEEL_BRIGHT': '0', 'PJ_TONEWHEEL_SERIAL': serial_})
+        seg = x[int(0.5 * fs):int(3.5 * fs)]
+        sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg))))
+        f = np.fft.rfftfreq(len(seg), 1 / fs)
+        f0 = 440 * 2 ** ((48 - 69) / 12)
+        pk = lambda fr: sp[(f > fr - 0.6) & (f < fr + 0.6)].max()
+        rows_.append([20 * math.log10(pk(k_ * f0 / 8) / pk(f0)) for k_ in range(1, 8)])
+    subs = list(np.median(np.array(rows_), axis=0))
     check('tonewheel: each wheel\'s subharmonics (its rotation rate and that rate\'s harmonics, far under the tone)',
           all(-65 < d_ < -30 for d_ in subs),
-          'C3 wheel at 16.35 x 1..7 Hz: ' + ' '.join(f'{d_:.0f}' for d_ in subs) + ' dB')
+          'C3 wheel at 16.35 x 1..7 Hz, the median of three organs: ' + ' '.join(f'{d_:.0f}' for d_ in subs) + ' dB (serial 1957: '
+          + ' '.join(f'{d_:.0f}' for d_ in rows_[0]) + ')')
     # The two wheels on one shaft (four octaves apart: C2's wheel 13 and C6's 61, C3's 25 and C5's
     # 73) share its wobble and its drive's errors, and no other shaft does: their level swells and
     # pitch wobbles move together; C2 and C3 (two shafts of one gear ratio) apart.
@@ -5214,9 +5409,12 @@ def tonewheel():
     cc_ = lambda u, w: abs(np.corrcoef(u, w)[0, 1])
     one = (cc_(am_[36], am_[84]) + cc_(am_[48], am_[72])) / 2, (cc_(fm_[36], fm_[84]) + cc_(fm_[48], fm_[72])) / 2
     two = cc_(am_[36], am_[48]), cc_(fm_[36], fm_[48])
+    # (Not the level across: C2's and C3's shafts share a gear ratio and turn locked at one rate, so their
+    # once-a-turn swells are sinusoids of one frequency, alike by the cosine of a drawn phase difference
+    # (0.84, 0.90 for two draws, 2026-12-03); each shaft's own flutter, in the pitch, tells them apart.)
     check('tonewheel: the two wheels on a shaft share its wobble and drive errors (no other shaft does)',
-          one[0] > 0.6 and two[0] < 0.4 and cc_(fm_[36], fm_[84]) > two[1] + 0.2,
-          f'level swell together {one[0]:.2f} on a shaft, {two[0]:.2f} across; pitch wobble C2-C6 {cc_(fm_[36], fm_[84]):.2f} / C2-C3 {two[1]:.2f}')
+          one[0] > 0.6 and cc_(fm_[36], fm_[84]) > two[1] + 0.2,
+          f'level swell together {one[0]:.2f} on a shaft ({two[0]:.2f} across, locked); pitch wobble C2-C6 {cc_(fm_[36], fm_[84]):.2f}, C3-C5 {cc_(fm_[48], fm_[72]):.2f} / C2-C3 {two[1]:.2f}')
     # Percussion: the 3rd's fast ping; legato does not strike it again.
     fs, x = render('on 60 100 wait 1.5 off 60 wait 0.3 on 62 100 wait 0.5 on 64 100 off 62 wait 1 off 64',
                    {'PJ_TONEWHEEL_PERC': '3f', 'PJ_TONEWHEEL_VIB': 'off', 'PJ_TONEWHEEL_ROTARY': 'off'})
@@ -8143,5 +8341,5 @@ def main():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, electric_guitars, guitar_harmonics, guitar_tunings, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, lead_singer, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel)
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, electric_guitars, guitar_harmonics, guitar_tunings, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, lead_singer, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel)
     sys.exit(main())

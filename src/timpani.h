@@ -137,6 +137,10 @@ class TimpaniPlayer : public Performer {
   static double malletSpeed(int velocity);  // m/s
   static int drumFor(int midi);  // the key's own drum
   int chooseDrum(int midi);      // the drum it is played on (timpani.cc)
+  // (-play) The band heard: a drum tuned by ear to it as the pedal is set (the bars' and the bells'
+  // rule, src/barsinst.cc), its own pitched partials pulled to the band's.
+  void setBand(const SoundingSet* band, int self) override { band_ = band; self_ = self; }
+  double tuning(int key) const override { return cents_[key & 127]; }
 
  private:
   double ur();
@@ -156,6 +160,10 @@ class TimpaniPlayer : public Performer {
   int rollKey_[8], rollVel_[8] = {};
   double rollNext_[8] = {}, evenSpeed_[8] = {};
   struct Pending { double due = -1, speed = 0, r = 0, th = 0, hard = 1; } pend_[8];
+  const SoundingSet* band_ = nullptr;
+  int self_ = -1;
+  double cents_[128] = {};
+  double earCents(int midi) const;
 };
 
 }  // namespace pajupilli

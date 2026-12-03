@@ -508,5 +508,10 @@ until heard). The open and the muted trumpet, one line at a time; not a brass se
 - **Air used** (from memory, to be looked up): 0.16 l/s at mezzo-forte, ten times for 25 dB,
   a little less going up; 4.5 l in all.
 - **The level** leans by the effort (4.6) by 0.8 dB for 2 kPa, under the volume line.
+- **The other brass** (2026-12-03): the horn, the trombone and the tuba breathe by the same plan,
+  their tones taking x1.0, x1.5 and x2.1 the trumpet's air at a key (`PJ_BRASS_BREATHS`; from memory
+  of Bouhuys 1964, to be looked up: mezzo-forte in the middle of each about 0.15-0.2, 0.3 and 0.5 l/s; its abstract
+  gives only the range, under 0.05 to over 1.6 l/s over 15 instruments, J. Appl. Physiol. 19(5) 967-975).
+  A trombone line of 64 notes in four phrases: 8 breaths. Not heard yet.
 - **Not done:** the start's slowness and the steadiness by the effort; stale air let out in
-  long rests; trombone, horn, tuba, and the reeds and flutes with their own air.
+  long rests; the reeds and flutes with their own air.

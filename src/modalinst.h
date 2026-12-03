@@ -150,6 +150,7 @@ class ModalPlayer : public Performer {
   void banjoTouch(int si, BanjoSlur::How how, double amp, double oldLen);
   int keyOf_[ModalSet::kMaxVib];     // the key each vibrator sounds (-1: none)
   int vibOf_[128];                   // the vibrator a key sounds (-1: none)
+  int tunedTo_[ModalSet::kMaxVib];   // (the kalimba) the key a tine is tuned to now, sounding or not (-1: none)
   double sinceOn_[ModalSet::kMaxVib] = {};
   double lastCents_[ModalSet::kMaxVib] = {};  // the bend last applied to each
   int next_ = 0;
@@ -191,6 +192,10 @@ class ModalPlayer : public Performer {
   const SoundingSet* band_ = nullptr;
   int self_ = -1;
   double kotoPull(int si, int key, int fileKey, double* weight, bool hearOwn = true) const;
+  // A struck note's tuning by ear (the bars' and the bells' rule): d's own partials pulled to the band's (cents, within
+  // 15; 0: no band, a maqam, or PJ_BARS_TUNE 0).
+  double strikeCents(const ModalSet::Def& d, int fileKey) const;
+  bool foldsKeys() const;  // (a key outside the compass played octaves in)
   void kotoTune(const int open[13]);
   void kotoNote(int midi, double amp, int& vib);
   int bowKey_ = -1;   // the fiddle: the key under the bow

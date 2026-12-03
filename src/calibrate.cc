@@ -31,6 +31,7 @@ constexpr int kFs = 48000;  // Voice output
 // The lips' damping on a reed for the note this thread is learning (Calibration::damp): every
 // trial plays with it; calibrateNote tries more of it when a note will not hold its register.
 thread_local double tDamp = 1;
+thread_local double tJetSoft = 0;  // (a flute's soft jet on trial: Calibration::jetSoft)
 
 // Plays the note from silence; returns the error in cents (NAN if it sounds in
 // the wrong register or not at all). wobble: level peak-to-peak / mean over the
@@ -50,6 +51,7 @@ double tryNote(const Instrument& inst, int midi, double cover, double press, dou
   pl.pressTrim[midi] = press;
   pl.dampTrim[midi] = tDamp;
   pl.jetTrim[midi] = jet;
+  pl.jetSoftTrim[midi] = tJetSoft;
   int vel = 64;
   if (keyed) {
     static const double kVelDyn = knob("PJ_VELDYN", 0.35);
@@ -221,6 +223,7 @@ HeldTrial holdNote(const Instrument& inst, int m, double a4, const Calibration& 
   pl.dynHi[m] = cal.dynHi[m];
   pl.pressTrim[m] = cal.press[m];
   pl.jetTrim[m] = cal.jet[m];
+  pl.jetSoftTrim[m] = cal.jetSoft[m];
   pl.dampTrim[m] = cal.damp[m];
   pl.fingering[m] = cal.fingering[m];
   for (int k = 0; k < Calibration::kOffs; ++k) { pl.startOff[m][k] = cal.off[m][k]; pl.earSlope[m][k] = cal.earSlope[m][k]; }
@@ -515,19 +518,37 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
   std::vector<Cand> cands;
   // The standard fingering, and the alternate if it has one (a player takes
   // the alternate when it is steadier or better in tune: a small penalty).
-  for (int fing = 0; fing < 2; ++fing) {
-    if (!noteInfo(inst, m, fing)) continue;
-    for (int ip = 0; ip < 5; ++ip) {
+  auto tryPress = [&](double press) {
+    for (int fing = 0; fing < 2; ++fing) {
+      if (!noteInfo(inst, m, fing)) continue;
       double cv;
       LipTrial t;
-      if (!centreLips(inst, m, fing, kPress[ip], a4, 0.5, cmin, cmax, 17, &cv, &t)) continue;
+      if (!centreLips(inst, m, fing, press, a4, 0.5, cmin, cmax, 17, &cv, &t)) continue;
       // Refine around it at a finer step.
       double cv2;
       LipTrial t2;
-      if (centreLips(inst, m, fing, kPress[ip], a4, 0.5, cv * 0.96, cv * 1.04, 9, &cv2, &t2)) { cv = cv2; t = t2; }
-      cands.push_back({fing, kPress[ip], cv,
-                       std::fabs(t.cents) + 0.3 * t.spread + 10 * std::fabs(std::log(kPress[ip])) + 3 * fing, t});
+      if (centreLips(inst, m, fing, press, a4, 0.5, cv * 0.96, cv * 1.04, 9, &cv2, &t2)) { cv = cv2; t = t2; }
+      cands.push_back({fing, press, cv, std::fabs(t.cents) + 0.3 * t.spread + 10 * std::fabs(std::log(press)) + 3 * fing, t});
     }
+  };
+  for (double press : kPress) tryPress(press);
+  // A low note that speaks only at the strongest breath, or not in tune (the horn's F#2 and G2: its
+  // long valve combinations' third partial), is blown harder still, as players blow their low
+  // register: x1.7, x2 (PJ_CALHARDER=0: not).
+  static const bool kHarder = knob("PJ_CALHARDER", 1) > 0;
+  auto inTune = [&] {
+    for (const Cand& c : cands)
+      if (std::fabs(c.t.cents) <= 15) return true;
+    return false;
+  };
+  if (kHarder && !inTune()) {
+    // (Kept in tune only, if the note spoke before: F#2's x2 was 50 c sharp, its slurs better.)
+    const size_t before = cands.size();
+    for (double press : {1.7, 2.0}) tryPress(press);
+    if (before > 0)
+      cands.erase(std::remove_if(cands.begin() + before, cands.end(),
+                                 [](const Cand& c) { return !(std::fabs(c.t.cents) <= 15); }),
+                  cands.end());
   }
   if (cands.empty()) return;
   std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.score < b.score; });
@@ -935,6 +956,7 @@ static bool holdsHeld(const Instrument& inst, int m, double a4, double cover, do
 // register, and the coverage at soft and loud. held: a reed's search takes only settings that
 // hold when held (holdsHeld), and gives up rather than take one that does not.
 static void calibrateNoteOnce(const Instrument& inst, int m, double a4, Calibration* cal, bool held) {
+  tJetSoft = 0;  // (the last note's, on this thread)
   if (inst.lip()) {
     calibrateLipNote(inst, m, a4, cal);
     return;
@@ -1060,16 +1082,53 @@ static void calibrateNoteOnce(const Instrument& inst, int m, double a4, Calibrat
   }
   // Softest dynamics: every step from there up to mezzo-forte must hold the
   // register and be steady; a little margin for slurs.
-  double floor = 0.5;
-  for (double d = 0.4; d >= -1e-9; d -= 0.1) {
-    double wob = 1;
-    if (std::isnan(tryNote(inst, m, bestCover, bestPress, a4, std::max(0.0, d), bestJet, &wob)) ||
-        wob > kSteady) break;
-    floor = std::max(0.0, d);
-  }
-  cal->dynLo[m] = floor > 0 ? std::min(0.5, floor + 0.05) : 0.0;
+  // (A flute: where the note is lost with the lips as at mezzo-forte, they are moved, as a
+  // flutist covers more of the hole for a soft high note, within the player's reach below, and
+  // the walk goes on from there; the line the player follows, coverLo, is found again below.
+  // PJ_CALSOFTLIPS=0: the lips kept, as before.)
+  static const bool kSoftLips = knob("PJ_CALSOFTLIPS", 1) > 0;
+  const bool moveLips = kSoftLips && inst.kind != Kind::kDuct && !natural;
+  auto walk = [&](double* coverAtFloor) {
+    double fl = 0.5, walkCover = bestCover;
+    for (double d = 0.4; d >= -1e-9; d -= 0.1) {
+      double wob = 1;
+      bool lost = std::isnan(tryNote(inst, m, walkCover, bestPress, a4, std::max(0.0, d), bestJet, &wob)) || wob > kSteady;
+      if (lost && moveLips) {
+        double cv = walkCover;
+        const double c = bisectCover(inst, m, bestPress, std::max(0.0, d), bestJet, a4, std::log(walkCover), &cv);
+        if (std::getenv("PJ_CALDEBUG"))
+          std::fprintf(stderr, "  %d soft walk %.1f (jet soft %.1f): lips %.3f -> %.3f (%+.0f c; at mf %.3f)\n", m, d, tJetSoft, walkCover, cv, c, bestCover);
+        if (!std::isnan(c) && std::fabs(c) <= 15 && cv >= 0.75 * bestCover && cv <= 1.35 * bestCover) {
+          wob = 1;
+          lost = std::isnan(tryNote(inst, m, cv, bestPress, a4, std::max(0.0, d), bestJet, &wob)) || wob > kSteady;
+          if (!lost) walkCover = cv;
+        }
+      }
+      if (lost) break;
+      fl = std::max(0.0, d);
+    }
+    *coverAtFloor = walkCover;
+    return fl;
+  };
+  // (A flute's soft high note that will not hold with the jet as at mezzo-forte: the lips come
+  // forward with the falling breath, the jet's length x (breath / mezzo-forte's)^(s / 2), s 0.5
+  // or 1 (its travel time kept), the least that reaches softest (PJ_CALSOFTJET=0: not).)
+  static const bool kSoftJet = knob("PJ_CALSOFTJET", 1) > 0;
+  tJetSoft = 0;
+  double floorCover = bestCover;
+  const double plainFloor = walk(&floorCover);
+  double floor = plainFloor, jetSoft = 0;
+  if (kSoftJet && moveLips && inst.kind == Kind::kFlute && floor > 0.05)
+    for (double sj : {0.5, 1.0}) {
+      tJetSoft = sj;
+      double fc = bestCover;
+      const double fl = walk(&fc);
+      if (fl < floor - 0.05) { floor = fl; jetSoft = sj; floorCover = fc; }
+    }
+  (void)floorCover;
   // Loudest: likewise up from mezzo-forte (a soft reed, a vessel can only take
   // so much breath before the note breaks). The flutes keep their whole range.
+  tJetSoft = 0;
   if (inst.design) {
     double ceil = 0.5;
     for (double d = 0.6; d <= 1.0 + 1e-9; d += 0.1) {
@@ -1079,18 +1138,36 @@ static void calibrateNoteOnce(const Instrument& inst, int m, double a4, Calibrat
     }
     cal->dynHi[m] = ceil >= 1 ? 1.0 : std::max(0.5, ceil - 0.05);
   }
-  const double lo = std::max(cal->dynLo[m], 0.15);
   // Lips move only so far (Coltman: about +-1.5 mm); the rest of the pitch
   // change with breath stays, as on a real flute (loud a little sharp).
   auto limit = [bestCover](double cv) { return std::clamp(cv, 0.75 * bestCover, 1.35 * bestCover); };
-  if (inst.kind != Kind::kDuct) {  // (a duct: the breath is the pitch: louder stays sharper)
-    double cv = bestCover;
-    if (!std::isnan(bisectCover(inst, m, bestPress, lo, bestJet, a4, std::log(bestCover), &cv))) cal->coverLo[m] = limit(cv);
-    cv = bestCover;
-    if (!std::isnan(bisectCover(inst, m, bestPress, std::min(kCalDynHi, cal->dynHi[m]), bestJet, a4, std::log(bestCover), &cv)))
-      cal->coverHi[m] = limit(cv);
+  // (the soft end with the jet found; if the note so learned does not hold when held, the
+  // plain jet's, as before)
+  auto finish = [&](double fl, double sj) {
+    tJetSoft = sj;
+    cal->jetSoft[m] = sj;
+    cal->dynLo[m] = fl > 0 ? std::min(0.5, fl + 0.05) : 0.0;
+    const double lo = std::max(cal->dynLo[m], 0.15);
+    if (inst.kind != Kind::kDuct) {  // (a duct: the breath is the pitch: louder stays sharper)
+      double cv = bestCover;
+      cal->coverLo[m] = bestCover;
+      if (!std::isnan(bisectCover(inst, m, bestPress, lo, bestJet, a4, std::log(bestCover), &cv))) cal->coverLo[m] = limit(cv);
+      cv = bestCover;
+      tJetSoft = 0;
+      cal->coverHi[m] = bestCover;
+      if (!std::isnan(bisectCover(inst, m, bestPress, std::min(kCalDynHi, cal->dynHi[m]), bestJet, a4, std::log(bestCover), &cv)))
+        cal->coverHi[m] = limit(cv);
+    }
+    tJetSoft = sj;
+    verifyNote(inst, m, a4, cal);
+  };
+  finish(floor, jetSoft);
+  if (jetSoft > 0 && !cal->ok[m]) {
+    if (std::getenv("PJ_CALDEBUG")) std::fprintf(stderr, "  %d the soft jet %.1f does not hold: the plain one\n", m, jetSoft);
+    cal->ok[m] = true;
+    finish(plainFloor, 0);
   }
-  verifyNote(inst, m, a4, cal);
+  tJetSoft = 0;
 }
 
 // One note's entries, copied (the other notes are being learned by other threads meanwhile).
@@ -1102,6 +1179,7 @@ static void copyNote(const Calibration& from, Calibration* to, int m) {
   to->dynHi[m] = from.dynHi[m];
   to->press[m] = from.press[m];
   to->jet[m] = from.jet[m];
+  to->jetSoft[m] = from.jetSoft[m];
   to->damp[m] = from.damp[m];
   to->cents[m] = from.cents[m];
   to->fingering[m] = from.fingering[m];
@@ -1125,7 +1203,11 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
   tDamp = 1;
   calibrateNoteOnce(inst, m, a4, cal, false);
   static const bool kRetry = knob("PJ_CALHOLD", 1) == 1;
-  if (!kRetry || inst.lip() || (inst.reed() && std::getenv("PJ_CALOLDREED")) || cal->ok[m] || cal->held[m] == Calibration::kHeldNone) return;
+  if (!kRetry || inst.lip() || (inst.reed() && std::getenv("PJ_CALOLDREED")) || cal->held[m] == Calibration::kHeldNone) return;
+  // (A reed's note that holds is tried by the wandering players too (PJ_CALWANDERALL): the oboe's
+  // D4 held for the steady two and went to its octave from most attacks in a piece.)
+  static const bool kWanderAll = knob("PJ_CALWANDERALL", 1) > 0;
+  if (cal->ok[m] && !(kWanderAll && inst.reed())) return;
   Calibration first;
   copyNote(*cal, &first, m);
   // (the steady player's trial is not the whole of it: a setting that holds only when the note
@@ -1148,6 +1230,10 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
   tDamp = first.damp[m];
   int bestBroke = kWanderTrials > 0 ? wanders(first) : 0;
   if (dbg) std::fprintf(stderr, "  %d the first settings: %d of %d wandering players break\n", m, bestBroke, kWanderTrials);
+  if (first.ok[m] && bestBroke == 0) {  // (holds for them all: as learned)
+    tDamp = 1;
+    return;
+  }
   Calibration best;
   copyNote(first, &best, m);
   for (double damp : {1.0, 1.25, 1.5, 0.8}) {

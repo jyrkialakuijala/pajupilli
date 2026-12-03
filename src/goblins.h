@@ -70,6 +70,7 @@ class PyrophoneModel : public Tube {
 
   static constexpr int kModes = 32, kDelay = 4096;
   struct Note {
+    double steal = -1;  // given way to a new note: what is left of its 10 ms fade (-1: not)
     int midi = 0;
     bool down = true;
     double f0 = 0;        // the note (Hz)

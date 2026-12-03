@@ -1,5 +1,6 @@
 #include "lead.h"
 #include "vmath.h"
+#include "detune.h"
 
 #include <algorithm>
 #include <array>
@@ -344,10 +345,11 @@ const LeadPatch kPatches[] = {
          p.ampA = 0.45; p.ampD = 2; p.ampS = 0.95; p.cutoff = 4; p.fltEnv = 0.3; p.fltA = 0.6; p.fltD = 2; p.fltS = 0.7;
          p.resScale = 0.3; p.relMul = 2; return p; }(),
     // 94 Metallic: four metal pipes hanging from their tops, joined there,
-    // tuned to 1, 1.2, 2.5 and 3.5 x the note (the three upper ones half as
-    // loud), each in its bending modes
-    // (1, 2.76, 5.40 x), each bowed (stick-slip); the ramp through the ladder
-    // a quiet layer under them; the chorus after.
+    // tuned to 1, 1.2, 2.5 x the note and the key's own top ratio (1 .. 3,
+    // pipeTopRatio), the upper three -9, -12, -12 dB under the note's, each in
+    // its bending modes (1, 2.76, 5.40 x); on each attack two struck by felt
+    // hammers, the other two bowed (stick-slip); the ramp through the ladder a
+    // quiet layer under them; the chorus after.
     [] { LeadPatch p{"pad-metallic"}; p.saw = 0.6; p.pipes = 1; p.chorus = 0.5; p.ampA = 0.15; p.ampD = 2.5;
          p.ampS = 0.85; p.cutoff = 6; p.fltEnv = 0.5; p.fltA = 0.05; p.fltD = 1.5; p.fltS = 0.4; p.resScale = 0.6;
          p.relMul = 3; return p; }(),
@@ -615,15 +617,32 @@ void Lead::seed(unsigned s) {
         }
       maxDiff = hi - lo;
     }
-    for (int pair = 0; pair < 2; ++pair)
+    // Of those, the one where the 1.022 pair (37 c over the note) cancels best: the builder puts
+    // the pickups where the glass gives its note, as the player bows there (below). (The first
+    // draw that was loud enough heard the pair 0-4 dB over the note in a strike's first half
+    // second; PJ_GLASS_PICKPAIR=0 as before.)
+    static const bool kPickPair = knob("PJ_GLASS_PICKPAIR", 1) > 0;
+    auto diff = [&](int k, int i) { return double(kGlassShape[k][px[i][0]][px[i][1]] - kGlassShape[k][px[i + 1][0]][px[i + 1][1]]); };
+    for (int pair = 0; pair < 2; ++pair) {
+      int keep[2][2] = {};
+      double bestScore = -1;
       for (int tries = 0; tries < 64; ++tries) {
         for (int i = 2 * pair; i < 2 * pair + 2; ++i) {
           px[i][0] = std::min(kGlassN - 1, int(kGlassN * (0.5 + 0.5 * urand())));
           px[i][1] = std::min(kGlassN - 1, int(kGlassN * (0.5 + 0.5 * urand())));
         }
-        const double d = kGlassShape[0][px[2 * pair][0]][px[2 * pair][1]] - kGlassShape[0][px[2 * pair + 1][0]][px[2 * pair + 1][1]];
-        if (std::fabs(d) >= maxDiff / 3) break;
+        const double d = diff(0, 2 * pair);
+        if (std::fabs(d) < maxDiff / 3) continue;
+        if (!kPickPair) { bestScore = 0; break; }
+        const double p1 = diff(1, 2 * pair), p2 = diff(2, 2 * pair);
+        const double score = d * d / (p1 * p1 + p2 * p2 + 0.01 * maxDiff * maxDiff);
+        if (score > bestScore) {
+          bestScore = score;
+          std::copy(&px[2 * pair][0], &px[2 * pair][0] + 4, &keep[0][0]);
+        }
       }
+      if (kPickPair && bestScore >= 0) std::copy(&keep[0][0], &keep[0][0] + 4, &px[2 * pair][0]);
+    }
     for (int k = 0; k < kGlassModes && k < kGlassMax; ++k) {
       const double w = std::pow(double(kGlassRatio[k]), 0.5);
       auto g = [&](int i) { return double(kGlassShape[k][px[i][0]][px[i][1]]); };
@@ -850,7 +869,9 @@ void Lead::controlStep() {
     wob2_ += (wob1_ - wob2_) * blockDt * 12;
     noteW += patch_->wobble / 100 * wob2_;
   }
-  if (!simple_) noteW -= patch_->detune / 2;
+  // (the two cores' detuning, semitones, scaled by every unison's PJ_DETUNE: src/detune.h, Detuning.md 9.2)
+  const double det = simple_ ? 0.0 : patch_->detune * detuneAll();
+  if (!simple_) noteW -= det / 2;
   slope_ = coreCurrent(noteW, temp) / C_;
   if (!simple_) {
     const LeadPatch& P = *patch_;
@@ -859,7 +880,7 @@ void Lead::controlStep() {
     if (bank_ && ctl_.strike != bankStrike_) { bankStrike_ = ctl_.strike; bank_->strike(); }
     if (bank_) bank_->control(ctl_.note + lfoDepthMul_ * ctl_.vibDepth * lfo, ctl_.vel, blockDt, ctl_.detune);
     if (core2_) {
-      const double n2 = noteW + P.secondSemis + P.detune;
+      const double n2 = noteW + P.secondSemis + det;
       const double u = std::clamp(n2 / 12, 0.0, 10.0);
       const int k = std::min(9, int(u));
       slope2_ = coreCurrent(n2 + (tune2_[k] + (tune2_[k + 1] - tune2_[k]) * (u - k)) / 100 - trim(ctl_.note) / 100,
@@ -868,7 +889,7 @@ void Lead::controlStep() {
     const double f0 = noteFrequency(69) * std::exp2((ctl_.note - 69) / 12);
     // (The comb at the pitch sounding: the vibrato and the wobble too, the pair's middle; it stood
     // at the key's while the tone moved.)
-    const double fNowC = noteFrequency(69) * std::exp2((noteW + P.detune / 2 - trim(ctl_.note) / 100 - 69) / 12);
+    const double fNowC = noteFrequency(69) * std::exp2((noteW + det / 2 - trim(ctl_.note) / 100 - 69) / 12);
     combLen_ = std::clamp(fsC_ / fNowC, 2.0, double(comb_.size() - 2));
     if (P.pwm > 0) {  // the width's own triangle, ~0.6 Hz
       pwmPh_ += 2 * M_PI * 0.6 * blockDt;
@@ -1425,7 +1446,7 @@ double Lead::post(double y) {
     y += inharm_ * P.bell * 3.0 * bellEnv_ * sine(v_) * sine(v2_);
   }
   if (P.pipes > 0) {
-    // The pipes, each bowed. At the bow (near the pipe's end) the pipe moves
+    // The pipes, bowed (two of them struck too, on each attack). At the bow (near the pipe's end) the pipe moves
     // at v (its modes' sum); the bow at vb (faster as the envelope swells).
     // Friction (a bow table, as STK's): F = Fb dv (|dv| s + 0.75)^-4, at most
     // Fb dv: the pipe sticks to a slow bow and is dragged along, then slips;
@@ -1889,6 +1910,8 @@ void Lead::glassControl(double dt) {
     const double f = f1 * kGlassRatio[k];
     if (f > 0.45 * fs_) break;  // (the ratios ascend)
     double t60 = std::max(0.25, 6.0 * fastPow(double(kGlassRatio[k]), -0.7));
+    static const double kPairT60 = knob("PJ_GLASS_PAIRT60", 0.35);
+    if (k == 1 || k == 2) t60 *= kPairT60;
     if (!ctl_.gate) t60 = std::min(t60, 1.5);
     gR_[k] = std::exp(-6.9078 / (t60 * fs_));
     gG_[k] = 1 - gR_[0];  // the bow's force into the mode: the same for all (the first mode's peak gain 1)
@@ -1902,8 +1925,9 @@ void Lead::glassControl(double dt) {
   if (ctl_.strike != lastStrike_) {
     lastStrike_ = ctl_.strike;
     // Each mode's shape at a random place (bilinear between the cells).
-    auto place = [&](double* w) {
-      const double x = kGlassN * (0.5 + 0.5 * urand()), y = kGlassN * (0.5 + 0.5 * urand());
+    auto placeAt = [&](double* w, double x, double y) {
+      x = std::fmod(x + kGlassN, double(kGlassN));
+      y = std::fmod(y + kGlassN, double(kGlassN));
       const int x0 = int(std::floor(x)), y0 = int(std::floor(y));
       const double fx = x - x0, fy = y - y0;
       for (int k = 0; k < kGlassModes && k < kGlassMax; ++k) {
@@ -1911,8 +1935,26 @@ void Lead::glassControl(double dt) {
         w[k] = (1 - fx) * ((1 - fy) * g(x0, y0) + fy * g(x0, y0 + 1)) + fx * ((1 - fy) * g(x0 + 1, y0) + fy * g(x0 + 1, y0 + 1));
       }
     };
+    auto place = [&](double* w) { placeAt(w, kGlassN * (0.5 + 0.5 * urand()), kGlassN * (0.5 + 0.5 * urand())); };
+    // The hammers: each has its player's spot, where the note's mode is strong and leads the next
+    // three (of 24 tried, once for the voice), and lands within about a cell of it (+-0.75). Struck
+    // anywhere, a strike near a nodal line came 10 dB softer or let the 1.164 mode lead (2.6
+    // semitones up): one key at one velocity -34 .. -24 dB. (PJ_GLASS_HAMSPOT=0: anywhere, as before.)
+    static const bool kSpot = knob("PJ_GLASS_HAMSPOT", 1) > 0;
+    if (kSpot && gHomeX_[0] < 0)
+      for (int h = 0; h < 2; ++h) {
+        double bestS = -1, w[kGlassMax];
+        for (int t = 0; t < 24; ++t) {
+          const double x = kGlassN * (0.5 + 0.5 * urand()), y = kGlassN * (0.5 + 0.5 * urand());
+          placeAt(w, x, y);
+          const double others = w[1] * w[1] + w[2] * w[2] + w[3] * w[3];
+          const double sc = w[0] * w[0] * w[0] * w[0] / (others + 0.05);
+          if (sc > bestS) { bestS = sc; gHomeX_[h] = x; gHomeY_[h] = y; }
+        }
+      }
     for (int h = 0; h < 2; ++h) {
-      place(gHW_[h]);
+      if (kSpot) placeAt(gHW_[h], gHomeX_[h] + 0.75 * urand(), gHomeY_[h] + 0.75 * urand());
+      else place(gHW_[h]);
       gHamDur_[h] = std::clamp(0.4 / f1, 0.0005, 0.004) * (1.3 - 0.6 * ctl_.vel) * (1 + 0.2 * urand());
       gHamAmp_[h] = 0.5 * (0.2 + 0.8 * ctl_.vel) * (1 + 0.1 * urand());
       gHamT_[h] = h == 0 ? 0 : -(0.005 + 0.035 * (0.5 + 0.5 * urand()));

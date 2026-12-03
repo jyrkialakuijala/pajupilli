@@ -417,6 +417,13 @@ on another partial, x 4), a bark (dB above 4 over the settled level), on four oc
 Up the instrument, each note from the best of the plain way, the note below's and seeds. A start
 that gains less than a tenth keeps the plain way.
 
+2026-12-03: the occasions are ten (the four above, the four tuned ones, and a hard key on two other
+draws of the noise, seeds 2 and 3, `AOCC`'s fifth element); a start found is then played against
+the plain way on twelve draws more (keys of 80 and 110, from silence and re-tongued, seeds 4-6:
+`AVOCC`), and the plain way stays if the start breaks the note more often. The oboe's D4, on the
+edge of its register, took starts that won their occasions and broke it on 12 of 16 other draws,
+and in a phrase even after these checks: it starts plain by hand (`APLAIN_KEYS`).
+
 The calibration plays plain starts whatever the table says (`practisedAttacks(false)`), and its
 cache does not depend on the practice's knobs (`PJ_ATTACKTRY*`, `PJ_SLURTRY*`, `PJ_WANDER`, ...):
 before, every trial start calibrated the instrument again.

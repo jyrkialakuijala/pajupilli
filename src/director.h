@@ -90,7 +90,9 @@ struct DirInput {
   bool cont[16] = {};    // ... an instrument whose level goes on being played through the note (a breath, a bow, a bellows)
   float contSlope[16] = {};  // ... dB an octave it grows by itself going up
   bool joins[16] = {};   // ... a reed's, a brass player's or a bow's whose joins are planned as the flutes' (src/joins.h)
-  bool trumpet[16] = {}; // ... a trumpet's, open or muted (its breaths planned on the air it has: src/breathplan.h)
+  bool trumpet[16] = {}; // ... a trumpet's, open or muted (its breaths planned on the air it has: src/breathplan.h); the
+                        // trombone's, the tuba's, the horn's too (PJ_BRASS_BREATHS), each with its own air:
+  float airScale[16] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};  // ... the air its tone takes, x the trumpet's at a key
   bool rides[16] = {};   // the channel's level is ridden in the file while its notes sound (not one setting)
   bool flute[16] = {};   // ... a flute's (a transverse flute, a recorder, a pan pipe: its high notes blown hard)
   // For the jazz reading: the drum channel's strokes (tick, key), the programs that play notes,

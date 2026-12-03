@@ -34,7 +34,9 @@ struct AirPlan {
   double least = 1, most = 0;      // the lungs' lowest, the deepest breath
 };
 // A monophonic line, sorted. played: its lengths are a player's own (a note gives up less gladly).
-AirPlan planTrumpetAir(const std::vector<AirNote>& line, bool played);
+// flowScale: the air the instrument's tone takes, x the trumpet's at the same key and velocity (the trombone, the
+// tuba, the horn: their players breathe by the same rules on their own air).
+AirPlan planTrumpetAir(const std::vector<AirNote>& line, bool played, double flowScale = 1);
 
 // The chest's own pressure at a fill (kPa; Breathing.md 4.1).
 double chestPressure(double fill);

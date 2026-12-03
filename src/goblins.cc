@@ -1,4 +1,5 @@
 #include "goblins.h"
+#include "steal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -99,10 +100,7 @@ void PyrophoneModel::keyOn(int midi, int velocity) {
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   for (Note& n : notes_)
     if (n.midi == midi && n.down) keyOff(midi);
-  if (int(notes_.size()) >= kMaxNotes) {  // the oldest released note, else the oldest, gives way
-    auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
-    notes_.erase(it != notes_.end() ? it : notes_.begin());
-  }
+  stealVoice(notes_, kMaxNotes);  // (src/steal.h: the one giving way fades)
   notes_.emplace_back();
   Note& n = notes_.back();
   n.midi = midi;
@@ -140,6 +138,7 @@ float PyrophoneModel::sample() {
   const double kn = 1 - std::exp(-kTwoPi * 700 / fs), nsig = std::sqrt(3 * (2 - kn) / kn);
   double out = 0, side = 0;
   for (Note& n : notes_) {
+    const double out0 = out, side0 = side;  // (a stolen note: its share faded)
     // The valve.
     if (n.down) {
       const double th = std::min(1.0, n.t / n.open);
@@ -196,9 +195,14 @@ float PyrophoneModel::sample() {
     out += o;
     side += n.pan * o;
     n.t += h;
+    if (n.steal >= 0) {
+      out = out0 + (out - out0) * stealGain(n.steal);
+      side = side0 + (side - side0) * stealGain(n.steal);
+      n.steal = std::max(0.0, n.steal - stealStep(instrument().fs));
+    }
     n.quiet = (!n.down && n.valve < 1e-4 && e < 1e-12) ? n.quiet + 1 : 0;
   }
-  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256; }), notes_.end());
+  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256 || n.steal == 0; }), notes_.end());
   side_.push_back(float(outScale() * kLevel * side));
   last_ = float(kLevel * out);
   return finish(last_);

@@ -51,6 +51,10 @@ class Performer {
   // The foot controller (CC 4, 0..1 as cc / 127): the hi-hat's pedal, 0 up (open) .. 1 down (closed), as the
   // e-drums send it (src/hihatinst.h). The rest do nothing with it.
   virtual void footController(double /*x*/) {}
+  // (-play) A one-wind instrument whose keys' levels are their reeds' own voicing (the reed organ): the key's level
+  // (gmKeyDb, dB) is given to it as that, and its velocity, the wind, is left the file's. The rest: false.
+  virtual bool voicesKeys() const { return false; }
+  virtual void voiceKey(int /*midi*/, double /*db*/) {}
   // Its own breath wander, and its own vibrato and flutter: rate, phase and
   // depth differ from player to player, so an ensemble never pulses together.
   virtual void seed(unsigned s) = 0;
@@ -141,6 +145,7 @@ class Performer {
   // force), at mezzo-forte, soft and loud; press: the breath; jet: the lip-to-edge
   // distance (flutes).
   double coverTrim[128], coverLoTrim[128], coverHiTrim[128], dynLo[128], dynHi[128], pressTrim[128], jetTrim[128];
+  double jetSoftTrim[128] = {};  // (Calibration::jetSoft)
   double dampTrim[128];  // a reed: the lips' damping on it (Calibration::damp)
   int fingering[128];  // the calibration's choice of fingering (brass)
   // An instrument's own note (NoteInfo::natural): its pitch with the lips at rest, cents off
@@ -159,6 +164,7 @@ class Performer {
       dynHi[i] = c.dynHi[i];
       pressTrim[i] = c.press[i];
       jetTrim[i] = c.jet[i];
+      jetSoftTrim[i] = c.jetSoft[i];
       dampTrim[i] = c.damp[i];
       fingering[i] = c.fingering[i];
       for (int k = 0; k < Calibration::kOffs; ++k) { startOff[i][k] = c.off[i][k]; earSlope[i][k] = c.earSlope[i][k]; }

@@ -125,6 +125,7 @@ class OrganModel : public Tube {
   bool ownEarly() const override { return paths_; }
   void takeEarly(int n, float* l, float* r, float g) override;
   bool ownLate() const override { return naveOn_; }
+  void playedIn(const char* room) override;
   void resetAir() override;
 
  private:

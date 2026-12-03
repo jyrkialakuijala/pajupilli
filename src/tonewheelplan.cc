@@ -908,8 +908,10 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     }
     // The expression pedal on the final chord (when the file has none of its own): a ballad's
     // closing from a third of the way in, the chord fading to ~-12 dB; otherwise the organist's
-    // swell, the chord struck, the pedal eased back and opened past where it was.
-    if (!fileExpr) {
+    // swell, the chord struck, the pedal eased back and opened past where it was. Not under the run
+    // switch's dive: that is the ending's gesture, the chord sinking and fading (2026-12-03: the swell
+    // and the drawbars below opened it up against the fall, the chord's C4 0.9 dB softer for 3.7).
+    if (!fileExpr && !dive) {
       if (style == "ballad") {
         plan.swell = {{endAt + long(0.3 * d), 1.0}, {last, 0.6}};
         endParts.push_back("the pedal closing");
@@ -920,7 +922,7 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     }
     // Two more drawbars pulled out through a final chord of 2 s or more (the next in the order of
     // the pauses'), the chord opening up: not a ballad's, nor on harmony thinned to one foundation.
-    if (style != "ballad" && endDur >= 2.0 && harmonyCx < 0.4) {
+    if (style != "ballad" && endDur >= 2.0 && harmonyCx < 0.4 && !dive) {
       static const int kOrder[6] = {3, 5, 4, 8, 7, 6};
       std::array<int, 9> cur = finalUpper;
       int pulled = 0;

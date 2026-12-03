@@ -126,7 +126,7 @@ AccordionModel::AccordionModel(const Instrument& inst)
     std::vector<Set> sets;
     if (bandoneon_) {
       sets.push_back({hz, false});
-      if (m + 12 <= 105) sets.push_back({2 * hz, false});
+      if (m + 12 <= kHi) sets.push_back({2 * hz, false});  // (the 4' to the top: its highest reeds C8, 2026-12-03; was to key 105, the top three keys without it)
     } else if (m < 48) {  // the bass: 16' + 8', both in the cassotto
       sets.push_back({hz, true});
       sets.push_back(m - 12 >= 28 ? Set{hz / 2, true} : Set{2 * hz, true});
@@ -208,6 +208,12 @@ void AccordionModel::press(int midi, int velocity) {
   if (std::find(active_.begin(), active_.end(), midi - kLo) == active_.end()) active_.push_back(midi - kLo);
 }
 
+void AccordionModel::voiceKey(int midi, double db) {
+  while (midi < kLo) midi += 12;
+  while (midi > kHi) midi -= 12;
+  keys_[midi - kLo].voice = float(fastPow(10.0, db / 20));
+}
+
 void AccordionModel::release(int midi) {
   while (midi < kLo) midi += 12;
   while (midi > kHi) midi -= 12;
@@ -248,8 +254,9 @@ float AccordionModel::half(float* hist, int& pos, float x0, float x1) {
 float AccordionModel::sample() {
   static const double kSag = knob("PJ_ACC_SAG", 2e4);    // the bellows' give under the reeds' air (Pa per m^3/s)
   static const double kOut = knob("PJ_ACC_OUT", 1.0);
-  // The bend: the pallet this much shut, the duct's air this much heavier, at a full bend.
-  static const double kChoke = knob("PJ_ACC_CHOKE", 0.7), kBendDuct = knob("PJ_ACC_BENDDUCT", 1.0);
+  // The bend: the pallet this much shut, the duct's air this much heavier, at a full bend. (x0.6: a full bend's A4
+  // -31 c, C3 -47, inside research/free_reeds.md 2.3's measured 10-35 in the middle; x1.0 bent A4 -49, before 2026-12-03.)
+  static const double kChoke = knob("PJ_ACC_CHOKE", 0.7), kBendDuct = knob("PJ_ACC_BENDDUCT", 0.6);
   // (The bandoneón's stiffer tongues, buildFor(), are pulled down less by the same air: x1 bent
   // its A4 -12 c and 1.8 dB louder at half a bend, x2 -23 c and 3.5 dB quieter, as before them.)
   static const double kBendDuctBn = knob("PJ_BN_BENDDUCT", 2.0);
@@ -275,6 +282,15 @@ float AccordionModel::sample() {
       Key& k = keys_[active_[a]];
       k.open = std::clamp(k.open + (k.down ? 1 : -0.7) * k.speed * dt, 0.0, 1.0);
       const double open = k.open * (1 - kChoke * bend);
+      // (research/free_reeds.md 2.3: a bend is "impossible above C6; the 4' register bends badly": each reed's
+      // reach by its own pitch, whole to G5 (784 Hz), none from C6 (1047 Hz), between by the octave's log;
+      // PJ_ACC_BENDTOP=0: every reed alike, as before)
+      if (k.reach.size() != k.reeds.size()) {
+        static const bool kTop = knob("PJ_ACC_BENDTOP", 1) > 0;
+        k.reach.resize(k.reeds.size());
+        for (size_t i = 0; i < k.reeds.size(); ++i)
+          k.reach[i] = kTop ? float(std::clamp(std::log2(1046.5 / k.reeds[i].hz()) / std::log2(1046.5 / 784.0), 0.0, 1.0)) : 1.0f;
+      }
       const double r = kPallet / std::max(open * open, 1e-6);
       double keySum = 0;
       bool sounding = k.open > 0;
@@ -283,8 +299,8 @@ float AccordionModel::sample() {
         const double s = (i & 1) ? pull : push;
         if (s == 0 && reed.quiet()) continue;
         sounding = true;
-        reed.setDuct(1 + bendDuct * bend);
-        const double y = reed.sample(s, r);
+        reed.setDuct(1 + bendDuct * bend * k.reach[i]);
+        const double y = k.voice * reed.sample(s, r);
         sum[k.group[i]][i & 1] += y;
         keySum += y;
         flow += std::fabs(reed.flow());
@@ -343,7 +359,13 @@ double AccordionPlayer::pressure(int velocity) const {
   return 220 * fastPow(10.0, v);
 }
 
+bool AccordionPlayer::voicesKeys() const {
+  static const bool on = knob("PJ_ACC_VOICEKEYS", 1) > 0;
+  return on;
+}
+
 void AccordionPlayer::noteOn(int midi, int velocity) {
+  const bool chord = now_ - lastOnAt_ < 0.03;  // (keys struck together: one chord, its loudest the arm's)
   articulate(midi, velocity, held_ > 0);
   // The bellows run out: turned between notes once they have travelled a
   // few seconds one way.
@@ -353,13 +375,24 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
     travelMax_ = 2.5 + 2.5 * urand();
   }
   note_ = midi;
-  vel_ = velocity;
   blowing_ = true;
+  // One bellows for every reed, and the arm shapes the tune: a key at or above the top one held leads it, softer or
+  // louder; an inner or bass key joining moves it only if louder (a soft one sounds in the chord's bellows and does
+  // not take it down); keys struck together take their loudest. (PJ_ACC_LASTKEY=1: the last key for all, as before.)
+  static const bool kLast = knob("PJ_ACC_LASTKEY", 0) > 0;
+  int top = -1;
+  for (int k = 0; k < 128; ++k)
+    if (k != (midi & 127) && down_[k]) top = k;
+  const int before = kLast || (midi >= top && !chord) ? 0 : vel_;
   if (!down_[midi & 127]) ++held_;
   down_[midi & 127] = true;
-  // The arm: a harder key, a quicker push (the bandoneón's marcato quicker still).
-  const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
-  m_.setArm(pressure(velocity), (bandoneon_ ? 0.03 : 0.045) * (1 - 0.8 * v) + 0.003);
+  keyVel_[midi & 127] = velocity;
+  if (velocity >= before) {
+    vel_ = velocity;
+    // The arm: a harder key, a quicker push (the bandoneón's marcato quicker still).
+    const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
+    m_.setArm(pressure(velocity), (bandoneon_ ? 0.03 : 0.045) * (1 - 0.8 * v) + 0.003);
+  }
   m_.press(midi, velocity);
 }
 
@@ -370,6 +403,21 @@ void AccordionPlayer::noteOff(int midi) {
   if (held_ == 0) {
     lastOff_ = now_;
     m_.setArm(0, 0.06);  // the arm rests
+  } else {
+    easeArm();
+  }
+}
+
+// (The keys that made the bellows' pressure let go, the arm eases to the loudest left if that is softer, in ~0.12 s.)
+void AccordionPlayer::easeArm() {
+  static const bool kLast = knob("PJ_ACC_LASTKEY", 0) > 0;
+  if (kLast) return;
+  int w = 0;
+  for (int k = 0; k < 128; ++k)
+    if (down_[k]) w = std::max(w, keyVel_[k]);
+  if (w > 0 && w < vel_) {
+    vel_ = w;
+    m_.setArm(pressure(w), 0.12);
   }
 }
 

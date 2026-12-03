@@ -27,6 +27,9 @@
 namespace pajupilli {
 
 bool harmoniumInstrument(const Instrument& inst);  // -inst reed-organ
+// The registration the next reed organ built draws (the file player's plan: "flute", "celeste", "grandjeu" or
+// "default"; empty: as PJ_HARM_REG says, else the default). PJ_HARM_REG, when set, wins.
+void harmoniumNextRegistration(const char* reg);
 
 class HarmoniumModel : public Tube {
  public:
@@ -36,6 +39,10 @@ class HarmoniumModel : public Tube {
   void release(int midi);
   void setFeet(double pa, double tau) { feetP_ = pa; feetTau_ = tau; }
   void setFeetPressure(double pa) { feetP_ = pa; }
+  void voiceKey(int midi, double db);
+  // The feet's tremolo (a file's mod wheel, 0..1): the treading made deliberately uneven, faster and deeper
+  // (research/reed_organ.md 8.3, "CC1: the treading tremolo depth"; Karg-Elert's tremolo by the feet).
+  void setTremolo(double w) { tremW_ = w; }
   double wind() const { return pL_; }
   bool asleep() const { return active_.empty(); }
   double testResponse() const override { return last_; }
@@ -51,6 +58,7 @@ class HarmoniumModel : public Tube {
     double open = 0, speed = 250, area = 30e-6;
     bool down = false;
     float pan = 0;
+    float voice = 1;  // (the reeds' voicing: their sound's gain, -play's key level)
   };
   void controlStep() override {}
   float sample() override;
@@ -58,7 +66,7 @@ class HarmoniumModel : public Tube {
   std::vector<int> active_;
   double fs2_;
   bool expression_;
-  double feetP_ = 0, feetTau_ = 0.05, pL_ = 0, use_ = 0, tread_ = 0;
+  double feetP_ = 0, feetTau_ = 0.05, pL_ = 0, use_ = 0, tread_ = 0, tremW_ = 0, tremNow_ = 0;
   double front_ = 0, front2_ = 0, back1_ = 0, back2_ = 0, aFront_, aBack_;
   HalfBand downM_, downS_;
   float last_ = 0;
@@ -72,6 +80,10 @@ class HarmoniumPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  // (the key's level its reeds' voicing, the wind the file's velocity; PJ_HARMONIUM_VOICEKEYS=0: the key's level
+  // a change of its velocity, the wind of every sounding key with it, as before)
+  bool voicesKeys() const override;
+  void voiceKey(int midi, double db) override { m_.voiceKey(midi, db); }
   void seed(unsigned) override {}
 
  private:
@@ -79,6 +91,9 @@ class HarmoniumPlayer : public Performer {
   HarmoniumModel& m_;
   bool down_[128] = {}, sustained_[128] = {};
   int held_ = 0, vel_ = 80;
+  int keyVel_[128] = {};  // (each sounding key's velocity: the feet tread for the loudest)
+  int windVel();
+  void easeWind();         // the loudest key still sounding (held or kept by the hold); 0: none
 };
 
 }  // namespace pajupilli

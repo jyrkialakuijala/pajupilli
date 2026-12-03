@@ -131,10 +131,10 @@ struct LeadPatch {
   // vocal tract on a glottis at the note's pitch, this many per voice.
   int singers = 0;
   // Metal pipes (pad-metallic): four tubes hanging from their tops, tuned to
-  // 1, 1.2, 2.5 and 3.5 x the note (the upper three quieter), each ringing in its bending modes (a
-  // free-free tube's: 1, 2.76, 5.40 x its own), joined at the top (the ends
-  // move in every mode: the joint passes them all on), each bowed: stick-slip
-  // friction against a bow moving at the envelope's speed.
+  // 1, 1.2, 2.5 x the note and the key's own top ratio (1 .. 3; the upper three -9, -12, -12 dB),
+  // each ringing in its bending modes (a free-free tube's: 1, 2.76, 5.40 x its own), joined at the
+  // top (the ends move in every mode: the joint passes them all on); on each attack two struck by
+  // felt hammers and two bowed: stick-slip friction against a bow moving at the envelope's speed.
   double pipes = 0;
   // A glass plate (-inst fx-crystal): 16 x 16, its edges joined into a torus,
   // its mass varying along x (tools/glass.py: its 64 lowest modes), struck
@@ -351,6 +351,7 @@ class Lead : public Tube {
   // strengths) and the bow (each mode's shape at the bow's place).
   double gHW_[2][kGlassMax] = {}, gHamT_[2] = {1, 1}, gHamDur_[2] = {0.002, 0.002}, gHamAmp_[2] = {};
   double gBW_[kGlassMax] = {}, glassSide_ = 0;
+  double gHomeX_[2] = {-1, -1}, gHomeY_[2] = {-1, -1};  // (each hammer's spot, the player's: chosen once)
   void glassControl(double dt);
   // The room's pressure at this instrument's place (Pa; src/room.h: the
   // reverberant field and the others' direct sound), one per sample; 0 dry.

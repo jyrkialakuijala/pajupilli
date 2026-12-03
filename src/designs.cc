@@ -399,7 +399,7 @@ const NoteInfo kBagpipeNotes[] = {
     {"xxxxoooo", 1},  // 74 D5 (-0 c passive)
     {"xxxhoxoo", 1},  // 75 D#5 (-4 c passive)
     {"xxxooooo", 1},  // 76 E5 (-0 c passive)
-    {"hxxxxhxo", 1},  // 77 F5 (+2 c passive)
+    {"hxxooooo", 1},  // 77 F5 (2026-12-03: F#5 with the thumb half-holed, -4 c played; the passive hxxxxhxo spoke A5)
     {"xxoooooo", 1},  // 78 F#5 (-0 c passive)
     {"xooooooo", 1},  // 79 G5 (-0 c passive)
     {"hooooooo", 1},  // 80 G#5 (+4 c passive)
@@ -1119,12 +1119,12 @@ const NoteInfo kSopranoSaxNotes[] = {
     {"xxxxxxoxxxxxxxxooxoxoo", 2},  // 77 F5 (-17 c passive)
     {"xxxxxxoxxxxxxxoooxoxoo", 2},  // 78 F#5 (-13 c passive)
     {"xxxxxxoxxxxxxoxooxoxoo", 2},  // 79 G5 (-5 c passive)
-    {"xxxxxxoxxxxxooxooxoxoo", 2},  // 80 G#5 (+3 c passive)
+    {"oxxxxxxxxxxxooxooxoxoo", 2},  // 80 G#5 (2026-12-03: the neck's vent, not the body's: 0 c played, steady; the passive xxxxxxoxxxxxooxooxoxoo, +3 c, spoke an octave low)
     {"oxxxxxxxxxxoxoxooxoxoo", 2},  // 81 A5 (-12 c passive)
     {"oxxxxxxxxxooxoxooxoxoo", 2},  // 82 A#5 (-10 c passive)
     {"oxxxxxxxxoxoxoxooxoxoo", 2},  // 83 B5 (-3 c passive)
     {"oxxxxxxxooxoxoxooxoxoo", 2},  // 84 C6 (+9 c passive)
-    {"oxxxxxxoxoxoxoxooxoxoo", 2},  // 85 C#6 (+48 c passive)
+    {"oxxxxxxoxxxoxoxooxoxoo", 2},  // 85 C#6 (2026-12-03: C5 and B4 closed under it, -9 c played, 13 dB under its neighbours; the passive oxxxxxxoxoxoxoxooxoxoo, +48 c, spoke an octave low)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+13 c passive)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn:
@@ -1192,7 +1192,7 @@ const NoteInfo kAltoSaxNotes[] = {
     {"oxxxxxxxooxoxoxooxoxoo", 2},  // 84 C6 (+29 c passive)
     {"oxxxxxxoxoxoxoxooxoxoo", 2},  // 85 C#6 (+64 c passive)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+30 c passive)
-    {"oxxxoxxoxoxoxoxooxoxoo", 2},  // 87 D#6 (+2 c passive)
+    {"oxxxoxxoxxoxxoxooxoxoo", 2},  // 87 D#6 (2026-12-03: B4 and G#4 closed under it, 0 c played, 9 dB under its neighbours; the passive oxxxoxxoxoxoxoxooxoxoo, +2 c, spoke an octave low)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn:
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods

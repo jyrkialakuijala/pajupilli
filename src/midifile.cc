@@ -139,7 +139,14 @@ LineMeans lineMeans(const Instrument& w, double lv, int key) {
   if (brassSectionInstrument(w)) return {0.2 * x, (kDb - 4.5) * x};
   // The winds: more breath than a fader's player, for the colour; the rest as their loudness.
   static const struct { const char* n; double share, even; } kW[] = {
-      {"trumpet", 0.45, 1}, {"trombone", 0.45, 1}, {"muted-trumpet", 0.8, 1}, {"clarinet", 0.45, 1}, {"shakuhachi", 1, 0.5}};
+      {"trumpet", 0.45, 1}, {"trombone", 0.45, 1}, {"muted-trumpet", 0.8, 1}, {"clarinet", 0.45, 1}, {"shakuhachi", 1, 0.5},
+      // (the recorders: their breath does not move their level (their maps flat, 2026-12-03), so the line is
+      // their gain; their keys kept as they are, every note equally loud as heard (approved 2026-12-02), not
+      // evened by the K-weighted map)
+      {"soprano-recorder", 1, 0}, {"alto-recorder", 1, 0}, {"recorder", 1, 0}, {"tenor-recorder", 1, 0}, {"bass-recorder", 1, 0},
+      // (the bag's and the pirouette's: their breath moves them by a dB or none; the shehnai's and the duduk's
+      // maps scatter 5 dB from key to key: their keys not evened by them either)
+      {"bagpipe", 1, 0}, {"shawm", 1, 0}, {"shehnai", 1, 0}, {"duduk", 1, 0}};
   double share = 1, even = kEven;
   for (const auto& k : kW) if (std::strcmp(k.n, w.name) == 0) { share = k.share; even *= k.even; }
   static const double kShare = knob("PJ_LINE_COLOUR", 1);
@@ -1639,6 +1646,51 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (!said.empty()) std::fprintf(stderr, "%s\n", said.c_str());
     }
   }
+  // A bagpipe tune with no drones written (no key under the chanter's compass): the piper's drones
+  // under it all the same, struck in half a beat before the tune and held to its end, as pipes are
+  // played: the tenor an octave and the bass two under the chanter's low A (A3, A2). The file's own
+  // low keys are its drones as before (PJ_BAGPIPE_DRONES 0: none added).
+  if (knob("PJ_BAGPIPE_DRONES", 1) > 0) {
+    int pr[16] = {};
+    struct Part { long first = -1, last = -1; bool low = false; };
+    Part part[16];
+    for (const Event& e : song.ev) {
+      const int ch = e.status & 15, kind = e.status & 0xf0;
+      if (kind == 0xc0) pr[ch] = e.a;
+      if (ch == 9 || (kind != 0x90 && kind != 0x80)) continue;
+      const Instrument* in = forProgram(pr[ch]);
+      if (!in || std::strcmp(in->family, "bagpipe") != 0) continue;
+      Part& q = part[ch];
+      if (kind == 0x90 && e.b > 0) {
+        if (q.first < 0) q.first = long(e.tick);
+        if (e.a < in->lo + in->transpose) q.low = true;
+      }
+      q.last = std::max(q.last, long(e.tick));
+    }
+    auto secondsAt = [&song](long tick) {
+      const double b = double(tick) / song.div;
+      size_t k = 0;
+      while (k + 1 < song.tempo.size() && song.tempo[k + 1].beat <= b) ++k;
+      return song.tempo.empty() ? b * 0.5 : song.tempo[k].t + (b - song.tempo[k].beat) * song.tempo[k].len;
+    };
+    bool added = false;
+    for (int ch = 0; ch < 16; ++ch) {
+      const Part& q = part[ch];
+      if (q.first < 0 || q.low) continue;
+      const long on = std::max(0L, q.first - song.div / 2), off = q.last + song.div / 4;
+      for (int key : {57, 45}) {
+        Event e{secondsAt(on), -1, uint8_t(0x90 | ch), uint8_t(key), uint8_t(80)};
+        e.tick = uint64_t(on);
+        song.ev.push_back(e);
+        e = Event{secondsAt(off), 1 << 30, uint8_t(0x80 | ch), uint8_t(key), uint8_t(0)};
+        e.tick = uint64_t(off);
+        song.ev.push_back(e);
+      }
+      std::fprintf(stderr, "  (the bagpipe %d: no drones written; its drones on A3 and A2, %.1f-%.1f s)\n", ch + 1, secondsAt(on), secondsAt(off));
+      added = true;
+    }
+    if (added) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+  }
   // The director (director.h, Director.md): one reading of the piece for every part. It works
   // on the raw song, before the leads and the plans: the tempo map is replaced by its own (the
   // ritardando, the fermatas) and every event's time found again from its tick; the notes'
@@ -1697,6 +1749,15 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         if (const Instrument* w = spans.back().inst) di.pluck[ch] |= harpsichord(*w);
         if (const Instrument* w = spans.back().inst) di.joins[ch] |= planJoinsFor(*w);
         if (const Instrument* w = spans.back().inst) di.trumpet[ch] |= std::strcmp(w->name, "trumpet") == 0 || std::strcmp(w->name, "muted-trumpet") == 0;
+        // (the low brass and the horn breathe by the same plan (Breathing.md 10), on the air their tones take at a
+        // key against the trumpet's: Bouhuys 1964's flows, mezzo-forte in the middle of each, about 0.15-0.2 l/s
+        // the horn's, 0.3 the trombone's, 0.5 the tuba's, the planner's own fall with the key taken out; PJ_BRASS_BREATHS 0: the trumpets only)
+        if (static const bool kBrassBreaths = knob("PJ_BRASS_BREATHS", 1) > 0; kBrassBreaths)
+          if (const Instrument* w = spans.back().inst) {
+            static const struct { const char* n; float s; } kAir[] = {{"horn", 1.0f}, {"trombone", 1.5f}, {"tuba", 2.1f}};
+            for (const auto& a : kAir)
+              if (std::strcmp(w->name, a.n) == 0) { di.trumpet[ch] = true; di.airScale[ch] = a.s; }
+          }
         if (const Instrument* w = spans.back().inst) if (linesOn() && holdsTone(*w)) { di.cont[ch] = true; di.contSlope[ch] = float(lineSlope(*w)); }
         if (const Instrument* w = spans.back().inst)
           di.flute[ch] |= w->kind == Kind::kFlute || w->kind == Kind::kDuct || w->kind == Kind::kEndBlown;
@@ -3355,7 +3416,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (on && e.skip) continue;
       if (on && ch != 9 && e.cue < 0) {
         const Instrument* in = forProgram(pr[ch]);
-        if (in && in->design && in->design->pipes) {
+        // (and the marimba's and the xylophone's: the note's length, for its roll, src/barsinst.cc)
+        if (in && ((in->design && in->design->pipes) || std::strcmp(in->name, "marimba") == 0 || std::strcmp(in->name, "xylophone") == 0)) {
           Cue v{};
           v.v[kCueLevel] = v.v[kCueLevelEnd] = v.v[kCueSwellPeak] = 0.5f;
           v.v[kCueLength] = v.v[kCueVibRate] = 1;
@@ -3485,7 +3547,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       run[x.ch] = len >= 1.2 && x.on - runEnd[x.ch] < 1.0 ? run[x.ch] + 1 : 0;
       if (len >= 1.2) runEnd[x.ch] = x.off;
       const double grow = pad >= 2 ? 0.0 : run[x.ch] == 0 ? 1.0 : run[x.ch] == 1 ? 0.7 : 0.5;
-      c.v[kCueOwnLen] = float(line ? len : 0.0);
+      const bool rolls = xi && (std::strcmp(xi->name, "marimba") == 0 || std::strcmp(xi->name, "xylophone") == 0);  // (a chord's notes roll too)
+      c.v[kCueOwnLen] = float(line || rolls ? len : 0.0);
       c.v[kCueOwnBusy] = float(above >= 1.5 ? 0.0 : b);
       c.v[kCueOwnRamp] = float(ramp);
       c.v[kCueOwnSize] = float(grow * (run[x.ch] >= 2 ? 0.7 : 1.0));
@@ -5183,6 +5246,14 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                    song.keySigned ? "the file's key signature" : "the key its notes fit best");
       break;
     }
+  for (auto& [id, p] : parts)
+    if (std::strcmp(p.inst->name, "sitar") == 0 && song.tonic >= 0 && knob("PJ_SITAR_SA", 1) > 0) {
+      static const char* const kNames[12] = {"C", "C#", "D", "E-flat", "E", "F", "F#", "G", "A-flat", "A", "B-flat", "B"};
+      const int up = (song.tonic + 11) % 12, sa = up <= 3 || up >= 9 ? song.tonic : (song.tonic + 5) % 12;
+      std::fprintf(stderr, "  (the sitar's Sa on %s, the piece's %s%s %s; its tarafs on the scale)\n", kNames[sa], kNames[song.tonic],
+                   song.minor ? " minor" : "", sa == song.tonic ? "the Sa" : "its Pa");
+      break;
+    }
   // A string band (country, bluegrass): the banjo and the fiddle at least a tenth of the notes, with the acoustic
   // guitars a quarter, and hardly any of an orchestra, brass or distortion guitars. Without drums: bluegrass.
   bool stringBand = false, bluegrass = false;
@@ -6065,8 +6136,41 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       seats.prefer = prefer;
       Ensemble::bowedNext(seats);
     }
+    // The reed organ's registration by the piece (Vibrato.md: "the céleste drawn by plan in slow pieces"): a
+    // slow part of held notes (at most 1.5 begun a second, half its notes 0.9 s or longer) draws the Voix
+    // céleste over the Cor anglais, its rows beating slowly; the rest the default 8' + 8' (PJ_HARM_PLAN 0: always).
+    if (harmoniumInstrument(*p.inst) && knob("PJ_HARM_PLAN", 1) > 0 && !std::getenv("PJ_HARM_REG")) {
+      int prog[16] = {};
+      std::vector<double> on, len;
+      double start[128];
+      std::fill(start, start + 128, -1.0);
+      for (const Event& e : song.ev) {
+        const int k = e.status & 0xf0, c = e.status & 15;
+        if (k == 0xc0) prog[c] = e.a;
+        if (c != id / 128 || prog[c] != id % 128 || (k != 0x90 && k != 0x80)) continue;
+        if (k == 0x90 && e.b > 0) {
+          if (on.empty() || e.t - on.back() > 0.04) on.push_back(e.t);
+          start[e.a] = e.t;
+        } else if (start[e.a] >= 0) {
+          len.push_back(e.t - start[e.a]);
+          start[e.a] = -1;
+        }
+      }
+      const double span = on.size() > 1 ? on.back() - on.front() : 0;
+      const double rate = span > 0 ? (on.size() - 1) / span : 0;
+      double median = 0;
+      if (!len.empty()) {
+        std::nth_element(len.begin(), len.begin() + len.size() / 2, len.end());
+        median = len[len.size() / 2];
+      }
+      const bool celeste = !len.empty() && rate <= 1.5 && median >= 0.9;
+      harmoniumNextRegistration(celeste ? "celeste" : "default");
+      std::fprintf(stderr, "  (the reed organ %d: %.1f chords a second, half its notes %.1f s or longer: %s)\n", id / 128 + 1, rate, median,
+                   celeste ? "the Voix celeste drawn" : "Cor anglais and Basson, 8' + 8'");
+    }
     p.ens.reset(new Ensemble(*p.inst, *cals[p.inst], poly, verbose, closeUp ? findRoom("dry") : drumsBack && id / 128 == 9 ? &drumRoom : sung ? &sungRoom : room, windLine ? 1 : 0));
     Ensemble::bowedNext(Ensemble::BowedSeats());
+    harmoniumNextRegistration("");
     if (p.bowedRead && p.bowed.kind == BowedChoice::kOne && p.ens->size() > 0)
       if (auto* bp = dynamic_cast<BowPlayer*>(&p.ens->player(0))) {
         // (no notes together: every key as before; chords: the director's plan alone)
@@ -6496,7 +6600,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // the oboe, the cor anglais and the recorder circling a little, the flutes swayed; heldaim.h;
       // PJ_HELD_AIM=0: the shakuhachi alone)
       static const bool kHeldAim = knob("PJ_HELD_AIM", 1) > 0;
-      static const char* const kHeld[] = {"clarinet", "oboe", "english-horn", "flute", "flute-c", "piccolo", "baroque-flute"};
+      static const char* const kHeld[] = {"clarinet", "oboe", "english-horn", "flute", "flute-c", "piccolo", "baroque-flute",
+                                                  "alto", "bass"};  // (the alto and bass flutes, 2026-12-03)
       const bool recorder = std::strcmp(p.inst->family, "recorder") == 0;
       bool held = std::strcmp(p.inst->name, "shakuhachi") == 0 || (kHeldAim && recorder);
       for (const char* nm : kHeld) held = held || (kHeldAim && std::strcmp(p.inst->name, nm) == 0);

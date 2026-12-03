@@ -153,6 +153,9 @@ class SingerPlayer : public Performer {
   void seed(unsigned s) override { rng_.reseed((uint64_t(9157) << 32) | s); }
   void vary(unsigned seat) override;
   void setVariant(const ChoirVariant& v) { var_ = &v; }
+  // (-play) The variant's key row (src/gmkeys_data.h) at the note sung, as every other voice takes
+  // its key's level in a file; live keeps the physics alone. The ensemble that drives it says which.
+  void setKeyRows(bool on) { keyRows_ = on; }
   // The knobs (live's K1..K8 as k 0..7, -seq's "knob K X"): K2 the vowel's colour, dark to bright
   // (u ʊ ɔ ɑ e i over the knob: ɑ at 0.6); K3 the voice's openness (0 closed and breathy, 0.5 as
   // the variant sings, 1 the jaw open and the tone clear). Untouched, the variant's own vowel.
@@ -169,11 +172,15 @@ class SingerPlayer : public Performer {
   double vibRate_ = 5.3, vibExt_ = 35, vibDelay_ = 0.3, levelDb_ = 0, breath_ = 0.2, vowelSeat_ = 0;
   // The knobs: the vowel (-1: the variant's), the openness; both glided (~40 ms).
   double knobVowel_ = -1, knobOpen_ = 0.5, vowelNow_ = -1, openNow_ = 0.5;
-  bool strong_ = false;
+  bool strong_ = false, keyRows_ = false;
+  const ChoirVariant* rowVar_ = nullptr;  // (the variant whose instrument rowInst_ is)
+  const Instrument* rowInst_ = nullptr;
   // The note.
   int cur_ = -1, vel_ = 64;
   bool releasing_ = false, breathing_ = false;
   double t_ = 0, noteNow_ = 60, noteCents_ = 0, startOff_ = 0, jawJit_ = 0, lung_ = 0, onsetAir_ = 0, tuneNow_ = 0;
+  // A run's notes: each slurred note pulsed by the breath (the clock, the last onset, the pulse's start, length, depth).
+  double clock_ = 0, lastOnAt_ = -1, pulseAt_ = -1, pulseLen_ = 0, pulseDepth_ = 0, glideTau_ = 0.035;
   double nextBreath_ = 10, breathEnd_ = 0, dClock_ = 1e9;
 };
 

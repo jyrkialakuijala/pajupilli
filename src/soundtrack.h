@@ -83,6 +83,7 @@ class AeolianModel : public Tube {
     Cell cell[kCells];
   };
   struct Note {
+    double steal = -1;  // given way to a new note: what is left of its 10 ms fade (-1: not)
     int midi = 0;
     bool down = true;
     double voice = 1;       // the key's level (a voicing)

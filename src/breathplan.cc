@@ -24,7 +24,7 @@ double chestPressure(double fill) {
   return fill >= 0.38 ? 3.0 * (fill - 0.38) / 0.62 : -2.0 * (0.38 - fill) / 0.38;
 }
 
-AirPlan planTrumpetAir(const std::vector<AirNote>& line, bool played) {
+AirPlan planTrumpetAir(const std::vector<AirNote>& line, bool played, double flowScale) {
   AirPlan p;
   const int m = int(line.size());
   p.before.resize(m);
@@ -42,7 +42,7 @@ AirPlan planTrumpetAir(const std::vector<AirNote>& line, bool played) {
     long done = 0;
     for (int k = 0; k < m; ++k) {  // (rounded together: short notes would lose their air)
       const double until = k + 1 < m ? std::min(line[k].off, line[k + 1].on) : line[k].off;
-      cum += flow(line[k].key, line[k].vel) * std::max(0.0, until - line[k].on) / kLitres * kBins;
+      cum += flowScale * flow(line[k].key, line[k].vel) * std::max(0.0, until - line[k].on) / kLitres * kBins;
       const long now = std::lround(cum);
       use[k] = int(std::min<long>(kBins, now - done));
       done = now;

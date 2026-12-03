@@ -125,6 +125,21 @@ term does not yet prefer the commonest fret [E].
 The strings: in tune with a capo within 3 c (steel at 3, nylon at 5, clean at 2: open at the capo, fretted, and high); drop D's
 D2 has its 73 Hz fundamental 0-14 dB under its octave where standard folds it to D3 (50-110 dB under).
 
+### 3.1 The keys of half down and drop D (2026-12-03)
+
+A key table the owner pasted (players' guidance, not a source checked here) is now part of `prior()`, as small bonuses:
+
+| tuning | major keys | minor keys | in `prior()` |
+|---|---|---|---|
+| half a step down, no capo | Eb Ab Db Gb (Bb a little) | Eb C F Bb (G a little) | -0.3 (-0.1): E A D G shapes; Em C#m F#m Bm shapes |
+| drop D | D A G | D B A G | tonic -0.4, A -0.1 (minor -0.15), G -0.1, Bm -0.15; F and C power chords -0.05 in riffs |
+| drop C# | Db Ab Gb | Bb F Eb | drop D's table a semitone lower |
+
+Before, half down got the key's bonus only under a capo, and drop D only on D and A. The survey's 133 parts choose the same as
+before: the folded low notes and the spectral fit had already decided where these keys matter (an Eb riff on Eb2 goes half
+down by its fold alone). The table breaks near ties: a rock riff in G now tips to drop D (-0.04), one in Ab goes half down by
+a clearer margin (-4.3 against drop C#'s -3.6; test `guitar_tunings`), B and A minor riffs stay standard by the margin 0.4.
+
 ## 4. Open, and for the ear
 
 Heard 2026-12-03: the owner, of the listening pairs (each piece forced to standard against the

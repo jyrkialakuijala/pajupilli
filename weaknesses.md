@@ -15,7 +15,8 @@ its cause is still open. Nothing of this has been heard yet; listening pairs wer
 
 | Finding | What was done | Where |
 |---|---|---|
-| 2.3: guitars under E2 folded (a dropped low string an octave high); the owner's "Director could help to tune a guitar -- or if to use a 'capo'" | each guitar part's tuning and capo chosen once a piece with -play: standard, half down, drop D, drop C#, DADGAD, open G/D/E, a capo 0-7; the priors (style, key and mode, mood, complexity, the instrument) and the evidence (the piece's pitch classes against the open strings and their partials; the part's folded notes, open strings, slurs, reach). The strings built at their tension (B ~ 1/T, a slacker string swinging wider), a capo shortening them, its bar a little lossier than the nut. Test pieces: a rock riff on D2 drop D (folded 25 % -> 0, on open strings 38 -> 69 %), a folk piece in E-flat capo 1 (3 -> 22 %), a jazz piece standard and the same bytes. `PJ_GTR_TUNING`, `PJ_GTR_CAPO`, `PJ_GTR_RULE`; `tools/test.py guitar_tunings`. Heard 2026-12-03, the owner: "auto.wav sounds better than standard.wav" | `src/gtrtune.cc/.h` (new), `src/guitar.cc/.h`, `src/guitarinst.cc/.h`, `src/jazzguitar.cc/.h`, `src/jazzplan.cc`, `src/riffplan.cc`, `src/guitarfit.cc`, `src/midifile.cc`, `research/guitar_tuning_capo.md`, `tools/gtrtune_survey.py` |
+| 2.5: solo bowed instruments have one voice (the owner: "the director could decide in the very beginning if a 'solo' instrument such as a violin is a single violin or multiple violins") | **[fixed 2026-12-03]** each violin, viola, cello, contrabass or fiddle part read once by the director: one instrument (double stops under one bow, Pitteroff-Woodhouse hair compliance, chords broken 2+2 / crushed / rolled, unstoppable notes moved or dropped and said), a few players (divisi) or its own section (12/6/4/3), by chords, stoppability, lines, unisons, name and setting; printed per part, `PJ_SOLO_STRINGS`. Double stops in tune (within 7 c of alone), each note within 5 dB of alone, 1.06x one note's cost; a no-chord part bit for bit as before. Not heard yet | `src/director.cc/.h`, `src/stops.cc/.h`, `src/bassinst.cc`, `src/bass.cc`, `src/stringsect.cc`, `src/midifile.cc`, research/solo_or_section.md, tools/test.py solo_strings |
+| 2.3: guitars under E2 folded (a dropped low string an octave high); the owner's "Director could help to tune a guitar -- or if to use a 'capo'" | each guitar part's tuning and capo chosen once a piece with -play: standard, half down, drop D, drop C#, DADGAD, open G/D/E, a capo 0-7; the priors (style, key and mode, mood, complexity, the instrument) and the evidence (the piece's pitch classes against the open strings and their partials; the part's folded notes, open strings, slurs, reach). The strings built at their tension (B ~ 1/T, a slacker string swinging wider), a capo shortening them, its bar a little lossier than the nut. Test pieces: a rock riff on D2 drop D (folded 25 % -> 0, on open strings 38 -> 69 %), a folk piece in E-flat capo 1 (3 -> 22 %), a jazz piece standard and the same bytes. `PJ_GTR_TUNING`, `PJ_GTR_CAPO`, `PJ_GTR_RULE`; `tools/test.py guitar_tunings`. Heard 2026-12-03, the owner: "auto.wav sounds better than standard.wav". The keys of half down (Eb Ab Db Gb; Eb C F Bb minor) and drop D (D A G; D B A G minor), from the owner's pasted table, are small bonuses in the priors (research/guitar_tuning_capo.md 3.1); an A-flat riff half down tested | `src/gtrtune.cc/.h` (new), `src/guitar.cc/.h`, `src/guitarinst.cc/.h`, `src/jazzguitar.cc/.h`, `src/jazzplan.cc`, `src/riffplan.cc`, `src/guitarfit.cc`, `src/midifile.cc`, `research/guitar_tuning_capo.md`, `tools/gtrtune_survey.py` |
 | 2.6, summary 6: one peak sets the whole song's level; the fuzz check passes any finite peak | `-play -o`: the song's level by its loud passages (the loudest non-outlier 10 ms block bent by at most 2 dB, `PJ_LIMIT_DB`; past the loudest 0.1 % of blocks none, `PJ_LIMIT_BUSY`) and a look-ahead limiter (2 ms, release 60 ms) for the rest; `PJ_LIMIT=0` as before. A part over +40 dB (`PJ_PART_CEIL`, 100) or not finite is silenced and its air reset until its room is quiet, logged; its 250 ms of growth does not count for the song's level. `-fuzz` fails over 32 (`PJ_FUZZ_CEIL`; the largest of 128 programs: 21) | `src/masterlimit.cc/.h`, `src/midifile.cc`, `src/ensemble.cc/.h` (`resetAir`), `src/main.cc` |
 | Summary 1: the horn blows up and the file is turned down 597 dB | **[contained]** by the guard above: the song plays at its level (ten horn notes in the hall: -1.1 dB), the horn silenced from 1.5 s. Its growth (~400 dB/s from 1.35 s, held by the hall) is still to be found | as above |
 | Summary 1, its cause | **[fixed 2026-12-03]** the horns rang one another up through the room at 11.1 kHz (0.35 of the horn's 32 kHz): ten horns 0.8 m apart in the hall, each bell taking the others' highs whole and sending them back out (the room's pressure on the bores x0.3: none; x0.6: blew up at 1.5 s; the trumpet, trombone and tuba chords never did; the brassiness off did not help). The room's pressure on a brass bell now under 4 kHz (two sections of two poles, `PJ_BRASS_ROOMHZ`, 0: as before): ten horns in the hall peak 1.34 (was 88 and the horn silenced), the survey's chord 1.04-1.17 in the hall, concert hall, church and studio, sixteen at velocity 127 likewise; one horn in the hall within 0.03 dB in every band, four 0.7 dB less at 8-16 kHz (what the room's return added). Not heard | `src/horn.cc` |
@@ -142,6 +143,31 @@ over most of their compass, and where it is not, a reason is usually on record.
 
 - **[2026-12-03]** `velocityRemap` asked a key's +dB of the stroke straight: past what 127 gives it clipped, so nylon guitar's C4 (+4.2 dB) played every velocity from 88 up at 127, and a repeated note's colour turn (the pluck 0.78-1.3 x 12 cm) was all that set them apart ("127 10 dB under 112"). Now the excess is shed in proportion over the dynamics (in dB), every velocity its own stroke, 127 still 127. Through a file at C4, dry, `PJ_LINES=0`: v16..127 -50.6 -44.5 -34.2 -26.1 -23.2 -20.9 -25.1 -21.8 dBA (the 120 a colour turn: a step of 8 or less is "even" to the guitarist). The volume lines move a repeated note's velocity by more than 8 at times, which the guitarist plays as accents (the pluck nearer the bridge): with the lines on a run of nine equal keys at E5 spans 24 dB A-weighted, 8 with them off. Not heard.
 
+- **[found 2026-12-03]** *run* Test failures seen in the evening run, each the same on a binary from 15:15 (before the
+  afternoon's reed, choir and brass work): `family` piccolo 88 and alto flute 74 silent or in the wrong register;
+  `brass_stability` the horn's 41-42 under 4 dB soft to loud, the tuba's B0 (31) from a key of 30 in the wrong partial;
+  `fx_atmosphere`'s chorus 3.2-3.6 dB (limit 3); `organ_stops` the Posaune's top key 212 ms; `slur_stability` the
+  flute's G5 to D6 at 0.2. Not looked into yet.
+- **[found 2026-12-03, partly fixed]** *measured* **Some key rows are never heard.** Each program's row played at its
+  largest key in `-play`, dry, with and without `PJ_NOGMKEYS` (scratchpad sweep): the choir's and the brass section's
+  went past their keys entirely (fixed: see voice-oohs and the brass family's "per-key table" entries; their rows had
+  run to the limits for nothing). Still unheard: the drawbar, percussive and rock organs (known, §6, their notes go to
+  the organ past `Ensemble::noteOn`) and the church organ (velocity ignored by design, so the remap moves nothing): an
+  organ's level by key is its voicing, and these four rows could go to `KY_SKIP`. Explained: the vibraphone's and the
+  bagpipe's largest rows lie outside what they sound, the telephone does not answer velocity, the tubular bells and
+  the breath noise move 0.2 dB and less on rows of 3.7 and 4.6. Not looked at here: the distortion guitar and the
+  electric bass (another session's).
+- **[found and fixed 2026-12-03]** *measured* **The key tables were fitted to the hall.** `tools/gmcompare.py keys` rendered
+  pajupilli through `-play`'s default room while the fonts render dry (reverb and chorus off). A held tone's level in a
+  room follows the room's response at its pitch: the ocarina's A4..F6, dry a smooth rise, swings +-5 dB from key to key in
+  the hall and +-8 in the studio, and its table had learned the hall's swings (D#5 given -6.4 dB against D5's -0.1).
+  Measured dry for all 128 programs, the key-to-key scatter fell for many rows (shehnai 7.6 -> 4.8 dB, recorder 3.4 -> 1.4,
+  celesta 2.6 -> 1.0) but some rows' own sound changes dry (the pianos', up to 22 dB on a key), so the tool measures a
+  named set dry (`KY_DRY`, 38 rows: where the scatter fell by 0.3 dB or more, the pianos and other sessions' instruments
+  left out) and the rest in the hall as before. Those 38 refitted over two rounds: median shape rms 1.56 dB, scatter
+  1.13. In a file in the hall a scale's key-to-key spread fell a little (ocarina 2.7 -> 2.4 dB sd, flute 3.4 -> 2.7,
+  clarinet 1.9 -> 1.7, vibraphone 4.8 -> 4.5). The ocarina's row also left the +-10 limit that its 34 dB breath
+  slope overran, and sits under the +6 dB cap of key plus velocity gain (`KY_WIDE`; the seashore's low end too).
 - *code* For an instrument with one voice the per-key and per-velocity level tables, fitted to
   SoundFonts, are applied as a **remapped stroke velocity** (`velocityRemap`, `src/ensemble.cc` 400
   to 411), not as gain. The physical model then answers the new velocity with its own level and
@@ -178,7 +204,9 @@ over most of their compass, and where it is not, a reason is usually on record.
 - **[partly fixed 2026-12-03: the brass's own range by the soft lips (trombone C3 2.5 -> 7.7 dB, tuba G2 1.4 -> 6.9, trumpet C4 10.7 -> 12.0, dry, no gain), the concert flute's colour (D4 0.93 -> 0.77; the piccolo, alto and bass flutes as before); the tenor sax, the duct and end-blown flutes and the shawm unchanged]** *measured* Velocity 16 to 127 moves the level by 8 to 16 dB on the brass and 9 to 10 dB on the
   recorders, the whistle and the ocarina. The spectrum's centre does not move with velocity
   (within 5 %) on the tenor sax, the recorders, the transverse flutes' low variants, the
-  shakuhachi, the whistle, the ocarina and the shawm. The recorders are level by the owner's
+  shakuhachi, the whistle, the ocarina and the shawm. **[2026-12-03, `-seq`, no level table, held 0.4-1.4 s, v40 -> v110: the tenor sax x1.11, alto x1.06, oboe
+  x1.05, shawm x1.12, clarinet x1.64 brighter; the ocarina x0.77, but its F5 and A5 went -16 -> +38 c and -16 -> +35
+  with the breath (a vessel flute's), which in `-seq` no ear corrects; through `-play` both 0 c, v40 -> v110 +14 dB]** The recorders are level by the owner's
   decision; that their colour does not move is the open part.
 - **[fixed 2026-12-02: reported and retried; still played]** *code* A note that fails its calibration is played anyway (`src/calibrate.cc` 743): shehnai 5 of
   20 notes, the shawm's E4, the bagpipe's F5 and others. *test* The same notes are the suite's
@@ -186,6 +214,11 @@ over most of their compass, and where it is not, a reason is usually on record.
 - *measured* The bowed strings are darker when louder by the centroid measure (violin 0.86 of the
   soft note's centre, cello 0.66 to 0.74, contrabass 0.64); `Violin.md` records the same of the
   violin.
+  **[looked at 2026-12-03, by partials (held 0.4-1.4 s, dry, v40 -> v110): the violin's A4 is right, its 9th-12th
+  partials 4-11 dB up when loud; the centre falls only because the soft note's 7th (3.1 kHz, the bridge hill) stands
+  3 dB over the fundamental. The cello's D3 is not: soft, its 3rd, 7th and 8th partials stand 9-13 dB over the
+  fundamental, loud 6-19 dB lower, a soft stroke under its least force slipping twice a period (the bow's force for
+  soft, `Bass::bowForce`, src/bass.cc, being changed in another session at the time). Open]**
 
 ### 2.3 Compass: five behaviours, mostly silent
 
@@ -220,6 +253,12 @@ would turn the silent cases into known ones.
   short key is a short stroke (GM 46 is the pizzicato), on the violin, the viola, the cello and the string sections, whose
   keys then need no 100 ms wait (`fileBowsShortKeys`, `PJ_PIZZ_FILE=1` as before). A 70 ms G4 on the violin: a stroke
   ~6 dB over the pluck it was; a run of sixteenths at 160 bowed. Heard 2026-12-03: "these sound good". The one voice open]**
+  **[fixed 2026-12-03: the solo bowed instruments (GM 41-44, 111). The director reads each part once (src/director.cc
+  `bowedVoices`, printed by -play, `PJ_SOLO_STRINGS`): one instrument with real double stops (two strings under one
+  bow, a shared speed and place, the hair between them; three or four broken 2+2, crushed or rolled; unstoppable notes
+  moved an octave or left out, said in the compass line), 2-4 players dividing the part, or the part's own section.
+  A part with no notes together renders bit for bit as before. research/solo_or_section.md; not heard yet. The lead
+  singer's one voice open; winds and choir planned there]**
 - *measured* A 60 ms note against a one-second note: oboe -32 dB, soprano recorder -24, tenor
   recorder -23, horn -22, bottle -20, bass recorder -18, pad-bowed -18, choir pad -17, viola -16,
   reed organ -16. Short notes on these all but vanish. For a slow speaker (a pad, the soundtrack
@@ -341,17 +380,21 @@ Each line is the suite's own. Three things to know before reading it:
 - Everything else is a finding.
 
 - slur stability: worst wobble 1.6 cents, level 22 %; ['78->79 dyn 0.2: 0.1 c, 22 %, 5 frames off'] **[2026-12-03: passes (both lines), run again]**
-- slurs: the oboe slurs: 13 of 324 fail (limit 14); nine in ten settle within 204 ms (limit 90)
-- slurs: the horn slurs: 13 of 518 fail (limit 8); nine in ten settle within 207 ms (limit 260)
-- slur stability (flute-c): 57 slurs; ['78->79 dyn 0.2: 0.5 c, 26 %, 15 frames off']
+- slurs: the oboe slurs: 13 of 324 fail (limit 14); nine in ten settle within 204 ms (limit 90) **[partly fixed 2026-12-03: practised again on the
+  model as it is now (tools/slurs.py practice oboe, 226 464 renders, 35 min at 6 workers; its own gestures 553 -> 316,
+  attacks, tongued and trills kept): 8 of 358 fail, nine in ten within 184 ms. The slow ones (50 of 350, 28 of them
+  loud) are spread over the range; C#4 -> B3 loud arrives 12-38 c flat for 150 ms, overshoots to +9 and drifts in
+  over 300 ms: the new note's lips found late, since the held trial set them (b440894), not the gesture. Open]**
+- slurs: the horn slurs: 13 of 518 fail (limit 8); nine in ten settle within 207 ms (limit 260) **[2026-12-03: 3 of 522, 193 ms: passes]**
+- **[passes 2026-12-03: 78->79 at 0.2: 0.2 c, 1 %, 0/42 frames off, six runs alike]** slur stability (flute-c): 57 slurs; ['78->79 dyn 0.2: 0.5 c, 26 %, 15 frames off']
 - shawm: notes sound and tune: 12/13 sound (need 75%), 4 over 10 c; silent ['64'] **[fixed 2026-12-03: 13/13, 0 over 10 c]**
 - shehnai: notes sound and tune: 15/20 sound (need 90%), 3 over 10 c; silent ['63', '65', '73', '78', '79'] **[fixed 2026-12-03: 20/20, 1 over 10 c (C4 +44)]**
 - whistle: notes sound and tune: 17/20 sound (need 90%), 1 over 10 c; silent ['88', '89', '92'] **[2026-12-03: found with the held trial's change; the same calibration in the binary before it (88 and 92 not in their register, 89 +96 c held): open]** **[2026-12-03, later: 20/20 sound, 1 over 10 c, twice; with the calibration's wandering retry and the other work in the tree since]**
 - oboe: notes played (-note) in their register and tune: 10/12 within 10 c; ['62: +1169 c', '85: -1018 c'] **[fixed 2026-12-03: passes; D4 by its lip damping x1.5 (2.5), the list now with C4 and C#4]**
-- fx-crystal: the first mode on the note: worst 38 c (C3, C4, C5) **[looked at 2026-12-03, open: the strike starts with the first mode on the note, but the bow sustains the 1.022 pair (+37 c) on some keys, by 2.9 s 41 dB over the first at C4 and 45 at G4, while C3 and G3 end on the first by 19-30 dB: the held note drifts 37 c sharp on some keys. The pair is degenerate (a cos/sin couple), so some combination of it couples to the bow at every point as strongly as the first mode: no bow place avoids it (12 or 48 tries, the pair weighted x4 or x10: no cure). To be settled in the glass's design (tools/glass.py), or the bow's own preference]**
+- fx-crystal: the first mode on the note: worst 38 c (C3, C4, C5) **[looked at 2026-12-03, open: the strike starts with the first mode on the note, but the bow sustains the 1.022 pair (+37 c) on some keys, by 2.9 s 41 dB over the first at C4 and 45 at G4, while C3 and G3 end on the first by 19-30 dB: the held note drifts 37 c sharp on some keys. The pair is degenerate (a cos/sin couple), so some combination of it couples to the bow at every point as strongly as the first mode: no bow place avoids it (12 or 48 tries, the pair weighted x4 or x10: no cure). To be settled in the glass's design (tools/glass.py), or the bow's own preference; fixed 2026-12-03: the pair rings 0.35 of its time (`PJ_GLASS_PAIRT60`: at 0.7 and 0.5 the bow still took it on some keys, at 0.35 none of 13 keys at 50 and 110, over 5 s), and the pickups are drawn where the pair cancels best of 64 (`PJ_GLASS_PICKPAIR`: the first loud-enough draw heard it 0-4 dB over the note in a strike's first half second): the check's worst 38 -> 2 c; and each hammer strikes its player's spot (`PJ_GLASS_HAMSPOT`: where the note's mode is strong and leads, chosen once, +-0.75 of a cell), not anywhere: 13 keys on the note from the strike on, the check 1 c. Not heard yet]**
 - real-time margin (grand-piano): 12569 ns/sample (60.3 % of a core)
 - real-time margin (grand-piano, pedal down): 10493 ns/sample (50.4 % of a core)
-- grand-piano: the pedal let go, the dampers land (25-40 dB under the chord, no click): -23.8 dB under the chord's peak, 0.01 % above 4 kHz, -52 dB 0.4 s on
+- grand-piano: the pedal let go, the dampers land (25-40 dB under the chord, no click): -23.8 dB under the chord's peak, 0.01 % above 4 kHz, -52 dB 0.4 s on **[fixed 2026-12-03: the test moved to the by-ear choice (20-40 dB; `pedalUp` 1.6 is 4 dB over the physics, which land at -27.7), the sound kept]**
 - grand-piano: MIDI 21 at 127 rings brighter for its stretch, 64 the same: 2-5 kHz +10.0 dB at 127; level at 64 +0.21 dB **[2026-12-03: passes in `piano`]**
 - real-time margin (bright-piano): 11822 ns/sample (56.7 % of a core)
 - ride-cymbal: ride time builds a wash (1 kHz, bar 4 over bar 1): +1.1 dB **[looked at 2026-12-03: one stroke's 1 kHz band beats +-4 dB over its first 0.3 s, then falls ~17 dB/s (T60 ~3.5 s, on the approved 3.9); strokes ~0.3 s apart should build ~2.7 dB, and the check's 50 ms windows before each stroke sample the beating. The ride is the owner's (2026-11-27): left; the check would want longer windows or several seeds]**
@@ -365,9 +408,9 @@ Each line is the suite's own. Three things to know before reading it:
 - pick-bass: up strokes a little weaker, each stroke its own: A1 every 0.2 s: down over up 3.2 dB (PJ_PICK_DOWN=1: -0.5); consecutive onsets (20 ms) correlate at most 0.17 **[fixed 2026-12-03: the up stroke 45 % deeper (was 30 %, which once gave 2.4 dB): 2.4 dB]**
 - harmonica: the slide cross-fades, a breath reversal leaves a gap, a hole change none: slide -8.1 dB; reversal -30 dB, 93 ms under -10 dB; hole change -11.2 dB, 0 ms
 - harmonica: a quick blow/draw line speaks on every note (G4 A4 at 60 ms): -30 -42 -36 -39 -36 -37 -36 -37 -36 -36 -36 -37
-- tonewheel: the key click, never the same twice: 5..8 dB over the tone; likeness at most 0.22
-- tonewheel: each wheel's subharmonics (its rotation rate and that rate's harmonics, far under the tone): C3 wheel at 16.35 x 1..7 Hz: -36 -71 -66 -57 -53 -72 -35 dB
-- tonewheel: the two wheels on a shaft share its wobble and drive errors (no other shaft does): level swell together 0.20 on a shaft, 0.85 across; pitch wobble C2-C6 0.81 / C2-C3 0.31
+- **[passes 2026-12-03, see 6]** tonewheel: the key click, never the same twice: 5..8 dB over the tone; likeness at most 0.22
+- **[passes 2026-12-03, see 6]** tonewheel: each wheel's subharmonics (its rotation rate and that rate's harmonics, far under the tone): C3 wheel at 16.35 x 1..7 Hz: -36 -71 -66 -57 -53 -72 -35 dB
+- **[passes 2026-12-03, see 6]** tonewheel: the two wheels on a shaft share its wobble and drive errors (no other shaft does): level swell together 0.20 on a shaft, 0.85 across; pitch wobble C2-C6 0.81 / C2-C3 0.31
 - tonewheel: the rock organ's ending: the run switch off, the chord sinking and fading: C4 261.5 Hz -> 169.9 Hz (746 c down) over 1.6 s, 0.9 dB softer
   **[looked at 2026-12-03, all four tonewheel lines: as old as 2026-12-02's df4618a, not the standing-offset fixes. The ending: the pickups' voltage falls with the speed (-3.7 dB at 0.65 of it), and the expression's bass shelf, which lifts the lower wheels as the pitch sinks, and the valve's knee take most of it back: the circuit's, the check's 1 dB a guess. The shafts: a wheel's own eccentricity (0.035) is as large as its shaft's bend (0.03), and C2 and C3, on two shafts of one gear ratio, turn at the same rate, so their swells, sinusoids of one frequency, correlate by their random phases (0.85 across shafts, 0.2 on one): a fragile statistic, not a wrong organ. The subharmonics' 2nd and 6th lines (-71, -72 dB) and the click's 5 dB likewise one organ's draws against fixed bounds. Open: whether the checks should average organs (serials)]**
 - choir: in tune, A1 .. C6 and folded beyond (within 10 c): 81 +11c **[fixed 2026-12-03: the measure's: A5's vibrato swings 28 c and 2.5 s held too few cycles; over 4 s +4 c, 6 s +6; the check now holds the notes 4 s]**
@@ -741,7 +784,15 @@ late model's the same from a lower source, the early one two soft-clipping stage
   (-18.5 dB at velocity 8, src/velgain_data.h:22) shows how far its own response is from the General MIDI curve.
 - [code] (medium) `clavi-late` and `clavi-early` have no rows in src/velgain_data.h, src/gmkeys_data.h or
   src/gmlevels_data.h and no stroke hold (src/instruments.cc:218 names `clavi` only): they answer velocity and the
-  shortest notes differently from `clavi`.
+  shortest notes differently from `clavi`. **[fixed 2026-12-03: the stroke hold (20 ms) and rows for both, by hand: the clavi's rows each corrected by the
+  variant's own measured difference (the three measured alike, 20 keys F1-D6 x 16 velocities, the gains off, `PJ_LINES=0`):
+  velocity (clavi-early's own curve 5.6 dB flatter at velocity 8: its row -24.1 where the clavi's -18.5), keys (clavi-early's
+  bass 3.8 dB louder and treble 4.3 softer against the clavi's shape: rms 2.3 -> 1.7 dB, its top strokes cannot reach
+  further; clavi-late 0.6 -> 0.4), and the part's gain putting each back at src/levels_data.h's place against the clavi
+  (-play, a clavi file reinstrumented: before 2.1 and 1.8 dB over it, now 1.0 and 0.3 under, as their own trims). A
+  regeneration by tools/velcurve.py or tools/gmcompare.py drops these rows (no General MIDI program of their own). And
+  found: tools/velcurve.py measures with the volume lines on, which read its sweep as a line (dips of 3-8 dB at
+  velocities 32, 72 and 120): it now turns them off (`PJ_LINES=0`); the rows it wrote stand until it is run again. Not heard]**
 - [note] (medium) Missing after the instrument: the amplifier it was played through (clavi.md 9 names a tube combo as
   the usual one; the plan's last line of 10.2), and the hum the notes describe (7.5). The output is mono.
 - [code] (low) Guesses: the frame's knock "a guess at its resonances" (src/clavi.cc:52-54); the late model's second
@@ -904,9 +955,36 @@ Read only. Nothing was rendered to a file and nothing was listened to. Runs of t
 
 #### electric-piano-1 (GM 5)
 A tine electric piano: per key a tine as one to three modes (the first also sideways), a one-mode tonebar, a hammer with a Hunt-Crossley tip thrown at the moving tine, a felt damper, a magnetic pickup evaluated analytically; then one harp circuit into one of five outputs (`preamp`, `suitcase`, `di`, `combo`, `leslie`).
-- [run] (high) E1 (key 28) does not speak at soft velocities when played directly. Ran `PJ_NOCAL=1 PJ_TINEPIANO_DEBUG=1 pajupilli -inst electric-piano-1 -seq "on 28 V wait 0.5 off 28 ..."`: for V = 1, 2, 4 and 6 the debug line was "tinepiano key 28: contact 0.00 ms, tip 0.00 mm (A/w 0.00)"; for V = 10 it was "contact 24.96 ms, tip 0.22 mm". Keys 21, 33, 36, 40, 45, 48, 60, 72 and 96 at velocity 1 all made contact. [inferred] cause: the hammer starts 1 mm under the tine's swing (`src/tinepiano.cc:338`), flies at the key's speed times a per-key factor `action` (`:339`), and is given up after 0.1 s (`:396`); the speed has a floor of 0.03 m/s (`:542`) and `action` may be as small as 0.05 (`:276`). In `-play` the key table raises this key's stroke (+10.0 dB), so there it would be expected to fail only at the very softest written velocities; live playing has no such help (`src/ensemble.h:122-124`).
-- [inferred] (medium) The same 1 mm flight is part of every note's start: a soft note is expected to sound late by 1 mm divided by the scaled hammer speed (33 ms at 0.03 m/s with `action` 1, longer on keys with a small `action`), so the delay depends on velocity and on the key. No note records this; I did not measure it (the measuring process has the starts).
-- [inferred] (medium) In `-play` the lowest octave loses its dynamics. gmkeys gives keys 21 to 25, 28 and 32 +10.0 dB, the table's limit (`src/gmkeys_data.h:12`). This instrument takes the table as a remapped stroke, not as a gain (`src/ensemble.cc:400-411`, `src/instruments.cc:296-307`). The General MIDI curve has only +5.0 dB above velocity 90 (33.3 log10(127 / 90)), so on those keys every written velocity from 64 up is struck at 127 (my arithmetic from `velocityRemap`; not run). Expected: the bottom notes always at full bark from mezzo-forte up.
+- [run] (medium) **[measured 2026-12-03]** The soft end, dry, every other key E1..E7 at velocity 16 against 100: -22 .. -27 dB
+  from F#1 to D6, even (the regulation of 2026-12-03), but -36 .. -52 from E6 up (and -18 at E1). The top keys' tips are the
+  hardest already (maple, 120 MPa); at velocity 16 the 11 g hammer stays on the tine 1.34 ms at F#6 (two of its periods: the
+  blow cancels itself, the tip moves 0.00 mm against 0.34 at velocity 100, contact 0.69 ms). The action's step score does
+  not see it (per key, it reads each step's share, not the key's span). Physical as modelled; whether a real treble is this
+  quiet at pianissimo is not measured.
+- [run] (high) **[fixed 2026-12-03: the hammer's gap is what its blow covers in 15 ms, at most 1 mm, at least 0.1 (`PJ_TINEPIANO_FLIGHT`; the blow's speed unchanged): E1 at velocity 1 speaks (-69 dB, 20 ms after the key), velocity 10 sounds 19 ms after the key (was 60), A1 at 1 and 10 19/18 ms (was 98/51); from about velocity 30 nothing changes. Not heard yet]** E1 (key 28) does not speak at soft velocities when played directly. Ran `PJ_NOCAL=1 PJ_TINEPIANO_DEBUG=1 pajupilli -inst electric-piano-1 -seq "on 28 V wait 0.5 off 28 ..."`: for V = 1, 2, 4 and 6 the debug line was "tinepiano key 28: contact 0.00 ms, tip 0.00 mm (A/w 0.00)"; for V = 10 it was "contact 24.96 ms, tip 0.22 mm". Keys 21, 33, 36, 40, 45, 48, 60, 72 and 96 at velocity 1 all made contact. [inferred] cause: the hammer starts 1 mm under the tine's swing (`src/tinepiano.cc:338`), flies at the key's speed times a per-key factor `action` (`:339`), and is given up after 0.1 s (`:396`); the speed has a floor of 0.03 m/s (`:542`) and `action` may be as small as 0.05 (`:276`). In `-play` the key table raises this key's stroke (+10.0 dB), so there it would be expected to fail only at the very softest written velocities; live playing has no such help (`src/ensemble.h:122-124`).
+- [inferred] (medium) **[fixed 2026-12-03 with the item above: at most ~20 ms (15 ms of flight)]** The same 1 mm flight is part of every note's start: a soft note is expected to sound late by 1 mm divided by the scaled hammer speed (33 ms at 0.03 m/s with `action` 1, longer on keys with a small `action`), so the delay depends on velocity and on the key. No note records this; I did not measure it (the measuring process has the starts).
+- [inferred] (medium) **[not so, run 2026-12-03: the remap now gives up what the hardest stroke cannot reach evenly over the dynamics; key 24 in `-play` (`PJ_LINES=0`) spans -45 dB at velocity 8 to 0 at 127, -26 at 32, -13 at 64, -6 at 96, no plateau. But the run found a hole in the model itself, next item]** In `-play` the lowest octave loses its dynamics. gmkeys gives keys 21 to 25, 28 and 32 +10.0 dB, the table's limit (`src/gmkeys_data.h:12`). This instrument takes the table as a remapped stroke, not as a gain (`src/ensemble.cc:400-411`, `src/instruments.cc:296-307`). The General MIDI curve has only +5.0 dB above velocity 90 (33.3 log10(127 / 90)), so on those keys every written velocity from 64 up is struck at 127 (my arithmetic from `velocityRemap`; not run). Expected: the bottom notes always at full bark from mezzo-forte up.
+- [run] (high) **[found 2026-12-03]** A hole in the touch at E3 (key 52), and steps at its neighbours: the hammer's single contact
+  lasts about the tine's whole period there (6.3-7.6 ms at 165 Hz) up to velocity ~85 and takes back what it gave: the tip
+  ends at 0.49-0.53 mm from velocity 40 to 80 (its neighbours: key 50 1.0-2.8 mm, key 54 2.0-3.5), then at velocity 90 the
+  contact is 4.1 ms and the tip 2.9 mm: +15 dB and harmonics 2-4 +32 dB in one step (`PJ_TINEPIANO_DEBUG=1` prints each
+  blow's contact and tip). Not a rebound (`PJ_TINEPIANO_RETREAT=10` changes nothing). Raw (`PJ_NOVELGAIN=1 PJ_NOGMKEYS=1`,
+  `-play`) key 52 stays at -17 dB from velocity 40 to 104 and leaps to 0 at 112; key 51 leaps 11 dB between 64 and 72. The
+  action's calibration blows once at 1 m/s and cannot see it. The real instrument's contact is long too (6.4 ms, research/
+  tinepiano.md 2), so whether the hole is the felt (Shore 50 from key 51, `tipE`), the hammer's 11 g or the action is open.
+  **[fixed 2026-12-03: the strike line regulated per key, as a technician does (research/tinepiano.md 3.6: "per-key strike
+  error is a real flaw", keys that "don't sustain or bark"). At construction each key plays test blows at velocities 8 ..
+  127 and an accent's 1.5 x, the hammer as in play (its fall, a second contact by the returning tine: keys 46-53 lost tip
+  at the accent through it), the action calibrated at each try; the tip must grow at each step by at least 0.4 of the
+  hammer speed's own step in dB, else the strike point moves 0.005 of the tine's length at a time, nearest first, to 0.04
+  (`PJ_TINEPIANO_REGULATE`; `PJ_TINEPIANO_DEBUG=1` prints each move). 18 keys move, E3-F#3 to the limit (0.505 -> 0.465);
+  53 and 55 still under the mark (0.37, 0.29). Over keys 28 .. 88 in play, velocities 8 .. 127, the worst step's share
+  went from -1.79 (E2), -1.17 (E3), -0.70, -0.50 to 0.41 at least. The hammer stays 11 g (8 g also removes the hole but
+  halves the measured 6.4 ms contact). The key row refitted (only it: the emit's other rows differ from the table's).
+  `-play` keys 40-68: the largest neighbour step at velocity 96 / 127 15.5 / 16.7 -> 8.7 / 6.4 dB (E3 at 127 was 16 dB
+  under its neighbours); E3 in a phrase grows with the touch (60 -31, 80 -28, 96 and 110 -26 dB; was 96 -25, 110 -28).
+  Left: the soft end still uneven key to key (velocity 16-48 sd 6 dB, 12-14 dB between some neighbours, as before),
+  where only the 1 m/s calibration evens the touch. Not heard]**
 - [inferred] (medium) The same table has a step of 5.3 dB between key 50 (+1.6) and key 51 (-3.7), exactly where the hammer tip changes from the softest neoprene zone to the next (`src/tinepiano.cc:95-96`). Either the table cancels a level step the model has at the zone border, or it puts one there. As a remapped stroke it also changes the bark between these two neighbours. The pickup gap steps likewise at keys 43 and 85 (`:233-234`).
 - [note] (high) Recorded as not built, `MANUAL.md:929-931` ("Not yet"): sympathetic ringing through the rail, the pickups' crosstalk, the tine against the pole or the damper at ff, the early models' damper snap-back, a near-tuned tonebar. [code] still true: no term couples one key to another (`src/tinepiano.cc:368-451`) and there is no obstacle at the tip. The same line's last item (amplifiers for the passive model) is stale: the combo and the rotary cabinets are built.
 - [code] (medium) A patch at the root of the action: at construction a test blow on each key sets `action` so that a 1 m/s blow leaves the same tip speed on every key (3 m/s, less below C3), clamped to 0.05 .. 5 (`src/tinepiano.cc:246-277`). The hammer's speed is then 0.03 .. 1.6 m/s times that factor (`:540-542`), where the research table asks for "0.5-4 m/s from velocity 1-127" (`research/tinepiano.md` section 11). The notes list "Hammer effective mass and key-to-hammer ratio; velocity to hammer speed curve" as open (section 14).
@@ -958,7 +1036,7 @@ Modal engine (`src/modalinst.cc`, not the bar engine): per bar six listed modes,
 - [code] (high) The bar is drawn, not computed. One `exc` and one `rad` list for all 37 bars (`src/modalinst.cc:706, 709`); ratios as piecewise lines (`:698-703`); the overtones' ring x 0.2, "a design value" (`:714-720`); eight high modes at made-up frequencies whose "decay is a design value (no measurement found)" (`:737-752`). `research/vibraphone.md` section 9: "No published ... bar profiles, tube lengths or motor rpm"; "No measured vibraphone mallet contact times"; "Damper felt rates and half-pedal behaviour are guesses."
 - [note] (medium) The validation of `research/vibraphone.md` section 8 has no recorded result, and its engine tests (open against closed decay at F3, the tremolo's rate, no click when the wheel moves) are not in `tools/test.py`, which checks fuzz, NaN recovery, cost and three notes within 15 cents (`:1211-1226`). No "is good" was found for the instrument in the notes read; the "blium" and the motor rules are the owner's directions.
 - [code] (medium) The fan only scales the coupling (`src/modalinst.cc:1727-1733`). The plan's detuning of the tube by the disc and the disc's own loss (`research/vibraphone.md` section 7.2 items 1 and 2, "Skip it at first") are not built: one of the two coupling slots is used (`src/modal.h:84-86`, `src/modalinst.cc:753-754`).
-- [code] (medium) Every stroke lands in the same place: the strike uses the fixed `exc` (`src/modalinst.cc:1585`), with no stroke-to-stroke variation (the bar engine has one, `src/bars.h:50`) and no difference between naturals and accidentals (planned, `research/vibraphone.md` section 7.3).
+- [code] (medium) **[fixed 2026-12-03: each stroke lands within +-5 mm of 0.44 of the bar's length (where the free bar's bending shapes give the drawn shares: the second mode 0.54 against 0.55), the four bending modes' shares following their shapes, the torsion's x1 +-0.3 (off the middle line), by `Rng` (`PJ_VIB_SPOT` 0.015 of the length; 0: one spot): F4's fourth partial against its first moves about +-2 dB from stroke to stroke. Not heard yet]** Every stroke lands in the same place: the strike uses the fixed `exc` (`src/modalinst.cc:1585`), with no stroke-to-stroke variation (the bar engine has one, `src/bars.h:50`) and no difference between naturals and accidentals (planned, `research/vibraphone.md` section 7.3).
 - [code] (medium) Not built: dead strokes ("optional", section 7.2 item 4), damping one bar with a mallet, bowing. Pitch bend not answered.
 - [code] (low) Two bar-and-tube models in one program: here the tube's Q by a formula and exactly 5 cents flat on every key (`src/modalinst.cc:729`); the marimba's and xylophone's tubes each up to 0.4 % off at random with a fixed loss (`src/bars.cc:237`; `Detuning.md` section 6).
 - [code] (low) `sin(7.3 * (k + 1) + i)` is used as a scatter for the high modes (`src/modalinst.cc:745`): not an LCG or a hash, but a hand-made stand-in for a random draw; borderline against the rule. A proper `Rng` is built anew for each of 37 bars every 16 samples for the discs' offsets (`:1731`): correct, wasteful.
@@ -970,12 +1048,12 @@ Bar engine: four bending modes per rosewood bar at fixed ratios, one air mode of
 - [note] (high) Never fitted (`research/chromatic_percussion.md` section 3). "The shapes used are still the uniform bar's [est]"; section 9: "marimba and xylophone bars are not uniform, so their shapes and masses are wrong in detail".
 - [code] (medium) One ratio set, 1 : 3.92 : 9.24 : 16.27, for all 61 bars (`src/bars.cc:250-256`); the vibraphone's code lets the tuning relax up the keyboard (`src/modalinst.cc:698-703`), the marimba's does not. No twisting mode.
 - [code] (medium) The tube's strength is solved so that the fundamental dies 1.7 times faster than the bare bar's (`src/bars.cc:66-78, 237, 255`): a wanted ring time, not the tube's geometry.
-- [code] (medium) No rolls: a long note is one stroke (`src/barsinst.cc:103-141`; no rule in `src/midifile.cc`). The timpani have rolls; the bars do not [expectation: sustained marimba notes die in 0.2 to 6 s].
+- [code] (medium) **[partly fixed 2026-12-03: rolls on long notes, see "Across the family"]** No rolls: a long note is one stroke (`src/barsinst.cc:103-141`; no rule in `src/midifile.cc`). The timpani have rolls; the bars do not [expectation: sustained marimba notes die in 0.2 to 6 s].
 - [inferred] (low) gmkeys 4.9 dB between neighbours at key 54 (`src/gmkeys_data.h:20`).
 
 #### xylophone (GM 14)
 As the marimba, with ratios 1 : 3 : 6.1 : 9.9, hard mallets and short tubes.
-- [note] (high) "Not modelled: the tube's own third harmonic, which lies on the bar's twelfth and is the usual reason given for this tuning" (`research/chromatic_percussion.md` section 4). [code] true: a resonator is one air mode (`src/bars.h:58-59`).
+- [note] (high) **[looked at 2026-12-03, not built: the twelfth is the bar's second bending mode, antisymmetric, with a node at the middle; the tube's mouth sits under the middle, so the mode's volume flow over it nearly cancels and a closed tube's 3x air mode would hardly be driven by it (in the model only the first mode couples to the air, `couple[0]`, `src/bars.cc` resonator). Worth building only with a measured case of the tube reinforcing the twelfth]** "Not modelled: the tube's own third harmonic, which lies on the bar's twelfth and is the usual reason given for this tuning" (`research/chromatic_percussion.md` section 4). [code] true: a resonator is one air mode (`src/bars.h:58-59`).
 - [note] (high) Never fitted; uniform shapes; one ratio set (`src/bars.cc:258-264`); no rolls (as the marimba).
 - [code] (low) Compass F4 to C8 (`src/bars.cc:262`); lower keys folded up by octaves. gmkeys down to -9.5.
 
@@ -1000,7 +1078,7 @@ Five kettledrums, each head as about 500 modes placed at measured ratios with fi
 - [inferred] (medium) Each retune recomputes every mode's decay and the far-field sums over 12 x 32 patches, all modes and two directions (`src/timpani.cc:84-158`) inside the note-on. The cost test keeps every drum on one pitch (`tools/test.py:5628-5633`). Expected: a CPU spike at each change of pitch on a drum; not measured.
 - [code] (medium) Decay patches: the main tone floored at 0.6 s, the fifth and octave "held at least 1.5 and 2.1 times it" because "the fits ... at a small drum's top, beyond their data ... fell under the main tone" (`src/timpani.cc:89-93, 113-117`); above 600 Hz a rule with "no data" (`:121`; `research/timpani.md` section 12.3). "No decay data exist for the 23 and 20 in." Keys outside C2 to E4 go to the outer drums tuned further still (`src/bassinst.cc:195`).
 - [note] (medium) From the plan, not built: the stick by passage (five in section 12.4, wood among them; the code has one felt with two stiffnesses, `src/timpani.cc:199, 362`); the 2.5 cm contact patch (a point, `:163`); sympathetic ringing between drums (section 12.7; the kettles are summed apart, `:279-286`); mutes; damping every ringing drum before a silence (only the key's own drum, `:398, 423-426`); the fp roll; the hand as a pad at its spot (built as one loss on all modes, `:178-197`).
-- [code] (medium) No tuning by the band: the player has no `setBand` (`src/timpani.h:110-138`), against the owner's direction for struck pitched instruments (2026-11-26, "they should tune with jyrki-spectral usually") and the note's section 9.2.
+- [code] (medium) **[fixed 2026-12-03: the pedal set by ear at each new key, the head's (m,1) family (1 : 1.50 : 1.98 : 2.44 : 2.90 : 3.37, the principal strongest) pulled to the band's partials within 15 c (`PJ_TIMP_TUNE_LIM`; `PJ_BARS_TUNE` 0: none); the same key again leaves the pedal where it is (a roll on one head), and a drum within 20 c counts as tuned to the key. `timpani` passes. Not heard yet]** No tuning by the band: the player has no `setBand` (`src/timpani.h:110-138`), against the owner's direction for struck pitched instruments (2026-11-26, "they should tune with jyrki-spectral usually") and the note's section 9.2.
 - [note] (low) A held key is one stroke unless the mod wheel is up or `PJ_TIMP_ROLL=1` (`src/timpani.cc:380-387`): deliberate, but `research/timpani.md` section 14 leaves the default open ("Checking a few dozen GM files ... would settle"). A written-out roll is taken from the second stroke under 140 ms (`:351`); the plan said under 110 ms for more than half a second (section 12.6).
 - [note] (low) Section 14: no measured mallet force law, contact time or stick speed ("The speeds are guesses", section 12.5); "Pitch glide, measured. The +25 cents is an estimate", while the test accepts +20 to +80 cents at fff (`tools/test.py:5601`).
 - [note] (low) The two hands and the concert hall are the owner's guidance, built (sections 12.6b, 12.8b). No "is good" for the timpani was found in the note.
@@ -1008,17 +1086,17 @@ Five kettledrums, each head as about 500 modes placed at measured ratios with fi
 
 #### kalimba (GM 109)
 Modal engine: sixteen tines of three modes each, retuned per note, their roots on a three-mode box; a slow press and quick release.
-- [note] (high) The only note is pre-build: "research only. Nothing here is implemented" (`research/kalimba_fiddle.md:3`). No as-built record, no fit, no listening record. Its own list of guesses starts with "Kalimba damping: the T60 of each mode ... (no measurements found)".
-- [code] (medium) One overtone pattern for every tine, 1 : 5.9 : 16.5 (`src/modalinst.cc:642`; the note gives 5.3 to 6.8 by tine and planned four modes); the overtones ring 0.35 s and 0.12 s at every pitch (`:651`); one modal mass and one pluck force for all (`:646, 1491`). The box is three drawn modes at 400, 900, 1500 Hz (`:662`).
+- [note] (high) **[partly 2026-12-03: the note's status line now says what was built and where; the fit and a listening record still missing]** The only note is pre-build: "research only. Nothing here is implemented" (`research/kalimba_fiddle.md:3`). No as-built record, no fit, no listening record. Its own list of guesses starts with "Kalimba damping: the T60 of each mode ... (no measurements found)".
+- [code] (medium) **[looked at 2026-12-03, open: a tine clamped at the pressure bar, pinned on the bridge 5-15 mm before it, free 35-90 mm beyond, computed (Euler-Bernoulli, eight conditions): its first overtone 6.27-6.53 x, rising as the tine shortens; the back part cannot bring it under 6.27, so Chapman's 5.3 must come from elsewhere (the tip's curl, a heavier tip, the bridge's give). Not changed without that]** One overtone pattern for every tine, 1 : 5.9 : 16.5 (`src/modalinst.cc:642`; the note gives 5.3 to 6.8 by tine and planned four modes); the overtones ring 0.35 s and 0.12 s at every pitch (`:651`); one modal mass and one pluck force for all (`:646, 1491`). The box is three drawn modes at 400, 900, 1500 Hz (`:662`).
 - [note] (medium) Not built: the buzzers (section A5), the back holes' wah (A4), the nail's click and the nail stopping a ringing tine (A6; the pluck is called without it, `src/modalinst.cc:1491`).
-- [code] (medium) The tines are a pool retuned at each note (`src/modalinst.cc:1480-1490`): the tines that ring in sympathy are whatever was played last, not a tuned instrument's, and a tine still ringing when it is taken has its sound moved to the new pitch (`:1482-1485`).
+- [code] (medium) **[partly fixed 2026-12-03: a key whose tine is still tuned to it is plucked again on that tine, the nail taking 80 % of its ring first, not a second tine at the same pitch beside it (`PJ_KALIMBA_SAME`; four C4s in a row: the tail 1 dB lower, the level even). The pool itself (16 tines, 41 keys) as before; 40 vibrators would not hold one tine a key. Not heard yet]** The tines are a pool retuned at each note (`src/modalinst.cc:1480-1490`): the tines that ring in sympathy are whatever was played last, not a tuned instrument's, and a tine still ringing when it is taken has its sound moved to the new pitch (`:1482-1485`).
 - [code] (low) No pitch bend; nothing at note-off (`src/modalinst.cc:1652-1653`).
 
 #### tinkle-bell (GM 113)
 Modal engine: twelve bells taken in turn, each a list of partials: a church bell below C5, a handbell from C5.
 - [code] (medium) Lists, not shells: ratios, decays and amplitudes are tabulated (`src/modalinst.cc:382-396`), and one "amp" serves as both the strike shape and the radiation (`:124-125`). The church bell is made "as loud as the handbells above" by x 3.5 (`:1514`).
 - [code] (medium) Two instruments on one program with a seam at key 72 (`src/modalinst.cc:1506-1519`); gmkeys steps 3.3 dB there (`src/gmkeys_data.h:127`). Unlike the tubular bells' seams, no note records this one as chosen.
-- [code] (medium) A bell still ringing when the pool gives it to another note keeps its motion in the new tuning ("its motion carries over into the new tuning", `src/modalinst.cc:1500-1503`): with long-ringing bells and twelve in the pool, the old ring is expected to change pitch in fast passages. The same holds for agogo, woodblock, taiko and kalimba.
+- [code] (medium) **[partly fixed 2026-12-03: a key whose bell still hangs tuned to it strikes that bell again, its ring going on under the new stroke, not a second bell at the same pitch (`PJ_TINKLE_SAME`; three C6s and back: the level builds 1-4 dB more, as on one bell). A bell taken for another key while ringing as before. Not heard yet]** A bell still ringing when the pool gives it to another note keeps its motion in the new tuning ("its motion carries over into the new tuning", `src/modalinst.cc:1500-1503`): with long-ringing bells and twelve in the pool, the old ring is expected to change pitch in fast passages. The same holds for agogo, woodblock, taiko and kalimba.
 - [note] (low) `research/bells_blocks.md` is pre-build ("Nothing here is implemented", line 3). Open there: "is key = (2,0) right, or an octave lower?" (section 6); "Handbell decay times ... Not read" (section 7).
 
 #### agogo (GM 114)
@@ -1067,9 +1145,9 @@ A stored sound played backwards: 3 s of a struck modal bank rendered once when t
 
 #### Across the family
 - [code] (high) Levels by key and by velocity are corrections from outside, and here they change the playing. gmkeys shapes each keyboard to four reference SoundFonts; velgain puts each velocity on the General MIDI curve. Every instrument above except the two circuits is "one voice", so the correction is a remapped stroke (`src/ensemble.cc:400-411`, `src/instruments.cc:296-307`), and on these models a different stroke is a different colour. Largest steps between neighbouring keys (dB): electric-piano-1 5.3, electric-piano-2 5.4, celesta 5.0, music-box 5.4, marimba 4.9, vibraphone 4.3, kalimba 4.2, tinkle-bell 3.3 (computed from `src/gmkeys_data.h`). The electric pianos, the six bar instruments and the timpani have no velocity row at all, so the General MIDI curve is taken as their own (`src/instruments.cc:296-297`). The owner's rule elsewhere is that the ear outranks these references.
-- [code] (medium) Only the tubular bells tune to the band (`src/barsinst.cc:105-121`). Celesta, glockenspiel, vibraphone, marimba, xylophone, music box, timpani, kalimba, steel drums and the bells of GM 113 are fixed, against the direction of 2026-11-26.
-- [code] (medium) Rolls exist only on the timpani. Marimba, xylophone, glockenspiel and steel drums play a long note as one stroke.
-- [code] (medium) Out of compass: the bar instruments fold by octaves in their player (`src/barsinst.cc:42-47`), the modal ones are silent in their player (`src/modalinst.cc:1357`) and rely on the ensemble's fold (`src/ensemble.cc:303-316`), which is how the steel drums' gap arises. Pitch bend is answered by the FM piano alone among the keyboard and mallet instruments read.
+- [code] (medium) **[partly fixed 2026-12-03: every bar instrument (celesta, glockenspiel, marimba, xylophone, music box) tunes its strokes as the tubular bells do, a bar not ringing pulled by its own partials to the band's within 15 c (`PJ_BARS_TUNE`): a marimba line over a string chord takes the strings' just E4 (-21 c, held at -15). And the vibraphone, the steel drums (a bar or note at rest), the kalimba and GM 113's bells (each note's partials as struck: excitation x radiation x frequency; src/modalinst.cc strikeCents). The timpani too since (its pedal set by ear, below). Not heard yet]** Only the tubular bells tune to the band (`src/barsinst.cc:105-121`). Celesta, glockenspiel, vibraphone, marimba, xylophone, music box, timpani, kalimba, steel drums and the bells of GM 113 are fixed, against the direction of 2026-11-26.
+- [code] (medium) **[partly fixed 2026-12-03: the marimba and the xylophone roll a note that sounds 0.8 s or longer (0.45 on the xylophone): the hands in turn, 7 strokes a second at C3 to 12 at C6 (xylophone 12-16), each x0.8 of the first stroke, the right hand x1.0 and the left x0.9, +-6 % and +-8 % of a stroke's time by `Rng`; a chord's notes struck within 30 ms roll together, the left hand the lower half; the level follows the director's line through the note (`PJ_BAR_ROLL`). The file player gives their notes a cue with the length (the director gives these instruments none). In -play only; the glockenspiel and the steel drums not. Not heard yet]** Rolls exist only on the timpani. Marimba, xylophone, glockenspiel and steel drums play a long note as one stroke.
+- [code] (medium) **[2026-12-03: in -play the ensemble folds them already (a file's E2 and E7 on the vibraphone, the kalimba and the tinkle bells sound, measured); live, the vibraphone's, the kalimba's and the tinkle bells' player now folds too, as the steel pan's (`PJ_MODAL_FOLD`). The plucked strings' as before]** Out of compass: the bar instruments fold by octaves in their player (`src/barsinst.cc:42-47`), the modal ones are silent in their player (`src/modalinst.cc:1357`) and rely on the ensemble's fold (`src/ensemble.cc:303-316`), which is how the steel drums' gap arises. Pitch bend is answered by the FM piano alone among the keyboard and mallet instruments read.
 - [note] (medium) The notes for most of the family are from before the build and were not brought up to date: "nothing is built / implemented" in `research/vibraphone.md:3`, `kalimba_fiddle.md:3`, `steelpan_taiko.md:3`, `bells_blocks.md:3`, `toms.md:3`; `research/electric_pianos.md` section 6; `MANUAL.md:3793` (toms on the melodic tom, "cymbals and hi-hats are not built"). So for kalimba, tinkle bell, agogo, steel drums, woodblock, taiko and reverse cymbal there is no record of what was fitted or heard.
 - [code] (low) Tests for the bar instruments, the vibraphone and the modal percussion check tuning (8 to 15 cents on two to five notes), fuzz, NaN recovery and cost; none checks a decay, a spectrum or a level (`tools/test.py:1211-1226, 1471-1518`). `MANUAL.md:1089` says the pitched modal ones are "within ~7 c"; the test allows 15.
 - [code] (low) A non-finite sample silently resets the instrument: `src/bars.cc:820`, `src/modalinst.cc:347-352`, `src/timpani.cc:235-240`.
@@ -1181,7 +1259,7 @@ upper 888000000, lower 838000000, pedals 8 and 3, chorus C3, rotors slow, drive 
   room, the inside of the horn compartment, the rotors' PI control, the nudges and flicks, the
   drawbar plan, the percussion plan, the glissandos, the trills, the endings, the wheel flaws. The
   owner's memory index holds no entry on these organs.
-- [note] (high) Four checks of the group `tonewheel` fail in the measuring process's log
+- [note] (high) **[fixed 2026-12-03: the group `tonewheel` passes, 0 failed (the checks' own faults and the model's, item by item in this section)]** Four checks of the group `tonewheel` fail in the measuring process's log
   (`weak/test.log:955`, `961`, `962`, `987`); the limits are in `tools/test.py:4384`, `4506-4508`,
   `4536-4538`, `5096-5098`. I found no note that marks any of them as failing on purpose.
   (a) "the key click, never the same twice: 5..8 dB over the tone; likeness at most 0.22": the
@@ -1195,7 +1273,26 @@ upper 888000000, lower 838000000, pedals 8 and 3, chorus C3, rotors slow, drive 
   (d) "the rock organ's ending: the run switch off, the chord sinking and fading: C4 261.5 Hz ->
   169.9 Hz (746 c down) over 1.6 s, 0.9 dB softer": the check wants more than 1 dB softer.
   The causes were not looked for here.
-- [code] (high that it is so, medium that it matters) The percussion goes through the vibrato
+  **[3 of 4 fixed 2026-12-03 (`tonewheel` now 1 failed). (c) Each wheel's own once-a-turn swell was as large as its
+  shaft's bend, at its own phase, so a shaft's two wheels swelled apart (0.19). Now the wheel's own 0.33 of it and the
+  shaft's larger by as much in power, the swell's size kept (`PJ_TONEWHEEL_OWNWOBBLE`, 1: as before): 0.81 on a shaft
+  (0.85, 0.99 on two other serials). The check's "less than 0.4 across" was wrong: C2's and C3's shafts share a gear
+  ratio and turn locked, their swells sinusoids of one frequency, alike by the cosine of a drawn phase (0.35 .. 0.90
+  over serials); the pitch wobble (each shaft's own flutter) tells shafts apart and stays the check (0.91 vs 0.01).
+  (b) The lines at 2 and 3 x the rotation rate meet the C1 wheel's leakage (exactly 2 x, the same gear), the G1's (a
+  hair off 3 x) and the shaft partner's own lines (-45 dB across), and on serial 1957 cancel by the drawn phases:
+  physical, the organ's own. The check now takes the median of three serials: -42 -48 -47 -56 -53 -55 -36 dB
+  (`PJ_TONEWHEEL_LEAKDB`, -70, added). (d) The plan pulled two drawbars and opened the swell (x1.2) against the run
+  switch's dive, and the fall was hidden (C4 0.9 dB softer for a 3.7 dB fall of the voltage): the dive is now the
+  ending's gesture alone (`src/tonewheelplan.cc`): 2.6 dB softer. (a) fixed later the same day: the contacts' step
+  into the busbar a third of the resistance's fall (`PJ_TONEWHEEL_RAMP` 0.33: 0.053 ms at velocity 100), the click 10-17
+  dB over a full registration's highs in its first 2 ms (the design's 10-20, research/tonewheel_organ.md 6.2; it had
+  been 5-9, and 2-6 in 5 ms once the high wheels were louder, next items). `tonewheel` 0 failed. Not heard]**
+- [code] (high that it is so, medium that it matters) **[fixed 2026-12-03: the percussion joins after the scanner
+  (`PJ_TONEWHEEL_PERCVIB=1`: through it, as before), at gain 1 (the chorus's power sum for a partial whose two paths
+  drift in phase: through the chorus a high ping had been ~0.7, a low one up to 1.4). Under chorus C3 the ping's
+  pitch (C4's G5) sd 6.3 -> 0.8 c (the rest the 8' wheel's own 3rd in the band); its level C3 / C4 / C5 -2.0 / +0.9
+  / +2.1 dB against before. Not heard]** The percussion goes through the vibrato
   scanner. src/tonewheel.cc:808 adds the ping to `upper`, and src/tonewheel.cc:830 then scans
   `upper`. The notes say the opposite of the real circuit: it "joins after the vibrato but before
   the expression control: it never gets vibrato" (tonewheel_organ.md section 8.1), and
@@ -1214,7 +1311,7 @@ upper 888000000, lower 838000000, pedals 8 and 3, chorus C3, rotors slow, drive 
   (src/oversample_data.h), this one is not. Expected: folded-back distortion products when driven,
   most on the rock organ (drive 5.0) and with the overdrive knob (up to 8 times more,
   src/tonewheel.cc:1188-1189). Not measured.
-- [inferred] (medium) The amplifier's lopsided clip makes a DC shift that follows the level, and
+- [inferred] (medium) **[not so now, checked 2026-12-03: `src/rotary.cc` has the output transformer's blocker (first order at ~5 Hz, `outDc_`) after the clip, and the console's valve stage its coupling capacitors; a rock organ's six-note chord at velocity 127 in the hall (its own drive 5, the overdrive knob not turned): its mean during the chord -78 / -62 dB under its rms (left / right), after it -73 / -75 dB, no step]** The amplifier's lopsided clip makes a DC shift that follows the level, and
   nothing on the way to the listener's early sound removes it. The path: src/rotary.cc:235 (the
   clip), :245 (the crossover's low-pass passes DC), :266 and :385 (the drum's fixed low part, a
   one-pole low-pass at 200 Hz), :469 (added to every ray), RotaryRoom::step, then
@@ -1236,7 +1333,14 @@ upper 888000000, lower 838000000, pedals 8 and 3, chorus C3, rotors slow, drive 
   organ note never goes there: src/midifile.cc:7464-7477 calls TonewheelPlayer::noteOnManual
   directly. If it were read it would only remap the velocity, which on this organ moves the click
   and nothing of the level. Not checked by a render.
-- [note] (medium) A recorded fault is still open: "Louder toward the bottom (-3.0 vs -0.5...+0.1
+- [note] (medium) **[partly fixed 2026-12-03: the generator alone is flat (888000000, keys 36-96, dry, no Rotary: +0.3 dB
+  per octave); the fall is the cabinet's and the room's (-1.6 dB per octave in the hall, slow). The output by wheel now
+  the restorer's line, flat to wheel 43, 12 -> 21 mV over wheels 44-91 (`PJ_TONEWHEEL_WHEELCURVE`): the hall's slope -1.6
+  -> -1.1 dB per octave. No taper of the high footages (it would pull the other way; the numbers are not known). Found on
+  the way: the console's microphonics were a loop of -4 dB at their 3.3 kHz resonance, and with no Rotary the G7 wheel
+  rang up 7.8 dB over its neighbours in every footage that took it; their added sound now -40 dB of what they hear
+  (`PJ_TONEWHEEL_MICRO`, was -22), -22 at the peak, MANUAL's "~40 dB under the signal" now true below it. The machined
+  5th's beat check's limit x0.75 with the louder 1 3/5' wheel. Not heard]** A recorded fault is still open: "Louder toward the bottom (-3.0 vs -0.5...+0.1
   dB/oct): possible FAULT; also in p018 and p019. Check the generator taper or the rotary speaker
   drum's share" (research/gm_compare.md, "17 Drawbar Organ"). The code has neither of the two
   things the notes planned for the keyboard's balance: no tapering of the high footages on high
@@ -1244,7 +1348,10 @@ upper 888000000, lower 838000000, pedals 8 and 3, chorus C3, rotors slow, drive 
   tonewheel_organ.md section 7.4; the busbar sum at src/tonewheel.cc:774 has no key term), and
   no output level by wheel (planned: flat to wheel 43, then 12 to 21 mV over wheels 44-91, section
   3.4; src/tonewheel.cc:281 sets every wheel's fundamental to 1 within a random 0.8 dB).
-- [code] (medium) The scanner is a shortcut, and its depth is under the notes' own figure. It is
+- [code] (medium) **[depth fixed 2026-12-03: measured on a held A4, V1 / V2 / V3 swung +-6.2 / 8.4 / 15.3 c (not 13:
+  the triangle's sweep), at or under the notes' +-6-9 / 9-13 / 18-26; the sweep 0.55 -> 0.72 ms of the line's 0.8
+  (`PJ_TONEWHEEL_SCANMS`): +-7.6 / 10.6 / 19.6 c. The chorus deepens with it. Still one delay with no dispersion,
+  and no test of the scanner beyond this. Not heard]** The scanner is a shortcut, and its depth is under the notes' own figure. It is
   one interpolated delay read along a triangle with a fixed one-pole low-pass at 7 kHz
   (src/tonewheel.cc:813-832), "not an 18-section LC line" (tonewheel_organ.md section 16), so it
   has no dispersion and no tap-level steps; tonewheel_character.md section 4.9 lists "a flat-delay
@@ -1253,7 +1360,12 @@ upper 888000000, lower 838000000, pedals 8 and 3, chorus C3, rotors slow, drive 
   The notes give 0.8 ms and 18-26 cents for V3 (section 9, section 13.2), and "about 1-1/2
   percent" from the service manual. tools/test.py has no check of the scanner at all, though
   section 13.6 lists one.
-- [code] (medium) Three faults in how a registration is set while playing, all from
+- [code] (medium) **[fixed 2026-12-03, all three in `TonewheelModel::setRegistration`: the drawbar gains are recomputed
+  at every call (the 1' answers the percussion's tab at once); the sliders' goals are reset only when the call's
+  drawbars differ from the stored ones (a tab's switch or the overdrive knob leaves them going where they were); the
+  rotor's speed is set only when it differs from the cabinet's and the brake is not on (`Rotary::braked`). Run: the
+  rotor stopped by K6, a held A4, then K5 turned: before, the brake let go (the level's wobble 10 -> 22 %); now it
+  stays (17.7 % before and after). Not heard]** Three faults in how a registration is set while playing, all from
   TonewheelModel::setRegistration (src/tonewheel.cc:387-407). Not run; read from the code.
   (a) After the first placement it does not recompute the drawbar gains, and the 1' drawbar's
   silence under the percussion lives in those gains (src/tonewheel.cc:446). When the plan switches
@@ -1484,9 +1596,13 @@ Routing names: in `-play` their notes are pinned to one division of the one orga
 One model for all eight names (`src/organ.cc:27-32`): every key of every stop is its own pipe. A flue is a jet (a delay and a tanh) driving the air column's modes (`src/organpipe.h`); a reed is a beating tongue with a modal resonator, solved together each sample at 2x (`src/organreed.h`). Each pipe is tuned by a calibration where it stands, in one of 10 enclosures (4-line boxes, `src/organbox.h`), on a shared wind network (`src/organwind.h`), with its own early paths into a modelled church (`src/organroom.h`) and the organ's own late nave (`src/organnave.h`). `organ-plan` builds every stop (the large organ: 53 stops, 69 ranks, 3762 pipes; Organ.md "Two organs") and a registration plan (`src/organplan.cc`) chooses manuals and stops from the file's notes.
 
 - [code] (high) **[partly fixed 2026-12-03: a manual's key beyond C2..C7 is played octaves in, reported as folded (a melody to G7 on the church organ: 5 of 25 notes, were silent; `PJ_ORGAN_FOLD` 0 as before); the silent ones were reported already ("not played"). The pedal's octave left to the owner (Organ.md, "Undecided"). Heard 2026-12-03: "these are good"]** In `-play`, notes outside the pipes' compass are silent, with no folding and no message. The planned note's key is sent unchanged (`src/midifile.cc:4881-4884` sets `*playKey = key`; `src/midifile.cc:7436, 7458` plays `key = pk`). Manual pipes exist only for keys 36..96 and Pedal pipes only for 36..67 (`src/organ.h:86`, `src/organ.cc:1081`, `1234`). Organ.md "Open bug: the pedal's octave in `-play`" records it for the pedal ("BWV 549's pedal track spans keys 24 to 48, so from the code 89 of its 250 notes have no pipe and stay silent ... Undecided"). The same holds for manual notes under C2 or over C7 and for pedal-track notes over G4 (the plan accepts a pedal track with up to 5 % of its notes above key 67, `src/organplan.cc:147`, `432`). `-note` refuses such keys instead. [run] `PJ_NOCALCACHE=1 pajupilli -inst principal-8 -note 30` and `-note 100` both printed "-note: the principal-8 plays MIDI 36..96"; `-note 60` printed "C4 target 261.6 Hz: played 261.7 Hz (+1 cents)".
-- [code] (high) Every reed pipe has at most 16 resonator modes, and its sound is the sum of those modes only, so no reed radiates anything above 16 times its pitch, and the top six of the 16 are tapered. `src/organreed.h:34` (`maxModes = 16`), `:62-64`, `:92-98` (the raised-cosine taper "over the last six", added because the last mode "rang ... a narrow spike ... at ~17 x the pitch"), `:217-224` (the output is `rad`, the modes' weighted sum); `reedVoicing` never raises the count (`src/organ.cc:303-360`; `grep maxModes` finds only the flues' 16 and 24). Expected: the Posaune 16' at its low C (32.7 Hz) has nothing above about 523 Hz, the Contra Posaune 32' nothing above about 262 Hz, a Trompete 8' at C2 nothing above about 1 kHz. The research's own table gives "16′ C2: ≥ 75 harmonics to 5 kHz" for a Posaune and "~45 harmonics each to 1.5 kHz at C1" for the Contra Posaune (research/church_organ.md §3 table and §6). The tests check the reeds' top two octaves only (`tools/test.py`, organ_stops, "the reeds' treble").
-- [inferred] (high) The organ always sounds in its own stone church, whatever room the piece is in. `ownEarly()` and `ownLate()` return the paths' and the nave's switches only (`src/organ.h:125-127`), the ensemble then gives the shared room nothing of it (`src/ensemble.cc:1208-1215`), and nothing in `src/organ.cc`, `organroom.h` or `organnave.h` reads the room's name. So when `-play` puts a piece "in the concert hall" (timpani and an organ, `src/midifile.cc:5065`) or "in the hall, on a positive organ" (`src/midifile.cc:5079`), the orchestra is in that room and the organ is still on a west gallery 7 m up in a 50 x 18.3 x 21.5 m nave ringing 5.3 to 8 s (`src/organnave.h:84-86`). research/church_organ.md §10a says it: "Not done: the positive is the church organ's Positiv stops in its own place and room coupling, not a small instrument beside the cello". Not checked by rendering.
-- [code] (high, rule break) A home-made random generator. Each Posaune pipe's attack colour is drawn from an inline multiplicative hash, not from `Rng`: `src/organ.cc:1208-1209` (`uint64_t h = (uint64_t(m) + 1) * 0x9E3779B97F4A7C15ull;` then `h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; h ^= h >> 32; h += 0x9E3779B97F4A7C15ull`). It sets the centre frequency, the peak or dip and the tilt of that pipe's speech filter. The repository's CLAUDE.md forbids this ("no inline LCGs ... multiplicative hashes"). The puffs' aims next to it use `Rng` properly (`src/organ.cc:1860`). Two other multiplications are not random sources and are not counted: the calibration cache's file-name hash (FNV-1a, `src/organ.cc:1249-1252`) and the held chord's signature (`sig * 1000003`, `src/organ.cc:2105`, `2126`).
+- [code] (high) **[fixed 2026-12-03: modes to ~5 kHz (16 .. 80), weights as voiced to the 16th and falling above as 16/k; the Posaune 16' at its low C 22 -> 61 harmonics within 40 dB (to 4 kHz), a Trompete 8' at C2 bright round its formant and 10 dB down by 4-8 kHz; trims lowered by the added level, K-weighted at the regulation's keys (manual reeds 1.3-3.1 dB, pedal 8' 6.6, 16'/32' 10.4-11.1). The Posaune's top key (67) speaks in 212 ms against the test's 200 with or without this (PJ_ORGAN_REEDTOP=0); not its pressure (the bass's ramp to closing from 320 Hz instead of 200 moved it to 206 ms, G2 not at all): open]** Every reed pipe has at most 16 resonator modes, and its sound is the sum of those modes only, so no reed radiates anything above 16 times its pitch, and the top six of the 16 are tapered. `src/organreed.h:34` (`maxModes = 16`), `:62-64`, `:92-98` (the raised-cosine taper "over the last six", added because the last mode "rang ... a narrow spike ... at ~17 x the pitch"), `:217-224` (the output is `rad`, the modes' weighted sum); `reedVoicing` never raises the count (`src/organ.cc:303-360`; `grep maxModes` finds only the flues' 16 and 24). Expected: the Posaune 16' at its low C (32.7 Hz) has nothing above about 523 Hz, the Contra Posaune 32' nothing above about 262 Hz, a Trompete 8' at C2 nothing above about 1 kHz. The research's own table gives "16′ C2: ≥ 75 harmonics to 5 kHz" for a Posaune and "~45 harmonics each to 1.5 kHz at C1" for the Contra Posaune (research/church_organ.md §3 table and §6). The tests check the reeds' top two octaves only (`tools/test.py`, organ_stops, "the reeds' treble").
+- [inferred] (high) **[fixed 2026-12-03: the organ keeps its paths and nave only when the piece's room is the church;
+  in any other the ensemble tells it so before the first sample (`Tube::playedIn`) and it stands in that room like the
+  others (`PJ_ORGAN_OWNROOM=1`: the old way). A C-G-E chord released at 2 s: 30 dB down after 2.93 s in every room
+  before; now church 2.93, hall 0.52, concert 0.67 s. Its level against a grand's chord: church 10 dB under (as before),
+  hall 6 (was 18), concert 6 (was 8). The positive organ (Positiv stops, own place) still not built. Not heard]** The organ always sounds in its own stone church, whatever room the piece is in. `ownEarly()` and `ownLate()` return the paths' and the nave's switches only (`src/organ.h:125-127`), the ensemble then gives the shared room nothing of it (`src/ensemble.cc:1208-1215`), and nothing in `src/organ.cc`, `organroom.h` or `organnave.h` reads the room's name. So when `-play` puts a piece "in the concert hall" (timpani and an organ, `src/midifile.cc:5065`) or "in the hall, on a positive organ" (`src/midifile.cc:5079`), the orchestra is in that room and the organ is still on a west gallery 7 m up in a 50 x 18.3 x 21.5 m nave ringing 5.3 to 8 s (`src/organnave.h:84-86`). research/church_organ.md §10a says it: "Not done: the positive is the church organ's Positiv stops in its own place and room coupling, not a small instrument beside the cello". Not checked by rendering.
+- [code] (high, rule break) **[fixed (b440894): the draw is an `Rng` seeded by `randomSeed(stop, key)`, `src/organ.cc:1210`; checked 2026-12-03, no other copy of the hash's constants outside src/rng.h]** A home-made random generator. Each Posaune pipe's attack colour is drawn from an inline multiplicative hash, not from `Rng`: `src/organ.cc:1208-1209` (`uint64_t h = (uint64_t(m) + 1) * 0x9E3779B97F4A7C15ull;` then `h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; h ^= h >> 32; h += 0x9E3779B97F4A7C15ull`). It sets the centre frequency, the peak or dip and the tilt of that pipe's speech filter. The repository's CLAUDE.md forbids this ("no inline LCGs ... multiplicative hashes"). The puffs' aims next to it use `Rng` properly (`src/organ.cc:1860`). Two other multiplications are not random sources and are not counted: the calibration cache's file-name hash (FNV-1a, `src/organ.cc:1249-1252`) and the held chord's signature (`sig * 1000003`, `src/organ.cc:2105`, `2126`).
 - [code] (medium) A flue pipe's spectrum is drawn by the voicer's weights, not computed from the pipe's shape. Each mode's drive is `k^-modeTilt x exp(-((k-1)/rollK)^2) x even x chimney` (`src/organpipe.h:164-170`), with the numbers per family fitted to a recorded sample set of seven stops (`src/organ.cc:44-48`, `164-170`, `236-240`; research/church_organ.md §8a). There is no diameter, mouth width or cut-up in the model; the modes sit at `k f (1 + stretch (k - 1))` with one stretch, -0.0015, for every family (`src/organpipe.h:50`, `:130`). The chimney of a Rohrflöte is a Gaussian lift round harmonic number 5 on every key (`chimneyK`, `src/organpipe.h:99`, `:167-168`), not a resonance of a tube of some length.
 - [code] (medium) Many stops borrow another family's voicing (`kStops`, `src/organ.cc:394-541`, ten families in all, `src/organ.cc:292`). The Gemshorn (conical) and the Blockflöte are the open flute; the Flûte harmonique is the open flute with Q x 1.6 and a weaker octave, not a double-length overblown pipe (`src/organ.cc:219-233`); the Dulcian is the Fagott; the Violonbass and the Salicional are the Gamba; the Subbass, Bourdon, Untersatz 32' and Gedacktbass are the Gedackt; every trumpet from the Clairon to the Contra Posaune 32' and the chamade is one "trumpet". The Trompette en chamade has no place or aim of its own: it stands in the Positiv's case as a vertical reed 3 dB louder (`src/organ.cc:459`, and no other use of the token outside the tables).
 - [code] (medium) The reeds' levels are held up by two gain tables. The regulation adds +24.2 to +49.7 dB to every reed (flues: -0.7 to +16.7 dB) so they balance the Principal (`src/organ.cc:567-620`: `oboe8` 24.2, `trompete8` 30.3, `posaune16` 39.0, `fagott16` 44.8, `contraposaune32` 49.7). On top, each reed is "regulated from middle C up, 12 dB down at C5 and 6 dB per octave more" because "from middle C to C7 the reeds rose ~27 dB" in the model (`src/organ.cc:350-367`). A reed's formant is a Gaussian weight on the output's modes (`src/organreed.h:89-91`), a filter where a flared or capped top would be.
@@ -1532,8 +1648,8 @@ The same model with one or two ranks drawn (`src/organ.cc:809-812`).
 
 #### The second organ (`-organ janakkala`)
 The same model with 40 stops, 57 ranks, 3068 pipes chosen by a `j_` prefix from the one stop table (`src/organ.cc:476-540`, `src/organ.cc:692`).
-- [note] [code] (high) It is not regulated. "Regulation copies each stop's nearest large-organ stop and needs doing by ear. Soloed at one key, these came out weak: Pedal Dulcian 16' (-46 dB, against about -26 for Posaun), Tertia (-47), Krumphorn (-44), Gedacktflöt 4' (-44)" (Organ.md "Assumed"). The code still says "(Janakkala's: each as its nearest stop above, to be regulated by ear)" and the copied figures are there (`src/organ.cc:621-661`).
-- [code] (medium) No test touches it: `tools/test.py` has no `-organ` argument and no `j_` token, so none of its 57 ranks is checked for pitch, level or speech.
+- [note] [code] (high) **[regulated by measurement 2026-12-03: every stop alone at three keys against its Principal 8', set to its nearest large-organ stop's balance (within 1 dB; Krumphorn +9.3 dB, Sesquialter +6.9, Gedacktflöt 4' +6.2, the RP Principal -5.1); the Pedal Dulcian at the Principal 16''s level (+12). The ear still to judge]** It is not regulated. "Regulation copies each stop's nearest large-organ stop and needs doing by ear. Soloed at one key, these came out weak: Pedal Dulcian 16' (-46 dB, against about -26 for Posaun), Tertia (-47), Krumphorn (-44), Gedacktflöt 4' (-44)" (Organ.md "Assumed"). The code still says "(Janakkala's: each as its nearest stop above, to be regulated by ear)" and the copied figures are there (`src/organ.cc:621-661`).
+- [code] (medium) **[partly 2026-12-03: `organ_janakkala` plays files through it and checks that they sound from its own stops; pitch and level per rank still unchecked]** No test touches it: `tools/test.py` has no `-organ` argument and no `j_` token, so none of its 57 ranks is checked for pitch, level or speech.
 - [note] (medium) It plays in the large organ's case and church. Organ.md: "The model keeps the large organ's compass and its church"; the Brustwerk "sits in the swell boxes. Their position above the main case is not a true Brustwerk position"; "Both organs still play in the one nave above. A real Janakkala room needs a room per organ, a cruciform shape, a wooden vault, and the case re-laid to fit". Organ.md "Not done: couplers, the Nachtigall, a Janakkala-sized room"; the source's "tremolo for the whole organ" is not built either (the model has the swell's and the Positiv's only).
 - [note] (low) Borrowed and assumed voices (Organ.md "Assumed, because the source does not say"): "Quintadenas use the stopped-wood voicing, without their strong twelfth"; "Trechter Regal and Schalmey use the oboe family"; the mixtures' compositions "are typical ones"; wind pressure, pitch and temperament unknown; the Rückpositiv Principal's shared bass "is not modelled. It is a full rank"; the Querflöt's count "includes 24 extra". Meantone is applied to all stops although on the real organ only "some" have the replacement pipes.
 
@@ -1555,7 +1671,7 @@ default stops 1 + 4 (two 8' rows) with a hammer that kicks row 1's tongues.
   expression (both halves share one wind), the forte lids and the shutters as controls (the lids stay closed), the bass
   latch (Prolongement), the tremolo flap, three more rows, the hammer's own felt tick, and "No recording to fit to".
   `research/reed_organ.md` §11 "Not yet" (line 665). Checked in `src/harmonium.cc`: none of these exist there.
-- [code] (high) The registration cannot change inside a piece and nothing chooses it: it is read once from the
+- [code] (high) **[partly fixed 2026-12-03: a plan chooses it per piece, as Vibrato.md's verdict asked: a slow part of held notes (at most 1.5 chords a second, half its notes 0.9 s or longer) draws the Voix celeste, the rest 8' + 8' (`PJ_HARM_PLAN`; `PJ_HARM_REG` still wins); within a piece it still cannot change. Not heard yet]** The registration cannot change inside a piece and nothing chooses it: it is read once from the
   environment variable `PJ_HARM_REG` (four choices) when the instrument is built (`src/harmonium.cc:125-132`, `:138`). The
   church organ and the tonewheel organ have planners; this organ has none. `Vibrato.md:309` records it as "a céleste row,
   only by `PJ_HARM_REG`; no tremolo stop" with the verdict "try: the céleste drawn by plan in slow pieces".
@@ -1570,17 +1686,32 @@ default stops 1 + 4 (two 8' rows) with a hammer that kicks row 1's tongues.
   **[fixed 2026-12-03: CC 11 on the reed organ is its feet (127 as the keys ask, 0 the softest pressure the reeds speak
   at), not the fader; CC 2 adds as channel pressure does (`PJ_HARMONIUM_CC11` 0 as before). A held chord swelled 127 ->
   30 -> 127: 13 dB down and its centre 708 -> 424 Hz (the fader: 26 dB, the colour kept). The mod wheel's treading
-  tremolo still open. Heard 2026-12-03: "these are good"]**
+  tremolo: fixed 2026-12-03, the feet quicken and deepen with it (a held C4 1.9 -> 3.95 dB from top to bottom, its
+  dips 1.7 -> 2.8 a second; `PJ_HARM_TREMOLO`), not heard yet. Heard 2026-12-03: "these are good"]**
 - [code] (medium) One wind, and the last key pressed decides it for every sounding note: `vel_ = velocity` and
   `setFeet(pressure(velocity), ...)` at each note-on (`src/harmonium.cc:276`, `:283`), held there every block (`:316`).
   A soft note entering over a loud chord takes the whole chord down, and the reverse. The real instrument's answer to
-  this, the double expression, is the first item of the "Not yet" list.
+  this, the double expression, is the first item of the "Not yet" list. **[fixed 2026-12-03: still one wind (the
+  bellows), but the feet shape the tune: a key at or above the top one sounding leads it, softer or louder; an inner or
+  bass key joining moves it only if louder; keys struck together (30 ms) take their loudest; the keys that made the
+  wind let go, the feet ease to the loudest left if softer, in 0.15 s (`PJ_HARMONIUM_LASTKEY=1`: as before). A loud
+  C major chord with a soft D3 joining: -9.7 dB before, +0.4 now; C5 loud and E5 soft at once: -8.4 before (the order
+  of the two decided), -0.7 now. The double expression still not. Not heard]**
 - [inferred] (medium) The per-key level table fitted to the reference sample sets' keyboard shape (`src/gmkeys_data.h:28`, values
   +3.7 to -3.9 dB) is applied under `-play` as a change of the key's velocity, not as a gain: the free reeds are
   one-voice instruments and not in `velocityAsGain` (`src/instruments.cc:284-292`, `src/ensemble.cc:404-411`,
   `velocityRemap` at `src/instruments.cc:298-307`). With one wind that velocity is the wind of all notes, so the key
   "correction" of the last key pressed moves every sounding note, and with it their brightness. The same holds for the
-  accordion, the bandoneon and, per breath, the harmonica.
+  accordion, the bandoneon and, per breath, the harmonica. **[fixed for the reed organ 2026-12-03: the key's level is its
+  reeds' voicing, a gain on their sound, and the wind is the file's velocity through the instrument's curve alone
+  (`Performer::voicesKeys`, `PJ_HARMONIUM_VOICEKEYS`). Measured, it was worse than inferred: through the one wind a key
+  got almost none of its level (asked +2.6 dB, given +0.2; the wind cannot raise one reed), now exactly the table's.
+  Its shape against the SoundFonts 1.5 -> 1.6 dB rms (their own spread 2.3): the table kept. The accordion and the
+  bandoneon the same (`PJ_ACC_VOICEKEYS`), and their arm the reed organ's feet's rule (the tune leads, a soft inner key
+  joining does not take the bellows down, keys together their loudest; `PJ_ACC_LASTKEY=1`: as before): a loud chord with
+  a soft D3 joining -10.1 -> -0.4 dB (bandoneon -12.3 -> -2.0). The harmonica not. And the emitters (tools/gmcompare.py keys and levels, tools/velcurve.py) now keep every row
+  marked "by hand" (before: only the recorders'; the baroque flute's and choir pad's levels, the bright and upright
+  pianos' and slap bass's velocity rows were lost at the next run) and do not write a second row for it. Not heard]**
 - [code] (medium) The voicing is a set of corrections found while fitting, on reeds borrowed from the accordion's scale
   (`accordionReed`, `src/harmonium.cc:30`): the tip's set halved and the stiffness doubled because "the accordion's
   voicing fell 30-60 c" from soft to loud (`:34-38`; `research/reed_organ.md` §11: "up to 66 c flat at C2"); the tongues
@@ -1648,10 +1779,13 @@ from the key velocity; reeds at 96 kHz, half-band filtered to 48 kHz.
   from silence, or under the held notes at 1.7 times that (`src/accordion.cc:343-347`, `:375-382`). A soft single note
   and a loud chord run out alike, there is no look-ahead to a rest, and a legato line of more than 4.25 to 8.5 s gets
   its gap wherever the clock says. (The harmonica has lungs that integrate the flow; the bellows have no volume.)
+  **[looked at 2026-12-03: no figure found for a bellows' volume or a reed's air use while playing (a web search, the
+  Bando Bando restorer's page on air loss: its measuring pressure 1.5 mbar and a 10-step rating, no litres); left
+  open until such a number is found or measured.]**
 - [code] (medium) No noise of any kind: no key or button clicks, no pallet or valve-flap sound, no air or bellows noise
   (no noise source exists in `src/accordion.cc` or `src/freereed.h`). The reeds' leather valves are ideal: the reed of
   the other direction simply gets no supply (`src/accordion.cc:281-284`).
-- [code] (medium) Pitch bend: a full bend gives about -46 cents (`MANUAL.md:2248-2250`), beyond the measured 10 to 35
+- [code] (medium) **[mostly fixed 2026-12-03: the accordion's duct x0.6 (a full bend's A4 -31 c, quarter -6, half -13; C3 -47, the low reeds softer), and each reed's reach by its own pitch, whole to G5, none from C6 (so the 4' sets from C5): C6 -35 -> -7 c (the pallet's choke alone; the bandoneon -38 -> -5) (`PJ_ACC_BENDDUCT`, `PJ_ACC_BENDTOP`). Upward bends still ignored (as on the instrument). Not heard]** Pitch bend: a full bend gives about -46 cents (`MANUAL.md:2248-2250`), beyond the measured 10 to 35
   cents the model cites (`research/free_reeds.md` §2.3), whatever range the file means; upward bends are ignored
   (`src/accordion.cc:385`). The measured limits "impossible above C6; the 4' register bends badly" (same §) are not in
   the model: every reed gets the same heavier duct and choked pallet (`:259-260`, `:277`, `:284`).
@@ -1672,7 +1806,7 @@ The accordion's model with other settings: two reeds an octave apart on every ke
 extra low-pass for the reed blocks. Everything said of the accordion's bellows, noise, controllers and key table holds;
 only the differences follow.
 
-- [run] (high) A held note's level swings slowly. `pajupilli -inst bandoneon -note 82 -secs 5.5` printed "Bb5 target
+- [run] (high) **[looked at 2026-12-03: not the 0.2 c of the octave's tuning: tuned exactly (a trial knob) the swell stays (5.3-5.8 dB on Bb4..D6). The 4' reed's fundamental against the 8' reed's second partial (equal in level) beats at ~0.5 Hz, its partial 46 -> 27 dB: the reeds are tuned at 1000 Pa (TuneTable) and velocity 90 blows 1127, where their pitches drift ~0.6 c apart, the two sizes unequally. A real bandoneon's octaves tuned at one pressure beat so at another; left, the depth to be judged by ear]** A held note's level swings slowly. `pajupilli -inst bandoneon -note 82 -secs 5.5` printed "Bb5 target
   932.3 Hz: played 932.1 Hz (-0 cents) clarity 0.99 rms 0.0339; pitch wobble 0.0 cents, level wobble 65 %"; `-note 81`
   printed "rms 0.0334 ... level wobble 58 %" (level wobble: highest less lowest 50 ms frame over the mean, from 0.4 s on;
   the bellows do not turn within 5.5 s). In the measuring process's short scale run the same two keys read rms 0.0187 and
@@ -1690,7 +1824,7 @@ only the differences follow.
   from 150 Hz to 6 kHz, 5-10 dB under above it". Its 9.5 dB loss is given back by a fixed factor 2.97 "so that
   `src/levels_data.h`'s trim, measured before it, still holds" (`:262-267`): a patch that keeps an older level figure
   valid.
-- [code] (medium) The top three keys have one reed: the upper octave is added only while `m + 12 <= 105`
+- [code] (medium) **[fixed 2026-12-03: the 4' to the top of the table (C8); A#6, B6, C7 +0.3 to +1.3 dB, in tune (0..+1 c); the step from A6 to A#6 now 3.2 dB (was 3.5)]** The top three keys have one reed: the upper octave is added only while `m + 12 <= 105`
   (`src/accordion.cc:129`), so keys 94, 95, 96 of the compass 36 to 96 (`src/bassinst.cc:235`) lose it.
 - [note] (medium) Against the reference sample sets (2026-11-20): ninth furthest of 129, "a slower attack (262 vs 74.5 ms)",
   "the tango marcato wants a quicker attack. Possible FAULT" (`research/gm_compare.md`). Not re-measured since the reed
@@ -1720,7 +1854,7 @@ hands.
   "blow/draw alternation must speak on every note, and does" (`research/harmonica.md` §13), "~3 dB down on the way in"
   (`MANUAL.md:2287-2288`). The owner's recording showed 1.5 to 2 dB going in and 5 to 6 dB coming out
   (`research/harmonica.md` §9).
-- [note] (high) The top octave is weak and uneven. `research/harmonica.md` §13: "A tighter cup made the top octave 10-15
+- [note] (high) **[2026-12-03 later, held 1 s at 90, dry: C5 -22.8, C6 -22.8, G6 -21.5, C7 -29.0, D7 -31.8 dB: the fall now in the top four semitones only, 9-10 dB; without the hands (`PJ_HARP_HANDS=0`) G6 -36.3, D7 -43.9. Open, smaller]** The top octave is weak and uneven. `research/harmonica.md` §13: "A tighter cup made the top octave 10-15
   dB quieter", and the 12 mm cup kept still loses it: the measuring process's scale table falls from rms 0.0677 at Bb5 to
   0.0109 at D7, 15.9 dB (`weak/scale/harmonica.txt`). The per-key table tries to undo it and ends at the generator's
   clamp of ±10 dB (`tools/gmcompare.py:1178`): keys 91 to 96 read -2.3, -8.3, -5.2, -2.0, 9.4, 10.0
@@ -1728,13 +1862,13 @@ hands.
   velocity 64 are already asked at velocity 127 (64 x 10^(10/33.3) = 127.8), with nothing left above; and a jump of 11.4
   dB between neighbouring keys suggests the fit did not settle there. `research/gm_keys.md:31`: shape rms 2.8 dB, the
   largest of the four free reeds.
-- [code] (high) No vibrato of the throat or the breath. `research/harmonica.md` §13 lists "throat vibrato habits
+- [code] (high) **[fixed 2026-12-03: a throat vibrato from the director's cue (`-play`): 6.7 Hz x its rate (+-6 % a note), its delay and coming in by the wheel's law (vibwheel.h), depth 1 its usual; it pulses the pressure at the throat past the breath's own lag (`PJ_HARP_VIBP` 0.25: a long C5 or E4 1.5-2 dB and 5-8 c, against 0.3-0.8 dB and 1-3 c of plain playing), and on a bent note swings the tongue's tuning of the tract (`PJ_HARP_VIBC` 22 c); `PJ_HARP_THROATVIB` 0: none. The mod wheel stays the hands'. The group's two open failures as before. Not heard yet]** No vibrato of the throat or the breath. `research/harmonica.md` §13 lists "throat vibrato habits
   (CC-driven vibrato only through the player's vibrato setting)" as not yet, but the player's vibrato setting is not read
   at all: `vibDepth_`, `vibRate_` and the director's vibrato cue (`src/performer.h:69-76`) are used nowhere in
   `src/harmonica.cc`. The only modulation is the hands' flutter (mod wheel or habit, `:487-489`). The owner's diatonic
   recording has a throat vibrato of 6.0 to 7.4 Hz, 12 to 36 cents (`research/harmonica.md` §9); `Vibrato.md:311`: "try:
   the throat's vibrato on a held, bent note: pitch, not hands".
-- [code] (medium) No breath noise. The recordings have it at about -25 to -35 dB under the tone, -12 to -30 dB in
+- [code] (medium) **[fixed 2026-12-03: a turbulent flow of its own (the mean flow over 5 ms to the 1.5th power x noise in ~0.6-5 kHz, by `Rng`), radiated with the rest (`PJ_HARP_NOISE` 1; 0: none): held notes dry, noise against tone -30.6 dB (G4 mf), -30.3/-25.9 (C4 soft/loud), -34.1/-30.6 (C6), -28.5 (C3); without it -36..-41. Transitions not measured. Not heard yet]** No breath noise. The recordings have it at about -25 to -35 dB under the tone, -12 to -30 dB in
   transitions and chords (`research/harmonica.md` §7 "Noise"); `src/harmonica.cc` and `src/freereed.h` have no noise
   source, and the plan (§10) never had one. Expected: cleaner than the "soft, breathy, close-miked tone" the note
   describes for the jazz chromatic (§8).
@@ -2307,7 +2441,7 @@ Not made by the guitar code: a scraped string on a small body in `src/sfx.h` and
 
 - **double-bass**: steps between neighbours: C2 to D#2 +6 dB, A4 to C5 +9 dB; C3 in the room, lines on: a harder key softer: 112 to 127 -4 dB.
 - **electric-bass**: eight strokes in a second differ by 8 dB. **[2026-12-03: E2 eight 0.1 s strokes at 100, dry: 3.2 dB apart, the first loudest]**
-- **fretless-bass** **[2026-12-03: F#4 -12 c by `-note`; its intonation is played by ear against the band (the fretless's own rule), left]**: off by 10 c or more: F#4 -12; steps between neighbours: C2 to D#2 +7 dB, F#2 to A2 -7 dB, F#3 to A3 +7 dB.
+- **fretless-bass** **[2026-12-03: F#4 -12 c: over the board's end (D#4) it is the D string's natural 5th harmonic, a pure third, 14 c under the tempered one by physics (Jaco's are as flat); left]**: off by 10 c or more: F#4 -12; steps between neighbours: C2 to D#2 +7 dB, F#2 to A2 -7 dB, F#3 to A3 +7 dB.
 - **slap-bass-1**: steps between neighbours: F#2 to A2 +10 dB, C3 to D#3 -9 dB.
 - **synth-bass-1** **[2026-12-03: silent before its first key now (2.7: the circuits' pre-key silence)]**: a held note moves -4 dB from its second to its eighth second; sounds before its first note at -67 dB alone; sounds before its first note at -76 dB in the room.
 - **synth-bass-2** **[2026-12-03: silent before its first key now (2.7: the circuits' pre-key silence)]**: sounds before its first note at -70 dB alone; sounds before its first note at -72 dB in the room.
@@ -2652,12 +2786,12 @@ Chosen by the director for a busy line; the owner preferred them there by ear, s
 
 - **violin** **[2026-12-03: C5 +2 c]**: off by 10 c or more: C5 -10; steps between neighbours: C6 to D#6 +8 dB.
 - **viola**: a 60 ms note is 16 dB under a 1 s note.
-- **cello** **[looked at 2026-12-03: `-note` C#2..E2 -4..+10 c (D#2 +10, wobble 8.5 c), F2 read +1208 c: played at 87.2 Hz, its fundamental 24 dB under the octave (a cello's lowest notes radiate little fundamental below the body's resonances), so the tracker takes the octave. Left]**: off by 10 c or more: D#2 +15; steps between neighbours: D#2 to F#2 -6 dB, D#6 to F#6 -6 dB, A6 to C7 +10 dB.
-- **contrabass** **[looked at 2026-12-03: F#4 alone, -16 c (D4, E4, G4, A4, C5 within 2 c); stopped, not a harmonic (those are the 2nd-4th only), so its stop on the string; `BowPlayer` was being changed in another session at the time, left to it]**: off by 10 c or more: F#4 -16; steps between neighbours: A4 to C5 +6 dB.
+- **cello** **[2026-12-03: D#2 now -7 c (the ring tuning's thirds gone, see the contrabass); looked at: `-note` C#2..E2 -4..+10 c (D#2 +10, wobble 8.5 c), F2 read +1208 c: played at 87.2 Hz, its fundamental 24 dB under the octave (a cello's lowest notes radiate little fundamental below the body's resonances), so the tracker takes the octave. Left]**: off by 10 c or more: D#2 +15; steps between neighbours: D#2 to F#2 -6 dB, D#6 to F#6 -6 dB, A6 to C7 +10 dB.
+- **contrabass** **[fixed 2026-12-03: the ring tuning (stopLength's ringCents) took F#4 to the open D's fifth partial, a just third 14 c flat; now octaves, fifths and fourths only (`PJ_RING_FIVE`): F#4 -16 -> -2 c, C#4 -14 -> -1; the cello's D#2 +10 -> -7, the violin's C#5 -12 -> +1, the fiddle's Bb3 +20 -> +8, F4 +17 -> +4, C#5 -12 -> +1, C#6 -17 -> -3]**: off by 10 c or more: F#4 -16; steps between neighbours: A4 to C5 +6 dB.
 - **pizzicato-strings**: **[fixed 2026-12-03: plucked; starts 26 .. 56 ms; key row refitted on its plucks]** steps between neighbours: C6 to D#6 +8 dB; start uneven over the keys: 2 to 169 ms (latest A1).
 - **harp**: steps between neighbours: C1 to D#1 +8 dB, D#3 to F#3 -6 dB, F#3 to A3 +7 dB, D#4 to F#4 -7 dB, F#4 to A4 +7 dB, D#6 to F#6 +9 dB, F#6 to A6 -7 dB, A6 to C7 -6 dB.
 - **strings**: steps between neighbours: C6 to D#6 +9 dB; start uneven over the keys: 2 to 69 ms (latest A1).
-- **slow-strings** **[looked at 2026-12-03: the section's mean held 3 s, C5 -3, G5 -9, C6 -12, E6 -4, G6 -1 (the strings' C6 -4): twelve seats' stops averaged, a little flat high; open, small]**: off by 10 c or more: C6 -10; starts late: median 58 ms; start uneven over the keys: 8 to 186 ms (latest A2).
+- **slow-strings** **[looked at 2026-12-03: partials tracked 1-5 s, dry: G5 -10, C6 -7, D6 -11 c against the strings' -7, -1, -5 and one violin's -4, -2, -6; not the ear (`PJ_STRING_EAR=0` the same) nor the seats' stops (symmetric, 6 c); the slow section bows towards the fingerboard (brightness 0.7 against 1.25), and a bowed string flattens with force far from the bridge, 3-5 c here. The player's ear on their own stop would take it back; `BowPlayer` and `bass.cc` were in another session's hands, left]**: off by 10 c or more: C6 -10; starts late: median 58 ms; start uneven over the keys: 8 to 186 ms (latest A2).
 - **synth-strings-1** **[2026-12-03: silent before its first key now (2.7: the circuits' pre-key silence)]** **[looked at 2026-12-03, its strokes: eight at 8 a second, -42 .. -26 dB: the first under its slow attack (a string machine's), the rest within 6 dB as the ensemble's chorus turns; left]**: start uneven over the keys: 18 to 87 ms (latest A4); a 60 ms note is 16 dB under a 1 s note; eight strokes in a second differ by 16 dB; sounds before its first note at -77 dB alone; sounds before its first note at -81 dB in the room.
 - **synth-strings-2** **[2026-12-03: F#4, C5, D#5, F#5 within 1 c held 3 s (the pulse width's period fix, Status 2.8)]**: off by 10 c or more: F#4 -10, C5 +10, D#5 +10, F#5 +10, C6 +10, D#6 +10, F#6 +10, A6 +10, C7 +10; eight strokes in a second differ by 8 dB; sounds before its first note at -74 dB alone; sounds before its first note at -79 dB in the room.
 - **orchestra-hit** **[2026-12-03: silent before its first key now (2.7: the circuits' pre-key silence)]**: sounds before its first note at -48 dB alone; sounds before its first note at -54 dB in the room.
@@ -3004,7 +3138,7 @@ is a prescribed force (rise, hold, slip). Players in `src/modalinst.cc`.
   says what of the research was left out.
 
 #### sitar (GM 105)
-- [code] (high) **Tuned to C# whatever the piece.** Sa is C#3; the 13 sympathetic strings are fixed at C#4 .. F5 of
+- [code] (high) **[fixed 2026-12-03: Sa by the piece's key (A#2..E3, or the tonic as Pa from F to A), the tarafs on its scale (`PJ_SITAR_SA`); a G-major phrase leaves B4 ringing 25 dB, G#4 and C#5 -45 (were -13 and +9); a test in `modals`. Not heard yet]** **Tuned to C# whatever the piece.** Sa is C#3; the 13 sympathetic strings are fixed at C#4 .. F5 of
   one scale, the drones at C#2 and G#2, the chikari at C#4 and C#5 (`src/modalinst.cc:488-524`). No code retunes them
   to the file's key (no "sitar" or "taraf" in `src/midifile.cc` or the director); `research/sitar_shamisen.md` 1.5
   asked for "a 'raga' setting ... retunes the 13 taraf". Expected: in other keys the halo answers only by accident,
@@ -3057,7 +3191,7 @@ An older, separate model: a published bowed-string waveguide (two delay lines an
 comment names the toolkit it comes from) pushing nine body modes (`src/modalinst.h:71-87`,
 `src/modalinst.cc:278-327, 604-627`). It also plays the violins in the orchestra hit.
 
-- [run] (high) **[fixed by 2026-12-03 (the fiddle on the violin's model): no note an octave or a fifth off; seven of the scale 11-20 c (G#3 +11, A3 +14, Bb3 +20, F4 +18, C#5 -12, C#6 -18, B6 +12), open]** **Wrong notes across the compass.** `-inst fiddle -scale` printed E4 658.4 Hz (+1198 cents), D5
+- [run] (high) **[fixed by 2026-12-03 (the fiddle on the violin's model): no note an octave or a fifth off; seven of the scale 11-20 c (G#3 +11, A3 +14, Bb3 +20, F4 +18, C#5 -12, C#6 -18, B6 +12), open; 2026-12-03: Bb3, F4, C#5, C#6 were the ring tuning's thirds, now +8, +4, +1, -3; G#3 +10, A3 +11, B6 +10 left: the violin's too (A3 +7 held still, no vibrato or tremor), stopped notes near the nut 3-7 c sharp on the G and D strings while the open strings are exact, the finger's stop in `bass.cc` (another session's at the time)]** **Wrong notes across the compass.** `-inst fiddle -scale` printed E4 658.4 Hz (+1198 cents), D5
   +1198, D#5 +1196, C6 +1196, C#6 +696, E6 +696, F6 +1191, B6 +699; the other notes -1 to -9 cents, flatter the
   higher. `-inst fiddle -note 88 -secs 2` alone printed "E6 target 1318.5 Hz: played 1971.4 Hz (+696 cents) clarity
   0.98". `Violin.md` records only E6. The test reads keys 60, 69, 81 and fits within +-100 cents
@@ -3206,7 +3340,7 @@ steepening as a side chain, played by `HornPlayer` (`src/hornplayer.cc`) with a 
   section's code says of the same control "their roll reaches only ~30 c" (`src/brasssect.cc:1241-1244`).
   A written fall, doit or smear of General MIDI's two semitones is played as a small lip bend on the solo
   trumpet. The bend range (RPN 0) is not read anywhere in `src/midifile.cc`.
-- [code] (medium) Vibrato is a pulse of the lungs' pressure only (`src/hornplayer.cc:438`,
+- [code] (medium) **[partly fixed 2026-12-03: the jaw's vibrato on the valved brass (trumpet, muted trumpet, horn, tuba; not a section's seat): the lips' resonance x e^(+-0.036) at the director's usual depth, the breath's pulse half (`PJ_JAW_VIB`): a trumpet line's long C5 and E4 swing 17-55 c peak to peak (2-5 before, the breath alone), 1.1-2.9 dB. The hand's vibrato by the valves still not. Not heard yet]** Vibrato is a pulse of the lungs' pressure only (`src/hornplayer.cc:438`,
   `src/performer.h:20-37`). `research/trumpet.md` 7 names jaw vibrato as the most common on brass and
   proposes modulating the lips' resonance, with hand vibrato by the valves in jazz; neither is built.
 - [code] (medium) Compass: sounding E3 to B-flat 5, partials 2 to 8 with 7 unused (`src/brass.cc:188-196`).
@@ -3271,18 +3405,26 @@ A single horn in F on the same model: a designed (not measured) bore fitted for 
   of view"), so it is not listed as a fault; it is listed because it stands in for a missing loud register,
   and because of what the note says is "Not done: the room (the bell's direction for the direct sound and
   each reflection differently; here one shelf for all of it), the hand".
-- [run] (high) G2 does not speak and five notes are out of tune. `-cal`: "MIDI 43 does not sound in its
+- [run] (high) **[partly fixed 2026-12-03: G2 speaks. Its 1+3 third partial is 76 c under the note in the waveguide (93.8 Hz) and, like F#2, speaks only from breath x1.45; the calibration now blows a note with no candidate within 15 c harder still, x1.7 and x2 (kept if in tune, or if nothing else spoke; `PJ_CALHARDER`): G2 x2, -cal +21 c, played +14 c at 90, steady. The other brass's tables unchanged (diffed). Not heard yet]** G2 does not speak and five notes are out of tune. `-cal`: "MIDI 43 does not sound in its
   register"; F#2 +22 c, G#2 -14 c, A#2 +23 c, C#4 +15 c, D4 +14 c. `-inst horn -note 43 -secs 2` printed
   "played 49.4 Hz (-1186 cents) clarity 0.04 rms 0.0004". The test accepts it: the horn needs 90 % of its
   notes where the others need 95 % (`tools/test.py:766`), and one note in five may be over 10 c (line 783).
 - [code] (high) No hand in the bell: "No hand in the bell yet: the partials above ~600 Hz are weak, as on an
   open horn" (`src/brass.cc:16-17`). `research/horns.md` 4.3 and 9.1 put the hand in the minimal model: it
   strengthens the resonances above about 450 Hz, lowers and darkens. Stopped notes and hand-stopping are
-  not built either.
+  not built either. **[fixed 2026-12-03 (the open hand): the bell's last 110 mm narrowed by the hand to 45 %
+  of the area at the mouth, research/horns.md 4.3's preset, and the main slide pushed in 32 mm for it (the hand
+  left partials 8-17 17-23 c flat; now 2..16 -9..+9) (`PJ_HORN_HAND`, `PJ_HAND_SHARE`, `PJ_HAND_MM`,
+  `PJ_HAND_CUT_MM`; tools/brass.py `with_hand`). Read by `-imp`: the peaks above 450 Hz 0.6-1.7 dB higher, and
+  peaks on to 1 kHz where they stopped at 611 Hz. A phrase's energy under 450 Hz +2 dB of the whole, 1.5-4 kHz
+  -0.5; its level without the volume lines the same, with them 1.2 dB under (the horn's loudness map refitted).
+  `brass` passes (the waveguide against brass.py 10.8 c worst), the slurs 3 of 522 fail (nine in ten settle within
+  236 ms, 193 before), the calibration as before (6 notes over 10 c, rms 8.2 c, 7.8 before) and the loud side as
+  open as it was (11 notes reach 0.8, 10 before). Stopping not built. Not heard]**
 - **[partly fixed 2026-12-03: brassiness, 1.7 m read at the cylinder's end; the lips pressed when loud tried and left out, they did not open the loud side]** [code] (medium) No brassiness and no pressing of the lips when loud: `kHornLips` (`src/brass.cc:53-54`) ends
   before `nlLen`, `dynH` and `dynP`, so `src/horn.cc:122` skips the steepening. The research calls it the
   instrument that needs it least; expected: no cuivré at ff.
-- [run] (medium) The slur check fails: "slurs: the horn slurs: 13 of 518 fail (limit 8)" (the measuring
+- [run] (medium) **[fixed 2026-12-03: re-practised (`tools/slurs.py practice horn`, 477589 renders) on today's horn: 3 of 522 fail, nine in ten settle within 193 ms; the check passes. Not heard yet]** The slur check fails: "slurs: the horn slurs: 13 of 518 fail (limit 8)" (the measuring
   process's `test.log` line 16). `src/slur_data.h` has 81 horn rows marked `fails` (tongued instead).
   `research/slurs.md` 6 and 9: "The horn still arrives 15 c outside on a typical slur and takes 125 ms: the
   least improved"; trills are slow (below C#3 "3 .. 6 or none").
@@ -3307,7 +3449,7 @@ A tenor trombone with F attachment from a published measured bore; the slide is 
 as it moves (`src/horn.cc:319-326`), at 32 kHz. The best behaved of the four in the calibration (42 of 42
 notes, none over 10 c).
 
-- [run] (high) Random playing drives it far over full scale: "fuzz 10 s seed 1: peak 11.377" (`test.log`
+- [run] (high) **[looked at 2026-12-03, kept: the 11.4 is one shock front (-0.9 to 11.4 in three samples, then a smooth fall over 10 samples: the bore's steepening) on C#5 at velocity 126 with the fuzz's breath +0.5 and dynamics near 1, 15x its 25 ms rms; the note's rms 1.3, +15 dB over a mezzo-forte's 0.24. A trombone's fortissimo high is so (shock waves, +30-40 dB over mf at 1 m): the extreme of random controls, not a blow-up. The output stage limits a file's mix]** Random playing drives it far over full scale: "fuzz 10 s seed 1: peak 11.377" (`test.log`
   line 176), 10.8 in `Player.md` ("Not looked into"), 8.6 in `Trombone.md` ("a fast inward slide now raises
   the pressure, as it should"). A mezzo-forte note is about 0.24 rms on that scale
   (`src/hornplayer.cc:164`). The fuzz check fails only on a NaN or a reset (`src/main.cc:217-218`), so
@@ -3330,7 +3472,7 @@ notes, none over 10 c).
   enters the cup but is not taken from the mouth (still so: `src/horn.cc:435, 466`). Also there: "a brief
   low reading (about -300 cents for one 12 ms frame) 50 ms into a same-partial down-slur ... was not looked
   into", and the new bell radiation is "Not listened to".
-- [code] (medium) No slide vibrato and no glissando from a file. Vibrato is the breath's pulse as for all
+- [code] (medium) **[partly fixed 2026-12-03: a solo trombone's pitch wheel moves the arm (General MIDI's +-2 semitones; a file's own bend range read), the air column's length x 2^(-cents/1200) over the note's position, never shorter than 1st, the lips following the pitch (`PJ_SLIDE_BEND`): F3 bent down reaches -183 c (the lips alone: -17), up +40 (1st position: the lips alone, as on the instrument). And the vibrato by the arm, +-18 c at the director's usual depth (research/trombone.md 7.3: +-10..25 classical and ballad), the breath's pulse a quarter with it, but in 1st position (`PJ_SLIDE_VIB`): long notes swing 17-46 c peak to peak (5-12 before). `brass` passes. The section's trombones as before. Not heard yet]** No slide vibrato and no glissando from a file. Vibrato is the breath's pulse as for all
   brass, and in the section the trombones have none (`src/brasssect.cc:1222`); `research/trombone.md` 7.3
   asks for a slide vibrato. The slide glides only on the keyboard's portamento gesture or, in the section,
   on a pitch bend past a semitone; a solo trombone's bend is the lips' 30 cents (see the trumpet).
@@ -3350,7 +3492,7 @@ notes, none over 10 c).
 A CC tuba with four valves at 20 kHz. Its bore is not a measured one: "no published bore was found, so the
 shape is fitted" to one instrument's open resonances (`src/brass.cc:365-370`).
 
-- [run] (high) A1 is a quarter tone flat. `-inst tuba -cal`: MIDI 33 -48 c, MIDI 34 -17 c, MIDI 37 +26 c.
+- [run] (high) **[partly fixed 2026-12-03: the slide pulls refitted by calibrating: A1 1+2 with no pull (its +52 flattened it, and a valve's slide cannot go in), Ab1 216 -> 150, C#2 186 -> 250; -note at 90: Ab1 -9 -> -4, A1 -41 -> -16, C#2 +20 -> +4 c (the calibration's centre +14/-21/+10, was -19/-48/+26); the brass tests pass. A1 still 16 c flat: its slot is so with either fingering. Not heard yet]** A1 is a quarter tone flat. `-inst tuba -cal`: MIDI 33 -48 c, MIDI 34 -17 c, MIDI 37 +26 c.
   `-inst tuba -note 33 -secs 2` printed "A1 target 55.0 Hz: played 53.7 Hz (-41 cents)". The test passes
   with "3 over 10 c" (`test.log` line 179).
 - **[partly fixed 2026-12-03: the soft side, 28 of 38 notes down to 0.15 (6); the loud caps as they were]** [run] (high) Its low register has almost no dynamics. `-cal`: 16 of 38 notes have a softest dynamics of
@@ -3436,7 +3578,12 @@ breath (`src/choir.cc`, `src/singer.cc`). The owner approved its voice: "choir-a
 
 - [run] (high) **[fixed 2026-12-03: the measure, see 3]** One note is out of tune in the test: "FAIL choir: in tune, A1 .. C6 and folded beyond (within
   10 c): 81 +11c" (`test.log` line 1075; open in `TODO.md:79`).
-- [note] (high) "Not done: fast runs glide like a siren (no breath pulse per note)" (`handover.md:43`). Still
+- [note] (high) **[partly fixed 2026-12-03: each slurred note of a fast run is pulsed by the breath: the singer's
+  pressure dips 25 % and comes back over 40 % of the notes' spacing (25-60 ms) for notes under 0.25 s apart, less to
+  none at 0.4 s (a slow slur stays a glide), the pitch moves there in 22 ms instead of 35, a breath of air with each
+  (`PJ_CHOIR_RUNPULSE`, the depth; 0: as before). One singer's level dips at each note of a run at 0.125 s: median 6.6
+  -> 6.8 dB (the glide's own formant dip is most of it; the pulse ~2 dB at the source), 24 singers smear it further. The
+  depth is a first value for the ear, not measured on singers. Not heard]** "Not done: fast runs glide like a siren (no breath pulse per note)" (`handover.md:43`). Still
   so: a singer holding a note takes the next as a slur and returns before anything else (`src/choir.cc:207`),
   and its pitch then follows with a 35 ms time constant (`src/choir.cc:282`).
 - [code] (medium) The folds are drawn, not computed: a raised-cosine opening and a cosine closing at the
@@ -3446,7 +3593,7 @@ breath (`src/choir.cc`, `src/singer.cc`). The owner approved its voice: "choir-a
 - [code] (medium) A level table hides a 35 dB slope: "a lone key's choir ... rose 35 dB from E2 to C6", and
   each singer is trimmed by its note from +15.9 dB to -12.0 dB (`src/choir.cc:74-86`). `handover.md:44`:
   "the choir is 1-3 dB quieter on single notes and was not re-balanced".
-- [code] (medium) The director's vibrato does not reach the singers. `SingerPlayer` has a `vibRate_` of its
+- [code] (medium) **[fixed 2026-12-03: in `-play` each singer takes the director's cue on its seat's own: depth and rate as factors (rate within x0.7..1.4), the delay the director's plus the seat's own difference from 0.3 s, so the voices still come in one by one (`PJ_CHOIR_DIRVIB` 0: the seat's alone). A long A4 in a test line: its first 0.4 s steadier (pitch sd 34 -> 22 c), the held part as before. Not heard yet]** The director's vibrato does not reach the singers. `SingerPlayer` has a `vibRate_` of its
   own with the base class's name (`src/choir.h:169`) and reads only its seat's rate, extent and delay
   (`src/choir.cc:288`). `Player.md` 2: "the director's vibrato (rate, depth, delay) is written to the base's
   and never reaches a choir singer. Open, for the ear".
@@ -3472,7 +3619,7 @@ breath (`src/choir.cc`, `src/singer.cc`). The owner approved its voice: "choir-a
 The same choir as a row of settings: the women lead on [u], the men only below C4, softer and breathier
 (`src/choir.cc:38-45`). Only what differs:
 
-- [code] (medium) The level steps where the men drop out. `src/gmkeys_data.h:63`: +10.0 dB (the ceiling) on
+- [code] (medium) **[fixed 2026-12-03: the choir's key rows never reached it. Its keys go from `Ensemble::choirKey` to its singers' lungs and past the ensemble's key gains (`velocityGainDb`, `velocityRemap`), so `-play` sounded the same with `PJ_NOGMKEYS` (voice-oohs C4 and E5: -25.3 and -8.5 dB either way; after: the miss 5.2 -> 1.4 dB rms, the choir's 0.9) and every fitting round, seeing no change, pushed the rows further to the limits. Now each singer adds its variant's row at the note it sings, in a file only, as the ensemble says (`SingerPlayer::setKeyRows`, src/choir.cc). The two rows (choir, voice-oohs) refitted from the voices' own shapes measured with the table off: the choir's spans 3.9 dB, voice-oohs' 17.5 (+8.8 at C#4 where the men drop out, -8.6 at D#5 where the women's top opens), inside the limits. The programs 85 and 91 measured pajupilli's voice-lead and choir-pad, but `tools/gmcompare.py` named each row for the first font's instrument, so their rows went to the synth voices that lost those programs (lead-voice, pad-choir); it names them for what pajupilli plays now (only these two differed). choir-pad's row added from its own shape (14.4 dB of span; the miss after it 1.4 dB rms). voice-lead gets none: in a file it is the lead singer (src/jazzsinger.h), with its own trims; the choir's few singers sing it only with `PJ_SINGER=0`. The lead-voice and pad-choir rows stay for those synth voices, but a full `--emit` would now drop them (no program measures them)]** The level steps where the men drop out. `src/gmkeys_data.h:63`: +10.0 dB (the ceiling) on
   keys 59 to 61 and -10.0 dB (the floor) from key 73 up. `research/gm_compare.md`, 54: "Uneven over the keys
   ... Above C4 the men drop out (a DELIBERATE split), but the level then jumps there".
 - [code] (low) Its tuning check is looser than the choir's (12 c against 10, four notes:
@@ -3507,7 +3654,7 @@ singer was set by the owner's ear, dated in the code; those choices are not list
   (mean -1.12 ...): harmless while every consumer is high-passed, but a thump on each fricative on a path
   that is not" (`src/puhuja/line.cc:291-293`). Open in `TODO.md:95` and in `src/puhuja/CHANGES.md`
   ("to be replaced when it can be judged").
-- [note] (high) What the singer practised is older than the voice it sings with. The speech model's
+- [note] (high) **[fixed 2026-12-03: practised again on the speech model as it is (30 min, 12 jobs). Before trimming its notes miss as before (3.6 c, 6.2 dB mean): the model's updates hardly moved the singing. The practice's own noise moved some edge notes (the mezzo's G#5 to +79 c); each note and way kept the better of the two practices by its result: notes now 1.26 c and 0.69 dB off on average (were 1.67, 0.85), the ways' arrival 16.4 c (16.9). `lead_singer` passes. A few notes still fail in both (worst 127 c, 18 dB)]** What the singer practised is older than the voice it sings with. The speech model's
   parameters were replaced on 2026-11-28 (120 defaults), 11-30 (15) and 12-01 (22); each entry in
   `src/puhuja/CHANGES.md` ends alike: "The singers have not been measured or heard with it ... their
   practised data was learned before it" (`src/singer_data.h`).
@@ -3534,7 +3681,7 @@ singer was set by the owner's ear, dated in the code; those choices are not list
   ("not yet by ear"), the larynx setting ("values to be set by ear"), a register entry ("Not yet judged by
   ear"), the new generator's draws ("Not yet measured or heard"); `PJ_SINGER_EAR_HZ` is "not heard by anyone
   yet, so it is off" (`src/jazzsinger.cc:173-179`).
-- [code] (medium) No check in `tools/test.py` sings it, and `MANUAL.md` does not mention it (no "PJ_SINGER",
+- [code] (medium) **[fixed 2026-12-03: `lead_singer` in tools/test.py sings a line (since b254bf9); MANUAL has a section "The lead singer" and the leads' table names `voice-lead` for GM 86. The level rows still missing]** No check in `tools/test.py` sings it, and `MANUAL.md` does not mention it (no "PJ_SINGER",
   no "voice-lead"; line 3330 still gives GM 86 to `lead-voice`). It has no row in either level table
   (`TODO.md:80`: "sits right (+0.1 dB)").
 
@@ -3575,7 +3722,7 @@ key with the older spoken vowel rows (`src/lead.cc:204-209, 308-313`).
   cannot find is left at defaults and stays silent or wrong (the horn's G2). The ear that trims a held note
   reaches 0.8 % of the lips' tension because "at 2 % a horn's ear ran away 35 c flat on E4"
   (`src/hornplayer.cc:450-455`).
-- [code] (medium) The per-key table fitted to SoundFonts stands at +-10 dB for the trumpet, trombone, horn,
+- [code] (medium) **[partly fixed 2026-12-03: two of the six never heard their rows, which is why they ran to the limits. voice-oohs (see its entry) and the brass section: its seats' gains asked `velocityGainDb` with no key (src/brasssect.cc), so `-play` sounded the same with `PJ_NOGMKEYS` (-41.0, -31.6, -24.3 dB at D3, D4, D5 either way). Now each seat asks at the note it plays (`PJ_BRASS_KEYROWS`, 0: as before); the row refitted from the section's own shape, measured with the table off: 26.6 dB of span (a lone low key's unison far under a high one's), so a wide row as the ocarina's, -24.6 .. +2 (KY_WIDE), the level's trim raised by the 11.1 dB it was shifted (-2.2 -> 8.9; its level's miss -12.3 -> -12.2, unchanged as meant). Then 4.6 dB more (13.5): heard, a unison key read 3.6 dB under the trumpet where the check asks 1-3 over, and the fonts' comparison had it 4.8 dB under the others' usual miss. The suite's balance check now reads four keys +4.1 dB over one (asks 5-9; the chord's upper notes lower on the row) and velocity 40 -> 127 16.8 dB (asks 10-16; the +6 dB cap had squashed the top while the row stood at +10): left for the ear. The key's miss 7.8 -> 2.2 dB rms, what is left alternating key to key (the voicings). The trumpet, trombone, horn and tuba do hear theirs: open as below. Not heard]** The per-key table fitted to SoundFonts stands at +-10 dB for the trumpet, trombone, horn,
   tuba, brass section and voice-oohs (`src/gmkeys_data.h:63-71`). The owner's rule is that the ear outranks
   these metrics, so the finding is only this: the correction asked is larger than the table gives, and for
   the brass the breath's f^1.45 law is the named cause.
@@ -3583,7 +3730,7 @@ key with the older spoken vowel rows (`src/lead.cc:204-209, 308-313`).
   the choirs, per player through the notes in the section, nothing on the lead singer; the bend range is
   never read. Channel pressure is the breath (`src/midifile.cc:7595-7597`). The mod wheel reaches none of
   them (`src/midifile.cc:7579-7585`). Expression (CC 11) is a fader, and the breath too only in the section.
-- [code] (medium) Only the trumpet and the muted trumpet take planned breaths (`src/midifile.cc:1537`).
+- [code] (medium) **[fixed 2026-12-03: the horn, the trombone and the tuba too, by the same plan on their own air (x1.0, x1.5, x2.1 the trumpet's at a key; `PJ_BRASS_BREATHS`): a 64-note trombone line, 8 breaths, the least left 25 %. `volume_lines`, `brass` pass. The reeds and flutes still not. Not heard yet]** Only the trumpet and the muted trumpet take planned breaths (`src/midifile.cc:1537`).
   `Breathing.md` 10: "Not done: ... trombone, horn, tuba"; 4.3: "The horn player's pressure has no memory
   ... The thirtieth note of a breath gets what the first would".
 - [note] (medium) The volume lines are on by default for the winds, brass and choir, and the last commit
@@ -3691,7 +3838,7 @@ the calibration found the note to hold.
 #### flute (GM 74), flute-c
 A measured student concert flute (bore and 17 holes from Dickens' measurements, `src/flute.cc:28-59`), a jet-drive excitation on a
 waveguide bore, a player with lungs, glottis, tongue and lips; every note calibrated at start.
-- [run] (high) Above D5 the flute has no soft playing. `-inst flute -cal`: softest dynamics 0.05 for B3 to D5, then 0.50 (D#5),
+- [run] (high) **[partly fixed 2026-12-03: the calibration lets the lips come forward as the breath falls (the jet's length x (breath / mezzo-forte's)^(s/2), s 0.5 or 1, learned per note, `Calibration::jetSoft`, `PJ_CALSOFTJET`; only where the note then also holds when held): softest 0.05 for D5 to C7 except D#5, A6, B6 (0.50: the soft jet broke them held, kept as before) and D6 (0.20). A velocity-24 line E5..E6 2 dB softer, in tune. Not heard yet]** Above D5 the flute has no soft playing. `-inst flute -cal`: softest dynamics 0.05 for B3 to D5, then 0.50 (D#5),
   0.25, 0.25, 0.15, 0.35, 0.45, 0.35, 0.45, 0.50, 0.45, 0.45, 0.50 (E5 to D6) and 0.35 to 0.50 for every note D#6 to C7. The player clamps the
   dynamics there (`src/player.cc:585`), so a soft key in the second and third octave is blown no softer than that and turned down
   by the gain table (see "Across the family").
@@ -3700,7 +3847,7 @@ waveguide bore, a player with lungs, glottis, tongue and lips; every note calibr
   need the jet at x0.70, the calibration's last resort (`src/calibrate.cc:652-655`); the lips sit at 1.8 to 2.5 mm uncovered
   (A6 3.2 mm).
   The suite accepts 40 c for D6 to C7 (`tools/test.py:60-83`; the log: worst 38 c).
-- [note][code] (high) The model's own dynamic range is small. MANUAL.md "Status": "the dynamic range is still small (C4 pp -> ff:
+- [note][code] (high) **[measured 2026-12-03, unchanged: dynamics 0.1 -> 0.9 give 4.5 dB at C4, 3.7 at C5, 3.6 at C6 (0.8-1.6 s, -inst flute -note -dyn); the colour moves more: the partials above the fundamental +6.9 dB against it at C4, +3.2 at C5, none at C6. The velocity table carries the rest as a gain]** The model's own dynamic range is small. MANUAL.md "Status": "the dynamic range is still small (C4 pp -> ff:
   3 dB) and the low register's odd harmonics are now weak". Still true by the tables: `src/velgain_data.h:40` gives the flute
   -33.5 dB at velocity 8 and +4.2 at 127 where the General MIDI curve wants -35.0 and +5.0, so the model itself supplies about 2.3 dB
   of the 40; `src/midifile.cc:152-155` says "the flute's ~4 dB a unit" of the director's 20. Expected: loud and soft differ in level
@@ -3746,10 +3893,15 @@ The concert flute resized (x1.3348 and x2 in length, bores 26 and 35 mm), at 36 
 - [code] (medium) No velocity table, no key table and no loudness map: `alto`, `bass` and `flute-c` have no row in
   `src/velgain_data.h`, `src/gmkeys_data.h` or `src/linemap_data.h`. Without a row the instrument's own response is taken as the
   General MIDI curve (`src/instruments.cc:135-141, 172-175`). Expected: nearly the same loudness at every velocity. They are not
-  General MIDI programs, so this shows only with `-inst`, `-ensemble` and `-reinstrument`.
+  General MIDI programs, so this shows only with `-inst`, `-ensemble` and `-reinstrument`. **[fixed 2026-12-03: run, it was so (a part at
+  velocities 8..127: 3.4, 3.6 and 2.8 dB apart). Velocity rows by hand, the flute's corrected by each part's own measured
+  difference (all four nearly as flat: rows within 0.8 dB of the flute's), the flute's channel level (8.7 dB) so that
+  src/levels_data.h's own places hold, loudness maps for the alto and the bass (tools/linemap.py's measure, now in its list;
+  the flute in C's was made earlier today), and the two held and swayed as the flutes (the low item below). Now 41 dB from
+  velocity 8 to 127, as the flute's 40. No key table: no General MIDI shape of their own. Not heard]**
 - [note] (medium) Open in PLAN.md: "bass C3 speaks in ~240 ms"; "the bass at 24 kHz has nothing above ~11 kHz"; the alto's D#6
   +21 c "a model error, logged" (`tools/test.py:60-64`).
-- [code] (low) Not held and aimed in the room as the flute, piccolo and baroque flute are: the list at `src/midifile.cc:6085` names
+- [code] (low) **[fixed 2026-12-03: "alto" and "bass" in the list]** Not held and aimed in the room as the flute, piccolo and baroque flute are: the list at `src/midifile.cc:6085` names
   those three and `flute-c` only. They sound from one point.
 - [code] (low) The output level is "as if miked": the bass x3.0, the alto x1.4 (`src/instruments.cc:73-74`; "physically the bass
   flute is ~15 dB quieter than the flute").
@@ -3805,11 +3957,11 @@ A tin whistle in D: a duct on a 12.5 mm cylinder, six finger holes, positions fi
 
 #### ocarina (GM 80)
 A 12-hole vessel flute: a Helmholtz resonator with a duct; only the hole diameters are fitted.
-- [code] (high) The breath curve is extreme and the tables cannot cover it: 400 Pa on A4 to 7000 Pa on F6, "x18", and "dry, F6 is
+- [code] (high) **[table side fixed 2026-12-03: the row may span -32 .. +2 dB (under the +6 cap of the key's and the velocity's gains together, which had held the low keys' +10 to ~+1 heard), measured dry, its level trim +12 for it with the miss kept its own (-5.7); its shape rms 4.8 -> ~2.5 dB; through a file the scale's spread sd 5.6 -> 3.2 dB, the top no longer 12 dB up. The model's own 34 dB slope (A-weighted, A4..F6) stands]** The breath curve is extreme and the tables cannot cover it: 400 Pa on A4 to 7000 Pa on F6, "x18", and "dry, F6 is
   ~29 dB over A4" (`src/designs.cc:753-761`). The key table hits its limits: +10.0 dB on keys 70 to 73 and -10.0 on 85 to 89
   (`src/gmkeys_data.h:94`; the table is limited to +-10), so about 9 dB of the slope is left. Planned at 320 to 1300 Pa, the upper
   notes "fell 4x lower onto a weak, breathy side regime" (same comment).
-- [code] (medium) `tools/instruments.py:738` still says 320 and 1300 Pa; `src/designs.cc:801` has 400 and 7000. A regeneration would
+- [code] (medium) **[fixed 2026-12-03: tools/instruments.py has 400 and 7000 and the comment now]** `tools/instruments.py:738` still says 320 and 1300 Pa; `src/designs.cc:801` has 400 and 7000. A regeneration would
   bring the faulty breath back. See "Across the family".
 - [code] (low) The vessel is a closed tube of 36 mm bore and 62 mm (fitted 70.4), the holes placed 4 mm apart along it
   (`tools/instruments.py:714, 734-735`): a stand-in shape for the vessel, right for the Helmholtz mode only.
@@ -3818,6 +3970,7 @@ A 12-hole vessel flute: a Helmholtz resonator with a duct; only the hole diamete
 #### shakuhachi (GM 78)
 An end-blown flute: a typical bore, five holes fitted, the flute's jet and lips on the rim; its open notes played at the bore's own
 pitch by choice.
+- [run] (medium) **[found 2026-12-03]** `shakuhachi_natural` fails: "kan F5 held steady in a listening part (-play): 13.1 dB 36 c, 7.2 dB 14 c, 7.0 dB 25 c" (at 0.5 s and 7.5 s). The same with a binary built before today's key-table refit, so not from it.
 - [run] (medium) Tsu (F4) stands 24 c flat with the lips at rest, and Ro and Tsu move with the random seed: the test's note says
   "Ro and Tsu read by the breath and the jet the calibration settles on, and neither holds firmly: since the one random generator,
   2026-11-29 ... Tsu, F4, at the jet x1.2, not x1.1, -24 c for -12" (`tools/test.py:334-346`); the limit was widened to 35 c for it.
@@ -3826,7 +3979,7 @@ pitch by choice.
 - [code] (medium) Ten fingerings are hand work outside the generator (D#5, E5, G#5, A#5, D6, D#6, F6, F#6, G#6, A6:
   `tools/instruments.py:665-668`, "found by playing every fingering ... in the waveguide"); the whole instrument was then shortened
   x0.9908 by hand (`src/designs.cc:702-704`).
-- [code][note] (medium) The vibrato is the flute's breath pulse (`src/player.cc:461-464`: the hand's and throat's kinds are the
+- [code][note] (medium) **[partly fixed 2026-12-03: the head's shake in `-play`: 60 % of the director's vibrato (more on a leaned-on note) covers the edge more and back, flat of where the lips are (`PJ_SHAKU_HEAD` 0.6, `PJ_SHAKU_HEADK` 28): long A5 and F4 swing 24-48 c peak to peak, 1-6 dB darker at the bottom (3-6 c with the breath alone). The jet's length and angle still do not move with the head. Not heard yet]** The vibrato is the flute's breath pulse (`src/player.cc:461-464`: the hand's and throat's kinds are the
   pan pipes' only). The head's shake (the chin moving, pitch and tone going flat and back) is a "try" in Vibrato.md, table "Pipes
   (73 to 80)". Meri and kari are the uncovered width alone; the jet's length and angle do not move with the head.
 - [note] (low) Slurs landing in another register: 28 after practice, 93 before (research/slurs.md section 15), the second most.
@@ -3840,12 +3993,17 @@ itself (Fletcher 2005).
   bore (`src/flute.cc:338-348`, "it starts from rest"). research/panflute.md section 6: "Today `selectPipe` zeroes the bore, so there is
   a click of silence and no overlap"; a real pipe rings on about 25 ms at G4. No glissando over the pipes, no brushed pipes in a
   leap: glides are off for pipes (`src/performer.cc:50-56`). Items 6 and 7 of section 8's order of work are open.
+  **[partly fixed 2026-12-03: the pipe put down rings on: band-passes follow the sounding pipe's first three harmonics
+  in the output, and at a change of pipe their state rings on in free resonators at the old pipe's own decay (25 ms
+  at G4, a time ~1/f; each harmonic 1/h of it) (`PJ_PIPE_RINGON`; the bottles too). The old pipe's fundamental 5-25 ms
+  after the change -13 -> -4 dB against before it; the largest sample step of a leaping line 0.63 -> 0.48 of the peak.
+  The new pipe still starts from rest; no glissando over the pipes, no brushed pipes. Not heard]**
 - [note] (medium) Open in the same order of work: the tilt as one control of coverage, jet length and angle (item 2; a bend and
   the hand vibrato move the uncovered width only, `src/player.cc:620, 716`), turbulence from the Reynolds number (item 3), the mouth's
   vowel between glottis and lips (item 4), the scoop and the fall, overblown twelfths (item 7).
 - [code] (medium) A gain stands in for the breath: a long note's own shape is "heard as its loudness too", 16 dB a unit applied to
   the output (`src/player.cc:737-741`, `PJ_PAN_OWNDB`).
-- [code] (medium) Its loudness map and slope are never found: the tables name it `pan-flute` (`src/linemap_data.h:652`,
+- [code] (medium) **[fixed by 2026-12-03: the map's row and `lineSlope` both say `panflute` now]** Its loudness map and slope are never found: the tables name it `pan-flute` (`src/linemap_data.h:652`,
   `src/midifile.cc:117`, from `tools/linemap.py:59`), the instrument is `panflute` (`src/designs.cc:1348`; `-inst nosuch` lists
   "76 panflute"). `windLoudness` and `lineSlope` compare names, so the pan flute's volume line takes the fallback
   (`src/midifile.cc:144-147`) and its slope is 0.
@@ -3855,12 +4013,12 @@ itself (Fletcher 2005).
 #### bottle (GM 77)
 One bottle per note, C2 to C8, a neck on a body (a Helmholtz resonator in the waveguide), the pan flute's player, and a glass wall of
 up to 8 split shell and base modes.
-- [run] (high) An output peak of 17: `-inst bottle -fuzz 20 2` printed "fuzz 20 s seed 2: peak 17.215, resets 0, ok". TODO.md
+- [run] (high) **[fixed 2026-12-03: a partial of the jug's note on its glass's 1240 Hz mode (the glass heard 38 dB louder than real); the glass's heard flow now has a ceiling, its peak followed (1 ms up, 100 ms down; `PJ_GLASS_CEIL` 1.0, 21 dB over a held velocity-127 scale's 0.09): fuzz 20 s seeds 1-7 peak 2.5-3.7 (seed 2 17.2 -> 3.7, seed 7 13.0 -> 2.8); a 48-note piece renders byte-identical]** An output peak of 17: `-inst bottle -fuzz 20 2` printed "fuzz 20 s seed 2: peak 17.215, resets 0, ok". TODO.md
   "Faults found" has it open ("a jug's glass at 1240 Hz after a leap from a vial 6 ms earlier"). The fuzz run says "ok" at that peak
   (it fails only on a non-finite sample or a reset, `src/main.cc:217-219`), so the suite cannot catch it; in the suite's log the bottle's 10 s fuzz peaks at 1.904, the highest of the woodwinds.
-- [note] (high) Open in TODO.md "Faults found", not checked by me: "soft low notes (keys under about 54) in a rising line of eight
+- [note] (high) **[not reproduced 2026-12-03: a rising line of twelve notes C2..G3 at velocity 20 and 30 under `-play`, dry: every note speaks at its pitch (within 13 c), -43..-31 dB]** Open in TODO.md "Faults found", not checked by me: "soft low notes (keys under about 54) in a rising line of eight
   notes or more under `-play` do not speak (breath noise only); alone they do".
-- [code][note] (medium) Two glass banks only: the bottle at the lips and the last one (`src/flute.h:135`, `src/flute.cc:207`).
+- [code][note] (medium) **[fixed 2026-12-03: three banks (`kGlassBanks`), the bottle at the lips and the last two put down: C2, C3, C4 in turn, C2's glass rings on after C4 ends (-111 dB 0.1 s after, was -145: cut off); woodwinds' bottle checks and fuzz pass]** Two glass banks only: the bottle at the lips and the last one (`src/flute.h:135`, `src/flute.cc:207`).
   TODO.md: "A third bottle taken up while the first still rings cuts that ring off."
 - [code] (medium) The glass is played 38 dB louder than the computed one (`PJ_GLASS_DB`, `src/flute.cc:105`; a real one "~100 dB
   under its note, never heard", `:300-302`). To keep the room from howling through it the room's return into the bottle is
@@ -3885,7 +4043,7 @@ mass-spring reed with Bernoulli flow.
   code leaves the knob and the director no way in. Vibrato.md, table "Reeds (65 to 72)": "Try: a jaw vibrato when the piece is jazz
   or klezmer".
 - [run] (medium) One note does not sound in its register: sounding C4 (written D4), the suite's log line 73. It passes at 90 %.
-- [note] (medium) research/slurs.md section 8, "seen on the way, not changed": the throat G4 sways +-20 c every 0.4 s with the
+- [note] (medium) **[measured 2026-12-03: gone. Held 3 s at 64, the player steady, dry: F#4, G4, G#4, A4 each within 2 c peak to peak; G#4 3.1 dB under G4 (not 10), the throat notes 8-11 dB under A4 before the key table]** research/slurs.md section 8, "seen on the way, not changed": the throat G4 sways +-20 c every 0.4 s with the
   player steady and the ear off; G#4 is 10 dB under G4 at mezzo-forte. The key table swings +7.1 .. -5.4 dB (`src/gmkeys_data.h:81`).
 - [note] (medium) The practised slurs have not been listened to: "Not yet: nobody has listened" (research/slurs.md section 6); the
   tongued intervals "Not yet heard" (section 14).
@@ -3895,10 +4053,10 @@ mass-spring reed with Bernoulli flow.
 #### soprano-sax, alto-sax, tenor-sax, baritone-sax (GM 65 to 68)
 One conical design, the alto, scaled x2/3, x4/3 and x2; a hole per semitone, two octave vents, the clarinet's reed model with a
 mouthpiece volume standing for the cone's missing apex.
-- [code] (high) The top of the compass is missing: written D#6 on alto, tenor and baritone, D6 on the soprano
+- [code] (high) **[looked at 2026-12-03, open: the alto's written E6 (the bore has the palm holes F#6..D6) tried with eight fingerings (its own palm hole alone or with the ones below, B4/G#4/A4/C5 closed as on the working D#6, the neck vent open): all speak the first mode, -1250..-1380 c. The palm holes need resizing or placing (tools/instruments.py: 0.45 of the bore, at the octave-down note's place) before the compass can grow]** The top of the compass is missing: written D#6 on alto, tenor and baritone, D6 on the soprano
   (`src/designs.cc:1350-1353`, `tools/instruments.py:168`: "the palm keys above: their first mode wins"). So no written E6, F6, F#6 and
   no altissimo: the alto ends at sounding F#5, the tenor at C#5. Higher notes fold down an octave (`src/ensemble.cc:303-317`).
-  MANUAL.md's table says "Bb3-F#6" for all four; the code disagrees.
+  MANUAL.md's table says "Bb3-F#6" for all four; the code disagrees. **[MANUAL corrected since: written Bb3-D6/D#6, "to F#6: not built"]**
 - [code] (high) The registers are out of line and the lips make it up. Passive errors in the generated table: C#6 +48, +64, +67,
   +78 c (soprano to baritone), C6 +9 to +40 c, the low register's C5 -7 to -27 c (`src/designs.cc:1095-1324`); MANUAL.md "Status":
   "the saxophones and oboe 16-48 c, their octaves stretched ... the players' lips take up the rest". `-inst tenor-sax -cal`: the lip
@@ -3906,7 +4064,7 @@ mouthpiece volume standing for the cone's missing apex.
   calibration's range is x0.5 to x2.0 (`src/calibrate.cc:113-117`).
 - [run] (high) Narrow dynamics on many notes. Tenor (`-cal`): C3 and B4 hold one dynamics only (softest = loudest = 0.50); A2 and B2
   0.40 to 0.50; C#3, F#3, C5 and C#5 stop at 0.50 at the loud end; only E4 and G4 to A#4 reach down to 0.10. The key's velocity is then a gain (see "Across the family").
-- [run] (medium) Soprano: two notes do not sound in their register (sounding F#5 and C6, keys 78, 84) and two are over 10 c;
+- [run] (medium) **[partly fixed 2026-12-03, later still: fingerings found with `PJ_TRYFINGER`: the soprano's written G#5 (sounding F#5) on the neck's vent, 0 c at full level; its written C#6 (B5) with C5 and B4 closed, -9 c, 13 dB under its neighbours; the alto's written D#6 (F#5) with B4 and G#4 closed, 0 c, 9 dB under. Soprano 28/29, alto 30/30. The soprano's written D6 (C6) still an octave low: its best, oxxxxoxoxoxoxxxoxxoxoo, holds at +29 c. Not heard yet]** **[2026-12-03 later: B5 (83) no longer holds either, so the woodwinds check fails, 26/29 (need 90 %); not from today's later edits (a build from before them plays it the same: 525 Hz, an octave low). Its single trial finds it at breath x0.6, lips x0.89 (+6 c), the held check loses it; A#5 holds only at the lips' top, x2.04. Open]** Soprano: two notes do not sound in their register (sounding F#5 and C6, keys 78, 84) and two are over 10 c;
   baritone: 3 over 10 c; alto: 1 (the suite's log lines 76-85).
 - [code] (medium) No jazz idiom in the player: no subtone, growl (the flutter tongue is the only rough sound, `src/reedplayer.cc:405`),
   scoops into a note, falls, ghosted notes, slap tongue; grep of `src/reedplayer.*` finds none. The air's noise is a 2 % modulation
@@ -3929,6 +4087,31 @@ A narrow cone, a hole per semitone, two octave vents, a reed whose blades meet f
 - [run] (high) Slurs fail the suite now: nine in ten settle within 204 ms where the limit is 90 (13 of 324 fail outright, limit 14);
   the suite's log line 14. research/slurs.md section 6 lists the slurs that are tongued instead because no way was found (from A#3
   and C4 up by a third to a fifth, the octave up from E4).
+- [run] (high) **[found 2026-12-03]** `played_notes` fails: `-inst oboe -note 62` (live mode: a fresh attack at velocity 90)
+  speaks in the octave (576.7 Hz, +1168 c), every time, though `-cal` holds D4 at -5 c (lips x0.98, dynamics 0.50 only);
+  `-dyn 0.3` is in tune, 0.5 and 0.7 jump. The same with binaries built earlier today (before the key tables'
+  refit), so not from it; the calibration's held trial passes a setting that this attack does not.
+  **[cause 2026-12-03]** The practised attack table (src/slur_data.h kAttackRows), practised under an older
+  calibration: the calibration plays without it, the live player with it. `tools/slurs.py verify-attacks`: the oboe 10
+  starts failing without the table, 17 with it (D4 at all three dynamics, A#3 at 0.75, B5); the soprano sax 4 -> 8. The
+  clarinet, bassoon, English horn, alto, tenor and baritone saxes are better with theirs.
+  **[fixed 2026-12-03, mostly]** Three things. (1) The calibration's wandering players (`PJ_CALWANDER`) now try a reed's
+  note that holds too, and its lip damping is learned again where one breaks (`PJ_CALWANDERALL`, 1; 0 as before): D4
+  had begun to pass the steady trial and so kept a setting two of six wanderers broke (the x1.5 found earlier today was
+  never reached). It moves 10 notes in all: the oboe's C4, D4, E4 (x1.25, x1.5, x1.25), the bassoon's D4, the alto's E3
+  and F5, the tenor's C5, the baritone's F#2 and B2, the shawm's D#4; calibration time unchanged. (2) The practice's
+  starts (`tools/slurs.py` AOCC) are played on two more draws of the noise (seeds 2 and 3 at velocity 100): one draw
+  let it keep a start that broke D4 on 12 of 16 others. (3) The oboe's starts and tongued intervals and the soprano
+  sax's starts practised again on the new calibration (the soprano: 4 -> 3 starts failing, cracks 3 -> 0).
+  (4) The practice checks each start it finds against the plain way on twelve more draws (velocities 80 and 110, from
+  silence and re-tongued, seeds 4-6: `AVOCC`) and keeps the plain way where the start breaks the note more often (D4
+  and G5 at 0.75). (5) D4 starts plain by hand (`APLAIN_KEYS`): with no practised start it held on every draw and in
+  every place of a phrase; with each start found (each better on its own occasions and checks) it went to its octave
+  after G4, after B3 and re-tongued 25 ms after itself. The oboe's tongued intervals: 34 -> 14 failing, cracks 14 -> 4.
+  Measured on 16 draws of a key alone: B3 to A4, B5, C6 never break at 64, 90 or 120 (C4 broke on 15 of 16 with the
+  old starts on the new calibration); a phrase's six D4s all hold (three to five broke before). `played_notes` still
+  fails D4 (`-note 62`, +1157 c): -note is one unseeded wandering draw, and D4 at x1.5 breaks on 0 of 16 seeded
+  wanderers (x1.0, the old setting: 6 of 16); that draw is one of the rare ones (and only at -dyn 0.5: 0.45, 0.55 hold).
 - [run] (high) Little dynamic range: `-inst oboe -cal` gives no note softer than 0.30; Bb3, B3, C4, D4, E4 and C#6 hold one dynamics
   only (0.50), C#4 and C6 0.50 to 0.55. EnglishHorn.md "Not done" names the cause for both instruments: louder, the low notes "fall
   into the flat state ... The cause is in the reed model, not the calibration" and "The flat state itself is not understood".
@@ -3939,7 +4122,7 @@ A narrow cone, a hole per semitone, two octave vents, a reed whose blades meet f
 - [code] (medium) Guards that record fragility: a wind's next note is not started "fresh" within 1 s because "the oboe's F4 and G4
   spoke in the octave on one attack in four" (`src/ensemble.cc:390-398`); the accent is capped because "a low oboe note breaks into
   its octave and stays" (`src/reedplayer.cc:350-353`); the ear waits 0.15 s and ignores errors over 120 c (`:27-29`, `:440`).
-- [code] (medium) Compass to C#6 (`src/designs.cc:1332`); MANUAL.md's table says "Bb3-F6". The top two notes are played with the
+- [code] (medium) Compass to C#6 (`src/designs.cc:1332`); MANUAL.md's table says "Bb3-F6" **[corrected since: "Bb3-C#6 (the instrument to F6: not built)"]**. The top two notes are played with the
   lips "rolled out", half the reed's damping (`ReedParams::roll`).
 - [note] (low) research/slurs.md section 8: B4 sways +-17 c and 2 dB about 4 times a second; B3, C4, G#4 do not speak at some
   dynamics when simply tongued. The reed's tone was set "by ear" on 2026-11-24 (`src/designs.cc:130-136`); the practised slurs have
@@ -3957,8 +4140,13 @@ The oboe's design x1.5, fitted on its own, the reed scaled with it.
 
 #### bassoon (GM 71)
 A 2.6 m cone at 24 kHz, a hole per semitone with long chimneys, two vents; the player sets the column ringing at the start.
-- [code] (high) The tenor register is missing: the compass ends at Eb4 (key 63, `src/designs.cc:1334`); MANUAL.md's table says
-  "Bb1-F4". A bassoon is written to about E5. Higher notes fold down an octave.
+- [code] (high) The tenor register is missing: the compass ends at Eb4 (key 63, `src/designs.cc:1334`); MANUAL.md's table said
+  "Bb1-F4" (corrected since: "Bb1-D#4 (the instrument to E5: not built)"). A bassoon is written to about E5. Higher notes fold down an octave. **[tried 2026-12-03: fingerings for E4..E5 found in
+  tools/design.py's passive model, over the note an octave, a twelfth or two octaves down with the vents and the wing's
+  holes opened or half-holed: all in tune there (within 7 c; E5 +17); played in the waveguide (a trial table in
+  src/designs.cc, reverted), the reed fell to a lower mode on nearly all (E4 at 160 Hz, F#4 182, G4 208, C5 300; A4 a
+  fourth up). The resonances are there; the reed does not hold the 3rd and 4th modes: the flick keys' moment and the
+  bassoonist's embouchure for the tenor register are what is missing (src/reed.cc, the calibration). Open]**
 - [run] (medium) The top of what there is is weak: `-cal` gives Eb4 -33 c at breath x1.45; A#3 and C4 hold one dynamics only (0.50),
   B3, C#4 and D4 lie between 0.40 and 0.65; the lips are x1.41 to x2.80 from A2 up against x0.57 to x1.28 on Bb1 to F#2. MANUAL.md: "Bb3-Eb4 (on the speaker vents, built
   flat) still settle slowly: they need their fingerings refitted."
@@ -3995,7 +4183,7 @@ A wide cone with a flared bell and a lightly damped reed; seven finger holes; on
   already widened allowance of a quarter (the suite's log line 97; `tools/test.py:280-285`: 75 % sounding is enough for the shawm,
   90 % and more for the rest). `-inst shawm -cal`: D#4 -121 c, F#4 -29 c, D5 -19 c, F4 -17 c, D4 -10 c; five notes hold one
   dynamics only (0.50).
-- [code] (high) One octave and a note, D4 to D5 (`src/designs.cc:1336`; MANUAL.md's table says "D4-A5"). The spec says why:
+- [code] (high) One octave and a note, D4 to D5 (`src/designs.cc:1336`; MANUAL.md's table says "D4-A5"; corrected since to D4-D5). The spec says why:
   "A cone running to the reed with a small reed, which fixes the octave on paper, played 100-270 c flat and unsteady: the second
   register is open" (`tools/instruments.py:443-444`).
 - [run] (medium) The loudest of the reeds in the fuzz run: peak 1.036 where the other reeds stay under 0.5 (the suite's log line 98).
@@ -4039,7 +4227,7 @@ A narrow cone with a flared bell, seven finger holes, a small double reed; two r
   3 more are far off: `-inst shehnai -cal` gives C4 +38 c, C#4 -28 c, A#4 -66 c, with the lips at the calibration's limits (x0.50,
   x2.00). TODO.md "Faults found" has the same five open since 2026-12-01. Four of the fifteen that sound (C4, D4, E4, A#4) hold a
   range of 0.05 or less in dynamics.
-- [code][inferred] (high) Those notes are played anyway: a note that fails calibration keeps the default lips and breath
+- [code][inferred] (high) **[narrowed 2026-12-03: the shehnai now calibrates 20 of 20 (above); across the winds piccolo 100 and the whistle's 89 are the notes still failing. Not changed: a neighbour's settings could only be tried where the search already failed]** Those notes are played anyway: a note that fails calibration keeps the default lips and breath
   (`src/calibrate.cc:743`, `if (std::isnan(bestC)) return;`) and the flag is read nowhere but the log. Expected: a General MIDI file
   on program 112 gets wrong registers or no tone on a quarter of the scale, and the komal (half-holed) notes are the ones missing.
 - [code] (medium) "Designed 45 c flat (the reed pulls it up ...)" (`tools/instruments.py:464-465`): the bore is offset by hand to
@@ -4063,13 +4251,13 @@ A conical chanter, G4 to A5, its reed blown by a bag at one pressure; drones as 
 - [code] (high) The drones are not the family's model. `src/drone.h` is a delay line with a one-pole low-pass and a clipped
   reflection (the classic reed waveguide), mixed in at a fixed 0.1 (`src/reedplayer.cc:413-416`), not a bore with a reed, not
   radiated or placed as the chanter is. `tools/instruments.py:505` still says "the drones are not modelled".
-- [code] (high) Drones sound only for keys the file holds below G4: every key from A1 to F#4 on the program is a drone pipe tuned
+- [code] (high) **[fixed 2026-12-03: a bagpipe part with no key under the chanter gets its drones from the plan (A3 and A2, from half a beat before its first note to its last; `PJ_BAGPIPE_DRONES`), and a drone key goes to the first piper's bag, not a voice of its own (three bagpipes, a bag each, before; the drone test passes). A file's low keys stay its drones. The drones' level against the chanter for the ear. Not heard yet]** Drones sound only for keys the file holds below G4: every key from A1 to F#4 on the program is a drone pipe tuned
   to that key (`src/ensemble.cc:306-309`, `src/reedplayer.cc:87-101`), four at most. A file with the tune alone has no drones (no
   mention of drones in `src/director.cc` or the plan in `src/midifile.cc`); a file whose tune goes under G4 gets drones for
   those notes instead of melody. Not checked by a run.
-- [run] (medium) F5 (key 77, the C natural's neighbour, a cross fingering) does not sound in its register and 3 notes are over
+- [run] (medium) **[fixed 2026-12-03: F5 fingered as F#5 with the thumb half-holed (`hxxooooo`: -4 c, steady, 5 dB under its neighbours as a cross fingering is; the table's hxxxxhxo spoke A5), found with the new `PJ_TRYFINGER="77=hxxooooo"` trial; the check 15/15, none over 10 c]** F5 (key 77, the C natural's neighbour, a cross fingering) does not sound in its register and 3 notes are over
   10 c (the suite's log line 112; allowance a quarter).
-- [code] (medium) The chanter is tuned to equal temperament with A at 440 (`tools/instruments.py:499-500`); a piper's scale is just
+- [code] (medium) **[tried 2026-12-03, not built: `ReedPlayer::pitchTrim` reaches the sound only through `Voice`'s resampler in a maqam, which the bagpipe skips since its drones share that output (a per-note shift would bend them too). Needs the chanter's own holes bored just (its fingerings' tenths in the design, recalibrated) or the drones on their own output. The offsets wanted against A: B +4 c, C# -14, D -2, E +2, F# -16, high G -4 (16/9)]** The chanter is tuned to equal temperament with A at 440 (`tools/instruments.py:499-500`); a piper's scale is just
   against the drones. The ear is off for the bag (`src/reedplayer.cc:33`), so nothing corrects it. Only the high G or E grace note
   splits repeated notes (`:150-162`); no doublings, throws or birls.
 - [code] (low) The compass is nine notes and their chromatic neighbours; a tune above A5 folds down an octave.
@@ -4084,7 +4272,7 @@ A conical chanter, G4 to A5, its reed blown by a bag at one pressure; drones as 
   and loudest dynamics, the reed's start offsets (`src/calibrate.h:13-31`). It is learned by playing the model with its noise, so
   it moves with the random seed (`tools/test.py:343-346`) and with the binary (the cache is keyed on it, `src/calibrate.cc:836-838`).
   A note that fails keeps default settings and is played regardless (`src/calibrate.cc:743`).
-- [code] (high) `src/designs.cc` says "Generated ... do not edit" and is hand-edited; `tools/instruments.py` no longer reproduces it.
+- [code] (high) **[partly 2026-12-02: `tools/design.py` refuses to overwrite it (PJ_DESIGN_OUT writes elsewhere to merge one instrument, PJ_DESIGN_FORCE=1 overrides), and the ocarina's breath is in the spec too; the other differences stand]** `src/designs.cc` says "Generated ... do not edit" and is hand-edited; `tools/instruments.py` no longer reproduces it.
   Differences read today: the oboe's reed (`meetAt` 0.75 in the spec; 0.55, contact 0.2 and `vibScale` 0.5 in the file, which the
   emitter cannot write, `tools/design.py:405-411`); the ocarina's breath (320/1300 against 400/7000 Pa); the bassoon's `prime` and
   the saxophones', bassoon's and duduk's `earStart`; ten shakuhachi fingerings and its length; the baroque flute above D6; the
@@ -4093,7 +4281,7 @@ A conical chanter, G4 to A5, its reed blown by a bag at one pressure; drones as 
 - [code] (medium) Bores and holes are "typical", the positions fitted; "a keyed instrument here has a hole for each semitone of its
   lowest register ... and the upper registers add a vent" (`tools/instruments.py:9-14`). Only the concert flute is a measured
   instrument. Cross fingerings and forked notes of the keyed instruments are therefore not the real ones.
-- [code] (medium) Volume lines: the loudness maps cover 15 of the family's names; `panflute` is stored as `pan-flute` and the four
+- [code] (medium) **[partly fixed 2026-12-03: `panflute` is found (its row renamed meanwhile); the four recorders measured each on its own keys (`-reinstrument recorder=<it>`, the tool's method), `recorder` (the alto's design) on the alto's row. Their breath moves nothing (every map flat, the old one too), so the line is their gain: now 20 dB a unit, where the fallback took 3 of it as breath that never came (17); their keys not evened by the K-weighted map (every note equally loud as heard, approved). Then the rest measured too: flute-c, baroque-flute and the bottle answer the breath cleanly (1.3-3 dB a unit, keys within 2-2.4 dB rms of their scale) and are evened as the others; the bagpipe and the shawm hardly (their breath -0.1 and 0.1 dB) and the shehnai's and duduk's maps scatter 5 dB, so those four take the map for the unit only. tools/linemap.py lists them all (a fourth item: the program reinstrumented), so a regeneration keeps them]** Volume lines: the loudness maps cover 15 of the family's names; `panflute` is stored as `pan-flute` and the four
   recorders as `recorder` (measured on the soprano's keys), so those five, and alto, bass, flute-c, baroque-flute, bottle, bagpipe,
   shehnai, duduk and shawm, take the fallback of `src/midifile.cc:144-147`.
 - [note][code] (medium) No lungs: "The winds' breath is a gap, not a cycle. Their lungs are a pressure, with no fill: no phrase
@@ -4193,7 +4381,7 @@ A conical chanter, G4 to A5, its reed blown by a bag at one pressure; drones as 
 - **pad-sweep** **[2026-12-03: silent before its first key now (2.7: the circuits' pre-key silence)]**: steps between neighbours: C2 to D#2 +8 dB, F#5 to A5 -14 dB, C6 to D#6 +10 dB, D#6 to F#6 -14 dB; C3 in the room, lines on: a harder key softer: 112 to 127 -4 dB; C4 alone: a harder key softer: 112 to 127 -3 dB; starts late: median 48 ms; start uneven over the keys: 11 to 312 ms (latest D#7); a 60 ms note is 19 dB under a 1 s note; sounds before its first note at -74 dB alone; sounds before its first note at -80 dB in the room.
 - **fx-rain** **[looked at 2026-12-03: through `-play` C4 64/88/112/127 -35.4/-32.9/-24.2/-22.9 dB; C3 and C5 127 under 112 by 4-5 dB, its drops random; left]**: steps between neighbours: C3 to D#3 +8 dB, C4 to D#4 +6 dB, D#5 to F#5 -8 dB, F#5 to A5 +8 dB; C3 alone: a harder key softer: 88 to 112 -5 dB.
 - **fx-soundtrack**: steps between neighbours: F#3 to A3 +7 dB; starts late: median 316 ms; start uneven over the keys: 212 to 519 ms (latest D#1); a 60 ms note is 44 dB under a 1 s note.
-- **fx-crystal** **[looked at 2026-12-03, its velocity: played directly C4 rises 64 -> 127 by 5.8 dB, monotonic; in `-play` one key at one velocity comes -28 .. -37 dB by where in the piece it falls (the third of four notes the loudest whatever its velocity), so the reading was that spread, not the velocity. The spread itself open]**: steps between neighbours: D#3 to F#3 +12 dB, F#3 to A3 -8 dB, C4 to D#4 +7 dB, C5 to D#5 +11 dB, F#5 to A5 -8 dB, A5 to C6 +6 dB; C3 in the room, lines on: a harder key softer: 112 to 127 -3 dB.
+- **fx-crystal** **[2026-12-03: the -play spread was mostly the director's hairpins and final ritardando on a one-part file; with `PJ_DIRECTOR=0` one key's strikes spread 9.0 dB, now 4.8 with the hammers' spots (`PJ_GLASS_HAMSPOT`); looked at 2026-12-03, its velocity: played directly C4 rises 64 -> 127 by 5.8 dB, monotonic; in `-play` one key at one velocity comes -28 .. -37 dB by where in the piece it falls (the third of four notes the loudest whatever its velocity), so the reading was that spread, not the velocity. The spread itself open]**: steps between neighbours: D#3 to F#3 +12 dB, F#3 to A3 -8 dB, C4 to D#4 +7 dB, C5 to D#5 +11 dB, F#5 to A5 -8 dB, A5 to C6 +6 dB; C3 in the room, lines on: a harder key softer: 112 to 127 -3 dB.
 - **fx-atmosphere**: steps between neighbours: C6 to D#6 -8 dB, D#6 to F#6 +8 dB, A6 to C7 +6 dB, F#7 to A7 +7 dB; C4 alone: a harder key softer: 112 to 127 -4 dB; C5 alone: a harder key softer: 112 to 127 -3 dB.
 - **fx-goblins**: off by 10 c or more: F#2 -16, C3 -10; steps between neighbours: D#2 to F#2 +10 dB, C3 to D#3 +7 dB; 25 dB or more under the median (silent or nearly): C1, D#1, F#1, A1, C2; starts late: median 456 ms; start uneven over the keys: 2 to 699 ms (latest D#4); a held note moves +6 dB from its second to its eighth second; a 60 ms note is 49 dB under a 1 s note.
 - **fx-echoes**: steps between neighbours: C3 to D#3 +8 dB; a held note moves -13 dB from its second to its eighth second.
@@ -4237,7 +4425,7 @@ an OTA amplifier, RC envelopes, and a "board" the voices share (crosstalk, suppl
 
 #### lead-square (GM 81)
 The same voice; a comparator on the ramp makes a pulse whose threshold a 0.6 Hz triangle sweeps (35..65 %).
-- [code, run] (high) Rule break: the pulse width modulation moves the pitch and leaves DC. The comparator's rising edge follows the threshold while the falling edge stays at the reset (lead.cc:1045-1061, width at lead.cc:779-781), so the middle of the pulse slides in time: a phase modulation of the fundamental. Expected from the figures: +-0.18 Hz alternately, +-4.8 c at C2, +-2.4 c at C3. Runs: `-inst lead-square -note 36` printed "pitch wobble 3.8 cents" where `-inst lead-saw -note 36` printed 0.4; `-inst lead-square -note 48 -secs 3` printed "pitch wobble 2.4 cents". The pulse's mean, (1 - 2 x width) x its level, is not removed before the ladder (lead.cc:1179): a 0.6 Hz sway of DC into the tanh stages. `src/clockosc.h` does the same job by the rule (both edges about the middle, the mean taken out, clockosc.h:408-410, 444); the analog pulse does not. The same code moves synth-strings-1 (width 30..70 %) and pad-polysynth (32..68 %).
+- [code, run] (high) **[fixed 2026-12-03 (the window comparator, lead.cc `events`: both edges about the middle, the moving width's mean taken out); measured: `-inst lead-square -note 36` pitch wobble 0.7 c (was 3.8; lead-saw 0.4), `-note 48` 0.5 (was 2.4). synth-strings-1 and pad-polysynth read 4.1 and 7.0 c, their second oscillator and chorus]** Rule break: the pulse width modulation moves the pitch and leaves DC. The comparator's rising edge follows the threshold while the falling edge stays at the reset (lead.cc:1045-1061, width at lead.cc:779-781), so the middle of the pulse slides in time: a phase modulation of the fundamental. Expected from the figures: +-0.18 Hz alternately, +-4.8 c at C2, +-2.4 c at C3. Runs: `-inst lead-square -note 36` printed "pitch wobble 3.8 cents" where `-inst lead-saw -note 36` printed 0.4; `-inst lead-square -note 48 -secs 3` printed "pitch wobble 2.4 cents". The pulse's mean, (1 - 2 x width) x its level, is not removed before the ladder (lead.cc:1179): a 0.6 Hz sway of DC into the tanh stages. `src/clockosc.h` does the same job by the rule (both edges about the middle, the mean taken out, clockosc.h:408-410, 444); the analog pulse does not. The same code moves synth-strings-1 (width 30..70 %) and pad-polysynth (32..68 %).
 - **[fixed 2026-12-03]** with the ramp (4x, four samples): -61 dB at C7. [code] (low) The pulse is band-limited like the ramp (two-sample polyBLEP at the sample rate): the aliasing finding of lead-saw holds, a little worse for a pulse's slower-falling harmonics. Not measured.
 
 #### lead-calliope (GM 83)
@@ -4259,7 +4447,7 @@ Two ramps 7 cents apart through an asymmetric diode overdrive and a mid notch.
 
 #### lead-fifths (GM 87)
 A second core just under a fifth, pulled onto 3:2 by soft sync, the pair through a sine wavefolder.
-- [code] (medium) The wavefolder is `sin(1.4 x)` on the sum of two ramps at the sample rate (lead.cc:1258), with an argument up to about 2.5 radians: new harmonics with no band limit. Expected: folded content at high notes. Its compass stops at F6 (lead.cc:372), the others' at C7.
+- [code] (medium) **[answered by the circuit's oversampling (12.2): the folder runs at 8x on lead-fifths (4x, 2x more for a folder playing high); measured 2026-12-03 at F6, its top, the content off the pair's harmonics -42 dB (PJ_LEAD_OS=1: -27)]** The wavefolder is `sin(1.4 x)` on the sum of two ramps at the sample rate (lead.cc:1258), with an argument up to about 2.5 radians: new harmonics with no band limit. Expected: folded content at high notes. Its compass stops at F6 (lead.cc:372), the others' at C7.
 - [note] (low) Open question left in the note: "Can 3:2 locking be made robust without audible waveform modulation?" (synth_leads.md 9). The lock itself is tested (3:2, tools/test.py `tuned`).
 
 #### lead-bass+lead (GM 88) and lead-bass+lead-nolfo
@@ -4273,7 +4461,7 @@ Two staircase oscillators (a 32-step resistor ladder walked by a counter) 4 cent
 
 #### lead-fusion, lead-fusion-hot (no GM program)
 Three staircase oscillators, each on its own drifting clock, mixed hot into the ladder. The owner heard both and kept both.
-- [code] (medium) Not in the test suite at all: `grep -c fusion tools/test.py` gives 0. The `leads` group's list (tools/test.py:853-858) has the bass + lead and the synth basses but neither fusion, so no tuning, fuzz, NaN or speed check runs on them.
+- [code] (medium) **[fixed: both are in the `leads` group now; run 2026-12-03: tuned (61 notes, worst 1 c modulo the octave), fuzz, NaN recovery, 270 / 327 ns a sample]** Not in the test suite at all: `grep -c fusion tools/test.py` gives 0. The `leads` group's list (tools/test.py:853-858) has the bass + lead and the synth basses but neither fusion, so no tuning, fuzz, NaN or speed check runs on them.
 - [note] (low) "Not built: the output patched back into the external input, its noise, its keyboard's low-note priority, its 1/3 and 2/3 tracking (ours is 1/2)" (clock_fusion.md). The clocks' wander, flicker and jitter figures are marked [E], estimates.
 - [code] (low) Level, GM level and velocity rows are lead-saw's, copied ("as lead-saw", velgain_data.h:64-65, gmlevels_data.h:98-99).
 - [run] `-inst lead-fusion -note 60` printed "played 130.8 Hz (-1201 cents) ... pitch wobble 264.6 cents, level wobble 25 %": the tracker follows the 16' oscillator and seems to jump between octaves. Not a fault by itself, but `-note` and `-scale` cannot vouch for this voice.
@@ -4281,7 +4469,7 @@ Three staircase oscillators, each on its own drifting clock, mixed hot into the 
 #### synth-strings-1 (GM 51), synth-strings-2 (GM 52)
 Two detuned ramps (12 and 20 cents), a swept pulse on the first, slow envelopes, a chorus.
 - **[fixed 2026-12-03, heard: better]** the three-line ensemble in place of the chorus on synth-strings-1/2 (`PJ_STRINGS_ENSEMBLE` 1; 0 the chorus; the two share one line, so not both), level-matched within 1 dB. [code, note] (medium) The string machine's ensemble was built and is not used. `LeadPatch::ensemble` (three delay lines, 120 degrees apart, lead.cc:1481-1503) is set by no patch; the strings use the two-tap chorus instead (`p.chorus = 1`), while the comment says "the bucket-brigade ensemble (chorus)" (lead.cc:257-258). `review/pads.md` ("Code and prose") noted the dead field; still so. `xring` is dead the same way (lead.cc:1190).
-- [code] (medium) synth-strings-1 has lead-square's one-edged pulse sweep (30..70 %): the pitch and DC finding there.
+- [code] (medium) **[fixed 2026-12-03 with lead-square's: the window comparator is the voice's own (`Lead::events`), every patch with a pulse has it; checked]** synth-strings-1 has lead-square's one-edged pulse sweep (30..70 %): the pitch and DC finding there.
 - [code, note] (low) The chorus is one mono line per voice, before the amplifier, its two taps as loud together as the dry sound (lead.cc:1504-1528). `review/pads.md` measured level swings of 11-20 dB on a held pad note from it and a 0.6 Hz line shared with the pulse sweep (both 0.6 Hz: lead.cc:779, 1510). Unchanged; whether it suits the strings is for the ear.
 
 #### synth-brass-1 (GM 63), synth-brass-2 (GM 64)
@@ -4302,7 +4490,7 @@ Two ramps 8 cents apart with a sine and an octave divider, a low cutoff, an "out
 
 #### pad-polysynth (GM 91)
 A swept pulse, the ramp and an octave divider through a high-pass, the ladder and the chorus.
-- [code] (medium) The one-edged pulse sweep (32..68 %): lead-square's pitch and DC finding.
+- [code] (medium) **[fixed 2026-12-03 with lead-square's (the window comparator, both edges about the middle, the moving mean out)]** The one-edged pulse sweep (32..68 %): lead-square's pitch and DC finding.
 - **[fixed 2026-12-03]** pad-sweep -35 -> -54 dB at C7 (the lead-saw item). [note] (low) `review/pads.md` measured its aliasing as the worst of the pads with pad-sweep: -35 dB at C7, -47 dB at C6.
 
 #### pad-bowed (GM 93)
@@ -4313,11 +4501,11 @@ The ramp and a sine, a burst of noise near each reset "where the bow lets go", f
 #### pad-metallic (GM 94)
 Four metal pipes a key, three bending modes each, two struck by felt hammers and two bowed by stick-slip friction, joined at the top, coupled to the room; the ramp a quiet layer under them.
 - **[fixed 2026-12-03]** the bow leaves the pipe as the envelope ends (its speed and weight from 5 % of the level to none): keys 86-96 at velocity 100, dry, 20 s after the release -92 dBFS (the board's 50 Hz alone), was -66 to -69 dBFS at 14.4 and 21.2 kHz; the notes and their first second of release within 0.2 dB at C3, C5, C7, velocities 30 and 100. Not heard. [note, code] (high) "pad-metallic whistles forever on high keys" (`review/pads.md` defect 1, measured: keys 86-91, 95, 96 leave a steady tone at 13.6-21.2 kHz, on key 96 only 40 dB under the note). The cause named there is still in the code: the bow's speed never reaches zero (`vb0 = 0.04 + 0.22 * lv`, lead.cc:1298) and the friction uses the last sample's velocity. Not rechecked by a run (it needs a recording).
-- [note, code] (high) The pipes bypass the amplifier (lead.cc:1621) and every strike adds hammer energy: defect 2 measured twenty 5 ms notes peaking at -3 dBFS against -10 for a held six-note chord, and the pipes still at -44 dB when a file ends. Nothing damps the pipes at the key's release; each pipe's first mode has a T60 of 4 s whatever the note (lead.cc:879).
-- [code, note] (medium) Mode slots are renumbered when a mode passes 0.45 fs (`continue` before `++n`, lead.cc:878): under a bend near the top, one mode's state becomes another's (defect 6, reproduced there at -68 dB). Unchanged.
+- [note, code] (high) **[narrowed, measured 2026-12-03: twenty 5 ms C5s 0.2 s apart now peak at -13.3 dBFS against -15.7 for the held six-note chord (one stroke -31.4); the file ends at -91 dBFS (the ring-out). A struck pipe that rings on after the key is the design's ("a struck pipe rings out after the key"), so no damping at the release was added; twenty strikes on a ringing pipe building 18 dB over one is what a pipe does]** The pipes bypass the amplifier (lead.cc:1621) and every strike adds hammer energy: defect 2 measured twenty 5 ms notes peaking at -3 dBFS against -10 for a held six-note chord, and the pipes still at -44 dB when a file ends. Nothing damps the pipes at the key's release; each pipe's first mode has a T60 of 4 s whatever the note (lead.cc:879).
+- [code, note] (medium) **[fixed by 2026-12-03 (read): each mode its own slot, 3 k + m, one over 0.45 fs silenced in place (lead.cc, the pipes' setup)]** Mode slots are renumbered when a mode passes 0.45 fs (`continue` before `++n`, lead.cc:878): under a bend near the top, one mode's state becomes another's (defect 6, reproduced there at -68 dB). Unchanged.
 - [code, note] (medium) Each attack strikes two pipes chosen at random and bows the other two (lead.cc:826-845). `review/pads.md`: "a lottery: over six identical attacks the 1.2x partial ran from -1 to -72 dB". Deliberate by its comments, but the same key sounds a different chord each time.
 - [code] (low) Its level trim is +10.8 dB (levels_data.h:143), far from the others' -3.4 .. +1.5: the pipes' own scale (`5.0`, `0.4 * y`, lead.cc:1373-1375) is set by hand.
-- [code] (low) Stale comments: lead.h and lead.cc:320-324 still say "3.5 x", "each bowed", "half as loud"; the code has a per-key top ratio, two pipes struck, and -9/-12/-12 dB (lead.cc:826-902).
+- [code] (low) **[fixed 2026-12-03: the comments name the key's top ratio, -9/-12/-12 dB, two struck and two bowed]** Stale comments: lead.h and lead.cc:320-324 still say "3.5 x", "each bowed", "half as loud"; the code has a per-key top ratio, two pipes struck, and -9/-12/-12 dB (lead.cc:826-902).
 
 #### pad-halo (GM 95)
 A soft source and pitched breath through five formant resonators in cascade, each with a compressor steered by the others' delayed level, each key with its own formants and places; a chorus and a regenerating echo.
@@ -4333,16 +4521,16 @@ Two ramps 10 cents apart, a resonant ladder opened over seconds, a six-stage pha
 
 #### fx-crystal (GM 99)
 A glass "plate" as 64 tabulated modes of a 16 x 16 torus with varying mass, struck by two felt hammers at random places and bowed by stick-slip friction; two pickups; coupled to the room.
-- [note, run, inferred] (high) Open fault, pitch: "fx-crystal: its first mode is 38 cents off (C3, C4, C5) in the leads test" (TODO.md, "Faults found"; the check is tools/test.py:894-916). The mode table has a pair at 1.021675 x the first mode (glass_data.h:7), which is 37 cents: the test's peak is that pair, not the first mode, so either the bow or the pickups favour the pair, against what lead.cc:1660-1667 and 1705-1722 intend. My run `-inst fx-crystal -note 60` printed "played 276.0 Hz (+92 cents) clarity 0.91 ... pitch wobble 58.3 cents, level wobble 99 %" (the tracker is known to be fooled by the cluster 1, 1.022, 1.164; the 99 % level wobble shows how strongly the cluster beats).
+- [note, run, inferred] (high) **[passes, run 2026-12-03: "fx-crystal: the first mode on the note: worst 1 c (C3, C4, C5)"]** Open fault, pitch: "fx-crystal: its first mode is 38 cents off (C3, C4, C5) in the leads test" (TODO.md, "Faults found"; the check is tools/test.py:894-916). The mode table has a pair at 1.021675 x the first mode (glass_data.h:7), which is 37 cents: the test's peak is that pair, not the first mode, so either the bow or the pickups favour the pair, against what lead.cc:1660-1667 and 1705-1722 intend. My run `-inst fx-crystal -note 60` printed "played 276.0 Hz (+92 cents) clarity 0.91 ... pitch wobble 58.3 cents, level wobble 99 %" (the tracker is known to be fooled by the cluster 1, 1.022, 1.164; the 99 % level wobble shows how strongly the cluster beats).
 - [code] (medium) The pitch of a strike depends on a random place: "A strike near its nodal lines lets the 1.164 mode lead, ~2.6 semitones up: the hammer's place is part of the sound" (lead.cc:1665-1666). Deliberate and written down, but with the fault above it means the note's pitch is not secured by anything.
 - [code] (medium) Patches round the pickups: random pixel pairs redrawn up to 64 times until the first mode is at least a third of the largest difference, a sign flip so the middle does not cancel the note, and both sides scaled to their mean (lead.cc:513-567). The bow's place is the best of twelve random tries (lead.cc:1705-1722).
 - [code] (low) The object is an invention (edges joined into a torus avoid a real plate's boundary); the decay is 6 s for the first mode on every key (lead.cc:1674); keys under C3 are folded up (compass 48..96, lead.cc:396). `research/fx_sounds.md` has one line on it, no measurements and no comparison.
 
 #### fx-rain (GM 97)
 Rain (drop sizes and rates from the meteorology) on tuned glass bowls with water: modal bowls, impact ticks, entrained bubbles.
-- [code] (medium) Its velocity row is not monotone: +2.5 dB at the fifth and sixth steps falling to -3.0 dB at the top (velgain_data.h:44). The touch is the rain rate, and the table bends the model's loudness back to a SoundFont-like curve.
+- [code] (medium) **[looked at 2026-12-03: the row corrects the model's own touch, which rises faster at the top; the sound, dry, C4 held 3 s, velocity 8 to 127 in steps of 8: -55.3 -53.0 -49.8 -50.4 -46.9 -45.2 -42.6 -40.9 -36.2 -37.4 -33.5 -30.0 -29.5 -27.8 -25.3 -23.9 dB, rising 31 dB, its two dips (0.6, 1.2 dB) the rain's own draws: no fault]** Its velocity row is not monotone: +2.5 dB at the fifth and sixth steps falling to -3.0 dB at the top (velgain_data.h:44). The touch is the rain rate, and the table bends the model's loudness back to a SoundFont-like curve.
 - [note] (low) "key-to-key level scatter (dB) 3.9" against the fonts' 0.19-0.54 (fx_sounds.md, the comparison table): each note's level varies by its own rain. Per-key correction -4.4 .. +5.5 dB (gmkeys_data.h:111).
-- [code] (low) At most 24 notes; the 25th erases the oldest released one, or else the oldest, at once (rain.cc:148-151), without a fade. The same in soundtrack, atmosphere, brightness, goblins (24) and echoes (32).
+- [code] (low) **[fixed 2026-12-03: the note giving way fades over 10 ms (a smoothstep, `src/steal.h`) in all six; 40 keys in a row, the burst above 12 kHz at a steal against an ordinary key's: atmosphere +69 -> +23 dB (ordinary +22), goblins +43 -> +1.3 (+1.1), echoes +90 -> +41 (+39), brightness +5 -> +1.5. Not heard]** At most 24 notes; the 25th erases the oldest released one, or else the oldest, at once (rain.cc:148-151), without a fade. The same in soundtrack, atmosphere, brightness, goblins (24) and echoes (32).
 - Nothing else found by reading the header and the limits; the inner loop was not read line by line.
 
 #### fx-soundtrack (GM 98)
@@ -4370,6 +4558,7 @@ A keyboard of singing flames in pipes (a thermoacoustic loop), warming over seco
 A tuning-fork keyboard into a modelled tape echo (two heads, wow and flutter, spacing loss, saturation).
 - [note] (medium) "It decays, where the classic patch holds as a pad (3 dB/s at C4)"; "Purer than the classic: no breath, no choir". In files written for a pad this voice dies away.
 - [note] (low) "The tape is idealised: ... no hysteresis ...; no tape hiss or modulation noise"; "The fork is three modes and a box ... without back-reaction"; "Runaway (K2 near 1) settles at the tape's saturation ... and keeps the model awake until the knob comes down"; in the hall "key-to-key level scatter large (3.9 dB)" (fx_sounds.md, FX 7, Limitations).
+- [run] (medium) **[fixed 2026-12-03: the coating's thickness loss added (10 um, `PJ_ECHO_COAT`): the octave 2.7 -> 5.4 dB darker from the first repeat to the seventh, the clang 6.7 -> 11 dB a pass, each pair of repeats 8.1 -> 8.5 dB down; the check passes. Not heard]** `fx_echoes` failed its "darker each pass": the octave of C5 at velocity 127 only 2.7 dB less in the seventh repeat than in the first (the check asks 3): the head read the tape through its spacing only (7 um at the default wear).
 - [code] (low) The echo's time is the tape's speed (a knob); it does not follow the song's tempo, unlike the leads' echo (`src/leadecho.h`). No call from `src/midifile.cc` sets it.
 
 #### fx-sci-fi (GM 104)
@@ -4391,8 +4580,12 @@ The choir's vocal tract with the folds held apart (a whisper); the key chooses t
 
 #### seashore (GM 123)
 A breaking wave as bubbles ringing at Minnaert's frequency, their rate following a drawn wave envelope, and a hiss.
-- [code, inferred] (high) A fault in the bubbles' chirp piles them up at 9.57 kHz and mirrors the smallest. After the first sample the rotation is rebuilt as `s2 = min(s * chirp, 0.95); c = sqrt(1 - s2 * s2)` (sfx.cc:508-510): the cosine is always positive, so no bubble can turn faster than asin(0.95), 9573 Hz, and one asked above 12 kHz comes out mirrored (20 kHz sounds near 4.8 kHz). My repeat of the recurrence: bubbles asked at 9, 10.5, 12 and 14 kHz all peak at 9.57 kHz. With the size law of sfx.cc:485-487 that is 17 % of the bubbles at key 60, 51 % at key 72 and 71 % at key 84. Expected: a band of colour at 9.6 kHz that grows with the key. Not confirmed by a recording.
-- [code] (medium) Its per-key level table hits the limits at both ends, -10.0 and +10.0 dB (gmkeys_data.h:137): the model's own change with the key (bubble size) is far from what the table wants.
+- [code, inferred] (high) A fault in the bubbles' chirp piles them up at 9.57 kHz and mirrors the smallest. After the first sample the rotation is rebuilt as `s2 = min(s * chirp, 0.95); c = sqrt(1 - s2 * s2)` (sfx.cc:508-510): the cosine is always positive, so no bubble can turn faster than asin(0.95), 9573 Hz, and one asked above 12 kHz comes out mirrored (20 kHz sounds near 4.8 kHz). My repeat of the recurrence: bubbles asked at 9, 10.5, 12 and 14 kHz all peak at 9.57 kHz. With the size law of sfx.cc:485-487 that is 17 % of the bubbles at key 60, 51 % at key 72 and 71 % at key 84. Expected: a band of colour at 9.6 kHz that grows with the key. Not confirmed by a recording. **[fixed 2026-12-03: confirmed by a recording (key 84: a bump +7.4 dB at 9.4-9.8 kHz over 7-8.5 kHz; key 60 +3.7),
+  and mended: each bubble keeps its rotation's angle and the rotation is turned by the angle's growth (no cosine taken
+  back from the sine); a bubble passing 0.45 fs is let go. The bump now +1.0 and -1.3 dB, the small bubbles where asked
+  (12-18 kHz against 7-8.5: -14.6 -> -6.9 dB at key 84; key 60 as before). Its key table, fitted with the fault in,
+  not refitted. Not heard]**
+- [code] (medium) **[partly 2026-12-03: its row may reach -20 at the bottom (a gain row; KY_WIDE), refitted twice: -20 .. +10, mean -1.9 (was ~-2.6), shape rms 4.3 dB after the first round; the model's own key slope is wider still]** Its per-key level table hits the limits at both ends, -10.0 and +10.0 dB (gmkeys_data.h:137): the model's own change with the key (bubble size) is far from what the table wants.
 - [code] (low) The wave is a drawn curve (a 0.4 s rise, an exponential wash, a bump at 3 s, sfx.cc:477), each bubble panned at random: nothing travels along a shore. One wave train at a time.
 
 #### bird-tweet (GM 124)
@@ -4422,10 +4615,10 @@ A drawn N-wave, then a Friedlander blast and one ground reflection at fixed dela
 
 #### Across the family
 - **[fixed 2026-12-03 for the analog core]** see lead-saw: the core at 4x with four-sample edges, the ladder in it, the amplifier at 2x. [code] (high) Band-limiting is uneven. Sound: the staircase oscillators (4x, a 64-tap low-pass), fx-brightness (4x, elliptic), fx-sci-fi's folder (bounded by construction). Weak: every voice on the analog core, where the ramp, the pulse, the flip-flops and the second core are two-sample polyBLEPs at the sample rate and the shapers after them (the diode drive, the wavefolder, the bell's product, the ladder's and the amplifier's tanh) have no band limit at all. Only fx-sci-fi and fx-brightness have an aliasing check; the leads' is missing though the design note asks for it.
-- [code, run] (high) The waveform rule (period's length and zero DC kept; local changes for overtones only) is kept in `src/clockosc.h` and broken by the analog pulse in `src/lead.cc`: its sweep moves one edge only (a pitch wobble, measured by run on lead-square) and leaves the mean in. A fixed width other than 50 % leaves a constant DC into the ladder too (lead-chiff, synth-brass-2, pad-halo). The diode drive and the wavefolder add DC of their own. The only DC blocker is at the very end (tube.h:239).
+- [code, run] (high) **[mostly fixed 2026-12-03 (checked): the sweep moves both edges about the middle (`Lead::events`, the window comparator) and its moving mean is taken out, for every patch; a fixed width's standing offset is kept into the ladder by choice (its saturation is voiced on it; `PJ_PULSE_DC=1` takes it out) and the output jack, a coupling capacitor, keeps it and the drives' DC from the mixer (`src/lead.cc` "The output jack")]** The waveform rule (period's length and zero DC kept; local changes for overtones only) is kept in `src/clockosc.h` and broken by the analog pulse in `src/lead.cc`: its sweep moves one edge only (a pitch wobble, measured by run on lead-square) and leaves the mean in. A fixed width other than 50 % leaves a constant DC into the ladder too (lead-chiff, synth-brass-2, pad-halo). The diode drive and the wavefolder add DC of their own. The only DC blocker is at the very end (tube.h:239).
 - [code] (medium) No home-made random generator found: every source in lead.cc, clockosc.h, scifi, rain, soundtrack, atmosphere, brightness, goblins, echoes, sfx.cc, leadecho.h draws from `Rng`. (One signed multiplicative hash of a chord's notes, `sig = sig * 1000003 + ...`, ensemble.cc:667, is a signature, not a noise source; `review/pads.md` defect 5 flagged its signed overflow; unsigned since 2026-12-03, and the organ's two alike.)
 - [code] (medium) Every voice carries a per-key level table fitted to four SoundFonts (gmkeys_data.h, up to +-7.5 dB here, +-10 for the seashore) and a per-velocity row (velgain_data.h) on top of its own level trim: three layers of correction between the model and the mix. The memory note "Ear over SoundFont metrics" applies; these tables are exactly SoundFont metrics.
-- [code, note] (medium) Detuning: `Detuning.md` 9.2 step 2 ("the synth voice's two cores, the three clocked oscillators ...") is not built: neither lead.cc nor clockosc.h calls `detuneAll()`, so `PJ_DETUNE` does not reach them (the fusion has its own `PJ_FUSION_DETUNE`). And 9.3: "`PJ_DETUNE` itself ... Not heard yet."
+- [code, note] (medium) **[mostly done 2026-12-03: the synth voice's two cores (`Lead`, `patch.detune`), the clocked oscillators (`clockosc.h`), the singers' own pitch (`src/singer.cc`: the pad's and the choir's), the brass section's seats (`HornPlayer::vary`) and the church organ's céleste and pipes' and ranks' life (`src/organ.cc`) take `detuneAll()`; at `PJ_DETUNE=1` the same. The string section's seats not (another session's files)]** Detuning: `Detuning.md` 9.2 step 2 ("the synth voice's two cores, the three clocked oscillators ...") is not built: neither lead.cc nor clockosc.h calls `detuneAll()`, so `PJ_DETUNE` does not reach them (the fusion has its own `PJ_FUSION_DETUNE`). And 9.3: "`PJ_DETUNE` itself ... Not heard yet."
 - **[fixed 2026-12-03]** one board a patch (`boardFor`): a part's voices and every part on the same patch share it, different synthesizers no longer couple. [code] (medium) One board for the whole process (`board()`, a static, lead.cc:144-147): every synth part of a song is a voice on the same circuit board, coupled by the order in which the voices were made, and all circuit voices run as one job on one thread (midifile.cc:7634 comment). `LeadPlayer::setRide` saves and restores the board by copying it round its probe voices (lead.cc:1882, 1913).
 - [code] (low) Polyphony and tails in `-play`: at most 32 voices a part (midifile.cc:5633) and a released voice is reused after 1.5 s (midifile.cc:4867), whatever the patch's release (pads: release x 2 to 3) or echo. `review/pads.md` also reports that the sustain pedal does not reserve voices and that chords are levelled to one note's loudness (ensemble code; not rechecked).
 - [code] (low) Fixed one-pole coefficients that assume 48 kHz: 0.02 (the amplifier's lag, lead.cc:1598), 0.45/0.06 (breath), 0.5 (delay lines' filter), 0.6/0.05, 0.45, 0.85 in sfx.cc. Every instrument is registered at 48000, so harmless today.

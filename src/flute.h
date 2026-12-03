@@ -134,8 +134,21 @@ class Flute : public Tube {
     // the ringing, not the wall's push at the note far below it)
     double hb0 = 0, hb1 = 0, ha1 = 0, ha2 = 0, hz[2][2] = {};
   };
-  GlassBank glass_[2];
+  // (the bottle at the lips, then the last two put down, ringing on undriven: a third taken up no
+  // longer cuts the first's ring off)
+  static constexpr int kGlassBanks = 3;
+  GlassBank glass_[kGlassBanks];
+  double glassEnv_ = 0, glassPrev_ = 0;  // (the glass's radiated flow rate, its peak followed: the ceiling's gain)
   double kGlass_ = 1, kGlassH_ = 1, kGlassQ_ = 1, kGlassHand_ = 1, kGlassTune_ = 0, kGlassKey_ = 1, kGlassHeard_ = 1;
+  // The pipe put down rings on (research/panflute.md 6: ~25 ms at G4): band-passes follow the sounding pipe's
+  // first three harmonics in the output, and at a change of pipe their state rings on in free resonators at the
+  // old pipe's own decay (PJ_PIPE_RINGON; 0: cut dead, as before 2026-12-03).
+  static constexpr int kRingH = 3;
+  struct Ring { double b0 = 0, a1 = 0, a2 = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0; };
+  Ring track_[kRingH];
+  double ghost1_[kRingH] = {}, ghost2_[kRingH] = {}, ghostA1_[kRingH] = {}, ghostA2_[kRingH] = {};
+  bool ringOn_ = false, ghostOn_ = false;
+  void trackPipe(int k);
 };
 
 }  // namespace pajupilli

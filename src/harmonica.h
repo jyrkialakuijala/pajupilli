@@ -30,6 +30,7 @@
 #include "performer.h"
 #include "rng.h"
 #include "tube.h"
+#include "vibwheel.h"
 
 namespace pajupilli {
 
@@ -56,6 +57,7 @@ class HarmonicaModel : public Tube {
   void setSlide(bool in) { slideIn_ = in; }
   void setLips(int h, double open, double tau);   // a hole uncovered (1) or blocked (0)
   void setTract(double hz, double q) { tractHz_ = hz; tractQ_ = q; }
+  void setThroat(double x) { throat_ = x; }  // the throat's vibrato: the lungs' pressure x (1 + x), past the breath's own lag
   void setHands(double a, double tau) { handTarget_ = a; handTau_ = tau; }  // the opening's radius (m)
   void setTremolo(double depth, double hz) { tremDepth_ = depth; tremHz_ = hz; }
   // The player's ear on the lead note: the reed (hole, row, dir) whose pitch it follows, and the
@@ -85,6 +87,7 @@ class HarmonicaModel : public Tube {
   std::vector<int> active_;
   double fs2_, dt_;
   // The breath and the tract.
+  double throat_ = 0;
   double breathP_ = 0, breathTau_ = 0.03, pL_ = 0, holdGap_ = 0, revDecay_ = 0.012, revPause_ = 0.03;
   int dir_ = 0, wantDir_ = 0;
   double tractHz_ = 500, tractQ_ = 3, ut_ = 0, pm_ = 0, ct_;
@@ -97,6 +100,10 @@ class HarmonicaModel : public Tube {
   double handA_ = 0.01, handTarget_ = 0.01, handTau_ = 0.1, ph_ = 0, uo_ = 0, ch_;
   double tremDepth_ = 0, tremHz_ = 6.5, tremPh_ = 0, tremWander_ = 0;
   double prevUo_ = 0, prevUm_ = 0;
+  // The breath's noise: the air's turbulence in the slots and past the lips, a flow of its own
+  // (the mean flow x a band of noise), radiated with the rest; its own generator.
+  double uMean_ = 0, nHp_ = 0, nLp1_ = 0, nLp2_ = 0, prevUn_ = 0;
+  Rng noise_{0x6a7b1ULL};
   int earReed_ = -1;
   double earMean_ = 0, earPrev_ = 0, earPeriod_ = 1e9, earAge_ = 1e9;
   Rng rng_{99991};
@@ -136,6 +143,10 @@ class HarmonicaPlayer : public Performer {
   bool handsOpen_ = false, endBreath_ = false;
   double busy_ = 0;            // the other parts in the harmonica's register (-play)
   double habitTrem_ = 0;       // the player's own hand tremolo on this long note
+  // The throat's vibrato (the director's cue, -play): its phase, this note's rate and depth
+  // factors and its coming in; vib_ its value now (-1..1 x depth), read by the breath and the tract.
+  double vibPh_ = 0, vibRateK_ = 1, vib_ = 0;
+  WheelBloom bloom_;
   Rng rng_{1234567};
   double urand() { return rng_.unit(); }
 };

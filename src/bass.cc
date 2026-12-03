@@ -507,7 +507,7 @@ void Bass::reset() {
     s.bowOn = false;
     s.bowV = s.bowF = s.bowVTo = s.bowFTo = s.bowTurn = 0;
     s.bowNoise = s.bowTw = 0;  // (the hair's grip and the string's twist: a NaN kept there came back)
-    s.hairU = s.hairV = 0;
+    hairU_[&s - str_] = hairV_[&s - str_] = 0;
     std::memset(s.q, 0, sizeof s.q);
     std::memset(s.v, 0, sizeof s.v);
     std::memset(s.aq, 0, sizeof s.aq);
@@ -757,7 +757,14 @@ float Bass::sample(float testForce) {
     calm_ = 0;
   }
   feetYSum_ = footBSum_ = footTSum_ = srcSum_ = 0;
-  for (int k = 0; k < os_; ++k) stepStrings();
+  // (two strings under one shared hair: the step with the hair between them, else the plain one)
+  int shared = 0;
+  if (hairK_ > 0)
+    for (int si = 0; si < kStrings; ++si) shared += str_[si].bowOn && bowShared_[si];
+  if (shared >= 2)
+    for (int k = 0; k < os_; ++k) stepStrings<true>();
+  else
+    for (int k = 0; k < os_; ++k) stepStrings<false>();
   // (tests: PJ_BASS_SRC=1, the strings' pull on the bridge is what is heard: the source alone)
   static const bool kSrc = knob("PJ_BASS_SRC", 0) > 0;
   if (kSrc) return 0.05f * srcSum_ / os_;
@@ -847,6 +854,7 @@ static float slopeAt(const float* __restrict q, const float* __restrict slope) {
 
 // One step of the strings, the bow, the tailpiece and the bridge (BassSpec::oversample of them a
 // sample), against the body as the last sample left it.
+template <bool kHairs>
 void Bass::stepStrings() {
   if (ctl_ == 0) control();
   ctl_ = (ctl_ + 1) & 15;
@@ -855,10 +863,9 @@ void Bass::stepStrings() {
   float Fy = 0, Fz = 0, moment = 0, Ftail = 0, stretchPull = 0;
   // (a double stop: the hair's motion at the contacts, each string's share; shareBow)
   float hairSum = 0;
-  int shared = 0;
-  if (hairK_ > 0)
-    for (const Str& s : str_)
-      if (s.bowOn && s.bowShared) { hairSum += s.hairV; ++shared; }
+  if constexpr (kHairs)
+    for (int si = 0; si < kStrings; ++si)
+      if (str_[si].bowOn && bowShared_[si]) hairSum += hairV_[si];
   for (int si = 0; si < kStrings; ++si) {
     Str& s = str_[si];
     if (!s.active) continue;
@@ -923,9 +930,9 @@ void Bass::stepStrings() {
           else Fn *= std::max(kTurnFloor, std::fabs(s.bowV) / std::max(1e-4f, std::min(s.bowTurn, to)));
         }
         // (a double stop: the hair under this string moved by the others' friction)
-        const bool hair = shared >= 2 && s.bowShared;
-        const float bv = hair ? s.bowV + (hairSum - s.hairV) : s.bowV;
-        const float a = vh - back - bv;  // the string's surface against the hair, without friction
+        float a = vh - back - s.bowV;  // the string's surface against the hair, without friction
+        if constexpr (kHairs)
+          if (bowShared_[si]) a -= hairSum - hairV_[si];
         const float A = std::fabs(a), sg = a > 0 ? 1.0f : -1.0f;
         const bool canStick = A <= Y * Fn * kMuS;
         // Slipping at speed u > 0 (the same way as a): u = A - Y Fn mu(u),
@@ -937,9 +944,9 @@ void Bass::stepStrings() {
         s.slipping = s.slipping ? canSlip || !canStick : !canStick;
         const float f = s.slipping ? -sg * Fn * (kMuD + (kMuS - kMuD) / (1 + std::max(u, 0.0f) / kMuV)) : -a / Y;
         s.bowTw += dt * (yt * f - back);
-        if (hair) {  // (the string pushes the hair back by its friction: -f on the hair's spring and mass)
-          s.hairV += dt * (-f - hairC_ * s.hairV - hairK_ * s.hairU) / hairM_;
-          s.hairU += dt * s.hairV;
+        if (kHairs && bowShared_[si]) {  // (the string pushes the hair back by its friction: -f on the hair's spring and mass)
+          hairV_[si] += dt * (-f - hairC_ * hairV_[si] - hairK_ * hairU_[si]) / hairM_;
+          hairU_[si] += dt * hairV_[si];
         }
         drive[0] = f * s.bowSin * s.invModalMass;
         drive[1] = f * s.bowCos * s.invModalMass;

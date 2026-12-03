@@ -62,7 +62,7 @@ Details: `research/synth_bass.md` 7-8, `research/bass_lead.md`, `research/wave_m
       not to be run as it stands: it raises nearly everything 5-8 dB, clips at +15 and drops rows (the clean synth basses', `baroque-flute`'s).
 - [ ] The levels are K-weighted, which hardly discounts the piano's stronger bass. A-weighted the piano's rise (C3, C4, C5, velocity 96) is 6.1 dB, not 7.3.
 - [ ] 1.1 dB of the piano's rise (2026-11-28, 17:04 to 20:01) has no cause found.
-- [ ] `gmcompare.py levels` rewrites `research/gm_levels.md` and loses that section, even with `--report-only`.
+- [x] `gmcompare.py levels` rewrites `research/gm_levels.md` and loses that section, even with `--report-only`. (2026-12-03: it keeps the sections between the header and "## Summary"; the lost one put back.)
 
 ## Faults found
 
@@ -72,14 +72,14 @@ Details: `research/synth_bass.md` 7-8, `research/bass_lead.md`, `research/wave_m
       The lowest glass tone chosen by `PJ_GLASS_TUNE` (× the note; 0: as it falls, 11.3 at C2 … 14.9 at F#5), by the user's idea: 11.2, 12.8, 14.4, 17.6, 8.8 to be heard,
       then whether by the piece's mode. Built since (`PJ_GLASS_KEY` 1): each bottle an ordinary one, moved to the nearest of
       the piece's tonic x 2^N x 1.4, 1.6, 1.8, 2.2, 2.4 in minor (at most 174 c, about 11 % thickness), x 9/8 .. 19/8 (odd eighths) in major (at most 145 c); to be heard. Neighbours can share a glass tone (F minor: F4 and G4). The bottles' calibration is now deaf to the glass (it mis-set F4 at 14.4; as-is it heard it too).
-- [ ] `bottle`: fuzz seed 2 (20 s) peaks at 17 (1.9 without glass; the hand does not matter): a jug's glass at 1240 Hz after a leap from a vial 6 ms earlier.
-      A third bottle taken up while the first still rings cuts that ring off (two glass banks).
-- [ ] `bottle`: soft low notes (keys under about 54) in a rising line of eight notes or more under `-play` do not speak (breath noise only); alone they do.
+- [x] `bottle` (2026-12-03: a ceiling on the glass's heard flow, `PJ_GLASS_CEIL`; seed 2 3.7, music byte-identical): fuzz seed 2 (20 s) peaks at 17 (1.9 without glass; the hand does not matter): a jug's glass at 1240 Hz after a leap from a vial 6 ms earlier.
+      A third bottle taken up while the first still rings cuts that ring off (two glass banks). [2026-12-03: three banks now]
+- [x] `bottle` (2026-12-03: not reproduced, twelve rising notes C2..G3 at velocity 20 and 30 all speak): soft low notes (keys under about 54) in a rising line of eight notes or more under `-play` do not speak (breath noise only); alone they do.
 - [x] `choir-pad` (GM 92), 2026-12-01: rows in both level tables (18.0 + 5.4 dB), to stand as the other pads. To be heard.
-- [ ] Failing in `choir` and `woodwinds` (2026-12-01, 11:53, these notes the same with the binary before the bottle's change; other sessions were editing the winds): choir 81 +11 c; shawm 64 silent; shehnai 63, 65, 73, 78, 79 silent.
+- [x] (2026-12-03: `choir` and `woodwinds` 0 failed.) Failing in `choir` and `woodwinds` (2026-12-01, 11:53, these notes the same with the binary before the bottle's change; other sessions were editing the winds): choir 81 +11 c; shawm 64 silent; shehnai 63, 65, 73, 78, 79 silent.
 - [ ] `voice-lead` (GM 86): no row either, but sits right (+0.1 dB).
 - [ ] Other large changes in our own level since 11-23, to be looked at: electric-piano-1 -8.0, taiko -4.4, electric-grand -4.0; shakuhachi +10.8, baritone-sax +6.3, flute +5.7.
-- [ ] `fx-crystal`: its first mode is 38 cents off (C3, C4, C5) in the `leads` test; not from this work.
+- [x] `fx-crystal`: its first mode is 38 cents off (C3, C4, C5) in the `leads` test; not from this work. (Passes, run 2026-12-03: worst 1 c.)
 
 ## Carried from earlier in this session (older; not looked at again)
 
@@ -91,5 +91,5 @@ Details: `research/synth_bass.md` 7-8, `research/bass_lead.md`, `research/wave_m
 - [ ] Tubular bells: item 6 of `research/tubular_bells.md`'s list.
 - [ ] Brass: the mouthpiece choice, the trumpet's ff tuning, soft trombone notes, a balance pass.
 - [ ] Measure the kick's and the brass's levels again.
-- [ ] Tests that depend on random draws or on picked seeds (`tools/test.py`).
-- [ ] The noise generator in puhuja's `line.cc` (a switch to the proper one exists, `LINE_NOISE_RNG` 1, default off), against the no-home-made-RNG rule (a change needs its `src/puhuja/CHANGES.md` entry).
+- [ ] Tests that depend on random draws or on picked seeds (`tools/test.py`). `played_notes` judges each note on one draw (`-note`, unseeded): the oboe's D4 (2026-12-03, damped x1.5) breaks there and on none of 16 seeded wanderers, where the old setting broke on 6 of 16; a note's verdict could be the share of several draws.
+- [x] (Done 2026-12-02, `src/puhuja/CHANGES.md`: `nextNoise(fixedRng_)`, the old generator and the knob gone.) The noise generator in puhuja's `line.cc` (a switch to the proper one exists, `LINE_NOISE_RNG` 1, default off), against the no-home-made-RNG rule (a change needs its `src/puhuja/CHANGES.md` entry).

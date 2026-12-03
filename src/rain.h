@@ -71,6 +71,7 @@ class RainModel : public Tube {
     std::vector<Mode> modes;
   };
   struct Note {
+    double steal = -1;  // given way to a new note: what is left of its 10 ms fade (-1: not)
     int midi = 0;
     bool down = true;
     double R = 5;           // rain rate (mm/h)

@@ -14,6 +14,8 @@ constexpr GmLevel kGmLevels[] = {
     {"electric-piano-2", -5.5f},  // GM 6 Electric Piano 2
     {"harpsichord", -0.0f},  // GM 7 Harpsichord
     {"clavi", -1.4f},  // GM 8 Clavi
+    {"clavi-late", -0.9f},  // (by hand 2026-12-03: the clavi's, and back to its own place against it, src/levels_data.h's,
+    {"clavi-early", 2.0f},  // (by hand) which its key and velocity rows' strokes left (late 0.5, early 3.4 dB under; PJ_LINES=0))
     {"celesta", -4.5f},  // GM 9 Celesta
     {"glockenspiel", -4.8f},  // GM 10 Glockenspiel
     {"music-box", -4.6f},  // GM 11 Music Box
@@ -69,7 +71,7 @@ constexpr GmLevel kGmLevels[] = {
     {"tuba", -2.6f},  // GM 59 Tuba
     {"muted-trumpet", 1.8f},  // GM 60 Muted Trumpet
     {"horn", 0.8f},  // GM 61 French Horn
-    {"brass-section", -2.2f},  // GM 62 Brass Section
+    {"brass-section", 13.5f},  // GM 62 Brass Section
     {"synth-brass-1", 4.1f},  // GM 63 Synth Brass 1
     {"synth-brass-2", 4.3f},  // GM 64 Synth Brass 2
     {"soprano-sax", -5.3f},  // GM 65 Soprano Sax
@@ -82,6 +84,9 @@ constexpr GmLevel kGmLevels[] = {
     {"clarinet", 5.9f},  // GM 72 Clarinet
     {"piccolo", 7.9f},  // GM 73 Piccolo
     {"flute", 8.7f},  // GM 74 Flute
+    {"flute-c", 8.7f},  // (by hand 2026-12-03: the flute's; its own place against it is src/levels_data.h's)
+    {"alto", 8.7f},  // (by hand 2026-12-03: the flute's; its own place against it is src/levels_data.h's)
+    {"bass", 8.7f},  // (by hand 2026-12-03: the flute's; its own place against it is src/levels_data.h's)
     {"baroque-flute", 8.7f},  // GM 74 Flute (by hand: the flute's program)
     {"recorder", 32.5f},  // GM 75 Recorder (tools/recorderlevels.py)
     {"soprano-recorder", 31.8f},  // GM 75 Recorder (tools/recorderlevels.py)
@@ -92,7 +97,7 @@ constexpr GmLevel kGmLevels[] = {
     {"bottle", 4.7f},  // GM 77 Blown Bottle
     {"shakuhachi", 7.2f},  // GM 78 Shakuhachi
     {"whistle", 11.0f},  // GM 79 Whistle
-    {"ocarina", 5.6f},  // GM 80 Ocarina
+    {"ocarina", 13.0f},  // GM 80 Ocarina
     {"lead-square", 6.8f},  // GM 81 Lead 1 (square)
     {"lead-saw", 6.6f},  // GM 82 Lead 2 (sawtooth)
     {"lead-fusion", 6.6f},  // (no GM program: as lead-saw)

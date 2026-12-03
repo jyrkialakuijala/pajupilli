@@ -87,7 +87,7 @@ class Sfx {
   // breath-noise / helicopter / applause / seashore: an envelope 0..1
   double env_ = 0;
   // seashore
-  struct Bubble { float re, im, c, s, decay, chirp, amp, pan; bool on; };
+  struct Bubble { float re, im, c, s, decay, chirp, amp, pan, w; bool on; };  // (w: the rotation's angle a sample)
   std::vector<Bubble> bub_;
   double waveT_ = 0, wavePeriod_ = 9, waveSize_ = 1, hissLp_ = 0, hissHp_ = 0;
   double bubDc_ = 0, bubSdDc_ = 0, bubDcA_ = 0;  // (the bubbles' mean, mid and side: taken off; its step)

@@ -122,9 +122,14 @@ constexpr Row kClairon = {2, true, kPlain, 0, false, false};      // 3: Clairon 
 constexpr Row kBasson = {1, true, kNarrow, 0, false, false};      // 4: Basson / Hautbois 8'
 constexpr Row kCeleste = {1, true, kNarrow, 1.5, true, false};    // Voix céleste (8')
 
+std::string& nextRegistration() {
+  static std::string r;
+  return r;
+}
+
 std::vector<Row> registration() {
   const char* e = std::getenv("PJ_HARM_REG");
-  const std::string reg = e ? e : "default";
+  const std::string reg = e ? e : !nextRegistration().empty() ? nextRegistration() : "default";
   if (reg == "flute") return {kCorAnglais};
   if (reg == "celeste") return {kCorAnglais, kCeleste};
   if (reg == "grandjeu") return {kCorAnglais, kBourdon, kClairon, kBasson};
@@ -132,6 +137,8 @@ std::vector<Row> registration() {
 }
 
 }  // namespace
+
+void harmoniumNextRegistration(const char* reg) { nextRegistration() = reg ? reg : ""; }
 
 HarmoniumModel::HarmoniumModel(const Instrument& inst)
     : Tube(inst), fs2_(2 * inst.fs), expression_(knob("PJ_HARM_EXPR", 1) > 0) {
@@ -182,6 +189,12 @@ void HarmoniumModel::press(int midi, int velocity) {
   if (std::find(active_.begin(), active_.end(), midi - kLo) == active_.end()) active_.push_back(midi - kLo);
 }
 
+void HarmoniumModel::voiceKey(int midi, double db) {
+  while (midi < kLo) midi += 12;
+  while (midi > kHi) midi -= 12;
+  keys_[midi - kLo].voice = float(fastPow(10.0, db / 20));
+}
+
 void HarmoniumModel::release(int midi) {
   while (midi < kLo) midi += 12;
   while (midi > kHi) midi -= 12;
@@ -207,9 +220,17 @@ float HarmoniumModel::sample() {
   const double dt = 1 / fs2_;
   // The feet: with Expression their pressure, each stroke's changeover (~0.3 s, the two feet in
   // turn) a few % dip; else the reservoir's spring, steady.
-  tread_ += dt / 0.6;
+  // (tread_ moves one 96 kHz step per output sample: a cycle of the two feet takes 1.2 s, each foot's
+  // stroke 0.6 s, a changeover's dip 1.7 times a second, as research/reed_organ.md 8.3's 0.4-0.8 s strokes.)
+  // The mod wheel's tremolo: the strokes quicken (to 3 dips a second, strokes of 0.33 s, as fast as feet
+  // pump) and deepen (+-3 % -> +-11 % of the pressure: 1.9 -> ~3.5 dB from top to bottom on a held C4 and a
+  // few cents on the reeds); the feet ease into it over ~0.3 s. Without Expression the reservoir's spring
+  // smooths it as it smooths the treading. (PJ_HARM_TREMOLO x.)
+  static const double kTrem = knob("PJ_HARM_TREMOLO", 1.0);
+  tremNow_ += std::min(1.0, dt / 0.3) * (std::clamp(kTrem * tremW_, 0.0, 1.5) - tremNow_);
+  tread_ += dt / 0.6 * (1 + 0.8 * tremNow_);
   if (tread_ > 1) tread_ -= 1;
-  const double ripple = expression_ ? 0.03 * std::cos(4 * M_PI * tread_) : 0.003 * std::cos(4 * M_PI * tread_);
+  const double ripple = (expression_ ? 0.03 + 0.08 * tremNow_ : 0.003 + 0.008 * tremNow_) * std::cos(4 * M_PI * tread_);
   const double want = (expression_ ? feetP_ : (feetP_ > 0 || !active_.empty() ? 800.0 : 0.0)) * (1 + ripple) - kSag * use_;
   const double aFeet = std::min(1.0, dt / std::max(expression_ ? feetTau_ : 0.05, 1e-3));
   const double g = kRho / (4 * M_PI) * kOut;
@@ -227,7 +248,7 @@ float HarmoniumModel::sample() {
         FreeReed& r = k.reeds[i];
         if (area == 0 && r.quiet()) continue;
         sounding = true;
-        const double y = r.sampleDown(pL_, area, 5e-3, k.q[i]);
+        const double y = k.voice * r.sampleDown(pL_, area, 5e-3, k.q[i]);
         (k.back[i] ? back : front) += y;
         keySum += y;
         use += std::fabs(r.palletFlow());
@@ -271,17 +292,52 @@ double HarmoniumPlayer::pressure(int velocity) const {
 }
 
 void HarmoniumPlayer::noteOn(int midi, int velocity) {
+  const bool chord = now_ - lastOnAt_ < 0.03;  // (keys struck together: one chord, its loudest the wind)
   articulate(midi, velocity, held_ > 0);
   note_ = midi;
-  vel_ = velocity;
   blowing_ = true;
+  // One wind for every reed (the bellows). The feet shape the tune: a key at or above the top one sounding leads
+  // the wind, softer or louder; an inner or bass key joining moves it only if louder (a soft one sounds in the
+  // chord's wind and does not take it down). (PJ_HARMONIUM_LASTKEY=1: the last key decides it for all, as before.)
+  static const bool kLast = knob("PJ_HARMONIUM_LASTKEY", 0) > 0;
+  int top = -1;
+  for (int k = 0; k < 128; ++k)
+    if (k != (midi & 127) && (down_[k] || sustained_[k])) top = k;
+  const int before = kLast || (midi >= top && !chord) ? 0 : vel_;  // (the wind now: the last that led it)
   if (!down_[midi & 127]) ++held_;
   down_[midi & 127] = true;
   sustained_[midi & 127] = false;
-  // The feet: a harder chord, a quicker, harder push.
-  const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
-  m_.setFeet(pressure(velocity), 0.06 - 0.045 * v);
+  keyVel_[midi & 127] = velocity;
+  if (velocity >= before) {
+    vel_ = velocity;
+    const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
+    m_.setFeet(pressure(velocity), 0.06 - 0.045 * v);
+  }
   m_.press(midi, velocity);
+}
+
+bool HarmoniumPlayer::voicesKeys() const {
+  static const bool on = knob("PJ_HARMONIUM_VOICEKEYS", 1) > 0;
+  return on;
+}
+
+int HarmoniumPlayer::windVel() {
+  int v = 0;
+  for (int k = 0; k < 128; ++k)
+    if (down_[k] || sustained_[k]) v = std::max(v, keyVel_[k]);
+  return v;
+}
+
+// (The keys that made the wind let go, the feet ease to the loudest left if that is softer, in ~0.15 s: a tread's
+// length. A wind the tune took down stays down under a louder chord.)
+void HarmoniumPlayer::easeWind() {
+  static const bool kLast = knob("PJ_HARMONIUM_LASTKEY", 0) > 0;
+  if (kLast) return;
+  const int w = windVel();
+  if (w > 0 && w < vel_) {
+    vel_ = w;
+    m_.setFeet(pressure(w), 0.15);
+  }
 }
 
 void HarmoniumPlayer::noteOff(int midi) {
@@ -293,6 +349,7 @@ void HarmoniumPlayer::noteOff(int midi) {
     return;
   }
   m_.release(midi);
+  easeWind();
 }
 
 void HarmoniumPlayer::setHold(bool h) {
@@ -303,6 +360,7 @@ void HarmoniumPlayer::setHold(bool h) {
       sustained_[m] = false;
       m_.release(m);
     }
+  easeWind();
 }
 
 void HarmoniumPlayer::render(float* out, int n) {
@@ -315,6 +373,7 @@ void HarmoniumPlayer::render(float* out, int n) {
     // The feet keep treading while keys sound (CC2 / channel pressure moves them); at rest they ease off.
     if (any) m_.setFeetPressure(pressure(vel_));
     else m_.setFeet(0, 0.2);
+    m_.setTremolo(modWheel_);
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

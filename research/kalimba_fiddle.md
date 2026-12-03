@@ -1,6 +1,10 @@
 # Kalimba (GM 109) and fiddle (GM 111) as modal models — research notes
 
-Status: 2026-11-14, research only. Nothing here is implemented. SI units.
+Status: 2026-11-14, research only; since built, as the notes below proposed, on the modal family's
+strings and box (`src/modalinst.cc`, `kKalimba` and the fiddle's case): the kalimba as sixteen tines
+retuned per key (1 : 5.9 : 16.5, T60 3.4 / 0.35 / 0.12 s), a ~400 Hz box, the nail's slip by velocity
+(`PJ_KALIMBA_SLIPVEL`), a key struck again on its own still-ringing tine (2026-12-03). Not fitted to a
+recording, and the damping figures below are still [G]. SI units.
 **[G]** marks my estimates or guesses, not published values. **[D]** marks values I derived from published
 formulas, tables or figures (the derivation is given). **[U]** marks a claim from a secondary source, an abstract
 or a search summary that I could not check in the primary text. Numbers with none of these tags come from the cited

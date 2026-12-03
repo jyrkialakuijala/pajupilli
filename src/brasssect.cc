@@ -1198,7 +1198,10 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           s.noteAt = now_;
           Slot& f = kid.f_[s.slot];
           double g = s.lead ? fastPow(10.0, kLeadDb / 20) : 1.0;
-          if (velGain_) g *= fastPow(10.0, velocityGainDb(*B.inst, s.vel) / 20);
+          // (and the section's key row at the note it plays: asked with no key before 2026-12-03, so
+          // the row was never heard and its fits ran to the limits for nothing)
+          static const bool kRows = knob("PJ_BRASS_KEYROWS", 1) > 0;
+          if (velGain_) g *= fastPow(10.0, velocityGainDb(*B.inst, s.vel, kRows ? s.want : -1) / 20);
           s.vgTo = g;
           if (fresh || !f.v->player().busy()) s.vg = g;
         }

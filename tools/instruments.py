@@ -781,8 +781,18 @@ def ocarina():
                 transpose=0, lo=midi('A4'), hi=midi('F6'), fs=48000, gain=0.5, end=62, fit='d', closed=True,
                 bore=[(0, 36.0), (1000, 36.0)], holes=holes, core=core, candidates=cand, emb=1.0,
                 doc="""A vessel flute: the pitch follows the open holes' total area (Helmholtz);
-                a duct forms the jet.""",
-                jet=dict(h=0.9, width=10, w=4.5, window=10, chimney=3.0, channel=20, y0=0.15, press=320, pressHi=1300))
+                a duct forms the jet.
+                The breath (the jet's last two numbers: Pa at A4 and at F6) follows the
+                vessel's breath curve: every note sounds in tune, steady and clear on one
+                regime only, at 400 Pa on A4 rising to 7000 Pa on F6 (x18, about the square
+                of the pitch, as the jet's travel time across the window must keep pace
+                with the period). Planned at 320..1300 Pa, F5..F6 needed more than the
+                calibration's x2.5 and fell 4x lower onto a weak, breathy side regime
+                (pitch 35..45 c per 5 % breath, against 15 on the main one, breaking at
+                mezzo-forte): 20 dB quieter than E5 and up to 60 c sharp at forte.""",
+                # (400 and 7000 as src/designs.cc has them since the fix above; 2026-12-03: here too,
+                # so a regeneration keeps them)
+                jet=dict(h=0.9, width=10, w=4.5, window=10, chimney=3.0, channel=20, y0=0.15, press=400, pressHi=7000))
 
 
 # ---------------------------------------------------------------------------

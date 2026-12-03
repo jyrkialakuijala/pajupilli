@@ -306,7 +306,7 @@ Verdicts: **enough**; **none, rightly**; **try** (a proposal); **check** (someth
 |---|---|---|---|
 | 17, 18, 19 | drawbar, percussive, rock organ | the scanner (6.87 Hz) and the rotary speaker, both planned | enough |
 | 20 | church organ | the tremulant (5.5 Hz) by stop; the céleste's beat | enough |
-| 21 | reed organ | a céleste row, only by `PJ_HARM_REG`; no tremolo stop | try: the céleste drawn by plan in slow pieces |
+| 21 | reed organ | a céleste row, drawn by plan in slow pieces (`PJ_HARM_PLAN`, 2026-12-03) or by `PJ_HARM_REG`; the mod wheel the feet's tremolo (`PJ_HARM_TREMOLO`); no tremolo stop | done: to be heard |
 | 22 | accordion | the musette: 3.5 beats a second at A4, always | try: the musette by style (dry for jazz and classical); a bellows shake on fast repeated chords |
 | 23 | harmonica | the hands' flutter at 6.5 Hz, the hands opening at phrase ends, bends | try: the throat's vibrato on a held, bent note: pitch, not hands |
 | 24 | bandoneon | none: its two reeds a pure octave | try: the bellows shaken from the knee on long notes |
@@ -384,7 +384,7 @@ Verdicts: **enough**; **none, rightly**; **try** (a proposal); **check** (someth
 | 75 | recorder | the breath | try: in a Baroque reading the finger's vibrato on a long note: a hole shaded, flat only |
 | 76 | pan flute | breath, hand or throat, chosen for each note | enough: the richest of all |
 | 77 | blown bottle | the breath | enough |
-| 78 | shakuhachi | the breath | try: the head's shake: the chin moves, pitch and tone go flat and back, slow and wide. The pan flute's hand is the same mechanism |
+| 78 | shakuhachi | the head (2026-12-03: 60 % of the cue, the edge covered more and back, flat of the lips' place; `PJ_SHAKU_HEAD`, `PJ_SHAKU_HEADK`), the breath the rest | the head's shake: the chin moves, pitch and tone go flat and back, slow and wide. The pan flute's hand is the same mechanism. To be heard |
 | 79 | whistle (tin) | the breath | try: the finger's vibrato on long notes, as the recorder's |
 | 80 | ocarina | the breath, which on a vessel moves the pitch well | enough |
 

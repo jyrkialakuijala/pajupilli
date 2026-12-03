@@ -60,6 +60,7 @@ class Player : public WindPlayer {
   // the rim covered and uncovered: pitch and colour, little level), the rest the diaphragm.
   double vibThroat_ = 0, vibHand_ = 0, kPanVib_ = 1.6, kPanHand_ = 0.35, kPanHandK_ = 3;
   bool pipes_ = false;
+  bool shaku_ = false;  // (the shakuhachi: its vibrato the head's)
   // A fast run's tonguing (the director's kCueTongue): the note's place in its pair or three;
   // the player's three is da-da-ga (TTK) or, by habit, da-ga-ga (TKK; PJ_PAN_TKK, a seeded
   // player's own choice: one in three).

@@ -1,4 +1,5 @@
 #include "echoes.h"
+#include "steal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -125,10 +126,7 @@ void EchoesModel::keyOn(int midi, int velocity) {
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   for (Note& n : notes_)
     if (n.midi == midi && n.down) keyOff(midi);
-  if (int(notes_.size()) >= kMaxNotes) {  // the oldest released note, else the oldest, gives way
-    auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
-    notes_.erase(it != notes_.end() ? it : notes_.begin());
-  }
+  stealVoice(notes_, kMaxNotes);  // (src/steal.h: the one giving way fades)
   notes_.emplace_back();
   Note& n = notes_.back();
   n.midi = midi;
@@ -193,6 +191,7 @@ float EchoesModel::sample() {
   // --- The forks.
   double dry = 0, side = 0;
   for (Note& n : notes_) {
+    const double dry0 = dry, side0 = side;  // (a stolen note: its share faded)
     // The damper lands over ~15 ms after the key-up.
     if (!n.down && n.damper < 1) {
       n.damper = std::min(1.0, n.damper + h / 0.015);
@@ -230,9 +229,14 @@ float EchoesModel::sample() {
     dry += o;
     side += n.pan * o;
     n.t += h;
+    if (n.steal >= 0) {
+      dry = dry0 + (dry - dry0) * stealGain(n.steal);
+      side = side0 + (side - side0) * stealGain(n.steal);
+      n.steal = std::max(0.0, n.steal - stealStep(instrument().fs));
+    }
     n.quiet = (!n.down && n.damper >= 1 && std::fabs(o) < 1e-7 && u1 * u1 < 1e-14) ? n.quiet + 1 : 0;
   }
-  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256; }), notes_.end());
+  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256 || n.steal == 0; }), notes_.end());
 
   // --- The tape.
   const double wear = 0.2 + 3.2 * wear_ * wear_;
@@ -258,8 +262,12 @@ float EchoesModel::sample() {
   tapePos_[n_ & (kTape - 1)] = pos_;
   ++n_;
   // The playback heads, each through its spacing (Wallace: exp(-2 pi d f / v); a slower tape
-  // or a worn one is darker) and the playback's coupling.
-  const double gamma = (kSpacing0 + kSpacingWear * wear_) / v * fs + kGammaMin;
+  // or a worn one is darker) and the playback's coupling. The head reads the whole magnetised
+  // coating, its deeper part from further away (the thickness loss, (1 - exp(-k c)) / (k c): at
+  // these wavelengths about the spacing's loss for half the coating more; PJ_ECHO_COAT, um, 10 for
+  // a 1/4" echo tape's).
+  static const double kCoat = knob("PJ_ECHO_COAT", 10) * 1e-6;
+  const double gamma = (kSpacing0 + kSpacingWear * wear_ + 0.5 * kCoat) / v * fs + kGammaMin;
   const double ahp = 1 / (1 + kTwoPi * kCoupling * h);
   for (int k = 0; k < 2; ++k) {
     const double y = readHead(k, pos_ - kHead[k], gamma);

@@ -10,6 +10,7 @@
 #include "band.h"
 #include "bars.h"
 #include "performer.h"
+#include "rng.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -65,6 +66,8 @@ class BarsPlayer : public Performer {
  private:
   int keyOf(int midi) const;
   int faceFor(int velocity);
+  void stroke(int key, int velocity, double scale);
+  void rollStep(double t);
   double pull(int key, int midi, double* weight) const;
   BarsModel& m_;
   bool down_[Bars::kMaxKeys] = {};
@@ -73,6 +76,11 @@ class BarsPlayer : public Performer {
   double cents_[128] = {};
   double clock_ = 0, lastStroke_ = -1e9;
   int face_ = 0;
+  // A roll (the marimba's, the xylophone's): a note the director says is long, struck again and
+  // again by the two hands in turn while it is held; a chord's notes shared by the hands.
+  int rollKeys_[4] = {}, nRoll_ = 0, rollVel_ = 0, hand_ = 0;
+  double rollNext_ = 0, rollUntil_ = 0, rollRate_ = 10, rollStart_ = -1e9;
+  Rng rng_{0xba7501ULL};
 };
 
 }  // namespace pajupilli

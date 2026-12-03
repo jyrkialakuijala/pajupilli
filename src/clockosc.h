@@ -54,6 +54,7 @@
 #include <vector>
 
 #include "knob.h"
+#include "detune.h"
 #include "rng.h"
 
 namespace pajupilli {
@@ -123,7 +124,7 @@ class ClockOscBank {
     seed_ = seed;
     twinOf_ = -1;
     for (Osc& o : osc_) {
-      o.cents *= knob("PJ_FUSION_DETUNE", 1.0);
+      o.cents *= knob("PJ_FUSION_DETUNE", 1.0) * detuneAll();  // (and every unison's scale: src/detune.h)
       o.pwm += knob("PJ_OSC_PWM", 0.0);
       o.shape += knob("PJ_OSC_SHAPE", 0.0);
       o.shapeMod += knob("PJ_OSC_SHAPEMOD", 0.0);

@@ -1,4 +1,5 @@
 #include "brightness.h"
+#include "steal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -176,10 +177,7 @@ void SingingArcModel::keyOn(int midi, int velocity) {
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   for (Note& n : notes_)
     if (n.midi == midi && n.down) keyOff(midi);
-  if (int(notes_.size()) >= kMaxNotes) {  // the oldest released note, else the oldest, gives way
-    auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
-    notes_.erase(it != notes_.end() ? it : notes_.begin());
-  }
+  stealVoice(notes_, kMaxNotes);  // (src/steal.h: the one giving way fades)
   Note n;
   n.midi = midi;
   n.f0 = tunedHz(midi);
@@ -220,6 +218,9 @@ float SingingArcModel::sample() {
   const double kf = 1 - std::exp(-kTwoPi * 3000 / fs), sig = 0.04 * hiss_ * hiss_ * std::sqrt(3 * (2 - kf) / kf);
   double mid[kOver] = {}, side[kOver] = {};
   for (Note& n : notes_) {
+    double mid0[kOver], side0[kOver];  // (a stolen note: its share faded)
+    std::copy(mid, mid + kOver, mid0);
+    std::copy(side, side + kOver, side0);
     if (!n.down) n.fade *= fall;
     const double ru = std::min(1.0, n.t / n.rise);
     const double amp = n.amp * n.fade * (0.5 - 0.5 * std::cos(M_PI * ru));
@@ -237,9 +238,16 @@ float SingingArcModel::sample() {
       }
     }
     n.t += h;
+    if (n.steal >= 0) {
+      for (int k = 0; k < kOver; ++k) {
+        mid[k] = mid0[k] + (mid[k] - mid0[k]) * stealGain(n.steal);
+        side[k] = side0[k] + (side[k] - side0[k]) * stealGain(n.steal);
+      }
+      n.steal = std::max(0.0, n.steal - stealStep(instrument().fs));
+    }
     n.quiet = n.fade < 1e-4 ? n.quiet + 1 : 0;
   }
-  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256; }), notes_.end());
+  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256 || n.steal == 0; }), notes_.end());
   // Back down to the sample rate: the 8th-order elliptic low-pass (0.1 dB to 19 kHz, -80 dB
   // from 26 kHz at 4 x 48 kHz), then every fourth sample.
   double y[2] = {};

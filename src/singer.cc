@@ -4,6 +4,7 @@
 #include <cmath>
 #include <complex>
 
+#include "detune.h"
 #include "knob.h"
 #include "singer_vowels_data.h"
 
@@ -78,7 +79,7 @@ void Singer::init(double fs, unsigned seed, int index) {
   // This singer's own: a tract a few % longer or shorter, a pitch a few cents
   // off, a vibrato a little faster or slower, starting anywhere.
   lenMul_ = 1 + 0.03 * urand();
-  scatter_ = index == 0 ? 0 : 6 * urand();
+  scatter_ = index == 0 ? 0 : 6 * detuneAll() * urand();  // (x every unison's PJ_DETUNE: src/detune.h)
   vibRateMul_ = 1 + 0.08 * urand();
   vib_.setAngleRad(kPi * urand());
   reset();

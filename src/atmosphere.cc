@@ -1,4 +1,5 @@
 #include "atmosphere.h"
+#include "steal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -108,10 +109,7 @@ void AtmosphereModel::keyOn(int midi, int velocity) {
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   for (Note& n : notes_)
     if (n.midi == midi && n.down) keyOff(midi);
-  if (int(notes_.size()) >= kMaxNotes) {  // the oldest released note, else the oldest, gives way
-    auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
-    notes_.erase(it != notes_.end() ? it : notes_.begin());
-  }
+  stealVoice(notes_, kMaxNotes);  // (src/steal.h: the one giving way fades)
   Note n;
   n.midi = midi;
   const double f0 = tunedHz(midi);
@@ -198,6 +196,7 @@ float AtmosphereModel::sample() {
   const double octave = 0.25 * harmonic_;  // (K2: the octave held at up to a quarter of the note)
   double out = 0, side = 0;
   for (Note& n : notes_) {
+    const double out0 = out, side0 = side;  // (a stolen note: its share faded)
     n.amp += ((n.down ? 1.0 : 0.0) - n.amp) * ramp;
     const double rho = 1.2 * sustain_ * n.bass;  // (K1: the fundamental held at 0 .. 1.2 x the pluck's)
     double e2 = 0;
@@ -236,9 +235,14 @@ float AtmosphereModel::sample() {
       side += n.voice * s.pan * o;
     }
     n.t += h;
+    if (n.steal >= 0) {
+      out = out0 + (out - out0) * stealGain(n.steal);
+      side = side0 + (side - side0) * stealGain(n.steal);
+      n.steal = std::max(0.0, n.steal - stealStep(instrument().fs));
+    }
     n.quiet = (!n.down && n.amp < 1e-3 && e2 < 1e-16) ? n.quiet + 1 : 0;
   }
-  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256; }), notes_.end());
+  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256 || n.steal == 0; }), notes_.end());
   // (the magnets' steady pull and the plectrum's push bend the strings slowly: no sound; the
   // board radiates little below ~20 Hz)
   const double a = 1 - kTwoPi * 20 / fs;

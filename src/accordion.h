@@ -46,6 +46,7 @@ class AccordionModel : public Tube {
   explicit AccordionModel(const Instrument& inst);
   static constexpr int kLo = 24, kHi = 108;
   void press(int midi, int velocity);
+  void voiceKey(int midi, double db);
   void release(int midi);
   // The arm: the bellows' pressure (Pa) it aims for, and how fast it gets
   // there (s).
@@ -70,6 +71,8 @@ class AccordionModel : public Tube {
     double speed = 1 / 0.004;     // its stroke (1/s)
     bool down = false;
     float pan = 0;
+    float voice = 1;  // (the reeds' voicing: their sound's gain, -play's key level)
+    std::vector<float> reach;  // per reed: how far a bend pulls it (1 to G5, none from C6, by its own pitch)
   };
   void controlStep() override {}
   float sample() override;
@@ -103,6 +106,9 @@ class AccordionPlayer : public Performer {
   void setHold(bool) override {}  // (no sustain pedal)
   void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
   // CC 2: the arm itself, in place of the keys' velocity, from the first one on.
+  // (the key's level its reeds' voicing, the bellows the file's velocity; PJ_ACC_VOICEKEYS=0: as before)
+  bool voicesKeys() const override;
+  void voiceKey(int midi, double db) override { m_.voiceKey(midi, db); }
   bool breathController(double x) override {
     bellowsCtl_ = std::clamp(x, 0.0, 1.0);
     return true;
@@ -116,6 +122,8 @@ class AccordionPlayer : public Performer {
   bool down_[128] = {};
   int held_ = 0;
   int vel_ = 80;
+  int keyVel_[128] = {};  // (each held key's velocity)
+  void easeArm();
   double travel_ = 0, travelMax_ = 3.5, lastOff_ = -1e9;
   Rng rng_{4242};
   double urand() { return rng_.unit(); }

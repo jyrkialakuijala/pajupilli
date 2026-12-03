@@ -75,6 +75,7 @@ About 40 members had the same name and meaning in all three.
 | Keyboards | piano, electric grand, tine piano, clavinet, harpsichord, pipe organ, tonewheel organ, accordion, harmonium | feet (the piano's pedal speed, the organs' swell, the harmonium's treading), the bellows' travel; no memory of the line except the tonewheel's |
 | Free reed in the mouth | harmonica | the lungs' fill choosing blow or draw, the hands, its own ear while bending |
 | Plucked and bowed | 3 guitars, harp, the modal player (koto, banjo, fiddle, vibraphone), bars, 2 double bass players, 4 electric bass players, fretless | a hand on the neck, fingers or pick in turn, the note before (key, string, velocity), repeats varied, a note ringing into a join; each written out for itself |
+| Solo bowed (violin, viola, cello, contrabass, fiddle) | 1, or 2-4, or a section of 3-12 | since 2026-12-03 the director decides once per part (research/solo_or_section.md): one player with a left hand that stops chords on adjacent strings within its reach and one bow arm for two strings (a shared speed and place, its tilt shifting the weight), or a few or a section of seated players, each its own build and habits; the same reading is planned for the winds and the choir |
 | Percussion | 16 | which hand, time since the last stroke, a stroke's scatter of speed and place, a held key as a roll; no drummer: every drum has its own player and its own hands |
 
 ### 1.4 The person, kept many times
@@ -126,7 +127,7 @@ Not changed; each is a matter of its own.
 
 | What | Where | Why it matters |
 |---|---|---|
-| A choir singer has a `vibRate_` of its own with the base's name | `src/choir.h` | the director's vibrato (rate, depth, delay) is written to the base's and never reaches a choir singer. Open, for the ear: whether a choir should follow it |
+| A choir singer has a `vibRate_` of its own with the base's name | `src/choir.h` | the director's vibrato (rate, depth, delay) is written to the base's and never reaches a choir singer. 2026-12-03: it does now, on the seat's own (depth and rate as factors, the delay with the seat's spread; `PJ_CHOIR_DIRVIB` 0: as before); to be heard |
 | The fretless bass has `vibDepth_` and `vibRate_` of its own with the base's names | `src/fretless.h` | the controller's vibrato setting does not reach it; it reads the director's cue itself |
 | Players with a member named as the base's `now_`, `lastVel_`, `hold_`, `release_`, `wander_` | hand drum, timpani, slap bass, brush snare, harp, piano; guitar, jazz guitar, double bass; metal percussion, modal; jazz guitar; cymbal | two variables with one name in one object: a setting can go to the one that is not read. Step 3 renames them |
 | The bass drum's seed is mixed by hand (`4241u + 7919u * s`) | `src/kick.h` | the project's rule: seeds go into the generator's own seeding |

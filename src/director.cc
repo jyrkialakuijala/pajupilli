@@ -970,7 +970,7 @@ static Direction directOwn(const DirInput& in) {
       a.bound = sighFrom[i];
       ln.push_back(a);
     }
-    const AirPlan ap = planTrumpetAir(ln, !d.gridded);
+    const AirPlan ap = planTrumpetAir(ln, !d.gridded, in.airScale[ch]);
     if (d.inhale.empty()) d.inhale.assign(n, {});
     double sum = 0, secs = 0;
     std::vector<double> eff;
@@ -1365,7 +1365,7 @@ static Direction directOwn(const DirInput& in) {
   std::string lineWhy;
   if (airTaken > 0) {
     char b4[200];
-    std::snprintf(b4, sizeof b4, "\n  the trumpet's air: %d breaths (%d out of a note's end, %d through the nose), the deepest to %.0f %%, the least left %.0f %%", airTaken, airCut, airNose, 100 * airMost, 100 * airLeast);
+    std::snprintf(b4, sizeof b4, "\n  the brass players' air: %d breaths (%d out of a note's end, %d through the nose), the deepest to %.0f %%, the least left %.0f %%", airTaken, airCut, airNose, 100 * airMost, 100 * airLeast);
     lineWhy = b4;
   }
   if (kLines && std::getenv("PJ_LINE_LOG")) {

@@ -57,9 +57,13 @@ the whole organ, and a Nachtigall. None of these are specific to this model yet.
 - The RP Principal's "C-H komb I Pr. 8'" is not modelled. It is a full rank.
 - Quintadenas use the stopped-wood voicing, without their strong twelfth.
 - Trechter Regal and Schalmey use the oboe family.
-- Regulation copies each stop's nearest large-organ stop and needs doing by ear.
-  Soloed at one key, these came out weak: Pedal Dulcian 16' (-46 dB, against about
-  -26 for Posaun), Tertia (-47), Krumphorn (-44), Gedacktflöt 4' (-44).
+- Regulation (2026-12-03): each stop measured alone at three keys against the
+  Hauptwerk's Principal 8' (A-weighted) and set to its nearest large-organ stop's
+  balance against that organ's Principal 8' (within 1 dB; `src/organ.cc`, the
+  regulation table's comment names the pairs). The largest moves: Krumphorn +9.3 dB,
+  Sesquialter +6.9, Gedacktflöt 4' +6.2, Rückpositiv Principal -5.1, Cimbel -4.3.
+  The Pedal Dulcian 16', 29 dB under the Posaun when copied, sits at the Principal
+  16''s level. Still to be judged by ear.
 
 Not done: couplers, the Nachtigall, a Janakkala-sized room.
 

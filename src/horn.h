@@ -53,6 +53,10 @@ class Horn : public Tube {
   // before the new one speaks (after a rest it is there; without this every tongued note
   // began while the slide still travelled, a scoop of 50 cents into a note in 7th).
   void slideAhead(double secs);
+  // A slide instrument: the pitch wheel's bend as the arm's (cents, the slide moved by it over the position the
+  // note has: out to bend down, in to bend up, never shorter than 1st position).
+  bool hasSlide() const { return lp_.slide != nullptr; }
+  void setSlideBend(double cents);
 
  private:
   void controlStep() override;
@@ -113,6 +117,7 @@ class Horn : public Tube {
   double slideLen_ = 0;  // the slide's tube in 1st position (m)
   double slideNow_ = 0, slideFrom_ = 0, slideTo_ = 0, slideT_ = 1, slideDur_ = 0.05;
   void setSlide(double mm);
+  double slideBendCents_ = 0;
   // Brassiness: the outgoing wave at cell nlCell_, its samples' arrival times
   // at the bell (earlier the higher the pressure: c + beta u), warped onto the
   // output's clock; the difference from the linear wave radiates.

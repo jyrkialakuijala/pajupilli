@@ -198,8 +198,8 @@ class Bass {
   // string feels the others' pushes only: its own were in the single string's measured behaviour all
   // along. PJ_BOW_HAIR (1; 0: the hair rigid), PJ_BOW_HAIR_Q (5).
   void shareBow(int s, bool on) {
-    str_[s].bowShared = on;
-    if (!on) str_[s].hairU = str_[s].hairV = 0;
+    bowShared_[s] = on;
+    if (!on) hairU_[s] = hairV_[s] = 0;
   }
   // The force for that speed and place: pressure 0 (the least that holds the
   // note) .. 1 (the most the string bears).
@@ -268,10 +268,6 @@ class Bass {
     float bowTurn = 0;  // (a change of direction under way: the speed it came from)
     double bowDist = 0;
     bool bowOn = false, slipping = true;
-    // (a double stop's: the hair shared (Bass::shareBow); the hair moved by this string's friction:
-    // its displacement and velocity along the stroke at the contact)
-    bool bowShared = false;
-    float hairU = 0, hairV = 0;
     // The finger: a force along its pull (N), rising, held, then slipping off.
     double fingerTarget = 0, fingerClock = 1e9, fingerAngle = 0.3, slip = 0.0012, cut = 0.00015, holdDamp = 12;
     double boardClock = 1e9, dampClock = 0, dampRate = 40, behindClock = 1e9;
@@ -282,12 +278,12 @@ class Bass {
   };
   void tune(Str& s);     // the modes' coefficients at the present length
   void bowShape(Str& s);
+  template <bool kHairs>
   void stepStrings();    // one step of the strings, the bow, the tailpiece and the bridge
   void control();        // every 16 samples: slides, vibrato, which strings sound
   const BassSpec& spec_;
   // (the instrument's constants, from its spec: named as when they were the bass's alone)
   float kBridgeM, kKy, kCy, kKz, kCz, kTailM, kTailK, kTailC, kBridgeKx, kBridgeCx, kCordK, kCordC;
-  float hairK_ = 0, hairC_ = 0, hairM_ = 1;  // (the bow's hair along the stroke at a contact: Bass::shareBow)
   double kHair, kBridgeH_, kFeet_, kAfterLen_, kBoardEnd_;
   float farLevel_, holeLevel_, pickupLevel_, topLevel_;
   float floorG_ = 0, floorW_ = 0, floorD_ = 0, floorY_ = 0, floorV_ = 0, floorLp_ = 0;  // the stage floor under the endpin
@@ -319,6 +315,12 @@ class Bass {
   double thumpF_ = 0, thumpLen_ = 0.007, thumpT_ = 1e9;  // (s from its start)
   double kAlive_ = 1;  // PJ_BASS_ALIVE: the two directions' differences and the string's irregularities
   static constexpr double kRise_ = 0.012, kHold_ = 0.003;
+  // (a double stop's (Bass::shareBow): the hair along the stroke at a contact, its spring, losses
+  // and mass; per string: shared, the hair's displacement and velocity there. Last, apart from Str:
+  // the strings' arrays keep their places, a part without double stops computes as before.)
+  float hairK_ = 0, hairC_ = 0, hairM_ = 1;
+  bool bowShared_[kStrings] = {};
+  float hairU_[kStrings] = {}, hairV_[kStrings] = {};
 };
 
 }  // namespace pajupilli

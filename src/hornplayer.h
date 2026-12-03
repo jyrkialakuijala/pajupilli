@@ -25,6 +25,7 @@ namespace pajupilli {
 class HornPlayer : public WindPlayer {
  public:
   explicit HornPlayer(Horn& h);
+  double bendCents() const override { return horn_.hasSlide() ? 200 : 0; }  // (the slide's arm: a bend in cents)
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   void setHold(bool h) override;
@@ -45,6 +46,7 @@ class HornPlayer : public WindPlayer {
   void stopBlowing();
 
   Horn& horn_;
+  bool slideVibNow_ = false, jawVibNow_ = false;  // (the vibrato by the arm just now: the breath's pulse smaller)
   bool preheard_ = true;  // (this note began tongued: its lips were set for the tuning asked)
   double riseX_ = 1;  // (a practised start's breath rise, x the plain one: undone at the next slur)
   double kDynH_, kDynLip_, kRollLip_, kFl_, kSlurLip_, kSlurAir_, kSlurDip_, kSlurDipT_, kSlurTongue_, kEarTau_, kAtkP_, kAtkT_, kSlurDipUp_, kLegatoGap_, kSoftAir_, kSoftLips_, kSlurTongueMax_, kSlurTongueFloor_, kSlurAirDown_;

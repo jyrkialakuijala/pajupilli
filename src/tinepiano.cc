@@ -171,6 +171,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
   }
   const double fs = inst.fs;
   keys_.resize(kKeys);
+  std::vector<double> xsOf(kKeys);  // (each key's strike point as built: the regulation's start)
   for (int k = 0; k < kKeys; ++k) {
     Key& K = keys_[k];
     const int midi = kLowest + k;
@@ -182,6 +183,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     const double ms = through(kSpring, 14, midi) * 1e-3;
     double xs = through(kStrike, 10, midi) + wear * 0.0015 / L * urand(h);
     xs = std::clamp(xs, 0.12, 0.8);
+    xsOf[k] = xs;
     double Q = std::exp(through(kQ, 6, midi)) ;
     {  // (interpolated in log Q over the keys)
       double lq[6][2];
@@ -237,7 +239,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     K.p = kP;
     K.sens = fastPow(10, wear * 1.5 * urand(h) / 20);  // the magnet's strength
     K.damp = 6.91 / through(kRelease, 5, midi);
-    // The hammer: Hunt-Crossley (alpha 2.8, Sonderbo's k scaled by the tip's modulus), mass 8 g.
+    // The hammer: Hunt-Crossley (alpha 2.8, Sonderbo's k scaled by the tip's modulus), mass 11 g (research/tinepiano.md 3).
     K.alpha = 2.8;
     K.k = 1.5e11 * tipE(midi) / 5.5;
     K.mu = 0.6;
@@ -249,12 +251,16 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
   // key at rest.
   {
     static const double kTip = knob("PJ_TINEPIANO_TIP", 3.0);
-    for (Key& K : keys_) {
+    // A test blow at rest: the tine's mode-1 swing at its tip (m) after a hammer at v (m/s). With
+    // `play` the hammer as in play after it: falling away (PJ_TINEPIANO_RETREAT), met again by a
+    // tine that swings back faster, until it is past the escapement (6 mm) or 0.1 s.
+    static const double kRetreat = knob("PJ_TINEPIANO_RETREAT", 1.0);
+    auto blow = [this](const Key& K, double v, bool play = false) {
       Key T = K;
       T.awake = true;
-      T.hammer = true, T.xh = -1e-4, T.vh = 1.0;
+      T.hammer = true, T.xh = -1e-4, T.vh = v;
       const double dts = dt_ / kSub;
-      for (int i = 0; i < int(0.03 / dts) && T.hammer; ++i) {
+      for (int i = 0; i < int((play ? 0.1 : 0.03) / dts) && T.hammer; ++i) {
         double ys = 0, vs = 0;
         for (int n = 0; n < T.nm; ++n) ys += T.m[n].phiS * T.m[n].re, vs -= T.m[n].phiS * T.m[n].w * T.m[n].im;
         const double c = T.xh - ys;
@@ -263,17 +269,65 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
           for (int n = 0; n < T.nm; ++n) T.m[n].im -= F * T.m[n].phiS / T.m[n].mass * dts / T.m[n].w;
           T.vh -= F / T.M * dts;
         } else if (T.vh < 0) {
-          T.hammer = false;
+          if (!play) T.hammer = false;
+          T.vh = std::min(T.vh, -kRetreat);
+          if (T.xh < -6e-3) T.hammer = false;
         }
         T.xh += T.vh * dts;
         for (int n = 0; n < T.nm; ++n) rotate(T.m[n], true);
       }
-      const double tipV = T.m[0].w * std::hypot(T.m[0].re, T.m[0].im);
+      return std::hypot(T.m[0].re, T.m[0].im);
+    };
+    // The strike line regulated, key by key, as a technician does (PJ_TINEPIANO_REGULATE; 0: as built,
+    // before 2026-12-03). The hammer's contact lasts about the tine's period in the middle (6.4 ms
+    // measured, research/tinepiano.md 2); where it outlasts it the returning tine gives back to the
+    // hammer what it took, and a key went dead over half its dynamics (E3 at velocity 40 .. 80: the
+    // tip 0.5 mm, its neighbours 1 .. 3.5; +15 dB at 90). Test blows at velocities 8 .. 127 and an
+    // accent's 1.5 x (the player's speed law, the action calibrated at each try; the hammer as in play,
+    // a second contact too): the tip must grow at each step by at least 0.4 of the speed's step in dB. The strike point moves by 0.005 of the tine's
+    // length at a time, nearest first, at most 0.04 (the hammer line's play); none passing: the best.
+    static const double kRegulate = knob("PJ_TINEPIANO_REGULATE", 1.0);
+    static const double kVmax = knob("PJ_TINEPIANO_VMAX", 1.6);
+    static const int kVels[] = {8, 16, 30, 50, 70, 90, 110, 127};
+    constexpr int nV = int(sizeof kVels / sizeof kVels[0]);
+    static const bool kDebug = knob("PJ_TINEPIANO_DEBUG", 0) > 0;
+    for (int k = 0; k < kKeys; ++k) {
+      Key& K = keys_[k];
+      const double f0 = K.m[0].w / (2 * M_PI);
       // (below C3 the tip's speed falls with the pitch: the bass's swing stays ~3 mm at mezzo-forte,
       // its A / w ~1 there, 2 .. 3 at fortissimo: research/tinepiano.md 12.1)
-      const double f0 = K.m[0].w / (2 * M_PI);
       const double target = kTip * std::min(1.0, f0 / 131.0);
-      K.action = tipV > 0 ? std::clamp(target / tipV, 0.05, 5.0) : 1.0;
+      auto setStrike = [&](double xs) {
+        for (int n = 0; n < K.nm; ++n) K.m[n].phiS = shape(n, xs);
+        K.side.phiS = K.m[0].phiS;
+        const double tipV = K.m[0].w * blow(K, 1.0);
+        K.action = tipV > 0 ? std::clamp(target / tipV, 0.05, 5.0) : 1.0;
+      };
+      setStrike(xsOf[k]);
+      if (kRegulate <= 0) continue;
+      auto score = [&]() {  // (the worst step's share of the speed's step)
+        double worst = 1e9, prev = 0, prevSp = 0;
+        for (int i = 0; i <= nV; ++i) {
+          const double sp = (i < nV ? std::max(0.03, kVmax * fastPow(kVels[i] / 127.0, 1.3)) : 1.5 * kVmax) * K.action;
+          const double a = 20 * std::log10(std::max(1e-9, blow(K, sp, true)));
+          if (i > 0) worst = std::min(worst, (a - prev) / (20 * std::log10(sp / prevSp)));
+          prev = a, prevSp = sp;
+        }
+        return worst;
+      };
+      double best = score(), bestOff = 0;
+      const double s0 = best;
+      for (int j = 1; j <= 8 && best < 0.4; ++j)
+        for (int sgn = 1; sgn >= -1 && best < 0.4; sgn -= 2) {
+          const double off = sgn * 0.005 * j;
+          setStrike(std::clamp(xsOf[k] + off, 0.12, 0.8));
+          const double s = score();
+          if (s > best) best = s, bestOff = off;
+        }
+      setStrike(std::clamp(xsOf[k] + bestOff, 0.12, 0.8));
+      if (kDebug && (bestOff != 0 || knob("PJ_TINEPIANO_DEBUG", 0) > 1))
+        say(stderr, "tinepiano key %d: strike %.3f -> %.3f (worst step %.2f -> %.2f)\n", kLowest + k, xsOf[k],
+            xsOf[k] + bestOff, s0, best);
     }
   }
   // The harp into its load (6.3): V/e = R_L / ((R_h + sL)(1 + s R_L C) + R_L), bilinear.
@@ -335,8 +389,14 @@ void TinePianoModel::strike(int key, double speed) {
   double amp = 0;
   for (int n = 0; n < K.nm; ++n) amp += std::fabs(K.m[n].phiS) * std::hypot(K.m[n].re, K.m[n].im);
   K.hammer = true;
-  K.xh = -(amp + 1.0e-3);
   K.vh = speed * K.action;
+  // The gap: 1 mm, or what the blow covers in 15 ms if less (at least 0.1 mm; PJ_TINEPIANO_FLIGHT, s;
+  // 0: 1 mm always). A soft blow on a key of small action (E1's: 3 mm/s at velocity 1) took over
+  // the 0.1 s the hammer is given and never met the tine, and at velocity 10 met it 25 ms late; the
+  // key's own travel brings the hammer up, the blow's speed (the stroke) unchanged.
+  static const double kFlight = knob("PJ_TINEPIANO_FLIGHT", 0.015);
+  const double gap = kFlight > 0 ? std::clamp(K.vh * kFlight, 1.0e-4, 1.0e-3) : 1.0e-3;
+  K.xh = -(amp + gap);
   K.hammerT = 0;
   K.contact = 0;
   K.dampTarget = 0;
