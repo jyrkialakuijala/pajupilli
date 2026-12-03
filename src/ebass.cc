@@ -1,5 +1,6 @@
 #include "ebass.h"
 #include "songclock.h"
+#include "compass.h"
 #include "heard.h"
 #include "director.h"
 
@@ -229,6 +230,7 @@ void BassLinePlayer::play() {
   int minString = 0;
   for (const Asked& a : asked_) {
     int midi = a.midi;
+    if (midi < kOpen[0] || midi > top) compassNote(Compass::kFolded, midi, kOpen[0], top);
     while (midi < kOpen[0]) midi += 12;
     while (midi > top) midi -= 12;
     // The string: free, near the hand, low on the neck, an open string welcome.

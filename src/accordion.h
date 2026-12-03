@@ -94,6 +94,7 @@ class AccordionModel : public Tube {
 
 class AccordionPlayer : public Performer {
  public:
+  double bendCents() const override { return 0; }  // (the wheel the bellows' bend down, not cents)
   explicit AccordionPlayer(AccordionModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;

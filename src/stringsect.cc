@@ -33,7 +33,8 @@
 //
 // The violins, violas and cellos act on a key 100 ms late (their pizzicato's wait: a key let go
 // within it is plucked, which the section then does too); the basses are held back as long.
-// Played from a file the keys come that much early (noteLead).
+// Played from a file the keys come that much early (noteLead). The pizzicato section (GM 46) has
+// no wait: every seat, the double basses too, plucks each key at once (BowPlayer::pizzKey).
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -66,6 +67,14 @@ const StringSection kStringSections[] = {
 };
 
 bool gShareOn = false;  // (-play: Ensemble::shareStrings)
+
+// A pizzicato part's keys are plucked at once by every seat (BowPlayer::pizzKey): the double basses
+// are not held back for the others' wait, which they do not have there. PJ_PIZZ_OLD=1: as before
+// 2026-12-03 (bowed, the basses 100 ms late).
+bool pizzPlucks() {
+  static const bool k = knob("PJ_PIZZ_OLD", 0) <= 0;
+  return k;
+}
 
 }  // namespace
 
@@ -257,7 +266,8 @@ void Ensemble::stringWay(Performer& p, const Instrument& in, const StringClient&
     p.setHardness(1.3);
     p.setBrightness(1.25);
   }
-  // (tremolo: each bow shaking, ~13 strokes a second on its own clock; pizzicato: every key plucked)
+  // (tremolo: each bow shaking, ~13 strokes a second on its own clock; pizzicato: every key plucked,
+  // never bowed: BowPlayer::pizzKey)
   p.setFlutter(c.tremolo ? 0.8 : 0.0);
   if (auto* bp = dynamic_cast<BowPlayer*>(&p)) bp->setPizzicatoOnly(c.pizz);
   if (c.hasCue) p.direct(c.cue);
@@ -323,20 +333,22 @@ void Ensemble::shareAssign() {
         StringShare::Seat& t = sh.seats[spare[next++]];
         const StringClient& c = *sh.clients[entries[e].who];
         const bool fresh = t.want < 0 || t.wantWho != entries[e].who;
+        const bool late = t.late && !(c.pizz && pizzPlucks());
         t.want = entries[e].key;
         t.wantWho = entries[e].who;
         t.vel = std::clamp(c.held[t.want] + int(13 * rnd()) - 6, 1, 127);
         const double enter = c.slow ? 0.30 * rnd() : std::max(0.0, 0.020 + 0.015 * gauss());
         const double move = kSpread * (c.slow ? 0.10 : 0.03);
-        t.at = sh.now + std::max(0.0, kSpread * ((fresh ? enter : move * rnd()) + t.habit + secAt)) + (t.late ? kLate : 0);
+        t.at = sh.now + std::max(0.0, kSpread * ((fresh ? enter : move * rnd()) + t.habit + secAt)) + (late ? kLate : 0);
       }
     for (; next < spare.size(); ++next) {  // nothing for it: it lifts its bow
       StringShare::Seat& t = sh.seats[spare[next]];
       if (t.want < 0) continue;
       const bool slow = t.wantWho >= 0 && sh.clients[t.wantWho]->slow;
+      const bool late = t.late && !(t.wantWho >= 0 && sh.clients[t.wantWho]->pizz && pizzPlucks());
       t.want = -1;
       t.wantWho = -1;
-      t.at = sh.now + kSpread * (slow ? 0.35 : 0.06) * rnd() + (t.late ? kLate : 0);
+      t.at = sh.now + kSpread * (slow ? 0.35 : 0.06) * rnd() + (late ? kLate : 0);
     }
   }
 }
@@ -410,8 +422,14 @@ void Ensemble::drive(int slot, int pitch, int velocity, bool on) {
     return;
   }
   const bool silent = s.held == 0 && !s.v->player().busy() && now_ - s.lastOff > 1.0;
-  if (velGain_ && velocityAsGain(s.v->instrument())) {
-    s.vgTo = fastPow(10.0, velocityGainDb(s.v->instrument(), velocity, pitch) / 20);
+  // (A seat plucking a pizzicato part's key: the pizzicato section's own key levels, measured on its
+  // plucks (src/gmkeys_data.h "pizzicato-strings"), not its instrument's bowed ones; no velocity
+  // table: the pull's depth is already General MIDI's curve, BowPlayer::pizzKey.)
+  static const Instrument* const kPizz = findInstrument("pizzicato-strings");
+  const auto* bp = dynamic_cast<const BowPlayer*>(&s.v->player());
+  const bool pizz = bp && bp->pizzicatoOnly() && kPizz;
+  if (velGain_ && (pizz || velocityAsGain(s.v->instrument()))) {
+    s.vgTo = fastPow(10.0, (pizz ? std::min(6.0, gmKeyDb(*kPizz, pitch)) : velocityGainDb(s.v->instrument(), velocity, pitch)) / 20);
     s.vgTau = s.held ? 0.06 : 0.005;
     if (silent) s.vg = s.vgTo * s.sg;
   } else if (velGain_) {
@@ -480,18 +498,19 @@ void Ensemble::sectAssign() {
         const bool fresh = p.want < 0;
         p.want = keys[k];
         p.vel = std::clamp(sheld_[keys[k]] + int(13 * rnd()) - 6, 1, 127);
-        p.at = now_ + std::max(0.0, kSpread * ((fresh ? enter() : move * rnd()) + p.habit + secAt)) + (p.late ? kLate : 0);
+        p.at = now_ + std::max(0.0, kSpread * ((fresh ? enter() : move * rnd()) + p.habit + secAt)) + (p.late && !(pizzOnly_ && pizzPlucks()) ? kLate : 0);
       }
     for (; next < spare.size(); ++next) {  // nothing for it: it lifts its bow
       SectPlayer& p = sp_[spare[next]];
       if (p.want < 0) continue;
       p.want = -1;
-      p.at = now_ + off * rnd() + (p.late ? kLate : 0);
+      p.at = now_ + off * rnd() + (p.late && !(pizzOnly_ && pizzPlucks()) ? kLate : 0);
     }
   }
 }
 
 void Ensemble::sectOn(int key, int velocity) {
+  if (key < lo_ || key > hi_) compassNote(Compass::kClamped, key, lo_, hi_);
   key = std::clamp(key, lo_, hi_);
   sectLate_.erase(std::remove_if(sectLate_.begin(), sectLate_.end(), [key](const LateKey& k) { return k.key == key; }), sectLate_.end());  // (played again: the finger's, not the pedal's)
   if (pizzOnly_) {

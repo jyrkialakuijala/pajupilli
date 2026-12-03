@@ -1,4 +1,5 @@
 #include "tonewheel.h"
+#include "compass.h"
 #include "heard.h"
 
 #include <algorithm>
@@ -304,6 +305,15 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
         if (sa[k] != 0) sub += sa[k] * std::sin(k * phi + sp[k]);
       t[i] = float(level * (v + dr * std::sin(phi - pd) + sub));
     }
+    // The pickup's voltage is the change of its flux (EMF = -dPhi/dt): over a revolution, which
+    // brings the flux back where it was, it sums to nothing. The teeth's warped spacing and the gap's
+    // breathing above leave the drawn wave a small mean; taken off, the wheel has no standing offset.
+    {
+      double mean = 0;
+      for (float v : t) mean += v;
+      mean /= N;
+      for (float& v : t) v = float(v - mean);
+    }
     // The whole generator's whisper (the pickups hear their neighbours: ~-70 dB each).
     background_[n] = fastPow(10.0, (-70 + 6 * r.n()) / 20) * (r.u() < 0.5 ? -1 : 1);
     // Its spring coupling: a torsional resonance of 3-8 Hz, Q ~3.
@@ -364,7 +374,8 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
                   &mix[1][2], &mix[2][0], &mix[2][1], &mix[2][2], &mix[3][0], &mix[3][1], &mix[3][2]);
     cab_.resize(kCount);
     for (int c = 0; c < kCount; ++c) {
-      cab_[c].les.setup(fs, serial + 7919u * c, kCount > 1 ? kSpread : 0.0, c == 0, speed[c], c ? 1.20 : 0.0, c ? 1.17 : 0.0);
+      cab_[c].les.setup(fs, (serial << 4) | uint32_t(c),  // (each cabinet its own seed: the serial, the cabinet in the low bits)
+                        kCount > 1 ? kSpread : 0.0, c == 0, speed[c], c ? 1.20 : 0.0, c ? 1.17 : 0.0);
       if (kCount > 1) {
         cab_[c].x = place[c][0];
         cab_[c].y = place[c][1];
@@ -637,6 +648,7 @@ void TonewheelModel::schedule(Key& k, int velocity, bool closing) {
 void TonewheelModel::press(int div, int midi, int velocity) {
   // Into the division's compass by octaves.
   const int lo = div == kPedal ? 24 : 36, hi = div == kPedal ? 48 : 96;
+  if (midi < lo || midi > hi) compassNote(Compass::kFolded, midi, lo, hi);
   while (midi < lo) midi += 12;
   while (midi > hi) midi -= 12;
   for (Key& k : keys_)
@@ -882,6 +894,9 @@ float TonewheelModel::sample() {
   static const double kValve = knob("PJ_TONEWHEEL_VALVE", 1.0) * 0.45;
   static const double kMod = knob("PJ_TONEWHEEL_MICROMOD", 0.6);  // (the valves hear ~1/8 of the signal: ~1 % of gain)
   const double hiss = 2e-6 * rng_.sym();  // (the preamp's hiss)
+  // (the valve stage's coupling capacitors: at its grid ~8 Hz; at its output ~5 Hz, the lowest
+  // wheel's 32.7 Hz 0.1 dB down)
+  const double capIn = 1 - std::exp(-2 * M_PI * 8 / fs), capOut = 1 - std::exp(-2 * M_PI * 5 / fs);
   double y = 0, yc[4];
   float l = 0, r = 0;
   for (int c = 0; c < nc; ++c) {
@@ -899,9 +914,15 @@ float TonewheelModel::sample() {
     // sound (the gain moving with it); then its overload.
     v *= 1 + kMod * vib;
     v += kValve * v * v;
-    ch.dc += (1 - std::exp(-2 * M_PI * 8 / fs)) * (v - ch.dc);
+    ch.dc += capIn * (v - ch.dc);
     v -= ch.dc;
-    v = std::tanh(1.5 * v) / 1.5 + hiss;
+    v = std::tanh(1.5 * v) / 1.5;
+    // (its output coupling capacitor: the overload, round on a wave the valve has already made
+    // lopsided, leaves a mean that follows the level; the capacitor passes the even harmonics and
+    // no offset on to the line and the Rotaries)
+    ch.out += capOut * (v - ch.out);
+    v -= ch.out;
+    v += hiss;
     yc[c] = v;
     y += v / nc;
     static const bool kMixLog = std::getenv("PJ_ROTARY_MIXLOG") != nullptr;  // (each cabinet's input level, every second)

@@ -831,8 +831,12 @@ research above, and what is only an estimate:
 - **Evenness:** `tools/bowlevels.py -cello` -> `src/cellobowlevels_data.h`; 1.0 dB std between
   neighbouring notes after the player's evening (3.6 before).
 - **Pizzicato:** a key let go within 100 ms (`PJ_PIZZ_MS`) is plucked; for that every key of the
-  cello sounds 100 ms late (in `-play` the notes are sent that much early). Velocity is how far
-  the fingertip pulls the string aside (0.8 to 6 mm); from velocity 105 the nail.
+  cello sounds 100 ms late (in `-play` the notes are sent that much early). The nail plucks at
+  every velocity (`PJ_PIZZ_FLESH`: below that velocity the fingertip's flesh; default 0, never);
+  velocity is how far it pulls the string aside, a share of the sounding length (`PJ_PIZZ_PP`,
+  `PJ_PIZZ_FF`, less on a high stop and a thin string): the open C 0.7 mm at pp to 9 mm at ff.
+  (Corrected 2026-12-03: this said "0.8 to 6 mm; from velocity 105 the nail", an earlier
+  version.) The pizzicato section's players pluck otherwise (`BowPlayer::pizzKey`, MANUAL.md).
 - **Mute:** 6 g on the bridge's top (`Bass::setMute`), set by the director's cue.
 
 Not done: no comparison with a recording; the directivity of section 3 (the bass's simple

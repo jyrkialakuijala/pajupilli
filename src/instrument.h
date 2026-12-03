@@ -21,7 +21,7 @@ enum class Kind {
 };
 
 struct NoteInfo {
-  const char* holes;  // hole 1 .. n, 'o' open, 'x' closed, 'h' half-holed; left out: open
+  const char* holes;  // hole 1 .. n, 'o' open, 'x' closed, 'h' half-holed, '1'..'9' tenths open; left out: open
   int harmonic;       // which resonance of the fingering sounds (1, 2, 3, ...)
   // An instrument's own note (the shakuhachi's open fingerings and their
   // overblown octaves): played with the lips at rest and the breath as it
@@ -199,6 +199,9 @@ struct Instrument {
   // The breath's noise (a flute's: the jet's turbulence and the hiss at its edge), x this: 1 as
   // the model makes it; the Baroque flute's narrow jet and small hole, 0.5 (-6 dB).
   double noise = 1;
+  // A brass section's seat (brasssect.cc): its lips as at HEAD whatever PJ_BRASS_STEADY says
+  // (lipcontact.h, plainLips): the section's stabs and balance were tuned on them.
+  bool plainLips = false;
   bool reed() const { return kind == Kind::kReed || kind == Kind::kDoubleReed; }
   bool lip() const { return kind == Kind::kLip; }
   bool circuit() const { return kind == Kind::kCircuit; }
@@ -211,6 +214,11 @@ struct Instrument {
 
 // By name; nullptr if unknown.
 const Instrument* findInstrument(const std::string& name);
+// The name whose measured rows (levels, velocity and key curves, slurs) an instrument takes: its
+// own, or another's of the same construction until its own are measured (the fiddle the violin's).
+const char* calibName(const char* inst);
+// The same instrument for a brass section's seat: plainLips set (one copy each, kept for the run).
+const Instrument& plainLips(const Instrument& inst);
 double levelTrim(const Instrument& inst);  // the factor that brings it to the common loudness
 double gmLevelDb(const char* inst);       // -play: its GM program's level against the piano, over that (dB)
 // (-play) A MIDI file's velocity as loudness: the gain (dB, 0 at velocity 90,

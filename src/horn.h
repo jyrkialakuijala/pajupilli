@@ -39,6 +39,7 @@ class Horn : public Tube {
 
   double testResponse() const override { return bore_.s.p()[ec_]; }
   void resetAir() override;
+  void fadeBore(float g);  // the bore's and the valves' standing wave x g (a restart's quieting, PJ_BRASS_QUIET)
   // One of a brass section (src/brasssect.cc): this instrument's own build, fixed for its seat.
   void vary(unsigned seat) override;
   // Introspection for tests.
@@ -94,6 +95,8 @@ class Horn : public Tube {
   // The lips: the outward mode (displacement into the cup) and the inward
   // one (towards the mouth); the opening and the force on them.
   Mode out_, in_;
+  Mode shut_;  // (the outward mode's step while the lips press shut: PJ_LIPCONTACT)
+  double shutK_ = 0, contactK_ = 0, contactZ_ = 0.5;
   double h_ = 0, dp_ = 0;
   double H_ = 0, invMu_ = 0;
   // Mouth.
@@ -101,6 +104,7 @@ class Horn : public Tube {
   double kTractQ_;
   double glotLp_ = 0, noiseLp_ = 0, noiseHp_ = 0, glotA_, noiseA_, noiseHpA_;
   double kNoise_, kSweep_, kGlotNoise_, kQ_, kEps_, kPress_ = 1, kRelease_, kStroke_, kMu_, kHk_, kW_, kIn2_, kInQ_, kInA_, kQExp_;
+  double inA_ = 0;  // the inward mode's share now: kInA_ x the embouchure's (PJ_LIP2_DYN)
   Valve valve_[4];
   int nValves_ = 0;
   // The slide: its cells (stretched evenly), where it is (mm of added tube)

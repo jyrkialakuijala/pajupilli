@@ -43,7 +43,7 @@ int Ensemble::windEar(const Instrument& in) {
   // string ensembles; src/bassinst.cc BowPlayer::render. Not the double bass, the band's ground.)
   static const bool kStrings = knob("PJ_STRING_EAR", 1) > 0;
   if (kStrings && fam == kBandStrings &&
-      (std::strcmp(in.name, "violin") == 0 || std::strcmp(in.name, "viola") == 0 || std::strcmp(in.name, "cello") == 0 ||
+      (std::strcmp(in.name, "violin") == 0 || std::strcmp(in.name, "fiddle") == 0 || std::strcmp(in.name, "viola") == 0 || std::strcmp(in.name, "cello") == 0 ||
        std::strcmp(in.name, "strings") == 0 || std::strcmp(in.name, "slow-strings") == 0 ||
        std::strcmp(in.name, "tremolo-strings") == 0 || std::strcmp(in.name, "pizzicato-strings") == 0))
     return kBandStrings;
@@ -180,7 +180,12 @@ void Ensemble::bandSend() {
 // let be) alone reaches only ~5 c.
 void Ensemble::bandRoll() {
   static const double kCentsPerRoll = 600 * knob("PJ_ROLLLIP", 0.06);
-  for (Slot& s : f_) s.v->player().setLipRoll(wheel_ + s.sent / kCentsPerRoll);
+  // (PJ_BRASS_ROLLTUNE, 1: as before. 0: the wheel alone. The player hears the same cents through
+  // setTuning and sets its lips for them itself (hornplayer.cc, PJ_BRASS_PREHEAR): both together set
+  // them twice, a trumpet asked +12 c by the band at +19, asked -12 c at -21; the player's alone
+  // +11 / -13.)
+  static const bool kRollTune = knob("PJ_BRASS_ROLLTUNE", 1) > 0;
+  for (Slot& s : f_) s.v->player().setLipRoll(wheel_ + (kRollTune ? s.sent / kCentsPerRoll : 0.0));
 }
 
 void Ensemble::bandRhs(int n, const int* idx, const bool* young, int ny, double kMean, int top, double topPull, double* b) const {

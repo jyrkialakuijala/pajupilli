@@ -1,4 +1,5 @@
 #include "organ.h"
+#include "compass.h"
 #include "heard.h"
 
 #include <algorithm>
@@ -1205,8 +1206,9 @@ void OrganModel::addRank(int stop) {
       // intermediate walls near it give a broad peak or dip, its way out more or less highs.
       static const double kDb = knob("PJ_POSAUNE_ATTACK_DB", -2), kColor = knob("PJ_POSAUNE_COLOR_DB", 2.5);
       static const double kHoldMs = knob("PJ_POSAUNE_ATTACK_MS", 170), kFadeMs = knob("PJ_POSAUNE_ATTACK_FADE", 60);
-      uint64_t h = (uint64_t(m) + 1) * 0x9E3779B97F4A7C15ull;
-      auto draw = [&h] { h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; h ^= h >> 32; h += 0x9E3779B97F4A7C15ull; return double(h >> 40) / double(1 << 24); };
+      // (its own stream: the pipe's seed in a range of its own, 1 << 40 over the pipe noises' randomSeed(stop, m))
+      Rng placeRng((uint64_t(1) << 40) | randomSeed(stop, m));
+      auto draw = [&placeRng] { return placeRng.unit(); };
       const double fc = 400 * std::exp2(2 * draw()), peakDb = kColor * (2 * draw() - 1), tiltDb = 0.6 * kColor * (2 * draw() - 1);
       const double A = fastPow(10.0, peakDb / 40), w = 2 * M_PI * fc / fs, al = std::sin(w) / (2 * 0.8), a0 = 1 + al / A;
       // (the groove and the foot behind the pallet, ReedPipe::setGroove: PJ_POSAUNE_TOE, the toe's
@@ -1506,6 +1508,7 @@ void OrganModel::noteReleased(int midi) {
 
 void OrganModel::open(int midi) {
   if (midi < 0 || midi > 127) return;
+  if (byKey_[midi].empty() && byPedal_[midi].empty()) compassNote(Compass::kSilent, midi, kLo, kHi);  // (no pipe on the key)
   held_[midi] = true;
   touch_[midi] = float(liveTouch(midi));
   pressAt_[midi] = now_;
@@ -1525,6 +1528,11 @@ void OrganModel::pedalUpdate() { refreshKeys(); }
 
 void OrganModel::openOn(int division, int midi, double touch) {
   if (division < 0 || division > 3 || midi < 0 || midi > 127) return;
+  {  // (no pipe on the key, of the division or one coupled to it: the pedal's 32 keys C2..G4, the manuals' C2..C7)
+    bool pipe = division == 3 && !byPedal_[midi].empty();
+    for (int i : byKey_[midi]) pipe = pipe || pipes_[i].div == division || coupler_[pipes_[i].div][division];
+    if (!pipe) compassNote(Compass::kSilent, midi, kLo, division == 3 ? kLo + 31 : kHi);
+  }
   heldOn_[division][midi] = true;
   touch_[midi] = float(std::clamp(std::max(touch, division == 3 ? 0.0 : liveTouch(midi)), 0.0, 1.0));
   pressAt_[midi] = now_;

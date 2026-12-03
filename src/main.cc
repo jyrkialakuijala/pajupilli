@@ -61,7 +61,39 @@ struct Result { double f, clarity, rms, pitchSd = 0, levelWobble = 0; };
 Calibration gCal;
 const Instrument* gInst = &concertFlute();
 
+// The string ensembles (strings, slow-strings, tremolo-strings, pizzicato-strings) and the orchestra
+// hit are many players (src/stringsect.cc, src/orchhit.cc), not one voice: -note, -scale and -seq
+// play the whole section in the room, as -play does (its seats' key levels too), and keep it in stereo; what is measured is
+// the two sides' mean. (Their Instrument is a placeholder: a single Voice of it would be a sitar.)
+const RoomSpec* gRoom = nullptr;
+bool sectionInst(const Instrument& in) { return std::strcmp(in.family, "orchestra") == 0; }
+
+// One block of a section's sound: kept in stereo (interleaved), returned as the sides' mean.
+std::vector<float> renderSection(Ensemble& ens, int n, std::vector<float>* keep) {
+  std::vector<float> l(n), r(n), x(n);
+  for (int i = 0; i < n; i += 128) ens.render(l.data() + i, r.data() + i, std::min(128, n - i));
+  for (int i = 0; i < n; ++i) {
+    x[i] = 0.5f * (l[i] + r[i]);
+    if (keep) { keep->push_back(l[i]); keep->push_back(r[i]); }
+  }
+  return x;
+}
+
 Result playNote(int midi, double secs, double dyn, std::vector<float>* keep) {
+  if (sectionInst(*gInst)) {
+    Ensemble ens(*gInst, gCal, 1, false, gRoom);
+    ens.setVelocityGain(true);  // (each seat's key levels, as -play has them)
+    const int n = int(secs * kFs);
+    ens.noteOn(midi, 90);
+    std::vector<float> x = renderSection(ens, n, keep);
+    ens.noteOff(midi);
+    const int a = n * 2 / 3, len = n - a;
+    const double f0 = noteFrequency(midi);
+    Result r;
+    r.f = estimatePitch(x.data() + a, len, kFs, f0 / 2.2, f0 * 2.2, &r.clarity);
+    r.rms = rms(x.data() + a, len);
+    return r;
+  }
   Voice v(*gInst);
   Performer& pl = v.player();
   pl.setCalibration(gCal);
@@ -214,9 +246,13 @@ int fuzz(double secs, unsigned seed) {
     static FILE* dump = std::getenv("PJ_FUZZRAW") ? std::fopen(std::getenv("PJ_FUZZRAW"), "wb") : nullptr;
     if (dump) std::fwrite(x.data(), 4, 64, dump);  // (raw float32 at 48 kHz, to look at a peak)
   }
-  std::printf("fuzz %.0f s seed %u: peak %.3f, resets %d, %s\n", secs, seed, peak, fl.resets(),
-              bad || fl.resets() ? "FAIL" : "ok");
-  return bad || fl.resets() ? 1 : 0;
+  // (and on size: no instrument's one voice reaches 32, +30 dB, in random playing; the largest,
+  // 21, the string ensembles and the orchestra hit. PJ_FUZZ_CEIL)
+  static const double kCeil = knob("PJ_FUZZ_CEIL", 32);
+  const bool big = peak > kCeil;
+  std::printf("fuzz %.0f s seed %u: peak %.3f%s, resets %d, %s\n", secs, seed, peak, big ? " (over the ceiling)" : "", fl.resets(),
+              bad || big || fl.resets() ? "FAIL" : "ok");
+  return bad || big || fl.resets() ? 1 : 0;
 }
 
 // A NaN injected into the window must not silence the flute for good.
@@ -788,6 +824,12 @@ int run(int argc, char** argv) {
   if (!roomGiven && std::strcmp(gInst->family, "choir") == 0) room = findRoom("church");  // a choir sings in a church (src/choir.h)
   if (cfoot && gInst == findInstrument("flute")) gInst = findInstrument("flute-c");
   const int lo = gInst->lo + gInst->transpose, hi = gInst->hi + gInst->transpose;
+  gRoom = room;
+  if (sectionInst(*gInst) && (cal || imp >= 0 || slurFrom >= 0 || ramp >= 0 || demo || live || polyDemo)) {
+    std::fprintf(stderr, "the %s is a section of players: -note, -scale, -seq or -play (not -cal, -imp, -slur, -ramp, -demo, -live, -polydemo)\n",
+                 gInst->name);
+    return 1;
+  }
   if (cal) { calibrate(*gInst, 440, stdout); return 0; }
   auto inRange = [&](int m, const char* what) {
     if (noteInfo(*gInst, m)) return true;
@@ -802,7 +844,7 @@ int run(int argc, char** argv) {
   if (note >= 0 && !inRange(note, "-note")) return 1;
   if (slurFrom >= 0 && (!inRange(slurFrom, "-slur") || !inRange(slurTo, "-slur"))) return 1;
   if (ramp >= 0 && !inRange(ramp, "-ramp")) return 1;
-  if (!std::getenv("PJ_NOCAL")) {
+  if (!std::getenv("PJ_NOCAL") && !sectionInst(*gInst)) {  // (a section calibrates its players: src/stringsect.cc)
     // One note: learn only that one (fast); otherwise the whole range.
     if (note >= 0 && !scale && !demo && !live) gCal = calibrate(*gInst, 440, nullptr, note, note);
     else if (ramp >= 0) gCal = calibrate(*gInst, 440, nullptr, ramp, ramp);
@@ -1005,10 +1047,49 @@ int run(int argc, char** argv) {
     for (auto& n : tune) { pl.noteOn(n[0] + t, 90); play(n[1] * 0.16); pl.noteOff(n[0] + t); play(0.03); }
     play(0.8);
   }
+  if (!seq.empty() && sectionInst(*gInst)) {
+    // A section: its keys, the pedal and time (each player articulates its own: not printed).
+    Ensemble ens(*gInst, gCal, 1, false, room);
+    ens.setVelocityGain(true);  // (each seat's key levels, as -play has them)
+    for (char& c : seq) if (c == ',' || c == ';') c = ' ';
+    std::istringstream is(seq);
+    std::string w;
+    double t = 0;
+    auto play = [&](double s) { renderSection(ens, int(s * kFs), &all); t += s; };
+    while (is >> w) {
+      if (w == "on") {
+        int m = 0, vel = 0;
+        is >> m >> vel;
+        if (!inRange(m, "-seq")) return 1;
+        ens.noteOn(m, vel);
+        std::printf("%6.3f s  on  %-4s v%d\n", t, noteName(m), vel);
+      } else if (w == "off") {
+        int m = 0;
+        is >> m;
+        ens.noteOff(m);
+        std::printf("%6.3f s  off %s\n", t, noteName(m));
+      } else if (w == "wait") {
+        double s = 0;
+        is >> s;
+        play(s);
+      } else if (w == "pedal") {
+        int x = 0;
+        is >> x;
+        ens.sustainPedal(x);
+      } else {
+        std::fprintf(stderr, "-seq: the %s takes on N V, off N, wait S, pedal CC (not %s)\n", gInst->name, w.c_str());
+        return 1;
+      }
+    }
+    play(0.6);
+    seq.clear();
+  }
   if (!seq.empty()) {
     // A sequence of key events: how the player articulates each note.
     Voice v(*gInst);
     Performer& pl = v.player();
+    // (PJ_SEQ_SEED: the voice seeded as an ensemble's slot of that number is, for seed sweeps)
+    if (const char* sd = std::getenv("PJ_SEQ_SEED")) v.seed(unsigned(std::atoi(sd)));
     pl.setCalibration(gCal);
     pl.setDynamics(dyn);
     for (char& c : seq) if (c == ',' || c == ';') c = ' ';
@@ -1043,6 +1124,10 @@ int run(int argc, char** argv) {
         int x = 0;
         is >> x;
         pl.sustainPedal(x);
+      } else if (w == "foot") {  // (the foot controller, 0..127, as -play's CC 4 on the drums: the hi-hat's pedal, 127 down)
+        int x = 0;
+        is >> x;
+        pl.footController(std::clamp(x, 0, 127) / 127.0);
       } else if (w == "wheel") {  // (the mod wheel, 0..1, as -play's CC 1)
         double x = 0;
         is >> x;
@@ -1064,13 +1149,13 @@ int run(int argc, char** argv) {
         is >> x;
         pl.setLipRoll(x);
       } else {
-        std::fprintf(stderr, "-seq: on N V, off N, wait S, pedal CC, knob K X, wheel X, expr X, bend X, syl XY, tune C (not %s)\n", w.c_str());
+        std::fprintf(stderr, "-seq: on N V, off N, wait S, pedal CC, foot CC, knob K X, wheel X, expr X, bend X, syl XY, tune C (not %s)\n", w.c_str());
         return 1;
       }
     }
     play(0.6);
   }
-  if (out && !all.empty() && !writeWav(out, all, kFs)) {
+  if (out && !all.empty() && !writeWav(out, all, kFs, sectionInst(*gInst) ? 2 : 1)) {
     std::fprintf(stderr, "cannot write %s\n", out);
     return 1;
   }

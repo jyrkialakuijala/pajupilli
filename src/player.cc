@@ -88,7 +88,14 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
   kTrillHeld_ = 0.3;                          // s on the trill key: report the tuning
   kTrillFast_ = knob("PJ_TRILLFAST", 0.12);  // s     // s, other keys -> trill key
   kDynH_ = knob("PJ_DYNH", 0.7);
-  kDynP_ = knob("PJ_DYNP", 0.6);
+  // The breath from pp to ff, x e^(this (dyn - 0.5)). A transverse flute's 1.05 (since 2026-12-03,
+  // weaknesses.md 2.2; 0.6 as the rest): the key's range, velocity 16 .. 127, then about doubles the
+  // pressure, the order of a flutist's pp to ff on one note (Fletcher 1975, from memory: not checked
+  // against the paper here); with 0.6 it moved the flute's
+  // D4 by 3.4 dB and its centroid by 7 % (dry, no gain), now 5.4 dB and 23 % (and -12 .. +2 c, was
+  // -4 .. 0). From the second octave up the notes hold only from about mezzo-forte: as before. The
+  // duct and end-blown flutes keep 0.6: the recorders' levels are the owner's (key by key, "never refit").
+  kDynP_ = knob("PJ_DYNP", inst_.kind == Kind::kFlute ? 1.05 : 0.6);
   kVelDyn_ = knob("PJ_VELDYN", 0.35);
   air_ = knob("PJ_AIR", 0.35);
   wander_ = knob("PJ_WANDER", 1);

@@ -70,6 +70,7 @@ class Rotary {
   bool fast_ = false, brake_ = false;
   double boost_ = 1;
   double drive_ = 1, sag_ = 0;
+  double outDc_ = 0, aOut_ = 0;  // (the output transformer: what it does not pass, its step)
   double hornW_ = 0.8, drumW_ = 0.67, hornPh_ = 0, drumPh_ = 0;
   double hornI_ = 0, drumI_ = 0;  // (the speed controls' integrals)
   double hornSlow_, hornFast_, drumSlow_, drumFast_;

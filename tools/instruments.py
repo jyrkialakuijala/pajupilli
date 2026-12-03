@@ -268,6 +268,14 @@ def oboe(name='oboe', s=1.0, transpose=0, fs=48000, gain=0.35, title='Oboe, Bb3.
     # spoke an octave up.)
     for m in range(midi('D5'), midi('C#6') + 1):
         core[m] = (with_vent(holes, core[m - 12][0], 'oct1' if m <= midi('G#5') else 'oct2'), 2, 0.5 if v2 else 0.8)
+    # (The oboe's C#6: the C#5 fingering with the upper vent kept its first resonance (636 Hz) as
+    # strong as the second, and the reed fell to it, D#5 20 c flat, from every key and velocity.
+    # Both vents open and the C5 hole closed: the second resonance on the note (+0 c passive), and
+    # the note speaks from every key, velocity and repetition tried.)
+    if name == 'oboe':
+        p = with_vent(holes, with_vent(holes, core[midi('C#5')][0], 'oct1'), 'oct2')
+        i = [h['name'] for h in holes].index('C5')
+        core[midi('C#6')] = (p[:i] + 'x' + p[i + 1:], 2, 0.5 if v2 else 0.8)
 
     def cand(m, notes):
         out = []
@@ -427,7 +435,8 @@ def duduk():
 
 def shawm():
     names = ['1', '2', '3', '4', '5', '6', '7']
-    holes = [hole(n, 0, 7.0, 6.0, flags=FINGER) for n in names]
+    # (the holes' diameters fitted too, 4 to 8.5 mm: 5.4 mm for the top hole, 8.4-8.5 for the rest)
+    holes = [hole(n, 0, 7.0, 6.0, flags=FINGER, dlo=4.0, dhi=8.5) for n in names]
     seq = ['C#5', 'B4', 'A4', 'G4', 'F#4', 'E4']
     apex = -57
 
@@ -442,14 +451,27 @@ def shawm():
 
     # (A cone running to the reed with a small reed, which fixes the octave on
     # paper, played 100-270 c flat and unsteady: the second register is open.)
+    # (2026-12-03: the cone runs straight to the reed, ~5.6 mm there, where a 3 -> 5 mm neck
+    # stood: the reed's compliance (sr / k, as 0.7 cm^3 of air) at the top of that narrow neck
+    # pulled the second and third resonances of the long fingerings 170-500 c flat of the
+    # octave and twelfth, and D4..F#4 fell between them (E4 silent, D#4 -121 c, D5 an octave
+    # down). The wider top is the missing apex's volume the reed stands for; the second and
+    # third resonances weigh in the fit (harmonic_fit), the holes' diameters too, D4 thrice.
+    # Fingerings chosen by playing them (-cal): E4 with hole 6 shaded two tenths open ('2',
+    # src/tube.cc: on the plain fingering the reed went to the octave), F4 with it half open,
+    # Bb4 the renaissance cross fingering 1 2 _ 4.)
     def bore(end, top=1.0):
-        return [(0, 3.0 * top), (30, 4.5 * top), (60, 5.0), (end - 80, 28.0), (end - 40, 38.0), (end, 80.0)]
+        return [(0, 5.0 * top), (end - 80, 28.0), (end - 40, 38.0), (end, 80.0)]
+
+    core[midi('D4')] = (core[midi('D4')][0], 1, 3.0)
+    fixed = {midi('E4'): ('xxxxx2o', 1), midi('F4'): ('xxxxx5o', 1), midi('A#4'): ('xxoxooo', 1)}
 
     def cand(m, notes):
         return finger_cands(holes, core, m, notes, ns=(1,))
     return dict(name='shawm', title='Treble shawm in D, D4..D5', family='shawm', kind='dreed', transpose=0,
                 lo=midi('D4'), hi=midi('D5'), fs=48000, gain=0.2, offset=40, end=xs(midi('D4')) + 80, bore_fn=bore,
-                holes=holes, core=core, candidates=cand, gap=12, extra=[('top', 1.0, 0.5, 2.0)],
+                holes=holes, core=core, candidates=cand, gap=12, extra=[('top', 1.0, 0.7, 1.5)],
+                fit='xd', harmonic_fit=0.3, fixed=fixed,
                 doc="""A wide cone, a flared bell and a large double reed behind a pirouette
                 (the lips barely damp it); seven finger holes.""",
                 reed=dict(width=12e-3, h0=0.6e-3, k=1e7, fr=2500, qr=0.12, sr=5e-5, psi=0, sd=1.6e-5,
@@ -486,9 +508,21 @@ def shehnai():
 
     def cand(m, notes):
         return finger_cands(holes, core, m, notes, ns=(1,) if m <= midi('C5') else (2,))
+    # (2026-12-03: the reed's end a plain cone (2.8 -> 4.2 -> 5.5 mm), no longer a fitted chamber:
+    # fitted x1.54, its 6.5 mm bulge under the reed put a resonance at ~1.17 kHz into every
+    # fingering, and F4 and G5 fell to a period-doubled state or the lower register. The
+    # second and third resonances weigh a little in the fit (harmonic_fit). Fingerings chosen
+    # by playing them (-cal and held from the key), as a player finds them, the holes shaded by
+    # tenths ('3': three tenths open, src/tube.cc): D#4 holes 5 and 6 two and four tenths
+    # (half-holed it held its octave, the fundamental 20-45 dB down), F4 hole 5 seven tenths
+    # (open, a period-doubled state), F#4 and F#5 hole 4 three tenths, D#5 hole 6 three
+    # tenths (half-holed, D#4 or period doubling); C#5 with the top hole shaded two tenths
+    # open as a vent, as an oboist's half-hole (overblown plainly it fell to C#4).)
+    fixed = {midi('D#4'): ('xxxx24o', 1), midi('F4'): ('xxxx7oo', 1), midi('F#4'): ('xxx3ooo', 1),
+             midi('C#5'): ('2xxxxxh', 2), midi('D#5'): ('xxxxx3o', 2), midi('F#5'): ('xxx3ooo', 2)}
     return dict(name='shehnai', title='Shehnai in C, C4..G5', family='shehnai', kind='dreed', transpose=0,
                 lo=midi('C4'), hi=midi('G5'), fs=48000, gain=0.25, offset=45, end=xs(midi('C4')) + 60,
-                bore_fn=bore, holes=holes, core=core, candidates=cand, gap=12, extra=[('top', 1.0, 0.5, 2.0)],
+                bore_fn=bore, holes=holes, core=core, candidates=cand, gap=12, harmonic_fit=0.15, fixed=fixed,
                 doc="""A narrow cone with a flared metal bell, a small double reed between the
                 lips; seven finger holes, half-holing for the komal notes.""",
                 reed=dict(width=8e-3, h0=0.4e-3, k=2e7, fr=2600, qr=0.3, sr=4e-5, psi=0, sd=8e-6,

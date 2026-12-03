@@ -20,9 +20,17 @@ struct Calibration {
   double dynHi[128];    // loudest (the designed instruments; the flutes: 1)
   double press[128];    // lung pressure multiplier
   double jet[128];      // jet length (lip-to-edge) multiplier
+  double damp[128];     // a reed: the lips' damping on it, multiplier (a note that will not hold its register otherwise)
   float cents[128];     // remaining error after calibration (mezzo-forte)
   int fingering[128];   // which fingering (0 standard, 1 the alternate: brass)
   bool ok[128];
+  // The note as the player plays it with all of the above, held from the key (calibrate.cc,
+  // holdNote, verifyNote): why it fails (kHeldOk: it holds), where its worst frame was (cents,
+  // unfolded: an octave is 1200, not 0), when (s) and at which dynamics. A note that fails keeps
+  // the settings that came nearest (the player still has them) but not ok[]: -cal says so.
+  enum Held : unsigned char { kHeldOk, kHeldNone, kHeldSilent, kHeldRegister, kHeldOff, kHeldUnclear };
+  unsigned char held[128];
+  float heldCents[128], heldAt[128], heldDyn[128];
   // A reed's note as it starts, before the ear: its error (cents) at kOffs dynamics from dynLo to
   // dynHi, and what the ear's trim of the lips (log) then moves it (Performer::pitchTrim).
   static constexpr int kOffs = 5;
@@ -30,12 +38,14 @@ struct Calibration {
   float earSlope[128][kOffs] = {};
   Calibration() {
     for (int i = 0; i < 128; ++i) {
-      cover[i] = coverLo[i] = coverHi[i] = press[i] = jet[i] = 1;
+      cover[i] = coverLo[i] = coverHi[i] = press[i] = jet[i] = damp[i] = 1;
       dynLo[i] = 0;
       dynHi[i] = 1;
       cents[i] = 0;
       fingering[i] = 0;
       ok[i] = false;
+      held[i] = kHeldNone;
+      heldCents[i] = heldAt[i] = heldDyn[i] = 0;
     }
   }
 };

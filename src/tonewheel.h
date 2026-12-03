@@ -174,7 +174,7 @@ class TonewheelModel : public Tube {
   std::vector<float> lineL_;  // (the lower manual's own line under the scanner)
   // (each Rotary's channel of the console's amplification: the expression's bass shelf, the tone,
   // the valve's bias)
-  struct Chan { double shelf = 0, tone = 0, dc = 0; };
+  struct Chan { double shelf = 0, tone = 0, dc = 0, out = 0; };
   Chan chan_[4];
   // The preamp and the pedal.
   double expr_ = 0.8, exprTarget_ = 0.8, shelf_ = 0, tone_ = 0;

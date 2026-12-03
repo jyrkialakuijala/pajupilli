@@ -1,4 +1,7 @@
 #include <algorithm>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <cmath>
 #include <cstdlib>
 #include <cstdint>
@@ -8,6 +11,8 @@
 #include "gmlevels_data.h"
 #include "levels_data.h"
 #include "velgain_data.h"
+#include "velgain_contact.h"
+#include "lipcontact.h"
 #include "instrument.h"
 #include "knob.h"
 #include "vmath.h"
@@ -100,11 +105,22 @@ double drumTrimDb(const char* inst);  // (drumkit.cc: a drum at the SoundFonts' 
 // Where the SoundFonts put the instrument's General MIDI program against their piano, over the
 // common loudness (tools/gmcompare.py levels --emit): -play's channel fader (src/midifile.cc), so the
 // room's sound follows it as the direct sound does. PJ_NOGMLEVELS: none.
+// The fiddle on the violin's construction (Violin.md, Step 2): the violin's rows until its own are
+// measured again (gmcompare.py levels and keys, velcurve.py, the slurs' practice; its level trim is
+// its own, src/levels_data.h).
+// The SoundFonts' Fiddle sits 0.2 dB under their Violin against their piano (research/gm_levels.md:
+// +5.3 against +5.5 dB at velocity 96).
+const char* calibName(const char* inst) { return std::strcmp(inst, "fiddle") == 0 ? "violin" : inst; }
+
 double gmLevelDb(const char* inst) {
   static const bool off = std::getenv("PJ_NOGMLEVELS") != nullptr;
   if (off) return 0;
+  // (PJ_PIZZ_OLD=1: the bowed pizzicato section at its old level, -3.7 dB: the row's 10.6 is the plucked one's)
+  static const bool pizzOld = knob("PJ_PIZZ_OLD", 0) > 0;
+  const double own = std::strcmp(inst, "fiddle") == 0 ? -0.2 : pizzOld && std::strcmp(inst, "pizzicato-strings") == 0 ? -14.3 : 0;
+  inst = calibName(inst);
   for (const GmLevel& t : kGmLevels)
-    if (std::strcmp(t.name, inst) == 0) return t.db;
+    if (std::strcmp(t.name, inst) == 0) return t.db + own;
   return 0;
 }
 namespace {
@@ -120,10 +136,18 @@ double levelTrimByName(const char* name) {
 double levelTrim(const Instrument& inst) {
   static const bool off = std::getenv("PJ_NOLEVELS") != nullptr;
   if (off) return 1;
-  struct Kept { const char* name = nullptr; double trim = 1; };
+  // (by the instrument's address, not its name's: a brass section's seat shares the name with its
+  // own lips, Instrument::plainLips)
+  struct Kept { const Instrument* inst = nullptr; double trim = 1; };
   thread_local Kept kept[64];
-  Kept& k = kept[(reinterpret_cast<std::uintptr_t>(inst.name) >> 3) & 63];
-  if (k.name != inst.name) k = {inst.name, levelTrimByName(inst.name)};
+  Kept& k = kept[(reinterpret_cast<std::uintptr_t>(&inst) >> 3) & 63];
+  if (k.inst != &inst) {
+    double t = levelTrimByName(inst.name);
+    if (lipContactOn(inst))  // (the lips' soft contact: its level against HEAD's, velgain_contact.h)
+      for (const LevelContact& c : kLevelContact)
+        if (std::strcmp(c.name, inst.name) == 0) t *= fastPow(10.0, c.db / 20);
+    k = {&inst, t};
+  }
   return k.trim;
 }
 
@@ -135,8 +159,11 @@ namespace {
 const VelGain* velGainOf(const Instrument& inst) {
   static const bool off = std::getenv("PJ_NOVELGAIN") != nullptr;
   if (off) return nullptr;
+  if (lipContactOn(inst))  // (the lips' soft contact on: its own rows, lipcontact.h)
+    for (const VelGain& t : kVelGainsContact)
+      if (t.name && std::strcmp(t.name, inst.name) == 0) return &t;
   for (const VelGain& t : kVelGains)
-    if (std::strcmp(t.name, inst.name) == 0) return &t;
+    if (std::strcmp(t.name, calibName(inst.name)) == 0) return &t;
   return nullptr;
 }
 double tableDb(const VelGain& t, double v) {
@@ -159,7 +186,7 @@ double gmKeyDb(const Instrument& inst, int key) {
     name = inst.name;
     row = nullptr;
     for (const GmKeys& t : kGmKeys)
-      if (std::strcmp(t.name, inst.name) == 0) row = &t;
+      if (std::strcmp(t.name, calibName(inst.name)) == 0) row = &t;
   }
   if (!row || row->n == 0) return 0;
   if (key <= row->key[0]) return row->db[0];
@@ -184,7 +211,12 @@ double noteLead(const Instrument& inst) {
   // (the string ensembles' players are those: src/stringsect.cc)
   if (std::strcmp(inst.name, "strings") == 0 || std::strcmp(inst.name, "slow-strings") == 0 ||
       std::strcmp(inst.name, "tremolo-strings") == 0)
-    return kPizz;  // (pizzicato-strings: no wait, every key plucked at once)
+    return kPizz;
+  // (pizzicato-strings: no wait, every key plucked at once: the keys come as early as the finger's pull takes before the
+  // string leaves it, Bass::pluck's 12 ms rise and 3 ms hold and ~2 ms off the pad: src/bassinst.cc pizzKey.
+  // PJ_PIZZ_OLD=1: none, as before)
+  static const double kPizzPull = knob("PJ_PIZZ_OLD", 0) > 0 ? 0.0 : knob("PJ_PIZZ_LEAD", 0.017);
+  if (std::strcmp(inst.name, "pizzicato-strings") == 0) return kPizzPull;
   // (the slap basses: a pop's hook before its snap, and a look at the short notes: src/ebass.cc)
   // (the fretless: a look at whether the last key is held on over the next, a slide: src/fretless.cc)
   static const double kFretless = knob("PJ_FRETLESS_LEAD", 0.06);
@@ -303,6 +335,19 @@ int velocityRemap(const Instrument& inst, int velocity, int key) {
   for (int u = 1; u < 127; ++u)
     if (gmDb(u) - (t ? tableDb(*t, u) : 0) >= want) return u;
   return 127;
+}
+
+const Instrument& plainLips(const Instrument& inst) {
+  if (inst.plainLips) return inst;
+  static std::mutex m;
+  static std::map<const Instrument*, std::unique_ptr<Instrument>> copies;
+  std::lock_guard<std::mutex> lock(m);
+  std::unique_ptr<Instrument>& c = copies[&inst];
+  if (!c) {
+    c.reset(new Instrument(inst));
+    c->plainLips = true;
+  }
+  return *c;
 }
 
 const Instrument* findInstrument(const std::string& name) {

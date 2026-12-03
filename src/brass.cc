@@ -50,8 +50,13 @@ const ValveDef kHornValves[] = {
 // Mezzo-forte mouth pressure ~1.25x Fletcher & Tarnopolsky's threshold (6 Pa/Hz)
 // at middle C, rising as f^1.45 (src/hornplayer.cc): harder, the lips pull the
 // note sharp of the bore.
+// Brassiness (since 2026-12-03; research/horns.md 6: the horn's B "not in what I read"): by the
+// trumpet's own measure (the integral of D0 / D from the leadpipe, 0.86 m there against its 0.9),
+// 1.7 m on this bore, read where the cylinder ends after the valves. (The lips pressed together
+// when loud, as the trumpet's dynH 1.2, tried: 14 notes past mezzo-forte for 15 without; the loud
+// slot still folds into a flat and a sharp branch from ~0.6 on most notes under G4.)
 const LipParams kHornLips = {1.5e-6, 5.0, 7.5, 0.010, 0.074, 1.5e-5, 7.5, 300, 9000, 0.85,
-                             1.3, 3.0, 0.7, kHornValves, 3};
+                             1.3, 3.0, 0.7, kHornValves, 3, nullptr, 0, 0, 1.7, 1519};
 
 // Written C3..C6 (sounding F2..F5): the standard single F horn fingerings,
 // "123" = valves 1, 2, 3 ('x' pressed); the partial of the open or valved horn.

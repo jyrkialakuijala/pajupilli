@@ -6,7 +6,11 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <functional>
+#include <string>
 #include <unordered_map>
+
+#include "rng.h"
 
 namespace puhuja {
 namespace {
@@ -2796,10 +2800,8 @@ void EnglishReader::sayPhrase(char end) {
   // higher, later ones lower; a phrase after a comma resets only partly;
   // and each phrase gets a small deterministic variation from its words
   // (the same text always sounds the same).
-  unsigned hash = 2166136261u;
-  for (const Word& pw : phrase_)
-    for (char ch : pw.text) hash = (hash ^ static_cast<unsigned char>(ch)) * 16777619u;
-  const float vary = (static_cast<float>(hash % 1001) / 500.0f - 1.0f) * kPhraseVariation;
+  Rng phraseDraws = phraseRng();
+  const float vary = static_cast<float>(phraseDraws.sym()) * kPhraseVariation;
   const float topic = sentenceInParagraph_ == 0 ? kParagraphStartLift
                       : -std::min(kSentenceStep * sentenceInParagraph_, kSentenceStepMax);
   // "not X, but Y": the "but" phrase restarts high, not lower like a
@@ -3013,11 +3015,12 @@ void EnglishReader::sayPhrase(char end) {
     // (EN_FINAL_LOW_SHORT also moves single words, the dictionary).
     { static const float kFlsMw = param("EN_FINAL_LOW_SHORT_MW_D", 0.0f);
       if (kFlsMw != 0 && phrase_.size() > 1 && statement == kFinalLowShort) statement += kFlsMw; }
-    if (end == '.' && sentenceSyl < kLongSentenceSyllables && hash % kLevelEndingEvery == 0)
+    const uint64_t endingDraw = phraseDraws.next();  // (the phrase's second draw)
+    if (end == '.' && sentenceSyl < kLongSentenceSyllables && endingDraw % kLevelEndingEvery == 0)
       statement = kLevelEnding;
     // Endings vary a little (from the words, so repeatable): every full
     // fall at the same depth sounded recited.
-    if (statement < kLevelEnding) statement += static_cast<float>(static_cast<int>((hash >> 10) % 3) - 1) * kEndingVariety;
+    if (statement < kLevelEnding) statement += static_cast<float>(static_cast<int>((endingDraw >> 10) % 3) - 1) * kEndingVariety;
     float target = question ? kQuestionHigh : final ? statement : kContinuation;
     // (MELODY agent34 round AF, lab knobs; 0: as before; 2+ words only) the phrase-end target + MEL_FIN_M / MEL_FIN_F st
     // for a statement, + MEL_CONT_M / MEL_CONT_F st before a comma: puhuja's phrases end 4.5 st under their median,
@@ -4245,13 +4248,19 @@ int EnglishReader::phraseSyllables() const {
   return n;
 }
 
-// Deterministic value in [-1, 1] from the phrase's words.
-float EnglishReader::phraseHash() const {
-  unsigned h = 2166136261u;
-  for (const Word& w : phrase_)
-    for (char ch : w.text) h = (h ^ static_cast<unsigned char>(ch)) * 16777619u;
-  return static_cast<float>(h % 1001) / 500.0f - 1.0f;
+// The phrase's own draws: the same text, the same draws. The words (each ended by a space) are the
+// seed, as std::hash makes it, of rng.h's generator, which mixes it.
+Rng EnglishReader::phraseRng() const {
+  std::string text;
+  for (const Word& w : phrase_) {
+    text += w.text;
+    text += ' ';
+  }
+  return Rng(std::hash<std::string>{}(text));
 }
+
+// A draw in [-1, 1) from the phrase's words (its first).
+float EnglishReader::phraseHash() const { return static_cast<float>(phraseRng().sym()); }
 
 // A closing quotation mark: when the quotation's last phrase was already
 // said ("Hello," ...), a short pause sets it off from what follows, and the

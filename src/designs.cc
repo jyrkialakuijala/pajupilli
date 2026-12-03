@@ -125,7 +125,10 @@ const NoteInfo kOboeNotes[] = {
     {"oxxxxooxooxoxoxoo", 2},  // 82 A#5 (+0 c passive)
     {"oxxxoxoxooxoxoxoo", 2},  // 83 B5 (-11 c passive)
     {"oxxooxoxooxoxoxoo", 2},  // 84 C6 (-0 c passive)
-    {"oxoooxoxooxoxoxoo", 2},  // 85 C#6 (+13 c passive)
+    // (C#6: both octave vents and the C5 hole closed, passive in tune. The C#5 fingering with the upper
+    // vent, oxoooxoxooxoxoxoo, +13 c passive, had its first resonance at 636 Hz as strong: the reed
+    // fell to it, D#5 20 c flat, from every key and velocity.)
+    {"oooxoxoxooxoxoxoo", 2},  // 85 C#6 (+0 c passive)
 };
 // (2026-11-24, by ear: the lips a rounder cushion on the blades; the breath vibrato half the
 // other winds', vibScale. The darker tone first came from the reed's damping, 0.9 -> 1.45, but
@@ -303,70 +306,70 @@ const Design kDudukDesign = {kDudukBore, 4, kDudukHoles, 9, kDudukNotes, 3.73, 4
 // A wide cone, a flared bell and a large double reed behind a pirouette
 // (the lips barely damp it); seven finger holes.
 const BorePoint kShawmBore[] = {
-    {0.0, 3.15}, {30.0, 4.72}, {60.0, 5.00}, {474.9, 28.00}, {514.9, 38.00}, {554.9, 80.00}};
+    {0.0, 5.65}, {419.1, 28.00}, {459.1, 38.00}, {499.1, 80.00}};
 const HoleDef kShawmHoles[] = {
-    {146.2, 7.00, 6.0, 8.0, 15.0, kFingerHole},  // 1 1
-    {167.6, 7.00, 6.0, 8.0, 15.0, kFingerHole},  // 2 2
-    {216.2, 7.00, 6.0, 8.0, 15.0, kFingerHole},  // 3 3
-    {264.7, 7.00, 6.0, 8.0, 15.0, kFingerHole},  // 4 4
-    {322.7, 7.00, 6.0, 8.0, 15.0, kFingerHole},  // 5 5
-    {337.5, 7.00, 6.0, 8.0, 15.0, kFingerHole},  // 6 6
-    {388.2, 7.00, 6.0, 8.0, 15.0, kFingerHole},  // 7 7
+    {163.7, 5.42, 6.0, 8.0, 15.0, kFingerHole},  // 1 1
+    {185.4, 8.37, 6.0, 8.0, 15.0, kFingerHole},  // 2 2
+    {217.8, 8.45, 6.0, 8.0, 15.0, kFingerHole},  // 3 3
+    {251.8, 8.47, 6.0, 8.0, 15.0, kFingerHole},  // 4 4
+    {297.4, 8.50, 6.0, 8.0, 15.0, kFingerHole},  // 5 5
+    {312.4, 8.50, 6.0, 8.0, 15.0, kFingerHole},  // 6 6
+    {356.8, 8.50, 6.0, 8.0, 15.0, kFingerHole},  // 7 7
 };
 const NoteInfo kShawmNotes[] = {
-    {"xxxxxxx", 1},  // 62 D4 (+0 c passive)
+    {"xxxxxxx", 1},  // 62 D4 (+6 c passive)
     {"xxxxxxh", 1},  // 63 D#4 (-9 c passive)
-    {"xxxxxxo", 1},  // 64 E4 (+0 c passive)
-    {"xxxxxho", 1},  // 65 F4 (-6 c passive)
-    {"xxxxxoo", 1},  // 66 F#4 (+0 c passive)
-    {"xxxxooo", 1},  // 67 G4 (-0 c passive)
-    {"xxxhooo", 1},  // 68 G#4 (+1 c passive)
-    {"xxxoooo", 1},  // 69 A4 (-0 c passive)
-    {"xxhoxoo", 1},  // 70 A#4 (+1 c passive)
-    {"xxooooo", 1},  // 71 B4 (+0 c passive)
-    {"xhoxxoo", 1},  // 72 C5 (+6 c passive)
-    {"xoooooo", 1},  // 73 C#5 (-0 c passive)
-    {"ooooooo", 1},  // 74 D5 (-0 c passive)
+    {"xxxxx2o", 1},  // 64 E4 (+68 c passive)
+    {"xxxxx5o", 1},  // 65 F4 (+28 c passive)
+    {"xxxxxoo", 1},  // 66 F#4 (-17 c passive)
+    {"xxxxooo", 1},  // 67 G4 (-10 c passive)
+    {"xxxhooo", 1},  // 68 G#4 (-15 c passive)
+    {"xxxoooo", 1},  // 69 A4 (-12 c passive)
+    {"xxoxooo", 1},  // 70 A#4 (+49 c passive)
+    {"xxooooo", 1},  // 71 B4 (-14 c passive)
+    {"hxooooo", 1},  // 72 C5 (-8 c passive)
+    {"xoooooo", 1},  // 73 C#5 (-8 c passive)
+    {"ooooooo", 1},  // 74 D5 (+2 c passive)
 };
-const Design kShawmDesign = {kShawmBore, 6, kShawmHoles, 7, kShawmNotes, 3.73, 554.9, false, nullptr, 0, {0.012, 0.0006, 1e+07, 2500, 0.12, 5e-05, 0, 1.6e-05, 2800, 3800, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kShawmDesign = {kShawmBore, 4, kShawmHoles, 7, kShawmNotes, 3.73, 499.1, false, nullptr, 0, {0.012, 0.0006, 1e+07, 2500, 0.12, 5e-05, 0, 1.6e-05, 2800, 3800, 0, 1, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Shehnai in C, C4..G5
 // A narrow cone with a flared metal bell, a small double reed between the
 // lips; seven finger holes, half-holing for the komal notes.
 const BorePoint kShehnaiBore[] = {
-    {0.0, 4.30}, {25.0, 6.46}, {50.0, 5.50}, {482.3, 20.00}, {517.3, 30.00}, {552.3, 70.00}};
+    {0.0, 2.80}, {25.0, 4.20}, {50.0, 5.50}, {489.9, 20.00}, {524.9, 30.00}, {559.9, 70.00}};
 const HoleDef kShehnaiHoles[] = {
-    {188.1, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 1 1
-    {201.8, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 2 2
-    {237.3, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 3 3
-    {281.4, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 4 4
-    {332.9, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 5 5
-    {348.5, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 6 6
-    {402.1, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 7 7
+    {211.1, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 1 1
+    {223.5, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 2 2
+    {258.0, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 3 3
+    {299.0, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 4 4
+    {350.2, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 5 5
+    {365.4, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 6 6
+    {420.0, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 7 7
 };
 const NoteInfo kShehnaiNotes[] = {
-    {"xxxxxxx", 1},  // 60 C4 (+5 c passive)
-    {"xxxxxxh", 1},  // 61 C#4 (+3 c passive)
-    {"xxxxxxo", 1},  // 62 D4 (-0 c passive)
-    {"xxxxxho", 1},  // 63 D#4 (+2 c passive)
-    {"xxxxxoo", 1},  // 64 E4 (-1 c passive)
-    {"xxxxooo", 1},  // 65 F4 (-9 c passive)
-    {"xxxhooo", 1},  // 66 F#4 (-7 c passive)
+    {"xxxxxxx", 1},  // 60 C4 (+13 c passive)
+    {"xxxxxxh", 1},  // 61 C#4 (-2 c passive)
+    {"xxxxxxo", 1},  // 62 D4 (-13 c passive)
+    {"xxxx24o", 1},  // 63 D#4 (+81 c passive)
+    {"xxxxxoo", 1},  // 64 E4 (-11 c passive)
+    {"xxxx7oo", 1},  // 65 F4 (-31 c passive)
+    {"xxx3ooo", 1},  // 66 F#4 (+1 c passive)
     {"xxxoooo", 1},  // 67 G4 (-14 c passive)
-    {"xxhooxo", 1},  // 68 G#4 (-0 c passive)
-    {"xxooooo", 1},  // 69 A4 (+0 c passive)
-    {"xhoxooo", 1},  // 70 A#4 (+0 c passive)
-    {"xoooooo", 1},  // 71 B4 (-0 c passive)
-    {"ooooooo", 1},  // 72 C5 (-0 c passive)
-    {"xxxxxxh", 2},  // 73 C#5 (-3 c passive)
-    {"xxxxxxo", 2},  // 74 D5 (-1 c passive)
-    {"xxxxxho", 2},  // 75 D#5 (-9 c passive)
-    {"xxxxxoo", 2},  // 76 E5 (+3 c passive)
-    {"xxxxooo", 2},  // 77 F5 (+14 c passive)
-    {"xxxoxox", 2},  // 78 F#5 (+3 c passive)
+    {"xxhoooo", 1},  // 68 G#4 (-3 c passive)
+    {"xxooooo", 1},  // 69 A4 (-3 c passive)
+    {"xhooooo", 1},  // 70 A#4 (+4 c passive)
+    {"xoooooo", 1},  // 71 B4 (-1 c passive)
+    {"ooooooo", 1},  // 72 C5 (-2 c passive)
+    {"2xxxxxh", 2},  // 73 C#5 (+34 c passive)
+    {"xxxxxxo", 2},  // 74 D5 (+25 c passive)
+    {"xxxxx3o", 2},  // 75 D#5 (+25 c passive)
+    {"xxxxxoo", 2},  // 76 E5 (+23 c passive)
+    {"xxxxooo", 2},  // 77 F5 (+30 c passive)
+    {"xxx3ooo", 2},  // 78 F#5 (+33 c passive)
     {"xxxoooo", 2},  // 79 G5 (+28 c passive)
 };
-const Design kShehnaiDesign = {kShehnaiBore, 6, kShehnaiHoles, 7, kShehnaiNotes, 3.73, 552.3, false, nullptr, 0, {0.008, 0.0004, 2e+07, 2600, 0.3, 4e-05, 0, 8e-06, 3000, 4500, 0.3}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kShehnaiDesign = {kShehnaiBore, 6, kShehnaiHoles, 7, kShehnaiNotes, 3.73, 559.9, false, nullptr, 0, {0.008, 0.0004, 2e+07, 2600, 0.3, 4e-05, 0, 8e-06, 3000, 4500, 0.3, 1, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Bagpipe chanter (Great Highland), G4..A5
 // A conical chanter, its double reed in the bag (no lips, steady

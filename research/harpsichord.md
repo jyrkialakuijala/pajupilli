@@ -1,6 +1,6 @@
 # A large harpsichord with 16', 8', 8', 4' and a pedal instrument: research and plan
 
-Status: 2026-11-16: the first stage is built (section 9: the four choirs, the plectrum, the
+Status: 2026-12-03: its own soundboards (section 10). 2026-11-16: the first stage is built (section 9: the four choirs, the plectrum, the
 registers; `-inst harpsichord`). What follows was the research before it (2026-11-15). SI units. Pitches by MIDI-style names (C4 =
 middle C); A4 = 415 Hz unless stated.
 
@@ -295,6 +295,11 @@ Besides those of `research/harpsichord_clavi.md` §7:
 - The Cambridge Companion to the Harpsichord, "History and construction of the harpsichord"
   (registers, stops; through search summaries).
   https://www.cambridge.org/core/books/cambridge-companion-to-the-harpsichord/history-and-construction-of-the-harpsichord/3A52A2F5D80CF9382932EF6E1024EA02
+- For section 10 (the boards): J. Sankey, "The Soundboard of a Harpsichord".
+  https://johnsankey.ca/soundboard.html ; the Dulcken 1755 board measured and simulated,
+  arXiv 2511.09037. https://arxiv.org/html/2511.09037v1 ; a builder's barring (Sawmill Creek
+  forum). https://sawmillcreek.org/goto/post?id=1483101 ; hpschd.nu on the rose area's ribbing.
+  https://hpschd.nu/tech/sre/sb-warp.html
 
 ## 9. As built (2026-11-16): the first stage
 
@@ -328,9 +333,97 @@ in by octaves.
   Measured on C: E −13, G +2, A −15, B −11 cents against equal temperament. A piece that leaves
   its key meets the scale's wolf intervals (D–A is 40/27, 22 cents narrow), as on such an
   instrument; a historical temperament (Vallotti, Werckmeister) would be the remedy if wanted.
-- **Not built (the plan's steps 2–6):** the soundboard is the grand's, each string on the bridge
+- **Not built (the plan's steps 2–6):** ~~the soundboard is the grand's, each string on the bridge
   point of the piano key of its pitch and its share doubled (a harpsichord's board is far
-  lighter): this is the largest known fault, and with it the 16' has no board of its own. No
+  lighter): this is the largest known fault, and with it the 16' has no board of its own~~
+  (built 2026-12-03: section 10; `PJ_HPSI_GRANDBOARD=1` returns it). No
   lengths behind the bridge, no air in the case, no buff or lute stops, no jack's tick on the way
   back, no key knock, no pads for the registers in `-live`, no pedal instrument. Nothing is
   fitted to a recording.
+
+## 10. Own board (2026-12-03)
+
+`tools/harpsichordboard.py` writes `src/harpsichordboard_data.h`: the grand's plate solver
+(`tools/pianoboard.py`, generalised without changing the pianos' boards: its output for the
+grand, the bright grand and the upright re-emitted byte-identical) run on two boards. Every
+string has its own bridge point (244 "keys"), its share of the other board nought.
+`PJ_HPSI_GRANDBOARD=1` gives the first stage's grand board and microphones back.
+
+### 10.1 What the sources say
+
+- **Hass's 16':** the 16' bridge "has its own soundboard, attached to the right of the 8'
+  hitchpin rail" (J. A. Hass, Yale 4879.1960, 273.7 x 100 cm, c'' 34.0 cm) **[web, Yale]**; on the
+  1734 the 16' bridge stands nearest the bentside "on a separate, slightly raised section"
+  **[web, Wikipedia via search]**.
+- **Northern barring:** the board "unbarred under the bridge so it sounds ... as a thin
+  membrane"; its live width "set by a 'cutoff' soundbar that is roughly parallel to the bridge";
+  that first bar "is the hitch rail for the 4' strings", the 4' board "its own cutoff bar", the
+  triangle beyond "a few more soundbars to divide it up a bit irregularly" **[web, Sankey,
+  johnsankey.ca/soundboard.html]**. A builder: two cut-off bars (one the 4' hitch-pin rail),
+  bars 3/4" high, ribs 7/16" **[web, Sawmill Creek forum]**.
+- **Thickness and wood (the Dulcken 1755, arXiv 2511.09037):** about 2.4 mm in the treble, 5–6 mm
+  in the bass (5.7, at most 7.5), about 4.3 mm behind the cut-off bar and around the rose's bar,
+  measured at 497 points; four ribs behind the cross bar; bridges 1.9–1.2 cm, ribs and cross
+  bar about 2 cm, the 4' rail 1 cm; spruce E_L 11 GPa, E_L/E_R 8, 430 kg/m³; grain about 80° to the
+  keyboard; T60 at the 8' bridge 235 ± 6 ms; Helmholtz 37 Hz **[web]**.
+- **Targets (hc §2.6):** at the c' 8' bridge point 7.8e4 N/m and a first resonance near 110 Hz
+  (Sankey); one resonance per 17 Hz, 36 from 0 to 600 Hz on a Flemish copy (Kottick)
+  **[web]**. No source read gives a Ruckers' or Taskin's board modes one by one.
+
+### 10.2 As built
+
+- **Geometry [guess, from the scale]:** strings parallel to the spine, a key's four within its
+  13.75 mm; each bridge point where src/harpsichord.cc's length and plucking point put it, the
+  jacks' rows 1.5–4.5 cm before the board; the treble ends kept 7 cm (8') and 3 cm (4') from the
+  belly rail. The 16' bass bridge then stands 2.02 m behind the belly rail; with its hitch pins
+  15 cm behind it the case comes out about 2.7 m, Yale's 2.74.
+- **Main board (0.68 m², 1.75 kg with its bars):** the belly rail, spine, cheek and the 8'
+  hitch-pin rail as held edges (the rail on an inner bentside **[guess]**); the rail 15 cm behind
+  the 8' bridge, in the treble at most 45 % of the way to the 16' bridge **[fit]**: at 5 cm the c'
+  point was 9.6e5 N/m, twelve times Sankey's. 8' bridge beech 13 × 16 mm, 4' bridge 10 × 12 mm,
+  4' hitch-pin rail 12 × 19 mm 3 cm behind it, cut-off bar 10 × 19 mm 15 cm before it; two ribs
+  8 × 11 mm and the rose (8 cm hole) in the triangle by the spine **[guess]**. Thickness 2.6 mm at
+  the cheek to 5.0 mm at the spine's tail end, 4.3 mm in the triangle **[guess after the
+  Dulcken]**. Spruce as the Dulcken's; grain along the spine. 2 cm grid.
+- **16' board (0.37 m², 0.86 kg):** the strip between the 8' hitch-pin rail and the bentside
+  and tail, 3.0 mm, held all round, its bridge beech 14 × 18 mm **[guess]**.
+- **Resonances:** the main board's 256 to 2.5 kHz and 64 broad ones to 10 kHz, the strip's 96 to
+  1.6 kHz and 32 broad: 448 in all (the grand: 352), 32 patches. The broad ones as the grand's,
+  their size from the bridge's own conductance where the plate's resonances end (368 and 448
+  kg/s), their sound the board's full radiation for its area over its mass.
+- **Microphones:** the grand's crossed pair, 0.8 m over the board at 0.45 m from the belly
+  rail, 0.55 m from the spine (over the 8' bridge towards the bentside), `PJ_HPSI_MICX/Y/Z/PAT`.
+  Chosen among three places for the most even keyboard.
+
+### 10.3 Measured
+
+- **Against the targets:** c' 8' bridge point 9.5e4 N/m (Sankey 7.8e4), its strongest give under
+  400 Hz at 121 Hz (110), 35 resonances under 600 Hz (Kottick 36). The main board's lowest:
+  57, 88, 122, 128, 167, 172, 196 Hz; the strip's 113, 158, 194, 204 Hz. |Z| at the bridges
+  100–400 kg/s over most of the range (the grand's 1000–2500): the light board.
+- **Keys** (`-note`, every key F1–F6, loudest 400 ms K-weighted): `harpsichord` sd over the keys
+  3.6 → 2.6 dB, neighbour steps rms 1.8 → 1.5 dB, largest step 4.8 → 3.9 dB; `-8` sd 3.3 → 3.0;
+  `-full` sd 2.5 → 1.8. The top keys (D6–F6) stay some 5–9 dB under the middle: the treble
+  bridge near the belly rail and the 16' bridge.
+- **Against the SoundFonts** (`gmcompare.py keys`' measure on program 7, without the table):
+  shape rms 3.7 → 4.0 dB but scatter 3.1 → 2.1 dB: a smooth trend (the bass 6 dB over the fonts', the
+  top 6 under) in place of key-to-key jumps. The table's row is asked of the stroke and the
+  plectrum cannot give it: with the old row in force the new board read 4.3/2.8, with a row
+  fitted to it 4.3/2.2; the row is set to zero (it had run into ±10 at ten keys).
+- **Loudness** (tools/levels.py's measure, untrimmed): 2.3 dB louder (`harpsichord`), 1.1
+  (`-8`), 3.4 (`-full`, the 16' on its own board); the trims less by as much: +21.7, +24.9, +16.6
+  dB. The rest of the trim is the instrument's: a quill's 1–2.5 N against a hammer's blow,
+  some 15 dB under the grand untrimmed, as a harpsichord is beside a piano.
+- **Tone** (a phrase, level-matched): 4 and 8 kHz octaves +5 dB (8' + 8'), +3 / +1 dB (full);
+  125 Hz −2 dB. Decay faster (0.3–1.3 s): F1 −7 dB/s (was −4), F4 −10 (−8), B4 −20 (−10), F5 −13 (−11).
+  The 16''s fundamental at middle C now under its second partial (its strip radiates little at
+  131 Hz); the test of the registers' pitches now takes the first four partials together.
+- **Cost:** about 5 % more instructions (all four choirs, random playing: 81.1e9 against 77.3e9);
+  the real-time check over 16 000 ns/sample fails as before on a busy machine.
+
+### 10.4 Open
+
+- The rail as a held edge, the 16' board's thickness and bridge, the ribs and the rose are
+  guesses; the brilliance set by ear on the grand's board (`PJ_HPSI_PLUCKAT`, `PJ_HPSI_LOSS`) may
+  now be too much: for the ear. The air in the case (37 Hz Helmholtz, the wedge's modes) and the
+  lengths behind the bridges would couple the two boards; not built.

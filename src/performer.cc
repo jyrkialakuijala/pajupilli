@@ -12,7 +12,7 @@
 namespace pajupilli {
 
 Performer::Performer(Tube& t) : tube_(t), inst_(t.instrument()), fs_(t.fs()) {
-  for (int i = 0; i < 128; ++i) coverTrim[i] = coverLoTrim[i] = coverHiTrim[i] = pressTrim[i] = jetTrim[i] = 1;
+  for (int i = 0; i < 128; ++i) coverTrim[i] = coverLoTrim[i] = coverHiTrim[i] = pressTrim[i] = jetTrim[i] = dampTrim[i] = 1;
   for (int& f : fingering) f = 0;
   for (double& d : dynLo) d = 0;
   for (double& d : dynHi) d = 1;

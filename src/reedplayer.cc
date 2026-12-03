@@ -336,8 +336,9 @@ void ReedPlayer::render(float* out, int n) {
     // Vibrato, fading in after 300 ms: the breath, or the jaw (rp.vib = 1).
     // (performer.h: Vibrato, a rotating complex number, breathing.)
     const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
-    // (A clarinet, rp.vib < 0, plays straight: classical clarinettists use none.)
-    const double vib = rp.vib < 0 ? 0 : vibratoDepth();
+    // (A clarinet, rp.vib < 0, plays straight: classical clarinettists use none; only a file's mod
+    // wheel asks it for one: a jazz or klezmer clarinet's.)
+    const double vib = rp.vib < 0 ? wheelVibratoDepth() : vibratoDepth();
     const double jaw = std::max(0.0, rp.vib);
     if (note_ >= 0) {
       const double dyn = bag_ ? std::clamp(0.5, dynLo[note_], std::max(dynLo[note_], dynHi[note_]))
@@ -367,7 +368,7 @@ void ReedPlayer::render(float* out, int n) {
       e.reed = lip;
       // The top notes: the lips rolled out (less lip on the blades).
       const int top = inst_.hi + inst_.transpose;
-      e.reedDamp = fastPow(rp.roll, std::clamp((note_ - (top - 2)) / 2.0, 0.0, 1.0));
+      e.reedDamp = fastPow(rp.roll, std::clamp((note_ - (top - 2)) / 2.0, 0.0, 1.0)) * dampTrim[note_];
       // The set through a practised slur: the lips' damping on the reed, the vowel.
       setNow_ = sinceSlur_ < 8 * setT_ ? std::exp(-(sinceSlur_ / setT_) * (sinceSlur_ / setT_)) : 0;
       e.reedDamp *= std::exp(setFirm_ * setNow_);

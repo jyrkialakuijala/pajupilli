@@ -1,4 +1,5 @@
 #include "guitarinst.h"
+#include "compass.h"
 #include "heard.h"
 
 #include <cmath>
@@ -587,6 +588,7 @@ void GuitarPlayer::play() {
       ++order;
       continue;
     }
+    if (midi < kOpen[0] || midi > top) compassNote(Compass::kFolded, midi, kOpen[0], top);
     while (midi < kOpen[0]) midi += 12;
     while (midi > top) midi -= 12;
     // The string: free, near the hand, low on the neck, open where it can
@@ -1403,6 +1405,7 @@ void HarmonicsPlayer::play() {
     // (Below E3 an octave up; above C8 an octave down. PJ_GHARM_SHIFT: semitones up, as some sets
     // play it: FluidR3's sounds two octaves over the key, 24.)
     int midi = a.midi + shift_;
+    if (midi < 52 || midi > 108) compassNote(Compass::kFolded, a.midi, 52 - shift_, 108 - shift_);
     while (midi < 52) midi += 12;
     while (midi > 108) midi -= 12;
     int s = -1, fret = 0, n = 2;

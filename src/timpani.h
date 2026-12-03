@@ -33,11 +33,16 @@
 //     strokes a second, faster as it gets louder (x0.85 at pp .. x1.2 at ff), following the
 //     expression (a crescendo roll), the first stroke the key's and the rest a little softer.
 //   - The pedal: a key on a drum tuned elsewhere retunes it (at once: no look-ahead to do it
-//     earlier). The hand: a key held 0.22 s or more is damped 0.15 s after its release, unless the
-//     drum is struck again first; shorter notes ring on.
+//     earlier); a ringing head glides there in 5 ms (PJ_TIMP_PEDAL, ms), each mode's frequency
+//     and decay and its radiation together (at once, the sound's slope jumped: a click). The
+//     hand: a key held 0.22 s or more is damped 0.15 s after its release, unless the drum is
+//     struck again first; shorter notes ring on.
+//   - Two mallets: a stroke while the last one is still pressed into the head is the other
+//     hand's; a mallet still on the head after 30 ms is lifted off at 0.5 m/s (taken out at once,
+//     its force stopped in one sample: a click).
 // Knobs: PJ_TIMP_MODES (500: modes a head), PJ_TIMP_DECAY (x every T60), PJ_TIMP_K, PJ_TIMP_ALPHA,
 // PJ_TIMP_MASS (the mallet), PJ_TIMP_VMAX (x the speeds), PJ_TIMP_SPOT (x the strike radius),
-// PJ_TIMP_THUMP (x the (0,n) modes' radiation), PJ_TIMP_OUT.
+// PJ_TIMP_THUMP (x the (0,n) modes' radiation), PJ_TIMP_PEDAL (ms: the glide to a new tuning), PJ_TIMP_OUT.
 #pragma once
 
 #include <memory>
@@ -62,6 +67,7 @@ class Kettle {
   void stroke(double speed, double r, double theta, double hard = 1);
   void damp(bool on);                                   // the hand on the head, or off
   float sample(float& side);
+  void reset();                                         // the head still (the sound's last sample with it)
   bool asleep() const { return asleep_; }
   Membrane& head() { return *head_; }
   double t60Main() const { return t11_; }
@@ -71,12 +77,23 @@ class Kettle {
   int lo_, hi_;
   std::unique_ptr<Membrane> head_;
   std::vector<double> ideal_;    // each mode's ideal-membrane ratio to the (1,1)
-  std::vector<float> phi_, wRe_[2], wIm_[2];
+  std::vector<float> wRe_[2], wIm_[2];
+  // The pedal's glide on a ringing head (each mode's family frequency, Hz, and T60, s; the
+  // weights): from, now, to; its length and where it is (samples).
+  std::vector<double> hzFrom_, hzCur_, hzTo_, tFrom_, tCur_, tTo_, mass_;
+  std::vector<float> wReFrom_[2], wImFrom_[2], wReTo_[2], wImTo_[2];
+  int glideLen_ = 0, glideAt_ = 0, glideTick_ = 0;
   double f11_ = 0, t11_ = 1;
-  // The mallet.
-  double zs_ = 1, vs_ = 0, sG_ = 0, lambda_ = 0, lastX_ = 0, hard_ = 1;
-  int sAge_ = 0;
-  bool stickOn_ = false;
+  // The two mallets: a stroke while one is still on the head is the other hand's (the one on
+  // the head is not snatched away mid-contact: its force would stop in one sample, a click).
+  struct Mallet {
+    std::vector<float> phi;  // the modes' shares at its spot
+    double zs = 1, vs = 0, sG = 0, lambda = 0, lastX = 0, hard = 1;
+    int age = 0;
+    bool on = false;
+  } mallet_[2];
+  int lastMallet_ = 0;
+  bool stickOn() const { return mallet_[0].on || mallet_[1].on; }
   // The hand.
   double handX_ = 1, handTo_ = 1;
   int handCount_ = 0;
@@ -84,6 +101,8 @@ class Kettle {
   bool asleep_ = true;
   int quiet_ = 0;
   void retune();
+  void rebase();  // prev_ from the head as it is, with the weights as they are
+  void glide();   // the pedal's glide: one step
 };
 
 class TimpaniModel : public Tube {

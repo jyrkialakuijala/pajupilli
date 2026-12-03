@@ -116,6 +116,7 @@ class ClaviModel : public Tube {
 // No sustain pedal on a Clavi: the hold keeps the tangents down.
 class ClaviPlayer : public Performer {
  public:
+  double bendCents() const override { return 0; }  // (the wheel the wah)
   explicit ClaviPlayer(ClaviModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;

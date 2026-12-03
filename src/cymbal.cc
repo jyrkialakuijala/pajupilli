@@ -648,39 +648,26 @@ double CymbalPlayer::angle() {
 
 double CymbalPlayer::lean(int velocity) {
   // How much the stroke is leaned on, 0 .. 1: the velocity, and, in a song,
-  // where it falls in the bar: 1 and 3 leaned on, 2 and 4 light, what is
-  // between them in between. Where the bar is, the ride's own pattern says
-  // (a song may begin with a pickup): its quarters fall on the most common
-  // quarter-beat phase, and 2 and 4 are the beats a skip note leads into.
-  // Until it has seen enough, 4/4 from the song's beat 0.
-  double w = std::clamp((velocity - 20) / 90.0, 0.0, 1.0);
+  // where it falls in the bar: 2 and 4 a touch more leaned on (more of the fan
+  // comes down), 1 and 3 a touch lighter, the skips and what else is between
+  // them as the beats' middle. The default jazz ride: "slight accent on 2 and
+  // 4" (the owner, Hihat.md), so the brush only tips it, about +0.4 dB, with
+  // the drummer's plan's +1 dB in the velocities (src/rideplan.cc) not a
+  // second accent (PJ_CYM_BEAT: how much of it, 1; 0: none). The bar is the
+  // file's, as the plan's and the brushed snare's 2 and 4; in a bar of an odd
+  // number of beats (a waltz) the brush leans by the velocity alone.
+  // (Until 2026-12-02 the bar was guessed from the skips, taken to lead into
+  // 2 and 4 (they lead into 3 and 1), and the beat was half the lean: 5-8 dB
+  // on 2 and 4, or on 1 and 3 where the guess went the other way.)
+  const double w = std::clamp((velocity - 20) / 90.0, 0.0, 1.0);
   const SongClock& clk = SongClock::get();
-  static const bool kBeat = knob("PJ_CYM_BEAT", 1) > 0;
-  if (!clk.valid || !kBeat) return w;
-  const double q = clk.beat;
-  phaseCount_[int(std::lround(q * 4)) & 3] += 1;
-  int ph = 0;
-  for (int i = 1; i < 4; ++i)
-    if (phaseCount_[i] > phaseCount_[ph]) ph = i;
-  const double pos = q - ph / 4.0;                 // beats, the quarters on whole numbers
-  const long n = std::lround(pos);
-  const bool onBeat = std::fabs(pos - n) < 0.2;
-  if (onBeat) {
-    const double gap = q - lastBeat_;               // a skip note just before: 1/4 .. 1/2 a beat
-    const bool skip = gap > 0.15 && gap < 0.55;
-    beatCount_[n & 1] += 1;
-    skipCount_[n & 1] += skip ? 1 : 0;
-  }
-  lastBeat_ = q;
-  // Which parity is 2 and 4: the one more often led into by a skip note
-  // (enough seen), else the odd beats (counting from 0).
-  int two = 1;
-  if (beatCount_[0] + beatCount_[1] >= 8) {
-    const double r0 = skipCount_[0] / std::max(1.0, beatCount_[0]), r1 = skipCount_[1] / std::max(1.0, beatCount_[1]);
-    if (std::fabs(r0 - r1) > 0.15) two = r0 > r1 ? 0 : 1;
-  }
-  const double beat = !onBeat ? 0.5 : (n & 1) == two ? 0.0 : 1.0;
-  return 0.5 * w + 0.5 * beat;
+  static const double kBeat = knob("PJ_CYM_BEAT", 1);
+  if (!clk.valid || kBeat <= 0) return w;
+  static const double kLean = 0.04;  // (w 0.04 higher on 2 and 4 than on 1 and 3: ~0.4 dB)
+  const long n = std::lround(clk.beat), bpb = std::max(1L, std::lround(clk.beatsPerBar));
+  const bool onBeat = std::fabs(clk.beat - double(n)) < 0.2 && bpb % 2 == 0;
+  const double d = !onBeat ? 0.0 : (((n % bpb) + bpb) % bpb) % 2 == 1 ? kLean * kBeat : -kLean * kBeat;
+  return std::clamp(0.5 * w + 0.5 * (0.5 + d), 0.0, 1.0);
 }
 
 void CymbalPlayer::noteOn(int midi, int velocity) {
@@ -730,12 +717,12 @@ void CymbalPlayer::noteOn(int midi, int velocity) {
     c.brush().jump(x, y, tb + 0.3);
     if (s.ride) {
       // On the ride, how the brush comes down follows how much the stroke is
-      // leaned on (lean(): the velocity and, in a song, 1 and 3 against 2
+      // leaned on (lean(): the velocity and, in a song, a touch more on 2
       // and 4), continuously: a light stroke is slowed before it lands, only
       // the tip comes down (a share of the wire ends, on a smaller
       // footprint) and lifts at once: brief, local, brighter, less damping;
       // a leaned-on one is thrown, the whole fan lands and follows through.
-      // In a song 1 and 3 are also a little louder, 2 and 4 a little softer.
+      // In a song 2 and 4 are so also a touch louder (lean()).
       // The hand's speed at the cymbal: its own law (a brush is not thrown as
       // a stick is), ~velocity^1.3, 0.45 .. 2.65 m/s before the slowing.
       const double w = lean(velocity);

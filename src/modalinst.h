@@ -107,6 +107,7 @@ class ModalModel : public Tube {
 
 class ModalPlayer : public Performer {
  public:
+  double bendCents() const override { return m_.type() == ModalModel::kSitar ? 500 : 100; }  // (the sitar's meend upward)
   explicit ModalPlayer(ModalModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;

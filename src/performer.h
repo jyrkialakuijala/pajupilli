@@ -48,6 +48,9 @@ class Performer {
   // The sustain pedal as its controller moves (CC 64, 0..127; held from 64): a piano hears how
   // fast it moves (its dampers' landing), the rest only whether it is held.
   virtual void sustainPedal(int cc) { setHold(cc >= 64); }
+  // The foot controller (CC 4, 0..1 as cc / 127): the hi-hat's pedal, 0 up (open) .. 1 down (closed), as the
+  // e-drums send it (src/hihatinst.h). The rest do nothing with it.
+  virtual void footController(double /*x*/) {}
   // Its own breath wander, and its own vibrato and flutter: rate, phase and
   // depth differ from player to player, so an ensemble never pulses together.
   virtual void seed(unsigned s) = 0;
@@ -77,6 +80,15 @@ class Performer {
   // (live) An instrument's own use of the controller's knobs K1..K8 (k 0..7, x 0..1); true if it took
   // the knob (the Tonewheel's drawbars on K1-K4), false to leave it to the common map.
   virtual bool setKnob(int /*k*/, double /*x*/) { return false; }
+  // The cents one unit of the lip roll bends (setLipRoll's 1: General MIDI's +-2 semitones for most);
+  // 0: the wheel is not a pitch bend here (the lips, a wah, a bellows), a file's bend range unread.
+  virtual double bendCents() const { return 200; }
+  // A file's sound controllers (General MIDI 2: CC 71 the resonance, 72 the release time, 73 the
+  // attack time, 74 the brightness; 64 the patch as it is): an instrument that has them takes them.
+  virtual void soundController(int /*cc*/, int /*v*/) {}
+  // The mod wheel (CC 1, 0 .. 1) as General MIDI means it, the vibrato: at the top the director's
+  // deep vibrato (a cue of 2); the note takes the deeper of it and its own (vibOrWheel).
+  void setModWheel(double x) { modWheel_ = std::clamp(x, 0.0, 1.0); }
 
   void setDynamics(double d) { dyn_ = d; }      // 0 pp .. 1 ff (breath, lip opening)
   void setBreath(double b) { breathCtl_ = b; }   // added to dynamics (joystick, pad pressure)
@@ -126,6 +138,7 @@ class Performer {
   // force), at mezzo-forte, soft and loud; press: the breath; jet: the lip-to-edge
   // distance (flutes).
   double coverTrim[128], coverLoTrim[128], coverHiTrim[128], dynLo[128], dynHi[128], pressTrim[128], jetTrim[128];
+  double dampTrim[128];  // a reed: the lips' damping on it (Calibration::damp)
   int fingering[128];  // the calibration's choice of fingering (brass)
   // An instrument's own note (NoteInfo::natural): its pitch with the lips at rest, cents off
   // the tempered one; the ear tunes it from there (a chord's correction on top), not to the
@@ -143,6 +156,7 @@ class Performer {
       dynHi[i] = c.dynHi[i];
       pressTrim[i] = c.press[i];
       jetTrim[i] = c.jet[i];
+      dampTrim[i] = c.damp[i];
       fingering[i] = c.fingering[i];
       for (int k = 0; k < Calibration::kOffs; ++k) { startOff[i][k] = c.off[i][k]; earSlope[i][k] = c.earSlope[i][k]; }
     }
@@ -153,7 +167,10 @@ class Performer {
   virtual double pitchTrim() const { return 0; }
   double soundingAt() const { return note_ < 0 ? -1 : glideNote(); }  // (through a glide: between two keys)
   bool busy() const { return blowing_; }
-  double vibrato() const { return vibDepth_; }  // the vibrato knob's depth (setVibrato)
+  double vibrato() const { return vibDepth_; }
+  // The mod wheel's vibrato depth (in vibDepth_'s units), and the deeper of it and the note's own.
+  double wheelVib() const { return modWheel_ > 0 ? 0.1 * modWheel_ * (inst_.design ? inst_.design->reed.vibScale : 1.0) : 0.0; }
+  double vibOrWheel() const { return modWheel_ > 0 ? std::max(vibDepth_, wheelVib()) : vibDepth_; }  // the vibrato knob's depth (setVibrato)
   // Play this note `cents` off its tempered pitch, tuned by ear with the lips.
   void setTuning(double cents) { ear_ = true; earCents_ = cents; }
   void setEar(bool on) { ear_ = on; }  // listen and tune held notes with the lips
@@ -242,6 +259,7 @@ class Performer {
   bool blowing_ = false, hold_ = false;
   double pressScale_ = 1;
   double dyn_ = 0.5, breathCtl_ = 0, vibDepth_ = 0.0, vibRate_ = 5.0, roll_ = 0;
+  double modWheel_ = 0;  // (setModWheel)
   double sylHard_ = 0, vowelHz_ = 0, vowelAmt_ = 0;  // (setSyllable)
   double noiseCtl_ = 1, brightness_ = 1, air_ = 0.35, wander_ = 1;
   double flutter_ = 0, hardness_ = 1, release_ = 0.030, formantSpread_ = 0;

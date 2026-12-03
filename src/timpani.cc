@@ -71,7 +71,14 @@ Kettle::Kettle(double fs, int index) : fs_(fs), dt_(1 / fs) {
   const int n = head_->modes();
   ideal_.resize(n);
   for (int k = 0; k < n; ++k) ideal_[k] = head_->frequency(k) / head_->split(k) / fBare;
-  phi_.assign(n, 0.0f);
+  for (Mallet& ml : mallet_) ml.phi.assign(n, 0.0f);
+  hzTo_.assign(n, 0.0);
+  tTo_.assign(n, 0.0);
+  mass_.assign(n, 1.0);
+  for (int e = 0; e < 2; ++e) {
+    wRe_[e].assign((n + 15) / 16 * 16, 0.0f);
+    wIm_[e].assign((n + 15) / 16 * 16, 0.0f);
+  }
   tune(fMid);
 }
 
@@ -120,7 +127,10 @@ void Kettle::retune() {
     }
     if (hz > 600) t = std::min(t, std::max(0.15, 600 / hz));
     if (m == 1 && c == 1) t11_ = t * kDecay;
-    h.setMode(k, hz, t * kDecay, sig / kSigma);
+    hzTo_[k] = hz;
+    tTo_[k] = t * kDecay;
+    mass_[k] = sig / kSigma;
+    h.setMode(k, hz, tTo_[k], mass_[k]);
   }
   h.update();
   // The far field toward the hall (+x: the player stands at -x and strikes the near side), at
@@ -146,31 +156,100 @@ void Kettle::retune() {
       }
     }
   for (int e = 0; e < 2; ++e) {
-    wRe_[e].assign((n + 15) / 16 * 16, 0.0f);
-    wIm_[e].assign((n + 15) / 16 * 16, 0.0f);
+    wReTo_[e].assign((n + 15) / 16 * 16, 0.0f);
+    wImTo_[e].assign((n + 15) / 16 * 16, 0.0f);
     for (int k = 0; k < n; ++k) {
       const double s = kRho / (2 * kPi) * (h.diameters(k) == 0 ? kThump : 1.0), w = 2 * kPi * h.frequency(k);
       // (the term g v: Re g times the speed, and Im g times the speed a quarter period on, w q)
-      wRe_[e][k] = float(s * g[e][k].real());
-      wIm_[e][k] = float(-s * g[e][k].imag() * w);
+      wReTo_[e][k] = float(s * g[e][k].real());
+      wImTo_[e][k] = float(-s * g[e][k].imag() * w);
     }
+  }
+  // The pedal on a ringing head: every mode glides to its new frequency and decay, and the weights
+  // to the new ones, in a few ms (at once, the modes' acceleration and the sound's slope would
+  // jump: a click). A still head takes the new tuning at once.
+  static const double kPedal = knob("PJ_TIMP_PEDAL", 5) * 1e-3;
+  glideLen_ = asleep_ || hzCur_.empty() ? 0 : std::max(0, int(kPedal * fs_));
+  if (glideLen_ > 0) {
+    hzFrom_ = hzCur_;
+    tFrom_ = tCur_;
+    for (int e = 0; e < 2; ++e) {
+      wReFrom_[e] = wRe_[e];
+      wImFrom_[e] = wIm_[e];
+    }
+    glideAt_ = glideTick_ = 0;
+    for (int k = 0; k < n; ++k) h.setMode(k, hzCur_[k], tCur_[k], mass_[k]);
+    h.update();
+  } else {
+    hzCur_ = hzTo_;
+    tCur_ = tTo_;
+    for (int e = 0; e < 2; ++e) {
+      wRe_[e] = wReTo_[e];
+      wIm_[e] = wImTo_[e];
+    }
+    rebase();
   }
 }
 
-void Kettle::stroke(double speed, double r, double theta, double hard) {
-  hard_ = hard;
+// One step of the pedal's glide (every 4 samples): a raised-cosine path, each mode's frequency and
+// decay geometrically, the weights linearly; the last sum taken again with the new weights.
+void Kettle::glide() {
   Membrane& h = *head_;
-  h.shape(std::clamp(r, 0.0, 0.95) * radius_, theta, phi_.data());
+  const int n = h.modes();
+  glideAt_ = std::min(glideLen_, glideAt_ + 4);
+  const double u = 0.5 - 0.5 * std::cos(kPi * glideAt_ / glideLen_);
+  for (int k = 0; k < n; ++k) {
+    hzCur_[k] = hzFrom_[k] * std::exp(u * std::log(hzTo_[k] / hzFrom_[k]));
+    tCur_[k] = tFrom_[k] * std::exp(u * std::log(tTo_[k] / tFrom_[k]));
+    h.setMode(k, hzCur_[k], tCur_[k], mass_[k]);
+  }
+  h.update();
+  const float fu = float(u);
+  for (int e = 0; e < 2; ++e)
+    for (int k = 0; k < n; ++k) {
+      wRe_[e][k] = wReFrom_[e][k] + fu * (wReTo_[e][k] - wReFrom_[e][k]);
+      wIm_[e][k] = wImFrom_[e][k] + fu * (wImTo_[e][k] - wImFrom_[e][k]);
+    }
+  rebase();
+  if (glideAt_ >= glideLen_) glideLen_ = 0;
+}
+
+// The sound is the difference of the weighted sum from one sample to the next: after new weights
+// (a retune on a ringing head) or a cleared head, the last sum is taken again with what is now,
+// or the change of the weights themselves would sound as a one-sample click.
+void Kettle::rebase() {
+  const Membrane& h = *head_;
+  const int n = h.modes();
+  const float *q = h.q(), *v = h.v();
+  for (int e = 0; e < 2; ++e) {
+    const float *a = wRe_[e].data(), *b = wIm_[e].data();
+    float s = 0;
+    for (int k = 0; k < n; ++k) s += a[k] * v[k] + b[k] * q[k];
+    prev_[e] = s;
+  }
+}
+
+void Kettle::reset() {
+  head_->reset();
+  rebase();
+}
+
+void Kettle::stroke(double speed, double r, double theta, double hard) {
+  if (mallet_[lastMallet_].on && mallet_[lastMallet_].lastX > 0) lastMallet_ ^= 1;
+  Mallet& ml = mallet_[lastMallet_];
+  ml.hard = hard;
+  Membrane& h = *head_;
+  h.shape(std::clamp(r, 0.0, 0.95) * radius_, theta, ml.phi.data());
   double g = 0;
-  for (int k = 0; k < h.modes(); ++k) g += double(phi_[k]) * phi_[k];
-  sG_ = dt_ * dt_ * g;
-  zs_ = h.height(phi_.data()) + 0.05e-3;  // (thrown from just over the head where it is now)
-  vs_ = -std::fabs(speed);
+  for (int k = 0; k < h.modes(); ++k) g += double(ml.phi[k]) * ml.phi[k];
+  ml.sG = dt_ * dt_ * g;
+  ml.zs = h.height(ml.phi.data()) + 0.05e-3;  // (thrown from just over the head where it is now)
+  ml.vs = -std::fabs(speed);
   // The felt's loss (Hunt-Crossley): ~15 % of the stroke's energy, a restitution of ~0.92.
-  lambda_ = 0.12 / std::max(0.05, std::fabs(speed));
-  lastX_ = 0;
-  stickOn_ = true;
-  sAge_ = 0;
+  ml.lambda = 0.12 / std::max(0.05, std::fabs(speed));
+  ml.lastX = 0;
+  ml.on = true;
+  ml.age = 0;
   asleep_ = false;
   quiet_ = 0;
 }
@@ -190,20 +269,22 @@ float Kettle::sample(float& side) {
   side = 0;
   if (asleep_) return 0;
   Membrane& h = *head_;
+  if (glideLen_ > 0 && (glideTick_++ & 3) == 0) glide();
   if (handX_ != handTo_ && ++handCount_ % 64 == 0) {
     const double step = fastPow(handTo_, 64.0 / (0.04 * fs_));
     handX_ = std::min(handTo_, handX_ * step);
     h.setDamping(handX_);
   }
-  if (stickOn_) {
+  for (Mallet& ml : mallet_) {
+    if (!ml.on) continue;
     static const double kK = knob("PJ_TIMP_K", 1.6e8), kA = knob("PJ_TIMP_ALPHA", 2.54), kM = knob("PJ_TIMP_MASS", 0.028);
-    const double hh = h.height(phi_.data()), hv = h.speed(phi_.data());
-    const double free = (hh - zs_) + dt_ * (hv - vs_), G = sG_ + dt_ * dt_ / kM;
+    const double hh = h.height(ml.phi.data()), hv = h.speed(ml.phi.data());
+    const double free = (hh - ml.zs) + dt_ * (hv - ml.vs), G = ml.sG + dt_ * dt_ / kM;
     double f = 0, x = 0;
     if (free > 0) {
       auto force = [&](double xx) {
-        const double rate = (xx - lastX_) / dt_;
-        return kK * hard_ * fastPow(xx, kA) * std::max(0.0, 1 + lambda_ * rate);
+        const double rate = (xx - ml.lastX) / dt_;
+        return kK * ml.hard * fastPow(xx, kA) * std::max(0.0, 1 + ml.lambda * rate);
       };
       double lo = 0, hi = free;
       for (int it = 0; it < 30; ++it) {
@@ -213,11 +294,16 @@ float Kettle::sample(float& side) {
       x = 0.5 * (lo + hi);
       f = force(x);
     }
-    lastX_ = x;
-    vs_ += dt_ * f / kM;
-    zs_ += dt_ * vs_;
-    if (f > 0) h.push(phi_.data(), float(-f));
-    if (++sAge_ > int(0.03 * fs_) || (f == 0 && vs_ > 0)) stickOn_ = false;  // (the quick rebound: gone)
+    ml.lastX = x;
+    ml.vs += dt_ * f / kM;
+    ml.zs += dt_ * ml.vs;
+    if (f > 0) h.push(ml.phi.data(), float(-f));
+    // The quick rebound: gone. After 30 ms the hand takes the mallet away; one still pressed into
+    // the head (a slow stroke on a head swinging up under it) is lifted off at 0.5 m/s, not
+    // taken out of it in one sample (its force would stop at once: a click).
+    const bool late = ++ml.age > int(0.03 * fs_);
+    if (late && f > 0) ml.vs = std::max(ml.vs, 0.5);
+    if (f == 0 && (late || ml.vs > 0)) ml.on = false;
   }
   h.step();
   const int n = h.modes();
@@ -233,15 +319,15 @@ float Kettle::sample(float& side) {
   const float mono = 0.5f * (y[0] + y[1]);
   side = 0.5f * (y[0] - y[1]) + float(pan_) * mono;
   if (!std::isfinite(mono)) {
-    h.reset();
+    reset();
     asleep_ = true;
     side = 0;
     return 0;
   }
-  if (std::fabs(mono) < 1e-7f && !stickOn_) {
+  if (std::fabs(mono) < 1e-7f && !stickOn()) {
     if (++quiet_ > int(0.3 * fs_)) {
       asleep_ = true;
-      h.reset();
+      reset();
       damp(false);
     }
   } else {
@@ -257,7 +343,7 @@ TimpaniModel::TimpaniModel(const Instrument& inst) : Tube(inst) {
 void TimpaniModel::resetAir() {
   Tube::resetAir();
   for (auto& k : k_) {
-    k->head().reset();
+    k->reset();
     k->damp(false);
   }
 }

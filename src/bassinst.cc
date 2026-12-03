@@ -84,6 +84,9 @@ extern const Instrument kPlucked[] = {
     // The violin (research/viola.md, Toward the violin): the viola's construction at its size, G3 ..
     // C7 stopped, harmonics to A7.
     {"violin", 0, 55, 105, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kBassDesign, "violin"},
+    // The fiddle (Violin.md, Step 2): the violin with a fiddler's setup, steel strings and a flatter
+    // bridge. (Was STK's bowed waveguide, now -inst fiddle-waveguide: src/modalinst.cc.)
+    {"fiddle", 0, 55, 105, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kBassDesign, "fiddle"},
     // The concert grand (src/piano.cc, src/pianoinst.cc): A0 .. C8.
     {"grand-piano", 0, 21, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "piano"},
     // The bright piano (General MIDI 2): a semi-concert grand, the 229 cm grand (src/brightgrand.cc).
@@ -162,7 +165,7 @@ extern const Instrument kPlucked[] = {
     {"harpsichord-8", 0, 24, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "harpsichord"},
     {"harpsichord-full", 0, 24, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "harpsichord"},
     // The hammered dulcimer (src/dulcimer.cc, on the piano's strings): G2 .. A6.
-    {"dulcimer", 0, 36, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "dulcimer"},
+    {"dulcimer", 0, 43, 93, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "dulcimer"},
     // The jazz bass drum, 18" (and 20") (src/kick.cc): General MIDI's drum keys 35, 36.
     {"jazz-kick", 0, 35, 36, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"jazz-kick-20", 0, 35, 36, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
@@ -252,13 +255,15 @@ extern const int kNumPlucked = sizeof(kPlucked) / sizeof(kPlucked[0]);
 
 bool bowedBass(const Instrument& inst) {
   return std::strcmp(inst.name, "contrabass") == 0 || std::strcmp(inst.name, "cello") == 0 ||
-         std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0;
+         std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0 ||
+         std::strcmp(inst.name, "fiddle") == 0;
 }
 
 static const BassSpec& specOf(const Instrument& inst) {
   return std::strcmp(inst.name, "cello") == 0    ? kCelloSpec
          : std::strcmp(inst.name, "viola") == 0  ? kViolaSpec
          : std::strcmp(inst.name, "violin") == 0 ? kViolinSpec
+         : std::strcmp(inst.name, "fiddle") == 0 ? kFiddleSpec
                                                  : kDoubleBassSpec;
 }
 
@@ -275,7 +280,7 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   //     its top up and tilted some 30 degrees towards the listener, the treble side nearer them.
   static const float kStanding[9] = {-1, 0, 0, 0, 0, -1, 0, 1, 0};
   static const float kUnderChin[9] = {0, 0.866f, -0.5f, -1, 0, 0, 0, 0.5f, 0.866f};
-  std::copy_n(std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0 ? kUnderChin : kStanding, 9, axes_);
+  std::copy_n(std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0 ? kUnderChin : kStanding, 9, axes_);
   // (tests: PJ_SEAT n: this instrument built as a section's n-th, Bass::vary)
   static const int kSeat = int(knob("PJ_SEAT", 0));
   if (kSeat > 0) bass_.vary(unsigned(kSeat));
@@ -739,7 +744,7 @@ void BassPlayer::render(float* out, int n) {
       // the knob's), and it settles into each note from a little below.
       // (the second of a pair blooming: its own narrow vibrato, from 80 ms, ~12 c)
       const double soon = vibSoon_[s] ? 12 / 230.0 * std::clamp((since_[s] - 0.08) / 0.15, 0.0, 1.0) : 0.0;
-      const double vib = 230 * (vibDepth_ * in + soon + 0.3 * std::max(0.0, breathCtl_)) * vibW_.im();
+      const double vib = 230 * (vibOrWheel() * in + soon + 0.3 * std::max(0.0, breathCtl_)) * vibW_.im();
       m_.bass().bend(s, key_[s] > open_[s] && !harm_[s] ? vib + 200 * roll_ - scoop_[s] * std::exp(-since_[s] / 0.05) : 0.0);
     }
     // The strings' height over the fingerboard, the air knob: at its rest and
@@ -907,11 +912,13 @@ void BowPlayer::lift(int s) {
 // much early: noteLead); a key released while it still waits is plucked at its time.
 void BowPlayer::noteOn(int midi, int velocity) {
   if (midi < inst_.lo || midi > inst_.hi) return;
+  if (pizzOnly_) { pizzKey(midi, velocity); return; }
   if (wait_ <= 0) { strike(midi, velocity); return; }
   pend_.push_back({midi, velocity, 0.0, true, false});
 }
 
 void BowPlayer::noteOff(int midi) {
+  if (pizzOnly_) { pizzLetGo(midi); return; }
   if (wait_ <= 0) { letGo(midi); return; }
   for (Pending& p : pend_)
     if (p.on && !p.pizz && p.midi == midi && midi <= top_) { p.pizz = true; return; }
@@ -928,8 +935,8 @@ void BowPlayer::due(double dt) {
     for (int s = 0; s < 4; ++s)
       if (on_[s] && key_[s] < 0) { m_.bass().bow(s, 0, 0, dist_[s], 0.01); on_[s] = false; }
     // The nail plucks (finger 5: it catches the string and lets it go at once, every overtone);
-    // the key's velocity is only how far it pulls the string aside: 0.8 mm (pp) to 6 mm (ff),
-    // over the fingerboard's end. Below PJ_PIZZ_FLESH (velocity; default 0: never) the
+    // the key's velocity is only how far it pulls the string aside (a share of the sounding length,
+    // below: the cello's open C 0.7 mm at pp to 9 mm at ff), at 0.2 of it from the bridge. Below PJ_PIZZ_FLESH (velocity; default 0: never) the
     // fingertip's flesh plucks instead, rounder. The stopping finger holds on while the string
     // rings, then lets it go.
     static const double kFlesh = knob("PJ_PIZZ_FLESH", 0);
@@ -973,6 +980,111 @@ void BowPlayer::due(double dt) {
   if (n) pend_.erase(pend_.begin(), pend_.begin() + n);
 }
 
+void BowPlayer::setPizzicatoOnly(bool on) {
+  static const bool kOld = knob("PJ_PIZZ_OLD", 0) > 0;
+  wait_ = on ? 0 : waitOwn_;
+  const bool p = on && !kOld;
+  if (p != pizzOnly_)
+    for (int s = 0; s < 4; ++s)
+      if (!on_[s]) key_[s] = -1;  // (the other way's keys are not this one's to let go)
+  pizzOnly_ = p;
+}
+
+// The orchestra's pizzicato (pizzicato-strings, and a seat of the shared orchestra on a pizzicato
+// part's key): the key plucked at once, never bowed.
+//   - Where: over the end of the fingerboard, where orchestral players pluck: a fixed distance from the bridge,
+//     1.2 x the fingerboard's end's (violin 60 mm, viola 66, cello 132, double bass 240), each
+//     player its own place within 8 %; on a high stop no further than 0.45 of what sounds (the
+//     finger then plucks between the stop and the bridge).
+//   - With what: the fleshy pad of the index's tip (violin 7 mm along the string, viola 7.3,
+//     cello 9.1: 7 mm x the scale's 0.35th power), the string sliding off it in ~2 ms (a
+//     soft fingertip, Bass::pluck's skin 0.35). The double bass: the jazz pull, the index's side
+//     backed by the middle (~23 mm, calloused skin 0.75): its pizzicato is the big round one.
+//   - How far: the key's velocity is the pull, from 4 % of the most (velocity 1) to the most at 127,
+//     as velocity^1.65 (General MIDI's 33 log10(v/127) dB, as amplitude): violin 3 mm at the most,
+//     viola 3.3, cello 5.4, double bass 7.8 (3 mm x the scale's 0.8th power: 0.44 mm, 0.48, 0.79,
+//     1.1 at velocity 40). No further than the finger's strength: up to 3 N on a violin, x the
+//     scale^1.6 (viola 3.6, cello 9.9, double bass 19.5 N), against what the string's tension
+//     asks there, T d L / (a (L - a)): a high stop is short and stiff, pulled less (a violin's E
+//     string open at most 1.9 mm, its G two octaves up 1.4 mm).
+//   - Its angle: sideways, a little away from the fingerboard, more when harder (0.12 .. 0.32
+//     rad; the double bass's 0.2 .. 0.35).
+//   - Its pitch: the player's own stop (seatCents_) and the ear's tuning, as under the bow.
+// The stopped string rings under the stopping finger (Bass's stopped losses, the fingertip taking the
+// high overtones) until the key is let go (pizzLetGo); an open string rings on.
+void BowPlayer::pizzKey(int midi, int velocity) {
+  Bass& b = m_.bass();
+  for (int s = 0; s < 4; ++s)
+    if (on_[s]) {  // (a bow still on a string: lifted)
+      b.bow(s, 0, 0, dist_[s], 0.01);
+      on_[s] = false;
+      key_[s] = -1;
+    }
+  const BassSpec& sp = b.spec();
+  const bool bass = &sp == &kDoubleBassSpec;
+  const int st = pickString(midi), semis = std::max(0, midi - open_[st]);
+  const double open = b.openLength(st), stop = stopLength(b, st, semis), sounding = semis ? stop : open;
+  const double scale = sp.strings[0].length / 0.328;  // (against the violin's)
+  static const double kPlace = knob("PJ_PIZZ_PLACE", 1.2), kPullMax = knob("PJ_PIZZ_PULL", 0.003),
+                      kForce = knob("PJ_PIZZ_FORCE", 3.0), kPad = knob("PJ_PIZZ_PAD", 0.007);
+  const double a = std::min(0.45 * sounding, kPlace * sp.boardEnd * (1 + 0.08 * urand()));
+  const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
+  const double fmax = kForce * fastPow(scale, 1.6);
+  const double most = fmax * a * (sounding - a) / (sp.strings[st].tension * sounding);
+  const double pull = std::min(most, kPullMax * fastPow(scale, 0.8) * std::max(0.04, fastPow(v, 1.65))) * (1 + 0.06 * urand());
+  b.setSkin(bass ? 0.75 : 0.35);
+  const double angle = bass ? 0.2 + 0.15 * v + 0.03 * urand() : 0.12 + 0.2 * v + 0.03 * urand();
+  // (Bass::pluck's depth is the jazz pull's x 1.25 of what is asked: asked less, so that the string goes `pull` aside)
+  b.pluck(st, stop, bass ? pull / 1.25 : pull, a / sounding, angle, bass ? 2 : 0, bass ? 0.0 : kPad * fastPow(scale, 0.35));
+  static const bool kEar = knob("PJ_STRING_EAR", 1) > 0;
+  static const bool kBassToo = knob("PJ_STRING_EAR_BASS", 0) > 0;
+  const bool hears = kEar && ear_ && (kBassToo || !bass);
+  if (semis) b.bend(st, seatCents_ + (hears ? earCents_ : 0.0));
+  // The stopping fingertip is a soft end: it takes a little of the wave at every reflection, so a
+  // stopped string loses more the higher it sounds (PJ_PIZZ_STOPLOSS, 1/s a kHz of its fundamental:
+  // a violin's C6 dies ~26 dB a second faster, a cello's C3 ~3 dB; an open string, on the nut, not).
+  // From when the string has left the plucking finger (while it pulls, the finger's own hold stops
+  // what rang there). (Bass's own losses for a stopped string grow with the overtone's number, not
+  // its frequency: the high stops rang as long as the low ones.)
+  static const double kStopLoss = knob("PJ_PIZZ_STOPLOSS", 3.0);
+  pizzLossIn_[st] = -1;
+  if (semis && kStopLoss > 0) {
+    pizzLoss_[st] = kStopLoss * sp.strings[st].f0 * open / stop / 1000;
+    pizzLossIn_[st] = 0.025;
+  }
+  key_[st] = midi;
+  since_[st] = 0;
+  harm_[st] = false;
+  vel_[st] = velocity;
+  if (semis > 0) hand_ = semis;
+  lastString_ = st;
+  lastVel_ = velocity;
+  note_ = midi;
+  blowing_ = true;
+  sinceAny_ = 0;
+  lastOn_ = 0;
+}
+
+// The key let go: a stopped string's finger lifts off it, lying on it a moment as it goes, and
+// stops it (PJ_PIZZ_LIFT, 1/s: 18, the note gone ~60 dB in 0.4 s); an open string rings on.
+void BowPlayer::pizzLetGo(int midi) {
+  static const double kLift = knob("PJ_PIZZ_LIFT", 18);
+  Bass& b = m_.bass();
+  bool any = false;
+  for (int s = 0; s < 4; ++s) {
+    if (key_[s] == midi && !on_[s]) {
+      key_[s] = -1;
+      pizzLossIn_[s] = -1;
+      if (midi > open_[s] && kLift > 0) b.damp(s, kLift);
+    }
+    any |= key_[s] >= 0;
+  }
+  if (!any) {
+    blowing_ = false;
+    released();
+  }
+}
+
 // A key, at once or after the pizzicato wait: the bow.
 // The slur from key `from` to `to` as practised (tools/slurs.py, kind 'bow'), read for the bow:
 //   fingers       the left hand's speed, x (a finger's fall, a shift)
@@ -986,7 +1098,7 @@ void BowPlayer::due(double dt) {
 bool BowPlayer::slurWay(int from, int to, int velocity, double sounded) {
   const double dyn = std::clamp(dyn_ + breathCtl_ + 0.35 * (velocity - 64) / 63.0, 0.0, 1.0);
   sinceSlur_ = 1e9;
-  if (!slurGesture(inst_.name, from, to, dyn, &gesture_, sounded) || gesture_.fails) return false;
+  if (!slurGesture(calibName(inst_.name), from, to, dyn, &gesture_, sounded) || gesture_.fails) return false;
   sinceSlur_ = 0;
   return true;
 }
@@ -1117,9 +1229,18 @@ void BowPlayer::render(float* out, int n) {
     sinceSlur_ += bdt;
     sincePulse_ += bdt;
     if (!pend_.empty()) due(bdt);
+    for (int s = 0; s < 4; ++s)
+      if (pizzLossIn_[s] >= 0 && (pizzLossIn_[s] -= bdt) < 0 && key_[s] >= 0 && !on_[s]) b.damp(s, pizzLoss_[s]);
     // The arm is not a motor: the bow's speed drifts a little (~1 Hz).
     drift1_ += std::sqrt(6 * bdt / 0.25) * urand() - bdt / 0.25 * drift1_;
     drift_ += (drift1_ - drift_) * bdt / 0.25;
+    // Nor does it hold the bow at one place: the hair's distance from the bridge wanders within a
+    // note and from stroke to stroke (players' bow-bridge distance moves by a few mm about its
+    // ~2 .. 4 cm: PJ_BOW_WANDER, the rms share of beta, ~0.3 s). Held at one place, every harmonic
+    // with a node under the hair stays silent: the source fell in steps at the 10th and 20th
+    // harmonics (Violin.md, the split), where recorded violins' falls smoothly.
+    place1_ += std::sqrt(6 * bdt / 0.3) * urand() - bdt / 0.3 * place1_;
+    place_ += (place1_ - place_) * bdt / 0.3;
     // Nor is the stopping finger a fret: the pitch trembles by a few cents
     // (the hand's own tremor, a noise under ~4 Hz). So a note never sits
     // exactly on an open string's overtone, which would swallow it (the open
@@ -1140,7 +1261,7 @@ void BowPlayer::render(float* out, int n) {
       if (on_[s] && key_[s] > open_[s] && !harm_[s]) sinceOn = std::min(sinceOn, since_[s]);
     const double support = std::clamp(dyn_ + breathCtl_, 0.0, 1.0);
     const double vib = vib_.step(bdt, b.spec().vibRate * vibRate_, sinceOn, support, wander_) * vib_.env() * vib_.depthMul;
-    const double cents = 230 * (vibDepth_ + 0.04 * std::max(0.0, breathCtl_)) * vib;
+    const double cents = 230 * (vibOrWheel() + 0.04 * std::max(0.0, breathCtl_)) * vib;
     for (int s = 0; s < 4; ++s) {
       since_[s] += bdt;
       if (!on_[s]) continue;
@@ -1165,10 +1286,23 @@ void BowPlayer::render(float* out, int n) {
       // bridge and the fingerboard's end.
       // (PJ_LINES: the level too, 0.45 of a velocity's whole way to a unit of it: nearer the bridge as it grows)
       static const double kLinePlace = knob("PJ_LINES", 1) > 0 ? knob("PJ_LINE_BOWPLACE", 0.14) : 0.0;
-      const double beta = bowPlace(brightness_) * (1.12 - 0.3 * v - kLinePlace * std::clamp(breathCtl_, -0.5, 0.5));
+      // (The owner, 2026-12-02: "contact point should be close to bridge with flat hair for loud
+      // music, and far from bridge for pianissimo or 'flute like' ballad emotions"; "the contact
+      // point is tilted when flute like, with varying pressure (most pressure furthest from the
+      // bridge)". How loud: the key's velocity and the line's level. beta: 1.45 x the knob's place
+      // at pp (0.16: the fingerboard's end), 1 x at mf, 0.5 x at ff (0.055); the hair flat from mf
+      // up, tilted below, fully at pp. PJ_BOW_REACH 0: as before, 1.12 - 0.3 v.)
+      static const double kReach = knob("PJ_BOW_REACH", 1), kWander = knob("PJ_BOW_WANDER", 0.15);
+      const bool reach = kReach > 0 && b.spec().bowReach > 0;  // (the violin and the fiddle; the others not yet heard so)
+      const double loud = std::clamp(v + 2 * kLinePlace * std::clamp(breathCtl_, -0.5, 0.5), 0.0, 1.0);
+      const double byLoud = loud < 0.5 ? fastPow(1.45, 1 - 2 * loud) : fastPow(0.5, 2 * loud - 1);
+      const double beta = bowPlace(brightness_) *
+                          (reach ? byLoud : 1.12 - 0.3 * v - kLinePlace * std::clamp(breathCtl_, -0.5, 0.5));
+      b.setBowTilt(s, reach ? std::clamp((0.5 - loud) / 0.4, 0.0, 1.0) : 0.0);
       // (no nearer the bridge than the hair's width allows, not past the fingerboard's end)
       const double place = way ? std::exp(gesture_.dip * std::exp(-sinceSlur_ / std::max(1e-3f, gesture_.dipT))) : 1.0;
-      const double dist = std::clamp(beta * place * b.length(s) / harmN_[s], 0.75 * b.spec().hair, 0.95 * b.spec().boardEnd);
+      const double wander = reach ? std::clamp(1 + kWander * place_, 0.6, 1.4) : 1.0;
+      const double dist = std::clamp(beta * place * wander * b.length(s) / harmN_[s], 0.75 * b.spec().hair, 0.95 * b.spec().boardEnd);
       // Its pressure, the air knob; a hard key bites at the start (martele);
       // a harmonic wants a light, fast bow.
       const double bite = std::clamp((vel_[s] - 100) / 27.0, 0.0, 1.0) * std::max(0.0, 1 - strokeT_[s] / 0.07);

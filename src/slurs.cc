@@ -5,8 +5,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "knob.h"
+#include "lipcontact.h"
 
 namespace pajupilli {
 
@@ -42,6 +44,20 @@ struct TrillRow {
 };
 
 #include "slur_data.h"
+
+// With the lips' soft contact on (PJ_LIPCONTACT, lipcontact.h) the player asks by "NAME+contact"
+// (lipTableName): the rows practised with it where this table has them, else the plain ones.
+template <class Row, size_t N>
+const char* contactRows(const char* inst, const Row (&rows)[N]) {
+  static const char kTag[] = "+contact";
+  const size_t n = inst ? std::strlen(inst) : 0, t = sizeof kTag - 1;
+  if (n <= t || std::strcmp(inst + n - t, kTag) != 0) return inst;
+  for (const Row& r : rows)
+    if (r.inst && std::strcmp(r.inst, inst) == 0) return r.inst;
+  for (const Row& r : rows)
+    if (r.inst && std::strncmp(r.inst, inst, n - t) == 0 && r.inst[n - t] == 0) return r.inst;
+  return inst;
+}
 
 SlurGesture mix(const SlurGesture& a, const SlurGesture& b, float t) {
   SlurGesture g;
@@ -145,6 +161,7 @@ bool atSpeed(const char* inst, int from, int iv, float pre, double dyn, SlurGest
 }  // namespace
 
 bool slurGesture(const char* inst, int from, int to, double dyn, SlurGesture* g, double sounded, bool trill) {
+  inst = contactRows(inst, kSlurRows);
   static const bool kOn = knob("PJ_SLURS", 1) > 0;
   // (PJ_SLURSPEED=0: every slur as from a settled note, the practice before the quick rows)
   static const bool kSpeed = knob("PJ_SLURSPEED", 1) > 0;
@@ -173,6 +190,7 @@ std::atomic<bool> gAttacks{true};
 void practisedAttacks(bool on) { gAttacks = on; }
 
 bool attackGesture(const char* inst, int key, double dyn, AttackGesture* g) {
+  inst = contactRows(inst, kAttackRows);
   if (!gAttacks) return false;
   static const bool kOn = knob("PJ_ATTACKS", 1) > 0;
   static const bool kTry = knob("PJ_ATTACKTRY", 0) > 0;
@@ -243,6 +261,7 @@ void addTone(AttackGesture* g, const AttackGesture& a) {
 }
 
 bool toneGesture(const char* inst, int from, int to, double dyn, double gap, AttackGesture* g) {
+  inst = contactRows(inst, kToneRows);
   if (!gAttacks || from < 0 || from == to || gap >= 0.5) return false;
   static const bool kOn = knob("PJ_TONES", 1) > 0;
   static const bool kTry = knob("PJ_TONETRY", 0) > 0;
@@ -307,6 +326,7 @@ bool slurPlayable(const char* inst, int from, int to, double dyn, double sounded
 }
 
 double trillLimit(const char* inst, int lo, int interval) {
+  inst = contactRows(inst, kTrillRows);
   const TrillRow* best = nullptr;
   for (const TrillRow& r : kTrillRows) {
     if (std::strcmp(r.inst, inst) != 0) continue;

@@ -250,8 +250,8 @@ A pattern bar never three times running exactly alike. The quarters way skips no
 - **The foot:** 2 and 4, closed (`44`), at the ride's level minus 4 dB **[E]**, following the band
   as the ride does. Softer under a singer (a breath, not a clap).
 - **Half open in loud choruses** (bop, the band's level over forte for two bars): the strokes on
-  1 and 3 as `46` let barely open, closed on 2 and 4 (Fidyk, [C]). This needs `HiHatPlayer` to know a
-  "barely open" foot, which it doesn't yet: a velocity range of `46`, or a new key.
+  1 and 3 as `46` let barely open, closed on 2 and 4 (Fidyk, [C]). The player now knows a "barely open"
+  foot (7.3, 2026-12-03); the jazz plan for it is not built (7.5).
 - **Four on the hat** at 260 bpm and up with the quarters way (Tony Williams, [C]).
 - **A stick on the closed hat** (42) when the file has it is kept, with the same accents as the ride.
 
@@ -300,3 +300,175 @@ A pattern bar never three times running exactly alike. The quarters way skips no
   D. Maldonado, https://www.learnjazzstandards.com/blog/learning-jazz/drums/jazz-drumming-mastering-ride-cymbal-part-2/
 
 Work files: research/gm_compare/work/ridehat (survey.py, keysonly.py, strokes.py).
+
+## 7. The half-open hi-hat (study and build, 2026-12-03)
+
+`weaknesses.md` summary item 11: "No half-open hi-hat". The player knew three foot states (down, ready,
+open all the way) and General MIDI's three keys; nothing between, and the foot controller (CC 4) was not
+read. Marks as above: **[C]** cited, **[M]** measured here, **[E]** by ear.
+
+### 7.1 What it is
+
+- **The mechanism [C].** The pedal pulls the upper cymbal's rod down onto the lower cymbal; the foot can
+  hold it anywhere. Fully open is 1-2" (25-50 mm; Zildjian Drum Set Method, lesson 16), 2-3" for a jazz
+  foot (Marucci). **Half open** is the foot lifted "just enough to allow them to vibrate against each
+  other": "lift the foot too high and only the top cymbal will vibrate; not enough lift will produce
+  only a short sizzle" (Zildjian). No source gives the gap in mm; from those it is a small share of the
+  travel, with the rims touching on and off. The tilter makes them meet on one side first
+  (`research/jazz_drums.md` 4.1).
+- **The sound states [C]**: closed and struck (the "tick"); open and struck (close to a thin crash);
+  half open and struck: the rims chatter, a sizzle sustained while the gap stays small, the "slosh" or
+  "wash"; the foot's chick (44); the **foot splash** (closed and let up at once: the plates ring after
+  the clap; a separate sample in the samplers, e.g. Addictive Drums' "Foot Splash", Yamaha's key 83 or
+  85); the choke (an open hat closed by the foot).
+- **The physics [C].** The one hi-hat model published (Sekiguchi & Samejima 2023, *Acoust. Sci. & Tech.*
+  44(5):352-359): two spherical shells meeting only at the rims; a nonlinear rim spring (K 1e9, power 3)
+  gave "not enough hi-hat-like rattling"; a velocity exchange with a 5 % loss sounded closer to a real
+  hat, noise filling the spaces between the modal lines as in the recording; repeated collisions and
+  rebounds within the first 10 ms. Contact makes the decay faster, the most at low frequencies. A gap
+  larger than the vibration stops the contact and leaves an unrealistically long ring; a real closed
+  hat is pre-loaded (a negative gap), which their scheme could not take. They name the upper cymbal's
+  tilt and the clutch as missing. **No measured decay times, spectra by openness, chatter rates or splash
+  envelopes were found** (Wikipedia: pedal position gives "a longer sustaining sandy sound"; a larger gap
+  moves it toward a ride).
+- **E-drums and samplers [C].** CC 4 is the pedal's position, **0 open, 127 closed** (Roland TD-50X MIDI
+  implementation: "Pedal position: open to closed"; Yamaha DTX the same by its users); real pedals often
+  stop short of 127 (a VH-11 at 90, DTX at 79 lightly pressed). Notes: 42 closed, 46 open (Roland's
+  edge zones 22 and 26), 44 the foot; General MIDI has no half-open key. The samplers step the openness:
+  BFD2 closed, 1/4, 1/2, 3/4, open; Superior Drummer 3 Tight, Closed, Open 1-6; Addictive Drums Open A-D,
+  with "CC hi-hat" strokes read from the pedal's position and a foot splash from a quick down-and-up.
+  The Groove MIDI Dataset (Gillick et al., Magenta; Roland TD-11) keeps CC 4 at every hit: the place to
+  measure real openness by style (not done here).
+- **The files [M]** (research/gm_compare/work/hathalf/survey.py, 5724 files): 3613 have hi-hat strokes,
+  2553 open ones; **4 send CC 4** on the drum channel (resets, 0 or 112-127). The open strokes: 47 % on
+  the "and", 37 % on the beat, 9 % on a sixteenth; the next hat stroke after one comes within a sixteenth
+  in 20 %, within an eighth in 56 % more, within a beat 18 %; it is a 46 again in 47 %, a 42 in 45 %,
+  a 44 in 11 %. A file's open strokes are a median 4 % of its hat strokes (90th percentile 50 %).
+
+### 7.2 How drummers use it [C]
+
+- **Rock:** Bonham's "Rock and Roll" has the hats "half open all the way through, with the accents on
+  the beat" (MusicRadar); Grohl opens the hat for the pre-chorus to lift it, with a lift on "4+" at the
+  chorus's end (bonedo.de, *Nevermind*); verse "tight, quiet, dry", chorus "louder, a slightly more open
+  hat (or more shoulder)", with the warning that an open hat swamps the snare and the voice (a lesson
+  site; Zildjian calls the "sloshy" hat "generally a style"). More pressure shortens the sustain.
+- **Disco:** open on the "and", closed by the foot on the beat: one eighth open (Modern Drummer's disco
+  lessons; Zildjian: "close the hi-hat with your foot on the following note", foot and hand together).
+- **Funk barks:** a short open stroke closed a sixteenth later (sometimes an eighth); struck on the edge
+  just before they close (MusicRadar).
+- **Jazz:** the foot on 2 and 4; a small opening "is enough to make an open sound", the "let" between
+  held between open and closed (Fidyk, Modern Drummer 2012). The half-open legato hat is **Papa Jo
+  Jones's** (Basie), "one of the first to play the hi-hat half open" (Mixdown), the cymbals "just slightly
+  apart" (3.6's attribution to Philly Joe was wrong; his is the open hat on 4 into a chorus, 2.3).
+- **No measured durations** of opened notes or closing times were found; the pedagogy gives the
+  sixteenth and the eighth.
+
+### 7.3 What was built
+
+- **The foot is continuous** (`HiHatPlayer::hold`, src/hihatinst.cc). Its height on the pedal, 0 .. 1:
+  below `PJ_HH_REST` (0.12 of the travel) the plates touch, pressed from the foot's force (25-60 N by
+  the velocity, as before) at 0 down to the upper plate's own rest, `PJ_HH_LIGHT` 2 N, at 0.12; above,
+  the rod goes up to the open gap at 1 (6 mm as before). Nothing is crossfaded: the same plates, rims
+  and air as the closed and open hats. Half open, the upper plate hangs on the rod leaning its own way
+  (the foot's lean, as for every closing), so one side of its rim rests on or near the lower plate,
+  and a stroke drives it into the lower again and again.
+- **The sizzle: the knocks ring the highs (2026-12-03, second round).** The owner, at the first
+  version: "half open sounds like closed at quick hearing". Measured: its tail was the open hat's
+  low ring (most of the energy at 50-300 ms in one line near 716 Hz), its 3-12 kHz band fading with
+  the strokes' own, the knocks too weak to matter: the rims felt the plates' modes only up to 10 kHz
+  (`PJ_HAT_RIMTOP`, an economy that serves the pressed and the open hat, where knocks are few or
+  held), and a light-press rub (the press to 0.5, first version) ate the level. Now, while the foot
+  holds the plates lightly together (resting or half open), the rims feel the modes up to 14 kHz
+  (`PJ_HAT_RIMTOP_LIGHT`; above it a bending half wave, ~6 mm, is about the contact's length [E]): every
+  knock rings the plates' highs, the chatter is a noise (Sekiguchi & Samejima's "rattling"). The
+  rub is in proportion to the press again (`PJ_HAT_RUBEXP` 1; 0.5 the first version's). Pressed
+  and all the way up nothing changed: the closed hat, the chick and the open hat are the old
+  binary's numbers to the decimal. Tried and left: stiffer rims (`PJ_HAT_RIMK` 1e6, 1e7: the knocks
+  go over 12 kHz, thin), more rim points (48: the closed hat changes), all modes to 16 kHz (the half
+  open 7 dB over the open hat, over 12 kHz), a lighter stroke on light plates.
+- **The rims' knocks** are counted (`HiHat::knocks`, `PJ_HAT_TRACE=1` prints them).
+- **Keys and controllers:** CC 4 on the drum channel (-play), `foot CC` in -seq: the next 46 opens as far as
+  the foot lets it (at least half the resting point: a 46 under a foot held down is a loose closed hat);
+  while the hat rings open the foot follows the controller (at 127 it closes: the choke). K1 (`knob 1 X`)
+  the closed hat's looseness, K2 how far a 46 opens at most. The drummer's plan reaches the player per
+  stroke (`footNext`). All kits: the hi-hat is one instrument in the Standard, Jazz and Brush kits
+  (the Brush kit's stick strokes and the optional brushed 43/47 the same).
+
+**[M] The strokes, velocity 90, three seeds** (`research/gm_compare/work/hathalf` has no copy: the
+scratch scripts env.py/table.py; the main ones in `tools/test.py hi_hat`). The level (10 ms) at 50,
+100, 200, 400 ms after the hit, against its peak; the same for the 3-12 kHz band; the energy shares
+of the 50-300 ms window by band; to -40 dB (5 ms); the spectrum's flatness 2-16 kHz at 0.1-0.4 s
+(noise near 1, lines near 0):
+
+| foot | peak dB | level 50/100/200/400 ms | 3-12 kHz 50/100/200/400 ms | <1k / 1-3k / 3-6k / 6-12k / >12k | to -40 dB | flatness |
+|---|---|---|---|---|---|---|
+| closed, pressed (42) | -22.3 | -16 / -28 / -54 / -103 | -18 / -30 / -56 / -105 | -9 / -35 / -12 / -7 / -3 | 145 ms | 0.00000 |
+| closed, half resting (K1 0.5) | -20.6 | -11 / -17 / -27 / -47 | -14 / -19 / -30 / -50 | -9 / -37 / -10 / -11 / -3 | 328 ms | 0.00000 |
+| closed, resting (K1 1) | -19.5 | -5 / -9 / -14 / -21 | -4 / -10 / -22 / -30 | -5 / -20 / -12 / -10 / -4 | 1128 ms | 0.0014 |
+| half open, CC 110 (h 0.13) | -19.4 | -3 / -5 / -9 / -14 | -3 / -5 / -8 / -18 | -7 / -13 / -9 / -5 / -5 | 2038 ms | 0.0103 |
+| half open, CC 102 (h 0.2) | -19.0 | -2 / -3 / -5 / -9 | -3 / -4 / -7 / -14 | -3 / -14 / -12 / -8 / -7 | 2468 ms | 0.0085 |
+| CC 89 (h 0.3) | -19.1 | -3 / -4 / -5 / -9 | -3 / -5 / -6 / -11 | -4 / -13 / -11 / -7 / -7 | 2436 ms | 0.0055 |
+| CC 64 (h 0.5) | -19.1 | -2 / -3 / -3 / -7 | -4 / -4 / -6 / -11 | -3 / -12 / -12 / -8 / -7 | 3096 ms | 0.0030 |
+| open (46) | -19.1 | -3 / -3 / -3 / -6 | -3 / -4 / -6 / -10 | -3 / -12 / -11 / -7 / -10 | 3337 ms | 0.00000 |
+
+The first version (the light rub, knocks to 10 kHz), for comparison: half open CC 102 at 50-300 ms
+3 dB under in 3-12 kHz with 54 % of its energy under 1 kHz, its 3-12 kHz -11 dB at 200 ms, to -40 dB
+1.1 s, flatness 0.0011. Now: as loud as the open hat at the hit (-19.0 against -19.1), its 3-12 kHz
+held within 7 dB for 200 ms where the closed hat's is 56 dB down, about 38 dB over the closed hat's in
+that band at 50-300 ms, the knocks ~1400 a second, the tail a noise (flatness ~0.01 against the
+lines, under 0.0001, of the closed and the open hat), and shorter than the open (to -40 dB 2.0-2.5 s
+against 3.3; at 400 ms 3-4 dB further down). Above about h 0.4 it depends on how the upper plate
+leans: some strokes still rest on one side and sizzle, some ring free. **Before and after** (the old
+binary against the new, 3 seeds): the closed hat, the chick and the open hat the same.
+
+### 7.4 The drummer's plan (`src/hatplan.h`, -play)
+
+Rule-based and subtle; the file's keys are kept, only the foot changes. A file with its own CC 4 is
+played as it says. `PJ_HH_HALF=0`: as written.
+
+1. **The lift has its time** (every style): a 46 whose next hat stroke is a 42 or 44 is opened only as
+   far as the foot can go and come back: (the time - 20 ms) / `PJ_HH_HALF_LIFT` (0.25 s), at least 0.15.
+   At 120 bpm a sixteenth's bark 0.42 of the way (half open, the sizzle cut by the foot), an eighth's 0.92
+   (disco's offbeats nearly all the way); a run of opens or one left ringing, all the way. **[E]** the
+   0.25 s: a foot's full lift and return, about a quarter note at 120.
+2. **Rock and pop: the loud sections washier** (Bonham, Grohl, the verse/chorus lessons): where the band
+   (the pitched parts' velocities as power, by the bar, two bars smoothed) is 2 dB or more over the
+   piece's 30th-percentile bar and the hat keeps the time (four closed strokes in the bar), the closed
+   strokes are held loosely: rock (the director's amped piece) up to `PJ_HH_HALF_WASH` 0.6 of the way to
+   resting (full at 6 dB over), pop half that. Not in jazz, with brushes, or four on the floor (disco
+   keeps its closed hats tight against its opened offbeats).
+3. **Quiet sections open less:** under a band 3 dB or more under its median, an open stroke at most
+   `PJ_HH_HALF_QUIET` 0.5 of the way (not in jazz).
+
+**[M] The test grooves** (research/gm_compare/work/hathalf/grooves.py): rock (120 bpm, a quiet verse, a
+loud chorus with distorted guitars): 56 closed strokes loose in the chorus (0.56 of the way), two of
+the verse's four opens (the "and" of 4) held at 0.5 (the others' bars are smoothed into the chorus's
+level), the ten opens closed an eighth later at 0.92 before that. Disco (120, four on the
+floor): 30 opens, the eighths at 0.92, the sixteenth barks at 0.42; the hat band (over 5 kHz) 2.5 dB
+under in the bark bars. Jazz (140, ride, the foot on 2 and 4, an open hat into a phrase): unchanged.
+
+### 7.5 Not built
+
+- The jazz half-open hat in loud choruses (3.6: 1 and 3 barely open, 2 and 4 closed) adds strokes the file
+  does not have; the foot's 44 itself is still a full closing. The foot splash has no key or rule (a
+  44 with the foot then let up: the plan could write it as a closing and a CC 4 going down).
+- The stick's shoulder on the edge of a half-open hat (Zildjian: "heavy, dark, trashy") is the same rule
+  as on the closed hat (velocity 100 and up).
+- The wash rule reads the band's level, not the sections (a chorus's crash, a repeated block); a song all
+  loud is washed nowhere.
+- Heard once (the first version: "sounds like closed"); the second not yet. The rest share, the light
+  force, the 14 kHz and every threshold above are **[E]**. The loose closed hat of the rock wash (0.56
+  of the way to resting) is still mostly a longer tick (328 ms at 0.5, its sizzle from about 0.8 up).
+
+Sources (7): S. Sekiguchi, T. Samejima, Physical modeling and sound synthesis of the hi-hat, *Acoust. Sci.
+& Tech.* 44(5), 352-359 (2023), doi:10.1250/ast.44.352; Zildjian Drum Set Method lesson 16,
+https://ae.zildjian.com/wp-content/uploads/Zildjian_Drum_Method_Lesson_16.pdf; M. Marucci,
+https://www.allaboutjazz.com/getting-the-hi-hat-sound-mat-marucci-by-mat-marucci; Roland TD-50X MIDI
+implementation, https://static.roland.com/assets/media/pdf/TD-50X_MIDI_Imple_eng02_W.pdf; BFD2 manual,
+https://www.manualsdir.com/manuals/677218/fxpansion-bfd2-manual.html?page=139; Addictive Drums 2 manual,
+https://medias.audiofanzine.com/files/ad2-manual-472076.pdf; the Groove MIDI Dataset,
+https://magenta.withgoogle.com/datasets/groove; MusicRadar, https://www.musicradar.com/news/best-john-bonham-beats-and-fills
+and https://musicradar.com/how-to/next-level-grooves-part-2-hi-hat-barks; bonedo.de,
+https://www.bonedo.de/artikel/einzelansicht/drum-play-alike-nirvana-nevermind-workshop.html; S. Fidyk, Modern
+Drummer 2012 (6 above); Mixdown, "The 100 year evolution of the hi-hat". Work files: research/gm_compare/work/hathalf
+(survey.py, grooves.py).

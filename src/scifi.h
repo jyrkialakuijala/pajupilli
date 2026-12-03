@@ -50,8 +50,8 @@ class SciFiModel : public Tube {
     double phi = 0;            // the sine's phase (cycles)
     double drop = 0;           // octaves above the note at the start
     double pitchEnv = 1, pitchDecay = 1;  // the drop's envelope (x drop) and its step
-    double z = 0, zDecay = 1;  // the folder's drive and its step
-    double bias = 0, dc = 0;   // the folder's bias; the DC it makes (sin(bias) J0(z))
+    double z = 0, zDecay = 1, zDecay4 = 1;  // the folder's drive and its step (and over 4 samples)
+    double bias = 0, dc = 0, dcStep = 0;  // the folder's bias; the DC it makes (sin(bias) J0(z)), its change a sample
     double foldAmp = 0;
     double rel = 1, relDecay = 1;  // after the key: the discharge's fade
     // The ping.

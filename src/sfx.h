@@ -90,6 +90,7 @@ class Sfx {
   struct Bubble { float re, im, c, s, decay, chirp, amp, pan; bool on; };
   std::vector<Bubble> bub_;
   double waveT_ = 0, wavePeriod_ = 9, waveSize_ = 1, hissLp_ = 0, hissHp_ = 0;
+  double bubDc_ = 0, bubSdDc_ = 0, bubDcA_ = 0;  // (the bubbles' mean, mid and side: taken off; its step)
   // bird
   double bx_ = 0, by_ = 0, sylT_ = 1e9, sylDur_ = 0.06, gap_ = 0.04, fHi_ = 6000, fLo_ = 3000, tract1_ = 0, tract2_ = 0;
   int syl_ = 0, sylN_ = 0;

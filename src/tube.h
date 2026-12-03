@@ -25,7 +25,7 @@ class Tube {
   const Instrument& instrument() const { return inst_; }
 
   // Fingering, hole 1 .. n: 'o' open, 'x' closed, 'h' half-holed (a finger
-  // hole a quarter open); left out: open. fingerSpeed scales how fast the
+  // hole a quarter open), '1'..'9' shaded (that many tenths open); left out: open. fingerSpeed scales how fast the
   // fingers move (key velocity: 1 = 10 ms, 2 = 5 ms). Springs take their own time.
   virtual void setHoles(const char* pattern, double fingerSpeed = 1);
   // The next setHoles glides (a portamento) over |s| seconds: the fingers

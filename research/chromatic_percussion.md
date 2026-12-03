@@ -98,11 +98,65 @@ the stroke, damping, orchestration and jyrki-spectral tuning. Below: what the fi
 - String losses: the grand's × 4.8 at the bottom falling to × 1.6 at the top, their rise with
   frequency × 2.2 falling to × 1, set by ear in two steps (the first form kept the grand's and
   rang 5.5 s to −30 dB at G4; the user then asked for about a second more than a shorter
-  setting). Measured now, to −30 dB: about 5 s in the lowest octave, 2–3 s in the middle,
+  setting). Measured then (on the grand's board), to −30 dB: about 5 s in the lowest octave, 2–3 s in the middle,
   1.1–1.6 s at the top, uneven from note to note (the decay has two stages and the threshold
   falls in one or the other) **[est]**.
-- **The soundboard is still the grand's.** A dulcimer's small trapezoid of spruce and its two
-  bridges are not modelled; this is the largest known fault.
+- The instrument (2026-12-03): a large chromatic concert hammered dulcimer, the body of the
+  largest made now (Dusty Strings D650/D670, makers' pages: bottom rail 50", top rail 18", 23"
+  deep, a box 4 1/4" thick, 25-27 lb; their range A1–E6, 4 1/2 octaves), its compass G2–A6 (51
+  courses; one compass in the registry, the player and the board; the key table of levels keeps
+  the General MIDI probe's 48–96 as played, its top three keys folded). Not a cimbalom: a
+  Schunda concert cimbalom is larger (edges ~1.42 and 0.97 m, 0.75 m deep, Metropolitan Museum),
+  stands on legs, has a damper pedal and cotton-wrapped hammers; its compass (D2/E2 to E6/A6)
+  holds this one.
+- **Its own box** (`tools/dulcimerboard.py` on `tools/pianoboard.py`, `src/dulcimerboard_data.h`):
+  - the top: spruce 6 mm **[est: makers' 3/16–1/4 in]**, inside the rails and pin blocks a
+    trapezoid 1.07 m (front) and 0.38 m (back) wide, 0.49 m deep: 0.33 m², 1.5 kg with its
+    bridges; its grain along the rails; held at its rim; a 2 cm grid;
+  - the treble bridge 2/5 of the way across (so its courses sound a fifth apart on its two sides,
+    Christensen et al.: "the left or treble bridge typically splits the strings with a 2:3
+    ratio"), 25 courses, right sides D4–D6, left A4–A6; each key stands where its sounding side
+    is: D4–F5 right, F#5–A6 left; the bass bridge 9 cm in from the right edge, 19 courses G2–C#4;
+    the courses evenly spaced 4.5–43.5 cm from the front **[est]**;
+  - each bridge on a spruce brace glued to the top and the back ("fixed top"), together a bar as
+    stiff as 1.8 × 4.2 cm of maple, 0.75 kg/m **[est]**; the back a second plate (6 mm birch
+    plywood, 9.5/6 GPa) joined to the top through the braces; its sound at the microphones over
+    the top half its motion **[est: it faces the stand]**;
+  - the air: the braces part the 9 cm deep box into three chambers; the left and the middle one
+    each a rose 7.6 cm across, half of it open **[est]**: each chamber a spring on the top and
+    the back over it, each rose's air a mass, solved with the plates (one degree of freedom
+    each) and radiating at the rose. Alone they would be 105 and 95 Hz; coupled, the box's
+    lowest resonances are 79 and 95 Hz (both breathing through the roses), then 137, 182, 221,
+    248, 264, 286 Hz from the plates;
+  - radiation: the patches' own (12 cm squares) up to 260 Hz, full from 900 Hz. Christensen,
+    Gee, Anderson and Wall, "Modal response and sound radiation from a hammered dulcimer", Proc.
+    Meetings on Acoustics 14, 035001 (2012; a 16/15 of Baltic birch, 105.5 × 43 cm, six sound
+    holes): under 260 Hz the plate modes radiate poorly, about 20 dB under the rest (its D3's
+    fundamental 20 dB under its second partial), the cleanest at 189 Hz with an almost mirror
+    mode at 220, top and back coupled; the sound holes the main radiators from ~260 Hz to
+    ~900 Hz (chamber Helmholtz estimates 218, 262, 315 Hz); the plates again above. Canfield and
+    Rossing (ASA 127, 1994, 5pMU3; Canfield's NIU thesis 1996): four dulcimers, nodal lines along
+    the bridges in most modes; the soundboard and the back "quite independently" in theirs.
+    Here the lowest structural pair (137, 182 Hz) lies under the measured instrument's (189,
+    220 Hz), as a larger top should;
+  - the bridges' impedance (median |Z|): 440–3600 kg/s under 200 Hz, 300–2000 at 400–1000 Hz,
+    ~2000–3000 above 1 kHz; least at the front of the bass bridge and the bottom of the treble
+    bridge's right side (G2, D4), most at the back rail (C#4, A6);
+  - the microphones: the grand's crossed pair 70 cm over the middle of the top, between the
+    bridges (`PJ_DULCIMER_MICX`, `MICY`, `MICZ`, `MICPAT`); `PJ_DULCIMER_GRANDBOARD=1`: the
+    grand's board and microphones as before. Open: the back as its own radiator, the strings'
+    downbearing on the top, the stand.
+- With it (the same strings and hammers), measured: the sound ~9 dB quieter at the same blow
+  (trim +16 → +26.2 dB: a sixth of the grand's area, a poor radiator under its coincidence,
+  ~2 kHz along the grain of 6 mm spruce); against the grand's board, the scale and chords
+  level-matched: −15 dB at 63 Hz, −5 at 125, ±2 from 250 Hz to 2 kHz, +3–9 dB at 4–8 kHz. Key
+  to key, untrimmed: a scatter of 3.9 dB about a smooth trend (2.8 on the grand's board), most
+  in the bass, whose fundamentals the box hardly radiates; the key table refitted (shape against
+  the SoundFonts 2.9 dB rms, was 2.7; fonts' own spread 3.5). Pitch: the bridges' give moves
+  some keys up to +13 c from their tuning (F3–G#3; the strings are tuned alone), open. Decay to
+  −30 dB: G2–F#3 3.8 s (2.2–5.0), G3–F#4 2.6 s, G4–F#5 2.2 s, G5–A6 1.2 s (0.3–2.3): about as
+  before. Random playing: 13.5 % of a core (was 22.8 %: 37 courses out of the compass no longer
+  computed; `PJ_DULCIMER_ALLKEYS=1` builds all 88 as before).
 
 ## 8. Checks (`tools/test.py`, celesta())
 

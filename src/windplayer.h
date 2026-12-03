@@ -16,6 +16,7 @@ namespace pajupilli {
 
 class WindPlayer : public Performer {
  public:
+  double bendCents() const override { return 0; }  // (the wheel the lips' roll, not cents)
   explicit WindPlayer(Tube& t) : Performer(t) {}
 
  protected:
@@ -77,7 +78,8 @@ class WindPlayer : public Performer {
     vib_.cueFrom(vibFrom_);
     return vib_.step(dt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);
   }
-  double vibratoDepth() const { return vibDepth_ * vib_.depthMul * vib_.env(); }
+  double vibratoDepth() const { return vibOrWheel() * vib_.depthMul * vib_.env(); }
+  double wheelVibratoDepth() const { return wheelVib() * vib_.depthMul * vib_.env(); }  // (the mod wheel's alone)
 
   // Flutter tongue: the tip trills against the ridge (~27 Hz, this player's own rate; x rate:
   // a player whose flutter drifts). Multiplies the tongue's opening.

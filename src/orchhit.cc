@@ -62,7 +62,7 @@ const SectionDef kSections[] = {
     {"trumpet", 2, {12, 0}, 2, 55, 82, 1.0, true},
     {"trombone", 2, {0, -12}, 2, 40, 70, 1.0, true},
     {"tuba", 1, {-24}, 1, 28, 52, 1.4, true},
-    {"fiddle", 1, {24, 12, 0}, 3, 55, 93, 1.4, true},
+    {"fiddle-waveguide", 1, {24, 12, 0}, 3, 55, 93, 1.4, true},
     {"cello", 1, {0, -12}, 2, 36, 69, 1.0, true},
     {"contrabass", 1, {-24}, 1, 28, 52, 1.0, true},
     {"grand-piano", 1, {-24, -12, 0, 12, 24}, 5, 24, 103, 0.4, false, false, true},
@@ -80,7 +80,9 @@ extern const Instrument kStringEnsemble1 = {"strings", 0, 28, 103, 1, 1, 1, 4800
 extern const Instrument kStringEnsemble2 = {"slow-strings", 0, 28, 103, 1, 1, 1, 48000, 0, false, false, 0, 1.0,
                                             Kind::kModal, &kHitDesign, "orchestra"};
 // ... and the same section in tremolo (GM 45: every bow shaking back and forth, each player on its
-// own clock) and pizzicato (GM 46: every key plucked, the nail; a few dB under the bowed section).
+// own clock) and pizzicato (GM 46: every key plucked at once by every seat, never bowed: the
+// fingertip's pad over the fingerboard's end, the double basses' jazz pull; src/bassinst.cc pizzKey).
+// (Their Instrument is a placeholder: -note, -scale and -seq play the section, src/main.cc.)
 extern const Instrument kStringTremolo = {"tremolo-strings", 0, 28, 103, 1, 1, 1, 48000, 0, false, false, 0, 1.0,
                                           Kind::kModal, &kHitDesign, "orchestra"};
 extern const Instrument kStringPizzicato = {"pizzicato-strings", 0, 28, 103, 1, 1, 1, 48000, 0, false, false, 0, 1.0,
@@ -116,6 +118,7 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
 // and the tutti lands on the beat; live the tutti sounds at once and the runs arrive kLead later.
 void Ensemble::hitOn(int key, int velocity) {
   static const double kLead = knob("PJ_HIT_LEAD", 0.12);
+  if (key < lo_ || key > hi_) compassNote(Compass::kClamped, key, lo_, hi_);
   key = std::clamp(key, lo_, hi_);
   hitOff(key, true, true);
   Hit h;

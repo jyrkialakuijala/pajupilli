@@ -38,6 +38,8 @@ class DronePipe {
     lp_ = 0;
     on_ = true;
     level_ = 0;
+    topA_ = 1 - std::exp(-2 * M_PI * 5 / fs);
+    top_ = 0;
     rng_.reseed(seed);
   }
   void stop() { on_ = false; }
@@ -66,7 +68,11 @@ class DronePipe {
     const float in = pm + dp * r;
     line_[w_] = in;
     w_ = (w_ + 1) % n_;
-    return back;
+    // What leaves the top: the bag's steady pressure stays in the pipe (the air flows through it,
+    // nothing is radiated by a steady flow); only the changes are heard. A first-order high-pass at
+    // ~5 Hz, as the chanter's output (Tube::finish): the lowest drone's A1 0.04 dB down.
+    top_ += topA_ * (double(back) - top_);
+    return float(back - top_);
   }
 
  private:
@@ -74,6 +80,7 @@ class DronePipe {
   std::vector<float> line_;
   int n_ = 0, w_ = 0;
   float frac_ = 0, lp_ = 0, lpA_ = 0.5f, level_ = 0;
+  double topA_ = 0, top_ = 0;  // the steady pressure under the sound (a one-pole's state)
   bool on_ = false;
   Rng rng_;
 };

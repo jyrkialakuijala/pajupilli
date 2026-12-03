@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "lipcontact.h"
 #include "slurs.h"
 #include "vmath.h"
 
@@ -47,10 +48,21 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   // kept back) and the lips come together instead (the rest opening x e^(-this (0.5 - dyn))).
   // The horn (research/slurs.md 10): lips 2, the breath as before: 27 of its 37 notes then play
   // softly (12 without), pianissimo 5 dB under mezzo-forte (1.3 without). Keeping the breath up
-  // too starts the soft notes sooner (109 ms for 135) but leaves half the range. The other
-  // brass: not tried yet (0).
+  // too starts the soft notes sooner (109 ms for 135) but leaves half the range.
+  // The trumpet, the trombone and the tuba the same way since 2026-12-03 (weaknesses.md 2.2): their
+  // calibrated softest dynamics: the trombone (lips 2) 16 -> 38 of 42 notes hold at 0.15 or under, the
+  // tuba (2) 6 -> 28 of 38; velocity 16 to 127 by the model alone (dry, no gain) 2.5 -> 7.7 dB
+  // (trombone C3), 1.4 -> 6.9 (tuba G2). The trumpet 1: with 2 it held 16 of 31 notes down to 0.15
+  // (4), but its soft notes came out brighter than its mezzo-forte (a soft phrase's centroid 1.22 of
+  // the loud one's, 0.90 before: the lips nearly together close for most of each cycle); with 1, 10
+  // of 31 down to 0.25 (5) and the soft phrase 0.87 of the loud. The loud side is as it was. The
+  // muted trumpet: not tried (0).
   kSoftAir_ = knob("PJ_HORNSOFTAIR", 0);
-  kSoftLips_ = knob("PJ_HORNSOFTLIPS", std::strcmp(inst_.name, "horn") == 0 ? 2 : 0);
+  {
+    const char* n = inst_.name;
+    const bool soft = !std::strcmp(n, "horn") || !std::strcmp(n, "trombone") || !std::strcmp(n, "tuba");
+    kSoftLips_ = knob("PJ_HORNSOFTLIPS", soft ? 2 : !std::strcmp(n, "trumpet") ? 1 : 0);
+  }
   // The bell turned with the dynamics (the owner: "turning the horn down when playing pianissimo
   // and flaring it towards the listener when playing forte"; research/horns.md 5.3: above
   // ka ~ 1 the bell beams, a horn's from ~400 Hz). The sound above PJ_BELLTURN_HZ by
@@ -65,6 +77,14 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   kBellLoud_ = knob("PJ_BELLTURN_LOUD", 12);
   bellK_ = 1 - std::exp(-2 * M_PI * knob("PJ_BELLTURN_HZ", 400) / fs_);
   kLegatoGap_ = knob("PJ_HORNLEGATO", 0.04);
+  // (not the horn: its share is 0.7 already, and lowered there its soft notes stopped speaking and
+  // its slurs settled slower, 224 -> 346 ms at the 90th percentile; brass/sci.md)
+  tabName_ = lipTableName(inst_);  // (the practised tables: the contact's rows while it is on)
+  {  // (as a share of PJ_LIPCONTACTZ)
+    const double z = lipContactKnob(inst_, "PJ_LIPCONTACTZ", 0.5), zs = lipContactKnob(inst_, "PJ_LIPCONTACTZ_SOFT", 0);
+    kContactZSoft_ = zs > 0 && z > 0 && lipContactOn(inst_) ? zs / z : 0;
+  }
+  kLip2Dyn_ = std::strcmp(inst_.name, "horn") != 0 ? lipContactKnob(inst_, "PJ_LIP2_DYN", 0) : 0;
   kSlideTongue_ = knob("PJ_SLIDETONGUE", 0.02);  // a trombone's legato tongue: the air dipped this long (s)  // a key let go: the air stays this long for a slur (s)
 }
 
@@ -131,7 +151,17 @@ void HornPlayer::noteOn(int midi, int velocity) {
   keyVel_ = velocity;
   // (... and a breath attack is a soft key's: a key brought up to the note's softest dynamics
   // is tongued, as the calibration played it there.)
-  const bool breath = art == kArtBreath && velocity < 35 * hardness_;
+  // (PJ_BRASS_BREATHFIX, 0 by default: as before; 2 with PJ_BRASS_STEADY. 1: a soft key from rest
+  // is a light "da" instead of a breath attack, the start the calibration plays; a breath start was
+  // never calibrated and lands some notes on a flat branch of their slot (the horn's G3 -43 c, the
+  // trombone's G#3 -47 c) or none (the horn's F#2, A2). 2: the breath attack kept, with a quicker
+  // rise and the full push.)
+  static const int kBreathFix = int(knob("PJ_BRASS_BREATHFIX", brassSteady() ? 2 : 0));
+  // (Lips that come together when soft (kSoftLips_, not the horn's own): its soft key is the light "da"
+  // by default, as fix 1: breathed in from rest, the trombone's G3 at a key of 16 spoke 44 c flat and
+  // the tuba's C2 not at all, both in tune from the tongue.)
+  const bool da = kBreathFix == 1 || (kBreathFix == 0 && kSoftLips_ > 0 && std::strcmp(inst_.name, "horn") != 0);
+  const bool breath = art == kArtBreath && velocity < 35 * hardness_ && !da;
   const Attack a = art == kArtSlur || art == kArtGlide ? kSlur
                    : art == kArtTongueLegato || art == kArtDu ? kDa
                    : breath ? kBreath
@@ -189,7 +219,7 @@ void HornPlayer::applyNote(Attack a) {
   SlurGesture g;
   const bool slurring = a == kSlur && !glide && prevNote_ >= 0 && prevNote_ != note_;
   const bool trill = trillSense_.at(prevNote_, note_, sinceOn_);
-  const bool practised = slurring && slurGesture(inst_.name, prevNote_, note_, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &g, sinceOn_, trill);
+  const bool practised = slurring && slurGesture(tabName_.c_str(), prevNote_, note_, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &g, sinceOn_, trill);
   if (practised && g.fails) a = kDa;
   const char* holes = ov && *ov ? ov : played(note_)->holes;
   // (a trombone: the gesture's number is the slide's own speed: its time x 1 / fingers, where the
@@ -206,6 +236,9 @@ void HornPlayer::applyNote(Attack a) {
     horn_.setHoles(holes, fingerSpeed);
   }
   if (rested) horn_.slideAhead(sinceOff_);  // the arm moved in the rest
+  // (not a section's player: its stabs' onsets are set by the seats' speaking times, and the lead
+  // came after the middle seat in one stab of six with the bore faded; brass/arch/int.md)
+  quietRestart_ = rested && a != kSlur && sinceOff_ < 1.0 && !section_;
   blowing_ = true;
   if (!gliding()) earCorr_ = 0;
   earClock_ = 0;
@@ -292,11 +325,13 @@ void HornPlayer::applyNote(Attack a) {
       riseX_ = 1;
       preheard_ = false;
       return;
-    case kBreath:  // the lips start on the breath alone
+    case kBreath: {  // the lips start on the breath alone
+      static const double kRise = knob("PJ_BRASS_BREATH_RISE", knob("PJ_BRASS_BREATHFIX", brassSteady() ? 2 : 0) == 2 ? 0.015 : 0.040);
       tongueClosed_ = 0;
       tongueRelease_ = 0.001;
-      lungAttack_ = 0.040;
+      lungAttack_ = kRise;
       break;
+    }
     case kDa:  // a light touch of the tongue
       tongueClosed_ = 0.003;
       tongueRelease_ = 0.004;
@@ -322,9 +357,9 @@ void HornPlayer::applyNote(Attack a) {
   preheard_ = true;
   AttackGesture ag, tone;
   const double startDyn = std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0);
-  bool started = attackGesture(inst_.name, note_, startDyn, &ag);
+  bool started = attackGesture(tabName_.c_str(), note_, startDyn, &ag);
   // (... and out of the note before, as practised for the interval: tools/slurs.py tongued)
-  if (toneGesture(inst_.name, toneFrom, note_, startDyn, toneGap, &tone)) {
+  if (toneGesture(tabName_.c_str(), toneFrom, note_, startDyn, toneGap, &tone)) {
     addTone(&ag, tone);
     started = true;
   }
@@ -351,7 +386,8 @@ void HornPlayer::applyNote(Attack a) {
   tongueRelease_ *= 1 + 0.15 * wander_ * urand();
   lungAttack_ *= 1 + 0.15 * wander_ * urand();
   // The push: less on a breath attack, more on an accent.
-  atkPush_ = kAtkP_ * (a == kBreath ? 0.5 : a == kDa ? 0.8 : 1.0);
+  static const double kBreathPush = knob("PJ_BRASS_BREATH_PUSH", knob("PJ_BRASS_BREATHFIX", brassSteady() ? 2 : 0) == 2 ? 1.0 : 0.5);
+  atkPush_ = kAtkP_ * (a == kBreath ? kBreathPush : a == kDa ? 0.8 : 1.0);
   tongueClock_ = 0;
   sinceOn_ = 0;
 }
@@ -417,6 +453,14 @@ void HornPlayer::render(float* out, int n) {
       const double set = sinceSlur_ < 8 * setT_ ? std::exp(-(sinceSlur_ / setT_) * (sinceSlur_ / setT_)) : 0;
       e.lipPress *= std::exp(setAperture_ * set);
       e.lipQ = std::exp(setFirm_ * set);
+      // PJ_LIP2_DYN=g: louder, the inward lip mode's share x e^(-g (dyn - 0.5)) (above mezzo-forte
+      // only): loud lips open outward (brass/sci.md: at the trumpet's share the loud slot folds into a
+      // flat and a sharp branch with the note between them). The lips' pressing (PJ_LIPDYNH) stays its own.
+      if (kLip2Dyn_ > 0) e.inward = std::exp(-kLip2Dyn_ * std::max(0.0, dyn - 0.5));
+      // PJ_LIPCONTACTZ_SOFT=z: the lips' contact damped z of critical up to mezzo-forte, PJ_LIPCONTACTZ
+      // from dyn 0.6 (lips pressed harder together, ff, lose more at each closing): the damping that
+      // keeps the loud slot whole slowed the trombone's mezzo-forte starts (held settle 146 -> 164 ms).
+      if (kContactZSoft_ > 0) e.contactZ = kContactZSoft_ + (1 - kContactZSoft_) * std::clamp((dyn - 0.5) / 0.1, 0.0, 1.0);
       e.tract = setVowel_ * set;
       e.tractHz = noteFrequency(note_) * std::exp2(setVowelAt_);
       if (vowelAmt_ > e.tract) {  // (the syllable's vowel, held through the note)
@@ -427,6 +471,13 @@ void HornPlayer::render(float* out, int n) {
     }
     // Lungs: a fast push, a slower release.
     fillLungs(bdt, lungTarget);
+    // (PJ_BRASS_QUIET, ms, 0: off; 4 with PJ_BRASS_STEADY. A tongued note soon after a rest starts
+    // against the bore's standing wave from the note before (110 ms on: -17 dB on the horn's F2), and
+    // its lips can lock into a weak oscillation 20 dB down (the horn), or an octave down (the tuba).
+    // While the tongue seals, that wave is faded with this time constant: the new note starts from a
+    // quiet bore.)
+    static const double kQuiet = knob("PJ_BRASS_QUIET", brassSteady() ? 4 : 0) * 1e-3;
+    if (kQuiet > 0 && quietRestart_ && tongueClock_ < tongueClosed_) horn_.fadeBore(float(std::exp(-bdt / kQuiet)));
     tongueClock_ += bdt;
     sinceOn_ += bdt;
     sinceOff_ += bdt;

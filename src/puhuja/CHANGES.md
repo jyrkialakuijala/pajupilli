@@ -428,6 +428,25 @@ What to try in speech.
   "I like bass-relax and profondo-relax, and baritone also ok". The women's and the tenor's go by the numbers.
 - For puhuja: the API call as it is; for speech each of the four is still a knob to search over.
 
+### 2026-12-02: the line tract's noise and the phrase variation from rng.h
+- Motivation: the owner's rule, "never cook your own random numbers", and pajupilli's survey of weaknesses
+  (weaknesses.md 2.8): the line tract's frication noise was still its own generator (left so on 2026-11-28,
+  above, until it could be judged), its output in [-2, 0) (mean -1.12: a standing offset, a thump on each
+  fricative on a path that is not high-passed); and the reader's phrase-to-phrase variation (pitch and pause)
+  came from an FNV-1a hash of the phrase's words, a multiplicative hash as a random source.
+- Change: `line.cc`: `VocalTractLine::noise` draws `nextNoise(fixedRng_)` (rng.h), uniform in [-1, 1), times
+  0.977, so its spread is the first generator's (std 0.564 against 0.577: measured over 200 000 draws of the old
+  sequence; lag-one correlation -0.004, white as the new one), without its offset; the old generator (`sar`,
+  `rotOld`, `rng_`) and the knob LINE_NOISE_RNG are gone (`line.h`: `reseed` reseeds `fixedRng_` alone).
+  `english.cc/.h`: `phraseRng` seeds an `Rng` with `std::hash` of the phrase's words (each followed by a space);
+  `phraseHash` (the pauses' variation) is its first `sym()`. The phrase's pitch: its start's variation is the
+  first draw, the level ending (one in kLevelEndingEvery) and the ending's depth (-1, 0, +1 x kEndingVariety)
+  from the second (`next()`; they were the hash modulo and its bits from 10 up). The same text still gives the
+  same draws. Speech: every hiss is another draw of the same level, its mean now zero; each phrase's variation,
+  level ending and ending depth other draws of the same distributions.
+- Judged by: the level match above; built, the singer renders. Not yet heard.
+- For puhuja: as it is.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

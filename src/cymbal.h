@@ -263,8 +263,6 @@ class CymbalPlayer : public Performer {
   double bow_ = 0, bowTo_ = 0, home_ = 0, wander_ = 0, thWander_ = 0;
   int held_ = 0, side_ = 1;
   double choked_ = 0, noteChoke_ = 0;
-  // Where the bar is, learnt from the ride's own strokes (lean()).
-  double phaseCount_[4] = {}, beatCount_[2] = {}, skipCount_[2] = {}, lastBeat_ = -100;
 };
 
 }  // namespace pajupilli

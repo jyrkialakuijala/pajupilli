@@ -34,12 +34,27 @@ extern const BodyData kViolaBodyData = {violadata::kTopK, violadata::kTopInvM, v
                                         710, 2000, 3, 0.038f, float(knob("PJ_AIR_HF", 0.7e-6)),  // (Q 46 at 4.9 kHz, 1000 at A0)
                                         int(knob("PJ_VIOLA_HOLES", 3))};
 static_assert(violindata::kNX == kNX && violindata::kNY == kNY && violindata::kOffsets == kOffsets, "the same grid");
+// (PJ_VIOLIN_OLD=1: the violin as before the viola's fixes reached it, for listening side by side:
+// its body here, its strings and bow in src/bass.cc.)
+static const bool kViolinOld = knob("PJ_VIOLIN_OLD", 0) > 0;
 // (The violin's top is 0.75 x the viola's: its sides differ from 1.15 x the viola's frequencies on.)
 extern const BodyData kViolinBodyData = {violindata::kTopK, violindata::kTopInvM, violindata::kBackK, violindata::kBackInvM,
                                          violindata::kNodeArea, violindata::kRowY, violindata::kColX, violindata::kAirK,
                                          violindata::kSlugArea, violindata::kSlugInv, violindata::kPlugArea, violindata::kPlugInvM,
-                                         violindata::kPostBehind, violindata::kBridgeI, violindata::kBassJ, violindata::kTrebleJ,
-                                         820, 2300, 4, 0.031f, float(knob("PJ_AIR_HF", 2.2e-6))};
+                                         // (The post 0.65 of a node behind the treble foot, 14.5 mm, the viola's place at the
+                                         // violin's size (Viola.md, finding 11), not the design's 0.3 mm, under the foot: of
+                                         // 0.0135, 0.25, 0.45, 0.65 and 0.8 the keys' most even (4.4 -> 3.9 dB, G5 .. C#6 on
+                                         // the E string 2 .. 4 dB up; the open A 1 dB down: it lies between the body's 370
+                                         // and 534 Hz modes, which no place of the post moves). Violin.md, 2026-12-03.)
+                                         kViolinOld ? violindata::kPostBehind : float(knob("PJ_VIOLIN_POST", 0.65)),
+                                         violindata::kBridgeI, violindata::kBassJ, violindata::kTrebleJ,
+                                         // (The f-holes over three cells: a violin's ~72 mm holes over its 22 mm cells. From
+                                         // one cell the slice of air at the bridge rang on the holes' plugs at 4.46 and 5.18
+                                         // kHz, Q 205 and 295, held down by the air's losses at 2.2e-6 s; over three they are
+                                         // gone, and the losses go to the viola's at the violin's size, 0.6e-6 s (Q 46 at
+                                         // 5.6 kHz). A0 269 -> 280 Hz.)
+                                         820, 2300, 4, 0.031f, float(knob("PJ_AIR_HF", kViolinOld ? 2.2e-6 : 0.6e-6)),
+                                         kViolinOld ? 1 : int(knob("PJ_VIOLIN_HOLES", 3))};
 
 BassBody::BassBody(double fs, const BodyData& data) : d_(data), dt_(float(1 / (fs * data.substeps))) {
   fs_ = fs;

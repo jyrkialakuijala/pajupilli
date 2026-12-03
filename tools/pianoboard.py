@@ -40,6 +40,12 @@ BRIDGES = (range(1, 21), range(21, 89))   # the keys on the bass bridge, on the 
 BRIDGE_MIN = 0.07               # the top of the long bridge: no nearer the front edge than this (m)
 RAD_FROM, RAD_FULL = 50.0, 120.0   # the board radiates fully from RAD_FULL up, rising from RAD_FROM (Hz)
 PATCH = 0.20                    # the patches' size (m)
+# (For other boards, set by their tools; as here, the grand's:)
+N_KEYS = 88                     # the points on the bridges ("keys": the harpsichord's are its 244 strings)
+THICKNESS = None                # a function (x, y, distance from the rim) -> h (m); None: H_MID thinning to H_EDGE
+BARS = []                       # more bars glued to the board: (line [(x, y), ...], width, height, E, rho) each,
+                                # bending as beams along their lines (a harpsichord's bridges, rails, cut-off bar, ribs)
+HOLES = []                      # holes in the board (x, y, radius): a rose
 
 # The outline (m): x from the belly rail (the keyboard's end) to the tail, y from the spine
 # (the straight bass side) across to the treble side. 2.12 m long: the longest plain string
@@ -126,10 +132,11 @@ def build():
     for i in range(nu):
         for j in range(nv):
             x, y = from_grain(u0 + (i - 0.5) * D, v0 + (j - 0.5) * D)
-            if inside(x, y) and edge_distance(x, y) > 0.4 * D:
+            if inside(x, y) and edge_distance(x, y) > 0.4 * D and not any(math.hypot(x - hx, y - hy) < hr for hx, hy, hr in HOLES):
                 idx[i + 1, j + 1] = len(pos)
                 pos.append((x, y))
-                h[i + 1, j + 1] = H_EDGE + (H_MID - H_EDGE) * min(1.0, edge_distance(x, y) / 0.35)
+                h[i + 1, j + 1] = (THICKNESS(x, y, edge_distance(x, y)) if THICKNESS else
+                                   H_EDGE + (H_MID - H_EDGE) * min(1.0, edge_distance(x, y) / 0.35))
     n = len(pos)
     pos = np.array(pos)
     M = np.zeros(n)
@@ -147,7 +154,7 @@ def build():
                 K[a, b] += coef * area * wa * wb
 
     # The ribs: every fifth column of the grid (12.5 cm), across the grain.
-    rib_cols = set(range(3, nu + 1, int(round(RIB_SPACING / D))))
+    rib_cols = set(range(3, nu + 1, int(round(RIB_SPACING / D)))) if RIB_SPACING else set()
     rib_ei = RIB_E * RIB_W * RIB_H ** 3 / 6    # (glued to the board: stiffer than the bar alone)
     # The bridges: the grid points nearest their lines.
     on_bridge = {}
@@ -186,6 +193,29 @@ def build():
                 for i, j, w in weights(x, y):
                     st[(i, j)] = st.get((i, j), 0) + c * w / D ** 2
             add([(i, j, w) for (i, j), w in st.items()], bridge_ei / D)
+    # The other bars (BARS) the same way, each its own section and wood; their mass along them.
+    bar_mass = {}
+    for line, bw, bh, be, brho in BARS:
+        pts = np.array(line, float)
+        seg = np.hypot(*np.diff(pts, axis=0).T)
+        along = np.concatenate([[0], np.cumsum(seg)])
+        ss = np.arange(0, along[-1], 0.5 * D)
+        for t in ss:
+            u, v = to_grain(np.interp(t, along, pts[:, 0]), np.interp(t, along, pts[:, 1]))
+            i, j = int(round((u - u0) / D + 0.5)) + 1, int(round((v - v0) / D + 0.5)) + 1
+            if 0 <= i < nu + 2 and 0 <= j < nv + 2 and idx[i, j] >= 0:
+                bar_mass[idx[i, j]] = bar_mass.get(idx[i, j], 0) + brho * bw * bh * 0.5 * D
+        ss = np.arange(0, along[-1], D)
+        line = [(np.interp(t, along, pts[:, 0]), np.interp(t, along, pts[:, 1])) for t in ss]
+        for a in range(1, len(line) - 1):
+            st = {}
+            for (x, y), c in ((line[a - 1], 1.0), (line[a], -2.0), (line[a + 1], 1.0)):
+                for i, j, w in weights(x, y):
+                    if 0 <= i < nu + 2 and 0 <= j < nv + 2:
+                        st[(i, j)] = st.get((i, j), 0) + c * w / D ** 2
+            add([(i, j, w) for (i, j), w in st.items()], be * bw * bh ** 3 / 6 / D)
+    for k, m in bar_mass.items():
+        M[k] += m
     for i in range(1, nu + 1):
         for j in range(1, nv + 1):
             if idx[i, j] < 0 and not (idx[i - 1:i + 2, j - 1:j + 2] >= 0).any():
@@ -229,7 +259,7 @@ def solve():
     w2, vec = np.linalg.eigh(K * s[:, None] * s[None, :])
     f = np.sqrt(np.maximum(w2[:N_MODES], 0)) / (2 * math.pi)
     shapes = vec[:, :N_MODES] * s[:, None]     # mass-normalised: sum m phi^2 = 1
-    phi = np.array([at_point(shapes, idx, origin, *bridge_point(k)) for k in range(1, 89)])  # [key][mode]
+    phi = np.array([at_point(shapes, idx, origin, *bridge_point(k)) for k in range(1, N_KEYS + 1)])  # [key][mode]
     # The patches: squares of the board; how much air each resonance moves over each
     # (the integral of its shape there, m^2 per unit of the resonance's motion).
     cell = {}
@@ -261,9 +291,9 @@ def solve():
         if sel.any():
             print(f'  radiation {lo}-{hi} Hz: the patches carry {np.median(have[sel] / full[sel]):.2f} of full radiation')
     patch_vol = patch_vol * np.maximum(1.0, share * full / np.maximum(have, 1e-12))[None, :]
-    key_patch = [int(np.argmin(np.hypot(*(patch_pos - np.array(bridge_point(k))).T))) for k in range(1, 89)]
+    key_patch = [int(np.argmin(np.hypot(*(patch_pos - np.array(bridge_point(k))).T))) for k in range(1, N_KEYS + 1)]
     return dict(f=f, phi=phi, patch_pos=patch_pos, patch_vol=patch_vol, key_patch=key_patch, mass=M.sum(),
-                area=len(M) * D * D, n=len(M))
+                area=len(M) * D * D, n=len(M), K=K, M=M, shapes=shapes, idx=idx, origin=origin, pos=pos)
 
 
 def tail(r):

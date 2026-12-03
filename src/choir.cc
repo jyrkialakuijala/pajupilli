@@ -756,6 +756,11 @@ void Ensemble::choirKey(int who, int key, int velocity) {
   key = std::clamp(key, 0, 127);
   int& h = choir_->held[key];
   if (velocity > 0) {
+    // (beyond the choir's range: choirAssign folds it by octaves)
+    int lo = 127, hi = 0;
+    for (int p = 0; p < kChoirParts; ++p)
+      if (choir_->role >= 0 ? p == choir_->role : choir_->var->parts >> p & 1) lo = std::min(lo, kChoirPart[p].lo), hi = std::max(hi, kChoirPart[p].hi);
+    if (key < lo || key > hi) compassNote(Compass::kFolded, key, lo, hi);
     h = std::clamp(velocity, 1, 127);
     choir_->owner[key] = who;
   } else {

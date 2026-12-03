@@ -3967,6 +3967,7 @@ Distance 5.28 (rank 2 of 129); the fonts disagree 1.8 JND. Keys 36,40,44,48,52,5
 
 - **Bows instead of plucking: level after 2 s −7 dB vs −92…−127; attack 708 ms vs 14–56; tristimulus-1 0.23 vs 0.86–0.96; centroid 16.8 vs 9.1–9.6 ERB**: FAULT, a bug. `BowPlayer::setPizzicatoOnly(true)` (src/bassinst.h:151) only sets `wait_ = 0`, and with `wait_ <= 0` `BowPlayer::noteOn` calls `strike()`, a bow stroke (src/bassinst.cc:673). The pluck happens only in `due()` for keys released while waiting. So GM 46 is the bowed section 3 dB down. Every other row follows from this.
 - **Onset 174 ms**: the same bug (a slow bow stroke).
+- **[fixed 2026-12-03]** Every key plucked by every seat (`BowPlayer::pizzKey`: the fingertip's pad over the fingerboard's end, the double basses' jazz pull; velocity the pull; the basses no longer 100 ms late). Its key levels refitted on its own plucks (`gmcompare` keys' measure, pajupilli only, against the fonts' stored shape: shape rms 3.5 dB raw, 1.5 dB with the row; the row is now applied to the plucking seats), its level against the piano +10.6 dB (`src/gmlevels_data.h`: the plucked section measured 14.3 dB under the fonts; after, 0.0). Starts 26 .. 55 ms in `-seq` (2 .. 169 before). The rest of this entry was not run again.
 
 Largest differences, by weighted score (pajupilli | FluidR3 | TimGM6mb | Jnsgm2 | SGM):
 

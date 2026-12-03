@@ -58,12 +58,33 @@ class HiHatPlayer : public Performer {
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
   void seed(unsigned s) override { rng_.reseed((uint64_t(31337) << 32) | s); }
+  // The foot's place on the pedal (CC 4: 0 up .. 1 down). The next 46 opens only as far as it
+  // lets; while the hat is open, the foot moving there moves the plates (a closing to 1 chokes).
+  void footController(double x) override;
+  // The foot's height for an open stroke, 0 (down) .. 1 (the open gap) (the pedal's travel: hold()).
+  static double heightOf(double cc) { return 1 - std::clamp(cc, 0.0, 1.0); }
+  // The drummer's plan for the next stroke (src/hatplan.h), 0 .. 1: a 42, how loosely it is held
+  // closed (0 pressed .. 1 the upper plate just resting); a 46, the foot's height (1 all the way).
+  void footNext(double h) { next_ = std::clamp(h, 0.0, 1.0); }
+  // K1: the closed hat's looseness (0 pressed, as written .. 1 the upper plate just resting on the
+  // lower: washy); K2: how far a 46 opens at most (1 all the way .. 0 barely). -seq: knob 1 X.
+  bool setKnob(int k, double x) override;
 
  private:
   double ur();
   void lean();          // where the rod leaves the upper plate hanging next
   void stroke(int velocity);
   void control(double dt);
+  // The foot held at height h (0 .. 1) on the pedal, the rod moving there at up to `speed` m/s.
+  // Below kRest of the travel the plates touch: pressed from the foot's force (h = 0) down to the
+  // upper plate's own light rest (h = kRest); above it they part, up to the open gap at 1.
+  void hold(double h, double speed);
+  double foot46() const;  // how high the foot goes for a 46 now
+  double cc4_ = -1;       // the foot controller's last value (-1: none sent: a 46 opens all the way)
+  double height_ = 0;     // where the foot holds the pedal now
+  double next_ = -1;      // the plan's height for the next stroke (-1: none)
+  double loose_ = 0, openCap_ = 1;
+  long traced_ = 0;
   HiHatModel& m_;
   Rng rng_{31337};
   enum Foot { kDown, kReady, kOpen } foot_ = kDown;

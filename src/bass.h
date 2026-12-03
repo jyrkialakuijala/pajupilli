@@ -122,8 +122,16 @@ struct BassSpec {
   // The body above its grid (src/bodybank.h): the level of a bank of resonances from about 1 kHz
   // up, against the far sound (0: none).
   double bankGain = 0;
+  // The bow's place by how loud (BowPlayer: near the bridge and flat at ff, far and tilted at pp)
+  // and its wandering: 1 on, 0 the place as before (1.12 - 0.3 x the velocity, held).
+  double bowReach = 0;
+  // The bank's band (Hz): its resonances from bankLo to bankHi, one per bankStep, its level falling
+  // faster above bankCorner (src/bodybank.h). The viola's: where its grid stops holding (26 mm
+  // between masses), a resonance per 80 Hz. A smaller body has them higher and fewer: each by
+  // its size (the plates' modal density goes with their area).
+  double bankLo = 900, bankHi = 9000, bankStep = 80, bankCorner = 4500;
 };
-extern const BassSpec kDoubleBassSpec, kCelloSpec, kViolaSpec, kViolinSpec;
+extern const BassSpec kDoubleBassSpec, kCelloSpec, kViolaSpec, kViolinSpec, kFiddleSpec;
 
 class Bass {
  public:
@@ -136,8 +144,12 @@ class Bass {
   // from the top's plane (rad; outward positive: the string then swings back
   // onto the fingerboard). finger: 0 index tip, 1 middle tip, 2 the jazz pull
   // (the two as one), 3 the thumb, 4 the flat finger (the index's side along
-  // the string), 5 the nail, -1: the tips take turns.
-  void pluck(int s, double stoppedLength, double depth, double where = 0.2, double angle = 0.3, int finger = -1);
+  // the string), 5 the nail, -1: the tips take turns. pad: the finger's contact along the string
+  // (m; 0: the finger's own width, as a jazz bassist's), for a smaller instrument's fingertip.
+  // (Strings stepped more than once a sample: the modes above ~19 kHz are not plucked, tapered off
+  // to nothing at 24 kHz, so that nothing above the output's band reaches the body's mean.)
+  void pluck(int s, double stoppedLength, double depth, double where = 0.2, double angle = 0.3, int finger = -1,
+             double pad = 0);
   // The left hand moves on a sounding string: a new length over `glide` s
   // (a slide; short: a hammer-on or pull-off), without a pluck.
   void setLength(int s, double stoppedLength, double glide);
@@ -171,6 +183,11 @@ class Bass {
   // along the bridge's crown at its notch: the outer strings partly towards
   // the top.
   void bow(int s, double speed, double force, double where, double rise = 0.02, double riseForce = 0);
+  // The hair's tilt, 0 .. 1 (before bow()): flat (0), all of the ribbon on the string, pressed
+  // evenly: a loud stroke near the bridge; tilted (1), the stick leaning towards the fingerboard,
+  // only its far 40 % touching, pressed hardest at its edge furthest from the bridge: pianissimo,
+  // a flute-like tone far from the bridge.
+  void setBowTilt(int s, double tilt) { str_[s].bowTilt = float(std::clamp(tilt, 0.0, 1.0)); }
   // The force for that speed and place: pressure 0 (the least that holds the
   // note) .. 1 (the most the string bears).
   // (harmonic n: the string swings in n parts, each as a string of its own.)
@@ -233,6 +250,7 @@ class Bass {
     alignas(64) float bowShape[kModes] = {};
     float bowSum = 0, bowBr = 0, bowV = 0, bowF = 0, bowVTo = 0, bowFTo = 0, bowK = 0.01f, bowKF = 0.01f, bowSin = 0, bowCos = 1;
     float bowNoise = 0, bowTors = 0, bowTw = 0, bowTwR = 0;
+    float bowTilt = 0, bowTiltAt = 0;   // the hair's tilt (Bass::setBowTilt), now and as the shape was made
     float bowBright = 1, bowBrightAt = 1;  // the bow's reach against bowWmax now; as the shape was made
     float bowTurn = 0;  // (a change of direction under way: the speed it came from)
     double bowDist = 0;
@@ -258,7 +276,7 @@ class Bass {
   double fs_, dt_;        // the strings' rate and step (the sample rate x oversample)
   double fsOut_, dtOut_;  // the sample rate: the body, what is heard
   int os_ = 1;
-  float feetYSum_ = 0, footBSum_ = 0, footTSum_ = 0;  // (the steps of one sample, summed)
+  float feetYSum_ = 0, footBSum_ = 0, footTSum_ = 0, srcSum_ = 0;  // (the steps of one sample, summed)
   float noiseK_ = 0.3f;
   BassBody body_;
   BodyBank bank_;      // the body's upper resonances (BassSpec::bankGain)

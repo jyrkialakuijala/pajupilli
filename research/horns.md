@@ -509,6 +509,16 @@ B = (1 / L_ecl) ∫₀^L (D₀ / D(x)) dx        (D₀ the minimum bore, L_ecl t
 The upsampling question: steepening creates harmonics above the model's Nyquist frequency (12–16 kHz for horn/trombone rates). Run N1
 **after** the resampler to 48 kHz. Pass p⁺ (band-limited) to the 48 kHz domain and warp there.
 
+
+**The horn, 2026-12-03.** N1 on the horn too: L_nl 1.7 m, by the measure the trumpet's 0.9 m was set
+with (the integral of D₀/D from the leadpipe on: 0.86 m on the trumpet's bore, 1.74 m on the
+horn's), read at 1519 mm, where the cylinder ends after the valves. Measured dry: at C5 velocity
+127 the centroid rises 556 -> 603 Hz (x1.08), below mezzo-forte nothing; most of the horn's notes
+under G4 cannot be blown past mezzo-forte (the slot folds into a flat and a sharp branch, `-cal`
+with `PJ_CALDEBUG`: C4 at dynamics 0.7 is -37 c at lips x0.94 and +19 c at x0.96), so its
+brassiness shows only where the lips reach ff. The lips pressed together when loud (the trumpet's
+dynH 1.2) were tried with it: 14 notes past 0.55 for 15 without, so left out.
+
 ---
 
 ## 7. The player

@@ -1,4 +1,5 @@
 #include "horn.h"
+#include "lipcontact.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +60,8 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   kQExp_ = knob("PJ_LIPQEXP", 0.4);       // ... rising as (fl / 300 Hz)^this above 300 Hz
   kTractQ_ = knob("PJ_TRACTQ", 6);       // the vowel's resonance (Embouchure::tract): its Q
   kEps_ = knob("PJ_LIPEPS", 0.02) * 1e-3;  // the opening's smoothing near shut (m)
+  contactK_ = lipContactKnob(inst, "PJ_LIPCONTACT", 0);  // (the lips' soft contact: lipcontact.h)
+  contactZ_ = lipContactKnob(inst, "PJ_LIPCONTACTZ", 0.5);
   kStroke_ = knob("PJ_VALVESTROKE", 0.007);  // a valve's press (s): a slurring finger is quick (slower, the half-valve between the notes is a hole in the legato)
   kRelease_ = knob("PJ_VALVEUP", 1.3);    // a valve's spring: the return stroke, x the press
   kMu_ = knob("PJ_LIPMU", 1);             // the lips' mass per area, x the design's
@@ -68,6 +71,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   kIn2_ = knob("PJ_LIP2R", 1) * lp_.r2;
   kInQ_ = knob("PJ_LIP2Q", 1) * lp_.q2;
   kInA_ = knob("PJ_LIP2A", 1) * lp_.a2;
+  inA_ = kInA_;
   // The lips at the first cell's centre: the cup's volume there, the throat
   // and backbore from it on.
   const double dx = bore_.dx(), half = 0.5 * dx;
@@ -267,6 +271,7 @@ void Horn::settle() {
   cur_.reed = target_.reed;
   cur_.lipPress = target_.lipPress;
   cur_.lipQ = target_.lipQ;
+  cur_.inward = target_.inward;
   cur_.tract = target_.tract;
   cur_.tractHz = target_.tractHz;
   cur_.noise = target_.noise;
@@ -287,6 +292,15 @@ void Horn::resetAir() {
   nlIn_ = nlOut_ = 0;
   nlMax_ = -1e9;
   nlPrev_ = nlPrev2_ = nlLp1_ = nlLp2_ = 0;
+}
+
+void Horn::fadeBore(float g) {
+  auto fade = [g](BoreState& st) {
+    float* f = reinterpret_cast<float*>(&st);
+    for (size_t i = 0; i < sizeof(st) / sizeof(float); ++i) f[i] *= g;
+  };
+  fade(bore_.s);
+  for (int k = 0; k < nValves_; ++k) fade(valve_[k].loop->s);
 }
 
 // Still: the flow and the loss states below ~1 mPa of plane-wave pressure,
@@ -362,6 +376,8 @@ void Horn::controlStep() {
   cur_.tract += (1 - std::exp(-blockDt / 0.004)) * (std::clamp(target_.tract, 0.0, 1.0) - cur_.tract);
   cur_.tractHz *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.tractHz, 50.0) / std::max(cur_.tractHz, 50.0)));
   H_ = std::clamp(kHk_ * lp_.hk / fl * cur_.lipPress, 0.0, 3e-3);  // (a tuba's low notes: 2.5 mm)
+  cur_.inward += (1 - std::exp(-blockDt / 0.02)) * (target_.inward - cur_.inward);
+  inA_ = kInA_ * cur_.inward;
   // The lips' Q: higher as their tension rises (the top notes need a sharper
   // lip to speak; lower down a sharp one splits the slot in two regimes).
   const double q = lp_.q * kQ_ * fastPow(std::max(1.0, fl / 300), kQExp_) * std::clamp(cur_.lipQ, 0.2, 5.0);
@@ -370,6 +386,13 @@ void Horn::controlStep() {
   // the vibrating mass falls as the tension rises).
   invMu_ = 1 / (kMu_ * lp_.mu * fastPow(std::max(1.0, 190 / fl), 0.7));
   out_.set(wl, g, 1 / fs_);
+  // (PJ_LIPCONTACT, lipcontact.h: the lips shut meet as a soft contact, this many times their own
+  // stiffness from the closing point on, damped PJ_LIPCONTACTZ of critical; trapezoidal, so the
+  // impact falls within the step instead of a stop at a sample)
+  if (contactK_ > 0) {
+    shutK_ = contactK_ * wl * wl;
+    shut_.set(wl * std::sqrt(1 + contactK_), g + 2 * contactZ_ * target_.contactZ * std::sqrt(contactK_) * wl, 1 / fs_);  // (the player's, each block: no state kept from the note before)
+  }
   if (kIn2_ > 0) in_.set(kIn2_ * wl, kIn2_ * wl / kInQ_, 1 / fs_);
   // The valves move: the port shuts as the loop's links open.
   bool moved = false;
@@ -402,7 +425,14 @@ float Horn::sample() {
   // mode open and the inward one shut.
   {
     const double f = dp_ * invMu_;
-    out_.step(f);
+    if (shutK_ > 0 && out_.x < -H_) {  // (the lips pressed together: the contact's spring)
+      const double fc = f - shutK_ * H_;
+      const double xn = shut_.t00 * out_.x + shut_.t01 * out_.v + shut_.b0 * fc;
+      out_.v = shut_.t10 * out_.x + shut_.t11 * out_.v + shut_.b1 * fc;
+      out_.x = xn;
+    } else {
+      out_.step(f);
+    }
     // Shut, they press together: no further than 0.2 mm past closing.
     if (out_.x < -H_ - 0.2e-3) {
       out_.x = -H_ - 0.2e-3;
@@ -413,7 +443,7 @@ float Horn::sample() {
   // The opening, smoothed near shut (softplus over kEps_); the tongue behind
   // the teeth stops the air.
   {
-    const double hr = H_ + out_.x - kInA_ * in_.x, e = kEps_;
+    const double hr = H_ + out_.x - inA_ * in_.x, e = kEps_;
     h_ = (hr > 20 * e ? hr : e * std::log1p(std::exp(hr / e))) * tongue_;
   }
   // --- The mouth: lungs -> glottis -> mouth, drained by the lips' flow.

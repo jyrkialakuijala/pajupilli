@@ -40,12 +40,12 @@ session's scratchpad). `tools/test.py cymbals()` checks the main ones.
     moved, two times in three to the other side). Between moves it wanders, so no two strokes
     land on the same spot: a few mm to a cm in r, a few degrees round.
   - **Ride brush strokes:** they go continuously from the slowed tip to the thrown fan by a "lean",
-    0–1. The lean is the velocity and, in a song (SongClock: 4/4 from beat 0), the beat: 1 and 3
-    leaned on, 2 and 4 light, offbeats between.
+    0–1. The lean is the velocity and, in a song (SongClock: the file's bar), a touch of the beat:
+    2 and 4 0.04 more, 1 and 3 0.04 less, offbeats between (since 2026-12-02; see 4).
     - Share of wire ends 0.4–1.
     - Arrival speed 0.6–1× the hand's.
     - Follow-through 0–1 mm.
-    - In a song, 1 and 3 are also up to 20 % faster and 2 and 4 slower.
+    - In a song, the hand's speed also ×(0.8 + 0.4 × the lean).
     - Live, the velocity alone.
   - **Crash, splash, china:** the shoulder at 0.9 R. A soft stroke (velocity < 48) is the tip at
     0.9 R.
@@ -149,6 +149,39 @@ session's scratchpad). `tools/test.py cymbals()` checks the main ones.
   - On a synthetic Brush-kit spang-a-lang at equal velocities, beats 1 and 3 come out 3.0 dB louder
     and 2 and 4 2.0 dB softer than with the emphasis off (`PJ_CYM_BEAT=0`). The same holds with a
     one-beat pickup.
+  - **Mended 2026-12-02** (weaknesses.md: "the brushed ride leans on 1 and 3"; the owner's default is a slight
+    accent on 2 and 4, `Hihat.md`). The guess above was wrong: a skip leads into 3 and 1, not 2 and 4, and the
+    beat was half the lean. Rendered, the ride alone, above 2 kHz, the first 30 ms of each stroke: the brush's
+    lean put 2 and 4 +4.6 dB over 1 and 3 on the test's spang-a-lang (+6.4 with the drummer's plan), +8.1 dB on
+    jazzy.mid (the plan alone +0.75), and 1 and 3 +6.3 dB on walking.mid's ride alone. Now the bar is the file's,
+    as the plan's and the brushed snare's, and the beat moves the lean by ±0.04: the brush alone +0.4 dB on 2
+    and 4; with the plan +1.1 (test), jazzy.mid +1.13, peace.mid (a ballad, Brush kit) +1.43 (before +2.71;
+    the plan alone +1.02); walking.mid with brushes (not read as jazz: no plan, the file's own accents on 1 and
+    3, -1.24 with the brush's beat off) -0.37 (before -7.51).
   - goodbait.mid selects the Brush kit only for its first 132 beats (then the Jazz, then the
     Standard kit), with five ride strokes in that part. Its brushed ride is too short to measure.
 - **Cost:** ride 1060 ns/sample (5.1 %), brushed 1280 (6.1 %), 18" crash 1280 (6.2 %).
+
+## 5. The hi-hat's continuous foot: half open (2026-12-03)
+
+The study, the build and the numbers: `Hihat.md` 7. In short, for this file's reader:
+
+- **The pedal is a height, 0 .. 1** (`HiHatPlayer::hold`): below 0.12 of it (`PJ_HH_REST`) the plates touch,
+  pressed from the foot's 25-60 N down to the upper plate's 2 N rest (`PJ_HH_LIGHT`); above, the rod rises to
+  the 6 mm open gap. Half open is the same model as closed and open (the 16 rim points, the rub, the air):
+  the upper plate leans on one side of the lower and a stroke knocks it into it ~1000 times a second
+  (`HiHat::knocks`, `PJ_HAT_TRACE=1`). Not a crossfade.
+- **The sizzle (second round, after the owner's "half open sounds like closed"):** while the foot
+  holds the plates lightly together the rims feel the plates' modes up to 14 kHz
+  (`PJ_HAT_RIMTOP_LIGHT`; pressed or apart 10 kHz as before): every knock rings the highs. The first
+  version's light-press rub (`PJ_HAT_RUBEXP` 0.5) is off again (1): it ate the level, and the tail was
+  the open hat's low ring (716 Hz) fading.
+- **Velocity 90:** the hit as loud as the open hat (-19.0 against -19.1 dB); the 3-12 kHz band at
+  200 ms 7 dB under its peak (closed 56, open 6); to -40 dB closed 0.15 s, closed resting 1.1 s, half
+  open (CC 102-110) 2.0-2.5 s, open 3.3 s; the tail's flatness ~0.01 (a noise) against the closed and
+  open hats' lines (<0.0001); ~1400 knocks a second. The closed hat, the chick and the open hat the old
+  binary's to the decimal.
+- **Reached by** CC 4 on the drum channel (0 open .. 127 closed, the e-drums' way; `-seq foot CC`), K1/K2
+  (looseness, opening), and the drummer's plan (`src/hatplan.h`: the lift's time, rock and pop choruses
+  washier, quiet sections less open). Tests: `tools/test.py hi_hat`.
+- **Cost:** random half-open playing 1840 ns/sample (8.8 % of a core, a loaded machine).

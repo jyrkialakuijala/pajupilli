@@ -8,7 +8,12 @@ ideas for building all of them from one description. The owner, 2026-12-02:
 > bodies and write into the ResonanceBody.md or similar there ideas
 
 This document is the sorting (section 1), the requirements (section 2), what is missing today
-(section 3), the ideas (section 4) and what is to be decided (section 5). Nothing is built.
+(section 3), the ideas (section 4), what is to be decided (section 5), and, after the owner's
+second word the same day, what the abstraction must leave room for (section 7):
+
+> think carefully about the resonance bodies with future extension and possible non-linearities
+
+Nothing is built.
 
 - **Read for it,** on 2026-12-02: every source that holds a body or something like one:
   `src/piano.h`, `src/piano.cc`, `src/pianoinst.cc`, `src/harpsichord.cc`, `src/dulcimer.cc`,
@@ -54,8 +59,10 @@ form. The differences between them are real, and section 2 collects them one by 
 
 A thing is a resonance body here when all three hold:
 
-1. **It is passive and linear:** it only answers. (A string, a reed, a membrane that is struck
-   are sounders, not bodies.)
+1. **It is passive:** it only answers, and never gives more than it was given. (A string, a
+   reed, a membrane that is struck are sounders, not bodies.) Every body in the program today
+   is also linear and fixed while it sounds; section 7 says why that is the simplest case and
+   not the rule.
 2. **Another sounder drives it** through a point or a few points.
 3. **It radiates the sound, or acts back on its sounder, or both.**
 
@@ -70,8 +77,8 @@ Strings on a board or a box: all three tests, and both radiating and acting back
 |---|---|---|---|---|
 | Grand, bright piano | a ribbed spruce soundboard | about 240 strings on 88 bridge points | 352 modes (256 of the plate from 80 Hz to 2.3 kHz, 96 broad ones to 10 kHz), 48 to 55 radiating patches | `src/piano.h`, `tools/pianoboard.py`, `tools/brightboard.py` |
 | Upright, honky-tonk | a rectangular board, 1.42 x 0.95 m | the same | the same form, 35 patches; the honky-tonk adds the case's air as three delays after the microphones | `tools/uprightboard.py`, `src/pianoinst.cc` |
-| Harpsichord | the grand's board, borrowed | 244 strings, each on the piano key's point of its pitch | the grand's, the strings' share doubled | `src/harpsichord.cc` |
-| Dulcimer | the grand's board, borrowed | 88 courses | the grand's, with no string loading it | `src/dulcimer.cc` |
+| Harpsichord | its own two boards (2026-12-03): a thin spruce main board, unbarred under the 8' and 4' bridges, and the 16''s strip by the bentside behind the 8' hitch-pin rail | 244 strings, each on its own bridge (8', 4', 16') where its length puts it | 448 modes (main board 256 to 2.5 kHz + 64 broad, 16' strip 96 to 1.6 kHz + 32 broad, a string's share of the other board nought), 32 patches; `PJ_HPSI_GRANDBOARD=1` the grand's as before | `src/harpsichord.cc`, `tools/harpsichordboard.py` |
+| Dulcimer | a trapezoidal box: a 6 mm spruce top, two bridges on braces into a birch-ply back, three chambers of air, two roses (2026-12-03) | 51 courses on two bridges | 352 modes (256 of top, back and air from 79 Hz to 3.6 kHz, 96 broad ones to 10 kHz), 31 patches and the roses | `src/dulcimer.cc`, `tools/dulcimerboard.py` |
 | Harp | a tapered board over a box with five holes | 47 strings on 47 points of the string bar | 126 modes (44 of board and air under 2.4 kHz, 82 broad to 10 kHz), 58 patches and 5 holes | `src/harp.h`, `tools/harpboard.py` |
 | Violin, viola, cello, contrabass; the plucked double bass; the string sections | top, back, sound post, the air, f-holes | 4 strings through a bridge with two feet | two grids of 16 x 8 masses and 16 air cells, run as about 200 modes; above 1 kHz a drawn bank of about 100 more | `src/bassbody.h`, `src/bodymodes.h`, `src/bodybank.h`, `tools/bassbody.py` |
 | Nylon, steel, jazz guitar | box, top, back; the archtop's carved top and neck | 6 strings on one point | 28, about 48 (*computed*) and 21 modes: 5 or 6 by hand, the rest drawn | `src/guitar.h`, `src/guitar.cc` |
@@ -148,7 +155,7 @@ Each requirement with who asks for it and how it is met today. The bodies of 1.2
 | M5 | Losses of several kinds that do not fall on all resonances alike: the wood's (growing with pitch), the air's, the plugs', radiation | bowed; piano and harp (wood 0.02 + computed radiation, widened above 250 Hz) | bowed: four kinds, so its resonances are complex numbers found by an eigen-solve at start-up |
 | M6 | Wood and air together: the box's air through its holes is among the resonances, and the holes are ways out | bowed (the air, the f-holes), harp (five holes), guitars (the air with the top near 100 Hz), banjo (the head with its air) | computed for bowed and harp; by hand for guitars and banjo |
 | M7 | The strings' standing pull as part of the body | harp (written into the board as springs) | the piano leaves it out |
-| M8 | The body is linear, always | all | met. What is not linear lives in the sounder or at the door (2.6) |
+| M8 | The body is linear | all, today | met everywhere. What is not linear lives in the sounder or at the door (2.6). Whether it must stay so: section 7 |
 
 ### 2.2 The door in
 
@@ -162,7 +169,7 @@ Each requirement with who asks for it and how it is met today. The bodies of 1.2
 | D6 | The bridge as a small body between string and body: a mass, two resonances of its own (up and down, rocking: the hill), a lever to two feet, a moment from each string's notch | bowed | bowed in full; banjo and fiddle write the bridge into the body's list; the piano has a rise of the treble bridge's give (x 4.8 at the top key); guitars have none |
 | D7 | Other things on a door that are neither sounder nor body: the strings' lengths behind the bridge, the tailpiece on its cord, the floor under an endpin | piano (3 partials a string), bowed | piano, bowed |
 | D8 | A door at the string's other end | koto (signs alternating by resonance) | koto |
-| D9 | A gain of its own for a door | piano (long strings louder by their length), harpsichord (x 2) | both, undone on the way back |
+| D9 | A gain of its own for a door | piano (long strings louder by their length), harpsichord (x 2 on the grand's board, `PJ_HPSI_GRANDBOARD`; x 1 on its own) | both, undone on the way back |
 | D10 | Pushes that are not from sounders: a knock on the rim, on a key's point, on the bridge's foot; with a shape and a delay | piano (8 at once), bowed (the thump), shamisen (the plectrum on the skin), tests | each its own |
 
 ### 2.3 The way back
@@ -243,8 +250,8 @@ makes these cheap.
 
 | What | Where it is said |
 |---|---|
-| The harpsichord has no board of its own: "the largest known fault". Its 16' row has none either; no lengths behind the bridge, no air in the case | `src/harpsichord.h`, `research/harpsichord.md` |
-| The dulcimer's board is "still the grand's", and with no dampers nothing loads it: it is the bare board the piano's code calls "a wolf no grand has". Not listened to for this | `src/dulcimer.cc`, `src/piano.cc` |
+| ~~The harpsichord has no board of its own~~ (fixed 2026-12-03: `tools/harpsichordboard.py`, its main board and the 16''s own strip). Still: no lengths behind the bridges, no air in the case | `src/harpsichord.h`, `research/harpsichord.md` |
+| (2026-12-03: the dulcimer has its own box now, research/chromatic_percussion.md 7.) With no dampers nothing loads its board: the bare board the piano's code calls "a wolf no grand has". Not listened to for this | `src/dulcimer.cc`, `src/piano.cc` |
 | The piano has no lid, no air under it, no frame; the strings' standing pull is left out | `research/piano.md` |
 | The harp's three lowest resonances (61.5, 84.5, 124.5 Hz) are left out; nothing was measured above 2.4 kHz | `tools/harpboard.py` |
 | A violin alone has no upper bank; a cello or bass in a section has none | `src/bass.cc` |
@@ -364,7 +371,7 @@ spring, not a set of resonances.
 
 ### 4.11 What stays outside, on purpose
 
-- The sounders, and anything not linear (the buzzing bridges, the tension's rise).
+- The sounders. What is not linear enters only in the four declared ways of 7.3.
 - Rooms: the organ's swell box and case, the rotary cabinet, the hall.
 - Loudspeakers.
 - The vocal tract and the wind instruments' air columns.
@@ -379,12 +386,20 @@ spring, not a set of resonances.
 - **Where the abstraction is tried first.** A new body tests it better than a moved one: the
   harpsichord's own board and the dulcimer's are the two largest gaps of section 3. The
   guitars are the smallest full body to move (one door, 21 to 48 resonances).
-- **The dulcimer's bare board:** whether wolf notes are heard on it today. For the ear.
+- **The dulcimer's bare board** (its own box since 2026-12-03): whether wolf notes are heard on it. For the ear.
 - **A bridge for the guitars and the piano** (4.4): wanted, or do their tables already carry
   it.
 - **Noises through the body** (4.7): the piano's action, the pick.
 - **Seats for guitars, harps and pianos** (4.8).
 - **The air resonators:** inside this abstraction later, or a form of their own (4.10).
+- **Passivity as the rule** (7.1), with an energy account in every body, in place of
+  "linear, always".
+- **The piano's reduced way back said as a small body** (7.3), before anything is hung on its
+  doors.
+- **Keeping the shapes in the tools' files** (F2): cheap now, and nothing can be put at a new
+  place on a body without it.
+- **The doors' immediate answer** (7.3, 7.4): whether the string and the body are to be solved
+  together in the sample. It decides the engine's form more than anything else here.
 
 ## 6. Corrected in `Resonances.md`
 
@@ -394,3 +409,115 @@ spring, not a set of resonances.
 - **"Their bridges give as a piano's does"** (the harpsichord and the dulcimer) does not hold:
   neither takes the grand's halved way back or its treble bridge's rise, the harpsichord's
   strings have twice the share, and nothing loads the dulcimer's board.
+
+## 7. Room for what is not fixed and not linear
+
+Sections 2 and 4 describe the body as every one of them is today: linear, and fixed once made.
+That is the simplest body, not the only one. This section is about what the abstraction must
+not close off. Nothing here is built or measured; where something is from the literature it is
+from memory and marked so.
+
+### 7.1 The rule is passivity, not linearity
+
+What makes a thing a body is that it gives back no more than it was given. A linear, fixed
+body does that trivially. So does a skin that stiffens when it is stretched, a loose part that
+rattles, a hole that hisses when the air goes through fast, a hand laid on a plate. They are
+all still bodies. What a body never is: a source.
+
+So the rule to build on is: **the body keeps an account of its energy, and the account never
+rises without a push.** Linearity is then a property a body may have, which makes it cheap.
+
+### 7.2 Where real bodies leave the simplest case
+
+| What | Heard as | Which instruments | In the code today |
+|---|---|---|---|
+| **A thin skin or shell stretches** when it swings far: its tension rises with the swing | the pitch starts sharp and glides down; a hard stroke is brighter than a soft one made louder | drum heads; a banjo's head, a shamisen's skin; a steel pan; later an erhu's skin, a tabla, frame drums, a resonator guitar's cone | the drum heads have it (`src/membrane.h`: the tension rises with the stretch energy, "and every mode with it"); the pan's note has its octave fed by its fundamental (`src/modal.h`, quadratic coupling). The banjo's and shamisen's skins, as bodies, are linear |
+| **Thick wood does it too, weakly** | hardly at all | soundboards, plates | none. From memory, measurements on piano soundboards put the part that is not linear some 30 to 50 dB under the rest at fortissimo (Ege, Boutillon and Rébillat, 2013): to be checked before it is leaned on |
+| **Things that touch and part** | a buzz, a rattle, a sizzle; it comes in above a level and has its own colour | snare wires on a head; a sitar's and a shamisen's buzzing bridge; later a cajón's wires on its front plate, a kalimba's buzzers, the membranes on a balafon's gourds, a hurdy-gurdy's buzzing bridge; also every fault: a loose brace, a snare that buzzes when the bass plays | the wires (`src/snare.cc`: contact points with loss) and the buzzing bridges (`src/modal.h`: a one-sided spring, force as the 1.5th power of the pressing) exist, each written for its own instrument |
+| **Parts held only by pressure** | nothing, until a loud note lifts one | a bridge's feet on the top, a sound post between the plates, a koto's movable bridges | all are fixed joints today |
+| **Air that hisses at a hole:** the loss at a hole grows with the flow | the air resonance is held back at loud notes; a breath of noise | a kick drum's port; a guitar's soundhole and the f-holes at strong low notes; a goblet drum's mouth | none; the holes are linear |
+| **Losses that depend on the level** (joints, glue, pads) | nothing clear | | none. Leave until something measured asks for it |
+| **The body's standing load** changes its resonances | the same instrument a little different after retuning or on a damp day | the strings' pull on a board (the harp has it written in, the piano leaves it out); a banjo head's tension; a drum's tuning for the piece | fixed numbers |
+| **Things that move, with no non-linearity at all** | | a hand or an arm on the body, a lid, a mute, a pedal, a fan, a movable bridge, the floor or a podium under an endpin | the piano's dampers, the bowed mute, the vibraphone's fan, the timpani's pedal, each its own way (2.5, 1.4) |
+
+Two things follow. The loud, characteristic cases are the ones that touch and part, and the
+thin skins. And most of what a body will be asked for later is not non-linear at all: it is
+a number of the body that moves while it sounds.
+
+### 7.3 Four declared ways in
+
+The linear core stays what it is: resonances, each stepped exactly. Anything else enters in
+one of four ways, and says which. A body with none of them costs what it costs today.
+
+| Way | What it is | Examples | What the engine must offer for it |
+|---|---|---|---|
+| **W1. At a door** | an element between a door and the ground, between two doors, or between a door and a sounder: a one-sided contact with loss, a spring that stiffens, a rub | rattles, buzzers, wires on a plate, a buzzing bridge, feet that can lift | the door's place and speed readable inside the sample; a push on it inside the same sample; and **the doors' immediate answer**: a small table saying how far door i moves in this sample for a push at door j, so that a stiff contact can be solved inside the sample and not one sample late |
+| **W2. On the whole body, or a named part of it** | one number that moves many resonances together | the stretch (pitch and brightness with level), a loss that grows with level; and the plain moving ones: pedal, hand, fan, damp air, a seat's own build | resonances whose pitch and loss can be moved by a common factor cheaply, each block, and for the stretch each sample; groups (the skin's resonances apart from the box's) |
+| **W3. Between named resonances** | a short list: these two feed that one | the pan's octave; anything gong-like | read a few resonances' states and push others; a list, not a full table |
+| **W4. At an air way out** | a hole whose loss grows with its flow | ports and sound holes | the hole as a door: its flow readable, a force back on it |
+
+- **Each such element says what energy it holds.** Then the whole body's account (7.1) can be
+  summed and tested: struck once and left alone, it must only fall.
+- **What must not happen:** a non-linearity written into the engine's step where no account
+  sees it.
+- **The piano's "less back than in"** (B6) is the one thing in today's bodies outside this
+  rule: a door that gives the strings half of what a passive bridge would. Its comment says
+  what it stands for: "a stiffer, heavier bridge and board, the strings handing their energy
+  over more slowly and singing longer". Said that way it is a small body under the strings
+  (4.4), which is passive. It should be said that way before anything non-linear is hung on
+  a piano's door.
+
+### 7.4 Stepping it
+
+- **The core:** each resonance turned exactly once a sample, as now. That is right whatever
+  pushes it.
+- **Soft things** (the stretch, a hole's loss, a moving number): the push or the factor taken
+  from the last sample. This is what the drum heads do. It is safe because the thing changes
+  slowly against a sample.
+- **Stiff things** (contacts): one sample late is where they fail: a stiff spring with a
+  sample's delay rings by itself or bursts. Three known ways, in rising order of work:
+  running the body twice a sample while a contact is closed; solving the few closed contacts
+  inside the sample with the doors' immediate answer (a small iteration over as many unknowns
+  as there are closed contacts); or a scheme that carries the contact's energy as a variable
+  of its own and needs one small solve a step, proved not to gain energy (from memory: the
+  work of Bilbao, Ducceschi and others from about 2019 on energy-stable schemes for
+  collisions; to be read before building).
+- **A gift to the linear case:** the string, the door and the body are joined with one
+  sample's delay today (R7), which is what makes the piano's rear lengths unsteady from a
+  share of 0.07. The doors' immediate answer is exactly what would let the string's end and
+  the body be solved together in the sample. So the table asked for by W1 would pay even if
+  no contact were ever built.
+
+### 7.5 What to leave room for
+
+Each is cheap to allow for now and dear to add later.
+
+| # | Leave room for | Why | Today |
+|---|---|---|---|
+| F1 | **The description is data with optional tables.** A body with no element of 7.3 has none of their cost | most bodies will stay plain | |
+| F2 | **Doors anywhere: keep the shapes, not only the rows.** The tools know each resonance's shape over the whole surface; the program keeps only its values at the doors that were built. Kept on a coarse grid in the file, a row can be made later for any point | a bridge that moves (the koto's), a knock at any place, a hand lying somewhere, a pickup or a contact microphone, a string added | the piano keeps a row a key and its patches; the grid stays in the tool |
+| F3 | **Doors of two kinds:** a force at a point, and a pressure over an area | holes, a skin's face, and the room's own sound coming in | force only, in the bodies of 1.2 |
+| F4 | **A way out is a way in.** By reciprocity the rows that radiate are the rows by which sound in the room drives the body | an unplayed piano with its pedal down humming when the band plays; a guitar's strings ringing along; a snare buzzing at the bass's note; a hollow guitar howling at its amplifier | the kick, the toms and the winds take the room's pressure; no string instrument's body does |
+| F5 | **Bodies on bodies, to any depth** (4.4): string, bridge, top, instrument, floor or podium, room; each joint either solved together or one sample apart, and saying which | the floor under an endpin or under a piano's legs is a body with doors | the stage floor is a one-way colouring |
+| F6 | **The body's numbers as inputs:** a few slow ones (the wood's stiffness, the air's, the losses, the load) that can be set for a seat, for a piece, for a block or for a sample | 7.2's last three rows, and the seats of 4.8, are one mechanism | fixed at making, except the piano's dampers |
+| F7 | **Any sample rate from one description:** the turning made from pitch and loss when the body is made; resonances above half the rate left out | 96 kHz renders; strings that run faster than their body | each body its own; the fiddle's strings have 48000 written in |
+| F8 | **Detail by need:** fewer resonances for a seat far back in a section or low in the mix; parts that sleep by themselves | 24 string players are 24 bodies | whole instruments sleep; nothing is thinned |
+| F9 | **Where each number came from,** in the data: computed, measured, drawn, by hand | so that a tool can list what is guessed (section 3 was collected by reading comments) | in comments only |
+| F10 | **A pattern for each way out,** not only "all round" and three directions | a lid, a cello's top at 2 kHz | three directions at most |
+| F11 | **A body made from a measurement:** a bridge's give or a tap, fitted into the same description | the bodies marked "no measurement" (section 3) | fits are each tool's own |
+| F12 | **Tests that hold for any body:** door i to door j answers as j to i; the energy account only falls; the meter of 4.9; and, when a body is moved to the new form, the old and the new sounding the same | this is how a moved body is known to be the same body | none are common |
+| F13 | **State apart from tables.** What is shared by seats alike is the fixed tables; what an element of 7.3 remembers (is this contact closed, how stretched is the skin) is each instrument's own | sections; sleeping and waking must include the elements | the bowed bodies share their modes already |
+
+### 7.6 If one were built, which first
+
+By how much it would be heard. A judgement, not a measurement:
+
+1. **A contact at a door** (W1), with the doors' immediate answer. It gives the buzzers and
+   wires that some instruments are known by, it is the most demanding of the four on the
+   engine, and its table mends the delay of R7.
+2. **The room's sound in at the ways out** (F4). Linear, and with a contact it gives the
+   snare that buzzes with the bass: two small things making a familiar one.
+3. **A skin's stretch as a body's number** (W2), for the banjo and the shamisen, taken from
+   the drum heads' way.
+4. **A hole's loss with its flow** (W4), for the kick's port.
+5. **The wood's own non-linearity:** last, and only if a measurement asks for it.

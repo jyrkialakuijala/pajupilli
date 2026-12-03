@@ -69,6 +69,7 @@
 #include <vector>
 
 #include "calibrate.h"
+#include "compass.h"
 #include "rng.h"
 #include "room.h"
 #include "voice.h"
@@ -94,6 +95,7 @@ class Ensemble {
            const RoomSpec* room = nullptr, int players = 0);
   void noteOn(int midi, int velocity);
   void noteOff(int midi);
+  bool countsKeys() const;
   // A player setting, for every flute.
   void all(void (Performer::*set)(double), double x) {
     // (the brass section: a bend is each player's own fall, the dynamics its swell's base)
@@ -154,6 +156,9 @@ class Ensemble {
   void render(float* left, float* right, int n);  // 48 kHz, mixed, stereo
   void render(float* out, int n);                 // ... mono
   int resets() const;
+  // Every voice's air cleared (Tube::resetAir), the sections' and the shared part's too: -play's
+  // guard, when the part's sound blows up (src/midifile.cc, PJ_PART_CEIL). Not while it renders.
+  void resetAir();
   int lines() const { return lines_; }
   // (-play: the director's reading, bassVoices) A monosynth: a key over a held one takes its voice (a slur, or the pluck again if
   // it is hard), the next note the voice played last; a chord's keys get voices of their own.
@@ -167,6 +172,8 @@ class Ensemble {
   int lo() const { return lo_; }  // sounding range of the whole ensemble
   int hi() const { return hi_; }
   std::string describe() const;
+  // (-play) The file's notes it could not play as written (src/compass.h): counted while its keys are played.
+  CompassTally& compass() { return compass_; }
   const Room* mainRoom() const { return rooms_[1].get(); }  // (null: played without a room)
 
  private:
@@ -390,6 +397,7 @@ class Ensemble {
   bool panned_ = false;  // a stereo mix by each voice's pan (no room)
   double healAt_ = 0;    // when the tuning last healed (s)
   int lo_ = 127, hi_ = 0;
+  CompassTally compass_;
   // (-reinstrument) Keys up to an octave under `lowest`: struck as their octave and twelfth together, the missing note's 2nd and
   // 3rd partials, the twelfth's velocity x `fifth`.
  public:
@@ -421,6 +429,8 @@ class Ensemble {
   int self_ = -1, earFam_ = -1, earLog_ = 0;
   double earLim_ = 15;
   bool bandSolve_ = false;  // (a solve for the band's pull alone: not printed)
+  int presses_[128] = {};    // (a blown part's key held by how many of the file's notes: struck again before its off)
+  double pressedAt_[128] = {};  // (... and when it was struck last)
   bool rollFeed_ = false;   // (brass by ear, not the section's seats: the lips set for the pull)
   double wheel_ = 0;        // (... over the pitch wheel's roll)
   std::vector<std::vector<float>> buf_;

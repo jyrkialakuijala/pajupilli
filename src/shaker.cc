@@ -26,6 +26,20 @@ Shaker::Type typeOf(const Instrument& inst) {
 }
 }  // namespace
 
+// Each kind's own seed (Rng mixes it). The maracas', shaker's, tambourine's and jingle bell's are
+// the numbers they had (as calibrated and heard: the same particles); the cabasa and the caxixi
+// had the shaker's (their seeds came from the length of the name), now their own.
+static uint32_t shakerSeed(Shaker::Type t) {
+  switch (t) {
+    case Shaker::Type::kShaker: return 47527;
+    case Shaker::Type::kCabasa: return 47528;
+    case Shaker::Type::kCaxixi: return 47529;
+    case Shaker::Type::kTambourine: return 79203;
+    case Shaker::Type::kJingleBell: return 87122;
+    default: return 55446;  // (the maracas)
+  }
+}
+
 bool shakerInstrument(const Instrument& inst) {
   for (const char* n : {"maracas", "shaker", "cabasa", "tambourine", "jingle-bell", "caxixi"})
     if (std::strcmp(inst.name, n) == 0) return true;
@@ -989,7 +1003,7 @@ float Shaker::sample() {
 }
 
 ShakerModel::ShakerModel(const Instrument& inst)
-    : Tube(inst), sh_(inst.fs, typeOf(inst), uint32_t(std::strlen(inst.name) * 7919u + 13u)) {}
+    : Tube(inst), sh_(inst.fs, typeOf(inst), shakerSeed(typeOf(inst))) {}
 
 void ShakerModel::resetAir() {
   Tube::resetAir();

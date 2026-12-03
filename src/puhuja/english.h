@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "puhuja.h"
+#include "rng.h"
 
 namespace puhuja {
 
@@ -56,7 +57,8 @@ class EnglishReader {
   bool expandAbbreviation(bool bare);
   int phraseSyllables() const;
   bool symmetricAt(size_t j) const;  // parallel halves split at word j
-  float phraseHash() const;  // after a '.': true if it was not a sentence end
+  float phraseHash() const;
+  Rng phraseRng() const;  // (the phrase's own draws, from its words: english.cc)  // after a '.': true if it was not a sentence end
   void addNumber(const std::string& digits);
   void sayPhrase(char end);  // end: '.', '?', ',' (continues) ...
   void pause(int stops);

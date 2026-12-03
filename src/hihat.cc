@@ -27,6 +27,7 @@ HiHatSpec hiHatSpec() {
   s.rimK = knob("PJ_HAT_RIMK", 1.5e5);
   s.rimLoss = knob("PJ_HAT_RIMLOSS", 20);
   s.rimRub = knob("PJ_HAT_RIMRUB", 60);
+  s.rubExp = knob("PJ_HAT_RUBEXP", 1);
   s.tilt = knob("PJ_HAT_TILT", 0.010);
   s.wobbleK = knob("PJ_HAT_WOBBLEK", 5);
   s.wobbleLoss = knob("PJ_HAT_WOBBLELOSS", 0.06);
@@ -34,6 +35,9 @@ HiHatSpec hiHatSpec() {
   s.cavity = knob("PJ_HAT_CAVITY", 2.5e-3);
   s.jet = knob("PJ_HAT_JET", 1e-3);
   s.leak = knob("PJ_HAT_LEAK", 0.3e-3);
+  s.patches = int(knob("PJ_HAT_PATCHES", 16));
+  s.rimTop = knob("PJ_HAT_RIMTOP", 10000);
+  s.rimTopLight = knob("PJ_HAT_RIMTOP_LIGHT", 14000);
   s.under = knob("PJ_HAT_UNDER", 0.5);
   s.gain = knob("PJ_HAT_GAIN", 1);
   s.brush = BrushSpec();
@@ -55,37 +59,48 @@ HiHat::HiHat(double fs, const HiHatSpec& spec)
     : s_(spec), fs_(fs), dt_(1 / fs), top_(fs, spec.top), bot_(fs, spec.bottom) {
   brush_.reset(new Brush(fs, top_, spec.brush, 7));
   np_ = s_.patches;
-  auto upTo = [&](Plate& p) {
+  auto upTo = [&](Plate& p, double top) {
     int n = 0;
-    while (n < p.modes() && p.frequency(n) < s_.rimTop) ++n;
+    while (n < p.modes() && p.frequency(n) < top) ++n;
     return std::min((n + 15) / 16 * 16, p.modes());
   };
-  nt_ = upTo(top_);
-  nb_ = upTo(bot_);
-  phT_.assign(size_t(np_) * nt_, 0);
-  phB_.assign(size_t(np_) * nb_, 0);
-  px_.resize(np_); py_.resize(np_); fRim_.assign(np_, 0);
+  // The rims feel the modes up to rimTop when pressed or apart (an economy: there the knocks are
+  // few, or held), and up to rimTopLight when the foot holds them lightly together (half open,
+  // resting: holdNear), where each knock is the sound: its highs are the sizzle. (Over ~14 kHz a
+  // bending half wave, ~6 mm, is about the rims' contact length: averaged out. [E])
+  ntLo_ = upTo(top_, s_.rimTop);
+  nbLo_ = upTo(bot_, s_.rimTop);
+  sT_ = ntHi_ = std::max(ntLo_, upTo(top_, s_.rimTopLight));
+  sB_ = nbHi_ = std::max(nbLo_, upTo(bot_, s_.rimTopLight));
+  nt_ = ntLo_;
+  nb_ = nbLo_;
+  phT_.assign(size_t(np_) * sT_, 0);
+  phB_.assign(size_t(np_) * sB_, 0);
+  px_.resize(np_); py_.resize(np_); fRim_.assign(np_, 0); was_.assign(np_, 0);
   std::vector<float> ph(std::max(top_.modes(), bot_.modes()));
   const double rc = s_.rimAt * top_.radius();
   for (int p = 0; p < np_; ++p) {
     const double th = 2 * kPi * (p + 0.37) / np_;
     px_[p] = float(rc * std::cos(th)); py_[p] = float(rc * std::sin(th));
     top_.shape(rc, th, ph.data());
-    std::copy(ph.begin(), ph.begin() + nt_, phT_.begin() + size_t(p) * nt_);
+    std::copy(ph.begin(), ph.begin() + sT_, phT_.begin() + size_t(p) * sT_);
     bot_.shape(rc, th, ph.data());
-    std::copy(ph.begin(), ph.begin() + nb_, phB_.begin() + size_t(p) * nb_);
+    std::copy(ph.begin(), ph.begin() + sB_, phB_.begin() + size_t(p) * sB_);
   }
-  // What a rim point's two sides give in speed, in one sample, per unit force.
-  rimG_.resize(np_);
-  {
+  // What a rim point's two sides give in speed, in one sample, per unit force (with the modes felt).
+  for (int hi = 0; hi < 2; ++hi) {
+    std::vector<float>& G = hi ? rimGHi_ : rimGLo_;
+    const int nt = hi ? ntHi_ : ntLo_, nb = hi ? nbHi_ : nbLo_;
+    G.resize(np_);
     const double mT = top_.mass(), mB = bot_.mass(), R = top_.radius();
     for (int p = 0; p < np_; ++p) {
       double g = 1 / mT + 1 / mB + rc * rc * (4 / (mT * R * R) + 4 / (mB * R * R));
-      for (int k = 0; k < nt_; ++k) g += double(phT_[size_t(p) * nt_ + k]) * phT_[size_t(p) * nt_ + k];
-      for (int k = 0; k < nb_; ++k) g += double(phB_[size_t(p) * nb_ + k]) * phB_[size_t(p) * nb_ + k];
-      rimG_[p] = float(dt_ * g);
+      for (int k = 0; k < nt; ++k) g += double(phT_[size_t(p) * sT_ + k]) * phT_[size_t(p) * sT_ + k];
+      for (int k = 0; k < nb; ++k) g += double(phB_[size_t(p) * sB_ + k]) * phB_[size_t(p) * sB_ + k];
+      G[p] = float(dt_ * g);
     }
   }
+  rimG_ = rimGLo_;
   sPhi_.assign(top_.modes(), 0);
   for (int which = 0; which < 2; ++which) {
     Plate& h = which ? bot_ : top_;
@@ -149,6 +164,7 @@ void HiHat::reset() {
   b_.ax = s_.tilt;
   // Closed, the foot resting on the pedal.
   target_ = 0;
+  holdNear(true, false);
   rod_ = -force_ / s_.clutchK;
   rodV_ = 0;
   p_ = u_ = 0;
@@ -177,6 +193,16 @@ double HiHat::gap() const {
   for (int p = 0; p < np_; ++p)
     g = std::min(g, (t_.z + t_.ax * px_[p] + t_.ay * py_[p]) - (b_.z + b_.ax * px_[p] + b_.ay * py_[p]));
   return g;
+}
+
+double HiHat::rimSwing() const {
+  double m = 0;
+  for (int p = 0; p < np_; ++p) {
+    double z = 0;
+    for (int k = 0; k < nt_; ++k) z += double(phT_[size_t(p) * sT_ + k]) * top_.q()[k];
+    m = std::max(m, std::fabs(z));
+  }
+  return m;
 }
 
 double HiHat::tiltOfTop() const { return std::hypot(t_.ax - b_.ax, t_.ay - b_.ay); }
@@ -230,7 +256,7 @@ float HiHat::sample() {
     double gv = (t_.vz + t_.wx * px_[p] + t_.wy * py_[p]) - (b_.vz + b_.wx * px_[p] + b_.wy * py_[p]);
     float f = 0;
     if (near) {
-      const float *a = &phT_[size_t(p) * nt_], *b = &phB_[size_t(p) * nb_];
+      const float *a = &phT_[size_t(p) * sT_], *b = &phB_[size_t(p) * sB_];
       float zt = 0, wt = 0, zb = 0, wb = 0;
       for (int k = 0; k < nt_; ++k) { zt += a[k] * qT[k]; wt += a[k] * vT[k]; }
       for (int k = 0; k < nb_; ++k) { zb += b[k] * qB[k]; wb += b[k] * vB[k]; }
@@ -250,6 +276,8 @@ float HiHat::sample() {
       }
     }
     fRim_[p] = f;
+    if (f > 0 && !was_[p]) ++knocks_;
+    was_[p] = f > 0;
     area += std::max(g, s_.leak) * ds;
   }
   {
@@ -257,8 +285,12 @@ float HiHat::sample() {
     for (int p = 0; p < np_; ++p) sum += fRim_[p];
     press_ += 0.01f * (float(sum) - press_);
     if (press_ > 0.01f) {
-      top_.rub(rubT_.data(), press_);
-      bot_.rub(rubB_.data(), press_);
+      // (PJ_HAT_RUBEXP under 1: rims held lightly together slip further under the same rub, the loss
+      // as the press to it, the same at 30 N, while the foot holds them near. The default 1: in
+      // proportion; 0.5 was tried for the half-open hat and ate its sizzle, Hihat.md 7.3.)
+      const float rate = rubExp_ == 1 ? press_ : float(30 * std::pow(press_ / 30.0, rubExp_));
+      top_.rub(rubT_.data(), rate);
+      bot_.rub(rubB_.data(), rate);
     }
   }
   // The air between: squeezed out through the rims' gap (the faster the

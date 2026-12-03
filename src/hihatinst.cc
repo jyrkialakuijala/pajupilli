@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 
 #include "knob.h"
 #include "vmath.h"
@@ -75,6 +76,14 @@ void HiHatPlayer::stroke(int velocity) {
   }
 }
 
+namespace {
+// The pedal's travel: below kRest of it the plates touch, the upper resting on the lower with
+// kLight N at kRest and pressed harder the further down (PJ_HH_REST, PJ_HH_LIGHT); a 46 under a
+// foot held all the way down still lets the plates loose to half of that (a "loose closed" hat).
+double restShare() { static const double k = std::clamp(knob("PJ_HH_REST", 0.12), 0.01, 0.9); return k; }
+double lightForce() { static const double k = std::max(knob("PJ_HH_LIGHT", 2.0), 0.2); return k; }
+}  // namespace
+
 void HiHatPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
@@ -85,19 +94,24 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
   if (midi == 42 || midi == 46) brushKey_ = false;
   if (midi == 43 || midi == 47) { brushKey_ = true; --midi; }
   if (midi == 46) {
-    if (foot_ != kOpen) { lean(); h.pedal(1, 0.5, closeForce_, leanX_, leanY_); }
+    // (as far as the foot lets it: all the way, unless the foot controller holds it lower: half open)
+    const double up = std::max(std::min(next_ >= 0 ? next_ : foot46(), openCap_), 0.5 * restShare());
+    if (foot_ != kOpen) lean();
+    if (foot_ != kOpen || std::fabs(up - height_) > 1e-3) hold(up, 0.5);
     strokeIn_ = foot_ == kDown ? 0.004 : 0;  // (from closed: as the rims part)
     strokeVel_ = velocity;
     foot_ = kOpen;
     liftIn_ = closeIn_ = -1;
   } else if (midi == 42) {
     closeForce_ = 25 + 35 * v;
+    // (the foot down, or only resting on the pedal: the plates touching, pressed lightly: loose, washy)
+    const double loose = std::clamp((next_ >= 0 ? next_ : loose_) * restShare(), 0.0, restShare());
     if (foot_ != kDown) {
       const double gap = std::max(h.gap(), 0.0);
-      h.pedal(0, 1.2, closeForce_, leanX_, leanY_);
+      hold(loose, 1.2);
       strokeIn_ = std::min(gap / 1.2, 0.008) + 0.002;
     } else {
-      h.pedal(0, 1.2, closeForce_, leanX_, leanY_);
+      hold(loose, 1.2);
       strokeIn_ = 0;
     }
     strokeVel_ = velocity;
@@ -107,6 +121,7 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
   } else if (midi == 44) {
     closeSpeed_ = 0.25 + 1.0 * v;
     closeForce_ = 20 + 60 * v;
+    h.holdNear(true);
     if (foot_ == kDown) {  // the foot was resting: up a little first, then down
       lean();
       h.pedal(0.5, 0.6, closeForce_, leanX_, leanY_);
@@ -116,10 +131,50 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
       closeIn_ = -1;
     }
     foot_ = kDown;
+    height_ = 0;
     strokeIn_ = -1;
     // Keeping time with the foot: it comes up again, ready for the next.
     liftIn_ = since42_ > 1.5 ? 0.18 : -1;
   }
+  next_ = -1;
+}
+
+bool HiHatPlayer::setKnob(int k, double x) {
+  if (k == 0) { loose_ = std::clamp(x, 0.0, 1.0); return true; }
+  if (k == 1) { openCap_ = std::clamp(x, 0.0, 1.0); return true; }
+  return false;
+}
+
+void HiHatPlayer::hold(double up, double speed) {
+  HiHat& h = m_.hat();
+  const double r = restShare(), f0 = lightForce();
+  up = std::clamp(up, 0.0, 1.0);
+  height_ = up;
+  h.holdNear(up < 1, up > 0 && up < 1);
+  if (up >= 1) {
+    h.pedal(1, speed, closeForce_, leanX_, leanY_);  // (all the way: as the open hat always was)
+  } else if (up <= r) {
+    const double d = 1 - up / r;
+    h.pedal(0, speed, f0 + (std::max(closeForce_, f0) - f0) * d * d, leanX_, leanY_);
+  } else {
+    h.pedal((up - r) / (1 - r), speed, closeForce_, leanX_, leanY_);
+  }
+}
+
+double HiHatPlayer::foot46() const {
+  if (cc4_ < 0) return 1;
+  return std::max(heightOf(cc4_), 0.5 * restShare());
+}
+
+void HiHatPlayer::footController(double x) {
+  cc4_ = std::clamp(x, 0.0, 1.0);
+  if (foot_ != kOpen) return;  // (closed or resting: it waits for the next 46)
+  if (cc4_ >= 1) {             // all the way down: the open hat closed by the foot (the chick on the ringing pair)
+    hold(0, closeSpeed_);
+    foot_ = kDown;
+    return;
+  }
+  hold(foot46(), 0.3);
 }
 
 void HiHatPlayer::control(double dt) {
@@ -130,6 +185,7 @@ void HiHatPlayer::control(double dt) {
   if (liftIn_ >= 0 && (liftIn_ -= dt) < 0 && foot_ == kDown) {
     lean();
     h.pedal(0.6, 0.08, closeForce_, leanX_, leanY_);
+    height_ = 0.6;
     foot_ = kReady;
   }
 }
@@ -141,6 +197,11 @@ void HiHatPlayer::render(float* out, int n) {
     tick(m / fs_);
     control(m / fs_);
     m_.process(out + i, m);
+    // (PJ_HAT_TRACE=1: every 5 ms the rim points touching, the knocks so far, the gap, the upper plate's tilt; tools/test.py)
+    static const bool trace = knob("PJ_HAT_TRACE", 0) > 0;
+    if (trace && (++traced_ % 15) == 0)
+      std::fprintf(stderr, "hat %.4f s touching %d knocks %ld gap %.3f mm tilt %.4f press %.3f N swing %.4f mm\n", traced_ * 16 / fs_, m_.hat().touching(),
+                   m_.hat().knocks(), m_.hat().gap() * 1e3, m_.hat().tiltOfTop(), m_.hat().press(), m_.hat().rimSwing() * 1e3);
   }
   blowing_ = !m_.hat().asleep();
 }

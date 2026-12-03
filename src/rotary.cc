@@ -64,6 +64,7 @@ void Rotary::setup(double fs, uint32_t seed, double spread, bool log, double spe
   a5000_ = 1 - std::exp(-2 * M_PI * 5000 * dt_);
   a1500_ = 1 - std::exp(-2 * M_PI * 1500 * dt_);
   a800_ = 1 - std::exp(-2 * M_PI * 800 * dt_);
+  aOut_ = 1 - std::exp(-2 * M_PI * 5 * dt_);
   log_ = log;
   rng_.reseed((uint64_t(seed) << 8) | 1);
   auto urand = [this] { return rng_.sym(); };  // -1 .. 1
@@ -240,7 +241,12 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
     driveFor_ = drive_;
     drivePow_ = fastPow(std::max(drive_, 1e-3), 0.3);
   }
-  const double amp = y / drivePow_;
+  // The output transformer: the push-pull pair's imbalance rectifies a little (its even harmonics,
+  // the point of it), a mean following the level; the transformer passes no offset, and the
+  // speakers' cones would turn none into sound (their pressure follows the cone's acceleration).
+  // First order at ~5 Hz: the lowest wheel's 32.7 Hz 0.1 dB down.
+  outDc_ += aOut_ * (y - outDc_);
+  const double amp = (y - outDc_) / drivePow_;
   // The crossover.
   const double lo = biquad(amp, xa_, xb_, lp1_);
   double hi = biquad(amp, xhb_, xb_, hp1_);
@@ -551,7 +557,7 @@ void RotaryRoom::reset() {
 
 void LesliePair::setup(double fs) {
   static const double kSpeed[2] = {1.1724, 1.0811};
-  for (int c = 0; c < 2; ++c) les_[c].setup(fs, 7311u + 7919u * c, 0.07, false, kSpeed[c], c ? 1.20 : 0.0, c ? 1.17 : 0.0);
+  for (int c = 0; c < 2; ++c) les_[c].setup(fs, (7311u << 4) | uint32_t(c), 0.07, false, kSpeed[c], c ? 1.20 : 0.0, c ? 1.17 : 0.0);
   room_.setup(fs, {{0.3, 2.0, 25 * M_PI / 180}, {0.3, -2.0, -25 * M_PI / 180}});
   roomMics_ = std::getenv("PJ_ROTARY_MICS") == nullptr || std::string(std::getenv("PJ_ROTARY_MICS")) != "close";
 }

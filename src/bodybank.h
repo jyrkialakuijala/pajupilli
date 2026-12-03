@@ -30,7 +30,11 @@ namespace pajupilli {
 
 class BodyBank {
  public:
-  void init(double fs, double lo = 900, double hi = 9000, double spacing = 80, double q = 35, uint32_t seed = 7) {
+  // (corner: where the level falls faster; the whole shape, its coming in and its 6 dB an octave,
+  // moves with it: a smaller body's at corner / 4500 x the viola's frequencies)
+  void init(double fs, double lo = 900, double hi = 9000, double spacing = 80, double q = 35, uint32_t seed = 7,
+            double corner = 4500) {
+    const double sc = corner / 4500;
     const int n = std::max(0, int((hi - lo) / spacing));
     n_ = n;
     for (auto* v : {&b0_, &a1_, &a2_, &x1_, &x2_, &y1_, &y2_, &ps_, &pd_, &m_, &d0_, &d1_, &d2_}) v->assign(n, 0.0f);
@@ -43,10 +47,10 @@ class BodyBank {
       b0_[k] = float(alpha / (1 + alpha));
       a1_[k] = float(-2 * std::cos(w) / (1 + alpha));
       a2_[k] = float((1 - alpha) / (1 + alpha));
-      // In: between 800 Hz and 1.5 kHz; out: above 4.5 kHz.
-      const double u = std::clamp((f - 800) / 700, 0.0, 1.0);
+      // In: between 800 Hz and 1.5 kHz; out: above 4.5 kHz (a viola's: x sc).
+      const double u = std::clamp((f - 800 * sc) / (700 * sc), 0.0, 1.0);
       // (and a body's answer to a force falls as the frequency rises: 6 dB an octave from 1.5 kHz)
-      const double level = u * u * (3 - 2 * u) / (1 + std::pow(f / 4500, 2)) * std::min(1.0, 1500 / f);
+      const double level = u * u * (3 - 2 * u) / (1 + std::pow(f / corner, 2)) * std::min(1.0, 1500 * sc / f);
       // The feet's sum and their difference, in its own shares (the difference the more: the
       // bridge rocks).
       ps_[k] = float(0.5 * rnd() * level);

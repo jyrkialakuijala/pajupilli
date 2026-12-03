@@ -226,6 +226,7 @@ Sfx::Sfx(Type t, double fs) : t_(t), fs_(fs), dt_(1 / fs), set_(fs) {
     case kSea:
       bub_.resize(384);
       for (Bubble& b : bub_) b.on = false;
+      bubDcA_ = 1 - std::exp(-2 * M_PI * 5 * dt_);
       break;
     case kPhone:
       break;
@@ -499,6 +500,7 @@ float Sfx::sample(float* side) {
           break;
         }
       }
+      float by = 0, bsd = 0;
       for (Bubble& b : bub_) {
         if (!b.on) continue;
         const float re = b.re * b.c - b.im * b.s, im = b.re * b.s + b.im * b.c;
@@ -509,9 +511,21 @@ float Sfx::sample(float* side) {
         b.c = std::sqrt(1 - s2 * s2);
         b.s = s2;
         const float o = b.amp * b.re;
-        y += o;
-        sd += b.pan * o;
+        by += o;
+        bsd += b.pan * o;
         if (b.re * b.re + b.im * b.im < 1e-8f) b.on = false;
+      }
+      // Each bubble rings from its sine phase (no click), so its decaying wave has a net area,
+      // ~1/w of its swing, on the side its first swing takes: thousands a second at the crash add
+      // up to an offset swelling and ebbing with the wave. A bubble's pressure at the microphone
+      // has none (it follows the bubble's volume accelerating, which starts and ends at rest):
+      // taken off below the bubbles (a first-order high-pass at 5 Hz; the largest bubbles ring at
+      // ~150 Hz and more, untouched).
+      {
+        bubDc_ += bubDcA_ * (by - bubDc_);
+        bubSdDc_ += bubDcA_ * (bsd - bubSdDc_);
+        y += float(by - bubDc_);
+        sd += float(bsd - bubSdDc_);
       }
       // The froth: bubbles too small and many to follow, a hiss.
       const float n = urand();
@@ -657,7 +671,9 @@ float Sfx::sample(float* side) {
       const double tau = 0.0012, t0 = 3 * tau, z = (tp - t0) / tau;
       double o = pulseAmp_[0] * z * std::exp(-z * z);                          // the slap (BVI)
       const double tz = (tp - 0.012) / 0.006;
-      o -= 0.35 * pulseAmp_[0] * std::exp(-tz * tz);                           // thickness noise
+      // thickness noise, a negative pulse; its mean over the passage (its area 0.006 sqrt(pi) over
+      // the passage's length) given back, so each passage's wave has no offset
+      o -= 0.35 * pulseAmp_[0] * (std::exp(-tz * tz) - 0.006 * std::sqrt(M_PI) * 4 * std::max(rot, 0.1));
       tailPh_ += 2 * 6.5 * rot * dt_;                                           // the tail rotor (2 blades)
       const double tt = (tailPh_ - std::floor(tailPh_)) / (2 * 6.5 * std::max(rot, 0.1)), zt = (tt - 0.002) / 0.0006;
       o += 0.25 * spin_ * zt * std::exp(-zt * zt);
@@ -779,7 +795,10 @@ float Sfx::sample(float* side) {
       // The bullet's N-wave, then the blast (Friedlander) and its ground reflection.
       const double tn = 0.0003;
       double o = t < tn ? 0.4 * (1 - 2 * t / tn) : 0;
-      auto blast = [&](double tb) { return tb >= 0 ? (1 - tb / T) * std::exp(-1.8 * tb / T) : 0.0; };
+      // (Friedlander's form with its decay equal to the positive phase, (1 - t/T) exp(-t/T): its
+      // negative phase as large as its positive one, as a far-field pressure must be; with exp(-1.8 t/T)
+      // it had 0.25 T of net area, an offset under every shot)
+      auto blast = [&](double tb) { return tb >= 0 ? (1 - tb / T) * std::exp(-tb / T) : 0.0; };
       o += blast(t - 0.004) + 0.5 * blast(t - 0.0065);
       heliLp_ += 0.85 * (o - heliLp_);  // (a little band limit)
       y = float(shotP_ * heliLp_);

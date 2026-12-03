@@ -255,6 +255,29 @@ notes over 10 c (limit 7), with `PJ_HORNSOFTLIPS=0` too (7 this morning: the low
 C#4, D4). listen/horn-soft-{slurred,tongued}-{blown-less,lips-closer}-listen.wav: the line at
 dynamics 0.15 both ways.
 
+**The other brass, 2026-12-03** (weaknesses.md 2.2: "loudness mostly a gain"). The trumpet, the
+trombone and the tuba with lips 2 too, the trumpet with 1, the breath as before, each on its own new
+calibration (`-cal`, notes whose softest dynamics is 0.15 or under, before -> after):
+
+| instrument | held down to 0.15 | only from 0.35 up | velocity 16..127 by the model alone (dry, no gain) |
+|---|---|---|---|
+| trumpet (lips 1) | 4 -> 5 of 31 (to 0.25: 5 -> 10) | 26 -> 21 | C4 10.7 -> 12.0 dB, C5 6.0 -> 6.3, G3 -0.8 -> 1.1 |
+| trumpet (lips 2, tried) | 4 -> 16 of 31 | 26 -> 15 | C5 6.0 -> 9.5 dB, G4 11.1 -> 14.2, G3 -0.8 -> 2.2 |
+| trombone | 16 -> 38 of 42 | 12 -> 1 | F2 -1.9 -> 4.5, C3 2.5 -> 7.7, G3 10.6 -> 14.6 |
+| tuba | 6 -> 28 of 38 | 25 -> 9 | C2 0.1 -> 10.2, G2 1.4 -> 6.9, C3 1.7 -> 5.6 |
+
+The trumpet keeps lips 1: with 2 its soft notes came out brighter than its mezzo-forte (a pp
+phrase's centroid 1.22 of the ff one's, 0.90 before; G4 alone at pp 444 -> 617-741 Hz: lips nearly
+together close for most of each cycle), with 1 the phrase is 0.87. The loud side is unchanged
+(the tuba's 11 notes capped at 0.55 or under stay capped). A soft key
+from rest on lips together, breathed in, spoke the trombone's G3 44 c flat and the tuba's C2 not
+at all; with the light "da" the calibration plays (`PJ_BRASS_BREATHFIX` 1's start) both in tune,
+so that is their default now (the horn keeps its breath attack). The trombone's C4 and F4 at
+velocity 16 were 21 and 13 c flat before (the breath attack on a clamped dynamics), +8 and +11
+now. The velocity gain rows of the three and of the brass section were moved by what the model's
+own curve moved (velcurve.py -emit-winds' measure, before and after), the level per velocity
+kept; their volume-line maps measured again. The practised slurs were not practised again.
+
 ## 11. The horn's bell turned with the dynamics (2026-11-24, off by default)
 
 The owner: "what about turning the horn down when playing pianissimo and flaring it towards the

@@ -200,7 +200,9 @@ void Tube::setHoles(const char* pattern, double fingerSpeed) {
   for (int i = 0; i < nHoles_; ++i) {
     if (!hole_[i].present) continue;
     const char c = i < n ? pattern[i] : 'o';
-    hole_[i].target = c == 'x' ? 0 : c == 'h' ? (hole_[i].finger ? kHalf_ : 0.5) : 1;
+    // ('1'..'9': a finger shading the hole, that many tenths of it open: a player's half-hole
+    // slid to tune the note, as the shehnai's komal notes are.)
+    hole_[i].target = c == 'x' ? 0 : c == 'h' ? (hole_[i].finger ? kHalf_ : 0.5) : c >= '1' && c <= '9' ? 0.1 * (c - '0') : 1;
     hole_[i].glideStroke = 0;
   }
   if (glide_ != 0) {

@@ -56,7 +56,7 @@ def kw(x,sr=48000):
 from concurrent.futures import ThreadPoolExecutor
 P={'trumpet':(56,54,84),'trombone':(57,40,74),'tuba':(58,28,60),'horn':(60,41,77),
 'soprano-sax':(64,58,87),'alto-sax':(65,50,80),'tenor-sax':(66,45,75),'baritone-sax':(67,38,68),'oboe':(68,58,90),'english-horn':(69,52,81),'bassoon':(70,34,72),'clarinet':(71,50,88),
-'piccolo':(72,74,100),'flute':(73,60,94),'recorder':(74,72,93),'pan-flute':(75,55,91),'shakuhachi':(77,60,88),'whistle':(78,74,96),'ocarina':(79,72,90)}
+'piccolo':(72,74,100),'flute':(73,60,94),'recorder':(74,72,93),'panflute':(75,55,91),'shakuhachi':(77,60,88),'whistle':(78,74,96),'ocarina':(79,72,90)}
 L=[.1,.2,.3,.4,.5,.6,.7,.8,.9]; S=.6
 def chunk(a):
     n,pr,keys=a; f=W+'/tmp/m_%s_%d'%(n,keys[0]); D=len(L)*S+.6
@@ -64,7 +64,9 @@ def chunk(a):
     with open(f+'.txt','w') as h:
         for i in range(len(keys)):
             for j,l in enumerate(L): h.write(f'1 {i*D+j*S:.3f} {l}\n1 {i*D+j*S+S-.02:.3f} {l}\n')
-    log=render(f+'.mid',f+'.wav',{'PJ_LINE_FILE':f+'.txt','PJ_WIND_BREATH_SHARE':1,'PJ_DIRECTOR_WINDDB':0},['-director','off','-room','dry'])
+    # (PJ_LINES=0: the physics alone. With the lines on, by default since 2026-12-02, the line given is played
+    # through the map itself, its 20 dB a unit of gain less the map: the map measured itself, ~15 dB a unit.)
+    log=render(f+'.mid',f+'.wav',{'PJ_LINE_FILE':f+'.txt','PJ_WIND_BREATH_SHARE':1,'PJ_DIRECTOR_WINDDB':0,'PJ_LINES':0},['-director','off','-room','dry'])
     x,sr=wav(f+'.wav'); y=np.sqrt((np.stack([kw(x[:,c]) for c in range(x.shape[1])],1)**2).mean(1)); os.remove(f+'.wav')
     out=[]
     for i,k in enumerate(keys):

@@ -930,7 +930,8 @@ void Ensemble::brassBuild(int mode) {
   B.committed.assign(n, -1);
   for (int i = 0; i < n; ++i) {
     const BrassSeatDef& d = B.voicer->seat(i);
-    const Instrument* in = findInstrument(d.inst);
+    // (a seat's lips as at HEAD: PJ_BRASS_STEADY is the solo players', lipcontact.h)
+    const Instrument* in = &plainLips(*findInstrument(d.inst));
     auto& c = B.cals[d.inst];
     if (!c) c.reset(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
     Member m{in, c.get()};
@@ -1003,6 +1004,11 @@ void Ensemble::brassExpression(double x) {
 void Ensemble::brassOn(int key, int velocity) {
   BrassState& B = *brass_;
   if (key < 0 || key > 127) return;
+  if (B.voicer && B.voicer->seats() > 0) {  // (a key beyond every seat: the voicing folds it by octaves)
+    int lo = 127, hi = 0;
+    for (int i = 0; i < B.voicer->seats(); ++i) lo = std::min(lo, B.voicer->seat(i).lo), hi = std::max(hi, B.voicer->seat(i).hi);
+    if (key < lo || key > hi) compassNote(Compass::kFolded, key, lo, hi);
+  }
   // (a key struck again: its old note goes first)
   if (sheld_[key] > 0) brassOff(key);
   // An onset: keys within 35 ms of the first are one chord.

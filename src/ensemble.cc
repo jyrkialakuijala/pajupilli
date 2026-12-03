@@ -521,7 +521,23 @@ int Ensemble::reach(int key) const {
   return key;
 }
 
+// A blown part's key struck again before its note was let go (two of the file's notes on one key,
+// overlapping): the first note's off left the second silent at once, a trumpet's 1 s note cut to
+// 0.1 s. Its offs counted (PJ_KEY_COUNT, 1: the brass and the brass section; 0: as before): the
+// key goes up with the last. (A struck or plucked one is let go at the first off, as a key is.)
+// Only an off within PJ_KEY_COUNT_S (0.3 s) of the new strike is taken as the old note's: a file's
+// note-on that never had its off would otherwise hold the key past every later note.
+bool Ensemble::countsKeys() const {
+  static const bool kOn = knob("PJ_KEY_COUNT", 1) > 0;
+  return kOn && (brass_ || (!f_.empty() && f_[0].v->instrument().lip()));
+}
+
 void Ensemble::noteOn(int key, int velocity) {
+  CompassScope compassScope(&compass_);
+  if (key >= 0 && key < 128 && countsKeys()) {
+    ++presses_[key];
+    pressedAt_[key] = now_;
+  }
   if (trickLo_ <= 0 || key < 0 || key > 127) { keyOn(key, velocity); return; }
   if (key >= trickLo_ - 12 && key < trickLo_) {
     for (int i = 0; i < 2; ++i) {
@@ -539,6 +555,11 @@ void Ensemble::noteOn(int key, int velocity) {
 }
 
 void Ensemble::noteOff(int key) {
+  if (key >= 0 && key < 128 && countsKeys()) {
+    static const double kWithin = knob("PJ_KEY_COUNT_S", 0.3);
+    if (presses_[key] > 1 && now_ - pressedAt_[key] < kWithin) { --presses_[key]; return; }
+    presses_[key] = 0;
+  }
   if (trickLo_ <= 0 || key < 0 || key > 127) { keyOff(key); return; }
   if (key >= trickLo_ - 12 && key < trickLo_) {
     for (int i = 0; i < 2; ++i) {
@@ -558,7 +579,10 @@ void Ensemble::keyOn(int key, int velocity) {
   if (brass_) { brassOn(key, velocity); return; }
   if (strings_) { sectOn(key, velocity); return; }
   if (!kids_.empty()) { hitOn(key, velocity); return; }
-  key = reach(key);
+  if (const int r = reach(key); r != key) {
+    if (key >= 0 && key <= 127) compassNote(Compass::kFolded, key, lo_, hi_, r);
+    key = r;
+  }
   if (key < 0 || key > 127) return;
   if (offs_ > 0 && offAt_[key] >= 0) { offAt_[key] = -1; --offs_; }  // (struck again: let go for it)
   if (owner_[key] >= 0) release(key);
@@ -591,7 +615,7 @@ void Ensemble::keyOn(int key, int velocity) {
     // whose range has it moves to it (its old key stays held under the new one).
     int f = nearestHeld(key), p = key;
     if (f < 0) f = pickFree(key, &p);
-    if (f < 0) return;
+    if (f < 0) { compassNote(Compass::kSilent, key, lo_, hi_); return; }
     if (verbose_ && own && f_[f].held)
       say(stderr, "move: %s%d to %s (from %s%d)\n", name(key), key / 12 - 1, f_[f].label.c_str(),
                    name(f_[f].v->player().sounding()), f_[f].v->player().sounding() / 12 - 1);
@@ -602,7 +626,9 @@ void Ensemble::keyOn(int key, int velocity) {
   if (own) f = pickFree(key, &p);
   if (f < 0) { f = nearestHeld(key); p = key; }
   if (f < 0) { f = 0; p = fold(0, key, nullptr); }
-  if (p < 0) return;
+  if (p < 0) { compassNote(Compass::kSilent, key, f_[f].lo, f_[f].hi); return; }
+  if (p != key) compassNote(Compass::kFolded, key, f_[f].lo, f_[f].hi, p);
+  else compassPlain(p);
   take(f, key, p, velocity);
 }
 
@@ -861,7 +887,9 @@ void Ensemble::retune() {
   // the instrument's cut-off, 12 dB an octave above it (measured on the models at mf: the
   // trumpet's about 1.2 kHz, the trombone's 500 Hz, the horn's 450 Hz, the tuba's 250 Hz; the
   // dynamics move them little), each normalised to its power.
-  static double specW[64][64], specD[64][64];
+  // (each render thread its own: -play renders the parts in a pool, and one shared array let two
+  // sections overwrite each other's pulls)
+  static thread_local double specW[64][64], specD[64][64];
   if (spectral_) {
     static const double kWin = knob("PJ_BRASS_JI_WINDOW", 36), kSpecW = knob("PJ_BRASS_JI_W", 1.0);
     std::vector<std::pair<double, double>> spec[64];  // (log2 of the harmonic number, level)
@@ -1025,6 +1053,7 @@ void Ensemble::retune() {
 }
 
 void Ensemble::render(float* left, float* right, int n) {
+  CompassScope compassScope(&compass_);  // (a key a player takes up later, a stroke's hold)
   if (choir_) { choirRender(left, right, n); return; }
   if (brass_) { brassRender(left, right, n); return; }
   if (strings_) { sectRender(left, right, n); return; }
@@ -1341,6 +1370,12 @@ int Ensemble::resets() const {
   for (const Section& k : kids_) r += k.ens->resets();
   if (clientIdx_ == 0 && shareKid()) r += shareKid()->resets();
   return r;
+}
+
+void Ensemble::resetAir() {
+  for (Slot& s : f_) s.v->model().resetAir();
+  for (Section& k : kids_) k.ens->resetAir();
+  if (Ensemble* e = shareKid()) e->resetAir();
 }
 
 }  // namespace pajupilli

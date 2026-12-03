@@ -1,4 +1,5 @@
 #include "jazzguitar.h"
+#include "compass.h"
 #include "heard.h"
 
 #include <algorithm>
@@ -545,6 +546,7 @@ void JazzGuitarPlayer::single(const Asked& a) {
   Guitar& g = m_.guitar();
   const int top = kOpen[5] + g.frets();
   int midi = a.midi;
+  if (midi < kOpen[0] || midi > top) compassNote(Compass::kFolded, midi, kOpen[0], top);
   while (midi > top) midi -= 12;
   while (midi < kOpen[0]) midi += 12;
   const JazzStroke* p = glideNow_ ? nullptr : planned(a.key);

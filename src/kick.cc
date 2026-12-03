@@ -179,6 +179,7 @@ KickSpec kickSpec(const char* name) {
 Kick::Kick(double fs, const KickSpec& spec)
     : s_(spec), fs_(fs), dt_(1 / fs), bat_(fs, spec.batter), res_(fs, spec.reso), air_(spec.air) {
   phi_.assign(bat_.modes(), 0.0f);
+  home_ = s_.beaterR;
   place(s_.beaterR);
   // The microphones in front of the resonant head: each mode of a head by its
   // shape, summed over the head with each patch's distance and its delay at
@@ -409,7 +410,9 @@ void KickPlayer::noteOn(int midi, int velocity) {
   static const bool always = knob("PJ_KICK_BURY", 0) > 0;
   // 35 a little lower on the head (more ring), 36 nearer the middle; each
   // stroke a little elsewhere (the foot is not a machine).
-  const double r = (midi == 35 ? 0.22 : 0.12) + 0.03 * (ur() - 0.5);
+  // (from the kind's own place: the jazz kicks 0.12 R, the studio kick 0.06, at the middle; was
+  // 0.12 for every kind, the table's place unread)
+  const double r = m_.kick().home() + (midi == 35 ? 0.10 : 0.0) + 0.03 * (ur() - 0.5);
   m_.kick().strike(beaterSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, hold_ || always);
 }
 

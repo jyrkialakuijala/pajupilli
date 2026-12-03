@@ -1,4 +1,6 @@
 #include "pianoinst.h"
+#include "pianotrim_data.h"
+#include "uprighttrim_data.h"
 #include "organ.h"
 #include "songclock.h"
 
@@ -133,11 +135,62 @@ bool setPianoTuning(const std::string& name) {
 }
 const char* pianoTuningName() { return gPianoTuning.c_str(); }
 
+// The grand's later work on the upright and the honky-tonk (GrandPiano.md 8; PJ_UP_GRANDWORK=0: as before,
+// byte-identical), what of it is the strings', the felt's and the hammers', not the concert grand's own board:
+// the bass's bloom, the upper partials' shorter sustain from the mid-bass up, the pitch's rise at a loud blow, a
+// hammer on a ringing string stopping part of its swing, the long strings louder by their length (the grand's
+// knobs: PJ_PIANO_BLOOM, _HIDECAY, _GLIDE, _RESTRIKE; the length's own, PJ_UP_BASSLEN), the nap packing down (_NAPPACK); the owner's
+// voicing of 2026-12-02 on the upright's own break (its wound strings A0 .. B2, 27 keys, where the grand's are
+// 20): the wound keys' felt x 0.9506, the plain keys' x 1.01, their hammers x 0.98; the hereditary felt
+// (PJ_UP_RELAXMIX, 1); the treble's hammers half as heavy (PJ_UP_TREBLEMH, 0.5) and the upright's felt steeper
+// (PJ_UP_TREBLECOL, 3; the honky-tonk's worn, grooved felt 0, PJ_HONKY_TREBLECOL), each treble key played by the
+// stroke that keeps its level (PJ_UP_TREBLETRIM, uprighttrim_data.h). Not taken: the concert grand's treble
+// bridge, its bridge and board's sustain, its strings behind the bridge (an upright's are muted with cloth), its
+// scale and stretch, the blow's vowels (never heard against none).
+static PianoDesign uprightGrandWork(PianoDesign d, bool honky) {
+  static const bool kOn = knob("PJ_UP_GRANDWORK", 1) != 0;
+  if (!kOn) return d;
+  d.napPack = knob("PJ_PIANO_NAPPACK", 1.0);
+  d.bloom = knob("PJ_PIANO_BLOOM", 1);
+  d.hiDecay = knob("PJ_PIANO_HIDECAY", 0.5);
+  d.glide = knob("PJ_PIANO_GLIDE", 1);
+  d.restrike = knob("PJ_PIANO_RESTRIKE", 0.6);
+  d.bassLength = knob("PJ_UP_BASSLEN", 1);  // (its own knob: the upright's bass the most changed, +2-4 dB against the middle)
+  constexpr int kWound = 27;  // (src/upright.cc: A0 .. B2 on the bass bridge)
+  static const double kPlainMh = knob("PJ_PIANO_PLAINMH", 0.98);
+  static const double kLowFelt = knob("PJ_PIANO_LOWFELT", 0.9506), kHiFelt = knob("PJ_PIANO_HIFELT", 1.01);
+  for (int key = 1; key <= 88; ++key) {
+    PianoKey& s = d.key[key - 1];
+    if (key > kWound) s.mh *= kPlainMh;
+    s.K *= key <= kWound ? kLowFelt : kHiFelt;
+  }
+  // (the wound strings' softer hammers, grandDesign's on keys 1-20 back by 25, carried to the upright's own
+  // wound keys: 1-27, back by 32; the honky-tonk's worn hammers on top)
+  {
+    const double kK = knob("PJ_PIANO_KWOUND", 0.6), kC = knob("PJ_PIANO_COLOURWOUND", 2.0), kP = knob("PJ_PIANO_PIVOTWOUND", 12.0);
+    for (int key = 21; key <= kWound + 5; ++key) {
+      PianoKey& s = d.key[key - 1];
+      const double wg = std::clamp((25 - key) / 5.0, 0.0, 1.0), wu = std::clamp((kWound + 5 - key) / 5.0, 0.0, 1.0);
+      if (wu <= wg) continue;
+      s.K *= fastPow(kK, wu - wg);
+      s.colour *= (1 + (kC - 1) * wu) / (1 + (kC - 1) * wg);
+      s.pivot *= fastPow(kP, wu - wg);
+    }
+  }
+  d.relaxMix = knob("PJ_UP_RELAXMIX", 1);
+  d.trebleMh = knob("PJ_UP_TREBLEMH", 0.5);
+  d.trebleCol = honky ? knob("PJ_HONKY_TREBLECOL", 0) : knob("PJ_UP_TREBLECOL", 3);
+  // (the honky-tonk's tacks heard as before over the brighter blow: their knock x PJ_HONKY_TACKWORK, 1.15; the attacks'
+  // 2-6 kHz +1.2 dB over the tackless, as it was, where at x 1 it fell to +0.5: tools/test.py honky_tonk)
+  if (honky) d.tackHard *= knob("PJ_HONKY_TACKWORK", 1.15);
+  return d;
+}
+
 static PianoDesign designFor(const Instrument& inst) {
   if (dulcimer(inst)) return dulcimerDesign();
   if (std::strncmp(inst.name, "harpsichord", 11) == 0) return harpsichordDesign();
-  if (honkyTonk(inst) && uprightDesign) return honkyTonkDesign(uprightDesign());
-  if (upright(inst) && uprightDesign) return uprightDesign();
+  if (honkyTonk(inst) && uprightDesign) return uprightGrandWork(honkyTonkDesign(uprightDesign()), true);
+  if (upright(inst) && uprightDesign) return uprightGrandWork(uprightDesign(), false);
   // The grands: the concert grand, and the bright piano's semi-concert grand, which keeps its own
   // scale (lengths, wire, stiffness), felt, board and microphones (src/brightgrand.cc) and takes
   // the rest of the grand's voicing.
@@ -195,6 +248,14 @@ static PianoDesign designFor(const Instrument& inst) {
   // (0.97 x 0.98), and above them x PJ_PIANO_HIFELT, 1 % harder: the owner 2026-12-02)
   static const double kLowFelt = knob("PJ_PIANO_LOWFELT", 0.9506), kHiFelt = knob("PJ_PIANO_HIFELT", 1.01);
   for (int key = 1; key <= 88 && !bright; ++key) d.key[key - 1].K *= key <= 20 ? kLowFelt : kHiFelt;
+  // (the concert grand's felt the hereditary one, PJ_PIANO_RELAXMIX: its share, 0 .. 1; the owner 2026-12-02, after
+  // hearing it against the wool's ("perhaps 70 % ... 30 %", then "100 %"); the other pianos keep the wool's)
+  d.relaxMix = bright ? 0 : knob("PJ_PIANO_RELAXMIX", 1);
+  // (the concert grand's treble hammers half as heavy, their felt steeper, PJ_PIANO_TREBLEMH / PJ_PIANO_TREBLECOL,
+  // its keys played by the strokes that keep their levels (PJ_PIANO_TREBLETRIM, pianotrim_data.h): the owner
+  // 2026-12-02, the level-matched pair "is ok"; the other pianos as they were)
+  d.trebleMh = bright ? 1 : knob("PJ_PIANO_TREBLEMH", 0.5);
+  d.trebleCol = bright ? 0 : knob("PJ_PIANO_TREBLECOL", 3);
   d.massPower = knob("PJ_PIANO_MASSPOWER", 1);  // (1: the blow is 1/2 m v^2, the same v curve on every key; over 1: the bass hammers more)
   d.restrike = knob("PJ_PIANO_RESTRIKE", 0.6);  // (a hammer on a ringing string stops part of its swing: 0 none)
   d.bassLength = knob("PJ_PIANO_BASSLEN", 1);  // (the long strings louder by their length: 1 as it, 0.5 as its root, 0 none)
@@ -208,6 +269,11 @@ static PianoDesign designFor(const Instrument& inst) {
 }
 
 PianoModel::PianoModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, designFor(inst)) {
+  // (the dulcimer's courses: only those of its compass ring; the piano's other keys are never computed and
+  // do not ring along: PJ_DULCIMER_ALLKEYS=1, all 88 as before)
+  if (dulcimer(inst) && !knob("PJ_DULCIMER_ALLKEYS", 0))
+    for (int k = 0; k < piano_.keys(); ++k)
+      if (k + 21 < inst.lo || k + 21 > inst.hi) piano_.sympathetic(k, false);
   if (std::strncmp(inst.name, "harpsichord", 11) != 0) {
     const double db[2] = {knob("PJ_PIANO_EQ1_DB", 1.0), knob("PJ_PIANO_EQ2_DB", 1.0)}, hz[2] = {knob("PJ_PIANO_EQ1_HZ", 1000), knob("PJ_PIANO_EQ2_HZ", 3000)};
     for (int k = 0; k < 2; ++k) {
@@ -216,8 +282,9 @@ PianoModel::PianoModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, des
     }
   }
   // (the action's knock: the hammered pianos)
+  // (the honky-tonk's too, with the grand's later work (uprightGrandWork): a worn upright's action knocks as any)
   if (std::strcmp(inst.name, "grand-piano") == 0 || std::strcmp(inst.name, "bright-piano") == 0 ||
-      std::strcmp(inst.name, "upright-piano") == 0) {
+      std::strcmp(inst.name, "upright-piano") == 0 || (honkyTonk(inst) && knob("PJ_UP_GRANDWORK", 1) != 0)) {
     actGain_ = float(knob("PJ_PIANO_ACTION", 3.0));  // (by ear: ~-26 dB under a middle C at its start, ~-15 dB in the top octave)
     actOn_ = actGain_ > 0;
     pearlGain_ = float(knob("PJ_PIANO_PEARL", 0.6));
@@ -288,6 +355,21 @@ void PianoModel::resetAir() {
   lpZm_[0] = lpZm_[1] = lpZs_[0] = lpZs_[1] = 0;
   eqM_[0] = eqM_[1] = eqS_[0] = eqS_[1] = 0;  // (the mild high lift's shelves, the same)
   for (Box* b : {&boxM_, &boxS_}) *b = Box();
+  // (and every other resonance and follower the model carries: the action's knock, the floor under
+  // the foot, the sole, the breath's filters, the hammer's tick, the pearls, the smoothed power the
+  // foot is scaled to; any of them holding a NaN brought it back each block)
+  for (int b = 0; b < kActBands; ++b)
+    for (int m = 0; m < kActModes; ++m) actRe_[b][m] = actIm_[b][m] = 0;
+  for (int m = 0; m < kFloorModes; ++m) flRe_[m] = flIm_[m] = 0;
+  for (Contact& c : sole_) c = Contact();
+  clickEnv_ = clickLo_ = clickHi_ = 0;
+  soRe_ = soIm_ = 0;
+  loud_ = 0;
+  brT_ = 1e9;
+  brLo_[0] = brLo_[1] = brHi_ = 0;
+  for (int b = 0; b < kActBands; ++b) tick_[b] = tickHp_[b][0] = tickHp_[b][1] = 0;
+  for (Pearl& p : pearl_)
+    for (int m = 0; m < kPearlModes; ++m) p.re[m] = p.im[m] = 0;
 }
 
 float PianoModel::sample() {
@@ -600,7 +682,7 @@ PianoPlayer::PianoPlayer(PianoModel& m) : Performer(m), m_(m) {
     pedalDown_ = true;  // (lifted before the first note: no knock)
     setHold(true);
   }
-  if (dulcimer(m.instrument())) { lo_ = 43; hi_ = 93; }  // G2 .. A6
+  if (dulcimer(m.instrument())) { lo_ = m.instrument().lo; hi_ = m.instrument().hi; }  // (G2 .. A6: src/bassinst.cc)
 }
 
 int PianoPlayer::fold(int midi) const {  // (an instrument of a smaller compass: by octaves into it)
@@ -609,9 +691,12 @@ int PianoPlayer::fold(int midi) const {  // (an instrument of a smaller compass:
   return midi;
 }
 
-double PianoPlayer::hammerSpeed(int velocity, double dynamics) {
-  const double v = std::clamp(velocity, 1, 127) / 127.0;
-  return (0.35 + 5.0 * fastPow(v, 1.7)) * (0.7 + 0.6 * std::clamp(dynamics, 0.0, 1.0));
+// (top: the hammer's speed at velocity 127 and dynamics 0.5, m/s; above 5.35 the extra comes in from
+// velocity ~89 up, quadratically, the rest of the curve as it was)
+double PianoPlayer::hammerSpeed(double velocity, double dynamics, double top) {
+  const double v = std::clamp(velocity, 1.0, 127.0) / 127.0;
+  const double extra = top != 5.35 ? (top - 5.35) * std::pow(std::clamp((v - 0.7) / 0.3, 0.0, 1.0), 2) : 0.0;
+  return (0.35 + 5.0 * fastPow(v, 1.7) + extra) * (0.7 + 0.6 * std::clamp(dynamics, 0.0, 1.0));
 }
 
 void PianoPlayer::noteOn(int midi, int velocity) {
@@ -623,7 +708,25 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   note_ = midi;
   blowing_ = true;
   m_.piano().damper(key, false);
-  const double hs = hammerSpeed(velocity, dyn_);
+  // (the concert grand's top hammer speed 7 m/s, PJ_PIANO_TOPSPEED: the owner 2026-12-02, "topspeed sounded nicer
+  // with B -- with A they were less harmonic, less musical" (5.35); the other pianos as they were)
+  static const double kTop = knob("PJ_PIANO_TOPSPEED", 7);
+  // (PJ_PIANO_TREBLETRIM 1: with the treble-hammer knobs (fitted for TREBLEMH 0.5, TREBLECOL 3) the grand's
+  // treble keys played by the stroke that gives each the A-weighted level it had before at that velocity:
+  // a velocity row per key, as the velocity rows choose the piano's stroke (pianotrim_data.h))
+  static const bool kTrebleTrim = knob("PJ_PIANO_TREBLETRIM", 1) != 0;
+  const bool grand = std::strcmp(m_.instrument().name, "grand-piano") == 0;
+  // (the upright's and the honky-tonk's: the grand's later work, uprightGrandWork; their top speed PJ_UP_TOPSPEED,
+  // 6.8 m/s: the grand's 7 over the upright's shorter blow, 44 against 47 mm, as the square root of the distance
+  // the hammer is thrown over; their treble keys by their own trim rows, PJ_UP_TREBLETRIM)
+  static const bool kUpWork = knob("PJ_UP_GRANDWORK", 1) != 0;
+  static const double kUpTop = knob("PJ_UP_TOPSPEED", 6.8);
+  static const bool kUpTrim = knob("PJ_UP_TREBLETRIM", 1) != 0;
+  const bool up = kUpWork && upright(m_.instrument()), honky = up && honkyTonk(m_.instrument());
+  const double played = kTrebleTrim && grand ? pianoTrimVelocity(kPianoTrebleVel[key], velocity)
+                        : kUpTrim && up      ? pianoTrimVelocity(honky ? kHonkyTrebleVel[key] : kUprightTrebleVel[key], velocity)
+                                             : double(velocity);
+  const double hs = hammerSpeed(played, dyn_, grand ? kTop : up ? kUpTop : 5.35);
   m_.piano().strike(key, hs * (1 - 0.25 * nearer_));
   m_.actionKnock(key, hs * (1 - 0.25 * nearer_));
 }
@@ -639,7 +742,23 @@ void PianoPlayer::noteOff(int midi) {
   const int key = midi - kLowest;
   if (key < 0 || key >= Piano::kKeys) return;
   down_[key] = false;
-  if (!hold_) m_.piano().damper(key, true);
+  if (!hold_ && !sost_[key]) m_.piano().damper(key, true);
+}
+
+// (the sostenuto lifts nothing itself: it only keeps the dampers of the keys down as it goes down from falling when
+// those keys come up. A caught key's damper is lifted by the key (damper(), fully); the half pedal's rail
+// (damperCarry, by damperHeight) still carries the rest, and a caught damper let go lands on it as any other.)
+void PianoPlayer::sostenuto(int cc) {
+  static const bool kOn = knob("PJ_PIANO_SOSTENUTO", 1) != 0;
+  if (!kOn) return;
+  const bool d = cc >= 64;
+  if (d == sostDown_) return;
+  sostDown_ = d;
+  for (int k = 0; k < Piano::kKeys; ++k) {
+    if (d) { sost_[k] = down_[k]; continue; }  // (caught: the keys held as it goes down; their dampers are up already)
+    if (sost_[k] && !down_[k] && !hold_) m_.piano().damper(k, true);
+    sost_[k] = false;
+  }
 }
 
 void PianoPlayer::setHold(bool h) {
@@ -655,8 +774,8 @@ void PianoPlayer::setHold(bool h) {
   const double speed = pedalMoved(h);
   for (int k = 0; k < Piano::kKeys; ++k)
     if (h) m_.piano().damper(k, false);
-    else if (!down_[k]) {
-      m_.piano().damper(k, true, speed, m_.piano().design().pedalUp);
+    else if (!down_[k] && !sost_[k]) {
+      m_.piano().damper(k, true, speed, m_.piano().design().pedalUp * landLoud_);
       if (last) m_.piano().softLand(k, kLast);
     }
 }
@@ -670,17 +789,33 @@ void PianoPlayer::setHold(bool h) {
 void PianoPlayer::sustainPedal(int cc) {
   cc = std::clamp(cc, 0, 127);
   nextSpeed_ = -1;
-  if ((cc >= 64) != pedalDown_) {
+  // Half pedal: between kLo and kHi (30 % and 60 % of the travel) the dampers stay down, the rail carrying
+  // more of their weight as the pedal goes down (Piano::damperCarry); all lifted from kHi. On since the owner
+  // heard it, 2026-12-02 ("cheaper half pedaling ok": its contact every 3rd sample, on the modes under 7 kHz);
+  // PJ_PIANO_HALFPEDAL=0: the pedal a switch at 64, as before. (The dampers then meet the strings at kHi: the
+  // foot's speed is taken there, and they land as lightly as the rail still holds them.)
+  static const bool kHalf = knob("PJ_PIANO_HALFPEDAL", 1) != 0;
+  static const double kLo = knob("PJ_PIANO_HALFLO", 38), kHi = knob("PJ_PIANO_HALFHI", 76);
+  const double up = kHalf ? kHi : 64;
+  if ((cc >= up) != pedalDown_) {
     const bool between = (cc > 0 && cc < 127) || (pedalCC_ > 0 && pedalCC_ < 127);
     const double dt = now_ - pedalT_;
     if (between && pedalT_ >= 0 && dt > 0 && dt < 0.25)
       nextSpeed_ = std::min(0.3, std::abs(pedalCC_ - cc) / 127.0 / std::max(dt, 1e-3) * 0.006);
     // (an on/off release the player planned: its speed, when the controller gave none)
-    if (nextSpeed_ < 0 && cc < 64 && plannedUp_ > 0) nextSpeed_ = plannedUp_;
+    if (nextSpeed_ < 0 && cc < up && plannedUp_ > 0) nextSpeed_ = plannedUp_;
   }
-  if (cc < 64) plannedUp_ = -1;
+  if (cc < up) plannedUp_ = -1;
   pedalCC_ = cc;
   pedalT_ = now_;
+  if (kHalf) {
+    const double carry = cc >= kHi ? 0.0 : std::clamp((cc - kLo) / (kHi - kLo), 0.0, 1.0);
+    landLoud_ = 1 - carry;
+    setHold(cc >= kHi);
+    landLoud_ = 1;
+    m_.piano().damperCarry(carry);
+    return;
+  }
   setHold(cc >= 64);
 }
 

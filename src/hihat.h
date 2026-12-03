@@ -43,7 +43,11 @@ struct HiHatSpec {
   // each mode loses by how much it moves at the rim, rimRub (1/s, for a mode
   // of middling rim motion) under a press of 30 N, in proportion to the press.
   double rimRub = 60;
+  // ... as the press to this power (the same at 30 N): under 1, a light press (the half-open and the
+  // loose hat) rubs away more than its share, as rims that slip rather than stick.
+  double rubExp = 1;
   double rimTop = 10000;       // the rims feel the plates' modes up to here (Hz)
+  double rimTopLight = 14000;  // ... held lightly together (half open, resting)
   double clutchK = 2e4, clutchLoss = 0.5;   // the upper plate on the rod: N/m, share of critical
   double wobbleK = 5, wobbleLoss = 0.06;    // its tilt in the clutch: N m/rad
   double seatK = 5e4, seatLoss = 0.5;       // the lower plate on its seat
@@ -67,6 +71,19 @@ class HiHat {
   // the rod's wobble leaves the upper plate tilted as it comes (rad, two axes).
   void pedal(double open, double speed, double force, double leanX = 0, double leanY = 0);
   double gap() const;          // the rims' narrowest gap now (m; <= 0: touching)
+  // The rub's law (HiHatSpec::rubExp) while the foot holds the plates near (pressed, resting or
+  // half open); `held` false, the foot all the way up: in proportion to the press, the open hat's
+  // brief clashes as before 2026-12-03.
+  // `light`: the plates held lightly together (resting, half open): the rims feel every mode up to
+  // rimTopLight, so each knock rings the plates' highs (the sizzle); pressed or all the way up, up to
+  // rimTop as before.
+  void holdNear(bool held, bool light = false) {
+    rubExp_ = held ? s_.rubExp : 1.0;
+    const bool hi = held && light;
+    nt_ = hi ? ntHi_ : ntLo_;
+    nb_ = hi ? nbHi_ : nbLo_;
+    rimG_ = hi ? rimGHi_ : rimGLo_;
+  }
   bool closed() const { return target_ <= 0; }
   // A stick on the upper plate: its tip (or, shoulder: the shaft on the
   // edge) at `speed` m/s, r from the centre (m), theta.
@@ -82,6 +99,11 @@ class HiHat {
   // For tests and tuning: how many rim points touch now, the air's pressure
   // (Pa) and its speed through the gap (m/s).
   int touching() const { return touching_; }
+  double press() const { return press_; }   // the rims' press, smoothed over ~2 ms (N)
+  double rimSwing() const;     // the upper rim's bending now, the most over the points (m)
+  // How many times a rim point has come down onto the other plate (it was apart the sample before):
+  // the rims' knocks so far, the half-open hat's chatter.
+  long knocks() const { return knocks_; }
   double pressure() const { return p_; }
   double rush() const { return u_; }
   double tiltOfTop() const;    // rad, against the lower plate's
@@ -94,11 +116,14 @@ class HiHat {
   std::unique_ptr<Brush> brush_;
   Body t_, b_;
   double rod_ = 0, rodV_ = 0, target_ = 0, speed_ = 0.5, force_ = 25, leanX_ = 0, leanY_ = 0;
-  int np_, nt_, nb_;
+  int np_, nt_, nb_, ntLo_, nbLo_, ntHi_, nbHi_, sT_, sB_;
   std::vector<float> phT_, phB_, px_, py_;   // [patch][mode]; the patches' places
-  std::vector<float> fRim_, rimG_, rubT_, rubB_;
+  std::vector<float> fRim_, rimG_, rimGLo_, rimGHi_, rubT_, rubB_;
   float press_ = 0;
+  double rubExp_ = 1;
   int touching_ = 0;
+  long knocks_ = 0;
+  std::vector<uint8_t> was_;   // [patch]: touching the sample before
   double p_ = 0, u_ = 0;
   // The stick.
   bool stickOn_ = false;

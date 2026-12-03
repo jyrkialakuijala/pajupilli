@@ -64,11 +64,12 @@ constexpr LevelTrim kLevelTrims[] = {
     {"contrabass", 1.3f},
     {"cello", -5.4f},
     {"viola", -5.1f},  // (measured against the cello; tools/levels.py -emit will redo it)
-    {"violin", -4.7f},  // (measured against the viola; tools/levels.py -emit will redo it)
+    {"violin", -8.8f},  // (measured against the viola; tools/levels.py -emit will redo it. Violin.md Step 1: 2.6 dB louder; the bow's place by loudness 1.5)
+    {"fiddle", -9.7f},  // (the violin's, and 0.9 dB louder than it, measured: Violin.md Step 2)
     {"grand-piano", 11.8f},  // (by hand, 2026-11-28: 2 dB over tools/levels.py's 9.8, by ear)
     {"bright-piano", 10.7f},  // (with gmlevels_data.h's -4.5: at the grand's level, C3-C5 as played in the room, A-weighted)
-    {"upright-piano", 6.2f},
-    {"honky-tonk", 5.4f},  // (measured 0.8 dB over the upright: brighter, harder hammers and tacks, in its closed case)
+    {"upright-piano", 4.1f},  // (2026-12-03: 6.2 less the 2.1 dB the grand's later work added, tools/levels.py's measure)
+    {"honky-tonk", 4.0f},  // (measured 0.8 dB over the upright: brighter, harder hammers and tacks, in its closed case; 2026-12-03: less the 1.4 dB the grand's later work added, 0.6 dB over it now)
     {"clavi", -3.5f},
     {"electric-piano-2", -9.9f},
     {"electric-piano-1", 1.0f},
@@ -82,7 +83,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"xylophone", -1.0f},
     {"tubular-bells", -4.0f},
     {"music-box", 23.0f},
-    {"dulcimer", 16.0f},
+    {"dulcimer", 26.2f},  // (tools/levels.py's measure, 2026-12-03, its own board: -54.4 LUFS untrimmed, the median -28.2; on the grand's board it read 9.4 dB louder)
     {"nylon-guitar", 23.0f},
     {"steel-guitar", 22.5f},  // (3 dB over the nylon guitar on the same picked and strummed passage, K-weighted)
     {"clean-guitar", 10.3f},  // (measured -38.5 LUFS at three notes)
@@ -96,9 +97,9 @@ constexpr LevelTrim kLevelTrims[] = {
     {"slap-bass-1", 7.7f},  // (tools/levels.py's measure(): -35.9 LUFS untrimmed through the slap DI, the 4x10 and the FET compressor; the median -28.2)
     {"slap-bass-2", 8.4f},  // (-36.6 LUFS untrimmed: the active J popped, the same chain)
     {"muted-guitar", 8.6f},  // (-44.4 LUFS by the 1 s rule: a muted note is short; set so its strokes are as loud as the clean guitar's over 100 ms)
-    {"harpsichord", 24.0f},
-    {"harpsichord-8", 26.0f},
-    {"harpsichord-full", 20.0f},
+    {"harpsichord", 21.7f},  // (its own boards, 2026-12-03: 2.3 dB louder untrimmed than on the grand's, -49.4 against -51.7 LUFS; the trim less by that)
+    {"harpsichord-8", 24.9f},  // (1.1 dB louder: -49.3 against -50.4 LUFS)
+    {"harpsichord-full", 16.6f},  // (3.4 dB louder, the 16' on its own board: -45.0 against -48.4 LUFS)
     {"jazz-kick", -4.3f},
     {"jazz-kick-20", -5.4f},
     {"jazz-kick-16", -1.7f},  // (the other kinds at the 18"'s loudness: K-weighted, loudest 400 ms, v64/96/120, 2026-11-28)

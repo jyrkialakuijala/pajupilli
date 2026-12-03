@@ -17,10 +17,17 @@
 //   - The two directions a string swings in are tuned 0.8 % apart by the
 //     bridge pin: the tone's slow beating and its two-stage decay.
 //
-// (A first form: the soundboard is the grand's, each string on the bridge
-// point of the piano key of its pitch; the lengths behind the bridge, the
-// air in the case, the buff and lute stops and the pedal instrument of the
-// plan are not built yet.)
+//   - Its own soundboards (tools/harpsichordboard.py, src/harpsichordboard_data.h):
+//     a thin spruce main board (2.6-5 mm, grain along the spine, unbarred under
+//     the bridges) with the 8' bridge, the 4' bridge, the 4' hitch-pin rail
+//     and a cut-off bar, ribs and the rose before it; the 16' on its own strip
+//     of board by the bentside behind the 8' hitch-pin rail, as Hass built it.
+//     Each string on its own bridge where its length puts it; a crossed pair
+//     over the board towards the bentside (PJ_HPSI_MIC*). PJ_HPSI_GRANDBOARD=1:
+//     the first form's grand board and microphones, for comparison.
+//
+// (Not built yet: the lengths behind the bridges, the air in the case, the
+// buff and lute stops and the pedal instrument of the plan.)
 #pragma once
 
 #include <vector>

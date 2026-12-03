@@ -409,6 +409,25 @@ void Piano::build() {
       sc[k].K *= fastPow(dRef, -sc[k].colour);
       sc[k].p += sc[k].colour;
     }
+    // The treble's hammers (PianoDesign::trebleMh, trebleCol; 1 and 0: as before), from
+    // PJ_PIANO_TREBLEFROM (MIDI) up, in over 12 keys. Lighter (x TREBLEMH at full taper): a C6
+    // hammer of 7 g on three strings of ~0.6 g each stays on them for more than a period at a hard
+    // blow (thrown off only by the wave back from the bridge), so the push's spectrum has its zeros
+    // sweeping over the 2nd partial as the blow grows; lighter, the string throws it off sooner and
+    // the hard blow's push stays short. Steeper (+ TREBLECOL to the exponent, matched at
+    // PJ_PIANO_TREBLEPIV N): under that force softer, a gentle blow kept round and dark.
+    {
+      const double kTm = d_.trebleMh, kTc = d_.trebleCol;
+      static const double kTp = knob("PJ_PIANO_TREBLEPIV", 10);
+      static const double kTf = knob("PJ_PIANO_TREBLEFROM", 66);
+      const double in = std::clamp((k + 21 - kTf + 1) / 12.0, 0.0, 1.0);
+      if (kTm != 1 && in > 0) sc[k].mh *= 1 + (kTm - 1) * in;
+      if (kTc > 0 && in > 0) {
+        const double dRef = fastPow(kTp / sc[k].K, 1 / sc[k].p);
+        sc[k].K *= fastPow(dRef, -kTc * in);
+        sc[k].p += kTc * in;
+      }
+    }
   }
   // How many modes each string has: in whole registers of 16.
   const double top = d_.top, topTreble = std::min(0.45 * fs_, d_.topTreble);
@@ -440,8 +459,11 @@ void Piano::build() {
       const double Ld = q.rear * q.len, fd = q.f1 / q.rear, Bd = q.B / (q.rear * q.rear);
       Key& K = key_[k];
       K.rearN = 0;
+      // (each string's own few cents drawn, the key's own stream: uniform in +-3.67 c, the spread
+      // (rms 2.1 c) of the 3 c sine of the key number it replaces)
+      Rng rearRng((((uint64_t(d_.seed) << 8) | 6) << 8) | uint64_t(k));
       for (int j = 0; j < q.strings; ++j) {
-        const double cents = (j - 0.5 * (q.strings - 1)) * 5 + 3 * std::sin(k * 2.399 + j);
+        const double cents = (j - 0.5 * (q.strings - 1)) * 5 + 3.67 * rearRng.sym();
         for (int m = 1; m <= Key::kRear; ++m) {
           const double f = m * fd * std::sqrt(1 + Bd * m * m) * std::exp2(cents / 1200);
           if (f > std::min(12000.0, 0.45 * fs_)) break;
@@ -479,6 +501,9 @@ void Piano::build() {
     key_[k].pluckSnapHi = float(s.pluckSnapHi);
     key_[k].pluckSnapTilt = float(s.pluckSnapTilt);
     dContact_ = knob("PJ_PIANO_DCONTACT", 1) != 0;
+    halfStep_ = std::clamp(int(knob("PJ_PIANO_HALFSTEP", 3)), 1, 8);
+    halfTop_ = knob("PJ_PIANO_HALFTOP", 7000);
+    halfLin_ = knob("PJ_PIANO_HALFLIN", 1) != 0;
     dLin_ = float(knob("PJ_PIANO_DLIN", 0.2));
     dLinN_ = int(0.02 * fs_);
     dFeltK_ = float(knob("PJ_PIANO_DFELTK", 300));
@@ -1014,6 +1039,7 @@ void Piano::reset() {
     s.use = (s.sym + 15) & ~15;
     s.hiPeak = 0;
     s.dPrev = 0;
+    s.hI = 0;
     s.longLeft = 0;
     for (int i = 0; i < Str::kLong; ++i) s.lx[i] = s.lv[i] = 0;
   }
@@ -1119,6 +1145,7 @@ void Piano::strike(int key, double speed) {
     s.use = (s.live + 15) & ~15;  // (played: all its modes)
     s.hiPeak = 0;
     s.dPrev = 0;
+    s.hI = 0;
     if (s.nl > 0) {
       s.longLeft = int(d_.longTime * fs_);
       s.longPeak = 0;
@@ -1325,12 +1352,41 @@ float Piano::stretch(Str& s) {
 // them), and its push, at one place, hands energy from the low partials to the higher ones.
 // The sideways swing: the felt's friction while it touches (the swing's own loss as before,
 // by how much of the time it touches).
+void Piano::damperHeight(int key, double h) {
+  if (key < 0 || key >= nKeys_) return;
+  Key& k = key_[key];
+  if (!k.hasDamper) return;
+  // (never all of it: a head that still touches weighs something on its strings)
+  const float w = h <= 0 ? 0.0f : float(std::min(h, 0.95));
+  if (w == k.carry) return;
+  k.carry = w;
+  if (halfTop_ > 0)  // (the modes under halfTop_, in whole 16s)
+    for (int j = 0; j < k.ns; ++j) {
+      Str& s = str_[k.s0 + j];
+      const double f0 = k.f1 / std::sqrt(1 + k.B);
+      int m = 0;
+      while (m < s.n && (m + 1) * f0 * std::sqrt(1 + k.B * (m + 1) * (m + 1)) < halfTop_) ++m;
+      s.cUse = std::max(16, (m + 15) / 16 * 16);
+    }
+  k.lin = false;  // (the felt no longer the linear loss it was: computed as a contact again)
+  k.linQuiet = 0;
+}
+
+void Piano::damperCarry(double c) {
+  // (the rail: the bass's dampers regulated to lift a little earlier, x1.15 at A0 .. x0.85 at the top)
+  c = std::clamp(c, 0.0, 1.0);
+  for (int i = 0; i < nKeys_; ++i) damperHeight(i, c <= 0 ? 0.0 : c * (1.15 - 0.3 * i / std::max(1, nKeys_ - 1)));
+}
+
 void Piano::damperContact(Key& k) {
   // (Counted from rest: the head's place hy from where it sits on resting strings, each pressed
   // F0 / kDPts at each quarter of the felt (d0 deep); the strings' motion from their rest under
   // that weight once it has sat on them, only what differs from it moving them. At rest every
   // term is exactly 0.)
-  const float F0 = k.dW / std::max(1, k.ns), d0 = F0 / dFeltK_;
+  // (half pedal: the head lighter on its strings by the share the rail carries; its felt's
+  // friction, pressed in less, with it)
+  const float carried = 1 - k.carry;
+  const float F0 = k.dW * carried / std::max(1, k.ns), d0 = F0 / dFeltK_;
   bool any = false;
   for (int j = 0; j < k.ns; ++j) any = any || str_[k.s0 + j].active;
   if (!any) {  // (all at rest: the head too, on them)
@@ -1350,13 +1406,15 @@ void Piano::damperContact(Key& k) {
     if (!s.active) continue;
     const float* x = x_[0] + s.off;
     float* v = v_[0] + s.off;
-    const int n = s.use;
-    const float Rq = s.dampR * (1.0f / kDPts);
+    // (half pedal: the contact on the modes under PJ_PIANO_HALFTOP alone; the ones above lose to the
+    // felt as the linear loss in swing() gives, by its grip)
+    const int n = k.carry > 0 ? std::min(s.use, s.cUse) : s.use;
+    const float Rq = s.dampR * carried * (1.0f / kDPts);
     // (Each quarter of the felt: its own contact, lifting by itself. The quarters are taken one
     // after another, each seeing what the ones before it did to the string: their sums over the
     // modes all in one pass, the earlier quarters' part put in from the string's table dG.)
     float uq[kDPts], udq[kDPts], Fq[kDPts];
-    feltSums(s, uq, udq);
+    feltSums(s, uq, udq, n);
     bool push = false;
     for (int q = 0; q < kDPts; ++q) {
       const float u = uq[q], ud = udq[q];
@@ -1367,10 +1425,11 @@ void Piano::damperContact(Key& k) {
       allOn = allOn && on;
       peak = std::max({peak, std::fabs(dev) * invFq0, std::fabs(u - k.hy) * invD0});
       const float Fs = k.seated ? (on ? dev : -Fq0) : (on ? Fq0 + dev : 0.0f);
-      Fq[q] = Fs;
+      // (taken every cStep_ samples (half pedal, PJ_PIANO_HALFSTEP): its push as that many samples' worth)
+      Fq[q] = Fs * cStep_;
       if (Fs != 0) {
         push = true;
-        for (int r = q + 1; r < kDPts; ++r) udq[r] -= s.dG[r][q] * Fs;
+        for (int r = q + 1; r < kDPts; ++r) udq[r] -= s.dG[r][q] * Fq[q];
       }
       head += on ? dev : -Fq0;
     }
@@ -1382,10 +1441,11 @@ void Piano::damperContact(Key& k) {
   }
   if (touch) k.seated = true;
   // (dHold_: a drag on the head, its wire in the guide rail's cloth bushings; 0 by default)
-  k.hv += dt_ * (head - dHold_ * k.hv) / k.dM;
-  k.hy += dt_ * k.hv;
+  const float hdt = dt_ * cStep_;
+  k.hv += hdt * (head - dHold_ * k.hv) / k.dM;
+  k.hy += hdt * k.hv;
   // (how much of the time the felt touches, over ~4 ms)
-  k.engage += (float(touch) - k.engage) * std::min(1.0f, dt_ / 0.004f);
+  k.engage += (float(touch) - k.engage) * std::min(1.0f, hdt / 0.004f);
   // (All the way there: in single precision the approach stops ~6e-6 short of 1, and a string is
   // only left out of the computing once its damper's grip is whole: without this no string that
   // had sounded ever came to rest again.)
@@ -1393,7 +1453,9 @@ void Piano::damperContact(Key& k) {
   // Seated, every quarter touching and the strings barely moving for a while: the felt is then a
   // linear thing on them, taken as each mode's own loss (linear(): PJ_PIANO_DLIN).
   if (dLin_ > 0) {
-    if (k.seated && allOn && k.engage >= 1 && peak < 0.5f * dLin_) {
+    // (half pedal, PJ_PIANO_HALFLIN: the swing measured against the full weight's reach, so a
+    // lightened head on quieter strings is handed to the linear loss as soon as a resting one)
+    if (k.seated && allOn && k.engage >= 1 && peak * (halfLin_ ? carried : 1.0f) < 0.5f * dLin_) {
       if (++k.linQuiet > dLinN_) {
         k.lin = true;
         k.hy = k.hv = 0;
@@ -1406,12 +1468,12 @@ void Piano::damperContact(Key& k) {
 
 // A string's place and speed at the four quarters of its damper's felt: eight sums over its modes
 // in one pass (the modes past its top are padding at rest: whole 16s).
-void Piano::feltSums(const Str& s, float* uq, float* udq) const {
+void Piano::feltSums(const Str& s, float* uq, float* udq, int most) const {
   const float* x = x_[0] + s.off;
   const float* v = v_[0] + s.off;
   const float *sw0 = dshw_[0] + s.off, *sw1 = dshw_[1] + s.off, *sw2 = dshw_[2] + s.off, *sw3 = dshw_[3] + s.off;
   const float *sh0 = dsh_[0] + s.off, *sh1 = dsh_[1] + s.off, *sh2 = dsh_[2] + s.off, *sh3 = dsh_[3] + s.off;
-  const int n = s.use;
+  const int n = std::min(s.use, most);
   float u0 = 0, u1 = 0, u2 = 0, u3 = 0, d0 = 0, d1 = 0, d2 = 0, d3 = 0;
   for (int i = 0; i < n; ++i) {
     const float xi = x[i], vi = v[i];
@@ -1427,7 +1489,7 @@ void Piano::feltSums(const Str& s, float* uq, float* udq) const {
 // Looked at every 32 samples: once the swing at the felt passes PJ_PIANO_DLIN (0.2) of what would
 // lift it off, the contact is computed again (it leaves at half of that, held for 20 ms). 0: never.
 void Piano::linearWatch(Key& k) {
-  const float F0 = k.dW / std::max(1, k.ns), invD0 = dFeltK_ / F0, invFq0 = kDPts / F0;
+  const float F0 = k.dW * (halfLin_ ? 1.0f : 1 - k.carry) / std::max(1, k.ns), invD0 = dFeltK_ / F0, invFq0 = kDPts / F0;
   const float Kq = dFeltK_ / kDPts;
   float peak = 0;
   for (int j = 0; j < k.ns; ++j) {
@@ -1602,6 +1664,17 @@ float Piano::rearStep(Key& k, float own) {
 void Piano::hammer(Key& k) {
   if (k.pluckK > 0) { pluck(k); return; }
   static const float kHyst = float(knob("PJ_PIANO_HYST", 0.25));  // s/m: more force pressing than releasing
+  // The felt a composite, side by side at one compression (PianoDesign::relaxMix = w): 1 - w of it the
+  // wool above (Hunt and Crossley's, pressing harder by its speed), w of it Stulov's hereditary felt,
+  // whose push relaxes while it stays pressed: Q (d^p - eps / tau int d(t')^p e^(-(t - t') / tau) dt'),
+  // Q = K x PJ_PIANO_RELAXG, eps PJ_PIANO_RELAX, tau PJ_PIANO_RELAXT s. A quick blow meets the stiffer,
+  // unrelaxed felt, its push peaking early and falling slower than it rose. (The concert grand: 1, the
+  // hereditary felt alone, the owner 2026-12-02, after 0.3; the other pianos 0.)
+  const float kMix = std::clamp(float(d_.relaxMix), 0.0f, 1.0f);
+  static const float kRelax = float(knob("PJ_PIANO_RELAX", 0.9));
+  static const float kRelaxT = float(knob("PJ_PIANO_RELAXT", 5e-4));
+  static const float kRelaxG = float(knob("PJ_PIANO_RELAXG", 1));
+  const float ra = kMix > 0 ? std::exp(-dt_ / kRelaxT) : 0.0f, rc1 = 1 - kRelax * (1 - ra);
   static const float kUnaK = float(knob("PJ_UNA_FELT", 0.6));  // (the fresher felt's stiffness, x)
   const float unaUp = k.una > 0 ? std::clamp(float(12 * std::log2(k.f1 / 440.0)) / 18, 0.0f, 1.0f) : 0.0f;
   const float K0 = k.K * voicing_ * (1 - (1 - kUnaK) * (1 - 0.8f * unaUp) * std::min(1.0f, 1.5f * k.una)), p = k.p;
@@ -1636,7 +1709,31 @@ void Piano::hammer(Key& k) {
       const float K = K0 * s.hard;
       // d + A f(d) = b, f(d) = K d^p (1 + hyst (d - dPrev) / dt) for d > 0.
       float d = std::max(b, 0.0f), f = 0;
-      if (b > 0 && k.nap > 0) {
+      if (b > 0 && kMix > 0) {
+        // The composite felt (PJ_PIANO_RELAXMIX), under the nap: at the felt's compression x its springs
+        // push gA = (1 - w) K x^p (the wool, its speed's hysteresis h on top) and gB = w max(0, Q' x^p - G)
+        // (the hereditary felt this sample: Q' = Q (1 - eps (1 - e^(-dt / tau))), its past in G); the nap
+        // carries both, pressed napD(gA + gB). The left side x + napD + A (gA h + gB) rises with x, from
+        // below b at 0 to above it at b: halved (a bracket, safe through the kinks at contact and release).
+        const float Ka = (1 - kMix) * K, Kb = kMix * K * kRelaxG * rc1, G = kMix * K * kRelaxG * kRelax * ra * s.hI;
+        const float c = k.napK * k.nap, nD = k.nap * k.napPack, nF = c * k.napPack;
+        const auto napD = [&](float g) {
+          return k.nap <= 0 ? 0.0f : k.napPack > 0 ? nD * (1 - std::exp(-g / nF)) : k.nap * g / (g + c);
+        };
+        float lo = 0, hi = b, x = 0, gA = 0, gB = 0, h = 1;
+        for (int it = 0; it < 26; ++it) {
+          x = 0.5f * (lo + hi);
+          const float xp = fastPow(x, p);
+          gA = Ka * xp;
+          gB = std::max(0.0f, Kb * xp - G);
+          d = napD(gA + gB) + x;
+          h = std::max(0.0f, 1 + kHyst * (d - s.dPrev) / dt_);
+          (d + A * (gA * h + gB) > b ? hi : lo) = x;
+        }
+        d = std::min(d, b);
+        f = gA * h + gB;
+        if (sweep == 2) s.hI = ra * s.hI + (1 - ra) * fastPow(x, p);
+      } else if (b > 0 && k.nap > 0) {
         // The nap on the felt, two springs in a row: at the force g the nap
         // is pressed nap g / (g + c) (c = napK nap) and the felt under it
         // (g / K)^(1/p). g + A g h(d(g)) ... = b, solved for g (Newton, from
@@ -1675,7 +1772,10 @@ void Piano::hammer(Key& k) {
       }
       total += f - F[j];
       F[j] = f;
-      if (sweep == 2) s.dPrev = b > 0 ? d : 0;
+      if (sweep == 2) {
+        s.dPrev = b > 0 ? d : 0;
+        if (kMix > 0 && b <= 0) s.hI *= ra;  // (apart, the felt's memory relaxes)
+      }
     }
   }
   // (a tack's metal head meets its string first: a sharp knock, a half sine of tackTime)
@@ -1823,7 +1923,19 @@ float Piano::sample(float testForce) {
         }
       } else if (dContact_ && k.hasDamper) {
         if (!k.damperDown) k.lin = false;
-        else if (!k.lin) damperContact(k);
+        else if (!k.lin) {
+          // (half pedal: a lightened head's contact taken every PJ_PIANO_HALFSTEP samples, each key in
+          // its own turn; the full weight's every sample, as before)
+          if (k.carry > 0 && halfStep_ > 1) {
+            if ((clock_ + unsigned(ki)) % unsigned(halfStep_) == 0) {
+              cStep_ = float(halfStep_);
+              damperContact(k);
+              cStep_ = 1;
+            }
+          } else {
+            damperContact(k);
+          }
+        }
         else if (((clock_ + ki) & 31) == 0) linearWatch(k);
         e1 = k.damperDown ? k.engage : 0.0f;  // (the felt's friction sideways, while it touches)
       } else if (k.landWait > 0 || k.landLeft > 0) {
@@ -1836,7 +1948,7 @@ float Piano::sample(float testForce) {
       // (The strings that sang longer reach the felt with more in them and throw its head off: where
       // their coupling was lowered, the felt also grips the up-and-down swing, so a note stops as fast.)
       // (seated on barely moving strings, linear: the felt's friction is each mode's own loss)
-      const float e = e1 >= 0 ? (k.damperDown ? (k.lin ? 1 + k.grip : std::min(1.0f, k.grip * k.engage)) : 0.0f) : k.engage;
+      const float e = e1 >= 0 ? (k.damperDown ? (k.lin ? (1 + k.grip) * (1 - k.carry) : std::min(1.0f, k.grip * k.engage)) : 0.0f) : k.engage;
       if (e1 < 0) e1 = e;
       // (The longer singing is the free strings': under the damper they lose to the bridge as before.)
       const float dy = k.acc * k.invLenGain * (k.damperDown ? (k.softStep > 0 ? 1 + k.engage * (k.inBack - 1) : k.inBack) : 1.0f);

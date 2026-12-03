@@ -158,7 +158,8 @@ class Model:
                 Y = self.hole_closed_Y(w, h)
                 ta = t_series(b, ah, h['t'] * 1e-3, True)
             else:
-                frac = 1.0 if ch == 'o' else (0.25 if h['flags'] & FINGER else 0.5)
+                frac = (1.0 if ch == 'o' else 0.1 * int(ch) if ch.isdigit()  # ('1'..'9': tenths open, src/tube.cc)
+                        else (0.25 if h['flags'] & FINGER else 0.5))
                 Zh, vol = self.hole_open_Z(w, h, frac)
                 Y = 1 / Zh + 1j * w * vol / (rho * c * c)
                 ta = t_series(b, ah, h['t'] * 1e-3, False) if frac == 1 else 0
@@ -293,6 +294,15 @@ def fit(spec, verbose=True):
             t = target(spec, m)
             f = model.resonance(pat, n, t, m + spec['transpose'])
             r.append(wgt * (cents(f, t) if f else 300.0))
+            # (spec['harmonic_fit']: a first-register fingering's second and third resonances on its
+            # octave and twelfth too, at that weight (the third at half of it): a cone's register
+            # is held by its harmonics, and the reed's compliance at the apex flattens them; the
+            # shawm's low notes fell between resonances 2 and 3, 2026-12-03)
+            hw = spec.get('harmonic_fit', 0)
+            if hw and n == 1 and f:
+                for k, wk in ((2, 1.0), (3, 0.5)):
+                    fk = model.resonance(pat, k, k * f, m + spec['transpose'])
+                    r.append(hw * wk * wgt * (cents(fk, k * f) if fk else 300.0))
         if 'x' in keys:  # keep holes apart (a pad needs room)
             xs = sorted(model.holes[i]['x'] for i in movable)
             for a, b in zip(xs, xs[1:]):
@@ -349,7 +359,9 @@ def complete(model, spec):
     """Every written note lo..hi: a core fingering, or the best candidate."""
     notes = {}
     for m in range(spec['lo'], spec['hi'] + 1):
-        if m in spec['core']:
+        if m in spec.get('fixed', {}):  # (a fingering chosen by playing it; a core one still places the holes)
+            notes[m] = spec['fixed'][m]
+        elif m in spec['core']:
             pat, n, _ = spec['core'][m]
             notes[m] = (pat, n)
     gen = spec.get('candidates')

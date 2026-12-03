@@ -108,7 +108,7 @@ class PianoModel : public Tube {
   float tick_[kActBands] = {}, tickD_ = 0, tickHp_[kActBands][2] = {}, tickA_ = 0;
   Rng tickRng_{12345};
   // The top keys' thump as pearls: resonances on the note's subharmonics (an octave, two and
-  // three below), round and short, from C6, fully from C7, in place of the wooden knock's highs.
+  // three below), round and short, from C5, fully from C6, in place of the wooden knock's highs.
   static constexpr int kPearls = 8, kPearlModes = 3;
   struct Pearl { float re[kPearlModes] = {}, im[kPearlModes] = {}, c[kPearlModes] = {}, s[kPearlModes] = {}; int band = 0; bool on = false; };
   Pearl pearl_[kPearls];
@@ -147,6 +147,7 @@ class PianoModel : public Tube {
 // knob adds to it.
 class PianoPlayer : public Performer {
  public:
+  double bendCents() const override { return 0; }  // (a piano has no bend)
   explicit PianoPlayer(PianoModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
@@ -160,23 +161,29 @@ class PianoPlayer : public Performer {
   // as it can, the dampers laid on over PJ_PIANO_LASTPEDAL seconds (1.5; 0: as any other).
   void planGentleRelease() { lastUp_ = true; }
   void seed(unsigned) override {}
-  static double hammerSpeed(int velocity, double dynamics);  // m/s
+  static double hammerSpeed(double velocity, double dynamics, double top = 5.35);  // m/s (velocity 1 .. 127)
   void foot(int kind, double strength) { m_.foot(kind, strength); }
   void breath(bool in, double secs, double strength) { m_.breath(in, secs, strength); }
   // The soft pedal (CC 67): a grand's una corda; an upright's moves the hammers nearer (a softer blow, the
   // same felt and strings).
   void softPedal(int cc);
+  // The sostenuto (CC 66; PJ_PIANO_SOSTENUTO=0: ignored as before): pressed, it catches the dampers of the keys down
+  // at that moment and holds them up until it is let go; the keys played after it are damped as usual.
+  void sostenuto(int cc);
 
  private:
   int fold(int midi) const;
   double pedalMoved(bool h);
   PianoModel& m_;
   bool down_[Piano::kKeys] = {};
+  bool sost_[Piano::kKeys] = {};  // (the dampers the sostenuto holds up)
+  bool sostDown_ = false;
   // (the pedal: its controller's last value and when it came (s), the time now, the speed it
   // gave, whether it is down, the draws for each release's own speed)
   int pedalCC_ = 0;
   double pedalT_ = -1, now_ = 0, nextSpeed_ = -1, plannedUp_ = -1;
   bool pedalDown_ = false, lastUp_ = false;
+  double landLoud_ = 1;  // (the dampers' landing x this: half pedal, the share of their weight on the strings)
   Rng pedalRng_{9157};
   int lo_ = 0, hi_ = 127;
   bool held_ = false;  // the sustain pedal, as last told (printed when it changes)

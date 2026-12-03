@@ -230,6 +230,7 @@ class Lead : public Tube {
   double tcErr_ = 0;      // the expo's tempco compensation error (share of VT's drift left)
   double vos_[5] = {};    // the ladder pairs' offsets (V)
   double ft_ = 0, bleed_ = 0;  // the OTA's control feedthrough (V at full level), closed bleed
+  double jackA_ = 0, jack_ = 0, jackS_ = 0;  // the output jacks' coupling capacitors: the charge on them (mid, side)
   double cvNoise_ = 0;    // 1/f-like wander of the CV (semitones)
   // The filter's own wander (cutoff in semitones, resonance in its units): not
   // a random walk but kicks of Laplace-distributed size at random moments (a
@@ -416,6 +417,15 @@ class LeadPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  // A file's sound controllers, about the patch as it is (64): CC 74 the cutoff +-24 semitones, CC 71
+  // the resonance knob +-0.5, CC 73 and 72 the attack and release times x 1/16 .. 16 (2 a 16th).
+  void soundController(int cc, int v) override {
+    const double d = (std::clamp(v, 0, 127) - 64) / 64.0;
+    if (cc == 74) ctlCut_ = 24 * d;
+    else if (cc == 71) ctlRes_ = 0.5 * d;
+    else if (cc == 73) ctlAtk_ = std::exp2(4 * d);
+    else if (cc == 72) ctlRel_ = std::exp2(4 * d);
+  }
   void seed(unsigned s) override;
   // The bass + lead's own knobs (research/wave_morph.md): K1 falling saw .. triangle .. rising saw, K4 triangle .. sine ..
   // square, K5 the 62 LFOs' depth, K6 noise, K7 Ah, K8 Eh, K3 Oh.
@@ -433,6 +443,7 @@ class LeadPlayer : public Performer {
   bool shaped_ = false;
   ClockOscBank::Shape shape_;
   KnobRide ride_;
+  double ctlCut_ = 0, ctlRes_ = 0, ctlAtk_ = 1, ctlRel_ = 1;  // (soundController)
   std::vector<SettledNote> settled_;  // (the roots and fifths' vibrato, src/riffplan.h: none or later)
   double settledLater_ = 0.4;
   void settle(int midi);

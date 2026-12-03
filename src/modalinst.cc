@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "band.h"
+#include "compass.h"
 #include "heard.h"
 #include "knob.h"
 #include "songclock.h"
@@ -136,7 +137,8 @@ extern const Instrument kModals[] = {
     {"shamisen", 0, 48, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "shamisen"},
     {"koto", 0, 48, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "koto"},
     {"kalimba", 0, 48, 88, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "kalimba"},
-    {"fiddle", 0, 55, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "fiddle"},
+    // (STK's bowed waveguide, the fiddle until 2026-12-02: the orchestra hit's violins, and to compare)
+    {"fiddle-waveguide", 0, 55, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "fiddle"},
     // GM 113-120: the percussive family (melodic tom and synth drum: src/lead.cc).
     {"tinkle-bell", 0, 48, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "bell"},
     {"agogo", 0, 48, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "agogo"},
@@ -161,7 +163,7 @@ extern const Instrument kModals[] = {
 extern const int kNumModals = int(sizeof kModals / sizeof kModals[0]);
 
 ModalModel::ModalModel(const Instrument& inst) : Tube(inst), set_(inst.fs) {
-  static const char* names[] = {"sitar", "banjo", "shamisen", "koto", "kalimba", "fiddle", "tinkle-bell",
+  static const char* names[] = {"sitar", "banjo", "shamisen", "koto", "kalimba", "fiddle-waveguide", "tinkle-bell",
                                 "agogo", "steel-drums", "woodblock", "taiko", "reverse-cymbal", "vibraphone", "fret-noise",
                                 "breath-noise", "seashore", "bird-tweet", "telephone", "helicopter", "applause",
                                 "gunshot"};
@@ -422,6 +424,11 @@ const float kBlockAmp[] = {1, 0.8f, 0.4f, 0.25f, 0.15f};
 const float kPanRatio[] = {1, 2, 4, 4.8f, 5.85f, 7.7f};
 const float kPanT60[] = {0.9f, 2.0f, 1.0f, 0.3f, 0.25f, 0.2f};  // at 440 Hz (x 440 / f)
 const float kPanAmp[] = {1, 0.5f, 0.3f, 0.15f, 0.1f, 0.06f};
+// The band's lower pan under it (E3..B3, the lowest notes of a double second): the same
+// 1 : 2 : 4 notes as Monteil et al. measured them on one (G3, the in-phase pairs, Q constant:
+// T60 1.14, 1.34, 1.55 s; ~5 f1 0.21 / 0.52 s on F3, ~6 f1 0.73, ~8 f1 0.30 / 0.42 s).
+const float kPanLowRatio[] = {1, 1.973f, 3.994f, 4.831f, 5.848f, 7.71f};
+const float kPanLowT60[] = {1.14f, 1.34f, 1.55f, 0.35f, 0.73f, 0.36f};  // at G3, 197.5 Hz (x 197.5 / f)
 
 // A nagado-daiko (48 cm; Suzuki et al. 2009): 1 : 1.567 : 2.138 : 2.266 :
 // 2.611 : 2.734 : 2.985 : 3.295; the lowest split by the two heads through
@@ -804,6 +811,36 @@ void ModalModel::build1() {
         Str st;
         st.f0 = f;
         st.vib = k;
+        strings.push_back(st);
+      }
+      // A steel band's lower pan plays what is under the tenor (the instrument's keys from E3: a
+      // file's steel drums part that goes there): a double second's lowest notes, E3..B3, vibrators
+      // 31..38. Its notes larger (a note's area ~ 1 / f on a tenor, Mayers' sizes: modal mass x
+      // C4 / f), struck with a fatter, softer rubber tip (Kronman: big notes a soft stick, the
+      // contact near the fundamental's period: noteOn). Its skirt answers 27-37 dB under a note,
+      // the tenor's 19 (Rossing et al.): here the one skirt, each low note on it 12 dB less (x 0.25).
+      // Its larger notes radiate more, and a band's lower pan is played to stand with the tenor: each
+      // note's radiation x 1.62 (f / E3)^0.5 (PJ_PAN_LOWRAD, PJ_PAN_LOWTILT; fitted: in -play E3..B3
+      // at -24.4..-24.6 dB at velocity 90, C4..D#4 at -24.4..-25.2; without it 4-6 dB under, falling).
+      static const float kLowRad = float(knob("PJ_PAN_LOWRAD", 1.62)), kLowTilt = float(knob("PJ_PAN_LOWTILT", 0.5));
+      const ModeList low{6, kPanLowRatio, kPanLowT60, kPanAmp, 1.0f, 197.5f, 0.002f};
+      for (int k = 0; k < 8; ++k) {
+        ModalSet::Def d;
+        const double f = hz(52 + k), w = 2 * M_PI * f;
+        struckDef(d, low, f, 0.015 * hz(60) / f, 77u + 31 + k);
+        for (int m = 0; m < d.n; ++m) d.rad[m] *= kLowRad * float(std::pow(f / hz(52), kLowTilt));
+        const double w2 = w * w * 1000;
+        d.nq = 4;
+        d.quad[0] = {0, 0, 1, float(0.24 * w2)};
+        d.quad[1] = {1, 0, 0, float(0.34 * w2)};
+        d.quad[2] = {1, 1, 2, float(0.88 * w2)};
+        d.quad[3] = {2, 1, 1, float(0.53 * w2)};
+        static const float part[6] = {0.025f, 0.015f, 0.01f, 0.005f, 0.005f, 0.005f};
+        supportCoupling(d, part);
+        S.setVib(31 + k, d);
+        Str st;
+        st.f0 = f;
+        st.vib = 31 + k;
         strings.push_back(st);
       }
       // The skirt and the drum's shell, ~19 dB under a note.
@@ -1354,7 +1391,13 @@ void ModalPlayer::noteOn(int midi, int velocity) {
   if (midi < 0 || midi > 127) return;
   const ModalModel::Type t = m_.type();
   const Instrument& in = m_.instrument();
-  if (midi < in.lo || midi > in.hi) return;
+  if (t == ModalModel::kSteelpan && (midi < in.lo || midi > in.hi)) {
+    // (a key passed on as written, a slur onto the held pan: by octaves, as its other keys; noteOff the same)
+    compassNote(Compass::kFolded, midi, in.lo, in.hi);
+    while (midi < in.lo) midi += 12;
+    while (midi > in.hi) midi -= 12;
+  }
+  if (midi < in.lo || midi > in.hi) { compassNote(Compass::kSilent, midi, in.lo, in.hi); return; }
   held_[midi] = true;
   const double v = std::clamp(velocity / 127.0, 0.02, 1.0);
   const double dyn = std::clamp(0.4 + 0.6 * dyn_ + breathCtl_, 0.2, 1.6);
@@ -1562,7 +1605,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       // hardness at the softest, ~x1.05 at velocity 90, x1.35 at 127
       // (PJ_VIB_VELHARD: how much; 0 = one mallet for all).
       vib = midi - ModalModel::kVibLo;
-      if (vib < 0 || vib >= ModalModel::kVibBars) return;
+      if (vib < 0 || vib >= ModalModel::kVibBars) { compassNote(Compass::kSilent, midi, ModalModel::kVibLo, ModalModel::kVibLo + ModalModel::kVibBars - 1); return; }
       s_.damp(vib, 0);
       released_[vib] = false;
       {
@@ -1587,11 +1630,13 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       break;
     }
     case ModalModel::kSteelpan: {
-      vib = midi - 60;
-      if (vib < 0 || vib >= 31) return;
+      // (the tenor C4..F#6, the lower pan E3..B3: build1)
+      vib = midi >= 60 ? midi - 60 : midi >= 52 ? 31 + midi - 52 : -1;
+      if (vib < 0 || vib >= 39) { compassNote(Compass::kSilent, midi, 52, 90); return; }
       s_.damp(vib, 0);
-      // A rubber-tipped stick (~30 g, Hertz ~5e6: 1-2 ms on the note).
-      s_.strike(vib, 0.03, 2.6 * amp, 5e6, 1.5);
+      // A rubber-tipped stick (~30 g, Hertz ~5e6: 1-2 ms on the note); the lower pan's fatter
+      // tip ~2e6 (the contact ~1.4 x as long).
+      s_.strike(vib, 0.03, 2.6 * amp, vib < 31 ? 5e6 : 2e6, 1.5);
       break;
     }
     case ModalModel::kRevCymbal: {
@@ -1614,6 +1659,11 @@ void ModalPlayer::noteOn(int midi, int velocity) {
 
 void ModalPlayer::noteOff(int midi) {
   if (midi < 0 || midi > 127) return;
+  if (m_.type() == ModalModel::kSteelpan) {  // (as noteOn folds it)
+    const Instrument& in = m_.instrument();
+    while (midi < in.lo) midi += 12;
+    while (midi > in.hi) midi -= 12;
+  }
   held_[midi] = false;
   if (hold_) return;
   if (m_.sfx) {
@@ -1690,14 +1740,14 @@ void ModalPlayer::render(float* out, int n) {
           const int v = vibOf_[k];
           if (v < 0) continue;
           if (t == ModalModel::kFiddle) {
-            const double cents = 100 * roll_ + 100 * vibDepth_ * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
+            const double cents = 100 * roll_ + 100 * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
             m_.bowed[v].fNow = m_.bowed[v].f * std::exp2(cents / 1200);
             continue;
           }
           const ModalModel::Str& sv = m_.strings[v];
           const double base = t == ModalModel::kKoto ? kotoRatio_[v] : hz(k) / (sv.fStop > 0 ? sv.fStop : sv.f0);
           double cents = t == ModalModel::kSitar ? 500 * std::max(0.0, roll_) : 100 * roll_;
-          if (t == ModalModel::kFiddle) cents += 100 * vibDepth_ * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
+          if (t == ModalModel::kFiddle) cents += 100 * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
           // Only when the bend moves (a meend's or an oshide's glide runs on).
           if (std::fabs(cents - lastCents_[v]) < 0.2) continue;
           lastCents_[v] = cents;

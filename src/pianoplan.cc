@@ -37,8 +37,9 @@ struct Attack {
 const char* kNames[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
 std::string noteName(int p) { return std::string(kNames[p % 12]) + std::to_string(p / 12 - 1); }
 
-enum Mode { kHarmony, kLinear, kDetached };
-const char* kModeName[3] = {"by harmony", "linear (finger legato, the long chords touched)", "detached (dry)"};
+enum Mode { kHarmony, kLinear, kDetached, kRhythmic };
+const char* kModeName[4] = {"by harmony", "linear (finger legato, the long chords touched)", "detached (dry)",
+                            "rhythmical (a walking bass, a pulse: dry, the long chords touched)"};
 
 }  // namespace
 
@@ -99,14 +100,50 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
   const double secQ = 4 * qpb;
   const int nsec = int(at.back().beat / secQ) + 1;
   std::vector<Mode> mode(nsec, kHarmony);
-  int chordalN = 0, linearN = 0, detachedN = 0;
+  int chordalN = 0, linearN = 0, detachedN = 0, rhythmicN = 0;
   {
     // (chordal: three notes or more struck together; the lines' motion: a single note's step or
     // leap from the last single note near it, a line moving by steps, a broken chord by leaps)
     std::vector<int> attacks(nsec), chordal(nsec), notes(nsec), detached(nsec), steps(nsec), leaps(nsec), underHeld(nsec);
+    // (the pulse: a walking bass, a stride's, a boogie's: the low register struck once a beat, on
+    // most beats, short, moving; and the comping over it, short chords, many off the beat. A
+    // pianist plays these dry, the rhythm in the fingers: pedalled by the harmony the bass's line
+    // and the comping's rests are smeared, the swing gone)
+    std::vector<int> lowN(nsec), lowBeats(nsec), lowMany(nsec), lowShort(nsec), lowMoves(nsec), comp(nsec), compShort(nsec), compOff(nsec);
+    std::vector<double> secBl(nsec, 0);
+    std::vector<int> secBlN(nsec, 0);
+    long lastLowBeat = -1;
+    int lastLowPitch = -1;
     for (int k = 0; k < na; ++k) {
       const int s = std::min(nsec - 1, int(at[k].beat / secQ));
       ++attacks[s];
+      const double blk = beatLen(k);
+      secBl[s] += blk;
+      ++secBlN[s];
+      if (at[k].lo < 55) {
+        const long b = long(std::floor(at[k].beat + 0.2));  // (a bass a little early is on its beat)
+        ++lowN[s];
+        if (b != lastLowBeat) ++lowBeats[s];
+        else ++lowMany[s];
+        lowShort[s] += at[k].loOff - at[k].t <= 1.3 * blk;
+        lowMoves[s] += lastLowPitch >= 0 && at[k].lo != lastLowPitch;
+        lastLowBeat = b;
+        lastLowPitch = at[k].lo;
+      }
+      {
+        int upper = 0, shortN = 0;
+        for (int i : at[k].idx)
+          if (nt[i].pitch >= 55) {
+            ++upper;
+            shortN += nt[i].off - nt[i].on < 0.6 * blk;
+          }
+        if (upper >= 2) {
+          ++comp[s];
+          compShort[s] += shortN == upper;
+          const double f = at[k].beat - std::floor(at[k].beat);
+          compOff[s] += f > 0.2 && f < 0.8;
+        }
+      }
       chordal[s] += at[k].idx.size() >= 3;
       // (a line over a held low note or chord, held 0.8 s by now: Peace Piece's ostinato, a
       // nocturne's: pedalled by its harmony; counterpoint's bass moves)
@@ -130,15 +167,30 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
         detached[s] += next < 0.5 && dur < 0.55 * next && next - dur > 0.08;
       }
     }
+    static const bool kRhythm = knobOr("PJ_PIANIST_RHYTHM", 1) != 0;  // (0: no rhythmical texture, as before)
+    const double lastBeat = at.back().beat;
     for (int s = 0; s < nsec; ++s) {
       if (!attacks[s]) { mode[s] = s ? mode[s - 1] : kHarmony; continue; }
       const double cs = double(chordal[s]) / attacks[s];
       const double stepShare = steps[s] + leaps[s] ? double(steps[s]) / (steps[s] + leaps[s]) : 0;
       const double det = double(detached[s]) / notes[s], held = double(underHeld[s]) / attacks[s];
+      // (the beats the section spans, its beat in seconds: a pulse under 0.8 s, 75 a minute up)
+      const double beats = std::max(1.0, std::min(secQ, lastBeat - s * secQ + 1));
+      const double bl = secBl[s] / std::max(1, secBlN[s]);
+      // (one line in the low register, not a broken chord's: a second low onset in a beat a swung
+      // pickup's or a shell voicing's at most 40 % of them; a nocturne's or Clair de lune's
+      // arpeggios have 50-70 %, and move less often: 0.47 against a walking bass's 0.9)
+      const bool line = lowN[s] >= 4 && lowMany[s] <= 0.4 * lowN[s] && lowShort[s] >= 0.7 * lowN[s];
+      const bool walk = line && lowBeats[s] >= 0.6 * beats && lowMoves[s] >= 0.6 * lowN[s];
+      const bool comping = line && lowBeats[s] >= 0.4 * beats && comp[s] >= 4 && compShort[s] >= 0.6 * comp[s] &&
+                           compOff[s] >= 0.3 * comp[s];
+      const bool rhythmic = kRhythm && bl < 0.8 && (walk || comping);
       mode[s] = det > 0.6 && cs < 0.5 ? kDetached
-              : (cs < 0.12 && stepShare >= 0.5 && held < 0.4) || (baroque && cs < 0.3) ? kLinear : kHarmony;
+              : (cs < 0.12 && stepShare >= 0.5 && held < 0.4) || (baroque && cs < 0.3) ? kLinear
+              : rhythmic ? kRhythmic : kHarmony;
     }
-    for (int s = 0; s < nsec; ++s) (mode[s] == kHarmony ? chordalN : mode[s] == kLinear ? linearN : detachedN) += attacks[s] > 0;
+    for (int s = 0; s < nsec; ++s)
+      (mode[s] == kHarmony ? chordalN : mode[s] == kLinear ? linearN : mode[s] == kRhythmic ? rhythmicN : detachedN) += attacks[s] > 0;
   }
 
   // --- The pedal through the attacks.
@@ -251,7 +303,8 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
       // or the final chord; detached: a long note held two beats)
       int longHeld = 0;
       for (int i : a.idx) longHeld += nt[i].off - nt[i].on > 1.5 * bl;
-      wants = (m == kLinear && longHeld >= 3) || (m == kDetached && longHeld >= 2) || (k == na - 1 && a.idx.size() >= 3);
+      wants = (m == kLinear && longHeld >= 3) || ((m == kDetached || m == kRhythmic) && longHeld >= 2) ||
+              (k == na - 1 && a.idx.size() >= 3);
     }
     if (!wants) {
       if (down) {
@@ -373,11 +426,12 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
   }
 
   // --- The summary.
-  const int total = chordalN + linearN + detachedN;
+  const int total = chordalN + linearN + detachedN + rhythmicN;
   const char* style = !total ? "nothing to pedal"
                     : chordalN >= 0.7 * total ? (baroque ? "chordal" : "legato pedalling by harmony")
                     : linearN >= 0.6 * total ? "a linear texture: finger legato, the pedal sparing"
                     : detachedN >= 0.6 * total ? "detached: dry"
+                    : rhythmicN >= 0.6 * total ? "rhythmical (a walking bass, a pulse): dry, the long chords touched"
                     : "mixed textures";
   std::vector<double> lags;
   {

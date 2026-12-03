@@ -184,7 +184,8 @@ std::vector<bool> planBassSlaps(const std::vector<BassSlapNote>& notes, int div,
 //     speed and depth never quite even (performer.h: Vibrato).
 //   - Keys above G4: harmonics, the finger lying lightly on the string.
 //   - The cello: a key let go within 100 ms is plucked (pizzicato); for that, every key sounds
-//     100 ms late (bassinst.cc: BowPlayer::noteOn).
+//     100 ms late (bassinst.cc: BowPlayer::noteOn). In the pizzicato section every key is plucked
+//     at once instead (setPizzicatoOnly, BowPlayer::pizzKey).
 class BowPlayer : public BassPlayer {
  public:
   explicit BowPlayer(BassModel& m);
@@ -202,8 +203,11 @@ class BowPlayer : public BassPlayer {
     vibDelay_ = c.v[kCueVibDelay];
     m_.bass().setMute(c.v[kCueMute] > 0.5f);
   }
-  // Every key plucked (pizzicato strings): no wait, no bow. false: as the instrument's own.
-  void setPizzicatoOnly(bool on) { wait_ = on ? 0 : waitOwn_; }
+  // Every key plucked (pizzicato strings): no wait, no bow, each key a pluck at once (pizzKey).
+  // false: as the instrument's own. (PJ_PIZZ_OLD=1: as before 2026-12-03, only the wait taken
+  // away: every key bowed.)
+  void setPizzicatoOnly(bool on);
+  bool pizzicatoOnly() const { return pizzOnly_; }
   static double bowPlace(double brightness);  // the bow's place, a share of the sounding length
   static const char* bowPlaceName(double brightness);
 
@@ -222,6 +226,7 @@ class BowPlayer : public BassPlayer {
   double travel_ = 0;          // how much bow is used (m)
   double lastOn_ = 1e9;        // s since the last key
   double tremClock_ = 0, drift_ = 0, drift1_ = 0, tremor_ = 0, trem1_ = 0;
+  double place_ = 0, place1_ = 0;  // the bow's place wandering (PJ_BOW_WANDER)
   Vibrato vib_;
   // Pizzicato (the cello): keys wait this long (s; 0: no wait, no pizzicato); one let go
   // while it waits is plucked.
@@ -230,6 +235,13 @@ class BowPlayer : public BassPlayer {
   void letGo(int midi);
   void due(double dt);
   double wait_ = 0, waitOwn_ = 0;
+  // The pizzicato section's pluck (setPizzicatoOnly): a key plucked at once by the fingertip's
+  // pad (the double bass: the jazz pull), and let go: the stopping finger lifts.
+  void pizzKey(int midi, int velocity);
+  void pizzLetGo(int midi);
+  bool pizzOnly_ = false;
+  // (a plucked stopped string: the finger's loss, begun once the pluck has left the finger: in s, at this rate (1/s))
+  double pizzLossIn_[4] = {-1, -1, -1, -1}, pizzLoss_[4] = {};
   double vibScale_ = 1, vibDelay_ = 0;
   // A practised slur (src/slurs.h, read for the bow: the left hand's speed; the bow's speed,
   // pressure and place at the change; a crossing's overlap and the new string's pick-up).

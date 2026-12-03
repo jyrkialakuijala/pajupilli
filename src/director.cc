@@ -1,3 +1,5 @@
+#include <cstdlib>
+#include <tuple>
 #include "director.h"
 #include "velline.h"
 #include "breathplan.h"
@@ -177,7 +179,7 @@ static void readJazz(const DirInput& in, Direction& d) {
   d.jazzWhy = why;
 }
 
-Direction direct(const DirInput& in) {
+static Direction directOwn(const DirInput& in) {
   Direction d;
   readJazz(in, d);
   if (gMode >= 0) {
@@ -1671,6 +1673,78 @@ BassLine bassLine(std::vector<BassNote> notes) {
                 100 * l.moving, l.names, l.changes, deep ? ", low notes" : "");
   l.why = buf;
   return l;
+}
+
+
+// The director hears a recording of the piece (a cheat, to learn from: PJ_HEARD=FILE, written by
+// tools/hearrec.py from the recording and the file the notes came from). Each line: channel,
+// tick, key, the note's level at its start, middle and end (dB on the line's scale, 0: as
+// written), its vibrato's depth and rate (x the director's own), and optionally how it joins the
+// next note of its part (1 bound, 0 detached: 85 % of its length, -1 the director's own). The
+// notes found there take those instead of the director's own reading: their level, the line
+// through them, their vibrato, their joins. The rest stays the director's.
+static void hearRecording(const DirInput& in, Direction& d) {
+  const char* f = std::getenv("PJ_HEARD");
+  if (!f || !*f) return;
+  FILE* h = std::fopen(f, "r");
+  if (!h) return;
+  struct Heard { float a, m, e, vd, vr, join; };
+  std::map<std::tuple<int, long, int>, Heard> heard;
+  int ch, key;
+  long tick;
+  Heard x;
+  char line[256];
+  while (std::fgets(line, sizeof line, h)) {
+    x.join = -1;
+    if (std::sscanf(line, "%d %ld %d %f %f %f %f %f %f", &ch, &tick, &key, &x.a, &x.m, &x.e, &x.vd, &x.vr, &x.join) >= 8)
+      heard[{ch, tick, key}] = x;
+  }
+  std::fclose(h);
+  const std::vector<DirNote>& nt = in.notes;
+  int found = 0;
+  std::vector<std::pair<long, float>> level[16];
+  auto lv = [](float db) { return std::clamp(0.5f + db / 20, 0.05f, 0.95f); };
+  for (size_t i = 0; i < nt.size() && i < d.cues.size(); ++i) {
+    const DirNote& q = nt[i];
+    auto it = heard.end();
+    for (long dt : {0L, -1L, 1L, -2L, 2L})
+      if ((it = heard.find({q.ch, q.tick + dt, q.key})) != heard.end()) break;
+    if (it == heard.end()) continue;
+    const Heard& y = it->second;
+    Cue& c = d.cues[i];
+    c.v[kCueLevel] = lv(y.a);
+    c.v[kCueLevelEnd] = lv(y.e);
+    c.v[kCueSwell] = 0;  // (the line carries it)
+    c.v[kCueVibDepth] *= y.vd;
+    c.v[kCueVibRate] *= y.vr;
+    if (y.join >= 0) {
+      c.v[kCueLegato] = y.join > 0.5f ? 1.0f : 0.0f;
+      c.v[kCueLength] = y.join > 0.5f ? 1.0f : 0.85f;
+      if (y.join < 0.5f) {
+        d.heardLen.resize(nt.size(), 0.0f);
+        d.heardLen[i] = 0.85f;
+      }
+    }
+    const long mid = (q.tick + q.tickOff) / 2;
+    level[q.ch].push_back({q.tick, lv(y.a)});
+    level[q.ch].push_back({mid, lv(y.m)});
+    level[q.ch].push_back({std::max(mid + 1, q.tickOff - 1), lv(y.e)});
+    ++found;
+  }
+  for (int k = 0; k < 16; ++k)
+    if (!level[k].empty()) {
+      std::stable_sort(level[k].begin(), level[k].end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+      d.level[k] = level[k];
+    }
+  char b[160];
+  std::snprintf(b, sizeof b, "\n  heard from a recording (PJ_HEARD): %d of %zu notes' levels and vibrato", found, nt.size());
+  d.summary += b;
+}
+
+Direction direct(const DirInput& in) {
+  Direction d = directOwn(in);
+  hearRecording(in, d);
+  return d;
 }
 
 }  // namespace pajupilli

@@ -158,6 +158,16 @@ the square root. Same Boehm fingerings; the piccolo has a D foot. Each runs at i
 the bore keeps its 96 points, resampled to 48 kHz. Offline commands take `-inst` too, with
 sounding MIDI notes (`./pajupilli -inst bass -note 48`).
 
+Velocity is the breath: x e^(1.05 (dyn − 0.5)) on the transverse flutes (since 2026-12-03; it
+was 0.6, still the duct and end-blown flutes'), so velocity 16 to 127 about doubles the
+pressure, the order of a flutist's pp to ff on one note (Fletcher 1975; the figure from memory,
+not checked against the paper). In the first octave a
+soft key is darker and softer by the jet itself (D4: 5.4 dB from velocity 16 to 127 by the model
+alone, was 3.4; the soft note's centroid 0.77 of the loud one's, was 0.93) and a little flat
+(−12 c at velocity 16, +2 at 127: the lips' cover makes up part of it); from the second octave up the
+note holds its register only from about mezzo-forte's breath, so there velocity is still mostly
+the velocity gain (`PJ_DYNP` sets the law for all of them).
+
 ### Other woodwinds
 
 | `-inst` | What | Range (written) | Model rate |
@@ -179,7 +189,8 @@ sounding MIDI notes (`./pajupilli -inst bass -note 48`).
 | `oboe` | octave keys | Bb3–F6 | 48 kHz |
 | `bassoon` | flick-key vents for the 2nd register | Bb1–F4 | 24 kHz |
 | `duduk` | in A: a large soft double reed on a cylindrical bore | A3–C#5 | 48 kHz |
-| `shawm` | treble in D: a wide cone, a reed behind a pirouette | D4–A5 | 48 kHz |
+| `shawm` | treble in D: a wide cone, a reed behind a pirouette | D4–D5 | 48 kHz |
+| `shehnai` | in C: a narrow cone, a small reed between the lips, shaded holes for the komal notes | C4–G5 | 48 kHz |
 
 **The recorders in `-play`** (`src/recorders.*`). A General MIDI recorder part (program 75) is played
 on the recorder its notes ask for, by their sounding keys as the file writes them:
@@ -302,6 +313,11 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
   holes, pads, reed and window; `tools/design.py -grid NAME` compares the two: the clarinet
   within ~5 c). Cross fingerings and half-holes are found by search. The keywork is simplified:
   a keyed instrument has a hole per semitone of its first register and vents for the upper ones.
+  A finger hole can also be shaded by tenths (a fingering's '1'..'9': that many tenths of it
+  open), as a player slides a finger to tune; the shawm's and shehnai's fingerings that the
+  reed would not hold were chosen so, by playing them (`tools/instruments.py` `fixed`), and the
+  fit can weigh a fingering's second and third resonances too (`harmonic_fit`: the shawm, whose
+  reed's compliance at a narrow top had pulled them 170–500 c flat of the octave and twelfth).
 
 ### Brass
 
@@ -380,14 +396,31 @@ The trumpet, trombone and tuba were added on the same machinery, each researched
   on a one brass maker BE994 (Mattéoli et al. 2022), transposed to C. Four non-compensating valves; the
   combinations and some single valves are 40–120 cents sharp on this bore, so the chart pulls
   the last pressed valve's slide for those notes ("+613" mm of tube for E1 on 2-3-4).
-- **Brassiness** (all but the horn): at ff the outgoing wave steepens towards a shock in the
+- **Brassiness**: at ff the outgoing wave steepens towards a shock in the
   narrow bore. The wave leaving the cylinder is time-warped (each sample travels at c + βu,
   overtaken samples merge) and the difference from the linear wave radiates from the bell,
   shaped as measured spectra fall above 2–3 kHz. The trumpet's ff centroid rises from ~1 to
-  ~1.7 kHz; pp–mf it adds nothing.
+  ~1.7 kHz; pp–mf it adds nothing. The horn has it too since 2026-12-03 (1.7 m of equivalent
+  cylinder, by the trumpet's own measure of its bore), read where its cylinder ends after the
+  valves; its pressures are low and most of its notes stop at mezzo-forte (below), so it shows
+  only on the notes that reach ff (C5 at velocity 127: the centroid ×1.08).
 - **Dynamics**: louder, the player presses the lips together (the rest opening shrinks), so
   they still shut each cycle under the higher breath, and the breath spans more (×3 pp to ff
-  around mezzo-forte): the trumpet's ff is 10–12 dB over its mf.
+  around mezzo-forte): the trumpet's ff is 10–12 dB over its mf. Softer, every player brings
+  the lips together gently ("keep air speed high, reduce aperture size", `PJ_HORNSOFTLIPS`: 2 on
+  the horn since 2026-11, on the trombone and the tuba since 2026-12-03, 1 on the trumpet), and
+  that is what lets the soft notes speak at all: the trombone's notes that hold down to dynamics
+  0.15 went from 16 to 38 of 42, the tuba's from 6 to 28 of 38, the trumpet's down to 0.25 from 5
+  to 10 of 31 (`-cal`, "softest dynamics"; with 2 the trumpet held 16 down to 0.15, but its soft
+  notes came out brighter than its mezzo-forte). A soft key from rest on those three is the light "da" the calibration plays
+  (a breath start on lips together spoke the trombone's G3 44 c flat and the tuba's C2 not at all;
+  `PJ_BRASS_BREATHFIX` 0, 1, 2 as before for the horn). So a soft key is played softer by the
+  player, and the velocity gain (`src/velgain_data.h`, refitted 2026-12-03 to keep each
+  velocity's level) does less: velocity 16 to 127 by the model alone (dry, no gain) moves the
+  trumpet's C4 12.0 dB (was 10.7), the trombone's C3 7.7 (2.5), the tuba's G2 6.9 (1.4). The loud
+  side is as it was: past mezzo-forte many notes of the horn and the tuba fold into a flat and a
+  sharp branch of their slot and stop there (the horn's bell, turned with the dynamics, still
+  makes its ff).
 - GM 62 "Brass Section" is a section of these players, voiced: see the next section.
 
 ### Brass section
@@ -542,9 +575,13 @@ on 32.8 cm strings (gut-core G, D, A and a steel E, in pure fifths from A 440), 
 (33 mm, its hill near 2.8 kHz) and a 35.6 cm body. The body is fitted to the sound of 17 recorded
 violins (`tools/bassbody.py -violin`). Each band's level is the median across them, read from the
 harmonics of their notes. The simulation comes within 5 dB of it from 196 Hz to 1.4 kHz: A0 at
-268 Hz (Q 27), then 354, 369, 549 and 553 Hz, f-holes 11 cm². The body's grid steps four times a sample;
-about 8 % of a core as modes (27 % on the grid). Its notes start in tens of milliseconds, and its stopped notes are tuned to
-ring with the open strings, as on the viola (`PJ_RING_TUNE`).
+280 Hz (Q 29), then 370 and 534 Hz, f-holes 11 cm². The body's grid steps four times a sample;
+about 6 % of a core as modes (34 % on the grid). Its notes start in tens of milliseconds, and its stopped notes are tuned to
+ring with the open strings, as on the viola (`PJ_RING_TUNE`). It has the viola's fixes at its own
+size (`Violin.md`): the strings and the bow take two steps a sample, the bow reaches higher
+overtones the harder it presses, a bank of resonances from 1.1 to 10 kHz stands for the body above
+the grid's reach, the f-holes open from three cells of the air, and the sound post stands 14.5 mm
+behind the treble foot. `PJ_VIOLIN_OLD=1` plays it as it was before them, for comparison.
 
 **The body as modes** (`src/bodymodes.h`). The grid (plates, air cells, slugs, plugs, the post,
 the losses, each instrument's own build) is linear and fixed once the instrument is made, so it
@@ -593,6 +630,20 @@ key, the back desks a little later). Ensemble 1 starts together within 40 ms, fi
 the bow nearer the bridge; ensemble 2 ("slow strings") comes in player by player over 300 ms
 with soft strokes, the bow towards the fingerboard, and leaves over 350 ms. All 24 are computed
 all the time in a room: about real time on a 16-core machine (`PJ_THREADS`).
+
+`-inst pizzicato-strings` (GM 46) is the same orchestra plucking (since 2026-12-03; before, it
+bowed). Every seat plucks each key at once, the double basses too, none held back: the violins,
+violas and cellos with the fleshy pad of the index's tip (7 to 9 mm along the string) over the
+end of the fingerboard, a fixed distance from the bridge; the double basses with the jazz pull
+(the index's side backed by the middle). Velocity is how far the string is pulled, General MIDI's
+curve as amplitude: 0.44 mm on a violin at velocity 40, 3 mm at 127 (viola 3.3, cello 5.4, double
+bass 7.8 mm), never further than the finger can pull a short, stiff stopped string. A stopped note
+rings under its finger, the higher the shorter (the fingertip takes a little at every reflection:
+`PJ_PIZZ_STOPLOSS`); letting the key go lifts the finger and stops it (`PJ_PIZZ_LIFT`), an open
+string rings on. Its key levels are its own, measured on its plucks (`src/gmkeys_data.h`); in
+`-play` the keys come 17 ms early, the finger's pull (`PJ_PIZZ_LEAD`). `PJ_PIZZ_OLD=1`: the old,
+bowed behaviour, for comparison. `-note`, `-scale` and `-seq` on the string ensembles and the
+orchestra hit play the whole section in the room, in stereo (`-seq`: on, off, wait, pedal).
 
 `-inst contrabass` is the same bass under the bow (GM 44), E1 to G4, harmonics to C6:
 
@@ -832,7 +883,11 @@ scale and board (121 cm upright class; research/piano_variants.md section 3):
   the grand's pattern (between figure-of-eight and cardioid).
 - **Not yet:** fitted to recordings (the wound strings' stiffness is an estimate); the wall
   behind the board; the soft pedal moving the hammer rail.
-- **Cost:** about as the grand's with the pedal down.
+- **Cost:** about as the grand's with the pedal down (about 10 % more with the grand's later work).
+- **The grand's later work** (GrandPiano.md 8; `PJ_UP_GRANDWORK=0` off): its strings' bloom, glide, restrike
+  and length (`PJ_UP_BASSLEN`), the nap packing, the hereditary felt (`PJ_UP_RELAXMIX`), the owner's
+  voicing on its own break, top hammer speed 6.8 m/s (`PJ_UP_TOPSPEED`), treble hammers half as heavy
+  with steeper felt (`PJ_UP_TREBLEMH`, `PJ_UP_TREBLECOL`), level-matched by trim rows (`PJ_UP_TREBLETRIM`).
 
 
 ### Honky-tonk piano
@@ -856,6 +911,9 @@ out of tune as its recipe says.
   felt law's exponent 0.3 lower (`PJ_HONKY_HARD`; F = K x^p with x far under a metre, so a lower
   p is harder felt; much lower makes the contact unstable), the loose outer nap pressed flat
   (`PJ_HONKY_NAP` 0), each key ±30 % its own.
+- **The grand's later work** (GrandPiano.md 8; `PJ_UP_GRANDWORK=0` off): as the upright's, but its treble
+  felt not steepened (`PJ_HONKY_TREBLECOL` 0: worn), the action's knock and pearls added, the tacks'
+  knock ×1.15 (`PJ_HONKY_TACKWORK`) so they stand out of the brighter blow as before.
 - **The closed case:** the lid down and the front on, the sound comes out through the cabinet.
   Its air rings between the walls (~1.4 × 1.2 × 0.3 m inside): three round trips of 8.2, 7.0 and
   1.75 ms, each fed back ×0.65 through a 1.5 kHz low-pass (the wood and the felt taking the
@@ -1077,7 +1135,9 @@ key is held; a pair (A2, A3) sits ~6 dB under the chanter (`PJ_DRONE_GAIN`).
 - **Tinkle bell**: from C5 up a small English handbell (1 : 3 : 4.8 : 5.4 …, doublets); below C5 (down to C3) a tuned church bell, its partials relative to the strike note 0.5 (hum) : 1 (prime) : 1.2 (the minor-third tierce) : 1.5 : 2 (nominal) : 2.5 : 2.67 : 3 : 4, struck once by a soft felt hammer much lighter than the bell (no click: the strike blooms). **Agogo**: conical
   iron shells (Rayleigh's ring law), the oval mouth splitting each pair. **Steel drums**: one
   note area per key on one pan (they ring in sympathy), modes at 1, 2, 4× coupled as Monteil,
-  Thomas & Touzé measured: the octave takes the energy within ~20 ms (the pan's bloom).
+  Thomas & Touzé measured: the octave takes the energy within ~20 ms (the pan's bloom). The
+  tenor C4–F#6; under it E3–B3 on a lower pan (a double second's notes, as measured: larger,
+  a softer stick); keys under E3 folded up by octaves.
   **Woodblock**: the lip and its cavity (1 : 1.15), decaying in tens of ms, struck by a stick in contact ~0.5 ms (a quieter click). **Taiko**: the
   nagado-daiko's measured modes, the lowest split by the two heads through the air, a hard hit
   stretching the head (up to a semitone sharp at first). **Reverse cymbal** (allowed to be
@@ -2785,9 +2845,18 @@ instrument. Each string has its cloth damper.
 - **Tone:** the rows pluck at different places (the back 8' an eighth of the string from the nut
   in the bass to a third in the treble, the front 8' a little further on, the 16' nearer the nut);
   a string's two directions are tuned 0.8 % apart by the bridge pin: the slow beat in the sound.
-- A first stage: the soundboard is still the grand's, and the lengths behind the bridge, the air
-  in the case, the buff and lute stops and the pedal instrument of the plan are not built. All
-  four choirs under dense random playing: about 36 % of a core (the grand with its pedal down: 29 %).
+- **Soundboards** (`tools/harpsichordboard.py`, since 2026-12-03): its own, not the grand's. A
+  thin spruce board (2.6 mm in the treble to 5 mm in the bass, grain along the spine, nothing
+  under the bridges) carries the 8' bridge (both 8' choirs) and the 4' bridge, with the 4'
+  hitch-pin rail, a cut-off bar, two ribs and the rose before them; the 16' has its own strip of
+  board by the bentside behind the 8' hitch-pin rail, as Hass built it. Each string stands on its
+  bridge where its length puts it. The microphones: a crossed pair 0.8 m over the board towards
+  the bentside (`PJ_HPSI_MICX` 0.45 m from the belly rail, `PJ_HPSI_MICY` 0.55 m from the spine,
+  `PJ_HPSI_MICZ` 0.8, `PJ_HPSI_MICPAT`). `PJ_HPSI_GRANDBOARD=1`: the first stage's grand board
+  and microphones, for comparison; `PJ_HPSI_BOARD` scales every string's share of its board.
+- Not built: the lengths behind the bridges, the air in the case, the buff and lute stops and the
+  pedal instrument of the plan. All four choirs under dense random playing: about 36 % of a core
+  (the grand with its pedal down: 29 %); on its own boards some 5 % more instructions.
 
 ### Chromatic percussion
 
@@ -2805,12 +2874,16 @@ the ring or take from it, and no two strokes land in quite the same place.
 | `marimba` | 13 | C2–C7 | rosewood bars tuned 1 : 4 : 10, a tube under each, yarn mallets |
 | `xylophone` | 14 | F4–C8 | rosewood bars tuned 1 : 3 : 6, hard mallets, short notes |
 | `tubular-bells` | 15 | C2–C8 | church bells below C4, brass tubes C4–G5, carillon bells above: three instruments, changing suddenly (below) |
-| `dulcimer` | 16 | G2–A6 | courses of steel strings, light leather-faced hammers, no dampers (`src/dulcimer.cc`) |
+| `dulcimer` | 16 | G2–A6 | courses of steel strings, light leather-faced hammers, no dampers, in its own box (`src/dulcimer.cc`) |
 
 The celesta is fitted to a recording. The tubular bells are researched (research/tubular_bells.md)
 and their tubes fitted to the recorded GM sets. The other five are first forms from general
-acoustics, not yet checked against the literature or recordings; the dulcimer still sounds through
-the grand's soundboard.
+acoustics, not yet checked against the literature or recordings. The dulcimer (a large chromatic
+concert dulcimer, 1.27 m along its front rail) sounds through its own box (`tools/dulcimerboard.py`):
+a spruce top on two braced bridges, a back, and the air of its chambers breathing through two roses;
+two microphones 70 cm over it (`PJ_DULCIMER_MICX`, `MICY`, `MICZ`, `MICPAT`;
+`PJ_DULCIMER_GRANDBOARD=1`: the grand's board and microphones, as before). Only its 51 courses ring
+(`PJ_DULCIMER_ALLKEYS=1`: all 88). Research: research/chromatic_percussion.md 7.
 
 **Tubular bells** are three kinds of bell on one keyboard, the change from one to the next sudden:
 the tubes being a portable carillon, and the low tubes a cheap, portable church bell.
@@ -3437,8 +3510,8 @@ hi-hat, tom, open hi-hat, tom, tom, crash, tom, ride); with `-pads drums` they p
 instead of the breath and the flutter. With `-inst drums` the keys are drum keys too, the
 controller's lowest C (48) the bass drum (36; `-transpose N` moves them, the octave buttons reach the
 rest). Velocity is the stroke. At the start it lists which key plays what, and which are
-silent: the cymbals and hi-hats are not built yet (`research/cymbal_plan.md`), so until then
-five of the sixteen pads make no sound. About 12 % of a core, busy.
+silent (a key with no drum built). Every one of the sixteen pads plays: the cymbals
+(`src/cymbal.cc`) and the hi-hat are built. About 12 % of a core, busy.
 
 The jazz bass drum (`-inst jazz-kick`, `jazz-kick-20`; `src/kick.cc`, `research/kick.md`): the
 bebop kick, 18" × 14" (or 20"), both heads on, no port, tuned up to a note (70 Hz; the 20": 60
@@ -3490,8 +3563,9 @@ strikes it; a hand on the edge chokes it. Keys are General MIDI's: 51 and 59 the
 drifting over the bow by phrases and wandering a little every stroke), 53 the bell, 49/57/55/52
 a crash; the same key 24 higher is the stroke with a brush (`PJ_CYM_BRUSH=1`: all). On the ride
 a brush stroke goes continuously from the slowed tip (light: a few wire ends, off at once,
-bright) to the thrown fan (leaned on), by velocity and, in a song, by the beat: 1 and 3 leaned
-on, 2 and 4 light (the bar learnt from the ride's own pattern: 2 and 4 are where its skip notes lead). The breath (channel pressure) grabs the edge (`PJ_CYM_NOTEOFF=1`: a note-off
+bright) to the thrown fan (leaned on), by velocity and, in a song, a touch by the beat: 2 and 4
+a little more leaned on, 1 and 3 a little lighter (the file's bar, as the drummer's plan's), about +0.4 dB with the
+plan's +1 dB: the default "slight accent on 2 and 4" (`Hihat.md`; `PJ_CYM_BEAT` scales it, 0: none). The breath (channel pressure) grabs the edge (`PJ_CYM_NOTEOFF=1`: a note-off
 does). The rides' highs ring ~25 % longer than the recorded ride they were fitted to (4 kHz
 3.3 s, 8 kHz 2.1 s), and the crashes ring long (~5 s at 1 kHz): long cymbals for jazz. A hard
 stroke on the crashes, splash and china (over about velocity 70) bursts: the plate's low modes,
@@ -3503,6 +3577,32 @@ plate's nonlinear core is not built). `PJ_CYM_BLOOM=0`: linear, as before. About
 core each, busy.
 
     ./pajupilli -inst ride-cymbal -seq "on 51 80 wait 0.3 on 51 90 wait 0.2 on 51 60 wait 0.1 on 51 80 wait 2"
+
+The hi-hat (`-inst hi-hat`, `src/hihat.cc`, `src/hihatinst.cc`; every kit's keys 42 closed, 44 the foot,
+46 open; the Brush kit's brushed 43, 47 with `PJ_HAT_KITBRUSH=1`): two plates on a stand, the rims' 16 contact
+points pressing, knocking and rubbing, the air squeezed out between them. **The foot is continuous**
+(2026-12-03, `Hihat.md` 7): General MIDI has no half-open key, so the pedal is reached three ways.
+- **The foot controller** (CC 4 on the drum channel, as e-drums send it: 0 up, open .. 127 down, closed; `-seq foot CC`):
+  a 46 opens only as far as the foot lets it, and while the hat rings open the foot moving there moves the
+  plates (127 closes them: the choke). Below an eighth of the travel (`PJ_HH_REST` 0.12) the plates touch,
+  the upper resting on the lower with 2 N (`PJ_HH_LIGHT`) and pressed harder further down; above it they part.
+  Half open (CC ~85-110, the rims 0.2-1 mm apart, the upper plate leaning on one side): the struck plate's
+  rim knocks on the lower ~1400 times a second, and while the plates are held lightly together the rims
+  feel their modes up to 14 kHz (`PJ_HAT_RIMTOP_LIGHT`; pressed or apart 10 kHz, `PJ_HAT_RIMTOP`, as before):
+  each knock rings the highs, a sizzle as loud as the open hat at the hit, its 3-12 kHz held within 7 dB
+  for 200 ms (the closed hat's 56 dB down), a noise where the closed and open hats ring in lines, to
+  -40 dB in 2-2.5 s (closed 0.15 s, open 3.3 s). The closed hat, the chick and the open hat as before.
+- **The drummer's plan** (`-play`, `src/hatplan.h`; a file without its own CC 4): an open stroke closed
+  again soon is opened only as far as the foot can go and come back in that time (`PJ_HH_HALF_LIFT`
+  0.25 s for the whole lift: at 120 a sixteenth's bark 0.42 of the way, half open; an eighth's 0.92);
+  a rock piece's loud bars (2 dB over its 30th-percentile bar) with the hat keeping time are held
+  loosely, the foot resting (`PJ_HH_HALF_WASH` 0.6 of the way to resting, pop half that, not in jazz,
+  with brushes or four on the floor); under a quiet band an open stroke at most `PJ_HH_HALF_QUIET` 0.5 of the way.
+  The reading is printed as the file is read. `PJ_HH_HALF=0`: as written.
+- **Live and -seq knobs:** K1 the closed hat's looseness (0 pressed .. 1 resting: washy), K2 how far a 46
+  opens at most. `PJ_HAT_TRACE=1` prints the rims' contacts every 5 ms.
+
+    ./pajupilli -inst hi-hat -seq "on 42 90 wait 0.5 foot 102 on 46 90 wait 1.5 on 42 60 wait 0.5 foot 0 on 46 90 wait 2"
 
 The brush swirled on a cymbal (key 84 held on any cymbal; `research/jazz_drums.md` 5.7): the
 fan lies on the plate (a quarter of its wire ends, `PJ_CYM_SWIRLFAN`) and is drawn round in long
@@ -3908,7 +4008,8 @@ Every model idea is an environment variable (`PJ_*`, see `src/flute.cc` and
   | oboe | 22 / 28 | Bb3, G#5 silent; B3 +70 c; a few 14–22 c |
   | bassoon | 28 / 30 | B3 -58 c, Eb4 -32 c (second register) |
   | duduk | 16 / 17 | C4 silent |
-  | shawm | 10 / 13 (D4–D5) | D#4 -118 c, F#4 -38 c, D4 -10 c; the second register is open |
+  | shawm | 13 / 13 (D4–D5), all within 8 c (2026-12-03) | D4 at the lips' limit (x0.50); D#4 held from the key ~30 c flat at velocity 80; the second register is open |
+  | shehnai | 20 / 20 (C4–G5), 19 within 10 c (2026-12-03) | C4 +44 c; D#4 (shaded) speaks with a weak fundamental (its octave ~22 dB stronger) |
 
   | trumpet | 31 / 31 within 1 c after calibration; held notes steady | soft notes stop near mf (softer, they fall into a flat regime); low notes ~20 dB softer than high |
   | muted-trumpet | 31 / 31 within 1 c | (as the trumpet) |

@@ -106,6 +106,9 @@ struct Direction {
   // The vibrato reaches every part (vib), also those the reading leaves alone: a played file's
   // parts, a channel's own expression rides; vibOnly: not acting and no wind's reading, only that.
   bool vib = false, vibOnly = false;
+  // (PJ_HEARD: a recording heard, director.cc hearRecording) per note: its key's length x, a
+  // detached join (0: as it is); applied also where the director does not act.
+  std::vector<float> heardLen;
   bool lines = false;  // (the parts that hold their tone play volume lines, src/volumeline.h: level[], every continuous part's)
   bool lined[16] = {};
   bool rideLined[16] = {};  // (a channel whose level the file rides: its ride moves the breath and the bow too)

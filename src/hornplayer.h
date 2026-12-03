@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "airnoise.h"
 #include "horn.h"
@@ -70,9 +71,13 @@ class HornPlayer : public WindPlayer {
   int prevNote_ = -1;
   int prevSlideNote_ = -1;  // (the last note, for its slide position)
   double kSlideTongue_;
+  double kContactZSoft_ = 0;  // (PJ_LIPCONTACTZ_SOFT: the contact's damping up to mezzo-forte, x PJ_LIPCONTACTZ)
+  double kLip2Dyn_ = 0;  // (PJ_LIP2_DYN: the inward lip mode's share falling with the dynamics)
   int prevPartial_ = -1;
+  std::string tabName_;   // (the practised tables' name: lipcontact.h)
   bool section_ = false;   // (vary: a section's player)
   double seatCents_ = 0;   // its own offset from the note (c)
+  bool quietRestart_ = false;  // (a tongued note soon after a rest: PJ_BRASS_QUIET)
 };
 
 }  // namespace pajupilli

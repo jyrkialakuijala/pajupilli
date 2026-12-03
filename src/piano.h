@@ -164,6 +164,12 @@ struct PianoDesign {
   // How the blow's energy goes with the hammer's mass, as a power of it, for the hammers heavier
   // than A4's (1: 1/2 m v^2 alone; 2: a heavier hammer also hands its energy over better).
   double massPower = 1;
+  // The felt: a share of it Stulov's hereditary felt, its push relaxing while it stays pressed, the rest the
+  // wool pressing harder by its speed (Piano::hammer, PJ_PIANO_RELAXMIX). 0: the latter alone.
+  double relaxMix = 0;
+  // The treble's hammers from F#4 up (in over 12 keys): their mass x trebleMh, their felt's exponent + trebleCol
+  // (matched at 10 N: a gentle blow as soft). 1 and 0: as the scale gives them (Piano::build).
+  double trebleMh = 1, trebleCol = 0;
   // The pitch's rise at a loud blow: the swing stretches the string, its tension up and every
   // partial sharper until the swing has died (x the computed rise; 0: none).
   double glide = 0;
@@ -233,6 +239,15 @@ class Piano {
   // design's damperFall, each time a little its own).
   // `loud`: x its landing's push (the pedal let go: PianoDesign::pedalUp).
   void damper(int key, bool down, double speed = -1, double loud = 1);
+  // Half pedal (PJ_PIANO_HALFPEDAL): the lift rail carrying this share (0 .. 1) of the dampers'
+  // weight, the bass's first (its dampers regulated to lift a little earlier). A head that weighs
+  // less on its strings is thrown off by a smaller swing: the loud, low partials ring on under a
+  // patting felt while the quiet and the high are still caught.
+  void damperCarry(double c);
+  // One key's damper held at a height (the CS seat's interface): 0 resting on its strings .. 1 at
+  // the height where it clears them; between, the share of its weight taken off the strings (the
+  // contact damping by height). A key's own lift (its key down) and the pedal's go through damper().
+  void damperHeight(int key, double h);
   // (a key whose strings do not ring in sympathy: a harpsichord's row switched off, its dampers
   // taken as holding. Not computed until it is itself played.)
   void sympathetic(int key, bool on) { key_[key].noSym = !on; }
@@ -288,10 +303,12 @@ class Piano {
     // modes; use: those computed now, in whole 16s. Struck or plucked it has them all, until its
     // damper has brought the ones above down 40 dB from their peak: hiPeak.)
     int sym = 0, use = 0;
+    int cUse = 1 << 30;   // (half pedal: its modes the lightened damper's contact takes, PJ_PIANO_HALFTOP)
     float hiPeak = 0;
     float tanH;           // the hammer meets it a little off the vertical
     float comply;         // its displacement under the hammer per unit force, one sample on (m/N)
     float dPrev = 0;      // the felt's compression at the last sample (m)
+    float hI = 0;         // (the felt's memory of its compression, d^p, relaxing: PJ_PIANO_RELAXMIX)
     float hard = 1, gap = 0;  // (a tacked hammer: this string's felt stiffness x, its face's distance (m))
     float tack = 0;           // (... its metal's sharp knock: peak force per m/s of the hammer (N s/m))
     float tickAmp = 0;        // (... the knock under way: its peak (N), samples left)
@@ -337,6 +354,7 @@ class Piano {
     bool hasDamper = true, damperDown = true;
     bool noSym = false;
     float engage = 1;     // the damper's felt: 0 lifted .. 1 resting on the strings
+    float carry = 0;      // (half pedal: the share of the head's weight the rail carries)
     float acc = 0;        // how far the bridge moved at its strings in the last sample (m)
     bool active = false;
     // (its damper landing: the felt's push on each string (N, the peak), the samples until it
@@ -349,7 +367,7 @@ class Piano {
     bool seated = true;  // (the strings' rest is where its weight holds them: their motion counted from there)
   };
   void damperContact(Key& k);
-  void feltSums(const Str& s, float* uq, float* udq) const;
+  void feltSums(const Str& s, float* uq, float* udq, int most = 1 << 30) const;
   void linearWatch(Key& k);
   void build();
   void hammer(Key& k);
@@ -383,8 +401,12 @@ class Piano {
   float *cs1_, *sn1_;     // the same for the sideways swing, tuned a little apart
   // The string's end rides on the bridge: the bridge moving shifts every
   // mode (in_), and what a mode's velocity gains or loses in its swing the
-  // bridge loses or gains (out_): the two halves of one exchange, each exact,
-  // so the strings and the board together neither gain nor lose by it.
+  // bridge loses or gains (out_). The string's push on the board (out_) is in
+  // full; the bridge's motion given back to the string (in_) is scaled by
+  // PJ_PIANO_BRIDGEIN 0.5, and by PJ_PIANO_BRIDGEBASS 0.25 more at C3 and
+  // under (0.125 there): not a reciprocal exchange, a longer sustain. Under a
+  // damper the way back is in full again (inBack), so released notes stop
+  // as before.
   float *in_;             // the bridge's displacement into the mode's x
   float *out_;            // the mode's share of the momentum passed to the bridge (kg)
   float *damp_;           // the damper resting on it: what is left per sample
@@ -401,6 +423,10 @@ class Piano {
   int dLinN_ = 0;
   FILE* dump_ = nullptr;  // (a diagnostic: one key's force on the bridge written out)
   int dumpKey_ = -1;
+  float cStep_ = 1;      // (the damper contact's step, in samples: Piano::damperContact)
+  double halfTop_ = 0;    // (a half-pedalled damper's contact on the modes under this (Hz; 0: all): PJ_PIANO_HALFTOP)
+  bool halfLin_ = false;  // (PJ_PIANO_HALFLIN: Piano::damperContact)
+  int halfStep_ = 1;      // (a half-pedalled damper's contact every this many samples: PJ_PIANO_HALFSTEP)
   float dFeltK_ = 300;    // the damper felt's stiffness (N/m a string: thick, soft wool, the strings sunk ~1 mm into it)
   float dHold_ = 0;       // the drag on its head's motion (N s/m: the guide rail's bushings, the underlever)
   float *nw_;             // n / omega: the mode's x to its slope's share (n a_n, m)

@@ -59,6 +59,7 @@ class Kick {
   // radius); bury: the foot stays on.
   void strike(double speed, double r, bool bury);
   void setBury(bool b) { bury_ = b; }  // the foot on the pedal, or lifted
+  double home() const { return home_; }  // the kind's own strike place (share of the radius: kKicks' where, PJ_KICK_WHERE)
   // The room's sound outside each head this sample (Pa): it presses on them
   // (the band's bass notes ring the drum along). Loud enough, it wakes it.
   void setOutside(float pBatter, float pReso);
@@ -75,6 +76,7 @@ class Kick {
  private:
   void place(double r);
   KickSpec s_;
+  double home_ = 0.12;  // (home())
   double fs_, dt_;
   Membrane bat_, res_;
   DrumAir air_;
@@ -120,7 +122,7 @@ class KickPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned s) override { rng_.reseed(4241u + 7919u * s); }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(4241) << 32) | s); }  // (the kick's tag over the seat's seed: Rng mixes)
   static double beaterSpeed(int velocity, double dynamics);  // m/s
 
  private:

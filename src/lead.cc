@@ -455,6 +455,9 @@ Lead::Lead(const Instrument& inst) : Tube(inst) {
   }
   roomLeak_ = std::exp(-1 / fs_);  // the room's credit fades over ~1 s
   kAnalog_ = knob("PJ_ANALOG", 1);
+  // The output jacks' coupling capacitors (4.7 uF into the mixer's 10 kohm: 3.4 Hz; the lowest key's
+  // 26 Hz 0.07 dB down).
+  jackA_ = 1 - std::exp(-2 * M_PI * 3.4 / fs_);
   kWander_ = knob("PJ_FILTERWANDER", 1);
   id_ = board().join();
   seed(0);
@@ -596,6 +599,7 @@ void Lead::resetAir() {
   std::fill(yR_, yR_ + 4, 0.0);
   std::fill(wR_, wR_ + 4, 0.0);
   y4PrevR_ = 0;
+  jack_ = jackS_ = 0;
   side_.clear();
   if (!simple_) {
     vStart_ = vPre_ = v_;
@@ -1043,22 +1047,53 @@ double Lead::events(double slope, double vStart, double vPre, double d, bool res
   // (The comparator and the flip-flops only where the patch listens to them: sound() reads
   // pulseOut_ with pulse > 0, ff1Out_ and ff2Out_ with sub, sub2 or ring > 0.)
   if (patch_->pulse > 0) {
-    const double th = vloNow_ + pw_ * (vhiNow_ - vloNow_);
-    double cp = 0, cc = 0;
-    auto edge = [&](double h, double dd) {
+    // A window comparator: up while the ramp is within the width's part of the period, that part
+    // centred where the patch's own width puts it (the end of the ramp, its middle at 1 - pw / 2 of
+    // the period: still, the same pulse as one comparator and the reset). The width moves both edges
+    // about that middle, so the fundamental's phase stands still: a moving width colours the
+    // overtones, never the pitch (one edge moved alone swept the phase: 0.36 Hz, +-5 c at C2 on
+    // lead-square). Past the period's end the part wraps to the next ramp's beginning; there the
+    // falling edge comes earlier by the reset's dead time, so the up part is exactly its width of
+    // the period in time too.
+    const double R = vhiNow_ - vloNow_, w = 1 - pw_;
+    double a = 0.5 * (1 + patch_->pw) - 0.5 * w;
+    a -= std::floor(a);
+    const double e = a + w, thUp = vloNow_ + a * R;
+    bool wraps = e > 1;
+    double thDn = wraps ? vloNow_ + (e - 1) * R - slope * R / slew_ : vloNow_ + e * R;
+    if (wraps && thDn <= vloNow_) wraps = false, thDn = 1e30;  // (within the dead time: at the reset)
+    if (!wraps && e >= 1) thDn = 1e30;                           // (the reset ends it)
+    auto up = [&](double v) { return (wraps ? (v >= thUp || v < thDn) : (v >= thUp && v < thDn)) ? 1.0 : -1.0; };
+    double cp = 0, cc = 0, s = pulseHi_;
+    auto edge = [&](double to, double dd) {
+      const double h = to - s;
+      s = to;
       dd = std::clamp(dd, 0.0, 1.0);
       cp += h * dd * dd / 2;
       cc -= h * (1 - dd) * (1 - dd) / 2;
     };
-    // Rising: the ramp crosses the threshold (before a reset, or after it).
-    if (vStart < th && vPre >= th) edge(2, (vPre - th) / (slope * dt));
+    // The ramp's crossings from v0 up to v1 (v1: the naive end of this sample, for the share after each),
+    // in order along the ramp.
+    auto cross = [&](double v0, double v1) {
+      const double lo = std::min(thUp, thDn), hi = std::max(thUp, thDn);
+      for (double th : {lo, hi})
+        if (v0 < th && v1 >= th) edge(th == thUp ? 1.0 : -1.0, (v1 - th) / (slope * dt));
+    };
+    cross(vStart, vPre);
     if (reset) {
-      if (vPre >= th) edge(-2, d);  // the reset: the comparator falls
-      if (v_ >= th) edge(2, (v_ - th) / (slope * dt));
+      edge(up(vloNow_), d);  // the reset: the window's state at the ramp's foot
+      if (v_ > vloNow_) cross(vloNow_, v_);
     }
-    pulseHi_ = v_ >= th ? 1 : -1;
-    pulseOut_ = pulseNext_ + cp;
-    pulseNext_ = pulseHi_ + cc;
+    pulseHi_ = up(v_);
+    // The moving width's share of its average taken out (the average 1 - 2 pw: the up part's share
+    // less the down part's), so the moving width is no slow offset either: the swept patches (all
+    // about 0.5) average zero. A fixed width's standing offset is kept (it sets the ladder's
+    // saturation: taken out, lead-voice's and synth-voice's harmonics move 1-2 dB, their
+    // fundamental the weaker); PJ_PULSE_DC=1 takes it out too.
+    static const bool kAllDc = knob("PJ_PULSE_DC", 0) > 0;
+    const double mean = kAllDc ? 1 - 2 * pw_ : 2 * (patch_->pw - pw_);
+    pulseOut_ = pulseNext_ + cp - mean;
+    pulseNext_ = pulseHi_ + cc;  // (a state reached without a crossing, a moved threshold: a plain step)
   }
   // The flip-flops: the first toggles on every reset, the second on the first's rising edge.
   if (flipflops_) {
@@ -1615,6 +1650,10 @@ float Lead::sample() {
       vca = 0.5 * (vca + r);
     }
     const double g = 0.3 * outScale() * inst_.gain * levelTrim(inst_);
+    if (std::isfinite(side)) {  // (the right jack's capacitor: the side's share of it)
+      jackS_ += jackA_ * (side - jackS_);
+      side -= jackS_;
+    }
     if (side_.size() > (1u << 17)) side_.erase(side_.begin(), side_.begin() + (1 << 16));
     side_.push_back(std::isfinite(side) ? float(g * side) : 0.0f);
   }
@@ -1638,7 +1677,17 @@ float Lead::sample() {
     if (side_.size() > (1u << 17)) side_.erase(side_.begin(), side_.begin() + (1 << 16));
     side_.push_back(std::isfinite(cascSide_) ? float(g * cascSide_) : 0.0f);
   }
-  return finish(float(0.3 * (simple_ || patch_->echo == 0 ? vca : echoStep(vca))));
+  double out = simple_ || patch_->echo == 0 ? vca : echoStep(vca);
+  // The output jack: a coupling capacitor into the mixer. The amplifier is DC-coupled, so what stands
+  // in the ladder's output (a narrow pulse's mean, which the ladder's saturation is voiced on; the
+  // pairs' offsets) and the control's feedthrough come out multiplied by the envelope: a step at each
+  // key, its slow part a thump under the note. The capacitor (with the output's own ~5 Hz, Tube::finish)
+  // passes the steps' audible edge and keeps the rest from the mixer and the room.
+  if (std::isfinite(out)) {
+    jack_ += jackA_ * (out - jack_);
+    out -= jack_;
+  }
+  return finish(float(0.3 * out));
 }
 
 const float* Lead::takeSide(int n) {
@@ -2030,8 +2079,9 @@ void LeadPlayer::render(float* out, int n) {
     // Envelopes: hardness shortens the attack; the release knob sets the release.
     const double hard = std::max(0.3, hardness_);
     const LeadPatch& P = lead_.patch();
-    amp_.step(gate_, P.ampA / hard, P.ampD, P.ampS, std::max(0.01, 5 * release_ * P.relMul), bdt);
-    flt_.step(gate_, P.fltA / hard, P.fltD, P.fltS, std::max(0.01, 5 * release_ * P.relMul), bdt);
+    // (a file's attack and release times, CC 73 and 72: x ctlAtk_, x ctlRel_)
+    amp_.step(gate_, P.ampA / hard * ctlAtk_, P.ampD, P.ampS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_), bdt);
+    flt_.step(gate_, P.fltA / hard * ctlAtk_, P.fltD, P.fltS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_), bdt);
     // Vibrato: the voice's own LFO on the CV (in the circuit). None at the
     // attack; after the note's delay it comes in along the note's own path:
     // the depth rising (a smoothstep to a random power), the rate usually
@@ -2042,7 +2092,7 @@ void LeadPlayer::render(float* out, int n) {
     if (P.pitchEnv != 0)  // a drum: the skin's pitch falls from the strike
       c.note += P.pitchEnv * (0.4 + 0.6 * velAmt_) * std::exp(-sinceOnClock_ / P.pitchTau);
     {
-      c.vibDepth = 2 * vibDepth_ * noteVibDepth_ * noteBloom_.envAt(sinceOnClock_);
+      c.vibDepth = 2 * vibOrWheel() * noteVibDepth_ * noteBloom_.envAt(sinceOnClock_);
       c.vibRate = vibRate_ * noteVibRate_ * noteBloom_.quickAt(sinceOnClock_);
     }
     // The filter, on two knobs of its own (the dynamics knob is the level
@@ -2067,10 +2117,10 @@ void LeadPlayer::render(float* out, int n) {
         else formantNow_ += (1 - std::exp(-bdt / 0.015)) * (target - formantNow_);
       }
       c.cutoff = 69 + 0.5 * (cv_ - 69) + knobSemis + formantNow_ + P.cutoff +
-                 kFltEnv_ * P.fltEnv * flt_.v * velAmt_ * velAmt_;
+                 kFltEnv_ * P.fltEnv * flt_.v * velAmt_ * velAmt_ + ctlCut_;
       // The resonance: the knob, and the key's speed: a fast key rings more
       // (the knob's reading moved by up to +-0.2 around a mezzo key).
-      c.res = resonance(air_ + 0.4 * (velAmt_ - 0.5)) * P.resScale;
+      c.res = resonance(air_ + ctlRes_ + 0.4 * (velAmt_ - 0.5)) * P.resScale;
     }
     // (The drum synths (GM 118, 119; the MIDI player's toms and snares): the
     // key's speed sets the level as a struck drum's does, ~velocity^1.6, the

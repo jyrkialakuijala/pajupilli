@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "harpsichordboard_data.h"
 #include "knob.h"
 #include "songclock.h"
 #include "vmath.h"
@@ -34,7 +35,14 @@ PianoDesign harpsichordDesign() {
   des.name = "harpsichord";
   des.pedalNoise = 0;  // (a jack's cloth is no piano damper; no pedal)
   des.keys = kChoirs * kKeys;
-  const double a4 = knob("PJ_HPSI_A4", 440), voice = knob("PJ_HPSI_VOICE", 1.0), boardK = knob("PJ_HPSI_BOARD", 2.0);
+  // Its own boards (tools/harpsichordboard.py): the main board under the 8' and 4' bridges, the
+  // 16' its own strip by the bentside, each string on its own bridge. PJ_HPSI_GRANDBOARD=1: the
+  // first form's, for comparison: the grand's board, each string on the bridge point of the
+  // piano key of its pitch, its share x PJ_HPSI_BOARD (2.0 there; 1.0 on its own boards), and
+  // the grand's microphones.
+  static const bool kGrandBoard = knob("PJ_HPSI_GRANDBOARD", 0) != 0;
+  static_assert(harpsichordboard::kKeys == kChoirs * kKeys, "a share for every string");
+  const double a4 = knob("PJ_HPSI_A4", 440), voice = knob("PJ_HPSI_VOICE", 1.0), boardK = knob("PJ_HPSI_BOARD", kGrandBoard ? 2.0 : 1.0);
   // (the brilliance, by ear, 2026-11-24: plucked a fifth nearer the nut, PJ_HPSI_PLUCKAT 0.8, and the
   // wire's loss x0.75, PJ_HPSI_LOSS: 2-8 kHz +1.5 .. 4.5 dB at the pluck, +3.5 .. 6.5 dB as it rings;
   // PJ_HPSI_PLECTRUM scales the tongue's stiffness)
@@ -54,7 +62,7 @@ PianoDesign harpsichordDesign() {
   static const double l4[] = {1.000, 0.605, 0.163, 0.058}, d4[] = {0.35e-3, 0.28e-3, 0.22e-3, 0.18e-3};
   static const int k16[] = {29, 48, 60, 72, 89};
   static const double l16[] = {2.300, 1.900, 1.150, 0.620, 0.250}, d16[] = {1.0e-3, 0.60e-3, 0.45e-3, 0.35e-3, 0.28e-3};
-  const int nb = grand.board.n;
+  const int nb = kGrandBoard ? grand.board.n : harpsichordboard::kModes;
   phi.assign(size_t(des.keys) * nb, 0.0f);
   for (int c = 0; c < kChoirs; ++c) {
     for (int n = 0; n < kKeys; ++n) {
@@ -135,12 +143,34 @@ PianoDesign harpsichordDesign() {
       s.damperMass = knob("PJ_HPSI_JACK", 8) * 1e-3;
       s.damperRate = 250 * (1 + 1.5 * (1 - t));  // (the bass strings' cloth is thicker)
       s.top = c == 3 ? 8000 : 12000;
-      // Its place on the soundboard: the bridge point of the piano key of its pitch.
-      const int pk = std::clamp(int(std::lround(69 + 12 * std::log2(pitch / 440))) - 21, 0, 87);
-      for (int m = 0; m < nb; ++m) phi[size_t(c * kKeys + n) * nb + m] = float(boardK * grand.board.phi[size_t(pk) * nb + m]);
+      // Its place on the soundboard: its own bridge point (or, PJ_HPSI_GRANDBOARD, the bridge point
+      // of the piano key of its pitch on the grand's).
+      const size_t at = size_t(c * kKeys + n) * nb;
+      if (kGrandBoard) {
+        const int pk = std::clamp(int(std::lround(69 + 12 * std::log2(pitch / 440))) - 21, 0, 87);
+        for (int m = 0; m < nb; ++m) phi[at + m] = float(boardK * grand.board.phi[size_t(pk) * nb + m]);
+      } else {
+        for (int m = 0; m < nb; ++m) phi[at + m] = float(boardK * harpsichordboard::kPhi[at + m]);
+      }
     }
   }
   des.board.phi = phi.data();
+  if (!kGrandBoard) {
+    des.board.n = harpsichordboard::kModes;
+    des.board.patches = harpsichordboard::kPatches;
+    des.board.freq = harpsichordboard::kFreq;
+    des.board.loss = harpsichordboard::kLoss;
+    des.board.patchVol = harpsichordboard::kPatchVol;
+    des.board.patchPos = harpsichordboard::kPatchPos;
+    // The microphones: the grand's crossed pair (its pattern and angle), over the board towards
+    // the bentside, as a harpsichord is recorded with its lid open: PJ_HPSI_MICX (m from the belly
+    // rail), PJ_HPSI_MICY (from the spine), PJ_HPSI_MICZ (over the board), PJ_HPSI_MICPAT.
+    const double mx = knob("PJ_HPSI_MICX", 0.45), my = knob("PJ_HPSI_MICY", 0.55), mz = knob("PJ_HPSI_MICZ", 0.80);
+    for (int c = 0; c < 2; ++c) {
+      const double sgn = c ? 1 : -1;
+      des.mic[c] = {mx, my + sgn * 0.085, mz, sgn * std::fabs(des.mic[c].angleDeg), knob("PJ_HPSI_MICPAT", des.mic[c].pattern)};
+    }
+  }
   des.hammerWidth = 0.001;   // (a plectrum's width)
   // (a key plucked again while its string still rings, by the owner's ear, 2026-11-26: the new
   // pluck is not only added to the old swing. The quill's tip rests against the string for a

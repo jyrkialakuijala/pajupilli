@@ -1,8 +1,10 @@
 #include "calibrate.h"
+#include "lipcontact.h"
 #include "flute.h"
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <thread>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +28,9 @@ namespace pajupilli {
 namespace {
 
 constexpr int kFs = 48000;  // Voice output
+// The lips' damping on a reed for the note this thread is learning (Calibration::damp): every
+// trial plays with it; calibrateNote tries more of it when a note will not hold its register.
+thread_local double tDamp = 1;
 
 // Plays the note from silence; returns the error in cents (NAN if it sounds in
 // the wrong register or not at all). wobble: level peak-to-peak / mean over the
@@ -43,6 +48,7 @@ double tryNote(const Instrument& inst, int midi, double cover, double press, dou
   Performer& pl = v.player();
   pl.coverTrim[midi] = pl.coverLoTrim[midi] = pl.coverHiTrim[midi] = cover;
   pl.pressTrim[midi] = press;
+  pl.dampTrim[midi] = tDamp;
   pl.jetTrim[midi] = jet;
   int vel = 64;
   if (keyed) {
@@ -94,6 +100,154 @@ double tryNote(const Instrument& inst, int midi, double cover, double press, dou
 
 constexpr double kSteady = 0.2;  // level wobble above this: not a usable state
 const double kCoverMm = std::atof(std::getenv("PJ_CALCOVER") ? std::getenv("PJ_CALCOVER") : "1.5");
+
+// A held note judged frame by frame (each >= 40 ms and 5 periods) from t0 (s) to the end, by
+// how periodic each frame is at the note's period T and at the periods of its other registers:
+// T / 2 (its octave), T / 3 (its twelfth) and 2 T (the octave below, a period-doubled state).
+// (A frame periodic at T / 2 is periodic at T too: YIN within f0 / 1.3 .. 1.3 f0 reads a note an
+// octave up as the note; tryNote listens to 0.175 .. 0.35 s only; the oboe's D4, settled an octave
+// up after 0.4 s, passed as "-32 c". And a frame periodic at T is at 2 T: YIN's pick alone reads
+// a building attack, or a bassoon's C2, an octave down.) The difference function normalised as
+// YIN's (by its mean over the shorter lags), its least within 150 c of each period (300 c of T:
+// the note's own pitch, refined between lags). Another register: the frame periodic at T / 2 or
+// T / 3 (< 0.15), or not at T (> 0.35) and at 2 T (under 0.25 and half of T's); frames still
+// building up (under half the held level) and unclear ones (> 0.5 at T) say nothing. Failing:
+// another register in the second half, or before it in two frames running once the note has
+// sounded in its own or its attack is over; another state (over 70 c off: the reeds' one a
+// semitone flat, a flute's neighbouring resonance) in the second half; silent late in the note;
+// mostly unclear. (At the edges of the dynamics only another register or state counts.)
+// cents, at: the failing frame.
+struct HeldTrial {
+  unsigned char kind = Calibration::kHeldOk;
+  double cents = 0, at = 0;
+};
+HeldTrial judgeHeld(const float* x, int n, double f0, double t0) {
+  const double T = kFs / f0;
+  const int fr = int(std::max(0.04, 5 / f0) * kFs), a = int(t0 * kFs), half = a + (n - a) / 2;
+  const int tmax = int(2 * T * std::exp2(150 / 1200.0)) + 2;
+  HeldTrial r;
+  if (fr <= tmax + 8 || a + fr > n) return r;
+  double held = 0;  // (the level of the second half)
+  {
+    std::vector<double> lv;
+    for (int i = half; i + fr <= n; i += fr) lv.push_back(rms(x + i, fr));
+    if (!lv.empty()) { std::sort(lv.begin(), lv.end()); held = lv[lv.size() / 2]; }
+  }
+  int frames = 0, clear = 0;
+  bool prevReg = false, settled = false;
+  const int attack = a + int(std::max(0.15, 10 / f0) * kFs);
+  double worst = 0;
+  std::vector<double> d(tmax + 2), dn(tmax + 2);
+  for (int i = a; i + fr <= n; i += fr) {
+    const bool late = i >= half;
+    const double lv = rms(x + i, fr);
+    if (lv < 3e-4) {
+      ++frames;
+      if (late && r.kind != Calibration::kHeldRegister) { r.kind = Calibration::kHeldSilent; r.cents = 0; r.at = double(i) / kFs; }
+      continue;
+    }
+    if (lv < 0.5 * held) continue;  // (building up)
+    ++frames;
+    const int w = fr - tmax - 1;
+    double run = 0;
+    for (int t = 1; t <= tmax + 1; ++t) {
+      double s = 0;
+      for (int k = 0; k < w; ++k) { const double e = x[i + k] - x[i + k + t]; s += e * e; }
+      d[t] = s;
+      run += s;
+      dn[t] = run > 0 ? s * t / run : 1;
+    }
+    // (the least of dn within c cents of the period p; at: where)
+    auto least = [&](double p, double c, int* at) {
+      const int lo = std::max(2, int(p * std::exp2(-c / 1200))), hi = std::min(tmax, int(std::ceil(p * std::exp2(c / 1200))));
+      int b = lo;
+      for (int t = lo; t <= hi; ++t) if (dn[t] < dn[b]) b = t;
+      if (at) *at = b;
+      return dn[b];
+    };
+    int bt = 0;
+    const double one = least(T, 300, &bt), up2 = least(T / 2, 150, nullptr), up3 = least(T / 3, 150, nullptr),
+                 down = least(2 * T, 150, nullptr);
+    double c = 0;
+    bool reg = false;
+    if (up2 < 0.15 || up3 < 0.15) {
+      reg = true;
+      c = up2 <= up3 ? 1200 : 1902;
+    } else if (one > 0.35 && down < std::min(0.25, 0.5 * one)) {
+      reg = true;
+      c = -1200;
+    } else if (one < 0.5) {
+      ++clear;
+      settled = true;
+      // (between lags on the difference itself, not its normalised form: at a high note's few
+      // lags a period's 12 samples, the normalised one's slope moved the whistle's C#7 by 70 c)
+      const double p0 = d[bt - 1], p1 = d[bt], p2 = d[bt + 1], den = p0 - 2 * p1 + p2;
+      const double lag = bt + (den > 0 ? std::clamp(0.5 * (p0 - p2) / den, -0.5, 0.5) : 0.0);
+      c = 1200 * std::log2(T / lag);
+    } else {
+      continue;  // (unclear)
+    }
+    if (reg) ++clear;
+    // (before the second half: another register for two frames running, once the note has first
+    // sounded in its own or the attack's 0.15 s (10 periods) are over; before that, the attack's
+    // own business: the shakuhachi's G6 starting a tritone up for 0.15 s, the alto saxophone's F5
+    // period-doubled for 0.1 s. Not the baritone's B2, its octave for a second.)
+    const bool regNow = reg && (late || ((settled || i >= attack) && prevReg));
+    prevReg = reg;
+    const bool off = !reg && late && std::fabs(c) > 70;
+    if ((regNow || off) && std::fabs(c) > worst && (regNow || r.kind != Calibration::kHeldRegister)) {
+      worst = std::fabs(c);
+      r.kind = regNow ? Calibration::kHeldRegister : Calibration::kHeldOff;
+      r.cents = c;
+      r.at = double(i) / kFs;
+    }
+  }
+  if (r.kind == Calibration::kHeldOk && 2 * clear < frames) { r.kind = Calibration::kHeldUnclear; r.at = t0; }
+  return r;
+}
+
+// The note m played the way the player will play it with the calibration's settings for it
+// (the lips' line over the dynamics, the breath, the jet, the fingering, the starts' offsets;
+// the ear as the player has it), struck from the key at dynamics d (the key's velocity and its
+// accent with it) and held for a second (low notes longer: they build up slower), from silence.
+HeldTrial holdNote(const Instrument& inst, int m, double a4, const Calibration& cal, double d, unsigned seed = 0) {
+  Voice v(inst);
+  if (seed) v.seed(seed);
+  Performer& pl = v.player();
+  pl.coverTrim[m] = cal.cover[m];
+  pl.coverLoTrim[m] = cal.coverLo[m];
+  pl.coverHiTrim[m] = cal.coverHi[m];
+  pl.dynLo[m] = cal.dynLo[m];
+  pl.dynHi[m] = cal.dynHi[m];
+  pl.pressTrim[m] = cal.press[m];
+  pl.jetTrim[m] = cal.jet[m];
+  pl.dampTrim[m] = cal.damp[m];
+  pl.fingering[m] = cal.fingering[m];
+  for (int k = 0; k < Calibration::kOffs; ++k) { pl.startOff[m][k] = cal.off[m][k]; pl.earSlope[m][k] = cal.earSlope[m][k]; }
+  // (an instrument's own note: judged at its own pitch, as the player plays it)
+  const NoteInfo* ni = inst.design ? noteInfo(inst, m, cal.fingering[m]) : nullptr;
+  const double own = ni && ni->natural ? cal.cents[m] : 0;
+  pl.ownCents[m] = own;
+  static const double kVelDyn = knob("PJ_VELDYN", 0.35);
+  const int vel = std::clamp(int(std::lround(64 + 63 * (d - 0.5) / kVelDyn)), 1, 127);
+  pl.setDynamics(d - kVelDyn * (vel - 64) / 63.0);
+  pl.setWander(0);
+  const double f0 = a4 / 440 * tunedHz(m) * std::exp2(own / 1200);
+  // (brass: as tryLip listens, the long bore building up; the rest: a second, a low note longer)
+  const double slow = std::max(1.0, 261.6 / f0);
+  const double secs = inst.lip() ? (f0 < 150 ? 1.6 : 1.2) : std::min(2.0, slow);
+  const double t0 = inst.lip() ? (f0 < 150 ? 0.45 : 0.3) : std::min(0.4, 0.1 * slow);
+  const int n = int(secs * kFs);
+  std::vector<float> x(n);
+  pl.noteOn(m, vel);
+  v.render(x.data(), n);
+  if (const char* dir = std::getenv("PJ_HELDDUMP")) {  // (the trial's sound: DIR/held-NAME-M-D-SEED.f32, mono float at kFs)
+    char path[512];
+    std::snprintf(path, sizeof path, "%s/held-%s-%d-%.2f-%u.f32", dir, inst.name, m, d, seed);
+    if (FILE* f = std::fopen(path, "wb")) { std::fwrite(x.data(), sizeof(float), x.size(), f); std::fclose(f); }
+  }
+  return judgeHeld(x.data(), n, f0, t0);
+}
 
 }  // namespace
 
@@ -174,6 +328,21 @@ static double bisectCover(const Instrument& inst, int m, double p, double dyn, d
 // the pitch's spread (cents) plus the level's wobble (x30). NAN: not in its
 // partial (or silent, or not periodic). Measured late (the long bore builds up
 // slowly) and long (a quasi-periodic note beats over ~0.1..0.5 s).
+// A brass note in a period-doubled (subharmonic) regime: its period twice the note's, the
+// note's own a strong second harmonic. YIN between f0 / 1.5 and 1.5 f0 cannot see the longer
+// period and reports the note in tune (the tuba's G#1: 52.2 Hz at clarity 0.63, where it
+// sounded 26.1 Hz at 1.00). Looked for down to f0 / 2.2: a longer period clearly clearer.
+// (PJ_CAL_SUBOCT=0: not looked for, as before.)
+static bool subOctave(const float* x, int n, double f0, double clarity) {
+  static const bool kOn = knob("PJ_CAL_SUBOCT", 1) > 0;
+  if (!kOn) return false;
+  double cw = 0;
+  const double fw = estimatePitch(x, n, kFs, f0 / 2.2, f0 * 1.5, &cw);
+  // (clearly so: a noisy note at f0 is about as clear at twice its period, the normalised
+  // difference falling with the lag; the subharmonic regime's long period is near perfect)
+  return fw > 0 && fw < f0 / 1.5 && cw >= 0.9 && cw > clarity + 0.15;
+}
+
 struct LipTrial {
   double cents = NAN, spread = 1e9;
   bool steady() const { return !std::isnan(cents) && spread < kLipSpread; }
@@ -187,14 +356,26 @@ static LipTrial tryLip(const Instrument& inst, int midi, double cover, double pr
   pl.fingering[midi] = fing;
   pl.coverTrim[midi] = pl.coverLoTrim[midi] = pl.coverHiTrim[midi] = cover;
   pl.pressTrim[midi] = press;
-  pl.setDynamics(dyn);
+  pl.dampTrim[midi] = tDamp;
+  // (With the lips' soft contact, lipcontact.h: softer than mezzo-forte the note is started as a
+  // key that soft starts it, the dynamics from the key on mezzo-forte's breath: a soft key is
+  // breathed in, not tongued (hornplayer.cc), and the contact's lips that speak tongued at the
+  // softest dynamics did not speak breathed: the horn's F2 at a key of 30.)
+  int vel = 64;
+  if (dyn < 0.5 && lipContactOn(inst)) {
+    static const double kVelDyn = knob("PJ_VELDYN", 0.35);
+    vel = int(std::clamp(std::lround(64 + 63 * (dyn - 0.5) / kVelDyn), 1L, 64L));
+    pl.setDynamics(0.5);
+  } else {
+    pl.setDynamics(dyn);
+  }
   pl.setWander(0);
   pl.setEar(false);
   const double f0 = (a4 / 440 * tunedHz(midi));
   const double t0 = f0 < 150 ? 0.7 : 0.5, t1 = f0 < 150 ? 1.6 : 1.2;
   const int n = int(t1 * kFs);
   std::vector<float> x(n);
-  pl.noteOn(midi, 64);
+  pl.noteOn(midi, vel);
   v.render(x.data(), n);
   const int fr = int(std::max(0.05, 6 / f0) * kFs);
   std::vector<double> cs, lv;
@@ -203,6 +384,7 @@ static LipTrial tryLip(const Instrument& inst, int midi, double cover, double pr
     double clarity = 0;
     const double f = estimatePitch(x.data() + i, fr, kFs, f0 / 1.5, f0 * 1.5, &clarity);
     if (r < 3e-4 || clarity < 0.5 || f <= 0) return LipTrial();
+    if (subOctave(x.data() + i, fr, f0, clarity)) return LipTrial();
     const double c = 1200 * std::log2(f / f0);
     if (std::fabs(c) > 100) return LipTrial();
     cs.push_back(c);
@@ -230,6 +412,7 @@ static double tryLipSlur(const Instrument& inst, int from, int midi, int fing, d
   Performer& pl = v.player();
   pl.coverTrim[midi] = pl.coverLoTrim[midi] = pl.coverHiTrim[midi] = cover;
   pl.pressTrim[midi] = press;
+  pl.dampTrim[midi] = tDamp;
   pl.fingering[midi] = fing;
   pl.setDynamics(0.5);
   pl.setWander(0);
@@ -247,6 +430,7 @@ static double tryLipSlur(const Instrument& inst, int from, int midi, int fing, d
     double clarity = 0;
     const double f = estimatePitch(x.data() + i, fr, kFs, f0 / 1.5, f0 * 1.5, &clarity);
     if (rms(x.data() + i, fr) < 3e-4 || clarity < 0.5 || f <= 0) return NAN;
+    if (subOctave(x.data() + i, fr, f0, clarity)) return NAN;
     cs.push_back(1200 * std::log2(f / f0));
   }
   std::sort(cs.begin(), cs.end());
@@ -316,6 +500,8 @@ static bool centreLips(const Instrument& inst, int m, int fing, double press, do
   }
   return found;
 }
+
+static void verifyNote(const Instrument& inst, int m, double a4, Calibration* cal);
 
 // Brass, one note: for each breath (a player's range first), centre the lips
 // in the slot at mezzo-forte; then walk the dynamics down and up from there in
@@ -400,6 +586,7 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
   const double l0 = std::max(cal->dynLo[m], 0.15);
   cal->coverLo[m] = lo < 0.5 ? std::exp(cm + (std::log(cvLo) - cm) * (0.5 - l0) / (0.5 - lo)) : bestCover;
   cal->coverHi[m] = hi > 0.5 ? std::exp(cm + (std::log(cvHi) - cm) * (kCalDynHi - 0.5) / (hi - 0.5)) : bestCover;
+  verifyNote(inst, m, a4, cal);
 }
 
 
@@ -452,6 +639,7 @@ static bool reedHeld(const Instrument& inst, int m, double a4, double cv, double
   Performer& pl = v.player();
   pl.coverTrim[m] = pl.coverLoTrim[m] = pl.coverHiTrim[m] = cv;
   pl.pressTrim[m] = press;
+  pl.dampTrim[m] = tDamp;
   pl.setDynamics(d);
   pl.setWander(0);
   pl.setEar(ear);
@@ -531,6 +719,7 @@ static void reedOffsets(const Instrument& inst, int m, double a4, Calibration* c
     pl.coverLoTrim[m] = cal->coverLo[m];
     pl.coverHiTrim[m] = cal->coverHi[m];
     pl.pressTrim[m] = cal->press[m];
+    pl.dampTrim[m] = cal->damp[m];
     pl.dynLo[m] = cal->dynLo[m];
     pl.dynHi[m] = cal->dynHi[m];
     static const double kVelDyn = knob("PJ_VELDYN", 0.35);
@@ -547,7 +736,10 @@ static void reedOffsets(const Instrument& inst, int m, double a4, Calibration* c
     double clear = 0;
     *early = 1200 * std::log2(estimatePitch(x.data() + a, b - a, kFs, f0 / 1.3, f0 * 1.3, &clear) / f0);
     if (clear < 0.6 || std::fabs(*early) > 60) return false;
-    *late = 1200 * std::log2(estimatePitch(x.data() + c, n - c, kFs, f0 / 1.3, f0 * 1.3) / f0);
+    // (late: looked for up to its twelfth, so that a note gone up an octave is not read as the note
+    // a little flat, the oboe's D4 "-32 c"; such a start is not this note's: not taken)
+    *late = 1200 * std::log2(estimatePitch(x.data() + c, n - c, kFs, f0 / 2.2, f0 * 3.3) / f0);
+    if (std::fabs(*late) > 100) return false;
     *corr = pl.earCorr();
     return true;
   };
@@ -636,11 +828,113 @@ static void reedRange(const Instrument& inst, int m, double a4, double best, dou
   }
 }
 
+// The calibration's last word on a note: played as the player will play it (holdNote), at
+// mezzo-forte by two players of the pool, it must hold its register and its pitch; if not, it
+// is not ok, and -cal says why (the settings stay: the nearest that were found). Then its
+// softest and loudest dynamics the same way: one that does not hold is moved towards
+// mezzo-forte in steps of 0.05 until it does (the lips' line kept: coverLo moves along it).
+static void verifyNote(const Instrument& inst, int m, double a4, Calibration* cal) {
+  static const bool kOn = knob("PJ_CALHOLD", 1) > 0;
+  if (!kOn || !cal->ok[m]) return;
+  const bool dbg = std::getenv("PJ_CALDEBUG") != nullptr;
+  auto record = [&](const HeldTrial& t, double d) {
+    cal->held[m] = t.kind;
+    cal->heldCents[m] = float(t.cents);
+    cal->heldAt[m] = float(t.at);
+    cal->heldDyn[m] = float(d);
+  };
+  const double lo0 = cal->dynLo[m], hi0 = std::max(lo0, double(cal->dynHi[m]));
+  const double mid = std::clamp(0.5, lo0, hi0);
+  HeldTrial firstFail;
+  double lipsLo = cal->coverLo[m], lipsHi = cal->coverHi[m];
+  // (one that breaks with the lips following the dynamics, as a long note's swell takes them
+  // (the shakuhachi's F#6: its loud lips x0.48 against x0.55, and it slid 316 c up), played
+  // again with the lips kept where they are at mezzo-forte: the edges below then narrow its
+  // dynamics as far as that needs)
+  for (int pass = 0; pass < 2; ++pass) {
+    bool fails = false;
+    for (unsigned seed : {0u, 1u}) {
+      const HeldTrial t = holdNote(inst, m, a4, *cal, mid, seed);
+      if (dbg) std::fprintf(stderr, "  %d held at %.2f (player %u%s): %s %+.0f c at %.2f s (lips %.2f soft %.2f loud %.2f, dynamics %.2f..%.2f, breath %.2f, jet %.2f)\n", m, mid, seed,
+                            pass ? ", the lips kept" : "", t.kind == Calibration::kHeldOk ? "holds" : "FAILS", t.cents, t.at, cal->cover[m],
+                            cal->coverLo[m], cal->coverHi[m], cal->dynLo[m], cal->dynHi[m], cal->press[m], cal->jet[m]);
+      if (t.kind != Calibration::kHeldOk) {
+        record(t, mid);
+        fails = true;
+        break;
+      }
+    }
+    if (!fails) break;
+    if (pass == 1 || (cal->coverLo[m] == cal->cover[m] && cal->coverHi[m] == cal->cover[m])) {
+      if (pass == 1) { cal->coverLo[m] = lipsLo; cal->coverHi[m] = lipsHi; record(firstFail, mid); }
+      cal->ok[m] = false;
+      return;
+    }
+    firstFail = HeldTrial{cal->held[m], cal->heldCents[m], cal->heldAt[m]};
+    lipsLo = cal->coverLo[m];
+    lipsHi = cal->coverHi[m];
+    cal->coverLo[m] = cal->coverHi[m] = cal->cover[m];
+  }
+  record(HeldTrial(), mid);
+  // The edges, towards mezzo-forte until they hold.
+  double lo = lo0, hi = hi0;
+  while (lo < mid - 1e-9) {
+    const HeldTrial t = holdNote(inst, m, a4, *cal, lo);
+    // (only another register or state moves an edge: breathy, or a soft key's breath slow to
+    // speak, is still the note; the trombone's soft E2 speaks after a second and a half)
+    if (t.kind != Calibration::kHeldRegister && t.kind != Calibration::kHeldOff) break;
+    if (dbg) std::fprintf(stderr, "  %d held at %.2f: fails %+.0f c at %.2f s: softest dynamics up\n", m, lo, t.cents, t.at);
+    lo = std::min(mid, lo + 0.05);
+  }
+  while (hi > mid + 1e-9) {
+    const HeldTrial t = holdNote(inst, m, a4, *cal, hi);
+    if (t.kind != Calibration::kHeldRegister && t.kind != Calibration::kHeldOff) break;
+    if (dbg) std::fprintf(stderr, "  %d held at %.2f: fails %+.0f c at %.2f s: loudest dynamics down\n", m, hi, t.cents, t.at);
+    hi = std::max(mid, hi - 0.05);
+  }
+  if (lo != lo0) {
+    // (coverAt: log-linear from coverLo at max(dynLo, 0.15) to cover at 0.5: the same line)
+    const double a0 = std::max(lo0, 0.15), a1 = std::max(lo, 0.15);
+    if (a0 < 0.5 - 1e-9)
+      cal->coverLo[m] = cal->cover[m] * std::exp(std::log(cal->coverLo[m] / cal->cover[m]) * (a1 - 0.5) / (a0 - 0.5));
+    cal->dynLo[m] = lo;
+  }
+  if (hi != hi0) cal->dynHi[m] = hi;
+  if ((lo != lo0 || hi != hi0) && inst.reed()) reedOffsets(inst, m, a4, cal);  // (its starts over the new range)
+}
+
+// A setting found by the search, held: from the key at mezzo-forte, the lips as one (as
+// tryNote has them), held for a second (holdNote) by the two players verifyNote has.
+static bool holdsHeld(const Instrument& inst, int m, double a4, double cover, double press, double jet) {
+  Calibration c;
+  c.cover[m] = c.coverLo[m] = c.coverHi[m] = cover;
+  c.press[m] = press;
+  c.jet[m] = jet;
+  c.damp[m] = tDamp;
+  // (its softest dynamics as high as they will be learned, mezzo-forte: a long note's shaping
+  // not let below it, as verifyNote plays a note whose softer dynamics do not hold; with them free
+  // the shakuhachi's F#6 held here and slid 316 c there)
+  c.dynLo[m] = 0.5;
+  // (by both players, as verifyNote: one alone took the alto saxophone's F3 that the other broke)
+  for (unsigned seed : {0u, 1u}) {
+    const HeldTrial t = holdNote(inst, m, a4, c, 0.5, seed);
+    if (t.kind == Calibration::kHeldOk) {
+      if (std::getenv("PJ_CALDEBUG")) std::fprintf(stderr, "  %d press %.2f lips %.2f jet %.2f: held (player %u): holds\n", m, press, cover, jet, seed);
+      continue;
+    }
+    if (std::getenv("PJ_CALDEBUG"))
+      std::fprintf(stderr, "  %d press %.2f lips %.2f: held (player %u), %+.0f c at %.2f s: not taken\n", m, press, cover, seed, t.cents, t.at);
+    return false;
+  }
+  return true;
+}
+
 // One note: for each breath pressure that sounds the right register, bisect
 // the coverage; keep the best. Gentler breath also flattens, so pressure is the
 // second tuning control. Then: the softest dynamics that still holds the
-// register, and the coverage at soft and loud.
-static void calibrateNote(const Instrument& inst, int m, double a4, Calibration* cal) {
+// register, and the coverage at soft and loud. held: a reed's search takes only settings that
+// hold when held (holdsHeld), and gives up rather than take one that does not.
+static void calibrateNoteOnce(const Instrument& inst, int m, double a4, Calibration* cal, bool held) {
   if (inst.lip()) {
     calibrateLipNote(inst, m, a4, cal);
     return;
@@ -657,14 +951,18 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
   static const double kPress[] = {1.0, 1.15, 0.9, 1.25, 0.85}, kHard[] = {1.45, 1.7, 2.0};
   // Reeds: the breath within a player's range (more closes the reed); a duct's
   // breath is its pitch control already; only the flutes move the lips to the edge.
-  static const double kReedPress[] = {1.0, 0.85, 1.15, 0.7, 1.3}, kReedHard[] = {0.6, 1.45};
+  // (failing those, the breath between them, then outside them: the alto saxophone's F3 sounds
+  // only from x0.8 to x0.9, and held by both players only at x0.8)
+  static const double kReedPress[] = {1.0, 0.85, 1.15, 0.7, 1.3}, kReedHard[] = {0.8, 0.9, 0.6, 1.45};
   const bool lips = inst.kind == Kind::kFlute || inst.kind == Kind::kEndBlown;
   const int nJets = lips ? 8 : 1;
   // (An instrument's own note: the plain breath, the first jet length that
   // holds it steady, whatever its pitch: not tuned by the breath or the jet.)
   const NoteInfo* ni = inst.design ? noteInfo(inst, m) : nullptr;
   const bool natural = ni && ni->natural;
-  auto search = [&](const double* ps, int np, bool robust = false) {
+  // (gate: 1 the setting holds against the player's wander and from the key, playReed; 2 it
+  // holds held for a second, holdsHeld; 0 any that sounds)
+  auto search = [&](const double* ps, int np, int gate = 0) {
     for (int ij = 0; ij < nJets; ++ij) {
       const double jet = kJets[ij];
       double jAbs = 1e9, jCover = 1, jPress = 1, jC = NAN;
@@ -674,7 +972,8 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
         const double bc = bisectCover(inst, m, p, 0.5, jet, a4, 0, &cv);
         if (std::getenv("PJ_CALDEBUG")) std::fprintf(stderr, "  %d jet %.2f press %.2f: %+.0f c cover %.2f\n", m, jet, p, bc, cv);
         if (std::isnan(bc)) continue;
-        if (robust && std::isnan(playReed(inst, m, a4, cv, p, 0.5))) continue;
+        if ((gate & 1) && std::isnan(playReed(inst, m, a4, cv, p, 0.5))) continue;
+        if ((gate & 2) && !holdsHeld(inst, m, a4, cv, p, jet)) continue;
         if (std::fabs(bc) < jAbs) { jAbs = std::fabs(bc); jCover = cv; jPress = p; jC = bc; }
         if (jAbs < 3) break;
       }
@@ -704,6 +1003,7 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
         double wob = 1;
         const double cc = tryNote(inst, m, 1, ps[k], a4, 0.5, jets[ij], &wob);
         if (std::isnan(cc) || wob >= kSteady) continue;
+        if (held && !holdsHeld(inst, m, a4, 1, ps[k], jets[ij])) continue;
         double score = wob;
         for (auto [f, dy] : {std::pair{0.9, 0.5}, {1.1, 0.5}, {1.0, 0.25}, {1.0, 0.8}}) {
           double w2 = 1;
@@ -721,35 +1021,41 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
         for (int ij = 0; ij < nJets; ++ij) {
           double wob = 1;
           const double cc = tryNote(inst, m, 1, ps[k], a4, 0.5, jets[ij], &wob);
-          if (!std::isnan(cc) && wob < bestWob) { bestAbs = std::fabs(cc); bestPress = ps[k]; bestJet = jets[ij]; bestC = cc; bestWob = wob; }
+          if (!std::isnan(cc) && wob < bestWob && !(held && !holdsHeld(inst, m, a4, 1, ps[k], jets[ij]))) {
+            bestAbs = std::fabs(cc); bestPress = ps[k]; bestJet = jets[ij]; bestC = cc; bestWob = wob;
+          }
         }
   };
+  const int h = held ? 2 : 0;
   if (inst.kind == Kind::kDuct) {
-    search(kPress, 1);
+    search(kPress, 1, h);
+    if (held && !(bestWob < kSteady && bestAbs <= 10)) search(kPress + 1, 4, h);  // (held: the breath's other weights too)
   } else if (inst.reed() || inst.lip()) {
     // (A reed: first a setting that holds against the player's wander and
-    // from the key, at each breath; failing that, any that sounds.)
+    // from the key, at each breath; failing that, any that sounds. Held: each of them held too.)
     const bool reed = inst.reed() && !std::getenv("PJ_CALOLDREED");
-    if (reed) search(kReedPress, 5, true);
-    if (!(bestWob < kSteady && bestAbs <= 10)) search(kReedPress, 5);
-    if (!(bestWob < kSteady && bestAbs <= 10)) search(kReedHard, 2);
+    if (reed) search(kReedPress, 5, 1 | h);
+    if (!(bestWob < kSteady && bestAbs <= 10)) search(kReedPress, 5, h);
+    if (!(bestWob < kSteady && bestAbs <= 10)) search(kReedHard, 4, h);
   } else if (natural) {
     searchNatural(kPress, 5);
     if (!(bestWob < kSteady)) searchNatural(kHard, 3);
   } else {
-    search(kPress, 5);
-    if (!(bestWob < kSteady && bestAbs <= 10)) search(kHard, 3);
+    search(kPress, 5, h);
+    if (!(bestWob < kSteady && bestAbs <= 10)) search(kHard, 3, h);
   }
   if (std::isnan(bestC)) return;
   cal->cover[m] = cal->coverLo[m] = cal->coverHi[m] = bestCover;
   cal->press[m] = bestPress;
   cal->jet[m] = bestJet;
+  cal->damp[m] = tDamp;
   cal->cents[m] = float(bestC);
   cal->ok[m] = true;
   if (inst.reed() && !std::getenv("PJ_CALOLDREED")) {
     reedRange(inst, m, a4, bestCover, bestPress, cal);
     reedEar(inst, m, a4, bestPress, cal);
     reedOffsets(inst, m, a4, cal);
+    verifyNote(inst, m, a4, cal);
     return;
   }
   // Softest dynamics: every step from there up to mezzo-forte must hold the
@@ -777,15 +1083,107 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
   // Lips move only so far (Coltman: about +-1.5 mm); the rest of the pitch
   // change with breath stays, as on a real flute (loud a little sharp).
   auto limit = [bestCover](double cv) { return std::clamp(cv, 0.75 * bestCover, 1.35 * bestCover); };
-  if (inst.kind == Kind::kDuct) return;  // the breath is the pitch: louder stays sharper
-  double cv = bestCover;
-  if (!std::isnan(bisectCover(inst, m, bestPress, lo, bestJet, a4, std::log(bestCover), &cv))) cal->coverLo[m] = limit(cv);
-  cv = bestCover;
-  if (!std::isnan(bisectCover(inst, m, bestPress, std::min(kCalDynHi, cal->dynHi[m]), bestJet, a4, std::log(bestCover), &cv)))
-    cal->coverHi[m] = limit(cv);
+  if (inst.kind != Kind::kDuct) {  // (a duct: the breath is the pitch: louder stays sharper)
+    double cv = bestCover;
+    if (!std::isnan(bisectCover(inst, m, bestPress, lo, bestJet, a4, std::log(bestCover), &cv))) cal->coverLo[m] = limit(cv);
+    cv = bestCover;
+    if (!std::isnan(bisectCover(inst, m, bestPress, std::min(kCalDynHi, cal->dynHi[m]), bestJet, a4, std::log(bestCover), &cv)))
+      cal->coverHi[m] = limit(cv);
+  }
+  verifyNote(inst, m, a4, cal);
+}
+
+// One note's entries, copied (the other notes are being learned by other threads meanwhile).
+static void copyNote(const Calibration& from, Calibration* to, int m) {
+  to->cover[m] = from.cover[m];
+  to->coverLo[m] = from.coverLo[m];
+  to->coverHi[m] = from.coverHi[m];
+  to->dynLo[m] = from.dynLo[m];
+  to->dynHi[m] = from.dynHi[m];
+  to->press[m] = from.press[m];
+  to->jet[m] = from.jet[m];
+  to->damp[m] = from.damp[m];
+  to->cents[m] = from.cents[m];
+  to->fingering[m] = from.fingering[m];
+  to->ok[m] = from.ok[m];
+  to->held[m] = from.held[m];
+  to->heldCents[m] = from.heldCents[m];
+  to->heldAt[m] = from.heldAt[m];
+  to->heldDyn[m] = from.heldDyn[m];
+  for (int k = 0; k < Calibration::kOffs; ++k) { to->off[m][k] = from.off[m][k]; to->earSlope[m][k] = from.earSlope[m][k]; }
+}
+
+// One note. A reed's, a flute's or a duct's note that does not hold when held (verifyNote) is
+// learned again from only the settings that do (the saxophones' octave-up notes, the bagpipe's
+// B-flat 4; the alto flute's A4, whose first setting slid a minor third down after half a second
+// while others it has hold). A reed then, if none does, with the lips damping it more (x1.25,
+// x1.5: more lip on the blades, as a player holds down a low note that wants its octave) or less
+// (x0.8): the first that holds within 10 c, else the one nearest in tune. If none holds, the
+// first, marked as failing. A note that holds is learned once, as before.
+// (PJ_CALHOLD=0: neither held nor verified, as before; 2: verified, not learned again.)
+static void calibrateNote(const Instrument& inst, int m, double a4, Calibration* cal) {
+  tDamp = 1;
+  calibrateNoteOnce(inst, m, a4, cal, false);
+  static const bool kRetry = knob("PJ_CALHOLD", 1) == 1;
+  if (!kRetry || inst.lip() || (inst.reed() && std::getenv("PJ_CALOLDREED")) || cal->ok[m] || cal->held[m] == Calibration::kHeldNone) return;
+  Calibration first;
+  copyNote(*cal, &first, m);
+  // (the first damping that holds within 10 c; else the one that holds nearest in tune)
+  Calibration best;
+  bool found = false;
+  for (double damp : {1.0, 1.25, 1.5, 0.8}) {
+    if (damp != 1 && !inst.reed()) break;  // (a flute, a duct: learned again once)
+    tDamp = damp;
+    copyNote(Calibration(), cal, m);
+    calibrateNoteOnce(inst, m, a4, cal, true);
+    if (std::getenv("PJ_CALDEBUG"))
+      std::fprintf(stderr, "  %d learned again from held settings, the lips' damping x%.2f: %s (%+.0f c)\n", m, damp,
+                   cal->ok[m] ? "holds" : "none holds", cal->cents[m]);
+    if (!cal->ok[m]) continue;
+    if (!found || std::fabs(cal->cents[m]) < std::fabs(best.cents[m])) copyNote(*cal, &best, m);
+    found = true;
+    if (std::fabs(cal->cents[m]) <= 10) break;
+  }
+  tDamp = 1;
+  copyNote(found ? best : first, cal, m);
+}
+
+// (PJ_CALSCAN=M: a debugging map of note M held by both players over the lips, the breath and,
+// on a reed, the lips' damping: where it holds, and how far off; printed, then learned as ever)
+static void scanHeld(const Instrument& inst, int m, double a4) {
+  double cmin, cmax;
+  coverRange(inst, m, &cmin, &cmax);
+  const bool reed = inst.reed();
+  const bool lips = inst.kind == Kind::kFlute || inst.kind == Kind::kEndBlown;
+  for (double damp : reed ? std::vector<double>{0.8, 1.0, 1.25, 1.5, 2.0} : lips ? std::vector<double>{0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35} : std::vector<double>{1.0}) {
+    // (a flute: the jet's length instead)
+    const double jet = lips ? damp : 1.0;
+    if (lips) damp = 1;
+    tDamp = damp;
+    for (double press : {0.6, 0.7, 0.8, 0.85, 0.9, 1.0, 1.1, 1.15, 1.25, 1.35, 1.45, 1.7}) {
+      std::fprintf(stderr, "  scan %d damp %.2f jet %.2f press %.2f:", m, damp, jet, press);
+      for (int k = 0; k < 9; ++k) {
+        const double cv = std::exp(std::log(cmin) + (k + 0.5) / 9 * (std::log(cmax) - std::log(cmin)));
+        const double c = tryNote(inst, m, cv, press, a4, 0.5, jet, nullptr, 150);
+        if (std::isnan(c)) { std::fprintf(stderr, "  %4.2f: -   ", cv); continue; }
+        Calibration t;
+        t.cover[m] = t.coverLo[m] = t.coverHi[m] = cv;
+        t.press[m] = press;
+        t.damp[m] = damp;
+        t.jet[m] = jet;
+        t.dynLo[m] = 0.5;
+        int holds = 0;
+        for (unsigned seed : {0u, 1u}) holds += holdNote(inst, m, a4, t, 0.5, seed).kind == Calibration::kHeldOk;
+        std::fprintf(stderr, "  %4.2f:%+4.0f%s", cv, c, holds == 2 ? "H" : holds ? "h" : "x");
+      }
+      std::fprintf(stderr, "\n");
+    }
+  }
+  tDamp = 1;
 }
 
 static Calibration learn(const Instrument& inst, double a4, int lo, int hi) {
+  if (const char* e = std::getenv("PJ_CALSCAN")) scanHeld(inst, std::atoi(e), a4);
   Calibration cal;
   // Notes are independent: learn them in parallel.
   std::atomic<int> next{lo};
@@ -806,6 +1204,19 @@ static Calibration learn(const Instrument& inst, double a4, int lo, int hi) {
 
 static void logCalibration(const Instrument& inst, const Calibration& cal, FILE* log, int lo, int hi) {
   for (int m = lo; m <= hi; ++m) {
+    if (!cal.ok[m] && cal.held[m] != Calibration::kHeldNone && cal.held[m] != Calibration::kHeldOk) {
+      // (found, but not holding when played: never listed as in tune; the settings it keeps)
+      const int h = cal.held[m];
+      std::fprintf(log, "calibrate: MIDI %d does not sound %s when held: %s", m,
+                   h == Calibration::kHeldOff ? "in tune" : "in its register",
+                   h == Calibration::kHeldSilent ? "silent" : h == Calibration::kHeldUnclear ? "unclear (no steady period)"
+                   : h == Calibration::kHeldRegister ? "another register" : "another state");
+      if (h == Calibration::kHeldRegister || h == Calibration::kHeldOff) std::fprintf(log, " (%+.0f c)", cal.heldCents[m]);
+      std::fprintf(log, " at %.2f s, dynamics %.2f; played with %s x%.2f, pressure x%.2f (learned %+.0f c)\n", cal.heldAt[m],
+                   cal.heldDyn[m], inst.reed() || inst.lip() ? "lips" : inst.kind == Kind::kDuct ? "breath" : "uncovered width",
+                   cal.cover[m], cal.press[m], cal.cents[m]);
+      continue;
+    }
     if (!cal.ok[m]) {
       std::fprintf(log, "calibrate: MIDI %d does not sound in its register\n", m);
       continue;
@@ -817,9 +1228,11 @@ static void logCalibration(const Instrument& inst, const Calibration& cal, FILE*
           std::snprintf(fing, sizeof fing, "; valves %s partial %d%s", ni->holes, ni->harmonic,
                         cal.fingering[m] ? " (alternate)" : "");
       std::fprintf(log, "calibrate: MIDI %d %s x%.2f, pressure x%.2f, %+.0f cents; softest dynamics %.2f; "
-                   "%s soft x%.2f, loud x%.2f; loudest dynamics %.2f%s\n", m, inst.reed() || inst.lip() ? "lips" : "breath", cal.cover[m],
+                   "%s soft x%.2f, loud x%.2f; loudest dynamics %.2f%s", m, inst.reed() || inst.lip() ? "lips" : "breath", cal.cover[m],
                    cal.press[m], cal.cents[m], cal.dynLo[m], inst.reed() || inst.lip() ? "lips" : "breath",
                    cal.coverLo[m], cal.coverHi[m], cal.dynHi[m], fing);
+      if (cal.damp[m] != 1) std::fprintf(log, "; the lips damping the reed x%.2f", cal.damp[m]);
+      std::fprintf(log, "\n");
       continue;
     }
     const double f = noteFrequency(m - inst.transpose);
@@ -857,13 +1270,14 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
       // notes alone)
       for (const char* k : {"PJ_THREADS=", "PJ_VOICE_THREADS=", "PJ_PLAY_UNTIL=", "PJ_PLAY_TICK=", "PJ_PLAY_LEAD=", "PJ_SLURTRY",
                             "PJ_ATTACKTRY", "PJ_ATTACKS=", "PJ_SLURS=", "PJ_SLURSPEED=", "PJ_WANDER=", "PJ_PRACTICE_BIN=",
-                            "PJ_TONETRY", "PJ_TONES=", "PJ_RETONGUE="})
+                            "PJ_TONETRY", "PJ_TONES=", "PJ_RETONGUE=", "PJ_SEQ_SEED=", "PJ_CALSCAN="})
         skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
       if (!skip) env.emplace_back(*e);
     }
   std::sort(env.begin(), env.end());
   for (const std::string& e : env) mix(e.data(), e.size() + 1);
   mix(inst.name, std::strlen(inst.name) + 1);
+  if (inst.plainLips && brassSteady()) mix("plain", 6);  // (a section's seat: HEAD's lips, lipcontact.h)
   mix(&a4, sizeof a4);
   if (tunedToMaqam()) mix(keyTuning().cents, sizeof keyTuning().cents);
   mix(&lo, sizeof lo);
@@ -918,7 +1332,23 @@ Calibration calibrate(const Instrument& inst, double a4, FILE* log, int lo, int 
       }
     }
   }
-  if (log) logCalibration(inst, cal, log, lo, hi);
+  if (log) {
+    logCalibration(inst, cal, log, lo, hi);
+  } else {
+    // (played without -cal: the notes that are not ok said once, on stderr, not played without a word)
+    std::string bad;
+    for (int m = lo; m <= hi; ++m)
+      if (!cal.ok[m]) bad += " " + std::to_string(m) + (cal.held[m] == Calibration::kHeldNone ? "" : "*");
+    static std::mutex mu;
+    static std::vector<std::string> said;
+    std::lock_guard<std::mutex> g(mu);
+    const std::string key = std::string(inst.name) + ":" + bad;
+    if (!bad.empty() && std::find(said.begin(), said.end(), key) == said.end()) {
+      said.push_back(key);
+      std::fprintf(stderr, "calibrate: %s: MIDI%s not in tune or register (*: found, but does not hold; -inst %s -cal says why)\n",
+                   inst.name, bad.c_str(), inst.name);
+    }
+  }
   return cal;
 }
 

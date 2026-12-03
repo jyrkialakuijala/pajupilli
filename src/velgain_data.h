@@ -15,7 +15,7 @@ constexpr VelGain kVelGains[] = {
     {"bassoon", {-32.6, -22.7, -17.1, -13.2, -10.2, -7.9, -5.9, -4.2, -2.8, -1.4, -0.3, 0.8, 1.8, 2.6, 3.5, 4.1}},
     {"bird-tweet", {-13.3, -9.4, -7.2, -5.6, -4.4, -3.4, -2.6, -1.8, -1.2, -0.6, -0.1, 0.3, 0.8, 1.2, 1.6, 1.9}},
     {"bottle", {-32.9, -23.0, -17.4, -13.5, -10.5, -8.1, -6.1, -4.4, -2.8, -1.5, -0.3, 0.8, 1.8, 2.7, 3.6, 4.3}},
-    {"brass-section", {-27.5, -17.9, -12.3, -8.5, -5.6, -3.4, -2.0, -0.8, 0.2, 0.7, 0.3, -1.0, -3.4, -5.5, -6.3, -6.2}},  // (velcurve.py -emit-winds: a part at one velocity)
+    {"brass-section", {-24.4, -15.3, -10.0, -6.4, -4.0, -2.5, -1.5, -0.6, 0.3, 0.7, 0.3, -1.0, -3.4, -5.5, -6.3, -6.2}},  // (velcurve.py -emit-winds: a part at one velocity; 2026-12-03 less what its trumpets', trombones' and tubas' lips together when soft gave: the level kept)
     {"breath-noise", {-20.0, -12.3, -8.5, -6.1, -4.5, -3.3, -2.4, -1.6, -1.0, -0.5, -0.1, 0.3, 0.6, 0.8, 1.1, 1.3}},
     {"bright-piano", {-5.4, -4.9, -2.0, 0.2, 1.4, 1.7, 1.7, 0.3, -0.2, -0.5, -1.0, -1.4, -1.7, -1.8, -2.2, -2.6}},  // (by hand, again with the softer felt 2026-11-25: the stroke that gives the grand's loudness at each velocity, C2-C6 as played in the room, A-weighted)
     {"clarinet", {-27.4, -15.4, -9.9, -6.7, -4.6, -3.2, -2.1, -1.4, -0.8, -0.4, -0.1, 0.2, 0.3, 0.5, 0.5, 0.6}},
@@ -32,7 +32,7 @@ constexpr VelGain kVelGains[] = {
     {"distortion-guitar", {-28.3, -20.7, -16.0, -12.6, -10.0, -7.8, -5.9, -4.3, -2.8, -1.5, -0.3, 0.8, 1.8, 2.8, 3.7, 4.4}},
     {"guitar-harmonics", {-14.7, -8.7, -5.9, -4.2, -3.0, -2.2, -1.5, -1.0, -0.6, -0.3, -0.1, 0.2, 0.3, 0.5, 0.6, 0.7}},  // (velcurve render()/gain_curve(), E3)
     {"viola", {-21.2, -10.8, -6.3, -3.8, -2.3, -1.4, -0.8, -0.4, -0.2, -0.0, -0.0, -0.0, -0.1, -0.2, -0.3, -0.5}},  // (the cello's)
-    {"violin", {-21.2, -10.8, -6.3, -3.8, -2.3, -1.4, -0.8, -0.4, -0.2, -0.0, -0.0, -0.0, -0.1, -0.2, -0.3, -0.5}},  // (the viola's)
+    {"violin", {-20.2, -8.3, -3.6, -1.3, -0.1, 0.5, 0.7, 0.8, 0.6, 0.4, 0.1, -0.3, -0.7, -1.1, -1.6, -2.0}},  // (its own, velcurve.py's measure, 2026-12-03: was the viola's)
     {"double-bass", {-23.2, -11.9, -7.0, -4.3, -2.7, -1.6, -1.0, -0.5, -0.2, -0.1, -0.0, -0.0, -0.1, -0.1, -0.3, -0.4}},
     {"electric-grand", {-13.4, -6.8, -4.0, -2.4, -1.5, -0.9, -0.5, -0.3, -0.1, -0.0, -0.0, -0.0, -0.0, -0.1, -0.2, -0.3}},
     {"english-horn", {-34.9, -24.8, -19.0, -14.8, -11.6, -9.0, -6.8, -4.9, -3.2, -1.7, -0.3, 0.9, 2.1, 3.1, 4.1, 4.9}},
@@ -106,10 +106,10 @@ constexpr VelGain kVelGains[] = {
     {"taiko", {2.4, 0.8, 0.2, -0.1, -0.2, -0.2, -0.2, -0.2, -0.2, -0.1, -0.0, 0.1, 0.1, 0.2, 0.3, 0.4}},
     {"tenor-sax", {-33.9, -23.8, -18.0, -13.9, -10.8, -8.3, -6.3, -4.5, -2.9, -1.5, -0.3, 0.8, 1.9, 2.8, 3.7, 4.3}},  // (velcurve.py -emit-winds: a part at one velocity)
     {"tinkle-bell", {-4.0, -3.9, -3.4, -2.9, -2.5, -2.0, -1.6, -1.2, -0.8, -0.4, -0.1, 0.2, 0.6, 0.9, 1.2, 1.4}},
-    {"trombone", {-30.3, -20.3, -14.6, -10.8, -8.1, -5.9, -4.3, -3.1, -1.9, -0.8, -0.1, 0.3, 0.4, 0.4, 0.0, -0.8}},  // (velcurve.py -emit-winds: a part at one velocity)
-    {"trumpet", {-33.3, -23.3, -17.4, -13.2, -10.1, -7.7, -5.6, -3.9, -2.3, -1.0, -0.1, 0.3, 0.1, -0.7, -1.2, -1.3}},  // (velcurve.py -emit-winds: a part at one velocity)
-    {"tuba", {-33.9, -23.9, -18.0, -13.9, -10.6, -8.0, -5.8, -4.0, -2.6, -1.4, -0.3, 0.8, 1.8, 2.9, 3.9, 4.7}},  // (velcurve.py -emit-winds: a part at one velocity)
-    {"upright-piano", {-1.3, 3.2, 4.3, 4.3, 4.0, 3.5, 2.9, 2.2, 1.6, 0.9, 0.2, -0.5, -1.2, -1.9, -2.5, -3.1}},
+    {"trombone", {-26.6, -17.2, -12.2, -8.9, -6.6, -5.1, -4.1, -3.1, -1.9, -0.8, -0.1, 0.3, 0.4, 0.4, 0.0, -0.8}},  // (velcurve.py -emit-winds: a part at one velocity; 2026-12-03 less what the lips together when soft gave the model: the level kept)
+    {"trumpet", {-32.7, -22.7, -16.8, -12.6, -9.6, -7.3, -5.4, -3.8, -2.3, -1.0, -0.1, 0.3, 0.1, -0.7, -1.2, -1.3}},  // (velcurve.py -emit-winds: a part at one velocity; 2026-12-03 less what its lips together when soft gave the model: the level kept)
+    {"tuba", {-27.2, -18.9, -14.6, -11.5, -8.9, -6.9, -5.2, -3.7, -2.5, -1.4, -0.3, 0.8, 1.8, 2.9, 3.9, 4.7}},  // (velcurve.py -emit-winds: a part at one velocity; 2026-12-03 less what the lips together when soft gave the model, over C2, F2, G2, A#2, C3, F3: the level kept)
+    {"upright-piano", {4.1, 9.9, 12.1, 11.0, 8.5, 5.4, 2.6, 1.3, 0.9, 0.6, 0.1, -0.5, -1.2, -1.9, -2.5, -3.1}},  // (by hand, 2026-12-03: velocities 8-88 less what the grand's later work moved (the nap packing: pp 5-8 dB quieter against v90, tools/velcurve.py's measure at C4); ff kept, as the grand's top speed)
     {"honky-tonk", {-1.3, 3.2, 4.3, 4.3, 4.0, 3.5, 2.9, 2.2, 1.6, 0.9, 0.2, -0.5, -1.2, -1.9, -2.5, -3.1}},
     {"vibraphone", {9.3, 2.5, 0.0, -1.0, -1.4, -1.5, -1.4, -1.1, -0.8, -0.5, -0.1, 0.3, 0.7, 1.2, 1.6, 2.0}},
     {"whistle", {-33.5, -23.6, -17.9, -14.0, -10.9, -8.4, -6.3, -4.5, -3.0, -1.6, -0.3, 0.9, 1.9, 2.9, 3.8, 4.5}},

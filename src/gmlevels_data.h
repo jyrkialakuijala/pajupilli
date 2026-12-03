@@ -53,7 +53,7 @@ constexpr GmLevel kGmLevels[] = {
     {"cello", 3.4f},  // GM 43 Cello
     {"contrabass", 7.9f},  // GM 44 Contrabass
     {"tremolo-strings", -1.2f},  // GM 45 Tremolo Strings
-    {"pizzicato-strings", -3.7f},  // GM 46 Pizzicato Strings
+    {"pizzicato-strings", 10.6f},  // GM 46 Pizzicato Strings
     {"harp", -0.2f},  // GM 47 Orchestral Harp
     {"timpani", -4.4f},  // GM 48 Timpani
     {"strings", -2.5f},  // GM 49 String Ensemble 1

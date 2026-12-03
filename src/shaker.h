@@ -213,6 +213,7 @@ class ShakerModel : public Tube {
 // cabasa: a twist as long as the key is held (at least 60 .. 150 ms).
 class ShakerPlayer : public Performer {
  public:
+  double bendCents() const override { return 0; }  // (no bend)
   explicit ShakerPlayer(ShakerModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;

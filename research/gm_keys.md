@@ -21,7 +21,7 @@ tools/gmcompare.py keys. Every key of each program's GM range at velocities 64, 
 | 13 | Marimba | marimba | 1.8 | 1.8 | 3.2 | 49 |
 | 14 | Xylophone | xylophone | 1.5 | 1.2 | 3.6 | 49 |
 | 15 | Tubular Bells | tubular-bells | 1.9 | 1.9 | 3.5 | 49 |
-| 16 | Dulcimer | dulcimer | 2.7 | 2.6 | 3.5 | 49 |
+| 16 | Dulcimer | dulcimer | 2.9 | 2.9 | 3.5 | 49 |
 | 17 | Drawbar Organ | drawbar-organ | 3.3 | 2.1 | 2.9 | 61 |
 | 18 | Percussive Organ | percussive-organ | 2.4 | 1.8 | 1.8 | 61 |
 | 19 | Rock Organ | rock-organ | 3.4 | 2.2 | 3.5 | 61 |
