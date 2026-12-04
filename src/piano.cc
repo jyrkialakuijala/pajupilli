@@ -700,6 +700,14 @@ void Piano::build() {
       }
       if (d_.hiDecay > 0)
         sigma *= 1 + d_.hiDecay * std::clamp((st.key + 21 - 36) / 12.0, 0.0, 1.0) * std::clamp(std::log2(f / 600) / 1.5, 0.0, 1.0);
+      if (d_.seatGive > 0) {
+        // (the seats' loss: PianoDesign::seatGive. Its reactive part, the seats' give lowering the clamped
+        // wire's partials by about (2 / pi) sqrt(B) x sqrt(EI T) x seatGive -- ~0.1 c at C4, nearly alike
+        // for every partial -- is the tuner's: the pitch and B as tuned and measured are with the seats.)
+        const double EI = s.B * s.tension * s.len * s.len / (M_PI * M_PI), x = f / d_.seatHz;
+        const double give = d_.seatGive * (d_.seatCapo > 0 && st.key + 21 >= d_.seatCapo ? d_.seatCapoGive : 1.0);
+        sigma += EI / s.len * give * w * x / (1 + x * x);
+      }
       const double g = std::exp(-sigma / fs_);
       cs_[m] = float(g * std::cos(wdt));
       sn_[m] = float(g * std::sin(wdt));

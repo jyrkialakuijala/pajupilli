@@ -885,6 +885,14 @@ def leads():
         ns = cpu_time(['-inst', inst, '-note', '57', '-secs', '4'], env={'PJ_NOCAL': '1'}) / (4 * 48000) * 1e9
         check(f'real-time margin ({inst})', ns < 800, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
     lead_circuit()
+    # The clean synth basses from key 20 (2026-12-04, PJ_SYNTHBASS_CLEANLOW; they stopped at 28, a lower key an octave up):
+    # their tuning is tuned()'s above; here the level of A0 .. D#1 against E1 .. G1 (-scale's rms, each note held).
+    for inst in ('synth-bass-1-clean', 'synth-bass-2-clean'):
+        rows = {int(round(12 * math.log2(float(f) / 440) + 69)): float(r) for f, r in
+                re.findall(r'^\S+\s+(\S+)\s+\S+\s+[+-]\d+\s+clarity \S+ rms (\S+)', run(['-inst', inst, '-scale']).stdout, re.M)}
+        low = [20 * math.log10(rows[k] / (sum(rows[j] for j in range(28, 32)) / 4)) for k in range(20, 28) if k in rows] if all(j in rows for j in range(28, 32)) else []
+        check(f'{inst}: from key 20, level as above', len(low) == 8 and max(abs(v) for v in low) <= 1.5,
+              'keys 20-27 against 28-31: ' + ' '.join(f'{v:+.1f}' for v in low) + ' dB')
     # Silent until the first key (weaknesses.md 2.7): a synth part entering after a second, in -play
     # and in -seq; its closed amplifiers' bleed and the mains hum (83 to 101 dB down) from the key on.
     import struct
@@ -3313,6 +3321,22 @@ def slap_bass():
     _, b, _ = render('slap-bass-2', 'on 52 127 wait 1 off 52')
     rise = band(b, fs, onset(b, fs), onset(b, fs) + 0.1, 2000, 24000, True) - band(a, fs, onset(a, fs), onset(a, fs) + 0.1, 2000, 24000, True)
     check('slap-bass-2: velocity opens the pop', rise >= 10, f'E3 above 2 kHz (first 100 ms) v32 -> v127: {rise:+.0f} dB (Jnsgm2 +24)')
+    # The fretting hand's slap (2026-12-04, PJ_SLAP_LEFT): thumb, a soft short ghost, pop, in a line that pops: the hand flat
+    # across the strings, a pitchless "chk" over in ~10 ms, between the ghost thumb it replaces and the thumb in level.
+    lseq = ' '.join(['on 40 100 wait 0.15 off 40 on 52 110 wait 0.15 off 52'] + ['on 40 100 wait 0.1 off 40 wait 0.05 on 40 25 wait 0.05 off 40 wait 0.1 on 52 110 wait 0.15 off 52'] * 3 + ['wait 0.5'])
+    fs, a, err = render('slap-bass-1', lseq, dict(di, PJ_SLAP_LOG='1'))
+    _, b, _ = render('slap-bass-1', lseq, dict(di, PJ_SLAP_LEFT='0'))
+    hands = [float(m.group(1)) for m in re.finditer(r'strike ([\d.]+) key \d+ v \d+ string \d fret \d+ tech 5', err)]
+    thumbs = [float(m.group(1)) for m in re.finditer(r'strike ([\d.]+) key 40 v 100 string \d fret \d+ tech 0', err)]
+    if hands and thumbs:
+        t = hands[0]
+        e = [rms(a, fs, t + u, t + u + 0.01) for u in (0, 0.01)]
+        lh, gh, th = rms(a, fs, t, t + 0.06), rms(b, fs, t, t + 0.06), rms(a, fs, thumbs[0], thumbs[0] + 0.06)
+        check('slap-bass-1: the fretting hand\'s slap', e[0] - e[1] >= 15 and gh < lh < th,
+              f'{len(hands)} of 3 ghosts in thumb-ghost-pop (E2 E2 E3); over in 10 ms ({e[0] - e[1]:.0f} dB down); 60 ms: {lh:.0f} dB against '
+              f'the ghost thumb\'s {gh:.0f} and the thumb\'s {th:.0f}')
+    else:
+        check('slap-bass-1: the fretting hand\'s slap', False, f'{len(hands)} slaps by the hand, {len(thumbs)} thumbs in the log')
     # A short note stopped (the fretting hand lifts, the plucking hand lands).
     fs, x, _ = render('slap-bass-1', 'on 40 100 wait 0.1 off 40 wait 0.5')
     o = onset(x, fs)
@@ -3327,6 +3351,12 @@ def slap_bass():
     na = cpu_time(['-inst', 'slap-bass-2', '-fuzz', '10', '1'], env={'PJ_NOCAL': '1'}) / (10 * 48000) * 1e9
     check('real-time margin (slap-bass)', ns < 2.5 * nf + 20 and na < 1500,
           f'the strings, the frets and the DI {ns:.0f} ns/sample (the finger bass\'s {nf:.0f}); 38 with its chain {na:.0f} ({na / 20833 * 100:.1f} % of a core)')
+
+
+def synthvlq(n):
+    o = [n & 127]; n >>= 7
+    while n: o.append((n & 127) | 128); n >>= 7
+    return bytes(reversed(o))
 
 
 def fretless_bass():
@@ -3478,6 +3508,30 @@ def fretless_bass():
     check('fretless: the squeak of a slide', -40 <= sq['round'][0] <= -25 and 1000 <= sq['round'][1] <= 4000 and sq['round'][2] < 1e-6 and sq['flat'][0] < -100,
           f"C2 to D2 slid: {sq['round'][0]:+.1f} dB under the note, centred at {sq['round'][1]:.0f} Hz, nothing before the slide "
           f"({sq['round'][2]:.0e}); flatwounds {sq['flat'][0]:+.0f} dB")
+    # 7c. The keyboard (2026-12-04, PJ_FRETLESS_KEYROW): E1 .. D#4 at v96 one by one in -play, dry, K-weighted (the loudest
+    # 400 ms): the key row its trend only, the fonts' keyboards being flat within 3 dB (the row fitted key by key had
+    # followed each note's own scatter and put C4 up 10 dB down: a 21 dB span, a step of -8.5 dB).
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import levels
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 'k.mid'), os.path.join(d, 'k.wav')
+        keys = list(range(28, 64))
+        trk, last = b'\x00\xff\x51\x03' + struct.pack('>I', 500000)[1:] + bytes([0, 0xC0, 35]), 0
+        for i, k in enumerate(keys):
+            for tt, by in ((0.5 + 1.5 * i, bytes([0x90, k, 96])), (1.5 + 1.5 * i, bytes([0x80, k, 0]))):
+                kk = int(round(tt * 960)); trk += synthvlq(kk - last) + by; last = kk
+        trk += b'\x00\xff\x2f\x00'
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
+        run(['-play', mid, '-director', 'off', '-room', 'dry', '-o', wav], env={'PJ_NOCAL': '1'})
+        fs, xx = wavfile.read(wav)
+    xx = xx.astype(float).mean(1) if xx.ndim > 1 else xx.astype(float)
+    y = levels.k_weight(xx, fs)
+    ek = np.convolve(y * y, np.ones(int(0.4 * fs)) / int(0.4 * fs), 'same')
+    lk = [10 * math.log10(ek[int((0.5 + 1.5 * i) * fs):int((1.7 + 1.5 * i) * fs)].max() + 1e-20) for i in range(len(keys))]
+    steps = np.diff(lk)
+    check('fretless: an even keyboard', max(lk) - min(lk) <= 10 and np.abs(steps).max() <= 5,
+          f'E1 .. D#4 at v96: a span of {max(lk) - min(lk):.1f} dB, the largest step {steps[np.argmax(np.abs(steps))]:+.1f} dB '
+          f'(at {keys[int(np.argmax(np.abs(steps))) + 1]}); C4 {lk[32] - np.mean(lk[:30]):+.1f} dB against E1 .. A3')
     # 9. A walking line in a jazz trio's file (the user's Autumn Leaves, its GM 36 forced onto the
     # fretless): hardly any slides.
     al = os.path.expanduser('~/Music/midi/bushgrafts/AutumnLeaves.mid')
@@ -3956,6 +4010,14 @@ def cymbals():
     pre = lambda t: np.mean(y[int((t - 0.05) * fs):int(t * fs)])
     build = 10 * math.log10(np.mean([pre(h) for h in hits[-6:]]) / np.mean([pre(h) for h in hits[1:3]]))
     check('ride-cymbal: ride time builds a wash (1 kHz, bar 4 over bar 1)', build > 2, f'{build:+.1f} dB')
+    # The stroke's ping is in its first ms (2026-12-04, PJ_CYM_CLICK: the blow's own sound): of a
+    # stroke's first 60 ms in the 4 kHz octave, at least 20 % in its first 5 ms (recorded and sampled
+    # rides 21-82 %; 10 % before, 56 % after).
+    fs, x = render('on 51 80 wait 0.3')
+    x = x[max(0, int(np.argmax(np.abs(x) > 0.05 * np.abs(x).max())) - 48):]
+    y = sosfiltfilt(butter(4, [4000 / 2 ** 0.5, 4000 * 2 ** 0.5], 'bandpass', fs=fs, output='sos'), x) ** 2
+    share = y[:int(0.006 * fs)].sum() / y[:int(0.061 * fs)].sum()
+    check('ride-cymbal: the stroke\'s ping at once: of its first 60 ms at 4 kHz, 20 % or more in 5 ms', share > 0.2, f'{100 * share:.0f} %')
     def centroid(x, fs, t0, t1):
         seg = x[int(t0 * fs):int(t1 * fs)]
         sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
@@ -4061,9 +4123,11 @@ def drum_kits():
     brush = m.get((2, 38), [0] * 5), m.get((1, 38), [0] * 5)
     check('drum kits: the brushed snare as approved (Brush kit 38: 1 3 4 4 33; Jazz kit 38: 2 36 46 55 62)',
           brush[0] == [1, 3, 4, 4, 33] and brush[1] == [2, 36, 46, 55, 62], f'{brush[0]}, {brush[1]}')
-    # The side stick: its level as before (the old map's struck 127 against the new map's, with the blow 6 dB harder).
+    # The side stick: its level as before (the old map's struck 127 against the new map's, with the blow 6 dB harder;
+    # both on the table of 2026-11-21, PJ_DRUMCAL_TABLE=0).
     lev = {}
-    for name, env in (('new', {}), ('old', {'PJ_DRUMCAL_KIT': '0', 'PJ_SSNARE_XSTICK_DB': '0'})):
+    for name, env in (('new', {'PJ_DRUMCAL_TABLE': '0'}), ('old', {'PJ_DRUMCAL_TABLE': '0', 'PJ_DRUMCAL_KIT': '0', 'PJ_SSNARE_XSTICK_DB': '0'}),
+                      ('table', {})):
         ev = [(0, bytes([0xc9, 0]))]
         for i, v in enumerate((50, 90, 127)):
             ev += note(9, 480 + 960 * i, 37, v, 100)
@@ -4072,6 +4136,19 @@ def drum_kits():
     d = [a - b for a, b in zip(lev['new'], lev['old'])]
     check('drum kits: the side stick as loud as before (velocities 50, 90, 127; within 1.5 dB)', all(abs(v) < 1.5 for v in d),
           ' '.join(f'{v:+.1f}' for v in d) + ' dB')
+    # The table of 2026-12-04 (src/drumcal_data.h; weaknesses.md 13.1): the side stick, which gives up what it cannot
+    # reach, near where it played (it was 3.7 dB under the fonts and now gives up 4.8 dB at the top); the drums the
+    # owner set by ear keep their strokes and gains: the brushed snare (its slaps), the toms (PJ_TOM_DB), the güiro.
+    d = [a - b for a, b in zip(lev['table'], lev['new'])]
+    check('drum kits: the side stick near where it played before the table of 2026-12-04 (within 1.5 dB)', all(abs(v) < 1.5 for v in d),
+          ' '.join(f'{v:+.1f}' for v in d) + ' dB')
+    _, _, err0 = play([(0, bytes([0xc9, 0]))] + note(9, 480, 38, 100), {'PJ_DRUMCALDBG': '1', 'PJ_DRUMCAL_TABLE': '0'})
+    m0 = {(int(k), int(key)): [int(v) for v in vs.split()] for k, key, vs in re.findall(r'drumcal: kit (\d) key (\d+): ([\d ]+)', err0)}
+    ear = [(k, key) for k in (0, 1, 2) for key in (41, 43, 45, 47, 48, 50, 73, 74)] + [(1, 37), (1, 38), (1, 40), (2, 37), (2, 38), (2, 39), (2, 40)]
+    moved = [f'{k}/{key}' for k, key in ear if m.get((k, key)) != m0.get((k, key))]
+    gains = lambda e: sorted(re.findall(r'drumcal: kit \d (?:brush-snare|tom-[\w-]+|guiro) [-+\d.]+ dB', e))
+    check('drum kits: the table of 2026-12-04 keeps the brushed snare, the toms and the güiro as set by ear (strokes and gains)',
+          not moved and len(m0) > 100 and gains(err) == gains(err0), f'moved: {moved}' if moved else f'{len(ear)} maps')
     # The Orchestra kit: timpani at their pitch on 41 .. 53, the concert bass drum.
     ev = [(0, bytes([0xc9, 48]))]
     for i, k in enumerate((41, 45, 48, 53)):
@@ -4227,6 +4304,19 @@ def hi_hat():
     secs = len(x) / fs
     ns = (cpu_time(['-inst', 'hi-hat', '-seq', seq], env={'PJ_NOCAL': '1'}) - setup) / (secs * 48000) * 1e9
     check('real-time margin (hi-hat, random half-open playing)', ns < 2500, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
+    # The foot's chick has a soft range (2026-12-04, PJ_HH_SOFTFOOT: the foot lands the plates at its
+    # speed): velocity 40 at least 12 dB under 127 (17-18 measured; the sampled sets 24, before 4-8),
+    # after a closed stroke and from the start, each 3 seeds, its loudest 0.1 s in the first 0.16.
+    def chick(v, pre):
+        out = []
+        for seed in '123':
+            fs, x, _ = render(f'{pre}on 44 {v} wait 0.6', seed=seed)
+            y = x[int(0.5 * fs) if pre else 0:][:int(0.16 * fs)]
+            out.append(envdb(y, fs, 100).max())
+        return float(np.mean(out))
+    span = [chick(127, pre) - chick(40, pre) for pre in ('', 'on 42 80 wait 0.5 ')]
+    check('hi-hat: the foot\'s chick plays softly: velocity 40 at least 12 dB under 127', min(span) > 12,
+          f'from the start {span[0]:.1f} dB, after a closed stroke {span[1]:.1f} dB')
     # The drummer's plan, on the test grooves (research/gm_compare/work/hathalf/grooves.py).
     with tempfile.TemporaryDirectory() as d:
         subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'research', 'gm_compare', 'work', 'hathalf', 'grooves.py'), d], check=True)
@@ -6884,6 +6974,20 @@ def harp():
     check('harp: fast runs played as glissandi, the strings between swept', t.count('glissando up') == 2 and
           sum(' gliss' in l for l in gl[:8]) == 6 and len(second) == 12,
           f'{t.count("glissando")} glissandi; the scale {sum(" gliss" in l for l in gl[:8])}/8 strings sliding; the thirds {len(second)} strings for 7 notes (the first two before the glissando is heard)')
+    # The feet (2026-12-04): a chromatic scale in sixteenths at 120 bpm, up and down, spelled the
+    # way it goes (up sharps, down flats): six pedal moves each way (eleven before), and no foot
+    # moving twice within 0.2 s (the left D, C, B; the right E, F, G, A).
+    feet = []
+    for keys in (range(60, 73), range(72, 59, -1)):
+        _, _, t = render(' '.join(f'on {m} 80 wait 0.1 off {m} wait 0.025' for m in keys) + ' wait 0.5')
+        mv = [(float(l.split()[0]), 0 if l.split()[3][0] in 'CDB' else 1) for l in t.splitlines() if ' pedal ' in l]
+        last, quick = [-9, -9], 0
+        for tm, f in mv:
+            quick += tm - last[f] < 0.2
+            last[f] = tm
+        feet.append((len(mv), quick))
+    check('harp: the feet: a chromatic scale up and down, <= 6 pedal moves, no foot twice within 0.2 s',
+          all(n <= 6 and q == 0 for n, q in feet), '; '.join(f'{n} moves, {q} quick' for n, q in feet))
     # A harmonic: a soft lone C5 is the C4 string's octave harmonic: its own fundamental gone.
     fs, x, t = render('on 72 15 wait 1.5 off 72')
     seg = x[int(0.2 * fs):int(1.2 * fs)]

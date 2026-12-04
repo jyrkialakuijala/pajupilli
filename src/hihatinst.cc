@@ -86,9 +86,8 @@ double lightForce() { static const double k = std::max(knob("PJ_HH_LIGHT", 2.0),
 
 double HiHatPlayer::landSpeed(int velocity) {
   // (the softest landing PJ_HH_LANDMIN, 0.03 m/s, a foot let down; rising as velocity^PJ_HH_LANDEXP,
-  // 1.3, to the hardest 1.25 m/s. The chick's level goes about as the landing speed squared (measured:
-  // 40 log10 of it, the rims' knocks and the air's rush together), so 1.3 puts velocity 40 (0.30 m/s)
-  // ~26 dB under 127, the sampled sets' 24; 0: no easing)
+  // 1.3, to the hardest 1.25 m/s: velocity 40 lands at 0.30 and sounds 17-19 dB under 127, the
+  // sampled sets 24 (2.6 put the whole soft half under the lift's own sound); 0: no easing)
   static const bool on = knob("PJ_HH_SOFTFOOT", 1) > 0;
   if (!on) return 0;
   static const double lo = knob("PJ_HH_LANDMIN", 0.03), ex = knob("PJ_HH_LANDEXP", 1.3);
@@ -146,10 +145,15 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
       lean();
       // (a soft chick from rest lifts the plate more gently too: the plates' parting, its knock and
       // the air drawn in, would otherwise be louder than the chick: 0.6 m/s at the hardest as
-      // before, down to PJ_HH_LIFTMIN, 0.2: enough to unload the clutch's spring and part the
-      // plates within the 12 ms)
-      static const double liftMin = knob("PJ_HH_LIFTMIN", 0.2);
-      h.pedal(0.5, closeLand_ > 0 ? std::max(liftMin, 0.6 * closeLand_ / 1.25) : 0.6, closeForce_, leanX_, leanY_);
+      // before, down to what lets the clutch's spring off and parts the plates by PJ_HH_LIFTMM
+      // more within the 12 ms. Letting the press off fast and parting slowly was tried: the fast
+      // unloading rattles the pair, 6 dB louder.)
+      double lift = 0.6;
+      if (closeLand_ > 0) {
+        static const double liftMm = knob("PJ_HH_LIFTMM", 0.5) * 1e-3;
+        lift = std::min(0.6, std::max((std::max(0.0, -h.rod()) + liftMm) / 0.012, 0.6 * closeLand_ / 1.25));
+      }
+      h.pedal(0.5, lift, closeForce_, leanX_, leanY_);
       closeIn_ = 0.012;
     } else {
       h.pedal(0, closeSpeed_, closeForce_, leanX_, leanY_, closeLand_, kEase);

@@ -679,9 +679,13 @@ KIT_HEADER = os.path.join(ROOT, 'src', 'drumcal_data.h')
 # (the melodic programs' median miss against today's piano -7.9 dB on 2026-12-04, the Standard kit's kick,
 # snare and toms -8.0, -8.1, -7.5): a drum held to it stays where the band is. None: today's piano.
 KIT_PIANO_AS_SET = -21.0
-# Rows the emit keeps as they stand in the header (kit, key): the brushed snare's (the Jazz kit's 37, 38, 40;
-# the Brush kit's 37 .. 40), its levels and strokes the owner's by ear (2026-11-30, the slaps 2026-12-0x).
-KIT_KEEP = {('jazz', 37), ('jazz', 38), ('jazz', 40), ('brush', 37), ('brush', 38), ('brush', 39), ('brush', 40)}
+# Rows the emit keeps as they stand in the header (kit, key), where the owner set the level by ear on the
+# drum as it then played, so that it stays where it was heard: the brushed snare's (the Jazz kit's 37, 38, 40;
+# the Brush kit's 37 .. 40: its levels, strokes and slaps, 2026-11-30 and after); the toms' (PJ_TOM_DB's 2 dB
+# over, 2026-11-29, set on toms that had already moved 2 dB down from these rows: measured anew they would
+# rise 2.2 dB over what was heard); the güiro's (PJ_GUIRO_DB, PJ_GUIRO_SOFT, 2026-11-30).
+KIT_KEEP = ({('jazz', 37), ('jazz', 38), ('jazz', 40), ('brush', 37), ('brush', 38), ('brush', 39), ('brush', 40)}
+            | {(kit, k) for kit, _ in KITS for k in (41, 43, 45, 47, 48, 50, 73, 74)})
 
 
 def kit_layout(keys, vels=None):

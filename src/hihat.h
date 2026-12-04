@@ -74,6 +74,7 @@ class HiHat {
   // (HiHatPlayer, PJ_HH_SOFTFOOT).
   void pedal(double open, double speed, double force, double leanX = 0, double leanY = 0, double land = 0, double ease = 1.5e-3);
   double gap() const;          // the rims' narrowest gap now (m; <= 0: touching)
+  double rod() const { return rod_; }  // the rod's height (m; under 0 while it presses the plates together)
   // The rub's law (HiHatSpec::rubExp) while the foot holds the plates near (pressed, resting or
   // half open); `held` false, the foot all the way up: in proportion to the press, the open hat's
   // brief clashes as before 2026-12-03.

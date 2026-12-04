@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "calibrate.h"
 #include "director.h"
 #include "knob.h"
 #include "slurs.h"
@@ -358,6 +359,12 @@ void ReedPlayer::applyNote(Attack a) {
 void ReedPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   const ReedParams& rp = inst_.design->reed;
+  // (The bag's ear: an ensemble's chord tuning (Performer::setTuning) turns it on, and it settles
+  // the chanter's slurred notes (a deaf chanter held B4 -26 c after C#5, C#5 +66 after F#5, where
+  // they started in tune from rest); it aims at the chanter's just scale (chanterJustCents), not
+  // equal temperament, which it drew every note to before 2026-12-04. PJ_BAGPIPE_DEAF=1: no ear.)
+  static const bool kDeaf = knob("PJ_BAGPIPE_DEAF", 0) > 0;
+  if (bag_ && kDeaf) ear_ = false;
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     const double bdt = m / fs_;
@@ -490,7 +497,8 @@ void ReedPlayer::render(float* out, int n) {
     // the lips can bend a reed (PJ_REEDBEND, 0: the old aim): a sax a semitone down and 40 c up (jazz's
     // lipped bends and falls), the clarinet 60 / 25, the double reeds 50 / 25, the duduk 150 / 50 (its
     // pitch "bends a long way with the lips").
-    if (ear_ && note_ >= 0 && earClock_ > kEarStart_) listen(out + i, m, earCorr_, earCents_ + bendCents(), earClock_, 150, 0.05, 0, kEarRange_);
+    if (ear_ && note_ >= 0 && earClock_ > kEarStart_)
+      listen(out + i, m, earCorr_, earCents_ + bendCents() + (bag_ ? chanterJustCents(inst_, note_) : 0), earClock_, 150, 0.05, 0, kEarRange_);
   }
 }
 

@@ -103,3 +103,16 @@ note to note (sd of the first 10 ms 4.1 dB on a repeated key 36). `gmcompare` me
 - The clean ones end at key 28 (below, Bass 1's octave under is 20 Hz and less): a part with over 2 % of its notes lower keeps the full voice, so 8.6 % are clean (17.7 % at 2.2).
 - **Heard (2026-12-01)**, full against clean, whole mixes: "clean seemed better in all of them, perhaps with blade runner 'full' was better, the same for busy-vogue, for the Peter Gunn, no big difference, for the corea and prerogative, the clean bass better".
   So Corea 5.1 and Prerogative 5.1 clean, Criticize 4.0 clean (not named, of "all"), Peter Gunn 3.9 level, Vogue 2.8 and Blade Runner 2.3 full. The boundary 3.5, between. The clean mix of Blade Runner was 1.8 dB louder and still lost, that of Criticize 1.2 dB quieter.
+
+## 9. The clean voices from key 20 (2026-12-04)
+
+- They stopped at key 28 (the compass in `src/lead.cc`), and a lower key was played an octave up (`Ensemble::fold`); the
+  director kept the full voice for a part with over 2 % of its notes under 28. Nothing else stopped them: rendered below
+  28 their circuits carry on as above.
+- Now both from key 20, as the full ones. **[M]** `-scale`: tuned within 1 c (Bass 1 clean; the tracker reads its
+  octave under, as above 28) and 3 c (Bass 2 clean) over 48 keys; the level of keys 20-27 within 0.6 dB of 28-31 (plain
+  rms, the notes held); A-weighted the usual rise with pitch, +0.2 to +0.6 dB a key; the largest sample 0.17 at key 20
+  against 0.155 at 28 (Bass 1 clean's octave under at 13 Hz takes 0.7 dB more headroom). The director's "low notes" now
+  count keys under 20.
+- `PJ_SYNTHBASS_CLEANLOW=0`: from 28, as before (bit for bit).
+

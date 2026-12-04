@@ -1,7 +1,8 @@
 # The fretless bass (GM 36, `-inst fretless-bass`): research and build plan
 
-Status: research 2026-11-20. Nothing is built. Today GM 36 falls back to `double-bass`
-(`src/midifile.cc:191`).
+Status: research 2026-11-20; **built** the same day (`src/fretless.cc`, `src/fretlessspec.cc`, the board and the
+continuous stop in `src/guitar.cc`, `src/band.h`; MANUAL.md "Fretless bass"); measured and changed 2026-12-04 (section 11,
+"As built"). Not yet heard by the owner. In a file with a piano GM 36 is the jazz upright and plays on `double-bass`.
 
 This document adds to earlier work and does not repeat it:
 - `research/bass_section.md`: the two-pickup bass (GM 34), its strings, pickups and losses. §6.6 is a
@@ -1040,3 +1041,42 @@ byte-identical renders of a brass-section file and a four-wind file).
   `src/ebass.cc`, `src/guitar.cc`, `src/bass.cc` (board contact 769–790, finger loss 288–289),
   `src/organ.cc` 1812–1980, `src/choir.cc` 528–610, `src/ensemble.h` 25–40, `src/midifile.cc`
   1109–1393, README ~421.
+
+## 11. As built, measured against a real fretless (2026-12-04)
+
+What is built follows section 8 nearly as planned: the J-bass defretted (`fretlessBass()`), the board as five one-sided
+contacts behind the finger (`GuitarSpec::board`), the fingertip's loss, the continuous stop (`Guitar::stop`), the
+player of 3.1-3.5 (landing error, scoop, correction, vibrato, slides, harmonics), the band's spectral pull (7.5), the
+"fretless-di" chain. Departures from the plan: the stroke is a round pad rolling off (no snap: a snapping stroke left the
+board nothing to add); the DI's share is the bass rule's (20 % outside jazz), not the preset's 70 %.
+
+Measured **[T]** (`-seq`, dry, v96 unless said; the binary of 2026-12-04):
+- **Tuning:** E1 .. D#4 +0 to +6 c by a comb over partials 1-8 (the player's bias +3 c, the strings' stiffness lifting
+  the upper partials); the harmonics above the board read sharp by the same stiffness: E4 (the A string's 6th) +13 c,
+  G4 +9 c; F#4 (the D string's 5th, a pure third) -12 to -14 c, as Jaco's. Landings sd 8 c, corrected in ~100 ms.
+- **Level across keys:** a span of 8.4 dB A-weighted alone; D3 dips 3 dB and dies at 12.5 dB/s (the neck's mode at
+  147 Hz: the J's dead spot, a real one); D#4, the board's end, dies at 30 dB/s (the shortest string under a fingertip).
+- **The key row (fixed):** in `-play` the fretless's row in `src/gmkeys_data.h`, fitted key by key against the fonts,
+  had followed each note's own scatter (the fonts' fretless keyboards are flat within 3 dB; ours alone within 8 dB, a
+  falling trend and 1.7 dB of scatter) and ended at -10 dB from C4 up (held for every key above its last): E1 .. D#4 at
+  v96 spanned 21.4 dB K-weighted with steps of -8.5 and -7.1 dB at B3 and C4, the survey's -12 dB at C4. Now the row is
+  the trend alone (a quadratic, -2.2 dB at E1 to +1.9 at C4, its mean kept): a span of 7.4 dB, the largest step 4.7 dB
+  (the open G's own); minor thirds E1 .. A4: 17.3 -> 4.8 dB A-weighted. `PJ_FRETLESS_KEYROW=0`: the old row.
+- **Velocity:** v16 -> v127 25 / 30 / 31 dB A-weighted at C2 / C3 / C4 (GM's curve, no row of its own); the first
+  100 ms's centroid at C3 142 -> 273 Hz: harder is brighter, and the mwah's late bloom grows with it (test 1).
+- **Attack and decay:** sound within 1.1 ms of the stroke; the fundamental 4.8 dB/s against the fretted's 3.4 (FluidR3's
+  recorded fretless -4 to -7); above 1 kHz ~3x as fast as fretted. Nothing before the first note, nothing after a release.
+- **Peaks:** single notes 0.27-0.74 (v96, dry), a crest factor of 9-12 dB.
+- **Noise (new, 2026-12-04):** the roundwounds' squeak under a sliding finger (3.3) was missing. `Guitar::rub`: the pad
+  rides over the outer winding's ridges (E 0.70 .. G 0.45 mm), its speed over their pitch knocks a second (a 2-semitone
+  slide: ~1-2 kHz), each a sine period of 0.15 ms across the string at the pad's front edge, 3 mm before the stop. A
+  2-semitone slide: 29-34 dB under the note (steel_guitar.md 5.2: 25-40 [E]), centred near 2.4 kHz; flatwounds none.
+  `PJ_FRETLESS_SQUEAK` (x; 0 none).
+- **The pitch wheel (fixed):** one bend took the scoops and the open strings away for the rest of the piece; now for
+  4 s after the wheel's last move (`PJ_FRETLESS_BENDMEM`; 0 as before). A file bending its first note and then playing
+  16 slow notes: 3 scoops, none before.
+- The -2 c under the vibrato is 7.1's finding (players sit ~3 c lower with vibrato), kept.
+
+Still open: artificial harmonics (a key over D#4 with no natural harmonic within 20 c is played an octave down); keys
+under E1 folded up an octave (no five-string); no velocity row of its own; dead notes; the fretless never heard.
+

@@ -1317,7 +1317,12 @@ reflection, so the odd harmonics: the 3rd -10 dB, the 5th -15, the even ones -60
 key is held; a pair (A2, A3) sits ~6 dB under the chanter (`PJ_DRONE_GAIN`). The drones are the piper's,
 from the one bag, whatever voice the tune is on. A file whose bagpipe part has no key under the chanter
 gets its drones all the same (A3 and A2, struck in half a beat before the tune and held to its end;
-`PJ_BAGPIPE_DRONES` 0: none added).
+`PJ_BAGPIPE_DRONES` 0: none added). The chanter is tuned just against the drones' A, as pipers set it: low and
+high G 16:9 (-4 c from equal temperament), B 9:8 (+4), C# 5:4 (-14), D 4:3 (-2), E 3:2 (+2), F# 5:3
+(-16); the chromatic notes between keep equal temperament (`PJ_BAGPIPE_JUST` 0: all equal). The
+calibration learns each note there and also counts a wandering player who holds it more than
+`PJ_CAL_DEAFC` (15) cents off as breaking, and the bag's ear aims at the same scale
+(`PJ_BAGPIPE_DEAF` 1: no ear).
 
 - **The engine**: each vibrator is its lowest modes, each a damped oscillator stepped exactly
   (its free motion over a sample a matrix of four numbers), in two directions a hair apart. Strings
@@ -2041,6 +2046,12 @@ frets struck. 37 thumb-led and passive, 38 pop-forward, active, on stainless str
     lowest of late, the notes of a double stop on D and G, and from E4 up; 38 everything from D2 up
     (the hand up the neck to keep it on D and G), except a note an octave or tenth under the pop
     that follows it;
+  - the fretting hand's slap (2026-12-04, `PJ_SLAP_LEFT=0`: a plain ghost as before): a ghost straight after a thumb
+    (within 0.2 s) in a line that pops (the next key seen to be a pop; or, half the time, a pop in the last 1.2 s): Mark
+    King's thumb, hand, pop. The hand comes down flat across the four strings near where it is (a ~5 g fingertip a string
+    at 1.5-3 m/s, 12 mm of flesh: `PJ_SLAP_LHSPEED` x, `PJ_SLAP_LHMASS`, `PJ_SLAP_LHWIDTH`), drives them onto the frets
+    under it and stays on them (a mute of 200/s, `PJ_SLAP_LHMUTE`): a pitchless "chk" over in ~10 ms, at the DI on E2
+    10 dB under a thumb at v100 and 9 dB over the ghost thumb it replaces;
   - otherwise the thumb.
   Counted on the user's files: louisiana.mid (37) 13 % popped, 12 % ghosts; Gaviota trio 2 (37,
   velocities flat at ~110) 6 % popped; grelots.mid on 38 66 % popped, every thumbed note under D2
@@ -2071,7 +2082,7 @@ frets struck. 37 thumb-led and passive, 38 pop-forward, active, on stainless str
 - GM 34 is untouched (bit for bit); `PJ_EBASS_FRETS=1` gives the finger bass the same frets: no
   contact at v40, a light buzz from v80 (2-4 kHz up 15-30 dB from a very low floor, the first
   100 ms's centroid +3 to +50 %).
-- Not yet: a left-hand slap, slides, the active single-humbucker bass (`PJ_SLAP2_BASS=humbucker-bass` of the research), the
+- Not yet: rakes, slides, the active single-humbucker bass (`PJ_SLAP2_BASS=humbucker-bass` of the research), the
   thumb's measured mass and speed (assumed); fretted notes buzz on the next fret for 0.2-0.3 s
   after a hard stroke. ~2 % of a core for the strings and the frets (2.1× the finger bass), 3 %
   with the chain.
@@ -2128,6 +2139,18 @@ frets pulled, played by a fretless player who tunes by ear to the band.
     sing), never once the wheel is in use; notes above the board (D#4 up) as natural harmonics
     where one fits within 20 c, else an octave down (`PJ_FRETLESS_HARMONICS=1`: from C4 up wherever
     they fit). `PJ_FRETLESS_LOG` 1: each note's decisions and the board's contacts; 2: the finger.
+    The wheel's effect on the player lasts 4 s after its last move (`PJ_FRETLESS_BENDMEM`, s; 0: for the rest of the
+    piece, as until 2026-12-04, when one bend took the scoops and open strings away for good);
+  - the squeak (2026-12-04, `Guitar::rub`; `PJ_FRETLESS_SQUEAK` x, 0 none as before; none with flatwounds): the sliding
+    fingertip (a slide, a scoop, a landing's correction; not the vibrato, which rolls it) rides over the outer winding's
+    ridges, its speed over their pitch (E 0.70 mm .. G 0.45 mm) knocks a second, each one sine period of 0.15 ms across
+    the string at the pad's front edge (3 mm in front of the stop, where the low modes hardly move: the squeak lies in
+    the upper partials), ±15 % apart and ±30 % in size. A two-semitone slide: 29-34 dB under the note, centred near
+    2.4 kHz (research/steel_guitar.md 5.2: 25-40 dB [E]).
+- **The keyboard** (`src/gmkeys_data.h`, 2026-12-04): the fretless's key row is its trend only, a quadratic, -2.2 dB at
+  E1 rising to +1.9 at C4 (`PJ_FRETLESS_KEYROW=0`: the row fitted key by key, which followed each note's own scatter
+  and put C4 and up 10 dB down). E1 .. D#4 at v96 in `-play`, K-weighted: a span of 7.4 dB, the largest step 4.7 dB
+  (the open G), against 21.4 and 8.5 before.
 - **Tuned by ear to the band** (`-play`): `src/band.h`'s registry of what the other channels sound
   (kept by the event loop between blocks: a note-on adds, a note-off takes away unless the
   channel's sustain pedal keeps it falling at its family's rate; a harp's or a bell's rings on;
@@ -2193,7 +2216,14 @@ frets pulled, played by a fretless player who tunes by ear to the band.
   pedal moving disturbs least (not one whose strings ring or were just played): E sharp or F, B
   sharp or C, as the pedals stand; the pedals set to the song's key first (`PJ_HARP_PEDALS`, C to
   B as `b`, `n` or `#`: the harpist's own setting). A ringing string whose pedal must move is
-  damped first. The left hand takes the bass, the right the treble, four fingers each (the thumb on
+  damped first. The feet (`PJ_HARP_FEET`, 0: every pedal at once, as often as asked): the left
+  works D, C and B, the right E, F, G and A, one pedal at a time; a foot moves again 0.12 s after
+  its last at the soonest (`PJ_HARP_FOOTMIN`), the note waiting for it at most 0.05 s
+  (`PJ_HARP_FOOTLATE`), and a move within 0.25 s of the foot's last (`PJ_HARP_FOOT`) is avoided
+  where another spelling serves. A chromatic line is spelled the way it goes (up the letter just
+  played raised, down lowered), a pedal going back to the key's position is free, and only strings
+  that were played and still sound keep a pedal still (`PJ_HARP_SPELL`): a chromatic scale in
+  sixteenths at 120 bpm moves the pedals six times each way (twelve and nine before). The left hand takes the bass, the right the treble, four fingers each (the thumb on
   the highest note). Chords of three or more notes are rolled up from the bass, 18–30 ms from
   string to string (louder, quicker; `PJ_HARP_ROLL`), unless they come under 0.25 s apart; two
   notes together. Single notes under 60 ms apart, each 1–4 semitones on, are a glissando from the
@@ -3976,6 +4006,20 @@ The kits in a file (`-play`, `src/drumkit.cc`). The drum channel's program is th
   cannot reach (2.5 dB at the top); the stick snare's side stick is struck 6 dB harder
   (`PJ_SSNARE_XSTICK_DB`) and is as loud as before. The brushed snare is as approved.
   `PJ_DRUMCAL_KIT=0`: one gain a drum, as before; `PJ_DRUMCALDBG=1` prints the gains and maps.
+- The table (`src/drumcal_data.h`, `tools/gmcompare.py kits --emit`) was measured again on
+  2026-12-04: each drum as loud against the band as the SoundFonts' against theirs, its own strokes
+  measured anew, and taken against the piano as it read when the band's levels were set (-21.0 dB;
+  the piano has risen 7.4 dB since and the band was kept, so the drums stay with the band:
+  `KIT_PIANO_AS_SET` in the tool). It moved what had drifted since 2026-11-21 (Standard kit, against
+  the fonts): the ride and crashes from +6..+9 to 0..+1 dB, the hi-hat from -4.5 to -1.1, the
+  tambourine from -10.5 to -1.0, the bongos, high congas, claves, triangles, maracas and cabasa
+  from -2..-5 to within 2 dB, the agogo from -13..-15 to -7..-10 (it keeps its General MIDI
+  program's level); the kicks and snares within 1.2 dB. Kept as they were, row for row, so they
+  stay where the owner heard them: the brushed snare (and its slaps), the toms (`PJ_TOM_DB`) and
+  the guiro (`PJ_GUIRO_DB`, `PJ_GUIRO_SOFT`). The stick snare's side stick gives up what it cannot
+  reach (4.8 dB at the top, as the hi-hat's foot), so the snare's 127 is struck at 122 again.
+  `PJ_DRUMCAL_TABLE=0`: the table of 2026-11-21 (`src/drumcal_old_data.h`); with
+  `PJ_DM_SHIFT=-8.2` the sound as before, bit for bit.
 
 The drum channel: channel 10, and any channel the file makes a drum part (GS's "use for rhythm
 part", XG's part mode, a bank select to XG's 127 or General MIDI 2's 120 rhythm bank in a file
@@ -4014,7 +4058,7 @@ The clock fusion (`-inst lead-fusion`, `-reinstrument lead-saw=lead-fusion`; `sr
 `lead-fusion-hot`: its mixer twice as hot;
 three 32-step staircase oscillators, each on an analog clock of its own, mixed hot into the transistor ladder as a
 three-oscillator monosynth's. `PJ_FUSION_DRIVE` (1), `PJ_FUSION_DETUNE` (1), `PJ_FUSION_GRID` (0: no divisors).
-The synth basses are 7 % reverb (`PJ_SYNTHBASS_REVERB`); the director reads their parts as one line or as polyphonic (`PJ_BASS_MONO`). Keys from 20; their counters start with the key (`PJ_OSC_ATKEY=0`: free). A busy line (over 3.5 for the share of notes that move x the different note names in 8 notes, 1.2 changes a second, keys from 28) gets the clean voices `synth-bass-1-clean`, `synth-bass-2-clean`, the patches of before 2026-11-30 (`PJ_BASS_CLEAN` 1 / 0: always / never).
+The synth basses are 7 % reverb (`PJ_SYNTHBASS_REVERB`); the director reads their parts as one line or as polyphonic (`PJ_BASS_MONO`). Keys from 20; their counters start with the key (`PJ_OSC_ATKEY=0`: free). A busy line (over 3.5 for the share of notes that move x the different note names in 8 notes, 1.2 changes a second) gets the clean voices `synth-bass-1-clean`, `synth-bass-2-clean`, the patches of before 2026-11-30 (`PJ_BASS_CLEAN` 1 / 0: always / never). The clean voices play from key 20 as the full ones (2026-12-04; their oscillators, filters and levels carry on as above: keys 20-27 within 0.6 dB of 28-31, tuned within 1 and 3 c); until then they stopped at 28, a lower key an octave up, and a part with over 2 % of its notes under 28 kept the full voice (`PJ_SYNTHBASS_CLEANLOW=0`: so again).
 With `-play` a hand turns its knobs, and the lead-bass's and synth basses' (`src/knobride.h`): builds into growing sections, closings,
 gentle leanings with the part; `PJ_KNOBRIDE` (1; 0: none).
 
@@ -4054,6 +4098,16 @@ the tail 2.7 dB lower). A simple form of the cascade (`research/cymbal_plan.md` 
 plate's nonlinear core is not built). `PJ_CYM_BLOOM=0`: linear, as before. About 5–9 % of a
 core each, busy.
 
+The rides' stroke pings at once (2026-12-04): while the stick presses, the bronze under it is pushed
+down as a whole, and that blow sounds by itself, from the strike point, at each microphone by its own
+distance, through the microphones' own rule for the plate (`PJ_CYM_CLICK`, 1; 0 as before; the
+crashes, splash and china not). Of a stroke's first 60 ms at 4 kHz, 56 % now lies in its first 5 ms
+(10 % before; recorded and sampled rides 21-82 %); the wash, the decays and the level as before
+(0-0.4 s -33.4 dB, was -33.6). The stick's own wood is heard as a slender rod sounds: its two low
+modes (324, 892 Hz) 40 and 16 dB under the third, which alone radiates well (`PJ_CYM_WOODRAD`, 1; 0:
+the three alike, as before). `PJ_CYM_MICR` (20) is the microphones' sum's radii; 80 and more converge,
+and differ (`research/cymbals_built.md` 6): for study, not a sound choice.
+
     ./pajupilli -inst ride-cymbal -seq "on 51 80 wait 0.3 on 51 90 wait 0.2 on 51 60 wait 0.1 on 51 80 wait 2"
 
 The hi-hat (`-inst hi-hat`, `src/hihat.cc`, `src/hihatinst.cc`; every kit's keys 42 closed, 44 the foot,
@@ -4070,6 +4124,14 @@ points pressing, knocking and rubbing, the air squeezed out between them. **The 
   each knock rings the highs, a sizzle as loud as the open hat at the hit, its 3-12 kHz held within 7 dB
   for 200 ms (the closed hat's 56 dB down), a noise where the closed and open hats ring in lines, to
   -40 dB in 2-2.5 s (closed 0.15 s, open 3.3 s). The closed hat, the chick and the open hat as before.
+- **The foot's chick plays softly** (2026-12-04, `PJ_HH_SOFTFOOT`, 1; 0: every chick met at 0.25 m/s or
+  more, 4-8 dB from velocity 40 to 127): the foot comes down at its travel speed and eases off over the
+  rims' last 1.5 mm, landing the upper plate at 1.25 m/s at velocity 127 (as before), 0.30 at 40, 0.03
+  at the least (`PJ_HH_LANDMIN`; velocity to the power `PJ_HH_LANDEXP` 1.3), its weight settling onto
+  the plates over 6 ms. From a closed hat the foot lifts first as gently as lets the clutch's spring off
+  and parts the plates by `PJ_HH_LIFTMM` (0.5 mm) in 12 ms. Velocity 40 now sounds 17-19 dB under 127
+  (the sampled sets 24); under about velocity 30 the lift's own parting (-52 to -57 dB re full scale,
+  the hard chick -34) is all there is.
 - **The drummer's plan** (`-play`, `src/hatplan.h`; a file without its own CC 4): an open stroke closed
   again soon is opened only as far as the foot can go and come back in that time (`PJ_HH_HALF_LIFT`
   0.25 s for the whole lift: at 120 a sixteenth's bark 0.42 of the way, half open; an eighth's 0.92);
@@ -4251,8 +4313,10 @@ Velocity is the accent: the trigger's height (the 808's bends and clipping follo
 rest of General MIDI's curve as level: about 17 dB from 40 to 127. Each key at velocity 100 is
 set to the Standard kit's level for that key: the SoundFonts' targets in `src/drumcal_data.h`
 (measured as `tools/gmcompare.py kits` does, through `-play` against the piano's C3, C4, C5),
-less 8.2 dB, where the Standard kit plays now (`kShiftDb`; 0 once drumcal_data.h is emitted
-again). Peaks stay under 1.5 at 127. Note-offs change nothing. About 0.4 % of a core. Knobs:
+less 7.3 dB, where the Standard kit plays against today's piano (`kShiftDb`; the kit is held to
+the piano as it was when the band's levels were set, so this stays; 8.2 with the table before,
+`PJ_DRUMCAL_TABLE=0 PJ_DM_SHIFT=-8.2`; the 808's low conga stays at 8.2: one dB more would peak at
+1.67). Peaks stay under 1.5 at 127. Note-offs change nothing. About 0.4 % of a core. Knobs:
 `PJ_DM_OUT` (output x), `PJ_DM_SHIFT` (dB), `PJ_DM_BD_SIGH` (the 808 bass drum's sigh, 0.022).
 
     ./pajupilli -inst analog-kit -seq "on 36 120 wait 0.4 on 42 90 wait 0.2 on 38 100 wait 0.2 on 46 100 wait 0.2 on 42 90 wait 0.2 on 56 100 wait 1"

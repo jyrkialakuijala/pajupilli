@@ -185,3 +185,96 @@ The study, the build and the numbers: `Hihat.md` 7. In short, for this file's re
   (looseness, opening), and the drummer's plan (`src/hatplan.h`: the lift's time, rock and pop choruses
   washier, quiet sections less open). Tests: `tools/test.py hi_hat`.
 - **Cost:** random half-open playing 1840 ns/sample (8.8 % of a core, a loaded machine).
+
+## 6. The ride's ping, the soft chick, the nonlinearity (2026-12-04)
+
+**The ping.** Ping over wash (research/jazz_drums.md 3.6: a band's energy 0-60 ms after each stroke
+over the 60 ms before; 16 bars of spang-a-lang at 109, velocity 80) at 1 / 2 / 4 / 8 kHz:
+
+| | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+|---|---|---|---|---|
+| ride-cymbal before | +11.3 | +4.3 | +5.8 | +9.1 |
+| ride-cymbal now | +9.5 | +5.2 | +6.3 | +9.2 |
+| ride-cymbal-2 before / now | +10.5 / +9.4 | +9.1 / +9.8 | +9.0 / +9.5 | +11.9 / +11.9 |
+| FluidR3, TimGM6mb, Jnsgm2, SGM (key 51) | 5.5, 5.4, 7.1, 5.9 | 5.4, 4.0, 5.8, 4.4 | 8.0, 8.6, 9.0, 11.7 | 12.4, 11.1, 15.1, 16.5 |
+
+- **Why the metric hardly moves.** In a linear plate whose modes at one pitch share a decay, the ping
+  over the wash is energy balance: what one stroke puts in against what the strokes before left
+  ringing, set by the band's decay and the tempo, not by the stick's contact, the strike place or bow
+  against bell. The owner's highs held 25 % longer (4 kHz T60 3.31 s against FluidR3's 2.6, 8 kHz
+  2.06 against 1.65) raise the wash by ~1.5 dB at 4 kHz and ~2.5 at 8: allowing for that, the ride is
+  within ~1 dB of FluidR3 at 4-8 kHz. The old ride's +11.3 at 1 kHz was the stick's wood (its 892 Hz
+  mode; `PJ_CYM_WOOD=0`: +4.1).
+- **What was wrong is the attack.** Of a stroke's first 60 ms at 4 kHz the recorded and sampled rides
+  put 21-82 % in the first 5 ms, ours 10 % (8 kHz: 11 % against 18-41 %): the ping came late and
+  smeared. Missing was the drive point's own sound: a point force on a plate pushes the bronze under
+  it down as a whole, a volume acceleration F / (rho h) whatever the bending does, which below
+  coincidence is the one sound it radiates at once (Cremer & Heckl; p = rho0 F / (2 pi d rho h) baffled).
+  The modes' sum cannot give it: the microphones' weights are each mode's Rayleigh sum over 20
+  radii, under-sampled for modes with up to ~12 oscillations along a radius (sampled finer,
+  `PJ_CYM_MICR` 100-320, converged, they are 5.7 dB lower at 500 Hz, 8.7 at 1k, 9.2 at 2k, 9.0 at 4k,
+  18.6 in the 8-16k band), and their `min(1, sqrt(f / fCoin))` breaks the modes' completeness. The
+  under-sampling is likely the "half an octave too bright" of section 3; it is the approved timbre
+  (the -4.3 dB shelf set by ear) and was left.
+- **Built (`PJ_CYM_CLICK`, rides):** the blow as a monopole from the strike point, each microphone by
+  its own distance and delay, through the microphones' own rule for the plate (three zero-pole pairs,
+  zeros at fCoin x 0.0093, 0.056, 0.290, poles at x 0.0246, 0.125, 0.800, within 0.4 dB of
+  `min(1, sqrt(f / fCoin))` from 150 Hz to 20 kHz), below c / (2 pi R) the back face's push round the
+  edge (a first-order high-pass). The share in the first 5 ms at 1 / 2 / 4 / 8 kHz: 79 / 15 / 10 / 11 %
+  before, 94 / 48 / 56 / 18 % now (ride 2: 80 / 29 / 9 / 12 -> 93 / 40 / 53 / 24). One stroke at 4 kHz
+  falls 4.7 dB from its first 60 ms to the next (fonts 3.4-9.9). The level 0-0.4 s -33.4 dB (was
+  -33.6). The band decays unchanged (3.5, 3.3, 2.1, 1.4 s). Cost within the noise (1.10 against 1.11 s
+  of CPU for 20 s of ride time).
+- **The stick's wood heard as a rod (`PJ_CYM_WOODRAD`, rides):** its three modes were heard alike. A
+  slender rod's bending wave outruns sound above ~1.3 kHz; below, its segments cancel. Its sound per
+  m/s at the tip, from the mode shapes as compact dipoles along it summed with the air's phase: 324 Hz
+  0.0038, 892 Hz 0.059, 1749 Hz 0.37 Pa at the microphones: the two low ones now 0.0103 and 0.160 of
+  the third (which keeps its level).
+- **Tried and dropped, with figures:** the plate's radiation loss from the Lommel integrals (negligible
+  below 8 kHz, 4-8 kHz mean 0.04 /s; up to 230 /s near coincidence, 15 kHz, which shortens the 12.5 kHz
+  decay past its test; ping +9.6 at 8 kHz); the stick's 12 Timoshenko bending modes (319, 861, 1635,
+  2600, 3714, 4943, 6254, 7624, 9035, 10472, 11927, 13391 Hz, matching fast lines in the fonts: gm.sf2
+  2666 / 3562 / 4890 / 5988, Jnsgm2 2959 / 4031 / 5019 / 6085 / 7301): radiated physically they rule
+  1-2 kHz (ping +18-29 dB), and coupled into the contact they take 79 % of the stroke's energy (0.019 J
+  against the plate's 0.004 J, where the stiff stick gave the plate 0.021 J over 0.8 ms, 132 N peak);
+  a felt ring (1-2 kHz only); a log-normal spread of the modes' losses (a worse ping, longer decays);
+  the blow unshaped (+20.2 at 1 kHz, rms +2.5 dB).
+- **The test's wash reading** (`tools/test.py` cymbals, "ride time builds a wash"): its band was
+  filtered both ways, so the 50 ms before a stroke heard the stroke itself smeared back (bar 1's
+  windows read -59..-60 dB flat, the stroke's skirt, where filtered forward only they read -82..-69).
+  With the blow it read +0.9 dB; the wash itself is the old binary's (forward filter: +2.4 both,
+  third-octave +12.8 both). The band is now filtered forward; the limit (2 dB) as it was.
+
+**The soft chick (`PJ_HH_SOFTFOOT`).** Key 44's level followed the plates' landing speed, which never
+went under 0.25 m/s (`closeSpeed_ = 0.25 + v`): 12.4 dB from velocity 4 to 127 in the drum table, 4-8 dB
+from 40 to 127 measured here (its loudest 0.1 s, 3 seeds), the sampled sets 24. Now the foot travels at
+its old speed and eases off over the rims' last 1.5 mm to land at 0.03 + 1.22 (v/127)^1.3 m/s (0.30 at
+velocity 40), its weight settling onto the plates over 6 ms. From a closed hat it first lifts as gently
+as still lets the clutch spring off and parts the plates by 0.5 mm in the 12 ms (less did not part them
+after a hard closed stroke; a fast let-off then a slow parting rattled the pair, 6 dB louder).
+Measured, its loudest 0.1 s in the first 0.16 s, re full scale:
+
+| velocity | 4 | 16 | 32 | 48 | 64 | 80 | 96 | 112 | 127 |
+|---|---|---|---|---|---|---|---|---|---|
+| from the start, before | -42.0 | -41.8 | -41.0 | -39.9 | -38.8 | -37.5 | -36.3 | -35.2 | -34.2 |
+| from the start, now | -55.8 | -56.5 | -54.7 | -49.6 | -44.4 | -40.3 | -37.6 | -35.7 | -34.2 |
+| after a closed hat, before | -42.8 | -42.7 | -42.5 | -42.1 | -41.5 | -40.7 | -39.9 | -39.0 | -38.2 |
+| after a closed hat, now | -56.5 | -57.1 | -56.6 | -54.6 | -51.0 | -44.9 | -41.5 | -39.8 | -38.2 |
+
+Velocity 40 is 17-19 dB under 127 (test: more than 12). Under ~30 the lift's own parting is all there
+is. The first touch comes 11-19 ms after the note (before 14.5-19.4). The drum table's key 44 rows
+(`src/drumcal_data.h`) were measured on the old foot and are to be measured again.
+
+**The nonlinearity: not built; its cost and plan.** How far the plate moves (the modes' rms over the
+plate, and at the strike point, peak, re the thickness h): ride velocity 40 0.04 h (0.06 h at the stick),
+80 0.13 h (0.20 h), 127 with the shoulder 1.07 h (2.3 h); 16" crash 110 1.8 h (4.6 h), 127 2.4 h (5.7 h).
+A plate's pitch glides by ~(w/h)^2 / 10 [calc, the cubic stiffening order of magnitude]: a jazz ride
+stroke (velocity under ~90) moves its modes by well under 1 %, inaudible against their 2-4 % splits; a
+ride accent and every crash are strongly nonlinear, where the bloom stand-in already acts on the
+crashes. Cost [calc]: the von Karman modal core is N_Psi N_Phi^2 multiply-adds a step, ~3.4e6 at a 150
+mode core, 8e10 a second at 24 kHz (tens of cores); sparse tables at 10 % ~8e9 (2-4 cores); the grid
+form of `research/cymbal_plan.md` 4b ~1e5 operations a step, 2.4e9 a second, 0.3-0.6 of a core (the
+0.1-0.5 of `research/jazz_drums.md`), against the whole ride now 7 % (1465 ns/sample, tests). Plan, in
+order: 4a the offline reference (`tools/cymbalnl.py`) to learn how many modes the 0-3 kHz result needs;
+then the grid core, run only while w > 0.1 h (a jazz ride at velocity 80 grazes it, a crash lives
+there), at most two at once; then the cascade 4c fitted to it, replacing the bloom.

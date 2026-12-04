@@ -67,5 +67,8 @@ constexpr double kCalDynHi = 0.85;
 
 // Sounding MIDI notes lo..hi (default: the instrument's whole range).
 Calibration calibrate(const Instrument& inst, double a4, FILE* log, int lo = -1, int hi = -1);
+// A bagpipe's chanter: the note's offset from equal temperament (cents), just against the drones'
+// A (src/calibrate.cc); 0 for any other instrument.
+double chanterJustCents(const Instrument& inst, int m);
 
 }  // namespace pajupilli

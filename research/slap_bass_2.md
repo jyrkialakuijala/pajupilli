@@ -1,8 +1,9 @@
 # GM 38 Slap Bass 2 (`-inst slap-bass-2`): research
 
-Status: research 2026-11-20. Nothing built. `src/midifile.cc:192` maps `slap-bass-2` to
-`double-bass`. `src/guitaramp.cc` has a "slap-squash" preset (`GuitarAmp::slapSquash()`, from
-`research/bass_amps.md` 10.5), but no slap bass exists to use it. This note adds to
+Status: research 2026-11-20; **built** the same day on slap-bass-1's instrument and player (`src/ebass.cc`: the active
+buffer and shelves, stainless strings, nearly everything from D2 popped, the "slap-squash" chain revised as MANUAL.md
+says); measured 2026-12-04 (`research/slap_bass_1.md` 7: the fretting hand's slap is 38's too). Not yet heard by the
+owner. This note adds to
 `research/bass_section.md` (the electric bass, §6.3–6.4 slap) and `research/bass_amps.md` (§2.2,
 7, 10.4–10.5 slap chains), and does not repeat them. Slap Bass 1 (GM 37) is researched in parallel
 in `research/slap_bass_1.md`.

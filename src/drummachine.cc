@@ -811,9 +811,9 @@ struct ReverseCymbal : Circuit {
 // it kShiftDb lower: where the Standard kit plays, the median of its keys under those targets against
 // today's piano. The piano has risen 7.4 dB since the targets were measured and the band's levels were
 // kept, so the kit is held to the piano as it was (tools/gmcompare.py KIT_PIANO_AS_SET): with the table
-// of 2026-12-04 its median is 7.2 dB under (with the table before, PJ_DRUMCAL_TABLE=0, it was 8.2: set
+// of 2026-12-04 its median is 7.3 dB under (with the table before, PJ_DRUMCAL_TABLE=0, it was 8.2: set
 // PJ_DM_SHIFT=-8.2 with it). PJ_DM_SHIFT: dB.
-constexpr double kShiftDb = -7.2;
+constexpr double kShiftDb = -7.3;
 float analogGain(int key) {
   switch (key) {
     case 35: return 5.248f;
@@ -862,9 +862,11 @@ float electronicGain(int key) {
 DrumMachineModel::DrumMachineModel(const Instrument& inst)
     : Tube(inst), analog_(analogKit(inst)), sh_(new Shared(inst.fs)), c_(53) {
   const double fs = inst.fs;
-  const double shift = std::pow(10.0, knob("PJ_DM_SHIFT", kShiftDb) / 20);
+  const double shiftDb = knob("PJ_DM_SHIFT", kShiftDb), shift = std::pow(10.0, shiftDb / 20);
   auto put = [&](int key, Circuit* c) {
-    c->gain = float((analog_ ? analogGain(key) : electronicGain(key)) * shift);
+    // (the 808's low conga no higher than with the shift before: 1 dB more would peak at 1.67 at velocity 127)
+    const double sh = analog_ && key == 64 ? std::pow(10.0, std::min(shiftDb, -8.2) / 20) : shift;
+    c->gain = float((analog_ ? analogGain(key) : electronicGain(key)) * sh);
     c_[size_t(key - 35)].reset(c);
   };
   if (analog_) {

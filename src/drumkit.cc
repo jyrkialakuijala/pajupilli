@@ -449,7 +449,13 @@ namespace {
 // The kit's key the drum's gain is not set by: what the model cannot reach at the fonts' level, given up
 // evenly over the dynamics (as the key tables do, velocityRemap), so the drum's own strokes keep their top:
 // the hi-hat's foot (it set the gain: a file's closed hat at 127 was struck at 98, the open at 53).
-bool givesUp(const char* inst, int key) { return key == 44 && std::strcmp(inst, "hi-hat") == 0; }
+// With the table of 2026-12-04 the stick snare's side stick too: measured anew, its blow (PJ_SSNARE_XSTICK_DB)
+// reaches 2.4 dB over the old row, not 6, and setting the drum's gain it held the snare's 127 to a stroke of 85
+// (of 127); it gives up 4.8 dB at the top instead (it played 3.7 dB under the fonts before the table moved).
+bool newDrumTable();
+bool givesUp(const char* inst, int key) {
+  return (key == 44 && std::strcmp(inst, "hi-hat") == 0) || (key == 37 && newDrumTable() && std::strcmp(inst, "stick-snare") == 0);
+}
 // The table: re-emitted 2026-12-04 (each drum as loud against the band as the SoundFonts' is against theirs, its own
 // curve measured anew: the cymbals had risen 7-9 dB against the band since 2026-11-21, the hi-hat fallen 3-6;
 // tools/gmcompare.py KIT_PIANO_AS_SET); PJ_DRUMCAL_TABLE=0: the table of 2026-11-21.
@@ -526,7 +532,8 @@ struct DrumCalState {
         for (float& o : c.own) o += float(ownShift(d.inst, c.key));
     std::vector<std::pair<std::string, double>> all;
     for (const DrumCal& c : rows)
-      if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst) raise(all, canon(d.inst), needOf(c, d.inst));
+      if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst && !(newDrumTable() && givesUp(d.inst, c.key)))
+        raise(all, canon(d.inst), needOf(c, d.inst));
     for (int g = 0; g < 3; ++g) {
       for (const DrumCal& c : rows) {
         const Drum d = drumFor(c.key, kKits[c.kit], false);

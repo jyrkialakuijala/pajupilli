@@ -39,7 +39,9 @@ class HarpModel : public Tube {
 //     natural spelling). A key struck again soon after on a string still sounding goes to its
 //     enharmonic twin if the pedals give one (repeated notes, trills, bisbigliando); otherwise the
 //     finger lands on the sounding string, stops it and plucks it again. A ringing string whose
-//     pedal must move is damped first.
+//     pedal must move is damped first. The feet (2026-12-04): the left works D, C and B, the right
+//     E, F, G and A, one pedal at a time, again 0.12 s after its last at the soonest (the note
+//     waits for it, at most 0.05 s); a chromatic line is spelled the way it goes.
 //   - The hands: the left takes the bass, the right the treble, each at most four notes; in a hand
 //     the thumb takes the highest note (on a harp the thumbs are on top), the fingers those below.
 //   - The pluck (5.1): the finger pad in the middle of the string (0.37 of its length from the
@@ -84,7 +86,9 @@ class HarpPlayer : public Performer {
   double ur();
   void play();
   int choose(int midi, const std::vector<int>& taken, int* pos);
-  void setPedal(int letter, int pos, int except);
+  double setPedal(int letter, int pos, int except);
+  int target(int letter) const { return tgt_[letter]; }
+  int soundsAs(int s) const { return Harp::natural(s) + (Harp::hasDiscs(s) ? tgt_[s % 7] : 0); }
   void dampStrings(int below, double rate, double minEnergy, int except = -1);
   HarpModel& m_;
   Rng rng_{4703};
@@ -110,6 +114,16 @@ class HarpPlayer : public Performer {
   int glissDir_ = 0;
   bool glissPc_[12] = {};
   int pedalsMoved_ = 0;  // (this gesture's)
+  // The feet (2026-12-04): the left the D, C and B pedals, the right E, F, G and A; one pedal at a
+  // time each. tgt_: where each pedal stands or is on its way to; a move waits for its foot
+  // (pedals_: the moves still to come, the strings they pass damped then).
+  int tgt_[7] = {0, 0, 0, 0, 0, 0, 0}, keyPos_[7] = {0, 0, 0, 0, 0, 0, 0};
+  int lineDir_ = 0, lastSingle_ = -1;  // (a chromatic line's direction; the last single note, when)
+  double lastSingleAt_ = -10;
+  double footAt_[2] = {-10, -10};
+  struct PedalMove { double at; int letter, pos, except; };
+  std::vector<PedalMove> pedals_;
+  void movePedal(const PedalMove& pm);
   double rollStep_ = 1, harmVel_ = 20, rest_ = 1;
   // The part as read so far (2026-12-03): its touch and its keys' lengths, so a soft note is a
   // harmonic and a short key an étouffé only where they stand out from the line (a quiet piece is

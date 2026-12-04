@@ -51,7 +51,7 @@ its cause is still open. Nothing of this has been heard yet; listening pairs wer
 | Summary 4, 9.2 pizzicato-strings: bowed, not plucked; the basses 100 ms late; no contrabass pluck; `-note` a sitar; no tests | **[fixed 2026-12-03]** a key of the pizzicato section (and of a pizzicato part in the shared orchestra) is plucked at once by every seat (`BowPlayer::pizzKey`): the violins', violas' and cellos' index pad (7 .. 9 mm) over the fingerboard's end, a fixed distance from the bridge (1.2 x its end's); the double basses the jazz pull, calloused; velocity the pull (velocity^1.65: violin 0.44 mm at v40 .. 3 mm at v127, cello .. 5.4, bass .. 7.8), capped by the finger's force on a short stop; the seat's own stop and the ear's tuning; a stopped string loses more the higher it sounds (`PJ_PIZZ_STOPLOSS`), the key let go lifts the finger (`PJ_PIZZ_LIFT`), an open string rings on. No 100 ms hold of the basses, a 17 ms lead for the pull (`PJ_PIZZ_LEAD`). Measured (`-seq`, alone, v100): decays 11 .. 42 dB/s while held (bowed: ~0), starts 26 .. 56 ms (was 2 .. 169), pitch within 20 c but C#5 (-50 c: some violin seats' body mode splits the note); v40 13 dB under v100. Its key row (`src/gmkeys_data.h`, now applied to the plucking seats instead of their bowed rows) fitted on its own plucks to the fonts' shape (shape rms 3.5 -> 1.5 dB), its level against the piano refitted (`src/gmlevels_data.h` -3.7 -> +10.6 dB: the plucked section measured 14.3 dB under the fonts; after, 0.0). `-note`, `-scale`, `-seq` on the five sections play the section (stereo); `tools/test.py string_ensembles`. Bass::pluck: modes above 19.2 kHz tapered off when the strings step twice a sample. `PJ_PIZZ_OLD=1`: the old behaviour. Not heard | `src/bassinst.cc/.h`, `src/stringsect.cc`, `src/bass.cc/.h` (pluck), `src/main.cc`, `src/instruments.cc`, `src/gmkeys_data.h`, `src/gmlevels_data.h`, `tools/test.py` |
 | 2.2, summary 5: winds' and brass's loudness mostly a gain | **[partly fixed 2026-12-03]** the trombone and the tuba bring the lips together when soft, as the horn did (`PJ_HORNSOFTLIPS` 2), the trumpet half as much (1: with 2 its soft notes came out brighter than its mezzo-forte), and start a soft key from rest with the light "da" the calibration plays: notes that hold down to dynamics 0.15 16 -> 38 of 42 (trombone), 6 -> 28 of 38 (tuba), down to 0.25 5 -> 10 of 31 (trumpet); velocity 16 to 127 by the model alone (dry, no gain) trombone C3 2.5 -> 7.7 dB, F2 -1.9 -> 4.5, tuba G2 1.4 -> 6.9, C2 0.1 -> 10.2, trumpet C4 10.7 -> 12.0, C5 6.0 -> 6.3. The horn steepens its outgoing wave (brassiness, 1.7 m by its bore; C5 ff centroid x1.08). The concert flutes' breath x e^(1.05 (dyn - 0.5)) (was 0.6; about x2 pp to ff, the order of Fletcher 1975's flutists, from memory): D4 3.4 -> 5.4 dB, its colour 0.93 -> 0.77 of ff's centroid at pp; the piccolo, alto and bass flutes keep 0.6 (with 1.05 their slurs broke, tools/test.py family). The velocity gain refitted from each instrument's own before/after measure (the level per velocity kept, within 1 dB in a pp/mf/ff phrase but the tuba's pp, 1.7 dB louder); the volume lines' maps of the trumpet, trombone, tuba, horn and flute measured again (`tools/linemap.py` now with the lines off: with them on it measured itself). New test failures, left standing (not loosened): `brass_stability` horn: key 41's soft-to-loud range 3.9 dB (limit 4, with the brassiness), tuba: key 31 at v30 out of its partial and 8 level jumps over 3 dB (base 7; the soft lips). Open: the reeds (their model holds the note only between ~0.85 and ~1.4 x mezzo-forte's pressure: a steeper law shrank the calibrated range by as much), the loud side of the horn and the tuba (the slot folds), the duct and end-blown flutes (the recorders' level is the owner's) | `src/hornplayer.cc`, `src/brass.cc`, `src/player.cc`, `src/velgain_data.h`, `src/linemap_data.h`, `tools/linemap.py` |
 | 2.4, summary 10: controllers are thin | **[fixed 2026-12-03]** The wheel's range read from the file (RPN 0: CC 101/100, 6, 38), per channel, each instrument's bend rescaled to it (`Performer::bendCents`: 200 c most, 100 the plucked group, 500 the sitar upward, 0 where the wheel is the lips, a wah or a bellows); the maqam's quarter-tone reading and its zahfa glides by it too. Lead +12 st, violin +7, koto +2 st as files ask; files without RPN 0 byte-identical. The sostenuto (CC 66) on the pianos (from the piano-cs patch; `PJ_PIANO_SOSTENUTO=0` ignores it). CC 71-74 (GM2 resonance, release, attack, brightness, about 64) on the synthesizers: cutoff +-24 st, resonance +-0.5, attack and release x 1/16..16 (`PJ_SOUNDCTL=0` ignores them). The mod wheel as General MIDI's vibrato on the instruments with no other use for it (winds, brass, bowed and plucked strings, the fiddle, the leads), the clarinet's only vibrato: on by default since heard on Doug McKenzie's trios, which ride it 0-127 on the double bass ("it is ok", 2026-12-03; `PJ_MODWHEEL=0` ignores it). The timpani's pedal: see above. Live mode's own knob map unchanged | `src/performer.h`, `src/midifile.cc`, `src/lead.h/.cc`, `src/pianoinst.h/.cc`, `src/windplayer.h`, `src/reedplayer.cc`, `src/bassinst.cc`, `src/modalinst.h/.cc`, `src/accordion.h`, `src/clavi.h`, `src/shaker.h` |
-| 13.2, summary 11 and 2 (drums): the drum kits | **[2026-12-03]** The kit program heard: the Orchestra kit's timpani (41..53, at pitch) and concert drums, the Power kit's studio kick and gate, the Jazz kit believed (the jazz drummer); drums on another channel (GS's rhythm part, XG's part mode, XG/GM2 rhythm banks where the file says it is XG/GM2, `PJ_DRUM_CH`; channel 10 made melodic swapped), a count-in below 35 read as GS's; `PJ_KIT` live. Each drum's gain set per kit by its own strokes: a file's 127 reaches the top of the stroke (snare 120, closed hat and crashes 127; were 84, 99, 91), levels at the fonts' as before (the hi-hat's foot 2.5 dB under at the top; the stick snare's side stick 6 dB harder, as loud as before); the brushed snare untouched (approved). Knobs off (`PJ_DRUMCAL_KIT=0 PJ_SSNARE_XSTICK_DB=0 PJ_KIT_JAZZ=0`): byte-identical. A `drum_kits` test group. The Electronic and Analog kits: drum machines from the circuits (`src/drummachine.cc`: the 808 family's bridged-T bass drum, six-oscillator metal, the snare's two resonators and its snappy noise, the clap; the 80s electronic kick, pad toms, gated snare, reverse cymbal), on the keys their sets define, the Standard kit on the rest; levelled to the Standard kit as it plays now (`PJ_DM_SHIFT`), a `drum_machines` group. Open: SFX, the brushed roll and open rim shot below 35, the Brush kit's hat with a brush, per-key NRPNs | `src/drumkit.cc/.h`, `src/midifile.cc`, `src/snaregate.cc/.h`, `src/sticksnare.cc`, `src/main.cc`, `src/drummachine.cc/.h` (new), `src/bassinst.cc`, `src/voice.cc`, `tools/test.py`, `MANUAL.md` |
+| 13.2, summary 11 and 2 (drums): the drum kits | **[2026-12-03]** The kit program heard: the Orchestra kit's timpani (41..53, at pitch) and concert drums, the Power kit's studio kick and gate, the Jazz kit believed (the jazz drummer); drums on another channel (GS's rhythm part, XG's part mode, XG/GM2 rhythm banks where the file says it is XG/GM2, `PJ_DRUM_CH`; channel 10 made melodic swapped), a count-in below 35 read as GS's; `PJ_KIT` live. Each drum's gain set per kit by its own strokes: a file's 127 reaches the top of the stroke (snare 120, closed hat and crashes 127; were 84, 99, 91), levels at the fonts' as before (the hi-hat's foot 2.5 dB under at the top; the stick snare's side stick 6 dB harder, as loud as before); the brushed snare untouched (approved). Knobs off (`PJ_DRUMCAL_KIT=0 PJ_SSNARE_XSTICK_DB=0 PJ_KIT_JAZZ=0`): byte-identical. A `drum_kits` test group. The Electronic and Analog kits: drum machines from the circuits (`src/drummachine.cc`: the 808 family's bridged-T bass drum, six-oscillator metal, the snare's two resonators and its snappy noise, the clap; the 80s electronic kick, pad toms, gated snare, reverse cymbal), on the keys their sets define, the Standard kit on the rest; levelled to the Standard kit as it plays now (`PJ_DM_SHIFT`), a `drum_machines` group. **[2026-12-04]** The drum table re-emitted against the band, not the piano that rose 7.4 dB (`KIT_PIANO_AS_SET`): the cymbals 6-9 dB down, the hi-hat 3-4 and the tambourine 9 dB up, the hand percussion within 2 dB; the brushed snare, the toms and the guiro kept as heard (`KIT_KEEP`); the side stick gives up its top; the Jazz kit measured at last; `PJ_DRUMCAL_TABLE=0` the old table, `PJ_DM_SHIFT` -7.3 (13.1). Open: SFX, the brushed roll and open rim shot below 35, the Brush kit's hat with a brush, per-key NRPNs | `src/drumkit.cc/.h`, `src/midifile.cc`, `src/snaregate.cc/.h`, `src/sticksnare.cc`, `src/main.cc`, `src/drummachine.cc/.h` (new), `src/bassinst.cc`, `src/voice.cc`, `tools/test.py`, `MANUAL.md`, `src/drumcal_data.h`, `src/drumcal_old_data.h` (new), `src/rideplan.cc`, `tools/gmcompare.py` |
 
 ## 0. How this was made
 
@@ -228,7 +228,7 @@ over most of their compass, and where it is not, a reason is usually on record.
 | Nothing sounds, nothing is logged | church organ: manuals 36 to 96, pedal 36 to 67; steel drums' keys 52 to 59 (registered from 52, note areas from 60), measured as six silent keys of the 29 because lower keys fold into that gap; the bottles C1 to F#3 on eight keys; the goblins C1 to C2 **[none silent any more, rechecked 2026-12-03 in -play: the steel drums sound 52..90 and fold the rest by octaves, the organ's manuals and pedal fold (`PJ_ORGAN_FOLD`), the bottle folds under C2, the goblins sound from C1; each fold is logged per part ("steel-drums 1: of 6 notes: 3 under its compass, E3, folded up by octaves"). `-inst` refuses a key outside the compass with its range]** | measured, code |
 | Folded by octaves | guitars under E2 (a dropped low string comes out an octave high) **[fixed 2026-12-03 for D2 and C#2: with -play the director tunes the part to drop D or drop C# (or DADGAD, open G/D) where its low notes ask for it, src/gtrtune.h; still folded: under C#2, with -inst unless PJ_GTR_TUNING says, and where the choice stays standard]**; electric basses under E1; winds under their lowest note (with the gain mended 2026-12-02) | code |
 | Clamped to the edge key | string ensembles (`src/stringsect.cc` 495) | code |
-| Stops | clean synth basses at key 28; reeds at 16 modes; woodwinds' top notes, where MANUAL.md says otherwise | code |
+| Stops | clean synth basses at key 28 **[fixed 2026-12-04: from key 20, as the full ones]**; reeds at 16 modes; woodwinds' top notes, where MANUAL.md says otherwise | code |
 | Plays something else | the fiddle's `-scale` notes an octave or a fifth off; the oboe's 62 and 85 an octave off in the suite | run, test |
 
 *inferred* One stated rule for all, and a line in the log when a file's note cannot be played,
@@ -1181,7 +1181,7 @@ Modal engine: one 48 cm drum's nine measured partials, retuned to any key from 2
 
 #### melodic-tom (GM 118)
 Not a drum model: a patch of the lead synthesizer (`src/lead.cc`): one sine whose pitch falls 4 semitones in 0.12 s, a noise-pinged resonator, the synth's filter and envelope.
-- [code] (high) "The sine (a skin's mode), its pitch falling ..." (`src/lead.cc:279-283`, the fall at `:2042-2043`, the noise at `:1266-1278`). No head, shell, air, stick or strike place. The repository has two-headed toms on membranes and shared air for the kit (`src/tom.h`); GM 118 does not use them. **[2026-12-04: rebuilt as a set of roto-toms, one for each key C2-C6, on the toms' membranes and sticks (`src/tom.cc` MelodicTomModel; MANUAL.md, the toms): a single coated head on a frame (the air on both faces; the back face sounding against the front, a dipole), the size by the key (18 in. to 6 in.), the tension solved so the (0,1) is the key (C2..C6 within 4 c, piano), the stretch glide on hard strokes, the pitch wheel turning the ringing frames. Each drum's grip chosen against a dead stroke (a loose head holds the stick 4-8 ms; where it swings back into it, 10-13 dB lost at F3 and F#4 with one grip): neighbours within 1.7 dB. Its key row refitted dry from zero (1.1 dB rms from the fonts' shape, scatter 0.6), its level at the common -28.3 LUFS. An open-shell concert tom was tried first and dropped: its air column takes the (0,1) out of the open end in 0.1-0.2 s from C4 up, and above A4 the (0,1) cannot pass the shell's quarter wave. The circuit kept as `-inst melodic-tom-circuit`. Tests in `toms`. Not heard yet]**
+- [code] (high) "The sine (a skin's mode), its pitch falling ..." (`src/lead.cc:279-283`, the fall at `:2042-2043`, the noise at `:1266-1278`). No head, shell, air, stick or strike place. The repository has two-headed toms on membranes and shared air for the kit (`src/tom.h`); GM 118 does not use them. **[2026-12-04: rebuilt as a set of roto-toms, one for each key C2-C6, on the toms' membranes and sticks (`src/tom.cc` MelodicTomModel; MANUAL.md, the toms): a single coated head on a frame (the air on both faces; the back face sounding against the front, a dipole), the size by the key (18 in. to 6 in.), the tension solved so the (0,1) is the key (C2..C6 within 4 c, piano), the stretch glide on hard strokes, the pitch wheel turning the ringing frames. Each drum's grip chosen against a dead stroke (a loose head holds the stick 4-8 ms; where it swings back into it, 10-13 dB lost at F3 and F#4 with one grip): neighbours within 1.7 dB. Its key row refitted dry from zero (1.1 dB rms from the fonts' shape, scatter 0.6), its level at the common -28.3 LUFS. An open-shell concert tom was tried first and dropped: its air column takes the (0,1) out of the open end in 0.1-0.2 s from C4 up, and above A4 the (0,1) cannot pass the shell's quarter wave. The circuit kept as `-inst melodic-tom-circuit`. Tests in `toms`. Heard and approved 2026-12-04 (fills, scale, dynamics, pitch wheel: "they are good")]**
 - [note] (medium) `ResonanceBody.md:122` lists "melodic tom" with the kick, snare and toms as having "the air between two heads" (`src/membrane.h`). The code registers it as a circuit (`src/lead.cc:386`); `MANUAL.md:1017` says so too. **[2026-12-04: ResonanceBody.md has the roto-toms' own row now; MANUAL.md's percussion lines say what it is]**
 - [note] (low) Stale: `research/toms.md:5` and `MANUAL.md:3793` say the kit's toms are the melodic tom. **[2026-12-04: research/toms.md's status corrected]**
 - [inferred] (low) Velocity hardly colours it: the spectrum's centre +1..4 % from velocity 40 to 120 (C3, C4, C5). A loose head's give sets the stick's contact, not the tip, so a harder stroke is the same stroke larger, as on the kit's toms; only the glide and the click grow. Open (the kit's toms share it).
@@ -2496,13 +2496,13 @@ Not made by the guitar code: a scraped string on a small body in `src/sfx.h` and
 - **double-bass**: steps between neighbours: C2 to D#2 +6 dB, A4 to C5 +9 dB; C3 in the room, lines on: a harder key softer: 112 to 127 -4 dB.
 - **electric-bass**: eight strokes in a second differ by 8 dB. **[2026-12-03: E2 eight 0.1 s strokes at 100, dry: 3.2 dB apart, the first loudest]**
 - **fretless-bass** **[2026-12-03: F#4 -12 c: over the board's end (D#4) it is the D string's natural 5th harmonic, a pure third, 14 c under the tempered one by physics (Jaco's are as flat); left]**: off by 10 c or more: F#4 -12; steps between neighbours: C2 to D#2 +7 dB, F#2 to A2 -7 dB, F#3 to A3 +7 dB.
-- **slap-bass-1**: steps between neighbours: F#2 to A2 +10 dB, C3 to D#3 -9 dB.
+- **slap-bass-1** **[2026-12-04: the G string thumbed at its low frets (a brighter clank A-weighting rewards) and then at its 8th, by the plan's "D and G notes that do not leap stay thumbed" (slap_bass_1.md 5.5); K-weighted 8.0 dB span in -play; left]**: steps between neighbours: F#2 to A2 +10 dB, C3 to D#3 -9 dB.
 - **synth-bass-1** **[2026-12-03: silent before its first key now (2.7: the circuits' pre-key silence)]**: a held note moves -4 dB from its second to its eighth second; sounds before its first note at -67 dB alone; sounds before its first note at -76 dB in the room.
 - **synth-bass-2** **[2026-12-03: silent before its first key now (2.7: the circuits' pre-key silence)]**: sounds before its first note at -70 dB alone; sounds before its first note at -72 dB in the room.
 - **synth-bass-1-clean** **[2026-12-03: silent before its first key now (2.7: the circuits' pre-key silence)]**: sounds before its first note at -70 dB alone; sounds before its first note at -80 dB in the room.
 - **synth-bass-2-clean** **[2026-12-03: silent before its first key now (2.7: the circuits' pre-key silence)]**: sounds before its first note at -67 dB alone; a standing offset of -78 dB re full scale in the room; sounds before its first note at -74 dB in the room.
 
-**Reading the table.** Open by the meter: the double bass's velocity range of 11 to 18 dB and not monotonic (2.1); the slap basses half as bright loud as soft by the centroid (0.34 to 0.52), the opposite of a slapped string, to be checked against what the measure sees of the slap's click; peaks of 3.64 (fretless), 4.23 and 5.32 (slap); sound before the first note on the synth basses.
+**Reading the table.** Open by the meter: the double bass's velocity range of 11 to 18 dB and not monotonic (2.1); the slap basses half as bright loud as soft by the centroid (0.34 to 0.52), the opposite of a slapped string, to be checked against what the measure sees of the slap's click **[2026-12-04: not a fault: the soft end is v16, a ghost (a pitchless click off the frets, centroid 130-400 Hz); among played notes brighter with velocity, E1 83 -> 436 Hz v40 -> v127]**; peaks of 3.64 (fretless), 4.23 and 5.32 (slap); sound before the first note on the synth basses.
 
 ### 8.2 Read in the sources and the notes
 
@@ -2660,6 +2660,7 @@ channels within 15 c, natural harmonics above the board, into a direct line and 
 In a file with a piano it is replaced by the double bass (the owner's decision).
 
 - [listen] (medium) **[fixed 2026-12-04, candidate]** `fretless_bass`' "a bare third above, the bass leans in" failed (on HEAD too): the band heard a piano as tempered while the grand plays its stretch table (continuous since 2026-12-03: E3 -4.6 c, C3 -5.4 c against A4), so C2 leaned +10.1 c to a third beating 0.69 Hz against the real E3. `PJ_BAND_PIANOTUNE=1` (src/band.cc, `pianoTuningCents` in src/pianoinst.cc): +6.0 c, beating 0.09 Hz; under C3 E3 G3 -4.9 c, with the piano's C3. Every part that tunes by ear (the fretless, the brass and reeds' windEar) follows the piano's stretch. Off until heard; the test checks it with the knob. Pair: listen_fretless_piano_stretch (the bass about 2 c lower on chords 1, 2, 4, 7, 8).
+- [run] (medium to high) **[fixed 2026-12-04]** The key row (refitted 2026-12-03 on its own sound) followed each note's own scatter and held -10 dB from C4 up: E1..D#4 at v96 in `-play`, dry, K-weighted spanned 21.4 dB with steps of -8.5 and -7.1 at B3 and C4; minor thirds E1..A4 A-weighted 17.3 dB (C4 -12.2 under A3). The fonts' fretless keyboards are flat within 3 dB; ours alone within 8 (a falling trend, 1.7 dB scatter). Now the row is its quadratic trend only (-2.2 dB at E1 to +1.9 at C4, the mean kept, "by hand"): span 7.4 dB, largest step 4.7 (the open G); thirds 4.8 dB A-weighted. `PJ_FRETLESS_KEYROW=0` the old row (kept as fretless-bass-row1203). Test "an even keyboard". Pair fretless-ballad. Not heard.
 - [inferred] (high that it is real, medium to high in weight) Its correction tables look measured on the double bass.
   The SoundFont comparison plays each program "after a piano's C3, C4, C5 ... in the same file" (research/gm_keys.md),
   and a file with a piano and GM 36 is a jazz group whose GM 36 is the double bass (src/midifile.cc:375-377, 392-393, 1097).
@@ -2673,7 +2674,7 @@ In a file with a piano it is replaced by the double bass (the owner's decision).
   comparison of GM 36 describes another instrument. Not run (it needs a render to a file).
 - [code] (medium) It has no velocity curve of its own: src/velgain_data.h has no `fretless-bass` row, so "General MIDI's is
   taken for it" (src/instruments.cc:296-297).
-- [note] (medium) No record that the owner has heard it. research/fretless_bass.md is a plan whose status still reads
+- [note] (medium) **[2026-12-04: research/fretless_bass.md's status corrected and an as-built section (11) written, measured: tuning +0..+6 c E1..D#4, harmonics E4 +13 / G4 +9 c by the strings' stiffness (physical, left), D3's dead spot (the neck's mode at 147 Hz, left); still not heard]** No record that the owner has heard it. research/fretless_bass.md is a plan whose status still reads
   "Nothing is built" (line 3) and has no as-built section; the approval in research/bass_slurs.md is of the slurs'
   listening pairs, which the session's memory note lists as "double bass, electric, slap".
   The mwah, the scoop, the vibrato and the tuning to the band stand on tests alone (test.log:852-873, all passing).
@@ -2684,10 +2685,10 @@ In a file with a piano it is replaced by the double bass (the owner's decision).
   (src/guitaramp.cc:351-359), but src/fretless.cc:55 replaces it with the common rule, 20 % outside jazz, and in a jazz
   band's file the fretless does not play at all. Amplification.md 6 and item 3 of its list ask for a decision by ear; the
   rule itself was heard on the finger and pick basses.
-- [code + note] (medium) Missing: the squeak of a roundwound slide (planned at 30 dB under the note, fretless_bass.md 3.3;
+- [code + note] (medium) **[squeak fixed 2026-12-04: `Guitar::rub`, the pad over the outer winding's ridges (E 0.70 .. G 0.45 mm pitch), each ridge a 0.15 ms knock across the string at the pad's front edge, spacing and size by Rng; for slides, scoops and corrections, not the vibrato; none with flatwounds. A 2-semitone slide: 29-34 dB under the note, centred near 2.4 kHz (`PJ_FRETLESS_SQUEAK`, 0: none as before; test "the squeak of a slide"; the slide-attack test now runs without it). Artificial harmonics and dead notes still missing]** Missing: the squeak of a roundwound slide (planned at 30 dB under the note, fretless_bass.md 3.3;
   no code), artificial harmonics (a key above D#4 with no natural harmonic within 20 c is played an octave down,
   src/fretless.cc:253-255), dead notes.
-- [code] (low to medium) One pitch bend changes the player for the rest of the piece: `bendSeen_` is set once and never
+- [code] (low to medium) **[fixed 2026-12-04: the wheel counts for 4 s after its last move (`PJ_FRETLESS_BENDMEM`; 0: for good, as before). A file bending its first note, then 16 slow notes: 3 scoops, were 0]** One pitch bend changes the player for the rest of the piece: `bendSeen_` is set once and never
   cleared (src/fretless.cc:491), after which open strings cost 3 more and no note is scooped (fretless.cc:310, 347).
 - [code] (low) The level trim is +16.4 dB, the largest of the family (src/levels_data.h:95: -44.6 LUFS untrimmed).
   A stopped note under its vibrato is aimed 2 c flat by a constant not explained in the header (fretless.cc:244).
@@ -2698,7 +2699,7 @@ The two-pickup bass with its 20 frets as obstacles and modes to 10 kHz, played b
 a finger that hooks and lets it snap; ghosts, hammer-ons and pull-offs chosen from the line; a direct line, a clean
 solid-state head and a ported 4x10 with a horn, a FET compressor.
 
-- [note] (medium) No record that the owner has heard the slap sound itself (the approval of 2026-12-01 is of the slurs).
+- [note] (medium) **[2026-12-04: status lines of slap_bass_1.md and slap_bass_2.md corrected, as-built section 7 written with measurements: tuning +0.5..+5.5 c E1..D#4; per-key span 7.1 dBA alone; centroid of the first 100 ms rising with velocity (E1 83 -> 436 Hz v40 -> v127; 38's C3 1.0 -> 3.1 kHz); crest 15-19 dB against the finger bass's 10-11. Still not heard]** No record that the owner has heard the slap sound itself (the approval of 2026-12-01 is of the slurs).
   research/slap_bass_1.md:3 still says "research only, nothing built" and has no as-built section, so what departs from
   the plan is written nowhere.
 - [note] (medium) The strokes are assumptions: "Measured thumb speed, mass, contact time and pop depth on a real bass. No
@@ -2711,7 +2712,7 @@ solid-state head and a ported 4x10 with a horn, a FET compressor.
   src/gmkeys_data.h:44), applied as a gain.
 - [note] (medium) The direct share: "Outside jazz a slap bass is 80 % microphone, where the notes call its sound
   'DI-dominant'"; the preset's own 75 % never plays (Amplification.md 6; src/ebass.cc:140).
-- [code + note] (low to medium) Techniques described in the research and not played: the fretting hand's own slap and
+- [code + note] (low to medium) **[fretting hand's slap built 2026-12-04 (`PJ_SLAP_LEFT`, 0: as before, bit for bit): a ghost within 0.2 s after a thumb in a line that pops (the next key a pop, or half the time a pop in the last 1.2 s) becomes the hand flat across the four strings (~5 g a finger at 1.5-3 m/s) driving them onto the frets and staying as a mute: at the DI on E2 over in ~10 ms (25 dB down), 10 dB under a thumb at v100, 9 dB over the ghost thumb it replaces. 11 of 32 ghosts on a 23 s funk line. Test "the fretting hand's slap". Rakes still missing. Not heard]** Techniques described in the research and not played: the fretting hand's own slap and
   rakes (slap_bass_1.md 2.4, 3.2; the player has thumb, pop, ghost, hammer, pull only, src/ebass.h:206). Pops only on the D
   and G strings (ebass.cc:655).
 - [code, recorded] (low) Live there is no look-ahead: a ghost is not known by its shortness, and a pop sounds 11.5 to 12 ms
@@ -2762,7 +2763,7 @@ The patches as they were until 2026-11-30, on the free-running analog core: 1 a 
 resonant filter snapped open; 2 a narrow pulse ring-modulated by its octave square, with a sine. No LFOs. Keys 28 to 67.
 Chosen by the director for a busy line; the owner preferred them there by ear, so the following are limits, not a verdict.
 
-- [code + run] (medium) They end at key 28. Ran `-inst synth-bass-1-clean -note 24`: "-note: the synth-bass-1-clean plays
+- [code + run] (medium) **[fixed 2026-12-04: from key 20 as the full voices (src/lead.cc; `PJ_SYNTHBASS_CLEANLOW=0`: 28 as before, bit for bit); nothing else stopped them, their circuits carry on below 28. `-scale`: tuned within 1 c (Bass 1 clean) and 3 c (Bass 2 clean); keys 20-27 within 0.6 dB of 28-31 by rms (A-weighted the usual 0.2-0.6 dB a key: Bass 1 clean -44.7 dBA at 20 to -42.3 at 28, Bass 2 clean -41.9 to -38.9); the largest sample 0.167 at key 20 against 0.155 at 28 (0.148 against 0.145). The director's "low notes" count keys under 20 now. Test "from key 20, level as above". Pairs synthbass1/2-clean-low. Not heard]** They end at key 28. Ran `-inst synth-bass-1-clean -note 24`: "-note: the synth-bass-1-clean plays
   MIDI 28..67". The director keeps the full voice only if more than 2 % of a part's notes are lower
   (src/director.cc:1664-1667), so up to 2 % of a clean part's notes are played an octave up. TODO.md: "The clean voices
   below key 28: Bass 2's lower should be easy, Bass 1's has an octave under."
@@ -3130,6 +3131,11 @@ finger model, and a harpist who chooses strings, pedals, rolls, glissandi, harmo
   over the middle, C1-D1 10-18 dB under it, 8-24 dB quieter from A6 up. `research/gm_compare.md` 47: "It may be
   stronger than a real harp". The per-key table then pulls it to the SoundFonts' shape and hits its clamp at both
   ends: -10.0 dB at key 52 and +10.0 dB at keys 93, 95, 96 (`src/gmkeys_data.h:56`).
+  **[looked at 2026-12-04, left: played directly (`-inst harp`, dry, velocity 90, the first second, A-weighted)
+  C1 -49, C2 -34, C3 -36, D3 -29, D#3 -24, E3 -24, F3 -26, G3 -30, C4 -30, E4 -38 (a hole of 8 dB), G4 -30, C5 -28,
+  C6 -25, C7 -48, G7 -53 dBA: the T1/A0 strings 6-11 dB over their neighbours, not 14. The board is fitted to Le
+  Carrou's measurements and a file's notes go through the key table, which takes it out; whether to smooth that
+  table is the owner's question (2.1). The E4 hole (330 Hz, between the board's modes?) is not yet explained]**
 - [note] (medium) Not built (`MANUAL.md:1884-1885`): pedal glissandi, xylophonic sounds, nails, bisbigliando as a
   written tremolo, disc buzz, the box's standing air waves above 250 Hz, measured directivity.
 - [note] (low) The harp's own three lowest resonances (61.5, 84.5, 124.5 Hz) are left out and nothing was measured
@@ -3139,6 +3145,17 @@ finger model, and a harpist who chooses strings, pedals, rolls, glissandi, harmo
   damps every ringing string of that letter for 0.2 s (`src/harpinst.cc:100-108`); nothing limits how many pedals
   move in a gesture or how fast a foot is. Expected: chromatic music a harp cannot play is played, each chromatic
   step stopping ringing strings. A note that finds no free string in a chord is dropped (`src/harpinst.cc:200`).
+  **[fixed 2026-12-04: the feet (`PJ_HARP_FEET`, src/harpinst.cc setPedal/movePedal/choose): the left works D, C, B, the
+  right E, F, G, A, one pedal at a time; a foot moves again 0.12 s after its last at the soonest (`PJ_HARP_FOOTMIN`), the
+  note waiting for it at most 0.05 s (`PJ_HARP_FOOTLATE`; in a rolled chord the roll usually covers it), and a move
+  within 0.25 s of the foot's last (`PJ_HARP_FOOT`) costs the spelling up to 40. The spelling with the feet in mind
+  (`PJ_HARP_SPELL`): a chromatic line spelled the way it goes, a pedal going back to the key's position free of the
+  "letter just sounded" cost, the "twin string" cost for the same pitch only, a held key's string not dear when it is
+  the line's note before, and only strings played and still within 20 dB of a mezzo-forte pluck keep a pedal still
+  (the halo's strings, 30-35 dB down, made every spelling as dear). A chromatic scale in sixteenths at 120 bpm: up 12
+  -> 6 pedal moves, down 9 -> 5, one foot twice within 0.2 s 16 -> 0 (new test); a chromatic test phrase
+  (listen/harp-feet-*.wav) 30 -> 22 moves, one foot within 0.25 s 8 -> 5. A note that finds no free string still
+  dropped. Not heard yet]**
 - [code] (medium) **Three keyboard gestures are read from any file.** A lone note at velocity 20 or less between E3
   and A6 becomes an octave harmonic (`src/harpinst.cc:197`); single notes under 60 ms apart become a glissando in
   which strings the file does not have also sound (`src/harpinst.cc:204-240`); a note let go within 0.1 s is étouffé.
@@ -3146,9 +3163,18 @@ finger model, and a harpist who chooses strings, pedals, rolls, glissandi, harmo
   the last ("Staccato 78 ms vs 311-400"). **[partly fixed 2026-12-03: two of the three read against the part. A soft note is a harmonic only at half the part's recent touch or under (once four notes are read; a file's first notes wait, live as before): a pianissimo line stays plucked (`PJ_HARP_HARMREAD`). A short key is an étouffé only where the keys round it are long (their running mean 0.3 s and over; the first three as before): a line of short keys rings on, the rests and the harmony's changes damping it (`PJ_HARP_STOPREAD`). A staccato line of eight: from its fourth note on 13-17 dB more ring 0.15 s after each. The glissando rule unchanged; `harp` passes. Not heard]**
 - [code] (low) A chord of three or more is rolled up from the bass from the key's moment, 18-30 ms a string
   (`src/harpinst.cc:265-266`), and the harp has no lead (`src/instruments.cc:177-199`), so the top of a six-note
-  chord lands 90-150 ms after the beat.
+  chord lands 90-150 ms after the beat. **[looked at 2026-12-04, left: the bass on the beat is the harp's convention,
+  and the top cannot come earlier without the part's lead, which lives in `src/instruments.cc` (another session's
+  file). To be done there: a lead of about half the roll for the harp's rolled chords]**
 - [note] (low) `research/gm_compare.md` 47: "Starts 16 c sharp ... more than 'a few cents'. Worth a check"; the test
   reads the tuning only "once a loud pluck's stretch has settled (from 0.5 s)" (`tools/test.py`, harp group).
+  **[looked at 2026-12-04, left: the strongest peak near the note over 40 ms windows, dry: velocity 90 at 60 / 120 /
+  250 ms C4 +4 / +2 / +1 c, C5 +17 / +14 / +5, C6 +10 / +5 / +1; velocity 127 C4 +33 / +29 / +19, C5 +60 / +35 / +35.
+  This is the strings' stretch as built (eps = EA/T x the mean strain, checked against the modes' sum): a pull of
+  0.5 mm x 18^v plus the finger's carry (v90 ~5 mm, v127 ~10.5 mm; Chadefaux's 4 mm mean at mezzo-forte, 7 mm at
+  most; "10 mm or more for a louder note", Wood22) on gut with EA/T 47 at C5 gives ~24 c at the release and
+  about half that on average, and Wood22 measured "a little over 2 %" (35 c) on nylon. So the glide is physical
+  for the pull; if it is too much by ear, the top of the velocity's pull (18^v) is the place, not the stretch]**
 - [note] (medium) I found no record in `research/harp.md` or `MANUAL.md` that the owner has listened to it.
 
 #### synth-strings-1 (GM 51), synth-strings-2 (GM 52)
@@ -4446,7 +4472,7 @@ A conical chanter, G4 to A5, its reed blown by a bag at one pressure; drones as 
   those notes instead of melody. Not checked by a run.
 - [run] (medium) **[fixed 2026-12-03: F5 fingered as F#5 with the thumb half-holed (`hxxooooo`: -4 c, steady, 5 dB under its neighbours as a cross fingering is; the table's hxxxxhxo spoke A5), found with the new `PJ_TRYFINGER="77=hxxooooo"` trial; the check 15/15, none over 10 c]** F5 (key 77, the C natural's neighbour, a cross fingering) does not sound in its register and 3 notes are over
   10 c (the suite's log line 112; allowance a quarter).
-- [code] (medium) **[tried 2026-12-03, not built: `ReedPlayer::pitchTrim` reaches the sound only through `Voice`'s resampler in a maqam, which the bagpipe skips since its drones share that output (a per-note shift would bend them too). Needs the chanter's own holes bored just (its fingerings' tenths in the design, recalibrated) or the drones on their own output. The offsets wanted against A: B +4 c, C# -14, D -2, E +2, F# -16, high G -4 (16/9)]** The chanter is tuned to equal temperament with A at 440 (`tools/instruments.py:499-500`); a piper's scale is just
+- [code] (medium) **[fixed 2026-12-04: the chanter tuned just against the drones (`chanterJustCents`, src/calibrate.cc; `PJ_BAGPIPE_JUST`): the calibration learns each scale note at its just pitch (low and high G -4 c, B +4, C# -14, D -2, E +2, F# -16; the chromatic notes equal). Two causes found on the way: (1) in `-play` an ensemble's chord tuning (`Performer::setTuning`) turned the bag's ear back on, and it drew every note to equal temperament within ~0.4 s, so the chanter was in fact tuned by the ear, not the bore; the ear now aims at the just scale (`PJ_BAGPIPE_DEAF=1`: none; without it B4 held -26 c slurred from C#5 and C#5 squealed after F#5). (2) B4, G4 and G#4 have a second steady state the steady two players never met: seeds 2-7 held B4 at -31 c, G4 at +21 from rest; a wandering player more than `PJ_CAL_DEAFC` (15) c off now breaks in the calibration (`HeldTrial::mid`, the second half's median pitch), and B4 is learned on a damping that holds (5 of 6 off -> 1). In a tune (dry, drones off) every note within 2-7 c of its just pitch (before: all equal temperament); the tests pass. Open: G#4 -46 c in `-play`/`-seq` (-1 in `-note`; before as now; not on the Highland scale); in one of six lead-ins of the test tune the C#5 slurred down from a held F#5 squeals for 0.35 s (none in equal temperament); the tune's first note starts sharp, as before. Not heard yet]** **[tried 2026-12-03, not built: `ReedPlayer::pitchTrim` reaches the sound only through `Voice`'s resampler in a maqam, which the bagpipe skips since its drones share that output (a per-note shift would bend them too). Needs the chanter's own holes bored just (its fingerings' tenths in the design, recalibrated) or the drones on their own output. The offsets wanted against A: B +4 c, C# -14, D -2, E +2, F# -16, high G -4 (16/9)]** The chanter is tuned to equal temperament with A at 440 (`tools/instruments.py:499-500`); a piper's scale is just
   against the drones. The ear is off for the bag (`src/reedplayer.cc:33`), so nothing corrects it. Only the high G or E grace note
   splits repeated notes (`:150-162`); no doublings, throws or birls.
 - [code] (low) The compass is nine notes and their chromatic neighbours; a tune above A5 folds down an octave.
@@ -4842,11 +4868,50 @@ A drawn N-wave, then a Friedlander blast and one ground reflection at fixed dela
 
 **Reading the table.** The kit pieces were single strokes, keys 27 to 87, at velocities 40 and 100; `-play` scaled the velocities by 0.96 and chose a kick by its rule. Seven of the eight kit programs give the same level on every key within 1.5 dB: only the brush kit differs (31 keys). A kit could differ in colour and not in level; the reading below says the others are in fact the Standard kit. The tambourine (54) and the guiro (73, 74) are softer at velocity 100 than at 40: the tambourine's note is a request by the owner's rule, so this is meant there; the guiro was not checked. Keys 61, 63 and 70 (bongo, conga, maracas) move 24 to 26 dB where the curve gives 16. On the brush kit the snare (38, 40), the clap (39), the open hi-hat (46) and the ride bell (53) move 1 to 4 dB between velocity 40 and 100. Single strokes peak at 4.91 (5.32), so a kit alone turns a piece down by 14 dB.
 
-**[2026-12-03, reported while levelling the drum machines, not yet checked]** The drums' calibration table
+**[2026-12-03, reported while levelling the drum machines; checked and fixed 2026-12-04, below]** The drums' calibration table
 (`src/drumcal_data.h`) may be stale: the piano notes it is measured against are now 7.3 dB louder than when
 it was made (-21.0 dB then, -13.7 now), so the Standard kit would play a median 8.2 dB under its own targets
 (0 dB the crash .. -17 dB the pedal hi-hat). If so, the kit's balance against the band has moved since the
 table, and a new `tools/gmcompare.py kits --emit` would move every drum (and `PJ_DM_SHIFT` to 0).
+
+**[2026-12-04, measured; the table re-emitted]** True against the piano, not against the band. `tools/gmcompare.py
+kits --pj-only` (the build of the morning, before 6601ad0): the piano in the kit files reads -13.6 dB (-14.9 with
+the Jazz kit's bass), 7.4 dB over the table's -21.0, and the Standard kit's kicks, snares and toms sit -8.0, -8.1,
+-7.5 dB under the fonts against it. But the band was never moved after the piano (research/gm_levels.md, "do not
+`--emit` ... unread"): 22 band programs (pianos, organ, guitars, basses, strings, brass, saxes, clarinet, flute) sit a
+median -7.9 dB under the fonts against the same piano (`levels --pj-only`). So the kit's skins were where the band
+is, and a plain `kits --emit` would have lifted every drum ~7.5 dB over the band. What had moved was the drums'
+own sound since 2026-11-21, against the band (the fonts' less 7.4 dB): the ride and crashes +6.3..+9.1 dB, the
+hi-hat -3.8..-5.7, the tambourine -10.5, the agogo -13..-15, the bongos, high congas, claves, triangles, maracas
+and cabasa -2..-5, the side stick -3.7, the toms 0 instead of the owner's +2 (they had moved before the +2 was
+set, so +2 over what is heard is what the ear approved). Fixed: the tool takes pajupilli's strokes against the
+piano as it read when the band's levels were set (`KIT_PIANO_AS_SET` -21.0) and keeps the rows the owner set by ear
+(`KIT_KEEP`: the brushed snare with its slaps, the toms, the guiro), its raw curves without the guiro's soft lift
+(`PJ_GUIRO_SOFT=0`: with it the guiro's own curve came out flat), and the Jazz kit's file has a bass note after the
+last stroke (the jazz drummer's ending had silenced every stroke after the first bass note: the Jazz kit was not
+measured at all). Re-emitted (`src/drumcal_data.h`; `PJ_DRUMCAL_TABLE=0` the old one, `src/drumcal_old_data.h`).
+Against the fonts with the piano held, Standard kit before -> after: kick -0.6 -> 0.0, snare -0.7 -> -1.3 (the side
+stick gives up 4.8 dB at the top as the hi-hat's foot does, so the snare's 127 is struck at 122 again, not 85; it plays
++0.3 .. -1.4 dB from before), toms -0.1 (kept), hi-hat -4.5 -> -1.1, ride +6.7 -> +0.1, crashes +8.1 -> +0.5, the rest
+-2.9 -> -0.6 (the agogo -6.6, -10.0: it keeps its General MIDI program's level; the guiro +5.3, +3.1, kept). The Brush
+kit's crashes +6.0 -> +0.8, its hi-hat -8.3 -> -3.6 (the foot gives up). The kit's median against today's piano -7.3
+dB: `PJ_DM_SHIFT` -8.2 -> -7.3 (the 808's low conga stays at -8.2: one dB more peaks at 1.67). The brushed snare's,
+the toms' and the guiro's strokes and gains are the same byte for byte (a `drum_kits` check); `PJ_DRUMCAL_TABLE=0
+PJ_DM_SHIFT=-8.2` renders Autumn Leaves bit for bit as before. In the band: the ride and crashes down ~7 dB, the
+hi-hat and tambourine up, the whole piece mastered 2-4 dB hotter where the cymbals set its peak (Radio Ga Ga's
+peak 3.04 -> 2.14). The others' work of 6601ad0 (toms, hi-hat feet, cymbal clicks, hand drums) moves it under
+0.5 dB a group (the pedal hi-hat -1.1, ride 2 +1.0). Not heard yet. When the drum models move again: `kits --emit`,
+the same tool, keeps all of this.
+
+**[2026-12-04, the velocity range per key]** Measured as `kits` does (single strokes, velocities 40 and 96 in place
+of 40 and 100; the fonts give 13-14 dB there), Standard kit after the table: 70 (maracas) 13 dB, was 24: fixed by
+the new curve; 54 (tambourine) 17, was -2: fixed (it still chooses its gesture by the request rule); 61 and 63
+(low bongo, open high conga) 8, were 26; 60 (high bongo) 23, 62 (muted conga) 19, 64 (low conga) 11. The hand drums'
+own strokes are not monotonic in velocity (61 and 63 loudest at 96, a slap at 127; deterministic, the same in every
+run): the hand drummer's choice of stroke, physical, left (`src/handdrum.cc` is another session's). 44 (the pedal
+hi-hat) 6 dB: its foot's chick is -26 dB at velocity 4 and -15 at 127, so no map reaches the fonts' 14 dB: the
+model's (Hihat.md), left. 73, 74 (guiro) 12 and -1 dB: `PJ_GUIRO_SOFT` (the owner's, 2026-11-30), left. 28 (XG's
+lighter brush swirl, the brushed snare): approved, left.
 
 ### 13.2 Read in the sources and the notes
 
@@ -5097,7 +5162,7 @@ The owner approved the heavy gated sound for the eighties ("nice 1980s sound"); 
 Two modal bronze plates (14", a thin top and a heavier bottom) as bodies on felt, 16 contact points round the rims with loss and rub,
 the air between them squeezed out through the gap, a foot moving the rod, a stick (Hertz contact) or a wire brush on the top plate,
 two microphones summing every mode by its shape.
-- [note][code] (high) The foot's chick cannot be played softly. The model's own level of key 44 is -21.6, -21.9, -21.0, -19.0 dB at
+- **[fixed 2026-12-04: the foot lands the plates at its speed (`PJ_HH_SOFTFOOT`): velocity 40 now 17-19 dB under 127 (was 4-8 measured, its loudest 0.1 s), the sampled sets 24; under ~30 the lift's own parting (-52 to -57 dB re full scale) is the floor; the key 44 rows of `src/drumcal_data.h` were measured on the old foot and must be measured again (`research/cymbals_built.md` 6)]** [note][code] (high) The foot's chick cannot be played softly. The model's own level of key 44 is -21.6, -21.9, -21.0, -19.0 dB at
   velocities 4, 8, 16, 32 and -9.2 dB at 127 (`src/drumcal_data.h`, the key 44 rows): 12.4 dB from velocity 4 to 127, where the sampled
   sets fall 24 dB from 127 to 40 (-3.6 to -27.6). `research/gm_kits.md` records the result: Pedal Hi-Hat +7.1 dB at velocity 40 on the
   Standard kit, +7.3 on the Jazz kit, +5.6 on the Brush kit. The code gives the foot a least closing speed and force
@@ -5156,12 +5221,31 @@ One model for all six (`src/cymbal.h`): a free round bronze plate as its modes t
 through the song, with a body on the stand, six tabulated bell modes, a stick (tip or shoulder, Hertz contact, three stick modes), a
 wire brush (strokes at key + 24, a held swirl at key 84), a hand choke, two microphones. I could not read the implementation; what
 follows is from the header, `src/plate.*`, the notes and the tests, and says "not checked" where the code would be needed.
+- **[2026-12-04: the cause found and the attack built; the metric itself is energy balance, `research/cymbals_built.md` 6]** Within a linear plate whose modes at one pitch share a decay,
+  ping over wash is set by the band's decay and the tempo, not by the contact, the place or bow against bell; the owner's 25 % longer
+  highs cost ~1.5 dB at 4 kHz and ~2.5 at 8, and allowing for them the ride is within ~1 dB of FluidR3 there (now +9.5 / 5.2 / 6.3 /
+  9.2 dB at 1 / 2 / 4 / 8 kHz, was +11.3 / 4.3 / 5.8 / 9.1; the fonts' mean ~6.0 / 4.9 / 9.3 / 13.8). What was wrong is the attack: of
+  a stroke's first 60 ms at 4 kHz the rides put 10 % in the first 5 ms, the recorded and sampled ones 21-82 %. The drive point's own
+  sound (the plate pushed down under the stick, a monopole from the strike point) was missing: now built (`PJ_CYM_CLICK`, rides), 56 %
+  (ride 2: 9 -> 53 %), level, wash and decays unchanged; the stick's two low wood modes heard as a rod radiates (`PJ_CYM_WOODRAD`).
+  Found on the way: the microphones' sums over 20 radii are under-sampled (converged, 5.7-9.2 dB lower at 0.5-4 kHz, 18.6 at 8-16 kHz),
+  likely the "half an octave too bright"; left, the approved timbre. Open: the 8 kHz attack 18 % (fonts 18-41 %), the crashes' attack.
 - [note] (high) Too little ping over the wash on the rides: +5 to 7 dB against 12 to 19 dB on the recording
   (`research/cymbals_built.md` 2 and 3). The second round did not move it: +6.1 / 4.9 / 6.8 / 10.8 dB at 1 / 2 / 4 / 8 kHz (section 4).
   The cause is open: "an early, faster decay (a two-slope decay), or a ping carried by something that dies within tens of ms. The
   nonlinearity, or the true profile's mode shapes, may give it; to be measured on the stems' rides". `tools/test.py` `cymbals()` does not
   measure it (it checks only that a wash builds, by more than 2 dB, `tools/test.py:3328`; the plan asked 6 to 12 dB,
-  `research/cymbal_plan.md` step 2).
+  `research/cymbal_plan.md` step 2). **[2026-12-04]** That check filtered its band both ways, so the 50 ms before each stroke heard the
+  stroke itself smeared back (bar 1 read -59..-60 dB flat; forward-filtered -82..-69): it measured the strokes' skirts more than the
+  wash. Now filtered forward, limit unchanged (+12.8 dB, the old binary the same). A check of the attack added (4 kHz, 20 % or more
+  of the first 60 ms in 5 ms: 56 %).
+- **[2026-12-04: measured and planned, not built: too dear for what it would change on a ride]** How far the plate moves, rms over
+  it (at the stick): ride velocity 40 0.04 h (0.06), 80 0.13 h (0.20), 127 with the shoulder 1.07 h (2.3); 16" crash 110 1.8 h (4.6),
+  127 2.4 h (5.7). A jazz ride stroke glides its modes by well under 1 % [calc], inaudible against their 2-4 % splits; accents and
+  crashes are strongly nonlinear, where the bloom acts. Cost [calc]: the full von Karman modal core ~3.4e6 multiply-adds a step at
+  150 modes (tens of cores), sparse tables 2-4 cores, the grid form of `research/cymbal_plan.md` 4b ~1e5 operations a step, 0.3-0.6
+  of a core, against the whole ride's 7 % now. Plan: the offline reference first (4a, `tools/cymbalnl.py`), then the grid core run
+  only while w > 0.1 h, at most two at once, then the cascade fitted to it in place of the bloom (`research/cymbals_built.md` 6).
 - [code][note] (high) The plate's nonlinearity is not built (`src/cymbal.h:28-30`, `research/cymbal_plan.md` step 4a, 4b; no
   `tools/cymbalnl.py` exists). The crashes, splash and china have a stand-in (`PlateSpec::bloomRate`, `src/plate.h:44-55`,
   `src/plate.cc:133-153`): above an energy threshold the modes under 2.5 kHz are drained and what is taken is given to the modes from
@@ -5287,6 +5371,10 @@ Before the song the drummer rewrites the file's ride (51, 59, 53) and hi-hat (42
 - [code] (low) The levels are worked out on the Jazz kit's curve for every kit (`curveFor`: `d.kit == 1`, `src/rideplan.cc:107-112`),
   then played through the kit's own map. Expectation: on a Brush kit the 1 dB and 6 dB steps come out as other sizes. Not measured.
 - [code] (low) The plan's draws come from `Rng rng(0x51de)` (`:454`): the same sequence of small deviations in every piece.
+- [inferred] (medium) **[2026-12-04]** The plan's quieter feet (under a singer "a breath, not a clap", the lowered foot) now reach a
+  soft chick (`PJ_HH_SOFTFOOT`): what was 4-8 dB from velocity 40 to 127 is 17-19. Until the drum table's key 44 rows are measured
+  again the map still assumes the old, flat curve, so a file's soft feet come out softer than the fonts' (not measured through
+  `-play`; not heard).
 - [note] (low) Only a jazz reading gets it. A pop piece's hi-hat is the file's strokes: `PopDrums.md:97-98` "no straight hi-hat
   reading ... The hi-hat and ride plan is for swing".
 
@@ -5686,7 +5774,9 @@ Thirteen small sounds in one instrument, up to eight sounding at once. Sticks, w
   still shows at velocity 40: pedal hi-hat +7.1 dB (Standard), +7.3 (Jazz); Brush kit snare +15.8, open
   hi-hat +10.2, slap +7.5, second snare +7.6; Jazz kit cross-stick +6.2, snare +7.0, second snare +6.4. In
   the table the pedal hi-hat's own level spans 12.4 dB from velocity 4 to 127 (`src/drumcal_data.h:22`),
-  the Brush kit's swirl 10.8 dB (`:112`), and the mute conga is nearly flat under velocity 16 (`:40`).
+  the Brush kit's swirl 10.8 dB (`:112`), and the mute conga is nearly flat under velocity 16 (`:40`). **[2026-12-04: the
+  pedal hi-hat's floor lowered in the model (`PJ_HH_SOFTFOOT`: velocity 40 17-19 dB under 127, -52 to -57 dB re full scale
+  at its softest); its table rows not yet measured again, so `research/gm_kits.md`'s +7.1 / +7.3 stand until they are]**
 - [code] (medium) **Levels are corrected in three or four layers, and the owner's ear has overruled the
   fonts each time it was asked.** (1) Level trims that bring each model to a common loudness
   (`src/levels_data.h`): splash +31.8 dB, crashes +27.3 and +24.3, china +26.0, hi-hat +20.0, rides +11.2

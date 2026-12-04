@@ -167,9 +167,24 @@ double pianoTuningCents(int midi) {
 // stroke that keeps its level (PJ_UP_TREBLETRIM, uprighttrim_data.h). Not taken: the concert grand's treble
 // bridge, its bridge and board's sustain, its strings behind the bridge (an upright's are muted with cloth), its
 // scale and stretch, the blow's vowels (never heard against none).
+// The strings' seats at their ends (PianoDesign::seatGive; research/piano.md 14): the owner 2026-12-04, "middle
+// frequencies (overtones 3 and above) decay a little too slow in mid register ... perhaps some slight non-ideality
+// how the ends of the strings connect", and "the frequency-related loss could ... relate to the thickness of the
+// string". The wire held nearly clamped at the agraffe and the bridge; the two seats' give to its turning
+// PJ_PIANO_SEAT (1.8e-3 rad / N m together: ~550 N m / rad, some 200 times the wire's own sqrt(EI T)), its
+// contact's loss rising to PJ_PIANO_SEATHZ (2500 Hz); from PJ_PIANO_SEATCAPO (MIDI 73, C#5) up the capo bar's
+// iron instead of an agraffe, the give x PJ_PIANO_SEATCAPOX (0.5: the bridge's seat alone). PJ_PIANO_SEAT=0: as before.
+static void seatsOf(PianoDesign* d) {
+  d->seatGive = knob("PJ_PIANO_SEAT", 1.8e-3);
+  d->seatHz = knob("PJ_PIANO_SEATHZ", 2500);
+  d->seatCapo = int(knob("PJ_PIANO_SEATCAPO", 73));
+  d->seatCapoGive = knob("PJ_PIANO_SEATCAPOX", 0.5);
+}
+
 static PianoDesign uprightGrandWork(PianoDesign d, bool honky) {
   static const bool kOn = knob("PJ_UP_GRANDWORK", 1) != 0;
   if (!kOn) return d;
+  seatsOf(&d);  // (the strings' seats: a property of a piano wire's ends, the upright's agraffes and pressure bar too)
   d.napPack = knob("PJ_PIANO_NAPPACK", 1.0);
   d.bloom = knob("PJ_PIANO_BLOOM", 1);
   d.hiDecay = knob("PJ_PIANO_HIDECAY", 0.5);
@@ -226,6 +241,7 @@ static PianoDesign designFor(const Instrument& inst) {
   d.vowelDb = knob("PJ_PIANO_VOWEL", 12);  // (the blow's vowels, y u o a e i: 0 none)
   d.bloom = knob("PJ_PIANO_BLOOM", 1);  // (the bass's partials coming out one after another, as a bell's: 0 none)
   d.hiDecay = knob("PJ_PIANO_HIDECAY", 0.5);  // (the upper partials' sustain, from the mid-bass up: more, shorter)
+  seatsOf(&d);
   d.glide = knob("PJ_PIANO_GLIDE", 1);  // (the pitch's rise at a loud blow: 0 none)
   // (the strings with no damper ringing in sympathy by their length: tried 2026-12-04, the owner then
   // "the length scaling must be removed"; off)

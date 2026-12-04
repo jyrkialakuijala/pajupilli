@@ -673,16 +673,19 @@ void SlapBassPlayer::strike(int s, int fret, const Asked& a) {
   if (t == kPop && s < 2) t = kThumb;
   g.mute(s, 0);
   if (t == kLeft) {
-    // The fretting hand slapped flat across the strings near where it is (its four fingers, a finger a string, each ~10 g
-    // at 1-2 m/s with the arm behind it, 12 mm of flesh): it drives them onto the frets under it and stays, muting them
-    // where it lies: a broadband "chk" with no pitch. (The thumb's contact, mirrored to the saddle's end: the modes'
-    // shapes are the same there.)
+    // The fretting hand slapped flat across the strings near where it is (its four fingers, a finger a string, each a ~5 g
+    // fingertip at 1.5-3 m/s, 12 mm of flesh): it drives them onto the frets under it and stays, muting them where it
+    // lies: a "chk" with no pitch, over in ~10 ms (measured at the DI on E2: 10 dB under a thumb at v100, 9 dB over the
+    // ghost thumb it replaces). PJ_SLAP_LHSPEED (x), PJ_SLAP_LHMASS (kg), PJ_SLAP_LHWIDTH (m), PJ_SLAP_LHMUTE (1/s).
+    // (The thumb's contact, mirrored to the saddle's end: the modes' shapes are the same there.)
     const double at = L - L * std::exp2(-std::max(hand_, 1.0) / 12.0) + 0.005;
-    const double sp = (0.9 + 1.1 * v) * dynK * (0.9 + 0.2 * ur());
+    static const double kSp = knob("PJ_SLAP_LHSPEED", 1.5), kMass = knob("PJ_SLAP_LHMASS", 0.005), kWidth = knob("PJ_SLAP_LHWIDTH", 0.012),
+                        kMute = knob("PJ_SLAP_LHMUTE", 200);
+    const double sp = kSp * (0.9 + 1.1 * v) * dynK * (0.9 + 0.2 * ur());
     for (int k = 0; k < kStrings; ++k) {  // (a note still sounding is stopped by it too)
       g.fret(k, 0);
-      g.mute(k, knob("PJ_SLAP_GHOSTMUTE", 200), std::max(0.05, at));
-      g.thump(k, sp * (0.9 + 0.2 * ur()), at + 0.004 * (ur() - 0.5), 1.5, 0.012, 0.01, 2e4, 30, 0.001 + 0.001 * ur(), flesh_);
+      g.mute(k, kMute, std::max(0.05, at));
+      g.thump(k, sp * (0.9 + 0.2 * ur()), at + 0.004 * (ur() - 0.5), 1.5, kWidth, kMass, 2e4, 30, 0.001 + 0.001 * ur(), flesh_);
     }
     ++count_[2];
     ++count_[6];

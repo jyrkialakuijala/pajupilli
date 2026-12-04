@@ -149,6 +149,19 @@ struct PianoDesign {
   // From the mid-bass up (C2 to C3 gliding in) the partials over ~600 Hz, fully from ~1.7 kHz, lose
   // their energy this much faster in the wire (x 1 + it); the lower ones keep their sustain.
   double hiDecay = 0;
+  // The string's seats at the two ends of its speaking length (the agraffe or capo bar's bearing edge, the
+  // bridge's cap and pins): a stiff wire is held there nearly clamped, not hinged; its bending stiffness EI
+  // keeps it straight against the seat, a moment of sqrt(EI T) per radian of its slope. The seat gives a
+  // little to that turning (seatGive, rad per N m: both ends together, 1 / their rotational stiffness), with
+  // a viscous loss in its contact (the wire's friction on the cap and pin, the wood under it) that rises
+  // with frequency to seatHz and holds from there: each mode loses
+  //   EI / L x seatGive x w x (f / seatHz) / (1 + (f / seatHz)^2)   (1/s; EI = B T L^2 / pi^2)
+  // -- a thick wire and a high partial the most (Piano::build; 0: none, rigid seats). From MIDI seatCapo up
+  // (0: none) the speaking length starts at the capo bar, a V cast in the iron plate, not at an agraffe: its
+  // seat stiffer, the give there x seatCapoGive.
+  double seatGive = 0, seatHz = 1500;
+  int seatCapo = 0;
+  double seatCapoGive = 0.5;
   // The strings behind the bridge (PianoKey::rear): their sound on the bridge (x; 0: none), what
   // their own key's strings hand them across it, what the bridge's vibration gives them (x the
   // real coupling), and their Q: slightly resonant.

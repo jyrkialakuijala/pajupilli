@@ -161,6 +161,7 @@ struct HeldTrial {
   unsigned char kind = Calibration::kHeldOk;
   double cents = 0, at = 0;
   double level = 0;  // (the second half's median rms)
+  double mid = 0;    // (the second half's median pitch, cents, over its clear frames in register)
 };
 HeldTrial judgeHeld(const float* x, int n, double f0, double t0) {
   const double T = kFs / f0;
@@ -177,6 +178,7 @@ HeldTrial judgeHeld(const float* x, int n, double f0, double t0) {
   r.level = held;
   int frames = 0, clear = 0;
   bool prevReg = false, settled = false;
+  std::vector<double> lateC;
   const int attack = a + int(std::max(0.15, 10 / f0) * kFs);
   double worst = 0;
   std::vector<double> d(tmax + 2), dn(tmax + 2);
@@ -236,6 +238,7 @@ HeldTrial judgeHeld(const float* x, int n, double f0, double t0) {
     // period-doubled for 0.1 s. Not the baritone's B2, its octave for a second.)
     const bool regNow = reg && (late || ((settled || i >= attack) && prevReg));
     prevReg = reg;
+    if (!reg && late) lateC.push_back(c);
     const bool off = !reg && late && std::fabs(c) > 70;
     if ((regNow || off) && std::fabs(c) > worst && (regNow || r.kind != Calibration::kHeldRegister)) {
       worst = std::fabs(c);
@@ -245,6 +248,10 @@ HeldTrial judgeHeld(const float* x, int n, double f0, double t0) {
     }
   }
   if (r.kind == Calibration::kHeldOk && 2 * clear < frames) { r.kind = Calibration::kHeldUnclear; r.at = t0; }
+  if (!lateC.empty()) {
+    std::nth_element(lateC.begin(), lateC.begin() + lateC.size() / 2, lateC.end());
+    r.mid = lateC[lateC.size() / 2];
+  }
   return r;
 }
 
@@ -1367,7 +1374,28 @@ static void copyNote(const Calibration& from, Calibration* to, int m) {
 // (x0.8): the first that holds within 10 c, else the one nearest in tune. If none holds, the
 // first, marked as failing. A note that holds is learned once, as before.
 // (PJ_CALHOLD=0: neither held nor verified, as before; 2: verified, not learned again.)
+// A bagpipe's chanter tuned just against its drones (A), as pipers set it, not in equal
+// temperament: each scale note's offset in cents from equal temperament with A at 440 (low G
+// 8:9 under A, B 9:8, C# 5:4, D 4:3, E 3:2, F# 5:3, high G 16:9). The cross-fingered and
+// half-holed notes between keep equal temperament. The bag's player has no ear (the steady
+// bag): the calibration learns each note at it, and the player's ear aims there
+// (src/reedplayer.cc). PJ_BAGPIPE_JUST=0: equal, as before 2026-12-04.
+double chanterJustCents(const Instrument& inst, int m) {
+  static const bool kOn = knob("PJ_BAGPIPE_JUST", 1) > 0;
+  if (!kOn || std::strcmp(inst.family, "bagpipe") != 0) return 0;
+  switch (((m - inst.transpose) % 12 + 12) % 12) {
+    case 7: return 1200 * std::log2(16.0 / 9) - 1000;  // G  -3.9
+    case 11: return 1200 * std::log2(9.0 / 8) - 200;   // B  +3.9
+    case 1: return 1200 * std::log2(5.0 / 4) - 400;    // C# -13.7
+    case 2: return 1200 * std::log2(4.0 / 3) - 500;    // D  -2.0
+    case 4: return 1200 * std::log2(3.0 / 2) - 700;    // E  +2.0
+    case 6: return 1200 * std::log2(5.0 / 3) - 900;    // F# -15.6
+    default: return 0;                                  // A, and the notes between
+  }
+}
+
 static void calibrateNote(const Instrument& inst, int m, double a4, Calibration* cal) {
+  a4 *= std::exp2(chanterJustCents(inst, m) / 1200);
   tDamp = 1;
   tContact = 1;
   tLip2 = 1;
@@ -1394,13 +1422,20 @@ static void calibrateNote(const Instrument& inst, int m, double a4, Calibration*
   // in one of ten. The steadiest wins, then one that holds, then the nearest in tune.)
   static const int kWanderTrials = int(knob("PJ_CALWANDER", 6));
   const bool dbg = std::getenv("PJ_CALDEBUG") != nullptr;
+  // (A player who cannot hear the note, the bag's, keeps whatever pitch the reed takes: a player
+  // whose note holds more than PJ_CAL_DEAFC cents (15) off breaks too. The chanter's B4 held at
+  // -31 c for half the players, its G4 +21 from rest, its G#4 -45, where the steady two were in
+  // tune. 0: as before 2026-12-04.)
+  static const double kDeafC = knob("PJ_CAL_DEAFC", 15);
+  const bool deaf = kDeafC > 0 && std::strcmp(inst.family, "bagpipe") == 0;
   auto wanders = [&](const Calibration& c) {
     int broke = 0;
     const double mid = std::clamp(0.5, double(c.dynLo[m]), std::max(double(c.dynLo[m]), double(c.dynHi[m])));
     for (int k = 0; k < kWanderTrials; ++k) {
       // (struck softer and harder too: a piece's keys come at every velocity)
       const HeldTrial t = holdNote(inst, m, a4, c, std::clamp(mid + 0.15 * (k % 3 - 1), 0.05, 1.0), 2 + k, 1.0);
-      broke += t.kind == Calibration::kHeldRegister || t.kind == Calibration::kHeldOff;
+      broke += t.kind == Calibration::kHeldRegister || t.kind == Calibration::kHeldOff ||
+               (deaf && t.kind == Calibration::kHeldOk && std::fabs(t.mid) > kDeafC);
     }
     return broke;
   };

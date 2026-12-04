@@ -1,10 +1,9 @@
 # GM 37, Slap Bass 1 (`-inst slap-bass-1`): research and build plan
 
-Status: research only, nothing built. Today `slap-bass-1` falls back to `double-bass`
-(`src/midifile.cc:192`). The amp preset is ready (`GuitarAmp::slapDi()`, `src/guitaramp.cc:251`;
-`research/bass_amps.md` 10.4). The two-pickup bass it plays on is built (`src/ebass.*`, GM 34). Slap
-Bass 2 (GM 38) is being researched in parallel in `research/slap_bass_2.md`; this file covers it
-only to say how the two differ.
+Status: research 2026-11-20; **built** the same day (`src/ebass.cc` `SlapBassPlayer`, the frets as obstacles and
+`Guitar::thump`/`pop` in `src/guitar.cc`, the "slap-di" chain; MANUAL.md "Slap basses"); measured and the fretting
+hand's slap added 2026-12-04 (section 7, "As built"). Not yet heard by the owner as a slap sound (the approval of
+2026-12-01 is of the slurs). Slap Bass 2 (GM 38): `research/slap_bass_2.md`.
 
 This file adds to `research/bass_section.md` §6.3–6.4 (Rank & Kubin, Issanchou, IDMT, the
 first proposal) and `research/bass_amps.md` §2.2, 7, 10.4 (the chain, FluidR3 levels). It
@@ -782,3 +781,33 @@ Results:
   `slap1_sf2.py`, `slap1_samp.py`, `slap1_render.py` (output `slap1_render.txt`), `slap1_scan.py`,
   `slap1_scan2.py`, `slap1_sim.py` in
   `/tmp/claude-1000/-home-jyrki-pajupilli/f3f9b7e6-c8bc-4bf3-a7a3-c720f3e9b3d1/scratchpad/`.
+
+## 7. As built, measured against a real slap bass (2026-12-04)
+
+Built as section 5 plans it: the frets as obstacles (`fretContact`, 20 frets, the relief), the thumb a mass on a flesh
+spring bouncing off at 0.265 m (`thump`, rest strokes, double thumbing), the pop a hooked pull and slip (`pop`, 12-25 ms
+hook), ghosts, hammer-ons and pull-offs from the line, the "slap-di" chain with its FET compressor. Departures: the
+thumb is helped on the thin strings (x1.47^0.5 on the G); the velocity's own rise is 0.55 of GM's, the gain the rest.
+
+Measured **[T]** (`-seq` dry v96 unless said):
+- **Tuning:** E1 .. D#4 within +0.5 .. +5.5 c (comb over partials 1-8; the stiff strings' upper partials).
+- **Level across keys:** 7.1 dB span A-weighted alone; in `-play` K-weighted 8.0 dB alone, 9.6 with its key row (37's
+  row is near neutral; 38's evens 10.4 dB to 5.0). The survey's steps of +10 and -9 dB (A-weighted, `-play`) are the
+  G string thumbed at its 2nd-5th frets (a brighter clank, which A-weighting rewards) and then at its 8th: 5.5's "D and
+  G notes that do not leap stay thumbed", by design.
+- **Velocity and brightness:** v16 -> v127 29 / 22 / 24 dB at C2 / C3 / C4; the first 100 ms's centroid on E1 83 ->
+  436 Hz from v40 to v127 (38's C3 1.0 -> 3.1 kHz). The survey's "half as bright loud as soft" compared v16, which is a
+  ghost (a pitchless click off the frets, centroid 130-400 Hz), with a played note: not a fault.
+- **Attack and decay:** the thumb's thud first (its first 10 ms the loudest, -11 dB then -23 in the next 50 ms through
+  the chain); at the DI E1 decays ~7 dB/s; the FET compressor holds it within 1.5 dB from 0.05 to 1.4 s (the squash).
+- **Peaks:** a crest factor of 15-19 dB (finger bass 10-11): a slap's; single notes at v96 up to 1.7 at E1, before
+  `-play`'s file gain.
+- **New (2026-12-04): the fretting hand's slap** (2.4; 5.5 item 5). A ghost straight after a thumb (within 0.2 s) in a
+  line that pops (the next key seen to be a pop, or half the time a pop in the last 1.2 s): the four fingers, ~5 g each
+  at 1.5-3 m/s, come down flat across the strings near the hand, drive them onto the frets under them and stay as a
+  mute. At the DI on E2: over in ~10 ms (25 dB down from the first 10 ms to the next), 10 dB under a thumb at v100 and
+  9 dB over the ghost thumb it replaces. On a 23 s funk line 11 of 32 ghosts. `PJ_SLAP_LEFT=0` as before; `PJ_SLAP_LH*`.
+
+Still open: rakes, slides, a measured thumb (mass, speed, contact time); a file's keys are seen only 60 ms ahead, so the
+pop after a sixteenth's ghost is mostly guessed from the groove.
+
