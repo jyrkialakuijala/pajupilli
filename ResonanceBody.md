@@ -119,7 +119,8 @@ section 4.9 says what they would need.
 | Celesta | a box under each bar | both ways | no | `src/bars.cc` |
 | Vibraphone | a tube under each bar, 5 cents under it | both ways | yes: the fan's discs change the coupling every block | `src/modalinst.cc` |
 | Tuning-fork keyboard (fx-echoes) | each fork's box: one band-pass, Q 25 | one way | no | `src/echoes.cc` |
-| Kick, snare, toms, surdo, melodic tom | the air between two heads: one spring on the heads' swept volume, with a vent | both ways, into every mode of both heads | the room's pressure comes in | `src/membrane.h` |
+| Kick, snare, toms, surdo | the air between two heads: one spring on the heads' swept volume, with a vent | both ways, into every mode of both heads | the room's pressure comes in | `src/membrane.h` |
+| Melodic tom (roto-toms) | none: one head on a frame, the air riding on both faces (a mass on its m = 0 modes), its back face sounding against the front | no | no (on both faces the room's pressure nearly cancels) | `src/tom.cc` |
 | Conga | the shell as a pipe: up to 4 quarter-wave resonances; a second source at the foot | both ways | no | `src/handdrum.cc` |
 | Darbuka | the goblet: one Helmholtz resonance | both ways | no | `src/handdrum.cc` |
 | Timpani | the kettle's air, not a part of its own: written into each resonance of the head | (inside the head) | the pedal retunes all of it | `src/timpani.cc` |

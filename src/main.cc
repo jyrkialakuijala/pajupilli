@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "rng.h"
 #include "jazzsinger.h"
 #include "director.h"
 #include "analysis.h"
@@ -219,7 +220,7 @@ int fuzz(double secs, unsigned seed) {
   Performer& pl = v.player();
   Tube& fl = v.model();
   const int lo = gInst->lo + gInst->transpose, span = gInst->hi - gInst->lo + 1;
-  std::mt19937 rng(seed);
+  Rng rng(seed);  // (src/rng.h, as every random source)
   std::uniform_real_distribution<double> u(0, 1);
   std::vector<float> x(64);
   double peak = 0;
@@ -538,7 +539,7 @@ int scatter() {
   const double fs = fl.fs();
   std::vector<float> tmp(int(fs / 5));
   fl.process(tmp.data(), int(tmp.size()));
-  std::mt19937 rng(1);
+  Rng rng(1);
   std::normal_distribution<float> nd(0, 1);
   for (double fc = 125; fc < 0.4 * fs && fc <= 16000; fc *= 2) {
     const int n = int(fs);
@@ -1140,10 +1141,19 @@ int run(int argc, char** argv) {
         int x = 0;
         is >> x;
         pl.footController(std::clamp(x, 0, 127) / 127.0);
-      } else if (w == "wheel") {  // (the mod wheel, 0..1, as -play's CC 1)
+      } else if (w == "wheel") {  // (the flutter, 0..1: -play's CC 1 on the harmonica, the timpani, the electric pianos, the
+                                  // fretless, the vibraphone and the tonewheel's rotary; the others' CC 1 is modwheel's)
         double x = 0;
         is >> x;
         pl.setFlutter(x);
+      } else if (w == "breath") {  // (added to the dynamics, -1..1: as a volume line moves a wind's breath, or CC 2)
+        double x = 0;
+        is >> x;
+        pl.setBreath(x);
+      } else if (w == "modwheel") {  // (the mod wheel as the vibrato, 0..1: -play's CC 1 on the rest, General MIDI's)
+        double x = 0;
+        is >> x;
+        pl.setModWheel(x);
       } else if (w == "expr") {  // (the expression, 0..1, as -play's CC 11: 0.5 as written)
         double x = 0;
         is >> x;
@@ -1161,7 +1171,7 @@ int run(int argc, char** argv) {
         is >> x;
         pl.setLipRoll(x);
       } else {
-        std::fprintf(stderr, "-seq: on N V, off N, wait S, pedal CC, foot CC, knob K X, wheel X, expr X, bend X, syl XY, tune C (not %s)\n", w.c_str());
+        std::fprintf(stderr, "-seq: on N V, off N, wait S, pedal CC, foot CC, knob K X, wheel X (flutter), modwheel X (vibrato), breath X, expr X, bend X, syl XY, tune C (not %s)\n", w.c_str());
         return 1;
       }
     }

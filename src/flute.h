@@ -38,6 +38,7 @@ struct Embouchure {
   double lipQ = 1;          // (brass) the lips' firmness: their Q, x (firmer: less damped)
   double inward = 1;        // (brass) the inward lip mode's share, x (PJ_LIP2_DYN)
   double contactZ = 1;      // (brass) the lips' contact damping, x (PJ_LIPCONTACTZ_SOFT)
+  double contactLoud = 0;   // (brass) how loud, 0 mezzo-forte and under .. 1 ff: the contact that comes with it (PJ_LIPCONTACT_LOUD)
   // (brass, reeds) The vowel: the tongue shapes the mouth into a resonance (the throat's
   // inertance on the mouth's volume, src/horn.cc), tractHz; tract 0: the open mouth (a plain
   // volume, fed through the airway), 1: tuned. The players use it in a slur (src/slurs.h).

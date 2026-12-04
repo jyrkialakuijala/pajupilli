@@ -1,9 +1,10 @@
 # Tom-toms as physical models, and brushes on them
 
-Status: 2026-11-15. Research and a model plan; nothing is built. It extends `jazz_drums.md` (§5 the
+Status: 2026-11-15. Research and a model plan (built since: `src/tom.cc`). It extends `jazz_drums.md` (§5 the
 snare's heads, air and brushes; §6 the toms' row; §8.4 the snare model) and borrows the taiko's
-two-head work (`steelpan_taiko.md` §2). The toms now are `melodic-tom`, a circuit (an analog drum
-voice), through `src/drumkit.cc`.
+two-head work (`steelpan_taiko.md` §2). (Since built: the kit's toms are `src/tom.cc`'s two-headed
+drums, `-inst tom-10` .. `tom-16-low`; General MIDI's melodic tom, 118, is a set of single-headed
+roto-toms on the same heads, `-inst melodic-tom`, MANUAL.md.)
 
 Marks: **[paper]**, **[web]** a source below; **[jd]**, **[st]** from jazz_drums.md or
 steelpan_taiko.md; **[calc]** worked out here (the script is in §7); **[memory]** general knowledge,

@@ -2,8 +2,8 @@
 // (research/church_organ.md §7b.2, research/organ_room_coupling.md §3.6), for
 // the organ alone. The early sound (each pipe's direct path and its images to
 // second order) is src/organroom.h's; this is what follows it: the diffuse
-// field, fed by the organ's sound at 1 m, heard by the two microphones 15 m
-// into the nave and acting back on the pipes in their case.
+// field, fed by the organ's sound at 1 m, heard by the two microphones 10 m
+// into the nave (src/organ.cc buildPaths) and acting back on the pipes in their case.
 //
 // - A feedback delay network of 32 lines (a fast Hadamard mix), the lines 0.3
 //   to 1.3 mean free paths long (4V/S: 16.5 m, 48 ms in a 50 x 18.3 x 21.5 m nave),
@@ -159,6 +159,7 @@ class OrganNave {
     row(tap_[1], 12, 0);
     row(tap_[2], 19, 1);
     row(tap_[3], 22, -1);
+    row(dIn_, 26, -1);  // (a diffuse source's input: the enclosures' fields, src/organbox.h)
     // The coherence split: kd = 1.9.
     const double fc = 1.9 * c / (2 * M_PI * std::max(p.spacing, 0.1));
     lpBq_ = Bq::pass(false, fc, fs);
@@ -175,7 +176,11 @@ class OrganNave {
       while (!isPrime(n)) ++n;
       ap_[j].assign(n, 0.0f);
       apPos_[j] = 0;
+      dAp_[j].assign(n, 0.0f);
+      dApPos_[j] = 0;
     }
+    dPre_.assign(preRing_.size(), 0.0f);
+    dPos_ = 0;
     // The lens.
     lens_ = p.lensDepth > 0;
     for (int k = 0; k < kLines; ++k) {
@@ -192,6 +197,9 @@ class OrganNave {
     std::fill(line_.begin(), line_.end(), 0.0f);
     std::fill(preRing_.begin(), preRing_.end(), 0.0f);
     for (auto& a : ap_) std::fill(a.begin(), a.end(), 0.0f);
+    std::fill(dPre_.begin(), dPre_.end(), 0.0f);
+    for (auto& a : dAp_) std::fill(a.begin(), a.end(), 0.0f);
+    dLeft_ = 0;
     for (Zone& Z : zones_) {
       std::fill(Z.pre.begin(), Z.pre.end(), 0.0f);
       for (auto& a : Z.ap) std::fill(a.begin(), a.end(), 0.0f);
@@ -231,6 +239,32 @@ class OrganNave {
     static_[k] = samples;
     anyStatic_ = false;
     for (int j = 0; j < kLines; ++j) anyStatic_ |= std::fabs(static_[j]) > 1e-4;
+  }
+  // A second source of the same kind as process()'s in, after it, for the same n samples: the
+  // enclosures' diffuse fields (src/organbox.h). On its own direction in the lines (orthogonal to
+  // in's), its own predelay and diffusers: what enters here adds to what entered by in as powers,
+  // not amplitudes. (Into the block's lines after it: no line is shorter than a block.)
+  void addDiffuse(const float* diffuse, int n) {
+    const int mask = ring_ - 1, p0 = pos_ - n;
+    for (int i = 0; i < n; ++i) {
+      const float u = diffuse[i];
+      if (u != 0) dLeft_ = int(dPre_.size() + 12 * (dAp_[0].size() + dAp_[1].size() + dAp_[2].size()));
+      if (dLeft_ <= 0) continue;
+      --dLeft_;
+      float e = dPre_[dPos_];
+      dPre_[dPos_] = inGain_ * u;
+      dPos_ = dPos_ + 1 == int(dPre_.size()) ? 0 : dPos_ + 1;
+      for (int j = 0; j < 3; ++j) {
+        std::vector<float>& a = dAp_[j];
+        const float dl = a[dApPos_[j]];
+        const float w = e + 0.6f * dl;
+        a[dApPos_[j]] = w;
+        e = dl - 0.6f * w;
+        dApPos_[j] = dApPos_[j] + 1 == int(a.size()) ? 0 : dApPos_[j] + 1;
+      }
+      float* out = &line_[(p0 + i) & mask];
+      for (int k = 0; k < kLines; ++k) out[size_t(k) * ring_] += dIn_[k] * e;
+    }
   }
   static constexpr int lines() { return kLines; }
   void process(const float* in, int n, float* l, float* r, float* atOrgan, const float* const* zoneIn = nullptr) {
@@ -492,6 +526,9 @@ class OrganNave {
   std::vector<Bq> eq_[kLines];
   float inGain_ = 0, micDiffuse_ = 1;
   float in_[kLines] = {}, tap_[kTaps][kLines] = {};
+  float dIn_[kLines] = {};
+  std::vector<float> dPre_, dAp_[3];
+  int dPos_ = 0, dApPos_[3] = {}, dLeft_ = 0;
   Bq lpBq_, hpBq_, lpU_, hpV_, hpW_;  // (the split's design; its three filters)
   int pre_ = 1, prePos_ = 0;
   std::vector<float> preRing_;

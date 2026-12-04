@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 #include "gmkeys_data.h"
 #include "gmlevels_data.h"
@@ -150,6 +151,10 @@ double levelTrim(const Instrument& inst) {
     if (lipContactOn(inst))  // (the lips' soft contact: its level against HEAD's, velgain_contact.h)
       for (const LevelContact& c : kLevelContact)
         if (std::strcmp(c.name, inst.name) == 0) t *= fastPow(10.0, c.db / 20);
+    // (A brass ff form, lipcontact.h brassFF: its own velocity row puts 0 dB at velocity 90, where it plays
+    // louder than HEAD's; the part's level kept HEAD's, tools/velcurve.py part_level, PJ_FF_DB: the
+    // trumpet's at 24..127 +4.4..+5.7 dB over it, mean 5.0.)
+    if (const FFForm* ff = brassFF(inst)) t *= fastPow(10.0, lipContactKnob(inst.name, "PJ_FF_DB", ff->db, false) / 20);
     k = {&inst, t};
   }
   return k.trim;
@@ -166,6 +171,11 @@ const VelGain* velGainOf(const Instrument& inst) {
   if (lipContactOn(inst))  // (the lips' soft contact on: its own rows, lipcontact.h)
     for (const VelGain& t : kVelGainsContact)
       if (t.name && std::strcmp(t.name, inst.name) == 0) return &t;
+  if (brassFF(inst)) {  // (its ff form: its own row, the level per velocity measured with it)
+    const std::string ff = std::string(inst.name) + "+ff";
+    for (const VelGain& t : kVelGains)
+      if (ff == t.name) return &t;
+  }
   for (const VelGain& t : kVelGains)
     if (std::strcmp(t.name, calibName(inst.name)) == 0) return &t;
   return nullptr;
@@ -189,8 +199,10 @@ double gmKeyDb(const Instrument& inst, int key) {
   if (name != inst.name) {
     name = inst.name;
     row = nullptr;
+    // (PJ_FRETLESS_KEYROW=0: the fretless's row as it was until 2026-12-04, src/gmkeys_data.h)
+    const char* want = std::strcmp(inst.name, "fretless-bass") == 0 && knob("PJ_FRETLESS_KEYROW", 1) <= 0 ? "fretless-bass-row1203" : calibName(inst.name);
     for (const GmKeys& t : kGmKeys)
-      if (std::strcmp(t.name, calibName(inst.name)) == 0) row = &t;
+      if (std::strcmp(t.name, want) == 0) row = &t;
   }
   if (!row || row->n == 0) return 0;
   if (key <= row->key[0]) return row->db[0];
@@ -288,7 +300,7 @@ double strokeHold(const Instrument& inst) {
       {"nylon-guitar", 20}, {"steel-guitar", 20}, {"jazz-guitar", 25}, {"clean-guitar", 20}, {"muted-guitar", 20}, {"overdriven-guitar", 20},
       {"distortion-guitar", 20}, {"guitar-harmonics", 20}, {"electric-bass", 25}, {"pick-bass", 20}, {"fretless-bass", 25},
       {"slap-bass-1", 20}, {"slap-bass-2", 20}, {"sitar", 20}, {"banjo", 20}, {"shamisen", 20}, {"koto", 20}, {"kalimba", 15},
-      {"timpani", 20}, {"steel-drums", 20}, {"taiko", 20}, {"melodic-tom", 20}, {"synth-drum", 20}};
+      {"timpani", 20}, {"steel-drums", 20}, {"taiko", 20}, {"melodic-tom", 20}, {"melodic-tom-circuit", 20}, {"synth-drum", 20}};
   for (const Hold& h : kHolds)
     if (std::strcmp(inst.name, h.name) == 0) return kOn * h.ms / 1000;
   return 0;
@@ -407,7 +419,21 @@ const Instrument* findInstrument(const std::string& name) {
   for (int k = 0; k < kNumBrass; ++k)
     if (name == kBrass[k].name) return &kBrass[k];
   for (int k = 0; k < kNumLeads; ++k)
-    if (name == kLeads[k].name) return &kLeads[k];
+    if (name == kLeads[k].name) {
+      // (PJ_SYNTHBASS_CLEANLOW=0: the clean synth basses' compass from key 28, as before 2026-12-04.)
+      if (std::strncmp(kLeads[k].name, "synth-bass-", 11) == 0 && std::strstr(kLeads[k].name, "-clean") && knob("PJ_SYNTHBASS_CLEANLOW", 1) <= 0) {
+        static std::mutex m;
+        static std::map<const Instrument*, std::unique_ptr<Instrument>> old;
+        std::lock_guard<std::mutex> lock(m);
+        std::unique_ptr<Instrument>& c = old[&kLeads[k]];
+        if (!c) {
+          c.reset(new Instrument(kLeads[k]));
+          c->lo = 28;
+        }
+        return c.get();
+      }
+      return &kLeads[k];
+    }
   for (int k = 0; k < kNumPlucked; ++k)
     if (name == kPlucked[k].name) return &kPlucked[k];
   for (int k = 0; k < kNumModals; ++k)

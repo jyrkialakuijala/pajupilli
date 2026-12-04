@@ -155,7 +155,15 @@ swell **[meas]**.
   (`directOut = 0`): the pipe's own paths replace it.
 - Its **field** (the 4 lines' sum x `field`, through the shutters) leaves as one **region source**
   at the enclosure's opening with its own direct path and images (omni, unshadowed): the case's
-  reverberation radiated from its mouth.
+  reverberation radiated from its mouth. **[2026-12-04: taken over the whole opening,
+  `PJ_ORGAN_BOXFIELD`]** Read at one point, the four lines' sum combed with the pipes' direct sound
+  (the Flöte 4' C6 16.2 dB under its neighbours, the Gamba's C3 scooping -65 c). The opening is many
+  wavelengths wide, its field diffuse: towards the listener it is coherent below fc = c / (2
+  sqrt(area)) (57-83 Hz) and only by its correlated patches above (a share ~fc / f, a one-pole at
+  fc). Only that share is the region source now; the rest, the same power, goes into the nave's late
+  field on its own input (orthogonal to the organ's in its lines, its own predelay and diffusers:
+  `OrganNave::addDiffuse`), where it adds as power. Elsewhere (no nave) to the two microphones as two
+  readouts of the lines orthogonal to the sum. Organ.md "The box's field over its whole opening".
 - The swell's per-pipe paths pass the shutters (§3.3), so closing the box darkens and quietens both
   the pipes' direct sound and the box's field, as before.
 
@@ -378,7 +386,11 @@ taps, keep its FDN input, with §7d.4's onset ramp), and the room's pressure per
 - The microphones: a 2 m AB pair (as src/room.cc) gives real time differences (up to 1.6 ms). Organ
   recordings often use a spaced pair high in the nave. A binaural listener (each path's direction
   is known) is a later option (§7e).
-- The pedal towers and the Positiv were laid out but not measured with pipes. The pipes' near-field
+- The pedal towers and the Positiv were laid out but not measured with pipes. (2026-12-04: the Rückpositiv given
+  a real size, 2.8 x 3.1 x 1.1 m hung on the parapet at z 5.5-6.6 m, y 6.2-9.3 m, its open front
+  from 7.25 m, its ranks within its depth, `PJ_ORGAN_RPCASE`; measured with pipes at middle C: direct
+  taps 0.43 at the front row to 0.20 at the back, reflections 0.34 to 0.06; the chamade's bells out
+  in the open, aimed: direct 0.67, reflections 0.34. Organ.md.) The pipes' near-field
   coupling (Mitnahme) stays in the enclosures unchanged.
 - The late field fades in on its own (the FDN's first outputs at ~50 ms). §7d.4's explicit ramp
   (35 % at 20-30 ms, all from 60-70 ms) is for the room's owner.

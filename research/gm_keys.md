@@ -123,7 +123,7 @@ tools/gmcompare.py keys. Every key of each program's GM range at velocities 64, 
 | 115 | Steel Drums | steel-drums | 1.1 | 1.1 | 2.9 | 33 |
 | 116 | Woodblock | woodblock | 0.8 | 0.8 | 2.9 | 49 |
 | 117 | Taiko Drum | taiko | 2.2 | 2.1 | 2.3 | 49 |
-| 118 | Melodic Tom | melodic-tom | 0.4 | 0.4 | 1.8 | 49 |
+| 118 | Melodic Tom | melodic-tom | 1.1 | 0.6 | 1.8 | 49 |
 | 119 | Synth Drum | synth-drum | 0.3 | 0.3 | 3.4 | 49 |
 | 120 | Reverse Cymbal | reverse-cymbal | 3.9 | 1.6 | 8.2 | 49 |
 | 121 | Guitar Fret Noise | fret-noise | 1.1 | 0.6 | 3.2 | 49 |

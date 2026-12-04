@@ -121,6 +121,17 @@ void Membrane::setMode(int k, double hz, double t60, double mass) {
   }
 }
 
+void Membrane::setPitch(double ratio) {
+  if (ratio == pitch_) return;
+  const double r = ratio / pitch_;
+  for (int k = 0; k < n_; ++k) {
+    w2_[k] = float(w2_[k] * r * r);
+    freq_[k] *= r;
+  }
+  pitch_ = ratio;
+  coefs();
+}
+
 void Membrane::setDamping(double x) {
   if (x == damp_) return;
   damp_ = x;

@@ -7,6 +7,7 @@
 #include "linemap_data.h"
 #include "rng.h"
 #include "knob.h"
+#include "lipcontact.h"
 
 namespace pajupilli {
 
@@ -341,6 +342,14 @@ int holdUnderVibrato(std::vector<std::pair<double, float>>& line, const std::vec
 }
 
 bool windLoudness(const char* inst, int key, double breath, double& db, double& midDb) {
+  // (a brass ff form on, lipcontact.h brassFF: its own map, "NAME+ff", measured with it, where there is one)
+  char ff[48] = "";
+  if (brassFFByName(inst) && std::strlen(inst) < sizeof ff - 4) {
+    std::strcpy(ff, inst);
+    std::strcat(ff, "+ff");
+    for (const LineMap& m : kLineMaps)
+      if (std::strcmp(m.inst, ff) == 0) { inst = ff; break; }
+  }
   for (const LineMap& m : kLineMaps) {
     if (std::strcmp(m.inst, inst) != 0) continue;
     const int i = std::clamp(key - m.lo, 0, m.n - 1);

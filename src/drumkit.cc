@@ -15,6 +15,7 @@
 #include "cowbellplan.h"
 #include "drummachine.h"
 #include "drumcal_data.h"
+#include "drumcal_old_data.h"
 #include "kittune.h"
 #include "metalperc.h"
 #include "knob.h"
@@ -449,11 +450,19 @@ namespace {
 // evenly over the dynamics (as the key tables do, velocityRemap), so the drum's own strokes keep their top:
 // the hi-hat's foot (it set the gain: a file's closed hat at 127 was struck at 98, the open at 53).
 bool givesUp(const char* inst, int key) { return key == 44 && std::strcmp(inst, "hi-hat") == 0; }
+// The table: re-emitted 2026-12-04 (each drum as loud against the band as the SoundFonts' is against theirs, its own
+// curve measured anew: the cymbals had risen 7-9 dB against the band since 2026-11-21, the hi-hat fallen 3-6;
+// tools/gmcompare.py KIT_PIANO_AS_SET); PJ_DRUMCAL_TABLE=0: the table of 2026-11-21.
+bool newDrumTable() {
+  static const bool k = knob("PJ_DRUMCAL_TABLE", 1) > 0;
+  return k;
+}
 // A key whose model was made louder since the table was measured: its own row moved by as much (dB). The
 // stick snare's side stick, PJ_SSNARE_XSTICK_DB (src/sticksnare.cc; measured +5.9 .. +6.8 dB at velocities
-// 16 .. 127 for 6). (The brushed snare's side stick is the same table row's drum but its own blow: unmoved.)
+// 16 .. 127 for 6): the old table was measured at 0, the new one at 6. (The brushed snare's side stick is the
+// same table row's drum but its own blow: unmoved.)
 double ownShift(const char* inst, int key) {
-  static const double x = knob("PJ_SSNARE_XSTICK_DB", 6.0);
+  static const double x = knob("PJ_SSNARE_XSTICK_DB", 6.0) - (newDrumTable() ? 6.0 : 0.0);
   return key == 37 && std::strcmp(inst, "stick-snare") == 0 ? x : 0.0;
 }
 struct DrumCalState {
@@ -497,7 +506,9 @@ struct DrumCalState {
     v.push_back({inst, need});
   }
   DrumCalState() {
-    if (std::getenv("PJ_NODRUMCAL") || kDrumCal[0].kit < 0) return;
+    int nRows = 0;
+    const DrumCal* const table = drumCalRows(&nRows);
+    if (std::getenv("PJ_NODRUMCAL") || nRows == 0 || table[0].kit < 0) return;
     on = true;
     static const bool kByKit = knob("PJ_DRUMCAL_KIT", 1) > 0;
     static const Kit kKits[3] = {Kit::kStandard, Kit::kJazz, Kit::kBrush};
@@ -509,7 +520,7 @@ struct DrumCalState {
     };
     // The old gain, one for every kit (the brushed snare keeps it: its levels and strokes are the owner's, by ear,
     // 2026-11-30); then each kit's own.
-    static std::vector<DrumCal> rows(std::begin(kDrumCal), std::end(kDrumCal));
+    static std::vector<DrumCal> rows(table, table + nRows);
     for (DrumCal& c : rows)
       if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst)
         for (float& o : c.own) o += float(ownShift(d.inst, c.key));
@@ -547,6 +558,18 @@ struct DrumCalState {
     }
   }
 };
+}  // namespace
+
+const DrumCal* drumCalRows(int* n) {
+  if (newDrumTable()) {
+    *n = int(std::size(kDrumCal));
+    return kDrumCal;
+  }
+  *n = int(std::size(kDrumCalOld));
+  return kDrumCalOld;
+}
+
+namespace {
 const DrumCalState& drumCal() {
   static const DrumCalState s;
   static const bool dbg = [] {

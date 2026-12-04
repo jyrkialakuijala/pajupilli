@@ -1,5 +1,6 @@
 #include "pianoinst.h"
 #include "pianotrim_data.h"
+#include "brighttrim_data.h"
 #include "uprighttrim_data.h"
 #include "organ.h"
 #include "songclock.h"
@@ -146,6 +147,13 @@ bool setPianoTuning(const std::string& name) {
   return false;
 }
 const char* pianoTuningName() { return gPianoTuning.c_str(); }
+double pianoTuningCents(int midi) {
+  const double* table = gPianoTuning == "grand-piano-stretch" ? kConcertStretch : gPianoTuning == "grand-piano-stretch-1123" ? kConcertStretch1123
+                        : gPianoTuning == "stretch-variable" ? kVariable
+                        : gPianoTuning == "railsback-4-2" ? kRailsback42 : nullptr;
+  if (!table) return 0;
+  return table[std::clamp(midi - 21, 0, 87)] - table[48];  // (as tuneTheGrand: A4 at 440 Hz)
+}
 
 // The grand's later work on the upright and the honky-tonk (GrandPiano.md 8; PJ_UP_GRANDWORK=0: as before,
 // byte-identical), what of it is the strings', the felt's and the hammers', not the concert grand's own board:
@@ -219,6 +227,10 @@ static PianoDesign designFor(const Instrument& inst) {
   d.bloom = knob("PJ_PIANO_BLOOM", 1);  // (the bass's partials coming out one after another, as a bell's: 0 none)
   d.hiDecay = knob("PJ_PIANO_HIDECAY", 0.5);  // (the upper partials' sustain, from the mid-bass up: more, shorter)
   d.glide = knob("PJ_PIANO_GLIDE", 1);  // (the pitch's rise at a loud blow: 0 none)
+  // (the strings with no damper ringing in sympathy by their length: tried 2026-12-04, the owner then
+  // "the length scaling must be removed"; off)
+  d.openSym = knob("PJ_PIANO_OPENSYM", 0);
+  d.openSymDb = knob("PJ_PIANO_OPENSYMDB", 0);
   if (bright) {
     // (its strings behind the bridge at the concert grand's shares of the speaking lengths: it
     // has a rear duplex too, its lengths not published)
@@ -262,12 +274,20 @@ static PianoDesign designFor(const Instrument& inst) {
   for (int key = 1; key <= 88 && !bright; ++key) d.key[key - 1].K *= key <= 20 ? kLowFelt : kHiFelt;
   // (the concert grand's felt the hereditary one, PJ_PIANO_RELAXMIX: its share, 0 .. 1; the owner 2026-12-02, after
   // hearing it against the wool's ("perhaps 70 % ... 30 %", then "100 %"); the other pianos keep the wool's)
-  d.relaxMix = bright ? 0 : knob("PJ_PIANO_RELAXMIX", 1);
+  // (PJ_BRIGHT_GRANDWORK=1: the bright piano takes the grand's 2026-12-02 felt and treble hammers (below) too. Without
+  // them, against today's grand, it stood darker, not the shade brighter the owner set on 2026-11-25 (bright_grand.md 11:
+  // the share above max(1.5 kHz, 3.5 f0), G2-D6, at velocities 35/60/85/115: +1.2/+4.4/+3.3/+3.3 dB; on 2026-12-04 -1.9/
+  // -2.7/-2.7/-2.1, the treble -9); with both -0.0/+4.3/+2.9/+2.8, G2-E3/F3-B4/C5-D6 at 60 +3.8/+5.9/+2.3; the felt alone
+  // C4 +13, the hammers alone -6.1 at 35. Off until heard.)
+  static const bool kBrightWork = knob("PJ_BRIGHT_GRANDWORK", 0) != 0;
+  d.relaxMix = bright && !kBrightWork ? 0 : knob("PJ_PIANO_RELAXMIX", 1);
   // (the concert grand's treble hammers half as heavy, their felt steeper, PJ_PIANO_TREBLEMH / PJ_PIANO_TREBLECOL,
   // its keys played by the strokes that keep their levels (PJ_PIANO_TREBLETRIM, pianotrim_data.h): the owner
   // 2026-12-02, the level-matched pair "is ok"; the other pianos as they were)
-  d.trebleMh = bright ? 1 : knob("PJ_PIANO_TREBLEMH", 0.5);
-  d.trebleCol = bright ? 0 : knob("PJ_PIANO_TREBLECOL", 3);
+  // (PJ_BRIGHT_GRANDWORK=1, above: the bright piano takes them too: its treble from E5 up was 5-18 dB duller than the
+  // grand's above 2 kHz at velocity 100; weaknesses.md, bright-piano.)
+  d.trebleMh = bright && !kBrightWork ? 1 : knob("PJ_PIANO_TREBLEMH", 0.5);
+  d.trebleCol = bright && !kBrightWork ? 0 : knob("PJ_PIANO_TREBLECOL", 3);
   d.massPower = knob("PJ_PIANO_MASSPOWER", 1);  // (1: the blow is 1/2 m v^2, the same v curve on every key; over 1: the bass hammers more)
   d.restrike = knob("PJ_PIANO_RESTRIKE", 0.6);  // (a hammer on a ringing string stops part of its swing: 0 none)
   d.bassLength = knob("PJ_PIANO_BASSLEN", 1);  // (the long strings louder by their length: 1 as it, 0.5 as its root, 0 none)
@@ -735,7 +755,12 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   static const double kUpTop = knob("PJ_UP_TOPSPEED", 6.8);
   static const bool kUpTrim = knob("PJ_UP_TREBLETRIM", 1) != 0;
   const bool up = kUpWork && upright(m_.instrument()), honky = up && honkyTonk(m_.instrument());
+  // (the bright piano with the grand's felt and treble hammers, PJ_BRIGHT_GRANDWORK: its keys by their own trim rows,
+  // PJ_BRIGHT_GRANDTRIM, brighttrim_data.h, tools/pianotrim.py --bright)
+  static const bool kBrightWork = knob("PJ_BRIGHT_GRANDWORK", 0) != 0, kBrightTrim = knob("PJ_BRIGHT_GRANDTRIM", 1) != 0;
+  const bool brightTrim = kBrightWork && kBrightTrim && std::strcmp(m_.instrument().name, "bright-piano") == 0;
   const double played = kTrebleTrim && grand ? pianoTrimVelocity(kPianoTrebleVel[key], velocity)
+                        : brightTrim         ? pianoTrimVelocity(kBrightTrebleVel[key], velocity)
                         : kUpTrim && up      ? pianoTrimVelocity(honky ? kHonkyTrebleVel[key] : kUprightTrebleVel[key], velocity)
                                              : double(velocity);
   const double hs = hammerSpeed(played, dyn_, grand ? kTop : up ? kUpTop : 5.35);

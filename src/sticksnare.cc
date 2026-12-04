@@ -47,7 +47,29 @@ StickSnare::StickSnare(double fs) : snare_(fs), fs_(fs), dt_(1 / fs) {
 void StickSnare::stick(int hand, double speed, double r, double theta, double mass) {
   static const double kMass = knob("PJ_SSNARE_MASS", 0.6);  // (x every stroke's mass: 9 g at the tip)
   mass *= kMass;
-  Stick& s = st_[hand & 1];
+  // Two sticks: a stroke while this hand's stick is still down on the head (or on its way) is the
+  // other's when that one is free; with both down it waits until this one is off the head, lifted
+  // at 0.5 m/s (PJ_SSNARE_STICKS 0: the stick thrown again at once from over the head, its force
+  // gone in one sample: a click).
+  static const bool kSticks = knob("PJ_SSNARE_STICKS", 1) > 0;
+  if (kSticks) {
+    int k = hand & 1;
+    if (busy(st_[k]) && !busy(st_[k ^ 1])) k ^= 1;
+    Stick& s = st_[k];
+    if (busy(s)) {
+      s.pend = true;
+      s.pSpeed = speed; s.pR = r; s.pTheta = theta; s.pMass = mass;
+      snare_.wake();
+      quiet_ = 0;
+      return;
+    }
+    throwStick(s, speed, r, theta, mass);
+    return;
+  }
+  throwStick(st_[hand & 1], speed, r, theta, mass);
+}
+
+void StickSnare::throwStick(Stick& s, double speed, double r, double theta, double mass) {
   Membrane& b = snare_.batter();
   b.shape(std::min(r, 0.95) * R_, theta, s.phi.data());
   double g = 0;
@@ -59,6 +81,8 @@ void StickSnare::stick(int hand, double speed, double r, double theta, double ma
   s.m = mass;
   s.on = true;
   s.age = 0;
+  s.x = 0;
+  s.hit = s.pend = false;
   snare_.wake();
   quiet_ = 0;
 }
@@ -84,7 +108,7 @@ void StickSnare::rimShot(int hand, double speed, double theta) {
 
 void StickSnare::reset() {
   snare_.reset();
-  for (Stick& s : st_) s.on = false;
+  for (Stick& s : st_) s.on = s.pend = false;
   for (Ring& r : stickRing_) r.x = r.v = 0;
   for (Ring& r : hoop_) r.x = r.v = 0;
   hpC_ = lastC_ = 0;
@@ -103,7 +127,7 @@ float StickSnare::sample() {
     if (!s.on) continue;
     const double h = b.height(s.phi.data()), hv = b.speed(s.phi.data());
     const double free = (h - s.z) + dt_ * (hv - s.v), G = s.G + dt_ * dt_ / s.m;
-    double f = 0;
+    double f = 0, xd = 0;
     if (free > 0) {
       double lo = 0, hi = free;  // the dent left once the force has pushed both apart
       for (int it = 0; it < 30; ++it) {
@@ -112,14 +136,28 @@ float StickSnare::sample() {
       }
       const double x = 0.5 * (lo + hi);
       f = K_ * x * std::sqrt(x);
+      xd = x;
     }
     s.v += dt_ * f / s.m;
     s.z += dt_ * s.v;
     if (f > 0) b.push(s.phi.data(), float(-f));
     F += f;
-    // Off the head and on its way up (or after 30 ms in any case): the
-    // stroke is over; the hand takes the stick away.
-    if (++s.age > int(0.03 * fs_) || (f == 0 && s.v > 0)) s.on = false;
+    static const bool kSticks = knob("PJ_SSNARE_STICKS", 1) > 0;
+    if (kSticks) {
+      s.x = xd;
+      if (f > 0) s.hit = true;
+      // Off the head and on its way up: the stroke is over. After 30 ms the hand takes the stick
+      // away; one still pressed into the head is lifted off at 0.5 m/s, not taken out of it in one
+      // sample. A stroke waiting for this stick: it is lifted off at once, and thrown when clear.
+      const bool late = ++s.age > int(0.03 * fs_);
+      if ((late || s.pend) && f > 0) s.v = std::max(s.v, 0.5);
+      if (s.pend && f == 0 && (s.hit || late)) throwStick(s, s.pSpeed, s.pR, s.pTheta, s.pMass);
+      else if (f == 0 && (late || s.v > 0)) s.on = false;
+    } else {
+      // Off the head and on its way up (or after 30 ms in any case): the
+      // stroke is over; the hand takes the stick away.
+      if (++s.age > int(0.03 * fs_) || (f == 0 && s.v > 0)) s.on = false;
+    }
     snare_.wake();
   }
   lastF_ = F;
@@ -206,7 +244,7 @@ void StickSnarePlayer::noteOn(int midi, int velocity) {
   const double th = (hand_ ? -0.5 : 0.4) + 0.4 * (ur() - 0.5);
   switch (midi) {
     case 36:
-      rolling_ = true;
+      rolling_ = rollKey_ = true;
       rollVel_ = velocity;
       rollT_ = 0;
       nextStroke_ = 0;
@@ -237,7 +275,16 @@ void StickSnarePlayer::noteOn(int midi, int velocity) {
 }
 
 void StickSnarePlayer::noteOff(int midi) {
+  if (midi == 36) rollKey_ = false;
   if (midi == 36 && !hold_) rolling_ = false;
+}
+
+void StickSnarePlayer::setHold(bool h) {
+  hold_ = h;
+  // A roll held on by the sustain pedal ends as the pedal comes up, its key already let go
+  // (PJ_SSNARE_ROLLPEDAL 0: it rolled on until the key was struck and let go again).
+  static const bool kPedal = knob("PJ_SSNARE_ROLLPEDAL", 1) > 0;
+  if (kPedal && !h && rolling_ && !rollKey_) rolling_ = false;
 }
 
 // The buzz roll: the hands in turn, 6 .. 9 strokes a second each (faster

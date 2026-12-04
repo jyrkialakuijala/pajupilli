@@ -138,7 +138,7 @@ A key table the owner pasted (players' guidance, not a source checked here) is n
 Before, half down got the key's bonus only under a capo, and drop D only on D and A. The survey's 133 parts choose the same as
 before: the folded low notes and the spectral fit had already decided where these keys matter (an Eb riff on Eb2 goes half
 down by its fold alone). The table breaks near ties: a rock riff in G now tips to drop D (-0.04), one in Ab goes half down by
-a clearer margin (-4.3 against drop C#'s -3.6; test `guitar_tunings`), B and A minor riffs stay standard by the margin 0.4.
+a clearer margin (-4.3 against drop C#'s -3.6; test `guitar_tunings`), B and A minor riffs stay standard by the margin 0.4. Heard 2026-12-04, the owner, of the A-flat riff (standard, then half down): "these are good sounding demos".
 
 ## 4. Open, and for the ear
 

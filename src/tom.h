@@ -21,6 +21,18 @@
 //   - The sound: two microphones over the batter (the resonant head heard
 //     round the shell), and the contact's own click and the wire ends' "tss"
 //     above what the modes carry.
+//
+// The melodic tom (General MIDI 118, -inst melodic-tom): a set of roto-toms,
+// one tuned to each key: a single coated head on a frame, no shell, struck
+// with a stick (the kit's two sticks). The air rides on both faces of the
+// head; its back sounds against its front, a short way round the rim (a
+// dipole: the lowest drums' thump partly cancels, little is lost to the
+// room, and the note rings). The note is the head's (0,1), its tension
+// solved for; the drum's size follows the key (18 in. at the bottom, 6 in.
+// from about A4 up, tighter and tighter). (An open-shell concert tom was
+// tried first: its air column weighs as much as the head, takes the (0,1)'s
+// energy out of the open end in 0.1-0.2 s from C4 up, and above A4 the
+// (0,1) cannot pass the shell's quarter wave: no drum to tune.)
 #pragma once
 
 #include <cstdint>
@@ -39,6 +51,7 @@ bool jazzTom(const Instrument& inst);
 struct TomSpec {
   HeadSpec batter, reso;
   DrumAir air;
+  bool frame = false;            // one head on a frame (the melodic tom's roto-toms): no shell, no resonant head
   BrushSpec brush;
   double note = 110;             // the drum's note (Hz): the in-phase (0,1) pair
   double depth = 0.356;          // shell, m
@@ -50,6 +63,8 @@ struct TomSpec {
   double gain = 1;
 };
 TomSpec tomSpec(const char* name);  // with the PJ_TOM_* knobs
+TomSpec concertTomSpec(int midi);    // the melodic tom's drum for a key (PJ_MTOM_* knobs)
+bool melodicTom(const Instrument& inst);
 
 class Tom {
  public:
@@ -70,8 +85,12 @@ class Tom {
   Membrane& batter() { return bat_; }
   Membrane& reso() { return res_; }
   Brush& hand() { return *brush_; }
-  bool touching() const { return stickOn_ && lastF_ > 0; }
+  bool touching() const { return stickOn() && lastF_ > 0; }
   double note() const { return s_.note; }
+  // (The frame drums' grip: each grip's stroke on this head, what is left in its (0,1), into out[n].)
+  void gripYields(const double* grips, int n, double* out);
+  void setStickMass(double kg) { s_.stickMass = kg; }
+  void setPitch(double ratio) { bat_.setPitch(ratio); }  // (the frame turned: the head's tension)
 
  private:
   TomSpec s_;
@@ -79,11 +98,22 @@ class Tom {
   Membrane bat_, res_;
   DrumAir air_;
   std::unique_ptr<Brush> brush_;
-  std::vector<float> phi_;       // the stick tip's place, each mode's share
-  double zs_ = 1, vs_ = 0;       // the stick tip: height over the head's rest (m), speed
-  double sG_ = 0;                // what the head gives there in one sample, per unit force (m/N)
-  int sAge_ = 0;
-  bool stickOn_ = false;
+  // The two sticks (PJ_TOM_STICKS; 0: the first alone, thrown again whatever it was doing).
+  struct Stick {
+    std::vector<float> phi;      // the stick tip's place, each mode's share
+    double zs = 1, vs = 0;       // the stick tip: height over the head's rest (m), speed
+    double sG = 0;               // what the head gives there in one sample, per unit force (m/N)
+    int age = 0;
+    bool on = false;
+    double x = 0;                // its dent last sample (m)
+    bool hit = false, pend = false;  // landed; a stroke waiting for it to leave the head
+    double pSpeed = 0, pR = 0, pTheta = 0;
+  } st_[2];
+  int cur_ = 0;                  // the stick of the last stroke
+  static bool busy(const Stick& s) { return s.on && (s.x > 0 || !s.hit); }
+  void throwStick(Stick& s, double speed, double r, double theta);
+
+  bool stickOn() const { return st_[0].on || st_[1].on; }
   double lastF_ = 0;
   // The drag: its path and time.
   double dT_ = -1, dDur_ = 0, dX_ = 0, dY_ = 0, dDx_ = 0, dDy_ = 0, dAng_ = 0;
@@ -136,6 +166,50 @@ class TomPlayer : public Performer {
   double ur();
   TomModel& m_;
   Rng rng_{uint64_t(6131) << 32};
+};
+
+// The melodic tom: a concert tom for each key (concertTomSpec), the set in a
+// row in front of the microphones, the low drums on the left (as the
+// timpani: src/timpani.cc). Notes ring on; the release is not
+// damped (a tom is let ring).
+class MelodicTomModel : public Tube {
+ public:
+  explicit MelodicTomModel(const Instrument& inst);
+  Tom& drum(int midi);
+  double testResponse() const override { return last_; }
+  const float* takeSide(int n) override;
+  void resetAir() override;
+  bool asleep() const;
+  // The pitch wheel: every frame turned, the ringing heads with them (a sleeping drum when struck).
+  void setBend(double cents) { bend_ = std::exp2(cents / 1200); }
+
+ private:
+  void controlStep() override {}
+  float sample() override;
+  int lo_ = 36;
+  double bend_ = 1;
+  std::vector<double> bent_;
+  std::vector<std::unique_ptr<Tom>> d_;
+  std::vector<float> pan_;
+  float last_ = 0;
+  std::vector<float> side_, sideOut_;
+};
+
+// The player: the key's drum, the velocity the stick's speed (as the kit's
+// toms), each stroke a little elsewhere between the middle and halfway out;
+// the pitch wheel turns the frames (a roto-tom's glide).
+class MelodicTomPlayer : public Performer {
+ public:
+  explicit MelodicTomPlayer(MelodicTomModel& m);
+  void noteOn(int midi, int velocity) override;
+  void noteOff(int) override {}
+  void render(float* out, int n) override;
+  void setHold(bool h) override { hold_ = h; }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(6133) << 32) | s); }
+
+ private:
+  MelodicTomModel& m_;
+  Rng rng_{uint64_t(6133) << 32};
 };
 
 }  // namespace pajupilli

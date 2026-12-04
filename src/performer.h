@@ -147,6 +147,8 @@ class Performer {
   double coverTrim[128], coverLoTrim[128], coverHiTrim[128], dynLo[128], dynHi[128], pressTrim[128], jetTrim[128];
   double jetSoftTrim[128] = {};  // (Calibration::jetSoft)
   double dampTrim[128];  // a reed: the lips' damping on it (Calibration::damp)
+  float contactTrim[128];  // brass: the lips meeting when loud, x (Calibration::contact)
+  float lip2Trim[128];  // brass: the inward lip mode falling when loud, x (Calibration::lip2)
   int fingering[128];  // the calibration's choice of fingering (brass)
   // An instrument's own note (NoteInfo::natural): its pitch with the lips at rest, cents off
   // the tempered one; the ear tunes it from there (a chord's correction on top), not to the
@@ -167,6 +169,8 @@ class Performer {
       jetTrim[i] = c.jet[i];
       jetSoftTrim[i] = c.jetSoft[i];
       dampTrim[i] = c.damp[i];
+      contactTrim[i] = c.contact[i];
+      lip2Trim[i] = c.lip2[i];
       fingering[i] = c.fingering[i];
       for (int k = 0; k < Calibration::kOffs; ++k) { startOff[i][k] = c.off[i][k]; earSlope[i][k] = c.earSlope[i][k]; }
       for (int k = 0; k < Calibration::kCurve; ++k) coverCurve[i][k] = c.curve[i][k];
@@ -217,6 +221,7 @@ class Performer {
   // The lips' (the cover trim's) setting for the note at dynamics dyn, between
   // the calibrated soft, mezzo-forte and loud settings (log).
   double coverAt(int note, double dyn) const;
+  bool lipCurve_ = false;  // (the calibration's lip curve followed, as PJ_BRASS_LIPCURVE: lipcontact.h brassFF)
 
   // How a new note starts, decided at its key with no look-ahead
   // (research/playing_techniques.md 5.1), from the overlap with the key

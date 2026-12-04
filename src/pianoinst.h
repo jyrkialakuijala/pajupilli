@@ -21,6 +21,8 @@ namespace pajupilli {
 // (over the partials' stretch). False: no such tuning.
 bool setPianoTuning(const std::string& name);
 const char* pianoTuningName();
+// The grand's tuning of a key against equal temperament (cents; 0 for the tunings set by partials or a temperament).
+double pianoTuningCents(int midi);
 // -hammer_pos X: where the grand's hammers strike, a share of the string's length from its far end
 // from the bridge (default 0.125).
 void setPianoHammerPos(double share);

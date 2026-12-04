@@ -13,6 +13,8 @@ namespace pajupilli {
 
 Performer::Performer(Tube& t) : tube_(t), inst_(t.instrument()), fs_(t.fs()) {
   for (int i = 0; i < 128; ++i) coverTrim[i] = coverLoTrim[i] = coverHiTrim[i] = pressTrim[i] = jetTrim[i] = dampTrim[i] = 1;
+  for (float& c : contactTrim) c = 1;
+  for (float& c : lip2Trim) c = 1;
   for (int& f : fingering) f = 0;
   for (double& d : dynLo) d = 0;
   for (double& d : dynHi) d = 1;
@@ -110,7 +112,7 @@ double Performer::coverAt(int note, double dyn) const {
   // and A4 at 0.9 waver 21-29 c, the trombone's repeats spread 1.3 dB, the pop section's balance
   // falls to +3.2 dB: not yet.)
   static const bool kCurve = knob("PJ_BRASS_LIPCURVE", 0) > 0;
-  if (kCurve && note >= 0 && note < 128 && coverCurve[note][5] > 0) {
+  if ((kCurve || lipCurve_) && note >= 0 && note < 128 && coverCurve[note][5] > 0) {
     const float* c = coverCurve[note];
     const double x = std::clamp(dyn, 0.0, 1.0) * (Calibration::kCurve - 1);
     int a = std::min(int(x), Calibration::kCurve - 1), b = std::min(a + 1, Calibration::kCurve - 1);

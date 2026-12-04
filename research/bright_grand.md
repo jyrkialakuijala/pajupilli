@@ -292,3 +292,24 @@ Kept its own: the shorter scale and its stiffness (1.5-2.6 x the grand's from G2
 board, the close microphones. Not changed: single low partials missing at some keys (C2's third,
 C5's third); E5-A#5 still fall to -20 dB in ~1.2 s against the grand's 1.6-2.2 s. Octaves were
 checked and are in tune (2:1 within ~4 cents on both).
+
+## 12. The grand moved on: its 2026-12-02 voicing (2026-12-04, a candidate)
+
+The grand took, by the owner's ear on 2026-12-02, the hereditary felt (`relaxMix` 1) and lighter treble
+hammers with a steeper felt (`PJ_PIANO_TREBLEMH` 0.5, `_TREBLECOL` 3); the bright piano was kept out of
+both (`!bright`). By section 11's measure (the share above max(1.5 kHz, 3.5 f0) in the first half second,
+G2-D6, over the grand's) it no longer stood a shade over the grand:
+
+| velocity | 35 | 60 | 85 | 115 |
+|---|---|---|---|---|
+| section 11, the owner's (2026-11-25) | +1.2 | +4.4 | +3.3 | +3.3 |
+| 2026-12-04, as it is | -1.9 | -2.7 | -2.7 | -2.1 |
+| the grand's treble hammers alone | -6.1 | +0.4 | +1.0 | +1.3 |
+| the grand's felt alone | +2.8 | +2.0 | +0.3 | -0.4 |
+| both (`PJ_BRIGHT_GRANDWORK=1`) | -0.0 | +4.3 | +2.9 | +2.8 |
+
+As it is, at 60 its tenor (G2-E3) stood 2.3 dB under the grand, its treble (C5-D6) 8.7; with both
++3.8, +5.9 (F3-B4) and +2.3. The felt alone overshoots the middle (C4 +13). Each key played by the stroke
+that keeps its level (`src/brighttrim_data.h`, `tools/pianotrim.py --bright`). `tools/test.py`'s check now
+asks for section 11's shade (+1..+6 dB at 60/85/115, no register under the grand at 60), not the +6 dB
+median above 2 kHz from before the owner's word. Off until heard.

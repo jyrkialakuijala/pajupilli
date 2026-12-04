@@ -11,7 +11,9 @@
 namespace pajupilli {
 
 // The low-pass at os x fsOut (unity gain at DC, an odd length: its delay (n - 1) / 2 fast samples).
-inline std::vector<double> decimatorTaps(int os, double fsOut) {
+// stopHz > 0: flat to passHz, 80 dB down from stopHz instead (stopHz at fsOut / 2: nothing folds back
+// even above 20 kHz; the transition half as wide, twice the taps).
+inline std::vector<double> decimatorTaps(int os, double fsOut, double passHz = 0, double stopHz = 0) {
   auto i0 = [](double x) {
     double s = 1, t = 1;
     for (int k = 1; k < 30; ++k) {
@@ -20,10 +22,11 @@ inline std::vector<double> decimatorTaps(int os, double fsOut) {
     }
     return s;
   };
-  const double fsIn = os * fsOut, A = 80, dw = 2 * M_PI * 8000 / fsIn;
+  const bool edges = stopHz > 0 && passHz > 0 && passHz < stopHz;
+  const double fsIn = os * fsOut, A = 80, dw = 2 * M_PI * (edges ? stopHz - passHz : 8000) / fsIn;
   int n = int(std::ceil((A - 8) / (2.285 * dw))) + 1;
   n |= 1;
-  const double beta = 0.1102 * (A - 8.7), fc = 0.5 * fsOut / fsIn, c = 0.5 * (n - 1);
+  const double beta = 0.1102 * (A - 8.7), fc = edges ? 0.5 * (passHz + stopHz) / fsIn : 0.5 * fsOut / fsIn, c = 0.5 * (n - 1);
   std::vector<double> h(n, 0.0);
   double sum = 0;
   for (int i = 0; i < n; ++i) {
@@ -38,10 +41,10 @@ inline std::vector<double> decimatorTaps(int os, double fsOut) {
 
 class Decimator {
  public:
-  void init(int os, double fsOut) {
+  void init(int os, double fsOut, double passHz = 0, double stopHz = 0) {
     os_ = std::max(1, os);
     if (os_ == 1) return;
-    h_ = decimatorTaps(os_, fsOut);
+    h_ = decimatorTaps(os_, fsOut, passHz, stopHz);
     buf_.assign(2 * h_.size(), 0.0);
     pos_ = 0;
   }

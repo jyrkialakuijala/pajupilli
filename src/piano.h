@@ -130,6 +130,9 @@ struct PianoDesign {
   // bridge's share of it.
   double tilt = 0.4, sideTuneCents = 1.0, sideLoad = 0.4;
   double top = 10000, topTreble = 20000;  // modes up to here (Hz): the bass, from about key 40 up
+  // The strings with no damper take the bridge's motion, ringing in sympathy, x (their length / key
+  // openSymRef's)^openSym, openSymDb lower again (0, 0: all alike; Piano, PJ_PIANO_OPENSYM).
+  double openSym = 0, openSymDb = 0;
   double symTop = 0;  // (Hz: a string not played, ringing in sympathy, has its modes only to here; 0: all of them)
   double hammerWidth = 0.010;             // the felt's width on the string (m)
   // The concert grand's own voicing (designFor sets these; what is built on the grand keeps
@@ -303,6 +306,8 @@ class Piano {
     // modes; use: those computed now, in whole 16s. Struck or plucked it has them all, until its
     // damper has brought the ones above down 40 dB from their peak: hiPeak.)
     int sym = 0, use = 0;
+    bool own = false;     // (struck, its own sound not yet 30 dB down: ownPeak its loudest since)
+    float ownPeak = 0;
     int cUse = 1 << 30;   // (half pedal: its modes the lightened damper's contact takes, PJ_PIANO_HALFTOP)
     float hiPeak = 0;
     float tanH;           // the hammer meets it a little off the vertical
@@ -353,6 +358,14 @@ class Piano {
     bool hammerOn = false;
     bool hasDamper = true, damperDown = true;
     bool noSym = false;
+    // (a string with no damper ringing in sympathy, not from its own stroke: the bridge's motion reaches it
+    // x symDrive, shorter strings less, PJ_PIANO_OPENSYM; own: struck, until its sound has fallen 30 dB)
+    float symDrive = 1;
+    // (PJ_PIANO_SYMLOCAL: the treble bridge's extra give (topBridge) is the key's own, local: a string
+    // ringing along with others is coupled as without it, x symLoc both ways; symNow eases there in
+    // 20 ms once its own stroke has faded, and is 1 at once when struck)
+    float symLoc = 1, symNow = 1;
+    bool own = false;
     float engage = 1;     // the damper's felt: 0 lifted .. 1 resting on the strings
     float carry = 0;      // (half pedal: the share of the head's weight the rail carries)
     float acc = 0;        // how far the bridge moved at its strings in the last sample (m)
@@ -464,6 +477,7 @@ class Piano {
   double regionX_[kRegions] = {}, regionY_[kRegions] = {};
   int activeKeys_[kKeys], nActive_ = 0;
   bool asleep_ = true;
+  float symEase_ = 0;  // (symNow's pace per sample: 20 ms)
   bool allStrings_ = false;  // (awake: every string computed, wake())
   int clock_ = 0;
   Rng rng_{4242};

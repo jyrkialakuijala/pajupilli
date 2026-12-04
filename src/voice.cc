@@ -201,6 +201,7 @@ std::unique_ptr<Tube> Voice::makeModel(const Instrument& inst) {
   if (inst.plucked() && shakerInstrument(inst)) return std::unique_ptr<Tube>(new ShakerModel(inst));
   if (inst.plucked() && cymbal(inst)) return std::unique_ptr<Tube>(new CymbalModel(inst));
   if (inst.plucked() && jazzTom(inst)) return std::unique_ptr<Tube>(new TomModel(inst));
+  if (inst.plucked() && melodicTom(inst)) return std::unique_ptr<Tube>(new MelodicTomModel(inst));
   if (inst.plucked() && timpaniInstrument(inst)) return std::unique_ptr<Tube>(new TimpaniModel(inst));
   if (inst.plucked() && harpInstrument(inst)) return std::unique_ptr<Tube>(new HarpModel(inst));
   if (inst.plucked() && metalPerc(inst)) return std::unique_ptr<Tube>(new MetalPercModel(inst));
@@ -289,6 +290,8 @@ std::unique_ptr<Performer> Voice::makePlayer(Tube& t) {
     return std::unique_ptr<Performer>(new CymbalPlayer(static_cast<CymbalModel&>(t)));
   if (t.instrument().plucked() && jazzTom(t.instrument()))
     return std::unique_ptr<Performer>(new TomPlayer(static_cast<TomModel&>(t)));
+  if (t.instrument().plucked() && melodicTom(t.instrument()))
+    return std::unique_ptr<Performer>(new MelodicTomPlayer(static_cast<MelodicTomModel&>(t)));
   if (t.instrument().plucked() && timpaniInstrument(t.instrument()))
     return std::unique_ptr<Performer>(new TimpaniPlayer(static_cast<TimpaniModel&>(t)));
   if (t.instrument().plucked() && harpInstrument(t.instrument()))

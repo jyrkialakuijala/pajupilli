@@ -383,8 +383,10 @@ void ReedPlayer::render(float* out, int n) {
     const double vib = straight ? wheelVibratoDepth() : vibratoDepth();
     const double jaw = rp.vib < 0 ? (straight ? 0.0 : 1.0) : rp.vib;
     if (note_ >= 0) {
+      static const bool kDynFree = knob("PJ_DYNFREE", 0) > 0;  // (diagnosis: the dynamics past the note's calibrated range)
       const double dyn = bag_ ? std::clamp(0.5, dynLo[note_], std::max(dynLo[note_], dynHi[note_]))
-                              : std::clamp(dyn_ + breathCtl_ + velDyn_, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));
+                         : kDynFree ? std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0)
+                                    : std::clamp(dyn_ + breathCtl_ + velDyn_, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));
       playedDyn_ = dyn;
       const double lo = noteFrequency(inst_.lo), hi = noteFrequency(inst_.hi);
       const double fw = glideFrequency() * std::exp2(-inst_.transpose / 12.0);

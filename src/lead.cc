@@ -303,9 +303,10 @@ const LeadPatch kPatches[] = {
     // 64 Synth Brass 2: the ramp and a wide pulse, softer and slower.
     [] { LeadPatch p{"synth-brass-2"}; p.pulse = 0.6; p.pw = 0.4; p.ampA = 0.025; p.ampD = 0.6; p.ampS = 0.85;
          p.cutoff = -10; p.fltEnv = 1.3; p.fltA = 0.11; p.fltD = 0.5; p.fltS = 0.5; p.resScale = 0.4; return p; }(),
-    // 118 Melodic Tom: the sine (a skin's mode), its pitch falling from a few
-    // semitones above as the skin relaxes; the stick's noise; it dies away held.
-    [] { LeadPatch p{"melodic-tom"}; p.saw = 0; p.sine = 1; p.chiff = 0.6; p.ampA = 0.001; p.ampD = 0.35;
+    // 118 Melodic Tom, as it was until 2026-12-04 (-inst melodic-tom-circuit; now a set of
+    // concert toms, src/tom.cc): the sine, its pitch falling from a few semitones above; the
+    // stick's noise; it dies away held.
+    [] { LeadPatch p{"melodic-tom-circuit"}; p.saw = 0; p.sine = 1; p.chiff = 0.6; p.ampA = 0.001; p.ampD = 0.35;
          p.ampS = 0; p.cutoff = 12; p.fltEnv = 0.5; p.fltA = 0.001; p.fltD = 0.1; p.fltS = 0; p.resScale = 0.2;
          p.pitchEnv = 4; p.pitchTau = 0.12; p.relMul = 0.5; return p; }(),
     // 119 Synth Drum: the analog drum: a triangle-sine swept down an octave in
@@ -407,14 +408,16 @@ extern const Instrument kLeads[] = {
     {"lead-fusion-hot", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "lead"},
     {"synth-bass-1", 0, 20, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
     {"synth-bass-2", 0, 20, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
-    {"synth-bass-1-clean", 0, 28, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
-    {"synth-bass-2-clean", 0, 28, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
+    // (The clean ones from key 20 as the full ones, 2026-12-04: their oscillators, filters and levels carry on below 28 as above
+    // it, within 1 dB a key; until then they stopped at 28 and a lower key jumped an octave up. PJ_SYNTHBASS_CLEANLOW=0: 28, as before.)
+    {"synth-bass-1-clean", 0, 20, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
+    {"synth-bass-2-clean", 0, 20, 67, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
     {"synth-strings-1", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "strings"},
     {"synth-strings-2", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "strings"},
     {"synth-voice", 0, 41, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "voice"},
     {"synth-brass-1", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "brass"},
     {"synth-brass-2", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "brass"},
-    {"melodic-tom", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "tom"},
+    {"melodic-tom-circuit", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "tom"},
     {"synth-drum", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "drum"},
     {"pad-new-age", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
     {"pad-warm", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},

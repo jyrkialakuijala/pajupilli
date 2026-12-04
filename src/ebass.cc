@@ -446,6 +446,7 @@ SlapBassPlayer::SlapBassPlayer(ElectricBassModel& m, int program) : BassLinePlay
   thumbV_ = knob("PJ_SLAP_THUMBV", 1.0);
   thumbAt_ = knob("PJ_SLAP_THUMBAT", 0.265);
   ghostV_ = knob("PJ_SLAP_GHOST", 40);
+  lhSlap_ = knob("PJ_SLAP_LEFT", 1) > 0.5;  // (the fretting hand's slap; 0: a plain ghost, as until 2026-12-04)
   log_ = knob("PJ_SLAP_LOG", 0) > 0.5;
   force_ = int(knob("PJ_SLAP_FORCE", 0));
   flesh_ = knob("PJ_SLAP_FLESH", 0.0);
@@ -456,8 +457,8 @@ SlapBassPlayer::SlapBassPlayer(ElectricBassModel& m, int program) : BassLinePlay
 
 SlapBassPlayer::~SlapBassPlayer() {
   if (knob("PJ_SLAP_COUNT", 0) > 0.5)
-    std::fprintf(stderr, "slap: thumbs %d pops %d ghosts %d hammers %d pulls %d upstrokes %d\n", count_[0], count_[1], count_[2], count_[3],
-                 count_[4], count_[5]);
+    std::fprintf(stderr, "slap: thumbs %d pops %d ghosts %d hammers %d pulls %d upstrokes %d (left-hand slaps %d of the ghosts)\n", count_[0], count_[1],
+                 count_[2], count_[3], count_[4], count_[5], count_[6]);
 }
 
 double SlapBassPlayer::ur2() {
@@ -527,6 +528,20 @@ void SlapBassPlayer::decide(size_t k) {
   // (PJ_SLAP_FORCE, for measuring: 1 every note thumbed, 2 every note popped.)
   if (force_ == 1) pop = false;
   if (force_ == 2) pop = true;
+  // The fretting hand's own slap (research/slap_bass_1.md 2.4, 5.5 item 5): a ghost straight after a thumb (within 0.2 s)
+  // in a line that pops (the next key seen to be a pop; or, half the time, a pop within the last 1.2 s), Mark King's
+  // triplet: thumb, the left hand flat across the strings, pop. (A file's keys are seen 60 ms ahead: a sixteenth's next key mostly is not.)
+  if (ghost && !force_ && lhSlap_ && lastT_ == thumbT_ && p.t - thumbT_ < 0.2) {
+    const int dn = thumbMidi_ >= 0 ? nextMidi - thumbMidi_ : -99;
+    const bool popNext = next >= 0 && next < 0.2 &&
+                         (prog_ == 1 ? (dn >= 9 / popBias_ && dn <= 16) || nextMidi >= 64 - 8 * (popBias_ - 1) : nextMidi >= 38);
+    if (popNext || (p.t - popT_ < 1.2 && ur2() < 0.5)) {  // (a groove's ghost: the hand or the thumb muted, half and half)
+      p.tech = kLeft;
+      p.pre = 0.002;
+      rise_[p.midi] = 0;
+      return;
+    }
+  }
   if (ghost && !force_) {
     p.tech = kGhost;
     p.pre = pop && p.midi >= 38 ? 0.010 : 0.0015;
@@ -553,6 +568,7 @@ void SlapBassPlayer::decide(size_t k) {
   lastVel_ = p.vel;
   meanVel_ += 0.15 * (v - meanVel_);
   if (p.tech == kThumb) { thumbMidi_ = p.midi; thumbT_ = p.t; }
+  if (p.tech == kPop) popT_ = p.t;
 }
 
 void SlapBassPlayer::render(float* out, int n) {
@@ -656,6 +672,22 @@ void SlapBassPlayer::strike(int s, int fret, const Asked& a) {
   }
   if (t == kPop && s < 2) t = kThumb;
   g.mute(s, 0);
+  if (t == kLeft) {
+    // The fretting hand slapped flat across the strings near where it is (its four fingers, a finger a string, each ~10 g
+    // at 1-2 m/s with the arm behind it, 12 mm of flesh): it drives them onto the frets under it and stays, muting them
+    // where it lies: a broadband "chk" with no pitch. (The thumb's contact, mirrored to the saddle's end: the modes'
+    // shapes are the same there.)
+    const double at = L - L * std::exp2(-std::max(hand_, 1.0) / 12.0) + 0.005;
+    const double sp = (0.9 + 1.1 * v) * dynK * (0.9 + 0.2 * ur());
+    for (int k = 0; k < kStrings; ++k) {  // (a note still sounding is stopped by it too)
+      g.fret(k, 0);
+      g.mute(k, knob("PJ_SLAP_GHOSTMUTE", 200), std::max(0.05, at));
+      g.thump(k, sp * (0.9 + 0.2 * ur()), at + 0.004 * (ur() - 0.5), 1.5, 0.012, 0.01, 2e4, 30, 0.001 + 0.001 * ur(), flesh_);
+    }
+    ++count_[2];
+    ++count_[6];
+    return;
+  }
   if (t == kGhost) {
     // The fretting hand lies on the string without pressing it (where it would have fretted):
     // what sounds is the stroke and the frets, no pitch.

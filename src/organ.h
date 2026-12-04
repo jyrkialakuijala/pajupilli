@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "decimator.h"
 #include "organbox.h"
 #include "organnave.h"
 #include "organpipe.h"
@@ -71,6 +72,8 @@ struct AnyPipe {
   void close(double secs = 0) { reed ? r.close(secs) : f.close(secs); }
   bool awake() const { return reed ? r.awake() : f.awake(); }
   bool openPipe() const { return !reed && f.openPipe(); }
+  bool chimneyTop() const { return !reed && f.tube(); }  // (its top a chimney's, at topRise())
+  double topRise() const { return f.topRise(); }
   float sample(float wind, float room) { return reed ? r.sample(wind, room) : f.sample(wind, room); }
   float top() const { return reed ? 0.0f : f.top(); }
   float puff() const { return reed ? 0.0f : f.puffOut(); }
@@ -83,7 +86,7 @@ class OrganModel : public Tube {
  public:
   explicit OrganModel(const Instrument& inst);
   ~OrganModel() override;
-  static constexpr int kLo = 36, kHi = 96;
+  static constexpr int kLo = 36, kHi = 96, kPedalHi = kLo + 31;  // (the Pedal: C2..G4)
   void open(int midi);
   void close(int midi);
   void setSwell(double s);  // 0 closed .. 1 open
@@ -110,6 +113,9 @@ class OrganModel : public Tube {
   // sw-pos, hw-ped, sw-ped, pos-ped), tremulants (tremsw, trempos); every
   // other stop retired.
   void setRegistration(const std::string& stops);
+  // The tremulants' rates for the piece (Hz; 0: their own, PJ_TREM_RATE): the organist's speed knob,
+  // set to a subdivision of the beat (src/midifile.cc, PJ_TREM_SYNC). The motor's phase stays free.
+  void setTremRates(double sw, double pos) { tremRateSw_ = sw; tremRatePos_ = pos; setTremulants(); }
   // The pedal's stops on the lowest key held on any manual below the split
   // (when a part has no pedal of its own).
   void setAutoPedal(bool on) {
@@ -138,8 +144,14 @@ class OrganModel : public Tube {
     float gain = 1;  // its rank's level (the voicer's regulation)
     double hz = 0, target = 0;
     int key = 0, stop = 0, os = 1;  // (os: its oversampling)
+    // (os > 1: its mouth's, top's and puff's sound brought down to the output's rate by a proper low-pass,
+    // src/decimator.h, flat to 20 kHz, 80 dB down from 24; PJ_ORGAN_DECIM=1: from 28 kHz; 0: a plain
+    // average of os samples, as before 2026-12-04)
+    Decimator dec, decTop, decPuff;
+    bool decOn = false, decClear = true;
     int div = 0;      // its division (its chest's wind)
     float flow = 0;   // its flow at the working pressure (L/s)
+    float footC = 0, footPrev = 0;  // (its foot's air per unit of pressure, L: PJ_WIND_FEET; the foot's last)
     bool pedal = false;
     bool keyed = false;  // its key down and its stop drawn
     double baseRatio = 1;  // (its calibrated tuning, before the pajupilli intonation's offset)
@@ -158,6 +170,10 @@ class OrganModel : public Tube {
     } log;
     Vec3 at;
     float hear = 1;  // how strongly its jet hears the field at its mouth
+    // (a Trompette en chamade's pipe: horizontal on the Positiv's front, its bell out over the rail,
+    // aimed into the nave; only fieldShare of its sound into the case's field: PJ_ORGAN_CHAMADE)
+    bool chamade = false;
+    float fieldShare = 1;
     // (its own paths to the listener, src/organroom.h: its mouth's source and
     // its top's, -1 none; its last block's sound, gain applied; sounding in it)
     int rsrc = -1, rtop = -1;
@@ -200,6 +216,7 @@ class OrganModel : public Tube {
   float sample() override;
   void addRank(int stop);
   void calibrate();
+  void calSummary(const std::vector<float>& err);
   void linkNeighbours();
   void pedalUpdate();
   void refreshKeys();
@@ -261,6 +278,11 @@ class OrganModel : public Tube {
   // or closing time, drawn afresh at each press and release (the base +-
   // PJ_ORGAN_PALLETVAR; the bass's and the pedal's bigger pallets slower).
   float palletOpen_[4][128] = {}, palletClose_[4][128] = {};
+  // Each key's channel on each chest (src/organwind.h groove(), PJ_WIND_GROOVE): its pallet open (a
+  // pipe of the division keyed on it), the channel's litres at middle C (0: none), the pedal's x,
+  // its pallet's L/s, a pipe's foot's litres per L/s of its flow (PJ_WIND_FEET; 0: none).
+  bool grooveOpen_[4][128] = {};
+  double grooveL_ = 0, groovePed_ = 4, palletG_ = 108, feetS_ = 0;
   float touch_[128] = {};    // (each key's touch at its press: its release as soft)
   // The melody's finger, played live (decided at each key-down from what has
   // been played): after a long melody note (1 s or more, at C4 or above, in
@@ -288,9 +310,20 @@ class OrganModel : public Tube {
   bool held_[128] = {}, pedalOn_[128] = {};
   bool heldOn_[4][128] = {};
   bool coupler_[4][4] = {};  // [from][to]: the from-division's stops sound on the to-division's keys
+  // The octave couplers on a manual's own chest ("sw-sub", "sw-super", "hw-sub" ... : a key of it, or
+  // one coupled to it, opens its chest's key an octave below or above too; past C2 or C7 there is no
+  // pipe and nothing sounds, as on a chest of 61 notes); keys sounding by them alone, for the tuning.
+  bool octDown_[4] = {}, octUp_[4] = {};
+  bool octHeld_[128] = {};
+  bool keyOnChest(int div, int k) const;
+  // (-inst organ: the Pedal on the bass line's key, PJ_ORGAN_BASSLINE; the key it plays now, -1 none)
+  int bassKey_ = -1;
+  long bassAt_ = 0;
+  int bassKey(int lowest);
   bool byManual_ = false, autoPedal_ = false, zones_ = false;    // ("all": playing by manuals, the registration set by setRegistration)
   bool manualRanks_ = false;
-  bool tremSw_ = false, tremPos_ = false;
+  bool tremSw_ = false, tremPos_ = false, tremAll_ = false, tremDoux_ = false;  // (tremall: the whole organ's; tremdoux: gentle)
+  double tremRateSw_ = 0, tremRatePos_ = 0;  // (the piece's rates, Hz; 0 their own)
   int split_ = 55;
   std::vector<Pipe> pipes_;
   std::vector<int> byKey_[128];
@@ -342,6 +375,12 @@ class OrganModel : public Tube {
   std::vector<std::array<float, kBlock>> encOut_;
   std::vector<std::array<double, 4>> encDemand_;
   float church_[kBlock] = {}, windNow_[4] = {1, 1, 1, 1};
+  // (the wind's pressures sample by sample over the last block, read by the pipes one block on:
+  // PJ_WIND_SMOOTH; 0: the block's first only, held, as before 2026-12-04)
+  float windBlk_[4][kBlock] = {};  // (set to 1 in the constructor)
+  bool windSmooth_ = true;
+  float windFix_ = 0;  // (PJ_WIND_FIX > 0: every chest held there, to measure the pipes' own response)
+  void setTremulants();
   int blockPos_ = kBlock;
   std::unique_ptr<WorkPool> pool_;
   bool sharedPool_ = false;  // (its boxes on TaskPool::shared())
@@ -351,6 +390,9 @@ class OrganModel : public Tube {
   int micPos_ = 0;
   float last_ = 0;
   std::vector<float> side_, sideOut_;
+  // (the enclosures' fields' diffuse rest, src/organbox.h: each one's (Enclosure::rest), their sum into the nave)
+  std::vector<std::array<std::array<float, kBlock>, 3>> encRest_;
+  float naveDiff_[16] = {};
 };
 
 class OrganPlayer : public Performer {
@@ -362,7 +404,10 @@ class OrganPlayer : public Performer {
   void lookAhead(const int* keys, int n) { m_.setLookAhead(keys, n); }
   void noteOffManual(int division, int midi) { m_.closeOn(division, midi); }
   void setRegistration(const std::string& stops) { m_.setRegistration(stops); }
+  void setTremRates(double sw, double pos) { m_.setTremRates(sw, pos); }
   void setSwellOpening(double s) { swellFixed_ = s; }
+  // (a file's own swell pedal, its expression: 0 closed .. 1 open; over the plan's openings once given)
+  void setFileSwell(double s) { fileSwell_ = s; }
   void setAutoPedal(bool on) { m_.setAutoPedal(on); }
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
@@ -375,11 +420,18 @@ class OrganPlayer : public Performer {
   OrganModel& m_;
   const char* lastDyn_ = nullptr;
   double swellFixed_ = -1;  // (>= 0: set by a plan, not the dynamics)
+  double fileSwell_ = -1;   // (>= 0: the file's expression, CC 11, moving the swell)
   // The keyboard in zones (-inst organ-88): each key's division and the key
   // it plays there, kept for its release; the level last registered.
   bool zones_ = false;
   int split1_ = 48, split2_ = 65, pedalUp_ = 12;
   int keyDiv_[128], keyTo_[128];
+  // (a line crossing a split stays on its division near it: the recent notes, when, which key, where)
+  struct Recent { double at; int key, div; };
+  Recent recent_[16] = {};
+  int recentN_ = 0;
+  double clock_ = 0;
+  int zoneOf(int midi);
   int level_ = -2;
   const char* lastLevel_ = nullptr;
 };

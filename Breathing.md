@@ -507,6 +507,16 @@ until heard). The open and the muted trumpet, one line at a time; not a brass se
 - **Quick lines** have no subdivision to spare: a sip of 0.07 to 0.2 s out of one note.
 - **Air used** (from memory, to be looked up): 0.16 l/s at mezzo-forte, ten times for 25 dB,
   a little less going up; 4.5 l in all.
+  **Looked up 2026-12-04, the figures kept.** Kruger, McClean and Kruger (ICMPC9, Bologna 2006, "A Comparative
+  Study of Air Support in the Trumpet, Horn, Trombone and Tuba"; flow measured in l/s at the bell) give only the
+  directions: the mouth's pressure rises and the flow falls as the pitch rises, on all four, both moving with the
+  dynamics; the larger bores take less pressure and more flow in their own ranges (the x1.5 and x2.1 below); the
+  same pitch is not the same air on different instruments, against Jacobs. Their figures are in a plot with no
+  numbers in the text. Fletcher and Tarnopolsky (JASA 105(2), 1999, 874-881): mouth pressures 4 to 13 kPa for high notes,
+  25 kPa the most any player reached; twice the pressure about +3 dB; the lips' generator at most ~1 W at 25 kPa,
+  at an efficiency of 0.1 % (soft) to 3 % (loud). The loudest flow is then ~1 W / 0.03 / 25 kPa = 1.3 l/s. The plan's
+  rule gives ~1.0 l/s for fortissimo, 20 dB over mezzo-forte. The mezzo-forte 0.16 l/s itself stays unconfirmed by a
+  number read from a page.
 - **The level** leans by the effort (4.6) by 0.8 dB for 2 kPa, under the volume line.
 - **The other brass** (2026-12-03): the horn, the trombone and the tuba breathe by the same plan,
   their tones taking x1.0, x1.5 and x2.1 the trumpet's air at a key (`PJ_BRASS_BREATHS`; from memory

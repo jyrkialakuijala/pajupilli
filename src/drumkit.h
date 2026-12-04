@@ -50,6 +50,9 @@ constexpr int kKeyCaxixi = 2;
 bool& caxixiPlays();
 int drumVelocity(int gmKey, Kit kit, int velocity, int program = -1);
 double drumGainDb(const char* inst);  // the player's share (the room hears it)
+// The drum table's rows (src/drumcal_data.h; PJ_DRUMCAL_TABLE=0: the table of 2026-11-21, drumcal_old_data.h).
+struct DrumCal;
+const DrumCal* drumCalRows(int* n);
 // The bass drum the drummer brought for this piece (src/kick.cc kKicks): keys 35 and 36 play it.
 // Chosen by chooseKick from the piece's setup (-play); nullptr: the 18" jazz kick. PJ_KICK_KIND
 // names one for every piece. The kinds share the 18"'s calibration (one key map, one gain).

@@ -52,7 +52,15 @@ class StickSnare {
     double z = 1, v = 0, m = 0.015, G = 0;
     int age = 0;
     bool on = false;
+    // (PJ_SSNARE_STICKS) its dent last sample (m), whether it has landed; a stroke waiting for it to
+    // leave the head: speed, place, mass
+    double x = 0;
+    bool hit = false, pend = false;
+    double pSpeed = 0, pR = 0, pTheta = 0, pMass = 0;
   };
+  // Down on the head, or on its way there: a stroke now is the other stick's, or waits.
+  static bool busy(const Stick& s) { return s.on && (s.x > 0 || !s.hit); }
+  void throwStick(Stick& s, double speed, double r, double theta, double mass);
   struct Ring { float x = 0, v = 0, a11, a12, a21, a22, gain, pan; };
   Snare snare_;
   double fs_, dt_, R_;
@@ -96,7 +104,7 @@ class StickSnarePlayer : public Performer {
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   void render(float* out, int n) override;
-  void setHold(bool h) override { hold_ = h; }
+  void setHold(bool h) override;
   void seed(unsigned s) override { rng_.reseed((uint64_t(4241) << 32) | s); }
   static double stickSpeed(int velocity, double dynamics);  // m/s
 
@@ -108,7 +116,7 @@ class StickSnarePlayer : public Performer {
   int hand_ = 0;
   // The roll: held, its velocity; the next hand stroke's time; the bounces
   // to come (time, hand, speed).
-  bool rolling_ = false;
+  bool rolling_ = false, rollKey_ = false;  // (rollKey_: key 36 down)
   int rollVel_ = 0;
   double rollT_ = 0, nextStroke_ = 0;
   struct Bounce { double t; int hand; double speed; };

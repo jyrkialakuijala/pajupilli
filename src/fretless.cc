@@ -145,6 +145,9 @@ FretlessBassPlayer::FretlessBassPlayer(FretlessBassModel& m) : Performer(m), m_(
   slip_ = knob("PJ_FRETLESS_SLIP", 3.5);
   angle_ = knob("PJ_FRETLESS_ANGLE", 0.65);
   place_ = knob("PJ_FRETLESS_PLACE", 0.09);
+  bendMem_ = knob("PJ_FRETLESS_BENDMEM", 4);
+  // (the roundwounds' squeak under a sliding finger: x; 0 none, as until 2026-12-04; flatwounds have none)
+  squeak_ = knob("PJ_FRETLESS_FLATS", 0) > 0.5 ? 0.0 : knob("PJ_FRETLESS_SQUEAK", 1);
   seed(0);
 }
 
@@ -416,7 +419,10 @@ void FretlessBassPlayer::steer(int s, double dt) {
     if (!hold_) m_.bass().damp(s, 40);
   }
   l.age += dt;
-  if (l.fret <= 0 || l.harmonic) return;  // (the nut, or a harmonic: nothing to steer)
+  if (l.fret <= 0 || l.harmonic) {  // (the nut, or a harmonic: nothing to steer)
+    if (squeak_ > 0) m_.bass().rub(s, 0, 0);
+    return;
+  }
   // The band, heard again when it changes and every 50 ms.
   if (band_ && ji_ > 0 && !tunedToMaqam() && (band_->version() != l.bandVersion || t_ - l.lastSolve > 0.05)) {
     l.bandVersion = band_->version();
@@ -473,6 +479,18 @@ void FretlessBassPlayer::steer(int s, double dt) {
   const double pos = std::max(0.3, (l.slide ? l.pos : l.fret + cents / 100) + (vib + 200 * roll_) / 100);
   if (!l.slide) l.pos = l.fret + cents / 100;
   m_.bass().stop(s, pos);
+  if (squeak_ > 0) {
+    // The fingertip sliding (a slide, a scoop, the landing's correction; not the vibrato, which rolls it): its speed along
+    // the string over the outer winding's pitch, the ridges a second it rides over (E 0.70 mm .. G 0.45 [E]: roundwounds'
+    // wrap wire: 0.5-0.7 mm, research/bass_section.md 6.5); faster, a little harder; the level 25-40 dB under the note
+    // (research/steel_guitar.md 5.2 [E]): -34 dB on a 2-semitone slide. Below 3 cm/s it hardly catches.
+    static const double kPitch[kStrings] = {0.70e-3, 0.62e-3, 0.55e-3, 0.45e-3};
+    const double L = m_.bass().spec().scale;
+    const double v = l.lastPos >= 0 ? std::fabs(L * (std::exp2(-l.lastPos / 12) - std::exp2(-l.pos / 12))) / dt : 0.0;
+    l.lastPos = l.pos;
+    if (l.held && v > 0.03) m_.bass().rub(s, v / kPitch[s], squeak_ * 1.6 * std::sqrt(std::min(v, 2.0) / 0.5));
+    else m_.bass().rub(s, 0, 0);
+  }
   if (log_ >= 2 && s == last_) say(stderr, "finger t=%.4f string %d cents %+.2f band %+.2f to %+.2f at %.4f\n", t_, s, 100 * (pos - l.fret), l.band, l.bandTo, pos);
 }
 
@@ -488,7 +506,10 @@ void FretlessBassPlayer::render(float* out, int n) {
       else release(pend_.front().midi);
       pend_.erase(pend_.begin());
     }
-    if (std::fabs(roll_) > 0.02) bendSeen_ = true;
+    // (The file bending its own notes: the player leaves out his scoops and open strings while it does, PJ_FRETLESS_BENDMEM s
+    // after the last bend; 0: for the rest of the piece, as until 2026-12-04, when one bend changed the player for good.)
+    if (std::fabs(roll_) > 0.02) { bendSeen_ = true; lastBend_ = t_; }
+    else if (bendSeen_ && bendMem_ > 0 && t_ - lastBend_ > bendMem_) bendSeen_ = false;
     for (int s = 0; s < kStrings; ++s) steer(s, dt);
     tick(dt);
     t_ += dt;

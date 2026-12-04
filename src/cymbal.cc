@@ -170,6 +170,9 @@ CymbalSpec cymbalSpec(int which) {
   }
   p.lossA *= knob("PJ_CYM_LOSSA", 1);
   p.lossB *= knob("PJ_CYM_LOSSB", 1);
+  // (the rides: the blow's own sound, PJ_CYM_CLICK; 0 as before 2026-12-04. The crashes, splash and
+  // china, struck with the shoulder at the edge, not yet: their attack is the owner's as it stands)
+  if (s.ride) s.click = knob("PJ_CYM_CLICK", 1);
   s.wood = knob("PJ_CYM_WOOD", s.wood);
   s.bellGain *= knob("PJ_CYM_BELL", 1);
   s.choke = knob("PJ_CYM_CHOKE", s.choke);
@@ -236,6 +239,16 @@ Cymbal::Cymbal(double fs, const CymbalSpec& spec, uint32_t seed)
     bPi_[k] = float(d * std::sin(w * dt_));
     bW_[k] = float(w);
   }
+  // (Heard as a slender rod sounds, PJ_CYM_WOODRAD (rides; 0: the three alike, as before 2026-12-04):
+  // a bending wave on the stick outruns sound above ~1.3 kHz, and there the whole length radiates;
+  // below it the stick's segments cancel. The rod's sound per m/s at the tip, from its mode shapes as
+  // compact dipoles summed along it with the air's phase over the sphere: 324 Hz 0.0038, 892 Hz
+  // 0.059, 1749 Hz 0.37 Pa at the microphones' distance; the third kept as it was, the first two
+  // that much under it: 0.0103 and 0.160 of it.)
+  if (s_.ride && knob("PJ_CYM_WOODRAD", 1) > 0) {
+    woodW_[0] = 0.0103f;
+    woodW_[1] = 0.160f;
+  }
   const double wf[3] = {324, 892, 1749};
   for (int k = 0; k < 3; ++k) {
     const double w = 2 * kPi * wf[k], d = std::exp(-6.91 / 0.04 * dt_);
@@ -260,7 +273,9 @@ Cymbal::Cymbal(double fs, const CymbalSpec& spec, uint32_t seed)
   // coincidence pitch only the edge sounds (the faces cancel).
   int maxM = 0;
   for (int k = 0; k < plate_.modes(); ++k) maxM = std::max(maxM, plate_.diameters(k));
-  const int kR = 20, kT = std::clamp(2 * maxM + 16, 64, 256);
+  // (PJ_CYM_MICR: the sum's radii, 20; 80 and more converge: research/cymbals_built.md 6)
+  static const int kR = std::max(4, int(knob("PJ_CYM_MICR", 20)));
+  const int kT = std::clamp(2 * maxM + 16, 64, 256);
   const PlateSpec& ps = s_.plate;
   const double fCoin = kC * kC * std::sqrt(12.0) / (2 * kPi * ps.thickness * std::sqrt(ps.E / (ps.rho * (1 - ps.nu * ps.nu))));
   const int n = plate_.modes();
@@ -292,6 +307,23 @@ Cymbal::Cymbal(double fs, const CymbalSpec& spec, uint32_t seed)
       const double eff = std::min(1.0, std::sqrt(plate_.frequency(k) / fCoin));
       mic_[mic][k] = float((g[mic][k].real() < 0 ? -1 : 1) * std::abs(g[mic][k]) * kRho / (2 * kPi) * eff);
     }
+  }
+  if (s_.click > 0) {
+    // The blow's own sound, heard by the microphones' rule for this plate (each mode's pressure x
+    // min(1, sqrt(f / coincidence))): three zero-pole pairs, fitted within 0.4 dB of it from 150 Hz
+    // to 20 kHz (bilinear); below c / (2 pi R) the back face's opposite push round the edge (a
+    // first-order high-pass there).
+    const double zr[3] = {0.00929, 0.05579, 0.28961}, pr[3] = {0.02459, 0.12458, 0.79984};
+    const double K = 2 * fs_;
+    for (int i = 0; i < 3; ++i) {
+      const double a = 2 * kPi * zr[i] * fCoin, b = 2 * kPi * pr[i] * fCoin;
+      clickB0_[i] = float((K + a) / (K + b));
+      clickB1_[i] = float((a - K) / (K + b));
+      clickA1_[i] = float((b - K) / (K + b));
+    }
+    clickB0_[0] *= 1.19339f;
+    clickB1_[0] *= 1.19339f;
+    clickA_ = float(std::exp(-kC / s_.plate.radius * dt_));
   }
   press_.assign(edge_.size(), 0.0f);
   {
@@ -327,6 +359,11 @@ void Cymbal::reset() {
   std::fill(wRe_, wRe_ + 3, 0.0f);
   std::fill(wIm_, wIm_ + 3, 0.0f);
   prev_[0] = prev_[1] = bPrev_ = 0;
+  for (int mic = 0; mic < 2; ++mic) {
+    std::fill(clickBuf_[mic], clickBuf_[mic] + kClickLen, 0.0f);
+    std::fill(clickZ_[mic], clickZ_[mic] + 3, 0.0f);
+    clickHp_[mic] = clickIn_[mic] = 0;
+  }
   choke_ = 0;
   asleep_ = true;
   quiet_ = 0;
@@ -340,6 +377,16 @@ void Cymbal::stick(double speed, double r, double theta, bool shoulder) {
   plate_.shape(r, theta, sPhi_.data());
   double g = 0;
   for (int k = 0; k < plate_.modes(); ++k) g += double(sPhi_[k]) * sPhi_[k];
+  if (s_.click > 0) {
+    // (the blow's sound reaches each microphone by its own path: the nearer one first)
+    double d[2];
+    for (int mic = 0; mic < 2; ++mic) d[mic] = std::sqrt(std::pow(sx_ - (mic ? 1 : -1) * s_.micX, 2) + sy_ * sy_ + s_.micZ * s_.micZ);
+    const double dmin = std::min(d[0], d[1]), rhoH = s_.plate.rho * s_.plate.thickness;
+    for (int mic = 0; mic < 2; ++mic) {
+      clickK_[mic] = float(s_.click * kRho / (2 * kPi * d[mic] * rhoH));
+      clickDelay_[mic] = float(std::min((d[mic] - dmin) / kC * fs_, kClickLen - 2.0));
+    }
+  }
   sm_ = shoulder ? 0.030 : 0.012;   // what of the stick is behind the blow (kg)
   sK_ = shoulder ? 4e8 : 1.2e9;     // hickory on bronze, 4/3 E sqrt(R) (N/m^1.5)
   // Inside the bell's rim the cup takes part of the blow (its own modes).
@@ -437,9 +484,25 @@ float Cymbal::sample() {
     const float re = wRe_[k], im = wIm_[k];
     wRe_[k] = wPr_[k] * re - wPi_[k] * im;
     wIm_[k] = wPi_[k] * re + wPr_[k] * im;
-    wood += wRe_[k];
+    wood += woodW_[k] * wRe_[k];
   }
-  (void)F;
+  // The blow's own sound (s_.click): while the stick presses, the plate under it is pushed down as a
+  // whole, the volume's acceleration F / (rho h) whatever the bending does (Cremer & Heckl: the
+  // drive point's near field, the one sound a point force on a plate makes below coincidence),
+  // heard as a monopole from the strike point, the plate its own baffle (p = rho0 F / (2 pi d rho
+  // h)), at each microphone by its own distance. The modes' sum cannot give it: their weights are
+  // each mode's own, under-sampled sums over the plate (research/cymbals_built.md 6).
+  float clk[2] = {0, 0};
+  if (s_.click > 0) {
+    const int pos = clickPos_ = (clickPos_ + 1) & (kClickLen - 1);
+    for (int mic = 0; mic < 2; ++mic) {
+      clickBuf_[mic][pos] = F * clickK_[mic];
+      const float d = clickDelay_[mic];
+      const int i = int(d);
+      const float fr = d - float(i);
+      clk[mic] = clickSound(mic, (1 - fr) * clickBuf_[mic][(pos - i) & (kClickLen - 1)] + fr * clickBuf_[mic][(pos - i - 1) & (kClickLen - 1)]);
+    }
+  }
   // The microphones: the plate's modes by their weights (pressure from the
   // surface's acceleration); the cup as a small piston; the stick's ring.
   const float* v = plate_.v();
@@ -454,7 +517,7 @@ float Cymbal::sample() {
     float s = 0;
     const float* w = mic_[mic].data();
     for (int k = 0; k < n; ++k) s += w[k] * v[k];
-    y[mic] = (s - prev_[mic]) * float(fs_) + bellP + woodP;
+    y[mic] = (s - prev_[mic]) * float(fs_) + bellP + woodP + clk[mic];
     prev_[mic] = s;
   }
   const float gn = float(s_.gain);
@@ -484,6 +547,19 @@ float Cymbal::sample() {
     quiet_ = 0;
   }
   return mono;
+}
+
+float Cymbal::clickSound(int mic, float x) {
+  clickHp_[mic] = clickA_ * (clickHp_[mic] + x - clickIn_[mic]);
+  clickIn_[mic] = x;
+  float y = clickHp_[mic];
+  float* z = clickZ_[mic];
+  for (int i = 0; i < 3; ++i) {  // (transposed direct form II, one zero and one pole each)
+    const float o = clickB0_[i] * y + z[i];
+    z[i] = clickB1_[i] * y - clickA1_[i] * o;
+    y = o;
+  }
+  return y;
 }
 
 CymbalModel::CymbalModel(const Instrument& inst)

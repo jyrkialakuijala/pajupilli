@@ -78,7 +78,10 @@ class HandDrum {
     double muteForce = 0, muteTime = 0, muteDamp = 1, muteR = -1;
     double click = 1;  // (the contact's own crack: the air squeezed out between the fingers and the skin)
   };
-  void strike(double speed, double r, double theta, const Gesture& g);
+  // hand: 0 or 1, the striker (the hand, or the timbalero's stick). PJ_HD_HANDS: a hand still down on
+  // the head (its blow, or its fingers left there) gives the stroke to the other when that one is
+  // free, else the stroke waits until it is off (0: one striker, thrown again at once: a click).
+  void strike(double speed, double r, double theta, const Gesture& g, int hand = 0);
   float sample();
   void reset();
   bool asleep() const { return asleep_; }
@@ -86,22 +89,32 @@ class HandDrum {
   Membrane& head() { return head_; }
 
  private:
-  void place(double r, double theta, double band = -1);
   void shapeAt(double r, double theta, double band, std::vector<float>& phi, double& g);
   HandDrumSpec s_;
   double fs_, dt_;
   Membrane head_;
-  std::vector<float> phi_;
-  // The striker.
-  double zb_ = 1, vb_ = 0;
-  bool active_ = false, hit_ = false, mute_ = false;
-  double muteLeft_ = 0, hitAt_ = 0, gPhi_ = 0;
-  // This stroke's hand (from its Gesture): mass, stiffness, the arm's lift,
-  // the fingers left on the head and where they lie (their own shape).
-  double mass_ = 0.03, K_ = 1e6, lift_ = 12, muteForce_ = 0, muteDamp_ = 0;
+  // The strikers: the two hands (or sticks).
+  struct Striker {
+    std::vector<float> phi;
+    double zb = 1, vb = 0;
+    bool active = false, hit = false, mute = false;
+    double muteLeft = 0, hitAt = 0, gPhi = 0;
+    // This stroke's hand (from its Gesture): mass, stiffness, the arm's lift,
+    // the fingers left on the head and where they lie (their own shape).
+    double mass = 0.03, K = 1e6, lift = 12, muteForce = 0, muteDamp = 0;
+    std::vector<float> phiMute;
+    double gMute = 0;
+    // (PJ_HD_HANDS) its force last sample; the fingers' lift time (30 ms; 4 ms with a stroke
+    // waiting); a stroke waiting for it to leave the head.
+    float lastF = 0;
+    double muteFade = 0.03;
+    bool pend = false;
+    double pSpeed = 0, pR = 0, pTheta = 0;
+    Gesture pG;
+  } st_[2];
+  static bool busy(const Striker& k) { return k.active && (k.lastF > 0 || k.mute || !k.hit); }
+  void throwStriker(Striker& k, double speed, double r, double theta, const Gesture& gs);
   double clickG_ = 1;
-  std::vector<float> phiMute_;
-  double gMute_ = 0;
   // The pipe: modal pressures, their speeds; the swept volume's history.
   int np_ = 0;
   double pw_[4] = {}, pg_[4] = {}, pp_[4] = {}, pv_[4] = {}, pmean_[4] = {};

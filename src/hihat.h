@@ -69,7 +69,10 @@ class HiHat {
   // The foot: open 0 (down: the plates pressed together with `force` N) .. 1
   // (up: the open gap); the rod moves there at up to `speed` m/s. lean: where
   // the rod's wobble leaves the upper plate tilted as it comes (rad, two axes).
-  void pedal(double open, double speed, double force, double leanX = 0, double leanY = 0);
+  // land (m/s, closing only; 0: none, as before 2026-12-04): the foot eases the rod from `speed` to
+  // this as the rims come within `ease` of each other, and lands the plates at it: a soft chick
+  // (HiHatPlayer, PJ_HH_SOFTFOOT).
+  void pedal(double open, double speed, double force, double leanX = 0, double leanY = 0, double land = 0, double ease = 1.5e-3);
   double gap() const;          // the rims' narrowest gap now (m; <= 0: touching)
   // The rub's law (HiHatSpec::rubExp) while the foot holds the plates near (pressed, resting or
   // half open); `held` false, the foot all the way up: in proportion to the press, the open hat's
@@ -115,7 +118,7 @@ class HiHat {
   Plate top_, bot_;
   std::unique_ptr<Brush> brush_;
   Body t_, b_;
-  double rod_ = 0, rodV_ = 0, target_ = 0, speed_ = 0.5, force_ = 25, leanX_ = 0, leanY_ = 0;
+  double rod_ = 0, rodV_ = 0, target_ = 0, speed_ = 0.5, force_ = 25, leanX_ = 0, leanY_ = 0, land_ = 0, ease_ = 1.5e-3, landT_ = -1;
   int np_, nt_, nb_, ntLo_, nbLo_, ntHi_, nbHi_, sT_, sB_;
   std::vector<float> phT_, phB_, px_, py_;   // [patch][mode]; the patches' places
   std::vector<float> fRim_, rimG_, rimGLo_, rimGHi_, rubT_, rubB_;

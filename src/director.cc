@@ -1644,8 +1644,10 @@ BassLine bassLine(std::vector<BassNote> notes) {
   std::sort(notes.begin(), notes.end(), [](const BassNote& a, const BassNote& b) { return a.on != b.on ? a.on < b.on : a.key < b.key; });
   std::vector<std::pair<double, int>> line;  // (of what is struck together the lowest)
   size_t low = 0;
+  // (The clean voices' lowest key: 20 since 2026-12-04, as the full ones; PJ_SYNTHBASS_CLEANLOW=0: 28, as before.)
+  static const int kCleanLo = knob("PJ_SYNTHBASS_CLEANLOW", 1) > 0 ? 20 : 28;
   for (const BassNote& n : notes) {
-    low += n.key < 28;
+    low += n.key < kCleanLo;
     if (!line.empty() && n.on - line.back().first < 0.03) line.back().second = std::min(line.back().second, n.key);
     else line.push_back({n.on, n.key});
   }
@@ -1668,7 +1670,7 @@ BassLine bassLine(std::vector<BassNote> notes) {
     l.low = double(low) / notes.size();
   }
   static const double kScore = knob("PJ_BASS_CLEAN_AT", 3.5), kRate = knob("PJ_BASS_CLEAN_RATE", 1.2), force = knob("PJ_BASS_CLEAN", -1);
-  // (The clean ones end at key 28: below it they would jump up an octave inside a phrase.)
+  // (Below the clean ones' lowest key a note would jump up an octave inside a phrase.)
   const bool busy = l.moving * l.names >= kScore && l.changes >= kRate, deep = l.low > 0.02;
   l.clean = force >= 0 ? force > 0 : gMode >= 0 && busy && !deep;
   char buf[200];

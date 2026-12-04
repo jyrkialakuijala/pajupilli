@@ -284,6 +284,11 @@ class Guitar {
   // fret(s, f) is stop(s, f) at once.
   void stop(int s, double semis);
   double stopped(int s) const { return str_[s].fret + str_[s].cents / 100; }
+  // The fretless's finger sliding along a roundwound string (research/fretless_bass.md 3.3): the fingertip rides over the
+  // outer winding's ridges, `rate` of them a second (its speed over their pitch), each a knock across the string, `amp` N at
+  // its strongest, felt by the string `at` m in front of where the finger stops it (the pad's front edge). rate 0: lifted.
+  // Called each control block while the finger moves.
+  void rub(int s, double rate, double amp, double at = 0.003);
   // The board (GuitarSpec::board): how many samples string s has lain on it since the last call.
   int boardHits(int s) { const int n = boardHits_[s]; boardHits_[s] = 0; return n; }
 
@@ -338,6 +343,10 @@ class Guitar {
     // The fretless (stop()): cents beyond `fret`; where the modes were last fully placed (semis).
     double cents = 0, placed = 0;
     double fretIdle = 0;
+    // The fretless's sliding fingertip (rub()): knocks a second, their force (N); the phase to the next, the knock now (s
+    // into it, its size); where its shape was placed (the length, m); its shape on each mode, each direction.
+    double rubRate = 0, rubAmp = 0, rubPhase = 0, rubT = 1e9, rubSize = 0, rubLen = 0, rubAt = 0;
+    alignas(64) float pushR[2][kMaxModes] = {};
   };
   void project(Str& st, double from, double to, int nFrom);
   void tune(Str& st, int index, bool place = true);
@@ -384,6 +393,8 @@ class Guitar {
   std::vector<Body> body_;
   float bridgeV_ = 0, bridgeVz_ = 0, side_ = 0, acoustic_ = 0;
   Rng clickRng_{90001};             // the pick's click: its noise, a band-pass's state
+  Rng rubRng_{90002};               // (the sliding fingertip's knocks: their spacing and size)
+  float rubForce(Str& st);          // its force this sample (N)
   float clickX1_ = 0, clickX2_ = 0, clickY1_ = 0, clickY2_ = 0;
   float clickB0_ = 0, clickA1_ = 0, clickA2_ = 0;
   bool asleep_ = true;

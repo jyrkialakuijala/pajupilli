@@ -152,8 +152,7 @@ bool handDrum(const Instrument& inst) {
 }
 
 HandDrum::HandDrum(double fs, const HandDrumSpec& spec) : s_(spec), fs_(fs), dt_(1 / fs), head_(fs, spec.head) {
-  phi_.assign(head_.modes(), 0.0f);
-  place(s_.where, -kPi / 2);
+  for (Striker& k : st_) shapeAt(s_.where, -kPi / 2, s_.band, k.phi, k.gPhi);
   // The pipe: quarter waves of the shell closed by the head, open at the foot.
   if (s_.pipeL > 0) {
     np_ = std::min(4, s_.pipeModes);
@@ -231,43 +230,75 @@ void HandDrum::shapeAt(double r, double theta, double band, std::vector<float>& 
   g = dt_ * dt_ * q;
 }
 
-void HandDrum::place(double r, double theta, double band) {
-  shapeAt(r, theta, band < 0 ? s_.band : band, phi_, gPhi_);
-}
-
 void HandDrum::strike(double speed, double r, double theta, bool mute) {
   Gesture g;
   if (mute) { g.muteForce = 1; g.muteTime = 1; }
   strike(speed, r, theta, g);
 }
 
-void HandDrum::strike(double speed, double r, double theta, const Gesture& gs) {
-  place(r, theta, s_.band * gs.band);
-  mass_ = s_.mass * gs.mass;
-  K_ = s_.K * gs.K;
-  lift_ = s_.returnHz * gs.lift;
+void HandDrum::strike(double speed, double r, double theta, const Gesture& gs, int hand) {
+  static const bool kHands = knob("PJ_HD_HANDS", 1) > 0;
+  if (!kHands) { throwStriker(st_[0], speed, r, theta, gs); return; }
+  int i = hand & 1;
+  if (busy(st_[i]) && !busy(st_[i ^ 1])) i ^= 1;
+  Striker& k = st_[i];
+  // Fingers left on the head come off it over `fade` s, from where their lift is (no step in the
+  // press or the flesh's damping).
+  auto lift = [](Striker& s, double fade) {
+    if (!s.mute || s.muteFade <= fade) return;
+    const double lifting = std::min(1.0, s.muteLeft / s.muteFade);
+    s.muteFade = fade;
+    s.muteLeft = std::min(s.muteLeft, lifting * fade);
+  };
+  // The other hand's fingers, still on the head, leave it as this one lands (they did at once: the
+  // press and the damping gone in one sample) over PJ_HD_LIFTMS.
+  static const double kOther = knob("PJ_HD_LIFTMS", 10) * 1e-3;
+  lift(st_[i ^ 1], kOther);
+  if (busy(k)) {
+    // Both down: this one's fingers come off over 4 ms, the arm takes the hand up, and the stroke is
+    // thrown once it is off the head.
+    lift(k, 0.004);
+    k.pend = true;
+    k.pSpeed = speed; k.pR = r; k.pTheta = theta; k.pG = gs;
+    asleep_ = false;
+    quiet_ = 0;
+    return;
+  }
+  throwStriker(k, speed, r, theta, gs);
+}
+
+void HandDrum::throwStriker(Striker& k, double speed, double r, double theta, const Gesture& gs) {
+  shapeAt(r, theta, s_.band * gs.band, k.phi, k.gPhi);
+  k.mass = s_.mass * gs.mass;
+  k.K = s_.K * gs.K;
+  k.lift = s_.returnHz * gs.lift;
   clickG_ = gs.click;
   // Fingers left on the head after the blow: a closed tone's press (where the
   // hand struck), or a light touch of the fingertips at the edge.
-  mute_ = gs.muteForce > 0;
-  muteForce_ = s_.muteForce * gs.muteForce;
-  muteLeft_ = s_.muteTime * gs.muteTime;
-  muteDamp_ = s_.muteDamp * gs.muteDamp;
-  if (gs.muteR >= 0) shapeAt(gs.muteR, theta, s_.band * 0.6, phiMute_, gMute_);
-  else { phiMute_ = phi_; gMute_ = gPhi_; }
+  k.mute = gs.muteForce > 0;
+  k.muteForce = s_.muteForce * gs.muteForce;
+  k.muteLeft = s_.muteTime * gs.muteTime;
+  k.muteDamp = s_.muteDamp * gs.muteDamp;
+  k.muteFade = 0.03;
+  k.pend = false;
+  if (gs.muteR >= 0) shapeAt(gs.muteR, theta, s_.band * 0.6, k.phiMute, k.gMute);
+  else { k.phiMute = k.phi; k.gMute = k.gPhi; }
   // Thrown from just over the head where it is now: the stroke meets its swing.
-  zb_ = head_.height(phi_.data()) + 2e-4;
-  vb_ = -std::fabs(speed);
-  active_ = true;
-  hit_ = false;
+  k.zb = head_.height(k.phi.data()) + 2e-4;
+  k.vb = -std::fabs(speed);
+  k.active = true;
+  k.hit = false;
   asleep_ = false;
   quiet_ = 0;
 }
 
 void HandDrum::reset() {
   head_.reset();
-  active_ = false;
-  zb_ = 1; vb_ = 0;
+  for (Striker& k : st_) {
+    k.active = k.pend = false;
+    k.zb = 1; k.vb = 0;
+    k.lastF = 0;
+  }
   for (int n = 0; n < 4; ++n) pp_[n] = pv_[n] = sx_[n] = sv_[n] = 0;
   pbar1_ = 0;
   prev_ = hpC_ = lastC_ = 0;
@@ -278,49 +309,54 @@ void HandDrum::reset() {
 
 float HandDrum::sample() {
   if (asleep_) return 0;
-  // The hand (or stick) against the head: heights upward, the striker above.
+  // The hands (or sticks) against the head: heights upward, the striker above.
   float F = 0;
-  if (active_) {
-    const double h = head_.height(phi_.data()), vh = head_.speed(phi_.data());
+  for (Striker& k : st_) {
+    if (k.pend && !busy(k)) throwStriker(k, k.pSpeed, k.pR, k.pTheta, k.pG);  // (off the head: the waiting stroke)
+    if (!k.active) continue;
+    float Fk = 0;
+    const double h = head_.height(k.phi.data()), vh = head_.speed(k.phi.data());
     // Implicit against the head's own give (as hihat.cc's stick): the dent x
     // with x + G F(x) = what the next sample would bring without the force,
     // G the head's and the striker's give per unit force in one sample.
-    const double free = (h - zb_) + dt_ * (vh - vb_), G = gPhi_ + dt_ * dt_ / mass_;
+    const double free = (h - k.zb) + dt_ * (vh - k.vb), G = k.gPhi + dt_ * dt_ / k.mass;
     if (free > 0) {
-      const double lossF = std::max(0.0, 1 + s_.loss * (vh - vb_));
+      const double lossF = std::max(0.0, 1 + s_.loss * (vh - k.vb));
       double lo = 0, hi = free;
       for (int it = 0; it < 30; ++it) {
         const double x = 0.5 * (lo + hi);
-        if (x + G * K_ * fastPow(x, s_.alpha) * lossF > free) hi = x; else lo = x;
+        if (x + G * k.K * fastPow(x, s_.alpha) * lossF > free) hi = x; else lo = x;
       }
-      F = float(K_ * fastPow(0.5 * (lo + hi), s_.alpha) * lossF);
-      if (!hit_) hitAt_ = 0;
-      hit_ = true;
+      Fk = float(k.K * fastPow(0.5 * (lo + hi), s_.alpha) * lossF);
+      if (!k.hit) k.hitAt = 0;
+      k.hit = true;
     }
-    double Fb = F;
+    double Fb = Fk;
     // (the fingers lift over their last 30 ms, the press and the flesh's damping alike: let go at once, the
     // press's release knocked the head, a closed conga 9 dB up again 0.16 s in)
-    const double lifting = mute_ ? std::min(1.0, muteLeft_ / 0.03) : 0.0;
-    if (mute_) {
-      Fb -= muteForce_ * lifting;  // the fingers pressed on
-      if ((muteLeft_ -= dt_) <= 0) mute_ = false;
-    } else if (hit_) {
+    const double lifting = k.mute ? std::min(1.0, k.muteLeft / k.muteFade) : 0.0;
+    if (k.mute) {
+      Fb -= k.muteForce * lifting;  // the fingers pressed on
+      if ((k.muteLeft -= dt_) <= 0) k.mute = false;
+    } else if (k.hit) {
       // The arm takes it back up, towards 5 cm over the head.
-      const double w = 2 * kPi * lift_;
-      Fb -= mass_ * w * w * (zb_ - (h + 0.05)) + 2 * mass_ * w * vb_;
+      const double w = 2 * kPi * k.lift;
+      Fb -= k.mass * w * w * (k.zb - (h + 0.05)) + 2 * k.mass * w * k.vb;
     }
-    vb_ += Fb / mass_ * dt_;
-    zb_ += vb_ * dt_;
-    if (F > 0) head_.push(phi_.data(), -F);
+    k.vb += Fb / k.mass * dt_;
+    k.zb += k.vb * dt_;
+    if (Fk > 0) head_.push(k.phi.data(), -Fk);
     // Fingers left on the head: once the blow is over (2 ms), they damp what
     // moves under them (the flesh, a damper to the arm), the force implicit
     // too: the head's speed there cannot be pushed past zero.
-    if (mute_ && hit_ && (hitAt_ += dt_) > 2e-3) {
-      const double vm = head_.speed(phiMute_.data());
-      const double c = muteDamp_ * lifting, fd = -c * vm / (1 + c * gMute_ * fs_);
-      head_.push(phiMute_.data(), float(fd));
+    if (k.mute && k.hit && (k.hitAt += dt_) > 2e-3) {
+      const double vm = head_.speed(k.phiMute.data());
+      const double c = k.muteDamp * lifting, fd = -c * vm / (1 + c * k.gMute * fs_);
+      head_.push(k.phiMute.data(), float(fd));
     }
-    if (!mute_ && hit_ && h - zb_ < -3e-3 && vb_ > 0) active_ = false;
+    if (!k.mute && k.hit && h - k.zb < -3e-3 && k.vb > 0) k.active = false;
+    k.lastF = Fk;
+    F += Fk;
   }
   // The rim carries a share of a stroke near the edge into the steel shell.
   double shellOut = 0;
@@ -386,7 +422,7 @@ float HandDrum::sample() {
   lastC_ = F;
   const float out = float(s_.gain * (yHead + footOut + shellOut + clickK_ * clickG_ * hpC_));
   if (!std::isfinite(out)) { reset(); return 0; }
-  if (std::fabs(out) < 1e-6f && !active_) {
+  if (std::fabs(out) < 1e-6f && !st_[0].active && !st_[1].active && !st_[0].pend && !st_[1].pend) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
   } else {
     quiet_ = 0;
@@ -612,7 +648,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
     g.muteDamp = std::max(g.muteDamp, 0.25 + 1.0 * tight_);
     tight_ = 0;
   }
-  d.strike(speed * partnerSpeed, r, th, g);
+  d.strike(speed * partnerSpeed, r, th, g, hand);
 }
 
 // The darbuka's strokes (research/darbuka.md). The right hand: the dum, the fingers flat a third of the way
@@ -695,7 +731,7 @@ void HandDrumPlayer::darbukaStroke(int midi, int velocity) {
     g.muteR = r < 0.6 ? 0.62 : 0.5;  // (beside the blow: two implicit forces on one spot of so light a head blow up)
     tight_ = 0;
   }
-  d.strike(speed * k * roll, r, th, g);
+  d.strike(speed * k * roll, r, th, g, stroke == kKa ? 1 : 0);  // (the ka the left hand, the rest the right)
 }
 
 void HandDrumPlayer::render(float* out, int n) {

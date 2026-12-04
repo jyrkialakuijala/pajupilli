@@ -808,10 +808,12 @@ struct ReverseCymbal : Circuit {
 // Each key's level at the output (x the accent's): set so that a stroke at velocity 100 is as loud
 // against a piano as the SoundFonts' Standard kit's same key (src/drumcal_data.h's targets, taken
 // between velocities 96 and 127; the measurement in MANUAL.md, "The drum machines"), then all of
-// it kShiftDb lower: where the Standard kit plays now, the median of its keys 8.2 dB under those
-// targets (the piano they were measured against has become 7 dB louder since). When drumcal_data.h
-// is emitted again, this goes to 0. PJ_DM_SHIFT: dB.
-constexpr double kShiftDb = -8.2;
+// it kShiftDb lower: where the Standard kit plays, the median of its keys under those targets against
+// today's piano. The piano has risen 7.4 dB since the targets were measured and the band's levels were
+// kept, so the kit is held to the piano as it was (tools/gmcompare.py KIT_PIANO_AS_SET): with the table
+// of 2026-12-04 its median is 7.2 dB under (with the table before, PJ_DRUMCAL_TABLE=0, it was 8.2: set
+// PJ_DM_SHIFT=-8.2 with it). PJ_DM_SHIFT: dB.
+constexpr double kShiftDb = -7.2;
 float analogGain(int key) {
   switch (key) {
     case 35: return 5.248f;

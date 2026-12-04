@@ -673,6 +673,15 @@ KIT_GRID = (4, 8, 16, 32, 48, 64, 80, 96, 112, 127)  # pajupilli's own curve, fo
 KIT_BRUSHED = (41, 43, 45, 47, 48, 50, 42, 46, 49, 51, 52, 53, 55, 57, 59)  # the Brush kit's toms, hi-hat and cymbals
 KIT_BRUSH_DB = -8.0  # ... are this far under the Standard kit's (the fonts' Brush kits play the stick's samples there)
 KIT_HEADER = os.path.join(ROOT, 'src', 'drumcal_data.h')
+# pajupilli's strokes are taken against the piano as it read when the band's levels were set (2026-11-21/22:
+# -21.0 dB here, -21.1 in `levels`), not against today's: the piano has risen 7.4 dB since (its scale and
+# voicing, 2 dB by the owner's ear, research/gm_levels.md) and the band's levels were kept where they were
+# (the melodic programs' median miss against today's piano -7.9 dB on 2026-12-04, the Standard kit's kick,
+# snare and toms -8.0, -8.1, -7.5): a drum held to it stays where the band is. None: today's piano.
+KIT_PIANO_AS_SET = -21.0
+# Rows the emit keeps as they stand in the header (kit, key): the brushed snare's (the Jazz kit's 37, 38, 40;
+# the Brush kit's 37 .. 40), its levels and strokes the owner's by ear (2026-11-30, the slaps 2026-12-0x).
+KIT_KEEP = {('jazz', 37), ('jazz', 38), ('jazz', 40), ('brush', 37), ('brush', 38), ('brush', 39), ('brush', 40)}
 
 
 def kit_layout(keys, vels=None):
@@ -687,6 +696,9 @@ def write_kit(path, program, keys, vels=None):
     ev = [(0, bytes([0xC0, 0])), (0, bytes([0xC9, program]))]
     # (pajupilli's Jazz kit is the kit of a file with a piano and an upright bass: one bass note in a slot of its own)
     if program == 32: lay[len(KIT_ANCHOR)] = (1, 36, 64, lay[len(KIT_ANCHOR)][3]); ev.append((0, bytes([0xC1, 32])))
+    # (and one more after the last stroke: the jazz drummer plays nothing after the band's final note,
+    # src/midifile.cc's ending; with the bass note first the strokes after it were all silent)
+    if program == 32: lay.append((1, 36, 64, len(lay) * KIT_SLOT))
     lay = [l for l in lay if l[2] > 0]
     for ch, k, v, t in lay:
         ev.append((tick(t), bytes([0x90 | ch, k, v]))); ev.append((tick(t + KIT_HOLD), bytes([0x80 | ch, k, 0])))
@@ -728,7 +740,9 @@ def kit_one(kit, program, name, kind, font, pjbin, workroot, raw=False):
         if kind == 'pj':
             r = subprocess.run([pjbin, '-director', 'off', '-play', mid, '-o', wav],
                                env=dict(os.environ, PJ_PLAY_VELMEDIAN='1000', PJ_THREADS='3', PJ_SWIRL='0',
-                                        **(dict(PJ_NODRUMCAL='1') if raw else {})), capture_output=True, text=True)
+                                        # (raw: the strokes' own curve, so nothing moves the velocity before the map
+                                        # does: the güiro's soft scrapes lifted, src/drumkit.cc drumVelocity)
+                                        **(dict(PJ_NODRUMCAL='1', PJ_GUIRO_SOFT='0') if raw else {})), capture_output=True, text=True)
             log = r.stdout + r.stderr
             if r.returncode != 0: raise RuntimeError(log[-2000:])
         elif kind == 'tim':
@@ -774,8 +788,12 @@ def cmd_kits(a):
 
 
 def kits_rel(R, measure=0):
-    """kit -> synth -> 'key/velocity' -> the stroke against that synth's own piano (dB); silent strokes left out."""
-    return {kit: {n: {s: l[measure] - D[n]['anchor'][measure] for s, l in D[n]['strokes'].items() if l[2] > -80} for n in D}
+    """kit -> synth -> 'key/velocity' -> the stroke against that synth's own piano (dB); silent strokes left out.
+    (pajupilli's against its piano as KIT_PIANO_AS_SET: the loudest 400 ms only; the other measures as read.)"""
+    def anchor(n, d):
+        held = KIT_PIANO_AS_SET is not None and measure == 0 and n.startswith('pajupilli')
+        return KIT_PIANO_AS_SET if held else d['anchor'][measure]
+    return {kit: {n: {s: l[measure] - anchor(n, D[n]) for s, l in D[n]['strokes'].items() if l[2] > -80} for n in D}
             for kit, D in R.items()}
 
 
@@ -820,9 +838,15 @@ def kits_emit(R, refine=False):
                 for i, v in enumerate(sc.VELS):
                     if v in row: a[i] = round(float(np.clip(a[i] + 0.8 * row[v][0], -10, 10)), 2)
         json.dump(R, open(KIT_DATA, 'w'), indent=0)
+    kept = {}
+    if os.path.exists(KIT_HEADER):
+        for m in re.finditer(r'^    \{(\d), (\d+), .*$', open(KIT_HEADER).read(), re.M):
+            kept[(KITS[int(m.group(1))][0], int(m.group(2)))] = m.group(0)
     for i, (kit, _) in enumerate(KITS):
         own = rel[kit].get('pajupilli/raw', {})
         for k in range(35, 82):
+            if (kit, k) in KIT_KEEP and (kit, k) in kept:
+                L.append(kept[(kit, k)]); continue
             t = [kits_target(rel, kit, k, v) for v in sc.VELS]; o = [own.get('%d/%d' % (k, u)) for u in KIT_GRID]
             if None in t or o[-1] is None: continue
             for j in range(len(o) - 2, -1, -1):  # (too soft to measure: as the loudness curve would have it)
@@ -834,7 +858,9 @@ def kits_emit(R, refine=False):
          '// Per kit (0 Standard, 1 Jazz, 2 Brush) and General MIDI drum key: how loud the stroke should be at',
          '// velocities kDrumCalVels (the SoundFonts\' average; the Brush kit\'s toms, hi-hat and cymbals %g dB under the' % -KIT_BRUSH_DB,
          '// Standard kit\'s) and how loud pajupilli\'s own is at kDrumCalGrid, uncalibrated: each its loudest 400 ms,',
-         '// K-weighted, against a piano\'s notes (C3, C4, C5 at velocity 96) in the same file, dB. src/drumkit.cc.',
+         '// K-weighted, against a piano\'s notes (C3, C4, C5 at velocity 96) in the same file, dB (pajupilli\'s',
+         '// against its piano as it read when the band\'s levels were set, %s dB: KIT_PIANO_AS_SET). The brushed' % KIT_PIANO_AS_SET,
+         '// snare\'s rows kept as they stood (KIT_KEEP). src/drumkit.cc; the table before: src/drumcal_old_data.h.',
          '#pragma once', 'namespace pajupilli {',
          'constexpr int kDrumCalVels[4] = {%s};' % ', '.join(map(str, sc.VELS)),
          'constexpr int kDrumCalGridN = %d;' % len(KIT_GRID),
@@ -850,11 +876,12 @@ def kits_report(R, measure=0):
     L = ['# The drum kits against the SoundFonts, stroke by stroke', '',
          'tools/gmcompare.py kits. Each General MIDI drum key at velocities %s on the Standard, Jazz and Brush kits '
          '(the drum channel\'s program 1, 33, 41), on pajupilli and on %s. Measure: %s, K-weighted (BS.1770), '
-         'each synth\'s stroke against its own piano (C3, C4, C5 at velocity 96 in the same file). The numbers are pajupilli '
+         'each synth\'s stroke against its own piano (C3, C4, C5 at velocity 96 in the same file; pajupilli\'s, in the loudest 400 ms, '
+         'against its piano as it read when the band\'s levels were set, %s dB: KIT_PIANO_AS_SET). The numbers are pajupilli '
          'less the SoundFonts\' average, dB: positive = pajupilli\'s piece is louder against the piano than the fonts\'. '
          'The Brush kit\'s toms, hi-hat and cymbals are compared with the Standard kit\'s average less %g dB (the fonts\' Brush '
          'kits play the stick\'s samples there). '
-         '(range): how far the fonts lie apart at velocity 96.' % (', '.join(map(str, sc.VELS)), ', '.join(REFS), what, -KIT_BRUSH_DB), '']
+         '(range): how far the fonts lie apart at velocity 96.' % (', '.join(map(str, sc.VELS)), ', '.join(REFS), what, KIT_PIANO_AS_SET, -KIT_BRUSH_DB), '']
     for kit, _ in KITS:
         if kit not in T: continue
         L += ['## %s kit' % kit.capitalize(), '']
@@ -1111,6 +1138,10 @@ KY_DATA = os.path.join(os.path.dirname(DATA), 'keys.json')
 KY_HEADER = os.path.join(ROOT, 'src', 'gmkeys_data.h')
 KY_REPORT = os.path.join(ROOT, 'research', 'gm_keys.md')
 KY_SKIP = {'grand-piano', 'recorder'}  # (each synth's yardstick; the recorders: RECORDER_ROWS)
+# (GM 20, organ-plan: its row is emitted and reported, but nothing reads it. A planned organ's notes go
+# to its pallets by the plan, past the ensemble's note-on where a row is applied, and a pipe has no
+# velocity to remap; each key's level is the pipes' scaling and the regulation, src/organ.cc. Kept as
+# a measurement of the shape against the fonts' (research/gm_keys.md), not as a table. 2026-12-04)
 # (GM 75, four instruments: tools/recorderlevels.py's rows, kept; and rows marked "by hand", an instrument with no General
 # MIDI program of its own: the clavi-late's and clavi-early's, the clavi's corrected by their measured difference)
 # (A row the instrument applies as a plain gain, whose own slope is wider than +-10 dB: the
@@ -1147,6 +1178,7 @@ KY_DRY = {
     'kalimba',
     'lead-charang',
     'marimba',
+    'melodic-tom',
     'music-box',
     'oboe',
     'ocarina',

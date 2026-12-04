@@ -43,6 +43,9 @@ from scipy.signal import medfilt, resample_poly
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (the private copy's path goes through the environment: the workers are separate processes)
 BIN = os.environ.get('PJ_PRACTICE_BIN') or os.path.join(ROOT, 'pajupilli')
+# (PJ_PRACTICE_TAG, e.g. '+ff': the tables practised and read as INST+TAG.json, played with the knobs that make
+# that form, given by hand: PJ_PRACTICE_TAG=+ff PJ_FF_TROMBONE=1 tools/slurs.py practice trombone)
+TAG = os.environ.get('PJ_PRACTICE_TAG', '')
 WORK = os.path.join(ROOT, 'research', 'gm_compare', 'work', 'slur', 'tmp')
 DATA = os.path.join(ROOT, 'tools', 'slurs')
 HEADER = os.path.join(ROOT, 'src', 'slur_data.h')
@@ -129,7 +132,7 @@ def snapshot():
     dst = os.path.join(WORK, 'pajupilli-practice-%d' % os.getpid())
     for k in range(60):  # (a build in progress: the binary is briefly not there)
         try:
-            shutil.copy2(os.path.join(ROOT, 'pajupilli'), dst + '.new')
+            shutil.copy2(os.environ.get('PJ_PRACTICE_FROM') or os.path.join(ROOT, 'pajupilli'), dst + '.new')  # (PJ_PRACTICE_FROM: another build)
             break
         except OSError:
             time.sleep(2)
@@ -289,7 +292,7 @@ def cost(r):
             + JET_LEVEL_MS * max(0.0, abs(r.get('lstep', 0.0)) - 1.0) + JET_AIR_MS * r.get('airUse', 0.0)
             + r.get('tongueCost', 0.0)
             + LEVEL_MS * max(0.0, abs(r.get('lstepAll', 0.0)) - 1.5) + r.get('effort', 0.0)
-            + TUNE_MS * max(0.0, r.get('tuneMiss', 0.0) - 5.0))
+            + TUNE_MS * max(0.0, r.get('tuneMiss', 0.0) - 5.0) + LAND_MS * max(0.0, r.get('landMiss', 0.0) - LAND_C))
 
 
 def slur(inst, a, b, dyn, knobs=None, keep=None, tag='x', vel=64, hold=HOLD, pre=None, tune=(None, None)):
@@ -308,6 +311,13 @@ def slur(inst, a, b, dyn, knobs=None, keep=None, tag='x', vel=64, hold=HOLD, pre
     r = analyse(x, fs, a, b, pre, hold, ref)
     if r['ok'] and tb is not None:
         r['tuneMiss'] = abs(r['pb'] - tb)
+    elif r['ok'] and LAND_MS > 0:
+        # (no tuning asked: the slur lands where the note sits tongued. Unscored, the trumpet's soft slurs
+        # into Bb4 and B4 settled 23-28 c under it, into F#4 37 c, quickly and steadily, in the slot's flat
+        # regime, which the ear's 0.8 % cannot leave; 2026-12-04)
+        tp = tongued_pitch(inst, b, dyn, vel, tag)
+        if tp is not None:
+            r['landMiss'] = abs(r['pb'] - tp)
     if not r['ok'] and not r.get('skip') and not speaks(inst, b, dyn, vel, tag):
         r['skip'] = True  # the note is not there tongued either: not a matter for the slur
         r['why'] = 'the note does not speak tongued'
@@ -336,7 +346,18 @@ def tongued_level(inst, m, dyn, vel, tag):
         t, f, cl, lev = track(x, fs, freq(m) / 1.35, min(freq(m) * 3.3, 0.45 * fs))
         w = (t > HOLD - 0.3) & (t < HOLD + 0.08)
         _tlev[key] = float(np.median(lev[w])) if w.sum() >= 5 else None
+        g = w & (cl > 0.8) & (f > 0)
+        _tpitch[key] = float(np.median(cents(f[g], freq(m)))) if g.sum() >= 5 else None
     return _tlev[key]
+
+
+_tpitch = {}
+
+
+def tongued_pitch(inst, m, dyn, vel, tag):
+    """The note's settled pitch (cents re equal temperament) when tongued alone: where a slur should land."""
+    tongued_level(inst, m, dyn, vel, tag)
+    return _tpitch[(inst, m, round(dyn, 3), vel)]
 
 
 _speaks = {}
@@ -418,6 +439,9 @@ def pmap(fn, items, jobs):
 # pitch asked (TUNE_MS a cent of miss past 5 c).
 TUNE_C = 12.0
 TUNE_MS = 3.0
+# A slur landing off the note tongued alone: ms a cent past LAND_C (PJ_PRACTICE_LAND=0: unscored, as before 2026-12-04)
+LAND_MS = 3.0 * float(os.environ.get('PJ_PRACTICE_LAND', '1'))
+LAND_C = 8.0
 TUNED_KINDS = ('lip', 'reed', 'bow')
 
 
@@ -763,12 +787,12 @@ def practice(inst, jobs, quick):
         print('%s %-4s -> %-4s %.2f%s: %5.0f -> %5.0f %s %s' % (inst, name(a), name(b), d, ' quick' if sp < SLOW else '', cs[0], c,
                                                                 'FAILS' if fails else '', show(g)), flush=True)
     os.makedirs(DATA, exist_ok=True)
-    path = os.path.join(DATA, inst + '.json')
+    path = os.path.join(DATA, inst + TAG + '.json')
     old = {}
     if os.path.exists(path):
         with open(path) as f:
             old = json.load(f)
-    data = dict(old, inst=inst, general=general, own=own, trills=old.get('trills', []), renders=S.n + S2.n + 3 * len(cells))
+    data = dict(old, inst=inst + TAG, general=general, own=own, trills=old.get('trills', []), renders=S.n + S2.n + 3 * len(cells))
     with open(path, 'w') as f:
         json.dump(data, f, indent=1)
     print('%s: %d renders, wrote %s' % (inst, data['renders'], path))
@@ -1020,7 +1044,7 @@ def attacks(inst, jobs, quick):
     S = AttackSearcher(inst, jobs)
     rows = []
     try:  # (the ways practised before: each note also starts its search from its own)
-        with open(os.path.join(DATA, inst + '.json')) as f:
+        with open(os.path.join(DATA, inst + TAG + '.json')) as f:
             old = {(r['key'], r['dyn']): r['g'] for r in json.load(f).get('attacks', [])}
     except (OSError, ValueError):
         old = {}
@@ -1047,7 +1071,7 @@ def attacks(inst, jobs, quick):
                 prev = g
             rows.append(dict(key=m, dyn=d, g=g, cost=c, before=c0))
             print('%s %-4s %.2f: %5.0f -> %5.0f  %s' % (inst, name(m), d, c0, c, ashow(g)), flush=True)
-    path = os.path.join(DATA, inst + '.json')
+    path = os.path.join(DATA, inst + TAG + '.json')
     with open(path) as f:
         data = json.load(f)
     data['attacks'] = rows
@@ -1258,7 +1282,7 @@ def tongued(inst, jobs, quick):
         if c < 0.8 * cg:
             own.append({'from': a, 'interval': b - a, 'dyn': d, 'g': g, 'cost': c, 'before': cg})
         print('%s tongued %-4s -> %-4s %.2f: %5.0f -> %5.0f  %s' % (inst, name(a), name(b), d, cg, c, ashow(g)), flush=True)
-    path = os.path.join(DATA, inst + '.json')
+    path = os.path.join(DATA, inst + TAG + '.json')
     with open(path) as f:
         data = json.load(f)
     data['tones'] = dict(general=general, own=own, renders=S.n + S2.n + len(TOCC) * len(pairs))
@@ -1329,7 +1353,7 @@ def trills(inst, jobs, quick):
 
     rates = pmap(job_trill, [(inst, lo, iv, 't%d' % i) for i, (lo, iv) in enumerate(work)], jobs)
     rows = [dict(lo=lo, interval=iv, rate=r) for (lo, iv), r in zip(work, rates)]
-    path = os.path.join(DATA, inst + '.json')
+    path = os.path.join(DATA, inst + TAG + '.json')
     with open(path) as f:
         data = json.load(f)
     data['trills'] = rows
@@ -1516,7 +1540,7 @@ def trillways(inst, jobs, quick):
         return
     warm(inst)
     info = INSTRUMENTS[inst]
-    path = os.path.join(DATA, inst + '.json')
+    path = os.path.join(DATA, inst + TAG + '.json')
     with open(path) as f:
         data = json.load(f)
     S = TrillSearcher(inst, jobs)
@@ -1710,7 +1734,7 @@ def audition(inst, out):
     """For the ear: the slurs, starts and trills the practice changed most, each the way before
     (the tables off) and then as practised, in one file; prints what is where."""
     warm(inst)
-    with open(os.path.join(DATA, inst + '.json')) as f:
+    with open(os.path.join(DATA, inst + TAG + '.json')) as f:
         d = json.load(f)
     info = INSTRUMENTS[inst]
     off = {'PJ_SLURS': 0, 'PJ_ATTACKS': 0, 'PJ_TRILLWAYS': 0}

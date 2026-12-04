@@ -180,9 +180,12 @@ void HiHat::reset() {
   quiet_ = 0;
 }
 
-void HiHat::pedal(double open, double speed, double force, double leanX, double leanY) {
+void HiHat::pedal(double open, double speed, double force, double leanX, double leanY, double land, double ease) {
   target_ = std::clamp(open, 0.0, 1.0);
   speed_ = std::max(speed, 0.01);
+  land_ = target_ <= 0 ? std::min(std::max(land, 0.0), speed_) : 0.0;
+  landT_ = -1;
+  ease_ = std::max(ease, 1e-4);
   force_ = std::max(force, 1.0);
   leanX_ = leanX; leanY_ = leanY;
   wake();
@@ -233,7 +236,22 @@ float HiHat::sample() {
   }
   // The rod: to where the foot wants it.
   const double want = target_ > 0 ? target_ * s_.openGap : -force_ / s_.clutchK;
-  rodV_ = std::clamp((want - rod_) / 0.003, -speed_, speed_);
+  double vMax = speed_;
+  if (land_ > 0) {
+    // (the foot easing off as the rims near: from its speed down to the landing's over the last
+    // ease_ of the gap; once they touch, its weight settles onto them over kSettle, back up to its
+    // speed: a soft landing, then pressed as firmly as the foot means to)
+    constexpr double kSettle = 0.006;
+    const double g = gap();
+    if (landT_ < 0 && g <= 0) landT_ = 0;
+    if (landT_ >= 0) {
+      landT_ += dt_;
+      vMax = land_ + (speed_ - land_) * std::min(1.0, landT_ / kSettle);
+    } else {
+      vMax = land_ + (speed_ - land_) * std::clamp(g / ease_, 0.0, 1.0);
+    }
+  }
+  rodV_ = std::clamp((want - rod_) / 0.003, -vMax, vMax);
   rod_ += rodV_ * dt_;
   const double mT = top_.mass(), mB = bot_.mass();
   const double iT = mT * top_.radius() * top_.radius() / 4, iB = mB * bot_.radius() * bot_.radius() / 4;

@@ -198,6 +198,8 @@ extern const Instrument kPlucked[] = {
     {"tom-14", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"tom-16", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"tom-16-low", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    // The melodic tom (General MIDI 118, src/tom.cc): a concert tom for each key, C2 .. C6.
+    {"melodic-tom", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "tom"},
     // The timpani (src/timpani.cc): five kettledrums, C2 .. E4 (32 in. to 20 in.); outside, the outer drums.
     {"timpani", 0, 28, 72, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "timpani"},
     // The concert harp (src/harp.cc, src/harpinst.cc): 47 strings, C1 .. G7; outside, moved in by octaves.

@@ -15,6 +15,20 @@
 //     quieter and dark, the highs ~20 dB down; open: all of it); the walls
 //     leak a little bass always. The church's pressure comes back in through
 //     the opening.
+//   - The field over the whole opening (2026-12-04, PJ_ORGAN_BOXFIELD; 0: read
+//     at one point, as before). The opening is many wavelengths wide; the
+//     box's field across it is diffuse, its parts correlated over ~half a
+//     wavelength. Towards the listener the opening's pressure adds up
+//     coherently below fc = c / (2 sqrt(area)) (57-83 Hz here) and only as
+//     its correlated patches above: the field's coherent share falls as
+//     fc / f (a one-pole at fc), and only that share joins each pipe's
+//     direct sound on its way out. The rest (the complement, the same power)
+//     radiates into the room as a diffuse source: in the church into the
+//     nave's late field on its own input (src/organnave.h), elsewhere to the
+//     two microphones as two orthogonal readouts of the lines (two places
+//     on the opening). Read at one point, the field (4 lines: sparse, peaky
+//     modes) combed with the direct sound: the Flöte 4''s C6 16 dB under its
+//     neighbours, the Gamba's attacks scooping -65 c.
 #pragma once
 
 #include <algorithm>
@@ -77,6 +91,8 @@ class Enclosure {
     outN_ = odn;
     open_ = target_ = p.shutters ? 0.75 : 1.0;
     dirA_ = p.directLp > 0 ? float(1 - std::exp(-2 * M_PI * p.directLp / fs)) : 1.0f;
+    // (the opening: the front face; its field coherent towards the listener below c / (2 sqrt(area)))
+    cohA_ = float(1 - std::exp(-2 * M_PI * c / (2 * std::sqrt(p.dims.x * p.dims.y)) / fs));
     retune();
   }
 
@@ -103,6 +119,12 @@ class Enclosure {
     return int(src_.size()) - 1;
   }
 
+  // The field taken over the whole opening (true), or at one point (false: as before 2026-12-04).
+  // (after setup; its rest's delay lines only when on)
+  void setSpread(bool on) {
+    spread_ = on;
+    for (auto& r : rest_) r.assign(on ? out_.size() : 0, 0.0f);
+  }
   void setOpening(double s) { target_ = p_.shutters ? std::clamp(s, 0.03, 1.0) : 1.0; }
 
   // The box's pressure at source i now (the lines' current outputs).
@@ -179,6 +201,7 @@ class Enclosure {
       dir = dl2_;
     }
     lastField_ = float(p_.field) * 0.5f * fieldOut;
+    if (spread_) spreadField();  // (its coherent share with the direct sound; the rest, diffuse, apart)
     const float x = dir + lastField_;
     direct_[dw_] = 0;
     dw_ = (dw_ + 1) & dmask_;
@@ -194,8 +217,35 @@ class Enclosure {
     ow_ = (ow_ + 1) & omask_;
     energy_ *= 0.9995f;
     energy_ = std::max(energy_, std::fabs(r));
+    if (spread_) energy_ = std::max(energy_, std::fabs(restNow_[0]));
     return r;
   }
+  // (the field over the whole opening: its coherent share in lastField_, the rest's three readouts
+  // to the listener in restNow_; apart from step, which keeps its arithmetic when spread_ is off)
+  __attribute__((noinline)) void spreadField() {
+    const float fl = lastField_, fa = float(p_.field) * 0.5f * (o_[0] - o_[1] + o_[2] - o_[3]),
+                fb = float(p_.field) * 0.5f * (o_[0] + o_[1] - o_[2] - o_[3]);
+    coh_[0] += cohA_ * (fl - coh_[0]);
+    coh_[1] += cohA_ * (fa - coh_[1]);
+    coh_[2] += cohA_ * (fb - coh_[2]);
+    lastField_ = coh_[0];
+    const float rr[3] = {fl - coh_[0], fa - coh_[1], fb - coh_[2]};
+    for (int j = 0; j < 3; ++j) {
+      float v = rr[j];
+      if (p_.shutters) {
+        r1_[j] += a_ * (v - r1_[j]);
+        r2_[j] += a_ * (r1_[j] - r2_[j]);
+        v = gainOpen_ * r2_[j];
+      }
+      rest_[j][(ow_ + outN_) & omask_] = v;
+      restNow_[j] = rest_[j][ow_];
+      rest_[j][ow_] = 0;
+    }
+  }
+  // The field's diffuse rest at the listener now (spread: else 0), through the shutters: 0 the
+  // whole (the room's), 1 and 2 two places on the opening (the microphones').
+  float rest(int j) const { return restNow_[j]; }
+  bool spread() const { return spread_; }
   bool quiet() const { return energy_ < 1e-6f; }
   double pan() const { return p_.pan; }
   double opening() const { return open_; }
@@ -207,6 +257,8 @@ class Enclosure {
     std::fill(direct_.begin(), direct_.end(), 0.0f);
     for (auto& h : hist_) std::fill(std::begin(h), std::end(h), 0.0f);
     std::fill(out_.begin(), out_.end(), 0.0f);
+    for (auto& r : rest_) std::fill(r.begin(), r.end(), 0.0f);
+    for (int j = 0; j < 3; ++j) coh_[j] = r1_[j] = r2_[j] = restNow_[j] = 0;
     l1_ = l2_ = k1_ = energy_ = dl1_ = dl2_ = 0;
   }
 
@@ -240,6 +292,10 @@ class Enclosure {
   float lastField_ = 0;
   int histPos_ = 0;
   float open_ = 1, target_ = 1, a_ = 1, gainOpen_ = 1, l1_ = 0, l2_ = 0, k1_ = 0, energy_ = 0;
+  // (the field over the whole opening: setSpread)
+  bool spread_ = false;
+  float cohA_ = 1, coh_[3] = {}, r1_[3] = {}, r2_[3] = {}, restNow_[3] = {};
+  std::vector<float> rest_[3];
 };
 
 }  // namespace pajupilli

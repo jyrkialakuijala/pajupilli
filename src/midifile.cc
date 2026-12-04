@@ -790,6 +790,11 @@ struct Part {
   size_t planNext = 0;
   std::map<int, int> manualOf;               // track -> division
   std::map<int, std::pair<int, int>> organKey;  // channel * 128 + key -> (division, key)
+  std::set<int> organExpr;                   // (the channels whose expression, CC 11, moves: the swell box follows it)
+  std::map<int, int> pedalUp;                // track (channel * 1000 + track) -> octaves the Pedal raises it (once a piece)
+  struct TremAt { long tick; double sw, pos; };
+  std::vector<TremAt> trem;                  // (the tremulants' rates by the beat, from a tick on: PJ_TREM_SYNC)
+  size_t tremNext = 0;
   // A Tonewheel by its plan (src/tonewheelplan.h): each note's division, the drawbars for the piece.
   std::unique_ptr<TonewheelPlan> hplan;
   // The brass section (src/brasssect.h): the section the part stands for, the song's harmony per onset.
@@ -7083,12 +7088,25 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::vector<OrganNote> notes;
     std::map<int, std::pair<int, uint64_t>> on;  // channel * 128 + key -> (line, tick)
     int progs[16] = {};
+    // (each channel's expression, CC 11: the values it takes, how often it changes)
+    int exprLo[16], exprHi[16], exprMoves[16] = {}, exprLast[16];
+    bool organCh[16] = {};
+    std::fill(std::begin(exprLo), std::end(exprLo), 128);
+    std::fill(std::begin(exprHi), std::end(exprHi), -1);
+    std::fill(std::begin(exprLast), std::end(exprLast), -1);
     for (const Event& e : song.ev) {
       const int ech = e.status & 15, kind = e.status & 0xf0;
       if (kind == 0xc0) progs[ech] = e.a;
       if (ech == 9) continue;
+      if (kind == 0xb0 && e.a == 11) {
+        exprLo[ech] = std::min(exprLo[ech], int(e.b));
+        exprHi[ech] = std::max(exprHi[ech], int(e.b));
+        exprMoves[ech] += exprLast[ech] >= 0 && e.b != exprLast[ech];
+        exprLast[ech] = e.b;
+      }
       const Instrument* in = forProgram(progs[ech]);
       if (!in || std::strcmp(in->name, "organ-plan") != 0) continue;
+      organCh[ech] = true;
       if (kind == 0x90 && e.b > 0) {
         on[ech * 128 + e.a] = {ech * 1000 + e.track, e.tick};
       } else if (kind == 0x80 || kind == 0x90) {
@@ -7098,6 +7116,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         on.erase(it);
       }
     }
+    // A file that plays its organ's swell (research/church_organ.md §6.2: "CC11 ... open and close the swell
+    // box"): its expression moving (changed twice or more, over 16 steps or more) on an organ channel; the
+    // swell box then follows it, and the plan's openings give way. (A value set once is a mixer's level;
+    // PJ_ORGAN_FILESWELL 0: the plan's swell always, a file's expression swallowed, as before 2026-12-04.)
+    static const bool kFileSwell = knob("PJ_ORGAN_FILESWELL", 1) != 0;
+    for (int c = 0; c < 16; ++c)
+      if (kFileSwell && organCh[c] && exprMoves[c] >= 2 && exprHi[c] - exprLo[c] >= 16) p.organExpr.insert(c);
     std::vector<long> starts;
     std::vector<std::pair<long, double>> bpm;
     for (size_t i = 0; i < song.tempo.size(); ++i) {
@@ -7108,6 +7133,98 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     OrganCompany company = organCompany(song);
     company.stage = room ? room->name : "dry";
     p.plan.reset(new OrganPlan(planOrgan(notes, song.div, song.barTicks ? song.barTicks : 4L * song.div, starts, bpm, &company)));
+    // The tremulants' speed by the beat (PJ_TREM_SYNC; 0: their own rate always). An organist with a
+    // tremulant's speed knob sets it once for the piece: to the subdivision of the beat (eighths, triplet
+    // eighths, sixteenths, sextuplets) nearest the motor's own rate, if one lies within PJ_TREM_SYNCTOL
+    // (10 %) of it, else the motor's own. The rate only: the motor's phase stays free (its vent fills and
+    // empties by the wind, a sagging chord slowing it), so it drifts against the beat as a real one does.
+    // Set again only at a real change of tempo: the tempo smoothed over 8 s, a new rate taken when it
+    // holds for PJ_TREM_SYNCHOLD (8 s) and differs by over 2 % (a ritardando or rubato leaves it).
+    // PJ_TREM_SYNCLOAD (1.017): the motor's rate asked for over the rate wanted (under a hymn's
+    // chords it ran 1.6-1.8 % slower than asked: 5.90 Hz for 6.00, 5.25 for 5.33, 4.92 for 5.00). A
+    // change needs its 8 s before the piece ends: the closing ritardando keeps the rate it has.
+    static const bool kTremSync = knob("PJ_TREM_SYNC", 1) > 0;
+    bool tremDrawn = std::getenv("PJ_ORGAN_TREM") != nullptr;  // (only where a tremulant is drawn: by the plan or PJ_ORGAN_TREM)
+    for (const OrganPlanChange& c : p.plan->changes) tremDrawn |= c.registration.find("trem") != std::string::npos;
+    if (kTremSync && tremDrawn && !notes.empty() && !song.tempo.empty()) {
+      static const double kNat = knob("PJ_TREM_RATE", 5.5), kTol = knob("PJ_TREM_SYNCTOL", 0.10),
+                          kLoad = knob("PJ_TREM_SYNCLOAD", 1.017), kHold = knob("PJ_TREM_SYNCHOLD", 8.0);
+      const auto& tm = song.tempo;
+      auto kAtSec = [&](double t) {
+        size_t k = std::upper_bound(tm.begin(), tm.end(), t, [](double x, const auto& q) { return x < q.t; }) - tm.begin();
+        return k > 0 ? k - 1 : 0;
+      };
+      auto secAtBeat = [&](double b) {
+        size_t k = std::upper_bound(tm.begin(), tm.end(), b, [](double x, const auto& q) { return x < q.beat; }) - tm.begin();
+        k = k > 0 ? k - 1 : 0;
+        return tm[k].t + (b - tm[k].beat) * tm[k].len;
+      };
+      auto tickAtSec = [&](double t) {
+        const auto& q = tm[kAtSec(t)];
+        return long(std::lround((q.beat + (t - q.t) / q.len) * song.div));
+      };
+      double T = 0;
+      for (const auto& n : notes) T = std::max(T, secAtBeat(double(n.off) / song.div));
+      // (the tempo at t: the time-weighted median over t +- 4 s, in 0.1 s samples)
+      auto bpmNear = [&](double t) {
+        double v[81];
+        int m = 0;
+        for (double u = std::max(0.0, t - 4); u <= std::min(T, t + 4) + 1e-9 && m < 81; u += 0.1) v[m++] = 60 / tm[kAtSec(u)].len;
+        std::nth_element(v, v + m / 2, v + m);
+        return v[m / 2];
+      };
+      static const int kSubs[] = {2, 3, 4, 6};
+      // (the rate wanted at a tempo by a motor of its own rate nat, and its subdivision; 0: its own)
+      auto choose = [&](double b, double nat, int* sub) {
+        double best = 0, err = 1e9;
+        for (int n : kSubs) {
+          const double hz = b / 60 * n, e = std::fabs(std::log(hz / nat));
+          if (e < err) err = e, best = hz, *sub = n;
+        }
+        if (err > std::log(1 + kTol)) { *sub = 0; return 0.0; }
+        return best;
+      };
+      auto same = [](double a, double b) { return a == b || (a > 0 && b > 0 && std::fabs(a / b - 1) <= 0.02); };
+      const double natSw = kNat, natPos = kNat * 1.05;
+      auto at = [&](double t, int* subSw, double* b) {
+        *b = bpmNear(t);
+        int sp;
+        const double sw = choose(*b, natSw, subSw), pos = choose(*b, natPos, &sp);
+        return std::pair<double, double>(sw, pos);
+      };
+      auto say = [&](double t, std::pair<double, double> r, int sub, double b) {
+        static const char* kName[7] = {"", "", "eighths", "triplet eighths", "sixteenths", "", "sextuplets"};
+        char from[32] = "";
+        if (t > 0) std::snprintf(from, sizeof from, " from %.1f s", t);
+        if (r.first > 0)
+          std::fprintf(stderr, "    the tremulants%s by the beat: %.2f Hz, %s at %.0f bpm (the Positiv's %.2f Hz)\n",
+                       from, r.first, kName[sub], b, r.second > 0 ? r.second : natPos);
+        else
+          std::fprintf(stderr, "    the tremulants%s at their own rate (%.0f bpm: no subdivision within %.0f %% of %.2f Hz)\n",
+                       from, b, kTol * 100, natSw);
+      };
+      int sub;
+      double b;
+      auto cur = at(0, &sub, &b);
+      p.trem.push_back({0, cur.first * kLoad, cur.second * kLoad});
+      say(0, cur, sub, b);
+      int said = 0;
+      for (double t = 0.25; t + kHold <= T; t += 0.25) {
+        auto c = at(t, &sub, &b);
+        if (same(c.first, cur.first) && same(c.second, cur.second)) continue;
+        bool holds = true;
+        for (double u = t; u <= t + kHold && holds; u += 0.25) {
+          int s2;
+          double b2;
+          auto d = at(u, &s2, &b2);
+          holds = same(d.first, c.first) && same(d.second, c.second);
+        }
+        if (!holds) continue;
+        cur = c;
+        p.trem.push_back({tickAtSec(t), c.first * kLoad, c.second * kLoad});
+        if (++said <= 6) say(t, c, sub, b);
+      }
+    }
     {
       int stops, ranks, pipes;
       organSize(stops, ranks, pipes);
@@ -7116,6 +7233,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::string sum = p.plan->summary;
     for (size_t at = 0; (at = sum.find('\n', at)) != std::string::npos && at + 1 < sum.size(); at += 5) sum.insert(at + 1, "    ");
     std::fprintf(stderr, "    %s", sum.c_str());
+    for (int c : p.organExpr) std::fprintf(stderr, "    the swell box follows the file's expression (CC 11, channel %d)\n", c + 1);
     bool pedal = false;
     for (const OrganPlanChange& c : p.plan->changes)
       for (auto& [t, d] : c.manuals) pedal |= d == 3;
@@ -8026,11 +8144,22 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             while (p.planNext < p.plan->changes.size() && p.plan->changes[p.planNext].tick <= long(e.tick)) {
               const OrganPlanChange& c = p.plan->changes[p.planNext++];
               if (auto* op = dynamic_cast<OrganPlayer*>(&p.ens->player(0))) {
-                op->setRegistration(c.registration);
+                // (PJ_ORGAN_TREM: the tremulants drawn with every registration of the plan: sw, pos or both;
+                // the plan itself draws none)
+                static const std::string kTrem = std::getenv("PJ_ORGAN_TREM") ? std::getenv("PJ_ORGAN_TREM") : "";
+                std::string reg = c.registration;
+                if (kTrem == "sw" || kTrem == "both" || kTrem == "1") reg += ",tremsw";
+                if (kTrem == "pos" || kTrem == "both") reg += ",trempos";
+                op->setRegistration(reg);
                 op->setSwellOpening(c.swell);
               }
               for (auto& [t, d] : c.manuals) p.manualOf[t] = d;
             }
+        for (auto& [id, p] : parts)
+          while (p.tremNext < p.trem.size() && p.trem[p.tremNext].tick <= long(e.tick)) {
+            if (auto* op = dynamic_cast<OrganPlayer*>(&p.ens->player(0))) op->setTremRates(p.trem[p.tremNext].sw, p.trem[p.tremNext].pos);
+            ++p.tremNext;
+          }
         if (e.skip) continue;
         if (kind == 0x90 && e.b > 0) {
           lastOn = e.t;
@@ -8063,13 +8192,35 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             Part& op = it->second;
             const int line = ch * 1000 + e.track;
             const int div = op.manualOf.count(line) ? op.manualOf[line] : 0;
-            // (A manual's key beyond its C2..C7 is played octaves in, as every other instrument's;
-            // the pedal's octave is the owner's to decide, Organ.md. PJ_ORGAN_FOLD 0: silent, as before.)
+            // (A manual's key beyond its C2..C7 is played octaves in, as every other instrument's.
+            // PJ_ORGAN_FOLD 0: silent, as before.)
             static const bool kFold = knob("PJ_ORGAN_FOLD", 1) > 0;
             int key = pk;
             if (kFold && div != 3) {
               while (key < OrganModel::kLo) key += 12;
               while (key > OrganModel::kHi) key -= 12;
+            }
+            // The Pedal's octave (the owner, 2026-12-04: "raise if needed"): a pedal track written under the
+            // Pedal's C2 (BWV 549's spans 24..48) is the 16' stops' sounding pitch, so the whole track is
+            // raised an octave, once for the piece; a track that fits stays. A key still over G4 after it
+            // plays an octave down (reported). PJ_ORGAN_PEDALUP 0: as before (the keys under C2 silent).
+            static const bool kPedalUp = knob("PJ_ORGAN_PEDALUP", 1) > 0;
+            int asked = pk;  // (the key as the piece means it: the pedal track's raise is no fold)
+            if (kPedalUp && div == 3) {
+              auto pu = op.pedalUp.find(line);
+              if (pu == op.pedalUp.end()) {
+                int lo = 128;
+                for (const Event& f : song.ev) {
+                  if (f.skip || (f.status & 0xf0) != 0x90 || f.b == 0 || (f.status & 15) != ch || f.track != e.track) continue;
+                  int fp = f.a;
+                  if (partOf(ch, f.a, &fp) == id) lo = std::min(lo, fp);
+                }
+                pu = op.pedalUp.emplace(line, lo < OrganModel::kLo ? 12 : 0).first;
+                if (pu->second) std::fprintf(stderr, "  organ: the pedal track (channel %d) raised an octave: its lowest key %d under the Pedal's C2\n", ch + 1, lo);
+              }
+              key += pu->second;
+              while (key > OrganModel::kPedalHi && key - 12 >= OrganModel::kLo) key -= 12;
+              asked += pu->second;
             }
             if (auto* pl = dynamic_cast<OrganPlayer*>(&op.ens->player(0))) {
               auto old = op.organKey.find(ch * 128 + e.a);
@@ -8093,7 +8244,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                 pl->lookAhead(keys, nk);
               }
               CompassScope compassScope(&op.ens->compass());
-              if (key != pk) compassNote(Compass::kFolded, pk, OrganModel::kLo, OrganModel::kHi, key);
+              if (key != asked) compassNote(Compass::kFolded, asked, OrganModel::kLo, div == 3 ? OrganModel::kPedalHi : OrganModel::kHi, key);
               pl->noteOnManual(div, key, e.touch);
               op.organKey[ch * 128 + e.a] = {div, key};
             }
@@ -8228,6 +8379,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                 // (a plan's swell wins; a Tonewheel's pedal follows its tune's channels only, the
                 // accompaniment's loudness being in its registration)
                 if (!p.plan && !(p.hplan && !p.hplan->exprChannels.count(ch))) p.ens->all(&Performer::setBreath, e.b / 127.0 - 0.5);
+                // (a planned organ: the file's own swell, where it plays one, over the plan's openings)
+                if (p.plan && p.organExpr.count(ch))
+                  if (auto* op = dynamic_cast<OrganPlayer*>(&p.ens->player(0))) op->setFileSwell(e.b / 127.0);
                 swell = true;
               }
             // (The reed organ's feet: expression 127 treads as the keys ask, less eases them, at 0 to

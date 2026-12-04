@@ -380,7 +380,10 @@ void tuneByPartials(PianoDesign* d, int lo, int hi, bool byRegister) {
   }
 }
 
-Piano::Piano(double fs, const PianoDesign& design) : d_(design), fs_(fs), dt_(float(1 / fs)) { build(); }
+Piano::Piano(double fs, const PianoDesign& design) : d_(design), fs_(fs), dt_(float(1 / fs)) {
+  symEase_ = float(1 - std::exp(-1 / (0.02 * fs)));
+  build();
+}
 
 Piano::~Piano() { std::free(mem_); }
 
@@ -471,7 +474,14 @@ void Piano::build() {
           const double w = 2 * M_PI * f, g = std::exp(-w / (2 * d_.rearQ) / fs_), sign = m % 2 ? 1 : -1;
           K.rc[i] = float(g * std::cos(w / fs_));
           K.rs[i] = float(g * std::sin(w / fs_));
-          K.rin[i] = float(-2 * sign / (m * M_PI) * w * d_.rearBridge);
+          // (Short strings take less of the bridge's ringing than long ones, as the open ones in front:
+          // PJ_PIANO_REARSYM, the power of the key's length against key PJ_PIANO_OPENSYMREF's, above it;
+          // 0: as before. What their own key hands them is not touched.)
+          static const double kRP = knob("PJ_PIANO_REARSYM", 0);
+          static const int kRRef = int(knob("PJ_PIANO_OPENSYMREF", 39));
+          const int rref = std::clamp(kRRef, 0, d_.keys - 1);
+          const double rsym = kRP != 0 && k > rref ? std::min(1.0, std::pow(q.len / d_.key[rref].len, kRP)) : 1.0;
+          K.rin[i] = float(-2 * sign / (m * M_PI) * w * d_.rearBridge * rsym);
           K.rout[i] = float(q.mu * Ld * sign / (m * M_PI) * d_.rearGain);
           K.rdrive[i] = float(d_.rearOwn * 2 / (q.mu * Ld) * sign / m / q.strings);
         }
@@ -488,6 +498,34 @@ void Piano::build() {
     }
     if (s.levelDb != 0) key_[k].lenGain *= float(fastPow(10.0, s.levelDb / 20));
     key_[k].invLenGain = 1 / key_[k].lenGain;
+    // The strings with no damper (a grand's top 17) ring in sympathy with everything played. Short
+    // strings take less of it than long ones (the owner, 2026-12-04): PJ_PIANO_OPENSYM, the power
+    // of their length against the string of key PJ_PIANO_OPENSYMREF (39: middle C; 0: as before, all
+    // alike), PJ_PIANO_OPENSYMDB lower again (dB, 0). Their own stroke is not touched: struck, a
+    // string is coupled in full until its sound has fallen 30 dB. (Off: a string's length is already
+    // in its coupling, its mass in what it gives the bridge; heard 2026-12-04 and set aside.)
+    {
+      const double kP = d_.openSym, kDb = d_.openSymDb;
+      static const int kRef = int(knob("PJ_PIANO_OPENSYMREF", 39));
+      const int ref = std::clamp(kRef, 0, d_.keys - 1);
+      if (!d_.key[k].hasDamper && k > ref && (kP != 0 || kDb != 0))
+        key_[k].symDrive = float(std::min(1.0, fastPow(d_.key[k].len / d_.key[ref].len, kP)) * fastPow(10.0, -kDb / 20));
+      // (PJ_PIANO_SYMDB: every string's sympathy, damped or not, lower by this (dB; 0): to hear and
+      // measure what the sympathy as a whole brings)
+      // (PJ_PIANO_SYMLEN: the same by length for every string above the reference key, the damped
+      // ones too, when the pedal lifts them: the power, 0 off)
+      static const double kSL = knob("PJ_PIANO_SYMLEN", 0);
+      if (kSL != 0 && k > ref) key_[k].symDrive *= float(std::min(1.0, fastPow(d_.key[k].len / d_.key[ref].len, kSL)));
+      // (PJ_PIANO_SYMLOCAL: the treble boost below, sqrt(1 + (topBridge - 1) kr fr) on the board's shapes
+      // at this key, is taken out of a string's coupling while it only rings along: 1 / it, at its fundamental)
+      static const bool kLocal = knob("PJ_PIANO_SYMLOCAL", 0) != 0;
+      if (kLocal && d_.topBridge != 1) {
+        const double kr = std::clamp((k + 21 - 72) / 36.0, 0.0, 1.0), fr = std::clamp((d_.key[k].f1 - 800) / 1200.0, 0.0, 1.0);
+        key_[k].symLoc = float(1 / std::sqrt(1 + (d_.topBridge - 1) * kr * fr));
+      }
+      static const double kAllDb = knob("PJ_PIANO_SYMDB", 0);
+      if (kAllDb != 0) key_[k].symDrive *= float(fastPow(10.0, -kAllDb / 20));
+    }
     // (PJ_PIANO_DGRIP: the felt's grip on the up-and-down swing where the strings' coupling was lowered)
     static const float kGrip = float(knob("PJ_PIANO_DGRIP", 0.5));
     key_[k].grip = kGrip * (1 - 1 / key_[k].inBack);
@@ -1143,6 +1181,8 @@ void Piano::strike(int key, double speed) {
     lowest = std::min(lowest, y);
     s.active = true;
     s.use = (s.live + 15) & ~15;  // (played: all its modes)
+    s.own = true;
+    s.ownPeak = 0;
     s.hiPeak = 0;
     s.dPrev = 0;
     s.hI = 0;
@@ -1156,6 +1196,8 @@ void Piano::strike(int key, double speed) {
   k.vh = float(speed * (d_.massPower != 1 && nKeys_ > 48 ? fastPow(std::max(k.mh / key_[48].mh, 1.0f), (d_.massPower - 1) / 2) : 1.0));
   k.una = una_;
   k.hammerOn = true;
+  k.own = true;
+  k.symNow = 1;
   k.restrikeT = (d_.restrike > 0 || (d_.repluck > 0 && k.pluckK > 0)) && rang ? 0 : -1;
   if (d_.bloom > 0 && !rang) k.bloomT = 0;  // (a string still ringing is not made to duck)
   // The nap by the blow: a gentle hammer lands on all of its depth and stays round (x
@@ -1912,6 +1954,7 @@ float Piano::sample(float testForce) {
       const int ki = activeKeys_[a0 + u];
       Key& k = key_[ki];
       k.acc = acc[u];
+      if (k.symLoc != 1) k.symNow += ((k.own ? 1.0f : k.symLoc) - k.symNow) * symEase_;
       float e1 = -1;
       if (k.softStep > 0 && k.damperDown) {  // (laid on slowly: the grip grows from almost nothing)
         k.softT = std::min(1.0f, k.softT + k.softStep);
@@ -1951,7 +1994,7 @@ float Piano::sample(float testForce) {
       const float e = e1 >= 0 ? (k.damperDown ? (k.lin ? (1 + k.grip) * (1 - k.carry) : std::min(1.0f, k.grip * k.engage)) : 0.0f) : k.engage;
       if (e1 < 0) e1 = e;
       // (The longer singing is the free strings': under the damper they lose to the bridge as before.)
-      const float dy = k.acc * k.invLenGain * (k.damperDown ? (k.softStep > 0 ? 1 + k.engage * (k.inBack - 1) : k.inBack) : 1.0f);
+      const float dy = k.acc * k.invLenGain * (k.damperDown ? (k.softStep > 0 ? 1 + k.engage * (k.inBack - 1) : k.inBack) : 1.0f) * (k.own ? 1.0f : k.symDrive) * k.symNow;
       float F = 0, Fp = 0;
       for (int j = 0; j < k.ns; ++j) {
         const Str& s = str_[k.s0 + j];
@@ -1970,7 +2013,7 @@ float Piano::sample(float testForce) {
         }
       }
       pick += d_.pickupGain[ki] * Fp;
-      F4[u] = F * k.lenGain + (k.rearN ? rearStep(k, F) : 0.0f);
+      F4[u] = F * k.lenGain * k.symNow + (k.rearN ? rearStep(k, F) : 0.0f);
       if (ki == dumpKey_) std::fwrite(&F4[u], sizeof(float), 1, dump_);
     }
     axpy4(bf_, ph, F4, kB);
@@ -2080,6 +2123,11 @@ float Piano::sample(float testForce) {
         for (int i = 0; i < s.n; ++i) en += x[i] * x[i] + v[i] * v[i];
       }
       loud = std::max(loud, en);
+      // (struck: its own until it has fallen 30 dB from its loudest; then in sympathy as the others)
+      if (s.own) {
+        s.ownPeak = std::max(s.ownPeak, en);
+        if (!k.hammerOn && en < 1e-3f * s.ownPeak) s.own = false;
+      }
       // (played, now under its damper: once the modes above the sympathetic ones have lost 40 dB
       // they are left out again, a string ringing in sympathy as the others)
       const int symN = (s.sym + 15) & ~15;
@@ -2117,6 +2165,11 @@ float Piano::sample(float testForce) {
         changed = true;
       }
     }
+    for (Key& k : key_)
+      if (k.symDrive != 1 || k.symLoc != 1) {
+        k.own = false;
+        for (int j = 0; j < k.ns; ++j) k.own = k.own || (str_[k.s0 + j].active && str_[k.s0 + j].own);
+      }
     if (changed) census();
     float board = 0;
     for (int m = 0; m < kB; ++m) board += bx_[m] * bx_[m] + bv_[m] * bv_[m];

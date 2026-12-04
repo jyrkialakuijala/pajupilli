@@ -83,6 +83,14 @@ class Kick {
   std::vector<float> phi_;       // the felt's patch, averaged shape
   double zb_ = 1, vb_ = 0, rest_ = 0;  // the beater: height over the head's rest (m), speed
   bool active_ = false, bury_ = false, touch_ = false, left_ = false, hit_ = false;
+  // A stroke waiting for the beater to leave the head (PJ_KICK_LIFT): its speed, place, the foot.
+  void throwBeater(double speed, double r, bool bury);
+  bool pend_ = false, pBury_ = false;
+  double pSpeed_ = 0, pR_ = 0;
+  // A buried beater's press being let go as it strikes again: its patch, force, samples left of all.
+  std::vector<float> gPhi_;
+  double gF_ = 0;
+  int gN_ = 0, gLen_ = 1;
   double lastF_ = 0;
   std::vector<float> micB_[2], micR_[2];
   float prev_[2] = {}, hpC_ = 0, lastC_ = 0, side_ = 0;

@@ -62,6 +62,12 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   kEps_ = knob("PJ_LIPEPS", 0.02) * 1e-3;  // the opening's smoothing near shut (m)
   contactK_ = lipContactKnob(inst, "PJ_LIPCONTACT", 0);  // (the lips' soft contact: lipcontact.h)
   contactZ_ = lipContactKnob(inst, "PJ_LIPCONTACTZ", 0.5);
+  // (PJ_LIPCONTACT_LOUD: a contact that comes with the dynamics, none up to mezzo-forte, this stiffness at ff,
+  // over the plain one: blown harder, the lips close harder and meet. Without it they stop dead 0.2 mm past
+  // closing, their swing's momentum lost, shut longer each cycle: a loud note flat, more the louder.)
+  const FFForm* ff = brassFF(inst);  // (lipcontact.h: the ff form)
+  contactLoud_ = lipContactKnob(inst, "PJ_LIPCONTACT_LOUD", ff ? ff->contact : 0);
+  contactLoudZ_ = lipContactKnob(inst, "PJ_LIPCONTACT_LOUDZ", ff ? ff->contactZ : 0.5);
   kStroke_ = knob("PJ_VALVESTROKE", 0.007);  // a valve's press (s): a slurring finger is quick (slower, the half-valve between the notes is a hole in the legato)
   kRelease_ = knob("PJ_VALVEUP", 1.3);    // a valve's spring: the return stroke, x the press
   kMu_ = knob("PJ_LIPMU", 1);             // the lips' mass per area, x the design's
@@ -433,6 +439,10 @@ void Horn::controlStep() {
   if (contactK_ > 0) {
     shutK_ = contactK_ * wl * wl;
     shut_.set(wl * std::sqrt(1 + contactK_), g + 2 * contactZ_ * target_.contactZ * std::sqrt(contactK_) * wl, 1 / fs_);  // (the player's, each block: no state kept from the note before)
+  } else if (contactLoud_ > 0) {
+    const double K = contactLoud_ * target_.contactLoud;
+    shutK_ = K * wl * wl;
+    if (K > 0) shut_.set(wl * std::sqrt(1 + K), g + 2 * contactLoudZ_ * std::sqrt(K) * wl, 1 / fs_);
   }
   if (kIn2_ > 0) in_.set(kIn2_ * wl, kIn2_ * wl / kInQ_, 1 / fs_);
   // The valves move: the port shuts as the loop's links open.

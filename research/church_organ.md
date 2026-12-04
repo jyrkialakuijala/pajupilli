@@ -136,6 +136,38 @@ plan; **[meas]** measured here on the user's recordings (numbers only; audio sta
   `prime`) is the model; an organ reed is the same with no lips, a fixed "embouchure" (the tongue's
   curvature and the wire), and a resonator that is a cone or a cylinder of given length.
 
+### 3b. Stops with voices of their own (2026-12-04)
+
+Before, many stops borrowed a family's voicing (`kStops`): the Gemshorn and the Blockflöte were the
+open flute, the Flûte harmonique the open flute with Q x 1.6 and a weaker octave, the Quintadenas
+the Gedackt (no strong twelfth), the Dulcians the Fagott, the Violonbass and the Salicional the
+Gamba, every trumpet one trumpet. What the literature says, and what was done
+(`src/organ.cc`: `kOwnVoices`, each by its knob, 0 the old voicing and level):
+
+| Stop | Literature | Done (measured on our renders, K-weighted alone, C3-C5) |
+|---|---|---|
+| Flûte harmonique 8′ | Double-length open pipe, a hole halfway up: the odd modes of the long pipe (the speaking pitch's subharmonics) leak away; its resonances diverge from the harmonics as they rise, so "all harmonics are low", "the second harmonic weaker than the third", the fourth not within 60 dB: round, a little hollow **[web: Pykett, "The tonal structure of organ flutes", Fig. 7, a Malvern Flûte harmonique, https://www.colinpykett.org.uk/the_tonal_structure_of_organ_flutes.htm]** | From G3 (in over a half octave): modes stretched +2 % per mode (`PJ_HARMFLUTE_STRETCH`), the octave x0.5, the even tilt +1.5, roll at the 3rd mode, the jet's own radiation x0.4, its offset x0.6 (`PJ_ORGAN_HARMFLUTE`). C4: H2 -24 -> -36, H3 -29 -> -34, H4 -47 -> -56; C5: H2 -25 -> -39, H3 -20 -> -29, H4 -30 -> -41 dB (the 2nd under the 3rd, as Pykett's). Level -0.4 dB, trimmed. |
+| Gemshorn 8′ | Conical open pipe, the wind in at the wide end, "a flute/string hybrid" **[web: https://en.wikipedia.org/wiki/Gemshorn]**; the top about a third of the mouth's width, soft, horn-like, its even harmonics weak **[memory: Audsley; estimate]** | Principal-based: octave x0.25 with even tilt 2.5, tilt 1.1, roll at 6, the jet's offset 0.15 and its own radiation x0.3 (the even harmonics' sources), a gentler chiff (`PJ_ORGAN_GEMSHORN`, `PJ_GEMSHORN_*`). C3-C6: H2 -18..-22 -> -29..-31, H3 -22..-25 -> -21..-27, H5 -44..-52 -> -25..-30 dB: weak evens, clear odds. Level -1.0 dB, trimmed. |
+| Blockflöte 4′ | A wide open flute, few harmonics **[memory]** | The open flute is right for it: left. |
+| Quintadena 8′, 16′ (Janakkala) | A narrow stopped pipe, its twelfth nearly as strong as the fundamental **[memory: Audsley; Töpfer's scales: narrow pipes are rich in harmonics, https://en.wikipedia.org/wiki/Organ_flue_pipe_scaling]**; no dB figure found **[web search, 2026-12-04: none]** | The Gedackt with Q x1.25, mode 3's weight x5 (the chimney's Gaussian at k = 3, width 0.8: the 5th untouched), roll at 4.5 (`PJ_ORGAN_QUINTADENA`, `PJ_QUINTADENA_12`). 8′: H3 -20..-22 -> -7..-10 dB; 16′: -15..-21 -> -1..-7 dB. Level +0.8/+0.9 dB, trimmed. |
+| Salicional 8′ | A mild string, its scale at 8′ c′ 40.6 mm (Töpfer -7 half-tones) against the Principal's 50.4 (-2) and the Viole d'orchestre's 35.6 (-10) **[web: https://en.wikipedia.org/wiki/Organ_flue_pipe_scaling]**; keen strings' first harmonics rise, falling ~6 dB/oct from the 5th **[web: Pykett, https://www.colinpykett.org.uk/tonal-structure-of-organ-strings.htm]** | The Gamba's voicing 0.6 of the way from the Principal's (tilt, roll, offset, octave), its frein kept (`PJ_ORGAN_SALICIONAL`, `PJ_SALICIONAL_MIX`). C4: H3 -16 -> -25, H5 -18 -> -35 dB, the 2nd as before: milder. Level -0.9 dB, trimmed. |
+| Violon(bass) 16′ | The Pedal's string, wider than the Gamba, often of wood **[memory]** | Before, the Gamba's bass bridge (to the Principal's voicing below 8′ C) made its lower octave a Principal. Now the string's tilt and roll 0.8 of the Gamba's, bridged from its own 16′ C (a third of the way there at C1) (`PJ_ORGAN_VIOLON`, `PJ_VIOLON_MIX`). G1/D2: H3 -20/-15 -> -15/-7, H4 -19/-15 -> -10/-6 dB against the Principalbass's -25/-16 and -24/-20; pitch stable (`organ_stops`). Level +1.0 dB, trimmed. |
+| Dulcian 16′ (and Janakkala's two) | A soft baroque reed, short resonators (cylinders or double cones, a quarter to half length) **[memory; web search found no figures]**; a half-length resonator has no resonance at the fundamental, which radiates poorly **[web, Pykett reeds]** | The Fagott's resonator with the band of a short resonator (~3.5 x the pitch, gain 2, an octave wide), brightness 1.2, no impedance tilt, roll 4.5 kHz; its top a third of a half wavelength above its boot (`PJ_ORGAN_DULCIAN`, `PJ_DULCIAN_*`). C4: harmonics 2-5 at +1..+4 dB over the fundamental (were -3..-7 under): buzzy. Level +10.9 dB (Pedal's +11.9), trimmed. |
+| Trompette 8′, Clairon 4′ (French) | French chorus reeds are "very strong in the bass (having un-weighted tongues)" **[web: https://en.wikipedia.org/wiki/Organ_stop]** | Brightness rising 0.6 per octave below middle C (the German 0.5), the band at 1.7 kHz (1.5) (`PJ_ORGAN_FRENCHREED`). C2 ~+5 dB of upper harmonics; level at C3-C5 +0.8 dB, trimmed (the Clairon, a 4′, barely moves). |
+| Trompette en chamade 8′ | Horizontal, projecting into the church, "much louder than a stop elsewhere in the organ" at the same pressure; modern chamades on 250-1270 mm **[web: https://en.wikipedia.org/wiki/En_chamade]** | Brightness +0.3 and 0.5 per octave down, its band at 2 kHz x3, roll 8 kHz (`PJ_ORGAN_CHAMADE`); placed horizontally on the Rückpositiv's front below the façade, its bells 0.6-1.2 m out over the rail, each bell a source in the open aimed along its resonator into the nave (a cardioid-like lobe, `PJ_CHAMADE_LOBE` 1: ~+3 dB towards the listener), 0.1 of its sound into the case's field (`PJ_CHAMADE_FIELD`). |
+| Posaune 16′, Contra Posaune 32′, Trompete 8′/16′, Klarine 4′ | German chorus reeds | The trumpet family is right for them (the Posaune keeps its own attack and release, Organ.md). |
+
+The Rohrflöte's chimney (still a Gaussian lift round harmonic 5 on every key, `src/organpipe.h`): a
+chimney is a short open tube on the stopper, its own half-wave resonance at c / (2 L_c) (end
+corrections aside); a chimney built to a fixed share of the body would lift a fixed harmonic, one
+scaled differently (they usually are: its diameter and length set by the voicer per octave) moves
+along the harmonics with the key. No published Rohrflöte spectrum with its chimney's length was found
+(web search 2026-12-04), so it was left. A flared or capped reed resonator (the Gaussian formant in
+`src/organreed.h`) would need: the resonator's input impedance from its bore (a cone with a flare, or
+a cap's slot: a Helmholtz-like side leak), its radiation by its top's ka, so that the band moves with
+the resonator's own dimensions instead of being a weight on the modes. 2026-12-04: the chimney is now such a tube (two lines,
+the resonance on the 5th; `PJ_ROHR_TUBE`, Organ.md); the reeds' formant is still a weight.
+
 ## 4. The wind system
 
 - **Chests:** a slider chest has one channel per key; every stop drawn on it gets wind from that
@@ -396,6 +428,33 @@ The selection covers about 20 distinct pipe families (§8 stage 3).
 | French cornet solo | SW Gedackt 8 + Flûte octaviante 4 + Nasard 2⅔ + Waldflöte 2 + Terz 1⅗ (box open); accompaniment HW Rohrflöte 8; Ped Subbass 16 |
 | French romantic | SW fonds 8 + Gamba + céleste, box closed, then the reed battery (Fagott 16, Trompette 8, Clairon 4) and the box opening (the crescendo), SW-HW; HW Flûte harm. 8 |
 | Solo | Pos Cromorne 8 (+ Tremulant), or SW Oboe 8 or the SW cornet, over SW strings |
+
+### 6.1a When the tremulant (the owner's guide, 2026-12-04)
+
+The owner's guide (pasted 2026-12-04, summarised): the tremulant imitates the voice's or a solo
+instrument's vibrato, so it belongs to **cantabile solo lines, expressive slow movements and
+meditative or liturgical moments**, not to polyphony, a plenum or thick chords.
+- *French Baroque:* the tremblant doux (gentle, slow) on récits: Tierce en taille, Cromorne en
+  taille, Récit de Nazard (Couperin, de Grigny, Clérambault); the tremblant fort rarely.
+- *North German Baroque:* for Affekt (grief, longing) in cantabile chorale preludes with a solo
+  melody on a Sesquialtera, Cornett or Vox humana: Buxtehude BuxWV 211, 206, 183; Böhm's Vater
+  unser; Bach BWV 622, 641, 614, 721 (Bach asked that it "flutter at the proper rate").
+- *French symphonic (Cavaillé-Coll):* with the Voix humaine, Hautbois, Flûte harmonique and
+  Gambe in the Récit's box: Franck Op. 18, Cantabile, Prière, Choral 3's Adagio; Vierne Op. 31's
+  Berceuse, Arabesque, Lied, Symphonies 1 and 3; Widor 5's Adagio, Gothique's Andante; Boëllmann's
+  Prière à Notre-Dame.
+- *20th century:* Alain (Le Jardin suspendu), Messiaen (Le Banquet céleste, La Nativité: written
+  Trémolo), Duruflé (Op. 7, the Sicilienne). *Anglo-American:* Howells, Elgar, Karg-Elert, the
+  Barber Adagio: a slightly faster tremulant.
+- *Rules of thumb:* check the beat rate first (too fast or clattering: not for Baroque music);
+  avoid a heavy plenum and thick chords (best a single solo line with a steady accompaniment on
+  another manual, or a thin 3-4 part texture of 8' and 4'); avoid it with the Voix céleste, whose
+  two ranks beat already ("seasick"), unless the composer asks (Messiaen).
+
+Built (`src/organplan.cc`, `PJ_ORGAN_PLANTREM`): a slow cantus firmus (to 90 bpm) takes the gentle
+tremulant on the melody's manual, the accompaniment steady; Janakkala's one tremolo shakes the
+whole organ; Janakkala's meditative flute takes it in a thin texture; never with the céleste, the
+plenum, the grand choeur, a trio. Its rate by the piece's beat (`PJ_TREM_SYNC`, Organ.md).
 
 ### 6.2 From a MIDI file
 
@@ -1007,7 +1066,7 @@ climate and maintenance). How the design stands against it, and what it adds **[
 
 | The checklist | In this design | Added or to decide |
 |---|---|---|
-| Reverberation 2-4 s, notes blending into a "glowing wall of sound" | the nave fitted to organ-9.wav: 5.6-6.2 s at 500 Hz-1 kHz, 9.5 s at 125 Hz (§7b.2) | **decided (the user): match the recordings.** Churches range from ~2 to ~15 s, and "the" reverberation time depends on which band is meant (a single figure is usually the 500 Hz-1 kHz mean, the bass often far longer, the treble capped by the air): so the room is defined by its **T60 per octave**, fitted to a recording, never by one number; the default is organ-9.wav's nave, and other churches come from other recordings' per-octave decays (within the air's caps at 4-16 kHz, §7d.4) |
+| Reverberation 2-4 s, notes blending into a "glowing wall of sound" | the nave fitted to organ-9.wav: 5.6-6.2 s at 500 Hz-1 kHz, 9.5 s at 125 Hz (§7b.2) | **decided (the user): match the recordings.** Churches range from ~2 to ~15 s, and "the" reverberation time depends on which band is meant (a single figure is usually the 500 Hz-1 kHz mean, the bass often far longer, the treble capped by the air): so the room is defined by its **T60 per octave**, fitted to a recording, never by one number; the default is organ-9.wav's nave, and other churches come from other recordings' per-octave decays (within the air's caps at 4-16 kHz, §7d.4). (As built, 2026-12-04: src/organnave.h took its T60s from published measurements of large stone churches, 7.0 / 8.0 / 6.5 / 5.8 / 5.3 / 4.2 / 3.0 / 1.6 s at 63 Hz-8 kHz, against organ-9.wav's first estimate 6.3 / 9.5 / 6.1 / 5.6 / 6.2 / 4.1 / 3.6 / 1.6 s (§9): within 0.7-1.5 s a band. The decision to match the recording stands open.) |
 | Hard surfaces (stone, plaster, hard wood) reflect; carpets, cushioned pews and tapestries drain the sparkle | the image filters (300 Hz-8 kHz, best 1-4 kHz, -10/-20 dB at 16 kHz) and the air at 20 °C / 58 % (§7d.4) | a per-surface choice (stone nave, wooden ceiling, a carpeted or upholstered floor: its images' highs lower) as room parameters, not one absorption for all |
 | Unobstructed projection; not in an alcove or behind arches (up to 30 % lost) | the west gallery, facing the nave (§7a.1) | an optional arch or alcove: a low-pass and a shadow on the direct sound and the first images from that side |
 | Elevation: early ceiling reflections spread the sound evenly | the images to second order include the ceiling and ceiling-lateral pairs (§7d.4) | keep the pipes' height in the geometry (3-4 m chests, the pedal towers lower), so the ceiling images arrive as in a real gallery |
@@ -1099,7 +1158,7 @@ scratchpad only, measured for harmonics, speech, onset and noise.
     +14..+20 dB for ~50 ms, up to +50: overblown), each attack alike (a flute's within 0.1-0.3 dB).
     Not too loud otherwise: the octave's peak 15-27 dB under the held tone. (The attacks that are
     +7..+15 dB over their held level, a few swell flutes' keys, e.g. the Flöte 4' C6, are pipes whose
-    held level sits 10-15 dB under their neighbours' in the box, not their chiff: open.) Now, from C6
+    held level sits 10-15 dB under their neighbours' in the box, not their chiff: open. 2026-12-04: measured again, the Flöte 4' C6 16.2 dB under its neighbours, the Flûte harmonique's C6 10; the cause the box's field summed with the pipe's direct sound at one point of its opening: gone with the field out of the output, `PJ_SWELL_FIELD=0`, unchanged with the jets deaf to it, `PJ_ORGAN_COUPLE=0`; in the church -6 dB. A real opening many wavelengths wide sends the diffuse field's power over the hemisphere, its coherent share towards a listener far under the direct sound's: the readout over the opening's area is the fix. Fixed the same day: the field's coherent share a one-pole at c / (2 sqrt(area)), the rest into the nave's late field on its own input (`PJ_ORGAN_BOXFIELD`, Organ.md "The box's field over its whole opening"): dry the Flöte 4' C6 +2.9 dB against its neighbours, the Flûte harmonique's -0.1, no key of either under -6.5; every stop re-regulated to its old level in the church. In the church a held flute key still scatters +-5 dB key to key: the nave's late field at the microphones, the same without the box's field.) Now, from C6
     (fully from C7; the 8' and 4' middle and the strings untouched): its time ~0.03 sqrt(262 / f) s
     (~11 ms at 2 kHz, ~5 at 8), fading from when the wind is in the foot; on the first overtone in its
     own weight (a principal's octave: principals 2, flutes 2, stopped 5); each pipe x exp(+-0.25),
@@ -1122,7 +1181,7 @@ scratchpad only, measured for harmonics, speech, onset and noise.
     back). In the box C3-C5 to 90 % in ~105 ms on average (was ~155), to 30 % within 60 ms (was
     60-105: no hesitation), the pitch within 5 c ~90 ms (was ~110); level within 0.6 dB, H2/H3 as
     before. Left: a quick scoop from flat at C3-D3 (up to ~40 c above -10 dB for ~30 ms, the jet slow
-    while its foot fills; ~15-20 c from the pipe alone, the box's reverberation adding to it).
+    while its foot fills; ~15-20 c from the pipe alone, the box's reverberation adding to it; 2026-12-04: C3 -65 c, D3 -34 c at -10 dB, -23..-27 c for ~23 ms with the box's field out of the output: the same coherent readout as the swell flutes' dead keys; fixed with them, `PJ_ORGAN_BOXFIELD`: C3 at most +13 c, over 10 c for 9 ms, D3 -29 c for 28 ms (the pipe alone -26 c, 23 ms), E3 -52 c at its first frame, 9 ms).
 - **The reed pipe** (`src/organreed.h`): a tongue beating on the shallot, the gap's flow and the
   resonator's modes solved together each sample (2x oversampled), a formant band at the top.
   Found: a reed must not hear its enclosure (its loud sound fed back howled on after the release);
@@ -1149,7 +1208,10 @@ scratchpad only, measured for harmonics, speech, onset and noise.
 - **The wind** (`src/organwind.h`): blower 570 L/s (~34 m³/min, for all 53 stops), a regulator per division (a fast
   valve in a ~4 Hz loop), a relief valve; the full organ with a 10-note chord sags ~8-11 %, a plenum
   ~1 %; the flues ~0.5 c per 1 %. Tremulants: a beater on the regulator's top (±8 L, 5.5 Hz):
-  ~13 % p-p, ±3 c.
+  ~13 % p-p, ±3 c. Since 2026-12-04 (Organ.md "The wind"): the tremulant a vent thrown open by a
+  pneumatic motor (§4a.4: 5.43 Hz, 9 % p-p alone; 5.30 Hz, 12 % under a full swell), a pallet box
+  behind each regulator's conveyance (~19 Hz, damped: a hymn chord dips it 0.16 %); the pipes alone
+  droop ~0.25 c a %, the rule `PJ_WIND_PITCH` the rest of the user's ~0.5.
 - **Regulation:** every stop's output set against the Principal 8′ (balanced-organ targets).
   The reeds re-regulated (2026-11-17): their treble line (above) had taken ~20 dB off the treble key of
   the three the regulation averaged, so the reeds sat 6-13 dB under their targets (Trompete 8′ -7,
@@ -1165,11 +1227,14 @@ scratchpad only, measured for harmonics, speech, onset and noise.
 - **Cost:** a flue ~30 ns a pipe-sample, a reed ~50; enclosures rendered by blocks on 3 threads
   (they meet only in the wind): the full organ (53 stops) with 8 keys ~1.4x faster than real time on
   a busy machine.
-- **Not built:** the dedicated nave (§7b.2: the T60s of organ-9.wav, per-pipe early reflections,
-  the low modes): `-play -room church` meanwhile (the project's 4 s church). The int16 / multirate
-  pipes of §7c-d (the float32 model is fast enough so far). Couplers (all manuals sound on every key;
-  the Pedal on the lowest key below G3). A principal's octave-first onset by the jet itself (the
-  chiff stands in for it).
+- **Not built:** (the dedicated nave and the couplers, listed here in 2026-11-16, are built since:
+  src/organnave.h, per-pipe paths in src/organroom.h; the six unison couplers and, 2026-12-04, the
+  octave couplers `hw-sub` .. `pos-super`, Organ.md.) The int16 / multirate
+  pipes of §7c-d (the float32 model is fast enough so far). A principal's octave-first onset by the jet itself (the
+  chiff stands in for it; looked at 2026-12-04: the jet's hearing of the harmonics while slow,
+  `PJ_PRIN_LEAD`, moves nothing, as the foot passes the octave-favouring speed in ~3 ms; it needs a
+  foot that lingers at low pressure: Organ.md "The pipes' own numerics"). Built since 2026-12-04, another way: the edge
+  tone and the slow jet's gain make the chiff (`PJ_ORGAN_JETCHIFF`; Organ.md "The chiff from the jet").
 
 ## 9. The user's organ recordings [meas]
 

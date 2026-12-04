@@ -45,17 +45,18 @@ struct TrillRow {
 
 #include "slur_data.h"
 
-// With the lips' soft contact on (PJ_LIPCONTACT, lipcontact.h) the player asks by "NAME+contact"
-// (lipTableName): the rows practised with it where this table has them, else the plain ones.
+// With the lips' soft contact on (PJ_LIPCONTACT, lipcontact.h) the player asks by "NAME+contact", with a
+// brass ff form by "NAME+ff" (lipTableName): the rows practised with it where this table has them, else
+// the plain ones (NAME, the part before the '+').
 template <class Row, size_t N>
 const char* contactRows(const char* inst, const Row (&rows)[N]) {
-  static const char kTag[] = "+contact";
-  const size_t n = inst ? std::strlen(inst) : 0, t = sizeof kTag - 1;
-  if (n <= t || std::strcmp(inst + n - t, kTag) != 0) return inst;
+  const char* plus = inst ? std::strchr(inst, '+') : nullptr;
+  if (!plus) return inst;
+  const size_t n = size_t(plus - inst);
   for (const Row& r : rows)
     if (r.inst && std::strcmp(r.inst, inst) == 0) return r.inst;
   for (const Row& r : rows)
-    if (r.inst && std::strncmp(r.inst, inst, n - t) == 0 && r.inst[n - t] == 0) return r.inst;
+    if (r.inst && std::strncmp(r.inst, inst, n) == 0 && r.inst[n] == 0) return r.inst;
   return inst;
 }
 

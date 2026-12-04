@@ -88,6 +88,25 @@ PipeVoicing gedackt(double hz) {
   return v;
 }
 
+// The smallest pipes' sound (run at 2x, 4x) brought down to the output's rate by a proper low-pass
+// (src/decimator.h), in play and in the calibration alike: flat to 20 kHz, 80 dB down from the
+// output's Nyquist (24 kHz; PJ_ORGAN_DECIM_TW, 4000: the transition's width in Hz), so nothing folds
+// back above 20 kHz either (123 taps at 2x, 243 at 4x, 0.63 ms). PJ_ORGAN_DECIM=1: 80 dB down from
+// 28 kHz only (61 / 121 taps, 0.31 ms; what lay at 24-28 kHz folded into 20-24 kHz: the Superoctave's
+// C9's 3rd harmonic at 25.1 kHz came back at 22.9 kHz 29 dB under its fundamental), as earlier on
+// 2026-12-04; 0: a plain average of 2 or 4 samples, as before (at 4x a harmonic at 30 kHz came back
+// at 18 kHz only 6 dB down).
+bool organDecim() {
+  static const bool k = knob("PJ_ORGAN_DECIM", 2) != 0;
+  return k;
+}
+static void organDecimInit(Decimator& d, int os, double fs) {
+  static const int kKind = int(knob("PJ_ORGAN_DECIM", 2));
+  static const double kTw = std::clamp(knob("PJ_ORGAN_DECIM_TW", 4000), 500.0, 8000.0);
+  if (kKind >= 2) d.init(os, fs, 0.5 * fs - kTw, 0.5 * fs);
+  else d.init(os, fs);
+}
+
 // The pipe's speaking pitch after a short run (its steady part), sounding
 // alone in its place: its enclosure's field acting on its jet as it will
 // when played (a tuner tunes a pipe where it stands). The zero crossings'
@@ -99,6 +118,13 @@ double speakingHz(P p, Enclosure e, int src, int srcTop, float hear, double fs, 
   p.reset();
   e.reset();
   p.open();
+  std::unique_ptr<Decimator> dec, decTop;
+  if (os > 1 && organDecim()) {
+    dec = std::make_unique<Decimator>();
+    decTop = std::make_unique<Decimator>();
+    organDecimInit(*dec, os, fs);
+    organDecimInit(*decTop, os, fs);
+  }
   // (at least 25 periods to settle, 12 to count: a 32' pipe speaks slowly)
   const double per = fs / (p.hz() * p.ratio());
   // (counted over 0.8 s: the unisons of a tutti beat by their residual
@@ -116,12 +142,21 @@ double speakingHz(P p, Enclosure e, int src, int srcTop, float hear, double fs, 
   for (int n = 0; n < warm + len; ++n) {
     const float heard = hear * e.heard(src);
     float y = 0, top = 0;
-    for (int k = 0; k < os; ++k) {
-      y += p.sample(1.0f, heard);
-      top += p.top();
+    if (dec) {
+      for (int k = 0; k < os; ++k) {
+        dec->put(p.sample(1.0f, heard));
+        decTop->put(p.top());
+      }
+      y = float(dec->out());
+      top = float(decTop->out());
+    } else {
+      for (int k = 0; k < os; ++k) {
+        y += p.sample(1.0f, heard);
+        top += p.top();
+      }
+      y /= float(os);
+      top /= float(os);
     }
-    y /= float(os);
-    top /= float(os);
     e.add(src, gain * y);  // (into its enclosure as loud as when played: its regulation)
     if (srcTop >= 0) e.add(srcTop, gain * top);
     e.step(0);
@@ -147,16 +182,36 @@ double speakingHz(P p, Enclosure e, int src, int srcTop, float hear, double fs, 
 }
 
 // Rohrgedackt 8': the Positiv's chimney flute, metal, a smaller scale than
-// the Gedackt: the chimney half-opens it (the even harmonics ~-50 dB in the
-// bass .. -30 at the top) and lifts the 4th-6th (the "liquid" tone),
-// brighter, a little less breath.
+// the Gedackt: the chimney (a tube, below) half-opens it, its even harmonics
+// sounding, and puts a resonance on the 5th (the "liquid" tone), brighter, a
+// little less breath.
 PipeVoicing rohrgedackt(double hz) {
   PipeVoicing v = gedackt(hz);
-  v.evenLevel = knob("PJ_ROHR_EVEN", 2.5);
   v.chimneyK = knob("PJ_ROHR_CHIMNEYK", 5.0);
-  v.chimneyBoost = knob("PJ_ROHR_BOOST", 2.5);
-  v.chimneyWidth = 1.3;
   v.rollK = knob("PJ_ROHR_ROLL", 5.0);
+  // The chimney as a tube (2026-12-04; PJ_ROHR_TUBE=0: drawn, the even modes at PJ_ROHR_EVEN x their
+  // weight and a Gaussian lift of PJ_ROHR_BOOST round harmonic PJ_ROHR_CHIMNEYK, as before). A tube
+  // PJ_ROHR_TUBED x the body's diameter through the stopper, its length set so that a resonance of the pipe
+  // falls on harmonic PJ_ROHR_CHIMNEYK (src/organpipe.h chimneyModes); the body at Töpfer's normal scale x
+  // PJ_ROHR_SCALE (~124 mm at 8' C, its diameter over the wavelength ~0.03 there, x f^0.25 up the compass).
+  static const bool kTube = knob("PJ_ROHR_TUBE", 1) != 0;
+  if (kTube) {
+    v.chimneyDia = knob("PJ_ROHR_TUBED", 0.25);
+    v.bodyDia = knob("PJ_ROHR_SCALE", 0.8) * 0.0296 * fastPow(hz / 65.4, 0.25);
+    v.chimneyTop = knob("PJ_ROHR_TOP", 1) != 0;
+    // (its voicing for the tube: the languid set a little against the jet's swing, PJ_ROHR_BFRAC, as an
+    // open pipe's: its even harmonics now have somewhere to sound, no longer at a stopped pipe's
+    // antiresonance; the metal body's smaller scale a brighter jet, its tilt PJ_ROHR_BRIGHT less and its
+    // roll at PJ_ROHR_TUBEROLL: else the 5th on its resonance, at 0.5 of a plain mode's share, sat ~3 dB
+    // under the Gedackt's and the octave at the Gedackt's)
+    v.biasFrac = knob("PJ_ROHR_BFRAC", 0.12);
+    v.modeTilt -= knob("PJ_ROHR_BRIGHT", 0.6);
+    v.rollK = knob("PJ_ROHR_TUBEROLL", 6.0);
+  } else {
+    v.evenLevel = knob("PJ_ROHR_EVEN", 2.5);
+    v.chimneyBoost = knob("PJ_ROHR_BOOST", 2.5);
+    v.chimneyWidth = 1.3;
+  }
   v.breath *= 0.7;
   v.puff *= 0.8;
   return v;
@@ -230,7 +285,56 @@ PipeVoicing harmonicFlute(double hz) {
     v.openEven *= 0.6;
     v.modeTilt += 0.3;
     v.breath *= 1.2;
+    // Its own spectrum (2026-12-04; PJ_ORGAN_HARMFLUTE=0: the open flute's with the above only). The
+    // hole halfway up leaks the long pipe's odd modes; its even ones, the speaking pitch's harmonics,
+    // stand off them more and more as they rise (the hole and the ends' corrections: Pykett, "The
+    // tonal structure of organ flutes", Fig. 7, a Malvern Flûte harmonique: few harmonics, the 2nd
+    // weaker than the 3rd, the 4th not within 60 dB: round and a little hollow). The modes stretched
+    // sharp (PJ_HARMFLUTE_STRETCH per mode: the 3rd ~+35 c, off its harmonic by more than its
+    // bandwidth), the octave weaker, the 4th weaker still, the top rolled off by the 5th.
+    static const bool kOwn = knob("PJ_ORGAN_HARMFLUTE", 1) != 0;
+    if (kOwn) {
+      const double w = std::clamp(std::log2(hz / 196) / 0.5, 0.0, 1.0);  // (in over G3 .. C#4, not a step)
+      v.stretch += w * knob("PJ_HARMFLUTE_STRETCH", 0.02);
+      v.openEven *= 1 - w * (1 - knob("PJ_HARMFLUTE_OCT", 0.5));
+      v.evenTilt += w * 1.5;
+      v.rollK += w * (knob("PJ_HARMFLUTE_ROLL", 3.0) - v.rollK);
+      v.jetRad *= 1 - w * (1 - knob("PJ_HARMFLUTE_JETRAD", 0.4));
+      v.biasFrac *= 1 - w * (1 - knob("PJ_HARMFLUTE_BFRAC", 0.6));
+    }
   }
+  return v;
+}
+
+// A Gemshorn (2026-12-04): an open metal pipe tapered to about a third of its mouth's diameter at the
+// top, a little narrower than a flute (research/church_organ.md §3b). Its top radiates little and the
+// cone's narrowing weakens the even modes: soft, horn-like, a clear 3rd and 5th over a weak octave,
+// between the flute and the principal; less breath than a wide flute, a gentler chiff.
+PipeVoicing gemshorn(double hz) {
+  PipeVoicing v = principal(hz);
+  v.openEven *= knob("PJ_GEMSHORN_OCT", 0.25);
+  v.evenTilt = 2.5;
+  v.modeTilt = knob("PJ_GEMSHORN_TILT", 1.1);
+  v.rollK = knob("PJ_GEMSHORN_ROLL", 6.0);
+  v.biasFrac = knob("PJ_GEMSHORN_BFRAC", 0.15);
+  v.jetRad *= knob("PJ_GEMSHORN_JETRAD", 0.3);
+  v.chiff *= 0.7;
+  v.breath *= 1.2;
+  return v;
+}
+
+// A Quintadena (2026-12-04): a narrow stopped metal pipe, its mouth low and narrow, voiced so that the
+// twelfth (the 3rd harmonic) stands nearly as strong as the fundamental (Audsley; Töpfer's scales:
+// research/church_organ.md §3b), the 5th weak. A narrow pipe's higher Q, less breath.
+PipeVoicing quintadena(double hz) {
+  PipeVoicing v = gedackt(hz);
+  v.q1 = std::min(45.0, v.q1 * 1.25);
+  v.chimneyK = 3;  // (the lift by the voicer's weight on mode 3, as a chimney's on its modes)
+  v.chimneyBoost = knob("PJ_QUINTADENA_12", 4.0);
+  v.chimneyWidth = 0.8;
+  v.rollK = knob("PJ_QUINTADENA_ROLL", 4.5);
+  v.breath *= 0.8;
+  v.puff *= 0.8;
   return v;
 }
 
@@ -283,6 +387,41 @@ PipeVoicing gamba(double hz) {
   return v;
 }
 
+
+// A Salicional (2026-12-04): a mild string, its scale between the Principal's and the Gamba's (Töpfer:
+// -7 half-tones at 8' c' against the Principal's -2 and the Viole's -10; research/church_organ.md
+// §3b): the Gamba's voicing PJ_SALICIONAL_MIX of the way from the Principal's (its frein, its speech).
+PipeVoicing salicional(double hz) {
+  PipeVoicing g = gamba(hz);
+  const PipeVoicing p = principal(hz);
+  const double s = knob("PJ_SALICIONAL_MIX", 0.6);
+  g.modeTilt = p.modeTilt + s * (g.modeTilt - p.modeTilt);
+  g.rollK = p.rollK + s * (g.rollK - p.rollK);
+  g.biasFrac = p.biasFrac + s * (g.biasFrac - p.biasFrac);
+  g.evenTilt = p.evenTilt + s * (g.evenTilt - p.evenTilt);
+  g.openEven = p.openEven + s * (g.openEven - p.openEven);
+  g.maxModes = 20;
+  return g;
+}
+
+// A Violon(bass) 16' (2026-12-04): the Pedal's string, wider than the Gamba (often of wood). Before it
+// was the Gamba, whose bass is bridged to the Principal's voicing below 8' C, so its lower octave was
+// a Principal. Its own: the string's tilt and roll a share PJ_VIOLON_MIX of the Gamba's, from its own
+// C up (the bridge by the rank's compass, not 8' C), the frein from its own bottom too.
+PipeVoicing violon(double hz) {
+  PipeVoicing v = gamba(hz);
+  const PipeVoicing p = principal(hz);
+  const double s = knob("PJ_VIOLON_MIX", 0.8);
+  const double o = std::log2(std::max(hz, 32.7) / 32.7);  // octaves over 16' C
+  const double sb = std::clamp(0.35 + o / 1.5, 0.0, 1.0);  // (its bottom a third of the way: the roller)
+  const double tilt = knob("PJ_GAMBA_TILT", -0.8) + knob("PJ_GAMBA_TILTRISE", 0.35) * o, roll = std::max(4.0, knob("PJ_GAMBA_ROLL", 16.0) - 2.5 * o);
+  const double share = s * sb;
+  v.modeTilt = p.modeTilt + share * (tilt - p.modeTilt);
+  v.rollK = p.rollK + share * (roll - p.rollK);
+  v.biasFrac = p.biasFrac + share * (0.25 - p.biasFrac);
+  v.evenTilt = p.evenTilt * (1 - share);
+  return v;
+}
 }  // namespace
 
 // The divisions' enclosures, each a C-side half (left) and a C#-side half
@@ -296,11 +435,59 @@ namespace {
 
 bool isReed(Family f) { return f >= kTrumpet; }
 
+// Stops given a voice of their own within their family (2026-12-04; research/church_organ.md §3b):
+// each by its knob, 0 giving the family's voicing (and level) as before. The harmonic flute's own is
+// inside harmonicFlute (PJ_ORGAN_HARMFLUTE).
+enum class Voice { kNone, kGemshorn, kQuintadena, kSalicional, kViolon, kDulcian, kFrench, kChamade, kHarmFlute };
+bool voiceOn(Voice v) {
+  static const bool on[9] = {false,
+                             knob("PJ_ORGAN_GEMSHORN", 1) != 0,
+                             knob("PJ_ORGAN_QUINTADENA", 1) != 0,
+                             knob("PJ_ORGAN_SALICIONAL", 1) != 0,
+                             knob("PJ_ORGAN_VIOLON", 1) != 0,
+                             knob("PJ_ORGAN_DULCIAN", 1) != 0,
+                             knob("PJ_ORGAN_FRENCHREED", 1) != 0,
+                             knob("PJ_ORGAN_CHAMADE", 1) != 0,
+                             knob("PJ_ORGAN_HARMFLUTE", 1) != 0};
+  return on[int(v)];
+}
+// Each such stop, its voice, and its regulation's change with it (dB, measured: K-weighted, alone, at
+// the regulation's keys, so that it keeps its balance against the Principal).
+struct OwnVoice {
+  const char* token;
+  Voice voice;
+  float trimDb;
+};
+const OwnVoice kOwnVoices[] = {
+    {"gemshorn8", Voice::kGemshorn, 0.98f},
+    {"j_rp_quintadena8", Voice::kQuintadena, -0.78f},
+    {"j_hw_quintadena16", Voice::kQuintadena, -0.94f},
+    {"salicional8", Voice::kSalicional, 0.85f},
+    {"violonbass16", Voice::kViolon, -1.02f},
+    {"dulcian16", Voice::kDulcian, -10.88f},
+    {"j_rp_dulcian16", Voice::kDulcian, -10.96f},
+    {"j_p_dulcian16", Voice::kDulcian, -11.86f},
+    {"trompette8", Voice::kFrench, -0.79f},
+    {"clairon4", Voice::kFrench, 0.00f},
+    {"chamade8", Voice::kChamade, -6.39f},
+    {"fluteharm8", Voice::kHarmFlute, 0.43f},  // (its voice in harmonicFlute; here its trim)
+};
+Voice voiceOf(const char* token) {
+  for (const OwnVoice& o : kOwnVoices)
+    if (std::strcmp(o.token, token) == 0) return voiceOn(o.voice) ? o.voice : Voice::kNone;
+  return Voice::kNone;
+}
+float voiceTrimDb(const char* token) {
+  for (const OwnVoice& o : kOwnVoices)
+    if (std::strcmp(o.token, token) == 0) return voiceOn(o.voice) ? o.trimDb : 0.0f;
+  return 0;
+}
+
 // The reeds (src/organreed.h): a conical resonator's every harmonic, the
 // trumpet's bright and strong (Trompete, Trompette, Clairon, Posaune), the
 // oboe's narrower and nasal, the bassoon's (Fagott) thin and dark; the
 // Cromorne's half-length cylinder its odd harmonics, a clarinet's hollow.
-ReedVoicing reedVoicing(Family f, double hz) {
+ReedVoicing reedVoicing(Family f, double hz, Voice voice = Voice::kNone) {
   ReedVoicing v;
   // (the bass near its tongue's closing: a quick, blaring speech, ~50 ms at 185 Hz; the treble lower: near
   // closing, its wind falling at the key's release passed through a louder swing, a blat)
@@ -345,6 +532,38 @@ ReedVoicing reedVoicing(Family f, double hz) {
       v.bright = 0.9;
       v.modeTilt = 0.1;
       v.rollHz = 5000;
+      break;
+    default:
+      break;
+  }
+  switch (voice) {
+    case Voice::kDulcian:
+      // A Dulcian (2026-12-04): the baroque short reed, its resonator a narrow cylinder or double cone
+      // of a quarter to half the length (Organ.md; research/church_organ.md §3b): the fundamental
+      // radiated poorly, the band of the short resonator's own first resonance (~3-4 x the pitch, its
+      // length scaling with the pipe) strong: buzzy, soft, nasal; the Fagott a full-length cone.
+      v.bright = knob("PJ_DULCIAN_BRIGHT", 1.2);
+      v.modeTilt = 0.0;
+      v.formantHz = knob("PJ_DULCIAN_FORMANT", 3.5) * hz;
+      v.formantGain = knob("PJ_DULCIAN_FGAIN", 2.0);
+      v.formantOct = 1.0;
+      v.rollHz = 4500;
+      break;
+    case Voice::kFrench:
+      // The French chorus reeds (Trompette, Clairon; 2026-12-04): unweighted tongues, very strong in the
+      // bass (Wikipedia, "Organ stop"; research/church_organ.md §3b): brighter down the compass than
+      // the German Trompete, their band a little higher.
+      v.bright = std::clamp(knob("PJ_TRUMPET_BRIGHT", 1.0) + knob("PJ_FRENCH_BRIGHTOCT", 0.6) * below, 1.0, 2.4);
+      v.formantHz = knob("PJ_FRENCH_FORMANT", 1700);
+      break;
+    case Voice::kChamade:
+      // The Trompette en chamade (2026-12-04): horizontal, on higher wind, its tongues thinner, "a
+      // commanding" tone (Wikipedia, "En chamade"): the brightest of the trumpets, its band higher and
+      // stronger, its top's roll higher.
+      v.bright = std::clamp(knob("PJ_TRUMPET_BRIGHT", 1.0) + 0.3 + 0.5 * below, 1.3, 2.4);
+      v.formantHz = knob("PJ_CHAMADE_FORMANT", 2000);
+      v.formantGain = knob("PJ_CHAMADE_FGAIN", 3.0);
+      v.rollHz = knob("PJ_CHAMADE_ROLL", 8000);
       break;
     default:
       break;
@@ -708,9 +927,93 @@ double temperamentOf(OrganTemperament temperament, int key) {
 }
 double temperamentCents(int key) { return temperamentOf(gTemperament, key); }
 bool ofThisOrgan(const Stop& st) { return (std::strncmp(st.token, "j_", 2) == 0) == (gDisposition == 1); }
+// (the Positiv's stops re-regulated in its case as laid out, PJ_ORGAN_RPCASE, so that each keeps its
+// balance where it is heard: first alone at the regulation's keys, K-weighted, dry, against itself in
+// the placeholder box (its rows no longer reach 1.6 m behind the case's front: the back rows' direct
+// sound had been ~3 dB, the chamade's ~12 dB, weaker); then in the church (-play, each alone on 37
+// keys C3-C6, K-weighted) against itself there before (its paths changed with its place: the back
+// rows' reflections weaker, the Dulcian's short resonators inside the case where its long tops had
+// stood above it in the open, the chamade's bells out in front), each moved by the mean difference)
+bool rpCase();
+const Regulation kRpRegulation[] = {
+    {"rohrgedackt8", 1.90f},
+    {"posoctave4", -2.13f},
+    {"gedacktflote4", -1.13f},
+    {"sesquialtera", 0.59f},
+    {"cromorne8", -0.59f},
+    {"posprincipal8", 0.68f},
+    {"gemshorn8", 0.99f},
+    {"posoctave2", -1.19f},
+    {"quinte113", -1.80f},
+    {"sifflote1", 0.20f},
+    {"scharf4", -0.29f},
+    {"dulcian16", 3.26f},
+    {"chamade8", -7.23f},
+    {"j_rp_principal8", 0.81f},
+    {"j_rp_gedackt8", -0.27f},
+    {"j_rp_quintadena8", -0.59f},
+    {"j_rp_octav4", -2.42f},
+    {"j_rp_rohrflot4", -0.25f},
+    {"j_rp_waltflot2", -1.24f},
+    {"j_rp_sieflot113", -0.73f},
+    {"j_rp_sesquialter", -1.00f},
+    {"j_rp_scharff4", 0.29f},
+    {"j_rp_dulcian16", 3.43f},
+    {"j_rp_trechterregal8", 1.24f},
+};
+// (each stop re-regulated for its enclosure's field taken over the whole opening, PJ_ORGAN_BOXFIELD
+// (src/organbox.h): alone in the church (-play, 37 keys C3-C6, the Pedal's 25 C2-C4, K-weighted, the
+// energy mean) against itself with the field read at one point; only where it moved by 0.2 dB or more)
+const Regulation kBoxFieldRegulation[] = {
+    {"fluteharm8", 0.35f},
+    {"quinte223", -0.20f},
+    {"superoctave2", -0.30f},
+    {"mixtur5", -0.27f},
+    {"cymbel3", 0.53f},
+    {"gedackt8", 0.26f},
+    {"bourdon16", -0.20f},
+    {"waldflote2", -0.43f},
+    {"terz135", -0.57f},
+    {"gamba8", 0.23f},
+    {"celeste8", 0.31f},
+    {"trompette8", 0.20f},
+    {"oboe8", -0.28f},
+    {"swprincipal8", -0.23f},
+    {"swoctave4", -0.32f},
+    {"pleinjeu4", 1.10f},
+    {"sifflote1", -0.56f},
+    {"scharf4", 0.21f},
+    {"j_rp_waltflot2", 0.22f},
+    {"j_rp_sesquialter", 0.25f},
+    {"j_hw_quintadena16", -0.41f},
+    {"j_hw_rohrflot8", 0.25f},
+    {"j_hw_nassat3", -1.17f},
+    {"j_hw_octav2", -0.28f},
+    {"j_hw_mixtur5", -0.37f},
+    {"j_bw_gedackt8", 0.28f},
+    {"j_bw_querflot8", -0.51f},
+    {"j_bw_gedacktflot4", 0.36f},
+    {"j_bw_octav2", -1.05f},
+    {"j_bw_sedetz1", -0.78f},
+    {"j_bw_tertia", -0.75f},
+    {"j_bw_schalmey4", -0.36f},
+    {"choralbass4", 0.31f},
+    {"untersatz32", 0.43f},
+    {"violonbass16", 0.39f},
+    {"gedacktbass8", 0.67f},
+    {"j_p_octav4", 0.34f},
+};
 float regulationDb(const char* token) {
+  float rp = 0;
+  if (rpCase())
+    for (const Regulation& r : kRpRegulation)
+      if (std::strcmp(r.token, token) == 0) rp = r.db;
+  static const bool kBoxField = knob("PJ_ORGAN_BOXFIELD", 1) != 0;
+  if (kBoxField)
+    for (const Regulation& r : kBoxFieldRegulation)
+      if (std::strcmp(r.token, token) == 0) rp += r.db;
   for (const Regulation& r : kRegulation)
-    if (std::strcmp(r.token, token) == 0) return r.db;
+    if (std::strcmp(r.token, token) == 0) return r.db + voiceTrimDb(token) + rp;
   return 0;
 }
 
@@ -752,9 +1055,39 @@ const Preset kPresets[] = {
 // long-held keys; a real pipe pulls only those a few cents from it)
 const float kHear = float(knob("PJ_ORGAN_COUPLE", 0.3));
 
+// The Rückpositiv's case (2026-12-04; research/organ_room_coupling.md §6). Before (PJ_ORGAN_RPCASE=0)
+// a placeholder: two halves of 1.1 x 1.4 x 0.7 m (the case 2.3 x 2.3 x 0.7 m at the rail) holding up
+// to 17 ranks in rows 0.12 m apart, so the rows from the fourth back stood outside it, clamped to its
+// back wall for its modes and its paths (one depth), the chamade among them. Now a Rückpositiv's
+// size for 12-17 stops with a Principal 8' in its front: hung on the gallery's parapet, as most are,
+// 2.8 m wide, 3.1 m high (its lower case below the gallery's floor), 1.1 m deep, in front of the
+// rail (the organist's bench between it and the main case); its chest at the floor's level (the mouths
+// at 7.6 m), the ranks laid out within its depth from the front (row 0) to the back, ~7-8 cm apart.
+// The chamade's pipes horizontal on its front, below the façade (PJ_ORGAN_CHAMADE).
+bool rpCase() {
+  static const bool k = knob("PJ_ORGAN_RPCASE", 1) != 0;
+  return k;
+}
+struct RpGeom {
+  double w, h, d, cx, cy, cz, mouthY;  // (the whole case's size; a half's centre, |x|; the mouths' height in it)
+};
+RpGeom rpGeom() {
+  return rpCase() ? RpGeom{2.8, 3.1, 1.1, 0.7, 7.75, 6.05, -0.15} : RpGeom{2.2, 1.4, 0.7, 0.6, 8.6, 5.0, -0.35};
+}
+// (the last row of this organ's Positiv: its ranks spread over the chest's depth)
+int rpRows() {
+  int r = 1;
+  for (const Stop& st : kStops)
+    if (st.div == kPos && ofThisOrgan(st)) r = std::max(r, st.row);
+  return r;
+}
+
 OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
   const double fs = inst.fs;
   enc_.resize(kEnclosures);
+  // (each enclosure's field taken over its whole opening, src/organbox.h; PJ_ORGAN_BOXFIELD=0: at one
+  // point, as before 2026-12-04)
+  const bool boxField = knob("PJ_ORGAN_BOXFIELD", 1) != 0;
   Enclosure::Params sw;
   sw.dims = {knob("PJ_SWELL_W", 2.6), 2.4, 1.6};
   sw.t60Low = knob("PJ_SWELL_T60", 0.6);
@@ -768,7 +1101,10 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
   sw.pan = spread;
   enc_[kSwellCis].setup(fs, sw);
   Enclosure::Params pos;
-  pos.dims = {1.1, 1.4, 0.7};
+  {
+    const RpGeom g = rpGeom();  // (each half of the case)
+    pos.dims = {g.w / 2, g.h, g.d};
+  }
   pos.t60Low = 0.15;
   pos.t60High = 0.05;
   pos.shutters = false;
@@ -820,6 +1156,7 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
   enc_[kPedC].setup(fs, ped);
   ped.pan = 0.85;
   enc_[kPedCis].setup(fs, ped);
+  for (Enclosure& e : enc_) e.setSpread(boxField);
   // The stops drawn: by the instrument, or (-inst organ) PJ_ORGAN_STOPS, a
   // list of the tokens in kStops (default: Principal 8' and the swell's
   // Gedackt 8', coupled, and the Subbass 16').
@@ -870,9 +1207,17 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
       at = e + 1;
       continue;
     }
-    if (tok == "tremsw" || tok == "trempos") {  // (the tremulants: draw stops on the wind)
-      (tok == "tremsw" ? tremSw_ : tremPos_) = true;
+    if (tok == "tremsw" || tok == "trempos" || tok == "tremall" || tok == "tremdoux") {  // (the tremulants: draw stops on the wind)
+      (tok == "tremsw" ? tremSw_ : tok == "trempos" ? tremPos_ : tok == "tremall" ? tremAll_ : tremDoux_) = true;
       found = true;
+    }
+    {  // (the octave couplers: "sw-sub", "hw-super" ...)
+      static const char* const kMan[3] = {"hw", "sw", "pos"};
+      for (int d = 0; d < 3; ++d)
+        if (tok == std::string(kMan[d]) + "-sub" || tok == std::string(kMan[d]) + "-super") {
+          (tok.back() == 'b' ? octDown_ : octUp_)[d] = true;
+          found = true;
+        }
     }
     for (const Stop& st : kStops)
       if (tok == st.token) {
@@ -903,10 +1248,30 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
   wp.stiffness = knob("PJ_WIND_STIFF", wp.stiffness);
   wp.valveHz = knob("PJ_WIND_VALVE", wp.valveHz);
   wp.damping = knob("PJ_WIND_DAMP", wp.damping);
+  // (the pallet boxes behind their conveyances, PJ_WIND_BOX: 0 none, the pipes on the reservoirs as
+  // before 2026-12-04; PJ_WIND_BOXHZ, PJ_WIND_BOXZ their Helmholtz frequency and impedance)
+  wp.box = knob("PJ_WIND_BOX", 1) != 0;
+  wp.boxHz = knob("PJ_WIND_BOXHZ", wp.boxHz);
+  wp.boxZ = knob("PJ_WIND_BOXZ", wp.boxZ);
+  wp.boxLitres = knob("PJ_WIND_BOXL", wp.boxLitres);  // (the box's own air, L; 0: from BOXHZ and BOXZ, as before)
+  // (the tremulant a vent thrown open by its motor, PJ_TREM_VENT; 0: the old beater, a sine)
+  wp.vent = knob("PJ_TREM_VENT", 1) != 0;
+  wp.ventG = knob("PJ_TREM_VENTG", wp.ventG);
   wind_.setup(fs, wp);
-  const double tRate = knob("PJ_TREM_RATE", 5.5), tDepth = knob("PJ_TREM_DEPTH", 8);  // (Hz; litres: ~13 % p-p, the flues ~+-3 c)
-  wind_.setTremulant(kSW, tremSw_, tRate, tDepth);
-  wind_.setTremulant(kPos, tremPos_, tRate * 1.05, tDepth * 0.7);  // (the Positiv's a little quicker, lighter)
+  // (the keys' channels and the pipes' feet filled from the box as the pallets open: PJ_WIND_GROOVE a
+  // manual channel's litres at middle C, ~2: a 20 x 70 mm channel 1.2 m through the chest, the bass's
+  // wider; PJ_WIND_GROOVEPED the pedal's x that; PJ_WIND_PALLETG a middle-C pallet's flow fully open
+  // (L/s: ~30 cm^2 at 36 m/s); PJ_WIND_FEET a pipe's foot's litres per L/s of its flow. 0, 0: none,
+  // the pallet box drawn only by the pipes' steady flow, as before 2026-12-04)
+  grooveL_ = windOn_ ? std::max(0.0, knob("PJ_WIND_GROOVE", 2.0)) : 0.0;
+  groovePed_ = knob("PJ_WIND_GROOVEPED", 4.0);
+  palletG_ = knob("PJ_WIND_PALLETG", 108.0);
+  feetS_ = windOn_ ? std::max(0.0, knob("PJ_WIND_FEET", 0.3)) : 0.0;
+  for (Pipe& pp : pipes_) pp.footC = float(feetS_ * pp.flow * OrganWind::kLitreC);
+  windSmooth_ = knob("PJ_WIND_SMOOTH", 1) != 0;
+  windFix_ = float(knob("PJ_WIND_FIX", 0));
+  for (auto& row : windBlk_) std::fill(std::begin(row), std::end(row), 1.0f);
+  setTremulants();
   split_ = int(knob("PJ_ORGAN_SPLIT", 55));
   setSwell(0.75);
   // The microphones: the enclosures' places across the gallery as their
@@ -971,6 +1336,7 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
   encPipes_.assign(enc_.size(), {});
   for (int i = 0; i < int(pipes_.size()); ++i) encPipes_[pipes_[i].enc].push_back(i);
   encOut_.assign(enc_.size(), {});
+  if (enc_[0].spread()) encRest_.assign(enc_.size(), {});
   encDemand_.assign(enc_.size(), {});
   // (Its swell boxes side by side: on the shared pool by default, where -play's parts and other
   // voices are too; PJ_ORGAN_RENDER_THREADS > 1: a pool of its own of that many; 1: one thread.)
@@ -981,9 +1347,16 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
 
 namespace {
 
-PipeVoicing voicing(Family f, double hz) {
+PipeVoicing voicing(Family f, double hz, Voice voice = Voice::kNone) {
   PipeVoicing v;
-  switch (f) {
+  switch (voice) {  // (a stop's own voice within its family)
+    case Voice::kGemshorn: v = gemshorn(hz); break;
+    case Voice::kQuintadena: v = quintadena(hz); break;
+    case Voice::kSalicional: v = salicional(hz); break;
+    case Voice::kViolon: v = violon(hz); break;
+    default: voice = Voice::kNone; break;
+  }
+  if (voice == Voice::kNone) switch (f) {
     case kStoppedWood: v = gedackt(hz); break;
     case kChimney: v = rohrgedackt(hz); break;
     case kOpenPrincipal: v = principal(hz); break;
@@ -1028,6 +1401,38 @@ PipeVoicing voicing(Family f, double hz) {
     v.chiff = (1 - w) * v.chiff * unit + w * cSmall;
     v.chiffVar = w * knob("PJ_SMALL_CHIFFVAR", 0.25);
     v.chiffPress = w * knob("PJ_SMALL_CHIFFPRESS", 0.15);
+  }
+  // The chiff made by the jet itself (2026-12-04; PJ_ORGAN_JETCHIFF=0: the drawn chiff above, the first
+  // overtone's drive boosted at the attack). The edge tone (the jet against its lip, at 1 / (2 tau),
+  // sweeping up as the foot fills and ringing the modes it passes) and the slow jet's larger gain
+  // (src/organpipe.h): the drawn boost off.
+  static const bool kJetChiff = knob("PJ_ORGAN_JETCHIFF", 1) != 0;
+  if (kJetChiff) {
+    v.chiff = 0;
+    v.chiffVar = 0;
+    v.chiffPress = 0;
+    // (the edge tone's loop gain at the voiced speed, by family: the principals and open flutes their
+    // octave-first chiff, the Montre's octave leading -3..+10 dB, ours +1..+8 over 8' C..C6; the stopped
+    // their twelfth's, the Bourdon's +2..+6, ours +0..+6; the strings under their frein as the principals.
+    // Its stage: the open pipes' at 3 v x the pitch (the lip's field a quarter period behind the jet's
+    // swing), sweeping through the octave as the foot fills; the stopped pipes' at 2 v, its third through
+    // the twelfth at half speed.)
+    static const double kEdgeP = knob("PJ_PRIN_EDGE", 0.9), kEdgeF = knob("PJ_FLUTE_EDGE", 0.9),
+                        kEdgeS = knob("PJ_GEDACKT_EDGE", 0.9), kEdgeG = knob("PJ_GAMBA_EDGE", 0.9);
+    v.edge = v.stopped ? kEdgeS : f == kString ? kEdgeG : f == kOpenFlute || f == kHarmonicFlute ? kEdgeF : kEdgeP;
+    v.edgeRatio = v.stopped ? knob("PJ_GEDACKT_EDGERATIO", 2.0) : knob("PJ_PRIN_EDGERATIO", 3.0);
+    // (the small pipes, from C6, fully from C7, as the drawn chiff's own regime was: their edge tone
+    // x PJ_SMALL_EDGE: at the 8' middle's strength a 2' principal's octave led by ~+17 dB on average, up to
+    // +30, against the recorded Octavin's 5-11)
+    if (const double w = std::clamp((std::log2(hz / 1046.5) - 0.02) / 0.98, 0.0, 1.0); w > 0 && f != kString)
+      v.edge *= 1 - w * (1 - (v.stopped ? knob("PJ_SMALL_EDGE_S", 1.0)
+                              : f == kOpenFlute || f == kHarmonicFlute ? knob("PJ_SMALL_EDGE_F", 0.85)
+                              : knob("PJ_SMALL_EDGE", 0.65)));
+    v.edgeVar = knob("PJ_JET_EDGEVAR", 0.1);
+    v.edgeSlow = knob("PJ_JET_EDGESLOW", 1.0);
+    v.edgeDrive = knob("PJ_JET_EDGEDRIVE", 0.5);
+    v.slowGain = knob("PJ_JET_SLOWGAIN", 0.5);
+    v.slowGrow = knob("PJ_JET_SLOWGROW", 0.5);
   }
   // The wind's pitch: a flue ~0.5 c flat per 1 % of sag (research §4a.3: the
   // full organ's ~8 % sag, ~4 c, as the user chose).
@@ -1096,7 +1501,7 @@ void OrganModel::addRank(int stop) {
   const double warm = st.div == kSW ? knob("PJ_SWELL_WARM", 0.3) : 0.0;  // degrees C over the church
   const double warmCents = 1200 * std::log2(std::sqrt((293.15 + warm) / 293.15));
   const bool pedal = st.div == kPed;
-  const int lo = std::max(kLo, st.fromKey), hi = std::min(pedal ? kLo + 31 : kHi, st.toKey ? st.toKey : 127);  // (the Pedal: 32 keys, C2..G4 as played)
+  const int lo = std::max(kLo, st.fromKey), hi = std::min(pedal ? kPedalHi : kHi, st.toKey ? st.toKey : 127);  // (the Pedal: 32 keys, C2..G4 as played)
   if (!pedal) manualRanks_ = true;
   // Which pipes stand apart (the façade, the offset basses): the big ones.
   auto offset = [&](double hz) {
@@ -1132,10 +1537,25 @@ void OrganModel::addRank(int stop) {
     if (isReed(st.fam)) {
       pp.os = 1;  // (a reed runs 2x oversampled inside)
       pp.p.reed = true;
-      pp.p.r.setup(fs, hz, reedVoicing(st.fam, hz), randomSeed(stop, m));
+      pp.p.r.setup(fs, hz, reedVoicing(st.fam, hz, voiceOf(st.token)), randomSeed(stop, m));
+      // (every reed's release as the Posaune's in kind (Organ.md "The release puff"): its turbulence
+      // follows the foot's pressure down as p^PJ_REED_RELNOISE and not back up, so the gap the stopped
+      // tongue leaves open does not hiss; its tongue damped as the pallet closes, PJ_REED_RELDAMP x its
+      // own damping at the pallet shut: 20, just under critical (a damping ratio (1 + 20) / (2 Q) ~0.5 at
+      // Q 20), the least that took the late bumps (+3-4 dB for 40-60 ms) off the pedal's 8' and 4' and
+      // the Schalmey's top; the Posaune's 200 (~5x critical, its heavy 16' tongue, chosen by ear) its own
+      // further down; PJ_REED_RELDAMPEXP x (65.4 / f)^exp, 0: none (the tongue's own damping already
+      // follows its pitch). PJ_REED_RELEASE=0: the other reeds as before 2026-12-04, their 4-12 kHz band
+      // swelling 8-16 dB for 60-175 ms after key-up below middle C (the Contra Posaune's at every key))
+      static const bool kRel = knob("PJ_REED_RELEASE", 1) != 0;
+      if (kRel) {
+        pp.p.r.setReleaseNoise(knob("PJ_REED_RELNOISE", 4));
+        pp.p.r.setReleaseDamp(knob("PJ_REED_RELDAMP", 20) * fastPow(65.4 / hz, knob("PJ_REED_RELDAMPEXP", 0.0)));
+        pp.p.r.setCloseScale(knob("PJ_REED_CLOSE", 1));
+      }
     } else {
       {
-      PipeVoicing v = voicing(st.fam, hz);
+      PipeVoicing v = voicing(st.fam, hz, voiceOf(st.token));
       if (pedal) {  // (the pedal's pipes in their towers, behind walls: their breath and puff dark and softer)
         v.noiseLp = knob("PJ_PEDAL_NOISELP", 800);
         v.breath *= 0.5;
@@ -1143,7 +1563,7 @@ void OrganModel::addRank(int stop) {
         static const double kPedalPuff = fastPow(10.0, knob("PJ_PEDAL_PUFF_DB", -3) / 20);
         v.puff *= 0.5 * kPedalPuff;
       }
-      pp.p.f.setup(fs * pp.os, hz, v, randomSeed(stop, m));
+      pp.p.f.setup(fs * pp.os, hz, v, randomSeed(stop, m), pp.os);
     }
     }
     pp.hz = hz;
@@ -1176,7 +1596,21 @@ void OrganModel::addRank(int stop) {
         break;
       }
       case kPos:
-        at = {outer * (0.45 - j * 0.9 / std::max(n, 30)), -0.35, -0.12 * st.row};
+        if (!rpCase()) {
+          at = {outer * (0.45 - j * 0.9 / std::max(n, 30)), -0.35, -0.12 * st.row};
+        } else {
+          const RpGeom g = rpGeom();
+          const double half = g.w / 4 - 0.1, chest = g.d - 0.2;  // (the chest's half-width in a half, its depth)
+          at = {outer * (half - j * 2 * half / std::max(n, 30)), g.mouthY, chest / 2 - chest * st.row / rpRows()};
+          if (voiceOf(st.token) == Voice::kChamade) {
+            // (horizontal, below the façade's feet, its bell out over the rail: its resonator's length,
+            // the bass's mitred or half-length at 1.2 m)
+            at.y = g.mouthY - 0.3;
+            at.z = g.d / 2 + std::min(1.2, 0.9 * 343 / (2 * hz));
+            pp.chamade = true;
+            pp.fieldShare = float(knob("PJ_CHAMADE_FIELD", 0.1));  // (out in the church: little of it in the case)
+          }
+        }
         pp.enc = side == 0 ? kPosC : kPosCis;
         break;
       case kHW:
@@ -1193,14 +1627,14 @@ void OrganModel::addRank(int stop) {
         pp.enc = side == 0 ? kPedC : kPedCis;
         break;
     }
-    if (isReed(st.fam))  // (a reed sounds from its resonator's top: a cone ~ half a wavelength long, the
+    if (isReed(st.fam) && !pp.chamade)  // (a reed sounds from its resonator's top: a cone ~ half a wavelength long, the
                          // Cromorne's cylinder a quarter)
-      at.y += 343 / ((st.fam == kCromorne ? 4 : 2) * hz) * 0.9;
+      at.y += 343 / ((st.fam == kCromorne ? 4 : voiceOf(st.token) == Voice::kDulcian ? 6 : 2) * hz) * 0.9;  // (a Dulcian's a third)
     pp.at = at;
     pp.src = enc_[pp.enc].addSource(at);
-    if (pp.p.openPipe()) {  // its top, ~ half a wavelength above the mouth
+    if (pp.p.openPipe()) {  // its top, ~ half a wavelength above the mouth (a chimney's: its body and chimney)
       Vec3 top = at;
-      top.y += 0.95 * 343 / (2 * hz);
+      top.y += pp.p.chimneyTop() ? pp.p.topRise() : 0.95 * 343 / (2 * hz);
       pp.srcTop = enc_[pp.enc].addSource(top);
     }
     // The field moves its jet by the acoustic velocity across the mouth, ~ the
@@ -1249,6 +1683,12 @@ void OrganModel::addRank(int stop) {
       static const double kDarkDb = knob("PJ_POSAUNE_DARK_DB", -8), kDarkHz = knob("PJ_POSAUNE_DARK_HZ", 500);
       sp.darkA = float(1 - std::exp(-2 * M_PI * kDarkHz / fs)), sp.darkG = float(fastPow(10.0, kDarkDb / 20));
       sp.holdN = int(kHoldMs * 1e-3 * fs), sp.decay = float(std::exp(-1 / (kFadeMs * 1e-3 * fs)));
+    }
+    if (pp.os > 1 && organDecim()) {
+      organDecimInit(pp.dec, pp.os, fs);
+      organDecimInit(pp.decTop, pp.os, fs);
+      organDecimInit(pp.decPuff, pp.os, fs);
+      pp.decOn = true;
     }
     pp.target = hz;
     pipes_.push_back(pp);
@@ -1307,9 +1747,17 @@ static std::vector<float> modelSpectrum(AnyPipe p, double target, double fs, int
   p.open();
   const int warm = int(std::max(0.3 * fs, 25 * fs / target)), N = std::max(4096, int(12 * fs / target));
   std::vector<double> y(N);
+  Decimator dec;
+  const bool decOn = os > 1 && organDecim();
+  if (decOn) organDecimInit(dec, os, fs);
   for (int n = 0; n < warm + N; ++n) {
     double v = 0;
-    for (int k = 0; k < os; ++k) v += p.sample(1.0f, 0.0f);
+    if (decOn) {
+      for (int k = 0; k < os; ++k) dec.put(p.sample(1.0f, 0.0f));
+      v = dec.out() * os;
+    } else {
+      for (int k = 0; k < os; ++k) v += p.sample(1.0f, 0.0f);
+    }
     if (n >= warm) y[n - warm] = v / os * (0.5 - 0.5 * std::cos(2 * M_PI * (n - warm + 0.5) / N));
   }
   const int K = std::max(1, int(std::min(40.0, std::min(16000.0, 0.45 * fs) / target)));
@@ -1346,6 +1794,8 @@ void OrganModel::calibrate() {
         sp[i].resize(c);
         ok = std::fread(sp[i].data(), sizeof(float), c, f) == c;
       }
+      std::vector<float> err(n);  // (each pipe's calibration's error, for the summary)
+      ok = ok && int(std::fread(err.data(), sizeof(float), n, f)) == n;
       ok = ok && std::fgetc(f) == EOF;
       std::fclose(f);
       if (ok) {
@@ -1353,11 +1803,15 @@ void OrganModel::calibrate() {
           pipes_[i].p.tune(r[i]);
           pipes_[i].spectrum = sp[i];
         }
+        calSummary(err);
         return;
       }
     }
   const int threads = std::clamp(int(knob("PJ_ORGAN_THREADS", 4)), 1, 32);
   std::atomic<int> next{0};
+  // (each pipe's error as last measured, cents: a flue's at its last pass, before its last
+  // proportional step; a reed's the best it was left at; NaN: it never spoke)
+  std::vector<float> err(n, std::nanf(""));
   auto work = [&] {
     for (int i; (i = next++) < n;) {
       Pipe& pp = pipes_[i];
@@ -1374,6 +1828,7 @@ void OrganModel::calibrate() {
         if (std::getenv("PJ_CALDBG") && pp.key == std::atoi(std::getenv("PJ_CALDBG")))
           std::fprintf(stderr, "cal %s key %d pass %d: got %.4f want %.4f ratio %.5f\n", kStops[pp.stop].token, pp.key, it, got, pp.target, r1);
         if (got <= 0) break;
+        err[i] = float(1200 * std::log2(got / pp.target));
         if (pp.p.reed && std::fabs(1200 * std::log2(got / pp.target)) < 0.5) break;
         double next = r1 * pp.target / got;
         if (pp.p.reed && it > 0 && std::fabs(got - g0) > 1e-4 * got) {
@@ -1394,6 +1849,7 @@ void OrganModel::calibrate() {
           bestR = pp.p.ratio();
         }
         pp.p.tune(bestR);
+        if (bestE < 1) err[i] = float(1200 * bestE);
         if (1200 * bestE > 2) {
           const double r = bestR;
           double best = r, bestErr = bestE;
@@ -1406,6 +1862,7 @@ void OrganModel::calibrate() {
             }
           }
           pp.p.tune(best);
+          if (bestErr < 1) err[i] = float(1200 * bestErr);
           if (std::getenv("PJ_CALDBG") && pp.key == std::atoi(std::getenv("PJ_CALDBG")))
             std::fprintf(stderr, "cal %s key %d scan: best ratio %.5f, %.2f c off\n", kStops[pp.stop].token, pp.key, best, 1200 * bestErr);
         }
@@ -1429,8 +1886,40 @@ void OrganModel::calibrate() {
         std::fwrite(&c, sizeof c, 1, f);
         std::fwrite(pp.spectrum.data(), sizeof(float), c, f);
       }
+      std::fwrite(err.data(), sizeof(float), n, f);
       std::fclose(f);
     }
+  calSummary(err);
+}
+
+// What the calibration could not do, said once (it kept the best it found, and a pipe that never
+// spoke stays as voiced): the pipes left off by more than PJ_CAL_WARN_C (5 c, the tests' bound) and
+// those that did not speak, counted, the worst named. (PJ_CAL_SAY: the line even when all are in.)
+void OrganModel::calSummary(const std::vector<float>& err) {
+  static const double kWarn = knob("PJ_CAL_WARN_C", 5);
+  int off = 0, mute = 0;
+  std::string offList, muteList;
+  std::vector<std::pair<float, int>> worst;
+  for (size_t i = 0; i < err.size(); ++i) {
+    const Pipe& pp = pipes_[i];
+    if (std::isnan(err[i])) {
+      if (++mute <= 6) muteList += std::string(muteList.empty() ? "" : ", ") + kStops[pp.stop].token + " " + std::to_string(pp.key);
+    } else if (std::fabs(err[i]) > kWarn) {
+      ++off;
+      worst.push_back({-std::fabs(err[i]), int(i)});
+    }
+  }
+  std::sort(worst.begin(), worst.end());
+  for (size_t k = 0; k < worst.size() && k < 6; ++k) {
+    char b[80];
+    std::snprintf(b, sizeof b, "%s%s %d %+.0f c", k ? ", " : "", kStops[pipes_[worst[k].second].stop].token, pipes_[worst[k].second].key,
+                  err[worst[k].second]);
+    offList += b;
+  }
+  if (off + mute == 0 && !std::getenv("PJ_CAL_SAY")) return;
+  std::fprintf(stderr, "organ: calibration of %zu pipes: %d off by more than %.0f c%s%s%s, %d not speaking%s%s%s\n", err.size(), off, kWarn,
+               off ? " (" : "", offList.c_str(), off > 6 ? ", ...)" : off ? ")" : "", mute, mute ? " (" : "", muteList.c_str(),
+               mute > 6 ? ", ...)" : mute ? ")" : "");
 }
 
 // The near field: each pipe hears the pipes nearest it directly, ~1 /
@@ -1618,10 +2107,17 @@ void OrganModel::setRegistration(const std::string& list) {
       setRegistration(only);
       return;
     }
-  std::string stops = list;
-  for (const Preset& pr : kPresets)  // (presets expand, as in PJ_ORGAN_STOPS)
-    for (size_t at; (at = (',' + stops + ',').find(',' + std::string(pr.name) + ',')) != std::string::npos;)
-      stops.replace(at, std::strlen(pr.name), pr.stops);
+  // (presets expand, as in PJ_ORGAN_STOPS: token by token, once; a preset may hold a stop of its own
+  // name, the Sesquialtera's, which a find-and-replace until none was left expanded forever)
+  std::string stops;
+  for (size_t at = 0; at <= list.size();) {
+    const size_t e = std::min(list.find(',', at), list.size());
+    std::string tok = list.substr(at, e - at);
+    for (const Preset& pr : kPresets)
+      if (tok == pr.name) tok = pr.stops;
+    if (!tok.empty()) stops += (stops.empty() ? "" : ",") + tok;
+    at = e + 1;
+  }
   std::vector<std::string> toks;
   for (size_t at = 0; at <= stops.size();) {
     const size_t e = std::min(stops.find(',', at), stops.size());
@@ -1633,18 +2129,46 @@ void OrganModel::setRegistration(const std::string& list) {
   const char* names[4] = {"hw", "sw", "pos", "ped"};
   for (int f = 0; f < 4; ++f)
     for (int t = 0; t < 4; ++t) coupler_[f][t] = f != t && has((std::string(names[f]) + "-" + names[t]).c_str());
-  wind_.setTremulant(kSW, has("tremsw"), knob("PJ_TREM_RATE", 5.5), knob("PJ_TREM_DEPTH", 8));
-  wind_.setTremulant(kPos, has("trempos"), knob("PJ_TREM_RATE", 5.5) * 1.05, knob("PJ_TREM_DEPTH", 8) * 0.7);
+  tremSw_ = has("tremsw");
+  tremPos_ = has("trempos");
+  tremAll_ = has("tremall");
+  tremDoux_ = has("tremdoux");
+  setTremulants();
+  for (int d = 0; d < 3; ++d) {
+    octDown_[d] = has((std::string(names[d]) + "-sub").c_str());
+    octUp_[d] = has((std::string(names[d]) + "-super").c_str());
+  }
   for (const std::string& t : toks) {
-    bool known = t == "tremsw" || t == "trempos";
+    bool known = t == "tremsw" || t == "trempos" || t == "tremall" || t == "tremdoux";
     for (const Stop& st : kStops) known |= t == st.token;
     for (int f = 0; f < 4; ++f)
       for (int d = 0; d < 4; ++d) known |= t == std::string(names[f]) + "-" + names[d];
+    for (int d = 0; d < 3; ++d) known |= t == std::string(names[d]) + "-sub" || t == std::string(names[d]) + "-super";
     if (!known) std::fprintf(stderr, "organ: no stop or coupler %s\n", t.c_str());
   }
   moveSecs_ = knob("PJ_ORGAN_SLIDER", 0.08);  // (stops drawn under held keys: the sliders move, not the pallets)
   refreshKeys();
   moveSecs_ = 0;
+}
+
+// The tremulants on the wind: the swell's, and the Positiv's a little quicker and lighter. Their rate
+// PJ_TREM_RATE (5.5 Hz: the vent's motor at the working pressure, unloaded); the vent's size
+// PJ_TREM_VENTG (src/organwind.h); the old beater's swing PJ_TREM_DEPTH (8 L: ~13 % p-p). A piece's
+// rates, where -play set them to its beat (setTremRates), stand in for PJ_TREM_RATE's.
+void OrganModel::setTremulants() {
+  static const bool kVent = knob("PJ_TREM_VENT", 1) != 0;
+  static const double kRate = knob("PJ_TREM_RATE", 5.5), kDepth = kVent ? 1.0 : knob("PJ_TREM_DEPTH", 8);
+  // (tremdoux: the gentle one, the tremblant doux, its vent PJ_TREM_DOUX (0.6) of the full one's;
+  // tremall: one tremulant for the whole organ, as Janakkala has, at the swell's rate)
+  static const double kDoux = knob("PJ_TREM_DOUX", 0.6);
+  const double g = tremDoux_ ? kDoux : 1.0;
+  // (the whole organ's motor fills from a wind every division's vent draws on: it ran 4.49 Hz for
+  // 5.5 asked under a chorale prelude; PJ_TREM_WHOLELOAD asks that much more, so it runs as asked)
+  static const double kWholeLoad = knob("PJ_TREM_WHOLELOAD", 1.22);
+  wind_.setTremWhole(tremAll_, (tremRateSw_ > 0 ? tremRateSw_ : kRate) * (tremAll_ ? kWholeLoad : 1.0), kDepth * g);
+  if (tremAll_) return;
+  wind_.setTremulant(kSW, tremSw_, tremRateSw_ > 0 ? tremRateSw_ : kRate, kDepth * g);
+  wind_.setTremulant(kPos, tremPos_, tremRatePos_ > 0 ? tremRatePos_ : kRate * 1.05, kDepth * 0.7 * g);
 }
 
 // A flue pipe about to speak, silent until now: its modes set vibrating as
@@ -1690,35 +2214,87 @@ void OrganModel::headStart(Pipe& pp) {
 // line's) and its stop is drawn: a stop drawn while keys are held speaks at
 // once on them, one retired falls silent (the slider moving under open
 // pallets).
+// (a key down on a manual's chest: held for every manual, or on its own division's keys, or on a
+// division it is coupled to)
+bool OrganModel::keyOnChest(int div, int k) const {
+  if (k < 0 || k > 127) return false;
+  bool on = held_[k] || heldOn_[div][k];
+  for (int d = 0; d < 4 && !on; ++d) on = coupler_[div][d] && heldOn_[d][k];
+  return on;
+}
+
+// The key the Pedal's stops ride on when they follow the manuals (-inst organ, a -play part with no
+// pedal track): the bass line's. The lowest key held below the split, but a key held on from
+// before, left lowest when the bass let go (a tenor's note held through), does not take the 16':
+// only a key going down lower than the bass, or the next of the line (pressed within
+// PJ_ORGAN_BASSWIN, 80 ms, of the bass's release or after it); else the Pedal rests till one comes.
+// (PJ_ORGAN_BASSLINE 0: the lowest key, whichever voice, as before 2026-12-04.)
+int OrganModel::bassKey(int lowest) {
+  static const bool kOn = knob("PJ_ORGAN_BASSLINE", 1) != 0;
+  if (!kOn) return lowest < split_ ? lowest : -1;
+  auto down = [&](int m) { return m >= 0 && (held_[m] || (autoPedal_ && (heldOn_[0][m] || heldOn_[1][m] || heldOn_[2][m]))); };
+  if (lowest < 0 || lowest >= split_) return bassKey_ = -1;
+  if (down(bassKey_)) return bassKey_ = std::min(bassKey_, lowest);  // (held on; or a lower key went down: the bass)
+  static const long kWin = long(knob("PJ_ORGAN_BASSWIN", 0.08) * fs_);
+  if (bassKey_ == lowest) return bassKey_;
+  if (bassKey_ >= 0) bassAt_ = now_;  // (its bass let go just now)
+  bassKey_ = pressAt_[lowest] >= bassAt_ - kWin ? lowest : -1;
+  return bassKey_;
+}
+
 void OrganModel::refreshKeys() {
   int lowest = -1;
   for (int m = 0; m < 128 && lowest < 0; ++m)
     if (held_[m] || (autoPedal_ && (heldOn_[0][m] || heldOn_[1][m] || heldOn_[2][m]))) lowest = m;
+  const int bass = manualRanks_ || autoPedal_ ? bassKey(lowest) : -1;
+  static const bool kPedalOn = knob("PJ_ORGAN_PEDALON", 1) != 0;  // (0: the Pedal's key never marked, as before 2026-12-04)
   for (int m = 0; m < 128; ++m) {
+    bool oct = false;
+    bool chan[4] = {false, false, false, false};  // (a pipe of the division keyed on it: its pallet open)
+    double drain[4] = {0, 0, 0, 0};               // (the drawn pipes' flow on it, L/s)
     for (int i : byKey_[m]) {
       Pipe& pp = pipes_[i];
-      // (a key held for every manual; or on its own division's keys, or on a
-      // division it is coupled to)
-      bool keyDown = held_[m] || heldOn_[pp.div][m];
-      for (int d = 0; d < 4 && !keyDown; ++d) keyDown = coupler_[pp.div][d] && heldOn_[d][m];
+      // (its key down; or, by an octave coupler on its chest, the key an octave above or below)
+      bool keyDown = keyOnChest(pp.div, m);
+      if (!keyDown && ((octDown_[pp.div] && keyOnChest(pp.div, m + 12)) || (octUp_[pp.div] && keyOnChest(pp.div, m - 12))))
+        keyDown = oct = drawn_[pp.stop];
       const bool want = keyDown && drawn_[pp.stop];
+      chan[pp.div] |= want;
+      if (drawn_[pp.stop]) drain[pp.div] += pp.flow;
       if (want != pp.keyed) {
         pp.keyed = want;
         if (want) headStart(pp);
         want ? pp.p.open(moveSecs_ > 0 ? moveSecs_ : palletOpen_[pp.div][m]) : pp.p.close(moveSecs_ > 0 ? moveSecs_ : palletClose_[pp.div][m]);
       }
     }
-    const bool pedalKey = (held_[m] && (!manualRanks_ || (m == lowest && m < split_))) ||
-                          (autoPedal_ && m == lowest && m < split_);
+    octHeld_[m] = oct;
+    const bool pedalKey = (held_[m] && (!manualRanks_ || m == bass)) || (autoPedal_ && m == bass);
+    bool ped = false;
     for (int i : byPedal_[m]) {
       Pipe& pp = pipes_[i];
       const bool want = (pedalKey || heldOn_[3][m]) && drawn_[pp.stop];
+      ped |= want;
+      chan[pp.div] |= want;
+      if (drawn_[pp.stop]) drain[pp.div] += pp.flow;
       if (want != pp.keyed) {
         pp.keyed = want;
         if (want) headStart(pp);
         want ? pp.p.open(moveSecs_ > 0 ? moveSecs_ : palletOpen_[pp.div][m]) : pp.p.close(moveSecs_ > 0 ? moveSecs_ : palletClose_[pp.div][m]);
       }
     }
+    if (kPedalOn) pedalOn_[m] = ped;
+    // (each chest's channel of this key: opened or shut with its pallet; a slider drawn under a key
+    // held finds the channel already full)
+    if (grooveL_ > 0)
+      for (int d = 0; d < 4; ++d)
+        if (chan[d] != grooveOpen_[d][m]) {
+          grooveOpen_[d][m] = chan[d];
+          const double width = std::exp2(0.32 * ((d == 3 ? 36 : 60) - m) / 12.0);  // (the bass's channels wider)
+          const double litres = grooveL_ * width * (d == 3 ? groovePed_ : 1.0);
+          static constexpr double kLeak = 0.05;  // (L/s: the runnings, the sliders' play)
+          wind_.groove(d, m, chan[d], chan[d] ? palletOpen_[d][m] : palletClose_[d][m], litres, palletG_ * litres / grooveL_,
+                       drain[d] + kLeak, chan[d] && moveSecs_ > 0);
+        }
   }
 }
 
@@ -1833,6 +2409,16 @@ const EncPlace kPlace[kEnclosures] = {
     {{-1.15, 10.9, 3.25}, {2.2, 4.0, 0.4}, OrganRoom::kNoCase},     {{1.15, 10.9, 3.25}, {2.2, 4.0, 0.4}, OrganRoom::kNoCase},
     {{-3.6, 10.2, 2.0}, {1.8, 6.0, 1.8}, OrganRoom::kPedCaseC},     {{3.6, 10.2, 2.0}, {1.8, 6.0, 1.8}, OrganRoom::kPedCaseCis},
 };
+// (an enclosure's place; the Rückpositiv's halves by its case, rpGeom)
+EncPlace placeOf(int e) {
+  EncPlace P = kPlace[e];
+  if (e == kPosC || e == kPosCis) {
+    const RpGeom g = rpGeom();
+    P.centre = {e == kPosC ? -g.cx : g.cx, g.cy, g.cz};
+    P.dims = {g.w / 2, g.h, g.d};
+  }
+  return P;
+}
 }  // namespace
 
 // Each pipe's mouth and top (a reed's resonator's top) a source of its own
@@ -1844,8 +2430,13 @@ void OrganModel::buildPaths() {
   nave_.setup(fs_, knob("PJ_ORGAN_LISTENER", 10), knob("PJ_ORGAN_LISTENER_X", 0), knob("PJ_ORGAN_LISTENER_Y", 4));
   static const double kPedOccl = knob("PJ_ORGAN_PEDAL_OCCL", 0.5);  // (the towers behind the case and the façade: darker)
   auto setOf = [](int e) { return e == kSwellC ? 1 : e == kSwellCis ? 2 : 0; };
+  if (rpCase()) {  // (the Rückpositiv's case as laid out: rpGeom; its open front above its chest)
+    const RpGeom g = rpGeom();
+    nave_.setCase(OrganRoom::kPosCase, {{-g.w / 2, g.cy - g.h / 2, g.cz - g.d / 2}, {g.w / 2, g.cy + g.h / 2, g.cz + g.d / 2}},
+                  g.cy + g.mouthY - 0.35, g.cy + g.h / 2, g.cz - g.d / 2);
+  }
   auto world = [](int e, const Vec3& at) {
-    const OrganRoom::V3& c = kPlace[e].centre;
+    const OrganRoom::V3 c = placeOf(e).centre;
     return OrganRoom::V3{c.x + at.x, c.y + at.y, c.z + at.z};
   };
   auto occl = [&](const Pipe& pp) {
@@ -1856,15 +2447,21 @@ void OrganModel::buildPaths() {
   };
   for (Pipe& pp : pipes_) {
     const bool facade = pp.enc == kFacC || pp.enc == kFacCis;
-    pp.rsrc = nave_.addSource(world(pp.enc, pp.at), kPlace[pp.enc].caseId, facade, occl(pp), pp.p.reed ? 0.0 : 0.8, setOf(pp.enc), pp.hz);
+    if (pp.chamade) {  // (its bell out in the church, aimed along its resonator into the nave)
+      static const double kLobe = knob("PJ_CHAMADE_LOBE", 1.0);
+      const int bell = nave_.addSource(world(pp.enc, pp.at), OrganRoom::kNoCase, false, 0.0, 0.0, setOf(pp.enc), pp.hz);
+      pp.rsrc = nave_.addAimed(bell, {0, 0, 1}, kLobe);
+      continue;
+    }
+    pp.rsrc = nave_.addSource(world(pp.enc, pp.at), placeOf(pp.enc).caseId, facade, occl(pp), pp.p.reed ? 0.0 : 0.8, setOf(pp.enc), pp.hz);
   }
   const int mouths = nave_.sources();
   for (Pipe& pp : pipes_)
     if (pp.p.openPipe()) {
       Vec3 top = pp.at;
-      top.y += 0.95 * 343 / (2 * pp.hz);
+      top.y += pp.p.chimneyTop() ? pp.p.topRise() : 0.95 * 343 / (2 * pp.hz);
       const bool facade = pp.enc == kFacC || pp.enc == kFacCis;
-      pp.rtop = nave_.addSource(world(pp.enc, top), kPlace[pp.enc].caseId, facade, 0.5 * occl(pp), 0.0, setOf(pp.enc), pp.hz);
+      pp.rtop = nave_.addSource(world(pp.enc, top), placeOf(pp.enc).caseId, facade, 0.5 * occl(pp), 0.0, setOf(pp.enc), pp.hz);
     }
   // The attack's puff, out of each flue's own mouth: at that pipe's place, with its own aim. The
   // mouths of a rank look mostly into the church, each a little its own way (+-55 degrees
@@ -1881,7 +2478,7 @@ void OrganModel::buildPaths() {
         Vec3 top = pp.at;
         top.y += 0.95 * 343 / (2 * pp.hz);
         OrganRoom::V3 w = world(pp.enc, top);
-        w.z = nave_.caseBox(kPlace[pp.enc].caseId).hi.z + 0.05;
+        w.z = nave_.caseBox(placeOf(pp.enc).caseId).hi.z + 0.05;
         from = nave_.addSource(w, OrganRoom::kNoCase, false, 0.25, 0.0, setOf(pp.enc), pp.hz);
       }
       Rng h((uint64_t(uint32_t(pp.enc)) << 32) | randomSeed(pp.stop, pp.key));  // (the pipe's own: its stop, key, enclosure)
@@ -1896,7 +2493,7 @@ void OrganModel::buildPaths() {
   repointZones();
   regionSrc_.assign(enc_.size(), -1);
   for (int e = 0; e < int(enc_.size()); ++e) {
-    const EncPlace& P = kPlace[e];
+    const EncPlace P = placeOf(e);
     double y = P.centre.y;
     if (e == kFacC || e == kFacCis) y -= 1.4;
     if (e == kHwC || e == kHwCis) y -= 0.6;
@@ -1905,12 +2502,12 @@ void OrganModel::buildPaths() {
     regionSrc_[e] = nave_.addSource({P.centre.x, y, zf + 0.05}, OrganRoom::kNoCase, false, 0, 0, setOf(e));
   }
   nave_.finish(mouths);
-  if (std::getenv("PJ_ORGAN_TAPLOG"))
+  if (const char* tl = std::getenv("PJ_ORGAN_TAPLOG"))
     for (const Pipe& pp : pipes_)
-      if (pp.enc == kPedC || pp.enc == kPedCis) {
+      if (std::strcmp(tl, "pos") == 0 ? pp.enc == kPosC || pp.enc == kPosCis : pp.enc == kPedC || pp.enc == kPedCis) {  // (=pos: the Positiv's)
         const auto m = nave_.tapSum(pp.rsrc);
         const auto t = pp.rtop >= 0 ? nave_.tapSum(pp.rtop) : std::array<double, 2>{};
-        std::fprintf(stderr, "tap %s %d mouth %.3f %.3f top %.3f %.3f y %.2f\n", kStops[pp.stop].token, pp.key, m[0], m[1], t[0], t[1], pp.at.y);
+        std::fprintf(stderr, "tap %s %d mouth %.3f %.3f top %.3f %.3f y %.2f z %.2f\n", kStops[pp.stop].token, pp.key, m[0], m[1], t[0], t[1], pp.at.y, pp.at.z);
         if (pp.rpuff >= 0)
           std::fprintf(stderr, "puffaim %s %d mouth L/R %.2f puff L/R %.2f dB, level %+.2f dB\n", kStops[pp.stop].token, pp.key,
                        20 * std::log10(nave_.tapGain(pp.rsrc, 0) / nave_.tapGain(pp.rsrc, 1)), 20 * std::log10(nave_.tapGain(pp.rpuff, 0) / nave_.tapGain(pp.rpuff, 1)),
@@ -2009,6 +2606,7 @@ void OrganModel::runNave() {
   std::fill(naveR_, naveR_ + kBlock, 0.0f);
   std::fill(naveP_, naveP_ + kBlock, 0.0f);
   late_.process(naveIn_, kBlock, naveL_, naveR_, naveP_, puffPaths_ ? zonePtr_.data() : nullptr);
+  if (enc_[0].spread()) late_.addDiffuse(naveDiff_, kBlock);
 }
 
 // One enclosure's block: its sounding pipes (each the field at its mouth,
@@ -2028,6 +2626,8 @@ void OrganModel::renderEnclosure(int e) {
   if (!any && enc.quiet()) {
     encOut_[e].fill(0.0f);
     if (paths_) encField_[e].fill(0.0f);
+    if (enc.spread())
+      for (auto& r : encRest_[e]) r.fill(0.0f);
     return;
   }
   for (int s = 0; s < kBlock; ++s) {
@@ -2036,19 +2636,40 @@ void OrganModel::renderEnclosure(int e) {
       if (!pp.p.awake()) {
         pp.y = 0;
         pp.blk[s] = pp.blkTop[s] = 0;
+        if (pp.decOn && !pp.decClear) {  // (asleep: its decimators' memory of the last notes let go)
+          pp.dec.reset();
+          pp.decTop.reset();
+          pp.decPuff.reset();
+          pp.decClear = true;
+        }
         continue;
       }
       pp.live = true;
       float heard = enc.heard(pp.src);
       for (int c = 0; c < 4 && pp.near[c] >= 0; ++c) heard += pp.nearG[c] * pipes_[pp.near[c]].y;
       float y = 0, top = 0, puff = 0;
-      const float wind = windOn_ ? windNow_[pp.div] : 1.0f;
-      for (int k = 0; k < pp.os; ++k) {
-        y += pp.p.sample(wind, pp.hear * heard);
-        top += pp.p.top();
-        puff += pp.p.puff();
+      const float wind = windOn_ ? (windSmooth_ ? windBlk_[pp.div][s] : windNow_[pp.div]) : 1.0f;
+      if (pp.decOn) {  // (brought down by a proper low-pass: what lies above the output's Nyquist not folded back)
+        for (int k = 0; k < pp.os; ++k) {
+          pp.dec.put(pp.p.sample(wind, pp.hear * heard));
+          pp.decTop.put(pp.p.top());
+          pp.decPuff.put(pp.p.puff());
+        }
+        y = float(pp.dec.out());
+        top = pp.srcTop >= 0 ? float(pp.decTop.out()) : 0.0f;
+        puff = pp.rpuff >= 0 ? float(pp.decPuff.out()) : 0.0f;
+        pp.decClear = false;
+      } else {
+        for (int k = 0; k < pp.os; ++k) {
+          y += pp.p.sample(wind, pp.hear * heard);
+          top += pp.p.top();
+          puff += pp.p.puff();
+        }
+        y /= float(pp.os);
+        top /= float(pp.os);
+        puff /= float(pp.os);
       }
-      pp.y = y / float(pp.os);
+      pp.y = y;
       if (pitchLog_) {
         Pipe::PitchLog& L = pp.log;
         // (two band-passes: a reed's harmonics, up to 20 dB over its
@@ -2086,6 +2707,11 @@ void OrganModel::renderEnclosure(int e) {
         L.prev = v;
       }
       demand[pp.div] += pp.flow * std::sqrt(std::max(pp.p.foot(), 0.0f));
+      if (pp.footC > 0) {  // (its foot filling, or giving back, through its open pallet: PJ_WIND_FEET)
+        const float f = pp.p.foot();
+        if (pp.keyed) demand[pp.div] += double(pp.footC) * (f - pp.footPrev) * fs_;
+        pp.footPrev = f;
+      }
       // (a reed's resonator radiates from its top, above the chest: its sound
       // into the field the flue jets hear a part only; all of it, a loud
       // reed's pushed the flues near it off their oscillation, quieter)
@@ -2097,13 +2723,13 @@ void OrganModel::renderEnclosure(int e) {
         out = pp.caseLp2 + pp.caseG * (out - pp.caseLp2);
       }
       if (pp.speech.on) out = pp.speech.process(out, pp.keyed);
-      enc.add(pp.src, pp.gain * out, pp.p.reed ? kReedField : 1.0f);
-      if (pp.srcTop >= 0) enc.add(pp.srcTop, pp.gain * top / float(pp.os));
+      enc.add(pp.src, pp.gain * out, (pp.p.reed ? kReedField : 1.0f) * pp.fieldShare);
+      if (pp.srcTop >= 0) enc.add(pp.srcTop, pp.gain * top);
       pp.blk[s] = pp.gain * out;
-      pp.blkTop[s] = pp.gain * top / float(pp.os);
+      pp.blkTop[s] = pp.gain * top;
       if (pp.rpuff >= 0) {  // (the puff apart from the tone, on the paths its mouth's aim gives it)
         static const float kSpeechOpen = float(knob("PJ_POSAUNE_OPEN", 0.6));  // (how much of its speech leaves from the open)
-        const float pf = pp.p.reed ? pp.gain * out * kSpeechOpen * pp.speech.e : pp.gain * puff / float(pp.os);
+        const float pf = pp.p.reed ? pp.gain * out * kSpeechOpen * pp.speech.e : pp.gain * puff;
         pp.blkPuff[s] = pf;
         pp.blk[s] -= pf;
         if (pf != 0) pp.puffLive = true;
@@ -2115,6 +2741,8 @@ void OrganModel::renderEnclosure(int e) {
     }
     encOut_[e][s] = enc.step(church_[s]);
     if (paths_) encField_[e][s] = enc.lastField();
+    if (enc.spread())
+      for (int j = 0; j < 3; ++j) encRest_[e][j][s] = enc.rest(j);
   }
 }
 
@@ -2135,7 +2763,7 @@ void OrganModel::justSolve() {
   int note[64], n = 0;
   unsigned long long sig = 0;
   for (int m = 0; m < 128 && n < 64; ++m) {
-    bool down = held_[m];
+    bool down = held_[m] || octHeld_[m];  // (a key an octave coupler opens is tuned with the rest)
     for (int d = 0; d < 4; ++d) down |= heldOn_[d][m];
     if (down) {
       if (jiSince_[m] < 0) jiSince_[m] = now_;
@@ -2429,7 +3057,7 @@ void OrganModel::renderBlock() {
     church_[s] = pRoom_ / float(outScale());
     if (naveOn_ && room_) church_[s] += naveFb_ * naveP_[s] / float(outScale());  // (its own nave's field)
   }
-  for (int d = 0; d < 4; ++d) windNow_[d] = wind_.pressure(d);
+  for (int d = 0; d < 4; ++d) windNow_[d] = windFix_ > 0 ? windFix_ : wind_.pressure(d);
   const int n = int(enc_.size());
   if (pool_) {
     pool_->run(n, [this](int e) { renderEnclosure(e); });
@@ -2463,7 +3091,16 @@ void OrganModel::renderBlock() {
   for (int s = 0; s < kBlock; ++s) {
     for (int d = 0; d < 4; ++d) wind_.draw(d, demand[d]);
     wind_.step();
+    for (int d = 0; d < 4; ++d) windBlk_[d][s] = windFix_ > 0 ? windFix_ : wind_.pressure(d);
   }
+  // (PJ_WIND_TRACE: each block's time, the four chests' pressures (their pallet boxes'), the reservoirs',
+  // the demand (L/s), the swell's tremulant's rate now)
+  static FILE* trace = std::getenv("PJ_WIND_TRACE") ? std::fopen(std::getenv("PJ_WIND_TRACE"), "w") : nullptr;
+  if (trace)
+    std::fprintf(trace, "%.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.2f %.2f %.2f %.2f %.3f\n", double(now_) / fs_,
+                 wind_.pressure(0), wind_.pressure(1), wind_.pressure(2), wind_.pressure(3), wind_.reservoir(0),
+                 wind_.reservoir(1), wind_.reservoir(2), wind_.reservoir(3), demand[0], demand[1], demand[2], demand[3],
+                 wind_.tremHz(1));
 }
 
 float OrganModel::sample() {
@@ -2477,8 +3114,11 @@ float OrganModel::sample() {
   // bass's wavelengths over the gallery's width, the church's field
   // everywhere); its highs a few dB stronger on its side; the far one ~0.5 ms
   // later (the paths' difference).
-  float l = 0, r = 0;
+  float l = 0, r = 0, diff = 0;
   const int w = micPos_;
+  // (the enclosures' diffuse fields, src/organbox.h: in its own church into the nave's late field
+  // on their own input; elsewhere to the microphones, each its own place on the opening)
+  const bool restLate = paths_ && naveOn_ && room_;
   for (size_t i = 0; i < enc_.size(); ++i) {
     Mic& mc = mic_[i];
     const float y = encOut_[i][bp];
@@ -2487,6 +3127,14 @@ float OrganModel::sample() {
     const float hi = y - mc.lo2;
     mc.ringL[(w + mc.delayL) & 63] += mc.lo2 + mc.gL * hi;
     mc.ringR[(w + mc.delayR) & 63] += mc.lo2 + mc.gR * hi;
+    if (enc_[i].spread()) {
+      if (restLate) {
+        diff += 0.5f * (mc.gL + mc.gR) * encRest_[i][0][bp];
+      } else {
+        mc.ringL[(w + mc.delayL) & 63] += mc.gL * encRest_[i][1][bp];
+        mc.ringR[(w + mc.delayR) & 63] += mc.gR * encRest_[i][2][bp];
+      }
+    }
     l += mc.ringL[w];
     r += mc.ringR[w];
     mc.ringL[w] = mc.ringR[w] = 0;
@@ -2519,6 +3167,7 @@ float OrganModel::sample() {
     earlyR_.push_back(kEarly * g * float(outScale()) * (lo + e[1]));
     if (naveOn_ && room_) {  // (its own nave: the sound at 1 m in, Pa, as the room's feed was)
       naveIn_[bp] = last_;
+      naveDiff_[bp] = g * diff;
       lateL_.push_back(float(outScale()) * naveL_[bp]);
       lateR_.push_back(float(outScale()) * naveR_[bp]);
     }
@@ -2555,12 +3204,13 @@ void OrganPlayer::noteOn(int midi, int velocity) {
   midi &= 127;
   zoneLevel();
   int div, key = midi;
-  if (midi < split1_) {
+  const int zone = zoneOf(midi);
+  if (zone == 0) {
     div = 3;
     key = midi + pedalUp_;
     while (key < OrganModel::kLo) key += 12;
     while (key > OrganModel::kLo + 31) key -= 12;
-  } else if (midi < split2_) {
+  } else if (zone == 1) {
     div = 1;
   } else {
     div = organZoneRegistration(std::max(level_, 0)).rightHand;
@@ -2570,6 +3220,35 @@ void OrganPlayer::noteOn(int midi, int velocity) {
   keyDiv_[midi] = div;
   keyTo_[midi] = key;
   m_.openOn(div, key);
+}
+
+// A key's zone (0 the pedal, 1 the left hand's, 2 the right's): by the splits; but a key near one
+// (within PJ_ORGAN_SPLITHYST, 4 semitones) stays in the zone of its line, the recent note nearest it
+// in pitch and time (within a fifth, in the last PJ_ORGAN_SPLITHOLD, 1.5 s), if that was on either side
+// of the same split: a hand running across key 48 or 65 keeps its division. (0: the fixed splits, as
+// before 2026-12-04.)
+int OrganPlayer::zoneOf(int midi) {
+  static const int kH = int(knob("PJ_ORGAN_SPLITHYST", 4));
+  static const double kHold = knob("PJ_ORGAN_SPLITHOLD", 1.5);
+  int z = midi < split1_ ? 0 : midi < split2_ ? 1 : 2;
+  if (kH <= 0) return z;
+  const int b = std::abs(midi - split1_) <= std::abs(midi - split2_) ? split1_ : split2_;
+  const int below = b == split1_ ? 0 : 1;  // (the zones either side of it: below, below + 1)
+  if (midi >= b - kH && midi < b + kH) {
+    const Recent* line = nullptr;
+    for (int i = 0; i < std::min(recentN_, 16); ++i) {
+      const Recent& r = recent_[i];
+      const int d = std::abs(r.key - midi);
+      if (clock_ - r.at > kHold || d > 7) continue;
+      // (its line: near in pitch and in time, a semitone weighed as a quarter of a second)
+      if (!line || d + 4 * (clock_ - r.at) < std::abs(line->key - midi) + 4 * (clock_ - line->at)) line = &r;
+    }
+    if (line && (line->div == below || line->div == below + 1)) z = line->div;
+  }
+  recent_[recentN_++ % 16] = {clock_, midi, z};
+  if (recentN_ >= 32) recentN_ -= 16;
+  if (std::getenv("PJ_ORGAN_ZONEDBG")) std::fprintf(stderr, "zone %.2f s key %d: %d\n", clock_, midi, z);
+  return z;
 }
 
 // The zones' level from the dynamics (K1): silence, then ppp .. fff on every
@@ -2588,7 +3267,7 @@ void OrganPlayer::zoneLevel() {
     m_.setSwell(z.swell);
     if (z.rightHand != oldHand)
       for (int k = 0; k < 128; ++k)
-        if (keyDiv_[k] == oldHand && k >= split2_) {
+        if (keyDiv_[k] == oldHand) {  // (the right hand's keys, wherever its line put them)
           m_.closeOn(oldHand, keyTo_[k]);
           keyDiv_[k] = z.rightHand;
           m_.openOn(z.rightHand, keyTo_[k]);
@@ -2617,6 +3296,8 @@ void OrganPlayer::render(float* out, int n) {
   // the boxes' shutters (0.5, the default, ~3/4 open; 2/3 and up fully).
   if (zones_) {
     zoneLevel();
+  } else if (fileSwell_ >= 0) {
+    m_.setSwell(fileSwell_);
   } else if (swellFixed_ >= 0) {
     m_.setSwell(swellFixed_);
   } else if (m_.crescendo()) {  // (the roller: the dynamics, K1, from silence to fff)
@@ -2632,6 +3313,7 @@ void OrganPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    clock_ += m / fs_;
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

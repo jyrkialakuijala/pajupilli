@@ -203,7 +203,7 @@ class SlapBassPlayer : public BassLinePlayer {
   void render(float* out, int n) override;
 
  private:
-  enum Tech { kThumb, kPop, kGhost, kHammer, kPull };
+  enum Tech { kThumb, kPop, kGhost, kHammer, kPull, kLeft };  // (kLeft: the fretting hand's slap)
   struct Pend {
     int midi, vel;
     double t;          // when the key came (the player's clock)
@@ -231,12 +231,12 @@ class SlapBassPlayer : public BassLinePlayer {
   // running mean, the lowest key of late; the last thumb's time and stroke (up: double thumbing).
   int lastArr_ = -1;        // the last key to come (for legato)
   int lastMidi_ = -1, lastVel_ = 64, thumbMidi_ = -1, lowMidi_ = 127, chord_ = 1, chordIdx_ = 0;
-  double lastT_ = -10, thumbT_ = -10, meanVel_ = 80, lowT_ = -10, lastThumbAt_ = -10;
+  double lastT_ = -10, thumbT_ = -10, meanVel_ = 80, lowT_ = -10, lastThumbAt_ = -10, popT_ = -10;
   bool up_ = false;
-  int count_[6] = {};      // thumbs, pops, ghosts, hammers, pull-offs, upstrokes (PJ_SLAP_COUNT)
+  int count_[7] = {};      // thumbs, pops, ghosts, hammers, pull-offs, upstrokes, left-hand slaps (PJ_SLAP_COUNT)
   // Knobs.
   double popBias_ = 1, thumbV_ = 1, thumbAt_ = 0.265, ghostV_ = 40;
-  bool log_ = false;
+  bool log_ = false, lhSlap_ = true;
   int force_ = 0;
   double flesh_ = 0;  // the thumb's flesh: its damping (s/m)
   double thumbAngle_ = 1.3, thumbLight_ = 1;

@@ -48,6 +48,9 @@ class HornPlayer : public WindPlayer {
   Horn& horn_;
   bool slideVibNow_ = false, jawVibNow_ = false;  // (the vibrato by the arm just now: the breath's pulse smaller)
   bool preheard_ = true;  // (this note began tongued: its lips were set for the tuning asked)
+  // (PJ_BRASS_RESEAT: a slurred note heard settled 20 c or more off, the lips pushed once to the right side)
+  bool reseatArm_ = false;
+  double reseatOff_ = 0, reseatT_ = -1, reseatDir_ = 0, reseatNow_ = 0, reseatClock_ = 0, reseatHeard_ = 0, reseatVar_ = 1e4, reseatLast_ = 0;
   double riseX_ = 1;  // (a practised start's breath rise, x the plain one: undone at the next slur)
   double kDynH_, kDynLip_, kRollLip_, kFl_, kSlurLip_, kSlurAir_, kSlurDip_, kSlurDipT_, kSlurTongue_, kEarTau_, kAtkP_, kAtkT_, kSlurDipUp_, kLegatoGap_, kSoftAir_, kSoftLips_, kSlurTongueMax_, kSlurTongueFloor_, kSlurAirDown_;
   double pendingOff_ = 0;  // a key let go: the air stops when this runs out

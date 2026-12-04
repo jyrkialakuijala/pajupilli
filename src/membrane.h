@@ -68,6 +68,9 @@ class Membrane : public Surface {
   double energy() const;  // J
   // The modes' loss, all times `x` (a hand or a brush lying on the head).
   void setDamping(double x);
+  // Every mode at `ratio` x its frequency now set (the tension x ratio^2: the air's load is the same,
+  // so all of them alike), as the head swings; 1: as set.
+  void setPitch(double ratio);
 
  private:
   HeadSpec spec_;
@@ -82,7 +85,7 @@ class Membrane : public Surface {
   std::vector<float> a11_, a12_, a21_, a22_, alpha_;
   int maxM_ = 0;
   float stretchK_ = 0;
-  double damp_ = 1;
+  double damp_ = 1, pitch_ = 1;
   void coefs();
   static constexpr int kRadii = 96;
 };

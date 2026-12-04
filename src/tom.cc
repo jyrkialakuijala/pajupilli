@@ -3,6 +3,7 @@
 #include "snaregate.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstring>
@@ -39,42 +40,52 @@ double topFor(const HeadSpec& h, int budget) {
 // heads' motion together (both the same way: the in-phase member) listened
 // to for half a second, its strongest frequency near the target.
 double pairNote(double fs, const TomSpec& s) {
-  Membrane b(fs, s.batter), r(fs, s.reso);
+  Membrane b(fs, s.batter), r(fs, s.reso);  // (the frame drum's: no modes)
   DrumAir air = s.air;
   std::vector<float> phi(b.modes());
   b.shape(0, 0, phi.data());
   b.push(phi.data(), -1.0f);
-  const int n = int(0.5 * fs);
+  const int n = int((s.frame ? 0.25 : 0.5) * fs);  // (the frame drums high: 4 Hz is close enough)
   std::vector<float> y(n);
   const double dt = 1 / fs;
   for (int i = 0; i < n; ++i) {
-    air.couple(b, r, dt);
+    // (The frame drum: its head alone.)
+    if (!s.frame) air.couple(b, r, dt);
     b.step();
-    r.step();
+    if (!s.frame) r.step();
     double sum = 0;
     const float *qb = b.q(), *vb = b.volume(), *qr = r.q(), *vr = r.volume();
     for (int k = 0; k < b.modes(); ++k) sum += double(vb[k]) * qb[k];
-    for (int k = 0; k < r.modes(); ++k) sum += double(vr[k]) * qr[k];
+    if (!s.frame)
+      for (int k = 0; k < r.modes(); ++k) sum += double(vr[k]) * qr[k];
     y[i] = float(sum);
   }
+  // (The frame drums: every D-th sample, the modes simulated all below the rate that leaves;
+  // windowed once.)
+  const int D = s.frame ? std::clamp(int(fs / (2.4 * std::max(600.0, 2.5 * s.note))), 1, 16) : 1;
+  const int nd = n / D;
+  const double fsd = fs / D;
+  std::vector<double> yw(nd);
+  for (int i = 0; i < nd; ++i) yw[i] = y[i * D] * (0.5 - 0.5 * std::cos(2 * kPi * i / (nd - 1)));
   auto power = [&](double f) {  // Goertzel
-    const double w = 2 * kPi * f / fs, c = 2 * std::cos(w);
+    const double w = 2 * kPi * f / fsd, c = 2 * std::cos(w);
     double s0 = 0, s1 = 0, s2 = 0;
-    for (int i = 0; i < n; ++i) {
-      const double win = 0.5 - 0.5 * std::cos(2 * kPi * i / (n - 1));
-      s0 = y[i] * win + c * s1 - s2;
+    for (int i = 0; i < nd; ++i) {
+      s0 = yw[i] + c * s1 - s2;
       s2 = s1;
       s1 = s0;
     }
     return s1 * s1 + s2 * s2 - c * s1 * s2;
   };
+  // (The frame drums, up to C6: a step in proportion to the note, well inside the window's 4 Hz.)
+  const double step = s.frame ? std::max(0.5, s.note / 400) : 0.5;
   double best = s.note, bp = -1;
-  for (double f = 0.55 * s.note; f < 1.45 * s.note; f += 0.5) {
+  for (double f = 0.55 * s.note; f < 1.45 * s.note; f += step) {
     const double p = power(f);
     if (p > bp) { bp = p; best = f; }
   }
-  const double a = power(best - 0.5), c = power(best + 0.5), d = a - 2 * bp + c;
-  return d < 0 ? best + 0.25 * (a - c) / d : best;
+  const double a = power(best - step), c = power(best + step), d = a - 2 * bp + c;
+  return d < 0 ? best + 0.5 * step * (a - c) / d : best;
 }
 
 TomSpec tuned(double fs, TomSpec s) {
@@ -83,8 +94,8 @@ TomSpec tuned(double fs, TomSpec s) {
   static std::mutex mu;
   static std::map<std::string, double> memo;
   char key[160];
-  std::snprintf(key, sizeof key, "%.0f %.6f %.6f %.3f %.6f %.3f %.1f %.4f", fs, s.batter.radius, s.batter.sigma,
-                s.batter.tension, s.reso.sigma, s.reso.tension, s.note, s.depth);
+  std::snprintf(key, sizeof key, "%.0f %.6f %.6f %.3f %.6f %.3f %.1f %.4f%s", fs, s.batter.radius, s.batter.sigma,
+                s.batter.tension, s.reso.sigma, s.reso.tension, s.note, s.depth, s.frame ? " frame" : "");
   double k = 1;
   {
     std::lock_guard<std::mutex> lk(mu);
@@ -92,19 +103,30 @@ TomSpec tuned(double fs, TomSpec s) {
     if (it != memo.end()) k = it->second;
   }
   if (k == 1) {
-    for (int pass = 0; pass < 2; ++pass) {
+    // (The frame drum: passes until within 0.2 c.)
+    for (int pass = 0; pass < (s.frame ? 8 : 2); ++pass) {
       TomSpec t = s;
       t.batter.tension *= k;
       t.reso.tension *= k;
-      t.batter.top = t.reso.top = 600;  // (the low modes are what matter here: quick)
+      t.batter.top = std::max(600.0, 2.5 * s.note);  // (the low modes are what matter here: quick)
+      t.reso.top = s.frame ? 1 : 600;
       const double f = pairNote(fs, t);
       k *= (s.note / f) * (s.note / f);
+      if (s.frame && std::fabs(std::log2(f / s.note)) * 1200 < 0.2) break;
     }
     std::lock_guard<std::mutex> lk(mu);
     memo[key] = k;
   }
   s.batter.tension *= k;
   s.reso.tension *= k;
+  if (s.frame) {
+    // (A small, tight drum has few modes below 4 kHz: up to 8 kHz for it, within the same count.)
+    const double c = std::sqrt(s.batter.tension / s.batter.sigma);
+    static const double budget = knob("PJ_MTOM_MODES", 200);
+    s.batter.top = std::clamp(std::sqrt(budget) * c / (kPi * s.batter.radius), 600.0, 8000.0);
+    s.reso.top = 1;  // (unused)
+    return s;
+  }
   s.batter.top = topFor(s.batter, int(knob("PJ_TOM_MODES", 260)));
   s.reso.top = topFor(s.reso, int(knob("PJ_TOM_MODES2", 120)));
   return s;
@@ -112,6 +134,46 @@ TomSpec tuned(double fs, TomSpec s) {
 }  // namespace
 
 bool jazzTom(const Instrument& inst) { return std::strncmp(inst.name, "tom-", 4) == 0; }
+bool melodicTom(const Instrument& inst) { return std::strcmp(inst.name, "melodic-tom") == 0; }
+
+TomSpec concertTomSpec(int midi) {
+  TomSpec s;
+  s.frame = true;
+  const double f = 440 * std::exp2((midi - 69) / 12.0) * knob("PJ_MTOM_TUNE", 1.0);
+  s.note = f;
+  // The size by the note: 12 in. at C3, ~ f^-0.6 (16 in. near G#2, 8 in. near C4), 18 in. the
+  // largest, 6 in. the smallest (from about A4 up the 6 in. head is drawn tighter): a roto-tom's
+  // sizes.
+  static const double big = knob("PJ_MTOM_BIG", 18), small = knob("PJ_MTOM_SMALL", 6);
+  const double inch = std::clamp(12 * std::pow(130.81 / f, 0.6), small, big);
+  const double R = inch * 0.0254 / 2;
+  s.depth = 0.05;  // (the frame)
+  s.batter.radius = s.reso.radius = R;
+  s.batter.sigma = knob("PJ_MTOM_SIGMA", 0.26);  // coated single ply, 10 mil
+  // The (0,1) at the note before the air's load (then solved for).
+  const double c = 2 * kPi * R * f / 2.405;
+  s.batter.tension = s.batter.sigma * c * c;
+  // The loss: the film's own (polyester's loss factor 1-2 %: half of it), the air's along the
+  // head, little to the room (a dipole); every mode alike (the kit's toms' 1 % has their shell's
+  // air and second head in it). The C3 drum's note about 1.5 s, C5's 0.25 s.
+  const double zeta = knob("PJ_MTOM_ZETA", 0.007);
+  s.batter.zeta01 = s.batter.zeta0 = s.batter.zeta = zeta;
+  s.batter.lossKnee = 2000;
+  // The air on both faces (the back's let round the rim: a little less than the front's).
+  s.batter.airMass = knob("PJ_MTOM_AIR", 1.7);
+  s.batter.stretch = knob("PJ_MTOM_STRETCH", 1.1e6);
+  s.batter.seed = 300 + uint32_t(midi);
+  s.stickMass = knob("PJ_MTOM_STICKMASS", 0.015);
+  s.stickK = knob("PJ_MTOM_STICKK", 2e8);
+  s.micX = 0.2;
+  s.micZ = knob("PJ_MTOM_MICZ", 0.5);
+  s.under = 0;
+  s.click = knob("PJ_MTOM_CLICK", 1);
+  s.tss = 0;
+  s.gain = 1;
+  s.brush.tips = 1;
+  return s;
+}
 
 TomSpec tomSpec(const char* name) {
   TomSpec s;
@@ -172,14 +234,19 @@ TomSpec tomSpec(const char* name) {
 Tom::Tom(double fs, const TomSpec& spec)
     : s_(tuned(fs, spec)), fs_(fs), dt_(1 / fs), bat_(fs, s_.batter), res_(fs, s_.reso), air_(s_.air) {
   brush_.reset(new Brush(fs, bat_, s_.brush, uint32_t(s_.note)));
-  phi_.assign(bat_.modes(), 0.0f);
+  for (Stick& s : st_) s.phi.assign(bat_.modes(), 0.0f);
   // The microphones over the batter: each mode of a head by its shape,
   // summed over the head with each patch's distance and its delay at the
   // mode's own pitch; the resonant head round the shell, weaker and the other
   // way round.
   const int kR = 10, kT = 24;
+  static const double kBack = knob("PJ_MTOM_BACK", 1.0);
   for (int head = 0; head < 2; ++head) {
     Membrane& h = head ? res_ : bat_;
+    if (head && s_.frame) {
+      for (int mic = 0; mic < 2; ++mic) micR_[mic].assign((h.modes() + 15) / 16 * 16, 0.0f);
+      continue;
+    }
     std::vector<float> ph(h.modes());
     for (int mic = 0; mic < 2; ++mic) {
       std::vector<std::complex<double>> g(h.modes());
@@ -192,9 +259,18 @@ Tom::Tom(double fs, const TomSpec& spec)
           h.shape(r, th, ph.data());
           const double x = r * std::cos(th) - mx, y = r * std::sin(th);
           const double d = std::sqrt(x * x + y * y + mz * mz);
+          // (A frame drum's back face, the other way round: its sound out under the frame and round
+          // the rim nearest the patch to the microphone. Front and back near each other: a dipole,
+          // the lowest drums' thump partly cancelled.)
+          double db = 0;
+          if (s_.frame) {
+            const double rx = h.radius() * std::cos(th) - mx, ry = h.radius() * std::sin(th);
+            db = (h.radius() - r) + s_.depth + std::sqrt(rx * rx + ry * ry + mz * mz);
+          }
           for (int k = 0; k < h.modes(); ++k) {
             const double kk = 2 * kPi * h.frequency(k) / kC;
             g[k] += double(ph[k]) * dA * std::exp(std::complex<double>(0, -kk * (d - d0))) / d;
+            if (s_.frame) g[k] -= kBack * double(ph[k]) * dA * std::exp(std::complex<double>(0, -kk * (db - d0))) / db;
           }
         }
       std::vector<float>& out = head ? micR_[mic] : micB_[mic];
@@ -205,16 +281,84 @@ Tom::Tom(double fs, const TomSpec& spec)
   }
 }
 
-void Tom::stick(double speed, double r, double theta) {
-  bat_.shape(std::min(r, 0.95) * bat_.radius(), theta, phi_.data());
+// The frame drums' grip. A loose head holds the stick 4-8 ms, one or two of its periods, and lets
+// it go only when it swings back up under it: where it comes back while the stick is still in it,
+// the stick takes the note's swing back (a dead stroke: 10-13 dB down at F3 and F#4 with every
+// drum held alike). The player feels it and holds that drum's stick firmer or looser (what of the
+// stick is behind the blow): each drum struck once, forte, on its own head, by each grip; the head
+// is near linear, so one grip serves every speed. What is left in its (0,1) (amplitude), per grip.
+void Tom::gripYields(const double* grips, int n, double* out) {
+  int k01 = 0;
+  for (int k = 0; k < bat_.modes(); ++k)
+    if (bat_.diameters(k) == 0 && bat_.circles(k) == 1) { k01 = k; break; }
+  const double w01 = 2 * kPi * bat_.frequency(k01);
+  std::vector<float> phi(bat_.modes());
+  bat_.shape(0.33 * bat_.radius(), -0.6, phi.data());
   double g = 0;
-  for (int k = 0; k < bat_.modes(); ++k) g += double(phi_[k]) * phi_[k];
-  sG_ = dt_ * dt_ * g;  // (unit-mass modes: one sample's give per unit force)
+  for (int k = 0; k < bat_.modes(); ++k) g += double(phi[k]) * phi[k];
+  const double sG = dt_ * dt_ * g;
+  for (int j = 0; j < n; ++j) {
+    const double mass = grips[j];
+    bat_.reset();
+    double zs = 0.05e-3, vs = -2.5, x = 0;
+    bool hit = false;
+    for (int i = 0; i < int(0.03 * fs_); ++i) {
+      const double h = bat_.height(phi.data()), hv = bat_.speed(phi.data());
+      const double free = (h - zs) + dt_ * (hv - vs), G = sG + dt_ * dt_ / mass;
+      double f = 0;
+      if (free > 0) {
+        double lo = 0, hi = free;
+        for (int it = 0; it < 30; ++it) {
+          x = 0.5 * (lo + hi);
+          if (x + G * s_.stickK * x * std::sqrt(x) > free) hi = x; else lo = x;
+        }
+        x = 0.5 * (lo + hi);
+        f = s_.stickK * x * std::sqrt(x);
+      }
+      vs += dt_ * f / mass;
+      zs += dt_ * vs;
+      if (f > 0) { bat_.push(phi.data(), float(-f)); hit = true; }
+      bat_.step();
+      if (hit && f == 0 && vs > 0) break;
+    }
+    const double q = bat_.q()[k01], v = bat_.v()[k01];
+    out[j] = std::sqrt(v * v + w01 * w01 * q * q);
+  }
+  bat_.reset();
+}
+
+void Tom::stick(double speed, double r, double theta) {
+  // Two sticks: a stroke while the last one is still down on the head (or on its way) is the other
+  // hand's, on its own side of the spot (0.9 rad round, as the snare's hands); with both down it
+  // waits until the last one is off the head, lifted at 0.5 m/s. PJ_TOM_STICKS 0: one stick, thrown
+  // again at once from over the head, its force gone in one sample (a click).
+  static const bool kSticks = knob("PJ_TOM_STICKS", 1) > 0;
+  if (!kSticks) { throwStick(st_[0], speed, r, theta); return; }
+  if (busy(st_[cur_]) && !busy(st_[cur_ ^ 1])) cur_ ^= 1;
+  Stick& s = st_[cur_];
+  const double th = cur_ ? theta + 0.9 : theta;
+  if (busy(s)) {
+    s.pend = true;
+    s.pSpeed = speed; s.pR = r; s.pTheta = th;
+    asleep_ = false;
+    quiet_ = 0;
+    return;
+  }
+  throwStick(s, speed, r, th);
+}
+
+void Tom::throwStick(Stick& s, double speed, double r, double theta) {
+  bat_.shape(std::min(r, 0.95) * bat_.radius(), theta, s.phi.data());
+  double g = 0;
+  for (int k = 0; k < bat_.modes(); ++k) g += double(s.phi[k]) * s.phi[k];
+  s.sG = dt_ * dt_ * g;  // (unit-mass modes: one sample's give per unit force)
   // Thrown from just over the head where it is now: the stroke meets its swing.
-  zs_ = bat_.height(phi_.data()) + 0.05e-3;
-  vs_ = -std::fabs(speed);
-  stickOn_ = true;
-  sAge_ = 0;
+  s.zs = bat_.height(s.phi.data()) + 0.05e-3;
+  s.vs = -std::fabs(speed);
+  s.on = true;
+  s.age = 0;
+  s.x = 0;
+  s.hit = s.pend = false;
   asleep_ = false;
   quiet_ = 0;
 }
@@ -259,9 +403,11 @@ void Tom::reset() {
   bat_.reset();
   res_.reset();
   air_.leak = 0;
-  stickOn_ = false;
-  zs_ = 1; vs_ = 0;
-  sAge_ = 0;
+  for (Stick& s : st_) {
+    s.on = s.pend = false;
+    s.zs = 1; s.vs = 0;
+    s.age = 0;
+  }
   dT_ = -1;
   brush_->rest(0);
   prev_[0] = prev_[1] = 0;
@@ -282,10 +428,13 @@ float Tom::sample() {
   // The stick: its tip against the batter where it is, the force found for
   // the end of the sample as the head gives under it (as the hi-hat's).
   float F = 0;
-  if (stickOn_) {
-    const double h = bat_.height(phi_.data()), hv = bat_.speed(phi_.data());
-    const double free = (h - zs_) + dt_ * (hv - vs_), G = sG_ + dt_ * dt_ / s_.stickMass;
-    double f = 0;
+  static const bool kSticks = knob("PJ_TOM_STICKS", 1) > 0;
+  double fSum = 0;
+  for (Stick& s : st_) {
+    if (!s.on) continue;
+    const double h = bat_.height(s.phi.data()), hv = bat_.speed(s.phi.data());
+    const double free = (h - s.zs) + dt_ * (hv - s.vs), G = s.sG + dt_ * dt_ / s_.stickMass;
+    double f = 0, xd = 0;
     if (free > 0) {
       double lo = 0, hi = free;  // the dent left once the force has pushed both apart
       for (int it = 0; it < 30; ++it) {
@@ -294,15 +443,30 @@ float Tom::sample() {
       }
       const double x = 0.5 * (lo + hi);
       f = s_.stickK * x * std::sqrt(x);
+      xd = x;
     }
-    vs_ += dt_ * f / s_.stickMass;
-    zs_ += dt_ * vs_;
-    if (f > 0) bat_.push(phi_.data(), float(-f));
-    F = float(f);
-    // Off the head and on its way up (or after 30 ms in any case): the
-    // stroke is over; the hand takes the stick away.
-    if (++sAge_ > int(0.03 * fs_) || (f == 0 && vs_ > 0)) stickOn_ = false;
+    s.vs += dt_ * f / s_.stickMass;
+    s.zs += dt_ * s.vs;
+    if (f > 0) bat_.push(s.phi.data(), float(-f));
+    fSum += f;
+    if (kSticks) {
+      s.x = xd;
+      if (f > 0) s.hit = true;
+      // Off the head and on its way up: the stroke is over. After 30 ms the hand takes the stick
+      // away; one still pressed into the head (a slow stroke on a head swinging up under it) is
+      // lifted off at 0.5 m/s, not taken out of it in one sample. A stroke waiting for this stick:
+      // it is lifted off at once, and thrown when clear.
+      const bool late = ++s.age > int(0.03 * fs_);
+      if ((late || s.pend) && f > 0) s.vs = std::max(s.vs, 0.5);
+      if (s.pend && f == 0 && (s.hit || late)) throwStick(s, s.pSpeed, s.pR, s.pTheta);
+      else if (f == 0 && (late || s.vs > 0)) s.on = false;
+    } else {
+      // Off the head and on its way up (or after 30 ms in any case): the
+      // stroke is over; the hand takes the stick away.
+      if (++s.age > int(0.03 * fs_) || (f == 0 && s.vs > 0)) s.on = false;
+    }
   }
+  F = float(fSum);
   lastF_ = F;
   // The room presses on both heads from outside (as on the kick).
   if (pOutB_ != 0 || pOutR_ != 0) {
@@ -311,16 +475,22 @@ float Tom::sample() {
     for (int k = 0; k < bat_.modes(); ++k) fb[k] -= pOutB_ * vb[k];
     for (int k = 0; k < res_.modes(); ++k) fr[k] += pOutR_ * vr[k];
   }
-  air_.couple(bat_, res_, dt_);
-  bat_.step();
-  res_.step();
+  if (s_.frame) {
+    bat_.step();
+  } else {
+    air_.couple(bat_, res_, dt_);
+    bat_.step();
+    res_.step();
+  }
   float y[2];
   for (int mic = 0; mic < 2; ++mic) {
     float s = 0;
     const float *vb = bat_.v(), *mb = micB_[mic].data();
     for (int k = 0; k < bat_.modes(); ++k) s += mb[k] * vb[k];
-    const float *vr = res_.v(), *mr = micR_[mic].data();
-    for (int k = 0; k < res_.modes(); ++k) s += mr[k] * vr[k];
+    if (!s_.frame) {
+      const float *vr = res_.v(), *mr = micR_[mic].data();
+      for (int k = 0; k < res_.modes(); ++k) s += mr[k] * vr[k];
+    }
     y[mic] = (s - prev_[mic]) * float(fs_);
     prev_[mic] = s;
   }
@@ -338,7 +508,7 @@ float Tom::sample() {
   side_ = 0.5f * (l - r);
   const float mono = 0.5f * (l + r);
   if (!std::isfinite(mono)) { reset(); return 0; }
-  if (std::fabs(mono) < 1e-6f && !stickOn_ && brush_->up() && dT_ < 0) {
+  if (std::fabs(mono) < 1e-6f && (!s_.frame || std::fabs(side_) < 1e-6f) && !stickOn() && brush_->up() && dT_ < 0) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
   } else {
     quiet_ = 0;
@@ -436,6 +606,139 @@ void TomPlayer::noteOn(int midi, int velocity) {
   } else {
     t.stick(stickSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, th);
   }
+}
+
+MelodicTomModel::MelodicTomModel(const Instrument& inst) : Tube(inst) {
+  lo_ = inst.lo;
+  const int hi = std::max(inst.lo, inst.hi);
+  for (int k = lo_; k <= hi; ++k) {
+    d_.emplace_back(new Tom(inst.fs, concertTomSpec(k)));
+    pan_.push_back(float(0.2 * (2.0 * (k - lo_) / std::max(1, hi - lo_) - 1)));  // (low on the left)
+  }
+  // The grips (Tom::gripYields): the set's together, as a player settles them, from the drums'
+  // own strokes: on every drum a grip that leaves its (0,1) at least 70 % of the best grip's
+  // (PJ_MTOM_GRIPKEEP), near the usual 15 g, and as few and small changes from drum to drum as
+  // can be (the colour changes with them). The dead stroke's valley sweeps from the heavy grips
+  // to the light ones as the drums rise (F3: 15 g; A3: 9 g), and again from E4: the set lightens
+  // through D#3, crosses the first once, to the heavy side, and lightens again from E4, keeping
+  // ahead of the second (the small drums played lighter). (Remembered for the next set.)
+  static const double kGrips[] = {0.006, 0.0075, 0.009, 0.0105, 0.012, 0.0135, 0.015, 0.0165, 0.018, 0.021, 0.024};
+  constexpr int G = 11;
+  static const double keep = knob("PJ_MTOM_GRIPKEEP", 0.7), usual = knob("PJ_MTOM_STICKMASS", 0.015);
+  static std::mutex mu;
+  static std::map<std::pair<long, int>, std::vector<double>> memo;
+  const int nd = int(d_.size());
+  const auto key = std::make_pair(std::lround(inst.fs), lo_);
+  std::vector<double> pick;
+  {
+    std::lock_guard<std::mutex> lk(mu);
+    auto it = memo.find(key);
+    if (it != memo.end()) pick = it->second;
+  }
+  if (keep > 0 && int(pick.size()) != nd) {
+    std::vector<std::array<double, G>> ok(nd);
+    for (int i = 0; i < nd; ++i) {
+      double y[G], best = 0;
+      d_[i]->gripYields(kGrips, G, y);
+      for (int j = 0; j < G; ++j) best = std::max(best, y[j]);
+      for (int j = 0; j < G; ++j) ok[i][j] = y[j] >= keep * best ? 1 : 0;
+    }
+    // (Viterbi: each drum's cost its distance from the usual grip (log); a step to the next grip,
+    // up to 1.17 x, is a drift the ear does not hear between two drums (2 x), a larger change a jump
+    // (40 x).)
+    std::vector<std::array<double, G>> cost(nd);
+    std::vector<std::array<int, G>> from(nd);
+    for (int i = 0; i < nd; ++i)
+      for (int j = 0; j < G; ++j) {
+        const double own = ok[i][j] ? std::fabs(std::log(kGrips[j] / usual)) : 1e9;
+        if (i == 0) { cost[i][j] = own; from[i][j] = j; continue; }
+        double b = 1e18;
+        for (int l = 0; l < G; ++l) {
+          const double dl = std::fabs(std::log(kGrips[j] / kGrips[l]));
+          const double c = cost[i - 1][l] + (dl < 0.16 ? 2 : 40) * dl;
+          if (c < b) { b = c; from[i][j] = l; }
+        }
+        cost[i][j] = b + own;
+      }
+    int j = 0;
+    for (int l = 1; l < G; ++l)
+      if (cost[nd - 1][l] < cost[nd - 1][j]) j = l;
+    pick.assign(nd, usual);
+    for (int i = nd - 1; i >= 0; --i) {
+      pick[i] = kGrips[j];
+      j = from[i][j];
+    }
+    std::lock_guard<std::mutex> lk(mu);
+    memo[key] = pick;
+  }
+  for (int i = 0; i < nd && i < int(pick.size()); ++i) d_[i]->setStickMass(pick[i]);
+}
+
+Tom& MelodicTomModel::drum(int midi) {
+  // (Outside the set: moved in by octaves.)
+  const int hi = lo_ + int(d_.size()) - 1;
+  while (midi < lo_) midi += 12;
+  while (midi > hi) midi -= 12;
+  return *d_[std::clamp(midi, lo_, hi) - lo_];
+}
+
+void MelodicTomModel::resetAir() {
+  Tube::resetAir();
+  for (auto& d : d_) d->reset();
+}
+
+bool MelodicTomModel::asleep() const {
+  for (const auto& d : d_)
+    if (!d->asleep()) return false;
+  return true;
+}
+
+const float* MelodicTomModel::takeSide(int n) {
+  sideOut_.assign(n, 0.0f);
+  const int have = int(side_.size()), m = std::min(n, have);
+  std::copy(side_.end() - m, side_.end(), sideOut_.end() - m);
+  side_.clear();
+  return sideOut_.data();
+}
+
+float MelodicTomModel::sample() {
+  static const float g = float(knob("PJ_MTOM_OUT", 1.0 / 8));
+  float y = 0, sd = 0;
+  if (bent_.size() != d_.size()) bent_.assign(d_.size(), 1.0);
+  for (size_t i = 0; i < d_.size(); ++i) {
+    Tom& d = *d_[i];
+    if (d.asleep()) continue;
+    if (bent_[i] != bend_) { d.setPitch(bend_); bent_[i] = bend_; }
+    const float m = d.sample();
+    y += m;
+    sd += d.side() + pan_[i] * m;
+  }
+  last_ = g * y;
+  side_.push_back(g * float(outScale()) * sd);
+  return finish(last_);
+}
+
+MelodicTomPlayer::MelodicTomPlayer(MelodicTomModel& m) : Performer(m), m_(m) {}
+
+void MelodicTomPlayer::noteOn(int midi, int velocity) {
+  articulate(midi, velocity, false);
+  note_ = midi;
+  blowing_ = true;
+  // Between the middle and halfway out, each stroke a little elsewhere.
+  const double r = 0.33 + 0.08 * (rng_.unit() - 0.5), th = -0.6 + 0.5 * (rng_.unit() - 0.5);
+  Tom& d = m_.drum(midi);
+  d.stick(TomPlayer::stickSpeed(velocity, dyn_) * (1 + 0.04 * (rng_.unit() - 0.5)), r, th);
+}
+
+void MelodicTomPlayer::render(float* out, int n) {
+  constexpr int kBlock = 16;
+  for (int i = 0; i < n; i += kBlock) {
+    const int m = std::min(kBlock, n - i);
+    tick(m / fs_);
+    m_.setBend(std::clamp(bendCents() * roll_, -2400.0, 2400.0));
+    m_.process(out + i, m);
+  }
+  blowing_ = !m_.asleep();
 }
 
 void TomPlayer::render(float* out, int n) {

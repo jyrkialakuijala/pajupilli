@@ -58,7 +58,8 @@ constexpr LevelTrim kLevelTrims[] = {
     {"synth-voice", 1.3f},
     {"synth-brass-1", -1.2f},
     {"synth-brass-2", -3.0f},
-    {"melodic-tom", 8.1f},
+    {"melodic-tom", 3.0f},
+    {"melodic-tom-circuit", 8.1f},
     {"synth-drum", 11.0f},
     {"double-bass", 3.1f},
     {"contrabass", 1.3f},
@@ -164,6 +165,11 @@ constexpr LevelTrim kLevelTrims[] = {
     {"gedackt-rohrgedackt", 4.1f},
     {"principal-8", 0.9f},
     {"organ", -0.9f},
+    // (organ-88: by hand, tools/levels.py's measure(), 2026-12-04: -27.9 LUFS untrimmed at its default
+    // dynamics (the zones' mp), 0.3 dB over the median. organ-plan has no trim here on purpose: a planned
+    // organ's level is its registrations' and src/gmlevels_data.h's +2.7 dB to the General MIDI fonts,
+    // measured with none; its default before a plan registers it is -inst organ's, -26.6 LUFS untrimmed)
+    {"organ-88", -0.3f},
     {"organ-crescendo", -6.6f},  // (at mp, the default position, at the common level: fff ~8 dB over it)  // (the default registration: Principal 8', the swell's Gedackt 8', the Subbass 16' on the bass line)
     {"hand-clap", 0.0f},     // (by hand, by the peak: ~0.6 at velocity 100; ~10 dB under the common loudness, as short sounds are)
     {"claves", 1.0f},        // (by hand: a peak ~0.8 at velocity 100)

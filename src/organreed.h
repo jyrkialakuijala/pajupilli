@@ -72,6 +72,18 @@ class ReedPipe {
     w_.assign(n, 0);
     y1_.assign(n, 0);
     y2_.assign(n, 0);
+    // (a bass reed's resonator in double: at 96 kHz a low mode's pole lies within 1e-4 of the unit
+    // circle, and in float its a1 = 2 r cos w ~ 2 - w^2 keeps w^2 to a few ulps: the lowest mode's
+    // frequency moved in steps of ~10 % at 16 Hz, ~3 % at 32, ~0.7 % at 65 (it goes as 1 / f^2), so
+    // the pitch sat on plateaus and jumped, and the calibration left the Contra Posaune 32' at
+    // +5..+12 c, the 16's basses at +2..+5. PJ_ORGAN_REEDDBL_HZ, 80: the pipes below it (every
+    // reed pipe then within 1 c); 0: all in float, as before 2026-12-04)
+    static const double kDblHz = knob("PJ_ORGAN_REEDDBL_HZ", 80);
+    dbl_ = hz < kDblHz;
+    a1d_.assign(dbl_ ? n : 0, 0);
+    a2d_.assign(dbl_ ? n : 0, 0);
+    y1d_.assign(dbl_ ? n : 0, 0);
+    y2d_.assign(dbl_ ? n : 0, 0);
     tune(1.0);
     reset();
   }
@@ -85,6 +97,7 @@ class ReedPipe {
       const double r = std::exp(-M_PI * fk / (q * fs_)), w = 2 * M_PI * fk / fs_;
       a1_[i] = float(2 * r * std::cos(w));
       a2_[i] = float(-r * r);
+      if (dbl_) a1d_[i] = 2 * r * std::cos(w), a2d_[i] = -r * r;
       b0_[i] = float((1 - r * r) / 2);  // (a constant-peak band-pass: its gain 1 at its centre)
       z_[i] = float(v_.zeta * fastPow(double(k), -v_.modeTilt));
       const double fo = v_.formantHz > 0 ? std::log2(fk / v_.formantHz) / v_.formantOct : 0;
@@ -145,7 +158,10 @@ class ReedPipe {
   float sample(float wind, float room = 0) {
     if (!awake_) return 0;
     float out = 0;
-    for (int s = 0; s < kOs; ++s) out += step(wind, room);
+    if (dbl_)
+      for (int s = 0; s < kOs; ++s) out += step<true>(wind, room);
+    else
+      for (int s = 0; s < kOs; ++s) out += step<false>(wind, room);
     out *= float(v_.level) / kOs;
     if (!on_ && foot_ < 1e-4f && std::fabs(out) < 1e-6f) {
       if (++quiet_ > int(0.05 * fs_)) { awake_ = false; reset(); }
@@ -157,11 +173,14 @@ class ReedPipe {
   void reset() {
     std::fill(y1_.begin(), y1_.end(), 0.0f);
     std::fill(y2_.begin(), y2_.end(), 0.0f);
+    std::fill(y1d_.begin(), y1d_.end(), 0.0);
+    std::fill(y2d_.begin(), y2d_.end(), 0.0);
     valvePos_ = foot_ = y_ = yv_ = u1_ = u2_ = pr_ = prev_ = lp_ = grooveQ_ = 0;
     turbState_ = 1;
   }
 
  private:
+  template <bool Dbl>
   float step(float wind, float room) {
     valvePos_ += float(((on_ ? 1.0 : 0.0) - valvePos_) / (moveTime_ * fs_));
     valvePos_ = std::clamp(valvePos_, 0.0f, 1.0f);
@@ -199,7 +218,10 @@ class ReedPipe {
     // (linear) near none.
     const int K = int(k_.size());
     float rest = -inst_ * u2_;
-    for (int i = 0; i < K; ++i) rest += z_[i] * (a1_[i] * y1_[i] + a2_[i] * y2_[i]);
+    if constexpr (Dbl)
+      for (int i = 0; i < K; ++i) rest += z_[i] * float(a1d_[i] * y1d_[i] + a2d_[i] * y2d_[i]);
+    else
+      for (int i = 0; i < K; ++i) rest += z_[i] * (a1_[i] * y1_[i] + a2_[i] * y2_[i]);
     const float inst = inst_;
     rest += 0.02f * room;
     // (order to chaos has hysteresis: at a release the flow stays organised while the wind dies, its
@@ -222,12 +244,23 @@ class ReedPipe {
       u -= f / df;
     }
     float pr = 0, rad = 0;
-    for (int i = 0; i < K; ++i) {
-      const float y = b0_[i] * (u - u2_) + a1_[i] * y1_[i] + a2_[i] * y2_[i];
-      y2_[i] = y1_[i];
-      y1_[i] = y;
-      pr += z_[i] * y;
-      rad += w_[i] * z_[i] * y;
+    if constexpr (Dbl) {
+      for (int i = 0; i < K; ++i) {
+        const double yd = b0_[i] * double(u - u2_) + a1d_[i] * y1d_[i] + a2d_[i] * y2d_[i];
+        y2d_[i] = y1d_[i];
+        y1d_[i] = yd;
+        const float y = float(yd);
+        pr += z_[i] * y;
+        rad += w_[i] * z_[i] * y;
+      }
+    } else {
+      for (int i = 0; i < K; ++i) {
+        const float y = b0_[i] * (u - u2_) + a1_[i] * y1_[i] + a2_[i] * y2_[i];
+        y2_[i] = y1_[i];
+        y1_[i] = y;
+        pr += z_[i] * y;
+        rad += w_[i] * z_[i] * y;
+      }
     }
     u2_ = u1_;
     u1_ = u;
@@ -243,6 +276,8 @@ class ReedPipe {
   Rng rng_;
   std::vector<int> k_;
   std::vector<float> a1_, a2_, b0_, z_, w_, y1_, y2_;
+  bool dbl_ = false;  // (the resonator's modes in double: a1d_ .. y2d_)
+  std::vector<double> a1d_, a2d_, y1d_, y2d_;
   float wt2_ = 0, damp_ = 0, inst_ = 0;
   double moveTime_ = 0.01;
   bool grooveOn_ = false;

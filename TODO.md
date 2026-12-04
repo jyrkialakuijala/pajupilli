@@ -78,7 +78,7 @@ Details: `research/synth_bass.md` 7-8, `research/bass_lead.md`, `research/wave_m
 - [x] `choir-pad` (GM 92), 2026-12-01: rows in both level tables (18.0 + 5.4 dB), to stand as the other pads. To be heard.
 - [x] (2026-12-03: `choir` and `woodwinds` 0 failed.) Failing in `choir` and `woodwinds` (2026-12-01, 11:53, these notes the same with the binary before the bottle's change; other sessions were editing the winds): choir 81 +11 c; shawm 64 silent; shehnai 63, 65, 73, 78, 79 silent.
 - [ ] `voice-lead` (GM 86): no row either, but sits right (+0.1 dB).
-- [ ] Other large changes in our own level since 11-23, to be looked at: electric-piano-1 -8.0, taiko -4.4, electric-grand -4.0; shakuhachi +10.8, baritone-sax +6.3, flute +5.7.
+- [ ] Other large changes in our own level since 11-23, to be looked at: electric-piano-1 -8.0 (2026-12-04: -28.3 LUFS with its trim, at the common level), taiko -4.4, electric-grand -4.0; shakuhachi +10.8, baritone-sax +6.3, flute +5.7.
 - [x] `fx-crystal`: its first mode is 38 cents off (C3, C4, C5) in the `leads` test; not from this work. (Passes, run 2026-12-03: worst 1 c.)
 
 ## Carried from earlier in this session (older; not looked at again)

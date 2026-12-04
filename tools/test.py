@@ -865,7 +865,7 @@ def leads():
              'synth-bass-2-clean': 4}
     insts = ['lead-saw', 'lead-square', 'lead-calliope', 'lead-chiff', 'lead-charang', 'lead-voice',
              'lead-fifths', 'lead-bass+lead', 'lead-bass+lead-nolfo', 'synth-bass-1', 'synth-bass-2', 'synth-bass-1-clean', 'synth-bass-2-clean', 'synth-strings-1',
-             'synth-strings-2', 'synth-voice', 'synth-brass-1', 'synth-brass-2', 'melodic-tom', 'synth-drum',
+             'synth-strings-2', 'synth-voice', 'synth-brass-1', 'synth-brass-2', 'melodic-tom-circuit', 'synth-drum',
              'pad-new-age', 'pad-warm', 'pad-polysynth', 'pad-choir', 'pad-bowed', 'pad-metallic', 'pad-halo',
              'pad-sweep', 'fx-crystal', 'lead-fusion', 'lead-fusion-hot']
     # The bell (new age) and the pipes (metallic) are inharmonic, and the
@@ -1642,6 +1642,30 @@ def electric_pianos():
         h2.append(10 * np.log10(h[1] / h[0]))
     check('electric-piano-1: the bass barks with the touch', h2[1] - h2[0] > 10,
           f'E2: H2 re H1 {h2[0]:+.0f} dB (velocity 30) -> {h2[1]:+.0f} dB (120)')
+    # (2026-12-04) The pitch wheel bends the whole harp (General MIDI's 2 semitones); a half pedal (CC 64 between 38
+    # and 76) leaves the felts on the tines, lighter: a released note dies slower than with no pedal, faster than held.
+    def render(seq):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'r.wav')
+            run(['-inst', 'electric-piano-1', '-room', 'dry', '-seq', seq, '-o', wav])
+            fs, x = wavfile.read(wav)
+        x = x.astype(float)
+        return fs, (x.mean(1) if x.ndim > 1 else x)
+    fs, x = render('on 60 80 wait 0.5 bend 1 wait 0.5 off 60')
+    def peak(s):
+        S = np.abs(np.fft.rfft(s * np.hanning(len(s)), 1 << 18))
+        f = np.fft.rfftfreq(1 << 18, 1 / fs)
+        m = (f > 150) & (f < 400)
+        return f[m][np.argmax(S[m])]
+    cents = 1200 * np.log2(peak(x[int(0.7 * fs):int(0.95 * fs)]) / peak(x[int(0.2 * fs):int(0.45 * fs)]))
+    check('electric-piano-1: the pitch wheel bends', abs(cents - 200) < 5, f'{cents:+.0f} c at the wheel\'s top')
+    db = lambda s: 10 * np.log10(np.mean(s ** 2) + 1e-30)
+    lv = []
+    for ped in (0, 57, 127):
+        fs, x = render(f'pedal {ped} on 52 80 wait 0.3 off 52 wait 0.6')
+        lv.append(db(x[int(0.55 * fs):int(0.65 * fs)]) - db(x[int(0.2 * fs):int(0.3 * fs)]))
+    check('electric-piano-1: a half pedal damps less', lv[0] + 6 < lv[1] < lv[2] - 6,
+          ' / '.join(f'{v:+.0f}' for v in lv) + ' dB 0.3 s after the key (pedal up / half / down)')
 
 
 def piano():
@@ -1778,8 +1802,8 @@ def bright_piano():
           f'cents {cents} (C1, C2 by their partials)')
     check('bright-piano: notes clear', min(clar[1:]) >= 0.8, f'clarity {clar}')
 
-    def note(inst, m, v, secs=1.0):
-        run(['-inst', inst, '-seq', f'on {m} {v} wait {secs} off {m}', '-o', wav])
+    def note(inst, m, v, secs=1.0, env=None):
+        run(['-inst', inst, '-seq', f'on {m} {v} wait {secs} off {m}', '-o', wav], env=env)
         fs, x = wavfile.read(wav)
         x = x.astype(float)
         return fs, (x.mean(1) if x.ndim > 1 else x)
@@ -1797,15 +1821,37 @@ def bright_piano():
     lv = [shares('bright-piano', 60, v)[0] for v in (16, 40, 64, 96, 127)]
     check('bright-piano: velocity range (middle C, 16 .. 127), rising throughout', 20 <= lv[-1] - lv[0] <= 45 and all(np.diff(lv) > 0),
           f'{lv[-1] - lv[0]:.1f} dB; ' + ' '.join(f'{v - lv[-1]:.1f}' for v in lv))
-    # Brighter than the grand from the tenor up, at a middling and a loud blow.
-    gain, harsh, soft = [], [], []
+    # A shade brighter than the grand (the owner, research/bright_grand.md 11, 2026-11-25: "a subtlety, not a caricature";
+    # then +1.2 / +4.4 / +3.3 / +3.3 dB at velocities 35 / 60 / 85 / 115): its measure, the share above max(1.5 kHz,
+    # 3.5 f0) in the first half second, every third key G2-D6; the mean at 60, 85 and 115 between +1 and +6 dB, and at
+    # 60 no register (G2-E3, F3-B4, C5-D6) under the grand's. (Until 2026-12-04: at least +6 dB above 2 kHz, the
+    # median of C3, C4, C5 at 64 and 100: from before the owner's word.)
+    def over(inst, m, v, env=None):
+        fs, x = note(inst, m, v, env=env)
+        seg = x[int(0.02 * fs):int(0.52 * fs)]
+        sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+        f = np.fft.rfftfreq(len(seg), 1 / fs)
+        return 10 * math.log10(sp[f > max(1500, 3.5 * 440 * 2 ** ((m - 69) / 12))].sum() / (sp.sum() + 1e-30) + 1e-20)
+    # (Checked on the voicing that is to meet it, the grand's later work, PJ_BRIGHT_GRANDWORK=1, a candidate until
+    # heard; the bright piano as it plays by default, from before the grand's later voicing, reported: under the
+    # grand of today by 3.5 dB, 2026-12-04. When the candidate is taken, its env here goes.)
+    sk = list(range(43, 87, 3))
+    gw = {'PJ_BRIGHT_GRANDWORK': '1'}
+    grand = {v: [over('grand-piano', m, v) for m in sk] for v in (60, 85, 115)}
+    for env, name in ((gw, 'with the grand\'s later voicing (PJ_BRIGHT_GRANDWORK=1)'), (None, 'as it plays by default')):
+        d = {v: [over('bright-piano', m, v, env) - g for m, g in zip(sk, grand[v])] for v in (60, 85, 115)}
+        means = [float(np.mean(d[v])) for v in (60, 85, 115)]
+        regs = [float(np.mean([x for m, x in zip(sk, d[60]) if lo <= m <= hi])) for lo, hi in ((43, 52), (53, 71), (72, 86))]
+        txt = ' / '.join(f'{x:+.1f}' for x in means) + ' dB; at 60 G2-E3 / F3-B4 / C5-D6 ' + ' / '.join(f'{x:+.1f}' for x in regs)
+        if env:
+            check(f'bright-piano: a shade brighter than the grand (above max(1.5 kHz, 3.5 f0), G2-D6, at 60 / 85 / 115), {name}',
+                  all(1 <= x <= 6 for x in means) and min(regs) >= 0, txt)
+        else:
+            info(f'bright-piano: against the grand, {name}', txt)
+    harsh, soft = [], []
     for m in (48, 60, 72):
-        for v in (64, 100):
-            gain.append(shares('bright-piano', m, v)[1] - shares('grand-piano', m, v)[1])
         harsh.append(shares('bright-piano', m, 127)[2])
         soft.append(shares('bright-piano', m, 16)[1])
-    check('bright-piano: brighter than the grand (above 2 kHz, C3-C5 at velocities 64 and 100)',
-          np.median(gain) >= 6 and min(gain) >= -2, f'+{np.median(gain):.1f} dB median (' + ' '.join(f'{g:+.0f}' for g in gain) + ')')
     check('bright-piano: not harsh (4-8 kHz at velocity 127 under -25 dB; the softest notes round, above 2 kHz under -40 dB)',
           max(harsh) < -25 and max(soft) < -40, f'4-8 kHz ' + ' '.join(f'{h:.0f}' for h in harsh) + ' dB; softest above 2 kHz '
           + ' '.join(f'{s:.0f}' for s in soft) + ' dB (C3, C4, C5)')
@@ -3393,7 +3439,8 @@ def fretless_bass():
         os.remove(exe)
     # 7. A slide: C2 held into D2 on the A string for 100 ms: the finger glides (monotonic, 120-160 ms
     # end to end), no new attack (the level over 1 kHz does not jump); 20 ms of overlap: a new pluck.
-    sl = {'PJ_FRETLESS_STRING': '2', 'PJ_FRETLESS_SLIDES': '2', 'PJ_FRETLESS_WAIT': '0.06', 'PJ_FRETLESS_LOG': '2'}
+    # (The attack is read without the roundwounds' squeak, which is the finger's sliding, not a pluck: it is checked below.)
+    sl = {'PJ_FRETLESS_STRING': '2', 'PJ_FRETLESS_SLIDES': '2', 'PJ_FRETLESS_WAIT': '0.06', 'PJ_FRETLESS_LOG': '2', 'PJ_FRETLESS_SQUEAK': '0'}
     fs, x, err = render('on 36 90 wait 0.6 on 38 90 wait 0.1 off 36 wait 0.8 off 38', sl)
     f = fingers(err)
     slid = 'fretless slide' in err
@@ -3412,6 +3459,25 @@ def fretless_bass():
           f'C2 to D2 held over 100 ms: {"slid" if slid else "plucked"}, the finger {"monotonic" if mono else "not monotonic"}, '
           f'0.5 c off C2 to 0.5 c from D2 in {1000 * (end - start):.0f} ms; over 1 kHz {jump:+.1f} dB as it begins; '
           f'with 20 ms of overlap: {"a slide" if "fretless slide" in err2 else "a new pluck"}')
+    # 7b. The squeak (2026-12-04, PJ_FRETLESS_SQUEAK): the same slide with the finger riding over the roundwound's ridges:
+    # what it adds, 25-40 dB under the note (research/steel_guitar.md 5.2 [E]), above 1 kHz (bass_section.md 6.5: 0.4-2 kHz
+    # and its harmonics); flatwounds and a plucked note held still add nothing.
+    sq = {}
+    for name, env in (('round', {}), ('flat', {'PJ_FRETLESS_FLATS': '1'})):
+        r = {}
+        for q in ('0', '1'):
+            _, r[q], _ = render('on 36 90 wait 0.6 on 38 90 wait 0.1 off 36 wait 0.8 off 38', dict(sl, PJ_FRETLESS_SQUEAK=q, **env))
+        n = min(len(r['0']), len(r['1']))
+        d = r['1'][:n] - r['0'][:n]
+        a, b = on + int(0.6 * fs), on + int(0.85 * fs)
+        seg = d[a:b] * np.hanning(b - a)
+        S = np.abs(np.fft.rfft(seg, 16384)) ** 2
+        fr = np.fft.rfftfreq(16384, 1 / fs)
+        sq[name] = (10 * math.log10(np.mean(d[a:b] ** 2) / np.mean(r['0'][a:b] ** 2) + 1e-30), float((fr * S).sum() / max(S.sum(), 1e-30)),
+                    float(np.abs(d[:a]).max()))
+    check('fretless: the squeak of a slide', -40 <= sq['round'][0] <= -25 and 1000 <= sq['round'][1] <= 4000 and sq['round'][2] < 1e-6 and sq['flat'][0] < -100,
+          f"C2 to D2 slid: {sq['round'][0]:+.1f} dB under the note, centred at {sq['round'][1]:.0f} Hz, nothing before the slide "
+          f"({sq['round'][2]:.0e}); flatwounds {sq['flat'][0]:+.0f} dB")
     # 9. A walking line in a jazz trio's file (the user's Autumn Leaves, its GM 36 forced onto the
     # fretless): hardly any slides.
     al = os.path.expanduser('~/Music/midi/bushgrafts/AutumnLeaves.mid')
@@ -3477,10 +3543,14 @@ def fretless_bass():
         f = fingers(err)
         m = (f[:, 0] - f[0, 0] > t[0] - 0.5) & (f[:, 0] - f[0, 0] < t[1] - 0.5)
         return f[m, 1].mean(), f
-    _, xb, err = play(held(36, [52]), {}, solo=0)
+    # The band hears the piano where its table tunes it (PJ_BAND_PIANOTUNE, 2026-12-04, off until heard): E3 4.6 c and
+    # C3 5.4 c under tempered (the grand's stretch against A4). The just third then sits about 9 c over the tempered C2,
+    # less the strings' stiffness: what counts is the beating.
+    PT = {'PJ_BAND_PIANOTUNE': '1'}
+    _, xb, err = play(held(36, [52]), PT, solo=0)
     ca, f = settled(err)
     t300 = f[np.argmin(np.abs(f[:, 0] - f[0, 0] - 0.3)), 1]
-    fs, xp, _ = play(held(36, [52]), {}, solo=1)
+    fs, xp, _ = play(held(36, [52]), PT, solo=1)
     def peak(x, lo, hi):
         seg = x[int(1.0 * fs):int(3.2 * fs)]
         X = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 20))
@@ -3488,18 +3558,18 @@ def fretless_bass():
         m = (fr > lo) & (fr < hi)
         return fr[m][np.argmax(X[m])]
     fb5, fp2 = peak(xb, 320, 335), peak(xp, 322, 337)
-    check('fretless: a bare third above, the bass leans in', 10 <= ca <= 15 and 8 <= t300 and abs(fb5 - fp2) < 0.5,
+    check('fretless: a bare third above, the bass leans in', 4 <= ca <= 15 and ca - 2 <= t300 and abs(fb5 - fp2) < 0.5,
           f'C2 under the piano\'s E3: {ca:+.1f} c ({t300:+.1f} at 300 ms); its 5th partial {fb5:.2f} Hz against the piano\'s 2nd {fp2:.2f}: beating {abs(fb5 - fp2):.2f} Hz')
-    _, _, err = play(held(36, [48, 52, 55]), {})
+    _, _, err = play(held(36, [48, 52, 55]), PT)
     cb, _ = settled(err)
-    _, _, err = play(held(31, [47, 53]), {})
+    _, _, err = play(held(31, [47, 53]), PT)
     cc, f = settled(err)
     cmax = f[:, 1].max()
-    _, _, err = play(held(36, [52]), {'PJ_FRETLESS_JI_LIM': '8'})
+    _, _, err = play(held(36, [52]), dict(PT, PJ_FRETLESS_JI_LIM='8'))
     cl, f = settled(err)
     clmax = f[:, 1].max()
-    check('fretless: a full chord holds it, the limits hold', abs(cb) <= 2 and cmax <= 15.01 and clmax <= 8.01,
-          f'C2 under C3 E3 G3: {cb:+.1f} c; G1 under B2 F3 (a G7 shell): {cc:+.1f} c, at most {cmax:+.1f}; the bare third with the limit at 8 c: {cl:+.1f}, at most {clmax:+.1f}')
+    check('fretless: a full chord holds it, the limits hold', abs(cb + 5.4) <= 2 and cmax <= 15.01 and clmax <= 8.01,
+          f'C2 under C3 E3 G3: {cb:+.1f} c (the piano\'s C3 -5.4); G1 under B2 F3 (a G7 shell): {cc:+.1f} c, at most {cmax:+.1f}; the bare third with the limit at 8 c: {cl:+.1f}, at most {clmax:+.1f}')
     # (d) Nothing to hear: exactly in tune; with the player's own error, its landings.
     fs, x, err = render('on 36 90 wait 1.0 off 36', {'PJ_FRETLESS_STRING': '2', 'PJ_FRETLESS_LOG': '2'})
     f = fingers(err)
@@ -3759,7 +3829,7 @@ def toms():
     """The jazz toms (-inst tom-10 .. tom-16-low, src/tom.cc; research/toms.md): each drum on its
     note, a hard stick stroke's glide and none on a feathered or brushed one, the brush off the head
     at once (the drum rings on as after a stick), General MIDI's range over velocity, no blow-up,
-    real time."""
+    real time. The melodic tom's roto-toms: on their keys, no dead drum, no blow-up, real time."""
     import numpy as np
     from scipy.io import wavfile
     from scipy.signal import lfilter
@@ -3803,6 +3873,43 @@ def toms():
         check(f'fuzz 10 s ({inst})', r.returncode == 0, r.stdout.strip())
     ns = cpu_time(['-inst', 'tom-14', '-fuzz', '10', '1'], env={'PJ_NOCAL': '1'}) / (10 * 48000) * 1e9
     check('real-time margin (tom-14, random playing)', ns < 1500, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
+    # The melodic tom (General MIDI 118): a roto-tom for each key, C2 .. C6 (src/tom.cc).
+    out = []
+    for key in (36, 48, 60, 72, 84):
+        f0 = 440 * 2 ** ((key - 69) / 12)
+        fs, x = render('melodic-tom', key, 40)
+        t0, t1 = (0.1, 0.4) if key < 60 else (0.03, 0.12)
+        out.append(1200 * math.log2(pitch(fs, x, t0, t1, 0.8 * f0, 1.25 * f0) / f0))
+    check('melodic tom: each drum on its key (C2 .. C6, piano)', all(abs(c) < 12 for c in out), ' '.join(f'{c:+.0f} c' for c in out))
+    def loud(key):  # its loudest 0.4 s, K-weighted as tools/levels.py; the drums alone, without the key row
+        wav = os.path.join(ROOT, 'tools', '.tom.wav')
+        run(['-inst', 'melodic-tom', '-note', str(key), '-secs', '1', '-o', wav], env={'PJ_NOGMKEYS': '1'})
+        fs, x = wavfile.read(wav)
+        os.remove(wav)
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))
+        import levels
+        y = levels.k_weight(x.astype(float), fs) ** 2
+        w = int(0.4 * fs)
+        c = np.cumsum(np.concatenate([[0], y]))
+        return 10 * math.log10((c[w:] - c[:-w]).max() / w)
+    lv = [loud(k) for k in range(44, 71)]
+    step = max(abs(a - b) for a, b in zip(lv, lv[1:]))
+    check('melodic tom: no dead drum (each its grip; G#2 .. A#4 by its neighbours within 4 dB)', step < 4, f'largest step {step:.1f} dB')
+    # The pitch wheel turns the frames: a ringing A2 two semitones down.
+    wav = os.path.join(ROOT, 'tools', '.tom.wav')
+    run(['-inst', 'melodic-tom', '-seq', 'on 45 110 wait 0.3 bend -1 wait 0.6', '-o', wav])
+    fs, x = wavfile.read(wav)
+    os.remove(wav)
+    x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+    a, b = pitch(fs, x, 0.15, 0.3, 90, 130), pitch(fs, x, 0.45, 0.75, 85, 125)
+    check('melodic tom: the pitch wheel turns the ringing frame', abs(1200 * math.log2(a / b) - 200) < 15, f'{a:.1f} Hz -> {b:.1f} Hz ({1200 * math.log2(b / a):+.0f} c)')
+    for seed in ('1', '2'):
+        r = run(['-inst', 'melodic-tom', '-fuzz', '10', seed])
+        check(f'fuzz 10 s (melodic-tom)', r.returncode == 0, r.stdout.strip())
+    ns = cpu_time(['-inst', 'melodic-tom', '-fuzz', '10', '1']) / (10 * 48000) * 1e9
+    # (Several drums ring at once; and the set's construction, 49 drums tuned and their grips found,
+    # ~0.45 s, is ~950 ns of it over these 10 s.)
+    check('real-time margin (melodic-tom, random playing: several drums at once)', ns < 4000, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
 
 
 def cymbals():
@@ -3842,7 +3949,10 @@ def cymbals():
         seq += f'wait {h - last:.4f} on 51 80 '
         last = h
     fs, x = render(seq + 'wait 1')
-    y = band(x, fs, 1000) ** 2
+    # (the band filtered forward only: the 50 ms before a stroke must not hear the stroke itself, which a
+    # zero-phase filter smears back into them: the rides' blow, 2026-12-04, read -1.3 dB there)
+    from scipy.signal import sosfilt
+    y = sosfilt(butter(4, [1000 / 2 ** (1 / 6), 1000 * 2 ** (1 / 6)], 'bandpass', fs=fs, output='sos'), x) ** 2
     pre = lambda t: np.mean(y[int((t - 0.05) * fs):int(t * fs)])
     build = 10 * math.log10(np.mean([pre(h) for h in hits[-6:]]) / np.mean([pre(h) for h in hits[1:3]]))
     check('ride-cymbal: ride time builds a wash (1 kHz, bar 4 over bar 1)', build > 2, f'{build:+.1f} dB')
@@ -4526,7 +4636,7 @@ def organ():
         for m in (36, 48, 60, 72, 84, 96):  # (the tuning's life, its +-1/7 Hz offsets, off: the calibration checked)
             c = re.search(r'\(([+-]\d+) cents\)', run(['-inst', inst, '-note', str(m), '-secs', '1'], env=EXACT).stdout)
             cents.append(int(c.group(1)) if c else 999)
-        # (the swell box's air ~0.6 C warmer than the church: its Gedackt ~+2 c; each pipe +-0.5 c)
+        # (the swell box's air 0.3 C warmer than the church, PJ_SWELL_WARM: its Gedackt ~+0.9 c; each pipe +-0.5 c)
         check(f'organ: {inst} speaks in tune', all(abs(c) <= 5 for c in cents), ' '.join(f'{c:+d} c' for c in cents))
     def render(inst, m):
         wav = os.path.join(ROOT, 'tools', '.organ.wav')

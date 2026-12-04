@@ -91,7 +91,9 @@ class HiHatPlayer : public Performer {
   double leanX_ = 0, leanY_ = 0;
   double strokeIn_ = -1, closeIn_ = -1, liftIn_ = -1, since42_ = 100;
   int strokeVel_ = 0;
-  double closeSpeed_ = 0.6, closeForce_ = 30;
+  double closeSpeed_ = 0.6, closeForce_ = 30, closeLand_ = 0;
+  static constexpr double kEase = 1.5e-3;  // (the foot eases off over the rims' last 1.5 mm)
+  static double landSpeed(int velocity);   // how fast the foot lands the plates for a 44 (m/s; 0: not eased)
   bool brush_ = false;
   bool brushKey_ = false;  // this stroke is the brush's (keys 43, 47)
   double flat_ = 0.35;

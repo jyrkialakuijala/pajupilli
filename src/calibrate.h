@@ -42,9 +42,16 @@ struct Calibration {
   // mezzo-forte to the loudest put them too high between (the trumpet's F#4 +10 c at 0.7).
   static constexpr int kCurve = 11;
   float curve[128][kCurve] = {};
+  // A brass note's lips meeting when loud (a brass ff form, lipcontact.h brassFF): x the form's own (1),
+  // or 0 where the walk reached further without it (Performer::contactTrim).
+  float contact[128];
+  // A brass note's inward lip mode falling when loud (the form's lip2Dyn): x 1 where the walk reached further with it, else 0
+  // (1 without a form: PJ_LIP2_DYN set by hand as before).
+  float lip2[128];
   Calibration() {
     for (int i = 0; i < 128; ++i) {
       cover[i] = coverLo[i] = coverHi[i] = press[i] = jet[i] = damp[i] = 1;
+      contact[i] = lip2[i] = 1;
       jetSoft[i] = 0;
       dynLo[i] = 0;
       dynHi[i] = 1;

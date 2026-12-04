@@ -506,6 +506,26 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
     plan.changes.push_back(c);
   };
   plan.pedalDetached = !meditative && !grandChoeur;
+  // The tremulant (PJ_ORGAN_PLANTREM; 0: never drawn, as before 2026-12-04): for a cantabile solo
+  // line or a meditative moment, never for polyphony, a plenum or thick chords (the owner's guide,
+  // research/church_organ.md "When the tremulant"). Drawn here:
+  //   - a slow cantus firmus (the first beat's tempo up to PJ_ORGAN_TREMBPM, 90: a chorale prelude's
+  //     ornate or long melody, BWV 622's Sesquialtera, a Tierce en taille): the gentle one (the
+  //     tremblant doux) on the melody's manual, the accompaniment steady on the other; Janakkala's one
+  //     tremolo shakes the whole organ, as a North German organ's single tremulant does;
+  //   - Janakkala's meditative flute (a thin texture: four notes at once at most).
+  //   Not with the Voix céleste (the large organ's meditative strings): its two ranks beat already, a
+  //   tremulant over them sounds seasick.
+  static const bool kPlanTrem = knob("PJ_ORGAN_PLANTREM", 1) != 0;
+  static const double kTremBpm = knob("PJ_ORGAN_TREMBPM", 90);
+  int thickest = 0;
+  {
+    std::vector<std::pair<long, int>> ev;
+    for (const OrganNote& n : notes) ev.push_back({n.on, 1}), ev.push_back({n.off, -1});
+    std::sort(ev.begin(), ev.end(), [](auto& a, auto& b) { return a.first != b.first ? a.first < b.first : a.second < b.second; });
+    int cur = 0;
+    for (auto& e : ev) thickest = std::max(thickest, cur += e.second);
+  }
   if (cantus >= 0) {
     std::map<int, int> man;
     for (int t : upper) man[t] = t == cantus ? 1 : 2;
@@ -517,8 +537,14 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
                                          "accompaniment on the Rückpositiv's flutes; Pedal Subbass 16', Octav 8'"
                                        : "a cantus firmus (line %d): the melody on the swell's cornet, the accompaniment on the "
                                          "Positiv's flutes; Pedal Subbass 16', Gedacktbass 8'", cantus);
-    fixedPlan(buf, jan ? "j_bw_gedackt8,j_bw_gedacktflot4,j_bw_octav2,j_bw_tertia,j_rp_gedackt8,j_rp_rohrflot4,j_p_subbass16,j_p_octav8"
-                       : "gedackt8,flute4,nasard223,waldflote2,terz135,rohrgedackt8,gedacktflote4,subbass16,gedacktbass8", 1, man);
+    std::string reg = jan ? "j_bw_gedackt8,j_bw_gedacktflot4,j_bw_octav2,j_bw_tertia,j_rp_gedackt8,j_rp_rohrflot4,j_p_subbass16,j_p_octav8"
+                          : "gedackt8,flute4,nasard223,waldflote2,terz135,rohrgedackt8,gedacktflote4,subbass16,gedacktbass8";
+    std::string what = buf;
+    if (kPlanTrem && bpm0 <= kTremBpm) {
+      reg += jan ? ",tremall,tremdoux" : ",tremsw,tremdoux";
+      what += jan ? "; the tremolo (gentle), the whole organ's" : "; the gentle tremulant on the melody's swell";
+    }
+    fixedPlan(what.c_str(), reg, 1, man);
     return plan;
   }
   if (meditative) {
@@ -526,7 +552,10 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
     for (int t : upper) man[t] = 1;
     if (pedal >= 0) man[pedal] = 3;
     // (After Janakkala, no strings and no box: the Brustwerk's Querflöte 8', its softest voice.)
-    if (organDisposition() == 1)
+    if (organDisposition() == 1 && kPlanTrem && thickest <= 4)
+      fixedPlan("meditative (slow, long notes): the Brustwerk's Querflöte 8', the tremolo (gentle); Pedal Subbass 16'",
+                "j_bw_querflot8,j_p_subbass16,tremall,tremdoux", 1, man);
+    else if (organDisposition() == 1)
       fixedPlan("meditative (slow, long notes): the Brustwerk's Querflöte 8'; Pedal Subbass 16'", "j_bw_querflot8,j_p_subbass16", 1, man);
     else
       fixedPlan("meditative (slow, long notes): the swell's strings, the Gamba and the Voix celeste, the box half open; "
@@ -688,6 +717,12 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
             "principal16,principal8,fluteharm8,octave4,superoctave2,mixtur5,trompete16,trompete8,bourdon16,gedackt8,gamba8,"
             "flute4,fagott16,trompette8,oboe8,clairon4,rohrgedackt8,posoctave4,cromorne8,sw-hw,pos-hw"};
         reg = kGC[shown];
+        // (the French romantic tutti's octave couplers, on the swell's own chest and through the sw-hw: its
+        // octaves aiguës at ff, and its octaves graves at fff, the reed battery from 32' to 2'. Off in the
+        // Baroque plans, where an organ had none. PJ_ORGAN_OCTCOUPLERS 0: none, as before 2026-12-04)
+        static const bool kOct = knob("PJ_ORGAN_OCTCOUPLERS", 1) != 0;
+        if (kOct && shown >= 6) reg += ",sw-super";
+        if (kOct && shown >= 7) reg += ",sw-sub";
         for (int t : upper) used[0] = true, (void)t;
       }
       std::map<int, int> man;

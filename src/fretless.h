@@ -114,6 +114,7 @@ class FretlessBassPlayer : public Performer, public SlurringBass {
     bool slide = false;
     double slFrom = 0, slT = 0, slDur = 0, slErr = 0;
     double pos = 0;           // where the finger stops the string now (semitones)
+    double lastPos = -1;      // (the block before: the finger's speed)
     double lastSolve = -1;
     unsigned bandVersion = ~0u;
   };
@@ -137,6 +138,7 @@ class FretlessBassPlayer : public Performer, public SlurringBass {
   const SoundingSet* band_ = nullptr;
   int self_ = -1;
   bool bendSeen_ = false;
+  double lastBend_ = -1e9, bendMem_ = 4, squeak_ = 1;  // (the last pitch bend seen, s; how long it is remembered)
   // The player: his bias (c), his landing error's sd (c), vibrato rate and depth (x), knobs.
   double bias_ = 0, errSd_ = 8, vibRate_ = 5, vibDepth_ = 1;
   double slides_ = 1, scoop_ = 1, ji_ = 1, lim_ = 15;

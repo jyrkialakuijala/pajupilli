@@ -7,6 +7,7 @@
 #include <set>
 
 #include "drumcal_data.h"
+#include "drumkit.h"
 #include "knob.h"
 #include "rng.h"
 
@@ -106,8 +107,10 @@ struct Curve {
 };
 Curve curveFor(int key) {
   Curve c;
-  for (const DrumCal& d : kDrumCal)
-    if (d.kit == 1 && d.key == key) std::copy(d.target, d.target + 4, c.db);
+  int n = 0;
+  const DrumCal* rows = drumCalRows(&n);
+  for (int i = 0; i < n; ++i)
+    if (rows[i].kit == 1 && rows[i].key == key) std::copy(rows[i].target, rows[i].target + 4, c.db);
   return c;
 }
 

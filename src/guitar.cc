@@ -615,6 +615,47 @@ void Guitar::stop(int s, double semis) {
     for (int i = 0; i < std::min(n0, st.n); ++i) st.v[dir][i] *= st.w[dir][i] / w0[dir][i];
 }
 
+// The sliding fingertip (research/fretless_bass.md 3.3; bass_section.md 6.5): the outer winding's ridges pass under it,
+// each a knock across the string along the board's plane (the helix turns the slide's friction sideways). The string
+// feels it where the pad's front edge lies on it, `at` in front of the stopping point: there each mode's shape is
+// sin(k pi at / len), small for the low modes and growing with k, so the squeak is mostly in the upper partials.
+void Guitar::rub(int s, double rate, double amp, double at) {
+  Str& st = str_[s];
+  if (rate <= 0 || amp <= 0) { st.rubRate = 0; return; }
+  st.rubRate = rate;
+  st.rubAmp = amp;
+  if (std::fabs(st.len - st.rubLen) > 1e-4 || at != st.rubAt) {
+    st.rubLen = st.len;
+    st.rubAt = at;
+    float shape[kMaxModes];
+    for (int k = 1; k <= kMaxModes; ++k) {
+      const double a = k * kPi * 0.002 / st.len;  // (over the edge's 4 mm)
+      shape[k - 1] = float((k % 2 ? 1 : -1) * std::sin(k * kPi * at / st.len) * (a > 1e-6 ? std::sin(a) / a : 1.0));
+    }
+    push(st, shape, st.pushR, 0.0);
+  }
+  st.active = true;
+  asleep_ = false;
+  quiet_ = 0;
+}
+
+// A knock: the pad rides up a ridge and drops into the next groove, one period of a sine over 0.15 ms (no net push); the
+// ridges' spacing and the knocks' sizes a little uneven (+-15 %, +-30 %).
+float Guitar::rubForce(Str& st) {
+  if (st.rubRate > 0) {
+    st.rubPhase += st.rubRate * dt_;
+    if (st.rubPhase >= 1) {
+      st.rubPhase -= 1 + 0.15 * rubRng_.sym();
+      st.rubT = 0;
+      st.rubSize = st.rubAmp * (1 + 0.3 * rubRng_.sym());
+    }
+  }
+  if (st.rubT >= 1.5e-4) return 0;
+  const double t = st.rubT;
+  st.rubT += dt_;
+  return float(st.rubSize * std::sin(2 * kPi * t / 1.5e-4));
+}
+
 // The board behind the finger (research/fretless_bass.md 2.1, 8.2): points 3 .. 36 mm behind it
 // (the contact lies close to the finger: there the string is lowest), each where the string at
 // rest clears the board by theta d + kappa d^2 / 2 (theta: its rise from the finger to the
@@ -1182,6 +1223,8 @@ void Guitar::reset() {
     st.clock = 1e9;
     st.pkOn = false;
     st.restN = 0;
+    st.rubRate = 0;
+    st.rubT = 1e9;
     st.active = false;
   }
   for (int i = 0; i < kStrings; ++i)
@@ -1326,6 +1369,12 @@ float Guitar::run() {
       }
     };
     if (elec) modes(std::true_type{}); else modes(std::false_type{});
+    if (st.rubRate > 0 || st.rubT < 1.5e-4) [[unlikely]] {
+      // (The sliding fingertip's knock, into the modes' motion for the next sample.)
+      const float f = im * rubForce(st);
+      if (f != 0)
+        for (int i = 0; i < st.n; ++i) { st.v[0][i] += f * st.pushR[0][i]; st.v[1][i] += f * st.pushR[1][i]; }
+    }
     if (s_.fretContact) fretStep(st, int(&st - str_), y0, y1);
     if (s_.board) boardStep(st, int(&st - str_));
     for (int i = 0; i < st.holdN; ++i) {

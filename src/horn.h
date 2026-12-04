@@ -100,7 +100,7 @@ class Horn : public Tube {
   // one (towards the mouth); the opening and the force on them.
   Mode out_, in_;
   Mode shut_;  // (the outward mode's step while the lips press shut: PJ_LIPCONTACT)
-  double shutK_ = 0, contactK_ = 0, contactZ_ = 0.5;
+  double shutK_ = 0, contactK_ = 0, contactZ_ = 0.5, contactLoud_ = 0, contactLoudZ_ = 0.5;
   double h_ = 0, dp_ = 0;
   double H_ = 0, invMu_ = 0;
   // Mouth.

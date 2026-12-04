@@ -31,6 +31,8 @@ constexpr int kFs = 48000;  // Voice output
 // The lips' damping on a reed for the note this thread is learning (Calibration::damp): every
 // trial plays with it; calibrateNote tries more of it when a note will not hold its register.
 thread_local double tDamp = 1;
+thread_local double tContact = 1;  // (and its inward lip mode falling when loud, on trial: Calibration::lip2)
+thread_local double tLip2 = 1;  // (a brass note's lips meeting when loud, on trial: Calibration::contact)
 thread_local double tJetSoft = 0;  // (a flute's soft jet on trial: Calibration::jetSoft)
 
 // Plays the note from silence; returns the error in cents (NAN if it sounds in
@@ -50,6 +52,7 @@ double tryNote(const Instrument& inst, int midi, double cover, double press, dou
   pl.coverTrim[midi] = pl.coverLoTrim[midi] = pl.coverHiTrim[midi] = cover;
   pl.pressTrim[midi] = press;
   pl.dampTrim[midi] = tDamp;
+  pl.contactTrim[midi] = float(tContact); pl.lip2Trim[midi] = float(tLip2);
   pl.jetTrim[midi] = jet;
   pl.jetSoftTrim[midi] = tJetSoft;
   int vel = 64;
@@ -263,6 +266,7 @@ HeldTrial holdNote(const Instrument& inst, int m, double a4, const Calibration& 
   pl.jetTrim[m] = cal.jet[m];
   pl.jetSoftTrim[m] = cal.jetSoft[m];
   pl.dampTrim[m] = cal.damp[m];
+  pl.contactTrim[m] = cal.contact[m]; pl.lip2Trim[m] = cal.lip2[m];
   pl.fingering[m] = cal.fingering[m];
   for (int k = 0; k < Calibration::kOffs; ++k) { pl.startOff[m][k] = cal.off[m][k]; pl.earSlope[m][k] = cal.earSlope[m][k]; }
   for (int k = 0; k < Calibration::kCurve; ++k) pl.coverCurve[m][k] = cal.curve[m][k];
@@ -399,6 +403,7 @@ static LipTrial tryLip(const Instrument& inst, int midi, double cover, double pr
   pl.coverTrim[midi] = pl.coverLoTrim[midi] = pl.coverHiTrim[midi] = cover;
   pl.pressTrim[midi] = press;
   pl.dampTrim[midi] = tDamp;
+  pl.contactTrim[midi] = float(tContact); pl.lip2Trim[midi] = float(tLip2);
   // (With the lips' soft contact, lipcontact.h: softer than mezzo-forte the note is started as a
   // key that soft starts it, the dynamics from the key on mezzo-forte's breath: a soft key is
   // breathed in, not tongued (hornplayer.cc), and the contact's lips that speak tongued at the
@@ -455,6 +460,7 @@ static double tryLipSlur(const Instrument& inst, int from, int midi, int fing, d
   pl.coverTrim[midi] = pl.coverLoTrim[midi] = pl.coverHiTrim[midi] = cover;
   pl.pressTrim[midi] = press;
   pl.dampTrim[midi] = tDamp;
+  pl.contactTrim[midi] = float(tContact); pl.lip2Trim[midi] = float(tLip2);
   pl.fingering[midi] = fing;
   pl.setDynamics(0.5);
   pl.setWander(0);
@@ -631,11 +637,22 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
       // steps to clear centreLips' 2 % margins, and the horn's F2-G2 had slots at 0.4 and 0.6 two
       // steps wide, none taken, their dynamics 0.50 only. The fine grid alone narrowed a few notes
       // (it sees breaks the coarse one steps over): the coarse first.)
-      const double lo = std::max(cmin, cv * 0.93), hi = std::min(cmax, cv * 1.07);
+      // (A brass ff form, lipcontact.h brassFF: the walk's lips to PJ_CAL_LIPMAX_FF, the trumpet's 1.35, where
+      // mezzo-forte's search keeps 1.18. E3's loud slot lies past 1.18: at 0.8 the pitch still rising there,
+      // -11 c, the walk stopped at 0.65 and left E3 and F3 3-4 dB of soft to loud. Now E3..A3 reach
+      // 0.75-1.0 (E3, F3 flat past 0.85: kept at 0.75), A3..C6 softer, all within 12 c in play. Widened for
+      // the mezzo-forte search too, A4 and G5 found other slots and lost their soft reach.)
+      const FFForm* ff = step > 0 || (brassFF(inst) && brassFF(inst)->soft) ? brassFF(inst) : nullptr;  // (FFForm::soft)
+      const double cmaxW = ff ? std::max(cmax, lipContactKnob(inst.name, "PJ_CAL_LIPMAX_FF", ff->lipMax, false)) : cmax;
+      const double lo = std::max(cmin, cv * 0.93), hi = std::min(cmaxW, cv * 1.07);
       bool found = centreLips(inst, m, bestFing, bestPress, a4, d, lo, hi, 9, &c2, &t);
       // (Off by default: in play the horn's 41 then spoke in the wrong partial at a key of 30 and its
       // 57 wobbled 9 c at 0.6-0.9; slots the walk sees are not all ones a player holds.)
-      static const int kSteps = int(knob("PJ_CALWALKSTEPS", 0));
+      // (A brass ff form, lipcontact.h brassFF, takes its own, the trumpet 25: its soft slots' zero crossing often lies
+      // in one coarse step of 40 c, -26 to +14 c on F#4 at 0.3; with it 64, 65, 67, 71, 75, 79 hold to the
+      // softest, followed in play by the lip curve within -12..+7 c.)
+      static const int kSteps0 = int(knob("PJ_CALWALKSTEPS", 0));
+      const int kSteps = ff && !std::getenv("PJ_CALWALKSTEPS") ? ff->steps : kSteps0;
       if (kSteps > 9 && (!found || std::fabs(t.cents) > 15)) found = centreLips(inst, m, bestFing, bestPress, a4, d, lo, hi, kSteps, &c2, &t);
       if (std::getenv("PJ_CALDEBUG"))
         std::fprintf(stderr, "  %d walk to %.2f: %s %+.0f c (lips %.3f)\n", m, d, found ? "centred" : "no slot", found ? t.cents : 0.0, found ? c2 : cv);
@@ -650,7 +667,78 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
   for (int k = 0; k < Calibration::kCurve; ++k) cal->curve[m][k] = 0;
   cal->curve[m][5] = float(bestCover);
   walk(-0.1, &lo, &cvLo);
+  // (a form's inward lip falling when loud, FFForm::lip2Dyn: only where the walk stops short without it, below)
+  const bool lip2Form = brassFF(inst) && lipContactKnob(inst.name, "PJ_LIP2_DYN", brassFF(inst)->lip2Dyn, false) > 0;
+  tContact = 1;
+  tLip2 = lip2Form ? 0 : 1;
+  cal->contact[m] = 1;
+  cal->lip2[m] = float(tLip2);
   walk(0.1, &hi, &cvHi);
+  // (A brass ff form, lipcontact.h brassFF: where the walk with the lips meeting stops short of the loudest,
+  // it walks again without them and keeps the further (PJ_FF_PERNOTE, 1): the tuba's A#2..E3 held louder
+  // without, its others and the horn's with.)
+  static const bool kPerNote = knob("PJ_FF_PERNOTE", 1) > 0;
+  if (kPerNote && brassFF(inst) && hi < 1 - 1e-9) {
+    float keep[Calibration::kCurve];
+    for (int k = 0; k < Calibration::kCurve; ++k) keep[k] = cal->curve[m][k];
+    const double hi1 = hi, cvHi1 = cvHi;
+    for (int k = 6; k < Calibration::kCurve; ++k) cal->curve[m][k] = 0;
+    tContact = 0;
+    walk(0.1, &hi, &cvHi);
+    const double hi0 = hi;
+    if (hi > hi1 + 1e-9) {
+      cal->contact[m] = 0;
+    } else {
+      tContact = 1;
+      hi = hi1;
+      cvHi = cvHi1;
+      for (int k = 0; k < Calibration::kCurve; ++k) cal->curve[m][k] = keep[k];
+    }
+    if (std::getenv("PJ_CALDEBUG"))
+      std::fprintf(stderr, "  %d loud: with the lips meeting to %.2f, without to %.2f: %s\n", m, hi1, hi0,
+                   cal->contact[m] ? "with" : "without");
+  }
+  // (A form whose inward lip mode falls when loud, FFForm::lip2Dyn: where the walk still stops short, it walks again with
+  // that fall, the lips meeting and not, and keeps the furthest. Only there: on every note the fall dulled the loud notes
+  // that held without it (the trumpet's D5 at velocity 127 2177 -> 1428 Hz, the tuba's E2 273 -> 201), and the tuba's
+  // G1..Bb1 ran sharp with it, +17 c at 0.6.)
+  if (kPerNote && lip2Form && hi < 1 - 1e-9) {
+    float keep[Calibration::kCurve];
+    for (int k = 0; k < Calibration::kCurve; ++k) keep[k] = cal->curve[m][k];
+    const double hiK = hi, cvK = cvHi, cK = cal->contact[m];
+    double best = hi, cvBest = cvHi, cBest = -1;
+    float bestCurve[Calibration::kCurve];
+    tLip2 = 1;
+    for (const double c : {1.0, 0.0}) {
+      for (int k = 6; k < Calibration::kCurve; ++k) cal->curve[m][k] = 0;
+      tContact = c;
+      walk(0.1, &hi, &cvHi);
+      if (hi > best + 1e-9) {
+        best = hi;
+        cvBest = cvHi;
+        cBest = c;
+        for (int k = 0; k < Calibration::kCurve; ++k) bestCurve[k] = cal->curve[m][k];
+      }
+      if (hi >= 1 - 1e-9) break;
+    }
+    if (cBest >= 0) {
+      cal->lip2[m] = 1;
+      cal->contact[m] = float(cBest);
+      tContact = cBest;
+      hi = best;
+      cvHi = cvBest;
+      for (int k = 0; k < Calibration::kCurve; ++k) cal->curve[m][k] = bestCurve[k];
+    } else {
+      tLip2 = 0;
+      tContact = cK;
+      hi = hiK;
+      cvHi = cvK;
+      for (int k = 0; k < Calibration::kCurve; ++k) cal->curve[m][k] = keep[k];
+    }
+    if (std::getenv("PJ_CALDEBUG"))
+      std::fprintf(stderr, "  %d loud: the inward lip steady to %.2f, falling to %.2f: %s\n", m, hiK, cBest >= 0 ? best : hiK,
+                   cal->lip2[m] ? "falling" : "steady");
+  }
   cal->dynLo[m] = lo > 1e-9 ? std::min(0.5, lo + 0.05) : 0.0;
   cal->dynHi[m] = hi >= 1 - 1e-9 ? 1.0 : std::max(0.5, hi - 0.05);
   // coverAt: log-linear from coverLo at max(dynLo, 0.15) to cover at 0.5 to
@@ -713,6 +801,7 @@ static bool reedHeld(const Instrument& inst, int m, double a4, double cv, double
   pl.coverTrim[m] = pl.coverLoTrim[m] = pl.coverHiTrim[m] = cv;
   pl.pressTrim[m] = press;
   pl.dampTrim[m] = tDamp;
+  pl.contactTrim[m] = float(tContact); pl.lip2Trim[m] = float(tLip2);
   pl.setDynamics(d);
   pl.setWander(0);
   pl.setEar(ear);
@@ -793,6 +882,7 @@ static void reedOffsets(const Instrument& inst, int m, double a4, Calibration* c
     pl.coverHiTrim[m] = cal->coverHi[m];
     pl.pressTrim[m] = cal->press[m];
     pl.dampTrim[m] = cal->damp[m];
+    pl.contactTrim[m] = cal->contact[m]; pl.lip2Trim[m] = cal->lip2[m];
     pl.dynLo[m] = cal->dynLo[m];
     pl.dynHi[m] = cal->dynHi[m];
     static const double kVelDyn = knob("PJ_VELDYN", 0.35);
@@ -1256,6 +1346,8 @@ static void copyNote(const Calibration& from, Calibration* to, int m) {
   to->jet[m] = from.jet[m];
   to->jetSoft[m] = from.jetSoft[m];
   to->damp[m] = from.damp[m];
+  to->contact[m] = from.contact[m];
+  to->lip2[m] = from.lip2[m];
   to->cents[m] = from.cents[m];
   to->fingering[m] = from.fingering[m];
   to->ok[m] = from.ok[m];
@@ -1277,6 +1369,8 @@ static void copyNote(const Calibration& from, Calibration* to, int m) {
 // (PJ_CALHOLD=0: neither held nor verified, as before; 2: verified, not learned again.)
 static void calibrateNote(const Instrument& inst, int m, double a4, Calibration* cal) {
   tDamp = 1;
+  tContact = 1;
+  tLip2 = 1;
   calibrateNoteOnce(inst, m, a4, cal, false);
   static const bool kRetry = knob("PJ_CALHOLD", 1) == 1;
   // (A reed's note that does not sound at all with the lips' plain damping goes on to the other
@@ -1477,6 +1571,9 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
   for (const std::string& e : env) mix(e.data(), e.size() + 1);
   mix(inst.name, std::strlen(inst.name) + 1);
   if (inst.plainLips && brassSteady()) mix("plain", 6);  // (a section's seat: HEAD's lips, lipcontact.h)
+  // (and while a brass ff form is on: the seat plays without it, lipcontact.h brassFF, and learns its own; on the
+  // solo trumpet's, the pop section had its key against a lone trumpet +0.7 dB and its velocity 40 -> 127 18.5 dB)
+  if (inst.plainLips && brassFFByName(inst.name)) mix("plain-ff", 9);
   mix(&a4, sizeof a4);
   if (tunedToMaqam()) mix(keyTuning().cents, sizeof keyTuning().cents);
   mix(&lo, sizeof lo);

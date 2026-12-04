@@ -84,6 +84,18 @@ double restShare() { static const double k = std::clamp(knob("PJ_HH_REST", 0.12)
 double lightForce() { static const double k = std::max(knob("PJ_HH_LIGHT", 2.0), 0.2); return k; }
 }  // namespace
 
+double HiHatPlayer::landSpeed(int velocity) {
+  // (the softest landing PJ_HH_LANDMIN, 0.03 m/s, a foot let down; rising as velocity^PJ_HH_LANDEXP,
+  // 1.3, to the hardest 1.25 m/s. The chick's level goes about as the landing speed squared (measured:
+  // 40 log10 of it, the rims' knocks and the air's rush together), so 1.3 puts velocity 40 (0.30 m/s)
+  // ~26 dB under 127, the sampled sets' 24; 0: no easing)
+  static const bool on = knob("PJ_HH_SOFTFOOT", 1) > 0;
+  if (!on) return 0;
+  static const double lo = knob("PJ_HH_LANDMIN", 0.03), ex = knob("PJ_HH_LANDEXP", 1.3);
+  const double v = std::clamp(velocity, 1, 127) / 127.0;
+  return lo + (1.25 - lo) * fastPow(v, ex);
+}
+
 void HiHatPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
@@ -121,13 +133,26 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
   } else if (midi == 44) {
     closeSpeed_ = 0.25 + 1.0 * v;
     closeForce_ = 20 + 60 * v;
+    // The foot's speed as the plates meet (PJ_HH_SOFTFOOT, 1; 0: they meet at the foot's travel speed,
+    // 0.25 m/s at the least, as before 2026-12-04): the foot comes down at its travel speed and eases
+    // off over the last 1.5 mm, landing the upper plate at landSpeed(): 1.25 m/s at velocity 127
+    // as before, 0.30 at 40, 0.03 at the least; once the rims touch its weight settles onto them
+    // over 6 ms (HiHat::pedal). The chick's level follows the landing (the rims' knocks and the air's
+    // rush), and a soft one is a soft one. (Before, every chick met at 0.25 m/s or more: 12.4 dB
+    // from velocity 4 to 127, research/cymbals_built.md 6.)
+    closeLand_ = landSpeed(velocity);
     h.holdNear(true);
     if (foot_ == kDown) {  // the foot was resting: up a little first, then down
       lean();
-      h.pedal(0.5, 0.6, closeForce_, leanX_, leanY_);
+      // (a soft chick from rest lifts the plate more gently too: the plates' parting, its knock and
+      // the air drawn in, would otherwise be louder than the chick: 0.6 m/s at the hardest as
+      // before, down to PJ_HH_LIFTMIN, 0.2: enough to unload the clutch's spring and part the
+      // plates within the 12 ms)
+      static const double liftMin = knob("PJ_HH_LIFTMIN", 0.2);
+      h.pedal(0.5, closeLand_ > 0 ? std::max(liftMin, 0.6 * closeLand_ / 1.25) : 0.6, closeForce_, leanX_, leanY_);
       closeIn_ = 0.012;
     } else {
-      h.pedal(0, closeSpeed_, closeForce_, leanX_, leanY_);
+      h.pedal(0, closeSpeed_, closeForce_, leanX_, leanY_, closeLand_, kEase);
       closeIn_ = -1;
     }
     foot_ = kDown;
@@ -180,7 +205,7 @@ void HiHatPlayer::footController(double x) {
 void HiHatPlayer::control(double dt) {
   HiHat& h = m_.hat();
   since42_ += dt;
-  if (closeIn_ >= 0 && (closeIn_ -= dt) < 0) h.pedal(0, closeSpeed_, closeForce_, leanX_, leanY_);
+  if (closeIn_ >= 0 && (closeIn_ -= dt) < 0) h.pedal(0, closeSpeed_, closeForce_, leanX_, leanY_, closeLand_, kEase);
   if (strokeIn_ >= 0 && (strokeIn_ -= dt) < 0) stroke(strokeVel_);
   if (liftIn_ >= 0 && (liftIn_ -= dt) < 0 && foot_ == kDown) {
     lean();

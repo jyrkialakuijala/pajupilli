@@ -54,10 +54,59 @@ inline double lipContactKnob(const Instrument& inst, const char* k, double def) 
 }
 inline bool lipContactOn(const Instrument& inst) { return lipContactKnob(inst, "PJ_LIPCONTACT", 0) > 0; }
 
+// A solo brass instrument's ff form (2026-12-04, off until heard; weaknesses.md, trumpet): the lips meet
+// when loud (PJ_LIPCONTACT_LOUD, damped PJ_LIPCONTACT_LOUDZ, the low and middle notes': src/horn.cc,
+// hornplayer.cc), the key reaching more of the dynamics (PJ_VELDYN) and the lips following the
+// calibration's curve to it (PJ_BRASS_LIPCURVE, src/performer.cc), the calibration's walk on a fine grid to
+// find its soft and loud slots (PJ_CALWALKSTEPS) and its lips reaching further (PJ_CAL_LIPMAX_FF; mezzo-
+// forte's search as before: src/calibrate.cc), its own velocity row ("NAME+ff", velgain_data.h) and a trim
+// that keeps the part's level HEAD's (PJ_FF_DB). On: PJ_TP_FF=1 for the trumpet, PJ_FF_TROMBONE=1 and so
+// on for one, PJ_FF=1 for the four that have one. Not a section's seat.
+struct FFForm {
+  const char* inst;
+  double contact, contactZ, velDyn, db, lipMax;
+  int steps;
+  bool soft;  // (the calibration's fine walk and wide lips under mezzo-forte too: the trumpet's soft notes gained, the horn's 41 at
+              // a key of 30 spoke in the wrong partial and 42 played 26.7 dB under 43, which keeps 0.50)
+  // The inward lip mode's share falling past mezzo-forte, as e^(-lip2Dyn (dyn - 0.5)) (PJ_LIP2_DYN), on the notes whose
+  // walk stops short of the loudest without it (the calibration's choice: Calibration::lip2). 1.5 (2026-12-04; on every
+  // note of the tuba 2: 7 capped, 3: 19): the tuba's middle notes ran onto a flat branch past 0.7 (Bb2 -33 c at 0.8
+  // whatever the lips) and froze in level and colour above velocity 64.
+  double lip2Dyn;
+};
+constexpr FFForm kFFForms[] = {
+    {"trumpet", 3, 0.7, 0.5, -5.2, 1.35, 25, true, 1.5},
+    // (the horn, trombone and tuba 2026-12-04: notes capped under ff 31 -> 5, 15 -> 2, 31 -> 14, their loud
+    // notes within +-9 c in play; the tuba's damped more, 2: at 0.7 its A#2..E3 lost reach, also at 1-12; the trombone's 1.4
+    // (2026-12-04: at 0.7 a tongued Bb2 at velocity 110 out of an Ab2 settled in 193-203 ms, now 115-120, its level steady
+    // over players 0.1 dB, was 3.5; its E2 at 127 8 dB louder and brighter, every loud note a little brighter; at 2.0 Bb2 -7 c); their trims the
+    // part's level against HEAD's at velocities 24..96 with the rows refitted: horn +1.1, trombone +4.3, tuba +3.2 dB over)
+    {"horn", 6, 0.7, 0.5, -1.1, 1.35, 25, false, 1.5},
+    {"trombone", 6, 1.4, 0.5, -5.7, 1.35, 25, false, 1.5},
+    {"tuba", 6, 2.0, 0.5, -5.7, 1.35, 25, false, 1.5},
+};
+// (by name: a solo player's, not a section's seat; brassFF below sees the seat)
+inline const FFForm* brassFFByName(const char* name) {
+  if (!name) return nullptr;
+  const bool trumpet = std::strcmp(name, "trumpet") == 0;
+  static const bool tp = knob("PJ_TP_FF", 0) > 0;
+  if (!(trumpet && tp) && !(lipContactKnob(name, "PJ_FF", 0, false) > 0)) return nullptr;
+  for (const FFForm& f : kFFForms)
+    if (std::strcmp(f.inst, name) == 0) return &f;
+  return nullptr;  // (the others, the muted trumpet's: not measured; with the trumpet's form its 52-53 jumped 13 dB)
+}
+inline const FFForm* brassFF(const Instrument& inst) { return inst.plainLips ? nullptr : brassFFByName(inst.name); }
 // The name the players' tables are read by: "NAME+contact" while the contact is on (slurs.cc takes
 // the plain rows of a table that has none of its own).
+// (A brass ff form's own, "NAME+ff", where it was practised: tools/slurs.py with the form on, PJ_FF_NAME=1.)
+// (PJ_SLUR_LAND=1: "NAME+land", the slurs practised to land where the note sits tongued, tools/slurs.py LAND_MS,
+// 2026-12-04, where they were (the trumpet); a candidate until heard. slurs.cc falls back to the plain rows.)
 inline std::string lipTableName(const Instrument& inst) {
-  return lipContactOn(inst) ? std::string(inst.name) + "+contact" : std::string(inst.name);
+  static const bool kLand = knob("PJ_SLUR_LAND", 0) > 0;
+  return lipContactOn(inst) ? std::string(inst.name) + "+contact"
+         : brassFF(inst)    ? std::string(inst.name) + "+ff"
+         : kLand            ? std::string(inst.name) + "+land"
+                            : std::string(inst.name);
 }
 
 }  // namespace pajupilli

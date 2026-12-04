@@ -82,6 +82,10 @@ struct CymbalSpec {
   // these points), fitted to measured band decays.
   int nFix = 0;
   double fixF[8] = {}, fixMul[8] = {};
+  // The blow's own sound (Cymbal::sample, research/cymbals_built.md 6): the plate pushed down
+  // under the stick, heard as a monopole from the strike point, x click (0: none, as before
+  // 2026-12-04).
+  double click = 0;
 };
 // The six: 0 ride 22", 1 ride 20", 2 crash 16", 3 crash 18", 4 splash 10", 5 china 18".
 CymbalSpec cymbalSpec(int which);
@@ -143,7 +147,15 @@ class Cymbal {
   std::vector<float> sPhi_;
   // The bell's and the stick's own modes: complex amplitudes, turns.
   float bRe_[6] = {}, bIm_[6] = {}, bPr_[6] = {}, bPi_[6] = {}, bW_[6] = {};
-  float wRe_[3] = {}, wIm_[3] = {}, wPr_[3] = {}, wPi_[3] = {};
+  float wRe_[3] = {}, wIm_[3] = {}, wPr_[3] = {}, wPi_[3] = {}, woodW_[3] = {1, 1, 1};
+  // The blow's own sound: each microphone's delay line (N to Pa, its delay in samples), the
+  // round the edge high-pass and the three sections of the microphones' rule below coincidence.
+  static constexpr int kClickLen = 64;
+  float clickBuf_[2][kClickLen] = {}, clickK_[2] = {}, clickDelay_[2] = {};
+  float clickHp_[2] = {}, clickIn_[2] = {}, clickA_ = 1;
+  float clickB0_[3] = {}, clickB1_[3] = {}, clickA1_[3] = {}, clickZ_[2][3] = {};
+  int clickPos_ = 0;
+  float clickSound(int mic, float x);
   // The choke.
   std::vector<float> edge_;
   double choke_ = 0, mid_ = 1;

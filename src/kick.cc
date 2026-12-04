@@ -231,7 +231,45 @@ void Kick::place(double r) {
   }
 }
 
+// The foot's lift of a beater still in the head when the next stroke comes (m/s; 0: none).
+static double liftV() {
+  static const double v = knob("PJ_KICK_LIFT", 0.5);
+  return v;
+}
+
 void Kick::strike(double speed, double r, bool bury) {
+  // One beater, and a stroke while its felt is still in the head (PJ_KICK_LIFT 0: thrown again at once
+  // from over the head, its force gone in one sample: a click):
+  if (liftV() > 0 && active_ && touch_) {
+    // - still going in: the foot is in this stroke yet; the note is the same stroke (two notes within
+    //   a few ms, a doubled part; buried, the felt then creeps on into the head, slower than 0.2 m/s);
+    if (vb_ < (bury_ ? -0.2 : -0.05)) return;
+    // - on the head with the heel down: the foot lifts it and strikes again, the felt's press
+    //   let go over the stroke's first 2 ms (PJ_KICK_HANDOVER ms; the lift itself comes before
+    //   the note, unseen), the stroke on time;
+    static const double kHand = knob("PJ_KICK_HANDOVER", 2.0) * 1e-3;
+    if (bury_) {
+      gPhi_ = phi_;
+      gF_ = lastF_;
+      gLen_ = gN_ = std::max(1, int(std::lround(kHand / dt_)));
+      throwBeater(speed, r, bury);
+      return;
+    }
+    // - on its way back: it is helped off the head, its speed eased up to at least PJ_KICK_LIFT m/s
+    //   over a millisecond, and thrown when clear.
+    pend_ = true;
+    pSpeed_ = speed;
+    pR_ = r;
+    pBury_ = bury;
+    asleep_ = false;
+    quiet_ = 0;
+    return;
+  }
+  throwBeater(speed, r, bury);
+}
+
+void Kick::throwBeater(double speed, double r, bool bury) {
+  pend_ = false;
   if (std::fabs(r - s_.beaterR) > 1e-9) { s_.beaterR = r; place(r); }
   // Thrown from just over the head where it is now: the stroke meets its swing.
   const double h = bat_.height(phi_.data());
@@ -251,6 +289,8 @@ void Kick::reset() {
   res_.reset();
   air_.leak = 0;
   active_ = false;
+  pend_ = false;
+  gN_ = 0;
   zb_ = 1; vb_ = 0;
   prev_[0] = prev_[1] = 0;
   hpC_ = lastC_ = 0;
@@ -269,6 +309,7 @@ float Kick::sample() {
   // The beater against the batter (heights towards the drummer; the felt
   // pushes the head in, the head pushes the felt back).
   float F = 0;
+  if (pend_ && !touch_) throwBeater(pSpeed_, pR_, pBury_);  // (off the head: the waiting stroke)
   if (active_) {
     const double h = bat_.height(phi_.data()), vh = bat_.speed(phi_.data());
     const double pen = h - zb_;
@@ -290,7 +331,11 @@ float Kick::sample() {
     // leg's damping (a leg does not bounce on the felt).
     if (bury_) Fb -= s_.buryForce + (hit_ ? s_.footDamp * vb_ : 0.0);
     const double ab = Fb / s_.beaterMass;
+    const double v0 = vb_;
     vb_ += ab * dt_;
+    // (A stroke waiting: the beater taken off the head, its speed eased up over a millisecond, so that
+    // the felt's loss term (x the closing speed) does not step either.)
+    if (pend_) vb_ = std::max(vb_, std::min(liftV(), v0 + liftV() * 1e3 * dt_));
     zb_ += vb_ * dt_;
     if (F > 0) bat_.push(phi_.data(), -F);
     // Off the head by more than a few mm, going back: the stroke is over (the
@@ -298,6 +343,13 @@ float Kick::sample() {
     if (!bury_ && pen < -3e-3 && vb_ > 0) { left_ = true; active_ = false; }
   }
   lastF_ = F;
+  // (the press let go of a buried beater struck again: a half cosine from where it was)
+  if (gN_ > 0) {
+    const float fg = float(gF_ * 0.5 * (1 + std::cos(kPi * (1 - double(gN_) / gLen_))));
+    --gN_;
+    bat_.push(gPhi_.data(), -fg);
+    F += fg;
+  }
   // The room presses on both heads from outside, against the cavity's push
   // (DrumAir: the inside pushes the batter by +p vol, the resonant head by
   // -p vol). The same pressure on both squeezes the air inside; their
@@ -335,7 +387,7 @@ float Kick::sample() {
   side_ = 0.5f * (r - l);
   const float mono = 0.5f * (l + r);
   if (!std::isfinite(mono)) { reset(); return 0; }
-  if (std::fabs(mono) < 1e-6f && !active_) {
+  if (std::fabs(mono) < 1e-6f && !active_ && !pend_ && gN_ == 0) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
   } else {
     quiet_ = 0;

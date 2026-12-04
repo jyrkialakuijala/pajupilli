@@ -67,6 +67,14 @@ class OrganRoom {
   }
   enum CaseId { kMainCase = 0, kSwellCaseC = 1, kSwellCaseCis = 2, kPosCase = 3, kPedCaseC = 4, kPedCaseCis = 5, kNoCase = -1 };
   const Box& caseBox(int c) const { return cases_[c].box; }
+  // (a case's box, its open front's height range and its back panel set by the organ, after setup and
+  // before the sources: the Rückpositiv's, src/organ.cc)
+  void setCase(int c, const Box& b, double apLoY, double apHiY, double backZ) {
+    cases_[c].box = b;
+    cases_[c].apLoY = apLoY;
+    cases_[c].apHiY = apHiY;
+    cases_[c].backZ = backZ;
+  }
 
   // A radiating point: at (in the church), in its case (or kNoCase: the
   // façade, a region's opening), the façade's pipes reflected by the main
