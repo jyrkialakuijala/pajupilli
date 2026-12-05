@@ -22,6 +22,11 @@
 #include <cstring>
 
 namespace pajupilli {
+
+bool silentBeforeKey(const Instrument& in) {
+  static const bool kOrganPreKey = knob("PJ_ORGAN_PREKEY", 0) > 0;
+  return in.circuit() || (!kOrganPreKey && std::strcmp(in.family, "tonewheel") == 0);
+}
 namespace {
 
 // Standard Boehm fingerings, C foot (research/keywork.md section 5).
@@ -197,15 +202,75 @@ double gmKeyDb(const Instrument& inst, int key) {
   // (asked at every note: the instrument's row kept, by the name's address)
   thread_local const char* name = nullptr;
   thread_local const GmKeys* row = nullptr;
+  // (The glockenspiel and the xylophone fold a key outside their compass by octaves into it, src/barsinst.cc
+  // keyOf, after -play may have moved the part up whole: their rows are by the key that sounds, G5..C8 and
+  // F4..C8, so a key reads the level of the bar it strikes. Until 2026-12-05 by the key asked, 48..96: 31 and 17
+  // of the 49 keys were folded, and a part moved by another octave read another octave's level. PJ_BARS_ROWFOLD.)
+  thread_local int foldLo = 0, foldHi = 127;
   if (name != inst.name) {
     name = inst.name;
     row = nullptr;
+    foldLo = 0, foldHi = 127;
+    static const bool fold = knob("PJ_BARS_ROWFOLD", 1) > 0;
+    if (fold && std::strcmp(inst.name, "glockenspiel") == 0) foldLo = 79, foldHi = 108;
+    if (fold && std::strcmp(inst.name, "xylophone") == 0) foldLo = 65, foldHi = 108;
     // (PJ_FRETLESS_KEYROW=0: the fretless's row as it was until 2026-12-04, src/gmkeys_data.h)
     const char* want = std::strcmp(inst.name, "fretless-bass") == 0 && knob("PJ_FRETLESS_KEYROW", 1) <= 0 ? "fretless-bass-row1203" : calibName(inst.name);
+    // (PJ_TUNEDPERC_KEYROW=0: the struck instruments' rows as they were until 2026-12-05, NAME-row1204; the
+    // new ones fitted by tools/keytrend.py against the models as they now play and the fonts' trend)
+    static const bool oldPerc = knob("PJ_TUNEDPERC_KEYROW", 1) <= 0;
+    std::string old;
+    if (oldPerc) {
+      old = std::string(want) + "-row1204";
+      for (const GmKeys& t : kGmKeys)
+        if (old == t.name) want = t.name;
+    }
+    // (PJ_SYNTH_KEYROW=0: the synth leads', pads' and effects' rows as they were until 2026-12-05, NAME-row1205s:
+    // they copied the fonts' sample zones, steps of 3-7 dB between neighbours the models do not have; now the
+    // fonts' cubic trend less the model's own keys, as tools/keytrend.py fits the struck instruments)
+    static const bool oldSynth = knob("PJ_SYNTH_KEYROW", 1) <= 0;
+    std::string olds;
+    if (oldSynth) {
+      olds = std::string(want) + "-row1205s";
+      for (const GmKeys& t : kGmKeys)
+        if (olds == t.name) want = t.name;
+    }
+    // (PJ_KEYROW_TREND=0: the rows as they were until 2026-12-05 for the strings, guitars, basses, ethnic
+    // instruments, percussion and sound effects refitted that day, NAME-row1205k: they copied the fonts' sample
+    // zones; now the fonts' cubic trend less the model's own keys, tools/keytrend.py --suffix -row1205k)
+    static const bool oldTrend = knob("PJ_KEYROW_TREND", 1) <= 0;
+    std::string oldk;
+    if (oldTrend) {
+      oldk = std::string(want) + "-row1205k";
+      for (const GmKeys& t : kGmKeys)
+        if (oldk == t.name) want = t.name;
+    }
+    // (PJ_HARP_POWER=0: the harp's board heard through its two microphones alone, src/harp.cc, and its row as
+    // fitted to that, harp-row1205h)
+    if (std::strcmp(want, "harp") == 0 && knob("PJ_HARP_POWER", 1) <= 0)
+      for (const GmKeys& t : kGmKeys)
+        if (std::strcmp(t.name, "harp-row1205h") == 0) want = t.name;
+    // (PJ_PIANO_KEYROW=0: the pianos' rows as they were until 2026-12-05, NAME-row1205p, or none: the grand, the
+    // bright piano and the upright had none. Now each evens its keys about its own trend, tools/pianoeven.py)
+    static const bool oldPiano = knob("PJ_PIANO_KEYROW", 1) <= 0;
+    bool pianoNone = false;
+    if (oldPiano) {
+      static const char* const kPianos[] = {"grand-piano", "bright-piano", "electric-grand", "honky-tonk", "upright-piano"};
+      for (const char* p : kPianos)
+        if (std::strcmp(want, p) == 0) {
+          pianoNone = true;
+          const std::string oldp = std::string(want) + "-row1205p";
+          for (const GmKeys& t : kGmKeys)
+            if (oldp == t.name) want = t.name, pianoNone = false;
+        }
+    }
     for (const GmKeys& t : kGmKeys)
-      if (std::strcmp(t.name, want) == 0) row = &t;
+      if (!pianoNone && std::strcmp(t.name, want) == 0) row = &t;
+    if (row && row->n > 0 && row->key[0] < foldLo) foldLo = 0, foldHi = 127;  // (a row by the key asked: the old ones)
   }
   if (!row || row->n == 0) return 0;
+  while (key < foldLo) key += 12;
+  while (key > foldHi) key -= 12;
   if (key <= row->key[0]) return row->db[0];
   for (int i = 1; i < row->n; ++i)
     if (key <= row->key[i])
@@ -222,8 +287,8 @@ double noteLead(const Instrument& inst) {
   static const double kMaracas = knob("PJ_MARACA_LEAD", 0.12);
   static const double kHit = knob("PJ_HIT_LEAD", 0.12);  // (the orchestra hit's run-ups: src/orchhit.cc)
   if (std::strcmp(inst.name, "orchestra-hit") == 0) return kHit;
-  // (live, the cello's keys sound 100 ms late, for its pizzicato: src/bassinst.cc; from a file
-  // none: fileBowsShortKeys)
+  // (PJ_PIZZ_FILE=1: the cello's keys sound 100 ms late, for its timed pizzicato, and come that much
+  // early: src/bassinst.cc; by default none: fileBowsShortKeys)
   static const double kPizz = fileBowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;
   if (std::strcmp(inst.name, "cello") == 0 || std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0) return kPizz;
   // (the string ensembles' players are those: src/stringsect.cc)
@@ -248,6 +313,10 @@ double noteLead(const Instrument& inst) {
   // (the tambourine's motion before its stroke, the lift's small jingle: src/shaker.cc, research/tambourine.md 2.6)
   static const double kTamb = knob("PJ_TAMB_LEAD", 0.10);
   if (std::strcmp(inst.name, "tambourine") == 0 && knob("PJ_TAMB_PLAN", 1) > 0) return kTamb;
+  // (the harp: a rolled chord is begun before the beat, its middle on it, not the bass with the top 90-150 ms late:
+  // src/harpinst.cc play(); the rest of its notes wait that much. PJ_HARP_LEAD, s; 0: rolled from the beat, as before)
+  static const double kHarp = knob("PJ_HARP_LEAD", 0.06);
+  if (std::strcmp(inst.name, "harp") == 0) return std::max(0.0, kHarp);
   return std::strcmp(inst.name, "maracas") == 0 ? kMaracas : 0.0;
 }
 
@@ -385,6 +454,13 @@ bool fileBowsShortKeys() {
   static const bool k = knob("PJ_PIZZ_FILE", 0) <= 0;
   return k;
 }
+
+bool liveBowsShortKeys() {
+  static const bool k = knob("PJ_PIZZ_LIVE", 0) <= 0;
+  return k;
+}
+
+bool bowsShortKeys() { return noteLeadsApplied() ? fileBowsShortKeys() : liveBowsShortKeys(); }
 
 bool& noteLeadsApplied() {
   static bool applied = false;
@@ -543,6 +619,63 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
   // register; with the 2nd key open and the 12th closed (xooxxxxxxooxoooo) +1 c, soft from 0.05,
   // and every slur from C6, D6 and G6 soft to loud holds, within 3 c (the best of every one and two
   // keys changed, 2026-12-04).
+  // The bassoon's Bb3 on the upper vent, as B3 to F4 are (oxxxxxxxxooxoxooxoxoo): on the lower one its
+  // calibration stood on a knife's edge, the lips at the top of their range (x2.0) and -22..-27 c, and a
+  // change of the noise's draws (2026-12-05) tipped it: dynamics 0.5 alone, -26 c plain, its practised
+  // start an octave low at every velocity. On the upper vent: lips x1.78, +0 c, dynamics 0.25..0.50, no
+  // wandering player breaks it, every velocity and every slur into it within 9 c with its practised start
+  // (found among every key one away, 2026-12-05). Its A3 beside it the same way (lips x2.0, held -30 c from
+  // v90 up and in every slur into it): both vents open (ooxxxxxxxxoxoxooxoxoo), lips x1.86, -6..+1 c at every
+  // velocity and slur, dynamics 0.20..0.50 (were 0.35..0.60); the upper vent alone reached 1.0 but sat -22..-30 c
+  // loud. PJ_BASSOON_BB3=0: both on the lower vent, as before.
+  if (inst.design && (w == 57 || w == 58) && std::strcmp(inst.name, "bassoon") == 0) {
+    static const bool kUpper = knob("PJ_BASSOON_BB3", 1) > 0;
+    static const NoteInfo kA3 = [&inst] { NoteInfo n = inst.design->notes[57 - inst.lo]; n.holes = "ooxxxxxxxxoxoxooxoxoo"; return n; }();
+    static const NoteInfo kBb3 = [&inst] { NoteInfo n = inst.design->notes[58 - inst.lo]; n.holes = "oxxxxxxxxooxoxooxoxoo"; return n; }();
+    if (kUpper) return w == 57 ? &kA3 : &kBb3;
+  }
+  // The Boehm flutes' D#5 (written) overblown from D#4's fingering, the C# hole closed: with it open as a vent
+  // (the left index up, the chart's) the calibration found no soft side, softest dynamics 0.50 (0.45 the
+  // piccolo's): below, one of the held trials fell 314 c and stayed, and every soft key was blown at
+  // mezzo-forte and turned down. Unvented: softest 0.05 on the flute, flute-c, piccolo, alto and bass
+  // flutes, -2..+1 c, no slur from a neighbour (+-1, 2, 7: tools/reedcheck.py) off by 20 c, its level
+  // between D5's and E5's (2026-12-05). The vent's veil is lost, and a player's real D#5 has it: the model's
+  // flutes have no nonlinear hole losses (src/tube.cc), what makes a vent work. PJ_FLUTE_DS5=0: the vented one.
+  if (!inst.design && w == 75 && inst.kind == Kind::kFlute) {
+    static const bool kOwn = knob("PJ_FLUTE_DS5", 1) > 0;
+    static const NoteInfo kDs5 = [] { NoteInfo n = kNotes[75 - 59]; n.holes = "xxxxxxxxxxxxxooo"; return n; }();
+    if (kOwn) return &kDs5;
+  }
+  // The duduk's Bb4: hole 2 shaded six tenths open (x6xoooooo) where the half hole left it a quarter open.
+  // On the quarter the reed pulled the note ~120 c under its bore's peak (-10 c passive): the lips at
+  // mezzo-forte had to bite x1.45 past what the calibration takes in (they stayed x1.89, the ear made up
+  // the rest), so every start sat 100-125 c flat for 80-120 ms before the ear came in, and its dynamics
+  // were mezzo-forte only (0.50..0.75). Shaded open as a duduk player shades it, the ear's trim x1.08:
+  // lips x1.62, dynamics 0.35..1.00, from silence in tune by 30-40 ms at v30..v100, every slur into it
+  // (tools/reedcheck.py) within 20 c (2026-12-05). PJ_DUDUK_BB4=0: the half hole, as before.
+  if (inst.design && w == 70 && std::strcmp(inst.name, "duduk") == 0) {
+    static const bool kOwn = knob("PJ_DUDUK_BB4", 1) > 0;
+    static const NoteInfo kBb4 = [&inst] { NoteInfo n = inst.design->notes[70 - inst.lo]; n.holes = "x6xoooooo"; return n; }();
+    if (kOwn) return &kBb4;
+  }
+  // Its F4 and G4 the same way (2026-12-05), each hole shaded where it was half-holed with a cross finger below.
+  // F4 (xxxxhoxoo): the lips at mezzo-forte wanted the ear's trim x3.3 (left at x1.99, the breath x0.70, dynamics
+  // 0.50 up), a soft start an octave off for 0.1-0.2 s and 7-10 dB under its neighbours; now hole 5 half open
+  // (xxxx5oooo): lips x2.46, dynamics 0.40..1.00, its soft level with E4 and G4, a scale's soft and loud F4 going up
+  // -7 c (were -1219, +57), going down +44, +70 (+621, +96). G4 (xxxhoxooo), tongued after A4 or B4, started
+  // +109..+154 c for 0.1 s however long the rest (alone in tune): now hole 4 three tenths open (xxx3ooooo),
+  // dynamics 0.35..0.50 as before (0.55), from silence in tune by 40 ms at any velocity, after A4 loud +35 c; soft
+  // after A4 still +124 (a carried-over start, the player's, not this note's). Of the shadings xxx4ooooo reached
+  // 1.00 but its loud side started 80 c flat from silence. PJ_DUDUK_F4, PJ_DUDUK_G4: the fingering (0: the
+  // design's half hole, as before).
+  if (inst.design && (w == 65 || w == 67) && std::strcmp(inst.name, "duduk") == 0) {
+    static const std::string kF4 = [] { const char* e = std::getenv("PJ_DUDUK_F4"); return std::string(e ? e : "xxxx5oooo"); }();
+    static const std::string kG4 = [] { const char* e = std::getenv("PJ_DUDUK_G4"); return std::string(e ? e : "xxx3ooooo"); }();
+    static const NoteInfo kF4n = [&inst] { NoteInfo n = inst.design->notes[65 - inst.lo]; n.holes = kF4.c_str(); return n; }();
+    static const NoteInfo kG4n = [&inst] { NoteInfo n = inst.design->notes[67 - inst.lo]; n.holes = kG4.c_str(); return n; }();
+    const std::string& f = w == 65 ? kF4 : kG4;
+    if (f != "0") return w == 65 ? &kF4n : &kG4n;
+  }
   if (!inst.design && w == 86 && std::strcmp(inst.name, "piccolo") == 0 && knob("PJ_PICC_CONE", 1) > 0) {
     static const NoteInfo kD6c = [] { NoteInfo n = kNotes[86 - 59]; n.holes = "xooxxxxxxooxoooo"; return n; }();
     return &kD6c;

@@ -78,6 +78,16 @@ constexpr double kHeadT60[6] = {0.45, 0.2, 0.14, 0.1, 0.08, 0.06};
 constexpr double kMuS = 0.6, kMuD = 0.3, kMuV = 0.05;  // a damp cloth on bamboo
 }  // namespace
 
+// (0.8 m/s for the long stroke: its click rate meets the gourd's 330 Hz air at ~0.84 m/s on the average, the
+// raised cosine's top 1.3 m/s over 4 mm notches; there the long stroke at velocity 112 stood 6-9 dB over its
+// neighbours, and 127, faster still, fell 4 dB under it. The short stroke, over the upper notches and too
+// short to build the air up as far, has no such peak; it fell 1.7 dB from velocity 120 to 127, at 0.94 m/s
+// no more: 16 strokes a point)
+double guiroSpeedCap(bool lng) {
+  static const double kLong = knob("PJ_GUIRO_VCAP", 0.8), kShort = knob("PJ_GUIRO_VCAPSHORT", 0.94);
+  return lng ? kLong : kShort;
+}
+
 double& charrascaTune() {
   static double st = 0;
   return st;
@@ -104,6 +114,9 @@ ScraperModel::ScraperModel(const Instrument& inst) : Tube(inst), dt_(1 / inst.fs
           : std::strcmp(n, "vibraslap") == 0 ? Kind::kVibraslap
                                              : Kind::kWhistle;
   const double fs = inst.fs;
+  // (the build's draws: each kind its own stream, the guiro's and the cuica's no longer one literal seed, 7771,
+  // which the seed audit found alive twice in "Babalu")
+  rng_.reseed(streamSeed(Stream::kScraperModel, uint64_t(kind_)));
   // The gourd: its cavity (a Helmholtz resonance) and the shell's few
   // resonances (thin, lossy); the tip's own click above them.
   const double body[6][3] = {{330, 12, 1.0}, {1150, 10, 0.55}, {1850, 12, 0.6}, {2600, 14, 0.7}, {3700, 16, 0.5}, {5200, 18, 0.35}};
@@ -234,7 +247,7 @@ void ScraperModel::scrape(double len, double dur, double press, bool connected) 
 }
 
 // The charrasca: the fork set down on the notches already moving, its wires one after another, and drawn along.
-void ScraperModel::rake(int stroke, double press, double speed, double force) {
+void ScraperModel::rake(int stroke, double press, double speed, double force, double soft) {
   const ChStroke& k = kChStroke[stroke];
   chKind_ = stroke;
   gDir_ = k.dir;
@@ -248,7 +261,7 @@ void ScraperModel::rake(int stroke, double press, double speed, double force) {
   for (int i = 0; i < kTines; ++i) {
     const double w = late[i] * (0.7 + 0.6 * ur());
     tLate_[i] = w;
-    tLand_[i] = k.land * force * (0.12 + 0.3 * std::sqrt(press)) * (0.8 + 0.4 * ur());
+    tLand_[i] = k.land * force * (0.12 * soft + 0.3 * std::sqrt(press)) * (0.8 + 0.4 * ur());
   }
   gx_ = 0.2 + kChS * ur();
   asleep_ = false;
@@ -559,17 +572,33 @@ void ScraperPlayer::noteOn(int midi, int velocity) {
       const bool lng = midi == 74 || (midi != 73 && midi % 2 == 0);
       // (The short stroke 80 % longer than first set, at the same speed: the
       // same click rate over more notches.)
-      const double len = (lng ? 0.15 : 0.063) * j, dur = (lng ? 0.24 : 0.099) * (1.8 - 1.2 * v) * j;
+      const double len = (lng ? 0.15 : 0.063) * j;
+      double dur = (lng ? 0.24 : 0.099) * (1.8 - 1.2 * v) * j;
+      // (guiroSpeedCap, PJ_GUIRO_VCAP m/s: the stroke no faster on the average than this, so the click rate
+      // stays under the gourd's air's 330 Hz; past it a harder stroke came out softer (the long one at
+      // velocity 127 4 dB under 112). Above it (velocity ~105 up) a harder stroke is a deeper press alone. 0:
+      // as before)
+      if (const double cap = guiroSpeedCap(lng); cap > 0) dur = std::max(dur, len / cap);
       // Soft strokes are joined (the stick stays on, the next goes on from
       // where it is); harder ones are separate, the stick lifted between them.
       static const double kJoin = knob("PJ_GUIRO_JOIN", 50);
-      m_.scrape(len, dur, (0.005 + 4.0 * fastPow(v, 2.3)) * j, velocity <= kJoin);
+      // (for measuring the stroke's level over its press and time: PJ_GUIRO_TPRESS N, PJ_GUIRO_TDUR s)
+      static const double kTPress = knob("PJ_GUIRO_TPRESS", 0), kTDur = knob("PJ_GUIRO_TDUR", 0);
+      m_.scrape(len, kTDur > 0 ? kTDur * j : dur, kTPress > 0 ? kTPress * j : (0.005 + 4.0 * fastPow(v, 2.3)) * j, velocity <= kJoin);
       break;
     }
     case ScraperModel::Kind::kCharrasca: {
       // 73 down, 74 up, 75 down winding down, 76 the long one (of two strokes' time).
       static const int kOf[4] = {0, 2, 3, 1};
-      m_.rake(kOf[std::clamp(midi - 73, 0, 3)], (0.1 + 1.5 * fastPow(v, 1.7)) * j, 0.92 + 0.1 * v + 0.08 * (ur() - 0.5), (0.25 + 0.95 * v) * j);
+      // (Soft strokes barely touch: under PJ_CHARRASCA_SOFTV (0.6, velocity 76) the press and the fork's
+      // landing fall by (v / that)^PJ_CHARRASCA_SOFTEXP (2) besides. Above it as before: there the wires,
+      // pressed, follow the notches' falling ramps and land on each bottom at the ramp's own speed, so the
+      // press hardly matters and the drawing's speed sets the level; with the press's floor (0.1) and the
+      // landing's (0.12 of its blow) the softest stroke was only 17 dB (up) and 12 dB (long) under the
+      // hardest, where the other scrapers span ~30. 2026-12-05; PJ_CHARRASCA_SOFTEXP=0: as before.)
+      static const double kSoftV = knob("PJ_CHARRASCA_SOFTV", 0.6), kSoftExp = knob("PJ_CHARRASCA_SOFTEXP", 2.0);
+      const double q = std::pow(std::min(1.0, v / kSoftV), kSoftExp);
+      m_.rake(kOf[std::clamp(midi - 73, 0, 3)], (0.1 + 1.5 * fastPow(v, 1.7)) * q * j, 0.92 + 0.1 * v + 0.08 * (ur() - 0.5), (0.25 + 0.95 * v) * j, q);
       break;
     }
     case ScraperModel::Kind::kCuica: {
@@ -588,11 +617,20 @@ void ScraperPlayer::noteOn(int midi, int velocity) {
     case ScraperModel::Kind::kVibraslap:
       m_.slap((0.08 + 2.1 * std::pow(v, 2.0)) * j);
       break;
-    case ScraperModel::Kind::kWhistle:
-      // 72 long, 71 short; the breath from the velocity.
-      m_.blow((0.27 + 0.73 * v) * std::min(j, 1.0), midi == 71 ? 0.11 : 0.45);
+    case ScraperModel::Kind::kWhistle: {
+      // 72 long, 71 short; the breath from the velocity. The long one is blown as long as the key is
+      // held (a samba apito's held call, a referee's long blast), at least its 0.45 s, at most 6 s
+      // (PJ_WHISTLE_HOLD 0: always 0.45 s, as before).
+      static const bool kHold = knob("PJ_WHISTLE_HOLD", 1) > 0;
+      m_.blow((0.27 + 0.73 * v) * std::min(j, 1.0), midi == 71 ? 0.11 : kHold ? 6.0 : 0.45);
       break;
+    }
   }
+}
+
+void ScraperPlayer::noteOff(int midi) {
+  static const bool kHold = knob("PJ_WHISTLE_HOLD", 1) > 0;
+  if (kHold && midi == 72 && m_.kind() == ScraperModel::Kind::kWhistle) m_.unblow(0.45);
 }
 
 void ScraperPlayer::render(float* out, int n) {

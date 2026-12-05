@@ -152,6 +152,12 @@ struct LeadPatch {
   // level into the ladder (0: none); the glide of a slur (s).
   double fusion = 0, glide = 0;
   double makeup = 1;  // the output stage's gain after the amplifier (a clean, quiet mix brought up without its hum)
+  // The key's speed into the sine's rounding pair and the breath (a whistle blown harder: the wave squarer,
+  // more steam in it): the pair's drive 1.6 + velShape max(0, v - 0.4), the breath x (1 + velShape (v - 0.6)). 0: none.
+  double velShape = 0;
+  // The key's speed into the cutoff, semitones a unit of velocity about 0.6, the whole note (the filter envelope's
+  // reach goes as velocity^2 and passes; this stays): 0 none.
+  double velCut = 0;
   ClockOscBank::Osc osc[ClockOscBank::kOsc] = {};
 };
 
@@ -183,6 +189,7 @@ class Lead : public Tube {
     ClockOscBank::Shape shape;
     bool gate = false;                // a key (or the hold pedal) down: the crystal's damper off
     double peak = 0;                  // the level without the envelope (the bell's own amplifier)
+    double fltOpen = 1;               // the filter envelope's reach in this note, 0..1 (the phaser's depth)
   };
   const LeadPatch& patch() const { return *patch_; }
   int boardIx() const { return boardIx_; }  // (its synthesizer's board, src/lead.cc)
@@ -429,7 +436,11 @@ class Lead : public Tube {
   Interp2 up_;
   Decimator otaDec_;
   int otaLag_ = 0, lagPos_ = 0;
-  std::vector<double> lagY_, lagS_;
+  std::vector<double> lagY_, lagS_, lagC_;
+  // The chorus's wet in the sides, the dry in the middle (PJ_CHORUS_STEREO): its side now.
+  double sineK_ = 1.6, sineKT_ = 1.6, sineTanhK_ = std::tanh(1.6), breathVel_ = 1;  // (velShape)
+  bool chorusStereo_ = false, xfmrPost_ = false;  // (and the transformer past the amplifier: PJ_XFMR_POST)
+  double chSide_ = 0, chEc_ = 0, chEy_ = 0, chEa_ = 0, xfDc_ = 0, xfDcA_ = 0;
   // The ladder's late feedback made up (PJ_LADDER_COMP): its cutoff and resonance placed where an
   // ideal ladder's are (the resonance at the cutoff, r 1 the edge of oscillation); the resonance
   // as the ladder takes it (resEff_: its passband's make-up).
@@ -514,6 +525,7 @@ class LeadPlayer : public Performer {
     else if (cc == 72) ctlRel_ = std::exp2(4 * d);
   }
   void seed(unsigned s) override;
+  void portamento(int fromKey, double secsPerOctave) override { portaFrom_ = fromKey; portaRate_ = secsPerOctave; }
   // The bass + lead's own knobs (research/wave_morph.md): K1 falling saw .. triangle .. rising saw, K4 triangle .. sine ..
   // square, K5 the 62 LFOs' depth, K6 noise, K7 Ah, K8 Eh, K3 Oh.
   bool setKnob(int k, double x) override;
@@ -541,6 +553,8 @@ class LeadPlayer : public Performer {
   bool gate_ = false;
   // The control voltage's glide (an RC lag), as a note.
   double cv_ = 69, glideTau_ = 0;
+  int portaFrom_ = -1;     // (the file's portamento: the next key slides from here, portaRate_ s an octave)
+  double portaRate_ = 0;
   double tuneNow_ = 0;  // the just-intonation offset applied (cents), slewed
   int strike_ = 0;
   // The filter envelope's reach (semitones at a full-velocity key; ~ velocity^2,
@@ -553,6 +567,7 @@ class LeadPlayer : public Performer {
     bool attack = false;
     void step(bool gate, double a, double d, double s, double r, double dt);
   } amp_, flt_;
+  double fltPeak_ = 0;  // the filter envelope's highest in this note (the phaser's depth)
   double velAmt_ = 0.5, sinceOnClock_ = 0;
   double noteVibDepth_ = 1, noteVibRate_ = 1;  // this note's vibrato (a new one each attack) ...
   WheelBloom noteBloom_{0.35, 0.6, 1, 1, 0.9, false};  // ... and its coming in (src/vibwheel.h)

@@ -88,6 +88,27 @@ class Bore {
   static constexpr double kCourantMax = 0.975;
 
   explicit Bore(double fs);
+  // The Courant number the grid is laid at (before setBore; kCourantMax unless set). A nonlinear
+  // bore needs room under 1 for its compressions' speed (c + beta v).
+  void setCourant(double c) { courant_ = c; dx_ = kC * dt_ / c; }
+  // Nonlinear propagation (the brass's "brassiness", research/horns.md 6.1-6.2 N2): the isentropic
+  // Euler equations to second order in the leapfrog itself:
+  //   (rho + p / c^2) dv/dt = -dp/dx - rho d(v^2 / 2)/dx          (the air's own mass and its flow)
+  //   dp/dt = -rho c^2 (1 + gamma p / (rho c^2)) div v - v dp/dx  (its stiffness and its flow)
+  // so a compression travels at c + beta v (beta = (gamma + 1) / 2), each way, and steepens into a
+  // shock over a few metres of narrow bore at fortissimo (Hirschberg et al. 1996). A shock is caught
+  // by a von Neumann-Richtmyer viscosity (rho (q dv)^2 on a cell being compressed, q ~ 1-2): the energy
+  // a real shock turns to heat. Every cell but the embouchure's (the caller's). Off: as linear as before.
+  // From cell `from` on (the mouthpiece's throat and backbore before it stay linear: a jet's there,
+  // not a plane wave's flow). Beyond a compression 12 % faster than c the terms saturate (a guard
+  // for the grid's stability; a played horn stays well under it).
+  void setNonlinear(bool on, double q = 1.5, int from = 0) {
+    nl_ = on;
+    nlQ_ = float(q);
+    for (int i = 0; i < kRow; ++i) nlM_[i] = i >= from ? 1.0f : 0.0f;
+    dirtyU_ = true;
+  }
+  bool nonlinear() const { return nl_; }
   double dt() const { return dt_; }
   double dx() const { return dx_; }
   int footCell() const { return foot_ - 1; }  // the last cell: the open end's branch
@@ -173,10 +194,19 @@ class Bore {
 
  private:
   void buildU();
+  void stepNonlinear(int ec, float* pOld, float* J, float pRoom);
   void buildNode(int cell);
   void classify(int cell);
   void listFull();
   double dt_, dx_, fs_, x0_ = 0;
+  double courant_ = kCourantMax;
+  bool nl_ = false;
+  float nlQ_ = 1.5f;
+  alignas(64) float nlInvA_[kRow] = {};  // 1 / the interface's open area (0 shut or idle): v = u / S
+  alignas(64) float nlK_[kRow + 2] = {};  // the cells' rho v^2 / 2 (+ a shock's viscous pressure)
+  alignas(64) float nlDp_[kRow] = {};     // the step's nonlinear share of dp
+  alignas(64) float nlM_[kRow] = {};      // 1 where the cell is nonlinear
+  alignas(64) float nlInvS_[kRow] = {};   // 1 / the cell's area
   int foot_ = 0, ec_ = 0, n_ = kVec;
   double cellVol_[kCells] = {};  // lumped extra volume (cork cavity) (m^3)
   double series_[kCells] = {};   // series length per cell (m)

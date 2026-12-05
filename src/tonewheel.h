@@ -105,6 +105,7 @@ class TonewheelModel : public Tube {
   bool ownEarly() const override { return roomMics_; }
   void takeEarly(int n, float* l, float* r, float g) override;
   void playedIn(const char* room) override;
+  void seed(unsigned s) override;  // (the voice's instance: its Rotary cabinets' draws its own)
   void resetAir() override;
   // The pitch of wheel n (1..91), as geared (Hz).
   static double wheelHz(int n);
@@ -193,6 +194,7 @@ class TonewheelModel : public Tube {
     double mix[3] = {1, 1, 1};  // (the upper's, the lower's and the pedals' gains into it)
   };
   std::vector<Cab> cab_;
+  uint32_t serial_ = 1957;  // (PJ_TONEWHEEL_SERIAL: the organ's own draws)
   RotaryRoom room_;  // (their paths to the listener's pair: src/rotary.h)
   Rng rng_{streamSeed(Stream::kTonewheelOrgan)};
   float last_ = 0;

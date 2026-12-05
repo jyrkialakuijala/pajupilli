@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <cstring>
 #include <mutex>
 
@@ -36,6 +39,17 @@ FreeReedBuild buildFor(double hz, bool bandoneon) {
     b.plate *= 1.3;
     b.q *= 1.25;
     b.closeP = 2500;
+  } else {
+    // The accordion's treble tongues stiffer with their pitch from ~1 kHz (a tongue's closing pressure goes as
+    // (thickness / length)^3, and the short ones keep their steel's thickness), as the square root: x1.45 at
+    // C7, x2 at C8. At the common 1.5 kPa the arm's fortissimo (2.2 kPa at velocity 127) pressed them into the
+    // slot: from C7 up the musette's outer reeds stopped, from ~E7 every reed (silent; at 120 from ~A7); now
+    // every key to C8 speaks at 127 (-20.5 .. -21.1 dB rms dry, C7..C8) and still at 20. (As the pitch itself,
+    // x2 at 2 kHz, the top four keys no longer spoke at 20; x^0.7 C8 not.) (PJ_ACC_TOPSTIFF, the knee in Hz;
+    // 0: as before; PJ_ACC_TOPSTIFFEXP.)
+    static const double kKnee = knob("PJ_ACC_TOPSTIFF", 1000);
+    static const double kExp = knob("PJ_ACC_TOPSTIFFEXP", 0.5);
+    if (kKnee > 0 && hz > kKnee) b.closeP *= std::pow(hz / kKnee, kExp);
   }
   return b;
 }
@@ -89,7 +103,7 @@ struct TuneTable {
       // (64-100): their pitch falls with the pressure, C2 ~15 c from velocity 40 to 115, and tuned at 600 Pa
       // (velocity ~55) every ordinary note was flat, C2 -7 c at velocity 90; PJ_ACC_TUNEPA=600: as before.
       // The bandoneon's at 1000 Pa, velocity ~84.)
-      static const double kTuneP = knob("PJ_ACC_TUNEPA", 800);
+      static const double kTuneP = knob("PJ_ACC_TUNEPA", 800);  // (also the ear's, AccordionModel)
       for (int it = 0; it < 2; ++it) {
         const double got = speakingHz(reed, fs, bandoneon ? 1000 : kTuneP);
         if (got > 0) ratio *= hz / got;
@@ -112,7 +126,14 @@ const TuneTable& tuneTable(double fs, bool bandoneon) {
   return t[bandoneon];
 }
 
+std::string& nextRegister() {
+  static std::string r;
+  return r;
+}
+
 }  // namespace
+
+void accordionNextRegister(const char* reg) { nextRegister() = reg ? reg : ""; }
 
 AccordionModel::AccordionModel(const Instrument& inst)
     : Tube(inst), bandoneon_(std::strcmp(inst.name, "bandoneon") == 0), fs2_(2 * inst.fs) {
@@ -121,20 +142,57 @@ AccordionModel::AccordionModel(const Instrument& inst)
   // the middle at A4, rising slowly with the pitch (tuned in beats, not
   // cents: the low notes wider in cents, ~25 c at most).
   const double beat = knob("PJ_ACC_BEAT", 3.5) * detuneAll();
+  // The right hand's register (accordionNextRegister, PJ_ACC_REG): the musette, or dry (the 8' in the cassotto and
+  // a 4' outside it, tuned to it by ear: no beating).
+  {
+    const char* env = std::getenv("PJ_ACC_REG");
+    const std::string reg = env ? env : nextRegister();
+    dry_ = !bandoneon_ && reg == "dry";
+  }
   Rng rng(0x5eed1234u);
   auto urand = [&rng] { return rng.sym(); };
+  // The octave pairs (the bandoneón's 8' + 4', the accordion's bass 16' + 8', its dry 8' + 4') tuned as built, by
+  // ear: the table's ratio is a nominal reed's, and each tongue's own set and clearance (the scatter below) moved
+  // its speaking pitch by up to ~1 c, so that the bandoneón's 4' stood ~0.8 c from the octave of its 8' everywhere
+  // (E5: 0.6 Hz beats, a 5.8 dB swell over the held note at 90). The lower set scraped to its pitch as it speaks
+  // at the tuning pressure (within the tuner's ~1 c of the fork, as before), the other to its octave by the beats,
+  // within ~0.1 a second (PJ_ACC_EARBEAT): E5's beat 0.6 -> ~0.2 Hz, C4's 0.8 -> 0.2, A5's 0.15. What is left is
+  // the reeds' own: an 8' and a 4' fall apart with the pressure, ~0.3-0.7 c from pianissimo to fortissimo
+  // (PJ_ACC_EARTUNE / PJ_BN_EARTUNE; 0: the table alone, as before).
+  static const bool kEarBn = knob("PJ_BN_EARTUNE", 1) > 0, kEarAcc = knob("PJ_ACC_EARTUNE", 1) > 0;
+  const bool ear = bandoneon_ ? kEarBn : kEarAcc;
+  static const double kBeatEar = knob("PJ_ACC_EARBEAT", 0.1);
+  static const double kTuneP = knob("PJ_ACC_TUNEPA", 800);
+  const double tuneP = bandoneon_ ? 1000 : kTuneP;
+  // (every instrument of a kind and register is built from the same draws: tuned once, the ratios kept)
+  static std::mutex earMu;
+  static std::vector<double> earKept[3];
+  static double earFs[3] = {};
+  const int kind = bandoneon_ ? 0 : dry_ ? 2 : 1;
+  std::unique_lock<std::mutex> earLock(earMu, std::defer_lock);
+  if (ear) {
+    earLock.lock();
+    if (earFs[kind] != fs2_) earKept[kind].clear(), earFs[kind] = fs2_;
+  }
   keys_.resize(kHi - kLo + 1);
   for (int m = kLo; m <= kHi; ++m) {
     Key& k = keys_[m - kLo];
     const double hz = tunedHz(m);
     struct Set { double hz; bool cass; };
     std::vector<Set> sets;
+    bool pair = false;  // (sets 0 and 1 an octave pair)
     if (bandoneon_) {
       sets.push_back({hz, false});
       if (m + 12 <= kHi) sets.push_back({2 * hz, false});  // (the 4' to the top: its highest reeds C8, 2026-12-03; was to key 105, the top three keys without it)
+      pair = true;
     } else if (m < 48) {  // the bass: 16' + 8', both in the cassotto
       sets.push_back({hz, true});
       sets.push_back(m - 12 >= 28 ? Set{hz / 2, true} : Set{2 * hz, true});
+      pair = true;
+    } else if (dry_) {  // dry: the 8' in the cassotto, a 4' outside it (to C8's reed, as the bandoneón's)
+      sets.push_back({hz, true});
+      if (m + 12 <= kHi) sets.push_back({2 * hz, false});
+      pair = true;
     } else {  // the musette: 8' in tune (the cassotto), one flat, one sharp
       const double c = std::min(25.0, apartCents(Apart::kBeats, beat, hz));
       sets.push_back({hz, true});
@@ -143,25 +201,37 @@ AccordionModel::AccordionModel(const Instrument& inst)
         sets.push_back({hz * centsRatio(c), false});
       }
     }
-    double eight[2] = {};  // (the bandoneón: each direction's 8' reed as tuned)
+    double first[2] = {};  // (each direction's set 0 reed as tuned)
     for (size_t si = 0; si < sets.size(); ++si)
       for (int dir = 0; dir < 2; ++dir) {
         const Set& s = sets[si];
-        // Each reed its own: the tuner's last scrape within ~1 c, the set
-        // and the plate a little different. The bandoneón's 4' is tuned to
-        // its 8' by ear, a pure octave (research/free_reeds.md §4: "no
-        // beating when well tuned"), within ~0.2 c: scraped to within 1 c
-        // of the fork each on its own, the 4' beat with the 8' reed's
-        // second harmonic at ~0.5-3 Hz, up to 8 dB deep over the held note.
-        const double hzR = bandoneon_ && si == 1 ? 2 * eight[dir] * std::exp2(0.2 * urand() / 1200)
-                                                 : s.hz * std::exp2(1.0 * urand() / 1200);
-        if (si == 0) eight[dir] = hzR;
+        // Each reed its own: the tuner's last scrape within ~1 c, the set and the plate a little different. (The
+        // bandoneón's 4' by ear to its 8', a pure octave: research/free_reeds.md §4, "no beating when well tuned".)
+        const bool upper = pair && si == 1;
+        const double oct = upper ? sets[1].hz / sets[0].hz : 1;
+        const double hzR = upper && bandoneon_ ? first[dir] * oct * (ear ? 1.0 : std::exp2(0.2 * urand() / 1200))
+                         : upper && ear ? first[dir] * oct
+                                        : s.hz * std::exp2(1.0 * urand() / 1200);
+        if (si == 0) first[dir] = hzR;
         FreeReedBuild b = buildFor(hzR, bandoneon_);
         b.set *= 1 + 0.05 * urand();
         b.clear *= 1 + 0.1 * urand();
         FreeReed r;
         r.setup(fs2_, b);
         r.tune(tt.at(hzR));
+        if (ear && pair) {
+          // (the octave's beat at the higher reed's fundamental: the 4' a little off 2 x the 8', the 16' off half)
+          const double want = !upper ? hzR : oct > 1 ? first[dir] * oct + kBeatEar * urand() : (first[dir] + kBeatEar * urand()) * oct;
+          std::vector<double>& kept = earKept[kind];
+          const size_t at = (m - kLo) * 8 + si * 2 + dir;
+          if (kept.size() <= at) kept.resize(at + 1, 0);
+          if (kept[at] == 0) {
+            const double got = speakingHz(r, fs2_, tuneP);
+            kept[at] = got > 0 ? r.ratio() * want / got : r.ratio();
+          }
+          r.tune(kept[at]);
+          if (si == 0) first[dir] = want;
+        }
         k.reeds.push_back(r);
         k.group.push_back(s.cass ? 1 : 0);
       }
@@ -207,10 +277,36 @@ void AccordionModel::press(int midi, int velocity) {
   while (midi < kLo) midi += 12;
   while (midi > kHi) midi -= 12;
   Key& k = keys_[midi - kLo];
+  // The bandoneón's two boxes (PJ_BN_BOXES): the left hand's C2..A4 at the player's left, the right's A3..A6 at
+  // his right, half a metre apart. Under A3 the left, over A4 the right; between, where both reach, a voice under
+  // a key held higher is the left's, else the line keeps its hand. (0: placed by pitch, (m - 66) / 30, as before.)
+  static const bool kBoxes = knob("PJ_BN_BOXES", 1) > 0;
+  if (bandoneon_ && kBoxes) {
+    bool left = lastLeft_;
+    if (midi < 57) {
+      left = true;
+    } else if (midi > 69) {
+      left = false;
+    } else {
+      int top = -1;
+      for (int i : active_)
+        if (keys_[i].down) top = std::max(top, i + kLo);
+      if (top > midi) left = true;
+    }
+    lastLeft_ = left;
+    k.pan = left ? -0.45f : 0.45f;
+  }
   k.down = true;
   // The key's stroke: ~6 ms soft, ~2 ms struck.
   k.speed = 1 / (0.006 - 0.004 * std::clamp(velocity / 127.0, 0.0, 1.0));
   if (std::find(active_.begin(), active_.end(), midi - kLo) == active_.end()) active_.push_back(midi - kLo);
+  // The key reaching its stop: the bandoneón's button and lever on their felt (its clatter, close to the
+  // player), the accordion's key on the keybed's felt, softer; as hard as the key is struck.
+  static const double kAction = knob("PJ_ACC_ACTION", 1);
+  if (kAction > 0) {
+    const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
+    knock(kAction * (bandoneon_ ? 2.0 : 1.5) * v * v, bandoneon_ ? 2600 : 1900, 2.5, 1.2, k.pan);
+  }
 }
 
 void AccordionModel::voiceKey(int midi, double db) {
@@ -222,7 +318,25 @@ void AccordionModel::voiceKey(int midi, double db) {
 void AccordionModel::release(int midi) {
   while (midi < kLo) midi += 12;
   while (midi > kHi) midi -= 12;
-  keys_[midi - kLo].down = false;
+  Key& k = keys_[midi - kLo];
+  k.down = false;
+  // The pallet shut by its spring onto the leather: a dull knock, the same however the key is let go.
+  static const double kAction = knob("PJ_ACC_ACTION", 1);
+  if (kAction > 0 && k.open > 0.3) knock(kAction * (bandoneon_ ? 1.3 : 1.0) * 1.4, bandoneon_ ? 700 : 520, 1.5, 3.0, k.pan);
+}
+
+void AccordionModel::knock(double amp, double hz, double q, double ms, float pan) {
+  if (knocks_.size() >= 24) knocks_.erase(knocks_.begin());
+  Knock n;
+  n.amp = amp;
+  n.decay = std::exp(-1 / (ms * 1e-3 * fs2_));
+  // A two-pole band-pass (RBJ's, its peak gain 1): no DC.
+  const double w = 2 * M_PI * hz / fs2_, al = std::sin(w) / (2 * q), a0 = 1 + al;
+  n.b0 = al / a0;
+  n.a1 = -2 * std::cos(w) / a0;
+  n.a2 = (1 - al) / a0;
+  n.pan = pan;
+  knocks_.push_back(n);
 }
 
 bool AccordionModel::anyKey() const {
@@ -231,7 +345,7 @@ bool AccordionModel::anyKey() const {
   return false;
 }
 
-bool AccordionModel::asleep() const { return active_.empty(); }
+bool AccordionModel::asleep() const { return active_.empty() && knocks_.empty(); }
 
 void AccordionModel::resetAir() {
   Tube::resetAir();
@@ -242,6 +356,7 @@ void AccordionModel::resetAir() {
   }
   active_.clear();
   pb_ = 0;
+  knocks_.clear();
   cass1_ = cass2_ = grille_ = pull_ = pullS_ = block_ = 0;
 }
 
@@ -266,10 +381,18 @@ float AccordionModel::sample() {
   // its A4 -12 c and 1.8 dB louder at half a bend, x2 -23 c and 3.5 dB quieter, as before them.)
   static const double kBendDuctBn = knob("PJ_BN_BENDDUCT", 2.0);
   const double bendDuct = bandoneon_ ? kBendDuctBn : kBendDuct;
+  // (The bandoneón's arm pushes less into a bend: x1.2 at a full bend, the accordion's x1.6. Its stiffer tongues
+  // take the extra pressure as level, and at x1.6 a half bend came out as loud or louder than unbent (A4: +1.4 dB
+  // over 2.5 s; the 0.8 s windows had hidden it in the octave's beat), where EMS21 has the level falling. At x1.2,
+  // A4 at a quarter / half / full bend +0.2 / -1.4 / -3.8 dB, A3 -2.4 / -2.0 / -6.8, A5 -2.1 / -2.6 / -5.2; the
+  // pitch -10 / -20 / -40 c (x1.6: -10 / -21 / -44: the duct bends it, not the push). PJ_BN_BENDPUSH=0.6: as
+  // before.)
+  static const double kChokeBn = knob("PJ_BN_CHOKE", 0.7), kPushBn = knob("PJ_BN_BENDPUSH", 0.2);
+  const double choke = bandoneon_ ? kChokeBn : kChoke, bendPush = bandoneon_ ? kPushBn : 0.6;
   static const double kPallet = 1e5;                       // the open pallet's resistance (Pa s/m^3)
   const double dt = 1 / fs2_;
   const double bend = std::clamp(-bend_, 0.0, 1.0);
-  const double target = dir_ * (armP_ * (1 + 0.6 * bend) - kSag * flow_);
+  const double target = dir_ * (armP_ * (1 + bendPush * bend) - kSag * flow_);
   const double aArm = 1 - std::exp(-dt / std::max(armTau_, 1e-3));
   // The radiated pressure at 1 m from the flow's rate of change: rho / (4 pi r).
   // (The bandoneón x2.97: its reed blocks' pole took 9.5 dB of its loudness
@@ -286,7 +409,7 @@ float AccordionModel::sample() {
     for (size_t a = 0; a < active_.size(); ++a) {
       Key& k = keys_[active_[a]];
       k.open = std::clamp(k.open + (k.down ? 1 : -0.7) * k.speed * dt, 0.0, 1.0);
-      const double open = k.open * (1 - kChoke * bend);
+      const double open = k.open * (1 - choke * bend);
       // (research/free_reeds.md 2.3: a bend is "impossible above C6; the 4' register bends badly": each reed's
       // reach by its own pitch, whole to G5 (784 Hz), none from C6 (1047 Hz), between by the octave's log;
       // PJ_ACC_BENDTOP=0: every reed alike, as before)
@@ -297,15 +420,37 @@ float AccordionModel::sample() {
           k.reach[i] = kTop ? float(std::clamp(std::log2(1046.5 / k.reeds[i].hz()) / std::log2(1046.5 / 784.0), 0.0, 1.0)) : 1.0f;
       }
       const double r = kPallet / std::max(open * open, 1e-6);
+      // The bandoneón's two reeds of a tone sound through one pallet: the part `share` of its loss is the
+      // common throat, carrying both reeds' air, the rest each reed's own way into its chamber (the steady
+      // drop as before). Through it each reed feels the other's puffs: the 4' pulled to the 8' reed's
+      // second partial, into lock, as reeds nearly in tune on one wind are (PJ_BN_SHARE; 0: each reed its
+      // own pallet, as before).
+      // [trial, off: at 0.6 most keys E5..F6 lock, but near antiphase (Rayleigh's two pipes): the 4' cancels the
+      // 8' reed's second partial, -10 dB, the octave's colour gone and the keys' levels scattered by their lock
+      // phase; whether a bandoneón's octave reeds share a chamber at all was not found]
+      static const double kShare = std::clamp(knob("PJ_BN_SHARE", 0), 0.0, 0.95);
+      double node[2] = {push, pull}, rOwn = r;
+      if (bandoneon_ && kShare > 0) {
+        const double rC = kShare * r / 2;  // (two reeds a direction: the common part at half each one's)
+        rOwn = (1 - kShare) * r;
+        for (int d = 0; d < 2; ++d) {
+          double gs = 1 / rC, ps = node[d] / rC;
+          for (size_t i = d; i < k.reeds.size(); i += 2) {
+            gs += 1 / rOwn;
+            ps += k.reeds[i].cellPressure() / rOwn;
+          }
+          node[d] = ps / gs;
+        }
+      }
       double keySum = 0;
       bool sounding = k.open > 0;
       for (size_t i = 0; i < k.reeds.size(); ++i) {
         FreeReed& reed = k.reeds[i];
-        const double s = (i & 1) ? pull : push;
-        if (s == 0 && reed.quiet()) continue;
+        const double s = node[i & 1];
+        if ((i & 1 ? pull : push) == 0 && reed.quiet()) continue;
         sounding = true;
         reed.setDuct(1 + bendDuct * bend * k.reach[i]);
-        const double y = k.voice * reed.sample(s, r);
+        const double y = k.voice * reed.sample(s, rOwn);
         sum[k.group[i]][i & 1] += y;
         keySum += y;
         flow += std::fabs(reed.flow());
@@ -330,8 +475,37 @@ float AccordionModel::sample() {
       y = block_;
     }
     grille_ += aGrille_ * (y - grille_);
-    mid[sub] = float(g * grille_);
-    side[sub] = float(g * sideSum * 0.6);
+    // The valves turning over as the bellows pass through zero: each sounding key's flaps let go of their
+    // seats, a soft flutter, more of it the more keys are open.
+    if (int d = pb_ > 0 ? 1 : pb_ < 0 ? -1 : lastDir_; d != lastDir_) {
+      lastDir_ = d;
+      static const double kAction = knob("PJ_ACC_ACTION", 1);
+      int open = 0;
+      for (int i : active_) open += keys_[i].open > 0.5;
+      if (kAction > 0 && open > 0) knock(kAction * 0.8 * std::sqrt(double(open)), 380, 1.2, 6.0, 0);
+    }
+    double act = 0, actS = 0;
+    for (size_t i = 0; i < knocks_.size(); ++i) {
+      Knock& n = knocks_[i];
+      const double x = n.amp * act_.sym();
+      n.amp *= n.decay;
+      // (the band-pass in its direct form II: y = b0 (x - x[-2]) - a1 y[-1] - a2 y[-2])
+      const double y = n.b0 * x + n.z1;
+      n.z1 = -n.a1 * y + n.z2;
+      n.z2 = -n.b0 * x - n.a2 * y;
+      act += y;
+      actS += n.pan * y;
+      if (n.amp < 1e-4 && std::fabs(y) < 1e-6) {
+        knocks_[i] = knocks_.back();
+        knocks_.pop_back();
+        --i;
+      }
+    }
+    // [design: no recording to fit; their peaks against a held A4's rms at velocity 80: the accordion's key
+    // -38 dB, its pallet -32, the bandoneón's button -32, its pallet -27; heard alone only where the reeds stop]
+    static const double kActLevel = knob("PJ_ACC_ACTLEVEL", 0.036);
+    mid[sub] = float(g * grille_ + kActLevel * act);
+    side[sub] = float(g * sideSum * 0.6 + kActLevel * actS * 0.6);
   }
   last_ = half(histM_, posM_, mid[0], mid[1]);
   const float s = half(histS_, posS_, side[0], side[1]);
@@ -372,9 +546,30 @@ bool AccordionPlayer::voicesKeys() const {
 void AccordionPlayer::noteOn(int midi, int velocity) {
   const bool chord = now_ - lastOnAt_ < 0.03;  // (keys struck together: one chord, its loudest the arm's)
   articulate(midi, velocity, held_ > 0);
-  // The bellows run out: turned between notes once they have travelled a
-  // few seconds one way.
-  if (held_ == 0 && travel_ > travelMax_) {
+  if (airBellows()) {
+    const bool past = m_.direction() < 0 ? pos_ >= turnAt_ : pos_ <= 1 - turnAt_;
+    static const double kRest = knob("PJ_BN_VALVEREST", 0.15);  // (a rest long enough to open the valve)
+    if (held_ == 0 && bandoneon_ && now_ - lastOff_ > kRest) {
+      // A phrase begins. In the rest the bandoneonist, the bellows more than half open, let the air valve close
+      // them silently (a full stroke in ~0.8 s; "the Valve is very useful to manage the air while playing and to reach the desired
+      // position", Shalev, Bandoneon Technique), so a phrase opens from near closed: abriendo, where an accent is
+      // easy and "the most effective sound effects are obtained" (Caccia); far open, with no rest to close it, it
+      // closes.
+      static const double kValve = knob("PJ_BN_VALVE", 0.8);
+      // (only past half way: from nearer closed the phrase opens as it is)
+      if (pos_ >= 0.5) pos_ = std::max(0.0, pos_ - (now_ - lastOff_ - kRest) / kValve);
+      const int want = pos_ < 0.5 ? -1 : 1;
+      if (want != m_.direction()) turnBellows();
+      static const bool kTrace = knob("PJ_ACC_TRACE", 0) > 0;
+      if (kTrace) std::fprintf(stderr, "bellows %.3f s: phrase %s at %.2f\n", now_, want < 0 ? "opening" : "closing", pos_);
+    } else if (past && (held_ == 0 || bandoneon_)) {
+      // Turned between notes: the accordion in a gap; the bandoneón at any new key, its buttons bisonoric (the
+      // next note fingered on the other direction).
+      turnBellows();
+    }
+  } else if (held_ == 0 && travel_ > travelMax_) {
+    // The bellows run out: turned between notes once they have travelled a
+    // few seconds one way.
     m_.reverse();
     travel_ = 0;
     travelMax_ = 2.5 + 2.5 * urand();
@@ -410,11 +605,25 @@ void AccordionPlayer::noteOff(int midi) {
   down_[midi & 127] = false;
   m_.release(midi);
   if (held_ == 0) {
+    static const bool kTrace = knob("PJ_ACC_TRACE", 0) > 0;
+    if (kTrace) std::fprintf(stderr, "bellows %.3f s: rest, at %.3f\n", now_, pos_);
     lastOff_ = now_;
     m_.setArm(0, 0.06);  // the arm rests
   } else {
     easeArm();
   }
+}
+
+bool AccordionPlayer::airBellows() const {
+  static const bool on = knob("PJ_ACC_BELLOWS", 1) > 0;
+  return on;
+}
+
+void AccordionPlayer::turnBellows() {
+  static const bool kTrace = knob("PJ_ACC_TRACE", 0) > 0;
+  if (kTrace) std::fprintf(stderr, "bellows %.3f s: %s at %.2f, held %d\n", now_, m_.direction() < 0 ? "opening->closing" : "closing->opening", pos_, held_);
+  m_.reverse();
+  turnAt_ = 0.75 + 0.2 * urand();  // (the player turns short of the end, where the phrase lets him)
 }
 
 // (The keys that made the bellows' pressure let go, the arm eases to the loudest left if that is softer, in ~0.12 s.)
@@ -436,10 +645,22 @@ void AccordionPlayer::render(float* out, int n) {
     const int m = std::min(kBlock, n - i);
     const double dt = m / fs_;
     tick(dt);
+    if (airBellows()) {
+      // The bellows move with the air the reeds pass: a soft note lasts, a loud chord runs them out. At the
+      // end of the stroke turned under the notes.
+      // (The volume in the units of air(): the reeds' flows summed as magnitudes, their swing's to and fro
+      // counted too, so not litres; fitted so that a mezzo-forte four-key chord on the accordion (C3 C4 E4 G4 at
+      // 80, ~0.004 a second) turns at ~4 s, the middle of the clock's 2.5-5 s before. The same chord
+      // at 40 now lasts ~2.3x as long, at 120 ~0.5x; A4 alone at 80 ~4x; the bandoneón's 8' + 4' takes
+      // ~0.6x the musette's air. No figure for a real bellows' volume or a reed's air was found.)
+      static const double kVol = knob("PJ_ACC_BELLOWSV", 0.019);
+      pos_ = std::clamp(pos_ - m_.direction() * m_.air() * dt / kVol, 0.0, 1.0);
+      if (held_ > 0 && (m_.direction() < 0 ? pos_ >= 1 : pos_ <= 0)) turnBellows();
+    }
     if (held_ > 0) {
       travel_ += dt;
       // Out of bellows in the middle of a phrase: turned under the notes.
-      if (travel_ > 1.7 * travelMax_) {
+      if (!airBellows() && travel_ > 1.7 * travelMax_) {
         m_.reverse();
         travel_ = 0;
         travelMax_ = 2.5 + 2.5 * urand();

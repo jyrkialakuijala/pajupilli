@@ -47,6 +47,18 @@ void Horn::Mode::set(double w, double g, double dt) {
 
 Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   const Design& d = *inst.design;
+  // The brassiness in the bore itself (Bore::setNonlinear, PJ_BRASS_NL): the waves steepen as they
+  // travel, the lips play against what comes back, the bell radiates what arrives; the grid laid at
+  // a Courant number of PJ_BRASS_NLCOURANT (0.86: a compression up to ~15 % faster than c stays
+  // stable), the shocks' viscosity PJ_BRASS_NLQ. The side chain (brassy()) is then not used.
+  static const bool kNlBore = knob("PJ_BRASS_NL", 0) > 0;
+  // (the viscosity: the least that keeps every note's loudest dynamics, 2026-12-05: 3 on the trombone's and
+  // the tuba's coarse grids (32 and 20 kHz: a shock a bigger jump per cell; at 1.5 seven of the trombone's 42 notes
+  // capped under 0.75, at 0 25), 2 on the trumpet's 48 kHz (at 3 its D5 at ff 1.4 kHz of centroid, at 2 2.5))
+  static const double kNlCourant = knob("PJ_BRASS_NLCOURANT", 0.86);
+  const double kNlQ = knob("PJ_BRASS_NLQ", fs_ >= 44100 ? 2 : 3);
+  nlBore_ = kNlBore;
+  if (nlBore_ || knob("PJ_BRASS_GRID", 0) > 0) bore_.setCourant(kNlCourant);  // (PJ_BRASS_GRID: the grid alone, linear)
   {
     const double r = 48000 / fs_;
     glotA_ = 1 - fastPow(1 - 0.35, r);
@@ -107,6 +119,17 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     return dd * std::sqrt(1 - hand * s * s);
   };
   setGeometry(diam, half, endX, d.closedEnd);
+  // (nonlinear from the backbore's end: the first place the bore is 0.7 of its widest before the bell's
+  // last third, the trumpet's 78 mm, its leadpipe)
+  int nlFrom = 0;
+  if (nlBore_) {
+    double wide = 0;
+    for (double x = 0; x < 0.6 * endX; x += 0.002) wide = std::max(wide, diam(x));
+    double x = 0;
+    while (x < endX && diam(x) < 0.7 * wide) x += 0.001;
+    nlFrom = std::clamp(int(x / dx + 0.5), 1, bore_.footCell() - 1);
+    bore_.setNonlinear(true, kNlQ, nlFrom);
+  }
   auto area = [&](double x) { const double r = 0.5 * diam(x); return M_PI * r * r; };
   // The cup, and the half cell of throat below the lips (the cell's own
   // volume, from the profile, stands for the rest of it).
@@ -138,7 +161,9 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     v.link = 0.5 * (len - (v.n - 2) * dx);  // dx .. 1.5 dx
     v.area = 0.25 * M_PI * dl * dl;
     v.loop.reset(new Bore(fs_));
+    if (nlBore_ || knob("PJ_BRASS_GRID", 0) > 0) v.loop->setCourant(kNlCourant);
     v.loop->setBore([dl](double) { return dl; }, half, v.n * dx, true, true);
+    if (nlBore_) v.loop->setNonlinear(true, kNlQ);
     // The links' share of the loop's volume (they carry its mass already).
     const double extraV = 0.5 * (len - v.n * dx) * v.area;
     v.loop->addVolume(0, extraV);
@@ -162,7 +187,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     roomLpA1_ = 2 * (wr * wr - 1) * nr;
     roomLpA2_ = (1 - M_SQRT2 * wr + wr * wr) * nr;
   }
-  if (lp_.nlLen > 0) {
+  if (lp_.nlLen > 0 && !nlBore_) {
     nlCell_ = std::clamp(int(lp_.nlX * 1e-3 / dx), 1, bore_.footCell() - 1);
     // A simple wave's sample at pressure p+ arrives earlier by L beta p+ / (rho c^3) (in samples x fs).
     nlK_ = nlK0_ = knob("PJ_BRASSY", 1) * lp_.nlLen * 1.2 / (kRho * kC * kC * kC) * fs_;

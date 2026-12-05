@@ -1084,8 +1084,12 @@ int run(int argc, char** argv) {
         int x = 0;
         is >> x;
         ens.sustainPedal(x);
+      } else if (w == "pizz") {  // (the pizzicato switch, 0 or 1: -play's and -live's CC 80, a bowed section's keys plucked)
+        double x = 0;
+        is >> x;
+        ens.all(&Performer::setPizzicato, x);
       } else {
-        std::fprintf(stderr, "-seq: the %s takes on N V, off N, wait S, pedal CC (not %s)\n", gInst->name, w.c_str());
+        std::fprintf(stderr, "-seq: the %s takes on N V, off N, wait S, pedal CC, pizz X (not %s)\n", gInst->name, w.c_str());
         return 1;
       }
     }
@@ -1104,8 +1108,8 @@ int run(int argc, char** argv) {
     std::istringstream is(seq);
     std::string w;
     double t = 0;
-    // (a circuit silent until the first key, as a part in -play: src/ensemble.h keyed_)
-    bool keyed = !gInst->circuit() || knob("PJ_SYNTH_PREKEY", 0) > 0;
+    // (a circuit or a tonewheel organ silent until the first key, as a part in -play: src/ensemble.h keyed_)
+    bool keyed = !silentBeforeKey(*gInst) || knob("PJ_SYNTH_PREKEY", 0) > 0;
     auto play = [&](double s) {
       std::vector<float> x(int(s * kFs));
       v.render(x.data(), int(x.size()));
@@ -1141,6 +1145,10 @@ int run(int argc, char** argv) {
         int x = 0;
         is >> x;
         pl.sustainPedal(x);
+      } else if (w == "pizz") {  // (the pizzicato switch, 0 or 1: -play's and -live's CC 80 on a bowed string, its keys plucked)
+        double x = 0;
+        is >> x;
+        pl.setPizzicato(x);
       } else if (w == "foot") {  // (the foot controller, 0..127, as -play's CC 4 on the drums: the hi-hat's pedal, 127 down)
         int x = 0;
         is >> x;
@@ -1175,7 +1183,7 @@ int run(int argc, char** argv) {
         is >> x;
         pl.setLipRoll(x);
       } else {
-        std::fprintf(stderr, "-seq: on N V, off N, wait S, pedal CC, foot CC, knob K X, wheel X (flutter), modwheel X (vibrato), breath X, expr X, bend X, syl XY, tune C (not %s)\n", w.c_str());
+        std::fprintf(stderr, "-seq: on N V, off N, wait S, pedal CC, pizz X, foot CC, knob K X, wheel X (flutter), modwheel X (vibrato), breath X, expr X, bend X, syl XY, tune C (not %s)\n", w.c_str());
         return 1;
       }
     }

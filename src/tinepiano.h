@@ -84,6 +84,8 @@ class TinePianoModel : public Tube {
   // The two Leslies in a room (output 4; PJ_ROTARY_MICS=close: their close microphones instead):
   // they bring their own early sound to the room's pair, as the organ's (src/rotary.h RotaryRoom).
   bool ownEarly() const override { return out_ == 4 && les_.roomMics(); }
+  // (the voice's instance, src/voice.h: its Leslies' draws its own; Tube's streams as before)
+  void seed(unsigned s) override { Tube::seed(s); les_.seed(s); }
   void takeEarly(int n, float* l, float* r, float g) override;
   void resetAir() override;
 

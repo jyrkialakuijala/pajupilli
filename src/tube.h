@@ -176,6 +176,9 @@ class Tube {
     double a = 0;                 // bore radius at the hole (m)
     bool present = true;          // a piccolo has no C# and D holes (D foot)
     double glideWait = 0, glideStroke = 0;  // a glide's stroke: its delay and time (s)
+    // The current stroke (PJ_HOLE_ENDSHAPE): the target it runs to, and its start (stroke
+    // time and opening). A partial target (a shaded or half hole) ends at its own opening.
+    double strokeTarget = 0, oFrom = 0, sFrom = 0;
   };
 
   // Geometry, in this order: the bore (diameter at x from the top, the
@@ -199,9 +202,17 @@ class Tube {
   int lossCell_[kMaxHoles];
   double lossAcc_[kMaxHoles] = {}, lossR_[kMaxHoles] = {}, lossK_[kMaxHoles] = {}, lossEnv_[kMaxHoles] = {};
   double kHoleNl_ = 0, kLossTau_ = 0;
-  double kHalf_ = 0.25;  // a half-holed finger hole: the share of its area left open
+  double kHalf_ = 0.25;  // a half-holed finger hole: how far off it the finger is (its area ~0.16 open, restShape)
   double keyDelay();  // a random 0..PJ_KEYSPREAD start delay (s)
   Branch holeBranch(const Hole& h) const;
+  // The hole's opening (0 closed .. 1 open: a pad's height, a finger's uncovered area)
+  // at stroke time o of its current stroke.
+  double holeShape(const Hole& h, double o) const;
+  // A partial target's resting opening, and back (PJ_HOLE_ENDSHAPE 1: smoothstep, a finger's
+  // travel across the hole read as the area it uncovers; 2: the target as the area).
+  double restShape(double t) const;
+  double restTime(double s) const;
+  double kEndShape_ = 1;  // PJ_HOLE_ENDSHAPE: a partial target rests at its own opening
   // One bore step with the pads' puffs and thuds; the caller then solves the
   // excitation's cell (pOld, J: see Bore::step).
   void stepBore(float* pOld, float* jIn);

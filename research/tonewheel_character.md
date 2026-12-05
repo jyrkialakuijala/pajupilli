@@ -1,6 +1,6 @@
 # Why players love the tonewheel organ and its rotary speaker, and what the model must keep
 
-Status: 2026-11-16. Research and requirements; nothing is built. This paper sits on top of
+Status: 2026-11-16. Research and requirements; nothing was built when written. (2026-12-05: built since: the tonewheel organ, `src/tonewheel.cc`, its Rotary `src/rotary.cc`; see MANUAL.md "tonewheel organ and rotary speaker".) This paper sits on top of
 `research/tonewheel_organ.md` (the organ: generator, contacts, percussion, scanner, AO-28 preamp, model
 plan in its §13) and `research/rotary.md` (the 122 speaker: rotors, acoustics, amplifier, model plan
 in its §12). It does not repeat their physics. It asks which of their mechanisms carry the

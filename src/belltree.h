@@ -28,6 +28,7 @@ class BellTreeModel : public Tube {
   double testResponse() const override { return last_; }
   const float* takeSide(int n) override;
   void resetAir() override;
+  void seed(unsigned s) override { Tube::seed(s); rng_.reseed(streamSeed(Stream::kBellTreeStroke, s)); }
 
  private:
   void controlStep() override {}
@@ -38,7 +39,7 @@ class BellTreeModel : public Tube {
   // bell's speed.
   int next_ = kBells;
   double at_ = 0, step_ = 0, speed_ = 0;
-  Rng rng_{77};
+  Rng rng_{streamSeed(Stream::kBellTreeStroke)};
   float last_ = 0;
   std::vector<float> side_, sideOut_;
 };

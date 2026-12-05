@@ -150,6 +150,24 @@ CymbalSpec cymbalSpec(int which) {
     p.bloomHigh = knob("PJ_CYM_BLOOMHI", 15);
     p.bloomPass = knob("PJ_CYM_BLOOMPASS", 0.08);
   }
+  // The plate's own nonlinearity (PlateSpec::nlCore, research/cymbal_plan.md step 4b, 4c), PJ_CYM_NL
+  // (on by default since 2026-12-05, the owner: "made sounds more interesting"; 0: the linear plate and the bloom above; research/cymbals_built.md 7): von
+  // Karman's stretching over the modes under PJ_CYM_NLCORE Hz (1500), on every cymbal, while the core
+  // moves more than PJ_CYM_NLGATE (0.1) of the thickness, run every PJ_CYM_NLEVERY (4) samples; the
+  // core's top handing on up at PJ_CYM_NLSINK (3e8) x (its motion / thickness)^4 1/s. It takes the
+  // bloom's place.
+  if (knob("PJ_CYM_NL", 1) > 0) {
+    p.nlCore = knob("PJ_CYM_NLCORE", 1500);
+    p.nlAiry = knob("PJ_CYM_NLAIRY", p.nlAiry);
+    p.nlDome = knob("PJ_CYM_NLDOME", p.nlDome);
+    p.nlPrune = knob("PJ_CYM_NLPRUNE", p.nlPrune);
+    p.nlGate = knob("PJ_CYM_NLGATE", p.nlGate);
+    p.nlEvery = std::max(1, int(knob("PJ_CYM_NLEVERY", p.nlEvery)));
+    p.nlSink = knob("PJ_CYM_NLSINK", 3e8);
+    p.nlSinkPow = knob("PJ_CYM_NLSINKPOW", p.nlSinkPow);
+    p.nlPass = knob("PJ_CYM_NLPASS", p.nlPass);
+    p.bloomRate = 0;
+  }
   // (The cup as a piston over the mode sum: set so a bell stroke is a few dB
   // over a bow stroke of the same velocity.)
   s.bellGain *= 0.015;
@@ -184,6 +202,7 @@ CymbalSpec cymbalSpec(int which) {
 
 Cymbal::Cymbal(double fs, const CymbalSpec& spec, uint32_t seed)
     : s_(spec), fs_(fs), dt_(1 / fs), plate_(fs, spec.plate) {
+  plate_.instance(seed);  // (the plate's own draws by this cymbal's seed, as its brush's)
   // Each mode's loss times a correction by pitch (log-interpolated), fitted
   // to the band decays (the ride's to FluidR3's recorded ride).
   if (s_.nFix > 0) {
@@ -227,6 +246,9 @@ Cymbal::Cymbal(double fs, const CymbalSpec& spec, uint32_t seed)
   // the strokes: PJ_CYM_SWIRLDB more.)
   // (A crash's swirl stays where it was: what its strokes gave up, back.)
   swirlGain_ = float(fastPow(10.0, (knob("PJ_CYM_SWIRLDB", 12) + (spec.ride ? 0 : kRideBrushDb - kCrashBrushDb)) / 20));
+  if (plate_.nlModes() > 0 && knob("PJ_CYM_NLINFO", 0) > 0)
+    std::fprintf(stderr, "cymbal nonlinearity: %d core modes (of %d), %d Airy modes, %d entries\n", plate_.nlModes(),
+                 plate_.modes(), plate_.nlAiry(), plate_.nlEntries());
   feel_.reset(new Feel(plate_));
   brush_.reset(new Brush(fs, *feel_, bs, seed));
   if (const char* tr = std::getenv("PJ_CYM_TRACE")) trace_ = std::fopen(tr, "wb");
@@ -279,34 +301,52 @@ Cymbal::Cymbal(double fs, const CymbalSpec& spec, uint32_t seed)
   const PlateSpec& ps = s_.plate;
   const double fCoin = kC * kC * std::sqrt(12.0) / (2 * kPi * ps.thickness * std::sqrt(ps.E / (ps.rho * (1 - ps.nu * ps.nu))));
   const int n = plate_.modes();
-  std::vector<float> pm(n);
-  std::vector<std::complex<double>> g[2];
-  g[0].assign(n, 0.0);
-  g[1].assign(n, 0.0);
-  std::vector<double> kk(n);
-  for (int k = 0; k < n; ++k) kk[k] = 2 * kPi * plate_.frequency(k) / kC;
-  for (int ir = 0; ir < kR; ++ir)
-    for (int it = 0; it < kT; ++it) {
-      const double r = plate_.radius() * (ir + 0.5) / kR, th = 2 * kPi * (it + 0.5) / kT;
-      const double dA = 2 * kPi * r * (plate_.radius() / kR) / kT;
-      plate_.shape(r, th, pm.data());
-      for (int mic = 0; mic < 2; ++mic) {
-        const double mx = (mic ? 1 : -1) * s_.micX, mz = s_.micZ, d0 = std::hypot(mx, mz);
-        const double ddx = r * std::cos(th) - mx, ddy = r * std::sin(th);
-        const double d = std::sqrt(ddx * ddx + ddy * ddy + mz * mz);
-        const double a = dA / d;
-        for (int k = 0; k < n; ++k) {
-          const double ph = -kk[k] * (d - d0);
-          g[mic][k] += double(pm[k]) * a * std::complex<double>(std::cos(ph), std::sin(ph));
+  // (kept with the plate's tables: a function of the plate, the microphones and the sum's grid)
+  char micKey[128];
+  std::snprintf(micKey, sizeof micKey, " mic %a %a %d %d", s_.micX, s_.micZ, kR, kT);
+  const std::string micCacheKey = plate_.key() + micKey;
+  std::string micBlob;
+  bool micKept = false;
+  if (loadBuildCache("cymbalmic", micCacheKey, &micBlob)) {
+    BlobIn in{micBlob};
+    in.get(mic_[0]);
+    in.get(mic_[1]);
+    micKept = in.ok && in.at == micBlob.size() && mic_[0].size() == size_t((n + 15) / 16 * 16) && mic_[1].size() == mic_[0].size();
+  }
+  if (!micKept) {
+    std::vector<float> pm(n);
+    std::vector<std::complex<double>> g[2];
+    g[0].assign(n, 0.0);
+    g[1].assign(n, 0.0);
+    std::vector<double> kk(n);
+    for (int k = 0; k < n; ++k) kk[k] = 2 * kPi * plate_.frequency(k) / kC;
+    for (int ir = 0; ir < kR; ++ir)
+      for (int it = 0; it < kT; ++it) {
+        const double r = plate_.radius() * (ir + 0.5) / kR, th = 2 * kPi * (it + 0.5) / kT;
+        const double dA = 2 * kPi * r * (plate_.radius() / kR) / kT;
+        plate_.shape(r, th, pm.data());
+        for (int mic = 0; mic < 2; ++mic) {
+          const double mx = (mic ? 1 : -1) * s_.micX, mz = s_.micZ, d0 = std::hypot(mx, mz);
+          const double ddx = r * std::cos(th) - mx, ddy = r * std::sin(th);
+          const double d = std::sqrt(ddx * ddx + ddy * ddy + mz * mz);
+          const double a = dA / d;
+          for (int k = 0; k < n; ++k) {
+            const double ph = -kk[k] * (d - d0);
+            g[mic][k] += double(pm[k]) * a * std::complex<double>(std::cos(ph), std::sin(ph));
+          }
         }
       }
+    for (int mic = 0; mic < 2; ++mic) {
+      mic_[mic].assign((n + 15) / 16 * 16, 0.0f);
+      for (int k = 0; k < n; ++k) {
+        const double eff = std::min(1.0, std::sqrt(plate_.frequency(k) / fCoin));
+        mic_[mic][k] = float((g[mic][k].real() < 0 ? -1 : 1) * std::abs(g[mic][k]) * kRho / (2 * kPi) * eff);
+      }
     }
-  for (int mic = 0; mic < 2; ++mic) {
-    mic_[mic].assign((n + 15) / 16 * 16, 0.0f);
-    for (int k = 0; k < n; ++k) {
-      const double eff = std::min(1.0, std::sqrt(plate_.frequency(k) / fCoin));
-      mic_[mic][k] = float((g[mic][k].real() < 0 ? -1 : 1) * std::abs(g[mic][k]) * kRho / (2 * kPi) * eff);
-    }
+    BlobOut o;
+    o.put(mic_[0]);
+    o.put(mic_[1]);
+    storeBuildCache("cymbalmic", micCacheKey, o.s);
   }
   if (s_.click > 0) {
     // The blow's own sound, heard by the microphones' rule for this plate (each mode's pressure x
@@ -568,7 +608,8 @@ CymbalModel::CymbalModel(const Instrument& inst)
   if (knob("PJ_CYM_PARTS", 1) == 0) return;
   cym_.keepGroups(true);
   const double R = cym_.plate().radius();
-  Rng h((uint64_t(977) << 32) | uint32_t(which_));
+  Rng h(streamSeed(Stream::kCymbalParts, uint32_t(which_)));
+  h.alike();  // (each voice of one cymbal built alike)
   auto rnd = [&h]() { return h.sym(); };
   for (int j = 0; j < Cymbal::kGroups; ++j) {
     // (round the plate, 0.6 of its radius out, the plate about level)

@@ -187,6 +187,7 @@ void tonewheelOverrides(TonewheelRegistration& r) {
 TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
   const double fs = inst.fs;
   const uint32_t serial = uint32_t(knob("PJ_TONEWHEEL_SERIAL", 1957));
+  serial_ = serial;
   const double age = knob("PJ_TONEWHEEL_AGE", 1.0);
   rng_.reseed(seedOf(serial, 8, 0));
   for (int g = 0; g < 12; ++g) {
@@ -389,7 +390,8 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
                   &mix[1][2], &mix[2][0], &mix[2][1], &mix[2][2], &mix[3][0], &mix[3][1], &mix[3][2]);
     cab_.resize(kCount);
     for (int c = 0; c < kCount; ++c) {
-      cab_[c].les.setup(fs, (serial << 4) | uint32_t(c),  // (each cabinet its own seed: the serial, the cabinet in the low bits)
+      // (each cabinet its own draws: the organ's serial, the voice (seed: 0 until then), the cabinet)
+      cab_[c].les.setup(fs, streamSeed(Stream::kRotaryOrganFlaws, serial, 0, uint32_t(c)), streamSeed(Stream::kRotaryOrganParts, serial, 0, uint32_t(c)),
                         kCount > 1 ? kSpread : 0.0, c == 0, speed[c], c ? 1.20 : 0.0, c ? 1.17 : 0.0);
       if (kCount > 1) {
         cab_[c].x = place[c][0];
@@ -727,6 +729,25 @@ void TonewheelModel::resetAir() {
   std::fill(line_.begin(), line_.end(), 0.0f);
   percEnv_ = 0;
   percCharge_ = 1;
+  // (2026-12-05: everything that carries sound cleared, not only the keys and the upper's line: the lower's
+  // line, the scanner's low-passes, the valve channels, the microphonics, the cabinets and their room, the
+  // queued early and side sound; a fault living in any of them was found again at every block. The wheels,
+  // their flutter and the rotors turn on. PJ_TONEWHEEL_FULLRESET=0: as before)
+  static const bool kFull = knob("PJ_TONEWHEEL_FULLRESET", 1) != 0;
+  if (!kFull) return;
+  std::fill(lineL_.begin(), lineL_.end(), 0.0f);
+  lineLp_ = lineLpL_ = 0;
+  for (Chan& c : chan_) c = Chan{};
+  valveDc_ = 0;
+  std::fill(std::begin(microZ_), std::end(microZ_), 0.0);
+  std::fill(microRing_.begin(), microRing_.end(), 0.0f);
+  for (Cab& c : cab_) c.les.reset();
+  room_.reset();
+  earlyL_.clear();
+  earlyR_.clear();
+  side_.clear();
+  for (int n = 0; n <= kWheels; ++n)  // (a flutter gone non-finite only: the others keep their swing)
+    if (!std::isfinite(flX_[n]) || !std::isfinite(flV_[n])) flX_[n] = flV_[n] = 0;
 }
 
 float TonewheelModel::sample() {
@@ -840,7 +861,20 @@ float TonewheelModel::sample() {
   upperHeld_ = upperDown;
   if (!upperDown) percCharge_ += (1 - percCharge_) * dt / 0.034;
   percEnv_ *= 1 - dt / (reg_.percFast ? 0.375 : 1.55);
-  const double percGain = reg_.perc ? std::clamp((percEnv_ - 0.6) / 0.4, 0.0, 1.0) * (reg_.percSoft ? 0.5 : 1.0) * percTouch_ : 0.0;
+  // (the control valves' gain against their grid: C31's voltage falls from +25 V toward ~0, the
+  // valves cut off at ~+15 V (percEnv_ 0.6). Their transconductance by the three-halves law, gm ~
+  // (Vg - Vcutoff)^0.5: the ping holds its body and ends early (research/tonewheel_organ.md 8.2,
+  // tonewheel_character.md 4.6, "closer to an exponential that ends early"), where a straight line
+  // in the grid voltage was drawn (PJ_TONEWHEEL_PERCLAW 1: as before). Fast decay takes the bias
+  // resistor R59 out, so the valves start about 50 % (+3.5 dB) louder, "to preserve the same
+  // effective loudness" (the service manual; PJ_TONEWHEEL_PERCFAST 1: as before).)
+  static const double kPercLaw = knob("PJ_TONEWHEEL_PERCLAW", 0.5), kPercFast = knob("PJ_TONEWHEEL_PERCFAST", 1.5);
+  double percGain = 0;
+  if (reg_.perc) {
+    const double g = std::clamp((percEnv_ - 0.6) / 0.4, 0.0, 1.0);
+    percGain = (kPercLaw == 1 ? g : kPercLaw == 0.5 ? std::sqrt(g) : g > 0 ? std::pow(g, kPercLaw) : 0.0) * (reg_.percSoft ? 0.5 : 1.0) * percTouch_ *
+               (reg_.percFast ? kPercFast : 1.0);
+  }
   double upper = 0, lower = 0, pedal = 0;
   for (int d = 0; d < 9; ++d) {
     upper += gainU_[d] * bus[kUpper][d];
@@ -1022,6 +1056,13 @@ float TonewheelModel::sample() {
     side_.push_back(float(outScale() * kOut * 0.5 * (l - r)));
   }
   return finish(last_);
+}
+
+void TonewheelModel::seed(unsigned s) {
+  Tube::seed(s);
+  // (the cabinets drawn again for this voice: two organs in one render are two sets of cabinets)
+  for (int c = 0; c < int(cab_.size()); ++c)
+    cab_[c].les.reseed(streamSeed(Stream::kRotaryOrganFlaws, serial_, s, uint32_t(c)), streamSeed(Stream::kRotaryOrganParts, serial_, s, uint32_t(c)));
 }
 
 // (called by the room each block: from then on the Rotary radiates into it)

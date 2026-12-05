@@ -107,11 +107,20 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
   // (PJ_CONCERT_BASSRT: the symphony hall's reverberation time in the bass, x the middle's; 1: as the middle)
   const double bassRt = std::strcmp(spec.name, "concert") == 0 ? std::max(1.0, knob("PJ_CONCERT_BASSRT", 1.0)) : 1.0;
   bassA_ = float(1 - std::exp(-2 * M_PI * knob("PJ_ROOM_BASSHZ", 200) / fs));
+  // (PJ_ROOM_DENSE: 32 lines, twice the modes; 0: 16, as before. Above ~1 kHz a hall's modes overlap by thousands, and
+  // a pure tone's level at the two microphones comes and goes independently, Rayleigh-like; with 16 lines of the
+  // mean free path the network had 0.4 modes per Hz in the hall, about one in a mode's width: its peaks and dips
+  // stood out (the level's scatter 6.6 dB against 5.6 for a diffuse field) and, its poles being the same for every
+  // tap, fell on the same keys in both channels (their levels' correlation 0.25 against 0): the grand's treble
+  // jumped by 4.5 dB a semitone in the late sound alone against 3.0 for a diffuse field.)
+  static const bool kDense = knob("PJ_ROOM_DENSE", 1) > 0;
+  nl_ = kDense ? kLines : kLines / 2;
   double g2 = 0;
-  for (int k = 0; k < kLines; ++k) {
+  for (int k = 0; k < nl_; ++k) {
     // Spread 0.5 .. 1.6 mean free paths, prime lengths (no common echoes).
-    int n = int(mfp / kC * fs * (0.5 + 1.1 * k / (kLines - 1)));
+    int n = int(mfp / kC * fs * (0.5 + 1.1 * k / (nl_ - 1)));
     n = std::max(n, 2 * kBlock + 1);
+    if (kDense && k > 0) n = std::max(n, len_[k - 1] + 1);  // (no two alike)
     while (!isPrime(n)) ++n;
     n = std::min(n, kLineRing - 1);
     len_[k] = n;
@@ -124,27 +133,27 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
     bassC_[k] = float(fastPow(10.0, -3.0 * n / (fs * rt * bassRt)) / gl - 1);
     g2 += gl * gl;
   }
-  g2 /= kLines;
-  line_.assign(kLines * kLineRing, 0.0f);
+  g2 /= nl_;
+  line_.assign(size_t(nl_) * kLineRing, 0.0f);
   // Diffuse field: p_rev^2 = 16 pi / A p(1 m)^2. An input of unit energy
-  // circulates as 1 / (1 - g^2) over the lines; a unit tap sees 1/16 of it.
+  // circulates as 1 / (1 - g^2) over the lines; a unit tap sees 1/lines of it.
   const double absorption = 0.161 * v / rt;
-  inGain_ = spec.volume > 0 ? float(4 * std::sqrt(16 * M_PI / absorption * (1 - g2))) : 0.0f;
+  inGain_ = spec.volume > 0 ? float(std::sqrt(double(nl_)) * std::sqrt(16 * M_PI / absorption * (1 - g2))) : 0.0f;
   // Random unit directions over the lines (fixed seed): no source or listener
   // is aligned with the mixing matrix's own rows (a Hadamard row folds back
   // into a single line after one pass).
-  Rng seed(12345);  // (kept: src/rng.h)
+  Rng seed(kDense ? streamSeed(Stream::kRoomDenseLines) : 12345);  // (kept: src/rng.h)
   auto gauss = [&]() {
     double t = 0;
     for (int j = 0; j < 4; ++j) t += 0.5 * seed.sym();  // (each in -0.5 .. 0.5)
     return t;
   };
   auto unitRows = [&](std::vector<float>& m, int rows) {
-    m.resize(size_t(rows) * kLines);
+    m.assign(size_t(rows) * kLines, 0.0f);
     for (int r = 0; r < rows; ++r) {
       double nn = 0;
-      for (int k = 0; k < kLines; ++k) { const double g = gauss(); m[r * kLines + k] = float(g); nn += g * g; }
-      for (int k = 0; k < kLines; ++k) m[r * kLines + k] = float(m[r * kLines + k] / std::sqrt(nn));
+      for (int k = 0; k < nl_; ++k) { const double g = gauss(); m[r * kLines + k] = float(g); nn += g * g; }
+      for (int k = 0; k < nl_; ++k) m[r * kLines + k] = float(m[r * kLines + k] / std::sqrt(nn));
     }
   };
   unitRows(inDir_, ns);
@@ -153,9 +162,9 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
     float* l = &outDir_[ns * kLines];
     float* r = &outDir_[(ns + 1) * kLines];
     double d = 0, nn = 0;
-    for (int k = 0; k < kLines; ++k) d += l[k] * r[k];
-    for (int k = 0; k < kLines; ++k) { r[k] = float(r[k] - d * l[k]); nn += r[k] * r[k]; }
-    for (int k = 0; k < kLines; ++k) r[k] = float(r[k] / std::sqrt(nn));
+    for (int k = 0; k < nl_; ++k) d += l[k] * r[k];
+    for (int k = 0; k < nl_; ++k) { r[k] = float(r[k] - d * l[k]); nn += r[k] * r[k]; }
+    for (int k = 0; k < nl_; ++k) r[k] = float(r[k] / std::sqrt(nn));
   }
   // Diffusers: 0.11, 0.23, 0.37 mean free paths (prime).
   const double df[kDiff] = {0.11, 0.23, 0.37};
@@ -332,7 +341,7 @@ bool Room::ambienceArray(int count, double near, double far, bool say) {
   ambFrom_[ns] = int(amb_.size());
   // The reverberant field: each mic its own random tap; a channel's is their weighted sum, as
   // long as one tap (an omni's level); left and right as alike as the weights make them.
-  Rng seed(777);  // (kept: src/rng.h)
+  Rng seed(nl_ == kLines ? streamSeed(Stream::kRoomDenseAmb) : 777);  // (kept: src/rng.h)
   auto gauss = [&]() {
     double t = 0;
     for (int j = 0; j < 4; ++j) t += 0.5 * seed.sym();  // (each in -0.5 .. 0.5)
@@ -340,16 +349,16 @@ bool Room::ambienceArray(int count, double near, double far, bool say) {
   };
   double L[kLines] = {}, R[kLines] = {};
   for (const Mic& m : mics) {
-    double row[kLines], nn = 0;
-    for (double& v : row) { v = gauss(); nn += v * v; }
-    for (int k = 0; k < kLines; ++k) {
+    double row[kLines] = {}, nn = 0;
+    for (int k = 0; k < nl_; ++k) { row[k] = gauss(); nn += row[k] * row[k]; }
+    for (int k = 0; k < nl_; ++k) {
       L[k] += m.wl * row[k] / std::sqrt(nn);
       R[k] += m.wr * row[k] / std::sqrt(nn);
     }
   }
   double ll = 0, rr = 0, lr = 0;
-  for (int k = 0; k < kLines; ++k) { ll += L[k] * L[k]; rr += R[k] * R[k]; lr += L[k] * R[k]; }
-  for (int k = 0; k < kLines; ++k) {
+  for (int k = 0; k < nl_; ++k) { ll += L[k] * L[k]; rr += R[k] * R[k]; lr += L[k] * R[k]; }
+  for (int k = 0; k < nl_; ++k) {
     ambDir_[k] = float(level * L[k] / std::sqrt(ll));
     ambDir_[kLines + k] = float(level * R[k] / std::sqrt(rr));
   }
@@ -374,16 +383,16 @@ void Room::setAxes(int s, const float* axes) {
     dring_.assign(size_t(3) * ns * kSpan, 0.0f);
     // (their own random directions into the network, apart from the sources' own)
     Rng seed(streamSeed(Stream::kRoomScatter));
-    inDirDip_.resize(size_t(3) * ns * kLines);
+    inDirDip_.assign(size_t(3) * ns * kLines, 0.0f);
     for (int r = 0; r < 3 * ns; ++r) {
       double nn = 0;
-      for (int k = 0; k < kLines; ++k) {
+      for (int k = 0; k < nl_; ++k) {
         double t = 0;
         for (int j = 0; j < 4; ++j) t += 0.5 * seed.sym();  // (each in -0.5 .. 0.5)
         inDirDip_[r * kLines + k] = float(t);
         nn += t * t;
       }
-      for (int k = 0; k < kLines; ++k) inDirDip_[r * kLines + k] = float(inDirDip_[r * kLines + k] / std::sqrt(nn));
+      for (int k = 0; k < nl_; ++k) inDirDip_[r * kLines + k] = float(inDirDip_[r * kLines + k] / std::sqrt(nn));
     }
   }
   hasDip_[s] = 1;
@@ -395,7 +404,7 @@ void Room::setAxes(int s, const float* axes) {
 
 void Room::setSway(int s, const float* w, int np) {
   const int ns = int(x_.size());
-  np = std::min({np, kSway, kLines});
+  np = std::min({np, kSway, nl_});
   if (swN_.empty()) {
     swN_.assign(ns, 0);
     swE_.assign(size_t(ns) * kSway * kLines, 0.0f);
@@ -405,32 +414,32 @@ void Room::setSway(int s, const float* w, int np) {
   }
   if (swN_[s] != np) {  // (its parts' directions: random, at right angles to each other; their shares of the field)
     swN_[s] = np;
-    Rng seed((uint64_t(60607) << 32) | uint32_t(s));
+    Rng seed(streamSeed(Stream::kRoomSway, uint64_t(s)));
     double sum = 0;
     for (int j = 0; j < np; ++j) {
-      double v[kLines], nn;
-      for (double& x : v) { x = 0; for (int q = 0; q < 4; ++q) x += 0.5 * seed.sym(); }
+      double v[kLines] = {}, nn;
+      for (int k = 0; k < nl_; ++k) { v[k] = 0; for (int q = 0; q < 4; ++q) v[k] += 0.5 * seed.sym(); }
       for (int i = 0; i < j; ++i) {
         const float* e = &swE_[(size_t(s) * kSway + i) * kLines];
         double d = 0, ee = 0;
-        for (int k = 0; k < kLines; ++k) { d += v[k] * e[k]; ee += double(e[k]) * e[k]; }
-        for (int k = 0; k < kLines; ++k) v[k] -= d / ee * e[k];
+        for (int k = 0; k < nl_; ++k) { d += v[k] * e[k]; ee += double(e[k]) * e[k]; }
+        for (int k = 0; k < nl_; ++k) v[k] -= d / ee * e[k];
       }
       nn = 0;
-      for (double x : v) nn += x * x;
+      for (int k = 0; k < nl_; ++k) nn += v[k] * v[k];
       const double out = std::max(0.0, std::sin(2 * M_PI * j / np));  // (towards the audience)
       const double share = 1 - 0.5 * out;
       sum += share;
-      for (int k = 0; k < kLines; ++k) swE_[(size_t(s) * kSway + j) * kLines + k] = float(std::sqrt(share / nn) * v[k]);
+      for (int k = 0; k < nl_; ++k) swE_[(size_t(s) * kSway + j) * kLines + k] = float(std::sqrt(share / nn) * v[k]);
     }
     for (int j = 0; j < np; ++j)
-      for (int k = 0; k < kLines; ++k) swE_[(size_t(s) * kSway + j) * kLines + k] /= float(std::sqrt(sum));
+      for (int k = 0; k < nl_; ++k) swE_[(size_t(s) * kSway + j) * kLines + k] /= float(std::sqrt(sum));
   }
   float* dir = &swDir_[size_t(s) * kLines];
-  for (int k = 0; k < kLines; ++k) dir[k] = 0;
+  for (int k = 0; k < nl_; ++k) dir[k] = 0;
   for (int j = 0; j < np; ++j) {
     const float* e = &swE_[(size_t(s) * kSway + j) * kLines];
-    for (int k = 0; k < kLines; ++k) dir[k] += w[j] * e[k];
+    for (int k = 0; k < nl_; ++k) dir[k] += w[j] * e[k];
   }
 }
 
@@ -619,7 +628,9 @@ void Room::process(const float* const* src, int n, float* const* atSource, float
     }
   }
   rampN_ = n;
-  for (int o = 0; o < n; o += step) block(src, o, std::min(step, n - o), atSource, left, right, listenGain);
+  for (int o = 0; o < n; o += step)
+    if (nl_ == kLines) block<kLines>(src, o, std::min(step, n - o), atSource, left, right, listenGain);
+    else block<kLines / 2>(src, o, std::min(step, n - o), atSource, left, right, listenGain);
   for (char& m : pMove_) if (m == 2) m = 0;
 }
 
@@ -661,11 +672,13 @@ inline void addRun2(float* __restrict l, float* __restrict r, const float* __res
 }
 }  // namespace
 
+template <int NL>
 void Room::block(const float* const* src, int o, int n, float* const* atSource, float* left, float* right,
                  const float* listenGain) {
   const int ns = int(x_.size());
   const float lg = micGain_;
   const bool dips = !hasDip_.empty();
+  static const float kNorm = float(1 / std::sqrt(double(NL)));  // (the Hadamard's: orthogonal)
   if (int(quiet_.size()) != ns) {
     quiet_.assign(ns, 0);
     // (a diffuser's state has left the floats after 171 passes at 0.6; the rings after kRing)
@@ -772,8 +785,8 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
   // The delay network, sample by sample.
   for (int i = 0; i < n; ++i) {
     const int now = (rpos_ + i) & (kRing - 1);
-    alignas(64) float x[kLines], y[kLines];
-    for (int k = 0; k < kLines; ++k) {
+    alignas(64) float x[NL], y[NL];
+    for (int k = 0; k < NL; ++k) {
       const float raw = line_[k * kLineRing + ((pos_ - len_[k]) & (kLineRing - 1))];
       lp_[k] = b0_[k] * raw + a1_[k] * lp_[k];
       bass_[k] += bassA_ * (lp_[k] - bass_[k]);
@@ -800,14 +813,14 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     for (int t = 0; t < ns + 2; ++t) {
       const float* dir = &outDir_[t * kLines];
       float acc = 0;
-      for (int k = 0; k < kLines; ++k) acc += dir[k] * x[k];
+      for (int k = 0; k < NL; ++k) acc += dir[k] * x[k];
       if (t < ns) atSource[t][o + i] = acc;
       else amb[t - ns] = lg * micDiffuse_ * acc;
     }
     if (ambMics_)  // (the room microphones' reverberant field, under the pair's)
       for (int c = 0; c < 2; ++c) {
         float acc = 0;
-        for (int k = 0; k < kLines; ++k) acc += ambDir_[c * kLines + k] * x[k];
+        for (int k = 0; k < NL; ++k) acc += ambDir_[c * kLines + k] * x[k];
         amb[c] += lg * acc;
       }
     if (spec_.gate > 0) {
@@ -830,16 +843,16 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     }
     left[o + i] += g * amb[0];
     right[o + i] += g * amb[1];
-    // Mixing: fast Hadamard transform, / 4 (orthogonal).
-    for (int k = 0; k < kLines; ++k) y[k] = x[k];
-    for (int h = 1; h < kLines; h <<= 1)
-      for (int k = 0; k < kLines; k += 2 * h)
+    // Mixing: fast Hadamard transform, / sqrt(lines) (orthogonal).
+    for (int k = 0; k < NL; ++k) y[k] = x[k];
+    for (int h = 1; h < NL; h <<= 1)
+      for (int k = 0; k < NL; k += 2 * h)
         for (int j = k; j < k + h; ++j) {
           const float p = y[j], q = y[j + h];
           y[j] = p + q;
           y[j + h] = p - q;
         }
-    for (int k = 0; k < kLines; ++k) y[k] *= 0.25f;
+    for (int k = 0; k < NL; ++k) y[k] *= kNorm;
     // The players' diffused sound in.
     for (int s = 0; s < ns; ++s) {
       if (!heard(s)) continue;
@@ -849,9 +862,9 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
         swLp_[s] += swA_ * (in - swLp_[s]);
         const float lo = swLp_[s], hi = in - lo;
         const float* sd = &swDir_[size_t(s) * kLines];
-        for (int k = 0; k < kLines; ++k) y[k] += dir[k] * lo + sd[k] * hi;
+        for (int k = 0; k < NL; ++k) y[k] += dir[k] * lo + sd[k] * hi;
       } else {
-        for (int k = 0; k < kLines; ++k) y[k] += dir[k] * in;
+        for (int k = 0; k < NL; ++k) y[k] += dir[k] * in;
       }
       // (The directional parts' power into the reverberant field: each a third of what the
       // same sound sent all round would give.)
@@ -859,10 +872,10 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
         for (int c = 0; c < 3; ++c) {
           const float d = 0.57735f * inGain_ * dring_[size_t(3 * s + c) * kSpan + now];
           const float* dd = &inDirDip_[size_t(3 * s + c) * kLines];
-          for (int k = 0; k < kLines; ++k) y[k] += dd[k] * d;
+          for (int k = 0; k < NL; ++k) y[k] += dd[k] * d;
         }
     }
-    for (int k = 0; k < kLines; ++k) line_[k * kLineRing + (pos_ & (kLineRing - 1))] = y[k];
+    for (int k = 0; k < NL; ++k) line_[k * kLineRing + (pos_ & (kLineRing - 1))] = y[k];
     pos_ = (pos_ + 1) & (kLineRing - 1);
   }
   // The others' direct sound at each player.

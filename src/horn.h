@@ -105,6 +105,7 @@ class Horn : public Tube {
   double H_ = 0, invMu_ = 0;
   double lowHz_ = 0, lowMu_ = 0, lowW_ = 0, wScale_ = 1;  // (the low register's lips: LipParams::lowHz; wScale_ the width's)
   bool nlLoops_ = false;  // (LipParams::nlLoops)
+  bool nlBore_ = false;   // (PJ_BRASS_NL: the steepening in the bore, Bore::setNonlinear)
   // Mouth.
   double pm_ = 0, u_ = 0, ut_ = 0;
   double kTractQ_;

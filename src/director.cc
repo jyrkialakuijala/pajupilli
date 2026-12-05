@@ -3,6 +3,7 @@
 #include <cstring>
 #include <tuple>
 #include "director.h"
+#include "bowing.h"
 #include "velline.h"
 #include "breathplan.h"
 #include "volumeline.h"
@@ -63,6 +64,8 @@ bool setDirectorMode(const std::string& mode) {
   else return false;
   return true;
 }
+
+bool directorOff() { return gMode < 0; }
 
 bool setDirectorStyle(const std::string& style) {
   gFrench = style == "french";
@@ -238,8 +241,8 @@ static Direction directOwn(const DirInput& in) {
       flat &= top >= 0.9 * chNotes[c];
     }
   }
-  const bool fewTempo = double(in.tempo.size()) <= 1 + bars / 4;
-  d.acts = gMode > 0 || (gMode == 0 && quant >= kQuant && flat && fewTempo);
+  const bool fewTempo = in.ownTime || double(in.tempo.size()) <= 1 + bars / 4;  // (its beats found: the map its performance)
+  d.acts = gMode > 0 || (gMode == 0 && (quant >= kQuant || in.ownTime) && flat && fewTempo);  // (its beats found: read on them)
   d.gridded = quant >= kQuant;
   char why[200];
   std::snprintf(why, sizeof why, "%.0f %% of the notes on the grid, velocities %s, %d tempo events in %.0f bars",
@@ -1094,6 +1097,95 @@ static Direction directOwn(const DirInput& in) {
           std::fprintf(stderr, "   air: ch %d before beat %.2f: %.2f s, %.1f l, to %.0f %%%s (the note before x%.2f)\n", ch + 1, double(nt[idx[k]].tick) / div,
                        ap.before[k].secs, ap.before[k].litres, 100 * ap.before[k].depth, ap.before[k].nose ? ", the nose" : "", k ? airLen[idx[k - 1]] : 1.0f);
   }
+  // --- The harpsichord's agogic accents (Phrasing.md 3.1 item 12; PJ_HPSI_AGOGIC, 1; the director acting, in any
+  // style: a plucked keyboard's stress is time, not loudness, whatever the music's period). A note that matters comes
+  // a little late, the time taken from the silence before it (Couperin's "suspension"; the note before keeps its
+  // written end): a dissonance on a strong beat, the downbeat or the half bar (the appoggiatura leaned into: 25-35 ms
+  // by its tension), the long note a run
+  // goes to (25), a long note on the downbeat after shorter ones (15; a half bar's, 12), the phrase's crest (20: the
+  // rubato lingers on it too). At most 40 ms, nor a quarter of the time from the note before (a quick passage keeps
+  // its pulse), a chord moved whole; only where no other instrument strikes with it (an ensemble's beat is shared),
+  // never under a drummer, not in a trill or its end. PJ_AGOGIC_LOG prints each.
+  int agogics = 0;
+  double agogicMs = 0;
+  if (static const double kAgogic = knob("PJ_HPSI_AGOGIC", 1.0); kAgogic > 0 && d.acts && in.drums.empty()) {
+    static const bool kLog = std::getenv("PJ_AGOGIC_LOG") != nullptr;
+    std::vector<char> isClimax(n, 0);
+    for (int p = 0; p < np; ++p)
+      if (climax[p] >= 0) isClimax[climax[p]] = 1;
+    // (a dissonance within the part itself too, both hands on one channel: the top note struck against the notes
+    // sounding under it, as the harmony's score above, one that falls a step soon after onto something less sharp)
+    long longest = 0;
+    for (const DirNote& x : nt) longest = std::max(longest, x.tickOff - x.tick);
+    auto under = [&](int i, long at) {
+      const DirNote& x = nt[i];
+      double sc = 0;
+      int low = x.key;
+      std::vector<int> other;
+      for (int k = 0; k < n; ++k)
+        if (k != i && nt[k].key < x.key && nt[k].tick <= at && nt[k].tickOff > at && at - nt[k].tick <= longest) other.push_back(nt[k].key);
+      for (int k : other) low = std::min(low, k);
+      for (int k : other) {
+        const int iv = ((x.key - k) % 12 + 12) % 12;
+        sc = std::max(sc, iv == 1 || iv == 11 ? 1.0 : iv == 6 ? 0.8 : iv == 2 || iv == 10 ? 0.6 : 0.0);
+      }
+      if (low < x.key && (x.key - low) % 12 == 5) sc = std::max(sc, 0.4);
+      return sc;
+    };
+    auto ownDiss = [&](int q) {
+      if (diss[q] > 0) return double(diss[q]);
+      int nx = -1;  // (the part's next onset's top note: its line's next, a chord's other hand under it not)
+      for (int k = q + 1; k < n; ++k) {
+        if (nt[k].ch != nt[q].ch || nt[k].tick <= nt[q].tick) continue;
+        if (nx >= 0 && nt[k].tick != nt[nx].tick) break;
+        if (nx < 0 || nt[k].key > nt[nx].key) nx = k;
+      }
+      if (nx < 0 || nt[q].key - nt[nx].key < 1 || nt[q].key - nt[nx].key > 2 || nt[nx].tick - nt[q].tickOff >= div / 2) return 0.0;
+      const double sc = under(q, nt[q].tick);
+      // (a second, seventh or tritone: a fourth over a broken bass's one note is too often its chord's)
+      return sc >= 0.6 && under(nx, nt[nx].tick) < sc - 0.3 ? sc : 0.0;
+    };
+    for (int i = 0; i < n;) {
+      int j = i;
+      while (j < n && nt[j].tick == nt[i].tick) ++j;
+      bool alone = true, any = false;
+      for (int q = i; q < j; ++q) {
+        alone &= in.pluck[nt[q].ch] && !trillAt[q] && !(prevIn[q] >= 0 && trillAt[prevIn[q]]);
+        any |= in.pluck[nt[q].ch];
+      }
+      if (!any || !alone) { i = j; continue; }
+      const long t = nt[i].tick;
+      const double w = weight(t);
+      double ms = 0;
+      long before = 0;  // (the time from the part's last onset)
+      const char* why = "";
+      for (int q = i; q < j; ++q) {
+        const int pv = prevIn[q];
+        if (pv < 0) continue;
+        const long ioi = t - nt[pv].tick, dur = nt[q].tickOff - t;
+        before = before ? std::min(before, ioi) : ioi;
+        double m = 0;
+        const char* r = "";
+        if (const double ds = w >= 0.6 ? ownDiss(q) : 0.0; ds > 0) { m = 25 + 10 * std::min(1.0, ds); r = "a dissonance"; }
+        else if (runGoal[q]) { m = 25; r = "a run's goal"; }
+        else if (isClimax[q]) { m = 20; r = "the crest"; }
+        else if (w >= 0.6 && dur >= 2 * ioi && ioi <= div) { m = t % bar == 0 ? 15 : 12; r = "a long note on the strong beat"; }
+        if (m > ms) { ms = m; why = r; }
+      }
+      if (ms <= 0 || before <= 0) { i = j; continue; }
+      const double q1 = lenAt(in.tempo, double(t) / div);
+      const double room = 0.25 * double(before) / div * q1 * 1000;
+      ms = std::min({kAgogic * ms, 40.0, room});
+      const long sh = long(std::lround(ms / 1000 / q1 * div));
+      if (ms < 8 || sh <= 0) { i = j; continue; }
+      for (int q = i; q < j; ++q) d.onShift[q] += sh;
+      ++agogics;
+      agogicMs += ms;
+      if (kLog)
+        std::fprintf(stderr, "  (agogic beat %.2f key %d: %s, %.0f ms late)\n", double(t) / div, nt[i].key, why, ms);
+      i = j;
+    }
+  }
   const double vibBase = baroque ? 0.5 : romantic ? 1.0 : 0.8;
   int keyLegatos = 0;
   for (int i = 0; i < n; ++i) {
@@ -1281,6 +1373,7 @@ static Direction directOwn(const DirInput& in) {
   // Planned where the file's joins say nothing: a quantized file's, or a played part whose notes are
   // nearly all joined alike; a played part that joins some and parts others has said it itself.
   int joinN[4] = {}, joinParts = 0;
+  bool joinsPlanned[16] = {};  // (and so its bowing, below)
   static const double kJoins = knob("PJ_JOINS", 1);
   for (int ch = 0; kJoins > 0 && ch < 16; ++ch) {
     if (!in.flute[ch] && !in.joins[ch]) continue;
@@ -1332,6 +1425,7 @@ static Direction directOwn(const DirInput& in) {
     }
     const std::vector<char> jn = planJoins(line, js);
     ++joinParts;
+    joinsPlanned[ch] = true;
     for (size_t k = 1; k < ln.size(); ++k) {
       // (a bow: the brushed note a change of bow, a portato only where one key is said again)
       const bool turn = in.joins[ch] && !in.wind[ch] && jn[k] == kJoinSemi;
@@ -1648,7 +1742,8 @@ static Direction directOwn(const DirInput& in) {
   struct Stretch { double from, to, factor; };  // in quarters
   std::vector<Stretch> st;
   const double endBeat = double(lastOff) / div, lastBeat = double(lastOn) / div;
-  {
+  // (a file whose beats were found from its notes (in.ownTime): its time is its performance's, none of this)
+  if (!in.ownTime) {
     size_t i = 0;
     while (i < nt.size()) {
       size_t j = i;
@@ -1681,13 +1776,13 @@ static Direction directOwn(const DirInput& in) {
     }
   }
   const std::vector<Stretch> fermataSt = st;
-  if (top >= 0 && climax[top] >= 0) {
+  if (top >= 0 && climax[top] >= 0 && !in.ownTime) {
     const double cb = double(nt[climax[top]].tick) / div;
     if (cb > 1 && cb < lastBeat - 1) st.push_back({cb - 0.5, cb, 1 + 0.08 * kRit});
   }
   const double barBeats = double(bar) / div;
   const double ritLen = std::max(2.0, std::min(lastBeat, bars >= 16 ? 2 * barBeats : barBeats));
-  const double ritDepth = (baroque ? 0.14 : 0.22) * kRit;
+  const double ritDepth = in.ownTime ? 0.0 : (baroque ? 0.14 : 0.22) * kRit;
   // A phrase's own time, given back (Phrasing.md 2.3; PJ_RUBATO, 1): a little forward into its crest (the
   // melody's highest note: -1.5 % Classical, -2.5 % Romantic, -0.8 % Baroque over up to two quarters before
   // it), a linger on the crest (+4, +6, +2 % over its note, half a quarter to a quarter: an agogic weight),
@@ -1735,13 +1830,14 @@ static Direction directOwn(const DirInput& in) {
     if (mid >= lastBeat - ritLen && mid < lastBeat) {
       const double u = (mid - (lastBeat - ritLen)) / ritLen;
       f *= 1 + ritDepth * u * u;
-    } else if (mid >= lastBeat) {
+    } else if (mid >= lastBeat && !in.ownTime) {
       f *= 1 + (0.3 + ritDepth) * std::min(1.0, kRit);
     }
     const double len = lenAt(in.tempo, b0) * f;
     if (d.tempo.empty() || std::fabs(d.tempo.back().len - len) > 1e-12) d.tempo.push_back({t, b0, len});
     t += (b1 - b0) * len;
   }
+  if (in.ownTime) d.tempo = in.tempo;  // (exactly its own: its map may begin before 0 s, a pickup's bar)
 
   // --- What it decided.
   static const char* const kStyle[] = {"unknown", "Baroque", "Classical", "Romantic"};
@@ -1753,6 +1849,8 @@ static Direction directOwn(const DirInput& in) {
   if (rolled || hpsiHeld)
     sum += strf("  harpsichord: %d chords rolled (%d broadly, as pillars), %d broken-chord tones held on\n",
                         rolled, broad, hpsiHeld);
+  if (agogics)
+    sum += strf("  harpsichord: %d notes that matter come late (agogic accents), %.0f ms on average\n", agogics, agogicMs / agogics);
   if (quickened || unequal)
     sum += strf("  %d trills played alive (slower to quicker), %d eighth pairs unequal (notes inegales)\n",
                         quickened, unequal);
@@ -1778,8 +1876,8 @@ static Direction directOwn(const DirInput& in) {
   if (keyLegatos) sum += strf("%d piano keys held a moment into the next (finger legato); ", keyLegatos);
   if (runs) sum += strf("%d runs leaning onward over the bar line into the notes they reach; ", runs);
   if (rubatos) sum += strf("%d phrases pressing into their crests and leaning on them, the time given back; ", rubatos);
-  sum += strf("final rit. over %g quarters (-%.0f %%), the last chord held\n", ritLen,
-                      100 * ritDepth / (1 + ritDepth));
+  if (in.ownTime) sum += "the time the file's own (its beats found from its notes)\n";
+  else sum += strf("final rit. over %g quarters (-%.0f %%), the last chord held\n", ritLen, 100 * ritDepth / (1 + ritDepth));
   if (mutedN) sum += strf("  mutes on in %d of the %d phrases\n", mutedN, np);
   {
     int lines = 0, notes = 0, sighs = 0;
@@ -1795,6 +1893,58 @@ static Direction directOwn(const DirInput& in) {
   sum += strf("  vibrato: %s; articulation: %s  (%s)",
                 baroque ? "an ornament, long notes only" : romantic ? "always, widest at the climaxes" : "light, on the longer notes",
                 baroque ? "detached, leaps and before strong beats more" : "legato, a breath at each phrase end", why);
+  // The bowing (src/bowing.h; PJ_BOWING, 1): a bowed part whose joins are planned has its strokes' ways planned too,
+  // the down-bow on the strong beats, the up-bow into a growth.
+  static const bool kBowing = knob("PJ_BOWING", 1) > 0;
+  BowingStats bowSt;
+  int bowParts = 0;
+  for (int ch = 0; kBowing && ch < 16; ++ch) {
+    if (!joinsPlanned[ch] || !in.joins[ch] || in.wind[ch]) continue;
+    std::vector<int> ln;
+    for (int i = 0; i < n; ++i)
+      if (nt[i].ch == ch && (ln.empty() || nt[ln.back()].tick != nt[i].tick)) ln.push_back(i);
+    if (ln.size() < 4) continue;
+    const long beatLen = compound ? 3 * div / 2 : div;
+    auto sec = [&](long ticks, int i) { return double(ticks) / div * lenAt(in.tempo, double(nt[i].tick) / div); };
+    std::vector<BowStroke> strokes;
+    std::vector<size_t> first;  // (each stroke's first note, in ln)
+    for (size_t k = 0; k < ln.size(); ++k) {
+      const int i = ln[k];
+      if (k > 0 && std::lround(d.cues[i].v[kCueJoin]) == kJoinSlur) continue;
+      BowStroke b;
+      const DirNote& x = nt[i];
+      b.weight = weight(x.tick % beatLen < div / 16 ? x.tick - x.tick % beatLen : x.tick);
+      b.gap = k == 0 ? 1.0 : sec(x.tick - nt[ln[k - 1]].tickOff, i);
+      strokes.push_back(b);
+      first.push_back(k);
+    }
+    for (size_t s = 0; s < strokes.size(); ++s) {
+      const size_t a = first[s], e = s + 1 < first.size() ? first[s + 1] - 1 : ln.size() - 1;
+      strokes[s].grow = d.cues[ln[e]].v[kCueLevelEnd] - d.cues[ln[a]].v[kCueLevel];
+      strokes[s].taper = d.cues[ln[e]].v[kCuePhraseEnd] > 0.5f;
+    }
+    const std::vector<int> way = planBowing(strokes, &bowSt);
+    ++bowParts;
+    if (std::getenv("PJ_BOWING_LOG"))
+      for (size_t s = 0; s < strokes.size(); ++s)
+        std::fprintf(stderr, "  (bow ch %d beat %6.2f key %3d: %s, weight %.2f, gap %.2f s, grow %+.3f%s)\n", ch + 1,
+                     double(nt[ln[first[s]]].tick) / div, nt[ln[first[s]]].key, way[s] > 0 ? "down" : "up  ", strokes[s].weight,
+                     strokes[s].gap, strokes[s].grow, strokes[s].taper ? ", taper" : "");
+    for (size_t s = 0; s < strokes.size(); ++s) {
+      const size_t a = first[s], e = s + 1 < first.size() ? first[s + 1] : ln.size();
+      long end = 0;  // (the stroke's end: its last note's)
+      for (size_t k = a; k < e; ++k) end = std::max(end, nt[ln[k]].tickOff);
+      for (size_t k = a; k < e; ++k)
+        for (int i = ln[k]; i < n && nt[i].tick == nt[ln[k]].tick; ++i)
+          if (nt[i].ch == ch) {
+            d.cues[i].v[kCueBow] = float(way[s]);
+            d.cues[i].v[kCueBowLeft] = float(std::max(1.0, double(end - nt[i].tick) / std::max(1L, nt[i].tickOff - nt[i].tick)));
+          }
+    }
+  }
+  if (bowParts)
+    sum += strf("  the bowing (%d part%s): %d strokes, %d down-bows, %d retakes, %d downbeats taken up-bow\n", bowParts, bowParts == 1 ? "" : "s",
+                bowSt.strokes, bowSt.down, bowSt.retakes, bowSt.againstBeat);
   d.summary = sum + lineWhy;
   return d;
 }
@@ -2063,11 +2213,21 @@ BowedChoice bowedVoices(const std::vector<BowedNote>& in, const BowedSetup& s) {
   const int few = std::clamp(n95, 2, 4);
   std::string why;
   auto pick = [&](BowedChoice::Kind k, int players, const std::string& w) { c.kind = k; c.players = players; why = w; };
+  // A solo piece (the owner, 2026-12-05: "if it is a solo violin piece, then likely double stops
+  // should be chosen"): the one bowed part, alone or over a keyboard or guitar (at most two other
+  // parts), no string ensemble, no orchestra. Its soloist plays its chords and its voices with one
+  // bow, as double stops, unless no hand stops most of them (PJ_SOLO_DOUBLESTOPS=0: as before).
+  static const bool kSoloStops = knob("PJ_SOLO_DOUBLESTOPS", 1) > 0;
+  const bool soloPiece = kSoloStops && s.bowedParts == 1 && !s.ensemblePart && !s.orchestral && s.otherParts <= 2;
   if (!c.chords) pick(BowedChoice::kOne, 1, "one line");
   else if (c.most >= 5) pick(BowedChoice::kSection, 0, strf("%d notes at once: no hand, no desk of players", c.most));
   else if (c.three >= 0.15 && c.held >= 0.8)
     pick(soloish ? BowedChoice::kFew : BowedChoice::kSection, soloish ? few : 0,
          strf("chords of three or four held (%.0f %% of the onsets, %.1f s): a pad", 100 * c.three, c.held));
+  // (the solo piece after the held chords, which no one bow holds, and before the voices: a solo
+  // violinist's fugue is two or three lines on one instrument, unless one hand cannot stop them)
+  else if (soloPiece && c.stoppable >= 0.5 && !(c.lines >= 0.05 && lined && double(linedStopped) / lined < 0.8))
+    pick(BowedChoice::kOne, 1, strf("its chords as double stops: a solo piece (%.0f %% stopped)", 100 * c.stoppable));
   else if (c.unisons >= 0.02) pick(BowedChoice::kFew, few, strf("unisons (%.0f %% of the notes): two players on one note", 100 * c.unisons));
   else if (c.lines >= 0.05 && lined && double(linedStopped) / lined < 0.8)
     pick(BowedChoice::kFew, few, strf("lines moving on their own (%.0f %% of the onsets), one hand cannot hold them", 100 * c.lines));
@@ -2089,6 +2249,7 @@ BowedChoice bowedVoices(const std::vector<BowedNote>& in, const BowedSetup& s) {
   if (f == "one") c.kind = BowedChoice::kOne, c.players = 1, why = "PJ_SOLO_STRINGS=one";
   else if (f == "few") c.kind = BowedChoice::kFew, c.players = few, why = "PJ_SOLO_STRINGS=few";
   else if (f == "section") c.kind = BowedChoice::kSection, c.players = 0, why = "PJ_SOLO_STRINGS=section";
+  else if (f == "old") c.kind = BowedChoice::kOne, c.players = 1, c.chords = false, why = "PJ_SOLO_STRINGS=old: one, every key as before";
   else if (gMode < 0) c.kind = BowedChoice::kOne, c.players = 1, c.chords = false, why = "the director off: one, every key as before";
   else forced = false;
   (void)forced;

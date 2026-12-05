@@ -46,6 +46,17 @@ bool woodPerc(const Instrument& inst) {
   return std::strcmp(inst.name, "claves") == 0 || std::strcmp(inst.name, "wood-blocks") == 0;
 }
 
+// The blocks' output: 0.18 set by the peak (~0.8 at velocity 100), the drum calibration's rows measured so. Their
+// kit gain was then +9.3 dB (the Standard kit; +9.0, +9.4 the others), of which a voice gives +6 into the room
+// and the rest to the direct sound alone (drumkit.cc drumTrimDb): their room 3.3 dB under every other drum's.
+// The model's own output 3.4 dB higher (x1.48, 0.266) and the rows moved by as much: the whole gain in the
+// voice, direct sound as before, the room +3.4 dB. -inst wood-blocks alone 3.4 dB louder (it stood ~9 dB under
+// the common loudness). PJ_BLOCKS_GAIN=0.18: as before.
+double blocksGain() {
+  static const double g = knob("PJ_BLOCKS_GAIN", 0.266);
+  return g;
+}
+
 WoodPercModel::WoodPercModel(const Instrument& inst)
     : Tube(inst), kind_(std::strcmp(inst.name, "claves") == 0 ? kClaves : kBlocks), set_(inst.fs) {
   if (kind_ == kClaves) {
@@ -58,7 +69,7 @@ WoodPercModel::WoodPercModel(const Instrument& inst)
   } else {
     define(0, kBlockData[0].f0, 0);
     define(1, kBlockData[1].f0, 0);
-    gain_ = knob("PJ_BLOCKS_GAIN", 0.18);  // (by the peak: ~0.8 at velocity 100)
+    gain_ = blocksGain();
   }
 }
 

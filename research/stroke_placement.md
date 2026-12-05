@@ -1,6 +1,6 @@
 # Where the strokes land: placement that follows the music
 
-Status: 2026-11-15. A design; nothing is built. It is for the physical drums (`toms.md`,
+Status: 2026-11-15. A design; nothing was built when written. (2026-12-05: built since, on the ride's bow only: the place held by phrases and moved, two times in three to the other side (7.2), `CymbalPlayer::bowPlace`, `src/cymbal.cc`; the heads' places (snare, toms) do not drift.) It is for the physical drums (`toms.md`,
 `jazz_drums.md`, `cymbal_plan.md`), whose models take a stroke's place on the head or the cymbal.
 The present drums (the circuit snare and toms) have no place to give.
 

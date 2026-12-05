@@ -5,19 +5,108 @@
 
 #include "knob.h"
 
+#ifdef __AVX512F__
+#include <immintrin.h>
+#endif
+
 namespace pajupilli {
 
 namespace {
 constexpr int kTex = 8192;
 double urand(Rng& s) { return s.unit(); }
+
+#ifdef __AVX512F__
+// The wire ends' heights and speeds on the head, several ends at once (each its own sums, so the ends' chains
+// of adds run side by side), each sum in exactly the order gcc's vectorised loop `z += phi[k] * q[k]` gives
+// (-O3 -ffast-math, 512-bit: 16 lanes over the whole sixteens, then the lanes halved 16 -> 8 -> 4 -> 2 -> 1;
+// the rest 8, 4 and one at a time on the partial sums), so the output is the same to the bit: the brush on a
+// plate is chaotic, and any other order drifts it.
+inline float red4(__m128 a) {
+  a = _mm_add_ps(a, _mm_movehl_ps(a, a));
+  return _mm_cvtss_f32(_mm_add_ss(a, _mm_shuffle_ps(a, a, 0x55)));
+}
+inline __m128 half8(__m256 a) { return _mm_add_ps(_mm256_castps256_ps128(a), _mm256_extractf128_ps(a, 1)); }
+inline __m256 half16(__m512 a) {
+  return _mm256_add_ps(_mm512_castps512_ps256(a), _mm256_castpd_ps(_mm512_extractf64x4_pd(_mm512_castps_pd(a), 1)));
+}
+// The sum's end: A the sixteen lanes over [0, m16), then [m16, n).
+inline float finish(__m512 A, const float* phi, const float* x, int m16, int n) {
+  int i = m16, rem = n - m16;
+  float s;
+  if (rem >= 8) {
+    __m256 a8 = _mm256_fmadd_ps(_mm256_loadu_ps(phi + i), _mm256_loadu_ps(x + i), half16(A));
+    __m128 a4 = half8(a8);
+    s = red4(a4);
+    i += 8; rem -= 8;
+    if (rem >= 4) {
+      a4 = _mm_fmadd_ps(_mm_loadu_ps(phi + i), _mm_loadu_ps(x + i), a4);
+      s = red4(a4);
+      i += 4;
+    }
+  } else {
+    s = red4(half8(half16(A)));
+    if (rem >= 4) {
+      s = red4(_mm_fmadd_ps(_mm_loadu_ps(phi + i), _mm_loadu_ps(x + i), _mm_set_ss(s)));
+      i += 4;
+    }
+  }
+  for (; i < n; ++i) s = std::fma(phi[i], x[i], s);
+  return s;
+}
+#endif
 }  // namespace
+
+#ifdef __AVX512F__
+namespace {
+// W ends' sums side by side over the whole sixteens, then each finished on its own.
+template <int W>
+inline void dots(const float* p0, size_t stride, const float* q, const float* v, int n, float* zs, float* vs) {
+  const int m16 = n & ~15;
+  __m512 z[W], w[W];
+  for (int c = 0; c < W; ++c) z[c] = w[c] = _mm512_setzero_ps();
+  for (int k = 0; k < m16; k += 16) {
+    const __m512 qk = _mm512_loadu_ps(q + k), vk = _mm512_loadu_ps(v + k);
+    for (int c = 0; c < W; ++c) {
+      const __m512 a = _mm512_load_ps(p0 + c * stride + k);
+      z[c] = _mm512_fmadd_ps(a, qk, z[c]);
+      w[c] = _mm512_fmadd_ps(a, vk, w[c]);
+    }
+  }
+  for (int c = 0; c < W; ++c) {
+    zs[c] = finish(z[c], p0 + c * stride, q, m16, n);
+    vs[c] = finish(w[c], p0 + c * stride, v, m16, n);
+  }
+}
+}  // namespace
+#endif
+
+void Brush::heights(const float* q, const float* v, int i0, int na) {
+#ifdef __AVX512F__
+  int i = i0;
+  for (; i + kBlock <= na; i += kBlock) dots<kBlock>(row(i), stride_, q, v, n_, &zs_[i], &vs_[i]);
+  for (; i < na; ++i) dots<1>(row(i), stride_, q, v, n_, &zs_[i], &vs_[i]);
+#else
+  const int n = n_;
+  for (int i = i0; i < na; ++i) {
+    const float* phi = row(i);
+    float zs = 0, vs = 0;
+    for (int k = 0; k < n; ++k) { zs += phi[k] * q[k]; vs += phi[k] * v[k]; }
+    zs_[i] = zs; vs_[i] = vs;
+  }
+#endif
+}
 
 Brush::Brush(double fs, Surface& head, const BrushSpec& spec, uint32_t seed)
     : head_(head), s_(spec), fs_(fs), dt_(1 / fs),
-      n_(spec.modes > 0 ? std::min(spec.modes, head.modes()) : head.modes()), rng_((uint64_t(4711) << 32) | seed) {
+      n_(spec.modes > 0 ? std::min(spec.modes, head.modes()) : head.modes()), rng_(streamSeed(Stream::kBrushLayoutBuilt, seed)) {
   full_.assign(head.modes(), 0.0f);
-  tip_.resize(s_.tips);
-  phi_.assign(size_t(s_.tips) * n_, 0.0f);
+  tip_.assign(s_.tips, Tip{});  // (laid out at each stroke: nothing drawn before the player has reseeded it)
+  // (Each end's row on a cache line of its own, padded to whole lines: the rows are read in sixteens.)
+  stride_ = (n_ + 15) & ~15;
+  phi_.assign(size_t(s_.tips) * stride_ + 16, 0.0f);
+  phi0_ = phi_.data() + ((64 - reinterpret_cast<uintptr_t>(phi_.data()) % 64) % 64) / sizeof(float);
+  zs_.assign(s_.tips, 0.0f);
+  vs_.assign(s_.tips, 0.0f);
   // The grain: heights at one grain's spacing, each a little like its
   // neighbour (the wire end is as wide as a grain or two), unit rms.
   tex_.resize(kTex);
@@ -43,7 +132,6 @@ Brush::Brush(double fs, Surface& head, const BrushSpec& spec, uint32_t seed)
   }
   const float g2 = float(1 / std::sqrt(sum2b / kTex));
   for (float& t : tex2_) t *= g2;
-  layout();
 }
 
 void Brush::layout(double share) {
@@ -62,7 +150,7 @@ void Brush::layout(double share) {
 }
 
 double Brush::heightAt(int i) const {
-  const float *phi = &phi_[size_t(i) * n_], *q = head_.q();
+  const float *phi = row(i), *q = head_.q();
   float z = 0;
   for (int k = 0; k < n_; ++k) z += phi[k] * q[k];
   return z;
@@ -75,7 +163,7 @@ void Brush::shapes(int i) {
   const double px = x_ - s * t.u + c * t.w, py = y_ + c * t.u + s * t.w;
   const double r = std::min(std::hypot(px, py), 0.97 * head_.radius());
   head_.shape(r, std::atan2(py, px), full_.data());
-  std::copy(full_.begin(), full_.begin() + n_, phi_.begin() + size_t(i) * n_);
+  std::copy(full_.begin(), full_.begin() + n_, row(i));
 }
 
 void Brush::place(double x, double y, double angle) { xTo_ = x; yTo_ = y; angTo_ = angle; }
@@ -197,7 +285,7 @@ void Brush::step() {
   const double contact = s_.contact * (mode_ == kRest ? restStiff_ : 1.0), grain = s_.grain * (mode_ == kRest ? restGrain_ : 1.0);
   for (int i = 0; i < nt; ++i) {
     Tip& t = tip_[i];
-    const float* phi = &phi_[size_t(i) * n_];
+    const float* phi = row(i);
     if (i >= active_) continue;  // (held back in the air)
     const double fFan = kf * (zHandle_ - t.h - t.z) + (cOwn + cTip) * (vHandle_ - t.v) + cAll * (vHandle_ - vbar);
     fHandle -= fFan;
@@ -215,13 +303,23 @@ void Brush::step() {
       const double f = c - std::floor(c) - 0.5;
       g += s_.ridge * (1 / 3.0 - 4 * f * f);  // (its mean 0)
     }
-    float zs = 0, vs = 0;
+    // (Where the head's heights were read the old way, behind two calls to the surface: the barrier keeps gcc's
+    // -ffast-math reassociation of what follows as it was, so the output stays the same to the bit.)
+    float zs, vs;
     {
       const float *q = head_.q(), *v = head_.v();
-      for (int k = 0; k < n_; ++k) { zs += phi[k] * q[k]; vs += phi[k] * v[k]; }
+      // (The head stands still while the ends are worked out, only its forces gather: kBlock ends' heights at
+      // a time, side by side, their rows then still at hand for the pushes. 2026-12-05: the brush on
+      // crash-cymbal-2 1.6e9 -> 1.1e9 cycles in 10 s of random playing, the output the same to the bit.)
+      if (i % kBlock == 0) heights(q, v, i, std::min(i + kBlock, std::min(active_, nt)));
+      zs = zs_[i]; vs = vs_[i];
     }
     const double zh = zs, vh = vs;
-    const double pen = zh + g - t.z;  // how far the end is into the film
+    // How far the end is into the film. (Summed as gcc's -ffast-math summed it when the heights were found here:
+    // (g - z) + zh; the barrier keeps it so, the output the same to the bit.)
+    double gz = g - t.z;
+    asm("" : "+x"(gz));
+    const double pen = gz + zh;
     double fc = 0;
     if (pen > 0) {
       fc = stiff_ * contact * pen * std::max(0.0, 1 + s_.contactLoss * (vh - t.v));
@@ -250,7 +348,7 @@ void Brush::step() {
     force_ += float(fc);
   }
   vHandle_ += dt_ * fHandle / s_.handle;
-  zHandle_ += dt_ * vHandle_;
+  zHandle_ = std::fma(dt_, vHandle_, zHandle_);  // (fused, as gcc fused it before: the same to the bit)
 }
 
 }  // namespace pajupilli

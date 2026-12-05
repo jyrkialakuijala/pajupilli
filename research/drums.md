@@ -1,6 +1,6 @@
 # Drum kits from recordings: physical models fitted to what is heard
 
-Status: requirements and research plan only (2026-11-13). Nothing here is implemented yet.
+Status: requirements and research plan only (2026-11-13). Nothing here was implemented when written. (2026-12-05: the drums are built since, as physical models: `src/kick.cc`, `src/snare.cc`, `src/sticksnare.cc`, `src/tom.cc`, `src/hihat.cc`, `src/cymbal.cc`, `src/drumkit.cc`; see MANUAL.md "MIDI files", the drum kit.)
 
 The project's drums should be built the way its winds and synths are: as physical systems whose
 sound comes from their dynamics, not from stored samples. What is new is where the parameters come

@@ -25,6 +25,10 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   // mezzo-forte to its loudest lips its F#3..F#4 sat +10..+23 c sharp from velocity 90 to 110 (-note: +10, +15, +15,
   // +14 c at F#3, A3, C4, F#4), on the curve within +-2 c at 64..110 but F#3 at 110 (+12); 0: the line, as before)
   if (!std::strcmp(inst_.name, "muted-trumpet") && !inst_.plainLips && knob("PJ_LIPCURVE_MUTED", 1) > 0) lipCurve_ = true;
+  // (a section's seat, its plain lips without the ff form, PJ_LIPCURVE_SECTION: the calibration's curve too. On the line its
+  // trumpets, blown from the chest (PJ_BRASS_VELDYN 1.6), sat 9 c under their aim at velocity 100 (F4: -6, -12, -8 c, the
+  // seats' own +3, -3, +1), the section's tuning sd 5.6 c; 0: the line, as before)
+  if (inst_.plainLips && knob("PJ_LIPCURVE_SECTION", 1) > 0) lipCurve_ = true;
   kRollLip_ = knob("PJ_ROLLLIP", 0.06);   // lip bend: the lips' resonance x e^(+-0.06)
   kP_ = knob("PJ_P", 1);
   air_ = knob("PJ_AIR", 0.35);
@@ -83,6 +87,16 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   kBellSoft_ = knob("PJ_BELLTURN_SOFT", -12);
   kBellLoud_ = knob("PJ_BELLTURN_LOUD", 12);
   bellK_ = 1 - std::exp(-2 * M_PI * knob("PJ_BELLTURN_HZ", 400) / fs_);
+  // The horn's bell turned as the bell it is (PJ_HORN_BEAM, 0 until heard; 1: instead of the shelf above): the dynamics move its
+  // pose, its angle off the listener 60 degrees at pianissimo, 30 at mezzo-forte (the reference: heard
+  // as before), 5 at fortissimo, and what that does to the sound is the bell's beam: above ka ~ 1
+  // (its 155 mm radius narrowed by the hand to an aperture of ~115 mm: 480 Hz) the sound narrows to a
+  // lobe ((1 + cos) / 2)^4, above ~2.9 times that (1380 Hz) ^12, as the trumpet's (src/midifile.cc
+  // kBeams, its 900 / 2500 Hz from a 64 mm bell). In a room each path hears the beam by its own
+  // angle (Tube::beamOn); dry, the two bands toward the listener. From pp to ff the highs then move
+  // ~15 dB and the band from 480 Hz ~6 (the shelf: 24 dB over everything above 400 Hz).
+  kHornBeam_ = kBellTurn_ && knob("PJ_HORN_BEAM", 0) > 0;  // (off until heard)
+  for (int b = 0; b < 2; ++b) hornK_[b] = float(1 - std::exp(-2 * M_PI * hornFc_[b] / fs_));
   kLegatoGap_ = knob("PJ_HORNLEGATO", 0.04);
   // (not the horn: its share is 0.7 already, and lowered there its soft notes stopped speaking and
   // its slurs settled slower, 224 -> 346 ms at the 90th percentile; brass/sci.md)
@@ -776,7 +790,29 @@ void HornPlayer::render(float* out, int n) {
         }
       }
     }
-    if (kBellTurn_) {  // (after the ear: the player hears the horn, not the hall)
+    if (kHornBeam_) {  // (after the ear: the player hears the horn, not the hall)
+      constexpr double deg = M_PI / 180, ref = 30 * deg;
+      const double want = std::clamp(dyn_ + breathCtl_ + bellVel_, 0.0, 1.0);
+      const double to = want < 0.5 ? ref + 60 * deg * (0.5 - want) : ref - 50 * deg * (want - 0.5);
+      hornAng_ += (1 - std::exp(-bdt / 0.15)) * (to - hornAng_);
+      if (horn_.beamBands() > 0) {
+        if (std::abs(hornAng_ - hornPosed_) > 0.15 * deg) {
+          hornPosed_ = hornAng_;
+          horn_.setBellPose(hornAng_, 0);
+        }
+      } else {
+        // (dry: each band's lobe toward the listener over its lobe at the reference pose)
+        const double c = std::cos(hornAng_), c0 = std::cos(ref);
+        const float g1 = float(std::pow((1 + c) / (1 + c0), hornN_[0]) - 1);
+        const float g2 = float(std::pow((1 + c) / (1 + c0), hornN_[1]) - 1);
+        for (int j = 0; j < m; ++j) {
+          const float x = out[i + j];
+          hornLp_[0] += hornK_[0] * (x - hornLp_[0]);
+          hornLp_[1] += hornK_[1] * (x - hornLp_[1]);
+          out[i + j] = x + g1 * (hornLp_[1] - hornLp_[0]) + g2 * (x - hornLp_[1]);
+        }
+      }
+    } else if (kBellTurn_) {  // (after the ear: the player hears the horn, not the hall)
       const double want = std::clamp(dyn_ + breathCtl_ + bellVel_, 0.0, 1.0);
       const double db = want < 0.5 ? kBellSoft_ * (0.5 - want) * 2 : kBellLoud_ * (want - 0.5) * 2;
       bellDb_ += (1 - std::exp(-bdt / 0.15)) * (db - bellDb_);

@@ -39,11 +39,18 @@ class HarmoniumModel : public Tube {
   void release(int midi);
   void setFeet(double pa, double tau) { feetP_ = pa; feetTau_ = tau; }
   void setFeetPressure(double pa) { feetP_ = pa; }
+  // The double expression (research/reed_organ.md 2.2 item 4, 8.1 item 3): each half of the keyboard (bass C2-E4,
+  // treble F4-C7) its own chamber, its inlet valve regulating it to at most `pa` (the knee lever's opening: a
+  // large value, the knee out, the half following the feet). The feet's pressure is the most either half gets.
+  void setHalf(int h, double pa) { set_[h & 1] = pa; }
+  static bool doubleExpression();
+  static int halfOf(int midi);
   void voiceKey(int midi, double db);
   // The feet's tremolo (a file's mod wheel, 0..1): the treading made deliberately uneven, faster and deeper
   // (research/reed_organ.md 8.3, "CC1: the treading tremolo depth"; Karg-Elert's tremolo by the feet).
   void setTremolo(double w) { tremW_ = w; }
   double wind() const { return pL_; }
+  double halfWind(int h) const { return pH_[h & 1]; }
   bool asleep() const { return active_.empty(); }
   double testResponse() const override { return last_; }
   const float* takeSide(int n) override;
@@ -55,9 +62,14 @@ class HarmoniumModel : public Tube {
     std::vector<uint8_t> back;    // per reed: a back row (under the lids)
     std::vector<double> q;        // per reed: its pallet's damping (the cell's Q)
     std::vector<double> kick;     // per reed: the hammer's start (m/s at full velocity; 0: none)
-    double open = 0, speed = 250, area = 30e-6;
+    std::vector<double> area;     // per reed: its own pallet's area (m^2)
+    double open = 0, speed = 250;
     bool down = false;
+    int half = 0;                 // (0 bass, 1 treble: its chamber)
     float pan = 0;
+    // The Percussion hammer's own felt thump (8.1 item 6): one sine period (the derivative of the hammer's
+    // raised-cosine push on the air), its length and amplitude; pos counts the samples (2x rate).
+    double tickAmp = 0, tickLen = 0, tickPos = 1e9;
     float voice = 1;  // (the reeds' voicing: their sound's gain, -play's key level)
   };
   void controlStep() override {}
@@ -66,7 +78,12 @@ class HarmoniumModel : public Tube {
   std::vector<int> active_;
   double fs2_;
   bool expression_;
-  double feetP_ = 0, feetTau_ = 0.05, pL_ = 0, use_ = 0, tread_ = 0, tremW_ = 0, tremNow_ = 0;
+  double feetP_ = 0, feetTau_ = 0.05, pL_ = 0, use_ = 0, tread_ = 0, tremW_ = 0, tremNow_ = 0, useAvg_ = 0;
+  double set_[2] = {1e9, 1e9}, pH_[2] = {0, 0};
+  int forte_ = 0;            // the forte lids: 0 shut, 1 expressif (lifted by the wind), 2 fixe (open)
+  bool metaphone_ = false;   // the shutters under the lids closed
+  double lid_[2] = {0, 0}, meta_[2] = {0, 0}, aLid_ = 0, aMeta_ = 0;
+  long dbgN_ = 0;
   double front_ = 0, front2_ = 0, back1_ = 0, back2_ = 0, aFront_, aBack_;
   HalfBand downM_, downS_;
   float last_ = 0;
@@ -90,10 +107,13 @@ class HarmoniumPlayer : public Performer {
   double pressure(int velocity) const;
   HarmoniumModel& m_;
   bool down_[128] = {}, sustained_[128] = {};
-  int held_ = 0, vel_ = 80;
+  int held_ = 0, vel_[2] = {80, 80}, feetVel_ = 80;  // (vel_: each half's wind, the knee's; feetVel_: the feet's)
   int keyVel_[128] = {};  // (each sounding key's velocity: the feet tread for the loudest)
-  int windVel();
+  int half(int midi) const;  // (0 without the double expression: one wind)
+  int windVel(int h);
+  bool sounds(int h);
   void easeWind();         // the loudest key still sounding (held or kept by the hold); 0: none
+  double knee(int h) const;  // the half's regulated pressure (Pa; large: the knee out)
 };
 
 }  // namespace pajupilli

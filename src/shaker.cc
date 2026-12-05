@@ -114,6 +114,8 @@ float Shaker::ring(std::vector<Mode>& v, int from, int n) {
 Shaker::Shaker(double fs, Type type, uint32_t seed) : type_(type), fs_(fs), dt_(1 / fs) {
   this->seed(seed);
   contactA_ = float(std::exp(-dt_ / 80e-6));  // a seed on a gourd (~80 us)
+  scrapeA_ = float(std::pow(0.59, 48000 / fs));  // (exactly 0.59 and 0.9952 at 48 kHz, as written before)
+  chokeK_ = float(std::pow(0.9952, 48000 / fs));
   auto shell = [&](int n, double mass, double e, double L, double pan) {
     Shell s;
     s.L = float(L);
@@ -245,7 +247,12 @@ Shaker::Shaker(double fs, Type type, uint32_t seed) : type_(type), fs_(fs), dt_(
     }
     case Type::kJingleBell: {
       // Sleigh bells: a ball in each, each bell its few modes (STK: 2.5, 5.3,
-      // 6.5, 8.3, 9.8 kHz).
+      // 6.5, 8.3, 9.8 kHz). (All five since 2026-12-05, PJ_JINGLE_MODES 5; 3, the 2.5, 5.3 and 8.3 kHz, as
+      // before. The two added between their neighbours in level and ring; a ball's blow drives each by the
+      // bell's shape where it lands, as the three.)
+      static const int kModes5 = int(knob("PJ_JINGLE_MODES", 5));
+      static const double kJ65 = knob("PJ_JINGLE_G65", 0.8), kJ98 = knob("PJ_JINGLE_G98", 0.45);
+      static const double kJ5Gain = knob("PJ_JINGLE_5GAIN", 0.841);  // (the five at the three's A-weighted level: they were 1.5 dB over at velocities 30-120)
       for (int j = 0; j < 10; ++j) {
         Rattler r;
         r.masses = 1;
@@ -254,14 +261,23 @@ Shaker::Shaker(double fs, Type type, uint32_t seed) : type_(type), fs_(fs), dt_(
         r.e = 0.5f;
         r.mode0 = int(rattleModes_.size());
         const double k = 1 + 0.10 * (ur() - 0.5);
-        addMode(rattleModes_, 2500 * k, 0.40 * (0.7 + 0.6 * ur()), 0.8);
-        addMode(rattleModes_, 5300 * k, 0.30 * (0.7 + 0.6 * ur()), 1.0);
-        addMode(rattleModes_, 8300 * k, 0.20 * (0.7 + 0.6 * ur()), 0.6);
-        r.nmode = 3;
+        if (kModes5 >= 5) {
+          addMode(rattleModes_, 2500 * k, 0.40 * (0.7 + 0.6 * ur()), 0.8);
+          addMode(rattleModes_, 5300 * k, 0.30 * (0.7 + 0.6 * ur()), 1.0);
+          addMode(rattleModes_, 6500 * k, 0.25 * (0.7 + 0.6 * ur()), kJ65);
+          addMode(rattleModes_, 8300 * k, 0.20 * (0.7 + 0.6 * ur()), 0.6);
+          addMode(rattleModes_, 9800 * k, 0.15 * (0.7 + 0.6 * ur()), kJ98);
+          r.nmode = r.perDisc = 5;
+        } else {
+          addMode(rattleModes_, 2500 * k, 0.40 * (0.7 + 0.6 * ur()), 0.8);
+          addMode(rattleModes_, 5300 * k, 0.30 * (0.7 + 0.6 * ur()), 1.0);
+          addMode(rattleModes_, 8300 * k, 0.20 * (0.7 + 0.6 * ur()), 0.6);
+          r.nmode = 3;
+        }
         r.z[0] = -r.gap;
         rat_.push_back(r);
       }
-      gain_ = float(knob("PJ_SHAKER_GAIN", 1.0) * 85);
+      gain_ = float(knob("PJ_SHAKER_GAIN", 1.0) * 85 * (kModes5 >= 5 ? kJ5Gain : 1.0));
       break;
     }
   }
@@ -756,7 +772,7 @@ float Shaker::stepScraper() {
     m.im = im;
     y += m.g * im;
   }
-  const float a = 0.59f;  // 4 kHz one-pole high-pass
+  const float a = scrapeA_;  // 4 kHz one-pole high-pass
   scrapeHp_ = a * (scrapeHp_ + in - scrapeX_);
   scrapeX_ = in;
   return y + 0.1f * scrapeHp_;
@@ -969,7 +985,7 @@ float Shaker::sample() {
   if (choke_ > 0) {  // (the hand on the jingles: what rings dies, ~60 dB in 30 ms)
     --choke_;
     for (std::vector<Mode>* v : {&rattleModes_, &frame_, &head_})
-      for (Mode& m : *v) { m.re *= 0.9952f; m.im *= 0.9952f; }
+      for (Mode& m : *v) { m.re *= chokeK_; m.im *= chokeK_; }
   }
   if (damp_ > 0) {  // (the riqq's soft position: the fingers on the jingles, a ring of ~120 ms at 1)
     static const float kSoft = float(knob("PJ_RIQQ_SOFT", 0.12));
@@ -1042,6 +1058,33 @@ double ShakerPlayer::handSpeed(int velocity, double dynamics, double ex) {
   return top * fastPow(v, ex) * (0.75 + 0.5 * std::clamp(dynamics, 0.0, 1.0));
 }
 
+// The shaker's push lands where the music leans (PJ_SHAKER_BEAT, 1; 0: push and pull by count, as
+// before): of two strokes the one on the stronger place in the beat (the beat over its half, the half
+// over what lies between); but a written accent (12 velocity steps over the last stroke) is a push
+// wherever it falls, and a stroke as much under the last a pull; otherwise they take turns. Eighths:
+// pushes on the beats; sixteenths: on the eighths; accents on the offbeats: pushes there.
+int ShakerPlayer::pushOrPull(int velocity) {
+  static const bool kBeat = knob("PJ_SHAKER_BEAT", 1) > 0;
+  const int turn = hand_;  // (already turned after the last stroke)
+  if (!kBeat) return turn;
+  const SongClock& clk = SongClock::get();
+  int w = -1;
+  if (clk.valid && clk.playing) {
+    const double lead = noteLeadsApplied() ? noteLead(m_.instrument()) / std::max(clk.beatLen, 1e-3) : 0;
+    const double b = clk.beat + lead, f2 = 2 * b - std::floor(2 * b + 0.5);  // (from the nearest half beat)
+    const double f1 = b - std::floor(b + 0.5);
+    w = std::fabs(f1) < 0.07 ? 2 : std::fabs(f2) < 0.07 ? 1 : 0;
+  }
+  int h = turn;
+  if (velocity >= lastVel_ + 12) h = 0;
+  else if (velocity + 12 <= lastVel_) h = 1;
+  else if (w >= 0 && lastWeight_ >= 0 && w != lastWeight_) h = w > lastWeight_ ? 0 : 1;
+  // (two pushes in a row: the hand's way back between them is the pull, unheard, as a player does)
+  lastWeight_ = w;
+  lastVel_ = velocity;
+  return h;
+}
+
 void ShakerPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
@@ -1055,7 +1098,10 @@ void ShakerPlayer::noteOn(int midi, int velocity) {
                     t == Shaker::Type::kJingleBell ? 1.2 : 1.4;
   double v = handSpeed(velocity, dyn_, ex);
   // The shaker's pull is the weaker half of its stroke.
-  if (m_.shaker().type() == Shaker::Type::kShaker && (hand_ & 1)) v *= 0.7;
+  if (m_.shaker().type() == Shaker::Type::kShaker) {
+    hand_ = pushOrPull(velocity);
+    if (hand_ & 1) v *= 0.7;
+  }
   if (t == Shaker::Type::kMaracas) {
     // The maracas' ways, by velocity (PJ_MARACA_CHEST/SLAP/DOUBLE: where each
     // ends): the softest from the chest (a small woosh, then the slap), then

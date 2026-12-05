@@ -407,7 +407,7 @@ void SnarePlayer::control(double dt) {
     const long phrase = long(std::floor(beatNow / 8));
     if (phrase != tapPhrase_) {
       tapPhrase_ = phrase;
-      tapRng_.reseed((uint64_t(0x5a17) << 32) | uint32_t(phrase));
+      tapRng_.reseed(streamSeed(Stream::kSnareTaps, voice_, uint32_t(phrase) & 0xffff));
       const double u = 0.5 + 0.5 * tapRng_.uniform(), w = 0.5 + 0.5 * tapRng_.uniform();
       tapFig_ = u >= kTaps ? -1 : bl < 0.3 ? int(w * 2) * 2 : int(w * 4);  // (fast: the plain figures, 0 and 2)
     }

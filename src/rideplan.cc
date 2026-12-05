@@ -983,7 +983,7 @@ std::vector<BassChoice> planBassChoices(const std::vector<BassPlayed>& bass, con
   std::sort(vel.begin(), vel.end());
   const int med = vel[vel.size() / 2];
   const double phrase = 8 * bpb, last = at.back();
-  Rng rng(0x5c1b);
+  Rng rng(streamSeed(Stream::kBassChoices));  // (one plan a render; was the literal 0x5c1b: re-rolled)
   int added = 0, own = 0, muted = 0, omitted = 0, thumps = 0;
   double excite = 0, exciteAt = 0;
   // (decided before the piece: the share of the bars with a dead note)

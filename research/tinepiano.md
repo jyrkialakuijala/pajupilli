@@ -1,6 +1,6 @@
 # tine electric piano: per-key data, measurements, electronics and flaws for the physical model
 
-Status: 2026-11-19, research only; nothing here is built. SI units. This note sits on top of
+Status: 2026-11-19, research only; nothing here was built when written. (2026-12-05: built since: GM 5, `-inst electric-piano-1`, `src/tinepiano.cc`; see MANUAL.md "Electric piano 1".) SI units. This note sits on top of
 `research/electric_pianos.md` (§3 tine piano, §6 FM piano, §7 model plan) and does not repeat its
 derivations: the tip-loaded cantilever table, the bell-shaped flux function and its harmonic table,
 the Hunt–Crossley hammer numbers, the Shore → modulus conversion. It fills the gaps a modeller needs

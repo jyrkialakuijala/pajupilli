@@ -1,6 +1,6 @@
 # The tonewheel organ tonewheel organ (GM 17, 18, 19) as a physical model
 
-Status: 2026-11-16. Research and plan; nothing is built. GM 17 (Drawbar Organ), 18 (Percussive
+Status: 2026-11-16. Research and plan; nothing was built when written. (2026-12-05: built since: GM 17-19 and `-inst tonewheel` with its manuals and pedal, `src/tonewheel.cc`, `src/rotary.cc`; see MANUAL.md "tonewheel organ and rotary speaker".) GM 17 (Drawbar Organ), 18 (Percussive
 Organ) and 19 (Rock Organ) still go to `lead-calliope` in `src/midifile.cc`'s program table. The
 church organ (`research/church_organ.md`, `src/organ.cc`) is a different instrument and is not
 repeated here. **The rotary speaker is a separate paper, `research/rotary.md`**; this one ends at

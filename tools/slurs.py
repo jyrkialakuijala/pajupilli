@@ -73,6 +73,11 @@ INSTRUMENTS = {
     'english-horn': dict(lo=51, hi=78, kind='reed'),
     'clarinet': dict(lo=50, hi=82, kind='reed'),
     'oboe': dict(lo=58, hi=85, kind='reed'),
+    # (the duduk, the shawm, the shehnai: their starts alone practised so far (attacks), on the reed's bite, 2026-12-05;
+    # their compasses as tools/reedcheck.py plays them)
+    'duduk': dict(lo=57, hi=73, kind='reed'),
+    'shawm': dict(lo=62, hi=74, kind='reed'),
+    'shehnai': dict(lo=60, hi=79, kind='reed'),
     # A transverse flute (src/player.cc): lip and dip move the jet's shape together, the flutist's
     # way into another register (going up the lips forward, the opening narrower, the aim deeper;
     # coming down the reverse); air, a pressure push or ease, only a helper (it costs a little).
@@ -636,6 +641,9 @@ START = {
     'violin': {1: dict(PLAIN), -1: dict(PLAIN)},
     'clarinet': {1: dict(PLAIN), -1: dict(PLAIN)},
     'oboe': {1: dict(PLAIN), -1: dict(PLAIN)},
+    'duduk': {1: dict(PLAIN), -1: dict(PLAIN)},
+    'shawm': {1: dict(PLAIN), -1: dict(PLAIN)},
+    'shehnai': {1: dict(PLAIN), -1: dict(PLAIN)},
     'baroque-flute': {1: dict(PLAIN), -1: dict(PLAIN)},
 }
 for _i, _d in INSTRUMENTS.items():
@@ -1336,7 +1344,16 @@ def tongued(inst, jobs, quick):
     S = ToneSearcher(inst, jobs)
     general = []
     plain = dict(APLAIN)
-    for sign in (1, -1):
+    # (PJ_PRACTICE_KEYS: the general ways kept as practised, every pair touching KEYS practised alone again against
+    # them, an own way kept where it beats its general one by a fifth as below; the other pairs' own ways kept. After
+    # the horn's F2/F#2 calibration moved, 2026-12-05: its own row F#2 -> F2 left F2 dying out of a half-second rest.)
+    kept = []
+    if KEYS:
+        with open(os.path.join(DATA, inst + TAG + '.json')) as f:
+            tones = json.load(f)['tones']
+        general = tones['general']
+        kept = [o for o in tones['own'] if o['from'] not in KEYS and o['from'] + o['interval'] not in KEYS]
+    for sign in ((1, -1) if not KEYS else ()):
         prev = plain
         for iv in intervals(inst):
             cells = [(a, a + sign * iv, 0.5) for a in anchors(inst, sign * iv, 6 if quick else 4)]
@@ -1360,6 +1377,8 @@ def tongued(inst, jobs, quick):
     gen = {(r['interval'], r['dyn']): r['g'] for r in general}
     # Every pair with its general way, on all its occasions: which need their own?
     pairs = tone_pairs(inst, 2 if quick else 1)
+    if KEYS:
+        pairs = [(a, b, d) for (a, b, d) in pairs if a in KEYS or b in KEYS]
     rs = pmap(job_tone_all, [(inst, a, b, d, tknobs(gen[(b - a, d)]), 'tp%d' % i) for i, (a, b, d) in enumerate(pairs)], jobs)
     base = [None if r.get('skip') else min(FAIL, acost(r)) for r in rs]
     groups = {}
@@ -1367,9 +1386,9 @@ def tongued(inst, jobs, quick):
         if c is not None:
             groups.setdefault((b - a, d), []).append(c)
     hard = [(a, b, d, c) for (a, b, d), c in zip(pairs, base)
-            if c is not None and (c >= FAIL or c > max(1.6 * np.median(groups[(b - a, d)]), np.median(groups[(b - a, d)]) + 50))]
+            if c is not None and (KEYS or c >= FAIL or c > max(1.6 * np.median(groups[(b - a, d)]), np.median(groups[(b - a, d)]) + 50))]
     print('%s: %d tongued intervals, %d need their own way' % (inst, len(pairs), len(hard)), flush=True)
-    own = []
+    own = list(kept)
     S2 = ToneSearcher(inst, jobs)
     for (a, b, d, c0) in hard:
         S2.memo = {}
@@ -1383,6 +1402,8 @@ def tongued(inst, jobs, quick):
     path = os.path.join(DATA, inst + TAG + '.json')
     with open(path) as f:
         data = json.load(f)
+    if KEYS:  # (the table's order: as a whole practice writes it)
+        own = sorted(own, key=lambda o: (o['from'], o['interval'], o['dyn']))
     data['tones'] = dict(general=general, own=own, renders=S.n + S2.n + len(TOCC) * len(pairs))
     with open(path, 'w') as f:
         json.dump(data, f, indent=1)

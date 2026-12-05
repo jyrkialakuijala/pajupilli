@@ -2,9 +2,9 @@
 // weight goes to the fifth finger: the top note, the tune's, sounds over the others; the inner notes
 // (the harmony) are played lighter; the bass between, carrying the harmonic rhythm.
 //
-// For the struck and plucked keyboards and their kin whose key velocity is the note's loudness (the
-// pianos, the electric pianos, the celesta, the vibraphone, the marimba, the dulcimer, the harp; not
-// the guitars: their strumming hand voices its own strokes, src/guitarinst.cc), per part:
+// For every instrument whose key velocity is the note's loudness and whose player can voice by touch (voicingKind:
+// the keyboards, mallets, synthesizers as one player; the sections and split parts at PJ_VOICING_SECTION; not the
+// guitars: their strumming hand voices its own strokes, src/guitarinst.cc), per part:
 //   - a chord is the part's notes struck within 30 ms of its first;
 //   - its top note leads where nothing of the part sounds above it (a held melody note over a chord
 //     struck under it makes the chord's top an inner voice; one the pedal holds too, while its tail is
@@ -23,6 +23,10 @@
 //     by 2 velocity units or more on average) is left as it is; a flat or jittered one is voiced;
 //   - the dB become each instrument's own velocity (src/decay_data.h: its level at 40, 64, 100 and 127),
 //     so a vibraphone and a grand are voiced alike to the ear.
+// Across the parts (PJ_VOICING_ACROSS): lines in their own parts that strike together, three or more for 60 % of each
+// one's onsets (a chorale in four parts, a quartet), balanced the same way by each note's rank among those sounding
+// as it starts, at PJ_VOICING_SECTION. The dB are applied again where the director gives a held part's keys new
+// velocities (src/midifile.cc takeKeyVel), to its body's too.
 // PJ_VOICING (1: as above; 0: off; other values scale the dB).
 #pragma once
 
@@ -47,23 +51,28 @@ struct VoicedPart {
 // (the instrument's tail, src/tails.h; a held key counts however faded: the hand keeps the tune).
 bool soundsOver(const char* name, int key, double on, double off, double t, const std::vector<std::pair<double, double>>& pedal);
 
-struct VoicingStats { int chords = 0, parts = 0, played = 0; };
+struct VoicingStats { int chords = 0, parts = 0, played = 0, across = 0; bool acrossPlayed = false; };
 
 // The notes sorted by t. Returns each note's change (dB; 0: none).
 std::vector<double> planVoicing(const std::vector<VoiceNote>& notes, const VoicedPart part[16], VoicingStats* st = nullptr);
 
 // Whether an instrument's chords are voiced so (by its name): 0 not (its own hand plans: the guitars, the
-// banjo; one wind or one bellows for every key: the organs, the accordion, the harmonica, the bagpipe; no
+// banjo, the brass section; one wind or one bellows for every key: the organs, the accordion, the harmonica, the bagpipe; no
 // touch: the harpsichord, the music box; percussion, effects), 1 one player's (the keyboards, mallets,
-// synthesizers), 2 several players' (a section, a divisi part: PJ_VOICING_SECTION of the amounts, 0.67).
+// synthesizers), 2 several players' (a section, a divisi part: PJ_VOICING_SECTION of the amounts, 0.67), 3 a
+// line only (the solo bowed strings: balanced across the parts, a quartet's, not within their double stops).
 int voicingKind(const char* name);
 bool voicedInstrument(const char* name);
+
+// Whether its velocity moves its level enough to voice by (6 dB or more from 40 to 127, rising: not the shawm's,
+// fx-crystal's, fx-goblins', as src/velresponse_data.h has them).
+bool velocityVoices(const char* name);
 
 // A velocity moved by db on the instrument's own curve.
 int voicedVelocity(const char* name, int vel, double db);
 
-// An instrument's level at a velocity (dB against velocity 100; src/decay_data.h, else General MIDI's
-// curve), and its inverse.
+// An instrument's level at a velocity (dB against velocity 100; as a file plays it, src/velresponse_data.h, else
+// its struck note's, src/decay_data.h, else General MIDI's curve, 33.3 dB a decade), and its inverse.
 double velocityDb(const char* name, double vel);
 double velocityForDb(const char* name, double db);
 

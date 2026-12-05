@@ -201,6 +201,20 @@ void FmSynthModel::Env::keyDown(bool d) {
 
 FmSynthModel::FmSynthModel(const Instrument& inst) : Tube(inst) {
   (void)kSinInit;
+  // The line out's high-pass. Algorithm 5's pairs 6 -> 5 (detunes +7 and -7) and 2 -> 1 (+3) put a
+  // sideband at their detunes' difference, ~1-3 Hz: a slow swing of the line, 15-27 dB under the note
+  // (weaknesses.md 2.7). The FM synth's output capacitor and whatever it plays into (a desk's input, a
+  // DI, an amplifier) take it: 12 Hz, 2nd order (PJ_FMPIANO_HP; 0: none, as before 2026-12-05).
+  {
+    const double fc = knob("PJ_FMPIANO_HP", 12);
+    if (fc > 0) {
+      const double w = 2 * M_PI * fc / inst.fs, cw = std::cos(w), al = std::sin(w) / (2 * M_SQRT1_2);
+      const double a0 = 1 + al;
+      hpB_[0] = (1 + cw) / 2 / a0, hpB_[1] = -(1 + cw) / a0, hpB_[2] = (1 + cw) / 2 / a0;
+      hpA_[0] = -2 * cw / a0, hpA_[1] = (1 - al) / a0;
+      hp_ = true;
+    }
+  }
   out_ = std::clamp(int(knob("PJ_FMPIANO_OUT", fmPianoOut() >= 0 ? fmPianoOut() : 2)), 2, 4);
   if (out_ == 3) {
     // The line out (low impedance, flat) into the clean combo, its DI 30 % under it, lined up with
@@ -218,7 +232,7 @@ FmSynthModel::FmSynthModel(const Instrument& inst) : Tube(inst) {
   } else if (out_ == 4) {
     // The Leslies fed the line x PJ_FMPIANO_LESIN (a fortissimo chord into the amps' knees, as the
     // tine piano's), the two together as loud as one (0.54).
-    les_.setup(inst.fs);
+    les_.setup(inst.fs, Stream::kRotaryFmFlaws, Stream::kRotaryFmParts);  // (its own entries, apart from the tine piano's; the voice's pair: seed)
     drive_ = 0.54 * knob("PJ_FMPIANO_LESIN", 1.3);
     trim_ = std::pow(10.0, knob("PJ_FMPIANO_LESLIE_DB", 0.8) / 20);
   }
@@ -227,6 +241,7 @@ FmSynthModel::FmSynthModel(const Instrument& inst) : Tube(inst) {
 void FmSynthModel::resetAir() {
   notes_.clear();
   pos_ = 64;
+  hpZ_[0] = hpZ_[1] = 0;
   if (amp_) amp_->reset();
   les_.reset();
 }
@@ -267,18 +282,32 @@ void FmSynthModel::keyOn(int midi, int velocity) {
     auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
     notes_.erase(it != notes_.end() ? it : notes_.begin());
   }
+  // The generators struck together, as a piano's unison is (PJ_DX_INPHASE; 0: each generator's
+  // operators at their own free-running phases, as before 2026-12-05): each operator's phase drawn
+  // once for the key's generators, which then drift apart at their 1/7 Hz. With the phases apart the
+  // three carriers' sum depended on the draw (the same key, the same velocity: -30 .. -24 dB, a slow
+  // or cancelled start); together it is one voice's at first, the unison's beat over the seconds.
+  // Their sum then coherent: each at 1 / n (the mean level kept; apart, 1 / sqrt(n)).
+  static const bool kInPhase = knob("PJ_DX_INPHASE", 1) > 0;
+  uint32_t phase0[6];
+  for (uint32_t& p : phase0) p = uint32_t(rng_.next() >> 40);  // (24 bits)
   Note n;
   n.midi = midi;
   n.gens.resize(ng);
-  n.norm = 1 / std::sqrt(double(ng));
+  n.norm = kInPhase ? 1.0 / ng : 1 / std::sqrt(double(ng));
   const double f0 = tunedHz(midi);
   const double kRateScale = 44100.0 / instrument().fs;
   for (int gi = 0; gi < ng; ++gi) {
     Gen& g = n.gens[gi];
-    const double dHz = ng > 1 ? kSpread * eitherSide(gi, ng) / 7.0 : 0.0;  // (in hertz: src/detune.h)
     // the generator's own ways: fixed per key and generator (a stream seeded by the two)
     Rng r(streamSeed(Stream::kFmGenerator, uint32_t(midi), uint32_t(gi)));
     auto u = [&r] { return r.sym(); };  // -1 .. 1
+    // (in hertz: src/detune.h). Struck together, each key's generators drift apart each by its own
+    // share, x 1 +- PJ_DX_SPREADVAR (0.35; 0 apart, as before): equal and opposite, the three summed to
+    // nothing at 7/3 s on every key alike (-20 dB at 2-2.5 s, C5).
+    static const double kSpreadVar = knob("PJ_DX_SPREADVAR", kInPhase ? 0.35 : 0.0);
+    const double var = kSpreadVar > 0 ? 1 + kSpreadVar * Rng(streamSeed(Stream::kFmUnisonSpread, uint32_t(midi), uint32_t(gi))).sym() : 1.0;
+    const double dHz = ng > 1 ? kSpread * eitherSide(gi, ng) / 7.0 * var : 0.0;
     const double vary = ng > 1 ? kVary : 0.0;
     for (int i = 0; i < 6; ++i) {
       const OpParams& p = v.op[i];
@@ -293,7 +322,7 @@ void FmSynthModel::keyOn(int midi, int velocity) {
       o.env.init(p.rates, p.levels, ol, scaleRate(midi, p.rs), kRateScale * std::exp(vary * 0.03 * u()));
       o.logfreq = oscFreq(f0 + dHz, p);
       // Key sync off: each operator's phase wherever its free-running oscillator is.
-      o.phase = v.oks ? 0 : uint32_t(rng_.next() >> 40);  // (24 bits)
+      o.phase = v.oks ? 0 : kInPhase ? phase0[i] : uint32_t(rng_.next() >> 40);  // (24 bits)
       o.gain = 0;
     }
   }
@@ -378,7 +407,13 @@ float FmSynthModel::sample() {
     pos_ = 0;
   }
   // (0.25: three carriers at full gain, x 2 each, sum to 6; levels.py sets the instrument's level)
-  const float x = 0.25f * buf_[pos_++];
+  float x = 0.25f * buf_[pos_++];
+  if (hp_) {  // (transposed direct form II)
+    const double y = hpB_[0] * x + hpZ_[0];
+    hpZ_[0] = hpB_[1] * x - hpA_[0] * y + hpZ_[1];
+    hpZ_[1] = hpB_[2] * x - hpA_[1] * y;
+    x = float(y);
+  }
   if (out_ == 3) {
     last_ = float(trim_ * amp_->process(float(drive_ * x)));
   } else if (out_ == 4) {
@@ -434,12 +469,31 @@ void FmSynthPlayer::setHold(bool h) {
       }
 }
 
+// The voice's LFO (bytes 112-116: speed 34, sine, pitch sensitivity 3), its rate as the FM synth's
+// (MSFA lfo.cc: speed 34, 5.6 Hz). The mod wheel brings it to the pitch as the FM synth's wheel assigned
+// to pitch does, at once (the LFO's delay is its own depth's, 0 in this voice); full wheel +-50 c
+// (PJ_FMPIANO_WHEEL_C: General MIDI's mod wheel, a wheel range of ~33 at this voice's sensitivity 3).
+// 0: the wheel does nothing on di and combo (as before 2026-12-05).
+static double fmLfoHz() {
+  const int rate = kEPiano1[112];
+  int sr = rate == 0 ? 1 : (165 * rate) >> 6;
+  sr *= sr < 160 ? 11 : 11 + ((sr - 160) >> 4);
+  return sr * 25190424.0 / 4294967296.0;
+}
+
 void FmSynthPlayer::render(float* out, int n) {
   constexpr int kBlock = 64;
+  static const double kWheelC = knob("PJ_FMPIANO_WHEEL_C", 50), kLfoHz = fmLfoHz();
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
-    m_.setBend(2.0 * roll_);
+    double vib = 0;  // (cents)
+    if (!m_.rotary() && kWheelC > 0) {
+      lfoPh_ += kLfoHz * m / fs_;
+      lfoPh_ -= std::floor(lfoPh_);
+      vib = kWheelC * std::clamp(flutter_, 0.0, 1.0) * std::sin(2 * M_PI * lfoPh_);
+    }
+    m_.setBend(2.0 * roll_ + vib / 100);
     m_.setRotaryFast(flutter_ >= 0.5);  // (the mod wheel: fast from 64, as the organ's)
     m_.process(out + i, m);
   }

@@ -1,6 +1,8 @@
 #include "bore.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 
@@ -54,7 +56,7 @@ void Bore::setBore(const std::function<double(double)>& diameter, double embX, d
   // The foot ends `endLen` past the centre of the last cell (foot - 1): the
   // end branch's tube and the cell's volume take the rest, so the grid does
   // not depend on the foot (a B and a C foot share it, and the hole fit).
-  dx_ = kC * dt_ / kCourantMax;
+  dx_ = kC * dt_ / courant_;
   ec_ = std::max(0, int(std::floor(embX / dx_ - 0.5)));
   x0_ = embX - (ec_ + 0.5) * dx_;
   foot_ = std::min(kCells - 1, int(std::floor((footX - x0_) / dx_ + 0.5)));
@@ -146,6 +148,10 @@ void Bore::buildU() {
     for (int j = 0; j < kLossSections; ++j)
       k.ck[j][i] = float(0.5 * kap * kFitC[j] * (1 + k.a[j]) / d);
   }
+  for (int i = 0; i < kCells; ++i) nlInvS_[i] = i < foot_ && area_[i] > 0 ? float(1 / area_[i]) : 0.0f;
+  for (int i = 0; i < kCells; ++i)
+    // (a valve's port part shut is not the air's speed there, u / S: its flow goes round by the loop)
+    nlInvA_[i] = i < foot_ - 1 && gate_[i] >= 1 && areaI_[i] > 0 ? float(1 / areaI_[i]) : 0.0f;
 }
 
 void Bore::moveStretch(int a, int b, double st) {
@@ -248,6 +254,10 @@ void Bore::step(int ec, float* pOld, float* J, float pRoom) {
   float* __restrict u = s.u();
   // Momentum: every interface (p[n] is an idle cell or the zero pad; past the foot all zero).
   const int n = n_;
+  if (nl_) {
+    stepNonlinear(ec, pOld, J, pRoom);
+    return;
+  }
   for (int i = 0; i < n; ++i) {
     const float un = k.au[i] * u[i] - k.bu[i] * (p[i + 1] - p[i]) - k.ck[0][i] * s.psi[0][i] - k.ck[1][i] * s.psi[1][i] -
                      k.ck[2][i] * s.psi[2][i];
@@ -289,6 +299,92 @@ void Bore::step(int ec, float* pOld, float* J, float pRoom) {
     }
   }
   for (int b = 0; b < nFull_; ++b) p[fullList_[b]] = pFull[b];
+}
+
+// The nonlinear step (setNonlinear): the linear one's terms as they are, and beside them the
+// air's own mass (rho + p / c^2) under the pressure's gradient, the flow's kinetic pressure
+// rho v^2 / 2 (with a shock's viscous pressure), the stiffness gamma p and the flow carrying the
+// pressure along (v dp/dx), all from the same staggered values: v at the interfaces (u / S), its
+// mean at the cells.
+void Bore::stepNonlinear(int ec, float* pOld, float* J, float pRoom) {
+  float* __restrict p = s.p();
+  float* __restrict u = s.u();
+  const int n = n_;
+  constexpr float kRhoF = float(kRho), kInvRC2 = float(1 / (kRho * kC * kC)), kGamma = 1.4f;
+  const float qq = kRhoF * nlQ_ * nlQ_;
+  constexpr float kVMax = float(0.1 * kC), kPMax = float(0.12 * kRho * kC * kC);  // (the guard)
+  constexpr float kConv = 1, kStiff = 1;  // (the convection's and the stiffness's shares: tried apart, 2026-12-05)
+  float* __restrict K = nlK_ + 1;  // (K[-1] reads 0: the cork's side)
+  // The cells' kinetic pressure from this step's flows (u[-1] is the zero pad).
+  for (int i = 0; i < n; ++i) {
+    const float va = u[i - 1] * (i > 0 ? nlInvA_[i - 1] : 0.0f), vb = u[i] * nlInvA_[i];
+    // (the cell's compression: its flows' difference over its area, not the velocities' (a cone's
+    // flow speeds up or slows down along it uncompressed))
+    const float vm = std::clamp(0.5f * (va + vb), -kVMax, kVMax);
+    const float dv = std::max(-kVMax, std::min(0.0f, (u[i] - u[i - 1]) * nlInvS_[i]));
+    K[i] = nlM_[i] * (kConv * 0.5f * kRhoF * vm * vm + qq * dv * dv);
+  }
+  K[n] = 0;
+  const float dtdx = float(dt_ / dx_);
+  for (int i = 0; i < n; ++i) {
+    const float pi = nlM_[i] * std::clamp(0.5f * (p[i] + p[i + 1]), -kPMax, kPMax);
+    const float grad = (p[i + 1] - p[i]) / (1 + kStiff * pi * kInvRC2) + (K[i + 1] - K[i]);
+    // (the flow carried by itself, v dv/dx, taken explicitly: its Lax-Wendroff term, (v dt / dx)^2 / 2
+    // of the flows' second difference, keeps it stable (forward in time and centred in space alone, it
+    // grows) and second order)
+    const float cv = kConv * nlM_[i] * std::clamp(u[i] * nlInvA_[i], -kVMax, kVMax) * dtdx;
+    const float lw = 0.5f * cv * cv * (u[i + 1] - 2 * u[i] + u[i - 1]);
+    const float un = k.au[i] * u[i] - k.bu[i] * grad - k.ck[0][i] * s.psi[0][i] - k.ck[1][i] * s.psi[1][i] -
+                     k.ck[2][i] * s.psi[2][i] + lw;
+    const float du = un - u[i];
+    s.psi[0][i] = k.a[0] * s.psi[0][i] + k.g[0] * du;
+    s.psi[1][i] = k.a[1] * s.psi[1][i] + k.g[1] * du;
+    s.psi[2][i] = k.a[2] * s.psi[2][i] + k.g[2] * du;
+    u[i] = un;
+  }
+  *pOld = p[ec];
+  *J = u[ec - 1] - u[ec];
+  // The nonlinear share of each cell's dp, from the old pressures and the new flows (dt / dx from
+  // the cell's own length: a slide's cells are longer).
+  const float hdt = float(0.5 * dt_ / dx_);
+  const float* __restrict v0 = k.v[0];
+  for (int i = 0; i < n; ++i) {
+    const float va = u[i - 1] * (i > 0 ? nlInvA_[i - 1] : 0.0f), vb = u[i] * nlInvA_[i];
+    const float vm = std::clamp(0.5f * (va + vb), -kVMax, kVMax);
+    const float st = float(stretch_[i]);
+    const float pl = i > 0 ? p[i - 1] : p[i], cp = kConv * 2 * hdt / st * vm;
+    nlDp_[i] = nlM_[i] * (kStiff * v0[i] * (u[i - 1] - u[i]) * kGamma * kInvRC2 * std::clamp(p[i], -kPMax, kPMax) -
+                          0.5f * cp * (p[i + 1] - pl) + 0.5f * cp * cp * (p[i + 1] - 2 * p[i] + pl));
+  }
+  nlDp_[ec] = 0;
+  // The linear continuity, as step() does it.
+  if (listDirty_) listFull();
+  float* __restrict q = s.q;
+  float* __restrict l = s.l;
+  float pFull[kCells];
+  for (int b = 0; b < nFull_; ++b) {
+    const int i = fullList_[b];
+    const float j = u[i - 1] - u[i];
+    const float p0 = p[i], q0 = q[i], l0 = l[i];
+    pFull[b] = k.m[0][0][i] * p0 + k.m[0][1][i] * q0 + k.m[0][2][i] * l0 + k.v[0][i] * j + k.e[0][i] * pRoom;
+    q[i] = k.m[1][0][i] * p0 + k.m[1][1][i] * q0 + k.m[1][2][i] * l0 + k.v[1][i] * j + k.e[1][i] * pRoom;
+    l[i] = k.m[2][0][i] * p0 + k.m[2][1][i] * q0 + k.m[2][2][i] * l0 + k.v[2][i] * j + k.e[2][i] * pRoom;
+  }
+  for (int c = 0; c < n; c += kVec) {
+    if (!dense_[c / kVec]) {
+      for (int i = c; i < c + kVec; ++i) p[i] += v0[i] * (u[i - 1] - u[i]);
+      continue;
+    }
+    for (int i = c; i < c + kVec; ++i) {
+      const float j = u[i - 1] - u[i];
+      const float p0 = p[i], q0 = q[i], l0 = l[i];
+      p[i] = k.m[0][0][i] * p0 + k.m[0][1][i] * q0 + k.m[0][2][i] * l0 + k.v[0][i] * j + k.e[0][i] * pRoom;
+      q[i] = k.m[1][0][i] * p0 + k.m[1][1][i] * q0 + k.m[1][2][i] * l0 + k.v[1][i] * j + k.e[1][i] * pRoom;
+      l[i] = k.m[2][0][i] * p0 + k.m[2][1][i] * q0 + k.m[2][2][i] * l0 + k.v[2][i] * j + k.e[2][i] * pRoom;
+    }
+  }
+  for (int b = 0; b < nFull_; ++b) p[fullList_[b]] = pFull[b];
+  for (int i = 0; i < n; ++i) p[i] += nlDp_[i];
 }
 
 }  // namespace pajupilli

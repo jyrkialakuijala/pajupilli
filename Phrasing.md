@@ -240,7 +240,8 @@ reading, before its own velocity changes, which multiply on top; `PJ_VOICING`, 1
   an accompanying part top +1, inner -1.5, bass 0 (a comping shell's top is not a tune).
 - The dB are the instrument's own: its level at velocities 40, 64, 100, 127 from
   `src/decay_data.h`, interpolated in log velocity; where those are not a rising curve of 6 dB
-  or more (the FM piano's velocity is mostly its tone), General MIDI's 40 dB a decade.
+  or more (the FM piano's velocity is mostly its tone), General MIDI's 40 dB a decade (33.3 since
+  2026-12-05, below).
 - A part whose chords the file voices already is left alone: its tops louder than the rest by
   2 velocity units or more on average. A jitter's chords average zero, and are voiced over it.
   The four played piano files in the collection (Chopin's nocturne and waltz, the Schubert
@@ -251,6 +252,52 @@ reading, before its own velocity changes, which multiply on top; `PJ_VOICING`, 1
 E4 -1.0, bass C3 +0.4. The fundamental moves less than the whole note: E4 alone at 70 against
 61 (the inner's velocity) is -2.4 dB in its loudest 50 ms, at 84 (the top's) +2.9.
 Test: `tools/test.py voicing`.
+
+**Every instrument** (2026-12-05, after the owner heard the pianos: "absolutely great -- we need to do that for
+all the 128x GM instruments (and more)"). `voicingKind` (`src/voicing.cc`) sorts them:
+
+- One player's hands, mallets or keys, the pianos' amounts: the above, and the clavinet (its late and early
+  stops too), glockenspiel, xylophone, tubular bells, kalimba, steel drums, koto, synth strings 1 and 2, synth
+  voice, synth brass 1 and 2, the choir pad, and every pad, lead and effect (`pad-`, `lead-`, `fx-`).
+- Several players', a section or a part split among players (a divisi line, "flute 2"): the string,
+  slow, tremolo and pizzicato sections, choir, voice oohs, the solo brass and reeds, the flutes and
+  recorders, pan flute, whistle, ocarina, shakuhachi, shawm, duduk: `PJ_VOICING_SECTION` of the amounts (0.67:
+  top +2, inner -1.7, bass -0.3), balanced by listening rather than by one hand's weight. Where such a line splits
+  only now and then (a tenth of its onsets chords or less), the line keeps its level and the added notes go under it
+  (top 0, inner -3.7): a second player joining does not lift the first.
+- The solo bowed strings (violin, viola, cello, contrabass, fiddle, the jazz upright): across the parts only
+  (below); their double stops are one bow's.
+- Not voiced: the guitars and the banjo (their hand plans voice their own strokes), the brass section (its
+  arranger seats the lead 1.5 dB over the others, `PJ_BRASS_LEAD_DB`), the organs, the tonewheel,
+  accordion, bandoneon, harmonica, reed organ and bagpipe (one wind or one bellows for every key), the
+  harpsichord and the music box (no touch), the basses, drums and percussion, the sound effects.
+- **The dB on each instrument's curve as a file plays it**: `src/velresponse_data.h`, by `tools/velresponse.py`
+  (three keys, velocities 40, 64, 127 each between two 100s, `-play`, dry, the director's reading and the volume
+  lines set aside, PJ_DIRECTOR=0 PJ_LINES=0). Most follow General MIDI's curve closely (-13 dB at 40, -6.5 at 64,
+  +3.4 at 127: `src/velgain_data.h` puts them there); the choir steeper (-13.3/-8.0/+7.1), the double bass
+  shallower (-7.3/-3.7/+4.0). Three are not a rising curve of 6 dB or more and are not voiced: the shawm (flat),
+  fx-crystal (127 under 100), fx-goblins (5.6 dB). Measured alone (`-seq`), without the file's velocity gains, a
+  flute or a pad hardly follows the velocity (1.6 dB from 40 to 100), and a file all at one velocity is read whole
+  by the director (127 as 100): neither is how a voiced note is heard. Without a row, General MIDI's curve, now
+  33.3 dB a decade (`tools/velcurve.py`'s, was 40: only the FM electric piano used it).
+- **Held parts**: the director gives a lined part's keys their velocities anew (Phrasing.md 2.0, `keyVel`,
+  `bodyVel`); the voicing's dB are kept per note and applied again to both, so the body keeps the balance, not
+  only the attack.
+- **Across the parts**: a chorale written in four parts, a quartet, a brass or wind choir. The parts that are
+  lines (a tenth of their onsets chords or less), voiceable, where three or more strike together (within 30 ms)
+  for 60 % or more of each one's onsets (homophony: a fugue's subject in an inner voice is not pushed down); three
+  such lines at least. Each note by its rank among the lines sounding as it starts (struck with it, or held over
+  it): the top +1 (the melody's part +3), inner -2, bass -0.5 (the melody's part, where it is not on top, 0), times
+  0.67; with fewer than three sounding, nothing. A file whose tops are already louder by 2 or more is left alone.
+  `PJ_VOICING_ACROSS` (1).
+
+**Measured** (a 16-chord chorale at velocity 72, dry, each voice's fundamental, PJ_VOICING 0 against 1): in one
+part, the warm pad top +2.8, inner -1.7 / -1.5, bass -0.4; the string section top +1.1, inner -1.0 / -2.1 (its
+seats scatter a dB or two); in four parts across: warm pads S +1.9, A -0.9, T -1.0, B -0.2; the choir +1.4 / -0.6
+/ -0.5 / -0.1; a string quartet +2.2 / -1.3 / -0.3 / -0.5; trumpets, horn, trombone +1.1 / -0.9 / -1.2 / -0.3.
+Five audio transcriptions in the collection (a choral adagio, BWV 147, Tchaikovsky's string serenade, the Eroica's
+funeral march, Schubert's string trio): 148 to 2074 chords voiced, mostly their string parts; the Haydn quartet
+not across (its parts seldom strike together). Test: `tools/test.py voicing_all`.
 
 **Open:** a guitar's chords (its top string), how the melody's lead grows at the phrase's climax,
 an Alberti or stride accompaniment's own pattern (its bass note leading the bar, its repeated
@@ -377,6 +424,39 @@ that moves on at once; not a key struck again next (it must come up first), not 
 by the director's reading of staccato, the damper's fall at a phrase's end for the harp's and the
 guitars' hands.
 
+### 2.5a A file that keeps its own time, off its grid
+
+`~/midi/quartet.mid` (Haydn, op. 20 no. 4; `listen/haydn-op20-4-quartet.mid`): four bowed parts, every
+velocity 100, one tempo (120 a minute) that is not its beat: its notes lie where a player put them
+(the chords' beat about 0.65 s, 81 to 107 a minute; single notes 30-100 ms before or after it), 33 %
+on the file's grid. The director read that as a played file ("stays out: the file has its own
+performance") and planned only its vibrato; the strings, not winds, had no reading of their own, and
+the volume lines had nothing from the flat velocities: almost no phrasing. Half of it was right: the
+time is played, the dynamics are not.
+
+**Built** (`src/beatgrid.h`, `regridSong` in `src/midifile.cc`; `PJ_REGRID`, 1): where a file is off its
+grid (under 90 %), its velocities flat, few tempo events and at most one time signature, its beats are
+found from its note starts: a dynamic programme over 10 ms frames (Ellis 2007, the beat's length a state
+of its own so that it drifts as a player's does), each beat rewarded by what begins with it, its length
+against the last beat's (60 ln^2) and the piece's (3 ln^2, from the starts' autocorrelation under a
+prior round 0.6 s), the starts between two beats by how simply they divide it (a half, thirds and
+quarters cheap, sixths, eighths, twelfths dearer, none the most). The metre (3 or 4) and its downbeat:
+where the long, the many and the low notes begin. Accepted when two thirds of the starts lie on a beat
+or its half, third or quarter within 6 % of a beat (`PJ_REGRID_FIT`, 0.65). Every event's tick is
+written again on the beats (a start on a simple division snapped to it, else at its place between its
+beats) and the tempo map drawn through them, so every event keeps its second (within a tick: 0.7 ms on
+the quartet; over 2 ms anywhere, the file is left as written). The director then reads it as a
+quantized file (bars, strong and weak beats, phrases, its climax, accents, swells, the hairpins), the
+time staying the file's own (`DirInput::ownTime`: no fermata stretches, climax breath, rubato or final
+ritardando). Not with `-director off`.
+
+The quartet: 157 beats at 92 a minute, 4 to a bar from 2.23 s; 71 % of its starts on a beat or a
+division, 86 % on the new grid; the director: Classical, 14 phrases, climax bar 35, 14 dissonances
+leaned on, 5 runs onward. Its level curve against before: +-1.5 dB (sd), -2 to +4.6 dB at places.
+Of the other files in `~/midi` and the tree, only test material the comparison tools play with the
+director off is caught. Open: whether the beat found is the notation's (here likely its eighth:
+the movement is in 2/4), the downbeat checked only by ear.
+
 ### 2.6 Each program's own
 
 Section 3: what each program's note asks that its player does not do yet; 3.1 ranks them. After 2.1-2.5,
@@ -438,7 +518,7 @@ What each program's player does about its note (4.3), 2026-12-04, read from the 
 | 48 | Timpani | timpani | PARTIAL | One 28 g felt mallet; a key held 0.22 s damped by hand 0.15 s after release, shorter ones ring (MANUAL 4390-4395, src/timpani.cc:258). | No mallet choice (hard/staccato vs soft by phrase character; research/timpani.md 4 lists kinds); damping read from key length only: damp at the part's rests too. |
 | 49 | String Ensemble 1 | strings | DONE | Seats start ~20+-15 ms after the key, back desks later; soft keys ease in over ~130 ms; levels from volume lines; few players move at a change (MANUAL 739-752). | Ensemble 1 starts firmly by design (bow nearer bridge, within 40 ms); a director swell into long held chords would follow the note further. |
 | 50 | String Ensemble 2 | slow-strings | PARTIAL | Players come in over 300 ms, soft strokes, leave over 350 ms (MANUAL 747-750). | No early start: noteLead is 0 from a file (src/instruments.cc:229); begin each chord ~100-200 ms ahead so the swell peaks on the beat. |
-| 51 | Synth Strings 1 | synth-strings-1 | MISSING | Three-line ensemble chorus only (MANUAL 3871, PJ_STRINGS_ENSEMBLE). Not on volume lines (holdsTone, src/midifile.cc:99) and not in the knob ride list (:6772). | Put synth strings on the volume lines (level) and the knob ride (cutoff), riding both continuously like a section breathing. |
+| 51 | Synth Strings 1 | synth-strings-1 | DONE (2026-12-05: on the lines and the knob ride) | Three-line ensemble chorus only (MANUAL 3871, PJ_STRINGS_ENSEMBLE). Not on volume lines (holdsTone, src/midifile.cc:99) and not in the knob ride list (:6772). | Put synth strings on the volume lines (level) and the knob ride (cutoff), riding both continuously like a section breathing. |
 | 52 | Synth Strings 2 | synth-strings-2 | FILE-SIDE / PARTIAL | Slow attack/release in the patch; nothing in timing. | Space between chord changes is the file's; player side: start chords slightly ahead and shorten a held chord's release into the next change. |
 | 53 | Choir Aahs | choir | DONE | Staggered breathing in long notes, each singer out 0.45-0.85 s every 8-15 s (Breathing.md 56); choir on volume lines (lineMeans lungs); director phrase-end taper. | Breath capacity not a budget for phrases (Breathing.md 3-4 [plan]); fine as is for sections. |
 | 54 | Voice Oohs | voice-oohs | DONE | Softer slower onset (half level ~75 ms), breathier, less vibrato, soft "d" on firm keys (MANUAL 914-917); voice division as the choir; volume lines. | Nothing essential. |
@@ -451,7 +531,7 @@ What each program's player does about its note (4.3), 2026-12-04, read from the 
 | 61 | French Horn | horn | DONE | Practised starts 85-150 ms ahead for its long bore (brassSpeakAhead, src/instruments.cc:254); lines with swells; quiet legato. | Nothing essential. |
 | 62 | Brass Section | brass-section | DONE | Keys 90 ms early, each seat by its speaking time, stabs land within 14 ms; releases within ~5 ms (stab) / ~25 ms (long) (MANUAL 602-607); section lines. | Nothing essential. |
 | 63 | Synth Brass 1 | synth-brass-1 | DONE | Filter envelope reach ~velocity^2 (src/lead.h:538 PJ_FLTENV), patch bwah fltEnv 1.6 (src/lead.cc:301). | Nothing essential. |
-| 64 | Synth Brass 2 | synth-brass-2 | PARTIAL | Slower patch (ampA 25 ms, fltA 0.11 s, src/lead.cc:304). | No swells: not on volume lines nor the knob ride; give it lines (level) and a slow cutoff ride on long chords. |
+| 64 | Synth Brass 2 | synth-brass-2 | DONE (2026-12-05: on the lines and the knob ride) | Slower patch (ampA 25 ms, fltA 0.11 s, src/lead.cc:304). | No swells: not on volume lines nor the knob ride; give it lines (level) and a slow cutoff ride on long chords. |
 | 65 | Soprano Sax | soprano-sax | DONE | the player listens and tunes each held note with the lips against the band (src/reedplayer.cc, MANUAL.md:288-292); slurs across the breaks played as practised (src/slurs.h); jaw vibrato | nothing essential; the breath's own fill (Breathing.md 4.3, "reeds with their own air") would make the air across a long phrase physical |
 | 66 | Alto Sax | alto-sax | DONE | jaw vibrato with the director's delay and placement (kCueVibDelay; long notes: half way when exposed, slurred high notes from 1/8-5/8, src/midifile.cc:3736); volume line legato; slurred joins (src/joins.h) | by style (Vibrato.md 8): wide, slow and late in a ballad is only a "try" |
 | 67 | Tenor Sax | tenor-sax | PARTIAL | jazz scoops 40-80 c on accents, phrase starts, leaps up (PJ_SAX_SCOOP, src/reedplayer.cc:142-150); wheel bends (PJ_REEDBEND); flutter tongue exists but only live (pad 2, src/live.cc:204; src/reedplayer.cc:460) | no subtone anywhere (grep: none): soft low notes in a ballad breathier, lip further off the tip; no planned growl at peaks (flutterTongue never driven in -play); no fall-off at phrase ends |
@@ -478,9 +558,9 @@ What each program's player does about its note (4.3), 2026-12-04, read from the 
 | 88 | Lead 8 (bass + lead) | lead-bass+lead | PARTIAL / FILE-SIDE | knob ride: cutoff, emphasis, detune, drive into growing sections, level kept (src/knobride.h, src/midifile.cc:6770) | muddy low runs: player-side a key-tracked darker drive in the bottom octave on fast notes |
 | 89 | Pad 1 (new age) | pad-new-age | FILE-SIDE / PARTIAL | the bell on each attack, slow pad envelope (MANUAL.md pad table) | harmonic rhythm is the file's; pads are not on the volume line (VolumeLines.md:3, 281): a gentle line, and a release overlapping into the next chord |
 | 90 | Pad 2 (warm) | pad-warm | MISSING | two cores into a transformer; slow attack | changes begun early for the slow attack: noteAhead (src/instruments.cc:310) covers basses, pianos, kick only: add the pads by their measured rise time |
-| 91 | Pad 3 (polysynth) | pad-polysynth | MISSING | swept pulse, chorus (MANUAL.md pad table) | the knob ride's section builds (src/knobride.h) not applied to pads: open its filter over 8-16-bar builds; rhythmic pulsing is the file's |
+| 91 | Pad 3 (polysynth) | pad-polysynth | DONE (2026-12-05: on the lines and the knob ride) | swept pulse, chorus (MANUAL.md pad table) | the knob ride's section builds (src/knobride.h) not applied to pads: open its filter over 8-16-bar builds; rhythmic pulsing is the file's |
 | 92 | Pad 4 (choir) | choir-pad | PARTIAL / FILE-SIDE | the choir's singers (src/choir.cc:49): staggered breathing in long notes (Breathing.md 2) | SATB spacing is the file's; breath pauses at section ends: the director's phrase-end breath for this choir |
-| 93 | Pad 5 (bowed) | pad-bowed | MISSING | slip noise, wooden formants (MANUAL.md pad table) | no line: swell into a dissonant chord and ease on its resolution (PJ_DIRECTOR_HARMONY for sustained pads); bow pressure wander (Vibrato.md:404 "try") |
+| 93 | Pad 5 (bowed) | pad-bowed | PARTIAL (2026-12-05: on the lines; the swell into a dissonance open) | slip noise, wooden formants (MANUAL.md pad table) | no line: swell into a dissonant chord and ease on its resolution (PJ_DIRECTOR_HARMONY for sustained pads); bow pressure wander (Vibrato.md:404 "try") |
 | 94 | Pad 6 (metallic) | pad-metallic | FILE-SIDE | four struck or bowed pipes per key | low harmonic density is voicing: the file's |
 | 95 | Pad 7 (halo) | pad-halo | FILE-SIDE / DONE | wandering formants, chorus, own vibrato | nothing |
 | 96 | Pad 8 (sweep) | pad-sweep | MISSING | two ramps, a filter opening over seconds, a phaser at 0.12 Hz | arrivals timed so the sweep peaks on the downbeat: start the key early by the filter's rise (noteAhead), or sync the opening to the bar |
@@ -521,16 +601,16 @@ What each program's player does about its note (4.3), 2026-12-04, read from the 
 
 1. Pianos (GM 1-4): strike the next note of a line just above the last note's decayed tail, from a per-key decay table; voice chords with the top note over the inner notes. **Built 2026-12-04** (2.1 `src/voicing.h`, 2.2 `src/tails.h`; with 2.3 rubato, 2.4 onward runs, 2.5 the pianos' finger legato).
 2. Slow-attack parts start early by their own build time: slow strings (50), warm pad (90), sweep pad (96), soundtrack (98), goblins (102). noteAhead (src/instruments.cc:310) covers only basses, pianos and the kick; brassSpeakAhead (src/midifile.cc:4650) is the model. **Built 2026-12-04** (`padSpeakAhead`, src/instruments.cc; applied with the brass's in src/midifile.cc): an entry after a rest starts early by the time the sound takes, as a file plays it (-play, a C-E-G chord), to come within 10 dB of its loudest, at velocities 50 / 80 / 100: slow strings 0.18 / 0.14 / 0.10 s, synth strings 1 0.20, warm pad 0.12 / 0.18 / 0.21, bowed pad 0.15, sweep pad 0.44 / 0.23 / 0.22, choir pad 0.66 / 0.64 / 0.42, soundtrack 0.56 / 0.59 / 0.66, goblins 0.91 / 0.78 / 0.73; at most 0.7 s and the rest less 30 ms; a chord's keys within 30 ms together; a chord changed with no rest not moved. Measured alone through -seq they differ (the slow strings 0.36 s): the file's way is what is played. The slow strings' and the choir pad's chords then within 10 dB on the beat (0.00 s, from +0.14 and +0.64). Test: `tools/test.py pad_ahead`. Not done: the synth strings 2 (0.03-0.05 s), the halo, new-age, polysynth, metallic pads and the atmosphere: not slow.
-3. Synth strings and pads on the volume lines and knob ride: GM 51, 52, 64, 82, 91, 93, 96 (holdsTone src/midifile.cc:99; knob ride src/midifile.cc:6770).
-4. Violin (41): plan bow changes at the line's low points, up-bow into a growth (VolumeLines.md 3.5); today the bow turns only when it runs out (src/bassinst.cc:1601).
+3. Synth strings and pads on the volume lines and knob ride: GM 51, 52, 64, 82, 91, 93, 96 (holdsTone src/midifile.cc:99; knob ride src/midifile.cc:6770). **Built 2026-12-05.** The synth strings were on the lines already (their family is "strings"); now every held synthesizer is (`synthHolds`, src/midifile.cc; `PJ_LINE_SYNTHS`, 1): the pads but the metallic one (struck pipes), the synth brass and voice, the leads but the bass-and-lead and fusion riffs (they keep a steady level and ride their knobs). The line reaches them as a keyboardist's expression pedal: their dynamics knob (~7.4 dB a unit) and a gain, 20 dB a unit together less the filter's share, and the filter opening with it (`PJ_LINE_SYNTHCUT`, 10 semitones a unit, while a file plays: a swell, not a fader's). On a Romantic chorale against the same off the line: the warm pad 8.3 dB from its least to its crest, its centroid x0.95 -> x1.09; the synth brass 1 8.0 dB, the saw lead 7.4. The knob ride (src/knobride.h) takes the synth strings, both synth brass, the saw lead and the polysynth, warm and new-age pads too (`PJ_KNOBRIDE_PADS`, 1): its cutoff and detune into a section's growth, its resonance a third, no drive. Test: `tools/test.py synth_lines`. Also: a slow pad's chord now takes its early start from its loudest key (a voiced chord's softer inner keys build slower).
+4. Violin (41): plan bow changes at the line's low points, up-bow into a growth (VolumeLines.md 3.5); today the bow turns only when it runs out (src/bassinst.cc:1601). **Built 2026-12-05, the strokes' ways** (`src/bowing.h`, `planBowing`; planned at the end of the director for every bowed part whose joins it plans (the solo bowed strings: violin, viola, cello, contrabass; not yet the string sections, GM 49/50, whose slurs the director does not plan), into the cue `kCueBow`; `PJ_BOWING`, 1): a stroke is a note and the notes slurred to it; each leans down-bow by its place in the bar (the downbeat +0.5, the half bar +0.1, a beat -0.15, off it -0.4/-0.5), up-bow into a growth (its level at its end over its start: up to -1), down-bow for a diminuendo (up to +0.6) or a phrase's tapering last stroke (+0.3); strokes go in turn, a retake (the bow lifted and set again) costing 0.3 where a gap of 0.15 s gives time, 2.5 where none does (`PJ_BOWING_RETAKE`, `_HOOK`, `_GAP`, `_GROW`); the best path by Viterbi. The player (src/bassinst.cc, the new stroke) takes the planned way, a retake set on at the frog or the tip anew; without a cue, in turn as before. On listen/onward.mid (seven bars of slurs and strokes, a pickup): the pickup up-bow, 4 of 5 downbeats down (the fifth follows two strokes with no gap: a hooked stroke costs more), both crescendo strokes up, no hooked strokes; before, the pickup went down-bow after the rest and every downbeat of the first phrase up. `PJ_BOWING_LOG` prints each stroke. Test: `tools/test.py bowing`. **The turns inside a held stroke** (same day, `PJ_BOW_SHARE`, 1): the director passes each stroke's length (`kCueBowLeft`, x the note's own written length; the player takes it x its sounding length, so the holds and the final rit. are in it), and the player shares the bow out over it: the bow the stroke will take (used so far, and the rest at its speed of the last 0.1 s) in as few equal parts as its bow allows, each turn where its part is used. Before, it turned where the hair ran out, which depended on the player's draw (85-100 % of the bow) and left a stub at the note's end. On a line of long notes at 60 bpm (2-8 s) the violin's parts per note were 1.98/1.40/0.55, 1.75/1.84/1.85/2.34/0.15, 1.54/0.39 s and so on, the worst part 0.07 of its note's longest. Now they are 1.96/1.99/1.99, 1.55/1.66/1.53/1.48/1.72, 0.97/0.97, the worst 0.59: a crescendo's later parts, drawn faster, are shorter. The number of turns is the same. Test: `tools/test.py bowing`. Open: the string sections, and a turn's place at the line's low point when a note's parts could fall either side of it.
 5. Viola and cello (42, 43): bow reach on (violin/fiddle only, src/bassinst.cc:1503); cello heavy low, light in thumb position; viola vibrato a little wider.
-6. Steel drums (115): rolls on notes longer than about a beat, the roll easing into phrase ends (missing).
-7. Dulcimer (16): a two-hammer tremolo on long notes, slowing at cadences, as the marimba's roll in src/barsinst.cc.
-8. Marimba (13): end phrases on a single stroke or slow the roll out; today a phrase's last long note still rolls at a fixed rate.
-9. Vibraphone (12): a pedal plan from the notes, lifts at chord changes and half-damping on passing tones (reuse src/pianoplan or the bells' clash test, src/midifile.cc:4924).
-10. Reverse cymbal (120): time the start so the swell peaks and cuts on the target downbeat or note end; today it always peaks 2.2 s after note-on (src/modalinst.cc:1807).
-11. Electric grand (3): add it to the pianist pedal plan with quicker clearing (excluded by grandPiano(), src/pianoinst.cc:39).
-12. Harpsichord (7): agogic micro-delays (15-40 ms) before important notes outside Baroque-only rules (src/director.cc:914, :1085).
+6. Steel drums (115): rolls on notes longer than about a beat, the roll easing into phrase ends (missing). **Built 2026-12-05** (`src/roll.h` MalletRoll, `ModalPlayer` steel pan; `PJ_PAN_ROLL`, 1): a note the director says sounds 0.95 s or more (kCueOwnLen) is rolled while held, the two sticks in turn (13 strokes a second at C4 to 18 at F#6, 10 on the lower pan), each x0.75 of the first stroke with the line's level now, +-6 % in strength, +-8 % in time; keys struck together rolled together. A phrase's last note's roll slows out (item 8's rule). Quarter notes at 80 bpm (0.75 s) not rolled. Test: `tools/test.py rolls`.
+7. Dulcimer (16): a two-hammer tremolo on long notes, slowing at cadences, as the marimba's roll in src/barsinst.cc. **Built 2026-12-05** (`src/roll.h`, `PianoPlayer` for the dulcimer; `PJ_DULCIMER_ROLL`, 1; its draws `Stream::kDulcimerRoll` by the player's seed): a note of 1 s or more sustained by the two hammers in turn, 9 strokes a second at G2 to 12 at A6, x0.8 of the first's hammer speed at the line's level now; a phrase's last note's tremolo slowing out (a cadence). Test: `tools/test.py rolls`.
+8. Marimba (13): end phrases on a single stroke or slow the roll out; today a phrase's last long note still rolls at a fixed rate. **Built 2026-12-05** (`src/barsinst.cc` BarsPlayer, the xylophone too; `PJ_BAR_ROLL_END`, 1): a phrase's last note (kCuePhraseEnd) under 1.2 s (0.8 on the xylophone) is a single stroke left to ring; a longer one is rolled, the roll slowing from 40 % of the note on to 0.55 of its rate at the end (an eased curve), its last stroke by 85 % of the note, the bar left to ring alone. On listen/rollends.mid the 4-beat phrase end's strokes go from 0.09 s apart to about 0.14 s apart, the last at 2.5 s of 3.0. `PJ_ROLL_LOG` prints every stroke. Test: `tools/test.py rolls`.
+9. Vibraphone (12): a pedal plan from the notes, lifts at chord changes and half-damping on passing tones (reuse src/pianoplan or the bells' clash test, src/midifile.cc:4924). **Built 2026-12-05** (`planVibes` in src/midifile.cc; `PJ_VIB_PEDAL`, 1): where a vibraphone part has no sustain pedal of its own (before, every bar let go was damped at once: dry), the pianist's plan (src/pianoplan.h, never read as Baroque: a 20th-century instrument) gives the pedal's times: down through a harmony, a legato change where it changes (a new bass, a new chord), lifts over rests and at the end. Each span the pedal is down is pressed fully where its notes are the harmony's, and half (CC 64 at 64: the damper bar touching, a let-go bar ringing ~1 s) where a quarter or more of its notes are passing tones (under 0.3 s, not among the span's long notes' pitch classes). On listen/vibpedal.mid (8 bars: chords under a melody of long notes, then under runs) a change at every bar, the melody bars full, the run bars half; the chord let go rings on under the melody, +7 dB. `PJ_VIB_PEDAL_LOG` prints the plan. Test: `tools/test.py vib_pedal`.
+10. Reverse cymbal (120): time the start so the swell peaks and cuts on the target downbeat or note end; today it always peaks 2.2 s after note-on (src/modalinst.cc:1807). **Built 2026-12-05** (src/midifile.cc, the reverse cymbal's plan; `ModalPlayer::setRevPlan`; `PJ_REVCYM_PLAN`, 1): each note's target is its own end where that falls on a beat 0.8-5 s after it (as written, always taken), else the bar line or half bar in that span nearest the old 2.2 s peak, drawn to where the band strikes together (two other parts' onsets within 30 ms, or a crash). The swell begins further back in the crash, or waits where its 3 s is too short, so that it peaks and is cut on the target; a key let go earlier no longer cuts it. On listen/revcym-solo.mid the swells peak at 1.99, 7.99 and 12.00 s for targets 2, 8 and 12, gone within 5 ms; as built they peaked at 1.96 (cut by the key's release before its peak), 6.19 and 11.91. `PJ_REVCYM_LOG` prints each. Test: `tools/test.py revcym_plan`.
+11. Electric grand (3): add it to the pianist pedal plan with quicker clearing (excluded by grandPiano(), src/pianoinst.cc:39). **Built 2026-12-05** (`planPianists`, src/midifile.cc; `PJ_PIANIST_EGRAND`, 1): with -pianist an electric grand's part is pedalled by the pianist's plan as the grand's (before it was left out and played dry). The quicker clearing measured, not assumed: dry, after an ordinary lift (not the piece's last, which the grand lets down softly over 1.5 s), the electric grand's dampers take its wound bass E1-C2 down 13-20 dB in 120 ms, as its middle (G3-C4 11-16 dB): the short, lossy wound strings hold no more energy than the middle. So its bass under C3 is cleared in the middle's 60 ms (`PJ_PIANIST_EGRANDCLEAR`, 0.06; `planPedal`'s new `bassClear`, the grand's 0.12 as before) and its changes can come closer to the chord. On listen/egrand-pedal.mid (8 bars at 72, broken chords under a melody, no pedal in the file): 7 legato changes, one at each chord or new bass, down 96 % of the time, the shortest time up 78 ms where the grand's rule holds 120. Test: `tools/test.py pianist`.
+12. Harpsichord (7): agogic micro-delays (15-40 ms) before important notes outside Baroque-only rules (src/director.cc:914, :1085). **Built 2026-12-05** (src/director.cc, before the notes' cues; `PJ_HPSI_AGOGIC`, 1; the director acting, in any style, the roll and touch staying Baroque's): a harpsichord's note that matters comes a little late, the time taken from the silence before it (Couperin's suspension; the note before keeps its written end): an appoggiatura on the downbeat or half bar (a second, seventh or tritone against what sounds under it, falling a step onto something less sharp: 25-35 ms by its sharpness; found within the part too, both hands on one channel, where the harmony's dissonances look only across parts), the long note a run goes to (25), the phrase's crest (20, the rubato lingering on it besides), a long note on the strong beat after shorter ones (15 on the downbeat, 12 on the half bar). At most 40 ms and a quarter of the time from the note before; a chord moved whole; only where no other instrument strikes with it; not under a drummer, not in a trill. On listen/hpsi-agogic.mid (8 bars at 76, read as Classical): 7 of its 42 onsets moved, 23 ms on average; heard +11, +30, +24, +30 ms at beats 10, 12, 18, 28 (planned 12, 31, 25, 31). `PJ_AGOGIC_LOG` prints each. Test: `tools/test.py hpsi_agogic`.
 13. Nylon guitar (25): plucking point toward the bridge at the climax or dissonance, over the soundhole on the resolution (now only on repeated notes, src/guitarinst.cc:700-720).
 14. Saxophones (65-68): a planned growl at peaks using the existing flutter tongue (src/reedplayer.cc:460, live-only now); tenor subtone on soft low ballad notes.
 15. Breath per instrument: the flute breathes more often, the oboe exhales stale air before breathing (one 5 s or 9 s rule for all, src/director.cc:634-641; Breathing.md:526).

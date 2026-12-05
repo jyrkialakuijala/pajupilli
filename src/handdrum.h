@@ -29,6 +29,10 @@
 namespace pajupilli {
 
 bool handDrum(const Instrument& inst);  // -inst conga, bongo, timbale, darbuka
+// -play: a Cuban piece (the son's lanes' reading, src/midifile.cc): where the timbalero plays the cascara.
+bool& cubanPiece();
+// The player's ear on the hand drums' stroke level (PJ_HD_AIM, 0.75; 0: none): the player's and the drum calibration's.
+double handDrumAim();
 
 struct HandDrumSpec {
   HeadSpec head;
@@ -82,6 +86,14 @@ class HandDrum {
   // the head (its blow, or its fingers left there) gives the stroke to the other when that one is
   // free, else the stroke waits until it is off (0: one striker, thrown again at once: a click).
   void strike(double speed, double r, double theta, const Gesture& g, int hand = 0);
+  // The stick on the steel shell (the timbale): at its rim with the head (a rimshot: the head's stroke
+  // goes on beside it) or on its side (the cascara). A contact of its own against the shell's modes at
+  // the place, the stick's share of mass m (kg) at speed (m/s); side: the shell's wall, else its rim.
+  void strikeShell(double speed, double m, bool side);
+  // The free hand laid on the head to stop its ring (the timbalero's damping): fingers and palm, ~0.1 kg,
+  // set down softly at r (a share of the radius) and held there pressing (force N) for `hold` s, its flesh a
+  // damper to the head's motion under it; it lifts as the next stroke lands.
+  void damp(double r, double theta, double force, double hold);
   float sample();
   void reset();
   bool asleep() const { return asleep_; }
@@ -102,6 +114,7 @@ class HandDrum {
     // This stroke's hand (from its Gesture): mass, stiffness, the arm's lift,
     // the fingers left on the head and where they lie (their own shape).
     double mass = 0.03, K = 1e6, lift = 12, muteForce = 0, muteDamp = 0;
+    double r = 0.75;  // (where this stroke landed, a share of the radius: what of it the rim carries)
     std::vector<float> phiMute;
     double gMute = 0;
     // (PJ_HD_HANDS) its force last sample; the fingers' lift time (30 ms; 4 ms with a stroke
@@ -121,6 +134,16 @@ class HandDrum {
   double drive_ = 0, pbar1_ = 0;
   // The shell.
   double sx_[4] = {}, sv_[4] = {}, sw_[4] = {}, sg_[4] = {};
+  // The damping hand's fingers over the rim (damp): a damper to the shell's motion there while that hand is down
+  // (N s/m; 0: no hand on the rim).
+  double rimC_ = 0;
+  // The stick on the shell (strikeShell): its place's share of each mode, its height against the
+  // shell's there and speed (toward the shell), its mass; the contact's force last sample.
+  struct ShellStick {
+    bool active = false, hit = false;
+    double z = 0, v = 0, m = 0.01, a[4] = {};
+    float lastF = 0;
+  } ss_;
   // The microphone.
   std::vector<float> mic_;
   float prev_ = 0, hpC_ = 0, lastC_ = 0;
@@ -161,7 +184,12 @@ class HandDrumPlayer : public Performer {
   void tightNext(double how) { tight_ = how; }
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(6007) << 32) | s); }
+  void seed(unsigned s) override {
+    rng_.reseed((uint64_t(6007) << 32) | s);
+    tRng_.reseed(streamSeed(Stream::kTimbalStroke, s));
+    dRng_.reseed(streamSeed(Stream::kTimbalDamp, s));
+    dHabit_ = -1;
+  }
 
  private:
   double ur();
@@ -174,6 +202,27 @@ class HandDrumPlayer : public Performer {
   double lastT_[2] = {-1e9, -1e9};
   int lastHand_[2] = {1, 1}, lastVel_[2] = {0, 0};
   void darbukaStroke(int midi, int velocity);
+  // The timbalero's own strokes (PJ_TIMBAL_STROKES, -play): the rimshot on an accent, the cascara on the
+  // shell while the part keeps time, the free hand's palm on the head. Which, from the song clock and
+  // what the part has played: its last strokes' beats and velocities.
+  enum TimbalStroke { kTHead, kTRim, kTCascara, kTDamped };
+  TimbalStroke timbalStroke(int drum, int velocity);
+  static constexpr int kTHist = 24;
+  double tBeat_[kTHist] = {}, tAt_[kTHist] = {};
+  int tVel_[kTHist] = {}, tN_ = 0;
+  bool cascara_ = false;
+  Rng tRng_{streamSeed(Stream::kTimbalStroke)};
+  // The free hand damping a ringing head (PJ_TIMBAL_DAMP): a check pending after a head stroke (when, which
+  // drum, how much the stroke asks for it: an accent or rimshot more), the piece's habit (the share of head
+  // strokes damped it leans to, drawn once), its running eagerness, and the counts.
+  void dampCheck();
+  Rng dRng_{streamSeed(Stream::kTimbalDamp)};
+  double dAt_ = -1, dScore_ = 0, dHabit_ = -1, dEager_ = 1, dStrokeBeat_ = 0;
+  int dDrum_ = 0, dHeads_ = 0, dDamped_ = 0;
+ public:
+  int timbalHeads() const { return dHeads_; }
+  int timbalDamped() const { return dDamped_; }
+ private:
   double lastAny_ = -1e9;
   double tight_ = 0;
   double velMean_[2] = {80, 80};  // (each drum's recent velocity: what is an accent here)

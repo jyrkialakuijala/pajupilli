@@ -589,7 +589,10 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
       cands.push_back({fing, press, cv, std::fabs(t.cents) + 0.3 * t.spread + 10 * std::fabs(std::log(press)) + 3 * fing, t});
     }
   };
-  for (double press : kPress) tryPress(press);
+  // (PJ_CAL_PRESSONLY: one breath alone, for measuring what each gives; 0: the list)
+  if (const double only = knob("PJ_CAL_PRESSONLY", 0); only > 0) tryPress(only);
+  else
+    for (double press : kPress) tryPress(press);
   // A low note that speaks only at the strongest breath, or not in tune (the horn's F#2 and G2: its
   // long valve combinations' third partial), is blown harder still, as players blow their low
   // register: x1.7, x2 (PJ_CALHARDER=0: not).
@@ -669,7 +672,10 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
       // in one coarse step of 40 c, -26 to +14 c on F#4 at 0.3; with it 64, 65, 67, 71, 75, 79 hold to the
       // softest, followed in play by the lip curve within -12..+7 c.)
       static const int kSteps0 = int(knob("PJ_CALWALKSTEPS", 0));
-      const int kSteps = ff && !std::getenv("PJ_CALWALKSTEPS") ? ff->steps : kSteps0;
+      int kSteps = ff && !std::getenv("PJ_CALWALKSTEPS") ? ff->steps : kSteps0;
+      // (the soft walk of a form without `soft`: its own fine grid, FFForm::softSteps, the horn's 15)
+      if (const FFForm* form = brassFF(inst); step < 0 && !ff && form && !std::getenv("PJ_CALWALKSTEPS"))
+        kSteps = int(lipContactKnob(inst.name, "PJ_CAL_SOFTSTEPS", form->softSteps, false));
       if (kSteps > 9 && (!found || std::fabs(t.cents) > 15)) found = centreLips(inst, m, bestFing, bestPress, a4, d, lo, hi, kSteps, &c2, &t);
       if (std::getenv("PJ_CALDEBUG"))
         std::fprintf(stderr, "  %d walk to %.2f: %s %+.0f c (lips %.3f)\n", m, d, found ? "centred" : "no slot", found ? t.cents : 0.0, found ? c2 : cv);
@@ -853,7 +859,13 @@ static double earIntoLips(const Instrument& inst, int m, double a4, double cv, d
     x *= std::exp(k);
   }
   if (x == cv) return cv;
-  if (std::fabs(std::log(x / cv)) > 0.35) {
+  // (how far the ear's trim may move the lips; past it the note is left to the ear. The duduk's Bb4 at
+  // mezzo-forte wants x1.447 (alone -120 c): at the old 0.35 (x1.42) left, and every start of it 80-120 ms
+  // that flat before the ear came in. PJ_CALEARFAR, 0.35: as before 2026-12-05. On the duduk only by
+  // default: on every reed it moves ~60 notes' lips, under the other reeds' practised starts and slurs)
+  static const double kFar = knob("PJ_CALEARFAR", -1);
+  const double far = kFar >= 0 ? kFar : std::strcmp(inst.name, "duduk") == 0 ? 0.45 : 0.35;
+  if (std::fabs(std::log(x / cv)) > far) {
     if (std::getenv("PJ_CALDEBUG")) std::fprintf(stderr, "  %d at %.2f: the ear's trim x%.3f: too far, left\n", m, d, x / cv);
     return cv;
   }
@@ -875,7 +887,12 @@ static void reedEar(const Instrument& inst, int m, double a4, double press, Cali
   // trimmed; moved along with the others they broke the loud attack).
   const double mid0 = cal->cover[m], mid = earIntoLips(inst, m, a4, mid0, press, 0.5);
   cal->cover[m] = mid;
-  if (lo < 0.45) cal->coverLo[m] = earIntoLips(inst, m, a4, cal->coverLo[m], press, lo);
+  // (a softest of 0.45 fell between the two: its soft lips kept untrimmed, the duduk's C5 starting -97 c
+  // for 0.1 s at any soft key. PJ_CALEARSOFT=0: as before 2026-12-05; by default the duduk's only, as
+  // PJ_CALEARFAR above)
+  static const double kSoftGapK = knob("PJ_CALEARSOFT", -1);
+  const bool softGap = kSoftGapK >= 0 ? kSoftGapK > 0 : std::strcmp(inst.name, "duduk") == 0;
+  if (lo < (softGap ? 0.4999 : 0.45)) cal->coverLo[m] = earIntoLips(inst, m, a4, cal->coverLo[m], press, lo);
   else if (lo >= 0.5) cal->coverLo[m] = mid;  // (the softest is mezzo-forte itself)
   if (hi > 0.55) {
     const double f = (hi - 0.5) / (kCalDynHi - 0.5);
@@ -1215,7 +1232,14 @@ static void calibrateNoteOnce(const Instrument& inst, int m, double a4, Calibrat
           score = std::max(score, w2);
         }
         if (std::getenv("PJ_CALDEBUG")) std::fprintf(stderr, "  %d natural jet %.2f: %+.0f c wob %.4f score %.4f\n", m, jets[ij], cc, wob, score);
-        if (score < bestScore) { bestScore = score; bestAbs = std::fabs(cc); bestPress = ps[k]; bestJet = jets[ij]; bestC = cc; bestWob = wob; }
+        // (Two jets about as steady (scores within 10 %): the one nearer in tune, as a player settles where
+        // the note is both. The shakuhachi's Tsu, F4: x1.1 -13 c score 0.54, x1.2 -25 c 0.53, the second
+        // taken on 2 % before 2026-12-05. PJ_CALNATTIE=0: the steadier alone, as before)
+        static const double kTie = knob("PJ_CALNATTIE", 0.1);
+        const bool tie = kTie > 0 && bestScore < 1e8 && score < bestScore * (1 + kTie) && score > bestScore / (1 + kTie);
+        if (tie ? std::fabs(cc) < bestAbs : score < bestScore) {
+          bestScore = score; bestAbs = std::fabs(cc); bestPress = ps[k]; bestJet = jets[ij]; bestC = cc; bestWob = wob;
+        }
         if (score < kSteady) break;  // (jets: the nearest the player's first)
       }
       if (std::getenv("PJ_CALDEBUG")) std::fprintf(stderr, "  %d natural: press %.2f jet %.2f score %.3f\n", m, bestPress, bestJet, bestScore);

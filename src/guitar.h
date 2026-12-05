@@ -172,6 +172,8 @@ GuitarSpec jazzGuitar();
 
 class Guitar {
  public:
+  // The voice's own noises (Ensemble's voice number): two guitars never draw the same click.
+  void seedVoice(unsigned v) { clickRng_.reseed(streamSeed(Stream::kGuitarClickVoice, v)); rubRng_.reseed(streamSeed(Stream::kGuitarRubVoice, v)); }
   static constexpr int kStrings = 6, kMaxModes = 128;
   explicit Guitar(double fs, const GuitarSpec& spec = classicalGuitar());
   const GuitarSpec& spec() const { return s_; }
@@ -407,8 +409,8 @@ class Guitar {
   struct Body { float x = 0, v = 0, a11, a12, a21, a22, invMass, rad, side, along, mic = 0; };
   std::vector<Body> body_;
   float bridgeV_ = 0, bridgeVz_ = 0, side_ = 0, acoustic_ = 0;
-  Rng clickRng_{90001};             // the pick's click: its noise, a band-pass's state
-  Rng rubRng_{90002};               // (the sliding fingertip's knocks: their spacing and size)
+  Rng clickRng_{streamSeed(Stream::kGuitarClickVoice)};  // the pick's click: its noise, a band-pass's state (by the voice: seedVoice)
+  Rng rubRng_{streamSeed(Stream::kGuitarRubVoice)};  // (the sliding fingertip's knocks: their spacing and size; by the voice: seedVoice)
   float rubForce(Str& st);          // its force this sample (N)
   float clickX1_ = 0, clickX2_ = 0, clickY1_ = 0, clickY2_ = 0;
   float clickB0_ = 0, clickA1_ = 0, clickA2_ = 0;

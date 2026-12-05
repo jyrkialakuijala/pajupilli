@@ -112,6 +112,7 @@ void ModalSet::setExcitation(int i, const float* shape) { std::copy(shape, shape
 void ModalSet::coefs(Vib& v) {
   const Def& d = v.def;
   v.nv = std::min(int(kModes), (d.n + 15) & ~15);
+  std::fill(v.tmW2, v.tmW2 + kModes, 0.0f);
   const double r = v.ratio * v.glideNow;
   // z: each mode a hair off y's, its sign drawn once for the mode's number.
   static const auto kSplitSign = [] {
@@ -129,6 +130,7 @@ void ModalSet::coefs(Vib& v) {
         continue;
       }
       const double w = 2 * M_PI * f, s = kLn1000 / d.t60[k] + v.dampRate + v.extra[k];
+      if (p == 0) v.tmW2[k] = float(w * w);
       const double wd = std::sqrt(std::max(w * w - s * s, 1e-6)), e = std::exp(-s * dt_);
       const double c = std::cos(wd * dt_), sn = std::sin(wd * dt_);
       v.c00[p][k] = float(e * (c + s / wd * sn));
@@ -218,9 +220,17 @@ void ModalSet::pluck(int i, double force, double rise, double hold, double slip,
   v.pSlip = std::max(slip, dt_);
   v.pT = 0;
   v.pAngle = angle;
+  v.pSmooth = false;
   v.rT = -1;
   if (repluck > 0) touch(i, repluck, v.pRise + v.pHold + v.pSlip);
   v.awake = true;
+}
+
+void ModalSet::smoothRelease(int i) {
+  Vib& v = vib_[i];
+  if (v.pSmooth) return;
+  v.pSmooth = true;
+  v.pSlip = std::max(v.pSlip * std::sqrt(3.0), dt_);  // (6 sigma, sigma = the line's slip / sqrt 12)
 }
 
 void ModalSet::touch(int i, double take, double contact) {
@@ -238,7 +248,7 @@ void ModalSet::touch(int i, double take, double contact) {
   v.rT = 0;
 }
 
-void ModalSet::strike(int i, double mass, double speed, double K, double alpha) {
+void ModalSet::strike(int i, double mass, double speed, double K, double alpha, double klin) {
   Vib& v = vib_[i];
   // The mallet comes down onto the surface (y), from just above it.
   double y = 0;
@@ -249,6 +259,7 @@ void ModalSet::strike(int i, double mass, double speed, double K, double alpha) 
   v.mV = -std::fabs(speed);
   v.mK = K;
   v.mAlpha = alpha;
+  v.mKl = klin;
   v.mT = 0;
   v.awake = true;
 }
@@ -341,8 +352,31 @@ float ModalSet::sample() {
       }
     }
   }
-  // --- The bridge: the vibrators' push, the body's answer.
+  // --- The strings' tension now (Def::ea): stretched by their own swing and the bridge's rise; the
+  // stretch pulls the bridge down through the break angle.
   float Fb = 0;
+  {
+    float xb = 0;
+    bool any = false;
+    for (int i = 0; i < nVib_ && !any; ++i) any = vib_[i].def.ea > 0;
+    if (any) {
+      for (int j = 0; j < kBody; ++j) xb += bx_[j];
+      for (int i = 0; i < nVib_; ++i) {
+        Vib& v = vib_[i];
+        const Def& d = v.def;
+        if (d.ea <= 0) continue;
+        if (!v.awake) { v.tm = d.ea * d.tmSinB * xb; continue; }
+        float st = 0;
+        const float c = float(M_PI * M_PI / (4 * d.tmL));
+        for (int p = 0; p < (d.one ? 1 : 2); ++p)
+          for (int k = 0; k < d.n; ++k) st += float((k + 1) * (k + 1)) * v.x[p][k] * v.x[p][k];
+        st *= c;
+        v.tm = d.ea * (st + d.tmSinB * xb);
+        Fb -= d.ea * d.tmT * d.tmSinB * st;
+      }
+    }
+  }
+  // --- The bridge: the vibrators' push, the body's answer.
   for (int i = 0; i < nVib_; ++i) {
     Vib& v = vib_[i];
     if (!v.awake) continue;
@@ -400,6 +434,11 @@ float ModalSet::sample() {
         F = v.pF * u * u * (3 - 2 * u);
       } else if (v.pT < v.pRise + v.pHold) {
         F = v.pF;
+      } else if (v.pSmooth) {
+        // (an erfc over +-3 sigma, its ends' 0.00135 taken off so it starts at pF and ends at 0)
+        const double z = 6 * (v.pT - v.pRise - v.pHold) / v.pSlip - 3;
+        constexpr double e = 0.0013498980316301;
+        F = v.pF * (0.5 * std::erfc(z * M_SQRT1_2) - e) / (1 - 2 * e);
       } else {
         F = v.pF * (1 - (v.pT - v.pRise - v.pHold) / v.pSlip);
       }
@@ -433,9 +472,9 @@ float ModalSet::sample() {
         F = 0.5 * hi;
         for (int it = 0; it < 30; ++it) {
           const double c = std::max(c0 - G * F, 0.0);
-          const double r = F - v.mK * fastPow(c, v.mAlpha);
+          const double r = F - v.mK * fastPow(c, v.mAlpha) - v.mKl * c;
           if (r > 0) hi = F; else lo = F;
-          const double dr = 1 + v.mK * v.mAlpha * fastPow(std::max(c, 1e-12), v.mAlpha - 1) * G;
+          const double dr = 1 + (v.mK * v.mAlpha * fastPow(std::max(c, 1e-12), v.mAlpha - 1) + v.mKl) * G;
           double Fn = F - r / dr;
           if (Fn <= lo || Fn >= hi) Fn = 0.5 * (lo + hi);
           if (std::fabs(Fn - F) < 1e-9 * (1 + F)) { F = Fn; break; }
@@ -505,6 +544,14 @@ float ModalSet::sample() {
         if (F[c] <= 0) continue;
         const float Fi = F[c] * im * dt;
         for (int k = 0; k < nv; ++k) f0[k] += Fi * d.cShape[c][k];
+      }
+    }
+    // The tension's change: every mode's spring x (1 + dT/T).
+    if (d.ea > 0 && v.tm != 0) {
+      const float g = dt * v.tm;
+      for (int k = 0; k < nv; ++k) {
+        f0[k] -= g * v.tmW2[k] * v.x[0][k];
+        f1[k] -= g * v.tmW2[k] * v.x[1][k];
       }
     }
     // The shell's quadratic coupling.

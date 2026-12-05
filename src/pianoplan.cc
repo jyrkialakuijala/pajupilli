@@ -43,7 +43,8 @@ const char* kModeName[4] = {"by harmony", "linear (finger legato, the long chord
 
 }  // namespace
 
-PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baroque, unsigned seed, const std::string& who) {
+PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baroque, unsigned seed, const std::string& who,
+                         double bassClear) {
   PianoPedalPlan plan;
   if (in.empty()) return plan;
   std::vector<PianoNote> nt(in);
@@ -391,8 +392,8 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
     } else {
       dn = a.t + lagFor(k);
       // (the dampers on the strings long enough to stop them: 60 ms, MAESTRO's shortest tenth;
-      // 120 when a bass under C3 is to be silenced, its energy the largest, §6 P3)
-      const double gmin = bass < 48 ? 0.12 : 0.06;
+      // 120 when a bass under C3 is to be silenced, its energy the largest, §6 P3; bassClear: the instrument's)
+      const double gmin = bass < 48 ? std::max(0.06, bassClear) : 0.06;
       if (dn - up < gmin) up = std::max(lastDown + 0.06, dn - gmin);
       dn = std::max(dn, up + gmin);
     }

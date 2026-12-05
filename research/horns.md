@@ -521,6 +521,8 @@ dynH 1.2) were tried with it: 14 notes past 0.55 for 15 without, so left out.
 
 ---
 
+**N2 built, 2026-12-05 (off, `PJ_BRASS_NL`).** In the leapfrog: (rho + p/c^2) dv/dt = -dp/dx - rho d(v^2/2)/dx and dp/dt = -rho c^2 (1 + gamma p/(rho c^2)) div v - v dp/dx, from the backbore's end (src/bore.cc stepNonlinear). Three things it needed: a Courant number of 0.86 (a compression up to ~15 % faster than c); the convection's Lax-Wendroff term (forward in time and centred, it grows, and the calibration found the loud notes unsteady: the convection off, every note reached ff, it off alone 0); a shock viscosity (von Neumann-Richtmyer, 3 cells' worth on 32 and 20 kHz grids, 2 on 48). The grid then holds the shock's harmonics to a few kHz: the trumpet's ff comes out a little brighter than N1's, the trombone's a little darker. weaknesses.md 10 has the numbers.
+
 ## 7. The player
 
 ### 7.1 Mouth pressure

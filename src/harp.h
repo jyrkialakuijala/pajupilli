@@ -140,6 +140,15 @@ class Harp {
   static constexpr int kRing = 512;
   int nP_ = 0, ringPos_ = 0;
   std::vector<float> pvol_, ring_;      // [patch][mode], [patch][kRing]
+  // The board's highs by the power they send out (PJ_HARP_POWER): the modes from nLow_ up heard by
+  // their sound averaged over every direction (powRad_, Pa at 1 m per unit modal acceleration, the
+  // sign the microphones hear), not through the two microphones' one direction; the modes under it
+  // through the microphones as before (pvolLow_: pvol_ by each mode's share, ringLow_), crossing
+  // over mode by mode (each a resonance: no filter). The sides keep the microphones' whole sound.
+  bool power_ = false;
+  int nLow_ = 0, nHigh0_ = 0, powDelayI_ = 0;
+  float powDelayF_ = 0;
+  std::vector<float> pvolLow_, ringLow_, powRad_, powRing_;
   std::vector<int> tapI_[2];
   std::vector<float> tapF_[2], tapG_[2];
   float accT_[kStrings] = {}, accS_[kStrings] = {};  // how far the board moved each string's end, last sample

@@ -30,13 +30,23 @@ class Rotary {
   // two cabinets side by side: ~0.07), drawn from the seed.
   // speed: all its speeds x this; ratioSlow, ratioFast: the horn's speed over the drum's on chorale
   // and on tremolo (0: PJ_ROTARY_RATIO, 1.6).
-  void setup(double fs, uint32_t seed, double spread = 0, bool log = true, double speed = 1, double ratioSlow = 0,
+  // flaws, parts: the cabinet's two streams' seeds (src/rng.h streamSeed: its owner's entries in
+  // src/streams.h, the instrument's instance and the cabinet's number in it): its flaws, pulleys,
+  // microphones and running noise; its parts' spread.
+  void setup(double fs, uint64_t flaws, uint64_t parts, double spread = 0, bool log = true, double speed = 1, double ratioSlow = 0,
              double ratioFast = 0);
+  // (it is built and drawn at its first sample, process)
+  // Other seeds, its other arguments as they were (the voice's instance, known after the model is
+  // built: src/voice.h seed). Before the first sample.
+  void reseed(uint64_t flaws, uint64_t parts);
   void setFast(bool fast) { fast_ = fast; brake_ = false; }
   // The slow speed x this (a planned nudge on a long note: 1 none).
   void setBoost(double b) { boost_ = b; }
   void setBrake(bool on) { brake_ = on; }
   void setDrive(double d) { drive_ = d; }  // the amp's input gain (1: clean at mezzo-forte)
+  // Its sound's states cleared (the amp, the crossover, the horn's filters, the delay rings, the
+  // drum's rattle, the inner reverberation): after a non-finite sample. The rotors turn on.
+  void reset();
   bool fast() const { return fast_; }
   bool braked() const { return brake_; }
   double hornHz() const { return hornW_; }
@@ -68,9 +78,18 @@ class Rotary {
     }
   };
   double fs_ = 48000, dt_ = 1 / 48000.0;
+  double spread_ = 0, speed_ = 1, ratioSlow_ = 0, ratioFast_ = 0;  // (setup's, for build)
+  uint64_t flaws_ = 0, parts_ = 0;
+  bool built_ = false;
+  void build();
   bool fast_ = false, brake_ = false;
   double boost_ = 1;
   double drive_ = 1, sag_ = 0;
+  // (the amp run at 4 x the rate once it is driven past PJ_ROTARY_OSDRIVE (6: past every preset's,
+  // the rock organ's 5; the overdrive knob's x8 reaches 40): its harmonics no longer fold back,
+  // src/oversample_data.h's 192 kHz low-pass up and down; once on, it stays on (no step))
+  bool os_ = false;
+  double osUp_[4][2] = {}, osDown_[4][2] = {};
   double outDc_ = 0, aOut_ = 0;  // (the output transformer: what it does not pass, its step)
   double hornW_ = 0.8, drumW_ = 0.67, hornPh_ = 0, drumPh_ = 0;
   double hornI_ = 0, drumI_ = 0;  // (the speed controls' integrals)
@@ -153,7 +172,12 @@ class RotaryRoom {
 // or their close microphones (PJ_ROTARY_MICS=close). Slow until setFast.
 class LesliePair {
  public:
-  void setup(double fs);
+  // flaws, parts: its owner's entries in src/streams.h (the tine piano's, the FM piano's: their
+  // cabinets' draws apart); each cabinet's seeds streamSeed(entry, instance, cabinet).
+  void setup(double fs, Stream flaws, Stream parts, uint32_t instance = 0);
+  // The voice's own pair (src/voice.h seed: Ensemble's instance), drawn again before the first sample.
+  void seed(uint32_t instance);
+  bool built() const { return built_; }
   void setFast(bool f) { for (Rotary& r : les_) if (r.fast() != f) r.setFast(f); }
   bool roomMics() const { return roomMics_; }
   // One sample in (to both). Close: a, b the cabinets' left and right (returns false). In the
@@ -163,12 +187,16 @@ class LesliePair {
   void queueEarly(float l, float r) { earlyL_.push_back(l), earlyR_.push_back(r); }
   // (the room's call: the queued early sound added, x g; from then on the cabinets radiate)
   void takeEarly(int n, float* l, float* r, float g);
-  void reset() { room_.reset(); }
+  void reset() {
+    room_.reset();
+    for (Rotary& r : les_) r.reset();
+  }
 
  private:
   Rotary les_[2];
   RotaryRoom room_;
-  bool roomMics_ = true, inRoom_ = false;
+  Stream flaws_ = Stream::kRotary, parts_ = Stream::kRotarySpeed;
+  bool built_ = false, roomMics_ = true, inRoom_ = false;
   std::vector<float> earlyL_, earlyR_;
 };
 

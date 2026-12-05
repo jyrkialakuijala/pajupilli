@@ -1,6 +1,6 @@
 # The clavi (D6; also C, E7, Duo): research and model plan
 
-Status: 2026-11-15. Research only; nothing is built. GM program 8 ("Clavi"). SI units. Pitches
+Status: 2026-11-15. Research only; nothing was built when written. (2026-12-05: built since: `-inst clavi`, `clavi-late`, `clavi-early`, `src/clavi.cc`; see MANUAL.md "clavi".) GM program 8 ("Clavi"). SI units. Pitches
 by MIDI-style names (C4 = middle C, A4 = 440 Hz). Keys are numbered 1..60 from F1 (MIDI 29) to
 E6 (MIDI 88).
 

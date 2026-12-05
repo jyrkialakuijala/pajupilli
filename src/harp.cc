@@ -86,6 +86,71 @@ Harp::Harp(double fs) : fs_(fs), dt_(1 / fs) {
       tapG_[c][p] = float(kRhoAir / (4 * kPi * r) * 2.0);
     }
   }
+  // The board's highs by their power (PJ_HARP_POWER, 1; 0: all through the two microphones, as
+  // before 2026-12-05). Above ~1 kHz the board's modes are no longer one piston: its patches 5 cm
+  // up a 1.4 m board, heard from 2 m, reach the pair over paths differing by half a wave and more,
+  // and a string's fundamental sitting where two modes' sounds cancel in that one direction was
+  // 10-16 dB under its neighbours (D#6, F6, G#6 against D6, E6, F#6, dry and in the hall alike: the
+  // room took the pair's sound as the harp's), where the power the board sends out, every
+  // direction together, differs from string to string by ~3 dB (the modes' own unevenness). The
+  // room around the harp hears that power; the instrument is one point in it. So from
+  // PJ_HARP_POWERHZ (1000 Hz, crossing over from 0.8 to 1.25 x it, mode by mode) each mode is heard
+  // by its sound's rms over 400 directions round the board (a Fibonacci sphere), at 1 m, with the
+  // sign the pair hears it, after the pair's mean delay.
+  power_ = knob("PJ_HARP_POWER", 1) > 0;
+  if (power_) {
+    const double fc = knob("PJ_HARP_POWERHZ", 1000), f1 = 0.8 * fc, f2 = 1.25 * fc;
+    nLow_ = 0;
+    while (nLow_ < nB_ && hb::kFreq[nLow_] < f2) ++nLow_;
+    nHigh0_ = 0;
+    while (nHigh0_ < nB_ && hb::kFreq[nHigh0_] <= f1) ++nHigh0_;
+    std::vector<double> wLow(nB_);
+    for (int m = 0; m < nB_; ++m) {
+      const double u = std::clamp((hb::kFreq[m] - f1) / (f2 - f1), 0.0, 1.0);
+      wLow[m] = 1 - u * u * (3 - 2 * u);
+    }
+    pvolLow_.assign(size_t(nP_) * std::max(nLow_, 1), 0.0f);
+    for (int p = 0; p < nP_; ++p)
+      for (int m = 0; m < nLow_; ++m) pvolLow_[size_t(p) * nLow_ + m] = float(pvol_[size_t(p) * nB_ + m] * wLow[m]);
+    ringLow_.assign(size_t(nP_) * kRing, 0.0f);
+    // (the patches' places, as the microphones' paths above; the pair's mean delay)
+    std::vector<double> X(nP_), Y(nP_), Z(nP_);
+    double dMean = 0;
+    for (int p = 0; p < nP_; ++p) {
+      const double u = hb::kPatchPos[3 * p], a = hb::kPatchPos[3 * p + 1], nn = hb::kPatchPos[3 * p + 2];
+      X[p] = a, Y[p] = -0.574 * u + 0.819 * nn, Z[p] = 0.2 + 0.819 * u + 0.574 * nn;
+      for (int c = 0; c < 2; ++c) {
+        dMean += (tapI_[c][p] + tapF_[c][p]) / (2.0 * nP_);
+      }
+    }
+    powDelayI_ = int(dMean);
+    powDelayF_ = float(dMean - powDelayI_);
+    constexpr int kDirs = 400;
+    powRad_.assign(nB_, 0.0f);
+    for (int m = nHigh0_; m < nB_; ++m) {
+      const double k = 2 * kPi * hb::kFreq[m] / kC;
+      double e = 0;
+      for (int d = 0; d < kDirs; ++d) {
+        const double zc = 1 - (2 * d + 1.0) / kDirs, rr = std::sqrt(1 - zc * zc), phi = d * kPi * (3 - std::sqrt(5.0));
+        const double dx = rr * std::cos(phi), dy = rr * std::sin(phi), dz = zc;
+        double re = 0, im = 0;
+        for (int p = 0; p < nP_; ++p) {
+          const double ph = k * (dx * X[p] + dy * Y[p] + dz * Z[p]), v = pvol_[size_t(p) * nB_ + m];
+          re += v * std::cos(ph);
+          im += v * std::sin(ph);
+        }
+        e += (re * re + im * im) / kDirs;
+      }
+      // (the sign: the pair's own hearing of the mode, its mean delay taken off)
+      double re = 0;
+      const double w = 2 * kPi * hb::kFreq[m] / fs_;
+      for (int c = 0; c < 2; ++c)
+        for (int p = 0; p < nP_; ++p) re += tapG_[c][p] * pvol_[size_t(p) * nB_ + m] * std::cos(w * (tapI_[c][p] + tapF_[c][p] - dMean));
+      // (Pa at 1 m: the pair's gain is rho / (4 pi r) x r, as heard at 2 m scaled to 1 m)
+      powRad_[m] = float((re < 0 ? -1 : 1) * kRhoAir / (4 * kPi) * std::sqrt(e) * (1 - wLow[m]));
+    }
+    powRing_.assign(kRing, 0.0f);
+  }
   // The strings.
   const double topGut = knob("PJ_HARP_TOP", 8000), topWire = knob("PJ_HARP_TOPWIRE", 6000);
   // (The partials' draws are the harp: its decays by register and C4's octave meeting the C5
@@ -263,6 +328,8 @@ void Harp::reset() {
   std::fill(accT_, accT_ + kStrings, 0.0f);
   std::fill(accS_, accS_ + kStrings, 0.0f);
   std::fill(ring_.begin(), ring_.end(), 0.0f);
+  std::fill(ringLow_.begin(), ringLow_.end(), 0.0f);
+  std::fill(powRing_.begin(), powRing_.end(), 0.0f);
   side_ = 0;
   asleep_ = true;
 }
@@ -409,8 +476,28 @@ float Harp::sample() {
     l += tapG_[0][p] * (ring[i0] + tapF_[0][p] * (ring[(i0 - 1) & (kRing - 1)] - ring[i0]));
     r += tapG_[1][p] * (ring[i1] + tapF_[1][p] * (ring[(i1 - 1) & (kRing - 1)] - ring[i1]));
   }
-  const float p = 0.5f * (l + r);
+  float p = 0.5f * (l + r);
   side_ = kOut_ * 0.5f * (l - r);
+  if (power_) {
+    // (the modes under the crossing through the pair, those over it by their power, delayed as the pair)
+    float ll = 0, rl = 0;
+    for (int q = 0; q < nP_; ++q) {
+      const float* pv = &pvolLow_[size_t(q) * nLow_];
+      float s = 0;
+      for (int m = 0; m < nLow_; ++m) s += pv[m] * ba[m];
+      float* ring = &ringLow_[size_t(q) * kRing];
+      ring[ringPos_] = s;
+      const int i0 = (ringPos_ - tapI_[0][q]) & (kRing - 1), i1 = (ringPos_ - tapI_[1][q]) & (kRing - 1);
+      ll += tapG_[0][q] * (ring[i0] + tapF_[0][q] * (ring[(i0 - 1) & (kRing - 1)] - ring[i0]));
+      rl += tapG_[1][q] * (ring[i1] + tapF_[1][q] * (ring[(i1 - 1) & (kRing - 1)] - ring[i1]));
+    }
+    float h = 0;
+    const float* pr = powRad_.data();
+    for (int m = nHigh0_; m < nB; ++m) h += pr[m] * ba[m];
+    powRing_[ringPos_] = h;
+    const int i0 = (ringPos_ - powDelayI_) & (kRing - 1);
+    p = 0.5f * (ll + rl) + powRing_[i0] + powDelayF_ * (powRing_[(i0 - 1) & (kRing - 1)] - powRing_[i0]);
+  }
   const float out = kOut_ * p;
   if (!std::isfinite(out)) {
     reset();

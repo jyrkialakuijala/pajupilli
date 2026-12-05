@@ -276,14 +276,48 @@ KotoPlan planKoto(const std::vector<KotoNote>& notes) {
     press[i] = c > 0;
   }
   plan.strokes = finger(notes, press);
+  // The left hand's inflections read from the music (research/koto_expressive.md 6.3): a single note 1-2
+  // semitones from the single note before it, which is held into it (legato, within 20 ms), 0.12-0.6 s after
+  // it (the hand's press takes ~0.1 s), softer (8 under its velocity or more) or a phrase's last (nothing for
+  // 0.6 s after it, and itself held 0.25 s: the glide heard), on the string that note sounds (open, else a
+  // semitone's press, else a whole tone's, as the player picks it): up, within its two semitones' reach, the
+  // string pressed after the pluck (ato-oshi); down, no lower than its open pitch, the press let go
+  // (oshi-hanashi). No pluck. PJ_KOTO_INFLECT 0: every note plucked, as before 2026-12-05.
+  size_t ato = 0, hanashi = 0;
+  if (knob("PJ_KOTO_INFLECT", 1) > 0) {
+    size_t kk = 0;
+    std::vector<int> onString(notes.size(), -1);
+    for (size_t i = 1; i < notes.size(); ++i) {
+      const KotoNote &pv = notes[i - 1], &me = notes[i];
+      const bool single = (i < 2 || pv.t - notes[i - 2].t >= 0.03) && (i + 1 >= notes.size() || notes[i + 1].t - me.t >= 0.03);
+      const double ioi = me.t - pv.t;
+      const int d = me.key - pv.key;
+      const bool last = (i + 1 >= notes.size() || notes[i + 1].t - me.t >= 0.6) && me.off - me.t >= 0.25;
+      if (!single || ioi < 0.12 || ioi > 0.6 || pv.off < me.t - 0.02 || d == 0 || std::abs(d) > 2) continue;
+      if (!(me.vel <= pv.vel - 8 || (last && me.vel <= pv.vel))) continue;
+      while (kk + 1 < plan.steps.size() && plan.steps[kk + 1].t <= pv.t) ++kk;
+      if (kk + 1 < plan.steps.size() && plan.steps[kk + 1].t <= me.t) continue;  // (a ji moved between them)
+      const int* open = plan.steps[kk].open;
+      const int kp = kotoFold(pv.key), km = kotoFold(me.key);
+      if (km - kp != d) continue;
+      // (the string the note before sounds: its own inflection's string, else as the player picks it)
+      int s = plan.strokes[i - 1].how != kKotoPluck ? onString[i - 1] : -1;
+      for (int press = 0; press <= 2 && s < 0; ++press)
+        for (int j = 0; j < 13 && s < 0; ++j)
+          if (kp - open[j] == press) s = j;
+      if (s < 0) continue;
+      if (d > 0 && km - open[s] <= 2) { plan.strokes[i].how = kKotoAtoOshi; ++ato; onString[i] = s; }
+      if (d < 0 && km >= open[s]) { plan.strokes[i].how = kKotoHanashi; ++hanashi; onString[i] = s; }
+    }
+  }
   size_t by[4] = {};
   for (const KotoStroke& s : plan.strokes) ++by[s.finger];
   const double N = 100.0 / notes.size();
   char buf[640];
   std::snprintf(buf, sizeof buf, "the ji set for the part: %s; %zu retunings (%d ji moved at breaths); %.0f %% of the notes pressed, %zu out of reach; "
-                "thumb %.0f %%, index %.0f %%, middle %.0f %%, the left hand %.0f %%",
+                "thumb %.0f %%, index %.0f %%, middle %.0f %%, the left hand %.0f %%; %zu pressed up after the pluck, %zu let down",
                 names(std::vector<int>(plan.steps[0].open, plan.steps[0].open + 13)).c_str(), plan.steps.size() - 1, moves,
-                100.0 * pressed / notes.size(), away, by[0] * N, by[1] * N, by[2] * N, by[3] * N);
+                100.0 * pressed / notes.size(), away, by[0] * N, by[1] * N, by[2] * N, by[3] * N, ato, hanashi);
   plan.summary = buf;
   return plan;
 }

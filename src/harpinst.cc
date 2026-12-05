@@ -86,8 +86,21 @@ bool HarpPlayer::stopShort() const {
   return !kRead || lenN_ < 3 || lenAvg_ >= 0.3;
 }
 
+double HarpPlayer::lead() const {
+  return noteLeadsApplied() ? noteLead(m_.instrument()) : 0.0;
+}
+
 void HarpPlayer::noteOff(int midi) {
   midi &= 127;
+  if (const double l = lead(); l > 0) {
+    bool asked = false;
+    for (const Asked& a : asked_) asked = asked || a.midi == midi;
+    if (!asked) { offs_.push_back({now_ + l, midi}); return; }  // (let go as long after its pluck as written)
+  }
+  keyUp(midi);
+}
+
+void HarpPlayer::keyUp(int midi) {
   for (const Asked& a : asked_)
     if (a.midi == midi) { shortKey_[midi] = true; return; }  // (let go before it was played: étouffé if it may be)
   lastEvent_ = now_;
@@ -343,6 +356,15 @@ void HarpPlayer::play() {
   while (split < n && notes[split].string < 21) ++split;
   if (split > 4 && n - split < 4) split = std::max(4, n - 4);
   if (n - split > 4 && split < 4) split = std::min(n - 4, 4);
+  // Rolled (three or more notes, not in a quick succession of chords) or together.
+  const double vmean = double(vsum) / n;
+  const bool rolled = n >= 3 && rollStep_ > 0 && gap > 0.25;
+  const double step = rollStep_ * (0.030 - 0.012 * vmean / 127);
+  // (-play: the keys came early by the lead; a lone note or a chord together sounds on the written time, a rolled one
+  // begins up to PJ_HARP_ROLLAHEAD (0.5) of its span before it, at most the lead: the middle string on the beat, the
+  // top no longer 90-150 ms behind the band. 2026-12-05)
+  static const double kRollAhead = knob("PJ_HARP_ROLLAHEAD", 0.5);
+  const double l = lead(), base = rolled ? l - std::min(l, kRollAhead * step * (n - 1)) : l;
   // The bass moving to a new harmony: the left hand stops the bass strings it played that are
   // not in it (not those whose keys are still held).
   if (split > 0 && !hold_ && rest_ > 0) {
@@ -353,14 +375,11 @@ void HarpPlayer::play() {
     for (int s = 0; s < 21; ++s) {
       if (std::find(taken.begin(), taken.end(), s) != taken.end() || heldBy_[s] >= 0 || !leftHand_[s]) continue;
       if (now_ - pluckedAt_[s] > 10 || pc[soundsAs(s) % 12] || h.energy(s) < 3e-7) continue;
-      h.damp(s, 60, 0.42, 0.06);
-      lifts_.push_back({now_ + 0.25, s});
+      if (base > 0) stops_.push_back({now_ + base, s, pluckedAt_[s]});
+      else h.damp(s, 60, 0.42, 0.06);
+      lifts_.push_back({now_ + base + 0.25, s});
     }
   }
-  // Rolled (three or more notes, not in a quick succession of chords) or together.
-  const double vmean = double(vsum) / n;
-  const bool rolled = n >= 3 && rollStep_ > 0 && gap > 0.25;
-  const double step = rollStep_ * (0.030 - 0.012 * vmean / 127);
   const double bright = brightness_;
   auto make = [&](const Note& q, int finger, bool gliss) {
     Harp::Pluck p;
@@ -409,7 +428,7 @@ void HarpPlayer::play() {
   std::vector<int> finger(n);
   for (int i = 0; i < split; ++i) finger[i] = std::min(3, split - 1 - i);
   for (int i = split; i < n; ++i) finger[i] = std::min(3, n - 1 - i);
-  double delay = 0;
+  double delay = base;
   if (fillFrom >= 0) {
     // The strings the run passes over: set to the run's pitches if their pedals are free, and
     // swept on the way.
@@ -475,6 +494,19 @@ void HarpPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     now_ += m / fs_;
+    // (-play: the keys let go and the old bass stopped, at their time after the lead)
+    for (size_t j = 0; j < offs_.size();)
+      if (offs_[j].at <= now_) { const int k = offs_[j].midi; offs_.erase(offs_.begin() + j); keyUp(k); }
+      else ++j;
+    for (size_t j = 0; j < stops_.size();)
+      if (stops_[j].at <= now_) {
+        const int s = stops_[j].string;
+        const bool again = pluckedAt_[s] != stops_[j].plucked;
+        stops_.erase(stops_.begin() + j);
+        if (!hold_ && !again && heldBy_[s] < 0) h.damp(s, 60, 0.42, 0.06);
+      } else {
+        ++j;
+      }
     // (the pedals whose feet were busy, before the plucks waiting for them)
     for (size_t j = 0; j < pedals_.size();) {
       if (pedals_[j].at <= now_) {
@@ -535,7 +567,7 @@ void HarpPlayer::render(float* out, int n) {
     static const int kDbg = int(knob("PJ_HARP_ENERGY", -1));
     if (kDbg >= 0 && (int(now_ * fs_) / m) % int(0.1 * fs_ / m) == 0) std::printf("  energy %.2f s %.4e J, in the plane %.4e J\n", now_, h.energy(kDbg), h.energyInPlane(kDbg));
   }
-  blowing_ = !h.asleep() || !due_.empty() || !pedals_.empty();
+  blowing_ = !h.asleep() || !due_.empty() || !pedals_.empty() || !offs_.empty() || !stops_.empty();
 }
 
 }  // namespace pajupilli

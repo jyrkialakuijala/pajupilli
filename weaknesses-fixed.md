@@ -122,7 +122,13 @@ Each keeps its text as it stood, marks included.
   `-play` and `-seq` (src/ensemble.cc, src/main.cc; `PJ_SYNTH_PREKEY=1` as before); the bleed and
   hum from the key on, as modelled; the note and after it unchanged; the orchestra hit, voice lead,
   choir pad, crystal and sci-fi were silent already. A check in `leads`. The tonewheel organs keep
-  their leak and hum, meant]**
+  their leak and hum, meant]** **[2026-12-05, the tonewheel organs too, the owner asking: every part of the tonewheel family
+  silent until its first key, its leak, hum and Rotary (wind, relay) from that key on (src/instruments.cc
+  silentBeforeKey; in a room its cabinets' own early sound and parts too, src/ensemble.cc; the plan's
+  manual keys mark the part keyed, src/midifile.cc). Drawbar organ: -68 dB before the key -> nothing, dry
+  and in the hall; the note unchanged (-seq bit-identical from the key; -play -87 dB of difference, the
+  leak's reverberation absent). `PJ_ORGAN_PREKEY=1`: as before; the `leads` check takes drawbar and rock
+  organ; the Rotary's flaws check in `tonewheel` measures the cabinet before its key with it. Heard 2026-12-05: no difference heard, "both were good"; kept]**
 - *measured* A standing offset in the room: tonewheel upper manual -54 dB re full scale, electric
   piano 1 -60, bagpipe -65, tonewheel -70, lower manual -74, clean synth bass 2 -78.
   *code* The tonewheel's tables are not zero-mean and its amplifier is `tanh(x + 0.12)`. **[fixed 2026-12-02: the

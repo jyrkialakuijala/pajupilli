@@ -16,8 +16,12 @@
 #include "drummachine.h"
 #include "drumcal_data.h"
 #include "drumcal_old_data.h"
+#include "drumcal_gm2_data.h"
 #include "kittune.h"
 #include "metalperc.h"
+#include "handdrum.h"
+#include "scrapers.h"
+#include "woodperc.h"
 #include "knob.h"
 #include "rng.h"
 
@@ -473,6 +477,10 @@ namespace {
 // reaches 2.4 dB over the old row, not 6, and setting the drum's gain it held the snare's 127 to a stroke of 85
 // (of 127); it gives up 4.8 dB at the top instead (it played 3.7 dB under the fonts before the table moved).
 bool newDrumTable();
+bool drumCalGm2() {
+  static const bool k = knob("PJ_DRUMCAL_GM2", 1) > 0;
+  return k;
+}
 bool givesUp(const char* inst, int key) {
   return (key == 44 && std::strcmp(inst, "hi-hat") == 0) || (key == 37 && newDrumTable() && std::strcmp(inst, "stick-snare") == 0);
 }
@@ -487,8 +495,17 @@ bool newDrumTable() {
 // stick snare's side stick, PJ_SSNARE_XSTICK_DB (src/sticksnare.cc; measured +5.9 .. +6.8 dB at velocities
 // 16 .. 127 for 6): the old table was measured at 0, the new one at 6. (The brushed snare's side stick is the
 // same table row's drum but its own blow: unmoved.)
+// The hand drums' open tones under the player's ear (PJ_HD_AIM, src/handdrum.cc: the place's scatter and half
+// a rebound stroke's taken back by the stroke's speed): measured 80 strokes at velocity 100, dry, K-weighted,
+// against PJ_HD_AIM=0: the bongos -0.9 and -1.0 dB, the open high conga -0.8, the low -0.8 (the closed tone
+// unmoved); with the conga's rebound taken back whole (PJ_HD_REBOUNDW 1) -1.65 (160 strokes).
 double ownShift(const char* inst, int key) {
   static const double x = knob("PJ_SSNARE_XSTICK_DB", 6.0) - (newDrumTable() ? 6.0 : 0.0);
+  static const bool aim = handDrumAim() > 0;
+  if (aim && std::strcmp(inst, "bongo") == 0) return key == 60 ? -0.9 : key == 61 ? -1.0 : 0.0;
+  // (the conga's rebound stroke taken back whole, PJ_HD_REBOUNDW 1: its open tones' mean 0.85 dB further down)
+  if (aim && std::strcmp(inst, "conga") == 0) return key == 63 || key == 64 ? (knob("PJ_HD_REBOUNDW", 1.0) >= 1 ? -1.65 : -0.8) : 0.0;
+  if (std::strcmp(inst, "wood-blocks") == 0) return 20 * std::log10(blocksGain() / 0.18);  // (woodperc.cc)
   return key == 37 && std::strcmp(inst, "stick-snare") == 0 ? x : 0.0;
 }
 struct DrumCalState {
@@ -552,9 +569,38 @@ struct DrumCalState {
     // The old gain, one for every kit (the brushed snare keeps it: its levels and strokes are the owner's, by ear,
     // 2026-11-30); then each kit's own.
     static std::vector<DrumCal> rows(table, table + nRows);
+    // (General MIDI 2's keys over 81, the shaker, jingle bell, bell tree and surdo, by the same measure:
+    // tools/kitgm2.py, src/drumcal_gm2_data.h. Until 2026-12-05 they had no row and played at their stand-alone
+    // trim: the jingle bell 5-7 dB over the fonts' level, 7-11 dB over the tambourine. PJ_DRUMCAL_GM2=0: as before.)
+    if (newDrumTable() && drumCalGm2())
+      for (const DrumCal& c : kDrumCalGm2) rows.push_back(c);
     for (DrumCal& c : rows)
       if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst)
         for (float& o : c.own) o += float(ownShift(d.inst, c.key));
+    // (the stick snare's strokes with the film's dent round the tip, PJ_SSNARE_DENT, src/sticksnare.cc: a ghost
+    // note's contact longer, so softer and darker; measured dry, six strokes a point, K-weighted, against
+    // PJ_SSNARE_DENT=0, at the grid's velocities: its rows moved by as much, so a file's stroke keeps its level)
+    if (knob("PJ_SSNARE_DENT", 1) > 0)
+      for (DrumCal& c : rows)
+        if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst && std::strcmp(d.inst, "stick-snare") == 0 && (c.key == 38 || c.key == 40)) {
+          static const float k38[kDrumCalGridN] = {-9.8f, -4.7f, -4.5f, -3.0f, -2.8f, -2.3f, -1.8f, -1.3f, -0.9f, -0.6f},
+                             k40[kDrumCalGridN] = {-11.1f, -6.2f, -3.8f, -2.9f, -2.2f, -1.8f, -1.2f, -1.0f, -0.7f, -0.5f};
+          for (int i = 0; i < kDrumCalGridN; ++i) c.own[i] += c.key == 38 ? k38[i] : k40[i];
+        }
+    // (the guiro under its speed cap, guiroSpeedCap: the rows were single strokes, the long one's 112 the gourd's
+    // resonance (15.5 dB, 13 over 96) and both keys' 48 3.6 and 4.4 dB over what the strokes give on the average.
+    // Measured dry, 16 strokes a point, K-weighted, against velocity 96, with the cap: the rows from velocity 32
+    // up by those, their 96 kept; under 32 as they were)
+    for (DrumCal& c : rows)
+      if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst && std::strcmp(d.inst, "guiro") == 0 && (c.key == 73 || c.key == 74))
+        if (guiroSpeedCap(c.key == 74) > 0) {
+          static const float kShort[6] = {-9.9f, -3.7f, -3.2f, -2.5f, 4.0f, 5.4f}, kLong[6] = {-6.2f, -3.8f, -2.2f, -1.9f, 5.8f, 5.7f};
+          const float* rel = c.key == 73 ? kShort : kLong;
+          const float at96 = c.own[7];
+          for (int i : {3, 4, 5, 6}) c.own[i] = at96 + rel[i - 3];
+          c.own[8] = at96 + rel[4];
+          c.own[9] = at96 + rel[5];
+        }
     std::vector<std::pair<std::string, double>> all;
     for (const DrumCal& c : rows)
       if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst && !(newDrumTable() && givesUp(d.inst, c.key)))
@@ -791,9 +837,38 @@ void planKit(const char* kick, const double pc[12], const double bass[12], std::
   }
 }
 
-int drumVelocity(int gmKey, Kit kit, int velocity, int program) {
+// A key under 35 that plays a snare (XG's brush tap, swirl, slap, roll, low snare, open rim shot; GS's roll) has
+// no row in the table (the fonts' keys 35 .. 81): it was struck at the file's velocity under the gain the drum's
+// neediest key set, the brushed snare's +10 dB of the held swirl. A file's XG brush slap (27) at velocity 100
+// peaked at 3.3 in every kit, the Brush kit's roll (29) and low snare (31) at 2.6 and 2.9, where the same strokes
+// on 38 and 39 peak under 0.4. Such a key takes the map of the kit's key that plays the same stroke of the same
+// drum (the Brush kit's 38, 39, 40, 37; the Standard kit's 38), or that drum's ordinary stroke (38) where none
+// does (the stick snare's roll and open rim shot). PJ_DRUM_LOWKEYS=0: as before.
+static int lowKeyRow(int gmKey, Kit kit, bool gs, int program, int* rowKit) {
+  static const bool kOn = knob("PJ_DRUM_LOWKEYS", 1) > 0;
+  if (!kOn || gmKey >= 35 || gmKey < 0 || orchestraKit(program) || program == 56) return -1;
+  const Drum d = drumFor(gmKey, kit, gs, program);
+  if (!d.inst || (std::strcmp(d.inst, "brush-snare") != 0 && std::strcmp(d.inst, "stick-snare") != 0)) return -1;
+  const DrumCalState& s = drumCal();
+  static const Kit kKits[3] = {Kit::kStandard, Kit::kJazz, Kit::kBrush};
+  const int k = kitIndex(kit), order[3] = {k, k == 2 ? 1 : 2, k == 0 ? 1 : 0};
+  for (int pass = 0; pass < 2; ++pass)  // (the same stroke; then the drum's ordinary one)
+    for (int rk : order)
+      for (int j = 35; j < 82; ++j) {
+        if (!s.has[rk][j] || (pass == 1 && j != 38)) continue;
+        const Drum e = drumFor(j, kKits[rk], false);
+        if (e.inst && std::strcmp(e.inst, d.inst) == 0 && (pass == 1 || e.key == d.key)) { *rowKit = rk; return j; }
+      }
+  return -1;
+}
+
+int drumVelocity(int gmKey, Kit kit, int velocity, int program, bool gs) {
   const DrumCalState& s = drumCal();
   const int k = kitIndex(kit);
+  if (s.on && velocity >= 1) {
+    int rk = 0;
+    if (const int j = lowKeyRow(gmKey, kit, gs, program, &rk); j >= 0) return s.map[kitIndex(drumKitNow())][rk][j][std::min(velocity, 127)];
+  }
   if ((program == 24 || program == 25) && drumMachineKey(program == 25, gmKey)) return velocity;  // (a machine's own accent and level)
   if (orchestraKit(program) && gmKey >= 27 && gmKey <= 59) {
     if (gmKey >= 41 && gmKey <= 53) return velocity;  // (the timpani: a General MIDI program's own level)
@@ -811,6 +886,7 @@ int drumVelocity(int gmKey, Kit kit, int velocity, int program) {
     static const double soft = std::clamp(knob("PJ_GUIRO_SOFT", 0.5), 0.0, 1.0);
     velocity = int(std::lround(velocity + soft * (96 - velocity)));
   }
+  if (!gs && (gmKey == 13 || gmKey == 14) && drumCalGm2()) gmKey += 73;  // (XG's surdo keys: as GM2's 86, 87)
   if (!s.on || gmKey < 0 || gmKey > 127 || velocity < 1 || !s.has[k][gmKey]) return velocity;
   return s.map[kitIndex(drumKitNow())][k][gmKey][std::min(velocity, 127)];
 }

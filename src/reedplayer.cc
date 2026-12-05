@@ -39,8 +39,17 @@ ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
   {
     const std::string n = inst_.name;
     const bool sax = n.find("-sax") != std::string::npos, full = sax || n == "clarinet" || n == "bassoon";
-    kDynOpen_ = knob("PJ_REEDDYNOPEN", full ? 1.5 : 0.0);
-    kDynDamp_ = knob("PJ_REEDDYNDAMP", full ? 3.0 : 0.0);
+    // (the bassoon's opening 1.0: at 1.5 its E4 after a long loud F4 broke an octave low in a piece (played_notes,
+    // 2026-12-05); at 1.0 in tune, its notes off by more than 20 c 31 of 364 against 30, its v20..v127 -4.5..+1.4 dB
+    // against -5.7..+2.0)
+    // (the double reeds but the oboe, 2026-12-05, by tools/reedcheck.py, v20 -> v127 dB and notes over 20 c of their
+    // whole compass, off -> on: the English horn 3.3 -> 6.9 dB, 5 -> 9 notes (its G3 an octave up from v64 either way),
+    // the duduk 5.5 -> 7.8, 6 -> 8, at 1.0 and 2.0; the shawm 0.0 -> 3.6, 5 -> 4, the shehnai 1.1 -> 3.6, 26 -> 22, at
+    // 1.0 and 3.0. A damping of 3 cost the English horn and the duduk more (10, 14 notes). The oboe keeps 0: its slurs
+    // are practised without it)
+    const bool dbl = n == "english-horn" || n == "duduk", hard = n == "shawm" || n == "shehnai";
+    kDynOpen_ = knob("PJ_REEDDYNOPEN", n == "bassoon" || dbl || hard ? 1.0 : full ? 1.5 : 0.0);
+    kDynDamp_ = knob("PJ_REEDDYNDAMP", full || hard ? 3.0 : dbl ? 2.0 : 0.0);
   }
   kVelDyn_ = knob("PJ_VELDYN", 0.35);
   kRollLip_ = knob("PJ_ROLLLIP", 0.5);  // pitch bend: lip force x e^(+-0.5)

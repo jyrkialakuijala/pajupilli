@@ -244,6 +244,11 @@ class Controls {
         if (!breathPad_) p_.all(&Performer::setBreath, joyBreath_);
         break;
       case 64: p_.sustainPedal(v); break;  // sustain pedal: keep blowing
+      case 80:  // General Purpose 5, a button or footswitch: a bowed string's keys plucked while on (from 64)
+        p_.all(&Performer::setPizzicato, v >= 64 ? 1.0 : 0.0);
+        if (bowed_ && (v >= 64) != pizz_) std::fprintf(stderr, "%s\n", v >= 64 ? "pizzicato" : "arco");
+        pizz_ = v >= 64;
+        break;
       case 70:
         // A synth: K1 spreads the filter per key (its level is K8's).
         if (circuit_) {
@@ -302,6 +307,7 @@ class Controls {
   bool circuit_ = false;  // a synth lead: K2 cutoff, K3 resonance
   bool plucked_ = false;
   bool bowed_ = false;    // ... under the bow: K2 the bow's place
+  bool pizz_ = false;     // (CC 80: its keys plucked)
   bool singing_ = false;  // the choir (singers, src/singer.h): K2 the vowel, K3 the breath  // the double bass: K2 the plucking place
   const char* lastPlace_ = nullptr;
   int lastQ10_ = -1, lastSpread_ = -1;

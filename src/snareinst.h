@@ -104,7 +104,12 @@ class SnarePlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(99991) << 32) | s); }
+  void seed(unsigned s) override {
+    rng_.reseed(streamSeed(Stream::kSnarePlayer, s));
+    voice_ = s;
+    m_.snare().hand(0).reseed(s, 0);
+    m_.snare().hand(1).reseed(s, 1);
+  }
   // The beat (the swirl's turns follow it): beats per minute, and where in
   // the bar it is now (in beats, 0 .. 4).
   void setBeat(double bpm, double inBar) { bpm_ = bpm; beat_ = inBar; }
@@ -149,7 +154,8 @@ class SnarePlayer : public Performer {
   double swirlFor_ = 0, arc_ = 1, arcTo_ = 1, slapT_ = 0;  // (slapT_: the slap's hand off the circle a moment)
   long arcPhrase_ = -1, lastBeat_ = -1;
   // The swirl with two hands: the right hand's taps while the left goes round (control()).
-  Rng tapRng_{0x7a95};
+  Rng tapRng_{streamSeed(Stream::kSnareTaps)};
+  unsigned voice_ = 0;
   double tapBeat_ = -1;   // the beat the taps were last looked at
   long tapPhrase_ = -1;   // the two bars a figure was drawn for
   int tapFig_ = -1;       // the figure (-1: none, both hands go round)

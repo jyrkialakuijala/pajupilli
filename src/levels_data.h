@@ -37,7 +37,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"muted-trumpet", 17.9f},
     {"trombone", 9.7f},
     {"tuba", 10.4f},
-    {"brass-section", -4.8f},  // (by hand, 2026-11-28: 9.6 dB under levels.py's +4.8, measured while every seat's first note played 8 dB soft (src/brasssect.cc dynAt): a key now 2 dB over a lone trumpet, as designed)
+    {"brass-section", -3.6f},  // (by hand, 2026-11-28: 9.6 dB under levels.py's +4.8, measured while every seat's first note played 8 dB soft (src/brasssect.cc dynAt): a key now 2 dB over a lone trumpet, as designed; 2026-12-05 +1.2 dB: the seats on the calibration's lip curve, PJ_LIPCURVE_SECTION, put a key +0.8 dB over it)
     {"lead-saw", 0.8f},
     {"lead-square", -2.9f},
     {"lead-calliope", -1.9f},
@@ -61,7 +61,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"melodic-tom", 3.0f},
     {"melodic-tom-circuit", 8.1f},
     {"synth-drum", 11.0f},
-    {"double-bass", 3.1f},
+    {"double-bass", 4.1f},  // (2026-12-05 +1.0 dB: the plucked bass on its gut strings from their gauges, PJ_BASS_GUTPHYS, ~10 % less tension: AutumnLeaves.mid's bass alone -1.03 dB)
     {"contrabass", 1.3f},
     {"cello", -5.4f},
     {"viola", -5.1f},  // (measured against the cello; tools/levels.py -emit will redo it)

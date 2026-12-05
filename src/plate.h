@@ -19,12 +19,47 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #include "rng.h"
 #include "surface.h"
 
 namespace pajupilli {
+
+// A build's tables kept for the next (in memory, and in ~/.cache/pajupilli/<kind>-*.bin as the
+// calibrations are, PJ_NOCALCACHE: not on disk), keyed on this binary and key (every input, exactly):
+// loaded as they were stored.
+bool loadBuildCache(const char* kind, const std::string& key, std::string* blob);
+void storeBuildCache(const char* kind, const std::string& key, const std::string& blob);
+// (their bytes: numbers and vectors of numbers in turn)
+struct BlobOut {
+  std::string s;
+  template <class T> void put(const T& x) { s.append(reinterpret_cast<const char*>(&x), sizeof x); }
+  template <class T> void put(const std::vector<T>& v) {
+    put(uint64_t(v.size()));
+    s.append(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(T));
+  }
+};
+struct BlobIn {
+  const std::string& s;
+  size_t at = 0;
+  bool ok = true;
+  template <class T> void get(T& x) {
+    if (!ok || at + sizeof x > s.size()) { ok = false; return; }
+    std::memcpy(&x, s.data() + at, sizeof x);
+    at += sizeof x;
+  }
+  template <class T> void get(std::vector<T>& v) {
+    uint64_t n = 0;
+    get(n);
+    if (!ok || n > (s.size() - at) / sizeof(T)) { ok = false; return; }
+    v.resize(n);
+    std::memcpy(v.data(), s.data() + at, n * sizeof(T));
+    at += n * sizeof(T);
+  }
+};
 
 struct PlateSpec {
   double radius = 0.178;      // m (14")
@@ -53,11 +88,31 @@ struct PlateSpec {
   // kicks, the more to the lower of them (each x 1 / f: a falling spectrum). Struck softly, or
   // once it has calmed, the plate is linear: the long tail is the plate's own. bloomRate 0: off.
   double bloomRate = 0, bloomE = 1e-3, bloomCore = 2500, bloomTop = 12000, bloomHigh = 0, bloomPass = 1;
+  // The plate's own nonlinearity (research/cymbal_plan.md step 4b, 4c; 0: off, linear as before). The
+  // modes below nlCore Hz (the core) stretch the middle surface as von Karman's plate does: the
+  // stretch's stress function as the free plate's in-plane (Airy) modes, clamped biharmonic shapes up
+  // to nlAiry x the core's top wavenumber, each driven by every pair of core modes (L(w, w)) and by
+  // each mode against the dome (L(w, z0), nlDome x the dome's own curvature, the (m, 0)s left out: in
+  // the linear plate they only bend), pushing back on them (L(w, F)): energy flows between the core's
+  // modes, from the low ones struck hard to its top. The membrane energy's quadratic part is the
+  // dome's linear stiffness, already in the plate's pitches: left out. The tables' weakest entries
+  // (under nlPrune of the strongest, at a mode's equal share of energy) are dropped. Run every
+  // nlEvery samples (on the core as it will be midway, the force held; 8 blows up), and only while the
+  // core's rms motion is over nlGate of the thickness (a soft stroke: the linear plate). (With the
+  // bloom: not both.)
+  // 4c, the cascade above the core: the core's top half octave loses an extra nlSink x (its rms
+  // motion / thickness)^nlSinkPow (1/s), and nlPass of what that takes is given to the modes from
+  // nlCore to bloomTop Hz as random kicks falling as 1 / f.
+  double nlCore = 0, nlAiry = 2.2, nlDome = 1, nlPrune = 0.01, nlGate = 0.1, nlSink = 0, nlSinkPow = 4, nlPass = 0.3;
+  int nlEvery = 4;
 };
 
 class Plate : public Surface {
  public:
   Plate(double fs, const PlateSpec& spec);
+  // This plate's own draws (the bloom's and the cascade's), by the instrument's instance: no two
+  // plates of one spec (two voices of one cymbal, a reverse cymbal's crash) on one stream.
+  void instance(uint32_t inst);
   int modes() const override { return n_; }
   double radius() const override { return spec_.radius; }
   void shape(double r, double theta, float* phi) const override;
@@ -86,6 +141,10 @@ class Plate : public Surface {
   void setDamping(double x);
 
  private:
+  void build();
+  std::string tablesKey() const;
+  void putTables(std::string* blob) const;
+  bool getTables(const std::string& blob);
   void coefs();
   PlateSpec spec_;
   double fs_, dt_, damp_ = 1;
@@ -104,6 +163,48 @@ class Plate : public Surface {
   double bloomTaken_ = 0;
   Rng bloomRng_{streamSeed(Stream::kPlateBloom)};
   void bloom();
+  // (the nonlinearity: the core's modes [0, nlN_); per Airy mode its pair table's entries [nlBeg_[n],
+  // nlBeg_[n + 1]) of (i, j, g) (g: H_ij, half on the diagonal), its dome row's entries likewise, its
+  // weight -E h / (2 zeta^4); the force held between runs, the core midway; the gate; the cascade's top band [nlTop0_,
+  // nlN_), the energy it took, the kicked modes' shares (kickShare_ over [nlN_, nTop_)))
+  int nlN_ = 0, nlTick_ = 0, nlGateTick_ = 0, nlTop0_ = 0, nlHold_ = 0;
+  bool nlOn_ = false;
+  std::vector<int> nlBeg_, nlGBeg_;
+  std::vector<uint16_t> nlI_, nlJ_, nlGI_;
+  std::vector<float> nlG_, nlGG_, nlS_, nlF_, nlP_;
+  double nlSinkG_ = 1, nlTaken_ = 0;
+  // (the force's tables packed for a vector run (nlPack, nlForceVec; nlVec_ false: the entries one by
+  // one). The core and c are looked up as tables of 256 floats by 8-bit indices, 64 at a time (each
+  // float's four bytes as four planes of 256: two-register byte permutes), the 64 as four steps of
+  // sixteen lanes (byte 16 L + 4 r + k: step r, lane 4 L + k). The Airy modes sixteen to a group (lane l
+  // of group b: nlVN_[16 b + l], -1 none), each group's Q's and D's steps (nlVHdr_: blocks of four, then
+  // the rest, for Q and D): indices nlVB_ (Q: the i's and the j's), weights nlVW_, the lanes that take
+  // them nlVM_; c: the groups' c_n, then their cg_n from nlVCg_. The core modes sixteen to a group
+  // likewise (nlRMode_, the most terms first, nlRLen_ steps, a multiple of four), each step a term: c's
+  // and the core's indices (nlRB_), the weight, the lanes that take it (nlRM_) and those whose term is
+  // the dome's (nlRD_: x its weight, not the core).)
+  bool nlVec_ = false;
+  int nlVCg_ = 0;
+  std::vector<int> nlVN_, nlVHdr_, nlRLen_, nlRMode_;
+  std::vector<uint8_t> nlVB_, nlRB_;
+  std::vector<float> nlVW_, nlVS_, nlRW_, nlTabQ_, nlTabC_, nlA_;
+  std::vector<uint16_t> nlVM_, nlRM_, nlRD_;
+  void nlPack();
+  template <bool QBIG, bool CBIG> void nlForceVec();
+  Rng nlRng_{streamSeed(Stream::kPlateCascade)};
+  void nlBuild(const std::vector<double>& famL, const std::vector<double>& famC);
+  void nlForce();
+  void nlTick();
+ public:
+  // The nonlinearity's size: core modes, Airy modes, table entries; running now.
+  int nlModes() const { return nlN_; }
+  int nlAiry() const { return int(nlS_.size()); }
+  int nlEntries() const { return int(nlG_.size() + nlGG_.size()); }
+  bool nlRunning() const { return nlOn_; }
+  // The key its tables are kept by (loadBuildCache): every input to them, exactly.
+  std::string key() const { return tablesKey(); }
+  // Its membrane energy now (J).
+  double nlEnergy() const;
 };
 
 }  // namespace pajupilli

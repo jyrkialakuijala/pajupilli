@@ -60,6 +60,11 @@ class HornPlayer : public WindPlayer {
   bool kBellTurn_ = false;
   double kBellSoft_ = -12, kBellLoud_ = 12, bellK_ = 0.05, bellDb_ = 0, bellVel_ = 0;
   float bellLp_ = 0;
+  // (the horn's bell turned as a pose, PJ_HORN_BEAM: its angle off the listener (rad), smoothed; its
+  // two bands' lobes, dry, from one-pole splits at the beam's corners)
+  bool kHornBeam_ = false;
+  double hornAng_ = 0.5236, hornPosed_ = -1, hornFc_[2] = {480, 1380}, hornN_[2] = {4, 12};
+  float hornLp_[2] = {0, 0}, hornK_[2] = {0, 0};
   // A trumpet's bell raised and lowered as it plays (the owner, 2026-11-28: "trumpet can use up
   // and down direction for changing the ability to project"): its angle below the line to the
   // listener (radians, two lags), heard as the sound above its beaming (~1.5 kHz) PJ_TP_BEAM (6) dB

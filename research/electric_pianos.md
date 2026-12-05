@@ -1,6 +1,6 @@
 # Electric pianos (tine piano, reed electric piano, reed electric piano, the FM piano): research and model plan
 
-Status: 2026-11-15, research only; nothing here is built. SI units.
+Status: 2026-11-15, research only; nothing here was built when written. (2026-12-05: built since: GM 5 the tine piano, `src/tinepiano.cc` (research/tinepiano.md), and GM 6 the FM piano, `src/fmsynth.cc`; see MANUAL.md "Electric piano 1", "Electric piano 2". The reed electric pianos of sections 4 and 5 are not built.) SI units.
 
 The targets: GM program 5 "Electric Piano 1" (a tine electric piano Mark I/II: tine + tonebar, a
 neoprene-tipped hammer, an electromagnetic pickup), the reed electric piano 200/200A (a steel reed struck by
@@ -426,6 +426,10 @@ to ~6 kHz with a breakup peak) **[memory]**. Line out for the "direct" Wurli: sk
   sustain, two generators per key 2–4 cents apart (or a stereo chorus), no tremolo. It will sound
   like a "very clean, glassy tine piano"; the exact DX timbre (its sidebands are harmonic at 13/15 f0
   where the tine's are not) is not a physical goal.
+- **As built (not the plan above):** GM 6 is the FM synth's voice itself, its 128 bytes played by the
+  reverse-engineered engine's arithmetic (`src/fmsynth.*`, MANUAL.md "Electric piano 2"), each key a unison of
+  one to three such voices, struck together (2026-12-05); the mod wheel the voice's own LFO on the pitch; a
+  12 Hz high-pass on its line out. The tine-model variant above was not built.
 
 ## 7. Model plan and cost
 

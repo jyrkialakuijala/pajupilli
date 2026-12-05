@@ -84,6 +84,7 @@ class BarsPlayer : public Performer {
   // again by the two hands in turn while it is held; a chord's notes shared by the hands.
   int rollKeys_[4] = {}, nRoll_ = 0, rollVel_ = 0, hand_ = 0;
   double rollNext_ = 0, rollUntil_ = 0, rollRate_ = 10, rollStart_ = -1e9;
+  bool rollEnds_ = false;  // the roll on a phrase's last note: slowing out, its last stroke left to ring
   Rng rng_{0xba7501ULL};
 };
 

@@ -119,7 +119,14 @@ class BassLinePlayer : public Performer, public SlurringBass {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s);  /* (kept: src/rng.h) */ vibRng_.reseed(streamSeed(Stream::kEbassWheelVib, s)); }
+  // (PJ_EBASS_KEYFORCE: the key's level, gmKeyDb, is how hard the hand plucks that key, the stroke itself the
+  // velocity row's alone, as the double bass's PJ_BASS_KEYFORCE: the finger and pick basses; the slap basses
+  // and the fretless take both rows as gains, src/instruments.cc velocityAsGain)
+  bool voicesKeys() const override;
+  void voiceKey(int midi, double db) override { keyDb_ = db, keyFor_ = midi; }
+  // (the player's stream by the voice: its registry entry, Stream::kEbassPlayer; until 2026-12-05 the hand-made
+  // (4242 << 32) | s, re-rolled)
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kEbassPlayer, s)); vibRng_.reseed(streamSeed(Stream::kEbassWheelVib, s)); m_.bass().seedVoice(s); }
   // (-play) The left hand's ornaments (src/bassplan.h).
   void setOrnaments(const std::vector<BassOrn>& o) { orns_ = o; ornAt_ = 0; }
   // (-play) The director's tuning (src/basstune.h): the strings rebuilt, the hand counting from the new open strings.
@@ -132,7 +139,12 @@ class BassLinePlayer : public Performer, public SlurringBass {
   int pos(int s) const { return s - low_; }  // string s as the four-string's (E 0 .. G 3; the low B -1)
   void tuneHand(const BassTuning& t);
   virtual void retuned() {}  // (after setBassTuning: what the player keeps on the new strings)
-  struct Asked { int midi, velocity; BassStroke plan; };
+  // keyDb: the key's row (voiceKey), the hand's pull on that key (keyPull); the stroke's manner (where, how sharp, how
+  // fast) stays the velocity's.
+  struct Asked { int midi, velocity; BassStroke plan; double keyDb; };
+  static double keyPull(double keyDb, int velocity, const double slope[3]);
+  double keyDb_ = 0;   // (voiceKey: the next key's level, dB, for the key keyFor_)
+  int keyFor_ = -1;
   double ur();
   // Before the notes of one moment are struck (how many), and each one: string s at `fret`.
   virtual void begin(int /*count*/) {}
@@ -165,7 +177,7 @@ class BassLinePlayer : public Performer, public SlurringBass {
   std::size_t ornAt_ = 0;
   const BassOrn* ornNow(int key);
   std::vector<Move> moves_;
-  Rng rng_{4242};  // (kept: src/rng.h)
+  Rng rng_{streamSeed(Stream::kEbassPlayer)};  // (voice 0's until seed())
   std::vector<Asked> asked_;
   // The mod wheel's vibrato on a fretted note (PJ_EBASS_WHEELVIB): the fretting finger pushing the string across the
   // board and letting it back, so the pitch goes up from the note and back (a fret holds the length: a string can only

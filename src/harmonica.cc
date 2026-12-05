@@ -201,7 +201,16 @@ float HarmonicaModel::step() {
   }
   // The tract (one Helmholtz mode: the throat's inertance, the mouth's volume).
   const double wt = 2 * M_PI * tractHz_;
-  const double mt = 1 / (wt * wt * ct_), rt = std::sqrt(mt / ct_) / tractQ_;
+  // A trial, off (PJ_HARP_MOUTHV 1): the mouth's volume shrinking as the tract is tuned above 500 Hz for a bend
+  // (research/harmonica.md 3, BAB98: "the anterior oral volume falls as the bent pitch rises"), V ~ (500 / f)^e
+  // (PJ_HARP_MOUTHVEXP, 1), so the tract's peak impedance holds. Measured 2026-12-05 (-play, a bend file): with e 1
+  // E5 bends -200 c (0: +3 c), but F5 and F#5 lose their -50 c (-50 -> -4, -2 c) and G5-A6, which bend with neither,
+  // sound 2-5 dB softer while the ear tries; e 1.5-3 choke the high reeds (-58 dB). Not better as a whole: off.
+  static const bool kMouthV = knob("PJ_HARP_MOUTHV", 0) > 0;
+  static const double kMouthExp = knob("PJ_HARP_MOUTHVEXP", 1);
+  const double ct = kMouthV ? ct_ * std::pow(std::min(1.0, 500 / tractHz_), kMouthExp) : ct_;
+  ctNow_ = ct;
+  const double mt = 1 / (wt * wt * ct), rt = std::sqrt(mt / ct) / tractQ_;
   // (PJ_HARP_SPEND=1: spent lungs, or full ones drawing, cannot push, the chest's last 5 %. Off:
   // a C major line, all blow notes, ran them empty in 6 s and faded 8 dB, which no player lets
   // happen; the breaths the player takes, below, keep them in range)
@@ -221,6 +230,12 @@ float HarmonicaModel::step() {
                          std::clamp((xs - 0.5 + 0.5 * kOverlap) / kOverlap, 0.0, 1.0)};
   for (int h = 0; h < kHoles; ++h) lip_[h] += (lipTarget_[h] - lip_[h]) * std::min(1.0, dt / std::max(lipTau_[h], 1e-3));
   // The reeds of the breath's direction, driven by the mouth against the hands.
+  // The windsavers: every reed's slot shut by its valve against the other breath, but on the top holes, whose
+  // short reeds would not lift one (research/harmonica.md 2.3: "the top ~4 holes are unvalved"; 10.1 item 4). There
+  // the other reed of the chamber is blown open by the same breath (an opening reed: its tongue pushed out of its
+  // slot), leaks air past it and swings a little with the note (~1/20 of the speaking reed's swing, BAB98, C11).
+  // PJ_HARP_UNVALVED: how many top holes (4; 0: every reed valved, as before 2026-12-05).
+  static const int kUnvalved = int(knob("PJ_HARP_UNVALVED", 4));
   double g = 0, k = 0;
   bool blow = false, draw = false;
   for (int i : active_) {
@@ -228,16 +243,31 @@ float HarmonicaModel::step() {
     const double open = lip_[e.hole] * row[e.row];
     const double r = kHole / std::max(open * open, 1e-6);
     const double s = e.dir == 0 ? 1 : -1;
-    const double sup = e.dir == dir_ ? std::max(s * (pm_ - ph_), 0.0) : 0.0;
+    const bool leaks = e.dir != dir_ && e.hole >= kHoles - kUnvalved;
+    const double sup = e.dir == dir_ ? std::max(s * (pm_ - ph_), 0.0) : leaks ? std::min(s * (pm_ - ph_), 0.0) : 0.0;
     if (sup == 0 && e.r.quiet()) continue;
     e.r.sample(sup, r);
     if (sup > 0) {
       g += 1 / r;
       (e.dir == 0 ? blow : draw) = true;
+    } else if (sup < 0) {
+      g += 1 / r;  // (the leak: the chamber's way out past the opened partner)
     }
     k += s * e.r.cellPressure() / r;
   }
   if (blow && draw) ++violations_;
+  // (PJ_HARP_PARTNER: the ear's reed's swing and its chamber partner's, every 0.1 s)
+  static const bool kPartnerDbg = std::getenv("PJ_HARP_PARTNER") != nullptr;
+  if (kPartnerDbg && earReed_ >= 0) {
+    swingMax_[0] = std::max(swingMax_[0], std::fabs(reeds_[earReed_].r.tip()));
+    swingMax_[1] = std::max(swingMax_[1], std::fabs(reeds_[earReed_ ^ 1].r.tip()));
+    if (++swingN_ >= int(0.1 * fs2_)) {
+      std::fprintf(stderr, "harmonica: reed %d swings %.1f um, its partner %.1f um (%.1f dB)\n", earReed_, swingMax_[0] * 1e6,
+                   swingMax_[1] * 1e6, 20 * std::log10(std::max(swingMax_[1], 1e-12) / std::max(swingMax_[0], 1e-12)));
+      swingMax_[0] = swingMax_[1] = 0;
+      swingN_ = 0;
+    }
+  }
   // The ear: the lead reed's swing, its period from upward crossings.
   if (earReed_ >= 0) {
     const double z = reeds_[earReed_].r.tip();
@@ -253,7 +283,7 @@ float HarmonicaModel::step() {
     earPrev_ = y;
   }
   // The mouth and the hands (implicit in the holes' conductance: a chord's many open holes).
-  pm_ = (pm_ + dt / ct_ * (ut_ + g * ph_ + k)) / (1 + dt * g / ct_);
+  pm_ = (pm_ + dt / ctNow_ * (ut_ + g * ph_ + k)) / (1 + dt * g / ctNow_);
   const double a = std::clamp(handA_ * (1 + tremDepth_ * std::sin(tremPh_)), 0.003, 0.045);
   const double mo = kRho * 1.7 / (M_PI * a);                 // the opening's air (a flanged hole)
   static const double kHandQ = knob("PJ_HARP_HANDQ", 3);
@@ -316,8 +346,22 @@ HarmonicaPlayer::HarmonicaPlayer(HarmonicaModel& m) : Performer(m), m_(m) {}
 // §10.3), ~+3.5 dB from v96 to v127. The breath controller adds no more: past ~3 kPa a reed
 // chokes, and the player feels it and holds back.
 double HarmonicaPlayer::pressure(int vel) const {
+  if (breathLevel_ >= 0) return 300 * fastPow(9.0, 1.08 * breathLevel_);  // (CC 2 at 127: 3.2 kPa asked, ~2.94 given)
   const double v = std::clamp(vel / 127.0 + breathCtl_, 0.0, 1.0);
   return 300 * fastPow(9.0, v);
+}
+
+bool HarmonicaPlayer::breathController(double x) {
+  static const bool kOn = knob("PJ_HARP_CC2", 1) > 0;
+  if (!kOn) return false;
+  breathLevel_ = std::clamp(x, 0.0, 1.0);
+  return true;
+}
+
+void HarmonicaModel::seed(unsigned s) {
+  Tube::seed(s);
+  static const bool kOwn = knob("PJ_HARP_NOISESEED", 1) > 0;
+  if (kOwn) noise_.reseed(streamSeed(Stream::kHarmonicaNoise, s));
 }
 
 void HarmonicaPlayer::decide(bool attack) {

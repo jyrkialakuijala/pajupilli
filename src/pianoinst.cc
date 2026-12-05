@@ -3,6 +3,7 @@
 #include "brighttrim_data.h"
 #include "uprighttrim_data.h"
 #include "pianomidtrim_data.h"
+#include "uprightmidtrim_data.h"
 #include "pianostriketrim_data.h"
 #include "organ.h"
 #include "songclock.h"
@@ -188,6 +189,19 @@ static void seatsOf(PianoDesign* d) {
   d->seatCapoGive = knob("PJ_PIANO_SEATCAPOX", 0.5);
 }
 
+// The middle hammers harder (the concert grand's PJ_PIANO_MIDHARD, GrandPiano.md 9; designFor below): the felt x
+// PJ_PIANO_MIDHARDK ^ e and its loose nap x PJ_PIANO_MIDHARDK ^ (-e PJ_PIANO_MIDHARDNAP), e = s x the key's share (fully
+// G3 .. A4, in from A#2, out by F5: pianoMidHardShare). A property of the felt's table (grandDesign's, which every piano
+// built on it inherits by key: the compression under 10 N rising from D3 to A4, where a voiced set hardens all the way up).
+static void midHardOf(PianoDesign* d, double s) {
+  static const double kMidHardK = knob("PJ_PIANO_MIDHARDK", 2), kMidHardNap = knob("PJ_PIANO_MIDHARDNAP", 0.5);
+  for (int midi = 47; midi < 77; ++midi) {
+    const double e = s * pianoMidHardShare(midi);
+    d->key[midi - 21].K *= fastPow(kMidHardK, e);
+    d->key[midi - 21].nap *= fastPow(kMidHardK, -e * kMidHardNap);
+  }
+}
+
 static PianoDesign uprightGrandWork(PianoDesign d, bool honky) {
   static const bool kOn = knob("PJ_UP_GRANDWORK", 1) != 0;
   if (!kOn) return d;
@@ -219,6 +233,12 @@ static PianoDesign uprightGrandWork(PianoDesign d, bool honky) {
       s.pivot *= fastPow(kP, wu - wg);
     }
   }
+  // (the concert grand's middle hammers harder, 2026-12-04 (midHardOf): the upright stands on grandDesign's felt and sags
+  // where it does (10 N pressing 0.36 mm at G3, 0.40 at C4, 0.58 at A4). PJ_UP_MIDHARD s, 1: as the grand's (the felt x2,
+  // the nap x0.71); 0: as before. Each key played by the stroke that keeps its level, its own rows (PJ_UP_MIDTRIM,
+  // uprightmidtrim_data.h). The honky-tonk's worn, flattened felt (K x8, no nap) is its point: PJ_HONKY_MIDHARD, 0.)
+  const double midHard = honky ? knob("PJ_HONKY_MIDHARD", 0) : knob("PJ_UP_MIDHARD", 1);
+  if (midHard != 0) midHardOf(&d, midHard);
   d.relaxMix = knob("PJ_UP_RELAXMIX", 1);
   d.trebleMh = knob("PJ_UP_TREBLEMH", 0.5);
   d.trebleCol = honky ? knob("PJ_HONKY_TREBLECOL", 0) : knob("PJ_UP_TREBLECOL", 3);
@@ -304,16 +324,10 @@ static PianoDesign designFor(const Instrument& inst) {
   // x PJ_PIANO_MIDHARDK ^ (-s PJ_PIANO_MIDHARDNAP), s = PJ_PIANO_MIDHARD (1: "a bit harder", the felt x 2, the nap
   // x 0.71; 2: clearly harder, x 4 and x 0.5; 0: as before), fully from G3 (MIDI 55) to A4 (69), in from A#2 (46),
   // out by F5 (77); each key played by the stroke that keeps its level (PJ_PIANO_MIDTRIM, pianomidtrim_data.h))
-  static const double kMidHard = knob("PJ_PIANO_MIDHARD", 1), kMidHardK = knob("PJ_PIANO_MIDHARDK", 2);
-  static const double kMidHardNap = knob("PJ_PIANO_MIDHARDNAP", 0.5);
+  static const double kMidHard = knob("PJ_PIANO_MIDHARD", 1);
   // (the bright piano with the grand's later voicing, PJ_BRIGHT_GRANDWORK=1, below, takes them too: its own felt sags
   // the same way, 0.30 mm at D3 to 0.52 at A4; played by the grand's rows. Without it, as it was.)
-  if (kMidHard != 0 && (!bright || knob("PJ_BRIGHT_GRANDWORK", 1) != 0))
-    for (int midi = 47; midi < 77; ++midi) {
-      const double e = kMidHard * pianoMidHardShare(midi);
-      d.key[midi - 21].K *= fastPow(kMidHardK, e);
-      d.key[midi - 21].nap *= fastPow(kMidHardK, -e * kMidHardNap);
-    }
+  if (kMidHard != 0 && (!bright || knob("PJ_BRIGHT_GRANDWORK", 1) != 0)) midHardOf(&d, kMidHard);
   // (the concert grand's middle attack, the owner 2026-12-04: the soft and medium blows of the middle "plastic", with little
   // body or cohesion; he likes the strike at 1/10, "it fits the minor chords" (GrandPiano.md 10). Each over the middle,
   // fully D3 .. A4, in from A2, out by F5 (pianoMidStrikeShare), its keys played by the stroke that keeps their level
@@ -370,6 +384,7 @@ static PianoDesign designFor(const Instrument& inst) {
   d.rearQ = knob("PJ_PIANO_REARQ", 60);
   d.bridgeIn = knob("PJ_PIANO_BRIDGEIN", 0.5);  // (the strings' sustain: lower, longer)
   d.bridgeBass = knob("PJ_PIANO_BRIDGEBASS", 0.25);  // (... the wound and long strings' further, C3 and under)
+  d.bridgeRecip = knob("PJ_PIANO_RECIP", 0) != 0;  // (the exchange reciprocal: PianoDesign::bridgeRecip)
   return d;
 }
 
@@ -865,10 +880,17 @@ void PianoPlayer::noteOn(int midi, int velocity) {
       if (kUneven > 0) vWant = pianoAttackRowVelocity(kPianoUnevenVel, midi, vWant, kUneven / kPianoUnevenFit);
     }
   }
-  const double vMid = kMidTrim && (grand || brightTrim) ? pianoMidTrimVelocity(key + kLowest, vWant, kMidHard) : vWant;
+  // (the upright's harder middle, PJ_UP_MIDHARD: its own rows, PJ_UP_MIDTRIM; then its treble rows as before)
+  static const double kUpMidHard = knob("PJ_UP_MIDHARD", 1);
+  static const bool kUpMidTrim = knob("PJ_UP_MIDTRIM", 1) != 0;
+  const double vMid = kMidTrim && (grand || brightTrim) ? pianoMidTrimVelocity(key + kLowest, vWant, kMidHard)
+                      : kUpMidTrim && up && !honky ? pianoMidTrimVelocityRows(kUprightMidVel1, kUprightMidVel2, key + kLowest, vWant, kUpMidHard)
+                                                   : vWant;
   const double played = kTrebleTrim && grand && vMid != velocity ? pianoTrimVelocityD(kPianoTrebleVel[key], vMid)
                         : brightTrim && vMid != velocity     ? pianoTrimVelocityD(kBrightTrebleVel[key], vMid)
                         : grand && vMid != velocity          ? vMid
+                        : kUpTrim && up && vMid != velocity  ? pianoTrimVelocityD(honky ? kHonkyTrebleVel[key] : kUprightTrebleVel[key], vMid)
+                        : up && vMid != velocity             ? vMid
                         : kTrebleTrim && grand ? pianoTrimVelocity(kPianoTrebleVel[key], velocity)
                         : brightTrim         ? pianoTrimVelocity(kBrightTrebleVel[key], velocity)
                         : kUpTrim && up      ? pianoTrimVelocity(honky ? kHonkyTrebleVel[key] : kUprightTrebleVel[key], velocity)
@@ -876,6 +898,21 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   const double hs = hammerSpeed(played, dyn_, grand ? kTop : up ? kUpTop : 5.35);
   m_.piano().strike(key, hs * (1 - 0.25 * nearer_));
   m_.actionKnock(key, hs * (1 - 0.25 * nearer_));
+  // The hammered dulcimer's tremolo (PJ_DULCIMER_ROLL, 1): a note the director says sounds 1 s or more (kCueOwnLen)
+  // is sustained by the two hammers in turn, 9 strokes a second at G2 to 12 at A6, each a little lighter than the
+  // first; a phrase's last note's tremolo slowing out (a cadence), its last stroke left to ring (src/roll.h).
+  if (dulcimer(m_.instrument())) {
+    static const bool kRoll = knob("PJ_DULCIMER_ROLL", 1) > 0, kEnd = knob("PJ_BAR_ROLL_END", 1) > 0;
+    const double len = cued_ ? double(cue_.v[kCueOwnLen]) : 0;
+    if (kRoll && len >= 1.0) {
+      if (!roll2_.joins(t_)) rollVel_ = 0;
+      const double u = std::clamp((midi - 43) / 50.0, 0.0, 1.0);
+      roll2_.begin(t_, key, len, 9 + 3 * u, kEnd && cue_.v[kCuePhraseEnd] > 0.5f);
+      rollVel_ = std::max(rollVel_, played);
+    } else {
+      roll2_.stop();
+    }
+  }
 }
 
 void PianoPlayer::softPedal(int cc) {
@@ -889,6 +926,7 @@ void PianoPlayer::noteOff(int midi) {
   const int key = midi - kLowest;
   if (key < 0 || key >= Piano::kKeys) return;
   down_[key] = false;
+  roll2_.release(key);
   if (!hold_ && !sost_[key]) m_.piano().damper(key, true);
 }
 
@@ -986,6 +1024,20 @@ void PianoPlayer::render(float* out, int n) {
     const int m = std::min(kBlock, n - i);
     t_ += m / fs_;
     tick(m / fs_);
+    if (roll2_.active()) {  // (the dulcimer's tremolo: its strokes due, x0.8 of the first's hammer speed, the line's level now)
+      int from, to;
+      double scale;
+      static const bool kLog = std::getenv("PJ_ROLL_LOG") != nullptr;  // (each stroke, for the tests)
+      while (roll2_.due(t_, rollRng_, &from, &to, &scale))
+        for (int k = from; k < to; ++k) {
+          const int key = roll2_.keys()[k];
+          if (!down_[key]) continue;
+          const double hs = 0.8 * scale * hammerSpeed(rollVel_, dyn_);
+          m_.piano().strike(key, hs);
+          m_.actionKnock(key, hs);
+          if (kLog) std::fprintf(stderr, "dulcimerstroke %.4f key %d roll\n", t_, key + kLowest);
+        }
+    }
     m_.piano().setVoicing(fastPow(4.0, brightness_ - 1) * hardness_);
     m_.process(out + i, m);
   }

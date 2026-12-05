@@ -113,12 +113,15 @@ class Brush {
   void step();
   float force() const { return force_; }      // the ends' contact forces, summed (N)
   float scrape() const { return scrape_; }    // ... the part of it that is the grain (N)
-  void seed(uint32_t s) { rng_.reseed((uint64_t(4711) << 32) | s); }
+  // The player's voice and which hand: the draws of each stroke (where the wire ends lie, how they hang) its own.
+  void reseed(unsigned voice, unsigned hand) { rng_.reseed(streamSeed(Stream::kBrushLayout, voice, hand)); }
 
  private:
   void layout(double share = 1);  // the ends' own places in the footprint, new for each stroke
   void shapes(int i);     // end i's share of each mode where it is now
   double heightAt(int i) const;
+  static constexpr int kBlock = 8;  // ends whose heights are found together (their rows then at hand for the pushes)
+  void heights(const float* q, const float* v, int i0, int i1);  // zs_, vs_ [i0, i1): the ends' heights and speeds on the head
   Surface& head_;
   BrushSpec s_;
   double fs_, dt_;
@@ -128,17 +131,22 @@ class Brush {
   double speed_ = 0, follow_ = 0, dwell_ = 0, load_ = 0, t_ = 0, zTouch_ = 0;
   double x_ = 0, y_ = 0, ang_ = 0, xTo_ = 0, yTo_ = 0, angTo_ = 0;
   struct Tip {
-    double u, w;        // its place in the footprint (across, along; m)
-    double h;           // how far below the handle's line it hangs (m; the tilt)
-    double z, v;        // its height and speed
-    double travel;      // how far it has been drawn over the grain (in grains)
-    double px, py;      // where it was on the head a sample ago
-    bool on;
+    double u = 0, w = 0;  // its place in the footprint (across, along; m)
+    double h = 0;         // how far below the handle's line it hangs (m; the tilt)
+    double z = 0, v = 0;  // its height and speed
+    double travel = 0;    // how far it has been drawn over the grain (in grains)
+    double px = 0, py = 0;  // where it was on the head a sample ago
+    bool on = false;
   };
   std::vector<Tip> tip_;
-  std::vector<float> phi_, full_;   // [tip][mode]; one shape of all the surface's modes
+  std::vector<float> phi_, full_;   // [tip][mode] (rows stride_ apart from phi0_, 64-byte aligned); one shape of all the surface's modes
+  float* phi0_ = nullptr;
+  int stride_ = 0;
+  float* row(int i) { return phi0_ + size_t(i) * stride_; }
+  const float* row(int i) const { return phi0_ + size_t(i) * stride_; }
   std::vector<float> tex_;   // the grain's profile
   std::vector<float> tex2_;  // the drag's grain (every seventh of a profile of its own)
+  std::vector<float> zs_, vs_;  // [tip]
   int n_, next_ = 0, touching_ = 0, active_ = 0;
   double stiff_ = 1, drawn_ = 0;
   float force_ = 0, scrape_ = 0;

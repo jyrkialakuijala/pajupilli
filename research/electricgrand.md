@@ -1,6 +1,6 @@
 # The electric grand: research and model plan
 
-Status: 2026-11-15. Research only; nothing is built. GM program 3, "Electric Grand Piano".
+Status: 2026-11-15. Research only; nothing was built when written. (2026-12-05: built since: `-inst electric-grand`, GM 3, on the grand's machinery, `src/electricgrand.cc`; see MANUAL.md "Electric grand".) GM program 3, "Electric Grand Piano".
 SI units. This file extends `research/piano.md` (strings as banks of modes, the hammer, dampers,
 the bridge exchange) and does not repeat it.
 

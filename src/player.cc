@@ -63,6 +63,11 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
   kBend_ = knob("PJ_PAN_BENDK", kBend_);
   kBendProb_ = knob("PJ_PAN_BEND", kBendProb_);
   kVialTrim_ = knob("PJ_VIALTRIM", kVialTrim_);
+  kJugKick_ = knob("PJ_JUG_KICK", kJugKick_);
+  kJugKickT_ = knob("PJ_JUG_KICKT", kJugKickT_);
+  kJugKickTop_ = knob("PJ_JUG_KICKTOP", kJugKickTop_);
+  kJugKickW_ = knob("PJ_JUG_KICKW", kJugKickW_);
+  kJugKickWTau_ = std::max(1e-4, knob("PJ_JUG_KICKWTAU", kJugKickWTau_));
   kPanVib_ = knob("PJ_PAN_VIB", 1.6);       // its vibrato's depth x a flute's (the nai sings with it)
   kPanHand_ = knob("PJ_PAN_HAND", 0.35);    // the hand's usual share
   kPanHandK_ = knob("PJ_PAN_HANDK", 3);     // the hand: log uncovered width per unit of vibrato
@@ -102,6 +107,7 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
   // end-blown flutes keep 0.6: the recorders' levels are the owner's (key by key, "never refit").
   kDynP_ = knob("PJ_DYNP", inst_.kind == Kind::kFlute && (!std::strcmp(inst_.name, "flute") || !std::strcmp(inst_.name, "flute-c")) ? 1.05 : 0.6);
   kVelDyn_ = knob("PJ_VELDYN", 0.35);
+  kDuctDynP_ = knob("PJ_DUCTDYNP", 0.35);  // (a duct's breath from pp to ff, x e^(this (dyn - 0.5)))
   air_ = knob("PJ_AIR", 0.35);
   wander_ = knob("PJ_WANDER", 1);
   kAttackKick_ = knob("PJ_ATTACKKICK", 1);
@@ -525,6 +531,14 @@ void Player::applyNote(Attack a) {
                                                                          : 0.65;  // (the alto, "recorder")
     if (kPulse > 0 && first) flute_.startPulse(5.9 * size * kPulse, tongueClosed_);
   }
+  // A jug's pop (Player::jugKick_): the lower the bottle, the more, none from PJ_JUG_KICKTOP up.
+  jugKick_ = 0;
+  if (a != kSlur && bottles_ && kJugKick_ > 0) {
+    const int en = note_ - inst_.transpose;
+    const double w = std::clamp((kJugKickTop_ - en) / 12.0, 0.0, 1.0);
+    jugKick_ = kJugKick_ * w;
+    jugKickT_ = kJugKickT_ / noteFrequency(en);
+  }
   // No two attacks alike: the tongue and the push vary by ~+-15 %.
   tongueRelease_ *= 1 + 0.15 * wander_ * urand();
   lungAttack_ *= 1 + 0.15 * wander_ * urand();
@@ -664,6 +678,9 @@ void Player::render(float* out, int n) {
     trillLip_ += (1 - std::exp(-bdt / 0.002)) * (lipTarget - trillLip_);
     Embouchure e = flute_.embouchure();
     double lungTarget = 0;
+    // (a jug's pop, Player::jugKick_: the breath's factor now, from the tongue's opening; dying on
+    // through a release, as the breath does: cut there, the jet's step clicked, a 0.1 s C2 at 0.72)
+    const double jugK = jugKick_ > 0 ? 1 + jugKick_ * std::exp(-std::max(0.0, sinceOn_ - tongueClosed_) / jugKickT_) : 1;
     if (note_ >= 0) {
       // Breath and jet length follow the sounding pitch (Fletcher's rules keep the
       // jet's travel time a fixed share of the period on any flute); the lips and
@@ -698,6 +715,16 @@ void Player::render(float* out, int n) {
       // which the first 1.8 mm is where the jet forms; the jet's convective length
       // is the rest, which makes W f / Uj ~ 0.087 for every note.
       e.jetLen = 100 / std::sqrt(f) * 1e-3 * kW_ * jetTrim[en] * (1 - kKickW_ * regKick_);
+      // (a jug's pop: the lips drawn back with the firmer breath, x its factor^PJ_JUG_KICKW; at 0.5 the
+      // jet's travel time would be kept, but the faster jet also sharpens the jug: 0.67 keeps it in tune.
+      // The lips move over PJ_JUG_KICKWTAU (10 ms): stepped at the next note's start, from one pop's
+      // tail to the next one's, the jet's length jumped and the tongue's opening clicked, 4 kHz up
+      // peaking at -15 dBFS in a line of quarter-second jugs, 15-20 dB over the line without the pop)
+      if (jugKick_ > 0 || jugW_ != 1) {
+        jugW_ += (1 - std::exp(-bdt / kJugKickWTau_)) * (fastPow(jugK, kJugKickW_) - jugW_);
+        if (jugKick_ == 0 && std::fabs(jugW_ - 1) < 1e-6) jugW_ = 1;
+        e.jetLen *= jugW_;
+      }
       // (softer than mezzo-forte, where the calibration found the note needs it: the lips come forward
       // as the breath falls, the jet's length x (the breath's pressure / mezzo-forte's)^(jetSoft / 2),
       // at 1 its travel time kept: a soft high note held in its register)
@@ -793,7 +820,7 @@ void Player::render(float* out, int n) {
         e.noise *= 1 - 0.5 * std::clamp((u - 0.83) / 0.17, 0.0, 1.0);
         // The breath tunes by ear on the note (the ear's correction), the
         // roll (pitch bend) blows harder or softer.
-        lungTarget = blowing_ ? p0 * coverTrim[en] * glideCover(en, dyn) * trillLip_ * std::exp(0.35 * (dyn - 0.5) + 0.4 * roll_) *
+        lungTarget = blowing_ ? p0 * coverTrim[en] * glideCover(en, dyn) * trillLip_ * std::exp(kDuctDynP_ * (dyn - 0.5) + 0.4 * roll_) *
                                     pressScale_ * (1 + 0.5 * kKickP_ * regKick_) *
                                     (sinceSlur_ < 2 ? std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_)) : 1.0)
                               : 0;
@@ -827,7 +854,8 @@ void Player::render(float* out, int n) {
     const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
     const double vib = vibratoDepth();
     // Accented attack: a short pressure overshoot.
-    const double accent = 1 + 0.25 * velAccent_ * std::exp(-sinceOn_ / 0.04);
+    double accent = 1 + 0.25 * velAccent_ * std::exp(-sinceOn_ / 0.04);
+    accent *= jugK;  // (a jug's pop: Player::jugKick_)
     const double vt = vibThroat_ * vib, vh = vibHand_ * vib, vl = std::max(0.0, 1 - vibThroat_ - vibHand_) * vib;
     // (the hand: the rim covered a little more and less as the instrument rocks; covered, flatter)
     // (the shakuhachi's head: its own reach, the chin over a wide rim, PJ_SHAKU_HEADK; and one-sided, the note

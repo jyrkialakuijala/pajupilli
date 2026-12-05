@@ -278,3 +278,102 @@ form of `research/cymbal_plan.md` 4b ~1e5 operations a step, 2.4e9 a second, 0.3
 order: 4a the offline reference (`tools/cymbalnl.py`) to learn how many modes the 0-3 kHz result needs;
 then the grid core, run only while w > 0.1 h (a jazz ride at velocity 80 grazes it, a crash lives
 there), at most two at once; then the cascade 4c fitted to it, replacing the bloom.
+
+## 7. The plate's nonlinearity built, off (2026-12-05)
+
+`PJ_CYM_NL=1` (default 0; with it off every cymbal renders bit-identical, checked on all six, sticks,
+brushes, a swirl, and a `-play` excerpt of walking.mid). `src/plate.cc` `nlBuild`, `nlForce`, `nlTick`;
+`PlateSpec::nl*`.
+
+**What it is.** Von Karman's plate in Touzé, Thomas and Chaigne's modal form, over the plate's modes
+under 1.5 kHz (the core: 113 modes on the 16" crash, 159 on the 22" ride). The stress function is
+expanded in the free plate's in-plane modes (clamped biharmonic shapes, Psi = Psi_r = 0 at the edge),
+up to 2.2 x the core's top wavenumber (~200). The tables H_n,ij = int Psi_n L(Phi_i, Phi_j) (and the
+dome's rows G_n,i = int Psi_n L(Phi_i, z0), the dome's curvature as the linear plate's, tapered) are
+integrated at construction: the radial parts on 400 points from the modes' own Bessel shapes, the
+angular parts exactly (three cosines). The energy is E h / 8 sum (Q_n^2 + 4 Q_n D_n) / zeta_n^4, the
+force minus its gradient: energy kept by construction. The membrane energy's quadratic part is the
+dome's linear stiffness, already in the plate's pitches, so it is left out; where the tables' own dome
+stiffness exceeded the linear plate's lift (ratio 1.0-1.7 on the crash's modes with nodal circles) the
+rest pulled the plate apart (blew up at velocity 110 in 10 ms): each angular order's dome rows are
+scaled so their stiffness stays under 0.85 of the lift (largest eigenvalue), the energy bounded below.
+Entries under 1 % of the strongest (at equal energy per mode) dropped: 6006 entries on the crash (of
+34322; 0.3 % kept the same character at 4x the cost, 3 % changed it). Run every 4 samples on the core
+predicted midway (q + v t), the force held: held from where the core was, it lagged and blew up at 2;
+given at once as a kick it rang at fs / 4 (the 1 s centroid 1.4 -> 10 kHz); 8 blows up. Gated on the
+core's rms motion over 0.1 h, held 0.1 s.
+
+4c, the cascade above: the core's top half octave (1.06-1.5 kHz) loses 3e8 x (its rms motion / h)^4 1/s
+(its motion ~0.02 h at a crash's start, 0.007 h at 1 s: the fourth power lets the hand-off fade as the
+crash calms; the square kept feeding the highs at 1-2 s, +19 dB at 8-16 kHz), and 0.3 of what that
+takes is kicked into 1.5-12 kHz falling as 1 / f (its own stream, `Stream::kPlateCascade`). It takes
+the bloom's place.
+
+**Measured (16" crash, on against off = the approved bloom; ana in the session's scratch):**
+
+| velocity | 3-8 kHz 0-0.1 s | 3-8 kHz 0.2-0.5 s | 0-1 s | at 3 s | T60 2-6 s | centroid 0-50 / 50-300 ms / 1 s |
+|---|---|---|---|---|---|---|
+| 60 | +0.4 | +1.5 | +0.7 | +4.9 | 9.9 (8.5) | 7702 / 6876 / 825 (8261 / 7249 / 1338) |
+| 90 | -2.0 | +2.0 | +0.3 | -0.5 | 9.9 (8.5) | 8070 / 7638 / 2499 (8802 / 8382 / 1973) |
+| 110 | -1.2 | +3.0 | +1.2 | +7.3 | 8.2 (8.5) | 8234 / 8219 / 5263 (8724 / 8359 / 2644) |
+| 127 | +1.2 | +4.6 | +3.5 | -3.3 | 8.9 (8.5) | 8639 / 8419 / 5586 (8724 / 8425 / 3085) |
+
+The flare at once is gone into a swell held ~0.3 s (velocity 110, 3-8 kHz in 20 ms steps: -23 dB flat
+to 0.2 s, -24 at 0.3, -28 at 0.6; the bloom -21 at 20-60 ms then falling; the linear plate -25 falling);
+no peak after 0.1 s (the plan's check): the linear stroke's own start is already the brightest moment
+(centroid ~8 kHz), the nonlinearity holds it up rather than lifting it later. The core alone (no 4c)
+moved energy from the lowest modes (20-200 Hz, struck hard at the edge, ~0.5-1 h for seconds) into
+300-700 Hz (+9-10 dB there for 2 s) and hardly touched 3-8 kHz (+0.3-1.6 dB). The tail is chaotic: its
+level at 3 s scatters -3 to +7 dB from stroke to stroke; the 2-6 s slope stays (8.2-9.9 s against 8.5,
+never shorter than -4 %). 60 s of random playing on all six: no blow-up, no reset.
+
+**The rides** (spang-a-lang at 109, ping over the 60 ms before, strokes 2-10, 1/2/4/8 kHz): velocity 80
++14.3 / 7.8 / 7.9 / 9.7 off, +14.3 / 7.9 / 7.9 / 9.6 on; 110 +14.3 / 7.8 / 7.9 / 9.6 off, +14.6 / 7.8 /
+7.8 / 8.9 on. The wash at 1 kHz, bar 4 over bar 1: +10.0 -> +11.6 dB (80), +10.1 -> +11.4 (110). The
+nonlinearity does not give the recording's 12-19 dB ping: it builds the wash a little more, if anything
+lowering the ping (8 kHz -0.7 dB at 110). The two-slope decay remains the open cause.
+
+**Cost** (CPU per sample, -fuzz 10, lightly loaded): ride 1375 -> 2500 ns, crash-cymbal-2 1812 -> 3875 ns,
+a 16" crash struck at 127 every 2 s 708 -> 2875 ns: ~2.2 us a sample (~10 % of a core) while it runs,
+inside the plan's 0.3-0.6 core. Off: unchanged (tests: 1302-1818 against 1311-1827 ns).
+
+**Not done:** 4a's offline reference (`tools/cymbalnl.py`) and its checks against the published plates;
+"at most two cores at once"; a level trim for it (on, the crash is up to +3.5 dB over its first second).
+Not heard yet.
+
+## 8. The nonlinearity's run made cheap (2026-12-05)
+
+On by default since this morning, `PJ_CYM_NL` doubled the cymbals' cost and the three real-time checks
+failed. Its sound is untouched: every render below is **bit-identical** to the build before (all
+samples equal, max difference 0, i.e. -inf dB under the peak): `-inst crash-cymbal -seq 'on 49 110 wait 7'`,
+the ride (51) and the china (52) likewise, crash-cymbal-2 struck three times, the ride brushed three
+times, the 16" crash with `PJ_CYM_NL=0` (the bloom), a hi-hat sequence, with the cache cold and warm,
+and with the vector run compiled out (the entry-by-entry loops). The system is chaotic: a force summed
+in another order (still float, ~1e-7 apart) drifted to -29 dB (crash-cymbal-2) and -18 dB (brushed
+ride) under the peak within seconds, so nothing was reordered; no knob, nlEvery or nlCore changed.
+
+What changed (`src/plate.cc`, `src/plate.h`, the microphones in `src/cymbal.cc`):
+- `nlForce` (47 % of crash-cymbal-2's time): the scatter `f[i] += g q[j]; f[j] += g q[i]` became, per
+  core mode, its terms in the order the scatter added them, summed sixteen modes at a time (`nlPack`,
+  `nlForceVec`); Q and D sixteen Airy modes at a time in the grouping gcc gave the old loop (two running
+  sums over blocks of four, then the rest one by one). The core and c are looked up in registers as
+  256-float tables, 64 at a time, by byte permutes over the floats' four byte planes (AVX-512 VBMI; the
+  CPU's gathers measured slower than scalar loads). ~18.2k -> 10.4k instructions a sample on the 18"
+  crash (all of the plate's step), nlForce ~10 -> ~1.7 us a run. Without AVX-512 VBMI, or past 255 core
+  modes or 128 Airy modes, the old loops run.
+- The set-up (~0.5 s, 25-45 % of a 10 s check): the plate's tables (its modes' roots, the
+  nonlinearity's integrals) and the microphones' sums are a function of the spec alone; kept in memory
+  and in `~/.cache/pajupilli/plate-*.bin`, `cymbalmic-*.bin` (keyed on this binary and every input
+  exactly, as the calibrations are; `PJ_NOCALCACHE` bypasses the disk). Warm: 0.55 -> 0.00 s.
+
+The checks, `-fuzz 10`, CPU per sample (min of 3, the machine at load ~25):
+
+| check | before | after (warm) | after (cache cold) |
+|---|---|---|---|
+| ride-cymbal, random playing | 2354 | 1125 | ~2400 |
+| ride-cymbal, brushes | 2958 | 1396 | ~2550 |
+| crash-cymbal-2 | 4208 | 2188 | ~2800 |
+
+`tools/test.py cymbals` alone: 912-968, 1314-1403, 1645-1745 ns (limit 2500). What is left of
+crash-cymbal-2's time: the brush/stick contact (`Brush::step`, 37 %), nlForceVec 25 %, the output sum
+13 %, the linear step 11 %, nlTick 5 % (its kicks' Rng draws, kept as they are).

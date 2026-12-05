@@ -1,6 +1,6 @@
 # The rotary speaker rotating speaker (122 / 147) as a physical model
 
-Status: 2026-11-16. Research and plan; nothing is built. This is the speaker for the tonewheel organ
+Status: 2026-11-16. Research and plan; nothing was built when written. (2026-12-05: built since: the Rotary, `src/rotary.cc`, under the tonewheel organ; see MANUAL.md "tonewheel organ and rotary speaker".) This is the speaker for the tonewheel organ
 tonewheel organ of `research/tonewheel_organ.md` (GM 17-19). That paper ends at the organ's console output, and
 this one starts there (§9). Nothing in `src/` models a rotating speaker yet. The room is
 `src/room.*`. Stereo goes out through `Tube::takeSide` (`src/tube.h`; see `src/accordion.cc`).
@@ -601,7 +601,7 @@ belt noise.
 | Hunting | induction motors' slip under load and mains | Ornstein-Uhlenbeck on the target speed, τ 0.5 / 0.8 s | fast 1 %, slow 3 % |
 | The dummy bell | the twin horn's sealed bell leaks | a source at the rotor's other end, facing out, with its own Doppler | −16 dB (`PJ_ROTARY_DUMMY`) |
 | The horn's wind | turbulence off the spinning horn | 1.5-5 kHz noise × (ω/ω_fast)², sent through the horn | +9 dB idle, fast vs slow |
-| A loose panel | a louvre or back panel touching | a resonance (150-220 Hz, Q 15-25) driven by the bass under 200 Hz; what passes its clearance, high-passed, radiated | ~33 dB under the chord's highs at a loud rock bass |
+| A loose panel | a louvre or back panel touching | a resonance (150-220 Hz, Q 15-25) driven by the bass under 200 Hz; where it reaches its clearance it strikes the frame (a stiff contact, 50 x its own stiffness, bounce 0.5: wood on wood), the blow high-passed, radiated **[2026-12-05: was what passed its clearance, the panel swinging freely through it: 11-26 dB under the chord's highs on eight organs' cabinets, 49 on the one kept until then, as a bass partial fell within a resonance or not; struck, 31-35 dB on any of twelve]** | ~33 dB under the chord's highs at a loud rock bass |
 | Machinery | motor hum and rumble, amp hum, the speed relay | 120 / 28.75 / 60 Hz tones; a 4 ms 2.3 kHz click on a switch | relay +35 dB over the idle floor |
 | Crossover | aged capacitors | ±8 % of 800 Hz | |
 | Microphones | placement | ±4°, ±3 cm | |

@@ -334,12 +334,30 @@ void SingerPlayer::render(float* out, int n) {
     // The vowel: the part's; the women's top opening toward the variant's high vowel.
     double vowel = std::clamp(vowelNow_ + vowelSeat_, 0.0, 5.0);
     if (part_.female && V.highVowel >= 0) vowel += (V.highVowel - vowel) * smooth(noteNow_, 74, 79);
+    // (and above G5 on toward [ɑ]: no rounded vowel's R1 reaches past ~770 Hz however wide the jaw ([ɔ] at its best
+    // 767, [u] 650), so the oohs' and the pad's sopranos fell 9-13 dB from G5 to C6 with R1 under f0; a soprano
+    // there opens the vowel (vowel modification: above ~E5 the vowels converge, Sundberg), the colour going with
+    // the note. PJ_CHOIR_TOPOPEN: the share (0: as before 2026-12-05).)
+    static const double kTopOpen = knob("PJ_CHOIR_TOPOPEN", 1);
+    if (part_.female && vowel < 3) vowel += (3 - vowel) * kTopOpen * smooth(noteNow_, 79, 84);
     // Resonance tuning: the women keep R1 just above f0 once f0 nears it; the men nudge R1 onto
     // 2 f0 when it is near.
     const double f0n = 440 * std::exp2((noteNow_ - 69) / 12);
+    // (R1 found at the singer's steady breath, the seat's and the knobs': not the onset's extra air, nor
+    // whatever the chink was when the table was first asked (0.2 at a fresh seat, where the sopranos sing
+    // 0.25 .. 0.6: R1 aimed 70 Hz low, the jaw opened too far). PJ_CHOIR_R1BREATH 0: as before 2026-12-05.)
+    static const bool kR1Breath = knob("PJ_CHOIR_R1BREATH", 1) > 0;
+    if (kR1Breath) m_.singer().setTuneBreath(std::clamp(breath_ * V.breath + openAir + 0.3 * (air_ - 0.35), 0.0, 1.0));
     double jaw = 0;
     if (part_.female) {
-      jaw = std::max(0.0, m_.singer().jawFor(vowel, f0n + 20));
+      // (where R1 is aimed: f0 + 20 Hz before 2026-12-05. Measured on one soprano (15 cm, the line alone, the jaw
+      // swept), the level is highest with R1 ~10 % above f0 up to E5 ([u] at C5: R1 at 1.16 f0 9.8 dB, at f0 + 20 6.0),
+      // ~5 % at A5 ([ɑ]: 1.05 f0), and at f0 or a little under by C6, where opening the jaw further costs more than
+      // R1 brings (R1 at f0 + 20: 14.1 dB, at 0.92 f0: 17.0); Henrich, Smith & Wolfe 2011: R1 "slightly above f0".
+      // PJ_CHOIR_R1ABOVE: the share above f0 under ~750 Hz, none by 1050.)
+      static const double kAbove = knob("PJ_CHOIR_R1ABOVE", 0.1);
+      const double aim = kR1Breath ? f0n * (1 + kAbove * std::clamp((1050 - f0n) / 300, 0.0, 1.0)) : f0n + 20;
+      jaw = std::max(0.0, m_.singer().jawFor(vowel, aim));
     } else {
       const double j2 = m_.singer().jawFor(vowel, 2 * f0n + 10);
       if (std::fabs(j2) < 0.2) jaw = j2 * (1 - std::fabs(j2) / 0.2);

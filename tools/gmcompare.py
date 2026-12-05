@@ -736,10 +736,10 @@ def stroke_levels(x, t):
     return [sc.r1(mom), sc.r1(sc.db(p.sum() / FS)), sc.r1(20 * math.log10(max(float(np.abs(seg).max()), 1e-7)))]
 
 
-def kit_one(kit, program, name, kind, font, pjbin, workroot, raw=False):
+def kit_one(kit, program, name, kind, font, pjbin, workroot, raw=False, keys=None):
     work = os.path.join(workroot, 'kit_%s_%s' % (kit, name.replace('/', '_'))); os.makedirs(work, exist_ok=True)
     try:
-        mid = os.path.join(work, kit + '.mid'); lay = write_kit(mid, program, list(range(35, 82)), KIT_GRID if raw else None)
+        mid = os.path.join(work, kit + '.mid'); lay = write_kit(mid, program, list(keys or range(35, 82)), KIT_GRID if raw else None)
         wav = os.path.join(work, 'out.wav'); log = ''
         if kind == 'pj':
             r = subprocess.run([pjbin, '-director', 'off', '-play', mid, '-o', wav],

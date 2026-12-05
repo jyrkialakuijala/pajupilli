@@ -9,6 +9,7 @@
 #include <string>
 
 #include "knob.h"
+#include "oversample_data.h"
 
 namespace pajupilli {
 
@@ -58,20 +59,36 @@ double biquad(double x, const double* b, const double* a, double* s) {
 
 }  // namespace
 
-void Rotary::setup(double fs, uint32_t seed, double spread, bool log, double speed, double ratioSlow, double ratioFast) {
-  fs_ = fs;
-  dt_ = 1 / fs;
+void Rotary::setup(double fs, uint64_t flaws, uint64_t parts, double spread, bool log, double speed, double ratioSlow, double ratioFast) {
+  fs_ = fs, dt_ = 1 / fs;
+  flaws_ = flaws, parts_ = parts, spread_ = spread, log_ = log, speed_ = speed, ratioSlow_ = ratioSlow, ratioFast_ = ratioFast;
+  built_ = false;
+}
+
+void Rotary::reseed(uint64_t flaws, uint64_t parts) {
+  flaws_ = flaws, parts_ = parts;
+  built_ = false;
+}
+
+// (the cabinet built and drawn at its first sample: by then the voice has its instance (src/voice.h
+// seed), and a voice built while another plays draws nothing on the other's seeds meanwhile)
+void Rotary::build() {
+  built_ = true;
+  const double fs = fs_, spread = spread_, speed = speed_, ratioSlow = ratioSlow_, ratioFast = ratioFast_;
+  const uint64_t flaws = flaws_, parts = parts_;
   a5000_ = 1 - std::exp(-2 * M_PI * 5000 * dt_);
   a1500_ = 1 - std::exp(-2 * M_PI * 1500 * dt_);
   a800_ = 1 - std::exp(-2 * M_PI * 800 * dt_);
   aOut_ = 1 - std::exp(-2 * M_PI * 5 * dt_);
-  log_ = log;
-  rng_.reseed(streamSeed(Stream::kRotary, seed));
+  // (the cabinet's draws, by its owner's entries, the instrument's instance and the cabinet (the
+  // caller's streamSeed): before 2026-12-05 the hand-made instance (serial << 4) | cab, every organ
+  // or electric piano in a piece drawing the same cabinets, the FM piano's the tine piano's)
+  rng_.reseed(flaws);
   auto urand = [this] { return rng_.sym(); };  // -1 .. 1
   // (a cabinet's parts off nominal, each by up to `spread` either way, its own draws: the motors'
   // strength, the crossover's parts, the horn's and the drum's radii, the
   // cabinet's inner reverberation)
-  Rng srng(streamSeed(Stream::kRotarySpeed, seed));
+  Rng srng(parts);
   auto off = [&srng, spread] { return 1 + spread * srng.sym(); };
   // (the speeds are set outright per cabinet, the user's ratios: not spread, only the pulleys' +-3 %
   // below; their draws kept so the others stay as they were)
@@ -123,6 +140,7 @@ void Rotary::setup(double fs, uint32_t seed, double spread, bool log, double spe
   rattleW_ = 2 * M_PI * (150 + 70 * (1 + urand()) / 2);
   rattleQ_ = 15 + 10 * (1 + urand()) / 2;
   rattleGap_ = knob("PJ_ROTARY_RATTLEGAP", 0.52) / std::max(age_, 0.05);
+  if (std::getenv("PJ_ROTARY_DRAWLOG")) say(stderr, "rotary %016llx: panel %.1f Hz Q %.1f age %.2f\n", (unsigned long long)flaws, rattleW_ / (2 * M_PI), rattleQ_, age_);
   // - the crossover's capacitors aged: a few % off 800 Hz.
   const double xover = 800 * (1 + 0.08 * age_ * urand()) * sXover;
   butter(fs, xover, false, xa_, xb_);  // (the low-pass: xa_; both share the denominator xb_)
@@ -174,6 +192,7 @@ double Rotary::normal() {
 }
 
 void Rotary::process(float in, float& left, float& right, float* rays) {
+  if (!built_) build();
   const double kHornR = hornR_, kDrumR = drumR_;
   static const double kMic = knob("PJ_ROTARY_MIC", 0.4);
   static const double kDummy = knob("PJ_ROTARY_DUMMY", 0.16);
@@ -230,10 +249,34 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
   }
   // The amp: a soft clip, a little asymmetric (the push-pull pair a little off balance), its
   // drive easing as the supply sags under a loud passage.
-  double x = in * drive_ / (1 + 0.6 * sag_);
+  const double gIn = drive_ / (1 + 0.6 * sag_);
   static const double kT12 = std::tanh(0.12);  // (what does not change is found once: this, the one-poles' steps,
   // the drive's power, the rays' directions: they were every sample's)
-  const double y = (std::tanh(x + 0.12) - kT12) / (1 - kT12 * kT12);
+  static const double kOsDrive = knob("PJ_ROTARY_OSDRIVE", 6.0);
+  if (!os_ && kOsDrive > 0 && drive_ > kOsDrive) os_ = true;
+  double y;
+  if (!os_) {
+    y = (std::tanh(in * gIn + 0.12) - kT12) / (1 - kT12 * kT12);
+  } else {
+    // (four sub-samples: the input zero-stuffed and low-passed, the curve, low-passed again, every
+    // fourth kept)
+    auto sos = [](double v, double (*z)[2]) {
+      for (int k = 0; k < oversample::kSections; ++k) {
+        const double* c = oversample::kSos[k];
+        const double o = c[0] * v + z[k][0];
+        z[k][0] = c[1] * v - c[3] * o + z[k][1];
+        z[k][1] = c[2] * v - c[4] * o;
+        v = o;
+      }
+      return v;
+    };
+    y = 0;
+    for (int i = 0; i < 4; ++i) {
+      const double u = sos(i == 0 ? 4.0 * in : 0.0, osUp_);
+      const double d = sos((std::tanh(u * gIn + 0.12) - kT12) / (1 - kT12 * kT12), osDown_);
+      if (i == 3) y = d;
+    }
+  }
   sag_ += (std::fabs(y) - sag_) * dt_ / 0.1;
   // (a harder-driven amp: louder, and compressed as it saturates: the output grows only as
   // drive^0.7 at a low level, not drive)
@@ -273,14 +316,34 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
   drum_.push(float(lo - drumLo_));
   // A loose panel: driven by the deep bass (under 200 Hz), buzzing where it swings past its
   // clearance (x'' + (w / Q) x' + w^2 x = w^2 bass: Q times the bass at its resonance).
+  // Where it reaches its clearance it strikes the frame (the stop, PJ_ROTARY_STOP=1): a stiff contact,
+  // PJ_ROTARY_STOPK x the panel's own stiffness (50: the contact's ringing ~7 x the panel's), lossy (its
+  // bounce PJ_ROTARY_STOPE, 0.5: wood on wood), and what is radiated is the frame's blow, high-passed.
+  // A panel that strikes loses half its swing at each blow, so its ringing no longer builds up Q times
+  // on a bass partial at its resonance: the buzz follows how hard the bass pushes, not whether a partial
+  // happens to lie within the resonance's few Hz (the free swing past the clearance, PJ_ROTARY_STOP=0,
+  // was 11-26 dB under the chord's highs on eight organs' draws, 49 on the one kept: research/rotary.md
+  // 15 designed ~33).
   double buzz = 0;
   {
-    const double a = rattleW_ * rattleW_ * (drumLo_ - rattleX_) - rattleW_ / rattleQ_ * rattleV_;
+    static const bool kStop = knob("PJ_ROTARY_STOP", 1) > 0;
+    static const double kK = knob("PJ_ROTARY_STOPK", 50.0), kE = std::clamp(knob("PJ_ROTARY_STOPE", 0.5), 0.05, 0.95);
+    // (the contact's damping for its restitution: e = exp(-zeta pi / sqrt(1 - zeta^2)))
+    static const double kZeta = -std::log(kE) / std::sqrt(M_PI * M_PI + std::log(kE) * std::log(kE));
+    static const double kC = 2 * kZeta * std::sqrt(kK);
+    // (the blow radiated x this: twelve organs' cabinets (PJ_TONEWHEEL_SERIAL) 31.3-34.5 dB under a ff rock
+    // chord's highs, their mean 32.7, the design's ~33)
+    static const double kBuzz = knob("PJ_ROTARY_BUZZ", 0.00029);
+    const double w = rattleW_;
+    const double over = rattleX_ - std::clamp(rattleX_, -rattleGap_, rattleGap_);
+    // (the frame's push on the panel, over w^2: displacement's units)
+    const double hit = kStop && over != 0 ? kK * over + kC * rattleV_ / w : 0.0;
+    const double a = w * w * (drumLo_ - rattleX_ - hit) - w / rattleQ_ * rattleV_;
     rattleV_ += a * dt_;
     rattleX_ += rattleV_ * dt_;
-    const double over = rattleX_ - std::clamp(rattleX_, -rattleGap_, rattleGap_);
-    rattleHp_ += a800_ * (over - rattleHp_);
-    buzz = 0.05 * (over - rattleHp_);
+    const double rad = kStop ? kBuzz * hit : 0.05 * over;
+    rattleHp_ += a800_ * (rad - rattleHp_);
+    buzz = rad - rattleHp_;
   }
   // (the two rotors turn opposite ways, as in a 122: the horn counter-clockwise seen from above,
   // the drum clockwise; their Doppler shifts and beams sweep against each other. PJ_ROTARY_SAMEWAY=1:
@@ -561,16 +624,39 @@ void RotaryRoom::step(const float (*rays)[Rotary::kRays], int nc, double& el, do
   pos_ = (pos_ + 1) & mask;
 }
 
+void Rotary::reset() {
+  sag_ = outDc_ = 0;
+  for (auto* z : {osUp_, osDown_})
+    for (int k = 0; k < 4; ++k) z[k][0] = z[k][1] = 0;
+  lp1_[0] = lp1_[1] = hp1_[0] = hp1_[1] = 0;
+  for (auto& z : hornEqS_) z[0] = z[1] = 0;
+  hornLo_ = hornMid_ = drumLo_ = 0;
+  for (Ring* r : {&horn_[0], &horn_[1], &horn_[2], &drum_, &hornAll_}) std::fill(r->b.begin(), r->b.end(), 0.0f);
+  std::fill(std::begin(drumFixed_), std::end(drumFixed_), 0.0f);
+  windLp_ = windHp_ = 0;
+  rattleX_ = rattleV_ = rattleHp_ = rattleIn_ = 0;
+  for (auto& f : fdn_) std::fill(f.begin(), f.end(), 0.0f);
+  rayMean_ = 0;
+}
+
 void RotaryRoom::reset() {
   for (Cab& cb : cab_)
     for (auto& ring : cb.ring) std::fill(ring.begin(), ring.end(), 0.0f);
 }
 
-void LesliePair::setup(double fs) {
+void LesliePair::setup(double fs, Stream flaws, Stream parts, uint32_t instance) {
   static const double kSpeed[2] = {1.1724, 1.0811};
-  for (int c = 0; c < 2; ++c) les_[c].setup(fs, (7311u << 4) | uint32_t(c), 0.07, false, kSpeed[c], c ? 1.20 : 0.0, c ? 1.17 : 0.0);
+  flaws_ = flaws, parts_ = parts, built_ = true;
+  for (int c = 0; c < 2; ++c)
+    les_[c].setup(fs, streamSeed(flaws, instance, uint32_t(c)), streamSeed(parts, instance, uint32_t(c)), 0.07, false, kSpeed[c],
+                  c ? 1.20 : 0.0, c ? 1.17 : 0.0);
   room_.setup(fs, {{0.3, 2.0, 25 * M_PI / 180}, {0.3, -2.0, -25 * M_PI / 180}});
   roomMics_ = std::getenv("PJ_ROTARY_MICS") == nullptr || std::string(std::getenv("PJ_ROTARY_MICS")) != "close";
+}
+
+void LesliePair::seed(uint32_t instance) {
+  if (!built_) return;
+  for (int c = 0; c < 2; ++c) les_[c].reseed(streamSeed(flaws_, instance, uint32_t(c)), streamSeed(parts_, instance, uint32_t(c)));
 }
 
 bool LesliePair::process(float in, double& a, double& b, double& sum) {

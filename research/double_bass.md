@@ -1,6 +1,6 @@
 # A plucked double bass (jazz pizzicato): research and model plan
 
-Status: research only (2026-11-13). Nothing here is implemented yet.
+Status: research only (2026-11-13). Nothing here was implemented when written. (2026-12-05: built since: `-inst double-bass`, GM 33, `src/bass.cc`, `src/bassinst.cc`, its body `src/bassbody.h`, the bassist `src/bassplan.h`; see MANUAL.md "Double bass (plucked)".)
 
 The instrument: an acoustic double bass plucked by hand, as in jazz. Four strings, a resonant
 body with a wood resonance and an air resonance at a non-integer ratio taken from the literature. It is to be a
@@ -470,6 +470,36 @@ Not built, in the order worth trying, each by ear first (the bass's sound is app
 3. The technique by the **piece** (the stack in a slow blues or against horns, alternating when fast, the hook in between), not only
    by the velocity: the same thought as 7g.
 4. The **palm's tap** on 2 and 4 of a slapped early swing.
+
+## 7i. The gut strings from their gauges (2026-12-05)
+
+The plucked double bass (`-inst double-bass`, GM 33) plays on its own string set, derived instead of guessed
+(src/bass.cc `jazzGutStrings`, `PJ_BASS_GUTPHYS`, default 1; 0: the old guesses, which the bowed contrabass keeps):
+
+| String | Make | Gauge (mm) | Core (mm) | g/m | T (N) | B | E A (N) |
+|---|---|---|---|---|---|---|---|
+| E1 | gut, copper-wound | 3.22 | 2.54 | 28.3 | 216 (was 230) | 5.0e-4 (3e-4) | 3.0e4 (1.5e4) |
+| A1 | gut, copper-wound | 2.66 | 2.29 | 15.6 | 212 (240) | 3.3e-4 (2e-4) | 2.5e4 (1.3e4) |
+| D2 | plain gut | 2.90 | 2.90 | 8.7 | 211 (240) | 8.7e-4 (1.2e-4) | 4.0e4 (1.1e4) |
+| G2 | plain gut | 2.10 | 2.10 | 4.6 | 197 (230) | 2.6e-4 (8e-5) | 2.1e4 (0.95e4) |
+
+- Gauges and tensions: Gamut's contrabass table, medium (G 14.8, D 15.8, A 16.1, E 16.4 kg at 97 cm and a 415),
+  carried to 106 cm and a 440 (https://shop.gamutmusic.com/pages/tension-table-contrabass).
+- Gut: 1320 kg/m3, bending modulus 6 GPa (Lynch-Fitzpatrick et al. 2018, natural gut harp strings, "about 5.5-6.5 GPa";
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC6266393/). The plain strings' mass from the gauge agrees with Gamut's tension
+  within 1.5 %. The wound strings' core from their mass under close-wound copper (8960 kg/m3); bending and stretch the
+  core's alone.
+- A stopped string's stiffness grows as 1 / l^2 (it was the open string's at every length), and the hand stops it where
+  its 2nd partial, the strongest, is in tune (`PJ_BASS_TUNEK` 2; at 1, the fundamental, the -note reading of D4, E4 came
+  +10..+12 c, the ear hearing the sharp partials; at 2 +2..+5 c, as before).
+- Measured (`-inst double-bass -note`, dry): open strings +2..+4 c at mf (the stiffer stretch: +1..+4 more than before;
+  A1 +7 at -dyn 0.7), the eight test keys within 5 c; partials 2-8 of A1..G2 6-30 c sharper; their levels and decays as
+  before (median over A1..G2, dB / dB/s: -3/12, 0/21, -21/26, -31/41, -19/35, -22/40, -47/36, -32/45 against
+  -3/12, 0/25, -21/27, -30/31, -21/37, -22/42, -47/28, -28/44). The lower tension draws less force from the bridge for
+  the same pull: about 1 dB softer (AutumnLeaves.mid's bass alone -1.03 dB), made up in the level trim (+1.0 dB).
+  E4 (G string) lost 9 dB in a -note: its fundamental, now in tune, sits on a body mode and dies at 49 dB/s (was 12).
+- Still open: the losses and the action are the old set's (fitted to a recording); the bridge, tailpiece, f-holes and
+  arching are unchanged; no recording of a gut bass's inharmonicity was found to check B against.
 
 ## 8. Sources found
 

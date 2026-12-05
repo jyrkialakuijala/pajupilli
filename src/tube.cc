@@ -22,6 +22,9 @@ double seriesLength(double b, double a, double t, bool closed) {
 
 double smoothstep(double s) { return s * s * (3 - 2 * s); }
 
+// A target between closed and open: a shaded or half hole.
+bool partialOpening(double t) { return t > 0 && t < 1; }
+
 // Pad height (fraction of the full opening) along a stroke, from the stroke time
 // `open` (0 closed .. 1 open). A finger or spring pushing a key closed
 // accelerates it into the seat (lands at 2 x the mean speed); an opening key
@@ -89,6 +92,16 @@ Tube::Tube(const Instrument& inst) : inst_(inst), fs_(inst.fs), bore_(inst.fs) {
   }
   kRadOnly_ = int(knob("PJ_RADONLY", 0));  // -1 embouchure only, 1 all but the embouchure
   kHalf_ = knob("PJ_HALFHOLE", 0.25);
+  // A shaded or half hole ('h', '1'..'9') rests at its own opening, however the finger came:
+  // padShape is a stroke's profile, and as an end state it left a 0.6 hole 0.84 open when the
+  // finger came down onto it and 0.65 when it came up (the duduk's G4 +124 c after A4, +5 c
+  // after G4). The rest opening is the one the calibration has always measured (from rest,
+  // as if come up): smoothstep of the target. For a finger that is physical: the digit is
+  // how far the fingertip's edge has slid across the hole (tenths of its width), and the
+  // area a straight edge uncovers on a round hole, (th - sin th) / 2 pi, is within 0.04 of
+  // smoothstep everywhere (0.3: 0.25 against 0.22; 0.6: 0.63 against 0.65). 2: the target
+  // read as the area itself (moves every shaded note's calibration). 0: as before.
+  kEndShape_ = knob("PJ_HOLE_ENDSHAPE", 1);
 }
 
 void Tube::setGeometry(const std::function<double(double)>& diameter, double exciteX, double endX, bool closed) {
@@ -170,7 +183,14 @@ void Tube::finishHoles() {
 
 void Tube::restHoles(const char* pattern) {
   setHoles(pattern);
-  for (int i = 0; i < nHoles_; ++i) hole_[i].open = hole_[i].target;
+  for (int i = 0; i < nHoles_; ++i) {
+    Hole& h = hole_[i];
+    h.open = h.target;
+    if (kEndShape_ > 0) {
+      h.strokeTarget = h.oFrom = h.target;
+      h.sFrom = restShape(h.target);
+    }
+  }
   updateHoles(0);
 }
 
@@ -212,7 +232,7 @@ void Tube::setHoles(const char* pattern, double fingerSpeed) {
   for (int i = 0; i < nHoles_; ++i) {
     if (!hole_[i].present) continue;
     const char c = i < n ? pattern[i] : 'o';
-    // ('1'..'9': a finger shading the hole, that many tenths of it open: a player's half-hole
+    // ('1'..'9': a finger shading the hole, its edge that many tenths of the way off it: a player's half-hole
     // slid to tune the note, as the shehnai's komal notes are.)
     hole_[i].target = c == 'x' ? 0 : c == 'h' ? (hole_[i].finger ? kHalf_ : 0.5) : c >= '1' && c <= '9' ? 0.1 * (c - '0') : 1;
     hole_[i].glideStroke = 0;
@@ -223,7 +243,10 @@ void Tube::setHoles(const char* pattern, double fingerSpeed) {
     for (int i = 0; i < nHoles_ && k < 64; ++i) {
       const Hole& h = hole_[i];
       if (!h.present || h.target == h.open) continue;
-      if (h.closing == (h.target > h.open)) idx[k++] = i;
+      // (to or from a partial opening: the way by the openings, as updateHoles reads it)
+      const bool partial = kEndShape_ > 0 && (partialOpening(h.target) || partialOpening(h.strokeTarget));
+      const bool opening = partial ? restShape(h.target) > holeShape(h, h.open) : h.target > h.open;
+      if (h.closing == opening) idx[k++] = i;
     }
     const bool up = glide_ > 0;
     std::sort(idx, idx + k, [&](int a, int b) { return up ? hole_[a].x > hole_[b].x : hole_[a].x < hole_[b].x; });
@@ -236,11 +259,40 @@ void Tube::setHoles(const char* pattern, double fingerSpeed) {
   }
 }
 
+double Tube::holeShape(const Hole& h, double o) const {
+  // A key's stroke (to 0 or 1) runs along padShape, its stroke time o its own: the
+  // profile's ends are the target's opening either way.
+  if (kEndShape_ <= 0 || !partialOpening(h.strokeTarget)) return padShape(o, h.closing);
+  // A stroke to a partial opening: o runs on the rest openings' scale from where it starts
+  // (oFrom, opening sFrom) to the target, and ends at the target's own opening (restShape)
+  // whichever way the finger came. Opening, the rest scale is the opening stroke's own
+  // profile (smoothstep), as it always was: the finger rolls back off the hole as far as it
+  // goes. (Its whole S over the shorter way instead, a finger settling, moved the duduk's
+  // F4 calibration from dynamics 0.40..1.00 to 0.45..0.50: every shading digit's start.)
+  // Closing, the finger comes down onto the hole's rim: the stroke's profile (accelerating
+  // into its place, u^2, as a pad into its seat) from where it starts to the target's
+  // opening; from open that is the old closing curve, ending where it should.
+  const double T = h.strokeTarget, sEnd = restShape(T);
+  if (o == T || T == h.oFrom) return sEnd;
+  if (!h.closing && kEndShape_ < 2) return smoothstep(o);
+  const double u = std::clamp((o - h.oFrom) / (T - h.oFrom), 0.0, 1.0);
+  const double p = h.closing ? u * u : smoothstep(u);
+  return h.sFrom + (sEnd - h.sFrom) * p;
+}
+
+double Tube::restShape(double t) const {
+  return kEndShape_ >= 2 ? t : smoothstep(t);
+}
+
+double Tube::restTime(double s) const {
+  return kEndShape_ >= 2 ? s : padTime(s, false);
+}
+
 Branch Tube::holeBranch(const Hole& h) const {
   Branch br;
   const double sh = M_PI * h.b * h.b;
   const double vc = sh * h.tClosed;  // closed chimney volume
-  const double s = padShape(h.open, h.closing);
+  const double s = holeShape(h, h.open);
   if (s < 1e-4) { br.vol = vc; return br; }
   if (h.finger) {
     // A finger slides off (or half-holes) the hole: the open part is a smaller
@@ -294,17 +346,43 @@ void Tube::updateHoles(double dtBlock) {
     Hole& h = hole_[i];
     h.padIn = 0;
     if (!h.present) continue;
-    if (h.open == h.target) { h.wait = 0; continue; }
+    // (A target changed to or from a partial opening: the stroke's time is put on the new
+    // target's scale, the hole where it is.)
+    const bool partial = kEndShape_ > 0 && (partialOpening(h.target) || partialOpening(h.strokeTarget));
+    const bool retarget = partial && h.target != h.strokeTarget;
+    if (h.open == h.target && !retarget) { h.wait = 0; continue; }
     // A finger pushes a key in ~10 ms (faster when the key is struck harder), a
     // spring moves it back in ~16 ms (Almeida et al. 2009). Normally closed keys
     // (trills, G#, Eb) open by finger and close by spring. Fingers on holes
     // move both ways.
-    const bool opening = h.target > h.open;
-    const bool byFinger = h.finger || opening == h.normallyClosed;
-    if (h.closing == opening || dtBlock == 0) {  // a new stroke (or reversal): keep the pad where it is
-      const double sNow = padShape(h.open, h.closing);
+    bool opening = h.target > h.open;
+    double sNow = -1;
+    if (partial) {
+      sNow = holeShape(h, h.open);
+      const double sEnd = restShape(h.target);
+      if (sNow == sEnd) {  // already there
+        h.open = h.oFrom = h.strokeTarget = h.target;
+        h.sFrom = sEnd;
+        h.wait = 0;
+        moved = true;
+        continue;
+      }
+      opening = sEnd > sNow;
+    }
+    const bool newStroke = h.closing == opening || dtBlock == 0;
+    if (newStroke || retarget) {  // a new stroke (or reversal): keep the pad where it is
+      if (sNow < 0) sNow = holeShape(h, h.open);
+      if (kEndShape_ > 0) {
+        h.strokeTarget = h.target;
+        h.sFrom = sNow;
+      }
       h.closing = !opening;
-      h.open = padTime(sNow, h.closing);
+      // (A stroke to a partial opening: its time runs on the rest openings' scale.)
+      h.open = kEndShape_ > 0 && partialOpening(h.target) ? restTime(sNow) : padTime(sNow, h.closing);
+      h.oFrom = h.open;
+    }
+    if (newStroke) {
+      const bool byFinger = h.finger || opening == h.normallyClosed;
       // Fingers never land together: each stroke differs by up to +-15 %.
       const double jitter = 1 + 0.3 * (keyRng_.unit() - 0.5);
       h.stroke = (byFinger ? 0.010 / fingerSpeed_ : 0.016) * jitter;
@@ -345,10 +423,10 @@ void Tube::updateHoles(double dtBlock) {
     const double a = h.a;
     const double zin = kRho * kC / (2 * M_PI * a * a);  // the bore, both ways
     const double lnr = std::log(h.padR / h.b);
-    double vin = 0, hPrev = padShape(o0, h.closing) * h.padH;
+    double vin = 0, hPrev = holeShape(h, o0) * h.padH;
     constexpr int kSub = 8;
     for (int k = 1; k <= kSub; ++k) {
-      const double hk = padShape(o0 + (h.open - o0) * k / kSub, h.closing) * h.padH;
+      const double hk = holeShape(h, o0 + (h.open - o0) * k / kSub) * h.padH;
       const double hm = std::max(0.5 * (hk + hPrev), 1e-6);
       const double rs = 6 * kMu * lnr / (M_PI * hm * hm * hm);
       vin += -sh * (hk - hPrev) * rs / (rs + zin);
@@ -453,6 +531,10 @@ void Tube::settle() {
     if (!h.present) continue;
     h.open = h.target;
     h.wait = 0;
+    if (kEndShape_ > 0) {
+      h.strokeTarget = h.oFrom = h.target;
+      h.sFrom = restShape(h.target);
+    }
   }
   updateHoles(0);
 }

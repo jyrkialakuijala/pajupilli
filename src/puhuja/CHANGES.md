@@ -71,6 +71,20 @@ A change with no entry here is a mistake.
   here: all values of puhuja's g3 and g4 lists are in this copy, and Kennedy's first line is byte-identical to puhuja
   be79952 with STRING_BULGE 0, both voices. The singers have not been measured or heard with it (STRING_FSMOOTH does
   not reach them, their closure is plain; STRING_SMOOTHMS does); their practised data was learned before it.
+- 944 more 2026-12-05 (the author: "copy over puhuja parameter changes into pajupilli"): the knob values of puhuja's
+  `cfef3e8` (2026-12-04, "Forced-choice knob search, pass 1 deployed, both voices": 954 of its 1230 pool knobs visited
+  one at a time, each moved x1.02 or /1.02 to the better side on 2490 words and the Kennedy similarity; 944 moved;
+  made puhuja's default by the author), applied as its patch against `ba3e3b8` (one hunk of string.cc by fuzz: its
+  context is this copy's own comment on the thickening). Files: english.cc, larynx.cc, line.cc, puhuja.cc, string.cc,
+  tuned_defaults.h (73 values updated, 8 added). Nothing else: puhuja's `ba3e3b8` (speed: the line's 1/a and sqrt(a)
+  glided, the wall flow's partial sums; code, changes the last bits) is not taken, nor its uncommitted work; the
+  thickening defaults (STRING_BULGE) stay out as before. Checked here: every one of the 944 knobs equals cfef3e8's in
+  this copy; the only knobs differing from cfef3e8 are this copy's own (STRING_BULGE, STRING_BULGE_HZ and its @f,
+  LINE_NOISE_RNG). Motivation as above: the singers stand on the speech model, and the author wants its current
+  tuning under them. Judged by: puhuja's search on speech (its checks against the start within the noise, +-90 words;
+  not an independent gate). Here: the lead singer's tests pass (`lead_singer`); a scatted line (voice-lead) 0.4 dB
+  quieter over 17 s; the choir (voice-oohs) byte-identical, its singers not on these knobs. Not heard; the singers'
+  practised data was learned before it.
 
 ## How it is built
 

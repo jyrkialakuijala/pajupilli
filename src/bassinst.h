@@ -58,7 +58,9 @@ class BassModel : public Tube {
 
 // The bassist. A key is a string and a place on it: the highest string whose
 // open note is not above the key (the low positions), or, if that string is
-// held by another key, the next one down, higher up its neck. Velocity is
+// held by another key, the next one down, higher up its neck. Velocity (remapped
+// by the instrument's velocity row alone; the key's level row is the pull's
+// strength on that key, PJ_BASS_KEYFORCE) is
 // the pull's depth and the right hand's way: soft keys (up to 45) the thumb,
 // then (to 72) the flat finger, the index's side along the string, then the
 // stacked pull (index and middle as one), hard ones (from 100)
@@ -97,8 +99,14 @@ class BassPlayer : public Performer, public SlurringBass {
   // (-play) The left hand's ornaments (src/bassplan.h).
   void setOrnaments(const std::vector<BassOrn>& o) { orns_ = o; ornAt_ = 0; }
   static const char* pluckPlaceName(double brightness);
+  // (PJ_BASS_KEYFORCE: the key's level, gmKeyDb, is the pull's strength on that key, not another
+  // velocity; the stroke, finger and lean are the velocity's alone: BassPlayer::noteOn)
+  bool voicesKeys() const override;
+  void voiceKey(int midi, double db) override { keyDb_ = db, keyFor_ = midi; }
 
  protected:
+  double keyDb_ = 0;  // (the next key's level, dB, voiceKey; for the key keyFor_)
+  int keyFor_ = -1;
   int pickString(int midi) const;
   BassModel& m_;
   const int* open_;  // the open strings' notes, and the top of the stopped ones (the instrument's)
@@ -185,9 +193,10 @@ std::vector<bool> planBassSlaps(const std::vector<BassSlapNote>& notes, int div,
 //   - Vibrato (its knob): the fingertip rocks, coming in after a moment, its
 //     speed and depth never quite even (performer.h: Vibrato).
 //   - Keys above G4: harmonics, the finger lying lightly on the string.
-//   - The cello: a key let go within 100 ms is plucked (pizzicato); for that, every key sounds
-//     100 ms late (bassinst.cc: BowPlayer::noteOn). In the pizzicato section every key is plucked
-//     at once instead (setPizzicatoOnly, BowPlayer::pizzKey).
+//   - Every key bowed at once, a short key a short stroke, live as from a file (bowsShortKeys);
+//     the pizzicato is asked for: the pizzicato section (setPizzicatoOnly) or the switch (CC 80,
+//     setPizzicato), each key then plucked at once (BowPlayer::pizzKey). PJ_PIZZ_LIVE=1: live as
+//     before 2026-12-05, a key let go within 100 ms plucked and every key 100 ms late for it.
 class BowPlayer : public BassPlayer {
  public:
   explicit BowPlayer(BassModel& m);
@@ -210,6 +219,9 @@ class BowPlayer : public BassPlayer {
   // away: every key bowed.)
   void setPizzicatoOnly(bool on);
   bool pizzicatoOnly() const { return pizzOnly_; }
+  // The player's pizzicato switch (Performer::setPizzicato, CC 80): the keys from now on plucked at once
+  // (pizzKey) as the pizzicato section's, or bowed again; a key let go the way it began.
+  void setPizzicato(double x) override { pizzSwitch_ = x >= 0.5; }
   static double bowPlace(double brightness);  // the bow's place, a share of the sounding length
   static const char* bowPlaceName(double brightness);
   // Double stops (src/stops.h, research/solo_or_section.md): two neighbouring strings under one
@@ -232,6 +244,7 @@ class BowPlayer : public BassPlayer {
  private:
   void joinStop(int s);    // string s begins as one of a double stop (its landing, its share)
   void dropStop(int s);    // ... ends as one
+  void tunePure(double bdt);  // a double stop's two notes tuned by ear against their partials' beating (PJ_DS_PURE)
   void breakChord();       // more than two strings under the bow: after a moment, the top two
   bool joinKey(int midi, int velocity, int planS);  // a key joining the strings sounding (planNext)
   bool planOk(int s, int midi) const;
@@ -252,6 +265,8 @@ class BowPlayer : public BassPlayer {
   double strokeT_[4] = {};     // s since the stroke (or its last change of direction) began
   int dir_ = -1;               // the stroke's direction (the next one turns it)
   double travel_ = 0;          // how much bow is used (m)
+  double bowLeft_ = -1;        // s left of the stroke as planned (kCueBowLeft; -1: not planned, the bow turns where it runs out)
+  double bowSpeed_ = 0;        // the bow's speed lately (m/s, over ~0.1 s): what the rest of the stroke will take
   double bowAt_ = -1;          // where the strings touch the hair, m from the frog (-1: not yet; Bass::setBowAt)
   // Spiccato (the elastic bow's stage 2, PJ_SPICCATO): the last key's length if it was let go before the
   // next came (s; 1e9: held over), and whether this stroke was thrown.
@@ -273,6 +288,9 @@ class BowPlayer : public BassPlayer {
   void pizzKey(int midi, int velocity);
   void pizzLetGo(int midi);
   bool pizzOnly_ = false;
+  bool pizzSwitch_ = false, pizzDown_[128] = {};  // (setPizzicato; the keys it plucked, let go as plucked)
+  double pizzClock_ = 0, pizzAt_[128] = {};        // (s; when each was plucked)
+  std::vector<std::pair<int, double>> pizzUp_;     // (keys let go while their pluck was under way, and when)
   // (a plucked stopped string: the finger's loss, begun once the pluck has left the finger: in s, at this rate (1/s))
   double pizzLossIn_[4] = {-1, -1, -1, -1}, pizzLoss_[4] = {};
   double vibScale_ = 1, vibDelay_ = 0;
@@ -305,6 +323,17 @@ class BowPlayer : public BassPlayer {
   bool ds_[4] = {};
   double land_[4] = {}, dsBal_[4] = {1, 1, 1, 1}, dsBlend_[4] = {};
   double dsTilt_ = 0, dsTilt1_ = 0, dsSince_ = 1e9;
+  // (tunePure: each string's correction now and where it goes (cents), the key it was made for; the
+  // pair's keys, low and high, and s since the pair was heard; the moment the ear has heard the beat)
+  double dsPure_[4] = {}, dsPureTo_[4] = {};
+  int dsPureKey_[4] = {-1, -1, -1, -1}, dsPairLo_ = -1, dsPairHi_ = -1;
+  double dsPairT_ = 0, dsHearAt_ = 0;
+  // (its second listen: the meeting partials, the finger moving and how far; the strings' releases
+  // counted and a line fitted through them, low and high: n, sum t, sum k, sum t^2, sum t k)
+  int dsMover_ = -1, dsM_ = 1, dsN_ = 1;
+  double dsG_ = 0, dsReg_[2][5] = {};
+  unsigned dsRelLo_ = 0, dsRelHi_ = 0;
+  bool dsListened_ = true;
   StopHand stop_;
   Rng dsRng_{streamSeed(Stream::kBowDoubleStops)};  // (its own stream: a chord leaves the single notes' draws as they were)
 };

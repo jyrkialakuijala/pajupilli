@@ -2,7 +2,7 @@
 
 Status: 2026-11-28. A research companion to `kick.md` (the model as built, `src/kick.cc`). It covers what
 a good jazz kick sounds like, the physics and the playing behind that, and how its timing is perceived.
-Nothing here is built yet. Marks: **[paper]** a published measurement; **[web, site]** a web source
+Nothing here was built when written. (2026-12-05: built since: the bass drums a drummer may bring, chosen per piece, `src/kick.cc`, `chooseKick` in `src/drumkit.cc`; the proposals of 12.2 are undecided, weaknesses.md.) Marks: **[paper]** a published measurement; **[web, site]** a web source
 (teachers, makers, retailers, forums: opinion, unless it says it measured something); **[forum]** one
 person's post; **[calc]** worked out here; **[memory]** general knowledge, to be checked; **[code]** read in
 this repo. The user's starting summary was treated as leads to check. §9 says what held up.

@@ -322,7 +322,8 @@ const HoleDef kShawmHoles[] = {
 };
 const NoteInfo kShawmNotes[] = {
     {"xxxxxxx", 1},  // 62 D4 (+7 c passive)
-    {"xxxxxxh", 1},  // 63 D#4 (-18 c passive)
+    {"xxxxxx3", 1},  // 63 D#4 (2026-12-05: hole 7 three tenths open, was half-holed (-5 c played, -17 once a shaded hole rested
+                     // at its own opening, src/tube.cc PJ_HOLE_ENDSHAPE): within 2 c from silence and from every neighbour)
     {"xxxxx2o", 1},  // 64 E4 (+67 c passive)
     {"xxxxx5o", 1},  // 65 F4 (+28 c passive)
     {"xxxxxoo", 1},  // 66 F#4 (-15 c passive)
@@ -355,9 +356,11 @@ const NoteInfo kShehnaiNotes[] = {
     {"xxxxxxx", 1},  // 60 C4 (+13 c passive)
     {"xxxxxxh", 1},  // 61 C#4 (-2 c passive)
     {"xxxxxxo", 1},  // 62 D4 (-13 c passive)
-    {"xxxx24o", 1},  // 63 D#4 (+81 c passive)
+    {"xxxx35o", 1},  // 63 D#4 (2026-12-05: holes 5, 6 three and five tenths open, were two and four (+81 c passive), which
+                     // started an octave up when slurred or tongued down to it and sat -40 c loud; within 7 c held and at the start)
     {"xxxxxoo", 1},  // 64 E4 (-11 c passive)
-    {"xxxx7oo", 1},  // 65 F4 (-31 c passive)
+    {"xxxxooo", 1},  // 65 F4 (2026-12-05: unshaded; xxxx7oo (-31 c passive) jumped an octave up from silence at v64-v110
+                     // and after F#4 once a shaded hole rested at its own opening; open, within 1 c everywhere, 2.4 dB v20-v127)
     {"xxx3ooo", 1},  // 66 F#4 (+1 c passive)
     {"xxxoooo", 1},  // 67 G4 (-14 c passive)
     {"xxhoooo", 1},  // 68 G#4 (-3 c passive)
@@ -367,7 +370,9 @@ const NoteInfo kShehnaiNotes[] = {
     {"ooooooo", 1},  // 72 C5 (-2 c passive)
     {"2xxxxxh", 2},  // 73 C#5 (+34 c passive)
     {"xxxxxxo", 2},  // 74 D5 (+25 c passive)
-    {"xxxxx3o", 2},  // 75 D#5 (+25 c passive)
+    {"xxxxx5o", 2},  // 75 D#5 (2026-12-05: hole 6 half open, was three tenths: it had played ~0.5 open, its finger always
+                     // coming down onto it from C5 or F#5; at its own opening -10 c, 3 dB under; now within 3 c held and at
+                     // the start from every neighbour, 7.6 dB v20-v127; six tenths started an octave low more often)
     {"xxxxxoo", 2},  // 76 E5 (+23 c passive)
     {"xxxxooo", 2},  // 77 F5 (+30 c passive)
     {"xxx3ooo", 2},  // 78 F#5 (+33 c passive)
@@ -394,12 +399,14 @@ const NoteInfo kBagpipeNotes[] = {
     {"xxxxxxxx", 1},  // 67 G4 (-0 c passive)
     {"xxxxxxxh", 1},  // 68 G#4 (+1 c passive)
     {"xxxxxxxo", 1},  // 69 A4 (-0 c passive)
-    {"xxxxxxho", 1},  // 70 A#4 (+5 c passive)
+    {"xxxxxx3o", 1},  // 70 A#4 (2026-12-05: hole 7 three tenths open, was half-holed (+5 c passive): at its own opening it
+                      // went an octave up when slurred from A4, B4, C5; now within 3 c held and 6 c at the start)
     {"xxxxxxoo", 1},  // 71 B4 (+0 c passive)
     {"xxxxxhox", 1},  // 72 C5 (-1 c passive)
     {"xxxxxooo", 1},  // 73 C#5 (+0 c passive)
     {"xxxxoooo", 1},  // 74 D5 (-0 c passive)
-    {"xxxhoxoo", 1},  // 75 D#5 (-4 c passive)
+    {"xxx6oxoo", 1},  // 75 D#5 (2026-12-05: hole 4 six tenths open, was half-holed: from E5 it had landed ~0.44 open (+27 c);
+                      // at its own opening -73 c; now within 5 c from silence and every neighbour, its level between D5's and E5's)
     {"xxxooooo", 1},  // 76 E5 (-0 c passive)
     {"hxxooooo", 1},  // 77 F5 (2026-12-03: F#5 with the thumb half-holed, -4 c played; the passive hxxxxhxo spoke A5)
     {"xxoooooo", 1},  // 78 F#5 (-0 c passive)

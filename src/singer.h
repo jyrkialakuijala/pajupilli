@@ -88,8 +88,13 @@ class Singer {
   // The tract's resonances as shaped (sung; Hz): R1 (k = 1) or R2 (k = 2) of
   // the vowel at this jaw, from the line's chain matrix (the glottis closed,
   // the lips' piston load); and the jaw that puts R1 at f (within -0.3 .. 1).
-  double resonance(int k, double vowel, double jaw) const;
+  // (breath: the chink's, as control()'s; < 0: the last control()'s)
+  double resonance(int k, double vowel, double jaw, double breath = -1) const;
   double jawFor(double vowel, double f) const;
+  // The breath jawFor tunes R1 at (the singer's steady chink, as control() takes it; < 0: whatever
+  // control() last had when the table was first asked, as before 2026-12-05). The chink moves R1
+  // (a closed glottis's inertance): [ɑ] at the jaw 1, breath 0.2 / 0.35 / 0.5: 977 / 1045 / 1087 Hz.
+  void setTuneBreath(double b);
 
  private:
   bool sung_ = false;
@@ -98,6 +103,7 @@ class Singer {
   static constexpr int kSungRows = 6;  // u ʊ ɔ ɑ (sung), e i (spoken)
   float sungLn_[kSungRows][kN] = {}, sungOpen_[kSungRows][kN] = {};  // the sung rows (log m^2): the jaw at 0 and at 1
   mutable float r1Tab_[kSungRows][7] = {};  // R1 (Hz) per row at the jaws of jawFor's grid (0: not yet)
+  double tuneBreath_ = -1;                  // the breath r1Tab_ is for (setTuneBreath)
   void sungShape(double vowel, double jaw, float* ln) const;
   double sungLength(double jaw) const;
   double fs_ = 48000, dts_ = 0;

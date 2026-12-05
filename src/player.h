@@ -102,6 +102,17 @@ class Player : public WindPlayer {
   // a vial gently. Trimmed (dB an octave, below C4 and above C6) towards ~3 dB an octave.
   bool bottles_ = false;
   double pipeGain_ = 1, pipeTarget_ = 1, kJugTrim_ = 6.5, kVialTrim_ = 5;
+  // A jug's start (weaknesses.md 2.5): its Helmholtz resonance, blown near its threshold (C2 ~75 Pa),
+  // grew from the jet's noise over hundreds of ms (C2 half its level at 500 ms, G#3 64 ms; a 60 ms
+  // note 12-39 dB under its held level, in a run some never spoke). The player pops a jug: a firmer
+  // breath for its first periods, the lips drawn back with it. The breath x (1 + jugKick_
+  // e^(-t / jugKickT_)) from the tongue's opening: PJ_JUG_KICK (1.25; 0: as before) at C2..C3, less
+  // up to none at PJ_JUG_KICKTOP (60, C4), over PJ_JUG_KICKT periods (20); the jet x that factor^
+  // PJ_JUG_KICKW (0.67), the lips moving over PJ_JUG_KICKWTAU (s, 0.01). Chosen where the held
+  // level lands as before (C2 -33.9 dB either way: a shorter or weaker pop left C2-F#2 on a second,
+  // 4-5 dB quieter way of sounding, or none) and the short notes in tune (0.5 s notes C2..C#4
+  // within 10 c).
+  double jugKick_ = 0, jugKickT_ = 0.01, kJugKick_ = 1.25, kJugKickT_ = 20, kJugKickTop_ = 60, kJugKickW_ = 0.67, kJugKickWTau_ = 0.01, jugW_ = 1;
   // The instrument aimed into the room (Tube::aimOn: the shakuhachi held in the hands): how far
   // its foot is lowered below the horizontal and swung to a side, each moving as a body moves
   // (two lags). Lifted for loud playing, an accent and the high notes, bowed for a phrase's end
@@ -118,6 +129,7 @@ class Player : public WindPlayer {
          kVentKickT_ = 0.04, kickT_ = 0.06;
   double slurKick(int to);  // the register kick for a slur up to `to` (sets its duration)
   double kDynH_;
+  double kDuctDynP_ = 0.35;  // (a duct flute's breath from pp to ff: player.cc)
   double kAttackKick_;
   // The flutist's third slow wander, the lips' opening (~3 Hz), beside the breath support's and
   // the jet's aim (src/windplayer.h).

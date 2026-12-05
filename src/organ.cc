@@ -1408,6 +1408,7 @@ PipeVoicing voicing(Family f, double hz, Voice voice = Voice::kNone) {
   // (src/organpipe.h): the drawn boost off.
   static const bool kJetChiff = knob("PJ_ORGAN_JETCHIFF", 1) != 0;
   if (kJetChiff) {
+    v.startTurb = knob("PJ_ORGAN_STARTTURB", 0.15);
     v.chiff = 0;
     v.chiffVar = 0;
     v.chiffPress = 0;
@@ -3194,7 +3195,19 @@ void OrganPlayer::noteOn(int midi, int velocity) {
   note_ = midi;
   blowing_ = true;
   if (!zones_) {
-    m_.open(midi);
+    // (a key beyond the manuals' C2..C7 played octaves in, as -play's fold (PJ_ORGAN_FOLD) does for a
+    // file's notes: was silent, the survey's C1, D#1, F#1, A1, D#7 .. C8 25 dB and more under the
+    // median. PJ_ORGAN_LIVEFOLD=0: silent, as before)
+    static const bool kFold = knob("PJ_ORGAN_LIVEFOLD", 1) != 0;
+    midi &= 127;
+    int key = midi;
+    if (kFold) {
+      while (key < OrganModel::kLo) key += 12;
+      while (key > OrganModel::kHi) key -= 12;
+    }
+    keyTo_[midi] = key;
+    keyDiv_[midi] = 0;
+    m_.open(key);
     return;
   }
   // The zones: the pedal's keys (an octave up: the key's pitch the 16''s),
@@ -3279,7 +3292,13 @@ void OrganPlayer::zoneLevel() {
 
 void OrganPlayer::noteOff(int midi) {
   if (!zones_) {
-    m_.close(midi);
+    midi &= 127;
+    if (keyDiv_[midi] < 0) return;
+    keyDiv_[midi] = -1;
+    const int key = keyTo_[midi];
+    for (int m = 0; m < 128; ++m)  // (another held key folded onto the same one keeps it open)
+      if (keyDiv_[m] >= 0 && keyTo_[m] == key) return;
+    m_.close(key);
     return;
   }
   midi &= 127;

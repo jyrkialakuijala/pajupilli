@@ -898,3 +898,18 @@ and made cheaper under a budget of their sound (`PJ_PIANO_DOZE`, 80 dB; `src/pia
   and raise the test's limit, or a measure for the open strings' modes; the per-key board sums (each
   awake key's two passes over the board's 352 resonances), now a large share of middle C's cost (not
   measured apart).
+
+## 18. The exchange made reciprocal again (2026-12-05, `PJ_PIANO_RECIP`, off)
+
+Since c211a25 (2026-11-23) the bridge has given back to a struck string only `bridgeIn` 0.5 of its motion (0.125
+from C3 down) while the string pushed the board in full: a longer sustain without the loss to pay for it, then
+`inBack`, `DGRIP` and `SYMBACK` to undo it under the dampers and for the strings ringing along. `PJ_PIANO_RECIP=1`
+takes the way back in full for every string: one admittance per bridge point, Y(w) = sum_m i w phi_m^2 /
+(w_m^2 - w^2 + i w eta_m w_m), from the board's modes (the board as tools/pianoboard.py computed and section 11
+fitted, under reciprocal coupling). A string's bridge loss is then Re Y T / L per string (x3 for a unison in phase:
+the prompt sound; anti-phase, the aftersound), checked against the renders: C3 (T/L 630 N/m, Re Y near its
+fundamental 7.8e-4 by the 126 Hz mode) gives T60 ~4 s, C4 (Re Y 3.7e-4) ~5 s, as measured. The dampers keep the
+grip they were voiced with. Measured (weaknesses.md, the grand's bridge item): C4's prompt fall 16 dB/s (recorded
+11-23; the voiced exchange 6), then an aftersound of 2.3-3 dB/s from -24 dB; the middle to -40 dB as long as the
+voiced, the bass a third shorter; tuning within 4 c; the pedal's sympathy +6..8 dB over a held key at C3-C4
+(voiced +3). Not heard; off until it is.

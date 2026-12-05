@@ -75,6 +75,31 @@ void StickSnare::throwStick(Stick& s, double speed, double r, double theta, doub
   double g = 0;
   for (int k = 0; k < b.modes(); ++k) g += double(s.phi[k]) * s.phi[k];
   s.G = dt_ * dt_ * g;  // (unit-mass modes: one sample's give per unit force)
+  // The film's dent round the tip (PJ_SSNARE_DENT). A membrane under a load spread over a radius r0 gives
+  // F / (2 pi T) ln(a (1 - rho^2) / r0) at the load (the disc's Green's function, rho = r / a); its modes to
+  // PJ_SNARE_TOP carry that give only down to a radius rt of a few mm: Sum phi^2 / w^2 = ln(a (1 - rho^2) / rt) /
+  // (2 pi T). Under the stick the film wraps the tip (radius PJ_SSNARE_TIPR) out to where its slope F / (2 pi T r)
+  // is the tip's r / R_tip: r0 = sqrt(F R_tip / (2 pi T)), under a millimetre for a ghost note's newton or two,
+  // the modes' few mm by a forte's tens of newtons. The give below rt the modes leave out is a spring in series
+  // with them, soft for a soft stroke and stiff for a hard one: a ghost note's stick held longer than an accent's.
+  // Wagner (KTH 2006, an instrumented stick on a snare drum: research/stick_snare.md 1.2) measured 3-7.5 ms of
+  // contact, falling 25-35 % from piano to forte at every place, longer towards the middle (6.6 -> 4.6 ms a
+  // little off the centre, 5.9 -> 4.0 at two thirds out, 4.3 -> 3.0 at the rim); without it the model's was 4.0
+  // -> 3.8 at every velocity. 0: the old contact.
+  static const bool kDent = knob("PJ_SSNARE_DENT", 1) > 0;
+  s.rt = 0;
+  if (kDent) {
+    double gs = 0;
+    for (int k = 0; k < b.modes(); ++k) {
+      const double w = 2 * kPi * b.frequency(k);
+      gs += double(s.phi[k]) * s.phi[k] / (w * w);
+    }
+    const double rr = std::min(r, 0.95);
+    s.twoPiT = 2 * kPi * b.tension();
+    s.rt = std::clamp(R_ * (1 - rr * rr) * std::exp(-s.twoPiT * gs), 0.0, 0.02);
+    static const bool kDbg = std::getenv("PJ_SSNARE_DENTDBG") != nullptr;
+    if (kDbg) std::fprintf(stderr, "ssnare dent: r %.3f rt %.2f mm T %.0f N/m\n", rr, 1e3 * s.rt, b.tension());
+  }
   // Thrown from just over the head where it is now: the stroke meets its swing.
   s.z = b.height(s.phi.data()) + 0.05e-3;
   s.v = -std::fabs(speed);
@@ -85,6 +110,17 @@ void StickSnare::throwStick(Stick& s, double speed, double r, double theta, doub
   s.hit = s.pend = false;
   snare_.wake();
   quiet_ = 0;
+}
+
+// The dent's give under force f (m): f / (2 pi T) ln(rt / r0(f)); past the force where r0 reaches rt e^-1/2
+// (its give no longer grows: there the dent's share is all the modes') held, so the give never falls as f rises.
+double StickSnare::dent(const Stick& s, double f) const {
+  if (s.rt <= 0 || f <= 0) return 0;
+  static const double kTip = knob("PJ_SSNARE_TIPR", 0.005);  // (m: a 5A/7A tip's curvature)
+  const double fMax = s.twoPiT * s.rt * s.rt * std::exp(-1.0) / kTip;
+  if (f >= fMax) return 0.5 * fMax / s.twoPiT;
+  const double r0 = std::sqrt(f * kTip / s.twoPiT);
+  return f / s.twoPiT * std::log(s.rt / r0);
 }
 
 void StickSnare::rimShot(int hand, double speed, double theta) {
@@ -132,11 +168,12 @@ float StickSnare::sample() {
       double lo = 0, hi = free;  // the dent left once the force has pushed both apart
       for (int it = 0; it < 30; ++it) {
         const double x = 0.5 * (lo + hi);
-        if (x + G * K_ * x * std::sqrt(x) > free) hi = x; else lo = x;
+        const double fx = K_ * x * std::sqrt(x);
+        if (x + dent(s, fx) + G * fx > free) hi = x; else lo = x;
       }
       const double x = 0.5 * (lo + hi);
       f = K_ * x * std::sqrt(x);
-      xd = x;
+      xd = x + dent(s, f);
     }
     s.v += dt_ * f / s.m;
     s.z += dt_ * s.v;
@@ -223,6 +260,12 @@ StickSnarePlayer::StickSnarePlayer(StickSnareModel& m) : Performer(m), m_(m) {}
 
 double StickSnarePlayer::ur() { return rng_.unit(); }
 
+void StickSnarePlayer::seed(unsigned s) {
+  rng_.reseed(streamSeed(Stream::kStickSnarePlayer, s));
+  m_.drum().snare().hand(0).reseed(s, 0);
+  m_.drum().snare().hand(1).reseed(s, 1);
+}
+
 double StickSnarePlayer::stickSpeed(int velocity, double dynamics) {
   // ~ velocity^1.75 (General MIDI's ~30 dB from 16 to 127; the drum gives a
   // little less than linear): ghost notes (velocity 20 .. 40) 0.1 .. 0.6
@@ -239,8 +282,15 @@ void StickSnarePlayer::noteOn(int midi, int velocity) {
   StickSnare& d = m_.drum();
   const double speed = stickSpeed(velocity, dyn_) * (1 + 0.05 * (ur() - 0.5));
   // The hands in turn; each stroke a little elsewhere (the right hand's
-  // side, the left's).
-  hand_ ^= 1;
+  // side, the left's). A stroke alone (PJ_SSNARE_LEADGAP 0.2 s or more since the last: a backbeat,
+  // an accent between the hats) is the left hand's, the one a kit drummer plays the snare with while
+  // the right keeps time on the hats or the ride; only runs (fills, ruffs, sixteenths) go hand to hand.
+  // (Was hand to hand on every key: a two-and-four's backbeats fell on the head's two sides in turn.
+  // PJ_SSNARE_LEADGAP 0: so again.)
+  static const double kLeadGap = knob("PJ_SSNARE_LEADGAP", 0.2);
+  if (kLeadGap > 0 && since_ >= kLeadGap) hand_ = 1;
+  else hand_ ^= 1;
+  since_ = 0;
   const double th = (hand_ ? -0.5 : 0.4) + 0.4 * (ur() - 0.5);
   switch (midi) {
     case 36:
@@ -329,6 +379,7 @@ void StickSnarePlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    since_ += m / fs_;
     rollStep(m / fs_);
     m_.process(out + i, m);
   }

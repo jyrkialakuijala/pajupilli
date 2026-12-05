@@ -1,6 +1,6 @@
 # The harpsichord (GM 7) and the clavi D6 (GM 8): research and model plan
 
-Status: 2026-11-15, research only; nothing is built. SI units. Pitches by MIDI-style names (C4 =
+Status: 2026-11-15, research only; nothing was built when written. (2026-12-05: built since: `-inst harpsichord` (`-8`, `-full`), `src/harpsichord.cc` (research/harpsichord.md), and `-inst clavi`, `src/clavi.cc` (research/clavi.md); see MANUAL.md "Harpsichord", "clavi".) SI units. Pitches by MIDI-style names (C4 =
 middle C); the harpsichord at A4 = 415 Hz unless stated.
 
 Both are strings struck or plucked near one end. They should reuse the concert grand's string

@@ -84,6 +84,9 @@ class HarmonicaModel : public Tube {
   long violations() const { return violations_; }
   double testResponse() const override { return last_; }
   void resetAir() override;
+  // Each harmonica its own breath noise, by its voice (before 2026-12-05 every harmonica drew one literal's
+  // noise, two at once the same at the same moments; PJ_HARP_NOISESEED 0: so).
+  void seed(unsigned s) override;
 
  private:
   struct Reed {
@@ -103,7 +106,7 @@ class HarmonicaModel : public Tube {
   double breathP_ = 0, breathTau_ = 0.03, pL_ = 0, holdGap_ = 0, revDecay_ = 0.012, revPause_ = 0.03;
   int dir_ = 0, wantDir_ = 0;
   bool turning_ = false;
-  double tractHz_ = 500, tractQ_ = 3, ut_ = 0, pm_ = 0, ct_;
+  double tractHz_ = 500, tractQ_ = 3, ut_ = 0, pm_ = 0, ct_, ctNow_ = 1;
   double lung_ = 0.5;
   // The lips and the slide.
   double lip_[kHoles] = {}, lipTarget_[kHoles] = {}, lipTau_[kHoles] = {};
@@ -121,7 +124,9 @@ class HarmonicaModel : public Tube {
   double earMean_ = 0, earPrev_ = 0, earPeriod_ = 1e9, earAge_ = 1e9;
   Rng rng_{streamSeed(Stream::kHarmonicaReeds)};
   long violations_ = 0;
-  int refreshCount_ = 0;  // samples since the active reeds were last looked at
+  int refreshCount_ = 0;
+  double swingMax_[2] = {0, 0};
+  int swingN_ = 0;  // samples since the active reeds were last looked at
   bool check_ = false;
   float last_ = 0;
   HalfBand down_;
@@ -136,6 +141,10 @@ class HarmonicaPlayer : public Performer {
   void setHold(bool) override {}
   void seed(unsigned s) override { rng_.reseed((uint64_t(1234567) << 32) | s); }
   void setAccompaniment(double busy) override { busy_ += 0.01 * (busy - busy_); }
+  // CC 2, a breath controller: the breath itself in place of the keys' velocity, from the first one on, up to a
+  // little past velocity 127's (the cap, PJ_HARP_PCAP, holding it under what the reeds stand). PJ_HARP_CC2 0: not
+  // taken, as before 2026-12-05.
+  bool breathController(double x) override;
 
  private:
   struct Held { int midi, vel; double at; int body = 0; };  // (body: bodyNext's, its accent the attack's; 0: as vel)
@@ -156,6 +165,7 @@ class HarmonicaPlayer : public Performer {
   double handOpenAt_ = -1;     // when the hands open on this note (s after its start; -1: not)
   bool handsOpen_ = false, endBreath_ = false;
   double busy_ = 0;            // the other parts in the harmonica's register (-play)
+  double breathLevel_ = -1;    // (CC 2, 0..1; < 0: none sent)
   double habitTrem_ = 0;       // the player's own hand tremolo on this long note
   // The throat's vibrato (the director's cue, -play): its phase, this note's rate and depth
   // factors and its coming in; vib_ its value now (-1..1 x depth), read by the breath and the tract.

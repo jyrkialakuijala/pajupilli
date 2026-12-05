@@ -46,6 +46,7 @@ class Membrane : public Surface {
   int modes() const override { return n_; }
   double radius() const override { return spec_.radius; }
   double frequency(int k) const { return freq_[k]; }  // Hz, as loaded by the air
+  double tension() const { return spec_.tension * pitch_ * pitch_; }  // N/m, as set and turned (setPitch)
   int diameters(int k) const { return m_[k]; }
   int circles(int k) const { return nc_[k]; }  // its nodal circles, the rim counted (1: (m, 1))
   // Re-voice mode k (a timpani's air and kettle, research/timpani.md 12.1): its family's frequency
@@ -96,6 +97,7 @@ struct DrumAir {
   double volume = 0.0139;   // m^3 (14" x 5.5")
   double vent = 12;         // the vent's corner (Hz): below it the air gets out
   double leak = 0;          // (state)
+  double ventA = 0, ventFor = -1, dtFor = -1;  // (the vent's one-pole factor, for the vent and step it was found for)
   // The cavity's pressure (Pa) from the two heads as they are, pushed into
   // both (top: its upward motion widens the cavity; bottom: narrows it).
   float couple(Membrane& top, Membrane& bottom, double dt);

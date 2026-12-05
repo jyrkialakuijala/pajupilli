@@ -73,6 +73,13 @@ struct FFForm {
   // note of the tuba 2: 7 capped, 3: 19): the tuba's middle notes ran onto a flat branch past 0.7 (Bb2 -33 c at 0.8
   // whatever the lips) and froze in level and colour above velocity 64.
   double lip2Dyn;
+  // The calibration's soft walk on a fine grid of its own (PJ_CAL_SOFTSTEPS, PJ_CAL_SOFTSTEPS_HORN; 0: the coarse 9
+  // steps), with the lips' usual reach, where `soft` is off (2026-12-05, the horn 15): the horn's F2-G#2 are blown at
+  // x1.2-1.45 and fall 17-36 c flat at dynamics 0.4 on the coarse grid, so they kept mezzo-forte as their softest
+  // (F2 7.0 dB from velocity 30 to 110 against the compass's median 14.6); on 1 % steps F2 and F#2 walk down (F2 7.0 ->
+  // 11.2 dB, -8 c at 30; F#2 10.6 -> 14.5 dB, +18 -> +1 c at 30), D5 and D#5 2-4 dB softer at 30, in tune; nothing else
+  // moved. Not the wide lips of `soft`: with them F2 spoke in the wrong partial at a key of 30.
+  int softSteps = 0;
 };
 constexpr FFForm kFFForms[] = {
     {"trumpet", 3, 0.7, 0.5, -5.2, 1.35, 25, true, 1.5},
@@ -81,7 +88,7 @@ constexpr FFForm kFFForms[] = {
     // (2026-12-04: at 0.7 a tongued Bb2 at velocity 110 out of an Ab2 settled in 193-203 ms, now 115-120, its level steady
     // over players 0.1 dB, was 3.5; its E2 at 127 8 dB louder and brighter, every loud note a little brighter; at 2.0 Bb2 -7 c); their trims the
     // part's level against HEAD's at velocities 24..96 with the rows refitted: horn +1.1, trombone +4.3, tuba +3.2 dB over)
-    {"horn", 6, 0.7, 0.5, -1.1, 1.35, 25, false, 1.5},
+    {"horn", 6, 0.7, 0.5, -1.1, 1.35, 25, false, 1.5, 15},
     {"trombone", 6, 1.4, 0.5, -5.7, 1.35, 25, false, 1.5},
     {"tuba", 6, 2.0, 0.5, -5.7, 1.35, 25, false, 1.5},
 };

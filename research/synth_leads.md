@@ -1,6 +1,6 @@
 # Synth leads from analog circuits: requirements and research plan
 
-Status: requirements only (2026-11-13). Nothing here is implemented yet.
+Status: requirements only (2026-11-13). Nothing here was implemented when written. (2026-12-05: built since: the eight leads, the pads and FX 3, `src/lead.cc`, `src/leadecho.h`; see section 10 on, and MANUAL.md "Synth leads (analog circuits)".)
 
 General MIDI programs 81–88 are the "synth leads": Square, Sawtooth, Calliope, Chiff, Charang, Voice,
 Fifths and Bass + Lead. They are to be built as this project builds its winds. Each lead is a physical

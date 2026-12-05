@@ -41,9 +41,15 @@ Sound kindOf(int key) {
 
 // Each sound's level at the output: they are set to sound about equally loud
 // at the same velocity (tools/test.py gm2Extras checks the spread).
+// The castanets (21: XG's 30 and General MIDI 2's 85, nothing else) are a drum kit's instrument, not one of the GS
+// small sounds the trim keeps 12 dB under the common level: they sound PJ_CASTANETS_DB over the others, the SoundFonts'
+// level for key 85 (tools/kitgm2.py's measure, K-weighted loudest 400 ms against the piano: 10.0, 9.0, 8.4, 10.0 dB
+// under it at velocities 40, 64, 96, 127; the fonts' castanets ~6 dB under their claves, ours were ~14). 0: as before
+// 2026-12-05.
 float gainOf(int kind) {
   static const float g[] = {0, 1.504f, 5.614f, 0.4613f, 0.4018f, 7.484f, 0.2524f, 0.7067f, 0.2033f, 0.1964f, 0.6683f, 0.4655f, 4.231f, 0.9755f};
-  return g[kind];
+  static const float kCast = float(std::pow(10.0, knob("PJ_CASTANETS_DB", 9.3) / 20));
+  return g[kind] * (kind == kCastanets ? kCast : 1.0f);
 }
 
 // A free-free beam's mode shape at x (m from a free end), as the end's value 2
@@ -193,7 +199,19 @@ void PercExtrasModel::hit(int key, double v) {
       return;
   }
   if (e.crack > 0) e.hpPole = float(std::exp(-2 * kPi * 2000 * dt_));
-  if (ev_.size() >= 8) ev_.erase(ev_.begin());  // (the oldest gives way)
+  // (The oldest gives way: faded out over 4 ms, not cut, which clicked (a metronome bell rings 0.6 s
+  // and a fast run of eight cut it); PJ_PERCX_FADE=0 cuts it as before.)
+  static const double kFade = knob("PJ_PERCX_FADE", 0.004);
+  int live = 0;
+  for (const Event& o : ev_) live += o.fade == 0;
+  if (live >= 8) {
+    for (auto it = ev_.begin(); it != ev_.end(); ++it)
+      if (it->fade == 0) {
+        if (kFade > 0) it->fade = it->fadeLen = std::max(1, int(kFade / dt_));
+        else ev_.erase(it);
+        break;
+      }
+  }
   ev_.push_back(e);
 }
 
@@ -282,7 +300,13 @@ float PercExtrasModel::step(Event& e) {
 float PercExtrasModel::sample() {
   float y = 0;
   for (Event& e : ev_) {
-    y += step(e);
+    const float s = step(e);
+    if (e.fade > 0) {  // (a raised cosine down to nothing)
+      y += s * float(0.5 - 0.5 * std::cos(kPi * e.fade / double(e.fadeLen)));
+      if (--e.fade == 0) e.life = e.t;
+    } else {
+      y += s;
+    }
     ++e.t;
   }
   if (!ev_.empty())

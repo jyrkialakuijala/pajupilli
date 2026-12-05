@@ -504,7 +504,9 @@ void Piano::build() {
         }
       }
     }
-    key_[k].inBack = float(1 / (d_.bridgeIn * fastPow(d_.bridgeBass, std::clamp((72 - (k + 21)) / 24.0, 0.0, 1.0))));
+    // (the way back's cut, as voiced; under PJ_PIANO_RECIP none: inBack 1, the dampers' grip below as voiced with it)
+    const float voicedBack = float(1 / (d_.bridgeIn * fastPow(d_.bridgeBass, std::clamp((72 - (k + 21)) / 24.0, 0.0, 1.0))));
+    key_[k].inBack = d_.bridgeRecip ? 1.0f : voicedBack;
     if (d_.bassLength > 0 && d_.keys == 88) {
       // (over seven keys in decibels: no step at the bass break, where the strings grow longer again)
       double db = 0;
@@ -545,7 +547,7 @@ void Piano::build() {
     }
     // (PJ_PIANO_DGRIP: the felt's grip on the up-and-down swing where the strings' coupling was lowered)
     static const float kGrip = float(knob("PJ_PIANO_DGRIP", 0.5));
-    key_[k].grip = kGrip * (1 - 1 / key_[k].inBack);
+    key_[k].grip = kGrip * (1 - 1 / voicedBack);
     // (PJ_PIANO_SYMBACK, 1: a string ringing only in sympathy takes the bridge's motion in full (Key::symBack),
     // the exchange reciprocal as before 2026-11-23 for it -- its sympathy at the level of research/piano.md 6,
     // its strings' bridge loss their own; a struck string keeps bridgeIn x bridgeBass, its longer sustain, until
@@ -641,7 +643,7 @@ void Piano::build() {
     for (int k = 0; k < keys(); ++k) {
       const int ns = key_[k].ns;
       if (ns < 2) continue;
-      Rng r((uint64_t(d_.seed) << 16) | uint64_t(k) | (uint64_t(7) << 40));
+      Rng r(streamSeed(Stream::kPianoUneven, uint32_t(d_.seed), uint32_t(k)));
       double g[kMaxStr], lo = 1;
       for (int j = 0; j < ns; ++j) lo = std::min(lo, g[j] = r.unit());
       for (int j = 0; j < ns; ++j) {
@@ -756,7 +758,7 @@ void Piano::build() {
       sn1_[m] = float(g * std::sin(wdt * sideTune));
       wdt_[m] = float(wdt); cs0_[m] = cs_[m]; sn0_[m] = sn_[m]; cs10_[m] = cs1_[m]; sn10_[m] = sn1_[m];
       const double sign = n % 2 ? 1 : -1;  // (-1)^(n+1)
-      in_[m] = float(-2 * sign / (n * M_PI) * w * d_.bridgeIn * fastPow(d_.bridgeBass, std::clamp((72 - (st.key + 21)) / 24.0, 0.0, 1.0)));
+      in_[m] = float(-2 * sign / (n * M_PI) * w * (d_.bridgeRecip ? 1.0 : d_.bridgeIn * fastPow(d_.bridgeBass, std::clamp((72 - (st.key + 21)) / 24.0, 0.0, 1.0))));
       nw_[m] = float(n / w);
       out_[m] = float(s.mu * s.len * sign / (n * M_PI));
       outFull_[m] = out_[m];
@@ -767,7 +769,7 @@ void Piano::build() {
         const double place = std::clamp((52 - (st.key + 21)) / 16.0, 0.0, 1.0);
         const double up = std::clamp(std::log2(f / 350) / 1.5, 0.0, 1.0);
         if (place * up > 0) {
-          Rng h((uint64_t(st.key) << 16) | uint64_t(n));
+          Rng h(streamSeed(Stream::kPianoBloom, uint32_t(st.key), uint32_t(n)));
           const double r = h.unit();
           const bool late = h.next() % 3 == 0;
           const double ms = late ? 80 * fastPow(220.0 / 80, r) : 15 * fastPow(4.0, r);
@@ -866,7 +868,7 @@ void Piano::build() {
       // (PJ_PIANO_GLIDEBASS: the wound bass's rise x this, up to E2, back to 1 by C4: the core's
       // stretch alone gives E1 under 3 cents at ff, a concert grand's is put at +6 to +12.)
       static const double kBass = knob("PJ_PIANO_GLIDEBASS", 3);
-      const double bass = fastPow(kBass, std::clamp((60 - (st.key + 21)) / 20.0, 0.0, 1.0));
+      const double bass = fastPow(d_.glideBass > 0 ? d_.glideBass : kBass, std::clamp((60 - (st.key + 21)) / 20.0, 0.0, 1.0));
       st.glideK = float(d_.glide * bass * EA * M_PI * M_PI / (4 * s.len * s.len) / 2 / (2 * s.tension));
     }
     st.nl = 0;

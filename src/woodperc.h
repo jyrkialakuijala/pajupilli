@@ -28,6 +28,8 @@ namespace pajupilli {
 
 struct Instrument;
 bool woodPerc(const Instrument& inst);  // -inst claves, wood-blocks
+// The wood blocks' output gain (PJ_BLOCKS_GAIN): the model's and the drum calibration's (its rows were measured at 0.18).
+double blocksGain();
 
 class WoodPercModel : public Tube {
  public:

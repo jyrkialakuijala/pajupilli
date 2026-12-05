@@ -14,9 +14,8 @@ Work noticed but not done, collected 2026-11-28. Open questions for the owner ar
 - **One metre for the whole piece.** The plan counts bars by the file's first time signature
   (`Song::barTicks`); in a piece that changes metre the 2-16 bars' wait is counted in the first
   metre's bars.
-- **The bass player's own random numbers.** `BassPlayer::urand` (src/bassinst.h) is an inline
-  LCG, against the rule to use `Rng` (src/rng.h). The new slap plan uses `Rng`. Moving the player
-  over changes its pair variations and scoops a little: listen before and after.
+- **The bass player's own random numbers.** Done: `BassPlayer::urand` (src/bassinst.h) draws from
+  `Rng` (src/rng.h), no longer an inline LCG (checked 2026-12-05).
 
 ## The last chord listened to (Director.md)
 

@@ -190,6 +190,7 @@ FretlessBassPlayer::~FretlessBassPlayer() {
 
 void FretlessBassPlayer::seed(unsigned s) {
   rng_.reseed(streamSeed(Stream::kFretlessPlayer, s));
+  m_.bass().seedVoice(s);  // (the strings' own noises by the voice: the squeak's knocks, Stream::kGuitarRubVoice)
   // The player's own: a bias (0 +- 3 c), his vibrato's rate (4.75-5.25 Hz: with each note's +-5 %, 4.5-5.5 Hz; it was
   // 4.6-5.4 before the notes', which let a note go to 4.37).
   bias_ = errSd_ > 0 ? 3 * (2 * ur() - 1) : 0.0;

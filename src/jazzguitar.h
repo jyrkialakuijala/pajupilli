@@ -74,7 +74,7 @@ class JazzGuitarPlayer : public Performer {
   // (-reinstrument) Keys under the low E: octave and twelfth pinched; over the top fret: harmonics.
   void setBeyond(bool on) { beyond_ = on; }
   void setPlaces(const std::vector<FitPlace>& p) { places_ = p; placeAt_ = 0; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(2707) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(2707) << 32) | s); m_.seedVoice(s); }
 
  private:
   static constexpr int kS = Guitar::kStrings;
@@ -133,6 +133,7 @@ class JazzGuitarPlayer : public Performer {
   double age_[kS] = {};
   double hand_ = 5, clock_ = 0, sinceNote_ = 10, gapBefore_ = 10, velMean_ = 60, lastVel_ = 60;
   int pickWay_ = 1, lastString_ = -1, lastMidi_ = -1, bendString_ = -1;
+  unsigned bendSet_ = 0;  // (the fretted strings of the last gesture: a chord bends as one, PJ_GUITAR_CHORDBEND)
   double lastOctave_ = -10;
   // The chords' rhythm (four to the bar): their onsets (s) and how long each was held (s).
   std::vector<double> chordOn_, chordLen_;

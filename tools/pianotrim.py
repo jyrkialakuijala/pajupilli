@@ -5,10 +5,18 @@ piano's (src/brighttrim_data.h: the grand's felt and treble hammers on it, PJ_BR
     tools/pianotrim.py [--out src/uprighttrim_data.h]
     tools/pianotrim.py --bright [--out src/brighttrim_data.h]
     tools/pianotrim.py --mid [--out src/pianomidtrim_data.h]
+    tools/pianotrim.py --mid --upright [--out src/uprightmidtrim_data.h]
+    tools/pianotrim.py --cp [--out src/cptrim_data.h]
     tools/pianotrim.py --attack [--only NAME,...] [--step 6] [--out src/pianostriketrim_data.h]
 
 With --mid: the grand's rows for its harder middle hammers (PJ_PIANO_MIDHARD 1 and 2, src/pianoinst.cc), against
-PJ_PIANO_MIDHARD 0, keys B2 .. E5 (the rest of src/pianomidtrim_data.h kept as it is).
+PJ_PIANO_MIDHARD 0, keys B2 .. E5 (the rest of src/pianomidtrim_data.h kept as it is). With --mid --upright: the
+upright's (PJ_UP_MIDHARD 1 and 2 against 0, src/uprightmidtrim_data.h), its treble rows (PJ_UP_TREBLETRIM) on in both,
+as it plays them after these.
+
+With --cp: the electric grand's rows under the grand's later work (src/electricgrand.cc PJ_CP_GRANDWORK): its keys
+played as loud as without the hereditary felt and the pitch's rise (PJ_CP_RELAXMIX 0, PJ_CP_GLIDE 0), the top speed in
+both (src/cptrim_data.h, PJ_CP_GRANDTRIM).
 
 With --attack: the grand's rows for its middle attack (src/pianoinst.cc, GrandPiano.md 10): the strike place at 1/7, 1/9, 1/10,
 1/12 (PJ_PIANO_MIDSTRIKE), the graded nap (PJ_PIANO_NAPGRADE 8, PJ_PIANO_NAPCENTRE 0.5 and 1), the heavier middle hammers
@@ -42,7 +50,7 @@ def aweight(f):
 def level(inst, key, vel, env, tmp):
     wav = os.path.join(tmp, f'{inst}-{key}-{vel}-{abs(hash(tuple(sorted(env.items())))) % 10**8}.wav')
     subprocess.run([os.environ.get('PJ_TRIM_BIN', os.path.join(ROOT, 'pajupilli')), '-inst', inst, '-seq', f'on {key} {vel} wait 2.5 off {key}', '-o', wav],
-                   env=dict(os.environ, PJ_UP_TREBLETRIM='0', **env), capture_output=True)
+                   env={**os.environ, 'PJ_UP_TREBLETRIM': '0', **env}, capture_output=True)
     fs, x = wavfile.read(wav)
     os.unlink(wav)
     x = x.astype(float)
@@ -109,6 +117,8 @@ def main():
     ap.add_argument('--bright', action='store_true')
     ap.add_argument('--mid', action='store_true')
     ap.add_argument('--attack', action='store_true')
+    ap.add_argument('--upright', action='store_true')  # (--mid: the upright's rows)
+    ap.add_argument('--cp', action='store_true')
     ap.add_argument('--only')
     ap.add_argument('--step', type=int, default=6)  # (--attack: the strokes' grid; 3 for a steep table, the softer graded nap's)
     a = ap.parse_args()
@@ -140,19 +150,40 @@ def main():
         print('wrote', out)
         return
     if a.mid:
-        out = a.out or os.path.join(ROOT, 'src', 'pianomidtrim_data.h')
+        up = a.upright
+        out = a.out or os.path.join(ROOT, 'src', 'uprightmidtrim_data.h' if up else 'pianomidtrim_data.h')
         keys = range(47, 77)
         with ThreadPoolExecutor(os.cpu_count()) as pool:
-            t = {s: rows('grand-piano', tmp, pool, {'PJ_PIANO_MIDHARD': '0'}, {'PJ_PIANO_MIDHARD': str(s), 'PJ_PIANO_MIDTRIM': '0'}, keys, near=True)
-                 for s in (1, 2)}
+            if up:
+                t = {s: rows('upright-piano', tmp, pool, {'PJ_UP_MIDHARD': '0', 'PJ_UP_TREBLETRIM': '1'},
+                             {'PJ_UP_MIDHARD': str(s), 'PJ_UP_MIDTRIM': '0', 'PJ_UP_TREBLETRIM': '1'}, keys, near=True)
+                     for s in (1, 2)}
+            else:
+                t = {s: rows('grand-piano', tmp, pool, {'PJ_PIANO_MIDHARD': '0'}, {'PJ_PIANO_MIDHARD': str(s), 'PJ_PIANO_MIDTRIM': '0'}, keys, near=True)
+                     for s in (1, 2)}
         src = open(out).read()
-        for s, name in ((1, 'kPianoMidVel1'), (2, 'kPianoMidVel2')):
+        for s, name in (((1, 'kUprightMidVel1'), (2, 'kUprightMidVel2')) if up else ((1, 'kPianoMidVel1'), (2, 'kPianoMidVel2'))):
             head = f'constexpr float {name}[kPianoMidHi - kPianoMidLo + 1][kPianoTrimN] = {{\n'
             i = src.index(head) + len(head)
             j = src.index('};', i)
             body = ''.join('    {' + ', '.join(f'{v:.2f}' for v in t[s][k]) + f'}},  // {k}\n' for k in keys)
             src = src[:i] + body + src[j:]
         open(out, 'w').write(src)
+        print('wrote', out)
+        return
+    if a.cp:
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            t = rows('electric-grand', tmp, pool, {'PJ_CP_RELAXMIX': '0', 'PJ_CP_GLIDE': '0', 'PJ_CP_GRANDTRIM': '0'},
+                     {'PJ_CP_GRANDTRIM': '0'}, range(21, 109))
+            # (a row rises with the velocity: where the old levels at a top key's soft blows are not in order, the
+            # stroke kept from falling)
+            t = {k: list(np.maximum.accumulate(r)) for k, r in t.items()}
+        out = a.out or os.path.join(ROOT, 'src', 'cptrim_data.h')
+        src = open(out).read()
+        head = 'constexpr float kCpGrandVel[88][kPianoTrimN] = {\n'
+        i = src.index(head)
+        j = src.index('};\n', i) + 3
+        open(out, 'w').write(src[:i] + table('kCpGrandVel', t) + src[j:])
         print('wrote', out)
         return
     if a.bright:

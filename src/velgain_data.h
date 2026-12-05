@@ -12,7 +12,7 @@ constexpr VelGain kVelGains[] = {
     {"bagpipe", {-35.1, -25.0, -19.1, -15.0, -11.7, -9.1, -6.9, -4.9, -3.2, -1.7, -0.3, 0.9, 2.1, 3.2, 4.2, 5.0}},
     {"banjo", {0.3, 0.6, 0.6, 0.6, 0.5, 0.4, 0.3, 0.3, 0.2, 0.1, 0.0, -0.1, -0.1, -0.2, -0.3, -0.3}},
     {"baritone-sax", {-25.8, -16.6, -11.7, -8.8, -6.9, -5.5, -4.4, -3.7, -3.2, -2.7, -2.3, -2.2, -2.1, -2.1, -2.0, -2.1}},  // (velcurve.py -emit-winds, 2026-12-04, then -2.3 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 2.3 dB louder than before; its level in a mix kept)
-    {"bassoon", {-28.0, -19.2, -14.6, -11.6, -9.4, -7.6, -6.0, -4.6, -3.5, -2.7, -2.0, -1.5, -1.0, -0.6, -0.1, 0.5}},  // (velcurve.py -emit-winds, 2026-12-04, then -1.9 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 1.9 dB louder than before; its level in a mix kept)
+    {"bassoon", {-28.5, -19.6, -14.8, -11.6, -9.2, -7.2, -5.5, -3.9, -2.6, -1.6, -0.8, -0.1, 0.5, 1.1, 1.7, 2.0}},  // (velcurve.py -emit-winds, 2026-12-05, then -0.6 dB: the reeds' bite (src/reedplayer.cc, the bassoon's opening 1.0) made the part at velocity 90 0.6 dB louder than without it; its level in a mix kept)
     {"bird-tweet", {-13.3, -9.4, -7.2, -5.6, -4.4, -3.4, -2.6, -1.8, -1.2, -0.6, -0.1, 0.3, 0.8, 1.2, 1.6, 1.9}},
     {"bottle", {-32.9, -23.0, -17.4, -13.5, -10.5, -8.1, -6.1, -4.4, -2.8, -1.5, -0.3, 0.8, 1.8, 2.7, 3.6, 4.3}},
     {"brass-section", {-24.4, -15.3, -10.0, -6.4, -4.0, -2.5, -1.5, -0.6, 0.3, 0.7, 0.3, -1.0, -3.4, -5.5, -6.3, -6.2}},  // (velcurve.py -emit-winds: a part at one velocity; 2026-12-03 less what its trumpets', trombones' and tubas' lips together when soft gave: the level kept)
@@ -37,7 +37,7 @@ constexpr VelGain kVelGains[] = {
     {"violin", {-20.2, -8.3, -3.6, -1.3, -0.1, 0.5, 0.7, 0.8, 0.6, 0.4, 0.1, -0.3, -0.7, -1.1, -1.6, -2.0}},  // (its own, velcurve.py's measure, 2026-12-03: was the viola's)
     {"double-bass", {-23.2, -11.9, -7.0, -4.3, -2.7, -1.6, -1.0, -0.5, -0.2, -0.1, -0.0, -0.0, -0.1, -0.1, -0.3, -0.4}},
     {"electric-grand", {-13.4, -6.8, -4.0, -2.4, -1.5, -0.9, -0.5, -0.3, -0.1, -0.0, -0.0, -0.0, -0.0, -0.1, -0.2, -0.3}},
-    {"english-horn", {-34.9, -24.8, -19.0, -14.8, -11.6, -9.0, -6.8, -4.9, -3.2, -1.7, -0.3, 0.9, 2.1, 3.1, 4.1, 4.9}},
+    {"english-horn", {-33.5, -23.5, -17.6, -13.4, -10.3, -8.0, -6.7, -5.7, -4.5, -3.4, -2.3, -1.3, -0.3, 0.5, 1.2, 2.0}},  // (velcurve.py -emit-winds, 2026-12-05, then -2.0 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 2.0 dB louder than without it; its level in a mix kept)
     {"fiddle", {-28.4, -18.1, -12.9, -9.6, -7.2, -5.4, -3.9, -2.7, -1.8, -0.9, -0.2, 0.5, 1.0, 1.5, 2.0, 2.4}},
     {"flute", {-33.5, -23.1, -17.4, -13.4, -10.4, -8.0, -6.0, -4.3, -2.8, -1.5, -0.3, 0.8, 1.8, 2.7, 3.5, 4.2}},
     {"flute-c", {-33.5, -23.1, -17.4, -13.3, -10.3, -7.9, -5.9, -4.2, -2.7, -1.5, -0.3, 0.8, 1.7, 2.6, 3.4, 4.1}},  // (by hand 2026-12-03: the flute's row by its own part's measured difference)
@@ -95,7 +95,7 @@ constexpr VelGain kVelGains[] = {
     {"seashore", {-27.9, -19.0, -14.2, -10.9, -8.4, -6.4, -4.8, -3.4, -2.2, -1.2, -0.2, 0.6, 1.4, 2.1, 2.7, 3.3}},
     {"shakuhachi", {-32.5, -22.5, -16.9, -13.1, -10.1, -7.8, -5.8, -4.2, -2.7, -1.4, -0.3, 0.8, 1.7, 2.6, 3.4, 4.1}},
     {"shamisen", {-0.1, 0.2, 0.2, 0.3, 0.2, 0.2, 0.2, 0.1, 0.1, 0.1, 0.0, -0.0, -0.1, -0.1, -0.1, -0.2}},
-    {"shehnai", {-34.5, -24.1, -18.2, -14.1, -11.0, -8.5, -6.4, -4.6, -3.0, -1.6, -0.3, 0.9, 1.9, 2.9, 3.8, 4.5}},
+    {"shehnai", {-34.0, -24.0, -18.1, -14.0, -10.7, -8.2, -6.4, -5.0, -3.7, -2.3, -0.9, 0.3, 1.5, 2.6, 3.6, 4.4}},  // (velcurve.py -emit-winds, 2026-12-05, then -0.6 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 0.6 dB louder than without it; its level in a mix kept)
     {"sitar", {0.4, 1.0, 1.1, 1.0, 0.9, 0.8, 0.6, 0.5, 0.3, 0.2, 0.0, -0.1, -0.2, -0.4, -0.5, -0.6}},
     {"soprano-sax", {-25.1, -16.6, -12.1, -9.2, -7.1, -5.6, -4.5, -3.6, -2.9, -2.4, -2.0, -1.7, -1.5, -1.3, -1.2, -1.1}},  // (velcurve.py -emit-winds, 2026-12-04, then -1.9 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 1.9 dB louder than before; its level in a mix kept)
     {"steel-drums", {12.6, 7.8, 5.5, 4.0, 3.0, 2.2, 1.6, 1.1, 0.7, 0.4, 0.1, -0.2, -0.4, -0.6, -0.8, -0.9}},

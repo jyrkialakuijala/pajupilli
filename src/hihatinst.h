@@ -57,7 +57,7 @@ class HiHatPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(31337) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kHiHatPlayer, s)); m_.hat().brush().reseed(s, 0); }
   // The foot's place on the pedal (CC 4: 0 up .. 1 down). The next 46 opens only as far as it
   // lets; while the hat is open, the foot moving there moves the plates (a closing to 1 chokes).
   void footController(double x) override;
@@ -86,7 +86,7 @@ class HiHatPlayer : public Performer {
   double loose_ = 0, openCap_ = 1;
   long traced_ = 0;
   HiHatModel& m_;
-  Rng rng_{uint64_t(31337) << 32};  // (as seed(0); 31337 alone is the vibrato's kept seed)
+  Rng rng_{streamSeed(Stream::kHiHatPlayer)};
   enum Foot { kDown, kReady, kOpen } foot_ = kDown;
   double leanX_ = 0, leanY_ = 0;
   double strokeIn_ = -1, closeIn_ = -1, liftIn_ = -1, since42_ = 100;

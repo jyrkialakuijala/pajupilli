@@ -14,6 +14,7 @@
 #include "rng.h"
 #include "vmath.h"
 #include "maqam.h"
+#include "plate.h"  // (loadBuildCache)
 
 namespace pajupilli {
 
@@ -102,6 +103,34 @@ double tipE(int midi) {
 
 double urand(Rng& h) { return h.sym(); }  // -1 .. 1
 
+// The key's speed law: velocity -> the hammer's speed, PJ_TINEPIANO_VMAX x (velocity / 127)^1.3
+// (PJ_TINEPIANO_VELEXP), at least 0.03 m/s. Under velocity 64 (PJ_TINEPIANO_KNEE) steeper,
+// (velocity / 64)^1.85 (PJ_TINEPIANO_SOFTEXP), with the neoprene's contact (alpha 1.5): its soft
+// blows no longer cancel themselves, and the soft end keeps the General MIDI curve it had (velocity
+// 16 30 dB under 127). PJ_TINEPIANO_SOFTEVEN=0: the felt's alpha 2.8, one law, the strike line not
+// regulated for the soft end (as before 2026-12-05).
+bool tineSoftEven() {
+  static const bool on = knob("PJ_TINEPIANO_SOFTEVEN", 1) > 0;
+  return on;
+}
+
+// The slowest blow (m/s): 0.03 as before; 0.02 with the soft law (velocities 1 .. 9: about where
+// velocity 8 played before, 41 dB under 127; the hammer's flight up to the tine is the key's, src/tinepiano.cc strike).
+double tineFloor() {
+  static const double f = knob("PJ_TINEPIANO_FLOOR", tineSoftEven() ? 0.02 : 0.03);
+  return f;
+}
+
+double tineSpeed(int velocity) {
+  static const double kVmax = knob("PJ_TINEPIANO_VMAX", 1.6), kExp = knob("PJ_TINEPIANO_VELEXP", 1.3);
+  static const double kKnee = knob("PJ_TINEPIANO_KNEE", 64);
+  static const double kSoft = knob("PJ_TINEPIANO_SOFTEXP", tineSoftEven() ? 1.85 : kExp);
+  const double v = std::clamp(velocity, 1, 127);
+  double s = kVmax * fastPow(std::max(v, kKnee) / 127.0, kExp);
+  if (v < kKnee) s *= fastPow(v / kKnee, kSoft);
+  return s;
+}
+
 void setRot(double w, double sigma, double dt, double& c, double& s, double& d) {
   c = std::cos(w * dt), s = std::sin(w * dt), d = std::exp(-sigma * dt);
 }
@@ -149,7 +178,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     // The two Leslies (src/rotary.h LesliePair), fed the Stage x8 (PJ_TINEPIANO_LESIN: the
     // Suitcase preamp's gain, a ff chord into the amps' knees), the two together as loud as one
     // (0.54).
-    les_.setup(inst.fs);
+    les_.setup(inst.fs, Stream::kRotaryTineFlaws, Stream::kRotaryTineParts);  // (the voice's own pair: seed)
     lesIn_ = knob("PJ_TINEPIANO_LESIN", 8.0);
   }
   {
@@ -255,9 +284,11 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
       const Mode& m1 = K.m[0];
       K.felt = F * m1.phiS / (m1.mass * m1.w0 * m1.w0);
     }
-    // The hammer: Hunt-Crossley (alpha 2.8, Sonderbo's k scaled by the tip's modulus), mass 11 g (research/tinepiano.md 3;
-    // 8 g also took away E3's hole, but halved the 6.4 ms contact measured).
-    static const double kAlpha = knob("PJ_TINEPIANO_ALPHA", 2.8), kC0 = knob("PJ_TINEPIANO_C0", 0.3e-3);
+    // The hammer: Hunt-Crossley, mass 11 g (research/tinepiano.md 3; 8 g also took away E3's hole, but
+    // halved the 6.4 ms contact measured). Alpha 1.5 (since 2026-12-05, PJ_TINEPIANO_SOFTEVEN): a solid
+    // neoprene edge on a round tine, Hertz's crossed cylinders; Sonderbo's piano-felt 2.8 before. Its
+    // stiffness Sonderbo's k scaled by the tip's modulus, the same force at a mezzo-forte's 0.3 mm.
+    static const double kAlpha = knob("PJ_TINEPIANO_ALPHA", tineSoftEven() ? 1.5 : 2.8), kC0 = knob("PJ_TINEPIANO_C0", 0.3e-3);
     K.alpha = kAlpha;
     K.k = 1.5e11 * tipE(midi) / 5.5 * std::pow(kC0, 2.8 - kAlpha);  // (the same force at a mezzo-forte's 0.3 mm)
     K.mu = 0.6;
@@ -319,7 +350,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     // and keys whose returning tine meets the hammer again came out up to 8 dB under their neighbours.
     static const bool kActPlay = knob("PJ_TINEPIANO_ACTPLAY", 0) > 0;
     static const int kActIter = std::clamp(int(knob("PJ_TINEPIANO_ACTITER", 6)), 0, 6);
-    static const double kEven = knob("PJ_TINEPIANO_EVEN", 0.0);
+    static const double kEven = knob("PJ_TINEPIANO_EVEN", tineSoftEven() ? 1.0 : 0.0);
     static const double kVmax = knob("PJ_TINEPIANO_VMAX", 1.6);
     static const int kVels[] = {8, 16, 30, 50, 70, 90, 110, 127};
     constexpr int nV = int(sizeof kVels / sizeof kVels[0]);
@@ -332,6 +363,27 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     {
       std::lock_guard<std::mutex> lock(cacheMu);
       if (cacheFs == fs) offs = cacheOff;
+    }
+    // (and on disk, ~/.cache/pajupilli/tinepiano-*.bin, keyed on this binary and every input to the
+    // search: the soft end's search tries every point, ~1 s)
+    std::string diskKey;
+    if (offs.empty() && kRegulate > 0) {
+      BlobOut k;
+      k.put(fs), k.put(kTip), k.put(kRetreat), k.put(int(kActPlay)), k.put(kActIter), k.put(kEven), k.put(kVmax), k.put(tineFloor());
+      for (int v = 1; v <= 127; ++v) k.put(tineSpeed(v));
+      for (int i = 0; i < kKeys; ++i) {
+        const Key& K = keys_[i];
+        k.put(K.nm), k.put(xsOf[i]), k.put(K.k), k.put(K.alpha), k.put(K.mu), k.put(K.M);
+        for (int n = 0; n < K.nm; ++n) k.put(K.m[n].w), k.put(K.m[n].mass), k.put(K.m[n].cs), k.put(K.m[n].ss), k.put(K.m[n].ds);
+      }
+      diskKey = k.s;
+      std::string blob;
+      if (loadBuildCache("tinepiano", diskKey, &blob)) {
+        BlobIn in{blob};
+        std::vector<double> got;
+        in.get(got);
+        if (in.ok && int(got.size()) == kKeys) offs = got;
+      }
     }
     const bool search = offs.empty();
     if (search) offs.assign(kKeys, 0.0);
@@ -363,7 +415,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
         continue;
       }
       // (the worst step's share of the speed's step; the soft blows' worst distance from the line, dB)
-      auto speed = [&](int vel) { return std::max(0.03, kVmax * fastPow(vel / 127.0, 1.3)); };
+      auto speed = [&](int vel) { return std::max(tineFloor(), tineSpeed(vel)); };
       auto score = [&](double& dev) {
         double worst = 1e9, prev = 0, prevSp = 0;
         for (int i = 0; i <= nV; ++i) {
@@ -427,6 +479,11 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
             kLowest + k, xsOf[k], xsOf[k] + bestOff, s0, best, dev0, bestDev);
     }
     if (search && kRegulate > 0) {
+      BlobOut b;
+      b.put(offs);
+      storeBuildCache("tinepiano", diskKey, b.s);
+    }
+    if (kRegulate > 0) {
       std::lock_guard<std::mutex> lock(cacheMu);
       cacheOff = offs, cacheFs = fs;
     }
@@ -454,7 +511,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     rbj(b, a, 0, 5000, 0.7, 0, fs);
     cab_[c][2] = {b[0], b[1], b[2], a[0], a[1]};
   }
-  Rng h(99);
+  Rng h(streamSeed(Stream::kTineHum));  // (a literal 99 until 2026-12-05)
   for (double& e : humEps_) e = 0.05 * urand(h);
   for (Key& K : keys_) K.dampOn = 1, K.feltX = K.felt;  // (at rest the felts are on the tines)
   dampStep_ = 1 - std::exp(-dt_ / 0.004);
@@ -744,9 +801,8 @@ void TinePianoPlayer::noteOn(int midi, int velocity) {
   note_ = midi;
   blowing_ = true;
   // The hammer's speed: 0.1 .. 1.6 m/s (the mezzo-forte C3's tine swinging ~3 mm at its tip).
-  static const double kVmax = knob("PJ_TINEPIANO_VMAX", 1.6);
-  const double v = kVmax * fastPow(std::clamp(velocity, 1, 127) / 127.0, 1.3) * hardness_;
-  m_.strike(midi - TinePianoModel::kLowest, std::max(0.03, v));
+  const double v = tineSpeed(velocity) * hardness_;
+  m_.strike(midi - TinePianoModel::kLowest, std::max(tineFloor(), v));
 }
 
 void TinePianoPlayer::noteOff(int midi) {

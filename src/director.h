@@ -70,6 +70,9 @@ enum {
   kCueVibWould,     // ... and the depth it would have had
   kCueJoin,         // a flute's note, how it is joined to the one before (src/joins.h): 0 the player's own, 1 slurred,
                     // 2 semi-slurred (the air kept on, the tongue brushing it), 3 tongued
+  kCueBow,          // a bowed note's stroke, planned (src/bowing.h): +1 down-bow, -1 up-bow, 0 the player's own (in turn)
+  kCueBowLeft,      // ... and its stroke's length from this note's start to the end of the last note slurred to it, x this note's
+                    // written length (1: it alone; the player takes it x its sounding length, kCueOwnLen; 0: not planned)
   kCueDims
 };
 struct Cue {
@@ -83,6 +86,8 @@ struct DirInput {
   std::vector<DirTempo> tempo;
   int div = 480;         // ticks a quarter
   long barTicks = 0;     // a bar (0: 4/4 taken)
+  bool ownTime = false;  // (its beats found from its notes and its ticks written on them, src/beatgrid.h: the tempo map
+                         // is the file's own performance, many events; read as quantized, its time not moved)
   int tonic = -1;
   bool minor = false;
   bool ridden[16] = {};  // the channel has its own expression (CC 11, 1, 2 or pressure)
@@ -177,6 +182,7 @@ bool& rotaryRoom();
 
 // -director on|off|auto (default auto). False: not one of those.
 bool setDirectorMode(const std::string& mode);
+bool directorOff();  // (-director off: the file played as written)
 // -style baroque|classical|romantic|auto: the reading's style forced, not read from the rhythm;
 // a style given also turns the director on (as -director on), unless it is off. False: no such style.
 bool setDirectorStyle(const std::string& style);

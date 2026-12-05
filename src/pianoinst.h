@@ -11,6 +11,7 @@
 #include "performer.h"
 #include "piano.h"
 #include "rng.h"
+#include "roll.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -48,7 +49,14 @@ class PianoModel : public Tube {
     return sideOut_.data();
   }
   void resetAir() override;
-  void seed(unsigned s) override { Tube::seed(s); piano_.seedVoice(s); }
+  void seed(unsigned s) override {
+    Tube::seed(s);
+    piano_.seedVoice(s);
+    // (each piano in the render its own breath and foot)
+    breathRng_.reseed(streamSeed(Stream::kPianoBreathVoice, s));
+    footRng_.reseed(streamSeed(Stream::kPianoFootVoice, s));
+    tickRng_.reseed(streamSeed(Stream::kPianoTick, s));  // (voice 0 as before: its instance 0)
+  }
   // With an orchestra (-play): no microphones on it, the board's regions heard through the hall.
   // (The hammers and the action speak above the soundboard, which stands between them and much of
   // the hall: only part of their direct sound reaches it, PJ_PIANO_HALLACT, 0.5; the close
@@ -105,9 +113,9 @@ class PianoModel : public Tube {
   double brT_ = 1e9, brLen_ = 1, brAmp_ = 0;
   bool brIn_ = true;
   float brLo_[2] = {}, brHi_ = 0;
-  Rng breathRng_{6133};
+  Rng breathRng_{streamSeed(Stream::kPianoBreathVoice)};  // (seed(): by the voice)
   float breathSample();
-  Rng footRng_{4111};
+  Rng footRng_{streamSeed(Stream::kPianoFootVoice)};  // (seed(): by the voice)
   float actGain_ = 0, hallAct_ = 1, blendAct_ = 1;
   double hallShare_ = 0;
   // The top keys' hammer tick: the hard felt on a short, thin string, a faint hiss of high,
@@ -167,7 +175,10 @@ class PianoPlayer : public Performer {
   // (-play) The next release is the song's last, or goes into a silence: the foot comes up as gently
   // as it can, the dampers laid on over PJ_PIANO_LASTPEDAL seconds (1.5; 0: as any other).
   void planGentleRelease() { lastUp_ = true; }
-  void seed(unsigned) override {}
+  void seed(unsigned s) override {
+    rollRng_ = Rng(streamSeed(Stream::kDulcimerRoll, s));
+    pedalRng_ = Rng(streamSeed(Stream::kPianoPedal, s));  // (voice 0 as before: its instance 0)
+  }
   static double hammerSpeed(double velocity, double dynamics, double top = 5.35);  // m/s (velocity 1 .. 127)
   void foot(int kind, double strength) { m_.foot(kind, strength); }
   void breath(bool in, double secs, double strength) { m_.breath(in, secs, strength); }
@@ -201,6 +212,10 @@ class PianoPlayer : public Performer {
   double nearer_ = 0;  // (an upright's soft pedal)
   double strikeNext_ = 0;  // (the next note's strike place, 1/n; 0: the piece's)
   double strikeN_[Piano::kKeys] = {};  // (each key's strike place as last set, 1/n; 0: as built)
+  // (the hammered dulcimer's tremolo on a long note, src/roll.h: the roll, its first stroke's velocity, its draws)
+  MalletRoll roll2_;
+  double rollVel_ = 0;
+  Rng rollRng_{streamSeed(Stream::kDulcimerRoll)};
 };
 
 }  // namespace pajupilli

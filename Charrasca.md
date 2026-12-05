@@ -4,7 +4,7 @@ When a Latin piece types a steady triangle, pajupilli plays it on a charrasca, a
 note says why, when, how, and what the owner said of it; the numbers behind the sound are in
 `research/scrapers_friction.md` 6, the triangle as an instrument in `research/triangle_cowbell.md` 1.
 
-State: 2026-12-01. Built and on by default; the charrasca has no tests of its own (the scrapers' tests do not reach it).
+State: 2026-12-01. Built and on by default; its tests (2026-12-05) are in `tools/test.py scrapers`: the strokes' energies and lengths against the recordings, the ring's 3.1 kHz pair, louder with velocity, fuzz and cost (its touch, ~17 dB from 16 to 127, is narrower than the other scrapers' ~30: weaknesses.md 2.10).
 Marks: **[owner]** the owner's words or ear, **[M]** measured here, **[design]** our choice.
 
 ## 1. Why a triangle becomes a scraper

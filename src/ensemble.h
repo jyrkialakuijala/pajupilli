@@ -98,6 +98,13 @@ class Ensemble {
   // The next note's body velocity (a held part's, Direction::bodyVel): its attack at the key's velocity, its
   // gain let go to the body's within ~0.15 s (PJ_VELBODY_HOLD, PJ_VELBODY_TAU). Phrasing.md 2.0.
   void bodyNext(int velocity) { body_ = velocity; }
+  // The file's portamento (General MIDI 2: CC 65 on from 64, CC 5 its time, CC 84 the next key's source):
+  // each key slides from the last one played on the part (or from CC 84's key, once), on a player that
+  // has a portamento (the synthesizers' circuits, Performer::portamento). The time is a rate, as the Sound
+  // Canvas's is (a longer interval takes longer): CC 5 0 no slide, 1 .. 127 PJ_PORTA_FAST 0.02 ..
+  // PJ_PORTA_SLOW 6 s an octave, exponentially (20: 49 ms, 64: 0.36 s). PJ_PORTAMENTO=0: unread, as
+  // before 2026-12-05.
+  void setPortamento(int cc, int v);
   void noteOff(int midi);
   bool countsKeys() const;
   // A player setting, for every flute.
@@ -106,6 +113,7 @@ class Ensemble {
     if (brass_ && set == &Performer::setLipRoll) { brassBend(x); return; }
     if (brass_ && set == &Performer::setDynamics) { brassSetDynamics(x); return; }
     if (rollFeed_ && set == &Performer::setLipRoll) { wheel_ = x; bandRoll(); return; }  // (src/windear.cc)
+    if (strings_ && set == &Performer::setPizzicato) sectPizzicato(x);  // (a bowed section switched: its level)
     if (share_) { shareAll(set, x); return; }  // (its own players of the shared orchestra)
     for (Slot& s : f_) (s.v->player().*set)(x);
     for (Section& k : kids_) k.ens->all(set, x);
@@ -264,6 +272,8 @@ class Ensemble {
   void initOrchestra(const RoomSpec* room);
   void hitOn(int key, int velocity);
   void hitOff(int key, bool all, bool force);
+  static bool hitFolds();
+  int hitKey(int key) const;  // (a key outside the compass: by octaves into it, src/orchhit.cc)
   void hitRender(float* left, float* right, int n);
   bool quiet_ = false;  // (a section of the hit: says nothing of its tuning or who plays)
   // The string ensembles (src/stringsect.cc): one ensemble of 24 players (kids_[0]), each
@@ -304,6 +314,11 @@ class Ensemble {
   struct LateKey { int key; double up; };
   std::vector<LateKey> sectLate_;  // the keys up under the pedal, oldest first
   void sectRender(float* left, float* right, int n);
+  // A bowed section switched to pizzicato (CC 80) at the pizzicato section's level, or back to its own
+  // (PJ_STRINGS_PIZZ_DB, PJ_STRINGS_TREM_DB); its output's gain moving there over ~10 ms (sectGNow_; -1: never moved).
+  void sectPizzicato(double x);
+  bool pizzSwitched_ = false;
+  float sectGNow_ = -1;
   bool strings_ = false, slow_ = false, tremolo_ = false, pizzOnly_ = false;
   std::vector<SectPlayer> sp_;
   // One string orchestra for every string part of a played file (src/stringsect.cc, the shared
@@ -437,6 +452,9 @@ class Ensemble {
   void keyOn(int key, int velocity);
   void keyOff(int key);
   int trickLo_ = 0;
+  bool portaOn_ = false;
+  int portaTime_ = 0, portaLast_ = -1, portaNext_ = -1, portaSrc_ = -1;  // (CC 5; the last key sounded; CC 84's; a chord's source)
+  double portaAt_ = -1e9;
   int body_ = 0, bodyNow_ = 0;  // (bodyNext: asked, and for the key being played)
   double trickFifth_ = 0.7;
   bool plain_[128] = {};    // (asked for itself)

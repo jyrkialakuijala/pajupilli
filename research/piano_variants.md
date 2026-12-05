@@ -1,6 +1,6 @@
 # Piano variants and keyboard idiophones: research and model plans
 
-Status: 2026-11-15. Research only. Nothing here is built. This file extends `research/piano.md`
+Status: 2026-11-15. Research only. Nothing here was built when written. (2026-12-05: built since: GM 2 the bright piano, `src/brightgrand.cc`; GM 4 the honky-tonk on the upright, `src/upright.cc`, `-inst upright-piano`; GM 9 the celesta and GM 11 the music box on the bar engine, `src/bars.cc`; see MANUAL.md "Bright piano", "Upright piano", "Honky-tonk piano", "Chromatic percussion". Section 4 (tack, mandolin rail, prepared) and 5 (toy piano) are not built.) This file extends `research/piano.md`
 (the concert grand, `src/piano.h/.cc`, `-inst grand-piano`) and uses the modal engine in
 `src/modal.h` (`ModalSet`: modes with Hertz mallets, plucks, dampers and a small body). It does
 not repeat what those cover.

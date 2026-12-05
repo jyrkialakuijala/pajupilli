@@ -167,6 +167,9 @@ class Shaker {
 
   Type type_;
   double fs_, dt_;
+  // (Per-sample factors set for 48 kHz, kept so there and scaled at any other rate: the cabasa's 4 kHz
+  // high-pass, the hand's choke on the jingles, ~60 dB in 30 ms.)
+  float scrapeA_ = 0.59f, chokeK_ = 0.9952f;
   Rng rng_{streamSeed(Stream::kShaker)};
   std::vector<Shell> shells_;
   std::vector<Rattler> rat_;
@@ -219,12 +222,16 @@ class ShakerPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool) override {}
-  void seed(unsigned s) override { m_.shaker().seed(s ? streamSeed(Stream::kShakerVoice, s) : 17); }  // (voice 0 as before)
+  void seed(unsigned s) override {
+    m_.shaker().seed(s ? streamSeed(Stream::kShakerVoice, s) : 17);  // (voice 0 as before)
+    hand_rng_.reseed(streamSeed(Stream::kTambourineHand, s));
+  }
   static double handSpeed(int velocity, double dynamics, double exponent = 1.2);  // m/s
 
  private:
   ShakerModel& m_;
   int hand_ = 0;
+  int pushOrPull(int velocity);  // the shaker: 0 push, 1 pull
   int cabDir_ = 1, cabCount_ = 0;  // the cabasa: the way it turns; notes counted (live: the bar)
   int marHand_ = -1;                // the maraca whose key is held, and for how long (s)
   double marHeld_ = 0, marSpeed_ = 0;
@@ -233,7 +240,9 @@ class ShakerPlayer : public Performer {
   // or, live, chosen from the velocity and how soon the key came after the last; a key held on
   // live becomes a roll.
   void tambourineOn(int velocity);
-  Rng hand_rng_{7};
+  Rng hand_rng_{streamSeed(Stream::kTambourineHand)};
+  // The shaker's last stroke: where it fell in the beat (its weight: 2 on the beat, 1 on the half, 0 between) and how hard.
+  int lastWeight_ = -1, lastVel_ = 0;
   double clock_ = 0, lastTamb_ = -1e9;  // s
   bool tambHeld_ = false, tambPlanned_ = false;
   double tambHeldT_ = 0;

@@ -221,6 +221,12 @@ struct Instrument {
   bool oneVoice() const { return plucked() || modal(); }
 };
 
+// Silent until its part's first key (src/ensemble.h keyed_, -seq likewise): a synthesizer's circuits
+// (their oscillators' bleed, the mains hum) and a tonewheel organ (its wheels' leak through the
+// closed contacts, its hum) are heard from the first key on, not over a piece's silent start.
+// weaknesses.md 2.7. PJ_SYNTH_PREKEY=1: from the start, as before; PJ_ORGAN_PREKEY=1 the organs alone.
+bool silentBeforeKey(const Instrument& in);
+
 // By name; nullptr if unknown.
 const Instrument* findInstrument(const std::string& name);
 // The name whose measured rows (levels, velocity and key curves, slurs) an instrument takes: its
@@ -251,11 +257,16 @@ bool velocityAsGain(const Instrument& inst);
 double noteLead(const Instrument& inst);
 bool& noteLeadsApplied();
 // (-play) A bowed key let go quickly is a short stroke, a staccato or a spiccato, as a file means it
-// (General MIDI has its own pizzicato, program 46): the violin's, the viola's, the cello's and the
-// string sections' players pluck a short key only when played live, where nothing else can ask
-// for a pizzicato, and wait for it (PJ_PIZZ_MS). PJ_PIZZ_FILE=1: a file's short keys plucked too,
-// as before 2026-12-03.
+// (General MIDI has its own pizzicato, program 46, and the switch, CC 80: Performer::setPizzicato).
+// PJ_PIZZ_FILE=1: a file's short keys plucked, every key PJ_PIZZ_MS late for it, as before 2026-12-03.
 bool fileBowsShortKeys();
+// The same live (-live, -seq, -note, -scale): every key acted on at once, a short key a short stroke,
+// since 2026-12-05. PJ_PIZZ_LIVE=1: the violin's, the viola's, the cello's and the string sections'
+// players pluck a key let go within PJ_PIZZ_MS (100 ms) and wait that long on every key and release
+// for it, as before.
+bool liveBowsShortKeys();
+// Which of the two holds now (noteLeadsApplied: a file's).
+bool bowsShortKeys();
 // (-play) How long before its note an instrument's player plays key at velocity, its sound early too
 // (s), so that it is heard on the beat: the basses (each its own equation: a double bassist 33 .. 19 ms,
 // an electric one 8 .. 0) and the pianos (not the electric grand: E1 26 ms at the softest, a half at 64, a

@@ -1,6 +1,6 @@
 # A viola, derived from the cello: research
 
-Status: research only (2026-11-18). Nothing here is implemented. The viola is to be built from the
+Status: research only (2026-11-18). Nothing here was implemented when written. (2026-12-05: built since: `-inst viola`, GM 42, the cello's construction with a viola's parts, `src/bass.cc`, `src/bassinst.cc`, `src/violabody_data.h`; see MANUAL.md near "-inst viola".) The viola is to be built from the
 cello (`research/cello.md`), which is built on the bowed double bass (`src/bass.*`,
 `src/bassbody.*`, `Bass::bow`, `BowPlayer`). The violin comes later on the same code. So wherever
 the sources allow, this note puts the violin, viola, cello and bass side by side.

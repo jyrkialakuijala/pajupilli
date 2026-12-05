@@ -1,6 +1,6 @@
 # Comparing two MIDI synthesizers on the same files: research and design
 
-Status: research and design only (2026-11-19). Nothing here is built. It proposes
+Status: research and design only (2026-11-19). Nothing here was built when written. (2026-12-05: built since: `tools/synthcompare.py`, and on it `tools/gmcompare.py`.) It proposes
 `tools/synthcompare.py`, which renders (or records) one MIDI file on two synthesizers, lines the
 two up against the MIDI, measures what a listener would notice, ranks the differences in units of
 "just noticeable", and writes a report with one score per instrument and one overall. The first

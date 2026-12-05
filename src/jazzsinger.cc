@@ -1549,6 +1549,16 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
     const bool scat = style_ == kJazz || style_ == kBebop || style_ == kBallad || style_ == kFolk;
     // (level: the director's, 0 .. 1; w: the syllable's weight, 0.4 the plain middle)
     auto press = [](double level, double w) { return float(std::exp(kLn10 * ((kDramaDb * (level - 0.5) + kWeightDb * (w - 0.4)) / 20 / 1.5))); };
+    // The key's velocity as the singer's effort (2026-12-05): before, a note's velocity reached only its Shape's level,
+    // which on the line tract is not the lungs' (puhuja: the cascade's amplitude), so a part at 20 sang as one at 127
+    // (-play, the same line: -17.7 dB at every velocity; the choir 15 dB from 20 to 100). The breath's pressure is
+    // now moved by PJ_SINGER_VEL_DB (20) of the voice's level from velocity 16 to 127 on (v / 127)^1.5, none at 90
+    // (the level heard and set by ear); the director's drama on top, as before. 0: as before.
+    static const double kVelDb = knobD("PJ_SINGER_VEL_DB", 20);
+    auto velPress = [](int vel) {
+      auto u = [](double v) { return std::pow(std::clamp(v, 1.0, 127.0) / 127.0, 1.5); };
+      return float(std::exp(kLn10 * (kVelDb / (u(127) - u(16)) * (u(vel) - u(90)) / 20 / 1.5)));
+    };
     double carried = 0.4;  // the weight the breath is at, at the end of the syllable before
     for (int j = 0; j < p.count; ++j) {
       const SungNote& n = note_[p.first + j];
@@ -1598,7 +1608,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       const bool push = w >= 0.2 || ex.empty();
       // (no punch: a weighted syllable's pressure is steady and supported, a little eased by its end)
       const double w0 = push ? w : std::min(carried, 0.4), w1 = push ? w - 0.1 * std::max(0.0, w - 0.4) : std::min(w0, 0.15);
-      if (push && (ex.empty() || t0 - 0.06 > ex.back().t)) put({std::max(0.0, t0 - 0.06), press(n.level, w0) * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), 0, float(hz)});
+      if (push && (ex.empty() || t0 - 0.06 > ex.back().t)) put({std::max(0.0, t0 - 0.06), press(n.level, w0) * velPress(n.vel) * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), 0, float(hz)});
       carried = w1;
       for (int q = 0; q <= steps; ++q) {
         const double x = double(q) / steps, t = t0 + x * len;
@@ -1728,7 +1738,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         static const float kAhMix = float(knobD("PJ_SINGER_AH", 0.2) / 0.7);
         // (the file's pitch wheel at this point of the song: setBend)
         if (!bend_.empty()) aim += bendAt(n.on + (t - t0));
-        put({t, press(level, w0 + (w1 - w0) * ease) * breath * pulse * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), float(depth * grow * (push ? 1.0 : 0.5)), float(hzNow), aim, std::min(1.0f, open + kHeadOpen + kAhMix), adduct, neutral, front, tall});
+        put({t, press(level, w0 + (w1 - w0) * ease) * velPress(n.vel) * breath * pulse * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), float(depth * grow * (push ? 1.0 : 0.5)), float(hzNow), aim, std::min(1.0f, open + kHeadOpen + kAhMix), adduct, neutral, front, tall});
       }
     }
     s.setExpression(std::move(ex));

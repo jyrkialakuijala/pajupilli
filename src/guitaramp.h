@@ -97,6 +97,8 @@ namespace pajupilli {
 
 class GuitarAmp {
  public:
+  // The voice's own hiss (Ensemble's voice number): two heads never hiss alike.
+  void seedVoice(unsigned v) { noise_.reseed(streamSeed(Stream::kGuitarAmpHiss, v)); }
   // What is plugged in: its coil, and the guitar's own load across it (its pots: Ohm).
   // Rt, Ct: a tone control across it (the tone pot as a resistor in series with its capacitor:
   // research/jazz_guitar.md 4.3; Ct 0: none, the pots' resistance alone).
@@ -312,7 +314,7 @@ class GuitarAmp {
   double sag_ = 0, sagA_ = 0, gridA_ = 0, gridRel_ = 0;
   double compEnv_ = 0, compAtk_ = 0, compRel_ = 0, compMakeup_ = 1;
   // The noise: a generator's state, the hum's one period, where in it.
-  Rng noise_{20260};
+  Rng noise_{streamSeed(Stream::kGuitarAmpHiss)};  // (by the voice: seedVoice)
   std::vector<float> humWave_;
   size_t humAt_ = 0;
   // The gate: its detector, open or not, its hold left (s), its gain now (dB) and as a factor.

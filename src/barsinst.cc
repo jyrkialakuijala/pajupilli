@@ -71,14 +71,17 @@ double BarsPlayer::pull(int key, int midi, double* weight) const {
   double pl[32], pw[32], pk[32];
   int np = 0;
   for (int m = 0; m < b.modes && np < 32; ++m) {
-    if (b.rad[m] <= 0 || b.ratio[m] * b.f1 > 5000) continue;
+    if ((b.order[m] > 1 ? b.rad[m] == 0 : b.rad[m] <= 0) || b.ratio[m] * b.f1 > 5000) continue;
     bool second = false;
     for (int j = 0; j < m; ++j) second |= b.pair[j] == m;
     if (second) continue;
     const double r = b.ratio[m], w = 2 * 3.14159265358979 * b.f1 * r;
     const bool colour = (r > 1.15 && r < 1.3);
     pl[np] = std::log2(r);
-    pw[np] = b.rad[m] * b.hit[m] * w * (colour ? 0.3 : 1.0);
+    // (a doublet heard by its order round a bell: its two directions' sound, PJ_BELLS_ORDERS, either sign)
+    const bool ord = b.order[m] > 1 && b.pair[m] > m;
+    const double rd = ord ? std::hypot(b.rad[m], b.rad[b.pair[m]]) / std::sqrt(2.0) : b.rad[m];
+    pw[np] = rd * (ord ? std::fabs(b.hit[m]) : b.hit[m]) * w * (colour ? 0.3 : 1.0);
     pk[np] = std::max(1.0, r);
     ++np;
   }
@@ -146,8 +149,13 @@ void BarsPlayer::noteOn(int midi, int velocity) {
     const double len = cue_.v[kCueOwnLen];
     const bool chord = nRoll_ > 0 && clock_ - rollStart_ < 0.03;
     if (!chord) nRoll_ = 0;
-    if (len >= (xylo ? 0.45 : 0.8) && nRoll_ < 4) {
+    // A phrase's last note (PJ_BAR_ROLL_END, 1): a short one (under 1.2 s on the marimba, 0.8 on the xylophone) a
+    // single stroke left to ring, as a player ends a phrase; a longer one rolled, the roll slowing out (rollStep).
+    static const bool kRollEnd = knob("PJ_BAR_ROLL_END", 1) > 0;
+    const bool ends = kRollEnd && cue_.v[kCuePhraseEnd] > 0.5f;
+    if (len >= (xylo ? 0.45 : 0.8) && nRoll_ < 4 && !(ends && nRoll_ == 0 && len < (xylo ? 0.8 : 1.2))) {
       if (nRoll_ == 0) {
+        rollEnds_ = ends;
         rollStart_ = clock_;
         rollVel_ = velocity;
         hand_ = 0;
@@ -187,6 +195,8 @@ void BarsPlayer::stroke(int key, int velocity, double scale) {
   static const double keep = knob("PJ_MARIMBA_VELHARD_KEEP", 0.3);
   const double sp = speed * std::pow(hard, -keep);
   m_.bars().strike(key, face == 1 && m_.bars().design().key[key].mallet2 > 0 ? sp * ease : sp, face, hard);
+  static const bool kLog = std::getenv("PJ_ROLL_LOG") != nullptr;  // (each stroke, for the tests)
+  if (kLog) std::fprintf(stderr, "barstroke %.4f key %d%s\n", clock_, key, scale < 0.95 ? " roll" : "");
   lastStroke_ = clock_;
 }
 
@@ -194,15 +204,24 @@ void BarsPlayer::stroke(int key, int velocity, double scale) {
 // hands in turn; the strokes a little lighter than the note's first (x0.8), the right hand
 // leading (x1.0 against the left's x0.9), each stroke within +-6 % and +-8 % of a stroke's time
 // (two hands, not a machine). The level follows the director's line (dyn_) through the note.
+//   A phrase's last note's roll slows out: from 40 % of the note on, to 0.55 of its rate at the end (an eased
+// curve), and its last stroke comes by 85 % of the note so that the bar rings out alone, as a player lets a
+// phrase end.
 void BarsPlayer::rollStep(double t) {
   while (nRoll_ > 0 && t >= rollNext_) {
-    if (rollNext_ > rollUntil_ - 0.5 / rollRate_) { nRoll_ = 0; break; }
+    double p = 0, slow = 1;
+    if (rollEnds_) {
+      p = (rollNext_ - rollStart_) / std::max(0.1, rollUntil_ - rollStart_);
+      const double x = std::clamp((p - 0.4) / 0.6, 0.0, 1.0);
+      slow = 1 - 0.45 * x * x * (3 - 2 * x);
+    }
+    if (rollNext_ > rollUntil_ - 0.5 / (rollRate_ * slow) || (rollEnds_ && p > 0.85)) { nRoll_ = 0; break; }
     const int half = nRoll_ / 2;
     const int from = nRoll_ == 1 ? 0 : hand_ == 0 ? 0 : half, to = nRoll_ == 1 ? 1 : hand_ == 0 ? half : nRoll_;
     for (int i = from; i < to; ++i)
       if (down_[rollKeys_[i]]) stroke(rollKeys_[i], rollVel_, 0.8 * (hand_ ? 1.0 : 0.9) * (1 + 0.06 * rng_.sym()));
     hand_ ^= 1;
-    rollNext_ += (1 + 0.08 * rng_.sym()) / rollRate_;
+    rollNext_ += (1 + 0.08 * rng_.sym()) / (rollRate_ * slow);
   }
 }
 

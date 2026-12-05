@@ -14,6 +14,7 @@
 #include "banjoplan.h"
 #include "kotoplan.h"
 #include "performer.h"
+#include "roll.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -58,6 +59,9 @@ class ModalModel : public Tube {
     struct Contact { double x, w, h, K; };
     std::vector<Contact> contacts;
     double fStop = 0;  // the stopped note it sounds now (0: open)
+    // Its tension's modulation (ModalSet::Def::ea): the wire's EA (N; 0: none), the length that stretches
+    // beyond the sounding part (m: behind the bridge to the tailpiece), the break angle's sine there.
+    double EA = 0, after = 0, sinB = 0;
   };
   // String si stopped to sound f (a finger on a fret or the neck): a shorter
   // string at the same tension, its modes, mass, bridge force and obstacles
@@ -78,6 +82,8 @@ class ModalModel : public Tube {
   int revLayers = 1;
   struct RevVoice {
     double pos = -1, rate = 1, gain = 0, env = 1;
+    double wait = 0;  // (samples before it begins: a planned swell longer than the reversed crash)
+    bool planned = false;  // (timed to its target: the key let go earlier does not cut it; it ends at its peak)
     float w[3] = {1, 0, 0};
     bool rel = false;
   };
@@ -147,6 +153,11 @@ class ModalPlayer : public Performer {
   // the glide, else the shaft runs on from where it was. Empty: back to the knobs.
   struct MotorStep { double t, hz; bool locked; };
   void setMotorPlan(const std::vector<MotorStep>& plan);
+  // (-play) The reverse cymbal's swells timed to their targets (Phrasing.md 3.1 item 10): for each note begun at on
+  // (s, the song's clock), the swell's length to its peak (s), so that it peaks and is cut on the downbeat or the
+  // note's end it leads into. A note not in the plan swells as before (2.2 s, faster for higher keys).
+  struct RevSwell { double on, swell; };
+  void setRevPlan(const std::vector<RevSwell>& plan) { revPlan_ = plan; }
   // (-play) The koto's ji through the piece (src/kotoplan.h): each string moved to its planned
   // pitch when next plucked. Empty: the hirajoshi on D (live).
   void setKotoPlan(const KotoPlan& plan);
@@ -175,6 +186,15 @@ class ModalPlayer : public Performer {
   struct Slide { int key = -1, to = -1; double next = 0, every = 0, amp = 0; } slide_[5];
   const BanjoSlur* banjoNow(int key);
   void banjoTouch(int si, BanjoSlur::How how, double amp, double oldLen);
+  // The sitar's and the shamisen's hands (2026-12-05): the last stroke of the right hand (when, its velocity,
+  // its string, up or ra), each key's velocity; the left hand's own pluck or hammer on string si, already at
+  // its new length (oldLen: where the finger left).
+  double strokeAt_ = -1e9;
+  int strokeVel_ = 0, strokeSi_ = -1;
+  bool strokeUp_ = false;
+  int velOf_[128] = {};
+  int lastKey_[ModalSet::kMaxVib] = {};  // (the key each vibrator sounded last, its key let go or not)
+  void fingerTouch(int si, bool pull, double amp, double oldLen);
   int keyOf_[ModalSet::kMaxVib];     // the key each vibrator sounds (-1: none)
   int vibOf_[128];                   // the vibrator a key sounds (-1: none)
   int tunedTo_[ModalSet::kMaxVib];   // (the kalimba) the key a tine is tuned to now, sounding or not (-1: none)
@@ -229,6 +249,11 @@ class ModalPlayer : public Performer {
   double bowDir_ = 1, bowClock_ = 0, bowTarget_ = 0;
   Rng rng_{4711};
   double urand() { return rng_.sym(); }  // -1 .. 1
+  // The steel pan's roll on a long note (src/roll.h): its first stroke's velocity (0 .. 1).
+  std::vector<RevSwell> revPlan_;
+  MalletRoll panRoll_;
+  double rollV_ = 0;
+  void rollStrokes();
 };
 
 }  // namespace pajupilli

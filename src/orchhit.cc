@@ -165,10 +165,25 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
 // the chord: piccolo and first flute slur up a quick figure to their note, the piano rolls its chord
 // from the bottom) take kLead seconds. Played from a file the key comes that much early (noteLead)
 // and the tutti lands on the beat; live the tutti sounds at once and the runs arrive kLead later.
+// A key outside the hit's compass (C1..C7): moved by octaves into it, the chord on its own root as the
+// file's key names it (a B0 hit is the B1 chord, not the C1's); PJ_HIT_FOLD 0: played at the edge key,
+// as before 2026-12-05.
+bool Ensemble::hitFolds() {
+  static const bool kFold = knob("PJ_HIT_FOLD", 1) > 0;
+  return kFold;
+}
+
+int Ensemble::hitKey(int key) const {
+  if (!hitFolds()) return std::clamp(key, lo_, hi_);
+  while (key < lo_) key += 12;
+  while (key > hi_) key -= 12;
+  return std::clamp(key, lo_, hi_);
+}
+
 void Ensemble::hitOn(int key, int velocity) {
   static const double kLead = knob("PJ_HIT_LEAD", 0.12);
-  if (key < lo_ || key > hi_) compassNote(Compass::kClamped, key, lo_, hi_);
-  key = std::clamp(key, lo_, hi_);
+  if (key < lo_ || key > hi_) compassNote(hitFolds() ? Compass::kFolded : Compass::kClamped, key, lo_, hi_);
+  key = hitKey(key);
   hitOff(key, true, true);
   Hit h;
   h.key = key;

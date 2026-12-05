@@ -65,6 +65,9 @@ struct BarKey {
   // th = theta0 + thetaVary x a number in -1 .. 1, new for each stroke. -1: no partner.
   int pair[kModes];
   double theta0 = 0, thetaVary = 0;
+  // (A bell's doublet: its mode's order round the bell, m nodal meridians; a stroke at th shares it as
+  // cos m th and sin m th. 1: a tube's or a bar's bending, as before.)
+  int order[kModes];
   // A second face of the mallet (the tubes' wood, the bells' iron): its mass, K, p and hyst
   // (mallet2 0: none). knock[face]: how much of the blow goes into the design's knock.
   double mallet2 = 0, K2 = 0, p2 = 1.5, hyst2 = 0;
@@ -84,7 +87,7 @@ struct BarKey {
   bool swing = false;
   double swW = 0, swA = 0, swGamma = 0, swCm = 0, swToward = 0;
   double twW = 0, twA = 0, twShare = 0, twCap = 0, twGain = 0;
-  BarKey() { for (int& q : pair) q = -1; for (int& q : dir) q = 2; }
+  BarKey() { for (int& q : pair) q = -1; for (int& q : dir) q = 2; for (int& q : order) q = 1; }
 };
 
 struct BarDesign {

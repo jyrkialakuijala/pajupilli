@@ -406,6 +406,12 @@ void JazzGuitarPlayer::chord(std::vector<Asked>& notes) {
   const int n = int(notes.size());
   if (n >= 3)
     for (int i = 0; i < n; ++i) nOpen_ += grip.fret[i] == 0;
+  // (The wheel on a chord: its fretted strings pushed together, PJ_GUITAR_CHORDBEND; before 2026-12-05 the string of the last
+  // single note was left as the one to bend, whether in the chord or not.)
+  bendString_ = -1;
+  bendSet_ = 0;
+  for (int i = 0; i < n; ++i)
+    if (grip.fret[i] > 0 && !notes[i].ghost) bendSet_ |= 1u << grip.string[i];
   double fsum = 0;
   int fn = 0;
   for (int i = 0; i < n; ++i)
@@ -544,6 +550,7 @@ void JazzGuitarPlayer::octave(const Asked& lo, const Asked& hi) {
   }
   hand_ += 0.6 * ((bf + bh) * 0.5 - 1 - hand_);
   bendString_ = best + 2;
+  bendSet_ = (bf > 0 ? 1u << best : 0u) | (bh > 0 ? 1u << (best + 2) : 0u);  // (an octave bent: both fingers push)
   if (debug_) say(stderr, "octave %d/%d strings %d,%d frets %d,%d %s%s\n", lo.midi, hi.midi, 6 - best, 4 - best, bf, bh, thumb ? "thumb" : "pick", up ? " up" : "");
 }
 
@@ -641,6 +648,7 @@ void JazzGuitarPlayer::single(const Asked& a) {
   lastMidi_ = a.key;
   lastVel_ = a.velocity;
   bendString_ = fret > 0 ? best : -1;
+  bendSet_ = fret > 0 ? 1u << best : 0u;
   if (debug_) say(stderr, "note %d s%d f%d %s%s%s v%d: %.0f mm from the saddle, %.2f mm, push %.1f ms, slip %.2f ms\n", a.midi, 6 - best, fret,
                            slide ? "slide" : scoop ? "scoop" : slur ? (step > 0 ? "hammer" : "pull") : thumb ? "thumb" : up ? "up" : "down", ghost ? " ghost" : "", "", a.velocity,
                            t.from * 1000, t.depth * 1000, t.push * 1000, t.slip * 1000);
@@ -677,6 +685,7 @@ bool JazzGuitarPlayer::pinch(const Asked& a) {
   }
   if (f[0] + f[1] > 0) hand_ = std::clamp(hand_ + 0.5 * (0.5 * (f[0] + f[1]) - 1 - hand_), 1.0, 15.0);
   lastString_ = lastMidi_ = bendString_ = -1;
+  bendSet_ = 0;
   if (debug_) say(stderr, "pinch %d: %d@s%d/f%d %d@s%d/f%d\n", a.key, lo, 6 - bs, f[0], hi, 6 - bt, f[1]);
   return true;
 }
@@ -705,6 +714,7 @@ void JazzGuitarPlayer::pluckHarmonic(const Asked& a, const HarmonicSpot& h, doub
   sounding(h.string, a.key, h.fret, a.velocity, a.ghost);
   if (h.fret > 0) hand_ = std::clamp(hand_ + 0.4 * (h.fret - 1 - hand_), 1.0, 15.0);
   lastString_ = lastMidi_ = bendString_ = -1;
+  bendSet_ = 0;
   if (debug_) say(stderr, "harmonic %d: s%d f%d n%d %s, %.0f mm, %.2f mm\n", a.key, 6 - h.string, h.fret, h.n, h.fret ? "touched" : "natural", 1e3 * t.from, 1e3 * t.depth);
 }
 
@@ -775,6 +785,7 @@ bool JazzGuitarPlayer::beyond(std::vector<Asked>& notes) {
   int lows = 0, highs = 0;
   for (const Asked& a : notes) { lows += a.midi < open_[0]; highs += a.midi > top; }
   if (lows + highs == 0) return false;
+  if (!beyond_ && lows) return false;  // (the low keys' pinch is -reinstrument's; the high ones' harmonic PJ_GUITAR_HIGHHARM's)
   if (notes.size() == 1) return lows ? pinch(notes[0]) : harmonic(notes[0], nullptr);
   if (highs == 1 && !lows) {
     const Asked h = notes.back();
@@ -824,8 +835,9 @@ void JazzGuitarPlayer::play() {
   place1_ = 0;
   double vm = 0;
   for (const Asked& a : notes) vm += a.velocity / double(notes.size());
+  static const bool kHighHarm = knob("PJ_GUITAR_HIGHHARM", 1) > 0;  // (a key above the top fret: a harmonic at its pitch, guitarinst.cc)
   if (!places_.empty() && placedPlay(notes)) {}
-  else if (beyond_ && beyond(notes)) {}
+  else if ((beyond_ || kHighHarm) && beyond(notes)) {}
   else if (notes.size() == 1) single(notes[0]);
   else if (notes.size() == 2 && notes[1].midi - notes[0].midi == 12) octave(notes[0], notes[1]);
   else chord(notes);
@@ -914,7 +926,9 @@ void JazzGuitarPlayer::render(float* out, int n) {
       vib_[s] = on ? std::min(1.0, vib_[s] + dt / (o.on ? 0.5 : 0.4)) : std::max(0.0, vib_[s] - dt / 0.05);
       // (A blue note leaned on: up over a fifth of a second, held there.)
       const double lean = o.curl > 0 && held_[s] ? std::clamp((age_[s] - 0.09) / 0.2, 0.0, 1.0) : 0.0;
-      const double pushed = (s == bendString_ ? 200 * roll_ : 0.0) + o.curl * lean * lean * (3 - 2 * lean);
+      static const bool kChordBend = knob("PJ_GUITAR_CHORDBEND", 1) > 0;
+      const bool bends = kChordBend ? (bendSet_ >> s & 1) != 0 : s == bendString_;
+      const double pushed = (bends ? 200 * roll_ : 0.0) + o.curl * lean * lean * (3 - 2 * lean);
       // (A file's mod wheel, General MIDI's vibrato, on a held fretted string: up to PJ_JAZZ_WHEEL cents
       // at the full wheel (20: a jazz player's finger is shallow, the plan's own 6-12; 0: not read, as
       // before 2026-12-04), the deeper of it and the plan's.)

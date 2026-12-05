@@ -7,6 +7,7 @@
 #include "knob.h"
 #include "vmath.h"
 #include "maqam.h"
+#include "barshape_data.h"
 
 namespace pajupilli {
 
@@ -94,6 +95,36 @@ void resonator(BarKey* k, double detune, double zetaAir, double ringLoss, double
   k->couple[0] = kappa * w1 * w1;
   k->resRad = kRho / (4 * kPi * rMic) * mouthArea / std::sqrt(airMass) * tilt;
 }
+
+// A computed bar (tools/barshape.py, src/barshape_data.h; PJ_BARS_COMPUTED): its own arched Timoshenko beam's
+// ratios, shapes at the stroke and as the mallet strays, motion at the cords, and sound (the Rayleigh integral
+// over its face and the faces' short circuit, in place of the uniform bar's shapes and the formula above). The
+// four bending modes, then the first torsion, driven by strokes off the centre line (offMax m at most).
+void computedModes(BarKey* k, const barshape::Bar& b, double zeta, double lossRise, double supportLoss, double torsionLoss,
+                   double offMax, double sound, double rMic) {
+  for (int m = 0; m < 5; ++m) {
+    const int i = k->modes++;
+    const double f = k->f1 * b.r[m], wr = 2 * kPi * f;
+    k->ratio[i] = b.r[m];
+    k->rad[i] = sound * b.rad[m] / rMic;
+    if (m < 4) {
+      k->hit[i] = b.hit[m];
+      k->hitVary[i] = b.vary[m];
+      k->loss[i] = zeta * (1 + lossRise * m) * wr + supportLoss * b.sup[m] * b.sup[m];
+    } else {
+      k->hit[i] = 0;
+      k->hitVary[i] = offMax * b.th;
+      k->loss[i] = zeta * wr + torsionLoss;
+    }
+  }
+}
+// (The computed bars' sound against the formula's, so that the instrument's mean level stays where its level
+// table has it: measured on every key alone, tools/keytrend.py's probe, PJ_NOGMKEYS.)
+constexpr double kMarimbaComputedSound = 1.22, kXyloComputedSound = 1.19, kGlockComputedSound = 1.64;  // (+1.7, +1.5, +4.3 dB)
+bool barsComputed() {
+  static const bool on = knob("PJ_BARS_COMPUTED", 1) > 0;
+  return on;
+}
 }  // namespace
 
 // --- The celesta (research/celesta.md; fitted to a recording, section 12).
@@ -112,7 +143,7 @@ BarDesign celestaDesign() {
   const double damper = knob("PJ_CEL_DAMPER", 46), boxTilt = knob("PJ_CEL_BOXTILT", 0.5), flat = knob("PJ_CEL_OVERTONEFLAT", 0.99);
   const double ring[6] = {12, 11, 9, 6, 3, 1.0};  // s to -60 dB at C3, C4 .. C8
   const double E = 206e9, rho = 7850, nu = 0.29, cb = std::sqrt(E / rho), ct = std::sqrt(E / (2 * (1 + nu)) / rho);
-  Rng rng(88);
+  Rng rng(streamSeed(Stream::kCelestaBuild));  // (a bare 88 until 2026-12-05)
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
     const int midi = d.lowMidi + i;
@@ -197,7 +228,7 @@ BarDesign glockenspielDesign() {
   // .. 252 mm the overtones come lower, 1 : 2.73 : 5.28 : 8.57 at G5, 1 : 2.62 : 4.81 : 7.32 at C8
   // (Fletcher & Rossing ch. 19's glockenspiel bar: 1 : 2.71 : 5.15 : 8.43), each bar ~2 % longer.
   const bool timo = knob("PJ_GLOCK_TIMO", 1) > 0;
-  Rng rng(31);
+  Rng rng(streamSeed(Stream::kGlockBuild));  // (a bare 31 until 2026-12-05)
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
     const int midi = d.lowMidi + i;
@@ -213,7 +244,13 @@ BarDesign glockenspielDesign() {
     }
     const double mass = rho * L * w * t;
     // Struck at the middle, give or take a few millimetres; lying on a felted rail at its nodes.
-    bendingModes(&k, 4, r, mass, L, w, 0.5 + 0.01 * (2 * urand(rng) - 1), 0.004 / L, zeta, 0.15, rail, 1.0, d.micDist);
+    // (PJ_BARS_COMPUTED: the bar's shapes and sound computed, tools/barshape.py: struck at the middle, the
+    // build's few millimetres not drawn; the twisting mode the computed one's.)
+    const double at = 0.5 + 0.01 * (2 * urand(rng) - 1);
+    if (barsComputed()) {
+      computedModes(&k, barshape::kGlockenspiel[i], zeta, 0.15, rail, rail * 0.2, 0.004 * std::sqrt(2.0) * 0.5, kGlockComputedSound, d.micDist);
+    } else {
+    bendingModes(&k, 4, r, mass, L, w, at, 0.004 / L, zeta, 0.15, rail, 1.0, d.micDist);
     // The first twisting mode, for the strokes that land off the bar's centre line.
     {
       const int m = k.modes++;
@@ -229,6 +266,7 @@ BarDesign glockenspielDesign() {
       k.loss[m] = zeta * 2 * kPi * f + rail * 0.2;
       k.rad[m] = 0.2 * kRho / (4 * kPi * d.micDist) * L * w * (w / 4) * nrm * std::min(1.0, 2 * kPi * f / kC * w);
     }
+    }
     for (int m = 0; m < k.modes; ++m)
       if (k.f1 * k.ratio[m] > 21000) { k.hit[m] = k.hitVary[m] = 0; k.rad[m] = 0; }
     // A hard mallet head (brass or hard plastic) on a thin shaft.
@@ -242,10 +280,11 @@ BarDesign glockenspielDesign() {
 
 // --- The marimba (C2 .. C7) and the xylophone (F4 .. C8 as sounding).
 
+
 static BarDesign woodBars(const char* name, int lowMidi, int keys, const double* ratio, double lenLow, double lenHigh,
                           double widthLow, double widthHigh, double thick, double zeta, double ringShorter,
                           double malletMass, double kLow, double kHigh, double at, double scatter, double span, double tubeTilt, double overtone,
-                          const double (*keyRatio)[4] = nullptr) {
+                          const double (*keyRatio)[4] = nullptr, const barshape::Bar* comp = nullptr, double compSound = 1) {
   BarDesign d;
   d.name = name;
   d.keys = keys;
@@ -261,7 +300,10 @@ static BarDesign woodBars(const char* name, int lowMidi, int keys, const double*
     const double mass = 0.8 * rho * L * w * thick;  // (the arch carved out of its underside)
     // Struck off the middle (the second mode has a node there), a little
     // elsewhere each time; hung on a cord through its nodes.
-    bendingModes(&k, 4, keyRatio ? keyRatio[i] : ratio, mass, L, w, at, scatter, zeta, 0.5, 2.0, 1.0, d.micDist);
+    // (Computed, PJ_BARS_COMPUTED: the bar's own arched shapes and sound, tools/barshape.py; the torsion
+    // for strokes up to 4 mm off the centre line, the cords through the holes taking little of it.)
+    if (comp) computedModes(&k, comp[i], zeta, 0.5, 2.0, 0.1, 0.004, compSound, d.micDist);
+    else bendingModes(&k, 4, keyRatio ? keyRatio[i] : ratio, mass, L, w, at, scatter, zeta, 0.5, 2.0, 1.0, d.micDist);
     for (int m = 0; m < k.modes; ++m)
       if (k.f1 * k.ratio[m] > 21000) { k.hit[m] = k.hitVary[m] = 0; k.rad[m] = 0; }
     // The tube: closed below, a quarter of the wavelength long, its mouth
@@ -304,7 +346,11 @@ BarDesign marimbaDesign() {
   }
   const double hard = knob("PJ_MARIMBA_HARD", 1.0);
   BarDesign d = woodBars("marimba", 36, 61, r, 0.60, 0.19, 0.068, 0.040, 0.022, knob("PJ_MARIMBA_LOSS", 0.0025),
-                  knob("PJ_MARIMBA_TUBE", 1.7), 0.030, hard * 3e6, hard * 4e7, 0.38, 0.05, 2.4, 1.4, knob("PJ_MARIMBA_OVERTONE", 1.0), kr);
+                  knob("PJ_MARIMBA_TUBE", 1.7), 0.030, hard * 3e6, hard * 4e7, 0.38, 0.05, 2.4, 1.4, knob("PJ_MARIMBA_OVERTONE", 1.0), kr,
+                  // (PJ_MARIMBA_COMPUTED, 0: the computed bars measured 2026-12-05 sound their top octave 7 dB
+                  // under the drawn ones (C7 -27 -> -34 dB alone), the approved key row then at its +-10 limit and
+                  // 2.6 dB off the fonts' trend (0.99 as it is); the partials against the fonts no better: kept off)
+                  barsComputed() && knob("PJ_MARIMBA_COMPUTED", 0) > 0 ? barshape::kMarimba : nullptr, kMarimbaComputedSound);
   // (Yarn over a rubber core: the hard strokes go through to it; see BarsPlayer::noteOn.)
   d.velHard = knob("PJ_MARIMBA_VELHARD", 1.0);
   return d;
@@ -315,7 +361,8 @@ BarDesign xylophoneDesign() {
   const double r[4] = {1, 3.0, 6.1, 9.9};
   const double hard = knob("PJ_XYLO_HARD", 1.0);
   return woodBars("xylophone", 65, 44, r, 0.38, 0.13, 0.040, 0.036, 0.019, knob("PJ_XYLO_LOSS", 0.0045),
-                  knob("PJ_XYLO_TUBE", 1.3), 0.020, hard * 3e8, hard * 8e8, 0.36, 0.04, 1.4, 1.1, knob("PJ_XYLO_OVERTONE", 1.0));
+                  knob("PJ_XYLO_TUBE", 1.3), 0.020, hard * 3e8, hard * 8e8, 0.36, 0.04, 1.4, 1.1, knob("PJ_XYLO_OVERTONE", 1.0), nullptr,
+                  barsComputed() ? barshape::kXylophone : nullptr, kXyloComputedSound);
 }
 
 // --- Tubular bells (research/tubular_bells.md): church bells C2 .. B3, tubes C4 .. G5,
@@ -564,6 +611,17 @@ void castBellKey(BarKey& k, double fs, bool carillon, Rng& rng) {
   const double M = std::max(12.0, 2000 * std::pow(fs / 261.6, -3.0)), nrm = 1.5 / std::sqrt(0.25 * M);
   const double mh = std::clamp(1.5 * std::cbrt(M / 2000), 0.25, 6.0);
   const double size = std::pow(261.6 / fs, 0.8);
+  // (PJ_BELLS_ORDERS, 1: each partial's doublet heard by its own order round the bell, m = 2, 2, 3, 3, 4, 4,
+  // 5, 6, 7 nodal meridians (hum, prime, tierce, quint, nominal, superquint, octave nominal and above:
+  // Rossing & Perrin): struck at th from the bell's axes, heard from psi, the two directions cos and sin of
+  // m th and m psi, x sqrt 2 (the mean over the angles as before). Until 2026-12-05 every partial was heard
+  // as cos th + sin th, alike: a bell struck at -45 degrees to the listener had every partial in its null
+  // at once, its first 0.4 s 20-25 dB under its ring a second on (C2, D#2, E2, G#2), the doublets' slow
+  // beat bringing it up.)
+  static const bool orders = knob("PJ_BELLS_ORDERS", 1) > 0;
+  static const int kOrder[9] = {2, 2, 3, 3, 4, 4, 5, 6, 7};
+  Rng lr(streamSeed(Stream::kBellListenAngle, uint32_t(std::lround(12 * std::log2(fs / 8.1758)))));
+  const double psi = 2 * kPi * lr.unit();
   k.f1 = fs;
   for (int n = 0; n < 9; ++n) {
     const double f = fs * r[n];
@@ -576,11 +634,17 @@ void castBellKey(BarKey& k, double fs, bool carillon, Rng& rng) {
       k.hit[m] = nrm;
       k.loss[m] = 6.91 / std::min(150.0, ring * t60[n] * size) * (h ? 1.3 : 1.0);
       k.rad[m] = level * (carillon ? 0.88 * std::pow(fs / 830.6, 0.7) : 0.85) * std::pow(10.0, lv[n] / 20) / (w * nrm * mh);
+      if (orders) {
+        k.order[m] = kOrder[n];
+        k.rad[m] *= std::sqrt(2.0) * (h ? std::sin(kOrder[n] * psi) : std::cos(kOrder[n] * psi));
+      }
     }
     k.pair[k.modes - 2] = k.modes - 1;
   }
   k.theta0 = 2 * kPi * urand(rng);
-  k.thetaVary = 0.2;
+  // (+-0.2 rad: as a tube's, when every partial was heard alike; by their orders, the same hammer's spot give
+  // or take 2 degrees (a hung bell's hammer or clapper meets it where it always does): +-0.035 rad.)
+  k.thetaVary = orders ? 0.035 : 0.2;
   // (A carillon's clappers are bare iron: the soft face there a lighter touch of it.)
   static const double carK = knob("PJ_BELLS_CARILLON", 3e9);
   k.mallet = mh; k.K = carillon ? carK : padK; k.p = 1.5; k.hyst = carillon ? 0.05 : 0.3;
@@ -623,7 +687,7 @@ BarDesign tubularBellsDesign() {
   // The swing (PJ_BELLS_SWING, 1: as computed; 0: none).
   const double swing = knob("PJ_BELLS_SWING", 1.0);
   d.feltHold = 4.0;  // (the felt pressed on holds the tube: its swing and twist gone in ~1.7 s) [est]
-  Rng rng(1515);
+  Rng rng(streamSeed(Stream::kTubularBellsBuild));  // (a bare 1515 until 2026-12-05)
   TubeBody body[BarDesign::kMaxKeys];
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
@@ -909,8 +973,9 @@ void Bars::strike(int key, double speed, int face, double hardness) {
   for (int m = 0; m < k.nm; ++m)
     if (b.pair[m] > m && b.pair[m] < k.nm) {
       const float h = k.hit[m];
-      k.hit[m] = float(h * ct);
-      k.hit[b.pair[m]] = float(h * st);
+      const double cm = b.order[m] == 1 ? ct : std::cos(b.order[m] * th), sm = b.order[m] == 1 ? st : std::sin(b.order[m] * th);
+      k.hit[m] = float(h * cm);
+      k.hit[b.pair[m]] = float(h * sm);
     }
   for (int m = 0; m < k.nm; ++m) g += double(k.hit[m]) * k.hit[m];
   // (Still ringing: the mallet's felt, pressed into the moving piece, takes part of each mode's

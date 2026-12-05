@@ -687,6 +687,39 @@ Measured for this note: parsed `FluidR3_GM.sf2` directly, and rendered single no
 5. The 12-string (the `kStrings` change first, verified to leave the six-string guitars
    bit-identical); check 11.
 
+### 8.6 As built (written 2026-12-05 from `src/guitar.cc` `steelGuitar()`, `src/guitarinst.cc` and the `steel_guitar` tests)
+
+Built in 2026-11 and 2026-12 as steps 1 and 2 of 8.5; steps 3 to 5 not. MANUAL.md `-inst steel-guitar` describes it.
+
+- **As planned (8.1):** 645 mm, 20 frets; the strings' f0, tensions, B, loss0 and loss1 exactly 8.1's table
+  (`PJ_STEEL_LOSS`, `PJ_STEEL_LOSSHIGH`); `ring` 1, 96 modes to 10 kHz, `towardsLoss` 1; tilt 0.2 (`PJ_STEEL_TILT`),
+  tiltJitter 0.3, alongDetune 0.0007 (`PJ_STEEL_SPLIT`), alongJitter 0.5; the five named modes at 98, 183, 204, 350,
+  436 Hz (the OM, `PJ_STEEL_BODY=1`: 8 % higher, 15 % lighter); `radiate` 9.6e-3 (`PJ_STEEL_OUT`); the routing of
+  program 26.
+- **Changed from the plan:**
+  - The plates go on past 3.6 kHz to 10 kHz on the same ladder (470 Hz x 1.075^i, place +-2 %, Q 30-55), their share of
+    the sound falling to `PJ_STEEL_RADHIGH` 0.2 at the top: 8.1's 28 plates ended where the measurement does and left the
+    strings' shimmer above 3.6 kHz nowhere to come out. Drawn from one fixed generator (`Rng rng(1833)`): every steel
+    guitar the same instrument.
+  - The pick's click is one burst of noise through a band-pass (4.5 kHz, Q 0.7) added past the body, with a rattle over
+    the wrap on the four wound strings (`wound` 4), at 0.035 Pa/N (`PJ_STEEL_CLICK`), not a pulse train set by the pick's
+    speed. Measured 2026-12-04: about 20 dB under 8.4 check 5's target (the share above 5 kHz in the first 5 ms -18 to
+    -25 dB against FluidR3's -7 to -11); `PJ_STEEL_CLICK=10` meets it. Left at 1: the steel's right hand is approved by
+    ear as it sounds; a listening pair was offered (weaknesses.md 7).
+  - The right hand: the flatpick of 8.2 by default; bare fingers where the hand plan asks (`PJ_STEEL_BARE`,
+    `PJ_STEEL_BARESTRUM`), Travis-pattern detection not as such. A key's release stops the string (20 /s while strumming,
+    45 /s otherwise, 8.2); the owner asked that the bend go only up ("only up the pitch, never down").
+- **Measured (`tools/test.py` group `steel_guitar`, 2026-12-04):** in tune open and at the 12th fret, +1 to +4 c (check 1
+  asks 1 c; the test allows 6); the low E's fundamental -20.3 dB under its octave (check 3: 15-25; FluidR3 -23); velocity
+  40 -> 80 -> 120 +7.2 and +5.1 dB (check 9: about 10 and 6); a fretted C4 let go in a held A minor chord -57 dB while
+  the open strings ring on (check 10). Missed, as info lines: the A string's fundamental -32.7 dB under its octave
+  (check 3: 3-8; a radiation zero between the 98 and 183 Hz modes sits at 110 Hz, `PJ_STEEL_A0RAD`), the envelope's peak
+  (check 4: E2 14 ms against 30-70, G3 31), the click (above). Not checked: decay per partial (check 2) beyond the
+  MANUAL's open-string reading, the bridge mobility (6), the long-term spectrum (7), strum spans (8).
+- **Heard:** no verdict by ear on its tone is recorded; its right hand (picking, strums) is approved as it sounds, and the
+  bend up only is the owner's.
+- **Not built:** the 12-string and bank select (8.3, 8.5 steps 4-5), the slide instruments (SG 10), squeak and buzz.
+
 ## 9. Not found, or uncertain
 
 - **Effective masses mode by mode for a steel-string guitar** (T(1,1)₁₋₃, dipoles). The Cardiff

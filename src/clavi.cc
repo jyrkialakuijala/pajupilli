@@ -63,9 +63,9 @@ ClaviModel::ClaviModel(const Instrument& inst)
       dt_(1.0 / inst.fs) {
   static const double kYarn = knob("PJ_CLAV_YARN", 1.0);  // x the yarn's damping (worn yarn: less)
   static const double kSide = knob("PJ_CLAV_SIDE", 0.6);  // the share of keys below E4 that beat
-  // (The keys' beating is drawn once: one set in ten puts E2's beat ~20 c flat; 4244's is a
-  // set like the old generator's.)
-  Rng rng(4244);
+  // (The keys' beating is drawn once, PJ_CLAV_SET the set: Stream::kClaviBeat's instance; a literal
+  // 4244 until 2026-12-05.)
+  Rng rng(streamSeed(Stream::kClaviBeat, uint32_t(knob("PJ_CLAV_SET", 0))));
   auto u01 = [](Rng& r) { return r.unit(); };
   str_.resize(kKeys);
   for (int k = 0; k < kKeys; ++k) {
@@ -518,7 +518,19 @@ float ClaviModel::sample() {
 
 ClaviPlayer::ClaviPlayer(ClaviModel& m) : Performer(m), m_(m) {}
 
+// A key outside the clavi's F1 .. E6 played an octave (or two) in, as a player does with a part
+// written for a wider keyboard (PJ_CLAV_FOLD; 0: dropped, as before 2026-12-05: a General MIDI
+// file's notes under F1 or over E6 went silent).
+static int clavFold(int midi) {
+  static const bool kFold = knob("PJ_CLAV_FOLD", 1) > 0;
+  if (!kFold || midi < 0 || midi > 127) return midi;
+  while (midi < ClaviModel::kLowest) midi += 12;
+  while (midi >= ClaviModel::kLowest + ClaviModel::kKeys) midi -= 12;
+  return midi;
+}
+
 void ClaviPlayer::noteOn(int midi, int velocity) {
+  midi = clavFold(midi);
   const int key = midi - ClaviModel::kLowest;
   if (key < 0 || key >= ClaviModel::kKeys) return;
   articulate(midi, velocity, false);
@@ -541,6 +553,7 @@ void ClaviPlayer::noteOn(int midi, int velocity) {
 }
 
 void ClaviPlayer::noteOff(int midi) {
+  midi = clavFold(midi);
   const int key = midi - ClaviModel::kLowest;
   if (key < 0 || key >= ClaviModel::kKeys) return;
   keyDown_[key] = false;

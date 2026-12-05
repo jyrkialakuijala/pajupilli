@@ -7,6 +7,7 @@
 #include "knob.h"
 #include "detune.h"
 #include "pianoinst.h"
+#include "cptrim_data.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -122,6 +123,33 @@ PianoDesign electricGrandDesign() {
   // The top six keys reach the bus through the 0.022 uF mixing capacitor:
   // a capacitive divider, flat in frequency (~ -3.5 dB with ~2 nF elements).
   for (int k = 82; k < 88; ++k) d.pickupGain[k] = 0.67f;
+  // The concert grand's later work where it is the strings' or the hammers' own (weaknesses.md 4, electric-grand;
+  // PJ_CP_GRANDWORK=0: none of it, as before):
+  //   - a hammer on a ringing string stops part of its swing (PJ_CP_RESTRIKE, the grand's PJ_PIANO_RESTRIKE 0.6: the
+  //     same grand action);
+  //   - the pitch's rise at a loud blow (PJ_CP_GLIDE 1): the wire's stretch as computed (PJ_CP_GLIDEBASS 1: not the
+  //     concert grand's x3 in the wound bass, a patch for its long strings' small rise). On these short stiff strings
+  //     the tension rises by EA / L^2 several times a grand's (research/electricgrand.md 4.4): at velocity 120 the
+  //     first 0.3 s E1 +40, A1 +42, E2 +37, E3 +28, C4 +4 c over the settled pitch (the grand: +23, +9, -, +7, +5);
+  //   - the hereditary felt (PJ_CP_RELAXMIX 1, the grand's PJ_PIANO_RELAXMIX: the owner's 100 %): its hammers'
+  //     material is open (urethane and leather by the manual, felt by a technician: both viscoelastic). It brightens
+  //     A4-C6 2-4 kHz by 3-8 dB at a soft blow, toward the recordings' +5 dB there (electricgrand.md 3.4); its
+  //     levels kept by velocity rows (PJ_CP_GRANDTRIM, cptrim_data.h; with the pitch's rise in the same rows);
+  //   - the top hammer speed 7 m/s (PJ_CP_TOPSPEED; ElectricGrandPlayer): the same hand on a grand action.
+  // Not taken: the treble's lighter hammers (PJ_CP_TREBLEMH / _TREBLECOL, trial knobs, 1 and 0: on these strings they
+  // darken C6-C7, partials 2-4 -11..-14 dB, where on the grand they brighten its ff), the strings' seats (its decays
+  // are fitted to recordings, whatever its ends lose included), the bloom, the upper partials' extra loss, the long
+  // strings' length and the vowels (the board's and the grand's voicing), the 2026-12-02 voicing and the harder middle
+  // (the concert grand's felt by ear; this one's felt is its own fit, with no nap).
+  static const bool kWork = knob("PJ_CP_GRANDWORK", 1) != 0;
+  if (kWork) {
+    d.restrike = knob("PJ_CP_RESTRIKE", 0.6);
+    d.glide = knob("PJ_CP_GLIDE", 1);
+    d.glideBass = knob("PJ_CP_GLIDEBASS", 1);
+    d.relaxMix = knob("PJ_CP_RELAXMIX", 1);
+    d.trebleMh = knob("PJ_CP_TREBLEMH", 1);
+    d.trebleCol = knob("PJ_CP_TREBLECOL", 0);
+  }
   return d;
 }
 
@@ -297,7 +325,14 @@ void ElectricGrandPlayer::noteOn(int midi, int velocity) {
   note_ = midi;
   blowing_ = true;
   m_.piano().damper(key, false);
-  m_.piano().strike(key, PianoPlayer::hammerSpeed(velocity, dyn_));
+  // (the grand's later work, PJ_CP_GRANDWORK (electricGrandDesign): the grand's top hammer speed, PJ_CP_TOPSPEED 7 m/s,
+  // its grand action thrown by the same hand; each key played by the stroke that keeps the level it had without the
+  // hereditary felt and the pitch's rise, PJ_CP_GRANDTRIM (cptrim_data.h, tools/pianotrim.py --cp))
+  static const bool kWork = knob("PJ_CP_GRANDWORK", 1) != 0;
+  static const double kTop = kWork ? knob("PJ_CP_TOPSPEED", 7) : 5.35;
+  static const bool kTrim = kWork && knob("PJ_CP_GRANDTRIM", 1) != 0;
+  const double played = kTrim ? pianoTrimVelocity(kCpGrandVel[key], velocity) : double(velocity);
+  m_.piano().strike(key, PianoPlayer::hammerSpeed(played, dyn_, kTop));
 }
 
 void ElectricGrandPlayer::noteOff(int midi) {

@@ -43,6 +43,7 @@ class PercExtrasModel : public Tube {
   struct Event {
     int kind = 0;
     int t = 0, life = 0;   // samples since the stroke, and how long it may last
+    int fade = 0, fadeLen = 0;  // given way: samples of its fade left (0: not fading), of all of it
     float amp = 0;         // the stroke's strength
     float pulse = 1;       // the contact's length (samples)
     int nm = 0;

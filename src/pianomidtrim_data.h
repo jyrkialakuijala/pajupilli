@@ -88,11 +88,15 @@ inline double pianoTrimVelocityD(const float* row, double velocity) {
 }
 // (the velocity that keeps a MIDI key's level under the hardening s (PJ_PIANO_MIDHARD): the rows for s = 1 and 2, linear
 // between them and from the velocity itself at 0, the s = 2 row's change carried on past 2; outside the rows the velocity)
-inline double pianoMidTrimVelocity(int midi, double velocity, double s) {
+// (the same for another piano's rows over the same keys, kPianoMidLo .. kPianoMidHi: the upright's, uprightmidtrim_data.h)
+inline double pianoMidTrimVelocityRows(const float (*rows1)[kPianoTrimN], const float (*rows2)[kPianoTrimN], int midi, double velocity, double s) {
   if (midi < kPianoMidLo || midi > kPianoMidHi || s == 0) return velocity;
-  const double a = pianoTrimVelocityD(kPianoMidVel1[midi - kPianoMidLo], velocity);
-  const double b = pianoTrimVelocityD(kPianoMidVel2[midi - kPianoMidLo], velocity);
+  const double a = pianoTrimVelocityD(rows1[midi - kPianoMidLo], velocity);
+  const double b = pianoTrimVelocityD(rows2[midi - kPianoMidLo], velocity);
   const double v = s <= 1 ? velocity + s * (a - velocity) : a + (s - 1) * (b - a);
   return v < 1 ? 1 : v > 127 ? 127 : v;
+}
+inline double pianoMidTrimVelocity(int midi, double velocity, double s) {
+  return pianoMidTrimVelocityRows(kPianoMidVel1, kPianoMidVel2, midi, velocity, s);
 }
 }  // namespace pajupilli

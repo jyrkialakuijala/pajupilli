@@ -40,6 +40,9 @@
 namespace pajupilli {
 
 bool accordionInstrument(const Instrument& inst);  // -inst accordion, bandoneon
+// The next accordion built: its right hand's register, "musette" (or "") or "dry" (PJ_ACC_REG wins); the file
+// player's choice by the piece, for the part's voices (it clears it after them).
+void accordionNextRegister(const char* reg);
 
 class AccordionModel : public Tube {
  public:
@@ -59,7 +62,14 @@ class AccordionModel : public Tube {
   double bellows() const { return pb_; }
   int direction() const { return dir_; }
   void reverse() { dir_ = -dir_; }
+  void setDirection(int d) { dir_ = d; }
+  // The air the sounding reeds pass (m^3/s, the last sample's): what empties or fills the bellows.
+  double air() const { return flow_; }
   double testResponse() const override { return last_; }
+  void seed(unsigned s) override {
+    Tube::seed(s);
+    act_.reseed(streamSeed(Stream::kAccordionAction, s));
+  }
   const float* takeSide(int n) override;
   void resetAir() override;
 
@@ -74,12 +84,24 @@ class AccordionModel : public Tube {
     float voice = 1;  // (the reeds' voicing: their sound's gain, -play's key level)
     std::vector<float> reach;  // per reed: how far a bend pulls it (1 to G5, none from C6, by its own pitch)
   };
+  // The action's noises (PJ_ACC_ACTION): a key's stop, a pallet shutting on its leather, the valves turning
+  // over with the air: each a short burst of noise rung through its part's resonance, from the key's place.
+  struct Knock {
+    double amp = 0, decay = 0;  // (the envelope, at 2x)
+    double b0 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;  // (a two-pole resonance)
+    float pan = 0;
+  };
+  void knock(double amp, double hz, double q, double ms, float pan);
+  std::vector<Knock> knocks_;
+  Rng act_{streamSeed(Stream::kAccordionAction)};
+  int lastDir_ = 1;
+  bool lastLeft_ = false;  // (the bandoneón: the last key's box)
   void controlStep() override {}
   float sample() override;
   float half(float* hist, int& pos, float x0, float x1);
   std::vector<Key> keys_;
   std::vector<int> active_;
-  bool bandoneon_;
+  bool bandoneon_, dry_ = false;
   double fs2_;
   int dir_ = 1;
   double pb_ = 0, armP_ = 0, armTau_ = 0.03, bend_ = 0, flow_ = 0;
@@ -127,6 +149,11 @@ class AccordionPlayer : public Performer {
   int keyVel_[128] = {};  // (each held key's velocity)
   void easeArm();
   double travel_ = 0, travelMax_ = 3.5, lastOff_ = -1e9;
+  // The bellows by the air (PJ_ACC_BELLOWS): how far open (0 closed .. 1 fully open), where this stroke is to turn
+  // (the player's, short of the end), and the time of the last key let go (the bandoneón's valve in the rests).
+  bool airBellows() const;
+  void turnBellows();
+  double pos_ = 0.5, turnAt_ = 0.9;
   Rng rng_{4242};  // (kept: src/rng.h)
   double urand() { return rng_.unit(); }
 };

@@ -142,6 +142,9 @@ struct BassSpec {
   double slipEar = 0;
 };
 extern const BassSpec kDoubleBassSpec, kCelloSpec, kViolaSpec, kViolinSpec, kFiddleSpec;
+// The plucked jazz double bass's gut strings from their gauges and the material (src/bass.cc); the
+// bowed contrabass keeps the spec's.
+const BassString (&jazzGutStrings())[4];
 
 class Bass {
  public:
@@ -149,6 +152,11 @@ class Bass {
   explicit Bass(double fs, const BassSpec& spec = kDoubleBassSpec);
   const BassSpec& spec() const { return spec_; }
   void setStringDef(int s, const BassString& def);
+  // Strings the spec does not carry (the plucked double bass's own gut set, jazzGutStrings()):
+  // each set as the constructor sets the spec's. stopStiff: a stopped string's stiffness grows as
+  // the square of its shortening (B ~ 1 / l^2) and the hand stops it where its fundamental, not a
+  // length, is in tune.
+  void restring(const BassString (&strings)[4], bool stopStiff);
   // Pluck string s, stopped at a sounding length (m; 0: open): pull depth (m),
   // where (share of the sounding length from the bridge), the pull's angle
   // from the top's plane (rad; outward positive: the string then swings back
@@ -156,10 +164,12 @@ class Bass {
   // (the two as one), 3 the thumb, 4 the flat finger (the index's side along
   // the string), 5 the nail, -1: the tips take turns. pad: the finger's contact along the string
   // (m; 0: the finger's own width, as a jazz bassist's), for a smaller instrument's fingertip.
+  // release: a fleshy fingertip letting go (s, its time constant: the force falls as (1 + t / release)
+  // e^(-t / release), smooth, no edge, most of the rasp gone); 0: the skin's slide and edge, as before.
   // (Strings stepped more than once a sample: the modes above ~19 kHz are not plucked, tapered off
   // to nothing at 24 kHz, so that nothing above the output's band reaches the body's mean.)
   void pluck(int s, double stoppedLength, double depth, double where = 0.2, double angle = 0.3, int finger = -1,
-             double pad = 0);
+             double pad = 0, double release = 0);
   // The left hand moves on a sounding string: a new length over `glide` s
   // (a slide; short: a hammer-on or pull-off), without a pluck.
   void setLength(int s, double stoppedLength, double glide);
@@ -349,6 +359,7 @@ class Bass {
   bool kSymp_, kAfter_, kTail_, kBridge_, kTmod_, kBoard_;
   float dipScale_ = 1;  // PJ_DIPOLE: the directional parts against the physical (1; 0: none)
   double thumpF_ = 0, thumpLen_ = 0.007, thumpT_ = 1e9;  // (s from its start)
+  bool stopStiff_ = false;  // (restring)
   double kAlive_ = 1;  // PJ_BASS_ALIVE: the two directions' differences and the string's irregularities
   static constexpr double kRise_ = 0.012, kHold_ = 0.003;
   // (a double stop's (Bass::shareBow): the hair along the stroke at a contact, its spring, losses

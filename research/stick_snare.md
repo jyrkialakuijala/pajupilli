@@ -21,6 +21,11 @@ here; **[memory]** general knowledge, to be checked; **[design]** a choice of th
 
 - **Contact:**
   - a hickory tip on a coated head, 1–5 m/s: about 0.5–1.5 ms **[jd §5.4, memory]**;
+    **[2026-12-05: wrong. Measured (W06, a 14" snare, an instrumented Vic Firth stick, fig. 4.7 and
+    4.10): 3–7.5 ms, falling 25–35 % from piano (3 N) to forte (100 N and more) at every place, longer
+    towards the middle: a crescendo centre 7.5 → 5.9 ms, off centre 6.6 → 4.6, two thirds out
+    5.9 → 4.0, the rim 4.3 → 3.0; a tighter head shorter (forte, centre: 5 → 3.5 ms low to high
+    tension). The reflected wave on the head holds a slow stick on it; a fast one leaves before]**
   - the stick–membrane interaction is little measured. A KTH thesis instrumented a stick for
     force, tip acceleration and contact time, and calls it "a nearly white spot" **[paper, W06]**.
 - **Tip mass:**
@@ -128,6 +133,18 @@ here; **[memory]** general knowledge, to be checked; **[design]** a choice of th
     the stick, not by the contact's stiffness: K from 2e8 to 1e9 changes nothing. It goes as √mass:
     15 g 5 ms, 9 g 3.8–4 ms, 6 g 3.3 ms. Longer than the 0.5–1.5 ms of §1.2 **[memory]**: a real
     stick also pivots in the fingers and leaves sooner. Left as the model gives it, to judge by ear.
+    **[2026-12-05: the memory was wrong (§1.2): W06 measured 3–7.5 ms, falling with the dynamics, so
+    4 ms is the short end, and the model's lacked the fall (4.0 → 3.8 ms from velocity 16 to 127).
+    Added: the film's dent round the tip (`PJ_SSNARE_DENT`, src/sticksnare.cc). The head's modes to
+    4.5 kHz carry its give under a point only down to a radius rt (Σ φ²/ω² = ln(a(1−ρ²)/rt)/(2πT):
+    4.3 mm at every place on the batter); the film wraps the tip (radius `PJ_SSNARE_TIPR` 5 mm) out
+    to r0 = √(F R_tip/(2πT)), and the give between, F/(2πT) ln(rt/r0), is a spring in series with
+    the modes: soft under a ghost note's newton, stiff under an accent's tens. Contact, key 38
+    velocity 16 / 50 / 90 / 127: 5.25 / 4.75 / 4.42 / 4.10 ms (was 4.02 / 4.00 / 3.96 / 3.81); key 42
+    (near the edge) 4.94 → 3.79 (was 3.73 → 3.52). The soft strokes darker and 2–10 dB softer at
+    one speed (dry, K-weighted, velocity 4 / 32 / 96 / 127: −9.8 / −3.0 / −1.3 / −0.6 dB); the drum
+    table's own rows moved by as much (src/drumkit.cc), so a file's stroke keeps its level and plays
+    a little harder. Not heard]**
   - **Rim shot:**
     - the hoop's modes extended to n = 10 (6.5, 8.6, 10.9, 13.5 kHz; 20–10 ms), its strike
       10 × the stroke speed (PJ_SSNARE_HOOP);

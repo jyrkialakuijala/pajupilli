@@ -31,10 +31,11 @@
 //     strokes softly (the slow attack), the bow towards the fingerboard (darker), and they leave
 //     one after another over 350 ms (the long release).
 //
-// Live, the violins, violas and cellos act on a key 100 ms late (their pizzicato's wait: a key let
-// go within it is plucked, which the section then does too); the basses are held back as long.
-// From a file none of it: a short key is a short stroke (fileBowsShortKeys). The pizzicato section (GM 46) has
-// no wait: every seat, the double basses too, plucks each key at once (BowPlayer::pizzKey).
+// A short key is a short stroke, acted on at once, live as from a file (bowsShortKeys). (PJ_PIZZ_LIVE=1
+// live, PJ_PIZZ_FILE=1 from a file: the violins, violas and cellos act on a key 100 ms late, their pizzicato's
+// wait, a key let go within it plucked, which the section then does too; the basses held back as long.)
+// The pizzicato section (GM 46) has no wait: every seat, the double basses too, plucks each key at once
+// (BowPlayer::pizzKey); a bowed section switched to pizzicato (CC 80: setPizzicato) does the same.
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -117,7 +118,7 @@ struct Ensemble::StringShare {
   std::vector<Seat> seats;
   std::vector<std::shared_ptr<StringClient>> clients;
   double now = 0;
-  Rng rng{2026};
+  Rng rng{streamSeed(Stream::kStringShareSpread)};  // (the shared orchestra's moments: was the literal 2026)
 };
 
 std::weak_ptr<Ensemble::StringShare>& Ensemble::theShare() {
@@ -320,6 +321,7 @@ void Ensemble::stringWay(Performer& p, const Instrument& in, const StringClient&
   // never bowed: BowPlayer::pizzKey)
   p.setFlutter(c.tremolo ? 0.8 : 0.0);
   if (auto* bp = dynamic_cast<BowPlayer*>(&p)) bp->setPizzicatoOnly(c.pizz);
+  p.setPizzicato(0);  // (bowed unless the client's switch is on: its sets, below)
   if (c.hasCue) p.direct(c.cue);
   for (const auto& kv : c.sets) (p.*kv.first)(kv.second);
 }
@@ -327,7 +329,7 @@ void Ensemble::stringWay(Performer& p, const Instrument& in, const StringClient&
 // The shared orchestra's dealing: as sectAssign below, over every client's keys.
 void Ensemble::shareAssign() {
   static const double kSpread = knob("PJ_STRINGS_SPREAD", 1.0);
-  const double kLate = noteLeadsApplied() && fileBowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;  // (the others' wait: live only)
+  const double kLate = bowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;  // (the others' wait: PJ_PIZZ_LIVE, PJ_PIZZ_FILE only)
   StringShare& sh = *share_;
   auto rnd = [&]() { return sh.rng.unit(); };  // 0 .. 1
   auto gauss = [&]() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; };
@@ -507,7 +509,7 @@ void Ensemble::drive(int slot, int pitch, int velocity, bool on, int body) {
 // The held keys dealt to the players (see the top).
 void Ensemble::sectAssign() {
   static const double kSpread = knob("PJ_STRINGS_SPREAD", 1.0);
-  const double kLate = noteLeadsApplied() && fileBowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;  // (the others' wait: live only)
+  const double kLate = bowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;  // (the others' wait: PJ_PIZZ_LIVE, PJ_PIZZ_FILE only)
   auto rnd = [&]() { return srng_.unit(); };  // 0 .. 1
   auto gauss = [&]() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; };  // (about a unit normal)
   // A start: 20 ms after the key give or take 15 ms (its standard deviation), anew for every
@@ -668,11 +670,23 @@ void Ensemble::sectLetGo(int key) {
   sectAssign();
 }
 
+void Ensemble::sectPizzicato(double x) {
+  const bool on = x >= 0.5;
+  if (pizzOnly_ || own_ || on == pizzSwitched_) return;
+  pizzSwitched_ = on;
+  static const double kPizzDb = knob("PJ_STRINGS_PIZZ_DB", -3.0), kTremDb = knob("PJ_STRINGS_TREM_DB", 2.5);
+  const float g = float(knob("PJ_STRINGS_GAIN", 2.0) * fastPow(10.0, (on ? kPizzDb : tremolo_ ? kTremDb : 0.0) / 20));
+  if (share_) { client_->gain = g; return; }  // (each seat's level follows it smoothly: Slot::vg)
+  if (sectGNow_ < 0) sectGNow_ = kids_[0].gain;
+  kids_[0].gain = g;
+}
+
 void Ensemble::sectRender(float* left, float* right, int n) {
   sectPedalStep(n);
   if (share_) { shareRender(left, right, n); return; }
   Ensemble& kid = *kids_[0].ens;
   const float g = kids_[0].gain;
+  const float gStep = sectGNow_ < 0 ? 0.0f : float(1 - std::exp(-1 / (0.010 * 48000)));  // (switched: 10 ms)
   hitL_.resize(n);
   hitR_.resize(n);
   for (int done = 0; done < n;) {
@@ -685,10 +699,17 @@ void Ensemble::sectRender(float* left, float* right, int n) {
     }
     const int m = std::min(n - done, 128);
     kid.render(hitL_.data(), hitR_.data(), m);
-    for (int i = 0; i < m; ++i) {
-      left[done + i] = g * hitL_[i];
-      right[done + i] = g * hitR_[i];
-    }
+    if (gStep > 0)
+      for (int i = 0; i < m; ++i) {
+        sectGNow_ += gStep * (g - sectGNow_);
+        left[done + i] = sectGNow_ * hitL_[i];
+        right[done + i] = sectGNow_ * hitR_[i];
+      }
+    else
+      for (int i = 0; i < m; ++i) {
+        left[done + i] = g * hitL_[i];
+        right[done + i] = g * hitR_[i];
+      }
     now_ += m / 48000.0;
     done += m;
   }

@@ -190,3 +190,10 @@ A literature and recordings pass for each of the six, as the celesta had: measur
 and mode ratios (marimba and xylophone bars are not uniform, so their shapes and masses are
 wrong in detail), decay times, mallet contact times, and the levels across each compass, which are
 set here only so that the registers measure roughly even.
+
+(2026-12-05) The bars computed: tools/barshape.py writes src/barshape_data.h (as tools/vibbar.py the vibraphone's):
+glockenspiel (uniform steel), xylophone (rosewood, arched for 1 : 3 : 6 to D#5, 1 : 3 to F6) and marimba (1 : 4 : 10
+to C#4, 1 : 4 to D#5) as Timoshenko beams, their shapes at the stroke, torsion, cords, and sound by the Rayleigh
+integral with the edge's short circuit **[calc]**; rosewood E 22 GPa, 960 kg/m^3, G E/14 **[memory]**. On by default
+for the glockenspiel and the xylophone (`PJ_BARS_COMPUTED`), off for the marimba (`PJ_MARIMBA_COMPUTED`: its top octave
+7 dB quieter, its approved key row could not follow). weaknesses.md 5.2.

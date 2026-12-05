@@ -401,6 +401,16 @@ int Ensemble::nearestHeld(int key) const {
   return best;
 }
 
+void Ensemble::setPortamento(int cc, int v) {
+  static const bool kOn = knob("PJ_PORTAMENTO", 1) > 0;
+  if (!kOn) return;
+  if (cc == 65) portaOn_ = v >= 64;
+  else if (cc == 5) portaTime_ = std::clamp(v, 0, 127);
+  else if (cc == 84) portaNext_ = std::clamp(v, 0, 127);
+  else if (cc == 121) { portaOn_ = false; portaNext_ = -1; }  // (the controllers reset)
+  for (Section& k : kids_) k.ens->setPortamento(cc, v);
+}
+
 void Ensemble::take(int flute, int key, int pitch, int velocity) {
   Slot& s = f_[flute];
   owner_[key] = flute;
@@ -455,6 +465,16 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
   s.lastNote = pitch;
   s.active = true;
   if (bodyNow_ > 0) s.v->player().bodyNext(bodyNow_);
+  if (portaOn_ && portaTime_ > 0) {
+    // (a chord's keys, begun within 30 ms, all slide from the key before the chord, not from each other)
+    if (now_ - portaAt_ > 0.03) portaSrc_ = portaLast_;
+    const int from = portaNext_ >= 0 ? portaNext_ : portaSrc_;
+    static const double kFast = knob("PJ_PORTA_FAST", 0.02), kSlow = knob("PJ_PORTA_SLOW", 6.0);
+    if (from >= 0 && from != pitch) s.v->player().portamento(from, kFast * std::pow(kSlow / kFast, (portaTime_ - 1) / 126.0));
+  }
+  portaNext_ = -1;
+  portaLast_ = pitch;
+  portaAt_ = now_;
   s.v->player().noteOn(pitch, velocity);
   s.v->model().hit();  // (a spread drum: this stroke's own throw into the room)
   if (silent) s.v->model().startFresh();
@@ -684,7 +704,7 @@ void Ensemble::keyOff(int key) {
   if (choir_) { choirOff(key); return; }
   if (brass_) { brassOff(key); return; }
   if (strings_) { sectOff(key); return; }
-  if (!kids_.empty()) { hitOff(std::clamp(key, lo_, hi_), true, false); return; }
+  if (!kids_.empty()) { hitOff(hitKey(key), true, false); return; }
   if (!f_.empty() && bagDrone(f_[0].v->instrument(), key)) { f_[0].v->player().noteOff(key); return; }
   key = reach(key);
   if (key < 0 || key > 127 || owner_[key] < 0) return;
@@ -1236,10 +1256,10 @@ void Ensemble::block(float* left, float* right, int n) {
     std::copy(buf_[feedSlot_].begin(), buf_[feedSlot_].begin() + n, buf_[feedSlot2_].begin());
   }
   static const bool kPreKey = knob("PJ_SYNTH_PREKEY", 0) > 0;
-  const bool hush = !keyed_ && !kPreKey;  // (a circuit before its part's first key: nothing out, src/ensemble.h)
+  const bool hush = !keyed_ && !kPreKey;  // (a circuit or a tonewheel organ before its part's first key: nothing out, src/ensemble.h)
   if (hush)
     for (int i : go)
-      if (f_[i].v->instrument().circuit()) std::fill(buf_[i].begin(), buf_[i].begin() + n, 0.0f);
+      if (silentBeforeKey(f_[i].v->instrument())) std::fill(buf_[i].begin(), buf_[i].begin() + n, 0.0f);
   for (int i : go) playing += f_[i].v->player().busy();
   if (velGain_)
     for (Slot& s : f_) {
@@ -1312,7 +1332,7 @@ void Ensemble::block(float* left, float* right, int n) {
     for (int i : go)
       if (f_[i].v->dipoleAxes())
         for (int d = 0; d < 3; ++d)
-          if (const float* p = f_[i].v->dipole(n, d)) {
+          if (const float* p = f_[i].v->dipole(n, d); p && !(hush && silentBeforeKey(f_[i].v->instrument()))) {
             float* o = &dipBuf_[(size_t(3) * i + d) * n];
             const float gd = float(f_[i].vg) * upDownMake(f_[i].v->instrument()) / k;
             for (int j = 0; j < n; ++j) o[j] = p[j] * gd;
@@ -1347,8 +1367,9 @@ void Ensemble::block(float* left, float* right, int n) {
           rooms_[c]->moveParts(int(q), f_[i].v->partPlaces(), f_[i].v->partLobes());
         }
         const float gp = float(f_[i].vg) * upDownMake(f_[i].v->instrument()) / k;
+        const bool quiet = hush && silentBeforeKey(f_[i].v->instrument());  // (the organ's cabinets before its first key)
         for (int j = 0; j < np; ++j)
-          if (const float* p = f_[i].v->part(n, j)) {
+          if (const float* p = f_[i].v->part(n, j); p && !quiet) {
             const size_t at = size_t(rooms_[c]->partFrom(int(q)) + j);
             float* o = &partBuf_[at * n];
             for (int t = 0; t < n; ++t) o[t] = p[t] * gp;
@@ -1368,7 +1389,8 @@ void Ensemble::block(float* left, float* right, int n) {
       if (f_[i].v->ownEarly()) {  // (through its room's microphones, as the room's own early sound)
         const int c = reverbChannel(f_[i].v->instrument());
         const float mg = rooms_[c] ? rooms_[c]->micGain() : 1.0f;
-        f_[i].v->early(n, left, right, mg * float(f_[i].vg * f_[i].v->instrument().gain * levelTrim(f_[i].v->instrument())));
+        const float quiet = hush && silentBeforeKey(f_[i].v->instrument()) ? 0.0f : 1.0f;  // (the organ's cabinets heard from its first key)
+        f_[i].v->early(n, left, right, quiet * mg * float(f_[i].vg * f_[i].v->instrument().gain * levelTrim(f_[i].v->instrument())));
       }
   } else if (panned_) {
     for (int i = 0; i < nf; ++i) {
@@ -1391,9 +1413,9 @@ void Ensemble::block(float* left, float* right, int n) {
     if (!room_)
       for (int j = 0; j < f_[i].v->parts(); ++j) f_[i].v->part(n, j);  // (no room: its sides alone place it)
   for (int i : go)
-    if ((room_ && (f_[i].v->ownEarly() || f_[i].v->dipoleAxes() || f_[i].v->parts())) || (hush && f_[i].v->instrument().circuit())) {
+    if ((room_ && (f_[i].v->ownEarly() || f_[i].v->dipoleAxes() || f_[i].v->parts())) || (hush && silentBeforeKey(f_[i].v->instrument()))) {
       // (its own early sound has its sides, or the room gives each of its paths its own mix of
-      // the instrument's directional parts: this one dropped; a circuit's before its first key)
+      // the instrument's directional parts: this one dropped; a circuit's or a tonewheel organ's before its first key)
       f_[i].v->side(n);
     } else if (const float* sd = f_[i].v->side(n)) {
       const float g = float(f_[i].vg) * (room_ ? f_[i].roomMake : 1.0f);

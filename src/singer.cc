@@ -299,18 +299,26 @@ void Singer::sungShape(double vowel, double jaw, float* ln) const {
   }
 }
 
+void Singer::setTuneBreath(double b) {
+  if (b >= 0) b = std::clamp(std::round(b * 20) / 20, 0.0, 1.0);  // (in steps of 0.05: the table seldom redone)
+  if (b == tuneBreath_) return;
+  tuneBreath_ = b;
+  for (auto& t : r1Tab_) std::fill(t, t + 7, 0.0f);
+}
+
 // The line's transfer from the glottis's flow to the lips' (the glottis
 // closed, each section a lossless tube, the lips into Flanagan's R parallel L)
 // and its k-th peak, searched from 80 Hz in 4 Hz steps and refined on a parabola.
-double Singer::resonance(int k, double vowel, double jaw) const {
+double Singer::resonance(int k, double vowel, double jaw, double breath) const {
   if (!sung_) return 0;
+  if (breath < 0) breath = breath_;
   float ln[kN];
   sungShape(vowel, jaw, ln);
   const double dx = sungLength(jaw) / kN;
   using C = std::complex<double>;
   const double al = std::exp(double(ln[kN - 1]));
   const double R = 128 * kRho * kC / (9 * kPi * kPi * al), L = 8 * kRho / (3 * kPi * std::sqrt(kPi * al));
-  const double lg = kRho * 0.003 / ((0.015 + 0.09 * breath_) * 1e-4);
+  const double lg = kRho * 0.003 / ((0.015 + 0.09 * breath) * 1e-4);
   auto mag = [&](double f) {
     const double w = 2 * kPi * f, th = w * dx / kC, c = std::cos(th), s = std::sin(th);
     // (from the lips back to the glottis: [p; u] at the glottis = M [p; u] at the lips)
@@ -345,7 +353,7 @@ double Singer::jawFor(double vowel, double f) const {
   double r[7];
   for (int j = 0; j < 7; ++j) {
     for (int q = k; q <= k + 1; ++q)
-      if (r1Tab_[q][j] == 0) r1Tab_[q][j] = float(resonance(1, q, kJaw[j]));
+      if (r1Tab_[q][j] == 0) r1Tab_[q][j] = float(resonance(1, q, kJaw[j], tuneBreath_));
     r[j] = r1Tab_[k][j] + fr * (r1Tab_[k + 1][j] - r1Tab_[k][j]);
   }
   if (f <= r[0]) return kJaw[0];

@@ -1,6 +1,6 @@
 # Building the cymbal: a plan
 
-Status: 2026-11-15. A plan; nothing is built. It rests on `research/jazz_drums.md` (§3 cymbals,
+Status: 2026-11-15. A plan; nothing was built when written. (2026-12-05: built since: the cymbals, `src/cymbal.cc`, `src/plate.cc`; what was built against this plan is `research/cymbals_built.md`; see MANUAL.md near "-inst ride-cymbal".) It rests on `research/jazz_drums.md` (§3 cymbals,
 §8.2 model, §8.5 order, §8.6 cost) and narrows it to one object: a cymbal that can be struck, rung,
 choked and heard, first a 22" thin jazz ride, then the crash, splash and china from the same code.
 The hi-hat (two cymbals in contact) and the kit around it are separate plans.
@@ -115,6 +115,9 @@ Each step ends in something to hear (`listen/cymbal_*.wav`) and a check that can
   rung cymbal **[design]**. Cheap (two rigid-body states); dropped if it cannot be heard.
 
 ### Step 4. The nonlinearity
+
+(2026-12-05: 4b built as sparse modal tables, not the grid, and 4c on top of it, behind `PJ_CYM_NL`,
+off, not yet heard; 4a not built. `research/cymbals_built.md` 7.)
 
 - **4a. Offline reference** (`tools/cymbalnl.py`, numpy): the low N modes (N to 400) of step 1,
   the stretching of the middle surface worked out on a rings × angles grid over the real shape

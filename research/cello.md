@@ -1,6 +1,6 @@
 # A cello, derived from the bowed double bass: research
 
-Status: research only (2026-11-18). Nothing here is implemented. The cello is to be built from the
+Status: research only (2026-11-18). Nothing here was implemented when written. (2026-12-05: built since: `-inst cello`, GM 43, the bowed family in `src/bass.cc`, `src/bowing.cc`, `src/bassinst.cc`, its body `src/cellobody_data.h`; see MANUAL.md "Double bass (plucked)", the bowed strings after it.) The cello is to be built from the
 existing bass (`src/bass.*`, `src/bassbody.*`, `Bass::bow`, `BowPlayer`; `double_bass.md` 7e).
 
 How each number is marked:

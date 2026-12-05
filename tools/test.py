@@ -20,15 +20,35 @@ def run(args, binary=None, env=None):
     e.update(env or {})
     return subprocess.run([binary] + args, capture_output=True, text=True, env=e, cwd=ROOT)
 
+def cpu_runs():
+    """How many runs a real-time margin takes its least of. CPU time is not wall time, but a busy
+    machine still inflates it: a sibling hyperthread busy on the same core, the shared caches and
+    a lower clock all make the same work take more CPU seconds (the stick snare's 10 s fuzz, one
+    thread: 1.26 1.42 1.32 s at load 34 on 32 threads, 2026-12-05). Interference only ever adds,
+    so the least of several runs is the honest estimate of the instrument's own cost: one run on
+    a quiet machine (the 1-minute load under half the hardware threads), three on a busy one.
+    PJ_TEST_CPURUNS sets it. The limits are not moved: on a machine loaded throughout, the least
+    of three can still read high; a failing margin prints the load, to be rerun alone."""
+    if os.environ.get('PJ_TEST_CPURUNS'):
+        return max(1, int(os.environ['PJ_TEST_CPURUNS']))
+    return 1 if os.getloadavg()[0] < 0.5 * (os.cpu_count() or 1) else 3
+
 def cpu_time(args, env=None):
     """CPU seconds of one run (not wall time: a busy machine does not fail the check), on one
-    thread (PJ_THREADS=1: the shared pool's hand-offs are not the instrument's cost)."""
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    run(args, env=dict(env or {}, PJ_THREADS=(env or {}).get('PJ_THREADS', '1')))
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    return (after.ru_utime + after.ru_stime) - (before.ru_utime + before.ru_stime)
+    thread (PJ_THREADS=1: the shared pool's hand-offs are not the instrument's cost); the least
+    of cpu_runs() runs (the renders are deterministic: every run does the same work)."""
+    best = None
+    for _ in range(cpu_runs()):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        run(args, env=dict(env or {}, PJ_THREADS=(env or {}).get('PJ_THREADS', '1')))
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        t = (after.ru_utime + after.ru_stime) - (before.ru_utime + before.ru_stime)
+        best = t if best is None else min(best, t)
+    return best
 
 def check(name, ok, detail=''):
+    if not ok and 'real-time margin' in name:  # (the machine's state with it: a margin read under load is no evidence)
+        detail += f' [load {os.getloadavg()[0]:.0f} on {os.cpu_count()} threads, least of {cpu_runs()} runs]'
     print(f"{'ok  ' if ok else 'FAIL'}  {name}{': ' + detail if detail else ''}", flush=True)
     if not ok:
         failures.append(name)
@@ -79,8 +99,12 @@ def tuning(inst='flute', tr=0):
         else:
             worst_hi = max(worst_hi, abs(c))
             if abs(c) > 40: bad.append(f'{midi} {c:+.0f}c')
-    check('tuning and registers' + ('' if inst == 'flute' else f' ({inst})'), not bad,
-          f'worst {worst_lo:.0f} c (C4-C#6), {worst_hi:.0f} c (D6-C7)' + (f'; {bad}' if bad else ''))
+    # (Every note of the compass read: a run that printed nothing, or a changed line, must not pass as no fault. The
+    # flute's B foot 59..96; the family's written ranges.)
+    want = next((hi - lo + 1 for i, _, lo, hi in FAMILY if i == inst), 96 - 59 + 1)
+    seen = sum(1 for line in r.stdout.splitlines() if re.match(r'calibrate: MIDI \d+ ', line))
+    check('tuning and registers' + ('' if inst == 'flute' else f' ({inst})'), not bad and seen == want,
+          f'worst {worst_lo:.0f} c (C4-C#6), {worst_hi:.0f} c (D6-C7), {seen} of {want} notes read' + (f'; {bad}' if bad else ''))
 
 def slur_measure(a, b, dyn, inst='flute'):
     line = run(['-inst', inst, '-slur', str(a), str(b), '-dyn', str(dyn)]).stdout
@@ -884,6 +908,68 @@ def rubato():
           all(abs(v) <= 2 for v in after) and len(after) >= 4 and got['0'][1] == got['1'][1],
           f'moved at {moved} by {[round(sh[i]) for i in moved]} ms, after: {max((abs(v) for v in after), default=0):.0f} ms')
 
+def regrid():
+    """A file that keeps its own time off its grid (Phrasing.md 2.5a, src/beatgrid.h, PJ_REGRID 1): a four-part
+    chorale in quarters and eighths, 24 bars of 4/4, its beat drifting 0.55-0.78 s as a player's, one note in five
+    a little early or late, every velocity 80, written under 120 a minute (its ticks its seconds). Its beats found
+    (97 of 96 + the end's, within 2), 4 to a bar from its first chord, every event within 1 ms of its time, and
+    the director reading it (not staying out); PJ_REGRID=0: it stays out, as before. The quartet that asked for it
+    (listen/haydn-op20-4-quartet.mid): found, the director reads it."""
+    import math, re, struct, tempfile
+    def vl(n):
+        o = [n & 127]
+        n >>= 7
+        while n:
+            o.append(128 | n & 127)
+            n >>= 7
+        return bytes(reversed(o))
+    beats = [0.0]
+    for i in range(24 * 4 + 1):
+        beats.append(beats[-1] + 0.665 + 0.115 * math.sin(2 * math.pi * i / 37))
+    sop = [72, 74, 76, 77, 79, 77, 76, 74]
+    alt, ten, bas = [67, 67, 69, 69, 71, 69, 67, 67], [64, 65, 64, 65, 62, 64, 64, 65], [48, 47, 45, 50, 43, 53, 48, 43]
+    ev = []
+    def note(t0, t1, k, ch):
+        a, b = int(round(t0 * 960)), int(round(t1 * 960))
+        ev.extend([(a, 2, bytes([0x90 | ch, k, 80])), (b - 1, 1, bytes([0x80 | ch, k, 0]))])
+    for i in range(24 * 4):
+        b0, b1 = beats[i], beats[i + 1]
+        late = (0.04 if i % 5 == 2 else -0.03 if i % 5 == 4 else 0.0)
+        if i % 4 == 1:  # (eighths in the soprano)
+            note(b0, 0.5 * (b0 + b1), sop[i % 8], 0)
+            note(0.5 * (b0 + b1), b1, sop[(i + 1) % 8], 0)
+        else:
+            note(b0 + (late if i % 4 else 0), b1, sop[i % 8], 0)
+        for ch, v in ((1, alt), (2, ten), (3, bas)):
+            note(b0, b1, v[i % 8], ch)
+    ev.sort(key=lambda x: x[:2])
+    last, o = 0, b'\x00\xff\x51\x03' + (500000).to_bytes(3, 'big') + bytes([0, 0xc0, 0, 0, 0xc1, 0, 0, 0xc2, 0, 0, 0xc3, 0])
+    for t, _, e in ev:
+        o += vl(t - last) + e
+        last = t
+    o += b'\x00\xff\x2f\x00'
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 'r.mid'), os.path.join(d, 'r.wav')
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(o)) + o)
+        out = {}
+        for r in ('1', '0'):
+            p = run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_REGRID=r))
+            out[r] = p.stdout + p.stderr
+        m = re.search(r'its beats found from its notes \(Phrasing.md 2.5a\): (\d+) beats, .*?(\d) to a bar from ([\d.]+) s; .*within ([\d.]+) ms', out['1'])
+        n = int(m.group(1)) if m else 0
+        check('regrid: a chorale off its grid has its beats found, 4 to a bar from its first chord, every event kept',
+              m and abs(n - 97) <= 2 and m.group(2) == '4' and float(m.group(3)) < 0.01 and float(m.group(4)) <= 1.0,
+              m.group(0) if m else out['1'][-400:])
+        check('regrid: the director reads it; without (PJ_REGRID=0) it stays out',
+              'stays out' not in out['1'] and re.search(r'director: \w+, ', out['1']) and 'stays out' in out['0'],
+              re.search(r'director: [^\n]*', out['1']).group(0) if re.search(r'director: [^\n]*', out['1']) else '')
+        q = os.path.join(ROOT, 'listen', 'haydn-op20-4-quartet.mid')
+        if os.path.exists(q):
+            p = run(['-room', 'dry', '-play', q, '-o', wav])
+            s = p.stdout + p.stderr
+            check('regrid: the quartet (listen/haydn-op20-4-quartet.mid) found, read by the director',
+                  'its beats found' in s and 'stays out' not in s, re.search(r'its beats found[^\n]*', s).group(0) if 'its beats found' in s else s[-300:])
+
 def tails():
     """The tail and the start (Phrasing.md 2.2, src/tails.h, PJ_TAILS 1): a grand's line read by its plan
     (PJ_TAILS_LOG). A slow stepwise line at one velocity (2 s a note at 60 a minute): notes whose last one's tail
@@ -975,6 +1061,371 @@ def voicing():
               f'top {high:+.1f} dB, inner {inner:+.1f}, bass {bass:+.1f}')
         same = max(abs(b - a) for a, b in zip(got[82, '0'], got[82, '1']))
         check('voicing: a voiced file played as written', same < 0.1, f'{same:.2f} dB')
+
+def voicing_all():
+    """The voicing beyond the pianos (src/voicing.h, PJ_VOICING): a chorale (16 chords, S A T B at one velocity) in one
+    part on the warm pad (one player's: its top 2-4 dB up at its own fundamental, the inner ones 1-4 down) and on the
+    string section (several players': top up 0.5 or more, inner down 0.5 or more; its seats scatter); the same chorale
+    in four parts of the warm pad (across the parts: the soprano 1.2-3 dB up, alto and tenor 0.4 or more down, the bass
+    within 1); in four shawms none (its velocity is hardly its level: src/velresponse_data.h)."""
+    import struct, tempfile
+    import numpy as np
+    from scipy.io import wavfile
+    CH = [(72, 67, 64, 48), (74, 67, 65, 47), (76, 67, 60, 48), (77, 69, 60, 53), (76, 67, 60, 55), (74, 65, 59, 55),
+          (72, 64, 55, 48), (71, 62, 55, 43), (72, 64, 55, 45), (74, 65, 57, 50), (76, 67, 60, 48), (77, 69, 62, 50),
+          (79, 67, 64, 48), (77, 65, 62, 50), (76, 64, 55, 43), (72, 64, 55, 48)]
+    def vl(n):
+        o = [n & 127]
+        n >>= 7
+        while n:
+            o.append(128 | n & 127)
+            n >>= 7
+        return bytes(reversed(o))
+    def midi(path, progs, one, CH=CH):
+        q, h, ev = 480, 960, []
+        for c, pr in enumerate(progs):
+            ev.append((0, 0, bytes([0xc0 | c, pr])))
+        for i, ch in enumerate(CH):
+            for v, k in enumerate(ch):
+                c = 0 if one else v
+                ev += [(i * h, 2, bytes([0x90 | c, k, 72])), (i * h + (2 * h if i == len(CH) - 1 else h) - 20, 1, bytes([0x80 | c, k, 0]))]
+        ev.sort(key=lambda x: x[:2])
+        last, o = 0, b'\x00\xff\x51\x03\x0b\x71\xb0'
+        for t, _, e in ev:
+            o += vl(t - last) + e
+            last = t
+        o += b'\x00\xff\x2f\x00'
+        open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, q) + b'MTrk' + struct.pack('>I', len(o)) + o)
+    def voices(wav, CH=CH):
+        fs, x = wavfile.read(wav)
+        x = x.astype(float).mean(1)
+        out = []
+        for i, ch in enumerate(CH[:-1]):
+            seg = x[int((i * 1.5 + 0.3) * fs):int((i * 1.5 + 1.3) * fs)]
+            X = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+            fr = np.fft.rfftfreq(len(seg), 1 / fs)
+            out.append([10 * np.log10(X[(fr > f * 0.985) & (fr < f * 1.015)].sum() + 1e-30) for f in (440 * 2 ** ((k - 69) / 12) for k in ch)])
+        return np.array(out)
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 'c.mid'), os.path.join(d, 'c.wav')
+        def moved(progs, one, reps=1):
+            chords = CH[:-1] * reps + CH[-1:]  # (the chorale played reps times over, its last chord once)
+            midi(mid, progs, one, chords)
+            got = {}
+            for v in ('0', '1'):
+                r = run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_VOICING=v))
+                got[v] = voices(wav, chords)
+            return (got['1'] - got['0']).mean(0), r
+        (s_, a, t, b), _ = moved([89], True)
+        check('voicing: a pad\'s chord, one player\'s', 2 <= s_ <= 4 and -4 <= max(a, t) <= -1,
+              f'top {s_:+.1f} dB, inner {a:+.1f} {t:+.1f}, bass {b:+.1f}')
+        # (the section's seats scatter each start and level anew (src/stringsect.cc sectAssign), drawn by the render's
+        # own stream: one pass of the chorale's 15 chords read the inner voices anywhere from -1.3 to +0.1 dB as
+        # unrelated changes re-rolled its draws (2026-12-05: -0.7 +0.9 at 1 pass, -0.49 at 4, -0.83 .. -1.24 at 8, the
+        # same build); eight passes, 120 chords, average the scatter out of the voicing's mean)
+        (s_, a, t, b), _ = moved([48], True, 8)
+        check('voicing: a string section\'s chord, several players\'', s_ >= 0.5 and (a + t) / 2 <= -0.5,
+              f'top {s_:+.1f} dB, inner {a:+.1f} {t:+.1f}, bass {b:+.1f}')
+        (s_, a, t, b), r = moved([89] * 4, False)
+        said = 'balanced' in (r.stdout + r.stderr)
+        check('voicing: four parts struck together, balanced across', said and 1.2 <= s_ <= 3 and max(a, t) <= -0.4 and abs(b) <= 1,
+              f'soprano {s_:+.1f} dB, alto {a:+.1f}, tenor {t:+.1f}, bass {b:+.1f}' + ('' if said else '; not said'))
+        midi(mid, [68] * 4, False)
+        r = run(['-room', 'dry', '-reinstrument', '*=shawm', '-play', mid, '-o', wav])
+        said = 'the voicing' in r.stdout + r.stderr
+        check('voicing: none on the shawms', not said, 'voiced' if said else 'none')
+
+def synth_lines():
+    """The held synthesizers on the volume lines (Phrasing.md 3.1 item 3; src/midifile.cc synthHolds, PJ_LINE_SYNTHS 1):
+    a Romantic chorale (16 chords) on the warm pad, the synth brass 1 and the saw lead each follows the director's line,
+    its loudness from its least to its crest 5-11 dB against the same off the line (PJ_LINE_SYNTHS=0), chord by chord;
+    the metallic pad (struck pipes) stays off it. The filter opens with it (PJ_LINE_SYNTHCUT):
+    the crest brighter than the least, by the spectral centroid against the same off the line. The knob ride takes the held ones too
+    (PJ_KNOBRIDE_PADS): its plan said for the warm pad."""
+    import struct, tempfile
+    import numpy as np
+    from scipy.io import wavfile
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import levels
+    CH = [(72, 67, 64, 48), (74, 67, 65, 47), (76, 67, 60, 48), (77, 69, 60, 53), (76, 67, 60, 55), (74, 65, 59, 55),
+          (72, 64, 55, 48), (71, 62, 55, 43), (72, 64, 55, 45), (74, 65, 57, 50), (76, 67, 60, 48), (77, 69, 62, 50),
+          (79, 67, 64, 48), (77, 65, 62, 50), (76, 64, 55, 43), (72, 64, 55, 48)]
+    def vl(n):
+        o = [n & 127]
+        n >>= 7
+        while n:
+            o.append(128 | n & 127)
+            n >>= 7
+        return bytes(reversed(o))
+    def midi(path, prog):
+        h, ev = 960, [(0, 0, bytes([0xc0, prog]))]
+        for i, ch in enumerate(CH):
+            for k in ch:
+                ev += [(i * h, 2, bytes([0x90, k, 72])), (i * h + (2 * h if i == len(CH) - 1 else h) - 20, 1, bytes([0x80, k, 0]))]
+        ev.sort(key=lambda x: x[:2])
+        last, o = 0, b'\x00\xff\x51\x03\x0b\x71\xb0'
+        for t, _, e in ev:
+            o += vl(t - last) + e
+            last = t
+        o += b'\x00\xff\x2f\x00'
+        open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(o)) + o)
+    def chords(wav):
+        fs, x = wavfile.read(wav)
+        x = x.astype(float).mean(1)
+        y = levels.k_weight(x, fs) ** 2
+        lv, cen = [], []
+        for i in range(16):
+            a, b = int((i * 1.5 + 0.4) * fs), int((i * 1.5 + 1.4) * fs)
+            lv.append(10 * np.log10(y[a:b].mean() + 1e-20))
+            X = np.abs(np.fft.rfft(x[a:b] * np.hanning(b - a)))
+            fr = np.fft.rfftfreq(b - a, 1 / fs)
+            cen.append(float((X * fr).sum() / X.sum()))
+        return np.array(lv), np.array(cen)
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 'c.mid'), os.path.join(d, 'c.wav')
+        for prog, name in ((89, 'warm pad'), (62, 'synth brass 1'), (81, 'saw lead')):
+            midi(mid, prog)
+            got = {}
+            for v in ('0', '1'):
+                r = run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_LINE_SYNTHS=v, PJ_KNOBRIDE_PADS='0'))
+                got[v] = chords(wav)
+            dl = got['1'][0] - got['0'][0]
+            dc = got['1'][1] / got['0'][1]
+            span = dl.max() - dl.min()
+            lo, hi = int(np.argmin(dl)), int(np.argmax(dl))
+            check(f'synth lines: the {name} on the line', 5 <= span <= 11 and dc[hi] > dc[lo],
+                  f'{span:.1f} dB from its least to its crest against the line off; centroid x{dc[lo]:.2f} -> x{dc[hi]:.2f}')
+        midi(mid, 89)
+        r = run(['-room', 'dry', '-play', mid, '-o', wav])
+        check('synth lines: the warm pad\'s knobs ridden', 'pad-warm  1: the knobs' in r.stdout + r.stderr)
+        midi(mid, 93)
+        r = run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_LINE_LOG='1'))
+        check('synth lines: the metallic pad not on it', 'holds its tone' not in r.stdout + r.stderr)
+
+def bowing():
+    """A string player's bowing planned (src/bowing.h, Phrasing.md 3.1 item 4; PJ_BOWING 1): a line of slurs and
+    strokes over seven bars (listen/onward.mid) on the violin and the cello: its strokes' ways printed
+    (PJ_BOWING_LOG); three quarters of the strokes on a downbeat or more go down-bow, a stroke that grows by 0.1 or
+    more goes up-bow, half of the strokes or more turn from the one before (in turn, a retake only after a gap of
+    0.15 s); the bowing heard: the render differs from PJ_BOWING=0."""
+    import struct, tempfile
+    mid = os.path.join(ROOT, 'listen', 'onward.mid')
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, 'b.wav')
+        for inst in ('violin', 'cello'):
+            r = run(['-room', 'dry', '-reinstrument', f'*={inst}', '-play', mid, '-o', wav], env=dict(PJ_BOWING_LOG='1'))
+            rows = re.findall(r'\(bow ch \d+ beat +([\d.]+) key +\d+: (down|up) *, weight ([\d.]+), gap ([\d.]+) s, grow ([-+\d.]+)', r.stderr)
+            if not rows:
+                check(f'bowing: {inst}', False, 'no bowing planned')
+                continue
+            way = [w for _, w, _, _, _ in rows]
+            downs = [w for _, w, wt, _, _ in rows if float(wt) >= 0.95]
+            grows = [w for _, w, _, _, g in rows if float(g) >= 0.1]
+            turns = sum(way[k] != way[k - 1] for k in range(1, len(way)))
+            hooks = sum(way[k] == way[k - 1] and float(rows[k][3]) < 0.15 for k in range(1, len(way)))
+            ok = downs.count('down') >= 0.75 * len(downs) and grows.count('up') >= 0.5 * len(grows) and turns >= 0.5 * (len(way) - 1) and hooks == 0
+            check(f'bowing: the {inst}\'s strokes', ok, f'{len(way)} strokes, downbeats {downs.count("down")}/{len(downs)} down, growing {grows.count("up")}/{len(grows)} up, '
+                  f'{turns} turns, {hooks} hooked')
+        import numpy as np
+        from scipy.io import wavfile
+        got = {}
+        for v in ('0', '1'):
+            run(['-room', 'dry', '-reinstrument', '*=violin', '-play', mid, '-o', wav], env=dict(PJ_BOWING=v))
+            got[v] = wavfile.read(wav)[1].astype(float)
+        n = min(len(got['0']), len(got['1']))
+        diff = np.sqrt(np.mean((got['1'][:n] - got['0'][:n]) ** 2)) / max(1e-12, np.sqrt(np.mean(got['0'][:n] ** 2)))
+        check('bowing: the violin plays its planned bowing', diff > 0.05, f'{diff:.2f} of the signal differs from PJ_BOWING=0')
+        # The turns on held strokes (PJ_BOW_SHARE): long notes at 60 bpm (written 2-8 s, each 1/16 short), the bow
+        # shared out over each: every part of a note within 0.6 of its longest (where the bow ran out: a stub at the end).
+        lens = [4, 6, 3, 8, 2, 5, 7, 4]
+        keys = [67, 72, 69, 64, 71, 67, 72, 60]
+        ev, t = [(0, bytes([0xff, 0x51, 3, 0x0f, 0x42, 0x40])), (0, bytes([0xc0, 40]))], 0
+        for k, b in zip(keys, lens):
+            ev += [(t, bytes([0x90, k, 80])), (t + b * 480 - 60, bytes([0x80, k, 0]))]
+            t += b * 480
+        lb = os.path.join(d, 'longbow.mid')
+        def vlq(x):
+            o = [x & 127]
+            x >>= 7
+            while x:
+                o.append(128 | (x & 127))
+                x >>= 7
+            return bytes(reversed(o))
+        ev.sort(key=lambda e: e[0])
+        trk, last = b'', 0
+        for tt, m in ev:
+            trk += vlq(tt - last) + m
+            last = tt
+        trk += b'\x00\xff\x2f\x00'
+        open(lb, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
+        def shares(share):
+            r = run(['-room', 'dry', '-play', lb, '-o', wav], env=dict(PJ_BOW_LOG='1', PJ_BOW_SHARE=share))
+            turns = [(float(x), int(k)) for x, k in re.findall(r'bowturn \S+ Hz \S+ ([\d.]+) key (\d+)', r.stderr)]
+            groups, g = [], []  # (each note's turns: a new note where the key changes or the time goes back)
+            for x, k in turns:
+                if g and (x < g[-1][0] or k != g[-1][1]):
+                    groups.append([y for y, _ in g])
+                    g = []
+                g.append((x, k))
+            groups.append([y for y, _ in g])
+            worst, shown = 1.0, []
+            for g, b in zip(groups, lens[:-1]):  # (the last, stretched by the rit., not judged)
+                parts = [g[0]] + [g[k] - g[k - 1] for k in range(1, len(g))] + [b - 1 / 16 - g[-1]]
+                worst = min(worst, min(parts) / max(parts))
+                shown.append('/'.join(f'{p:.2f}' for p in parts))
+            return len(groups) == len(lens), worst, ' '.join(shown)
+        ok1, w1, s1 = shares('1')
+        ok0, w0, s0 = shares('0')
+        # (equal bow, not equal time: a crescendo's later parts drawn faster, shorter)
+        check('bowing: a held stroke\'s bow shared out (each note\'s parts within 0.5 of its longest; better than where it runs out)',
+              ok1 and w1 >= 0.5 and w1 > w0, f'worst {w1:.2f} (running out: {w0:.2f}); {s1}  | before: {s0}')
+
+def rolls():
+    """Rolls on long notes and their phrase ends (Phrasing.md 3.1 items 6-8, src/roll.h; PJ_BAR_ROLL_END,
+    PJ_PAN_ROLL, PJ_DULCIMER_ROLL): three phrases at 80 bpm (listen/rollends.mid) ending on a 4-beat note (6.0 s),
+    a 1.5-beat note (13.5 s) and a 4-beat note (18.6 s), long notes inside them too. On the marimba, the steel drums
+    and the dulcimer: the long notes inside a phrase rolled; the 4-beat phrase ends rolled with the roll slowing out
+    (the last strokes' spacing 1.3 x the first's or more) and stopping before the note's end (by 85 %); the marimba's
+    short phrase end a single stroke; the quarter notes (0.75 s) not rolled on the pan."""
+    mid = os.path.join(ROOT, 'listen', 'rollends.mid')
+    for inst, tag in (('marimba', 'barstroke'), ('steel-drums', 'panstroke'), ('dulcimer', 'dulcimerstroke')):
+        r = run(['-room', 'dry', '-reinstrument', f'*={inst}', '-play', mid, '-o', os.devnull], env=dict(PJ_ROLL_LOG='1'))
+        t = [float(x) for x in re.findall(tag + r' ([\d.]+) key \d+ roll', r.stderr)]
+        end = [x for x in t if 6.0 < x < 9.2]  # (the first phrase's last note: 4 beats from 6.0 s, to 9.0)
+        inner = [x for x in t if 3.0 < x < 4.5]  # (a 2-beat note inside the phrase)
+        short = [x for x in t if 13.5 < x < 14.6]
+        quarters = [x for x in t if x < 2.9]
+        if len(end) < 6:
+            check(f'rolls: {inst}', False, f'{len(t)} roll strokes, {len(end)} on the phrase end')
+            continue
+        d = [b - a for a, b in zip(end, end[1:])]
+        slow = sum(d[-3:]) / sum(d[:3])
+        ok = len(inner) >= 4 and slow >= 1.3 and end[-1] < 6.0 + 0.9 * 3.0 and not quarters
+        if inst == 'marimba': ok = ok and not short
+        check(f'rolls: the {inst}', ok, f'{len(inner)} strokes on an inner long note, the phrase end\'s roll slowing x{slow:.2f}, '
+              f'its last stroke at {end[-1] - 6.0:.2f} s of 3.0; the short end {len(short)} roll strokes; quarters {len(quarters)}')
+
+def vib_pedal():
+    """The vibraphone's pedal planned from its notes where the file has none (Phrasing.md 3.1 item 9; PJ_VIB_PEDAL):
+    eight bars at 100 bpm (listen/vibpedal.mid), a chord a bar struck short; the odd bars a melody of long notes over
+    it, the even ones a run of eighths with passing tones. A change at each bar (8 downs, a lift at the end); the
+    chord-and-melody bars fully down (127), the run bars half (64); heard: the chord rings on past its key (0.6-1.1 s,
+    after it is let go, under the melody's note: 5 dB or more louder than without the plan)."""
+    import numpy as np
+    from scipy.io import wavfile
+    mid = os.path.join(ROOT, 'listen', 'vibpedal.mid')
+    with tempfile.TemporaryDirectory() as d:
+        got = {}
+        for v in ('0', '1'):
+            wav = os.path.join(d, f'v{v}.wav')
+            r = run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_VIB_PEDAL=v, PJ_VIB_PEDAL_LOG='1'))
+            got[v] = (r.stderr, wavfile.read(wav))
+        ped = [(float(t), int(x)) for t, x in re.findall(r'vibpedal ([\d.]+) (\d+)', got['1'][0])]
+        downs = [(t, x) for t, x in ped if x > 0]
+        full = [t for t, x in downs if x == 127]
+        half = [t for t, x in downs if x == 64]
+        bars = [int(t // 2.4) for t, _ in downs]
+        ok = len(downs) == 8 and all(b % 2 == 0 for b in [int(t // 2.4) for t in full]) and all(b % 2 == 1 for b in [int(t // 2.4) for t in half])
+        check('vib pedal: a change each bar, full over the harmony, half over the runs', ok,
+              f'{len(downs)} downs: full in bars {[int(t // 2.4) + 1 for t in full]}, half in bars {[int(t // 2.4) + 1 for t in half]}')
+        fs, x0 = got['0'][1]
+        _, x1 = got['1'][1]
+        def db(x, a, b):
+            seg = x[int(a * fs):int(b * fs)].astype(float)
+            return 10 * np.log10(np.mean(seg ** 2) + 1e-20)
+        # (bar 1: the chord let go at 0.5 s, the melody's first note held to 1.12 s over it: 0.6-1.1 s the melody and
+        # whatever of the chord rings on)
+        gain = db(x1, 0.6, 1.1) - db(x0, 0.6, 1.1)
+        check('vib pedal: the harmony rings on past the keys', gain >= 5, f'{gain:+.1f} dB over 0.6-1.1 s')
+
+def revcym_plan():
+    """The reverse cymbal's swells timed to their targets (Phrasing.md 3.1 item 10; PJ_REVCYM_PLAN): three swells at
+    120 bpm written to end on a downbeat (listen/revcym-solo.mid: 1.5 s at C4 to 2.0 s, 4 s at C4 to 8.0 s, longer
+    than the 3 s crash, 1.5 s at C5 to 12.0 s), the director off. Each peaks within 40 ms before its target and is
+    silent (40 dB down) within 40 ms after it; as built (PJ_REVCYM_PLAN=0) the long one peaked at 2.2 s, not at 8."""
+    import numpy as np
+    from scipy.io import wavfile
+    mid = os.path.join(ROOT, 'listen', 'revcym-solo.mid')
+    with tempfile.TemporaryDirectory() as d:
+        res = {}
+        for v in ('0', '1'):
+            wav = os.path.join(d, f'r{v}.wav')
+            run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_REVCYM_PLAN=v, PJ_DIRECTOR='0'))
+            fs, x = wavfile.read(wav)
+            x = x.astype(float).mean(axis=1)
+            e = np.convolve(x ** 2, np.ones(480) / 480, 'same')
+            got = []
+            for a, b, target in ((0.4, 3.9, 2.0), (3.9, 10.3, 8.0), (10.4, 14.5, 12.0)):
+                seg = e[int(a * fs):int(b * fs)]
+                pk = a + seg.argmax() / fs
+                live = np.where(seg > seg.max() * 1e-4)[0]
+                got.append((target, pk, a + live[-1] / fs))
+            res[v] = got
+        ok = all(-0.04 <= pk - t <= 0.005 and end - t <= 0.04 for t, pk, end in res['1'])
+        check('revcym plan: each swell peaks and is cut on its target', ok,
+              '; '.join(f'{t:.1f}: peak {pk:.2f}, gone {end:.2f}' for t, pk, end in res['1']) +
+              '  | as built: ' + '; '.join(f'peak {pk:.2f}' for t, pk, end in res['0']))
+
+def hpsi_agogic():
+    """The harpsichord's agogic accents (Phrasing.md 3.1 item 12; PJ_HPSI_AGOGIC): on listen/hpsi-agogic.mid (8 bars at
+    76, a broken bass under a melody of runs into long notes and appoggiaturas, both hands on one channel, read as
+    Classical) the notes that matter come 12-40 ms late (the runs' goals on beats 2 and 18, the appoggiaturas D-C on
+    beats 12 and 28), the run notes and the plain beats not; heard in the render (the onset at beat 12 later by 20-40
+    ms than with PJ_HPSI_AGOGIC=0); with a flute striking the same downbeats, none of those moves."""
+    import struct
+    import numpy as np
+    from scipy.io import wavfile
+    mid = os.path.join(ROOT, 'listen', 'hpsi-agogic.mid')
+    pat = r'agogic beat ([\d.]+) key \d+: ([^,]+), (\d+) ms late'
+    with tempfile.TemporaryDirectory() as d:
+        a, b = os.path.join(d, 'a.wav'), os.path.join(d, 'b.wav')
+        r = run(['-room', 'dry', '-play', mid, '-o', a], env=dict(PJ_AGOGIC_LOG='1'))
+        got = {float(m.group(1)): (m.group(2), int(m.group(3))) for m in re.finditer(pat, r.stderr)}
+        r0 = run(['-room', 'dry', '-play', mid, '-o', b], env=dict(PJ_AGOGIC_LOG='1', PJ_HPSI_AGOGIC='0'))
+        want = {2.0: 'a run\'s goal', 18.0: 'a run\'s goal', 12.0: 'a dissonance', 28.0: 'a dissonance'}
+        ok = all(got.get(k, ('', 0))[0] == v for k, v in want.items()) and all(12 <= ms <= 40 for _, ms in got.values())
+        ok &= not any(k in got for k in (2.25, 2.5, 16.5, 17.0, 3.0, 13.0)) and not re.search(pat, r0.stderr)
+        check('hpsi agogic: the notes that matter come 12-40 ms late, the rest on time', ok,
+              ', '.join(f'{k:g}: {v[0]} {v[1]} ms' for k, v in sorted(got.items())) + '; off: ' +
+              ('none' if not re.search(pat, r0.stderr) else 'some'))
+        def onset(path, t):
+            fs, x = wavfile.read(path)
+            x = x.astype(float).mean(axis=1)
+            i0 = int((t - 0.25) * fs)
+            hp = np.diff(x[i0:i0 + int(0.45 * fs)])
+            e = np.sqrt(np.convolve(hp * hp, np.ones(96) / 96, 'same'))
+            for k in range(len(e)):
+                if e[k] > 3 * np.median(e[max(0, k - 4800):k + 1] + 1e-12) and e[k] > 1e-4:
+                    return (i0 + k) / fs
+            return 0
+        t12 = 12 * 60 / 76
+        late = 1000 * (onset(a, t12) - onset(b, t12))
+        check('hpsi agogic: heard: the appoggiatura on beat 12 later by 20-40 ms', 20 <= late <= 40, f'{late:+.0f} ms')
+        # (a flute with the harpsichord on every downbeat: those onsets shared, kept)
+        data = open(mid, 'rb').read()
+        def vl(n):
+            o = [n & 127]
+            n >>= 7
+            while n:
+                o.append(128 | n & 127)
+                n >>= 7
+            return bytes(reversed(o))
+        tr = b'\x00\xc1\x49'
+        last = 0
+        for bar in range(8):
+            for tk, ev in ((bar * 1920, b'\x91\x48\x50'), (bar * 1920 + 1800, b'\x81\x48\x00')):
+                tr += vl(tk - last) + ev
+                last = tk
+        tr += b'\x00\xff\x2f\x00'
+        both = os.path.join(d, 'both.mid')
+        hdr = bytearray(data[:14])
+        hdr[10:12] = struct.pack('>H', 2)
+        hdr[8:10] = struct.pack('>H', 1)
+        open(both, 'wb').write(bytes(hdr) + data[14:] + b'MTrk' + struct.pack('>I', len(tr)) + tr)
+        r2 = run(['-room', 'dry', '-play', both, '-o', a], env=dict(PJ_AGOGIC_LOG='1', PJ_PLAY_UNTIL='0.05'))
+        moved = [float(m.group(1)) for m in re.finditer(pat, r2.stderr)]
+        check('hpsi agogic: an onset another instrument shares is not moved', not any(x % 4 == 0 for x in moved),
+              f'moved at {moved}')
 
 def volume_lines():
     """The volume lines (VolumeLines.md; src/volumeline.h; PJ_LINES=1). The level reaches every instrument that holds
@@ -1335,7 +1786,8 @@ def leads():
     import struct
     said, bad = [], []
     with tempfile.TemporaryDirectory() as td:
-        for prog, name in ((38, 'synth-bass-1'), (88, 'pad-new-age'), (95, 'pad-sweep'), (118, 'synth-drum')):
+        for prog, name in ((38, 'synth-bass-1'), (88, 'pad-new-age'), (95, 'pad-sweep'), (118, 'synth-drum'),
+                           (16, 'drawbar-organ'), (18, 'rock-organ')):  # (the tonewheel organs' leak and hum likewise)
             trk = (b'\x00\xff\x51\x03' + (500000).to_bytes(3, 'big') + bytes([0, 0xC0, prog]) + b'\x87\x40' + bytes([0x90, 60, 100]) +
                    b'\x84\x40' + bytes([0x80, 60, 0]) + b'\x87\x40\xff\x2f\x00')
             mid, wav = os.path.join(td, f'{prog}.mid'), os.path.join(td, f'{prog}.wav')
@@ -1351,7 +1803,7 @@ def leads():
             said.append(f'{name} {pre:.0e} / {pre2:.0e}')
             if pre > 0 or pre2 > 0 or note < 1e-3:
                 bad.append(name)
-    check('synths silent before their first key (-play / -seq)', not bad, ', '.join(said) + (f'; sounding: {bad}' if bad else ''))
+    check('synths and tonewheel organs silent before their first key (-play / -seq)', not bad, ', '.join(said) + (f'; sounding: {bad}' if bad else ''))
 
 
 def lead_circuit():
@@ -1413,7 +1865,7 @@ def lead_circuit():
             e = [math.sqrt(np.mean(d[i:i + 960] ** 2)) + 1e-12 for i in range(0, len(d) - 960, 960)]
             return int(np.argmax(e)) * 20, 20 * math.log10(max(e))
         t, top = bell({})
-        t0, top0 = bell({'PJ_BELL_POST': '0'})
+        t0, top0 = bell({'PJ_BELL_POST': '0', 'PJ_CHORUS_STEREO': '0'})  # (the old chain whole: its chorus summed in the middle)
         check('pad-new-age: the bell struck (its top within 50 ms of the key), as loud as it swelled to', t <= 50 and abs(top - top0) <= 1.5,
               f'its top at {t} ms, {top:.1f} dB (through the amplifier: at {t0} ms, {top0:.1f} dB)')
 
@@ -1646,33 +2098,45 @@ def strings():
         lev = lambda h: 20 * np.log10(S[(g > 0.98 * h * f0) & (g < 1.02 * h * f0)].max())
         worst = min(worst, lev(1) - lev(2))
     check('viola: D#4 .. F#4 keep their fundamental', worst > -15, f'fundamental re second harmonic at worst {worst:+.1f} dB')
-    # Pizzicato (a key let go within 100 ms): the nail's pluck, dying away.
-    with tempfile.TemporaryDirectory() as d:
-        wav = os.path.join(d, 'p.wav')
-        run(['-inst', 'viola', '-seq', 'on 62 100 wait 0.05 off 62 wait 1.5', '-o', wav])
-        fs, x = wavfile.read(wav)
-    x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
-    e = lambda t: 10 * math.log10(np.mean(x[int(t * fs):int((t + 0.1) * fs)] ** 2) + 1e-20)
-    check('viola: a pizzicato dies away', e(0.1) - e(0.9) > 15, f'{e(0.1) - e(0.9):.1f} dB from 0.1 to 0.9 s')
+    # Pizzicato: asked for by the switch (CC 80, -seq pizz 1: the fingertip's pluck, BowPlayer::pizzKey), and the
+    # old live rule kept behind PJ_PIZZ_LIVE=1 (a key let go within 100 ms: the nail's pluck). Each dies away.
+    # (Until 2026-12-05 a 50 ms -seq key was plucked by default; now it is a short bowed stroke, as from a file.)
+    # (The switch's on the stopped E4: the fingertip's pluck of the open D4 rings on, as an open string does, 14.5 dB.)
+    for name, seq, env in (('the switch', 'pizz 1 on 64 100 wait 0.05 off 64 wait 1.5', None),
+                           ('PJ_PIZZ_LIVE=1', 'on 62 100 wait 0.05 off 62 wait 1.5', {'PJ_PIZZ_LIVE': '1'})):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'p.wav')
+            run(['-inst', 'viola', '-seq', seq, '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+        x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+        e = lambda t: 10 * math.log10(np.mean(x[int(t * fs):int((t + 0.1) * fs)] ** 2) + 1e-20)
+        check(f'viola: a pizzicato dies away ({name})', e(0.1) - e(0.9) > 15, f'{e(0.1) - e(0.9):.1f} dB from 0.1 to 0.9 s')
     # The bow's turns (a long note: the hair runs out every second or so) leave the open C and the
     # cello's open D sounding: the fundamental dips for a moment, not a new note's 'buaaa' (held at
     # full weight through the turn the string sticks, and its fundamental comes back through a
     # double slip over ~1 s).
+    # (The median of five players, PJ_SEQ_SEED 1-5: one turn's dip is a lottery of the moment, viola 170-710 ms,
+    # cello 40-790; until 2026-12-05 one -note, whose key the old 100 ms pizzicato wait happened to place well:
+    # 270 ms, started at once 490.)
     for inst, note in (('viola', 48), ('cello', 50)):
-        with tempfile.TemporaryDirectory() as d:
-            wav = os.path.join(d, 't.wav')
-            run(['-inst', inst, '-note', str(note), '-secs', '6', '-o', wav])
-            fs, x = wavfile.read(wav)
-        x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
-        f0 = 440 * 2 ** ((note - 69) / 12)
-        h1 = []
-        for t in np.arange(0.5, 5.5, 0.01):
-            seg = x[int(t * fs):int((t + 0.04) * fs)]
-            S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 16 * len(seg)))
-            g = np.fft.rfftfreq(16 * len(seg), 1 / fs)
-            h1.append(20 * np.log10(S[(g > 0.7 * f0) & (g < 1.3 * f0)].max() + 1e-9))
-        down = int((np.array(h1) < np.median(h1) - 3).sum()) * 10
-        check(f'{inst}: the bow turns gently', down < 450, f'fundamental more than 3 dB down {down} ms of 5 s')
+        downs = []
+        for seed in ('1', '2', '3', '4', '5'):
+            with tempfile.TemporaryDirectory() as d:
+                wav = os.path.join(d, 't.wav')
+                run(['-inst', inst, '-seq', f'on {note} 90 wait 6 off {note}', '-o', wav], env={'PJ_SEQ_SEED': seed})
+                fs, x = wavfile.read(wav)
+            x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+            f0 = 440 * 2 ** ((note - 69) / 12)
+            h1 = []
+            for t in np.arange(0.5, 5.5, 0.01):
+                seg = x[int(t * fs):int((t + 0.04) * fs)]
+                S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 16 * len(seg)))
+                g = np.fft.rfftfreq(16 * len(seg), 1 / fs)
+                h1.append(20 * np.log10(S[(g > 0.7 * f0) & (g < 1.3 * f0)].max() + 1e-9))
+            downs.append(int((np.array(h1) < np.median(h1) - 3).sum()) * 10)
+        down = sorted(downs)[2]
+        check(f'{inst}: the bow turns gently (the median of five players)', down < 450,
+              f'fundamental more than 3 dB down {down} ms of 5 s ({", ".join(map(str, downs))})')
     for seed in ('1', '2', '3'):
         r = run(['-inst', 'viola', '-fuzz', '10', seed])
         check(f'fuzz 10 s (viola, seed {seed})', r.returncode == 0 and 'ok' in r.stdout, r.stdout.strip())
@@ -1724,13 +2188,29 @@ def strings():
         share.append(10 * np.log10(S[(g >= 4000) & (g < 8000)].sum() / S.sum()))
     check('violin: louder is brighter (E5, 4 .. 8 kHz, v110 against v40)', share[1] - share[0] > 8,
           f'{share[0]:.1f} -> {share[1]:.1f} dB')
-    with tempfile.TemporaryDirectory() as d:
-        wav = os.path.join(d, 'p.wav')
-        run(['-inst', 'violin', '-seq', 'on 69 100 wait 0.05 off 69 wait 1.5', '-o', wav])
-        fs, x = wavfile.read(wav)
-    x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
-    e = lambda t: 10 * np.log10(np.mean(x[int(t * fs):int((t + 0.05) * fs)] ** 2) + 1e-20)
-    check('violin: a pizzicato dies away', e(0.1) - e(0.9) > 15, f'{e(0.1) - e(0.9):.1f} dB from 0.1 to 0.9 s')
+    # (the switch's pluck, and the old live rule behind PJ_PIZZ_LIVE=1: see the viola's)
+    for name, seq, env in (('the switch', 'pizz 1 on 69 100 wait 0.05 off 69 wait 1.5', None),
+                           ('PJ_PIZZ_LIVE=1', 'on 69 100 wait 0.05 off 69 wait 1.5', {'PJ_PIZZ_LIVE': '1'})):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'p.wav')
+            run(['-inst', 'violin', '-seq', seq, '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+        x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+        e = lambda t: 10 * np.log10(np.mean(x[int(t * fs):int((t + 0.05) * fs)] ** 2) + 1e-20)
+        check(f'violin: a pizzicato dies away ({name})', e(0.1) - e(0.9) > 15, f'{e(0.1) - e(0.9):.1f} dB from 0.1 to 0.9 s')
+    # Live keys at once (since 2026-12-05): -seq is live, and a key sounds without the old 100 ms pizzicato wait (key to
+    # 40 dB under the note's peak, dry: violin and viola ~8 ms, cello ~47; PJ_PIZZ_LIVE=1, as before: 100 ms more).
+    def onset_ms(inst, env=None):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'o.wav')
+            run(['-inst', inst, '-room', 'dry', '-seq', 'on 62 90 wait 0.6 off 62 wait 0.3', '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+        x = np.abs(x.astype(float)).max(1) if x.ndim > 1 else np.abs(x.astype(float))
+        return np.argmax(x > 0.01 * x.max()) / fs * 1000
+    for inst, most in (('violin', 30), ('viola', 30), ('cello', 70)):
+        now, old = onset_ms(inst), onset_ms(inst, {'PJ_PIZZ_LIVE': '1'})
+        check(f'{inst}: a live key sounds at once (under {most} ms; PJ_PIZZ_LIVE=1 ~100 ms later)',
+              now < most and 90 < old - now < 110, f'{now:.1f} ms, PJ_PIZZ_LIVE=1 {old:.1f} ms')
     for seed in ('1', '2', '3'):
         r = run(['-inst', 'violin', '-fuzz', '10', seed])
         check(f'fuzz 10 s (violin, seed {seed})', r.returncode == 0 and 'ok' in r.stdout, r.stdout.strip())
@@ -1766,14 +2246,14 @@ def strings():
 # src/modalinst.cc): no blow-ups, NaN recovery (the key struck again), real
 # time, and the pitched ones in tune (three notes of their range).
 MODALS = ['sitar', 'banjo', 'shamisen', 'koto', 'kalimba', 'fiddle-waveguide', 'tinkle-bell', 'agogo', 'steel-drums',
-          'woodblock', 'taiko', 'reverse-cymbal', 'vibraphone',
+          'woodblock', 'taiko', 'reverse-cymbal', 'vibraphone', 'vibraphone-25r',
           # the sound effects (src/sfx.cc)
           'fret-noise', 'breath-noise', 'seashore', 'bird-tweet', 'telephone', 'helicopter', 'applause', 'gunshot']
 # (Modulo the octave: a banjo's or a shamisen's fundamental is weak, a pan's
 # octave blooms over it; the taiko's pitch is not clear enough to track.)
 MODAL_PITCHED = {'sitar': (50, 62, 74), 'banjo': (55, 64, 76), 'shamisen': (52, 62, 66), 'koto': (55, 62, 74),
                  'kalimba': (60, 72, 84), 'fiddle-waveguide': (60, 69, 81), 'steel-drums': (62, 72, 84),
-                 'tinkle-bell': (55, 72, 84), 'vibraphone': (55, 72, 84)}
+                 'tinkle-bell': (55, 72, 84), 'vibraphone': (55, 72, 84), 'vibraphone-25r': (55, 72, 84)}
 
 
 def struck_cents(inst, midi, harmonics=8):
@@ -1862,6 +2342,26 @@ def string_ensembles():
     169 ms: the basses held back 100 ms, the bows' slow starts)."""
     import numpy as np
     from scipy.io import wavfile
+    # Live keys at once (since 2026-12-05; -seq is live): the bowed sections' first sound within 50 ms of the key
+    # (strings ~13 ms, slow-strings ~34, tremolo ~11, dry), 100 ms sooner than with PJ_PIZZ_LIVE=1, the old wait.
+    # And the pizzicato switch (-seq pizz 1, CC 80) plucks a bowed section's chord: it dies away while held.
+    def section(inst, seq, env=None):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'o.wav')
+            run(['-inst', inst, '-room', 'dry', '-seq', seq, '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+        return fs, (x.astype(float).mean(1) if x.ndim > 1 else x.astype(float))
+    for inst in ('strings', 'slow-strings', 'tremolo-strings'):
+        on = []
+        for env in (None, {'PJ_PIZZ_LIVE': '1'}):
+            fs, x = section(inst, 'on 62 90 wait 1 off 62 wait 0.3', env)
+            on.append(np.argmax(np.abs(x) > 0.01 * np.abs(x).max()) / fs * 1000)
+        check(f'{inst}: a live key sounds at once (under 50 ms; PJ_PIZZ_LIVE=1 ~100 ms later)',
+              on[0] < 50 and 90 < on[1] - on[0] < 115, f'{on[0]:.1f} ms, PJ_PIZZ_LIVE=1 {on[1]:.1f} ms')
+    fs, x = section('strings', 'pizz 1 on 50 90 on 62 90 on 69 90 on 74 90 wait 1.4 off 50 off 62 off 69 off 74 wait 0.3')
+    e = lambda t: 10 * np.log10(np.mean(x[int(t * fs):int((t + 0.1) * fs)] ** 2) + 1e-20)
+    check('strings: the pizzicato switch plucks the bowed section (a held chord dies away > 10 dB in 1 s)',
+          e(0.1) - e(1.1) > 10, f'{e(0.1) - e(1.1):.1f} dB from 0.1 to 1.1 s')
     for inst in ('strings', 'slow-strings', 'tremolo-strings'):
         r = run(['-inst', inst, '-note', '60', '-secs', '3'])
         c = re.search(r'\(([+-]?\d+) cents\) clarity ([0-9.]+) rms ([0-9.]+)', r.stdout)
@@ -1983,14 +2483,37 @@ def solo_strings():
 
     # (no vibrato, no tremor: a peak's pitch read cleanly; the sympathetic strings' unison pull aside)
     env = {'PJ_ARCO_VIB': '0', 'PJ_ARCO_TREMOR': '0'}
+    # (tempered, PJ_DS_PURE=0: the two strings under one bow, each at its own place; tuned by ear below)
     for inst, a, b in (('violin', 62, 66), ('violin', 69, 72), ('viola', 60, 64), ('cello', 48, 52), ('cello', 43, 52)):
-        fs, ds = render(inst, f'on {a} 90 on {b} 90 wait 1.5 off {a} off {b} wait 0.3', env)
+        fs, ds = render(inst, f'on {a} 90 on {b} 90 wait 1.5 off {a} off {b} wait 0.3', dict(env, PJ_DS_PURE='0'))
         la0, _ = lev(fs, render(inst, f'on {a} 90 wait 1.5 off {a} wait 0.3', env)[1], a)
         lb0, _ = lev(fs, render(inst, f'on {b} 90 wait 1.5 off {b} wait 0.3', env)[1], b)
         (la, ca), (lb, cb) = lev(fs, ds, a), lev(fs, ds, b)
         check(f'{inst}: double stop {a}+{b} sounds both, in tune (within 10 c), each within 5 dB of alone',
               abs(ca) <= 10 and abs(cb) <= 10 and abs(la - la0) <= 5 and abs(lb - lb0) <= 5,
               f'{ca:+.1f} {cb:+.1f} c, {la - la0:+.1f} {lb - lb0:+.1f} dB')
+    # A double stop tuned by ear (BowPlayer::tunePure, PJ_DS_PURE): the partials the two notes share (a
+    # third's 5:4, a sixth's 5:3, a minor third's 6:5, a minor sixth's 8:5) beat under 2.5 Hz once held,
+    # where tempered they beat 5 .. 32 Hz (4.9 the cello's C3 + E3); the lower note where it was (within 3 c).
+    def f0(x, fs, k, t0, t1):
+        seg = x[int(t0 * fs):int(t1 * fs)]
+        N = 32 * len(seg)
+        S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), N))
+        f = np.fft.rfftfreq(N, 1 / fs)
+        fn = 440 * 2 ** ((k - 69) / 12)
+        m = (f > fn * 2 ** (-50 / 1200)) & (f < fn * 2 ** (50 / 1200))
+        return f[np.where(m)[0][np.argmax(S[m])]]
+    for inst, a, b, p, q in (('violin', 62, 66, 5, 4), ('violin', 65, 74, 5, 3), ('violin', 69, 72, 6, 5), ('violin', 64, 72, 8, 5),
+                             ('viola', 60, 64, 5, 4), ('cello', 48, 52, 5, 4), ('cello', 43, 52, 5, 3), ('cello', 45, 53, 8, 5)):
+        seq = f'on {a} 80 on {b} 80 wait 2.5 off {a} off {b} wait 0.2'
+        beats = []
+        for e in (dict(env, PJ_DS_PURE='0'), env):
+            fs, x = render(inst, seq, e)
+            fl, fh = f0(x, fs, a, 0.8, 2.4), f0(x, fs, b, 0.8, 2.4)
+            beats.append((p * fl - q * fh, fl))
+        (b0, l0), (b1, l1) = beats
+        check(f'{inst}: double stop {a}+{b} tuned by ear: its {p}:{q} partials beat under 2.5 Hz (tempered over 4), the lower kept',
+              abs(b1) < 2.5 and abs(b0) > 4 and abs(1200 * np.log2(l1 / l0)) < 3, f'{b0:+.1f} -> {b1:+.2f} Hz, lower {1200 * np.log2(l1 / l0):+.1f} c')
     # PJ_DOUBLE_STOPS=0: as before (the note last begun on a held string gives way; A3 under Bb3 is lost
     # either way: one string)
     fs, q = render('violin', 'on 55 100 on 62 100 on 71 100 on 79 100 wait 1.6 off 55 off 62 off 71 off 79 wait 0.3', env)
@@ -2062,8 +2585,13 @@ def solo_strings():
         check('-play: a violin tune with double stops and a final chord stays one violin, its chord broken',
               'one violin: its chords as double stops' in err and 'chords broken two and two' in err,
               next((l.strip() for l in err.splitlines() if l.startswith('  violin  1:')), err[-200:]))
+        # (a violin alone in its file is a solo piece: its two lines as double stops, the owner
+        # 2026-12-05: "if it is a solo violin piece, then likely double stops should be chosen")
         err, _ = play('', 40, div)
-        check('-play: two violin lines moving on their own: two violins', '2 violins, dividing the part' in err,
+        check('-play: two violin lines moving on their own, a solo piece: one violin, double stops', 'one violin: its chords as double stops: a solo piece' in err,
+              next((l.strip() for l in err.splitlines() if l.startswith('  violin  1:')), err[-200:]))
+        err, _ = play('', 40, div, env={'PJ_SOLO_DOUBLESTOPS': '0'})
+        check('-play: the same with PJ_SOLO_DOUBLESTOPS=0: two violins', '2 violins, dividing the part' in err,
               next((l.strip() for l in err.splitlines() if l.startswith('  violin  1:')), err[-200:]))
         err, _ = play('', 40, pad)
         check('-play: held four-note chords on the violin: a section', 'a section of violins' in err,
@@ -2140,7 +2668,9 @@ def modals():
         check(f'real-time margin ({inst})', ns < 1000, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
         if inst in MODAL_PITCHED:
             # (A kalimba's first overtone, ~5.9 x, would pull a harmonic fit flat: its fundamental alone.)
-            out = [struck_cents(inst, m, 1 if inst == 'kalimba' else 8) for m in MODAL_PITCHED[inst]]
+            # (The vibraphone's bars above G5 are tuned in their fundamental alone: their overtones, 3.3-2.5 x, fool a
+            # harmonic fit, +42 c at C6 with the yarn's first touch, 2026-12-05, the fundamental itself +0 c.)
+            out = [struck_cents(inst, m, 1 if inst in ('kalimba', 'vibraphone', 'vibraphone-25r') else 8) for m in MODAL_PITCHED[inst]]
             bad = [c for c in out if c is None or abs(c) > 15]
             check(f'{inst}: in tune', not bad, ' '.join('silent' if c is None else f'{c:+d} c' for c in out))
     # The reverse cymbal (2026-12-04): a swell let go early fades over ~80 ms, not cut
@@ -2201,6 +2731,25 @@ def modals():
     ink, out = band(71), max(band(68), band(73))
     check('sitar: its Sa and tarafs by the piece (G major: Sa on C)', 'Sa on C' in r.stderr and ink - out > 20,
           f'B4 {ink:.0f} dB, G#4/C#5 {out:.0f} dB after the phrase')
+    # The vibraphone's soft strokes reach the top bars (2026-12-05, PJ_VIB_YARNK: the yarn's first touch; with the
+    # bare power law a velocity-16 stroke gave F6 -88 dB against F3's -43): F6 and B5 at velocity 16 within 15 dB
+    # of F3 and D5, and louder at 32 than at 16; vibraphone-25r the same.
+    with tempfile.TemporaryDirectory() as d:
+        for inst in ('vibraphone', 'vibraphone-25r'):
+            lv = {}
+            for m in (53, 74, 83, 89):
+                for v in (16, 32):
+                    p = os.path.join(d, f'{inst}{m}_{v}.wav')
+                    run(['-inst', inst, '-room', 'dry', '-seq', f'on {m} {v}, wait 1.0, off {m}, wait 0.2', '-o', p], env={'PJ_NOCAL': '1'})
+                    x = np.array(wav_mono(p))
+                    c = np.concatenate([[0], np.cumsum(x ** 2)])
+                    B = 9600
+                    lv[m, v] = 10 * np.log10(max(float((c[B:] - c[:-B]).max()) / B, 1e-30))
+            ref = (lv[53, 16] + lv[74, 16]) / 2
+            low = min(lv[83, 16], lv[89, 16]) - ref
+            mono = all(lv[m, 32] > lv[m, 16] for m in (53, 74, 83, 89))
+            check(f'{inst}: soft strokes reach the top bars', low > -15 and mono,
+                  ' '.join(f'{m}: {lv[m, 16]:.1f}/{lv[m, 32]:.1f}' for m in (53, 74, 83, 89)) + f' dB (v16/v32); top {low:+.1f} dB re F3, D5')
 
 
 def electric_grand():
@@ -2279,13 +2828,57 @@ def electric_pianos():
         return f[m][np.argmax(S[m])]
     cents = 1200 * np.log2(peak(x[int(0.7 * fs):int(0.95 * fs)]) / peak(x[int(0.2 * fs):int(0.45 * fs)]))
     check('electric-piano-1: the pitch wheel bends', abs(cents - 200) < 5, f'{cents:+.0f} c at the wheel\'s top')
-    db = lambda s: 10 * np.log10(np.mean(s ** 2) + 1e-30)
+    # (the note's own partials, E3's first two: the tonebar under it, ~78 Hz, rings on through the
+    # felt, which bears on the tine; with the 2026-12-05 contact its ring at -63 dB set the floor)
+    def db(s):
+        S = np.abs(np.fft.rfft(s * np.hanning(len(s)), 1 << 16)) ** 2
+        f = np.fft.rfftfreq(1 << 16, 1 / fs)
+        return 10 * np.log10(sum(S[(f > k * 164.8 * 0.97) & (f < k * 164.8 * 1.03)].sum() for k in (1, 2)) + 1e-30)
     lv = []
     for ped in (0, 57, 127):
         fs, x = render(f'pedal {ped} on 52 80 wait 0.3 off 52 wait 0.6')
         lv.append(db(x[int(0.55 * fs):int(0.65 * fs)]) - db(x[int(0.2 * fs):int(0.3 * fs)]))
     check('electric-piano-1: a half pedal damps less', lv[0] + 6 < lv[1] < lv[2] - 6,
           ' / '.join(f'{v:+.0f}' for v in lv) + ' dB 0.3 s after the key (pedal up / half / down)')
+    # (2026-12-05) The soft end evened (the neoprene's contact, alpha 1.5, the strike lines regulated for it):
+    # every key E1..E7 at velocity 16, raw, dry, its first 0.4 s, the level less its cubic trend (was 3.7 dB sd).
+    ev = ' '.join(f'on {k} 16 wait 0.6 off {k} wait 0.3' for k in range(28, 101))
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, 'r.wav')
+        run(['-inst', 'electric-piano-1', '-room', 'dry', '-seq', ev, '-o', wav], env={'PJ_NOGMKEYS': '1', 'PJ_NOVELGAIN': '1'})
+        fs, x = wavfile.read(wav)
+    x = x.astype(float)
+    x = x.mean(1) if x.ndim > 1 else x
+    L = np.array([10 * np.log10(np.mean(x[int(i * 0.9 * fs):int((i * 0.9 + 0.4) * fs)] ** 2) + 1e-30) for i in range(73)])
+    kk = np.arange(73)
+    sd = float(np.std(L - np.polyval(np.polyfit(kk, L, 3), kk)))
+    check('electric-piano-1: an even soft touch', sd < 3.0, f'velocity 16, E1..E7: {sd:.1f} dB off the trend (sd)')
+    # (2026-12-05) Electric piano 2: the mod wheel brings the voice's LFO to the pitch (5.6 Hz, +-50 c at full);
+    # the line out's high-pass takes the detuned pairs' swing under 15 Hz.
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, 'r.wav')
+        run(['-inst', 'electric-piano-2', '-seq', 'wheel 1 on 69 90 wait 1.5 off 69', '-o', wav])
+        fs, x = wavfile.read(wav)
+    x = x.astype(float)
+    x = x.mean(1) if x.ndim > 1 else x
+    cs = []
+    for t in np.arange(0.2, 1.2, 0.02):
+        S = np.abs(np.fft.rfft(x[int(t * fs):int(t * fs) + 4096] * np.hanning(4096), 1 << 17))
+        f = np.fft.rfftfreq(1 << 17, 1 / fs)
+        m = (f > 400) & (f < 480)
+        cs.append(1200 * np.log2(f[m][np.argmax(S[m])] / 440))
+    swing = max(cs) - min(cs)
+    check('electric-piano-2: the mod wheel is a vibrato', 60 < swing < 130, f'A4 at full wheel: {swing:.0f} c peak to peak')
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, 'r.wav')
+        run(['-inst', 'electric-piano-2', '-seq', 'on 48 110 wait 2 off 48', '-o', wav])
+        fs, x = wavfile.read(wav)
+    x = x.astype(float)
+    x = x.mean(1) if x.ndim > 1 else x
+    S = np.abs(np.fft.rfft(x[:2 * fs] * np.hanning(2 * fs))) ** 2
+    f = np.fft.rfftfreq(2 * fs, 1 / fs)
+    low = 10 * np.log10(S[f < 15].sum() / S.sum() + 1e-30)
+    check('electric-piano-2: no swing under 15 Hz', low < -35, f'C3, velocity 110: {low:+.0f} dB of the note under 15 Hz')
 
 
 def piano():
@@ -2337,14 +2930,17 @@ def piano():
           f'press {press - top:.1f} dB, release {rel - top:.1f} dB under the chord; knob 0: {"silent" if not np.abs(x0).any() else "NOT silent"}')
     # Knob 0: the pedal's speed changes nothing (the old piano, byte for byte).
     slow = chord.replace('pedal 0', 'pedal 100 wait 0.02 pedal 70 wait 0.02 pedal 40 wait 0.02 pedal 0').replace('wait 3 pedal 100', 'wait 2.94 pedal 100')
-    _, a = render(slow, {'PJ_PIANO_PEDALNOISE': '0'})
     # (the half pedal off for it: with it, 70 and 40 lighten the dampers, rightly heard)
     _, a0 = render(slow, {'PJ_PIANO_PEDALNOISE': '0', 'PJ_PIANO_HALFPEDAL': '0'})
     _, b0 = render(slow.replace('pedal 100', 'pedal 127').replace('pedal 70', 'pedal 127').replace('pedal 40', 'pedal 0'),
                    {'PJ_PIANO_PEDALNOISE': '0', 'PJ_PIANO_HALFPEDAL': '0'})
     check('grand-piano: PJ_PIANO_PEDALNOISE=0 is the old piano (the pedal\'s speed unheard)', np.array_equal(a0, b0))
-    # A slow release (a continuous pedal over 60 ms) lands softer than the quick one.
-    _, s = render(slow)
+    # A slow release (a continuous pedal over 60 ms) lands softer than the quick one. (The half pedal off for it
+    # too: with it the pedal lets go at 70, where the reference without the noise seats its dampers at once, so
+    # the difference holds the chord's ringing over the slow fall, not the landing alone: -1.4 dB against -3.7.
+    # The half pedal's own release is heard, approved 2026-12-02.)
+    _, s = render(slow, {'PJ_PIANO_HALFPEDAL': '0'})
+    _, a = render(slow, {'PJ_PIANO_PEDALNOISE': '0', 'PJ_PIANO_HALFPEDAL': '0'})
     ts = peak50(s - a, fs, 3.9, 4.4)
     check('grand-piano: a slow release lands softer', ts < th - 3, f'{ts - th:.1f} dB against the quick one')
     # The strings' stretching: a loud bass blow (C2, A0 at 127) gains 1-6 dB in 2-5 kHz over its
@@ -2360,8 +2956,10 @@ def piano():
                 band[vel, k] = (10 * np.log10(X[(f >= 2000) & (f < 5000)].sum()), peak50(y, fs, 0, 0.5))
         gain = band[127, '0.7'][0] - band[127, '0'][0]
         mf = band[64, '0.7'][1] - band[64, '0'][1]
-        # (up to 6 dB: the grand's hammer reaches 7 m/s at 127 since 2026-12-02, the owner's, was 5.35; a harder blow stretches more)
-        check(f'grand-piano: MIDI {m} at 127 rings brighter for its stretch, 64 the same', 1 <= gain <= 6 and abs(mf) < 0.5,
+        # (up to 7 dB: the grand's hammer reaches 7 m/s at 127 since 2026-12-02, the owner's, was 5.35; a harder blow stretches more.
+        # The partials' bloom times are drawn (kPianoBloom), and the reading moves with them: over eight draws A0 +5.1 .. +6.4 dB
+        # (mean 5.76, sd 0.45), C2 +3.5 .. +4.6; 6 lay inside that spread, 2026-12-05)
+        check(f'grand-piano: MIDI {m} at 127 rings brighter for its stretch, 64 the same', 1 <= gain <= 7 and abs(mf) < 0.5,
               f'2-5 kHz {gain:+.1f} dB at 127; level at 64 {mf:+.2f} dB')
     # The middle's strike place (GrandPiano.md 10): moved at a note by the director (an A minor phrase: 1/10 by its key,
     # PJ_PIANO_STRIKEMODE) the same sound, bit for bit, as built there (PJ_PIANO_MIDSTRIKE 10); a C major phrase keeps the
@@ -2662,6 +3260,38 @@ def celesta():
         check(f'fuzz 10 s ({inst})', r.returncode == 0, r.stdout.strip())
     ns = cpu_time(['-inst', 'marimba', '-fuzz', '10', '1'], env={'PJ_NOCAL': '1'}) / (10 * 48000) * 1e9
     check('real-time margin (marimba, random playing)', ns < 2500, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
+    # A music box part written G3..G4 (its comb C4..C8) is moved up an octave as one, not folded key by key
+    # (PJ_MUSICBOX_PARTSHIFT, 2026-12-05): the line keeps its shape across C4.
+    import struct, tempfile
+    with tempfile.TemporaryDirectory() as d:
+        mid = os.path.join(d, 'mb.mid')
+        ev = b'\x00\xc0\x0a'
+        for k in (55, 57, 59, 60, 62, 64, 65, 67):
+            ev += bytes([0, 0x90, k, 90]) + b'\x81\x70' + bytes([0x80, k, 0])
+        ev += b'\x00\xff\x2f\x00'
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(ev)) + ev)
+        r = run(['-director', 'off', '-play', mid, '-o', os.path.join(d, 'mb.wav')])
+    said = (r.stdout or '') + (r.stderr or '')
+    check('music-box: a part under its comb moved up whole', 'music-box on channel 1: the part moved up 1 octave' in said,
+          'moved' if 'moved up' in said else 'folded key by key')
+    # The winds likewise (PJ_WIND_PARTSHIFT, 2026-12-05): a piccolo part written C4..A5 (its compass D5..B7), crossing D5
+    # back and forth, moved up an octave as one; a flute part with one low note keeps its octave (the note folds alone).
+    with tempfile.TemporaryDirectory() as d:
+        said = {}
+        for name, prog, line in (('piccolo', 72, (67, 69, 71, 72, 74, 76, 74, 72, 71, 72, 74, 77, 81, 79, 76, 72)),
+                                 ('flute', 73, (72, 74, 76, 77, 79, 81, 79, 77, 76, 74, 72, 71, 72, 74, 72, 57, 60, 64, 67, 72) * 3)):
+            mid = os.path.join(d, name + '.mid')
+            ev = bytes([0, 0xc0, prog])
+            for k in line:
+                ev += bytes([0, 0x90, k, 90]) + b'\x81\x70' + bytes([0x80, k, 0])
+            ev += b'\x00\xff\x2f\x00'
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(ev)) + ev)
+            r = run(['-director', 'off', '-play', mid, '-o', os.path.join(d, name + '.wav')])
+            said[name] = (r.stdout or '') + (r.stderr or '')
+    check('piccolo: a part under its compass moved up whole; a flute part with one low note not',
+          'piccolo on channel 1: the part moved up 1 octave' in said['piccolo'] and 'the part moved' not in said['flute'],
+          ('piccolo moved' if 'piccolo on channel 1: the part moved' in said['piccolo'] else 'piccolo folded key by key') +
+          (', the flute moved' if 'the part moved' in said['flute'] else ', the flute kept'))
 
 
 def harpsichord():
@@ -2713,6 +3343,37 @@ def guitars():
     owner: "G3 doesn't damp when I release the key"): a lone G3 let go leaves no open G."""
     for g in ('nylon-guitar', 'steel-guitar'):
         one_guitar(g)
+    high_keys()
+
+def high_keys():
+    """Keys above the top fret (2026-12-05, PJ_GUITAR_HIGHHARM): played at their pitch as harmonics, not folded down an
+    octave (`-inst nylon-guitar -note 88` played 660 Hz): the strongest peak between the key's lower octave and the key
+    lies at the key, within 15 c, and the note is not 20 dB under the top fret's."""
+    import numpy as np
+    from scipy.io import wavfile
+    def render(g, m):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'n.wav')
+            run(['-inst', g, '-room', 'dry', '-seq', f'on {m} 90 wait 0.6 off {m} wait 0.2', '-o', path])
+            fs, x = wavfile.read(path)
+        x = x.astype(float)
+        return fs, (x.mean(1) if x.ndim > 1 else x)
+    for g, top, keys in (('nylon-guitar', 83, (85, 88, 91)), ('steel-guitar', 84, (86, 88, 91)), ('jazz-guitar', 84, (86, 88)), ('clean-guitar', 85, (88, 91))):
+        fs, x = render(g, top)
+        ref = 10 * math.log10(np.mean(x[:int(0.4 * fs)] ** 2) + 1e-20)
+        res, ok = [], True
+        for m in keys:
+            fs, x = render(g, m)
+            seg = x[int(0.03 * fs):int(0.43 * fs)]
+            X = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 18))
+            fr = np.fft.rfftfreq(1 << 18, 1 / fs)
+            f0 = 440 * 2 ** ((m - 69) / 12)
+            sel = (fr > 0.47 * f0) & (fr < 1.03 * f0)
+            c = 1200 * math.log2(fr[np.argmax(X * sel)] / f0)
+            lv = 10 * math.log10(np.mean(x[:int(0.4 * fs)] ** 2) + 1e-20) - ref
+            ok = ok and abs(c) < 15 and lv > -20
+            res.append(f'{m} {c:+.0f} c {lv:+.0f} dB')
+        check(f'{g}: keys above the top fret sound at their pitch (harmonics)', ok, ', '.join(res) + f' (re the top fret {top})')
 
 def one_guitar(g):
     import numpy as np
@@ -2939,7 +3600,7 @@ def electric_guitars():
     src/guitaramp.cc; research/electric_guitars.md): in tune; the pickups' combs where they stand
     on the string (the neck pickup deaf to the open low E's 4th harmonic, the bridge one to its
     13th); the six strings balanced in the coil (their steel); velocity as the pick's depth; a
-    pitch bend pushes the highest fretted note and leaves the rest; the muted guitar's palm
+    pitch bend pushes a chord's fretted strings together, a bend down on a chord is the bar; the muted guitar's palm
     (a thud: the overtones soon gone, the fundamental in a quarter of a second); stable, real
     time."""
     import numpy as np
@@ -2981,17 +3642,39 @@ def electric_guitars():
         return 10 * math.log10(np.mean(x[int(0.01 * fs):int(0.21 * fs)] ** 2) + 1e-20)
     dv = loud(120) - loud(30)
     check('clean-guitar: velocity is the pick\'s depth', dv > 12, f'{dv:.0f} dB from velocity 30 to 120')
-    # A bend: D4 and G4 (both fretted), bent by half the wheel: G4 a semitone up, D4 where it was.
-    fs, x = render('on 62 90 on 67 90 wait 0.6 bend 0.5 wait 1.0 off 62 off 67')
+    # A bend: D4 and G4 (both fretted, one gesture), bent by half the wheel: both a semitone up (2026-12-05,
+    # PJ_GUITAR_CHORDBEND; =0: G4 alone, D4 where it was). Down by half the wheel: the bar, every string down, the dyad's
+    # mean a semitone, the two apart by their strings' stiffness (PJ_GUITAR_BAR).
     def peak(t0, t1, lo, hi):
         seg = x[int(t0 * fs):int(t1 * fs)] * np.hanning(int((t1 - t0) * fs))
         X = np.abs(np.fft.rfft(seg, 8 * len(seg)))
         fr = np.fft.rfftfreq(8 * len(seg), 1 / fs)
         m = (fr > lo) & (fr < hi)
         return fr[np.argmax(X * m)]
+    fs, x = render('on 62 90 on 67 90 wait 0.6 bend 0.5 wait 1.0 off 62 off 67', {'PJ_GUITAR_CHORDBEND': '0'})
     c_lo = 1200 * math.log2(peak(1.0, 1.5, 280, 310) / peak(0.1, 0.55, 280, 310))
     c_hi = 1200 * math.log2(peak(1.0, 1.5, 380, 440) / peak(0.1, 0.55, 380, 400))
-    check('clean-guitar: a bend pushes the top fretted string', abs(c_hi - 100) < 15 and abs(c_lo) < 5, f'G4 {c_hi:+.0f} c, D4 {c_lo:+.0f} c')
+    check('clean-guitar: PJ_GUITAR_CHORDBEND=0: a bend pushes the top fretted string alone', abs(c_hi - 100) < 15 and abs(c_lo) < 5, f'G4 {c_hi:+.0f} c, D4 {c_lo:+.0f} c')
+    fs, x = render('on 62 90 on 67 90 wait 0.6 bend 0.5 wait 1.0 off 62 off 67')
+    # (Above the unbent pitch only: before PJ_GUITAR_BENDMUTE the open D and G strings, free beside a chord, answered D4
+    # and G4 with their 2nd partials and rang on at them after the bend.)
+    c_lo = 1200 * math.log2(peak(1.0, 1.5, 302, 330) / peak(0.1, 0.55, 280, 310))
+    c_hi = 1200 * math.log2(peak(1.0, 1.5, 403, 440) / peak(0.1, 0.55, 380, 400))
+    check('clean-guitar: a bent dyad bends as one', abs(c_hi - 100) < 15 and abs(c_lo - 100) < 15, f'G4 {c_hi:+.0f} c, D4 {c_lo:+.0f} c')
+    # The hand lies on the strings it does not push (PJ_GUITAR_BENDMUTE): nothing left at the unbent D4 under the bend
+    # (free, the open D string's 2nd partial stood 10 dB over the bent D4).
+    def lvl(t0, t1, f):
+        seg = x[int(t0 * fs):int(t1 * fs)] * np.hanning(int((t1 - t0) * fs))
+        X = np.abs(np.fft.rfft(seg, 8 * len(seg)))
+        fr = np.fft.rfftfreq(8 * len(seg), 1 / fs)
+        return 20 * math.log10(X[(fr > f * 0.985) & (fr < f * 1.015)].max() + 1e-12)
+    left = lvl(1.0, 1.5, 293.66) - lvl(1.0, 1.5, 293.66 * 2 ** (1 / 12))
+    check('clean-guitar: under a bend the strings not pushed are muted', left < -30, f'the unbent D4 {left:+.0f} dB against the bent')
+    fs, x = render('on 62 90 on 67 90 wait 0.6 bend -0.5 wait 1.0 off 62 off 67')
+    c_lo = 1200 * math.log2(peak(1.0, 1.5, 250, 300) / peak(0.1, 0.55, 280, 310))
+    c_hi = 1200 * math.log2(peak(1.0, 1.5, 330, 400) / peak(0.1, 0.55, 380, 400))
+    check('clean-guitar: a dyad bent down is the bar (both down, a semitone on average, apart by their strings)',
+          c_lo < -20 and c_hi < -20 and abs(0.5 * (c_lo + c_hi) + 100) < 20 and abs(c_lo - c_hi) > 10, f'G4 {c_hi:+.0f} c, D4 {c_lo:+.0f} c')
     # The muted guitar (GM 29): the palm by the saddle. A note's fundamental to -30 dB within
     # 150-650 ms (the clean one rings on), its 4th harmonic within 120 ms (FluidR3's recorded
     # palm-muted guitar: 310-510 ms, 26-274 ms); from the pickups' EMF.
@@ -3762,11 +4445,14 @@ def electric_bass_amp():
         _, b, _ = render(line(v), {'PJ_BAMP_STUDIO': '0'})
         gr[v] = 4 - (rms(a, fs, 1, 3.8) - rms(b, fs, 1, 3.8))
     check('electric-bass: the optical compressor at mf and ff', 2 < gr[80] < 4.5 and 4.5 < gr[112] < 7.5, f'a line at v80 {gr[80]:.1f} dB of gain reduction, at v112 {gr[112]:.1f}')
-    fs, a, _ = render('on 28 100 wait 2 off 28')
-    _, b, _ = render('on 28 100 wait 2 off 28', {'PJ_BAMP_STUDIO': '0'})
+    held = ' '.join('on 28 100 wait 2 off 28 wait 0.5' for _ in range(5))
+    fs, a, _ = render(held)
+    _, b, _ = render(held, {'PJ_BAMP_STUDIO': '0'})
     # (A plucked note decays, and the gain reduction with it: what is asked is that it has come
-    # in by 0.3 s. A sustained sine's settling is tools/bassamp.cc's.)
-    g = {t: 4 - (rms(a, fs, t, t + 0.05) - rms(b, fs, t, t + 0.05)) for t in np.arange(0.05, 1.55, 0.05).round(2)}
+    # in by 0.3 s. A sustained sine's settling is tools/bassamp.cc's. The mean of five strokes: one stroke's own
+    # draws, +-7 % in depth, moved the reading at 0.3 s against its most across the 0.5 dB line, 2026-12-05.)
+    g = {t: float(np.mean([4 - (rms(a, fs, 2.5 * i + t, 2.5 * i + t + 0.05) - rms(b, fs, 2.5 * i + t, 2.5 * i + t + 0.05)) for i in range(5)]))
+         for t in np.arange(0.05, 1.55, 0.05).round(2)}
     check('electric-bass: the optical compressor comes in on a held E1', g[0.3] > max(g.values()) - 0.5,
           f'gain reduction at 0.1 / 0.2 / 0.3 / 0.6 / 1.0 / 1.5 s: ' + ' / '.join(f'{g[t]:.1f}' for t in (0.1, 0.2, 0.3, 0.6, 1.0, 1.5)) + f' dB (its most {max(g.values()):.1f})')
     # Velocity: the level (fast, 125 ms) from v40 to v120, at the DI and after the compressor; the
@@ -3898,18 +4584,20 @@ def pick_bass():
         return fs, (x.astype(float).mean(1) if x.ndim > 1 else x.astype(float))
     onset = lambda x: int(np.argmax(np.abs(x) > 0.01 * np.abs(x).max()))
     DI = {'PJ_EBASS_DI': '1'}
-    # Strokes: 48 A1s 0.2 s apart (each released 20 ms before the next): down, up, down ... (48, not 16: one stroke's own
-    # draws scatter it +-2 dB, and 16 read 1.3 to 3.5 dB by the player's stream alone; 160 strokes: 2.4)
-    seq = ' '.join('on 33 100 wait 0.18 off 33 wait 0.02' for _ in range(48))
+    # Strokes: 160 A1s 0.2 s apart (each released 20 ms before the next): down, up, down ... (160, not 16: one stroke's own
+    # draws scatter it +-2 dB, and 16 read 1.3 to 3.5 dB by the player's stream alone; 48 read the downs-only pair +0.8 dB
+    # apart after the player's re-seeding, 2026-12-05)
+    N = 160
+    seq = ' '.join('on 33 100 wait 0.18 off 33 wait 0.02' for _ in range(N))
     fs, x = render(seq, DI)
     on = onset(x)
-    lv = [10 * math.log10(np.mean(x[on + int((i * 0.2 + 0.005) * fs):on + int((i * 0.2 + 0.05) * fs)] ** 2)) for i in range(48)]
+    lv = [10 * math.log10(np.mean(x[on + int((i * 0.2 + 0.005) * fs):on + int((i * 0.2 + 0.05) * fs)] ** 2)) for i in range(N)]
     gap = float(np.median(lv[0::2]) - np.median(lv[1::2]))
     n20 = int(0.02 * fs)
-    cor = max(np.corrcoef(x[on + int(i * 0.2 * fs):on + int(i * 0.2 * fs) + n20], x[on + int((i + 1) * 0.2 * fs):on + int((i + 1) * 0.2 * fs) + n20])[0, 1] for i in range(47))
+    cor = max(np.corrcoef(x[on + int(i * 0.2 * fs):on + int(i * 0.2 * fs) + n20], x[on + int((i + 1) * 0.2 * fs):on + int((i + 1) * 0.2 * fs) + n20])[0, 1] for i in range(N - 1))
     fs, x = render(seq, dict(DI, PJ_PICK_DOWN='1'))
     on = onset(x)
-    lvd = [10 * math.log10(np.mean(x[on + int((i * 0.2 + 0.005) * fs):on + int((i * 0.2 + 0.05) * fs)] ** 2)) for i in range(48)]
+    lvd = [10 * math.log10(np.mean(x[on + int((i * 0.2 + 0.005) * fs):on + int((i * 0.2 + 0.05) * fs)] ** 2)) for i in range(N)]
     gapd = float(np.median(lvd[0::2]) - np.median(lvd[1::2]))
     check('pick-bass: up strokes a little weaker, each stroke its own', 1.5 <= gap <= 3 and cor < 0.95 and abs(gapd) < 0.7,
           f'A1 every 0.2 s: down over up {gap:.1f} dB (PJ_PICK_DOWN=1: {gapd:+.1f}); consecutive onsets (20 ms) correlate at most {cor:.2f}')
@@ -4754,7 +5442,10 @@ def fretless_bass():
 def clavi():
     """The Clavi (-inst clavi, src/clavi.cc): in tune, no blow-up, real time, and the
     release three semitones down (the tangent lets the whole string go: research/clavi.md 5)."""
-    out = [struck_cents('clavi', m, 1) for m in (40, 52, 64, 76)]
+    # (read by harmonics 1..8, as the ear hears a bass note's pitch: a beating key's fundamental is two
+    # swings ~1-2 Hz apart, and the fundamental alone read one of them, E2 -19 .. -43 c in one draw of
+    # the beats in three, +1 .. +3 c by its harmonics; 2026-12-05)
+    out = [struck_cents('clavi', m, 8) for m in (40, 52, 64, 76)]
     bad = [c for c in out if c is None or abs(c) > 15]
     check('clavi: in tune', not bad, ' '.join('silent' if c is None else f'{c:+d} c' for c in out))
     r = run(['-inst', 'clavi', '-fuzz', '10', '1'])
@@ -5095,16 +5786,26 @@ def cymbals():
         n = int(0.05 * fs)
         L = [10 * math.log10(np.mean(x[i:i + n] ** 2) + 1e-30) for i in range(int(2 * fs), int(6 * fs), n)]
         return -60 / np.polyfit(np.arange(len(L)) * 0.05, L, 1)[0]
-    fs, bl = render('on 49 110 wait 7', 'crash-cymbal')
-    _, li = render('on 49 110 wait 7', 'crash-cymbal', {'PJ_CYM_BLOOM': '0'})
-    _, s1 = render('on 49 50 wait 1', 'crash-cymbal')
-    _, s0 = render('on 49 50 wait 1', 'crash-cymbal', {'PJ_CYM_BLOOM': '0'})
-    burst = lvl(bl, fs, 0, 0.1, 3000, 8000) - lvl(li, fs, 0, 0.1, 3000, 8000)
-    tail = lvl(bl, fs, 2.9, 3.1) - lvl(li, fs, 2.9, 3.1)
-    tb, tl = slope(bl, fs), slope(li, fs)
-    soft = abs(lvl(s1, fs, 0, 1) - lvl(s0, fs, 0, 1))
-    check('crash-cymbal: a hard stroke bursts, its tail as long', burst > 2 and -5 < tail < 0.5 and abs(tb / tl - 1) < 0.1 and soft < 0.1,
-          f'3-8 kHz first 0.1 s {burst:+.1f} dB over the linear plate; at 3 s {tail:+.1f} dB, slope {tb:.1f} s ({tl:.1f}); velocity 50 {soft:.2f} dB')
+    lin = {'PJ_CYM_BLOOM': '0', 'PJ_CYM_NL': '0'}  # the linear plate: neither the bloom nor von Karman's
+    def burstcheck(name, on, lo_tail, hi_tail, soft_max):
+        fs, bl = render('on 49 110 wait 7', 'crash-cymbal', on)
+        _, li = render('on 49 110 wait 7', 'crash-cymbal', lin)
+        _, s1 = render('on 49 50 wait 1', 'crash-cymbal', on)
+        _, s0 = render('on 49 50 wait 1', 'crash-cymbal', lin)
+        burst = lvl(bl, fs, 0, 0.1, 3000, 8000) - lvl(li, fs, 0, 0.1, 3000, 8000)
+        tail = lvl(bl, fs, 2.9, 3.1) - lvl(li, fs, 2.9, 3.1)
+        tb, tl = slope(bl, fs), slope(li, fs)
+        soft = abs(lvl(s1, fs, 0, 1) - lvl(s0, fs, 0, 1))
+        check(f'crash-cymbal: a hard stroke bursts, its tail as long ({name})',
+              burst > 2 and lo_tail < tail < hi_tail and abs(tb / tl - 1) < 0.1 and soft < soft_max,
+              f'3-8 kHz first 0.1 s {burst:+.1f} dB over the linear plate; at 3 s {tail:+.1f} dB, slope {tb:.1f} s ({tl:.1f}); velocity 50 {soft:.2f} dB')
+    # The bloom alone, as approved 2026-11-27 (von Karman's off).
+    burstcheck('the bloom', {'PJ_CYM_NL': '0'}, -5, 0.5, 0.1)
+    # Von Karman's plate (PJ_CYM_NL, on since 2026-12-05, the owner: "made sounds more interesting"): it
+    # takes the bloom's place; its energy handed up rings on, so the tail at 3 s is louder (2026-12-05:
+    # +3.6 dB burst, +4.7 dB at 3 s, slope 8.2 / 8.5 s), and a velocity-50 stroke moves the core past
+    # the gate a little (0.31 dB).
+    burstcheck("von Karman's plate", None, -5, 7, 0.6)
     for inst, seed, env in (('ride-cymbal', '1', None), ('ride-cymbal-2', '2', None), ('crash-cymbal', '3', None),
                             ('crash-cymbal-2', '4', None), ('splash-cymbal', '5', {'PJ_CYM_BRUSH': '1'}),
                             ('china-cymbal', '6', None), ('ride-cymbal', '7', {'PJ_CYM_BRUSH': '1'})):
@@ -5276,6 +5977,38 @@ def drum_kits():
     fs, x, err = play([(0, bytes([0xc9, 48]))] + note(9, 480, 36, 100, 200), {'PJ_ORCH_KICK': '1'})
     check('drum kits: PJ_ORCH_KICK=1 puts the Orchestra kit\'s bass drum on the gran cassa', 'concert-bass-drum: the Orchestra kit' in err and np.abs(x).max() > 1e-3,
           (re.search(r'\(the bass drum: [^(]*', err) or [''])[0])
+    # General MIDI 2's keys calibrated as the kit's (PJ_DRUMCAL_GM2, src/drumcal_gm2_data.h, 2026-12-05): the jingle bell
+    # (83) near the tambourine (54) and the bell tree (84), each stroke's loudest 125 ms A-weighted, 2 s apart, the file's
+    # velocities and the tambourine's strokes as written (PJ_PLAY_VELMEDIAN, PJ_TAMB_PLAN off). Now +0.8, +1.6 dB over the
+    # tambourine at 96, 127, +3.0, +7.4, +4.5 over the bell tree (its glissando spreads its sound over a second, so it reads
+    # under the others at 125 ms); before +2.5, +3.2 and +15.0, +11.5, +9.3 (the planned tambourine 11 dB under it).
+    from scipy.signal import bilinear, lfilter
+    def aw(fs):
+        f1, f2, f3, f4 = 20.598997, 107.65265, 737.86223, 12194.217
+        num = [(2 * np.pi * f4) ** 2 * 10 ** (1.9997 / 20), 0, 0, 0, 0]
+        den = np.polymul(np.polymul(np.polymul([1, 4 * np.pi * f4, (2 * np.pi * f4) ** 2], [1, 4 * np.pi * f1, (2 * np.pi * f1) ** 2]), [1, 2 * np.pi * f3]), [1, 2 * np.pi * f2])
+        return bilinear(num, den, fs)
+    lev = {}
+    for v in (40, 96, 127):
+        ev = [(0, bytes([0xc9, 0]))]
+        for i, k in enumerate((54, 83, 84) * 2):
+            ev += note(9, 480 + 1920 * i, k, v, 150)
+        fs, x, err = play(ev, {'PJ_SWIRL': '0', 'PJ_TAMB_PLAN': '0', 'PJ_PLAY_VELMEDIAN': '1000'}, 'dry')
+        b, a = aw(fs)
+        y = lfilter(b, a, x)
+        n = int(0.125 * fs)
+        def at(i):
+            s = y[int((0.5 + 2 * i) * fs):int((1.7 + 2 * i) * fs)]
+            return 10 * np.log10(np.convolve(s * s, np.ones(n) / n, 'valid').max() + 1e-30)
+        for j, k in enumerate((54, 83, 84)):
+            lev[k, v] = 10 * np.log10((10 ** (at(j) / 10) + 10 ** (at(j + 3) / 10)) / 2)
+    # (the tambourine's soft strokes as written are 4-6 dB over its planned ones, which its row was measured on: only its
+    # 96 and 127 taken)
+    dj = [lev[83, v] - lev[54, v] for v in (96, 127)]
+    db_ = [lev[83, v] - lev[84, v] for v in (40, 96, 127)]
+    check('drum kits: the jingle bell (GM2 83) within 4 dB of the tambourine (velocity 96, 127) and 8 of the bell tree (40, 96, 127)',
+          all(abs(d) < 4 for d in dj) and all(abs(d) < 8 for d in db_), 'against the tambourine ' + ', '.join(f'{d:+.1f}' for d in dj) +
+          ' dB; the bell tree ' + ', '.join(f'{d:+.1f}' for d in db_) + ' dB')
     for f in (mid, wav):
         if os.path.exists(f):
             os.remove(f)
@@ -5345,7 +6078,9 @@ def hi_hat():
           res['open'][7] < 20 and res['closed'][7] < 20 and res['half'][6] > 20 * max(res['open'][6], res['closed'][6]),
           f'knocks/s 0.1-0.5 s: closed {res["closed"][7]:.0f}, half {res["half"][7]:.0f}, open {res["open"][7]:.0f}; '
           f'flatness closed {res["closed"][6]:.5f}, half {res["half"][6]:.4f}, open {res["open"][6]:.5f}')
-    check('hi-hat: half open decays between closed and open (to -40 dB)', res['closed'][2] < res['half'][2] < 0.85 * res['open'][2],
+    # (half over open to -40 dB by the seed, 2026-12-05, 12 seeds: 0.67 .. 1.04, mean 0.85 (the players' streams
+    # re-seeded by streamSeed; 0.84 before): three seeds' mean scatters round 0.85, so the bound is 0.9)
+    check('hi-hat: half open decays between closed and open (to -40 dB)', res['closed'][2] < res['half'][2] < 0.9 * res['open'][2],
           f'closed {res["closed"][2] * 1000:.0f}, half {res["half"][2] * 1000:.0f}, open {res["open"][2] * 1000:.0f} ms')
     check('hi-hat: the loosely held closed hat rings longer than the pressed, shorter than half open', res['closed'][2] < res['loose'][2] < res['half'][2],
           f'pressed {res["closed"][2] * 1000:.0f} ms, loose {res["loose"][2] * 1000:.0f} ms')
@@ -5719,6 +6454,82 @@ def hand_drums():
         rng.append(lafmax(hi, fs) - lafmax(lo, fs))
     check('hand drums: velocity 16 .. 127 on the GM curve (~30 dB)', all(22 < r < 40 for r in rng),
           ' '.join(f'{r:.1f}' for r in rng) + ' dB (conga, bongo, timbale)')
+    # The timbalero's own strokes (PJ_HD_STROKE 3, 4: every stroke so): the rimshot louder than the head's stroke
+    # and bright (the steel rim), the cascara on the shell about as loud as the head and bright.
+    def strokes(inst, seq, n, per, env):
+        wav = os.path.join(ROOT, 'tools', '.hand.wav')
+        run(['-inst', inst, '-room', 'dry', '-seq', seq, '-o', wav], env=dict({'PJ_NOCAL': '1'}, **env))
+        fs, x = wavfile.read(wav)
+        os.remove(wav)
+        x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+        # (K-weighted, ITU-R BS.1770 at 48 kHz: what is heard of a stroke, not its low end's energy)
+        from scipy.signal import lfilter
+        y = lfilter([1.0, -2.0, 1.0], [1, -1.99004745483398, 0.99007225036621],
+                    lfilter([1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, 0.73248077421585], x))
+        lv = [10 * math.log10(np.mean(y[int(i * per * fs):int((i * per + 0.4) * fs)] ** 2) + 1e-20) for i in range(n)]
+        seg = x[:int(0.3 * fs)]
+        sp_ = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+        f_ = np.fft.rfftfreq(len(seg), 1 / fs)
+        return np.array(lv), (f_ * sp_).sum() / sp_.sum()
+    seq = ' '.join(['on 65 100 wait 0.5 off 65'] * 4)
+    head, ch = strokes('timbale', seq, 4, 0.5, {})
+    rim, cr = strokes('timbale', seq, 4, 0.5, {'PJ_HD_STROKE': '3'})
+    cas, cc = strokes('timbale', seq, 4, 0.5, {'PJ_HD_STROKE': '4'})
+    check('timbale: the rimshot louder than the head, the cascara near it, both bright (the steel)',
+          3 < rim.mean() - head.mean() < 9 and -5 < cas.mean() - head.mean() < 3 and cr > 2000 and cc > 2000 and ch < 1000,
+          f'rimshot {rim.mean() - head.mean():+.1f} dB, cascara {cas.mean() - head.mean():+.1f} dB; centroids {ch:.0f}, {cr:.0f}, {cc:.0f} Hz')
+    # The free hand damping a rimshot's ring (PJ_TIMBAL_DAMPTEST: every head stroke damped 0.1 s after it): its
+    # tail from 0.15 s on far under the free one's, and the hand's touch a small sound.
+    def tail(env):
+        wav = os.path.join(ROOT, 'tools', '.hand.wav')
+        run(['-inst', 'timbale', '-room', 'dry', '-seq', 'on 65 100 wait 1 off 65', '-o', wav], env=dict({'PJ_NOCAL': '1', 'PJ_HD_STROKE': '3'}, **env))
+        fs, x = wavfile.read(wav)
+        os.remove(wav)
+        x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+        e = lambda a, b: 10 * math.log10(np.mean(x[int(a * fs):int(b * fs)] ** 2) + 1e-20)
+        return e(0.15, 0.35) - e(0, 0.05), e(0.095, 0.115) - e(0, 0.05)
+    free, _ = tail({})
+    held, touch = tail({'PJ_TIMBAL_DAMPTEST': '0.1'})
+    check('timbale: the hand damps a rimshot\'s ring within tens of ms, its touch soft', held < free - 20 and touch < -6,
+          f'0.15-0.35 s {free:.1f} -> {held:.1f} dB under the stroke; at the touch {touch:.1f} dB')
+    # The player's ear on the stroke's level (PJ_HD_AIM): 40 strokes at one velocity spread less than without.
+    sds = []
+    for inst, key in (('bongo', 60), ('conga', 63)):
+        seq = ' '.join([f'on {key} 100 wait 0.5 off {key}'] * 40)
+        sds.append((np.std(strokes(inst, seq, 40, 0.5, {})[0]), np.std(strokes(inst, seq, 40, 0.5, {'PJ_HD_AIM': '0'})[0])))
+    check('hand drums: one velocity\'s strokes even (the player\'s ear: the place\'s level taken back)',
+          sds[0][0] < 1.8 and sds[1][0] < 2.8 and all(a < b - 0.5 for a, b in sds),
+          ', '.join(f'{n} sd {a:.1f} dB (without {b:.1f})' for n, (a, b) in zip(('bongo', 'conga'), sds)))
+    # In a Cuban piece (a word in its name) a timbale part keeping time is played on the shell: the cascara.
+    import struct
+    def vlq(n):
+        out = [n & 0x7f]
+        n >>= 7
+        while n:
+            out.insert(0, (n & 0x7f) | 0x80)
+            n >>= 7
+        return bytes(out)
+    ev = [(0, b'\xff\x51\x03' + (500000).to_bytes(3, 'big'))]
+    for bar in range(8):  # (the cascara's bar of five eighths at 120 a minute, the low timbale, velocity 90 and 100)
+        for k, e8 in enumerate((0, 2, 3, 5, 7)):
+            tk = (bar * 8 + e8) * 240
+            ev += [(tk, bytes([0x99, 66, 100 if k == 0 else 90])), (tk + 100, bytes([0x89, 66, 0]))]
+    ev.append((8 * 8 * 240 + 960, bytes([0x99, 65, 120])))
+    ev.append((8 * 8 * 240 + 1060, bytes([0x89, 65, 0])))
+    ev.sort(key=lambda e_: e_[0])
+    body, last = b'', 0
+    for tk, d in ev:
+        body += vlq(tk - last) + d
+        last = tk
+    body += b'\x00\xff\x2f\x00'
+    mid = os.path.join(ROOT, 'tools', '.timbal_salsa.mid')
+    open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(body)) + body)
+    r = run(['-play', mid, '-o', os.devnull], env={'PJ_TIMBAL_LOG': '1'})
+    os.remove(mid)
+    kinds = re.findall(r'timbale [\d.]+ key \d+ v\d+: (\w+)', r.stderr)
+    nc = kinds.count('cascara')
+    check('timbale: a Cuban piece\'s steady part played on the shell (the cascara), after a rest the head',
+          len(kinds) == 41 and nc >= 30 and kinds[-1] != 'cascara', f'{nc} of {len(kinds)} on the shell, the last {kinds[-1] if kinds else "-"}')
     f, sp = spectrum(*render('darbuka', 61))
     dum = f[np.argmax(sp)]
     f, sp = spectrum(*render('darbuka', 60))
@@ -5905,7 +6716,7 @@ def accordions():
     # octave apart beating at ~0.5 Hz, 5 dB deep) moved the two windows' ratio by more than the bend did.)
     def bend_render(bent):
         trk = b''.join([vlq(0) + bytes([0xC0, 23]), vlq(0) + bytes([0x90, 69, 90]), vlq(1440) + bytes([0xE0, 0, 0x20 if bent else 0x40]),
-                        vlq(1440) + bytes([0x80, 69, 0])]) + b'\x00\xff\x2f\x00'
+                        vlq(2880) + bytes([0x80, 69, 0])]) + b'\x00\xff\x2f\x00'
         mid_path = os.path.join(ROOT, 'tools', '.bend.mid')
         with open(mid_path, 'wb') as fh:
             fh.write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
@@ -5920,14 +6731,34 @@ def accordions():
         sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 19))
         f = np.fft.rfftfreq(1 << 19, 1 / fs)
         m = (f > 400) & (f < 460)
+        # (2026-12-05: the bent note held 3 s and its level read over 2.5 s: a bend detunes the 4' from the 8'
+        # (the 4' bends less), and their beat of ~2 Hz swings the level 1-3 dB, more than the bend's own fall
+        # over 0.8 s windows; the octave pair's slow beat unbent likewise)
         return f[m][sp[m].argmax()], np.sqrt(np.mean(seg ** 2))
     fs, x = bend_render(False)
-    (_, u0), (_, u1) = pitch(0.6, 1.4), pitch(2.1, 2.9)
+    (_, u0), (_, u1) = pitch(0.6, 1.4), pitch(1.9, 4.4)
     fs, x = bend_render(True)
-    (f0, l0), (f1, l1) = pitch(0.6, 1.4), pitch(2.1, 2.9)
+    (f0, l0), (f1, l1) = pitch(0.6, 1.4), pitch(1.9, 4.4)
     bend, drop = 1200 * math.log2(f1 / f0), 20 * math.log10(l1 / l0) - 20 * math.log10(u1 / u0)
     check('bandoneon: pitch bend pulls the reeds down (EMS21: 10-35 c), a little quieter than unbent', -60 < bend < -8 and drop < 0,
           f'{bend:+.0f} c, {drop:+.1f} dB')
+    # The bellows by the air (PJ_ACC_BELLOWS): a soft chord runs them out later than a loud one; the bandoneón
+    # closes them through its valve in a rest, so a phrase after one opens (abriendo).
+    wav = os.path.join(ROOT, 'tools', '.accordion.wav')
+    def turns(inst, seq):
+        r = run(['-inst', inst, '-seq', seq, '-o', wav], env={'PJ_ACC_TRACE': '1'})
+        os.remove(wav)
+        return [(float(t), d) for t, d in re.findall(r'bellows ([\d.]+) s: (\S+) at', r.stderr)]
+    chord = lambda v: ' '.join(f'on {m} {v}' for m in (48, 60, 64, 67)) + ' wait 16 ' + ' '.join(f'off {m}' for m in (48, 60, 64, 67))
+    soft, loud = turns('accordion', chord(50)), turns('accordion', chord(115))
+    gap = lambda t: t[1][0] - t[0][0] if len(t) > 1 else 99
+    phrase = ' '.join(f'on {m} 90 wait 0.4 off {m}' for m in (69, 71, 72, 74))
+    r = run(['-inst', 'bandoneon', '-seq', f'{phrase} wait 1 {phrase} wait 1 {phrase}', '-o', wav], env={'PJ_ACC_TRACE': '1'})
+    os.remove(wav)
+    bn = re.findall(r'phrase (\w+)', r.stderr)
+    opens = len(bn) >= 3 and all(d == 'opening' for d in bn)
+    check('accordions: the bellows by the air (a stroke of a soft chord longer than a loud one); the bandoneon opens a phrase',
+          gap(soft) > 1.5 * gap(loud) and opens, f'stroke at 50 {gap(soft):.1f} s, at 115 {gap(loud):.1f} s; bandoneon phrases {' '.join(bn[:6])}')
     for inst in ('accordion', 'bandoneon'):
         r = run(['-inst', inst, '-fuzz', '10', '1'])
         check(f'fuzz 10 s ({inst})', r.returncode == 0, r.stdout.strip())
@@ -5988,6 +6819,11 @@ def harmonica():
     check('harmonica: chords take one breath (C4 v100 + D4 v40: blow; C E G v60 + D v70: blow, more notes; D F A B: draw)',
           c_ > -30 and d_ < -60 and min(ce, ee, ge) > -30 and de < -60 and min(draw) > -30,
           f'C {c_:.0f} D {d_:.0f} dB; C E G {ce:.0f} {ee:.0f} {ge:.0f}, D {de:.0f} dB; D F A B ' + ' '.join(f'{l:.0f}' for l in draw))
+    # The unvalved top holes (research/harmonica.md 10.6): the chamber's other reed swings, >= 20 dB under the note's.
+    r = run(['-inst', 'harmonica', '-seq', 'on 93 90 wait 1 off 93', '-o', wav], env={'PJ_HARP_PARTNER': '1'})
+    sw = [float(v) for v in re.findall(r'partner [\d.]+ um \(([-\d.]+) dB\)', r.stderr)[3:8]]
+    check('harmonica: an unvalved top hole\'s other reed swings a little (A6: >= 20 dB under)',
+          sw and -40 < max(sw) < -20, ' '.join(f'{v:.1f}' for v in sw) + ' dB')
     r = run(['-inst', 'harmonica', '-fuzz', '10', '3'], env={'PJ_HARP_CHECK': '1'})
     viol = re.search(r'(\d+) samples with blow and draw', r.stderr)
     check('harmonica: never blow and draw reeds driven at once (fuzz 10 s, chords and reversals)',
@@ -6142,6 +6978,18 @@ def reed_organ():
             peaks.append(f[i])
     beat = (max(peaks) - min(peaks)) if len(peaks) >= 2 else 0
     check('reed-organ: the Voix céleste beats ~1.5 a second at A4', 1.0 < beat < 2.2, f'{beat:.2f} Hz ({len(peaks)} peaks)')
+    # The double expression: a tune at v100 entering over a held v45 chord leaves the chord's wind (its own half).
+    def rise(env):  # (the chord's three fundamentals, which the tune's harmonics miss, before and under the tune)
+        fs, a = render('on 48 45 on 52 45 on 55 45 wait 1 on 72 100 wait 2 off 72 wait 0.5 off 48 off 52 off 55', env)
+        def fund(t0, t1):
+            seg = a[int(t0 * fs):int(t1 * fs)]
+            sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 18)) ** 2
+            f = np.fft.rfftfreq(1 << 18, 1 / fs)
+            return sum(sp[(f > h * 0.98) & (f < h * 1.02)].max() for h in (130.8, 164.8, 196.0))
+        return 10 * math.log10(fund(2.0, 2.6) / fund(0.35, 0.95))  # (windows of one length)
+    one, two = rise({'PJ_HARM_DOUBLE': '0'}), rise({})
+    check('reed-organ: the double expression: a loud tune does not lift the soft accompaniment in the other half',
+          abs(two) < 1.5 and one - two > 1.5, f'the chord fundamentals under the tune {one:+.1f} dB with one wind, {two:+.1f} dB with two')
     r = run(['-inst', 'reed-organ', '-fuzz', '10', '1'])
     check('fuzz 10 s (reed-organ)', r.returncode == 0, r.stdout.strip())
     seq = 'on 48 100 on 55 100 on 60 100 on 64 100 on 67 100 on 72 100 on 76 100 on 79 100 wait 10 ' + \
@@ -7071,7 +7919,9 @@ def tonewheel():
     peak = max((row_[1], row_[0]) for row_ in rows)
     end = [row_[1] for row_ in rows if 7.0 <= row_[0] <= 8.0]
     check('tonewheel: the fast switch on a long struck chord (just before it, slow again in its middle: the horn swells up and settles)',
-          'flicked fast on 1 held chord' in r_.stderr and 5 < peak[0] < 8 and 2 < peak[1] < 6 and max(end) < 1.2,
+          # (the upper cabinet's fast speed 6.67 x 1.1724 = 7.82 Hz, its motor hunting ~1 % (src/rotary.cc): up to 4 %
+          # over it on any draw of the cabinet's flaws; 8 Hz was within 2.3 % and failed on a re-roll at 8.01)
+          'flicked fast on 1 held chord' in r_.stderr and 5 < peak[0] < 6.67 * 1.1724 * 1.04 and 2 < peak[1] < 6 and max(end) < 1.2,
           f'horn up to {peak[0]:.2f} Hz at {peak[1]:.1f} s (the chord 2..8 s), {max(end):.2f} Hz by its end')
     def write_mid(ev_, tpq=480):
         ev_ = sorted(ev_, key=lambda e_: (e_[0], e_[1][0] & 0xf0 == 0x90))
@@ -7137,7 +7987,8 @@ def tonewheel():
     trk_ = b''.join(vlq(d) + bytes(e_) for d, e_ in ev_) + b'\x00\xff\x2f\x00'
     with open(mid, 'wb') as fh:
         fh.write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 960) + b'MTrk' + struct.pack('>I', len(trk_)) + trk_)
-    run(['-play', mid, '-room', 'dry', '-o', wav], env={'PJ_TONEWHEEL_HUM': '0', 'PJ_ROTARY_RELAY': '40'})  # (the relay at its measured level)
+    # (the relay at its measured level; the cabinet heard before the one key, PJ_ORGAN_PREKEY: a piece's organ is silent until its first)
+    run(['-play', mid, '-room', 'dry', '-o', wav], env={'PJ_TONEWHEEL_HUM': '0', 'PJ_ROTARY_RELAY': '40', 'PJ_ORGAN_PREKEY': '1'})
     fs, y = wavfile.read(wav)
     os.remove(wav)
     y = y.astype(float).mean(1)
@@ -7149,13 +8000,21 @@ def tonewheel():
     relay = 20 * math.log10(e[int(2.95 * fs):int(3.1 * fs)].max() / e[int(2.5 * fs):int(2.9 * fs)].max())
     rock = {'PJ_TONEWHEEL_PEDAL': '88', 'PJ_TONEWHEEL_UPPER': '888800000', 'PJ_TONEWHEEL_DIRT': '0', 'PJ_ROTARY_NOISE': '0'}
     seq = 'on 28 127 on 40 127 on 52 127 on 55 127 wait 3 off 28 off 40 off 52 off 55'
-    a_ = render(seq, rock, 'rock-organ')[1]
-    b2 = render(seq, dict(rock, PJ_ROTARY_RATTLEGAP='100'), 'rock-organ')[1]
-    hi = filtfilt(*butter(4, 2000 / (fs / 2), 'high'), a_ - b2)
-    rattle = 10 * math.log10(np.mean(hi ** 2) / np.mean(filtfilt(*butter(4, 2000 / (fs / 2), 'high'), b2) ** 2) + 1e-30)
-    check('tonewheel: the Rotary\'s flaws: the horn\'s wind, the relay\'s click, a loose panel\'s buzz',
-          wind > 4 and relay > 15 and -50 < rattle < -15,
-          f'wind fast +{wind:.0f} dB over slow; relay {relay:.0f} dB over the floor; the buzz {rattle:.0f} dB under the chord\'s highs')
+    # (the buzz over several organs' cabinets (their serials: each its four panels drawn anew): a real
+    # loose panel buzzes on any draw, about as loud (research/rotary.md 15: ~33 dB under the chord's
+    # highs), not on a lucky or unlucky one: each within 7 dB of that, their mean within 3)
+    rattles = []
+    for serial_ in ('1957', '3', '5', '7'):
+        e_ = dict(rock, PJ_TONEWHEEL_SERIAL=serial_)
+        a_ = render(seq, e_, 'rock-organ')[1]
+        b2 = render(seq, dict(e_, PJ_ROTARY_RATTLEGAP='100'), 'rock-organ')[1]
+        hi = filtfilt(*butter(4, 2000 / (fs / 2), 'high'), a_ - b2)
+        rattles.append(10 * math.log10(np.mean(hi ** 2) / np.mean(filtfilt(*butter(4, 2000 / (fs / 2), 'high'), b2) ** 2) + 1e-30))
+    rattle = 10 * math.log10(np.mean([10 ** (r_ / 10) for r_ in rattles]))
+    check('tonewheel: the Rotary\'s flaws: the horn\'s wind, the relay\'s click, a loose panel\'s buzz on any cabinets',
+          wind > 4 and relay > 15 and all(-40 < r_ < -26 for r_ in rattles) and -36 < rattle < -30,
+          f'wind fast +{wind:.0f} dB over slow; relay {relay:.0f} dB over the floor; the buzz {rattle:.1f} dB under the chord\'s highs '
+          f'(four organs: {", ".join(f"{r_:.1f}" for r_ in rattles)})')
     # In a room the Rotary radiates into it (its rays round the cabinet, each wall its own swirl,
     # the room's late field fed all round): a fuller, wider room than through close microphones.
     ev_ = [(0, [0xC0, 16]), (0, [0xB0, 82, 127])] + [(0, [0x90, m_, 100]) for m_ in (60, 64, 67, 72)] + \
@@ -7434,7 +8293,8 @@ def scrapers():
     """The guiro, cuica, vibraslap and pea whistle (src/scrapers.cc; research/scrapers_friction.md):
     the guiro's clicks at the stroke's speed over the notch spacing, the cuica speaking (stick-slip)
     and its thumb's glide, the mute an octave up, the whistle's pitch and the pea's trill, the
-    vibraslap's rattle about a second, velocity on the GM curve, no blow-up, real time."""
+    vibraslap's rattle about a second, velocity on the GM curve; the charrasca's strokes, ring and
+    touch against the owner's recordings; no blow-up, real time."""
     import numpy as np
     from scipy.io import wavfile
     from scipy.signal import butter, sosfiltfilt, lfilter
@@ -7512,17 +8372,83 @@ def scrapers():
         fs, lo_ = render(inst, f'on {key} 16 wait {wait}')
         _, hi_ = render(inst, f'on {key} 127 wait {wait}')
         rng.append(lafmax(hi_, fs) - lafmax(lo_, fs))
+    # The guiro's top: louder with velocity (guiroSpeedCap; the long stroke at 112 stood over 127 by the gourd's air).
+    def mean_level(key, vel, n=12):
+        fs, x = render('guiro', ' '.join([f'on {key} {vel} wait 0.8 off {key}'] * n))
+        return np.mean([10 * math.log10(np.mean(x[int(i * 0.8 * fs):int((i * 0.8 + 0.4) * fs)] ** 2) + 1e-20) for i in range(n)])
+    tops = [[mean_level(key, vel) for vel in (96, 112, 127)] for key in (74, 73)]
+    check('guiro: the hardest strokes not softer than the hard ones (96, 112, 127)',
+          all(t[1] > t[0] - 1 and t[2] > t[1] - 1 and t[2] > t[0] for t in tops),
+          '; '.join(' '.join(f'{v:.1f}' for v in t) + f' dB ({n})' for t, n in zip(tops, ('long', 'short'))))
     check('scrapers: velocity 16 .. 127 near the GM curve (~30 dB)', all(18 < r < 40 for r in rng),
           ' '.join(f'{r:.1f}' for r in rng) + ' dB (guiro long, short, cuica open, mute, vibraslap, whistle)')
-    for inst, seed in (('guiro', '1'), ('cuica', '2'), ('vibraslap', '3'), ('pea-whistle', '4')):
+    # The charrasca (research/scrapers_friction.md 6, fitted to the owner's two recordings; 73 down, 74 up,
+    # 75 down winding down, 76 the long stroke). Dry, six strokes of each 0.6 s apart, every reading the
+    # median of the six (each stroke draws its speed: one stroke's ring share ran 0.07 .. 0.69).
+    def dry(inst, seq):
+        wav = os.path.join(ROOT, 'tools', '.scraper.wav')
+        run(['-inst', inst, '-room', 'dry', '-seq', seq, '-o', wav])
+        fs, y = wavfile.read(wav)
+        os.remove(wav)
+        return fs, (y.astype(float).mean(1) if y.ndim > 1 else y.astype(float))
+    def strokes(key, vel, n=6):
+        fs, y = dry('charrasca', ' '.join(f'on {key} {vel} wait 0.05 off {key} wait 0.55' for _ in range(n)))
+        return fs, [y[int(i * 0.6 * fs):int((i + 1) * 0.6 * fs)] for i in range(n)]
+    def span90(s, fs):  # (ms holding the middle 90 % of a stroke's energy)
+        c = np.cumsum(s * s) / max((s * s).sum(), 1e-30)
+        return (np.searchsorted(c, 0.95) - np.searchsorted(c, 0.05)) / fs * 1000
+    en, sp_ = {}, {}
+    for key in (73, 74, 75, 76):
+        fs, ss = strokes(key, 100)
+        en[key] = np.median([10 * math.log10((s * s).sum() + 1e-30) for s in ss])
+        sp_[key] = np.median([span90(s, fs) for s in ss])
+    # The recordings: the long stroke 6.1 dB over the up, 90 % in ~204 ms; the short ones within 2 dB of
+    # one another, 45 .. 81 ms. Read here with a 5-95 % span (the research's own window gave the model
+    # 56-67 ms where this reads 70-90): windows 4 .. 9 dB, 150 .. 280 ms, 35 .. 120 ms, the shorts within 3 dB.
+    short = [en[k] - en[74] for k in (73, 75)]
+    check('charrasca: the long stroke ~6 dB over the up, ~0.2 s; the short ones alike, ~70 ms',
+          4 <= en[76] - en[74] <= 9 and 150 <= sp_[76] <= 280 and all(abs(d) <= 3 for d in short)
+          and all(35 <= sp_[k] <= 120 for k in (73, 74, 75)),
+          f'long {en[76] - en[74]:+.1f} dB over the up, down {short[0]:+.1f}, winding down {short[1]:+.1f}; 90 % in '
+          + ' '.join(f'{sp_[k]:.0f}' for k in (76, 74, 73, 75)) + ' ms (long, up, down, winding down)')
+    # Its ring (the recordings: 60-160 ms into a short stroke, the 3094/3124 Hz pair 47-58 % of what lies
+    # under 5 kHz, A-weighted): here unweighted (the weighting would lift the pair further), the median
+    # of six up strokes at least 0.25 within 2.95 .. 3.25 kHz (read 0.41 on 2026-12-05).
+    fs, ss = strokes(74, 100)
+    ring = []
+    for s in ss:
+        on = int(np.argmax(np.abs(s) > 0.05 * np.abs(s).max()))
+        seg = s[on + int(0.06 * fs):on + int(0.16 * fs)]
+        S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 15)) ** 2
+        f = np.fft.rfftfreq(1 << 15, 1 / fs)
+        ring.append(S[(f > 2950) & (f < 3250)].sum() / (S[f < 5000].sum() + 1e-30))
+    check('charrasca: its ring the 3.1 kHz pair (60-160 ms into a stroke)', np.median(ring) >= 0.25,
+          f'{np.median(ring):.2f} of the energy under 5 kHz (median of six; {min(ring):.2f} .. {max(ring):.2f})')
+    # Louder with velocity. Its range is narrower than the GM curve's ~30 dB the other scrapers keep
+    # (16 -> 127: ~17 dB up, ~14 long, 2026-12-05): a finding left to the drums' owner (weaknesses.md
+    # 2.10), so here a floor of 10 dB each and the order.
+    vr = []
+    for key in (74, 76):
+        lv = [np.median([lafmax(s, fs) for s in strokes(key, v, 4)[1]]) for v in (16, 64, 127)]
+        vr.append(lv)
+    check('charrasca: louder with velocity (16, 64, 127)', all(l[0] < l[1] < l[2] and l[2] - l[0] >= 10 for l in vr),
+          '; '.join(' '.join(f'{v:.1f}' for v in l) + f' dB ({n})' for l, n in zip(vr, ('up', 'long'))))
+    # Likeness: the six up strokes' first 150 ms, every pair, sample for sample. A notched scraper's
+    # strokes share the notches' rate, so they correlate more than a shaker's (maracas at most 0.18):
+    # the guiro's read up to 0.56, the charrasca's 0.61 (2026-12-05). Where a real one lies was not
+    # measured (the owner's recordings not compared so), so reported only, not a check.
+    hd = [s[:int(0.15 * fs)] for s in ss]
+    likeness = max(abs(np.corrcoef(hd[i], hd[j])[0, 1]) for i in range(6) for j in range(i + 1, 6))
+    info('charrasca: likeness of its up strokes (every pair of six, first 150 ms)', f'at most {likeness:.2f}')
+    for inst, seed in (('guiro', '1'), ('cuica', '2'), ('vibraslap', '3'), ('pea-whistle', '4'), ('charrasca', '5')):
         r = run(['-inst', inst, '-fuzz', '10', seed])
         check(f'fuzz 10 s ({inst})', r.returncode == 0, r.stdout.strip())
     ns = max(cpu_time(['-inst', inst, '-fuzz', '10', '1'], env={'PJ_NOCAL': '1'})
-             for inst in ('guiro', 'cuica', 'vibraslap', 'pea-whistle')) / (10 * 48000) * 1e9
+             for inst in ('guiro', 'cuica', 'vibraslap', 'pea-whistle', 'charrasca')) / (10 * 48000) * 1e9
     check('real-time margin (scrapers, random playing)', ns < 2500, f'{ns:.0f} ns/sample at most ({ns / 20833 * 100:.1f} % of a core)')
 
 def shakers():
-    """Maracas, shaker, cabasa, tambourine, jingle bell (src/shaker.cc; research/shakers.md): the
+    """Maracas, shaker, cabasa, tambourine, jingle bell, caxixi (src/shaker.cc; research/shakers.md): the
     maraca's chick and its rattle, each body's brightness, no two strokes alike, the cabasa's twist
     held as long as its key, velocity on the GM curve, no blow-up, real time."""
     import numpy as np
@@ -7595,11 +8521,40 @@ def shakers():
             c.append((sp * f).sum() / sp.sum())
         cen.append(np.median(c))
     check('tambourine: soft strokes darker than hard', cen[0] < cen[1] - 300, f'spectral centre {cen[0]:.0f} Hz at 30, {cen[1]:.0f} Hz at 120')
-    for inst, seed in (('maracas', '1'), ('shaker', '2'), ('cabasa', '3'), ('tambourine', '4'), ('jingle-bell', '5')):
+    # The caxixi (EthnicBeats.md 5.2; even keys the gourd, odd the woven side): its design gives the
+    # gourd's spectral centre 3.9-4.6 kHz, the basket's 2.6-3.2, the basket 4-9 dB under at equal
+    # velocity. One stroke's centre scatters +-600 Hz with its draws, so each reading is the median of six
+    # strokes at each of 40, 100, 127, and the windows a little wider than the design's: the gourd
+    # 3.4-5.2 kHz, the basket 2.4-3.8 and 600 Hz or more under it, 3-11 dB under. Then the shakers' own
+    # velocity window (22-38 dB from 16 to 127) and likeness (under 0.6).
+    gc, bc, under = [], [], []
+    for v in (40, 100, 127):
+        lv = []
+        for key, out in ((60, gc), (61, bc)):
+            fs, y = render('caxixi', ' '.join(f'on {key} {v} wait 0.06 off {key} wait 0.44' for _ in range(6)))
+            segs = [y[int(i * 0.5 * fs):int((i * 0.5 + 0.2) * fs)] for i in range(6)]
+            for s in segs:
+                sp = np.abs(np.fft.rfft(s)) ** 2
+                out.append((sp * np.fft.rfftfreq(len(s), 1 / fs)).sum() / (sp.sum() + 1e-30))
+            lv.append(np.median([lafmax(s, fs) for s in segs]))
+        under.append(lv[0] - lv[1])
+    g, b = np.median(gc), np.median(bc)
+    check('caxixi: the gourd bright, the woven side darker and softer', 3400 < g < 5200 and 2400 < b < 3800 and g - b >= 600
+          and all(3 <= u <= 11 for u in under),
+          f'spectral centre {g:.0f} Hz (gourd), {b:.0f} (basket); the basket under by ' + ' '.join(f'{u:.1f}' for u in under) + ' dB (40, 100, 127)')
+    fs, y = render('caxixi', 'on 60 100 wait 0.06 off 60 wait 0.44 ' * 3)
+    a = y[:int(0.15 * fs)]
+    cr = abs(np.corrcoef(a, y[int(1.0 * fs):int(1.0 * fs) + len(a)])[0, 1])
+    fs, y = render('caxixi', ' '.join(f'on 60 {v} wait 0.06 off 60 wait 0.74' for v in (16, 16, 127, 127)))
+    seg = lambda i: y[int(i * 0.8 * fs):int((i + 1) * 0.8 * fs)]
+    lo, hi = [10 * math.log10(np.mean([10 ** (lafmax(seg(i), fs) / 10) for i in p])) for p in ((0, 1), (2, 3))]
+    check('caxixi: no two strokes alike, velocity 16 to 127 on the GM curve', cr < 0.6 and 22 < hi - lo < 38,
+          f'correlation {cr:.2f}; {hi - lo:.1f} dB')
+    for inst, seed in (('maracas', '1'), ('shaker', '2'), ('cabasa', '3'), ('tambourine', '4'), ('jingle-bell', '5'), ('caxixi', '6')):
         r = run(['-inst', inst, '-fuzz', '10', seed])
         check(f'fuzz 10 s ({inst})', r.returncode == 0, r.stdout.strip())
     ns = max(cpu_time(['-inst', inst, '-fuzz', '10', '1'], env={'PJ_NOCAL': '1'})
-             for inst in ('maracas', 'tambourine')) / (10 * 48000) * 1e9
+             for inst in ('maracas', 'tambourine', 'caxixi')) / (10 * 48000) * 1e9
     check('real-time margin (shakers, random playing)', ns < 2500, f'{ns:.0f} ns/sample at most ({ns / 20833 * 100:.1f} % of a core)')
 
 
@@ -7964,6 +8919,14 @@ def voice_oohs():
     check('voice-oohs: darker than the aahs (1.5-5 kHz against the lows >= 10 dB further down)', hiO < hiA - 10,
           f'oohs {hiO:.1f} dB, aahs {hiA:.1f} dB')
     check('voice-oohs: a slower onset than the aahs (half level later)', upO > upA, f'oohs {upO * 1000:.0f} ms, aahs {upA * 1000:.0f} ms')
+    # The sopranos' top: past G5 they open the vowel toward [ɑ] (PJ_CHOIR_TOPOPEN), R1 able to follow f0; before
+    # 2026-12-05 C6 fell 12 dB under G5 (a rounded vowel's R1 ends near 770 Hz).
+    def lvl(key):
+        fs, x = render('voice-oohs', f'on {key} 90 wait 3 off {key}')
+        return 10 * np.log10(np.mean(x[int(1.0 * fs):int(3.0 * fs)] ** 2) + 1e-30)
+    top = [lvl(k) for k in (79, 81, 84)]
+    check('voice-oohs: the sopranos\' top carries (A5, C6 within 6 dB of G5)', min(top[1:]) > top[0] - 6,
+          ', '.join(f'{v:.1f}' for v in top) + ' dB')
     r = run(['-inst', 'voice-oohs', '-fuzz', '10', '1'])
     check('fuzz 10 s (voice-oohs)', r.returncode == 0, r.stdout.strip())
 
@@ -9176,6 +10139,7 @@ def brass_section():
           min(am[1:6]) >= 3.5 and all(0.5 <= v <= 3 for v in rate[1:3]),
           'AM sd ' + ' '.join(f'{v:.1f}' for v in am) + ' dB at ' + ' '.join(f'{v:.1f}' for v in rate) + ' Hz')
     # In tune: the unison where the lone trumpet is (the trumpet's own few cents), the seats a few cents apart.
+    # (2026-12-05: passes, sd 2.7 c: the seats' plain lips on the calibration's lip curve, PJ_LIPCURVE_SECTION; the history:)
     # (Failing since 2026-11-29, sd 5.6 c: open, for the ear. The seats' own cents are +2.8 -3.2
     # +0.8 -1.4 +3.8; the three trumpets sound 9 c under theirs, the trombones on theirs. A loud
     # trumpet is flat: alone, F4 at velocity 64 +0, 100 +4, 127 -10 c, Bb3 at 115 -17 c, and a
@@ -9401,6 +10365,27 @@ def lead_singer():
     r0, x0, (_, lg0), (_, le0) = third({'PJ_SINGER_HARMONY': '0'})
     check('lead singer: PJ_SINGER_HARMONY=0 sings the top line only (E-flat 4 >= 20 dB under the G4)', 'harmony 1' not in r0.stderr and le0 - lg0 < -20,
           f'E-flat 4 {le0 - lg0:+.1f} dB against G4')
+    # The key's velocity is the singer's effort (PJ_SINGER_VEL_DB): the same line at 20 sung softer than at 100 (by
+    # 4 dB or more, after the voice's 2:1 hold; before 2026-12-05 the same level), its held G4 still in tune.
+    def line_at(vel):
+        ev, first = vlq(0) + b'\xff\x51\x03' + (500000).to_bytes(3, 'big') + vlq(0) + bytes([0xC0, 85]), True
+        for k, d in ((60, 1), (62, 1), (64, 1), (65, 1), (67, 4)):
+            ev += vlq(480 if first else 0) + bytes([0x90, k, vel]) + vlq(480 * d) + bytes([0x80, k, 0]); first = False
+        ev += vlq(960) + b'\xff\x2f\x00'
+        with tempfile.TemporaryDirectory() as d:
+            mid, wav = os.path.join(d, 's.mid'), os.path.join(d, 's.wav')
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(ev)) + ev)
+            run(['-play', mid, '-room', 'dry', '-o', wav], env={'PJ_PLAY_RINGOUT': '0'})
+            fs, x = wavfile.read(wav)
+        x = x.astype(float).mean(1)
+        seg = x[int(3.0 * fs):int(4.2 * fs)]
+        sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 18))
+        f = np.fft.rfftfreq(1 << 18, 1 / fs)
+        k = np.argmax(sp * ((f > 300) & (f < 500)))
+        return x, 10 * np.log10(np.mean(x[int(0.5 * fs):int(4.2 * fs)] ** 2) + 1e-30), 1200 * math.log2(f[k] / 392.0)
+    (xs, ls, cs), (xl, ll, cl) = line_at(20), line_at(100)
+    check('lead singer: velocity sung (the line at 20 >= 4 dB under 100, its G4 within 15 c)',
+          np.isfinite(xs).all() and ll - ls >= 4 and abs(cs) <= 15, f'{ls - ll:+.1f} dB, G4 {cs:+.0f} c')
 
 def organ_janakkala():
     """The second church organ (-organ janakkala, after Janakkala, Porthan 1993; src/organplan.cc): a file's
@@ -9605,7 +10590,9 @@ def every_program():
     """Every General MIDI program's instrument (the list -inst prints, 1-128) plays three keys across its compass (-note's
     range where it has one; else 48, 60, 72), dry, at velocity 90: it renders, nothing is NaN or infinite, its peak
     stays under 4 (12 dB over full scale) and it is not silent (over -70 dB rms). A floor under the instruments with no
-    test of their own (weaknesses.md 2.10: such a list had gone stale, and a new instrument may have none yet)."""
+    test of their own (weaknesses.md 2.10: such a list had gone stale, and a new instrument may have none yet).
+    The same render, its keys after 0.5 s of nothing, checks weaknesses.md 2.7 on every program: nothing sounds before
+    the first key, and no standing offset (both once found: -41..-79 dB before a key, offsets -54..-78 dBFS)."""
     import concurrent.futures
     import numpy as np
     from scipy.io import wavfile
@@ -9622,21 +10609,38 @@ def every_program():
         if m:
             lo, hi = int(m.group(1)), int(m.group(2))
             keys = [lo + 2, (lo + hi) // 2, hi - 2]
-        seq = ' '.join(f'on {k} 90 wait 0.5 off {k}' for k in keys) + ' wait 0.5'
+        seq = 'wait 0.5 ' + ' '.join(f'on {k} 90 wait 0.5 off {k}' for k in keys) + ' wait 0.5'
         with tempfile.TemporaryDirectory() as d:
             wav = os.path.join(d, 'p.wav')
             r = run(['-inst', name, '-room', 'dry', '-seq', seq, '-o', wav])
             if r.returncode or not os.path.exists(wav):
-                return n, name, False, (r.stdout + r.stderr).strip()[-120:]
-            x = wavfile.read(wav)[1].astype(float)
+                return n, name, False, (r.stdout + r.stderr).strip()[-120:], 0.0, 0.0
+            fs, x = wavfile.read(wav)
+            x = x.astype(float)
         fin = bool(np.isfinite(x).all())
         pk = float(np.abs(x).max()) if fin else float('inf')
         rms = 20 * math.log10(math.sqrt(float(np.mean(x * x))) + 1e-30) if fin else 0.0
-        return n, name, fin and pk < 4 and rms > -70, f'peak {pk:.2f}, {rms:.0f} dB rms'
+        # Before the first key (0 .. 0.45 s; the key at 0.5): rms re full scale. Its offset: each channel's mean under a
+        # Hann window over the whole render (a plain mean reads the window's cut through slow content as an offset: the
+        # helicopter's rotor passages read -75 dBFS in 2.5 s, its 36 s mean -114; the window's reads -96).
+        y = x.reshape(len(x), -1) if fin else np.zeros((2, 1))
+        pre = 20 * math.log10(math.sqrt(float(np.mean(y[:int(0.45 * fs)] ** 2))) + 1e-30) if fin else 0.0
+        w = np.hanning(len(y))
+        dc = 20 * math.log10(max(abs(float((y[:, c] * w).sum() / w.sum())) for c in range(y.shape[1])) + 1e-30) if fin else 0.0
+        return n, name, fin and pk < 4 and rms > -70, f'peak {pk:.2f}, {rms:.0f} dB rms', pre, dc
     with concurrent.futures.ThreadPoolExecutor(8) as ex:
         res = list(ex.map(one, sorted(progs.items())))
-    bad = [f'{n} {name}: {why}' for n, name, ok, why in res if not ok]
+    bad = [f'{n} {name}: {why}' for n, name, ok, why, _, _ in res if not ok]
     check(f'every program sounds, finite and bounded ({len(res)} of 128 listed)', len(res) == 128 and not bad, '; '.join(bad))
+    # Limits: nothing before the key under -100 dBFS (the loudest on 2026-12-05: electric piano 1 -119, every other
+    # program under -158 or digital silence); the offset under -80 dBFS (the largest 2026-12-05: sci-fi -91, synth voice
+    # -94, helicopter -96: the synths' onsets' slow content, not offsets). Both bounds lie well under the old findings.
+    pre = sorted(((p, f'{n} {name}') for n, name, ok, why, p, dc in res), reverse=True)
+    dcs = sorted(((dc, f'{n} {name}') for n, name, ok, why, p, dc in res), reverse=True)
+    check('every program: silent before its first key (dry; under -100 dBFS)', pre[0][0] < -100,
+          'loudest ' + ', '.join(f'{s} {v:.0f}' for v, s in pre[:3] if v > -300) + ' dBFS' if pre[0][0] > -300 else 'all digital silence')
+    check('every program: no standing offset (dry; under -80 dBFS)', dcs[0][0] < -80,
+          'largest ' + ', '.join(f'{s} {v:.0f}' for v, s in dcs[:3]) + ' dBFS')
 
 def plucked_nan():
     """NaN recovery of the guitars, the electric basses, the struck strings and the double bass's
@@ -9727,6 +10731,29 @@ def pianist():
               f'{hit} of {len(onsets) - 1} chords changed, lags {min(lags or [0]):.0f}-{max(lags or [0]):.0f} ms '
               f'(median {statistics.median(lags or [0]):.0f}); '
               f'{len(melody)} changes elsewhere; the file\'s own pedal set aside')
+        # The electric grand (GM 3, Phrasing.md 3.1 item 11): pedalled by the same plan (its chords changed as the
+        # grand's), its bass under C3 cleared in the middle's 60 ms (its short, lossy wound strings) where the grand
+        # keeps the pedal up at least 120 ms; PJ_PIANIST_EGRAND=0 leaves it unpedalled (no plan).
+        smf(mid, ev, prog=2)
+        ups_spans = {}
+        for name, extra in (('egrand', {}), ('grand-rule', {'PJ_PIANIST_EGRANDCLEAR': '0.12'})):
+            r = run(['-pianist', '-play', mid, '-room', 'dry', '-o', wav],
+                    env=dict(env, PJ_PIANIST_LOG='2', PJ_PLAY_UNTIL='0.05', **extra))
+            p = pedals(r)
+            spans = [p[i + 1][0] - p[i][0] for i in range(len(p) - 1) if not p[i][1] and p[i + 1][1]]
+            ups_spans[name] = (spans, r.stderr)
+        sp, txt = ups_spans['egrand']
+        p = [(float(m.group(1)), m.group(2) == 'down') for m in re.finditer(r'pianist ch 1: pedal ([\d.]+) (up|down)', txt)]
+        hit = sum(any(abs(t - t0) < 0.06 for t, dn in p if not dn) for t0 in onsets[1:])
+        off = run(['-pianist', '-play', mid, '-room', 'dry', '-o', wav],
+                  env=dict(env, PJ_PIANIST_EGRAND='0', PJ_PLAY_UNTIL='0.05'))
+        g = ups_spans['grand-rule'][0]
+        check('pianist: the electric grand pedalled by the plan, its bass cleared in 60 ms (the grand\'s rule 120)',
+              'electric-grand' in txt and hit == len(onsets) - 1 and sp and min(sp) >= 0.059 and g and min(g) >= 0.119
+              and min(sp) < 0.119 and 'no part played by a piano with dampers' in off.stderr,
+              f'{hit} of {len(onsets) - 1} chords changed; shortest up {1000 * min(sp or [0]):.0f} ms '
+              f'(at 120: {1000 * min(g or [0]):.0f}); PJ_PIANIST_EGRAND=0: '
+              + ('no plan' if 'no part played' in off.stderr else 'planned'))
         # A Bach-like two-part invention: sixteenths by step in the right hand, eighths in the left.
         ev = []
         rh = [72, 74, 76, 77, 79, 77, 76, 74, 76, 77, 79, 81, 79, 77, 76, 74]
@@ -9835,6 +10862,285 @@ def vib_wheel():
                 check('vibrato wheel: ' + m.group(2), m.group(1) == 'ok  ', m.group(3))
         check('vibrato wheel: every check ran', n >= 33 and r.returncode == 0, f'{n} checks, exit {r.returncode}')
 
+def file_controllers():
+    """A file's tuning and portamento controllers (src/midifile.cc, src/ensemble.cc; weaknesses.md 2.4): a coarse
+    tuning (RPN 2) moves the channel's keys, a fine tuning (RPN 1) tunes its wheel, CC 65 / 5 slide a synthesizer's
+    keys at the file's rate."""
+    import numpy as np
+    from scipy.io import wavfile
+    def vlq(n):
+        b = [n & 127]
+        n >>= 7
+        while n:
+            b.insert(0, (n & 127) | 128)
+            n >>= 7
+        return bytes(b)
+    mid, wav = os.path.join(ROOT, 'tools', '.fctl.mid'), os.path.join(ROOT, 'tools', '.fctl.wav')
+    def play(ev, env=None):  # ev: (tick, bytes), 480 a quarter at 120
+        trk, last = b'', 0
+        for t, m in sorted(ev, key=lambda e: e[0]):
+            trk += vlq(t - last) + m
+            last = t
+        trk += b'\x00\xff\x2f\x00'
+        with open(mid, 'wb') as f:
+            f.write(b'MThd' + (6).to_bytes(4, 'big') + (0).to_bytes(2, 'big') + (1).to_bytes(2, 'big') + (480).to_bytes(2, 'big'))
+            f.write(b'MTrk' + len(trk).to_bytes(4, 'big') + trk)
+        r = run(['-play', mid, '-o', wav, '-room', 'dry', '-director', 'off'], env=env)
+        fs, x = wavfile.read(wav)
+        x = x.astype(float)
+        return fs, (x.mean(1) if x.ndim > 1 else x), r.stderr
+    def rpn(lsb, val):
+        return [(0, bytes([0xb0, 101, 0])), (0, bytes([0xb0, 100, lsb])), (0, bytes([0xb0, 6, val])), (0, bytes([0xb0, 101, 127])), (0, bytes([0xb0, 100, 127]))]
+    def note(t, k, d):
+        return [(t, bytes([0x90, k, 90])), (t + d, bytes([0x80, k, 0]))]
+    def hz(x, fs, a, b, lo, hi):
+        seg = x[int(a * fs):int(b * fs)]
+        n = 1 << 18
+        sp = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), n))
+        f = np.fft.rfftfreq(n, 1 / fs)
+        m = (f > lo) & (f < hi)
+        return f[m][np.argmax(sp[m])]
+    _, _, err = play([(0, bytes([0xc0, 33]))] + rpn(2, 52) + note(480, 45, 960))
+    _, _, err0 = play([(0, bytes([0xc0, 33]))] + rpn(2, 52) + note(480, 45, 960), {'PJ_COARSE_TUNE': '0'})
+    check('file controllers: a coarse tuning of -12 (RPN 2) moves the bass part an octave down',
+          'coarse tuning, RPN 2: 1 notes moved' in err and 'coarse tuning' not in err0, err[-200:] if 'coarse' not in err else 'said')
+    fs, x, _ = play([(0, bytes([0xc0, 80]))] + rpn(1, 80) + note(480, 69, 1920))
+    fs0, x0, _ = play([(0, bytes([0xc0, 80]))] + rpn(1, 80) + note(480, 69, 1920), {'PJ_FINE_TUNE': '0'})
+    c = 1200 * math.log2(hz(x, fs, 1.0, 2.2, 400, 480) / hz(x0, fs0, 1.0, 2.2, 400, 480))
+    check('file controllers: a fine tuning of +25 c (RPN 1) tunes a lead +25 c', 20 < c < 30, f'{c:+.1f} c')
+    ev = [(0, bytes([0xc0, 81])), (0, bytes([0xb0, 65, 127])), (0, bytes([0xb0, 5, 64]))] + note(480, 57, 960) + note(1440, 69, 1920)
+    fs, x, _ = play(ev)
+    fs0, x0, _ = play(ev, {'PJ_PORTAMENTO': '0'})
+    # (where the plain key reaches A4, the sliding one is still on its way up from A3)
+    t = next(t for t in np.arange(1.3, 2.5, 0.005) if abs(hz(x0, fs0, t, t + 0.04, 180, 500) - 440) < 15)
+    f1 = hz(x, fs, t + 0.02, t + 0.06, 180, 500)
+    check('file controllers: portamento (CC 65 on, CC 5 64) slides a lead from A3 to A4', 230 < f1 < 420, f'{f1:.0f} Hz 20-60 ms in (no slide: 440)')
+
+# --- Guards on approved sounds and on the 2026-12-05 knobs (weaknesses.md 2.10).
+
+def _smf(path, events, bpm=120, progs=((0, 0),)):
+    """A one-track MIDI file: events (beat, status, a, b); progs (channel, program) set at the start."""
+    import struct
+    def vlq(n):
+        out = [n & 0x7f]
+        while n > 127:
+            n >>= 7
+            out.append(0x80 | (n & 0x7f))
+        return bytes(reversed(out))
+    tr = bytearray(b'\x00\xff\x51\x03' + int(60e6 / bpm).to_bytes(3, 'big'))
+    for ch, p in progs:
+        tr += b'\x00' + bytes([0xc0 | ch, p])
+    last = 0
+    for t, s, a, b in sorted(events, key=lambda e: (round(e[0] * 480), (e[1] & 0xf0) != 0x80)):
+        tk = round(t * 480)
+        tr += vlq(tk - last) + bytes([s, a, b])
+        last = tk
+    tr += b'\x00\xff\x2f\x00'
+    open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(tr)) + tr)
+
+def _render(args, env=None):
+    """Run the synth with -o into a temporary WAV: (rate, mono float signal, the run)."""
+    import numpy as np
+    from scipy.io import wavfile
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'x.wav')
+        r = run(args + ['-o', path], env=env)
+        if not os.path.exists(path):
+            return 48000, np.zeros(1), r
+        fs, x = wavfile.read(path)
+    x = x.astype(float)
+    return fs, (x.mean(1) if x.ndim > 1 else x), r
+
+def half_pedal_grand():
+    """The grand's half pedal (approved 2026-12-02, "cheaper half pedaling ok"; PJ_PIANO_HALFPEDAL, CC 64 38..76 the
+    dampers' rail carrying part of their weight): a chord let go with the pedal half down rings on between the
+    pedal up and the pedal down, clearly apart from both."""
+    import numpy as np
+    db = lambda s: 10 * np.log10(np.mean(s ** 2) + 1e-30)
+    lv = []
+    for ped in (0, 57, 127):
+        fs, x, _ = _render(['-inst', 'grand-piano', '-room', 'dry', '-seq',
+                            f'pedal {ped} on 48 80 on 60 80 on 64 80 wait 1 off 48 off 60 off 64 wait 1'])
+        # (0.3-0.6 s after the keys against the last 0.25 s before them)
+        lv.append(db(x[int(1.3 * fs):int(1.6 * fs)]) - db(x[int(0.7 * fs):int(0.95 * fs)]))
+    # (the dampers seated take a chord down ~70 dB in 0.3 s, a raised rail leaves it ringing, a few dB down; a
+    # half-seated felt must sit clearly between: 10 dB from each end is a damping anyone hears as neither)
+    check('grand piano: a half pedal damps less than up, more than down', lv[0] + 10 < lv[1] < lv[2] - 10,
+          ' / '.join(f'{v:+.0f}' for v in lv) + ' dB 0.3-0.6 s after the keys (pedal up / half / down)')
+
+def pianist_rhythm():
+    """No pedal on rhythm (the owner, 2026-12-04: the auto-pedal "terrible" on a walking bass; src/pianoplan.cc,
+    PJ_PIANIST_RHYTHM): a walking bass under shell-voiced comping is played dry by -pianist, where the same notes
+    taken as harmony are pedalled most of the time."""
+    import re as re_
+    ev = []
+    def note(b, d, k, v):
+        ev.extend([(b, 0x90, k, v), (b + d, 0x80, k, 0)])
+    walk = [[38, 40, 41, 43], [43, 41, 40, 38], [36, 38, 40, 43], [45, 43, 41, 40]] * 4
+    chords = [(53, 60, 64), (53, 59, 64), (52, 59, 64), (55, 61, 64)] * 4
+    for bar, (line, ch) in enumerate(zip(walk, chords)):
+        for q, k in enumerate(line):
+            note(4 * bar + q, 0.85, k, 72)  # (the bass: every beat, short, moving)
+        for k in ch:  # (the comping: the Charleston, short, one of two off the beat)
+            note(4 * bar, 0.4, k, 60)
+            note(4 * bar + 1.5, 0.35, k, 62)
+        note(4 * bar + 3.5, 0.3, ch[1] + 12, 64)
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 'w.mid'), os.path.join(d, 'w.wav')
+        _smf(mid, ev, bpm=132)
+        share = {}
+        for name, extra in (('rule', {}), ('off', {'PJ_PIANIST_RHYTHM': '0'})):
+            r = run(['-pianist', '-play', mid, '-room', 'dry', '-o', wav],
+                    env=dict({'PJ_NOCAL': '1', 'PJ_PLAY_UNTIL': '0.05', 'PJ_PIANIST_LOG': '1'}, **extra))
+            m = re_.search(r'pedal down (\d+) % of the time', r.stderr)
+            share[name] = (int(m.group(1)) if m else -1, 'rhythmical' in r.stderr)
+    # (dry: a pianist's walking bass and comping keep their rests; under 10 % leaves room for a touched long
+    # chord. Taken as harmony the same notes are pedalled chord by chord: over 40 % of the time)
+    check('pianist: a walking bass and comping played dry (the rhythm in the fingers)',
+          share['rule'][1] and 0 <= share['rule'][0] <= 10 and share['off'][0] > 40,
+          f"pedal down {share['rule'][0]} % ({'rhythmical' if share['rule'][1] else 'not read as rhythmical'}); "
+          f"as harmony (PJ_PIANIST_RHYTHM=0) {share['off'][0]} %")
+
+def doubled_piano():
+    """A doubled piano (the owner, 2026-12-01; src/midifile.cc foldDoubledPiano, PJ_PLAY_PIANODOUBLE): the same part on
+    the grand and the bright piano is played by the grand alone, at the velocity that gives the two together's level."""
+    import numpy as np, re as re_
+    ev = []
+    mel = [60, 64, 67, 72, 71, 67, 64, 62, 60, 65, 69, 72, 70, 67, 64, 60] * 2
+    for i, k in enumerate(mel):
+        for ch in (0, 1):
+            ev += [(i * 0.5, 0x90 | ch, k, 64), (i * 0.5 + 0.45, 0x80 | ch, k, 0)]
+    with tempfile.TemporaryDirectory() as d:
+        mid = os.path.join(d, 'd.mid')
+        _smf(mid, ev, bpm=100, progs=((0, 0), (1, 1)))
+        fs, x, r = _render(['-play', mid, '-room', 'dry'])
+        fs0, x0, r0 = _render(['-play', mid, '-room', 'dry'], env={'PJ_PLAY_PIANODOUBLE': '0'})
+    m = re_.search(r'the grand alone plays them: velocity (\d+), was (\d+)', r.stderr)
+    # (two pianos, unrelated in phase, add their powers: +3 dB, on General MIDI's curve 33.3 log10 v)
+    up = 33.3 * math.log10(int(m.group(1)) / int(m.group(2))) if m else 0
+    db = lambda s: 10 * np.log10(np.mean(s ** 2) + 1e-30)
+    dl = db(x) - db(x0)
+    check('doubled piano: the grand alone, 3 dB up, as loud as the two',
+          m is not None and 'playing: bright-piano' not in r.stderr and 'playing: bright-piano' in r0.stderr
+          and 2.5 <= up <= 3.5 and abs(dl) <= 1.5,
+          (f'velocity {m.group(2)} -> {m.group(1)} ({up:+.1f} dB on the GM curve); ' if m else 'not folded; ')
+          + f'level {dl:+.1f} dB against both pianos playing')
+
+def whistle_hold():
+    """The pea whistle's long call (GM 72) blown as long as the key is held, at least 0.45 s, at most 6 s
+    (2026-12-05, src/scrapers.cc, PJ_WHISTLE_HOLD); the short one (71) stays a toot whatever the key."""
+    import numpy as np
+    def length(k, hold):
+        fs, x, _ = _render(['-inst', 'pea-whistle', '-room', 'dry', '-seq', f'on {k} 100 wait {hold} off {k} wait 2'])
+        w = int(0.01 * fs)
+        e = np.array([10 * np.log10(np.mean(x[i:i + w] ** 2) + 1e-30) for i in range(0, len(x) - w, w)])
+        on = np.where(e > e.max() - 30)[0]  # (sounding: within 30 dB of its loudest)
+        return (on[-1] - on[0] + 1) * 0.01 if len(on) else 0
+    L = {(k, h): length(k, h) for k, h in ((72, 0.1), (72, 1.0), (72, 2.5), (71, 1.0))}
+    # (a blown whistle stops within a few tens of ms of the breath: the cavity's Q 25 at 3.2 kHz rings ~2.5 ms;
+    # the breath's own ramp the rest)
+    check('pea whistle: the long call as long as the key (0.45 s at least), the short one a toot',
+          0.4 <= L[72, 0.1] <= 0.65 and abs(L[72, 1.0] - 1.0) <= 0.15 and abs(L[72, 2.5] - 2.5) <= 0.15 and L[71, 1.0] <= 0.3,
+          f'72 held 0.1 / 1.0 / 2.5 s: {L[72, 0.1]:.2f} / {L[72, 1.0]:.2f} / {L[72, 2.5]:.2f} s; 71 held 1 s: {L[71, 1.0]:.2f} s')
+
+def synth_strings_attack():
+    """Synth Strings 1's bow (2026-12-05, src/lead.cc, PJ_SYNSTR1_ATTACK 0.12 s, was 0.28): its amplifier speaks
+    within the time a bowed section does; Synth Strings 2 and the slow strings no slower than their own."""
+    import numpy as np
+    rise = {}
+    for inst in ('synth-strings-1', 'synth-strings-2'):
+        fs, x, _ = _render(['-inst', inst, '-room', 'dry', '-seq', 'on 60 100 wait 2 off 60 wait 0.3'])
+        w = int(0.01 * fs)
+        e = np.array([10 * np.log10(np.mean(x[i:i + w] ** 2) + 1e-30) for i in range(0, int(1.9 * fs), w)])
+        held = np.median(e[100:180])
+        rise[inst] = (np.argmax(e > held - 3) - np.argmax(e > held - 40)) * 0.01
+    # (from 40 dB under the held level to 3 dB under it: 0.11 s at 0.12, 0.22 s at the old 0.28; a section's
+    # bows reach their level in ~0.1-0.15 s at a forte start)
+    check('synth strings 1: speaks within 0.17 s (its bow, 0.12)', rise['synth-strings-1'] <= 0.17 and rise['synth-strings-2'] <= 0.2,
+          ' / '.join(f'{rise[i]:.2f} s' for i in rise) + ' from -40 to -3 dB of the held level (synth strings 1 / 2)')
+
+def tunedperc_keyrows():
+    """The struck instruments' key rows fitted to the fonts' trend (tools/keytrend.py; PJ_TUNEDPERC_KEYROW;
+    "much better after", 2026-12-05): through -play (director off, dry), every key of GM's range at velocity 90
+    sounds level with its neighbours."""
+    import numpy as np
+    from scipy.signal import lfilter
+    def kweight(x):  # (BS.1770's K weighting at 48 kHz: the level as the fits read it)
+        x = lfilter([1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, 0.73248077421585], x)
+        return lfilter([1, -2, 1], [1, -1.99004745483398, 0.99007225036621], x)
+    res = {}
+    with tempfile.TemporaryDirectory() as d:
+        for name, prog, lo, hi, lim in (('celesta', 8, 48, 96, 1.0), ('music box', 10, 48, 96, 1.0),
+                                        ('kalimba', 108, 36, 84, 1.0), ('steel drums', 114, 36, 84, 1.0),
+                                        ('dulcimer', 15, 48, 96, 2.0), ('marimba', 12, 48, 96, 2.2)):
+            keys = list(range(lo, hi + 1))
+            ev = []
+            for i, k in enumerate(keys):  # (one key a second, held 0.5 s: no roll)
+                ev += [(2 * i + 1, 0x90, k, 90), (2 * i + 2, 0x80, k, 0)]
+            mid = os.path.join(d, f'{prog}.mid')
+            _smf(mid, ev, progs=((0, prog),))
+            fs, x, _ = _render(['-director', 'off', '-room', 'dry', '-play', mid], env={'PJ_PLAY_VELMEDIAN': '1000'})
+            if len(x) < fs * len(keys):
+                res[name] = (None, lim)
+                continue
+            y = kweight(x) ** 2
+            c = np.cumsum(np.r_[0, y])
+            w = int(0.4 * fs)
+            L = []
+            for i in range(len(keys)):  # (each key's loudest 400 ms in its second)
+                a, b = int((i + 0.5) * fs), int((i + 0.5) * fs) + int(0.9 * fs)
+                L.append(10 * np.log10((c[a + w:b + 1] - c[a:b + 1 - w]).max() / w + 1e-30))
+            st = np.diff(L)
+            res[name] = ((float(np.sqrt(np.mean(st ** 2))), float(np.abs(st).max())), lim)
+    # (a step of 1 dB between neighbouring keys is about the least a listener hears in a scale; the fonts' own
+    # trend steps 0.14-0.43 dB rms. The bars and tines kept within it; the dulcimer's courses beat and the
+    # marimba's tubes couple, each key its own: 2 dB rms for them. No one step of 6 dB or more anywhere)
+    bad = [n for n, (v, lim) in res.items() if v is None or v[0] > lim or v[1] >= 6]
+    check('tuned percussion: neighbouring keys level (the key rows)', not bad,
+          ', '.join(f'{n} ' + (f'{v[0]:.2f} rms, {v[1]:.1f} max' if v else 'no render') + f' (limit {lim})'
+                    for n, (v, lim) in res.items()) + ' dB')
+
+def pluck_brightness():
+    """A harder pluck lets go faster (2026-12-05: the koto's tsume, PJ_KOTO_SLIP; the banjo's, sitar's and shamisen's
+    picks, PJ_PICK_SLIPVEL; the kalimba's thumb, PJ_KALIMBA_SLIPVEL): the attack's spectral centre rises with the
+    velocity, as a real pluck's does. (Without the slip by velocity, 40 and 127 gave the same centre within 3 %.)"""
+    import numpy as np
+    out, bad = [], []
+    for inst, keys in (('koto', (55, 62, 74)), ('banjo', (55, 64, 76)), ('sitar', (50, 62, 74)),
+                       ('shamisen', (52, 62, 66)), ('kalimba', (60, 72))):
+        rs = []
+        for k in keys:
+            c = []
+            for v in (40, 127):
+                # (four strokes, each its own draws (the place, the hand): their median, so a re-roll of the
+                # streams moves it little)
+                fs, x, _ = _render(['-inst', inst, '-room', 'dry', '-seq', ' '.join([f'on {k} {v} wait 0.6 off {k} wait 0.1'] * 4)])
+                cs = []
+                for j in range(4):
+                    seg = x[int(0.7 * j * fs):int((0.7 * j + 0.6) * fs)]
+                    i0 = int(np.argmax(np.abs(seg) > 0.05 * np.abs(seg).max()))
+                    s = seg[i0:i0 + int(0.03 * fs)]  # (the first 30 ms)
+                    S = np.abs(np.fft.rfft(s * np.hanning(len(s)), 8192)) ** 2
+                    f = np.fft.rfftfreq(8192, 1 / fs)
+                    cs.append((S * f).sum() / max(S.sum(), 1e-30))
+                c.append(float(np.median(cs)))
+            rs.append(c[1] / c[0])
+            if not c[1] >= 1.1 * c[0]:  # (10 %: a clear brightening, the slip's 0.3 -> 0.1 ms)
+                bad.append(f'{inst} {k}')
+        out.append(f'{inst} ' + '/'.join(f'{r:.2f}' for r in rs))
+    check('plucks: brighter with velocity (the attack\'s centre, 127 over 40)', not bad,
+          '; '.join(out) + (f'; under 1.1: {bad}' if bad else ''))
+    # (the kalimba's C6: its first overtone at 6.2 kHz sat on the straight release's sinc null at every velocity,
+    # 1.00 here; the smooth release (PJ_KALIMBA_SMOOTH) leaves no null: 1.13-1.21)
+    hi = []
+    for v in (40, 127):
+        fs, x, _ = _render(['-inst', 'kalimba', '-room', 'dry', '-seq', f'on 84 {v} wait 0.6 off 84'])
+        i0 = int(np.argmax(np.abs(x) > 0.05 * np.abs(x).max()))
+        s = x[i0:i0 + int(0.03 * fs)]
+        S = np.abs(np.fft.rfft(s * np.hanning(len(s)), 8192)) ** 2
+        hi.append((S * np.fft.rfftfreq(8192, 1 / fs)).sum() / max(S.sum(), 1e-30))
+    check('plucks: the kalimba\'s C6 brighter at 127 than at 40', hi[1] >= 1.08 * hi[0], f'{hi[1] / hi[0]:.2f}')
+
 GROUPS = None  # (set below: every test group, in the order they run)
 
 def main():
@@ -9890,5 +11196,7 @@ def main():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, tails, rubato, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel)
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, file_controllers,
+              half_pedal_grand, pianist_rhythm, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
+              pluck_brightness)
     sys.exit(main())

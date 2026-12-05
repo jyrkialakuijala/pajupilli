@@ -57,7 +57,11 @@ class StickSnare {
     double x = 0;
     bool hit = false, pend = false;
     double pSpeed = 0, pR = 0, pTheta = 0, pMass = 0;
+    // (PJ_SSNARE_DENT) the film's dent round the tip that the head's modes cannot carry: the radius under
+    // which the modes' give stops (m; 0: none), 2 pi T (N/m)
+    double rt = 0, twoPiT = 0;
   };
+  double dent(const Stick& s, double f) const;
   // Down on the head, or on its way there: a stroke now is the other stick's, or waits.
   static bool busy(const Stick& s) { return s.on && (s.x > 0 || !s.hit); }
   void throwStick(Stick& s, double speed, double r, double theta, double mass);
@@ -105,15 +109,16 @@ class StickSnarePlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned s) override { rng_.reseed((uint64_t(4241) << 32) | s); }  // (kept: src/rng.h)
+  void seed(unsigned s) override;
   static double stickSpeed(int velocity, double dynamics);  // m/s
 
  private:
   double ur();
   void rollStep(double dt);
   StickSnareModel& m_;
-  Rng rng_{uint64_t(4241) << 32};  // (kept: src/rng.h)
+  Rng rng_{streamSeed(Stream::kStickSnarePlayer)};
   int hand_ = 0;
+  double since_ = 1e9;  // s since the last stroke
   // The roll: held, its velocity; the next hand stroke's time; the bounces
   // to come (time, hand, speed).
   bool rolling_ = false, rollKey_ = false;  // (rollKey_: key 36 down)

@@ -56,6 +56,8 @@ class ClapModel : public Tube {
   // angle: 0 closed and flat-on .. 1 well angled; < 0: as the hands choose (above). tight: 0 laid
   // back .. 1 together.
   void clap(double speed, double angle = -1, double tight = 0.5);
+  // Another voice: its claps' draws its own (the people stay whose they were built).
+  void seed(unsigned s) override { Tube::seed(s); rng_.reseed(streamSeed(Stream::kHandClapVoice, s)); }
   double testResponse() const override { return last_; }
   const float* takeSide(int n) override;
   void resetAir() override;
@@ -111,7 +113,7 @@ class ClapPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool) override {}
-  void seed(unsigned) override {}
+  void seed(unsigned) override {}  // (the model's: ClapModel::seed)
   static double speed(int velocity, double dynamics);  // m/s
 
  private:

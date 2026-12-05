@@ -16,6 +16,8 @@
 // stroke takes the stick, cloth or breath where it is).
 #pragma once
 
+#include <algorithm>
+
 #include <cstdint>
 #include <vector>
 
@@ -31,6 +33,9 @@ double& charrascaTune();
 constexpr double kCharrascaRing = 3108;
 
 bool scraper(const Instrument& inst);  // -inst guiro, charrasca, cuica, vibraslap, pea-whistle
+// The guiro stroke's top mean speed (m/s; the long stroke's PJ_GUIRO_VCAP, the short one's PJ_GUIRO_VCAPSHORT; 0:
+// none): the player's and the drum calibration's.
+double guiroSpeedCap(bool lng);
 
 // A resonance as a decaying rotation (complex state), driven by a force or
 // pressure each sample; its output is the imaginary part.
@@ -57,7 +62,7 @@ class ScraperModel : public Tube {
   // else it is lifted and set down again at the stroke's start.
   void scrape(double len, double dur, double press, bool connected = false);
   // The charrasca: its stroke (0 down, 1 long, 2 up, 3 down winding down), the press (N), the speed (x), the blow (x).
-  void rake(int stroke, double press, double speed, double force);
+  void rake(int stroke, double press, double speed, double force, double soft = 1);
   // The cuica: the cloth's stroke, peak speed (m/s), grip (N), duration (s),
   // the thumb's pitch ratio at the start and the end, extra damping (x).
   void rub(double speed, double grip, double dur, double thumb0, double thumb1, double damp);
@@ -65,9 +70,16 @@ class ScraperModel : public Tube {
   void slap(double speed);
   // The whistle: the breath (0 .. 1) for dur (s).
   void blow(double breath, double dur);
+  // The breath let go: the whistle ends now, but not before `least` s from its start.
+  void unblow(double least) { if (wt_ < wDur_) wDur_ = std::max(wt_, least); }
   bool asleep() const { return asleep_; }
   double testResponse() const override { return last_; }
   void resetAir() override;
+  // (each voice its own stream for what the model draws as it plays: the pins' blows, the whistle's breath)
+  void seed(unsigned s) override {
+    Tube::seed(s);
+    rng_.reseed(streamSeed(Stream::kScraperModel, uint64_t(kind_), 1, s));
+  }
   // Measurements (tests): impacts so far (guiro, vibraslap), the cuica's
   // head pitch ratio now, the whistle's pea rate.
   int impacts() const { return impacts_; }
@@ -140,7 +152,7 @@ class ScraperPlayer : public Performer {
  public:
   explicit ScraperPlayer(ScraperModel& m);
   void noteOn(int midi, int velocity) override;
-  void noteOff(int) override {}
+  void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
   void seed(unsigned s) override { rng_.reseed(familySeed((uint64_t(s) << 32) | 9157, Stream::kScraper, s)); }

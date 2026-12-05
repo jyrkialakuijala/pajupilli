@@ -87,7 +87,7 @@ A closed basket with a gourd disc for a bottom: up and down against the gourd, h
 Even keys are the gourd, odd ones the basket. 45 seeds in the shakers' 1-D simulation, which now knows its wall: the gourd's modes 2.7, 4.9 and
 7.9 kHz, the basket's 1.5, 2.9 and 5.6 kHz with a longer contact. All numbers **[design]**: no recording was measured.
 **[M]** centroid 3.9 to 4.6 kHz on the gourd, 2.6 to 3.2 on the basket; the basket 4 to 9 dB under the gourd at equal velocity. The whole song is
-as loud with any of the three (-25.2 to -25.3 LUFS). No tests.
+as loud with any of the three (-25.2 to -25.3 LUFS). Tests (2026-12-05) in `tools/test.py shakers`: the two sides' centres and levels, velocity, likeness.
 
 ## 6. Order of work
 

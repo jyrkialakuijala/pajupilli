@@ -1,6 +1,6 @@
 # Where the drummer plays brushes and where sticks: the director decides (study, 2026-12-01)
 
-Nothing here is built. The owner: "director could decide where brushes and where sticks", after pasted notes on how the swap is played.
+Nothing here was built when written. (2026-12-05: built since, section 7: the plan, computed and printed, `src/implplan.{h,cc}`, `PJ_DRUM_HANDS`; no sound is moved by it.) The owner: "director could decide where brushes and where sticks", after pasted notes on how the swap is played.
 [M] measured here, [pasted] the owner's pasted notes (not checked elsewhere), [memory], [plan]. No web search was made.
 
 ## 1. What exists

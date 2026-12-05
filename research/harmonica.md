@@ -834,3 +834,10 @@ accordion's reeds, with a half-band filter to 48 kHz.
   splits; the diatonic; throat vibrato habits (CC-driven vibrato only through the player's
   vibrato setting); fitting the spectrum in detail to `harmonica2.wav`.
 
+**2026-12-05:** the top four holes (13-16, D6-D7) unvalved (`PJ_HARP_UNVALVED` 4): the other reed of the
+chamber driven open by the same breath, in a cell of its own, its slot's leak counted in the hole; it swings 23-26 dB
+under the speaking reed (BAB98's 1/20) and the note loses 2.6-3.2 dB (the -play key row raised by as much until a
+refit). CC 2 the breath (`PJ_HARP_CC2`). Each voice its own breath noise (`Stream::kHarmonicaNoise`). Bends measured
+through -play: -50 c to F#5, -200 c to C5, none from G5 up; a mouth shrinking with the tract's tuning tried
+(`PJ_HARP_MOUTHV`, off: E5 gains -200 c, F5/F#5 lose -50 c). Still not: a shared chamber for the two reeds (the
+two-reed bend, overblows), slaps, tongue-block splits, the diatonic, the spectrum fit.

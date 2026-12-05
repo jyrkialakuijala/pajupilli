@@ -192,7 +192,8 @@ float DrumAir::couple(Membrane& top, Membrane& bottom, double dt) {
   const float *qt = top.q(), *vt = top.volume(), *qb = bottom.q(), *vb = bottom.volume();
   for (int k = 0; k < top.modes(); ++k) dv += double(vt[k]) * qt[k];
   for (int k = 0; k < bottom.modes(); ++k) dv -= double(vb[k]) * qb[k];
-  leak += (dv - leak) * (1 - std::exp(-2 * kPi * vent * dt));  // the vent lets the slow part out
+  if (vent != ventFor || dt != dtFor) { ventA = 1 - std::exp(-2 * kPi * vent * dt); ventFor = vent; dtFor = dt; }
+  leak += (dv - leak) * ventA;  // the vent lets the slow part out
   const float p = float(-kRho * kC * kC / volume * (dv - leak));
   float *ft = top.force(), *fb = bottom.force();
   for (int k = 0; k < top.modes(); ++k) ft[k] += p * vt[k];

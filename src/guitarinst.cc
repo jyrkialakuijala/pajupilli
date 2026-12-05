@@ -110,6 +110,7 @@ void GuitarModel::riff() {
     b.L = 4.2; b.R = 8.0e3; b.C = 120e-12; b.volts *= 0.67;
   }
   g_ = Guitar(instrument().fs, retuned(s, tuning_));
+  g_.seedVoice(voice_);
   riffed_ = true;
   if (!amp_) return;  // (PJ_EGTR_DI)
   amp_.reset(new GuitarAmp(instrument().fs, GuitarAmp::cockedWah()));
@@ -119,6 +120,7 @@ void GuitarModel::riff() {
   // (As loud as the stack on the same riff: kRiffTrim, K-weighted.)
   constexpr double kRiffTrim = 0.71;
   kAmpOut_ = float(kRiffTrim * knob("PJ_EGTR_OUT", 1.0));
+  seedVoice(voice_);
 }
 
 void GuitarModel::setTuning(const GuitarTuning& t) {
@@ -126,6 +128,7 @@ void GuitarModel::setTuning(const GuitarTuning& t) {
   tuning_ = t;
   if (riffed_) { riff(); return; }
   g_ = Guitar(instrument().fs, retuned(specFor(instrument()), t));
+  g_.seedVoice(voice_);
   nanSeen_ = 0;
 }
 
@@ -276,6 +279,25 @@ void GuitarPlayer::riffTime(int n) {
 
 double GuitarPlayer::ur() {
   return rng_.unit();
+}
+
+// The key's level as the stroke's depth (2026-12-05). Until then the table moved the velocity: the nylon's row runs from
+// -6.1 dB (G3) to +6.6 (C3), so a written 64 was picked as ~42 on G3 (on the flesh) and ~101 on C3 (nearly all nail):
+// colour by the sample sets' key levels. Now the hand evens the scale as a guitarist does, with the same stroke, harder
+// or lighter; the string and body are linear in the depth (the clean amp compresses ~1 %). What a hand cannot pull
+// (PJ_GUITAR_KEYFORCE_MM, 5 mm; a hard stroke ~3) is given up evenly over the dynamics in dB, as velocityRemap does.
+bool GuitarPlayer::voicesKeys() const {
+  static const bool kOn = knob("PJ_GUITAR_KEYFORCE", 1) > 0;
+  return kOn && !driven_ && !muted_ && (!electric_ || std::strcmp(m_.instrument().name, "clean-guitar") == 0);
+}
+
+double GuitarPlayer::keyDepth(int key, int velocity) const {
+  double db = keyDb_[size_t(key & 127)];
+  if (db == 0 || !voicesKeys()) return 1;
+  static const double kMost = knob("PJ_GUITAR_KEYFORCE_MM", 5.0), kTop = 3.0;  // (mm: the most; a hard stroke's)
+  const double over = db - 20 * std::log10(kMost / kTop);
+  if (over > 0) db -= over * std::clamp(std::log10(std::max(1, velocity)) / std::log10(127.0), 0.0, 1.0);
+  return std::pow(10.0, db / 20);
 }
 
 void GuitarPlayer::noteOn(int midi, int velocity) {
@@ -493,15 +515,23 @@ void GuitarPlayer::play() {
   std::sort(asked_.begin(), asked_.end(), [](const Asked& a, const Asked& b) { return a.midi < b.midi; });
   // More notes than strings: keep the bass and the top (the melody), drop inner voices, a note
   // whose pitch class sounds elsewhere in the chord first.
+  // With no doubling left (2026-12-05, PJ_GUITAR_DROPFIFTH; 0: the second lowest, as before): the bass's fifth, which the
+  // bass's own partials give, then the inner voice crowded nearest its neighbour (a second's cluster, the hardest to finger).
+  static const bool kDropFifth = knob("PJ_GUITAR_DROPFIFTH", 1) > 0;
   while (asked_.size() > size_t(Guitar::kStrings)) {
-    size_t drop = 1;
-    for (size_t i = 1; i + 1 < asked_.size(); ++i) {
-      bool doubled = false;
+    size_t drop = 0;
+    for (size_t i = 1; i + 1 < asked_.size() && !drop; ++i)
       for (size_t j = 0; j < asked_.size(); ++j)
-        if (j != i && asked_[j].midi % 12 == asked_[i].midi % 12) doubled = true;
-      if (doubled) { drop = i; break; }
+        if (j != i && asked_[j].midi % 12 == asked_[i].midi % 12) { drop = i; break; }
+    if (!drop && kDropFifth) {
+      for (size_t i = 1; i + 1 < asked_.size() && !drop; ++i)
+        if ((asked_[i].midi - asked_[0].midi) % 12 == 7) drop = i;
+      int gap = 99;
+      for (size_t i = 1; i + 1 < asked_.size() && !drop; ++i) gap = std::min(gap, std::min(asked_[i].midi - asked_[i - 1].midi, asked_[i + 1].midi - asked_[i].midi));
+      for (size_t i = 1; i + 1 < asked_.size() && !drop; ++i)
+        if (std::min(asked_[i].midi - asked_[i - 1].midi, asked_[i + 1].midi - asked_[i].midi) == gap) drop = i;
     }
-    asked_.erase(asked_.begin() + drop);
+    asked_.erase(asked_.begin() + (drop ? drop : 1));
   }
   // The distortion guitar (GM 31: research/distortion_guitar.md 8.1-8.2). A root and its fifth
   // low on the neck are a power chord: he adds the octave on the next string. And the palm on
@@ -602,9 +632,14 @@ void GuitarPlayer::play() {
     double hc = 0;
     const bool laid = fp && fp->n > 0 && !taken[fp->string] && harmonicAt(g.spec(), midi, fp->string, fp->n, hand_, &h, &hc);
     if (fp && fp->n == 0 && fp->string2 < 0) midi = fp->midi;
-    if (laid || (beyond_ && midi > top && harmonicSpot(g, midi, taken, hand_, &h))) {
+    // A key above the top fret: a harmonic at its pitch (natural, or touched 12 frets over a stopped note), as a guitarist
+    // reaches a line's peak; folded down an octave only where none lies free. Before 2026-12-05 only with -reinstrument:
+    // `-inst nylon-guitar -note 88` played 660 Hz. PJ_GUITAR_HIGHHARM=0: folded, as before.
+    static const bool kHighHarm = knob("PJ_GUITAR_HIGHHARM", 1) > 0;
+    if (laid || ((beyond_ || kHighHarm) && midi > top && harmonicSpot(g, midi, taken, hand_, &h))) {
       const double v = std::clamp(a.velocity, 1, 127) / 127.0;
-      const double depth = std::min(5e-3, (0.12e-3 + 2.4e-3 * std::pow(v, 1.5)) * h.dig * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) * (0.93 + 0.14 * ur()));
+      const double depth = std::min(5e-3, (0.12e-3 + 2.4e-3 * std::pow(v, 1.5)) * h.dig * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) * (0.93 + 0.14 * ur())) *
+                           keyDepth(key, a.velocity);
       taken[h.string] = true;
       if (note_on_[h.string] >= 0) g.damp(h.string, 1500);
       due_.push_back({0.004 + order * 0.004, h.string, h.fret, depth, 0.25 + 0.1 * ur(), 0.0035 - 0.0015 * v, h.where * (0.95 + 0.1 * ur()), 0, 0.0});
@@ -626,6 +661,7 @@ void GuitarPlayer::play() {
       vibCents_[h.string] = 0;
       vibW_[h.string].setAngle(0);
       bendString_ = -1;
+      bendSet_ = 0;
       lastMidi_ = -1;
       ++order;
       continue;
@@ -831,8 +867,8 @@ void GuitarPlayer::play() {
           where = (1.08 - 0.25 * v - 0.17 * std::clamp((v - 0.85) / 0.15, 0.0, 1.0)) * (0.95 + 0.1 * ur());
         }
       }
-      if (order == 0) bendString_ = -1;
-      if (fret > 0) bendString_ = best;  // (an open string cannot be pushed: the highest fretted note bends)
+      if (order == 0) bendString_ = -1, bendSet_ = 0;
+      if (fret > 0) bendString_ = best, bendSet_ |= 1u << best;  // (an open string cannot be pushed: the highest fretted note bends)
     }
     Guitar::Touch hand;
     if (bare && (electric_ || steel_)) {
@@ -852,13 +888,13 @@ void GuitarPlayer::play() {
       if (strum && strumWay_ < 0) nailNow *= 0.75;
       // (The thumb down and some into the top; the fingers up and some away from it.)
       if (!strum) angleNow = thumb ? 0.35 + 0.2 * ur() : kPiHalf * 2 + 0.35 + 0.2 * ur();
-      if (order == 0) bendString_ = -1;
-      if (fret > 0) bendString_ = best;
+      if (order == 0) bendString_ = -1, bendSet_ = 0;
+      if (fret > 0) bendString_ = best, bendSet_ |= 1u << best;
     }
     // (The nylon guitar's fingers: the highest fretted note picked bends too.)
     if (!electric_ && !steel_ && nylonBend()) {
-      if (order == 0) bendString_ = -1;
-      if (fret > 0) bendString_ = best;
+      if (order == 0) bendString_ = -1, bendSet_ = 0;
+      if (fret > 0) bendString_ = best, bendSet_ |= 1u << best;
     }
     if (strum && hs && strumWay_ < 0) {
       // The up stroke of a strum: as a single one's, thrown as a down stroke is, the other way (along the top alone the bridge
@@ -969,6 +1005,7 @@ void GuitarPlayer::play() {
     lineString_ = count == 1 && !strum ? best : -1;
     lineKey_ = key;
     let_[best].on = false;
+    depthNow *= keyDepth(key, a.velocity);
     due_.push_back({delay, best, scoop ? int(fret + jp->from) : fret, depthNow, angleNow, nailNow, where, strum ? (strumWay_ > 0 ? 1 : 2) : 0, (electric_ || steel_) && !bare ? 0.0 : clack, palm, palmAt, how});
     due_.back().bare = bare;
     due_.back().touched = fing >= 0;
@@ -1105,6 +1142,29 @@ void GuitarPlayer::render(float* out, int n) {
           majorPush = kMajor * pull_ * give;
         }
       }
+      // A chord the file bends (2026-12-05): every fretted string of the last gesture is pushed by the wheel, not its highest
+      // alone (which split a bent power chord into two pitches); a pre-bent dyad let down likewise. PJ_GUITAR_CHORDBEND=0: the
+      // highest only, as before. On the three-pickup solid-body (GM 28, 29) a chord bent down is a dive of the bar: every
+      // string goes, the open ones too, each by its own stiffness against its pull: a saddle moved by dx changes a string's
+      // tension by EA dx / L, its pitch by half of dT / T, and EA / T goes as sqrt(B / T) (B = pi^3 E d^4 / (64 T L^2)): low E
+      // 1.08, A 0.68, D 0.44, G 1.00, B 0.63, high E 0.35 (the plain G and the low E furthest, the chord warping as a
+      // bar's does), scaled so the strings held go down by the wheel on average. PJ_GUITAR_BAR=0: no bar (pushed alike);
+      // PJ_GUITAR_BARSPREAD 0: every string alike.
+      static const bool kChordBend = knob("PJ_GUITAR_CHORDBEND", 1) > 0;
+      static const double kBar = knob("PJ_GUITAR_BAR", 1), kBarSpread = knob("PJ_GUITAR_BARSPREAD", 1);
+      const bool chordBend = kChordBend && (bendSet_ & (bendSet_ - 1)) != 0;
+      const bool bar = chordBend && kBar > 0 && electric_ && !driven_ && roll_ < 0;
+      double barR[Guitar::kStrings] = {};
+      if (bar) {
+        double sum = 0;
+        int n = 0;
+        for (int s = 0; s < Guitar::kStrings; ++s) {
+          const GuitarString& st = g.spec().str[s];
+          barR[s] = std::pow(std::sqrt(st.B / st.tension), kBarSpread);
+          if (held_[s] || (heldNow == 0 && (bendSet_ >> s & 1))) { sum += barR[s]; ++n; }
+        }
+        for (double& r : barR) r /= n > 0 ? sum / n : 1.0;
+      }
       for (int s = 0; s < Guitar::kStrings; ++s) {
         if (glide_[s].on) continue;
         if (let_[s].on && !bent_[s]) { vib_[s] = mend_[s] = 0; continue; }  // (off its fret: nothing pushes it)
@@ -1207,7 +1267,20 @@ void GuitarPlayer::render(float* out, int n) {
         // (Nylon likewise only up: its strings are pushed as the steel's, further for the same pitch,
         // PJ_NYLON_BEND 0: the wheel not answered, as before.)
         const bool upOnly = steel_ || !electric_;
-        double pushed = (electric_ || steel_ || nylonBend()) && s == bendString_ ? 200 * (upOnly ? std::max(0.0, roll_) : roll_) : 0.0;
+        double pushed = 0;
+        if (electric_ || steel_ || nylonBend()) {
+          const double w = 200 * (upOnly ? std::max(0.0, roll_) : roll_);
+          if (bar) pushed = w * barR[s];
+          else if (chordBend ? (bendSet_ >> s & 1) != 0 : s == bendString_) pushed = w;
+          // (While fingers push strings, the hand lies on the others: a bend is played muted round it, every guitarist's
+          // first lesson in bending. Free, an open string beside a bent D4 + G4 answered both with its 2nd partial at
+          // -15 dB and rang on at the unbent pitch under the bend. PJ_GUITAR_BENDMUTE: that hand's damping, 1/s, as
+          // the electric's idle hand beside a line; 0: free, as before 2026-12-05. Not under the bar: every string goes.)
+          static const double kBendMute = knob("PJ_GUITAR_BENDMUTE", 40.0);
+          const bool pushing = chordBend ? (bendSet_ >> s & 1) != 0 : s == bendString_;
+          if (kBendMute > 0 && !bar && !hold_ && std::fabs(w) > 6 && !held_[s] && !pushing && ring_[s] <= 0 && !let_[s].on)
+            g.damp(s, kBendMute);
+        }
         // (The riff's pull: in from 30 to 110 ms, then half let back over the next 0.3 s.)
         if (riff_ && pullCents_[s] > 0 && fretOf_[s] > 0 && held_[s] && std::fabs(roll_) < 0.02) {
           const double u = std::clamp((age_[s] - 0.03) / 0.08, 0.0, 1.0), w = std::clamp((age_[s] - 0.14) / 0.3, 0.0, 1.0);

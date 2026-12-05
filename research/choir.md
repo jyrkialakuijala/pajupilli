@@ -1,6 +1,6 @@
 # Choirs (GM 53 "Choir Aahs", GM 54 "Voice Oohs"): research
 
-Status: research only (2026-11-19). Nothing here is implemented. In `src/midifile.cc` (around line
+Status: research only (2026-11-19). Nothing here was implemented when written. (2026-12-05: built since: `-inst choir`, GM 53, `src/choir.cc`, `src/singer.cc`; see MANUAL.md "Choir (Choir Aahs)".) In `src/midifile.cc` (around line
 198) General MIDI program 53 (counted from 1) is `{"choir", "pad-choir"}` and 54 is
 `{"voice-oohs", "synth-voice"}`. Neither "choir" nor "voice-oohs" exists yet, so both fall back.
 The building block exists: `src/singer.h/.cc`, a physical singer after the sister project

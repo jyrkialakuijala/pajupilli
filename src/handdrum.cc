@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstdio>
 #include <cstring>
 
 #include "knob.h"
@@ -146,6 +147,16 @@ int kindOf(const Instrument& inst) {
 }
 }  // namespace
 
+double handDrumAim() {
+  static const double k = knob("PJ_HD_AIM", 0.75);
+  return k;
+}
+
+bool& cubanPiece() {
+  static bool on = false;
+  return on;
+}
+
 bool handDrum(const Instrument& inst) {
   return std::strcmp(inst.name, "conga") == 0 || std::strcmp(inst.name, "bongo") == 0 ||
          std::strcmp(inst.name, "timbale") == 0 || std::strcmp(inst.name, "darbuka") == 0;
@@ -269,6 +280,7 @@ void HandDrum::strike(double speed, double r, double theta, const Gesture& gs, i
 
 void HandDrum::throwStriker(Striker& k, double speed, double r, double theta, const Gesture& gs) {
   shapeAt(r, theta, s_.band * gs.band, k.phi, k.gPhi);
+  k.r = r;
   k.mass = s_.mass * gs.mass;
   k.K = s_.K * gs.K;
   k.lift = s_.returnHz * gs.lift;
@@ -292,7 +304,49 @@ void HandDrum::throwStriker(Striker& k, double speed, double r, double theta, co
   quiet_ = 0;
 }
 
+// The stick on the steel shell. Its place takes each ring mode by the mode's shape there: on the rim
+// (the hoop over the head's edge) the modes as the head's rim drives them, all alike; on the wall below
+// it (the cascara's place, half way down the shell) the lowest wall mode less and the upper ones more
+// (a wall bends more than its stiffened edge; PJ_TIMBAL_SIDE: the shares there, a design). The stick
+// lands with its own mass, a hard wooden contact (Hertz, 1.5) on steel.
+void HandDrum::strikeShell(double speed, double m, bool side) {
+  if (s_.shellN == 0) return;
+  static const double kSide = knob("PJ_TIMBAL_SIDE", 1.0);
+  static const double kRim[4] = {1, 1, 1, 1}, kWall[4] = {0.7, 1.0, 1.15, 1.25};
+  for (int i = 0; i < 4; ++i) ss_.a[i] = side ? 1 + kSide * (kWall[i] - 1) : kRim[i];
+  ss_.m = m;
+  ss_.v = std::fabs(speed);
+  double y = 0;
+  for (int i = 0; i < s_.shellN; ++i) y += ss_.a[i] * sx_[i];
+  ss_.z = y - 1e-5;  // (just short of it: the stroke meets the shell as it rings)
+  ss_.active = true;
+  ss_.hit = false;
+  asleep_ = false;
+  quiet_ = 0;
+}
+
+void HandDrum::damp(double r, double theta, double force, double hold) {
+  static const double kMass = knob("PJ_TIMBAL_DAMPMASS", 0.1), kDampK = knob("PJ_TIMBAL_DAMPFLESH", 400);
+  static const double kSpeed = knob("PJ_TIMBAL_DAMPV", 0.12);
+  // (the fingers reach over the hoop: the shell's ring, which carries a rimshot's tail, damped there too)
+  static const double kRim = knob("PJ_TIMBAL_DAMPRIM", 80);
+  rimC_ = s_.shellN > 0 ? kRim : 0;
+  Gesture g;
+  g.mass = kMass / s_.mass;
+  g.K = 1e6 / s_.K;  // (flesh, not the stick)
+  g.lift = 0.5;
+  g.muteForce = force / s_.muteForce;
+  g.muteTime = hold / s_.muteTime;
+  g.muteDamp = kDampK / s_.muteDamp;
+  g.muteR = r;
+  g.click = 0.1;
+  strike(kSpeed, r, theta, g, 1);
+}
+
 void HandDrum::reset() {
+  rimC_ = 0;
+  ss_.active = false;
+  ss_.lastF = 0;
   head_.reset();
   for (Striker& k : st_) {
     k.active = k.pend = false;
@@ -368,20 +422,58 @@ float HandDrum::sample() {
     k.lastF = Fk;
     F += Fk;
   }
-  // The rim carries a share of a stroke near the edge into the steel shell.
-  double shellOut = 0;
+  // The rim carries a share of a stroke near the edge into the steel shell: by where this stroke landed
+  // (PJ_TIMBAL_RIMAT, 1; 0: the drum's nominal place for every stroke, as before).
+  double shellOut = 0, Fs = 0;
   if (s_.shellN > 0) {
-    const double edge = std::clamp((s_.where - 0.6) / 0.4, 0.0, 1.0);
-    const double Fr = F * s_.rimShare * edge;
-    double a = 0;
-    for (int i = 0; i < s_.shellN; ++i) {
-      const double acc = -sw_[i] * sw_[i] * sx_[i] - 2 * sg_[i] * sv_[i] + Fr / s_.shellMass;
-      sv_[i] += acc * dt_;
-      sx_[i] += sv_[i] * dt_;
-      a += sv_[i];
+    static const bool kAt = knob("PJ_TIMBAL_RIMAT", 1) > 0;
+    auto edge = [](double r) { return std::clamp((r - 0.6) / 0.4, 0.0, 1.0); };
+    double Fr = 0;
+    if (kAt) {
+      for (const Striker& k : st_) Fr += k.lastF * edge(k.r);
+    } else {
+      Fr = F * edge(s_.where);
     }
+    Fr *= s_.rimShare;
+    // The stick on the shell (strikeShell): its contact solved in four steps a sample (steel is stiff).
+    // (the damping hand on the rim, while it is down, lifting with it)
+    double cRim = 0;
+    if (rimC_ > 0) {
+      const Striker& k = st_[1];
+      if (k.mute && k.hit) cRim = rimC_ * std::min(1.0, k.muteLeft / k.muteFade);
+      else if (!k.active || !k.mute) rimC_ = 0;
+    }
+    double vRim = 0;
+    for (int i = 0; i < s_.shellN; ++i) vRim += sv_[i];
+    const int nSub = ss_.active ? 4 : 1;
+    const double h = dt_ / nSub;
+    static const double kK = knob("PJ_TIMBAL_SHELLK", 2e9);
+    for (int q = 0; q < nSub; ++q) {
+      double Fc = 0;
+      if (ss_.active) {
+        double y = 0, vy = 0;
+        for (int i = 0; i < s_.shellN; ++i) { y += ss_.a[i] * sx_[i]; vy += ss_.a[i] * sv_[i]; }
+        const double pen = ss_.z - y;
+        if (pen > 0) {
+          Fc = kK * pen * std::sqrt(pen) * std::max(0.0, 1 + 0.4 * (ss_.v - vy));
+          ss_.hit = true;
+        }
+        ss_.v -= Fc / ss_.m * h;
+        ss_.z += ss_.v * h;
+        if (ss_.hit && Fc == 0 && ss_.v < vy) ss_.active = false;  // (bounced off: the stick goes up)
+      }
+      for (int i = 0; i < s_.shellN; ++i) {
+        const double acc = -sw_[i] * sw_[i] * sx_[i] - 2 * sg_[i] * sv_[i] + (Fr + ss_.a[i] * Fc - cRim * vRim) / s_.shellMass;
+        sv_[i] += acc * h;
+        sx_[i] += sv_[i] * h;
+      }
+      Fs += Fc / nSub;
+    }
+    double a = 0;
+    for (int i = 0; i < s_.shellN; ++i) a += sv_[i];
     shellOut = shellK_ * (a - shellPrev_) * fs_;
     shellPrev_ = a;
+    ss_.lastF = float(Fs);
   }
   // The pipe's pressure at the head pushes it (as the air in a shell does).
   double U = 0;
@@ -428,11 +520,14 @@ float HandDrum::sample() {
   prev_ = sh;
   // The contact's own sound above the head's top.
   const float aC = float(std::exp(-2 * kPi * s_.head.top * dt_));
-  hpC_ = aC * (hpC_ + F - lastC_);
-  lastC_ = F;
+  // (with the stick's blow on the steel: the shell's higher modes, above the four, PJ_TIMBAL_SHELLCLICK)
+  static const float kShellClick = float(knob("PJ_TIMBAL_SHELLCLICK", 0.03));
+  const float Fall = F + kShellClick * ss_.lastF;
+  hpC_ = aC * (hpC_ + Fall - lastC_);
+  lastC_ = Fall;
   const float out = float(s_.gain * (yHead + footOut + shellOut + clickK_ * clickG_ * hpC_));
   if (!std::isfinite(out)) { reset(); return 0; }
-  if (std::fabs(out) < 1e-6f && !st_[0].active && !st_[1].active && !st_[0].pend && !st_[1].pend) {
+  if (std::fabs(out) < 1e-6f && !st_[0].active && !st_[1].active && !st_[0].pend && !st_[1].pend && !ss_.active) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
   } else {
     quiet_ = 0;
@@ -504,8 +599,16 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   // Where it lands: on a bongo's small head ~1 cm either way already changes its overtones
   // (nearer the rim brighter and ringier, further in drier): +-0.1 of its radius there, +-0.04
   // on a conga's. The left hand a little further in.
-  const double spread = m_.kind() == 1 ? 0.2 : 0.08;
-  double r = d.spec().where - (hand ? 0.04 : 0.0) + spread * (ur() - 0.5);
+  static const double kSpread = knob("PJ_HD_SPREAD", 1.0);  // (a factor on the place's scatter)
+  const double spread = (m_.kind() == 1 ? 0.2 : 0.08) * kSpread;
+  const double rHand = d.spec().where - (hand ? 0.04 : 0.0);
+  double r = rHand + spread * (ur() - 0.5);
+  // The player's ear (PJ_HD_AIM): where the hand lands moves the stroke's level, further in louder (the head's
+  // modes larger there; measured, 120 strokes at velocity 100, the level against the place: bongo 29 dB, conga
+  // 21-26 dB per radius), the bongo's +-0.1 alone +-3 dB. A player hears that and plays for the sound: the
+  // stroke's speed takes back PJ_HD_AIM of the place's level (its scatter; a rebound stroke's deeper place half
+  // of that: still the bigger one). aimDr: what is taken back (a share of the radius), aimW its weight.
+  double aimDr = r - rHand, aimW = 1;
   const double th = -kPi / 2 + (hand ? -0.35 : 0.35) + 0.4 * (ur() - 0.5);
   HandDrum::Gesture g;
   // Two strokes in a row on a drum, written the same: rarely played the same. The one off the
@@ -611,6 +714,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       partnerSpeed *= 0.9;
     }
   } else if (m_.kind() != 2) {
+    static const double kRebound = knob("PJ_HD_REBOUND", 1.0);  // (a factor on the rebound stroke's chance)
     const double open = ur();  // 0 closed, cupped fingers .. 1 a flat open hand
     g.band = 0.6 + 0.8 * open;
     g.K = 1.5 - 0.8 * open;
@@ -637,8 +741,14 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       g.muteR = std::max(0.2, r);
     } else if (partner) {  // a lighter tone, further in: drier
       r -= 0.08 + 0.08 * ur();
-    } else if (ur() < 0.12 + 0.25 * v) {  // a rebound stroke into the head
+    } else if (ur() < (0.12 + 0.25 * v) * kRebound) {  // a rebound stroke into the head
       r = d.spec().where - 0.15 - 0.15 * ur();
+      aimDr = r - rHand;
+      // (how much of a rebound stroke's deeper place is taken back: on a conga all of it (PJ_HD_REBOUNDW, 1;
+      // the owner, 2026-12-05: "perhaps 2 db better than 3 db"), so it stands +1.8 dB (high) and +2.2 (low) over
+      // the other open tones, where at 0.5 it stood +4.1 and +4.6; on a bongo half (+1.1, +2.1 already))
+      static const double kRebW = knob("PJ_HD_REBOUNDW", 1.0);
+      aimW = m_.kind() == 0 ? kRebW : 0.5;
       g.mass *= 1.6 + 0.6 * ur();
       g.K *= 0.7;
       g.band *= 1.3;
@@ -652,13 +762,114 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   } else if (mute) {
     g.muteForce = 1; g.muteTime = 1;
   }
+  // The timbalero's own strokes (PJ_TIMBAL_STROKES): the rimshot, the stick on the head by the rim and on
+  // the rim at once (its share of the stick's mass on the steel, PJ_TIMBAL_RIMM kg); the cascara, the stick
+  // on the shell's wall alone (PJ_TIMBAL_CASM kg, at PJ_TIMBAL_CASV of the stroke's speed: the pattern
+  // is played lighter than a head stroke and the wall rings back harder than the head).
+  if (m_.kind() == 2) {
+    static const double kRimM = knob("PJ_TIMBAL_RIMM", 0.012), kCasM = knob("PJ_TIMBAL_CASM", 0.008);
+    static const double kCasV = knob("PJ_TIMBAL_CASV", 0.65);
+    // (a soft stroke on the steel is a wrist's flick, a loud one the arm's: the speed by velocity a
+    // little steeper than on the head, PJ_TIMBAL_SHELLVX, equal at velocity 100. With it a shell
+    // stroke's range from velocity 16 to 127 is near the head's ~30 dB, not 20)
+    static const double kShellVx = knob("PJ_TIMBAL_SHELLVX", 0.45);
+    const double shellV = speed * fastPow(v / (100.0 / 127), kShellVx);
+    const TimbalStroke ts = timbalStroke(drum, velocity);
+    static const bool kLog = knob("PJ_TIMBAL_LOG", 0) > 0;
+    if (kLog) std::fprintf(stderr, "timbale %.2f key %d v%d: %s\n", SongClock::get().beat, midi, velocity, ts == kTRim ? "rimshot" : ts == kTCascara ? "cascara" : "head");
+    // (the damping hand's check after a head stroke: half a beat on (at least 0.18 s), if nothing has
+    // followed on either drum by then)
+    if (ts != kTCascara) {
+      ++dHeads_;
+      const SongClock& clk = SongClock::get();
+      const double bl = clk.valid ? clk.beatLen : 0.5;
+      static const double kTest = knob("PJ_TIMBAL_DAMPTEST", 0);  // (s: every head stroke damped so long after, for tests)
+      dAt_ = now_ + (kTest > 0 ? kTest : std::max(0.5 * bl, 0.18));
+      dDrum_ = drum;
+      dStrokeBeat_ = clk.beat;
+      dScore_ = ts == kTRim ? 1.0 : velocity >= velMean_[0] + 8 ? 0.85 : 0.45;
+    } else {
+      dAt_ = -1;
+    }
+    switch (ts) {
+      case kTRim:
+        r = 0.9 + 0.04 * tRng_.unit();
+        d.strikeShell(shellV, kRimM, false);
+        break;
+      case kTCascara:
+        d.strikeShell(shellV * kCasV * (1 + 0.04 * (tRng_.unit() - 0.5)), kCasM, true);
+        return;
+      default:
+        break;
+    }
+  }
   if (tight_ > 0) {  // (the fingers stay on the skin a little longer: shorter, a little higher)
     g.muteForce = std::max(g.muteForce, 0.25 + 1.0 * tight_);
     g.muteTime = std::max(g.muteTime, 0.2 + 1.2 * tight_);
     g.muteDamp = std::max(g.muteDamp, 0.25 + 1.0 * tight_);
     tight_ = 0;
   }
+  const double kAim = handDrumAim();
+  if (kAim > 0 && !(tek || ka) && stroke == kTone && m_.kind() != 2) {
+    // (dB a radius, by the level against the speed: 1.33 dB a dB of speed, velocity 16 .. 127 ~30 dB)
+    const double perR = m_.kind() == 1 ? 29.0 : 23.5;
+    partnerSpeed *= std::pow(10.0, kAim * aimW * perR * aimDr / 1.33 / 20);
+  }
+  static const bool kLogHd = knob("PJ_HD_LOG", 0) > 0;
+  if (kLogHd) std::fprintf(stderr, "handdrum %.3f key %d v%d r %.3f mass %.3f K %.3f band %.3f speed %.3f mute %.2f\n", now_, midi, velocity, r, g.mass, g.K, g.band, speed * partnerSpeed, g.muteForce);
   d.strike(speed * partnerSpeed, r, th, g, hand);
+}
+
+// Which stroke the timbalero plays for the file's note (-play: the song's clock). PJ_HD_STROKE 3: every
+// stroke a rimshot, 4 the cascara (for tests). PJ_TIMBAL_STROKES=0: the head alone, as before.
+//   - The cascara (in a Cuban piece, cubanPiece; PJ_TIMBAL_CASCARA 1: in any): while the part keeps time
+//     (in its last four beats 4 to 14 strokes, none under 0.11 s apart, three in four of them within 12
+//     of their median velocity, and so for three beats at least) the pattern is played on the shell, its
+//     accents too; it stays there while the part goes on so (3 or more strokes in four beats, none under
+//     0.09 s apart: a fill's sixteenths go back to the heads; a rest of a beat and a half ends it). A
+//     stroke 20 over the pattern's median is the head's.
+//   - The rimshot: an accent (12 over the recent mean, or 108 and over) on a beat, outside the cascara,
+//     that stands out (6 over every stroke of the last four beats, or after a rest of a beat and a half),
+//     at a chance of 0.6 on the high drum and 0.35 on the low.
+HandDrumPlayer::TimbalStroke HandDrumPlayer::timbalStroke(int drum, int velocity) {
+  static const double kForce = knob("PJ_HD_STROKE", -1);
+  if (kForce == 3) return kTRim;
+  if (kForce == 4) return kTCascara;
+  static const bool kOn = knob("PJ_TIMBAL_STROKES", 1) > 0;
+  const SongClock& clk = SongClock::get();
+  if (!kOn || !clk.valid || !clk.playing) return kTHead;
+  const double b = clk.beat, mean = velMean_[0];
+  velMean_[0] += 0.15 * (velocity - velMean_[0]);
+  tBeat_[tN_ % kTHist] = b;
+  tAt_[tN_ % kTHist] = now_;
+  tVel_[tN_ % kTHist] = velocity;
+  ++tN_;
+  int n = 0, vel[kTHist], before = 0;
+  double first = b, minGap = 1e9;
+  const double rest = tN_ > 1 ? b - tBeat_[(tN_ - 2) % kTHist] : 1e9;
+  for (int i = 1; i <= std::min(tN_, kTHist); ++i) {
+    const int k = (tN_ - i) % kTHist;
+    if (b - tBeat_[k] > 4.0) break;
+    vel[n++] = tVel_[k];
+    if (i > 1) before = std::max(before, tVel_[k]);
+    first = tBeat_[k];
+    if (i > 1) minGap = std::min(minGap, tAt_[(k + 1) % kTHist] - tAt_[k]);
+  }
+  std::sort(vel, vel + n);
+  const int median = n > 0 ? vel[n / 2] : velocity;
+  int near = 0;
+  for (int i = 0; i < n; ++i) near += std::abs(vel[i] - median) <= 12;
+  static const double kCasc = knob("PJ_TIMBAL_CASCARA", -1);  // (1: in any piece; 0: never; -1: a Cuban piece's)
+  if (kCasc == 0 || (kCasc < 0 && !cubanPiece()) || rest >= 1.5) cascara_ = false;
+  else if (cascara_) cascara_ = n >= 3 && minGap >= 0.09;
+  else cascara_ = n >= 4 && n <= 14 && minGap >= 0.11 && 4 * near >= 3 * n && b - first >= 3.0;
+  if (cascara_ && velocity < median + 20) return kTCascara;
+  // (an accent that stands out of what the part has just played, or a hit after a rest: not a pattern's
+  // own accents, which come round every bar)
+  const bool accent = (velocity >= mean + 12 || velocity >= 108) && (velocity >= before + 6 || rest >= 1.5);
+  const bool onBeat = std::fabs(b - std::round(b)) < 0.08;
+  if (accent && onBeat && tRng_.unit() < (drum == 0 ? 0.6 : 0.35)) return kTRim;
+  return kTHead;
 }
 
 // The darbuka's strokes (research/darbuka.md). The right hand: the dum, the fingers flat a third of the way
@@ -744,9 +955,50 @@ void HandDrumPlayer::darbukaStroke(int midi, int velocity) {
   d.strike(speed * k * roll, r, th, g, stroke == kKa ? 1 : 0);  // (the ka the left hand, the rest the right)
 }
 
+// The timbalero's damping hand (PJ_TIMBAL_DAMP, on; 0: none). At the check half a beat after a head stroke
+// with nothing played since (a rest), the free hand may come down on the ringing head. Which: the stroke's
+// own call (a rimshot 1, an accent 0.85, another 0.45), more where the rest falls at a phrase's end (over a
+// bar line, x1.3; every fourth bar's, x1.6). How often: the piece's habit, a share of head strokes drawn once
+// between PJ_TIMBAL_DAMPMIN and PJ_TIMBAL_DAMPMAX (5 % .. 30 %, the owner's), PJ_TIMBAL_DAMPSHARE to fix it;
+// the eagerness rises while the share is under the habit and falls over it, and never past the maximum.
+void HandDrumPlayer::dampCheck() {
+  static const bool kOn = knob("PJ_TIMBAL_DAMP", 1) > 0;
+  static const double kMin = knob("PJ_TIMBAL_DAMPMIN", 0.05), kMax = knob("PJ_TIMBAL_DAMPMAX", 0.30);
+  static const double kShare = knob("PJ_TIMBAL_DAMPSHARE", -1);
+  static const bool kLog = knob("PJ_TIMBAL_LOG", 0) > 0;
+  dAt_ = -1;
+  const SongClock& clk = SongClock::get();
+  static const double kTest = knob("PJ_TIMBAL_DAMPTEST", 0);
+  if (kTest > 0) {
+    ++dDamped_;
+    m_.drum(dDrum_).damp(0.5, -kPi / 2 - 0.25, 3, 0.5);
+    return;
+  }
+  if (!kOn || m_.kind() != 2 || !clk.valid || !clk.playing) return;
+  if (dHabit_ < 0) {
+    dHabit_ = kShare >= 0 ? kShare : kMin + (kMax - kMin) * dRng_.unit();
+    dEager_ = 3.3 * dHabit_;  // (a plain stroke before a rest then near the habit's own chance)
+  }
+  const double share = dHeads_ > 0 ? double(dDamped_) / dHeads_ : 0;
+  double score = dScore_;
+  const double b0 = dStrokeBeat_, b1 = clk.beat + 0.5;  // (the rest from the stroke on, half a beat at least)
+  if (std::floor(b1 / 4) > std::floor(b0 / 4 + 1e-6)) score *= std::floor(b1 / 16) > std::floor(b0 / 16 + 1e-6) ? 1.6 : 1.3;
+  const bool want = dRng_.unit() < std::min(1.0, score * dEager_ * 0.5);
+  if (share < dHabit_) dEager_ = std::min(dEager_ * 1.06, 8.0);
+  else dEager_ = std::max(dEager_ * 0.94, 0.1);
+  const double cap = dHeads_ >= 10 ? std::min(kMax, 1.6 * dHabit_) : kMax;  // (not far over the habit)
+  if (!want || double(dDamped_ + 1) / std::max(dHeads_, 1) > cap) return;
+  ++dDamped_;
+  // (the fingers and palm flat a little in from the middle of the stick's side, pressing 2-4 N, held until the
+  // next stroke lifts them, or half a second)
+  m_.drum(dDrum_).damp(0.45 + 0.15 * dRng_.unit(), -kPi / 2 - 0.4 + 0.3 * dRng_.unit(), 2 + 2 * dRng_.unit(), 0.5);
+  if (kLog) std::fprintf(stderr, "timbale %.2f damped (drum %d; %d of %d head strokes, habit %.2f)\n", clk.beat, dDrum_, dDamped_, dHeads_, dHabit_);
+}
+
 void HandDrumPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   for (int i = 0; i < n; i += kBlock) {
+    if (dAt_ >= 0 && now_ + i / fs_ >= dAt_) dampCheck();  // (in the block it falls in)
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
     m_.process(out + i, m);

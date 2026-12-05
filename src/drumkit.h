@@ -51,7 +51,8 @@ bool& charrascaPlays();
 // The caxixi's keys (the gourd, the woven side) in a piece where it plays for the triangle (EthnicBeats.md).
 constexpr int kKeyCaxixi = 2;
 bool& caxixiPlays();
-int drumVelocity(int gmKey, Kit kit, int velocity, int program = -1);
+// gs: as drumFor's (a key under 35 played on a snare takes the map of the key that plays the same stroke).
+int drumVelocity(int gmKey, Kit kit, int velocity, int program = -1, bool gs = false);
 double drumGainDb(const char* inst);  // the player's share (the room hears it)
 // The drum table's rows (src/drumcal_data.h; PJ_DRUMCAL_TABLE=0: the table of 2026-11-21, drumcal_old_data.h).
 struct DrumCal;

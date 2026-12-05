@@ -48,9 +48,13 @@ class FmSynthModel : public Tube {
   double testResponse() const override { return last_; }
   void resetAir() override;
   void setRotaryFast(bool f) { if (out_ == 4) les_.setFast(f); }
+  bool rotary() const { return out_ == 4; }
   const float* takeSide(int n) override;
   bool ownEarly() const override { return out_ == 4 && les_.roomMics(); }
   void takeEarly(int n, float* l, float* r, float g) override { les_.takeEarly(n, l, r, g); }
+  // (the voice's instance, src/voice.h: its Leslies' draws and its generators' phases its own; two FM
+  // pianos in a piece shared both before 2026-12-05. Instance 0 draws the phases as before)
+  void seed(unsigned s) override { Tube::seed(s); les_.seed(s); rng_.reseed(streamSeed(Stream::kFmSynth, s)); }
 
   // The FM synth envelope generator (MSFA's Env): levels in 1/2^24 octave, a step every block.
   struct Env {
@@ -96,6 +100,10 @@ class FmSynthModel : public Tube {
   Rng rng_{streamSeed(Stream::kFmSynth)};
   float last_ = 0;
   float buf_[64] = {};
+  // The line out's high-pass (PJ_FMPIANO_HP, Hz): a 2nd-order Butterworth, the output's coupling and
+  // the desk's or amplifier's input together; 0: none (as before 2026-12-05).
+  double hpB_[3] = {1, 0, 0}, hpA_[2] = {0, 0}, hpZ_[2] = {0, 0};
+  bool hp_ = false;
   // the output (see above)
   int out_ = 2;
   double trim_ = 1, drive_ = 1;  // its level against the DI's; the line's volts into the amps
@@ -105,7 +113,8 @@ class FmSynthModel : public Tube {
 };
 
 // Velocity is the FM synth's (its key velocity sensitivity per operator); the sustain pedal holds the
-// keys; the pitch bend is +-2 semitones.
+// keys; the pitch bend is +-2 semitones (a file's range read). The mod wheel: the voice's LFO on the
+// pitch (di, combo; with the Leslies it is their speed).
 class FmSynthPlayer : public Performer {
  public:
   explicit FmSynthPlayer(FmSynthModel& m);
@@ -118,6 +127,7 @@ class FmSynthPlayer : public Performer {
  private:
   FmSynthModel& m_;
   bool keyDown_[128] = {}, sounding_[128] = {};
+  double lfoPh_ = 0;  // the FM synth's one LFO (all its notes), cycles
 };
 
 }  // namespace pajupilli

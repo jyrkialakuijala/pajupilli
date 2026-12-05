@@ -106,6 +106,12 @@ struct PipeVoicing {
   double driveNorm = 0;     // 1: the jet deflected by the flow / drive (the acoustic velocity across a wider
                             // mouth: its swing then independent of the mouth's width; 0: by the flow)       // the jet's flow into the column
   double noise = 0.01;      // the jet's turbulence (relative)
+  double startTurb = 0;     // the toe's turbulence while the foot fills: the pallet's air rushes through the
+                            // toe hole (a turbulent orifice jet, its eddies ~1.5 kHz) and the foot's inflow
+                            // flickers by +-startTurb (rms, relative) while it fills; at the steady pressure
+                            // nothing is left of it (the drop across the toe gone). Each attack's foot rises
+                            // its own way, so each press's jet and edge tone start their own way
+                            // (PJ_ORGAN_STARTTURB; 0: a smooth rise, no draws)
   double modeTilt = 1.0;    // mode k driven ~ k^-modeTilt (the jet's spectrum)
   double jetRad = 0.02;     // the jet's own flow radiated at the mouth (its asymmetric swing: the even
                             // harmonics), low-passed (4 poles) at jetLp x the pitch (0: not: its saturated,
@@ -252,6 +258,8 @@ class FluePipe {
     const double r = kOsNoise ? std::max(1, os) : 1.0;
     breathA_ = float(1 - std::pow(1 - 0.41, 1 / r));
     puffA_ = float(1 - std::pow(1 - 0.33, 1 / r));
+    toeA_ = float(1 - std::exp(-2 * M_PI * 1500.0 / fs));
+    toeG_ = float(std::sqrt(3.0 * (2 - toeA_) / toeA_));  // (a one-pole's uniform noise to unit rms)
     noiseG_ = float(std::sqrt(r));
     diffG_ = float(r);
     v_ = v;
@@ -415,7 +423,12 @@ class FluePipe {
     // foot's pressure follows it (footRise); closed, it falls (release).
     valvePos_ += float(((on_ ? 1.0 : 0.0) - valvePos_) / (moveTime_ * fs_));
     valvePos_ = std::clamp(valvePos_, 0.0f, 1.0f);
-    foot_ += float((valvePos_ * wind - foot_) / (v_.footRise * fs_));
+    if (v_.startTurb > 0 && valvePos_ * wind > foot_) {  // (filling: the toe's eddies, normalised to unit rms)
+      toeLp_ += toeA_ * (rng_.uniform() - toeLp_);
+      foot_ += float((valvePos_ * wind - foot_) / (v_.footRise * fs_)) * std::max(1 + float(v_.startTurb) * toeLp_ * toeG_, 0.0f);
+    } else {
+      foot_ += float((valvePos_ * wind - foot_) / (v_.footRise * fs_));
+    }
     const float p = std::max(foot_, 0.0f);
     const float v = std::sqrt(p);  // the jet's speed
     // The mouth flow tau ago (tau ~ 1 / v: a slower jet takes longer: the
@@ -550,7 +563,7 @@ class FluePipe {
     std::fill(hist_.begin(), hist_.end(), 0.0f);
     std::fill(eh_.begin(), eh_.end(), 0.0f);
     valvePos_ = foot_ = prev_ = prevD_ = jl1_ = jl2_ = jl3_ = jl4_ = prevHiss_ = puffLp_ = puffEnv_ = bl1_ = bl2_ = prevTop_ = topOut_ = swing_ = chiffEnv_ = sympEnv_ = nl1_ = nl2_ = 0;
-    jm_ = 0;
+    jm_ = toeLp_ = 0;
   }
   double hz() const { return hz_; }
   static double im0of(const std::vector<std::complex<double>>& m) { return m.empty() ? 0 : m[0].imag(); }
@@ -624,7 +637,7 @@ class FluePipe {
   Rng rng_;
   float chiffEnv_ = 0, chiffDecay_ = 0, chiffBoost_ = 1, chiffScale_ = 1, sympEnv_ = 0, sympDecay_ = 0;
   float noiseA_ = 1, nl1_ = 0, nl2_ = 0;
-  float breathA_ = 0.41f, puffA_ = 0.33f, noiseG_ = 1, diffG_ = 1;
+  float breathA_ = 0.41f, puffA_ = 0.33f, noiseG_ = 1, diffG_ = 1, toeA_ = 0.18f, toeG_ = 1, toeLp_ = 0;
   double moveTime_ = 0.012;
   float lastD_ = 0, uScale_ = 1, swingUp_ = 0.01f, swingDown_ = 0.0003f;
   float edgeC_ = 0, edgeA_ = 0, edgeT_ = 0, jm_ = 0, gsV_ = -1, gs_ = 1;  // (the edge tone; the slow jet's gain)

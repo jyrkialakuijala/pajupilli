@@ -1,6 +1,6 @@
 # A jazz drum kit: cymbals, hi-hat, snare and brushes as physical models — research and model plan
 
-Status: 2026-11-15. Research only; nothing is built. Scope: the General MIDI drum channel (10, keys 35–81)
+Status: 2026-11-15. Research only; nothing was built when written. (2026-12-05: built since: the kit of section 8, the cymbals, hi-hat, snare (brushes and sticks), kick and toms, `src/cymbal.cc`, `src/hihat*.cc`, `src/snare*.cc`, `src/brush.cc`, `src/kick.cc`, `src/tom.cc`, `src/drumkit.cc`; see MANUAL.md "MIDI files", the drum kit.) Scope: the General MIDI drum channel (10, keys 35–81)
 as a jazz drummer uses it, with the GM2/GS Jazz (33) and Brush (41) kits. Most depth goes to the
 cymbals, the hi-hat and the snare with sticks and brushes. SI units.
 

@@ -99,6 +99,14 @@ class HarpPlayer : public Performer {
   std::vector<Due> due_;
   struct Lift { double at; int string; };
   std::vector<Lift> lifts_;
+  // (-play: the keys come early by the harp's lead (noteLead, PJ_HARP_LEAD): the plucks, the keys let go and the left
+  // hand's stopping of the old bass wait it out, a rolled chord less; live none)
+  double lead() const;
+  struct Off { double at; int midi; };
+  std::vector<Off> offs_;
+  struct Stop { double at; int string; double plucked; };
+  std::vector<Stop> stops_;  // (the old bass stopped as the new chord sounds; not if plucked again since)
+  void keyUp(int midi);
   int keyString_[128];
   int heldBy_[Harp::kStrings];       // the key holding each string (-1: none)
   double pluckedAt_[Harp::kStrings];

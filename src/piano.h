@@ -202,9 +202,18 @@ struct PianoDesign {
   // The pitch's rise at a loud blow: the swing stretches the string, its tension up and every
   // partial sharper until the swing has died (x the computed rise; 0: none).
   double glide = 0;
+  // (... its wound bass x this, up to E2, back to 1 by C4: 0 takes PJ_PIANO_GLIDEBASS (3), the concert grand's, whose
+  // cores' stretch alone gave E1 under 3 c; 1: the stretch as computed, the electric grand's short strings)
+  double glideBass = 0;
   // How much of the bridge's motion goes back into the strings (x): under 1 a stiffer, heavier
   // bridge and board, the strings handing their energy over more slowly and singing longer.
   double bridgeIn = 1, bridgeBass = 1;  // (bridgeBass: x more of it at C3 and under, gliding from C5)
+  // (PJ_PIANO_RECIP: the exchange reciprocal for every string, struck or not: the bridge's motion goes back in
+  // full, so a string loses to the board what the board gains, Re Y F^2, and its sustain, its unison's
+  // locking and aftersound and its sympathy all come from the one admittance the board's modes make at its
+  // bridge point. bridgeIn and bridgeBass then set only the dampers' grip (Piano::build, PJ_PIANO_DGRIP), as
+  // voiced with them: a released note stops as before.)
+  bool bridgeRecip = false;
   // The bridge: a soundboard's resonances (tools/pianoboard.py), loaded by
   // the damped strings standing on it; or a heavy lossy support that does
   // not move (each string's end gives to a resistance of supportR kg/s: a

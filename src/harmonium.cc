@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -20,6 +21,10 @@ bool harmoniumInstrument(const Instrument& inst) { return std::strcmp(inst.name,
 namespace {
 
 constexpr double kRho = 1.2;
+// The hammer's thump's peak at full velocity, in the model's units before the output gain (set so that at v80 on
+// C4 it stands 30 dB under the note's steady peak, stops 1 + 4: 0.0031 against 0.101; v30 -19 dB, the
+// percussion's "dry, short, brittle" start at a soft wind).
+double tickPa() { static const double v = knob("PJ_HARM_TICKPA", 0.05); return v; }
 
 // A row's voicing: broad (the front rows' dark, round tone), plain, narrow (the back rows' thin,
 // string-like reeds). The reeds' scale is the accordion's (src/freereed.h) at its width x this.
@@ -45,6 +50,8 @@ FreeReedBuild harmoniumReed(double hz, Voicing v) {
 }
 
 double palletArea(const FreeReedBuild& b) { return 30e-6 * std::sqrt(b.len / 13e-3); }
+
+bool kRowPallet() { static const bool v = knob("PJ_HARM_ROWPALLET", 1) > 0; return v; }
 
 // The pallet's felt: the cell's resonance at Q ~2 (no peak standing over the fundamental); the
 // top reeds, their harmonics above it, less damped (they would not speak).
@@ -127,9 +134,13 @@ std::string& nextRegistration() {
   return r;
 }
 
-std::vector<Row> registration() {
+std::string registrationName() {
   const char* e = std::getenv("PJ_HARM_REG");
-  const std::string reg = e ? e : !nextRegistration().empty() ? nextRegistration() : "default";
+  return e ? e : !nextRegistration().empty() ? nextRegistration() : "default";
+}
+
+std::vector<Row> registration() {
+  const std::string reg = registrationName();
   if (reg == "flute") return {kCorAnglais};
   if (reg == "celeste") return {kCorAnglais, kCeleste};
   if (reg == "grandjeu") return {kCorAnglais, kBourdon, kClairon, kBasson};
@@ -166,13 +177,38 @@ HarmoniumModel::HarmoniumModel(const Instrument& inst)
       k.q.push_back(palletQ(f));
       // The hammer starts the tongue at ~20 % of its full swing (§4.3).
       k.kick.push_back(percussion && row.percussion ? 0.2 * 2 * M_PI * f * 0.12 * b.len : 0);
-      if (row.foot == 1 && !row.back) k.area = palletArea(b);
+      // Each row's cell its own pallet, sized by its own reed (as the tuner's table tuned it); PJ_HARM_ROWPALLET 0:
+      // every row on the front 8' reed's pallet, as before 2026-12-05.
+      k.area.push_back(palletArea(b));
     }
-    k.pan = treble ? 0.3f : -0.3f;
+    if (!kRowPallet()) {
+      double a8 = k.area.empty() ? 30e-6 : k.area[0];
+      for (size_t i = 0; i < rows.size() && i < k.area.size(); ++i)
+        if (rows[i].foot == 1 && !rows[i].back) a8 = k.area[i];
+      for (double& a : k.area) a = a8;
+    }
+    k.half = treble ? 1 : 0;
+    // The cells lie along the chest under the keys (~0.8 m, C2 at the left): the place moves with the key, the
+    // ends at -0.3 and +0.3 (PJ_HARM_PANLINE 0: -0.3 below the split, +0.3 from F4, as before 2026-12-05).
+    static const bool kPanLine = knob("PJ_HARM_PANLINE", 1) > 0;
+    k.pan = kPanLine ? float(-0.3 + 0.6 * (m - kLo) / double(kHi - kLo)) : treble ? 0.3f : -0.3f;
+    // The hammer's felt thump: longer for the bass's heavier hammers, 2 ms at C2 to 1 ms at C7.
+    k.tickLen = fs2_ * (2e-3 - 1e-3 * (m - kLo) / double(kHi - kLo));
   }
   auto pole = [&](double hz) { return 1 - std::exp(-2 * M_PI * hz / fs2_); };
   aFront_ = pole(knob("PJ_HARM_FRONT", 2500));
   aBack_ = pole(knob("PJ_HARM_LID", 1400));  // the closed forte lids over the back rows
+  // The forte lids (research/reed_organ.md 2.2 item 7, 3.4): Forte fixe holds them open, Forte expressif lets the
+  // wind lift them (small bellows: shut at ~300 Pa, wide at 1.5 kHz, g = (p - 300) / 1200, the lid's weight
+  // following in ~60 ms); open, the back rows sound as the front ones do (the case's cloth, no lid: +6 dB, the
+  // lid's two poles at 1.4 kHz gone). The Grand Jeu draws Forte expressif with it (T05); the other registrations
+  // keep the lids shut. PJ_HARM_FORTE: -1 by the registration, 0 shut, 1 expressif, 2 fixe. The Métaphone
+  // (PJ_HARM_METAPHONE 1): the shutters under the lids closed, the back rows veiled, a pole at ~1 kHz and -4 dB.
+  const int forte = int(knob("PJ_HARM_FORTE", -1));
+  forte_ = forte >= 0 ? forte : registrationName() == "grandjeu" ? 1 : 0;
+  metaphone_ = knob("PJ_HARM_METAPHONE", 0) > 0;
+  aMeta_ = pole(1000);
+  aLid_ = 1 - std::exp(-1 / (0.06 * fs2_));
 }
 
 void HarmoniumModel::press(int midi, int velocity) {
@@ -181,8 +217,20 @@ void HarmoniumModel::press(int midi, int velocity) {
   Key& k = keys_[midi - kLo];
   if (!k.down) {
     const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
+    bool hammer = false;
     for (size_t i = 0; i < k.reeds.size(); ++i)
-      if (k.kick[i] > 0) k.reeds[i].kick(k.kick[i] * (0.4 + 0.6 * v));
+      if (k.kick[i] > 0) {
+        k.reeds[i].kick(k.kick[i] * (0.4 + 0.6 * v));
+        hammer = true;
+      }
+    // The hammer's own felt thump on the tongue and its rail (research/reed_organ.md 8.1 item 6: "a 1-2 ms
+    // raised-cosine of the hammer's own thump, -30 dB"): its strength the hammer's, as the kick's. PJ_HARM_TICK x
+    // (0: none, as before 2026-12-05).
+    static const double kTick = knob("PJ_HARM_TICK", 1.0);
+    if (hammer && kTick > 0) {
+      k.tickAmp = kTick * tickPa() * (0.4 + 0.6 * v);
+      k.tickPos = 0;
+    }
   }
   k.down = true;
   k.speed = 1 / (0.006 - 0.003 * std::clamp(velocity / 127.0, 0.0, 1.0));
@@ -209,7 +257,10 @@ void HarmoniumModel::resetAir() {
     k.down = false;
   }
   active_.clear();
-  pL_ = use_ = front_ = front2_ = back1_ = back2_ = 0;
+  pL_ = use_ = useAvg_ = front_ = front2_ = back1_ = back2_ = 0;
+  pH_[0] = pH_[1] = 0;
+  meta_[0] = meta_[1] = lid_[0] = lid_[1] = 0;
+  for (Key& k : keys_) k.tickPos = 1e9;
   downM_.reset();
   downS_.reset();
 }
@@ -228,30 +279,62 @@ float HarmoniumModel::sample() {
   // smooths it as it smooths the treading. (PJ_HARM_TREMOLO x.)
   static const double kTrem = knob("PJ_HARM_TREMOLO", 1.0);
   tremNow_ += std::min(1.0, dt / 0.3) * (std::clamp(kTrem * tremW_, 0.0, 1.5) - tremNow_);
-  tread_ += dt / 0.6 * (1 + 0.8 * tremNow_);
+  // The feet tread as fast as the air is used (research/reed_organ.md 8.1 item 1; ResonanceBody.md): each
+  // feeder holds a stroke's worth, so a chord of many rows takes quicker strokes and a single soft reed slow
+  // ones. The strokes' rate goes as the square root of the air drawn (a foot lengthens its stroke as well as
+  // quickening it), the usual 0.6 s at a three-note chord of 1 + 4 at mezzo-forte (~0.9 L/s, the pallets' mean flow; one C4 0.33,
+  // one at v30 0.15, Grand Jeu five notes at v110 4.7), from 0.5x to 1.6x
+  // (strokes of 1.2 s down to 0.37 s); the changeover's dip the deeper the more air is drawn while one feeder
+  // hands over to the other, as the square root too, from 0.6x to 1.5x. Averaged over ~0.3 s (a stroke's own
+  // adjusting). PJ_HARM_TREADAIR 0: a free-running 0.6 s and 3 %, as before 2026-12-05.
+  static const bool kTreadAir = knob("PJ_HARM_TREADAIR", 1) > 0;
+  static const double kUseRef = knob("PJ_HARM_USEREF", 0.9e-3);
+  useAvg_ += std::min(1.0, 2 * dt / 0.3) * (use_ - useAvg_);  // (once per output sample)
+  static const bool kDbg = std::getenv("PJ_HARM_DEBUG") != nullptr;
+  if (kDbg && ++dbgN_ % 4800 == 0) std::fprintf(stderr, "harm: feet %.0f Pa, bass %.0f, treble %.0f, air %.2f L/s\n", pL_, pH_[0], pH_[1], useAvg_ * 1e3);
+  const double air = kTreadAir && expression_ ? std::sqrt(std::max(useAvg_, 1e-9) / kUseRef) : 1.0;
+  const double rate = std::clamp(air, 0.5, 1.6), depth = std::clamp(air, 0.6, 1.5);
+  tread_ += dt / 0.6 * rate * (1 + 0.8 * tremNow_);
   if (tread_ > 1) tread_ -= 1;
-  const double ripple = (expression_ ? 0.03 + 0.08 * tremNow_ : 0.003 + 0.008 * tremNow_) * std::cos(4 * M_PI * tread_);
+  const double ripple = (expression_ ? 0.03 * depth + 0.08 * tremNow_ : 0.003 + 0.008 * tremNow_) * std::cos(4 * M_PI * tread_);
   const double want = (expression_ ? feetP_ : (feetP_ > 0 || !active_.empty() ? 800.0 : 0.0)) * (1 + ripple) - kSag * use_;
   const double aFeet = std::min(1.0, dt / std::max(expression_ ? feetTau_ : 0.05, 1e-3));
+  // The two chambers' inlet valves: open (filling from the air space in ~2 ms), regulating down to the knee's
+  // pressure as the reeds use the air (~10 ms).
+  const bool dbl = doubleExpression();
+  const double aUp = std::min(1.0, dt / 2e-3), aDown = std::min(1.0, dt / 10e-3);
   const double g = kRho / (4 * M_PI) * kOut;
   float mid[2], side[2];
   for (int sub = 0; sub < 2; ++sub) {
     pL_ += aFeet * (std::max(want, 0.0) - pL_);
-    double front = 0, back = 0, sideSum = 0, use = 0;
+    for (int h = 0; h < 2; ++h) {
+      if (!dbl) { pH_[h] = pL_; continue; }
+      const double t = std::min(pL_, set_[h]);
+      pH_[h] += (t > pH_[h] ? aUp : aDown) * (t - pH_[h]);
+    }
+    double front = 0, backH[2] = {0, 0}, sideSum = 0, use = 0;
     for (size_t a = 0; a < active_.size(); ++a) {
       Key& k = keys_[active_[a]];
       k.open = std::clamp(k.open + (k.down ? 1 : -0.7) * k.speed * dt, 0.0, 1.0);
-      const double area = k.area * k.open;
       double keySum = 0;
       bool sounding = k.open > 0;
+      const double chest = pH_[k.half];
       for (size_t i = 0; i < k.reeds.size(); ++i) {
         FreeReed& r = k.reeds[i];
+        const double area = k.area[i] * k.open;
         if (area == 0 && r.quiet()) continue;
         sounding = true;
-        const double y = k.voice * r.sampleDown(pL_, area, 5e-3, k.q[i]);
-        (k.back[i] ? back : front) += y;
+        const double y = k.voice * r.sampleDown(chest, area, 5e-3, k.q[i]);
+        (k.back[i] ? backH[k.half] : front) += y;
         keySum += y;
         use += std::fabs(r.palletFlow());
+      }
+      if (k.tickPos < k.tickLen) {  // (one sine period: the hammer's push and its return; no net air moved)
+        const double y = k.tickAmp * std::sin(2 * M_PI * k.tickPos / k.tickLen);
+        k.tickPos += 1;
+        front += y;
+        keySum += y;
+        sounding = true;
       }
       sideSum += k.pan * keySum;
       if (!sounding && !k.down) {
@@ -261,6 +344,19 @@ float HarmoniumModel::sample() {
       }
     }
     use_ = use;
+    // The back rows: through the Métaphone's shutters if drawn, then under each half's lid, shut or lifted.
+    double back = 0;
+    for (int h = 0; h < 2; ++h) {
+      double b = backH[h];
+      if (metaphone_) {
+        meta_[h] += aMeta_ * (b - meta_[h]);
+        b = 0.63 * meta_[h];
+      }
+      const double gl = forte_ == 2 ? 1.0 : forte_ == 1 ? std::clamp((pH_[h] - 300) / 1200, 0.0, 1.0) : 0.0;
+      lid_[h] += aLid_ * (gl - lid_[h]);
+      back += (1 - lid_[h]) * b;
+      front += lid_[h] * b;  // (open: as loud as a front row, 1 against the closed path's 0.5)
+    }
     // The front rows through the case's cloth and grille; the back rows under the closed lids.
     front_ += aFront_ * (front - front_);
     front2_ += aFront_ * (front_ - front2_);
@@ -291,27 +387,71 @@ double HarmoniumPlayer::pressure(int velocity) const {
   return 300 * fastPow(7.3, v);
 }
 
+bool HarmoniumModel::doubleExpression() {
+  static const bool v = knob("PJ_HARM_DOUBLE", 1) > 0;
+  return v;
+}
+
+int HarmoniumModel::halfOf(int midi) {
+  while (midi < kLo) midi += 12;
+  while (midi > kHi) midi -= 12;
+  return midi >= 65 ? 1 : 0;  // (the split: E4 | F4)
+}
+
+// The double expression (research/reed_organ.md 2.2 item 4; 8.3 "double expression automatic"): the player's
+// knees give each half of the keyboard its own wind, so a tune in one half sounds over a softer accompaniment in
+// the other, and a soft key in one half no longer takes the other half's chord down or up. Within a half the
+// feet's rule below (the tune leads, a soft inner key joining does not take the wind down). The feet tread for the
+// louder half; the softer half's inlet valve regulates it down to its own. PJ_HARM_DOUBLE 0: one wind for both
+// halves (both knee levers latched), as before 2026-12-05.
+int HarmoniumPlayer::half(int midi) const { return HarmoniumModel::doubleExpression() ? HarmoniumModel::halfOf(midi) : 0; }
+
+bool HarmoniumPlayer::sounds(int h) {
+  for (int k = 0; k < 128; ++k)
+    if ((down_[k] || sustained_[k]) && half(k) == h) return true;
+  return false;
+}
+
+// A half's knee: out (its valve wide, the half on the feet's wind, their treading with it) when it is the louder
+// half, else its regulator holding it at its own pressure.
+double HarmoniumPlayer::knee(int h) const { return vel_[h] >= feetVel_ ? 1e9 : pressure(vel_[h]); }
+
 void HarmoniumPlayer::noteOn(int midi, int velocity) {
   const bool chord = now_ - lastOnAt_ < 0.03;  // (keys struck together: one chord, its loudest the wind)
   articulate(midi, velocity, held_ > 0);
   note_ = midi;
   blowing_ = true;
-  // One wind for every reed (the bellows). The feet shape the tune: a key at or above the top one sounding leads
-  // the wind, softer or louder; an inner or bass key joining moves it only if louder (a soft one sounds in the
-  // chord's wind and does not take it down). (PJ_HARMONIUM_LASTKEY=1: the last key decides it for all, as before.)
+  // One wind for every reed of a half (the chamber). The feet shape the tune: a key at or above the top one
+  // sounding in its half leads the wind, softer or louder; an inner or bass key joining moves it only if louder (a
+  // soft one sounds in the chord's wind and does not take it down). (PJ_HARMONIUM_LASTKEY=1: the last key decides
+  // it for all, as before.)
   static const bool kLast = knob("PJ_HARMONIUM_LASTKEY", 0) > 0;
+  const int h = half(midi);
+  const bool was = sounds(h);
   int top = -1;
   for (int k = 0; k < 128; ++k)
-    if (k != (midi & 127) && (down_[k] || sustained_[k])) top = k;
-  const int before = kLast || (midi >= top && !chord) ? 0 : vel_;  // (the wind now: the last that led it)
+    if (k != (midi & 127) && (down_[k] || sustained_[k]) && half(k) == h) top = k;
+  const int before = kLast || !was || (midi >= top && !chord) ? 0 : vel_[h];  // (the wind now: the last that led it)
   if (!down_[midi & 127]) ++held_;
   down_[midi & 127] = true;
   sustained_[midi & 127] = false;
   keyVel_[midi & 127] = velocity;
   if (velocity >= before) {
-    vel_ = velocity;
+    vel_[h] = velocity;
     const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
-    m_.setFeet(pressure(velocity), 0.06 - 0.045 * v);
+    const double tau = 0.06 - 0.045 * v;
+    if (!HarmoniumModel::doubleExpression()) {
+      feetVel_ = velocity;
+      m_.setFeet(pressure(velocity), tau);
+    } else {
+      // (the feet for the louder half: up at once to a louder key, down only when no other half wants more)
+      int v2 = velocity;
+      if (sounds(1 - h)) v2 = std::max(v2, vel_[1 - h]);
+      if (v2 != feetVel_ || velocity == v2) m_.setFeet(pressure(v2), tau);
+      feetVel_ = v2;
+      m_.setHalf(h, knee(h));
+      m_.setHalf(1 - h, knee(1 - h));
+    }
   }
   m_.press(midi, velocity);
 }
@@ -321,10 +461,10 @@ bool HarmoniumPlayer::voicesKeys() const {
   return on;
 }
 
-int HarmoniumPlayer::windVel() {
+int HarmoniumPlayer::windVel(int h) {
   int v = 0;
   for (int k = 0; k < 128; ++k)
-    if (down_[k] || sustained_[k]) v = std::max(v, keyVel_[k]);
+    if ((down_[k] || sustained_[k]) && half(k) == h) v = std::max(v, keyVel_[k]);
   return v;
 }
 
@@ -333,10 +473,16 @@ int HarmoniumPlayer::windVel() {
 void HarmoniumPlayer::easeWind() {
   static const bool kLast = knob("PJ_HARMONIUM_LASTKEY", 0) > 0;
   if (kLast) return;
-  const int w = windVel();
-  if (w > 0 && w < vel_) {
-    vel_ = w;
-    m_.setFeet(pressure(w), 0.15);
+  for (int h = 0; h < (HarmoniumModel::doubleExpression() ? 2 : 1); ++h) {
+    const int w = windVel(h);
+    if (w > 0 && w < vel_[h]) vel_[h] = w;
+  }
+  int v = 0;
+  for (int h = 0; h < 2; ++h)
+    if (sounds(h)) v = std::max(v, vel_[h]);
+  if (v > 0 && v < feetVel_) {
+    feetVel_ = v;
+    m_.setFeet(pressure(v), 0.15);
   }
 }
 
@@ -371,8 +517,14 @@ void HarmoniumPlayer::render(float* out, int n) {
     bool any = held_ > 0;
     for (int k = 0; k < 128 && !any; ++k) any = sustained_[k];
     // The feet keep treading while keys sound (CC2 / channel pressure moves them); at rest they ease off.
-    if (any) m_.setFeetPressure(pressure(vel_));
-    else m_.setFeet(0, 0.2);
+    if (any) {
+      m_.setFeetPressure(pressure(feetVel_));
+      // (each half's knee: its own wind, CC 2 / CC 11 moving both; a half with no key keeps its last)
+      if (HarmoniumModel::doubleExpression())
+        for (int h = 0; h < 2; ++h) m_.setHalf(h, knee(h));
+    } else {
+      m_.setFeet(0, 0.2);
+    }
     m_.setTremolo(modWheel_);
     m_.process(out + i, m);
   }

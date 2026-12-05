@@ -21,7 +21,7 @@
 //     a shamisen's sawari): at a few points close to the termination the
 //     string's height (from its modes) is compared with the obstacle's
 //     surface; where it is below, a stiff one-sided spring pushes back
-//     (Hertz-like, force ~ penetration^1.5) into the modes. The string wraps
+//     (linear, force ~ penetration, solved with the step) into the modes. The string wraps
 //     on and off the curved bridge once per period: the buzz.
 //   - Quadratic coupling (a steel pan's note: a shallow dome): the energy of
 //     the fundamental flows into the octave and the twelfth after the hit
@@ -77,6 +77,11 @@ class ModalSet {
     struct Quad { int p, i, j; float g; } quad[kQuad] = {};
     // Tension glide: every mode x sqrt(1 + glide * (amplitude / glideRef)^2).
     float glide = 0, glideRef = 1e-3f;
+    // A string's tension modulation at audio rate (a banjo's "ring", Politzer): the string stretched by its
+    // own swing (its sounding length L) and by the bridge's rise through the break angle (sin b), its
+    // tension T x (1 + ea (stretch + sin b x_bridge)), ea = EA / (T L_total) (1/m; 0: none). Every mode then
+    // feels -(dT/T) w_k^2 x_k, the bridge -ea T sin b stretch (the strings' pull at twice their frequencies).
+    float ea = 0, tmL = 1, tmT = 0, tmSinB = 0;
     // Linear coupling between two of its modes (a vibraphone bar's
     // fundamental and the air in its resonator under it): a shared spring,
     // x_a'' += -g x_b and x_b'' += -g x_a (per unit modal mass), times the
@@ -109,12 +114,19 @@ class ModalSet {
   // repluck: of a vibrator still ringing, the energy the pick takes from the modes that swing
   // fully where it meets the string (0: none, the new pull only added to the old motion).
   void pluck(int i, double force, double rise, double hold, double slip, double angle = 0.6, double repluck = 0);
+  // The last pluck of vibrator i let go smoothly: the force falls as a Gaussian's integral (an erfc,
+  // sigma = slip / sqrt 12, over +-3 sigma) instead of a straight line, so the release is a low-pass
+  // with no nulls: every mode is taken the less the slower the release (a line's sinc puts nulls at
+  // f = 1/slip, 2/slip ...), and modes well under 1/slip as by the line (the same second-order term).
+  void smoothRelease(int i);
   // Something touching ringing vibrator i where its excitation shape is (a finger coming to rest on
   // a string): over `contact` s, each mode keeps (1 - take) ^ |its shape there| of its energy, the
   // swing toward the toucher's side only (the angle of its last pluck), as a repluck takes.
   void touch(int i, double take, double contact);
   // A mallet: mass (kg), speed (m/s), contact stiffness K (N/m^alpha), alpha.
-  void strike(int i, double mass, double speed, double K, double alpha = 1.5);
+  // (klin: a linear stiffness beside the power law, N/m: a wound mallet's yarn takes a first touch
+  // with a finite stiffness, not the bare law's none; 0: the bare law, as every other caller.)
+  void strike(int i, double mass, double speed, double K, double alpha = 1.5, double klin = 0);
   // The bow on vibrator i: its speed (m/s), force (N); exc is the shape under
   // the hair (set it with setExcitation). force 0: off the string.
   void bow(int i, double speed, double force, double rise = 0.03);
@@ -157,8 +169,12 @@ class ModalSet {
     float dampMul = 1;
     float extra[kModes] = {};  // (dampModes: each mode's added loss, 1/s)
     float couple = 1;
+    // Tension modulation (Def::ea): each mode's w^2 at the present tuning, the tension's share now (dT/T).
+    alignas(64) float tmW2[kModes] = {};
+    float tm = 0;
     // Pluck.
     double pF = 0, pRise = 0, pHold = 0, pSlip = 0, pT = 1e9, pAngle = 0.6;
+    bool pSmooth = false;  // (smoothRelease: the erfc release over pSlip, which is then 6 sigma)
     // A pluck of a ringing vibrator: the motion it had (stepped on its own beside the whole),
     // each mode's loss (the log of its amplitude's gain over the whole contact), the contact's
     // sample (-1: none) and its length.
@@ -166,7 +182,7 @@ class ModalSet {
     int rT = -1, rN = 0;
     // Mallet.
     bool mOn = false;
-    double mMass = 0, mZ = 0, mV = 0, mK = 0, mAlpha = 1.5, mT = 0;
+    double mMass = 0, mZ = 0, mV = 0, mK = 0, mAlpha = 1.5, mT = 0, mKl = 0;
     // Bow.
     bool bowOn = false, slipping = true;
     float bowV = 0, bowF = 0, bowVTo = 0, bowFTo = 0, bowK = 0.01f, bowSum = 0, bowNoise = 0;

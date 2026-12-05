@@ -158,14 +158,14 @@ class TomPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(6131) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kTomPlayer, s)); m_.tom().hand().reseed(s, 0); }
   static double stickSpeed(int velocity, double dynamics);  // m/s
   static double brushSpeed(int velocity, double dynamics);  // m/s
 
  private:
   double ur();
   TomModel& m_;
-  Rng rng_{uint64_t(6131) << 32};
+  Rng rng_{streamSeed(Stream::kTomPlayer)};
 };
 
 // The melodic tom: a concert tom for each key (concertTomSpec), the set in a
@@ -205,11 +205,11 @@ class MelodicTomPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(6133) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kMelodicTomPlayer, s)); }
 
  private:
   MelodicTomModel& m_;
-  Rng rng_{uint64_t(6133) << 32};
+  Rng rng_{streamSeed(Stream::kMelodicTomPlayer)};
 };
 
 }  // namespace pajupilli

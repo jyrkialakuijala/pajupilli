@@ -11,9 +11,9 @@
 //   walls, an absorbing audience floor), picked up by the microphone facing
 //   them: a player on the left is heard off the right wall in the right
 //   channel (the stage mirrored), within the first tens of milliseconds.
-// - The reverberant field is a feedback delay network: 16 delay lines (lengths
-//   around the room's mean free path 4V/S), mixed by an orthogonal matrix
-//   (Hadamard / 4), each line losing what the walls and the air absorb in its
+// - The reverberant field is a feedback delay network: 32 delay lines (lengths
+//   around the room's mean free path 4V/S; PJ_ROOM_DENSE=0: 16, as before), mixed by an orthogonal matrix
+//   (Hadamard / sqrt(lines)), each line losing what the walls and the air absorb in its
 //   length (Sabine RT60, shorter at high frequencies). Each player feeds it
 //   through three allpass diffusers (an echo becomes a dense burst) along its
 //   own random direction over the lines, and every listener (the microphones,
@@ -62,7 +62,7 @@ const RoomSpec* findRoom(const std::string& name);
 class Room {
  public:
   static constexpr int kBlock = 32;  // samples per block (0.67 ms)
-  static constexpr int kLines = 16;
+  static constexpr int kLines = 32;  // (at most: nl_ of them in use)
   // x: each source's place across the stage (m, left negative).
   Room(const RoomSpec& spec, const std::vector<double>& x, double fs = 48000);
   // One block of n <= kBlock samples. src[i]: source i's sound at 1 m (Pa).
@@ -150,8 +150,12 @@ class Room {
   std::string lateral(int s) const;
 
  private:
+  template <int NL>
   void block(const float* const* src, int o, int n, float* const* atSource, float* left, float* right,
              const float* listenGain);
+  // The network's lines in use (PJ_ROOM_DENSE): 32, or 16 as before. With 16 the treble's level from key to key
+  // in the rooms jumped by the network's own sparse modes, shared by both microphones (weaknesses.md).
+  int nl_ = kLines;
   std::vector<int> quiet_;      // [source] samples of silence so far (up to forget_)
   int forget_ = 0;              // silence after which a player's rings and diffusers hold nothing
   std::vector<int> tapFrom_;    // [source] its first path in early_ (and one past the last source's)

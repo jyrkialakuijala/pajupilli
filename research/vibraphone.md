@@ -1,6 +1,6 @@
 # The vibraphone (one mallet maker M55 Pro-Vibe) on the pajupilli modal engine — research notes
 
-Status: 2026-11-15. Research only: nothing is built yet. It covers GM program 12 "Vibraphone", MIDI 53–89 (F3–F6).
+Status: 2026-11-15. Research only: nothing was built when written. (2026-12-05: built since: `-inst vibraphone`, `vibraphone-25r`, on the modal engine, `src/modalinst.cc`, its bars `src/vibbar_data.h` (tools/vibbar.py); see MANUAL.md "Vibraphone".) It covers GM program 12 "Vibraphone", MIDI 53–89 (F3–F6).
 SI units. c = 344 m/s (air at 20 °C). Aluminium 2024-T4: E = 73.1 GPa, ρ = 2780 kg/m³, ν = 0.33, so √(E/ρ) =
 5128 m/s **[memory]** (typical handbook values).
 

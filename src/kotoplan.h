@@ -28,7 +28,11 @@ struct KotoTuning { double t; int open[13]; };     // from t on, the strings' op
 // string away, the index and middle nearer and pull it toward the player), and the left hand's bare
 // finger, softer, on a bass string while it is free of pressing.
 enum KotoFinger { kKotoThumb, kKotoIndex, kKotoMiddle, kKotoLeft };
-struct KotoStroke { double t; int key, finger; };  // a note's finger, by onset (the part's keys)
+// A note's finger, by onset (the part's keys), and how the left hand makes it (research/koto_expressive.md 3,
+// 6.3; PJ_KOTO_INFLECT): plucked; the string just plucked pressed up to it after the pluck, no new pluck (ato-oshi);
+// its press let back down to it (oshi-hanashi).
+enum KotoHow { kKotoPluck, kKotoAtoOshi, kKotoHanashi };
+struct KotoStroke { double t; int key, finger, how = kKotoPluck; };
 
 struct KotoPlan {
   std::vector<KotoTuning> steps;

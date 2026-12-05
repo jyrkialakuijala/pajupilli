@@ -78,6 +78,50 @@ const BassString kFiddleStrings[4] = {{195.556, 0.328, 54, 6e-5, 3.0, 0.55, 6.8e
                                       {660.0, 0.328, 76, 1.5e-5, 2.60, 0.44, 9.5e3, 0.0028}};
 }  // namespace
 
+// The plucked jazz double bass's gut set, from what the strings are (weaknesses.md 8.2, "the strings
+// are guesses"; research/double_bass.md 7i): a 1950s jazz set, plain gut G and D, the A and E gut wound
+// with copper, as Gamut's medium contrabass gauges (G 2.10 mm 14.8 kg, D 2.90 mm 15.8 kg, A 2.66 mm
+// 16.1 kg, E 3.22 mm 16.4 kg over the winding, at 97 cm and a 415), on this bass's 106 cm at a 440.
+//   - Gut: 1320 kg/m3, its bending modulus 6 GPa (natural gut harp strings, Lynch-Fitzpatrick et al.
+//     2018, Materials 11: 1320-1325 kg/m3; "about 5.5-6.5 GPa", the bending stiffness's the highest
+//     of their three, at a vibrating string's rates). The plain strings' mass from their gauge (Gamut's
+//     own tensions give 1.5 % less: their gauges are rounded).
+//   - The wound strings' mass from Gamut's tension at its length and pitch (A 15.6 g/m, E 28.3 g/m), and
+//     from it the gut core under close-wound copper (8960 kg/m3) inside the outer gauge: the A's
+//     2.29 mm under 0.186 mm wire, the E's 2.54 mm under 0.339 mm. Their bending and stretching the
+//     core's alone (the wraps roll on each other).
+//   - Tension T = mu (2 L f)^2: E 216, A 212, D 211, G 197 N (the guess was 230-240).
+//   - Inharmonicity B = pi^3 E d^4 / (64 T L^2): E 5.0e-4, A 3.3e-4, D 8.7e-4, G 2.6e-4 (the guess
+//     3, 2, 1.2, 0.8 e-4: the plain gut D, the thickest core, the stiffest, as players know it).
+//   - Stretch stiffness E A of the core: E 3.0e4, A 2.5e4, D 4.0e4, G 2.1e4 N (the guess 1.5, 1.3, 1.1,
+//     0.95 e4).
+// The losses and the action stay the set's fitted ones (fitted to a recording's decays per
+// overtone, 7b). PJ_BASS_GUTPHYS 0: the old guessed set.
+const BassString (&jazzGutStrings())[4] {
+  static BassString g[4];
+  static const bool built = [] {
+    constexpr double kRho = 1320, kE = 6e9, kL = 1.06, kG = 9.80665;
+    // f0, the core's diameter (m), mass per length (kg/m; 0: plain gut, from the core), Gamut's kg
+    // and gauge (for the wound strings' mass at their 97 cm and a 415)
+    const struct { double f0, core, kg; bool wound; } d[4] = {
+        {41.203, 2.542e-3, 16.4, true}, {55.0, 2.289e-3, 16.1, true}, {73.416, 2.90e-3, 0, false}, {97.999, 2.10e-3, 0, false}};
+    for (int i = 0; i < 4; ++i) {
+      const double area = M_PI / 4 * d[i].core * d[i].core;
+      const double vGamut = 2 * 0.97 * d[i].f0 * 415 / 440;
+      const double mu = d[i].wound ? d[i].kg * kG / (vGamut * vGamut) : kRho * area;
+      const double T = mu * std::pow(2 * kL * d[i].f0, 2);
+      g[i] = kGut[i];
+      g[i].length = kL;
+      g[i].tension = T;
+      g[i].stiff = std::pow(M_PI, 3) * kE * std::pow(d[i].core, 4) / (64 * T * kL * kL);
+      g[i].ea = kE * area;
+    }
+    return true;
+  }();
+  (void)built;
+  return g;
+}
+
 // The double bass. The bridge's top (the part above the waist): 60 g on its legs; up and down
 // ~1500 Hz, sideways on the waist ~440 Hz (the bridge's own resonance), both well damped. The
 // tailpiece: 250 g hanging on its cord and the strings: ~48 Hz, Q ~12. Along the strings: the
@@ -88,7 +132,7 @@ extern const BassSpec kDoubleBassSpec = {
     0.028, 0.28, 0.06, 1500, 0.15, 440, 0.45, 0.25, 48, 12, 2e5, 60.0, 1.5e5, 30.0,
     0.16, 0.17, 1.06 / 6, 0.20, 0.016, 16.0, 1.6e-6, 9.0, &kBassBodyData,
     22.0, 3.5, 0.047, 9.0, 0.5, 0.85, kBowLevels, kBowLevelLo, int(sizeof kBowLevels / sizeof kBowLevels[0]),
-    0.45, 0, 0, 70, 2.5, {0, 0, 0, 0}, 0, 0.012, 1, 0.5, 1, 0, 0, 0, 900, 9000, 80, 4500,
+    0.45, 0, 0, 70, 2.5, {0, 0, 0, 0}, 0, 0.012, 1, 0.5, 1, knob("PJ_BASS_BRIGHT", 0), 0, 0, 900, 9000, 80, 4500,
     knob("PJ_BASS_GRIP", 0), knob("PJ_BASS_EAR", 1.2)};  // (the cello's: weaknesses.md 2.2)
 
 // The cello (research/cello.md): the same parts at 0.65 x the size. The bridge: 90 mm high, its
@@ -302,22 +346,8 @@ Bass::Bass(double fs, const BassSpec& sp)
     // towards the middle, the G string's the other way).
     str_[s].bowSin = float(std::sin(-sp.crown * (s - 1.5)));
     str_[s].bowCos = float(std::cos(-sp.crown * (s - 1.5)));
-    // PJ_BASS_OLDGUT (0..1): plain gut as on 1950s records, where the
-    // fundamental dies at 20-34 dB/s (measured: Ella Fitzgerald's "Body and
-    // Soul", Louis Armstrong's "On the Sunny Side of the Street"); the
-    // default strings ring about twice as long.
-    BassString def = sp.strings[s];
-    const double old = knob("PJ_BASS_OLDGUT", 0);
-    def.loss0 *= 1 + 1.6 * old;
-    def.loss1 *= 1 + 0.5 * old;
-    def.f0 *= std::exp2(keyCents(sp.open[s]) / 1200);  // (the piece's maqam: src/maqam.h)
-    setStringDef(s, def);
   }
-  sumEAL_ = sumEALa_ = 0;
-  for (const Str& s : str_) {
-    sumEAL_ += float(s.def.ea / s.def.length);
-    sumEALa_ += float(s.def.ea / kAfterLen_);
-  }
+  restring(sp.strings, false);
   body_.prepare();  // (its modes found now, not at the first sample: bassbody.h)
 }
 
@@ -342,6 +372,27 @@ void Bass::vary(unsigned seat) {
     bank_.init(fsOut_, spec_.bankLo, spec_.bankHi, spec_.bankStep, 35 * (1 + 0.15 * u()), 7 + seat, spec_.bankCorner);
   }
   body_.prepare();
+}
+
+void Bass::restring(const BassString (&strings)[4], bool stopStiff) {
+  stopStiff_ = stopStiff;
+  for (int s = 0; s < kStrings; ++s) {
+    // PJ_BASS_OLDGUT (0..1): plain gut as on 1950s records, where the
+    // fundamental dies at 20-34 dB/s (measured: Ella Fitzgerald's "Body and
+    // Soul", Louis Armstrong's "On the Sunny Side of the Street"); the
+    // default strings ring about twice as long.
+    BassString def = strings[s];
+    const double old = knob("PJ_BASS_OLDGUT", 0);
+    def.loss0 *= 1 + 1.6 * old;
+    def.loss1 *= 1 + 0.5 * old;
+    def.f0 *= std::exp2(keyCents(spec_.open[s]) / 1200);  // (the piece's maqam: src/maqam.h)
+    setStringDef(s, def);
+  }
+  sumEAL_ = sumEALa_ = 0;
+  for (const Str& s : str_) {
+    sumEAL_ += float(s.def.ea / s.def.length);
+    sumEALa_ += float(s.def.ea / kAfterLen_);
+  }
 }
 
 void Bass::setStringDef(int si, const BassString& def) {
@@ -395,10 +446,15 @@ void Bass::tune(Str& s) {
                           : streamSeed(Stream::kBowOvertoneSeat, f, (uint32_t(salt) << 8) | uint32_t(k), seat_)).sym();
   };
   const double open = s.stopped ? 1.0 : 0.33;
+  // (restring's stopStiff: the stopped string's stiffness by its own length, B ~ 1 / l^2, and the
+  // finger where the fundamental is in tune; else the open string's B throughout, as built)
+  const double stiff = stopStiff_ ? d.stiff * std::pow(d.length / s.len, 2) : d.stiff;
+  static const double kTuneK = knob("PJ_BASS_TUNEK", 2);
+  const double tuneTo = stopStiff_ ? std::sqrt(1 + stiff * kTuneK * kTuneK) : 1.0;
   for (int k = 1; k <= kModes; ++k) {
     const int i = k - 1;
     // A gut string is not uniform: every overtone a little off (up to 3 c).
-    const double f = k * f1 * std::sqrt(1 + d.stiff * k * k) * (1 + kAlive_ * 0.0017 * rnd(k, 1));
+    const double f = k * f1 * std::sqrt(1 + stiff * k * k) / tuneTo * (1 + kAlive_ * 0.0017 * rnd(k, 1));
     // The string's own losses (each overtone's a little its own); a stopped
     // string ends on a fingertip, which takes more of every mode, the high
     // ones most.
@@ -464,7 +520,9 @@ void Bass::bowShape(Str& s) {
     // (bowWmax is what a step turns at 48 kHz; a step here is 1 / oversample of that. The bow's
     // force moves it, BassSpec::bowBright, never past 0.5 rad a step at more than one step a sample.)
     const double wRef = (kWmaxEnv > 0 ? kWmaxEnv : spec_.bowWmax) / os_;
-    const double wTop = os_ > 1 ? std::min(0.5, wRef * s.bowBright) : wRef;
+    // (At one step a sample the reach cannot grow past 0.5 rad: the force only narrows it below
+    // f, the softer the stroke the rounder the corner it leaves: the cello and the double bass.)
+    const double wTop = os_ > 1 ? std::min(0.5, wRef * s.bowBright) : wRef * std::min(1.0f, s.bowBright);
     const double kWmax = wTop <= 0.5 ? wTop : wTop - (wTop - 0.5) * std::clamp((s.w[0][0] / (2 * M_PI) - 400) / 400, 0.0, 1.0);
     const double taper = 1 / (1 + std::pow(s.wdt[0][i] / kWmax, 6));
     // (Under a finger lying at 1/n of the string only every n-th mode lives:
@@ -544,6 +602,9 @@ void Bass::bow(int si, double speed, double force, double where, double rise, do
   if (spec_.bowBright > 0 && force > 0) {
     const double ref = bowForce(si, 0.40, where, 0.5, s.touchN);
     s.bowBright = float(std::clamp(fastPow(force / std::max(1e-6, ref), spec_.bowBright), 0.3, 3.0));
+    // (a harmonic is bowed light on purpose, under a stopped string's least force: at one step a
+    // sample its reach is left whole; narrowed, the double bass's C6 lost its own partial)
+    if (os_ == 1 && s.touchN > 1) s.bowBright = 1;
   }
   if (force > 0 && (!s.bowOn || std::fabs(where - s.bowDist) > 0.0005 || std::fabs(s.bowBright / s.bowBrightAt - 1) > 0.04f ||
                     std::fabs(s.bowTilt - s.bowTiltAt) > 0.04f)) {
@@ -742,7 +803,8 @@ void Bass::reset() {
   body_.reset();
 }
 
-void Bass::pluck(int si, double stoppedLength, double depth, double where, double angle, int finger, double padWidth) {
+void Bass::pluck(int si, double stoppedLength, double depth, double where, double angle, int finger, double padWidth,
+                 double release) {
   Str& s = str_[si];
   const double len = stoppedLength > 0 ? stoppedLength : s.def.length;
   if (std::fabs(len - s.len) > 1e-6 || s.stopped != (stoppedLength > 0) || s.bendCents != 0) {
@@ -806,6 +868,10 @@ void Bass::pluck(int si, double stoppedLength, double depth, double where, doubl
     s.holdDamp = 120;
   }
   if (padWidth > 0) pad = padWidth;
+  if (release > 0) {  // (the flesh's own release: the whole pull let go as one fall of this time constant, below)
+    s.slip = 0;
+    s.cut = 8 * release;
+  }
   // The pad at `where` from the bridge: each mode's shape averaged over it.
   // The force that holds the string `depth` aside there:
   // F = T depth L / (x (L - x)).
@@ -1119,12 +1185,26 @@ void Bass::stepStrings() {
       // leaves its edge all at once (calloused skin: within ~0.15 ms; soft
       // flesh rounds it): that last step is the pluck's definition, its
       // overtones up to several kHz.
-      const double u = (c - kRise_ - kHold_) / s.slip;
-      ff = u < 1 ? s.fingerTarget * (1 - 0.35 * u)
-                 : s.fingerTarget * 0.65 * 0.5 * (1 + std::cos(M_PI * (c - kRise_ - kHold_ - s.slip) / s.cut));
+      // (slip 0: a fleshy fingertip's release, Bass::pluck's `release`: the flesh, pressed in by the
+      // string, springs back as the string leaves it, the force falling as e^(-t / release) (over six
+      // time constants, its end joined to nothing): the string's own wave resistance against the
+      // flesh's stiffness, a first-order fall, no edge to give the high overtones)
+      const double u = s.slip > 0 ? (c - kRise_ - kHold_) / s.slip : 1.0;
+      if (s.slip <= 0) {
+        static const double kE = 9 * std::exp(-8.0);
+        const double x = 8 * (c - kRise_ - kHold_) / s.cut;
+        ff = s.fingerTarget * std::max(0.0, (1 + x) * std::exp(-x) - kE) / (1 - kE);
+      } else {
+        ff = u < 1 ? s.fingerTarget * (1 - 0.35 * u)
+                   : s.fingerTarget * 0.65 * 0.5 * (1 + std::cos(M_PI * (c - kRise_ - kHold_ - s.slip) / s.cut));
+      }
       // The skin slides off the string's winding: it catches and lets go on
       // the way (the pluck's small rasp), most for dry, calloused skin.
-      ff *= 1 + (0.25 + 0.35 * skin_) * rng_.uniform();
+      // (A fleshy release, slip 0: the pad rolls off the string more than it slides along it, PJ_PIZZ_RASP 0.3 of
+      // the rasp: at the whole of it, over a release this slow, its noise stood ~20 dB over the fall's own 7th
+      // and 8th overtones on the cello's A string, the overtones the flesh was there to take away.)
+      static const double kFleshRasp = knob("PJ_PIZZ_RASP", 0.3);
+      ff *= 1 + (s.slip <= 0 ? kFleshRasp : 1.0) * (0.25 + 0.35 * skin_) * rng_.uniform();
     }
     const bool held = c < kRise_ + kHold_;
     s.fingerClock += dt_;

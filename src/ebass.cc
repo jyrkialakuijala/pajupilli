@@ -279,11 +279,30 @@ double BassLinePlayer::ur() {
   return rng_.unit();
 }
 
+// The key's row (dB, voiceKey) as how much harder or softer the hand pulls that key: the pull x 10^(dB / (20 slope)),
+// slope the level's growth per dB of pull at this velocity (through the amplifier: slope[] at v40, v80, v112); at most
+// PJ_EBASS_KEYFORCE_DB (3 dB) either way: a hand digging in, not a fader (6: the finger bass at v112 evener, 0.35
+// against 0.54 dB rms from the row, but its spectrum's centre moved 632 c rms from key to key against 448).
+double BassLinePlayer::keyPull(double keyDb, int velocity, const double slope[3]) {
+  if (keyDb == 0) return 1;
+  static const double kMax = knob("PJ_EBASS_KEYFORCE_DB", 3);
+  const double v = std::clamp(double(velocity), 40.0, 112.0);
+  const double s = v <= 80 ? slope[0] + (slope[1] - slope[0]) * (v - 40) / 40 : slope[1] + (slope[2] - slope[1]) * (v - 80) / 32;
+  return std::pow(10.0, std::clamp(keyDb / std::max(0.2, s), -kMax, kMax) / 20);
+}
+
+bool BassLinePlayer::voicesKeys() const {
+  static const bool kOn = knob("PJ_EBASS_KEYFORCE", 1) > 0;
+  return kOn;
+}
+
 void BassLinePlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
-  asked_.push_back({midi, velocity, takeStroke()});
+  const double keyDb = keyFor_ == midi ? keyDb_ : 0.0;
+  keyFor_ = -1;
+  asked_.push_back({midi, velocity, takeStroke(), keyDb});
 }
 
 void BassLinePlayer::noteOff(int midi) {
@@ -463,7 +482,11 @@ void ElectricBassPlayer::strike(int s, int fret, const Asked& a) {
   const bool quick = sinceNote_ < 0.4;
   finger_ = quick ? 1 - finger_ : 0;
   const double v = std::clamp(a.velocity, 1, 127) / 127.0;
-  const double depth = (0.4e-3 + 4.6e-3 * fastPow(v, 1.4)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) *
+  static const double kDepthX = knob("PJ_EBASS_DEPTHX", 1);  // (measurement: every pull x this)
+  // (the key's row as the pull's strength: the level through the amp per dB of pull, measured 2026-12-05 over E1-C4,
+  // dry, PJ_EBASS_DEPTHX 0.79 / 1.26: 1.0 at v40, 0.50 at v80, 0.40 at v112: the stack and the compressor take it)
+  static const double kSlope[3] = {1.0, 0.50, 0.40};
+  const double depth = kDepthX * keyPull(a.keyDb, a.velocity, kSlope) * (0.4e-3 + 4.6e-3 * fastPow(v, 1.4)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) *
                        (finger_ ? 1.06 : 1.0) * (0.93 + 0.14 * ur());
   const double from = std::clamp(0.10 * std::exp2(1 - brightness_) * (1.05 - 0.15 * v) + (finger_ ? 0.006 : 0.0) +
                                      0.008 * (ur() - 0.5),
@@ -517,7 +540,11 @@ void PickBassPlayer::strike(int s, int fret, const Asked& a) {
   // one as far as a heavy pick holds it: v40 0.6, v80 1.6, v120 3.1). The up stroke lifts the
   // string a little out of the body, and the pickup hears less of it: the player digs ~25 % deeper
   // (PJ_PICK_UP), and it still comes out 2-3 dB weaker (2026-12-03: at 30 % it had come to 3.2 dB; 2026-12-04: at 45 % to 1.3, now 25 %: 2.3). Each stroke its own (+-7 %).
-  const double depth = (0.2e-3 + 3.2e-3 * fastPow(v, velExp_)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) *
+  static const double kDepthX = knob("PJ_EBASS_DEPTHX", 1);  // (measurement: every pull x this)
+  // (the key's row as the pull's strength: level per dB of pull measured as the finger bass's: 1.05 at v40, 0.99 at
+  // v80, 0.82 at v112)
+  static const double kSlope[3] = {1.05, 0.99, 0.82};
+  const double depth = kDepthX * keyPull(a.keyDb, a.velocity, kSlope) * (0.2e-3 + 3.2e-3 * fastPow(v, velExp_)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) *
                        (up_ ? upGain_ : 1.0) * (0.93 + 0.14 * ur());
   // How quickly: a hard stroke is a fast one (12 ms at pp, 3 at ff, +-20 %); and the string
   // runs off the tip the faster, the faster the hand goes (the slip as the square root of the

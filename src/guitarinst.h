@@ -89,10 +89,13 @@ class GuitarModel : public Tube {
   // The piece's tuning and capo (src/gtrtune.h; the director's, or PJ_GTR_TUNING / PJ_GTR_CAPO): the strings rebuilt at it.
   void setTuning(const GuitarTuning& t);
   const GuitarTuning& tuning() const { return tuning_; }
+  // The voice's own noises: the strings' click, the amp's hiss (src/rng.h: no two voices on one seed).
+  void seedVoice(unsigned v) { voice_ = v; g_.seedVoice(v); if (amp_) amp_->seedVoice(v); }
 
  private:
   GuitarTuning tuning_;
   bool riffed_ = false;
+  unsigned voice_ = 0;  // (seedVoice's, kept for a guitar or amp built again)
 };
 
 // The guitarist (research/guitars.md 7). MIDI gives notes; a guitar wants a
@@ -245,8 +248,13 @@ class GuitarPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  // (-play: a key's level from the SoundFonts' table (gmKeyDb) as the stroke's depth on that key, its touch, nail and colour
+  // the written velocity's: PJ_GUITAR_KEYFORCE, the nylon, steel and clean guitars)
+  bool voicesKeys() const override;
+  void voiceKey(int midi, double db) override { keyDb_[size_t(midi & 127)] = float(db); }
   void seed(unsigned s) override {
     rng_.reseed(streamSeed(Stream::kGuitarPlayer, s));
+    m_.seedVoice(s);
     voice_ = s;
     heardRng_.reseed(streamSeed(Stream::kGuitarHeardVoice, s));
     heardAt_.fill(-1);
@@ -265,6 +273,8 @@ class GuitarPlayer : public Performer {
   std::array<double, 128> heardAt_ = filled128(-1), heardU_{};
   static std::array<double, 128> filled128(double v) { std::array<double, 128> a; a.fill(v); return a; }
   double heard(int q, double onset);
+  std::array<float, 128> keyDb_{};  // (voiceKey's: each key's level, dB)
+  double keyDepth(int key, int velocity) const;  // (that level as a factor on the stroke's depth)
   struct Asked { int midi, velocity; int key = -1; int pinch = 0; };  // (key: the one asked for, where it is another; pinch: 1 the thumb's, 2 the finger's)
   std::vector<Asked> asked_;
   bool beyond_ = false;
@@ -344,6 +354,7 @@ class GuitarPlayer : public Performer {
   double pmHeld_ = -1, chug_ = 1, octave_ = 1, wide_ = 1;
   bool octaveAdded_[Guitar::kStrings] = {};  // (that string's note the added octave: let go with its root)
   int pickWay_ = 1, bendString_ = -1;
+  unsigned bendSet_ = 0;  // (the fretted strings of the last gesture: a chord bends as one, PJ_GUITAR_CHORDBEND)
   double kPalm_ = 5, kRelease_ = 25;
   // Feedback: whether each held string is being fed, its key's velocity, when it blooms (s).
   double feedback_ = 1, holdAt_ = 0.12, holdHz_ = 2500, bloomGain_ = 2, bloomAt_[Guitar::kStrings] = {};
@@ -388,7 +399,7 @@ class HarmonicsPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(919) << 32) | s); }  // (kept: src/rng.h)
+  void seed(unsigned s) override { rng_.reseed((uint64_t(919) << 32) | s); m_.seedVoice(s); }  // (kept: src/rng.h)
   // Where pitch `midi` is played: string, fret, harmonic (false: nowhere; `taken`: strings in use).
   bool place(int midi, const bool* taken, int* string, int* fret, int* n) const;
 

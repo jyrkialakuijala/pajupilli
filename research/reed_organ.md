@@ -1,9 +1,10 @@
 # The reed organ (GM 21) as a pressure harmonium: a Schiedmayer Kunstharmonium
 
-Status: 2026-11-16. Research and plan; nothing is built. This builds on `research/free_reeds.md` (§2
-the free reed, §12 what is built in `src/freereed.h` and `src/accordion.cc`) and on
-`research/harmonica.md` §10 (reeds sharing an upstream resonator), and does not repeat them. The
-program table in `src/midifile.cc` still sends GM 21 to the `lead-square` synth.
+Status: research and plan of 2026-11-16, built the same day (§11: `src/harmonium.cc`, `-inst reed-organ`; GM 21
+plays it in `src/midifile.cc`), extended 2026-12-05 (§11 at the end: the double expression, the forte lids and the
+métaphone, the hammer's tick, the treading by the air used). This builds on `research/free_reeds.md` (§2 the free
+reed, §12 what is built in `src/freereed.h` and `src/accordion.cc`) and on `research/harmonica.md` §10 (reeds
+sharing an upstream resonator), and does not repeat them.
 
 The user wants: a high-end **pressure** harmonium (positive wind, reeds blown, the French system), a
 Schiedmayer of Stuttgart in the Mustel lineage (a *Kunstharmonium*, *harmonium d'art*); **not** the
@@ -667,3 +668,20 @@ keys; the plain Kunstharmonium; the céleste 1.5 beats/s at A4; A = 440.
   closed); the Prolongement; the tremolo flap; the Musette, Baryton and Harpe éolienne rows; the
   Dominator; the hammer's own felt tick. No recording to fit to.
 
+**2026-12-05:** from the "Not yet" list, built (`src/harmonium.cc`):
+- **The double expression** (`PJ_HARM_DOUBLE`, on): each half (C2-E4, F4-C7) its own chamber behind an inlet
+  valve; the feet tread for the louder half, the softer half's valve regulates it to its own pressure (~10 ms down,
+  2 ms up, the knee out on the louder half so it keeps the treading). Within a half the feet's rule of 2026-12-03.
+  A tune at v100 entering over a held v45 chord: the chord +8.2 dB before, +2.1 dB now (its chamber 1402 -> 607 Pa).
+- **The forte lids and the métaphone** (`PJ_HARM_FORTE` -1 by the registration: Forte expressif with the Grand Jeu
+  only, 0 shut, 1 expressif, 2 fixe; `PJ_HARM_METAPHONE`): each half's lid lifted by the wind, g = (p - 300) / 1200,
+  in ~60 ms; open, the back rows through the front's cloth at the front's level. Grand Jeu C E G: v50 +0.4 dB, centroid
+  720 -> 737 Hz; v120 +2.8 dB, 888 -> 1025 Hz.
+- **The hammer's felt thump** (`PJ_HARM_TICK` x, `PJ_HARM_TICKPA`): one sine period of 2 ms (C2) to 1 ms (C7), -30
+  dB under the note's steady peak at v80 on C4, -19 dB at v30.
+- **The treading by the air used** (`PJ_HARM_TREADAIR`, `PJ_HARM_USEREF` 0.9 L/s): strokes and the changeover's dip
+  as the square root of the pallets' mean flow (0.5-1.6x, 0.6-1.5x), the old 0.6 s and 3 % at a mezzo-forte triad.
+- **Each row its own pallet** (`PJ_HARM_ROWPALLET`): the 16' row in tune with the rest (C3 -5.9 -> -4.0 c, C4 -3.7 ->
+  -2.2, C5 -1.6 -> -0.1). **The place along the keys** (`PJ_HARM_PANLINE`): -0.3 at C2 to +0.3 at C7, no hop at E4/F4.
+- Still not: the Prolongement (the sustain pedal holds every key, a recorded choice), the tremolo flap (the mod wheel
+  is the feet's tremolo), the Musette, Baryton and Harpe éolienne rows, the Dominator. No recording to fit to.
