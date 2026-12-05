@@ -73,8 +73,9 @@ constexpr NoteInfo kNotes[38] = {
 };
 
 // Piccolo (C, D foot), alto (G) and bass (C) flutes: Boehm system, the same
-// fingerings. Bores: piccolo ~10.5 mm (here a cylindrical-bore piccolo with the
-// flute's head taper), alto 26 mm, bass 35 mm. A D foot ends where an open
+// fingerings. Bores: piccolo ~10.5 mm (its own since 2026-12-04: a cylindrical head and a
+// body narrowing to the foot, src/flute.cc; PJ_PICC_CONE=0 the flute's x0.55 with its head
+// taper), alto 26 mm, bass 35 mm. A D foot ends where an open
 // end sounds the flute's D4 fingering (fitted with -imp).
 const Instrument kFlutes[] = {
     {"flute", 0, 59, 96, 1.0, 1.0, 1.0, 48000, 633.3, false, true, 0, 1.0},
@@ -250,6 +251,28 @@ double noteLead(const Instrument& inst) {
   return std::strcmp(inst.name, "maracas") == 0 ? kMaracas : 0.0;
 }
 
+double padSpeakAhead(const Instrument& inst, int velocity) {
+  // (measured 2026-12-04 as a file plays them: -play, the director off, dry, a C-E-G chord after silence: the time
+  // to within 10 dB of its loudest 10 ms over 3.5 s, at velocities 50, 80 and 100; between and beyond them by velocity
+  // in a straight line. Alone through -seq they speak otherwise (the slow strings 0.36 s for one key): the file's
+  // is what is played. Under 0.1 s: not slow (the string section, the synth strings 2, the halo, new-age,
+  // metallic and polysynth pads, the atmosphere). The choir's singers speak by their own onsets.)
+  struct Row { const char* name; float at[3]; };  // (at velocities 50, 80, 100)
+  static const Row kRows[] = {{"slow-strings", {0.18f, 0.14f, 0.10f}}, {"synth-strings-1", {0.20f, 0.20f, 0.20f}},
+                              {"pad-warm", {0.12f, 0.18f, 0.21f}},     {"pad-bowed", {0.15f, 0.15f, 0.15f}},
+                              {"pad-sweep", {0.44f, 0.23f, 0.22f}},    {"choir-pad", {0.66f, 0.64f, 0.42f}},
+                              {"fx-soundtrack", {0.56f, 0.59f, 0.66f}}, {"fx-goblins", {0.91f, 0.78f, 0.73f}}};
+  static const double kScale = knob("PJ_PAD_AHEAD", 1.0), kMax = knob("PJ_PAD_AHEAD_MAX", 0.7);
+  if (kScale <= 0) return 0;
+  for (const Row& r : kRows)
+    if (std::strcmp(inst.name, r.name) == 0) {
+      const double v = std::clamp(velocity, 1, 127);
+      const double s = v < 80 ? r.at[0] + (r.at[1] - r.at[0]) * (v - 50) / 30 : r.at[1] + (r.at[2] - r.at[1]) * (v - 80) / 20;
+      return kScale * std::clamp(s, 0.0, kMax);
+    }
+  return 0;
+}
+
 double brassSpeakAhead(const Instrument& inst, int key, int velocity) {
   // (measured 2026-12-03 on the players here, -inst, a key after silence: the key to its sound within
   // 10 dB of its level 0.6-0.95 s in, every third key at velocities 40, 80, 120, each a median of three
@@ -295,7 +318,7 @@ double strokeHold(const Instrument& inst) {
   struct Hold { const char* name; double ms; };
   static const Hold kHolds[] = {
       {"grand-piano", 25}, {"bright-piano", 25}, {"upright-piano", 25}, {"honky-tonk", 25}, {"electric-grand", 25},
-      {"electric-piano-1", 20}, {"electric-piano-2", 20}, {"harpsichord", 20}, {"clavi", 20}, {"clavi-late", 20}, {"clavi-early", 20}, {"celesta", 20}, {"glockenspiel", 20},
+      {"electric-piano-1", 20}, {"electric-piano-2", 20}, {"harpsichord", 20}, {"harpsichord-8", 20}, {"harpsichord-full", 20}, {"clavi", 20}, {"clavi-late", 20}, {"clavi-early", 20}, {"celesta", 20}, {"glockenspiel", 20},
       {"vibraphone", 30}, {"marimba", 20}, {"dulcimer", 20}, {"double-bass", 35}, {"pizzicato-strings", 60},
       {"nylon-guitar", 20}, {"steel-guitar", 20}, {"jazz-guitar", 25}, {"clean-guitar", 20}, {"muted-guitar", 20}, {"overdriven-guitar", 20},
       {"distortion-guitar", 20}, {"guitar-harmonics", 20}, {"electric-bass", 25}, {"pick-bass", 20}, {"fretless-bass", 25},
@@ -334,7 +357,9 @@ double noteAhead(const Instrument& inst, int key, int velocity) {
   // (the bass drum (the author, 2026-12-01: 6 ms): its sound starts with the stroke but is heard 3-6 ms after it, its lows
   // 5-10, more the bigger the drum, the same at every velocity. PJ_KICK_AHEAD_MS; 0: as written.)
   static const double kKick = knob("PJ_KICK_AHEAD_MS", 6) / 1000;
-  if (std::strncmp(inst.name, "jazz-kick", 9) == 0 || std::strcmp(inst.name, "studio-kick") == 0) return std::max(0.0, kKick);
+  if (std::strncmp(inst.name, "jazz-kick", 9) == 0 || std::strcmp(inst.name, "studio-kick") == 0 ||
+      std::strcmp(inst.name, "concert-bass-drum") == 0)
+    return std::max(0.0, kKick);
   // (the pianist's (the author, 2026-11-29): the bassist's rule by the key and, as a hard blow's
   // overtones ring and are heard sooner, shorter by the velocity: a half at 64, a quarter at 127:
   //     A sqrt((1 + c^2) / (r^2 + c^2)) 2^(-v / 64),  r = f / f(E1),
@@ -513,6 +538,23 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
     static const NoteInfo kBb6 = [] { NoteInfo n = kNotes[94 - 59]; n.holes = "xooxxoxxxxxooxoo"; return n; }();
     if (kOwn) return &kBb6;
   }
+  // On its own bore (PJ_PICC_CONE) its written D6 (its D7): the flute's vented fingering calibrates
+  // there, but a slur up from its second octave (C6, D6) from dynamics 0.8 stays in the wrong
+  // register; with the 2nd key open and the 12th closed (xooxxxxxxooxoooo) +1 c, soft from 0.05,
+  // and every slur from C6, D6 and G6 soft to loud holds, within 3 c (the best of every one and two
+  // keys changed, 2026-12-04).
+  if (!inst.design && w == 86 && std::strcmp(inst.name, "piccolo") == 0 && knob("PJ_PICC_CONE", 1) > 0) {
+    static const NoteInfo kD6c = [] { NoteInfo n = kNotes[86 - 59]; n.holes = "xooxxxxxxooxoooo"; return n; }();
+    return &kD6c;
+  }
+  // On its own bore (PJ_PICC_CONE, src/flute.cc) its written B6 (its B7) is neither: the old one
+  // below holds in no register there; with the left thumb's key down, the 11th down and the 13th up
+  // from the flute's C7 (xxxxooxoxxoooxoo) +1 c at x1.25 breath, soft from 0.05 (the best of every
+  // one and two keys changed from it, 2026-12-04).
+  if (!inst.design && w == 95 && std::strcmp(inst.name, "piccolo") == 0 && knob("PJ_PICC_CONE", 1) > 0) {
+    static const NoteInfo kB6c = [] { NoteInfo n = kNotes[95 - 59]; n.holes = "xxxxooxoxxoooxoo"; return n; }();
+    return &kB6c;
+  }
   // And its written B6 (its B7): the flute's new B6 (2026-12-03, the 11th key down) does not sound
   // in its register on the piccolo's bore; the old one (xoxxooxxxooooxoo) calibrated 0 c there.
   if (!inst.design && w == 95 && std::strcmp(inst.name, "piccolo") == 0) {
@@ -526,6 +568,43 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
     static const bool kOwn = knob("PJ_ALTO_E6", 1) > 0;
     static const NoteInfo kE6 = [] { NoteInfo n = kNotes[88 - 59]; n.holes = "xxxxxxoxxxxxoooo"; return n; }();
     if (kOwn) return &kE6;
+  }
+  // The oboe's B5 and C6 (2026-12-04). B5 on the generated fingering (B4's with the upper vent,
+  // oxxxoxoxooxoxoxoo) started in its low register for 0.2-0.35 s from every key, and soft (v50)
+  // or after a quick repeat stayed there (a phrase of 15 notes around it: 8, 3, 4 of 15 broken at
+  // v50, 90, 110). With the two little fingers' keys opened, Ab and Eb (oxxxoxooooxoooxoo), 0 at
+  // v50, 64, 90 and 110 and with the gaps between the notes 0.07 and 0.13 beats as well, within
+  // 4 c (a quick repeat +11 c), its level between A5's and A#5's (was 2-3 dB over). (The Bb key
+  // opened and the low C hole closed, oxxxoooxooxoxoxxo, held at v90 but broke 5 of 15 at v50.)
+  // C6 (oxxooxoxooxoxoxoo) sat
+  // 8-10 dB under its neighbours and its quick repeats broke; with the B4 hole closed under the
+  // open C5 hole and the Eb key opened (oxxoxxoxooxoooxoo, as an oboist steadies the top with the
+  // pinky's Eb key) 0 of 15 broken at v90 and v110 (was 2-3), 5 dB louder, within 1 c. Found by
+  // playing every fingering one or two keys away, then the best in phrases. PJ_OBOE_TOP=0: the old.
+  // The tenor saxophone's written D#6 (its sounding C#5, the top): the generated palm-key fingering
+  // (oxxxoxxoxoxoxoxooxoxoo) calibrated, but from the key its start fell into the low register by
+  // the attack's phase (after 10 silences of 0.3 ms to 0.5 s, 3 of 10 at v64 and v90; in a phrase of
+  // 17 notes around it 7 at v90 and v110) and stayed there, the next notes with it. With the A4 and
+  // F4 holes closed under it (oxxxoxxoxoxxxoxxoxoxoo, a player's added fingers) 0 of 10 and 0 of
+  // 10, the phrase 0 at every velocity, -1..+1 c, its level among its neighbours'. Found among every
+  // fingering one or two keys away, by those starts and phrases (2026-12-04). PJ_TENOR_DS6=0: the old.
+  static const bool kTenorTop = knob("PJ_TENOR_DS6", 1) > 0;
+  if (kTenorTop && inst.design && w == 87 && std::strcmp(inst.name, "tenor-sax") == 0) {
+    static const NoteInfo kDs6 = {"oxxxoxxoxoxxxoxxoxoxoo", 2};
+    return &kDs6;
+  }
+  static const bool kOboeTop = knob("PJ_OBOE_TOP", 1) > 0;
+  if (kOboeTop && inst.design && (w == 83 || w == 84) && std::strcmp(inst.name, "oboe") == 0) {
+    static const NoteInfo kTop[2] = {{"oxxxoxooooxoooxoo", 2}, {"oxxoxxoxooxoooxoo", 2}};
+    return &kTop[w - 83];
+  }
+  // The English horn's written C6 (its F5) had the oboe's old C6 fingering and the same weakness: from
+  // silence at v30 and v50 it broke into its low register 10 of 10 times (v80 1 of 10); on the oboe's
+  // new one 0 of 10 at v30, 50, 80, 110, its level the same (within 0.3 dB), a quick repeat -11..-4 c
+  // where it was +17..+33. Its written B5 holds 10 of 10 on its own and keeps it. (PJ_OBOE_TOP too.)
+  if (kOboeTop && inst.design && w == 84 && std::strcmp(inst.name, "english-horn") == 0) {
+    static const NoteInfo kC6 = {"oxxoxxoxooxoooxoo", 2};
+    return &kC6;
   }
   return inst.design ? &inst.design->notes[w - inst.lo] : noteInfo(w);
 }

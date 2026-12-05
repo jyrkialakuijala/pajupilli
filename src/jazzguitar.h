@@ -139,6 +139,7 @@ class JazzGuitarPlayer : public Performer {
   int chordMidi_[kS] = {-1, -1, -1, -1, -1, -1};
   bool fourBar_ = false;
   double vib_[kS] = {};
+  double wheelC_[kS] = {};  // (the file's mod wheel's vibrato on each string now, cents: eased)
   VibWheel vibW_[kS];  // each string's vibrato wheel (vibwheel.h)
   // The knobs.
   double askAge_ = 0, gather_ = 0.008;  // (the keys gathered for this long before they are played)

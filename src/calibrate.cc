@@ -31,6 +31,9 @@ constexpr int kFs = 48000;  // Voice output
 // The lips' damping on a reed for the note this thread is learning (Calibration::damp): every
 // trial plays with it; calibrateNote tries more of it when a note will not hold its register.
 thread_local double tDamp = 1;
+// (A reed's lips past their usual force, for a note that holds nowhere within it: the firm lips
+// below, PJ_CALREEDFIRM; reset per note.)
+thread_local double tReedLipMax = 2.0;
 thread_local double tContact = 1;  // (and its inward lip mode falling when loud, on trial: Calibration::lip2)
 thread_local double tLip2 = 1;  // (a brass note's lips meeting when loud, on trial: Calibration::contact)
 thread_local double tJetSoft = 0;  // (a flute's soft jet on trial: Calibration::jetSoft)
@@ -260,7 +263,7 @@ HeldTrial judgeHeld(const float* x, int n, double f0, double t0) {
 // the ear as the player has it), struck from the key at dynamics d (the key's velocity and its
 // accent with it) and held for a second (low notes longer: they build up slower), from silence.
 HeldTrial holdNote(const Instrument& inst, int m, double a4, const Calibration& cal, double d, unsigned seed = 0, double wander = 0,
-                   double longer = 0) {
+                   double longer = 0, double rest = 0) {
   Voice v(inst);
   if (seed) v.seed(seed);
   Performer& pl = v.player();
@@ -292,6 +295,9 @@ HeldTrial holdNote(const Instrument& inst, int m, double a4, const Calibration& 
   const double t0 = inst.lip() ? (f0 < 150 ? 0.45 : 0.3) : std::min(0.4, 0.1 * slow);
   const int n = int(secs * kFs);
   std::vector<float> x(n);
+  // (rest: that long silent first, as a piece's note comes after a rest: the instrument already
+  // rendering, the fingers moving from the rest's fingering as the tongue leaves the reed)
+  if (rest > 0) v.render(x.data(), std::min(n, int(rest * kFs)));
   pl.noteOn(m, vel);
   v.render(x.data(), n);
   if (const char* dir = std::getenv("PJ_HELDDUMP")) {  // (the trial's sound: DIR/held-NAME-M-D-SEED.f32, mono float at kFs)
@@ -320,7 +326,7 @@ static void coverRange(const Instrument& inst, int m, double* cmin, double* cmax
     case Kind::kReed:
     case Kind::kDoubleReed:  // the lips' force on the reed
       *cmin = 0.5;
-      *cmax = 2.0;
+      *cmax = tReedLipMax;
       return;
     case Kind::kLip:  // brass: the lips' resonance, within the note's slot
       *cmin = 0.82;
@@ -604,6 +610,10 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
   }
   if (cands.empty()) return;
   std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.score < b.score; });
+  if (std::getenv("PJ_CALDEBUG"))
+    for (const Cand& c : cands)
+      std::fprintf(stderr, "  %d candidate fingering %d press %.2f lips %.3f: %+.0f c spread %.1f score %.1f\n", m, c.fing,
+                   c.press, c.cover, c.t.cents, c.t.spread, c.score);
   // The best that a slur from a fourth below and from a fourth above also
   // brings in tune (within 15 cents); if none does, the one that misses least.
   const int first = inst.lo + inst.transpose, last = inst.hi + inst.transpose;
@@ -1231,6 +1241,21 @@ static void calibrateNoteOnce(const Instrument& inst, int m, double a4, Calibrat
     if (reed) search(kReedPress, 5, 1 | h);
     if (!(bestWob < kSteady && bestAbs <= 10)) search(kReedPress, 5, h);
     if (!(bestWob < kSteady && bestAbs <= 10)) search(kReedHard, 4, h);
+    // (Failing all those, in the top octave of the compass, firmer lips and harder breath: a
+    // player's top register, pinched and supported: the lips to x2.8, the breath x1.7 and x2.0
+    // (PJ_CALREEDFIRM, 1; 0 as before), 2026-12-04. Kept only if it does better than what was
+    // found. The bassoon's D#4 -42 -> -1 c (its dynamics 0.5 alone -> 0.2..1.0) and its
+    // octave-vented F4, silent before, 0; no other reed note of the twelve moved. Their practised
+    // starts were learned again on these settings (tools/slurs.py attacks: the old ones shut the
+    // reed). F#4 on them held alone but broke in a piece: the compass ends at F4. Over the whole
+    // compass the baritone saxophone's low C#2..E2 took x1.7 too for a few cents: not wanted.)
+    static const bool kFirm = knob("PJ_CALREEDFIRM", 1) > 0;
+    static const double kReedFirm[] = {1.7, 2.0};
+    if (reed && kFirm && m > inst.hi - 12 && !(bestWob < kSteady && bestAbs <= 10)) {
+      tReedLipMax = 2.8;
+      search(kReedFirm, 2, h);
+      if (!(bestPress >= kReedFirm[0])) tReedLipMax = 2.0;  // (the earlier one stays)
+    }
   } else if (natural) {
     searchNatural(kPress, 5);
     if (!(bestWob < kSteady)) searchNatural(kHard, 3);
@@ -1394,9 +1419,72 @@ double chanterJustCents(const Instrument& inst, int m) {
   }
 }
 
+// A reed's note struck after a rest (PJ_CALRESTSTART=1; 0, the default: as before 2026-12-04). Every trial of
+// the calibration starts at the render's first sample, the model settled at once on the note; a
+// piece's note comes after silence, the fingers still moving from the rest's fingering as the tongue
+// leaves the reed, and a start there is a different one: the tenor saxophone's C#5 held from the
+// first sample on every trial and broke into its low register after 0.01 s or 0.1 s of silence; the
+// shehnai's E5 at dynamics 0.5 broke after any rest from 0.01 s and held from 0.53 up. Once the note
+// is learned (its settings as they are: checked inside the search, the narrower range moved which
+// lip damping won, the shawm's C5 to -15 c), it is struck after 0.01, 0.04 and 0.1 s of silence at
+// its softest and loudest dynamics, and an edge that breaks (another register or state, or silent)
+// moves inwards, the softest past mezzo-forte if need be, the key's velocity then brought up to it
+// (ReedPlayer::noteOn); if none holds, the range stays as it was. Measured over the eleven reeds
+// (10 notes' edges move, nothing else): from silence at v40/64/100, ten silences each, the
+// shehnai's F4 6 -> 2 of 10 broken at v64 and v100, its E5 6 -> 1 at v40 and v64; no other note
+// breaks less, and the baritone's F#2, whose practised start holds it, would be played from 0.85
+// up for its plain start's sake. Off until heard; the practised starts (tools/slurs.py attacks)
+// are the other way to the same notes.
+static void restEdges(const Instrument& inst, int m, double a4, Calibration* cal) {
+  static const bool kRestStart = knob("PJ_CALRESTSTART", 0) > 0;
+  if (!kRestStart || !inst.reed() || inst.droneLo >= 0 || !cal->ok[m]) return;  // (not the bagpipe: its bag never rests, nor tongues)
+  const bool dbg = std::getenv("PJ_CALDEBUG") != nullptr;
+  const double lo0 = cal->dynLo[m], hi0 = std::max(lo0, double(cal->dynHi[m]));
+  const double mid = std::clamp(0.5, lo0, hi0);
+  const double mfLevel = holdNote(inst, m, a4, *cal, mid).level;
+  auto restHolds = [&](double d) {
+    for (double r : {0.01, 0.04, 0.1}) {
+      const HeldTrial t = holdNote(inst, m, a4, *cal, d, 0, 0, 0, r);
+      const bool silent = t.kind == Calibration::kHeldSilent || t.level < mfLevel * 0.063;
+      if (t.kind == Calibration::kHeldRegister || t.kind == Calibration::kHeldOff || silent) {
+        if (dbg) std::fprintf(stderr, "  %d at %.2f after %.2f s of rest: fails %+.0f c at %.2f s\n", m, d, r, t.cents, t.at);
+        return false;
+      }
+    }
+    return true;
+  };
+  double lo = lo0, hi = hi0;
+  while (lo <= hi + 1e-9 && !restHolds(lo)) lo += 0.05;
+  if (lo > hi + 1e-9) {
+    if (dbg) std::fprintf(stderr, "  %d after a rest: breaks at every dynamics, left\n", m);
+    return;
+  }
+  while (hi > lo + 1e-9 && !restHolds(hi)) hi -= 0.05;
+  if (lo == lo0 && hi == hi0) return;
+  if (dbg) std::fprintf(stderr, "  %d after a rest: dynamics %.2f..%.2f (were %.2f..%.2f)\n", m, lo, hi, lo0, hi0);
+  if (lo != lo0) {
+    // (coverAt: log-linear from coverLo at max(dynLo, 0.15) to cover at 0.5: the same line; a
+    // softest dynamics over mezzo-forte has no soft line, its lips cover's)
+    const double a0 = std::max(lo0, 0.15), a1 = std::clamp(lo, 0.15, 0.5);
+    if (a0 < 0.5 - 1e-9)
+      cal->coverLo[m] = cal->cover[m] * std::exp(std::log(cal->coverLo[m] / cal->cover[m]) * (a1 - 0.5) / (a0 - 0.5));
+    cal->dynLo[m] = float(lo);
+  }
+  if (hi != hi0) cal->dynHi[m] = float(hi);
+  reedOffsets(inst, m, a4, cal);  // (its starts over the new range)
+}
+
+static void calibrateNoteCore(const Instrument& inst, int m, double a4, Calibration* cal);
+
 static void calibrateNote(const Instrument& inst, int m, double a4, Calibration* cal) {
   a4 *= std::exp2(chanterJustCents(inst, m) / 1200);
+  calibrateNoteCore(inst, m, a4, cal);
+  restEdges(inst, m, a4, cal);
+}
+
+static void calibrateNoteCore(const Instrument& inst, int m, double a4, Calibration* cal) {
   tDamp = 1;
+  tReedLipMax = 2.0;
   tContact = 1;
   tLip2 = 1;
   calibrateNoteOnce(inst, m, a4, cal, false);
@@ -1524,7 +1612,10 @@ static Calibration learn(const Instrument& inst, double a4, int lo, int hi) {
   for (int t = 0; t < nThreads; ++t)
     pool.emplace_back([&] {
       Flute::glassSilent = true;
-      for (int m; (m = next.fetch_add(1)) <= hi;) calibrateNote(inst, m, a4, &cal);
+      for (int m; (m = next.fetch_add(1)) <= hi;) {
+        [[maybe_unused]] SeedAuditScope trial;  // (the seed audit: each note's trials apart from the rest; nothing otherwise)
+        calibrateNote(inst, m, a4, &cal);
+      }
     });
   for (std::thread& th : pool) th.join();
   return cal;

@@ -43,7 +43,8 @@ Plate::Plate(double fs, const PlateSpec& spec) : spec_(spec), fs_(fs), dt_(1 / f
   const double fDome = spec.domeRadius > 0 ? std::sqrt(spec.E / spec.rho) / (2 * kPi * spec.domeRadius) : 0;
   struct Mode { double f; int m, nc, fam, kind; double norm, c0, s0, mid; };
   std::vector<Mode> modes;
-  Rng rng((uint64_t(spec.seed) << 32) | 60013);
+  Rng rng(streamSeed(Stream::kPlateBuild, spec.seed));
+  rng.alike();  // (one cymbal's plate, whichever voice strikes it)
   int fam = 0;
   for (int m = 0; m < 200; ++m) {
     std::vector<double> roots;
@@ -122,7 +123,7 @@ Plate::Plate(double fs, const PlateSpec& spec) : spec_(spec), fs_(fs), dt_(1 / f
     double sum = 0;
     for (int k = nCore_; k < nTop_; ++k) sum += 1 / freq_[k];
     for (int k = nCore_; k < nTop_; ++k) kickShare_[k] = float(1 / freq_[k] / sum);
-    bloomRng_.reseed((uint64_t(spec.seed) << 32) | 7);
+    bloomRng_.reseed(streamSeed(Stream::kPlateBloom, spec.seed));
   }
   coefs();
 }

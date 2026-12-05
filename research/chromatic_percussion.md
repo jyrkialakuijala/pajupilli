@@ -33,6 +33,15 @@ piece where it is.
 - Modes: the plain free bar's, 1 : 2.757 : 5.404 : 8.933, and the first twisting mode for strokes
   off the centre line (4.9 × f at G5, 2.1 × at C8) **[calc]**. No tuning of overtones and no
   resonators **[memory]**.
+  (2026-12-04) The bars are thick for their length (t / L 0.038 at G5 to 0.088 at C8), so shear and
+  the sections' turning lower the overtones: computed as Timoshenko beams (finite elements, steel,
+  nu 0.29, Mindlin's shear factor) **[calc]**: 1 : 2.73 : 5.28 : 8.57 at G5, 1 : 2.69 : 5.09 : 8.04 at
+  C7, 1 : 2.62 : 4.81 : 7.32 at C8, the bars ~2 % longer for their pitch. Fletcher & Rossing, *The
+  Physics of Musical Instruments* (2nd ed., 1998) ch. 19.3, give a glockenspiel bar's modes as
+  about 1 : 2.71 : 5.15 : 8.43 **[memory of the book]**, which the computed bars pass through near C7.
+  The twisting mode with the rectangle's own torsion constant (Roark: J = w t³ (1/3 − 0.21 t/w
+  (1 − (t/w)⁴/12))) and the section's full polar inertia (w t³ + w³ t)/12: ~0.86 × the thin strip's
+  figure at t/w 0.3 **[calc]**. `PJ_GLOCK_TIMO` (1; 0 the thin bar's, as before).
 - Loss: 2·10⁻⁴ of critical, a little more per mode, plus the rail's felt **[est]**: the model
   rings 5.9 s at G5, 1.8 s at G7.
 - Mallet: 22 g, hard (K 1.5–4·10⁹ N/m^1.5) **[est]**. No dampers.
@@ -53,6 +62,13 @@ piece where it is.
   each bar, loss 0.012 of critical, coupled so the fundamental dies 1.7 times faster than the bare
   bar's **[est]**: 6 s at C2, 0.9 s at C4, 0.2–0.3 s at the top.
 - Mallets: 30 g yarn, K 3·10⁶ (bass) to 4·10⁷ (top) N/m^1.5 **[est]**.
+- (2026-12-04, looked for decay data) US patent 4,411,187 (composite marimba bars) gives "a marimba bar has
+  a variable decay period of two seconds to 1/50 second from the tenor C in the bass clef to C7" and "a
+  xylophone ... approximately one second to 1/50 second", the decay period "the time for the amplitude to
+  drop to one half" **[web, the patent's text]**: read literally (x10 for 60 dB) C3 would ring 20 s, beyond
+  any marimba heard, so the figures are not a measurement to fit to; the top's 1/50 s (T60 ~0.2 s) agrees
+  with the model's 0.2-0.3 s. Not adopted. Bork's measured bar-resonator decays (cited by later papers:
+  the resonator raises the radiation and shortens the decay in proportion) were not reached.
 
 ## 4. Xylophone (GM 14): F4–C8 as sounding
 

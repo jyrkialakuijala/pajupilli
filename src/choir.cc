@@ -114,7 +114,7 @@ bool choirSinger(const Instrument& inst) { return std::strcmp(inst.family, "choi
 SingerModel::SingerModel(const Instrument& inst) : Tube(inst) {
   for (int p = 0; p < kChoirParts; ++p)
     if (&inst == &kChoirSeat[p]) part_ = p;
-  g_.init(fs_, 0, 0);
+  g_.init(fs_, streamSeed(Stream::kChoirSingerUnset), 0);
   hum_.init(fs_);
 }
 
@@ -159,12 +159,24 @@ float SingerModel::sample() {
 
 SingerPlayer::SingerPlayer(SingerModel& m)
     : Performer(m), m_(m), var_(&kChoirVariants[0]), part_(kChoirPart[m.part()]) {
-  vary(0);
+  // (until seed() or a seat: its own, never a seeded voice's)
+  voice(0, streamSeed(Stream::kChoirUnseededVoice, unsigned(m_.part())), streamSeed(Stream::kChoirSingerUnset));
+}
+
+// One of a pool of voices (a choir's singers are seated after: vary): its own singer, not voice 0's.
+void SingerPlayer::seed(unsigned s) {
+  if (!seated_) voice(0, streamSeed(Stream::kChoirPoolVoice, unsigned(m_.part()), s), streamSeed(Stream::kChoirPoolSinger, s));
+  rng_.reseed((uint64_t(9157) << 32) | s);
+}
+
+void SingerPlayer::vary(unsigned seat) {
+  seated_ = true;
+  voice(seat, streamSeed(Stream::kChoirSeat, unsigned(m_.part()), seat), streamSeed(Stream::kChoirSinger, seat));
 }
 
 // This singer's own (research/choir.md 11.2), fixed for its seat.
-void SingerPlayer::vary(unsigned seat) {
-  rng_.reseed((uint64_t(unsigned(m_.part())) << 32) | seat);
+void SingerPlayer::voice(unsigned seat, uint64_t own, uint64_t noise) {
+  rng_.reseed(own);
   auto trunc = [&](double sd, double lim) { return std::clamp(sd * gauss(), -lim, lim); };
   Singer::Voicing v;
   v.lengthCm = part_.lengthCm * (1 + trunc(0.04, 0.08));
@@ -179,7 +191,7 @@ void SingerPlayer::vary(unsigned seat) {
   v.jitter = 1;
   v.shimmer = 0.5;
   m_.seat = int(seat);
-  m_.singer().init(fs_, seat, int(seat));  // (its own noise)
+  m_.singer().init(fs_, noise, int(seat));  // (its own noise)
   m_.singer().setVoicing(v);
   vibRate_ = 5.3 + trunc(0.35, 0.9);
   vibExt_ = std::clamp(35 + 12 * gauss(), 10.0, 70.0) * part_.vibScale;
@@ -218,6 +230,8 @@ void SingerPlayer::noteOn(int midi, int velocity) {
   }
   cur_ = midi;
   vel_ = velocity;
+  body_ = nextBody_ > 0 ? nextBody_ : velocity, nextBody_ = 0;
+  bodyAt_ = clock_;
   releasing_ = false;
   noteCents_ = std::clamp(4 * gauss(), -10.0, 10.0);
   jawJit_ = 0.04 * gauss();
@@ -268,7 +282,12 @@ void SingerPlayer::render(float* out, int n) {
     // 1.4 x an octave above the part's middle.
     const double note = cur_ >= 0 ? cur_ : noteNow_;
     static const double kVelExp = knob("PJ_CHOIR_VELEXP", 1.7);
-    const double L = std::clamp(fastPow(vel_ / 127.0, kVelExp) + 0.6 * (dyn_ - 0.5) + breathCtl_, 0.03, 1.15);
+    // (a held part's accent the onset's: the key's velocity through the onset, then the body's, PJ_VELBODY_HOLD
+    // past the onset's own time, PJ_VELBODY_TAU)
+    static const double kBodyHold = knob("PJ_VELBODY_HOLD", 0.04), kBodyTau = knob("PJ_VELBODY_TAU", 0.1);
+    const double bodyAge = clock_ - bodyAt_ - kBodyHold - V.attack;
+    const double velNow = body_ + (vel_ - body_) * (bodyAge < 0 ? 1.0 : std::exp(-bodyAge / kBodyTau));
+    const double L = std::clamp(fastPow(velNow / 127.0, kVelExp) + 0.6 * (dyn_ - 0.5) + breathCtl_, 0.03, 1.15);
     const double mid = 0.5 * (std::max(part_.lo, 40) + part_.hi);  // (the bass as from E2: the oktavists' depths aside)
     double press = 400 * fastPow(3500.0 / 400, L) * (1 - 0.3 * V.softness);
     const double pitchMul = std::clamp(fastPow(1.4, (note - mid) / 12), 0.6, 2.0);
@@ -398,7 +417,7 @@ struct ChoirState {
     int wantWho = 0, lastWho = -1;  // (the shared choir: whose key it is to sing; whose it last sang)
     int cur = -1, want = -1;  // the key it sings; the key it is to sing (-1: none)
     double at = 0;            // ... from when
-    int vel = 64;
+    int vel = 64, body = 0;   // (body: bodyNext's, 0: as vel)
     double habit;             // its own lateness (s)
     int lo, hi;               // its own reach
     double x = 0;             // where it stands across the stage (m, from the audience: - left)
@@ -411,6 +430,7 @@ struct ChoirState {
   std::vector<Client> clients;
   int owner[128] = {};
   int held[128] = {};
+  int acc[128] = {};          // (... a held key's accent over its body: bodyNext)
   double tune[128] = {};      // each sung note's tuning (c; choirTune)
   bool sounding[128] = {};    // ... the notes it tuned last
   double since[128] = {};     // ... since when (s)
@@ -495,7 +515,7 @@ void Ensemble::initChoir(const Instrument& inst, const RoomSpec* room, int role,
   s.stops = true;
   C.clients.assign(1, ChoirState::Client{C.var, s.gain, 1.0f});
   kids_.push_back(std::move(s));
-  unsigned seat = 0;
+  unsigned seat = takeSeats(unsigned(kids_[0].ens->f_.size()) + (role >= 0 ? 64 * (index + 1) : 0));  // (this render's: src/rng.h)
   for (Slot& f : kids_[0].ens->f_) {
     if (auto* sp = dynamic_cast<SingerPlayer*>(&f.v->player())) {
       sp->setVariant(*C.var);
@@ -514,13 +534,13 @@ void Ensemble::choirAssign() {
   int lo = 127, hi = 0;
   for (int p = 0; p < kChoirParts; ++p)
     if (C.role >= 0 ? p == C.role : V.parts >> p & 1) lo = std::min(lo, kChoirPart[p].lo), hi = std::max(hi, kChoirPart[p].hi);
-  int vel[128] = {}, own[128] = {};
+  int vel[128] = {}, own[128] = {}, acc[128] = {};
   for (int k = 0; k < 128; ++k)
     if (C.held[k] > 0) {
       int f = k;
       while (f < lo) f += 12;
       while (f > hi) f -= 12;
-      if (C.held[k] > vel[f]) own[f] = C.owner[k];
+      if (C.held[k] > vel[f]) own[f] = C.owner[k], acc[f] = C.acc[k];
       vel[f] = std::max(vel[f], C.held[k]);
     }
   std::vector<int> keys;
@@ -628,6 +648,7 @@ void Ensemble::choirAssign() {
           s.wantWho = own[keys[ks[j]]];
           s.want = keys[ks[j]] + (up ? 12 : 0);
           s.vel = std::clamp(vel[keys[ks[j]]] + int(13 * C.rnd()) - 6 - (up ? 25 : 0), 1, 127);  // (the doubling under them)
+          s.body = acc[keys[ks[j]]] != 0 ? std::clamp(s.vel - acc[keys[ks[j]]], 1, 127) : 0;
           s.at = now_ + std::max(0.0, spread * ((fresh ? enter() : 0.06 * C.rnd()) + s.habit + partAt));
         }
     for (size_t q = 0; q < spare.size(); ++q) {  // nothing for it: it stops (by breath: 1.5 x as scattered)
@@ -786,8 +807,9 @@ void Ensemble::choirTune() {
 }
 
 void Ensemble::choirOn(int key, int velocity) {
-  if (choirHost_) { choirHost_->choirKey(choirClient_, key, velocity); return; }
-  choirKey(0, key, velocity);
+  const int acc = bodyNow_ > 0 ? velocity - bodyNow_ : 0;  // (bodyNext: the accent the attack's)
+  if (choirHost_) { choirHost_->choirKey(choirClient_, key, velocity, acc); return; }
+  choirKey(0, key, velocity, acc);
 }
 
 void Ensemble::choirOff(int key) {
@@ -796,7 +818,7 @@ void Ensemble::choirOff(int key) {
 }
 
 // A client's key down (velocity > 0) or up, on the choir it sings in.
-void Ensemble::choirKey(int who, int key, int velocity) {
+void Ensemble::choirKey(int who, int key, int velocity, int acc) {
   key = std::clamp(key, 0, 127);
   int& h = choir_->held[key];
   if (velocity > 0) {
@@ -806,6 +828,7 @@ void Ensemble::choirKey(int who, int key, int velocity) {
       if (choir_->role >= 0 ? p == choir_->role : choir_->var->parts >> p & 1) lo = std::min(lo, kChoirPart[p].lo), hi = std::max(hi, kChoirPart[p].hi);
     if (key < lo || key > hi) compassNote(Compass::kFolded, key, lo, hi);
     h = std::clamp(velocity, 1, 127);
+    choir_->acc[key] = acc;
     choir_->owner[key] = who;
   } else {
     if (h == 0 || choir_->owner[key] != who) return;
@@ -966,7 +989,7 @@ void Ensemble::choirRender(float* left, float* right, int n) {
       }
       // To its new key before it leaves the old one: a slur.
       if (auto* sp = dynamic_cast<SingerPlayer*>(&kid.f_[s.slot].v->player())) sp->setKeyRows(velGain_);
-      if (s.want >= 0) kid.drive(s.slot, s.want, s.vel, true);
+      if (s.want >= 0) kid.drive(s.slot, s.want, s.vel, true, s.body);
       if (s.cur >= 0) kid.drive(s.slot, s.cur, 0, false);
       s.cur = s.want;
     }

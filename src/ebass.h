@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "bassplan.h"
+#include "basstune.h"
 #include "guitar.h"
 #include "guitaramp.h"
 #include "performer.h"
@@ -53,6 +54,16 @@ GuitarSpec twoPickupBass();
 double bassDiShare();
 int bassChannel(bool pick);  // the bass stack's channel: 1 "Bright", 2 "Normal" (the bassist's)  // the DI's share of the record: 0.8 in jazz (the director's verdict), else 0.2
 GuitarSpec splitCoilBass();
+// The spec retuned (src/basstune.h; src/bassspec.cc): drop D's slack E, the five-string's B; stretch: the strings' tension
+// modulated by their swing (GuitarSpec::stretch).
+// tuneMm: the fundamental's swing (mm, at the middle) the player's own v80 stroke leaves, its attack over, which he tunes by.
+GuitarSpec bassRetuned(const GuitarSpec& spec, const BassTuning& t, bool stretch, double tuneMm);
+double bassTuneMm(const Instrument& inst);
+// Whether a bass so tuned has its strings' stretch (PJ_EBASS_STRETCH: -1, the default, on a retuned bass only, so a piece in
+// standard tuning sounds as it was heard; 1 every electric bass; 0 none).
+bool bassStretch(const BassTuning& t);
+// What PJ_EBASS_TUNING (or PJ_EBASS_STRETCH=1) makes of an electric bass from the start (-inst too); standard otherwise.
+BassTuning startBassTuning();
 
 class ElectricBassModel : public Tube {
  public:
@@ -64,11 +75,15 @@ class ElectricBassModel : public Tube {
     return sideOut_.data();
   }
   void resetAir() override;
+  // The strings retuned (src/basstune.h): the new set at rest; the player's hand counts from tuning().
+  void setTuning(const BassTuning& t);
+  const BassTuning& tuning() const { return tuning_; }
 
  private:
   void controlStep() override {}
   float sample() override;
   Guitar g_;
+  BassTuning tuning_;
   int nanSeen_ = 0;  // g_.nanResets() already answered with a resetAir()
   float strings();   // g_.sample(), with the tests' kick in and a caught NaN answered
   // The amp, the DI and the compressor; or (PJ_EBASS_DI) the bare DI: the coils with their pots
@@ -104,12 +119,19 @@ class BassLinePlayer : public Performer, public SlurringBass {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s);  /* (kept: src/rng.h) */ vibRng_.reseed(streamSeed(Stream::kEbassWheelVib, s)); }
   // (-play) The left hand's ornaments (src/bassplan.h).
   void setOrnaments(const std::vector<BassOrn>& o) { orns_ = o; ornAt_ = 0; }
+  // (-play) The director's tuning (src/basstune.h): the strings rebuilt, the hand counting from the new open strings.
+  void setBassTuning(const BassTuning& t);
 
  protected:
-  static constexpr int kStrings = 4;
+  static constexpr int kStrings = 5;  // (at most: the five-string; n_ of them on this bass)
+  int n_ = 4, low_ = 0;               // the strings, the E string's index
+  int open_[kStrings] = {28, 33, 38, 43, 0};
+  int pos(int s) const { return s - low_; }  // string s as the four-string's (E 0 .. G 3; the low B -1)
+  void tuneHand(const BassTuning& t);
+  virtual void retuned() {}  // (after setBassTuning: what the player keeps on the new strings)
   struct Asked { int midi, velocity; BassStroke plan; };
   double ur();
   // Before the notes of one moment are struck (how many), and each one: string s at `fret`.
@@ -129,7 +151,7 @@ class BassLinePlayer : public Performer, public SlurringBass {
   double sinceNote_ = 10;  // s since the last notes were struck
   bool ringOn_ = false;    // the notes let ring into each other (drones, chords): no one-voice rule
   double offDamp_ = 40;    // a released note's damping (1/s)
-  int noteOn_[kStrings] = {-1, -1, -1, -1};
+  int noteOn_[kStrings] = {-1, -1, -1, -1, -1};
   bool held_[kStrings] = {};
   double hand_ = 3;
   int last_ = -1, lastFret_ = 0;  // the string plucked last, its fret
@@ -143,8 +165,16 @@ class BassLinePlayer : public Performer, public SlurringBass {
   std::size_t ornAt_ = 0;
   const BassOrn* ornNow(int key);
   std::vector<Move> moves_;
-  Rng rng_{4242};
+  Rng rng_{4242};  // (kept: src/rng.h)
   std::vector<Asked> asked_;
+  // The mod wheel's vibrato on a fretted note (PJ_EBASS_WHEELVIB): the fretting finger pushing the string across the
+  // board and letting it back, so the pitch goes up from the note and back (a fret holds the length: a string can only
+  // be bent sharp). Its own stream, drawn only on notes the wheel shakes (a file without CC 1 plays as before).
+  void wheelNote();
+  double wheelVibCents(double dt);
+  VibWheel wheel_;
+  Rng vibRng_{streamSeed(Stream::kEbassWheelVib)};
+  double wheelOn_ = 1, wheelPeak_ = 30, wheelDepth_ = 0, wheelEnv_ = 0, wheelRate_ = 4.7, wheelFrom_ = 0.3;
 };
 
 // GM 34: fingerstyle (research/bass_section.md 6.1).
@@ -173,6 +203,7 @@ class PickBassPlayer : public BassLinePlayer {
  private:
   void begin(int count) override;
   void strike(int s, int fret, const Asked& a) override;
+  void retuned() override;
   bool up_ = false, downOnly_ = false;
   double place_ = 0.10, kp_ = 6000, slip_ = 0.00015, mute_ = 0, felt_ = 0, upGain_ = 1.3, pushPp_ = 0.012, pushFf_ = 0.003, velExp_ = 1.8;
 };

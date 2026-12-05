@@ -31,7 +31,7 @@ class LeadEcho {
     // The wheel (src/vibwheel.h) with a motor's body: its speed wandering, 40 ms of inertia; drawn by the
     // error itself, at once. It counts in the song's time: its rate 1 is vibPerQuarter turns a quarter, rolled
     // by a sample's share of them in add(), so at a tempo change it follows at once.
-    vib_.seed(randomSeed(int(s.seed), 8101));
+    vib_.seed(streamSeed(Stream::kLeadEchoVibrato, s.seed));
     vib_.body = WheelBody::motor(s.wander, s.wanderSec, 0.04);
     vib_.sync.straight = true;
     vib_.sync.ease = vib_.sync.forget = 0;

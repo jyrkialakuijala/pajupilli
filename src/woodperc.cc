@@ -66,7 +66,7 @@ void WoodPercModel::define(int vib, double f0, double detune) {
   ModalSet::Def def;
   def.one = true;
   def.zShare = 0;
-  Rng h(uint64_t(vib) + 7);  // (each vibrator its own draws)
+  Rng h(streamSeed(Stream::kWoodVibrator, uint32_t(vib)));  // (each vibrator its own draws)
   auto rnd = [&]() { return h.unit(); };
   if (kind_ == kClaves) {
     // Free-free bending modes to 20 kHz (four: 1, 2.756, 5.404, 8.933 x).
@@ -183,7 +183,7 @@ void WoodPercPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
-  // 77 (and below 76): the low block; 76 and up: the high one. The claves: any key.
+  // 77: the low block; every other key the high one. The claves: any key.
   const int which = m_.kind() == WoodPercModel::kBlocks && midi == 77 ? 1 : 0;
   if (m_.kind() == WoodPercModel::kBlocks) {
     // Roughly the same place on top, over the cavity: +-10 % of the length

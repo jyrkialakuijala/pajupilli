@@ -95,6 +95,9 @@ class Ensemble {
   Ensemble(const Instrument& inst, const Calibration& cal, int maxFlutes, bool verbose,
            const RoomSpec* room = nullptr, int players = 0);
   void noteOn(int midi, int velocity);
+  // The next note's body velocity (a held part's, Direction::bodyVel): its attack at the key's velocity, its
+  // gain let go to the body's within ~0.15 s (PJ_VELBODY_HOLD, PJ_VELBODY_TAU). Phrasing.md 2.0.
+  void bodyNext(int velocity) { body_ = velocity; }
   void noteOff(int midi);
   bool countsKeys() const;
   // A player setting, for every flute.
@@ -199,6 +202,7 @@ class Ensemble {
     double cents = 0;        // its offset from equal temperament
     double gl = 1, gr = 1;   // its pan (no room): gains left and right
     double vg = 1, vgTo = 1, vgTau = 0.005, vgAt = -1;  // velocity's gain: now, its goal, how fast (s), when it was set
+    double vgFull = 0, vgBody = 0;  // (an attack's velocity gain let go to its body's: bodyNext; 0: none)
     double sg = 1;           // (a shared string orchestra's player: its part's fader, x vgTo)
     int earSelf = -2;        // (... and the part it plays for, the band's channel; -2: the ensemble's)
     std::vector<float> room; // the room's pressure here, next block
@@ -245,7 +249,8 @@ class Ensemble {
     float gain;
     bool stops;             // its players stop with the eighth (not the piano, the drum)
     bool run = false, roll = false;  // a grace run up to its note; a rolled chord
-    double lead = 0;        // its players act this long after a key (noteLead)
+    double lead = 0;        // its players act this long after a key (noteLead, and their own speaking time)
+    int fixedKey = -1;      // (a drum: always this key, whatever the hit's)
   };
   struct HitEvent { double t; int section, pitch, vel; bool on; };
   struct Hit {
@@ -270,6 +275,7 @@ class Ensemble {
     int vel;
     bool late;       // (a double bass: held back by the others' pizzicato wait)
     double habit;    // its seat's own lateness (s)
+    int body = 0;    // (its key's body velocity: bodyNext; 0: as vel)
   };
   void initStrings(const Instrument& inst, const RoomSpec* room);
   void initBowed(const Instrument& inst, const Calibration& cal, const RoomSpec* room, const BowedSeats& b);
@@ -277,7 +283,7 @@ class Ensemble {
   bool own_ = false;  // (initBowed: one section of the part's own instrument)
   BowedSeats ownSeats_;
   const char* ownInst_ = nullptr;
-  void drive(int slot, int pitch, int velocity, bool on);
+  void drive(int slot, int pitch, int velocity, bool on, int body = 0);
   void sectAssign();
   void sectOn(int key, int velocity);
   void sectOff(int key);
@@ -321,7 +327,7 @@ class Ensemble {
   // (setShareGain, every block before the render), not the part's output's.
   bool sharedStrings() const { return share_ != nullptr; }
   void setShareGain(float g);
-  static void shareStrings(bool on);  // (-play: the string parts built from here on share one orchestra)
+  static bool shareStrings(bool on);  // (-play: the string parts built from here on share one orchestra; returns what it was)
   // (-play: the director's reading of a solo bowed part, src/director.h bowedVoices) The next
   // Ensemble built for a bowed instrument (violin, viola, cello, contrabass, fiddle) is so many of its
   // players (each its own build and habits, seated side by side `gap` m apart), dividing the held
@@ -330,6 +336,12 @@ class Ensemble {
   // (fixedMix: a few desks, each line as loud as the one instrument's note) or evened to one
   // player's, x gain (a section). Taken once; players 0: as before.
   static void bowedNext(const BowedSeats& b);
+  // Every voice and every seat of a render its own number, the instance of its random streams
+  // (src/rng.h): the first ensemble's from 0 as before, each after it its own. (Two parts of one
+  // instrument, or two sections, would otherwise play on one set of streams.) n numbers taken:
+  // the first of them.
+  static unsigned takeVoices(unsigned n);
+  static unsigned takeSeats(unsigned n);
  private:
   // The choir (src/choir.cc, src/choir.h): one ensemble of singers (kids_[0]), each singer's key
   // dealt by its voice part.
@@ -343,7 +355,7 @@ class Ensemble {
   // (a file's choir parts as one choir: src/choir.cc joinChoir)
   Ensemble* choirHost_ = nullptr;
   int choirClient_ = 0;
-  void choirKey(int who, int key, int velocity);
+  void choirKey(int who, int key, int velocity, int acc = 0);
   void choirFader(float g);
  public:
   bool wholeChoir() const;
@@ -402,7 +414,8 @@ class Ensemble {
   bool spectral_ = false;  // (the brass section: the pairs pulled by their partials, as the organ's keys)
   double jiScale_ = 1;     // (the pajupilli intonation's share: the brass section's players lean to equal temperament)
   int sheld_[128] = {};  // the held keys' velocities (0: up)
-  Rng srng_{2026};
+  int sacc_[128] = {};   // (... their accents over their bodies: bodyNext; 0: none)
+  Rng srng_{streamSeed(Stream::kEnsembleSpread)};
   std::vector<Section> kids_;
   std::vector<std::unique_ptr<Calibration>> kidCals_;
   std::vector<Hit> hits_;
@@ -424,6 +437,7 @@ class Ensemble {
   void keyOn(int key, int velocity);
   void keyOff(int key);
   int trickLo_ = 0;
+  int body_ = 0, bodyNow_ = 0;  // (bodyNext: asked, and for the key being played)
   double trickFifth_ = 0.7;
   bool plain_[128] = {};    // (asked for itself)
   uint8_t by_[128] = {};    // (struck for a low key: bit 0 as its octave, 1 as its twelfth)

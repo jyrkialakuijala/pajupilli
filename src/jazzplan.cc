@@ -247,7 +247,7 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
     for (const JazzTime::Hit& h : clock.basses) c += h.beat > beat - barBeats && h.beat <= beat + barBeats;
     return c / 2.0;
   };
-  Rng trng(randomSeed(23, 2707));
+  Rng trng(streamSeed(Stream::kJazzLine));
   double lineLo = 1, lineHi = -1, compLo = 1, compHi = -1;
   int pushed = 0, locked = 0, fours = 0, comped = 0, yielded = 0, answered = 0, clipped = 0, scratches = 0, rootless = 0, fleshed = 0;
   auto lineTime = [&](const Phrase& p, size_t top) {
@@ -410,7 +410,7 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
     restated += told > 0;
     // (The choices of a phrase drawn by its first telling, so the second is articulated alike; from the
     // third on it is told anew.)
-    Rng rng(randomSeed(int(p.like) + 1 + (told >= 2 ? 5000 * (told - 1) : 0), 2707));
+    Rng rng(streamSeed(Stream::kJazzPhrase, uint32_t(int(p.like)), uint32_t(std::max(0, told - 1))));
     std::vector<int> key(n);
     std::vector<double> ioi(n, 1.0);
     for (size_t j = 0; j < n; ++j) {
@@ -459,21 +459,21 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
         const int a = key[j] - key[j - 1], b = key[j + 1] - key[j];
         if (std::abs(a) != 1 || b != 2 * a || ioi[j] < 0.12 || ioi[j] > 0.8 || ioi[j + 1] < 0.12) continue;
         if (N(j).t - N(j - 1).off > 0.5 * ioi[j] + 0.02 || N(j).vel > vm + 14) continue;
-        Rng r(randomSeed(int(j) + 9501, key[j] * 7 + int(p.a) * 131));
+        Rng r(streamSeed(Stream::kJazzHalfStep, uint32_t(p.a + j)));  // (one draw a note of the part: its index, the purpose's tag)
         if (r.unit() > 0.7 * kHalf) continue;
         wants[j] = 3;
         wants[j + 1] = N(j + 1).vel <= vm + 14 && N(j + 1).t - N(j).off < 0.5 * ioi[j + 1] + 0.02 && r.unit() < 0.6 ? 1 : 0;
         ++j;
       }
     if (kHalf > 0 && n >= 3 && std::abs(key[n - 1] - key[n - 2]) == 1 && ioi[n - 1] >= 0.07 && ioi[n - 1] < 0.15 && !wants[n - 1] && N(n - 1).t - N(n - 2).off < 0.03 &&
-        Rng(randomSeed(9701 + int(p.a), key[n - 1])).unit() < 0.5 * kHalf)
+        Rng(streamSeed(Stream::kJazzWholeStep, uint32_t(p.a + n - 1))).unit() < 0.5 * kHalf)
       wants[n - 1] = 3;
     if (kHalf > 0)
       for (size_t j = 1; j < n; ++j) {
         if (wants[j] == 3) continue;
         const int iv = std::abs(key[j] - key[j - 1]);
         if (iv < 1 || iv > 2 || ioi[j] < 0.15 || ioi[j] > 0.8 || N(j).t - N(j - 1).off > 0.5 * ioi[j] + 0.02) continue;
-        Rng r(randomSeed(int(j) + 9001, key[j] * 7 + int(p.a) * 131));
+        Rng r(streamSeed(Stream::kJazzSlide, uint32_t(p.a + j)));
         const bool accent = N(j).vel > vm + 14;
         if (iv == 1) {
           if (wants[j] == 1 && !accent && r.unit() < 0.85 * kHalf) wants[j] = 3;
@@ -680,7 +680,7 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
     }
   }
   // Chords: the top voice a little out, a held one now and then slid into from a fret below.
-  Rng crng(randomSeed(11, 2707));
+  Rng crng(streamSeed(Stream::kJazzChords));
   for (size_t i = 0; i < g.size(); ++i) {
     if (g[i].n.size() < 3) continue;
     size_t hi = g[i].n[0];

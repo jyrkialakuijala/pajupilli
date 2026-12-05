@@ -214,9 +214,13 @@ float PercExtrasModel::step(Event& e) {
     case kSquare: {
       const double f = 1600;
       e.ph += f * dt_;
-      const float sq = e.ph < 1.5 ? (std::fmod(e.ph, 1.0) < 0.5 ? 1.0f : -1.0f) : 0.0f;
+      // (Its three half cycles +, -, +: the outer two at half height, so the click carries no DC
+      // (was +1, -1, +1: one half cycle's worth left over); PJ_SQCLICK_DC=0 as before.)
+      static const float kOuter = knob("PJ_SQCLICK_DC", 1) > 0 ? 0.5f : 1.0f;
+      float sq = e.ph < 1.5 ? (std::fmod(e.ph, 1.0) < 0.5 ? 1.0f : -1.0f) : 0.0f;
+      if (e.ph < 0.5 || (e.ph >= 1.0 && e.ph < 1.5)) sq *= kOuter;
       e.hp += 0.65f * (sq - e.hp);  // (a gentle low-pass: ~9 kHz)
-      y = e.hp;
+      y = e.hp * (kOuter < 1 ? 1.403f : 1.0f);  // (the balanced click's level back to the others': +2.94 dB at its fast peak)
       break;
     }
     case kClickNoise:

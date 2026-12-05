@@ -1,6 +1,6 @@
 # The 5-string banjo (GM 106) and the koto (GM 108): research notes for modal models
 
-Status: 2026-11-14, research only; nothing is implemented. SI units. A4 = 440 Hz unless noted.
+Status: 2026-11-14, research only; nothing is implemented. (2026-12-04: built since on the modal engine: `-inst banjo`, `-inst koto`, src/modal.*, src/modalinst.cc, the koto's plan src/kotoplan.*, the banjo's timing src/banjoplan.h; see MANUAL.md near "-inst sitar" and research/koto_expressive.md. Not built of this note's section 10: the bridge's three motions, the 5 cm behind the bridge, the tension glide through the break angle.) SI units. A4 = 440 Hz unless noted.
 
 Both are to be built like the plucked double bass (`src/bass.h`, `research/double_bass.md`): each string a
 sum of modes in two polarisations, ending on a bridge that is a mass on the body's modes, plus an excitation

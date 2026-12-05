@@ -72,10 +72,10 @@ const Table& table() {
 
 }  // namespace
 
-void Singer::init(double fs, unsigned seed, int index) {
+void Singer::init(double fs, uint64_t seed, int index) {
   fs_ = fs;
   dts_ = 1 / (fs * kSub);
-  rng_.reseed((uint64_t(seed) << 32) | uint32_t(index));
+  rng_.reseed(seed);  // (the caller's: src/rng.h)
   // This singer's own: a tract a few % longer or shorter, a pitch a few cents
   // off, a vibrato a little faster or slower, starting anywhere.
   lenMul_ = 1 + 0.03 * urand();

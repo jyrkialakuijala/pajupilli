@@ -34,7 +34,7 @@ struct Embouchure {
                             // length in units of 2 mm (the instrument's size)
   double reed = 1;          // (reeds) lip force on the reed, x mezzo-forte
   double reedDamp = 1;      // (reeds) the lips' damping on the reed, x (less: rolled out)
-  double lipPress = 1;      // (brass) the lips pressed together: their rest opening, x
+  double lipPress = 1;      // (brass) the lips pressed together: their rest opening, x; (reeds) the bite: the reed's rest opening, x
   double lipQ = 1;          // (brass) the lips' firmness: their Q, x (firmer: less damped)
   double inward = 1;        // (brass) the inward lip mode's share, x (PJ_LIP2_DYN)
   double contactZ = 1;      // (brass) the lips' contact damping, x (PJ_LIPCONTACTZ_SOFT)
@@ -79,6 +79,8 @@ class Flute : public Tube {
 
   // The instrument's dimensions (m).
   double cork_, head_, foot_, embLong_, embRin_, embChimney_, embA_;
+  bool picc_ = false;  // (the piccolo's own bore: boreDiameter)
+  double piccHead_ = 10.4, piccEnd_ = 8.4, footEndMm_ = 0;
   double channel_;  // lip channel or windway: the jet's inertia (m)
   int pipe_ = -1;   // a pan flute's pipe in use
   double noiseA_, noiseHpA_, glotA_;  // noise filters at this rate

@@ -32,6 +32,7 @@
 
 #include "iqa.h"
 #include "maqam.h"
+#include "velline.h"
 
 namespace pajupilli {
 
@@ -95,6 +96,7 @@ struct DirInput {
   float airScale[16] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};  // ... the air its tone takes, x the trumpet's at a key
   bool rides[16] = {};   // the channel's level is ridden in the file while its notes sound (not one setting)
   bool flute[16] = {};   // ... a flute's (a transverse flute, a recorder, a pan pipe: its high notes blown hard)
+  bool keyLegato[16] = {};  // ... a piano's, an electric piano's, a celesta's: a key let up by a finger (its legato overlaps)
   // For the jazz reading: the drum channel's strokes (tick, key), the programs that play notes,
   // and src/midifile.cc's jazz-trio rule (a piano and an upright bass).
   std::vector<std::pair<long, int>> drums;
@@ -116,6 +118,13 @@ struct Direction {
   bool lined[16] = {};
   bool rideLined[16] = {};  // (a channel whose level the file rides: its ride moves the breath and the bow too)
   bool gridded = false;  // (the file is quantized: its note lengths are the notation's, free to articulate)
+  // An orchestra (Phrasing.md 2.0a): the conductor shapes the phrases, not each player alone. Its
+  // strings, winds, brass, harp and timpani, not jazz or a band. Each part's phrase goes to the
+  // conductor's high point (the melody's), the volume lines ride the conductor's arc, and the
+  // others follow the tune's line more closely. Elsewhere a player shapes their own line.
+  // PJ_CONDUCTOR (-1 auto; 0 never; 1 always), the share PJ_CONDUCTOR_SHARE (0.75).
+  double conducted = 0;
+  std::string condWhy;
   enum Style { kUnknown, kBaroque, kClassical, kRomantic } style = kUnknown;
   std::vector<DirTempo> tempo;                        // the song's new tempo map (if acts)
   std::vector<Cue> cues;                              // one per input note
@@ -123,6 +132,11 @@ struct Direction {
   // only): the line goes into the part's level, the key keeps the accent. Per input note, the
   // velocity to play its key with (0: the file's).
   std::vector<int> keyVel;
+  // (a held part's note: the velocity its body keeps, the rest of keyVel its attack's alone: the accent spoken at
+  // the start and let go within ~0.15 s, not a fader step for the whole note. Phrasing.md 2.0, PJ_VELBODY; 0: as the key)
+  std::vector<int> bodyVel;
+  // What each part's velocities carry (src/velline.h judgeVelocities, Phrasing.md 2.0).
+  VelInfo velInfo[16];
   // Per input note, a trumpet's breath before it: s (0: none), litres, through the nose (empty: none planned).
   struct Inhale { float secs = 0, litres = 0; bool nose = false; };
   std::vector<Inhale> inhale;

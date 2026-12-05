@@ -50,7 +50,7 @@ bool handClap(const Instrument& inst);  // -inst hand-clap
 class ClapModel : public Tube {
  public:
   // seed: whose hands; people: how many (0: PJ_CLAP_PEOPLE)
-  explicit ClapModel(const Instrument& inst, unsigned seed = 9001, int people = 0);
+  explicit ClapModel(const Instrument& inst, uint64_t seed = streamSeed(Stream::kHandClap), int people = 0);
   // A clap of the group: the hands' closing speed (m/s) of the loudest
   // clapper; the others a little softer, later, each their own hands.
   // angle: 0 closed and flat-on .. 1 well angled; < 0: as the hands choose (above). tight: 0 laid

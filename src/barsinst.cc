@@ -215,13 +215,15 @@ void BarsPlayer::noteOff(int midi) {
       if (rollKeys_[i] != key) rollKeys_[k++] = rollKeys_[i];
     nRoll_ = k;
   }
-  if (hold_) return;
+  if (hold_) { stop_[key] = false; return; }
   // The tubular bells: the player half-pedals a note let go, the felt only touching the tube, so
   // it dies out (PJ_BELLS_HALFPEDAL, 0.2 of the full damper: ~1.7 s to -60 dB on a tube's strike
   // note) unless the next stroke comes, which clears it (noteOn). 1: the full damper at once.
+  // A release the director marked a stop (stopNext: a clashing harmony comes) takes the full damper.
   static const float kHalf = float(knob("PJ_BELLS_HALFPEDAL", 0.2));
   const bool tubular = std::strcmp(m_.bars().design().name, "tubular-bells") == 0;
-  m_.bars().damper(key, tubular ? kHalf : 1.0f);
+  m_.bars().damper(key, tubular && !stop_[key] ? kHalf : 1.0f);
+  stop_[key] = false;
 }
 
 void BarsPlayer::setHold(bool h) {

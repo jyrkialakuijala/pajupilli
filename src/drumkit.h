@@ -37,6 +37,9 @@ void liveKit(Kit* kit, int* program);
 // and concert drums (drumkit.cc).
 Drum drumFor(int gmKey, Kit kit = brushKitWanted() ? Kit::kBrush : Kit::kStandard, bool gs = false, int program = -1);
 bool orchestraKit(int program);
+// GS's SFX kit (program 57, 56 as sent): the key a file's SFX key is played on (the free keys under 13),
+// or -1 where its effect is not built; drumFor(that key, ..., 56) names the effect.
+int sfxKitKey(int gsKey);
 // The kit the piece is played with (-play: its drum channel's at the first stroke; live: the DrumKit's): its
 // drums' gains (drumGainDb, drumTrimDb) are that kit's.
 Kit& drumKitNow();

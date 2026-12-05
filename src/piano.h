@@ -53,6 +53,11 @@ struct PianoKey {
   // long, gentle push, the fundamental and little else; a little harder
   // and it is flat within the blow, and the felt under it shapes the rest.
   double nap = 0, napK = 0;
+  // The nap not one loose layer but a graded one (napGrade > 1; 0 or 1: one layer, as before): its depth in
+  // PianoDesign::napLayers equal layers, the surface's as the one layer was, each deeper one stiffer, the deepest x
+  // napGrade -- the felt hardening smoothly from the surface down to the felt proper, with no corner where "the nap is
+  // flat" (Piano::hammer, the composite felt's).
+  double napGrade = 0;
   // Not a hammer but a plectrum (pluckK > 0): a springy tongue (N/m) on a
   // jack that rises at the key's speed, catches the string from below and
   // bends until its force passes pluckLimit (N), where the string slips off
@@ -140,6 +145,14 @@ struct PianoDesign {
   // strings' own extra loss (partials above the first, the first), and how the nap gives out
   // under a blow (0: never quite, a hyperbola; else it packs down within this share of its depth).
   double topBridge = 1, topUp = 2.5, topF0 = 1.5, napPack = 0;
+  // A graded nap's layers (PianoKey::napGrade), and where the one loose layer's stiffness lies among theirs: 0 at the
+  // surface (the deeper ones up to napGrade x stiffer), 0.5 in the middle (the surface 1 / sqrt(napGrade) x, the deepest
+  // sqrt(napGrade) x), 1 the deepest's.
+  int napLayers = 6;
+  double napCentre = 0;
+  // The three strings of a key met a little unevenly by the hammer's face (0: none): each string's face up to unevenGap m
+  // further (the voicer files the hammer level, never perfectly), its felt x 1 +- unevenHard; seeded by the key.
+  double unevenGap = 0, unevenHard = 0;
   // The blow's vowel: how deep (dB) the valleys between the formants the hammer speaks through
   // (Piano::voiceBlow; 0: none).
   double vowelDb = 0;
@@ -278,6 +291,11 @@ class Piano {
   // felt, softer and deeper in its nap; from two thirds they miss the leftmost string of a note of three or two, which
   // then only rings with the others (the action shifts right). Taken by the strokes that follow.
   void setUnaCorda(double depth) { una_ = float(depth < 0 ? 0 : depth > 1 ? 1 : depth); }
+  // The key's hammers moved to strike at `share` of the speaking length (PianoKey::strike as built; the damper stays):
+  // the hammer's coupling to every mode, sin(n pi share), and what a restrike stops, recomputed for its strings. For
+  // the next blow (call before strike()); at the place as built the same numbers as the build's.
+  void setStrike(int key, double share);
+  double strikeAt(int key) const { return key >= 0 && key < nKeys_ ? str_[key_[key].s0].at : 0; }
   // One sample: the two microphones' mean (Pa), side(): half their difference;
   // or the pickup (N).
   float sample(float testForce = 0);
@@ -298,6 +316,8 @@ class Piano {
   void micBlend(float close, float hall) { closeG_ = close; hallG_ = keepRegions_ ? hall : 0.0f; }
   void regionPlace(int j, double* x, double* y) const { *x = regionX_[j]; *y = regionY_[j]; }
   void reset();
+  // Another piano of the same design (a render's voice number): its own dampers' fall.
+  void seedVoice(unsigned s) { voice_ = s; noiseRng_.reseed(noiseSeed()); }
   bool asleep() const { return asleep_; }
 
   // For tests and tools.
@@ -319,12 +339,19 @@ class Piano {
     // modes; use: those computed now, in whole 16s. Struck or plucked it has them all, until its
     // damper has brought the ones above down 40 dB from their peak: hiPeak.)
     int sym = 0, use = 0;
+    // (PJ_PIANO_DOZE: a damped string's top modes, whose sound lies far under the budget, left out:
+    // keepUse the use to give back (0: none left out), tailP0 their weighted power when left out
+    // (Piano::dozeTick), dozeHold ticks before they may be left out again)
+    int keepUse = 0, dozeHold = 0;
+    float tailP0 = 0;
     bool own = false;     // (struck, its own sound not yet 30 dB down: ownPeak its loudest since)
+    bool fresh = false;   // (struck, its own sound not yet PJ_PIANO_SYMBACKDB down: Key::fresh)
     float ownPeak = 0;
     int cUse = 1 << 30;   // (half pedal: its modes the lightened damper's contact takes, PJ_PIANO_HALFTOP)
     float hiPeak = 0;
     float tanH;           // the hammer meets it a little off the vertical
     float comply;         // its displacement under the hammer per unit force, one sample on (m/N)
+    double len = 0, mass = 0, at = 0;  // (its speaking length, modal mass, the hammer's place as a share: setStrike)
     float dPrev = 0;      // the felt's compression at the last sample (m)
     float hI = 0;         // (the felt's memory of its compression, d^p, relaxing: PJ_PIANO_RELAXMIX)
     float hard = 1, gap = 0;  // (a tacked hammer: this string's felt stiffness x, its face's distance (m))
@@ -365,6 +392,9 @@ class Piano {
     int linQuiet = 0;     // (samples the swing at the felt has been small)
     float invLenGain = 1, grip = 0;  // (1 / lenGain; the damper's grip on the up-and-down swing, per engage)
     float nap = 0, napK = 0, napPack = 0;  // the felt's nap: thickness (m), stiffness (N/m a string), packing
+    static constexpr int kNapLayers = 8;
+    int napL = 1;                          // (... its layers: 1, or PianoDesign::napLayers when graded)
+    float napR[kNapLayers] = {1};          // (... each one's stiffness, x the surface's)
     float pluckK = 0, pluckLimit = 0, pluckSide = 0, pluckSoft = 0, pluckSnap = 0, pluckSnapLo = 1500, pluckSnapHi = 5000, pluckSnapTilt = 0;  // a plectrum in the hammer's place
     float eta = 0, vh = 0, force = 0;  // its place (m, from the strings' rest) and speed
     float una = 0;        // (its stroke's soft pedal)
@@ -379,9 +409,19 @@ class Piano {
     // 20 ms once its own stroke has faded, and is 1 at once when struck)
     float symLoc = 1, symNow = 1;
     bool own = false;
+    // (PJ_PIANO_SYMBACK: a string ringing only in sympathy, not from its own stroke, takes the bridge's motion
+    // in full, as the board takes its: the exchange reciprocal, x symBack (= inBack) on the way back. Struck
+    // (fresh), x 1 as before -- the struck note's longer sustain -- until its sound is PJ_PIANO_SYMBACKDB down.)
+    bool fresh = false;
+    float symBack = 1;
     float engage = 1;     // the damper's felt: 0 lifted .. 1 resting on the strings
     float carry = 0;      // (half pedal: the share of the head's weight the rail carries)
     float acc = 0;        // how far the bridge moved at its strings in the last sample (m)
+    // (PJ_PIANO_DOZE: some of its strings' modes left out; the bridge's motion here over the census's
+    // 1024 samples, its square and its step's square (dLo, dHi), and both when they were left out)
+    bool dozing = false;
+    bool merged = false;  // (PJ_PIANO_DOZEMERGE: its strings computed as its first, Piano::dozeMerge)
+    float dLo = 0, dHi = 0, accPrev = 0, dLo0 = 0, dHi0 = 0;
     bool active = false;
     // (its damper landing: the felt's push on each string (N, the peak), the samples until it
     // touches, those left of the push and its length)
@@ -405,6 +445,10 @@ class Piano {
   void wake();
   void boardNow();
   void census();
+  void dozeTick();
+  void undoze(Key& k);
+  bool dozeMerge(Key& k, double allow);
+  void dozeSplit(Key& k);
 
   PianoDesign d_;
   int nKeys_ = 0, nB_ = 0, nP_ = 0;   // keys, the board's resonances, its patches
@@ -416,6 +460,7 @@ class Piano {
   std::vector<Str> str_;
   std::vector<float> wdt_, cs0_, sn0_, cs10_, sn10_;  // (each mode's turn per sample at rest)
   std::vector<float> restrikeLn_;  // (each mode: the log of what a restrike leaves of its swing)
+  std::vector<double> hTail_, hF_;  // (each mode: the felt's footprint on it, the hammer's coupling over sin(n pi strike); its frequency)
   std::vector<float> outFull_, bloomTau_, bloomFloor_;  // (each mode: its output in full, how long it takes (samples), from what)
   Key key_[kKeys];
   int total_ = 0;
@@ -432,7 +477,8 @@ class Piano {
   // PJ_PIANO_BRIDGEIN 0.5, and by PJ_PIANO_BRIDGEBASS 0.25 more at C3 and
   // under (0.125 there): not a reciprocal exchange, a longer sustain. Under a
   // damper the way back is in full again (inBack), so released notes stop
-  // as before.
+  // as before; and in full for a string ringing only in sympathy (symBack,
+  // PJ_PIANO_SYMBACK): only a struck string's own sound is lengthened.
   float *in_;             // the bridge's displacement into the mode's x
   float *out_;            // the mode's share of the momentum passed to the bridge (kg)
   float *damp_;           // the damper resting on it: what is left per sample
@@ -491,9 +537,15 @@ class Piano {
   int activeKeys_[kKeys], nActive_ = 0;
   bool asleep_ = true;
   float symEase_ = 0;  // (symNow's pace per sample: 20 ms)
+  float symBackDrop_ = 1e-6f;  // (a struck string's own sound over: its energy under this x its loudest, PJ_PIANO_SYMBACKDB)
   bool allStrings_ = false;  // (awake: every string computed, wake())
+  float doze_ = 0;           // (PJ_PIANO_DOZE: the damped modes left out, together under this x the strings' sound; 0 off)
+  bool dozeMerge_ = false;   // (PJ_PIANO_DOZEMERGE: a damped key's strings as one)
+  std::vector<float> mOut_;  // (... the first string's modes' push for all of them)
+  double dozePeak_ = 0;      // (... the strings' push at its loudest since the piano woke)
+  bool rigidQuiet_ = false;  // (PJ_PIANO_RIGIDQUIET: a rigid support's strings at rest left out, wake())
   int clock_ = 0;
-  Rng rng_{4242};
+  Rng rng_{streamSeed(Stream::kPianoDefault)};  // (the design's seed replaces it)
   float pick_ = 0;        // the pickup's signal, this sample
   // The dampers' and the trapwork's noise (pedalNoise): the landings under way, the rail's
   // knocks in the case (a release and a press may overlap), where they enter the board, and
@@ -506,7 +558,10 @@ class Piano {
   int knocks_ = 0;           // (those under way)
   std::vector<float> trapPhi_;
   void knock(double impulse, double T, int at = -1);
-  Rng noiseRng_{1};
+  Rng noiseRng_{streamSeed(Stream::kPianoNoiseDefault)};
+  // (the dampers' fall: the first voice as the design's, any other its own, src/rng.h)
+  unsigned voice_ = 0;
+  uint64_t noiseSeed() const { return voice_ ? streamSeed(Stream::kPianoDamperVoice, voice_) : (uint64_t(d_.seed) << 8) | 4; }  // (the design's seed replaces it)
   void land(Key& k);
   float stretch(Str& s);
 };

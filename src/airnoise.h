@@ -34,7 +34,7 @@ class AirNoise {
     lo_ += lo * (hi2_ - lo_);
     return float(amp_ * env * kUnit()) * (hi2_ - lo_);
   }
-  void seed(unsigned s) { rng_.reseed((uint64_t(0xa1b0) << 32) | s); }
+  void seed(unsigned s) { rng_.reseed(familySeed((uint64_t(0xa1b0) << 32) | s, Stream::kAirNoise, s)); }
 
  private:
   // (the filters' rms at the fullest, inverted: measured at 48 kHz)

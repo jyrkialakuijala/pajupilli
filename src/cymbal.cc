@@ -655,7 +655,7 @@ float CymbalModel::sample() {
         const double c = rr > 0 ? (bx * std::cos(a) + by * std::sin(a)) / rr : 0;
         w[j] = 1 - d + d * std::exp(kBeam * (c - 1));
         if (kRock > 0) {
-          Rng hs((uint64_t(uint32_t(which_)) << 8) | uint64_t(j));  // (the group's own, fixed)
+          Rng hs(streamSeed(Stream::kCymbalGroup, uint32_t(which_), uint32_t(j)));  // (the group's own, fixed)
           const double ua = hs.unit(), ub = hs.unit(), uc = hs.unit();
           const double dir = 2 * M_PI * ua, k = kLobe * (0.7 + 0.6 * ub);
           w[j] *= 1 + kRock * std::sin(k * (std::cos(dir) * tx + std::sin(dir) * ty) + 2 * M_PI * uc);

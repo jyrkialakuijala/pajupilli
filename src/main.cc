@@ -50,6 +50,8 @@
 #include "vmath.h"
 #include "voice.h"
 #include "maqam.h"
+#include "ebass.h"
+#include "fretless.h"
 
 using namespace pajupilli;
 
@@ -220,7 +222,7 @@ int fuzz(double secs, unsigned seed) {
   Performer& pl = v.player();
   Tube& fl = v.model();
   const int lo = gInst->lo + gInst->transpose, span = gInst->hi - gInst->lo + 1;
-  Rng rng(seed);  // (src/rng.h, as every random source)
+  Rng rng(streamSeed(Stream::kFuzz, seed));  // (src/rng.h, as every random source)
   std::uniform_real_distribution<double> u(0, 1);
   std::vector<float> x(64);
   double peak = 0;
@@ -539,7 +541,7 @@ int scatter() {
   const double fs = fl.fs();
   std::vector<float> tmp(int(fs / 5));
   fl.process(tmp.data(), int(tmp.size()));
-  Rng rng(1);
+  Rng rng(streamSeed(Stream::kMainDraw));
   std::normal_distribution<float> nd(0, 1);
   for (double fc = 125; fc < 0.4 * fs && fc <= 16000; fc *= 2) {
     const int n = int(fs);
@@ -834,6 +836,8 @@ int run(int argc, char** argv) {
   if (cal) { calibrate(*gInst, 440, stdout); return 0; }
   auto inRange = [&](int m, const char* what) {
     if (noteInfo(*gInst, m)) return true;
+    // (an electric bass tuned down by PJ_EBASS_TUNING: drop D's D1, the five-string's B0; src/basstune.h)
+    if ((electricBassInstrument(*gInst) || fretlessBassInstrument(*gInst)) && m >= startBassTuning().open[0] && m < lo) return true;
     std::fprintf(stderr, "%s: the %s plays MIDI %d..%d\n", what, gInst->name, lo, hi);
     return false;
   };

@@ -413,7 +413,7 @@ float levelOf(int vi, int key) {
 // before and the note: the same each time the song is planned. (A stream seeded by the four, its first
 // number's high 32 bits.)
 uint32_t draw(uint32_t singer, int site, int again, uint32_t note) {
-  return uint32_t(Rng((uint64_t(singer & 0xff) << 56) | (uint64_t(site & 0xff) << 48) | (uint64_t(again & 0xffff) << 32) | note).next() >> 32);
+  return uint32_t(Rng(streamSeed(Stream::kSingerDraw, (uint64_t(again & 0xff) << 24) | (note & 0xffffff), (singer & 0xff) << 8 | (site & 0xff))).next() >> 32);
 }
 
 
@@ -777,6 +777,16 @@ void JazzSinger::plan(Style style) {
         brightV_[i] = float(cv);
       }
     }
+    // (a harmony singer: the lead's play on the notes they begin together, so the two swell and colour as one)
+    if (lead_) {
+      const std::vector<int> w = withLead();
+      for (int i = 0; i < n; ++i) {
+        const int j = w[size_t(i)];
+        if (j < 0 || size_t(j) >= lead_->play_.size()) continue;
+        play_[i] = lead_->play_[j]; bright_[i] = lead_->bright_[j]; mischief_[i] = lead_->mischief_[j];
+        flip_[i] = lead_->flip_[j]; again_[i] = lead_->again_[j]; playV_[i] = lead_->playV_[j]; brightV_[i] = lead_->brightV_[j];
+      }
+    }
     // (the level it plays at: on top of the director's, about 4 dB either way at the most)
     for (int i = 0; i < n; ++i) {
       note_[i].level = std::clamp(note_[i].level + 0.3f * play_[i], 0.0f, 1.0f);
@@ -1105,7 +1115,30 @@ void JazzSinger::plan(Style style) {
         }
       }
   }
+  // (a harmony singer: the lead's syllable on every note begun with the lead's: one word, two parts)
+  if (lead_) {
+    const std::vector<int> w = withLead();
+    for (int i = 0; i < n; ++i)
+      if (w[size_t(i)] >= 0 && size_t(w[size_t(i)]) < lead_->syl_.size()) syl_[i] = lead_->syl_[size_t(w[size_t(i)])];
+  }
   weigh(style);
+}
+
+float JazzSinger::bendAt(double t) const {
+  auto it = std::upper_bound(bend_.begin(), bend_.end(), t, [](double x, const std::pair<double, float>& e) { return x < e.first; });
+  return it == bend_.begin() ? 0.0f : std::prev(it)->second;
+}
+
+std::vector<int> JazzSinger::withLead() const {
+  std::vector<int> w(note_.size(), -1);
+  if (!lead_) return w;
+  const std::vector<SungNote>& ln = lead_->note_;
+  size_t j = 0;
+  for (size_t i = 0; i < note_.size(); ++i) {
+    while (j < ln.size() && ln[j].on < note_[i].on - 0.02) ++j;
+    if (j < ln.size() && std::fabs(ln[j].on - note_[i].on) < 0.02) w[i] = int(j);
+  }
+  return w;
 }
 
 // The syllables into words, and each word's weighted syllable (src/jazzsinger.h).
@@ -1544,7 +1577,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       if (turned) {
         wheel.body.rateWander = kWander;
         wheel.body.depthWander = 0;
-        wheel.seed((uint64_t(salt_ + 1) << 32) | uint32_t(p.first + j));
+        wheel.seed(streamSeed(Stream::kSingerWheel, uint32_t(p.first + j), salt_));
       }
       const int steps = std::max(2, int(len / 0.02));
       // How a long note develops (src/jazzsinger.h): which way, from where the play is going.
@@ -1693,6 +1726,8 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         // vowels, perhaps 20 % more aah". PJ_SINGER_AH (0.2): that share of the way from the vowel's shape to "ah"'s;
         // puhuja's Expr::open goes 0.7 of the way at 1, so 0.2 is 0.29 of it, with the lips opening as they do for it.)
         static const float kAhMix = float(knobD("PJ_SINGER_AH", 0.2) / 0.7);
+        // (the file's pitch wheel at this point of the song: setBend)
+        if (!bend_.empty()) aim += bendAt(n.on + (t - t0));
         put({t, press(level, w0 + (w1 - w0) * ease) * breath * pulse * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), float(depth * grow * (push ? 1.0 : 0.5)), float(hzNow), aim, std::min(1.0f, open + kHeadOpen + kAhMix), adduct, neutral, front, tall});
       }
     }

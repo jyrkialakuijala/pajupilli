@@ -11,7 +11,7 @@
 //   - The drawbars from the piece's character: its program (17, 18, 19), its tempo, how busy the
 //     tune is, how chordal: a quick, linear tune the jazz organ's 888 with the 3rd percussion; a
 //     slow piece a softer 838 with the chorus; a chordal, hymn-like one fuller, 888800000; the
-//     rock organ 888800000 driven; the lower manual a comping 838 (808 under a soft upper), the
+//     rock organ 688600000 driven (its preset); the lower manual a comping 838 (808 under a soft upper), the
 //     pedals 8 / 3 (8 / 5 when there is no pedal line to carry, the bass then on the lower).
 //   - Three lines (an organist's three staves): the lowest the pedals, the other two the manuals.
 //   - The Rotary: the file's own controls if it has them; else planned from the notes (seeded by

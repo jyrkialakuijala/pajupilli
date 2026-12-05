@@ -4,7 +4,8 @@
 // Stravinsky's Firebird, 1919 suite) moved up and down the keyboard: an octave away the piccolo is a
 // bass flute or a whistle, the tuba a trumpet. Here each key is scored for the orchestra instead: the
 // key's note in octaves, every section in its own register, as that page is laid out (piccolo, flutes,
-// oboes, clarinets, bassoons, horns, trumpets, trombones, tuba, bass drum, piano, violins, cellos, basses).
+// oboes, clarinets, bassoons, horns, trumpets, trombones, tuba, timpani, bass drum, piano, harp, and the
+// strings: violins, violas, cellos, basses).
 // A section's notes are the key plus its octave offsets, each folded by octaves into the range where
 // the section sounds well, so the voicing changes with the key as an orchestrator's would: up the
 // keyboard the bass instruments stay in the bass and the piccolo stops climbing.
@@ -16,11 +17,19 @@
 // Not only a thump: as on the page, the piccolo and the first flute run up into their note and the piano
 // rolls its chord (hitOn).
 //
-// Not built yet, so not playing: the harp (the timpani are built but not yet in the hit; the taiko stands in for the bass drum; the
-// cello plays the violas' notes too; one fiddle the violins').
+// The strings are the string section of General MIDI 49 (src/stringsect.cc): 24 players, each its own
+// instrument, the key's octaves dealt among the violins, violas, cellos and basses in divisi as each
+// section's register takes them. The timpani play the key's note in their range, the bass drum is the
+// gran cassa (src/kick.cc), struck by hand. Each section plays as far ahead of the beat as its players
+// take to speak (a tuba ~35 ms, a horn ~30), so that the tutti lands together; a held hit is a
+// sforzando: the attack at the key's velocity, the sustaining players let down to PJ_HIT_BODY (0.75)
+// of it within ~0.15 s (bodyNext). PJ_HIT_OLD=1: the hit as it was before 2026-12-04 (the fiddle, one
+// cello, one bass, the taiko; no harp or timpani; all at once; held at the key's velocity).
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
+#include <vector>
 
 #include "bassinst.h"
 #include "ensemble.h"
@@ -44,15 +53,18 @@ const Design kHitDesign = {nullptr, 0, nullptr, 0, kHitNotes, 0, 0, false, nullp
 struct SectionDef {
   const char* inst;
   int players;
-  int offs[5];
+  int offs[6];
   int nOffs;
   int lo, hi;
   double gain;
   bool stops;
   bool run = false;   // slurs a quick figure up into its note (the page's grace notes)
   bool roll = false;  // rolls its chord from the bottom
+  double ahead = 0;   // its players' speaking time: so much before the beat (s)
+  int fixedKey = -1;  // a drum: this key always
 };
-const SectionDef kSections[] = {
+// (before 2026-12-04, PJ_HIT_OLD=1)
+const SectionDef kOldSections[] = {
     {"piccolo", 1, {36}, 1, 81, 103, 0.5, true, true},
     {"flute", 1, {24}, 1, 72, 96, 0.7, true, true},
     {"flute", 1, {12}, 1, 67, 91, 0.7, true},
@@ -68,6 +80,28 @@ const SectionDef kSections[] = {
     {"contrabass", 1, {-24}, 1, 28, 52, 1.0, true},
     {"grand-piano", 1, {-24, -12, 0, 12, 24}, 5, 24, 103, 0.4, false, false, true},
     {"taiko", 1, {-24}, 1, 26, 37, 0.7, false},
+};
+// The speaking times (ahead) measured dry on each section alone, from the key to half its level (the
+// brass, the bassoons, the basses); the strings' entries are the section's own (stringsect.cc). The gains
+// balance the families as the page's sfff does, measured K-weighted (as LUFS) over each hit's first 0.3 s, dry:
+// the brass loudest, the strings 1 dB and the woodwinds 6 dB under them, the timpani 8 and the bass drum 10
+// under (the chord's floor), the piano and the harp 12 under (a colour; the piano had been 0.5 dB over the brass).
+const SectionDef kSections[] = {
+    {"piccolo", 1, {36}, 1, 81, 103, 0.55, true, true},
+    {"flute", 1, {24}, 1, 72, 96, 0.77, true, true},
+    {"flute", 1, {12}, 1, 67, 91, 0.77, true},
+    {"oboe", 2, {12, 24}, 2, 60, 84, 0.77, true},
+    {"clarinet", 2, {12, 0}, 2, 52, 82, 0.77, true},
+    {"bassoon", 2, {-12, -24}, 2, 34, 60, 0.88, true, false, false, 0.008},
+    {"horn", 2, {0, -12}, 2, 43, 72, 1.4, true, false, false, 0.028},
+    {"trumpet", 2, {12, 0}, 2, 55, 82, 1.0, true, false, false, 0.015},
+    {"trombone", 2, {0, -12}, 2, 40, 70, 1.0, true, false, false, 0.024},
+    {"tuba", 1, {-24}, 1, 28, 52, 1.4, true, false, false, 0.036},
+    {"strings", 1, {24, 12, 0, -12, -24, -36}, 6, 28, 100, 1.4, true},
+    {"timpani", 1, {-12}, 1, 40, 55, 0.41, false},
+    {"concert-bass-drum", 1, {0}, 1, 0, 127, 0.54, false, false, false, 0, 36},
+    {"grand-piano", 1, {-24, -12, 0, 12, 24}, 5, 24, 103, 0.095, false, false, true},
+    {"harp", 1, {-12, 0, 12, 24}, 4, 36, 91, 0.18, false},
 };
 
 }  // namespace
@@ -90,16 +124,27 @@ extern const Instrument kStringPizzicato = {"pizzicato-strings", 0, 28, 103, 1, 
                                             Kind::kModal, &kHitDesign, "orchestra"};
 
 void Ensemble::initOrchestra(const RoomSpec* room) {
-  static const double kGain = knob("PJ_HIT_GAIN", 0.45);
+  static const bool kOld = knob("PJ_HIT_OLD", 0) > 0;
+  // (the whole hit as loud as before 2026-12-04, K-weighted over the first 0.3 s: the level tables were fitted to it)
+  static const double kGain = knob("PJ_HIT_GAIN", kOld ? 0.45 : 0.39);
   lo_ = kOrchestraHit.lo;
   hi_ = kOrchestraHit.hi;
-  for (const SectionDef& d : kSections) {
+  const SectionDef* defs = kOld ? kOldSections : kSections;
+  const size_t nDefs = kOld ? std::size(kOldSections) : std::size(kSections);
+  for (const SectionDef& d : std::vector<SectionDef>(defs, defs + nDefs)) {
     const Instrument* in = findInstrument(d.inst);
     static const char* const only = std::getenv("PJ_HIT_ONLY");  // (listening to one section: its instrument's name)
     if (!in || (only && std::strcmp(only, d.inst) != 0)) continue;
-    kidCals_.emplace_back(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
     Section s;
-    s.ens.reset(new Ensemble(std::vector<Member>(d.players, Member{in, kidCals_.back().get()}), false, room));
+    if (std::strcmp(in->family, "orchestra") == 0) {
+      // (the string section, the hit's own: not a client of a played file's string orchestra)
+      const bool shared = shareStrings(false);
+      s.ens.reset(new Ensemble(*in, Calibration(), 1, false, room));
+      shareStrings(shared);
+    } else {
+      kidCals_.emplace_back(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
+      s.ens.reset(new Ensemble(std::vector<Member>(d.players, Member{in, kidCals_.back().get()}), false, room));
+    }
     s.ens->quiet_ = true;
     for (Slot& f : s.ens->f_)  // (the hit's cello and bass: their octaves as before, no double stops)
       if (auto* bp = dynamic_cast<BowPlayer*>(&f.v->player())) bp->setDoubleStops(0);
@@ -108,9 +153,10 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
     s.hi = d.hi;
     s.gain = float(d.gain * kGain);
     s.stops = d.stops;
-    s.lead = noteLead(*in);
+    s.lead = noteLead(*in) + d.ahead;
     s.run = d.run;
     s.roll = d.roll;
+    s.fixedKey = d.fixedKey;
     kids_.push_back(std::move(s));
   }
 }
@@ -131,7 +177,8 @@ void Ensemble::hitOn(int key, int velocity) {
   for (Section& s : kids_) {
     const int k = int(&s - kids_.data());
     std::vector<int> notes;
-    for (int o : s.offs) {
+    if (s.fixedKey >= 0) notes.push_back(s.fixedKey);
+    else for (int o : s.offs) {
       int p = key + o;
       while (p > s.hi) p -= 12;
       while (p < s.lo) p += 12;
@@ -195,6 +242,7 @@ void Ensemble::hitOff(int key, bool all, bool force) {
 
 void Ensemble::hitRender(float* left, float* right, int n) {
   static const double kLen = knob("PJ_HIT_LEN", 0);  // (> 0: the players stop after this long, a held key or not)
+  static const double kBody = knob("PJ_HIT_OLD", 0) > 0 ? 1.0 : knob("PJ_HIT_BODY", 0.75);
   std::fill(left, left + n, 0.0f);
   std::fill(right, right + n, 0.0f);
   hitL_.resize(n);
@@ -205,6 +253,8 @@ void Ensemble::hitRender(float* left, float* right, int n) {
       for (; h.next < h.ev.size() && h.ev[h.next].t <= now_; ++h.next) {
         const HitEvent& e = h.ev[h.next];
         if (e.section < 0) continue;
+        if (e.on && kBody < 1 && kids_[e.section].stops && !kids_[e.section].run)  // (a sforzando: bodyNext)
+          kids_[e.section].ens->bodyNext(std::max(1, int(std::lround(e.vel * kBody))));
         if (e.on) kids_[e.section].ens->noteOn(e.pitch, e.vel);
         else kids_[e.section].ens->noteOff(e.pitch);
       }

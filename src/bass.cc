@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <type_traits>
 
@@ -87,7 +88,8 @@ extern const BassSpec kDoubleBassSpec = {
     0.028, 0.28, 0.06, 1500, 0.15, 440, 0.45, 0.25, 48, 12, 2e5, 60.0, 1.5e5, 30.0,
     0.16, 0.17, 1.06 / 6, 0.20, 0.016, 16.0, 1.6e-6, 9.0, &kBassBodyData,
     22.0, 3.5, 0.047, 9.0, 0.5, 0.85, kBowLevels, kBowLevelLo, int(sizeof kBowLevels / sizeof kBowLevels[0]),
-    0.45, 0, 0, 70, 2.5, {0, 0, 0, 0}, 0, 0.012};
+    0.45, 0, 0, 70, 2.5, {0, 0, 0, 0}, 0, 0.012, 1, 0.5, 1, 0, 0, 0, 900, 9000, 80, 4500,
+    knob("PJ_BASS_GRIP", 0), knob("PJ_BASS_EAR", 1.2)};  // (the cello's: weaknesses.md 2.2)
 
 // The cello (research/cello.md): the same parts at 0.65 x the size. The bridge: 90 mm high, its
 // feet 90 mm apart, the strings 16 mm apart on its crown; its top ~9 g, rocking on its waist at
@@ -104,7 +106,13 @@ extern const BassSpec kCelloSpec = {
     0.016, 0.28, 0.009, 2100, 0.15, 1000, 0.35, 0.08, 85, 12, 1.2e5, 25.0, 1.0e5, 14.0,
     0.09, 0.09, 0.69 / 6, 0.11, 0.012, 22.0, 1.3e-6, 12.0, &kCelloBodyData,
     22.0, 3.5, 0.047, 9.0, 0.55, 1.2, kCelloBowLevels, kCelloBowLevelLo, kCelloBowLevelN,
-    0.55, 10, 1.35e-5, 72, 2.5, {0.0587, 0.0391, 0.0196, 0}, knob("PJ_PIZZ_MS", 100) / 1000, 0.006};  // (the floor: +5 dB on D2's fundamental, 73 Hz)
+    0.55, 10, 1.35e-5, 72, 2.5, {0.0587, 0.0391, 0.0196, 0}, knob("PJ_PIZZ_MS", 100) / 1000, 0.006,
+    // (weaknesses.md 2.2, 2026-12-04: the grip's flicker out of the release and catch, and the player's ear
+    // for the surface sound: soft and loud held notes caught once a period. PJ_CELLO_OS=2 PJ_CELLO_BRIGHT=0.75:
+    // the viola's two steps and bow's reach, measured but not taken: louder brighter, 2 x the cost, fewer
+    // notes caught once a period)
+    1, 0.5, int(knob("PJ_CELLO_OS", 1)), knob("PJ_CELLO_BRIGHT", 0), 0, 0, 900, 9000, 80, 4500,
+    knob("PJ_CELLO_GRIP", 0), knob("PJ_CELLO_EAR", 1.2)};  // (the floor: +5 dB on D2's fundamental, 73 Hz)
 
 // The viola (research/viola.md): the cello's construction with a violin family's body
 // (tools/bassbody.py -viola: 410 mm, A0 225 Hz and the main wood resonance 370 Hz, between the
@@ -132,7 +140,9 @@ extern const BassSpec kViolaSpec = {
     // (Viola.md: two steps of the strings a sample; the bow's reach with its force; the body's
     // upper resonances)
     // (the bow's reach on middle C: 2.1 kHz at pp, 3.3 at p, 5.2 at mf, 7.5 from f on)
-    int(knob("PJ_VIOLA_OS", 2)), knob("PJ_VIOLA_BRIGHT", 0.75), knob("PJ_VIOLA_BANK", 14)};
+    int(knob("PJ_VIOLA_OS", 2)), knob("PJ_VIOLA_BRIGHT", 0.75), knob("PJ_VIOLA_BANK", 14), 0, 900, 9000, 80, 4500,
+    // (the cello's grip and ear, weaknesses.md 2.2: measured here, not taken; approved as it was)
+    knob("PJ_VIOLA_GRIP", 1), knob("PJ_VIOLA_EAR", 0)};
 
 // The violin: the viola's construction at its size (tools/bassbody.py -violin, 356 mm), its body
 // fitted to recorded violins; a violin bridge, 33 mm high, 41 mm feet, the strings 11 mm apart,
@@ -159,7 +169,8 @@ extern const BassSpec kViolinSpec = {
     kViolinOld ? 0 : knob("PJ_VIOLIN_BANK", 14), 1,
     // (the bank: the viola's band at the violin's size, 410 / 356 = 1.15 x its frequencies; one per
     // 95 Hz, the viola's 80 x its plates' area, 0.75 x, over their thickness, ~0.9 x)
-    1100, 10000, 95, kBankCornerViolin};
+    1100, 10000, 95, kBankCornerViolin,
+    knob("PJ_VIOLIN_GRIP", 1), knob("PJ_VIOLIN_EAR", 0)};  // (the cello's grip and ear: measured, not taken)
 
 // The fiddle (Violin.md, Step 2): the violin with a fiddler's setup. Its body, bridge and bow the
 // violin's, but the steel strings above and a flatter bridge, its top cut to a 48 mm curve
@@ -180,6 +191,7 @@ Bass::Bass(double fs, const BassSpec& sp)
     : spec_(sp), fs_(fs * std::max(1, sp.oversample)), dt_(1 / fs_), fsOut_(fs), dtOut_(1 / fs),
       os_(std::max(1, sp.oversample)), body_(fs, *sp.body) {
   noiseK_ = float(1 - fastPow(0.7, 1.0 / os_));  // (the rosin's flicker: the same band at any rate)
+  gripFlicker_ = float(sp.gripFlicker);
   if (sp.bankGain > 0) {
     bank_.init(fs, sp.bankLo, sp.bankHi, sp.bankStep, 35, 7, sp.bankCorner);
     bankG_ = float(sp.bankGain);
@@ -208,6 +220,55 @@ Bass::Bass(double fs, const BassSpec& sp)
     hairK_ = float(kOn > 0 ? k : 0);
     hairM_ = float(m);
     hairC_ = float(std::sqrt(k * m) / kQ);
+  }
+  {
+    // The elastic bow (PJ_BOW_ELASTIC: 0 the bow rigid, as before; 1 stage 1, the hair's give along
+    // the stroke on every bowed note; 2 stages 1 and 2, its give across too, and the stick's weight).
+    //   Stage 1. The friction the rosin gives the string, the string gives back to the hair: the hair
+    // is a ribbon stretched between the frog and the tip, a string of its own along its length, its
+    // modes at n c / 2 Lh, c = sqrt(E / rho). Horsehair (keratin): E ~6 GPa, rho 1300 kg/m3: 2150 m/s
+    // (a violin's 65 cm of hair: 1.65, 3.3, 5.0 .. kHz); the ribbon 0.2 mm hairs (mdw Vienna's
+    // measurements: 0.13 .. 0.27 mm, 0.2 typical), 175 of them on a violin bow's 10 mm (150 .. 200,
+    // Guettler), as many more as the hair is wider: 5.5e-6 m2 a violin's, its wave resistance
+    // A sqrt(E rho) 15 kg/s (Mansour, Woodhouse & Scavone's cello model: ~10 kg/s, the 50 touching
+    // hairs alone); losses Q 10 along it (theirs). Each mode is driven at the contact by its shape
+    // there, sin(n pi x / Lh), x from the frog: the hair gives most at its middle (the first mode's
+    // whole shape, the spring 4 E A / Lh, 1.8e5 N/m on a violin) and hardly at all near the frog and
+    // the tip, where it is short to its end (E A Lh / (a b): at 5 cm from the frog 1e6 N/m). The
+    // string feels it as the hair's own speed under it changing with the friction: the solve below
+    // takes the hair's give at once (as it takes the string's own), the hair moving with every
+    // string's friction (one hair: a double stop's strings pull at each other through it, which
+    // replaces the shared spring above). Pitteroff & Woodhouse (Acustica 84, 1998, part III) found
+    // the hair's compliance shaping the slipping across the hair's width and the transitions; here
+    // the hair is one point wide (the shape's sinc) and only its give along the stroke counts.
+    //   Stage 2 (Askenfelt & Guettler, "The bouncing bow", 1998; Guettler, "Some physical properties
+    // of the modern violin bow"): across the stroke the hair is a spring by its tension, T (1/a +
+    // 1/b) (a violin's 60 N: 370 N/m at the middle), in series with the string's own give under it
+    // and with the stick's bending towards the tip; behind it the stick's mass as felt at the contact,
+    // its moment of inertia about the frog (the hand) over the distance squared. The arm presses with
+    // the force the player asks, and the hand damps the stick's swing (on the string about half its
+    // critical damping: the stroke does not bounce; thrown, a tenth: it bounces: throwBow). The force
+    // on the string is then the hair's spring, as the stick and the string move: zero when the hair
+    // leaves it. Fitted: a violin bow (60 g, its balance 19 cm from the frog, 74 cm) bounces on a
+    // rigid support at 6 Hz 8 cm from the frog and ~35 Hz 60 cm from it (Askenfelt & Guettler: 6 .. 35
+    // Hz from 8 to 60 cm), on a violin's A string at 35 cm at 13.5 Hz (theirs 13 .. 14.7); the stick
+    // a uniform rod's gyration about its balance point (L / sqrt 12), its bending at the contact a
+    // spring of 1150 N/m x (Lh / a)^2 (35 Hz at 60 cm).
+    // (The cello's elastic bow heard 2026-12-05, "better": on for the cello by default (-1); the violin, viola and bass
+    // keep the rigid bow until heard; PJ_BOW_ELASTIC 0/1/2 sets every bow.)
+    static const int kElastic = int(knob("PJ_BOW_ELASTIC", -1));
+    elastic_ = kElastic < 0 ? (&sp == &kCelloSpec ? 1 : 0) : std::clamp(kElastic, 0, 2);
+    hairLen_ = sp.bowLength + 0.05;
+    // The bows (research/cello.md 6.1): violin 60 g, balance 19 cm, hair 60 N [KnutBow]; viola ~70 g
+    // (dealers' 68 .. 74), its balance and hair a guess between; cello 80 g (78 .. 83), hair 70 N
+    // [Mansour2], balance a guess; bass (French) ~135 g (125 .. 140), hair a guess. The stick's bending
+    // as heavy as it is (a guess).
+    const bool violin = &sp == &kViolinSpec || &sp == &kFiddleSpec;
+    bowMass_ = violin ? 0.060 : &sp == &kViolaSpec ? 0.070 : &sp == &kCelloSpec ? 0.080 : 0.135;
+    bowBalance_ = violin ? 0.19 : &sp == &kViolaSpec ? 0.185 : &sp == &kCelloSpec ? 0.175 : 0.16;
+    hairT_ = violin ? 60 : &sp == &kViolaSpec ? 65 : &sp == &kCelloSpec ? 70 : 80;
+    stickTip_ = 1150 * bowMass_ / 0.060;
+    hairModes();
   }
   kBridgeH_ = sp.bridgeH;
   kFeet_ = sp.feet;
@@ -261,7 +322,8 @@ Bass::Bass(double fs, const BassSpec& sp)
 }
 
 void Bass::vary(unsigned seat) {
-  Rng r((uint64_t(977) << 32) | seat);
+  seat_ = seat;
+  Rng r(streamSeed(Stream::kBowBuildSeat, seat));
   auto u = [&]() { return r.sym(); };  // -1 .. 1
   body_.setVariation(1 + 0.12 * u(), 1 + 0.08 * u());
   body_.setDamping(body_.dampRate() * (1 + 0.25 * u()), body_.dampStiff() * (1 + 0.25 * u()), body_.dampAir() * (1 + 0.25 * u()));
@@ -327,7 +389,10 @@ void Bass::tune(Str& s) {
   // one in eight lets the double bass's E1 lose its fundamental to its octave, or puts a bowed A5
   // more than 10 c off; the old hash's happened to be a good one, and so is this one's set 1.)
   auto rnd = [&](int k, int salt) {  // -1 .. 1, one draw from a stream of its own
-    return Rng((uint64_t(1) << 40) | (uint64_t(uint32_t(int(d.f0 * 16))) << 16) | (uint64_t(salt) << 8) | uint64_t(k)).sym();
+    // (the solo instrument's kept as it was, src/rng.h; a section's each its own)
+    const uint32_t f = uint32_t(int(d.f0 * 16));
+    return Rng(seat_ == 0 ? (uint64_t(1) << 40) | (uint64_t(f) << 16) | (uint64_t(salt) << 8) | uint64_t(k)
+                          : streamSeed(Stream::kBowOvertoneSeat, f, (uint32_t(salt) << 8) | uint32_t(k), seat_)).sym();
   };
   const double open = s.stopped ? 1.0 : 0.33;
   for (int k = 1; k <= kModes; ++k) {
@@ -472,6 +537,8 @@ double Bass::bowForce(int si, double speed, double where, double pressure, int h
 
 void Bass::bow(int si, double speed, double force, double where, double rise, double riseForce) {
   Str& s = str_[si];
+  static const double kForceX = knob("PJ_BOW_FORCE_X", 1);  // (tests: every bow's force x this, Schelleng's least)
+  force *= kForceX;
   // The force against a forte stroke's (40 cm/s) at this place: how sharp the string's corner
   // leaves the hair (BassSpec::bowBright).
   if (spec_.bowBright > 0 && force > 0) {
@@ -493,6 +560,12 @@ void Bass::bow(int si, double speed, double force, double where, double rise, do
   s.bowK = float(1 - std::exp(-dt_ / std::max(1e-3, rise)));
   s.bowKF = float(1 - std::exp(-dt_ / std::max(1e-3, riseForce > 0 ? riseForce : rise)));
   if (force > 0 && !s.bowOn) {
+    atkOn_[si] = probeT_, atkT_[si] = atkLast_[si] = -1, atkGood_[si] = 0;  // (PJ_SLIP_PROBE)
+    if (!nThrown_[si]) {  // (stage 2: laid on the string, the hair just touching; thrown: throwBow)
+      nX_[si] = nV_[si] = nN_[si] = nSlow_[si] = nYs_[si] = nLine_[si] = 0;
+      nOff_[si] = false;
+      nPhase_[si] = 0;
+    }
     s.bowOn = true;
     s.slipping = false;
     s.bowTw = 0;
@@ -502,7 +575,151 @@ void Bass::bow(int si, double speed, double force, double where, double rise, do
   if (s.bowOn) s.active = true;
 }
 
+void Bass::setBowAt(double fromFrog) {
+  const double x = std::clamp(fromFrog, 0.01, hairLen_ - 0.01);
+  if (std::fabs(x - bowAt_) < 0.002) return;  // (2 mm: the shapes hardly move)
+  bowAt_ = x;
+  hairModes();
+}
+
+// The elastic bow's constants at the contact's place (Bass::Bass, stage 1 and 2).
+void Bass::hairModes() {
+  static const double kE = knob("PJ_BOW_HAIR_E", 6e9), kRho = 1300, kQ = std::max(1.0, knob("PJ_BOW_ELASTIC_Q", 10));
+  const double area = 175 * M_PI * 1e-4 * 1e-4 * spec_.hair / 0.010, c = std::sqrt(kE / kRho), L = hairLen_;
+  const double x = bowAt_ > 0 ? bowAt_ : 0.5 * L;
+  hInvM_ = float(2 / (kRho * area * L));
+  double y = 0;
+  for (int n = 0; n < kHairModes; ++n) {
+    const double w = (n + 1) * M_PI * c / L;
+    hw_[n] = float(w);
+    hcs_[n] = float(std::cos(w * dt_));
+    hsn_[n] = float(std::sin(w * dt_));
+    hdec_[n] = float(std::exp(-0.5 * w / kQ * dt_));
+    // (A mode turning more than ~0.5 rad a step is driven less and less, as the string's are
+    // (bowShape): a kick held a step is too coarse for it, and the give the solve takes at once
+    // would not be the one the mode gives over the step.)
+    static const double kTaper = knob("PJ_BOW_HAIR_TAPER", 0.5);
+    const double taper = 1 / (1 + std::pow(w * dt_ / kTaper, 6));
+    hsh_[n] = float(std::sin((n + 1) * M_PI * x / L) * taper);
+    y += double(hsh_[n]) * hsh_[n];
+  }
+  hY_ = float(y * hInvM_);
+  // Stage 2: across. The hair's spring by its tension, the stick's bending towards the tip in series;
+  // the stick's mass at the contact (about the frog, 1 cm behind the hair's end); the hair's own
+  // losses across, Q 20 [Mansour2].
+  const double a = x, b = L - x, r = a + 0.01;
+  const double kHair = hairT_ * (1 / a + 1 / b), kStick = stickTip_ * (L / a) * (L / a);
+  const double stick = L + 0.09, inertia = bowMass_ * ((bowBalance_ + 0.01) * (bowBalance_ + 0.01) + stick * stick / 12);
+  nK_ = float(1 / (1 / kHair + 1 / kStick));
+  nM_ = float(inertia / (r * r));
+  nC_ = float(std::sqrt(nK_ * nM_) / 20);
+}
+
+// Stage 2: the hair across the stroke at string si, a spring between the stick and the string (the
+// string's place towards the top under the hair, along the bow's pressing direction, across the
+// crown).
+//   On the string the hand holds the stick: it presses with the force asked and follows the
+// string's slow motion (below ~5 Hz: the hand's own pace, under the bow's bounce), so what the hair
+// adds is its spring against the string's quicker motion across the stroke: the force rises and
+// falls with it (and the hair leaves the string if the string swings away by more than the hair is
+// pressed in), and the string's motion across the stroke is held by the hair's spring (it pushes the
+// string by that change, not by the static force).
+//   Thrown (throwBow), the hand lets the stick go: it falls with the arm's push, lands, rides on the
+// hair's spring (its mass at the contact, the hair's and the stick's give: Bass::hairModes) and
+// leaves the string again; once off, the hand holds it off until the next throw.
+float Bass::normalForce(int si, const Str& s, float vy, float vz, float turnK, float dt) {
+  float qy = 0, qz = 0;
+  for (int i = 0; i < kModes; ++i) {
+    qy += s.q[0][i] * s.bowShape[i];
+    qz += s.q[1][i] * s.bowShape[i];
+  }
+  const float yp = -s.bowCos * qy + s.bowSin * qz;
+  if (!nThrown_[si]) {
+    // (PJ_BOW_ACROSS 0: on the string the force as asked, as stage 1; only a thrown stroke rides the hair)
+    static const bool kAcross = knob("PJ_BOW_ACROSS", 1) > 0;
+    if (!kAcross) {
+      const float arm = s.bowF * turnK;
+      nX_[si] = yp + arm / nK_, nV_[si] = 0, nYs_[si] = yp, nOff_[si] = false, nN_[si] = arm, nSlow_[si] = arm;
+      return arm;
+    }
+    static const float kHandHz = float(knob("PJ_BOW_HAND_HZ", 5));
+    const float follow = 2 * float(M_PI) * kHandHz * (yp - nYs_[si]);  // (the hand's speed, following)
+    nYs_[si] += dt * follow;
+    const float arm = s.bowF * turnK;
+    float N;
+    static const bool kLine = knob("PJ_BOW_ACROSS", 1) >= 2;
+    if (kLine) {
+      // (PJ_BOW_ACROSS=2: the hair across as a line, not a spring. Each half of the hair, frog side
+      // and tip side, is a string of its own under the hair's tension, its wave resistance
+      // sqrt(T mu) (mu the ribbon's mass a metre: a violin's 7 g/m at 60 N, 0.65 kg/s a side; a
+      // cello's ~0.8). Below its first resonance it is the spring above; well above it, it takes
+      // the string's motion across the stroke away as waves running off along the hair, a resistance
+      // of 2 sqrt(T mu) (lost at the frog and the tip, Q ~20, and among the hairs): the spring sees
+      // the string's place through a low-pass at the corner where the two are equal, K / 2 pi R
+      // (a violin's ~45 Hz at the middle), and the resistance its speed, taken at once with the
+      // string's own give across (the string's one-step admittance there: stable at any R).)
+      const double area = 175 * M_PI * 1e-4 * 1e-4 * spec_.hair / 0.010;
+      const float R = float(2 * std::sqrt(hairT_ * 1300 * area));
+      const float corner = nK_ / R;  // (rad/s)
+      nLine_[si] += std::min(1.0f, corner * dt) * ((nYs_[si] - yp) - nLine_[si]);
+      const float vp = -s.bowCos * vy + s.bowSin * vz;
+      const float Yp = dt * s.invModalMass * s.bowSum;
+      N = std::max(0.0f, arm + nK_ * nLine_[si] + R * (follow - vp) / (1 + R * Yp));
+    } else {
+      N = std::max(0.0f, arm + nK_ * (nYs_[si] - yp));
+    }
+    nX_[si] = nYs_[si] + arm / nK_;  // (where the stick is, should it be thrown next)
+    nV_[si] = 0;
+    nOff_[si] = N <= 0;
+    nN_[si] = N;
+    nSlow_[si] = arm;
+    return N;
+  }
+  static const float kHandThrown = float(knob("PJ_BOW_HAND_THROWN", 0.1));
+  const float crit = 2 * std::sqrt(nK_ * nM_);
+  // (the arm's own push while it falls and bounces; once the hair has left the string again, its
+  // push gone and its swing damped)
+  if (nPhase_[si] < 0) {  // (thrown: the stick half a millimetre over the string, falling fast enough for the peak asked)
+    const float want = s.bowFTo > 0 ? s.bowFTo : s.bowF;
+    nX_[si] = yp - 0.0005f;
+    nV_[si] = std::max(0.0f, (nArm_[si] - nHand_[si]) * want / std::sqrt(nK_ * nM_));
+    nArm_[si] = nHand_[si] * want;
+    nPhase_[si] = 1;
+  }
+  const float arm = nPhase_[si] >= 3 ? 0.0f : nArm_[si];
+  const float hand = (nPhase_[si] >= 3 ? 1.0f : kHandThrown) * crit;
+  const float d = nX_[si] - yp;
+  const float N = d > 0 ? std::max(0.0f, nK_ * d + nC_ * nV_[si]) : 0.0f;
+  nV_[si] += dt * (arm - N - hand * nV_[si]) / nM_;
+  nX_[si] += dt * nV_[si];
+  nOff_[si] = N <= 0;
+  nPhase_[si] = !nOff_[si] ? 2 : nPhase_[si] == 2 ? 3 : std::max(1, nPhase_[si]);
+  nN_[si] = N;
+  nSlow_[si] += 4 * float(M_PI) * dt * (N - nSlow_[si]);  // (2 Hz)
+  nYs_[si] = yp;
+  return N;
+}
+
+double Bass::bounceHz(int si) const {
+  const Str& s = str_[si];
+  const double x = std::clamp(s.bowDist, 0.01 * s.len, 0.99 * s.len);
+  const double kString = s.def.tension * s.len / (x * (s.len - x));
+  return std::sqrt(1 / (1 / double(nK_) + 1 / kString) / nM_) / (2 * M_PI);
+}
+
+void Bass::throwBow(int si, double peak, double arm) {
+  if (elastic_ < 2) return;
+  nThrown_[si] = true;
+  nOff_[si] = true;
+  nN_[si] = 0;
+  nArm_[si] = float(peak);
+  nHand_[si] = float(arm);
+  nPhase_[si] = -1;  // (the landing speed found at the first step, from the force the stroke asks then)
+}
+
 void Bass::reset() {
+  for (int i = 0; i < kHairModes; ++i) hq_[i] = hv_[i] = 0;
+  for (int i = 0; i < kStrings; ++i) nX_[i] = nV_[i] = nN_[i] = nSlow_[i] = nYs_[i] = nLine_[i] = 0, nOff_[i] = nThrown_[i] = false;
   for (Str& s : str_) {
     s.bowOn = false;
     s.bowV = s.bowF = s.bowVTo = s.bowFTo = s.bowTurn = 0;
@@ -759,12 +976,14 @@ float Bass::sample(float testForce) {
   feetYSum_ = footBSum_ = footTSum_ = srcSum_ = 0;
   // (two strings under one shared hair: the step with the hair between them, else the plain one)
   int shared = 0;
-  if (hairK_ > 0)
+  if (hairK_ > 0 && !elastic_)  // (the elastic bow: one hair under all, its own modes)
     for (int si = 0; si < kStrings; ++si) shared += str_[si].bowOn && bowShared_[si];
-  if (shared >= 2)
-    for (int k = 0; k < os_; ++k) stepStrings<true>();
+  if (elastic_)
+    for (int k = 0; k < os_; ++k) stepStrings<false, true>();
+  else if (shared >= 2)
+    for (int k = 0; k < os_; ++k) stepStrings<true, false>();
   else
-    for (int k = 0; k < os_; ++k) stepStrings<false>();
+    for (int k = 0; k < os_; ++k) stepStrings<false, false>();
   // (tests: PJ_BASS_SRC=1, the strings' pull on the bridge is what is heard: the source alone)
   static const bool kSrc = knob("PJ_BASS_SRC", 0) > 0;
   if (kSrc) return 0.05f * srcSum_ / os_;
@@ -854,8 +1073,24 @@ static float slopeAt(const float* __restrict q, const float* __restrict slope) {
 
 // One step of the strings, the bow, the tailpiece and the bridge (BassSpec::oversample of them a
 // sample), against the body as the last sample left it.
-template <bool kHairs>
+template <bool kHairs, bool kElastic>
 void Bass::stepStrings() {
+  static const bool kProbe = knob("PJ_SLIP_PROBE", 0) > 0;
+  if (kProbe) {
+    static const double kP1 = knob("PJ_SLIP_T1", 1.4);
+    if (probeT_ < kP1 && probeT_ + dt_ >= kP1)
+      for (int si = 0; si < kStrings; ++si) {
+        const Str& s = str_[si];
+        if (s.probeN <= 0) continue;
+        const double f = s.def.f0 * s.def.length / s.len, n = s.probeN, F = s.probeF / n, V = s.probeV / n, D = s.probeD / n;
+        const double mu = s.def.tension / std::pow(2 * s.def.length * s.def.f0, 2), z = std::sqrt(s.def.tension * mu);
+        const double beta = std::clamp(D / s.len, 0.02, 0.3);
+        const double lo = (0.01 + 0.68 * beta) * z * V / (beta * beta), hi = std::max(1.05 * lo, (0.5 + 8 * beta) * z * V / beta);
+        std::fprintf(stderr, "slipprobe string %d f %.2f slips/period %.3f force %.4f speed %.4f beta %.4f lo %.4f hi %.4f attack %.1f ms\n", si, f,
+                     s.probeSlips / (f * n * dt_), F, V, beta, lo, hi, atkT_[si] >= 0 ? 1000 * atkT_[si] : -1.0);
+      }
+    probeT_ += dt_;
+  }
   if (ctl_ == 0) control();
   ctl_ = (ctl_ + 1) & 15;
   const float dt = float(dt_);
@@ -866,6 +1101,11 @@ void Bass::stepStrings() {
   if constexpr (kHairs)
     for (int si = 0; si < kStrings; ++si)
       if (str_[si].bowOn && bowShared_[si]) hairSum += hairV_[si];
+  // (the elastic bow: the hair's own speed at the contact, along the stroke, before this step's
+  // friction; the friction of every string on it, summed)
+  float hairVel = 0, hairF = 0;
+  if constexpr (kElastic)
+    for (int n = 0; n < kHairModes; ++n) hairVel += hsh_[n] * hv_[n];
   for (int si = 0; si < kStrings; ++si) {
     Str& s = str_[si];
     if (!s.active) continue;
@@ -899,6 +1139,7 @@ void Bass::stepStrings() {
       s.bowF += s.bowKF * (s.bowFTo - s.bowF);
       if (s.bowFTo <= 0 && s.bowF < 2e-3f) {  // the bow has left the string
         s.bowOn = false;
+        nThrown_[si] = false;
         s.bowF = 0;
         drive[0] = drive[1] = 0;
       } else {
@@ -917,39 +1158,87 @@ void Bass::stepStrings() {
         // times the string's own frequency).
         const float yt = s.bowTors;
         const float back = s.bowTwR * s.bowTw;
-        const float Y = dt * s.invModalMass * s.bowSum + yt;
+        // (the elastic bow: the hair's own give at the contact, taken with the string's)
+        float Y = dt * s.invModalMass * s.bowSum + yt;
+        if constexpr (kElastic) Y += dt * hY_;
         // The rosin is not even along the hair: the grip flickers (the bow's
         // hiss), a noise through a low-pass.
         s.bowNoise += noiseK_ * (rng_.uniform() - s.bowNoise);
         static const float kBowNoise = float(knob("PJ_BOW_NOISE", 0.5));
-        float Fn = s.bowF * (1 + kBowNoise * s.bowNoise);
+        // (the elastic bow's stage 2: the force is the hair's spring across, as the stick and the
+        // string under it move; the arm presses with the force asked: normalForce)
+        float turnK = 1;
         if (s.bowTurn > 0) {
           static const float kTurnFloor = float(knob("PJ_ARCO_TURN_FLOOR", 0.3));
           const float to = std::fabs(s.bowVTo);
           if (s.bowV * s.bowVTo > 0 && std::fabs(s.bowV) > 0.9f * to) s.bowTurn = 0;
-          else Fn *= std::max(kTurnFloor, std::fabs(s.bowV) / std::max(1e-4f, std::min(s.bowTurn, to)));
+          else turnK = std::max(kTurnFloor, std::fabs(s.bowV) / std::max(1e-4f, std::min(s.bowTurn, to)));
         }
+        const float base = kElastic && elastic_ >= 2 ? normalForce(si, s, vy, vz, turnK, dt) : s.bowF;
+        float Fn = base * (1 + kBowNoise * s.bowNoise);
+        // (BassSpec::gripFlicker: how much of that flicker reaches the grip's limit and the slip's
+        // own speed, which decide when the string lets go and is caught; the friction while it
+        // slips flickers in full, the hiss. 1: all of it, as on the violin and the viola.)
+        const bool split = gripFlicker_ != 1;
+        float Fd = split ? base * (1 + kBowNoise * gripFlicker_ * s.bowNoise) : Fn;
+        if (turnK != 1 && !(kElastic && elastic_ >= 2)) {
+          Fn *= turnK;
+          Fd *= turnK;
+        }
+        if (!split) Fd = Fn;
         // (a double stop: the hair under this string moved by the others' friction)
         float a = vh - back - s.bowV;  // the string's surface against the hair, without friction
         if constexpr (kHairs)
           if (bowShared_[si]) a -= hairSum - hairV_[si];
+        if constexpr (kElastic) a -= hairVel;  // (the elastic bow: the hair's own speed under the string)
         const float A = std::fabs(a), sg = a > 0 ? 1.0f : -1.0f;
-        const bool canStick = A <= Y * Fn * kMuS;
-        // Slipping at speed u > 0 (the same way as a): u = A - Y Fn mu(u),
+        const bool canStick = A <= Y * Fd * kMuS;
+        // Slipping at speed u > 0 (the same way as a): u = A - Y Fd mu(u),
         // mu(u) = muD + (muS - muD) / (1 + u / v0): the larger root.
-        const float a1 = A - Y * Fn * kMuD;
-        const float disc = (a1 + kMuV) * (a1 + kMuV) - 4 * kMuV * Y * Fn * (kMuS - kMuD);
+        const float a1 = A - Y * Fd * kMuD;
+        const float disc = (a1 + kMuV) * (a1 + kMuV) - 4 * kMuV * Y * Fd * (kMuS - kMuD);
         const float u = disc >= 0 ? 0.5f * (a1 - kMuV + std::sqrt(disc)) : -1.0f;
         const bool canSlip = u > 0;
+        const bool wasSlipping = s.slipping;
         s.slipping = s.slipping ? canSlip || !canStick : !canStick;
+        s.releases += !wasSlipping && s.slipping;  // (each release: once a period in Helmholtz's motion)
+        // (tests, PJ_SLIP_PROBE=1: the hair's releases counted between PJ_SLIP_T0 and PJ_SLIP_T1 s,
+        // with the bow's mean force, speed and place, printed once at T1 to stderr: tools/test.py strings)
+        static const bool kProbe = knob("PJ_SLIP_PROBE", 0) > 0;
+        static const double kP0 = knob("PJ_SLIP_T0", 0.4), kP1 = knob("PJ_SLIP_T1", 1.4);
+        if (kProbe && probeT_ >= kP0 && probeT_ < kP1) {
+          s.probeSlips += !wasSlipping && s.slipping;
+          s.probeF += s.bowF;
+          s.probeV += std::fabs(s.bowV);
+          s.probeD += s.bowDist;
+          s.probeN += 1;
+        }
         const float f = s.slipping ? -sg * Fn * (kMuD + (kMuS - kMuD) / (1 + std::max(u, 0.0f) / kMuV)) : -a / Y;
         s.bowTw += dt * (yt * f - back);
+        if constexpr (kElastic) hairF += f;  // (the elastic bow: -f on the hair)
+        if (kProbe && !wasSlipping && s.slipping) {  // (PJ_SLIP_PROBE: Guettler's criterion, the start)
+          const double per = s.len / (s.def.f0 * s.def.length);
+          if (atkLast_[si] >= 0 && std::fabs((probeT_ - atkLast_[si]) / per - 1) < 0.1) {
+            if (++atkGood_[si] == 1) atkFirst_[si] = atkLast_[si];
+            if (atkGood_[si] >= 5 && atkT_[si] < 0) atkT_[si] = atkFirst_[si] - atkOn_[si];
+          } else {
+            atkGood_[si] = 0;
+          }
+          atkLast_[si] = probeT_;
+        }
         if (kHairs && bowShared_[si]) {  // (the string pushes the hair back by its friction: -f on the hair's spring and mass)
           hairV_[si] += dt * (-f - hairC_ * hairV_[si] - hairK_ * hairU_[si]) / hairM_;
           hairU_[si] += dt * hairV_[si];
         }
         drive[0] = f * s.bowSin * s.invModalMass;
         drive[1] = f * s.bowCos * s.invModalMass;
+        if (kElastic && elastic_ >= 2) {  // (stage 2: the hair's force across, less its slow part, pushes the string towards the top)
+          // (PJ_BOW_ACROSS_PUSH 0: not, the force across only pressing the friction: tests, which of the two moves the partials)
+          static const float kPush = float(knob("PJ_BOW_ACROSS_PUSH", 1));
+          const float p = kPush * (nN_[si] - nSlow_[si]) * s.invModalMass;
+          drive[0] -= p * s.bowCos;
+          drive[1] += p * s.bowSin;
+        }
         shape = s.bowShape;
       }
     }
@@ -1056,6 +1345,15 @@ void Bass::stepStrings() {
       Fy += fb;
       moment += fb * s.notch;
       Ftail += float(s.def.tension) * (st + lean);
+    }
+  }
+  // The elastic bow's hair along the stroke: driven by every string's friction (-f) at the contact,
+  // then each mode's own rotation and decay.
+  if constexpr (kElastic) {
+    for (int n = 0; n < kHairModes; ++n) {
+      const float vv = hv_[n] - dt * hairF * hsh_[n] * hInvM_, x = hq_[n] * hw_[n];
+      hq_[n] = hdec_[n] * (x * hcs_[n] + vv * hsn_[n]) / hw_[n];
+      hv_[n] = hdec_[n] * (vv * hcs_[n] - x * hsn_[n]);
     }
   }
   // The tailpiece on its cord.

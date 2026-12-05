@@ -24,9 +24,9 @@ constexpr GmLevel kGmLevels[] = {
     {"xylophone", -7.8f},  // GM 14 Xylophone
     {"tubular-bells", -9.5f},  // GM 15 Tubular Bells
     {"dulcimer", -0.1f},  // GM 16 Dulcimer
-    {"drawbar-organ", 5.0f},  // GM 17 Drawbar Organ
-    {"percussive-organ", 3.0f},  // GM 18 Percussive Organ
-    {"rock-organ", -9.4f},  // GM 19 Rock Organ
+    {"drawbar-organ", 0.4f},  // GM 17 Drawbar Organ
+    {"percussive-organ", -0.8f},  // GM 18 Percussive Organ
+    {"rock-organ", -7.7f},  // GM 19 Rock Organ
     {"organ-plan", 2.7f},  // GM 20 Church Organ
     {"reed-organ", 8.4f},  // GM 21 Reed Organ
     {"accordion", 2.3f},  // GM 22 Accordion

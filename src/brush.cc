@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "knob.h"
+
 namespace pajupilli {
 
 namespace {
@@ -19,7 +21,7 @@ Brush::Brush(double fs, Surface& head, const BrushSpec& spec, uint32_t seed)
   // The grain: heights at one grain's spacing, each a little like its
   // neighbour (the wire end is as wide as a grain or two), unit rms.
   tex_.resize(kTex);
-  Rng r((uint64_t(31337) << 32) | seed);
+  Rng r(streamSeed(Stream::kBrushStroke, seed));
   double y = 0, sum2 = 0;
   for (int i = 0; i < kTex + 64; ++i) {
     const double w = urand(r) + urand(r) + urand(r) - 1.5;
@@ -28,6 +30,19 @@ Brush::Brush(double fs, Surface& head, const BrushSpec& spec, uint32_t seed)
   }
   const float g = float(1 / std::sqrt(sum2 / kTex));
   for (float& t : tex_) t *= g;
+  // The drag's grain (what the wire leans on as it is drawn): the same kind of profile read at every
+  // seventh grain, so its neighbours all but unrelated (0.5^7); its own draws from the same generator.
+  // (Was the grain table itself read at (j * 7 + 1234) % kTex, a hand-made index; PJ_BRUSH_DRAGTEX=0.)
+  tex2_.resize(kTex);
+  double sum2b = 0;
+  y = 0;
+  for (int i = 0; i < 7 * kTex + 64; ++i) {
+    const double w = urand(r) + urand(r) + urand(r) - 1.5;
+    y = 0.5 * y + w;
+    if (i >= 64 && (i - 64) % 7 == 0) { tex2_[(i - 64) / 7] = float(y); sum2b += y * y; }
+  }
+  const float g2 = float(1 / std::sqrt(sum2b / kTex));
+  for (float& t : tex2_) t *= g2;
   layout();
 }
 
@@ -212,8 +227,15 @@ void Brush::step() {
       fc = stiff_ * contact * pen * std::max(0.0, 1 + s_.contactLoss * (vh - t.v));
       // Drawn along, the wire leans on the grain it meets: its press on
       // the head rises and falls with the grain, in proportion to the press.
-      const int j2 = (j * 7 + 1234) % kTex;
-      fc *= std::max(0.0, 1 + bitten * s_.drag * (1 + s_.bite * lead) * (tex_[j2] + fr * (tex_[(j2 + 7) % kTex] - tex_[j2])) * std::min(1.0, moved * fs_ / 0.05));
+      static const bool kDragTex = knob("PJ_BRUSH_DRAGTEX", 1) > 0;
+      double grain;
+      if (kDragTex) {
+        grain = tex2_[j] + fr * (tex2_[(j + 1) % kTex] - tex2_[j]);
+      } else {
+        const int j2 = (j * 7 + 1234) % kTex;
+        grain = tex_[j2] + fr * (tex_[(j2 + 7) % kTex] - tex_[j2]);
+      }
+      fc *= std::max(0.0, 1 + bitten * s_.drag * (1 + s_.bite * lead) * grain * std::min(1.0, moved * fs_ / 0.05));
       ++touching_;
       scrape_ += float(stiff_ * contact * g);
     }

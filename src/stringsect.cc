@@ -90,6 +90,7 @@ bool pizzPlucks() {
 // silent. (PJ_STRINGS_SHARED=0: an orchestra a part, as before.)
 struct Ensemble::StringClient {
   int held[128] = {};  // the held keys' velocities (0: up)
+  int acc[128] = {};   // (... their accents over their bodies: bodyNext)
   bool slow = false, tremolo = false, pizz = false;
   float gain = 1;      // its section's level (initStrings), x
   float fader = 1;     // the file's (setShareGain)
@@ -109,7 +110,7 @@ struct Ensemble::StringShare {
     int curWho = -1, wantWho = -1;  // ... and whose (a client)
     int lastWho = -1;               // whose its sound still is (a tail ringing on)
     double at = 0;
-    int vel = 64;
+    int vel = 64, body = 0;
     bool late = false;
     double habit = 0;
   };
@@ -124,9 +125,11 @@ std::weak_ptr<Ensemble::StringShare>& Ensemble::theShare() {
   return w;
 }
 
-void Ensemble::shareStrings(bool on) {
+bool Ensemble::shareStrings(bool on) {
   static const bool kOn = knob("PJ_STRINGS_SHARED", 1) != 0;
+  const bool was = gShareOn;
   gShareOn = on && kOn;
+  return was;
 }
 
 Ensemble* Ensemble::shareKid() const { return share_ ? share_->ens.get() : nullptr; }
@@ -193,7 +196,7 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
       }
       share_->ens.reset(new Ensemble(members, false, room));
       share_->ens->quiet_ = true;
-      unsigned seat = 0;
+      unsigned seat = Ensemble::takeSeats(unsigned(share_->ens->f_.size()));  // (this render's: src/rng.h)
       for (Slot& f : share_->ens->f_) {  // (each its own player on its own instrument)
         ++seat;
         f.v->player().vary(seat);
@@ -241,7 +244,7 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
   strings_ = true;
   // How the players play (above). (The controls' knobs and the director's cues go to every
   // player after this, as to any ensemble.)
-  unsigned seat = 0;
+  unsigned seat = takeSeats(unsigned(kids_[0].ens->f_.size()));  // (this render's: src/rng.h)
   for (Slot& f : kids_[0].ens->f_) {
     Performer& p = f.v->player();
     // (each its own player on its own instrument: Performer::vary, Tube::vary)
@@ -293,7 +296,7 @@ void Ensemble::initBowed(const Instrument& inst, const Calibration& cal, const R
   s.stops = true;
   kids_.push_back(std::move(s));
   strings_ = true;
-  unsigned seat = 0;
+  unsigned seat = takeSeats(unsigned(kids_[0].ens->f_.size()));  // (this render's: src/rng.h)
   for (Slot& f : kids_[0].ens->f_) {
     ++seat;
     f.v->player().vary(seat);
@@ -384,6 +387,7 @@ void Ensemble::shareAssign() {
         t.want = entries[e].key;
         t.wantWho = entries[e].who;
         t.vel = std::clamp(c.held[t.want] + int(13 * rnd()) - 6, 1, 127);
+        t.body = c.acc[t.want] != 0 ? std::clamp(t.vel - c.acc[t.want], 1, 127) : 0;
         const double enter = c.slow ? 0.30 * rnd() : std::max(0.0, 0.020 + 0.015 * gauss());
         const double move = kSpread * (c.slow ? 0.10 : 0.03);
         t.at = sh.now + std::max(0.0, kSpread * ((fresh ? enter : move * rnd()) + t.habit + secAt)) + (late ? kLate : 0);
@@ -435,7 +439,7 @@ void Ensemble::shareRender(float* left, float* right, int n) {
       if ((t.want == t.cur && t.wantWho == t.curWho) || sh.now < t.at) continue;
       if (t.want >= 0 && t.wantWho == t.curWho) {
         // To its new key before it leaves the old one: a slur in the same bow.
-        kid.drive(t.slot, t.want, t.vel, true);
+        kid.drive(t.slot, t.want, t.vel, true, t.body);
         if (t.cur >= 0) kid.drive(t.slot, t.cur, 0, false);
       } else {
         if (t.cur >= 0) kid.drive(t.slot, t.cur, 0, false);
@@ -445,7 +449,7 @@ void Ensemble::shareRender(float* left, float* right, int n) {
           f.sg = c.gain * c.fader * c.comp;
           f.earSelf = c.self;
           t.lastWho = t.wantWho;
-          kid.drive(t.slot, t.want, t.vel, true);
+          kid.drive(t.slot, t.want, t.vel, true, t.body);
         }
       }
       t.cur = t.want;
@@ -460,7 +464,7 @@ void Ensemble::shareRender(float* left, float* right, int n) {
 
 // A player's key, at once (the section's own dealing: not the ensemble's, which gives a key to
 // one voice).
-void Ensemble::drive(int slot, int pitch, int velocity, bool on) {
+void Ensemble::drive(int slot, int pitch, int velocity, bool on, int body) {
   Slot& s = f_[slot];
   if (!on) {
     s.held = std::max(0, s.held - 1);
@@ -478,10 +482,17 @@ void Ensemble::drive(int slot, int pitch, int velocity, bool on) {
   if (velGain_ && (pizz || velocityAsGain(s.v->instrument()))) {
     s.vgTo = fastPow(10.0, (pizz ? std::min(6.0, gmKeyDb(*kPizz, pitch)) : velocityGainDb(s.v->instrument(), velocity, pitch)) / 20);
     s.vgTau = s.held ? 0.06 : 0.005;
+    s.vgAt = now_;
+    s.vgBody = 0;
+    if (!pizz && body > 0 && body != velocity) {  // (the accent the attack's: bodyNext)
+      s.vgFull = s.vgTo;
+      s.vgBody = fastPow(10.0, velocityGainDb(s.v->instrument(), body, pitch) / 20);
+    }
     if (silent) s.vg = s.vgTo * s.sg;
   } else if (velGain_) {
     velocity = velocityRemap(s.v->instrument(), velocity, pitch);
   }
+  if (body > 0 && !pizz) s.v->player().bodyNext(body);
   ++s.held;
   s.lastNote = pitch;
   s.active = true;
@@ -552,6 +563,7 @@ void Ensemble::sectAssign() {
         const bool fresh = p.want < 0;
         p.want = keys[k];
         p.vel = std::clamp(sheld_[keys[k]] + int(13 * rnd()) - 6, 1, 127);
+        p.body = sacc_[keys[k]] != 0 ? std::clamp(p.vel - sacc_[keys[k]], 1, 127) : 0;
         p.at = now_ + std::max(0.0, kSpread * ((fresh ? enter() : move * rnd()) + p.habit + secAt)) + (p.late && !(pizzOnly_ && pizzPlucks()) ? kLate : 0);
       }
     for (; next < spare.size(); ++next) {  // nothing for it: it lifts its bow
@@ -585,10 +597,12 @@ void Ensemble::sectOn(int key, int velocity) {
   }
   if (share_) {
     client_->held[key] = std::clamp(velocity, 1, 127);
+    client_->acc[key] = bodyNow_ > 0 ? velocity - bodyNow_ : 0;
     shareAssign();
     return;
   }
   sheld_[key] = std::clamp(velocity, 1, 127);
+  sacc_[key] = bodyNow_ > 0 ? velocity - bodyNow_ : 0;
   sectAssign();
   if (own_) {  // (more keys than players: one left unplayed, said once at the end)
     bool taken = false;
@@ -665,7 +679,7 @@ void Ensemble::sectRender(float* left, float* right, int n) {
     for (SectPlayer& p : sp_) {
       if (p.want == p.cur || now_ < p.at) continue;
       // To its new key before it leaves the old one: a slur in the same bow.
-      if (p.want >= 0) kid.drive(p.slot, p.want, p.vel, true);
+      if (p.want >= 0) kid.drive(p.slot, p.want, p.vel, true, p.body);
       if (p.cur >= 0) kid.drive(p.slot, p.cur, 0, false);
       p.cur = p.want;
     }

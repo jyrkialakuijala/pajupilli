@@ -22,7 +22,8 @@ constexpr double kRho = 1.2, kC = 343.0;
 }  // namespace
 
 bool jazzKick(const Instrument& inst) {
-  return std::strncmp(inst.name, "jazz-kick", 9) == 0 || std::strcmp(inst.name, "studio-kick") == 0;
+  return std::strncmp(inst.name, "jazz-kick", 9) == 0 || std::strcmp(inst.name, "studio-kick") == 0 ||
+         std::strcmp(inst.name, "concert-bass-drum") == 0;
 }
 
 // The bass drums a drummer may bring (research/kick.md, research/jazz_kick_sound.md), each a size,
@@ -35,12 +36,22 @@ bool jazzKick(const Instrument& inst) {
 //   studio-kick   22" x 16": the pop, funk and disco kick: a looser batter, a ported resonant
 //                 head (the air let out), a pillow inside, a hard felt beater at the middle, the
 //                 microphone at the port: a short punch with the beater's click.
+//   concert-bass-drum  34" x 18": the orchestra's gran cassa, on its stand, both heads open and
+//                 undamped, the resonant head a little slacker than the batter (no clear pitch: the
+//                 lowest pair near 45 Hz), struck by hand a third of the way in from the rim with a
+//                 large felt mallet (~0.12 kg at the head, a 4 cm patch, 2.5x softer than a pedal's
+//                 felt): a long boom (-20 dB in 1.45 s, -40 in 3 s), little click; heard 1.5 m out and
+//                 1.5 m to the side, where the heads' asymmetric modes are not cancelled as on the axis.
+//                 Fletcher & Rossing 18.4 (an 82 cm drum's lowest modes 39-44 Hz).
 namespace {
 struct KickKind {
   const char* name;
   double inch, deepInch, tension, reso;
   double zeta01, zeta0, zeta, zeta2;  // the felt strips' or pillow's damping, as the heads' zeta
   double vent, feltK, where, click, micZ;
+  double mass = 0.07, feltR = 0.025;  // the beater's mass at the felt (kg; x PJ_KICK_MASS / 0.07) and its patch (m)
+  double hz = 0;                      // the heads' in-phase pair tuned to this (Hz; 0: by the tension)
+  double micX = 0.25;                 // the second microphone's offset from the axis (m)
 };
 constexpr KickKind kKicks[] = {
     {"jazz-kick-16", 16, 14, 760, 1.05, 0.018, 0.012, 0.012, 0.010, 4, 1.5e8, 0.12, 1.0, 0.6},
@@ -48,6 +59,7 @@ constexpr KickKind kKicks[] = {
     {"jazz-kick-20", 20, 14, 640, 1.0, 0.018, 0.012, 0.012, 0.010, 4, 1.5e8, 0.12, 1.0, 0.6},
     {"jazz-kick-22", 22, 14, 600, 1.0, 0.030, 0.020, 0.020, 0.016, 4, 1.5e8, 0.12, 1.0, 0.6},
     {"studio-kick", 22, 16, 520, 1.0, 0.100, 0.080, 0.060, 0.080, 40, 4.0e8, 0.06, 2.0, 0.25},
+    {"concert-bass-drum", 34, 18, 600, 0.88, 0.005, 0.004, 0.004, 0.0035, 4, 6.0e7, 0.62, 0.3, 1.5, 0.12, 0.04, 45, 1.5},
 };
 const KickKind& kickKind(const char* name) {
   for (const KickKind& k : kKicks)
@@ -145,10 +157,15 @@ KickSpec kickSpec(const char* name) {
   s.reso.stretch = knob("PJ_KICK_STRETCH2", 0.8e6);
   s.batter.seed = 11;
   s.reso.seed = 12;
+  if (k.hz > 0) {  // (the gran cassa: heads of its own, apart from a kit's kick sounding with it)
+    s.batter.seed = 131;
+    s.reso.seed = 132;
+  }
   s.depth = k.deepInch * 0.0254 * knob("PJ_KICK_DEPTH", 1.0);
   s.air.volume = kPi * R * R * s.depth;
   s.air.vent = k.vent * knob("PJ_KICK_VENT", 1.0);  // the shell's air hole; the studio kick's port
-  s.beaterMass = knob("PJ_KICK_MASS", 0.07);
+  s.beaterMass = k.mass * knob("PJ_KICK_MASS", 0.07) / 0.07;
+  s.feltRadius = k.feltR;
   s.feltK = k.feltK * knob("PJ_KICK_FELTK", 1.0);
   s.feltAlpha = knob("PJ_KICK_FELTALPHA", 2.3);
   s.feltLoss = knob("PJ_KICK_FELTLOSS", 0.6);
@@ -156,8 +173,14 @@ KickSpec kickSpec(const char* name) {
   s.buryForce = knob("PJ_KICK_BURYF", 12);
   s.footDamp = knob("PJ_KICK_FOOTDAMP", 60);
   s.micZ = k.micZ * knob("PJ_KICK_MICZ", 1.0);
+  s.micX = k.micX * knob("PJ_KICK_MICX", 1.0);
   s.click = k.click * knob("PJ_KICK_CLICK", 1);
   s.gain = knob("PJ_KICK_GAIN", 1);
+  if (k.hz > 0) {  // (a drum tuned by its note: both heads' tension scaled together, as the kit's tuning does)
+    const double f = tensionForNote(s, k.hz * knob("PJ_GRANCASSA_HZ", 45) / 45);
+    s.batter.tension *= f;
+    s.reso.tension *= f;
+  }
   // The kit tuned for the piece (src/kittune.h): this drum's note, both heads' tension scaled
   // together until the heads' in-phase pair is there (as the toms', src/tom.cc tuned); and the
   // towel against the batter, its damping x kickDamp.

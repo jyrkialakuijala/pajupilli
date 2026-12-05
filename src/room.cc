@@ -133,7 +133,7 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
   // Random unit directions over the lines (fixed seed): no source or listener
   // is aligned with the mixing matrix's own rows (a Hadamard row folds back
   // into a single line after one pass).
-  Rng seed(12345);
+  Rng seed(12345);  // (kept: src/rng.h)
   auto gauss = [&]() {
     double t = 0;
     for (int j = 0; j < 4; ++j) t += 0.5 * seed.sym();  // (each in -0.5 .. 0.5)
@@ -238,7 +238,7 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
               if (nScat) tp.gain = float(whole * std::sqrt(1 - kScatter));
               early_.push_back(tp);
               // (the draws from the source, the microphone and the image's indices)
-              Rng h((uint64_t(uint16_t(s)) << 48) | (uint64_t(uint16_t(mic)) << 32) | (uint64_t(uint8_t(u + 128)) << 16) |
+              Rng h((uint64_t(uint16_t(s)) << 48) | (uint64_t(uint16_t(mic)) << 32) | (uint64_t(uint8_t(u + 128)) << 16) |  // (kept: src/rng.h)
                     (uint64_t(uint8_t(w + 128)) << 8) | uint64_t(uint8_t(z + 128)));
               for (int q = 0; q < nScat; ++q) {
                 const double extra = mfp * (0.08 + 0.52 * h.unit());
@@ -332,7 +332,7 @@ bool Room::ambienceArray(int count, double near, double far, bool say) {
   ambFrom_[ns] = int(amb_.size());
   // The reverberant field: each mic its own random tap; a channel's is their weighted sum, as
   // long as one tap (an omni's level); left and right as alike as the weights make them.
-  Rng seed(777);
+  Rng seed(777);  // (kept: src/rng.h)
   auto gauss = [&]() {
     double t = 0;
     for (int j = 0; j < 4; ++j) t += 0.5 * seed.sym();  // (each in -0.5 .. 0.5)
@@ -373,7 +373,7 @@ void Room::setAxes(int s, const float* axes) {
     hasDip_.assign(ns, 0);
     dring_.assign(size_t(3) * ns * kSpan, 0.0f);
     // (their own random directions into the network, apart from the sources' own)
-    Rng seed(4242);
+    Rng seed(streamSeed(Stream::kRoomScatter));
     inDirDip_.resize(size_t(3) * ns * kLines);
     for (int r = 0; r < 3 * ns; ++r) {
       double nn = 0;

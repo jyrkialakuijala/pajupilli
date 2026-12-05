@@ -183,6 +183,8 @@ lacked. Taken over, for both:
 | Top hammer speed 7 m/s | `PJ_UP_TOPSPEED` 6.8: the upright's blow 44 mm against 47, the speed as the square root of the throw | the same |
 | Treble hammers x 0.5, felt +3 from F#4, level-matched rows | `PJ_UP_TREBLEMH` 0.5, `PJ_UP_TREBLECOL` 3, its own rows (`PJ_UP_TREBLETRIM`) | the lighter hammers, not the steeper felt (`PJ_HONKY_TREBLECOL` 0: a worn, grooved felt is the point), its own rows |
 | The action's knock and pearls (the upright had them) | as before | now too (a worn action knocks as any) |
+| The strings' seats (2026-12-04, research/piano.md 14: a thick wire's turning at its agraffe, capo and bridge pins lossy, `PJ_PIANO_SEAT` 1.8e-3, `_SEATHZ`, `_SEATCAPO`, `_SEATCAPOX`) | the same (its agraffes and pressure bar; a wire's ends, not the board's) | the same |
+| A string ringing only in sympathy takes the bridge's motion in full (2026-12-04, research/piano.md 6, `PJ_PIANO_SYMBACK` 1; the bright piano too) | nothing to take: its exchange was never cut (no `BRIDGEIN`), its sympathy always reciprocal; byte-identical | the same |
 
 Not taken: the concert grand's treble bridge (`TOPBRIDGE`, `TOPUP`, `TOPF0`), its bridge and board's
 sustain (`BRIDGEIN`, `BRIDGEBASS`): the upright has its own board; its strings behind the bridge (an
@@ -197,9 +199,205 @@ three notes); the honky-tonk's GM key row less what its keyboard's shape moved (
 grand's top speed). The treble rows (`tools/pianotrim.py`) as the grand's: the upright's keys 72-90 at
 velocity 8-24 still play too loud with the lightest strokes (the grand's misses, the same place).
 
-Open: `tools/test.py upright` "notes clear" fails at C1, clarity 0.52 (0.61 before; 0.6 asked): the
+Open: `tools/test.py upright` "notes clear" fails at C1, clarity 0.52 (0.61 before; 0.6 asked; with the seats 0.51): the
 hereditary felt brightens C1 (+2.7 dB over 1.5 kHz at velocity 80) and the tracker reads its period less
 surely; by its partials C1 is -12 c (-21 before). Not heard yet.
+
+## 9. The middle hammers harder, D3 to A4 (2026-12-04)
+
+The owner, having listened: "the grand-piano hammers somewhere around D3 to A4 are likely too soft, the sound is a
+bit 'plastic' like, leaky, and not enough substance, can also be the hammer head or positioning of the hammers at
+1/8 of the string -- let's try a bit harder hammers first". (`src/pianoinst.cc` designFor, `src/pianomidtrim_data.h`,
+`tools/pianotrim.py --mid`; research/piano.md 15.) The strike place and the head's shape are left for later.
+
+**What the hammers were there.** The felt's law per key as built (after the colour, the wound and treble voicing):
+the compression a 10 N push takes, a measure of hardness that does not depend on the exponent's units, was 0.33 mm
+at C3, 0.32 at D3 (the hardest point of the middle), 0.36 at G3, 0.40 at C4, 0.48 at E4, **0.58 at A4** (the softest
+plain-string hammer on the piano), then 0.50 at E5 and 0.41 at C6. A voiced set hardens all the way up: Stulov's
+measured Abel set (Q0 = 183 e^(0.045 n) N/mm^p, p = 3.7 + 0.015 n) takes 0.36 mm at D3, 0.32 at A4, 0.29 at C6;
+Chaigne and Askenfelt's C2/C4/C7 likewise. The cause is in `grandDesign`'s table: K runs 1.3e9 at D3 to only 1.7e9
+at A4 (fitted on 2026-11-15 to two recordings' upper partials) while p rises, so the force at a given compression
+falls. On top of the felt lies the nap, 1.4 mm deep up to C4 and thinning above: under a soft blow the
+hammer sinks through it before the felt answers. Measured (dry, -seq): partials 2-4 against the fundamental at
+velocity 40 fall from -3 dB at C3 to -22 at A3, -26 at C4, -22 at A4 (the bass above +4); at velocity 80 from +5
+(C3-G3) to -5 (A3), -9 (C4), -7 (A4); partials 5-15 likewise -10 -> -19 -> -30 dB. The edge is at G#3/A3, not at a
+knot of the felt's table; the hereditary felt's relaxation (`PJ_PIANO_RELAX` 0.9 -> 0.5, `_RELAXT` x4) moved
+nothing by more than 1 dB, so "leaky" is not the relaxation. Hardness can be the cause: the felt and the nap are
+what the blow's spectrum answers to here.
+
+**What was tried.** The felt alone harder (K x2, x4): at velocity 80 partials 2-4 +0.3..+0.8 dB, the contact 2-4 %
+shorter: the contact in the middle is set by the strings (three strings' impedance against a 9 g hammer, ~0.7 ms)
+and the nap, not by K. The whole hammer harder at every depth (K and the nap's stiffness x2, x4): pp brighter, but
+mezzo-forte duller (partials 5-15 -3..-9 dB at velocity 80): the nap packing over a wider force rounds the blow. The
+felt harder and its loose nap thinner, as a denser, harder head has less loose surface: brighter at every dynamic,
+most at a soft blow, as voicing is.
+
+**Built** (`PJ_PIANO_MIDHARD` s, default 1): the felt x `PJ_PIANO_MIDHARDK`^s (2^s) and the nap's depth x
+2^(-s `PJ_PIANO_MIDHARDNAP`) (0.5): s = 1 "a bit harder" (felt x2, nap x0.71), s = 2 clearly harder (x4, x0.5); fully
+from G3 (MIDI 55) to A4 (69), in smoothly from A#2 (46), out by F5 (77). Not a gain anywhere: the felt's law. Each key
+B2-E5 played by the stroke that gives it the A-weighted level it had (`PJ_PIANO_MIDTRIM`, rows for s = 1 and 2 by
+`tools/pianotrim.py --mid`; between, linear; with the treble's rows after them from F#4 up), so the velocity-to-level
+curve is kept. `PJ_PIANO_MIDHARD=0`: byte-identical to before (cmp: notes, chords with the pedal, both listening
+files; the upright, the honky-tonk and the bright piano as it plays unchanged at any setting).
+
+| key | felt, mm at 10 N: before / s1 / s2 | nap, mm | contact at v80, ms | partials 2-4 vs 1 at v40 / v64 / v80; change v40-120, s1; s2 | 5-15 at v64 / v80; change v64-120, s1; s2 | level change |
+|---|---|---|---|---|---|---|
+| C3 | 0.33 / 0.32 / 0.32 | 1.40 / 1.34 / 1.28 | 4.04 / 4.02 / 3.98 | -3 / +4 / +5 dB; +0.0..+0.3; +0.0..+0.6 | -11 / -10; +0.0..+0.1; +0.1..+0.2 | 0.0..+0.1 |
+| D3 | 0.32 / 0.30 / 0.28 | 1.40 / 1.21 / 1.05 | 3.83 / 3.75 / 3.62 | -5 / +3 / +4; +0.0..+1.2; +0.0..+2.4 | -15 / -10; +0.1..+1.7; +0.2..+3.1 | 0.0..+0.5 |
+| G3 | 0.36 / 0.31 / 0.27 | 1.40 / 0.99 / 0.70 | 3.25 / 3.02 / 2.79 | -9 / +5 / +6; +0.1..+3.3; +0.2..+4.1 | -13 / -11; +0.1..+1.6; +0.3..+2.4 | 0.0..+0.3 |
+| C4 | 0.40 / 0.34 / 0.30 | 1.40 / 0.99 / 0.70 | 2.85 / 2.62 / 2.42 | -26 / -11 / -9; +0.1..+3.0; +0.1..+4.2 | -21 / -19; +0.1..+1.0; +0.2..+2.0 | 0.0..+0.2 |
+| E4 | 0.48 / 0.41 / 0.35 | 1.06 / 0.75 / 0.53 | 2.29 / 2.15 / 2.00 | -21 / -6 / -4; +0.3..+1.7; +0.4..+2.9 | -27 / -21; +0.2..+4.3; +0.2..+7.3 | -0.0..+0.1 |
+| A4 | 0.58 / 0.51 / 0.44 | 0.75 / 0.53 / 0.38 | 1.58 / 1.48 / 1.37 | -22 / -7 / -7; +0.2..+0.8; +0.4..+1.3 | -35 / -30; +0.9..+3.8; +1.6..+6.4 | 0.0..+0.1 |
+| C5 | 0.54 / 0.50 / 0.46 | 0.61 / 0.48 / 0.38 | 1.33 / 1.25 / 1.21 | -20 / -6 / -5; -0.4..+0.5; -0.7..+0.9 | -30 / -28; +0.6..+2.2; +1.2..+3.7 | 0.0..+0.1 |
+| E5 | 0.50 / 0.50 / 0.49 | 0.46 / 0.45 / 0.45 | 0.94 / 0.94 / 0.94 | -35 / -17 / -17; -0.2..+0.1; -0.3..+0.1 | -31 / -29; +0.0..+0.2; +0.1..+0.5 | 0.0..+0.1 |
+
+(Partials 2-4 and 5-15: their power against the fundamental's, 0.02-0.52 s, dry, `-seq`. Over A3-A4 (MIDI 57-69),
+the means at s1 / s2: velocity 64, partials 2-4 +1.2 / +1.8 dB, 5-15 +2.7 / +5.0, the contact x0.92-0.94 / x0.85-0.88;
+velocity 80 +0.7 / +1.1 and +2.0 / +3.2; 100 +0.3 / +0.5 and +0.8 / +1.3; 120 under +0.4. At velocity 40 most, and
+unevenly (+1.6 / +2.7 and +3.3 / +3.8 on the means, -6..+10 key by key: the pp floor and the hammer's node). D3-F#3
+less (velocity 64: +0.9 / +1.5 and +1.9 / +3.4). As voicing does: the soft blows change most, ff hardly.) Levels within
+0.8 dB of before at every key B2-F5 and velocity 40-120, A-weighted (the worst at velocity 40, F#4 -0.6, -0.8: the
+stroke's floor, 0.35 m/s, under which the trim cannot go; A4-C5 at velocity 16 a little louder for it).
+Pitch within 0.1 c (the felt's glide unchanged); the double decay kept (the fundamental's early 0.2-1 s and
+late 2-3.5 s rates within 0.1 dB/s, C3-C5); the cost unchanged (the same solve).
+
+**The other pianos.** The upright and the honky-tonk: not taken (`PJ_UP_GRANDWORK` carries the grand's later
+work, but this is a voicing the owner asked for on the concert grand, by ear). The upright, built on `grandDesign`,
+has the same sag (0.36 mm at G3, 0.40 at C4, 0.58 at A4; its D3 0.42 and C3 0.58 softer still, over its own wound
+break): a question for its own listening, its own rows if taken; the honky-tonk's worn felt (K x8) is the point. The bright
+piano as it plays: unchanged. The bright piano's candidate with the grand's later voicing (`PJ_BRIGHT_GRANDWORK=1`,
+off until heard) takes it, with the grand's rows: its felt sags the same way (0.30 mm at D3 to 0.52 at A4), and
+without it the candidate fell to +1.0 / +0.9 / +1.5 dB over the harder grand, under the test's +1; with it +2.5 /
++1.5 / +1.8 (its levels within 0.4 dB at velocity 64-115, -1.9..+0.8 at 40).
+
+Listening (`listen/grand_midhammers_{notes,phrase}_{before,moderate,clearly_harder}.wav`): single notes D3 G3 C4
+E4 A4 at velocity 64 (0.5-10 s) then 96 (10.5-20 s); a phrase around middle C, chords under a melody. Not heard yet.
+
+## 10. The middle's strike place and its "plastic" attack (2026-12-04)
+
+The owner, through the hammer work of section 9: the soft and medium blows of the middle still "plastic", with little
+body or cohesion; he likes the strike at 1/10 ("it fits the minor chords"), asked whether minor and major pieces could get
+different places, then several places (1/7, 1/8, 1/10, 1/12) chosen per note. Measured before (section 9's base,
+`PJ_PIANO_MIDHARD` 1): at C4 partials 2-4 are 23 dB under the fundamental at velocity 40, 9 at 64; the soft blow's force
+a smooth hump 4.1 ms long, longer than C4's period (3.8 ms), its first ~0.5 ms the nap giving at almost no force.
+(`src/pianoinst.cc` designFor and noteOn, `src/piano.cc` setStrike and the graded nap, `src/pianostrike.cc/.h`,
+`src/pianostriketrim_data.h`, `tools/pianotrim.py --attack`, `src/midifile.cc`; research/piano.md 16.) Every knob off:
+byte-identical (cmp: notes, phrase and a -seq on the grand; the upright, the honky-tonk and the bright piano).
+
+**The strike place, A (`PJ_PIANO_MIDSTRIKE` n: the hammers at 1/n; 0 the common 1/8).** Over D3-A4 fully, in from A2
+(smoothly over five keys), out by F5 (eight keys), the denominator blended (1/n at full share; `pianoMidStrikeShare`).
+The damper stays where it is. The model's hammer reaches each mode by sin(n pi x) times its felt's footprint, so at
+1/n partial n (and 2n) is gone entirely: the grand at 1/8 has no 8th or 16th partial in the middle (-100 dB). Each key
+B2-E5 at 1/7, 1/9, 1/10 and 1/12 is played by the stroke that keeps its level (`PJ_PIANO_ATTACKTRIM`, rows by
+`tools/pianotrim.py --attack`; a fractional place between the rows). Partials against the fundamental (dB, 0.02-0.52 s,
+dry), each place minus 1/8 (untrimmed: the same velocity):
+
+| | 1/7: p2-4, p5-15 | 1/9 | 1/10 | 1/12 | level at the same velocity, 1/7 .. 1/12 |
+|---|---|---|---|---|---|
+| D3 v40 / v64 | -1.1 -4.1 / -1.1 -1.0 | +0.9 +3.1 / +1.0 -0.3 | +1.6 +5.2 / +1.8 +0.4 | +2.7 +7.9 / +2.9 +3.4 | 0.0..-0.5 / -0.4..+0.8 |
+| G3 v40 / v64 | -1.3 -5.0 / -1.0 +0.5 | +1.2 +2.9 / +0.9 -0.5 | +2.2 +4.5 / +1.6 +1.1 | +3.7 +5.9 / +2.7 +2.3 | within 0.3 |
+| C4 v40 / v64 | -1.5 -9.0 / -1.2 +1.5 | +1.2 +4.1 / +1.2 -0.1 | +2.0 +6.2 / +2.4 +2.2 | +3.4 +7.7 / +4.2 +2.7 | +0.5..-2.1 / +0.4..-0.2 |
+| E4 v40 / v64 | +0.6 -8.7 / -1.6 -1.7 | -0.2 +3.1 / +1.4 +1.5 | +0.0 +4.5 / +2.5 +2.2 | +1.2 +5.0 / +4.1 +3.9 | +0.4..-1.9 / -0.3..+0.7 |
+| A4 v40 / v64 | +0.7 -3.8 / -1.4 -1.7 | -0.3 +1.1 / +1.2 +1.2 | -0.0 +0.8 / +2.2 +1.9 | +1.3 +3.7 / +3.9 +2.8 | +0.4..-2.0 / +0.1..-0.4 |
+
+Nearer the end, the comb's first lobe reaches higher: partials 2-6 rise ~1 dB per step from 1/8 to 1/12 (velocity 80
+alike), the removed partial falls 45-85 dB, and the one the old place removed (8) returns, 17-44 dB under the
+fundamental at velocity 64 (at 1/10 +46..+88 dB on itself). 1/7 is the darker: partials 2-4 -1..-1.5 dB, 5-15 at a soft blow 4-9 dB
+down. The contact shortens a little nearer the end (C4 v64 2.92 ms at 1/8, 3.04 at 1/7, 2.73 at 1/10, 2.58 at 1/12):
+the string's reflection from the near end comes back sooner. Pitch within 0.1 c (C4 -2.57 c at 1/8, -2.58 at 1/10;
+A4 v80 +0.70 / +0.65 / +0.62 at 1/8 / 1/10 / 1/12: the felt's glide). So 1/10 gives the middle's soft blow more of
+partials 2-6, which is the body section 9 was after; whether the owner's "fits the minor chords" is this or the 10th
+partial is for the ear (the roughness below says it is not the 10th).
+
+**The place by the piece's key and mode, B (`PJ_PIANO_STRIKEMODE` 1; off until heard).** Before the piece, from all its
+pitched notes: the pitch classes by how long they sound (to 2 s a note), Krumhansl's major and minor profiles at every
+tonic, and the thirds over the best tonic. Minor: 1/10 (`PJ_PIANO_STRIKEMINOR`); major: 1/8 (`PJ_PIANO_STRIKEMAJOR`; 7
+the other candidate, to hear); unclear (the modes within 0.03 of each other, `PJ_PIANO_STRIKEMARGIN`; the thirds against
+the mode; a fit under 0.5): 1/8. Printed: "grand piano's strike place (by the key): A minor (major r 0.62 at A, minor
+0.84 at A; the minor third 94 % of the thirds): 1/10 in the middle". The struck key's hammer place set at its note-on
+(`Piano::setStrike`: the hammer's coupling to each mode and what a restrike stops, for its strings; at the place as built
+the build's own numbers: the minor phrase at 1/10 by its key is bit-identical to `PJ_PIANO_MIDSTRIKE=10`). On the Yamaha
+"50 Greats" files: minor and 1/10 Mondschein (C# minor), Für Elise (A), Valse 64-2 (C#), Revolutionary (C); major and
+1/8 Träumerei (F), the C major Prelude, Nocturne 9-2 (Eb), Clair de lune (Db), Liebestraum 3 (Ab), the Turkish March (A
+major), The Entertainer (C), the Raindrop prelude (Db major read as Ab major: 1/8 either way), the Pathétique's Adagio
+(Ab, read as Eb major: 1/8). Wrong: the Fantaisie-Impromptu (C# minor, its long Db major middle) read as Ab major, 1/8.
+
+**The place per note, C (`PJ_PIANO_STRIKENOTE` 1; off until heard).** Each note of a grand part in the middle: its
+partials at each candidate place (1/7, 1/8, 1/10, 1/12 and the piece's own; sin(n pi x) over a struck string's n^-1.5,
+rolled off over 4 kHz, stiff, the same power at each place since they are played level-matched) against every partial of
+the notes sounding at its start in every part (weighted by velocity and by how long they have sounded, e^(-t/1.5 s)) and of
+those starting within the next beat (half, less the later): Sethares' fit of Plomp and Levelt's curve, summed. The least
+rough place, if more than 2 % under the key's present one (`PJ_PIANO_STRIKEHYST`), and only where the harmony at the key
+(its sounding pitch classes) changed since its last note: a repeated note keeps its colour (`PJ_PIANO_STRIKESTEP` 1: one
+step a change). Not where the setting is dissonant (a second, seventh or tritone among its pitch classes: the key keeps its
+place), nor in a piece the director reads as jazz, blues or rock: there the roughness is the music's. Planned once before
+the piece (2-170 ms for a whole Chopin piece), the excitation recomputed only for a struck key whose place changes; the
+per-sample loop untouched.
+
+The roughness itself (one note against a triad's other notes at 1/8, the sum at each place over its sum at 1/8):
+
+| note in its chord | 1/7 | 1/8 | 1/9 | 1/10 | 1/12 |
+|---|---|---|---|---|---|
+| C4 in A minor (A3 C4 E4) | 0.994 | 1 | 1.004 | 1.007 | 1.008 |
+| A3 in A minor | 0.985 | 1 | 1.015 | 1.025 | 1.036 |
+| C4 in C minor (C4 Eb4 G4) | 0.983 | 1 | 1.016 | 1.027 | 1.041 |
+| C4 in C major (C4 E4 G4) | 0.968 | 1 | 1.029 | 1.052 | 1.082 |
+| G3 in G major (G3 B3 D4) | 0.976 | 1 | 1.023 | 1.039 | 1.059 |
+| D3 in D minor (D3 F3 A3) | 0.986 | 1 | 1.014 | 1.022 | 1.030 |
+
+The differences are small (1-8 %), always the same way (1/7 the smoothest, 1/12 the roughest), and larger in major than
+in minor. Two things give it: the brighter places put more into partials 2-6, where most of the rubbing is (a major
+third's 5th against 4th partial, ~10 Hz apart at C4); and 1/7 takes out the 7th partial, the one furthest from equal
+temperament (31 c flat of a minor seventh), Helmholtz's own reason for a strike near 1/7-1/9. Scored by the notches alone
+(the comb's shape between them flattened: `PJ_PIANO_STRIKESCORE` 1) the places differ by under 0.6 %, 1/7 again the least
+rough. The 10th partial is ~35 dB under the fundamental; its rub on a minor third is not what the sum hears. So the per-note
+choice leans to 1/7 (in a minor piece from the piece's 1/10): Für Elise's first part 317 notes at 1/7, 206 at 1/10 (201 in
+a dissonant setting left), the left hand 254 / 34; Träumerei 107 / 68 1/7 / 1/8; Nocturne 9-2 563 / 143; Mondschein none
+(the director reads its triplets as swung jazz: the style limit); 5-38 changes of place a part. What the ear calls fitting
+may be the body (B's 1/10), not the roughness (C's 1/7): the pair is for the owner.
+
+**The "plastic" attack, D.** Each a knob, off; each level-matched by its own rows (the same tool).
+
+1. *A graded nap* (`PJ_PIANO_NAPGRADE` g, `PJ_PIANO_NAPLAYERS` 6, `PJ_PIANO_NAPCENTRE` c): the nap not one loose layer
+   that is suddenly flat, but six equal layers, each deeper one stiffer, geometrically over g (the felt hardening smoothly
+   from the surface down: no corner where the nap is fully pressed), with the one layer's stiffness at the share c of
+   the way (0.5: the middle layer's, the surface 1/sqrt(g) as soft, the deepest sqrt(g) as stiff; 1: the deepest's, every
+   layer as soft or softer). In the grand's composite felt (the hereditary one, relaxMix 1). Fully over the same middle.
+   g 8, c 0.5: velocity 40 partials 2-4 +1.5..+4.5 dB (D3-A4), 5-15 -3..+3, 1-4 dB louder at the same velocity, the force
+   peak +5-9 %; velocity 64 and 80 within 1 dB (partials 5-15 at D3 -2.4). g 8, c 1: velocity 40 partials 2-4 +5.5..+10
+   (C4 -23 -> -13 dB), 5-15 +8..+21, 2.5-8 dB louder, peak +12-48 %; 64 +0.7..+1.5 and +1.4..+4; 80 under +1. With the
+   surface at the old stiffness and the deeper layers harder (c 0, tried): the soft blow shorter (contact x0.8) but the
+   mezzo-forte duller (partials 5-15 -5..-12 dB at velocity 64: the stiffer layers, never flat, round the string's
+   reflections out of the force), not kept. Contact unchanged within 3 % (c 0.5).
+2. *Heavier middle hammers* (`PJ_PIANO_MIDMH` m, the felt with them x m^`PJ_PIANO_MIDMHFELT` (5), fully over the middle):
+   at 1.10 (felt x1.6) the same velocity 0.4-0.9 dB louder, the force peak +7-11 %, contact +1-3 %, partials 2-4 -0.2..
+   -0.8 dB at 64-80, +0..+1.3 at 40, partials 5-15 at a soft blow -2..-6 (C4, E4), else within 1.3. Without the harder
+   felt (1.05, 1.10, 1.15 alone): the same but partials 5-15 at velocity 40 down to -12..-14 dB at C4 (1.10, 1.15). In
+   this model a heavier hammer is a longer, rounder blow: more fundamental, not more body.
+3. *The three strings met unevenly* (`PJ_PIANO_UNEVEN` u, the whole grand): each string of a key its own distance from
+   the hammer's face, 0 .. u x 0.1 mm (`PJ_PIANO_UNEVENGAP`), the nearest at none, and its own felt, x 1 +- u x 8 %
+   (`_UNEVENHARD`), drawn by an Rng seeded by the key: ~50-100 us between the strings' blows at a mezzo-forte. Small:
+   levels within 0.1 dB, contact +0-4 %, partials 5-15 at A4 -0.6..-2.3 dB, elsewhere within 0.3.
+
+**Levels, cost, tests.** The rows (`src/pianostriketrim_data.h`, `tools/pianotrim.py --attack`: each change against the
+grand as it plays, keys A#2-E5, 16 velocities, the strokes every 6th, the softer graded nap's every 3rd) keep each key's
+A-weighted level (0-2.5 s, dry) at C3-D5 and velocities 16-120 within: 1/7 0.3 dB (rms 0.08), 1/9 0.4, 1/10 0.9 (A4 at 16;
+else 0.5, rms 0.18), 1/12 0.6, the graded nap 1.0 (D3 at 40; rms 0.19), the softer graded nap 1.0 (rms 0.24: its soft end
+steep), heavier hammers 0.7, uneven strings 0.7 (rms 0.12). The phrases below within 0.5 dBA of 1/8 (the minor at 1/12
+-0.46), their share above 1 kHz +1.5 dB at 1/10 and +2.8 at 1/12 (minor), -0.5 at 1/7. Cost: none per sample (the same
+solve; the graded nap's six exponentials only while the felt touches); a place changed at a note-on recomputes its strings'
+couplings (three strings, ~100 modes); the plan before the piece 1-170 ms; 45 s of Für Elise with the per-note choice
+74.6-77.1 s of CPU against 75.9-76.0 without (the machine's noise). Tests (`tools/test.py piano`): the place set at a note
+bit-identical to the place built (a minor phrase by its key at 1/10), a major phrase at 1/8 bit-identical, the keys' levels
+at 1/10 within 1 dB (0.8, unweighted).
+
+Listening (`listen/`, all off by default): A: `grand_strike_{minor,major}_1-{7,8,9,10,12}.wav`, an A minor and a C major
+phrase around middle C (chords mp under a melody mf, 0-32 s), level-matched. B and C: the first 45 s of Für Elise
+(`grand_strike_elise_{off,bykey,bynote}.wav`: by its key 1/10; per note on top of it, 52 of the right hand's 131 middle
+notes and 47 of the left hand's 54 to 1/7) and of Träumerei (`grand_strike_traumerei_{off,bykey_major7,bynote}.wav`: F major at 1/8 is the default,
+so its pair is the other major candidate, 1/7; per note, 54 of its 124 middle notes in these 45 s at 1/7, the rest 1/8). D:
+`grand_attack_{attack_notes,phrase}_{base,napgrade,napgrade_soft,heavier,uneven}.wav`: C3 E3 G3 C4 E4 G4 C5 at velocity
+40 (0.5-14 s) and 64 (15.5-29 s); the middle-C phrase of section 9. Not heard yet.
 
 ## 7. Sources
 
@@ -215,3 +413,4 @@ surely; by its partials C1 is -12 c (-21 before). Not heard yet.
 - Piano technicians' guild, Voicing: https://www.ptg.org/teacher-resources/caring-for-a-piano/voicing
 - Chang, Fundamentals of Piano Practice, voicing and the soft pedal: https://fundamentals-of-piano-practice.readthedocs.io/chapter2/CH2.7.html , https://fundamentals-of-piano-practice.readthedocs.io/chapter1/ch1_procedures/II.24.html
 - Patent, a method for judging the state of hammer felt: https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/5423241
+- Kartofelev and Stulov (VITA 2010), with Stulov's fit to a whole set of unvoiced Abel hammers (Q0, p, alpha and the mass per key; section 9): https://www.tud.ttu.ee/web/dmitri.kartofelev/publications/VITA2010.pdf

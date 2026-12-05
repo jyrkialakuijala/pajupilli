@@ -12,7 +12,7 @@
 //     (the invariant; PJ_HARP_CHECK=1 counts violations). A chord asking for blow and draw notes
 //     sounds the side with the higher average velocity (a bonus for more notes; the lungs' fill
 //     favours drawing when they run empty, blowing when full); the other side is silent.
-//   - The slide is one bar: pressed, it travels over ~20 ms (back on its spring in ~15), the
+//   - The slide is one bar: pressed, it travels over ~30 ms (back on its spring in ~15), the
 //     natural row's holes closing as the sharp row's open, both partly open midway.
 //   - The tongue blocks every hole under the lips but the notes' (tongue blocking: the player's
 //     usual technique for chords, and clean single notes).
@@ -47,10 +47,15 @@ class HarmonicaModel : public Tube {
 
   // The player's controls.
   void setBreath(double pa) {  // the lungs' target (Pa, signed: + blow)
-    breathP_ = pa;
     // From silence the breath starts the way it is wanted (nothing to turn round).
-    if (std::fabs(pL_) < 20 && pa != 0) { dir_ = pa > 0 ? 0 : 1; holdGap_ = 0; }
+    // (Called every block: once a breath is turning round, it finishes its turn in step(), the
+    // chest's pause included; PJ_HARP_REVFIX 0: the pause skipped, as before 2026-12-04.)
+    const int want = pa > 0 ? 0 : 1;
+    if (revFix() && pa != 0 && want != dir_ && std::fabs(pL_) >= 20) turning_ = true;
+    if (!turning_ && std::fabs(pL_) < 20 && pa != 0) { dir_ = want; holdGap_ = 0; }
+    breathP_ = pa;
   }
+  static bool revFix();
   void setBreathTau(double s) { breathTau_ = s; } // how fast the breath gets there
   // A breath turned round: how fast it dies (s) and how long the chest pauses (s).
   void setReversal(double decay, double pause) { revDecay_ = decay; revPause_ = pause; }
@@ -59,6 +64,10 @@ class HarmonicaModel : public Tube {
   void setTract(double hz, double q) { tractHz_ = hz; tractQ_ = q; }
   void setThroat(double x) { throat_ = x; }  // the throat's vibrato: the lungs' pressure x (1 + x), past the breath's own lag
   void setHands(double a, double tau) { handTarget_ = a; handTau_ = tau; }  // the opening's radius (m)
+  void setCupBase(double a) { cupBase_ = a; }  // the note's cupped opening: the hands turned out only past it
+  // The cupped hands' opening for a note (m): wider for the top notes, so the hands' resonance stays
+  // over the note (research/harmonica.md 5.1: players open the cup more for higher notes).
+  static double cupFor(double hz);
   void setTremolo(double depth, double hz) { tremDepth_ = depth; tremHz_ = hz; }
   // The player's ear on the lead note: the reed (hole, row, dir) whose pitch it follows, and the
   // pitch it hears (Hz; 0: not sounding).
@@ -93,6 +102,7 @@ class HarmonicaModel : public Tube {
   double throat_ = 0;
   double breathP_ = 0, breathTau_ = 0.03, pL_ = 0, holdGap_ = 0, revDecay_ = 0.012, revPause_ = 0.03;
   int dir_ = 0, wantDir_ = 0;
+  bool turning_ = false;
   double tractHz_ = 500, tractQ_ = 3, ut_ = 0, pm_ = 0, ct_;
   double lung_ = 0.5;
   // The lips and the slide.
@@ -100,7 +110,7 @@ class HarmonicaModel : public Tube {
   bool slideIn_ = false;
   double slide_ = 0;
   // The hands.
-  double handA_ = 0.01, handTarget_ = 0.01, handTau_ = 0.1, ph_ = 0, uo_ = 0, ch_;
+  double handA_ = 0.01, handTarget_ = 0.01, cupBase_ = 0.012, handTau_ = 0.1, ph_ = 0, uo_ = 0, ch_;
   double tremDepth_ = 0, tremHz_ = 6.5, tremPh_ = 0, tremWander_ = 0;
   double prevUo_ = 0, prevUm_ = 0;
   // The breath's noise: the air's turbulence in the slots and past the lips, a flow of its own
@@ -109,7 +119,7 @@ class HarmonicaModel : public Tube {
   Rng noise_{0x6a7b1ULL};
   int earReed_ = -1;
   double earMean_ = 0, earPrev_ = 0, earPeriod_ = 1e9, earAge_ = 1e9;
-  Rng rng_{99991};
+  Rng rng_{streamSeed(Stream::kHarmonicaReeds)};
   long violations_ = 0;
   int refreshCount_ = 0;  // samples since the active reeds were last looked at
   bool check_ = false;
@@ -128,10 +138,11 @@ class HarmonicaPlayer : public Performer {
   void setAccompaniment(double busy) override { busy_ += 0.01 * (busy - busy_); }
 
  private:
-  struct Held { int midi, vel; double at; };
+  struct Held { int midi, vel; double at; int body = 0; };  // (body: bodyNext's, its accent the attack's; 0: as vel)
   struct Place { int hole, row, dir; };
   void decide(bool attack);
   void applyBreath();
+  double cupNow() const;
   double pressure(int vel) const;
   HarmonicaModel& m_;
   std::vector<Held> held_;

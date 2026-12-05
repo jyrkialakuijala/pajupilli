@@ -42,6 +42,7 @@ class BassModel : public Tube {
   }
   const float* dipoleAxes() const override { return axes_; }
   void vary(unsigned seat) override { bass_.vary(seat); }
+  void seed(unsigned s) override { Tube::seed(s); bass_.seed(s); }
   void resetAir() override;
 
  private:
@@ -136,7 +137,7 @@ class BassPlayer : public Performer, public SlurringBass {
   int shiftTo_[4] = {}, scoopTo_[4] = {};
   double lastDepth_ = 0.004;  // (m, the last played note's pull; a dead note's is a share of it)
   int lastPlayed_ = 2;        // (and its finger: src/bass.cc)
-  Rng rng_{777};
+  Rng rng_{777};  // (kept: src/rng.h)
   double urand() { return rng_.sym(); }
 };
 
@@ -224,6 +225,9 @@ class BowPlayer : public BassPlayer {
   // the player's own choice), and whether it joins the strings sounding, in the same stroke (a
   // broken chord's upper notes; a second voice against a held note), rather than a slur.
   void planNext(int string, bool join) { nextString_ = string; nextJoin_ = join; }
+  // (-play) The next key is bent by the file's wheel while it sounds (read ahead: src/midifile.cc):
+  // not on an open string, which no wheel bends (PJ_BOW_STOPOPEN).
+  void bentNext() { bentNext_ = true; }
 
  private:
   void joinStop(int s);    // string s begins as one of a double stop (its landing, its share)
@@ -239,17 +243,27 @@ class BowPlayer : public BassPlayer {
   int clock_ = 0;
   bool on_[4] = {};            // the bow is on the string
   int vel_[4] = {64, 64, 64, 64}, harmN_[4] = {1, 1, 1, 1};
+  int body_[4] = {64, 64, 64, 64}, curBody_ = 0;  // (the note's body velocity, bodyNext: the bow's speed let go to it after the attack)
+  double bodyT_[4] = {1e9, 1e9, 1e9, 1e9};        // (s since that note's key)
   double speed_[4] = {}, dist_[4] = {0.1, 0.1, 0.1, 0.1};
+  double heardT_[4] = {}, lean_[4] = {};  // the ear on the surface sound: its time listened, the lean (BassSpec::slipEar)
+  unsigned heardN_[4] = {}, heardRel_[4] = {};  // releases heard; the string's count when last looked
+  double sinceTurn_ = 1e9;  // s since the bow last turned where its hair ran out
   double strokeT_[4] = {};     // s since the stroke (or its last change of direction) began
   int dir_ = -1;               // the stroke's direction (the next one turns it)
   double travel_ = 0;          // how much bow is used (m)
+  double bowAt_ = -1;          // where the strings touch the hair, m from the frog (-1: not yet; Bass::setBowAt)
+  // Spiccato (the elastic bow's stage 2, PJ_SPICCATO): the last key's length if it was let go before the
+  // next came (s; 1e9: held over), and whether this stroke was thrown.
+  double prevLen_ = 1e9;
+  bool spicc_ = false;
   double lastOn_ = 1e9;        // s since the last key
   double tremClock_ = 0, drift_ = 0, drift1_ = 0, tremor_ = 0, trem1_ = 0;
   double place_ = 0, place1_ = 0;  // the bow's place wandering (PJ_BOW_WANDER)
   Vibrato vib_;
   // Pizzicato (the cello): keys wait this long (s; 0: no wait, no pizzicato); one let go
   // while it waits is plucked.
-  struct Pending { int midi, vel; double age; bool on, pizz; };
+  struct Pending { int midi, vel; double age; bool on, pizz; int body = 0; };
   void strike(int midi, int velocity);
   void letGo(int midi);
   void due(double dt);
@@ -284,11 +298,15 @@ class BowPlayer : public BassPlayer {
   // leaves the other string where it was); the arm's tilt wandering; s since the last chord began.
   int dsMode_ = 2, nextString_ = -1;
   bool nextJoin_ = false;
+  // An open string's note to be bent or shaken (bentNext, the wheel off its middle at the key, the
+  // director's vibrato on a long note): stopped on the next string down instead (place; PJ_BOW_STOPOPEN).
+  bool bentNext_ = false, avoidOpen_ = false;
+  mutable int stoppedOpen_ = 0;  // (how often: tests, PJ_BOW_LOG)
   bool ds_[4] = {};
   double land_[4] = {}, dsBal_[4] = {1, 1, 1, 1}, dsBlend_[4] = {};
   double dsTilt_ = 0, dsTilt1_ = 0, dsSince_ = 1e9;
   StopHand stop_;
-  Rng dsRng_{4111};  // (its own stream: a chord leaves the single notes' draws as they were)
+  Rng dsRng_{streamSeed(Stream::kBowDoubleStops)};  // (its own stream: a chord leaves the single notes' draws as they were)
 };
 
 }  // namespace pajupilli

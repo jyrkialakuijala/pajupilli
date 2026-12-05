@@ -4,8 +4,14 @@
 
 - Every random or noise source uses `Rng` from `src/rng.h` (xoshiro256**, seeded through
   splitmix64): `next()` 64 bits, `uniform()` float in [-1, 1), `pair()` two floats, `unit()` double in
-  [0, 1), `sym()` double in [-1, 1). Seeds for many sources: `randomSeed(stop, key)` or any distinct
-  integer; `Rng`'s seeding does the mixing.
+  [0, 1), `sym()` double in [-1, 1). `Rng`'s seeding does the mixing.
+- No two streams share a seed: not two purposes, not two players, voices, seats or parts. A new seed is
+  `streamSeed(Stream::kPurpose, instance...)` with its own entry appended to `src/streams.h` (never
+  reused, never renumbered); the instance is the voice or seat number `Ensemble` gives (unique in a
+  render), a key, a stroke. Never a hand-composed `(tag << 32) | s` or a bare literal shared with
+  another line. A stream meant to repeat (one instrument's build drawn again by its second voice) says
+  so with `.alike()`. Check with `make seedaudit && tools/seedaudit.py --programs FILE.mid ...`: it
+  must list no streams alive at once on one seed.
 - Never cook your own: no inline LCGs (`* 1664525u + 1013904223u`), xorshifts, multiplicative hashes
   (`* 2654435761u`), `rand()`, or the like, not for noise, not for seeds, not in tools.
 - `src/puhuja` (a copy of the speech synthesizer) uses its own `src/puhuja/rng.h`, the same generator,

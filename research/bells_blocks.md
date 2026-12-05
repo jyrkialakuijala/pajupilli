@@ -1,6 +1,6 @@
 # Tinkle bell, agogo, woodblock, reverse cymbal: modal models for four GM percussive programs — research notes
 
-Status: 2026-11-14. Research only. Nothing here is implemented.
+Status: 2026-11-14, research; built since (src/modalinst.cc): the reverse cymbal's as-built record in 4.3.
 **[G]** marks my estimates or guesses, not published values. **[D]** marks values I derived from published
 formulas or data (the derivation is given). **[U]** marks a claim taken from a secondary source, an abstract or a
 synthesis program's tuned-by-ear table, which I could not check in a primary measurement. References are in brackets;
@@ -385,6 +385,15 @@ The sound is not causal (the swell anticipates a strike), so three ways:
 | **A. Anti-damped modal bank (recommended)** | Reversed, a decaying mode A e^{−t/τ} sin(ωt+φ) becomes A e^{−(T−t)/τ} sin(ω(T−t)+φ): a *growing* sinusoid. Run each resonator with pole radius r = e^{+1/(τ f_s)} (> 1), started at amplitude A e^{−T/τ} with a random phase, and cut at t = T. | Real time; no buffer; any T; pitch by scaling f. The low modes (long τ) are audible from the start, the highs grow in late and steeply: exactly the reversed band envelope | A finite-time instability: it must be stopped at T (and at note-off). Double precision for long T or very small starting amplitudes |
 | B. Offline forward render, played backwards | At note-on, render a full crash (physical model with cascade) for T seconds into a buffer and play it backwards | It *is* a reversed physical cymbal, with the reverse cascade at the end (the brief "bloom" from 3–5 kHz back to < 700 Hz in the last ~100 ms) | The first output sample is the render's *last*, so the whole render must finish before sound starts: 2 s × 1000 modes ≈ 10⁸ mode-updates, ~0.1–0.3 s CPU **[G]**. Pre-render per velocity layer at program load and cache it (model output, not recorded audio) |
 | C. Band-envelope swell | 20–30 noise bands (or a modal bank with frozen amplitudes), each with gain e^{−(T−t)/τ_b} | Cheapest | Least "cymbal-like": no modal fine structure |
+
+**As built (2026-12-04): method B.** The kit's own 16 in crash (src/cymbal.h, with its cascade) is struck with
+the shoulder on its edge at three stick speeds (velocities 40, 88, 127: 0.6, 2.5, 5.1 m/s), 3 s each, both
+microphones, at program load on three threads (~0.9 s of work) and kept in ~/.cache/pajupilli; each layer to
+one rms over the 2.2 s a swell reads; velocity blends two layers (the whole swell's centroid at C4: v40 2.7 kHz,
+v127 6.5 kHz). Read backwards through a windowed sinc (8 zero crossings, Blackman), its cutoff lowered by the
+rate above C4; the rate 2^((k−60)/24) (the /12 above would read C7 at 8 x); T 2.2 s, shorter where the render
+runs out (above ~F#4). A note-off releases over 80 ms; a new note lets the sounding swell go so (two voices).
+Knobs `PJ_REVCYM_CRASH`, `_REL`, `_SINC`, `_RMS`. Option (c), the swell ending at the note's end, not built.
 
 A hybrid of A and B: method A for the body (the swell) plus a short cached reversed cascade transient (the last
 ~150 ms: the reversed hit with its 700–1000 Hz and < 700 Hz content and the reversed contact click) **[G]**.

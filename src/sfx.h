@@ -61,6 +61,12 @@ class Sfx {
  public:
   enum Type { kFret, kBreath, kSea, kBird, kPhone, kHeli, kApplause, kGun };
   Sfx(Type t, double fs);
+  // Another voice (a render's voice number): its own noise and shouts; the first keeps the old.
+  void seed(unsigned s) {
+    if (s == 0) return;
+    rng_.reseed(streamSeed(Stream::kSfxNoiseVoice, s));
+    shoutRng_.reseed(streamSeed(Stream::kSfxShoutVoice, s));
+  }
   void noteOn(int midi, double vel);
   void noteOff(int midi);
   float sample(float* side);  // one sample (pressure-like); its left-right difference
@@ -131,6 +137,10 @@ class Sfx {
   void tuneGong(Gong& G, double pitch, int table);
   int newGong(double pitch, int table, const int* busy, int nBusy);
   void ringSet();
+  // (a short key: the ring relay holds the current on for PJ_PHONE_MINRING s from the ring's start,
+  // the keys let go before it wait in phoneDefer_)
+  double phoneT_ = 0;
+  int phoneDefer_[kGongs] = {}, nDefer_ = 0;
   // helicopter
   double rotPh_ = 0, tailPh_ = 0, rotHz_ = 5, spin_ = 0, whinePh_ = 0, heliLp_ = 0;
   float pulseAmp_[8] = {};
@@ -160,7 +170,7 @@ class Sfx {
   };
   Shout shout_[3];
   int shoutCtl_ = 0, nextShout_ = 0;
-  Rng shoutRng_{31337};  // (their own: a shout leaves the clapping as it was)  // the clappers whose palms' air rings (or who clap within this block)
+  Rng shoutRng_{streamSeed(Stream::kSfxShout)};  // (their own: a shout leaves the clapping as it was)  // the clappers whose palms' air rings (or who clap within this block)
   int clapCtl_ = 0;
   // gunshot
   double shotT_ = 1e9, shotT0_ = 0.002, shotP_ = 1, delayN_ = 0.0;

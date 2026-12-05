@@ -93,7 +93,7 @@ class FmSynthModel : public Tube {
   int pos_ = 64;         // sample within the current block
   double bend_ = 0;      // semitones
   double gains_[64] = {};
-  Rng rng_{1};
+  Rng rng_{streamSeed(Stream::kFmSynth)};
   float last_ = 0;
   float buf_[64] = {};
   // the output (see above)

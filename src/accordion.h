@@ -104,7 +104,7 @@ class AccordionPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool) override {}  // (no sustain pedal)
-  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }  // (kept: src/rng.h)
   // CC 2: the arm itself, in place of the keys' velocity, from the first one on.
   // (the key's level its reeds' voicing, the bellows the file's velocity; PJ_ACC_VOICEKEYS=0: as before)
   bool voicesKeys() const override;
@@ -122,10 +122,12 @@ class AccordionPlayer : public Performer {
   bool down_[128] = {};
   int held_ = 0;
   int vel_ = 80;
+  int bodyVel_ = 0;        // (a held part's accent the attack's, bodyNext: the arm eases to this after it)
+  double bodyIn_ = -1;     // (... in so many s)
   int keyVel_[128] = {};  // (each held key's velocity)
   void easeArm();
   double travel_ = 0, travelMax_ = 3.5, lastOff_ = -1e9;
-  Rng rng_{4242};
+  Rng rng_{4242};  // (kept: src/rng.h)
   double urand() { return rng_.unit(); }
 };
 

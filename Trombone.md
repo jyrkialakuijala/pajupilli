@@ -190,3 +190,12 @@ Limits: the branch hangs on the last cell's pressure, not behind the short tube 
 the rim (up to one cell, 11 mm at 32 kHz), and it uses the last cell's mean area as the bore's own load does,
 not the rim's. The Harmon mute's 17 mm hole gets the branch too; there ka = 1 lies at 6.5 kHz and it does
 nothing audible. Not listened to.
+
+## The low register's ff breath (tried 2026-12-04, not kept)
+
+With the ff form on, C2's lips shut 14 % of the cycle at velocity 64 and 25 % at 127 (the form's contact); what held
+the low end then was the breath (the old law: C2 1.5 kPa at ff, E2 1.8, against the 3-5 kPa of research/trombone.md
+5.3). A stretch of the loud side of the breath to 3 kPa (`PJ_FF_BREATH`, with a calibrated share per note) gave at
+velocity 127 C2 +2.9 dB (centroid 303 -> 352 Hz), E2 +7.6 (375 -> 604), F2 +6.4, G2 +3.8, A2 +1.5, nothing at 64 and
+under or from B2 up. Removed: the low register's lips (`PJ_LOWLIP_*`, heard and approved the same day) blow x (250/f)
+under 250 Hz, C2 ~4.8 kPa at ff, above it everywhere. Figures in weaknesses.md 10.1.

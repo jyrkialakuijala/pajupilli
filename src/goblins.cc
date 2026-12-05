@@ -51,6 +51,11 @@ PyrophoneModel::PyrophoneModel(const Instrument& inst) : Tube(inst) {
   roar_ = std::clamp(knob("PJ_PYRO_ROAR", 0.5), 0.0, 1.0);
   valve_ = std::clamp(knob("PJ_PYRO_VALVE", 0.5), 0.0, 1.0);
   keepWarm_ = knob("PJ_PYRO_KEEPWARM", 1) > 0;
+  // The lighting's thump, x kThump: 3 since 2026-12-04 (1: as before). At 1 the flame's roar, as loud as the
+  // thump's ring at the note, set where the growth started: C3 (1.5 s, velocity 96) reached its held level
+  // -12 dB at 0.9 .. 1.4 s by the draw, a 1 s note 14 dB apart from play to play; at 3 the thump leads, the
+  // same 0.8 s every time (+-1 dB), the bass's swell 1.3 -> 0.9 s, the thump itself 31 dB under the held note.
+  thump_ = kThump * std::max(0.0, knob("PJ_PYRO_THUMP", 3.0));
 }
 
 void PyrophoneModel::resetAir() {
@@ -201,7 +206,7 @@ float PyrophoneModel::sample() {
     // (the gas lighting: the flame's heat comes up over a few ms)
     const double lit = 0.5 - 0.5 * std::cos(M_PI * std::min(1.0, n.t / kLight));
     n.flame += lp * ((heat(ud / u0) - kHeat0) - n.flame);
-    const double q = a * (n.flame + eta * std::sqrt(n.size) * open * n.nz) + kThump * 2 * n.sigma1 / (p1 * kSlope) * std::sqrt(n.size) * lit;
+    const double q = a * (n.flame + eta * std::sqrt(n.size) * open * n.nz) + thump_ * 2 * n.sigma1 / (p1 * kSlope) * std::sqrt(n.size) * lit;
     const double dq = q - n.qPrev;
     n.qPrev = q;
     double o = 0, e = 0;

@@ -142,7 +142,7 @@ class ClockOscBank {
       r = Run();
       r.on = osc_[k].saw != 0 || osc_[k].tri != 0 || osc_[k].pulse != 0;
       r.wander = osc_[k].shared ? 0.0 : analog_;
-      r.rng.reseed((uint64_t(0xC10C) << 40) | (uint64_t(seed) << 8) | uint64_t(k));
+      r.rng.reseed(streamSeed(Stream::kClockOsc, uint32_t(seed), uint32_t(k)));
       // The ladder: five bits' weights, each resistor within 1 %.
       static const double kOhm[5] = {24.9, 49.9, 100, 200, 402};
       double g[5], total = 0;
@@ -292,7 +292,7 @@ class ClockOscBank {
     int count = 0;
     bool on = true;
     double wander = 1;  // (the clock's imperfections; 0 on the instrument's)
-    Rng rng{1};
+    Rng rng{streamSeed(Stream::kClockOscRun)};
   };
   void wave(int k) {
     Run& r = run_[k];
@@ -334,7 +334,7 @@ class ClockOscBank {
   // The right's oscillator: the first's, as it is now, with LFOs of its own from the next period on.
   Run twinAt(int k) {
     Run t = run_[k];
-    t.rng.reseed((uint64_t(0xC10D) << 40) | (uint64_t(seed_) << 8) | uint64_t(k));
+    t.rng.reseed(streamSeed(Stream::kClockOscTwin, uint32_t(seed_), uint32_t(k)));
     startLfos(t);
     return t;
   }

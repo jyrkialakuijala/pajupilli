@@ -36,7 +36,7 @@ namespace pajupilli {
 class Singer {
  public:
   static constexpr int kN = 44, kSub = 3;
-  void init(double fs, unsigned seed, int index);
+  void init(double fs, uint64_t seed, int index);
   void reset();
   // Per control block: the pitch (Hz, without the singer's own vibrato), the
   // vowel (0 u, 1 o, 2 a, 3 e, 4 i; fractions between), the lungs' pressure

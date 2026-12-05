@@ -845,6 +845,9 @@ void BrassSectionPlayer::render(float* out, int n) {
   e.all(&Performer::setAir, air_);
   e.all(&Performer::setFlutter, flutter_);
   e.render(out, n);
+  // Still sounding while a seat is (its keys, its tails): an outer ensemble lets the voice go after.
+  blowing_ = false;
+  for (int i = 0; i < e.size() && !blowing_; ++i) blowing_ = e.player(i).busy();
   // (the Voice applies the section's level trim: the section's ensemble does too)
   const float g = float(1 / levelTrim(inst_));
   for (int i = 0; i < n; ++i) out[i] *= g;
@@ -861,12 +864,13 @@ struct BrassState {
     int slot = 0;
     int cur = -1, want = -1;  // the note it plays; the note it is to play (-1: none)
     double at = 0;            // ... from when
-    int vel = 64;
+    int vel = 64, body = 0;   // (body: bodyNext's, its accent the attack's; 0: as vel)
     double habit = 0;         // its own lateness (s)
     double noteAt = -1e9;     // when its note began
     double bendDelay = 0, bendSpeed = 1, roll = 0;
     int shift = 0;            // semitones it has glided away from its note (a fall, a doit)
     double vg = 1, vgTo = 1;  // its gain (the lead on top; velocity's, -play), now and its goal
+    double vgFull = 0, vgBody = 0;  // (... the attack's and the body's: bodyNext; 0: none)
     double vib = 0;           // its vibrato now (setVibrato)
     double dynAt = 1;         // the expression at its attack (1: CC 11 at its full, as B.expr starts)
     bool lead = false, added = false;
@@ -961,7 +965,8 @@ void Ensemble::brassBuild(int mode) {
   kids_.push_back(std::move(s));
   // A key at about one trumpet's level, +2 dB (research 6.4; measured on a unison key).
   B.gain = knob("PJ_BRASS_GAIN", 1.08) * levelTrim(*B.inst);  // (-play: a unison G4 2 dB over the trumpet at velocity 100; 0.72 while -play sounded the trumpet a tone low)
-  unsigned seat = 0;
+  unsigned seat = takeSeats(unsigned(kids_[0].ens->f_.size()));  // (this render's: src/rng.h)
+  if (seat) B.rng.reseed(streamSeed(Stream::kBrassSectionState, seat));  // (the first section keeps 2062)
   for (Slot& f : kids_[0].ens->f_) {
     ++seat;
     f.v->player().vary(seat);
@@ -1020,6 +1025,7 @@ void Ensemble::brassOn(int key, int velocity) {
   }
   ++B.groupN;
   sheld_[key] = std::clamp(velocity, 1, 127);
+  sacc_[key] = bodyNow_ > 0 ? velocity - bodyNow_ : 0;
   B.pressT[key] = now_;
   B.ghost[key] = false;
   // A key while others are held from before, more than the lines lately played: the nearest of
@@ -1074,11 +1080,11 @@ void Ensemble::brassAssign(bool /*onset*/) {
     B.commitT = now_;
   }
   std::vector<int> keys;
-  int topVel = 64, top = -1;
+  int topVel = 64, top = -1, topAcc = 0;
   for (int k = 0; k < 128; ++k)
     if (sheld_[k] > 0 && !B.ghost[k]) {
       keys.push_back(k);
-      if (k > top) { top = k; topVel = sheld_[k]; }
+      if (k > top) { top = k; topVel = sheld_[k]; topAcc = sacc_[k]; }
     }
   BrassHint h;
   if (B.hinted) h = B.hint;
@@ -1096,16 +1102,6 @@ void Ensemble::brassAssign(bool /*onset*/) {
     B.keysW = std::max(1.0, fastPow(std::max(1, given), 0.7) + 0.3 * added);  // (four keys ~ +8 dB over one, as the GM section)
   }
   const bool longish = h.len > 0 ? h.len >= 0.5 : topVel < 64;
-  const bool unison = [&] {
-    int a = -1;
-    for (int x : v) {
-      if (x < 0) continue;
-      if (a < 0) a = x;
-      else if (pcOf(x) != pcOf(a)) return false;
-    }
-    return true;
-  }();
-  (void)unison;
   // Each section's moment for this onset (trumpets, horns, trombones, tuba).
   double moment[4];
   for (double& m : moment) m = 0.004 * (2 * B.rnd() - 1);
@@ -1136,6 +1132,8 @@ void Ensemble::brassAssign(bool /*onset*/) {
     const int keyVel = sheld_[w] > 0 ? sheld_[w] : topVel;
     // Its velocity: the key's, its own a little (+-4); the voicing's added notes softer, under the lead.
     s.vel = std::clamp(keyVel + int(std::lround(4 * (2 * B.rnd() - 1))) - (isAdded ? 8 : 0), 1, 127);
+    const int acc = sheld_[w] > 0 ? sacc_[w] : topAcc;  // (a voiced note: the top key's accent)
+    s.body = acc != 0 ? std::clamp(s.vel - acc, 1, 127) : 0;
     const bool fresh = s.cur < 0 || s.want < 0 || restarting;
     // Played from a file the keys come B.lead early: each player starts its instrument's speaking
     // time before the beat (the trumpet's 30 ms, the horn's 80), so the section lands together;
@@ -1194,7 +1192,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           // them: every seat's first note 8 dB under its others.)
           if (fresh) s.dynAt = B.expr;
           kid.f_[s.slot].v->player().setDynamics(std::clamp(B.dyn + 0.6 * (B.expr - s.dynAt), 0.0, 1.0));
-          kid.drive(s.slot, s.want, s.vel, true);
+          kid.drive(s.slot, s.want, s.vel, true, s.body);
           s.noteAt = now_;
           Slot& f = kid.f_[s.slot];
           double g = s.lead ? fastPow(10.0, kLeadDb / 20) : 1.0;
@@ -1203,6 +1201,8 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           static const bool kRows = knob("PJ_BRASS_KEYROWS", 1) > 0;
           if (velGain_) g *= fastPow(10.0, velocityGainDb(*B.inst, s.vel, kRows ? s.want : -1) / 20);
           s.vgTo = g;
+          s.vgBody = 0;
+          if (velGain_ && s.body > 0) s.vgFull = g, s.vgBody = g * fastPow(10.0, (velocityGainDb(*B.inst, s.body, kRows ? s.want : -1) - velocityGainDb(*B.inst, s.vel, kRows ? s.want : -1)) / 20);
           if (fresh || !f.v->player().busy()) s.vg = g;
         }
         if (s.cur >= 0) kid.drive(s.slot, s.cur + s.shift, 0, false);
@@ -1213,6 +1213,12 @@ void Ensemble::brassRender(float* left, float* right, int n) {
       Performer& p = f.v->player();
       playing += s.cur >= 0 || p.busy();
       sounding += s.cur >= 0;
+      if (s.vgBody > 0) {  // (bodyNext: the attack's accent held a moment, then let go to the body)
+        static const double kHold = knob("PJ_VELBODY_HOLD", 0.04), kTau = knob("PJ_VELBODY_TAU", 0.1);
+        const double age = now_ - s.noteAt, w = age < kHold ? 1.0 : std::exp(-(age - kHold) / kTau);
+        s.vgTo = s.vgBody + (s.vgFull - s.vgBody) * w;
+        if (w < 1e-3) s.vgTo = s.vgBody, s.vgBody = 0;
+      }
       s.vg += (1 - std::exp(-dt / 0.06)) * (s.vgTo - s.vg);
       static const int kOnly = int(knob("PJ_BRASS_ONLY", 0));  // (tests: one seat heard, 1 .. n; the others play on)
       f.vg = kOnly > 0 && s.slot + 1 != kOnly ? 0.0 : s.vg;

@@ -149,6 +149,17 @@ struct GuitarSpec {
   double nutLoss = 1;
   double give[6] = {1, 1, 1, 1, 1, 1};
   int capo = 0;
+  // The string stretched by its own swing (tension modulation; off by default: no cost, no change): each string's axial
+  // stiffness E A (N; its steel core's: the wrap adds little along it). A swinging string is longer than at rest; its tension
+  // rises by E A dL / L, on the average over a period by E A W / (2 L T) for the energy W in its modes (both directions), and
+  // each mode's frequency with it, sqrt(1 + dT / (T (1 + B k^2))) (its stiffness's share does not move). Updated every 16
+  // samples from the modes' energy (the mean, not the 2 f ripple): a hard stroke starts sharp and glides down as its
+  // overtones die; as 1 / T^2, a slacker string glides more (src/basstune.h: drop D).
+  double stretch[6] = {0, 0, 0, 0, 0, 0};
+  // The player tuned each string by ear with a stroke of his own (its mean dT / T then, as above): at rest its tension is that
+  // much under the spec's, so that such a note, its attack over, sounds at its pitch; a harder one starts sharp and glides
+  // down to it, a softer one sounds a little flat.
+  double stretchTuned[6] = {0, 0, 0, 0, 0, 0};
 };
 GuitarSpec classicalGuitar();  // with the PJ_GUITAR_* knobs
 GuitarSpec electricGuitar(const char* name);  // "clean-guitar": a three-pickup solid-body
@@ -347,7 +358,11 @@ class Guitar {
     // into it, its size); where its shape was placed (the length, m); its shape on each mode, each direction.
     double rubRate = 0, rubAmp = 0, rubPhase = 0, rubT = 1e9, rubSize = 0, rubLen = 0, rubAt = 0;
     alignas(64) float pushR[2][kMaxModes] = {};
+    // The stretch (GuitarSpec::stretch): dT / T in the modes' frequencies now; samples to the next look.
+    double dTT = 0;
+    int stretchTick = 0;
   };
+  void stretch(Str& st, int index);
   void project(Str& st, double from, double to, int nFrom);
   void tune(Str& st, int index, bool place = true);
   static double underPad(double k, double at, double width, double len);

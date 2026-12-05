@@ -52,7 +52,7 @@ class PercExtrasModel : public Tube {
     float noise = 0, noiseTau = 1;                   // an air burst: level, decay (samples)
     double ph = 0;                                   // synth phase (cycles)
     float fr[3] = {}, fi[3] = {};                    // the scratch's formant states
-    Rng rng{1};  // (its own noise)
+    Rng rng{streamSeed(Stream::kPercExtraNoise)};  // (its own noise)
   };
 
  private:
@@ -61,7 +61,7 @@ class PercExtrasModel : public Tube {
   void addMode(Event& e, double hz, double t60, double w, double inP = 1, double inN = 0);
   float step(Event& e);
   std::vector<Event> ev_;
-  Rng rng_{99991u};
+  Rng rng_{streamSeed(Stream::kPercExtras)};
   float last_ = 0;
   double dt_;
 };

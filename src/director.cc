@@ -268,6 +268,20 @@ static Direction directOwn(const DirInput& in) {
     }
   }
   const bool self = d.self || d.vibOnly;
+  // --- What each part's velocities carry (Phrasing.md 2.0): judged for every part, believed by it.
+  {
+    std::vector<VelNote> part[16];
+    std::vector<int> keys[16];
+    for (const DirNote& x : nt) part[x.ch].push_back({x.tick, x.tickOff, x.vel}), keys[x.ch].push_back(x.key);
+    for (int c = 0; c < 16; ++c) {
+      if (part[c].size() < 8) continue;
+      d.velInfo[c] = judgeVelocities(part[c], div, bar, keys[c]);
+      const VelInfo& v = d.velInfo[c];
+      if (std::getenv("PJ_VEL_LOG"))
+        std::fprintf(stderr, "  velocities ch %2d: %-9s line %.2f accent %.2f (spread %.1f dB, slow %.2f, metric %.2f, lag1 %+.2f, same %.2f, pitch %+.2f, length %+.2f, ends %+.1f dB; %zu notes)\n",
+                     c + 1, velKindName(v.kind), v.line, v.accent, v.spreadDb, v.slow, v.metric, v.lag1, v.same, v.pitch, v.length, v.ends, part[c].size());
+    }
+  }
 
   // --- The parts: which carries the melody (the highest), which the bass (the lowest).
   int melody = -1, bass = -1, channels = 0;
@@ -306,6 +320,33 @@ static Direction directOwn(const DirInput& in) {
           : melLongShare >= 0.3 ? Direction::kRomantic : Direction::kClassical;
   if (gStyle >= 0) d.style = Direction::Style(gStyle);  // (-style)
   const bool baroque = d.style == Direction::kBaroque, romantic = d.style == Direction::kRomantic;
+  // --- An orchestra (Phrasing.md 2.0a): its strings with winds, brass, harp or timpani (three of their
+  // programs at least), or a string orchestra (three string programs, or a string ensemble's and four parts
+  // that hold their tone); not jazz, not a band (a drum kit keeping time: its hi-hat or ride). There the
+  // conductor shapes the phrases; elsewhere each player their own. PJ_CONDUCTOR, PJ_CONDUCTOR_SHARE.
+  {
+    int strings = 0, others = 0, ensemble = 0, held = 0, hats = 0;
+    for (int p : {40, 41, 42, 43, 44, 45}) strings += in.program[p];
+    for (int p : {48, 49, 50, 51}) ensemble += in.program[p];
+    for (int p : {46, 47, 56, 57, 58, 60, 61, 68, 69, 70, 71, 72, 73}) others += in.program[p];
+    for (int c = 0; c < 16; ++c) held += in.cont[c] && chNotes[c] >= 8;
+    for (const auto& [t, k] : in.drums) hats += k == 42 || k == 44 || k == 46 || k == 51 || k == 59;
+    int parts = 0;
+    for (int c = 0; c < 16; ++c) parts += chNotes[c] >= 8;
+    const bool kit = hats >= 16;
+    // (five parts at least: a string quartet's or a wind quintet's players lead each other; a band's
+    // instruments in a part that changes its program now and then (a continuo on a rock organ for a
+    // while, a choir's line on saxophones: bwv0248a) do not make a band of an orchestra with four
+    // orchestral programs or more)
+    const int orchProgs = strings + ensemble + others;
+    const bool strong = orchProgs >= 4 && strings + ensemble > 0 && others > 0;
+    const bool orch = !d.jazz && (!d.amped || strong) && !kit && parts >= 5 &&
+                      ((strings + ensemble > 0 && others > 0 && orchProgs >= 3) || strings >= 3 || (ensemble > 0 && held >= 4));
+    static const int kCond = int(knob("PJ_CONDUCTOR", -1));
+    static const double kCondShare = knob("PJ_CONDUCTOR_SHARE", 0.75);
+    d.conducted = (kCond < 0 ? orch : kCond > 0) ? std::clamp(kCondShare, 0.0, 1.0) : 0.0;
+    if (kCond < 0 && orch && d.amped) { d.amped = false; d.condWhy = " (not a band: its band instruments a part's for a while)"; d.jazzWhy += ": but an orchestra, not a band"; }
+  }
 
   // --- Phrases: everyone rests together; or the melody rests on a long note; none longer than
   // eight bars (split in fours), none shorter than a bar (joined to the one before).
@@ -946,6 +987,54 @@ static Direction directOwn(const DirInput& in) {
     }
   int breaths = 0, leapsUp = 0, hpsiHeld = 0;
   std::vector<char> parts(n, 0);  // (a note that parts from the next: a phrase's end, a breath, a resolution, a portato)
+  // Across the bar line (Phrasing.md 2.4; PJ_ONWARD, 1): a run of equal short notes (three or more, an eighth or
+  // shorter, one at a time, each into the next) is not boxed by the bar: its notes' metric accents halved, they
+  // lean onward, each a hair over the last (centred on the run: its average unchanged), into the longer note it
+  // reaches, which takes the weight wherever in the bar it falls. Not in jazz (its lines keep planLineWeight).
+  static const double kOnward = knob("PJ_ONWARD", 1.0);
+  std::vector<float> runLean(n, 0.0f);   // (the onward lean of a run's note: -0.06 .. +0.06)
+  std::vector<char> inRun(n, 0), runGoal(n, 0);
+  int runs = 0;
+  if (kOnward > 0 && !d.jazz) {
+    // (each part's line: its onsets' top notes; a chord of the other hand under a run's note does not break it)
+    for (int ch = 0; ch < 16; ++ch) {
+      std::vector<int> top;
+      for (int i = 0; i < n; ++i) {
+        if (nt[i].ch != ch) continue;
+        if (!top.empty() && nt[top.back()].tick == nt[i].tick) { if (nt[i].key > nt[top.back()].key) top.back() = i; }
+        else top.push_back(i);
+      }
+      auto ioiAt = [&](size_t k) { return k + 1 < top.size() ? nt[top[k + 1]].tick - nt[top[k]].tick : 0L; };
+      auto fits = [&](size_t k, long ioi) {  // (a note of the run: its value and its step the run's)
+        return ioiAt(k) == ioi && std::labs(nt[top[k]].tickOff - nt[top[k]].tick - ioi) <= div / 8;
+      };
+      for (size_t k = 0; k < top.size();) {
+        const long ioi = ioiAt(k);
+        if (ioi <= 0 || ioi > div / 2 || !fits(k, ioi)) { ++k; continue; }
+        size_t e = k;  // (the run: top[k] .. top[e])
+        while (e + 1 < top.size() && fits(e + 1, ioi) && phraseOf(nt[top[e + 1]].tick) == phraseOf(nt[top[k]].tick)) ++e;
+        // (its last short note, where a rest or another value follows it: its value the run's, its step not)
+        if (e + 1 < top.size() && phraseOf(nt[top[e + 1]].tick) == phraseOf(nt[top[k]].tick) && nt[top[e + 1]].tick - nt[top[e]].tick == ioi &&
+            std::labs(nt[top[e + 1]].tickOff - nt[top[e + 1]].tick - ioi) <= div / 8)
+          ++e;
+        const size_t len = e - k + 1;
+        if (len >= 3) {
+          ++runs;
+          for (size_t r = 0; r < len; ++r) {
+            inRun[top[k + r]] = 1;
+            runLean[top[k + r]] = float(kOnward * (0.12 * double(r) / double(len - 1) - 0.06));
+          }
+          if (e + 1 < top.size()) {
+            const int g = top[e + 1], l = top[e];
+            if (nt[g].tick - nt[l].tickOff <= div / 16 && nt[g].tickOff - nt[g].tick >= 2 * ioi && phraseOf(nt[g].tick) == phraseOf(nt[l].tick))
+              runGoal[g] = 1;
+          }
+        }
+        k = e + 1;
+      }
+    }
+  }
+
   long sinceBreath[16];
   std::fill(sinceBreath, sinceBreath + 16, -1L);
   // A trumpet's breaths, on the air it has (src/breathplan.h; PJ_TP_BREATH: with the volume lines, off without).
@@ -1006,6 +1095,7 @@ static Direction directOwn(const DirInput& in) {
                        ap.before[k].secs, ap.before[k].litres, 100 * ap.before[k].depth, ap.before[k].nose ? ", the nose" : "", k ? airLen[idx[k - 1]] : 1.0f);
   }
   const double vibBase = baroque ? 0.5 : romantic ? 1.0 : 0.8;
+  int keyLegatos = 0;
   for (int i = 0; i < n; ++i) {
     const DirNote& x = nt[i];
     Cue& c = d.cues[i];
@@ -1019,10 +1109,16 @@ static Direction directOwn(const DirInput& in) {
     const bool gapless = nx >= 0 && nt[nx].tick <= x.tickOff + div / 16;
     const bool lastOfPhrase = nx < 0 || phraseOf(nt[nx].tick) != p;
     // Emphasis.
-    double acc = (w - 0.3) * (baroque ? 0.25 : 0.15);
+    double acc = (w - 0.3) * (baroque ? 0.25 : 0.15) * (inRun[i] ? 1 - 0.5 * kOnward : 1.0);
+    acc += runLean[i];
+    if (runGoal[i]) acc += std::max(0.0, kOnward * 0.15 - std::max(0.0, (w - 0.3) * (baroque ? 0.25 : 0.15)));  // (the run's goal)
     const long strong = (x.tick / div + 1) * div;
     if (w < 0.35 && strong < x.tickOff - div / 8 && weight(strong) > w + 0.2) acc += 0.3;  // a syncopation
     if (w >= 0.6 && (pv < 0 || x.tick - nt[pv].tickOff >= div / 2)) acc += 0.15;           // after a rest
+    // (an upbeat: a short note after a rest, into a longer one on a stronger beat, is the springboard, not ghosted)
+    if (kOnward > 0 && !d.jazz && !inRun[i] && w < 0.35 && (pv < 0 || x.tick - nt[pv].tickOff >= div / 4) && nx >= 0 &&
+        nt[nx].tick <= x.tickOff + div / 16 && nt[nx].tickOff - nt[nx].tick > dur && weight(nt[nx].tick) >= w + 0.25)
+      acc = std::max(acc, 0.0) + 0.05 * kOnward;
     if (i == climax[p]) acc += baroque ? 0.3 : 0.5;
     c.v[kCueAccent] = float(std::clamp(acc * kAcc, -1.0, 1.0));
     // Articulation.
@@ -1037,6 +1133,23 @@ static Direction directOwn(const DirInput& in) {
       len = 1 - std::min(0.17 * dur, breath) / dur;
     }
     if (!lastOfPhrase && dur <= 2 * div) len *= keying(x.tick);
+    // A finger legato (Phrasing.md 2.5; PJ_KEYLEGATO, 1): on a piano a line joined note to note is not let up at
+    // the instant the next key goes down, as a quantized file writes it, but a moment after: the two sound together
+    // ~12 % of the step, 8 to 40 ms (pianists' legato key overlaps grow with the time between the notes: Repp 1997,
+    // "Acoustics, perception, and production of legato articulation on a computer-controlled grand piano", JASA
+    // 102). Every voice that moves on at once; not a key struck again next (it must come up first), not at a
+    // phrase's end (its breath), not in a repeated bar's keyed notes.
+    static const double kKeyLegato = knob("PJ_KEYLEGATO", 1.0);
+    if (d.acts && kKeyLegato > 0 && in.keyLegato[x.ch] && gapless && !lastOfPhrase && len >= 1 && nx >= 0) {
+      bool again = false;
+      for (int q = nx; q < n && nt[q].tick == nt[nx].tick; ++q) again |= nt[q].ch == x.ch && nt[q].key == x.key;
+      if (!again && std::labs(nt[nx].tick - x.tickOff) <= div / 32) {
+        const double step = double(nt[nx].tick - x.tick) / div * lenAt(in.tempo, double(x.tick) / div);
+        const double ov = kKeyLegato * std::clamp(0.12 * step, 0.008, 0.040);
+        len = 1 + ov / secs;
+        ++keyLegatos;
+      }
+    }
     // (a wind line's speech: its sighs and its breaths)
     const bool speech = speaks(x.ch) && !chord;
     bool breathe = false;
@@ -1112,6 +1225,10 @@ static Direction directOwn(const DirInput& in) {
     if (repAt[i]) { acc += repShape[i].acc; len = std::min(len, double(repShape[i].len)); }  // (portato, shaped)
     if (speech || leapUp >= 3 || trillAt[i] || repAt[i] || harm) c.v[kCueAccent] = float(std::clamp(acc * kAcc, -1.0, 1.0));
     c.v[kCueLength] = float(1 + (len - 1) * std::min(1.0, kAll));
+    static const bool kAccLog = std::getenv("PJ_ACCENT_LOG") != nullptr;
+    if (kAccLog)
+      std::fprintf(stderr, "  (accent ch %d beat %6.2f key %3d: %+.3f%s%s, length x%.3f)\n", x.ch + 1, double(x.tick) / div, x.key,
+                   c.v[kCueAccent], inRun[i] ? " run" : "", runGoal[i] ? " goal" : "", c.v[kCueLength]);
     c.v[kCueLegato] = gapless && !lastOfPhrase && !breathe && !taka[i] && !repAt[i] && !repeatNext && len > 0.9 ? 1.0f : 0.0f;
     parts[i] = chord || lastOfPhrase || breathe || (sighTo[i] && !(kLinePhrases && !baroque)) || repAt[i] || taka[i] || repeatNext;
     c.v[kCuePhraseEnd] = lastOfPhrase ? (p == np - 1 ? 2.0f : 1.0f) : 0.0f;
@@ -1263,6 +1380,11 @@ static Direction directOwn(const DirInput& in) {
         const int p = phraseOf(nt[i].tick);
         if (top[p] < 0 || nt[i].key > top[p]) { top[p] = nt[i].key; peakOf[ch][p] = nt[i].tick; }
       }
+    // (an orchestra's: the high point the conductor's, the melody's climax, by their share)
+    if (d.conducted > 0)
+      for (int p = 0; p < np; ++p)
+        if (peakOf[ch][p] >= 0 && climax[p] >= 0)
+          peakOf[ch][p] += long(std::lround(d.conducted * double(nt[climax[p]].tick - peakOf[ch][p])));
   }
   auto lineArc = [&](int ch, long t) {
     if (peakOf[ch].empty()) return 0.0f;
@@ -1289,10 +1411,22 @@ static Direction directOwn(const DirInput& in) {
   int lineParts = 0, lineGlides = 0, lineAccents = 0;
   static const bool kLines = knob("PJ_LINES", 1) > 0;
   auto lineOf = [&](int ch) { return kLines && in.cont[ch] && !in.rides[ch] && chNotes[ch] >= 3; };
-  if (self && kVelLine > 0) {
+  // (Believed by what they carry (Phrasing.md 2.0, d.velInfo; PJ_VELINFO 1, 0: all believed as before): the line
+  // by its share, the accents by theirs, the rest the plan's; a jitter's noise and a sequencer's beat pattern
+  // played flat. A part whose level the file rides itself (CC 11, CC 7) keeps the ride as its line, and its
+  // velocities give only their accents (PJ_VELRIDE 1; 0: every key as written, each a fader step).)
+  static const bool kVelInfo = knob("PJ_VELINFO", 1) > 0, kVelRide = knob("PJ_VELRIDE", 1) > 0;
+  static const double kRideLine = knob("PJ_VELRIDE_LINE", 1.0);
+  auto rideHeld = [&](int ch) { return kVelRide && kLines && in.cont[ch] && in.rides[ch] && chNotes[ch] >= 3; };
+  // (Where the director reads the whole file (its velocities flat: three values at most), a held part's few values
+  // are judged as well: a beat pattern's or a jitter's not played as a fader step at each key.)
+  if ((self || (d.acts && kVelInfo)) && kVelLine > 0) {
     d.keyVel.assign(n, 0);
+    d.bodyVel.assign(n, 0);
     for (int ch = 0; ch < 16; ++ch) {
-      if ((!speaks(ch) && !lineOf(ch)) || chNotes[ch] < 3) continue;
+      if ((!(self && speaks(ch)) && !lineOf(ch) && !rideHeld(ch)) || chNotes[ch] < 3) continue;
+      const float wl = kVelInfo ? d.velInfo[ch].line : 1.0f, wa = kVelInfo ? d.velInfo[ch].accent : 1.0f;
+      const bool ridden = in.rides[ch];
       std::vector<VelNote> part;
       std::vector<int> idx;
       for (int i = 0; i < n; ++i)
@@ -1304,11 +1438,21 @@ static Direction directOwn(const DirInput& in) {
       if (!varied) continue;
       std::nth_element(lines.begin(), lines.begin() + lines.size() / 2, lines.end());
       const float ref = lines[lines.size() / 2];
-      auto levelOf = [&](float v) { return float(kVelLine * std::clamp(33.3 * std::log10(std::max(1.0f, v) / ref) / 20, -0.4, 0.4)); };
+      auto levelOf = [&](float v) { return float(wl * kVelLine * std::clamp(33.3 * std::log10(std::max(1.0f, v) / ref) / 20, -0.4, 0.4)); };
       ++lineParts;
       for (size_t k = 0; k < rd.size(); ++k) {
-        velLine[ch].push_back({part[k].tick, part[k].tickOff, levelOf(rd[k].line), levelOf(rd[k].lineEnd)});
-        d.keyVel[idx[k]] = std::clamp(int(std::lround(ref + rd[k].accent)), 1, 127);
+        if (!ridden) velLine[ch].push_back({part[k].tick, part[k].tickOff, levelOf(rd[k].line), levelOf(rd[k].lineEnd)});
+        // (ridden: the velocities' own line kept in the keys as far as believed: a notation program's p and f
+        // beside the ride, changing only at its sections; a jitter's or a beat pattern's not)
+        const float own = ridden ? float(kRideLine) * wl * (rd[k].line - ref) : 0.0f;
+        d.keyVel[idx[k]] = std::clamp(int(std::lround(ref + own + wa * rd[k].accent)), 1, 127);
+        // (the body keeps PJ_VELBODY of the accent; a short note all of it: an eighth or less, from there less up to a quarter)
+        static const double kBody = knob("PJ_VELBODY", 0.12);
+        if (kBody >= 0 && kBody < 1) {
+          const double len = double(part[k].tickOff - part[k].tick) / div;
+          const double keep = kBody + (1 - kBody) * std::clamp((1.0 - len) / 0.5, 0.0, 1.0);
+          d.bodyVel[idx[k]] = std::clamp(int(std::lround(ref + own + keep * wa * rd[k].accent)), 1, 127);
+        }
         lineGlides += rd[k].lineEnd != rd[k].line;
         lineAccents += rd[k].accent > 0;
       }
@@ -1382,10 +1526,13 @@ static Direction directOwn(const DirInput& in) {
     std::vector<double> q4;
     for (const DirTempo& x : in.tempo) q4.push_back(x.len);
     if (!q4.empty()) { std::nth_element(q4.begin(), q4.begin() + q4.size() / 2, q4.end()); ls.quarter = q4[q4.size() / 2]; }
-    ls.style = d.jazz ? 3 : d.amped || (!in.drums.empty() && !baroque) ? 4 : baroque ? 0 : romantic ? 2 : 1;
+    ls.style = d.jazz ? 3 : d.amped || (!in.drums.empty() && !baroque && d.conducted <= 0) ? 4 : baroque ? 0 : romantic ? 2 : 1;
     ls.phrases = d.phrases;
-    if (baroque)  // (the terraces)
-      for (const auto& a : arc) ls.base.push_back({a.first, 20 * (a.second - 0.5)});
+    // (the terraces; an orchestra's, the conductor's hairpins, each part's own shaping the less)
+    if (baroque || d.conducted > 0)
+      for (const auto& a : arc) ls.base.push_back({a.first, (baroque ? 1.0 : d.conducted) * 20 * (a.second - 0.5)});
+    ls.conductor = d.conducted;
+    for (int p = 0; p < np; ++p) ls.goals.push_back(climax[p] >= 0 ? nt[climax[p]].tick : -1);
     for (long t = 0; t < lastOff + bar; t += bar) ls.busy.push_back({t, std::log2(std::max(1e-3, activity(t)) / medAct)});
     std::vector<LinePart> lp;
     for (int ch = 0; ch < 16; ++ch) {
@@ -1416,7 +1563,10 @@ static Direction directOwn(const DirInput& in) {
       q.slope = in.contSlope[ch];
       q.melodic = chords < int(idx.size()) / 2;
       // (a part that has its own velocities has said a share of it)
-      if (!velLine[ch].empty()) q.size = 0.6;
+      if (!velLine[ch].empty()) q.size = float(1 - 0.4 * (kVelInfo ? d.velInfo[ch].line : 1.0f));
+      // (an orchestra's: the conductor's arc carries the phrase, PJ_CONDUCTOR_OWN of the part's own left at the full share)
+      static const double kCondOwn = knob("PJ_CONDUCTOR_OWN", 0.4);
+      if (!baroque && !arc.empty()) q.size *= 1 - d.conducted * (1 - kCondOwn);
       lp.push_back(std::move(q));
     }
     const LinePlan pl = planVolumeLines(lp, ls);
@@ -1434,6 +1584,11 @@ static Direction directOwn(const DirInput& in) {
       char b3[200];
       std::snprintf(b3, sizeof b3, "\n  volume lines (%s): %d parts, %d phrases with a goal, %d long notes shaped, the foreground handed on %d times", kLs[ls.style], int(pl.parts.size()), goals, shaped, pl.handovers);
       lineWhy += b3;
+      if (d.conducted > 0) {
+        std::snprintf(b3, sizeof b3, "\n  an orchestra: the conductor shapes the phrases (%.0f %%: each part's goal at the climax, the accompaniment following the tune%s)%s",
+                      100 * d.conducted, !baroque && !arc.empty() ? ", the arc under every line" : "", d.condWhy.c_str());
+        lineWhy += b3;
+      }
       if (const char* f = std::getenv("PJ_LINE_DUMP")) {
         if (FILE* o = std::fopen(f, "w")) {
           for (const PlannedLine& x : pl.parts) for (const auto& [t, db] : x.db) std::fprintf(o, "%d %.4f %.3f\n", x.ch + 1, double(t) / div, db);
@@ -1463,8 +1618,8 @@ static Direction directOwn(const DirInput& in) {
     static const char* const kStyleS[] = {"unknown", "Baroque", "Classical", "Romantic"};
     char b2[300];
     std::snprintf(b2, sizeof b2, "\n  the winds read their own lines (%s%s): %d notes of %d lines, %d sighs, %d breaths, "
-                  "each phrase to its high point, with the piece's drama",
-                  kStyleS[d.style], gStyle >= 0 ? ", -style" : "", notes, lines, sighs, breaths);
+                  "each phrase to %s high point, with the piece's drama",
+                  kStyleS[d.style], gStyle >= 0 ? ", -style" : "", notes, lines, sighs, breaths, d.conducted > 0 ? "the conductor's" : "its");
     d.summary = outWhy + b2 + lineWhy;
     if (quickened || dissonant || dance != kNoDance) {
       std::snprintf(b2, sizeof b2, "\n  %d trills played alive, %d dissonances leaned on, %d resolutions eased%s%s",
@@ -1525,6 +1680,7 @@ static Direction directOwn(const DirInput& in) {
       i = j;
     }
   }
+  const std::vector<Stretch> fermataSt = st;
   if (top >= 0 && climax[top] >= 0) {
     const double cb = double(nt[climax[top]].tick) / div;
     if (cb > 1 && cb < lastBeat - 1) st.push_back({cb - 0.5, cb, 1 + 0.08 * kRit});
@@ -1532,6 +1688,36 @@ static Direction directOwn(const DirInput& in) {
   const double barBeats = double(bar) / div;
   const double ritLen = std::max(2.0, std::min(lastBeat, bars >= 16 ? 2 * barBeats : barBeats));
   const double ritDepth = (baroque ? 0.14 : 0.22) * kRit;
+  // A phrase's own time, given back (Phrasing.md 2.3; PJ_RUBATO, 1): a little forward into its crest (the
+  // melody's highest note: -1.5 % Classical, -2.5 % Romantic, -0.8 % Baroque over up to two quarters before
+  // it), a linger on the crest (+4, +6, +2 % over its note, half a quarter to a quarter: an agogic weight),
+  // and the difference paid back over the rest of the phrase (at most 4 % quicker; less linger where the
+  // rest is short), so the phrase ends on its written time and the beat after it is on time. Not under a
+  // drummer (the groove is the time: Microtiming.md), not where the file has a tempo map of its own, not a
+  // phrase with a fermata or the final ritardando in it. The piece's climax breath stays on top, not paid.
+  int rubatos = 0;
+  if (static const double kRubato = knob("PJ_RUBATO", 1.0); kRubato > 0 && in.drums.empty() && in.tempo.size() <= 1) {
+    const double push = kRubato * (baroque ? 0.008 : romantic ? 0.025 : 0.015);
+    const double lean = kRubato * (baroque ? 0.02 : romantic ? 0.06 : 0.04);
+    for (int p = 0; p < np; ++p) {
+      if (climax[p] < 0) continue;
+      const double s = double(d.phrases[p].first) / div, e = double(d.phrases[p].second) / div;
+      const double cb = double(nt[climax[p]].tick) / div;
+      const double lc = std::clamp(double(nt[climax[p]].tickOff - nt[climax[p]].tick) / div, 0.5, 1.0);
+      const double lf = std::min(2.0, cb - s), pay = e - (cb + lc);
+      if (pay < 1 || e > lastBeat - ritLen) continue;
+      bool clear = true;
+      for (const Stretch& f : fermataSt) clear &= f.to <= s || f.from >= e;
+      if (!clear) continue;
+      double g = lean, x = (g * lc - push * lf) / pay;
+      if (x > 0.04) { g = (0.04 * pay + push * lf) / lc; x = 0.04; }
+      if (g <= 0 || x <= 0) continue;
+      if (lf > 0) st.push_back({cb - lf, cb, 1 - push});
+      st.push_back({cb, cb + lc, 1 + g});
+      st.push_back({cb + lc, e, 1 - x});
+      ++rubatos;
+    }
+  }
   std::vector<double> edge = {0.0, endBeat + 8};
   for (const DirTempo& x : in.tempo) edge.push_back(x.beat);
   for (const Stretch& s : st) { edge.push_back(std::max(0.0, s.from)); edge.push_back(s.to); }
@@ -1589,6 +1775,9 @@ static Direction directOwn(const DirInput& in) {
       if (i++ < kNamed) sum += strf("fermata bar %ld (x%.2f); ", tk / bar + 1, hold);
     if (i > kNamed) sum += strf("%zu more fermatas; ", i - kNamed);
   }
+  if (keyLegatos) sum += strf("%d piano keys held a moment into the next (finger legato); ", keyLegatos);
+  if (runs) sum += strf("%d runs leaning onward over the bar line into the notes they reach; ", runs);
+  if (rubatos) sum += strf("%d phrases pressing into their crests and leaning on them, the time given back; ", rubatos);
   sum += strf("final rit. over %g quarters (-%.0f %%), the last chord held\n", ritLen,
                       100 * ritDepth / (1 + ritDepth));
   if (mutedN) sum += strf("  mutes on in %d of the %d phrases\n", mutedN, np);

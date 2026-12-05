@@ -20,6 +20,9 @@ namespace pajupilli {
 
 class ModalModel : public Tube {
  public:
+  void seed(unsigned s) override { Tube::seed(s); if (sfx) sfx->seed(s); }
+
+ public:
   enum Type { kSitar, kBanjo, kShamisen, kKoto, kKalimba, kFiddle, kTinkle, kAgogo, kSteelpan, kWoodblock, kTaiko,
               kRevCymbal,
               // GM 12 (the chromatic percussion).
@@ -67,8 +70,22 @@ class ModalModel : public Tube {
   int pool = 0;              // struck things: how many vibrators take turns
   // The reverse cymbal: a crash rendered once (the physical cymbal, src/modal.cc
   // with its cascade), played backwards.
-  std::vector<float> rev;
-  double revPos = -1, revRate = 1, revGain = 0;
+  // (PJ_REVCYM_CRASH 1: the kit's own 16 in crash, src/cymbal.h, struck on the edge with the
+  // shoulder at three speeds, each kept with its side; a stroke's velocity blends two of them. 0:
+  // the one modal bank as before. Each swell lets go over PJ_REVCYM_REL s (to -60 dB) at its
+  // note-off, and a new note-on lets the one before go so, not cut: two at a time.)
+  std::vector<float> rev[3], revSide[3];
+  int revLayers = 1;
+  struct RevVoice {
+    double pos = -1, rate = 1, gain = 0, env = 1;
+    float w[3] = {1, 0, 0};
+    bool rel = false;
+  };
+  RevVoice revV[2];
+  double revRel = 0;  // the release's step (x per sample; 0: cut at once, as before)
+  bool revSinc = false;
+  static constexpr int kRevW = 8, kRevRes = 256;  // the read's kernel: zero crossings a side, points per one
+  std::vector<float> revKern;
   double gain = 1;
   std::unique_ptr<Sfx> sfx;  // the sound effects
   // The fiddle's strings: bowed waveguides (Smith; STK's Bowed): the string
@@ -111,6 +128,11 @@ class ModalPlayer : public Performer {
   explicit ModalPlayer(ModalModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
+  // (The reverse cymbal with its strokes by velocity: the key's row sets its swell's level as the row
+  // was fitted, through the stroke it would have asked for, but not the strokes' blend, which the
+  // file's velocity alone chooses: the row's +-10 dB would have changed the swell's colour.)
+  bool voicesKeys() const override { return m_.type() == ModalModel::kRevCymbal && m_.revLayers > 1; }
+  void voiceKey(int midi, double db) override { revKeyDb_[midi & 127] = db; }
   void render(float* out, int n) override;
   void setHold(bool h) override;
   // The vibraphone's damper bar by the pedal's depth (half pedalling: the bar resting lightly on
@@ -136,6 +158,7 @@ class ModalPlayer : public Performer {
   double tuning(int key) const override { return kotoCents_[key & 127]; }
 
  private:
+  double revKeyDb_[128] = {};         // (the reverse cymbal: each key's level, dB)
   int pickString(int midi) const;    // fretted/stopped strings: the string for a key
   int nextInPool();                  // struck things: the next vibrator
   ModalModel& m_;

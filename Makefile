@@ -42,6 +42,20 @@ pajupilli: $(OBJS) $(PUHUJA_LIB)
 
 scalar: pajupilli-scalar
 
+# The seed audit: a build that records which line seeded every random stream drawn from
+# (src/seedaudit.cc); tools/seedaudit.py renders a battery with it and lists seeds two lines share.
+AUDIT_OBJS = $(patsubst src/%.cc,build/audit/%.o,$(SRCS))
+seedaudit: pajupilli-seedaudit
+
+pajupilli-seedaudit: $(AUDIT_OBJS) $(PUHUJA_LIB)
+	$(CXX) $(CXXFLAGS) -DPJ_SEED_AUDIT -o $@ $(AUDIT_OBJS) $(PUHUJA_LIB) $(LDLIBS)
+
+build/audit/%.o: src/%.cc build/audit/flags
+	$(CXX) $(CXXFLAGS) -DPJ_SEED_AUDIT -MMD -MP -c -o $@ $<
+
+build/audit/flags: FORCE
+	@mkdir -p build/audit; echo '$(CXX) $(CXXFLAGS) -DPJ_SEED_AUDIT' | cmp -s - $@ || echo '$(CXX) $(CXXFLAGS) -DPJ_SEED_AUDIT' > $@
+
 pajupilli-scalar: $(SCALAR_OBJS) $(PUHUJA_LIB)
 	$(CXX) $(SCALARFLAGS) -o $@ $(SCALAR_OBJS) $(PUHUJA_LIB) $(LDLIBS)
 
@@ -57,7 +71,7 @@ build/fast/flags: FORCE
 build/scalar/flags: FORCE
 	@mkdir -p build/scalar; echo '$(CXX) $(SCALARFLAGS)' | cmp -s - $@ || echo '$(CXX) $(SCALARFLAGS)' > $@
 
--include $(OBJS:.o=.d) $(SCALAR_OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(SCALAR_OBJS:.o=.d) $(AUDIT_OBJS:.o=.d)
 
 # Show that the bore loops use zmm registers.
 asm: $(SRCS) $(HDRS)
@@ -65,7 +79,8 @@ asm: $(SRCS) $(HDRS)
 
 clean:
 	rm -f pajupilli pajupilli-scalar
-	rm -rf build/fast build/scalar
+	rm -rf build/fast build/scalar build/audit
+	rm -f pajupilli-seedaudit
 
 # Fast checks (PLAN.md step 1): vectorisation, stability, NaN recovery,
 # tuning and registers, scalar parity, real-time margin. Some groups, in parallel:
@@ -79,4 +94,4 @@ test: pajupilli scalar
 slurs: pajupilli
 	python3 -I tools/slurs.py recalibrate $(I)
 
-.PHONY: scalar asm clean test slurs FORCE
+.PHONY: scalar seedaudit asm clean test slurs FORCE

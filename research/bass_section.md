@@ -1,5 +1,7 @@
 # The missing basses: American amp Jazz and Precision (finger, pick, slap), the classic monosynth bass, the FM synth "E.BASS 1": research
 
+Status (2026-12-04): all built. GM 34 `electric-bass` (src/ebass.cc; through the bass stack and its sealed 8x10 as physical speakers since 2026-11-28, research/bass_amps.md 13), 35 `pick-bass` (research/pick_bass.md, its as-built section 12), 36 `fretless-bass` (src/fretless.cc; research/fretless_bass.md 11), 37 and 38 `slap-bass-1`/`-2` (research/slap_bass_1.md, slap_bass_2.md 7); the director tunes each part (standard, drop D, five-string: src/basstune.cc); GM 39 and 40 rebuilt on staircase oscillators, their old patches kept as `synth-bass-N-clean` (research/synth_bass.md 7, 8); an FM engine exists (src/fmsynth.cc). What follows is the research as written, and its first status line:
+
 Status: research 2026-11-19. Built: GM 34 (electric-bass, `src/ebass.cc`: the two-pickup bass fingerstyle, its DI blended with an fliptop bass amp and an optical compressor after: `research/bass_amps.md` 10.1, the amp module's "fliptop-di"; README "Electric bass"); the rest is not. In `src/midifile.cc` (the kGm
 table, line 191) GM programs 34 Electric Bass (finger), 35 (pick), 36 Fretless, 37 Slap Bass 1 and
 38 Slap Bass 2 (counting from 1) all fall back to `double-bass`. GM 39 and 40 exist: `synth-bass-1`

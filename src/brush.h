@@ -138,6 +138,7 @@ class Brush {
   std::vector<Tip> tip_;
   std::vector<float> phi_, full_;   // [tip][mode]; one shape of all the surface's modes
   std::vector<float> tex_;   // the grain's profile
+  std::vector<float> tex2_;  // the drag's grain (every seventh of a profile of its own)
   int n_, next_ = 0, touching_ = 0, active_ = 0;
   double stiff_ = 1, drawn_ = 0;
   float force_ = 0, scrape_ = 0;

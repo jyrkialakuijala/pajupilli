@@ -7,8 +7,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "band.h"
+#include "cymbal.h"
 #include "compass.h"
 #include "heard.h"
 #include "knob.h"
@@ -227,7 +235,7 @@ void ModalModel::resetAir() {
   Tube::resetAir();
   set_.reset();
   if (sfx) sfx->reset();
-  revPos = -1;
+  for (RevVoice& v : revV) v.pos = -1;
 }
 
 const float* ModalModel::takeSide(int n) {
@@ -336,15 +344,40 @@ float ModalModel::sample() {
     if (!std::isfinite(testDp_)) y = float(testDp_);
     testDp_ = 0;
   }
-  if (revPos >= 0) {  // the reversed crash, read backwards at the key's rate
-    const int i = int(revPos);
-    if (i >= 1 && i < int(rev.size())) {
-      const double f = revPos - i;
-      const float r = float(revGain * (rev[i] * (1 - f) + rev[i - 1] * f));
-      y += r;
-      revPos -= revRate;
+  for (RevVoice& v : revV) {  // the reversed crash, read backwards at the key's rate
+    if (v.pos < 0) continue;
+    const int i = int(v.pos);
+    if (i >= 1 && i < int(rev[0].size())) {
+      const double f = v.pos - i;
+      double r = 0, rs = 0;
+      if (revSinc) {
+        // A windowed sinc, its cutoff lowered by the rate where it reads faster than the render
+        // (above C4 the crash's highs would fold: at C7, 2.8 x, all over 8.5 kHz came back down).
+        const double c = std::min(1.0, 1.0 / v.rate), half = kRevW / c;
+        const int a = std::max(0, int(std::ceil(v.pos - half))), b = std::min(int(rev[0].size()) - 1, int(v.pos + half));
+        for (int j = a; j <= b; ++j) {
+          const double u = std::fabs(c * (v.pos - j)) * kRevRes;
+          const int ui = int(u);
+          if (ui >= int(revKern.size()) - 1) continue;
+          const double h = c * (revKern[ui] + (u - ui) * (revKern[ui + 1] - revKern[ui]));
+          for (int l = 0; l < revLayers; ++l) {
+            if (v.w[l] == 0) continue;
+            r += v.w[l] * h * rev[l][j];
+            if (!revSide[l].empty()) rs += v.w[l] * h * revSide[l][j];
+          }
+        }
+      } else
+      for (int l = 0; l < revLayers; ++l) {
+        if (v.w[l] == 0) continue;
+        r += v.w[l] * (rev[l][i] * (1 - f) + rev[l][i - 1] * f);
+        if (!revSide[l].empty()) rs += v.w[l] * (revSide[l][i] * (1 - f) + revSide[l][i - 1] * f);
+      }
+      y += float(v.gain * v.env * r);
+      sd += float(v.gain * v.env * rs);
+      v.pos -= v.rate;
+      if (v.rel && (v.env *= revRel) < 1e-4) v.pos = -1;
     } else {
-      revPos = -1;
+      v.pos = -1;
     }
   }
   if (!std::isfinite(y)) {
@@ -376,6 +409,32 @@ float ModalModel::sample() {
 namespace pajupilli {
 
 namespace {
+
+// The reverse cymbal's rendered crash (three strokes, ~0.9 s of work) kept in ~/.cache/pajupilli, as
+// the calibrations are (src/calibrate.cc): keyed on this binary, the sample rate and the PJ_* knobs
+// (std::hash of them); PJ_NOCALCACHE bypasses it.
+std::string revCymbalCache(double fs) {
+  const char* home = std::getenv("HOME");
+  struct stat st;
+  if (std::getenv("PJ_NOCALCACHE") || !home || stat("/proc/self/exe", &st) != 0) return "";
+  std::string key = std::to_string(st.st_size) + "/" + std::to_string(st.st_mtime) + "/" + std::to_string(fs);
+  std::vector<std::string> env;
+  for (char** e = environ; *e; ++e)
+    if (std::strncmp(*e, "PJ_", 3) == 0) {
+      bool skip = false;
+      for (const char* k : {"PJ_THREADS=", "PJ_VOICE_THREADS=", "PJ_PLAY_UNTIL=", "PJ_PLAY_TICK=", "PJ_PLAY_LEAD="})
+        skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
+      if (!skip) env.emplace_back(*e);
+    }
+  std::sort(env.begin(), env.end());
+  for (const std::string& e : env) key += "\n" + e;
+  const std::string cache = std::string(home) + "/.cache", dir = cache + "/pajupilli";
+  mkdir(cache.c_str(), 0755);
+  mkdir(dir.c_str(), 0755);
+  char name[48];
+  std::snprintf(name, sizeof name, "/revcymbal-%016llx.bin", static_cast<unsigned long long>(std::hash<std::string>{}(key)));
+  return dir + name;
+}
 
 // --- Mode lists of the struck things (research/bells_blocks.md,
 // steelpan_taiko.md; replaced by the measured ones where found).
@@ -768,7 +827,7 @@ void ModalModel::build1() {
         // (each tube cut by hand: 5 c flat on the mean, its own +-3 c, as the marimba's tubes are each
         // a little off; exactly -5 c on every key until 2026-12-03. PJ_VIB_TUBESPREAD 0: none)
         static const double kTubeSpread = knob("PJ_VIB_TUBESPREAD", 3);
-        const double tubeC = -5 + kTubeSpread * Rng(uint64_t(9300 + i)).sym();
+        const double tubeC = -5 + kTubeSpread * Rng(streamSeed(Stream::kVibraphoneTube, uint32_t(i))).sym();
         const double fa = f * std::exp2(tubeC / 1200.0), Q = 89 * fastPow(f / 175, -0.963);
         d.freq[kVibAir] = float(fa);
         d.t60[kVibAir] = float(6.91 / (M_PI * fa / Q));
@@ -785,7 +844,7 @@ void ModalModel::build1() {
         // value (no measurement found): PJ_VIB_HIGHT60 at 8 kHz, ~f^-0.5.
         static const double kHiT60 = knob("PJ_VIB_HIGHT60", 0.15), kHiExc = knob("PJ_VIB_HIGHEXC", 0.35);
         // (each a little off the 1.32 ladder, +-3 %, the bar's own draw; a sine of the index until 2026-12-03)
-        Rng scatter(uint64_t(9100 + i));
+        Rng scatter(streamSeed(Stream::kVibraphoneScatter, uint32_t(i)));
         for (int k = 0; k < kVibHigh; ++k) {
           const double fk = std::min(17000.0, f * r[3] * fastPow(1.32, k + 1) * (1 + 0.03 * scatter.sym()));
           const int m = 7 + k;
@@ -810,7 +869,11 @@ void ModalModel::build1() {
     case kAgogo:
     case kWoodblock:
     case kTaiko: {
-      pool = type_ == kTaiko ? 6 : 12;
+      // (GM 113's bells: 24, PJ_TINKLE_POOL; 12 before. A handbell's hum rings 4.5 s: of 12, a run of
+      // eight new keys a second gave the next one a bell 1.5 s from its stroke, still at about -20 dB,
+      // whose ring then moved to the new pitch; of 24, 3 s on, ~-40 dB.)
+      static const int kTinklePool = std::clamp(int(knob("PJ_TINKLE_POOL", 24)), 1, ModalSet::kMaxVib);
+      pool = type_ == kTaiko ? 6 : type_ == kTinkle ? kTinklePool : 12;
       // (A mezzo-forte hit near a tenth of full scale.)
       gain = type_ == kTinkle ? 0.0008 : type_ == kAgogo ? 0.017 : type_ == kWoodblock ? 0.03 : 0.4;
       for (int i = 0; i < pool; ++i) {
@@ -835,7 +898,7 @@ void ModalModel::build1() {
       for (int k = 0; k < 31; ++k) {
         ModalSet::Def d;
         const double f = hz(60 + k), w = 2 * M_PI * f;
-        struckDef(d, m, f, 0.015, 77u + k);
+        struckDef(d, m, f, 0.015, streamSeed(Stream::kStruckTube, uint32_t(k)));
         // x0'' += -c5 x0 x1, x1'' += -c6 x0^2 - c7 x1 x2, x2'' += -c8 x1^2.
         const double w2 = w * w * 1000;
         d.nq = 4;
@@ -865,7 +928,7 @@ void ModalModel::build1() {
       for (int k = 0; k < 8; ++k) {
         ModalSet::Def d;
         const double f = hz(52 + k), w = 2 * M_PI * f;
-        struckDef(d, low, f, 0.015 * hz(60) / f, 77u + 31 + k);
+        struckDef(d, low, f, 0.015 * hz(60) / f, streamSeed(Stream::kStruckTubeLow, uint32_t(k)));
         for (int m = 0; m < d.n; ++m) d.rad[m] *= kLowRad * float(std::pow(f / hz(52), kLowTilt));
         const double w2 = w * w * 1000;
         d.nq = 4;
@@ -893,7 +956,7 @@ void ModalModel::build1() {
       // to 14 kHz), the damping measured as xi = 8e-3 w^-0.4 (t60 18 s at
       // 100 Hz, 4.5 s at 1 kHz, 1.7 s at 5 kHz); struck by a stick for ~1 ms.
       ModalSet c(fs_);
-      Rng r(1234567);
+      Rng r(streamSeed(Stream::kModalChurchBells));
       auto rnd = [&]() { return r.unit(); };
       for (int v = 0; v < 3; ++v) {
         ModalSet::Def d;
@@ -913,15 +976,100 @@ void ModalModel::build1() {
         }
         c.setVib(v, d);
       }
-      for (int v = 0; v < 3; ++v) c.strike(v, 0.05, 4, 2e9, 1.5);
       const int n = int(3.0 * fs_);
-      rev.resize(n);
+      // Each swell lets go at its note-off over PJ_REVCYM_REL s to -60 dB (research/bells_blocks.md
+      // 4.3: "releases quickly (~50-100 ms)"; 0: cut at once, as before).
+      // (Read through a windowed sinc, PJ_REVCYM_SINC 1: 8 zero crossings a side, Blackman; 0: linear.)
+      revSinc = knob("PJ_REVCYM_SINC", 1) > 0;
+      if (revSinc) {
+        revKern.resize(kRevW * kRevRes + 2);
+        for (std::size_t k = 0; k < revKern.size(); ++k) {
+          const double t = double(k) / kRevRes;
+          const double sinc = t < 1e-9 ? 1.0 : std::sin(M_PI * t) / (M_PI * t);
+          const double x = std::min(1.0, t / kRevW);
+          revKern[k] = float(sinc * (0.42 + 0.5 * std::cos(M_PI * x) + 0.08 * std::cos(2 * M_PI * x)));
+        }
+      }
+      const double rel = knob("PJ_REVCYM_REL", 0.08);
+      revRel = rel > 0 ? std::exp(-6.91 / (rel * fs_)) : 0;
+      if (knob("PJ_REVCYM_CRASH", 1) > 0) {
+        // The kit's 16 in thin crash (src/cymbal.h, the cascade of a hard stroke in it), struck with
+        // the shoulder on its edge as a drummer crashes it, at the cymbal player's stick speeds for
+        // velocities 40, 88 and 127 (0.6, 2.5, 5.1 m/s: src/cymbal.cc stickSpeed); its two
+        // microphones kept as mid and side. Each layer to the same rms over the 2.2 s a swell reads,
+        // so velocity colours the swell (a harder stroke's shine) and the level stays velocity's own.
+        revLayers = 3;
+        // (the old bank's rms over the same 2.2 s, its peak at 0.3: PJ_REVCYM_RMS)
+        const double kRms = knob("PJ_REVCYM_RMS", 0.01048);
+        const double speeds[3] = {0.06 + 5.0 * std::pow(40 / 127.0, 1.9), 0.06 + 5.0 * std::pow(88 / 127.0, 1.9), 5.06};
+        // (each layer on its own thread: ~0.9 s of work at construction, ~0.3 s waited)
+        const std::string path = revCymbalCache(fs_);
+        if (!path.empty()) {
+          if (FILE* f = std::fopen(path.c_str(), "rb")) {
+            bool ok = true;
+            for (int l = 0; l < 3 && ok; ++l) {
+              rev[l].resize(n);
+              revSide[l].resize(n);
+              ok = std::fread(rev[l].data(), sizeof(float), n, f) == size_t(n) &&
+                   std::fread(revSide[l].data(), sizeof(float), n, f) == size_t(n);
+            }
+            std::fclose(f);
+            if (ok) {
+              gain = 1.0;
+              break;
+            }
+          }
+        }
+        const CymbalSpec spec = cymbalSpec(2);
+        std::thread th[3];
+        for (int l = 0; l < 3; ++l) th[l] = std::thread([&, l]() {
+          // (the Cymbal's instance number seeds only its brush, unused here: the three strokes 200 + l,
+          // apart from every other brush's: the kit's cymbals 31 .. 36, hi-hat 7, snare 1, 2, toms by key)
+          Cymbal cy(fs_, spec, 200u + uint32_t(l));
+          cy.stick(speeds[l], 0.9 * cy.plate().radius(), 2 * M_PI * 0.1, true);
+          rev[l].resize(n);
+          revSide[l].resize(n);
+          for (int i = 0; i < n; ++i) {
+            rev[l][i] = cy.sample();
+            revSide[l][i] = cy.side();
+          }
+          double e = 0;
+          const int m = std::min(n, int(2.2 * fs_));
+          for (int i = 0; i < m; ++i) e += double(rev[l][i]) * rev[l][i];
+          const double rms = std::sqrt(e / m) + 1e-12;
+          const float g = float(kRms / rms);
+          for (int i = 0; i < n; ++i) rev[l][i] *= g, revSide[l][i] *= g;
+        });
+        for (std::thread& t : th) t.join();
+        if (!path.empty()) {
+          const std::string tmp = path + ".tmp" + std::to_string(getpid());
+          if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
+            bool ok = true;
+            for (int l = 0; l < 3; ++l)
+              ok = ok && std::fwrite(rev[l].data(), sizeof(float), n, f) == size_t(n) &&
+                   std::fwrite(revSide[l].data(), sizeof(float), n, f) == size_t(n);
+            ok = std::fclose(f) == 0 && ok;
+            if (ok) std::rename(tmp.c_str(), path.c_str());
+            else std::remove(tmp.c_str());
+          }
+        }
+        gain = 1.0;
+        break;
+      }
+      for (int v = 0; v < 3; ++v) c.strike(v, 0.05, 4, 2e9, 1.5);
+      rev[0].resize(n);
       double peak = 1e-9;
       for (int i = 0; i < n; ++i) {
-        rev[i] = c.sample();
-        peak = std::max(peak, double(std::fabs(rev[i])));
+        rev[0][i] = c.sample();
+        peak = std::max(peak, double(std::fabs(rev[0][i])));
       }
-      for (float& x : rev) x = float(x / peak * 0.3);
+      for (float& x : rev[0]) x = float(x / peak * 0.3);
+      if (knob("PJ_REVCYM_PRINTRMS", 0) > 0) {
+        double e = 0;
+        const int m = int(2.2 * fs_);
+        for (int i = 0; i < m; ++i) e += double(rev[0][i]) * rev[0][i];
+        std::fprintf(stderr, "reverse cymbal: old bank rms over 2.2 s %.5f\n", std::sqrt(e / m));
+      }
       gain = 1.0;
       break;
     }
@@ -1279,7 +1427,7 @@ void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
   kotoStroke(best, vib, kotoFingerFor(midi, now), amp, midi);
 }
 
-void ModalPlayer::seed(unsigned s) { rng_.reseed((uint64_t(s) << 32) | 4711); }
+void ModalPlayer::seed(unsigned s) { rng_.reseed(familySeed((uint64_t(s) << 32) | 4711, Stream::kModalPlayer, s)); }
 
 void ModalPlayer::setMotorPlan(const std::vector<MotorStep>& plan) {
   motor_ = plan;
@@ -1718,7 +1866,13 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         // up to a semitone sharp at first (tension modulation, settling in
         // ~0.25 s).
         mass = 0.3;
-        struckDef(d, {9, kTaikoRatio, kTaikoT60, kTaikoAmp, 0.0f, 100, 0.002f}, hz(midi), mass, rng_.next());
+        // (PJ_TAIKO_RECIPE 1: the two (0,1) modes' decays in research/steelpan_taiko.md 2.6's order,
+        // the in-phase dipole 2.5 s, the radiating monopole 1.35 s; 0: 1.35 and 1.2 s, as before)
+        static const bool kRecipe = knob("PJ_TAIKO_RECIPE", 1) > 0;
+        float t60[9];
+        std::copy(kTaikoT60, kTaikoT60 + 9, t60);
+        if (kRecipe) t60[0] = 2.5f, t60[1] = 1.35f;
+        struckDef(d, {9, kTaikoRatio, t60, kTaikoAmp, 0.0f, 100, 0.002f}, hz(midi), mass, rng_.next());
         d.glide = 0.12f;
         d.glideRef = 3e-3f;
         mallet = 0.17; K = 3e6; speed = 7.5 * amp;
@@ -1805,10 +1959,41 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       break;
     }
     case ModalModel::kRevCymbal: {
-      // The swell: the crash backwards from 2.2 s before its hit, faster for higher keys.
-      m_.revRate = std::exp2((midi - 60) / 24.0);
-      m_.revPos = std::min(double(m_.rev.size() - 1), 2.2 * m_.fs() * m_.revRate);
-      m_.revGain = 0.3 + amp;
+      // The swell: the crash backwards from 2.2 s before its hit, faster for higher keys. (With the
+      // release on, the swell still sounding is let go, not cut, and the new one takes the other voice.)
+      ModalModel::RevVoice* v = &m_.revV[0];
+      if (m_.revRel > 0) {
+        for (ModalModel::RevVoice& o : m_.revV)
+          if (o.pos >= 0) o.rel = true;
+        if (m_.revV[0].pos >= 0) v = m_.revV[1].pos < 0 || m_.revV[1].env < m_.revV[0].env ? &m_.revV[1] : &m_.revV[0];
+      }
+      v->rate = std::exp2((midi - 60) / 24.0);
+      v->pos = std::min(double(m_.rev[0].size() - 1), 2.2 * m_.fs() * v->rate);
+      // (The level as the key table was fitted: the stroke the key's row would have asked for, found
+      // from the file's velocity (here remapped by the curve alone, voicesKeys), sets the gain as
+      // before; the strokes' blend below follows the velocity alone.)
+      double gainAmp = amp;
+      if (revKeyDb_[midi] != 0) {
+        const Instrument& in = m_.instrument();
+        int v0 = velocity;
+        for (int u = 1; u <= 127; ++u)
+          if (velocityRemap(in, u) >= velocity) { v0 = u; break; }
+        const int vk = velocityRemap(in, v0, midi);
+        gainAmp = std::min(1.0, fastPow(std::clamp(vk / 127.0, 0.02, 1.0), ex) * dyn);
+      }
+      v->gain = 0.3 + gainAmp;
+      v->env = 1;
+      v->rel = false;
+      // The layers: soft, middle, hard strokes, at velocities 40, 88 and 127 (blended between).
+      v->w[0] = 1; v->w[1] = v->w[2] = 0;
+      if (m_.revLayers == 3) {
+        const double at[3] = {40, 88, 127}, x = std::clamp(double(velocity), at[0], at[2]);
+        const int l = x < at[1] ? 0 : 1;
+        const double u = (x - at[l]) / (at[l + 1] - at[l]);
+        v->w[0] = 0;
+        v->w[l] = float(1 - u);
+        v->w[l + 1] = float(u);
+      }
       vibOf_[midi] = -1;
       return;
     }
@@ -1836,7 +2021,13 @@ void ModalPlayer::noteOff(int midi) {
     return;
   }
   const int vib = vibOf_[midi];
-  if (m_.type() == ModalModel::kRevCymbal) { m_.revPos = -1; return; }
+  if (m_.type() == ModalModel::kRevCymbal) {
+    for (ModalModel::RevVoice& v : m_.revV) {
+      if (m_.revRel > 0) v.rel = true;
+      else v.pos = -1;
+    }
+    return;
+  }
   if (vib < 0) return;
   vibOf_[midi] = -1;
   if (keyOf_[vib] != midi) return;
@@ -1935,6 +2126,13 @@ void ModalPlayer::render(float* out, int n) {
           const double base = t == ModalModel::kKoto ? kotoRatio_[v] : hz(k) / (sv.fStop > 0 ? sv.fStop : sv.f0);
           double cents = t == ModalModel::kSitar ? 500 * std::max(0.0, roll_) : 100 * roll_;
           if (t == ModalModel::kFiddle) cents += 100 * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
+          // (A file's mod wheel, General MIDI's vibrato, on the plucked four: the left hand pressing or pulling
+          // the string and letting it back, never under the note (a koto's yuri behind the ji, a sitar's pull),
+          // up to PJ_MODAL_WHEEL cents at the full wheel (40, as the guitars'; 0: not read, as before 2026-12-04),
+          // eased in over the note's first 0.4 s as the fiddle's.)
+          static const double kPluckWheel = knob("PJ_MODAL_WHEEL", 40.0);
+          if (t != ModalModel::kFiddle && modWheel_ > 0)
+            cents += kPluckWheel * modWheel_ * (0.5 - 0.5 * vib_.re()) * std::min(1.0, sinceOn_[v] / 0.4);
           // Only when the bend moves (a meend's or an oshide's glide runs on).
           if (std::fabs(cents - lastCents_[v]) < 0.2) continue;
           lastCents_[v] = cents;
@@ -1964,7 +2162,7 @@ void ModalPlayer::render(float* out, int n) {
       const double rowAcc = kRows + 0.15 * kRows * std::sin(fanPh_);
       static const auto kDiscAt = [] {  // (each bar's own draw, once)
         std::array<double, ModalModel::kVibBars> a{};
-        for (int v = 0; v < ModalModel::kVibBars; ++v) a[v] = Rng(uint64_t(v + 1)).sym();
+        for (int v = 0; v < ModalModel::kVibBars; ++v) a[v] = Rng(streamSeed(Stream::kVibBars, uint32_t(v))).sym();
         return a;
       }();
       for (int v = 0; v < ModalModel::kVibBars; ++v) {

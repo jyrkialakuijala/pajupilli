@@ -1,10 +1,13 @@
-// The guitars as instruments (-inst nylon-guitar; clean-guitar, GM 28; muted-guitar, GM 29;
-// overdriven-guitar, GM 30): the model (guitar.h) behind the Tube and Performer interfaces, and
+// The guitars as instruments (-inst nylon-guitar, GM 25; steel-guitar, GM 26; clean-guitar, GM 28;
+// muted-guitar, GM 29; overdriven-guitar, GM 30; distortion-guitar, GM 31; guitar-harmonics, GM 32,
+// HarmonicsPlayer; the jazz guitar, GM 27, is jazzguitar.h): the model (guitar.h) behind the Tube
+// and Performer interfaces, and
 // the guitarist. An electric's pickups go into an
 // amp (guitaramp.h): what is heard is the amp's speaker.
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <vector>
 
 #include <memory>
@@ -233,6 +236,8 @@ class GuitarPlayer : public Performer {
   void setPlaces(const std::vector<FitPlace>& p) { places_ = p; placeAt_ = 0; }
   void plainPicking() { hands1_ = 0; fingers_ = 0; }  // (bluegrass: as PJ_GUITAR_HANDS=0)
   void setHand(const HandPlan& plan) { hands_ = plan.strokes; handsAt_ = 0; if (!riff_) chucks_ = plan.ghosts; }
+  // The notes the file's wheel bends (onset s, key; by onset): fretted, never on an open string (-play).
+  void setBent(const std::vector<std::pair<double, int>>& b) { bentKeys_ = b; bentAt_ = 0; }
   void setPlan(const JazzPlan& plan) { plan_ = plan.strokes; planAt_ = 0; }
   void setTuning(const GuitarTuning& t);  // (src/gtrtune.h: the strings and the open keys the hand counts from)
   explicit GuitarPlayer(GuitarModel& m);
@@ -240,13 +245,26 @@ class GuitarPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned s) override { rng_.reseed((uint64_t(777) << 32) | s); }
+  void seed(unsigned s) override {
+    rng_.reseed(streamSeed(Stream::kGuitarPlayer, s));
+    voice_ = s;
+    heardRng_.reseed(streamSeed(Stream::kGuitarHeardVoice, s));
+    heardAt_.fill(-1);
+  }
 
  private:
   double ur();
   void play();  // the notes that came together: strings, frets, the hand
   GuitarModel& m_;
-  Rng rng_{777};
+  Rng rng_{streamSeed(Stream::kGuitarPlayer)};
+  // Whether a recent onset was heard: one draw per note and onset, the same each time it is looked
+  // at. The first voice keeps its draws seeded by the note and onset; any other voice draws them from
+  // its own stream, kept here per key, so that two guitars never share one (src/rng.h).
+  unsigned voice_ = 0;
+  Rng heardRng_{streamSeed(Stream::kGuitarHeardVoice)};
+  std::array<double, 128> heardAt_ = filled128(-1), heardU_{};
+  static std::array<double, 128> filled128(double v) { std::array<double, 128> a; a.fill(v); return a; }
+  double heard(int q, double onset);
   struct Asked { int midi, velocity; int key = -1; int pinch = 0; };  // (key: the one asked for, where it is another; pinch: 1 the thumb's, 2 the finger's)
   std::vector<Asked> asked_;
   bool beyond_ = false;
@@ -287,6 +305,10 @@ class GuitarPlayer : public Performer {
   // phase, this note's own depth (cents) and rate (Hz); since the last note
   // was asked for.
   double vib_[Guitar::kStrings] = {}, vibCents_[Guitar::kStrings] = {}, vibHz_[Guitar::kStrings] = {};
+  std::vector<std::pair<double, int>> bentKeys_;  // (setBent)
+  size_t bentAt_ = 0;
+  bool bentNow(int key);
+  double wheelC_[Guitar::kStrings] = {};  // (the file's mod wheel's vibrato on each string now, cents: eased)
   VibWheel vibW_[Guitar::kStrings];  // each string's vibrato wheel (vibwheel.h)
   int fretOf_[Guitar::kStrings] = {};
   double sinceNote_ = 10, gapBefore_ = 10, vibrato_ = 1, pace_ = 0.6;
@@ -366,7 +388,7 @@ class HarmonicsPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(919) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(919) << 32) | s); }  // (kept: src/rng.h)
   // Where pitch `midi` is played: string, fret, harmonic (false: nowhere; `taken`: strings in use).
   bool place(int midi, const bool* taken, int* string, int* fret, int* n) const;
 
@@ -374,7 +396,7 @@ class HarmonicsPlayer : public Performer {
   double ur();
   void play();
   GuitarModel& m_;
-  Rng rng_{919};
+  Rng rng_{uint64_t(919) << 32};  // (as seed(0); 919 alone is a wind player's kept seed)
   struct Asked { int midi, velocity; };
   std::vector<Asked> asked_;
   struct Due { double in; int string, fret, n; double depth, where, angle, rise, touch, off; };

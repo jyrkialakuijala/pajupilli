@@ -1148,7 +1148,11 @@ Tuning that mattered [T]:
   for the flame's moving comb to matter; at 0.1 the upper partials come and go with it.
 - **The seed.** With the roar as the only seed, soft bass notes took more than 2 s to speak (C2
   at velocity 20 had not reached within 12 dB of its held level in 2 s). The lighting's thump
-  rings the pipe at once: now 1.4 s for C2 at velocity 20, 1.2 s at 96.
+  rings the pipe at once: now 1.4 s for C2 at velocity 20, 1.2 s at 96. (2026-12-04: the thump x 3,
+  `PJ_PYRO_THUMP`: at its first size the roar near the note was as strong as the thump's ring, so
+  where the growth began was a draw, and a 1 s C3 at 96 came 14 dB apart from play to play; now the
+  thump leads: C3 within 12 dB in 0.8 s every time (+-1 dB), C1-C2 0.9 s, the thump 31 dB under
+  the held note.)
 - **The roar.** At C3–C4 the band 2.5–6 kHz was all roar. Its default is a quarter of the first
   one's, and it scales as √size: a small flame is quieter. The smaller flame being quieter also
   stopped soft notes coming out brighter than loud ones once warm.

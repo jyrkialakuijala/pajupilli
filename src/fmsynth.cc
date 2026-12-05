@@ -277,7 +277,7 @@ void FmSynthModel::keyOn(int midi, int velocity) {
     Gen& g = n.gens[gi];
     const double dHz = ng > 1 ? kSpread * eitherSide(gi, ng) / 7.0 : 0.0;  // (in hertz: src/detune.h)
     // the generator's own ways: fixed per key and generator (a stream seeded by the two)
-    Rng r((uint64_t(uint32_t(midi)) << 32) | uint32_t(gi));
+    Rng r(streamSeed(Stream::kFmGenerator, uint32_t(midi), uint32_t(gi)));
     auto u = [&r] { return r.sym(); };  // -1 .. 1
     const double vary = ng > 1 ? kVary : 0.0;
     for (int i = 0; i < 6; ++i) {

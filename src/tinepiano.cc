@@ -177,7 +177,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
   for (int k = 0; k < kKeys; ++k) {
     Key& K = keys_[k];
     const int midi = kLowest + k;
-    Rng h((uint64_t(uint32_t(midi)) << 8) | 7u);  // (each key its own wear, the same every time)
+    Rng h(streamSeed(Stream::kTineWear, uint32_t(midi)));  // (each key its own wear, the same every time)
     const double wear = kWear;
     const double cents = through(kStretch, int(sizeof kStretch / sizeof kStretch[0]), midi) + wear * 2.0 * urand(h);
     const double f0 = tunedHz(midi) * std::exp2(cents / 1200);
@@ -313,6 +313,12 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     // that still grow at every step (none: the best grower, as before). Every key tries every point
     // (0.005 apart, at most 0.04 off); the points kept for the process (one search per sample rate).
     static const double kRegulate = knob("PJ_TINEPIANO_REGULATE", 1.0);
+    // The action's 1 m/s calibration blow with the hammer as in play (its fall, the returning tine's
+    // second contact; PJ_TINEPIANO_ACTPLAY 1), not the bare first contact (0, as before 2026-12-04):
+    // where the contact outlasts the period (from ~C6 up) the bare blow overstated what a key keeps,
+    // and keys whose returning tine meets the hammer again came out up to 8 dB under their neighbours.
+    static const bool kActPlay = knob("PJ_TINEPIANO_ACTPLAY", 0) > 0;
+    static const int kActIter = std::clamp(int(knob("PJ_TINEPIANO_ACTITER", 6)), 0, 6);
     static const double kEven = knob("PJ_TINEPIANO_EVEN", 0.0);
     static const double kVmax = knob("PJ_TINEPIANO_VMAX", 1.6);
     static const int kVels[] = {8, 16, 30, 50, 70, 90, 110, 127};
@@ -338,8 +344,19 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
       auto setStrike = [&](double xs) {
         for (int n = 0; n < K.nm; ++n) K.m[n].phiS = shape(n, xs);
         K.side.phiS = K.m[0].phiS;
-        const double tipV = K.m[0].w * blow(K, 1.0);
+        const double tipV = K.m[0].w * blow(K, 1.0, kActPlay);
         K.action = tipV > 0 ? std::clamp(target / tipV, 0.05, 5.0) : 1.0;
+        // (PJ_TINEPIANO_ACTITER: the blow solved at the hammer's own speed, 1 m/s x the action, not
+        // scaled from a 1 m/s hammer: the felt's contact is not linear in the speed (alpha 2.8), so a
+        // key of action 0.5 or 2 did not land on the target. Fixed-point steps, at most 6.)
+        for (int it = 0; it < kActIter; ++it) {
+          const double tv = K.m[0].w * blow(K, K.action, kActPlay);
+          if (tv <= 0) break;
+          const double next = std::clamp(K.action * target / tv, 0.05, 5.0);
+          if (std::fabs(next / K.action - 1) < 1e-3) { K.action = next; break; }
+          K.action = next;
+        }
+        if (kDebug && knob("PJ_TINEPIANO_DEBUG", 0) > 2) say(stderr, "tinepiano key %d: action %.3f\n", int(&K - &keys_[0]) + kLowest, K.action);
       };
       if (kRegulate <= 0 || !search) {
         setStrike(std::clamp(xsOf[k] + offs[k], 0.12, 0.8));

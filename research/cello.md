@@ -802,6 +802,14 @@ Fetched and read unless marked otherwise.
 - **[Rossing98]** Rossing et al., "Modal analysis of violins and cellos", ASA lay paper 1998.
   https://acoustics.org/pressroom/httpdocs/135th/rossing.htm
 
+**The elastic bow (2026-12-04, `PJ_BOW_ELASTIC`, off by default; weaknesses.md 9.2).** From 6.1: the hair along the
+stroke as its own modes (Mansour's lengthwise wave resistance ~10 kg/s and Q 10; the model's whole ribbon 18 kg/s on a
+12 mm cello bow), the hair across by its 70 N tension and the stick (80 g) as felt at the contact: a cello bow bounces
+at 5.9 / 15.5 / 26 Hz at 8 / 35 / 50 cm from the frog. Stage 1 on the cello (70 notes, v20-120): held notes caught once
+a period 70 -> 70, the start median 13.8 -> 11.9-13.9 periods, within 10 periods 24 -> 22-26: within the spread, so off.
+Stage 2's spring across lifts single partials of held low notes 5-13 dB (C2's 4th, D3's fundamental), not trusted; its
+spiccato at 8 notes a second does not settle on the cello's D and A strings (clarity 0.70 -> 0.52). Not heard yet.
+
 ## 10. What was built from this (2026-11-18)
 
 `-inst cello` (GM 43 in `-play`): the bowed double bass model (`src/bass.*`, `src/bassbody.*`,
@@ -843,6 +851,14 @@ Not done: no comparison with a recording; the directivity of section 3 (the bass
 two-sides difference, scaled); the wolf does not warble; no sul ponticello / col legno beyond
 what the bass's bow player has; the velocity curve is the contrabass's; a section of cellos is
 one player.
+
+The bow's grip and the player's ear (2026-12-04, weaknesses.md 2.2): the bass's friction rule let
+the rosin's flicker into the grip's limit, and a cello's C and G strings, sticking 10-15 ms a
+period, were let go early: twice a period at soft and at ff (D3 v40, C2, G2). The flicker now
+stays in the slipping friction only (`BassSpec::gripFlicker` 0), and the player leans into the
+string when it hears the surface sound (`slipEar`): held notes caught once a period 508 -> 822 of
+832 (C2-G5, v16-v127). Section 6.2's window is kept; the least force that sustains a note is
+under the one that starts it (Galluzzo, above), which the ear's leaning stands for.
 
 The body runs as its modes since 2026-11-20 (`src/bodymodes.h`; `research/viola.md`, "The body
 as modes"): 212 modes, every output within -67 dB of the grid's (`PJ_BODY_GRID=1`), the

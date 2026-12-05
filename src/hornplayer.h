@@ -50,6 +50,8 @@ class HornPlayer : public WindPlayer {
   bool preheard_ = true;  // (this note began tongued: its lips were set for the tuning asked)
   // (PJ_BRASS_RESEAT: a slurred note heard settled 20 c or more off, the lips pushed once to the right side)
   bool reseatArm_ = false;
+  double quietS_ = -1;  // (PJ_BRASS_QUIET's time constant (s) for this player, set at its first sound)
+  double heldMean_ = 0, heldOff_ = 0, heldLast_ = 0, heldWait_ = 0, heldLift_ = 0;  // (a held note's flat regime: the mean heard, PJ_BRASS_HELDRESEAT)
   double reseatOff_ = 0, reseatT_ = -1, reseatDir_ = 0, reseatNow_ = 0, reseatClock_ = 0, reseatHeard_ = 0, reseatVar_ = 1e4, reseatLast_ = 0;
   double riseX_ = 1;  // (a practised start's breath rise, x the plain one: undone at the next slur)
   double kDynH_, kDynLip_, kRollLip_, kFl_, kSlurLip_, kSlurAir_, kSlurDip_, kSlurDipT_, kSlurTongue_, kEarTau_, kAtkP_, kAtkT_, kSlurDipUp_, kLegatoGap_, kSoftAir_, kSoftLips_, kSlurTongueMax_, kSlurTongueFloor_, kSlurAirDown_;
@@ -78,6 +80,7 @@ class HornPlayer : public WindPlayer {
   double kSlideTongue_;
   double kContactZSoft_ = 0;  // (PJ_LIPCONTACTZ_SOFT: the contact's damping up to mezzo-forte, x PJ_LIPCONTACTZ)
   double kLip2Dyn_ = 0;  // (PJ_LIP2_DYN: the inward lip mode's share falling with the dynamics)
+  double kLowHz_ = 0, kLowP_ = 0;  // (the low register's breath: LipParams::lowHz, lowP; PJ_LOWLIP_HZ, PJ_LOWLIP_P)
   int prevPartial_ = -1;
   std::string tabName_;   // (the practised tables' name: lipcontact.h)
   bool section_ = false;   // (vary: a section's player)

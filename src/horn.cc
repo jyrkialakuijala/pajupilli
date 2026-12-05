@@ -73,6 +73,11 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   kMu_ = knob("PJ_LIPMU", 1);             // the lips' mass per area, x the design's
   kHk_ = knob("PJ_LIPHK", 1);             // their rest opening, x the design's
   kW_ = knob("PJ_LIPW", 1);               // their width, x the design's
+  // The low register's lips (LipParams::lowHz; 0 Hz: none, as before 2026-12-04): the design's, or these.
+  lowHz_ = knob("PJ_LOWLIP_HZ", lp_.lowHz);
+  lowMu_ = knob("PJ_LOWLIP_MU", lp_.lowMu);
+  lowW_ = knob("PJ_LOWLIP_W", lp_.lowW);
+  nlLoops_ = knob("PJ_NL_LOOPS", lp_.nlLoops ? 1 : 0) > 0;
   // The second, inward-striking mode: x the design's resonance ratio (0: none), Q, share.
   kIn2_ = knob("PJ_LIP2R", 1) * lp_.r2;
   kInQ_ = knob("PJ_LIP2Q", 1) * lp_.q2;
@@ -201,7 +206,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
 // The cup's volume +-5 %, the lips' Q +-10 % (another player's lips), the brassiness +-12 %
 // (another bore's taper, another player's loud buzz).
 void Horn::vary(unsigned seat) {
-  Rng r((uint64_t(0x5eed) << 32) | seat);
+  Rng r(familySeed((uint64_t(0x5eed) << 32) | seat, Stream::kBrassBuildSeat, seat));
   auto u = [&]() { return r.sym(); };  // (a stream per seat: the seats' draws independent)
   bore_.addVolume(0, 0.05 * lp_.cup * u());
   bore_.update();
@@ -431,7 +436,11 @@ void Horn::controlStep() {
   const double wl = 2 * M_PI * fl, g = wl / q;
   // Low notes: more of the lips in the cup, slacker: heavier (Elliott & Bowsher:
   // the vibrating mass falls as the tension rises).
-  invMu_ = 1 / (kMu_ * lp_.mu * fastPow(std::max(1.0, 190 / fl), 0.7));
+  // Under lowHz (the note's frequency, the lips' over their design ratio) more lip, and wider: the
+  // low notes' lips take a breath that would blow slack ones open (weaknesses.md 10.1, the trombone's C2).
+  const double lowR = lowHz_ > 0 ? std::max(1.0, lowHz_ * lp_.fl / fl) : 1.0;
+  wScale_ = lowR > 1 ? fastPow(lowR, lowW_) : 1.0;
+  invMu_ = 1 / (kMu_ * lp_.mu * fastPow(std::max(1.0, 190 / fl), 0.7) * (lowR > 1 ? fastPow(lowR, lowMu_) : 1.0));
   out_.set(wl, g, 1 / fs_);
   // (PJ_LIPCONTACT, lipcontact.h: the lips shut meet as a soft contact, this many times their own
   // stiffness from the closing point on, damped PJ_LIPCONTACTZ of critical; trapezoidal, so the
@@ -467,6 +476,14 @@ void Horn::controlStep() {
   for (int k = 0; k < nValves_; ++k) {
     Valve& v = valve_[k];
     if (v.cp == 0 && v.awake && still(*v.loop, v.area)) v.awake = false;
+  }
+  // A pressed valve's loop before the brassiness's read point is more narrow bore for the wave to
+  // steepen in, as the slide's tube is (LipParams::nlLoops: the trombone's F loop, 967 mm).
+  if (nlLoops_ && lp_.nlLen > 0) {
+    double extra = lp_.slide ? slideNow_ * 1e-3 : 0.0;
+    for (int k = 0; k < nValves_; ++k)
+      if (lp_.valves[k].x < lp_.nlX) extra += valve_[k].s * lp_.valves[k].len * 1e-3;
+    nlK_ = nlK0_ * (lp_.nlLen + extra) / lp_.nlLen;
   }
 }
 
@@ -544,8 +561,8 @@ float Horn::sample() {
   }
   // --- The cup with the lips' flow (trapezoidal, the square root in closed form).
   const double c = bore_.compliance(ec_), beta = 0.5 * dt / c;
-  const double ur = kSweep_ * lp_.sr * out_.v;  // the lips moving out push air into the cup
-  const double A = std::sqrt(2 / kRho) * kW_ * lp_.width * h_;
+  const double ur = kSweep_ * wScale_ * lp_.sr * out_.v;  // the lips moving out push air into the cup
+  const double A = std::sqrt(2 / kRho) * kW_ * wScale_ * lp_.width * h_;
   // (Tests: a small flow impulse, 1e-8 m^3/s per unit.)
   const double R = pm_ - pOld - beta * (jIn + ur + 1e-8 * testDp_);
   const double bA = beta * A;

@@ -272,7 +272,11 @@ const double kTromboneSlide[14] = {0, 171.9, 354.3, 546.8, 748.9, 960.8, 1183.9,
 // the end of the cylinder (~1.9 m), ~2 m of equivalent cylinder.
 const LipParams kTromboneLips = {9.0e-6, 3.6, 7.5, 0.013, 0.074, 1.9e-5, 12.0, 500, 12000, 0.88,
                                  1.3, 3.0, 1.05, kTromboneValves, 1, kTromboneSlide, 62.6, 1567.4, 2.0, 1900,
-                                 0, 0, 1.2, 2.2};
+                                 0, 0, 1.2, 2.2,
+                                 // the low register's lips (instrument.h; weaknesses.md 10.1, heard and approved 2026-12-04):
+                                 // under 250 Hz mass x (250/f), width x (250/f)^0.15 (C2 ~16 mm; Boutin et al. 2015:
+                                 // 11-15 mm at B-flat 2), breath x (250/f): f^0.45 there; the F loop steepens too
+                                 250, 1.0, 0.15, 1.0, true};
 
 // C2..F5: the standard positions ("1".."7"; "A".."G" with the trigger) and
 // partials. From A-flat 4 up the bore's partials 8..12 are 8..35 cents sharp:

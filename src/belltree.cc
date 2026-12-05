@@ -19,7 +19,7 @@ BellTreeModel::BellTreeModel(const Instrument& inst) : Tube(inst), set_(inst.fs)
   // the bottom, 1.4 s at the top).
   static const double lo = knob("PJ_BELLTREE_LO", 4000), hi = knob("PJ_BELLTREE_HI", 11000);
   const double ratio[3] = {1, 1.62, 2.43}, level[3] = {1, 0.6, 0.35};
-  Rng h(4242);
+  Rng h(streamSeed(Stream::kBellTreeBuild));
   for (int b = 0; b < kBells; ++b) {
     ModalSet::Def def;
     def.one = true;

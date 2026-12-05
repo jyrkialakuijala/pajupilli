@@ -65,6 +65,21 @@ static bool darbukaPlays() {
 
 bool orchestraKit(int program) { return program == 48; }
 
+// GS's SFX kit: its key (39 .. 84) -> a free key under 13 (not 2, 3: the caxixi's), and what plays there.
+namespace {
+struct SfxKey { int gs, key; const char* inst; int note; };
+constexpr SfxKey kSfx[] = {
+    {39, 0, "perc-extras", 27},  {40, 1, "perc-extras", 28},  {41, 4, "perc-extras", 29},  // High Q, slap, scratch push
+    {42, 5, "perc-extras", 30},  {43, 6, "perc-extras", 31},  {44, 7, "perc-extras", 32},  // scratch pull, sticks, square click
+    {45, 8, "perc-extras", 33},  {46, 9, "perc-extras", 34},                               // metronome click and bell
+    {58, 10, "applause", 60},    {70, 11, "helicopter", 60}, {82, 12, "seashore", 60}};
+}  // namespace
+int sfxKitKey(int gsKey) {
+  for (const SfxKey& s : kSfx)
+    if (s.gs == gsKey) return s.key;
+  return -1;
+}
+
 Drum drumFor(int k, Kit kit, bool gs, int program) {
   // The Orchestra kit (GS and General MIDI 2, program 49): keys 41 .. 53 thirteen timpani, F2 .. F3, at
   // their pitch; the concert bass drum (35, 36: the piece's kick, the big damped one, chooseKick), the
@@ -73,6 +88,11 @@ Drum drumFor(int k, Kit kit, bool gs, int program) {
   // and GS's sticks and clicks (31 .. 34); the rest as the Standard kit. (Applause, 88: not built.)
   // The Electronic (24) and Analog (25) kits: the drum machines' circuits (src/drummachine.cc) on the keys
   // they define; the rest from the Standard kit, as the sets fall back.
+  if (program == 56) {  // (GS's SFX kit: its keys moved under 13 as the file is read, src/midifile.cc)
+    for (const SfxKey& s : kSfx)
+      if (s.key == k) return {s.inst, s.note};
+    if (k < 13) return {nullptr, -1};
+  }
   if ((program == 24 || program == 25) && drumMachineKey(program == 25, k)) return {program == 25 ? "analog-kit" : "electronic-kit", k};
   if (program == 24 || program == 25) kit = Kit::kStandard;
   if (orchestraKit(program)) {
@@ -498,7 +518,12 @@ struct DrumCalState {
   // (the bass drums all as the 18" jazz kick's calibration: one key map, one gain; their own levels
   // the level trims', src/levels_data.h)
   static const char* canon(const char* inst) {
-    return std::strncmp(inst, "jazz-kick", 9) == 0 || std::strcmp(inst, "studio-kick") == 0 ? "jazz-kick" : inst;
+    // (the gran cassa only when the kit plays it, PJ_ORCH_KICK: the orchestra hit's own is as built)
+    static const bool kGranCassa = knob("PJ_ORCH_KICK", 0) > 0;
+    return std::strncmp(inst, "jazz-kick", 9) == 0 || std::strcmp(inst, "studio-kick") == 0 ||
+                   (kGranCassa && std::strcmp(inst, "concert-bass-drum") == 0)
+               ? "jazz-kick"
+               : inst;
   }
   double gainOf(const char* inst, int kit) const {
     inst = canon(inst);
@@ -611,7 +636,10 @@ Kit& drumKitNow() {
 // enough"; its soft scrapes are lifted more: drumVelocity).
 static double drumLevelDb(const char* inst) {
   static const double tom = knob("PJ_TOM_DB", 2.0), guiro = knob("PJ_GUIRO_DB", 3.0);
-  return drumCal().gainOf(inst, kitIndex(drumKitNow())) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0) + (std::strcmp(inst, "guiro") == 0 ? guiro : 0.0);
+  // (PJ_ORCH_KICK: the gran cassa at the 22"'s loudness, PJ_ORCH_KICK_DB over the jazz kicks' gain)
+  static const double cassa = knob("PJ_ORCH_KICK", 0) > 0 ? knob("PJ_ORCH_KICK_DB", 0.0) : 0.0;
+  return drumCal().gainOf(inst, kitIndex(drumKitNow())) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0) + (std::strcmp(inst, "guiro") == 0 ? guiro : 0.0) +
+         (cassa != 0 && std::strcmp(inst, "concert-bass-drum") == 0 ? cassa : 0.0);
 }
 double drumGainDb(const char* inst) { return drumCal().on ? std::min(drumLevelDb(inst), 6.0) : 0; }
 double drumTrimDb(const char* inst) { return drumCal().on ? std::max(drumLevelDb(inst) - 6.0, 0.0) : 0; }
@@ -655,6 +683,10 @@ const char* chooseKick(const KickSetup& s, std::string* why) {
     return k;
   };
   // (The file's own kit, where it names a drum: the Orchestra kit's concert bass drum, the Power kit's big one.)
+  // (PJ_ORCH_KICK=1: the Orchestra kit's 35 and 36 on the gran cassa, the 34" concert bass drum of the
+  // orchestra hit, at the 22"'s level; 0, as heard: the 22" with its felt strips. An owner's choice.)
+  static const bool kGranCassa = knob("PJ_ORCH_KICK", 0) > 0;
+  if (orchestraKit(s.kitProgram) && kGranCassa) return say("concert-bass-drum", "the Orchestra kit: the gran cassa, 34\", open (PJ_ORCH_KICK)");
   if (orchestraKit(s.kitProgram)) return say("jazz-kick-22", "the Orchestra kit: its concert bass drum, the big drum, damped");
   if (s.kitProgram == 16) return say("studio-kick", "the Power kit: the ported, damped studio kick");
   if (!s.jazz) {
@@ -709,8 +741,10 @@ double fit(int iv) {
 void planKit(const char* kick, const double pc[12], const double bass[12], std::string* why) {
   static const double kOn = knob("PJ_KIT_TUNE", 1);
   const KitPlan* p = &kPlans[0];
+  // (the gran cassa keeps its own pitch; the rest of the kit as the 22"'s)
+  const char* plan = std::strcmp(kick, "concert-bass-drum") == 0 ? "jazz-kick-22" : kick;
   for (const KitPlan& q : kPlans)
-    if (std::strcmp(q.kick, kick) == 0) p = &q;
+    if (std::strcmp(q.kick, plan) == 0) p = &q;
   KitTuning& t = kitTuning();
   // The shift: the whole kit together, -2 .. +2 semitones, its notes against the piece's (the bass's
   // twice; the kick and the two common toms weighed most), a small cost for each semitone moved.

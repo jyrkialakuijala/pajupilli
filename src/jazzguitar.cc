@@ -915,9 +915,14 @@ void JazzGuitarPlayer::render(float* out, int n) {
       // (A blue note leaned on: up over a fifth of a second, held there.)
       const double lean = o.curl > 0 && held_[s] ? std::clamp((age_[s] - 0.09) / 0.2, 0.0, 1.0) : 0.0;
       const double pushed = (s == bendString_ ? 200 * roll_ : 0.0) + o.curl * lean * lean * (3 - 2 * lean);
-      if (vib_[s] <= 0 && std::fabs(pushed) < 0.5) { if (vibW_[s].turns() != 0) { g.bend(s, 0); vibW_[s].setAngle(0); } continue; }
+      // (A file's mod wheel, General MIDI's vibrato, on a held fretted string: up to PJ_JAZZ_WHEEL cents
+      // at the full wheel (20: a jazz player's finger is shallow, the plan's own 6-12; 0: not read, as
+      // before 2026-12-04), the deeper of it and the plan's.)
+      static const double kWheel = knob("PJ_JAZZ_WHEEL", 20.0);
+      wheelC_[s] += ((held_[s] && fret_[s] > 0 ? kWheel * modWheel_ : 0.0) - wheelC_[s]) * std::min(1.0, dt / 0.06);
+      if (vib_[s] <= 0 && std::fabs(pushed) < 0.5 && wheelC_[s] < 0.5) { if (vibW_[s].turns() != 0) { g.bend(s, 0); vibW_[s].setAngle(0); } continue; }
       vibW_[s].turn(dt, 5.2);  // (the finger's wheel, vibwheel.h: from the note upwards and back, a turn a push)
-      g.bend(s, pushed + vib_[s] * (o.on ? o.vib : 6.0) * (0.5 - 0.5 * vibW_[s].re()));
+      g.bend(s, pushed + std::max(vib_[s] * (o.on ? o.vib : 6.0), wheelC_[s]) * (0.5 - 0.5 * vibW_[s].re()));
     }
     for (size_t j = 0; j < due_.size();) {
       if ((due_[j].in -= dt) > 0) { ++j; continue; }

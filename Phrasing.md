@@ -1,0 +1,723 @@
+# Phrasing in every instrument
+
+The owner, 2026-12-04: "There may need to be more focus on phrasing -- in all instruments." With it
+three notes (below, kept as given): the four mechanics of a flowing phrase; the violin and the
+piano as the two ends of the physics; and one note for each General MIDI program.
+
+Section 1 is what pajupilli does today against the four mechanics; section 2 the work, in order;
+section 3 each program's note against what its player does (the audit); section 4 the owner's
+notes as given.
+
+## 1. The four mechanics, today
+
+The director (`src/director.cc`, Director.md) reads a file with no performance of its own
+(quantized, flat velocities, few tempo events) and gives every part its intentions: struck and
+plucked parts through their key velocity, winds and bows through a level curve. A file with its
+own performance keeps it; then only the vibrato, the phrase ends and the volume lines
+(VolumeLines.md) are planned, and the winds read their own lines (`PJ_WIND_SELF`).
+
+| Mechanic | What exists | What is missing |
+|---|---|---|
+| 1. The focal point | each phrase's arc to its climax (Hairpins.md 2.2); the line's goal weighed by height, length, strong beat, dissonance (`src/volumeline.cc`); a struck dissonance leaned on and its resolution eased, softer and lifted (`PJ_DIRECTOR_HARMONY`); the sigh (appoggiatura) slurred into its resolution; the vibrato widest at the climax | the climax is the melody's highest note in the director's arc (the lines weigh more) |
+| 2. Across the bar line | syncopations accented; the horns' and voices' eighths: off-beats accented, downbeats ghosted (jazz, `planLineWeight`); dance meters | every note takes an accent from its metric weight: beat 1 always the fullest, also inside a run, where it boxes the line by the bar; nothing leans a run of short notes onward into the longer note it goes to (anacrusis to thesis) |
+| 3. Agogic and rubato | the tempo map rewritten once for all: fermatas, the breath before the piece's climax (+8 % for half a beat), the final ritardando; notes inégales, trills | no rubato inside a phrase: nothing moves forward into a crest, lingers on it and pays the time back after; no agogic weight on a phrase's chief note |
+| 4. The space between notes | the phrase-end taper and breath; joins (slurred, semi-slurred, tongued); fused phrases and breaths at syntax (Phrases.md); a long note's swell; the bowed and blown notes' continuous level | on a decaying instrument (piano, plucked, mallets) the next note of a line is struck as hard as written whatever is left of the last: no match of the new attack to the old tail; (a chord's notes alike: voiced since 2.1, `src/voicing.h`) |
+
+## 2. The work
+
+Six pieces, in the order they are built (2.0 first). Each has its own `PJ_` knob (off restores what is played
+today), a test in `tools/test.py`, and a listening pair naming the instrument, the change and the
+seconds. Where the director stays out (a file with its own performance), a piece that only refines
+what the file already does (voicing, the tail) still acts, gently; one that would overwrite the
+file's own timing (rubato) does not.
+
+### 2.0 The velocity of a continuous instrument
+
+The owner, 2026-12-04: "a traditional main failure mode for MIDI instruments was to use key
+velocity for violins, saxophones, flutes, choirs, oboes, accordions and others as the phrasing
+method, while these instruments are continuously phrased and more human voice like -- one of the
+main questions is how, or if at all, or minimally, to integrate the velocity numbers."
+
+**What a velocity does in the players today** (a held note at velocity 40 and 100, K-weighted:
+the first 150 ms, and the body at 0.8-1.6 s; scratchpad `velbody.py`):
+
+| | the attack | the body | |
+|---|---|---|---|
+| Violin, viola, cello, fiddle, string section | +8..+14 dB | +7..+12 dB | the whole note a fader step |
+| Choir, voice oohs | +12..+16 | +11..+14 | |
+| Accordion, bandoneon, reed organ, harmonica | +7..+12 | +9..+10 | |
+| Horn, trombone, clarinet, trumpet | +4..+7 | +3..+6 | |
+| Flute, oboe, saxophones, shakuhachi, recorder | +1..+3 | +0.3..+2 | (their own breath curve, flatter) |
+| Synth lead, pads, synth strings | +2.5 | +2..+3 | |
+
+The attack stands no higher over the body at 100 than at 40 (-4..+4 dB both ways): in the players
+**velocity is a fader for the whole note**, not an attack. That is the classic failure, inside each
+player. What stands between it and the music:
+
+1. A quantized, flat file (the director acts): the velocities are flat; the level is the
+   director's line; the key velocity carries only the accent (x(1 + 0.12 accent) when lined).
+2. A performed file with no level rides (the winds' and strings' own reading, `src/velline.h`):
+   the velocities are split into a line (into the level, gliding through bound notes) and accents
+   (the key at the part's median plus the accent). Good, but the accent still goes through the
+   player's velocity, so it raises the **whole** note (a string's 20-step accent: ~4 dB for the
+   note's whole length) besides the 3 dB bump that dies in 150 ms (`PJ_LINE_ACCENT`).
+3. A performed file **with its own rides** (CC 11, CC 7 moving: the orchestral files): the ride is
+   the line (`rideLined`), but every key velocity goes to the player raw, so each note is a fader
+   step on top of the ride: 11-14 dB from 40 to 100 on the strings and choir. The failure, whole.
+4. `-seq`, `-inst` and live input: raw.
+
+**The rule proposed:**
+
+- On an instrument that holds its tone (`holdsTone`: bows, winds, voices, free reeds, held synths)
+  the velocity is **how the note is begun**: the tongue's hardness, the bow's bite, the consonant,
+  the bellows' push; and a bump that dies back to the line within 100-200 ms. It is not the level
+  of the note's body.
+- The body follows the line, in this order: the file's breath (CC 2) or its rides (CC 11, CC 7,
+  CC 1 where it is a dynamics ride), else the line read from the velocities themselves (velline:
+  their smoothed contour over a phrase, never one note), else the director's plan.
+- What velocity leaves in the body: a small part, ~10-15 % of the dB the player's curve would give
+  (a string's 40 -> 100: 1-2 dB, not 12), so a strongly asked note still sits a little higher.
+- Read against the part's own local level (its running median over a phrase), not as absolute
+  numbers: a file made for a sampler where velocity picks the attack layer has its own centre.
+- A short note (under ~0.25 s: a staccato, a run's note) is mostly its attack: there the
+  velocity may move the level more, blended by the note's length to the full curve at ~0.1 s.
+- Unchanged: the struck and plucked instruments (velocity is the blow), the organs (no velocity),
+  the slap and fretless basses and the brass section (their own reasons, `velocityAsGain`).
+
+**What the velocities carry, judged first** (the owner, 2026-12-04: "it could also relate to what
+kind of information there is on the midi file -- perhaps all notes are constant velocity, or in a
+velocity that does not make so much sense to the chosen phrasing"). Before any velocity is
+believed, each part's are read for what they are (`judgeVelocities`, `src/velline.h`; logged with
+`PJ_VEL_LOG=1`), and believed by that: the line by one share, the accents by another, the rest
+left to the director's plan (the volume lines).
+
+| Kind | How it is told | Line | Accents |
+|---|---|---|---|
+| constant | under 0.8 dB of spread | 0 | 0 |
+| terraced (a notation program's p, mf, f) | 75 % of the notes repeat the last value, or 50 % with a slow, joined line | 1 | 1 (a note over its terrace: a written sf or >) |
+| metric (a sequencer's beat accents) | the place in the bar explains 55 % of it, little slow | 0.3 | 0.25 |
+| jitter (a humanizer) | under 4 dB, no note near the last beyond chance, following nothing | 0 | 0 |
+| performed | the notes join into a line beyond chance, or they follow the music (the line's height, the long notes, tapered phrase ends) | 0.6 .. 1 | 0.5 .. 1 |
+| unrelated (velocities made for something else) | varied, neither joined nor following | 0.5 | 0.3 |
+
+Chance: over n notes a correlation of noise stays within ~2.5/sqrt(n). On 200 draws of a ±12
+humanizer over a 16-bar tune, 96 % read as jitter, 2 % performed, 2 % unrelated.
+
+On the files at hand: the string quartet, the Rachmaninov concerto's orchestra and most Bach
+cantata parts **constant** (their phrasing is then the director's alone); the Lucarelli symphony's
+and the Bach trio sonata's **terraced**; the jazz and blues piano files, the concerto's piano and
+`walking.mid` **performed**; one blues part **metric**. Over all 55 files in the owner's folder (275 parts of 8 notes or more):
+139 constant, 102 terraced, 31 performed, 2 jitter, 1 metric: most files carry either nothing or
+a notation program's markings, and the phrasing there is the director's.
+
+Built (2026-12-04), each with a knob:
+
+- `PJ_VELINFO` (1): the velocities' line and accents believed by their kind, in the winds' and the
+  held parts' own reading of a played file. 0: all believed as before.
+- `PJ_VELRIDE` (1): a held part whose level the file rides itself (CC 11, CC 7 moving) plays its
+  keys at the part's middle velocity, plus its line as believed (`PJ_VELRIDE_LINE`, 1: a terraced
+  part's p and f kept whole: they change only at sections) and its accents as believed, not each
+  note a fader step over the ride. 0: every key as written.
+- A file the director reads whole (velocities flat: three values at most) has its held parts'
+  values judged as well: a sequencer's three-value beat pattern is not played as a fader step at
+  every key (it made the director act and went to the players raw).
+- Heard as numbers (a 16-bar tune, 47 notes; each note's level against its neighbours', against
+  the file's velocity against its neighbours'): a ±12 humanizer on the clarinet 0.77 dB of sound a
+  velocity-dB before, -0.10 after (r 0.18 -> -0.02); on the violin 0.28 -> -0.37 (r 0.11 -> -0.13,
+  within chance); a beat pattern on the cello 0.69 -> 0.23 (r 0.61 -> 0.30), as designed (0.3).
+- **The attack and the body** (built 2026-12-04; `Direction::bodyVel`, PJ_VELBODY 0.12, PJ_VELBODY_HOLD
+  0.04 s, PJ_VELBODY_TAU 0.1 s; -1: every key as a fader step, as before). A held part's accent (the
+  velocity over its line, as believed) is the attack's: the note begins at the key's velocity, held
+  40 ms, then let go to its body's within ~0.1 s, where the body keeps 12 % of the accent (an eighth or
+  shorter keeps all of it, a quarter or longer 12 %). Each player lets go the way its instrument does:
+  the voice's velocity gain (every one-voice-a-note instrument: src/ensemble.cc); the bow's speed and
+  contact point (BowPlayer, the bite and the stroke's start still the key's); the wind players' air
+  (WindPlayer::armBody: flutes, reeds, brass); the singers' lungs past their onset (SingerPlayer); the
+  accordion's arm (AccordionPlayer); the harmonica's breath per held key; the string section's and the
+  choir's seats (their per-key accent dealt with the key, Ensemble::drive), the brass section's seats
+  (a voiced note: the top key's accent).
+  Measured (a line at 64, four written accents at 100, 1.5 s notes, dry; accented notes over the
+  others, dB; before -> after):
+
+  | | attack (first 0.15 s) | body (0.45-1.3 s) |
+  |---|---|---|
+  | violin | +4.0 -> +3.3 | +5.7 -> +0.3 |
+  | cello | +4.6 -> +4.9 | +8.1 -> +2.0 |
+  | string section | +3.3 -> +3.1 | +5.3 -> +1.5 |
+  | flute | +3.3 -> +2.9 | +3.7 -> -0.2 |
+  | oboe | +7.0 -> +6.4 | +5.6 -> +0.1 |
+  | clarinet | +7.3 -> +7.2 | +5.0 -> +1.0 |
+  | trumpet | +3.9 -> +3.8 | +7.0 -> +1.3 |
+  | choir | +5.5 -> +6.9 | +8.1 -> +0.2 |
+  | accordion | +6.6 -> +6.4 | +3.0 -> +0.8 |
+  | harmonica | +5.1 -> +3.2 | +4.4 -> -0.3 |
+  | brass section | +4.3 -> +2.9 | +6.3 -> +5.0 |
+
+  Open: the brass section only partly (its voicing gives an accented chord other seats, and the
+  measure cannot tell); the harmonica's attack loses some of its accent (its breath rises over 20-70 ms,
+  the body comes 40 ms after); a written accent's own colour (a harder tongue, a bow's bite) is
+  the players' as before, not yet more for an accent than for a loud note.
+- The judge, on this demo: a part at one level with a few written accents was read as noise (each
+  accent breaks two repeats: "same" 0.65); a part with at most four values, the commonest over 55 %,
+  off any beat pattern, is now terraced (its accents believed).
+
+### 2.0a Who shapes the phrase: the player or the conductor
+
+The owner, 2026-12-04: "some amount of phrasing can come from the musicians' independent decision
+making, but in orchestral music the director needs to be in control."
+
+Before this, every part shaped its phrase alone: a wind reading its own line climbed to *its own*
+highest note (director.cc `lineArc`), and each volume line chose its own goal in each of its phrases
+(src/volumeline.cc). The accompaniment already leaned 65 % on the foreground's line, but the
+director's arc (the Classical and Romantic hairpins to each phrase's climax, the piece's climax the
+highest) never reached a part on a volume line: the line replaced the level, and only a Baroque
+piece's terraces were passed on as its base.
+
+Built (`Direction::conducted`, PJ_CONDUCTOR -1 auto, 0 never, 1 always; the share PJ_CONDUCTOR_SHARE
+0.75):
+
+- **When.** An orchestra: strings with winds, brass, harp or timpani (three such programs at least),
+  or a string orchestra (three string programs; or a string ensemble's and four held parts); five
+  parts at least; not jazz, not a band with a drum kit keeping time (hi-hat or ride). A string
+  quartet, a wind quintet, a jazz group or a band keep their players' own shaping: chamber players
+  lead each other, a soloist leads themselves. A band reading made from a part that changes program
+  for a while (bwv0248a's continuo on the rock organ, its choir lines on saxophones) does not
+  outweigh four orchestral programs.
+- **The goal is the conductor's.** In each phrase the conductor's goal is the goal of the line in the
+  foreground for most of it (the tune that moves, not a held descant above it: the director's
+  "melody", the highest part, was a flute's long notes in the demo, its climax at each phrase's
+  start), chosen as a part's own goal is: high, long, strong beat, dissonance, past the middle. A
+  volume line's goal is drawn to the note sounding at that moment, or the nearest (PJ_LINE_CONDGOAL 4,
+  against the note's own merits up to ~3); the director's arc under the lines peaks there too (within
+  the phrase's middle); a wind's own arc (no volume line) moves its high point to the director's
+  climax by the share.
+- **The arc under every line.** The director's hairpins (× the share) are the volume lines' base;
+  each part's own phrase shaping is kept at 1 − 0.6 × share (PJ_CONDUCTOR_OWN 0.4: 55 % at the full
+  share) so the sum is not twice the swell.
+- **The accompaniment follows.** The others take 65 % → 84 % of the tune's line
+  (PJ_LINE_CONDFOLLOW 0.9 at the full share). The tune stays the larger (PJ_LINE_FORE).
+- **What stays the players'.** The quarter that is not the conductor's: each line's own gestures
+  (the contour, a leaned dissonance, a long note's own course), its breaths, its articulation, its
+  vibrato's placement. A played file's own dynamics (velocities judged performed, CC 11 rides) stay
+  as before: they already are someone's conducting.
+
+Measured (the volume lines, PJ_LINE_DUMP; phrases where three parts or more move):
+
+| piece | peaks apart, share of the phrase | lines together (mean r) | a phrase's swing |
+|---|---|---|---|
+| bwv0248a (Christmas Oratorio, director acting) | 2.3 % → 0.5 % | 0.80 → 0.95 | 2.3 → 3.9 dB |
+| Rachmaninov 2/1 (its own performance, the winds' reading) | 1.7 % → 0.8 % | 0.85 → 0.90 | 2.5 → 2.8 dB |
+
+The demo (listen/conductor-demo.mid: a tune on violins climbing to its high E on beat 8 of each
+4-bar phrase, second violins peaking early, violas, cellos late, a flute's held descant above):
+each part's line peaks, by phrase, at beats 7.1-12.5 each on their own and at 7.4-8.4 with the
+conductor.
+
+bwv0248a also stops being read as a band (it was "pop" for its volume lines, its drum channel's
+timpani and a rock-organ program); its swing grows mostly from that and the arc now under it.
+Open: r 0.95 may be too uniform (one fader, not an orchestra); a desk's own small lag behind the
+conductor's beat (Microtiming.md) is not modelled for the levels.
+
+### 2.1 Voicing (the vertical)
+
+The piano's phrasing is vertical: the melody above a quiet accompaniment, the bass driving the
+harmonic rhythm. Until now a chord's notes were struck alike unless the file said otherwise.
+
+**Built** (`src/voicing.h`, `src/voicing.cc`, applied in `src/midifile.cc` right after the director's
+reading, before its own velocity changes, which multiply on top; `PJ_VOICING`, 1):
+
+- For the grand, bright, upright, electric grand, honky-tonk, both electric pianos, celesta,
+  vibraphone, marimba, dulcimer and harp. Not the guitars: their strumming hand voices its own
+  strokes (`src/guitarinst.cc`), a later step.
+- A chord is the part's notes struck within 30 ms of its first. Its top note leads unless a note
+  of the part from before sounds above it, its key held, or the pedal holding it while it is
+  within 15 dB of its start (then the tune is that note, and the chord's top is an inner voice).
+  In a part of chords (a tenth of its onsets or more) its single notes are voiced too: the tune's
+  as a top, one under a held higher note (a left hand's arpeggio under the melody) as an inner
+  voice; else the melody would be 3 dB louder only where a chord falls with it. Its lowest is the bass in a chord of three or more notes (an octave above
+  it too, in a chord of four or more); the rest are inner.
+- dB: the melody's part (the highest, as the director picks it) top +3, inner -2.5, bass -0.5;
+  an accompanying part top +1, inner -1.5, bass 0 (a comping shell's top is not a tune).
+- The dB are the instrument's own: its level at velocities 40, 64, 100, 127 from
+  `src/decay_data.h`, interpolated in log velocity; where those are not a rising curve of 6 dB
+  or more (the FM piano's velocity is mostly its tone), General MIDI's 40 dB a decade.
+- A part whose chords the file voices already is left alone: its tops louder than the rest by
+  2 velocity units or more on average. A jitter's chords average zero, and are voiced over it.
+  The four played piano files in the collection (Chopin's nocturne and waltz, the Schubert
+  track, Autumn Leaves) are all read as voiced; the audio transcriptions (Debussy, the ballads)
+  are not, and get voiced.
+
+**Measured** (a grand's C3 G3 E4 B4 at 70, dry, each note's fundamental): top B4 +2.9 dB, inner
+E4 -1.0, bass C3 +0.4. The fundamental moves less than the whole note: E4 alone at 70 against
+61 (the inner's velocity) is -2.4 dB in its loudest 50 ms, at 84 (the top's) +2.9.
+Test: `tools/test.py voicing`.
+
+**Open:** a guitar's chords (its top string), how the melody's lead grows at the phrase's climax,
+an Alberti or stride accompaniment's own pattern (its bass note leading the bar, its repeated
+chords lighter than the first), a time lead for the top (Goebl 2001: the melody's ~30 ms lead is
+mostly its faster hammer, which the piano model plays already).
+
+### 2.2 The tail and the start (the horizontal, on a dying note)
+
+A pianist makes a phrase grow across notes by striking each a little above what is left of the
+last. `tools/decaytable.py` measured what is left (`src/decay_data.h`: dB against the note's
+loudest 50 ms, at 0.25, 0.5, 1, 2, 4 s, by key, at velocity 90). Middle C at 0.5 s and 1 s: the grand
+-3 and -6 dB, the steel and jazz guitars -3 and -4, the celesta -3 and -5, the upright -7 and -14,
+the harp -8 and -12, the kalimba -9 and -17, the nylon guitar -12 and -18, the pizzicato strings
+-18 and -35, the marimba -31 and -68, the banjo -48, the xylophone -86 at 0.5 s; the tubular bell
+only -2 at 1 s. (The vibraphone's and the electric piano 2's rows wave: the motor's tremolo, the
+FM's beating; read them smoothed.) The velocity is worth very differently too: the grand 17.6 dB
+from 40 to 100, the upright 21, the guitars and harp 11-13, the mallets ~10, the clavinet 6.6, the
+electric piano 2 1.5 (its FM changes colour, not loudness).
+
+- Within a phrase of one line, the next note's start is weighed against the last's tail at that
+  moment (the table, read at the gap). Where the written velocity would land the new note more than
+  ~6 dB above that tail without a reason (the phrase's climax, an accent, a new phrase, a leap up
+  of a fourth or more), the new note is eased toward tail + 3..6 dB; where it would land below the
+  tail (a soft note after a loud long one, the line dropping out of the sound), it is lifted to
+  just above it, unless it is the phrase's taper.
+- It only matters where the tail is still there: long notes and slow lines on the pianos, the harp,
+  the vibraphone, the celesta, the kalimba, the steel and jazz guitars. Where the note is gone in half a second (banjo,
+  muted guitar, xylophone, marimba, steel drums), nothing is matched: the line is phrased by its accents.
+- In a quantized file (the director reads it) and in one with its own performance alike, at half
+  the strength in the latter (its velocities already carry a player's intent).
+
+
+**Built** (`src/tails.h`, `src/tails.cc`, after the voicing in `src/midifile.cc`; `PJ_TAILS`, 1). What
+the reading of real files changed from the plan above:
+
+- The line is each onset's top note, not one under a higher note still sounding (key or pedal,
+  as the voicing's); a guitar's only where it plays single notes. Line notes under 0.1 s apart are
+  a chord spread or a grace, not a step (a played file's rolled chords were read as falling lines).
+- Eased: where the new note would land more than 9 dB over the tail, by 0.4 of the excess, at most
+  **1.5 dB** (at 2.5 a chorale at 72 a minute had 12 of 15 chords eased alike, its phrase starts left
+  standing out: a level change, not a line). Not a phrase's first note, its highest, a leap up of a
+  fourth or more, a written accent.
+- Lifted: only where it would land **more than 8 dB under** the tail of a note 0.4 s old or more, to
+  6 dB under it, at most 4 dB. "Just above the tail" lifted a played jazz line's soft notes after
+  its accents (0.1-0.2 s apart, 2-7 dB under: meant, and heard: a new attack at another pitch is
+  not masked a few dB under a tail): 126 of Autumn Leaves' notes by 2.4 dB at half strength.
+- Gone: a tail under **-20 dB** is not matched (at -30 a rising treble run had each note eased: the
+  grand's top octave is -16 dB after 0.25 s).
+- The reference is always the written (voiced) velocities: no drift down a line through its eases.
+- A played file (off the grid) at half strength; a notation file's written dynamics do not make it
+  played (the director's "stays out" was the first test, and halved those).
+- Rows smoothed (the vibraphone's motor, the FM piano's beating), then never rising. Instruments:
+  the pianos, electric piano 1, celesta, vibraphone, harp, kalimba, dulcimer, music box, koto, the
+  nylon, steel, jazz and clean guitars.
+
+Read on real files (the eased and lifted of their line notes): the chorale 7 of 15 eased
+-1.5 dB; the cantabile demo 6 of 16, -0.9 on average; Chopin's nocturne 27 of 770, -0.6 (half);
+Autumn Leaves 7 of 1338 and one lifted; the Debussy transcription 26 of 441. Test: `tools/test.py
+tails` (`PJ_TAILS_LOG` prints each move).
+
+### 2.3 Rubato that pays back (the time)
+
+The director's tempo map has a breath before the piece's climax, fermatas and the final
+ritardando; nothing inside a phrase. Each phrase gets its own small arc: a little forward into
+its crest (-2..-3 % in the notes before it), a linger on the crest (+4..+8 % over its note, an
+agogic weight), the time given back over the notes after (the phrase ends within a few ms of its
+written length, the beat after it on time). Deeper in a Romantic reading, light in a Baroque one
+(the harpsichord's agogics are its only dynamics: a micro-delay before the chief note), none under
+a drummer's groove (the groove is the time there: Microtiming.md) and none where the file brings
+its own tempo map.
+
+**Built** (`src/director.cc`, the time section, after the final ritardando's length; `PJ_RUBATO`, 1):
+per phrase with a crest (the melody's highest note), the quarters before it (up to two) quicker by
+0.8 / 1.5 / 2.5 % (Baroque, Classical, Romantic), the crest's note (half a quarter to a quarter)
+slower by 2 / 4 / 6 %, the rest of the phrase quicker by what that took (at most 4 %; less linger
+where the rest is short). The phrase ends on its written time. Not under a drummer, not where the
+file has its own tempo map (more than one tempo event), not in a phrase with a fermata or the
+final ritardando. The piece's climax breath (+8 % over the half quarter before it) stays on top of
+its phrase's rubato, unpaid: a breath, not a rubato. Only where the director acts (a quantized,
+flat file). The cantabile demo at 66 a minute: the crest's bar 8 ms late at its end, every bar
+line after it on time, the piece as long to the sample. Test: `tools/test.py rubato`.
+Open: the harpsichord's micro-delay before a chief note; a rubato for a played file (it has its
+own); a phrase without a melodic crest (a sequence) leaning on its harmonic goal instead.
+
+### 2.4 Across the bar line
+
+Today every note takes an accent from its metric weight (`weight()`: beat 1 the fullest),
+also inside a run of eighths, where it boxes the line by the bar. Instead:
+
+- Inside a run of equal short notes the metric accent is halved; the run's notes lean onward,
+  each a hair above the last, into the longer note it reaches (anacrusis to thesis), and that
+  note takes the weight, wherever in the bar it falls.
+- An upbeat (a short note before a longer one on a strong beat, after a rest) is not ghosted; it
+  is the springboard.
+- Syncopations keep their accent; the jazz lines keep `planLineWeight`.
+
+**Built** (`src/director.cc`, before the notes' cues; `PJ_ONWARD`, 1): a run is three or more equal
+notes an eighth or shorter on a part's line (its onsets' top notes: a chord of the other hand under
+a run's note does not break it), each starting where the last ends, in one phrase. Its notes'
+metric accents are halved and they lean onward (-0.06 to +0.06 of accent over the run, its average
+unchanged). The longer note it reaches (twice its value or more, at once) takes 0.15 at least,
+wherever in the bar it falls. An upbeat (a short note after a rest into a longer one on a beat at
+least 0.25 heavier) is 0.05 over zero at least, not ghosted. Syncopations keep theirs; nothing
+changes in jazz. In the violin demo: a run's halves -0.14 / +0.16, the bar line inside a run +0.105 ->
++0.061, the half note it reaches +0.045 -> +0.150, the upbeat -0.030 -> +0.050. (On a piano an
+accent of 0.1 is +2.2 % velocity; a held line's key keeps 0.12 of its accent cue.) `PJ_ACCENT_LOG`
+prints each note's accent. Test: `tools/test.py onward`.
+
+### 2.5 The space between notes
+
+Exists for winds and bows (breaths at syntax, joins, the phrase-end taper; Phrases.md). For the
+dying instruments the space is the release: the key's release time with the next note (a legato
+line overlaps a little, 10-30 ms on the piano; a detached one releases early), and the damper's
+fall at a phrase's end. To be checked by instrument in section 3.
+
+**Built for the pianos** (`src/director.cc`, the notes' articulation; `PJ_KEYLEGATO`, 1): where the
+director acts, a piano's, electric piano's or celesta's note joined to the next (a quantized file's
+key let up the instant the next goes down) is held a moment into it: 12 % of the step, 8 to 40 ms
+(Repp 1997, JASA 102: pianists' legato overlaps grow with the time between the notes). Every voice
+that moves on at once; not a key struck again next (it must come up first), not at a phrase's end
+(the director's breath there). The chorale: 50 of 54 moving voices held x1.024 of their half notes
+(40 ms), the repeated keys not. Test: `tools/test.py key_legato`. Open: the release's own speed
+(a legato finger lets the key up slower: the damper lands softer), a detached line released early
+by the director's reading of staccato, the damper's fall at a phrase's end for the harp's and the
+guitars' hands.
+
+### 2.6 Each program's own
+
+Section 3: what each program's note asks that its player does not do yet; 3.1 ranks them. After 2.1-2.5,
+those are taken in that order.
+
+## 3. Each program (the audit)
+
+What each program's player does about its note (4.3), 2026-12-04, read from the sources (MANUAL.md, the instruments' code, the director). DONE: met by a named mechanism; PARTIAL; MISSING; FILE-SIDE: a request about how the music is written, with a player-side adaptation where one is plausible. Counted roughly: 45 done, 59 partial, 12 missing, 8 file-side only.
+
+| GM# | program | pajupilli instrument (-inst name) | status | what exists (mechanism, file) | what is missing / player-side change |
+|---|---|---|---|---|---|
+| 1 | Acoustic Grand | grand-piano | MISSING (pedal PARTIAL) | Director sets velocity per note (arcs, climax accent, harmony lean, src/director.cc); pianist pedal plan src/pianoplan.h (opt-in -pianist, rhythm dry PJ_PIANIST_RHYTHM); half pedal. | No attack matched to the previous note's decayed tail (section 1, mech. 4). Chord voicing (top over inner): built, 2.1. With the decay table (src/decay_data.h, 2.2), cap or lift the next line note's velocity just above the tail. |
+| 2 | Bright | bright-piano | MISSING | Same director velocities as the grand; felt hardens with velocity (src/brightgrand.cc, PJ_BRIGHTGRAND_HARDTOP), so high loud accents turn harsh. | No register-aware restraint: cap the climax accent above ~C5 on this program (e.g. -6..-10 velocity), plus the grand's missing tail matching (voicing: built, 2.1). |
+| 3 | Electric Grand | electric-grand | PARTIAL / FILE-SIDE | Short-scale strings, no board (src/electricgrand.*); director velocities; key release damps. | Excluded from the pianist pedal plan (planPianists uses grandPiano(), src/pianoinst.cc:39): add it with quicker clearing (earlier lifts at harmony changes); tighter rhythm is file-side. |
+| 4 | Honky-Tonk | honky-tonk | PARTIAL | Detuned upright, tacks, worn hammers (src/pianoinst.cc); pianist plan plays rhythmic texture dry (src/pianoplan.cc:170, opt-in). | No style articulation: shorten non-legato notes (crisp, ~70-85 %), accent syncopations more, no cantabile swell/linger when this program plays. |
+| 5 | Electric Piano 1 | electric-piano-1 | PARTIAL | Pickup bark grows with velocity (src/tinepiano.*); director's climax accent and harmony lean on velocity; Suitcase vibrato by CC1. | No cap keeping ordinary notes under the bark threshold: compress non-climax velocities into the bell range, let only the climax/dissonance notes reach the bark. |
+| 6 | Electric Piano 2 | electric-piano-2 | FILE-SIDE / PARTIAL | FM E.PIANO 1 (src/fmsynth.cc), velocity mostly timbre; sustain pedal holds. | Sparse voicing is the arranger's. Player-side: inner chord notes softer (voicing: built, 2.1, on General MIDI's curve: its velocity is its tone), clip pedal/hold over a resolution so old FM partials stop before it. |
+| 7 | Harpsichord | harpsichord | PARTIAL | Baroque only: PJ_HPSI_TOUCH (src/director.cc:1085) lengths by metre, dissonance held, resolution released, over-legato broken chords; PJ_HPSI_ROLL chord rolls (director.cc:914). | No agogic micro-delay before important notes (downbeat after a run, dissonance, climax: 15-40 ms late). Touch/rolls not applied outside Baroque style. |
+| 8 | Clavinet | clavi | PARTIAL / FILE-SIDE | Yarn damps on release with the anvil thunk (MANUAL clavi, src/clavi.cc); mute slider PJ_CLAV_MUTE; director counts clavi as rock band (director.cc:150). | No funk articulation plan: shorten off-beat/short notes and add ghost dead-strokes as the riff guitarist does (src/riffplan.cc); otherwise lengths as written. |
+| 9 | Celesta | celesta | FILE-SIDE | Plates with dampers and pedal (MANUAL Celesta); key release damps; metal counted in percussion density (midifile.cc:4318). | Spacing is the arranger's. Player-side: let a phrase's last note ring (hold its damper up) into a rest, as the tubular bells' ring-by-context does (midifile.cc PJ_BELLS_RING). |
+| 10 | Glockenspiel | glockenspiel | FILE-SIDE | Bare bars all ringing on (src/bars.cc); part moved up by whole octaves (midifile.cc:1654). | Sparseness is the arranger's. Player-side possible: hand-damp (shorter ring) in dense passages, longer at sparse ones, by note density. |
+| 11 | Music Box | music-box | MISSING | Comb teeth plucked by pins (src/bars.cc:555); velocity/timing as written. | No spring mechanics: add a slow tempo sag over a phrase (spring unwinding, a few %), slight per-tooth timing scatter, and a ritardando into the end. |
+| 12 | Vibraphone | vibraphone | PARTIAL | Motor speed planned on the song's eighths by exposure (midifile.cc:6917); half pedal from CC64 (src/modalinst.cc:1336); released key damped unless pedal. | No vibist pedal plan: hold the pedal over a harmony and lift/half-damp at chord changes and passing tones (reuse pianoplan or the bells' clash test). |
+| 13 | Marimba | marimba | PARTIAL | Rolls on notes >= 0.8 s, hands alternating, level following the director (src/barsinst.cc:138-170, PJ_BAR_ROLL). | Roll rate is constant and a phrase's last long note still rolls: end phrases on a single stroke (or a roll slowing out); roll only long peaks. |
+| 14 | Xylophone | xylophone | FILE-SIDE / DONE | Short dry bars, rolls on notes >= 0.45 s (barsinst.cc); compass move up (midifile.cc:1654). | Bursts are the arranger's. Possible: lean short runs onward into their target (mech. 2, not built for any instrument). |
+| 15 | Tubular Bells | tubular-bells | DONE | Ring by context: short notes held up to 3 s by band quiet, cut at a clashing harmonic change (midifile.cc:4924, PJ_BELLS_RING); next stroke clears released bells (barsinst.cc:127). | Spacing between strikes is file-side; nothing obvious missing. |
+| 16 | Dulcimer | dulcimer | MISSING | Piano strings, leather hammers, no dampers, own box (src/dulcimer.cc); excluded from the pedal plan. | No tremolo/roll on long notes: add a two-hammer roll as the marimba's (barsinst.cc), its rate slowing at cadences. |
+| 17 | Drawbar Organ | drawbar-organ | DONE | src/tonewheelplan.cc: expression pedal follows velocities/director without CC11, ending swell; rotary fast in the strongest phrase, nudges on long notes, ending ramps; contact-bounce key click (MANUAL tonewheel). | Nothing essential; the swell could follow the volume line's goal rather than velocities only. |
+| 18 | Percussive Organ | percussive-organ | DONE | Percussion single-trigger, kept throughout on GM 18; legato moves into bar starts/accents detached 45 ms so it re-strikes (PJ_TONEWHEEL_DETACH, MANUAL tonewheel plan). | Could detach at phrase starts too, not only bar 1 and accents. |
+| 19 | Rock Organ | rock-organ | PARTIAL | Expression precedes the hot amp clip, so a swell drives harder; rotary fast in the strongest phrase (1 in 2); run-switch dive ending (tonewheelplan.cc). | No planned drive push at the climax and pull back on its resolution: shape the expression from the director's arc/harmony lean rather than velocities alone. |
+| 20 | Church Organ | organ-plan | DONE | src/organplan.h: manual changes per phrase, terraced build; phrase-end breath lift, soft finger, bass ahead, legato trills (MANUAL church organ 'The finger'); director's gap/length articulation. | Legatissimo vs portato per style could be more explicit; essentially met. |
+| 21 | Reed Organ | reed-organ | PARTIAL | Feet = pressure from velocity, CC11/CC2 as feet (src/harmonium.cc); feet ease 0.15 s on release; director harmony lean on velocity. | Not on volume lines (Kind::kString, not holdsTone, midifile.cc:99): give it a continuous feet line swelling into dissonances and a slight pressure sag (air starving) at phrase ends. |
+| 22 | Accordion | accordion | PARTIAL | Volume lines drive the arm/bellows (midifile.cc lineMeans); bellows reverse every 2.5-5 s between notes (src/accordion.cc:370). | Reversal by travel time, not by phrase: plan turns at phrase boundaries with a taper before each; crescendo into high notes via the line's goal weighting. |
+| 23 | Harmonica | harmonica | PARTIAL | Hands open at phrase ends, flutter on long notes over sparse band, CC1 hand tremolo, throat vibrato from the director, scoops, bends from the wheel (src/harmonica.cc). | No planned draw bend or hand vibrato placed at the phrase's crest: add a scoop/bend-in and hand flutter on the climax's long note. |
+| 24 | Bandoneon | bandoneon | PARTIAL | Harder arm and quicker push for marcato (src/accordion.cc:392); volume lines on the bellows. | No tango Luftpause (abrupt cut before a downbeat; the swing Luftpause midifile.cc:2662 is jazz-only); add marcato accents with short silences before strong beats in tango. |
+| 25 | Nylon Guitar | nylon-guitar | PARTIAL | Nail and depth from velocity; place moves bridge-ward/fingerboard-ward only on repeated same notes (src/guitarinst.cc:700-720); brightness knob moves the hand. | Pluck place not tied to the phrase: move toward the bridge at the director's climax/dissonance, over the soundhole on resolutions. |
+| 26 | Steel Guitar | steel-guitar | PARTIAL | Pick click, release stops string, idle strings covered beside a line (PJ_STEEL_LINEIDLE), slides/joins (PJ_GUITAR_JOINS). | No string squeak/slide noise on guitars (MANUAL: not yet); no damping of open bass strings ringing along at harmony changes. |
+| 27 | Jazz Guitar | jazz-guitar | DONE | Round heavy pick, hand moves with the phrase (MANUAL jazz guitar), slurs (hammer-on/pull-off) onto beats, Wes thumb, left-hand joins approved. | Nothing essential. |
+| 28 | Clean Guitar | clean-guitar | DONE | Fretting hand mutes a released note at once; pick stops touched strings (PJ_GUITAR_PICKHOLD); idle strings covered (PJ_EGTR_IDLE). | Crisp lengths depend on the file's offs; funk dead strokes outside the riff player are not built. |
+| 29 | Muted Guitar | muted-guitar | PARTIAL | Palm across the strings; harder strokes lighter palm nearer the saddle; 1 in 6 lighter at random (MANUAL electric guitars, PJ_EGTR_PALM). | Palm by velocity only: lift it progressively as the phrase builds to its climax, heavier after the resolution. |
+| 30 | Overdriven Guitar | overdriven-guitar | PARTIAL | Compressor + British stack; feedback bloom on held notes (PJ_EGTR_BLOOM); riff guitarist plan (src/riffplan.cc); wheel bends. | No volume-knob riding (swell-ins, backing off for verses); bloom on bends exists only as held-note feedback. |
+| 31 | Distortion Guitar | distortion-guitar | PARTIAL | Unplayed strings muted under feedback, wide vibrato on held notes (PJ_EGTR_WIDE), released notes muted at once, chugs palm-muted (PJ_EGTR_CHUG). | Pinch harmonics not built (MANUAL 'Not yet'); could add them on accented long notes in rock styles. |
+| 32 | Guitar Harmonics | guitar-harmonics | FILE-SIDE | Touch-and-lift harmonics (PJ_GHARM_TOUCH, MANUAL Guitar harmonics). | Space is the arranger's; player-side could only lift its level a little where low parts sound in its partials' range. |
+| 33 | Acoustic Bass | double-bass | DONE | Finger's pull modelled (15 ms pull + noteAhead, src/instruments.cc:310) so the bloom lands on the beat; jazz pocket lean (Pocket.md); slides/scoops/half steps (src/bassplan.cc bassHand, PJ_BASS_ORN); slaps chosen (planBassSlaps). | "Behind the beat" is met by the pocket lean, not by playing late: the owner's play-ahead rule stands (memory double-bass-plays-ahead). |
+| 34 | Electric Bass (finger) | electric-bass | PARTIAL | Index/middle alternate within 0.4 s, a released note stopped, other strings muted (MANUAL 1935-1940); blues lines shortened (src/bassplan.cc:480 PJ_BLUES_SHORT); left-hand slurs/slides (bassHand). | Ghost notes not their own stroke (MANUAL 1941 "Not yet"): a soft short key could be fretting hand resting on the string (as SlapBassPlayer kGhost, src/ebass.cc:545); note lengths planned for the pocket outside blues. |
+| 35 | Electric Bass (pick) | pick-bass | PARTIAL | Down strokes, up strokes between when notes come within 0.3 s (PJ_PICK_DOWN), place +-6 mm; palm mute exists as PJ_PICK_MUTE (src/ebass.cc:397). | Palm mute defaults to 0 and is never chosen: let the player mute by rule (tight eighth-note rock lines, lifted on accents); downstrokes-only chosen by style (punk/rock eighths). |
+| 36 | Fretless Bass | fretless-bass | DONE | FretlessBassPlayer: slides on held-over keys, scoops 15-35 c, vibrato from 0.2-0.35 s, 4.6-5.4 Hz, director cue scales it (MANUAL 2127-2147, src/fretless.cc). | Vibrato comes on every held stopped note; tie it more to phrase-end long notes (director cue) and less on inner held notes. |
+| 37 | Slap Bass 1 | slap-bass-1 | PARTIAL | SlapBassPlayer: thumb by default, pops on leaps of 9-16 st, accented octaves, from E4; ghosts, left-hand slap, release damping 60/s (src/ebass.cc:511-546, MANUAL 2041-2062). | Pops chosen by leap and height, not by metric place: a syncopated upbeat (off the beat, after a thumbed root) could favour the pop. |
+| 38 | Slap Bass 2 | slap-bass-2 | DONE | Double thumbing (down/up thumb under 110 ms), hammer-ons/pull-offs as no stroke, pops from D2 up, 90 ms noteLead so snaps land on the beat (MANUAL 2030-2050, src/instruments.cc:243). | Nothing essential; rakes not built (MANUAL 2091). |
+| 39 | Synth Bass 1 | synth-bass-1 | PARTIAL | Knob ride opens the cutoff into growing sections, closes into thinning ones and the last bars, leans every 4 bars (src/knobride.h, src/midifile.cc:6772). | Moves are section-scale; no per-phrase arc: open toward each phrase's peak note, close on its resolution (from the director's phrase arcs). |
+| 40 | Synth Bass 2 | synth-bass-2 | PARTIAL | Slur on overlapping keys with a fixed 25 ms glide (src/lead.cc:270), softer overlapped key glides (MANUAL 3921). | Glide time and amp decay fixed: scale glide (and decay) by the tempo/note spacing so overlaps bend smoothly at slow tempi and stay tight at fast. |
+| 41 | Violin | violin | PARTIAL | Bow nearer the bridge and flat hair when loud, tilted far at pp, by velocity and line level (src/bassinst.cc:1495-1510, PJ_BOW_REACH); bow speed from volume lines (bowSwell, :816); turn 15 ms (PJ_ARCO_TURN). | Bow changes happen when the hair runs out (:1601), not planned: the bow budget (VolumeLines.md 3.5 [plan]) placing turns at the line's lowest point, up-bow into growth, with a softened turn. |
+| 42 | Viola | viola | PARTIAL | Dark lowest fifth from the body (no resonance under it, MANUAL 677-689); own vibrato 6.1 Hz vs violin 6.5, 12 c (Vibrato.md 124-126). | Depth is the violin's 12 c: a little wider in the middle register; bow reach (loud nearer bridge, pp tilted) is violin/fiddle only (bassinst.cc:1503): enable for the viola. |
+| 43 | Cello | cello | PARTIAL | Joins planned for bows (planJoinsFor, src/midifile.cc:109); legato crossings in one stroke; vibrato 6.0 Hz 10 c, wider up the neck. | No bow weight by register: heavier/slower bow on C and G, lighter in thumb position (above ~A4); bow reach not enabled for the cello (bassinst.cc:1503). |
+| 44 | Contrabass | contrabass | DONE | Bowed bass played ahead 92 r^-0.11 2^(-v/39) ms, at most 30 (src/instruments.cc:324, PJ_BASS_BOW_MAX). | Soft strokes swell longer than the 30 ms cap allows; own vibrato 0 (Vibrato.md 507), not part of this note. |
+| 45 | Tremolo Strings | tremolo-strings | DONE | Each seat's bow shakes ~13 strokes/s on its own clock (src/stringsect.cc:316, bassinst.cc:1426); levels by volume lines (lineMeans strings). | A hard key still bites (martele, bassinst.cc:1517); under tremolo map velocity to swell rather than bite. |
+| 46 | Pizzicato Strings | pizzicato-strings | PARTIAL | Velocity is the pull; keys 17 ms early (PJ_PIZZ_LEAD); director velocity arcs and phrase-end taper for plucked parts. | No match of a new pluck to the last one's tail (mechanic 4); no agogic timing inside the phrase. |
+| 47 | Harp | harp | PARTIAL | Chords of 3+ rolled from the bass 18-30 ms per string (PJ_HARP_ROLL); left hand stops bass strings not in the new harmony; palms damp at rests (MANUAL 2231-2244). | Roll is even: the top (melody) note's weight built (2.1, voicing); a hair more time for it still missing. |
+| 48 | Timpani | timpani | PARTIAL | One 28 g felt mallet; a key held 0.22 s damped by hand 0.15 s after release, shorter ones ring (MANUAL 4390-4395, src/timpani.cc:258). | No mallet choice (hard/staccato vs soft by phrase character; research/timpani.md 4 lists kinds); damping read from key length only: damp at the part's rests too. |
+| 49 | String Ensemble 1 | strings | DONE | Seats start ~20+-15 ms after the key, back desks later; soft keys ease in over ~130 ms; levels from volume lines; few players move at a change (MANUAL 739-752). | Ensemble 1 starts firmly by design (bow nearer bridge, within 40 ms); a director swell into long held chords would follow the note further. |
+| 50 | String Ensemble 2 | slow-strings | PARTIAL | Players come in over 300 ms, soft strokes, leave over 350 ms (MANUAL 747-750). | No early start: noteLead is 0 from a file (src/instruments.cc:229); begin each chord ~100-200 ms ahead so the swell peaks on the beat. |
+| 51 | Synth Strings 1 | synth-strings-1 | MISSING | Three-line ensemble chorus only (MANUAL 3871, PJ_STRINGS_ENSEMBLE). Not on volume lines (holdsTone, src/midifile.cc:99) and not in the knob ride list (:6772). | Put synth strings on the volume lines (level) and the knob ride (cutoff), riding both continuously like a section breathing. |
+| 52 | Synth Strings 2 | synth-strings-2 | FILE-SIDE / PARTIAL | Slow attack/release in the patch; nothing in timing. | Space between chord changes is the file's; player side: start chords slightly ahead and shorten a held chord's release into the next change. |
+| 53 | Choir Aahs | choir | DONE | Staggered breathing in long notes, each singer out 0.45-0.85 s every 8-15 s (Breathing.md 56); choir on volume lines (lineMeans lungs); director phrase-end taper. | Breath capacity not a budget for phrases (Breathing.md 3-4 [plan]); fine as is for sections. |
+| 54 | Voice Oohs | voice-oohs | DONE | Softer slower onset (half level ~75 ms), breathier, less vibrato, soft "d" on firm keys (MANUAL 914-917); voice division as the choir; volume lines. | Nothing essential. |
+| 55 | Synth Voice | synth-voice | PARTIAL | Overlapping keys slur (lead.cc legato); LFO vibrato after 0.35 s over 0.6 s (Vibrato.md 30, 193); analog drift. | Not on volume lines (VolumeLines.md 281); no director vibrato cue for non lead- patches; subtle pitch scoop on long tones missing. |
+| 56 | Orchestra Hit | orchestra-hit | FILE-SIDE | Each key scored for the orchestra's sections with run-ups, keys 120 ms early (src/orchhit.cc, PJ_HIT_LEAD). | Chaining is the file's; player side: a hit repeated within a beat or two could be softened or thinned (fewer sections) after the first. |
+| 57 | Trumpet | trumpet | DONE / FILE-SIDE | Joins planned (tongued/slurred, src/joins.cc), heard breaths and air budget (Breathing.md 10, PJ_TP_BREATH), speaking time ahead (brassSpeakAhead), lines with +5 dB/oct slope. | Where the high register goes is the file's; climax planning exists in lines. |
+| 58 | Trombone | trombone | DONE | Slide moves 30-90 ms, legato tongue "da" while it travels, soft overlap a real glissando, arm vibrato (MANUAL 459-470); lines for swells. | Breath swells in the middle register from generic lines only. |
+| 59 | Tuba | tuba | PARTIAL | Speaking ahead 40-60 ms; joins tongue a wide leap (src/joins.cc:31,40); lines. | No lift before a big upward leap: shorten the note before a leap up of a sixth or more by ~40-80 ms (a breath-like lift). |
+| 60 | Muted Trumpet | muted-trumpet | PARTIAL | Harmon mute model, joins and lines as the trumpet; falls/doits only from the file's pitch bend (MANUAL 629-632). | No scoops of its own: small lip scoops (20-50 c, 40-80 ms) into long notes after rests in jazz, chosen sparingly by the director. |
+| 61 | French Horn | horn | DONE | Practised starts 85-150 ms ahead for its long bore (brassSpeakAhead, src/instruments.cc:254); lines with swells; quiet legato. | Nothing essential. |
+| 62 | Brass Section | brass-section | DONE | Keys 90 ms early, each seat by its speaking time, stabs land within 14 ms; releases within ~5 ms (stab) / ~25 ms (long) (MANUAL 602-607); section lines. | Nothing essential. |
+| 63 | Synth Brass 1 | synth-brass-1 | DONE | Filter envelope reach ~velocity^2 (src/lead.h:538 PJ_FLTENV), patch bwah fltEnv 1.6 (src/lead.cc:301). | Nothing essential. |
+| 64 | Synth Brass 2 | synth-brass-2 | PARTIAL | Slower patch (ampA 25 ms, fltA 0.11 s, src/lead.cc:304). | No swells: not on volume lines nor the knob ride; give it lines (level) and a slow cutoff ride on long chords. |
+| 65 | Soprano Sax | soprano-sax | DONE | the player listens and tunes each held note with the lips against the band (src/reedplayer.cc, MANUAL.md:288-292); slurs across the breaks played as practised (src/slurs.h); jaw vibrato | nothing essential; the breath's own fill (Breathing.md 4.3, "reeds with their own air") would make the air across a long phrase physical |
+| 66 | Alto Sax | alto-sax | DONE | jaw vibrato with the director's delay and placement (kCueVibDelay; long notes: half way when exposed, slurred high notes from 1/8-5/8, src/midifile.cc:3736); volume line legato; slurred joins (src/joins.h) | by style (Vibrato.md 8): wide, slow and late in a ballad is only a "try" |
+| 67 | Tenor Sax | tenor-sax | PARTIAL | jazz scoops 40-80 c on accents, phrase starts, leaps up (PJ_SAX_SCOOP, src/reedplayer.cc:142-150); wheel bends (PJ_REEDBEND); flutter tongue exists but only live (pad 2, src/live.cc:204; src/reedplayer.cc:460) | no subtone anywhere (grep: none): soft low notes in a ballad breathier, lip further off the tip; no planned growl at peaks (flutterTongue never driven in -play); no fall-off at phrase ends |
+| 68 | Baritone Sax | baritone-sax | PARTIAL / FILE-SIDE | tongued joins, accents as a bump (PJ_LINE_ACCENT), phrase-end breath gap (src/director.cc:634-641) | riff gaps are the file's; player-side: in funk/jazz riffs a harder tongue (kCueTongue) and a shortened last note before a rest, as the riff-release rule does for guitars |
+| 69 | Oboe | oboe | PARTIAL | tapered phrase ends and breath gaps (director); half breath vibrato (Vibrato.md:375); rolled-out lips at the top | back-pressure missing: Breathing.md:526 "stale air let out in long rests: not done"; the winds have no air fill (Breathing.md 2): add an oboist's exhale-then-inhale before a phrase after a long one, audible as a longer gap |
+| 70 | English Horn | english-horn | DONE | volume line through the notes, long notes shaped (src/longnote.h), legato joins, breath vibrato half the others' | rubato inside the phrase (general, Phrasing.md 2.3) |
+| 71 | Bassoon | bassoon | PARTIAL | joins by style (tongued, brushed, slurred: src/joins.cc), primed starts (PJ_PRIME), volume line | no register rule: low notes (under ~F3) shorter and drier when detached, tenor register (from ~D4) slurred and with vibrato; a joins/length rule by the part's register |
+| 72 | Clarinet | clarinet | DONE | slurs over the break practised note to note (src/slurs.h, tools/slurs.py); a 20 dB-a-unit volume line with colour (VolumeLines.md 4.4: clarinet changes colour); jazz jaw vibrato only | no planned niente start/end (grep: none) for pianissimo entries; small |
+| 73 | Piccolo | piccolo | FILE-SIDE / DONE | phrase-end taper; the volume line evens the keys (lineSlope 2.9 dB/oct, src/midifile.cc:117) so high notes are not louder by themselves | sparing use is the file's; player-side: cap the high register's line peak a little for the piccolo (a lower FORE) |
+| 74 | Flute | flute | PARTIAL | breaths at phrase ends and after 5 s / 9 s in a running line (src/director.cc:634-641); soft low notes darker and breathier by the jet (MANUAL.md:166-176) | the breath interval is the same for every wind; the flute spends air fastest: per-instrument air capacity (Breathing.md 3) so the flute breathes more often than the oboe |
+| 75 | Recorder | recorder | PARTIAL | du/tu/ru: tongued, semi-slurred ("lu, ru") and slurred joins (MANUAL.md:239-259, src/player.cc:517); the breath tunes by ear, small dynamic range (src/player.cc:778-796) | flattement (finger vibrato, a hole shaded, flat only) not built (weaknesses.md:4146, Vibrato.md:384); dynamics by articulation length not planned |
+| 76 | Pan Flute | panflute | DONE | the jet's own chiff, ta-ga / da-da-ga tonguing (kCueTongue), airy phrase ends, pipe ring-on, runs (MANUAL.md:190); breaths at syntax (Phrases.md) | motif-level air spaces come only from the file and the general 5 s breath; fine |
+| 77 | Blown Bottle | bottle | DONE | the pan flute's player on glass: its jet, vibrato kinds, phrase ends, ta-ga tonguing (MANUAL.md:188) | backlog (memory panflute-plan): palm-slap / cork pops as rhythmic accents |
+| 78 | Shakuhachi | shakuhachi | PARTIAL | meri by the lips for chromatic notes, wheel bends by coverage, head vibrato (src/player.cc:543-550, 831-836), aim in the room | no planned meri/kari ornaments: a slow meri-komi into a long note, a kari lift at its end, muraiki breath bursts on accents; only file bends move pitch |
+| 79 | Whistle | whistle | PARTIAL | cuts on repeated notes, a finger lifted 20-35 ms (PJ_WHISTLE_CUTS, MANUAL.md:247-250) | rolls (cut-note-tap on a long note) and taps/strikes as grace notes not planned; finger vibrato missing (Vibrato.md:388, weaknesses.md:4157) |
+| 80 | Ocarina | ocarina | DONE | tongued joins (src/joins.cc), breath vibrato which moves a vessel's pitch well (Vibrato.md:389) | nothing |
+| 81 | Lead 1 (square) | lead-square | DONE / FILE-SIDE | LFO after 0.35 s over 0.6 s (Vibrato.md:30) plus the director's placement; PWM; lengths and arpeggios are the file's | nothing player-side |
+| 82 | Lead 2 (sawtooth) | lead-saw | PARTIAL | per-note filter envelope; pitch wheel from the file; knob ride exists but only for lead-fusion, bass+lead, synth basses (src/midifile.cc:6770-6773, src/knobride.h) | add lead-saw to the knob ride (cutoff into a section's growth); a sustained note's filter opening with the volume line (VolumeLines.md:213, 281: leads not on the line); no planned bends |
+| 83 | Lead 3 (calliope) | lead-calliope | MISSING | steam wobble 4 c, pitched breath (src/lead.cc:220); generic director articulation only | bouncy detachment: shorten notes on the beat's off-parts (non-legato, ~60 %) in a light/dance piece; occasional grace note from below on accents |
+| 84 | Lead 4 (chiff) | lead-chiff | PARTIAL / FILE-SIDE | the chiff burst on each strike, 0.3+0.7 x vel (src/lead.cc:904-906, 1430-1442); overlapped keys slur without a burst | fast repetition is the file's; player-side: scale the chiff by the time since the last burst, so a fast run does not mask it into a wash |
+| 85 | Lead 5 (charang) | lead-charang | MISSING | detuned cores, drive and notch (src/lead.cc:229); bends only from the file's wheel | the distortion guitar's player habits on it: planned bends into long notes, 12-30 c vibrato on some held notes (memory synth-knobs-and-sends), short stops at rests |
+| 86 | Lead 6 (voice) | voice-lead | DONE | jazz singer: breaths at phrase ends, rests over 0.35 s and in long lines (src/jazzsinger.cc:691); breath-in heard (1809); intervals practised as ways, bound notes by liquids and glides (447-454, 1062) | a deliberate portamento choice on wide slurred leaps is not separate from the practised way |
+| 87 | Lead 7 (fifths) | lead-fifths | FILE-SIDE | slurs on overlapped keys, LFO | nothing player-side needed |
+| 88 | Lead 8 (bass + lead) | lead-bass+lead | PARTIAL / FILE-SIDE | knob ride: cutoff, emphasis, detune, drive into growing sections, level kept (src/knobride.h, src/midifile.cc:6770) | muddy low runs: player-side a key-tracked darker drive in the bottom octave on fast notes |
+| 89 | Pad 1 (new age) | pad-new-age | FILE-SIDE / PARTIAL | the bell on each attack, slow pad envelope (MANUAL.md pad table) | harmonic rhythm is the file's; pads are not on the volume line (VolumeLines.md:3, 281): a gentle line, and a release overlapping into the next chord |
+| 90 | Pad 2 (warm) | pad-warm | MISSING | two cores into a transformer; slow attack | changes begun early for the slow attack: noteAhead (src/instruments.cc:310) covers basses, pianos, kick only: add the pads by their measured rise time |
+| 91 | Pad 3 (polysynth) | pad-polysynth | MISSING | swept pulse, chorus (MANUAL.md pad table) | the knob ride's section builds (src/knobride.h) not applied to pads: open its filter over 8-16-bar builds; rhythmic pulsing is the file's |
+| 92 | Pad 4 (choir) | choir-pad | PARTIAL / FILE-SIDE | the choir's singers (src/choir.cc:49): staggered breathing in long notes (Breathing.md 2) | SATB spacing is the file's; breath pauses at section ends: the director's phrase-end breath for this choir |
+| 93 | Pad 5 (bowed) | pad-bowed | MISSING | slip noise, wooden formants (MANUAL.md pad table) | no line: swell into a dissonant chord and ease on its resolution (PJ_DIRECTOR_HARMONY for sustained pads); bow pressure wander (Vibrato.md:404 "try") |
+| 94 | Pad 6 (metallic) | pad-metallic | FILE-SIDE | four struck or bowed pipes per key | low harmonic density is voicing: the file's |
+| 95 | Pad 7 (halo) | pad-halo | FILE-SIDE / DONE | wandering formants, chorus, own vibrato | nothing |
+| 96 | Pad 8 (sweep) | pad-sweep | MISSING | two ramps, a filter opening over seconds, a phaser at 0.12 Hz | arrivals timed so the sweep peaks on the downbeat: start the key early by the filter's rise (noteAhead), or sync the opening to the bar |
+| 97 | FX 1 (rain) | fx-rain | PARTIAL / FILE-SIDE | rain on tuned glass bowls, drops by Marshall-Palmer, K1 density, hand damps on release (src/rain.cc; MANUAL "FX 1") | sparseness is the file's; no delay at all: the tempo-synced, wide, ducked LeadEcho (src/leadecho.h, midifile.cc:6840) is for lead-* only; give fx-rain a wide ping-pong send |
+| 98 | FX 2 (soundtrack) | fx-soundtrack | FILE-SIDE / PARTIAL | aeolian harp blooming ~0.5-0.8 s behind its shutter, gusts, felt release (src/soundtrack.cc) | slow changes are the file's; the 0.8 s onset makes a written change land late: start its notes early by the bloom, as brassSpeakAhead (midifile.cc:4650) does for brass |
+| 99 | FX 3 (crystal) | fx-crystal | DONE / FILE-SIDE | bowed glass plate swells in and sings while held, released ~1.5 s, hammers on attack (MANUAL:3889) | the motifs' delicacy and height are the file's; nothing missing player-side |
+| 100 | FX 4 (atmosphere) | fx-atmosphere | PARTIAL | magnet-sustained psaltery: each note swells after its pluck (K1), course chorus breathing 1-2 dB (src/atmosphere.cc) | drones are the file's; no phrase-scale swell: pads and FX get no volume line (VolumeLines.md 6.4-5, holdsTone midifile.cc:98); a slow director line on K1 or level |
+| 101 | FX 5 (brightness) | fx-brightness | DONE / FILE-SIDE | singing arc speaks at once (11 dB/ms), velocity = current and arc length, brighter harder (src/brightness.cc) | the soft underpinning is the arranger's; nothing player-side needed |
+| 102 | FX 6 (goblins) | fx-goblins | PARTIAL / FILE-SIDE | pyrophone swelling in ~0.9 s, warming glide into tune, 5-9 Hz flame warble, stays warm (src/goblins.cc) | glides only from the file's pitch wheel; non-metric pauses are the file's; could add a planned slow scoop or fall on long notes; slow onset not anticipated |
+| 103 | FX 7 (echoes) | fx-echoes | PARTIAL | real tape echo: two heads, feedback, darkening repeats, wow (src/echoes.cc, K1 0.335 s) | the echo interval ignores the song's tempo and is not ducked under playing; set tape speed from the tempo (echoBeats in leadecho.h) and duck as LeadEcho so echoes answer in gaps |
+| 104 | FX 8 (sci-fi) | fx-sci-fi | DONE | each note a sine falling from up to 3 octaves into a wavefolder whose drive collapses: a sweep and FM gesture per note (src/scifi.cc) | meter-free placement is the file's |
+| 105 | Sitar | sitar | PARTIAL | 13 tarafs ring in sympathy, chikari after loud strokes, jawari buzz (modalinst.cc); meend from a soft key above a held one (modalinst.cc:1545), maqam slides up 500 c (zahfa.cc:20) | no planned meend: long or ornamented notes are never pulled into by the player outside maqam pieces (Vibrato.md:424 asks for it); plan pulls from the note below on long notes |
+| 106 | Banjo | banjo | DONE / FILE-SIDE | loud fast-dying Mylar head; finger lifts damp at note-off (modalinst.cc:1851); roll timing, hammer/pull/slides, phrase-end lean (src/banjoplan.h) | rolls themselves are the file's notes; a roll generator for held notes (Strumming.md 9.10) would be extra, not needed for the request |
+| 107 | Shamisen | shamisen | PARTIAL | bachi knock on the skin after the string (modalinst.cc:1599), sawari buzz, silk strings | no upward pluck (sukui) nor left-hand pluck (hajiki), no slides (not in zahfa.cc slideMeans); plan sukui on quick repeated/upbeat notes, slides on steps up |
+| 108 | Koto | koto | PARTIAL | ji set per piece, oshide presses for notes between ji, scooping in when late (modalinst.cc:1174, 1250; src/kotoplan.cc), finger choice | no expressive press after the pluck (ato-oshi) into a resolution, nor hiki-iro or a repeated press on a long phrase-end note (Vibrato.md:427) |
+| 109 | Kalimba | kalimba | FILE-SIDE | tines, nail slip by velocity, same tine re-plucked (modalinst.cc:1817) | cyclic polyrhythm is the file's; optional: the box-hole wah on ringing notes (Vibrato.md:428) |
+| 110 | Bagpipe | bagpipe | PARTIAL | constant bag, drones, just chanter; a repeated or re-tongued note split by a 30 ms high-G or E grace (reedplayer.cc:189) | only that one gracenote; no doublings, throws, strikes, taorluaths or birls on strong or long notes, no pointing of dotted rhythms; plan them from the line like Ornaments.md |
+| 111 | Fiddle | fiddle | PARTIAL | the violin's bowed model with a fiddler's setup (bassinst.cc:93); double stops from file chords (planBowedChords, midifile.cc:5995); slides only in maqam pieces (zahfa.cc:19) | shuffle bow patterns, the chop, slides from below, cuts and rolls all only proposed (Violin.md:303); vibrato 20 c on every note (Vibrato.md:430) |
+| 112 | Shanai | shehnai | PARTIAL | shaded komal holes, breath and jaw; maqam slides for winds (zahfa.cc) in Arabic pieces only | no circular breathing (generic breath plan inserts breaths); no meend or nasal grace ornaments outside maqam pieces; let long phrases run without breaths, add raga-style slides |
+| 113 | Tinkle Bell | tinkle-bell | DONE / FILE-SIDE | handbells and church bells, same bell re-struck (modalinst.cc:1656); director's metric accents for struck parts | subdivision placement is the file's; nothing more needed |
+| 114 | Agogo | agogo | DONE / FILE-SIDE | measured agogo partials, wooden tip contact shorter the harder (PJ_AGOGO_K); key chooses bell | the high-low timeline is the file's |
+| 115 | Steel Drums | steel-drums | MISSING | pan note areas in sympathy, octave bloom, rubber sticks; note-off damps 3 /s (modalinst.cc:1858) | no rolls: long notes are one strike (Vibrato.md:438, 516); plan a roll on notes over ~a beat, its stroke rate easing into the phrase end |
+| 116 | Woodblock | woodblock | DONE / FILE-SIDE | lip and cavity modes per key (pitch-varied), 0.5 ms stick click (modalinst.cc:1704) | syncopated placement is the file's |
+| 117 | Taiko | taiko | PARTIAL | nagado-daiko modes, bachi 3-6 ms, head stretch glide on hard hits (modalinst.cc:1714) | no ka (rim/shell click) stroke; heads ring through rests (no hand damping); map ka to a key range or short soft notes, damp at long rests |
+| 118 | Melodic Tom | melodic-tom | DONE / FILE-SIDE | roto-toms per key, two sticks, grips chosen against dead strokes for clear rebound (src/tom.cc; MANUAL:4349) | fills high to low are the file's |
+| 119 | Synth Drum | synth-drum | DONE | analog drum: sine swept down an octave, chiff (src/lead.cc:312) | fills are the file's |
+| 120 | Reverse Cymbal | reverse-cymbal | PARTIAL | backwards crash from 2.2 s before its hit at C4 (faster higher), cut at note-off (modalinst.cc:1807, 1839) | the peak lands a fixed 2.2 s after note-on, not on the target; read the note's end or next downbeat and start the swell so it peaks and cuts there |
+| 121 | Fret Noise | fret-noise | PARTIAL / FILE-SIDE | fingertip over windings, string by key, speed by key (src/sfx.cc) | placement is the file's; the guitars themselves make no squeak at chord shifts (Guitar::rub exists, guitar.cc:621, used only by fretless.cc:491); add soft shift squeaks to guitars |
+| 122 | Breath Noise | breath-noise | FILE-SIDE / DONE | whispering vocal tract (src/sfx.cc); winds and singers already plan their own breaths before phrases (Breathing.md) | the program's placement is the file's |
+| 123 | Seashore | seashore | DONE | bubbles whose rate follows each wave's crash, wash and backwash: asymmetric swells (src/sfx.cc:600) | nothing |
+| 124 | Bird Tweet | bird-tweet | DONE | syrinx model, songs drawn per key, never twice running, 0.6-1.6 s apart (src/sfx.cc) | nothing |
+| 125 | Telephone | telephone | FILE-SIDE | polarised ringer rings while held, uneven start and coast-down (src/sfx.cc) | ring-silence cadence is the file's; optional: a long held key rings 2 s on, 4 s off |
+| 126 | Helicopter | helicopter | DONE | circles at 35 m/s: nearer and farther, Doppler, left-right (PJ_HELI_FLY, src/sfx.cc) | nothing |
+| 127 | Applause | applause | PARTIAL | up to 960 clappers, rhythm emerging; join within a beat or two (sfx.cc:458), stop over 0 to 1.5 s at release (sfx.cc:500) | the swell is near instant and the taper short; stagger entries over 1-2 s to a plateau and taper over several s with stragglers |
+| 128 | Gunshot | gunshot | DONE / FILE-SIDE | N-wave, Friedlander blast, ground reflection, distance per shot (src/sfx.cc) | spacing is the file's |
+
+### 3.1 Ranked: the most valuable player-side changes
+
+1. Pianos (GM 1-4): strike the next note of a line just above the last note's decayed tail, from a per-key decay table; voice chords with the top note over the inner notes. **Built 2026-12-04** (2.1 `src/voicing.h`, 2.2 `src/tails.h`; with 2.3 rubato, 2.4 onward runs, 2.5 the pianos' finger legato).
+2. Slow-attack parts start early by their own build time: slow strings (50), warm pad (90), sweep pad (96), soundtrack (98), goblins (102). noteAhead (src/instruments.cc:310) covers only basses, pianos and the kick; brassSpeakAhead (src/midifile.cc:4650) is the model. **Built 2026-12-04** (`padSpeakAhead`, src/instruments.cc; applied with the brass's in src/midifile.cc): an entry after a rest starts early by the time the sound takes, as a file plays it (-play, a C-E-G chord), to come within 10 dB of its loudest, at velocities 50 / 80 / 100: slow strings 0.18 / 0.14 / 0.10 s, synth strings 1 0.20, warm pad 0.12 / 0.18 / 0.21, bowed pad 0.15, sweep pad 0.44 / 0.23 / 0.22, choir pad 0.66 / 0.64 / 0.42, soundtrack 0.56 / 0.59 / 0.66, goblins 0.91 / 0.78 / 0.73; at most 0.7 s and the rest less 30 ms; a chord's keys within 30 ms together; a chord changed with no rest not moved. Measured alone through -seq they differ (the slow strings 0.36 s): the file's way is what is played. The slow strings' and the choir pad's chords then within 10 dB on the beat (0.00 s, from +0.14 and +0.64). Test: `tools/test.py pad_ahead`. Not done: the synth strings 2 (0.03-0.05 s), the halo, new-age, polysynth, metallic pads and the atmosphere: not slow.
+3. Synth strings and pads on the volume lines and knob ride: GM 51, 52, 64, 82, 91, 93, 96 (holdsTone src/midifile.cc:99; knob ride src/midifile.cc:6770).
+4. Violin (41): plan bow changes at the line's low points, up-bow into a growth (VolumeLines.md 3.5); today the bow turns only when it runs out (src/bassinst.cc:1601).
+5. Viola and cello (42, 43): bow reach on (violin/fiddle only, src/bassinst.cc:1503); cello heavy low, light in thumb position; viola vibrato a little wider.
+6. Steel drums (115): rolls on notes longer than about a beat, the roll easing into phrase ends (missing).
+7. Dulcimer (16): a two-hammer tremolo on long notes, slowing at cadences, as the marimba's roll in src/barsinst.cc.
+8. Marimba (13): end phrases on a single stroke or slow the roll out; today a phrase's last long note still rolls at a fixed rate.
+9. Vibraphone (12): a pedal plan from the notes, lifts at chord changes and half-damping on passing tones (reuse src/pianoplan or the bells' clash test, src/midifile.cc:4924).
+10. Reverse cymbal (120): time the start so the swell peaks and cuts on the target downbeat or note end; today it always peaks 2.2 s after note-on (src/modalinst.cc:1807).
+11. Electric grand (3): add it to the pianist pedal plan with quicker clearing (excluded by grandPiano(), src/pianoinst.cc:39).
+12. Harpsichord (7): agogic micro-delays (15-40 ms) before important notes outside Baroque-only rules (src/director.cc:914, :1085).
+13. Nylon guitar (25): plucking point toward the bridge at the climax or dissonance, over the soundhole on the resolution (now only on repeated notes, src/guitarinst.cc:700-720).
+14. Saxophones (65-68): a planned growl at peaks using the existing flutter tongue (src/reedplayer.cc:460, live-only now); tenor subtone on soft low ballad notes.
+15. Breath per instrument: the flute breathes more often, the oboe exhales stale air before breathing (one 5 s or 9 s rule for all, src/director.cc:634-641; Breathing.md:526).
+16. Bagpipe (110): planned doublings, strikes, throws and taorluaths on strong or long notes (only one 30 ms grace note now, src/reedplayer.cc:189).
+17. Fiddle (111): shuffle bowings, chop, slides from below, cuts and rolls; vibrato not on every note (proposed in Violin.md:303).
+18. Accordion (22): turn the bellows at phrase boundaries with a taper before each turn (now by travel time, src/accordion.cc:370); reed organ (21) gets a feet line that sags slightly at phrase ends (excluded by holdsTone).
+19. Tuba (59): a 40-80 ms lift before an upward leap of a sixth or more.
+20. Muted trumpet (60): director-chosen small scoops (20-50 c) into long notes after rests in jazz.
+21. Finger and pick bass (34, 35): ghost notes as their own fretting-hand stroke (as the slap player's kGhost, src/ebass.cc:545); palm mute chosen for tight rock eighths (PJ_PICK_MUTE defaults to 0, src/ebass.cc:397).
+22. Echoes and rain (103, 97): tempo-synced, ducked delay (LeadEcho, src/leadecho.h), today only on lead-* programs (src/midifile.cc:6840).
+23. Taiko (117): a ka (rim) stroke; heads damped at long rests.
+24. Muted guitar (29): lift the palm as the phrase builds to its climax (now only by velocity); bright piano (2): cap climax accents above about C5.
+25. Koto, shamisen, sitar (108, 107, 105): koto presses after the pluck (ato-oshi) into resolutions, shamisen upward plucks (sukui) and slides, sitar meend pulls into long notes outside maqam pieces.
+
+## 4. The owner's notes, 2026-12-04
+
+### 4.1 The four mechanics
+
+Musical phrasing flows when it mirrors human speech and physical motion, having a clear center of
+gravity rather than treating every note as an isolated event.
+
+1. Identify the Focal Point (Gravity). Every phrase has a destination, usually a harmonically tense
+   note (a dissonant suspension, a leading tone, a non-chord tone) or a melodic peak, followed by a
+   release. Lean toward the tension: increase energy, breath support, or bow/key speed heading into
+   the focal point. Taper the resolution: let the energy relax as the tension resolves into a
+   consonant chord tone. If the resolution is louder or heavier than the tension, the phrase stalls
+   instead of landing.
+2. Think Across the Barline. Barlines are visual grid markers, not brick walls. Beginners often
+   accent Beat 1 automatically, which chops music into repetitive, mechanical boxes. Carry energy
+   over: treat weak beats (beat 4 in 4/4, or the upbeat) as a springboard into the next measure
+   rather than the end of the current one. Group by rhythm, not notation: short notes naturally
+   want to move toward longer notes (anacrusis to thesis).
+3. Use Micro-Timing (Agogic Accent and Rubato). Agogic weight: lingering a fraction longer on an
+   important expressive note gives it prominence without hitting it harder. Borrow and pay back:
+   stretch time slightly at the crest of a phrase (a ball at the top of its arc), then move forward
+   afterward so the overall tempo does not drag.
+4. Shape the Space Between Notes. Match the decay of one note to the attack of the next: on
+   instruments with decay (piano, plucked strings) or breath/bow changes, enter the next note at the
+   level where the previous one has died away to, rather than restarting from zero. Breathe at the
+   syntax, not the punctuation: breaths or lifts where a speaker would pause for emphasis, not
+   always dead at the end of every four bars.
+
+A diagnostic: sing the phrase. The voice speeds up slightly toward the emotional peak, softens on
+unstressed syllables, and tapers at the end of a thought.
+
+### 4.2 The violin and the piano
+
+| Dimension | Violin | Piano |
+|---|---|---|
+| Sound envelope | continuous sustain; can crescendo on a single note | immediate decay after the attack; cannot swell a single note |
+| Primary tool for flow | bow speed, bow pressure, contact point, vibrato | dynamic matching of note decays, voicing, pedalling |
+| Main technical hurdle | hiding bow changes and left-hand shifts | overcoming the percussive hammer attack |
+| Phrasing architecture | linear, horizontal (one line) | multi-layered, vertical (melody against accompaniment) |
+
+- Shaping a note: the violin swells within a long note (messa di voce); the pianist makes the
+  illusion of a swell across a phrase by striking each note slightly louder than the dying tail of
+  the last.
+- Connection: the violin's legato is physical (many notes in one bow; hide the seams of bow changes
+  and shifts); the piano's is finger legato (overlap so the damper does not drop) and subtle pedal.
+- Voicing: the violin's phrasing is horizontal (bow speed, sounding point, vibrato width); the
+  pianist gives the melody weight above a quiet accompaniment and shapes the bass to drive the
+  harmonic rhythm.
+- Breathing: the violinist lifts the bow or releases its pressure, and slides (portamento); the
+  pianist, unable to slide, leans on micro-timing (rubato) and dynamic grading between notes.
+
+### 4.3 Each program
+
+Piano. 1 Acoustic Grand: match the attack velocity of each new note to the decay envelope of the
+preceding note so the line does not sound percussive. 2 Bright: restraint on high-register focal
+points; its louder upper partials make aggressive accents harsh. 3 Electric Grand: shorter, thinner
+sustain: slightly tighter rhythmic phrasing and careful pedal clearing. 4 Honky-Tonk: detuned,
+rhythmic syncopation and crisp articulation, not a Romantic cantabile. 5 Electric Piano 1: shape
+dynamics by the tine's bark: gently for the warm bell, hard attacks only at harmonic climaxes. 6
+Electric Piano 2: rapid glassy decay: keep accompanying voicings sparse so the FM partials do not
+clutter the resolution. 7 Harpsichord: velocity does not change loudness: phrase by agogic timing
+(micro-delays before important notes) and articulation length. 8 Clavinet: like funk rhythm guitar:
+crisp releases (staccato damping) define the groove.
+
+Chromatic percussion. 9 Celesta: generous space between phrases for the bell overtones to bloom and
+decay. 10 Glockenspiel: sparse placement; dense phrasing becomes a metallic wash. 11 Music Box:
+timing, rubato, duration; the rigidity and slight deceleration of a winding spring. 12 Vibraphone:
+the motor's speed with the phrase's tempo; pedal damping so passing tones do not clash with held
+chord tones. 13 Marimba: rolls for long melodic peaks, out of the roll into single strokes at phrase
+ends. 14 Xylophone: dry, sharp, forward-moving bursts; no long slow phrasing. 15 Tubular Bells: room
+after each strike for the chime to settle before a new tonal centre. 16 Dulcimer: strumming and
+tremolo to sustain long notes, the strike speed tapering at cadences.
+
+Organ. 17 Drawbar: velocity does not change loudness: the swell pedal, the Leslie's speed changes,
+crisp key click. 18 Percussive Organ: the percussion's decay as punctuation, single-note lines
+re-triggered cleanly so it resets. 19 Rock Organ: into overdrive at climaxes, the swell back on
+resolutions. 20 Church Organ: articulation (legatissimo to portato), manual changes and timing; the
+pipes' loudness is fixed. 21 Reed Organ: the bellows: swell chords into dissonance, the reeds
+starving a little for air at phrase ends. 22 Accordion: every phrase by bellows direction and
+pressure: crescendo into high notes, taper before reversing. 23 Harmonica: draw bends and
+hand-cupping vibrato at the crest. 24 Bandoneon: sharp bellows accents (marcato) against abrupt
+silence (Luftpause).
+
+Guitar. 25 Nylon: the plucking point: toward the bridge at climaxes, over the soundhole on
+resolutions. 26 Steel: bright overtones and slide noise; open bass strings damped at harmony
+changes. 27 Jazz: warm rounded attacks, horn-like lines joined by hammer-ons and pull-offs. 28 Clean:
+crisp pick transients with left-hand muting so stabs and arpeggios do not ring into rests. 29 Muted:
+the palm's pressure, lifted open as the phrase builds to its climax. 30 Overdriven: pick intensity
+and the volume knob; compression and bite blooming on sustained bends. 31 Distortion: unused strings
+muted; pinch harmonics, wide vibrato on long notes, clean stops. 32 Harmonics: clear space around
+them so lower fundamentals do not mask them.
+
+Bass. 33 Acoustic Bass: the weight and pull of the pizzicato, the wood blooming slightly behind the
+beat to anchor the forward motion. 34 Finger: index and middle even, note length (ghost notes,
+muting) drives the pocket. 35 Pick: down/up consistency, muting near the bridge for tight lines. 36
+Fretless: slides into pitch centres; vocal vibrato on sustained phrase endings, not drifting. 37 Slap
+1: thumb slaps on roots, pops on syncopated upbeats, tight micro-rests. 38 Slap 2: double-thumbing
+and hammer-on cascades locked so the clicks serve the groove. 39 Synth Bass 1: the low-pass sweep:
+open into phrase peaks, closed on resolutions. 40 Synth Bass 2: envelope decay and glide with the
+tempo so overlapping notes bend smoothly.
+
+Strings. 41 Violin: hide bow changes in cantabile; faster bow and nearer the bridge at peaks. 42
+Viola: the dark C and G strings; slightly wider, slower vibrato in the middle register. 43 Cello:
+wide arcs across strings; heavy low bow, light in thumb position. 44 Contrabass: the slow speak of
+thick strings: the stroke a fraction early so the pitch lands on the beat. 45 Tremolo Strings: swells,
+not accents; rapid unmeasured strokes. 46 Pizzicato Strings: tapering and subtle timing. 47 Harp:
+arpeggiated chords rolled into the top melody note; low strings damped at harmony changes. 48
+Timpani: mallet hardness by the phrase's character; heads damped at rests.
+
+Ensemble. 49 String Ensemble 1: gradual attack swells and staggered arcs; no sudden percussive
+starts. 50 String Ensemble 2: its slower attack: chords begun slightly ahead so the swell peaks on
+time. 51 Synth Strings 1: ride filter and volume continuously, like a section breathing. 52 Synth
+Strings 2: slow attack and release: space between chord changes. 53 Choir Aahs: breath capacity;
+tapering at the end of 4-8-bar spans. 54 Voice Oohs: softer rounder attacks, gentle swells, smooth
+inner voices. 55 Synth Voice: legato overlap, subtle pitch and vibrato on long tones. 56 Orchestra
+Hit: a single exclamation with space around it; never chained.
+
+Brass. 57 Trumpet: crisp tonguing; the high register for true climaxes. 58 Trombone: clean slide
+transitions; warm breath swells in the middle register. 59 Tuba: anchored rhythmic lines; a tiny
+breath lift before big upward leaps. 60 Muted Trumpet: tight, speech-like inflections, small
+scoops. 61 French Horn: its delayed bloom; swelling into singing peaks. 62 Brass Section: unified
+attacks, releases tapered together. 63 Synth Brass 1: filter envelope depth with velocity. 64 Synth
+Brass 2: slower sweeps, broad sustain, swells rather than staccato fanfares.
+
+Reed. 65 Soprano Sax: pitch centred, smooth air across the breaks. 66 Alto: legato air, vibrato
+blooming after the attack settles. 67 Tenor: breathy subtone low; growls and bends at peaks. 68
+Baritone: punchy tonguing, crisp air gaps between riffs. 69 Oboe: back-pressure (exhaling stale air
+before breathing); focused intensity, delicate tapered endings. 70 English Horn: unhurried
+cantabile, warm swells. 71 Bassoon: dry staccato low, singing legato in the tenor register. 72
+Clarinet: smooth across the break; pianissimo whispers to ringing climaxes.
+
+Pipe. 73 Piccolo: high melodies sparingly; taper loud ones. 74 Flute: frequent natural breath
+points; breathy low warmth against brilliant highs. 75 Recorder: blowing harder raises the pitch:
+dynamics by articulation (du, tu, ru) and finger vibrato (flattement). 76 Pan Flute: the chiff of
+each attack; brief air spaces between short motifs. 77 Blown Bottle: simple, hollow, rhythmic. 78
+Shakuhachi: meri/kari bends, breath noise, timbral shifts within a note. 79 Whistle: cuts, rolls,
+grace notes rather than volume. 80 Ocarina: clean tonguing, gentle breath vibrato.
+
+Synth lead. 81 Square: crisp lengths, arpeggiation, delayed vibrato. 82 Sawtooth: filter sweeps and
+pitch-wheel bends on sustained notes. 83 Calliope: bouncy detachment, grace notes. 84 Chiff: no
+repetition so fast it masks the chiff. 85 Charang: like a distorted guitar: bends, fifths, muting.
+86 Voice: breath spans, portamento over wide intervals. 87 Fifths: clear, uncluttered motion. 88
+Bass + Lead: low drive with upper clarity; no muddy runs in the bottom octave.
+
+Synth pad. 89 New Age: slow harmonic rhythm, overlapping legato. 90 Warm: open voicings, changes
+begun slightly early for the slow attack. 91 Polysynth: swells with rhythmic pulsing; the filter
+opening over 8-16-bar builds. 92 Choir: SATB spacing, breath pauses between sections. 93 Bowed: swell
+into dissonances, release tails dissolving. 94 Metallic: low harmonic density. 95 Halo: high
+sustained canopy, no rapid motion. 96 Sweep: harmonic arrivals timed so the sweep peaks on the
+downbeat.
+
+Synth effects. 97 Rain: sparse cascades, wide delays. 98 Soundtrack: slow chord changes. 99
+Crystal: delicate high motifs, generous sustain. 100 Atmosphere: long overlapping drones, subtle
+swells. 101 Brightness: sparkling attacks over soft underpinnings. 102 Goblins: eerie glides,
+non-metrical pauses. 103 Echoes: gaps between fragments so the echoes answer. 104 Sci-Fi: pitch
+sweeps and FM gestures rather than meter.
+
+Ethnic. 105 Sitar: meend over curved frets; sympathetic strings shimmering. 106 Banjo: rolls, dry
+decay, no forced sustain. 107 Shamisen: hard bachi strikes on the skin, delicate upward plucks and
+slides. 108 Koto: oshide (pressing) after the pluck to bend into resolutions. 109 Kalimba: intimate,
+cyclic, polyrhythmic. 110 Bagpipe: continuous: phrasing by grace notes, doublings, cuts. 111 Fiddle:
+rhythmic bowing (shuffles, double stops, slides), crisp attacks. 112 Shanai: circular breathing
+intensity, microtonal slides, nasal ornaments.
+
+Percussive. 113 Tinkle Bell: light accents on subdivisions. 114 Agogo: the high-low dialogue,
+syncopated timelines. 115 Steel Drums: rolls for long notes, the roll's speed tapering into phrase
+ends. 116 Woodblock: dry, pitch-varied clicks on syncopations. 117 Taiko: space around every strike;
+don against ka, tense silence. 118 Melodic Tom: fills from high to low drums; stick rebound for
+clarity. 119 Synth Drum: the falling pitch envelope for forward-falling fills. 120 Reverse Cymbal:
+started so its swell peaks and cuts on the target downbeat.
+
+Sound effects. 121 Fret Noise: soft slides between chord shifts. 122 Breath Noise: just before the
+downbeat of a wind or vocal phrase. 123 Seashore: slow asymmetric swells. 124 Bird Tweet: irregular
+bursts with pauses. 125 Telephone: cadence of ring and silence. 126 Helicopter: approach, pass,
+recession. 127 Applause: swell to a plateau after a cadence, taper slowly. 128 Gunshot: an impact
+with a long tail; never crowded.

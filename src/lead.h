@@ -369,6 +369,14 @@ class Lead : public Tube {
     }
     bowNow_[k] += (1 - std::exp(-dt / 0.06)) * (bowDir_[k] - bowNow_[k]);
   }
+  // pad-bowed's string (PJ_BOWED_STRING=1): a waveguide at the core's rate, its two parts either side of
+  // the bow (the neck's, the bridge's: velocity waves), the bridge's loss a one-pole low-pass and a gain a
+  // round trip; the bow on it by friction (the bow table, as the pipes' and the glass's). bsLen_: the
+  // loop's length less the filter's delay (core samples); bsPress_: the bow's weight (by the velocity).
+  bool bowString_ = false;
+  std::vector<float> bsNeck_, bsBridge_;
+  int bsPos_ = 0;
+  double bsLen_ = 100, bsLp_ = 0, bsA_ = 0.5, bsG_ = 0.98, bsPress_ = 0.5, bsOut_ = 0;
   void bowStart(int k) {  // a new note: either way, its own timer
     bowDir_[k] = bowNow_[k] = urand() < 0 ? -1 : 1;
     bowTurn_[k] = 5 + 4 * (0.5 + 0.5 * urand());
@@ -485,7 +493,7 @@ class Lead : public Tube {
   // (the ladder's cutoff and resonance move sample by sample to the block's settings: per block they stepped)
   double dG_ = 0, dRes_ = 0;
   double level_ = 0;
-  Rng rng_{1};
+  Rng rng_{streamSeed(Stream::kLeadBow)};
   double urand() { return rng_.sym(); }  // -1 .. 1
 };
 
@@ -548,7 +556,7 @@ class LeadPlayer : public Performer {
   double velAmt_ = 0.5, sinceOnClock_ = 0;
   double noteVibDepth_ = 1, noteVibRate_ = 1;  // this note's vibrato (a new one each attack) ...
   WheelBloom noteBloom_{0.35, 0.6, 1, 1, 0.9, false};  // ... and its coming in (src/vibwheel.h)
-  Rng rng_{4242};
+  Rng rng_{4242};  // (kept: src/rng.h)
   double urand() { return rng_.sym(); }  // -1 .. 1
 };
 

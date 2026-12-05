@@ -39,7 +39,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
     const std::size_t i = std::min(std::size_t(x), beatTimes.size() - 2);
     return beatTimes[i] + (x - double(i)) * (beatTimes[i + 1] - beatTimes[i]);
   };
-  Rng rng(randomSeed(int(notes.size()), 4711));
+  Rng rng(streamSeed(Stream::kBandLife, notes.size()));
   auto gauss = [&] { return (rng.sym() + rng.sym() + rng.sym()) / 1.7; };
   const double calls = knob("PJ_BAND_CALLS", 1), space = knob("PJ_BAND_SPACE", 6);
   // The tune's bars.
@@ -132,7 +132,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   };
   // Says a word with its last stress at this time, over by `until`; false if it cannot be.
   auto sayAt = [&](CallWord w, int who, double t, double notBefore, double until, double strength) {
-    auto s = std::make_shared<SpokenCall>(speakCall(w, who, strength, randomSeed(int(saying++), int(notes.size()))));
+    auto s = std::make_shared<SpokenCall>(speakCall(w, who, strength, streamSeed(Stream::kBandCall, uint32_t(saying++), uint32_t(notes.size() & 0xffff))));
     const double begin = t - s->beatAt, over = begin + double(s->x.size()) / 48000;
     if (begin < std::max(notBefore, voiceFree[who]) || over > until) return false;
     if (debug) std::fprintf(stderr, "    (%7.2f s  %d: \"%s\", the stress at %.2f, over %.2f s before the end of the solo)\n", begin, who, callWordText(w), t, until - over);
@@ -252,7 +252,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   // fast"), with pauses of eight bars (none, or a single foot) between some. The edges lie a few bars into a solo where one is near.
   int stomps = 0, claps = 0, taps = 0, rests = 0;
   {
-    Rng tr(randomSeed(int(notes.size()), 4713));  // (its own draws: the calls stay)
+    Rng tr(streamSeed(Stream::kBandTurns, notes.size()));  // (its own draws: the calls stay)
     auto tg = [&] { return (tr.sym() + tr.sym() + tr.sym()) / 1.7; };
     const double barLen = at(barAt(nBars / 2 + 1)) - at(barAt(nBars / 2));
     const bool slow = barLen >= 1.6, bars4 = std::lround(barAt(nBars / 2 + 1) - barAt(nBars / 2)) == 4;
@@ -472,7 +472,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   return plan;
 }
 
-BandPerson::BandPerson(int who, const std::vector<LifeEvent>& ev, double fs, double t0) : who_(who), fs_(fs), t_(t0), rng_(randomSeed(who, 6101)), tapRng_(randomSeed(who, 6301)) {
+BandPerson::BandPerson(int who, const std::vector<LifeEvent>& ev, double fs, double t0) : who_(who), fs_(fs), t_(t0), rng_(streamSeed(Stream::kBandPerson, uint32_t(who))), tapRng_(streamSeed(Stream::kBandTap, uint32_t(who))) {
   for (const LifeEvent& e : ev)
     if (e.who == who && e.t >= t0) ev_.push_back(e);
   // The floor: boards on joists (src/pianoinst.cc's stage floor), each place its own.
@@ -482,14 +482,14 @@ BandPerson::BandPerson(int who, const std::vector<LifeEvent>& ev, double fs, dou
     c_[k] = float(g * std::cos(2 * M_PI * f / fs_));
     s_[k] = float(g * std::sin(2 * M_PI * f / fs_));
   }
-  v_.init(fs_, unsigned(900 + who), 5 + who);
+  v_.init(fs_, streamSeed(Stream::kBandSinger, uint32_t(who)), 5 + who);
   // (0 the guitarist, 1 the bass player, 2 the banjo player, 3 the fiddler: a woman)
   static const double kPitch[4] = {205, 150, 235, 330}, kNote[4] = {47, 41, 50, 70};
   f_ = kPitch[who & 3];
   note_ = kNote[who & 3];
   for (const LifeEvent& e : ev_)
     if (e.kind == LifeEvent::kClap) {
-      if (const Instrument* c = findInstrument("hand-clap")) hands_.reset(new ClapModel(*c, unsigned(randomSeed(who, 6203)), 1));
+      if (const Instrument* c = findInstrument("hand-clap")) hands_.reset(new ClapModel(*c, streamSeed(Stream::kBandClap, uint32_t(who)), 1));
       break;
     }
 }
@@ -561,7 +561,7 @@ void BandPerson::setBox(int box) {
       // The fiddle (as src/modalinst.cc's body, the strings damped).
       {{275, 420, 470, 540, 700, 1000, 1400, 2000, 2800}, {18, 22, 25, 25, 20, 18, 18, 16, 14}, {0.8f, 0.4f, 1.0f, 0.9f, 0.5f, 0.45f, 0.4f, 0.3f, 0.2f}}};
   const Box& b = kBox[box & 3];
-  Rng own(randomSeed(who_, 6302 + box));
+  Rng own(streamSeed(Stream::kBandBox, uint32_t(who_), uint32_t(box)));
   for (int k = 0; k < kBoxModes; ++k) {
     const double f = b.f[k] * (1 + 0.03 * own.sym()), r = std::exp(-M_PI * f / (b.q[k] * fs_));
     bc_[k] = float(r * std::cos(2 * M_PI * f / fs_));

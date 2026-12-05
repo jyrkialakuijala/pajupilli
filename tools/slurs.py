@@ -48,7 +48,11 @@ BIN = os.environ.get('PJ_PRACTICE_BIN') or os.path.join(ROOT, 'pajupilli')
 TAG = os.environ.get('PJ_PRACTICE_TAG', '')
 WORK = os.path.join(ROOT, 'research', 'gm_compare', 'work', 'slur', 'tmp')
 DATA = os.path.join(ROOT, 'tools', 'slurs')
-HEADER = os.path.join(ROOT, 'src', 'slur_data.h')
+# (PJ_SLUR_HEADER: emit writes there instead, for a private build while another run owns src/slur_data.h)
+HEADER = os.environ.get('PJ_SLUR_HEADER') or os.path.join(ROOT, 'src', 'slur_data.h')
+# (PJ_PRACTICE_KEYS, e.g. '83,84': practice and attacks redo only what touches these keys and keep the json's
+# other rows: after a few notes' fingerings changed, 2026-12-04)
+KEYS = set(int(k) for k in os.environ.get('PJ_PRACTICE_KEYS', '').split(',') if k.strip())
 
 # The instruments that practise: sounding range, and the gesture's numbers (src/slurs.h:
 # the same order as SlurGesture's fields), each with its range for the search.
@@ -65,7 +69,7 @@ INSTRUMENTS = {
     'tenor-sax': dict(lo=44, hi=73, kind='reed'),
     'soprano-sax': dict(lo=56, hi=84, kind='reed'),
     'baritone-sax': dict(lo=37, hi=66, kind='reed', intervals=list(range(1, 13)), thorough=True),
-    'bassoon': dict(lo=34, hi=63, kind='reed'),
+    'bassoon': dict(lo=34, hi=65, kind='reed'),
     'english-horn': dict(lo=51, hi=78, kind='reed'),
     'clarinet': dict(lo=50, hi=82, kind='reed'),
     'oboe': dict(lo=58, hi=85, kind='reed'),
@@ -167,11 +171,16 @@ def render(inst, seq, dyn, knobs=None, keep=None, tag='x'):
     return fs, x.astype(np.float64)
 
 
+# (PJ_TRACK_FULLRATE=0: the peak's clarity read at the reduced rate only, as before 2026-12-04)
+FULLRATE = os.environ.get('PJ_TRACK_FULLRATE', '1') != '0'
+
+
 def track(x, fs, flo, fhi, hop=0.002):
     """Pitch (Hz, 0 where none), clarity and level (dB) per frame: McLeod's normalized
     square difference over 2.6 periods of the lowest pitch looked for."""
     # (no more samples than the pitch needs: the work goes with the square of the rate)
     q = int(min(8, fs // (40 * flo), fs // (8 * fhi)))  # (the shortest period 8 samples or more)
+    x0, fs0 = x, fs
     if q > 1:
         x = resample_poly(x, 1, q)
         fs = fs / q
@@ -209,6 +218,45 @@ def track(x, fs, flo, fhi, hop=0.002):
         off = 0.5 * (y0 - y2) / d if d < 0 else 0.0
         f[i] = fs / (p + off)
         cl[i] = y1
+    if q > 1 and FULLRATE:
+        # (the peak read again at the full rate: at the reduced one the period falls between two
+        # lags, and a bright note's strong upper partials, out of phase there by up to a third of a
+        # sample, took its clarity down: the oboe's B3, its 7th-11th partials as strong as the
+        # fundamental, 32.4 samples a period at 8 kHz, read 0.77 at a lag of 32, steady and in tune,
+        # and failed the 0.8 a note needs; 2026-12-04)
+        W = w * q
+        S = starts * q
+        c0 = np.concatenate([[0.0], np.cumsum(x0 * x0)])
+        N = len(x0)
+        for i in np.nonzero(f > 0)[0]:
+            L = int(round(fs0 / f[i]))
+            s = S[i]
+            a0 = x0[s:s + W]
+            e0 = c0[s + W] - c0[s]
+
+            def r(l):
+                return 2 * np.dot(a0, x0[s + l:s + l + W]) / (e0 + c0[s + l + W] - c0[s + l] + 1e-20)
+            # (to the peak itself first: the reduced rate's estimate can be a sample or more off at the
+            # full one, and three lags on the peak's slope read it low)
+            if s + L + q + 2 + W > N or L < q + 2:
+                continue
+            y1 = r(L)
+            for _ in range(2 * q):
+                yl, yr = r(L - 1), r(L + 1)
+                if yl > y1 and yl >= yr:
+                    L, y1 = L - 1, yl
+                elif yr > y1:
+                    L, y1 = L + 1, yr
+                else:
+                    break
+            if s + L + 1 + W > N or L < 2:
+                continue
+            y0, y2 = r(L - 1), r(L + 1)
+            d = y0 - 2 * y1 + y2
+            off = 0.5 * (y0 - y2) / d if d < 0 and abs(0.5 * (y0 - y2) / d) <= 1 else 0.0
+            # (the clarity only: the pitch stays the reduced rate's, smoother from frame to frame; read
+            # here, the clarinet's C4 jittered by +-8 c)
+            cl[i] = y1 - 0.25 * (y0 - y2) * off
     lev = 10 * np.log10(ea / w + 1e-20)
     t = (starts + n / 2) / fs
     return t, f, cl, lev
@@ -706,10 +754,13 @@ def practice(inst, jobs, quick):
     S = Searcher(inst, jobs)
     info = INSTRUMENTS[inst]
     general = []
+    if KEYS:  # (only the slurs touching KEYS again: the general ways and the other slurs' own kept)
+        with open(os.path.join(DATA, inst + TAG + '.json')) as f:
+            general = json.load(f)['general']
     # 1. The general way with each interval. Out of a settled note first: mezzo-forte (each
     #    interval starting from the one before), then soft and loud from there. Then the same
     #    slur out of a note that has only just spoken, starting from the settled way.
-    for sign in (1, -1):
+    for sign in ((1, -1) if not KEYS else ()):
         prev = dict(PLAIN, **START[inst][sign])
         for iv in intervals(inst):
             cells = [(a, a + sign * iv, 0.5, SLOW) for a in anchors(inst, sign * iv, 6 if quick else 3)]
@@ -751,6 +802,11 @@ def practice(inst, jobs, quick):
     base = [None if r.get('skip') else min(FAIL, cost(r)) for r in rs]
     own = []
     hard = []
+    kept = []
+    if KEYS:
+        with open(os.path.join(DATA, inst + TAG + '.json')) as f:
+            kept = [o for o in json.load(f)['own'] if o['from'] not in KEYS and o['from'] + o['interval'] not in KEYS]
+        own = list(kept)  # (the neighbours' own ways, to start from)
     # (typical: what the general way costs across the instrument on the same occasions, the median)
     groups = {}
     for (a, b, d, sp), c in zip(cells, base):
@@ -761,6 +817,8 @@ def practice(inst, jobs, quick):
             continue
         typical = float(np.median(groups[(b - a, d, sp)]))
         thorough = info.get('thorough')
+        if KEYS and a not in KEYS and b not in KEYS:
+            continue
         if c >= FAIL or c > (max(1.2 * typical, typical + 15) if thorough else max(1.6 * typical, typical + 50)):
             hard.append((a, b, d, sp, c))
     print('%s: %d slurs, %d need their own way' % (inst, len(cells), len(hard)), flush=True)
@@ -792,6 +850,8 @@ def practice(inst, jobs, quick):
     if os.path.exists(path):
         with open(path) as f:
             old = json.load(f)
+    if KEYS:  # (the table's order: as a whole practice writes it)
+        own = sorted(own, key=lambda o: (o['from'], o['interval'], o['dyn'], -o.get('pre', SLOW)))
     data = dict(old, inst=inst + TAG, general=general, own=own, trills=old.get('trills', []), renders=S.n + S2.n + 3 * len(cells))
     with open(path, 'w') as f:
         json.dump(data, f, indent=1)
@@ -842,6 +902,28 @@ def aknobs(g):
     return k
 
 
+# A note sounding its octave (the reed or lips on the 2nd mode) can read as the note itself: the
+# tracker's period two of the octave's (the English horn's G3, its practised start at v80: 387 Hz, the
+# odd partials gone, read -22 c on G3, 2026-12-04). The odd partials of the note's own series against
+# the even ones (dB) over the end; under this it is its octave.
+OCTAVE_DB = -20.0
+
+
+def odd_even(x, fs, f0, s0, s1):
+    """The partials 1 and 3 of f0 against 2 and 4 (dB) in x[s0:s1]."""
+    y = x[max(0, s0):s1]
+    if len(y) < 64:
+        return 0.0
+    y = y * np.hanning(len(y))
+    n = np.arange(len(y))
+
+    def p(f):
+        return abs(np.dot(y, np.exp(-2j * np.pi * f / fs * n))) ** 2
+    odd = sum(p(k * f0) for k in (1, 3) if k * f0 < 0.45 * fs)
+    even = sum(p(k * f0) for k in (2, 4) if k * f0 < 0.45 * fs)
+    return float(10 * np.log10((odd + 1e-30) / (even + 1e-30)))
+
+
 def analyse_attack(x, fs, m, t0, hold=AHOLD, left=None):
     """A tongued note from t0 (s): how it speaks. left: the key sounding before it (a tongued
     interval): while that is still heard the new note has not arrived (it counts in the time to
@@ -860,6 +942,10 @@ def analyse_attack(x, fs, m, t0, hold=AHOLD, left=None):
     pb, Lb = float(np.median(c_end)), float(np.median(lev[w]))
     if abs(pb) > 40:
         res['why'] = 'ends %+.0f c' % pb
+        return res
+    oe = odd_even(x, fs, fm * 2 ** (pb / 1200), int((t0 + hold - 0.25) * fs), int((t0 + hold - 0.02) * fs))
+    if oe < OCTAVE_DB:
+        res['why'] = 'ends in its octave (odd partials %.0f dB under)' % -oe
         return res
     sway = float(np.percentile(c_end, 90) - np.percentile(c_end, 10)) / 2
     lsway = float(np.percentile(lev[w], 90) - np.percentile(lev[w], 10)) / 2
@@ -920,7 +1006,10 @@ APLAIN_KEYS = {'oboe': (62,)}
 # (and the start chosen is checked on twelve draws more, against the plain way: AttackSearcher.holds)
 # (from silence and re-tongued after a short rest: the oboe's D4 held from silence and went to its
 # octave re-tongued)
-AVOCC = [(v, 0, again, None, s) for v in (80, 110) for again in (False, True) for s in (4, 5, 6)]
+# (and soft, from silence: the bassoon's B1, C#2, D#2 starts practised at 0.3 with keys 64 and 100 left the
+# note silent at v10-v30, where the plain way speaks; 2026-12-04)
+AVOCC = ([(v, 0, again, None, s) for v in (80, 110) for again in (False, True) for s in (4, 5, 6)]
+         + [(v, 0, False, None, s) for v in (20, 40) for s in (4, 5, 6)])
 
 
 def attack(inst, m, dyn, knobs, occ, tag='a', keep=None):
@@ -1048,9 +1137,15 @@ def attacks(inst, jobs, quick):
             old = {(r['key'], r['dyn']): r['g'] for r in json.load(f).get('attacks', [])}
     except (OSError, ValueError):
         old = {}
+    keep = []
+    if KEYS:  # (only KEYS practised again; the other starts kept as they are)
+        with open(os.path.join(DATA, inst + TAG + '.json')) as f:
+            keep = [r for r in json.load(f).get('attacks', []) if r['key'] not in KEYS]
     for d in ([0.5] if quick else DYNS):
         prev = None
         for m in range(info['lo'], info['hi'] + 1, 3 if quick else 1):
+            if KEYS and m not in KEYS:
+                continue
             plain = dict(APLAIN)
             mine = old.get((m, d))
             starts = [plain] + ([dict(plain, **mine)] if mine and mine != plain else []) + ([prev] if prev else []) + aseeds(inst, plain)
@@ -1074,6 +1169,9 @@ def attacks(inst, jobs, quick):
     path = os.path.join(DATA, inst + TAG + '.json')
     with open(path) as f:
         data = json.load(f)
+    if KEYS:
+        print('%s: practised again %s' % (inst, ', '.join('%s %.2f %.0f -> %.0f' % (name(r['key']), r['dyn'], r['before'], r['cost']) for r in rows)))
+        rows = sorted(keep + rows, key=lambda r: (DYNS.index(r['dyn']) if r['dyn'] in DYNS else 9, r['key']))
     data['attacks'] = rows
     data['attack_renders'] = S.n
     with open(path, 'w') as f:

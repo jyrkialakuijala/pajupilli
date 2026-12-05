@@ -15,6 +15,7 @@ namespace {
 constexpr double kRho = Bore::kRho, kC = Bore::kC;
 // The concert flute; the other instruments are resized from it.
 constexpr double kCork = 0.0175;     // cork face to embouchure centre (m)
+constexpr double kPiccJoint = 75.0;  // the piccolo's head joint: embouchure to the body (mm; the flute's 150 halved)
 constexpr double kEmbLong = 11.6e-3; // embouchure hole along the bore axis (m)
 constexpr double kEmbRin = 6.4e-3;   // undercut: equivalent radius at the bore (m)
 constexpr double kEmbChimney = 4.3e-3;
@@ -61,6 +62,17 @@ constexpr HoleSpec kSpec[kHoles] = {
 }  // namespace
 
 double Flute::boreDiameter(double x) const {
+  // The piccolo's own bore (PJ_PICC_CONE, 1): a cylindrical head and a body narrowing to the foot, as
+  // the modern (Boehm conical) piccolo has, not the flute's tapered head on a cylinder resized. Head
+  // PJ_PICC_HEAD mm wide (10.4, the resized body's) to the joint; the body from there to the open end
+  // PJ_PICC_END mm (8.4: some 20 %, as the books give it; no maker's figures found). 0: the flute's
+  // bore x0.55, as before 2026-12-04.
+  if (picc_) {
+    const double e = (x - cork_) * 1e3;             // mm from the embouchure
+    const double joint = kPiccJoint, end = footEndMm_;
+    if (e <= joint) return piccHead_ * 1e-3;
+    return 1e-3 * (piccHead_ + (piccEnd_ - piccHead_) * std::min(1.0, (e - joint) / std::max(1.0, end - joint)));
+  }
   return inst_.bore * 1e-3 * fluteBore((x - cork_) / inst_.scale * 1e3);
 }
 
@@ -125,6 +137,10 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
     cork_ = kCork * inst.scale * corkX;
     head_ = knob("PJ_HEAD", inst.head) * 1e-3;
     foot_ = knob("PJ_FOOT", inst.foot) * 1e-3 * inst.scale - head_;
+    picc_ = std::strcmp(inst.name, "piccolo") == 0 && knob("PJ_PICC_CONE", 1) > 0;
+    piccHead_ = knob("PJ_PICC_HEAD", 10.4);
+    piccEnd_ = knob("PJ_PICC_END", 8.4);
+    footEndMm_ = foot_ * 1e3;
     embLong_ = kEmbLong * inst.emb;
     embRin_ = kEmbRin * inst.emb;
     embChimney_ = kEmbChimney * inst.emb;
@@ -308,7 +324,7 @@ void Flute::buildGlass(const PipeDef& p, int midi) {
   std::sort(ms, ms + nm, [](const M& a, const M& b) { return a.f < b.f; });
   nm = std::min(nm, kGlassModes / 2);
   // Each bottle its own: the pairs' split (0.1 .. 0.5 %) and the asymmetry's angle.
-  Rng rng(randomSeed(1, midi));
+  Rng rng(streamSeed(Stream::kFluteKey, uint32_t(midi)));
   // A mode's velocity on resonance: v = beta p Q / (rho h w); its flow beta v A. A velocity
   // resonator: no response at DC, little at the note far below it. So far a
   // real bottle: its glass ~100 dB under its note, never heard. Ours is heard (PJ_GLASS_DB,

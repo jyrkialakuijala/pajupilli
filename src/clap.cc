@@ -17,7 +17,7 @@ constexpr double kPi = 3.14159265358979323846;
 
 bool handClap(const Instrument& inst) { return std::strcmp(inst.name, "hand-clap") == 0; }
 
-ClapModel::ClapModel(const Instrument& inst, unsigned seed, int people) : Tube(inst), rng_(seed) {
+ClapModel::ClapModel(const Instrument& inst, uint64_t seed, int people) : Tube(inst), rng_(seed) {
   gain_ = knob("PJ_CLAP_GAIN", 10.0);  // (by its peak: ~0.6 at velocity 100; a clap is short, its loudness over a second low)
   hits_.reserve(32);
   hgain_ = knob("PJ_CLAP_HGAIN", 0.04);

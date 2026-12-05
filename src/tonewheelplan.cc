@@ -148,6 +148,14 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     }
     for (auto& [t, c] : perOnset) { ++allOnsets; if (c >= 3) ++chordOnsets; }
   }
+  // (The piece's mean tempo over the organ's notes, by the file's tempo map, where it was the file's first
+  // tempo only: every count in seconds below (how busy, the lifts, the pauses, the nudges) uses it.
+  // PJ_TONEWHEEL_MEANTEMPO=0: the first tempo, as before.)
+  static const bool kMeanTempo = knob("PJ_TONEWHEEL_MEANTEMPO", 1) > 0;
+  if (kMeanTempo && secondsAt && last > first) {
+    const double s = secondsAt(last) - secondsAt(first);
+    if (s > 0.5) bpm = std::clamp((last - first) / double(tpq) * 60 / s, 20.0, 400.0);
+  }
   const double secs = std::max(1.0, (last - first) / double(tpq) * 60 / std::max(bpm, 20.0));
   const double busy = upperOnsets / secs, chordal = double(chordOnsets) / std::max(allOnsets, 1);
   TonewheelRegistration& r = plan.reg;

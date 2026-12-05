@@ -45,6 +45,7 @@
 #include <vector>
 
 #include "bassplan.h"
+#include "basstune.h"
 #include "guitar.h"
 #include "guitaramp.h"
 #include "performer.h"
@@ -63,11 +64,15 @@ class FretlessBassModel : public Tube {
   double testResponse() const override { return last_; }
   const float* takeSide(int n) override;
   void resetAir() override;
+  // The strings retuned (src/basstune.h), as the two-pickup bass's (src/ebass.h).
+  void setTuning(const BassTuning& t);
+  const BassTuning& tuning() const { return tuning_; }
 
  private:
   void controlStep() override {}
   float sample() override;
   Guitar g_;
+  BassTuning tuning_;
   int nanSeen_ = 0;  // g_.nanResets() already answered with a resetAir()
   float strings();   // g_.sample(), with the tests' kick in and a caught NaN answered
   std::unique_ptr<GuitarAmp> amp_;
@@ -93,9 +98,14 @@ class FretlessBassPlayer : public Performer, public SlurringBass {
   void seed(unsigned s) override;
   void setBand(const SoundingSet* band, int self) override { band_ = band; self_ = self; }
   double tuning(int key) const override;
+  // (-play) The director's tuning (src/basstune.h): the strings rebuilt, the hand counting from the new open strings.
+  void setBassTuning(const BassTuning& t);
 
  private:
-  static constexpr int kStrings = 4;
+  static constexpr int kStrings = 5;  // (at most: the five-string; n_ of them on this bass)
+  int n_ = 4, low_ = 0;               // the strings, the E string's index
+  int kOpen[kStrings] = {28, 33, 38, 43, 0};
+  void tuneHand(const BassTuning& t);
   struct Pend { int midi, vel; double t; bool on; BassStroke plan = {}; };
   // What each string is doing.
   struct Line {
@@ -134,7 +144,7 @@ class FretlessBassPlayer : public Performer, public SlurringBass {
   std::vector<Pend> pend_;
   double t_ = 0, wait_ = 0, sinceNote_ = 10, hand_ = 3;
   int last_ = -1, finger_ = 0;
-  Rng rng_{9001};
+  Rng rng_{streamSeed(Stream::kFretlessPlayer)};
   const SoundingSet* band_ = nullptr;
   int self_ = -1;
   bool bendSeen_ = false;

@@ -80,6 +80,7 @@ void Reed::settle() {
   cur_.glottis = target_.glottis;
   cur_.reed = target_.reed;  // the lips on the reed
   cur_.reedDamp = target_.reedDamp;
+  cur_.lipPress = target_.lipPress;  // (the rest opening, by the bite)
   cur_.tract = target_.tract;
   cur_.tractHz = target_.tractHz;
   cur_.noise = target_.noise;
@@ -93,6 +94,7 @@ void Reed::controlStep() {
   glide(cur_.lung, target_.lung);
   glide(cur_.reed, target_.reed);
   glide(cur_.reedDamp, target_.reedDamp);
+  glide(cur_.lipPress, target_.lipPress);
   glide(cur_.noise, target_.noise);
   glide(cur_.air, target_.air);
   cur_.tract += (1 - std::exp(-blockDt / 0.004)) * (std::clamp(target_.tract, 0.0, 1.0) - cur_.tract);
@@ -102,7 +104,8 @@ void Reed::controlStep() {
   // The lips: more force closes the reed (smaller rest opening) and stiffens
   // and damps it; the tongue on the reed damps it further.
   const double lip = std::clamp(cur_.reed, 0.2, 3.0);
-  H_ = rp_.h0 * fastPow(lip, -kLipH_);
+  // (and the bite of the dynamics, Embouchure::lipPress: the rest opening alone, src/reedplayer.cc)
+  H_ = rp_.h0 * fastPow(lip, -kLipH_) * cur_.lipPress;
   const double fr = rp_.fr * kFr_;
   const double wr = 2 * M_PI * fr * std::pow(lip, 0.25);
   const double mu = rp_.k / (2 * M_PI * fr) / (2 * M_PI * fr);  // mass per area (kg/m^2)

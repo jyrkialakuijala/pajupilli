@@ -355,8 +355,10 @@ def bassoon():
     core = chromatic(holes, 'A#1')
     for m in range(midi('F#3'), midi('F4') + 1):
         core[m] = (with_vent(holes, core[m - 12][0], 'vent1' if m <= midi('A#3') else 'vent2'), 2, 0.8)
-    return dict(name='bassoon', title='Bassoon, Bb1..Eb4', family='bassoon', kind='dreed', transpose=0,
-                lo=midi('A#1'), hi=midi('D#4'), fs=24000, gain=0.6, offset=20, end=xs(midi('A#1')) + 60, bore_fn=bore,
+    # (E4 and F4, 2026-12-04: their octave fingerings hold on firmer lips and harder breath, the
+    # calibration's last resort, src/calibrate.cc; F#4 up still break in a piece)
+    return dict(name='bassoon', title='Bassoon, Bb1..F4', family='bassoon', kind='dreed', transpose=0,
+                lo=midi('A#1'), hi=midi('F4'), fs=24000, gain=0.6, offset=20, end=xs(midi('A#1')) + 60, bore_fn=bore,
                 holes=holes, core=core, gap=10, extra=[('top', 2.0, 0.8, 4.0)],
                 doc="""A long narrow cone and a double reed; small holes with long oblique
                 chimneys; flick-key vents for the second register.""",

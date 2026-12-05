@@ -1487,7 +1487,7 @@ void OrganModel::writePitchLog() const {
 void OrganModel::addRank(int stop) {
   const Stop& st = kStops[stop];
   const double fs = fs_;
-  Rng rng(0x5EED0000u + stop);
+  Rng rng(streamSeed(Stream::kOrganStop, uint32_t(stop)));
   // (its offset against the other ranks, -1 .. 1 of PJ_ORGAN_RANK_HZ; the
   // two stopped flutes set: the Rohrgedackt at 0 Hz, the Gedackt +0.15 Hz,
   // PJ_ORGAN_ROHR_HZ, PJ_ORGAN_GEDACKT_HZ: their pair's slow beat)
@@ -1537,7 +1537,7 @@ void OrganModel::addRank(int stop) {
     if (isReed(st.fam)) {
       pp.os = 1;  // (a reed runs 2x oversampled inside)
       pp.p.reed = true;
-      pp.p.r.setup(fs, hz, reedVoicing(st.fam, hz, voiceOf(st.token)), randomSeed(stop, m));
+      pp.p.r.setup(fs, hz, reedVoicing(st.fam, hz, voiceOf(st.token)), streamSeed(Stream::kOrganReedPipe, uint32_t(stop), uint32_t(m)));
       // (every reed's release as the Posaune's in kind (Organ.md "The release puff"): its turbulence
       // follows the foot's pressure down as p^PJ_REED_RELNOISE and not back up, so the gap the stopped
       // tongue leaves open does not hiss; its tongue damped as the pallet closes, PJ_REED_RELDAMP x its
@@ -1563,7 +1563,7 @@ void OrganModel::addRank(int stop) {
         static const double kPedalPuff = fastPow(10.0, knob("PJ_PEDAL_PUFF_DB", -3) / 20);
         v.puff *= 0.5 * kPedalPuff;
       }
-      pp.p.f.setup(fs * pp.os, hz, v, randomSeed(stop, m), pp.os);
+      pp.p.f.setup(fs * pp.os, hz, v, streamSeed(Stream::kOrganFluePipe, uint32_t(stop), uint32_t(m)), pp.os);
     }
     }
     pp.hz = hz;
@@ -1659,8 +1659,7 @@ void OrganModel::addRank(int stop) {
       // intermediate walls near it give a broad peak or dip, its way out more or less highs.
       static const double kDb = knob("PJ_POSAUNE_ATTACK_DB", -2), kColor = knob("PJ_POSAUNE_COLOR_DB", 2.5);
       static const double kHoldMs = knob("PJ_POSAUNE_ATTACK_MS", 170), kFadeMs = knob("PJ_POSAUNE_ATTACK_FADE", 60);
-      // (its own stream: the pipe's seed in a range of its own, 1 << 40 over the pipe noises' randomSeed(stop, m))
-      Rng placeRng((uint64_t(1) << 40) | randomSeed(stop, m));
+      Rng placeRng(streamSeed(Stream::kOrganPipePlace, uint32_t(stop), uint32_t(m)));  // (its own stream)
       auto draw = [&placeRng] { return placeRng.unit(); };
       const double fc = 400 * std::exp2(2 * draw()), peakDb = kColor * (2 * draw() - 1), tiltDb = 0.6 * kColor * (2 * draw() - 1);
       const double A = fastPow(10.0, peakDb / 40), w = 2 * M_PI * fc / fs, al = std::sin(w) / (2 * 0.8), a0 = 1 + al / A;
@@ -2481,7 +2480,7 @@ void OrganModel::buildPaths() {
         w.z = nave_.caseBox(placeOf(pp.enc).caseId).hi.z + 0.05;
         from = nave_.addSource(w, OrganRoom::kNoCase, false, 0.25, 0.0, setOf(pp.enc), pp.hz);
       }
-      Rng h((uint64_t(uint32_t(pp.enc)) << 32) | randomSeed(pp.stop, pp.key));  // (the pipe's own: its stop, key, enclosure)
+      Rng h(streamSeed(Stream::kOrganPipeAim, uint32_t(pp.stop), uint32_t(pp.key), uint32_t(pp.enc)));  // (the pipe's own: its stop, key, enclosure)
       auto draw = [&] { return h.sym(); };
       const double yaw = draw() * 55 * M_PI / 180, pitch = draw() * 20 * M_PI / 180;
       pp.rpuff = nave_.addAimed(from, {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)}, kLobe);

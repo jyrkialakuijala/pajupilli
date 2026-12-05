@@ -146,6 +146,10 @@ The same decision belongs to every "solo" program a file may use for a section.
   or a line named "Sopranos" are a section of 4-8 singers, each its own voice (formants a few
   percent apart, vibrato rate 5-6.5 Hz each, onsets within 30 ms). The lead singer's own decision
   (one voice) stays; a backing-vocals track with chords becomes 2-4 singers, one a line.
+  **Built 2026-12-04 for the lead singer's own part** (`src/midifile.cc`, `JazzSinger::follow`): the lead keeps the
+  top of the notes begun together, each lower line a harmony singer of its own voice, on the lead's syllables and play,
+  tuned by ear against the lead, 3 dB under it (`PJ_SINGER_HARMONY` 3, `PJ_SINGER_HARMONY_DB` -3). Not yet: lines
+  that do not begin together (a held note under a moving one), a track named "Backing vocals", the winds.
 - Both reuse `bowedVoices`' reading (the part's onsets, lines, unisons, name, setting), with the
   stoppability rule replaced by the instrument's own: none for a wind or a voice (any chord is
   several players).

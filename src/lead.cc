@@ -189,7 +189,7 @@ static double pipeTopRatio(int key) {
       return true;
     };
     for (int k = 0; k < 128; ++k) {
-      Rng r((uint64_t(1) << 32) | uint64_t(k));  // (a stream per key)
+      Rng r((uint64_t(1) << 32) | uint64_t(k));  // (kept: src/rng.h)  // (a stream per key)
       auto u01 = [&r] { return r.unit(); };
       const double ud = u01();
       const int den = ud < 0.6 ? 16 : ud < 0.8 ? 12 : 10;
@@ -359,8 +359,10 @@ const LeadPatch kPatches[] = {
     // own place, the room reaching back into them), the chorus, and a
     // regenerating bucket-brigade echo after the amplifier (340 ms, darker
     // each time round). The amplifier opens in ~60 ms (was 0.75 s: GM's
-    // Halo speaks within ~20-100 ms); the echo building up gives the swell
-    // after (~0.5 s to full).
+    // Halo speaks within ~20-100 ms). (The echo building up was to give a
+    // swell after, ~0.5 s to full; measured 2026-12-04 there is none: C4
+    // within +-2 dB of its held level from 50 ms on, the cascade's
+    // compressor and leveller holding it.)
     [] { LeadPatch p{"pad-halo"}; p.vibKnob = 17 / 127.0; p.sine = 0.7; p.saw = 0.2; p.pulse = 0.4; p.pw = 0.25; p.cascade = 1; p.breath = 0.25;
          p.comb = 0.7; p.chorus = 0.6; p.echo = 0.45; p.echoMs = 340; p.echoFb = 0.55; p.ampA = 0.04; p.ampD = 2;
          p.ampS = 0.9; p.cutoff = 14; p.fltEnv = 0.2; p.resScale = 0.2; p.relMul = 3; return p; }(),
@@ -516,6 +518,11 @@ Lead::Lead(const Instrument& inst) : Tube(inst) {
   }
   if (!simple_) {
     comb_.assign(4096 * os_, 0.0f);
+    bowString_ = patch_->bow > 0 && knob("PJ_BOWED_STRING", 1) > 0;
+    if (bowString_) {  // (down to 16 Hz at the core's rate)
+      bsNeck_.assign(size_t(fsC_ / 16) + 4, 0.0f);
+      bsBridge_.assign(size_t(fsC_ / 16) + 4, 0.0f);
+    }
     bbd_.assign(2048, 0.0f);
     // The mid scoop: a notch at 650 Hz, Q 0.6 (RBJ), half deep.
     const double w = 2 * M_PI * 650 / fsC_, al = std::sin(w) / (2 * 0.6), a0 = 1 + al;
@@ -531,7 +538,7 @@ Lead::Lead(const Instrument& inst) : Tube(inst) {
   }
   if (patch_->singers > 0) {
     singers_.resize(patch_->singers);
-    for (int k = 0; k < patch_->singers; ++k) singers_[k].init(fs_, 0, k);
+    for (int k = 0; k < patch_->singers; ++k) singers_[k].init(fs_, streamSeed(Stream::kLeadSinger, 0, uint32_t(k)), k);
   }
   roomLeak_ = std::exp(-1 / fs_);  // the room's credit fades over ~1 s
   kAnalog_ = knob("PJ_ANALOG", 1);
@@ -553,7 +560,7 @@ Lead::~Lead() {
 
 void Lead::seed(unsigned s) {
   Tube::seed(s);
-  rng_.reseed((uint64_t(99991) << 32) | s);
+  rng_.reseed((uint64_t(99991) << 32) | s);  // (kept: src/rng.h)
   // The parts (seed 0: nominal, at 25 C): C within 5 %, the divider within 1 %,
   // the voice's own temperature.
   const bool nominal = s == 0;
@@ -596,7 +603,7 @@ void Lead::seed(unsigned s) {
     C2_ = nominal ? 1e-9 : 1e-9 * (1 + 0.05 * urand());
     pwmPh_ = nominal ? 0 : M_PI * urand();
   }
-  for (size_t k = 0; k < singers_.size(); ++k) singers_[k].init(fs_, s, int(k));
+  for (size_t k = 0; k < singers_.size(); ++k) singers_[k].init(fs_, streamSeed(Stream::kLeadSinger, s, uint32_t(k)), int(k));
   if (!simple_ && patch_->cascade > 0)  // each resonator's delay on the whole sound, its own (0.2-0.6 s)
     for (double& d : cDelay_) d = s == 0 ? d : 0.2 + 0.4 * (0.5 + 0.5 * urand());
   if (!simple_ && patch_->plate > 0) {
@@ -719,6 +726,9 @@ void Lead::resetAir() {
     v2_ = vlo_; dead2_ = prev2_ = out2_ = 0;
     brLp_ = brHp_ = chiffEnv_ = chiffA_ = chiffB_ = 0;
     std::fill(comb_.begin(), comb_.end(), 0.0f);
+    std::fill(bsNeck_.begin(), bsNeck_.end(), 0.0f);
+    std::fill(bsBridge_.begin(), bsBridge_.end(), 0.0f);
+    bsLp_ = bsOut_ = 0;
     std::fill(bbd_.begin(), bbd_.end(), 0.0f);
     bbdLp_ = 0;
     for (int k = 0; k < 4; ++k) fmA_[k] = fmB_[k] = 0;
@@ -894,6 +904,22 @@ void Lead::controlStep() {
     // at the key's while the tone moved.)
     const double fNowC = noteFrequency(69) * std::exp2((noteW + det / 2 - trim(ctl_.note) / 100 - 69) / 12);
     combLen_ = std::clamp(fsC_ / fNowC, 2.0, double(comb_.size() - 2));
+    if (bowString_) {
+      // The bowed string's loop at the pitch sounding: the bridge's low-pass at ~6 x the note (4-12 kHz),
+      // its phase delay at the note taken off the loop, and a loss a round trip for a ~2 s free ring (the
+      // fundamental's); the bow turns now and then (as the metallic pad's), its weight from the key.
+      const double fc = std::clamp(6 * fNowC, 4000.0, 12000.0);
+      bsA_ = 1 - std::exp(-2 * M_PI * fc / fsC_);
+      // (The lag taken at kPhK x the note: the overtones, less delayed by the low-pass than the fundamental, pull
+      // the locked Helmholtz period short; at the note alone (1) the string sounded +4..+6 c sharp from C5, +14 c at
+      // C8; at 3 x it is within 3 c to C7 (+2 through the middle), C8 -8 c; 4 x overshoots at the top, -7 c at G7.)
+      static const double kPhK = knob("PJ_BOWED_PHK", 3.0);
+      const double w = 2 * M_PI * kPhK * fNowC / fsC_, pole = 1 - bsA_;
+      const double ph = std::atan2(pole * std::sin(w), 1 - pole * std::cos(w));  // (the low-pass's lag)
+      bsLen_ = std::clamp(fsC_ / fNowC - ph / w, 4.0, double(bsNeck_.size() - 2));
+      bsG_ = std::pow(10.0, -3.0 / (2.0 * fNowC));
+      bowStep(0, blockDt);
+    }
     if (P.pwm > 0) {  // the width's own triangle, ~0.6 Hz
       pwmPh_ += 2 * M_PI * 0.6 * blockDt;
       if (pwmPh_ > M_PI) pwmPh_ -= 2 * M_PI;
@@ -903,6 +929,11 @@ void Lead::controlStep() {
     }
     if (ctl_.strike != lastStrike_) {  // an attack: the chiff's burst; a new syllable
       lastStrike_ = ctl_.strike;
+      if (bowString_) {
+        bowStart(0);
+        static const double kPress = knob("PJ_BOWED_PRESS", 0.6);
+        bsPress_ = std::clamp(kPress + 0.3 * std::clamp(ctl_.vel, 0.0, 1.0), 0.0, 1.0);
+      }
       chiffEnv_ = 0.3 + 0.7 * ctl_.vel;
       bellEnv_ = 0.4 + 0.6 * ctl_.vel;
       if (P.cascade > 0) {
@@ -911,7 +942,7 @@ void Lead::controlStep() {
         // chance (+-15 %), and the velocity: a hard key narrower (0.6), a
         // soft one wider (1.4).
         const int key = int(std::lround(ctl_.note));
-        Rng keyRng((uint64_t(2) << 32) | uint64_t(uint32_t(key)));
+        Rng keyRng((uint64_t(2) << 32) | uint64_t(uint32_t(key)));  // (kept: src/rng.h)
         const double keyMul = std::exp2(0.32 * keyRng.sym());
         const double velMul = 1.4 - 0.8 * std::clamp(ctl_.vel, 0.0, 1.0);
         for (int k = 0; k < kCasc; ++k) cBwMul_[k] = keyMul * velMul * (1 + 0.15 * urand());
@@ -1353,7 +1384,38 @@ double Lead::sound(double saw) {
   if (P.second > 0) m += P.second * (out2_ - mid);
   if (P.xring > 0)  // a Gilbert cell: both inputs through their differential pairs, multiplied
     m += inharm_ * P.xring * half * std::tanh(1.5 * r / half) * std::tanh(1.5 * (out2_ - mid) / half);
-  if (P.bow > 0) {
+  if (bowString_) {
+    // The bowed string in place of the ramp, the sine and the rosin's bursts (PJ_BOWED_STRING): the bow at
+    // 0.127 of the length from the bridge, its speed with the envelope's root (it turns every 5-9 s), a
+    // little rosin grain in it; friction as the bow table (STK's: (|dv s + 0.75|)^-4, its slope from the
+    // weight), the string's velocity at the bow the two waves' sum. Heard at the bridge (its velocity
+    // wave: the force on the body), then the body's resonances below as before.
+    static const double kBeta = std::clamp(knob("PJ_BOWED_BETA", 0.127), 0.03, 0.5);
+    const int n = int(bsNeck_.size());
+    auto rd = [&](const std::vector<float>& b, double d) {
+      const double rp = bsPos_ - d;
+      const int i0 = int(std::floor(rp));
+      const double fr = rp - i0;
+      const double y0 = b[size_t((i0 % n + n) % n)], y1 = b[size_t(((i0 + 1) % n + n) % n)];
+      return y0 + fr * (y1 - y0);
+    };
+    const double nut = -rd(bsNeck_, bsLen_ * (1 - kBeta));
+    const double br = rd(bsBridge_, bsLen_ * kBeta);
+    bsLp_ += bsA_ * (br - bsLp_);
+    const double bridge = -bsG_ * bsLp_;
+    const double lv = std::max(level_, 0.0);
+    static const double kVb = knob("PJ_BOWED_SPEED", 0.22);
+    const double vb = (0.03 + kVb * std::sqrt(lv)) * bowNow_[0] * (1 + 0.01 * whiteNoise());
+    const double dv = vb - (nut + bridge);
+    const double slope = 5 - 4 * bsPress_;
+    const double f = dv * std::min(1.0, std::pow(std::fabs(dv * slope) + 0.75, -4.0));
+    bsNeck_[size_t(bsPos_)] = float(bridge + f);
+    bsBridge_[size_t(bsPos_)] = float(nut + f);
+    bsPos_ = (bsPos_ + 1) % n;
+    bsOut_ = br;
+    static const double kStrLevel = knob("PJ_BOWED_STRLEVEL", 2.2);
+    m = kStrLevel * half * bsOut_;
+  } else if (P.bow > 0) {
     // The bow lets go near the end of each ramp (the string's slip): a burst
     // of rosin noise once a period.
     const double ph = std::clamp((vLate_ - vloNow_) / (vhiNow_ - vloNow_), 0.0, 1.0);
@@ -2097,7 +2159,7 @@ static double keyFormant(int key) {
     std::array<double, 128> t{};
     double mean = 0;
     for (int k = 0; k < 128; ++k) {
-      t[k] = Rng((uint64_t(3) << 32) | uint64_t(k)).uniform();
+      t[k] = Rng((uint64_t(3) << 32) | uint64_t(k)).uniform();  // (kept: src/rng.h)
       mean += t[k] / 128;
     }
     for (double& v : t) v = std::clamp(v - mean, -1.0, 1.0);
@@ -2135,7 +2197,7 @@ bool LeadPlayer::setKnob(int k, double x) {
 }
 
 void LeadPlayer::seed(unsigned s) {
-  rng_.reseed((uint64_t(4242) << 32) | s);
+  rng_.reseed((uint64_t(4242) << 32) | s);  // (kept: src/rng.h)
 }
 
 void LeadPlayer::setRide(const KnobRide& r) {

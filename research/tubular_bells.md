@@ -4,8 +4,9 @@ Status: 2026-11-27. Built as `tubularBellsDesign()` in `src/bars.cc` (the player
 `src/barsinst.cc`): church bells C2–B3, tubes C4–G5, carillon bells G♯5–C8 (section 12), the
 tubes' modes from a Timoshenko finite-element model with the plug, doublets, the longitudinal
 mode, the two-faced hammer chosen by velocity, the ring times of 3.5, and jyrki-spectral tuning
-per stroke (section 9). Not yet: hand damping, the swing, the
-director's rules (section 8). See section 10a for what was measured on the result. GM program 15 "Tubular Bells". This note
+per stroke (section 9); the damper and pedal (11 item 6, the felt from the tube's shapes and its
+own sound since 2026-12-04) and the swing and twist on the cord (11 item 7, 2026-12-04). Not yet:
+hand damping, the director's rules (section 8). See section 10a for what was measured on the result. GM program 15 "Tubular Bells". This note
 replaces that section's guesses with measurements and sources, and puts the weight where the
 user asked: how the bells are **played** (which part of the tube, at what angle, with which face
 of the hammer), how they **blend** with the orchestra, and how they **tune** (jyrki-spectral).
@@ -296,7 +297,8 @@ above about 1/t the force spectrum falls:
   tube at its antinode. That is a real articulation, but a fault in normal playing.
 - **The swing:** after a strong blow the tube swings on its cord; the guide boards keep it off
   its neighbours. No source treats the audible effect (a slow amplitude and Doppler wobble of
-  well under a hertz) [memory]. It is a candidate for the life that sampled chimes lack.
+  well under a hertz) [memory]. It is a candidate for the life that sampled chimes lack. Built
+  2026-12-04 (section 11 item 7) from the hanging's mechanics [calc, est].
 
 ## 6. Damping and phrasing
 
@@ -488,7 +490,38 @@ Status of each step on 2026-11-27:
    let go gets the felt only touching, `PJ_BELLS_HALFPEDAL` 0.2 of the full damper (about 1.5 s
    to -60 dB [meas]); the next stroke clears every key let go with the full damper (the player
    moving on, no smear); `PJ_BELLS_HALFPEDAL=1`: the full stop at once. Not yet: hand damping,
-   damped strokes, the damper's own release sound.
+   damped strokes.
+   **The felt as it is (2026-12-04, `PJ_BELLS_FELT`).** The felt presses on two strips, 25–45 mm
+   and 120–140 mm under the top (the upper and lower boards; where one lies on a mode's node the
+   other does not) [est]. Each mode is taken in proportion to its mean square displacement under
+   the strips (mass-normalised, from the finite-element shapes: `tubeModesT<true>`), x the felt's
+   loss law sqrt(f / 500) (0.7 .. 2.5) as before; of a doublet the direction pushing into the felt
+   (the felt presses across the row, along the stroke) is taken fully, the one sliding along it
+   by the felt's grip, `PJ_BELLS_FELT_MU` 0.4 [est]; the longitudinal mode by the grip alone. One
+   scale for all tubes: the strike-note group (4th to 6th modes) taken on the (log) mean as the
+   old law took it. Measured (velocity 100, the pedal let up 1 s after the key) [meas]:
+
+   | key | old: all to -60 dB | new | old: strike note to -60 dB | new |
+   |---|---|---|---|---|
+   | C4 | 0.33 s | 0.32 s | 0.35 s | 0.34 s |
+   | E4 | 0.31 | 0.37 | 0.32 | 0.24 |
+   | G4 | 0.31 | 0.38 | 0.35 | 0.27 |
+   | C5 | 0.32 | 0.42 | 0.22 | 0.19 |
+   | E5 | 0.31 | 0.31 | 0.23 | 0.18 |
+   | G5 | 0.29 | 0.32 | 0.19 | 0.25 |
+
+   The half pedal (0.2 of the felt) now 1.6–2.0 s to -60 dB (was 1.2–1.5): the doublet's sliding
+   direction lingers at -40 dB and under. No recording of a damped real set was found, so these
+   rest on the approved 0.35 s; Versilian's damped samples are not measured.
+   **The felt's own sound (`PJ_BELLS_FELT_TOUCH`).** As the felt meets a ringing tube: the bar's
+   push (its share for one tube ~30 g at 0.4 m/s, 12 mN s as a 5 ms half-sine, across the row,
+   into the modes by their displacement at the strips) and its fibres rubbing on the moving tube
+   (a friction force fluctuating ~0.5 N rms x the press x v / (v + 1 mm/s), along the row) [est].
+   Measured 42–50 dB under the ringing it stops (the push mostly, its low modes lingering a few
+   tenths of a second at -65..-70 dB) [meas]. Only a tube still ringing is touched audibly.
+   **A clash stops the bell (`PJ_BELLS_CLASHDAMP`).** A short note the director lets go at a
+   clashing harmony (below) is stopped with the full felt (src/midifile.cc marks the note-off,
+   `BarsPlayer::stopNext`), not left to the half pedal over the clashing chord.
    **Short notes let ring by context — built (2026-11-28, the user: "sometimes it is good,
    sometimes it is too much ... if the piece is busy or there is an incompatible harmonic change,
    then dampen them earlier").** The director (`src/midifile.cc`, before the last-chord listening)
@@ -501,7 +534,29 @@ Status of each step on 2026-11-27:
    notes chime together. Checked on a two-chord test: C5 rang to 3 s over C major; G4 was cut at
    the D♭ chord (A♭ a semitone from it); with a busy line (8 notes a second) nothing was extended.
    `PJ_BELLS_RING=0`: as written.
-7. **Swing — not yet.**
+7. **Swing — built (2026-12-04, `PJ_BELLS_SWING`).** A tube hangs by a cord looped through a
+   hole 20 mm under its top and over a peg ~40 mm above it (each tube's cord x(1 ± 0.25) by an Rng
+   seeded by its key) [est]. The blow at the top (the hammer's force integrated, so a harder stroke
+   swings more and a second blow adds to the motion) drives a double pendulum (cord angle, tube
+   angle; mass and inertia from the tube and its plug). Its slow mode, the tube rocking about its
+   hole, is 0.57 Hz at C4, 0.67 at C5, 0.72 at G5 [calc]; the quick one (the cord's, ~4.6 Hz)
+   throws the top, which the felt-lined guide boards stop at once, so it is left out. Damping
+   ~20 s to -60 dB (x(1 ± 0.2)) [est]. Measured on C4: the middle moves 0.9 mm at velocity 50,
+   1.8 mm at 127 (a hammer's impulse ~0.3 N s) [meas]. The swing carries the tube nearer and away
+   from the listener (0.6–1.0 of it along the line): the sound's way (a 6-point Lagrange delay,
+   ±0.25 samples at C4 ff) and strength (1 / distance).
+   **The twist:** a blow missing the axis by e grips the cap's rim (the tangential impulse
+   m_red (e / r) / 1.5 of the normal one, at most the rawhide's friction 0.3) and turns the tube
+   on its cord, which turns it back as a bifilar hanger (legs 2r apart at the hole, a 6 mm peg,
+   x(1 ± 0.25)): ~1.4 Hz, ~4 s to -60 dB [calc, est]; the misses uniform within ±0.5 mm
+   (`PJ_BELLS_TWIST`) [est]. The modes radiate as dipoles across the tube: the listener sat at
+   45° to both directions of each doublet (the old sum, unchanged at rest), the twist turning
+   them: gains cos ψ ± sin ψ. A few degrees at ff. The felt pressed on stops swing and twist
+   (+4 /s). Measured over 0.5–7.5 s of one stroke, against the still tube: the strike note's
+   envelope 0.7 dB p-p (0.08 sd) at C4 ff, 0.35 at velocity 50; 1.2–4.6 dB p-p at G4–G5 ff
+   (0.1–0.25 sd); its phase 0.02–0.4 rad p-p. A partial whose doublet beats to a null has the
+   null moved by the twist: there its dip changes by 10–20 dB and its phase by up to a turn
+   [meas]. Not heard yet.
 8. **Tuning — built** (section 9): `BarsPlayer::pull` at each stroke of a key not ringing, its
    own ringing bells heard too (`hearOwn`), ±15 c; `kBandChime` and `bandRatio` in `src/band.*`
    for the others to hear the bells' inharmonic partials.
@@ -614,8 +669,8 @@ Hibbert's Glossop 4th] and an orchestral tube (section 3.1):
 
 ## 13. What is still missing
 
-- **For the model:** the damper and pedal, hand damping and damped strokes (6); the tube's swing
-  (5); the 45°, downward, glissando and lower-on-the-tube strokes (5); the director's rules for
+- **For the model:** hand damping and damped strokes (6); the 45°, downward, glissando and
+  lower-on-the-tube strokes (5); (the damper, the pedal and the swing are built: 11 items 6, 7); the director's rules for
   bells (8): pitch choice, pedalling, the face per phrase, letting the last bell ring; the
   re-run of tools/gmcompare.py on the new instrument; the user's ear on the demo.
 
@@ -634,7 +689,8 @@ Hibbert's Glossop 4th] and an orchestral tube (section 3.1):
   (measured plug effects): not read; the plug claims above are from the FE model, which
   disagrees with the folklore that the plug pulls 4 : 5 : 6 towards 2 : 3 : 4.
 - **Decay times, swing, half-pedal, roll mechanics, a hammer face's grams-per-dynamic**: no
-  source found.
+  source found. The damped decay, the felt strips' places, the cord, peg and the swing's and
+  twist's damping are estimates (11 items 6, 7).
 
 ## 14. Sources
 

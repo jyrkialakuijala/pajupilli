@@ -305,6 +305,9 @@ void ClaviModel::resetAir() {
   std::fill(kim_, kim_ + kKnock, 0.0);
   hpX_ = hpY_ = lp1_ = lp2_ = lp3_ = env_ = ic1_ = ic2_ = 0;
   std::memset(sos_, 0, sizeof sos_);
+  // (the swept filter's place and mix: kept where they are, unless a NaN reached them)
+  if (!std::isfinite(fc_)) fc_ = 800;
+  if (!std::isfinite(fxMix_)) fxMix_ = 0;
 }
 
 float ClaviModel::sample() {

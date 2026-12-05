@@ -289,6 +289,15 @@ The bow is today a speed and a force. The real one has qualities a player and a 
 - **Rosin and hair tension**: as knobs on the bow (more rosin: higher friction, more grip; tighter hair: less
   give), for a player's choice rather than every bow alike.
 
+**Built 2026-12-04 (the elastic bow, `PJ_BOW_ELASTIC`, off by default; weaknesses.md 9.2 has the figures).** The
+hair's give along the stroke (stage 1: the ribbon's own modes, 1.65 kHz first on a violin bow, giving most at its
+middle, the contact's place along the hair tracked by BowPlayer) changes the violin's starts a little for the better
+(median 10.3 -> 9.8-10.0 periods to steady Helmholtz motion; within 10 periods 34 -> 35-37 of 70) and nothing else
+measurably: the hair's wave resistance is ~40 x the E string's. The give across the stroke with the stick's mass
+(stage 2) bounces as Askenfelt & Guettler measured (13.5 Hz at 35 cm on the A string) and plays a fast detached passage
+thrown (`PJ_SPICCATO=1`); on held notes its spring is not yet trusted (`PJ_BOW_ACROSS`). The stick's own modes
+(stage 3) not built. Not heard yet.
+
 ### Step 7. The player: strokes, and the fiddler (medium)
 
 The bow player (`BowPlayer`) chooses speed, force and place by velocity, the dynamics and the air knob, with an

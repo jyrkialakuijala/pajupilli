@@ -124,6 +124,44 @@ LinePlan planVolumeLines(const std::vector<LinePart>& parts, const LineSetting& 
   }
   auto fore = [&](size_t p, long t) { return out.foreground[std::min(nbars - 1, size_t(std::max(0L, t) / s.bar))] == int(p); };
 
+  // --- The conductor's goals (an orchestra's): in each phrase, the goal of the line in the foreground for
+  // most of it (the tune that moves, not a held descant above it), chosen as a part's own goal is: high,
+  // long, on a strong beat, a dissonance, past the middle. Where none moves, the director's (s.goals).
+  std::vector<long> condGoal = s.goals;
+  condGoal.resize(s.phrases.size(), -1);
+  if (s.conductor > 0)
+    for (size_t q = 0; q < s.phrases.size(); ++q) {
+      const long ps0 = s.phrases[q].first, pe0 = s.phrases[q].second;
+      std::vector<int> votes(P, 0);
+      for (long t = ps0; t < pe0; t += s.bar) { const int f = out.foreground[std::min(nbars - 1, size_t(t / s.bar))]; if (f >= 0) ++votes[size_t(f)]; }
+      const size_t f = size_t(std::max_element(votes.begin(), votes.end()) - votes.begin());
+      if (votes[f] == 0) continue;
+      const std::vector<LineWish>& nt = parts[f].notes;
+      double top = -1e9, lo = 1e9;
+      for (const LineWish& x : nt) if (x.on >= ps0 && x.on < pe0) top = std::max(top, double(x.key)), lo = std::min(lo, double(x.key));
+      if (top < lo) continue;
+      const double len = double(std::max(1L, pe0 - ps0));
+      double best = -1e9;
+      for (const LineWish& x : nt) {
+        if (x.on < ps0 || x.on >= pe0) continue;
+        const double u = double(x.on - ps0) / len;
+        const double sc = 1.6 * (x.key - lo) / std::max(5.0, top - lo) + 0.35 * std::log2(std::max(0.25, double(x.off - x.on) / s.div)) +
+                          0.4 * x.weight + 0.4 * x.diss - 2.2 * (u - 0.62) * (u - 0.62) - (u < 0.15 ? 0.6 : 0.0);
+        if (sc > best) best = sc, condGoal[q] = x.on;
+      }
+    }
+  // (the conductor's arc, where it has one inside a phrase, peaks at that goal: within the phrase's middle)
+  std::vector<std::pair<long, double>> base = s.base;
+  if (s.conductor > 0 && s.style != 0) {
+    for (size_t q = 0; q < s.phrases.size(); ++q) {
+      const long ps0 = s.phrases[q].first, pe0 = s.phrases[q].second;
+      if (condGoal[q] < 0 || pe0 - ps0 < 8) continue;
+      const long at = std::clamp(condGoal[q], ps0 + (pe0 - ps0) / 4, pe0 - (pe0 - ps0) / 8);
+      for (auto& b : base) if (b.first > ps0 && b.first < pe0 - 1) b.first = at;
+    }
+    std::stable_sort(base.begin(), base.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  }
+
   // --- Each part's wishes.
   std::vector<std::vector<double>> slow(P), fast(P);
   std::vector<int> goals(P, 0), shaped(P, 0);
@@ -131,7 +169,7 @@ LinePlan planVolumeLines(const std::vector<LinePart>& parts, const LineSetting& 
     const LinePart& part = parts[p];
     const std::vector<LineWish>& nt = part.notes;
     std::vector<double> ys(N, 0), ws(N, 0.01), yf(N, 0), wf(N, 0.01);  // (a rest: hardly any wish, the line going on)
-    Rng rng(randomSeed(part.ch, 71));
+    Rng rng(streamSeed(Stream::kVolumeLine, uint32_t(part.ch)));
     double keyMean = 0, keyW = 0;
     for (const LineWish& x : nt) { keyMean += double(x.off - x.on) * x.key; keyW += double(x.off - x.on); }
     keyMean /= std::max(1.0, keyW);
@@ -197,6 +235,21 @@ LinePlan planVolumeLines(const std::vector<LinePart>& parts, const LineSetting& 
         const double sc = 1.6 * (nt[i].key - lo) / std::max(5.0, top - lo) + 0.35 * std::log2(std::max(0.25, double(nt[i].off - nt[i].on) / s.div)) +
                           0.4 * nt[i].weight + 0.4 * nt[i].diss - 2.2 * (u - 0.62) * (u - 0.62) - (u < 0.15 && b - a > 3 ? 0.6 : 0.0);
         if (sc > best) best = sc, goal = i;
+      }
+      // (an orchestra's: drawn to the conductor's goal, the note sounding there or the nearest, PJ_LINE_CONDGOAL)
+      static const double kCondGoal = knob("PJ_LINE_CONDGOAL", 4);
+      const int cp = phraseOf(s0);
+      const long cg = s.conductor > 0 && cp >= 0 && size_t(cp) < condGoal.size() ? condGoal[size_t(cp)] : -1;
+      if (cg >= s0 && cg < e0) {
+        best = -1e9;
+        for (size_t i = a; i < b; ++i) {
+          const double u = double(nt[i].on - s0) / len;
+          const double sc = 1.6 * (nt[i].key - lo) / std::max(5.0, top - lo) + 0.35 * std::log2(std::max(0.25, double(nt[i].off - nt[i].on) / s.div)) +
+                            0.4 * nt[i].weight + 0.4 * nt[i].diss - 2.2 * (u - 0.62) * (u - 0.62) - (u < 0.15 && b - a > 3 ? 0.6 : 0.0);
+          const double dist = nt[i].on <= cg && cg < nt[i].off ? 0.0 : double(std::min(std::labs(nt[i].on - cg), std::labs(nt[i].off - cg))) / s.div;
+          const double v = sc + s.conductor * kCondGoal * std::exp(-dist * dist);
+          if (v > best) best = v, goal = i;
+        }
       }
       goals[p] += b - a >= 3;
       const double size = (1 + 0.22 * again) * kArc * part.size * std::sqrt(std::clamp(len / (4.0 * double(s.bar)), 0.1, 1.2)) * (0.55 + 0.45 * phr.at) *
@@ -291,8 +344,11 @@ LinePlan planVolumeLines(const std::vector<LinePart>& parts, const LineSetting& 
       const double f = std::clamp(share[k], 0.0, 1.0);
       // (the tune's line the larger, PJ_LINE_FORE; those who go with it as before, not one big swell of all)
       const double big = 1 + f * (kFore - 1);
-      const double own = slow[p][k], acc = kFollow * common[k] + (1 - kFollow) * own - kUnder;
-      const double v = f * (big * own + 0.5) + (1 - f) * acc + (0.6 + 0.4 * f) * big * fast[p][k] + lineAt(s.base, t) +
+      // (an orchestra's accompaniment follows the tune's line the more: PJ_LINE_CONDFOLLOW)
+      static const double kCondFollow = knob("PJ_LINE_CONDFOLLOW", 0.9);
+      const double follow = kFollow + (std::max(kFollow, kCondFollow) - kFollow) * std::clamp(s.conductor, 0.0, 1.0);
+      const double own = slow[p][k], acc = follow * common[k] + (1 - follow) * own - kUnder;
+      const double v = f * (big * own + 0.5) + (1 - f) * acc + (0.6 + 0.4 * f) * big * fast[p][k] + lineAt(base, t) +
                        kBase * z.busy * std::clamp(lineAt(s.busy, t), -1.5, 1.5) / 1.5;
       pl.db.push_back({t, float(std::clamp(v, -9.0, 8.0))});
     }

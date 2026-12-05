@@ -104,6 +104,7 @@ class TonewheelModel : public Tube {
   // all round (the rays' mean: the swirl spread over every direction, its level steady).
   bool ownEarly() const override { return roomMics_; }
   void takeEarly(int n, float* l, float* r, float g) override;
+  void playedIn(const char* room) override;
   void resetAir() override;
   // The pitch of wheel n (1..91), as geared (Hz).
   static double wheelHz(int n);
@@ -143,7 +144,7 @@ class TonewheelModel : public Tube {
   double mains_ = 0;  // the grid's drift (relative speed)
   // The generator's loading: each wheel's voltage sags a little with the contacts it feeds.
   double load_[kWheels + 1] = {}, loadNext_[kWheels + 1] = {};
-  Rng flRng_{1}, dirtRng_{12345};
+  Rng flRng_{streamSeed(Stream::kTonewheelFlutter)}, dirtRng_{streamSeed(Stream::kTonewheelDirt)};
   std::vector<Key> keys_;
   TonewheelRegistration reg_;
   double gainU_[9] = {}, gainL_[9] = {}, gainP_[2] = {};
@@ -193,7 +194,7 @@ class TonewheelModel : public Tube {
   };
   std::vector<Cab> cab_;
   RotaryRoom room_;  // (their paths to the listener's pair: src/rotary.h)
-  Rng rng_{1};
+  Rng rng_{streamSeed(Stream::kTonewheelOrgan)};
   float last_ = 0;
   std::vector<float> side_, sideOut_;
   bool roomMics_ = true, inRoom_ = false;
@@ -269,12 +270,14 @@ class TonewheelPlayer : public Performer {
     r.rotaryFast = rotaryFast_;  // (the Rotary stays as it is turning)
     m_.setRegistration(r);
   }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(777) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kTonewheelPlayer, s)); }
 
  private:
   void ride(double dt);
   TonewheelModel& m_;
   int heldDiv_[128];
+  unsigned char heldMask_[128] = {};
+  double sinceUpper_ = 1e9;  // (s since the last upper-manual note: the velocity rider's tune)  // (the divisions holding each key: one key on two manuals counted twice)
   int held_ = 0;
   // The riders: the expression from the velocities, the Rotary from the music's intensity, until
   // the file (or the player) sends its own.
@@ -291,7 +294,7 @@ class TonewheelPlayer : public Performer {
   double exprShape_ = 1;
   double velSmooth_ = 90, rate_ = 0, sinceSwitch_ = 1e9, sinceNote_ = 1e9, intensity_ = 0, usual_ = 2;
   bool rotaryFast_ = false;
-  Rng rng_{uint64_t(777) << 32};
+  Rng rng_{streamSeed(Stream::kTonewheelPlayer)};
   double urand() { return rng_.unit(); }
 };
 

@@ -30,7 +30,7 @@ Levels, brightness and release lengths are for the ear to decide; they are liste
    -15 to -20 dB re RMS at block boundaries; on warm, bowed and low new-age notes they are the main
    content above 9 kHz. Gone with `PJ_FILTERWANDER=0` or `PJ_ANALOG=0`. Fix: slew `res_` and `g_`
    per sample (5-10 ms).
-4. **[partly fixed 2026-12-03: the file rings out (`PJ_PLAY_RINGOUT`); the voice's reuse at 1.5 s stands]** **Tails are cut** (audio, pop; measured). A voice is reused 1.5 s after note-off
+4. **[partly fixed 2026-12-03: the file rings out (`PJ_PLAY_RINGOUT`); 2026-12-04: a pad's or a synth effect's voices are kept 4 s past their release (`PJ_PLAY_PADTAIL`): pad-warm's C3 under a new chord 1.7 s after its release 9 dB re its tail alone 12, was -9]** **Tails are cut** (audio, pop; measured). A voice is reused 1.5 s after note-off
    (`midifile.cc:919`, `kTail`): a new note 1.7 s after a release cut the old tail from -22 dB
    (halo) to -37 dB (warm) re sustain to nothing. The file ends 3.0 s after the last event
    (`midifile.cc:1703`) at -34 to -57 dB re sustain. Fix: the tail per instrument from the patch
@@ -86,7 +86,7 @@ Levels, brightness and release lengths are for the ear to decide; they are liste
 
 ## Playing them (pop musician)
 
-- **Chords are levelled to one note's loudness** (`ensemble.cc:1147`, 1/sqrt(n), down in 40 ms,
+- **[2026-12-04: `PJ_PAD_SUM=1` sums a pad's voices, off until heard]** **Chords are levelled to one note's loudness** (`ensemble.cc:1147`, 1/sqrt(n), down in 40 ms,
   back over 2 s; measured). A triad is 1-7 dB under a single note; a held C3 drops 5-10 dB when a
   five-note chord lands on it (choir 17) and takes seconds to return. Proposed: fixed per-voice
   gain for the pad family with a soft limiter on the bus, as `mixFixed_` does for brass.
@@ -146,7 +146,7 @@ Held Cmaj9 (C3 G3 E4 B4 D5), 8 bars at 90 bpm, velocity 80, default hall:
   thirds. Proposed: always bow pipe 0, 1.5x or 2x in place of 1.2x, more above 3 kHz.
 - **pad-halo changes vowel and attack on every key** (`lead.cc:715-727`): centroid 371-1036 Hz and
   t90 0.04-2.2 s between neighbouring keys. Its promised swell ("~0.5 s to full", `lead.cc:260`)
-  is not there: level is flat from 50 ms (aesthetician).
+  is not there: level is flat from 50 ms (aesthetician). **[2026-12-04: still so (+-2 dB from 50 ms); the comment now says it]**
 - **pad-sweep**: Q about 2.5 at mezzo (`resScale` 0.85); with the filter nearly closed its two
   equal saws beat 13-16 dB at 1.5 Hz; the opening is over by 2 s and a 10 s note sees barely one
   phaser cycle. Proposed: `resScale` 1.1-1.2, `second` 0.5, a slow LFO on cutoff in sustain.
@@ -255,7 +255,7 @@ render one after another in 16-sample blocks (`lead.cc:1887`).
 2. **Sympathetic strings on a shared bridge** (pad-bowed): about 14 undamped strings driven by
    every voice's bridge force. Prototype stable; the tail -11 dB at 0.5 s, -27 dB at 1.5 s, ringing
    only on strings the chord matched. About 80 lines.
-3. **A real bow for pad-bowed**: the pipes' friction table (`lead.cc:1197-1210`) on 10-12 string
+3. **[built 2026-12-04 as a trial, `PJ_BOWED_STRING=1`: a waveguide string bowed by the pipes' friction, turning bow; not heard]** **A real bow for pad-bowed**: the pipes' friction table (`lead.cc:1197-1210`) on 10-12 string
    modes or a `harp.h` string, with `bowStep` turns. About 100 lines.
 4. **Aftertouch as bow force, mod wheel as bow speed** (metallic, fx-crystal, idea 3); velocity as
    hammer position. About 30 lines, no CPU.
@@ -265,7 +265,7 @@ render one after another in 16-sample blocks (`lead.cc:1887`).
    modes of different keys exchange energy. About 30 lines; budget the joint as `roomScale` does.
 7. **Aeolian harp** (pad-sweep): the sweep as wind speed; a van der Pol wake oscillator at the
    Strouhal frequency locking in harmonic by harmonic. About 90 lines.
-8. **One phaser for the whole instrument** (pad-sweep): clock `phPh_` (`lead.cc:847`) from
+8. **[2026-12-04: no change needed: in `-play` every voice runs from the start, their phasers already in one phase]** **One phaser for the whole instrument** (pad-sweep): clock `phPh_` (`lead.cc:847`) from
    `Board.t`, with about 5 % corner spread per voice. About 10 lines.
 9. **Rubbed singing bowl** (pad-new-age): (2,0) and (3,0) mode doublets split by about 1 Hz; a
    held key is a mallet circling the rim. About 70 lines.

@@ -116,7 +116,7 @@ void ModalSet::coefs(Vib& v) {
   // z: each mode a hair off y's, its sign drawn once for the mode's number.
   static const auto kSplitSign = [] {
     std::array<signed char, kModes> sg{};
-    Rng g(kModes);
+    Rng g(streamSeed(Stream::kModalSpread));
     for (signed char& x : sg) x = (g.next() >> 63) ? 1 : -1;
     return sg;
   }();

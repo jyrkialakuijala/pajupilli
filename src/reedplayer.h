@@ -76,6 +76,9 @@ class ReedPlayer : public WindPlayer {
   double trimHeard_ = 0;  // (pitchTrim: what the ear hears beyond what is known of the note, cents)
   int trimNote_ = -1;
   double kEarStart_ = 0, kEarRange_ = 120, kDynLip_, kRollLip_;
+  // The dynamics by the bite (weaknesses.md 2.2): the reed's rest opening, and the breath with it,
+  // x e^(kDynOpen_ (dyn - 0.5)); the lower lip's damping on the reed x e^(-kDynDamp_ (dyn - 0.5)).
+  double kDynOpen_ = 0, kDynDamp_ = 0;
 };
 
 }  // namespace pajupilli

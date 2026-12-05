@@ -42,7 +42,7 @@ class Player : public WindPlayer {
   // note again within it is joined by a cut, a finger above it lifted for 20-35 ms, not the tongue.
   double cutWait_ = 0;
   char cutHoles_[kHoles + 1] = {};
-  Rng cutRng_{randomSeed(4, 0)};
+  Rng cutRng_{4 * 256};  // (kept: src/rng.h)
   bool whistle_ = false;
   // A pan flute's run (a glide over the pipes): the pipes still to sound, the time to the next.
   int runNotes_[24] = {}, runN_ = 0, runAt_ = 0, runTarget_ = -1;
@@ -82,7 +82,7 @@ class Player : public WindPlayer {
   // semitone; kBendProb_: how often a player bends rather than moves (PJ_PAN_BEND, x; 0 never).
   int pipeNote_ = -1;
   double bend_ = 0, kBend_ = 0.5, kBendProb_ = 1;
-  Rng bendRng_{randomSeed(3, 0)};
+  Rng bendRng_{3 * 256};  // (kept: src/rng.h; seed() moves it to the player's own)
   // A pan flute's phrase end (the director's cue, not the piece's last): blown softer and more
   // diffuse, a lower, airier breath, growing over the note (endAir_ 0 .. 1).
   bool endSoft_ = false;

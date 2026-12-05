@@ -34919,20 +34919,20 @@
    "key": 63,
    "dyn": 0.3,
    "g": {
-    "release": 0.30864,
-    "rise": 0.3,
-    "push": 0,
+    "release": 1,
+    "rise": 0.3575,
+    "push": -0.2,
     "pushT": 0.05,
-    "lip": 0.05,
-    "lipT": 0.04756,
+    "lip": 0,
+    "lipT": 0.04,
     "aperture": 0,
-    "firm": 0.125,
-    "vowel": 0,
-    "vowelAt": 0,
-    "setT": 0.0518
+    "firm": 0,
+    "vowel": 1.0,
+    "vowelAt": 1.5,
+    "setT": 0.06
    },
-   "cost": 124.25647070846045,
-   "before": 147.86815567847162
+   "cost": 141.69371424854324,
+   "before": 198.19796356724885
   },
   {
    "key": 64,
@@ -35489,20 +35489,20 @@
    "key": 63,
    "dyn": 0.5,
    "g": {
-    "release": 0.74536,
-    "rise": 0.64349,
-    "push": -0.2,
-    "pushT": 0.0777,
-    "lip": -0.075,
-    "lipT": 0.04757,
+    "release": 1,
+    "rise": 1,
+    "push": 0,
+    "pushT": 0.05,
+    "lip": 0,
+    "lipT": 0.04,
     "aperture": 0,
-    "firm": -0.0625,
-    "vowel": 0.25,
+    "firm": 0,
+    "vowel": 0,
     "vowelAt": 0,
-    "setT": 0.03333
+    "setT": 0.06
    },
-   "cost": 142.9236250736289,
-   "before": 217.60461111884206
+   "cost": 196.6713880884334,
+   "before": 196.6713880884334
   },
   {
    "key": 64,
@@ -36059,20 +36059,20 @@
    "key": 63,
    "dyn": 0.75,
    "g": {
-    "release": 0.34749,
-    "rise": 1.34165,
-    "push": -0.1,
-    "pushT": 0.04317,
-    "lip": -0.4,
-    "lipT": 0.15,
+    "release": 1,
+    "rise": 1,
+    "push": 0,
+    "pushT": 0.05,
+    "lip": 0,
+    "lipT": 0.04,
     "aperture": 0,
-    "firm": 0.0,
-    "vowel": 1.0,
-    "vowelAt": 0.8125,
-    "setT": 0.16783
+    "firm": 0,
+    "vowel": 0,
+    "vowelAt": 0,
+    "setT": 0.06
    },
-   "cost": 130.09066005980668,
-   "before": 280.84816704783833
+   "cost": 196.0161100788112,
+   "before": 196.0161100788112
   },
   {
    "key": 64,
@@ -36132,7 +36132,7 @@
    "before": 242.6671122215012
   }
  ],
- "attack_renders": 59288,
+ "attack_renders": 2478,
  "trillways": {
   "general": [
    {

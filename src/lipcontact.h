@@ -54,14 +54,14 @@ inline double lipContactKnob(const Instrument& inst, const char* k, double def) 
 }
 inline bool lipContactOn(const Instrument& inst) { return lipContactKnob(inst, "PJ_LIPCONTACT", 0) > 0; }
 
-// A solo brass instrument's ff form (2026-12-04, off until heard; weaknesses.md, trumpet): the lips meet
+// A solo brass instrument's ff form (2026-12-04, heard and approved, on by default; weaknesses.md, trumpet): the lips meet
 // when loud (PJ_LIPCONTACT_LOUD, damped PJ_LIPCONTACT_LOUDZ, the low and middle notes': src/horn.cc,
 // hornplayer.cc), the key reaching more of the dynamics (PJ_VELDYN) and the lips following the
 // calibration's curve to it (PJ_BRASS_LIPCURVE, src/performer.cc), the calibration's walk on a fine grid to
 // find its soft and loud slots (PJ_CALWALKSTEPS) and its lips reaching further (PJ_CAL_LIPMAX_FF; mezzo-
 // forte's search as before: src/calibrate.cc), its own velocity row ("NAME+ff", velgain_data.h) and a trim
-// that keeps the part's level HEAD's (PJ_FF_DB). On: PJ_TP_FF=1 for the trumpet, PJ_FF_TROMBONE=1 and so
-// on for one, PJ_FF=1 for the four that have one. Not a section's seat.
+// that keeps the part's level HEAD's (PJ_FF_DB). Off: PJ_FF=0 for all four, PJ_FF_TROMBONE=0 and so
+// on for one (PJ_TP_FF=1 keeps the trumpet's with PJ_FF=0). Not a section's seat.
 struct FFForm {
   const char* inst;
   double contact, contactZ, velDyn, db, lipMax;
@@ -90,7 +90,7 @@ inline const FFForm* brassFFByName(const char* name) {
   if (!name) return nullptr;
   const bool trumpet = std::strcmp(name, "trumpet") == 0;
   static const bool tp = knob("PJ_TP_FF", 0) > 0;
-  if (!(trumpet && tp) && !(lipContactKnob(name, "PJ_FF", 0, false) > 0)) return nullptr;
+  if (!(trumpet && tp) && !(lipContactKnob(name, "PJ_FF", 1, false) > 0)) return nullptr;
   for (const FFForm& f : kFFForms)
     if (std::strcmp(f.inst, name) == 0) return &f;
   return nullptr;  // (the others, the muted trumpet's: not measured; with the trumpet's form its 52-53 jumped 13 dB)
@@ -100,9 +100,11 @@ inline const FFForm* brassFF(const Instrument& inst) { return inst.plainLips ? n
 // the plain rows of a table that has none of its own).
 // (A brass ff form's own, "NAME+ff", where it was practised: tools/slurs.py with the form on, PJ_FF_NAME=1.)
 // (PJ_SLUR_LAND=1: "NAME+land", the slurs practised to land where the note sits tongued, tools/slurs.py LAND_MS,
-// 2026-12-04, where they were (the trumpet); a candidate until heard. slurs.cc falls back to the plain rows.)
+// 2026-12-04, where they were (the trumpet); slurs.cc falls back to the plain rows. On by default since 2026-12-04: over the
+// trumpet's 2460 slurs of the grid (every note, DYNS, both speeds) 74 landed 15 c or more off the note tongued and 14 failed
+// (ending 40-50 c flat), with the table 20 and 0, the cost mean 84.1 -> 75.6 ms; with PJ_BRASS_RESEAT too 3 and 0. 0: as before.)
 inline std::string lipTableName(const Instrument& inst) {
-  static const bool kLand = knob("PJ_SLUR_LAND", 0) > 0;
+  static const bool kLand = knob("PJ_SLUR_LAND", 1) > 0;
   return lipContactOn(inst) ? std::string(inst.name) + "+contact"
          : brassFF(inst)    ? std::string(inst.name) + "+ff"
          : kLand            ? std::string(inst.name) + "+land"

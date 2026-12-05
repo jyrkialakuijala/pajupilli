@@ -210,8 +210,7 @@ class OrganRoom {
           taps_[m][i].push_back({ringIndex(m, cls(p), dark), d, float(g * aimed * pier)});
           if (arcade && p.order == 1) {
             // (the draws from the source, the microphone and the path's length in cm)
-            Rng h((uint64_t(uint32_t(s.alias >= 0 ? s.alias : int(i))) << 40) | (uint64_t(m & 0xff) << 32) |
-                  uint32_t(std::lround(p.r * 100)));
+            Rng h(streamSeed(Stream::kOrganArcadePath, uint32_t(s.alias >= 0 ? s.alias : int(i)), uint32_t(m), uint32_t(std::lround(p.r * 100))));
             for (int q = 0; q < 2; ++q) {
               const double extra = 2 * 6.0 * (0.7 + 0.6 * h.unit()) / kC;
               const int da = d + int(std::lround(extra * fs_));

@@ -143,7 +143,7 @@ class ScraperPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(s) << 32) | 9157); }
+  void seed(unsigned s) override { rng_.reseed(familySeed((uint64_t(s) << 32) | 9157, Stream::kScraper, s)); }
 
  private:
   double ur();

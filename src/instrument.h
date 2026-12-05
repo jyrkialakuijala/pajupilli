@@ -145,6 +145,13 @@ struct LipParams {
   double dynH = 0;
   // The breath from pp to ff: x e^(dynP (dyn - 0.5)) (0: the player's own, 1.2).
   double dynP = 0;
+  // The low register's lips (Elliott & Bowsher 1982, Yoshikawa 1995: more and heavier lip in the cup
+  // for a low note): below the note frequency lowHz the lips' mass per area x (lowHz / f)^lowMu, their
+  // width (and the area they sweep) x (lowHz / f)^lowW, and the breath x (lowHz / f)^lowP, so that
+  // the low notes are blown with lips that take the breath (0: none). nlLoops: a pressed valve's loop
+  // before the brassiness's read point is more narrow bore for the wave to steepen in, as the slide is.
+  double lowHz = 0, lowMu = 0, lowW = 0, lowP = 0;
+  bool nlLoops = false;
 };
 
 struct Design {
@@ -165,6 +172,8 @@ struct Design {
                                    // the partial)
   const NoteInfo* alt = nullptr;   // an alternate fingering per note (holes
                                    // nullptr: none); the calibration chooses
+  double holeNl = 0;               // the side holes' nonlinear loss, x Dalmont's per end
+                                   // (0: the common 2, src/tube.cc)
 };
 
 // A member of the flute family: the concert flute resized. Along the bore
@@ -257,6 +266,11 @@ double notePull(const Instrument& inst);
 // A solo brass player's start ahead of the beat (s), by its own speaking time: the key to its sound within
 // 10 dB of its held level, as the brass section's seats start (src/brasssect.cc speakTime). 0 for others.
 double brassSpeakAhead(const Instrument& inst, int key, int velocity);
+// (-play) A slow-speaking part's start after a rest, early by its own build time (s; Phrasing.md 3.1 item 2): the slow
+// strings, the synth strings 1, the warm, bowed, sweep and choir pads, the soundtrack and the goblins, each the time
+// its sound takes to come within 10 dB of its full level (measured in -play, by velocity), at most PJ_PAD_AHEAD_MAX (0.7 s);
+// 0 for the others. PJ_PAD_AHEAD scales it (1; 0: none).
+double padSpeakAhead(const Instrument& inst, int velocity);
 // A key or string let go sooner than this after its stroke (s; 0: at once): the stroke is already under way, at its own velocity,
 // and a finger cannot call it back (the owner, 2026-11-29): the release waits for it.
 double strokeHold(const Instrument& inst);

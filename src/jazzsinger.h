@@ -196,6 +196,16 @@ class JazzSinger {
   // lot (syllables, modes, vibrato, colours) and the voice's noise and drift are then its own. Without it two
   // singers draw the same at the same note of their parts.
   void setSinger(int k) { salt_ = uint32_t(k); }
+  // A harmony singer beside a lead (before setScore; the lead's score set first): on every note it
+  // begins together with the lead (within 20 ms) it sings the lead's syllable and follows the lead's
+  // play (level, colour, mischief), so the two sing one word in two parts; its own notes elsewhere.
+  void follow(const JazzSinger* lead) { lead_ = lead; }
+  // The file's pitch wheel on the part: (s from the start of the rendering, cents), in time order, each in force
+  // until the next. Sung as it says (PJ_SINGER_BEND, 1; 0: not read, as before 2026-12-04): the pitch line follows
+  // it, its steps rounded by the voice as every pitch change is.
+  void setBend(std::vector<std::pair<double, float>> b) { bend_ = std::move(b); }
+  // The notes as the singer will sing them (after setScore: one voice, moved by its octaves).
+  const std::vector<SungNote>& sung() const { return note_; }
   // Two singers' vibratos finding each other on a note they hold together (VibratoWheel.md 7; the author,
   // 2026-12-01: "it can be fun when two singers lock their vibratos"). After both have their scores and
   // before either sings: looks through the notes the two hold together with a vibrato each, chooses some
@@ -258,6 +268,11 @@ class JazzSinger {
   struct Meet { int note; double from, to, hz, pull; };
   std::vector<Meet> meets_;
   bool partnered_ = false;  // (another lead singer in the piece: meet() was called with it)
+  const JazzSinger* lead_ = nullptr;  // (follow(): the lead this one sings harmony with)
+  std::vector<std::pair<double, float>> bend_;  // (setBend())
+  float bendAt(double t) const;
+  // (follow(): for each note, the lead's note begun with it, -1: none)
+  std::vector<int> withLead() const;
   std::vector<SungNote> note_;
   std::vector<Syllable> syl_;
   void weigh(Style style);

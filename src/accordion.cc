@@ -85,8 +85,13 @@ struct TuneTable {
       FreeReed reed;
       reed.setup(fs, buildFor(hz, bandoneon));
       double ratio = 1;
+      // (the accordion's reeds tuned at 800 Pa, velocity ~71 by the arm's map, the middle of what files play
+      // (64-100): their pitch falls with the pressure, C2 ~15 c from velocity 40 to 115, and tuned at 600 Pa
+      // (velocity ~55) every ordinary note was flat, C2 -7 c at velocity 90; PJ_ACC_TUNEPA=600: as before.
+      // The bandoneon's at 1000 Pa, velocity ~84.)
+      static const double kTuneP = knob("PJ_ACC_TUNEPA", 800);
       for (int it = 0; it < 2; ++it) {
-        const double got = speakingHz(reed, fs, bandoneon ? 1000 : 600);
+        const double got = speakingHz(reed, fs, bandoneon ? 1000 : kTuneP);
         if (got > 0) ratio *= hz / got;
         reed.tune(ratio);
       }
@@ -392,8 +397,12 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
     // The arm: a harder key, a quicker push (the bandoneón's marcato quicker still).
     const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
     m_.setArm(pressure(velocity), (bandoneon_ ? 0.03 : 0.045) * (1 - 0.8 * v) + 0.003);
+    static const double kBodyHold = knob("PJ_VELBODY_HOLD", 0.04);
+    bodyIn_ = nextBody_ > 0 && nextBody_ < velocity ? kBodyHold + (bandoneon_ ? 0.03 : 0.045) * (1 - 0.8 * v) : -1;
+    bodyVel_ = nextBody_;
   }
   m_.press(midi, velocity);
+  nextBody_ = 0;
 }
 
 void AccordionPlayer::noteOff(int midi) {
@@ -434,6 +443,11 @@ void AccordionPlayer::render(float* out, int n) {
         m_.reverse();
         travel_ = 0;
         travelMax_ = 2.5 + 2.5 * urand();
+      }
+      if (bodyIn_ >= 0 && (bodyIn_ -= dt) < 0 && bodyVel_ > 0 && bodyVel_ < vel_) {  // (the accent let go: the body's arm)
+        static const double kBodyTau = knob("PJ_VELBODY_TAU", 0.1);
+        vel_ = bodyVel_;
+        m_.setArm(pressure(vel_), kBodyTau);
       }
       m_.setArmPressure(pressure(vel_));  // (the breath controller, on a held note)
     }

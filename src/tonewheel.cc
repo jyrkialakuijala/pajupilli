@@ -10,6 +10,7 @@
 
 #include "knob.h"
 #include "maqam.h"
+#include "room.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -180,6 +181,7 @@ void tonewheelOverrides(TonewheelRegistration& r) {
     r.rotary = l != "off";
     r.rotaryFast = l == "fast";
   }
+  if (std::getenv("PJ_TONEWHEEL_DRIVE")) r.drive = std::max(0.1, knob("PJ_TONEWHEEL_DRIVE", r.drive));  // (the cabinets' amp drive)
 }
 
 TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
@@ -826,9 +828,12 @@ float TonewheelModel::sample() {
     percCharge_ = 0;
     // (touch-sensitive percussion, as the modern Tonewheels offer: the striking key's speed sets the
     // ping, from ~-5 dB under a soft key to full under a hard one)
-    int vel = 100;
+    // (the loudest upper key down; 100 if none is found. Was 100 as "none yet": a loudest key of
+    // exactly 100 was forgotten at the next, softer one)
+    int vel = -1;
     for (const Key& k : keys_)
-      if (k.div == kUpper && k.down) vel = std::max(vel == 100 ? 0 : vel, k.velocity);
+      if (k.div == kUpper && k.down) vel = std::max(vel, k.velocity);
+    if (vel < 0) vel = 100;
     static const double kTouch = knob("PJ_TONEWHEEL_PERCTOUCH", 1.0);
     percTouch_ = 1 - kTouch * 0.45 * (1 - std::clamp(vel / 127.0, 0.0, 1.0));
   }
@@ -1020,6 +1025,22 @@ float TonewheelModel::sample() {
 }
 
 // (called by the room each block: from then on the Rotary radiates into it)
+// The piece's room (PJ_ROTARY_PIECEROOM=1, a trial, off): the cabinets' early sound from that room's shape, not
+// the organ's own small room (the pair 4 m off, side walls 4 m either side): the pair at the room's listening
+// distance, the side walls half its width (src/room.cc's shoebox, 2.604 : 2.134 : 1: the studio's 3.2 m, the
+// small hall's 5.2, the hall's 8.3). The back wall stays 1.5 m behind the cabinets, the floor 1 m down.
+void TonewheelModel::playedIn(const char* room) {
+  static const bool kPiece = knob("PJ_ROTARY_PIECEROOM", 1) > 0;
+  if (!kPiece || !room || cab_.empty()) return;
+  const RoomSpec* spec = findRoom(room);
+  if (!spec || spec->volume <= 0) return;
+  const double a = std::cbrt(std::max(spec->volume, 1.0) / (2.1340 * 1.2200 * 2.1340));
+  room_.shape(std::max(1.5, spec->listener + spec->back), 0.5 * 2.1340 * a);
+  std::vector<RotaryRoom::Place> places;
+  for (const Cab& cb : cab_) places.push_back({cb.x, cb.y, cb.rot});
+  room_.setup(fs(), places);
+}
+
 void TonewheelModel::takeEarly(int n, float* l, float* r, float g) {
   inRoom_ = true;
   const int have = int(earlyL_.size()), m = std::min(n, have);
@@ -1077,17 +1098,35 @@ void TonewheelPlayer::noteOnManual(int div, int midi, int velocity) {
   articulate(midi, velocity, held_ > 0);
   note_ = midi;
   blowing_ = true;
-  if (heldDiv_[midi & 127] < 0) ++held_;
+  // (held keys counted per division: the same key on two manuals is two held keys; PJ_TONEWHEEL_HELDDIV=0:
+  // one per key as before, its first release leaving the player believing nothing held)
+  static const bool kHeldDiv = knob("PJ_TONEWHEEL_HELDDIV", 1) > 0;
+  const unsigned char bit = kHeldDiv ? (unsigned char)(1u << (div & 7)) : 1;
+  if (!(heldMask_[midi & 127] & bit)) ++held_;
+  heldMask_[midi & 127] |= bit;
   heldDiv_[midi & 127] = div;
   m_.press(div, midi, velocity);
-  velSmooth_ += 0.15 * (velocity - velSmooth_);
+  // (The expression rider follows the tune: the upper manual's notes; the lower's and the pedals' only
+  // where no upper note came for 4 s. A file's tune at 127 over a left hand near 56 swung the whole
+  // organ's pedal ~1.5 dB with each hand's note, as CC 11 was kept to the tune's channels for.
+  // PJ_TONEWHEEL_RIDEUPPER=0: every note, as before.)
+  static const bool kRideUpper = knob("PJ_TONEWHEEL_RIDEUPPER", 1) > 0;
+  if (div == TonewheelModel::kUpper) sinceUpper_ = 0;
+  if (!kRideUpper || div == TonewheelModel::kUpper || sinceUpper_ > 4) velSmooth_ += 0.15 * (velocity - velSmooth_);
   rate_ += 1;
   sinceNote_ = 0;
 }
 
 void TonewheelPlayer::noteOffManual(int div, int midi) {
-  if (heldDiv_[midi & 127] >= 0) --held_;
+  static const bool kHeldDiv = knob("PJ_TONEWHEEL_HELDDIV", 1) > 0;
+  const unsigned char bit = kHeldDiv ? (unsigned char)(1u << (div & 7)) : 1;
+  unsigned char& mask = heldMask_[midi & 127];
+  if (mask & bit) --held_;
+  mask &= (unsigned char)~bit;
+  // (a key still held on another division: noteOff(midi) lets that one go next)
   heldDiv_[midi & 127] = -1;
+  for (int d = 0; d < 8 && kHeldDiv; ++d)
+    if (mask & (1u << d)) { heldDiv_[midi & 127] = d; break; }
   m_.release(div, midi);
 }
 
@@ -1122,6 +1161,7 @@ void TonewheelPlayer::ride(double dt) {
   // The intensity: notes a second, weighted by loudness, over ~2 s; the piece's usual over ~20 s.
   sinceSwitch_ += dt;
   sinceNote_ += dt;
+  sinceUpper_ += dt;
   const double now = rate_ / dt;
   rate_ = 0;
   intensity_ += (now * velSmooth_ / 100 - intensity_) * dt / 2.0;

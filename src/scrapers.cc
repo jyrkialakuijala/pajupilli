@@ -129,7 +129,7 @@ ScraperModel::ScraperModel(const Instrument& inst) : Tube(inst), dt_(1 / inst.fs
     double sl;
     int nTop = 0;
     notch(kGuiroL, &sl, &nTop);
-    Rng r(4242u);
+    Rng r(streamSeed(Stream::kScraperBuild));
     for (int i = 0; i <= nTop + 1; ++i) {
       const double a = std::min(1.0, double(i) / std::max(1, nTop));
       gNotchHz_.push_back(900 * fastPow(2400.0 / 900, a) * (1 + 0.06 * (r.unit() - 0.5)));

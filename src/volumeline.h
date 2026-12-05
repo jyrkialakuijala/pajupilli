@@ -40,6 +40,11 @@ struct LineSetting {
   std::vector<std::pair<long, long>> phrases;
   std::vector<std::pair<long, double>> base;  // (tick, dB) the piece's own level, for everyone: linear between
   std::vector<std::pair<long, double>> busy;  // (tick, dB) the band's fullness
+  // A conductor (an orchestra, director.h Direction::conducted): how much the phrase is theirs (0: each
+  // part's own) and, for each of `phrases`, their goal (a tick; -1: none): a part's goal is drawn to it,
+  // and the accompaniment follows the tune's line the more.
+  double conductor = 0;
+  std::vector<long> goals;
 };
 struct PlannedLine {
   int ch;

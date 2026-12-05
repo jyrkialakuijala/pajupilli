@@ -25,6 +25,24 @@ double beam(int n, double u) {
   return hyp + std::cos(b) - sigma * std::sin(b);
 }
 double urand(Rng& s) { return s.unit(); }
+// A free steel bar as a Timoshenko beam (shear and rotary inertia; nu 0.29, Mindlin's shear factor
+// 10 (1 + nu) / (12 + 11 nu)), by its thickness over its length s = t / L: m 0 its fundamental over
+// the thin (Euler-Bernoulli) bar's, m 1..3 its 2nd..4th bending modes over its fundamental. Finite
+// elements, 80 of them (tools: the scratch script of 2026-12-04; the thin limit 2.7565, 5.4039, 8.933).
+double timoshenko(double s, int m) {
+  static const double tab[12][5] = {
+      {0.00, 1.00002, 2.7565, 5.4039, 8.9330}, {0.01, 0.99966, 2.7547, 5.3949, 8.9063},
+      {0.02, 0.99857, 2.7491, 5.3682, 8.8276}, {0.03, 0.99677, 2.7400, 5.3245, 8.7003},
+      {0.04, 0.99427, 2.7273, 5.2649, 8.5296}, {0.05, 0.99107, 2.7114, 5.1909, 8.3220},
+      {0.06, 0.98719, 2.6923, 5.1043, 8.0846}, {0.07, 0.98265, 2.6704, 5.0068, 7.8245},
+      {0.08, 0.97746, 2.6459, 4.9003, 7.5485}, {0.09, 0.97167, 2.6190, 4.7868, 7.2627},
+      {0.10, 0.96528, 2.5900, 4.6679, 6.9723}, {0.12, 0.95085, 2.5270, 4.4205, 6.3954}};
+  s = std::clamp(s, 0.0, 0.12);
+  int i = 0;
+  while (i < 10 && tab[i + 1][0] < s) ++i;
+  const double u = (s - tab[i][0]) / (tab[i + 1][0] - tab[i][0]);
+  return tab[i][m + 1] + u * (tab[i + 1][m + 1] - tab[i][m + 1]);
+}
 double logLerp(double a, double b, double t) { return a * fastPow(b / a, std::clamp(t, 0.0, 1.0)); }
 double pitch(int midi, double a4 = 440) { return a4 / 440 * tunedHz(midi); }
 
@@ -175,6 +193,10 @@ BarDesign glockenspielDesign() {
   d.speedLo = 0.3; d.speedHi = 3.5;
   const double E = 206e9, rho = 7850, nu = 0.29, cb = std::sqrt(E / rho), ct = std::sqrt(E / (2 * (1 + nu)) / rho);
   const double zeta = knob("PJ_GLOCK_LOSS", 2e-4), rail = knob("PJ_GLOCK_RAIL", 3.0), hard = knob("PJ_GLOCK_HARD", 1.0);
+  // The bars as Timoshenko beams (PJ_GLOCK_TIMO 1; 0: the thin bar's, as before): at 9.5 mm on 108
+  // .. 252 mm the overtones come lower, 1 : 2.73 : 5.28 : 8.57 at G5, 1 : 2.62 : 4.81 : 7.32 at C8
+  // (Fletcher & Rossing ch. 19's glockenspiel bar: 1 : 2.71 : 5.15 : 8.43), each bar ~2 % longer.
+  const bool timo = knob("PJ_GLOCK_TIMO", 1) > 0;
   Rng rng(31);
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
@@ -182,17 +204,27 @@ BarDesign glockenspielDesign() {
     k.f1 = pitch(midi);
     // Bars 9.5 mm thick, 32 mm wide (25 at the top), their lengths for their pitch.
     const double t = 9.5e-3, w = 0.032 - 0.007 * i / (d.keys - 1.0);
-    const double L = std::sqrt(1.0279 * t * cb / k.f1), mass = rho * L * w * t;
+    double L = std::sqrt(1.0279 * t * cb / k.f1);
     double r[4];
     for (int m = 0; m < 4; ++m) r[m] = kBeta[m] * kBeta[m] / (kBeta[0] * kBeta[0]);
+    if (timo) {  // (thick for their length: shear and the sections' turning lower the modes)
+      for (int it = 0; it < 4; ++it) L = std::sqrt(1.0279 * t * cb * timoshenko(t / L, 0) / k.f1);
+      for (int m = 1; m < 4; ++m) r[m] = timoshenko(t / L, m);
+    }
+    const double mass = rho * L * w * t;
     // Struck at the middle, give or take a few millimetres; lying on a felted rail at its nodes.
     bendingModes(&k, 4, r, mass, L, w, 0.5 + 0.01 * (2 * urand(rng) - 1), 0.004 / L, zeta, 0.15, rail, 1.0, d.micDist);
     // The first twisting mode, for the strokes that land off the bar's centre line.
     {
       const int m = k.modes++;
-      const double f = (2 * t / w) * ct / (2 * L);
+      // (PJ_GLOCK_TIMO: the rectangle's own torsion constant, Roark's w t^3 (1/3 - 0.21 t/w (1 -
+      // (t/w)^4 / 12)), and the section's polar inertia with its thickness, (w t^3 + w^3 t) / 12:
+      // ~0.86 x the thin strip's at G5, where t/w is 0.3. Before: the thin strip's 2 t / w.)
+      const double tw = t / w, J = w * t * t * t * (1.0 / 3 - 0.21 * tw * (1 - tw * tw * tw * tw / 12));
+      const double Ip = timo ? (w * t * t * t + w * w * w * t) / 12 : w * w * w * t / 12;
+      const double f = timo ? std::sqrt(J / Ip) * ct / (2 * L) : (2 * t / w) * ct / (2 * L);
       k.ratio[m] = f / k.f1;
-      const double nrm = 1 / std::sqrt(rho * t * (w * w * w / 12) * L);
+      const double nrm = 1 / std::sqrt(rho * Ip * L);
       k.hitVary[m] = 0.004 * std::sqrt(2.0) * nrm * 0.5;
       k.loss[m] = zeta * 2 * kPi * f + rail * 0.2;
       k.rad[m] = 0.2 * kRho / (4 * kPi * d.micDist) * L * w * (w / 4) * nrm * std::min(1.0, 2 * kPi * f / kC * w);
@@ -220,7 +252,7 @@ static BarDesign woodBars(const char* name, int lowMidi, int keys, const double*
   d.lowMidi = lowMidi;
   d.speedLo = 0.3; d.speedHi = 4.0;
   const double rho = 900;  // Honduras rosewood, kg/m^3
-  Rng rng(57 + lowMidi);
+  Rng rng(streamSeed(Stream::kBarsLow, uint32_t(lowMidi)));
   for (int i = 0; i < keys; ++i) {
     BarKey& k = d.key[i];
     const double t = i / (keys - 1.0);
@@ -299,7 +331,12 @@ constexpr int kTubeLow = 60, kTubeHigh = 79;  // C4, G5
 // 40 elements). Writes the first `want` frequencies (Hz) and each mode's displacement at the
 // top, mass-normalised (1/sqrt(kg)). The generalized problem K x = w^2 M x by Cholesky and cyclic
 // Jacobi.
-void tubeModes(double L, double D, double wall, double plug, double plugLen, int want, double* f, double* top) {
+// (at, nAt: points down from the top (m), where each mode's displacement is written too, into
+// phiAt[m * nAt + i], signed as the top's: the damper's felt.)
+// (A template: the shapes' instance its own code, the plain one's rounding as it always was.)
+template <bool kShapes>
+void tubeModesT(double L, double D, double wall, double plug, double plugLen, int want, double* f, double* top,
+                const double* at, int nAt, double* phiAt) {
   constexpr int ne = 40, n = 2 * (ne + 1);
   const double E = 105e9, rho = 8500, nu = 0.34, G = E / (2 * (1 + nu)), kap = 0.53;
   const double Di = D - 2 * wall, A = kPi / 4 * (D * D - Di * Di), I = kPi / 64 * (D * D * D * D - Di * Di * Di * Di);
@@ -391,7 +428,20 @@ void tubeModes(double L, double D, double wall, double plug, double plugLen, int
       x[i] = s / M[i][i];
     }
     top[m] = std::fabs(x[0]);
+    // (Between two nodes, the element's own cubic: its ends' displacements and slopes.)
+    if constexpr (kShapes)
+    for (int i = 0; i < nAt; ++i) {
+      const double s = std::clamp(at[i] / h, 0.0, ne - 1e-9);
+      const int e0 = int(s);
+      const double u = s - e0, u2 = u * u, u3 = u2 * u;
+      const double w = (1 - 3 * u2 + 2 * u3) * x[2 * e0] + h * (u - 2 * u2 + u3) * x[2 * e0 + 1] +
+                       (3 * u2 - 2 * u3) * x[2 * e0 + 2] + h * (u3 - u2) * x[2 * e0 + 3];
+      phiAt[m * nAt + i] = x[0] < 0 ? -w : w;
+    }
   }
+}
+void tubeModes(double L, double D, double wall, double plug, double plugLen, int want, double* f, double* top) {
+  tubeModesT<false>(L, D, wall, plug, plugLen, want, f, top, nullptr, 0, nullptr);
 }
 
 // A tube: brass, hung by a cord near its top, struck on the cap at its top. Its bending modes
@@ -399,7 +449,13 @@ void tubeModes(double L, double D, double wall, double plug, double plugLen, int
 // longitudinal mode, which only the stroke's share along the tube drives. Each mode's sound is set
 // by its level under a hard impulse (`lv`, dB; fitted to the recorded sets, section 3.1 / 10), the
 // hammer's contact then shaping it by face and speed.
-void tubeKey(BarKey& k, double fs, double D, Rng& rng) {
+struct TubeBody { double L = 0, M = 0, zc = 0, Ic = 0, Iz = 0, r = 0; };
+// The damper's felts on a tube: the upper board's, 25 to 45 mm down from its top (under the cord's
+// hole), and the lower board's, 120 to 140 mm down, pressing alike [est]: where one strip lies on
+// a mode's node the other does not.
+constexpr int kFeltAt = 6;
+constexpr double kFeltPos[kFeltAt] = {0.025, 0.035, 0.045, 0.12, 0.13, 0.14};
+void tubeKey(BarKey& k, double fs, double D, Rng& rng, TubeBody* body) {
   static const double lossA = knob("PJ_BELLS_LOSS", 0.11), lossC = knob("PJ_BELLS_LOSSCUBE", 0.025);
   static const double split = knob("PJ_BELLS_SPLIT", 1.0), axial = knob("PJ_BELLS_AXIAL", 0.1);
   static const double rawK = knob("PJ_BELLS_RAWHIDE", 2e8), woodK = knob("PJ_BELLS_WOOD", 1.2e9);
@@ -423,8 +479,22 @@ void tubeKey(BarKey& k, double fs, double D, Rng& rng) {
     tubeModes(L, D, wall, plug, plugLen, 12, f, top);
     L *= std::sqrt(f[3] / (2 * fs));
   }
-  tubeModes(L, D, wall, plug, plugLen, 12, f, top);
+  // (The felt's shapes under it from the same solution, when the felt is built: PJ_BELLS_FELT or
+  // PJ_BELLS_FELT_TOUCH; the plain solution otherwise, its rounding as before.)
+  static const bool shapes = knob("PJ_BELLS_FELT", 1) > 0 || knob("PJ_BELLS_FELT_TOUCH", 1) > 0;
+  double phi[12 * kFeltAt] = {};
+  if (shapes) tubeModesT<true>(L, D, wall, plug, plugLen, 12, f, top, kFeltPos, kFeltAt, phi);
+  else tubeModes(L, D, wall, plug, plugLen, 12, f, top);
   const double M = rho * A * L + plug, mh = 0.15, tune = 2 * fs / f[3];
+  {  // (its body as a rigid thing, for the swing: the plug a disc at the top)
+    const double mt = rho * A * L, ri = Di / 2;
+    body->L = L;
+    body->M = M;
+    body->zc = (mt * L / 2 + plug * plugLen / 2) / M;
+    body->Ic = mt * (L * L / 12 + (L / 2 - body->zc) * (L / 2 - body->zc)) + plug * body->zc * body->zc;
+    body->Iz = mt * (D * D / 4 + ri * ri) / 2 + plug * ri * ri / 2;
+    body->r = D / 2;
+  }
   // (Evened over the compass, about as the recorded sets are: the short tubes would be ~4 dB an
   // octave quieter.)
   const double even = level * 0.75 * std::pow(fs / 261.6, 0.63);
@@ -447,6 +517,11 @@ void tubeKey(BarKey& k, double fs, double D, Rng& rng) {
       // weaker direction of a doublet dies faster (the recordings: 2-4 x).
       k.loss[m] = (lossA + lossC * std::pow(fm / 1000, 3)) * (h ? 1.5 : 1.0);
       k.rad[m] = even * std::pow(10.0, lv[n] / 20) / (w * top[n] * mh);
+      double p2 = 0;
+      for (int i = 0; i < kFeltAt; ++i) p2 += phi[n * kFeltAt + i] * phi[n * kFeltAt + i] / kFeltAt;
+      k.feltPhi2[m] = p2;
+      k.feltPhi[m] = 0.5 * (phi[n * kFeltAt + 1] + phi[n * kFeltAt + 4]);  // (the two strips' middles)
+      k.dir[m] = h;
     }
     k.pair[k.modes - 2] = k.modes - 1;
   }
@@ -459,6 +534,8 @@ void tubeKey(BarKey& k, double fs, double D, Rng& rng) {
     k.hitVary[m] = 0.5 * axial * 2 * nrm;
     k.loss[m] = 0.45;
     k.rad[m] = even * std::pow(10.0, -22 / 20.0) / (2 * kPi * fl * 2 * nrm * mh);
+    // (along the tube the felt only drags: its end's motion, sqrt(2 / M), x the felt's grip across)
+    k.feltPhi2[m] = 2 / M;
   }
   k.theta0 = 2 * kPi * urand(rng);
   k.thetaVary = 0.17;  // (+-10 degrees: a careful player's horizontal blow)
@@ -526,13 +603,34 @@ BarDesign tubularBellsDesign() {
   const double damper = knob("PJ_BELLS_DAMPER", 20);
   // The tubes' diameter (mm): 19.05 (3/4", as the recorded sets and the user's video), 31.8 or 38.1.
   const double D = knob("PJ_BELLS_DIAMETER", 19.05) * 1e-3;
+  // The felt on a tube as it is (PJ_BELLS_FELT 1; 0: one law for every mode, as before): each mode
+  // taken by how much it moves under the felt's strip (its mean square displacement there, from the
+  // tube's own shapes), the felt's loss rising with frequency as before (sqrt(f / 500), 0.7 .. 2.5);
+  // the felt presses across the row, so of a doublet the direction pushing into it is taken fully
+  // and the one sliding along it by the felt's grip only (PJ_BELLS_FELT_MU 0.4) [est]; the
+  // longitudinal mode by the grip alone. Scaled so that the strike-note group (the 4th to the 6th
+  // modes) of all the tubes is taken on the mean (of the log) as the old law took it.
+  const bool feltShape = knob("PJ_BELLS_FELT", 1) > 0;
+  const double mu = knob("PJ_BELLS_FELT_MU", 0.4);
+  // The felt's own sound as it meets a ringing tube (PJ_BELLS_FELT_TOUCH, 1; 0: silent): the bar
+  // thrown onto the tubes by its spring (its share for one tube ~30 g at 0.4 m/s: 12 mN s, a soft
+  // 5 ms half-sine through the felt) and the felt's fibres rubbing on the moving tube (a friction
+  // force fluctuating by ~0.5 N rms at the full press: 2 N x 0.5 x 0.5) [est].
+  const double touch = knob("PJ_BELLS_FELT_TOUCH", 1.0);
+  d.feltPush = 0.012 * touch;
+  d.feltPulseT = 0.005;
+  d.feltRub = 0.5 * touch;
+  // The swing (PJ_BELLS_SWING, 1: as computed; 0: none).
+  const double swing = knob("PJ_BELLS_SWING", 1.0);
+  d.feltHold = 4.0;  // (the felt pressed on holds the tube: its swing and twist gone in ~1.7 s) [est]
   Rng rng(1515);
+  TubeBody body[BarDesign::kMaxKeys];
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
     const int midi = d.lowMidi + i;
     const double fs = pitch(midi);  // the strike note
     const bool tube = midi >= kTubeLow && midi <= kTubeHigh;
-    if (tube) tubeKey(k, fs, D, rng);
+    if (tube) tubeKey(k, fs, D, rng, &body[i]);
     else castBellKey(k, fs, midi > kTubeHigh, rng);
     for (int m = 0; m < k.modes; ++m) {
       if (fs * k.ratio[m] > 20000) { k.hit[m] = k.hitVary[m] = 0; k.rad[m] = 0; }
@@ -545,6 +643,61 @@ BarDesign tubularBellsDesign() {
     }
     k.x = 1.6 * ((i + 0.5) / d.keys - 0.5);
   }
+  if (feltShape) {
+    double lnOld = 0, lnNew = 0;
+    int n = 0;
+    for (int pass = 0; pass < 2; ++pass)
+      for (int i = kTubeLow - d.lowMidi; i <= kTubeHigh - d.lowMidi; ++i) {
+        BarKey& k = d.key[i];
+        const double c = std::cos(k.theta0), sn = std::sin(k.theta0);
+        const double scale = pass ? std::exp((lnOld - lnNew) / n) : 1.0;
+        for (int m = 0; m < k.modes; ++m) {
+          const double share = k.dir[m] == 0 ? c * c + mu * sn * sn : k.dir[m] == 1 ? sn * sn + mu * c * c : mu;
+          const double law = std::clamp(std::sqrt(k.f1 * k.ratio[m] / 500), 0.7, 2.5), r = law * k.feltPhi2[m] * share;
+          if (pass) k.damp[m] = scale * r;
+          else if (m >= 6 && m < 12) { lnOld += std::log(damper * law); lnNew += std::log(r); ++n; }
+        }
+      }
+  }
+  // The swing (research/tubular_bells.md 5, 11 item 7). A tube hangs by a cord looped through a
+  // hole 20 mm under its top and over a peg 40 mm above it; the blow at its top swings it as a
+  // double pendulum (the cord, the tube), whose slow mode is the tube rocking about its hole
+  // (0.57 Hz at C4, 0.72 at G5): the quick one (the cord's, ~4.6 Hz) the felt-lined guide boards
+  // stop at once. Its damping: ~20 s to -60 dB [est]. It moves the tube's middle a few mm towards
+  // and away from the listener: the sound's way changing by tens of microseconds, its strength by
+  // the distance. The twist: a blow missing the axis by e grips the cap's rim (the rawhide's
+  // friction, at most 0.3 of the blow) and turns the tube on its cord, which turns it back as a
+  // bifilar hanger (the cord's two legs 2r apart at the hole, a 6 mm peg above): ~1.4 Hz, ~4 s to
+  // -60 dB [est]; the misses within +-0.5 mm (PJ_BELLS_TWIST, mm), each stroke anew. The modes
+  // sound as dipoles across the tube, so the twist turns each doublet's two directions against the
+  // listener. Each tube its own cord, peg and damping (an Rng seeded by its key).
+  if (swing > 0)
+    for (int i = kTubeLow - d.lowMidi; i <= kTubeHigh - d.lowMidi; ++i) {
+      BarKey& k = d.key[i];
+      const TubeBody& b = body[i];
+      Rng tr(streamSeed(Stream::kBarsKey, uint32_t(d.lowMidi + i)));
+      const double g = 9.81, ah = 0.02, l = 0.04 * (1 + 0.25 * tr.sym()), dd = b.zc - ah, M = b.M;
+      // det(Km - lam Mm) = 0, Mm = [[M l^2, M l d], [M l d, M d^2 + Ic]], Km = diag(M g l, M g d).
+      const double qa = M * l * l * b.Ic, qb = -M * g * l * (M * dd * dd + b.Ic + M * dd * l), qc = M * M * g * g * l * dd;
+      const double lam = (-qb - std::sqrt(qb * qb - 4 * qa * qc)) / (2 * qa);
+      double u0 = lam * dd / (g - lam * l), u1 = 1;
+      const double nn = std::sqrt(M * l * l * u0 * u0 + 2 * M * l * dd * u0 * u1 + (M * dd * dd + b.Ic) * u1 * u1);
+      u0 /= nn; u1 /= nn;
+      k.swing = true;
+      k.swW = std::sqrt(lam);
+      k.swA = 6.91 / (20 * (1 + 0.2 * tr.sym()));
+      k.swGamma = swing * (l * u0 - ah * u1);
+      k.swCm = l * u0 + dd * u1;
+      k.swToward = -(0.6 + 0.4 * tr.unit());  // (the blow pushes it away from the player, the listeners beyond him)
+      const double peg = 0.006 * (1 + 0.25 * tr.sym()), kt = M * g * peg * 2 * b.r / (4 * l);
+      k.twW = std::sqrt(kt / b.Iz);
+      k.twA = 6.91 / (4 * (1 + 0.2 * tr.sym()));
+      const double mh = k.mallet, mred = 1 / (1 / mh + b.r * b.r / b.Iz);
+      k.twShare = mred / (1.5 * mh) / b.r;
+      k.twCap = 0.3;
+      k.twGain = swing * b.r / b.Iz;
+    }
+  d.swingMiss = knob("PJ_BELLS_TWIST", 0.5) * 1e-3;
   // The cap's rim under the blow: a short metallic tick (the wood face's more than the rawhide's).
   const double kn = knob("PJ_BELLS_CLICK", 1.0);
   const double f[3] = {3200, 5100, 7400}, t60[3] = {0.02, 0.015, 0.01}, g[3] = {0.5, 0.4, 0.3};
@@ -611,6 +764,18 @@ bool barDesignFor(const char* name, BarDesign* d) {
 
 // --- The engine.
 
+namespace {
+// A damped oscillator's step over t s (x'' + 2 a x' + w0^2 x = 0): (x, v) -> (a11 x + a12 v, a21 x + a22 v).
+void oscStep(double a, double w0, double t, double* a11, double* a12, double* a21, double* a22) {
+  const double w = std::sqrt(std::max(w0 * w0 - a * a, 1e-9));
+  const double g = std::exp(-a * t), c = std::cos(w * t), s = std::sin(w * t);
+  *a11 = g * (c + a / w * s);
+  *a12 = g * s / w;
+  *a21 = -g * (w0 * w0 / w) * s;
+  *a22 = g * (c - a / w * s);
+}
+}  // namespace
+
 Bars::Bars(double fs, const BarDesign& design) : d_(design), fs_(fs), dt_(1 / fs) {
   n_ = std::min(d_.keys, kMaxKeys);
   for (int i = 0; i < 4; ++i) {
@@ -643,8 +808,35 @@ Bars::Bars(double fs, const BarDesign& design) : d_(design), fs_(fs), dt_(1 / fs
     const double dl = std::hypot(b.x + d_.micApart / 2, d_.micDist), dr = std::hypot(b.x - d_.micApart / 2, d_.micDist);
     k.gainL = float(d_.micDist / dl);
     k.gainR = float(d_.micDist / dr);
+    k.nA = float(std::cos(b.theta0));
+    k.nB = float(std::sin(b.theta0));
+    for (int m = 0; m < k.nm; ++m) {
+      k.felt |= b.feltPhi[m] != 0;
+      k.radD[b.dir[m]][m] = float(b.rad[m]);
+    }
     coefs(k, b);
   }
+}
+
+void Bars::swingCoefs(Key& k, const BarKey& b) {
+  const double hold = k.engage * d_.feltHold;
+  oscStep(b.swA + hold, b.swW, dt_, &k.s11, &k.s12, &k.s21, &k.s22);
+  oscStep(b.twA + hold, b.twW, dt_, &k.t11, &k.t12, &k.t21, &k.t22);
+}
+
+// A tube asleep (silent) went on swinging: its swing and twist brought to now.
+void Bars::catchUp(Key& k, const BarKey& b) {
+  const double t = double(clk_ - k.at) * dt_, hold = k.engage * d_.feltHold;
+  double a11, a12, a21, a22;
+  oscStep(b.swA + hold, b.swW, t, &a11, &a12, &a21, &a22);
+  const double x = k.sx, v = k.sv;
+  k.sx = a11 * x + a12 * v;
+  k.sv = a21 * x + a22 * v;
+  oscStep(b.twA + hold, b.twW, t, &a11, &a12, &a21, &a22);
+  const double q = k.tq, w = k.tv;
+  k.tq = a11 * q + a12 * w;
+  k.tv = a21 * q + a22 * w;
+  k.at = clk_;
 }
 
 void Bars::coefs(Key& k, const BarKey& b) {
@@ -660,6 +852,7 @@ void Bars::coefs(Key& k, const BarKey& b) {
     k.a21[m] = float(-g * (w0 * w0 / w) * s);
     k.a22[m] = float(g * (c - a / w * s));
   }
+  if (b.swing) swingCoefs(k, b);
 }
 
 void Bars::reset() {
@@ -670,6 +863,12 @@ void Bars::reset() {
     k.hammerOn = false;
     k.active = false;
     k.engage = k.damperWant;
+    k.touchT = -1;
+    k.sx = k.sv = k.tq = k.tv = 0;
+    k.gA = k.gB = 1;
+    k.dgA = k.dgB = 0;
+    std::fill(k.line, k.line + 8, 0.0f);
+    k.at = clk_;
     coefs(k, d_.key[i]);
   }
   nActive_ = 0;
@@ -723,6 +922,16 @@ void Bars::strike(int key, double speed, int face, double hardness) {
         k.q[m] *= left;
         k.v[m] *= left;
       }
+  k.rub = 0;
+  if (b.swing) {
+    // (its swing and twist caught up if it slept; this blow's miss of the axis: the twist's grip)
+    if (!k.active) catchUp(k, b);
+    k.twNow = std::clamp(b.twShare * d_.swingMiss * feltRng_.sym(), -b.twCap, b.twCap);
+    const double c = std::cos(k.tq), sn = std::sin(k.tq);
+    k.gA = float(c + sn);
+    k.gB = float(c - sn);
+    k.dgA = k.dgB = 0;
+  }
   if (!k.active) { k.active = true; k.quiet = 0; active_[nActive_++] = key; }
   if (b.pluck) {
     // Bent by the pin and let go: each mode starts from where the bending
@@ -758,6 +967,8 @@ float Bars::sample() {
     // The damper coming down or going up.
     const float want = k.damperWant;
     if (k.engage != want) {
+      // (the felt meeting the ringing tube: its push, harder the further it comes down)
+      if (k.felt && want > k.engage && k.engage <= 0.0f && d_.feltPush > 0) { k.touchT = 0; k.touchJ = d_.feltPush * want; }
       const float step = float(dt_ / d_.damperTime);
       k.engage = want > k.engage ? std::min(want, k.engage + step) : std::max(want, k.engage - 4 * step);
       if ((++k.tick & 15) == 0 || k.engage == want) coefs(k, b);
@@ -785,7 +996,38 @@ float Bars::sample() {
       k.hv += dt_ * force / k.mMass;
       k.hz += dt_ * k.hv;
       for (int m = 0; m < k.nm; ++m) f[m] -= k.hit[m] * float(force);
+      if (b.swing) {  // (the blow's push on the tube's hanging, and its grip on the rim)
+        k.sv += b.swGamma * force * dt_;
+        k.tv += k.twNow * b.twGain * force * dt_;
+      }
       if (force == 0 && k.hv > 0) k.hammerOn = false;  // thrown back: it is taken away
+    }
+    // The felt's own sound: its push as it meets the tube (a half-sine, across the row), and its
+    // fibres rubbing on the moving tube (a fluctuating friction, along the row), as long as the
+    // tube moves under it.
+    if (k.felt && k.engage > 0) {
+      if (k.touchT >= 0) {
+        const double T = d_.feltPulseT, F = k.touchJ * kPi / (2 * T) * std::sin(kPi * k.touchT / T);
+        for (int m = 0; m < k.nm; ++m)
+          if (b.dir[m] < 2) f[m] += float(F * b.feltPhi[m] * (b.dir[m] == 0 ? k.nA : k.nB));
+        k.touchT += dt_;
+        if (k.touchT >= T) k.touchT = -1;
+      }
+      if (d_.feltRub > 0) {
+        // (its strength by the tube's speed under the felt, rms over the modes, every 8 samples)
+        if ((clk_ & 7) == 0) {
+          float e = 0;
+          for (int m = 0; m < k.nm; ++m) {
+            const float p = float(b.feltPhi[m]);
+            e += p * p * (k.v[m] * k.v[m] + k.w2[m] * k.q[m] * k.q[m]);
+          }
+          const float sp = std::sqrt(0.5f * e);
+          k.rub = float(d_.feltRub) * k.engage * sp / (sp + 1e-3f) * 1.7320508f;
+        }
+        const float F = k.rub * feltRng_.uniform();
+        for (int m = 0; m < k.nm; ++m)
+          if (b.dir[m] < 2) f[m] += F * float(b.feltPhi[m]) * (b.dir[m] == 0 ? -k.nB : k.nA);
+      }
     }
     // The piece and its resonator's air: each pushes the other.
     if (b.resonator) {
@@ -798,11 +1040,58 @@ float Bars::sample() {
       f[kModes] += push;
     }
     float y = 0;
-    for (int m = 0; m < k.nm; ++m) {
-      const float v = k.v[m] + dt * f[m], q = k.q[m];
-      k.q[m] = k.a11[m] * q + k.a12[m] * v;
-      k.v[m] = k.a21[m] * q + k.a22[m] * v;
-      y += k.rad[m] * k.v[m];
+    if (!b.swing) {
+      for (int m = 0; m < k.nm; ++m) {
+        const float v = k.v[m] + dt * f[m], q = k.q[m];
+        k.q[m] = k.a11[m] * q + k.a12[m] * v;
+        k.v[m] = k.a21[m] * q + k.a22[m] * v;
+        y += k.rad[m] * k.v[m];
+      }
+    } else {
+      // A swinging tube: each doublet's two directions heard as the twist turns them against the
+      // listener (a dipole's cos: the listener at 45 degrees to both at rest, as before), the sum
+      // on its way to the microphones as the swing moves the tube nearer and away.
+      float yd[3] = {};
+      for (int m = 0; m < k.nm; ++m) {
+        const float v = k.v[m] + dt * f[m], q = k.q[m];
+        k.q[m] = k.a11[m] * q + k.a12[m] * v;
+        k.v[m] = k.a21[m] * q + k.a22[m] * v;
+        yd[0] += k.radD[0][m] * k.v[m];
+        yd[1] += k.radD[1][m] * k.v[m];
+        yd[2] += k.radD[2][m] * k.v[m];
+      }
+      double x = k.sx, v = k.sv;
+      k.sx = k.s11 * x + k.s12 * v;
+      k.sv = k.s21 * x + k.s22 * v;
+      x = k.tq; v = k.tv;
+      k.tq = k.t11 * x + k.t12 * v;
+      k.tv = k.t21 * x + k.t22 * v;
+      if ((clk_ & 7) == 0) {  // (exact every 8 samples, along the slope between)
+        const double c = std::cos(k.tq), sn = std::sin(k.tq);
+        k.gA = float(c + sn);
+        k.gB = float(c - sn);
+        k.dgA = float((c - sn) * k.tv * dt_);
+        k.dgB = float(-(c + sn) * k.tv * dt_);
+      } else {
+        k.gA += k.dgA;
+        k.gB += k.dgB;
+      }
+      const float ys = yd[2] + k.gA * yd[0] + k.gB * yd[1];
+      // (the way: 2.5 samples and the swing's, read by a 6-point Lagrange; the strength by the distance)
+      const double near = b.swToward * b.swCm * k.sx;  // (m towards the listener)
+      const double D = 2.5 + std::clamp(-near / 343.0 * fs_, -1.5, 1.5);
+      k.linePos = (k.linePos + 1) & 7;
+      k.line[k.linePos] = ys;
+      // (h_j = prod_{i != j} (D - i) / (j - i): the products before and after j, over the constant)
+      static constexpr double kDen[6] = {-1.0 / 120, 1.0 / 24, -1.0 / 12, 1.0 / 12, -1.0 / 24, 1.0 / 120};
+      double pre[6], post = 1, acc = 0;
+      pre[0] = 1;
+      for (int i = 1; i < 6; ++i) pre[i] = pre[i - 1] * (D - (i - 1));
+      for (int j = 5; j >= 0; --j) {
+        acc += pre[j] * post * kDen[j] * k.line[(k.linePos - j) & 7];
+        post *= D - j;
+      }
+      y = float(acc / (1 - near / d_.micDist));
     }
     if (b.resonator) {
       const int m = kModes;
@@ -819,9 +1108,14 @@ float Bars::sample() {
       k.active = false;
       std::fill(k.q, k.q + kModes + 1, 0.0f);
       std::fill(k.v, k.v + kModes + 1, 0.0f);
+      if (b.swing) {
+        k.at = clk_ + 1;
+        std::fill(k.line, k.line + 8, 0.0f);
+      }
       active_[a--] = active_[--nActive_];
     }
   }
+  ++clk_;
   // The case or frame: its short answer to the blows.
   float knock = 0;
   if (knockIn_ != 0 || knockOn_) {

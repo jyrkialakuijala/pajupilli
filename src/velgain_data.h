@@ -7,18 +7,18 @@ constexpr int kVelGainVels[kVelGainN] = {8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 
 struct VelGain { const char* name; float db[kVelGainN]; };
 constexpr VelGain kVelGains[] = {
     {"agogo", {-1.4, -1.2, -1.0, -0.8, -0.7, -0.5, -0.4, -0.3, -0.2, -0.1, -0.0, 0.1, 0.1, 0.2, 0.3, 0.3}},
-    {"alto-sax", {-32.0, -22.3, -16.7, -12.9, -10.0, -7.7, -5.8, -4.2, -2.7, -1.4, -0.3, 0.8, 1.7, 2.6, 3.5, 4.2}},  // (velcurve.py -emit-winds: a part at one velocity)
+    {"alto-sax", {-28.0, -18.5, -13.3, -9.9, -7.6, -5.9, -4.8, -4.0, -3.3, -2.9, -2.5, -2.1, -1.8, -1.4, -0.9, -0.4}},  // (velcurve.py -emit-winds, 2026-12-04, then -2.4 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 2.4 dB louder than before; its level in a mix kept)
     {"applause", {-13.2, -8.9, -6.6, -5.1, -3.9, -3.0, -2.2, -1.6, -1.0, -0.5, -0.1, 0.3, 0.6, 1.0, 1.3, 1.5}},
     {"bagpipe", {-35.1, -25.0, -19.1, -15.0, -11.7, -9.1, -6.9, -4.9, -3.2, -1.7, -0.3, 0.9, 2.1, 3.2, 4.2, 5.0}},
     {"banjo", {0.3, 0.6, 0.6, 0.6, 0.5, 0.4, 0.3, 0.3, 0.2, 0.1, 0.0, -0.1, -0.1, -0.2, -0.3, -0.3}},
-    {"baritone-sax", {-30.3, -20.6, -15.1, -11.6, -9.1, -7.1, -5.3, -3.8, -2.5, -1.3, -0.2, 0.7, 1.6, 2.4, 3.2, 3.8}},  // (velcurve.py -emit-winds: a part at one velocity)
-    {"bassoon", {-32.6, -22.7, -17.1, -13.2, -10.2, -7.9, -5.9, -4.2, -2.8, -1.4, -0.3, 0.8, 1.8, 2.6, 3.5, 4.1}},
+    {"baritone-sax", {-25.8, -16.6, -11.7, -8.8, -6.9, -5.5, -4.4, -3.7, -3.2, -2.7, -2.3, -2.2, -2.1, -2.1, -2.0, -2.1}},  // (velcurve.py -emit-winds, 2026-12-04, then -2.3 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 2.3 dB louder than before; its level in a mix kept)
+    {"bassoon", {-28.0, -19.2, -14.6, -11.6, -9.4, -7.6, -6.0, -4.6, -3.5, -2.7, -2.0, -1.5, -1.0, -0.6, -0.1, 0.5}},  // (velcurve.py -emit-winds, 2026-12-04, then -1.9 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 1.9 dB louder than before; its level in a mix kept)
     {"bird-tweet", {-13.3, -9.4, -7.2, -5.6, -4.4, -3.4, -2.6, -1.8, -1.2, -0.6, -0.1, 0.3, 0.8, 1.2, 1.6, 1.9}},
     {"bottle", {-32.9, -23.0, -17.4, -13.5, -10.5, -8.1, -6.1, -4.4, -2.8, -1.5, -0.3, 0.8, 1.8, 2.7, 3.6, 4.3}},
     {"brass-section", {-24.4, -15.3, -10.0, -6.4, -4.0, -2.5, -1.5, -0.6, 0.3, 0.7, 0.3, -1.0, -3.4, -5.5, -6.3, -6.2}},  // (velcurve.py -emit-winds: a part at one velocity; 2026-12-03 less what its trumpets', trombones' and tubas' lips together when soft gave: the level kept)
     {"breath-noise", {-20.0, -12.3, -8.5, -6.1, -4.5, -3.3, -2.4, -1.6, -1.0, -0.5, -0.1, 0.3, 0.6, 0.8, 1.1, 1.3}},
     {"bright-piano", {-5.4, -4.9, -2.0, 0.2, 1.4, 1.7, 1.7, 0.3, -0.2, -0.5, -1.0, -1.4, -1.7, -1.8, -2.2, -2.6}},  // (by hand, again with the softer felt 2026-11-25: the stroke that gives the grand's loudness at each velocity, C2-C6 as played in the room, A-weighted)
-    {"clarinet", {-27.4, -15.4, -9.9, -6.7, -4.6, -3.2, -2.1, -1.4, -0.8, -0.4, -0.1, 0.2, 0.3, 0.5, 0.5, 0.6}},
+    {"clarinet", {-27.0, -17.0, -11.1, -7.0, -3.8, -1.7, -1.1, -1.7, -2.1, -1.9, -1.5, -1.4, -1.2, -0.9, -0.6, -0.3}},  // (velcurve.py -emit-winds, 2026-12-04, then -1.5 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 1.5 dB louder than before; its level in a mix kept)
     {"clavi", {-18.5, -11.5, -8.0, -5.8, -4.3, -3.2, -2.3, -1.6, -1.0, -0.5, -0.1, 0.3, 0.6, 0.8, 1.1, 1.3}},
     {"clavi-late", {-20.1, -12.9, -9.0, -7.0, -5.2, -4.0, -3.0, -2.1, -1.4, -0.7, -0.1, 0.4, 0.9, 1.3, 1.7, 2.0}},  // (the clavi's row by its own curve's measured difference: 2026-12-03, by hand)
     {"clavi-early", {-24.1, -17.2, -12.4, -10.0, -7.9, -6.2, -4.7, -3.4, -2.2, -1.1, -0.2, 0.7, 1.4, 2.1, 2.8, 3.4}},  // (the clavi's row by its own curve's measured difference: 2026-12-03, by hand)
@@ -97,7 +97,7 @@ constexpr VelGain kVelGains[] = {
     {"shamisen", {-0.1, 0.2, 0.2, 0.3, 0.2, 0.2, 0.2, 0.1, 0.1, 0.1, 0.0, -0.0, -0.1, -0.1, -0.1, -0.2}},
     {"shehnai", {-34.5, -24.1, -18.2, -14.1, -11.0, -8.5, -6.4, -4.6, -3.0, -1.6, -0.3, 0.9, 1.9, 2.9, 3.8, 4.5}},
     {"sitar", {0.4, 1.0, 1.1, 1.0, 0.9, 0.8, 0.6, 0.5, 0.3, 0.2, 0.0, -0.1, -0.2, -0.4, -0.5, -0.6}},
-    {"soprano-sax", {-31.8, -22.1, -16.5, -12.7, -9.8, -7.5, -5.6, -4.0, -2.5, -1.3, -0.2, 0.7, 1.5, 2.4, 3.2, 3.8}},  // (velcurve.py -emit-winds: a part at one velocity)
+    {"soprano-sax", {-25.1, -16.6, -12.1, -9.2, -7.1, -5.6, -4.5, -3.6, -2.9, -2.4, -2.0, -1.7, -1.5, -1.3, -1.2, -1.1}},  // (velcurve.py -emit-winds, 2026-12-04, then -1.9 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 1.9 dB louder than before; its level in a mix kept)
     {"steel-drums", {12.6, 7.8, 5.5, 4.0, 3.0, 2.2, 1.6, 1.1, 0.7, 0.4, 0.1, -0.2, -0.4, -0.6, -0.8, -0.9}},
     {"synth-bass-1", {-33.5, -23.3, -17.6, -13.6, -10.6, -8.2, -6.1, -4.4, -2.9, -1.5, -0.3, 0.8, 1.8, 2.8, 3.6, 4.3}},  // (K-weighted, keys 31-55, dry: research/synth_bass.md 7)
     {"synth-bass-2", {-32.2, -22.5, -17.0, -13.1, -10.2, -7.9, -5.9, -4.2, -2.8, -1.5, -0.3, 0.8, 1.8, 2.7, 3.5, 4.2}},  // (K-weighted, keys 31-55, dry: research/synth_bass.md 7)
@@ -110,7 +110,7 @@ constexpr VelGain kVelGains[] = {
     {"synth-strings-2", {-30.9, -21.3, -16.0, -12.3, -9.6, -7.3, -5.5, -3.9, -2.6, -1.3, -0.3, 0.7, 1.6, 2.4, 3.2, 3.8}},
     {"synth-voice", {-32.0, -24.9, -19.9, -16.1, -12.9, -10.2, -7.8, -5.7, -3.8, -2.0, -0.4, 1.1, 2.5, 3.9, 5.1, 6.2}},
     {"taiko", {2.4, 0.8, 0.2, -0.1, -0.2, -0.2, -0.2, -0.2, -0.2, -0.1, -0.0, 0.1, 0.1, 0.2, 0.3, 0.4}},
-    {"tenor-sax", {-33.9, -23.8, -18.0, -13.9, -10.8, -8.3, -6.3, -4.5, -2.9, -1.5, -0.3, 0.8, 1.9, 2.8, 3.7, 4.3}},  // (velcurve.py -emit-winds: a part at one velocity)
+    {"tenor-sax", {-31.0, -21.0, -15.1, -11.0, -8.3, -6.6, -5.4, -4.4, -3.4, -2.4, -1.6, -0.9, -0.2, 0.4, 0.8, 1.2}},  // (velcurve.py -emit-winds, 2026-12-04, then -1.4 dB: the reeds' bite (src/reedplayer.cc) made the part at velocity 90 1.4 dB louder than before; its level in a mix kept)
     {"tinkle-bell", {-4.0, -3.9, -3.4, -2.9, -2.5, -2.0, -1.6, -1.2, -0.8, -0.4, -0.1, 0.2, 0.6, 0.9, 1.2, 1.4}},
     {"trombone", {-26.6, -17.2, -12.2, -8.9, -6.6, -5.1, -4.1, -3.1, -1.9, -0.8, -0.1, 0.3, 0.4, 0.4, 0.0, -0.8}},  // (velcurve.py -emit-winds: a part at one velocity; 2026-12-03 less what the lips together when soft gave the model: the level kept)
     {"trombone+ff", {-17.7, -8.4, -3.3, -0.0, 2.1, 3.4, 4.2, 4.1, 2.7, 1.0, 0.1, -0.4, -1.0, -1.8, -2.3, -2.0}},  // (velcurve.py -emit-winds with its ff form on, lipcontact.h brassFF: a part at one velocity; read while it is on)

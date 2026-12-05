@@ -62,13 +62,13 @@ class WoodPercPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool) override {}
-  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }  // (kept: src/rng.h)
   static double speed(int velocity, double dynamics);  // m/s
 
  private:
   double ur();
   WoodPercModel& m_;
-  Rng rng_{4242};
+  Rng rng_{4242};  // (kept: src/rng.h)
 };
 
 }  // namespace pajupilli

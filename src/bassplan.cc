@@ -7,13 +7,19 @@
 #include <map>
 #include <tuple>
 
+#include "basstune.h"
 #include "knob.h"
 #include "rng.h"
 
 namespace pajupilli {
 
 namespace {
-constexpr int kOpen[4] = {28, 33, 38, 43};
+// (the open strings: the part's tuning, src/basstune.h planBassTuning(); standard but for an electric bass the director retuned)
+struct OpenNow {
+  int operator[](int s) const { return planBassTuning().open[s]; }
+};
+constexpr OpenNow kOpen{};
+int stringsNow() { return planBassTuning().strings; }
 // The place in its beat: 0 on it, 1 the eighth off it (swung too), 2 elsewhere.
 int placeOf(double beat) {
   const double f = beat - std::floor(beat + 0.14);
@@ -106,7 +112,7 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
     size_t e = j;
     while (std::abs(way) == 1 && e < n && joinable(e) && notes[e].key - notes[e - 1].key == way && ioi[e] <= 0.22) ++e;
     if (e - j < 2) { ++j; continue; }
-    if (Rng(randomSeed(figure(j), 1)).unit() < 0.75 * hand.slur) {
+    if (Rng(streamSeed(Stream::kBassSlur, uint32_t(figure(j)))).unit() < 0.75 * hand.slur) {
       int since = 0;
       for (size_t k = j; k < e; ++k) {
         // (Picked again after so many, on a beat where there is one, or leant on.)
@@ -123,7 +129,7 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
     if (run[j] || !joinable(j)) continue;
     const BassSlurNote &x = notes[j], &b = notes[j - 1];
     const int iv = x.key - b.key, a = placeOf(x.beat);
-    Rng r(randomSeed(figure(j), 2));
+    Rng r(streamSeed(Stream::kBassHalfStep, uint32_t(figure(j))));
     const double u = r.unit(), u2 = r.unit(), u3 = r.unit();
     const double len = std::max(x.off - x.t, j + 1 < n ? std::min(ioi[j + 1], 4.0) : 0.0);
     const double said = b.off > x.t + 0.015 ? 1.35 : 1.0;
@@ -162,7 +168,7 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
     const BassSlurNote &x = notes[j], &y = notes[j + 1];
     if (!x.added || !plain(j + 1) || y.slap || accent(j + 1) || !free.at(y.beat)) continue;
     if (bass1(y.beat) || y.t - x.t > 0.3 || y.t - x.t < 0.07 || y.beat - lastSkip < 4 * barBeats || y.key - 1 < kOpen[0] + 1) continue;
-    Rng r(randomSeed(int(j) + 1, 3));
+    Rng r(streamSeed(Stream::kBassBlueThird, uint32_t(j)));
     if (r.unit() > 0.4 * hand.skip) continue;
     const bool down = j > 0 && notes[j - 1].key > y.key;
     const int from = down && r.unit() < 0.6 ? 1 : -1;
@@ -181,7 +187,7 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
     if (e - j < 2) {
       if (plain(j)) {
         double best = 1e9, f = 0;
-        for (int s = 0; s < 4; ++s) {
+        for (int s = 0; s < stringsNow(); ++s) {
           const int p = notes[j].key - kOpen[s];
           if (p >= 0 && p <= 20 && std::fabs(p - at) + 0.3 * p < best) { best = std::fabs(p - at) + 0.3 * p; f = p; }
         }
@@ -195,7 +201,7 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
     int best = -1;
     double cost = 1e9;
     bool open = false;
-    for (int s = 0; s < 4; ++s) {
+    for (int s = 0; s < stringsNow(); ++s) {
       const int f0 = lo - kOpen[s], f1 = hi - kOpen[s];
       if (f0 < 0 || f1 > (hand.upright ? 22 : 20)) continue;
       // (An open string is hammered from and pulled off to, not slid to.)
@@ -220,7 +226,7 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
       st[k].string = best;
       st[k].joins = k + 1 < e;
       if (k == j) continue;
-      Rng r(randomSeed(figure(k), 4));
+      Rng r(streamSeed(Stream::kBassFigure4, uint32_t(figure(k))));
       const int iv = keyOf(k) - keyOf(k - 1);
       const double gap = notes[k].t - notes[k - 1].t;
       if (want[k] == 1) {
@@ -245,14 +251,14 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
     for (size_t j = 1; j < n; ++j) {
       if (want[j] || st[j].string >= 0 || st[j - 1].how != BassStroke::kPluck || st[j - 1].key >= 0 || !joinable(j) || ioi[j] < 0.24 || ioi[j] > 0.9) continue;
       const int iv = notes[j].key - notes[j - 1].key, lo = std::min(notes[j].key, notes[j - 1].key);
-      Rng r(randomSeed(figure(j), 5));
+      Rng r(streamSeed(Stream::kBassFigure5, uint32_t(figure(j))));
       const double pr = (std::abs(iv) == 1 ? 0.35 : 0.08) * (bass1(notes[j].beat) ? 1.0 : placeOf(notes[j].beat) == 0 ? 0.6 : 0.2);
       const double u = r.unit(), u2 = r.unit();
       if (u > hand.shift * pr) continue;
       int s = st[j - 1].string;
       if (s < 0) {
         double cost = 1e9;
-        for (int k = 0; k < 4; ++k)
+        for (int k = 0; k < stringsNow(); ++k)
           if (lo - kOpen[k] >= 1 && lo - kOpen[k] <= 12 && 0.5 * (lo - kOpen[k]) < cost) { cost = 0.5 * (lo - kOpen[k]); s = k; }
       }
       if (s < 0 || lo - kOpen[s] < 1 || notes[j - 1].slap) continue;
@@ -269,11 +275,11 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
   for (size_t j = 0; j < n && hand.scoop > 0; ++j) {
     if (!plain(j) || want[j] || st[j].string >= 0 || (j && st[j - 1].joins) || notes[j].slap || !free.at(notes[j].beat)) continue;
     const double sound = notes[j].off - notes[j].t, before = j ? notes[j].t - notes[j - 1].off : 10;
-    Rng r(randomSeed(figure(j), 6));
+    Rng r(streamSeed(Stream::kBassFigure6, uint32_t(figure(j))));
     const double u = r.unit(), u2 = r.unit(), u3 = r.unit();
     int s = -1;
     double cost = 1e9;
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < stringsNow(); ++k) {
       const int f = notes[j].key - kOpen[k];
       if (f >= 2 && f <= 14 && 0.5 * f + 0.3 * std::fabs(f - 4) < cost) { cost = 0.5 * f + 0.3 * std::fabs(f - 4); s = k; }
     }
@@ -395,11 +401,11 @@ BassOrnPlan planBassOrn(const std::vector<BassOrnNote>& notes, const std::vector
   if (grid < int(0.85 * double(notes.size()))) return plan;
   const bool blues = style == 2;
   plan.blues = blues;
-  Rng rng(randomSeed(seed, 8101));
+  Rng rng(streamSeed(Stream::kBassPlan, seed));
   int graces = 0, rubs = 0, joined = 0, falls = 0, hiccups = 0, shorts = 0;
   double lastOrn = -1e9;
   const double gapMin = 1.9 * beatLen;
-  static const int kOpenE[4] = {28, 33, 38, 43};
+  const BassTuning tuned = electric ? planBassTuning() : BassTuning();
   for (std::size_t i = 0; i < notes.size(); ++i) {
     const BassOrnNote& n = notes[i];
     if (n.dead) continue;
@@ -411,7 +417,7 @@ BassOrnPlan planBassOrn(const std::vector<BassOrnNote>& notes, const std::vector
         n.t - notes[i - 1].off < 0.4 * prev && (plan.orn.empty() || plan.orn.back().t != notes[i - 1].t || plan.orn.back().kind != BassOrn::kSlur) && n.vel <= notes[i - 1].vel + 14) {
       const int lo = std::min(n.key, notes[i - 1].key);
       bool onOne = false;
-      for (int o : kOpenE) onOne |= lo >= o && std::max(n.key, notes[i - 1].key) - o <= 8;  // (one string, in the low positions)
+      for (int si = 0; si < tuned.strings; ++si) onOne |= lo >= tuned.open[si] && std::max(n.key, notes[i - 1].key) - tuned.open[si] <= 8;  // (one string, in the low positions)
       const double pr = (blues ? 0.45 : 0.3) * (pos - std::floor(pos) > 0.1 ? 1.3 : 0.8);
       if (onOne && rng.unit() < slurs * pr) {
         BassOrn o;

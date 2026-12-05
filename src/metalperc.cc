@@ -72,7 +72,7 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
       def.modalMass = float(mass);  // (shapes of mean square 1)
       def.zShare = 0;
       int n = 0;
-      Rng r(uint64_t(fam) + 1);  // (each family its own draws)
+      Rng r(streamSeed(Stream::kMetalPercFamily, uint32_t(fam)));  // (each family its own draws)
       for (int m = 1; n < 40; ++m) {
         const double b = freeRoot(m);
         // Across the plane the corners stiffen the bending: 4 % at the first
@@ -113,7 +113,7 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
     def.zShare = 0;
     const double f0 = knob("PJ_COWBELL_HZ", 472);
     def.n = kBellN + kBellHiN;
-    Rng sides(777);
+    Rng sides(streamSeed(Stream::kMetalPercSides));
     for (int k = 0; k < def.n; ++k) {
       const bool hi = k >= kBellN;
       const double ratio = hi ? kBellHiRatio[k - kBellN] : kBellRatio[k], db = hi ? kBellHiDb[k - kBellN] : kBellDb[k];

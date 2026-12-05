@@ -8,6 +8,10 @@
 namespace pajupilli {
 
 namespace {
+bool kBreathVel() {
+  static const bool v = knob("PJ_BREATH_VEL", 1) > 0;
+  return v;
+}
 double hz(double midi) { return 440 * std::exp2((midi - 69) / 12); }
 
 // The ringer's two gongs (stamped steel bowls, ~70 and ~60 mm, on a centre
@@ -203,7 +207,7 @@ void Sfx::ringSet() {
 void Sfx::birdOf(int midi) {
   if (midi == birdKey_) return;
   birdKey_ = midi;
-  Rng r(midi + 1000);
+  Rng r(streamSeed(Stream::kSfxKey, uint32_t(midi)));
   auto u = [&r] { return r.unit(); };
   const double hi = std::clamp(hz(midi + 36) * 2, 1500.0, 10000.0);
   for (BirdSong& s : songs_) {
@@ -260,7 +264,7 @@ Sfx::Sfx(Type t, double fs) : t_(t), fs_(fs), dt_(1 / fs), set_(fs) {
       fretStringOn(0);
       break;
     case kBreath:
-      singer_.init(fs, 3, 0);
+      singer_.init(fs, streamSeed(Stream::kSfxBreathSinger), 0);
       singer_.setWhisper(1);
       break;
     case kSea:
@@ -356,7 +360,8 @@ void Sfx::reset() {
     std::fill(g.v, g.v + Gong::kN, 0.0f);
     g.pitch = -1;
   }
-  nHeld_ = nRing_ = cur_ = 0;
+  nHeld_ = nRing_ = cur_ = nDefer_ = 0;
+  phoneT_ = 0;
   lastSide_ = 1;
   armX_ = armV_ = ballX_ = ballV_ = ringEnv_ = restEnv_ = 0;
 }
@@ -379,7 +384,7 @@ void Sfx::bravo(double strength) {
     // women (~260-330 Hz, 15 cm); each from his own seat, a little later than
     // the first.
     const bool woman = u01() < 0.3;
-    s.v.init(fs_, unsigned(rng_.next() >> 40), 5 + i);
+    s.v.init(fs_, streamSeed(Stream::kSfxCrowdSinger, uint32_t(rng_.next() >> 40), uint32_t(i)), 5 + i);
     s.note = woman ? 70 : 45;
     s.f = woman ? 260 + 70 * u01() : 150 + 40 * u01();
     s.lung = 1300 + 900 * strength * (0.8 + 0.2 * u01());
@@ -397,6 +402,11 @@ void Sfx::noteOn(int midi, double vel) {
     // 15 ms hard), so how soon the arm swings fully; not how loud. (The
     // first key's: the others only add gongs.)
     if (nHeld_ == 0) ringRise_ = 0.3 * std::pow(0.05, std::clamp(vel, 0.02, 1.0));
+    if (nHeld_ == 0) phoneT_ = 0;  // (the ring starts: the relay's hold from here)
+    {
+      int* d = std::remove(phoneDefer_, phoneDefer_ + nDefer_, midi);  // (struck again: held on)
+      nDefer_ = int(d - phoneDefer_);
+    }
     if (std::find(held_keys_, held_keys_ + nHeld_, midi) == held_keys_ + nHeld_ && nHeld_ < kGongs)
       held_keys_[nHeld_++] = midi;
     held_ = true;
@@ -488,6 +498,14 @@ void Sfx::noteOn(int midi, double vel) {
 
 void Sfx::noteOff(int midi) {
   if (t_ == kPhone) {
+    // A key let go before the ring relay's hold is out: the current stays on to its end (a 60 ms key
+    // rang nothing, its first stroke ~0.1 s in: 80 dB under a held key; PJ_PHONE_MINRING=0 as before).
+    static const double kMinRing = std::max(0.0, knob("PJ_PHONE_MINRING", 0.25));
+    if (phoneT_ < kMinRing && std::find(held_keys_, held_keys_ + nHeld_, midi) != held_keys_ + nHeld_) {
+      if (std::find(phoneDefer_, phoneDefer_ + nDefer_, midi) == phoneDefer_ + nDefer_ && nDefer_ < kGongs)
+        phoneDefer_[nDefer_++] = midi;
+      return;
+    }
     int* e = std::remove(held_keys_, held_keys_ + nHeld_, midi);
     if (e == held_keys_ + nHeld_) return;
     nHeld_ = int(e - held_keys_);
@@ -533,9 +551,18 @@ float Sfx::sample(float* side) {
       if (++ctl_ >= 16) {
         ctl_ = 0;
         const double vowel = std::clamp((key_ - 40) / 10.0, 0.0, 4.0);
-        singer_.control(110, vowel, env_ * (300 + 900 * vel_), 1, 0, 5, key_, 16 * dt_);
+        // The lungs' pressure. The open glottis's turbulence saturates (the singer's cap on Re^2 / Rc^2, 30)
+        // a little past its onset, and where the two lie depends on the vowel's load (~100-400 Pa on the open
+        // vowels, ~500-2400 on keys 57-63's): 300 + 900 v Pa (PJ_BREATH_VEL=0, as before 2026-12-04) was past
+        // the cap on every vowel but those, so there the velocity moved nothing (C3, C5: 0.3 dB from 16 to 127,
+        // C4 20 dB). Now the tract blows at 2500 Pa x the envelope, past the cap on every vowel (the whisper's
+        // colour the same at every strength), and the strength is the uncapped law's: the noise's pressure as
+        // the flow's square, as the lungs' pressure, the velocity's.
+        static const bool kVel = knob("PJ_BREATH_VEL", 1) > 0;
+        singer_.control(110, vowel, env_ * (kVel ? 2500 : 300 + 900 * vel_), 1, 0, 5, key_, 16 * dt_);
       }
-      y = float(singer_.sample() * 2e-3);
+      // (x 2.5 with the velocity: the hard key as loud as the capped whisper was on most vowels, -40 dB at 88)
+      y = float(singer_.sample() * 2e-3 * (kBreathVel() ? 2.5 * vel_ : 1.0));
       break;
     }
     case kSea: {
@@ -691,6 +718,17 @@ float Sfx::sample(float* side) {
       // up, the first strokes reach only the nearer gong, unevenly, before
       // the swing locks in; let go, the arm coasts down through a few last,
       // uneven strokes.
+      phoneT_ += dt_;
+      if (nDefer_ > 0) {
+        static const double kMinRing = std::max(0.0, knob("PJ_PHONE_MINRING", 0.25));
+        if (phoneT_ >= kMinRing) {
+          const int n = nDefer_;
+          int keys[kGongs];
+          std::copy(phoneDefer_, phoneDefer_ + n, keys);
+          nDefer_ = 0;
+          for (int i = 0; i < n; ++i) noteOff(keys[i]);
+        }
+      }
       ringEnv_ += (1 - std::exp(-dt_ / (held_ ? ringRise_ : 0.03))) * ((held_ ? 1.0 : 0.0) - ringEnv_);
       // At rest (~0.3 s after the keys are let go, the swing gone) the ball
       // lies against the rim of the gong on its nearer side (with one key the

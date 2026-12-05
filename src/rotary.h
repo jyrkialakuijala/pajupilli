@@ -109,7 +109,7 @@ class Rotary {
   std::vector<float> fdn_[4];
   int fdnPos_[4] = {}, fdnLen_[4] = {};
   double fdnG_[4] = {};
-  Rng rng_{1};
+  Rng rng_{streamSeed(Stream::kRotary)};
 };
 
 // Rotary cabinets standing in a room, heard by the listener's pair (the organ's, src/tonewheel.cc;
@@ -123,6 +123,9 @@ class RotaryRoom {
  public:
   struct Place { double x = 0, y = 0, rot = 0; };  // (m: x toward the listener, y to the left; its facing, rad)
   void setup(double fs, const std::vector<Place>& places);
+  // The room's shape before setup: the listener pair's distance and the side walls' (m; 0: the
+  // organ's own small room, PJ_ROTARY_LISTENER (4) and 4 m).
+  void shape(double listener, double sideWall) { listener_ = listener, sideWall_ = sideWall; }
   // One sample of nc cabinets' rays: the pair's early sound added to el, er; the rays' sum to sum.
   void step(const float (*rays)[Rotary::kRays], int nc, double& el, double& er, double& sum);
   void reset();
@@ -138,6 +141,7 @@ class RotaryRoom {
   };
   std::vector<Cab> cab_;
   int pos_ = 0;
+  double listener_ = 0, sideWall_ = 0;
 };
 
 // Two Leslies, one left and one right, for an electric piano (src/tinepiano.cc, src/fmsynth.cc):

@@ -145,8 +145,11 @@ void Tube::finishHoles() {
   // The cells with holes, for their nonlinear losses (the designed instruments;
   // the flute family is calibrated without them).
   // x2: the flow separates at both ends of the chimney (Dalmont et al. 2002 give a
-  // loss per end; by ear and the clarinet's upper clarion).
-  kHoleNl_ = inst_.design ? knob("PJ_HOLENL", 2) : 0;
+  // loss per end; by ear and the clarinet's upper clarion). The oboe's 1.5 (its Design): at 2
+  // the last open hole of its lowest notes choked, the large flow's loss venting it too little:
+  // C#4 slurred to B3 landed 17-27 c flat for 80-200 ms at dynamics 0.5-0.6 (26 of 52 lead-ins),
+  // until a kick (a pad's puff, the breath) knocked it loose; at 1.5 all in tune (2026-12-04).
+  kHoleNl_ = inst_.design ? knob("PJ_HOLENL", inst_.design->holeNl > 0 ? inst_.design->holeNl : 2) : 0;
   // The flow's amplitude over several periods (ms; 0: each 16-sample block's own mean |q|, as
   // before 2026-12-03). A block is a fraction of a period: its mean |q| swung with the phase
   // the block fell on, the losses stepped every block against the note's period, and the note
@@ -597,7 +600,7 @@ float Tube::finish(float y) {
   return out;
 }
 
-void Tube::spreadOn(double radius, unsigned seed, int axis, double floor) {
+void Tube::spreadOn(double radius, uint64_t seed, int axis, double floor) {
   spread_ = true;
   spreadRng_.reseed(seed);
   spreadA_ = float(1 - std::exp(-2 * M_PI * 400 / fs_));

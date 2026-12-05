@@ -137,7 +137,7 @@ class HiHat {
   // The microphones.
   std::vector<float> micT_[2], micB_[2];
   float prev_[2] = {}, hp_[2] = {}, hpIn_[2] = {};
-  Rng rng_{12345};
+  Rng rng_{streamSeed(Stream::kHihatNoise)};
   float side_ = 0;
   bool asleep_ = true;
   int quiet_ = 0;

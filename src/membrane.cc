@@ -19,7 +19,7 @@ Membrane::Membrane(double fs, const HeadSpec& spec) : spec_(spec), fs_(fs), dt_(
   const double jmax = 2 * kPi * spec.top * R / c;
   struct Mode { double f; int m, fam, kind; double norm, vol, c0, s0; int n; double split; };
   std::vector<Mode> modes;
-  Rng rng((uint64_t(9001) << 32) | uint32_t(spec.seed));
+  Rng rng(streamSeed(Stream::kMembrane, uint32_t(spec.seed)));
   int fam = 0;
   for (int m = 0;; ++m) {
     // The zeros of J_m up to jmax (the first lies above m).

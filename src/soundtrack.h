@@ -109,7 +109,7 @@ class AeolianModel : public Tube {
   int count_ = 0;
   double dcIn_ = 0, dcOut_ = 0, dcSideIn_ = 0, dcSideOut_ = 0;
   double hissLo_ = 0, hissBand_ = 0;  // the slots' hiss (two one-poles)
-  Rng rng_{4241};
+  Rng rng_{streamSeed(Stream::kSoundtrack)};
   double urand() { return rng_.unit(); }
   float last_ = 0;
 };

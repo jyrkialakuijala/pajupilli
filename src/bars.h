@@ -69,7 +69,22 @@ struct BarKey {
   // (mallet2 0: none). knock[face]: how much of the blow goes into the design's knock.
   double mallet2 = 0, K2 = 0, p2 = 1.5, hyst2 = 0;
   double knock[2] = {1, 1};
-  BarKey() { for (int& q : pair) q = -1; }
+  // The damper's felt on a tube (the tubular bells, research/tubular_bells.md 6, 11 item 6): each
+  // mode's mean square displacement over the felt's strip (mass-normalised, 1/kg; 0: the old law),
+  // its signed displacement at the strip's middle (as `hit`, the top's sign), and which direction of
+  // its doublet it is (0 the first, 1 the second, 2 neither: the longitudinal mode).
+  double feltPhi2[kModes] = {};
+  double feltPhi[kModes] = {};
+  int dir[kModes];
+  // The tube's swing on its cord and its twist about it (research/tubular_bells.md 5, 11 item 7):
+  // the slow pendulum (rad/s, 1/s), its velocity per N s of the blow at the top, and the middle's
+  // (the centre of mass's) displacement per unit of it; how much of that is towards the listener.
+  // The twist: rad/s, 1/s; the blow's tangential share per m of the hammer's miss (1/m, the friction
+  // capping it at twistCap), and the twist's speed per N s of tangential blow at the rim (1/(kg m)).
+  bool swing = false;
+  double swW = 0, swA = 0, swGamma = 0, swCm = 0, swToward = 0;
+  double twW = 0, twA = 0, twShare = 0, twCap = 0, twGain = 0;
+  BarKey() { for (int& q : pair) q = -1; for (int& q : dir) q = 2; }
 };
 
 struct BarDesign {
@@ -87,6 +102,12 @@ struct BarDesign {
   // A wound mallet's material by the stroke: a soft one lands on the yarn alone, a hard one goes
   // through it to the core; how much (0: one mallet for every stroke; see Bars::strike).
   double velHard = 0;
+  // The felt's own sound as it comes down on a ringing tube (0: none): the bar's push into the tube
+  // (N s, a soft half-sine of feltPulseT s) and the rubbing of its fibres on the moving tube (N rms
+  // of a fluctuating friction force at the full press). The swing's and twist's damping by the felt
+  // pressed on (1/s at the full press).
+  double feltPush = 0, feltPulseT = 0.008, feltRub = 0, feltHold = 0;
+  double swingMiss = 0;  // (the hammer's miss of a tube's axis, at most (m): the twist's start)
 };
 
 BarDesign celestaDesign();
@@ -140,8 +161,27 @@ class Bars {
     int quiet = 0, tick = 0;
     float mMass = 0.02f, mK = 1e8f, mP = 1.5f, mHyst = 0, knockGain = 1;  // the face striking now
     double cents = 0;
+    // The felt's touch: time since it met the ringing tube (s; < 0 none) and how hard; the felt's
+    // press across the row in the doublet's frame (its first direction, its second).
+    double touchT = -1, touchJ = 0;
+    float nA = 1, nB = 0, rub = 0;
+    bool felt = false;  // (the felt's own sound reaches this key: a tube)
+    // The swing (a tube's): the pendulum and the twist, each a damped oscillator (position,
+    // velocity; its step's coefficients), this stroke's tangential share, the sample it was last
+    // stepped at (asleep it goes on: caught up at the next stroke), the dipole's gains toward the
+    // listener and their slopes, and the sound's way to the microphones (a short line, read
+    // between its samples as the tube comes nearer or goes away).
+    double sx = 0, sv = 0, tq = 0, tv = 0, twNow = 0;
+    double s11 = 1, s12 = 0, s21 = 0, s22 = 1, t11 = 1, t12 = 0, t21 = 0, t22 = 1;
+    long long at = 0;
+    float radD[3][kModes] = {};  // (rad by the doublet's direction: the first, the second, neither)
+    float gA = 1, gB = 1, dgA = 0, dgB = 0;
+    float line[8] = {};
+    int linePos = 0;
   };
   void coefs(Key& k, const BarKey& b);
+  void swingCoefs(Key& k, const BarKey& b);
+  void catchUp(Key& k, const BarKey& b);
   BarDesign d_;
   double fs_, dt_;
   int n_ = 0;
@@ -153,6 +193,8 @@ class Bars {
   float knockIn_ = 0;
   bool knockOn_ = false;
   Rng rng_{2024};
+  Rng feltRng_{2025};  // (the felt's rubbing; the swing's misses: rng_'s strokes stay as they were)
+  long long clk_ = 0;  // (samples rendered)
 };
 
 }  // namespace pajupilli

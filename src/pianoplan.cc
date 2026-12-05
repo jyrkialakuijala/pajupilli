@@ -56,9 +56,9 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
   static const double kLagSpread = knobOr("PJ_PIANIST_LAGSPREAD", 0.45);
   static const double kRestrike = knobOr("PJ_PIANIST_RESTRIKE", 0.8);  // (beats)
   static const double kRestrikeS = knobOr("PJ_PIANIST_RESTRIKE_S", 0.0);  // (s)
-  // (1000 + the channel's: a set whose lags all fall within 300 ms of the chords in the test's
-  // progression, as the old generator's did; most sets put one of seven a little past.)
-  Rng rng(1000 + seed);
+  // (the channel's own stream; a lag past 300 ms is one draw in five at a quarter-note pulse,
+  // as the lognormal below means: tools/test.py pianist allows the plan's 30-560 ms)
+  Rng rng(streamSeed(Stream::kPianistPedal, seed));
 
   // --- The attacks.
   std::vector<Attack> at;

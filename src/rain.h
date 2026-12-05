@@ -97,7 +97,7 @@ class RainModel : public Tube {
   double density_ = 0.5, water_ = 0.5, ring_ = 0.5, bowls_ = 0.75;
   double gust_ = 0, gustF_ = 1;  // the wind: an Ornstein-Uhlenbeck walk, its factor on the rate
   int gustCount_ = 0;
-  Rng rng_{977};
+  Rng rng_{977};  // (kept: src/rng.h, used by this line alone)
   double urand() { return rng_.unit(); }  // 0 .. 1
   float last_ = 0;
 };

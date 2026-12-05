@@ -61,7 +61,8 @@ class Kettle {
   Kettle(double fs, int index);
   int lo() const { return lo_; }
   int hi() const { return hi_; }
-  void tune(double f11);                                // the pedal: every mode to the new pitch
+  // the pedal: every mode to the new pitch (every: the glide's step, samples; a wheel's sweep 16)
+  void tune(double f11, int every = 4, double glide = -1);  // (glide: s; -1 PJ_TIMP_PEDAL's)
   double pitch() const { return f11_; }
   // speed (m/s), r (share of the radius), theta; hard: x this mallet's stiffness (the two differ)
   void stroke(double speed, double r, double theta, double hard = 1);
@@ -82,7 +83,8 @@ class Kettle {
   // weights): from, now, to; its length and where it is (samples).
   std::vector<double> hzFrom_, hzCur_, hzTo_, tFrom_, tCur_, tTo_, mass_;
   std::vector<float> wReFrom_[2], wImFrom_[2], wReTo_[2], wImTo_[2];
-  int glideLen_ = 0, glideAt_ = 0, glideTick_ = 0;
+  int glideLen_ = 0, glideAt_ = 0, glideTick_ = 0, glideEvery_ = 4;
+  double glideSec_ = -1;
   double f11_ = 0, t11_ = 1;
   // The two mallets: a stroke while one is still on the head is the other hand's (the one on
   // the head is not snatched away mid-contact: its force would stop in one sample, a click).
@@ -164,6 +166,11 @@ class TimpaniPlayer : public Performer {
   int self_ = -1;
   double cents_[128] = {};
   double earCents(int midi) const;
+  // The pitch wheel as the pedal (PJ_TIMP_BEND, off: not yet heard): the drum struck last glides
+  // with it, from the pitch its stroke was tuned to; a key struck with the wheel away from rest is
+  // tuned to the bent pitch.
+  int bendDrum_ = -1;
+  double bendBase_ = 0, bendNow_ = 0, bendNext_ = 0;
 };
 
 }  // namespace pajupilli

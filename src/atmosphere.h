@@ -107,7 +107,7 @@ class AtmosphereModel : public Tube {
   double bend_ = 0, bk_ = 1;
   double sustain_ = 0.5, harmonic_ = 0.5, pluck_ = 0.5, chorus_ = 0.5;
   double dcIn_ = 0, dcOut_ = 0, dcSideIn_ = 0, dcSideOut_ = 0;
-  Rng rng_{9127};
+  Rng rng_{streamSeed(Stream::kAtmosphere)};
   double urand() { return rng_.unit(); }
   float last_ = 0;
 };

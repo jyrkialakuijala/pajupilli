@@ -36,8 +36,8 @@ class Tube {
   virtual void selectPipe(int /*midi*/) {}
   // Another instrument and player of the same kind: its own noise and key timing.
   virtual void seed(unsigned s) {
-    rng_.reseed((uint64_t(22222) << 32) | s);
-    keyRng_.reseed((uint64_t(777) << 32) | s);
+    rng_.reseed(familySeed((uint64_t(22222) << 32) | s, Stream::kTubeNoise, s));
+    keyRng_.reseed(familySeed((uint64_t(777) << 32) | s, Stream::kTubeKeys, s));
   }
 
   // Render n mono samples (Pa at 1 m, roughly).
@@ -90,7 +90,7 @@ class Tube {
   // axis: the highs' lobes out round the drum (0), or along the head's axis both ways, little across it
   // (Room::upDown, its floor): 1 up and down (a drum lying, a cymbal), 2 ahead and back (a bass drum), each part's axis
   // leaning out by its own place.
-  void spreadOn(double radius, unsigned seed, int axis = 0, double floor = 0.3);
+  void spreadOn(double radius, uint64_t seed, int axis = 0, double floor = 0.3);
   void hit();
   // Each part's lobe (4 per part: a unit direction in the instrument's frame, as its places, and
   // a strength a: a path leaving at angle theta to it is heard x (1 + a cos theta)), or null.

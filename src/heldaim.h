@@ -86,7 +86,7 @@ class HeldAim {
   double rest() const { return (kind_ == kTransverse ? 8.0 : kind_ == kFree ? 40.0 : 50.0) * M_PI / 180; }
   double u01() { return 0.5 * (rng_.uniform() + 1); }
   Kind kind_ = kUpDown;
-  Rng rng_{1};
+  Rng rng_{streamSeed(Stream::kHeldAimUnset)};  // (setKind gives it its own)
   double scale_ = 1, circle_ = 1, rate_ = 0.22, sense_ = 1, phase_ = 0, radius_ = 0;
   double down_[2] = {0.873, 0.873}, side_[2] = {0, 0};
 };

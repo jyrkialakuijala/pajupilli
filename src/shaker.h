@@ -69,7 +69,7 @@ class Shaker {
   float side() const { return side_; }
   bool asleep() const { return asleep_; }
   void reset();
-  void seed(uint32_t s) { rng_.reseed(s); }
+  void seed(uint64_t s) { rng_.reseed(s); }
 
  private:
   struct Mode {  // a two-pole resonator: state, rotation per sample, output gain
@@ -167,7 +167,7 @@ class Shaker {
 
   Type type_;
   double fs_, dt_;
-  Rng rng_{1};
+  Rng rng_{streamSeed(Stream::kShaker)};
   std::vector<Shell> shells_;
   std::vector<Rattler> rat_;
   std::vector<Mode> rattleModes_, frame_;
@@ -219,7 +219,7 @@ class ShakerPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool) override {}
-  void seed(unsigned s) override { m_.shaker().seed(s + 17); }
+  void seed(unsigned s) override { m_.shaker().seed(s ? streamSeed(Stream::kShakerVoice, s) : 17); }  // (voice 0 as before)
   static double handSpeed(int velocity, double dynamics, double exponent = 1.2);  // m/s
 
  private:

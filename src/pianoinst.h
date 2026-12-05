@@ -26,6 +26,10 @@ double pianoTuningCents(int midi);
 // -hammer_pos X: where the grand's hammers strike, a share of the string's length from its far end
 // from the bridge (default 0.125).
 void setPianoHammerPos(double share);
+// The piece's strike place in the grand's middle register, 1/n (the director's, by the key and mode: PJ_PIANO_STRIKEMODE;
+// 0: none, the common place or PJ_PIANO_MIDSTRIKE). Set before the piece plays.
+void setPianoPieceStrike(double n);
+double pianoPieceStrike();
 
 bool grandPiano(const Instrument& inst);  // -inst grand-piano, upright-piano: a PianoModel (among the string instruments)
 
@@ -44,6 +48,7 @@ class PianoModel : public Tube {
     return sideOut_.data();
   }
   void resetAir() override;
+  void seed(unsigned s) override { Tube::seed(s); piano_.seedVoice(s); }
   // With an orchestra (-play): no microphones on it, the board's regions heard through the hall.
   // (The hammers and the action speak above the soundboard, which stands between them and much of
   // the hall: only part of their direct sound reaches it, PJ_PIANO_HALLACT, 0.5; the close
@@ -108,7 +113,7 @@ class PianoModel : public Tube {
   // The top keys' hammer tick: the hard felt on a short, thin string, a faint hiss of high,
   // inharmonic overtones gone in a few ms (above ~4 kHz; from D6, fully from E7).
   float tick_[kActBands] = {}, tickD_ = 0, tickHp_[kActBands][2] = {}, tickA_ = 0;
-  Rng tickRng_{12345};
+  Rng tickRng_{streamSeed(Stream::kPianoTick)};
   // The top keys' thump as pearls: resonances on the note's subharmonics (an octave, two and
   // three below), round and short, from C5, fully from C6, in place of the wooden knock's highs.
   static constexpr int kPearls = 8, kPearlModes = 3;
@@ -172,6 +177,9 @@ class PianoPlayer : public Performer {
   // The sostenuto (CC 66; PJ_PIANO_SOSTENUTO=0: ignored as before): pressed, it catches the dampers of the keys down
   // at that moment and holds them up until it is let go; the keys played after it are damped as usual.
   void sostenuto(int cc);
+  // (-play) The next note's strike place in the grand's middle register, 1/n at full share (the per-note choice:
+  // PJ_PIANO_STRIKENOTE, src/pianostrike.h); taken by that note.
+  void strikeNext(double n) { strikeNext_ = n; }
 
  private:
   int fold(int midi) const;
@@ -186,11 +194,13 @@ class PianoPlayer : public Performer {
   double pedalT_ = -1, now_ = 0, nextSpeed_ = -1, plannedUp_ = -1;
   bool pedalDown_ = false, lastUp_ = false;
   double landLoud_ = 1;  // (the dampers' landing x this: half pedal, the share of their weight on the strings)
-  Rng pedalRng_{9157};
+  Rng pedalRng_{streamSeed(Stream::kPianoPedal)};
   int lo_ = 0, hi_ = 127;
   bool held_ = false;  // the sustain pedal, as last told (printed when it changes)
   double t_ = 0;       // the player's clock (s)
   double nearer_ = 0;  // (an upright's soft pedal)
+  double strikeNext_ = 0;  // (the next note's strike place, 1/n; 0: the piece's)
+  double strikeN_[Piano::kKeys] = {};  // (each key's strike place as last set, 1/n; 0: as built)
 };
 
 }  // namespace pajupilli

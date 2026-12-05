@@ -174,7 +174,7 @@ added stiffness and mass, the way the bass bar is done.
 
 - Dampers: felt on the string near the hammer: a damping per mode by its shape there, coming on
   over 30–100 ms (the bass model's `touch`). Half pedalling follows from the felt's pressure.
-  Keys 71–88 have none **[memory]**.
+  Keys 72–88 (G#6–C8, the top 17) have none **[memory]**.
 - Sustain pedal: all dampers up. Sostenuto: those up at that moment stay.
 - **The dampers landing and the trapwork (built 2026-11-21, `PJ_PIANO_PEDALNOISE`, 0 = the old
   piano byte for byte).** No published level found (Askenfelt & Jansson measured the action's
@@ -211,6 +211,108 @@ added stiffness and mass, the way the bass bar is done.
   halo comes from its partials, not from a knock. The pedal-down output: C3/C4 9-12 dB louder
   after 1-2 s, partials' off-harmonic share -66 -> -36 dB (C4). Left as it is (no tuning
   changed).
+- **The sympathy restored (2026-12-04, `PJ_PIANO_SYMBACK`, 1).** The owner: "symphatic strings
+  might be possible to restore to original or higher levels now that higher partials/string
+  stiffness in the ends of the strings has been improved". Since 2026-11-23 (c211a25) the bridge
+  gives back to a string only `bridgeIn` 0.5 of its motion, x `bridgeBass` 0.25 more at C3 and
+  under (0.125), while the string's push on the board is in full: the struck notes' longer
+  sustain. Strings ringing along got the same cut.
+  - **What sets a string's sympathy.** String A struck, string B along: B's amplitude is
+    c_in(B) c_out(A) F_A / (sigma_B + i d omega), heard through c_out(B), against A heard
+    through c_out(A). So B's level against A goes as c_in(B) c_out(B) / d omega for a mistuned
+    partial (the usual case), and as c_in(B) c_out(B) / sigma_B in tune. That is B's own bridge
+    coupling: its bridge loss. A weaker way back lowers the sympathy by the same amount, 6 dB in
+    the treble and 18 dB from C3 down. Scaling the board's coupling both ways (sqrt(0.5) each,
+    reciprocal) would keep the sustain and also keep the sympathy where it is now.
+  - **Measured.** A scratch diagnostic summed each key's force on the bridge per 0.1 s (the
+    sound it gives the board). Dry, velocity 80, struck 0.2 s into the pedal; levels 1-3 s after
+    the blow, in dB, against the struck strings' first 0.5 s (the blow) / against the struck
+    strings in the same 1-3 s. "11-21" is the build before c211a25 (c211a25^, built in a
+    scratch worktree). It matches the 2026-11-21 figures above: C3 7, C2 14 and F3 10 dB under
+    the struck note in the same window. "now" is `PJ_PIANO_SYMBACK=0`. "recip" is the exchange
+    made reciprocal everywhere (`PJ_PIANO_BRIDGEIN=1 PJ_PIANO_BRIDGEBASS=1`, today's build).
+
+    | struck, along | 11-21 | now | restored | recip |
+    |---|---|---|---|---|
+    | C4 pedal: C3 | -18 / -7 | -33 / -26 | -22 / -16 | -25 / -12 |
+    | C4 pedal: C2 | -24 / -14 | -42 / -34 | -32 / -26 | -33 / -20 |
+    | C4 pedal: F3 | -36 / -25 | -28 / -20 | -20 / -13 | -24 / -12 |
+    | C4 pedal: C5 | -37 / -26 | -33 / -25 | -28 / -22 | -32 / -20 |
+    | C4 pedal: C#4 (no partial shared) | -51 / -40 | -52 / -45 | -46 / -39 | -50 / -38 |
+    | C4 pedal: G6-C8 (the 17 open strings and G6) | -66 / -55 | -49 / -42 | -48 / -41 | -51 / -39 |
+    | C3 pedal: C2 | -10 / +2 | -24 / -19 | -13 / -8 | -15 / -4 |
+    | C3 pedal: G3 | -19 / -7 | -37 / -31 | -22 / -17 | -24 / -13 |
+    | C3 pedal: C4 | -15 / -3 | -20 / -15 | -15 / -10 | -21 / -10 |
+    | C5 pedal: F3 | -28 / -10 | -49 / -38 | -34 / -23 | -39 / -22 |
+    | C5 pedal: C4 | -39 / -21 | -45 / -34 | -33 / -22 | -40 / -23 |
+    | C5 pedal: C6 | -41 / -23 | -32 / -21 | -27 / -15 | -31 / -14 |
+    | C3-E3-G3-C4 pedal: all other strings | -12 / +1 | -19 / -13 | -12 / -6 | -15 / -3 |
+    | C3-E3-G3-C4 pedal: C2 | -15 / -2 | -27 / -21 | -16 / -11 | -19 / -7 |
+    | C4 pedal up: G6-C8 | -73 / -57 | -65 / -57 | -61 / -54 | -67 / -51 |
+    | the chord pedal up: G6-C8 | -66 / -54 | -66 / -61 | -62 / -57 | -67 / -54 |
+
+    The three effects asked about, apart: (a) the way-back cut is nearly all of the loss, 5-18 dB
+    (most from C3 down). (b) Today's seats change the sympathy by 0-0.3 dB below C6 and lower the
+    open strings by 1 dB (`PJ_PIANO_SEAT=0` against 1, both exchanges). (c) `symTop`, the cap on
+    the modes of a string ringing only along, is not set on the grand (0: every mode computed)
+    nor on the bright piano, upright or honky-tonk. Only the harpsichord sets it (5 kHz). Nothing
+    to give back there. Between the 11-21 build and today's reciprocal exchange there is another
+    4-12 dB (C2, C3 under C4; F3 under C5). It moves with none of today's knobs (BASSLEN, BLOOM,
+    HIDECAY, REAR, TOPBRIDGE, SEAT, LONG, DGRIP: within 0.3 dB; GLIDE=0 +1-5 dB). It comes with
+    the concert scale and stretch of c211a25: which partials meet, and how near. It is a tuning
+    matter, not the exchange's.
+  - **Built.** `PJ_PIANO_SYMBACK` 1: a string ringing only in sympathy takes the bridge's
+    motion in full (`Key::symBack` = `inBack`), the exchange reciprocal for it. A struck string
+    keeps the cut (`fresh`) until its own sound is `PJ_PIANO_SYMBACKDB` (60) dB under its loudest,
+    by the census every 1024 samples. Then it rings along as the others. So a held note's
+    audible life is untouched, and only what lies under its last 60 dB loses to the bridge as a
+    string never struck does. Under a damper nothing changes (`inBack` there already). Against
+    the blow, the restored sympathy is at the reciprocal exchange's level or over it by 0-6 dB,
+    because the struck note it rings with sustains longer. Against the struck note in the same
+    window it is 1-6 dB under recip (that note is louder, by its approved sustain). The open
+    strings with the pedal up gain 3-5 dB, -54..-61 dB under the note. In a hall render of
+    held mid notes (pedal up) the whole change is 50 dB under the signal.
+  - **Reciprocal everywhere (tried, not taken).** `BRIDGEIN=1 BRIDGEBASS=1` gives the clean
+    exchange that weaknesses.md asks for. It takes the approved sustain away: T60 to -20 dB
+    of the EDC, pedal up, v80, fundamental / partial 3 / partial 10: C2 22.8 / 21.7 / 14.5 s ->
+    22.0 / 9.2 / 7.7; C3 20.5 / 18.7 / 6.6 -> 4.4 / 11.3 / 5.3; C4 15.7 / 8.9 / 2.8 -> 5.0 / 6.4 /
+    2.1; C5 10.0 / 3.1 / 1.0 -> 4.6 / 2.8 / 1.0. Neither the seats (they add loss) nor the
+    board's own loss (`PJ_PIANO_ETA` 0.5, 0.25: C4's fundamental 5.0 s both, C3's 3.1, 2.1) can
+    win it back. The board's coupling at the bridge sets both the sustain and the sympathy.
+  - **No "higher" found in physics.** The way back in full is the reciprocal value. More would
+    be a larger bridge admittance, which shortens every note, or a gain. The strings behind
+    the bridge already ring along: the grand computes every string while awake, damped ones too
+    (`PJ_PIANO_ALLSTRINGS`), and their segments behind the bridge have no damper. The aliquot is
+    not built. Inside a played chord, the struck strings' exchange with each other keeps the cut.
+  - **Sustain (struck notes, T60 s, partials 1 2 3 4 5 6 8 10 12).** Pedal up: identical to
+    0.1 s at C2-C6 (only the open strings differ). Pedal down, against now: C2 22.8 22.4 19.9
+    21.9 17.7 15.2 12.0 13.9 11.2 (was 22.8 22.0 21.1 21.2 17.8 17.6 12.0 13.4 12.1); C4 18.4
+    14.8 8.9 5.9 5.7 4.6 2.2 2.8 2.6 (15.4 15.2 9.0 5.9 5.9 4.8 2.1 2.8 2.6); C5 9.9 5.0 3.1
+    2.1 2.0 1.9 1.3 1.1 0.9 (10.0 4.9 3.0 2.2 1.9 1.9 1.1 1.0 0.9). The strings along take and
+    give back: some partials up to 20 % longer (C4's fundamental), some shorter (C2's sixth).
+  - **The dampers.** Released keys with the pedal up: the same (-30.6 dB 0.1 s on, -72 to -74
+    0.3 s on). A pedalled chord let go: -30 dB within 0.1 s as before; the tail from -40 dB is
+    2-4 dB higher (-48.5 against -52.2 at 0.3 s). That tail is F1 (MIDI 29): its 3rd, 6th and
+    9th partials meet C3, C4 and G4, so it now holds 14 dB more energy, mostly in a component
+    its felt takes at ~65 dB/s (the same rate as before). Its damper is unchanged; its string
+    rings more.
+  - **Tests.** `tools/test.py piano` "a slow release lands softer" reads -2.9 dB, asked under
+    -3 (was -4.2). Its measure (the release with the pedal's noise less the same without, over
+    3.9-4.4 s) is ringing-dependent, not the thump. The old exchange gives -7.7, -5.9, -4.2,
+    -2.9, -3.0, -4.7 for chords at velocity 64, 72, 80, 88, 96, 104 (fails at 88 and 96 too),
+    the new -6.5, -4.7, -2.9, -1.5, -1.2, -2.7. The quick release's thump falls with the
+    chord's velocity (a fixed momentum), the slow one's "thump" stays at the same level under
+    it: it is the felt catching ringing strings differently with and without the push. Left
+    failing for the owner, limit unchanged.
+  - Stability: `-fuzz 60` seeds 1-3 on the grand and the bright piano, no resets (peaks within
+    3 %). 16 bars of ten-note ff chords with the pedal held 31 s: no ringing up, the same level
+    curve. Cost: the same (grand, middle C 4 s, one thread, six interleaved runs on a loaded
+    machine: medians 7937 / 7918 ns per sample pedal up, 6709 / 6842 down).
+  - `PJ_PIANO_SYMBACK=0`: every piano byte-identical to before (cmp: grand, bright, upright,
+    honky-tonk, electric grand, harpsichord, dulcimer). The upright, the honky-tonk and the
+    electric grand were never cut (`bridgeIn` 1): reciprocal already, unchanged with the knob on.
+    Listening: `listen/piano-sym-{passage,staccato,notes}-{now,restored,recip}.wav`. Not heard
+    yet. Work: the scratchpad's `piano_sym/w` (sym.py, run*.py, sus.py, damp.py, slowtest.py).
 - Sound: the modes' radiation weights for two or three microphone positions (player, in the
   curve of the rim, the hall), then the project's room. Lid as a fixed colouring at first.
 
@@ -619,3 +721,180 @@ The level within 0.8 dB; A2 up unchanged.
   the middle's overtones back) jumps over the wound keys: × 1.25 deeper gave −21 dB at E2 v40, −0.4
   at v115.
 - Work: research/gm_compare/work/woundham (notes.mid, passage.mid, an2.py).
+
+## 14. The strings' seats: a thick wire's turning at its ends (2026-12-04)
+
+The owner, after listening: "it feels like middle frequencies (overtones 3 and above) decay a little too
+slow in mid register, they could decay 10 % faster or something like that, perhaps some slight
+non-ideality how the ends of the strings connect to piano could improve on this?", and then: "the
+frequency-related loss could for example relate to the thickness of the string -- a thick string tries
+to stay straight, this is easier for a low frequency wave than for a higher partial".
+
+**What the string's ends were.** Each mode lost energy by the wire's own loss (`loss + b2 f + b3 f^2`,
+fitted to the recordings in 11; b3 a constant 3e-8, not tied to the wire's gauge; the drawn `hiDecay`
+x1.5 above ~1 kHz from the mid-bass up) and by the bridge, the board's resonances moving under the
+string's end (half of that motion given back, `PJ_PIANO_BRIDGEIN`). The far end (agraffe or capo bar)
+was rigid, both ends ideal hinges: a stiff wire's ends cost nothing.
+
+**The mechanism.** A wire of bending stiffness EI = E pi d^4 / 64 is held at a seat (the agraffe's or
+capo's bearing edge, the bridge cap and its pins) nearly clamped: it leaves the seat straight, and
+within sqrt(EI / T) of it (~3.6 mm at C4) bends into the speaking length's slope. The seat then carries
+a moment of sqrt(EI T) per radian of that slope (Fletcher 1964's clamped stiff string). If the seat
+gives a little to that turning, with a loss in the contact (the wire's friction on the cap and pin, the
+wood or brass under it: a spring K with a viscous part, its loss rising to a corner f_c and holding
+from there), each cycle does work against it. Per mode:
+
+    sigma = EI / L x (1 / K) x w x (f / f_c) / (1 + (f / f_c)^2)      (1/s, both seats together)
+
+with EI = B T L^2 / pi^2 from the model's own stiffness: the thickness sets the amount (d^4), the
+length dilutes it (the seats are a smaller share of a long string), and it rises as f^2 below f_c and
+as f above: a thick wire's high partials lose the most, its fundamental almost nothing. In the plain
+strings d falls from 1.1 mm (C3) to 0.8 mm (C7) and L from 1.26 m to 0.095 m: EI / L 0.011 (C3),
+0.015 (C4), 0.020 (C5), 0.029 (C6), 0.044 (C7). The wound bass's EI is its core's (1.05-1.4 mm),
+its L long, its partials low: it takes almost nothing. From C#5 up the speaking length begins at the
+capo bar, a V cast in the plate: stiffer than an agraffe, its share taken as none, the bridge's seat
+alone (x 0.5). (A concert grand's capo section is taken as from about C#5 **[memory]**: a knob.)
+
+The reactive part, the seat's give lowering the clamped wire's partials by about (2 / pi) sqrt(B)
+sqrt(EI T) / K, is ~0.1 c and nearly alike for every partial: it is the tuner's (the pitch and B as
+tuned and measured include the seats), so only the loss is built.
+
+Values: 1 / K = 1.8e-3 rad / N m for the two seats (K ~ 550 N m / rad, ~200 times the wire's own
+sqrt(EI T) = 2.7 at C4: the clamped limit holds), f_c 2500 Hz (`PJ_PIANO_SEAT`, `PJ_PIANO_SEATHZ`,
+`PJ_PIANO_SEATCAPO` 73, `PJ_PIANO_SEATCAPOX` 0.5). At C4's third partial the seats lose what an end
+admittance of ~1e-4 of the string's own (Z0 Re Y) would, against the bridge's 1e-3 and more: a slight
+non-ideality.
+
+**Measured** (dry, held 8 s, velocity 80; T60 from each partial's energy decay curve to -20 dB, before
+-> after; partial 8 at C4 and C5 lies at the hammer's node):
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| C2 | 23.1 -> 23.1 | 22.1 -> 22.0 | 22.0 | 22.0 | 18.3 -> 18.2 | 17.3 -> 17.2 | 15.4 -> 15.3 | 15.9 -> 15.5 | 14.8 -> 14.5 | 12.8 -> 12.4 | 12.6 -> 12.2 |
+| C3 | 20.7 | 16.1 | 18.9 -> 18.8 | 17.2 -> 16.7 | 13.9 -> 13.1 | 12.1 -> 11.5 | 10.4 -> 10.0 | 8.2 -> 7.6 | 7.2 -> 6.7 | 6.5 -> 6.0 | 5.6 -> 5.3 |
+| C4 | 15.8 -> 15.7 | 13.9 -> 13.6 | 9.4 -> 9.1 | 6.5 -> 6.2 | 6.9 -> 6.1 | 5.8 -> 5.1 | 4.9 -> 4.3 | 3.4 -> 3.0 | 3.2 -> 2.8 | 3.3 -> 2.8 | 3.1 -> 2.7 |
+| C5 | 10.6 -> 10.1 | 5.2 -> 5.0 | 3.3 -> 3.1 | 2.4 -> 2.3 | 2.0 -> 1.9 | 2.2 -> 2.0 | 1.7 -> 1.5 | 1.3 -> 1.1 | 1.1 -> 1.0 | 1.0 | 1.0 -> 0.9 |
+| C7 | 1.1 -> 1.0 | 0.5 | 0.8 -> 0.7 | 0.7 | 0.6 | 0.5 | 0.4 | 0.3 | | | |
+
+The decay rates' ratios, C3-C6 at velocities 40 and 80: partials 1-2 x1.00-1.04 (C5 v40's
+fundamental 1.08), partial 3 x1.01-1.12, 5-12 x1.05-1.19 (C4, G4, C5: 1.09-1.19); the bass (C2)
+x1.00-1.04, the top (C7) 1.00-1.18 on fast-dying partials. The aftersound (the curve from -20 to -40 dB,
+where the sideways swing, loosely held by the bridge, carries the note) moves more: C4 partials 4-12
+x1.14-1.47, C5 x1.06-1.73, the fundamentals x0.98-1.06 (C6 x1.06, C7 x1.18). Partial frequencies
+within 0.1 c (C2-C5, partials 1-12), the pitch as -note reads it unchanged C3-C7, the fitted B within
+0.6 % (C2-C6). Level: the first 0.5 s within 0.1 dB everywhere; 2-5 s after the blow C3 -0.1, C4 -0.15,
+G4 -0.5, C5 -0.6, G5 -0.85, C6 -1.4, C7 -5.4 dB (there already 60 dB down); 5-8 s C4 -0.2, C5 -1.0,
+C6 -2.8. No level table refitted. The cost: none per sample (the loss is folded into each mode's
+decay at build).
+
+The upright and the honky-tonk take it with the grand's later work (`PJ_UP_GRANDWORK`, section 8 of
+GrandPiano.md): a wire's seats are the wire's, whatever board it stands on; the bright piano (the
+semi-concert grand) takes it with the grand's voicing. `PJ_PIANO_SEAT=0`: every piano byte-identical
+to before (cmp: held notes, chords, a phrase on the grand, bright, upright, honky-tonk).
+
+Listening: `listen/piano-seat-{notes,chords,phrase}-{before,after}.wav`. Not heard yet. Work:
+the scratchpad's `piano_decay/w` (decay.py, table.py).
+
+The seats and the sympathy (2026-12-04, section 6, "The sympathy restored"): the seats change the strings'
+sympathy by 0-0.3 dB below C6 and lower the open strings' by 1 dB, either exchange. The sympathy
+lost since 2026-11-23 was the bridge's way back, not the strings' ends. It is given back by
+`PJ_PIANO_SYMBACK` for the strings ringing only along. The seats keep their share of every
+partial's decay, struck or along.
+
+## 15. The middle hammers harder, D3 to A4 (2026-12-04)
+
+The owner: "the grand-piano hammers somewhere around D3 to A4 are likely too soft ... 'plastic' like, leaky, and not
+enough substance ... let's try a bit harder hammers first". Full account, table and listening in GrandPiano.md 9.
+
+- **The sag.** Section 11's felt (K 1.3e9 at key 30, 1.7e9 at key 49, 2.5e10 at key 64) with p rising over it,
+  after the build's colour: the compression a 10 N push takes is 0.32 mm at D3, 0.40 at C4, 0.58 at A4, 0.50 at E5,
+  0.41 at C6. A measured set does not sag: Stulov's fit to a whole set of unvoiced Abel hammers (Kartofelev and
+  Stulov 2010: Q0 = 183 e^(0.045 n) N/mm^p, p = 3.7 + 0.015 n, n the key) gives 0.36, 0.33, 0.32, 0.30, 0.29 mm
+  there; Chaigne and Askenfelt's C4 (4.5e9, p 2.5) is 3x section 11's. Over this lies the nap (1.4 mm to C4).
+- **What moves the middle's blow.** At velocity 80 the contact (C4 2.85 ms, A4 1.58) hardly answers to the felt
+  (K x4: -3.5 %): it is the strings' (three strings, Z ~2 kg/s each side, against 8.8 g: ~0.7 ms) and the nap's.
+  The hereditary relaxation's depth and time (`PJ_PIANO_RELAX`, `_RELAXT`) move it under 1 dB: not the "leak".
+  The nap's depth moves everything (x0.5: contact -15 %, partials 5-15 +1.4..+3.8 dB at velocity 80, +16..+26 at 40).
+  The nap's stiffness raised with the felt (the whole head x a at every depth) made mezzo-forte duller: the nap then
+  packs over a wider force, rounding the step where the felt takes over.
+- **Built.** The felt x 2^s and the nap x 2^(-s/2) (`PJ_PIANO_MIDHARD` s: 1 default, 2 clearly harder; `_MIDHARDK`,
+  `_MIDHARDNAP`), fully G3-A4, smoothly in from A#2 and out by F5, the levels kept by velocity rows
+  (`PJ_PIANO_MIDTRIM`, `src/pianomidtrim_data.h`, `tools/pianotrim.py --mid`). Over A3-A4 at velocity 64: partials
+  2-4 +1.2 / +1.8 dB, 5-15 +2.7 / +5.0, contact x0.93 / x0.87; at 80 +0.7 / +1.1, +2.0 / +3.2; ff under +0.5.
+  Levels within 0.8 dB, pitch within 0.1 c, the double decay and the cost unchanged. Grand only (and the bright
+  piano's `PJ_BRIGHT_GRANDWORK` candidate).
+- **Open.** The strike place (1/8, `PJ_PIANO_STRIKE`) and the head's shape, which the owner named too; the upright's felt
+  sags the same way; the nap's packing step itself (its sharp corner gives the mezzo-forte its upper partials:
+  a felt with a smooth outer layer would need its own fit).
+
+## 16. The middle's strike place and its attack (2026-12-04)
+
+The owner: the middle's soft and medium blows still "plastic"; the strike at 1/10 "fits the minor chords"; then several
+places (1/7, 1/8, 1/10, 1/12) chosen per piece and per note. Full account, tables and listening in GrandPiano.md 10.
+
+- **The hammer's place in the model.** Each mode is driven by sin(n pi x) times the felt's footprint (a raised cosine,
+  18 mm across at C4, which scales a mode but does not fill a null), so at 1/n partial n vanishes entirely (-100 dB): the
+  grand at 1/8 has no 8th partial in the middle. Three strings' slightly different seats would leave some in a real one;
+  the model's null is exact. `Piano::setStrike` moves a key's place between notes, recomputing its strings' coupling (and the
+  restrike's share) from the build's own numbers: at the built place bit-identical.
+- **Measured** (dry, partials vs the fundamental, 1/n minus 1/8): nearer the end, partials 2-6 rise ~1 dB per step (C4
+  velocity 64: 1/10 +2.4 dB on 2-4, 1/12 +4.2); 1/7 is ~1-1.5 dB darker on 2-4 and 4-9 dB on 5-15 at a soft blow. Levels
+  within 1 dB at velocity 64-80, to -2 dB at 40 (1/12), kept by rows: with them every change within 1 dB at C3-D5,
+  velocity 16-120 (rms 0.08-0.24 dB). Pitch within 0.1 c.
+- **Roughness.** One note's level-matched partials against a triad's, Sethares' fit of Plomp-Levelt: 1/7 is always the
+  least rough (0.97-0.99 of 1/8), 1/12 the most (1.01-1.08), more so in major; the notches alone differ by under 0.6 %.
+  Brightness in partials 2-6 and the 7th partial's 31 c (Helmholtz's argument for 1/7-1/9) decide it, not the 10th
+  partial's rub on a minor third (~35 dB down). A per-note choice by roughness leans to 1/7.
+- **Built.** `PJ_PIANO_MIDSTRIKE` (fixed), `PJ_PIANO_STRIKEMODE` (by the key and mode: minor 1/10, major 1/8 or 7),
+  `PJ_PIANO_STRIKENOTE` (per note, src/pianostrike.cc), the graded nap (`PJ_PIANO_NAPGRADE`, `_NAPCENTRE`, `_NAPLAYERS`),
+  heavier middle hammers (`PJ_PIANO_MIDMH`, `_MIDMHFELT`), unevenly met strings (`PJ_PIANO_UNEVEN`, `_UNEVENGAP`,
+  `_UNEVENHARD`); all off; rows by `tools/pianotrim.py --attack` (`PJ_PIANO_ATTACKTRIM`).
+- **Open.** The owner's ear on 1/7-1/12, B and C; whether the exact null should be softened (the head's width across
+  three strings); the upright's place (its own action, not touched).
+
+## 17. The damped strings made cheaper (2026-12-04)
+
+Since `PJ_PIANO_ALLSTRINGS` (on) every string of an awake grand is computed, under its damper too, so the
+cost is the whole instrument's: middle C alone 8700 ns a sample (42 % of a core), 94 % of it the strings'
+mode loops. The damped strings are not negligible: left out altogether (`ALLSTRINGS=0`) middle C's null
+against the full model is -23 dB (in a piece, most keys played anyway, -66 dB). Their push on the bridge
+lies some 30 dB under the sounding strings', nearly all in each string's first 16 modes. So they are kept,
+and made cheaper under a budget of their sound (`PJ_PIANO_DOZE`, 80 dB; `src/piano.cc` `dozeTick`):
+
+- **The measure.** Every 1024 samples each string's modes are weighed by their push into the bridge,
+  out^2 (w dt)^2 (x^2 + v^2), the sideways swing by kSide^2: the square of the force they give the board.
+  At 60, 50, 40, 30 dB of budget middle C's null came out -62, -53, -39, -30 dB: the measure tracks
+  the sound one for one, about 10 dB under the budget.
+- **The unisons merged.** A key resting on its seated damper (linear, the rail carrying none of it), its
+  strings no longer ringing from their own stroke, is computed as its first string with all their push
+  (`PJ_PIANO_DOZEMERGE`): tuned 0.03-0.08 c apart, a few cents sideways, their modes some hertz wide under
+  the felt, driven by one bridge, each string's swing is the first's times its share. Merged when what
+  they differ by weighs under a twentieth of the budget; split again, each taking the first's swing, at a
+  stroke, a damper lifted or let down, or the contact taking the felt again.
+- **The weakest modes left out.** Then the weakest 16s of the whole piano's damped strings, each string's
+  from its top down, while all that is left out stays under half the budget. What is left out is carried
+  on by the key's drive (the square of the bridge's motion there and of its step, against the last
+  census: the low and the high of it), and given back from rest, the largest first, once the sum passes
+  the budget; held three censuses before anything is left out again. Nothing more is left out or merged
+  near silence (90 dB under the loudest since waking) or where no drive was measured: there a mode at
+  rest weighs nothing, and the next drive would find it missing (found on a pedal let down after a
+  silence: the first version left out every resting mode and never gave them back).
+- **Measured** (dry, one thread, instructions; 80 dB against 0): middle C 4 s 21.0 -> 15.6 G
+  (-26 %; cpu time 2.41 -> 1.52 s), null -88 dB; Reverie, its first 20 s, 235 -> 224 G (-5 %), -93 dB;
+  the Impromptu op. 90/2, 15 s, 170 -> 153 G (-10 %), -78 dB; a chord let go, the pedal pressed after
+  1.5 s of near silence, -81 dB; chords under a half pedal sweeping 0-87, the grand 46.6 -> 37.8 G (-19 %),
+  -77 dB, the bright piano 42.6 -> 35.4 G, -75 dB, the upright -80 dB. The pieces gain little: their
+  pedal holds the dampers up, and the open strings (the halo) are all computed as before. Their high
+  modes cannot be estimated on as the damped ones are: an open mode builds up over seconds on a partial
+  that stays, which the drive's level does not show.
+- **Not on the honky-tonk or the harpsichord.** Their tacked or worn hammers and quills meet a string
+  whose state is off by -100 dB and come off it differently: another stroke, not a quieter error (the
+  honky-tonk's null -70 dB at a budget of 120 dB, -48 dB at 80). The harpsichord gained nothing.
+- **The electric grand** (`PJ_PIANO_RIGIDQUIET`, 1): on its rigid support nothing passes between strings,
+  so only the strings played are computed, and those come to rest are left out, damped or not. The same
+  sound (null -269 dB on a held note, -138 dB with the pedal), middle C 9.5 -> 0.32 G instructions,
+  chords with the pedal 10.6 -> 2.5 G.
+- **Open.** The halo's cost with the pedal down (`grand-piano, pedal down` 10500 ns a sample): to keep it
+  and raise the test's limit, or a measure for the open strings' modes; the per-key board sums (each
+  awake key's two passes over the board's 352 resonances), now a large share of middle C's cost (not
+  measured apart).

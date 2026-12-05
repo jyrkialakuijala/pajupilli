@@ -191,7 +191,7 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
     double end = 0;
     for (size_t k : x.n) end = std::max(end, notes[k].off);
     const double next = i + 1 < G ? g[i + 1].t - x.t : 10.0, before = i ? x.t - g[i - 1].t : 10.0, sound = end - x.t;
-    Rng r(randomSeed(int(i) + 17, int(x.beat * 16) * 3 + 5));
+    Rng r(streamSeed(Stream::kHandBeat, uint32_t(i), uint32_t(int(x.beat * 16))));
     if (x.n.size() >= 2 && (x.strum || (driven && !x.strum))) {
       const double f = x.beat + 0.06 - std::floor(x.beat + 0.06) - 0.06;
       const int at = int(std::floor(x.in + 0.06)), unit = unitOf[b], kind = kindOf[b];
@@ -282,10 +282,10 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
         if (t < end + 0.05 || t > g[i + 1].t - 0.09) continue;
         const double f = at - std::floor(at + 0.01), inBar = at - std::floor(at / bb) * bb;
         const int slot = int(std::lround(inBar * 4));
-        Rng r(randomSeed(slot + 64 * (int(std::floor(at / bb)) & 1), 4211));  // (a two-bar pattern)
+        Rng r(streamSeed(Stream::kHandPattern, uint32_t(slot), uint32_t(int(std::floor(at / bb)) & 1)));  // (a two-bar pattern)
         const double back = !three && f < 0.1 && (int(inBar + 0.05) == 1 || int(inBar + 0.05) == 3) ? 1 : 0;
         if (r.unit() > kGhost * (back ? 0.75 : 0.45)) continue;
-        Rng r2(randomSeed(int(at * 4), 4212));
+        Rng r2(streamSeed(Stream::kHandPatternAt, uint32_t(int(at * 4))));
         if (r2.unit() < 0.12) continue;  // (now and then not)
         plan.ghosts.push_back({t, (back ? 0.5 : 0.28) * (0.85 + 0.3 * r2.unit())});
         ++ghosts;

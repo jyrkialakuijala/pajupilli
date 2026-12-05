@@ -66,12 +66,12 @@ void Rotary::setup(double fs, uint32_t seed, double spread, bool log, double spe
   a800_ = 1 - std::exp(-2 * M_PI * 800 * dt_);
   aOut_ = 1 - std::exp(-2 * M_PI * 5 * dt_);
   log_ = log;
-  rng_.reseed((uint64_t(seed) << 8) | 1);
+  rng_.reseed(streamSeed(Stream::kRotary, seed));
   auto urand = [this] { return rng_.sym(); };  // -1 .. 1
   // (a cabinet's parts off nominal, each by up to `spread` either way, its own draws: the motors'
   // strength, the crossover's parts, the horn's and the drum's radii, the
   // cabinet's inner reverberation)
-  Rng srng((uint64_t(seed) << 8) | 2);
+  Rng srng(streamSeed(Stream::kRotarySpeed, seed));
   auto off = [&srng, spread] { return 1 + spread * srng.sym(); };
   // (the speeds are set outright per cabinet, the user's ratios: not spread, only the pulleys' +-3 %
   // below; their draws kept so the others stay as they were)
@@ -487,15 +487,26 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
 // (they are 60 degrees apart).
 void RotaryRoom::setup(double fs, const std::vector<Place>& places) {
   cab_.assign(places.size(), Cab{});
-  for (size_t c = 0; c < places.size(); ++c) {
-    cab_[c].p = places[c];
-    for (auto& ring : cab_[c].ring) ring.assign(2048, 0.0f);
-  }
+  for (size_t c = 0; c < places.size(); ++c) cab_[c].p = places[c];
   pos_ = 0;
-  static const double kD = knob("PJ_ROTARY_LISTENER", 4.0), kC = 343, kW = 4.0, kH = 1.0;
+  static const double kListener = knob("PJ_ROTARY_LISTENER", 4.0);
+  const double kD = listener_ > 0 ? listener_ : kListener, kC = 343, kW = sideWall_ > 0 ? sideWall_ : 4.0, kH = 1.0;
   // (the back wall 1.5 m behind the rearmost cabinet)
   double kB = 1.5;
   for (const Cab& cb : cab_) kB = std::max(kB, 1.5 - cb.p.x);
+  // The rings as long as the longest path (a power of two): the four cabinets' back-wall and corner
+  // paths (to ~20.5 m, 60 ms) were clamped to 2048 samples (14.6 m) and came 7-17 ms early.
+  // (PJ_ROTARY_RING2048=1: as before.) The longest a path can be: the farthest image (the back
+  // wall's mirror, a side wall's beyond it) to a microphone, and the floor's drop.
+  int ringLen = 2048;
+  if (knob("PJ_ROTARY_RING2048", 0) <= 0) {
+    double far = 0;
+    for (const Cab& cb : cab_)
+      far = std::max(far, std::hypot(std::hypot(kD + 2 * kB + cb.p.x, 2 * kW + std::fabs(cb.p.y) + 1), 2 * kH));
+    while (ringLen < int(far / kC * fs) + 2) ringLen *= 2;
+  }
+  for (Cab& cb : cab_)
+    for (auto& ring : cb.ring) ring.assign(size_t(ringLen), 0.0f);
   static const double kRefl[7] = {1.0, 0.75, 0.75, 0.75, 0.56, 0.56, 0.6 * 0.8};
   // (the rays' angles in order round the cabinet, -180 .. 180, and which ray each is)
   static const double kAng[7] = {-180, -120, -60, 0, 60, 120, 180};

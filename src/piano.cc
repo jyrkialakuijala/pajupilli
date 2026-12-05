@@ -94,7 +94,7 @@ PianoDesign grandDesign() {
         s.K = std::exp(lerp(std::log(hK[i]), std::log(hK[i + 1]), (key - hk[i]) / (hk[i + 1] - hk[i])));
         break;
       }
-    // The voicer's work across the bass break (research/piano.md, 12): the plain strings from F2
+    // The voicer's work across the bass break (handover.md "The grand's bass break"; research/piano.md 13; there is no section 12): the plain strings from F2
     // up are lighter than the wound ones below and give under the same hammer, which then
     // presses its felt less and meets it softer: with one law of felt across the break the
     // wound notes had ~4 dB more and the plain ones 7-15 dB less in partials 5-16 than a
@@ -382,7 +382,19 @@ void tuneByPartials(PianoDesign* d, int lo, int hi, bool byRegister) {
 
 Piano::Piano(double fs, const PianoDesign& design) : d_(design), fs_(fs), dt_(float(1 / fs)) {
   symEase_ = float(1 - std::exp(-1 / (0.02 * fs)));
+  symBackDrop_ = float(std::pow(10.0, -knob("PJ_PIANO_SYMBACKDB", 60) / 10));
+  {
+    const double db = knob("PJ_PIANO_DOZE", 80);
+    doze_ = db > 0 ? float(std::pow(10.0, -db / 10)) : 0.0f;
+    // (not where the strings are struck by tacks or plucked: the honky-tonk's tacked, worn hammers and
+    // the harpsichord's quills meet a string whose state is off by -100 dB and come off it differently,
+    // a different stroke (the honky-tonk's null with DOZE 120 -70 dB, 80 -48 dB); the harpsichord gained
+    // nothing (+0.3 % instructions))
+    if (d_.tackHard > 0 || d_.honkyHz > 0 || d_.honkyCents > 0 || d_.repluck > 0) doze_ = 0;
+    dozeMerge_ = doze_ > 0 && knob("PJ_PIANO_DOZEMERGE", 1) != 0;
+  }
   build();
+  if (dozeMerge_) mOut_.assign(size_t(total_), 0.0f);
 }
 
 Piano::~Piano() { std::free(mem_); }
@@ -402,6 +414,7 @@ void Piano::build() {
   pickSide_ = float(d_.pickupSide);
   // (Its draws: one stream per purpose, from the instrument's seed.)
   rng_.reseed(uint64_t(d_.seed) << 8);
+  rng_.alike();  // (the design's build: two tracks on one design build one piano)
   const int kB = nB_, kP = nP_, kKeys = nKeys_;
   // The felt, hardening more steeply from a gentle blow's force up.
   PianoKey sc[PianoDesign::kMaxKeys];
@@ -455,6 +468,10 @@ void Piano::build() {
     key_[k].nap = float(s.nap);
     key_[k].napK = float(s.napK);
     key_[k].napPack = float(d_.napPack);
+    // (the graded nap: its layers' stiffness, the surface's 1 .. the deepest's napGrade, geometrically)
+    key_[k].napL = s.napGrade > 1 ? std::clamp(d_.napLayers, 2, int(Key::kNapLayers)) : 1;
+    for (int i = 0; i < key_[k].napL; ++i)
+      key_[k].napR[i] = key_[k].napL > 1 ? float(std::pow(s.napGrade, i / double(key_[k].napL - 1) - d_.napCentre)) : 1.0f;
     if (d_.rearGain > 0 && d_.key[k].rear > 0) {
       // (The same wire at the same tension, rear x as long: rear partials of 1 / rear x the pitch,
       // each string's a few cents its own: the plate end is not tuned.)
@@ -529,6 +546,13 @@ void Piano::build() {
     // (PJ_PIANO_DGRIP: the felt's grip on the up-and-down swing where the strings' coupling was lowered)
     static const float kGrip = float(knob("PJ_PIANO_DGRIP", 0.5));
     key_[k].grip = kGrip * (1 - 1 / key_[k].inBack);
+    // (PJ_PIANO_SYMBACK, 1: a string ringing only in sympathy takes the bridge's motion in full (Key::symBack),
+    // the exchange reciprocal as before 2026-11-23 for it -- its sympathy at the level of research/piano.md 6,
+    // its strings' bridge loss their own; a struck string keeps bridgeIn x bridgeBass, its longer sustain, until
+    // its own sound is PJ_PIANO_SYMBACKDB (60) under its loudest. 0: as before, every string not under its
+    // damper at bridgeIn x bridgeBass, the sympathy 5-15 dB lower.)
+    static const bool kSymBack = knob("PJ_PIANO_SYMBACK", 1) != 0;
+    key_[k].symBack = kSymBack ? key_[k].inBack : 1.0f;
     key_[k].glideN = k % 32;  // (the keys' looks at their tension spread over the 32 samples)
     key_[k].pluckK = float(s.pluckK);
     key_[k].pluckLimit = float(s.pluckLimit);
@@ -585,6 +609,7 @@ void Piano::build() {
   ring_ = take(size_t(kP) * kRing);
   outFull_.assign(total_, 0.0f);
   restrikeLn_.assign(total_, 0.0f);
+  hTail_.assign(total_, 0.0); hF_.assign(total_, 0.0);
   wdt_.assign(total_, 0.0f); cs0_.assign(total_, 0.0f); sn0_.assign(total_, 0.0f); cs10_.assign(total_, 0.0f); sn10_.assign(total_, 0.0f);
   bloomTau_.assign(total_, 0.0f);
   bloomFloor_.assign(total_, 1.0f);
@@ -607,6 +632,22 @@ void Piano::build() {
         st.tack = float(tacked ? d_.tackHard * key * (0.5 + draw3()) : 0);
         st.hard = float(0.75 + 0.5 * draw3());  // (the felt around the tacks, uneven)
         st.gap = float(d_.tackGap * draw3());
+      }
+    }
+  }
+  if (d_.unevenGap > 0 || d_.unevenHard > 0) {
+    // (a key's strings met a little unevenly by its hammer's face: each its own distance, 0 .. unevenGap, the nearest at
+    // none, and its own felt, x 1 +- unevenHard; drawn by the key, the same every time)
+    for (int k = 0; k < keys(); ++k) {
+      const int ns = key_[k].ns;
+      if (ns < 2) continue;
+      Rng r((uint64_t(d_.seed) << 16) | uint64_t(k) | (uint64_t(7) << 40));
+      double g[kMaxStr], lo = 1;
+      for (int j = 0; j < ns; ++j) lo = std::min(lo, g[j] = r.unit());
+      for (int j = 0; j < ns; ++j) {
+        Str& st = str_[key_[k].s0 + j];
+        st.gap += float(d_.unevenGap * (g[j] - lo));
+        st.hard *= float(1 + d_.unevenHard * r.sym());
       }
     }
   }
@@ -751,7 +792,10 @@ void Piano::build() {
         }
       const double a = n * M_PI * s.strike, hw = n * M_PI * crown * kWscale / (2 * s.len);
       const double q = hw / M_PI, flat = hw > 1e-6 ? std::sin(hw) / hw : 1.0;
-      const double shape = std::sin(a) * (std::fabs(1 - q * q) > 1e-6 ? flat / (1 - q * q) : 0.5);
+      const double tail = std::fabs(1 - q * q) > 1e-6 ? flat / (1 - q * q) : 0.5;
+      const double shape = std::sin(a) * tail;
+      hTail_[m] = tail;
+      hF_[m] = f;
       hk_[m] = float(shape / modalMass / fs_);
       if (d_.restrike > 0) {
         // (A hammer stops less of a long string: the energy left = 0.4 ^ (0.1 m / length x how far the
@@ -799,6 +843,9 @@ void Piano::build() {
     // the felt always on the string: rate0 mean = R shape^2 / 2 m)
     st.dampR = float(2 * rate0 * modalMass);
     st.comply = float(comply);
+    st.len = s.len;
+    st.mass = modalMass;
+    st.at = s.strike;
     // Its lengthwise modes. The wire's core carries the stretch (a wound string's copper winding
     // only weighs): its diameter from the stiffness, B = pi^3 E d^4 / 64 T L^2, the string's
     // whole mass moving with it: the first at c / 2 L, c = sqrt(E A / mu) (A0: a 1.44 mm core,
@@ -914,7 +961,7 @@ void Piano::build() {
     // (0 .. damperSpread m), fixed for the instrument; its own draws.
     Rng r((uint64_t(d_.seed) << 8) | 3);
     for (int k = 0; k < kKeys; ++k) key_[k].landDelay = float(d_.damperSpread * r.unit());
-    noiseRng_.reseed((uint64_t(d_.seed) << 8) | 4);
+    noiseRng_.reseed(noiseSeed());
   }
   // (The board's data: [patch][resonance], this board's count of each.)
   for (int p = 0; p < kP; ++p)
@@ -1077,12 +1124,16 @@ void Piano::reset() {
     k.seated = k.damperDown;
     k.lin = false;
     k.linQuiet = 0;
+    k.dozing = k.merged = false;
+    k.dLo = k.dHi = k.accPrev = k.dLo0 = k.dHi0 = 0;
   }
   landing_ = knocks_ = 0;
   for (Knock& q : knock_) q.left = 0;
   for (Str& s : str_) {
     s.active = !key_[s.key].damperDown;
     s.use = (s.sym + 15) & ~15;
+    s.keepUse = s.dozeHold = 0;
+    s.tailP0 = 0;
     s.hiPeak = 0;
     s.dPrev = 0;
     s.hI = 0;
@@ -1092,6 +1143,7 @@ void Piano::reset() {
   std::memset(ring_, 0, sizeof(float) * kP * kRing);
   side_ = 0;
   asleep_ = true;
+  dozePeak_ = 0;
   census();
 }
 
@@ -1104,6 +1156,276 @@ void Piano::census() {
     key_[k].active = any;
     if (any) activeKeys_[nActive_++] = k;
     else key_[k].acc = 0;
+  }
+}
+
+// PJ_PIANO_DOZE (dB, 80; 0 off, as before): the damped strings made cheaper, under a budget of their
+// sound. Every string of an awake piano is computed under its damper (wake(): the keys answer one
+// another alike); together they are some 30 dB under the sounding strings' push on the bridge, so they
+// are kept, but most of their modes are far under that. Each census (1024 samples) weighs every
+// string's modes by what they push into the bridge (out^2 (w dt)^2 times x^2 + v^2: the force's
+// square; the sideways swing by its share kSide^2). For a key held by its seated damper (linear, the
+// rail carrying none of it) whose strings no longer ring from their own stroke:
+//   - its unisons are merged (dozeMerge): computed as the first string, with all their push;
+//   - its strings' top modes are left out in whole 16s, the weakest of the whole piano first, while
+//     all that is left out stays under half of doze_ x all the strings' push.
+// What is left out is estimated on from the bridge's motion at the key (its square and its step's
+// square over the census, against the last: the low and the high of the drive), and given back, from
+// rest, the largest first, once it passes doze_; a stroke, a damper lifted or let down, the contact
+// taking the felt again give everything back at once (split, from rest). Held three censuses before
+// anything is left out again (the damped modes' time, 10-25 ms, to come to their swing); nothing more
+// left out near silence (90 dB under the loudest since waking) or where no drive was measured.
+// Measured against 0 (dry, 2026-12-04): middle C 4 s null -88 dB, instructions -26 %; Reverie and
+// the Impromptu op. 90/2 (20 and 15 s) -93 and -78 dB, -5 and -10 % (their pedal keeps the dampers
+// up, and the open strings, the halo, are all computed as before). research/piano.md 17.
+void Piano::undoze(Key& k) {
+  if (!k.dozing) return;
+  if (k.merged) dozeSplit(k);
+  for (int j = 0; j < k.ns; ++j) {
+    Str& s = str_[k.s0 + j];
+    if (s.keepUse > 0) {
+      s.use = s.keepUse;
+      s.keepUse = 0;
+      s.tailP0 = 0;
+      s.dozeHold = 3;
+    }
+  }
+  k.dozing = false;
+}
+
+// (The unisons under one seated damper are one resonator a mode: tuned 0.03-0.08 c apart, and a few
+// cents sideways, where the felt's loss makes each mode some hertz wide. Driven by the same bridge,
+// each string's swing is the first's x in_j / in_0. Merged once that holds (what each differs from
+// it, weighted as in dozeTick, under allow), the first computed with all their push; split again
+// with each taking the first's swing x its share.)
+static inline float inShare(const float* inj, const float* in0, int i) { return in0[i] != 0 ? inj[i] / in0[i] : 1.0f; }
+
+bool Piano::dozeMerge(Key& k, double allow) {
+  if (k.ns < 2 || k.merged) return false;
+  const Str& s0 = str_[k.s0];
+  const float kSide2 = kSide_ * kSide_, lg = k.lenGain * k.symNow, g2 = lg * lg;
+  double res = 0;
+  for (int j = 1; j < k.ns; ++j) {
+    const Str& s = str_[k.s0 + j];
+    if (s.n != s0.n || s.keepUse > 0 || s.dozeHold > 0) return false;
+    const float *in0 = in_ + s0.off, *inj = in_ + s.off, *out = out_ + s.off, *w = wdt_.data() + s.off;
+    for (int i = 0; i < s.n; ++i) {
+      const float r = inShare(inj, in0, i), ow = out[i] * w[i];
+      const float a = x_[0][s.off + i] - r * x_[0][s0.off + i], b = v_[0][s.off + i] - r * v_[0][s0.off + i];
+      const float c = x_[1][s.off + i] - r * x_[1][s0.off + i], d = v_[1][s.off + i] - r * v_[1][s0.off + i];
+      res += double(ow * ow * g2) * (a * a + b * b + kSide2 * (c * c + d * d));
+    }
+  }
+  if (res > allow) return false;
+  float* mo = mOut_.data() + s0.off;
+  for (int i = 0; i < s0.n; ++i) mo[i] = out_[s0.off + i];
+  for (int j = 1; j < k.ns; ++j) {
+    Str& s = str_[k.s0 + j];
+    const float *in0 = in_ + s0.off, *inj = in_ + s.off;
+    for (int i = 0; i < s.n; ++i) mo[i] += out_[s.off + i] * inShare(inj, in0, i);
+    for (int d = 0; d < 2; ++d) {
+      std::memset(x_[d] + s.off, 0, sizeof(float) * s.n);
+      std::memset(v_[d] + s.off, 0, sizeof(float) * s.n);
+    }
+    s.keepUse = s.use;
+    s.use = 0;
+    s.tailP0 = 0;
+  }
+  k.merged = k.dozing = true;
+  return true;
+}
+
+void Piano::dozeSplit(Key& k) {
+  if (!k.merged) return;
+  static const int kDbg = int(knob("PJ_PIANO_DOZESTAT", 0));
+  if (kDbg >= 2) std::fprintf(stderr, "split key %d at %.3f hammer %d down %d lin %d\n", int(&k - key_), clock_ / fs_, k.hammerOn, k.damperDown, k.lin);
+  const Str& s0 = str_[k.s0];
+  for (int j = 1; j < k.ns; ++j) {
+    Str& s = str_[k.s0 + j];
+    const float *in0 = in_ + s0.off, *inj = in_ + s.off;
+    for (int d = 0; d < 2; ++d)
+      for (int i = 0; i < s.n; ++i) {
+        const float r = inShare(inj, in0, i);
+        x_[d][s.off + i] = r * x_[d][s0.off + i];
+        v_[d][s.off + i] = r * v_[d][s0.off + i];
+      }
+    s.use = s.keepUse > 0 ? s.keepUse : (s.live + 15) & ~15;
+    s.keepUse = 0;
+    s.tailP0 = 0;
+    s.dozeHold = 3;
+  }
+  k.merged = false;
+}
+
+void Piano::dozeTick() {
+  const float kSide2 = kSide_ * kSide_;
+  // (each string's push per 16 modes, of what is computed)
+  static thread_local std::vector<float> blk;
+  static thread_local std::vector<std::pair<float, int>> heap;
+  const size_t nStr = str_.size();
+  blk.assign(nStr * 16, 0.0f);
+  double total = 0;
+  for (size_t si = 0; si < nStr; ++si) {
+    const Str& s = str_[si];
+    if (!s.active || s.use == 0) continue;
+    const Key& k = key_[s.key];
+    const float lg = k.lenGain * k.symNow;
+    const float g2 = lg * lg;
+    const float *x0 = x_[0] + s.off, *v0 = v_[0] + s.off, *x1 = x_[1] + s.off, *v1 = v_[1] + s.off;
+    const float *out = (k.merged ? mOut_.data() : out_) + s.off, *w = wdt_.data() + s.off;
+    for (int b = 0; b * 16 < s.use; ++b) {
+      float p = 0;
+      for (int i = b * 16; i < std::min(s.use, b * 16 + 16); ++i) {
+        const float ow = out[i] * w[i];
+        p += ow * ow * (x0[i] * x0[i] + v0[i] * v0[i] + kSide2 * (x1[i] * x1[i] + v1[i] * v1[i]));
+      }
+      blk[si * 16 + b] = p * g2;
+      total += p * g2;
+    }
+  }
+  const double budget = doze_ * total;
+  // (near silence nothing more is left out or merged: a 16 at rest weighs nothing, but the drive that
+  // comes next would find it missing; under 90 dB from the loudest since the piano woke)
+  dozePeak_ = std::max(dozePeak_, total);
+  const bool quietNow = total <= 1e-9 * dozePeak_;
+  auto giveBack = [&](Str& s) {
+    s.use = s.keepUse;
+    s.keepUse = 0;
+    s.tailP0 = 0;
+    s.dozeHold = 3;
+  };
+  // What is left out, estimated on by each key's drive; given back where its string may no longer be left
+  // out, then the largest first while the sum is over the budget.
+  double used = 0;
+  heap.clear();
+  for (int kq = 0; kq < nKeys_; ++kq) {
+    Key& k = key_[kq];
+    if (!k.active) continue;
+    const bool keyOk = k.hasDamper && k.damperDown && k.engage >= 1 && k.carry == 0 && !k.hammerOn && k.landWait == 0 &&
+                       k.landLeft == 0 && k.softStep == 0 && k.restrikeT < 0 && k.bloomT < 0 && (!dContact_ || k.lin);
+    const double grow = std::max((k.dLo + 1e-30) / (k.dLo0 + 1e-30), (k.dHi + 1e-30) / (k.dHi0 + 1e-30));
+    k.dLo0 = k.dLo;
+    k.dHi0 = k.dHi;
+    k.dLo = k.dHi = 0;
+    if (k.merged && !keyOk) undoze(k);
+    for (int j = 0; j < k.ns; ++j) {
+      Str& s = str_[k.s0 + j];
+      if (!s.active || (k.merged && j > 0)) continue;
+      const bool ok = keyOk && !s.own && !s.fresh && s.longLeft == 0;
+      if (s.keepUse > 0) {
+        if (!ok) giveBack(s);
+        else {
+          s.tailP0 = float(std::min(1e30, s.tailP0 * grow));
+          used += s.tailP0;
+          heap.push_back({s.tailP0, int(&s - str_.data())});
+        }
+      }
+      if (s.dozeHold > 0) --s.dozeHold;
+    }
+  }
+  if (used > budget) {
+    std::sort(heap.begin(), heap.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& h : heap) {
+      if (used <= budget) break;
+      used -= h.first;
+      giveBack(str_[h.second]);
+    }
+  }
+  // The unisons merged where they swing as one (what they differ by, a passing difference, under a
+  // twentieth of the budget a key).
+  if (dozeMerge_ && allStrings_ && !quietNow)
+    for (int kq = 0; kq < nKeys_; ++kq) {
+    Key& k = key_[kq];
+      if (!k.active || k.merged || k.ns < 2) continue;
+      if (!(k.hasDamper && k.damperDown && k.engage >= 1 && k.carry == 0 && !k.hammerOn && k.landWait == 0 && k.landLeft == 0 &&
+            k.softStep == 0 && k.restrikeT < 0 && k.bloomT < 0 && (!dContact_ || k.lin)))
+        continue;
+      bool ok = true;
+      for (int j = 0; j < k.ns; ++j) {
+        const Str& s = str_[k.s0 + j];
+        ok = ok && s.active && !s.own && !s.fresh && s.longLeft == 0 && s.dozeHold == 0;
+      }
+      if (ok) dozeMerge(k, 0.05 * budget);
+    }
+  // Then more left out, the weakest 16s first (each string's from its top down), within half the budget.
+  double room = quietNow ? 0.0 : 0.5 * budget - used;
+  heap.clear();
+  for (size_t si = 0; si < nStr && room > 0; ++si) {
+    Str& s = str_[si];
+    const Key& k = key_[s.key];
+    if (!s.active || s.use == 0 || s.dozeHold > 0 || s.own || s.fresh || s.longLeft != 0) continue;
+    if (!(k.hasDamper && k.damperDown && k.engage >= 1 && k.carry == 0 && !k.hammerOn && k.landWait == 0 && k.landLeft == 0 &&
+          k.softStep == 0 && k.restrikeT < 0 && k.bloomT < 0 && (!dContact_ || k.lin)))
+      continue;
+    // (no drive measured: nothing to scale what is left out by; a 16 at rest is not left out, see quietNow)
+    if (k.dLo0 <= 0 || blk[si * 16 + s.use / 16 - 1] <= 0) continue;
+    heap.push_back({-blk[si * 16 + s.use / 16 - 1], int(si)});
+  }
+  std::make_heap(heap.begin(), heap.end());  // (the weakest on top: the powers negated)
+  static thread_local std::vector<int> cut;
+  cut.assign(nStr, -1);
+  while (!heap.empty()) {
+    std::pop_heap(heap.begin(), heap.end());
+    const auto [np, si] = heap.back();
+    heap.pop_back();
+    if (-np > room) break;
+    room += np;
+    Str& s = str_[si];
+    const int b = (cut[si] < 0 ? s.use / 16 : cut[si]) - 1;
+    cut[si] = b;
+    if (b > 0 && blk[si * 16 + b - 1] > 0) {
+      heap.push_back({-blk[si * 16 + b - 1], si});
+      std::push_heap(heap.begin(), heap.end());
+    }
+  }
+  for (size_t si = 0; si < nStr; ++si) {
+    if (cut[si] < 0) continue;
+    Str& s = str_[si];
+    const int b = cut[si];
+    double tail = 0;
+    for (int q = b; q * 16 < s.use; ++q) tail += blk[si * 16 + q];
+    for (int d = 0; d < 2; ++d) {
+      std::memset(x_[d] + s.off + b * 16, 0, sizeof(float) * (s.use - b * 16));
+      std::memset(v_[d] + s.off + b * 16, 0, sizeof(float) * (s.use - b * 16));
+    }
+    if (s.keepUse == 0) s.keepUse = s.use;
+    s.use = b * 16;
+    s.tailP0 = float(s.tailP0 + tail);
+  }
+  for (int kq = 0; kq < nKeys_; ++kq) {
+    Key& k = key_[kq];
+    k.dozing = false;
+    for (int j = 0; j < k.ns; ++j) k.dozing = k.dozing || str_[k.s0 + j].keepUse > 0;
+  }
+  static const bool kStat = knob("PJ_PIANO_DOZESTAT", 0) != 0;
+  if (kStat && (clock_ & ((1 << 16) - 1)) == 0) {
+    int use = 0, full = 0, lin = 0, damped = 0, own = 0;
+    for (const Str& s : str_) {
+      if (!s.active) continue;
+      use += s.use;
+      full += s.keepUse > 0 ? s.keepUse : s.use;
+      const Key& k = key_[s.key];
+      damped += k.damperDown && k.hasDamper;
+      lin += k.damperDown && k.hasDamper && k.lin;
+      own += s.own || s.fresh;
+    }
+    double dampedP = 0, low = 0;
+    for (size_t si = 0; si < nStr; ++si) {
+      const Str& s = str_[si];
+      if (!s.active || s.own || s.fresh) continue;
+      for (int q = 0; q * 16 < s.use; ++q) dampedP += blk[si * 16 + q];
+      low += blk[si * 16];
+    }
+    int mk = 0, mm = 0, um = 0;
+    for (int kq = 0; kq < nKeys_; ++kq) {
+      const Key& k = key_[kq];
+      if (!k.active) continue;
+      mk += k.merged;
+      for (int j = 0; j < k.ns; ++j) (k.hasDamper && k.damperDown ? mm : um) += str_[k.s0 + j].active ? str_[k.s0 + j].use : 0;
+    }
+    std::fprintf(stderr, "doze: merged keys %d, damped keys' modes %d, others' %d, active keys %d\n", mk, mm, um, nActive_);
+    std::fprintf(stderr, "doze t %.2f: modes %d of %d, damped %d lin %d own %d, total %.3g, not own %.1f dB (first 16s %.1f dB), left out %.1f dB\n", clock_ / fs_, use, full, damped, lin, own, total,
+                 10 * std::log10(dampedP / total + 1e-30), 10 * std::log10(low / total + 1e-30), 10 * std::log10(used / total + 1e-30));
   }
 }
 
@@ -1120,9 +1442,14 @@ int Piano::activeStrings() const {
 // as before.
 void Piano::wake() {
   static const bool kAll = knob("PJ_PIANO_ALLSTRINGS", 1) != 0;
-  allStrings_ = kAll;
+  // (PJ_PIANO_RIGIDQUIET, 1: on a rigid support (the electric grand) nothing passes between strings, so a
+  // string not played is never stirred: only the played ones are computed, and those that have come to
+  // rest are left out, damped or not, as the strings were before the halo)
+  static const bool kRigidQuiet = knob("PJ_PIANO_RIGIDQUIET", 1) != 0;
+  rigidQuiet_ = kRigidQuiet && nB_ == 0;
+  allStrings_ = kAll && !rigidQuiet_;
   for (Str& s : str_)
-    if (s.use == 0) s.use = (s.sym + 15) & ~15;
+    if (s.use == 0 && s.keepUse == 0) s.use = (s.sym + 15) & ~15;
   if (asleep_ && allStrings_) {
     for (Str& s : str_) s.active = !key_[s.key].noSym;
     census();
@@ -1167,9 +1494,40 @@ static void blowVowel(double speed, double depth, double f1, double B, int n, in
   }
 }
 
+void Piano::setStrike(int key, double share) {
+  if (key < 0 || key >= nKeys_ || share <= 0 || share >= 0.5) return;
+  const Key& k = key_[key];
+  if (k.pluckK > 0) return;  // (a plectrum's place is its own)
+  for (int j = 0; j < k.ns; ++j) {
+    Str& st = str_[k.s0 + j];
+    if (st.at == share) continue;
+    st.at = share;
+    double comply = 0;
+    for (int i = 0; i < st.live; ++i) {
+      // (as Piano::build: the same numbers, in the same order)
+      const int n = i + 1, m = st.off + i;
+      const double f = hF_[m], w = 2 * M_PI * f;
+      if (f <= 0) continue;
+      const double a = n * M_PI * share;
+      const double shape = std::sin(a) * hTail_[m];
+      hk_[m] = float(shape / st.mass / fs_);
+      if (d_.restrike > 0) {
+        static const double kRef = knob("PJ_PIANO_RESTRIKE_LEN", 0.1);
+        const double left = std::log(0.4) * d_.restrike / 0.6 * kRef / st.len * std::fabs(std::sin(a));
+        restrikeLn_[m] = float(0.5 * left * (1 + std::min(1.0, f * 1.5e-3)));
+      }
+      hc_[m] = float(shape * cs0_[m] / w);
+      hs_[m] = float(shape * sn0_[m] / w);
+      comply += hk_[m] * hs_[m];
+    }
+    st.comply = float(comply);
+  }
+}
+
 void Piano::strike(int key, double speed) {
   if (key < 0 || key >= nKeys_) return;
   Key& k = key_[key];
+  undoze(k);
   k.lin = false;
   k.linQuiet = 0;
   bool rang = false;
@@ -1190,6 +1548,7 @@ void Piano::strike(int key, double speed) {
     s.active = true;
     s.use = (s.live + 15) & ~15;  // (played: all its modes)
     s.own = true;
+    s.fresh = true;
     s.ownPeak = 0;
     s.hiPeak = 0;
     s.dPrev = 0;
@@ -1205,6 +1564,7 @@ void Piano::strike(int key, double speed) {
   k.una = una_;
   k.hammerOn = true;
   k.own = true;
+  k.fresh = true;
   k.symNow = 1;
   k.restrikeT = (d_.restrike > 0 || (d_.repluck > 0 && k.pluckK > 0)) && rang ? 0 : -1;
   if (d_.bloom > 0 && !rang) k.bloomT = 0;  // (a string still ringing is not made to duck)
@@ -1251,6 +1611,7 @@ void Piano::softLand(int key, double seconds) {
   if (key < 0 || key >= nKeys_ || seconds <= 0) return;
   Key& k = key_[key];
   if (!k.hasDamper || !k.damperDown) return;
+  undoze(k);
   if (k.landWait > 0 || k.landLeft > 0) --landing_;
   k.landWait = k.landLeft = 0;
   k.engage = 0;
@@ -1266,6 +1627,7 @@ void Piano::damper(int key, bool down, double speed, double loud) {
   if (key < 0 || key >= nKeys_) return;
   Key& k = key_[key];
   if (!k.hasDamper || k.damperDown == down) return;
+  undoze(k);
   k.damperDown = down;
   k.lin = false;
   k.linQuiet = 0;
@@ -1278,8 +1640,10 @@ void Piano::damper(int key, bool down, double speed, double loud) {
     k.seated = false;
     if (k.landWait > 0 || k.landLeft > 0) --landing_;  // (lifted again before it landed)
     k.landWait = k.landLeft = 0;
-    for (int j = 0; j < k.ns; ++j) str_[k.s0 + j].active = true;
-    census();
+    if (!rigidQuiet_) {  // (on a rigid support a string at rest stays at rest when its damper lifts)
+      for (int j = 0; j < k.ns; ++j) str_[k.s0 + j].active = true;
+      census();
+    }
   } else if (dContact_) {
     // (the contact: the head let go from where it was lifted to, falling; the felt meets the
     // strings when it gets there, and takes them as the contact does)
@@ -1768,6 +2132,11 @@ void Piano::hammer(Key& k) {
         const float Ka = (1 - kMix) * K, Kb = kMix * K * kRelaxG * rc1, G = kMix * K * kRelaxG * kRelax * ra * s.hI;
         const float c = k.napK * k.nap, nD = k.nap * k.napPack, nF = c * k.napPack;
         const auto napD = [&](float g) {
+          if (k.napL > 1 && k.nap > 0 && k.napPack > 0) {  // (the graded nap: PianoKey::napGrade)
+            float sum = 0;
+            for (int i = 0; i < k.napL; ++i) sum += 1 - std::exp(-g / (nF * k.napR[i]));
+            return nD * sum / k.napL;
+          }
           return k.nap <= 0 ? 0.0f : k.napPack > 0 ? nD * (1 - std::exp(-g / nF)) : k.nap * g / (g + c);
         };
         float lo = 0, hi = b, x = 0, gA = 0, gB = 0, h = 1;
@@ -1962,6 +2331,12 @@ float Piano::sample(float testForce) {
       const int ki = activeKeys_[a0 + u];
       Key& k = key_[ki];
       k.acc = acc[u];
+      if (doze_ > 0) {
+        const float da = acc[u] - k.accPrev;
+        k.dLo += acc[u] * acc[u];
+        k.dHi += da * da;
+        k.accPrev = acc[u];
+      }
       if (k.symLoc != 1) k.symNow += ((k.own ? 1.0f : k.symLoc) - k.symNow) * symEase_;
       float e1 = -1;
       if (k.softStep > 0 && k.damperDown) {  // (laid on slowly: the grip grows from almost nothing)
@@ -1975,6 +2350,7 @@ float Piano::sample(float testForce) {
       } else if (dContact_ && k.hasDamper) {
         if (!k.damperDown) k.lin = false;
         else if (!k.lin) {
+          if (k.dozing) undoze(k);  // (the contact takes every mode)
           // (half pedal: a lightened head's contact taken every PJ_PIANO_HALFSTEP samples, each key in
           // its own turn; the full weight's every sample, as before)
           if (k.carry > 0 && halfStep_ > 1) {
@@ -2002,7 +2378,7 @@ float Piano::sample(float testForce) {
       const float e = e1 >= 0 ? (k.damperDown ? (k.lin ? (1 + k.grip) * (1 - k.carry) : std::min(1.0f, k.grip * k.engage)) : 0.0f) : k.engage;
       if (e1 < 0) e1 = e;
       // (The longer singing is the free strings': under the damper they lose to the bridge as before.)
-      const float dy = k.acc * k.invLenGain * (k.damperDown ? (k.softStep > 0 ? 1 + k.engage * (k.inBack - 1) : k.inBack) : 1.0f) * (k.own ? 1.0f : k.symDrive) * k.symNow;
+      const float dy = k.acc * k.invLenGain * (k.damperDown ? (k.softStep > 0 ? 1 + k.engage * (k.inBack - 1) : k.inBack) : k.fresh ? 1.0f : k.symBack) * (k.own ? 1.0f : k.symDrive) * k.symNow;
       float F = 0, Fp = 0;
       for (int j = 0; j < k.ns; ++j) {
         const Str& s = str_[k.s0 + j];
@@ -2010,7 +2386,8 @@ float Piano::sample(float testForce) {
         // Both directions of swing in one pass (the bridge's coupling and output weights shared).
         float sum0, sum1;
         const size_t o = s.off;
-        swing(s.use, e, e1, dy, kSide * dy, in_ + o, out_ + o, damp_ + o, x_[0] + o, v_[0] + o, x_[1] + o,
+        if (s.use == 0) continue;  // (PJ_PIANO_DOZE: all of it left out, or computed as the key's first; nothing stretches it)
+        swing(s.use, e, e1, dy, kSide * dy, in_ + o, (k.merged ? mOut_.data() : out_) + o, damp_ + o, x_[0] + o, v_[0] + o, x_[1] + o,
               v_[1] + o, cs_ + o, sn_ + o, cs1_ + o, sn1_ + o, &sum0, &sum1);
         F -= sum0 + kSide * sum1;
         if (pickup_) Fp -= sum0 + pickSide_ * sum1;
@@ -2136,6 +2513,9 @@ float Piano::sample(float testForce) {
         s.ownPeak = std::max(s.ownPeak, en);
         if (!k.hammerOn && en < 1e-3f * s.ownPeak) s.own = false;
       }
+      // (struck: its own sound until PJ_PIANO_SYMBACKDB (60) under its loudest; then, the way back in full
+      // (PJ_PIANO_SYMBACK), it rings along as the strings never struck)
+      if (s.fresh && !k.hammerOn && en < symBackDrop_ * s.ownPeak) s.fresh = false;
       // (played, now under its damper: once the modes above the sympathetic ones have lost 40 dB
       // they are left out again, a string ringing in sympathy as the others)
       const int symN = (s.sym + 15) & ~15;
@@ -2164,7 +2544,7 @@ float Piano::sample(float testForce) {
       // (no damper reaches the strings behind the bridge: the key stays awake until they have rung out)
       float rearEn = 0;
       for (int q = 0; q < k.rearN; ++q) rearEn += k.rx[q] * k.rx[q] + k.rv[q] * k.rv[q];
-      if (!allStrings_ && k.damperDown && k.engage >= 1 && !k.hammerOn && k.landLeft == 0 && en < 1e-13f && rearEn < 1e-13f) {
+      if (!allStrings_ && (k.damperDown ? k.engage >= 1 && k.landLeft == 0 : rigidQuiet_) && !k.hammerOn && en < 1e-13f && rearEn < 1e-13f) {
         s.active = false;
         for (int d = 0; d < 2; ++d) {
           std::memset(x_[d] + s.off, 0, sizeof(float) * s.n);
@@ -2174,10 +2554,16 @@ float Piano::sample(float testForce) {
       }
     }
     for (Key& k : key_)
+      if (k.symBack != 1 && k.fresh) {
+        k.fresh = false;
+        for (int j = 0; j < k.ns; ++j) k.fresh = k.fresh || (str_[k.s0 + j].active && str_[k.s0 + j].fresh);
+      }
+    for (Key& k : key_)
       if (k.symDrive != 1 || k.symLoc != 1) {
         k.own = false;
         for (int j = 0; j < k.ns; ++j) k.own = k.own || (str_[k.s0 + j].active && str_[k.s0 + j].own);
       }
+    if (doze_ > 0) dozeTick();
     if (changed) census();
     float board = 0;
     for (int m = 0; m < kB; ++m) board += bx_[m] * bx_[m] + bv_[m] * bv_[m];
@@ -2192,6 +2578,7 @@ float Piano::sample(float testForce) {
       for (Key& k : key_) k.acc = 0;
       std::memset(ring_, 0, sizeof(float) * kP * kRing);
       asleep_ = true;
+      dozePeak_ = 0;
     }
   }
   if (keepRegions_ && regionSrc_ && !pickup_) {  // (the whole: the regions' sum, nothing left at the centre)

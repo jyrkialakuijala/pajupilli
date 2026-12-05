@@ -578,7 +578,9 @@ the electric pianos) a planned sustain pedal. The file's own CC64 on that channe
 plan's CC64 events (0/127) are put among the song's events after the director has fixed the times,
 so they reach `PianoPlayer::setHold` by the same path a file's pedal takes. Without `-pianist`
 nothing changes (the renders are byte-identical to the previous build's). Sostenuto and una corda
-are not planned: the model has neither.
+are not planned: the model has no sostenuto; it has an una corda (`Piano::setUnaCorda`, CC 67 from a file;
+research/una_corda.md), which the planner does not plan. (Corrected 2026-12-04; the damper paragraph below
+predates the contact damper and the half pedal, `PJ_PIANO_HALFPEDAL`, on since 2026-12-02.)
 
 The model's damper is on/off (`src/piano.cc`: the felt falls onto the string in 50 ms), so the half
 pedal, the half change and the flutter pedal (2.4, 2.5) are out of reach; P9's quick change stands

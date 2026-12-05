@@ -335,8 +335,18 @@ float HandDrum::sample() {
     // (the fingers lift over their last 30 ms, the press and the flesh's damping alike: let go at once, the
     // press's release knocked the head, a closed conga 9 dB up again 0.16 s in)
     const double lifting = k.mute ? std::min(1.0, k.muteLeft / k.muteFade) : 0.0;
-    if (k.mute) {
+    // (PJ_HD_HOLD: the fingers press only once the hand has struck, and then hold it on the head: the hand
+    // damped to the head's motion there (PJ_HD_HOLDHZ, a critically damped settling), so it neither
+    // rebounds and is pulled back down for a second blow (~45 ms later at velocity 90, 22 N) nor is the
+    // throw sped up by the press (which gave the soft closed tones a floor). 0: as before. On: velocity 127
+    // 30-70 ms after the blow 13 dB quieter (the second blow gone), the levels within 0.3 dB from velocity 20 up.)
+    static const bool kHold = knob("PJ_HD_HOLD", 1) > 0;
+    static const double kHoldW = 2 * kPi * knob("PJ_HD_HOLDHZ", 60);
+    if (k.mute && kHold && !k.hit) {
+      if ((k.muteLeft -= dt_) <= 0) k.mute = false;  // (the press waits for the blow; its time runs)
+    } else if (k.mute) {
       Fb -= k.muteForce * lifting;  // the fingers pressed on
+      if (kHold && k.hitAt > 2e-3) Fb -= 2 * k.mass * kHoldW * (k.vb - vh) * lifting;  // (held to the head)
       if ((k.muteLeft -= dt_) <= 0) k.mute = false;
     } else if (k.hit) {
       // The arm takes it back up, towards 5 cm over the head.

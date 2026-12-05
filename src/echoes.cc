@@ -142,8 +142,11 @@ void EchoesModel::keyOn(int midi, int velocity) {
     n.sFree[k] = 6.91 / t60[k];
     n.sDamp[k] = 6.91 / (k ? 0.08 : tDamp);
   }
-  // Each box cut a little off its fork (fixed per key).
-  n.boxDetune = kBoxCut * Rng(uint64_t(midi)).sym();
+  // Each box cut a little off its fork (fixed per key). Seeded by the key as it always was, but for
+  // the keys whose number another line takes as its literal seed (bars 31 and 88, the bell tree 77,
+  // the tine piano 99: src/rng.h, no two streams on one seed): those from the registry.
+  const bool taken = midi == 31 || midi == 77 || midi == 88 || midi == 99;
+  n.boxDetune = kBoxCut * Rng(taken ? streamSeed(Stream::kEchoBox, uint32_t(midi)) : uint64_t(midi)).sym();
   n.pan = std::clamp((midi - 64) / 100.0, -0.2, 0.2);
   std::memset(n.re, 0, sizeof(n.re));
   std::memset(n.im, 0, sizeof(n.im));

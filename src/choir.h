@@ -150,7 +150,7 @@ class SingerPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(9157) << 32) | s); }
+  void seed(unsigned s) override;
   void vary(unsigned seat) override;
   void setVariant(const ChoirVariant& v) { var_ = &v; }
   // (-play) The variant's key row (src/gmkeys_data.h) at the note sung, as every other voice takes
@@ -162,12 +162,15 @@ class SingerPlayer : public Performer {
   bool setKnob(int k, double x) override;
 
  private:
+  // This singer's own (its voicing, vibrato, level): the seat's in a choir, else a pool's voice's.
+  void voice(unsigned seat, uint64_t own, uint64_t noise);
+  bool seated_ = false;
   double rnd() { return rng_.unit(); }
   double gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; }
   SingerModel& m_;
   const ChoirVariant* var_;
   const ChoirPart& part_;
-  Rng rng_{9157};
+  Rng rng_{uint64_t(9157) << 32};  // (as seed(0); 9157 alone is the scrapers')
   // The seat's own.
   double vibRate_ = 5.3, vibExt_ = 35, vibDelay_ = 0.3, levelDb_ = 0, breath_ = 0.2, vowelSeat_ = 0;
   // The knobs: the vowel (-1: the variant's), the openness; both glided (~40 ms).
@@ -177,6 +180,8 @@ class SingerPlayer : public Performer {
   const Instrument* rowInst_ = nullptr;
   // The note.
   int cur_ = -1, vel_ = 64;
+  int body_ = 64;            // (the note's body velocity, bodyNext: the lungs let go to it after the onset)
+  double bodyAt_ = -1e9;     // (... from when: clock_)
   bool releasing_ = false, breathing_ = false;
   double t_ = 0, noteNow_ = 60, noteCents_ = 0, startOff_ = 0, jawJit_ = 0, lung_ = 0, onsetAir_ = 0, tuneNow_ = 0;
   // A run's notes: each slurred note pulsed by the breath (the clock, the last onset, the pulse's start, length, depth).

@@ -365,7 +365,7 @@ void Tom::throwStick(Stick& s, double speed, double r, double theta) {
 
 void Tom::brush(double speed, double r, double theta) {
   const double R = bat_.radius() * std::min(r, 0.85);
-  Rng h((uint64_t(uint32_t(speed * 1e4)) << 32) | uint32_t(int32_t(theta * 1e4)));  // (the same stroke, the same fan)
+  Rng h(streamSeed(Stream::kTomFan, uint32_t(speed * 1e4), uint16_t(int16_t(std::lround(std::remainder(theta, 2 * M_PI) * 1e4)))));  // (the same stroke, the same fan)
   const double ang = theta + 1.2 + 0.3 * (h.unit() - 0.5);
   brush_->jump(R * std::cos(theta), R * std::sin(theta), ang);
   // The pull-out: the fan tilted (its ends land over 1.5 .. 3 mm of height),

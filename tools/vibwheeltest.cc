@@ -92,7 +92,7 @@ struct FormerEcho {
   double fs = 48000, vibPerQuarter = 2, wander = 0.05, wanderSec = 0.4;
   double phase_ = 0, rate_ = 1, perSample_ = 1e-5, drift_ = 0;
   bool turn0_ = true;
-  Rng rng_{randomSeed(1, 8101)};
+  Rng rng_{streamSeed(Stream::kLeadEchoVibrato, 1)};  // (as src/leadecho.h seeds its wheel)
   void setBeat(double beat, double quarter, double speed, bool locked) {
     perSample_ = 1 / (quarter * fs);
     const double want = beat * vibPerQuarter;
@@ -416,7 +416,7 @@ int main() {
     // (unlocked, 10 % slower), a key up (running down), and locked again after each.
     FormerEcho f;
     VibWheel w;
-    w.seed(randomSeed(1, 8101));
+    w.seed(streamSeed(Stream::kLeadEchoVibrato, 1));
     w.body = WheelBody::motor(0.05, 0.4, 0.04);
     w.sync.straight = true;
     w.sync.ease = w.sync.forget = 0;

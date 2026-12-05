@@ -185,6 +185,7 @@ void Player::noteOn(int midi, int velocity) {
   // A slurred note moves there over ~60 ms; a new attack starts there. (A
   // glide's soft key is its sign, not a diminuendo.)
   if (art != kArtGlide) velDynTarget_ = kVelDyn_ * (velocity - 64) / 63.0;
+  armBody(art != kArtGlide ? std::exchange(nextBody_, 0) : (nextBody_ = 0));
   // A slur this player has practised (src/slurs.h): its gesture; one found unplayable is tongued
   // lightly ("du"), as is one practised with a touch of the tongue (a soft "d" on a wide leap).
   // None practised (the modern flutes): the old way, the register kick alone.
@@ -342,17 +343,18 @@ void Player::noteOff(int midi) {
 // How hard to kick an upward register slur: with little air the jet needs a
 // firm push, with a lot of air a full kick overblows past the note (piccolo D7).
 void Player::seed(unsigned s) {
-  rng_.reseed((uint64_t(s) << 32) | 4242);
+  rng_.reseed(familySeed((uint64_t(s) << 32) | 4242, Stream::kFlutePlayer, s));
   aimSeed_ = s;
   vib_.seed(s);
   tkk_ = knob("PJ_PAN_TKK", 0) > 0;
-  bendRng_.reseed(randomSeed(3, int(s)));
+  bendRng_.reseed(familySeed(3 * 256 + s, Stream::kFluteBend, s));
+  cutRng_.reseed(familySeed(4 * 256 + s, Stream::kFluteCut, s));  // (each player its own; the first as before)
   if (s == 0) return;  // the default player keeps its sequence (tests, golden files)
   for (int i = 0; i < 4; ++i) urand();
   // Players differ: vibrato rate +-8 %, depth +-15 %, flutter 23..31 Hz, all
   // starting at a random point of their cycles.
   ownWays();
-  tkk_ = knob("PJ_PAN_TKK", -1) >= 0 ? knob("PJ_PAN_TKK", -1) > 0 : Rng(randomSeed(2, int(s))).next() % 3 == 0;
+  tkk_ = knob("PJ_PAN_TKK", -1) >= 0 ? knob("PJ_PAN_TKK", -1) > 0 : Rng(familySeed(2 * 256 + s, Stream::kPanFluteTkk, s)).next() % 3 == 0;
 }
 
 // How much of its opening the tongue leaves in a semi-slur: measured by the jet it feeds, so the brush is
@@ -578,7 +580,7 @@ void Player::aim(double dt) {
     aimKind_ = true;
     const bool across = inst_.kind == Kind::kFlute;
     const HeldAim::Kind k = std::strcmp(inst_.name, "shakuhachi") == 0 ? HeldAim::kUpDown : across ? HeldAim::kTransverse : HeldAim::kFree;
-    held_aim_.setKind(k, randomSeed(11, int(aimSeed_)));
+    held_aim_.setKind(k, familySeed(11 * 256 + aimSeed_, Stream::kFluteAim, aimSeed_));
     if (inst_.kind == Kind::kDuct) held_aim_.setCircle(std::min(1.0, 1 / (inst_.emb * inst_.emb)));  // (a tenor, a bass recorder)
     flute_.setTransverse(across);
   }

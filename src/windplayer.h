@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "knob.h"
 #include "performer.h"
 #include "rng.h"
 
@@ -51,7 +52,18 @@ class WindPlayer : public Performer {
   // The key's velocity as dynamics: an accent's overshoot, and an offset that follows its target
   // in 60 ms.
   double velAccent_ = 0, velDyn_ = 0, velDynTarget_ = 0;
-  void followVelocity(double dt) { velDyn_ += (1 - std::exp(-dt / 0.06)) * (velDynTarget_ - velDyn_); }
+  // (a held part's accent the attack's alone (bodyNext): the air at the key's velocity for PJ_VELBODY_HOLD, then
+  // let go to the body's; armBody after velDynTarget_ is set, with the body velocity asked, 0: none)
+  double bodyDyn_ = 0, bodyIn_ = -1;
+  void armBody(int body) {
+    static const double kHold = knob("PJ_VELBODY_HOLD", 0.04);
+    bodyIn_ = -1;
+    if (body > 0) bodyDyn_ = kVelDyn_ * (body - 64) / 63.0, bodyIn_ = kHold;
+  }
+  void followVelocity(double dt) {
+    if (bodyIn_ >= 0 && (bodyIn_ -= dt) < 0) velDynTarget_ = bodyDyn_;
+    velDyn_ += (1 - std::exp(-dt / 0.06)) * (velDynTarget_ - velDyn_);
+  }
   // (each instrument's own figures: the pressure's law with the dynamics, the velocity's share, the scale)
   double kDynP_, kVelDyn_, kP_;
 

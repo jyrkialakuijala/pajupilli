@@ -22,7 +22,7 @@ namespace pajupilli {
 
 class DronePipe {
  public:
-  void start(double fs, double hz, unsigned seed) {
+  void start(double fs, double hz, uint64_t seed) {
     fs_ = fs;
     // The top's losses: brighter for a short (tenor) pipe than a long (bass).
     lpA_ = float(std::clamp(0.35 + 0.0004 * hz, 0.35, 0.75));

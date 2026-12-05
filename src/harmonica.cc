@@ -13,6 +13,8 @@
 
 namespace pajupilli {
 
+bool HarmonicaModel::revFix() { static const bool v = knob("PJ_HARP_REVFIX", 1) > 0; return v; }
+
 bool harmonicaInstrument(const Instrument& inst) { return std::strcmp(inst.name, "harmonica") == 0; }
 
 namespace {
@@ -87,6 +89,17 @@ HarmonicaModel::HarmonicaModel(const Instrument& inst) : Tube(inst), fs2_(2 * in
   resetAir();
 }
 
+// The cup: 12 mm (the hands' resonance ~1.1 kHz) up to ~B5, then wider as the square of the pitch
+// (the resonance goes as the opening's square root), open (35 mm) from ~F#6. Cupped at 12 mm the
+// sound over the resonance falls 12 dB an octave: A5 -23 dB, D7 -44 (held, v90, the hands still).
+// PJ_HARP_CUPREF: where it starts (Hz); 0: 12 mm for every note, as before 2026-12-04.
+double HarmonicaModel::cupFor(double hz) {
+  static const double kCup = knob("PJ_HARP_CUPPED", 0.012), kOpen = knob("PJ_HARP_OPEN", 0.035);
+  static const double kRef = knob("PJ_HARP_CUPREF", 1000);
+  if (kRef <= 0) return kCup;
+  return std::clamp(kCup * (hz / kRef) * (hz / kRef), kCup, std::max(kCup, kOpen));
+}
+
 HarmonicaModel::~HarmonicaModel() {
   if (check_) std::fprintf(stderr, "harmonica: %ld samples with blow and draw reeds driven at once\n", violations_);
 }
@@ -102,7 +115,8 @@ double HarmonicaModel::calibrate(int i) {
   breathTau_ = 0.01;
   tractHz_ = restHz();
   tractQ_ = restQ();
-  handA_ = handTarget_ = knob("PJ_HARP_CUPPED", 0.012);
+  handA_ = handTarget_ = cupFor(e.r.hz());
+  cupBase_ = handA_;
   active_ = {i};
   const double hz = e.r.hz();
   const int warm = int(std::max(0.15, 30 / hz) * fs2_), len = int(std::max(0.1, 20 / hz) * fs2_);
@@ -157,6 +171,7 @@ void HarmonicaModel::resetAir() {
   pL_ = ut_ = pm_ = ph_ = uo_ = prevUo_ = prevUm_ = holdGap_ = 0;
   uMean_ = nHp_ = nLp1_ = nLp2_ = prevUn_ = 0;
   breathP_ = 0;
+  turning_ = false;
   for (int h = 0; h < kHoles; ++h) lip_[h] = lipTarget_[h] = 0;
   active_.clear();
   down_.reset();
@@ -169,14 +184,19 @@ float HarmonicaModel::step() {
   const int want = breathP_ > 0 ? 0 : breathP_ < 0 ? 1 : dir_;
   if (want != dir_) {
     pL_ += (0 - pL_) * std::min(1.0, dt / revDecay_);
-    if (std::fabs(pL_) < 5) {
+    // (The pause from when the breath is under what any reed speaks on, ~280 Pa: PJ_HARP_REVEND, 250
+    // Pa; from 5 Pa, the old threshold, a slow line's gap was 163 ms against the recordings' 60-120.)
+    static const double kRevEnd = revFix() ? knob("PJ_HARP_REVEND", 250) : 5;
+    if (std::fabs(pL_) < kRevEnd) {
       holdGap_ += dt;
       if (holdGap_ > revPause_) {
         dir_ = want;
         holdGap_ = 0;
+        turning_ = false;
       }
     }
   } else {
+    turning_ = false;
     pL_ += (breathP_ - pL_) * std::min(1.0, dt / std::max(breathTau_, 1e-3));
   }
   // The tract (one Helmholtz mode: the throat's inertance, the mouth's volume).
@@ -188,8 +208,11 @@ float HarmonicaModel::step() {
   static const bool kSpend = knob("PJ_HARP_SPEND", 0) > 0;
   const double left = !kSpend ? 1.0 : pL_ > 0 ? smooth01(lung_ / 0.05) : pL_ < 0 ? smooth01((1 - lung_) / 0.05) : 1.0;
   ut_ = (ut_ + dt / mt * (pL_ * (1 + throat_) * left - pm_)) / (1 + dt * rt / mt);
-  // The slide (in ~20 ms, back on its spring in ~20) and the lips.
-  slide_ = std::clamp(slide_ + (slideIn_ ? dt / 0.020 : -dt / 0.020), 0.0, 1.0);
+  // The slide (pushed in over ~30 ms, back on its spring in ~15: the owner's recording dips 1.5-2 dB
+  // going in, 5-6 dB coming out, in 43 ms windows; these give 1.7 and 5.1. PJ_HARP_SLIDEMS,
+  // PJ_HARP_SLIDEOUTMS; 20 and 20 before 2026-12-04: 2.9 and 4.7 dB) and the lips.
+  static const double kSlideIn = knob("PJ_HARP_SLIDEMS", 30) * 1e-3, kSlideOut = knob("PJ_HARP_SLIDEOUTMS", 15) * 1e-3;
+  slide_ = std::clamp(slide_ + (slideIn_ ? dt / kSlideIn : -dt / kSlideOut), 0.0, 1.0);
   const double xs = smooth01(slide_);
   // Each row's opening along the travel; both partly open over the middle (the recordings' 1.5-6
   // dB dip, both pitches sounding at once).
@@ -247,7 +270,8 @@ float HarmonicaModel::step() {
   // Radiated at 1 m: the hands' opening, and a little straight through the fingers. Open, the
   // harmonica faces the listener (its covers' backs forward): projected, ~+3.5 dB.
   static const double kCup = knob("PJ_HARP_CUPPED", 0.012), kOpenA = knob("PJ_HARP_OPEN", 0.035);
-  const double proj = 1 + 0.5 * std::clamp((a - kCup) / std::max(kOpenA - kCup, 1e-3), 0.0, 1.0);
+  // (from the note's own cup: a cup wider for a high note is still the hands round it)
+  const double proj = 1 + 0.5 * std::clamp((a - std::max(kCup, cupBase_)) / std::max(kOpenA - kCup, 1e-3), 0.0, 1.0);
   // The breath's noise (research/harmonica.md 7: about -25 to -35 dB under the tone, -12 to -30 in
   // transitions and chords): the turbulence of the air through the slots and the lips, a flow
   // following the mean flow (5 ms) to the 1.5th power (turbulent sound rising faster than the
@@ -389,12 +413,26 @@ void HarmonicaPlayer::decide(bool attack) {
   applyBreath();
 }
 
+// The cup for the highest note sounding (its pitch as played: folded into the compass).
+double HarmonicaPlayer::cupNow() const {
+  int top = -1;
+  for (auto& s : sounding_) top = std::max(top, HarmonicaModel::noteOf(s.second.hole, s.second.row, s.second.dir));
+  if (top < 0) return HarmonicaModel::cupFor(0);
+  return HarmonicaModel::cupFor(440 * std::exp2((top - 69) / 12.0));
+}
+
 void HarmonicaPlayer::applyBreath() {
   if (sounding_.empty()) return;
   double v = 0;
   for (auto& s : sounding_)
     for (const Held& h : held_)
-      if (h.midi == s.first) { v += h.vel; break; }
+      if (h.midi == s.first) {
+        // (a held part's accent the attack's: the key's breath for PJ_VELBODY_HOLD, then let go to the body's)
+        static const double kHold = knob("PJ_VELBODY_HOLD", 0.04), kTau = knob("PJ_VELBODY_TAU", 0.1);
+        const double age = now_ - h.at - kHold;
+        v += h.body > 0 ? h.body + (h.vel - h.body) * (age < 0 ? 1.0 : std::exp(-age / kTau)) : h.vel;
+        break;
+      }
   v /= sounding_.size();
   const double bendSt = 2 * roll_;
   const double down = std::min(bendSt, 0.0) + scoop_;
@@ -417,9 +455,18 @@ void HarmonicaPlayer::noteOn(int midi, int velocity) {
   // How fast the notes come: a quick passage turns the breath quickly (the recordings' 60-120 ms
   // gaps are a slow line's) and has no time to scoop.
   const double ioi = now_ - noteOnAt_;
-  m_.setReversal(std::clamp(0.08 * ioi, 0.003, 0.012), std::clamp(0.25 * ioi, 0.005, 0.03));
+  // The chest's pause at a turn: a slow line's 30 ms, hardly any in a quick one (60 ms notes: ~2 ms;
+  // 0.2 s: 15 ms; from 0.4 s the full 30). (Before 2026-12-04, PJ_HARP_REVFIX 0: 0.25 x the time
+  // between notes, 5-30 ms, never reached: the pause was skipped.)
+  // (the breath dies over 0.05 x the time between notes, 3-12 ms, and rises again over 0.1 x, 4-20 ms: a
+  // quick line's turn quicker than before 2026-12-04's 0.08 and 0.15, which PJ_HARP_REVFIX 0 keeps; a
+  // slow line's the same)
+  const bool fix = HarmonicaModel::revFix();
+  m_.setReversal(std::clamp((fix ? 0.05 : 0.08) * ioi, 0.003, 0.012),
+                 fix ? 0.03 * smooth01(ioi / 0.4) : std::clamp(0.25 * ioi, 0.005, 0.03));
   held_.erase(std::remove_if(held_.begin(), held_.end(), [&](const Held& h) { return h.midi == midi; }), held_.end());
-  held_.push_back({midi, velocity, now_});
+  held_.push_back({midi, velocity, now_, nextBody_ > 0 && nextBody_ != velocity ? nextBody_ : 0});
+  nextBody_ = 0;
   note_ = midi;
   vel_ = velocity;
   blowing_ = true;
@@ -428,16 +475,23 @@ void HarmonicaPlayer::noteOn(int midi, int velocity) {
   // The tongue: a hard key builds the breath behind it and lets go; a soft one is a breath attack.
   const double v = velocity / 127.0;
   tongued_ = velocity > 70 || ioi < 0.4;
-  m_.setBreathTau(attack ? (tongued_ ? 0.008 : 0.07 - 0.05 * v) : std::clamp(0.15 * ioi, 0.004, 0.02));
+  const int wasHole = hole_, wasDir = dir_, wasRow = row_;
+  m_.setBreathTau(attack ? (tongued_ ? 0.008 : 0.07 - 0.05 * v) : std::clamp((fix ? 0.1 : 0.15) * ioi, 0.004, 0.02));
   decide(attack);
   breathing_ = true;
   // A scoop into the note (the tract starting low): the recordings' most notes, 50-185 c.
+  // (Not into a note the slide alone makes, in one breath on one hole: the slide is the move; a
+  // scoop's tuned tract fought the new row's reed as it started, an 11 dB dip. PJ_HARP_SLIDESCOOP 1: as before.)
+  static const bool kSlideScoop = knob("PJ_HARP_SLIDESCOOP", 0) > 0;
+  const bool slideOnly = !attack && hole_ == wasHole && dir_ == wasDir && row_ != wasRow;
   scoop_ = urand() < (attack ? 0.6 : 0.35) * smooth01((ioi - 0.15) / 0.3) ? -(0.5 + 1.3 * urand()) : 0;
+  if (slideOnly && !kSlideScoop) scoop_ = 0;
   // The hands close round it; on a long note they may open part-way through. More drama when
   // the others leave the register free.
   static const double kAuto = knob("PJ_HARP_HANDS", 1);  // the player's own hand moves (0: none)
   const double drama = kAuto / (1 + 2 * busy_);
-  m_.setHands(knob("PJ_HARP_CUPPED", 0.012), 0.05);
+  m_.setHands(cupNow(), 0.05);
+  m_.setCupBase(cupNow());
   handsOpen_ = false;
   handOpenAt_ = urand() < 0.45 * drama ? 0.5 + 0.4 * urand() : -1;
   habitTrem_ = urand() < 0.6 * drama ? (0.25 + 0.25 * urand()) * (0.5 + 0.5 * drama) : 0;
@@ -462,7 +516,13 @@ void HarmonicaPlayer::noteOff(int midi) {
       break;
     }
   if (!held_.empty()) {
-    if (sounding_.empty()) decide(false);  // (only silent notes were left: play them now)
+    if (sounding_.empty()) {  // (only silent notes were left: play them now)
+      const int wasHole = hole_, wasDir = dir_, wasRow = row_;
+      decide(false);
+      // (a legato line's next note, its key pressed before this one let go: the move happens here)
+      static const bool kSlideScoop = knob("PJ_HARP_SLIDESCOOP", 0) > 0;
+      if (!kSlideScoop && hole_ == wasHole && dir_ == wasDir && row_ != wasRow) scoop_ = 0;
+    }
     else applyBreath();
     return;
   }
@@ -519,11 +579,20 @@ void HarmonicaPlayer::render(float* out, int n) {
     }
     if (!held_.empty()) {
       applyBreath();
-      // The tract: neutral (~500 Hz, Q 3), or tuned ~4 % above the bent pitch of the lead note.
+      // The tract: neutral (~500 Hz, Q 1.2), or tuned ~4 % above the bent pitch of the lead note.
       int lead = held_.back().midi;
       for (auto& s : sounding_) lead = s.first;
       const double down = std::min(2 * roll_, 0.0) + scoop_;
-      const double fN = 440 * std::exp2((std::clamp(lead, 48, 98) - 69) / 12.0);
+      // (the lead note as its reed plays it: one outside the compass folded by octaves as `decide`
+      // folds it, in the piece's tuning, tunedHz. PJ_HARP_BENDAIM 0: the key clamped to 48..98 at equal
+      // temperament, as before 2026-12-04: a bent E7 aimed at D7 while E6's reed sounded, and in a
+      // maqam every bend off by its note's cents)
+      static const bool kAim = knob("PJ_HARP_BENDAIM", 1) > 0;
+      double fN = 440 * std::exp2((std::clamp(lead, 48, 98) - 69) / 12.0);
+      if (kAim && !sounding_.empty()) {
+        const Place& p = sounding_.back().second;
+        fN = tunedHz(HarmonicaModel::noteOf(p.hole, p.row, p.dir));
+      }
       // Bending, the player tunes the tract above the wanted pitch and listens: too low, the
       // tongue moves the resonance up (the reed pulled less), too high, down (~30 ms).
       static const double kVibC = knob("PJ_HARP_VIBC", 22);
@@ -558,7 +627,7 @@ void HarmonicaPlayer::render(float* out, int n) {
     // The hands: open on cue (a long note's middle, a phrase's end), over 0.1-0.25 s.
     if (!handsOpen_ && handOpenAt_ >= 0 && now_ - noteOnAt_ > handOpenAt_) {
       handsOpen_ = true;
-      m_.setHands(kCupped + (kOpen - kCupped) * (0.4 + 0.6 * drama), 0.1 + 0.15 * urand());
+      m_.setHands(std::max(cupNow(), kCupped + (kOpen - kCupped) * (0.4 + 0.6 * drama)), 0.1 + 0.15 * urand());
     }
     // The tremolo: CC1, or the player's habit on a long note (after ~0.35 s).
     const double held = now_ - noteOnAt_;

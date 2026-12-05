@@ -78,7 +78,7 @@ BanjoPlan planBanjo(const std::vector<BanjoStroke>& st, double bar, const FreePl
   for (std::size_t k = 1; k < st.size(); ++k) iois.push_back(st[k].b - st[k - 1].b);
   std::nth_element(iois.begin(), iois.begin() + iois.size() / 2, iois.end());
   const double usual = iois[iois.size() / 2];
-  Rng rng(randomSeed(seed, 10105)), hand(randomSeed(seed, 10106));
+  Rng rng(streamSeed(Stream::kBanjoPlan, seed)), hand(streamSeed(Stream::kBanjoHand, seed));
   int rolls = 0, melodic = 0, claw = 0, pinches = 0, stretched = 0;
   for (std::size_t a = 0, k = 0; k < st.size(); ++k) {
     const double next = k + 1 < st.size() ? st[k + 1].b : 1e9;
@@ -108,7 +108,7 @@ BanjoPlan planBanjo(const std::vector<BanjoStroke>& st, double bar, const FreePl
           if (fy == 0 || fx == 0) pr *= 1.35;       // (an open string: the easiest)
           if (std::max(fx, fy) > 7) pr *= 0.6;       // (far up the neck)
           // (the same lick the same way: drawn by the notes and their place in the bar)
-          Rng r(randomSeed(x * 128 + y, int(std::lround(4 * (st[j].b - bar * std::floor(st[j].b / bar + 1e-6))))));
+          Rng r(streamSeed(Stream::kBanjoLick, uint32_t(x), uint32_t(y), uint32_t(std::lround(4 * (st[j].b - bar * std::floor(st[j].b / bar + 1e-6))))));
           if (r.unit() >= share * pr) continue;
           BanjoSlur& q = plan.slurs[j];
           q.key = y;

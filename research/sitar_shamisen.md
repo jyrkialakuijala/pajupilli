@@ -1,6 +1,6 @@
 # Sitar (GM 105) and shamisen (GM 107) as modal string models — research notes
 
-Status: research only (2026-11-14). Nothing here is implemented. SI units.
+Status: research only (2026-11-14). Nothing here is implemented. (2026-12-04: built since on the modal engine: `-inst sitar`, `-inst shamisen`, src/modal.*, src/modalinst.cc; see MANUAL.md near "-inst sitar". Not built of this note: the shamisen's suri, sukui, hajiki and tuning switch (2.5); the sitar's da/ra strokes, gamak and krintan; a measured body.) SI units.
 **[G]** marks my estimates or guesses, not published values. **[D]** marks values I derived from published
 formulas or data, with the derivation shown or obvious. **[U]** marks a claim taken from a secondary source,
 a forum, an abstract or a figure, which I could not check in a primary text. Untagged numbers are quoted from the

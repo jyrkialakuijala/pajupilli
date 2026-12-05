@@ -110,6 +110,7 @@ class PyrophoneModel : public Tube {
   double pipeHeat_[128] = {};
   uint64_t pipeAt_[128] = {}, clock_ = 0;
   bool keepWarm_ = true;
+  double thump_ = 0.9;  // the gas lighting's thump (PJ_PYRO_THUMP x its first size, 0.3)
   double tauWarm() const;
   void rememberPipe(const Note& n);
   Rng rng_{9127};

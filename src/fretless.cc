@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "band.h"
+#include "compass.h"
 #include "ebass.h"
 #include "instrument.h"
 #include "knob.h"
@@ -16,7 +17,6 @@
 namespace pajupilli {
 
 namespace {
-constexpr int kOpen[4] = {28, 33, 38, 43};  // E1 A1 D2 G2
 constexpr int kTopStopped = 43 + 20;        // D#4: the G string at the board's end
 // The band's pull is followed by its weight w as w / (w + kHalf): a bare third under the bass
 // (w ~0.007) nearly all of it, a fifth's octave alone (~0.0017) three quarters.
@@ -26,6 +26,14 @@ constexpr double kHalf = 0.0005;
 bool fretlessBassInstrument(const Instrument& inst) { return std::strcmp(inst.name, "fretless-bass") == 0; }
 
 FretlessBassModel::FretlessBassModel(const Instrument& inst) : Tube(inst), g_(inst.fs, fretlessBass()) {
+  {
+    // (PJ_EBASS_TUNING named: the strings so from the start, -inst too; -play's director: setTuning().)
+    const BassTuning t = startBassTuning();
+    if (!t.standard() || bassStretch(t)) {
+      tuning_ = t;
+      g_ = Guitar(inst.fs, bassRetuned(fretlessBass(), t, bassStretch(t), bassTuneMm(inst)));
+    }
+  }
   // The DI as the two-pickup bass's (src/ebass.cc): the coils with the cable's 700 pF and the pots into
   // 1 MOhm, a biquad; or (PJ_EBASS_DI unset) the amp, told the same.
   const GuitarSpec& s = g_.spec();
@@ -55,6 +63,13 @@ FretlessBassModel::FretlessBassModel(const Instrument& inst) : Tube(inst), g_(in
   ap.blend = knob("PJ_FRETLESS_BLEND", bassDiShare());
   amp_.reset(new GuitarAmp(inst.fs, ap));
   amp_->connect({L, R, coilC, pots}, cable);
+}
+
+void FretlessBassModel::setTuning(const BassTuning& t) {
+  if (t == tuning_) return;
+  tuning_ = t;
+  g_ = Guitar(instrument().fs, bassRetuned(fretlessBass(), t, bassStretch(t), bassTuneMm(instrument())));
+  nanSeen_ = 0;
 }
 
 void FretlessBassModel::resetAir() {
@@ -126,9 +141,25 @@ float FretlessBassModel::sample() {
   return finish(last_);
 }
 
+void FretlessBassPlayer::tuneHand(const BassTuning& t) {
+  n_ = t.strings;
+  low_ = t.low();
+  for (int s = 0; s < kStrings; ++s) kOpen[s] = s < n_ ? t.open[s] : 0;
+}
+
+void FretlessBassPlayer::setBassTuning(const BassTuning& t) {
+  if (t == m_.tuning()) return;
+  m_.setTuning(t);
+  tuneHand(t);
+  for (Line& l : line_) l = Line();
+  last_ = -1;
+  for (int s = 0; s < n_; ++s) m_.bass().damp(s, 40);
+}
+
 FretlessBassPlayer::FretlessBassPlayer(FretlessBassModel& m) : Performer(m), m_(m) {
+  tuneHand(m.tuning());
   // (The strings not played kept quiet, as the two-pickup bass's player keeps them.)
-  for (int s = 0; s < kStrings; ++s) m.bass().damp(s, 40);
+  for (int s = 0; s < n_; ++s) m.bass().damp(s, 40);
   wait_ = noteLeadsApplied() ? noteLead(m.instrument()) : knob("PJ_FRETLESS_WAIT", 0);
   errSd_ = std::max(0.0, knob("PJ_FRETLESS_ERR", 8));
   slides_ = knob("PJ_FRETLESS_SLIDES", 1);
@@ -158,10 +189,11 @@ FretlessBassPlayer::~FretlessBassPlayer() {
 }
 
 void FretlessBassPlayer::seed(unsigned s) {
-  rng_.reseed((uint64_t(9001) << 32) | s);
-  // The player's own: a bias (0 +- 3 c), his vibrato's rate (4.5-5.5 Hz).
+  rng_.reseed(streamSeed(Stream::kFretlessPlayer, s));
+  // The player's own: a bias (0 +- 3 c), his vibrato's rate (4.75-5.25 Hz: with each note's +-5 %, 4.5-5.5 Hz; it was
+  // 4.6-5.4 before the notes', which let a note go to 4.37).
   bias_ = errSd_ > 0 ? 3 * (2 * ur() - 1) : 0.0;
-  vibRate_ = 4.6 + 0.8 * ur();
+  vibRate_ = 4.75 + 0.5 * ur();
 }
 
 double FretlessBassPlayer::ur() {
@@ -194,7 +226,7 @@ double FretlessBassPlayer::tuning(int key) const {
 int FretlessBassPlayer::harmonicFor(int midi, int* n) const {
   int best = -1;
   double err = 21;
-  for (int s = kStrings - 1; s >= 0; --s)
+  for (int s = n_ - 1; s >= 0; --s)
     for (int k = 2; k <= 6; ++k) {
       const double c = 1200 * std::log2(double(k)) - 100 * (midi - kOpen[s]);
       if (std::fabs(c) < err - 0.5) { err = std::fabs(c); best = s; *n = k; }
@@ -241,7 +273,8 @@ double FretlessBassPlayer::bandPull(int s, int key, double* weight) const {
 }
 
 // Where the finger means to be (c): the band's pull, the note's residue (halved under the
-// vibrato, which hides it), the player's bias.
+// vibrato, which hides it), the player's bias; under the vibrato 2 c lower (string players' notes with vibrato are
+// measured ~3 c flatter than without, Geringer: research/fretless_bass.md 7.1, 7.5 step 5).
 double FretlessBassPlayer::aim(const Line& l) const {
   const bool vib = l.held && l.age > l.vibDelay;
   return std::clamp(l.band + (vib ? 0.5 : 1.0) * l.residue + bias_ - (vib && errSd_ > 0 ? 2.0 : 0.0), -lim_, lim_);
@@ -251,6 +284,7 @@ void FretlessBassPlayer::start(size_t k) {
   const Pend& p = pend_[k];
   Guitar& g = m_.bass();
   int midi = p.midi;
+  if (midi < kOpen[0]) compassNote(Compass::kFolded, midi, kOpen[0], kTopStopped);
   while (midi < kOpen[0]) midi += 12;
   int hn = 0, hs = -1;
   if (midi > kTopStopped || (harmonics_ && midi >= 60)) hs = harmonicFor(midi, &hn);
@@ -306,7 +340,7 @@ void FretlessBassPlayer::start(size_t k) {
   int fret = 0;
   if (best < 0) {
     double cost = 1e9;
-    for (int s = 0; s < kStrings; ++s) {
+    for (int s = 0; s < n_; ++s) {
       const int f = midi - kOpen[s];
       if (f < 0 || f > g.frets()) continue;
       if (sinceNote_ < 0.03 && line_[s].held && line_[s].age < 0.03) continue;  // (a double stop: taken)
@@ -400,7 +434,7 @@ void FretlessBassPlayer::start(size_t k) {
 }
 
 void FretlessBassPlayer::release(int midi) {
-  for (int s = 0; s < kStrings; ++s)
+  for (int s = 0; s < n_; ++s)
     if (line_[s].midi == midi && line_[s].held) {
       if (line_[s].joins && !hold_) { if (line_[s].ring <= 0) line_[s].ring = 0.35; continue; }  // (it sounds on into the next)
       line_[s].held = false;
@@ -484,11 +518,12 @@ void FretlessBassPlayer::steer(int s, double dt) {
     // the string over the outer winding's pitch, the ridges a second it rides over (E 0.70 mm .. G 0.45 [E]: roundwounds'
     // wrap wire: 0.5-0.7 mm, research/bass_section.md 6.5); faster, a little harder; the level 25-40 dB under the note
     // (research/steel_guitar.md 5.2 [E]): -34 dB on a 2-semitone slide. Below 3 cm/s it hardly catches.
-    static const double kPitch[kStrings] = {0.70e-3, 0.62e-3, 0.55e-3, 0.45e-3};
+    // (The five-string's B .130: its wrap wire ~0.80 mm [E].)
+    static const double kPitch[5] = {0.80e-3, 0.70e-3, 0.62e-3, 0.55e-3, 0.45e-3};
     const double L = m_.bass().spec().scale;
     const double v = l.lastPos >= 0 ? std::fabs(L * (std::exp2(-l.lastPos / 12) - std::exp2(-l.pos / 12))) / dt : 0.0;
     l.lastPos = l.pos;
-    if (l.held && v > 0.03) m_.bass().rub(s, v / kPitch[s], squeak_ * 1.6 * std::sqrt(std::min(v, 2.0) / 0.5));
+    if (l.held && v > 0.03) m_.bass().rub(s, v / kPitch[s - low_ + 1], squeak_ * 1.6 * std::sqrt(std::min(v, 2.0) / 0.5));
     else m_.bass().rub(s, 0, 0);
   }
   if (log_ >= 2 && s == last_) say(stderr, "finger t=%.4f string %d cents %+.2f band %+.2f to %+.2f at %.4f\n", t_, s, 100 * (pos - l.fret), l.band, l.bandTo, pos);
@@ -510,12 +545,12 @@ void FretlessBassPlayer::render(float* out, int n) {
     // after the last bend; 0: for the rest of the piece, as until 2026-12-04, when one bend changed the player for good.)
     if (std::fabs(roll_) > 0.02) { bendSeen_ = true; lastBend_ = t_; }
     else if (bendSeen_ && bendMem_ > 0 && t_ - lastBend_ > bendMem_) bendSeen_ = false;
-    for (int s = 0; s < kStrings; ++s) steer(s, dt);
+    for (int s = 0; s < n_; ++s) steer(s, dt);
     tick(dt);
     t_ += dt;
     sinceNote_ += dt;
     m_.process(out + i, m);
-    for (int s = 0; s < kStrings; ++s) {
+    for (int s = 0; s < n_; ++s) {
       const int h = g.boardHits(s);
       if (h) { contact_ += h; lastContact_ = t_; }
     }

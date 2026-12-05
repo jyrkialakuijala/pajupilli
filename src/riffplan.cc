@@ -238,7 +238,7 @@ RiffPlan planRiff(const std::vector<RiffNote>& notes, const std::vector<RiffHit>
     const Group& x = g[i];
     const double gap = i + 1 < g.size() ? g[i + 1].beat - x.beat : 1e9;
     const int slot = int(std::lround(std::fmod(std::max(0.0, x.beat), 8.0) * 4));
-    Rng here(randomSeed(slot + 1, notes[x.n[0]].key));
+    Rng here(streamSeed(Stream::kRiffHere, uint32_t(slot), uint32_t(notes[x.n[0]].key)));
     const bool dyad = x.n.size() == 2;
     const int iv = dyad ? notes[x.n[1]].key - notes[x.n[0]].key : 0;
     int s = -1, fa = 0, fb = 0;
@@ -322,7 +322,7 @@ RiffPlan planRiff(const std::vector<RiffNote>& notes, const std::vector<RiffHit>
         bool hat = false, snare = false;
         for (; h != hits.end() && h->t < t + 0.02; ++h) (h->snare ? snare : hat) = true;
         const int q = int(std::lround(b * 4)), sub = ((q % 4) + 4) % 4, place32 = ((q % 32) + 32) % 32;
-        Rng at(randomSeed(100 + place32, notes[x.n[0]].key));
+        Rng at(streamSeed(Stream::kRiffAt, uint32_t(place32), uint32_t(notes[x.n[0]].key)));
         const double p = kGhost * phGhost * ((sub == 0 ? 0.4 : sub == 2 ? 0.75 : sub == 3 ? 0.6 : 0.2) + (snare ? 0.3 : hat ? 0.2 : 0.0));
         const double str = (snare ? 0.8 : sub == 2 ? 0.6 : sub == 0 ? 0.55 : 0.42) * (sings ? 1 - 0.12 * kPhrase : 1.0) + 0.06 * draw.sym();
         if (at.unit() < p) plan.chucks.push_back({t + 0.003 * draw.sym(), str});
@@ -354,13 +354,13 @@ std::vector<SettledNote> planSettled(const std::vector<RiffBand>& line, const st
     if (root < 0) root = tonic;
     const int d = root < 0 ? -1 : ((line[i].key - root) % 12 + 12) % 12;
     SettledNote n{line[i].t, line[i].key, 0, line[i].vel, line[i].off, 0};
-    Rng tire(randomSeed(int(i) + 5001, line[i].key));
+    Rng tire(streamSeed(Stream::kRiffTire, uint32_t(i), uint32_t(line[i].key)));
     const bool tires = tire.unit() < kTires;
     const double at = 10 + 2.5 * tire.sym();
     if (tires) n.tires = float(at);
     if (d == 0 || d == 7) {
       ++settled;
-      const double u = Rng(randomSeed(int(i) + 1, line[i].key)).unit();
+      const double u = Rng(streamSeed(Stream::kRiffRelease, uint32_t(i), uint32_t(line[i].key))).unit();
       n.vib = u < kNone ? 2 : u < kNone + kLater ? 1 : 0;
       none += n.vib == 2;
       later += n.vib == 1;

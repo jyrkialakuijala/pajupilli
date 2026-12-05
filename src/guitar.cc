@@ -171,7 +171,7 @@ GuitarSpec steelGuitar() {
   const double massK = knob("PJ_STEEL_BODYMASS", 1.0);
   const bool om = knob("PJ_STEEL_BODY", 0) > 0.5;
   const double fk = om ? 1.08 : 1.0, mk = massK * (om ? 0.85 : 1.0);
-  g.body = {{98 * fk, 35, 1.10 * mk, 0.75, 0.05, 0.05},  {183 * fk, 23, 0.22 * mk, 1.00, -0.08, 0.08}, {204 * fk, 30, 1.0 * mk, 0.55, 0.10, -0.15},
+  g.body = {{98 * fk, 35, 1.10 * mk, knob("PJ_STEEL_A0RAD", 0.75), 0.05, 0.05},  {183 * fk, 23, 0.22 * mk, 1.00, -0.08, 0.08}, {204 * fk, 30, 1.0 * mk, 0.55, 0.10, -0.15},
             {350 * fk, 40, 0.60 * mk, 0.20, 0.25, 0.45}, {436 * fk, 40, 0.80 * mk, 0.15, -0.25, -0.30}};
   Rng rng(1833);
   double fq = 470;
@@ -333,7 +333,10 @@ Guitar::Guitar(double fs, const GuitarSpec& spec) : s_(spec), fs_(fs), dt_(1 / f
       const double g = s_.pickups[sel].gap[i], h = 1e-6;
       fieldSlope_[p][i] = (field(sel, g - h) - field(sel, g + h)) / (2 * h);
     }
-  for (int i = 0; i < kStrings; ++i) tune(str_[i], i);
+  for (int i = 0; i < kStrings; ++i) {
+    if (s_.stretch[i] > 0) str_[i].dTT = -s_.stretchTuned[i];  // (at rest: as tuned, GuitarSpec::stretchTuned)
+    tune(str_[i], i);
+  }
   if (s_.fretContact) {
     // The frets' crowns (research/slap_bass_1.md 5.2): on a plane, the relief a parabola between
     // the first fret and the last, each crown its own; the open string from the saddle to the nut
@@ -385,7 +388,8 @@ void Guitar::tune(Str& st, int index, bool place) {
   int n = 0;
   for (int k = 1; k <= std::min(s_.modes, int(kMaxModes)); ++k) {
     const int i = k - 1;
-    const double f = k * st.f1 * std::sqrt(1 + d.B * k * k);
+    double f = k * st.f1 * std::sqrt(1 + d.B * k * k);
+    if (st.dTT != 0) f *= std::sqrt(1 + st.dTT / (1 + d.B * k * k));  // (stretched by its swing: GuitarSpec::stretch)
     const bool on = f < top;
     if (on) n = k;
     for (int dir = 0; dir < 2; ++dir) {
@@ -420,7 +424,7 @@ void Guitar::tune(Str& st, int index, bool place) {
     if (s_.fingerLoss > 0 && stopped) palm += s_.fingerLoss * (0.3 + 0.12 * k + 15 * (f / 4000) * (f / 4000));
     st.decay[0][i] = on ? float(std::exp(-(loss * s_.towardsLoss + palm + pad) * dt_)) : 0.0f;
     st.decay[1][i] = on ? float(std::exp(-(loss + palm + padAlong) * dt_)) : 0.0f;
-    st.slope[i] = float(d.tension * k * kPi / st.len * ((k & 1) ? -1.0 : 1.0));   // its pull on the bridge per unit swing (N/m)
+    st.slope[i] = float(d.tension * (1 + st.dTT) * k * kPi / st.len * ((k & 1) ? -1.0 : 1.0));   // its pull on the bridge per unit swing (N/m)
     st.bridgeIn[i] = float(2.0 / (k * kPi) * ((k & 1) ? -1.0 : 1.0));              // the bridge's acceleration into it
   }
   // (Modes above the last that sounds: still.)
@@ -613,6 +617,46 @@ void Guitar::stop(int s, double semis) {
   }
   for (int dir = 0; dir < 2; ++dir)
     for (int i = 0; i < std::min(n0, st.n); ++i) st.v[dir][i] *= st.w[dir][i] / w0[dir][i];
+}
+
+// The string stretched by its swing (GuitarSpec::stretch). Its length over the modes y = sum q_k sin(k pi x / L): L + (pi^2 /
+// 4 L) sum k^2 q_k^2, on the average over a period (the energy W = (mu L / 4) sum w_k^2 A_k^2, both directions) dL = W / (2 T);
+// the tension up by E A dL / L. Each mode's frequency moves with it (f_k^2 ~ T + B T k^2, the stiffness's part fixed), turned
+// as stop() turns them (a pure rotation); its action W_k / w_k kept (a slow change): the swing x r^-1/2, the speed x r^1/2.
+// The pull on the bridge with the tension. Below 1e-4 of the tension (0.09 c) no turn; under 1e-5 none (the string at rest, as
+// the player tuned it: GuitarSpec::stretchTuned under the spec's tension).
+void Guitar::stretch(Str& st, int index) {
+  const GuitarString& d = s_.str[index];
+  double e = 0;
+  for (int dir = 0; dir < 2; ++dir)
+    for (int i = 0; i < st.n; ++i) e += double(st.w[dir][i]) * st.w[dir][i] * st.q[dir][i] * st.q[dir][i] + double(st.v[dir][i]) * st.v[dir][i];
+  const double W = 0.5 * e / std::max(1e-9f, st.invMass);
+  double to = s_.stretch[index] * W / (2 * st.len * d.tension * d.tension);
+  if (!std::isfinite(to)) return;
+  to = std::min(to, 0.5);
+  if (to < 1e-5) to = 0;
+  to -= s_.stretchTuned[index];
+  const double rest = -s_.stretchTuned[index];
+  if (std::fabs(to - st.dTT) < 1e-4 && !(to == rest && st.dTT != rest)) return;
+  const double was = st.dTT;
+  st.dTT = to;
+  for (int i = 0; i < st.n; ++i) {
+    const int k = i + 1;
+    const double bk = 1 + d.B * k * k, r = std::sqrt((1 + to / bk) / (1 + was / bk));
+    const float sq = float(std::sqrt(r)), isq = float(1 / std::sqrt(r));
+    for (int dir = 0; dir < 2; ++dir) {
+      const double w = st.w[dir][i], a = w * (r - 1) * dt_, a2 = a * a;
+      const double cd = 1 - a2 * (0.5 - a2 / 24), sd = a * (1 - a2 / 6);
+      const double c = st.cs[dir][i], sn = st.sn[dir][i];
+      const double c1 = c * cd - sn * sd, s1 = sn * cd + c * sd, nrm = 1 / std::sqrt(c1 * c1 + s1 * s1);
+      st.w[dir][i] = float(w * r);
+      st.cs[dir][i] = float(c1 * nrm);
+      st.sn[dir][i] = float(s1 * nrm);
+      st.q[dir][i] *= isq;
+      st.v[dir][i] *= sq;
+    }
+    st.slope[i] = float(st.slope[i] * (1 + to) / (1 + was));
+  }
 }
 
 // The sliding fingertip (research/fretless_bass.md 3.3; bass_section.md 6.5): the outer winding's ridges pass under it,
@@ -1220,6 +1264,10 @@ void Guitar::damp(int s, double rate) {
 void Guitar::reset() {
   for (Str& st : str_) {
     for (int d = 0; d < 2; ++d) { std::fill(st.q[d], st.q[d] + kMaxModes, 0.0f); std::fill(st.v[d], st.v[d] + kMaxModes, 0.0f); }
+    if (const int i = int(&st - str_); st.dTT != (s_.stretch[i] > 0 ? -s_.stretchTuned[i] : 0)) {  // (still: at rest, as tuned)
+      st.dTT = s_.stretch[i] > 0 ? -s_.stretchTuned[i] : 0;
+      tune(st, i, false);
+    }
     st.clock = 1e9;
     st.pkOn = false;
     st.restN = 0;
@@ -1288,6 +1336,7 @@ float Guitar::run() {
   if (mounted)
     for (const Body& b : body_) zMic += double(b.mic) * b.x;
   for (Str& st : str_) {
+    if (st.active && (++st.stretchTick & 15) == 0 && s_.stretch[&st - str_] > 0) stretch(st, int(&st - str_));
     if (!st.active) {
       if (mounted) {
         const int idx = int(&st - str_);

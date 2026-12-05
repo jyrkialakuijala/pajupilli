@@ -62,6 +62,9 @@ class BarsPlayer : public Performer {
   void setBand(const SoundingSet* band, int self) override { band_ = band; self_ = self; }
   double tuning(int key) const override { return cents_[key & 127]; }
   int lowest() const { return m_.bars().lowMidi(); }
+  // The tubular bells: the director says this key's next release is a stop (a clashing harmony
+  // comes): the felt fully down at once, not the half pedal's slow dying out.
+  void stopNext(int midi) { stop_[keyOf(midi)] = true; }
 
  private:
   int keyOf(int midi) const;
@@ -71,6 +74,7 @@ class BarsPlayer : public Performer {
   double pull(int key, int midi, double* weight) const;
   BarsModel& m_;
   bool down_[Bars::kMaxKeys] = {};
+  bool stop_[Bars::kMaxKeys] = {};
   const SoundingSet* band_ = nullptr;
   int self_ = -1;
   double cents_[128] = {};

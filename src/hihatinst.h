@@ -86,7 +86,7 @@ class HiHatPlayer : public Performer {
   double loose_ = 0, openCap_ = 1;
   long traced_ = 0;
   HiHatModel& m_;
-  Rng rng_{31337};
+  Rng rng_{uint64_t(31337) << 32};  // (as seed(0); 31337 alone is the vibrato's kept seed)
   enum Foot { kDown, kReady, kOpen } foot_ = kDown;
   double leanX_ = 0, leanY_ = 0;
   double strokeIn_ = -1, closeIn_ = -1, liftIn_ = -1, since42_ = 100;

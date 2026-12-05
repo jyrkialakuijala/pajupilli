@@ -88,7 +88,7 @@ Snare::Snare(double fs, const SnareSpec& spec)
   cPhi_.assign(size_t(nc_) * nh_, 0);
   cz_.assign(nc_, 0); cv_ = cz_; cf_ = cz_;
   std::vector<float> phi(sn_.modes());
-  Rng rng(777);
+  Rng rng(streamSeed(Stream::kSnareBuild));
   auto ur = [&]() { return rng.unit(); };
   const double R = s_.snareHead.radius;
   double meanL = 0;

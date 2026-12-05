@@ -543,7 +543,7 @@ class OrganNave {
   bool lens_ = false, anyStatic_ = false;
   double static_[kLines] = {};
   float lensA_[kLines] = {}, lensB_[kLines] = {}, lensPh_[kLines] = {}, lensRate_[kLines] = {};
-  Rng lensSeed_{1};
+  Rng lensSeed_{streamSeed(Stream::kOrganNaveLens)};
 };
 
 }  // namespace pajupilli

@@ -213,8 +213,8 @@ double bandPull(const SoundingSet& band, const BandListener& me, double* weight,
     }
     // (A piano is heard where it is tuned, its stretch: the grand's table, pianoTuningCents. Equal-tempered, after the
     // grand's table was made continuous (2026-12-03: every key under A4 2.8 c lower, E3 -4.6 c) a fretless C2 under
-    // its E3 leaned to a third 0.69 Hz off the piano's, with it 0.09 Hz. PJ_BAND_PIANOTUNE=1; off (heard as tempered) until heard.)
-    static const bool kPianoTune = knob("PJ_BAND_PIANOTUNE", 0) > 0;
+    // its E3 leaned to a third 0.69 Hz off the piano's, with it 0.09 Hz. On by default since 2026-12-04, heard and approved; PJ_BAND_PIANOTUNE=0: tempered as before.)
+    static const bool kPianoTune = knob("PJ_BAND_PIANOTUNE", 1) > 0;
     const double oc = o.cents + (kPianoTune && o.fam == kBandPiano && !o.byEar ? pianoTuningCents(o.pitch) : 0.0);
     const double g0 = 440 * std::exp2((o.pitch - 69) / 12.0 + oc / 1200);
     double qw[24], qp = 0;

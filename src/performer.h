@@ -33,7 +33,7 @@ class SoundingSet;  // (src/band.h)
 // depthMul are the wheel's.
 class Vibrato : public VibWheel {
  public:
-  void seed(unsigned s) { VibWheel::seed((uint64_t(s) << 32) | 31337); }
+  void seed(unsigned s) { VibWheel::seed(familySeed((uint64_t(s) << 32) | 31337, Stream::kVibrato, s)); }
   void setPhase(double ph) { setAngleRad(ph); }
 };
 
@@ -73,6 +73,10 @@ class Performer {
   // what every player can do with it: a harder or softer attack for the emphasis, the vibrato's
   // depth and speed. A player that can do more (the bow's own vibrato and its delay) adds that.
   // The level comes separately, block by block, as the breath (setBreath).
+  // (-play) The next key's body velocity (a held part's, director.h Direction::bodyVel): its attack at the
+  // key's velocity, the note's body at this one. A player whose velocity drives the whole note (the bow's
+  // speed) lets it go to this after the attack; the others leave it to the voice's gain (src/ensemble.h).
+  virtual void bodyNext(int velocity) { nextBody_ = velocity; }
   virtual void direct(const Cue& c) {
     cue_ = c;
     cued_ = true;
@@ -204,6 +208,7 @@ class Performer {
   }
 
  protected:
+  int nextBody_ = 0;  // (bodyNext: for the next key; 0: its own velocity)
   Cue cue_{};         // the director's last cue (cued_: there was one)
   bool cued_ = false;
   // The cue's vibrato delay (s into the note; 0: none given, the player's own onset): for the

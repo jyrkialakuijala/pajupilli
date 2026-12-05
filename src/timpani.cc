@@ -83,8 +83,10 @@ Kettle::Kettle(double fs, int index) : fs_(fs), dt_(1 / fs) {
   tune(fMid);
 }
 
-void Kettle::tune(double f11) {
+void Kettle::tune(double f11, int every, double glide) {
   if (f11 == f11_) return;
+  glideEvery_ = std::max(1, every);
+  glideSec_ = glide;
   f11_ = f11;
   retune();
 }
@@ -170,7 +172,7 @@ void Kettle::retune() {
   // to the new ones, in a few ms (at once, the modes' acceleration and the sound's slope would
   // jump: a click). A still head takes the new tuning at once.
   static const double kPedal = knob("PJ_TIMP_PEDAL", 5) * 1e-3;
-  glideLen_ = asleep_ || hzCur_.empty() ? 0 : std::max(0, int(kPedal * fs_));
+  glideLen_ = asleep_ || hzCur_.empty() ? 0 : std::max(0, int((glideSec_ >= 0 ? glideSec_ : kPedal) * fs_));
   if (glideLen_ > 0) {
     hzFrom_ = hzCur_;
     tFrom_ = tCur_;
@@ -197,7 +199,7 @@ void Kettle::retune() {
 void Kettle::glide() {
   Membrane& h = *head_;
   const int n = h.modes();
-  glideAt_ = std::min(glideLen_, glideAt_ + 4);
+  glideAt_ = std::min(glideLen_, glideAt_ + glideEvery_);
   const double u = 0.5 - 0.5 * std::cos(kPi * glideAt_ / glideLen_);
   for (int k = 0; k < n; ++k) {
     hzCur_[k] = hzFrom_[k] * std::exp(u * std::log(hzTo_[k] / hzFrom_[k]));
@@ -270,7 +272,7 @@ float Kettle::sample(float& side) {
   side = 0;
   if (asleep_) return 0;
   Membrane& h = *head_;
-  if (glideLen_ > 0 && (glideTick_++ & 3) == 0) glide();
+  if (glideLen_ > 0 && (glideTick_++ % glideEvery_) == 0) glide();
   if (handX_ != handTo_ && ++handCount_ % 64 == 0) {
     const double step = fastPow(handTo_, 64.0 / (0.04 * fs_));
     handX_ = std::min(handTo_, handX_ * step);
@@ -493,7 +495,14 @@ void TimpaniPlayer::noteOn(int midi, int velocity) {
   const bool same = std::fabs(std::log2(k.pitch() / f0)) * 1200 < 20;
   const double f = same ? k.pitch() : f0 * std::exp2(earCents(midi) / 1200);
   cents_[midi & 127] = 1200 * std::log2(f / f0);
-  k.tune(f);
+  static const bool kBend = knob("PJ_TIMP_BEND", 1) > 0;
+  if (kBend) {
+    bendDrum_ = d;
+    bendBase_ = same ? f * std::exp2(-bendNow_ / 1200) : f;
+    k.tune(bendBase_ * std::exp2(bendNow_ / 1200));
+  } else {
+    k.tune(f);
+  }
   if (pend_[d].due >= 0) {  // (a written roll's stroke still waiting: it goes now)
     strike(d, pend_[d].speed, pend_[d].r, pend_[d].th, pend_[d].hard);
     pend_[d].due = -1;
@@ -579,6 +588,20 @@ void TimpaniPlayer::render(float* out, int n) {
           handOn_[d] = true;
         }
         dampAt_[d] = -1;
+      }
+    }
+    // The pedal under the wheel: the drum struck last retuned, its ringing head gliding (a retune at
+    // most every PJ_TIMP_BENDSTEP ms, 20, each a glide as long, so a sweep is one chain of them; each
+    // retune's far field is the cost: ~0.2 of a core while the wheel moves). A pedal reaches about a
+    // fifth either way: +-700 c.
+    static const bool kBend = knob("PJ_TIMP_BEND", 1) > 0;
+    static const double kStep = knob("PJ_TIMP_BENDSTEP", 20) * 1e-3;
+    if (kBend) {
+      const double want = std::clamp(bendCents() * roll_, -700.0, 700.0);
+      if (std::fabs(want - bendNow_) > 0.5 && now_ >= bendNext_) {
+        bendNow_ = want;
+        if (bendDrum_ >= 0) m_.kettle(bendDrum_).tune(bendBase_ * std::exp2(want / 1200), 16, kStep);
+        bendNext_ = now_ + kStep;
       }
     }
     tick(m / fs_);

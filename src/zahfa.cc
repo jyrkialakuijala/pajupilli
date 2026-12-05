@@ -40,7 +40,7 @@ std::vector<Slide> planSlides(const std::vector<SlideNote>& line, int tonic, uns
   std::vector<Slide> out;
   static const double kMuch = knob("PJ_ZAHFA", 1.0);  // (how often, x; 0: none)
   if (kMuch <= 0 || tonic < 0) return out;
-  Rng rng((uint64_t(0x2a4fa) << 32) | seed);
+  Rng rng(streamSeed(Stream::kZahfa, seed));
   auto deg = [&](int key) { return ((key - tonic) % 12 + 12) % 12; };
   auto neutral = [](int key) { return std::fabs(keyCents(key)) >= 30; };
   double last = -1e9;

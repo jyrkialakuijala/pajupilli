@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "basstune.h"
 #include "ebass.h"
 #include "knob.h"
 #include "vmath.h"
@@ -97,6 +98,72 @@ GuitarSpec splitCoilBass() {
   g.select[0] = 0;
   g.select[1] = -1;
   g.pots = 125e3;  // (the volume and the tone full up)
+  return g;
+}
+
+// The bass retuned (src/basstune.h): drop D the E string slackened; the five-string a low B string under the four. Built from the
+// instrument's own E string (whatever its strings are: flatwounds, stainless, the fretless's), so each bass keeps its set.
+//   - Drop D: the same string at r = 2^(-2/12) of its pitch: tension x r^2 (0.79: 123 N), B / r^2, the internal damping's
+//     pi eta f down with f (the neck's 0.17 /s kept), loss1 x r^lossExp (the losses above the fundamental where they were in
+//     frequency), the hand's swing x 1 / r on it (its energy the same).
+//   - The five-string's B0 (a .130 in a 45-130 set, at 34 in. as the two-pickup bass's five-string is): its mass per length as
+//     the E's x (130 / 100)^2, so 147 N at 30.87 Hz (33 lb; a 35 in. neck would give it 155: left as open); its inharmonicity
+//     4.2e-4 [E] (the four's own B fall from string to string about d^2.9 / T, not the plain core's d^4 / T: E -> B x2.1); its
+//     internal damping eta 0.0013 [E] (the E's 0.001, the A's 0.00055: heavier wound strings lose more); loss1 by its
+//     frequency as the others'; its steel under the pickups (d^2)^0.8; its pole pieces a little further off (+0.1 mm, the
+//     neck's relief and the radius) and its height over the 17th fret +0.1 mm; under the split coil's E/A half.
+//   - stretch: each string's steel core's E A (cores ~40 % of the gauge [E]: B .052 in., E .040, A .032, D .026, G .018; E
+//     200 GPa) for its tension's modulation (GuitarSpec::stretch), each string tuned by the player's mezzo-forte stroke
+//     (GuitarSpec::stretchTuned); false: none, as the four-string has been heard.
+GuitarSpec bassRetuned(const GuitarSpec& spec, const BassTuning& t, bool stretch, double tuneMm) {
+  GuitarSpec g = spec;
+  const double lossT = knob("PJ_EBASS_LOSS", 1.0);
+  constexpr double kEtaE = 0.001, kNeck = 0.17;
+  if (t.strings == 4 && t.open[0] != 28) {
+    const double r = std::exp2((t.open[0] - 28) / 12.0);
+    GuitarString& st = g.str[0];
+    const double f = st.f0;
+    st.f0 *= r;
+    st.tension *= r * r;
+    st.B /= r * r;
+    st.loss0 = std::max(0.0, st.loss0 - lossT * M_PI * kEtaE * f * (1 - r));
+    st.loss1 *= std::pow(r, g.lossExp[0]);
+    g.give[0] /= r;
+  }
+  if (t.strings == 5) {
+    for (int i = 4; i >= 1; --i) {
+      g.str[i] = g.str[i - 1];
+      g.steel[i] = g.steel[i - 1];
+      g.lossExp[i] = g.lossExp[i - 1];
+      g.action[i] = g.action[i - 1];
+      g.give[i] = g.give[i - 1];
+      for (GuitarSpec::Pickup& p : g.pickups) { p.at[i] = p.at[i - 1]; p.gap[i] = p.gap[i - 1]; }
+    }
+    const GuitarString& e = g.str[1];
+    const double fB = 30.868, rf = fB / e.f0, mu = (130.0 / 100) * (130.0 / 100);
+    GuitarString& b = g.str[0];
+    b.f0 = fB;
+    b.tension = e.tension * mu * rf * rf;
+    b.B = e.B * 2.1;
+    b.loss0 = std::max(0.0, e.loss0 + lossT * M_PI * (0.0013 * fB - kEtaE * e.f0));
+    b.loss1 = e.loss1 * std::pow(rf, g.lossExp[1]);
+    g.steel[0] = g.steel[1] * std::pow(1.3 * 1.3, 0.8);
+    g.action[0] = g.action[1] + 0.1e-3;
+    for (GuitarSpec::Pickup& p : g.pickups) p.gap[0] = p.gap[1] + 0.1e-3;
+    g.strings = 5;
+  }
+  if (stretch) {
+    static const double kCore[5] = {0.052, 0.040, 0.032, 0.026, 0.018};  // in., B E A D G
+    for (int i = 0; i < g.strings; ++i) {
+      const double d = kCore[i + (g.strings == 5 ? 0 : 1)] * 0.0254;
+      g.stretch[i] = 200e9 * M_PI / 4 * d * d * knob("PJ_EBASS_STRETCHX", 1.0);
+      // (Tuned by ear on his own mezzo-forte stroke, its attack over: tuneMm, the fundamental's swing at the string's middle
+      // that stroke leaves (x PJ_EBASS_TUNEMM), wider on a slacker string by its give. Its mean stretch:
+      // E A W / (2 L T^2) with W = (mu L / 4) w^2 A^2, mu w^2 = T pi^2 / L^2: E A pi^2 A^2 / (8 L^2 T).)
+      const double a = tuneMm * knob("PJ_EBASS_TUNEMM", 1.0) * 1e-3 * g.give[i];
+      g.stretchTuned[i] = g.stretch[i] * M_PI * M_PI * a * a / (8 * g.scale * g.scale * g.str[i].tension);
+    }
+  }
   return g;
 }
 

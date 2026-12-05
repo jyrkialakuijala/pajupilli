@@ -280,8 +280,16 @@ void Shaker::reset() {
     r.z[0] = r.z[1] = -r.gap;
     r.moving = false;
   }
-  for (auto* v : {&rattleModes_, &frame_, &metal_})
+  // (Everything that rings or is under way: the tambourine's head and the cabasa's thump too, the
+  // height shelf's state, the pending gestures, the roll, the choke; was the rattle, frame and metal
+  // only, so a non-finite sample in the others reset every sample after it and stayed silent.)
+  for (auto* v : {&rattleModes_, &frame_, &metal_, &head_, &thump_})
     for (Mode& m : *v) m.re = m.im = 0;
+  hiLp_ = 0;
+  pend_.clear();
+  roll_.on = false;
+  for (Gest& g : gest_) g.on = g.rolling = false;
+  choke_ = 0;
   twistOn_ = releasing_ = twistHeld_ = false;
   twistS_ = 0;
   side_ = prevY_ = prevS_ = 0;
@@ -986,8 +994,10 @@ float Shaker::sample() {
       hHi_ = std::exp(0.11513f * hiDb);
       hAll_ = std::exp(0.11513f * allDb);
     }
-    hiLp_ += hLpA_ * (y - hiLp_);
-    y = (hiLp_ + (y - hiLp_) * hHi_) * hAll_ * gTrim_;
+    if (std::isfinite(y)) {  // (a bad sample is not let into the shelf's state: reset() below)
+      hiLp_ += hLpA_ * (y - hiLp_);
+      y = (hiLp_ + (y - hiLp_) * hHi_) * hAll_ * gTrim_;
+    }
   }
   side_ = ds * gain_;
   if (!std::isfinite(y)) { reset(); return 0; }

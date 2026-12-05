@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "calibrate.h"
 #include "director.h"
@@ -17,6 +18,30 @@ namespace pajupilli {
 ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
   kDynP_ = knob("PJ_REEDDYNP", 0.7);    // breath: x2 from pp to ff
   kDynLip_ = knob("PJ_REEDDYNLIP", 0.3);  // louder: the lips give a little
+  // A reed player's dynamics are the bite more than the breath (weaknesses.md 2.2, 2026-12-04). Past the
+  // point where the reed beats, more breath only shuts it for longer (the oboe's B4, breath x1 -> x2: the
+  // reed closed 8 -> 52 % of the cycle, the level within ~1 dB), and firmer lips close the rest opening
+  // (lip^-0.6) as they stiffen the reed (lip^0.5, src/reed.cc), so the closing pressure, which a beating
+  // reed's loudness follows, hardly moves. Softer, the player bites: the rest opening smaller and the
+  // breath down with it (their ratio kept: the same state of the reed, smaller); louder, the lips open
+  // and the breath follows. Measured dry, no velocity gain, velocity 30 -> 110: the tenor 1.2 -> 7.3 dB,
+  // the alto 1.6 -> 7.3, the bassoon 2.0 -> 6.8. And softer, the lower lip
+  // lies on more of the reed and damps it (toward the saxophonist's subtone): the tenor's and the alto's
+  // centroid from v30 to v110 x1.05 / x1.12 -> x1.25 / x1.23, the bassoon x1.01 -> x1.33. Every reed so
+  // calibrated holds all its notes; tools/reedcheck.py (six velocities, slurs) on these: 77 -> 72 notes
+  // more than 20 c off (the saxophones, the clarinet, the bassoon). Not yet the oboe: with 1 and 2 it
+  // went 2.0 -> 3.5 dB, centroid x1.10 -> x1.13, but its practised slurs (src/slur_data.h) settled in
+  // 184 ms for nine in ten (89 before); practised on it (2026-12-04, tools/slurs.py practice, twice) 101 ms,
+  // then the tree around it moved (the old table alone 89 -> 102 ms the same evening): to be practised again on
+  // a settled tree. The English horn (its G3 at
+  // the soft side -44 c, its F5 an octave down), the duduk, the shawm and the shehnai (loud reeds with
+  // little range of their own; with it the shawm's G4, B4, D5 went flat at the loud side) keep 0.
+  {
+    const std::string n = inst_.name;
+    const bool sax = n.find("-sax") != std::string::npos, full = sax || n == "clarinet" || n == "bassoon";
+    kDynOpen_ = knob("PJ_REEDDYNOPEN", full ? 1.5 : 0.0);
+    kDynDamp_ = knob("PJ_REEDDYNDAMP", full ? 3.0 : 0.0);
+  }
   kVelDyn_ = knob("PJ_VELDYN", 0.35);
   kRollLip_ = knob("PJ_ROLLLIP", 0.5);  // pitch bend: lip force x e^(+-0.5)
   kP_ = knob("PJ_P", 1);
@@ -40,7 +65,7 @@ ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
 void ReedPlayer::aim(double dt) {
   if (!aimKind_) {
     aimKind_ = true;
-    heldAim_.setKind(HeldAim::kFree, randomSeed(12, int(aimSeed_)));
+    heldAim_.setKind(HeldAim::kFree, familySeed(12 * 256 + aimSeed_, Stream::kReedAim, aimSeed_));
   }
   if (aimNew_) {
     aimNew_ = false;
@@ -61,8 +86,8 @@ void ReedPlayer::aim(double dt) {
 
 void ReedPlayer::seed(unsigned s) {
   aimSeed_ = s;
-  rng_.reseed((uint64_t(s) << 32) | 4242);
-  scoopRng_.reseed((uint64_t(s) << 32) | 5151);
+  rng_.reseed(familySeed((uint64_t(s) << 32) | 4242, Stream::kReedPlayer, s));
+  scoopRng_.reseed(familySeed((uint64_t(s) << 32) | 5151, Stream::kReedScoop, s));
   vib_.seed(s);
   if (s == 0) return;
   for (int i = 0; i < 4; ++i) urand();
@@ -117,7 +142,7 @@ void ReedPlayer::noteOn(int midi, int velocity) {
       if (!d && !x.pipe.sounding()) d = &x;
     if (!d) { d = &drones_[droneNext_]; droneNext_ = (droneNext_ + 1) % 4; }
     d->midi = midi;
-    d->pipe.start(fs_, tunedHz(midi) * (1 + 0.0015 * urand()), unsigned(midi * 7 + droneNext_));
+    d->pipe.start(fs_, tunedHz(midi) * (1 + 0.0015 * urand()), streamSeed(Stream::kBagpipeDrone, uint32_t(midi), uint32_t(droneNext_)));
     blowing_ = true;
     (void)velocity;
     return;
@@ -182,6 +207,7 @@ void ReedPlayer::noteOn(int midi, int velocity) {
              : art == kArtAccent ? kAccent : kTu;
   // (A glide's soft key is its sign, not a diminuendo.)
   if (art != kArtGlide) velDynTarget_ = kVelDyn_ * (velocity - 64) / 63.0;
+  armBody(art != kArtGlide ? std::exchange(nextBody_, 0) : (nextBody_ = 0));
   a = slurPlan(from, a, art == kArtSlur);
   if (a != kSlur) velDyn_ = velDynTarget_;
   const double over = std::max(0.0, (velocity - 50) / 77.0);
@@ -191,6 +217,7 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     // note struck again (or tongued) is split from the last by a grace note:
     // high G, or E on high G and A; from silence the bag's air starts the reed.
     velDynTarget_ = velDyn_ = velAccent_ = 0;
+    bodyIn_ = -1;  // (no body of its own: the bag's)
     // (The bag keeps the reed going between keys: a key soon after a release is
     // split by a grace note, not started again.)
     if (a != kSlur && a != kBreath && (blowing_ || sinceOff_ < 0.08)) {
@@ -403,8 +430,10 @@ void ReedPlayer::render(float* out, int n) {
       // pressure: past it, a low oboe note breaks into its octave and stays.)
       const double hiP = std::exp(kDynP_ * (std::max(dynLo[note_], dynHi[note_]) - dyn));
       const double accent = std::min(1 + 0.2 * velAccent_ * std::exp(-sinceOn_ / 0.05), std::max(1.0, hiP));
+      const double open = std::exp(kDynOpen_ * (dyn - 0.5));  // (the bite: above)
+      e.lipPress = open;
       if (blowing_)
-        lungTarget = p0 * std::exp(kDynP_ * (dyn - 0.5)) * pressTrim[note_] * kP_ * pressScale_ * accent *
+        lungTarget = open * p0 * std::exp(kDynP_ * (dyn - 0.5)) * pressTrim[note_] * kP_ * pressScale_ * accent *
                      std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_));
       // The lips: calibrated per note and dynamics; a little looser when loud;
       // the bend; the ear; the jaw vibrato.
@@ -423,6 +452,7 @@ void ReedPlayer::render(float* out, int n) {
       // The top notes: the lips rolled out (less lip on the blades).
       const int top = inst_.hi + inst_.transpose;
       e.reedDamp = fastPow(rp.roll, std::clamp((note_ - (top - 2)) / 2.0, 0.0, 1.0)) * dampTrim[note_];
+      e.reedDamp *= std::exp(-kDynDamp_ * (dyn - 0.5));  // (softer, more of the lower lip on it: above)
       // The set through a practised slur: the lips' damping on the reed, the vowel.
       setNow_ = sinceSlur_ < 8 * setT_ ? std::exp(-(sinceSlur_ / setT_) * (sinceSlur_ / setT_)) : 0;
       e.reedDamp *= std::exp(setFirm_ * setNow_);

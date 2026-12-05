@@ -408,6 +408,17 @@ const JazzStroke* GuitarPlayer::planned(int key) {
   return best;
 }
 
+// Whether the file bends the note of `key` starting now (setBent).
+bool GuitarPlayer::bentNow(int key) {
+  if (bentKeys_.empty() || !SongClock::get().playing) return false;
+  const double now = SongClock::get().now;
+  if (bentAt_ >= bentKeys_.size() || bentKeys_[bentAt_].first > now + 0.05) bentAt_ = 0;
+  while (bentAt_ < bentKeys_.size() && bentKeys_[bentAt_].first < now - 0.05) ++bentAt_;
+  for (size_t i = bentAt_; i < bentKeys_.size() && bentKeys_[i].first <= now + 0.05; ++i)
+    if (bentKeys_[i].second == key) return true;
+  return false;
+}
+
 // The hand's stroke now (a spread chord: from its first note to its last; null: none planned).
 const HandStroke* GuitarPlayer::handNow() {
   if (hands_.empty() || riff_ || !SongClock::get().playing) return nullptr;
@@ -662,6 +673,22 @@ void GuitarPlayer::play() {
       slur = there && jp->how == JazzStroke::kSlur;
       slide = there && jp->how == JazzStroke::kSlide && fretOf_[b] > 0 && !wheel;
       scoop = best == b && jp->how == JazzStroke::kScoop && !wheel && jp->fret + jp->from >= 1;
+    }
+    // A note the file bends, placed on an open string (which no finger can push): the nearest free fretted place
+    // instead, the line's join given up for it (setBent).
+    if (best >= 0 && midi == kOpen[best] && bentNow(key)) {
+      int alt = -1;
+      double altCost = 1e9;
+      for (int s = 0; s < Guitar::kStrings; ++s) {
+        const int f = midi - kOpen[s];
+        if (f <= 0 || f > g.frets() || taken[s] || held_[s] || s < minString) continue;
+        const double c = std::fabs(f - hand_) + 0.15 * f;
+        if (c < altCost) { altCost = c; alt = s; }
+      }
+      if (alt >= 0) {
+        best = alt;
+        slur = slide = scoop = false;
+      }
     }
     if (best < 0) continue;
     const int fret = midi - kOpen[best], wasFret = fretOf_[best];
@@ -993,6 +1020,12 @@ void GuitarPlayer::play() {
   asked_.clear();
 }
 
+double GuitarPlayer::heard(int q, double onset) {
+  if (voice_ == 0) return Rng(streamSeed(Stream::kGuitarHeard, uint32_t(int64_t(onset * 1000)), uint32_t(q))).unit();
+  if (heardAt_[size_t(q)] != onset) heardAt_[size_t(q)] = onset, heardU_[size_t(q)] = heardRng_.unit();
+  return heardU_[size_t(q)];
+}
+
 void GuitarPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   Guitar& g = m_.guitar();
@@ -1119,8 +1152,7 @@ void GuitarPlayer::render(float* out, int n) {
             if (ago < 0 || ago >= since) continue;
             const double w = std::clamp((24 - std::abs(q - note_on_[s])) / 12.0, 0.0, 1.0);
             // (the draw fixed by the note and its onset: the same each time it is looked at)
-            Rng heard((uint64_t(int64_t(clock.lastOn[q] * 1000)) << 8) | uint64_t(q));
-            if (heard.unit() < w) since = ago;
+            if (heard(q, clock.lastOn[q]) < w) since = ago;
           }
         }
         // (After such a note the hand waits again, as long as it waited at first.)
@@ -1181,10 +1213,18 @@ void GuitarPlayer::render(float* out, int n) {
           const double u = std::clamp((age_[s] - 0.03) / 0.08, 0.0, 1.0), w = std::clamp((age_[s] - 0.14) / 0.3, 0.0, 1.0);
           pushed += pullCents_[s] * u * u * (3 - 2 * u) * (1 - 0.5 * w * w * (3 - 2 * w));
         }
-        if (vib_[s] <= 0 && mend_[s] < 0.05 && std::fabs(pushed) < 0.5) { if (vibW_[s].turns() != 0 || bent_[s]) { g.bend(s, pure_[s]); vibW_[s].setAngle(0); bent_[s] = false; } continue; }
+        // (A file's mod wheel, General MIDI's vibrato: the same finger on a held fretted string, its
+        // push up to PJ_GUITAR_WHEEL cents at the full wheel (40: +-20 c round its middle, the plucked
+        // bass's +-23; 0: not read, as before 2026-12-04); the deeper of it and the player's own.)
+        static const double kWheel = knob("PJ_GUITAR_WHEEL", 40.0);
+        const double wheelTo = held_[s] && fretOf_[s] > 0 ? kWheel * modWheel_ : 0.0;
+        wheelC_[s] += (wheelTo - wheelC_[s]) * std::min(1.0, step / 0.06);  // (the hand eases into it and out: no step in pitch)
+        const double wheelC = wheelC_[s];
+        if (vib_[s] <= 0 && mend_[s] < 0.05 && std::fabs(pushed) < 0.5 && wheelC < 0.5) { if (vibW_[s].turns() != 0 || bent_[s]) { g.bend(s, pure_[s]); vibW_[s].setAngle(0); bent_[s] = false; } continue; }
         vibW_[s].turn(step, vibHz_[s]);  // (the finger's wheel, vibwheel.h)
         // (Pushed up and let back: never flat. On a mended note the vibrato is shallower.)
-        g.bend(s, pure_[s] + pushed + mend_[s] + vib_[s] * vibCents_[s] * (mend_[s] > 1 ? 0.6 : 1.0) * (0.5 - 0.5 * vibW_[s].re()));
+        const double vibC = std::max(vib_[s] * vibCents_[s], wheelC) * (mend_[s] > 1 ? 0.6 : 1.0);
+        g.bend(s, pure_[s] + pushed + mend_[s] + vibC * (0.5 - 0.5 * vibW_[s].re()));
         bent_[s] = true;
       }
     }
@@ -1518,6 +1558,15 @@ void HarmonicsPlayer::render(float* out, int n) {
       if ((due_[j].in -= dt) <= 0) {
         const Due& d = due_[j];
         g.fret(d.string, d.fret);
+        // (PJ_GHARM_PAD 1: the other guitars' harmonic, harmonicGesture: a soft pad pressing most at its middle,
+        // rolling off, a pick's edge drawn across, never twice the same; 0: the even 4 mm fingertip and a plain
+        // pick, as before 2026-12-04 and as the player's levels were fitted.)
+        static const bool kPad = knob("PJ_GHARM_PAD", 0) > 0;
+        if (kPad) {
+          harmonicGesture(g, d.string, d.fret, d.n, d.depth, d.where, d.angle, d.rise, 1.0, true, rng_);
+          due_.erase(due_.begin() + j);
+          continue;
+        }
         g.touch(d.string, d.n, d.touch, rate_, 0.004, d.off);
         g.pick(d.string, d.depth, d.where, d.angle, d.rise);
         due_.erase(due_.begin() + j);

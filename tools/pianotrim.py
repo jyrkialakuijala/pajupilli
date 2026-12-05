@@ -4,6 +4,16 @@ piano's (src/brighttrim_data.h: the grand's felt and treble hammers on it, PJ_BR
 
     tools/pianotrim.py [--out src/uprighttrim_data.h]
     tools/pianotrim.py --bright [--out src/brighttrim_data.h]
+    tools/pianotrim.py --mid [--out src/pianomidtrim_data.h]
+    tools/pianotrim.py --attack [--only NAME,...] [--step 6] [--out src/pianostriketrim_data.h]
+
+With --mid: the grand's rows for its harder middle hammers (PJ_PIANO_MIDHARD 1 and 2, src/pianoinst.cc), against
+PJ_PIANO_MIDHARD 0, keys B2 .. E5 (the rest of src/pianomidtrim_data.h kept as it is).
+
+With --attack: the grand's rows for its middle attack (src/pianoinst.cc, GrandPiano.md 10): the strike place at 1/7, 1/9, 1/10,
+1/12 (PJ_PIANO_MIDSTRIKE), the graded nap (PJ_PIANO_NAPGRADE 8, PJ_PIANO_NAPCENTRE 0.5 and 1), the heavier middle hammers
+(PJ_PIANO_MIDMH 1.1), the strings met unevenly (PJ_PIANO_UNEVEN 1), each against the grand as it plays, keys A2 .. F5 (the
+rest of src/pianostriketrim_data.h kept as it is; --only: those tables alone).
 
 With the grand's later work on them (src/pianoinst.cc uprightGrandWork) the treble hammers are half as heavy
 and (the upright's) their felt steeper, from F#4 (MIDI 66) up. Each treble key is then played by the stroke that
@@ -45,13 +55,14 @@ def level(inst, key, vel, env, tmp):
     return 10 * np.log10(p + 1e-30)
 
 
-def rows(inst, tmp, pool, old=None, new=None, keys=KEYS):
+def rows(inst, tmp, pool, old=None, new=None, keys=KEYS, near=False, olds=None, fine=None):
     old = old if old is not None else {'PJ_UP_TREBLEMH': '1', 'PJ_UP_TREBLECOL': '0', 'PJ_HONKY_TREBLECOL': '0'}
     new = new if new is not None else {}
+    FINE = fine or globals()['FINE']
     jobs = {}
     for k in keys:
         for v in VELS:
-            jobs[('old', k, v)] = pool.submit(level, inst, k, v, old, tmp)
+            jobs[('old', k, v)] = olds[(k, v)] if olds is not None else pool.submit(level, inst, k, v, old, tmp)
         for v in FINE:
             jobs[('new', k, v)] = pool.submit(level, inst, k, v, new, tmp)
     out = {}
@@ -61,6 +72,15 @@ def rows(inst, tmp, pool, old=None, new=None, keys=KEYS):
         row = []
         for v in VELS:
             target = jobs[('old', k, v)].result()
+            if near and new[0] < target < new[-1]:
+                # (--mid: where the new levels are flat (the stroke's floor, a treble row's cap) any velocity on the flat
+                # gives the level: the one nearest the played velocity, so a key the change hardly reaches keeps its row)
+                fine = np.arange(FINE[0], 127.001, 0.05)
+                lv = np.interp(fine, FINE, new)
+                off = np.abs(lv - target)
+                ok = off <= off.min() + 0.05
+                row.append(float(fine[ok][np.argmin(np.abs(fine[ok] - v))]))
+                continue
             if target >= new[-1]:
                 row.append(127.0)
             elif target <= new[0]:
@@ -87,8 +107,54 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out')
     ap.add_argument('--bright', action='store_true')
+    ap.add_argument('--mid', action='store_true')
+    ap.add_argument('--attack', action='store_true')
+    ap.add_argument('--only')
+    ap.add_argument('--step', type=int, default=6)  # (--attack: the strokes' grid; 3 for a steep table, the softer graded nap's)
     a = ap.parse_args()
     tmp = tempfile.mkdtemp()
+    if a.attack:
+        out = a.out or os.path.join(ROOT, 'src', 'pianostriketrim_data.h')
+        keys = range(46, 77)  # (A2 and F5 have no share: as they are)
+        changes = {'kPianoStrikeVel7': {'PJ_PIANO_MIDSTRIKE': '7'}, 'kPianoStrikeVel9': {'PJ_PIANO_MIDSTRIKE': '9'},
+                   'kPianoStrikeVel10': {'PJ_PIANO_MIDSTRIKE': '10'}, 'kPianoStrikeVel12': {'PJ_PIANO_MIDSTRIKE': '12'},
+                   'kPianoNapGradeVel': {'PJ_PIANO_NAPGRADE': '8', 'PJ_PIANO_NAPCENTRE': '0.5'},
+                   'kPianoNapGrade1Vel': {'PJ_PIANO_NAPGRADE': '8', 'PJ_PIANO_NAPCENTRE': '1'},
+                   'kPianoMidMhVel': {'PJ_PIANO_MIDMH': '1.1'}, 'kPianoUnevenVel': {'PJ_PIANO_UNEVEN': '1'}}
+        if a.only:
+            changes = {k: v for k, v in changes.items() if k in a.only.split(',')}
+        # (the grand as it plays, rendered once for every table; a coarser grid of strokes, every --step'th: the rows' curves are smooth)
+        fine = sorted(set(list(range(4 if a.step >= 4 else a.step, 128, a.step)) + [127]))
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            olds = {(k, v): pool.submit(level, 'grand-piano', k, v, {}, tmp) for k in keys for v in VELS}
+            t = {name: rows('grand-piano', tmp, pool, {}, dict(env, PJ_PIANO_ATTACKTRIM='0'), keys, near=True, olds=olds, fine=fine)
+                 for name, env in changes.items()}
+        src = open(out).read()
+        for name in changes:
+            head = f'constexpr float {name}[kPianoStrikeHi - kPianoStrikeLo + 1][kPianoTrimN] = {{\n'
+            i = src.index(head) + len(head)
+            j = src.index('};', i)
+            body = ''.join('    {' + ', '.join(f'{v:.2f}' for v in t[name].get(k, VELS)) + f'}},  // {k}\n' for k in range(45, 78))
+            src = src[:i] + body + src[j:]
+        open(out, 'w').write(src)
+        print('wrote', out)
+        return
+    if a.mid:
+        out = a.out or os.path.join(ROOT, 'src', 'pianomidtrim_data.h')
+        keys = range(47, 77)
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            t = {s: rows('grand-piano', tmp, pool, {'PJ_PIANO_MIDHARD': '0'}, {'PJ_PIANO_MIDHARD': str(s), 'PJ_PIANO_MIDTRIM': '0'}, keys, near=True)
+                 for s in (1, 2)}
+        src = open(out).read()
+        for s, name in ((1, 'kPianoMidVel1'), (2, 'kPianoMidVel2')):
+            head = f'constexpr float {name}[kPianoMidHi - kPianoMidLo + 1][kPianoTrimN] = {{\n'
+            i = src.index(head) + len(head)
+            j = src.index('};', i)
+            body = ''.join('    {' + ', '.join(f'{v:.2f}' for v in t[s][k]) + f'}},  // {k}\n' for k in keys)
+            src = src[:i] + body + src[j:]
+        open(out, 'w').write(src)
+        print('wrote', out)
+        return
     if a.bright:
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             t = rows('bright-piano', tmp, pool, {'PJ_BRIGHT_GRANDWORK': '0'}, {'PJ_BRIGHT_GRANDWORK': '1', 'PJ_BRIGHT_GRANDTRIM': '0'}, range(21, 109))

@@ -71,7 +71,7 @@ class SciFiModel : public Tube {
   std::vector<Note> notes_;
   double bend_ = 0;
   double fold_ = 0.5, ratio_ = 0.684, balance_ = -1, ring_ = 0.4;
-  Rng rng_{12345};
+  Rng rng_{streamSeed(Stream::kSciFi)};
   double urand() { return rng_.unit(); }  // 0 .. 1
   float last_ = 0;
 };

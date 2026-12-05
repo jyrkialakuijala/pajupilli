@@ -4,6 +4,7 @@
 #include "heard.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -159,18 +160,29 @@ static float cymbalSend(const Instrument& in) {
   return float(fastPow(std::max(1.0, levelTrim(in) / grand), k));
 }
 
+unsigned Ensemble::takeVoices(unsigned n) {
+  static std::atomic<unsigned> next{0};
+  return next.fetch_add(n);
+}
+
+unsigned Ensemble::takeSeats(unsigned n) {
+  static std::atomic<unsigned> next{0};
+  return next.fetch_add(n);
+}
+
 void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
   std::fill(offAt_, offAt_ + 128, -1.0);
   std::fill(owner_, owner_ + 128, -1);
   std::fill(pitch_, pitch_ + 128, -1);
   f_.resize(members.size());
+  const unsigned voice0 = takeVoices(unsigned(members.size()));  // (this render's numbers: its streams' own)
   int same = 0;
   for (int i = 0; i < int(f_.size()); ++i) {
     const Instrument& in = *members[i].inst;
     Slot& s = f_[i];
     s.v.reset(new Voice(in));
     if (room) s.v->model().playedIn(room->name);
-    s.v->seed(unsigned(i));  // each flute its own breath and wander
+    s.v->seed(voice0 + unsigned(i));  // each flute its own breath and wander
     s.v->player().setCalibration(*members[i].cal);
     s.lo = in.lo + in.transpose;
     s.hi = in.hi + in.transpose;
@@ -422,6 +434,11 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
     s.vgTo = fastPow(10.0, velocityGainDb(s.v->instrument(), velocity, pitch) / 20);
     s.vgTau = s.held ? 0.06 : 0.005;  // a slur moves there as the breath does; an attack at once
     s.vgAt = now_;
+    s.vgBody = 0;
+    if (bodyNow_ > 0 && bodyNow_ != velocity) {  // (the accent the attack's: the body at its own)
+      s.vgFull = s.vgTo;
+      s.vgBody = fastPow(10.0, velocityGainDb(s.v->instrument(), bodyNow_, pitch) / 20);
+    }
     if (silent) s.vg = s.vgTo;
   } else if (velGain_ && s.v->player().voicesKeys()) {
     // (one wind for every key: the key's level is its reeds' voicing, not a change of the wind that every
@@ -437,6 +454,7 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
   ++s.held;
   s.lastNote = pitch;
   s.active = true;
+  if (bodyNow_ > 0) s.v->player().bodyNext(bodyNow_);
   s.v->player().noteOn(pitch, velocity);
   s.v->model().hit();  // (a spread drum: this stroke's own throw into the room)
   if (silent) s.v->model().startFresh();
@@ -557,6 +575,8 @@ bool Ensemble::countsKeys() const {
 void Ensemble::noteOn(int key, int velocity) {
   CompassScope compassScope(&compass_);
   keyed_ = true;
+  bodyNow_ = trickLo_ > 0 ? 0 : body_;  // (an octave trick's keys: as played)
+  body_ = 0;
   if (key >= 0 && key < 128 && countsKeys()) {
     ++presses_[key];
     pressedAt_[key] = now_;
@@ -1223,6 +1243,12 @@ void Ensemble::block(float* left, float* right, int n) {
   for (int i : go) playing += f_[i].v->player().busy();
   if (velGain_)
     for (Slot& s : f_) {
+      if (s.vgBody > 0) {  // (bodyNext: the attack's accent held a moment, then let go to the body)
+        static const double kHold = knob("PJ_VELBODY_HOLD", 0.04), kTau = knob("PJ_VELBODY_TAU", 0.1);
+        const double age = now_ - s.vgAt, w = age < kHold ? 1.0 : std::exp(-(age - kHold) / kTau);
+        s.vgTo = s.vgBody + (s.vgFull - s.vgBody) * w;
+        if (w < 1e-3) s.vgTo = s.vgBody, s.vgBody = 0;
+      }
       // (A recorder is 25-30 dB louder at its top than at its bottom, and its keys' gains undo that
       // (src/gmkeys_data.h): the gain rises no faster than the note before dies away, or a leap down
       // sounds the old note's ring at the low one's gain, a burst of up to 17 dB; it falls at once, the
@@ -1385,7 +1411,13 @@ void Ensemble::block(float* left, float* right, int n) {
       }
     }
   // Several flutes add up; keep the sum near one flute's level (1 / sqrt(n)).
-  const double target = mixFixed_ ? 1.0 : 1 / std::sqrt(std::max(1, playing));
+  // (PJ_PAD_SUM=1: a pad's or a synth effect's voices sum as a polysynth's VCAs do, each at its own level, a
+  // chord louder than one note and a held note not ducked when others land on it: with the evening a held
+  // C3 fell 5-10 dB under a five-note chord and came back over ~2 s, review/pads.md. Off until heard.)
+  static const bool kPadSum = knob("PJ_PAD_SUM", 1) > 0;
+  const bool padSum = kPadSum && !f_.empty() &&
+                      (std::strcmp(f_[0].v->instrument().family, "pad") == 0 || std::strcmp(f_[0].v->instrument().family, "fx") == 0);
+  const double target = mixFixed_ || padSum ? 1.0 : 1 / std::sqrt(std::max(1, playing));
   // Down at once when voices join (~40 ms: no clipping), back up slowly when
   // they leave (~2 s, as a compressor's release): a released note still
   // rings, and turning the others up under its tail is an "umpf" on every

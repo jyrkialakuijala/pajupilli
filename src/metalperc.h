@@ -87,7 +87,7 @@ class MetalPercPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned s) override { rng_.reseed(s); }
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kMetalPerc, s)); }
   // The beater's speed for a key's velocity (m/s).
   static double speed(int velocity, double dynamics);
 
@@ -95,7 +95,7 @@ class MetalPercPlayer : public Performer {
   double ur();
   MetalPercModel& m_;
   bool hold_ = false;
-  Rng rng_{12345};
+  Rng rng_{streamSeed(Stream::kMetalPerc)};
 };
 
 }  // namespace pajupilli

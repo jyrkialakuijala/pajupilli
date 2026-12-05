@@ -139,7 +139,7 @@ const NoteInfo kOboeNotes[] = {
 // contact 0.2): the high partials as dark (H5-10 against H1-2: -1.6 dB, against -0.2 for the
 // old reed), 2 notes of 84 unsteady (C#6 loud, as before) against 14; the gain 0.33 keeps its
 // level.)
-const Design kOboeDesign = {kOboeBore, 7, kOboeHoles, 17, kOboeNotes, 3.73, 623.7, false, nullptr, 0, {0.007, 0.00025, 4.8e+07, 3000, 0.9, 9e-05, 0, 4.5e-06, 5000, 7000, 0, 0.55, 0.2, 0.5, 0, 0.15, 0.5}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kOboeDesign = {kOboeBore, 7, kOboeHoles, 17, kOboeNotes, 3.73, 623.7, false, nullptr, 0, {0.007, 0.00025, 4.8e+07, 3000, 0.9, 9e-05, 0, 4.5e-06, 5000, 7000, 0, 0.55, 0.2, 0.5, 0, 0.15, 0.5}, {0, 0, 0, 0, 0, 0, 0, 0, 0}, nullptr, nullptr, 1.5};  // (holeNl 1.5: src/tube.cc)
 
 // English horn in F, written Bb3..C#6
 // A narrow cone and a double reed; octave vents for the second register,
@@ -197,7 +197,7 @@ const NoteInfo kEnglishHornNotes[] = {
 };
 const Design kEnglishHornDesign = {kEnglishHornBore, 7, kEnglishHornHoles, 17, kEnglishHornNotes, 3.73, 938.0, false, nullptr, 0, {0.008, 0.0004, 2.4e+07, 2000, 0.9, 0.00015, 0, 1e-05, 4000, 5500, 0, 0.75, 0, 0.5, 0.0001, 0.15, 0.5}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Bassoon, Bb1..Eb4
+// Bassoon, Bb1..F4
 // A long narrow cone and a double reed; small holes with long oblique
 // chimneys; flick-key vents for the second register.
 const BorePoint kBassoonBore[] = {
@@ -256,6 +256,8 @@ const NoteInfo kBassoonNotes[] = {
     {"oxxxxxoooxoxoxooxoxoo", 2},  // 61 C#4 (-20 c passive)
     {"oxxxxoxooxoxoxooxoxoo", 2},  // 62 D4 (-19 c passive)
     {"oxxxooxooxoxoxooxoxoo", 2},  // 63 D#4 (-8 c passive)
+    {"oxxoxoxooxoxoxooxoxoo", 2},  // 64 E4 (+28 c passive; firm lips, 2026-12-04)
+    {"oxooxoxooxoxoxooxoxoo", 2},  // 65 F4 (+43 c passive; firm lips, 2026-12-04)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn:
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
@@ -1346,7 +1348,7 @@ extern const Instrument kDesigned[] = {
     {"clarinet", -2, 52, 84, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
     {"oboe", 0, 58, 85, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
     {"english-horn", -7, 58, 85, 1.5, 1, 1, 48000, 0, false, false, 0, 0.4, Kind::kDoubleReed, &kEnglishHornDesign, "oboe"},
-    {"bassoon", 0, 34, 63, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
+    {"bassoon", 0, 34, 65, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
     {"duduk", 0, 57, 73, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kDoubleReed, &kDudukDesign, "duduk"},
     {"shawm", 0, 62, 74, 1, 1, 1, 48000, 0, false, false, 0, 0.2, Kind::kDoubleReed, &kShawmDesign, "shawm"},
     {"shehnai", 0, 60, 79, 1, 1, 1, 48000, 0, false, false, 0, 0.25, Kind::kDoubleReed, &kShehnaiDesign, "shehnai"},
