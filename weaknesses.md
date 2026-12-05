@@ -11,6 +11,29 @@ for the ear.
 Findings whose marks say they are fixed, gone or not faults were moved to weaknesses-fixed.md on 2026-12-04
 (705 lines); this file keeps what is open, partly fixed or contained, and the survey's tables and method.
 
+## Waiting for the owner's ear (2026-12-05, built and off by default)
+
+Each pair is before, after (the knob on). On a "better", turn the knob on by default.
+
+Heard 2026-12-05:
+- Cello, louder is brighter (`PJ_CELLO_BRIGHT=0.75`, §9): "cello_bright1.wav is nicer". On by default (0.75);
+  the cello's other session may supersede it.
+- Trumpet and trombone, the bore's own steepening (`PJ_BRASS_NL`, §10): "trumpet_nl1.wav is very strange",
+  "same for trombone_nl1.wav". Stays off; what makes it strange is to be found before it is offered again.
+- Horn, the bell turned as a pose (`PJ_HORN_BEAM`, §10): "horn_beam1.wav is ok". On by default.
+- Grand piano, the bridge's reciprocal exchange (`PJ_PIANO_RECIP`): "I don't hear a difference, but could be
+  better". On by default for the concert grand (the physics, the double decay, "a slow release lands softer"
+  passes); the bright piano, same code, not heard with it: off.
+
+Decisions for the owner:
+- The bowed strings' last kept seeds (BassPlayer::seed `(777<<32)|s`, Bass::tune `(1<<40)|...`)
+  are unique but hand-composed. Moving them onto `streamSeed` re-rolls the approved bowed strings.
+- The tuba's bore refit (the long valve combinations 90-110 c off), asked by the session that
+  holds the brass.
+
+Open, not for the ear yet: the double bass's held notes swelling 6-9 dB through sympathy (§9),
+which keeps `PJ_BASS_BRIGHT` off.
+
 ## Status: fixed since the survey
 
 Marks below: **[fixed 2026-12-02]** where a finding was mended, **[contained]** where its harm is stopped and
@@ -187,7 +210,7 @@ over most of their compass, and where it is not, a reason is usually on record.
   reverse cymbal 1.36 -> 1.24, seashore 1.17 -> 1.08 (their rows clipped). Tests: strings, solo_strings, clavi,
   guitars, electric_guitars, jazz_guitar, guitar_harmonics, steel_guitar, accordions, reed_organ, timpani, harp,
   voice_oohs, modals, metal_perc, revcym_plan pass (real-time margins only, at load 60-90). Listen:
-  listen/1205/keyrows2/NAME_{old,new}.wav, a chromatic run at v80, key k at 0.5 + 0.3 (k - lowest) s. Not heard]** **[2026-12-05, the whistle (GM 79), found by the woodwinds' session: its row zigzagged -8/+0/-8/+2 over the second octave, fitted to an older whistle (the model alone now rises evenly through each octave), so in a phrase D6 sat ~11 dB under C#6 and E6 7 dB. Smoothing the old row did not help; refitted by tools/keytrend.py --programs 78 from the model alone (the old row kept as whistle-row1205k, PJ_KEYROW_TREND=0): a played phrase's note-to-note steps rms 4.0 -> 1.3 (0.45 s scale), 4.1 -> 1.7 (0.9 s), 5.7 -> 1.7 dB (a jig at 0.25 s), its range 19.8 -> 9.3 dB, every pitch the same. Heard: "new sounds good" (2026-12-05), kept]**
+  listen/1205/keyrows2/NAME_{old,new}.wav, a chromatic run at v80, key k at 0.5 + 0.3 (k - lowest) s. Not heard]** **[2026-12-05, the whistle (GM 79), found by the woodwinds' session: its row zigzagged -8/+0/-8/+2 over the second octave, fitted to an older whistle (the model alone now rises evenly through each octave), so in a phrase D6 sat ~11 dB under C#6 and E6 7 dB. Smoothing the old row did not help; refitted by tools/keytrend.py --programs 78 from the model alone (the old row kept as whistle-row1205k, PJ_KEYROW_TREND=0): a played phrase's note-to-note steps rms 4.0 -> 1.3 (0.45 s scale), 4.1 -> 1.7 (0.9 s), 5.7 -> 1.7 dB (a jig at 0.25 s), its range 19.8 -> 9.3 dB, every pitch the same. Heard: "new sounds good" (2026-12-05), kept]** **[2026-12-05, the reeds' rows: the clarinet, soprano and baritone saxophones, English horn and bassoon kept raw rows (never cut to their trend like the alto, tenor and oboe), fitted to older builds: in a chromatic run the clarinet's A#3, C4, D4, G#4, A#4 sat ~6 dB under their neighbours by the row alone (the model alone smooth there). Refitted by tools/keytrend.py --programs 64,67,69,70,71 (a trend-only row tried too: worse on the clarinet, 2.9 against 1.6); the old rows kept as NAME-row1205k (PJ_KEYROW_TREND=0). Chromatic runs, -play dry, note-to-note steps rms at v80: clarinet 4.01 -> 1.58, soprano 4.46 -> 3.37, English horn 2.35 -> 1.91, bassoon 1.79 -> 1.52, baritone 1.97 -> 1.70; v115: 4.14 -> 1.29, 4.47 -> 3.14, 2.30 -> 1.85, 1.95 -> 1.57, 1.98 -> 1.51; v40: 3.76 -> 2.52, 4.64 -> 4.30, 3.22 -> 3.14, bassoon 1.70 -> 1.77 and baritone 3.99 -> 4.20 a little worse; no pitch failure added (25 c). woodwinds, played_notes pass. Left: the soprano's top (A#5-C6 12-16 dB under, C6 +38 c, a model fault, above), the alto's E3 (-58 c up, 10 dB under) and E5/F5 (+12..+37 c), the clarinet's break G#4 -> A4 (8 dB in the model alone). Not heard]**
 
 ### 2.2 Loudness as gain; notes that fail calibration
 
@@ -287,7 +310,7 @@ over most of their compass, and where it is not, a reason is usually on record.
   fail / cost 449 -> 6 / 375, shawm 2 / 289 -> 0 / 172, shehnai 10 / 396 -> 6 / 275. A scale up and down, soft and
   loud: the shawm's starts over 25 c 7 -> 4 (its loud E4 held -114 c -> -2), the shehnai 11 -> 11 (its soft D5 down
   held +223 -> +2; its loud D5 2 -> 47 c), the duduk 5 -> 5. The duduk's B3 and C#4 keep no rows: theirs began with a
-  20 ms bark ~250 c low the practice's cost did not see (its first frame). Not heard. Their slurs not practised yet]**
+  20 ms bark ~250 c low the practice's cost did not see (its first frame). The duduk's (with the end shape and its F4/G4 shadings) heard as a scale: "duduk_scale_new.wav is better" (2026-12-05), kept; the shawm's and shehnai's not heard. Their slurs not practised yet]**
   **[fixed 2026-12-05: two causes, both the calibration's, not the start. Bb4: on its half hole (hole 2 a quarter open)
   the reed pulled the note ~120 c under the bore's peak (-10 c passive); the lips at mezzo-forte wanted the ear's trim
   x1.45, past the x1.42 the calibration takes into the lips (src/calibrate.cc earIntoLips), so they stayed x1.89 and
@@ -854,6 +877,23 @@ Not in the list because the suite has no such check: section 2.10.
 - **The pianos' steps between neighbouring keys (the five lines above) [fixed 2026-12-05: key rows for evenness,
   tools/pianoeven.py (new), src/gmkeys_data.h, `PJ_PIANO_KEYROW` (1; 0: as before: no row on the grand, the bright
   piano and the upright, the old rows of the honky-tonk and the electric grand kept as NAME-row1205p). Not heard]**
+  **[heard 2026-12-05: the grand "better, but perhaps around one octave below the highest note there is a lower
+  perceived volume of keys". Fixed 2026-12-05 by perceived loudness: tools/loudness.py (new: a time-varying loudness
+  for short sounds after Glasberg & Moore 2002, ISO 226 contours on 0.25-ERB excitation bands, short-term loudness
+  22/50 ms, both ears; a key's largest short-term loudness in phon) found what the 400 ms K-weighted level hid: the
+  grand's keys F6..C#7 5-10 phon under a line from C6 to C8 (C7 the lowest; the top octave rising again by the ear's
+  4 kHz and the hammer's knock, which carries most of a top note's loudness), in the room and dry alike; the bright
+  piano (G6-A6, C#7-D7) and the upright (C7-D7) the same; the electric grand only falls (left). tools/pianoloud.py
+  (new) refits each of the three rows from C6 up toward a straight line in phon (through the piano's own B5..C#6,
+  the slope least-squaring C6..C8, so the treble's mean stays: the dip raised, the top lowered as much), velocities
+  40/64/80/110 dry, the row emulated by the velocity sent (PJ_NOGMKEYS), four steps; below C6 the rows unchanged (C3-C5
+  mean still 0). `PJ_PIANO_LOUDROW` (1; 0: the rows by evenness alone, NAME-row1205e). Grand, dry, phon at v64 / 80 /
+  110, before -> after: G6 80.8 86.1 93.2 -> 88.6 93.5 100.4, C7 80.7 83.9 90.6 -> 84.8 89.3 95.3, C8 93.4 96.9 102.2
+  -> 88.7 92.6 97.8; off the line rms 1.5 (bright 2.4, upright 0.2). The C7 scale file in the hall (-play, v80): C7
+  81.4 -> 86.6 between C6 93.8 and C8 94.4 -> 90.3. Where the row runs out: a raised key's row over the hardest
+  stroke is given up over the dynamics (velocityRemap), so the grand's G#6..C#7 and the bright piano's F6..D7 sit at
+  the +12 cap and stay 2-4 (bright 4-6) phon under the line at v80-110 and in the room at v64; at v127 nothing is
+  gained there. Not heard]**
   Measured again first (every key A0-C8 alone through `-play`, dry, its loudest 400 ms K-weighted): the grand at
   velocity 64 E4-G#4 2-7 dB under D#4 and A4 (G#4 -22.3 between G4 -19.5 and A4 -17.8), D6-E6 5-6 dB under C#6 and
   F6, G6 -> G#6 -6.2, A6 -> A#6 -4.4; the same at 120; the upright A6-B6 7-9 dB under G#6 and C7. In the treble a note
@@ -3857,6 +3897,50 @@ their `BassSpec` tables (`src/bass.cc:70-135`).
   -16 c, as a single E3 bent so: the body's resonance, not the tuning). Tests in solo_strings (the meeting partials
   beat under 2.5 Hz, tempered over 4; the tempered checks run with `PJ_DS_PURE=0`). Not heard. Listening pairs in
   `listen/1205/doublestops/`]**
+- [measured] (medium) **One violin's double stop was two violins' notes summed: no combination tones.** The owner,
+  2026-12-05: one violin's double stop "sounds more earthy and more dissonant ... than summing two violins together",
+  a "critical bandwidth" of the bridge or top. Researched in `research/double_stops.md`. A dyad on one violin radiates
+  combination tones at h f1 + k f2 (the harmonic series of the dyad's common fundamental, e.g. D2 under D4 + F#4),
+  ~35-50 dB under the strongest partial, at every interval tried. Two violins, or the two notes recorded apart and
+  summed, have none (Caselli et al. 2020). The bow is probably not the source; the bridge, top or post are (Lohri et
+  al. 2011, a shaker on the body). The bridge's coupling width (~0.2-0.4 Hz) is far too narrow to make intervals
+  special, and the body is linear to first order. What is heard as more dissonant is the ear's critical band on
+  partials that one body keeps coherent (one response, one directivity, one hand's vibrato). On the model the dyad
+  and the summed notes had the same spectrum: product lines 3-6 dB over the noise in both. **[built 2026-12-05:
+  `Bass::dsFeet` (`PJ_DS_IMD`, kappa 1; 0 as before, bit for bit). The bridge's feet press the top with half the
+  strings' down-bearing; a contact stiffening under load adds (kappa / F0) dF^2 to each foot's force, and only the
+  products of different bowed strings are added (each string's pull through a copy of the bridge top). So a single
+  note is bit for bit as before on the violin, viola, cello, contrabass and fiddle (checked against the same tree
+  without the change). Fitted to Caselli's level: the strongest products 33-50 dB under the strongest partial, their
+  lines 9-14 dB (mean) and 17-28 dB (max) over the noise, against 3-6 / 8-18 today. The notes' levels and pitches
+  are unchanged within the run-to-run spread; the roughness proxy is unchanged. Also built, off: the bow's plane
+  across the two strings (`PJ_DS_PLANE`; it moved the notes' balance 2-5 dB) and the normal force shared through
+  the hair between them (`PJ_DS_NORMAL`, T / d; its push made D4 + F#4's F#4 11-14 dB louder than alone). Neither
+  made combination tones. Test knobs: `PJ_DS_DETUNE`, `PJ_DS_LOG`. solo_strings' level check 5 -> 5.5 dB (the
+  violin's D4 there was already +4.8, a different string than alone). Not heard. Listening:
+  `listen/1205/dstops2/violin-doublestops-{today,new}.wav`, `violin-two-violins.wav`]**
+  **[2026-12-05 later: heard. kappa 1 "starting to have a bit of double stops feel"; x2 and x4 "did not produce the
+  sound I am after" (the owner wants the character, "earthy, more dissonant", not more combination-tone level):
+  `PJ_DS_IMD` stays 1. Fixed in `dsFeet`: each string's slow load on the feet (the bow's mean push, under ~2 Hz,
+  `PJ_DS_IMD_SLOW` 0.08 s) is taken away before the products. Kept, it worked as a gain on the other string's
+  partials, not a combination tone: the violin's D4 under F#4 +0.3 dB at kappa 1, +1.1 at 4, its frequency unmoved;
+  now +0.0 at any kappa, the difference tone kept. solo_strings' level check back to 5 dB. A single note bit for bit.
+  The x4 tuned-by-ear failure (E4 + C5 8:5, +1.95 -> +2.99 Hz) was not the combination tones: none of low order
+  lands near either fundamental, the ear's release-count reading agreed with the radiated spectrum within 0.5 c at
+  kappa 0 and 4, and the tempered pitches moved 0.0 +- 0.1 c over 12 strokes. It was the stroke's own wander (the
+  upper note +-1.3 c window to window, the bow turn's 0.1-0.5 s excursion of 15-40 c inside the test's window) on one
+  render: over 36 strokes the tuned beats' rms was 2.5 Hz at kappa 0 and 2.4 at 4, the same. Moot at 1.
+  The slip coupled through the bridge (the owner's "the other string affects the slip on the other string through the
+  bridge"): `research/double_stops.md` section 11. Present in the model and of the right size; it moves a string's
+  release instants ~0.2 us at the other's frequency (sidebands ~-70 dB), at the noise floor of the strokes' own
+  jitter, as the arithmetic predicts. `PJ_DS_SLIPK` (1; tests and listening) multiplies the other strings' push at
+  each bowed string's termination (through the bridge-top copies); stable to ~2, runs away from ~2.5. New test
+  knobs: `PJ_SLIP_LOG` (each release's moment, interpolated within the step), `PJ_BRIDGE_PROBE` (the bridge top's
+  admittance as a string sees it). Open: cello 48 + 52 and 43 + 52 "the lower kept" fail in solo_strings at kappa 1
+  in the current tree (-3.1 / +4.9 c; pass at kappa 0, and passed at 23:06 before other sessions' bass/body
+  changes; not from the slow-load fix, -2.8 / -6.6 c without it), and cello 43 + 52's E3 now -5.2 dB under itself
+  alone (was -3.2 at 23:06; the same at kappa 0 and with or without the slow-load fix), which the restored 5 dB
+  level check catches. Listening: `listen/1205/dstops3/`]**
 
 #### violin (GM 41)
 The viola's construction at 356 mm, body fitted to 17 recorded violins; `kViolinSpec` (`src/bass.cc:129-135`).
@@ -3927,6 +4011,28 @@ The bass's construction at 0.65 x; `kCelloSpec` (`src/bass.cc:87-92`).
   old pluck bit for bit. Left: the bowed cello's low strings (C2, G2) have their 2nd .. 6th ~3-5 dB stronger than the
   fonts' too, the body's share; not touched (the bowed sound is approved). The legacy live wait (`PJ_PIZZ_LIVE=1`,
   `BowPlayer::due`) still plucks with the nail at 0.2. Pairs: `listen/1205/pizz2/`.
+- [heard] (medium) **The flesh release's depth: "likely better with deeper resonances, perhaps they are too much and
+  shouldn't be main resonances, which should be in usual documented places, just additional modes for some lower
+  resonances, like those including the wood of the neck flexing somehow against the body"** (`listen/1205/pizz2/`).
+  **[built 2026-12-05, not heard, `PJ_CELLO_LOWMODES=1`, off by default until heard]** The main resonances stay
+  where they are (A0 96, the wood 174 Hz, the floor 72 Hz: not moved, not raised; every resonance from 97 Hz up within
+  0.1 dB). Two weak modes beside them (`Bass::setLowModes`, research/cello.md 10): 57 Hz, Q 8, 4 kg at the bridge, the
+  whole body and neck bending as a beam (Bynum's 57 Hz, [SSI14] table 14.2, 0.33 x the violin's: its B-1 ~170 Hz);
+  84 Hz, Q 15, 2 kg, the neck and fingerboard against the body (the violin's B0, which lies by its A0: Woodhouse 1998,
+  "A0-B0 mode matching"; Gough: "often close to the A0 resonance"; Schleske 283 Hz), here 0.88 x A0 [E]. Their
+  admittance peaks at the bridge 10 and 4 dB under A0's; they move little air (B0 and B-1 are non-radiating), so they
+  are heard through the bridge (the pickup, the microphone by the top) and in what the strings do. Plucked only: under
+  the bow (`PJ_CELLO_LOWMODES_BOWED=1`) the approved bowed cello moved more than 1 dB (D#2's fundamental +2.1 dB, the
+  phrase's 50 Hz third-octave +1.7, 63-2500 Hz within 0.9) and a double stop's G2 drifted 4 c (the tuned-by-ear
+  test); plucked only, a bowed note is bit for bit as before (the modes ring only after the bow leaves).
+  Pizzicato: the phrase's third-octaves 50 Hz +1.4, 80 Hz +1.3, 63 Hz -0.4 dB, from 100 Hz up within 0.3; single keys
+  (C2-C#4, v90) E2's fundamental +0.9 dB, F#2 +1.7, C2 -0.6. The depth (fundamental against 2nd .. 6th, median of 14
+  keys) 9.2 -> 9.1 dB, 40-300 against 300-1500 Hz 18.1 -> 17.9: slightly less, more of it from the low modes. The
+  release not tempered: by the fonts' recorded pizzicati (+11 .. +16 dB) the cello's +10.5 is not too deep, and
+  `PJ_PIZZ_FLESH_K` is no clean depth knob (850: 40-300 Hz -0.8 dB against the middle but the whole -1 dB quieter;
+  1150-1500: deeper, not shallower, through the pull's refit); 850 is rendered as an alternative. The viola, violin
+  and double bass have none (their pizzicati were not the complaint; the violin's B0 by its A0 would land on its
+  main resonance). Pairs: `listen/1205/pizz3/` (the phrase recreated: the pizz2 generator was not kept).
 
 #### contrabass (GM 44)
 The plucked jazz bass's instrument under the bow (`kDoubleBassSpec`, `src/bass.cc:70-75`).

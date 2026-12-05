@@ -852,6 +852,55 @@ void planPianists(Song& song, bool baroque) {
 // notes are the harmony's, and half (CC 64 at 64: the bar's felt touching, a let-go bar ringing ~1 s instead of
 // several) where a quarter or more of its notes are passing tones: short (under 0.3 s) and not among the span's
 // long notes' pitch classes (a run over a held chord would smear).
+// A part's median key (its channel's notes while the channel's program is `prog`; -1: none): GM 88, the bass and
+// lead, is a lead where it plays above the bass's register (Money for Nothing's intro: median C5).
+int partMedianKey(const Song& song, int ch, int prog) {
+  int prg[16] = {};
+  std::vector<int> keys;
+  for (const Event& e : song.ev) {
+    const int k = e.status & 0xf0, c = e.status & 15;
+    if (k == 0xc0) prg[c] = e.a;
+    if (c == ch && prg[c] == prog && k == 0x90 && e.b > 0) keys.push_back(e.a);
+  }
+  if (keys.empty()) return -1;
+  std::nth_element(keys.begin(), keys.begin() + keys.size() / 2, keys.end());
+  return keys[keys.size() / 2];
+}
+
+// An instrument's own release, heard dry (s for 60 dB: from 6 dB under its level at the key's release to 36 under,
+// x 2): a G4 at 90 held 0.6 s, let go, followed 2.5 s. A synthesizer's release may outlast a small room's
+// reverberation and hide it (the saw lead's ~1.1 s against the 2.5-times room's 0.76 s: the owner, 2026-12-05,
+// "lead saw feels like it doesn't get the reverb"). Once per instrument; 2.5 s and more: never falls that far.
+double ownReleaseT60(const Instrument& inst) {
+  static std::map<std::string, double> seen;
+  if (auto it = seen.find(inst.name); it != seen.end()) return it->second;
+  Voice v(inst);
+  v.seed(1);
+  constexpr int kFs = 48000, kB = 64;
+  std::vector<float> x(size_t(kFs * 31 / 10));
+  v.player().noteOn(67, 90);
+  const int off = kFs * 6 / 10;
+  for (int j = 0; j < int(x.size()); j += kB) {
+    if (j == off) v.player().noteOff(67);
+    v.render(x.data() + j, std::min(kB, int(x.size()) - j));
+  }
+  auto level = [&](int at) {  // (dB over 20 ms)
+    double e = 0;
+    for (int i = at; i < at + kFs / 50 && i < int(x.size()); ++i) e += double(x[i]) * x[i];
+    return 10 * std::log10(e / (kFs / 50) + 1e-30);
+  };
+  const double l0 = level(off - kFs / 50);
+  int a = -1, b = -1;
+  for (int at = off; at + kFs / 50 <= int(x.size()); at += kFs / 200) {
+    const double l = level(at);
+    if (a < 0 && l < l0 - 6) a = at;
+    if (a >= 0 && l < l0 - 36) { b = at; break; }
+  }
+  const double t60 = a < 0 ? 0.0 : b < 0 ? 2.5 : std::min(2.5, 2.0 * (b - a) / double(kFs));
+  seen[inst.name] = t60;
+  return t60;
+}
+
 void planVibes(Song& song) {
   static const bool kOn = knob("PJ_VIB_PEDAL", 1) > 0;
   if (!kOn) return;
@@ -7026,6 +7075,143 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (sung)
         std::fprintf(stderr, "  (the lead singer, %.1f notes a second: in a room %.2f times the band's (%.0f m3, %.2f s))\n", secs > 0 ? steps / secs : 0.0, times, sungRoom.volume, sungRoom.rt60);
     }
+    // The floating parts of a pop or rock record in a room up to 2.5 times the band's (the owner, 2026-12-05: "pads and
+    // lead instruments for pop and rock ... about 2.5x larger space to reverberate (while bass/drums benefit from the
+    // smaller hall)"; "they can have a bias to go to the reverby state, but if they are punchy, short, and
+    // arpeggio-like, tied to the rhythm section, then perhaps they belong to the band room -- if they are floaty,
+    // then to the longer reverb"; src/bandroom.h widerRoom; PJ_PADLEAD_ROOM, 2.5; 1: the band's). Who may float: the
+    // strings and ensembles, choirs and synth voices, brass, reeds and pipes, the synth leads, pads and effects (not
+    // the basses, the bass and lead (88), drums, keyboards, guitars, the struck and ethnic). Each part is read by
+    // the director: short (the note heard at a typical moment, its length-weighted median: whole under 0.25 s,
+    // none from 0.9 s), on the drums (its onsets within 30 ms of a drum stroke: none under 30 %, whole from 70 %),
+    // busy (its onsets a second while it sounds: none under 2, whole from 5): the band's share short x (the larger
+    // of on-the-drums and busy); the rest of the way to 2.5, by degrees (a room between: no switch).
+    RoomSpec padRoom;
+    bool padWide = false;
+    if (static const double kPadLead = std::clamp(knob("PJ_PADLEAD_ROOM", 2.5), 1.0, 4.0);
+        kPadLead > 1.01 && recordRoom.studio && room && id / 128 != 9 && !sung && !closeUp) {
+      const int prog = id % 128;
+      // (GM 88, the bass and lead, as a lead where it plays one: its median key C4 or higher)
+      const bool highBassLead = prog == 87 && partMedianKey(song, id / 128, prog) >= 60;
+      const bool may = (prog >= 40 && prog <= 54 && prog != 45 && prog != 46 && prog != 47) || (prog >= 56 && prog <= 86) ||
+                       (prog >= 88 && prog <= 103) || highBassLead;
+      if (may) {
+        int prg[16] = {};
+        std::vector<double> drums, on;
+        std::vector<std::pair<double, double>> notes;  // (onset, length)
+        std::map<int, double> open;
+        for (const Event& e : song.ev) {
+          const int k = e.status & 0xf0, c = e.status & 15;
+          if (k == 0xc0) prg[c] = e.a;
+          if (c == 9) { if (k == 0x90 && e.b > 0) drums.push_back(e.t); continue; }
+          if (c != id / 128 || prg[c] != prog || (k != 0x90 && k != 0x80)) continue;
+          if (k == 0x90 && e.b > 0) {
+            open[e.a] = e.t;
+            if (on.empty() || e.t - on.back() > 0.04) on.push_back(e.t);
+          } else if (auto o = open.find(e.a); o != open.end()) {
+            notes.push_back({o->second, e.t - o->second});
+            open.erase(o);
+          }
+        }
+        std::sort(drums.begin(), drums.end());
+        std::sort(on.begin(), on.end());
+        // (the note heard at a typical moment: the length-weighted median)
+        std::vector<double> len;
+        double total = 0;
+        for (auto& [t, l] : notes) { len.push_back(l); total += l; }
+        std::sort(len.begin(), len.end());
+        double heard = 0, acc = 0;
+        for (double l : len)
+          if ((acc += l) >= total / 2) { heard = l; break; }
+        // (the time it sounds: its notes' spans joined; its onsets on a drum stroke)
+        std::sort(notes.begin(), notes.end());
+        double sounding = 0, until = -1;
+        for (auto& [t, l] : notes) {
+          const double e = t + std::max(l, 0.1);
+          if (t >= until) sounding += e - t;
+          else if (e > until) sounding += e - until;
+          until = std::max(until, e);
+        }
+        int hit = 0;
+        for (double t : on) {
+          auto it = std::lower_bound(drums.begin(), drums.end(), t - 0.03);
+          hit += it != drums.end() && *it <= t + 0.03;
+        }
+        const double onDrums = on.empty() ? 0 : double(hit) / on.size();
+        const double busy = sounding > 0 ? on.size() / sounding : 0;
+        auto rampv = [](double x, double a, double b) { return std::clamp((x - a) / (b - a), 0.0, 1.0); };
+        const double band = (1 - rampv(heard, 0.25, 0.9)) * std::max(rampv(onDrums, 0.3, 0.7), rampv(busy, 2, 5));
+        const double times = std::pow(kPadLead, 1 - band);
+        double wetDb = 0, ownT60 = 0, roomTimes = 1;
+        if (times > 1.01) {
+          // (the synth leads (GM 81-87) in a room PJ_LEAD_ROOM (2) times larger again, PJ_LEAD_WETDB (3) dB wetter: the
+          // owner, 2026-12-05, "make the room twice as big for the saw lead and make it more wet again"; by the same share)
+          const double share = std::log(times) / std::log(kPadLead);
+          const bool synthLead = (prog >= 80 && prog <= 86) || highBassLead;
+          static const double kLeadRoom = std::clamp(knob("PJ_LEAD_ROOM", 2.0), 1.0, 4.0), kLeadWet = knob("PJ_LEAD_WETDB", 3.0);
+          roomTimes = times;
+          padRoom = widerRoom(recordRoom, roomTimes);
+          // (its reverberation louder with its size: the part further from the microphones, the direct sound against
+          // the room PJ_PADLEAD_WETDB dB lower at the full 2.5, by the log of the size, the part's level kept (the
+          // room's microphone gain holds the sum); the owner, 2026-12-05: "the level of the reverb could also be 3 db
+          // higher for the larger space", "you can just move those instruments further away from the listener")
+          static const double kWetDb = knob("PJ_PADLEAD_WETDB", 3.0);
+          wetDb = kWetDb * share;
+          padRoom.listener *= std::pow(10.0, wetDb / 20);
+          // (and PJ_PADLEAD_FARTHER m further at the full 2.5, by the same share: the owner, 2026-12-05, "move the
+          // microphones another 1.5 meters further away for this use", then "still, make them 3 meters further away")
+          static const double kFarther = knob("PJ_PADLEAD_FARTHER", 3.0);
+          padRoom.listener += kFarther * share;
+          // (within the room: the microphones at most 1 m from its far wall, the stage's line 3 m or a fifth of its length
+          // from the front: src/room.cc's shoebox, 2.604 : 2.134 : 1)
+          const double len = 2.134 * 1.22 * std::cbrt(padRoom.volume / (2.134 * 1.22 * 2.134));
+          padRoom.listener = std::min(padRoom.listener, len - 1.1 - std::min(3.0, 0.2 * len));
+          // (its reverberation outlasting its own release, to be heard over it: x PJ_PADLEAD_OVER (2) its own 60 dB,
+          // at most 2.2 s, by the same share; the room as large, its surfaces harder. The owner: "lead saw feels like
+          // it doesn't get the reverb": its release ~1.1 s against the room's 0.76 s)
+          static const double kOver = knob("PJ_PADLEAD_OVER", 2.0);
+          if (kOver > 0) {
+            ownT60 = ownReleaseT60(*p.inst);
+            const double want = std::min(2.2, kOver * ownT60);
+            if (want > padRoom.rt60) padRoom.rt60 += share * (want - padRoom.rt60);
+          }
+          if (synthLead && kLeadRoom > 1) {
+            // (a synth lead: the room x PJ_LEAD_ROOM again, its decay by the rooms' law of volume (x 2^0.455), and the
+            // part so far that its direct sound against the room is PJ_LEAD_WETDB lower than in the room before: the
+            // direct over the reverberant ~ V / (T r^2), so a room twice as large at one distance is no wetter. The
+            // distance from the microphones as far as the room allows, the rest the stage's depth behind its line
+            // (RoomSpec::back, to 0.6 m from the front wall).)
+            const double x = std::pow(kLeadRoom, share), v0 = padRoom.volume, t0 = padRoom.rt60;
+            const double r0 = padRoom.listener;
+            padRoom.volume *= x;
+            padRoom.rt60 *= std::pow(x, 0.455);
+            roomTimes *= x;
+            const double r1 = r0 * std::sqrt(padRoom.volume * t0 / (v0 * padRoom.rt60) * std::pow(10.0, kLeadWet * share / 10));
+            const double ln = 2.134 * 1.22 * std::cbrt(padRoom.volume / (2.134 * 1.22 * 2.134)), ys = std::min(3.0, 0.2 * ln);
+            padRoom.listener = std::min(r1, ln - 1.1 - ys);
+            padRoom.back = std::clamp(r1 - padRoom.listener, 0.0, ys - 0.6);
+            wetDb += 10 * std::log10(v0 * padRoom.rt60 * std::pow(padRoom.listener + padRoom.back, 2) / (padRoom.volume * t0 * r0 * r0));
+            // (and wetter than its distance can make it: the room's reflections and reverberation PJ_LEAD_WETX (7) times
+            // the power against its direct sound, the sum kept; the owner, 2026-12-05, of the intro's lead: "its release
+            // is still not reverberating enough, perhaps just 7x the wet sound in relation to the dry sound")
+            static const double kLeadWetX = std::max(1.0, knob("PJ_LEAD_WETX", 7.0));
+            padRoom.wetRatio = std::pow(kLeadWetX, share);
+          }
+          padWide = true;
+        }
+        std::fprintf(stderr, "  (%s %d: notes heard %.2f s, %.0f %% on the drums, %.1f a second: %s (%.2f times the band's room, %.0f m3, %.2f s (its own release %.2f s), %.1f m from the microphones: the direct sound against the room %+.1f dB from the band's))\n",
+                     p.inst->name, id / 128 + 1, heard, 100 * onDrums, busy,
+                     band > 0.8 ? "with the band" : band > 0.2 ? "between the band and the floating parts" : "floating",
+                     roomTimes, padWide ? padRoom.volume : recordRoom.room.volume, padWide ? padRoom.rt60 : recordRoom.room.rt60,
+                     ownT60,
+                     padWide ? padRoom.listener + padRoom.back : recordRoom.room.listener,
+                     padWide ? [&] {  // (the direct sound over the reverberant, ~ V / (T r^2), against the band's room's)
+                       const RoomSpec& b = recordRoom.room;
+                       const double r = padRoom.listener + padRoom.back;
+                       return 10 * std::log10(padRoom.volume / (padRoom.rt60 * r * r) / (b.volume / (b.rt60 * b.listener * b.listener)) / padRoom.wetRatio);
+                     }() : 0.0);
+      }
+    }
     // (a solo bowed part the director gives to a few players or a section: src/stringsect.cc initBowed)
     if (p.bowedRead && p.bowed.kind != BowedChoice::kOne) {
       const std::string n = p.inst->name;
@@ -7093,7 +7279,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::fprintf(stderr, "  (the accordion %d: %s)\n", id / 128 + 1,
                    dry ? (jazzPiece() ? "jazz: dry, 8' + 4'" : dir.conducted > 0 ? "an orchestra: dry, 8' + 4'" : "Baroque: dry, 8' + 4'") : "the musette");
     }
-    p.ens.reset(new Ensemble(*p.inst, *cals[p.inst], poly, verbose, closeUp ? findRoom("dry") : drumsBack && id / 128 == 9 ? &drumRoom : sung ? &sungRoom : room, windLine ? 1 : 0));
+    p.ens.reset(new Ensemble(*p.inst, *cals[p.inst], poly, verbose, closeUp ? findRoom("dry") : drumsBack && id / 128 == 9 ? &drumRoom : sung ? &sungRoom : padWide ? &padRoom : room, windLine ? 1 : 0));
     Ensemble::bowedNext(Ensemble::BowedSeats());
     harmoniumNextRegistration("");
     accordionNextRegister("");
@@ -7565,6 +7751,30 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           p.ens->model(q).beamOn(beam->bands, beam->fc1, kBeam * beam->n1, beam->fc2, kBeam * beam->n2, beam->low, beam->refDeg * M_PI / 180);
       }
       p.ens->placeParts();
+    }
+  // The synth leads (GM 81-87, and the bass and lead, 88, where it plays a lead: its median key C4 or higher) turned into the room as singers turn, phrase by phrase (the
+  // owner, 2026-12-05: "make the saw-lead and similar like singers who change their orientation slightly and project
+  // differently into the space they are in with 'phrasing'"; Performer::projectOn; PJ_LEAD_PROJECT, 1; 0: a point,
+  // as before): the highs beamed as a voice's (over 1.5 kHz order 1.5, over 4 kHz order 4, the lows nearly round),
+  // calibrated facing the microphones. In a room, the model at the room's rate.
+  if (static const double kProject = knob("PJ_LEAD_PROJECT", 1.0); kProject > 0)
+    for (auto& [id, p] : parts) {
+      const int prog = id % 128;
+      const bool leadLike = (prog >= 80 && prog <= 86) || (prog == 87 && partMedianKey(song, id / 128, prog) >= 60);
+      if (id / 128 == 9 || !leadLike || !p.ens->mainRoom()) continue;
+      int n = 0;
+      for (int q = 0; q < p.ens->size(); ++q) {
+        Tube& m = p.ens->model(q);
+        if (std::abs(m.fs() - 48000) > 1 || m.aimed() || m.beamBands() > 0) continue;
+        m.beamOn(2, 1500, 1.5, 4000, 4, 0.15, 0);
+        if (m.beamBands() <= 0) continue;
+        p.ens->player(q).projectOn(streamSeed(Stream::kLeadProject, uint32_t(id), uint32_t(q)));
+        ++n;
+      }
+      if (n) {
+        p.ens->placeParts();
+        std::fprintf(stderr, "  (%s %d: turned into the room by its phrases, as a singer; %d voices)\n", p.inst->name, id / 128 + 1, n);
+      }
     }
   // The koto's ji, set for the piece as a player sets them (src/kotoplan.h): its part's notes read
   // first (its channel's, while the channel's program is the koto's).

@@ -325,6 +325,9 @@ Bass::Bass(double fs, const BassSpec& sp)
   floorG_ = float(sp.floorGain * knob("PJ_FLOOR", 1.0));  // (PJ_FLOOR 0: a dead floor)
   floorW_ = float(2 * M_PI * sp.floorF);
   floorD_ = float(2 * M_PI * sp.floorF / sp.floorQ);
+  setLowModes(sp);
+  setBodyNl(sp);
+  setFhole(sp);
   // The body's losses: its resonances ring for a few tenths of a second (Q
   // about 45 at the wood resonance, 45 at the air resonance).
   static const double kBodyRate = knob("PJ_BODY_RATE", 0);  // (> 0: instead of the instrument's own)
@@ -346,14 +349,256 @@ Bass::Bass(double fs, const BassSpec& sp)
     // towards the middle, the G string's the other way).
     str_[s].bowSin = float(std::sin(-sp.crown * (s - 1.5)));
     str_[s].bowCos = float(std::cos(-sp.crown * (s - 1.5)));
+    dsAng_[s] = dsAng0_[s] = float(-sp.crown * (s - 1.5));
+  }
+  // A double stop's hair across its strings (Bass.h, dsPlane_; research/double_stops.md): the plane
+  // (PJ_DS_PLANE) and the normal force shared through the hair between them (PJ_DS_NORMAL, x T / d).
+  // Both off (0) by default: built and measured 2026-12-05, they made no combination tone or roughness
+  // the measurements could tell from the run-to-run spread, and they moved a double stop's two notes
+  // against each other by 2 .. 5 dB (the plane) and up to 12 dB (the normal force's push across the
+  // stroke: D4 + F#4, the F#4 11 dB over itself alone): the bowed notes' regimes changing, which no
+  // measurement supports. 1 turns each on, for listening.
+  dsPlane_ = knob("PJ_DS_PLANE", 0) > 0;
+  dsNormal_ = float(std::max(0.0, knob("PJ_DS_NORMAL", 0)));
+  dsKd_ = float(hairT_ / sp.notch);
+  // (the feet's contact (dsFeet): PJ_DS_IMD, kappa, 0 none; each foot's load half the strings' down-bearing.
+  // 1 fitted to Caselli et al.'s measured levels. The owner heard 1 as "a bit of double stops feel"; 2 and 4
+  // "did not produce the sound I am after" (2026-12-05), so it stays 1 while the bow's slip coupled through
+  // the bridge is explored)
+  dsImd_ = float(std::max(0.0, knob("PJ_DS_IMD", 1.0)));
+  slipK1_ = float(knob("PJ_DS_SLIPK", 1) - 1);
+  // (a double stop's hair between its contacts, PJ_DS_HAIR: the hairs touching both strings, 0 off (the shared spring
+  // of shareBow as before); Bass::dsHairModes. The rigid bow only: the elastic bow keeps its one contact.)
+  dsHair_ = float(std::max(0.0, knob("PJ_DS_HAIR", 0)));
+  if (dsHair_ > 0) {
+    const double d = knob("PJ_DS_HAIR_D", 0.2e-3), area = dsHair_ * 0.25 * M_PI * d * d;
+    dhEA_ = knob("PJ_DS_HAIR_E", 4.5e9) * area;
+    dhRhoA_ = 1350 * area;
+    dhStick_ = knob("PJ_DS_HAIR_STICK", 6e4);
+    dhQ_ = std::max(1.0, knob("PJ_DS_HAIR_Q", 10));
+    dhGap_ = knob("PJ_DS_HAIR_GAP", sp.notch);
+  }
+  // (one rosin for a double stop, PJ_DS_FLICKER: the share of the grip's flicker its bowed strings feel alike, 0 each
+  // its own as before; the variance kept: sqrt(1 - r^2) own + r shared)
+  {
+    const double r = std::clamp(knob("PJ_DS_FLICKER", 0), 0.0, 1.0);
+    dsFlickA_ = float(std::sqrt(1 - r * r)), dsFlickB_ = float(r);
+  }
+  // (the tailpiece rocking about its long axis, PJ_TAIL_ROCK: its frequency, Hz, 0 off (the tailpiece swings on its
+  // cord only, as before); PJ_TAIL_ROCK_Q. Each string's end on it moves by its place across, the strings' spacing
+  // on the bridge, as the tailpiece turns; its moment of inertia its mass x (4 spacings)^2 / 12, a plate as wide as
+  // the strings' span and a margin)
+  {
+    const double f = knob("PJ_TAIL_ROCK", 0);
+    if (f > 0) {
+      const double w = 4 * sp.notch, I = sp.tailM * w * w / 12;
+      tailRockI_ = float(I);
+      tailRockK_ = float(I * std::pow(2 * M_PI * f, 2));
+      tailRockC_ = float(I * 2 * M_PI * f / std::max(1.0, knob("PJ_TAIL_ROCK_Q", 60)));
+    }
+  }
+  if (const char* fn = std::getenv("PJ_SLIP_LOG")) slipLog_ = std::fopen(fn, "wb");  // (tests: every bowed string's releases and captures, float64 pairs (string + 0.5 at a capture, s))
+  double down = 0;
+  for (int s = 0; s < kStrings; ++s) down += sp.strings[s].tension * (kSinA + kSinB);
+  dsF0_ = float(std::max(1.0, 0.5 * down));
+  {
+    const double tau = knob("PJ_DS_IMD_SLOW", 0.08);
+    dsSlowA_ = tau > 0 ? float(1 / tau) : 0.0f;
   }
   restring(sp.strings, false);
   body_.prepare();  // (its modes found now, not at the first sample: bassbody.h)
 }
 
+// The weak low modes (Bass::low_): what moves the bridge below and around the body's air resonance
+// besides the body's own plates and air. Each: its frequency (Hz), Q, and its mass at the bridge
+// (kg, up and down: its admittance's peak there Q / (2 pi f M)).
+//   The cello (research/cello.md, 10, "The weak low modes"; the owner on the pizzicato's flesh, 2026-12-05:
+// deeper is wanted, but the main resonances where the literature puts them, the depth from weaker extra
+// modes, "the wood of the neck flexing somehow against the body"):
+//   - 57 Hz, Q 8, 4 kg (PJ_LM_M1): the whole body and the neck bending like a beam, Bynum's 57 Hz [SSI14,
+//     table 14.2]; heavily damped (the player's knees and the endpin hold it).
+//   - 84 Hz, Q 15, 2 kg (PJ_LM_M2): the neck and fingerboard bending against the body, just under A0, as the
+//     violin's fingerboard mode lies by its A0 (Schleske, fingerboard acoustics: 283 Hz) [E].
+//   Their peaks at the bridge 5.6 and 14 mm/s/N; a tap on the bridge: 30-90 Hz +4 .. +7 dB, still 8-15 dB
+//   under A0 and ~30 dB under the wood's 174 Hz; every resonance from 97 Hz up within 0.1 dB.
+// The top under the bridge's feet as a nonlinear spring (an exploration, 2026-12-05: the owner, "perhaps this is
+// one thing that happens nonetheless as a surface effect between the wood and lacquer or something like that"; the
+// cymbals' plate trades energy between its modes, research/cello.md 10, "The top's nonlinearity"). PJ_CELLO_BODYNL_DB:
+// the extra force against the linear one when a foot is pressed by PJ_CELLO_BODYNL_REF (3 N: a loud note's) statically,
+// dB (-35 by the owner's ear, off to -10 heard in 5 dB steps; by the arch's shape alone ~ -66 dB, the plate's stretch
+// ~ -87 dB). The top's stiffness under the
+// feet, measured with the strings on (the -imp tap's displacement summed): 1.08e5 N/m under the bass foot,
+// 1.07e6 under the treble foot (over the post). PJ_CELLO_BODYNL_Q / _C: the quadratic and the cubic term's shares (1, 1).
+void Bass::setBodyNl(const BassSpec& sp) {
+  nlR_ = 0;
+  if (&sp != &kCelloSpec) return;
+  const double db = knob("PJ_CELLO_BODYNL_DB", -35);  // (heard 2026-12-05: "slight preference of cello_nl_m35 over off"; -999 off)
+  if (db < -150) return;
+  const double fref = knob("PJ_CELLO_BODYNL_REF", 3.0), kB = 1.08e5, kT = 1.07e6;
+  nlR_ = float(std::pow(10.0, db / 20));
+  nlFB_ = float(fref);  // (K0 x u_ref: the reference force itself)
+  nlFT_ = float(fref);
+  nlInvB_ = float(kB / fref);
+  nlInvT_ = float(kT / fref);
+  nlQ_ = float(knob("PJ_CELLO_BODYNL_Q", 1));
+  nlC_ = float(knob("PJ_CELLO_BODYNL_C", 1));
+}
+
+// The f-holes' flow (an exploration, 2026-12-05; research/cello.md 10, "The f-holes' flow"). The owner: the air
+// resonances may lift themselves into others through turbulence at the f-holes, a noise or an energy "hasher"
+// between them; the wings (the flaps beside the holes' eyes) can take some of it into the wood; masters carve them
+// thinner, scooped. Measured in the model (C3-B3 held, no vibrato): the holes' air swings 0.7-1.5 m/s on loud notes,
+// ~1 mm each way, 10-19 % of a 7 mm slot, past a sharp edge's rounding, where an orifice's flow separates and sheds.
+// Three parts, on for the cello since the owner heard them (PJ_FHOLE=0 none), its body then run as the grid (the
+// modes have no plug):
+//   - the loss (PJ_FHOLE_LOSS, x; 1: a sharp-edged hole, discharge coefficient 0.6): -rho u|u| / (2 Cd^2) on each
+//     hole's air, u its speed through the real opening (PJ_FHOLE_AREA cm^2 for both, 25 [E]; the model's plug is
+//     the fit's, 208 cm^2, with the same volume flow);
+//   - the turbulence (PJ_FHOLE_TURB_DB): a pressure of this many dB of the dynamic pressure rho u^2 / 2, noise
+//     between PJ_FHOLE_TURB_LO and _HI Hz (200, 4000), its own draws on each side, pushing the hole's air;
+//   - the wings (PJ_FHOLE_WINGS, x of their drive; 0 none): two a hole, each a cantilever across the grain from the
+//     top (root PJ_FHOLE_WING_ROOT mm thick, 4.0) to its free edge by the hole (PJ_FHOLE_WING_EDGE mm, 3.5: plain;
+//     ~2: scooped), 18 x 35 and 14 x 25 mm (root to edge x along the hole) [E], spruce across the grain (0.9 GPa,
+//     420 kg/m^3), Q PJ_FHOLE_WING_Q (35); the frequency and the moving mass by Rayleigh's quotient on
+//     1 - cos(pi x / 2 L). Driven by the pressure inside and the turbulence, heard as the volume they sweep (in the
+//     far sound and at the f-hole's microphone).
+void Bass::setFhole(const BassSpec& sp) {
+  fhOn_ = false;
+  nWing_ = 0;
+  if (&sp != &kCelloSpec || knob("PJ_FHOLE", 1) <= 0) return;  // (PJ_FHOLE=0: none of it, the modes' body)
+  // (Heard 2026-12-05, the chain at -10, -5, 0, +5 dB against none and the direct push: "I like the chain sounds,
+  // cello_chain_m5.wav was perhaps the best for me": the loss 1, the wings 1, the turbulence -5 dB through a chain of 3.)
+  fhLoss_ = float(knob("PJ_FHOLE_LOSS", 1));
+  const double tdb = knob("PJ_FHOLE_TURB_DB", -5);
+  fhTurb_ = tdb < -150 ? 0.0f : float(std::pow(10.0, tdb / 20));
+  const double wings = knob("PJ_FHOLE_WINGS", 1);
+  if (fhLoss_ <= 0 && fhTurb_ <= 0 && wings <= 0) return;
+  // (The modes have no plug of their own: this cello's body runs as its grid, ~13 x the modes' cost: 1.8 against
+  // 0.14 us a sample.)
+  body_.setGrid(true);
+  fhOn_ = true;
+  fhRatio_ = float(body_.plugArea() / (knob("PJ_FHOLE_AREA", 25) * 1e-4));
+  const double lo = knob("PJ_FHOLE_TURB_LO", 200), hi = knob("PJ_FHOLE_TURB_HI", 4000);
+  fhHpA_ = float(std::exp(-2 * M_PI * lo / fsOut_));
+  fhLpA_ = float(1 - std::exp(-2 * M_PI * hi / fsOut_));
+  // (the band's rms from uniform draws in [-1, 1): white of rms 1/sqrt(3); the band's share of it, one-pole
+  // corners: the low-pass's noise bandwidth pi/2 hi less the high-pass's pi/2 lo, of fs/2)
+  fhNorm_ = float(std::sqrt(3.0 / std::max(1e-3, (M_PI / 2) * (hi - lo) / (fsOut_ / 2))));
+  // (The owner on the turbulence at -15 dB, 2026-12-05: its resonances "interesting", its noise not; "if the
+  // resonances were a chain of resonances, the turbulence wouldn't surface through it but would be averaged out in
+  // the chain ... and then some of them are fed with this turbulence". PJ_FHOLE_CHAIN: the turbulence reaches a
+  // wing only through this many resonances at the wing's own frequency and Q, each a band-pass with a gain of one
+  // at its peak (y'' + d y' + w^2 y = d w x: falling under and over it, its impulse rising as t^n over n stages):
+  // the noise averaged into a narrowing band (3: the band ~0.5 x one resonance's). PJ_FHOLE_TURB_DIRECT=1: the
+  // turbulence pushes the holes' air itself too, heard as it is (as first built: the hiss).)
+  fhChain_ = std::clamp(int(knob("PJ_FHOLE_CHAIN", 3)), 0, kChain);
+  fhDirect_ = knob("PJ_FHOLE_TURB_DIRECT", 0) > 0;
+  // (PJ_FHOLE_CHAIN_AIR, x: the chain's last stage also pushes its hole's air (the mean over the side's wings), so
+  // the body's own resonances are fed what the chain has averaged, not the raw noise; 0: the wings alone.)
+  fhChainAir_ = float(knob("PJ_FHOLE_CHAIN_AIR", 1));
+  if (wings > 0) {
+    const double h0 = knob("PJ_FHOLE_WING_ROOT", 4.0) * 1e-3, h1 = knob("PJ_FHOLE_WING_EDGE", 3.5) * 1e-3,
+                 q = knob("PJ_FHOLE_WING_Q", 35), E = 0.9e9, rho = 420;
+    const double dims[2][2] = {{0.018, 0.035}, {0.014, 0.025}};  // (root to edge, along the hole: m)
+    static bool told = false;
+    for (int side = 0; side < 2; ++side)
+      for (const auto& dm : dims) {
+        const double L = dm[0], b = dm[1];
+        const int n = 200;
+        double k = 0, m = 0, vol = 0;
+        for (int i = 0; i < n; ++i) {
+          const double x = (i + 0.5) / n * L, h = h0 + (h1 - h0) * x / L, a = M_PI / (2 * L);
+          const double phi = 1 - std::cos(a * x), phi2 = a * a * std::cos(a * x);
+          k += E * b * h * h * h / 12 * phi2 * phi2 * L / n;
+          m += rho * b * h * phi * phi * L / n;
+          vol += b * phi * L / n;
+        }
+        const double w = std::sqrt(k / m);
+        Wing& g = wing_[nWing_++];
+        g.side = side;
+        g.w2 = float(w * w);
+        g.d = float(w / q);
+        g.vol = float(vol);
+        g.drive = float(wings * vol / m);  // (a pressure's force on the tip over its mass)
+        g.cw = float(w * w / q);  // (the chain's drive: d w)
+        if (!told && side == 0) std::fprintf(stderr, "  (f-hole wing %.0f x %.0f mm, %.1f -> %.1f mm: %.0f Hz, %.2f g moving)\n",
+                                L * 1e3, b * 1e3, h0 * 1e3, h1 * 1e3, w / (2 * M_PI), m * 1e3);
+      }
+    told = true;
+  }
+}
+
+// One sample of the f-holes' flow (setFhole): the pressures it adds to the holes' air, the wings' motion.
+void Bass::stepFhole() {
+  float push[2];
+  float acc = 0;
+  for (int s = 0; s < 2; ++s) {
+    const float u = body_.plugVel(s) * fhRatio_;  // (the air's speed through the real opening)
+    const float q = 0.6f * u * u;                 // (its dynamic pressure, rho u^2 / 2)
+    float p = -fhLoss_ * (q / 0.36f) * (u < 0 ? -1.0f : 1.0f);
+    float pt = 0;
+    if (fhTurb_ > 0) {
+      const float w = fhRng_.uniform();
+      fhHp_[s] = fhHpA_ * (fhHp_[s] + w - fhHpIn_[s]);
+      fhHpIn_[s] = w;
+      fhLp_[s] += fhLpA_ * (fhHp_[s] - fhLp_[s]);
+      pt = fhTurb_ * q * fhNorm_ * fhLp_[s];
+      if (fhDirect_) p += pt;
+    }
+    float chainSum = 0;
+    int chainN = 0;
+    for (int i = 0; i < nWing_; ++i) {
+      Wing& g = wing_[i];
+      if (g.side != s) continue;
+      float in = pt;  // (the turbulence through the chain: setFhole)
+      for (int k = 0; k < fhChain_; ++k) {
+        const float ca = g.cw * in - g.d * g.cv[k] - g.w2 * g.cy[k];
+        g.cv[k] += ca * float(dtOut_);
+        g.cy[k] += g.cv[k] * float(dtOut_);
+        in = g.cy[k];
+      }
+      if (fhChain_ > 0) {
+        chainSum += in;
+        ++chainN;
+      }
+      const float a = g.drive * (body_.plugPress(s) + in) - g.d * g.v - g.w2 * g.x;
+      g.v += a * float(dtOut_);
+      g.x += g.v * float(dtOut_);
+      acc += g.vol * a;
+    }
+    push[s] = p + (chainN > 0 ? fhChainAir_ * chainSum / float(chainN) : 0.0f);
+  }
+  body_.pushPlugs(push[0], push[1]);
+  wingAcc_ = acc;
+}
+
+struct LowModeDef { double f, q, mass; };
+void Bass::setLowModes(const BassSpec& sp) {
+  nLow_ = 0;
+  const LowModeDef* defs = nullptr;
+  int n = 0;
+  double on = 0;
+  static const LowModeDef kCello[] = {{57, 8, knob("PJ_LM_M1", 4.0)}, {84, 15, knob("PJ_LM_M2", 2.0)}};
+  if (&sp == &kCelloSpec) {
+    defs = kCello;
+    n = int(sizeof kCello / sizeof kCello[0]);
+    on = knob("PJ_CELLO_LOWMODES", 1);  // (heard 2026-12-05: "perhaps lowmodes1 was nicest", on; 0 off, else its strength x)
+    lowBowed_ = knob("PJ_CELLO_LOWMODES_BOWED", 0) > 0;  // (0: the plucked notes' alone: stepLowModes)
+  }
+  if (!defs || on <= 0) return;
+  for (int i = 0; i < n && i < kLowModes; ++i) {
+    const double w = 2 * M_PI * defs[i].f;
+    LowMode& m = low_[nLow_++];
+    m.w2 = float(w * w);
+    m.d = float(w / defs[i].q);
+    m.invM = float(on / defs[i].mass);
+  }
+}
+
 void Bass::vary(unsigned seat) {
   seat_ = seat;
   Rng r(streamSeed(Stream::kBowBuildSeat, seat));
+  fhRng_ = Rng(streamSeed(Stream::kFholeTurb, seat));
   auto u = [&]() { return r.sym(); };  // -1 .. 1
   body_.setVariation(1 + 0.12 * u(), 1 + 0.08 * u());
   body_.setDamping(body_.dampRate() * (1 + 0.25 * u()), body_.dampStiff() * (1 + 0.25 * u()), body_.dampAir() * (1 + 0.25 * u()));
@@ -370,6 +615,13 @@ void Bass::vary(unsigned seat) {
   if (bankG_ > 0) {
     bankG_ *= float(1 + 0.3 * u());
     bank_.init(fsOut_, spec_.bankLo, spec_.bankHi, spec_.bankStep, 35 * (1 + 0.15 * u()), 7 + seat, spec_.bankCorner);
+  }
+  // Its low modes its own: the neck's and the body's bending within +-6 % (a whole-body mode
+  // follows the wood's stiffness and the neck's set; drawn last, the draws above as before).
+  for (int i = 0; i < nLow_; ++i) {
+    const float k = float(1 + 0.06 * u());
+    low_[i].w2 *= k * k;
+    low_[i].d *= k;
   }
   body_.prepare();
 }
@@ -780,6 +1032,8 @@ void Bass::throwBow(int si, double peak, double arm) {
 
 void Bass::reset() {
   for (int i = 0; i < kHairModes; ++i) hq_[i] = hv_[i] = 0;
+  for (int i = 0; i < kDsHairModes; ++i) dhq_[i] = dhv_[i] = 0;
+  dsHairOn_ = 0;
   for (int i = 0; i < kStrings; ++i) nX_[i] = nV_[i] = nN_[i] = nSlow_[i] = nYs_[i] = nLine_[i] = 0, nOff_[i] = nThrown_[i] = false;
   for (Str& s : str_) {
     s.bowOn = false;
@@ -794,10 +1048,19 @@ void Bass::reset() {
     s.active = false;
   }
   uy_ = vy_ = uz_ = vz_ = ay_ = az_ = ut_ = vt_ = at_ = prevVy_ = prevVz_ = 0;
+  rockTh_ = rockW_ = rockA_ = 0;
   rest_ = false;
   calm_ = 0;
   prevFootV_ = 0;  // (the microphone's last sample: a NaN there made a second reset)
   floorY_ = floorV_ = floorLp_ = 0;
+  for (LowMode& m : low_) m.x = m.v = 0;
+  lowY_ = lowV_ = 0;
+  for (int k = 0; k < 2; ++k) fhHp_[k] = fhHpIn_[k] = fhLp_[k] = 0;
+  for (Wing& g : wing_) {
+    g.x = g.v = 0;
+    for (int k = 0; k < kChain; ++k) g.cy[k] = g.cv[k] = 0;
+  }
+  wingAcc_ = 0;
   ux_ = vx_ = xt_ = vxt_ = 0;
   bank_.reset();
   body_.reset();
@@ -1018,6 +1281,57 @@ void Bass::control() {
     s.boardOn = kBoard_ && s.boardClock < (action_ < 0.8 ? 1.5 : 0.4);
     s.boardClock += bdt;
   }
+  // A double stop's plane (dsPlane_): the strings under the shared hair, each bowed along their
+  // crown's chord (the mean of their own angles), the bow rolling there and back in ~15 ms. A string
+  // bowed alone keeps its own angle's sine and cosine, bit for bit.
+  int n = 0;
+  float mean = 0;
+  for (int si = 0; si < kStrings; ++si)
+    if (str_[si].bowOn && bowShared_[si]) ++n, mean += dsAng0_[si];
+  dsShared_ = n;
+  dsBowed_ = 0;
+  for (const Str& s : str_) dsBowed_ += s.bowOn;
+  if (n < 2)  // (no double stop: no force through the hair between strings; a string alone as before)
+    for (int si = 0; si < kStrings; ++si) dsDN_[si] = dsNSlow_[si] = 0;
+  if (dsPlane_) {
+    const float k = float(1 - std::exp(-bdt / 0.015));
+    for (int si = 0; si < kStrings; ++si) {
+      Str& s = str_[si];
+      const float to = n >= 2 && bowShared_[si] ? mean / n : dsAng0_[si];
+      if (dsAng_[si] == to) continue;
+      dsAng_[si] += k * (to - dsAng_[si]);
+      if (std::fabs(dsAng_[si] - dsAng0_[si]) < 1e-5f && to == dsAng0_[si]) {
+        dsAng_[si] = dsAng0_[si];
+        s.bowSin = float(std::sin(-spec_.crown * (si - 1.5)));  // (as the constructor set them)
+        s.bowCos = float(std::cos(-spec_.crown * (si - 1.5)));
+      } else {
+        s.bowSin = std::sin(dsAng_[si]);
+        s.bowCos = std::cos(dsAng_[si]);
+      }
+    }
+  }
+}
+
+// The weak low modes, one sample (setLowModes): F the force down the bridge's legs.
+__attribute__((noinline)) void Bass::stepLowModes(float F) {
+  // (Plucked only, unless PJ_CELLO_LOWMODES_BOWED: under the bow they are not driven, ring out and rest. Driven
+  // there too, the bowed cello's D#2 fundamental +2.1 dB and a double stop's G2 drifted 4 c: the approved bowed
+  // sound changed by more than the 1 dB allowed it.)
+  if (!lowBowed_)
+    for (const Str& s : str_) F = s.bowOn ? 0.0f : F;
+  const float dt = float(dtOut_);
+  float y = 0, vs = 0;
+  for (int i = 0; i < nLow_; ++i) {
+    LowMode& m = low_[i];
+    const float a = m.invM * F - m.d * m.v - m.w2 * m.x;
+    m.v += a * dt;
+    m.x += m.v * dt;
+    y += m.x;
+    vs += m.v;
+  }
+  lowY_ = y;
+  lowV_ = vs;
+  body_.moveFeet(y, vs);  // (both feet alike: the bridge reads them, and the pickup and the top's microphone)
 }
 
 float Bass::sample(float testForce) {
@@ -1044,8 +1358,28 @@ float Bass::sample(float testForce) {
   int shared = 0;
   if (hairK_ > 0 && !elastic_)  // (the elastic bow: one hair under all, its own modes)
     for (int si = 0; si < kStrings; ++si) shared += str_[si].bowOn && bowShared_[si];
+  // (a double stop's hair between its contacts, PJ_DS_HAIR: shaped for the strings' places, on while two strings are
+  // bowed and until its modes have rung out after)
+  if (dsHair_ > 0 && !elastic_) {
+    int n = 0, top = -1;
+    for (int si = 0; si < kStrings; ++si)
+      if (str_[si].bowOn && bowShared_[si]) ++n, top = si;
+    if (n >= 2) {
+      if (top != dsHairTop_ || std::fabs(bowAt_ - dsHairX_) > 0.002) dsHairModes(top);
+      dsHairOn_ = 1;
+    } else if (dsHairOn_) {
+      float e = 0;
+      for (int i = 0; i < kDsHairModes; ++i) e += std::fabs(dhv_[i]) + std::fabs(dhq_[i] * dhw_[i]);
+      if (e < 1e-7f) {
+        for (int i = 0; i < kDsHairModes; ++i) dhq_[i] = dhv_[i] = 0;
+        dsHairOn_ = 0;
+      }
+    }
+  }
   if (elastic_)
     for (int k = 0; k < os_; ++k) stepStrings<false, true>();
+  else if (dsHairOn_)
+    for (int k = 0; k < os_; ++k) stepStrings<false, false, true>();
   else if (shared >= 2)
     for (int k = 0; k < os_; ++k) stepStrings<true, false>();
   else
@@ -1056,7 +1390,19 @@ float Bass::sample(float testForce) {
   const float inv = 1.0f / os_;
   const float feetY = feetYSum_ * inv;
   footForce_ = footBSum_ * inv;
-  float far = body_.step(footForce_ + testForce, footTSum_ * inv);
+  // The top under the feet as a nonlinear spring (PJ_CELLO_BODYNL_DB; off by default, an exploration:
+  // setBodyNl): the arched top, pressed in by the strings' downforce, stiffens as a foot lifts and softens as it
+  // sinks (a quadratic term), and stretches as it bends (a cubic one). Each foot's extra restoring force, from
+  // its displacement the sample before, mixes every mode the feet drive: energy passes between them.
+  float nlB = 0, nlT = 0;
+  if (nlR_ > 0) {
+    const float ub = body_.bassFootW() * nlInvB_, ut = body_.trebleFootW() * nlInvT_;  // (in units of the reference)
+    nlB = -nlFB_ * nlR_ * (nlQ_ * ub * ub + nlC_ * ub * ub * ub);
+    nlT = -nlFT_ * nlR_ * (nlQ_ * ut * ut + nlC_ * ut * ut * ut);
+  }
+  if (fhOn_) stepFhole();
+  float far = body_.step(footForce_ + testForce + nlB, footTSum_ * inv + nlT);
+  far += wingAcc_;  // (the f-holes' wings: setFhole; 0 without)
   if (bankG_ > 0) {  // (the body's upper resonances: src/bodybank.h)
     bank_.step(footForce_ + testForce, footTSum_ * inv);
     far += bankG_ * bank_.out();
@@ -1071,6 +1417,9 @@ float Bass::sample(float testForce) {
     floorLp_ += floorW_ * float(dtOut_) * (floorD_ * floorV_ - floorLp_);  // (and less still above it)
     far -= floorG_ * floorLp_;  // (in phase with the body's own sound under its air resonance)
   }
+  // The weak low modes (setLowModes): driven by the force down the legs, their motion the feet's
+  // too (the strings' bridge from the next sample on, the microphones by it now).
+  if (nLow_ > 0) stepLowModes(feetY + testForce);
   // What is heard, as a jazz bass is recorded: a pickup at the bridge's bass
   // foot (its velocity), a microphone close to an f-hole, and a little of
   // the room (far away: the whole body's volume flow, where the plates and
@@ -1084,7 +1433,7 @@ float Bass::sample(float testForce) {
   const float v = body_.bassFootV();
   const float topAcc = (v - prevFootV_) * float(fsOut_);
   prevFootV_ = v;
-  const float out = micTop_ * topAcc / topLevel_ + micFar_ * far / farLevel_ + micHole_ * body_.fholeSound() / holeLevel_ + micPickup_ * body_.bassFootV() / pickupLevel_;
+  const float out = micTop_ * topAcc / topLevel_ + micFar_ * far / farLevel_ + micHole_ * (body_.fholeSound() + wingAcc_) / holeLevel_ + micPickup_ * body_.bassFootV() / pickupLevel_;
   // To rest: every string still and all that is heard under -140 dB (of a pluck) for a quarter
   // of a second. PJ_BASS_REST=0: never.
   static const bool kRest = knob("PJ_BASS_REST", 1) != 0;
@@ -1092,6 +1441,7 @@ float Bass::sample(float testForce) {
                std::fabs(out) + std::fabs(far / farLevel_) + std::fabs(side_) + std::fabs(topAcc / topLevel_) < 1e-7f;
   if (still)
     for (const Str& s : str_) still &= !s.active;
+  if (still && nLow_ > 0) still = std::fabs(lowV_) < 1e-9f;
   if (!still) {
     calm_ = 0;
   } else if (++calm_ > int(0.25 * fsOut_)) {
@@ -1137,9 +1487,102 @@ static float slopeAt(const float* __restrict q, const float* __restrict slope) {
   return sl;
 }
 
+// A double stop's hair between its contacts (PJ_DS_HAIR; research/double_stops.md 12). The bow's hair lies across
+// both strings: they touch the same hairs, their spacing apart along them (a violin's ~11 mm, the notches'). Each
+// string's friction pulls those hairs along the stroke, and the hair, elastic along its length, carries the pull to
+// the other contact: at once (a wave, ~5 us over 11 mm at ~2 km/s), and as the ribbon's own longitudinal modes
+// (c / 2L ~ 1.5 kHz and its multiples, the stick's give at the head lowering them a little). Each string's speed
+// against the hair is then the bow's plus the hair's at its own place, which its own friction and the other's both
+// move: the slip of one is a kick under the other, through a compliant path, not the bridge's stiff one.
+//   The line: the hairs touching both strings (PJ_DS_HAIR, count), each PJ_DS_HAIR_D (0.16 mm) thick, E PJ_DS_HAIR_E
+// (6 GPa), 1300 kg/m3; held at the frog (the hand), at the head on the stick's give along the hair (PJ_DS_HAIR_STICK,
+// N/m, the camber: an estimate); losses Q PJ_DS_HAIR_Q (10, as the elastic bow's). Modes sin(k x), tan(k L) =
+// -EA k / k_stick; mass rho A (L / 2 - sin(2 k L) / 4 k). The highest bowed string nearest the frog (the player's
+// right hand is on the E string's side), each lower one PJ_DS_HAIR_GAP further towards the head. Modes turning more
+// than ~0.5 rad a step are driven the less (as the elastic bow's: hairModes).
+void Bass::dsHairModes(int top) {
+  const double L = hairLen_, x0 = bowAt_ > 0 ? bowAt_ : 0.5 * L, c = std::sqrt(dhEA_ / dhRhoA_);
+  dsHairX_ = bowAt_, dsHairTop_ = top;
+  static const double kTaper = knob("PJ_DS_HAIR_TAPER", 0.5);
+  for (int si = 0; si < kStrings; ++si) dhY_[si] = 0;
+  for (int n = 0; n < kDsHairModes; ++n) {
+    // (the root of EA z / L cos z + k_stick sin z in ((n + 1/2) pi, (n + 1) pi])
+    double lo = (n + 0.5) * M_PI, hi = (n + 1) * M_PI;
+    auto g = [&](double z) { return dhEA_ * z / L * std::cos(z) + dhStick_ * std::sin(z); };
+    const double glo = g(lo);
+    for (int it = 0; it < 60; ++it) {
+      const double mid = 0.5 * (lo + hi);
+      if ((g(mid) > 0) == (glo > 0)) lo = mid;
+      else hi = mid;
+    }
+    const double z = 0.5 * (lo + hi), k = z / L, w = k * c;
+    const double m = dhRhoA_ * (0.5 * L - std::sin(2 * z) / (4 * k));
+    dhw_[n] = float(w);
+    dhcs_[n] = float(std::cos(w * dt_));
+    dhsn_[n] = float(std::sin(w * dt_));
+    dhdec_[n] = float(std::exp(-0.5 * w / dhQ_ * dt_));
+    dhInvM_[n] = float(1 / m);
+    const double taper = 1 / (1 + std::pow(w * dt_ / kTaper, 6));
+    for (int si = 0; si < kStrings; ++si) {
+      const double x = std::clamp(x0 + dhGap_ * (top - si), 0.005, L - 0.005);
+      dhsh_[si][n] = float(std::sin(k * x) * taper);
+      dhY_[si] += dhsh_[si][n] * dhsh_[si][n] / float(m);
+    }
+  }
+}
+
+// A double stop's normal force through the hair (Bass.h, dsNormal_): each bowed string under the
+// shared hair, its place across the stroke under the hair (towards the top, along the pressing
+// direction); between two neighbours the hair is a line under its tension over their spacing, a
+// spring T / d (x the share of the ribbon touching them, as tilted: setBowTilt): the higher string
+// (nearer the stick) pressed the more, the lower the less, the arm's sum unchanged. The slow part
+// (under 5 Hz, the hand's pace, as PJ_BOW_HAND_HZ) is the player's own balance (BowPlayer's): taken
+// away. Each string then feels its added force in its friction and as a push across the stroke.
+void Bass::dsNormalForces(float dt) {
+  float yp[kStrings] = {}, touch[kStrings] = {};
+  bool on[kStrings] = {};
+  for (int si = 0; si < kStrings; ++si) {
+    const Str& s = str_[si];
+    on[si] = s.bowOn && bowShared_[si];
+    if (!on[si]) {
+      dsDN_[si] = dsNSlow_[si] = 0;
+      continue;
+    }
+    float qy = 0, qz = 0;
+    for (int i = 0; i < kModes; ++i) {
+      qy += s.q[0][i] * s.bowShape[i];
+      qz += s.q[1][i] * s.bowShape[i];
+    }
+    yp[si] = -s.bowCos * qy + s.bowSin * qz;
+    touch[si] = 1 - 0.6f * s.bowTilt;
+  }
+  const float k = dsNormal_ * dsKd_, lp = 2 * float(M_PI) * 5 * dt;
+  for (int si = 0; si < kStrings; ++si) {
+    if (!on[si]) continue;
+    float dn = 0;
+    for (int sj = si - 1; sj <= si + 1; sj += 2)
+      if (sj >= 0 && sj < kStrings && on[sj]) dn += k * 0.5f * (touch[si] + touch[sj]) * (yp[sj] - yp[si]);
+    dsNSlow_[si] += lp * (dn - dsNSlow_[si]);
+    dsDN_[si] = dn - dsNSlow_[si];
+    dsYp_[si] = yp[si];
+  }
+  static const bool kLog = knob("PJ_DS_LOG", 0) > 0;  // (tests: the force's swing against the bow's, ~0.25 s)
+  if (kLog) {
+    static double n = 0, a[kStrings] = {}, b[kStrings] = {}, y[kStrings] = {};
+    for (int si = 0; si < kStrings; ++si)
+      if (on[si]) a[si] += dsDN_[si] * dsDN_[si], b[si] += str_[si].bowF, y[si] += yp[si] * yp[si];
+    if (++n >= 24000) {
+      for (int si = 0; si < kStrings; ++si)
+        if (on[si]) std::fprintf(stderr, "dsnormal string %d: dN rms %.4f N, bow force %.3f N, across rms %.2f um\n", si, std::sqrt(a[si] / n), b[si] / n, 1e6 * std::sqrt(y[si] / n));
+      n = 0;
+      for (int si = 0; si < kStrings; ++si) a[si] = b[si] = y[si] = 0;
+    }
+  }
+}
+
 // One step of the strings, the bow, the tailpiece and the bridge (BassSpec::oversample of them a
 // sample), against the body as the last sample left it.
-template <bool kHairs, bool kElastic>
+template <bool kHairs, bool kElastic, bool kDsHair>
 void Bass::stepStrings() {
   static const bool kProbe = knob("PJ_SLIP_PROBE", 0) > 0;
   if (kProbe) {
@@ -1159,9 +1602,11 @@ void Bass::stepStrings() {
   }
   if (ctl_ == 0) control();
   ctl_ = (ctl_ + 1) & 15;
+  if (slipLog_) slipClock_ += dt_;
   const float dt = float(dt_);
   const float lever = float(kBridgeH_ / kFeet_);
   float Fy = 0, Fz = 0, moment = 0, Ftail = 0, stretchPull = 0;
+  float pullY[kStrings] = {}, pullZ[kStrings] = {}, pullB[kStrings] = {}, pullT[kStrings] = {};  // (each string's slopes at the bridge, its tension, its pull behind it: dsFeet)
   // (a double stop: the hair's motion at the contacts, each string's share; shareBow)
   float hairSum = 0;
   if constexpr (kHairs)
@@ -1172,6 +1617,30 @@ void Bass::stepStrings() {
   float hairVel = 0, hairF = 0;
   if constexpr (kElastic)
     for (int n = 0; n < kHairModes; ++n) hairVel += hsh_[n] * hv_[n];
+  // (a double stop's hair between its contacts, PJ_DS_HAIR: its speed at each bowed string's place before this
+  // step's friction; each string's friction on it)
+  float dhVel[kStrings] = {}, dhF[kStrings] = {};
+  float flickCommon = 0, rockT = 0;  // (PJ_DS_FLICKER's shared draw this step; PJ_TAIL_ROCK's torque)
+  bool flickDrawn = false;
+  if constexpr (kDsHair)
+    for (int si = 0; si < kStrings; ++si)
+      if (str_[si].bowOn && bowShared_[si])
+        for (int n = 0; n < kDsHairModes; ++n) dhVel[si] += dhsh_[si][n] * dhv_[n];
+  if constexpr (kDsHair) {
+    static const bool kLog = knob("PJ_DS_HAIR_LOG", 0) > 0;  // (tests: the hair's speed at each contact against the bow's, each ~0.25 s)
+    if (kLog) {
+      static double n = 0, v2[kStrings] = {}, b[kStrings] = {};
+      for (int si = 0; si < kStrings; ++si) v2[si] += dhVel[si] * dhVel[si], b[si] += std::fabs(str_[si].bowV);
+      if (++n >= 24000) {
+        for (int si = 0; si < kStrings; ++si)
+          if (b[si] > 0) std::fprintf(stderr, "dshair string %d: hair speed rms %.2f mm/s, bow %.1f mm/s, give %.4f m/(N s)\n", si, 1e3 * std::sqrt(v2[si] / n), 1e3 * b[si] / n, dhY_[si]);
+        n = 0;
+        for (int si = 0; si < kStrings; ++si) v2[si] = b[si] = 0;
+      }
+    }
+  }
+  // (a double stop's normal force through the hair between neighbouring strings: Bass.h, dsNormal_)
+  if (dsNormal_ > 0 && dsShared_ >= 2) dsNormalForces(dt);
   for (int si = 0; si < kStrings; ++si) {
     Str& s = str_[si];
     if (!s.active) continue;
@@ -1230,7 +1699,9 @@ void Bass::stepStrings() {
           vy += s.v[0][i] * s.bowShape[i];
           vz += s.v[1][i] * s.bowShape[i];
         }
-        const float vh = s.bowSin * (vy + dt * s.bowBr * ay_) + s.bowCos * (vz + dt * s.bowBr * az_);
+        float bay = ay_, baz = az_;
+        if (slipX_) bay += slipK1_ * crossY_[si], baz += slipK1_ * crossZ_[si];  // (PJ_DS_SLIPK: the other strings' push on the bridge, more)
+        const float vh = s.bowSin * (vy + dt * s.bowBr * bay) + s.bowCos * (vz + dt * s.bowBr * baz);
         // The string also rolls under the hair: it twists (its surface ahead
         // of its middle by bowTw), a well-damped spring: at once it gives
         // yt f (torsional waves running off along the string, mostly lost);
@@ -1241,9 +1712,16 @@ void Bass::stepStrings() {
         // (the elastic bow: the hair's own give at the contact, taken with the string's)
         float Y = dt * s.invModalMass * s.bowSum + yt;
         if constexpr (kElastic) Y += dt * hY_;
+        if constexpr (kDsHair)
+          if (bowShared_[si]) Y += dt * dhY_[si];  // (the hair's own give at this string's place)
         // The rosin is not even along the hair: the grip flickers (the bow's
         // hiss), a noise through a low-pass.
-        s.bowNoise += noiseK_ * (rng_.uniform() - s.bowNoise);
+        if (dsFlickB_ > 0 && dsShared_ >= 2 && bowShared_[si]) {  // (PJ_DS_FLICKER: one rosin under a double stop)
+          if (!flickDrawn) flickCommon = rng_.uniform(), flickDrawn = true;
+          s.bowNoise += noiseK_ * (dsFlickA_ * rng_.uniform() + dsFlickB_ * flickCommon - s.bowNoise);
+        } else {
+          s.bowNoise += noiseK_ * (rng_.uniform() - s.bowNoise);
+        }
         static const float kBowNoise = float(knob("PJ_BOW_NOISE", 0.5));
         // (the elastic bow's stage 2: the force is the hair's spring across, as the stick and the
         // string under it move; the arm presses with the force asked: normalForce)
@@ -1254,7 +1732,8 @@ void Bass::stepStrings() {
           if (s.bowV * s.bowVTo > 0 && std::fabs(s.bowV) > 0.9f * to) s.bowTurn = 0;
           else turnK = std::max(kTurnFloor, std::fabs(s.bowV) / std::max(1e-4f, std::min(s.bowTurn, to)));
         }
-        const float base = kElastic && elastic_ >= 2 ? normalForce(si, s, vy, vz, turnK, dt) : s.bowF;
+        float base = kElastic && elastic_ >= 2 ? normalForce(si, s, vy, vz, turnK, dt) : s.bowF;
+        if (dsDN_[si] != 0) base = std::max(0.0f, base + dsDN_[si]);  // (a double stop: its share of the arm's weight now)
         float Fn = base * (1 + kBowNoise * s.bowNoise);
         // (BassSpec::gripFlicker: how much of that flicker reaches the grip's limit and the slip's
         // own speed, which decide when the string lets go and is caught; the friction while it
@@ -1271,6 +1750,7 @@ void Bass::stepStrings() {
         if constexpr (kHairs)
           if (bowShared_[si]) a -= hairSum - hairV_[si];
         if constexpr (kElastic) a -= hairVel;  // (the elastic bow: the hair's own speed under the string)
+        if constexpr (kDsHair) a -= dhVel[si];  // (PJ_DS_HAIR: the hair's speed at this string's place)
         const float A = std::fabs(a), sg = a > 0 ? 1.0f : -1.0f;
         const bool canStick = A <= Y * Fd * kMuS;
         // Slipping at speed u > 0 (the same way as a): u = A - Y Fd mu(u),
@@ -1282,6 +1762,16 @@ void Bass::stepStrings() {
         const bool wasSlipping = s.slipping;
         s.slipping = s.slipping ? canSlip || !canStick : !canStick;
         s.releases += !wasSlipping && s.slipping;  // (each release: once a period in Helmholtz's motion)
+        if (slipLog_) {  // (tests, PJ_SLIP_LOG: each release, its string and moment: where the grip's margin crossed, within the step)
+          const float m = A - Y * Fd * kMuS;
+          if (!wasSlipping && s.slipping) {
+            const float pm = slipM_[si];
+            const double fr = pm < 0 && m > pm ? double(-pm / (m - pm)) : 1.0;
+            const double r[2] = {double(si), slipClock_ - (1 - fr) * dt_};
+            std::fwrite(r, sizeof r, 1, slipLog_);
+          }
+          slipM_[si] = m;
+        }
         // (tests, PJ_SLIP_PROBE=1: the hair's releases counted between PJ_SLIP_T0 and PJ_SLIP_T1 s,
         // with the bow's mean force, speed and place, printed once at T1 to stderr: tools/test.py strings)
         static const bool kProbe = knob("PJ_SLIP_PROBE", 0) > 0;
@@ -1296,6 +1786,7 @@ void Bass::stepStrings() {
         const float f = s.slipping ? -sg * Fn * (kMuD + (kMuS - kMuD) / (1 + std::max(u, 0.0f) / kMuV)) : -a / Y;
         s.bowTw += dt * (yt * f - back);
         if constexpr (kElastic) hairF += f;  // (the elastic bow: -f on the hair)
+        if constexpr (kDsHair) dhF[si] = bowShared_[si] ? f : 0.0f;
         if (kProbe && !wasSlipping && s.slipping) {  // (PJ_SLIP_PROBE: Guettler's criterion, the start)
           const double per = s.len / (s.def.f0 * s.def.length);
           if (atkLast_[si] >= 0 && std::fabs((probeT_ - atkLast_[si]) / per - 1) < 0.1) {
@@ -1316,6 +1807,11 @@ void Bass::stepStrings() {
           // (PJ_BOW_ACROSS_PUSH 0: not, the force across only pressing the friction: tests, which of the two moves the partials)
           static const float kPush = float(knob("PJ_BOW_ACROSS_PUSH", 1));
           const float p = kPush * (nN_[si] - nSlow_[si]) * s.invModalMass;
+          drive[0] -= p * s.bowCos;
+          drive[1] += p * s.bowSin;
+        }
+        if (dsDN_[si] != 0) {  // (a double stop: the hair between the strings pushes this one towards the top, or lets it up)
+          const float p = dsDN_[si] * s.invModalMass;
           drive[0] -= p * s.bowCos;
           drive[1] += p * s.bowSin;
         }
@@ -1366,7 +1862,8 @@ void Bass::stepStrings() {
     // string plucked lately: the others do not ring along).
     const bool touched = s.touchClock < s.touchDur;
     s.touchClock += dt_;
-    const float acc[2] = {ay_, az_};
+    float acc[2] = {ay_, az_};
+    if (slipX_ && s.bowOn) acc[0] += slipK1_ * crossY_[si], acc[1] += slipK1_ * crossZ_[si];  // (PJ_DS_SLIPK)
     const float accOn = kSymp_ || s.fingerClock < 10.0 ? 1.0f : 0.0f;
     float slope[2] = {0, 0};
     // (Each mode on its own: vectorised (the arrays apart: restrict), every mode's arithmetic as
@@ -1409,22 +1906,28 @@ void Bass::stepStrings() {
     Fy += fy;
     Fz += fz;
     moment += fy * s.notch;
+    pullY[si] = slope[0];  // (dsFeet: the pull worked out again there, this step's own arithmetic untouched)
+    pullZ[si] = slope[1];
+    pullT[si] = T;
     // Behind the bridge.
     if (kAfter_) {
       float sb = 0, st = 0;
+      const float atS = at_ + s.notch * rockA_;  // (PJ_TAIL_ROCK: this string's end on the tailpiece; rockA_ 0 without it)
       for (int i = 0; i < kAfter; ++i) {
-        const float vv = s.av[i] + dt * (s.aInB[i] * ay_ + s.aInT[i] * at_);
+        const float vv = s.av[i] + dt * (s.aInB[i] * ay_ + s.aInT[i] * atS);
         const float x = s.aq[i] * s.aw[i];
         s.aq[i] = s.adecay[i] * (x * s.acs[i] + vv * s.asn[i]) / s.aw[i];
         s.av[i] = s.adecay[i] * (vv * s.acs[i] - x * s.asn[i]);
         sb += s.aq[i] * s.aSlopeB[i];
         st += s.aq[i] * s.aSlopeT[i];
       }
-      const float lean = (uy_ - ut_) / float(kAfterLen_);
+      const float lean = (uy_ - ut_ - s.notch * rockTh_) / float(kAfterLen_);
       const float fb = -float(s.def.tension) * (sb + lean);
       Fy += fb;
       moment += fb * s.notch;
+      pullB[si] = fb;
       Ftail += float(s.def.tension) * (st + lean);
+      if (tailRockI_ > 0) rockT += s.notch * float(s.def.tension) * (st + lean);
     }
   }
   // The elastic bow's hair along the stroke: driven by every string's friction (-f) at the contact,
@@ -1436,11 +1939,26 @@ void Bass::stepStrings() {
       hv_[n] = hdec_[n] * (vv * hcs_[n] - x * hsn_[n]);
     }
   }
+  // (PJ_DS_HAIR: the hair between the contacts, pushed back by each string's friction at its place, -f)
+  if constexpr (kDsHair) {
+    for (int n = 0; n < kDsHairModes; ++n) {
+      float F = 0;
+      for (int si = 0; si < kStrings; ++si) F += dhF[si] * dhsh_[si][n];
+      const float vv = dhv_[n] - dt * F * dhInvM_[n], x = dhq_[n] * dhw_[n];
+      dhq_[n] = dhdec_[n] * (x * dhcs_[n] + vv * dhsn_[n]) / dhw_[n];
+      dhv_[n] = dhdec_[n] * (vv * dhcs_[n] - x * dhsn_[n]);
+    }
+  }
   // The tailpiece on its cord.
   if (kAfter_ && kTail_) {
     at_ = (Ftail - kTailK * ut_ - kTailC * vt_) / kTailM;
     vt_ += at_ * dt;
     ut_ += vt_ * dt;
+    if (tailRockI_ > 0) {  // (PJ_TAIL_ROCK: the tailpiece turning about its long axis, the strings' ends on it)
+      rockA_ = (rockT - tailRockK_ * rockTh_ - tailRockC_ * rockW_) / tailRockI_;
+      rockW_ += rockA_ * dt;
+      rockTh_ += rockW_ * dt;
+    }
   } else {
     at_ = 0;
   }
@@ -1472,6 +1990,25 @@ void Bass::stepStrings() {
   const float vby = 0.5f * (body_.bassFootV() + body_.trebleFootV());
   const float vbz = lever * (body_.bassFootV() - body_.trebleFootV());
   float feetY, feetZ;  // what goes down the legs
+  // (tests, PJ_BRIDGE_PROBE=t s: a 1e-6 N s push sideways (z) on the bridge's top at t, and the top's
+  // velocity, z and y, written each step for 0.5 s to PJ_BRIDGE_PROBE_OUT, float32 pairs: its admittance
+  // at the strings' termination, as a string sees it, the body and the other strings included)
+  static const double kBProbe = knob("PJ_BRIDGE_PROBE", -1);
+  if (kBProbe >= 0) {
+    static double t = 0;
+    static FILE* out = nullptr;
+    if (t < kBProbe && t + dt_ >= kBProbe) {
+      Fz += float(1e-6 / dt_);
+      const char* fn = std::getenv("PJ_BRIDGE_PROBE_OUT");
+      out = std::fopen(fn ? fn : "bridgeprobe.f32", "wb");
+    }
+    if (out) {
+      const float r[2] = {vz_, vy_};
+      std::fwrite(r, sizeof r, 1, out);
+      if (t > kBProbe + 0.5) std::fclose(out), out = nullptr;
+    }
+    t += dt_;
+  }
   if (kBridge_) {
     const float sy = -kKy * (uy_ - by) - kCy * (vy_ - vby);
     const float sz = -kKz * (uz_ - bz) - kCz * (vz_ - vbz);
@@ -1499,6 +2036,86 @@ void Bass::stepStrings() {
   srcSum_ += Fz;  // (tests: the strings' sideways pull on the bridge, before the bridge and the body)
   footBSum_ += 0.5f * feetY + lever * feetZ - tilt;
   footTSum_ += 0.5f * feetY - lever * feetZ + tilt;
+  slipX_ = false;
+  if ((dsImd_ > 0 || slipK1_ != 0) && dsBowed_ >= 2) dsFeet(pullY, pullZ, pullT, pullB, dt, lever);  // (two strings bowed: their meeting in the feet)
+}
+
+// Two strings bowed together meet in the bridge's feet (PJ_DS_IMD; research/double_stops.md): the one
+// violin's combination tones. A dyad played on one violin radiates tones at h f1 + k f2 that two
+// violins, or the two notes recorded apart and summed, do not (Caselli et al. 2020, Savart Journal:
+// ~40 dB under the strongest partial, 20 dB and more over the noise around them, at every interval
+// tried; Lohri et al. 2011: a shaker's two tones on the body alone make them too). Where exactly is
+// not known (the bridge, the top, the post: not the bow, by their electromagnetically driven
+// strings); here it is the feet's contact with the top, pressed by the strings' down-bearing (~40 N a
+// foot on the violin): a contact stiffening under load (a Hertzian one's give grows as F^(2/3)) adds
+// to each foot's force a part in its square, (kappa / F0) dF^2. A string's own square was in its
+// measured single-note sound all along (as its own push on the hair, Bass::shareBow): only the
+// strings' products are added, 2 (kappa / F0) sum dF_i dF_j, so a string bowed alone is as before, bit for
+// bit. Each string's share of each foot's force: its pull through a copy of the bridge's top
+// on its legs (the feet held), as the bridge passes it; tilt by its notch. kappa (PJ_DS_IMD) 1: fitted to
+// Caselli's spectra (the violin's thirds, sixths and fifths at mf: the strongest products 33 .. 49 dB
+// under the strongest partial, 16 .. 30 dB over the noise around them); a Hertzian contact carrying the
+// whole of the foot's give would give 1/6: so it stands for the body's nonlinearity as a whole, lumped
+// in its feet. A quadratic: at pp the products fall twice as fast as the notes. Bowed strings only (a
+// pizzicato double stop as before).
+//   Only the strings bowed now take part (the open strings ringing along are left as they were).
+//   Only their vibrations: each string's slow load on each foot (the bow's push and pull, its mean
+// sideways force; under ~2 Hz, PJ_DS_IMD_SLOW, 0.08 s, 0: kept) is taken away before the products. Kept,
+// it entered them as a steady factor on the other string's partials, a gain and not a combination tone:
+// the violin's D4 under F#4 1.1 dB louder at kappa 4, its partials' frequencies unmoved (2026-12-05).
+// (The contact's stiffness under the static load is in F0 already; the bow's ~1 N of 40 changes it by
+// little.)
+// (The pull is worked out here again from the slopes and tension stepStrings kept: written there,
+// its own sums were compiled otherwise and a single note was no longer bit for bit as before.)
+__attribute__((noinline)) void Bass::dsFeet(const float* slopeY, const float* slopeZ, const float* tension, const float* pullB, float dt, float lever) {
+  float pullY[kStrings], pullZ[kStrings];
+  for (int si = 0; si < kStrings; ++si) {
+    pullY[si] = -tension[si] * (slopeY[si] + uy_ / float(str_[si].len)) + pullB[si];
+    pullZ[si] = -tension[si] * (slopeZ[si] + uz_ / float(str_[si].len));
+  }
+  float B = 0, T = 0, B2 = 0, T2 = 0;
+  const float slowK = dsSlowA_ * dt;
+  for (int si = 0; si < kStrings; ++si) {
+    if (!str_[si].bowOn) {
+      shY_[si] = shVY_[si] = shZ_[si] = shVZ_[si] = shAY_[si] = shAZ_[si] = 0;
+      dsSlowOn_[si] = false;
+      continue;
+    }
+    float fy = pullY[si], fz = pullZ[si];
+    if (kBridge_) {
+      const float ay = (pullY[si] - kKy * shY_[si] - kCy * shVY_[si]) / kBridgeM;
+      const float az = (pullZ[si] - kKz * shZ_[si] - kCz * shVZ_[si]) / kBridgeM;
+      shAY_[si] = ay, shAZ_[si] = az;
+      shVY_[si] += ay * dt;
+      shY_[si] += shVY_[si] * dt;
+      shVZ_[si] += az * dt;
+      shZ_[si] += shVZ_[si] * dt;
+      fy = kKy * shY_[si] + kCy * shVY_[si];
+      fz = kKz * shZ_[si] + kCz * shVZ_[si];
+    }
+    const float tilt = pullY[si] * str_[si].notch / float(kFeet_);
+    float b = 0.5f * fy + lever * fz - tilt, t = 0.5f * fy - lever * fz + tilt;
+    if (dsSlowA_ > 0) {
+      if (!dsSlowOn_[si]) dsSlowB_[si] = b, dsSlowT_[si] = t, dsSlowOn_[si] = true;
+      dsSlowB_[si] += slowK * (b - dsSlowB_[si]);
+      dsSlowT_[si] += slowK * (t - dsSlowT_[si]);
+      b -= dsSlowB_[si];
+      t -= dsSlowT_[si];
+    }
+    B += b, T += t, B2 += b * b, T2 += t * t;
+  }
+  if (slipK1_ != 0 && kBridge_) {  // (PJ_DS_SLIPK: each bowed string's termination pushed by the others' share, x (K - 1) more)
+    float sy = 0, sz = 0;
+    for (int si = 0; si < kStrings; ++si) sy += shAY_[si], sz += shAZ_[si];
+    for (int si = 0; si < kStrings; ++si) crossY_[si] = sy - shAY_[si], crossZ_[si] = sz - shAZ_[si];
+    slipX_ = true;
+  }
+  if (dsImd_ <= 0) return;
+  const float g = dsImd_ / dsF0_;
+  const float dB = g * (B * B - B2), dT = g * (T * T - T2);
+  footBSum_ += dB;
+  footTSum_ += dT;
+  feetYSum_ += dB + dT;
 }
 
 }  // namespace pajupilli
