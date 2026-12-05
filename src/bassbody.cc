@@ -90,7 +90,7 @@ void BassBody::prepare() {
     modes_.reset();
     return;
   }
-  modes_ = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, airKs_, postBehind(d_), sides_});
+  modes_ = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, airKs_, postBehind(d_), sides_, plugs_});
   zr_.assign(modes_->groups.size(), BodyModes::v16{});
   zi_.assign(modes_->groups.size(), BodyModes::v16{});
   std::memset(phi_, 0, sizeof phi_);
@@ -111,6 +111,7 @@ float BassBody::stepModes(float bassFoot, float trebleFoot) {
     phi[r] = s;
   }
   std::memcpy(phi_, phi, sizeof phi);
+  if (!m.plug.empty()) return stepModesPlugs(phi, bassFoot, trebleFoot);
   // The modes, 16 at a time: each output's share of their states, then their step.
   v16 acc[kO] = {};
   const int ng = int(m.groups.size());
@@ -137,6 +138,55 @@ float BassBody::stepModes(float bassFoot, float trebleFoot) {
   feet_[1] = y[7];
   feet_[2] = y[8];
   feet_[3] = y[9];
+  return y[0];
+}
+
+// stepModes with the f-holes' plugs as inputs and outputs too (setPlugs: BodyModes::plug); phi: the low-passes'
+// states as stepModes found them from the feet alone, the plugs' pushes added here.
+float BassBody::stepModesPlugs(float* phi, float bassFoot, float trebleFoot) {
+  using v16 = BodyModes::v16;
+  const BodyModes& m = *modes_;
+  constexpr int kG = BodyModes::kGlobal, kO = BodyModes::kOut, kP = BodyModes::kPlugOut;
+  const float p0 = push_[0], p1 = push_[1];
+  for (int r = 0; r < kG; ++r) phi[r] += m.qsPlug[r][0] * p0 + m.qsPlug[r][1] * p1;
+  std::memcpy(phi_, phi, sizeof phi_);
+  v16 acc[kO] = {}, accP[kP] = {};
+  const int ng = int(m.groups.size());
+  for (int g = 0; g < ng; ++g) {
+    const BodyModes::Group& c = m.groups[g];
+    const BodyModes::PlugGroup& cp = m.plug[g];
+    const v16 zr = zr_[g], zi = zi_[g];
+    for (int o = 0; o < kO; ++o) acc[o] += c.wr[o] * zr - c.wi[o] * zi;
+    for (int o = 0; o < kP; ++o) accP[o] += cp.wr[o] * zr - cp.wi[o] * zi;
+    zr_[g] = c.lr * zr - c.li * zi + c.b0r * bassFoot + c.b1r * trebleFoot + cp.b2r * p0 + cp.b3r * p1;
+    zi_[g] = c.lr * zi + c.li * zr + c.b0i * bassFoot + c.b1i * trebleFoot + cp.b2i * p0 + cp.b3i * p1;
+  }
+  float y[kO];
+  for (int o = 0; o < kO; ++o) {
+    float s = m.d[o][0] * bassFoot + m.d[o][1] * trebleFoot + m.dPlug[o][0] * p0 + m.dPlug[o][1] * p1;
+    for (int l = 0; l < 16; ++l) s += acc[o][l];
+    for (int r = 0; r < kG; ++r) s += m.e[o][r] * phi[r];
+    y[o] = s;
+  }
+  float yp[kP];
+  for (int o = 0; o < kP; ++o) {
+    float s = m.dOut[o][0] * bassFoot + m.dOut[o][1] * trebleFoot + m.dOut[o][2] * p0 + m.dOut[o][3] * p1;
+    for (int l = 0; l < 16; ++l) s += accP[o][l];
+    yp[o] = s;
+  }
+  fhole_ = y[1];
+  side_ = y[2];
+  dip_[0] = y[3];
+  dip_[1] = y[4];
+  dip_[2] = y[5];
+  feet_[0] = y[6];
+  feet_[1] = y[7];
+  feet_[2] = y[8];
+  feet_[3] = y[9];
+  plugV_[0] = yp[0];
+  plugV_[1] = yp[1];
+  plugPh_[0] = yp[2];
+  plugPh_[1] = yp[3];
   return y[0];
 }
 

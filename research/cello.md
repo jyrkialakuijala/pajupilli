@@ -924,3 +924,12 @@ The double stops' combination tones come from both the nonlinear top and the oth
 (`PJ_DS_IMD`, research/double_stops.md 8): together 1-3 dB over either alone, the top stronger on the third-order
 lines, the feet on the difference tone. Heard as both, either alone and neither (C3+E3, G2+E3, A2+F3):
 "cello_ds_both.wav is nice" (2026-12-05). Both stay on.
+**The f-holes' flow on the modes (2026-12-06).** The body's modes now take the f-holes' plugs as two more inputs (a
+pressure pushing each plug, a force p A / 2 on it) and give four more outputs (each plug's velocity; the pressure
+inside at each, -kappa x its cells' volume as the grid's ph), built only when asked (`BodyParams::plugs`,
+`BassBody::setPlugs`, `BodyModes::plug`): the other bowed instruments' modes and step are as before. The cello asks
+for them when the f-holes' flow is on; `PJ_FHOLE_GRID=1` runs the grid instead. Against the grid, the low phrase:
+the flow's linear parts alone (no loss) -64 dB pizzicato, -71 dB bowed; the whole default -50 dB; every band within
+0.05 dB to 6 kHz, 6-12 kHz ~0.8 dB under, as the plain body's modes are against its grid there (1.1 dB at 6-10 kHz,
+approved since 2026-11-20). Cost: 12.5 against 11.4 G instructions for the phrase without the flow (the grid 40 G);
+the test's real-time margin 764 ns a sample (the grid 1901). The open G2 pizzicato and double stops as on the grid.

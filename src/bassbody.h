@@ -110,11 +110,13 @@ class BassBody {
   // What a close microphone at an f-hole hears: the air plugs' own flow's
   // acceleration (not cancelled by the plates, as it is far away).
   float fholeSound() const { return fhole_; }
-  // The f-holes' air as the grid has it (PJ_BODY_GRID=1 only: the modes have no plug of their own), for the
+  // The f-holes' air (the grid's own, or the modes' after setPlugs), for the
   // flow's own losses and turbulence (Bass::setFhole, an exploration): each plug's velocity (m/s, outward;
   // [0] the bass side's), the pressure inside at it (Pa) the step before, and a pressure added at it from
   // the next step on (Pa, outward), held until set again.
   bool grid() const { return !modes_; }
+  // The modes with the plugs as inputs and outputs too (BodyModes::plug): the f-holes' flow then runs on the modes.
+  void setPlugs(bool on) { plugs_ = on; dirty_ = true; }
   float plugVel(int s) const { return plugV_[s]; }
   float plugPress(int s) const { return plugPh_[s]; }
   float plugArea() const { return d_.plugArea; }
@@ -156,6 +158,7 @@ class BassBody {
   const BodyData& d_;
   float stepOne(float bassFoot, float trebleFoot);
   float stepModes(float bassFoot, float trebleFoot);
+  float stepModesPlugs(float* phi, float bassFoot, float trebleFoot);  // (setPlugs)
   std::shared_ptr<const BodyModes> modes_;
   std::vector<BodyModes::v16> zr_, zi_;  // the modes' states (re, im), 16 a group
   float phi_[BodyModes::kGlobal] = {};
@@ -176,6 +179,7 @@ class BassBody {
   // The air slugs between the cells: [i + 1] between cells i and i + 1 ([0] and [16]: walls).
   float plugW_[2] = {}, plugV_[2] = {};
   float plugPh_[2] = {}, push_[2] = {};  // (pushPlugs)
+  bool plugs_ = false;  // (setPlugs)
   float slugW_[2][bassdata::kNX + 1] = {}, slugV_[2][bassdata::kNX + 1] = {};
   float crossW_[bassdata::kNX] = {}, crossV_[bassdata::kNX] = {}, crossInv_[bassdata::kNX] = {};  // from the bass side to the treble side
   float crossArea_ = 0, holeY_ = 0;

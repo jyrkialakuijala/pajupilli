@@ -449,8 +449,8 @@ void Bass::setBodyNl(const BassSpec& sp) {
 // between them; the wings (the flaps beside the holes' eyes) can take some of it into the wood; masters carve them
 // thinner, scooped. Measured in the model (C3-B3 held, no vibrato): the holes' air swings 0.7-1.5 m/s on loud notes,
 // ~1 mm each way, 10-19 % of a 7 mm slot, past a sharp edge's rounding, where an orifice's flow separates and sheds.
-// Three parts, on for the cello since the owner heard them (PJ_FHOLE=0 none), its body then run as the grid (the
-// modes have no plug):
+// Three parts, on for the cello since the owner heard them (PJ_FHOLE=0 none), on the body's modes with its plugs
+// (BodyModes::plug):
 //   - the loss (PJ_FHOLE_LOSS, x; 1: a sharp-edged hole, discharge coefficient 0.6): -rho u|u| / (2 Cd^2) on each
 //     hole's air, u its speed through the real opening (PJ_FHOLE_AREA cm^2 for both, 25 [E]; the model's plug is
 //     the fit's, 208 cm^2, with the same volume flow);
@@ -473,9 +473,12 @@ void Bass::setFhole(const BassSpec& sp) {
   fhTurb_ = tdb < -150 ? 0.0f : float(std::pow(10.0, tdb / 20));
   const double wings = knob("PJ_FHOLE_WINGS", 1);
   if (fhLoss_ <= 0 && fhTurb_ <= 0 && wings <= 0) return;
-  // (The modes have no plug of their own: this cello's body runs as its grid, ~13 x the modes' cost: 1.8 against
-  // 0.14 us a sample.)
-  body_.setGrid(true);
+  // (The body's modes with the plugs as two more inputs and four more outputs, BodyModes::plug; PJ_FHOLE_GRID=1: the
+  // grid instead, as first built, ~13 x the modes' cost.)
+  if (knob("PJ_FHOLE_GRID", 0) > 0)
+    body_.setGrid(true);
+  else
+    body_.setPlugs(true);
   fhOn_ = true;
   fhRatio_ = float(body_.plugArea() / (knob("PJ_FHOLE_AREA", 25) * 1e-4));
   const double lo = knob("PJ_FHOLE_TURB_LO", 200), hi = knob("PJ_FHOLE_TURB_HI", 4000);

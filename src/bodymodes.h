@@ -43,6 +43,7 @@ struct BodyParams {
   float plateK, airKs;     // BassBody::setVariation
   float postBehind;        // the post's place (the design's, or PJ_POST_BEHIND)
   bool sides;              // PJ_AIR_SIDES
+  bool plugs = false;      // the f-holes' plugs as inputs and outputs too (BassBody::setPlugs)
   bool operator<(const BodyParams& o) const;
 };
 
@@ -57,6 +58,18 @@ struct BodyModes {
     v16 wr[kOut], wi[kOut];
   };
   std::vector<Group> groups;
+  // The f-holes' plugs (BodyParams::plugs; empty without): a pressure pushing each plug ([0] the bass side's) as two
+  // more inputs, and four more outputs: each plug's velocity, the pressure inside at each (as the grid's ph); the
+  // groups' modes in the same order. The outputs above from the plugs' pushes, and the four from all four inputs.
+  static constexpr int kPlugOut = 4;
+  struct alignas(64) PlugGroup {
+    v16 b2r, b2i, b3r, b3i;
+    v16 wr[kPlugOut], wi[kPlugOut];
+  };
+  std::vector<PlugGroup> plug;
+  float dPlug[kOut][2] = {};         // each output straight from the two pushes
+  float dOut[kPlugOut][4] = {};      // the plugs' outputs straight from the feet and the pushes
+  float qsPlug[kGlobal][2] = {};     // the low-passes driven by the pushes
   int modes = 0, total = 0;  // (kept; all of them)
   float d[kOut][2] = {};               // the feet's forces straight to each output
   float e[kOut][kGlobal] = {};         // the low-passes' own states in each output

@@ -280,6 +280,7 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
     }
   }
   const int footB = nodeIdx[0][d.bassJ][d.bridgeI], footT = nodeIdx[0][d.trebleJ][d.bridgeI];
+  const int plugDof[2] = {n - 2, n - 1};  // (the plugs: the last two degrees of freedom)
 
   // --- Mass-weighted coordinates (x = mu^-1/2 y), the post's direction removed by a
   // Householder reflection Q (its column e is the post's direction; the others span the rest).
@@ -416,7 +417,7 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
       h6[5 * n] = 0.5 * double(d.depth) * q;
     }
   }
-  std::vector<double> HU(size_t(6) * m, 0.0), HUC(size_t(6) * m, 0.0), beta2(size_t(m) * 2);
+  std::vector<double> HU(size_t(6) * m, 0.0), HUC(size_t(6) * m, 0.0), beta2(size_t(m) * 4);
   for (int o = 0; o < 6; ++o)
     for (int r = 0; r < n; ++r) {
       const double hr = H[size_t(o) * n + r];
@@ -429,20 +430,23 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
       for (int k = 0; k < m; ++k) HUC[size_t(o) * m + k] += x * Cp[size_t(l) * m + k];
     }
   for (int q = 0; q < m; ++q) {
-    beta2[q * 2] = U[size_t(footB) * m + q];
-    beta2[q * 2 + 1] = U[size_t(footT) * m + q];
+    beta2[q * 4] = U[size_t(footB) * m + q];
+    beta2[q * 4 + 1] = U[size_t(footT) * m + q];
+    // (the plugs: a pressure p on a plug is a force p A / 2 on it, the grid's (ph + push) A invM on its mass)
+    beta2[q * 4 + 2] = 0.5 * double(d.plugArea) * U[size_t(plugDof[0]) * m + q];
+    beta2[q * 4 + 3] = 0.5 * double(d.plugArea) * U[size_t(plugDof[1]) * m + q];
   }
-  double Dacc[6][2] = {};
+  double Dacc[6][4] = {};
   for (int o = 0; o < 6; ++o)
     for (int q = 0; q < m; ++q)
-      for (int k = 0; k < 2; ++k) Dacc[o][k] += HU[size_t(o) * m + q] * beta2[q * 2 + k];
+      for (int k = 0; k < 4; ++k) Dacc[o][k] += HU[size_t(o) * m + q] * beta2[q * 4 + k];
 
   // --- One step (of the grid's substeps) in the undamped modes: per mode (eta, zeta),
   //   zeta' = zeta + h (-w^2 eta - Ch zeta + beta u),  eta' = eta + h zeta'.
   // Each mode's own 2 x 2 step diagonalised (V_k, energy-normalised columns): T = V^-1 A V is
   // diagonal but for the losses' couplings between modes, -h Ch_kl (V_k^-1 [h 1]^T) (row 1 of V_l).
   const int N = 2 * m;
-  std::vector<cd> T(size_t(N) * N, cd(0)), Bt(size_t(N) * 2), Ct(size_t(10) * N);
+  std::vector<cd> T(size_t(N) * N, cd(0)), Bt(size_t(N) * 4), Ct(size_t(14) * N);
   std::vector<cd> pk(N), ql(N);  // [2k + a]
   for (int k = 0; k < m; ++k) {
     const double w2k = om2[k], ck = Ch[size_t(k) * m + k];
@@ -469,7 +473,7 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
     for (int a = 0; a < 2; ++a) {
       pk[2 * k + a] = Vi[a][0] * h + Vi[a][1];
       ql[2 * k + a] = V[1][a];
-      for (int in = 0; in < 2; ++in) Bt[size_t(2 * k + a) * 2 + in] = h * beta2[k * 2 + in] * pk[2 * k + a];
+      for (int in = 0; in < 4; ++in) Bt[size_t(2 * k + a) * 4 + in] = h * beta2[k * 4 + in] * pk[2 * k + a];
       // (per step: the accelerations from the state before it; the feet from the state after it)
       for (int o = 0; o < 6; ++o)
         Ct[size_t(o) * N + 2 * k + a] = -HU[size_t(o) * m + k] * w2k * V[0][a] - HUC[size_t(o) * m + k] * V[1][a];
@@ -477,6 +481,18 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
       Ct[size_t(7) * N + 2 * k + a] = U[size_t(footT) * m + k] * V[0][a];
       Ct[size_t(8) * N + 2 * k + a] = U[size_t(footB) * m + k] * V[1][a];
       Ct[size_t(9) * N + 2 * k + a] = U[size_t(footT) * m + k] * V[1][a];
+      // (the plugs: each one's velocity; the pressure at each, -kappa x its cells' volume, as the grid's ph)
+      for (int sd = 0; sd < 2; ++sd) {
+        Ct[size_t(10 + sd) * N + 2 * k + a] = U[size_t(plugDof[sd]) * m + k] * V[1][a];
+        const int c0 = P.sides ? sd * kNX : 0, bi = d.bridgeI;
+        double pr = 0;
+        if (d.holeCells >= 3)
+          pr = 0.25 * kappa[c0 + bi - 1] * GU[size_t(c0 + bi - 1) * m + k] + 0.5 * kappa[c0 + bi] * GU[size_t(c0 + bi) * m + k] +
+               0.25 * kappa[c0 + bi + 1] * GU[size_t(c0 + bi + 1) * m + k];
+        else
+          pr = kappa[c0 + bi] * GU[size_t(c0 + bi) * m + k];
+        Ct[size_t(12 + sd) * N + 2 * k + a] = -pr * V[0][a];
+      }
     }
   }
   for (int k = 0; k < m; ++k)
@@ -530,7 +546,7 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
         ti = x + y * s21;
         tj = x * s12 + y;
       }
-      for (int o = 0; o < 10; ++o) {
+      for (int o = 0; o < 14; ++o) {
         cd& ti = Ct[size_t(o) * N + i];
         cd& tj = Ct[size_t(o) * N + j];
         const cd x = ti, y = tj;
@@ -544,10 +560,10 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
         ri[col] = (x - s12 * y) * idet;
         rj[col] = (y - s21 * x) * idet;
       }
-      for (int in = 0; in < 2; ++in) {
-        const cd x = Bt[size_t(i) * 2 + in], y = Bt[size_t(j) * 2 + in];
-        Bt[size_t(i) * 2 + in] = (x - s12 * y) * idet;
-        Bt[size_t(j) * 2 + in] = (y - s21 * x) * idet;
+      for (int in = 0; in < 4; ++in) {
+        const cd x = Bt[size_t(i) * 4 + in], y = Bt[size_t(j) * 4 + in];
+        Bt[size_t(i) * 4 + in] = (x - s12 * y) * idet;
+        Bt[size_t(j) * 4 + in] = (y - s21 * x) * idet;
       }
       T[size_t(i) * N + j] = T[size_t(j) * N + i] = 0;
     }
@@ -567,8 +583,8 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
         if (std::abs(dl) <= 1e-12 * scale) continue;
         const cd X = Eij / dl;
         // Bt <- Bt - X Bt (row i gets -X_ij Bt_j); Ct <- Ct + Ct X (column j gets Ct_i X_ij)
-        for (int in = 0; in < 2; ++in) Bn[size_t(i) * 2 + in] -= X * Bt[size_t(j) * 2 + in];
-        for (int o = 0; o < 10; ++o) Cn[size_t(o) * N + j] += Ct[size_t(o) * N + i] * X;
+        for (int in = 0; in < 4; ++in) Bn[size_t(i) * 4 + in] -= X * Bt[size_t(j) * 4 + in];
+        for (int o = 0; o < 14; ++o) Cn[size_t(o) * N + j] += Ct[size_t(o) * N + i] * X;
         lamN[i] += Eij * T[size_t(j) * N + i] / (lam[i] - lam[j]);
       }
     Bt.swap(Bn);
@@ -591,7 +607,7 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
   Wd[1][2] = B_ * (ga + be);
   Wd[2][3] = Wd[3][4] = Wd[4][5] = ga;
   std::vector<cd> psi(size_t(5) * N);
-  double Q[5][2] = {};
+  double Q[5][4] = {};
   for (int i = 0; i < N; ++i) {
     cd w[5];
     for (int r = 0; r < 5; ++r) {
@@ -604,11 +620,11 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
     for (int r = 2; r < 5; ++r) ps[r] = w[r] / (lam[i] - Pm[r][r]);
     for (int r = 0; r < 5; ++r) {
       psi[size_t(r) * N + i] = ps[r];
-      for (int in = 0; in < 2; ++in) Q[r][in] -= (ps[r] * Bt[size_t(i) * 2 + in]).real();
+      for (int in = 0; in < 4; ++in) Q[r][in] -= (ps[r] * Bt[size_t(i) * 4 + in]).real();
     }
   }
   for (int r = 0; r < 5; ++r)
-    for (int in = 0; in < 2; ++in)
+    for (int in = 0; in < 4; ++in)
       for (int o = 0; o < 6; ++o) Q[r][in] += Wd[r][o] * Dacc[o][in];
   auto out = std::make_shared<BodyModes>();
   // P^S, (sum P^k) Q
@@ -628,18 +644,18 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
     std::memcpy(PS, Pk, sizeof PS);
     for (int r = 0; r < 5; ++r) {
       for (int c = 0; c < 5; ++c) out->ps[r][c] = float(PS[r][c]);
-      for (int in = 0; in < 2; ++in) {
+      for (int in = 0; in < 4; ++in) {
         double s = 0;
         for (int t = 0; t < 5; ++t) s += acc[r][t] * Q[t][in];
-        out->qs[r][in] = float(s);
+        (in < 2 ? out->qs[r][in] : out->qsPlug[r][in - 2]) = float(s);
       }
     }
   }
   out->e[2][1] = 1;
   out->e[3][2] = out->e[4][3] = out->e[5][4] = 1;
   // Each mode over the sample: its pole^S, its drive (1 + l + .. + l^(S-1)) b, each output's share.
-  std::vector<cd> L(N), bS(size_t(N) * 2), Wo(size_t(10) * N);
-  double D[10][2] = {};
+  std::vector<cd> L(N), bS(size_t(N) * 4), Wo(size_t(14) * N);
+  double D[14][4] = {};
   for (int i = 0; i < N; ++i) {
     const cd l = lam[i];
     std::vector<cd> gk(S + 1), lk(S + 1);
@@ -650,12 +666,10 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
       gk[k] = gk[k - 1] + lk[k - 1];
     }
     L[i] = lk[S];
-    const cd b0 = Bt[size_t(i) * 2], b1 = Bt[size_t(i) * 2 + 1];
-    bS[size_t(i) * 2] = gk[S] * b0;
-    bS[size_t(i) * 2 + 1] = gk[S] * b1;
+    const cd b[4] = {Bt[size_t(i) * 4], Bt[size_t(i) * 4 + 1], Bt[size_t(i) * 4 + 2], Bt[size_t(i) * 4 + 3]};
+    for (int in = 0; in < 4; ++in) bS[size_t(i) * 4 + in] = gk[S] * b[in];
     auto dsum = [&](int o, cd w) {  // the real part of w b, into D[o]
-      D[o][0] += (w * b0).real();
-      D[o][1] += (w * b1).real();
+      for (int in = 0; in < 4; ++in) D[o][in] += (w * b[in]).real();
     };
     for (int o = 0; o < 2; ++o) {
       const cd c = Ct[size_t(o) * N + i];
@@ -671,19 +685,23 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
       Wo[size_t(3 + q) * N + i] = ps * lk[S] + be * c * lk[S - 1];
       dsum(3 + q, ps * gk[S] + be * c * gk[S - 1]);
     }
-    for (int q = 0; q < 4; ++q) {
+    for (int q = 0; q < 8; ++q) {  // (the feet's motion; the plugs' velocity and pressure)
       const cd c = Ct[size_t(6 + q) * N + i];
       Wo[size_t(6 + q) * N + i] = c * lk[S];
       dsum(6 + q, c * gk[S]);
     }
   }
-  for (int in = 0; in < 2; ++in) {
+  for (int in = 0; in < 4; ++in) {
     D[0][in] += Dacc[0][in];
     D[1][in] += Dacc[1][in];
     for (int q = 0; q < 3; ++q) D[3 + q][in] += be * Dacc[3 + q][in];
   }
   for (int o = 0; o < 10; ++o)
     for (int in = 0; in < 2; ++in) out->d[o][in] = float(D[o][in]);
+  for (int o = 0; o < 10; ++o)
+    for (int in = 0; in < 2; ++in) out->dPlug[o][in] = float(D[o][2 + in]);
+  for (int o = 0; o < 4; ++o)
+    for (int in = 0; in < 4; ++in) out->dOut[o][in] = float(D[10 + o][in]);
   // --- Which to keep: one of each pair of complex poles (heard twice: re(w z) of both), the real
   // ones; those whose impulse response's energy in no output, from neither foot, reaches eps of
   // that output's are dropped.
@@ -707,7 +725,7 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
     const double den = std::max(1e-30, 1 - std::norm(L[i]));
     for (int o = 0; o < 10; ++o)
       for (int in = 0; in < 2; ++in) {
-        const double c = fac[q] * fac[q] * std::norm(Wo[size_t(o) * N + i]) * std::norm(bS[size_t(i) * 2 + in]) / den;
+        const double c = fac[q] * fac[q] * std::norm(Wo[size_t(o) * N + i]) * std::norm(bS[size_t(i) * 4 + in]) / den;
         cont[size_t(q) * 20 + o * 2 + in] = c;
         tot[o * 2 + in] += c;
       }
@@ -731,10 +749,23 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
     const bool real = fac[q] == 1;
     G.lr[l] = float(L[i].real());
     G.li[l] = real ? 0.0f : float(L[i].imag());
-    G.b0r[l] = float(bS[size_t(i) * 2].real());
-    G.b0i[l] = float(bS[size_t(i) * 2].imag());
-    G.b1r[l] = float(bS[size_t(i) * 2 + 1].real());
-    G.b1i[l] = float(bS[size_t(i) * 2 + 1].imag());
+    G.b0r[l] = float(bS[size_t(i) * 4].real());
+    G.b0i[l] = float(bS[size_t(i) * 4].imag());
+    G.b1r[l] = float(bS[size_t(i) * 4 + 1].real());
+    G.b1i[l] = float(bS[size_t(i) * 4 + 1].imag());
+    if (P.plugs) {
+      if (out->plug.empty()) out->plug.assign(ng, BodyModes::PlugGroup{});
+      BodyModes::PlugGroup& Gp = out->plug[k / 16];
+      Gp.b2r[l] = float(bS[size_t(i) * 4 + 2].real());
+      Gp.b2i[l] = float(bS[size_t(i) * 4 + 2].imag());
+      Gp.b3r[l] = float(bS[size_t(i) * 4 + 3].real());
+      Gp.b3i[l] = float(bS[size_t(i) * 4 + 3].imag());
+      for (int o = 0; o < BodyModes::kPlugOut; ++o) {
+        const cd w = fac[q] * Wo[size_t(10 + o) * N + i];
+        Gp.wr[o][l] = float(w.real());
+        Gp.wi[o][l] = float(w.imag());
+      }
+    }
     for (int o = 0; o < 10; ++o) {
       // (a real pole's drive and shares may carry a rounding's worth of an imaginary part, a
       // factor common to both: kept, re(w z) is unchanged by it)
@@ -749,8 +780,8 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
 }  // namespace
 
 bool BodyParams::operator<(const BodyParams& o) const {
-  return std::tie(data, fs, rate, stiff, air, plateK, airKs, postBehind, sides) <
-         std::tie(o.data, o.fs, o.rate, o.stiff, o.air, o.plateK, o.airKs, o.postBehind, o.sides);
+  return std::tie(data, fs, rate, stiff, air, plateK, airKs, postBehind, sides, plugs) <
+         std::tie(o.data, o.fs, o.rate, o.stiff, o.air, o.plateK, o.airKs, o.postBehind, o.sides, o.plugs);
 }
 
 std::shared_ptr<const BodyModes> bodyModes(const BodyParams& p) {
