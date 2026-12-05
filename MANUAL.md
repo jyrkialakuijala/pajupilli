@@ -661,7 +661,14 @@ the horn's F#2, whose ear already holds it 18 c down.)
   note under a form starts from a quiet bore (`PJ_BRASS_QUIET` 4 ms: the trombone's Bb2 at velocity 110
   50 ms after an Ab2 settled in 158–170 ms, its level spread 3.5 dB; now 103 ms, 0.1 dB). Measured, dry: the trombone brightens strongly when loud (C4 at velocity 127, centroid
   660 → 1658 Hz); the horn comes out fuller rather than brassier (C5 at 127 625 → 661 Hz, +4 dB); the
-  trombone's C2 and E2 are not reached (their lips never shut, weaknesses.md).
+  trombone's C2 and E2 are not reached (their lips never shut, weaknesses.md). Where a form has no soft search of its
+  own (`FFForm::soft` off), its soft walk may still take a fine grid with the lips' usual reach
+  (`FFForm::softSteps`, `PJ_CAL_SOFTSTEPS`, `PJ_CAL_SOFTSTEPS_HORN`; 0: the coarse 9 steps): the horn's
+  15 (2026-12-05) lets F2 and F#2 settle ~4 dB softer at pianissimo (F2's range 7.0 → 11.2 dB) and F2 at
+  velocity 64 sound at all. Its tongued rows touching F2, F#2, D5, D#5 were re-practised on it
+  (`PJ_PRACTICE_KEYS=41,42,74,75 tools/slurs.py tongued horn`: only those keys' rows searched, the
+  rest kept): F#2 → F2 over 12 rests dies 11 → 5 times, G2 → F#2 10 → 1. G2..B2 stay limited by the
+  bore's valved low partials (weaknesses.md).
 - GM 62 "Brass Section" is a section of these players, voiced: see the next section.
 
 ### Brass section
@@ -740,7 +747,11 @@ Unison fanfare (pop):             G4 -> tp1-3 G4, tb1-2 G3;  C5 -> tp1-3 C5, tb1
   sample, against 0.3–0.8 dB for one trumpet); a section player lips a forte note up to 2 % of
   its lips' tension (`PJ_BRASS_EAR`; a soloist 0.8 %). Held chords move towards just intervals
   by the pajupilli intonation at half strength (`PJ_BRASS_JI` 0.5: brass players lean to equal
-  temperament).
+  temperament). Each seat's lips follow its own calibration's retunings tenth by tenth of the dynamics,
+  as a soloist's under a form (`PJ_LIPCURVE_SECTION` 1, since 2026-12-05; 0: the straight line from
+  mezzo-forte): the seats' own spread in an F4 unison sd 5.6 → 2.7 c, so a held chord beats as the
+  ±4 c intend rather than out of tune; the section's level −4.8 → −3.6 dB (`src/levels_data.h`). Heard:
+  "brass section got a lot better".
 - Each player and instrument its own (`HornPlayer::vary`, `Horn::vary`): the attack's push
   (±15 %) and its decay (±20 %); the cup's volume (±5 %), the lips' Q (±10 %), the brassiness
   (±12 %).

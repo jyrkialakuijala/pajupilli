@@ -50,7 +50,7 @@ WORK = os.path.join(ROOT, 'research', 'gm_compare', 'work', 'slur', 'tmp')
 DATA = os.path.join(ROOT, 'tools', 'slurs')
 # (PJ_SLUR_HEADER: emit writes there instead, for a private build while another run owns src/slur_data.h)
 HEADER = os.environ.get('PJ_SLUR_HEADER') or os.path.join(ROOT, 'src', 'slur_data.h')
-# (PJ_PRACTICE_KEYS, e.g. '83,84': practice and attacks redo only what touches these keys and keep the json's
+# (PJ_PRACTICE_KEYS, e.g. '83,84': practice, attacks and tongued redo only what touches these keys and keep the json's
 # other rows: after a few notes' fingerings changed, 2026-12-04)
 KEYS = set(int(k) for k in os.environ.get('PJ_PRACTICE_KEYS', '').split(',') if k.strip())
 
