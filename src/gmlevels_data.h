@@ -26,7 +26,7 @@ constexpr GmLevel kGmLevels[] = {
     {"dulcimer", -0.1f},  // GM 16 Dulcimer
     {"drawbar-organ", 0.4f},  // GM 17 Drawbar Organ
     {"percussive-organ", -0.8f},  // GM 18 Percussive Organ
-    {"rock-organ", -7.7f},  // GM 19 Rock Organ
+    {"rock-organ", -1.0f},  // GM 19 Rock Organ: 1 dB under its level before 2026-12-04 night, as the owner asked (at -7.7 it was "disappearing behind the piano and other instruments")
     {"organ-plan", 2.7f},  // GM 20 Church Organ
     {"reed-organ", 8.4f},  // GM 21 Reed Organ
     {"accordion", 2.3f},  // GM 22 Accordion
