@@ -384,7 +384,9 @@ static PianoDesign designFor(const Instrument& inst) {
   d.rearQ = knob("PJ_PIANO_REARQ", 60);
   d.bridgeIn = knob("PJ_PIANO_BRIDGEIN", 0.5);  // (the strings' sustain: lower, longer)
   d.bridgeBass = knob("PJ_PIANO_BRIDGEBASS", 0.25);  // (... the wound and long strings' further, C3 and under)
-  d.bridgeRecip = knob("PJ_PIANO_RECIP", 0) != 0;  // (the exchange reciprocal: PianoDesign::bridgeRecip)
+  // (the exchange reciprocal: PianoDesign::bridgeRecip. On for the concert grand: the owner 2026-12-05, "I don't
+  // hear a difference, but could be better"; the bright piano not heard with it, off)
+  d.bridgeRecip = knob("PJ_PIANO_RECIP", bright ? 0 : 1) != 0;
   return d;
 }
 

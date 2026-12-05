@@ -87,7 +87,7 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   kBellSoft_ = knob("PJ_BELLTURN_SOFT", -12);
   kBellLoud_ = knob("PJ_BELLTURN_LOUD", 12);
   bellK_ = 1 - std::exp(-2 * M_PI * knob("PJ_BELLTURN_HZ", 400) / fs_);
-  // The horn's bell turned as the bell it is (PJ_HORN_BEAM, 0 until heard; 1: instead of the shelf above): the dynamics move its
+  // The horn's bell turned as the bell it is (PJ_HORN_BEAM, 1 since 2026-12-05, the owner: "horn_beam1.wav is ok"; 0: instead of the shelf above): the dynamics move its
   // pose, its angle off the listener 60 degrees at pianissimo, 30 at mezzo-forte (the reference: heard
   // as before), 5 at fortissimo, and what that does to the sound is the bell's beam: above ka ~ 1
   // (its 155 mm radius narrowed by the hand to an aperture of ~115 mm: 480 Hz) the sound narrows to a
@@ -95,7 +95,7 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   // kBeams, its 900 / 2500 Hz from a 64 mm bell). In a room each path hears the beam by its own
   // angle (Tube::beamOn); dry, the two bands toward the listener. From pp to ff the highs then move
   // ~15 dB and the band from 480 Hz ~6 (the shelf: 24 dB over everything above 400 Hz).
-  kHornBeam_ = kBellTurn_ && knob("PJ_HORN_BEAM", 0) > 0;  // (off until heard)
+  kHornBeam_ = kBellTurn_ && knob("PJ_HORN_BEAM", 1) > 0;
   for (int b = 0; b < 2; ++b) hornK_[b] = float(1 - std::exp(-2 * M_PI * hornFc_[b] / fs_));
   kLegatoGap_ = knob("PJ_HORNLEGATO", 0.04);
   // (not the horn: its share is 0.7 already, and lowered there its soft notes stopped speaking and

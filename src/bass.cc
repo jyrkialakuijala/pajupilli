@@ -154,8 +154,8 @@ extern const BassSpec kCelloSpec = {
     // (weaknesses.md 2.2, 2026-12-04: the grip's flicker out of the release and catch, and the player's ear
     // for the surface sound: soft and loud held notes caught once a period. PJ_CELLO_OS=2 PJ_CELLO_BRIGHT=0.75:
     // the viola's two steps and bow's reach, measured but not taken: louder brighter, 2 x the cost, fewer
-    // notes caught once a period)
-    1, 0.5, int(knob("PJ_CELLO_OS", 1)), knob("PJ_CELLO_BRIGHT", 0), 0, 0, 900, 9000, 80, 4500,
+    // notes caught once a period. PJ_CELLO_BRIGHT 0.75 alone on since 2026-12-05, the owner: "cello_bright1.wav is nicer")
+    1, 0.5, int(knob("PJ_CELLO_OS", 1)), knob("PJ_CELLO_BRIGHT", 0.75), 0, 0, 900, 9000, 80, 4500,
     knob("PJ_CELLO_GRIP", 0), knob("PJ_CELLO_EAR", 1.2)};  // (the floor: +5 dB on D2's fundamental, 73 Hz)
 
 // The viola (research/viola.md): the cello's construction with a violin family's body

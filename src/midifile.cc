@@ -7554,7 +7554,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       const Beam* beam = nullptr;
       for (const Beam& b : kBeams)
         if (kBeam > 0 && std::strcmp(p.inst->name, b.name) == 0) beam = &b;
-      static const bool kHornBeam = knob("PJ_HORN_BEAM", 0) > 0 && knob("PJ_BELLTURN", 1) > 0;
+      static const bool kHornBeam = knob("PJ_HORN_BEAM", 1) > 0 && knob("PJ_BELLTURN", 1) > 0;
       const bool aimIt = held, beamIt = beam && p.ens->mainRoom() &&
                                         (aimIt || std::strcmp(p.inst->name, "trumpet") == 0 || (kHornBeam && std::strcmp(p.inst->name, "horn") == 0));
       if (!aimIt && !beamIt) continue;
