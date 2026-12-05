@@ -1065,6 +1065,26 @@ equal temperament); its drama, hairpins and vibrato are the director's. It sings
 twice the band's when the piece is slow (`PJ_SINGER_ROOM` 2). `PJ_SINGER=0`: the choir's few
 singers, as before. The check `lead_singer` in `tools/test.py` sings a short line.
 
+The floating parts of a pop or rock record (strings and ensembles, choirs, brass, reeds, pipes, the synth
+leads, pads and effects) play in a room up to 2.5 times the band's volume, each part its own: the director
+reads how long its notes ring, how many of its onsets land with the drums and how busy it is, and a short,
+punchy, arpeggio-like part tied to the rhythm section stays in the band's room, a floating one goes to the
+full 2.5, the rest between (`PJ_PADLEAD_ROOM` 2.5; 1: the band's room for all), and further
+from the microphones with the size: at the full 2.5 x1.41 (`PJ_PADLEAD_WETDB` 3: its direct sound 3 dB lower
+against the room) and 3 m more (`PJ_PADLEAD_FARTHER`), its level kept. Its reverberation is made to outlast
+the part's own release (measured once per instrument, a G4 let go: the saw lead's 1.1 s): twice that, at most
+2.2 s, the room as large, its surfaces harder (`PJ_PADLEAD_OVER` 2; 0: the room's own decay). The synth leads (GM 81–87) take a
+room twice as large again (`PJ_LEAD_ROOM` 2: 5 times the band's), its decay longer by the rooms' law, and stand
+further back, their direct sound 3 dB lower against the room than the pads' (`PJ_LEAD_WETDB` 3). Their room's
+reflections and reverberation are 7 times the power against their direct sound beyond that, the sum kept
+(`PJ_LEAD_WETX` 7). A bass and lead (GM 88) playing high (its median key C4 or above) is one of these leads. The bass, drums, keyboards
+and guitars stay in the band's room. `-play` prints each part's reading.
+
+The synth leads (GM 81–87, not the bass and lead) turn into the room as a singer does (`PJ_LEAD_PROJECT` 1;
+0: a still point): their highs beamed as a voice's, each phrase facing a new way 4–14° to one side, lifted
+towards the room as they grow loud, at the crest and on accents, bowing out of a phrase's end and resting a
+little low between phrases, drifting slowly within one; at rest facing the microphones, their level as before.
+
 The lead keeps one voice: of the notes begun together (within 20 ms) the highest. The chord's other notes (a part
 written in thirds, a Beatles harmony) go to harmony singers, one a line: the second highest of each chord to the first,
 the third to the second, up to `PJ_SINGER_HARMONY` (3; 0: the top line only, as before 2026-12-04). Each sings its line

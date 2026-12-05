@@ -268,6 +268,13 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
     micGain_ = float(far /
                      std::sqrt(on * on + 16 * M_PI / absorption * far * far * micDiffuse_ * micDiffuse_));
     directShare_ = on * on / (on * on + 16 * M_PI / absorption * far * far * micDiffuse_ * micDiffuse_);
+    if (spec.wetRatio > 0 && std::abs(spec.wetRatio - 1) > 1e-6) {
+      // (the direct paths x a, the reflections and the reverberation x b, b^2 = wetRatio a^2, the power kept)
+      const double d = directShare_, a = 1 / std::sqrt(d + spec.wetRatio * (1 - d)), b = std::sqrt(spec.wetRatio) * a;
+      for (Tap& tp : early_) tp.gain *= float(tp.u == 0 && tp.w == 0 && tp.z == 0 ? a : b);
+      wetGain_ = float(b);
+      directShare_ = d * a * a;
+    }
   }
 }
 
@@ -841,8 +848,8 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       if (gate_.close) gateBuf_[size_t(o + i)] = gg;
       else { amb[0] *= gg; amb[1] *= gg; }
     }
-    left[o + i] += g * amb[0];
-    right[o + i] += g * amb[1];
+    left[o + i] += g * wetGain_ * amb[0];
+    right[o + i] += g * wetGain_ * amb[1];
     // Mixing: fast Hadamard transform, / sqrt(lines) (orthogonal).
     for (int k = 0; k < NL; ++k) y[k] = x[k];
     for (int h = 1; h < NL; h <<= 1)

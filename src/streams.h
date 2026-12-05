@@ -217,6 +217,8 @@ enum class Stream : uint16_t {
   kRoomSway = 207,  // room.cc Room::setSway (a swaying source's directions into the network, by the source: was the hand-made (60607 << 32) | s)
   kPianoBreathVoice = 208,  // pianoinst.h PianoModel::seed (the pianist's breath noise, by the voice: was the literal 6133)
   kPianoFootVoice = 209,  // pianoinst.h PianoModel::seed (the pedal foot's thumps and draws, by the voice: was the literal 4111)
+  kLeadProject = 210,  // performer.cc Performer::projectOn (a synth lead's turning into the room by its phrases, by the part and voice)
+  kFholeTurb = 211,  // bass.cc Bass::setFhole (the f-holes' turbulence, an exploration: PJ_FHOLE_TURB_DB; by the seat)
 };
 
 }  // namespace pajupilli

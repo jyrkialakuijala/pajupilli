@@ -1907,7 +1907,16 @@ void BowPlayer::render(float* out, int n) {
       static const bool kEar = knob("PJ_STRING_EAR", 1) > 0;
       static const bool kBassToo = knob("PJ_STRING_EAR_BASS", 0) > 0;
       const bool hears = kEar && ear_ && (kBassToo || std::strcmp(inst_.name, "contrabass") != 0);
-      b.bend(s, key_[s] > open_[s] && !harm_[s] ? cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + (hears ? earCents_ : 0.0) + dsPure_[s] : 0.0);
+      // (tests, PJ_DS_DETUNE: cents more on a double stop's upper note, a mistuned interval to measure; 0)
+      static const double kDetune = knob("PJ_DS_DETUNE", 0);
+      double detune = 0;
+      if (kDetune != 0 && ds_[s]) {
+        bool upper = true, other = false;
+        for (int t = 0; t < 4; ++t)
+          if (t != s && ds_[t] && on_[t]) other = true, upper &= key_[t] < key_[s];
+        if (other && upper) detune = kDetune;
+      }
+      b.bend(s, key_[s] > open_[s] && !harm_[s] ? cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + (hears ? earCents_ : 0.0) + dsPure_[s] + detune : 0.0);
     }
     // A double stop's bow: one stick, drawn at one speed (the mean of what each note's dynamics,
     // swell and the arm's drift ask), at one distance from the bridge (between theirs, their geometric

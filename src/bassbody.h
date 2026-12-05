@@ -101,9 +101,24 @@ class BassBody {
   float trebleFootW() const { return feet_[1]; }
   float bassFootV() const { return feet_[2]; }
   float trebleFootV() const { return feet_[3]; }
+  // Something besides the plates moves the feet too, both alike (Bass: the neck's and the whole body's
+  // bending): until the next step, the feet read this much further (m) and faster (m/s).
+  void moveFeet(float w, float v) {
+    feet_[0] += w; feet_[1] += w;
+    feet_[2] += v; feet_[3] += v;
+  }
   // What a close microphone at an f-hole hears: the air plugs' own flow's
   // acceleration (not cancelled by the plates, as it is far away).
   float fholeSound() const { return fhole_; }
+  // The f-holes' air as the grid has it (PJ_BODY_GRID=1 only: the modes have no plug of their own), for the
+  // flow's own losses and turbulence (Bass::setFhole, an exploration): each plug's velocity (m/s, outward;
+  // [0] the bass side's), the pressure inside at it (Pa) the step before, and a pressure added at it from
+  // the next step on (Pa, outward), held until set again.
+  bool grid() const { return !modes_; }
+  float plugVel(int s) const { return plugV_[s]; }
+  float plugPress(int s) const { return plugPh_[s]; }
+  float plugArea() const { return d_.plugArea; }
+  void pushPlugs(float p0, float p1) { push_[0] = p0; push_[1] = p1; }
   // What differs between the two sides of the bass (add to one ear, take
   // from the other): see step().
   float sideSound() const { return side_; }
@@ -160,6 +175,7 @@ class BassBody {
   // column of cells with its own f-hole's plug, and the air free to cross between the halves.
   // The air slugs between the cells: [i + 1] between cells i and i + 1 ([0] and [16]: walls).
   float plugW_[2] = {}, plugV_[2] = {};
+  float plugPh_[2] = {}, push_[2] = {};  // (pushPlugs)
   float slugW_[2][bassdata::kNX + 1] = {}, slugV_[2][bassdata::kNX + 1] = {};
   float crossW_[bassdata::kNX] = {}, crossV_[bassdata::kNX] = {}, crossInv_[bassdata::kNX] = {};  // from the bass side to the treble side
   float crossArea_ = 0, holeY_ = 0;

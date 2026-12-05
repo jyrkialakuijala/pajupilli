@@ -864,3 +864,63 @@ The body runs as its modes since 2026-11-20 (`src/bodymodes.h`; `research/viola.
 as modes"): 212 modes, every output within -67 dB of the grid's (`PJ_BODY_GRID=1`), the
 resonances at the feet at the same frequencies and Q (173, 194, 267, 370 Hz ...), a bowed phrase
 -80 dB; 0.14 us a sample instead of 1.8.
+
+**The weak low modes (2026-12-05, `PJ_CELLO_LOWMODES`, on: heard "perhaps lowmodes1 was nicest", against none and twice as strong).** The owner on the pizzicato's
+flesh release: deeper is better, but the main resonances belong where the literature puts them (A0 ~96,
+the wood ~174 Hz, section 2), and the depth should come from weaker extra modes, "the wood of the neck
+flexing somehow against the body". Two resonances beside the body's modes (`Bass::setLowModes`), driven
+by the force down the bridge's legs, their motion added to both feet's (the strings feel it, the pickup
+and the microphone by the top hear it; they move little air and add nothing to the far sound):
+57 Hz, Q 8, 4 kg at the bridge (the body and neck bending as a beam, Bynum's 57 Hz in the table of
+section 2.1; much damped by the knees and the pin) and 84 Hz, Q 15, 2 kg (the neck and fingerboard
+against the body, just under A0, as Schleske finds the violin's fingerboard bending mode by its A0 at
+283 Hz: **[E]**, no cello measurement found). Each seat's within +-6 %. Peaks at the bridge 5.6 and
+14 mm/s/N. A tap on the bridge: 30-90 Hz +4 .. +7 dB, still 8-15 dB under A0 and ~30 dB under 174 Hz,
+every resonance from 97 Hz up within 0.1 dB. Played: a low pizzicato line 30-90 Hz +1.2 dB, held bowed
+notes 30-60 Hz +1.1 dB, the rest within 0.5 dB; under the bow D#2's fundamental +2.1 dB and a double stop's G2 drifted 4 c, so they are driven only while no string is bowed (`PJ_CELLO_LOWMODES_BOWED=1`: under the bow too): a bowed note is as before. The string tests' failures are the same with and without (weaknesses.md, the cello's pizzicato).
+
+**The top's nonlinearity (2026-12-05, `PJ_CELLO_BODYNL_DB`, -35 dB: heard off and -40 .. -10 in 5 dB steps, "slight preference of cello_nl_m35 over cello_nl_off").** Can the body's modes trade
+energy as a cymbal's do? Measured in the model (no vibrato, dry): the bridge's bass foot moves 2-9 um peak on
+soft held notes C3-B3, 7-37 um on loud ones, 82 um on the loud E3 (the wolf's note, 3.4-3.8 Hz, 8 dB warble);
+the treble foot, over the post, 1-3 and 3-11 um. Against a top 4.5 mm thick the plate's stretching term,
+(w / h)^2, is ~3e-4 at worst and the arch's quadratic term about the same: energy would pass at ~0.3 /s where
+the wood's damping (Q 45 at 165 Hz) takes ~11 /s. So by the plates alone nothing is heard; the owner's
+thought is that the wood and its lacquer, or some other surface, may still do it. Built as a nonlinear spring
+under each foot (`Bass::setBodyNl`): the extra restoring force -F_ref r ((u/u_ref)^2 + (u/u_ref)^3), u_ref the
+foot's static displacement under F_ref = 3 N (the top measured 1.08e5 N/m under the bass foot, 1.07e6 under
+the treble foot, with the strings on), r the knob in dB. Through the feet it mixes every body mode. Pizzicato
+low phrase: 20-60 Hz -0.5 dB at -40 to -4.5 dB at -10, 300-1500 Hz +0.4 to +2.8 dB (the quadratic term moving
+energy upwards); bowed notes 0.2-1.9 dB either way, not monotonic.
+
+**The f-holes' flow (2026-12-05, `PJ_FHOLE_*`, on: the loss 1, the wings 1, the turbulence -5 dB through a chain of 3, heard "I like the chain sounds, cello_chain_m5.wav was perhaps the best"; `PJ_FHOLE=0` off).** The owner: the air
+resonances may lift themselves into others through turbulence at the f-holes, a noise or an energy "hasher";
+the wings beside the holes' eyes could take some of it into the wood, and masters carve them thinner, scooped.
+Measured in the model (C3-B3 held, no vibrato): the holes' volume flow 0.3-0.7 l/s soft, 1.2-3.7 l/s loud; through
+an opening of 25 cm^2 **[E]** 0.7-1.5 m/s loud, ~1 mm each way, 10-19 % of a ~7 mm slot and more than a sharp
+edge's rounding: where an orifice's flow separates and sheds vortices. The loss's pressure against the air
+resonance's own is about -23 dB, not the plates' -66. Built (`Bass::setFhole`, `stepFhole`; the plugs' pressure
+and velocity from `BassBody` in the grid): the loss -rho u|u| / (2 Cd^2), Cd 0.6, x `PJ_FHOLE_LOSS`; a turbulent
+pressure `PJ_FHOLE_TURB_DB` of the dynamic pressure, noise 200-4000 Hz, each side its own draws
+(`Stream::kFholeTurb`); the wings, two a hole (18 x 35 and 14 x 25 mm, root 4 mm, edge 3.5 plain / ~2 scooped,
+spruce across the grain, Q 35), as tapered cantilevers by Rayleigh's quotient: plain 3.0 and 5.0 kHz,
+0.22 and 0.12 g moving; scooped to 2 mm 3.2 and 5.3 kHz, 0.14 and 0.08 g, 1.6 x as driven (the thin edge loses
+mass faster than the root loses stiffness). Clamped at the root they are high; the top around a real wing gives,
+which would lower them. The low phrase: the loss at 0 dB damps A0, bowed 60-130 Hz -3.5 dB, pizzicato 60-300 Hz
+-1.5 dB (at the research's 42-85 cm^2 the speed is 2-3 x less, the loss 4-9 x less); the turbulence adds mostly
+4-12 kHz to the bowed notes, +0.6 dB at -25 to +8.6 at -10; the wings change the bands by under 0.1 dB.
+The owner on the turbulence at -15 dB: the resonances interesting, the noise not, and the thought that a chain of
+resonances would average the turbulence out (each stage's impulse rising slower, a low-pass), some of them fed by
+it. Now (`PJ_FHOLE_CHAIN` 3) the turbulence reaches each wing only through three resonances at the wing's own
+frequency and Q, each a band-pass of gain one at its peak, and the chain's end also pushes the hole's air
+(`PJ_FHOLE_CHAIN_AIR`); the direct push is `PJ_FHOLE_TURB_DIRECT=1`. Bowed: 6-12 kHz +27 dB with the direct push at
+-15, no rise through the chain at any level; 4.5-6 kHz (the upper wing) +0.3 dB at -15, +5.0 at 0 dB.
+The cello's body now runs as its grid whenever the f-holes' flow is on (`BassBody::setGrid`): the low phrase renders
+in 2.5 s against 0.9 (the test's real-time margin: 1.9 us a sample, 9.1 % of a core). The open G2's pizzicato in the
+pizzicato section dies at 2.1 dB/s against 3.1 (the damped A0 beside it draws the string less); the test's floor
+there is 1.5. The double stops' "lower kept" is 5 c (the owner: "we can have 5 c tuning mistake on double stops"):
+the nonlinear top pulls a pure pair 3-5 c together. Next: the f-holes' plug in the modes (a third input and a plug
+output in bodymodes.cc), to drop the grid's cost.
+The double stops' combination tones come from both the nonlinear top and the other session's contact at the feet
+(`PJ_DS_IMD`, research/double_stops.md 8): together 1-3 dB over either alone, the top stronger on the third-order
+lines, the feet on the difference tone. Heard as both, either alone and neither (C3+E3, G2+E3, A2+F3):
+"cello_ds_both.wav is nice" (2026-12-05). Both stay on.

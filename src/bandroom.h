@@ -39,5 +39,10 @@ BandRoom bandRoom(const BandRoomInput& in);
 // 120), how quickly they sing (notes a second: whole up to 2.5, none from 5) and the distorted guitars.
 // Its decay follows the rooms' own law of volume; the microphones as far as keeps the share of direct sound.
 RoomSpec singerRoom(const BandRoom& band, double notesPerSecond, double* times);
+// A room `times` the band's volume (its decay by the rooms' law of volume, at most 2.2 s or the band's own; the
+// microphones as far as keeps the share of direct sound): the singer's above, and the synth pads' and leads'
+// (the owner, 2026-12-05: "pads and lead instruments for pop and rock ... about 2.5x larger space to reverberate
+// (while bass/drums benefit from the smaller hall)"; PJ_PADLEAD_ROOM, 2.5; 1: the band's).
+RoomSpec widerRoom(const BandRoom& band, double times);
 
 }  // namespace pajupilli

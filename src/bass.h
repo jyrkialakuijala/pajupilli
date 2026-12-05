@@ -47,6 +47,7 @@
 // (to hear what it does); PJ_BASS_ALIVE scales the aliveness (0: none).
 #pragma once
 
+#include <cstdio>
 #include <cstdint>
 
 #include "bassbody.h"
@@ -321,15 +322,55 @@ class Bass {
   };
   void tune(Str& s);     // the modes' coefficients at the present length
   void bowShape(Str& s);
-  template <bool kHairs, bool kElastic>
+  template <bool kHairs, bool kElastic, bool kDsHair = false>
   void stepStrings();    // one step of the strings, the bow, the tailpiece and the bridge
   void control();        // every 16 samples: slides, vibrato, which strings sound
+  void setLowModes(const BassSpec& sp);
+  void setBodyNl(const BassSpec& sp);
+  void setFhole(const BassSpec& sp);  // (the f-holes' flow: its losses, turbulence and wings; PJ_FHOLE_*)
+  void stepFhole();
+  // The f-holes' flow (setFhole, an exploration; the grid's body only): the real holes' area against the
+  // model's plug, the losses' and the turbulence's strengths, the turbulence's band (one-pole high- and
+  // low-pass states per side), the wings (two a hole: a tapered cantilever each, its tip's displacement,
+  // velocity, stiffness / mass, loss / mass, the volume it sweeps a metre of tip motion and its pressure's
+  // force on the tip / mass) and their volume acceleration this sample.
+  bool fhOn_ = false;
+  float fhRatio_ = 1, fhLoss_ = 0, fhTurb_ = 0, fhHpA_ = 0, fhLpA_ = 0, fhNorm_ = 1;
+  float fhHp_[2] = {}, fhHpIn_[2] = {}, fhLp_[2] = {};
+  static constexpr int kChain = 6;  // (the turbulence's chain before a wing: PJ_FHOLE_CHAIN stages at most)
+  struct Wing {
+    float w2 = 0, d = 0, vol = 0, drive = 0, x = 0, v = 0;
+    float cw = 0, cy[kChain] = {}, cv[kChain] = {};  // (the chain: w d, each stage's output and its rate)
+    int side = 0;
+  };
+  int fhChain_ = 0;
+  bool fhDirect_ = false;
+  float fhChainAir_ = 1;  // (PJ_FHOLE_CHAIN_AIR: the chain's end on the holes' air too)
+  Wing wing_[4];
+  int nWing_ = 0;
+  float wingAcc_ = 0;
+  Rng fhRng_{streamSeed(Stream::kFholeTurb)};  // (each seat its own: vary)  // (the top under the feet as a nonlinear spring: PJ_CELLO_BODYNL_DB)
+  float nlR_ = 0, nlFB_ = 0, nlFT_ = 0, nlInvB_ = 0, nlInvT_ = 0, nlQ_ = 1, nlC_ = 1;
+  void stepLowModes(float force);
   const BassSpec& spec_;
   // (the instrument's constants, from its spec: named as when they were the bass's alone)
   float kBridgeM, kKy, kCy, kKz, kCz, kTailM, kTailK, kTailC, kBridgeKx, kBridgeCx, kCordK, kCordC;
   double kHair, kBridgeH_, kFeet_, kAfterLen_, kBoardEnd_;
   float farLevel_, holeLevel_, pickupLevel_, topLevel_;
   float floorG_ = 0, floorW_ = 0, floorD_ = 0, floorY_ = 0, floorV_ = 0, floorLp_ = 0;  // the stage floor under the endpin
+  // The instrument's weak low modes beside its body's (src/bass.cc setLowModes: the whole body and
+  // the neck bending, PJ_CELLO_LOWMODES): each a resonance at the bridge, driven by the force down the
+  // bridge's legs, its motion added to the feet's (the strings feel it, the microphones by the bridge
+  // hear it); they move little volume and add nothing to the far sound of their own.
+  struct LowMode {
+    float w2 = 0, d = 0, invM = 0;  // (rad/s)^2, rad/s (w / Q), 1 / its mass at the bridge
+    float x = 0, v = 0;
+  };
+  static constexpr int kLowModes = 3;
+  LowMode low_[kLowModes];
+  int nLow_ = 0;
+  bool lowBowed_ = false;  // (driven under the bow too: PJ_CELLO_LOWMODES_BOWED)
+  float lowY_ = 0, lowV_ = 0;  // their sum at the bridge: displacement, velocity
   double fs_, dt_;        // the strings' rate and step (the sample rate x oversample)
   double fsOut_, dtOut_;  // the sample rate: the body, what is heard
   int os_ = 1;
@@ -398,6 +439,54 @@ class Bass {
   // (stage 2: one step of the stick across the stroke at string si, the string moving vy, vz under
   // the hair; the hair's force on it)
   float normalForce(int si, const Str& s, float vy, float vz, float turnK, float dt);
+  // A double stop's hair across its strings (shareBow; research/double_stops.md). The plane
+  // (PJ_DS_PLANE): the hair lies on both strings, so each is bowed along their crown's chord, half
+  // the crown's angle off its own stroke, gliding there in ~15 ms (dsAng_: each string's stroke
+  // angle now; dsAng0_ its own). The normal force (PJ_DS_NORMAL): the hair between two neighbouring
+  // strings is a short line under the hair's tension, a spring T / d (a violin's 60 N over 11 mm:
+  // 5.5e3 N/m) between their places across the stroke: the string that rises into the hair takes
+  // more of the arm's weight, its neighbour less (the sum the arm's), and the friction of each
+  // follows; the push acts on the strings too. Its slow part (under ~5 Hz) is the arm's balance and
+  // taken away (dsNSlow_). dsYp_: each string's place across the stroke under the hair, this step;
+  // dsDN_: the force it adds.
+  int dsPlane_ = 0;
+  float dsNormal_ = 0, dsKd_ = 0;
+  float dsAng_[kStrings] = {}, dsAng0_[kStrings] = {};
+  float dsYp_[kStrings] = {}, dsNSlow_[kStrings] = {}, dsDN_[kStrings] = {};
+  int dsShared_ = 0;  // (bowed strings under the shared hair now: control())
+  void dsNormalForces(float dt);
+  // The feet's contact (PJ_DS_IMD, dsFeet): kappa, a foot's static load (N), the strings bowed now;
+  // each bowed string's pull through a copy of the bridge's top (displacement, velocity: y, z).
+  float dsImd_ = 0, dsF0_ = 1;
+  int dsBowed_ = 0;
+  float shY_[kStrings] = {}, shVY_[kStrings] = {}, shZ_[kStrings] = {}, shVZ_[kStrings] = {};
+  float dsSlowB_[kStrings] = {}, dsSlowT_[kStrings] = {}, dsSlowA_ = 0;  // (each string's slow load on each foot; its rate)
+  bool dsSlowOn_[kStrings] = {};
+  FILE* slipLog_ = nullptr;
+  double slipClock_ = 0;
+  float slipM_[kStrings] = {};
+  // (PJ_DS_SLIPK, K: a double stop's strings feel the others' push on the bridge's top K times (1: as the bridge
+  // gives it); K - 1, the copies' accelerations, each string's sum of the others')
+  float slipK1_ = 0, shAY_[kStrings] = {}, shAZ_[kStrings] = {}, crossY_[kStrings] = {}, crossZ_[kStrings] = {};
+  bool slipX_ = false;
+  // A double stop's hair between its contacts (PJ_DS_HAIR, Bass::dsHairModes; research/double_stops.md 12): the
+  // ribbon's hairs touching both strings as one longitudinal wave line from the frog (held) to the head (on the
+  // stick's give along the hair), each bowed string at its own place along it (the strings' spacing apart); its
+  // modes (displacement, velocity, rotation and decay a step, 1 / modal mass) and each string's shape at its
+  // contact; each string's give at once (sum shape^2 / m). dsHairOn_: the line in the step (two strings bowed, or
+  // still ringing after); dsHairX_: the contacts' place it was shaped for.
+  static constexpr int kDsHairModes = 16;
+  float dsHair_ = 0;
+  int dsHairOn_ = 0;
+  float dhq_[kDsHairModes] = {}, dhv_[kDsHairModes] = {}, dhw_[kDsHairModes] = {}, dhcs_[kDsHairModes] = {}, dhsn_[kDsHairModes] = {};
+  float dhdec_[kDsHairModes] = {}, dhInvM_[kDsHairModes] = {}, dhsh_[kStrings][kDsHairModes] = {}, dhY_[kStrings] = {};
+  double dsHairX_ = -1, dsHairTop_ = -1, dhEA_ = 0, dhRhoA_ = 0, dhStick_ = 0, dhQ_ = 10, dhGap_ = 0.011;
+  void dsHairModes(int top);
+  float dsFlickA_ = 1, dsFlickB_ = 0;  // (PJ_DS_FLICKER: one rosin under a double stop, the own and shared shares)
+  // (PJ_TAIL_ROCK: the tailpiece about its long axis: moment of inertia, spring, damping; angle, its speed and
+  // acceleration)
+  float tailRockI_ = 0, tailRockK_ = 0, tailRockC_ = 0, rockTh_ = 0, rockW_ = 0, rockA_ = 0;
+  void dsFeet(const float* slopeY, const float* slopeZ, const float* tension, const float* pullB, float dt, float lever);
 };
 
 }  // namespace pajupilli

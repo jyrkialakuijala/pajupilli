@@ -264,6 +264,15 @@ double gmKeyDb(const Instrument& inst, int key) {
             if (oldp == t.name) want = t.name, pianoNone = false;
         }
     }
+    // (PJ_PIANO_LOUDROW=0: the grand's, the bright piano's and the upright's rows by evenness alone, NAME-row1205e:
+    // their treble from C6 now goes toward a line in perceived loudness, tools/pianoloud.py: heard, the keys
+    // around C7 were quieter than the top)
+    static const bool oldLoud = knob("PJ_PIANO_LOUDROW", 1) <= 0;
+    if (oldLoud && !oldPiano) {
+      const std::string olde = std::string(want) + "-row1205e";
+      for (const GmKeys& t : kGmKeys)
+        if (olde == t.name) want = t.name;
+    }
     for (const GmKeys& t : kGmKeys)
       if (!pianoNone && std::strcmp(t.name, want) == 0) row = &t;
     if (row && row->n > 0 && row->key[0] < foldLo) foldLo = 0, foldHi = 127;  // (a row by the key asked: the old ones)

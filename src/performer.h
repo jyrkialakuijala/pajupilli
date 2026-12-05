@@ -106,6 +106,12 @@ class Performer {
   // deep vibrato (a cue of 2); the note takes the deeper of it and its own (vibOrWheel).
   void setModWheel(double x) { modWheel_ = std::clamp(x, 0.0, 1.0); }
 
+  // A lead that projects into the room as a singer does (the owner, 2026-12-05: "make the saw-lead and similar like
+  // singers who change their orientation slightly and project differently into the space they are in with
+  // 'phrasing'"; src/performer.cc project): its model beams its highs (Tube::beamOn), and the player turns that beam
+  // with the phrases. projectOn: from now on, its draws on `seed`; project: each block, after render, on its sound.
+  void projectOn(uint64_t seed);
+  void project(const float* out, int n);
   void setDynamics(double d) { dyn_ = d; }      // 0 pp .. 1 ff (breath, lip opening)
   void setBreath(double b) { breathCtl_ = b; }   // added to dynamics (joystick, pad pressure)
   // A file's breath controller (CC 2, 0..1) as the whole of the level, for an instrument that has one
@@ -281,6 +287,12 @@ class Performer {
   // The tongue's stop at a staccato release: multiplies the tongue's opening.
   double tongueStop() const { return stopping_ ? std::max(0.0, 1 - stopClock_ / 0.004) : 1; }
 
+  // (projectOn: the pose's state; projected: what the room last heard of it)
+  bool project_ = false;
+  Rng projRng_{streamSeed(Stream::kLeadProject)};
+  double projSideTo_ = 0, projDown_[2] = {0.09, 0.09}, projSideS_[2] = {0, 0}, projDrift_ = 0;
+  double projPosed_[2] = {-1, -1}, projRest_ = 1e9, projOn_ = 0;
+  int projNote_ = -1;
   Tube& tube_;
   const Instrument& inst_;
   double fs_;

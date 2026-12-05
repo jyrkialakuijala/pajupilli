@@ -164,4 +164,70 @@ void Performer::listen(const float* x, int m, double& corr, double cents, double
   }
 }
 
+// A lead turned into the room as a singer turns (Performer::projectOn). Its beam (Tube::beamOn: the highs over 1.5 kHz
+// a broad beam, over 4 kHz a narrower one, the lows nearly round) is calibrated facing the microphones; the player:
+//   - each phrase (a note after 0.3 s or more of rest, or the director's phrase start) faces a new way, 4-14 degrees
+//     to one side, mostly the other side from the last phrase's (a singer addressing another part of the room);
+//   - lifts the beam towards the room as the playing grows loud, on the phrase's crest and an accent (up to ~10
+//     degrees), and bows out of it into a phrase's end (12 degrees down, half way back to the middle), resting a
+//     little low between phrases;
+//   - drifts slowly within a phrase (+-2 degrees, ~0.1 Hz): never quite still.
+// The pose follows as a body moves (0.35 s twice over; the turn 0.8 s twice). PJ_LEAD_PROJECT scales the motion.
+void Performer::projectOn(uint64_t seed) {
+  project_ = true;
+  projRng_.reseed(seed);
+  projDrift_ = 2 * M_PI * projRng_.unit();
+}
+
+void Performer::project(const float* out, int n) {
+  if (!project_ || tube_.beamBands() <= 0) return;
+  static const double kScale = knob("PJ_LEAD_PROJECT", 1.0);
+  constexpr double deg = M_PI / 180;
+  const double dt = n / fs_;
+  const bool on = note_ >= 0 && blowing_;
+  if (on && projNote_ < 0) {  // (a note from silence: a new phrase after a rest, or the director's start)
+    const bool start = projRest_ >= 0.3 || (cued_ && cue_.v[kCuePhraseStart] > 0.5f);
+    if (start) {
+      const double away = (4 + 10 * projRng_.unit()) * deg;
+      const double sideNow = projSideTo_ >= 0 ? 1 : -1;
+      projSideTo_ = (projRng_.unit() < 0.75 ? -sideNow : sideNow) * away;
+    }
+    projOn_ = 0;
+  }
+  projNote_ = on ? note_ : -1;
+  if (on) { projOn_ += dt; projRest_ = 0; }
+  else projRest_ += dt;
+  double down = 5 * deg, side = 0.4 * projSideTo_;  // (between phrases: resting a little low, nearer the middle)
+  if (on || projRest_ < 1.0) {
+    const double loud = std::clamp(dyn_ + breathCtl_, 0.0, 1.0);
+    const double accent = cued_ ? std::max(0.0, double(cue_.v[kCueAccent])) : 0.0;
+    const bool crest = cued_ && cue_.v[kCueClimax] > 0.5f, ending = cued_ && cue_.v[kCuePhraseEnd] > 0.5f;
+    down = -12 * deg * (loud - 0.5) - 3 * deg * accent - (crest ? 4 * deg : 0.0);
+    side = projSideTo_;
+    if (ending) {
+      const double e = std::min(1.0, projOn_ / 0.8);
+      down += 12 * deg * e;
+      side *= 1 - 0.5 * e;
+    }
+    if (!on) down = projDown_[0];  // (a short rest: held where it was)
+  }
+  projDrift_ += dt * 2 * M_PI * 0.1;
+  if (projDrift_ > 2 * M_PI) projDrift_ -= 2 * M_PI;
+  down += 1.0 * deg * std::sin(1.3 * projDrift_);
+  side += 2.0 * deg * std::sin(projDrift_);
+  down = std::clamp(kScale * down, -20 * deg, 25 * deg);
+  side = std::clamp(kScale * side, -20 * deg, 20 * deg);
+  const double a = 1 - std::exp(-dt / 0.35), b = 1 - std::exp(-dt / 0.8);
+  projDown_[0] += a * (down - projDown_[0]);
+  projDown_[1] += a * (projDown_[0] - projDown_[1]);
+  projSideS_[0] += b * (side - projSideS_[0]);
+  projSideS_[1] += b * (projSideS_[0] - projSideS_[1]);
+  if (std::abs(projDown_[1] - projPosed_[0]) > 0.15 * deg || std::abs(projSideS_[1] - projPosed_[1]) > 0.15 * deg) {
+    projPosed_[0] = projDown_[1];
+    projPosed_[1] = projSideS_[1];
+    tube_.setBellPose(projDown_[1], projSideS_[1]);
+  }
+  tube_.feedBeam(out, n);
+}
+
 }  // namespace pajupilli

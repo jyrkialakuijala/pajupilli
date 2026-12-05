@@ -112,12 +112,16 @@ RoomSpec singerRoom(const BandRoom& band, double notesPerSecond, double* times) 
   static const double kTimes = std::clamp(knob("PJ_SINGER_ROOM", 2.0), 1.0, 4.0);
   const double slow = 1 - ramp(std::log(band.bpm), std::log(84), std::log(120));
   const double amount = slow * (1 - ramp(notesPerSecond, 2.5, 5)) * (1 - ramp(band.dist, 0.1, 0.3));
-  RoomSpec r = band.room;
   *times = std::pow(kTimes, amount);
+  return widerRoom(band, *times);
+}
+
+RoomSpec widerRoom(const BandRoom& band, double times) {
+  RoomSpec r = band.room;
   // (from the studio to the small hall the decay goes by the volume's 0.46th power, on to the hall by its 0.45th)
-  r.rt60 = std::max(r.rt60, std::min(2.2, r.rt60 * std::pow(*times, 0.455)));
-  r.volume *= *times;
-  r.listener *= std::sqrt(*times / (r.rt60 / band.room.rt60));  // (the critical distance's)
+  r.rt60 = std::max(r.rt60, std::min(2.2, r.rt60 * std::pow(times, 0.455)));
+  r.volume *= times;
+  r.listener *= std::sqrt(times / (r.rt60 / band.room.rt60));  // (the critical distance's)
   return r;
 }
 

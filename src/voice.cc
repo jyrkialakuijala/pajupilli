@@ -406,6 +406,7 @@ void Voice::core(float* out, int n, const float* room) {
   if (rs_.identity()) {
     if (room) model_->setRoom(room, n);
     player_->render(out, n);
+    player_->project(out, n);  // (a lead turned into the room by its phrases: its beam fed; Performer::projectOn)
   } else {
     const int need = rs_.needed(n);
     in_.resize(need);

@@ -151,6 +151,7 @@ void BassBody::reset() {
   std::memset(fPrev_, 0, sizeof fPrev_);
   std::memset(plugW_, 0, sizeof plugW_);
   std::memset(plugV_, 0, sizeof plugV_);
+  std::memset(plugPh_, 0, sizeof plugPh_);
   std::memset(crossW_, 0, sizeof crossW_);
   std::memset(crossV_, 0, sizeof crossV_);
   std::memset(dip_, 0, sizeof dip_);
@@ -341,7 +342,8 @@ float BassBody::stepOne(float bassFoot, float trebleFoot) {
     // (a long hole feels its cells' pressures as it takes its air from them)
     const float ph = d_.holeCells >= 3 ? 0.25f * press[s][kBridgeI - 1] + 0.5f * press[s][kBridgeI] + 0.25f * press[s][kBridgeI + 1]
                                        : press[s][kBridgeI];
-    const float a = ph * kPlugArea * kPlugInvM;
+    plugPh_[s] = ph;
+    const float a = (ph + push_[s]) * kPlugArea * kPlugInvM;  // (push_: Bass::setFhole; 0 as before)
     const float q = 0.5f * kPlugArea * a;
     accel += q;
     fhole_ += q;

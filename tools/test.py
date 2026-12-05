@@ -2423,9 +2423,11 @@ def string_ensembles():
     # (G2, 43, is an open string for every seat on it, the cellos' G and the basses' G, and an open string
     # rings on (BowPlayer::pizzKey): its fundamental 2-5 dB/s, the six seats' sum over 0.1-0.9 s rising and
     # falling with their builds and phases (8.6 dB/s before the seats' streams of 2026-12-04, 4.5 after).
-    # Held to > 3 there, still far from the bowed ~0 (PJ_PIZZ_OLD=1: -2 .. +1); the stopped keys > 8.)
-    check('pizzicato-strings: every key plucked, dying away while held (> 8 dB/s, the open G2 > 3; bowed: ~0)',
-          all(d > (3 if k == 43 else 8) for k, d in zip(keys, dec)), f'dB/s {dec}')
+    # Held to > 1.5 there, still far from the bowed ~0 (PJ_PIZZ_OLD=1: -2 .. +1); the stopped keys > 8. (Was > 3 until
+    # 2026-12-05: the cellos' f-holes' own loss (PJ_FHOLE, heard and chosen) damps their air resonance at 96 Hz, beside
+    # the open G's 98, and the body draws the string less: 3.1 -> 2.1 dB/s, as a damped A0 should.)
+    check('pizzicato-strings: every key plucked, dying away while held (> 8 dB/s, the open G2 > 1.5; bowed: ~0)',
+          all(d > (1.5 if k == 43 else 8) for k, d in zip(keys, dec)), f'dB/s {dec}')
     old = key(55, 100, {'PJ_PIZZ_OLD': '1'})['decay']
     check('pizzicato-strings: PJ_PIZZ_OLD=1 bows as before (holds)', old < 5, f'{old:.1f} dB/s')
     cents = [round(R[k]['cents'], 1) for k in keys]
@@ -2489,12 +2491,17 @@ def solo_strings():
         la0, _ = lev(fs, render(inst, f'on {a} 90 wait 1.5 off {a} wait 0.3', env)[1], a)
         lb0, _ = lev(fs, render(inst, f'on {b} 90 wait 1.5 off {b} wait 0.3', env)[1], b)
         (la, ca), (lb, cb) = lev(fs, ds, a), lev(fs, ds, b)
+        # (the violin's D4 under F#4 is stopped on the G string, alone it is the open D: +4.8 dB apart. The
+        # feet's contact, PJ_DS_IMD, once raised it 0.2 .. 1.1 dB more at kappa 1 .. 4: the other string's
+        # steady load, the bow's, worked as a gain on this one's partials; only the strings' vibrations
+        # meet there now (Bass::dsFeet), and it is +4.8 at any kappa)
         check(f'{inst}: double stop {a}+{b} sounds both, in tune (within 10 c), each within 5 dB of alone',
               abs(ca) <= 10 and abs(cb) <= 10 and abs(la - la0) <= 5 and abs(lb - lb0) <= 5,
               f'{ca:+.1f} {cb:+.1f} c, {la - la0:+.1f} {lb - lb0:+.1f} dB')
     # A double stop tuned by ear (BowPlayer::tunePure, PJ_DS_PURE): the partials the two notes share (a
     # third's 5:4, a sixth's 5:3, a minor third's 6:5, a minor sixth's 8:5) beat under 2.5 Hz once held,
-    # where tempered they beat 5 .. 32 Hz (4.9 the cello's C3 + E3); the lower note where it was (within 3 c).
+    # where tempered they beat 5 .. 32 Hz (4.9 the cello's C3 + E3); the lower note where it was (within 5 c: the owner,
+    # 2026-12-05, "we can have 5 c tuning mistake on double stops"; the cello's nonlinear top pulls the pair together 3-5 c).
     def f0(x, fs, k, t0, t1):
         seg = x[int(t0 * fs):int(t1 * fs)]
         N = 32 * len(seg)
@@ -2513,7 +2520,7 @@ def solo_strings():
             beats.append((p * fl - q * fh, fl))
         (b0, l0), (b1, l1) = beats
         check(f'{inst}: double stop {a}+{b} tuned by ear: its {p}:{q} partials beat under 2.5 Hz (tempered over 4), the lower kept',
-              abs(b1) < 2.5 and abs(b0) > 4 and abs(1200 * np.log2(l1 / l0)) < 3, f'{b0:+.1f} -> {b1:+.2f} Hz, lower {1200 * np.log2(l1 / l0):+.1f} c')
+              abs(b1) < 2.5 and abs(b0) > 4 and abs(1200 * np.log2(l1 / l0)) < 5, f'{b0:+.1f} -> {b1:+.2f} Hz, lower {1200 * np.log2(l1 / l0):+.1f} c')
     # PJ_DOUBLE_STOPS=0: as before (the note last begun on a held string gives way; A3 under Bb3 is lost
     # either way: one string)
     fs, q = render('violin', 'on 55 100 on 62 100 on 71 100 on 79 100 wait 1.6 off 55 off 62 off 71 off 79 wait 0.3', env)

@@ -55,6 +55,10 @@ struct RoomSpec {
   // And the grand's room microphones (ambienceArray) hear them too.
   double back = 0;
   bool ambience = false;
+  // The reflections' and the reverberation's power at the microphones over the direct sound's, x this (the sum
+  // kept): a synth lead's room made wetter than its distance can (the owner, 2026-12-05: "perhaps just 7x the wet
+  // sound in relation to the dry sound"; src/midifile.cc PJ_LEAD_WETX).
+  double wetRatio = 1;
 };
 // "dry" (no room), "studio", "smallhall", "hall" (default), "concert" (a symphony hall), "church"; nullptr if unknown.
 const RoomSpec* findRoom(const std::string& name);
@@ -169,7 +173,7 @@ class Room {
   int len_[kLines], pos_ = 0;
   float b0_[kLines], a1_[kLines], lp_[kLines] = {};
   float bassC_[kLines] = {}, bass_[kLines] = {}, bassA_ = 0;  // (the bass's longer decay: a low shelf in each line's loop)
-  float inGain_, micGain_ = 1, micDiffuse_ = 1;
+  float inGain_, micGain_ = 1, micDiffuse_ = 1, wetGain_ = 1;
   double directShare_ = 1;
   // The microphones' pattern a + (1 - a) cos (0.6: between omni and cardioid,
   // 14 dB down at the back) and their angle out from the stage (55 degrees).
