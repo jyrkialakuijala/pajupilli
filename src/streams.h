@@ -218,7 +218,12 @@ enum class Stream : uint16_t {
   kPianoBreathVoice = 208,  // pianoinst.h PianoModel::seed (the pianist's breath noise, by the voice: was the literal 6133)
   kPianoFootVoice = 209,  // pianoinst.h PianoModel::seed (the pedal foot's thumps and draws, by the voice: was the literal 4111)
   kLeadProject = 210,  // performer.cc Performer::projectOn (a synth lead's turning into the room by its phrases, by the part and voice)
-  kFholeTurb = 211,  // bass.cc Bass::setFhole (the f-holes' turbulence, an exploration: PJ_FHOLE_TURB_DB; by the seat)
+  kChoirProject = 211,  // choir.cc Ensemble::projectChoir (a woman of the choir turning into the room by the phrases, by the part and seat)
+  kFholeTurb = 212,  // bass.cc Bass::setFhole (the f-holes' turbulence, an exploration: PJ_FHOLE_TURB_DB; by the seat)
+  kBowBandFlicker = 213,  // bass.cc Bass::seedBands (each band's rosin flicker across the hair's width, PJ_BOW_BANDS; by the voice, the string, the band. kFholeTurb moved from 211, where it met kChoirProject, to 212)
+  kBowRosin = 214,  // bass.cc Bass::seedBands (the bow's rosin coat: each band's friction and the coat along the hair, PJ_BOW_ROSIN_VAR/_ALONG; by the voice)
+  kOrnament = 215,  // director.cc planOrnaments (which of the places that may take an ornament take one, PJ_ORNAMENTS; by the channel)
+  kBowOvertone = 216,  // bass.cc Bass::tune (a solo bowed or plucked string's overtones, each its own: by the open string, the draw and the overtone; was the hand-made (1 << 40) | (f << 16) | (salt << 8) | k. A section's seats keep kBowOvertoneSeat)
 };
 
 }  // namespace pajupilli

@@ -137,6 +137,8 @@ static float leadBassSend(const Instrument& in, const Room& room, double g, floa
   *make = 1;
   const bool lead = std::strncmp(in.name, "lead-bass+lead", 14) == 0, bass = std::strncmp(in.name, "synth-bass", 10) == 0;
   const double share = lead ? leadShare : bass ? bassShare : -1;
+  // (a floating part's larger room: its distance and its room are its reverb, not this share: the owner, 2026-12-06,
+  // "does saw lead have enough reverb?", the bass and lead's tail in its 5 times room as dry as with no room at all)
   if (share <= 0 || share >= 1 || directShare > 0.99) return 1;
   // (What a bass's own spectrum brings of the formula's reverberant energy, measured on a line of keys 36-48,
   // 2026-11-30, in the bass's room of the larger halls (the studio) and of the studio (the booth); to be measured again
@@ -146,6 +148,7 @@ static float leadBassSend(const Instrument& in, const Room& room, double g, floa
                  : std::strcmp(in.name, "synth-bass-1-clean") == 0 ? (booth ? 0.091 : 0.257) : std::strcmp(in.name, "synth-bass-2-clean") == 0 ? (booth ? 0.227 : 0.82) : 1.0;
   const double r0 = c * (1 - directShare) / (directShare * g * g), r1 = share / (1 - share);
   *make = float(std::sqrt((1 + r0) / (1 + r1)));
+  if (room.spec().floating) return 1.0f;  // (its loudness kept as in the band's room, the room's own share of reverberation)
   return float(std::sqrt(r1 / r0));
 }
 

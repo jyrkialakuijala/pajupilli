@@ -34,6 +34,11 @@ struct HarmonicSpot { int string = -1, fret = 0, n = 2; double where = 0.06, dig
 // (On string s as its n-th: false if there is none there; *cost: how awkward and weak.)
 bool harmonicAt(const GuitarSpec& spec, int midi, int s, int n, double hand, HarmonicSpot* spot, double* cost);
 GuitarSpec guitarSpec(const Instrument& inst);
+// Which string of a strum lies on the beat (Strumming.md 11): 0 the first (as before), 1 the stroke's centre
+// (PJ_GUITAR_STRUMANCHOR). strumAhead: how early a planned stroke's keys come in -play so the hand can land it so: the
+// stroke's nominal centre with room to spare (s; 0: not moved). strings: those struck; way: +1 down, -1 up.
+double strumAnchor();
+double strumAhead(const Instrument& inst, int strings, bool bare, bool together, int way, double speed);
 // The gesture: the pad laid on the node, the string drawn by a pick's edge (a natural harmonic) or the flesh (a touched one: the
 // picking hand's own finger is on the node), neither quite where it should be. PJ_HARM_FLESH 0: both as points.
 void harmonicGesture(Guitar& g, int string, int fret, int n, double depth, double from, double angle, double rise, double hold, bool nail, Rng& rng);
@@ -282,7 +287,8 @@ class GuitarPlayer : public Performer {
   size_t placeAt_ = 0;
   struct Gliss { bool on = false; double from = 0, to = 0, secs = 0.1, t = 0, last = 0; } gliss_[Guitar::kStrings];
   double pure_[Guitar::kStrings] = {};  // (a pinched fifth's cents over the tempered one)
-  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; int harm = 0; double slip = 0.00015, width = 0.0008, hold = 40; bool bare = false, touched = false; Guitar::Touch touch = {}; };
+  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; int harm = 0; double slip = 0.00015, width = 0.0008, hold = 40; bool bare = false, touched = false; Guitar::Touch touch = {}; double stroke = 0; };
+  // (stroke: the depth before the key's evening (keyDepth), the strength the stroke gives it as heard)
   // (how: 0 as the guitar is played, 1 the thumb, 2 snapped, 3 a dead hit: `dead` 1/s, 4 let go, 5 its second tick, 6 hammered or pulled, 7 glided into)
   std::vector<Due> due_;
   // The right hand (src/handplan.h): the stroke now; the fingers (0 the thumb, the index, the middle, the ring, the little one):
@@ -332,9 +338,16 @@ class GuitarPlayer : public Performer {
   double strumming_ = 0;
   int strumWay_ = 1;
   bool inRun_ = false;
+  static constexpr int kSlots = 32;  // (sixteenths: a bar of up to eight quarters)
+  double barBeats() const;
   int barSlot(double beat, int* bar = nullptr) const;
   void noteStrum(int way);
-  int thisBar_[16] = {}, lastBar_[16] = {}, bar_ = -100;  // the strums' ways by sixteenth, this bar and the last
+  void anchor(const HandStroke* hs, size_t due0);
+  void chop();
+  unsigned chopMask_ = 0;                  // (the strings of a stroke to be stopped by the palm as its keys are let go)
+  bool chopped_[Guitar::kStrings] = {};    // (under the palm until struck again)
+  static double anchorWeight(const Due& d);
+  int thisBar_[kSlots] = {}, lastBar_[kSlots] = {}, bar_ = -100;  // the strums' ways by sixteenth, this bar and the last
   bool lastBarClear_ = false;
   double sameAsLastBar_ = 0.3, strumVel_ = 0.6;  // (the strums' velocity, evened over the last strings)
   double swing_ = 0.3, strumFree_ = 0.05;  // the strumming hand's swing from down to up (s); how often it goes against it

@@ -120,7 +120,10 @@ class Tube {
   // radians below the horizontal, swung `side` to the listener's right; the bands sound from the
   // player's place, only their beam turning). Each band is scaled so
   // that straight ahead with the bell refDown below the horizontal it is heard as before.
-  void beamOn(int bands, double fc1, double n1, double fc2, double n2, double lowLobe, double refDown);
+  // fsFeed (> 0): the sound fed at that rate, not the model's (a resampled model's finished sound, fed by its Voice at
+  // the output's rate: Performer::project); its parts then taken at that rate.
+  void beamOn(int bands, double fc1, double n1, double fc2, double n2, double lowLobe, double refDown, double fsFeed = 0);
+  bool beamAtOut() const { return beamOut_; }
   int beamBands() const { return beamBands_; }
   void feedBeam(const float* x, int n);
   void setBellPose(double down, double side);
@@ -273,10 +276,14 @@ class Tube {
   // (beamOn: the bands, their one poles' coefficients and states, orders, gains; the low part's
   // lobe; the foot's radiator when aimed)
   int beamBands_ = 0, beamFoot_ = -1;
+  bool beamOut_ = false;
   float beamA_[2] = {}, beamLp_[2] = {}, beamN_[2] = {}, beamG_[2] = {}, beamLowLobe_ = 0;
   void beamSplit(float x, float* low, float* band);
   int ctl_ = 0;
   double testDp_ = 0;
+  // (a wall's own flow into the room at the open end: src/saxwall.h, PJ_SAX_WALL; wallOn_ false: none)
+  bool wallOn_ = false;
+  float wallQ_ = 0;
   const float* room_ = nullptr;
   int roomN_ = 0, roomPos_ = 0;
   float pRoom_ = 0;

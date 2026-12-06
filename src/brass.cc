@@ -378,32 +378,64 @@ const Design kTromboneDesign = {kTromboneBore, int(sizeof kTromboneBore / sizeof
                                 kTromboneNotes, 0.0, 2783.7, false, nullptr, 0, {}, {}, &kTromboneLips,
                                 kTromboneAlt};
 
-// CC tuba, 4 valves (research/tuba.md): no published bore was found, so the
-// shape is fitted (tools/brass.py's transfer matrices) to the resonances
-// measured on a one brass maker BE994 (Mattéoli et al. 2022), transposed to C, within
-// 4.3 cents rms on peaks 2..12: an 8.3 mm throat, a cone to the 19.5 mm valve
-// cylinder, a long two-part cone and a Bessel bell to 470 mm; 5.05 m open.
-// The cup (9 cm^3) lumped.
+// CC tuba, 4 valves (research/tuba.md 2.2): no published bore was found, so the shape is fitted on
+// tools/brass.py's transfer matrices (tools/tubafit.py -spline -lsq -wbend 0.1, 2026-12-06) to two things at once:
+// the open resonances measured on a one brass maker BE994 (Matteoli et al. 2022) transposed to C (10.6 c rms on
+// peaks 2..12), and every valve combination's peaks 2..8 moving the open pattern down evenly (6.8 c rms about each
+// combination's own move). The earlier fit (open peaks alone, 4.3 c) met its valve cylinder and long cone at a
+// corner (~1.2-1.45 m) which, at partial 3's 3.5 m wavelength, made the open 3rd and 4th flat and let every valve
+// lower partial 3 by half (valve 1: -106 c against -207..-245 for its neighbours), so C#2..F#2 sat 55-115 c sharp
+// and the note table pulled 150-613 mm of slide. Now the bore from the shank is a smooth monotone curve (PCHIP
+// through knots at 0.45, 0.9, 1.4, 2.0, 2.7, 3.4, 3.9 m, its bending penalised): an 8.3 mm throat, a leadpipe
+// 13 -> 18 mm, the valves on a gently conical section 19.4 -> 21.5 mm (as the Miraphone 1291's 19.6 -> 21.2), a
+// smooth cone to 47.8 mm at 3.96 m and a Bessel bell (eps 0.81) to 470 mm; 5.10 m as fitted. A main tuning slide of
+// 130 mm of tube at 1.5 m (5.23 m open): the lips play above the resonance in the low register (~+30 c where they
+// are steady), and on the bore as fitted the calibration found C#2 +46 c, C4 on its alternate -160 c, A2 not
+// holding and 14 notes not reaching soft; with 40/70/100/130/160 mm the 130 is the first with every note holding,
+// no breath past x1.45 and 7 notes short of soft (160 brought in two more alternates). The cup (9 cm^3) lumped.
 const BorePoint kTubaBore[] = {
-    {0.0, 8.30}, {14.0, 8.30}, {90.0, 13.00}, {534.7, 18.12}, {558.7, 18.38}, {582.7, 18.62}, {606.7, 18.82},
-    {630.7, 19.00}, {654.7, 19.15}, {678.7, 19.28}, {702.7, 19.38}, {726.7, 19.44}, {750.7, 19.49}, {774.7, 19.50},
-    {1211.0, 19.50}, {1235.0, 19.52}, {1259.0, 19.58}, {1283.0, 19.67}, {1307.0, 19.81}, {1331.0, 19.98}, {1355.0,
-    20.19}, {1379.0, 20.44}, {1403.0, 20.73}, {1427.0, 21.05}, {1451.0, 21.41}, {3423.6, 52.89}, {3447.6, 53.37},
-    {3471.6, 54.07}, {3495.6, 54.96}, {3519.6, 56.07}, {3543.6, 57.38}, {3567.6, 58.90}, {3591.6, 60.62}, {3615.6,
-    62.55}, {3639.6, 64.69}, {3663.6, 67.03}, {4259.9, 127.79}, {4364.6, 134.91}, {4456.0, 142.44}, {4535.8,
-    150.38}, {4605.4, 158.77}, {4666.3, 167.62}, {4719.4, 176.97}, {4765.8, 186.84}, {4806.3, 197.25}, {4841.7,
-    208.25}, {4872.5, 219.87}, {4899.5, 232.13}, {4923.0, 245.07}, {4943.6, 258.74}, {4961.5, 273.17}, {4977.2,
-    288.40}, {4990.9, 304.48}, {5002.8, 321.46}, {5013.3, 339.39}, {5022.4, 358.31}, {5030.3, 378.29}, {5037.3,
-    399.39}, {5043.3, 421.66}, {5048.6, 445.18}, {5053.2, 470.00}
+    {0.0, 8.30}, {14.0, 8.30}, {90.0, 13.00}, {114.0, 13.11}, {138.0, 13.22}, {162.0, 13.34}, {186.0, 13.45},
+    {210.0, 13.57}, {234.0, 13.70}, {258.0, 13.82}, {282.0, 13.95}, {306.0, 14.07}, {330.0, 14.21}, {354.0, 14.34},
+    {378.0, 14.47}, {402.0, 14.61}, {426.0, 14.75}, {450.0, 14.89}, {474.0, 15.04}, {498.0, 15.19}, {522.0, 15.34},
+    {546.0, 15.50}, {570.0, 15.66}, {594.0, 15.82}, {618.0, 15.99}, {642.0, 16.15}, {666.0, 16.32}, {690.0, 16.50},
+    {714.0, 16.67}, {738.0, 16.84}, {762.0, 17.02}, {786.0, 17.19}, {810.0, 17.36}, {834.0, 17.54}, {858.0, 17.71},
+    {882.0, 17.88}, {906.0, 18.05}, {930.0, 18.22}, {954.0, 18.41}, {978.0, 18.59}, {1002.0, 18.78}, {1026.0, 18.97},
+    {1050.0, 19.17}, {1074.0, 19.36}, {1098.0, 19.56}, {1122.0, 19.75}, {1146.0, 19.95}, {1170.0, 20.13},
+    {1194.0, 20.32}, {1218.0, 20.50}, {1242.0, 20.67}, {1266.0, 20.84}, {1290.0, 21.00}, {1314.0, 21.15},
+    {1338.0, 21.29}, {1362.0, 21.42}, {1386.0, 21.53}, {1410.0, 21.64}, {1434.0, 21.73}, {1458.0, 21.82},
+    {1482.0, 21.91}, {1500.0, 21.97}, {1630.0, 21.97}, {1636.0, 21.99}, {1660.0, 22.06}, {1684.0, 22.13},
+    {1708.0, 22.20}, {1732.0, 22.26}, {1756.0, 22.32}, {1780.0, 22.38}, {1804.0, 22.44}, {1828.0, 22.50},
+    {1852.0, 22.55}, {1876.0, 22.61}, {1900.0, 22.67}, {1924.0, 22.73}, {1948.0, 22.79}, {1972.0, 22.85},
+    {1996.0, 22.92}, {2020.0, 22.99}, {2044.0, 23.06}, {2068.0, 23.14}, {2092.0, 23.23}, {2116.0, 23.32},
+    {2140.0, 23.41}, {2164.0, 23.51}, {2188.0, 23.61}, {2212.0, 23.72}, {2236.0, 23.83}, {2260.0, 23.95},
+    {2284.0, 24.07}, {2308.0, 24.20}, {2332.0, 24.32}, {2356.0, 24.46}, {2380.0, 24.59}, {2404.0, 24.73},
+    {2428.0, 24.88}, {2452.0, 25.02}, {2476.0, 25.18}, {2500.0, 25.33}, {2524.0, 25.49}, {2548.0, 25.65},
+    {2572.0, 25.82}, {2596.0, 25.99}, {2620.0, 26.17}, {2644.0, 26.34}, {2668.0, 26.52}, {2692.0, 26.71},
+    {2716.0, 26.90}, {2740.0, 27.09}, {2764.0, 27.28}, {2788.0, 27.48}, {2812.0, 27.68}, {2836.0, 27.89},
+    {2860.0, 28.10}, {2884.0, 28.33}, {2908.0, 28.56}, {2932.0, 28.81}, {2956.0, 29.06}, {2980.0, 29.32},
+    {3004.0, 29.59}, {3028.0, 29.87}, {3052.0, 30.16}, {3076.0, 30.46}, {3100.0, 30.76}, {3124.0, 31.07},
+    {3148.0, 31.38}, {3172.0, 31.71}, {3196.0, 32.03}, {3220.0, 32.37}, {3244.0, 32.71}, {3268.0, 33.05},
+    {3292.0, 33.40}, {3316.0, 33.75}, {3340.0, 34.11}, {3364.0, 34.47}, {3388.0, 34.84}, {3412.0, 35.21},
+    {3436.0, 35.58}, {3460.0, 35.95}, {3484.0, 36.32}, {3508.0, 36.70}, {3532.0, 37.08}, {3556.0, 37.46},
+    {3580.0, 37.87}, {3604.0, 38.28}, {3628.0, 38.71}, {3652.0, 39.15}, {3676.0, 39.60}, {3700.0, 40.05},
+    {3724.0, 40.52}, {3748.0, 40.99}, {3772.0, 41.47}, {3796.0, 41.95}, {3820.0, 42.43}, {3844.0, 42.92},
+    {3868.0, 43.41}, {3892.0, 43.89}, {3916.0, 44.38}, {3940.0, 44.86}, {3964.0, 45.34}, {3988.0, 45.82},
+    {4012.0, 46.29}, {4036.0, 46.75}, {4060.0, 47.21}, {4084.0, 47.67}, {4088.8, 47.76}, {4223.9, 52.53},
+    {4343.9, 57.78}, {4450.6, 63.56}, {4545.6, 69.91}, {4630.0, 76.90}, {4705.0, 84.59}, {4771.7, 93.04},
+    {4831.0, 102.34}, {4883.8, 112.57}, {4930.7, 123.83}, {4972.4, 136.21}, {5009.5, 149.82}, {5042.4, 164.80},
+    {5071.8, 181.27}, {5097.8, 199.39}, {5121.0, 219.32}, {5141.6, 241.24}, {5159.9, 265.36}, {5176.2, 291.89},
+    {5190.7, 321.06}, {5203.6, 353.16}, {5215.1, 388.46}, {5225.2, 427.29}, {5234.3, 470.00}
 };
 
-// Valves 1, 2, 3 and 4 (a fourth), non-compensating, the loops fitted to
-// partials 2..10 of each alone.
+// Valves 2, 1, 3, 4 at 1.08..1.38 m (a non-compensating front-action CC tuba), each loop the bore's own diameter
+// where it leaves it, the loops fitted to partials 2..10 of each alone (tools/brass.py fit_loops). The combinations
+// come out sharp by length alone, evenly on every partial: 1+3 +31..35 c, 1+2+3 +52..60, 1+4 +35..62, 2+4 +14..46,
+// 1+2+4 +72, 2+3+4 +93 (TMM), as on the real instrument: hence the 4th for 1+3, 2+4 for 1+2+3.
 const ValveDef kTubaValves[] = {
-    {900.0, 638.6, 19.5, 2},
-    {800.0, 300.8, 19.5, 1},
-    {1000.0, 999.1, 19.5, 3},
-    {1100.0, 1804.6, 19.5, 5},
+    {1180.5, 626.2, 20.22, 2},
+    {1080.5, 293.7, 19.42, 1},
+    {1280.5, 980.6, 20.94, 3},
+    {1380.5, 1751.6, 21.51, 5},
 };
 
 // The lips: research/tuba.md 5 (w 16 mm in a 33 mm cup, H up to 2.5 mm);
@@ -414,29 +446,27 @@ const LipParams kTubaLips = {9.0e-6, 3.6, 7.5, 0.016, 0.074, 3.2e-5, 12.0, 300, 
                              1.3, 3.0, 1.05, kTubaValves, 4, nullptr, 0, 0, 0.5, 1300,
                              0, 0, 1.2, 2.2};
 
-// E1..F4 (Everett's CC chart, the 4-valve choices: 4 for 1-3, 2-4 for
-// 1-2-3). The combinations, and a few single valves, are sharp: "+613" pulls
-// the last pressed valve's slide out (mm of tube; tools/brass.py), as tuba
-// players do. Partials 3..5 of the open and single-valve series are flat by
-// 25..50 cents: lipped up. (2026-12-03: A1's 1+2 unpulled, its +52 put it a further 30 c flat,
-// -52 -> -16 c played at 90, and valves only go out; Ab1's pull 216 -> 150 (-19 -> -4 c), C#2's
-// 186 -> 250 (+20 -> +4 c), by calibrating each.)
+// E1..F4 (Everett's CC chart, the 4-valve choices: 4 for 1-3, 2-4 for 1-2-3). On the 2026-12-06 bore every chart
+// note's resonance lies within +-26 c of its pitch unpulled (TMM) but F#1 on 2-4 (+46 c): its 4th slide pulled
+// 160 mm of tube (+9 c). With the main slide, E1 (2-3-4) and Ab1 (2-3) calibrated +20 and +16 c: Ab1 pulled 70 mm
+// (-0 c); E1 120 mm, in tune at the breath x1.45 it needs to speak soft (at x1.2 silent under 0.35: the
+// calibration's soft reach, src/calibrate.cc breathLine). The old bore's pulls (E1 613, F#1 584, F1 480, E2 409, Eb2 366, F2 334 mm ...) are gone.
 const NoteInfo kTubaNotes[] = {
-    {"oxxx+613", 2},  // E1
-    {"xxox+480", 2},  // F1
-    {"oxox+584", 2},  // F#1
-    {"ooox+303", 2},  // G1
-    {"oxxo+150", 2},  // Ab1
+    {"oxxx+120", 2},  // E1
+    {"xxox", 2},  // F1
+    {"oxox+160", 2},  // F#1
+    {"ooox", 2},  // G1
+    {"oxxo+70", 2},  // Ab1
     {"xxoo", 2},  // A1
     {"xooo", 2},  // Bb1
     {"oxoo", 2},  // B1
     {"oooo", 2},  // C2
-    {"oxox+250", 3},  // C#2
-    {"ooox+168", 3},  // D2
-    {"oxxo+366", 3},  // Eb2
-    {"xxoo+409", 3},  // E2
-    {"xooo+334", 3},  // F2
-    {"oxoo+150", 3},  // F#2
+    {"oxox", 3},  // C#2
+    {"ooox", 3},  // D2
+    {"oxxo", 3},  // Eb2
+    {"xxoo", 3},  // E2
+    {"xooo", 3},  // F2
+    {"oxoo", 3},  // F#2
     {"oooo", 3},  // G2
     {"oxxo", 4},  // Ab2
     {"xxoo", 4},  // A2
@@ -447,11 +477,11 @@ const NoteInfo kTubaNotes[] = {
     {"xooo", 5},  // D3
     {"oxoo", 5},  // Eb3
     {"oooo", 5},  // E3
-    {"xooo+85", 6},  // F3
-    {"oxoo+59", 6},  // F#3
+    {"xooo", 6},  // F3
+    {"oxoo", 6},  // F#3
     {"oooo", 6},  // G3
-    {"oxxo+77", 8},  // Ab3
-    {"xxoo+42", 8},  // A3
+    {"oxxo", 8},  // Ab3
+    {"xxoo", 8},  // A3
     {"xooo", 8},  // Bb3
     {"oxoo", 8},  // B3
     {"oooo", 8},  // C4
@@ -478,14 +508,14 @@ const NoteInfo kTubaAlt[] = {
     {"ooxo", 3},  // E2
     {nullptr, 0},  // F2
     {"oxox", 4},  // F#2
-    {"xoxo", 4},  // G2
+    {"ooox", 4},  // G2
     {nullptr, 0},  // Ab2
     {"ooxo", 4},  // A2
     {nullptr, 0},  // Bb2
     {nullptr, 0},  // B2
     {"oxxo", 5},  // C3
     {"xxxo", 6},  // C#3
-    {"xoxo", 6},  // D3
+    {"ooox", 6},  // D3
     {"oxxo", 6},  // Eb3
     {"xxoo", 6},  // E3
     {nullptr, 0},  // F3
@@ -500,11 +530,11 @@ const NoteInfo kTubaAlt[] = {
     {"xooo", 10},  // D4
     {"oxxo", 10},  // Eb4
     {"xxoo", 12},  // E4
-    {nullptr, 0},  // F4
+    {"oooo", 11},  // F4
 };
 
 const Design kTubaDesign = {kTubaBore, int(sizeof kTubaBore / sizeof kTubaBore[0]), nullptr, 0, kTubaNotes, 0.0,
-                            5053.2, false, nullptr, 0, {}, {}, &kTubaLips, kTubaAlt};
+                            5234.3, false, nullptr, 0, {}, {}, &kTubaLips, kTubaAlt};
 
 }  // namespace
 

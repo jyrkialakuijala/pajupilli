@@ -245,6 +245,7 @@ class BowPlayer : public BassPlayer {
   void joinStop(int s);    // string s begins as one of a double stop (its landing, its share)
   void dropStop(int s);    // ... ends as one
   void tunePure(double bdt);  // a double stop's two notes tuned by ear against their partials' beating (PJ_DS_PURE)
+  void intone(double bdt);    // a single stopped note held in tune by ear (PJ_BOW_PITCH_EAR): tone_
   void breakChord();       // more than two strings under the bow: after a moment, the top two
   bool joinKey(int midi, int velocity, int planS);  // a key joining the strings sounding (planNext)
   bool planOk(int s, int midi) const;
@@ -275,6 +276,7 @@ class BowPlayer : public BassPlayer {
   double lastOn_ = 1e9;        // s since the last key
   double tremClock_ = 0, drift_ = 0, drift1_ = 0, tremor_ = 0, trem1_ = 0;
   double place_ = 0, place1_ = 0;  // the bow's place wandering (PJ_BOW_WANDER)
+  double colour_ = 0;  // the director's colour (kCueColour) as the bow has it now: -1 towards the fingerboard .. +1 the bridge
   Vibrato vib_;
   // Pizzicato (the cello): keys wait this long (s; 0: no wait, no pizzicato); one let go
   // while it waits is plucked.
@@ -326,6 +328,13 @@ class BowPlayer : public BassPlayer {
   // (tunePure: each string's correction now and where it goes (cents), the key it was made for; the
   // pair's keys, low and high, and s since the pair was heard; the moment the ear has heard the beat)
   double dsPure_[4] = {}, dsPureTo_[4] = {};
+  // (intone: each string's finger moved by ear (cents) and where it goes, the key it was made for, s listened, the
+  // aim's cents summed over the listening (the bend asked, the finger's own aside), its steps; the releases' line
+  // (n, sum t, sum k, sum t^2, sum t k) and the string's count when last looked; the hand's last correction a string)
+  double tone_[4] = {}, toneTo_[4] = {}, toneT_[4] = {}, toneAim_[4] = {}, toneAimN_[4] = {}, toneReg_[4][5] = {}, toneMem_[4] = {};
+  double aimCents_[4] = {};
+  int toneKey_[4] = {-1, -1, -1, -1};
+  unsigned toneRel_[4] = {};
   int dsPureKey_[4] = {-1, -1, -1, -1}, dsPairLo_ = -1, dsPairHi_ = -1;
   double dsPairT_ = 0, dsHearAt_ = 0;
   // (its second listen: the meeting partials, the finger moving and how far; the strings' releases

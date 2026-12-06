@@ -1,4 +1,5 @@
 #include "calibrate.h"
+#include "saxwall.h"
 #include "lipcontact.h"
 #include "flute.h"
 
@@ -37,6 +38,13 @@ thread_local double tReedLipMax = 2.0;
 thread_local double tContact = 1;  // (and its inward lip mode falling when loud, on trial: Calibration::lip2)
 thread_local double tLip2 = 1;  // (a brass note's lips meeting when loud, on trial: Calibration::contact)
 thread_local double tJetSoft = 0;  // (a flute's soft jet on trial: Calibration::jetSoft)
+// The breath line (PJ_CAL_BREATHLINE, learn): a brass note's settings in tune at mezzo-forte, each breath with its
+// cost (the candidate's score and its slurs' miss), kept for the pass over the register; and a breath and fingering
+// that pass hands back to a note learned again (0 / -1: free).
+struct BreathCand { double press; int fing; double cost; };
+thread_local std::vector<BreathCand>* tBreathOut = nullptr;
+thread_local double tForcePress = 0;
+thread_local int tForceFing = -1;
 
 // Plays the note from silence; returns the error in cents (NAN if it sounds in
 // the wrong register or not at all). wobble: level peak-to-peak / mean over the
@@ -579,6 +587,7 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
   auto tryPress = [&](double press) {
     for (int fing = 0; fing < 2; ++fing) {
       if (!noteInfo(inst, m, fing)) continue;
+      if (tForceFing >= 0 && fing != tForceFing) continue;  // (the breath line's pick: learn)
       double cv;
       LipTrial t;
       if (!centreLips(inst, m, fing, press, a4, 0.5, cmin, cmax, 17, &cv, &t)) continue;
@@ -586,11 +595,16 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
       double cv2;
       LipTrial t2;
       if (centreLips(inst, m, fing, press, a4, 0.5, cv * 0.96, cv * 1.04, 9, &cv2, &t2)) { cv = cv2; t = t2; }
-      cands.push_back({fing, press, cv, std::fabs(t.cents) + 0.3 * t.spread + 10 * std::fabs(std::log(press)) + 3 * fing, t});
+      // (PJ_CAL_PRESSW, per instrument as PJ_CAL_PRESSW_TUBA: what a breath away from x1 costs against cents; a
+      // player tunes with the lips and keeps the breath on the register's line, and neighbours a rung apart on the
+      // ladder (x0.7 against x1.45) play ~9 dB apart: the tuba's A2 -> Bb2, before its refit F#2 -> G2)
+      const double pressW = lipContactKnob(inst.name, "PJ_CAL_PRESSW", 10, false);
+      cands.push_back({fing, press, cv, std::fabs(t.cents) + 0.3 * t.spread + pressW * std::fabs(std::log(press)) + 3 * fing, t});
     }
   };
   // (PJ_CAL_PRESSONLY: one breath alone, for measuring what each gives; 0: the list)
   if (const double only = knob("PJ_CAL_PRESSONLY", 0); only > 0) tryPress(only);
+  else if (tForcePress > 0) tryPress(tForcePress);  // (the breath line's pick: learn)
   else
     for (double press : kPress) tryPress(press);
   // A low note that speaks only at the strongest breath, or not in tune (the horn's F#2 and G2: its
@@ -602,7 +616,7 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
       if (std::fabs(c.t.cents) <= 15) return true;
     return false;
   };
-  if (kHarder && !inTune()) {
+  if (kHarder && tForcePress <= 0 && !inTune()) {
     // (Kept in tune only, if the note spoke before: F#2's x2 was 50 c sharp, its slurs better.)
     const size_t before = cands.size();
     for (double press : {1.7, 2.0}) tryPress(press);
@@ -611,6 +625,7 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
                                  [](const Cand& c) { return !(std::fabs(c.t.cents) <= 15); }),
                   cands.end());
   }
+  if (tBreathOut) tBreathOut->clear();
   if (cands.empty()) return;
   std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.score < b.score; });
   if (std::getenv("PJ_CALDEBUG"))
@@ -633,7 +648,8 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
       std::fprintf(stderr, "  %d fingering %d press %.2f lips %.3f: %+.0f c, slurs miss %.0f\n", m, c.fing, c.press,
                    c.cover, c.t.cents, miss);
     if (c.score + miss < bestScore) { bestScore = c.score + miss; pick = &c; }
-    if (miss == 0) break;
+    if (tBreathOut && std::fabs(c.t.cents) <= 15) tBreathOut->push_back({c.press, c.fing, c.score + miss});
+    if (miss == 0 && !tBreathOut) break;  // (the breath line weighs every candidate: all their slurs tried)
   }
   const double bestCover = pick->cover, bestPress = pick->press;
   const int bestFing = pick->fing;
@@ -1622,9 +1638,103 @@ static void scanHeld(const Instrument& inst, int m, double a4) {
   tDamp = 1;
 }
 
+// The breath line (PJ_CAL_BREATHLINE, per instrument as PJ_CAL_BREATHLINE_TUBA: on for the tuba, 2026-12-06; 0
+// elsewhere, as before). Each brass note alone takes the breath that tunes it best, and neighbours land a rung or two
+// apart on the ladder (x0.7 against x1.45: ~9 dB at one key, the tuba's A2 -> Bb2, before its bore's refit F#2 ->
+// G2), where a player's breath follows the register and the lips tune. So over the register, among each note's
+// settings in tune (within 15 c) with their costs (score and slurs' miss, calibrateLipNote), the path is taken that
+// costs least with a step of breath between neighbours costing the knob's value x |ln ratio| (cents' worth), and a
+// note whose pick changes is learned again on it (its walk and held check as ever; kept as it was if it then fails).
+static double breathLineWeight(const Instrument& inst) {
+  // (20 for the tuba: 10 left Bb2 x0.7 against C3 x1.2, 40 moved E4 and F4 off theirs, -14 c)
+  return inst.lip() ? lipContactKnob(inst.name, "PJ_CAL_BREATHLINE", std::strcmp(inst.name, "tuba") == 0 ? 20 : 0, false) : 0;
+}
+
+static void breathLine(const Instrument& inst, double a4, int lo, int hi, Calibration* cal,
+                       std::vector<BreathCand> (*breath)[128]) {
+  const double w = breathLineWeight(inst);
+  if (w <= 0) return;
+  const bool dbg = std::getenv("PJ_CALDEBUG") != nullptr;
+  std::vector<std::pair<int, BreathCand>> redo;
+  for (int a = lo; a <= hi;) {
+    if ((*breath)[a].empty()) { ++a; continue; }
+    int b = a;
+    while (b + 1 <= hi && !(*breath)[b + 1].empty()) ++b;
+    // (a run of notes with candidates: a..b)
+    std::vector<std::vector<double>> cost(b - a + 1);
+    std::vector<std::vector<int>> from(b - a + 1);
+    for (int m = a; m <= b; ++m) {
+      const auto& cs = (*breath)[m];
+      cost[m - a].assign(cs.size(), 1e18);
+      from[m - a].assign(cs.size(), -1);
+      for (size_t i = 0; i < cs.size(); ++i) {
+        if (m == a) { cost[0][i] = cs[i].cost; continue; }
+        const auto& ps = (*breath)[m - 1];
+        for (size_t j = 0; j < ps.size(); ++j) {
+          const double c = cost[m - a - 1][j] + cs[i].cost + w * std::fabs(std::log(cs[i].press / ps[j].press));
+          if (c < cost[m - a][i]) { cost[m - a][i] = c; from[m - a][i] = int(j); }
+        }
+      }
+    }
+    int k = int(std::min_element(cost[b - a].begin(), cost[b - a].end()) - cost[b - a].begin());
+    for (int m = b; m >= a; --m) {
+      const BreathCand& c = (*breath)[m][k];
+      if (cal->ok[m] && (c.press != cal->press[m] || c.fing != cal->fingering[m])) redo.push_back({m, c});
+      if (dbg) std::fprintf(stderr, "  %d breath line: x%.2f fingering %d (was x%.2f, %d)\n", m, c.press, c.fing, cal->press[m], cal->fingering[m]);
+      k = from[m - a][k];
+    }
+    a = b + 1;
+  }
+  // Each note of a list learned again on its breath and fingering; `keep` says whether the new settings stay.
+  auto relearn = [&](const std::vector<std::pair<int, BreathCand>>& list, const char* what,
+                     bool (*keep)(const Calibration& was, const Calibration& now, int m)) {
+    std::atomic<size_t> next{0};
+    const int nThreads = std::max(1, std::min(int(std::thread::hardware_concurrency()), int(list.size())));
+    std::vector<std::thread> pool;
+    for (int t = 0; t < nThreads; ++t)
+      pool.emplace_back([&] {
+        Flute::glassSilent = true;
+        SaxWall::calibrating = true;  // (the calibration learns the bare instrument: src/saxwall.h)
+        for (size_t i; (i = next.fetch_add(1)) < list.size();) {
+          [[maybe_unused]] SeedAuditScope trial;
+          const int m = list[i].first;
+          Calibration was;
+          copyNote(*cal, &was, m);
+          tForcePress = list[i].second.press;
+          tForceFing = list[i].second.fing;
+          copyNote(Calibration(), cal, m);
+          calibrateNote(inst, m, a4, cal);
+          tForcePress = 0;
+          tForceFing = -1;
+          const bool kept = cal->ok[m] && keep(was, *cal, m);
+          if (!kept) copyNote(was, cal, m);
+          if (dbg) std::fprintf(stderr, "  %d %s: learned again at x%.2f: %s\n", m, what, list[i].second.press, kept ? "kept" : "as it was");
+        }
+      });
+    for (std::thread& th : pool) th.join();
+  };
+  relearn(redo, "breath line", [](const Calibration&, const Calibration&, int) { return true; });
+  // (The soft reach, after the line: a note whose softest dynamics is still 0.3 or more, where it has a setting in
+  // tune at a stronger breath, is learned again on the strongest such and kept if it reaches 0.15 softer: a player
+  // blows a low note harder for it to speak soft. The tuba's E1 on 2-3-4: at x1.2 silent under 0.35, at x1.45 to
+  // 0, +1 c with its 4th slide pulled 120 mm. PJ_CAL_SOFTREACH=0: not.)
+  std::vector<std::pair<int, BreathCand>> soft;
+  if (knob("PJ_CAL_SOFTREACH", 1) > 0)
+    for (int m = lo; m <= hi; ++m) {
+      if (!cal->ok[m] || cal->dynLo[m] < 0.3) continue;
+      const BreathCand* best = nullptr;
+      for (const BreathCand& c : (*breath)[m])
+        if (c.press > cal->press[m] * 1.05 && (!best || c.press > best->press)) best = &c;
+      if (best) soft.push_back({m, *best});
+    }
+  relearn(soft, "soft reach", [](const Calibration& was, const Calibration& now, int m) { return now.dynLo[m] <= was.dynLo[m] - 0.15; });
+}
+
 static Calibration learn(const Instrument& inst, double a4, int lo, int hi) {
   if (const char* e = std::getenv("PJ_CALSCAN")) scanHeld(inst, std::atoi(e), a4);
   Calibration cal;
+  std::vector<BreathCand> breath[128];  // (each note's settings in tune, for the breath line)
+  const bool line = breathLineWeight(inst) > 0;
   // Notes are independent: learn them in parallel.
   std::atomic<int> next{lo};
   // (PJ_THREADS: no more workers than that, as -play's pool)
@@ -1636,12 +1746,16 @@ static Calibration learn(const Instrument& inst, double a4, int lo, int hi) {
   for (int t = 0; t < nThreads; ++t)
     pool.emplace_back([&] {
       Flute::glassSilent = true;
+      SaxWall::calibrating = true;  // (the calibration learns the bare instrument: src/saxwall.h)
       for (int m; (m = next.fetch_add(1)) <= hi;) {
         [[maybe_unused]] SeedAuditScope trial;  // (the seed audit: each note's trials apart from the rest; nothing otherwise)
+        tBreathOut = line ? &breath[m] : nullptr;
         calibrateNote(inst, m, a4, &cal);
+        tBreathOut = nullptr;
       }
     });
   for (std::thread& th : pool) th.join();
+  breathLine(inst, a4, lo, hi, &cal, &breath);
   return cal;
 }
 
@@ -1713,7 +1827,7 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
       // notes alone)
       for (const char* k : {"PJ_THREADS=", "PJ_VOICE_THREADS=", "PJ_PLAY_UNTIL=", "PJ_PLAY_TICK=", "PJ_PLAY_LEAD=", "PJ_SLURTRY",
                             "PJ_ATTACKTRY", "PJ_ATTACKS=", "PJ_SLURS=", "PJ_SLURSPEED=", "PJ_WANDER=", "PJ_PRACTICE_BIN=",
-                            "PJ_TONETRY", "PJ_TONES=", "PJ_RETONGUE=", "PJ_SEQ_SEED=", "PJ_CALSCAN="})
+                            "PJ_TONETRY", "PJ_TONES=", "PJ_RETONGUE=", "PJ_SEQ_SEED=", "PJ_CALSCAN=", "PJ_REEDPROBE=", "PJ_SAX_WALL"})
         skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
       if (!skip) env.emplace_back(*e);
     }

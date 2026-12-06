@@ -124,6 +124,8 @@
 #include <string>
 #include <vector>
 
+#include "lyrics.h"
+
 struct SingerTrim;  // (a practised note: src/singer_data.h)
 
 namespace pajupilli {
@@ -149,6 +151,9 @@ struct SungNote {
   // How rich the harmony is under the note (0 a unison or an octave .. 1 five pitch classes or
   // more in the other parts), and how much the others play around it (their notes a second).
   float harm = 0.3f, busy = 4;
+  // Its lyric syllable as the file gives it ("zo-": the word goes on; "": none, a melisma's note goes on with the
+  // syllable before it). A part with lyrics sings its words (src/lyrics.h) instead of scat.
+  std::string lyric;
 };
 
 // A note of another part, as the singer hears it (its tuning: below).
@@ -169,6 +174,9 @@ class JazzSinger {
   // The cents each note is sung at against equal temperament, in the part's order (for the tests).
   std::vector<float> tuning() const;
   bool hasScore() const { return !phrase_.empty(); }
+  // Whether it sings words (its notes had lyrics), and in which language.
+  bool singsWords() const { return !lyr_.empty(); }
+  const char* language() const { return lyricLanguageName(lang_); }
   // The next n samples (48 kHz, mono), in order from the start of the rendering.
   void render(float* out, int n);
   // The plate's return for the n samples last rendered, added to the part's two channels.
@@ -275,6 +283,14 @@ class JazzSinger {
   std::vector<int> withLead() const;
   std::vector<SungNote> note_;
   std::vector<Syllable> syl_;
+  // The words (a part with lyrics): the syllables in order, and for each note the syllable it sings (-1: none),
+  // whether it begins it (else a melisma goes on with it) and whether it is the syllable's last note (its closing
+  // consonants sung there).
+  void setLyrics();
+  std::vector<LyricSyl> lyr_;
+  std::vector<int> syllOf_;
+  std::vector<char> newSyl_, lastOfSyl_;
+  LyricLang lang_ = LyricLang::kGerman;
   void weigh(Style style);
   // (the practice's trials: a way for every change of note, a trim for every note, or nothing practised used at all)
   const Way* tryWay_ = nullptr;

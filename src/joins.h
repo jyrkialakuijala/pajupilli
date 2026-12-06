@@ -14,7 +14,7 @@
 namespace pajupilli {
 
 enum Join { kJoinOwn, kJoinSlur, kJoinSemi, kJoinTongue };
-enum class JoinStyle { kBaroque, kClassical, kRomantic, kJazz, kPlain };
+enum class JoinStyle { kBaroque, kClassical, kRomantic, kJazz, kPlain, kBaroqueBow };
 
 struct JoinNote {
   bool joined = false;    // to the note before (else it begins anew: kJoinOwn)

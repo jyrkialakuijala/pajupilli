@@ -933,3 +933,30 @@ the flow's linear parts alone (no loss) -64 dB pizzicato, -71 dB bowed; the whol
 0.05 dB to 6 kHz, 6-12 kHz ~0.8 dB under, as the plain body's modes are against its grid there (1.1 dB at 6-10 kHz,
 approved since 2026-11-20). Cost: 12.5 against 11.4 G instructions for the phrase without the flow (the grid 40 G);
 the test's real-time margin 764 ns a sample (the grid 1901). The open G2 pizzicato and double stops as on the grid.
+
+### The stage as a chain (2026-12-06, `PJ_CELLO_STAGE`, off until heard)
+
+The owner: "a solo cello playing would likely be done from a pedestal or from a stage that is resonant ... an
+additional chain of low frequency resonances that go through the foot of the cello into a box or stage and then
+gets distributed from there to the room with some more delay". In place of the one floor resonance (72 Hz, Q 2.5:
+Fuchs's riser, +5 dB at the C string's fundamentals; Cremer's ~1 % of the power): the endpin's contact (220 Hz, Q
+0.7), a riser's top in five plate modes (48 .. 176 Hz, Q 8 .. 16), its enclosed air (92 Hz, Q 4), the stage floor
+under it (34 Hz Q 1.5, 52 Hz Q 2), each driven at its base by the one before, each radiating by its velocity 2, 3
+and 6 ms after the body (`Bass::setStage`, `stepStage`). Scaled to the old floor at 73 Hz; `PJ_CELLO_STAGE_DB` in
+dB from there. Held notes C2 .. D3 in the dry room against the old floor: +2.3 dB at 31.5 Hz, +1.5 at 40, -1.6 at
+63 (between the riser's modes), +0.5 at 100, nothing from 250 Hz up; at +10 dB the Prelude gains ~4-5 dB at 31-80
+Hz. One stage for every seat (no draws). A Baroque cello has no endpin (held by the calves): not modelled apart.
+Heard 2026-12-06: "cello_prelude_stage_p5.wav was perhaps best 'stage box' but it could have more support for the
+lowest resonances, even those below cello's natural resonances": on by default at +5 dB; the floor given a mode as
+a whole (24 Hz, Q 2), heard from five paths 6 .. 14 ms against the riser's polarity (one path, or the riser's
+polarity, cancelled: -9 dB at 31 Hz, combs), its share `PJ_CELLO_STAGE_LOW_DB` (heard 0, 5, 10, 15: "I like
+cello_prelude_stage_low15.wav but perhaps a little less is still better, let's go for low10.wav -- or make it
+low11.wav": 11). Against stage_p5 on the Prelude: +3 .. +4 dB at 31-50 Hz at 0, +6.5 at 10, +9.3 at 15; 63-80 Hz -0.3 .. -3;
+nothing from 100 Hz up.
+
+The paintbrush turn (`PJ_ARCO_BRUSH`, off; the owner's paste on the arm as a chain, 2026-12-06): the arm's speed
+turns and the hair's trails it, two stages of 0.41 x the turn's time, no corner in the hair's speed. The bow-turn
+test's measure (the fundamental 3 dB down on a held 6 s note, median of 5 players): cello D3 200 -> 190 ms, C2 300
+-> 400, viola C3 320 -> 300, the deepest dips no shallower. Not taken: the dip is the string caught at nearly no
+speed, not the corner; what the paste gives the wrist (the hand's give keeping the hair on a vibrating string) is
+the elastic bow's stick and hair, not the speed's path.

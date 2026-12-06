@@ -64,7 +64,7 @@ Gilbert & Myers [CGM21]. It is mm from the mouthpipe end, ±0.3 mm [D]:
 valve section is not distinguishable at this resolution. The same figure gives a B♭ baritone saxhorn, cylindrical 13.0 mm
 to 650 mm and then conical, and a bass trombone, 12.0 → 13.0 mm to 1800 mm and then the bell.
 
-### 2.2 A CC tuba bore you can type in [D, fitted; shape partly G]
+### 2.2 A CC tuba bore you can type in [D, fitted; shape partly G] (replaced 2026-12-06: §3.5)
 
 Method: the profile is parametrised as throat, backbore, conical leadpipe, cylindrical valve section, a two-segment
 cone and a Bessel bell, with Hermite blends (±120 mm) at the three kinks, as in `kHornBore`. I fitted 7 parameters
@@ -218,7 +218,7 @@ locks to partial 2, not to the ghost regime. This is the tuba's version of a "cr
 | 11 | ≈ F♯4 −49 c | 359.7 | unusable (between F4 and F♯4) |
 | 12 | G4 | 392.4 | F4 (valve 1), F♯4 (2), G4 (0) |
 
-### 3.4 Valved resonances in the fitted bore [D] — a warning
+### 3.4 Valved resonances in the fitted bore [D] — a warning (the bore before 2026-12-06; resolved in §3.5)
 
 TMM of §2.2 with the fitted loops. Cents of peak n against the valve combination's nominal series:
 
@@ -234,6 +234,55 @@ Two other bore shapes that fit the open horn less well show the same (+35 to +10
 register of a valved tuba is notoriously sharp, which is why there are 5th/6th valves and compensating systems [W]. But
 I have **no measured valved tuba impedance** to confirm the size. Until then, treat it as a model risk: the calibration
 will have to lip these notes down by up to a semitone. Real players can lip down about a whole tone (horns.md §1.1, [BSW20]).
+
+### 3.5 The refit of 2026-12-06 [D] — the warning resolved
+
+The partial-3 anomaly of §3.4 was the fitted bore's, not the instrument's: §2.2's shape met its valve cylinder and its
+long cone at a corner (~1.2–1.45 m), and at partial 3's ~3.5 m wavelength that corner sat where a valve's added
+length moved the pressure pattern least, so the open 3rd and 4th went flat and every valve lowered partial 3 by about
+half (valve 1: −106 c against −207..−245 for its neighbours). The C++ model agreed with the transfer matrices, and
+the note table needed slide pulls of 150–613 mm (E1 613, F#1 584, F1 480, E2 409 ...), which left E2..F#2 playing
+7–10 dB under G2 (their resonances off their harmonics).
+
+`tools/tubafit.py -spline -fit -lsq -wbend 0.1` fits the bore to both at once: BE994's open peaks 2..12 transposed to C
+(10.6 c rms) and every valve combination's peaks 2..8 moving the open pattern evenly (6.8 c rms about each
+combination's own shift), with the bore a smooth monotone PCHIP through knots at 0.09, 0.45, 0.9, 1.4, 2.0, 2.7, 3.4
+and 3.9 m, its bending penalised, the valve section 18.5–21.5 mm, a Bessel bell (eps 0.81) from 47.8 mm at 3.96 m to
+470 mm. Valves 2, 1, 3, 4 at 1.08..1.38 m, the loops refitted (`fit_loops`): 293.7, 626.2, 980.6, 1751.6 mm.
+
+A main tuning slide of 130 mm of tube at 1.5 m (5.23 m open): the lip model plays above the resonance in the low
+register (about +30..+45 c where it is steady), and without the slide the calibration found C#2 +46 c, C4 on its
+alternate at −160 c, A2 not holding and 14 notes short of soft. 40/70/100/130/160 mm were calibrated; 130 is the
+first with every note holding, no breath past x1.45 and 7 notes short of soft (160 brought two more alternates in).
+
+TMM with the slide, cents of peak n against the combination's nominal series (the whole table ~45 c flat by the
+slide; what matters is that each row is even):
+
+| Valves | n=2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|
+| open | −42 | −60 | −58 | −47 | −45 | −45 | −43 |
+| 2 | −44 | −58 | −37 | −38 | −50 | −38 | −28 |
+| 1 | −43 | −46 | −36 | −49 | −42 | −29 | −33 |
+| 1+2 | −31 | −30 | −19 | −28 | −19 | −22 | −20 |
+| 3 | −31 | −37 | −45 | −46 | −34 | −34 | −31 |
+| 2+3 | −12 | −24 | −25 | −13 | −12 | −22 | −13 |
+| 1+3 | +3 | −5 | −5 | +1 | −6 | −1 | +8 |
+| 4 | −12 | −34 | −44 | −43 | −36 | −30 | −29 |
+| 2+4 | +15 | −17 | −18 | −5 | +1 | −4 | −9 |
+| 1+4 | +32 | +5 | +15 | +22 | +17 | +14 | +21 |
+| 3+4 | +49 | +37 | +43 | +38 | +36 | +42 | +48 |
+| 2+3+4 | +80 | +70 | +75 | +74 | +81 | +86 | +83 |
+| 1+2+4 | +57 | +34 | +51 | +58 | +53 | +54 | +60 |
+
+The combinations come out sharp by length alone, as on a real non-compensating tuba (hence the chart's 4 for 1+3 and
+2+4 for 1+2+3). Pulls left: F#1 (2+4) 160 mm, Ab1 (2+3) 70, E1 (2+3+4) 120, the last at the breath x1.45 that lets
+it speak soft. The calibration takes each note's breath over the register (`PJ_CAL_BREATHLINE`, the tuba's 20: a
+step of breath between neighbours costs 20 c-equivalents x |ln ratio|) and blows a note harder where that reaches
+softer (`PJ_CAL_SOFTREACH`).
+
+Held levels, `-note` dry at dynamics 0.5: old E2..F#2 −36..−38 dB against G2 −24.9, new −38.7/−39.4/−38.3 against
+G2 −37.3, the register step gone. `brass_stability`'s tuba, practised starts and slurs off on both: score 637 -> 168,
+repeats' level spread 13.1 -> 1.4 dB, slurs' settling 414 -> 117 ms.
 
 ---
 

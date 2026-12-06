@@ -111,11 +111,11 @@ choice of style, as for a harp's or a harpsichord's rolled chord.
 | Ghost strokes over damped strings | none (single dead notes exist in the fingers' playing) |
 | The time of a stroke of its own | the file's; no lean of an up stroke |
 | Speed as expression | one speed for the instrument |
-| The stroke's end | the key's release; no chop by the palm |
+| The stroke's end | the key's release; a backbeat's short chord chopped by the palm with `PJ_GUITAR_CHOP=1` (11) |
 | A bass note apart from the chord | as the file has it |
 | The fingers' roll (rasgueado), the tap on the top | none |
-| Which string is on the beat (1.3) | the first: the delays run from the note's start |
-| Bars that are not four beats | counted as four |
+| Which string is on the beat (1.3) | the first: the delays run from the note's start; the stroke's centre with `PJ_GUITAR_STRUMANCHOR=1` in `-play` (11) |
+| Bars that are not four beats | counted as four; by the file's meter since 2026-12-06 (11) |
 
 ## 3. Writing a pattern down
 
@@ -278,3 +278,46 @@ it; never for a chord that stands alone.
 - How many ghosts before a pattern turns from filled to busy.
 - Whether dropped low strings on up strokes are heard as lighter or as missing.
 - Whether held chords given a pattern still sound like the piece.
+
+## 11. The beat in the stroke, the bar, the chop (2026-12-06, not heard)
+
+**Which string lies on the beat** (`PJ_GUITAR_STRUMANCHOR`, 0 off by default; 1 on). A stroke's sound is heard where
+its attack has grown, not where its first string begins. Danielsen et al. (2019, "Where is the beat in that
+note?") and Câmara et al. (2020, guitar strokes played laid back, on and pushed) find a sound's perceived time later
+the longer its attack; Vos and Rasch (1981) place the perceived onset at a level some dB under the attack's
+maximum. A 25 ms strum is such a slow attack. In `-play` the hand plan (`src/handplan.h`) brings a strummed stroke's
+keys (or a pick's sweep over a chord) early by `strumAhead` (the nominal half-span with room: 0.6 x the span x 1.1 + 1
+ms); the player (`GuitarPlayer::anchor`, `src/guitarinst.cc`) then waits so that the stroke's centre, its strings'
+onsets weighted by the stroke's own depth squared (the key's evening, `keyDepth`, left out: it only evens the keys as
+heard), falls on the written time. The up stroke's lean (`HandStroke::late`, 4 ms) and each string's spread are kept;
+a key of the part let go within the advance before it is let go just before the new stroke. Live it cannot be done:
+nothing comes before its key.
+
+Measured, dry, a steel, a nylon and a clean guitar, 16 down and 16 up strokes of 4-6 strings at 100 bpm, A-weighted
+2 ms power envelope, the -6 dB crossing of the stroke's peak (the P-centre proxy), median, ms after the written time:
+
+| | single note (reference) | strum, before | strum, `PJ_GUITAR_STRUMANCHOR=1` |
+|---|---|---|---|
+| steel, down / up | -0.6 / +0.4 | +11.8 / +17.2 | -1.8 / +4.3 |
+| nylon, down / up | +9.5 / +10.9 | +21.5 / +22.4 | +2.8 / +6.8 |
+
+Before, a strum was heard 12-17 ms behind a single note of the same guitar; with the centre on the beat, -7 to +4 ms
+of it (the ups' 4 ms lean included). The stroke's centre lies at about half its span: 11-13 ms in a six-string
+down stroke of 25 ms, 8-12 in an up stroke of 3-5 strings. The final rolled chord (speed 0.4) comes up to 46 ms early.
+
+**The bar** (`PJ_GUITAR_BARMETER`, 1 on: a fix; 0 as before). Without a plan (and for the last bar's pull,
+`PJ_GUITAR_STRUMBAR`) the bar was taken as four quarters whatever the meter: now the file's (`SongClock::
+beatsPerBar`), up to eight quarters (32 sixteenths). 4/4 is unchanged bit for bit.
+
+**The chop** (`PJ_GUITAR_CHOP`, 0 off; 1 on). In the folk strum and in sixteenths, a backbeat's down stroke whose keys
+the file lets go early (sounding under half the way to the next stroke and under 0.6 of a quarter) is stopped by the
+palm (5, 6.7): as its first key is let go, the heel lands on all six strings by the saddle, knocking them lightly
+(a pad 3 cm from the saddle, ~0.1 mm x the stroke's strength, `PJ_GUITAR_CHOPKNOCK`) and lying there: every string
+dies at `PJ_GUITAR_CHOPRATE` (150 /s) until struck again. Four to the bar and the skank keep the left hand's stop. The
+debug rows (`PJ_GUITAR_HANDSDEBUG=1`) mark it `d.`. Measured on a steel folk strum with 70-tick backbeats at 96 bpm,
+dry, median of 8 chops, 10 ms levels from the key's release: before -23 -24 -26 -29 -29 -32 -34 dB; chopped -25 -30
+-34 -36 -40 -42 -44 dB. The knock at first 0.35 mm x strength rang 6 dB over the chord it ended; 0.1 leaves a small
+bump (-21 against -24 dB without it) and the fall.
+
+Still open: the pattern by the form (verse, chorus), measured stroke speeds from recordings (9, step 2), and the
+five questions of 10.

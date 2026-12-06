@@ -375,6 +375,10 @@ class Ensemble {
  public:
   bool wholeChoir() const;
   void joinChoir(Ensemble& host);
+  // The women of the choir (the altos, mezzos and sopranos) turned into the room by the phrases, each on her own
+  // (Performer::projectOn; the owner, 2026-12-06: "females of the choir turn with their phrases even if it is a
+  // choir"): their highs beamed as a voice's. part: the file's part (its draws); how many turn.
+  int projectChoir(uint32_t part);
   // A part whose players are another ensemble's too (the shared string orchestra, the shared
   // choir): its fader is its players' own level (setShareGain), its output mixed as it is.
   bool sharedPart() const;

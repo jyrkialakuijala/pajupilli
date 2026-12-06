@@ -72,8 +72,9 @@ LinePlan planVolumeLines(const std::vector<LinePart>& parts, const LineSetting& 
                                {2.6, 2.2, 2.5, 1.6, 1.0, 2.0},    // Classical
                                {4.2, 3.4, 3.5, 2.4, 1.2, 3.0},    // Romantic
                                {2.2, 1.8, 2.5, 2.0, 0.6, 2.0},    // jazz
-                               {2.0, 1.6, 2.0, 1.4, 0.5, 2.5}};   // pop
-  const Size z = kSize[std::clamp(s.style, 0, 4)];
+                               {2.0, 1.6, 2.0, 1.4, 0.5, 2.5},    // pop
+                               {2.2, 1.8, 2.2, 1.6, 1.2, 1.0}};   // a Baroque solo on a bow (PJ_BAROQUE_BOW)
+  const Size z = kSize[std::clamp(s.style, 0, 5)];
   static const double kArc = knob("PJ_LINE_ARC", 1), kContour = knob("PJ_LINE_CONTOUR", 1), kNote = knob("PJ_LINE_NOTE", 1),
                       kLean = knob("PJ_LINE_LEAN", 1), kBase = knob("PJ_LINE_BASE", 1), kFollow = knob("PJ_LINE_FOLLOW", 0.65),
                       kUnder = knob("PJ_LINE_UNDER", 1.0), kFore = knob("PJ_LINE_FORE", 1.25), kSlowT = knob("PJ_LINE_SLOW", 3.0), kFastT = knob("PJ_LINE_FAST", 1.4);

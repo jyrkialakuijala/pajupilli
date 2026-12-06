@@ -332,10 +332,14 @@ void GuitarPlayer::noteOn(int midi, int velocity) {
 void GuitarPlayer::noteOff(int midi) {
   for (size_t i = 0; i < asked_.size(); ++i)
     if (asked_[i].midi == midi) { asked_.erase(asked_.begin() + i); return; }  // (let go before it was played)
+  if (chopMask_ && !hold_)
+    for (int s = 0; s < Guitar::kStrings; ++s)
+      if (((chopMask_ >> s) & 1) && note_on_[s] == midi) { chop(); break; }
   if (distorted_ && midi == pmRoot_ && pmHeld_ < 0) pmHeld_ = sinceNote_;  // (GM 31: how short it was)
   for (int s = 0; s < Guitar::kStrings; ++s)
     if ((note_on_[s] == midi || (octaveAdded_[s] && note_on_[s] == midi + 12)) && held_[s]) {
       held_[s] = false;
+      if (chopped_[s]) continue;  // (under the palm already)
       if (joins_[s] && !hold_) { ring_[s] = 0.35; continue; }  // (it rings on into the slur or slide to come)
       // (On the muted guitar the palm is already on the string: the lifting finger lets it go
       // more gently.)
@@ -352,12 +356,45 @@ void GuitarPlayer::noteOff(int midi) {
     for (int s = 0; s < Guitar::kStrings; ++s) any = any || held_[s] || ring_[s] > 0;
     if (!any && asked_.empty())
       for (int s = 0; s < Guitar::kStrings; ++s) {
-        bool due = let_[s].on;
+        bool due = let_[s].on || chopped_[s];
         for (const Due& d : due_) due = due || (d.string == s && d.how == 4);
         if (!due) m_.guitar().damp(s, 45);
         idleMuted_[s] = true;
       }
   }
+}
+
+// The chop (handplan.h; PJ_GUITAR_CHOP): as the stroke's first key is let go, the heel of the strumming hand comes down on
+// all six strings by the bridge, a little before the fingers ease off. It knocks them (a pad's push 3 cm from the saddle,
+// a tenth of a millimetre or less: the "chk") and lies there: every string dies at PJ_GUITAR_CHOPRATE (1/s; 150, -20 dB in
+// 15 ms, against the fingers' 45: the open strings too, which a lifting finger cannot stop) until struck again.
+void GuitarPlayer::chop() {
+  static const double kRate = knob("PJ_GUITAR_CHOPRATE", 150.0), kKnock = knob("PJ_GUITAR_CHOPKNOCK", 1.0);
+  Guitar& g = m_.guitar();
+  const double strength = std::clamp(0.3 + 0.5 * strumVel_, 0.3, 0.8);
+  for (int s = 0; s < Guitar::kStrings; ++s) {
+    for (size_t j = 0; j < due_.size();) if (due_[j].string == s && due_[j].how >= 4) due_.erase(due_.begin() + j); else ++j;
+    let_[s].on = false;
+    ring_[s] = 0;
+    chopped_[s] = true;
+    if (kKnock > 0 && (chopMask_ >> s) & 1) {
+      Due d{};
+      d.in = 0.002 * s * (0.8 + 0.4 * ur());  // (the heel lands from the bass side, a little rolled)
+      d.string = s;
+      d.fret = std::max(0, fretOf_[s]);
+      d.depth = kKnock * 0.1e-3 * strength * (0.85 + 0.3 * ur());  // (0.35e-3: the knock rang 6 dB over the chord it ended)
+      d.angle = 1.45;  // (into the top)
+      d.where = 0.25;  // (by the saddle: the clamp's 3 cm)
+      d.how = 3;
+      d.dead = kRate * (0.85 + 0.3 * ur());
+      d.bare = true;
+      due_.push_back(d);
+    } else {
+      g.damp(s, kRate * (0.85 + 0.3 * ur()));
+    }
+  }
+  if (std::getenv("PJ_GUITAR_STRUMDEBUG")) say(stderr, "  (chopped by the palm: strings %x)\n", chopMask_);
+  chopMask_ = 0;
 }
 
 void GuitarPlayer::setHold(bool h) {
@@ -480,13 +517,19 @@ int GuitarPlayer::finger(int s, int order, int count, bool line) {
   return best;
 }
 
-// The bar's sixteen sixteenths: which one the song is at (the bar taken as
-// four beats from the song's start), and the bar's number.
+// The bar in quarters: the file's meter (SongClock::beatsPerBar), up to eight; before 2026-12-05 four whatever the meter
+// (PJ_GUITAR_BARMETER=0: so again).
+double GuitarPlayer::barBeats() const {
+  static const bool kMeter = knob("PJ_GUITAR_BARMETER", 1) > 0;
+  return kMeter ? std::clamp(SongClock::get().beatsPerBar, 1.0, kSlots / 4.0) : 4.0;
+}
+
+// The bar's sixteenths: which one the song is at (the bar counted from the song's start), and the bar's number.
 int GuitarPlayer::barSlot(double beat, int* bar) const {
-  const double b = beat + 1.0 / 32;
-  const int n = int(std::floor(b / 4));
+  const double b = beat + 1.0 / 32, bb = barBeats();
+  const int n = int(std::floor(b / bb));
   if (bar) *bar = n;
-  return std::clamp(int((b - 4 * n) * 4), 0, 15);
+  return std::clamp(int((b - bb * n) * 4), 0, int(std::lround(bb * 4)) - 1);
 }
 
 // A strum, into this bar's pattern; a new bar makes this one the last.
@@ -499,11 +542,68 @@ void GuitarPlayer::noteStrum(int way) {
     int n = 0;
     for (int w : thisBar_) n += w != 0;
     lastBarClear_ = bar == bar_ + 1 && n >= 3;
-    std::copy(thisBar_, thisBar_ + 16, lastBar_);
-    std::fill(thisBar_, thisBar_ + 16, 0);
+    std::copy(thisBar_, thisBar_ + kSlots, lastBar_);
+    std::fill(thisBar_, thisBar_ + kSlots, 0);
     bar_ = bar;
   }
   thisBar_[slot] = way;
+}
+
+double strumAnchor() {
+  static const double k = std::clamp(knob("PJ_GUITAR_STRUMANCHOR", 1.0), 0.0, 1.5);
+  return k;
+}
+
+double strumAhead(const Instrument& inst, int strings, bool bare, bool together, int way, double speed) {
+  if (strumAnchor() <= 0 || strings < 2) return 0;
+  const bool electric = !guitarSpec(inst).pickups.empty(), steel = std::strcmp(inst.name, "steel-guitar") == 0;
+  const double hand = electric ? knob("PJ_EGTR_STRUMSPEED", 1.75) : knob("PJ_GUITAR_STRUMSPEED", 1.4);
+  double step = 0.0105 / hand;  // (the strings 10.5 mm apart: GuitarPlayer::play)
+  if (steel && !bare && together) step /= 1 + 0.12 * (strings - 3.0);
+  step /= std::max(0.2, speed);
+  (void)way;
+  // (the centre lies within the stroke: half its span by even weights; with room for the hand's 10 % and the weights' lean)
+  return strumAnchor() * (0.6 * (strings - 1) * step * 1.1 + 0.001);
+}
+
+// Which string lies on the beat (Strumming.md 1.3 and 11; PJ_GUITAR_STRUMANCHOR, 1 since 2026-12-06, the owner: "guitar
+// strumming got better"; 0: the first, as before). In -play the
+// hand plan brings a stroke's keys `ahead` early (midifile.cc); the hand then waits so that the stroke's centre (its
+// strings' onsets weighted by what each adds to the stroke's attack: anchorWeight) falls `anchor` of the way from its
+// first string to that centre on the written time, each string's own spread and the up stroke's lean kept.
+double GuitarPlayer::anchorWeight(const Due& d) {
+  // (A pluck's energy goes with its depth squared; the key's own share of the depth (keyDepth) only evens the keys as
+  // heard, so the stroke's depth before it is what each string adds to the stroke's loudness.)
+  return d.stroke * d.stroke;
+}
+
+void GuitarPlayer::anchor(const HandStroke* hs, size_t due0) {
+  static const bool kDebug = std::getenv("PJ_GUITAR_STRUMDEBUG") != nullptr;
+  if (!hs || hs->ahead <= 0 || due_.size() <= due0) return;
+  double first = 1e9, sw = 0, swt = 0;
+  for (size_t j = due0; j < due_.size(); ++j) {
+    const Due& d = due_[j];
+    if (d.how != 0 || d.harm) continue;
+    first = std::min(first, d.in);
+    const double w = anchorWeight(d);
+    sw += w;
+    swt += w * d.in;
+  }
+  if (sw <= 0) return;
+  const double centre = swt / sw, want = strumAnchor() * (centre - first), shift = std::max(0.0, hs->ahead - want);
+  for (size_t j = due0; j < due_.size(); ++j) due_[j].in += shift;
+  if (kDebug) {
+    char line[160];
+    std::snprintf(line, sizeof line, "  (anchor: %s %zu strings, first %.1f ms, centre +%.1f ms, came %.1f ms early, waits %.1f ms: centre at %+.1f ms;",
+                  hs->way > 0 ? "down" : hs->way < 0 ? "up" : "?", due_.size() - due0, 1e3 * first, 1e3 * (centre - first), 1e3 * hs->ahead,
+                  1e3 * shift, 1e3 * (centre + shift - hs->ahead));
+    std::string all = line;
+    for (size_t j = due0; j < due_.size(); ++j) {
+      std::snprintf(line, sizeof line, " s%d %.1f/%.2f", due_[j].string, 1e3 * (due_[j].in - shift), 1e3 * due_[j].depth);
+      all += line;
+    }
+    say(stderr, "%s)\n", all.c_str());
+  }
 }
 
 void GuitarPlayer::play() {
@@ -584,8 +684,8 @@ void GuitarPlayer::play() {
     }
     const SongClock& sc = SongClock::get();
     if (sc.valid) {
-      const double frac = sc.beat - std::floor(sc.beat), inBar = std::fmod(sc.beat, 4.0);
-      const bool onBeat = frac < 0.12 || frac > 0.88, first = inBar < 0.12 || inBar > 3.88;
+      const double frac = sc.beat - std::floor(sc.beat), bb = barBeats(), inBar = std::fmod(sc.beat, bb);
+      const bool onBeat = frac < 0.12 || frac > 0.88, first = inBar < 0.12 || inBar > bb - 0.12;
       if (onBeat && ur() < (first ? 0.97 : 0.85)) way = 1;
       // What the last bar did at this place, if its pattern was clear (three
       // strums or more): a small pull towards doing the same again.
@@ -619,7 +719,7 @@ void GuitarPlayer::play() {
   int fretted = 0;
   bool planLine = false;
   int skipped = 0, index = -1;
-  const size_t count = asked_.size();
+  const size_t count = asked_.size(), due0 = due_.size();
   bool idle = true;
   for (int s = 0; s < Guitar::kStrings; ++s) idle = idle && !held_[s];
   const bool lone = count == 1 && idle && gapBefore_ > 0.25;
@@ -1005,9 +1105,11 @@ void GuitarPlayer::play() {
     lineString_ = count == 1 && !strum ? best : -1;
     lineKey_ = key;
     let_[best].on = false;
+    const double stroke = depthNow;
     depthNow *= keyDepth(key, a.velocity);
     due_.push_back({delay, best, scoop ? int(fret + jp->from) : fret, depthNow, angleNow, nailNow, where, strum ? (strumWay_ > 0 ? 1 : 2) : 0, (electric_ || steel_) && !bare ? 0.0 : clack, palm, palmAt, how});
     due_.back().bare = bare;
+    due_.back().stroke = stroke;
     due_.back().touched = fing >= 0;
     due_.back().touch = hand;
     due_.back().slip = slip;
@@ -1017,6 +1119,7 @@ void GuitarPlayer::play() {
     strokeAgo_[1] = strokeAgo_[0]; strokeString_[1] = strokeString_[0];
     strokeAgo_[0] = 0; strokeString_[0] = best;
     note_on_[best] = key;
+    chopped_[best] = false;
     octaveAdded_[best] = a.midi == added;
     fed_[best] = 0;
     velOf_[best] = a.velocity;
@@ -1037,6 +1140,12 @@ void GuitarPlayer::play() {
     vibHz_[best] = 5.0 + 1.2 * ur();
     vibW_[best].setAngle(0);
     ++order;
+  }
+  anchor(hs, due0);
+  if (together) {
+    chopMask_ = 0;
+    if (hs && hs->chop)
+      for (size_t j = due0; j < due_.size(); ++j) chopMask_ |= 1u << due_[j].string;
   }
   // (Electric, undriven: beside a single line the strings not played lie under the hands, as the jazz guitarist's: free, an open
   // string answers the note it has a partial of and sounds on after it, 4 dB under. A chord or a strum: free again.)

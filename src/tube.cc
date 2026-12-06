@@ -616,7 +616,14 @@ float Tube::radiate(double windowQ) {
     {
       // d/dt of the mean of the last two flows: a zero at Nyquist, so a pad
       // closing (stiff, trapezoidal) does not click at 24 kHz.
-      const float q = c == -1 ? float(windowQ) : bore_.s.q[c];
+      float q = c == -1 ? float(windowQ) : bore_.s.q[c];
+      if (wallOn_ && c == bore_.footCell()) {
+        static const bool kSolo = knob("PJ_SAX_WALL_SOLO", 0) > 0;  // (measures: the wall's own sound alone)
+        q = kSolo ? wallQ_ : q + wallQ_;
+      } else if (wallOn_) {
+        static const bool kSolo = knob("PJ_SAX_WALL_SOLO", 0) > 0;
+        if (kSolo) q = 0;
+      }
       add = radGain_[r] * 0.5f * (q - radPrev2_[r]);
       radPrev2_[r] = radPrev_[r];
       radPrev_[r] = q;
@@ -730,7 +737,7 @@ void Tube::aimOn(int backHole) {
   setPose(50 * M_PI / 180, 0, 0);
 }
 
-void Tube::beamOn(int bands, double fc1, double n1, double fc2, double n2, double lowLobe, double refDown) {
+void Tube::beamOn(int bands, double fc1, double n1, double fc2, double n2, double lowLobe, double refDown, double fsFeed) {
   if (spread_ || bands < 1) return;
   if (aim_) {
     beamFoot_ = -1;
@@ -739,10 +746,11 @@ void Tube::beamOn(int bands, double fc1, double n1, double fc2, double n2, doubl
     if (beamFoot_ < 0) return;
   }
   beamBands_ = std::min(bands, 2);
+  beamOut_ = fsFeed > 0 && !aim_;
   const double fc[2] = {fc1, fc2}, nn[2] = {n1, n2};
   const double c = std::cos(refDown);  // (straight ahead, the bell as at rest)
   for (int b = 0; b < beamBands_; ++b) {
-    beamA_[b] = float(1 - std::exp(-2 * M_PI * fc[b] / fs_));
+    beamA_[b] = float(1 - std::exp(-2 * M_PI * fc[b] / (fsFeed > 0 ? fsFeed : fs_)));
     beamN_[b] = float(std::max(0.5, nn[b]));
     beamG_[b] = float(1 / std::pow(0.5 * (1 + c), beamN_[b]));
   }

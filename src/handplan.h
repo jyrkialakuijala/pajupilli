@@ -38,6 +38,8 @@ struct HandStroke {
   double late = 0;          // s
   int skip = 0;             // so many of the lowest strings left ringing (not struck again)
   double thumb = 0, melody = 0;  // dB
+  bool chop = false;        // the stroke's end by the palm (PJ_GUITAR_CHOP): the heel lands on the strings as its keys are let go
+  double ahead = 0;         // s its keys come early in -play, for its centre to land on the beat (strumAhead; 0: the first string on it)
 };
 struct HandPlan {
   std::vector<HandStroke> strokes;  // by onset

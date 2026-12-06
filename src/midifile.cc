@@ -84,6 +84,7 @@
 #include "modalinst.h"
 #include "choir.h"
 #include "jazzsinger.h"
+#include "musicxml.h"
 #include "knob.h"
 #include "songclock.h"
 #include "vmath.h"
@@ -226,6 +227,7 @@ struct Event {
   float ahead = 0;     // (a note-on: s it was moved early to be heard on the beat: noteAhead)
   float hat = -1;      // (a hi-hat stroke: the drummer's foot for it, src/hatplan.h; -1: as written)
   bool stop = false;   // (a tubular bell's note-off: the felt fully down, a clashing harmony comes)
+  int lyric = -1;      // (a note-on: its lyric syllable, an index into Song::lyrics; -1: none)
 };
 
 // The pitch wheel's range as a file sets it, channel by channel (RPN 0, 0: CC 101 and 100 select it,
@@ -292,6 +294,10 @@ struct Song {
   long barTicks = 0;   // a bar (the first time signature; 0: none given, 4/4 taken)
   std::vector<std::pair<uint64_t, long>> meters;  // every time signature: its tick, a bar's ticks (readers sort it)
   bool regridded = false;  // (its beats found from its notes and its ticks written on them: regridSong; the time its own)
+  // The lyrics (meta event 5: a syllable at its note, "-" after it when the word goes on), each on its track.
+  struct Lyric { uint64_t tick; int track; std::string text; };
+  std::vector<Lyric> lyrics;
+  bool score = false;  // (read from a MusicXML score: src/musicxml.h)
 };
 
 uint32_t be(const uint8_t* p, int n) {
@@ -301,10 +307,21 @@ uint32_t be(const uint8_t* p, int n) {
 }
 
 bool readSong(const std::string& path, Song* song, std::string* err) {
-  std::ifstream f(path, std::ios::binary);
-  if (!f) { *err = "cannot open " + path; return false; }
-  std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-  std::fprintf(stderr, "%s: %zu bytes\n", path.c_str(), d.size());
+  std::vector<uint8_t> d;
+  if (isMusicXml(path)) {  // (a score: performed as written into a MIDI file, read as any other: src/musicxml.h)
+    std::string log, era;
+    if (!musicXmlToMidi(path, &d, err, &log, &era)) return false;
+    song->score = true;
+    std::fprintf(stderr, "%s: %s\n", path.c_str(), log.c_str());
+    // (its composer's era, the director's style unless -style gave one: the notes alone read a song's even
+    // accompaniment as a Baroque motor; PJ_MXL_ERA=0: from the notes)
+    if (!era.empty() && knob("PJ_MXL_ERA", 1) > 0 && hintDirectorStyle(era)) std::fprintf(stderr, "  (the score's era: %s, by its composer)\n", era.c_str());
+  } else {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) { *err = "cannot open " + path; return false; }
+    d.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    std::fprintf(stderr, "%s: %zu bytes\n", path.c_str(), d.size());
+  }
   if (d.size() < 14 || std::string(d.begin(), d.begin() + 4) != "MThd") { *err = "not a MIDI file"; return false; }
   const int ntrk = int(be(&d[10], 2)), div = int(be(&d[12], 2));
   if (div & 0x8000) { *err = "SMPTE time division is not supported"; return false; }
@@ -359,6 +376,7 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
           if (int(song->trackName.size()) <= tr) song->trackName.resize(tr + 1);
           if (song->trackName[tr].empty()) song->trackName[tr].assign(d.begin() + p, d.begin() + std::min(end, p + n));
         }
+        if (type == 0x05 && n > 0 && p + n <= end) song->lyrics.push_back({tick, tr, std::string(d.begin() + long(p), d.begin() + long(p + n))});
         if (type == 0x58 && n >= 2 && p + 2 <= end) song->meters.push_back({tick, std::max(1L, long(d[p]) * div * 4 / (1L << std::min<int>(d[p + 1], 6)))});
         if (type == 0x58 && n >= 2 && p + 2 <= end && song->barTicks == 0)  // the time signature: a bar's ticks
           song->barTicks = long(d[p]) * div * 4 / (1L << std::min<int>(d[p + 1], 6));
@@ -562,12 +580,16 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
   }
   size_t k = 0;
   double t0 = 0;  // seconds at tempo[k].first
+  std::map<std::pair<int, uint64_t>, int> lyricAt;  // (track, tick) -> its lyric
+  for (size_t i = 0; i < song->lyrics.size(); ++i) lyricAt.emplace(std::make_pair(song->lyrics[i].track, song->lyrics[i].tick), int(i));
   for (const Raw& r : raw) {
     while (k + 1 < tempo.size() && tempo[k + 1].first <= r.tick) {
       t0 += (tempo[k + 1].first - tempo[k].first) * tempo[k].second;
       ++k;
     }
     song->ev.push_back({t0 + (r.tick - tempo[k].first) * tempo[k].second, r.order, r.s, r.a, r.b, r.track, r.tick});
+    if (!lyricAt.empty() && (r.s & 0xf0) == 0x90 && r.b > 0)
+      if (auto l = lyricAt.find({r.track, r.tick}); l != lyricAt.end()) song->ev.back().lyric = l->second;
   }
   return true;
 }
@@ -867,6 +889,35 @@ int partMedianKey(const Song& song, int ch, int prog) {
   return keys[keys.size() / 2];
 }
 
+// The median velocity of a part's keys (its channel's, while the channel's program is the part's).
+int partMedianVel(const Song& song, int ch, int prog) {
+  int prg[16] = {};
+  std::vector<int> v;
+  for (const Event& e : song.ev) {
+    const int k = e.status & 0xf0, c = e.status & 15;
+    if (k == 0xc0) prg[c] = e.a;
+    if (c == ch && prg[c] == prog && k == 0x90 && e.b > 0) v.push_back(e.b);
+  }
+  if (v.empty()) return 0;
+  std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+  return v[v.size() / 2];
+}
+
+// A part sung or played one note at a time (at most a tenth of its onsets chords, 40 ms together): a soloist's.
+bool partIsLine(const Song& song, int ch, int prog) {
+  int prg[16] = {}, notes = 0, onsets = 0;
+  double last = -1;
+  for (const Event& e : song.ev) {
+    const int k = e.status & 0xf0, c = e.status & 15;
+    if (k == 0xc0) prg[c] = e.a;
+    if (c != ch || prg[c] != prog || k != 0x90 || e.b == 0) continue;
+    ++notes;
+    if (last < 0 || e.t - last > 0.04) ++onsets;
+    last = e.t;
+  }
+  return notes > 0 && notes <= 1.1 * onsets;
+}
+
 // An instrument's own release, heard dry (s for 60 dB: from 6 dB under its level at the key's release to 36 under,
 // x 2): a G4 at 90 held 0.6 s, let go, followed 2.5 s. A synthesizer's release may outlast a small room's
 // reverberation and hide it (the saw lead's ~1.1 s against the 2.5-times room's 0.76 s: the owner, 2026-12-05,
@@ -875,7 +926,7 @@ double ownReleaseT60(const Instrument& inst) {
   static std::map<std::string, double> seen;
   if (auto it = seen.find(inst.name); it != seen.end()) return it->second;
   Voice v(inst);
-  v.seed(1);
+  v.seed(Ensemble::takeVoices(1));  // (a voice of this render's own)
   constexpr int kFs = 48000, kB = 64;
   std::vector<float> x(size_t(kFs * 31 / 10));
   v.player().noteOn(67, 90);
@@ -1061,6 +1112,10 @@ struct Part {
   std::vector<SettledNote> settled;         // (its notes' vibrato by the harmony)
   size_t settledNext = 0;
   float gmGain = 1;  // the program's level at the fader (src/gmlevels_data.h)
+  // (a floating part (the choir, the strings, the pads in a pop record's larger room): sung in hairpins, its keys at one
+  // velocity, the part's median, by its share of the larger room; its line deeper; the file's fader rides eased)
+  int hairpinVel = 0;
+  double hairpinShare = 0, volS = -1;
   double lineA = -1e9, lineB = 0, lineGain = -1e9, lineAcc = 0, lineAccNow = 0;  // (the volume line: the body's lag, the gain now, dB)
   float dirGain = 1;  // (a wind: the director's level as the player's loudness, PJ_DIRECTOR_WINDDB)
   // The guard (PJ_PART_CEIL): the part blew up (its air to be reset; it stays silent until its
@@ -2920,6 +2975,58 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         double g = 1 + (lined ? 0.12 : 0.22) * c.v[kCueAccent];
         if (sp.inst && !velocityAsGain(*sp.inst) && !lined) g *= 1 + 1.1 * (c.v[kCueLevel] - 0.5);
         on.b = uint8_t(std::clamp(int(std::lround(on.b * g)), 1, 127));
+      }
+      // The ornaments the player adds (Direction::orns, PJ_ORNAMENTS): each one's notes written in before the note it
+      // graces, slurred to it and to each other (each a tick over into the next: the legato a player's fingers make),
+      // its note begun where the ornament leaves it; each with a cue of its own from the note's (no vibrato, no phrase
+      // end; the first keeps the note's way in and its weight, the others lighter), the note's own slurred into and
+      // lighter (the resolution). Not the organs (their own plans) nor the drums.
+      if (!dir.orns.empty()) {
+        std::vector<Event> added;
+        int done = 0;
+        for (const Direction::Orn& o : dir.orns) {
+          const size_t q = size_t(o.note);
+          if (q >= order.size() || o.seg.empty()) continue;
+          const Span& sp = spans[order[q]];
+          if ((song.ev[sp.on].status & 15) == 9 || (sp.inst && (std::strcmp(sp.inst->family, "organ") == 0 || isTonewheel(sp.inst)))) continue;
+          Event& on = song.ev[sp.on];
+          Event& off = song.ev[sp.off];
+          const long delta = q < dir.onShift.size() ? dir.onShift[q] : 0;
+          const Cue base = dir.cues[q];
+          for (size_t k = 0; k < o.seg.size(); ++k) {
+            const long t0 = o.seg[k].first + delta, t1 = (k + 1 < o.seg.size() ? o.seg[k + 1].first : o.mainAt) + delta;
+            Cue c = base;
+            c.v[kCueVibDepth] = 0;
+            c.v[kCuePhraseEnd] = 0;
+            c.v[kCueClimax] = 0;
+            c.v[kCueLegato] = 1;
+            c.v[kCueLength] = 1;
+            if (k > 0) {
+              c.v[kCueJoin] = 1;
+              c.v[kCuePhraseStart] = 0;
+              c.v[kCueAccent] = std::max(-1.0f, base.v[kCueAccent] - 0.1f);
+            }
+            Event a = on, b = off;
+            a.a = b.a = uint8_t(std::clamp(o.seg[k].second, 0, 127));
+            a.tick = uint64_t(std::max(0L, t0));
+            b.tick = uint64_t(std::max(t0 + 1, t1 + 1));
+            if (k > 0) a.b = uint8_t(std::clamp(int(std::lround(on.b * 0.9)), 1, 127));
+            a.cue = int(dir.cues.size());
+            dir.cues.push_back(c);
+            a.order = b.order = on.order;
+            added.push_back(a);
+            added.push_back(b);
+          }
+          on.tick = uint64_t(std::max(0L, o.mainAt + delta));
+          if (off.tick <= on.tick) off.tick = on.tick + 1;
+          Cue& m = dir.cues[q];
+          m.v[kCueJoin] = 1;
+          m.v[kCuePhraseStart] = 0;
+          m.v[kCueAccent] = std::max(-1.0f, m.v[kCueAccent] - 0.1f);
+          ++done;
+        }
+        song.ev.insert(song.ev.end(), added.begin(), added.end());
+        if (done) std::fprintf(stderr, "  (the ornaments written in: %d, %zu notes)\n", done, added.size() / 2);
       }
       // Mutes: a muted trumpet is another instrument (General MIDI 60): the trumpets' channels
       // change program where the mutes go on and come off. (The strings take theirs from the cue.)
@@ -6982,6 +7089,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     };
     int pr = 0;
     std::vector<HandNote> notes;
+    std::vector<size_t> noteEv;  // (each note's event)
     std::map<int, size_t> on;
     for (const Event& e : song.ev) {
       const int kind = e.status & 0xf0;
@@ -6990,6 +7098,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (kind == 0x90 && e.b > 0) {
         if (pr != prog || e.skip) continue;
         on[e.a] = notes.size();
+        noteEv.push_back(size_t(&e - song.ev.data()));
         notes.push_back({e.t, e.t + 0.2, e.tick > 0 && song.div > 0 ? double(e.tick) / song.div : beatAt(e.t), e.a, e.b});
       } else if (kind == 0x80 || kind == 0x90) {
         auto it = on.find(e.a);
@@ -7009,6 +7118,43 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     const double barBeats = song.barTicks > 0 && song.div > 0 ? std::max(1.0, double(song.barTicks) / song.div) : 4.0;
     HandPlan plan = planHand(notes, band, quarters[quarters.size() / 2], barBeats, p.inst->name);
     if (plan.strokes.empty()) continue;
+    // Which string lies on the beat (Strumming.md 11; PJ_GUITAR_STRUMANCHOR, on since 2026-12-06; 0: the first string, as before). A strummed
+    // stroke's keys (or a pick's sweep over a chord) come early by strumAhead, so that the hand, which then waits as much
+    // as it needs (GuitarPlayer::anchor), can land the stroke's centre on the written time; a key of the channel let go
+    // within that time before is let go just before it, as written before it.
+    if (strumAnchor() > 0) {
+      size_t k = 0, moved = 0;
+      double most = 0;
+      for (HandStroke& st : plan.strokes) {
+        while (k < notes.size() && notes[k].t < st.t - 1e-9) ++k;
+        size_t k1 = k;
+        while (k1 < notes.size() && notes[k1].t <= st.last + 1e-9) ++k1;
+        const int strings = std::min(6, int(k1 - k)) - st.skip;
+        if (!(st.strum || st.way != 0) || strings < 2) continue;
+        const double ahead = strumAhead(*p.inst, strings, st.bare, st.strum, st.way, st.speed);
+        if (ahead <= 0) continue;
+        for (size_t j = k; j < k1; ++j) {
+          const size_t at = noteEv[j];
+          const double was = song.ev[at].t, t = std::max(0.0, was - ahead);
+          for (size_t i = at; i-- > 0 && song.ev[i].t >= t - 0.001;) {
+            Event& o = song.ev[i];
+            if ((o.status & 15) == ch && o.a == notes[j].key && ((o.status & 0xf0) == 0x80 || ((o.status & 0xf0) == 0x90 && o.b == 0)))
+              o.t = std::max(0.0, t - 0.001);
+          }
+          song.ev[at].ahead += float(was - t);
+          song.ev[at].t = t;
+        }
+        st.t -= ahead;
+        st.last -= ahead;
+        st.ahead = ahead;
+        most = std::max(most, ahead);
+        ++moved;
+      }
+      if (moved) {
+        std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+        std::fprintf(stderr, "    (the strum's centre on the beat: %zu strokes' keys early by up to %.1f ms)\n", moved, 1e3 * most);
+      }
+    }
     std::fprintf(stderr, "  guitar  %2d: %s: %s\n", ch + 1, p.inst->name, plan.summary.c_str());
     handPlans[id] = std::move(plan);
   }
@@ -7087,7 +7233,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     // busy (its onsets a second while it sounds: none under 2, whole from 5): the band's share short x (the larger
     // of on-the-drums and busy); the rest of the way to 2.5, by degrees (a room between: no switch).
     RoomSpec padRoom;
-    bool padWide = false;
+    bool padWide = false, padHairpin = false;
+    double padShare = 0;
     if (static const double kPadLead = std::clamp(knob("PJ_PADLEAD_ROOM", 2.5), 1.0, 4.0);
         kPadLead > 1.01 && recordRoom.studio && room && id / 128 != 9 && !sung && !closeUp) {
       const int prog = id % 128;
@@ -7140,13 +7287,24 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         const double onDrums = on.empty() ? 0 : double(hit) / on.size();
         const double busy = sounding > 0 ? on.size() / sounding : 0;
         auto rampv = [](double x, double a, double b) { return std::clamp((x - a) / (b - a), 0.0, 1.0); };
-        const double band = (1 - rampv(heard, 0.25, 0.9)) * std::max(rampv(onDrums, 0.3, 0.7), rampv(busy, 2, 5));
+        // (a choir or a voice (GM 53-55, the choir pad 92) always floats, whatever its rhythm, very reverberant: the
+        // owner, 2026-12-06, "the choir sound (female voice sound) should be very reverberant")
+        static const bool kChoirWet = knob("PJ_CHOIR_WET", 1) > 0;
+        // (and a wind singing a line, as the voice does: a flute, an oboe, a trumpet, a saxophone... (GM 57-61, 65-80), one
+        // note at a time (at most a tenth of its onsets chords): "it could also be a flute, oboe, trumpet, saxophone or
+        // similar in rock/pop music and have similar exception to reverberation"; a section's chords read as the rest)
+        const bool windLine = ((prog >= 56 && prog <= 60) || (prog >= 64 && prog <= 79)) && !on.empty() &&
+                              notes.size() <= 1.1 * on.size();
+        const bool voices = kChoirWet && ((prog >= 52 && prog <= 54) || prog == 91 || windLine);
+        const double band = voices ? 0.0 : (1 - rampv(heard, 0.25, 0.9)) * std::max(rampv(onDrums, 0.3, 0.7), rampv(busy, 2, 5));
         const double times = std::pow(kPadLead, 1 - band);
         double wetDb = 0, ownT60 = 0, roomTimes = 1;
         if (times > 1.01) {
           // (the synth leads (GM 81-87) in a room PJ_LEAD_ROOM (2) times larger again, PJ_LEAD_WETDB (3) dB wetter: the
           // owner, 2026-12-05, "make the room twice as big for the saw lead and make it more wet again"; by the same share)
           const double share = std::log(times) / std::log(kPadLead);
+          padShare = share;
+          padHairpin = !(prog >= 80 && prog <= 87) && !windLine;  // (the choir, the strings, the pads: not a lead's or a wind's line)
           const bool synthLead = (prog >= 80 && prog <= 86) || highBassLead;
           static const double kLeadRoom = std::clamp(knob("PJ_LEAD_ROOM", 2.0), 1.0, 4.0), kLeadWet = knob("PJ_LEAD_WETDB", 3.0);
           roomTimes = times;
@@ -7162,10 +7320,24 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           // microphones another 1.5 meters further away for this use", then "still, make them 3 meters further away")
           static const double kFarther = knob("PJ_PADLEAD_FARTHER", 3.0);
           padRoom.listener += kFarther * share;
+          // (the floating parts but the synth leads: their microphones PJ_FLOAT_MICS (7) m away at the full share, the
+          // owner, 2026-12-06: "go back to 2.5x room for choir and pads and bring microphones to 7 meters")
+          static const double kMics = knob("PJ_FLOAT_MICS", 7.0);
+          if (!synthLead && kMics > 0) padRoom.listener = widerRoom(recordRoom, times).listener + share * (kMics - widerRoom(recordRoom, times).listener);
           // (within the room: the microphones at most 1 m from its far wall, the stage's line 3 m or a fifth of its length
           // from the front: src/room.cc's shoebox, 2.604 : 2.134 : 1)
           const double len = 2.134 * 1.22 * std::cbrt(padRoom.volume / (2.134 * 1.22 * 2.134));
           padRoom.listener = std::min(padRoom.listener, len - 1.1 - std::min(3.0, 0.2 * len));
+          // (a choir, a voice, a wind's line: PJ_CHOIR_MICS (9) m from the microphones at the full share, past what the
+          // room's length allows on the stage's depth behind its line (RoomSpec::back); the owner, 2026-12-06: "let's try
+          // without making it more wet, but moving microphones 9 meters away")
+          static const double kChoirMics = knob("PJ_CHOIR_MICS", 9.0);
+          if (voices && kChoirMics > 0) {
+            const double base = widerRoom(recordRoom, times).listener, want = base + share * (kChoirMics - base);
+            const double ys = std::min(3.0, 0.2 * len);
+            padRoom.listener = std::min(want, len - 1.1 - ys);
+            padRoom.back = std::clamp(want - padRoom.listener, 0.0, ys - 0.6);
+          }
           // (its reverberation outlasting its own release, to be heard over it: x PJ_PADLEAD_OVER (2) its own 60 dB,
           // at most 2.2 s, by the same share; the room as large, its surfaces harder. The owner: "lead saw feels like
           // it doesn't get the reverb": its release ~1.1 s against the room's 0.76 s)
@@ -7191,13 +7363,21 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             padRoom.listener = std::min(r1, ln - 1.1 - ys);
             padRoom.back = std::clamp(r1 - padRoom.listener, 0.0, ys - 0.6);
             wetDb += 10 * std::log10(v0 * padRoom.rt60 * std::pow(padRoom.listener + padRoom.back, 2) / (padRoom.volume * t0 * r0 * r0));
-            // (and wetter than its distance can make it: the room's reflections and reverberation PJ_LEAD_WETX (7) times
-            // the power against its direct sound, the sum kept; the owner, 2026-12-05, of the intro's lead: "its release
-            // is still not reverberating enough, perhaps just 7x the wet sound in relation to the dry sound")
-            static const double kLeadWetX = std::max(1.0, knob("PJ_LEAD_WETX", 7.0));
-            padRoom.wetRatio = std::pow(kLeadWetX, share);
           }
+          // (and wetter than its distance can make it: the room's reflections and reverberation PJ_LEAD_WETX (7) times
+          // the power against its direct sound, the direct as it was; the owner, 2026-12-05, of the intro's lead: "its release
+          // is still not reverberating enough, perhaps just 7x the wet sound in relation to the dry sound")
+          // (the choir's and the voices': first asked of the intro's lead, meant for the choir: "ah, perhaps it is the
+          // choir sound that I am thinking of"; PJ_LEAD_WETX for the synth leads too, 1: not)
+          static const double kChoirWetX = std::max(1.0, knob("PJ_CHOIR_WETX", 1.0)), kLeadWetX = std::max(1.0, knob("PJ_LEAD_WETX", 1.0));
+          padRoom.wetRatio = std::pow(voices ? kChoirWetX : kLeadWetX, share);
+          // (its decay at least PJ_LEAD_RT (2.5 s), by the same share: a short release's room (the intro's bass and lead,
+          // 0.42 s: 1.15 s) heard as distance, not as reverberation)
+          static const double kChoirRt = knob("PJ_CHOIR_RT", 2.5), kLeadRt = knob("PJ_LEAD_RT", 2.5);
+          const double rtLeast = voices ? kChoirRt : kLeadRt;
+          if (rtLeast > padRoom.rt60) padRoom.rt60 += share * (rtLeast - padRoom.rt60);
           padWide = true;
+          padRoom.floating = true;
         }
         std::fprintf(stderr, "  (%s %d: notes heard %.2f s, %.0f %% on the drums, %.1f a second: %s (%.2f times the band's room, %.0f m3, %.2f s (its own release %.2f s), %.1f m from the microphones: the direct sound against the room %+.1f dB from the band's))\n",
                      p.inst->name, id / 128 + 1, heard, 100 * onDrums, busy,
@@ -7280,6 +7460,15 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                    dry ? (jazzPiece() ? "jazz: dry, 8' + 4'" : dir.conducted > 0 ? "an orchestra: dry, 8' + 4'" : "Baroque: dry, 8' + 4'") : "the musette");
     }
     p.ens.reset(new Ensemble(*p.inst, *cals[p.inst], poly, verbose, closeUp ? findRoom("dry") : drumsBack && id / 128 == 9 ? &drumRoom : sung ? &sungRoom : padWide ? &padRoom : room, windLine ? 1 : 0));
+    // (a floating part sings in hairpins, not note by note: the owner, 2026-12-06, "in this mode the choir and strings
+    // should sing with hairpins instead of 'midi notes' with sudden velocity changes making the amplitude 'jerky', more
+    // more more phrasing and continuity and continued lines"; PJ_HAIRPIN 1, 0: the keys as written)
+    if (static const bool kHairpin = knob("PJ_HAIRPIN", 1) > 0; kHairpin && padWide && padHairpin && padShare > 0 && id / 128 != 9) {
+      p.hairpinVel = partMedianVel(song, id / 128, id % 128);
+      p.hairpinShare = padShare;
+      std::fprintf(stderr, "  (%s %d: sung in hairpins: its keys at %d (%.0f %%), its line %.2f times as deep, the file's fader eased)\n", p.inst->name,
+                   id / 128 + 1, p.hairpinVel, 100 * padShare, 1 + (knob("PJ_HAIRPIN_DEPTH", 1.5) - 1) * padShare);
+    }
     Ensemble::bowedNext(Ensemble::BowedSeats());
     harmoniumNextRegistration("");
     accordionNextRegister("");
@@ -7761,12 +7950,29 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (auto& [id, p] : parts) {
       const int prog = id % 128;
       const bool leadLike = (prog >= 80 && prog <= 86) || (prog == 87 && partMedianKey(song, id / 128, prog) >= 60);
-      if (id / 128 == 9 || !leadLike || !p.ens->mainRoom()) continue;
+      // (and, the owner 2026-12-06, "if there is a female choir solist (of the choir), she should project their sound
+      // with phrasing in different areas of the reverberant space ... the same for saxophone, flute, panflute, bottle,
+      // lead saw tooth etc.": a choir's or a voice's single line (GM 53-55), the saxophones (65-68), the pan flute,
+      // the blown bottle, the whistle and the ocarina (76, 77, 79, 80); the flutes, recorders, oboe, clarinet and
+      // trumpet move and beam by their own players already)
+      const bool voiceLine = prog >= 52 && prog <= 54 && partIsLine(song, id / 128, prog);
+      const bool sax = prog >= 64 && prog <= 67, pipe = prog == 75 || prog == 76 || prog == 78 || prog == 79;
+      if (const int women = id / 128 == 9 ? 0 : p.ens->projectChoir(uint32_t(id)); women > 0) {
+        std::fprintf(stderr, "  (%s %d: the choir's %d women turned into the room by their phrases, each on her own)\n", p.inst->name, id / 128 + 1, women);
+        continue;
+      }
+      if (id / 128 == 9 || !(leadLike || voiceLine || sax || pipe) || !p.ens->mainRoom()) continue;
       int n = 0;
       for (int q = 0; q < p.ens->size(); ++q) {
         Tube& m = p.ens->model(q);
-        if (std::abs(m.fs() - 48000) > 1 || m.aimed() || m.beamBands() > 0) continue;
-        m.beamOn(2, 1500, 1.5, 4000, 4, 0.15, 0);
+        if (m.aimed() || m.beamBands() > 0) continue;
+        const double feed = std::abs(m.fs() - 48000) > 1 ? 48000.0 : 0.0;  // (a resampled model: its beam at the output's rate)
+        // (the beams: a voice's and a speaker's highs over 1.5 kHz order 1.5, over 4 kHz order 4; a saxophone's bell,
+        // its highs through the bell and the open keys, over 1.2 kHz order 2, over 3.5 kHz order 5; an open pipe's
+        // edge, broader, over 2 kHz order 1, over 5 kHz order 2)
+        if (sax) m.beamOn(2, 1200, 2, 3500, 5, 0.2, 0, feed);
+        else if (pipe) m.beamOn(2, 2000, 1, 5000, 2, 0.3, 0, feed);
+        else m.beamOn(2, 1500, 1.5, 4000, 4, 0.15, 0, feed);
         if (m.beamBands() <= 0) continue;
         p.ens->player(q).projectOn(streamSeed(Stream::kLeadProject, uint32_t(id), uint32_t(q)));
         ++n;
@@ -8966,6 +9172,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         s.off = s.on + 0.25;
         s.key = e.a;
         s.vel = e.b;
+        if (e.lyric >= 0) s.lyric = song.lyrics[size_t(e.lyric)].text;
         {  // (where in the bar: the weighted syllables)
           const long bar = song.barTicks ? song.barTicks : 4L * song.div;
           const long tk = long(e.tick);
@@ -9027,7 +9234,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         p.singer->setSinger(k);
       }
       p.singer->setBend(bends);
-      p.singer->setScore(notes, others, heard);
+      // (a score's song with its words: sung in the score's style, the director's reading of it, a Romantic one when it
+      // has none; PJ_SINGER_STYLE still chooses)
+      JazzSinger::Style singStyle = JazzSinger::kAuto;
+      if (song.score && !std::getenv("PJ_SINGER_STYLE") && std::any_of(notes.begin(), notes.end(), [](const SungNote& s) { return !s.lyric.empty(); }))
+        singStyle = dir.style == Direction::kBaroque ? JazzSinger::kBaroque : dir.style == Direction::kClassical ? JazzSinger::kClassical : JazzSinger::kRomantic;
+      p.singer->setScore(notes, others, heard, singStyle);
       JazzSinger* js = p.singer.get();
       // (one singer at the centre; two a tenth of the stage either side; more spread a little wider)
       int nLead = 0, kLead = 0;
@@ -9091,7 +9303,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           h->setSinger(128 + 8 * (kLead % 16) + r);
           h->follow(js);
           h->setBend(bends);
-          h->setScore(lines[size_t(r)], others, heardH);
+          h->setScore(lines[size_t(r)], others, heardH, singStyle);
           if (!h->hasScore()) continue;
           harm.push_back(h.get());
           harmGain.push_back(float(std::pow(10.0, (kHarmDb - 1.5 * r) / 20)));
@@ -9115,8 +9327,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
               }
             },
             p.singerSide, float(std::pow(10.0, knob("PJ_SINGER_NEAR_DB", 6) / 20)));
-      say(stderr, "  (channel %d: the lead voice sung by a %s%s, moved %+d semitones%s; %d of its %d notes outside the voice's range %s; it begins: %s)\n",
-          id / 128 + 1, js->voiceName(), js->singsBass() ? " as a plucked bass" : "", js->transposed(), js->shiftAsked() ? " as asked" : "", js->outside(), int(notes.size()), js->range().c_str(),
+      say(stderr, "  (channel %d: the lead voice sung by a %s%s%s%s, moved %+d semitones%s; %d of its %d notes outside the voice's range %s; it begins: %s)\n",
+          id / 128 + 1, js->voiceName(), js->singsBass() ? " as a plucked bass" : "", js->singsWords() ? " in its words, " : "", js->singsWords() ? js->language() : "",
+          js->transposed(), js->shiftAsked() ? " as asked" : "", js->outside(), int(notes.size()), js->range().c_str(),
           js->weighted().substr(0, std::min<size_t>(js->weighted().find('\n'), 90)).c_str());
     }
   // Two lead singers' vibratos find each other on some of the notes they hold together (JazzSinger::meet,
@@ -9303,7 +9516,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             // The volume line through a body: the level cannot jump (a critically damped lag, PJ_LINE_BODY
             // s, led by as much: it arrives on time), then the instrument's own means.
             static const double kBody = knob("PJ_LINE_BODY", 0.05);
-            const double dt = double(kBlock) / kRate, want = lv + own;
+            // (a floating part's hairpins deeper: PJ_HAIRPIN_DEPTH x the line's swing at the full share)
+            static const double kHairDepth = knob("PJ_HAIRPIN_DEPTH", 1.5);
+            const double deep = 1 + (kHairDepth - 1) * p.hairpinShare;
+            const double dt = double(kBlock) / kRate, want = 0.5 + deep * (lv - 0.5) + own;
             if (p.lineA < -1e8) p.lineA = p.lineB = want;
             const double k = 1 - std::exp(-2 * dt / std::max(1e-3, kBody));
             p.lineA += k * (want - p.lineA);
@@ -9615,8 +9831,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (e.tight > 0 && it->second.ens->size() > 0)
             if (auto* hp = dynamic_cast<HandDrumPlayer*>(&it->second.ens->player(0))) hp->tightNext(e.tight);
           // (a drum: the stroke that sounds it at the SoundFonts' level: drumkit.h)
-          if (e.body > 0 && ch != 9) it->second.ens->bodyNext(e.body);  // (a held note's body: Direction::bodyVel)
-          it->second.ens->noteOn(pk, ch == 9 ? drumVelocity(e.a, kitOf(prog[ch]), e.b, kitProg(prog[ch]), song.gs) : e.b);
+          int vel = e.b;
+          if (const Part& hp = it->second; hp.hairpinVel > 0 && ch != 9)  // (a floating part: its keys at one velocity, by its share)
+            vel = std::clamp(int(std::lround(hp.hairpinVel + (1 - hp.hairpinShare) * (e.b - hp.hairpinVel))), 1, 127);
+          else if (e.body > 0 && ch != 9) it->second.ens->bodyNext(e.body);  // (a held note's body: Direction::bodyVel)
+          it->second.ens->noteOn(pk, ch == 9 ? drumVelocity(e.a, kitOf(prog[ch]), e.b, kitProg(prog[ch]), song.gs) : vel);
           ++it->second.played;
         } else if (kind == 0x80 || kind == 0x90) {
           auto it = noteOwner.find(ch * 128 + e.a);
@@ -9810,7 +10029,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       for (auto& [id, p] : parts) {
         if (!p.ens->sharedPart()) continue;
         const int ch = id / 128;
-        p.ens->setShareGain(float(std::pow(chVol[ch] * 127 / 100.0, 2) * std::pow(chExpr[ch], 2)) * (ch != 9 ? p.gmGain * p.dirGain : 1.0f));
+        p.ens->setShareGain(float(std::pow((p.hairpinVel > 0 && p.volS >= 0 ? p.volS : chVol[ch]) * 127 / 100.0, 2) * std::pow(chExpr[ch], 2)) * (ch != 9 ? p.gmGain * p.dirGain : 1.0f));
       }
       pool.run(int(jobs.size()), [&](int i) {
         for (Part* p : jobs[i]) {
@@ -9942,7 +10161,14 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         // Volume and expression: as a mixing desk's fader, on the square law
         // (100 the usual: unity).
         const int ch = id / 128;
-        float g = float(std::pow(chVol[ch] * 127 / 100.0, 2) * std::pow(chExpr[ch], 2));
+        // (a floating part's fader eased: the file's sudden steps of it a swell of PJ_HAIRPIN_FADER s)
+        double vol = chVol[ch];
+        if (p.hairpinVel > 0) {
+          static const double kFader = knob("PJ_HAIRPIN_FADER", 0.3);
+          p.volS = p.volS < 0 ? vol : p.volS + (1 - std::exp(-double(kBlock) / kRate / std::max(1e-3, kFader))) * (vol - p.volS);
+          vol = p.volS;
+        }
+        float g = float(std::pow(vol * 127 / 100.0, 2) * std::pow(chExpr[ch], 2));
         // (and the program's level: where the SoundFonts put it against their piano, src/gmlevels_data.h;
         // the drums have theirs key by key, src/drumcal_data.h)
         if (ch != 9) g *= p.gmGain * p.dirGain;

@@ -21,7 +21,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include <memory>
+
 #include "flute.h"  // Embouchure
+#include "saxwall.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -47,6 +50,7 @@ class Reed : public Tube {
   double mouthpiecePressure() const { return bore_.s.p()[ec_]; }
   double reedOpening() const { return h_; }
   double reedFlow() const { return u_; }
+  const SaxWall* wall() const { return wall_.get(); }
   // Closing pressure at mezzo-forte lips: the reed's own scale of pressure (Pa).
   double closingPressure() const { return inst_.design->reed.k * inst_.design->reed.h0; }
 
@@ -78,6 +82,9 @@ class Reed : public Tube {
   double contact_ = 0, contactAt_ = 0.5, contactD_ = 0.5;
   double c00_ = 1, c01_ = 0, c10_ = 0, c11_ = 1, cb0_ = 0, cb1_ = 0;
   double meetAt_ = 1, meet_ = 1;
+  // (Diagnosis, PJ_REEDPROBE: the mouth pressure against the closing pressure, the share of the cycle shut.)
+  std::unique_ptr<SaxWall> wall_;  // (PJ_SAX_WALL: the bell's brass wall, src/saxwall.h)
+  double prN_ = 0, prG_ = 0, prShut_ = 0, prT_ = 0, prH_ = 0, prK_ = 0, kEff_ = 0, prY_ = 0, prYY_ = 0, prDD_ = 0, prWallPk_ = 0;
 };
 
 }  // namespace pajupilli

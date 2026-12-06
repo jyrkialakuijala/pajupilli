@@ -36,7 +36,7 @@ struct LineSetting {
   int div = 480;
   long bar = 1920, end = 0;     // ticks
   double quarter = 0.5;         // s, the piece's usual
-  int style = 0;                // 0 Baroque, 1 Classical, 2 Romantic, 3 jazz, 4 pop
+  int style = 0;                // 0 Baroque, 1 Classical, 2 Romantic, 3 jazz, 4 pop, 5 a Baroque solo on a bow
   std::vector<std::pair<long, long>> phrases;
   std::vector<std::pair<long, double>> base;  // (tick, dB) the piece's own level, for everyone: linear between
   std::vector<std::pair<long, double>> busy;  // (tick, dB) the band's fullness

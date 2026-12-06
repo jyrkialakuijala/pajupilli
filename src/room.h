@@ -55,10 +55,11 @@ struct RoomSpec {
   // And the grand's room microphones (ambienceArray) hear them too.
   double back = 0;
   bool ambience = false;
-  // The reflections' and the reverberation's power at the microphones over the direct sound's, x this (the sum
-  // kept): a synth lead's room made wetter than its distance can (the owner, 2026-12-05: "perhaps just 7x the wet
+  // The reflections' and the reverberation's power at the microphones over the direct sound's, x this (the direct
+  // sound as it was): a synth lead's room made wetter than its distance can (the owner, 2026-12-05: "perhaps just 7x the wet
   // sound in relation to the dry sound"; src/midifile.cc PJ_LEAD_WETX).
   double wetRatio = 1;
+  bool floating = false;  // (a floating part's own larger room (src/midifile.cc): its reverb is the room's, no send fixed by the instrument)
 };
 // "dry" (no room), "studio", "smallhall", "hall" (default), "concert" (a symphony hall), "church"; nullptr if unknown.
 const RoomSpec* findRoom(const std::string& name);

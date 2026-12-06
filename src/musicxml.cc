@@ -1,0 +1,1195 @@
+// MusicXML scores read for -play: see musicxml.h.
+#include "musicxml.h"
+
+#include <zlib.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace pajupilli {
+namespace {
+
+// --- A small XML reader: elements, attributes, text (entities resolved); comments, the declaration, the
+// doctype and processing instructions skipped; CDATA kept as text.
+struct XNode {
+  std::string tag, text;
+  std::vector<std::pair<std::string, std::string>> attr;
+  std::vector<XNode> kids;
+  const char* get(const char* name) const {
+    for (const auto& a : attr)
+      if (a.first == name) return a.second.c_str();
+    return nullptr;
+  }
+  const XNode* kid(const char* name) const {
+    for (const XNode& k : kids)
+      if (k.tag == name) return &k;
+    return nullptr;
+  }
+  std::string kidText(const char* name) const {
+    const XNode* k = kid(name);
+    return k ? k->text : std::string();
+  }
+  double kidNum(const char* name, double def) const {
+    const XNode* k = kid(name);
+    if (!k || k->text.empty()) return def;
+    return std::atof(k->text.c_str());
+  }
+};
+
+void appendUtf8(std::string* s, unsigned c) {
+  if (c < 0x80) s->push_back(char(c));
+  else if (c < 0x800) { s->push_back(char(0xc0 | c >> 6)); s->push_back(char(0x80 | (c & 63))); }
+  else if (c < 0x10000) { s->push_back(char(0xe0 | c >> 12)); s->push_back(char(0x80 | ((c >> 6) & 63))); s->push_back(char(0x80 | (c & 63))); }
+  else { s->push_back(char(0xf0 | c >> 18)); s->push_back(char(0x80 | ((c >> 12) & 63))); s->push_back(char(0x80 | ((c >> 6) & 63))); s->push_back(char(0x80 | (c & 63))); }
+}
+
+std::string unescape(const char* a, const char* b) {
+  std::string s;
+  s.reserve(size_t(b - a));
+  while (a < b) {
+    if (*a != '&') { s.push_back(*a++); continue; }
+    const char* e = static_cast<const char*>(std::memchr(a, ';', size_t(b - a)));
+    if (!e || e - a > 10) { s.push_back(*a++); continue; }
+    const std::string ent(a + 1, e);
+    if (ent == "amp") s += '&';
+    else if (ent == "lt") s += '<';
+    else if (ent == "gt") s += '>';
+    else if (ent == "quot") s += '"';
+    else if (ent == "apos") s += '\'';
+    else if (!ent.empty() && ent[0] == '#') appendUtf8(&s, unsigned(ent.size() > 1 && (ent[1] == 'x' || ent[1] == 'X') ? std::strtoul(ent.c_str() + 2, nullptr, 16) : std::strtoul(ent.c_str() + 1, nullptr, 10)));
+    else s.append(a, e + 1);
+    a = e + 1;
+  }
+  return s;
+}
+
+class XmlReader {
+ public:
+  XmlReader(const char* a, const char* b) : p_(a), end_(b) {}
+  bool read(XNode* root, std::string* err) {
+    std::vector<XNode*> stack{root};
+    while (p_ < end_) {
+      if (*p_ != '<') {
+        const char* t = p_;
+        while (p_ < end_ && *p_ != '<') ++p_;
+        if (stack.size() > 1) stack.back()->text += unescape(t, p_);
+        continue;
+      }
+      if (startsWith("<!--")) { skipPast("-->"); continue; }
+      if (startsWith("<![CDATA[")) {
+        const char* t = p_ + 9;
+        skipPast("]]>");
+        if (stack.size() > 1) stack.back()->text.append(t, std::max(t, p_ - 3));
+        continue;
+      }
+      if (startsWith("<?")) { skipPast("?>"); continue; }
+      if (startsWith("<!")) { skipDoctype(); continue; }
+      if (startsWith("</")) {
+        skipPast(">");
+        if (stack.size() > 1) stack.pop_back();
+        continue;
+      }
+      ++p_;
+      XNode n;
+      while (p_ < end_ && !std::isspace(uint8_t(*p_)) && *p_ != '>' && *p_ != '/') n.tag.push_back(*p_++);
+      bool selfClose = false;
+      while (p_ < end_) {
+        while (p_ < end_ && std::isspace(uint8_t(*p_))) ++p_;
+        if (p_ >= end_) break;
+        if (*p_ == '/') { selfClose = true; ++p_; continue; }
+        if (*p_ == '>') { ++p_; break; }
+        std::string name;
+        while (p_ < end_ && *p_ != '=' && !std::isspace(uint8_t(*p_)) && *p_ != '>' && *p_ != '/') name.push_back(*p_++);
+        while (p_ < end_ && std::isspace(uint8_t(*p_))) ++p_;
+        std::string value;
+        if (p_ < end_ && *p_ == '=') {
+          ++p_;
+          while (p_ < end_ && std::isspace(uint8_t(*p_))) ++p_;
+          if (p_ < end_ && (*p_ == '"' || *p_ == '\'')) {
+            const char q = *p_++;
+            const char* v = p_;
+            while (p_ < end_ && *p_ != q) ++p_;
+            value = unescape(v, p_);
+            if (p_ < end_) ++p_;
+          }
+        }
+        if (!name.empty()) n.attr.push_back({name, value});
+      }
+      stack.back()->kids.push_back(std::move(n));
+      if (!selfClose) stack.push_back(&stack.back()->kids.back());
+    }
+    if (root->kids.empty()) { *err = "no XML elements"; return false; }
+    return true;
+  }
+
+ private:
+  bool startsWith(const char* s) const { const size_t n = std::strlen(s); return size_t(end_ - p_) >= n && std::memcmp(p_, s, n) == 0; }
+  void skipPast(const char* s) {
+    const size_t n = std::strlen(s);
+    while (p_ < end_ && !(size_t(end_ - p_) >= n && std::memcmp(p_, s, n) == 0)) ++p_;
+    p_ = std::min(end_, p_ + n);
+  }
+  void skipDoctype() {  // (an internal subset in brackets)
+    int depth = 0;
+    while (p_ < end_) {
+      const char c = *p_++;
+      if (c == '[') ++depth;
+      else if (c == ']') --depth;
+      else if (c == '>' && depth <= 0) return;
+    }
+  }
+  const char* p_;
+  const char* end_;
+};
+
+// --- The zip container (.mxl): its central directory, each member stored or deflated.
+uint32_t le(const uint8_t* p, int n) {
+  uint32_t v = 0;
+  for (int i = n - 1; i >= 0; --i) v = v << 8 | p[i];
+  return v;
+}
+
+bool unzipMember(const std::vector<uint8_t>& z, const std::string& want, std::string* out, std::vector<std::string>* names) {
+  if (z.size() < 22) return false;
+  size_t eocd = std::string::npos;
+  for (size_t i = z.size() - 22 + 1; i-- > 0 && i + 22 + 65536 >= z.size();)
+    if (le(&z[i], 4) == 0x06054b50) { eocd = i; break; }
+  if (eocd == std::string::npos) return false;
+  const uint32_t count = le(&z[eocd + 10], 2), cdOff = le(&z[eocd + 16], 4);
+  size_t p = cdOff;
+  for (uint32_t k = 0; k < count && p + 46 <= z.size(); ++k) {
+    if (le(&z[p], 4) != 0x02014b50) return false;
+    const uint32_t method = le(&z[p + 10], 2), csize = le(&z[p + 20], 4), usize = le(&z[p + 24], 4);
+    const uint32_t nlen = le(&z[p + 28], 2), xlen = le(&z[p + 30], 2), clen = le(&z[p + 32], 2), loc = le(&z[p + 42], 4);
+    if (p + 46 + nlen > z.size()) return false;
+    const std::string name(z.begin() + long(p + 46), z.begin() + long(p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (names) names->push_back(name);
+    if (name != want) continue;
+    if (loc + 30 > z.size() || le(&z[loc], 4) != 0x04034b50) return false;
+    const size_t data = loc + 30 + le(&z[loc + 26], 2) + le(&z[loc + 28], 2);
+    if (data + csize > z.size()) return false;
+    if (method == 0) { out->assign(z.begin() + long(data), z.begin() + long(data + csize)); return true; }
+    if (method != 8) return false;
+    out->assign(usize, '\0');
+    z_stream s{};
+    if (inflateInit2(&s, -15) != Z_OK) return false;
+    s.next_in = const_cast<Bytef*>(&z[data]);
+    s.avail_in = csize;
+    s.next_out = reinterpret_cast<Bytef*>(&(*out)[0]);
+    s.avail_out = usize;
+    const int r = inflate(&s, Z_FINISH);
+    inflateEnd(&s);
+    return r == Z_STREAM_END;
+  }
+  return false;
+}
+
+bool readScoreText(const std::string& path, std::string* xml, std::string* err) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) { *err = "cannot open " + path; return false; }
+  std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  if (d.size() >= 4 && d[0] == 'P' && d[1] == 'K') {
+    std::vector<std::string> names;
+    std::string container, root;
+    unzipMember(d, "\x01", &container, &names);  // (the names only)
+    if (unzipMember(d, "META-INF/container.xml", &container, nullptr)) {
+      XNode c;
+      std::string e;
+      if (XmlReader(container.data(), container.data() + container.size()).read(&c, &e)) {
+        std::function<void(const XNode&)> find = [&](const XNode& n) {
+          if (n.tag == "rootfile" && root.empty() && n.get("full-path")) root = n.get("full-path");
+          for (const XNode& k : n.kids) find(k);
+        };
+        find(c);
+      }
+    }
+    if (root.empty())
+      for (const std::string& n : names)
+        if (n.rfind("META-INF", 0) != 0 && (n.size() > 4 && (n.substr(n.size() - 4) == ".xml" || n.find(".musicxml") != std::string::npos))) { root = n; break; }
+    if (root.empty() || !unzipMember(d, root, xml, nullptr)) { *err = "no score in the archive " + path; return false; }
+    return true;
+  }
+  xml->assign(d.begin(), d.end());
+  return true;
+}
+
+// --- The score as performed.
+struct PNote {
+  int part = 0;
+  double q = 0, len = 0;  // quarter notes from the start of the performance
+  int key = 60;
+  bool rest = false, chord = false, grace = false, slash = false;
+  double graceLen = 0.25;  // (a grace note's own written value, quarters)
+  int voice = 1, staff = 1;
+  bool tieStart = false, tieStop = false;
+  bool stacc = false, staccatissimo = false, portato = false, tenuto = false, slurred = false;
+  int accent = 0;
+  char orn = 0;           // 't' trill, 'M' upper mordent (MusicXML inverted-mordent), 'm' lower, 'u' turn, 'U' inverted turn
+  int upper = 0, lower = 0;  // the ornament's neighbours (keys)
+  int trem = 0, tremType = 0;  // strokes; 1 single, 2 start of a two-note tremolo, 3 its end
+  bool arp = false, arpDown = false;
+  bool fermata = false;
+  std::string lyric;
+  int vel = 80;
+  bool merged = false;  // (a tie's continuation, joined to the note before)
+};
+
+struct DynMark { double q; int vel; int kind; int second; };  // kind 0 a level, 1 sf (that note), 2 fp (vel, then second)
+struct Wedge { double a, b; int sign; };
+struct TempoMark { double q; double qpm; };
+struct Ctrl { double q; int part; uint8_t cc, val; };
+
+int stepOf(char c) {
+  switch (c) {
+    case 'C': return 0; case 'D': return 2; case 'E': return 4; case 'F': return 5;
+    case 'G': return 7; case 'A': return 9; case 'B': return 11; default: return 0;
+  }
+}
+
+// The alteration a key signature gives a step (sharps: F C G D A E B; flats the other way).
+int keyAlter(int fifths, char step) {
+  static const char kOrder[] = "FCGDAEB";
+  const int at = int(std::strchr(kOrder, step) - kOrder);
+  if (fifths > 0) return at < fifths ? 1 : 0;
+  if (fifths < 0) return 6 - at < -fifths ? -1 : 0;
+  return 0;
+}
+
+// The diatonic neighbour of a written note (dir +1 above, -1 below) in the key, its accidental given or not.
+int neighbour(char step, int octave, int fifths, int dir, int accidental /* 99: none */) {
+  static const char kSteps[] = "CDEFGAB";
+  int i = int(std::strchr(kSteps, step) - kSteps) + dir;
+  if (i > 6) { i = 0; ++octave; }
+  if (i < 0) { i = 6; --octave; }
+  const char s = kSteps[i];
+  const int alter = accidental != 99 ? accidental : keyAlter(fifths, s);
+  return (octave + 1) * 12 + stepOf(s) + alter;
+}
+
+int dynVel(const std::string& d) {
+  static const std::map<std::string, int> kV = {
+      {"pppppp", 10}, {"ppppp", 14}, {"pppp", 18}, {"ppp", 25}, {"pp", 36}, {"p", 49}, {"mp", 64}, {"mf", 80},
+      {"f", 96}, {"ff", 112}, {"fff", 122}, {"ffff", 126}, {"fffff", 127}, {"ffffff", 127}, {"pf", 80}, {"n", 10}};
+  auto it = kV.find(d);
+  return it == kV.end() ? -1 : it->second;
+}
+
+std::string lower(std::string s) {
+  for (char& c : s) c = char(std::tolower(uint8_t(c)));
+  return s;
+}
+
+int verseOf(const XNode& lyric, int order) {
+  const char* n = lyric.get("number");
+  if (!n) return order + 1;
+  std::string s(n);
+  size_t e = s.size();
+  while (e > 0 && !std::isdigit(uint8_t(s[e - 1]))) --e;
+  size_t b = e;
+  while (b > 0 && std::isdigit(uint8_t(s[b - 1]))) --b;
+  return b < e ? std::atoi(s.substr(b, e - b).c_str()) : order + 1;
+}
+
+// A lyric's text: its syllables (an elision joins two on one note: "_"), "-" when the word goes on.
+std::string lyricText(const XNode& l) {
+  std::string t;
+  for (const XNode& k : l.kids) {
+    if (k.tag == "text") t += k.text;
+    else if (k.tag == "elision") t += '_';
+  }
+  // (a dash or a space drawn before or after the syllable: not part of it)
+  static const char* kMarks[] = {" ", "-", "\xc2\xa0", "\xe2\x80\x93", "\xe2\x80\x94"};  // (space, hyphen, no-break space, en and em dash)
+  for (bool again = true; again && !t.empty();) {
+    again = false;
+    for (const char* m : kMarks) {
+      const size_t n = std::strlen(m);
+      if (t.size() >= n && t.compare(0, n, m) == 0) { t.erase(0, n); again = true; }
+      if (t.size() >= n && t.compare(t.size() - n, n, m) == 0) { t.erase(t.size() - n); again = true; }
+    }
+  }
+  const std::string syl = l.kidText("syllabic");
+  if (!t.empty() && (syl == "begin" || syl == "middle")) t += '-';
+  return t;
+}
+
+struct Part {
+  std::string id, name, sound;
+  int program = 0, channel = 0;
+  bool vocal = false, drums = false, skip = false;
+  int verse = 0;  // a staff of one verse's own notes ("Voice (verse 2)", "Voice (v.2)"): sung on that pass, by the part's singer
+  const XNode* node = nullptr;
+  std::vector<const XNode*> measures;
+};
+
+}  // namespace
+
+bool isMusicXml(const std::string& path) {
+  const std::string l = lower(path);
+  auto ends = [&](const char* s) { const size_t n = std::strlen(s); return l.size() >= n && l.compare(l.size() - n, n, s) == 0; };
+  if (ends(".mxl") || ends(".musicxml")) return true;
+  if (!ends(".xml")) return false;
+  std::ifstream f(path, std::ios::binary);
+  char head[512] = {};
+  f.read(head, sizeof head - 1);
+  return std::strstr(head, "score-partwise") || std::strstr(head, "score-timewise");
+}
+
+std::string composerEra(const std::string& composer) {
+  const std::string c = lower(composer);
+  auto has = [&](std::initializer_list<const char*> ns) {
+    for (const char* n : ns)
+      if (c.find(n) != std::string::npos) return true;
+    return false;
+  };
+  if (c.empty()) return "";
+  if (has({"philipp emanuel", "c. p. e.", "cpe bach", "haydn", "mozart", "gluck", "beethoven", "clementi", "boccherini", "salieri", "zelter",
+           "reichardt", "paisiello", "cimarosa", "zumsteeg", "dussek", "hummel", "pleyel", "stamitz"}))
+    return "classical";
+  if (has({"bach", "handel", "h\xc3\xa4ndel", "haendel", "vivaldi", "telemann", "purcell", "monteverdi", "scarlatti", "couperin", "rameau",
+           "lully", "corelli", "buxtehude", "pergolesi", "caccini", "dowland", "sch\xc3\xbctz", "schutz", "strozzi", "caldara", "frescobaldi",
+           "charpentier", "albinoni", "marcello", "campion", "lawes", "blow", "biber", "pachelbel", "zelenka", "graupner", "hasse", "porpora"}))
+    return "baroque";
+  return "romantic";  // (the songs and most scores here are of the nineteenth century and after)
+}
+
+bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::string* err, std::string* log, std::string* era) {
+  std::string xml;
+  if (!readScoreText(path, &xml, err)) return false;
+  XNode doc;
+  if (!XmlReader(xml.data(), xml.data() + xml.size()).read(&doc, err)) return false;
+  const XNode* score = doc.kid("score-partwise");
+  if (!score) {
+    *err = doc.kid("score-timewise") ? "a timewise MusicXML score (only partwise is read)" : "not a MusicXML score";
+    return false;
+  }
+  // The parts: who sings, who plays what.
+  std::vector<Part> parts;
+  if (const XNode* pl = score->kid("part-list"))
+    for (const XNode& sp : pl->kids) {
+      if (sp.tag != "score-part" || !sp.get("id")) continue;
+      Part p;
+      p.id = sp.get("id");
+      p.name = sp.kidText("part-name");
+      int prog = -1, ch = -1;
+      for (const XNode& k : sp.kids) {
+        if (k.tag == "score-instrument" && p.sound.empty()) p.sound = k.kidText("instrument-sound");
+        if (k.tag == "midi-instrument" && prog < 0) {
+          prog = int(k.kidNum("midi-program", 0)) - 1;
+          ch = int(k.kidNum("midi-channel", 0)) - 1;
+        }
+      }
+      p.program = std::clamp(prog, 0, 127);
+      p.drums = ch == 9 || p.sound.rfind("drum.", 0) == 0;
+      p.vocal = p.sound.rfind("voice.", 0) == 0;
+      p.skip = lower(p.name).find("practice only") != std::string::npos;
+      parts.push_back(p);
+    }
+  for (const XNode& k : score->kids)
+    if (k.tag == "part" && k.get("id"))
+      for (Part& p : parts)
+        if (p.id == k.get("id")) {
+          p.node = &k;
+          for (const XNode& m : k.kids)
+            if (m.tag == "measure") p.measures.push_back(&m);
+        }
+  parts.erase(std::remove_if(parts.begin(), parts.end(), [](const Part& p) { return !p.node || p.measures.empty(); }), parts.end());
+  if (parts.empty()) { *err = "no parts in the score"; return false; }
+  for (Part& p : parts) {  // (a part with lyrics is sung)
+    std::function<bool(const XNode&)> has = [&](const XNode& n) {
+      if (n.tag == "lyric") return true;
+      for (const XNode& k : n.kids)
+        if (has(k)) return true;
+      return false;
+    };
+    if (!p.vocal && !p.drums)
+      for (const XNode* m : p.measures)
+        if (has(*m)) { p.vocal = true; break; }
+  }
+  for (Part& p : parts) {  // (a verse's own staff: its number from the name)
+    if (!p.vocal) continue;
+    std::string l = lower(p.name);
+    for (char& c : l)
+      if (c == '\n' || c == '(' || c == ')' || c == '.') c = ' ';
+    size_t at = l.find("verse");
+    if (at == std::string::npos) at = l.find(" v ");
+    if (at == std::string::npos) continue;
+    for (size_t k = at; k < l.size(); ++k)
+      if (std::isdigit(uint8_t(l[k]))) { p.verse = std::atoi(l.c_str() + k); break; }
+    if (p.verse == 0)  // ("1st verse")
+      for (size_t k = 0; k < at; ++k)
+        if (std::isdigit(uint8_t(l[k]))) { p.verse = std::atoi(l.c_str() + k); break; }
+  }
+  {
+    int ch = 0;
+    int mainVoice = -1;
+    for (size_t pi = 0; pi < parts.size(); ++pi) {
+      Part& p = parts[pi];
+      if (p.skip) continue;
+      if (p.drums) { p.channel = 9; continue; }
+      if (p.verse > 0 && mainVoice >= 0) { p.channel = parts[size_t(mainVoice)].channel; p.program = 85; continue; }
+      if (ch == 9) ++ch;
+      p.channel = std::min(ch++, 15);
+      if (p.vocal) {
+        p.program = 85;
+        if (mainVoice < 0 || p.verse > 0) mainVoice = mainVoice < 0 ? int(pi) : mainVoice;
+      }
+    }
+  }
+  for (Part& p : parts)  // (names on one line)
+    for (char& c : p.name)
+      if (c == '\n' || c == '\r') c = ' ';
+  const Part& first = [&]() -> const Part& {
+    for (const Part& p : parts)
+      if (!p.skip) return p;
+    return parts[0];
+  }();
+  const int M = int(first.measures.size());
+
+  // Each part's state at each measure's start in the score's order (divisions, key, transposition), and each
+  // measure's length (quarters): the furthest any part's voices reach in it.
+  struct State { double div = 1; int fifths = 0, transpose = 0; };
+  std::vector<std::vector<State>> stateAt(parts.size(), std::vector<State>(size_t(M)));
+  std::vector<double> mlen(size_t(M), 0);
+  std::vector<int> beats(size_t(M), 4), beatType(size_t(M), 4), fifthsAt(size_t(M), 0);
+  std::vector<bool> minorAt(size_t(M), false), keyGiven(size_t(M), false);
+  for (size_t pi = 0; pi < parts.size(); ++pi) {
+    State st;
+    int bt = 4, b = 4;
+    for (int i = 0; i < M && i < int(parts[pi].measures.size()); ++i) {
+      stateAt[pi][size_t(i)] = st;
+      double pos = 0, far = 0, lastDur = 0;
+      for (const XNode& e : parts[pi].measures[size_t(i)]->kids) {
+        if (e.tag == "attributes") {
+          if (e.kid("divisions")) st.div = std::max(1.0, e.kidNum("divisions", 1));
+          if (const XNode* k = e.kid("key")) {
+            st.fifths = int(k->kidNum("fifths", 0));
+            if (&parts[pi] == &first) { fifthsAt[size_t(i)] = st.fifths; minorAt[size_t(i)] = k->kidText("mode") == "minor"; keyGiven[size_t(i)] = true; }
+          }
+          if (const XNode* t = e.kid("transpose")) st.transpose = int(t->kidNum("chromatic", 0)) + 12 * int(t->kidNum("octave-change", 0));
+          if (const XNode* t = e.kid("time"))
+            if (t->kid("beats")) { b = std::max(1, std::atoi(t->kidText("beats").c_str())); bt = std::max(1, int(t->kidNum("beat-type", 4))); }
+          if (i == 0) stateAt[pi][0] = st;
+        } else if (e.tag == "note") {
+          if (e.kid("grace")) continue;
+          const double d = e.kidNum("duration", 0) / st.div;
+          if (e.kid("chord")) { pos -= lastDur; }
+          pos += d;
+          lastDur = d;
+          far = std::max(far, pos);
+        } else if (e.tag == "backup") {
+          pos -= e.kidNum("duration", 0) / st.div;
+        } else if (e.tag == "forward") {
+          pos += e.kidNum("duration", 0) / st.div;
+          far = std::max(far, pos);
+        }
+      }
+      if (&parts[pi] == &first) { beats[size_t(i)] = b; beatType[size_t(i)] = bt; }
+      mlen[size_t(i)] = std::max(mlen[size_t(i)], far);
+    }
+  }
+  for (int i = 0; i < M; ++i) {
+    if (i > 0 && !keyGiven[size_t(i)]) { fifthsAt[size_t(i)] = fifthsAt[size_t(i - 1)]; minorAt[size_t(i)] = minorAt[size_t(i - 1)]; }
+    if (mlen[size_t(i)] <= 0) mlen[size_t(i)] = 4.0 * beats[size_t(i)] / beatType[size_t(i)];
+  }
+
+  // The form: the measures in the order they are played, and which pass through a repeat each is (the verse).
+  auto barlines = [&](int i, const char* loc) {
+    std::vector<const XNode*> v;
+    for (const Part& p : parts)
+      if (i < int(p.measures.size()))
+        for (const XNode& e : p.measures[size_t(i)]->kids)
+          if (e.tag == "barline" && std::strcmp(e.get("location") ? e.get("location") : "right", loc) == 0) v.push_back(&e);
+    return v;
+  };
+  auto sounds = [&](int i, const char* attr) {
+    for (const Part& p : parts)
+      if (i < int(p.measures.size()))
+        for (const XNode& e : p.measures[size_t(i)]->kids) {
+          if (e.tag == "sound" && e.get(attr)) return true;
+          if (e.tag == "direction")
+            if (const XNode* s = e.kid("sound"); s && s->get(attr)) return true;
+        }
+    return false;
+  };
+  auto maxVerse = [&](int a, int b) {
+    int v = 1;
+    for (const Part& p : parts)
+      for (int i = a; i <= b && i < int(p.measures.size()); ++i) {
+        std::function<void(const XNode&)> f = [&](const XNode& n) {
+          if (n.tag == "note") {
+            int k = 0;
+            for (const XNode& l : n.kids)
+              if (l.tag == "lyric") v = std::max(v, verseOf(l, k++));
+            return;
+          }
+          for (const XNode& c : n.kids) f(c);
+        };
+        f(*p.measures[size_t(i)]);
+      }
+    return std::min(v, 8);
+  };
+  auto endingNumbers = [&](int i, std::set<int>* nums) {
+    for (const XNode* b : barlines(i, "left"))
+      if (const XNode* e = b->kid("ending"); e && e->get("number") && std::strcmp(e->get("type") ? e->get("type") : "", "start") == 0) {
+        const std::string s = e->get("number");
+        for (size_t k = 0; k < s.size();) {
+          if (std::isdigit(uint8_t(s[k]))) {
+            size_t j = k;
+            while (j < s.size() && std::isdigit(uint8_t(s[j]))) ++j;
+            nums->insert(std::atoi(s.substr(k, j - k).c_str()));
+            k = j;
+          } else ++k;
+        }
+        return true;
+      }
+    return false;
+  };
+  auto endingEnd = [&](int i) {  // the last measure of the ending begun at i
+    for (int j = i; j < M; ++j)
+      for (const XNode* b : barlines(j, "right"))
+        if (const XNode* e = b->kid("ending"); e && e->get("type") && (std::strcmp(e->get("type"), "stop") == 0 || std::strcmp(e->get("type"), "discontinue") == 0)) return j;
+    return i;
+  };
+  int segno = -1, coda = -1;
+  for (int i = 0; i < M; ++i) {
+    if (segno < 0 && sounds(i, "segno")) segno = i;
+    if (coda < 0 && sounds(i, "coda")) coda = i;
+  }
+  struct Played { int m, pass; };
+  // (a verse staff's measures with notes: there, on that verse's pass, it sings and the other voice staves of its
+  // singer rest; on the other passes it rests)
+  std::map<int, std::set<int>> verseBars;  // verse -> measures
+  for (const Part& p : parts)
+    if (p.verse > 0)
+      for (size_t i = 0; i < p.measures.size(); ++i)
+        for (const XNode& e : p.measures[i]->kids)
+          if (e.tag == "note" && e.kid("pitch")) { verseBars[p.verse].insert(int(i)); break; }
+  std::vector<Played> order;
+  {
+    int i = 0, pass = 1, repeatStart = 0, guard = 0;
+    bool jumped = false;
+    std::map<int, int> taken;  // a backward repeat: how often it has sent us back
+    while (i < M && ++guard < 20000) {
+      for (const XNode* b : barlines(i, "left"))
+        if (const XNode* r = b->kid("repeat"); r && r->get("direction") && std::strcmp(r->get("direction"), "forward") == 0 && repeatStart != i) { repeatStart = i; pass = 1; }
+      std::set<int> nums;
+      if (!jumped && endingNumbers(i, &nums) && !nums.count(pass)) { i = endingEnd(i) + 1; continue; }
+      order.push_back({i, jumped ? 1 : pass});
+      bool back = false;
+      for (const XNode* b : barlines(i, "right"))
+        if (const XNode* r = b->kid("repeat"); r && r->get("direction") && std::strcmp(r->get("direction"), "backward") == 0) back = true;
+      if (back && !jumped) {
+        const XNode* r = nullptr;
+        for (const XNode* b : barlines(i, "right"))
+          if (b->kid("repeat")) r = b->kid("repeat");
+        const int times = r && r->get("times") ? std::max(2, std::atoi(r->get("times"))) : std::max(2, maxVerse(repeatStart, i));
+        if (++taken[i] < times) { ++pass; i = repeatStart; continue; }
+        taken[i] = 0;
+        pass = 1;
+        repeatStart = i + 1;
+      }
+      if (jumped && sounds(i, "fine")) break;
+      if (jumped && coda >= 0 && sounds(i, "tocoda") && i < coda) { i = coda; continue; }
+      if (!jumped && (sounds(i, "dalsegno") || sounds(i, "dacapo"))) {
+        jumped = true;
+        i = sounds(i, "dalsegno") && segno >= 0 ? segno : 0;
+        continue;
+      }
+      ++i;
+    }
+  }
+  std::vector<double> mStart(order.size() + 1, 0);
+  for (size_t k = 0; k < order.size(); ++k) mStart[k + 1] = mStart[k] + mlen[size_t(order[k].m)];
+
+  // The performance: every part through the played measures.
+  std::vector<PNote> notes;
+  std::vector<std::vector<DynMark>> dyn(parts.size());
+  std::vector<std::vector<Wedge>> wedges(parts.size());
+  std::vector<std::pair<double, double>> crescWords;  // (cresc. / dim. words: a wedge to the next mark; q, sign)
+  std::vector<TempoMark> tempos;
+  struct Gradual { double q; double x; };  // rit. (x < 1) / accel. (x > 1) words
+  std::vector<Gradual> graduals;
+  std::vector<double> aTempo;
+  std::vector<Ctrl> ctrls;
+  std::vector<std::pair<double, double>> fermatas;
+  for (size_t pi = 0; pi < parts.size(); ++pi) {
+    Part& part = parts[pi];
+    if (part.skip) continue;
+    std::map<int, size_t> tieOpen;  // key -> its note
+    std::set<int> slursOpen;
+    std::map<int, double> wedgeOpen;  // number -> start q
+    std::map<int, int> wedgeSign;
+    for (size_t k = 0; k < order.size(); ++k) {
+      const int mi = order[k].m;
+      if (mi >= int(part.measures.size())) continue;
+      if (part.verse > 0 && (order[k].pass != part.verse || !verseBars[part.verse].count(mi))) continue;
+      if (part.vocal && part.verse == 0 && verseBars.count(order[k].pass) && verseBars[order[k].pass].count(mi)) continue;
+      State st = stateAt[pi][size_t(mi)];
+      const double q0 = mStart[k];
+      double pos = 0, lastStart = 0, lastDur = 0;
+      for (const XNode& e : part.measures[size_t(mi)]->kids) {
+        if (e.tag == "attributes") {
+          if (e.kid("divisions")) st.div = std::max(1.0, e.kidNum("divisions", 1));
+          if (const XNode* kk = e.kid("key")) st.fifths = int(kk->kidNum("fifths", 0));
+          if (const XNode* t = e.kid("transpose")) st.transpose = int(t->kidNum("chromatic", 0)) + 12 * int(t->kidNum("octave-change", 0));
+        } else if (e.tag == "backup") {
+          pos -= e.kidNum("duration", 0) / st.div;
+        } else if (e.tag == "forward") {
+          pos += e.kidNum("duration", 0) / st.div;
+        } else if (e.tag == "direction" || e.tag == "sound") {
+          const double q = q0 + pos + (e.kid("offset") ? e.kidNum("offset", 0) / st.div : 0);
+          const XNode* snd = e.tag == "sound" ? &e : e.kid("sound");
+          if (snd && snd->get("tempo") && std::atof(snd->get("tempo")) > 0) tempos.push_back({q, std::atof(snd->get("tempo"))});
+          bool dynGiven = false;
+          for (const XNode& dt : e.kids) {
+            if (dt.tag != "direction-type") continue;
+            for (const XNode& x : dt.kids) {
+              if (x.tag == "dynamics") {
+                for (const XNode& d : x.kids) {
+                  const std::string s = d.tag;
+                  if (s == "fp") dyn[pi].push_back({q, 96, 2, 49});
+                  else if (s == "sfp" || s == "sfzp") dyn[pi].push_back({q, 110, 2, 49});
+                  else if (s == "sf" || s == "sfz" || s == "fz" || s == "rfz" || s == "rf" || s == "sffz" || s == "sfpp") dyn[pi].push_back({q, s == "sffz" ? 34 : 24, 1, 0});
+                  else if (dynVel(s) > 0) dyn[pi].push_back({q, snd && snd->get("dynamics") ? std::clamp(int(std::lround(0.9 * std::atof(snd->get("dynamics")))), 1, 127) : dynVel(s), 0, 0});
+                  else continue;
+                  dynGiven = true;
+                }
+              } else if (x.tag == "wedge") {
+                const int num = x.get("number") ? std::atoi(x.get("number")) : 1;
+                const std::string t = x.get("type") ? x.get("type") : "";
+                if (t == "crescendo" || t == "diminuendo") { wedgeOpen[num] = q; wedgeSign[num] = t == "crescendo" ? 1 : -1; }
+                else if (t == "stop" && wedgeOpen.count(num)) {
+                  wedges[pi].push_back({wedgeOpen[num], std::max(q, wedgeOpen[num] + 0.01), wedgeSign[num]});
+                  wedgeOpen.erase(num);
+                }
+              } else if (x.tag == "words") {
+                const std::string w = lower(x.text);
+                if (w.find("cresc") != std::string::npos) wedges[pi].push_back({q, -1, 1});
+                else if (w.find("dim") != std::string::npos || w.find("decresc") != std::string::npos) wedges[pi].push_back({q, -1, -1});
+                if (w.find("a tempo") != std::string::npos || w.find("tempo i") != std::string::npos || w.find("tempo primo") != std::string::npos) aTempo.push_back(q);
+                else if (w.find("rit") != std::string::npos || w.find("rall") != std::string::npos || w.find("allarg") != std::string::npos || w.find("smorz") != std::string::npos) graduals.push_back({q, 0.8});
+                else if (w.find("accel") != std::string::npos || w.find("string") != std::string::npos) graduals.push_back({q, 1.15});
+              } else if (x.tag == "metronome" && !(snd && snd->get("tempo"))) {
+                const std::string unit = x.kidText("beat-unit");
+                const double per = x.kidNum("per-minute", 0);
+                double u = unit == "half" ? 2 : unit == "eighth" ? 0.5 : unit == "whole" ? 4 : unit == "16th" ? 0.25 : 1;
+                if (x.kid("beat-unit-dot")) u *= 1.5;
+                if (per > 0) tempos.push_back({q, per * u});
+              } else if (x.tag == "pedal" && !part.vocal) {
+                const std::string t = x.get("type") ? x.get("type") : "";
+                if (t == "start") ctrls.push_back({q, int(pi), 64, 127});
+                else if (t == "stop") ctrls.push_back({q, int(pi), 64, 0});
+                else if (t == "change") { ctrls.push_back({q, int(pi), 64, 0}); ctrls.push_back({q + 0.06, int(pi), 64, 127}); }
+              }
+            }
+          }
+          if (!dynGiven && snd && snd->get("dynamics") && e.tag == "direction") {
+            // (a dynamic written only as a sound: its level)
+            bool words = false;
+            for (const XNode& dt : e.kids)
+              if (dt.tag == "direction-type" && dt.kid("dynamics")) words = true;
+            if (!words) dyn[pi].push_back({q, std::clamp(int(std::lround(0.9 * std::atof(snd->get("dynamics")))), 1, 127), 0, 0});
+          }
+        } else if (e.tag == "note") {
+          PNote n;
+          n.part = int(pi);
+          if (e.kid("cue")) {  // (a cue: not played; its time still passes)
+            if (!e.kid("chord")) { lastStart = pos; lastDur = e.kidNum("duration", 0) / st.div; pos += lastDur; }
+            continue;
+          }
+          const bool chord = e.kid("chord") != nullptr;
+          const double dur = e.kidNum("duration", 0) / st.div;
+          n.grace = e.kid("grace") != nullptr;
+          if (n.grace) {
+            const char* sl = e.kid("grace")->get("slash");
+            n.slash = sl && std::strcmp(sl, "yes") == 0;
+            const std::string ty = e.kidText("type");
+            n.graceLen = ty == "eighth" ? 0.5 : ty == "16th" ? 0.25 : ty == "32nd" ? 0.125 : ty == "quarter" ? 1.0 : ty == "64th" ? 0.0625 : 0.25;
+          }
+          const double start = chord ? lastStart : pos;
+          n.q = q0 + start;
+          n.len = n.grace ? 0 : dur;
+          n.chord = chord;
+          n.voice = std::max(1, std::atoi(e.kidText("voice").c_str()));
+          n.staff = std::max(1, std::atoi(e.kidText("staff").c_str()));
+          char step = 'C';
+          int octave = 4, alter = 0;
+          if (const XNode* p = e.kid("pitch")) {
+            step = p->kidText("step").empty() ? 'C' : p->kidText("step")[0];
+            octave = int(p->kidNum("octave", 4));
+            alter = int(std::lround(p->kidNum("alter", 0)));
+            n.key = (octave + 1) * 12 + stepOf(step) + alter + st.transpose;
+          } else if (const XNode* u = e.kid("unpitched")) {
+            step = u->kidText("display-step").empty() ? 'C' : u->kidText("display-step")[0];
+            octave = int(u->kidNum("display-octave", 4));
+            n.key = (octave + 1) * 12 + stepOf(step);
+          } else {
+            n.rest = true;
+          }
+          if (!chord && !n.grace) { lastStart = pos; lastDur = dur; pos += dur; }
+          if (n.rest) {
+            for (const XNode& no : e.kids)
+              if (no.tag == "notations" && no.kid("fermata")) fermatas.push_back({n.q, n.q + dur});
+            continue;
+          }
+          for (const XNode& t : e.kids)
+            if (t.tag == "tie") (std::strcmp(t.get("type") ? t.get("type") : "", "start") == 0 ? n.tieStart : n.tieStop) = true;
+          bool slurStarts = false, slurStops = false;
+          for (const XNode& no : e.kids) {
+            if (no.tag != "notations") continue;
+            for (const XNode& x : no.kids) {
+              if (x.tag == "tied") (std::strcmp(x.get("type") ? x.get("type") : "", "start") == 0 ? n.tieStart : n.tieStop) = true;
+              else if (x.tag == "slur") {
+                const int num = x.get("number") ? std::atoi(x.get("number")) : 1;
+                const std::string t = x.get("type") ? x.get("type") : "";
+                if (t == "start") { slursOpen.insert(num); slurStarts = true; }
+                else if (t == "stop") { slursOpen.erase(num); slurStops = true; }
+              } else if (x.tag == "fermata") {
+                n.fermata = true;
+              } else if (x.tag == "arpeggiate") {
+                n.arp = true;
+                n.arpDown = x.get("direction") && std::strcmp(x.get("direction"), "down") == 0;
+              } else if (x.tag == "articulations") {
+                for (const XNode& a : x.kids) {
+                  if (a.tag == "staccato" || a.tag == "spiccato") n.stacc = true;
+                  else if (a.tag == "staccatissimo") n.staccatissimo = true;
+                  else if (a.tag == "detached-legato") n.portato = true;
+                  else if (a.tag == "tenuto") n.tenuto = true;
+                  else if (a.tag == "accent") n.accent = std::max(n.accent, 14);
+                  else if (a.tag == "strong-accent") n.accent = std::max(n.accent, 20);
+                  else if (a.tag == "breath-mark" || a.tag == "caesura") n.portato = true;
+                }
+              } else if (x.tag == "ornaments") {
+                int acc = 99;
+                for (const XNode& o : x.kids)
+                  if (o.tag == "accidental-mark") {
+                    const std::string a = o.text;
+                    acc = a == "sharp" ? 1 : a == "flat" ? -1 : a == "natural" ? 0 : a == "double-sharp" ? 2 : a == "flat-flat" ? -2 : 99;
+                  }
+                for (const XNode& o : x.kids) {
+                  if (o.tag == "trill-mark") n.orn = 't';
+                  else if (o.tag == "inverted-mordent") n.orn = 'M';
+                  else if (o.tag == "mordent") n.orn = 'm';
+                  else if (o.tag == "turn" || o.tag == "delayed-turn") n.orn = 'u';
+                  else if (o.tag == "inverted-turn") n.orn = 'U';
+                  else if (o.tag == "tremolo") {
+                    n.trem = std::max(1, std::atoi(o.text.c_str()));
+                    const std::string t = o.get("type") ? o.get("type") : "single";
+                    n.tremType = t == "start" ? 2 : t == "stop" ? 3 : t == "unmeasured" ? 1 : 1;
+                    if (t == "unmeasured") n.trem = 4;
+                  }
+                }
+                if (n.orn) {
+                  n.upper = neighbour(step, octave, st.fifths, 1, n.orn == 't' || n.orn == 'M' ? acc : 99) + st.transpose;
+                  n.lower = neighbour(step, octave, st.fifths, -1, n.orn == 'm' ? acc : 99) + st.transpose;
+                }
+              }
+            }
+          }
+          n.slurred = !slursOpen.empty() || slurStarts || slurStops;
+          {  // (the lyric of this pass: its verse if it has one, else the first)
+            std::map<int, std::string> ly;
+            int kk = 0;
+            for (const XNode& l : e.kids)
+              if (l.tag == "lyric") ly[verseOf(l, kk++)] = lyricText(l);
+            if (!ly.empty()) {  // (none for this pass: the highest verse under it, else the first)
+              auto it = ly.upper_bound(order[k].pass);
+              n.lyric = it == ly.begin() ? it->second : std::prev(it)->second;
+            }
+          }
+          if (n.fermata) fermatas.push_back({n.q, n.q + n.len});
+          if (n.tieStop) {
+            auto o = tieOpen.find(n.key);
+            if (o != tieOpen.end() && std::abs(notes[o->second].q + notes[o->second].len - n.q) < 0.02) {
+              PNote& was = notes[o->second];
+              was.len = n.q + n.len - was.q;
+              was.fermata = was.fermata || n.fermata;
+              was.stacc = n.stacc; was.staccatissimo = n.staccatissimo;
+              if (!n.tieStart) tieOpen.erase(o);
+              continue;
+            }
+          }
+          notes.push_back(n);
+          if (n.tieStart) tieOpen[n.key] = notes.size() - 1;
+        }
+      }
+    }
+    for (Wedge& w : wedges[pi])  // (words: to the next level mark, else two bars)
+      if (w.b < 0) {
+        double to = w.a + 8;
+        for (const DynMark& d : dyn[pi])
+          if (d.kind != 1 && d.q > w.a + 0.01 && d.q < w.a + 32) { to = d.q; break; }
+        w.b = to;
+      }
+  }
+
+  // The tempo: written marks, then rit. / accel. where nothing is written for them, then the fermatas.
+  std::sort(tempos.begin(), tempos.end(), [](const TempoMark& a, const TempoMark& b) { return a.q < b.q; });
+  if (tempos.empty() || tempos[0].q > 0.01) tempos.insert(tempos.begin(), {0, tempos.empty() ? 100.0 : tempos[0].qpm});
+  {
+    std::vector<TempoMark> add;
+    std::sort(graduals.begin(), graduals.end(), [](const Gradual& a, const Gradual& b) { return a.q < b.q; });
+    std::sort(aTempo.begin(), aTempo.end());
+    for (const Gradual& g : graduals) {
+      double end = g.q + 8;
+      bool written = false;
+      for (const TempoMark& t : tempos) {
+        if (t.q > g.q + 0.01 && t.q < g.q + 8) { written = true; break; }
+      }
+      if (written) continue;
+      double resume = 1e30;
+      for (double a : aTempo)
+        if (a > g.q) { resume = a; break; }
+      for (const TempoMark& t : tempos)
+        if (t.q > g.q) { resume = std::min(resume, t.q); break; }
+      end = std::min(end, resume);
+      double base = tempos[0].qpm;
+      for (const TempoMark& t : tempos)
+        if (t.q <= g.q) base = t.qpm;
+      for (double q = g.q; q < end - 1e-6; q += 0.25) add.push_back({q, base * (1 + (g.x - 1) * std::min(1.0, (q - g.q + 0.25) / std::max(0.25, end - g.q)))});
+      if (resume < 1e29) add.push_back({resume, base});
+    }
+    for (double a : aTempo) {  // (a tempo: the last tempo written before the change)
+      bool has = false;
+      for (const TempoMark& t : tempos)
+        if (std::abs(t.q - a) < 0.01) has = true;
+      for (const TempoMark& t : add)
+        if (std::abs(t.q - a) < 0.01) has = true;
+      if (has) continue;
+      double base = tempos[0].qpm;
+      for (const TempoMark& t : tempos)
+        if (t.q <= a) base = t.qpm;
+      add.push_back({a, base});
+    }
+    tempos.insert(tempos.end(), add.begin(), add.end());
+    std::stable_sort(tempos.begin(), tempos.end(), [](const TempoMark& a, const TempoMark& b) { return a.q < b.q; });
+  }
+  std::sort(fermatas.begin(), fermatas.end());
+  {
+    std::vector<std::pair<double, double>> u;
+    for (const auto& f : fermatas) {
+      if (f.second <= f.first) continue;
+      if (!u.empty() && f.first <= u.back().second + 1e-6) u.back().second = std::max(u.back().second, f.second);
+      else u.push_back(f);
+    }
+    fermatas = u;
+  }
+  auto baseQpm = [&](double q) {
+    double v = tempos[0].qpm;
+    for (const TempoMark& t : tempos) {
+      if (t.q > q + 1e-9) break;
+      v = t.qpm;
+    }
+    return v;
+  };
+  static const double kFermata = std::getenv("PJ_MXL_FERMATA") ? std::atof(std::getenv("PJ_MXL_FERMATA")) : 1.75;
+  auto held = [&](double q) {
+    for (const auto& f : fermatas)
+      if (q >= f.first - 1e-9 && q < f.second - 1e-9) return kFermata;
+    return 1.0;
+  };
+  std::vector<TempoMark> tmap;  // the tempo actually played, from each point on
+  {
+    std::set<double> at;
+    for (const TempoMark& t : tempos) at.insert(t.q);
+    for (const auto& f : fermatas) { at.insert(f.first); at.insert(f.second); }
+    for (double q : at) {
+      const double v = baseQpm(q) / held(q);
+      if (tmap.empty() || std::abs(tmap.back().qpm - v) > 1e-9) tmap.push_back({q, v});
+    }
+  }
+  auto secAt = [&](double q) {
+    double s = 0;
+    for (size_t i = 0; i < tmap.size(); ++i) {
+      const double a = tmap[i].q, b = i + 1 < tmap.size() ? tmap[i + 1].q : 1e30;
+      if (q <= a) break;
+      s += (std::min(q, b) - a) * 60 / tmap[i].qpm;
+    }
+    return s;
+  };
+  auto qAfter = [&](double q, double sec) {  // the quarter `sec` seconds after q
+    double t = secAt(q) + sec, s = 0;
+    for (size_t i = 0; i < tmap.size(); ++i) {
+      const double a = tmap[i].q, b = i + 1 < tmap.size() ? tmap[i + 1].q : 1e30;
+      const double segS = (b - a) * 60 / tmap[i].qpm;
+      if (s + segS >= t) return a + (t - s) * tmap[i].qpm / 60;
+      s += segS;
+    }
+    return q;
+  };
+
+  // The dynamics: a part with no marks follows the first that has them.
+  int lead = -1;
+  for (size_t pi = 0; pi < parts.size(); ++pi)
+    if (!parts[pi].skip && (!dyn[pi].empty() || !wedges[pi].empty()) && !parts[pi].vocal) { lead = int(pi); break; }
+  for (size_t pi = 0; pi < parts.size(); ++pi) {
+    if (dyn[pi].empty() && wedges[pi].empty() && lead >= 0) { dyn[pi] = dyn[size_t(lead)]; wedges[pi] = wedges[size_t(lead)]; }
+    std::stable_sort(dyn[pi].begin(), dyn[pi].end(), [](const DynMark& a, const DynMark& b) { return a.q < b.q; });
+  }
+  auto levelAt = [&](int pi, double q) {  // the steady level and the note's own push at q
+    int v = 80;
+    for (const DynMark& d : dyn[size_t(pi)]) {
+      if (d.q > q + 1e-6) break;
+      if (d.kind == 0) v = d.vel;
+      else if (d.kind == 2) v = std::abs(d.q - q) < 1e-6 ? d.vel : d.second;
+    }
+    return v;
+  };
+  auto velocity = [&](const PNote& n) {
+    double v = levelAt(n.part, n.q);
+    for (const Wedge& w : wedges[size_t(n.part)]) {
+      if (n.q < w.a - 1e-6) continue;
+      int target = -1;
+      for (const DynMark& d : dyn[size_t(n.part)])
+        if (d.kind != 1 && d.q >= w.b - 1.0 && d.q <= w.b + 1.0 && d.q > w.a + 1e-6) { target = d.vel; break; }
+      const double from = levelAt(n.part, w.a);
+      const double x = std::clamp((n.q - w.a) / std::max(0.01, w.b - w.a), 0.0, 1.0);
+      if (target >= 0) {
+        if (n.q <= w.b) v += (target - from) * x;
+        continue;
+      }
+      const double delta = w.sign * 12.0;
+      if (n.q <= w.b) v += delta * x;
+      else if (w.b - w.a < 6) v += delta * std::max(0.0, 1 - (n.q - w.b));
+      else {
+        bool marked = false;
+        for (const DynMark& d : dyn[size_t(n.part)])
+          if (d.kind == 0 && d.q > w.b - 1e-6 && d.q <= n.q + 1e-6) marked = true;
+        if (!marked) v += delta;
+      }
+    }
+    for (const DynMark& d : dyn[size_t(n.part)])
+      if (d.kind == 1 && std::abs(d.q - n.q) < 1e-6) v += d.vel;
+    v += n.accent;
+    return std::clamp(int(std::lround(v)), 1, 127);
+  };
+
+  // The notes as sounded: grace notes, ornaments, tremolos, arpeggios, lengths.
+  struct Out { int part; double on, off; int key, vel; std::string lyric; };
+  std::vector<Out> out;
+  std::map<std::pair<int, double>, std::pair<bool, std::vector<size_t>>> arps;  // (part, q) -> downwards, the rolled notes
+  std::vector<std::vector<size_t>> graceRun(notes.size());
+  {
+    std::map<std::pair<int, int>, std::vector<size_t>> pending;  // (part, voice) -> grace notes waiting
+    for (size_t i = 0; i < notes.size(); ++i) {
+      const PNote& n = notes[i];
+      const std::pair<int, int> pv{n.part, n.voice + 100 * n.staff};
+      if (n.grace) { pending[pv].push_back(i); continue; }
+      if (!n.chord && pending.count(pv)) { graceRun[i] = pending[pv]; pending.erase(pv); }
+    }
+  }
+  for (size_t i = 0; i < notes.size(); ++i) {
+    PNote& n = notes[i];
+    if (n.grace) continue;
+    const Part& part = parts[size_t(n.part)];
+    n.vel = velocity(n);
+    double on = n.q, len = n.len;
+    // (grace notes on the beat: a single appoggiatura takes half the note, or its own written value if less;
+    // a slashed one or a group about 70 ms a note)
+    if (!graceRun[i].empty()) {
+      std::vector<size_t> run = graceRun[i];
+      const bool single = run.size() == 1 || std::all_of(run.begin() + 1, run.end(), [&](size_t g) { return notes[g].chord; });
+      double each = qAfter(on, 0.07) - on;
+      double total = 0;
+      if (single && !notes[run[0]].slash) total = std::min(len / 2, notes[run[0]].graceLen);
+      int steps = 0;
+      for (size_t g : run) steps += !notes[g].chord;
+      if (total <= 0) total = std::min(len * 0.5, each * steps);
+      const double one = total / std::max(1, steps);
+      double at = on;
+      for (size_t g : run) {
+        if (!notes[g].chord && g != run[0]) at += one;
+        out.push_back({n.part, at, at + one, notes[g].key, std::max(1, n.vel - 4), std::string()});
+      }
+      on += total;
+      len -= total;
+    }
+    if (n.trem && (n.tremType == 1 || n.tremType == 2)) {
+      const double step = std::max(0.0625, 0.5 * std::pow(0.5, n.trem - 1));
+      if (n.tremType == 1) {
+        for (double q = on; q < on + len - 1e-6; q += step)
+          out.push_back({n.part, q, std::min(on + len, q + step * 0.9), n.key, n.vel, q == on ? n.lyric : std::string()});
+        continue;
+      }
+      size_t j = i + 1;  // (the other note of a two-note tremolo)
+      while (j < notes.size() && !(notes[j].part == n.part && notes[j].tremType == 3)) ++j;
+      if (j < notes.size()) {
+        const double end = notes[j].q + notes[j].len;
+        int k = 0;
+        for (double q = on; q < end - 1e-6; q += step, ++k)
+          out.push_back({n.part, q, std::min(end, q + step * 0.9), k % 2 ? notes[j].key : n.key, n.vel, std::string()});
+        notes[j].merged = true;
+        continue;
+      }
+    }
+    if (n.merged) continue;
+    double sounding = len;
+    if (!part.vocal) {
+      const double f = n.staccatissimo ? 0.25 : n.stacc ? 0.5 : n.portato ? 0.75 : n.tenuto || n.slurred ? 1.0 : 0.92;
+      sounding = len * f;
+      sounding = std::max(sounding, std::min(len, qAfter(on, 0.06) - on));
+    } else if (n.stacc || n.staccatissimo) {
+      sounding = len * 0.6;
+    }
+    if (n.orn) {  // (ornaments in about 70 ms notes, at most a third of the note before the principal is held)
+      const double s = std::min(qAfter(on, 0.07) - on, len / 3);
+      std::vector<int> seq;
+      if (n.orn == 'M') seq = {n.key, n.upper};
+      else if (n.orn == 'm') seq = {n.key, n.lower};
+      else if (n.orn == 'u') seq = {n.upper, n.key, n.lower};
+      else if (n.orn == 'U') seq = {n.lower, n.key, n.upper};
+      if (n.orn == 't') {
+        const double tr = std::min(qAfter(on, 0.075) - on, len / 4);
+        int k = 0;
+        double q = on;
+        for (; q + 2 * tr < on + sounding - 1e-6; q += tr, ++k)
+          out.push_back({n.part, q, q + tr, k % 2 ? n.upper : n.key, n.vel - (k % 2 ? 3 : 0), k == 0 ? n.lyric : std::string()});
+        out.push_back({n.part, q, on + sounding, n.key, n.vel, std::string()});
+        continue;
+      }
+      double q = on;
+      for (size_t k = 0; k < seq.size(); ++k, q += s)
+        out.push_back({n.part, q, q + s, seq[k], n.vel - (k ? 3 : 0), k == 0 ? n.lyric : std::string()});
+      out.push_back({n.part, q, on + sounding, n.key, n.vel, std::string()});
+      continue;
+    }
+    if (n.arp) {
+      auto& a = arps[{n.part, on}];
+      a.first = a.first || n.arpDown;
+      a.second.push_back(out.size());
+    }
+    out.push_back({n.part, on, on + sounding, n.key, n.vel, n.lyric});
+  }
+  for (auto& [where, roll] : arps) {  // (a rolled chord: 35 ms a note, from the bottom unless written down)
+    const bool down = roll.first;
+    std::vector<size_t>& idx = roll.second;
+    if (idx.size() < 2) continue;
+    std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return down ? out[a].key > out[b].key : out[a].key < out[b].key; });
+    for (size_t k = 0; k < idx.size(); ++k) {
+      Out& o = out[idx[k]];
+      const double at = qAfter(o.on, 0.035 * double(k));
+      o.on = std::min(at, o.off - 0.01);
+    }
+  }
+
+  // The file: a conductor track (tempo, metre, key, names) and a track a part.
+  const int div = 1920;
+  auto tick = [&](double q) { return uint32_t(std::max(0L, std::lround(q * div))); };
+  struct Ev { uint32_t t; int pri; std::vector<uint8_t> b; };
+  std::vector<std::vector<Ev>> trk(parts.size() + 1);
+  auto meta = [](int type, const std::string& s) {
+    std::vector<uint8_t> b{0xff, uint8_t(type)};
+    uint32_t n = uint32_t(s.size());
+    std::vector<uint8_t> v;
+    do { v.insert(v.begin(), uint8_t(n & 0x7f)); n >>= 7; } while (n);
+    for (size_t i = 0; i + 1 < v.size(); ++i) v[i] |= 0x80;
+    b.insert(b.end(), v.begin(), v.end());
+    b.insert(b.end(), s.begin(), s.end());
+    return b;
+  };
+  {
+    std::string title = score->kid("movement-title") ? score->kidText("movement-title") : "";
+    std::string work, composer;
+    if (const XNode* w = score->kid("work")) work = w->kidText("work-title");
+    if (const XNode* id = score->kid("identification"))
+      for (const XNode& c : id->kids)
+        if (c.tag == "creator" && c.get("type") && std::strcmp(c.get("type"), "composer") == 0) composer = c.text;
+    std::string name = title.empty() ? work : work.empty() || work == title ? title : work + ": " + title;
+    if (name.empty()) name = path.substr(path.find_last_of('/') + 1);
+    trk[0].push_back({0, 0, meta(3, name)});
+    if (!composer.empty()) trk[0].push_back({0, 0, meta(1, composer)});
+    if (era) *era = composerEra(composer);
+    int lastB = -1, lastT = -1, lastF = 99;
+    bool lastMinor = false;
+    for (size_t k = 0; k < order.size(); ++k) {
+      const int mi = order[k].m;
+      if (beats[size_t(mi)] != lastB || beatType[size_t(mi)] != lastT) {
+        int dd = 0;
+        for (int v = beatType[size_t(mi)]; v > 1; v >>= 1) ++dd;
+        trk[0].push_back({tick(mStart[k]), 1, {0xff, 0x58, 4, uint8_t(beats[size_t(mi)]), uint8_t(dd), 24, 8}});
+        lastB = beats[size_t(mi)]; lastT = beatType[size_t(mi)];
+      }
+      if (fifthsAt[size_t(mi)] != lastF || minorAt[size_t(mi)] != lastMinor) {
+        trk[0].push_back({tick(mStart[k]), 1, {0xff, 0x59, 2, uint8_t(int8_t(std::clamp(fifthsAt[size_t(mi)], -7, 7))), uint8_t(minorAt[size_t(mi)] ? 1 : 0)}});
+        lastF = fifthsAt[size_t(mi)]; lastMinor = minorAt[size_t(mi)];
+      }
+    }
+    for (const TempoMark& t : tmap) {
+      const uint32_t us = uint32_t(std::lround(60e6 / std::max(1.0, t.qpm)));
+      trk[0].push_back({tick(t.q), 2, {0xff, 0x51, 3, uint8_t(us >> 16), uint8_t(us >> 8), uint8_t(us)}});
+    }
+  }
+  for (size_t pi = 0; pi < parts.size(); ++pi) {
+    if (parts[pi].skip) continue;
+    const uint8_t ch = uint8_t(parts[pi].channel);
+    trk[pi + 1].push_back({0, 0, meta(3, parts[pi].name.empty() ? parts[pi].id : parts[pi].name)});
+    if (!parts[pi].drums) trk[pi + 1].push_back({0, 1, {uint8_t(0xc0 | ch), uint8_t(parts[pi].program)}});
+    trk[pi + 1].push_back({0, 1, {uint8_t(0xb0 | ch), 7, 100}});
+  }
+  for (const Ctrl& c : ctrls) trk[size_t(c.part) + 1].push_back({tick(c.q), 2, {uint8_t(0xb0 | parts[size_t(c.part)].channel), c.cc, c.val}});
+  int lyrics = 0;
+  for (const Out& o : out) {
+    if (o.key < 0 || o.key > 127) continue;
+    const uint8_t ch = uint8_t(parts[size_t(o.part)].channel);
+    const uint32_t a = tick(o.on), b = std::max(a + 1, tick(o.off));
+    if (!o.lyric.empty()) { trk[size_t(o.part) + 1].push_back({a, 3, meta(5, o.lyric)}); ++lyrics; }
+    trk[size_t(o.part) + 1].push_back({a, 4, {uint8_t(0x90 | ch), uint8_t(o.key), uint8_t(std::clamp(o.vel, 1, 127))}});
+    trk[size_t(o.part) + 1].push_back({b, 0, {uint8_t(0x80 | ch), uint8_t(o.key), 0}});
+  }
+  // (a note played again before its sounding one is over: the earlier one let go there)
+  smf->clear();
+  auto put = [&](uint32_t v, int n) { for (int i = n - 1; i >= 0; --i) smf->push_back(uint8_t(v >> (8 * i))); };
+  int ntrk = 0;
+  for (const auto& t : trk) ntrk += !t.empty();
+  smf->insert(smf->end(), {'M', 'T', 'h', 'd'});
+  put(6, 4); put(1, 2); put(uint32_t(ntrk), 2); put(uint32_t(div), 2);
+  for (auto& t : trk) {
+    if (t.empty()) continue;
+    std::stable_sort(t.begin(), t.end(), [](const Ev& a, const Ev& b) { return a.t != b.t ? a.t < b.t : a.pri < b.pri; });
+    std::vector<uint8_t> body;
+    uint32_t last = 0;
+    for (const Ev& e : t) {
+      uint32_t d = e.t - last;
+      last = e.t;
+      std::vector<uint8_t> v;
+      do { v.insert(v.begin(), uint8_t(d & 0x7f)); d >>= 7; } while (d);
+      for (size_t i = 0; i + 1 < v.size(); ++i) v[i] |= 0x80;
+      body.insert(body.end(), v.begin(), v.end());
+      body.insert(body.end(), e.b.begin(), e.b.end());
+    }
+    body.insert(body.end(), {0, 0xff, 0x2f, 0});
+    smf->insert(smf->end(), {'M', 'T', 'r', 'k'});
+    put(uint32_t(body.size()), 4);
+    smf->insert(smf->end(), body.begin(), body.end());
+  }
+  if (log) {
+    char b[400];
+    int passes = 0;
+    for (const Played& p : order) passes = std::max(passes, p.pass);
+    std::snprintf(b, sizeof b, "MusicXML: %d measures, %zu played (%d pass%s at most), %.0f s; ", M, order.size(), passes, passes == 1 ? "" : "es", secAt(mStart.back()));
+    *log = b;
+    for (const Part& p : parts) {
+      if (p.skip) { *log += "[" + p.name + ": left out] "; continue; }
+      std::snprintf(b, sizeof b, "%s (%s%s, ch %d) ", p.name.empty() ? p.id.c_str() : p.name.c_str(), p.vocal ? "sung" : p.drums ? "drums" : ("program " + std::to_string(p.program)).c_str(),
+                    p.verse ? (", verse " + std::to_string(p.verse)).c_str() : "", p.channel + 1);
+      *log += b;
+    }
+    std::snprintf(b, sizeof b, "; %d syllables, %zu fermatas, %zu tempo changes", lyrics, fermatas.size(), tmap.size());
+    *log += b;
+  }
+  return true;
+}
+
+}  // namespace pajupilli

@@ -484,6 +484,10 @@ const char kUsage[] =
     "  -style S            with -play: the director's reading in style S (baroque, classical,\n"
     "                      romantic; french: Baroque with notes inegales; auto: read from\n"
     "                      the rhythm), and the director on\n"
+    "  -rubato             with -play: the soloist's own time: the tempo shaped by the\n"
+    "                      phrasing (each phrase, its halves and the piece an arch, a breath\n"
+    "                      between phrases, leans before dissonances, a deeper final rit.);\n"
+    "                      not under a drummer, not a file with its own time; director on\n"
     "  -only LIST          with -play: only these heard: instrument names, families,\n"
     "                      channels (11 or ch11) or drums, e.g. -only choir,oboe,16\n"
     "                      (the piece's tempo and phrasing read from all its parts)\n"
@@ -685,6 +689,7 @@ int run(int argc, char** argv) {
     else if (a == "-maqam") {
       if (!setMaqam(next())) { std::fprintf(stderr, "-maqam: auto, off or a maqam (hijaz, hijazkar, nikriz, saba, bayati, rast, kurd, nahawand), its tonic after a colon if not the piece's (0 = C .. 11 = B)\n"); return 1; }
     }
+    else if (a == "-rubato") setDirectorRubato(true);
     else if (a == "-style") {
       if (!setDirectorStyle(next())) { std::fprintf(stderr, "-style: baroque, french, classical, romantic or auto\n"); return 1; }
     }

@@ -1427,6 +1427,68 @@ def hpsi_agogic():
         check('hpsi agogic: an onset another instrument shares is not moved', not any(x % 4 == 0 for x in moved),
               f'moved at {moved}')
 
+def float_rooms():
+    """The floating parts of a pop record in their own rooms (src/midifile.cc; PJ_PADLEAD_ROOM, PJ_CHOIR_WET): on a
+    synthetic pop record at 110 (drums on every eighth and the backbeat, a bass), a tenor saxophone's line and a choir
+    float in a room 2.5 times the band's with the decay at least 2.5 s and 9 m from the microphones (8.9: the room's length and the stage's depth; the direct sound
+    against the room some 16 dB under the band's); a trumpet section's chord
+    stabs on the drums stay with the band."""
+    import struct
+    def vl(n):
+        o = [n & 127]
+        n >>= 7
+        while n:
+            o.append(128 | n & 127)
+            n >>= 7
+        return bytes(reversed(o))
+    ev = []
+    def note(ch, b, d, k, v=90):
+        ev.append((round(b * 480), 1, bytes([0x90 | ch, k, v])))
+        ev.append((round((b + d) * 480), 0, bytes([0x80 | ch, k, 0])))
+    progs = {0: 66, 1: 56, 2: 52, 3: 33, 4: 89, 5: 29, 6: 81}  # tenor sax, trumpet, choir aahs, finger bass, warm pad, overdriven guitar, saw lead
+    for bar in range(16):
+        t = 4 * bar
+        for e in range(8):
+            note(9, t + e / 2, 0.1, 42, 80)
+        for b in (0, 2):
+            note(9, t + b, 0.1, 36, 100)
+        for b in (1, 3):
+            note(9, t + b, 0.1, 38, 100)
+        for b in range(4):
+            note(3, t + b, 0.9, 36 if bar % 2 == 0 else 41)
+        for o, d, k in ((0, 1.5, 67), (1.5, 0.5, 69), (2, 1, 71), (3, 1, 74)):
+            note(0, t + o, d * 0.95, k)
+        for o in (0.5, 2.5):  # (stabs on the hi-hat's eighths)
+            for k in (64, 67, 72):
+                note(1, t + o, 0.2, k)
+        for k in (60, 64, 67):
+            note(2, t, 3.8, k, 70)
+            note(4, t, 3.9, k + 12, 60)
+        for e in range(8):
+            note(5, t + e / 2, 0.4, 40, 90)
+            note(5, t + e / 2, 0.4, 47, 90)
+        if bar % 4 == 3:
+            note(6, t + 3, 0.5, 79, 80)
+    tr = b'\x00\xff\x51\x03' + int(60e6 / 110).to_bytes(3, 'big') + b''.join(b'\x00' + bytes([0xc0 | c, p]) for c, p in progs.items())
+    last = 0
+    for tk, _, e in sorted(ev, key=lambda x: (x[0], x[1])):
+        tr += vl(tk - last) + e
+        last = tk
+    tr += b'\x00\xff\x2f\x00'
+    with tempfile.TemporaryDirectory() as d:
+        mid = os.path.join(d, 'pop.mid')
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(tr)) + tr)
+        r = run(['-play', mid, '-o', os.path.join(d, 'a.wav')], env=dict(PJ_PLAY_UNTIL='0.01', PJ_NOCAL='1'))
+        got = {}
+        for m in re.finditer(r'\((\S+) (\d+): notes heard [^:]*: (with the band|between the band and the floating parts|floating) \(([\d.]+) times the band.s room, \d+ m3, ([\d.]+) s [^,]*, ([\d.]+) m from the microphones: the direct sound against the room ([-+\d.]+) dB', r.stderr):
+            got[m.group(1)] = (m.group(3), float(m.group(4)), float(m.group(5)), float(m.group(6)), float(m.group(7)))
+        sax, choir, tp = got.get('tenor-sax'), got.get('choir'), got.get('trumpet')
+        def wet(x):
+            return x and x[0] == 'floating' and abs(x[1] - 2.5) < 0.01 and x[2] >= 2.49 and 8.5 <= x[3] <= 9.05 and x[4] < -12
+        ok = 'studio' in r.stderr and wet(sax) and wet(choir) and tp and tp[0] == 'with the band'
+        check('float rooms: a saxophone line and a choir very reverberant, a trumpet section\'s stabs with the band', ok,
+              '; '.join(f'{k}: {v}' for k, v in got.items()) or r.stderr[-300:])
+
 def volume_lines():
     """The volume lines (VolumeLines.md; src/volumeline.h; PJ_LINES=1). The level reaches every instrument that holds
     its tone both ways (a cello, a trumpet, a clarinet, a fiddle: a level from 0.5 to 0.2 takes 4 .. 9 dB), the plan is
@@ -2321,10 +2383,14 @@ def bowed_body_modes():
         for grid in (1, 0):
             wav = os.path.join(d, f'{grid}.wav')
             run(['-inst', 'cello', '-seq', 'on 48 90 wait 0.6 on 55 90 wait 0.05 off 48 wait 0.5 off 55 on 57 100 wait 0.4 off 57 wait 0.5', '-o', wav],
-                env={'PJ_BODY_GRID': str(grid)})
+                env={'PJ_BODY_GRID': str(grid), 'PJ_BOW_BANDS': '1'})
             x.append(wavfile.read(wav)[1].astype(float))
     n = min(len(x[0]), len(x[1]))
     e = 10 * math.log10(np.sum((x[0][:n] - x[1][:n]) ** 2) / np.sum(x[0][:n] ** 2))
+    # (with the bow's one contact: in bands (PJ_BOW_BANDS, the default since 2026-12-06) a bowed string's releases are
+    # many small decisions a step each, and a difference of 1e-6 in the force grows to the whole sound within a second
+    # (the period's phase drifting by single steps): the body's two forms, -60 dB apart, were then -14 dB apart. This
+    # compares the body, not the bow)
     check('cello: a bowed phrase on the modes as on the grid', e < -50, f'difference {e:.0f} dB')
     ns = [cpu_time(['-inst', 'violin', '-note', '76', '-secs', '2'], env={'PJ_NOCAL': '1', 'PJ_BODY_GRID': g}) / (2 * 48000) * 1e9
           for g in ('1', '0')]
@@ -2519,8 +2585,15 @@ def solo_strings():
             fl, fh = f0(x, fs, a, 0.8, 2.4), f0(x, fs, b, 0.8, 2.4)
             beats.append((p * fl - q * fh, fl))
         (b0, l0), (b1, l1) = beats
-        check(f'{inst}: double stop {a}+{b} tuned by ear: its {p}:{q} partials beat under 2.5 Hz (tempered over 4), the lower kept',
-              abs(b1) < 2.5 and abs(b0) > 4 and abs(1200 * np.log2(l1 / l0)) < 5, f'{b0:+.1f} -> {b1:+.2f} Hz, lower {1200 * np.log2(l1 / l0):+.1f} c')
+        # (judged in cents, the owner's tolerance, 2026-12-05: "we can have 5 c tuning mistake on double stops": the
+        # interval within 5 c of pure. The beat in Hz was the measure before; the same 5 c beat 1.5 Hz on the cello's
+        # G2 + E3 and 5 Hz on the violin's A4 + C5 (its 6:5 partials at 2.6 kHz), so 2.5 Hz asked a high pair for 1.6 c and
+        # a low one for 8: with the bow in bands (PJ_BOW_NEW) the violin's F4 + D5 and A4 + C5 held -3.5 Hz and -4.5 Hz,
+        # 3.4 c and 2.9 c off pure, from one render to the next as the bands' chaos draws it)
+        off = 1200 * np.log2(p * l1 / (p * l1 - b1))  # (the interval's error: b = p fl - q fh, so q fh = p fl - b)
+        check(f'{inst}: double stop {a}+{b} tuned by ear: its {p}:{q} partials within 5 c of pure (tempered over 4 Hz apart), the lower kept',
+              abs(off) < 5 and abs(b0) > 4 and abs(1200 * np.log2(l1 / l0)) < 5,
+              f'{b0:+.1f} -> {b1:+.2f} Hz ({off:+.1f} c), lower {1200 * np.log2(l1 / l0):+.1f} c')
     # PJ_DOUBLE_STOPS=0: as before (the note last begun on a held string gives way; A3 under Bb3 is lost
     # either way: one string)
     fs, q = render('violin', 'on 55 100 on 62 100 on 71 100 on 79 100 wait 1.6 off 55 off 62 off 71 off 79 wait 0.3', env)
@@ -3601,6 +3674,99 @@ def steel_guitar():
     check(f'{g}: a fretted C4 let go in a held chord is damped, the open strings ring on', c4 < -20 and abs(a2) < 3 and abs(e4) < 3,
           f'C4 {c4:+.0f} dB, the open A {a2:+.1f}, the open E {e4:+.1f} dB 0.25-0.45 s after its key')
 
+
+def strumming():
+    """The strumming hand in -play (Strumming.md 11; research/jazz_guitar.md 13.13): which string lies on the beat
+    (PJ_GUITAR_STRUMANCHOR=1: the stroke's centre; its A-weighted attack within 6 ms of a single note's, down strokes, and
+    10 ms with the up strokes' 4 ms lean; before it 12-17 ms behind), and the palm's chop (PJ_GUITAR_CHOP=1: a backbeat's short
+    chord chopped, its strings 4 dB or more under the left hand's stop 20-60 ms (measured 6) after the key's release). A steel guitar, dry,
+    100 bpm: 16 down strokes on 1 and 16 up strokes on 3-and, 4-6 strings."""
+    import struct
+    import numpy as np
+    from scipy.io import wavfile
+    from scipy.signal import bilinear_zpk, zpk2sos, sosfilt
+    mid, wav = os.path.join(ROOT, 'tools', '.strum.mid'), os.path.join(ROOT, 'tools', '.strum.wav')
+    def vlq_(n):
+        b = [n & 0x7f]
+        n >>= 7
+        while n:
+            b.append(0x80 | (n & 0x7f))
+            n >>= 7
+        return bytes(reversed(b))
+    def write(ev_, bpm, tpq=480):
+        ev_ = sorted(ev_, key=lambda e_: (e_[0], e_[1][0] & 0xf0 == 0x90 and e_[1][2] > 0))
+        out, last = vlq_(0) + b'\xff\x51\x03' + int(60e6 / bpm).to_bytes(3, 'big') + vlq_(0) + b'\xff\x58\x04\x04\x02\x18\x08', 0
+        for tk, e_ in ev_:
+            out += vlq_(tk - last) + bytes(e_)
+            last = tk
+        out += b'\x00\xff\x2f\x00'
+        with open(mid, 'wb') as fh:
+            fh.write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, tpq) + b'MTrk' + struct.pack('>I', len(out)) + out)
+    chords = [[43, 47, 50, 55, 59, 67], [48, 52, 55, 60, 64], [50, 57, 62, 66], [40, 47, 52, 55, 59, 64], [45, 52, 57, 60, 64]]
+    def strums(single=False):
+        ev_ = [(0, [0xC0, 25])]
+        for i in range(16):
+            for off in (0, 1200):
+                ks = [[50, 55, 59, 64][i % 4]] if single else chords[i % 5]
+                ev_ += [(1920 * (i + 1) + off, [0x90, k, 80]) for k in ks]
+                ev_ += [(1920 * (i + 1) + off + 480, [0x80, k, 0]) for k in ks]
+        write(ev_, 100)
+    def aw(x, fs):
+        z, p_, k = [0, 0, 0, 0], [-2 * np.pi * 12194.217] * 2 + [-2 * np.pi * 737.86223, -2 * np.pi * 107.65265] + [-2 * np.pi * 20.598997] * 2, (2 * np.pi * 12194.217) ** 2
+        return sosfilt(zpk2sos(*bilinear_zpk(z, p_, k, fs)), x)
+    def onsets(env=None):
+        run(['-play', mid, '-room', 'dry', '-o', wav], env=env)
+        fs, x = wavfile.read(wav)
+        os.remove(wav)
+        x = aw(x.astype(float).mean(1), fs)
+        e = np.convolve(x * x, np.ones(int(fs * 0.002)) / int(fs * 0.002), 'same')
+        res = {1: [], -1: []}
+        for i in range(16):
+            for off, way in ((0, 1), (1.5, -1)):
+                t = 0.6 * 4 * (i + 1) + off
+                a_, z_ = int((t - 0.06) * fs), int((t + 0.12) * fs)
+                seg = e[a_:z_]
+                res[way].append(((np.argmax(seg > seg.max() / 4) + a_) / fs - t) * 1000)  # (-6 dB)
+        return np.median(res[1]), np.median(res[-1])
+    strums(single=True)
+    ref = onsets()
+    strums()
+    before = onsets({'PJ_GUITAR_STRUMANCHOR': '0'})
+    after = onsets()
+    r0 = (ref[0] + ref[1]) / 2
+    check('strumming: the stroke\'s centre on the beat (steel; the -6 dB A-weighted attack against a single note\'s, ms, down / up)',
+          abs(after[0] - r0) <= 6 and -6 <= after[1] - r0 <= 10 and before[0] - r0 > after[0] - r0 + 5,
+          f'single {r0:+.1f}; before {before[0] - r0:+.1f} / {before[1] - r0:+.1f}; after {after[0] - r0:+.1f} / {after[1] - r0:+.1f}')
+    # The chop: the folk strum, its backbeats' keys held 70 ticks of 480 at 96 bpm.
+    ev_, pat = [(0, [0xC0, 25])], 'D-Cu-uCu'
+    for b in range(8):
+        for i, c in enumerate(pat):
+            if c == '-':
+                continue
+            n = i + 1
+            while n < 8 and pat[n] == '-':
+                n += 1
+            dur = 70 if c == 'C' else (n - i) * 240 - 20
+            for k in chords[b % 5]:
+                ev_ += [(1920 * (b + 1) + 240 * i, [0x90, k, {'D': 96, 'C': 90, 'u': 66}[c]]), (1920 * (b + 1) + 240 * i + dur, [0x80, k, 0])]
+    write(ev_, 96)
+    lev = {}
+    for chop in ('0', '1'):
+        r_ = run(['-play', mid, '-room', 'dry', '-o', wav], env={'PJ_GUITAR_CHOP': chop})
+        fs, x = wavfile.read(wav)
+        os.remove(wav)
+        x = x.astype(float).mean(1)
+        q = 60 / 96
+        v = []
+        for b in range(8):
+            for beat in (1, 3):
+                off = 4 * q * (b + 1) + beat * q + 70 / 480 * q
+                v.append(10 * np.log10(np.mean(x[int((off + 0.02) * fs):int((off + 0.06) * fs)] ** 2) + 1e-20))
+        lev[chop] = (np.median(v), 'chopped by the palm' in r_.stderr)
+    check('strumming: the palm\'s chop (a backbeat\'s short chord: 20-60 ms after its release, against the left hand\'s stop)',
+          lev['1'][1] and not lev['0'][1] and lev['1'][0] < lev['0'][0] - 4, f"{lev['1'][0] - lev['0'][0]:+.1f} dB")
+    if os.path.exists(mid):
+        os.remove(mid)
 
 def electric_guitars():
     """The electric guitars (-inst clean-guitar, GM 28; muted-guitar, GM 29; src/guitar.cc,
@@ -10292,6 +10458,85 @@ def brass_section():
         check(f'real-time margin (brass-section, {mode}: {5 if mode == "pop" else 10} players)', ns < lim,
               f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
 
+def musicxml():
+    """A MusicXML score played (src/musicxml.h; the owner, 2026-12-06: "a version of pajupilli that can play musicxml
+    (and sing as well)"): a voice with two verses under a repeat and a piano, p then f, a fermata. The form unrolled
+    (4 measures, 6 played, 2 passes), every syllable of both verses sung in its German words, the piano's f louder
+    than its p, the held last chord longer for its fermata."""
+    from scipy.io import wavfile
+    def note(step, octave, dur, typ, lyrics=(), alter=0, chord=False, fermata=False, staff=None):
+        ly = ''.join(f'<lyric number="{n}"><syllabic>{s}</syllabic><text>{x}</text></lyric>' for n, s, x in lyrics)
+        return (f'<note>{"<chord/>" if chord else ""}<pitch><step>{step}</step>{f"<alter>{alter}</alter>" if alter else ""}<octave>{octave}</octave></pitch>'
+                f'<duration>{dur}</duration><voice>1</voice><type>{typ}</type>{f"<staff>{staff}</staff>" if staff else ""}'
+                f'{"<notations><fermata/></notations>" if fermata else ""}{ly}</note>')
+    v1 = [('Gu', 'begin', 'Ich'), ('te', 'end', 'will'), ('Nacht,', 'single', 'dich'), ('mein', 'single', 'im'),
+          ('Lieb', 'begin', 'Traum'), ('chen,', 'end', 'nicht'), ('schla', 'begin', 'stö'), ('fe', 'end', 'ren,')]
+    syl2 = ['begin', 'end', 'single', 'single', 'single', 'single', 'begin', 'end']
+    keys = [('C', 5), ('D', 5), ('E', 5), ('C', 5), ('G', 4), ('A', 4), ('B', 4), ('C', 5)]
+    voice = []
+    for m in range(2):
+        notes = ''
+        for k in range(4):
+            i = 4 * m + k
+            a, s1, b = v1[i]
+            notes += note(keys[i][0], keys[i][1], 1, 'quarter', [(1, s1, a), (2, syl2[i], b)])
+        left = '<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>' if m == 0 else ''
+        right = '<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>' if m == 1 else ''
+        attrs = ('<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>'
+                 '<clef><sign>G</sign><line>2</line></clef></attributes><direction><direction-type><words>Langsam</words></direction-type>'
+                 '<sound tempo="100"/></direction>') if m == 0 else ''
+        voice.append(f'<measure number="{m + 1}">{left}{attrs}{notes}{right}</measure>')
+    voice.append('<measure number="3">' + note('C', 5, 4, 'whole', [(1, 'single', 'Ruh.')], fermata=True) + '</measure>')
+    voice.append('<measure number="4"><note><rest/><duration>4</duration><voice>1</voice></note></measure>')
+    piano = []
+    for m in range(4):
+        dyn = {0: 'p', 2: 'f'}.get(m)
+        d = (f'<direction placement="below"><direction-type><dynamics><{dyn}/></dynamics></direction-type><staff>1</staff></direction>') if dyn else ''
+        attrs = ('<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>'
+                 '<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>') if m == 0 else ''
+        left = '<barline location="left"><repeat direction="forward"/></barline>' if m == 0 else ''
+        right = '<barline location="right"><repeat direction="backward"/></barline>' if m == 1 else ''
+        if m == 3:
+            body = '<note><rest/><duration>4</duration><voice>1</voice><staff>1</staff></note>'
+        else:
+            body = note('C', 4, 4, 'whole', staff=1, fermata=m == 2) + note('E', 4, 4, 'whole', chord=True, staff=1) + note('G', 4, 4, 'whole', chord=True, staff=1)
+        piano.append(f'<measure number="{m + 1}">{left}{attrs}{d}{body}{right}</measure>')
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
+           '"http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0"><work><work-title>Test</work-title></work>'
+           '<identification><creator type="composer">Franz Schubert</creator></identification><part-list>'
+           '<score-part id="P1"><part-name>Singstimme</part-name><score-instrument id="P1-I1"><instrument-name>Voice</instrument-name>'
+           '<instrument-sound>voice.vocals</instrument-sound></score-instrument></score-part>'
+           '<score-part id="P2"><part-name>Pianoforte</part-name><midi-instrument id="P2-I1"><midi-channel>2</midi-channel><midi-program>1</midi-program></midi-instrument></score-part>'
+           '</part-list><part id="P1">' + ''.join(voice) + '</part><part id="P2">' + ''.join(piano) + '</part></score-partwise>\n')
+    with tempfile.TemporaryDirectory() as d:
+        path, wav, wavp = os.path.join(d, 'lied.musicxml'), os.path.join(d, 'l.wav'), os.path.join(d, 'p.wav')
+        open(path, 'w', encoding='utf-8').write(xml)
+        r = run(['-play', path, '-room', 'dry', '-o', wav], env={'PJ_PLAY_RINGOUT': '0'})
+        rp = run(['-play', path, '-room', 'dry', '-only', '2', '-o', wavp], env={'PJ_PLAY_RINGOUT': '0'})
+        ok = r.returncode == 0 and os.path.exists(wav) and rp.returncode == 0
+        x = wavfile.read(wav)[1].astype(float) if ok else np.zeros((1, 2))
+        fs, xp = wavfile.read(wavp) if ok else (48000, np.zeros((1, 2)))
+    form = re.search(r'MusicXML: (\d+) measures, (\d+) played \((\d+) pass', r.stderr)
+    check('musicxml: the form unrolled (4 measures, 6 played, 2 passes), both parts read',
+          ok and form is not None and form.groups() == ('4', '6', '2') and 'Singstimme (sung' in r.stderr and 'Pianoforte (program 0' in r.stderr,
+          form.group(0) if form else r.stderr[-300:])
+    syl = re.search(r'(\d+) syllables', r.stderr)
+    sung = re.search(r'lead voice sung by an? \w+ in its words, (\w+).*?it begins: (.*?)\)\n', r.stderr)
+    check('musicxml: 17 syllables sung, in German words, the first verse first ("gu-te nacht")',
+          syl is not None and syl.group(1) == '17' and sung is not None and sung.group(1) == 'German' and sung.group(2).lower().startswith('gu-te nacht'),
+          f'{syl.group(1) if syl else "?"} syllables; ' + (f'{sung.group(1)}: {sung.group(2)[:60]}' if sung else 'no words sung'))
+    check('musicxml: the composer\'s era read (romantic) and the director conducting', "the score's era: romantic" in r.stderr and 'director: Romantic' in r.stderr,
+          'era and director read' if "the score's era" in r.stderr else 'no era')
+    xp = xp.astype(float).mean(1)
+    # (the piano: p in the first two measures (1.2 s each at 100 a minute, twice), f in the third; the f chord's level against the p's)
+    lvl = lambda a, b: 10 * math.log10(np.mean(xp[int(a * fs):int(b * fs)] ** 2) + 1e-20)
+    p_db, f_db = lvl(0.2, 1.0), lvl(4.9, 5.7)
+    check('musicxml: the piano\'s f at least 4 dB over its p', np.isfinite(x).all() and f_db - p_db >= 4, f'f {f_db - p_db:+.1f} dB against p')
+    # (the fermata: the last chord, 2.4 s written, held 1.75 times as long: sound to at least 4.8 + 3.9 s)
+    tail = np.abs(xp[int(8.6 * fs):int(8.8 * fs)]).max() if len(xp) > int(8.8 * fs) else 0
+    check('musicxml: the fermata held (the f chord still sounding 3.8 s after it began; 2.4 s written)', tail > 1e-3, f'{20 * math.log10(tail + 1e-12):+.0f} dBFS at 8.6 s')
+
+
 def lead_singer():
     """The lead singer (GM 85, src/jazzsinger.h): a jazz singer who scats a file's part. A short line
     sounds, finite; its held G4 in tune (within 15 c); the log names the voice and the syllables."""
@@ -11208,7 +11453,7 @@ def main():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, file_controllers,
               half_pedal_grand, pianist_rhythm, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness)
     sys.exit(main())

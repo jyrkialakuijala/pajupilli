@@ -73,6 +73,8 @@ enum {
   kCueBow,          // a bowed note's stroke, planned (src/bowing.h): +1 down-bow, -1 up-bow, 0 the player's own (in turn)
   kCueBowLeft,      // ... and its stroke's length from this note's start to the end of the last note slurred to it, x this note's
                     // written length (1: it alone; the player takes it x its sounding length, kCueOwnLen; 0: not planned)
+  kCueColour,       // the tone's colour asked for a repetition's sake (a Baroque echo, a rising sequence, a section's second
+                    // pass): -1 towards the fingerboard and lighter (sul tasto: inward) .. 0 as is .. +1 nearer the bridge
   kCueDims
 };
 struct Cue {
@@ -153,6 +155,11 @@ struct Direction {
   std::vector<std::pair<long, double>> fermatas;      // (tick, hold factor)
   std::vector<std::pair<long, bool>> mutes;           // (tick, on): where the mutes go on and come off (the pianist's answer: the soft pedal)
   std::vector<std::pair<long, long>> echoes;          // (a Baroque piece's phrases that echo the one before: start, end)
+  // The ornaments the player adds (PJ_ORNAMENTS; director.cc planOrnaments): for an input note, the notes played in its
+  // place before it (each its tick and key, in order), and the tick its own note now begins at (its key, its end and
+  // its cue as before). The file player writes them in as notes slurred to it, each with its cue (midifile.cc).
+  struct Orn { int note; std::vector<std::pair<long, int>> seg; long mainAt; const char* kind; };
+  std::vector<Orn> orns;
   std::string summary;                                // what it decided, to print
   // Is it jazz (whatever else the reading says: the style above is the classical one's): the
   // players choose their own ways from it (the electric bass's DI share). What it heard, to print.
@@ -186,6 +193,10 @@ bool directorOff();  // (-director off: the file played as written)
 // -style baroque|classical|romantic|auto: the reading's style forced, not read from the rhythm;
 // a style given also turns the director on (as -director on), unless it is off. False: no such style.
 bool setDirectorStyle(const std::string& style);
+// A score's era (src/musicxml.h: from its composer), the reading's style unless -style gave one; the director
+// acts (a score is not a performance of its own), unless -director off. false: not a style.
+bool hintDirectorStyle(const std::string& style);
+void setDirectorRubato(bool on);  // -rubato: the soloist's own time, the tempo shaped by the phrasing
 Direction direct(const DirInput& in);
 
 // A synth bass's part read (the owner, 2026-11-29: "perhaps the director decides if the synth bass are polyphonic"): one

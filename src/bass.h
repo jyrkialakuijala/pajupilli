@@ -141,6 +141,12 @@ struct BassSpec {
   // into the string (up to this much of the window, Bass::bowForce's pressure); heard crushed,
   // it eases. 0: no ear.
   double slipEar = 0;
+  // The bow's hair across its width in bands (Bass::bandContact, PJ_BOW_BANDS overrides): 1 the one contact.
+  int bowBands = 1;
+  // The bowed set chosen by ear (research/bow_width.md 14; PJ_BOW_NEW): the hair in bands, the double stops' set (the
+  // strings' pushes through the bridge, the whole hair between them, one string's slip dipping the other's grip), the
+  // ears. 0 as before.
+  int bowNew = 0;
 };
 extern const BassSpec kDoubleBassSpec, kCelloSpec, kViolaSpec, kViolinSpec, kFiddleSpec;
 // The plucked jazz double bass's gut strings from their gauges and the material (src/bass.cc); the
@@ -266,8 +272,15 @@ class Bass {
   // (the wood resonances up to 6 % off), the air 8 %, the losses 25 % and the bridge's mass
   // 8 %, its upper resonances its own (BodyBank), and where it is heard from.
   void vary(unsigned seat);
+  int bowBands() const { return nBand_; }  // (the bow's bands across its ribbon: 1, the one contact)
+  bool bowNew() const { return bowNew_; }  // (the bands' set, BassSpec::bowNew: off on a section's seat)
+  // (the player's ear for the surface sound, BassSpec::slipEar: under 0 by the bands, 1.2 with them, none with one contact)
+  double slipEar() const { return spec_.slipEar >= 0 ? spec_.slipEar : nBand_ > 1 ? 1.2 : 0; }
   // Another player's instrument of the same kind (Voice::seed): its own rosin and hair.
-  void seed(unsigned s) { rng_.reseed(streamSeed(Stream::kBowNoise, s)); }
+  void seed(unsigned s) {
+    rng_.reseed(streamSeed(Stream::kBowNoise, s));
+    if (nBand_ > 1) seedBands(s);
+  }
   // The strings' height over the fingerboard, x the instrument's (1): low (0.4)
   // and the strings graze the board (the growl); high (1.4): clean.
   void setAction(double scale);
@@ -308,6 +321,7 @@ class Bass {
     float bowTilt = 0, bowTiltAt = 0;   // the hair's tilt (Bass::setBowTilt), now and as the shape was made
     float bowBright = 1, bowBrightAt = 1;  // the bow's reach against bowWmax now; as the shape was made
     float bowTurn = 0;  // (a change of direction under way: the speed it came from)
+    float bowVm = 0, bowK2 = 0;  // (the paintbrush turn, PJ_ARCO_BRUSH: the arm's speed the hand's trails; its rate)
     double bowDist = 0;
     bool bowOn = false, slipping = true;
     unsigned releases = 0;  // the string's releases from the hair (stick to slip), counted on (BowPlayer's ear)
@@ -358,6 +372,18 @@ class Bass {
   double kHair, kBridgeH_, kFeet_, kAfterLen_, kBoardEnd_;
   float farLevel_, holeLevel_, pickupLevel_, topLevel_;
   float floorG_ = 0, floorW_ = 0, floorD_ = 0, floorY_ = 0, floorV_ = 0, floorLp_ = 0;  // the stage floor under the endpin
+  // The stage as a chain (PJ_CELLO_STAGE; setStage, stepStage): the endpin's contact, a riser's top in its modes,
+  // the riser's air, the stage floor under it, each a resonance driven by the one before (its base moved), each
+  // heard a little later than the body. In place of the one floor resonance above when on.
+  struct StageRes { float w2 = 0, d = 0, g = 0, y = 0, v = 0; };
+  static constexpr int kRiserModes = 5, kFloorModes = 3, kFloorTaps = 5;
+  bool stageOn_ = false;
+  float stageG_ = 0, stageGr_ = 0, stageGb_ = 0, stageGf_ = 0;
+  StageRes pin_, riser_[kRiserModes], box_, floorM_[kFloorModes];
+  std::vector<float> stageLine_;  // (the delays: riser, box, floor; a ring)
+  int stageAt_ = 0, stageDr_ = 0, stageDb_ = 0, stageDf_[kFloorTaps] = {};
+  void setStage(const BassSpec& sp);
+  float stepStage(float feetY);
   // The instrument's weak low modes beside its body's (src/bass.cc setLowModes: the whole body and
   // the neck bending, PJ_CELLO_LOWMODES): each a resonance at the bridge, driven by the force down the
   // bridge's legs, its motion added to the feet's (the strings feel it, the microphones by the bridge
@@ -482,11 +508,130 @@ class Bass {
   float dhdec_[kDsHairModes] = {}, dhInvM_[kDsHairModes] = {}, dhsh_[kStrings][kDsHairModes] = {}, dhY_[kStrings] = {};
   double dsHairX_ = -1, dsHairTop_ = -1, dhEA_ = 0, dhRhoA_ = 0, dhStick_ = 0, dhQ_ = 10, dhGap_ = 0.011;
   void dsHairModes(int top);
+  // The whole hair and bow in tension (PJ_DS_HAIR_CHAIN, with PJ_DS_HAIR; Bass::dcSetup, dcStep; research/double_stops.md
+  // 13): the hairs touching both strings as a line of point masses from the frog (held by the hand) to the head, every
+  // element carrying only its tension (the ribbon's pre-tension, uneven from hair to hair, plus its stretch; slack
+  // instead of pushing: 1) or a plain spring (2, the comparison); the head on the stick's lowest bending modes. dcMode_
+  // 0: the modal line above. Per node: displacement and velocity along the hair (m, m/s, towards the head); per
+  // element: its tension's change from the pre-tension, and its slow part; the stick's modes; each string's contact
+  // (m from the frog), the normal force's factor from the tensions beside it and the pull arriving at it.
+  static constexpr int kDcMax = 192, kStickModes = 4;
+  int dcMode_ = 0, dcN_ = 0, dcSub_ = 1, dcMirror_ = 0, stN_ = 0;
+  float dcX_[kDcMax + 1] = {}, dcV_[kDcMax + 1] = {}, dcT_[kDcMax] = {}, dcTs_[kDcMax] = {}, dcTn_[kDcMax] = {};
+  float dcDx_ = 0, dcM_ = 0, dcK_ = 0, dcT0_ = 60, dcDecay_ = 1, dcBeta_ = 0, dcY_ = 0, dcRel_ = 0, dcNormal_ = 0;
+  float dcLpF_ = 0, dcLpS_ = 0, dcBowV_ = 0;
+  float dcAt_[kStrings] = {}, dcNf_[kStrings] = {}, dcP_[kStrings] = {}, dcInF_[kStrings] = {}, dcInH_[kStrings] = {}, dcZ_ = 0;
+  bool dcEarly_ = false;  // (this string's release now one the arriving pull brought: PJ_SLIP_LOG)
+  float stQ_[kStickModes] = {}, stV_[kStickModes] = {}, stK_[kStickModes] = {}, stM_[kStickModes] = {}, stC_[kStickModes] = {};
+  double bowAtFine_ = -1;  // (the contact's place along the hair, unrounded: setBowAt)
+  unsigned dcTrig_[kStrings] = {};  // (releases the arriving pull let go early, counted: PJ_DS_HAIR_LOG)
+  void dcSetup();
+  void dcPlace(int top);
+  float dcTension(float x) const;  // (the tension's change at x along the hair, N: between the elements' middles)
+  void dcStep(const float* f, float dt);
   float dsFlickA_ = 1, dsFlickB_ = 0;  // (PJ_DS_FLICKER: one rosin under a double stop, the own and shared shares)
+  // One string's slip lowers the other's grip (PJ_DS_SLIPXFER, k, 0 off; research/double_stops.md 14; the owner's
+  // "magic friction factor", phenomenological): a bowed string's release in a double stop, its friction's drop d (N),
+  // reaches each other bowed string after xferD_ s and lowers its static limit by k d (the pull's way per 13; the
+  // other way x xferBack_), decaying with xferTau_ s, summed and clamped above the sliding friction. Or, with
+  // PJ_DS_COSTART = margin > 0, only a co-start: at the arrival the string lets go at once if its grip is within
+  // margin x k d of its limit, else nothing. Per string: the arrivals waiting (time, k d), the lowering at its time,
+  // the last step's margin (m/s, + slipping) and friction (N); the releases it brought, counted.
+  static constexpr int kXferQ = 16;
+  float xferK_ = 0, xferBack_ = 0, xferCo_ = 0;
+  double xferD_ = 6e-6, xferTau_ = 50e-6;
+  bool xferMirror_ = false, xferEarly_ = false;
+  double xferQT_[kStrings][kXferQ] = {}, xferLT_[kStrings] = {}, xferTrigT_ = 0;
+  float xferQA_[kStrings][kXferQ] = {}, xferL_[kStrings] = {}, xferM_[kStrings] = {}, xferF_[kStrings] = {};
+  int xferQ0_[kStrings] = {}, xferQN_[kStrings] = {};
+  bool xferMOk_[kStrings] = {}, xferTr_[kStrings] = {};  // (xferTr_: the slip's friction still falling)
+  float xferDrop_[kStrings] = {}, xferPk_[kStrings] = {}, xferCapt_ = 0;  // (the fall so far, its peak rate; the capture's share)
+  double xferRef_ = 11.2e-6;  // (s: the dip is k x ref x the fall's rate, a slip of typical sharpness k x its fall)
   // (PJ_TAIL_ROCK: the tailpiece about its long axis: moment of inertia, spring, damping; angle, its speed and
   // acceleration)
   float tailRockI_ = 0, tailRockK_ = 0, tailRockC_ = 0, rockTh_ = 0, rockW_ = 0, rockA_ = 0;
   void dsFeet(const float* slopeY, const float* slopeZ, const float* tension, const float* pullB, float dt, float lever);
+  // The hair across its width in bands (PJ_BOW_BANDS = N, 1 the one contact as before; research/bow_width.md): the
+  // ribbon's touching part cut into N bands, each at its own distance from the bridge, pressed by its share of the
+  // weight (flat: even; tilted: setBowTilt's rising pressure), with its own grip and slip, its own rosin flicker, and
+  // each band's hairs a spring and dashpot of their own along the stroke (Matusiak & Chatziioannou 2024: K w, D w a
+  // band w wide). The string's modes are driven at each band by its own shape; the bands meet through the string (its
+  // give from one band to another, Ys) and through the hair. Per string: each band's shape, the give between them, the
+  // bridge's frame there, its share of the weight, its distance from the bridge; its flicker, last friction, its hairs'
+  // give (displacement, velocity), its grip's margin; slipping; the transfer's arrivals and dip, band by band.
+  static constexpr int kBandMax = 16;  // (one AVX-512 vector of floats; a section's seats 8, half of one)
+  int nBand_ = 1;
+  float bandK_ = 0, bandD_ = 0, bandKs_ = 0, bandFlickE_ = 1, bandXs_ = 0;
+  double bandCohere_ = 0;
+  bool bandCommon_ = false, bandWave_ = false;
+  struct Bands {
+    int n = 1;  // (this string's bands: Bass::bandShapes, at most nBand_)
+    alignas(64) float shape[kBandMax][kModes] = {};
+    alignas(64) float Ys[kBandMax][kBandMax] = {};
+    alignas(64) float br[kBandMax] = {};
+    alignas(64) float wt[kBandMax] = {};
+    alignas(64) float at[kBandMax] = {};
+    alignas(64) float noise[kBandMax] = {};
+    alignas(64) float f[kBandMax] = {};
+    alignas(64) float hw[kBandMax] = {};
+    alignas(64) float hv[kBandMax] = {};
+    alignas(64) float hvPrev[kBandMax] = {};
+    alignas(64) float margin[kBandMax] = {};
+    alignas(64) float qA[kBandMax][kXferQ] = {};
+    alignas(64) float dip[kBandMax] = {};
+    alignas(64) float fa[kBandMax] = {};
+    alignas(64) double qT[kBandMax][kXferQ] = {};
+    alignas(64) double dipT[kBandMax] = {};
+    // (the give's inverse with every band sticking, kept while the shapes (ver), the shared give and the hairs' are
+    // as they were)
+    alignas(64) double yInv[kBandMax][kBandMax] = {};
+    alignas(64) double hM[kBandMax][kBandMax] = {};  // (the hairs' implicit step's inverse; hRow its rows' sums)
+    alignas(64) double hRow[kBandMax] = {};
+    double hWb = -1;
+    int hN = 0;
+    bool hOk = false;
+    alignas(64) int q0[kBandMax] = {};
+    alignas(64) int qn[kBandMax] = {};
+    alignas(64) unsigned rel[kBandMax] = {};
+    alignas(64) unsigned trig[kBandMax] = {};
+    alignas(64) bool slip[kBandMax] = {};
+    alignas(64) bool tr[kBandMax] = {};
+    float flick = 1;
+    alignas(64) float nK[kBandMax][kBandMax] = {};  // (the rosin patches' kernel across the bands, bandShapes)
+    // (the same tables a band per lane, for Bass::bandContact's AVX-512 sums: each mode's shape over the bands, 16 floats
+    // a row; the kernel, the hairs' step and the give's inverse transposed, a column of them a row)
+    alignas(64) float shT[kModes][kBandMax] = {};
+    alignas(64) float nKT[kBandMax][kBandMax] = {};
+    alignas(64) double hMT[kBandMax][kBandMax] = {};
+    alignas(64) double yInvT[kBandMax][kBandMax] = {};
+    double hairAt = 0;  // (where on the hair the string is, m: the bow's travel; PJ_BOW_ROSIN_ALONG)
+    unsigned ver = 0, yVer = ~0u;
+    double yYc = 0, yYl = 0;
+    int yN = 0;
+    bool yOk = false;
+  };
+  Bands bands_[kStrings];
+  Rng bandRng_[kStrings][kBandMax];
+  alignas(64) float bandShY_[kModes] = {}, bandShZ_[kModes] = {};
+  FILE* bandLog_ = nullptr;
+  void seedBands(unsigned s);
+  void bowSetup();  // (the bowed set: the double stops' and the bands', BassSpec::bowNew; bowNew_)
+  bool bowNew_ = false;
+  void bandShapes(Str& s, const double* taper, double x);
+  int bandCount(const Str& s) const;  // (a string's bands: no narrower than its waves' travel in a step allows)
+  float bandContact(int si, Str& s, float ac, float Yc, float base, float turnK, float bay, float baz, float dt);
+  // The rosin's coat under each band (PJ_BOW_ROSIN_VAR, PJ_BOW_ROSIN_ALONG; Bass::seedBands): each band's static and
+  // sliding friction x its own factor, drawn once for the bow; along the hair, a value a band a knot kRosinKnot apart,
+  // the band's friction x (1 + along x it) where the string is on the hair now.
+  static constexpr int kRosinKnots = 32;
+  static constexpr double kRosinKnot = 0.02;
+  alignas(64) double rosinS_[kBandMax] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  alignas(64) double rosinD_[kBandMax] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  alignas(64) double rosinK_[kRosinKnots][kBandMax] = {};
+  double rosinVar_ = 0, rosinAlong_ = 0;
+  // (the flicker's parts, PJ_BOW_BAND_NOISE: its size x; _COMMON: the whole ribbon's share)
+  double bandNoiseG_ = 1, bandNoiseC_ = 0, bandNoiseP_ = 1;
+  void bandDrive(int si, const Str& s, float f, float* drive);
 };
 
 }  // namespace pajupilli

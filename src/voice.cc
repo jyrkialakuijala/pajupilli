@@ -148,14 +148,14 @@ const float* Voice::dipole(int n, int k) {
 
 const float* Voice::dipoleAxes() const { return rs_.identity() ? model_->dipoleAxes() : nullptr; }
 
-int Voice::parts() const { return rs_.identity() ? model_->parts() : 0; }
-const float* Voice::partPlaces() const { return rs_.identity() ? model_->partPlaces() : nullptr; }
-const float* Voice::partLobes() const { return rs_.identity() ? model_->partLobes() : nullptr; }
+int Voice::parts() const { return rs_.identity() || model_->beamAtOut() ? model_->parts() : 0; }
+const float* Voice::partPlaces() const { return rs_.identity() || model_->beamAtOut() ? model_->partPlaces() : nullptr; }
+const float* Voice::partLobes() const { return rs_.identity() || model_->beamAtOut() ? model_->partLobes() : nullptr; }
 
-int Voice::partsMoved() const { return rs_.identity() ? model_->partsMoved() : 0; }
+int Voice::partsMoved() const { return rs_.identity() || model_->beamAtOut() ? model_->partsMoved() : 0; }
 
 const float* Voice::part(int n, int j) {
-  if (!rs_.identity()) return nullptr;
+  if (!rs_.identity() && !model_->beamAtOut()) return nullptr;
   return finite(model_->takePart(n, j), n);
 }
 
@@ -427,6 +427,7 @@ void Voice::core(float* out, int n, const float* room) {
     }
     player_->render(in_.data(), need);
     rs_.process(in_.data(), out, n);
+    if (model_->beamAtOut()) player_->project(out, n);  // (its beam fed at the output's rate)
   }
   if (g != 1)
     for (int i = 0; i < n; ++i) out[i] *= g;

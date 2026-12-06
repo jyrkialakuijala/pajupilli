@@ -467,6 +467,18 @@ bool wayOf(int vi, int kind, int from, int interval, double ms, JazzSinger::Way*
 
 std::string JazzSinger::words() const {
   std::string out;
+  if (!lyr_.empty()) {  // (words sung: as written, a phrase a line)
+    for (const Phrase& p : phrase_) {
+      for (int i = p.first; i < p.first + p.count; ++i)
+        if (newSyl_[size_t(i)] && syllOf_[size_t(i)] >= 0) {
+          const std::string& t = lyr_[size_t(syllOf_[size_t(i)])].text;
+          out += t;
+          if (t.empty() || t.back() != '-') out += ' ';
+        }
+      out += '\n';
+    }
+    return out;
+  }
   for (const Phrase& p : phrase_) {
     for (int i = p.first; i < p.first + p.count; ++i) {
       const Syllable& y = syl_[i];
@@ -1121,7 +1133,52 @@ void JazzSinger::plan(Style style) {
     for (int i = 0; i < n; ++i)
       if (w[size_t(i)] >= 0 && size_t(w[size_t(i)]) < lead_->syl_.size()) syl_[i] = lead_->syl_[size_t(w[size_t(i)])];
   }
+  setLyrics();
   weigh(style);
+}
+
+// The words (src/lyrics.h): the part's lyric syllables in order, each note's own or, under a melisma, the one before
+// it; the scat's syllables on those notes give way to them (the singer's code kept for what reads it: the vowel's
+// nearest scat vowel, a consonant when the syllable begins with one).
+void JazzSinger::setLyrics() {
+  const int n = int(note_.size());
+  lyr_.clear();
+  syllOf_.assign(n, -1);
+  newSyl_.assign(n, 0);
+  lastOfSyl_.assign(n, 1);
+  std::vector<std::string> texts;
+  std::vector<int> at;
+  for (int i = 0; i < n; ++i)
+    if (lyricHasLetters(note_[i].lyric)) { texts.push_back(note_[i].lyric); at.push_back(i); }
+  if (texts.empty()) return;
+  lang_ = guessLyricLanguage(texts);
+  if (const char* e = std::getenv("PJ_SINGER_LANG")) {
+    const std::string l = e;
+    lang_ = l == "en" ? LyricLang::kEnglish : l == "it" ? LyricLang::kItalian : l == "la" ? LyricLang::kLatin : l == "fr" ? LyricLang::kFrench : l == "de" ? LyricLang::kGerman : lang_;
+  }
+  lyr_ = lyricSyllables(texts, lang_);
+  for (size_t k = 0; k < at.size(); ++k) { syllOf_[at[k]] = int(k); newSyl_[at[k]] = 1; }
+  for (int i = 1; i < n; ++i)
+    if (!newSyl_[i] && syllOf_[i - 1] >= 0) syllOf_[i] = syllOf_[i - 1];
+  for (int i = 0; i + 1 < n; ++i) lastOfSyl_[i] = newSyl_[i + 1] || syllOf_[i + 1] != syllOf_[i];
+  auto code = [](Ph c) {
+    return c == Ph::L ? 'l' : c == Ph::W ? 'w' : c == Ph::J ? 'j' : c == Ph::M ? 'm' : c == Ph::N ? 'n' : 'd';
+  };
+  for (int i = 0; i < n; ++i) {
+    Syllable y;
+    if (syllOf_[i] >= 0) {
+      const LyricSyl& l = lyr_[size_t(syllOf_[i])];
+      if (newSyl_[i] && !l.onset.empty()) {
+        y.cons[0] = code(l.onset[0]);
+        if (l.onset.size() > 1) y.cons[1] = code(l.onset[1]);
+      }
+      y.nucleus = lyricVowelCode(newSyl_[i] ? l.nucleus.front() : l.nucleus.back());
+      if (l.nucleus.front() == Ph::Schwa && newSyl_[i]) y.nucleus = '@';
+    } else {
+      y.nucleus = 'a';  // (a note before the first word: on an open vowel)
+    }
+    syl_[i] = y;
+  }
 }
 
 float JazzSinger::bendAt(double t) const {
@@ -1152,7 +1209,23 @@ void JazzSinger::weigh(Style style) {
   std::sort(lens.begin(), lens.end());
   const double usual = lens.empty() ? 0.3 : lens[lens.size() / 2];
   auto reduced = [&](int i) { const char v = syl_[i].nucleus; return v == '@' || v == 'l' || v == 'n' || v == 'm'; };
+  // (words sung: their own words and stresses. The stressed syllable of a word carries its weight, the more on a
+  // strong beat; a function word's light; the rest plain, or none on the neutral vowel; a melisma's later notes
+  // no new push)
+  if (!lyr_.empty())
+    for (int i = 0; i < n; ++i) {
+      const double beat = note_[i].beat < 0 ? 0.5 : note_[i].beat;
+      if (syllOf_[i] < 0) { weight_[i] = 0.25f; wordStart_[i] = 1; continue; }
+      const LyricSyl& l = lyr_[size_t(syllOf_[i])];
+      wordStart_[i] = newSyl_[i] && l.wordStart;
+      if (!newSyl_[i]) weight_[i] = 0.15f;
+      else if (l.stressed) weight_[i] = float(0.7 + 0.3 * beat);
+      else if (l.light) weight_[i] = 0.15f;
+      else if (l.nucleus.front() == Ph::Schwa) weight_[i] = 0;
+      else weight_[i] = note_[i].beat >= 1 ? 0.5f : 0.25f;
+    }
   for (const Phrase& p : phrase_) {
+    if (!lyr_.empty()) break;
     const int a = p.first, b = p.first + p.count;
     // Words: a new one after a rest, at a stop consonant on a beat, and after three syllables; a
     // reduced syllable, or one bound to the note before by a liquid, a glide or no consonant,
@@ -1270,6 +1343,21 @@ std::string JazzSinger::range() const {
 
 std::string JazzSinger::weighted() const {
   std::string out;
+  if (!lyr_.empty()) {  // (words sung: as written, the weighted syllables in capitals, a melisma's notes as "~")
+    for (const Phrase& p : phrase_) {
+      for (int i = p.first; i < p.first + p.count; ++i) {
+        if (syllOf_[size_t(i)] < 0) { out += "~ "; continue; }
+        if (!newSyl_[size_t(i)]) { out += "~"; continue; }
+        std::string y = lyr_[size_t(syllOf_[size_t(i)])].text;
+        if (weight_[i] >= 0.7f)
+          for (char& c : y) c = char(std::toupper(static_cast<unsigned char>(c)));
+        out += y;
+        if (y.empty() || y.back() != '-') out += ' ';
+      }
+      out += "\n";
+    }
+    return out;
+  }
   for (const Phrase& p : phrase_) {
     for (int i = p.first; i < p.first + p.count; ++i) {
       std::string y;
@@ -1435,14 +1523,23 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
     // one a softer consonant and a vowel relaxed towards the neutral one (PJ_SINGER_REDUCE, 0.35
     // of the way), and it gives a little of its time away at a word's end.
     const double wt = weight_[p.first + j];
-    for (char c : y.cons) {
-      if (!c) continue;
+    // (words sung: this note's syllable, its consonants if it begins it; a melisma's note none)
+    const LyricSyl* lyr = !lyr_.empty() && syllOf_[size_t(p.first + j)] >= 0 ? &lyr_[size_t(syllOf_[size_t(p.first + j)])] : nullptr;
+    const bool lyrNew = lyr && newSyl_[size_t(p.first + j)], lyrLast = lyr && lastOfSyl_[size_t(p.first + j)];
+    std::vector<Ph> onset;
+    if (lyr) {
+      if (lyrNew) onset = lyr->onset;
+    } else {
+      for (char c : y.cons)
+        if (c) onset.push_back(phOf(c));
+    }
+    for (Ph c : onset) {
       Synth::Shape cs;
       cs.level = float(1 + 0.25 * (wt - 0.4));
       // (the closure held a little longer before a weighted syllable: the pressure builds behind it)
       if (style_ == kJazz || style_ == kBebop || style_ == kBallad || style_ == kFolk) cs.length = float(1 + 0.3 * std::clamp(wt - 0.4, -0.3, 0.6));
       s.shapeNext(cs);
-      s.push(phOf(c), first);
+      s.push(c, first);
       first = false;
       ++ncons[j];
     }
@@ -1459,7 +1556,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
     static const double kReduce = knobD("PJ_SINGER_REDUCE", 0.35), kStressDip = knobD("PJ_SINGER_STRESS_SCOOP", 0.3);
     if (wt >= 0.7) sh.pitchDip = float(kStressDip * wt);  // (semitones under the note at its onset)
     auto colour = [&](Ph v) {  // an unweighted syllable's vowel, towards the neutral one
-      if (wt >= 0.2 || kReduce <= 0 || v == phOf('@')) { sh.f1 = sh.f2 = sh.f3 = 0; return; }
+      if (wt >= 0.2 || kReduce <= 0 || v == phOf('@') || lyr) { sh.f1 = sh.f2 = sh.f3 = 0; return; }  // (words: their own vowels)
       const float x = float(kReduce * (1 - wt / 0.2));
       sh.f1 = Synth::tableFormant(v, 0) + x * (Synth::tableFormant(phOf('@'), 0) - Synth::tableFormant(v, 0));
       sh.f2 = Synth::tableFormant(v, 1) + x * (Synth::tableFormant(phOf('@'), 1) - Synth::tableFormant(v, 1));
@@ -1477,8 +1574,23 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       sh.sungEndAt = float(std::max(0.6, 1 - leaveMs / std::max(ms, 1.0)));
     };
     // (the plucked bass's "m": the note rings on with the mouth closed, longer than a word's closing consonant)
-    const double codaMs = !y.coda ? 0 : bassSyl_ && y.coda == 'm' ? std::min(220.0, 0.45 * vowelMs[j]) : std::min(90.0, 0.3 * vowelMs[j]);
-    if (y.nucleus == 'W') {  // "ow": ah closing to oo (a brass fall-off, a mute closing)
+    const double codaMs = lyr ? (lyrLast && !lyr->coda.empty() ? std::min(70.0 * double(lyr->coda.size()), 0.45 * vowelMs[j]) : 0.0)
+                        : !y.coda ? 0 : bassSyl_ && y.coda == 'm' ? std::min(220.0, 0.45 * vowelMs[j]) : std::min(90.0, 0.3 * vowelMs[j]);
+    if (lyr) {  // (words sung: the syllable's vowel; a diphthong turns at 60 % of its last note, its earlier ones on the first vowel)
+      const bool two = lyr->nucleus.size() >= 2 && lyrLast;
+      const Ph v0 = lyr->nucleus.front();
+      sh.ms = float((two ? 0.6 : 1.0) * (vowelMs[j] - codaMs));
+      hold(sh.ms);
+      colour(v0);
+      s.shapeNext(sh); s.setPitch(st); s.setPitchEnd(st);
+      s.push(v0, first);
+      if (two) {
+        sh.ms = float(0.4 * (vowelMs[j] - codaMs));
+        hold(sh.ms);
+        s.shapeNext(sh); s.setPitch(st); s.setPitchEnd(st);
+        s.push(lyr->nucleus[1], false);
+      }
+    } else if (y.nucleus == 'W') {  // "ow": ah closing to oo (a brass fall-off, a mute closing)
       sh.ms = float(0.55 * (vowelMs[j] - codaMs));
       hold(sh.ms);
       s.shapeNext(sh); s.setPitch(st); s.setPitchEnd(st);
@@ -1514,7 +1626,16 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       s.shapeNext(sh); s.setPitch(st); s.setPitchEnd(st);
       s.push(phOf(y.nucleus), first);
     }
-    if (y.coda) {
+    if (lyr) {  // (words sung: the closing consonants at the syllable's last note)
+      if (lyrLast)
+        for (Ph cph : lyr->coda) {
+          Synth::Shape c;
+          c.ms = float(codaMs / double(lyr->coda.size()));
+          c.level = sh.level;
+          s.shapeNext(c);
+          s.push(cph, false);
+        }
+    } else if (y.coda) {
       Synth::Shape c;
       c.ms = float(codaMs);
       c.level = sh.level;
@@ -1899,9 +2020,15 @@ void JazzSinger::sing(Phrase& p) {
   // phrase is sung again with the lengths corrected until every beat is within 4 ms.
   const int n = p.count;
   std::vector<double> cons(n, 0.0), vowelMs(n), restMs(n), at;
-  for (int j = 0; j < n; ++j)
-    for (char c : syl_[p.first + j].cons)
+  for (int j = 0; j < n; ++j) {
+    const int i = p.first + j;
+    if (!lyr_.empty() && syllOf_[size_t(i)] >= 0) {
+      if (newSyl_[size_t(i)]) cons[j] = 0.07 * double(lyr_[size_t(syllOf_[size_t(i)])].onset.size());
+      continue;
+    }
+    for (char c : syl_[i].cons)
       if (c) cons[j] += 0.07;
+  }
   double lead = 0, bestLead = 0, best = 1e9, bestBreath = 0;
   std::vector<double> bestAt, bestMs;
   std::vector<float> pcm, bestPcm;

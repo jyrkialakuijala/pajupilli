@@ -575,6 +575,345 @@ even with `PJ_DS_HAIR` and `PJ_DS_FLICKER` on.
 contact) was not read and is not modelled. The hair's own loss is unmeasured. If the owner hears the hair, the
 cello's elastic bow could take the two places too.
 
+## 13. The hair and bow in tension: who pulls whom
+
+The owner, 2026-12-06, on `listen/1205/dstops4/`: "violin-ds-slipk2-hair-stiff175.wav is the closest to the right sound,
+but I feel we didn't get it right yet". Then four ideas:
+
+- the hair carries a transient only by pulling, and a pulling transient can let the other string go early, its own
+  impulse "releasing itself from the friction", so up-bow and down-bow carry differently: "down bow from a slip on a
+  higher string to the low string, and the opposite for up bow";
+- the whole hair and the whole bow are an elastic spring, which either string grabs;
+- think of it all as pulling, since pushing "is less of a thing here";
+- the hair's mass matters at this microscopic scale.
+
+**The geometry** [model, worked out]. The highest bowed string touches the hair nearest the frog (the right hand is on
+the E side), and each lower one 11 mm further towards the head. In a down-bow the bow travels frog first. Each string's
+friction drags the hair back towards the head. Its frog side is stretched (it pulls the hand), and its head side is
+eased. The model's log agrees, in a down-bow at the frog: frog side +0.2..+0.6 N, between the strings +0.0..+0.4 N,
+head side -0.4..0 N.
+
+- *A release* is the friction falling sharply by ~0.3-0.5 N (from the static grip to the sliding friction). At the
+  contact that is a kick towards the frog, the bow's own way. A wave runs out each way, and both move the hair the bow's
+  way. Towards the head it is a rise in tension, a pull; towards the frog it is a fall, a slackening.
+  - Down-bow: the high string's release pulls on the low string; the low string's release slackens the segment to the
+    high string.
+  - Up-bow: everything mirrors. The low string's release pulls on the high string.
+  - This is the owner's rule exactly. `PJ_DS_HAIR_MIRROR=1` puts the strings the other way along the hair (the low
+    string nearest the frog), which mirrors the direction.
+- *A capture* (the string caught again) is the friction rising, so its waves have the opposite signs. In a down-bow the
+  low string's capture pulls on the high string; in an up-bow the high string's capture pulls on the low string. So
+  each string is pulled by the other once a period in either bow direction. The direction only decides which of the
+  other string's events pulls: its release or its capture.
+- *Near the frog against near the tip*: the frog is held (the hand), and a tension wave comes back from it with the
+  same sign within 2 x / c (20-60 us at 2-6 cm). The head sits on the stick's bending, and a wave comes back from it
+  later, softened. Near the frog a contact therefore hears its own and the other's pulls again within tens of
+  microseconds; near the tip it hears them through the long line and the stick.
+
+**Does the hair go slack?** [estimate, then measured] At the hair's own scale, no. The hairs touching both strings are
+the whole ribbon: each crosses both strings, at ~0.35 N each, ~60 N in all. The friction's swings are ~0.3-0.5 N on the
+ribbon, so a few mN a hair. The log's tension swings stay within +-1.4 N of 60 N, at the attack included. Nothing
+slackens, so the pull-only rule changes nothing at the real tension; pull-only and linear render the same (below).
+Pushing really is "less of a thing", but because 60 N of pre-tension carries a push as an unloading. It is not cut off.
+For the segment between the contacts to slacken, the pre-tension would have to be under ~0.2 N, a bow with its screw
+undone. Then it slackens in the up-bow (its mean change is -0.2 N there, the strings' friction compressing it) and
+stays taut in the down-bow.
+
+**Built** (src/bass.cc, src/bass.h, src/bassinst.cc; all behind knobs, defaults bit for bit as before: a single note and
+the phrase of section 10, and `PJ_DS_SLIPK=2 PJ_DS_HAIR=175` against the reference render of dstops4; one note on the
+viola too):
+
+- **`PJ_DS_HAIR_CHAIN`**, with `PJ_DS_HAIR` (the hair count): **the whole hair and bow in tension** (`Bass::dcSetup`,
+  `dcStep`). 1: pull only. 2: the plain linear spring, for comparison. 0: the modal line of section 12.
+  - *The line.* The ribbon from frog to head is a line of point masses, one element per 11 mm (59 on the violin). The
+    hair's mass is distributed: 175 hairs of 0.2 mm at 1350 kg/m3 is 7.4e-3 kg/m, 5 g in all. EA is 2.5e4 N, so
+    c = 1.83 km/s. Its longitudinal waves run 11 mm in 6 us, and its first mode is 0.98 kHz (frog held, head on the
+    stick). The contacts move along the elements as the bow moves, interpolated (`bowAtFine_`, not the 2 mm steps of
+    the modal shapes). The contact places follow the player's bow (`BowPlayer`'s `bowAt_`).
+  - *The step* (the CFL check): 4 sub-steps of 2.6 us at the violin's 96 kHz. The waves cross under half an element per
+    sub-step, and the stiffest motion's damped turn is inside the explicit limit (`dcSetup` checks both). It is stable
+    in every render, and costs ~15 % more than the modal line.
+  - *Every element carries only tension* (mode 1). The ribbon's pre-tension is `PJ_DS_HAIR_T0`: by default `hairT_` x
+    hairs / 160, which is 60 N. It is uneven from hair to hair, taken as evenly spread between none and twice the mean.
+    Stretched by s = EA strain >= 0, the bundle pulls T0 + s. Shortened, the hairs go slack one by one:
+    T = (2 T0 + s)^2 / (4 T0), down to none at s = -2 T0. Its slope is continuous (no clicks), and it never pushes.
+    Each element's internal loss acts only in the hairs still taut.
+  - *Losses*: Q `PJ_DS_HAIR_Q` (10) at the first mode and at 4 x it (Rayleigh: a Kelvin-Voigt part and a part on the
+    speed against the bow).
+  - *The bow's acceleration* pushes every mass, since the line rides on the bow (bow changes).
+  - *The stick* (`PJ_DS_STICK` 1): the head sits on the stick's lowest four bending modes in series, 65, 190, 380 and
+    640 Hz [recalled: Askenfelt 1992, Gough 2012; not re-read]. They carry 55/25/13/7 % of Guettler's 6e4 N/m give
+    [estimate], at Q `PJ_DS_STICK_Q` 30 [estimate]. 0: a plain spring under half an element's mass. The frog is held
+    by the hand. Its grip's compliance is not modelled: it moves the whole bow, not the hair against the bow.
+  - *Each string's friction* pulls the two masses beside its contact. The string slides against the hair's speed there,
+    and the line's own give, 1 / (2 Z) = 0.037 m/(N s) (Z = sqrt(EA rho A)), is taken in the friction's solve.
+  - *The normal force* (`PJ_DS_HAIR_NORMAL`, 1 within the chain). The arm's weight is carried by the ribbon's tension
+    over its bend at the contact. Each contact's force therefore follows the tensions beside it, weighted by the
+    angles: (L - x) / L the frog side, x / L the head side, over T0. The slow part (under ~3 Hz), the arm's own
+    balance, is taken away. At 60 N it swings 0.2-0.5 %.
+  - *Transverse hair waves* (c ~ 90 m/s) are not modelled. They would change the contact force only through that
+    normal force, at that 0.2-0.5 %.
+- **`PJ_DS_HAIR_REL`** (N, 0 off): **the arriving pull lets the grip go early.** The pull arriving at a contact is
+  separated from the contact's own outgoing waves by the line's characteristics: from the frog side (T - Z v) / 2,
+  from the head side (T + Z v) / 2. Its rise over ~0.2 ms is p. While the string sticks, its grip's limit falls from
+  the static towards the sliding coefficient by p / (p + P0). Only a rise (a pull) does this; a slackening does not.
+  - This is the owner's idea built as asked. It is a phenomenological stand-in: rosin's grip under an impulsive
+    loading has not been measured [not found]. The physics found here points the other way, if at all: a tension rise
+    raises the normal force a little (0.2-0.5 %) and so steadies the grip.
+  - `PJ_SLIP_LOG` marks these releases (string + 0.25).
+- **`PJ_DS_HAIR_MIRROR`**: the strings' order along the hair reversed.
+- **`PJ_BOW_PLAN`** (tests, BowPlayer): each new stroke's way and starting place in turn ("d0.03 u- u0.97 d-": down
+  from the frog, up from where it left off, up from the tip, down from where it left off).
+
+**Measured** (violin, -seq v80, six dyads D4+F#4 A4+C#5 F#4+D5 E4+B4 B4+D5 G3+G4, no vibrato or tremor, 0.35-1.15 s; four
+strokes: dF down from the frog (0.02 -> ~0.3 m), uF up from 0.3 m to the frog, dT down from 0.38 m towards the tip, uT up from the tip
+(0.68 -> ~0.3 m); means over the dyads; "early/s" = the releases the pull let go, per second, both strings, and in
+brackets those within 0.3 ms after the other string's release; timing without the rosin's flicker):
+
+| | noise between partials dB (0.1-1k / 1-2k / 2-4k / 4-8k), with flicker | jitter us, no flicker (low / high) | early/s | of which after the other's release, low / high |
+|---|---|---|---|---|
+| reference: K 2, modal hair 175 | -28.0..-29.2 / -22.9..-23.7 / -24.4..-25.3 / -37.7..-38.3 | 1.4-1.7 / 1.2-1.4 | 0 | - |
+| chain, linear | -28.7..-29.1 / -23.4..-23.7 / -24.5..-24.7 / -37.3..-37.8 | 1.1-1.2 / 0.9-1.0 | 0 | - |
+| chain, pull only | identical to linear, to 0.1 dB and 0.05 us | | 0 | - |
+| K 2 + chain, pull only | -28.9..-29.2 / -23.3..-23.9 / -24.4..-25.1 / -37.1..-37.9 | 1.5 / 1.3 | 0 | - |
+| + release, P0 1 N | -28.1..-28.9 / -23.2..-23.6 / -24.9..-25.0 / -37.7..-38.0 | 1.3-1.8 / 1.2-1.5 | 64-89 | 4-11 / 2-7 |
+| + release, P0 0.3 N | -28.4..-29.2 / -22.9..-23.8 / -24.5..-25.4 / -37.2..-38.4 | 1.4-1.8 / 1.1-1.6 | 164-195 | 16-23 / 9-19 |
+| + release, P0 0.1 N | -28.1..-28.2 / -22.1..-23.7 / -23.8..-25.9 / -36.1..-38.8 | 1.8-2.1 / 1.5-1.9 | 361-476 | 30-48 / 12-34 |
+| K 2 + loose hair T0 0.3 N, pull / linear | within 0.3 dB of each other | 1.6-1.8 / 1.1-1.5 both | 0 | - |
+| K 2 + stick a plain spring | within 0.2 dB of the stick's modes | 1.5-1.8 / 1.2-1.6 | 0 | - |
+
+- *Pull-only against linear*: the same sound at the real tension. Even at T0 0.3 N, the difference stays within the
+  run-to-run spread.
+- *The mass*: the chain (distributed mass, 59 elements) and the modal line (16 modes) differ by < 1 dB. So does the
+  default lumped shared spring (`shareBow`, no `PJ_DS_HAIR`): its release timing measured alike, 1.2 / 0.9 us without
+  flicker. So the distributed mass is in the model now, but it does not change what is measured. The pull's wave
+  arrives in 6 us, as estimated. Its size, ~0.2 N steady and ~1 N in the attack, moves a grip of ~0.5 N only when
+  that grip is already near its limit.
+- *The direction*: no measure separates down-bow from up-bow, or frog from tip, by more than the spread between dyads.
+  With the release on, the pulled releases are not mostly the ones right after the other string's release: 10-15 %
+  were. The rest come from the captures' pulls, the reflections from frog and head, and the stick. That fits the
+  geometry above: each string is pulled once a period in either direction.
+- *Release triggering*: P0 1 N lets ~5 % of the releases go early, 0.3 N ~10 %, 0.1 N ~25 %. Each is a few
+  microseconds early. At 0.3-0.1 N some dyads flip into an irregular regime (the PM at the other note jumps to
+  100-200 us on one dyad in one stroke, a different one each time). The noise between the partials rises 0.5-2 dB at
+  0.1 N. The roughness proxy does not move (0.13-0.15 throughout), and nor do the combination tones (strongest product
+  -55..-59 dB).
+
+**Verdict.** The geometry gives the owner's direction: on a down-bow the high string's release pulls on the low string,
+on an up-bow the low string's on the high string. But the capture pulls the other way, so each string is pulled by the
+other once a period in both directions. The ribbon's 60 N keeps every segment taut: "pull only" is true but never
+binds. The whole hair with its mass and the stick's modes are built and stable. They sound like the modal hair, a
+little cleaner without the K-2 bursts. The audible lever is the release rule (`PJ_DS_HAIR_REL`): an assumption about
+the rosin, not a derived physics. It adds a rougher, slightly noisier contact at 0.3 N and an unstable one at 0.1 N.
+Defaults unchanged.
+
+**Listening** (`listen/1205/dstops5/`, 48 kHz stereo, -play; the phrase of section 10 with its seconds, and a down/up
+phrase):
+
+| file | knobs | listen for |
+|---|---|---|
+| violin-ds-ref-slipk2-hair-stiff175.wav | `PJ_DS_SLIPK=2 PJ_DS_HAIR=175` | the reference (bit for bit dstops4's) |
+| violin-ds-hairbow-pull175.wav | `PJ_DS_HAIR=175 PJ_DS_HAIR_CHAIN=1` | the whole hair and bow, pull only |
+| violin-ds-hairbow-linear175.wav | `... PJ_DS_HAIR_CHAIN=2` | the same, a plain spring: what pull-only adds (nothing expected) |
+| violin-ds-slipk2-hairbow-pull175.wav | `PJ_DS_SLIPK=2 PJ_DS_HAIR=175 PJ_DS_HAIR_CHAIN=1` | the reference's slip coupling with the new hair |
+| violin-ds-slipk2-hairbow-linear175.wav | `... PJ_DS_HAIR_CHAIN=2` | its comparison |
+| violin-ds-slipk2-hairbow-pull175-release1N.wav | `... CHAIN=1 PJ_DS_HAIR_REL=1` | the pull letting go early, gently |
+| violin-ds-slipk2-hairbow-pull175-release0.3N.wav | `... PJ_DS_HAIR_REL=0.3` | medium: a grainier contact |
+| violin-ds-slipk2-hairbow-pull175-release0.1N.wav | `... PJ_DS_HAIR_REL=0.1` | strong: irregular, noisier |
+| violin-ds-hairbow-pull175-release0.3N.wav | `PJ_DS_HAIR=175 PJ_DS_HAIR_CHAIN=1 PJ_DS_HAIR_REL=0.3` | medium, without K 2 |
+| violin-ds-slipk2-hairbow-pull175-release0.3N-mirror.wav | `... PJ_DS_HAIR_REL=0.3 PJ_DS_HAIR_MIRROR=1` | the other direction |
+| violin-ds-slipk2-hairbow-loose0.3N-pull.wav | `PJ_DS_SLIPK=2 PJ_DS_HAIR=175 PJ_DS_HAIR_CHAIN=1 PJ_DS_HAIR_T0=0.3 PJ_DS_HAIR_NORMAL=0` | a nearly loose hair, where pull-only can bind |
+| violin-ds-slipk2-hairbow-loose0.3N-linear.wav | the same, `CHAIN=2` | its comparison |
+| downup-ref-slipk2-hair-stiff175.wav | `PJ_BOW_PLAN=... PJ_DS_SLIPK=2 PJ_DS_HAIR=175` | today's, down/up, frog/tip |
+| downup-slipk2-hairbow-pull175.wav | `... PJ_DS_HAIR_CHAIN=1` | the new hair |
+| downup-slipk2-hairbow-linear175.wav | `... PJ_DS_HAIR_CHAIN=2` | its linear comparison |
+| downup-slipk2-hairbow-pull175-release0.3N.wav | `... CHAIN=1 PJ_DS_HAIR_REL=0.3` | the new hair with the release |
+
+The down/up phrase: the ten dyads of section 10 in order, each in four strokes of 1 s (0.25 s apart, 0.75 s between
+dyads): down from the frog, up back to the frog, up from the tip, down back towards the middle
+(`PJ_BOW_PLAN="d0.03 u- u0.97 d-"` x 10). Dyad k starts at about 5.5 k s; its strokes at +0, +1.25, +2.5, +3.75 s.
+
+## 14. One slip dips the other's grip: the slip transfer (PJ_DS_SLIPXFER)
+
+The owner, 2026-12-06: "the other strings slip should affect the sound more, how to do that -- perhaps at the time of the
+slip, or 6 microseconds later, to lower the slippage threshold by the amount of the slip * magic-friction-factor"; then
+"an opportunity to co-start the slippage"; "it should work towards the pulling direction more, perhaps 7x more and only a
+little bit backwards"; and "the slip is a sharper transient on the hair and thus we can concentrate on its impact in
+modulating the threshold". On dstops5 the whole hair, pull only (`PJ_DS_SLIPK=2 PJ_DS_HAIR=175 PJ_DS_HAIR_CHAIN=1`), was
+"nicer" than the modal hair, and the release rule of §13 (`PJ_DS_HAIR_REL`) brought no improvement. So this rule is built
+on the whole hair, without `PJ_DS_HAIR_REL`, and it is a different trigger: the other string's slip itself, not every
+pull wave that arrives.
+
+**Why phenomenological.** §11-§13 measured every physical path between the two contacts (the bridge, the modal hair,
+the whole hair with its mass and the stick): each moves the other string's release by tenths of a microsecond, because
+a slip's ~0.3 N fall spreads into the hair's 60 N and reaches the other contact as a few mN. The owner's "magic friction
+factor" k is a direct gain from one slip to the other string's static limit, as large as the ear wants. Nothing in the
+literature found gives it a value. It stands for whatever the rosin and the hair do at the microscopic scale that the
+model does not have.
+
+**The rule** (src/bass.cc, src/bass.h; `Bass::xferK_`; all off at k = 0, bit for bit):
+
+- *Trigger: the slip.* String A's release (stick to slip) and the following steps while its friction keeps falling are
+  the transient. Each step's piece is the fall's rate, (|f| before - |f| now) / dt. The force fall was chosen over a speed
+  jump: it is in newtons, like the limit it dips, and it is the event itself, not its effect on the string's speed. A's
+  capture sends nothing (`PJ_DS_SLIPXFER_CAPT`, 0; a share s sends s x the capture's friction rise, in the capture's
+  own pull direction, which §13 found is the opposite one).
+- *Size: the sharpness.* The dip is k x ref x the fall's rate, `PJ_DS_SLIPXFER_REF` = 11.2 us. `PJ_DS_SLIPXFER_LOG`
+  measured the violin's slips (five dyads, 1000 each): the whole fall is 0.24-0.44 N (medians; 10-90 %: 0.16-0.56), and
+  fall / peak rate is 11.1-11.5 us (10-90 %: 10.4-13.0). So a slip of typical sharpness dips the limit by k x its fall,
+  and k keeps its meaning. A sharper slip dips more. At the strings' 96 kHz the model's fall is nearly all in one step
+  (10.4 us), so sharpness varies only ~+-10 % from slip to slip; the fall's size varies more (+-40 %).
+- *Delay and shape.* Each piece arrives at B after the hair's travel between the contacts, the strings' spacing at
+  c = sqrt(EA / rho A) (`PJ_DS_SLIPXFER_US`; 6.0 us on the violin with 175 hairs; 6 us without `PJ_DS_HAIR`). The dip
+  follows the transient: it is set at once to the arriving piece's size if that is deeper than what is left, and it
+  recovers with `PJ_DS_SLIPXFER_TAU` = 10 us. It is a dip, not a slow decay.
+- *Sub-step timing.* The arrivals wait in a small ring per string (time, size). Each is taken at its own moment within
+  B's step: B's margin (its stick force against its limit) is interpolated there between the last step's and this
+  one's. A release it causes is logged at that moment (`PJ_SLIP_LOG` marks it string + 0.125). The strings step in
+  order: an arrival that falls inside a step a lower string has already taken is taken at the start of its next step,
+  at most min(delay, one step) late (~6 us).
+- *The limit stays above sliding.* The dip is clamped to 0.9 x Fd (muS - muD), so B's limit stays above its sliding
+  friction. A dipped limit lets a sticking B go, and keeps a slipping B from being caught while it lasts.
+- *Direction* (§13's geometry): in a down-bow the higher string's slip pulls on the lower, in an up-bow the lower's on
+  the higher. That way gets k; the other gets k x `PJ_DS_SLIPXFER_BACK` (1/7, the owner's 7:1). 1 is symmetric, 0 pull
+  only. `PJ_DS_HAIR_MIRROR` reverses the strings' order along the hair.
+- *The co-start variant* (`PJ_DS_COSTART` = margin m > 0): no dip over time. At the arrival B lets go at once if its stick
+  force is within m x (k x A's slip) of its limit, together with A; otherwise nothing.
+- A single string, the viola's and the violin's single notes, and the defaults: bit for bit as before (checked: the
+  phrase at the defaults, the dstops5 references, single notes with k on).
+
+**Measured** (violin, -seq v80, six dyads D4+F#4 A4+C#5 F#4+D5 E4+B4 B4+D5 G3+G4, no vibrato or tremor, 0.35-1.15 s, on
+the hairbow-pull175 base; dF down from the frog, uF up to the frog; "triggered" = the share of a string's releases the
+rule let go, low / high string; "co-start" = the share of a string's releases within 12 us after the other's (the
+chance rate is the k = 0 row); PM = the release times' modulation at the other note's frequency, median over dyads;
+"extra" = the receiving string's releases a second more than at k = 0, the range over dyads):
+
+| k | triggered dF / uF | co-start low after high (dF) / high after low (uF) | PM us, receiving string dF / uF | extra releases | interval drift, worst dyad |
+|---|---|---|---|---|---|
+| 0 | 0 / 0 | 0.3 % / 0.4 % (chance) | 1.1 / 0.8 | - | -3 c (tunePure's own) |
+| 0.25 | 0.1 % / 0.7 % | 0.5 / 1.1 % | 1.1 / 1.0 | 0 | - |
+| 0.4 | 0.8 / 1.1 % | 1.1 / 1.5 % | 1.1 / 1.6 | 0..+3 % | -7 c (B4+D5) |
+| 0.5 | 1.8 / 3.1 % | 2.4 / 3.4 % | 2.0 / 2.1 | 0..+14 % | -7 c |
+| 0.6 | 4.5 / 6.7 % | 5.0 / 6.9 % | 6.5 / 2.7 | 0..+30 % | -10 c |
+| 0.7 | 9.8 / 10.2 % | 10.1 / 10.5 % | 43 / 21 | +2..+40 % | -89 c: B4+D5 breaks |
+| 0.8 | 14.7 / 13.2 % | 14.9 / 13.5 % | 56 / 12 | +3..+45 % | -463 c: B4+D5 breaks |
+| 1.0 | 25 / 20 % | 25 / 21 % | 35 / 66 | +11..+64 % | most dyads break (-500..-840 c) |
+| 1.5-3 | 39-42 / 27-28 % | 40-43 / 27-28 % | - | - | every dyad broken |
+
+- *What it does.* The receiving string (the pull's: the low string in a down-bow, the high one in an up-bow) is let go by
+  the other's slip, but only where its own grip is already near its limit. So at low k the co-starts happen where the
+  two periods' releases nearly coincide: at k 0.4-0.5, F#4+D5 and E4+B4 co-start 13-16 times a second with a vector
+  strength 0.41-0.51 at the dyad's common period (they recur at one phase of the common period: a rhythm at the dyad's
+  root), B4+D5 45 times a second (0.18). The thirds D4+F#4 and A4+C#5 hardly co-start (0-2 a second). From k 0.6 the
+  early releases are mostly *extra* releases: B lets go early, is caught again, and lets go once more at its own corner,
+  so its release count rises (A4+C#5 up-bow +30 % at 0.6) and its release times carry A's period (the PM, 6-40 us). The
+  rhythm then spreads (vector strength 0.05-0.15): B is partly entrained by A.
+- *Overdone* from k ~0.75: the receiver's corner locks to the sender's period on some dyads (B4+D5 first, then the
+  sixths and fifths): it sounds at another pitch or in double slipping (the interval off by hundreds of cents). k = 1 breaks
+  most dyads; k >= 1.5 all.
+- *The direction* is clear in the counts: at 7:1 the back way (k/7 <= 0.14) triggers nothing, and the asymmetric rule
+  measures as pull only (identical to 0.1 %). Symmetric (`BACK=1`) at 0.6 makes both strings receive in either stroke
+  (4.0 / 6.5 % triggered). Its co-starts are more regular on the octave G3+G4 (vector strength 1.00) and A4+C#5 (0.33).
+- *The delay*: 0 against 6 us changes the counts by < 1 % (absolute) at 0.6. The dip lasts ~10 us, about one step, and
+  the receiving string's margin changes little within 6 us.
+- *The co-start variant* at margin 1 measures within 0.1 % of the dip at the same k (with a 10 us recovery the dip acts
+  only at the arrival); its renders differ only by the chaotic divergence of one changed release.
+- *Capture share* 0.5 at k 0.6: slightly fewer triggered releases (3.7 / 5.7 %), a little more on the back way.
+- *Unchanged* through k = 1: the combination tones (strongest product -57..-58 dB), the roughness proxy (0.14-0.15), the
+  level (within 0.2 dB), bursts (20 ms peak over median 0.6-0.8 dB). The noise between partials *falls* 0.5-1.5 dB above
+  1 kHz as k rises: the co-started releases are cleaner corners, not noise.
+- *Pitch.* Where no dyad breaks (k <= 0.6), the strings' periods move < 2 c and the interval drifts up to ~8 c (B4+D5;
+  the others 0-5 c) past tunePure's own -2..-3 c: tunePure still holds the pair, a little less exactly. In the phrase (with vibrato, -play) the notes' fundamentals stay within the
+  measurement's +-5 c through k = 0.7, except B4 in E4+B4 (-12..-17 c from 0.55 up) and the upper note of D4+D5 (-10 c
+  at 0.7). At 0.85 and 1, E4+B4 and B4+D5 have one string in another regime for much of the dyad (its release periods
+  off by 350-830 c), heard as a cracked, doubled note. In the phrase at 0.7, 4-15 % of the receiving string's releases
+  are triggered (B4+D5's D5 15 %, E4+B4's E4 15 %).
+
+**Verdict.** The rule gives what was asked: a direct, tunable coupling of the slips, timed to the other string's period,
+with co-starts where the two corners meet. Its useful range is narrow: k 0.4 barely, 0.5-0.6 audible on some dyads, 0.7
+strong (one dyad on the edge), 0.85 and up overdone. The combination tones and the roughness proxy do not move. What
+changes is the corner's timing and extra releases at the other's period. Defaults unchanged (k 0).
+
+**Listening** (`listen/1205/dstops6/`, 48 kHz stereo, -play; the phrase of §10 with its seconds, the down/up phrase of §13;
+the base everywhere `PJ_DS_SLIPK=2 PJ_DS_HAIR=175 PJ_DS_HAIR_CHAIN=1`, asymmetric 7:1, 6 us, 10 us recovery):
+
+| file | knobs | listen for |
+|---|---|---|
+| 00-ref-phrase-hairbow-pull175.wav | the base (bit for bit dstops5's violin-ds-slipk2-hairbow-pull175.wav) | reference |
+| 01-ref-downup-hairbow-pull175.wav | the base, down/up (bit for bit dstops5's) | reference, the one heard nicer |
+| 02-phrase-slipxfer0.4.wav | `PJ_DS_SLIPXFER=0.4` | barely: ~1 % of releases |
+| 03-phrase-slipxfer0.55.wav | 0.55 | subtle: the sixths' and B4+D5's corners co-starting |
+| 04-phrase-slipxfer0.7.wav | 0.7 | strong: 5-15 % let go by the other string |
+| 05-phrase-slipxfer0.85.wav | 0.85 | overdone: E4+B4 (11.4-13.7 s) and B4+D5 (18.1-20.6 s) crack |
+| 06-phrase-slipxfer1.0.wav | 1.0 | clearly overdone: also D4+F#4 (0.2-2.4 s) |
+| 07-phrase-slipxfer0.7-symmetric.wav | 0.7, `PJ_DS_SLIPXFER_BACK=1` | both ways alike |
+| 08-phrase-slipxfer0.7-delay0us.wav | 0.7, `PJ_DS_SLIPXFER_US=0` | no delay: should match 04 |
+| 09-phrase-costart0.7.wav | 0.7, `PJ_DS_COSTART=1` | the pure co-start: should match 04 |
+| 10-downup-slipxfer0.7.wav | 0.7, down/up | the asymmetry between strokes: down-bows dip the low string, up-bows the high |
+| 11-downup-slipxfer0.7-symmetric.wav | 0.7, `BACK=1`, down/up | the same both ways |
+
+## 15. The hair in bands across the ribbon (PJ_BOW_BANDS) with double stops
+
+research/bow_width.md has the model and the single strings. With a double stop each string has its own N bands (the
+same geometry on each string). The whole-hair chain (PJ_DS_HAIR_CHAIN) and the hair's line take the string's whole
+contact force (the bands' sum) as before; the bands' *differences* travel band by band between the strings
+(PJ_BOW_BAND_WAVE 1: band b of one string feels band b of the other's last-step hair speed through the line's
+differential part). The slip transfer (PJ_DS_SLIPXFER, the pull direction, 7:1 by default) acts band by band: band b's
+release on string A dips band b's grip on string B (the same hairs); PJ_BOW_BAND_XSPREAD 1 spreads it over all of B's
+bands by their weights instead (the whole sweep dips the whole contact, as the one-contact rule did).
+
+Measured on §14's dyad set (meas6: six dyads, down and up, 1.5 s each, with tunePure), the base PJ_DS_SLIPK 2,
+PJ_DS_HAIR 175, PJ_DS_HAIR_CHAIN 1, N5 with the player's force 1.2:
+
+| | trig lo / hi % | B4+D5 interval c | E4+B4 c | low strings' releases a period, dF / uF (all dyads) |
+|---|---|---|---|---|
+| one contact, k 0 | 0 / 0 | -1.9 | -2.6 | 1.00 / 1.00 |
+| one contact, k 0.7 | 9.8 / 0.1 dF, 0 / 10.2 uF | **-89.1** (broken) | -6.3 | 1.00 / 1.00 |
+| N5, k 0 | 0 / 0 | -1.2 | -1.6 | 1.00 / 1.02 |
+| N5, k 0.7 (band to band) | 0.5 / 0.0 dF, 0.1 / 0.4 uF | **-1.5** | -1.2 | 1.00 / 0.99 |
+| N5, k 0.7, spread | 0.7 / 0.1, 0.0 / 0.5 | -1.3 | -0.9 | 1.00 / 0.99 (up-bow G3+G4: G3 off) |
+| N5, k 3, spread | 7.3 / 0.1, 0.3 / 10.0 | -7.0 | -2.8 | 1.07 / 1.00 |
+| N5, k 5, spread | 31 / 0.2, 0.4 / 30 | -1105 (broken) | -700 | |
+
+- *B4+D5 at k 0.7*: with bands it holds (-1.5 c against tunePure's pure, as at k 0) where the one contact broke
+  (-89 c). But not because the bands carry the dip better: they absorb it. One band's dip lets that band go in a
+  partial slip while the other four hold, and the whole contact does not release: only 0.5 % of the receiver's
+  releases are triggered against 10 % with one contact. The coupling at k 0.7 is nearly gone.
+- *Spread over the bands* (XSPREAD 1) the dip is weaker per band still. The bands need k ~3 for the one contact's
+  0.7: 7-10 % triggered, the receiver's extra releases +10..+36 %, co-starts 16-39 a second on the sixths and
+  B4+D5, B4+D5 at -7 c (the one contact at 0.7 had it broken), E4+B4 -2.8 c. k 5 breaks most dyads, as the one
+  contact's 0.85-1. So "k 3 spread" is the bands' counterpart of the one contact's 0.7, a little more stable.
+- *Backward interplay through the ribbon's shear*: none measurable. PJ_BOW_BAND_SHEAR 5000 and 50000 N/m change the
+  back way's triggered share by < 0.5 % and nothing else beyond the chaotic divergence; the shear couples the bands of
+  one string, not the strings. The symmetric rule (BACK 1) remains the way to have it (at k 0.7 spread: 0.5 / 0.7 %
+  both ways, A4+C#5's co-starts 36 a second with vector strength 1.00).
+- *The up-bow G3+G4*: with bands, G3 at the dyad's force sits near its window's top (the window moved up, bow_width
+  4); at k 0.7 (in one of two runs), 0.7 spread, 1, 1.5 and 2, G3 sits in another regime in the up-bow (+114..+200 c
+  for the interval). Without the player's force 1.2 it broke at k 0 too.
+- *Unchanged*: the combination products (-56..-58 dB), the roughness proxy (0.13 against 0.145: a little smoother),
+  the level within 0.2 dB, bursts. The noise between partials 0.5-2.5 dB lower (the per-band flicker averaged).
+- *Pitch*: both strings +3..+3.6 c sharper than the one contact's (the single string's sharpening, bow_width 3);
+  the interval within 1 c of the one contact's.
+
+**Listening** (`listen/1205/bands/`, 48 kHz stereo, -play; N5, the player's force 1.2; doubles on the base
+`PJ_DS_SLIPK=2 PJ_DS_HAIR=175 PJ_DS_HAIR_CHAIN=1`, asymmetric 7:1):
+
+| file | knobs | listen for |
+|---|---|---|
+| 01-violin-single-today.wav | one contact | the violin's D5 B4 G4 D4 at ff (0.5-6.4 s), mf (7.1-13.0), pp (13.7-19.6) |
+| 02-violin-single-bands5.wav | `PJ_BOW_BANDS=5` | the same: rounder corner at mf, the soft notes' partial slips, +2..+5 c |
+| 03-cello-single-today.wav | one contact | A3 G3 E3 C3 at ff (0.5-6.4 s), mf (7.1-13.0), pp (13.7-19.6) |
+| 04-cello-single-bands5.wav | `PJ_BOW_BANDS=5` | the same |
+| 05-phrase-slipxfer0.7-today.wav | `PJ_DS_SLIPXFER=0.7` | the owner's best (in today's tree), B4+D5 cracked 18.1-20.6 s |
+| 06-phrase-slipxfer0.7-bands5.wav | 0.7, bands 5 | B4+D5 whole; the transfer mostly absorbed |
+| 07-phrase-slipxfer3-spread-bands5.wav | `PJ_DS_SLIPXFER=3 PJ_BOW_BAND_XSPREAD=1`, bands 5 | the bands' counterpart of 0.7 |
+| 08-downup-slipxfer0.7-today.wav | 0.7, down/up | reference |
+| 09-downup-slipxfer0.7-bands5.wav | 0.7, bands 5, down/up | |
+| 10-downup-slipxfer3-spread-bands5.wav | 3 spread, bands 5, down/up | |
+
+05 is not bit for bit dstops6's 04: another session's change in the tree since then (the repo's own build gives 05
+exactly; the bands' code at N = 1 is bit for bit the one contact's).
+
 ## Sources
 
 - Caselli, G., Cecchi, G., Malacarne, M., Masetti, G. (2020). Analysis of violin combination tones and their

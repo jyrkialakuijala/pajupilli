@@ -5,6 +5,9 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <cstdio>
+#include <cstdlib>
+
 #include "knob.h"
 #include "vmath.h"
 #include "maqam.h"
@@ -183,8 +186,8 @@ void Performer::project(const float* out, int n) {
   if (!project_ || tube_.beamBands() <= 0) return;
   static const double kScale = knob("PJ_LEAD_PROJECT", 1.0);
   constexpr double deg = M_PI / 180;
-  const double dt = n / fs_;
-  const bool on = note_ >= 0 && blowing_;
+  const double dt = n / (tube_.beamAtOut() ? 48000.0 : fs_);  // (fed at the output's rate: a resampled model)
+  const bool on = projectSounding();
   if (on && projNote_ < 0) {  // (a note from silence: a new phrase after a rest, or the director's start)
     const bool start = projRest_ >= 0.3 || (cued_ && cue_.v[kCuePhraseStart] > 0.5f);
     if (start) {
@@ -194,7 +197,7 @@ void Performer::project(const float* out, int n) {
     }
     projOn_ = 0;
   }
-  projNote_ = on ? note_ : -1;
+  projNote_ = on ? std::max(note_, 0) : -1;
   if (on) { projOn_ += dt; projRest_ = 0; }
   else projRest_ += dt;
   double down = 5 * deg, side = 0.4 * projSideTo_;  // (between phrases: resting a little low, nearer the middle)
@@ -226,6 +229,10 @@ void Performer::project(const float* out, int n) {
     projPosed_[0] = projDown_[1];
     projPosed_[1] = projSideS_[1];
     tube_.setBellPose(projDown_[1], projSideS_[1]);
+    static const bool kLog = std::getenv("PJ_PROJECT_LOG") != nullptr;
+    if (kLog)
+      std::fprintf(stderr, "  (project %s %p %.3f: down %+.1f, side %+.1f degrees%s)\n", inst_.name, static_cast<void*>(this), now_,
+                   projDown_[1] / deg, projSideS_[1] / deg, on ? "" : ", resting");
   }
   tube_.feedBeam(out, n);
 }

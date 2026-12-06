@@ -37,6 +37,36 @@ instrument's lowest octave, notes outside its range fold in by octaves),
 Latency, key to first sound: ≈ 10–15 ms (1.3 ms periods; PipeWire is asked
 for the same quantum).
 
+### Scores (MusicXML) in `-play`
+
+    ./pajupilli -play song.mxl -o song.wav      # .mxl (compressed), .musicxml or a MusicXML .xml
+
+`-play` also reads a MusicXML score (`src/musicxml.*`; the owner, 2026-12-06: "a version of pajupilli that can
+play musicxml (and sing as well)"). The score is performed as written into a MIDI file in memory, which then
+goes through everything a MIDI file does (the director, the planners, the players). What is read:
+- the notes in every voice and staff, ties joined, cue notes left out, a part's transposition;
+- the form unrolled: repeats (their `times`, else as many as the verses written under them), first and second
+  endings, da capo / dal segno, to coda, fine; a staff of one verse's own notes ("Voice (v.2)") sung on that
+  pass by the part's singer, the main staff resting there; a part "for practice only" left out;
+- the lyrics: each note's syllable of the verse of that pass, as a lyric event; the part with them is sung by
+  the lead singer (below), in its own words;
+- the tempo: the written tempi (`<sound tempo>`, metronome marks), rit. / rall. / accel. words where no
+  tempo is written for them, a tempo; fermatas 1.75 times as long (`PJ_MXL_FERMATA`), the whole ensemble waiting;
+- the dynamics: the marks as velocities (pp 36, p 49, mf 80, f 96, ...; fp an f attack then p; sf, sfz,
+  fz a push on that note), hairpins and cresc. / dim. towards the next mark (a short one with none after it a
+  swell of 12 that returns), accents; a part with no marks of its own (the singer's, as songs have them)
+  follows the first part that has them;
+- the articulation: staccato (half the length), staccatissimo, portato, tenuto, slurs (full length), the rest
+  0.92 of it; a sung part keeps its lengths (the singer joins its own notes);
+- ornaments: grace notes on the beat (a single one half its note, at most its written value; others about
+  70 ms), trills, mordents, turns (about 70 ms notes), tremolos, arpeggiated chords (35 ms a note);
+- the pedal marks as controller 64;
+- the era, from the composer's name (Baroque, Classical, else Romantic): the director's style unless
+  `-style` gives one (`PJ_MXL_ERA=0`: read from the notes, which take a song's even accompaniment for a
+  Baroque motor).
+The log says what was read: `MusicXML: 105 measures, 137 played (2 passes at most), 365 s; Singstimme (sung,
+ch 1) Pianoforte (program 0, ch 2); 318 syllables, ...`. All 1462 scores of the OpenScore Lieder corpus read.
+
 ### Controls (25-key MIDI controller, default program)
 
 | Control | Does |
@@ -1053,6 +1083,18 @@ right:
 
 ### The lead singer (GM 86, Lead 6 (voice))
 
+**Words** (`src/lyrics.*`; 2026-12-06). A part whose notes carry lyrics (a MusicXML score's, or a MIDI file's
+lyric events, meta 5: "zo-" when the word goes on) is sung in its words instead of scat: each syllable's
+consonants before the beat, its vowel on the note (a diphthong turning at 60 % of its last note), its closing
+consonants at its end; a note without a syllable under a melisma goes on with the vowel; the stressed
+syllable of each word carries the weight, a function word is light, the neutral vowel unweighted. The
+language is read from the words (`PJ_SINGER_LANG`: de, en, it, la, fr): German by its spelling rules (the
+classical singer's: r rolled, final b d g unvoiced, ich- and ach-sound as h, the unstressed e neutral; stress
+on the stem's first syllable), English by puhuja's own pronunciation, Italian and Latin by their spelling, French
+by a few of its rules (silent finals, nasal vowels as their nearest vowels). A score's song is sung in the
+director's style for its era (Romantic, Classical, Baroque; `PJ_SINGER_STYLE` still chooses). The log line
+shows the words, the weighted syllables in capitals and a melisma's notes as `~`.
+
 `voice-lead` (`src/jazzsinger.h`, `src/jazzsinger.cc`) is a jazz singer on puhuja's voice who scats a
 file's part in `-play`: each note a syllable, its consonant before the beat and its vowel on the
 note's pitch, the syllables chosen by the style (plosives in fast swung lines, liquids in triplets
@@ -1069,19 +1111,42 @@ The floating parts of a pop or rock record (strings and ensembles, choirs, brass
 leads, pads and effects) play in a room up to 2.5 times the band's volume, each part its own: the director
 reads how long its notes ring, how many of its onsets land with the drums and how busy it is, and a short,
 punchy, arpeggio-like part tied to the rhythm section stays in the band's room, a floating one goes to the
-full 2.5, the rest between (`PJ_PADLEAD_ROOM` 2.5; 1: the band's room for all), and further
-from the microphones with the size: at the full 2.5 x1.41 (`PJ_PADLEAD_WETDB` 3: its direct sound 3 dB lower
-against the room) and 3 m more (`PJ_PADLEAD_FARTHER`), its level kept. Its reverberation is made to outlast
-the part's own release (measured once per instrument, a G4 let go: the saw lead's 1.1 s): twice that, at most
-2.2 s, the room as large, its surfaces harder (`PJ_PADLEAD_OVER` 2; 0: the room's own decay). The synth leads (GM 81–87) take a
-room twice as large again (`PJ_LEAD_ROOM` 2: 5 times the band's), its decay longer by the rooms' law, and stand
-further back, their direct sound 3 dB lower against the room than the pads' (`PJ_LEAD_WETDB` 3). Their room's
-reflections and reverberation are 7 times the power against their direct sound beyond that, the sum kept
-(`PJ_LEAD_WETX` 7). A bass and lead (GM 88) playing high (its median key C4 or above) is one of these leads. The bass, drums, keyboards
-and guitars stay in the band's room. `-play` prints each part's reading.
+full 2.5, the rest between (`PJ_PADLEAD_ROOM` 2.5; 1: the band's room for all). The bass, drums, keyboards and
+guitars stay in the band's room. `-play` prints each part's reading. At the full share:
 
-The synth leads (GM 81–87, not the bass and lead) turn into the room as a singer does (`PJ_LEAD_PROJECT` 1;
-0: a still point): their highs beamed as a voice's, each phrase facing a new way 4–14° to one side, lifted
+- Distance: its direct sound 3 dB lower against the room (`PJ_PADLEAD_WETDB` 3) and 3 m further back
+  (`PJ_PADLEAD_FARTHER`), its level kept; the pads and strings 7 m from the microphones (`PJ_FLOAT_MICS` 7).
+- Decay: made to outlast the part's own release (measured once per instrument, a G4 let go): twice that, at
+  most 2.2 s, the room as large, its surfaces harder (`PJ_PADLEAD_OVER` 2; 0: the room's own decay).
+- The synth leads (GM 81–87, and a bass and lead, GM 88, playing high: its median key C4 or above): a room
+  twice as large again (`PJ_LEAD_ROOM` 2: 5 times the band's), their direct sound 3 dB lower against the room
+  than the pads' (`PJ_LEAD_WETDB` 3), their decay at least 2.5 s (`PJ_LEAD_RT` 2.5). The bass and lead's fixed
+  reverberant share in the band's room (`PJ_LEADBASS_REVERB`, 60 %) does not hold here: its loudness kept, its
+  reverberation the room's own.
+- The choirs and voices (GM 53–55, the choir pad 92) and a wind singing a line as a voice does (flute, oboe,
+  clarinet, saxophones, trumpet, trombone, horn: one note at a time) are very reverberant: always floating, in
+  the 2.5 times room, 9 m from the microphones (`PJ_CHOIR_MICS` 9; past the room's length, on the stage's depth:
+  8.9 m), their decay at least 2.5 s (`PJ_CHOIR_RT`); `PJ_CHOIR_WET=0`: read as the other parts.
+- Extra wetness, the reflections and reverberation x that in power against the direct sound, the direct as it
+  was: `PJ_CHOIR_WETX`, `PJ_LEAD_WETX` (both 1: none; the distance does it).
+
+Heard 2026-12-06 on Money for Nothing with the turning, hairpins and kept choir lines below: "now it sounds good
+from the reverberation and phrasing viewpoint".
+
+The floating choirs, strings and pads (not the leads, not a wind's line) sing in hairpins, not note by note
+(`PJ_HAIRPIN` 1; 0: the keys as written): every key at the part's median velocity (by the part's share of the
+larger room), so only the line moves the level: the volume line, `PJ_HAIRPIN_DEPTH` (1.5) times as deep, or the
+file's own rides, its sudden fader steps eased into a swell of `PJ_HAIRPIN_FADER` (0.3) s.
+
+A choir's line sung one key at a time keeps its singers (`PJ_CHOIR_KEEPLINE` 1; 0: each key dealt anew): the parts
+that began it sing on while each key is at ease for them all, so a D5 between F5s is not taken by the mezzos as
+well (twice the women, 3-6 dB louder); a key beyond their ease, or a chord, chooses anew.
+
+The synth leads (GM 81–87, and a bass and lead playing high), the saxophones, the pan flute, the blown bottle,
+the whistle and the ocarina turn into the room as a singer does (`PJ_LEAD_PROJECT` 1; 0: a still point): their
+highs beamed (a voice's or a speaker's; a saxophone's bell narrower; an open pipe's broader), into the
+reverberant field as into the microphones; and every woman of a choir (the altos, mezzos and sopranos), each
+on her own, each phrase facing a new way 4–14° to one side, lifted
 towards the room as they grow loud, at the crest and on accents, bowing out of a phrase's end and resting a
 little low between phrases, drifting slowly within one; at rest facing the microphones, their level as before.
 

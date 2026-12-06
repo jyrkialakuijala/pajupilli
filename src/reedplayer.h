@@ -79,6 +79,8 @@ class ReedPlayer : public WindPlayer {
   // The dynamics by the bite (weaknesses.md 2.2): the reed's rest opening, and the breath with it,
   // x e^(kDynOpen_ (dyn - 0.5)); the lower lip's damping on the reed x e^(-kDynDamp_ (dyn - 0.5)).
   double kDynOpen_ = 0, kDynDamp_ = 0;
+  // (PJ_SAX_COLOUR: the saxophone's colour with the dynamics, src/reedplayer.cc)
+  double kColSoft_ = 0, kColComp_ = 0;
 };
 
 }  // namespace pajupilli

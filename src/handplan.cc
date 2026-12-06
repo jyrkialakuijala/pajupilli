@@ -177,7 +177,7 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
   }
 
   // The strokes.
-  int strums = 0, downs = 0, ups = 0, plucked = 0, pinches = 0, fingerBars = 0, alternating = 0, lastBass = -1;
+  int strums = 0, chops = 0, downs = 0, ups = 0, plucked = 0, pinches = 0, fingerBars = 0, alternating = 0, lastBass = -1;
   double lastBassBeat = -10;
   for (int b = 0; b < B; ++b) fingerBars += bare[b] && seen[b];
   for (size_t i = 0; i < G; ++i) {
@@ -233,9 +233,15 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
         if (s.way < 0 && !driven) s.late = 0.004 * std::clamp(q / 0.5, 0.4, 1.3) * (0.7 + 0.6 * r.unit());
         if (s.way < 0 && db < -0.3 && kPattern > 0) s.skip = x.n.size() >= 5 ? (r.unit() < 0.5 ? 2 : 1) : x.n.size() == 4 ? 1 : 0;
         if (i + 1 == G && sound > 1.2 * q && x.n.size() >= 4) { s.speed = 0.4; s.way = 1; s.skip = 0; }  // (the last chord, let roll)
+        // The chop (Strumming.md 5, 6.7): a backbeat's down stroke whose keys the file lets go early (sounding under half the
+        // way to the next stroke and under 0.6 of a quarter) is stopped by the palm in the folk strum and in sixteenths, a
+        // snare of the guitarist's own; four to the bar and the skank stop theirs by the left hand, as before.
+        static const bool kChop = knob("PJ_GUITAR_CHOP", 1) > 0;  // (on since 2026-12-06: "guitar strumming got better"; 0 off)
+        if (kChop && s.way > 0 && backbeat && (kind == kFolk || kind == kSixteen) && sound < 0.5 * next && sound < 0.6 * q && i + 1 < G) s.chop = true;
         s.speed = 1 + (s.speed - 1) * std::min(1.0, kPattern);
       }
       ++strums;
+      chops += s.chop;
       downs += s.way > 0;
       ups += s.way < 0;
       if (x.strum || driven) ++kinds[onGrid ? kind : kPlain];
@@ -306,6 +312,7 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
     plan.summary += say;
     for (const auto& [k, n] : kinds) if (n >= 0.1 * strums) { std::snprintf(say, sizeof say, ", %s %.0f %%", kKind[k], 100.0 * n / strums); plan.summary += say; }
     if (ghosts) { std::snprintf(say, sizeof say, ", %d ghosts", ghosts); plan.summary += say; }
+    if (chops) { std::snprintf(say, sizeof say, ", %d chopped by the palm", chops); plan.summary += say; }
   }
   if (kDebug)
     for (int b = 0; b < B; ++b) {
@@ -318,6 +325,7 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
           std::snprintf(say, sizeof say, " %.2f%s", g[i].in, c ? (s.way > 0 ? (s.weight > 0.4 ? "D" : "d") : s.way < 0 ? (s.weight > 0.4 ? "U" : "u") : "?") : g[i].pinch ? "p" : g[i].n.size() > 1 ? "c" : ".");
           row += say;
           if (s.skip) row += "^";
+          if (s.chop) row += ".";
         }
       std::fprintf(stderr, "    bar %3d %s %-14s 1/%d%s\n", b + b0, bare[b] ? "bare" : "pick", kKind[kindOf[b]], unitOf[b] * 4, row.c_str());
     }

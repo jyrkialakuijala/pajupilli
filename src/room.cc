@@ -269,8 +269,9 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
                      std::sqrt(on * on + 16 * M_PI / absorption * far * far * micDiffuse_ * micDiffuse_));
     directShare_ = on * on / (on * on + 16 * M_PI / absorption * far * far * micDiffuse_ * micDiffuse_);
     if (spec.wetRatio > 0 && std::abs(spec.wetRatio - 1) > 1e-6) {
-      // (the direct paths x a, the reflections and the reverberation x b, b^2 = wetRatio a^2, the power kept)
-      const double d = directShare_, a = 1 / std::sqrt(d + spec.wetRatio * (1 - d)), b = std::sqrt(spec.wetRatio) * a;
+      // (the direct paths as they were, the reflections and the reverberation x sqrt(wetRatio): the owner heard the
+      // power kept as "still it is not wet, just less loud")
+      const double d = directShare_, a = 1.0, b = std::sqrt(spec.wetRatio);
       for (Tap& tp : early_) tp.gain *= float(tp.u == 0 && tp.w == 0 && tp.z == 0 ? a : b);
       wetGain_ = float(b);
       directShare_ = d * a * a;

@@ -33,6 +33,14 @@ std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style) 
           else if (leap <= 2) j = quick || x.before < 0.22 ? kJoinSlur : kJoinSemi;
           else j = quick ? kJoinSlur : kJoinTongue;
           break;
+        case JoinStyle::kBaroqueBow:
+          // A string player's Baroque (a bowed solo: Anna Magdalena Bach's copy of the cello suites, Geminiani 1751):
+          // a new bow on the beat; the quick notes after it in the same bow, a broken chord's crossings too
+          // (bariolage), unless a leap of over a tenth; slower notes slurred in pairs by step, a leap a new bow.
+          if (x.beat) j = kJoinTongue;
+          else if (x.before < 0.25) j = leap >= 16 ? kJoinTongue : kJoinSlur;
+          else j = leap <= 2 && inSlur < 1 ? kJoinSlur : kJoinTongue;
+          break;
         case JoinStyle::kClassical:
           // Slurs over the weak beats (slow notes: within the bar), the half bar brushed, the bar tongued.
           if (x.bar) j = leap <= 2 && x.before >= 0.25 ? kJoinSemi : kJoinTongue;

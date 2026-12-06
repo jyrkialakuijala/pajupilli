@@ -51,6 +51,27 @@ ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
     kDynOpen_ = knob("PJ_REEDDYNOPEN", n == "bassoon" || dbl || hard ? 1.0 : full ? 1.5 : 0.0);
     kDynDamp_ = knob("PJ_REEDDYNDAMP", full || hard ? 3.0 : dbl ? 2.0 : 0.0);
   }
+  // The saxophone's colour with the dynamics (PJ_SAX_COLOUR, 0.7 by default; 1 full, 0 off, as before 2026-12-06). The bite above
+  // scales the reed's opening and the breath together, so the reed plays the same oscillation smaller: on a
+  // conical bore the reed beats from its threshold on (an inverse bifurcation: the alto's E4 starts at
+  // gamma 0.39 already shut 19 % of the cycle), the closed share and so the spectrum fixed by the cone's
+  // missing apex (Dalmont, Gilbert & Kergomard 2000: the Helmholtz-motion analogy), and a breath ramp at one
+  // opening moves the colour little (alto E4 gamma 0.39 -> 1.0: x1.45 in rms frequency; E3 none). What does
+  // darken it is the lip's damping (the same ramp with the reed's damping x6: x0.55): the soft player's
+  // more lower lip and less mouthpiece, the subtone. So, softer than mezzo-forte, the damping x e^(soft
+  // (0.5 - dyn)) (PJ_SAXC_SOFT, 6), no further than leaves the reed's corner frequency (fr / qr) PJ_SAXC_CAP
+  // (0.4) x fr / f0 times the note's (a high note damped as a low one dies: the subtone is the low register's),
+  // and the breath raised with it as the damping raises the threshold (measured on the alto, E3..B4: the
+  // threshold gamma ~ 1 + 0.2 qr; PJ_SAXC_COMP, 0.2), the support a subtone needs.
+  {
+    const bool sax = std::strcmp(inst_.family, "sax") == 0;
+    // (PJ_SAX_COLOUR is the amount, the soft damping's exponent x it: 0.5 since 2026-12-06, the owner liking both the
+    // before and colour1 pairs, "perhaps something that would take 50 % of both"; then "0.7x color1 and 0.3x before": 0.7; 1 colour1, 0 as before)
+    const double amount = sax ? std::max(0.0, knob("PJ_SAX_COLOUR", 0.7)) : 0.0;
+    const bool on = amount > 0;
+    kColSoft_ = on ? amount * knob("PJ_SAXC_SOFT", 6) : 0;
+    kColComp_ = on ? knob("PJ_SAXC_COMP", 0.2) : 0;
+  }
   kVelDyn_ = knob("PJ_VELDYN", 0.35);
   kRollLip_ = knob("PJ_ROLLLIP", 0.5);  // pitch bend: lip force x e^(+-0.5)
   kP_ = knob("PJ_P", 1);
@@ -462,6 +483,16 @@ void ReedPlayer::render(float* out, int n) {
       const int top = inst_.hi + inst_.transpose;
       e.reedDamp = fastPow(rp.roll, std::clamp((note_ - (top - 2)) / 2.0, 0.0, 1.0)) * dampTrim[note_];
       e.reedDamp *= std::exp(-kDynDamp_ * (dyn - 0.5));  // (softer, more of the lower lip on it: above)
+      if (kColSoft_ > 0) {  // (the saxophone's colour: above)
+        const double qr0 = rp.qr * e.reedDamp * std::sqrt(std::clamp(lip, 0.2, 3.0));
+        static const double kCap = knob("PJ_SAXC_CAP", 0.4);
+        const double frEff = rp.fr * std::pow(std::clamp(lip, 0.2, 3.0), 0.25);
+        const double f0 = noteFrequency(note_);
+        double soft = std::exp(kColSoft_ * std::max(0.0, 0.5 - dyn));
+        if (kCap > 0) soft = std::max(1.0, std::min(soft, kCap * frEff / f0 / qr0));
+        e.reedDamp *= soft;
+        lungTarget *= (1 + kColComp_ * qr0 * soft) / (1 + kColComp_ * qr0);
+      }
       // The set through a practised slur: the lips' damping on the reed, the vowel.
       setNow_ = sinceSlur_ < 8 * setT_ ? std::exp(-(sinceSlur_ / setT_) * (sinceSlur_ / setT_)) : 0;
       e.reedDamp *= std::exp(setFirm_ * setNow_);

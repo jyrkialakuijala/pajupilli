@@ -448,6 +448,7 @@ struct ChoirState {
   std::vector<Client> clients;
   int owner[128] = {};
   int held[128] = {};
+  int lineParts = 0;          // (a line sung one key at a time: the parts that sing it, kept while it is easy for them)
   int acc[128] = {};          // (... a held key's accent over its body: bodyNext)
   double tune[128] = {};      // each sung note's tuning (c; choirTune)
   bool sounding[128] = {};    // ... the notes it tuned last
@@ -542,6 +543,24 @@ void Ensemble::initChoir(const Instrument& inst, const RoomSpec* room, int role,
   }
 }
 
+int Ensemble::projectChoir(uint32_t part) {
+  if (!choir_ || kids_.empty() || choirHost_) return 0;
+  Ensemble& e = *kids_[0].ens;
+  if (!e.mainRoom()) return 0;
+  int n = 0;
+  for (size_t i = 0; i < e.f_.size() && i < choir_->seats.size(); ++i) {
+    if (!kChoirPart[choir_->seats[i].part].female) continue;
+    Tube& m = e.f_[i].v->model();
+    if (m.aimed() || m.beamBands() > 0) continue;
+    m.beamOn(2, 1500, 1.5, 4000, 4, 0.15, 0, std::abs(m.fs() - 48000) > 1 ? 48000.0 : 0.0);
+    if (m.beamBands() <= 0) continue;
+    e.f_[i].v->player().projectOn(streamSeed(Stream::kChoirProject, part, uint32_t(i)));
+    ++n;
+  }
+  if (n) e.placeParts();
+  return n;
+}
+
 // The held keys dealt to the parts and their singers (see choir.h).
 void Ensemble::choirAssign() {
   ChoirState& C = *choir_;
@@ -579,9 +598,22 @@ void Ensemble::choirAssign() {
     for (int i = 0; i < n && i < std::min(kChoirPart[C.role].maxDiv, seatsOf[C.role]); ++i) pk[C.role].push_back(n - 1 - i);
     std::sort(pk[C.role].begin(), pk[C.role].end());
   } else if (n == 1) {
+    // A line sung one key at a time keeps its singers: those who began it sing on while each key is at ease for them
+    // all (a D5 between F5s not taken by the mezzos too, twice the women, 3-6 dB louder: the owner, 2026-12-06, "choir
+    // solist at 12.5 seconds sings a loud note that sticks out"); a key beyond their ease chooses anew. PJ_CHOIR_KEEPLINE.
+    static const bool kKeepLine = knob("PJ_CHOIR_KEEPLINE", 1) > 0;
     bool any = false;
-    for (int p = 0; p < kChoirParts; ++p)
-      if (seatsOf[p] && easy(p, keys[0])) pk[p].push_back(0), any = true;
+    if (kKeepLine && C.lineParts) {
+      bool all = true;
+      for (int p = 0; p < kChoirParts; ++p)
+        if (C.lineParts >> p & 1) all = all && seatsOf[p] && easy(p, keys[0]);
+      if (all)
+        for (int p = 0; p < kChoirParts; ++p)
+          if (C.lineParts >> p & 1) pk[p].push_back(0), any = true;
+    }
+    if (!any)
+      for (int p = 0; p < kChoirParts; ++p)
+        if (seatsOf[p] && easy(p, keys[0])) pk[p].push_back(0), any = true;
     if (!any)
       for (int p = 0; p < kChoirParts; ++p)
         if (seatsOf[p] && allowed(p, keys[0])) pk[p].push_back(0), any = true;
@@ -622,6 +654,13 @@ void Ensemble::choirAssign() {
       if (bp >= 0) pk[bp].push_back(i), ++cover[i];
     }
     for (auto& v : pk) std::sort(v.begin(), v.end());
+  }
+  if (C.role < 0 && n == 1) {
+    C.lineParts = 0;
+    for (int p = 0; p < kChoirParts; ++p)
+      if (!pk[p].empty()) C.lineParts |= 1 << p;
+  } else if (n > 1) {
+    C.lineParts = 0;  // (a chord: the next line chooses its singers anew)
   }
   // Within each part: its singers shared evenly over its keys, as few moving as will do; a singer
   // does not take a key beyond its own reach unless no one else of the part can.

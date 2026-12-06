@@ -112,6 +112,8 @@ class Performer {
   // with the phrases. projectOn: from now on, its draws on `seed`; project: each block, after render, on its sound.
   void projectOn(uint64_t seed);
   void project(const float* out, int n);
+  // (project's: a note being sung or played now, not its release; a player that keeps its note elsewhere says so)
+  virtual bool projectSounding() const { return note_ >= 0 && blowing_; }
   void setDynamics(double d) { dyn_ = d; }      // 0 pp .. 1 ff (breath, lip opening)
   void setBreath(double b) { breathCtl_ = b; }   // added to dynamics (joystick, pad pressure)
   // A file's breath controller (CC 2, 0..1) as the whole of the level, for an instrument that has one

@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <vector>
 
 #include "knob.h"
 #include "vmath.h"
@@ -61,6 +63,25 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   finishHoles();
   restHoles(d.notes[0].holes);
   addRadiators(false, 0);
+  // The saxophone's bell wall (PJ_SAX_WALL, 1; 0 none, as before 2026-12-06: src/saxwall.h): the bore's
+  // cells over its last 2.2 bell radii.
+  if (std::strcmp(inst.family, "sax") == 0 && !SaxWall::calibrating && knob("PJ_SAX_WALL", 0) > 0) {
+    const double dx = bore_.dx(), x0 = bore_.x0(), rEnd = 0.5 * designDiameterAt(d, endX_);
+    const double len = 2.2 * rEnd;
+    std::vector<int> cells;
+    std::vector<double> xi, rad;
+    for (int c = bore_.footCell(); c > ec_; --c) {
+      const double x = x0 + (c + 0.5) * dx;
+      if (x < endX_ - len) break;
+      cells.push_back(c);
+      xi.push_back(1 - (endX_ - x) / len);
+      rad.push_back(0.5 * designDiameterAt(d, x));
+    }
+    if (!cells.empty()) {
+      wall_ = std::make_unique<SaxWall>(fs_, cells, xi, rad, dx);
+      wallOn_ = true;
+    }
+  }
   target_.tongue = 0;
   target_.lung = 0;
   cur_ = target_;
@@ -69,6 +90,7 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
 
 void Reed::resetAir() {
   Tube::resetAir();
+  if (wall_) wall_->reset(), wallQ_ = 0;
   x_ = v_ = dp_ = u_ = pm_ = ut_ = 0;
   glotLp_ = noiseLp_ = noiseHp_ = 0;
 }
@@ -111,6 +133,7 @@ void Reed::controlStep() {
   const double mu = rp_.k / (2 * M_PI * fr) / (2 * M_PI * fr);  // mass per area (kg/m^2)
   invMu_ = 1 / mu;
   w2_ = wr * wr;
+  kEff_ = mu * w2_;  // (the stiffness per area with the lips: k H the closing pressure)
   // (The tongue rests on the reed once the player has the reed in the mouth;
   // at rest, never blown, the reed is free: the passive response, -imp. After
   // a note, a staccato tongue stop held a lightly damped reed (the shawm's)
@@ -254,6 +277,26 @@ float Reed::sample() {
     v_ += rb1 * df;
   }
   testDp_ = 0;
+  static const double kProbe = knob("PJ_REEDPROBE", 0);  // (diagnosis: s between prints to stderr; 0 none)
+  if (kProbe > 0) {
+    prT_ += dt;
+    prN_ += 1;
+    prG_ += pm_ / std::max(1.0, kEff_ * H_);
+    prShut_ += h_ <= 0.02 * H_ ? 1 : 0;
+    prH_ += H_;
+    prK_ += kEff_;
+    if (wall_) prWallPk_ = std::max(prWallPk_, wall_->peakOverH());
+    if (prT_ >= kProbe) {
+      std::fprintf(stderr, "reedprobe gamma %.3f shut %.1f %% H %.3f mm k %.2e pm %.0f level %.1f dB bright %.0f Hz\n", prG_ / prN_,
+                   100 * prShut_ / prN_, 1e3 * prH_ / prN_, prK_ / prN_, pm_, 10 * std::log10(prYY_ / prN_ + 1e-20),
+                   fs_ / (2 * M_PI) * 2 * std::asin(std::min(1.0, 0.5 * std::sqrt(prDD_ / (prYY_ + 1e-30)))));
+      if (wall_)
+        std::fprintf(stderr, "wallprobe peak %.3g of h, energy %.3g J, flow out %.3g m^3/s, nonlinear ran %ld samples\n",
+                     prWallPk_, wall_->energy(), wallQ_, wall_->nlRuns_);
+      prWallPk_ = 0;
+      prT_ = prN_ = prG_ = prShut_ = prH_ = prK_ = prYY_ = prDD_ = 0;
+    }
+  }
   // Turbulence in the slit: a little noise on the flow.
   noiseLp_ += noiseA_ * (whiteNoise() - noiseLp_);
   noiseHp_ += noiseHpA_ * (noiseLp_ - noiseHp_);
@@ -262,7 +305,14 @@ float Reed::sample() {
   bore_.s.p()[ec_] = float(2 * pmid - pOld);
   u_ = u + un;
   dp_ = pm_ - pmid;
-  return finish(radiate(0));
+  if (wall_) wallQ_ = float(wall_->step(bore_));
+  const float y = finish(radiate(0));
+  if (kProbe > 0) {
+    prYY_ += double(y) * y;
+    prDD_ += (y - prY_) * (y - prY_);
+    prY_ = y;
+  }
+  return y;
 }
 
 }  // namespace pajupilli

@@ -156,6 +156,7 @@ class SingerPlayer : public Performer {
   // (-play) The variant's key row (src/gmkeys_data.h) at the note sung, as every other voice takes
   // its key's level in a file; live keeps the physics alone. The ensemble that drives it says which.
   void setKeyRows(bool on) { keyRows_ = on; }
+  bool projectSounding() const override { return cur_ >= 0 && !releasing_; }
   // The knobs (live's K1..K8 as k 0..7, -seq's "knob K X"): K2 the vowel's colour, dark to bright
   // (u ʊ ɔ ɑ e i over the knob: ɑ at 0.6); K3 the voice's openness (0 closed and breathy, 0.5 as
   // the variant sings, 1 the jaw open and the tone clear). Untouched, the variant's own vowel.

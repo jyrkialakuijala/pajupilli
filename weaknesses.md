@@ -13,6 +13,20 @@ Findings whose marks say they are fixed, gone or not faults were moved to weakne
 
 ## Waiting for the owner's ear (2026-12-05, built and off by default)
 
+Heard 2026-12-06 (pop and rock rooms, Money for Nothing): "now it sounds good from the reverberation and
+phrasing viewpoint": the floating rooms, the choir and wind lines at 9 m, the turning leads, saxophones, pipes and
+choir women (`PJ_LEAD_PROJECT`), the hairpins (`PJ_HAIRPIN`), the kept choir lines (`PJ_CHOIR_KEEPLINE`), the bass
+and lead's own reverberation in a floating room and the leads' 2.5 s decay (`PJ_LEAD_RT`). All on by default.
+Open from it (measured, not yet heard as faults):
+- The choir's line falls ~1 dB a semitone upward in its top (F4 -12 dB .. B-flat 5 -24, one velocity, dry): near
+  their top only some sopranos reach the key. A falling phrase grows louder as it falls.
+- The choir's level wobbles ~2 dB (sd, 25 ms) inside a held note, mostly at 15-30 Hz: its women's vibratos
+  beating; the strings ~1 dB, the pads 0.5.
+- src/lead.cc Lead::seed and LeadPlayer::seed compose their seeds by hand ((99991 << 32) | s, (4242 << 32) | s),
+  marked kept; a stream re-rolls the circuits (pad-bowed's autotune then 4 c against its 3 c limit).
+- The lead singer's "PJ_SINGER_HARMONY=0" check: E-flat 4 -19.8 dB (limit -20, was -29.1) since the src/puhuja
+  edit of 2026-12-06 01:41, not these changes.
+
 Each pair is before, after (the knob on). On a "better", turn the knob on by default.
 
 Heard 2026-12-05:
@@ -25,11 +39,46 @@ Heard 2026-12-05:
   better". On by default for the concert grand (the physics, the double decay, "a slow release lands softer"
   passes); the bright piano, same code, not heard with it: off.
 
+Heard 2026-12-06, the strumming hand (§7, Strumming.md 11): "guitar strumming got better". On by default:
+`PJ_GUITAR_STRUMANCHOR` 1 and `PJ_GUITAR_CHOP` 1 (0 for each as before). The pairs:
+- Steel guitar, the strum's centre on the beat instead of its first string (`PJ_GUITAR_STRUMANCHOR=1`): listen 2-12 s
+  (the ups now earlier against the hi-hat) and the last rolled chord at 40-43 s:
+  `mpv /home/jyrki/pajupilli/listen/1205/strum/steel-folk-anchor-before.wav /home/jyrki/pajupilli/listen/1205/strum/steel-folk-anchor-after.wav`
+- Nylon guitar, the same: 3-13 s:
+  `mpv /home/jyrki/pajupilli/listen/1205/strum/nylon-folk-anchor-before.wav /home/jyrki/pajupilli/listen/1205/strum/nylon-folk-anchor-after.wav`
+- Steel guitar ballad, the same; the final rolled chord (46 ms early) at 29-33 s, the strokes at 3-12 s:
+  `mpv /home/jyrki/pajupilli/listen/1205/strum/steel-ballad-anchor-before.wav /home/jyrki/pajupilli/listen/1205/strum/steel-ballad-anchor-after.wav`
+- Steel guitar, the palm's chop on the short backbeat chords (`PJ_GUITAR_CHOP=1`): 2.5-12 s, beats 2 and 4:
+  `mpv /home/jyrki/pajupilli/listen/1205/strum/steel-chop-before.wav /home/jyrki/pajupilli/listen/1205/strum/steel-chop-after.wav`
+
+Waiting, built 2026-12-06:
+- Saxophones, the soft player's lip on the reed (`PJ_SAX_COLOUR=1`, §11 saxophones: the soft side darker, pp -> ff
+  centroid x1.15-1.24 -> x1.26-1.63): listen/1205/saxcolour/{soprano,alto,tenor,baritone}_before.wav and _colour1.wav,
+  each a held note at velocities 20..127 rising (0-20 s), a second key (20-40 s), a melody pp (40-47 s) then ff (49-56 s).
+  Listen at 0-8 s and 20-28 s (the soft notes darker and quieter, near the subtone), 40-47 s (the pp melody); from 10 s,
+  32 s and 49 s on the two should be the same.
+  Heard 2026-12-06: "I like both 'before' and 'colour1' in saxophones, perhaps something that would take 50 % of both
+  would be great". `PJ_SAX_COLOUR` is now the amount (the soft damping's exponent x it), on by default at 0.5: the
+  alto's soft opening (1-7 s) centroid 1409 (before) -> 1140 (0.5) -> 929 Hz (1), level held; tenor 791 -> 759 Hz.
+  Files _colour05.wav beside the others. woodwinds, tuning, family, velocity_body pass. The velocity rows not refitted
+  (at 1 the soft keys came out 2-6 dB quieter in a mix; at 0.5 about half). Then the owner: "let's go to 0.7x color1
+  and 0.3x before": the default 0.7.
+- Saxophones, the brass wall at the bell as a bending, stretching shell (`PJ_SAX_WALL=1`, the cymbal's von Karman
+  energy transfer tried on the sax; §11 saxophones, 2026-12-06). At its physical size (x1) the wall's own sound is
+  -68..-78 dB under the note and the note moves under 0.1 dB: inaudible, as the literature says. Grown x300 (the wall
+  300 x as compliant: an exaggeration) its sound is -19..-29 dB under the note, the note within 0.4 dB, the ff held
+  notes' centroid up ~60 Hz; x1000 -9..-18 dB (the tenor's held notes' centroid +100..+380 Hz; the alto's F#4..E4
+  region self-oscillates at x1000, a rim mode at ~1.66 kHz, so no alto x1000 file). Same MIDI as the colour pairs:
+  held note v20..127 rising (0-20 s), a second key (20-40 s), melody pp (40-47 s), ff (49-56 s). Listen at 10-20 s and
+  49-56 s (the loud side, where the wall moves most):
+  `mpv /home/jyrki/pajupilli/listen/1206/saxbody/alto_before.wav /home/jyrki/pajupilli/listen/1206/saxbody/alto_wall_x1.wav /home/jyrki/pajupilli/listen/1206/saxbody/alto_wall_x300.wav`
+  `mpv /home/jyrki/pajupilli/listen/1206/saxbody/tenor_before.wav /home/jyrki/pajupilli/listen/1206/saxbody/tenor_wall_x1.wav /home/jyrki/pajupilli/listen/1206/saxbody/tenor_wall_x300.wav /home/jyrki/pajupilli/listen/1206/saxbody/tenor_wall_x1000.wav`
+
 Decisions for the owner:
 - The bowed strings' last kept seeds (BassPlayer::seed `(777<<32)|s`, Bass::tune `(1<<40)|...`)
   are unique but hand-composed. Moving them onto `streamSeed` re-rolls the approved bowed strings.
-- The tuba's bore refit (the long valve combinations 90-110 c off), asked by the session that
-  holds the brass.
+- The tuba's bore refit (the long valve combinations 90-110 c off): asked for by the owner
+  2026-12-06 ("refit the bore for Tuba"), built (§ tuba, research/tuba.md 3.5); the listening pair is above when rendered.
 
 Open, not for the ear yet: the double bass's held notes swelling 6-9 dB through sympathy (§9),
 which keeps `PJ_BASS_BRIGHT` off.
@@ -3123,7 +3172,17 @@ not built: `research/steel_guitar.md` 12 question 4 ("Are squeak and buzz wanted
   (`src/guitarinst.cc:739, 747`; "which string lies on the beat" not built, `research/jazz_guitar.md` 13.13); no chop by
   the palm, no change of pattern by the form; the stroke's numbers are "from memory" until measured (`Strumming.md` 9
   step 2); five questions "Open, for the ear" (`Strumming.md` 10). Without a plan a bar is counted as four beats
-  (`src/guitarinst.cc:424, 514`).
+  (`src/guitarinst.cc:424, 514`). **[2026-12-06, built, off until heard: which string lies on the beat
+  (`PJ_GUITAR_STRUMANCHOR=1`, Strumming.md 11): in `-play` a strummed stroke's keys come early by its nominal half-span
+  (`strumAhead`, `src/midifile.cc` after `planHand`) and the hand waits so that the stroke's centre (its strings' onsets
+  weighted by the stroke's depth squared, the key's evening left out) lands on the written time, the ups' 4 ms lean kept.
+  Measured dry, A-weighted -6 dB attack against a single note of the same guitar: steel down/up +11.8/+17.2 ms before,
+  -1.8/+4.3 after; nylon +12/+12 before, -7/-4 after. The palm's chop (`PJ_GUITAR_CHOP=1`, `src/handplan.cc`,
+  `GuitarPlayer::chop`): a folk or sixteenths backbeat's down stroke whose keys are let go early is stopped by the heel on
+  all six strings (150 /s, a ~0.1 mm knock): 20-60 ms after the release 6 dB under the left hand's stop, -12..-15 dB by
+  50-150 ms. The bar by the file's meter, not four quarters (`PJ_GUITAR_BARMETER`, on: a fix; 4/4 bit-identical).
+  New test group `strumming`. Not heard. Still open: the pattern by the form, the stroke's speeds measured from
+  recordings, the five questions of Strumming.md 10]**
 - [code] (medium) All the reading ahead (the hand, the joins, the riff, the jazz plan) needs `-play`; played live, a guitar
   has only the rules that need no future.
 - [code] (medium) Tests: none for the steel guitar, the strumming and hand plan, the riff plan or the laying out of a part
@@ -3598,6 +3657,15 @@ Chosen by the director for a busy line; the owner preferred them there by ear, s
 **Reading the table.** Synth strings 2's +10 c is its spread, meant. Open by the meter: pizzicato strings' start 2 to 169 ms (and see 9.2: they are bowed); banjo D#3 26 c flat; cello D#2 15 c sharp; contrabass F#4 16 c flat; the bowed strings darker when louder (2.2); viola's 60 ms note 16 dB down; slow strings start at 58 ms, which is what they are for.
 
 ### 9.2 Read in the sources and the notes
+
+- [run] (high) **[in work 2026-12-06, behind `PJ_BOW_NEW=1`, default off: the bow's hair in bands (16 on the violin,
+  viola, cello; seats 8; the contrabass one contact) with the double stops' set (SLIPK 2, HAIR 175, CHAIN 1, SLIPXFER
+  2 over 5 bands / 3 / 0.7 at one contact, XSPREAD 1), the viola's and violin's slip ear, the intonation ear
+  (`PJ_BOW_PITCH_EAR`), the rosin coat (1 %, 0.67 % along) and the bands' noise at a third (the owner). Fixed on the
+  way: the SLIPK push summed over 3-4 bowed strings blew up the violin's fuzz (averaged now, two strings as before);
+  the cello's E3 ff worble at 16 bands (level swing 4.0 -> 1.6 dB); the bands' grip flicker, the shear's step limit.
+  Still failing with it: held notes once a period on the cello's C string (ff and v16) and the violin's G/D v120
+  elastic. research/bow_width.md 8-14]**
 
 Read on 2026-12-02 against the working tree of /home/jyrki/pajupilli (uncommitted changes included).
 Marks: **[code]** read in the source, **[note]** stated in a note or document, **[run]** from a command I ran,
@@ -4695,7 +4763,7 @@ lowers partial 3 by about half what it lowers the others. Valve 1 unpulled: part
 the others within +-40), so it is the fitted bore's (research/tuba.md 3.4's warning: "Partial 3 goes 50-110 c sharp"),
 not the waveguide's loops. The fourth valve does not help: on partial 4, 1+4 for F2 +77 c, 1+2+3+4 for E2 +65 c. The fix
 is a refit of the bore against the valved series too (its open fit, 4.3 c rms on partials 2..12 of BE994, is a guess at
-the shape); it would move every tuba note, its calibration and its approved ff form: asked of the owner first]**
+the shape); it would move every tuba note, its calibration and its approved ff form: asked of the owner first]** **[refitted 2026-12-06 (the owner: "refit the bore for Tuba"), research/tuba.md 3.5: a smooth bore fitted to the open peaks and every valve combination at once (`tools/tubafit.py`), every combination's peaks moving evenly (partial 3 no longer half), a main tuning slide of 130 mm, the pulls 150-613 mm gone but F#1 160, Ab1 70, E1 120. The calibration takes the breath over the register (`PJ_CAL_BREATHLINE`, 20 for the tuba, 0 elsewhere: before, neighbours a rung or two apart on the breath ladder) and blows a note harder where that lets it speak softer (`PJ_CAL_SOFTREACH`, on: only the tuba's E1 and B1 move). Raw at 0.5: E2..F#2 -38.7/-39.4/-38.3 against G2 -37.3 dB (was -36..-38 against -24.9). `brass_stability`'s tuba (practice off on both): score 637 -> 168, repeats' spread 13.1 -> 1.4 dB, level jumps over the slope 7.1 -> 4.3 dB. F4 (65) given the open 11th as an alternate (the calibration keeps valve 1's 12th). The practised slurs, attacks and tonguing re-practised on the new bore (the old ones threw F4 at v110 a semitone up). Not heard]**
 - [listen] (high) **[fixed 2026-12-04 in the ff form (heard and approved 2026-12-04, on by default)]** Under its ff form (`PJ_FF_TUBA=1`) the middle notes F2..E3 still capped at 0.65-0.85 (14 notes): past 0.7 they ran onto a flat branch (Bb2 -33 c at 0.8 whatever the lips: 0.86-0.95), and in play froze in level and colour above velocity 64 (Bb2 -31.3 dB from v90 to v127). The lips meeting harder or softer (`PJ_LIPCONTACT_LOUD_TUBA` 1-4, damping 0.7-2) did not help (-20 c at 0.7). The inward lip mode's share falling past mezzo-forte did (`FFForm::lip2Dyn` 1.5, `Calibration::lip2`), walked only where the note stops short without it: 3 capped (G1, G#1 at 0.50, F2 0.80); Bb2 now +14 dB to velocity 127, centroid 191 -> 286 Hz, in tune. The same lifts the trombone's 40 and 43, the trumpet's 52 and 53 and the horn's 43, 44, 46, 47 to 1.00 (the horn's form now has it too: its G2..B2 at velocity 127 5-6 dB louder, level with its D3). Pair: listen_tuba_ff (re-rendered).
 - [run] (high) **[partly fixed 2026-12-03: the slide pulls refitted by calibrating: A1 1+2 with no pull (its +52 flattened it, and a valve's slide cannot go in), Ab1 216 -> 150, C#2 186 -> 250; -note at 90: Ab1 -9 -> -4, A1 -41 -> -16, C#2 +20 -> +4 c (the calibration's centre +14/-21/+10, was -19/-48/+26); the brass tests pass. A1 still 16 c flat: its slot is so with either fingering. Not heard yet]** **[checked 2026-12-04 night: `-note` (dynamics 0.5) A1 55.0 Hz +1 c, Bb1 -2 c, the horn's F#2, G2, Bb2, B2 -4..-5 c (learned -17..+23 c: the ear and the lip curve take them in); the calibration still learns A1 -21 and Bb1 -17]** A1 is a quarter tone flat. `-inst tuba -cal`: MIDI 33 -48 c, MIDI 34 -17 c, MIDI 37 +26 c.
   `-inst tuba -note 33 -secs 2` printed "A1 target 55.0 Hz: played 53.7 Hz (-41 cents)". The test passes
@@ -5305,7 +5373,64 @@ mouthpiece volume standing for the cone's missing apex.
   dynamics is taken back by the calibration (the clarinet's steeper `PJ_REEDDYNLIP` 1.5 and 3: soft notes +20..+29 c, and its
   calibrated soft edge sum 13.5 -> 14.1, loud 31.7 -> 29.4). A soft sax player's other lever, the lip's damping on the reed
   (subtone) with less of the mouthpiece, is not in the model's dynamics; tried as the reed's damping x e^(-g (dyn - 0.5)) (alto, the clamps lifted): g 3 widens E4 from 4.7 to 6.2 dB, g 6 darkens only the softest edge (0.1: 1278 -> 862 Hz, -4 dB; 0.3 up as before), g 10 silences it: not kept. The oboe beats 7-26 % from 0.2 to 0.9; the bassoon's D3
-  passes its closing pressure at 0.9 (γ 1.05, shut 54 %).
+  passes its closing pressure at 0.9 (γ 1.05, shut 54 %). **[built 2026-12-06, off: the cause, measured with a reed probe (`PJ_REEDPROBE`, s between prints of γ, the
+  shut share, the opening, the level and the rms frequency) on `-ramp` (one opening, the breath x0.25 -> x3): the bite
+  scales the opening and the breath together, so γ hardly moves; and at one opening the breath moves the colour little
+  either, because on the cone the reed beats from its threshold on (an inverse bifurcation: the alto's E4 starts at γ
+  0.39 already shut 19 %, -18 dB, where the up-ramp's last silent step was -45; the closed share then set by the cone's
+  missing apex, Dalmont, Gilbert & Kergomard 2000's Helmholtz-motion analogy): E4 γ 0.39 -> 1.0 rms frequency 1648 ->
+  2413 Hz, x1.45, E3 none (~2000 throughout); a smaller opening (x0.5, x0.3) the same; a lower or less damped reed
+  hardly brighter at the loud end (the beating saturates the colour there). The lever is the lip's damping: the same ramp
+  with the reed's damping x3/x6/x10 E4 ~2100 -> 1740/1200/1000 Hz and 5-8 dB quieter, its threshold γ ~ 1 + 0.2 qr up
+  (0.36 -> 0.45 at x6, 0.55 at x10, E3 and E4 alike). The bite's progressive closing (the baritone's curling reed, contact 1,
+  meetAt 0.3) darkens every dynamics by ~40 %, not the soft side alone: not used. Built (`PJ_SAX_COLOUR` 1; 0 off), the
+  soft player's more lower lip and less mouthpiece, the subtone, softer than mezzo-forte: the reed's damping x e^(6 (0.5 -
+  dyn)) (`PJ_SAXC_SOFT`), no further than leaves the reed's corner fr/qr at 0.4 fr/f0 x the note's (`PJ_SAXC_CAP`: a high
+  note damped as a low one is lost; the subtone is the low register's), and the breath raised by (1 + 0.2 qr) as the
+  threshold rises (`PJ_SAXC_COMP`), the support a subtone needs. The calibration learns its lips over it as over the bite.
+  Dry `-seq`, four keys each (soprano 60/67/72/79, alto 52/58/64/71, tenor 47/53/60/67, baritone 40/46/52/59), v16 -> v127,
+  power-weighted centroid, off -> on: soprano x1.15 -> x1.26 (7.9 -> 9.7 dB), alto x1.17 -> x1.45 (7.9 -> 9.9), tenor
+  x1.14 -> x1.42 (7.7 -> 9.7), baritone x1.24 -> x1.63 (9.3 -> 11.2); where a note has a soft range of its own about x2
+  (alto F#3 697 -> 1253 Hz, E4 808 -> 1446; baritone G#2 321 -> 660, E3 304 -> 618), the loud side as before. Pitch:
+  within 6 c but the soprano's G5 at v16 (-19 c, its edge; -6 off) and the baritone's E2 (+20 c either way). Calibration:
+  no note fails; the mean softest dynamics soprano 0.26 -> 0.21, alto 0.32 -> 0.29, tenor 0.37 -> 0.36, the baritone 0.29 ->
+  0.36 (its 53-62 lose soft reach, 46-52 gain: its curling reed), the loud edges as they were. The soft keys 2-6 dB quieter
+  in a mix (the velocity rows not refitted: to do if it is turned on). Not reached: the alto's E3 and the notes whose
+  dynamics are mezzo-forte only (the lips at their range's end, §above), x2 over the whole family (from memory, not
+  checked). Tests woodwinds, played_notes, tuning, slurs, slur_stability, register_map, family, velocity_body with it on:
+  only `slurs`' "src/slur_data.h is what tools/slurs.py emit writes", which fails with it off too. Not heard]**
+- [sound] (low) **[built 2026-12-06, off: an experiment, the owner's "let's try it, it made cello more interesting"]** Does
+  the sax gain from the cymbal's energy transfer between modes (curved metal, von Karman)? Built `src/saxwall.{h,cc}`
+  (`PJ_SAX_WALL` 1 on; 0 default): the bell's last ~2.2 radii as a thin brass shell (h 0.55 mm x (r/50 mm)^0.3, the
+  alto's 0.49 mm, radius 34.5 mm, 97 mm long, 13 bore cells): the free rim's ovalling modes n 2..6 (alto 370, 1046,
+  2006, 3244, 4758 Hz, ring frequencies x `PJ_SAX_WALL_RIM` 2 for the bead and the flare: a judgement) and Donnell's
+  shell modes n 0..4 (n 2 3778, n 3 2051, n 4 1650 Hz), cos/sin pairs 0.4 % apart, damping ratio 0.004
+  (`PJ_SAX_WALL_ZETA`), 18 modes on the alto. Driven by the bore's cell pressures; the lobed modes only through the
+  bell's departure from round (`PJ_SAX_WALL_ASYM` 0.02 of the surface, a judgement), the breathing mode whole; by
+  reciprocity the wall's moving volume taken from the cells (`Bore::inject`) and radiated with the bell's. The
+  stretching: von Karman's |grad w|^4 energy on an 8 x 16 grid of the shapes' gradients (only hardens; hands energy
+  between modes by their triple products), scaled to the flat plate's strength at a motion of h (unrelaxed it was
+  ~3000 x that: a ring's lobed modes are inextensional) x `PJ_SAX_WALL_MEMB` 1; the curved shell's (w/R)|grad w|^2
+  term tried and left out (without the in-plane motion it softened the lobed modes into collapse from 1 % of h).
+  `PJ_SAX_WALL_GAIN` (1 physical) multiplies the compliance (stiffness, mass, stretching / gain): the wall's own sound
+  +20 log10 gain dB, its nonlinearity reached at 1/gain the pressure; the air column's load kept physical
+  (`PJ_SAX_WALL_LOAD` 1: grown, its sample-late feedback ran away near Nyquist). Symplectic sub-steps by the hardened
+  stiffness (`PJ_SAX_WALL_COUR` 0.8; 1.2 ran away at x300), the frequencies pre-warped. The calibration learns the bare
+  instrument (`SaxWall::calibrating`; the wall's knobs out of its key). Magnitudes, held notes, v30/64/127 (alto E3, E4;
+  tenor B2, C4): x1 the wall's sound -68..-78 dB under the note, the note's level within 0.06 dB, peak motion ~1e-3 h
+  (~0.4 um, the alto's E4 ff): the nonlinearity never reached (its gate 0.026 h). That matches Nief, Gautier, Dalmont &
+  Gilbert 2008 (a clarinet's or a sax's wall negligible but in special cases), Whitehouse 2003; Kausel/Moore's few dB
+  belong to thin brass bells with the player's lips, not a reed's cone. x30 -39..-49 dB; x300 -19..-29 dB, the note
+  within 0.4 dB, the wall's centroid ~1.4-1.7 kHz (the rim's n 3 and the shell's n 3-4), the nonlinear and the linear
+  wall alike but on the alto's E4 (x300: v30 -17 against -21 dB, energy moved between the pair) and the tenor's ff B2
+  (inharmonic share -13 against -25 dB); x1000 -9..-18 dB, the alto's E4 ff self-oscillating (+10 dB, its rim mode
+  at 1.66 kHz fed by the bell's pressure); x3000 runs away. So: physically nothing to hear; the energy transfer needs
+  the wall moving several h, x300 or more. Cost (one held voice, the machine loaded, best of 2): alto 172 -> 318 ns a
+  sample at x1 (the modes' steps), 6.1 us at x300 (the stretching every sub-step), 8.3 us at x1000; tenor 129 -> 246,
+  1.6 us, 2.2 us: x1 fits the real-time margin, the grown alto is ~30 % of a core. Off: the `-play` renders bit-identical to a
+  build without the wall (sax_alto.mid). Tests woodwinds, played_notes, tuning, family pass (off). Not heard.
+  `mpv /home/jyrki/pajupilli/listen/1206/saxbody/alto_before.wav /home/jyrki/pajupilli/listen/1206/saxbody/alto_wall_x1.wav /home/jyrki/pajupilli/listen/1206/saxbody/alto_wall_x300.wav`
+  `mpv /home/jyrki/pajupilli/listen/1206/saxbody/tenor_before.wav /home/jyrki/pajupilli/listen/1206/saxbody/tenor_wall_x1.wav /home/jyrki/pajupilli/listen/1206/saxbody/tenor_wall_x300.wav /home/jyrki/pajupilli/listen/1206/saxbody/tenor_wall_x1000.wav`
 
 #### oboe (GM 69)
 A narrow cone, a hole per semitone, two octave vents, a reed whose blades meet from the sides; staple and reed cavity fitted.
