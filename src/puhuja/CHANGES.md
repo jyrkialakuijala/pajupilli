@@ -103,6 +103,21 @@ A change with no entry here is a mistake.
   test asks -20), its pitch track the same to 1 c. Heard (the line alone, old against new): "they sound the
   same or new a little better" (2026-12-06): kept. The test now asks what it meant: no E-flat 4 standing 20 dB
   over the voice's floor round it (sung 46 dB, unsung 2.4 dB; 3.7 before).
+- 177 more 2026-12-06 (the author: "bring new parameters from puhuja to pajupilli"): the values of puhuja's `ab78ec4`
+  ("Forced-choice knob search, pass 2, knobs 307-487 deployed, both voices": x1.06 or /1.06 to the better side,
+  every reference voice of the Kennedy distance weighted the same from knob 308; 177 moved, 4 stayed; each made
+  puhuja's default by the author). The patch does not apply on its context here (its parent holds the two-passage
+  nose and the comment changes, not taken), so the values were copied by name: each changed knob's old value in
+  `470c02e` checked equal to this copy's before it was replaced (four of them stand two or three times, all
+  replaced). Files: english.cc (10), larynx.cc (1), line.cc (9), puhuja.cc (146 names, 153 places), string.cc (1),
+  tuned_defaults.h (10). Nothing else: `8ceb91d` (the nose in two passages, LINE_NASAL_SPLIT and its four
+  asymmetry knobs) stays out as before; ab78ec4 says its renders with LINE_NASAL_SPLIT 0 are those the search
+  scored, which is how this copy runs. Checked here: of the 3778 knobs in puhuja's ab78ec4 every one equals this
+  copy's but this copy's own (STRING_BULGE, STRING_BULGE_HZ and its @f, LINE_NOISE_RNG, LINE_TALL_*) and the five
+  of the nose split. Motivation as above. Judged by: puhuja's search on speech (after 400 knobs against cfef3e8:
+  dictionary +317, pairs -80, total +237, noise about +-65; not an independent gate). Here: the lead singer's
+  tests all pass (with PJ_SINGER_HARMONY=0 the unsung E-flat 4 +4.1 dB over its floor, was +2.4). A scat line
+  with thirds, old against new: 0.3-0.4 dB louder, peak 0.86 -> 0.91. Heard: "sounds very good" (2026-12-06): kept.
 
 ## How it is built
 
