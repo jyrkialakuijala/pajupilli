@@ -10342,8 +10342,13 @@ def lead_singer():
             sel = (f > hz * 2 ** (-0.5 / 12)) & (f < hz * 2 ** (0.5 / 12))
             k = np.argmax(sp * sel)
             return 1200 * math.log2(f[k] / hz), 20 * math.log10(sp[k] + 1e-12)
-        return r, x, peak(392.0), peak(311.13)
-    r, x, (cg, lg), (ce, le) = third({})
+        def stands(hz):
+            # a line sung stands as a peak over the voice's own floor round it (1 .. 2 semitones each side):
+            # 46 dB when sung; 2 .. 4 dB when not (the floor near a sung fundamental moves with the knobs)
+            ring = ((f > hz * 2 ** (-2 / 12)) & (f < hz * 2 ** (-1 / 12))) | ((f > hz * 2 ** (1 / 12)) & (f < hz * 2 ** (1.5 / 12)))
+            return peak(hz)[1] - 20 * math.log10(np.median(sp[ring]) + 1e-12)
+        return r, x, peak(392.0), peak(311.13), stands(311.13)
+    r, x, (cg, lg), (ce, le), _ = third({})
     named = re.search(r'harmony 1 sung by an? (\w+)', r.stderr)
     # (the harmony tunes by ear against the lead: the major third between pure, 386 c, and equal, 400 c)
     third_c = 400 + cg - ce
@@ -10369,9 +10374,9 @@ def lead_singer():
     k = np.argmax(sp * ((f > 300) & (f < 500)))
     cb = 1200 * math.log2(f[k] / 415.30)
     check('lead singer: the pitch wheel sung (G4 bent up a semitone: G#4 within 20 c)', np.isfinite(xb).all() and abs(cb) <= 20, f'{cb:+.0f} c from G#4')
-    r0, x0, (_, lg0), (_, le0) = third({'PJ_SINGER_HARMONY': '0'})
-    check('lead singer: PJ_SINGER_HARMONY=0 sings the top line only (E-flat 4 >= 20 dB under the G4)', 'harmony 1' not in r0.stderr and le0 - lg0 < -20,
-          f'E-flat 4 {le0 - lg0:+.1f} dB against G4')
+    r0, x0, (_, lg0), (_, le0), st0 = third({'PJ_SINGER_HARMONY': '0'})
+    check('lead singer: PJ_SINGER_HARMONY=0 sings the top line only (no E-flat 4 standing 20 dB over the voice\'s floor round it)',
+          'harmony 1' not in r0.stderr and st0 < 20, f'E-flat 4 {st0:+.1f} dB over its floor, {le0 - lg0:+.1f} dB against G4')
     # The key's velocity is the singer's effort (PJ_SINGER_VEL_DB): the same line at 20 sung softer than at 100 (by
     # 4 dB or more, after the voice's 2:1 hold; before 2026-12-05 the same level), its held G4 still in tune.
     def line_at(vel):

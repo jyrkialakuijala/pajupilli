@@ -100,9 +100,9 @@ A change with no entry here is a mistake.
   Here: the lead singer's tests pass but one. The sung G4 of the test's line in thirds (contralto) is 3 dB
   louder, its fundamental 5 dB weaker, and the floor between its harmonics near the fundamental 19 dB under it
   (30 before): with PJ_SINGER_HARMONY=0 the unsung E-flat 4 reads -19.8 dB against the G4 (-29.1 before; the
-  test asks -20), its pitch track the same to 1 c. The singer is a little noisier or rougher at the
-  fundamental; not heard. Open: hear it; if worse, find which of the knobs moved the floor (the string's
-  STRING_TOPMASS, STRING_TOPSTIFF, STRING_SHEAR, STRING_COLLISION, STRING_CSMOOTHMS first).
+  test asks -20), its pitch track the same to 1 c. Heard (the line alone, old against new): "they sound the
+  same or new a little better" (2026-12-06): kept. The test now asks what it meant: no E-flat 4 standing 20 dB
+  over the voice's floor round it (sung 46 dB, unsung 2.4 dB; 3.7 before).
 
 ## How it is built
 
