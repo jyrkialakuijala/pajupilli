@@ -85,6 +85,24 @@ A change with no entry here is a mistake.
   not an independent gate). Here: the lead singer's tests pass (`lead_singer`); a scatted line (voice-lead) 0.4 dB
   quieter over 17 s; the choir (voice-oohs) byte-identical, its singers not on these knobs. Not heard; the singers'
   practised data was learned before it.
+- 296 more 2026-12-06 (the author: "copy over the knobs from puhuja"; 1 of them new): the values of puhuja's `d2ff296`,
+  `38b0b2b` and `75a1fac` (2026-12-05/06, "Forced-choice knob search, pass 2", knobs 1-152 and 153-306, both
+  voices, x1.06 or /1.06 to the better side, kept when both sides scored 75 or more under the current value;
+  LINE_TH_X and LINE_D_X put back; each made puhuja's default by the author), applied as one patch from `cfef3e8`
+  to `75a1fac` (one hunk of string.cc by fuzz: its context is this copy's thickening line; one hunk of
+  tuned_defaults.h by hand, RED_S_P_V and RED_S_P_W: its context is upstream's STRING_BULGE_HZ@f). Files:
+  english.cc, larynx.cc, line.cc, puhuja.cc, string.cc, tuned_defaults.h. Nothing else: puhuja's `8ceb91d` (the
+  nose in two passages, code, on by default there), `d638a4d` (comments only) and `470c02e` (its search tools)
+  are not taken; the thickening defaults stay out as before. Checked here: of the 3773 knobs in puhuja's
+  75a1fac every one equals this copy's but this copy's own (STRING_BULGE, STRING_BULGE_HZ and its @f,
+  LINE_NOISE_RNG, the tall mouth's LINE_TALL_*). Motivation as above. Judged by: puhuja's search on speech
+  (after 300 knobs, against cfef3e8: dictionary +173, pairs -42, noise about +-65; not an independent gate).
+  Here: the lead singer's tests pass but one. The sung G4 of the test's line in thirds (contralto) is 3 dB
+  louder, its fundamental 5 dB weaker, and the floor between its harmonics near the fundamental 19 dB under it
+  (30 before): with PJ_SINGER_HARMONY=0 the unsung E-flat 4 reads -19.8 dB against the G4 (-29.1 before; the
+  test asks -20), its pitch track the same to 1 c. The singer is a little noisier or rougher at the
+  fundamental; not heard. Open: hear it; if worse, find which of the knobs moved the floor (the string's
+  STRING_TOPMASS, STRING_TOPSTIFF, STRING_SHEAR, STRING_COLLISION, STRING_CSMOOTHMS first).
 
 ## How it is built
 

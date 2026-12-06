@@ -441,7 +441,7 @@ constexpr float kAwGlide[3] = {470, 1120, 2400};  // the end of aʊ (450 1300: t
 // F2 930-1230 and F3 1440-1650 (puhuja 1380/1690, with the ɹ only 20 ms);
 // before i or ɪ ("century", "every") it stays schwa-like (F2 1240-1600).
 // (EN_ER_ONSET_SHARE / EN_ER_ONSET_PULL: ER agent 2026-11-11 lab knobs, 0.5 / 0.5 as before.)
-const float kErOnsetShare = param("EN_ER_ONSET_SHARE", 0.49831323f), kErOnsetPull = param("EN_ER_ONSET_PULL", 0.5f);
+const float kErOnsetShare = param("EN_ER_ONSET_SHARE", 0.4701068f), kErOnsetPull = param("EN_ER_ONSET_PULL", 0.5f);
 constexpr float kErOnsetFrontF2 = 1900.0f;
 constexpr float kGlideFallShare = 0.5f;  // a final diphthong's fall done by its glide's centre
 // Start of ɔɪ ("boy"): open, back and rounded, so the two vowels stay distinct
@@ -605,8 +605,8 @@ bool isFunctionWord(const std::string& w) {
 // Baseline at the phrase start, below the voice's base pitch: accents rise
 // above it and endings fall below, so the speaking pitch centres on the
 // base (at +1.9 every variation went up: a 92 Hz voice spoke at ~126 Hz; now ~95).
-const float kPhraseStart = param("EN_PHRASE_START", -4.6914862f);  // (PROS agent28: knob)
-const float kDeclination = param("EN_DECLINATION", -0.197976385f);  // (PROS agent28: knob)    // baseline change per syllable,
+const float kPhraseStart = param("EN_PHRASE_START", -4.4259305f);  // (PROS agent28: knob)
+const float kDeclination = param("EN_DECLINATION", -0.18677017f);  // (PROS agent28: knob)    // baseline change per syllable,
 constexpr float kDeclinationMin = -2.0f, kDeclinationMax = -6.5f;  // in total over a phrase
 constexpr float kParagraphStartLift = 0.67f;  // first sentence of a paragraph (st)
 constexpr float kSentenceStep = 0.33f, kSentenceStepMax = 0.67f;  // later sentences: lower
@@ -615,7 +615,7 @@ constexpr float kPhraseVariation = 0.5f;     // +- deterministic variation of ac
 // Accent sizes by meaning (see sayPhrase).
 const char* const kEmphatic[] = {"every", "only", "never", "all", "not", "no", "nothing", "none",
                                  "always", "first", "most", "very", "must", "don't", "can't", "cannot"};
-const float kEmphasisBoost = param("EN_EMPHASIS_BOOST", 2.04f);   // st (knob 2026-11-17: "not" too high, Jyrki)
+const float kEmphasisBoost = param("EN_EMPHASIS_BOOST", 1.9245283f);   // st (knob 2026-11-17: "not" too high, Jyrki)
 // Loaded, frightening words ("a far more iron tyranny"): EN_EMOTIVE 1 accents them like the emphatic words;
 // EN_EMOTIVE_DB / EN_EMOTIVE_LEN / EN_EMOTIVE_PITCH (st) make them louder, slower, darker (Jyrki 2026-11-10: the
 // raised pitch alone sounded "like question for a recipe for a cake").
@@ -630,11 +630,11 @@ bool isEmotiveWord(const std::string& t) {
 // st, the second at least kRepeatSecondAbove above it, falling kRepeatFall
 // within its vowel, after a pause of kRepeatPauseStops (~15 ms each).
 constexpr size_t kRepeatWithin = 5;
-const float kRepeatRise = param("EN_REPEAT_RISE", 2.0119736f), kRepeatSecondAbove = param("EN_REPEAT_ABOVE", 0.98165554f), kRepeatFall = param("EN_REPEAT_FALL", 3.04817f);
+const float kRepeatRise = param("EN_REPEAT_RISE", 1.8980883f), kRepeatSecondAbove = param("EN_REPEAT_ABOVE", 0.98165554f), kRepeatFall = param("EN_REPEAT_FALL", 3.04817f);
 const int kRepeatPauseStops = static_cast<int>(param("EN_REPEAT_PAUSE_STOPS", 3));  // Jyrki 2026-11-10: "to help them help themselves" confusing
 const float kRepeatSecondLen = param("EN_REPEAT_LEN", 1.0006443f);  // the repeated word's length x this
 constexpr float kQuoteLift = 1.0f;       // st: quoted speech
-const float kEmphaticFloor = param("EN_EMPHATIC_FLOOR", 0.8f);   // share of the first accent's height emphasis words reach
+const float kEmphaticFloor = param("EN_EMPHATIC_FLOOR", 0.848f);   // share of the first accent's height emphasis words reach
 constexpr float kLetScale = 0.8f;        // phrase-initial imperative "let"
 constexpr float kGivenScale = 0.7f;      // a word said within the last kRecentWords content words
 constexpr float kPrenuclearScale = 0.8f; // first of two adjacent accented words
@@ -654,7 +654,7 @@ constexpr float kMinAccent = 5.5f;
 const float kPostAccent = param("EN_POST_ACCENT", 0.19809987f);       // syllable after an accent keeps this share
 // Unaccented syllables between two accents: a single quick one sits on the
 // line, a longer run sags into a valley (st per syllable of the run, capped).
-const float kInterAccentSagPerSyl = param("EN_SAG_PER_SYL", 2.0046303f), kInterAccentSagMax = param("EN_SAG_MAX", 5.022295f);
+const float kInterAccentSagPerSyl = param("EN_SAG_PER_SYL", 2.1249081f), kInterAccentSagMax = param("EN_SAG_MAX", 5.022295f);
 constexpr float kSecondary = 1.0f;        // secondary stress in a content word
 const float kFinalLow = param("EN_FINAL_LOW", -7.17465f);        // end of a long or exclaimed statement
 const float kFinalLowShort = param("EN_FINAL_LOW_SHORT", -4.931189f);   // end of a short statement
@@ -805,7 +805,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
         // the same vowel inside the phrase (both voices), the 11labs readers' 1.19 (1.12-1.25).
         { static const float kFinVowelLen = param("EN_FINAL_VOWEL_LEN", 1.0f); if (phraseFinal && kFinVowelLen != 1.0f) prc *= kFinVowelLen; }
         // (PROS agent28: knobs EN_NONFINAL_SYL_VOWEL / EN_POLY_VOWEL; long words ran 1.3-1.4x the 11labs readers' relative length)
-        { static const float kNonFinSyl = param("EN_NONFINAL_SYL_VOWEL", 0.82533632f), kPoly = param("EN_POLY_VOWEL", 0.8f);
+        { static const float kNonFinSyl = param("EN_NONFINAL_SYL_VOWEL", 0.82533632f), kPoly = param("EN_POLY_VOWEL", 0.754717f);
         if (!inLastSyllable) prc *= kNonFinSyl;
         if (vowels > 1) prc *= kPoly; }
         if (!stressed) {
@@ -878,7 +878,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
           // errors, combo18). Lab (290 hard words, NG / M / N targets, both voices, seeded draw pairs): M 0.85 98 / 124 /
           // 110 -> 76 / 74 / 82 errors; M and NG 0.85 124 / 110 -> 83 / 84, words right 213 / 233 -> 254 / 266; 1.15
           // made it worse (162, 150: the nasal deleted). The murmur's own level re the vowel peak is unchanged.
-          static const float kPreFinalNgVowel = param("EN_PRE_FINAL_NG_VOWEL", 1.02f), kPreFinalMVowel = param("EN_PRE_FINAL_M_VOWEL", 1.0f);
+          static const float kPreFinalNgVowel = param("EN_PRE_FINAL_NG_VOWEL", 1.02f), kPreFinalMVowel = param("EN_PRE_FINAL_M_VOWEL", 1.06f);
           // (FN-PLACE agent27 round Y, lab; 1: as before) EN_PRE_FINAL_N_VOWEL the same before a word-final n.
           static const float kPreFinalNVowel = param("EN_PRE_FINAL_N_VOWEL", 0.94422201f);
           if (i + 2 == tok.size()) prc *= n == "NG" ? kPreFinalNgVowel : n == "M" ? kPreFinalMVowel : n == "N" ? kPreFinalNVowel : 1.0f;
@@ -1660,8 +1660,8 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
             // RED_FW_LEN), its vowels x RED_FW_V more, its consonants x RED_FW_C more. 11labs' "the" "to" "a" "in" "and"
             // "that" "is" take 1.3-1.9 / 1000 of the passage's phone time each, puhuja's 0.6-1.2 (Kokoro 1.0-1.6).
             static const float kFw = param("RED_FW_LEN", 1.0005155f), kFwF = param("RED_FW_LEN_F", -1.0f),
-                               kFwV = param("RED_FW_V", 0.78431374f), kFwC = param("RED_FW_C", 1.110572f),
-                               kFwVF = param("RED_FW_V_F", 1.02190513f), kFwCF = param("RED_FW_C_F", 0.9779405f);  // (the female's; < 0: as the male's)
+                               kFwV = param("RED_FW_V", 0.78431374f), kFwC = param("RED_FW_C", 1.1772063f),
+                               kFwVF = param("RED_FW_V_F", 1.02190513f), kFwCF = param("RED_FW_C_F", 1.0366169f);  // (the female's; < 0: as the male's)
             if (!phrase_[w].accent && static_cast<int>(w) != lastWordWithVowel) {
               const bool fem = synth_.female();
               // (RED_FW_VL: its long vowels and diphthongs uː ɑː iː ɔː ɝ aɪ aʊ ɔɪ eɪ oʊ instead, < 0: RED_FW_V; RED_FW_H: its h
@@ -2145,11 +2145,11 @@ void applyForeign(std::vector<EnglishReader::Word>& phrase, const ForeignWord (&
 }
 
 // Loudness shape of a phrase (dB, vowels).
-const float kArcStartDb = param("EN_ARC_START_DB", 1.029201f), kArcEndDb = param("EN_ARC_END_DB", -2.0244407f);  // (-3: with the end release too steep)
+const float kArcStartDb = param("EN_ARC_START_DB", 1.029201f), kArcEndDb = param("EN_ARC_END_DB", -2.1459072f);  // (-3: with the end release too steep)
 static const float kCreakBelow = param("EN_CREAK_BELOW", -6.5f);  // st: statement endings this low get creaky voice (-5: nearly all)
 constexpr float kPressedAccent = 0.9f, kLaxUnstressed = 1.08f, kLaxFinal = 1.12f;  // glottal opening
 const float kAccentDb = param("EN_ACCENT_DB", 1.4829888f), kFunctionWordDb = param("EN_FUNC_WORD_DB", -1.4705882f);
-const float kSecondaryDb = param("kSecondaryDb", -4.0344977f), kUnstressedDb = param("kUnstressedDb", 2.071088f);
+const float kSecondaryDb = param("kSecondaryDb", -4.0344977f), kUnstressedDb = param("kUnstressedDb", 1.9538567f);
 const float kSecondaryPreDb = param("kSecondaryPreDb", 2.929806f);  // a secondary stress before the primary (see the level rule; Jyrki 2026-11-06: "gen-sp4 is the best, but probably sp3 would be better", then "sp3 is better"; kennedy Whisper 788 vs 798)
 const float kSecondaryVowelLength = param("kSecondaryVowelLength", 1.3609469f) /* cost 0.0307218938484690 wobble */ /* 1.19 from the timing search made the secondary-stress syllable as long as the primary */, kInitialRLength = 1.0f;
 // A word-initial ɹ before a vowel ("revolution", "republics", "rights") is a
@@ -2179,7 +2179,7 @@ constexpr float kGlideBeforeVowel = 0.4f;  // a diphthong's glide before a vowel
 // "mortal, the t is weird").
 const float kFlapSyllabicL = param("EN_FLAP_SYLLABIC_L", 1.0f);
 const float kFlapping = param("kFlapping", 0.0f);  // 1: the American flap of t/d between vowels
-const float kFlapMs = param("kFlapMs", 18.442127) /* cost 0.0294516433593330 n13-timing-w30 */;  // a flap's closure  // the n of -tion (ʃn̩) carries the syllable
+const float kFlapMs = param("kFlapMs", 19.548655) /* cost 0.0294516433593330 n13-timing-w30 */;  // a flap's closure  // the n of -tion (ʃn̩) carries the syllable
 // Vowel lengthening (see sayPhrase): factor at 50 ms, change per ms, floor.
 const float kVowelLength50 = param("kVowelLength50", 1.6174974f) /* cost 0.0307218938484690 wobble */, kVowelLengthSlope = -0.0029f, kVowelLengthMin = param("kVowelLengthMin", 0.773f) /* cost 0.0307218938484690 wobble */;
 
@@ -2275,7 +2275,7 @@ float bgStep(float a, float b, float x) {
   return t * t * (3.0f - 2.0f * t);
 }
 float bgStartTo() { static const float v = param("EN_BG_START_TO", 0.15244794f); return v; }
-float bgFinalFrom() { static const float v = param("EN_BG_FINAL_FROM", 0.705906956f); return v; }
+float bgFinalFrom() { static const float v = param("EN_BG_FINAL_FROM", 0.74826134f); return v; }
 }  // namespace
 
 void EnglishReader::planBreaths() {
@@ -2847,7 +2847,7 @@ void EnglishReader::sayPhrase(char end) {
   // content-function contrast is not raised. Connected speech only (2+ words; the dictionary unchanged).
   static const float kGaccMix = param("EN_GACC_MIX", 1.0239433f), kGaccAt = param("EN_GACC_AT", 0.43616923f),
                      kGaccLo0 = param("EN_GACC_LO0", 0.92620517f), kGaccLo1 = param("EN_GACC_LO1", 0.64526034f),
-                     kGaccNuc = param("EN_GACC_NUC", 0.9829189f), kGaccH = param("EN_GACC_H", 1.25f);
+                     kGaccNuc = param("EN_GACC_NUC", 0.9829189f), kGaccH = param("EN_GACC_H", 1.17924528f);
   std::vector<float> gaccPos;
   const float gaccH0 = accentHeight;
   if (kGaccMix > 0 && phrase_.size() > 1) {
@@ -3900,7 +3900,7 @@ void EnglishReader::sayPhrase(char end) {
           // last word 3.2 under the group's mean), puhuja 1.9 (1.2).
           {
             static const float kBgDb = param("EN_BG_DB", 0.0f), kAirDb = param("EN_AIR_DB", 0.0f),
-                               kBgFinDb = param("EN_BG_FINAL_DB", 0.9791288f), kBgStartDb = param("EN_BG_START_DB", 0.8f);
+                               kBgFinDb = param("EN_BG_FINAL_DB", 0.9791288f), kBgStartDb = param("EN_BG_START_DB", 0.848f);
             if ((kBgDb != 0 || kAirDb != 0 || kBgFinDb != 0 || kBgStartDb != 0) && w < wordGroupPos_.size()) {
               const float g = wordGroupPos_[w];
               db += kBgDb * (0.5f - g) + kAirDb * (wordAirU_[w] - 0.5f) +
@@ -3911,14 +3911,14 @@ void EnglishReader::sayPhrase(char end) {
           // EN_SFINAL_DB, a comma phrase's last word + EN_CFINAL_DB: against the 11labs Kennedy readings puhuja's
           // phrase-initial words were 2.5 dB too soft and its sentence-final words 1.9 dB (comma-final 0.7) too loud.
           {
-            static const float kPinitDb = param("EN_PINIT_DB", -1.47627347f), kSfinDb = param("EN_SFINAL_DB", -1.4795522f),
+            static const float kPinitDb = param("EN_PINIT_DB", -1.3927108f), kSfinDb = param("EN_SFINAL_DB", -1.4795522f),
                                kCfinDb = param("EN_CFINAL_DB", -0.49019608f);
             if (w == 0 && phrase_.size() > 1) db += kPinitDb;
             if (w + 1 == phrase_.size() && phrase_.size() > 1) db += sentenceEnd_ ? kSfinDb : kCfinDb;
           }
           if (phrase_[w].accent && vn[strlen(vn) - 1] == '1') db += kAccentDb;
           else if (!phrase_[w].accent) db += kFunctionWordDb;
-          { static const float kEmoDb = param("EN_EMOTIVE_DB", 1.5f); if (kEmoDb != 0 && isEmotiveWord(phrase_[w].text)) db += kEmoDb; }
+          { static const float kEmoDb = param("EN_EMOTIVE_DB", 1.41509434f); if (kEmoDb != 0 && isEmotiveWord(phrase_[w].text)) db += kEmoDb; }
           if (ay && k == 0) db += kAyADb;
           // (OW-2 agent26 round X, lab; 0: as before) oʊ's ʊ level + EN_OW_U_DB, before an l of its word + EN_OWL_U_DB.
           { static const float kOwUDb = param("EN_OW_U_DB", 0.0f), kOwlUDb = param("EN_OWL_U_DB", 0.0f);

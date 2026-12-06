@@ -20,8 +20,8 @@ constexpr float kM2PiL = -2.0f * kPiL;
 // Wall per unit area (Ishizaka, Flanagan & Matsudaira 1975): mass (g/cm^2),
 // resistance (dyn s/cm^3), stiffness (dyn/cm^3).
 const float kLungR = param("LINE_LUNG_R", 7.149122f) /* cost Whisper 852 composite 23.90/26.04 92b-cheap9 */, kLungRInv = 1.0f / kLungR;  // the respiratory system's DC resistance (dyn s/cm^5)
-const float kWallMass = param("LINE_WALL_M", 1.0450999f) /* cost Whisper 852 composite 23.90/26.04 92b-cheap9 */, kWallMassInv = 1.0f / kWallMass;
-const float kNoiseSt = param("LINE_NOISE_ST", 0.0707841477f);         // Strouhal number of the noise corners (0: the fixed LINE_NOISE_HP; 0.1 on 2026-11-04: the s spectrum near Kokoro's, Whisper neutral)
+const float kWallMass = param("LINE_WALL_M", 0.98594326f) /* cost Whisper 852 composite 23.90/26.04 92b-cheap9 */, kWallMassInv = 1.0f / kWallMass;
+const float kNoiseSt = param("LINE_NOISE_ST", 0.07503119f);         // Strouhal number of the noise corners (0: the fixed LINE_NOISE_HP; 0.1 on 2026-11-04: the s spectrum near Kokoro's, Whisper neutral)
 const float kNoiseLpRatio = param("LINE_NOISE_LPR", 10.192124f);  // (2.5 -> 10 on 2026-11-04: in a 1.3-octave band the noise's peak hopped 0.30 octave per 10 ms frame, the readers' 0.06-0.08: the "zipping, zonking, pinging" Jyrki heard; at 10: 0.11; Whisper neutral)
 const float kNoiseStSmoothGMs = param("LINE_NOISE_ST_SMOOTH_G_MS", 15.001933f);  // 2026-11-05: the glottal jet's corner smoothed over this alone (ms; < 0: LINE_NOISE_ST_SMOOTH_MS). Its corner zips 200 <-> 12000 Hz once per pitch period in every voiced sound.
 const float kNoiseStSmoothFMs = param("LINE_NOISE_ST_SMOOTH_F_MS", -1.0f);  // ... the constriction's jet's
@@ -40,7 +40,7 @@ const float kGlottisLength = param("LINE_GLOTTIS_L", 1.3100727f);  // the glotti
 // readers' is level or brighter). <= 0: LINE_NOISE_LPR; the floor in Hz.
 const float kGlottalLpRatio = param("LINE_GLOTTAL_LPR", -1.0f);
 const float kGlottalLpMin = param("LINE_GLOTTAL_LPMIN", 0.0f);
-const float kSlitWidth = param("LINE_SLIT_W", 0.9962687f);         // a fricative slit's width (cm): its height = area / this
+const float kSlitWidth = param("LINE_SLIT_W", 1.0560448f);         // a fricative slit's width (cm): its height = area / this
 const float kWallRadiate = param("LINE_WALL_RADIATE", 10.251009f);  // the walls' volume velocity radiated with the lips' (0: not; 2026-11-04: 10 with LINE_VOICED_SOFT 2, d words right 24 -> 28 of 108, the vowels 2-4 dB less bright above 1 kHz)
 const float kWallDamp = param("LINE_WALL_B", 1.019e+04f) /* cost 0.0308115287161875 wobble */;
 const float kWallStiff = param("LINE_WALL_K", 3.0e5f);
@@ -59,7 +59,7 @@ constexpr float kMu = 1.86e-4f;
 // whistling between phonemes (2026-11-03). A resistance on the high-passed
 // flow, du/dt = -2 pi B u_hp: B Hz of bandwidth well above the corner, half of
 // it at the corner, little at F1. Passive (Re{s/(s+wc)} >= 0), so stable.
-const float kHfBandwidth = param("LINE_HF_BW", 101.453446f) /* cost 5.3123456789012345 schwa-run2-kokoro-dB */;  // Hz added well above the corner
+const float kHfBandwidth = param("LINE_HF_BW", 107.54065f) /* cost 5.3123456789012345 schwa-run2-kokoro-dB */;  // Hz added well above the corner
 const float kHfCorner = param("LINE_HF_FC", 3000.0f) /* cost 1814 whisper-run1-phon_err */;    // Hz
 
 void TransmissionLine::hfLoss(int nb) {
@@ -273,7 +273,7 @@ const float kVelumScale = param("LINE_VELUM", 6.17866302f) /* cost 1814 whisper-
 // than the oral one (Jyrki 2026-11-02: "the nasal tract may be longer,
 // perhaps 3 cm, than the mouth tract"); anatomical values 12-12.5 cm would
 // make it 4-4.6 cm longer.
-const float kNasalLength = param("LINE_NASAL_CM", 12.392948f);
+const float kNasalLength = param("LINE_NASAL_CM", 13.136525f);
 const float kReynoldsCrit = param("LINE_RE_CRIT", 1400.0f);  // 1800 until 2026-11-06: the voiced z's jet (Re 800-1600) never hissed, "is" heard as "in"; 1400 with LINE_AG_Z 0.16, LINE_Z_AC 1 (zA): Whisper 801 -> 853, Jyrki "sounded good"
 const float kFricA0 = param("LINE_FRIC_A0", 0.11444974f);  // the frication source at full strength below this constriction area (cm^2; the widest slit, ð, is 0.084) ...
 const float kFricA1 = param("LINE_FRIC_A1", 0.21137255f) /* cost 1814 whisper-run1-phon_err */;  // ... and silent above this (the approximants: 0.25-0.35; at 0.3 the r after a vowel, 0.25 cm^2, still hissed +17 dB)
@@ -425,9 +425,9 @@ void VocalTractLine::init(float fs, float nasalScale) {
   // sphenoid ones near 1-1.5 kHz; without them the line's n carried 1-2 kHz
   // only 17 dB under its low band, Kokoro 27-45, and "known" was "whole").
   {
-    static const float v1 = param("LINE_SINUS1_V", 21.657403f), a1 = param("LINE_SINUS1_A", 0.10478747f), l1 = param("LINE_SINUS1_L", 0.58892083f);
+    static const float v1 = param("LINE_SINUS1_V", 21.657403f), a1 = param("LINE_SINUS1_A", 0.098856103f), l1 = param("LINE_SINUS1_L", 0.6242561f);
     static const float v2 = param("LINE_SINUS2_V", 0.0f), a2 = param("LINE_SINUS2_A", 0.09755848f), l2 = param("LINE_SINUS2_L", 0.48846771f);
-    static const float q = param("LINE_SINUS_Q", 5.0f);
+    static const float q = param("LINE_SINUS_Q", 5.3f);
     // The maxillary pair as two cavities, one LINE_SINUS1_SPLIT times the other's volume (0: one cavity for both).
     // Jyrki 2026-11-10: "make one sinus 12 % larger in volume than the other". Each half gets half the neck, so the
     // pair's mean resonance stays near the single cavity's and the two zeros part by sqrt(split).
@@ -1000,7 +1000,7 @@ float VocalTractLine::substep(float u0) {
   bool physOn = false;
   if (kExpPhys > 0) {
     static const float kExpC = param("LINE_EXPAND_C", 3.0e-3f), kExpR = param("LINE_EXPAND_R", 15.0f), kExpM = param("LINE_EXPAND_M", 0.002f),
-                       kExpRet = param("LINE_EXPAND_RET", 5.0f), kExpAmin = param("LINE_EXPAND_AMIN", 0.5f), kExpFRef = param("LINE_EXPAND_FREF", 0.0f);
+                       kExpRet = param("LINE_EXPAND_RET", 4.716981f), kExpAmin = param("LINE_EXPAND_AMIN", 0.5f), kExpFRef = param("LINE_EXPAND_FREF", 0.0f);
     // (a closure only: through a z or ð the sink stays the servo's relief valve above LINE_EXPAND_HOLD of the lungs;
     // the element there drew 3-5 cm^3 out of the fricative, "Fees." "These." "Cruise.": the dictionary's final z)
     const bool on = expandFlow_ > 0 && expandClosure_;
@@ -1160,9 +1160,9 @@ void VocalTractLine::setNasalGeom(float portA, float cavA, float nostA, float en
 }
 
 void VocalTractLine::setSinusScale(float vx1, float vx2, float qx) {  // (NASAL2 agent33; the init's sinus layout)
-  const float v1 = param("LINE_SINUS1_V", 21.657403f), a1 = param("LINE_SINUS1_A", 0.10478747f), l1 = param("LINE_SINUS1_L", 0.58892083f);
+  const float v1 = param("LINE_SINUS1_V", 21.657403f), a1 = param("LINE_SINUS1_A", 0.098856103f), l1 = param("LINE_SINUS1_L", 0.6242561f);
   const float v2 = param("LINE_SINUS2_V", 0.0f), a2 = param("LINE_SINUS2_A", 0.09755848f), l2 = param("LINE_SINUS2_L", 0.48846771f);
-  const float q = param("LINE_SINUS_Q", 5.0f) * qx;
+  const float q = param("LINE_SINUS_Q", 5.3f) * qx;
   const float split = param("LINE_SINUS1_SPLIT", 1.09803922f);
   int i = 0;
   if (v1 > 0 && split > 0) {
