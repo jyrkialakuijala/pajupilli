@@ -125,6 +125,7 @@
 #include <vector>
 
 #include "lyrics.h"
+#include "singline.h"
 
 struct SingerTrim;  // (a practised note: src/singer_data.h)
 
@@ -247,6 +248,12 @@ class JazzSinger {
   // PJ_SINGER_PRACTICE_VOICE: one voice; PJ_SINGER_PRACTICE_JOBS: how many processes.)
   // Writes src/singer_data.h (jobs processes; 0: one a core). Returns 0 if it went well.
   static int practise(const char* outPath, int jobs);
+  // The dynamics practice (./pajupilli -singer-dynamics; SingerDesign.md 5.3, PracticingSinging.md 4): each voice
+  // (PJ_SINGER_PRACTICE_VOICE: one; else the mezzo and the baritone) sings a held "ah" on every key of its
+  // range at eleven breath pressures from a tenth to 2.6 times the usual, in the classical school, through the
+  // singing's own path; the level and the brightness it comes out at are written to src/singerdyn_data.h. With
+  // that table a wanted level becomes the pressure that gives it (PJ_SINGER_DYN).
+  static int practiseDynamics(const char* outPath);
 
   // One note's syllable. cons: up to two consonants before the beat ('d', 'b', 't', 'p', 'k', 'g',
   // 'l', 'w', 'j', 'n', 'm', 's'; 0: none); nucleus: what is sung on the note ('a' ah, 'u' oo,
@@ -270,7 +277,7 @@ class JazzSinger {
                           const std::vector<double>& sungAt, std::vector<double>* vowelAt, double* lead) const;
   // A note's vibrato as the singer will make it (len: its sung length, s): the depth (cents; 0: none), when in
   // the note it begins (s), its rate (Hz), and whether it begins slower and quickens.
-  void vibOf(int index, double len, double* depth, double* delay, double* hz, bool* quicken) const;
+  void vibOf(int index, double len, double* depth, double* delay, double* hz, bool* quicken, bool* straightOut = nullptr) const;
   // A meeting (meet()): on note `note`, from `from` to `to` (s of the rendering), the vibrato drawn with `pull`
   // to a wheel of `hz` whose odometer is 0 at `from`.
   struct Meet { int note; double from, to, hz, pull; };
@@ -292,9 +299,34 @@ class JazzSinger {
   std::vector<char> newSyl_, lastOfSyl_;
   LyricLang lang_ = LyricLang::kGerman;
   void weigh(Style style);
+  // The line (src/singline.h; SingerDesign.md 3, 4.1): what the singer means over the whole part, solved once
+  // before it is sung. Its rows in use: L (the director's levels, hairpins and swells as gestures; a level
+  // changed at once between two notes as a jump), W (each syllable's push), the vibrato's urge and extent, and
+  // the mouth's opening.
+  void buildLine();
+  // What the reading finds before the line is built: the dissonances leaned on, each phrase's goal and how sure
+  // it is, and the singer's clock (the notes' beginnings moved against the written times; clock_: by how much, s).
+  void findLeans();
+  void findGoals();
+  void leanClock();
+  struct Goal { int phrase, note; double sure; };
+  std::vector<Goal> goal_;
+  std::vector<char> leanOn_;
+  std::vector<float> clock_;
+  // The mouth's opening a note asks for by its pitch and the school (the line's open row's target).
+  float mouthOf(int index) const;
+  // (setScore: what the singer hears of the others at each note, as a level against its usual one in the piece,
+  // dB; and the piece's own middle mark, as the part's median velocity)
+  std::vector<float> heardDb_;
+  float midVel_ = 80;
+  std::vector<float> diss_;  // (setScore: how dissonant each note is against the other parts under it, 0 .. 1)
+  std::vector<char> released_;  // (buildLine: the note is let go at its end, PJ_SINGER_RELEASE)
+  std::vector<char> vibOn_;  // (buildLine: each note's vibrato goes on into the next note, no easing at its end)
+  SingLine line_;
   // (the practice's trials: a way for every change of note, a trim for every note, or nothing practised used at all)
   const Way* tryWay_ = nullptr;
   int tryWayAt_ = 1;  // (which note of the phrase the way tried leads into)
+  float forcePress_ = 0;  // (the dynamics practice: the breath's pressure, in place of the level's)
   const ::SingerTrim* tryNote_ = nullptr;
   bool tryNoteSet_ = false, plain_ = false, noLevel_ = false;
   std::vector<float> weight_;    // each syllable's weight, 0 (unweighted) .. 1
@@ -321,6 +353,7 @@ class JazzSinger {
   std::shared_ptr<void> bank_, headBank_;  // the resonators after the voice (render())
   uint32_t salt_ = 0;
   double lastEnd_ = -1e9;  // when the last phrase's last note ended (s)
+  mutable std::vector<double> sungLen_;  // take(): how long each note's word sounded in the sound it returned, from its vowel's beginning (s; -1: not known)
   mutable double breathEnd_ = 0;  // take(): where the breath in ends in the sound it returned (s)
 };
 

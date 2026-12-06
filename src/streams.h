@@ -224,6 +224,14 @@ enum class Stream : uint16_t {
   kBowRosin = 214,  // bass.cc Bass::seedBands (the bow's rosin coat: each band's friction and the coat along the hair, PJ_BOW_ROSIN_VAR/_ALONG; by the voice)
   kOrnament = 215,  // director.cc planOrnaments (which of the places that may take an ornament take one, PJ_ORNAMENTS; by the channel)
   kBowOvertone = 216,  // bass.cc Bass::tune (a solo bowed or plucked string's overtones, each its own: by the open string, the draw and the overtone; was the hand-made (1 << 40) | (f << 16) | (salt << 8) | k. A section's seats keep kBowOvertoneSeat)
+  kPianoHands = 217,  // midifile.cc pianoHands (a score's pianist: the melody's lead and each finger's scatter in a chord; by the channel)
+  kBodyLobes = 218,  // bassbody.cc BassBody::setLobes (each body mode's own lobes: its first- and second-order directions, PJ_BODY_LOBES; by the voice)
+  kBodyBank = 219,  // bodybank.h BodyBank::init (a body's upper resonances: places, shares, directions; by the seat's seed, 7 + seat; was the hand-composed (12345 << 32) | seed)
+  kBowOvertoneVoice = 220,  // bass.cc Bass::restring's overtone characters for a solo bowed instrument that is not the render's voice 0 (two violins in a quartet drew alike on kBowOvertone; voice 0 keeps kBowOvertone's chosen draw)
+  kStringsTurn = 221,  // bassinst.h/.cc BassModel's motion as the player plays (the body's sway and nod; PJ_STRINGS_MOVE; by the voice)
+  kBodyBankVoice = 222,  // bodybank.h BodyBank::init by Bass::seed (a bowed body's upper resonances drawn by the voice: two violins of a quartet no longer alike; kBodyBank's 7 + seat before)
+  kBodyTwist = 223,  // bass.cc Bass::twistInit (the top's twisting modes, the twist and CBR: their frequencies and Q within the design's ranges; PJ_BODY_TWIST; by the voice)
+  kSingLineWander = 224,  // singline.cc SingLine::solve (each row's own small wander, SingerDesign.md 3.8; by the singer and the row; 222 at first, which kBodyBankVoice holds)
 };
 
 }  // namespace pajupilli
