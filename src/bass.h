@@ -52,6 +52,7 @@
 
 #include "bassbody.h"
 #include "bodybank.h"
+#include "knob.h"
 #include "rng.h"
 
 namespace pajupilli {
@@ -210,6 +211,23 @@ class Bass {
   // along the bridge's crown at its notch: the outer strings partly towards
   // the top.
   void bow(int s, double speed, double force, double where, double rise = 0.02, double riseForce = 0);
+  // The next stroke on string s lands (PJ_BOW_LAND; the owner, 2026-12-06: "the violin teacher shows that the bow should
+  // 'land' on the string like an airplane when a new note is started, I hear our string instruments having a bit more
+  // brutal start"): the speed and the weight come in together, each in two stages (an S, no corner at the touch), the
+  // weight's of 0.41 x lead x t, the speed's of 0.41 x t, the speed from `arrive` x its own; their ratio stays in
+  // Schelleng's window all the way (the bow drawn before its weight, arrive 0.5, whistled 100-300 ms longer).
+  // The next stroke on string s bites (the owner's paste, 2026-12-06, on martele, colle and fouette): the bow pressed
+  // at rest, `press` x the stroke's weight, for `pinch` s (the hair biting into the string: no sound), then pulled to
+  // `kick` x the stroke's speed in `acc` s; the string held by the static friction until it breaks free (the bite's
+  // click: the stored pull let go as one corner), then the weight let go to the stroke's in `rel` s ("pronation must
+  // release instantaneously at the moment of breakaway") and the speed back to the stroke's over `decay` s. pinch 0:
+  // thrown (fouette): the weight there at the touch, let go at once, the bow already fast.
+  void biteNext(int s, double press, double pinch, double kick, double acc, double rel, double decay) {
+    Str& t = str_[s];
+    t.nBite = true, t.nBiteP = float(press), t.nBiteTp = float(pinch), t.nBiteK = float(kick), t.nBiteAcc = float(acc);
+    t.nBiteRel = float(rel), t.nBiteDecay = float(decay);
+  }
+  void landNext(int s, double t, double arrive) { str_[s].landT = float(t), str_[s].landArrive = float(arrive); }
   // The hair's tilt, 0 .. 1 (before bow()): flat (0), all of the ribbon on the string, pressed
   // evenly: a loud stroke near the bridge; tilted (1), the stick leaning towards the fingerboard,
   // only its far 40 % touching, pressed hardest at its edge furthest from the bridge: pianissimo,
@@ -278,20 +296,39 @@ class Bass {
   double slipEar() const { return spec_.slipEar >= 0 ? spec_.slipEar : nBand_ > 1 ? 1.2 : 0; }
   // Another player's instrument of the same kind (Voice::seed): its own rosin and hair.
   void seed(unsigned s) {
+    voice_ = s;  // (the overtones' characters: a solo instrument but the first its own, Stream::kBowOvertoneVoice)
     rng_.reseed(streamSeed(Stream::kBowNoise, s));
     if (nBand_ > 1) seedBands(s);
+    // (the body's modes' own lobes, drawn by the voice: BassBody::setLobes; PJ_BODY_LOBES the strength G, 0: none;
+    // 0.6 heard on the Sarabande and a quartet, "with lobes sounds better", 2026-12-06)
+    static const float kLobes = float(knob("PJ_BODY_LOBES", 0.6));
+    if (kLobes > 0) {
+      lobeMix();
+      body_.setLobes(s, kLobes);
+    }
+    if (bank_.on() || bankKappa_ > 0) bankInit(s);  // (the upper resonances by the voice: Stream::kBodyBankVoice)
+    if (twistScale_ > 0) twistInit(s);  // (the twisting modes by the voice: Stream::kBodyTwist)
   }
+  void lobeMix() { body_.setLobeMix(micFar_ / farLevel_, micHole_ / holeLevel_, micPickup_ / pickupLevel_, micTop_ / topLevel_); }
   // The strings' height over the fingerboard, x the instrument's (1): low (0.4)
   // and the strings graze the board (the growl); high (1.4): clean.
   void setAction(double scale);
   // The microphones' shares: far away, close to an f-hole, a bridge pickup.
   void setMics(double far, double fhole, double pickup) {
     micFar_ = float(far); micHole_ = float(fhole); micPickup_ = float(pickup);
+    if (body_.lobesWanted()) lobeMix();
   }
   float sample(float testForce = 0);
   float side() const { return side_; }
   // The body's sound along its three axes (BassBody::dipole), on the far sound's scale.
-  float dipole(int k) const { return rest_ ? 0.0f : dipScale_ * (body_.dipole(k) + bankG_ * bank_.dipole(k)) / farLevel_; }
+  // Parts 3 .. 7 (dipoleParts() 8): the body's modes' second-order lobes; 0 .. 2 take their first order too
+  // (BassBody::setLobes, PJ_BODY_LOBES), on the scale of the microphones' mix they are shares of (setLobeMix).
+  float dipole(int k) const {
+    if (rest_) return 0.0f;
+    const float lobe = body_.lobesWanted() ? body_.lobe(k) : 0.0f;
+    return k < 3 ? dipScale_ * (body_.dipole(k) + bankG_ * bank_.dipole(k)) / farLevel_ + lobe : lobe;
+  }
+  int dipoleParts() const { return body_.lobesWanted() ? 8 : 3; }
   float footForce() const { return footForce_; }  // the bridge's bass foot on the top (N)  // left = sample + side, right = sample - side
   void reset();  // everything at rest (after a NaN)
   BassBody& body() { return body_; }
@@ -322,6 +359,15 @@ class Bass {
     float bowBright = 1, bowBrightAt = 1;  // the bow's reach against bowWmax now; as the shape was made
     float bowTurn = 0;  // (a change of direction under way: the speed it came from)
     float bowVm = 0, bowK2 = 0;  // (the paintbrush turn, PJ_ARCO_BRUSH: the arm's speed the hand's trails; its rate)
+    // (the landing, landNext: the weight in two stages from nothing, bowFm the first; bowKL their rate; landing while
+    // it settles; landT / landArrive what the next start asks)
+    float bowFm = 0, bowKL = 0, bowKLV = 0, landT = 0, landArrive = 0, landClock = 0, landDur = 0;
+    bool landing = false;
+    // (the bite, biteNext: pinch (the weight x biteP at rest for biteTp), the kick (to biteK x the speed in biteAcc),
+    // the weight let go to the stroke's in biteRel once the string breaks free, the speed back in biteDecay)
+    float biteP = 0, biteTp = 0, biteK = 1, biteAcc = 0, biteRel = 0, biteDecay = 0, biteClock = 0;
+    float nBiteP = 0, nBiteTp = 0, nBiteK = 1, nBiteAcc = 0, nBiteRel = 0, nBiteDecay = 0;
+    bool biting = false, biteFree = false, nBite = false;
     double bowDist = 0;
     bool bowOn = false, slipping = true;
     unsigned releases = 0;  // the string's releases from the hair (stick to slip), counted on (BowPlayer's ear)
@@ -407,6 +453,25 @@ class Bass {
   BassBody body_;
   BodyBank bank_;      // the body's upper resonances (BassSpec::bankGain)
   float bankG_ = 0;
+  // The bank's band, its Q, and how strongly the bridge feels it (BodyBank::setFeel; PJ_BANK_FEEL x the design's kappa,
+  // bankKappa_; 0: heard only). The cello and the double bass have one only when felt (their grids hold to ~400 /
+  // ~250 Hz, their plates' modes denser: one per 35 / 18 Hz; heard x PJ_BANK_LOWGAIN, 0 until heard).
+  double bankLo_ = 0, bankHi_ = 0, bankStep_ = 80, bankQ_ = 35, bankCorner_ = 4500, bankKappa_ = 0;
+  void bankInit(uint32_t voice);
+  // The top's twisting modes (PJ_BODY_TWIST, the scale of their admittance; 0: none; the owner, 2026-12-06: "whatever
+  // is the twisting mode of the top plate should have the largest impact on the slippage"): the twist (the bouts
+  // turning against each other) and CBR (the C-bouts shearing, the plates twisting against each other), which the
+  // grid, its plates held at the ribs, cannot make. The bow's sideways pull rocks the bridge, its feet press by turns,
+  // and these take it: driven by the feet's difference alone, moving them so (felt: the strings' bridge, the slip),
+  // radiating next to nothing (the catalogue's "boring" radiators). Each player's within the design's ranges.
+  BodyBank twist_;
+  double twistScale_ = 0;
+  void twistInit(uint32_t voice);
+  // The feet's motion as the strings' bridge feels it: the body's, the bank's when felt, the twisting modes'.
+  float footBW() const { return body_.bassFootW() + bank_.bassFootW() + twist_.bassFootW(); }
+  float footTW() const { return body_.trebleFootW() + bank_.trebleFootW() + twist_.trebleFootW(); }
+  float footBV() const { return body_.bassFootV() + bank_.bassFootV() + twist_.bassFootV(); }
+  float footTV() const { return body_.trebleFootV() + bank_.trebleFootV() + twist_.trebleFootV(); }
   Str str_[kStrings];
   int ctl_ = 0;
   // The bridge's top (a mass on the legs) and the tailpiece.
@@ -417,6 +482,7 @@ class Bass {
   double action_ = 1;
   float prevVy_ = 0, prevVz_ = 0, footForce_ = 0, prevFootV_ = 0;
   double skin_ = 1;
+  unsigned voice_ = 0;  // (seed: this render's voice number)
   unsigned seat_ = 0;  // (vary: a section's instrument; 0 the solo one)
   int nextFinger_ = 0;
   Rng rng_{streamSeed(Stream::kBowNoise)};  // (each seat its own: vary)

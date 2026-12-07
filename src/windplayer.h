@@ -54,14 +54,26 @@ class WindPlayer : public Performer {
   double velAccent_ = 0, velDyn_ = 0, velDynTarget_ = 0;
   // (a held part's accent the attack's alone (bodyNext): the air at the key's velocity for PJ_VELBODY_HOLD, then
   // let go to the body's; armBody after velDynTarget_ is set, with the body velocity asked, 0: none)
+  // (and the body's course over the note, bodyCourseNext: the body's velocity moving after the attack, src/bodycourse.h)
   double bodyDyn_ = 0, bodyIn_ = -1;
+  BodyCourse course_;
+  double courseAge_ = 0;
   void armBody(int body) {
     static const double kHold = knob("PJ_VELBODY_HOLD", 0.04);
     bodyIn_ = -1;
+    course_ = body > 0 ? nextCourse_ : BodyCourse{};
+    nextCourse_ = BodyCourse{};
+    courseAge_ = 0;
     if (body > 0) bodyDyn_ = kVelDyn_ * (body - 64) / 63.0, bodyIn_ = kHold;
   }
   void followVelocity(double dt) {
-    if (bodyIn_ >= 0 && (bodyIn_ -= dt) < 0) velDynTarget_ = bodyDyn_;
+    // (the course led by the air's own lag, below: PJ_BELL_LEAD s)
+    static const double kLead = knob("PJ_BELL_LEAD", 0.04);
+    if (course_.on()) {
+      courseAge_ += dt;
+      if (bodyIn_ < 0) velDynTarget_ = bodyDyn_ + kVelDyn_ * course_.at(courseAge_ + kLead) / 63.0;
+    }
+    if (bodyIn_ >= 0 && (bodyIn_ -= dt) < 0) velDynTarget_ = bodyDyn_ + kVelDyn_ * course_.at(courseAge_ + kLead) / 63.0;
     velDyn_ += (1 - std::exp(-dt / 0.06)) * (velDynTarget_ - velDyn_);
   }
   // (each instrument's own figures: the pressure's law with the dynamics, the velocity's share, the scale)

@@ -166,7 +166,11 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   // 98 cm^3/s never engaged at sung pitches. It was 0.6: in running notes that overshot after
   // every change of note; measured on a soprano line 2026-11-26, the median miss 20 c at 0.6,
   // 12 c at 0.3, 9 c at 0.15, 16 c at 0.05)
-  static const float kShare = float(knobD("PJ_SINGER_EAR", 0.2)), kVib = float(knobD("PJ_SINGER_EAR_VIB", 3));
+  static const float kShare = float(knobD("PJ_SINGER_EAR", 0.2)), kVib = float(knobD("PJ_SINGER_EAR_VIB", 0.5));
+  // (PJ_SINGER_EAR_VIB 0.5, from 3, with PJ_SINGER_EAR_FLOW below, 2026-12-07: a soft note on a fifth of the breath
+  // swings the flow by 1.4 to 2.3 cm^3/s only and its mean is under 5, so the ear neither timed nor corrected it:
+  // the baritone's A3 71 to 85 cents flat from pp down, the mezzo's A4 26 to 72. With both: within 2 cents on
+  // every mark of the ladder pppp .. ffff.)
   // A low voice's ear by the clock (the author, 2026-11-28: "debug baritone tuning"). The share is per cycle of
   // the folds, so a correction that takes the soprano 8 ms at 600 Hz takes the baritone 40 ms at 110 Hz: his short
   // notes (0.15 to 0.2 s), begun 50 to 150 cents off after a consonant, were still 10 to 30 cents off through
@@ -187,6 +191,10 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
     if (mid < kEarHz) share = std::min(0.5f, 1 - std::pow(1 - kShare, kEarHz / mid));
   }
   s.setPitchControl(share, kVib);
+  // (the controller times the voice's cycles from a mean flow of PJ_SINGER_EAR_FLOW, 0.5, on: the speaker's 5 left a
+  // pianissimo's small flow without it)
+  static const float kEarFlow = float(knobD("PJ_SINGER_EAR_FLOW", 0.5));
+  s.setPitchFlowMin(kEarFlow);
   // (the larynx low and still: 0.6 cm longer a tract, no rise in s k g r; to be set by ear)
   static const float kLarynxLow = float(knobD("PJ_SINGER_LARYNX_LOW", 0.6)), kLarynxRaise = float(knobD("PJ_SINGER_LARYNX_RAISE", 0));
   s.setLarynx(vt.tractCm + (kLarynxLow - 0.6f) + larynxCm, kLarynxRaise);
@@ -232,7 +240,9 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   s.setPitchSmoothing(kPitchEps);
   // (the speaker's slow random pitch drift, about 20 cents: half of it left (0.3 at first; the author, 2026-11-27: "add more random drift, perhaps up it to 0.5 of the speakers"); with the lighter folds of the
   // soprano, 0.16 for 0.2, the middle of her long notes wanders 4 cents for 8 and her vowels are 3 dB cleaner)
-  static const float kDrift = float(knobD("PJ_SINGER_DRIFT", 0.5));
+  // (the owner, 2026-12-07: "if there is an intentional 'detuning' approach in pajupilli's voice, we may want to make it
+  // 10x less intensive (related possibly to the control system about pitch)": 0.05, from 0.5)
+  static const float kDrift = float(knobD("PJ_SINGER_DRIFT", 0.05));
   // A subharmonic (the author, 2026-11-27: "perhaps a -20 db subharmonic on soprano voice would make it more
   // realistic"): alternate cycles of the folds a little stronger and weaker, which puts a partial at half the
   // pitch. PJ_SINGER_SUB: the alternation (the soprano's by default, 0 for the others; 0: none).
@@ -546,7 +556,7 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
   // doubling) and dying away since its beginning (0.8 s); against the median of it over the part, dB. And the
   // piece's middle mark: the part's median velocity.
   {
-    heardDb_.assign(note_.size(), 0.0f);
+    heardDb_.assign(note_.size(), -99.0f);  // (-99: nothing to hear, the singer alone)
     std::vector<double> lv(note_.size(), -99.0);
     for (size_t i = 0; i < note_.size(); ++i) {
       const SungNote& sn = note_[i];
@@ -562,7 +572,7 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
     if (!sorted.empty()) {
       std::sort(sorted.begin(), sorted.end());
       const double mid = sorted[sorted.size() / 2];
-      for (size_t i = 0; i < note_.size(); ++i) heardDb_[i] = lv[i] > -90 ? float(std::clamp(lv[i] - mid, -15.0, 15.0)) : -15.0f;
+      for (size_t i = 0; i < note_.size(); ++i) heardDb_[i] = lv[i] > -90 ? float(std::clamp(lv[i] - mid, -15.0, 15.0)) : -99.0f;
     }
     std::vector<int> vels;
     for (const SungNote& sn : note_) vels.push_back(sn.vel);
@@ -575,7 +585,9 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
   // cents up on every note, except one the spectra have pulled 6 cents or more down (a major third
   // locking under its chord, which pushed sharp would beat).
   {
-    static const float kBuoy = float(knobD("PJ_SINGER_BUOY_C", 5));
+    // (the owner, 2026-12-07: "if there is an intentional 'detuning' approach in pajupilli's voice, we may want to make
+    // it 10x less intensive": 0.5 cents, from 5)
+    static const float kBuoy = float(knobD("PJ_SINGER_BUOY_C", 0.5));
     for (SungNote& sn : note_)
       if (sn.cents > -6 || tunedToMaqam()) sn.cents += tunedToMaqam() ? 0.0f : kBuoy;
   }
@@ -995,7 +1007,7 @@ int JazzSinger::practiseDynamics(const char* outPath) {
   // the mezzo's A4 nothing under 19 dB below its mezzo forte: pppp, ppp and pp alike)
   float ladder[kSingerDynSteps];
   for (int k = 0; k < kSingerDynSteps; ++k) ladder[k] = float(0.105 * std::pow(2.6 / 0.105, k / double(kSingerDynSteps - 1)));
-  struct Row { std::string voice; int key; float db[kSingerDynSteps], bright[kSingerDynSteps]; };
+  struct Row { std::string voice; int key; float db[kSingerDynSteps], bright[kSingerDynSteps], cents[kSingerDynSteps]; };
   std::vector<Row> rows;
   for (const std::string& name : voices) {
     JazzSinger probe;
@@ -1007,7 +1019,7 @@ int JazzSinger::practiseDynamics(const char* outPath) {
     std::vector<int> keys;
     for (int key = v.lo; key <= v.hi; ++key) keys.push_back(key);  // (every key: the level at one pressure differs by several dB between neighbours)
     for (int key : keys) {
-      Row row{name, key, {}, {}};
+      Row row{name, key, {}, {}, {}};
       for (int k = 0; k < kSingerDynSteps; ++k) {
         JazzSinger js;
         js.voice_ = probe.voice_;
@@ -1052,8 +1064,34 @@ int JazzSinger::practiseDynamics(const char* outPath) {
         }
         const double count = std::max<double>(1, double(i1) - double(i0));
         row.db[k] = float(10 * std::log10(all / count + 1e-20));
+        // (the pitch: the lag near the key's period at which the steady part agrees best with itself, to a
+        // fraction of a sample by a parabola through the three lags round it)
+        {
+          const double period = kFs / (440 * std::exp2((key - 69) / 12.0));
+          const int l0 = int(period * 0.85), l1 = int(period * 1.18) + 1;
+          std::vector<double> r(l1 - l0 + 1, 0.0);
+          for (int lag = l0; lag <= l1; ++lag) {
+            double sum = 0, e1 = 0, e2 = 0;
+            for (size_t i = i0; i + lag < i1; ++i) sum += double(pcm[i]) * pcm[i + lag], e1 += double(pcm[i]) * pcm[i], e2 += double(pcm[i + lag]) * pcm[i + lag];
+            r[lag - l0] = sum / std::sqrt(e1 * e2 + 1e-30);
+          }
+          int best = 1;
+          for (int q = 1; q + 1 < int(r.size()); ++q)
+            if (r[q] > r[best]) best = q;
+          const double den = r[best - 1] - 2 * r[best] + r[best + 1];
+          const double lag = l0 + best + (std::fabs(den) > 1e-12 ? 0.5 * (r[best - 1] - r[best + 1]) / den : 0.0);
+          row.cents[k] = float(1200 * std::log2(period / lag));
+        }
         row.bright[k] = float(10 * std::log10((high + 1e-20) / (low + 1e-20)));
-        std::fprintf(stderr, "-singer-dynamics: %s key %d pressure %.2f: %.1f dB, brightness %.1f dB\n", name.c_str(), key, ladder[k], row.db[k], row.bright[k]);
+        std::fprintf(stderr, "-singer-dynamics: %s key %d pressure %.2f: %.1f dB, brightness %.1f dB, %+.0f cents\n", name.c_str(), key, ladder[k], row.db[k], row.bright[k], row.cents[k]);
+      }
+      // (the pitch against the one at the usual pressure, the ladder's step nearest 1: what the pressure alone does)
+      {
+        int ref = 0;
+        for (int k = 1; k < kSingerDynSteps; ++k)
+          if (std::fabs(std::log(ladder[k])) < std::fabs(std::log(ladder[ref]))) ref = k;
+        const float at1 = row.cents[ref];
+        for (int k = 0; k < kSingerDynSteps; ++k) row.cents[k] -= at1;
       }
       rows.push_back(row);
     }
@@ -1062,10 +1100,11 @@ int JazzSinger::practiseDynamics(const char* outPath) {
   if (!f) return 1;
   std::fprintf(f, "// The lead singer's dynamics as practised (./pajupilli -singer-dynamics; src/jazzsinger.cc practiseDynamics):\n"
                   "// for a voice and a key, the level (dB) and the brightness (dB: over 1 kHz against under it) a held \"ah\" comes\n"
-                  "// out at for each breath pressure of the ladder. Empty until practised: the singer then keeps its old mapping.\n"
+                  "// out at for each breath pressure of the ladder, and how far its pitch is from the one at the usual pressure (cents).\n"
+                  "// Empty until practised: the singer then keeps its old mapping.\n"
                   "#ifndef PAJUPILLI_SINGERDYN_DATA_H_\n#define PAJUPILLI_SINGERDYN_DATA_H_\n\n"
                   "constexpr int kSingerDynSteps = %d;\n"
-                  "struct SingerDynRow { const char* voice; int key; float press[kSingerDynSteps], db[kSingerDynSteps], bright[kSingerDynSteps]; };\n"
+                  "struct SingerDynRow { const char* voice; int key; float press[kSingerDynSteps], db[kSingerDynSteps], bright[kSingerDynSteps], cents[kSingerDynSteps]; };\n"
                   "static const SingerDynRow kSingerDyn[] = {\n", kSingerDynSteps);
   for (const Row& r : rows) {
     std::fprintf(f, "    {\"%s\", %d, {", r.voice.c_str(), r.key);
@@ -1074,9 +1113,11 @@ int JazzSinger::practiseDynamics(const char* outPath) {
     for (int k = 0; k < kSingerDynSteps; ++k) std::fprintf(f, "%s%.2ff", k ? ", " : "", r.db[k]);
     std::fprintf(f, "}, {");
     for (int k = 0; k < kSingerDynSteps; ++k) std::fprintf(f, "%s%.2ff", k ? ", " : "", r.bright[k]);
+    std::fprintf(f, "}, {");
+    for (int k = 0; k < kSingerDynSteps; ++k) std::fprintf(f, "%s%.1ff", k ? ", " : "", r.cents[k]);
     std::fprintf(f, "}},\n");
   }
-  std::fprintf(f, "    {\"\", 0, {}, {}, {}},\n};\n\n#endif  // PAJUPILLI_SINGERDYN_DATA_H_\n");
+  std::fprintf(f, "    {\"\", 0, {}, {}, {}, {}},\n};\n\n#endif  // PAJUPILLI_SINGERDYN_DATA_H_\n");
   std::fclose(f);
   return 0;
 }
@@ -2044,15 +2085,16 @@ std::vector<const SingerDynRow*> dynRows(const char* voice) {
 
 // The level (dB) a voice gives on a key at a pressure, by its rows: between two keys and two pressures (the
 // pressure by its logarithm), the ends held.
-double dynDb(const std::vector<const SingerDynRow*>& rows, double key, double press) {
+double dynOf(const std::vector<const SingerDynRow*>& rows, double key, double press, bool cents) {
   auto at = [&](const SingerDynRow& r) {
-    if (press <= r.press[0]) return double(r.db[0]);
+    const float* v = cents ? r.cents : r.db;
+    if (press <= r.press[0]) return double(v[0]);
     for (int k = 1; k < kSingerDynSteps; ++k)
       if (press <= r.press[k]) {
         const double x = std::log(press / r.press[k - 1]) / std::log(r.press[k] / r.press[k - 1]);
-        return r.db[k - 1] + x * (r.db[k] - r.db[k - 1]);
+        return v[k - 1] + x * (v[k] - v[k - 1]);
       }
-    return double(r.db[kSingerDynSteps - 1]);
+    return double(v[kSingerDynSteps - 1]);
   };
   size_t hi = 0;
   while (hi < rows.size() && rows[hi]->key < key) ++hi;
@@ -2061,11 +2103,23 @@ double dynDb(const std::vector<const SingerDynRow*>& rows, double key, double pr
   const double x = (key - rows[hi - 1]->key) / double(rows[hi]->key - rows[hi - 1]->key);
   return at(*rows[hi - 1]) + x * (at(*rows[hi]) - at(*rows[hi - 1]));
 }
+double dynDb(const std::vector<const SingerDynRow*>& rows, double key, double press) { return dynOf(rows, key, press, false); }
+
 
 // The pressure that gives a level on a key: the level rises with the pressure over the ladder as practised (a row
 // is made to: practiseDynamics), so by halving. A level outside what the voice has there: the nearest it has.
 double dynPress(const std::vector<const SingerDynRow*>& rows, double key, double db) {
   double lo = rows.front()->press[0], hi = rows.front()->press[kSingerDynSteps - 1];
+  // (the voice's soft limit near this key: under the lowest pressure from which the pitch stays within
+  // PJ_SINGER_DYN_FLOOR_C, 15 cents, of its place on the keys beside it, the voice does not hold its pitch: it
+  // sings no softer than that. The range closes at the soft end, as a singer's does.)
+  static const double kFloorC = knobD("PJ_SINGER_DYN_FLOOR_C", 15);
+  for (const SingerDynRow* r : rows) {
+    if (std::fabs(r->key - key) > 1.01) continue;
+    int k = kSingerDynSteps - 1;
+    while (k > 0 && std::fabs(r->cents[k - 1]) <= kFloorC) --k;
+    lo = std::max(lo, 1.17 * r->press[k]);  // (half a step of the ladder over it: at the step itself a note may still waver)
+  }
   if (db <= dynDb(rows, key, lo)) return lo;
   if (db >= dynDb(rows, key, hi)) return hi;
   for (int it = 0; it < 30; ++it) {
@@ -2387,7 +2441,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       // (PJ_SINGER_DYN_RANGE, 0.7, x the marks' steps: at 1 a pp is 18 dB under mezzo forte and a ff 10 over, a
       // trained singer's widest; 0.7 is a first value for a song with a piano, for the ear to move)
       static const double kDynRange = knobD("PJ_SINGER_DYN_RANGE", 0.7);
-      static const double kDynAnchor = knobD("PJ_SINGER_DYN_ANCHOR", 0.33), kBalance = knobD("PJ_SINGER_BALANCE", 1), kBalanceDb = knobD("PJ_SINGER_BALANCE_DB", 3);
+      static const double kDynAnchor = knobD("PJ_SINGER_DYN_ANCHOR", 0.33), kBalance = knobD("PJ_SINGER_BALANCE", 1), kBalanceDb = knobD("PJ_SINGER_BALANCE_DB", 6);
       const std::vector<const SingerDynRow*> dyn = kDyn && lined && !scat ? dynRows(kVoices[voice_].name) : std::vector<const SingerDynRow*>();
       // (mezzo forte on this key: the level the old mapping's pressure gives over the voice's keys, as a straight
       // line through them by the key, PJ_SINGER_DYN_EVEN, 1: the voice even from key to key, where at one
@@ -2415,9 +2469,9 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         // it: a soft song is sung at a soloist's level, its marks steps round that)
         double want = kDynAnchor * markDb(midVel_) + kDynRange * (markDb(n.vel) - markDb(midVel_)) + kDynDrama * kDramaDb * (L - 0.5) + kWeightDb * (W - 0.4);
         // (and listening: the singer's level against its usual one in the piece does not fall more than
-        // PJ_SINGER_BALANCE_DB, 3, under the others' against theirs: where they grow, it grows with them; the
+        // PJ_SINGER_BALANCE_DB, 6, under the others' against theirs: where they grow, it grows with them; the
         // soloist is not left under the accompaniment. PJ_SINGER_BALANCE=0: not.)
-        if (kBalance > 0 && size_t(p.first + j) < heardDb_.size())
+        if (kBalance > 0 && size_t(p.first + j) < heardDb_.size() && heardDb_[p.first + j] > -90)
           want = std::max(want, kDynAnchor * markDb(midVel_) + kBalance * (heardDb_[p.first + j] - kBalanceDb));
         return float(dynPress(dyn, n.key, dynMf + want));
       };
@@ -2552,7 +2606,8 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         static const float kAhMix = float(knobD("PJ_SINGER_AH", 0.2) / 0.7);
         // (the file's pitch wheel at this point of the song: setBend)
         if (!bend_.empty()) aim += bendAt(n.on + (t - t0));
-        put({t, (lined ? sung(n.on + x * span) : press(level, w0 + (w1 - w0) * ease) * velPress(n.vel)) * breath * pulse * (lined ? line_.at(LineRow::kSupport, n.on + x * span) : 1.0f) * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f), float(lined ? line_.at(LineRow::kExtent, n.on + x * span) * std::max(0.0f, line_.at(LineRow::kUrge, n.on + x * span)) * (vibOn_[p.first + j] ? 1.0 : std::clamp((len - x * len) / 0.06, 0.0, 1.0)) : depth * grow * (push ? 1.0 : 0.5)), float(hzNow), aim, std::min(1.0f, open + kHeadOpen + kAhMix), adduct * (lined ? 1 + 0.6f * line_.at(LineRow::kAir, n.on + x * span) : 1.0f), neutral, front, tall});
+        const float blown = (lined ? sung(n.on + x * span) : press(level, w0 + (w1 - w0) * ease) * velPress(n.vel)) * breath * pulse * (lined ? line_.at(LineRow::kSupport, n.on + x * span) : 1.0f) * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f);
+        put({t, blown, float(lined ? line_.at(LineRow::kExtent, n.on + x * span) * std::max(0.0f, line_.at(LineRow::kUrge, n.on + x * span)) * (vibOn_[p.first + j] ? 1.0 : std::clamp((len - x * len) / 0.06, 0.0, 1.0)) : depth * grow * (push ? 1.0 : 0.5)), float(hzNow), aim, std::min(1.0f, open + kHeadOpen + kAhMix), adduct * (lined ? 1 + 0.6f * line_.at(LineRow::kAir, n.on + x * span) : 1.0f), neutral, front, tall});
       }
     }
     s.setExpression(std::move(ex));

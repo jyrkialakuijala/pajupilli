@@ -466,7 +466,7 @@ void Ensemble::shareRender(float* left, float* right, int n) {
 
 // A player's key, at once (the section's own dealing: not the ensemble's, which gives a key to
 // one voice).
-void Ensemble::drive(int slot, int pitch, int velocity, bool on, int body) {
+void Ensemble::drive(int slot, int pitch, int velocity, bool on, int body, const BodyCourse* course) {
   Slot& s = f_[slot];
   if (!on) {
     s.held = std::max(0, s.held - 1);
@@ -486,7 +486,9 @@ void Ensemble::drive(int slot, int pitch, int velocity, bool on, int body) {
     s.vgTau = s.held ? 0.06 : 0.005;
     s.vgAt = now_;
     s.vgBody = 0;
-    if (!pizz && body > 0 && body != velocity) {  // (the accent the attack's: bodyNext)
+    s.course = !pizz && body > 0 && course ? *course : BodyCourse{}, s.vgVel = body, s.vgPitch = pitch;
+    if (s.course.speaks) s.vgTau = 0.01;  // (a bell group's first note: its attack speaks at once, out of the last one's fall)
+    if (!pizz && body > 0 && (body != velocity || s.course.on())) {  // (the accent the attack's: bodyNext; its course)
       s.vgFull = s.vgTo;
       s.vgBody = fastPow(10.0, velocityGainDb(s.v->instrument(), body, pitch) / 20);
     }
@@ -494,6 +496,7 @@ void Ensemble::drive(int slot, int pitch, int velocity, bool on, int body) {
   } else if (velGain_) {
     velocity = velocityRemap(s.v->instrument(), velocity, pitch);
   }
+  if (body > 0 && !pizz && course && course->on()) s.v->player().bodyCourseNext(*course);
   if (body > 0 && !pizz) s.v->player().bodyNext(body);
   ++s.held;
   s.lastNote = pitch;

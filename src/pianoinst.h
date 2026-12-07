@@ -180,6 +180,15 @@ class PianoPlayer : public Performer {
     pedalRng_ = Rng(streamSeed(Stream::kPianoPedal, s));  // (voice 0 as before: its instance 0)
   }
   static double hammerSpeed(double velocity, double dynamics, double top = 5.35);  // m/s (velocity 1 .. 127)
+  // The half pedal's law, the grand's (PJ_PIANO_HALFPEDAL, _HALFLO 38, _HALFHI 76), shared by every piano whose
+  // pedal lifts the dampers on a rail (the electric grand's too): from the sustain controller cc, the share of the
+  // dampers' weight the rail carries (0 .. 1, Piano::damperCarry), and whether they are lifted clear (cc >= hi).
+  struct HalfPedal {
+    double lo, hi;
+    double carry(int cc) const { return cc >= hi ? 0.0 : std::clamp((cc - lo) / (hi - lo), 0.0, 1.0); }
+    bool lifted(int cc) const { return cc >= hi; }
+  };
+  static const HalfPedal& halfPedal();
   void foot(int kind, double strength) { m_.foot(kind, strength); }
   void breath(bool in, double secs, double strength) { m_.breath(in, secs, strength); }
   // The soft pedal (CC 67): a grand's una corda; an upright's moves the hammers nearer (a softer blow, the

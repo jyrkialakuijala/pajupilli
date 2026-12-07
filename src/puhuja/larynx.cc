@@ -370,7 +370,7 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   // command (93 Hz for 126; the whole sentence a drone, 2026-11-02).
   bool cycleMark = false;
   if (u < 0.5f * flowMean_) belowHalf_ = true;
-  else if (belowHalf_ && u > flowMean_ && flowMean_ > 5.0f) {
+  else if (belowHalf_ && u > flowMean_ && flowMean_ > (c.pitchFlowMin >= 0 ? c.pitchFlowMin : 5.0f)) {
     belowHalf_ = false;
     cycleMark = true;
   }

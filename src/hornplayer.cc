@@ -823,7 +823,8 @@ void HornPlayer::render(float* out, int n) {
       }
     }
     if (airIn_.on()) for (int j = 0; j < m; ++j) out[i + j] += airIn_.sample();
-    if (horn_.beamBands() > 0) horn_.feedBeam(out + i, m);  // (the finished sound, the bell's bands for the room)
+    // (the finished sound, the bell's bands for the room; a resampled model's at the output's rate instead: Performer::project)
+    if (horn_.beamBands() > 0 && !horn_.beamAtOut()) horn_.feedBeam(out + i, m);
   }
 }
 

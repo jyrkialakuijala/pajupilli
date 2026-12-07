@@ -49,6 +49,9 @@ class Voice {
   // Its sound along its three axes (Tube::takeDipole) and those axes in the room, or null.
   const float* dipole(int n, int k);
   const float* dipoleAxes() const;
+  const float* dipoleBeam() const;  // (Tube::dipoleBeam)
+  void face(double yaw);             // (Tube::face)
+  int dipoleParts() const;  // (3, or 8 with the second order: Tube::dipoleParts)
   // Its parts at their own places (Tube::parts), or none.
   int parts() const;
   const float* partPlaces() const;

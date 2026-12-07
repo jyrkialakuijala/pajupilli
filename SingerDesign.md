@@ -1270,6 +1270,30 @@ new [O]: a before and after renders the commit before.
      before (mezzo A4, baritone A3; pppp = ppp = pp), 33 dB now at `PJ_SINGER_DYN_RANGE` 0.7 (pp 13-14 dB under
      mf, ff 7.5 over; at 1: pp 20 under, ff 10.5 over, 43-45 dB in all). In the songs the voice alone: Gute
      Nacht (a pp song) 7 dB softer at its median, Après un rêve 2 dB louder with a wider spread.
+   - Corrected 2026-12-07, the owner: "there is nothing absolute about pppp and ffff, they relate to their musical
+     context and they can be different decibel amounts, also -- all the musicians need to collaborate for the pppp
+     and ffff feelings, director needs to balance things out there, but also musicians need themselves constantly
+     listen and balanced themselves, a solist should not be below the accompaniment in a usual case". So: a mark
+     is its step from the piece's own middle mark (the part's median velocity), and that middle sits only
+     `PJ_SINGER_DYN_ANCHOR` 0.33 of its way from mezzo forte: a pp song is sung at a soloist's level, its marks
+     steps round it. And the singer listens: at each note the others' loudness against their usual one in the
+     piece (setScore, `heardDb_`); the singer's level against its own usual one does not fall more than
+     `PJ_SINGER_BALANCE_DB` 6 under that. First values; the director's part of the balance (the ensemble's
+     levels for a mark's feeling) is not built. Gute Nacht's voice alone is now at its old median (-11.8 for
+     -12.3 dB) with a wider spread (quartiles -16.1 .. -7.3 for -16.1 .. -8.6).
+   - Found on the ladder, 2026-12-07: soft notes were flat, the baritone's A3 71 to 85 cents from pp down, the
+     mezzo's A4 26 to 72 (and the old singer's pp wandered +50 to +80). The folds' pitch control neither timed a
+     small flow's cycles (mean flow under 5 cm^3/s) nor learned from a small swing (under 3). With
+     `PJ_SINGER_EAR_FLOW` 0.5 (new in src/puhuja, CHANGES.md) and `PJ_SINGER_EAR_VIB` 0.5: every mark of both
+     ladders within 1 cent. The practice measures the pitch too (the table's cents); a key's softest pressure is
+     the lowest that stays within 15 cents (`PJ_SINGER_DYN_FLOOR_C`): only the lowest step on the top keys, and
+     the mezzo's G#5 and A5 further up. The ladder now, voice alone: mezzo A4 pppp .. ffff -25.1 -22.9 -20.0
+     -13.2 -10.4 -6.4 -1.1 0.8 4.7 5.9 dB, baritone A3 -20.6 -18.3 -15.9 -8.8 -5.7 -2.4 3.0 5.2 8.9 10.5.
+   - The intended pitch offsets a tenth of what they were (the owner, 2026-12-07: "if there is an intentional
+     'detuning' approach in pajupilli's voice, we may want to make it 10x less intensive"): the slow random
+     drift `PJ_SINGER_DRIFT` 0.05 (0.5), the lean above the pitch `PJ_SINGER_BUOY_C` 0.5 cents (5).
+   - Heard 2026-12-07 on Après un rêve (apres_un_reve_dyn3.wav: all of the above): "seems nicest", "approved!".
+     Kept as the defaults.
    - Measured and still to do: the colour does not follow the level. Over 40 dB of level the sound over 1 kHz
      against under it moves 1 to 6 dB; a voice brightens faster than it grows. That is the body's other
      controls (closure, mass, the mouth by level, the larynx: section 12, row 2), next. At the softest marks

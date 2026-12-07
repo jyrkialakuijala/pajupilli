@@ -238,6 +238,25 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
     // (a section seated as it sits: the brass section's rows, src/brasssect.cc)
     for (int i = 0; i < n; ++i)
       if (members[i].x < 1e8) x[i] = members[i].x;
+    // The bowed strings face where they look: two or more of them their conductor, or the middle of their arc, a point
+    // ahead of their middle (the owner, 2026-12-06: "violinists and viola players, cellos and double basses are in a semi
+    // circle ot several cocentric semi circles around the director, this means that their dipole, quadrupole and
+    // multipole/beaming modes point not towards the listener"); one alone the listener. The point: 0.4 of their span ahead
+    // (1.5 .. 3.5 m; a quartet's ~1.6 m, an orchestra's strings 3.5 m), each turned by atan((x - middle) / ahead)
+    // (PJ_STRINGS_FACE=1; 0, as before: all facing the listener).
+    {
+      static const bool kFace = knob("PJ_STRINGS_FACE", 0) > 0;  // (0 until heard)
+      std::vector<int> bowed;
+      for (int i = 0; i < n; ++i)
+        if (f_[i].v->dipoleAxes() && f_[i].v->model().faces()) bowed.push_back(i);
+      if (kFace && bowed.size() >= 2) {
+        double lo = 1e9, hi = -1e9, mid = 0;
+        for (int i : bowed) lo = std::min(lo, x[i]), hi = std::max(hi, x[i]), mid += x[i];
+        mid /= double(bowed.size());
+        const double ahead = std::clamp(0.4 * (hi - lo), 1.5, 3.5);
+        for (int i : bowed) { f_[i].v->face(std::atan2(x[i] - mid, ahead)); if (std::getenv("PJ_FACE_LOG")) std::fprintf(stderr, "face %d x %.2f yaw %.1f deg\n", i, x[i], std::atan2(x[i] - mid, ahead) * 57.3); }
+      }
+    }
     // The channels' rooms: small is smaller than the main one, large larger
     // (or the same where the main one already is the smallest or largest).
     // (the basses' by degrees, the booth under a studio, the studio from the small hall up: no jump as a ballad's room grows)
@@ -263,7 +282,8 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
         if (const DrumGate* dg = drumGate(f_[0].v->instrument().name)) rooms_[c]->setGate(*dg);  // (a gated drum's own room: src/snaregate.h)
       // (an instrument whose sound differs with direction: how it stands in the room)
       for (size_t k = 0; k < roomSlots_[c].size(); ++k)
-        if (const float* axes = f_[roomSlots_[c][k]].v->dipoleAxes()) rooms_[c]->setAxes(int(k), axes);
+        if (const float* axes = f_[roomSlots_[c][k]].v->dipoleAxes())
+          rooms_[c]->setAxes(int(k), axes, f_[roomSlots_[c][k]].v->dipoleParts(), f_[roomSlots_[c][k]].v->dipoleBeam());
       // (a drum lying flat: its highs up and down; PJ_DRUM_UPDOWN dB across, 0: alike all round)
       const double upDb = knob("PJ_DRUM_UPDOWN", -10);
       if (upDb < 0)
@@ -448,7 +468,9 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
     s.vgTau = s.held ? 0.06 : 0.005;  // a slur moves there as the breath does; an attack at once
     s.vgAt = now_;
     s.vgBody = 0;
-    if (bodyNow_ > 0 && bodyNow_ != velocity) {  // (the accent the attack's: the body at its own)
+    s.course = courseNow_, s.vgVel = bodyNow_, s.vgPitch = pitch;
+    if (s.course.speaks) s.vgTau = 0.01;  // (a bell group's first note: its attack speaks at once, out of the last one's fall)
+    if (bodyNow_ > 0 && (bodyNow_ != velocity || courseNow_.on())) {  // (the accent the attack's: the body at its own)
       s.vgFull = s.vgTo;
       s.vgBody = fastPow(10.0, velocityGainDb(s.v->instrument(), bodyNow_, pitch) / 20);
     }
@@ -467,6 +489,7 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
   ++s.held;
   s.lastNote = pitch;
   s.active = true;
+  if (bodyNow_ > 0 && courseNow_.on()) s.v->player().bodyCourseNext(courseNow_);
   if (bodyNow_ > 0) s.v->player().bodyNext(bodyNow_);
   if (portaOn_ && portaTime_ > 0) {
     // (a chord's keys, begun within 30 ms, all slide from the key before the chord, not from each other)
@@ -599,7 +622,8 @@ void Ensemble::noteOn(int key, int velocity) {
   CompassScope compassScope(&compass_);
   keyed_ = true;
   bodyNow_ = trickLo_ > 0 ? 0 : body_;  // (an octave trick's keys: as played)
-  body_ = 0;
+  courseNow_ = bodyNow_ > 0 ? course_ : BodyCourse{};
+  body_ = 0, course_ = BodyCourse{};
   if (key >= 0 && key < 128 && countsKeys()) {
     ++presses_[key];
     pressedAt_[key] = now_;
@@ -1269,8 +1293,17 @@ void Ensemble::block(float* left, float* right, int n) {
       if (s.vgBody > 0) {  // (bodyNext: the attack's accent held a moment, then let go to the body)
         static const double kHold = knob("PJ_VELBODY_HOLD", 0.04), kTau = knob("PJ_VELBODY_TAU", 0.1);
         const double age = now_ - s.vgAt, w = age < kHold ? 1.0 : std::exp(-(age - kHold) / kTau);
-        s.vgTo = s.vgBody + (s.vgFull - s.vgBody) * w;
-        if (w < 1e-3) s.vgTo = s.vgBody, s.vgBody = 0;
+        // (a body planned over the note, bodyCourseNext: its gain moving along the course, the velocity's own between steps)
+        double body = s.vgBody;
+        if (s.course.on()) {
+          static const double kLead = knob("PJ_BELL_LEAD", 0.04);  // (led by the gain's own lag, vgTau)
+          const double v = std::clamp(s.vgVel + s.course.at(age + kLead), 1.0, 127.0);
+          const int v0 = int(v), v1 = std::min(127, v0 + 1);
+          const double g0 = velocityGainDb(s.v->instrument(), v0, s.vgPitch), g1 = velocityGainDb(s.v->instrument(), v1, s.vgPitch);
+          body = fastPow(10.0, (g0 + (g1 - g0) * (v - v0)) / 20);
+        }
+        s.vgTo = body + (s.vgFull - body) * w;
+        if (w < 1e-3 && !(s.course.on() && age < s.course.len)) s.vgTo = body, s.vgBody = 0;
       }
       // (A recorder is 25-30 dB louder at its top than at its bottom, and its keys' gains undo that
       // (src/gmkeys_data.h): the gain rises no faster than the note before dies away, or a leap down
@@ -1327,19 +1360,21 @@ void Ensemble::block(float* left, float* right, int n) {
       lg[i] = f_[i].v->ownEarly() ? 0.0f : g;
       if (i == feedSlot_ || i == feedSlot2_) lg[i] *= feedNear_;  // (its close microphone: setFeed)
     }
-    // An instrument whose sound differs with direction: its three directional parts, to the
-    // same scale (the velocity's gain; not the listener's gain and trim, which the voice's
-    // output carries and these do not).
-    std::vector<const float*> dipSrc(size_t(3) * nf, nullptr);
-    dipBuf_.resize(size_t(3) * nf * n);
+    // An instrument whose sound differs with direction: its directional parts (three, or eight with the second
+    // order: Tube::dipoleParts), to the same scale (the velocity's gain; not the listener's gain and trim, which the
+    // voice's output carries and these do not).
+    constexpr int kDP = Tube::kDirParts;
+    static_assert(kDP == Room::kDirParts, "the room takes as many directional parts as a model gives");
+    std::vector<const float*> dipSrc(size_t(kDP) * nf, nullptr);
+    dipBuf_.resize(size_t(kDP) * nf * n);
     for (int i : go)
       if (f_[i].v->dipoleAxes())
-        for (int d = 0; d < 3; ++d)
+        for (int d = 0, nd = std::min(kDP, f_[i].v->dipoleParts()); d < nd; ++d)
           if (const float* p = f_[i].v->dipole(n, d); p && !(hush && silentBeforeKey(f_[i].v->instrument()))) {
-            float* o = &dipBuf_[(size_t(3) * i + d) * n];
+            float* o = &dipBuf_[(size_t(kDP) * i + d) * n];
             const float gd = float(f_[i].vg) * upDownMake(f_[i].v->instrument()) / k;
             for (int j = 0; j < n; ++j) o[j] = p[j] * gd;
-            dipSrc[size_t(3) * i + d] = o;
+            dipSrc[size_t(kDP) * i + d] = o;
           }
     for (int c = 0; c < 3; ++c) {
       if (!rooms_[c]) continue;
@@ -1351,7 +1386,9 @@ void Ensemble::block(float* left, float* right, int n) {
         sc.push_back(src[i]);
         ac.push_back(at[i]);
         gc.push_back(lg[i]);
-        for (int d = 0; d < 3; ++d) dc.push_back(dipSrc[size_t(3) * i + d]);
+        for (int d = 0; d < kDP; ++d) dc.push_back(dipSrc[size_t(kDP) * i + d]);
+        // (the top's beam where the player has turned it now: Tube::dipoleBeam)
+        if (const float* bm = f_[i].v->dipoleBeam()) rooms_[c]->setBeamAxis(int(gc.size()) - 1, bm + 2);
       }
       // (the parts' sound, to the dipoles' scale)
       std::vector<const float*> pc(size_t(rooms_[c]->partCount()), nullptr);

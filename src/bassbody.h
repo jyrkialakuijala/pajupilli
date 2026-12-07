@@ -23,6 +23,7 @@
 // grid itself.
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -153,8 +154,71 @@ class BassBody {
   // The grid itself (true) or its modes (false), whatever PJ_BODY_GRID says (tests, A/B).
   void setGrid(bool on) { grid_ = on ? 1 : 0; dirty_ = true; }
   int modeCount() const { return modes_ ? modes_->modes : 0; }
+  // Each mode's own lobes (PJ_BODY_LOBES; the owner, 2026-12-06: "in all strings instruments, the different overtones
+  // from the resonance body resonate in different directions of the concert hall -- this makes an important addition
+  // to their livelyhood and beauty"). The grid's moments give each mode a direction only to first order and only as
+  // the coarse grid's patches move (the violin's spread across directions under 2.6 dB at any frequency, the cello's
+  // 0.1 dB above 4 kHz; a real body's 10 to 20 dB above ~1 kHz, its pattern another from one resonance to the next:
+  // Weinreich's directional tone colour, JASA 1997; Bissinger; Meyer). Here each mode is given lobes of its own: to
+  // first order (three more shares along the axes of dipole()) and second (five, quadrupoles in the same axes:
+  // Room::lobes2), drawn for each instrument (Rng by seed: Stream::kBodyLobes), each order's strength growing with
+  // the body's size against the wavelength (ka, a half the top's length): the first g1 = G x / sqrt(1 + x^2), x =
+  // ka / 2, the second g2 = G x^2 / (1 + x^2), x = ka / 3; and the mode scaled by 1 / sqrt(1 + g1^2 + g2^2), so its
+  // power over all directions is its own as before (what the hall gathers alike: the same timbre; where each
+  // overtone goes: its own). gain: G (0: none). The grid (PJ_BODY_GRID) has none.
+  void setLobes(uint64_t seed, float gain) { lobeSeed_ = seed; lobeGain_ = gain; buildLobes(); }
+  // What the instrument sends into the room, as the modes give it: the shares of the far sound (step()'s), the f-hole
+  // microphone's, the bass foot's velocity (a pickup) and its rate of change (the top's microphone). The lobes are of
+  // each mode's share of that whole: its overtones go out in its own directions whichever way they were picked up.
+  void setLobeMix(float far, float hole, float pickup, float top) {
+    if (far == mix_[0] && hole == mix_[1] && pickup == mix_[2] && top == mix_[3]) return;
+    mix_[0] = far; mix_[1] = hole; mix_[2] = pickup; mix_[3] = top;
+    buildLobes();
+  }
+  bool lobesWanted() const { return lobeGain_ > 0; }
+  float lobe(int k) const { return lobe_[k]; }    // (k 0 .. 7: the parts, on the scale of the mix (setLobeMix))
+  // The mix heard alike all round, less what went into the lobes: two first-order shelves (x as is without lobes).
+  float shelf(float x) {
+    if (lobes_.empty()) return x;
+    for (int o = 0; o < 3; ++o) {
+      shelfLp_[o] = shelfP_[o] * shelfLp_[o] + (1 - shelfP_[o]) * x;
+      x = shelfLp_[o] + shelfA_[o] * (x - shelfLp_[o]);
+    }
+    return x;
+  }
 
  private:
+  static constexpr int kLobeOut = 8;  // (the eight parts)
+  struct alignas(64) LobeGroup { BodyModes::v16 wr[kLobeOut], wi[kLobeOut]; };
+  std::vector<LobeGroup> lobes_;
+  uint64_t lobeSeed_ = 0;
+  float lobeGain_ = 0;
+  float mix_[4] = {1, 0, 0, 0};
+  float lobe_[kLobeOut] = {};
+  // The part of the body's sound no mode carries (the feet's own path to the outputs and the low-passes' states: the
+  // many overlapping modes above the grid's, damped and at once; PJ_BODY_LOBES_RES): octave bands from the first
+  // order's onset, each with lobes of its own (resDir_), so the early, damped sound goes out in directions too, not
+  // only the modes that ring up after it. resLp_: the bands' one-pole edges, resS_ their states.
+  static constexpr int kResBands = 6;
+  int nRes_ = 0;
+  float resDir_[kResBands][kLobeOut] = {}, resLp_[kResBands] = {}, resS_[kResBands] = {}, res8Prev_ = 0;
+  void resLobes(float r0, float r1, float r8) {
+    if (nRes_ == 0) return;
+    const float x = mix_[0] * r0 + mix_[1] * r1 + mix_[2] * r8 + mix_[3] * float(fs_) * (r8 - res8Prev_);
+    res8Prev_ = r8;
+    for (int b = 0; b < nRes_; ++b) resS_[b] += resLp_[b] * (x - resS_[b]);
+    for (int b = 0; b < nRes_; ++b) {
+      const float band = (b + 1 < nRes_ ? resS_[b + 1] : x) - resS_[b];
+      for (int o = 0; o < kLobeOut; ++o) lobe_[o] += band * resDir_[b][o];
+    }
+  }
+  // (each output's high-pass, two poles at its order's onset: a mode's tail far under its own resonance is the
+  // body's quasi-static motion, shared, not its lobes; the first order's and the change to the whole at ka = 2,
+  // the second's at ka = 3. A biquad: b0 b1 b2 a1 a2, and its states)
+  float hp_[2][5] = {}, hpS_[kLobeOut][2] = {};
+  float shelfP_[3] = {}, shelfA_[3] = {1, 1, 1}, shelfLp_[3] = {};
+  void lobeFilter(float* y);
+  void buildLobes();
   const BodyData& d_;
   float stepOne(float bassFoot, float trebleFoot);
   float stepModes(float bassFoot, float trebleFoot);

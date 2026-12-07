@@ -214,9 +214,9 @@ void SingerPlayer::noteOn(int midi, int velocity) {
   // and comes back over 40 % of the notes' spacing (25-60 ms), 25 % deep for notes under 0.25 s apart, none from
   // 0.4 s (a slow slur stays a glide); the pitch moves there a little faster (22 ms), a breath of air with each
   // (handover.md 43; coloratura's pulsed melisma). PJ_CHOIR_RUNPULSE: the depth (0: as before 2026-12-03).
+  const double ioi = lastOnAt_ >= 0 ? clock_ - lastOnAt_ : 1e9;
   {
     static const double kPulse = knob("PJ_CHOIR_RUNPULSE", 0.25);
-    const double ioi = lastOnAt_ >= 0 ? clock_ - lastOnAt_ : 1e9;
     const double fast = std::clamp((0.4 - ioi) / 0.15, 0.0, 1.0);
     glideTau_ = 0.035;
     if (slur && kPulse > 0 && fast > 0) {
@@ -230,6 +230,7 @@ void SingerPlayer::noteOn(int midi, int velocity) {
   }
   cur_ = midi;
   vel_ = velocity;
+  course_ = nextBody_ > 0 ? nextCourse_ : BodyCourse{}, nextCourse_ = BodyCourse{};
   body_ = nextBody_ > 0 ? nextBody_ : velocity, nextBody_ = 0;
   bodyAt_ = clock_;
   releasing_ = false;
@@ -244,6 +245,27 @@ void SingerPlayer::noteOn(int midi, int velocity) {
   breathing_ = false;
   nextBreath_ = 8 + 7 * rnd();
   onsetAir_ = 0.25 + 0.3 * var_->softness;
+  onsetLogAt_ = clock_, onsetT50_ = -1;
+  // How quickly the note speaks (the lungs' rise, x the variant's attack): the singer's articulation, not the key's
+  // velocity (the owner, 2026-12-06: "the velocities should not relate to the initial ramp up speed of the choir's
+  // note"; before, x 1.6 - 0.9 v / 127: 1.29 at velocity 40, 0.70 at 127, the onset's 90 % in 237 against 120 ms at
+  // F2). x 1 at a phrase's first note (a rest of 0.6 s or more before it: the breath taken, the tone begun
+  // calmly; the old factor's at velocity 80, about General MIDI's mf); a note sung anew inside a phrase, the air
+  // ready and only the glottis to restart, down to x 0.75 by a gap of 0.15 s; notes coming quickly speak quickly,
+  // x the spacing / 0.5 s down to x 0.6; a low voice's heavier folds a little slower, x 2^((54 - key) / 72), 0.9 ..
+  // 1.1 (F2 x 1.1, A4 x 0.9). (A slur's glide is the pitch's: render.) PJ_CHOIR_VELONSET 1: as before.
+  static const bool kVelOnset = knob("PJ_CHOIR_VELONSET", 0) > 0;
+  if (kVelOnset) {
+    onsetMul_ = 1.6 - 0.9 * velocity / 127.0;
+  } else {
+    const double art = 0.75 + 0.25 * smooth(clock_ - offAt_, 0.15, 0.6);
+    const double tempo = std::clamp(ioi / 0.5, 0.6, 1.0);
+    const double reg = std::clamp(std::exp2((54 - midi) / 72.0), 0.9, 1.1);
+    onsetMul_ = (1.6 - 0.9 * 80 / 127.0) * art * tempo * reg;
+  }
+  // (a bell group's first note in a busy texture, src/busylight.h: a clear start, then the body falling away: the
+  // onset as the director planned it, BodyCourse::onset)
+  if (course_.speaks) onsetMul_ *= std::clamp(double(course_.onset), 0.3, 1.5);
   // (a soft "d": the tongue on the ridge, released ~20-30 ms in)
   if (var_->consonant > 0 && var_->consonant * (0.4 + 0.6 * velocity / 127.0) > 0.25) {
     m_.singer().setConstriction(0.85, 0.01);
@@ -252,7 +274,7 @@ void SingerPlayer::noteOn(int midi, int velocity) {
 }
 
 void SingerPlayer::noteOff(int midi) {
-  if (midi == cur_ && !hold_) releasing_ = true;
+  if (midi == cur_ && !hold_) releasing_ = true, offAt_ = clock_;
 }
 
 void SingerPlayer::render(float* out, int n) {
@@ -286,18 +308,42 @@ void SingerPlayer::render(float* out, int n) {
     // past the onset's own time, PJ_VELBODY_TAU)
     static const double kBodyHold = knob("PJ_VELBODY_HOLD", 0.04), kBodyTau = knob("PJ_VELBODY_TAU", 0.1);
     const double bodyAge = clock_ - bodyAt_ - kBodyHold - V.attack;
-    const double velNow = body_ + (vel_ - body_) * (bodyAge < 0 ? 1.0 : std::exp(-bodyAge / kBodyTau));
+    // (a body planned over the note, bodyCourseNext: from the key, led by the lungs' lag)
+    static const double kBellLead = knob("PJ_BELL_LEAD_CHOIR", 0.08);  // (led by the lungs' own fall, V.release)
+    const double bodyC = course_.on() ? std::clamp(body_ + course_.at(clock_ - bodyAt_ + kBellLead), 1.0, 127.0) : double(body_);
+    const double velNow = bodyC + (vel_ - bodyC) * (bodyAge < 0 ? 1.0 : std::exp(-bodyAge / kBodyTau));
     const double L = std::clamp(fastPow(velNow / 127.0, kVelExp) + 0.6 * (dyn_ - 0.5) + breathCtl_, 0.03, 1.15);
     const double mid = 0.5 * (std::max(part_.lo, 40) + part_.hi);  // (the bass as from E2: the oktavists' depths aside)
     double press = 400 * fastPow(3500.0 / 400, L) * (1 - 0.3 * V.softness);
     const double pitchMul = std::clamp(fastPow(1.4, (note - mid) / 12), 0.6, 2.0);
     press = std::min(press * pitchMul, 5000.0);
+    // (a bell group's first note: the diaphragm's and the body's impulse as it speaks, the appoggio's accent, before the
+    // fall; BodyCourse::impulse of the pressure, a raised-cosine hump PJ_BELL_IMPULSE_AT .. + PJ_BELL_IMPULSE_LEN s
+    // from the key: src/busylight.h)
+    if (course_.impulse > 0) {
+      static const double kAt = knob("PJ_BELL_IMPULSE_AT", 0.02), kLen = knob("PJ_BELL_IMPULSE_LEN", 0.12);
+      const double x = (clock_ - bodyAt_ - kAt) / std::max(0.01, kLen);
+      if (x > 0 && x < 1) press *= 1 + course_.impulse * 0.5 * (1 - std::cos(2 * M_PI * x));
+    }
     const bool on = cur_ >= 0 && !releasing_ && !breathing_;
+    // (back from a breath in a long note or a slurred line: the model, asleep once its lungs were empty for 0.1 s,
+    // woken; before 2026-12-06 it stayed asleep, and a line slurred on past each singer's first breath, 8-15 s in,
+    // lost its singers one by one)
+    if (on && m_.asleep()) m_.wake();
     const double target = on ? press : 0;
     double tau;
-    if (target > lung_) tau = V.attack * (1.6 - 0.9 * vel_ / 127.0) * (1 + V.softness);
+    if (target > lung_) tau = V.attack * onsetMul_ * (1 + V.softness);
     else tau = breathing_ ? 0.05 : V.release;
     lung_ += (1 - std::exp(-dt / tau)) * (target - lung_);
+    // (PJ_CHOIR_ONSETLOG: each fresh onset's lungs, how long from the key to 50 % and 90 % of the pressure aimed at)
+    if (static const bool kOnsetLog = std::getenv("PJ_CHOIR_ONSETLOG") != nullptr; kOnsetLog && onsetLogAt_ >= 0 && on && target > 0) {
+      if (onsetT50_ < 0 && lung_ >= 0.5 * target) onsetT50_ = clock_ - onsetLogAt_;
+      if (lung_ >= 0.9 * target) {
+        std::fprintf(stderr, "choir onset: seat %d key %d vel %d dyn %.2f: tau %.0f ms, 50 %% at %.0f ms, 90 %% at %.0f ms, %.0f Pa\n", m_.seat, cur_,
+                     vel_, dyn_, 1000 * tau, 1000 * onsetT50_, 1000 * (clock_ - onsetLogAt_), target);
+        onsetLogAt_ = -1;
+      }
+    }
     if (!on && lung_ < 2) {
       lung_ = target > 0 ? lung_ : 0;
       if (releasing_ && lung_ == 0) { cur_ = -1; releasing_ = false; }
@@ -436,6 +482,7 @@ struct ChoirState {
     int cur = -1, want = -1;  // the key it sings; the key it is to sing (-1: none)
     double at = 0;            // ... from when
     int vel = 64, body = 0;   // (body: bodyNext's, 0: as vel)
+    BodyCourse course;        // (... its course: bodyCourseNext)
     double habit;             // its own lateness (s)
     int lo, hi;               // its own reach
     double x = 0;             // where it stands across the stage (m, from the audience: - left)
@@ -443,13 +490,27 @@ struct ChoirState {
   std::vector<Seat> seats;
   // One choir for a file's choir parts (Ensemble::joinChoir): the parts are its clients (the
   // first: this ensemble's own), each with its variant (its vowel, its onsets, how many sing),
-  // its level and its fader; a held key is the client's that pressed it last.
-  struct Client { const ChoirVariant* var; float gain; float fader; float comp = 1; };
+  // its level and its fader; its own held keys (a key two hold: sung as the louder's, choirAssign).
+  struct Client {
+    const ChoirVariant* var;
+    float gain;
+    float fader;
+    float comp = 1;
+    int held[128] = {};         // its keys held (their velocities)
+    int acc[128] = {};          // ... a held key's accent over its body (bodyNext)
+    BodyCourse course[128] = {};  // ... its body's course (bodyCourseNext)
+    int sung[128] = {};         // ... its velocity as sung: its line's level and its emphasis (PJ_CHOIR_VELEMPH)
+    double pressAt[128] = {};   // ... when it was pressed (s)
+    double joinUntil[128] = {}; // ... a line's key overlapped by its next: let go into it until then (PJ_CHOIR_LINEJOIN)
+    // (line: its velocities smoothed, as a key velocity (-1: none yet), at lineAt (s); restFrom: since when it holds
+    // nothing; lineParts: the parts singing its line while it sings one key at a time, PJ_CHOIR_LINEOWN)
+    double line = -1, lineAt = -1e9, restFrom = -1e9;
+    int past[3] = {-1, -1, -1};  // (its last three moments' velocities, for the line: -1 none)
+    double lineFrom = -1, lineDt = 0;  // (the line before this moment, and how long since the last)
+    int lineParts = 0;
+  };
   std::vector<Client> clients;
-  int owner[128] = {};
-  int held[128] = {};
   int lineParts = 0;          // (a line sung one key at a time: the parts that sing it, kept while it is easy for them)
-  int acc[128] = {};          // (... a held key's accent over its body: bodyNext)
   double tune[128] = {};      // each sung note's tuning (c; choirTune)
   bool sounding[128] = {};    // ... the notes it tuned last
   double since[128] = {};     // ... since when (s)
@@ -571,30 +632,148 @@ void Ensemble::choirAssign() {
   int lo = 127, hi = 0;
   for (int p = 0; p < kChoirParts; ++p)
     if (C.role >= 0 ? p == C.role : V.parts >> p & 1) lo = std::min(lo, kChoirPart[p].lo), hi = std::max(hi, kChoirPart[p].hi);
+  // (a key a line has gone on from, still held a moment, is let go into its next: PJ_CHOIR_LINEJOIN; a key's
+  // velocity as sung, its line's level and its emphasis: PJ_CHOIR_VELEMPH)
+  const int ncl = int(C.clients.size());
   int vel[128] = {}, own[128] = {}, acc[128] = {};
-  for (int k = 0; k < 128; ++k)
-    if (C.held[k] > 0) {
-      int f = k;
-      while (f < lo) f += 12;
-      while (f > hi) f -= 12;
-      if (C.held[k] > vel[f]) own[f] = C.owner[k], acc[f] = C.acc[k];
-      vel[f] = std::max(vel[f], C.held[k]);
-    }
+  std::vector<std::vector<int>> cvel(size_t(ncl), std::vector<int>(128, 0)), cacc = cvel;  // (each client's own)
+  const BodyCourse* crs[128] = {};  // (and the body's course: bodyCourseNext)
+  std::vector<std::vector<const BodyCourse*>> ccrs(size_t(ncl), std::vector<const BodyCourse*>(128, nullptr));
+  for (int c = 0; c < ncl; ++c) {
+    const ChoirState::Client& cl = C.clients[size_t(c)];
+    for (int k = 0; k < 128; ++k)
+      if (cl.held[k] > 0 && !(cl.joinUntil[k] > now_)) {
+        int f = k;
+        while (f < lo) f += 12;
+        while (f > hi) f -= 12;
+        const int v = cl.sung[k] > 0 ? cl.sung[k] : cl.held[k];
+        if (v > cvel[size_t(c)][size_t(f)]) cvel[size_t(c)][size_t(f)] = v, cacc[size_t(c)][size_t(f)] = cl.acc[k], ccrs[size_t(c)][size_t(f)] = &cl.course[k];
+        if (v > vel[f]) own[f] = c, acc[f] = cl.acc[k], crs[f] = &cl.course[k];
+        vel[f] = std::max(vel[f], v);
+      }
+  }
   std::vector<int> keys;
   for (int k = lo; k <= hi; ++k)
     if (vel[k] > 0) keys.push_back(k);
   const int n = int(keys.size());
-  auto allowed = [&](int p, int k) {  // (by the way of the client whose key it is)
+  auto allowedBy = [&](int c, int p, int k) {  // (by the way of client c)
     const ChoirPart& d = kChoirPart[p];
-    const ChoirVariant& vk = *C.clients[own[std::clamp(k, 0, 127)]].var;
+    const ChoirVariant& vk = *C.clients[size_t(c)].var;
     return (vk.parts >> p & 1) && k >= d.lo && k <= d.hi && (d.female || k < vk.menBelow);
   };
-  auto easy = [&](int p, int k) { return allowed(p, k) && k >= kChoirPart[p].easyLo && k <= kChoirPart[p].easyHi; };
+  auto easyBy = [&](int c, int p, int k) { return allowedBy(c, p, k) && k >= kChoirPart[p].easyLo && k <= kChoirPart[p].easyHi; };
+  auto allowed = [&](int p, int k) { return allowedBy(own[std::clamp(k, 0, 127)], p, k); };  // (the client's whose key it is)
+  auto easy = [&](int p, int k) { return easyBy(own[std::clamp(k, 0, 127)], p, k); };
   int seatsOf[kChoirParts] = {};
   for (const ChoirState::Seat& s : C.seats) ++seatsOf[s.part];
   // Each part's keys (indices into keys).
   std::vector<int> pk[kChoirParts];
-  if (C.role >= 0) {  // (a section alone sings what it is given, divided if it must be)
+  // (a chord: the keys idx (ascending) spread over the parts in mask, as below)
+  auto deal = [&](const std::vector<int>& idx, unsigned mask) {
+    const int m = int(idx.size());
+    std::vector<int> cand;
+    for (int p = 0; p < kChoirParts; ++p) {
+      if (!seatsOf[p] || !(mask >> p & 1)) continue;
+      for (int i : idx)
+        if (allowed(p, keys[i])) { cand.push_back(p); break; }
+    }
+    const int nc = int(cand.size());
+    auto cost = [&](int p, int ci, int j) {
+      if (!allowed(p, keys[idx[j]])) return 1e9;
+      const double tp = nc > 1 ? double(ci) / (nc - 1) : 0.5, si = m > 1 ? double(j) / (m - 1) : 0.5;
+      return std::fabs(si - tp) + (easy(p, keys[idx[j]]) ? 0 : 0.3);
+    };
+    std::vector<int> cover(m, 0);
+    for (int ci = 0; ci < nc; ++ci) {
+      int best = -1;
+      double bc = 1e8;
+      for (int j = 0; j < m; ++j) {
+        const double c = cost(cand[ci], ci, j);
+        if (c < bc) bc = c, best = j;
+      }
+      if (best >= 0) pk[cand[ci]].push_back(idx[best]), ++cover[best];
+    }
+    // The keys no part chose: the nearest part that can still divide takes each.
+    for (int j = 0; j < m; ++j) {
+      if (cover[j]) continue;
+      int bp = -1;
+      double bc = 1e8;
+      for (int ci = 0; ci < nc; ++ci) {
+        const int p = cand[ci], have = int(pk[p].size());
+        if (have >= kChoirPart[p].maxDiv || have >= seatsOf[p]) continue;
+        const double c = cost(p, ci, j) + 0.15 * have;
+        if (c < bc) bc = c, bp = p;
+      }
+      if (bp >= 0) pk[bp].push_back(idx[j]), ++cover[j];
+    }
+  };
+  // (a line's keys: its singers do not take an octave above a deep key they do not reach, PJ_CHOIR_LINEUP)
+  std::vector<bool> lineKey(n, false);
+  int partWho[kChoirParts], partKey[kChoirParts];  // (a part singing a client's line: whose, which key (index))
+  std::fill(partWho, partWho + kChoirParts, -1);
+  std::fill(partKey, partKey + kChoirParts, -1);
+  // Each client singing one key at a time sings it as a line with parts of its own (PJ_CHOIR_LINEOWN; the owner,
+  // 2026-12-06: "the choir man should sing a single line"): in a shared choir another part's chords or runs (a harp's
+  // glissandi on the choir pad) do not take its singers, nor a legato overlap make it a chord for a moment (a
+  // part at ease on the key joining, a tenor for 80 ms). The other clients' keys are dealt over the parts left.
+  static const bool kLineOwn = knob("PJ_CHOIR_LINEOWN", 1) > 0;
+  if (kLineOwn && C.role < 0 && n > 0) {
+    static const bool kKeep = knob("PJ_CHOIR_KEEPLINE", 1) > 0;
+    std::vector<std::vector<int>> ck(C.clients.size());
+    for (int i = 0; i < n; ++i)
+      for (int c = 0; c < ncl; ++c)
+        if (cvel[size_t(c)][size_t(keys[i])] > 0) ck[size_t(c)].push_back(i);
+    unsigned taken = 0;
+    std::vector<int> rest;
+    for (size_t c = 0; c < ck.size(); ++c) {
+      ChoirState::Client& cl = C.clients[c];
+      if (ck[c].size() != 1) {
+        cl.lineParts = 0;
+        rest.insert(rest.end(), ck[c].begin(), ck[c].end());
+        continue;
+      }
+      // (two clients' lines on one key: one line, the first's)
+      bool sungBy = false;
+      for (int p = 0; p < kChoirParts; ++p) sungBy |= partKey[p] == ck[c][0];
+      if (sungBy) { cl.lineParts = 0; continue; }
+      const int i = ck[c][0], k = keys[i];
+      int parts = 0;
+      for (int pass = 0; pass < 2 && !parts; ++pass) {  // (the parts no other line sings first)
+        auto ok = [&](int p) { return seatsOf[p] && (pass || !(taken >> p & 1)); };
+        const int ci = int(c);
+        if (kKeep && cl.lineParts) {
+          bool all = true;
+          for (int p = 0; p < kChoirParts; ++p)
+            if (cl.lineParts >> p & 1) all = all && ok(p) && easyBy(ci, p, k);
+          if (all) parts = cl.lineParts;
+        }
+        if (!parts)
+          for (int p = 0; p < kChoirParts; ++p)
+            if (ok(p) && easyBy(ci, p, k)) parts |= 1 << p;
+        if (!parts) {
+          int a = 0;
+          for (int p = 0; p < kChoirParts; ++p)
+            if (ok(p) && allowedBy(ci, p, k)) a |= 1 << p;
+          parts = a;
+        }
+      }
+      for (int p = 0; p < kChoirParts; ++p)
+        if (parts >> p & 1) pk[p].push_back(i), partWho[p] = int(c), partKey[p] = i;
+      taken |= unsigned(parts);
+      lineKey[size_t(i)] = parts != 0;
+      cl.lineParts = parts;
+    }
+    if (!rest.empty()) {
+      std::sort(rest.begin(), rest.end());
+      rest.erase(std::unique(rest.begin(), rest.end()), rest.end());
+      const unsigned freeParts = 0x3fu & ~taken;
+      deal(rest, freeParts ? freeParts : 0x3fu);
+    }
+    for (auto& v : pk) {
+      std::sort(v.begin(), v.end());
+      v.erase(std::unique(v.begin(), v.end()), v.end());
+    }
+  } else if (C.role >= 0) {  // (a section alone sings what it is given, divided if it must be)
     for (int i = 0; i < n && i < std::min(kChoirPart[C.role].maxDiv, seatsOf[C.role]); ++i) pk[C.role].push_back(n - 1 - i);
     std::sort(pk[C.role].begin(), pk[C.role].end());
   } else if (n == 1) {
@@ -618,44 +797,14 @@ void Ensemble::choirAssign() {
       for (int p = 0; p < kChoirParts; ++p)
         if (seatsOf[p] && allowed(p, keys[0])) pk[p].push_back(0), any = true;
   } else if (n > 1) {
-    std::vector<int> cand;
-    for (int p = 0; p < kChoirParts; ++p) {
-      if (!seatsOf[p]) continue;
-      for (int k : keys)
-        if (allowed(p, k)) { cand.push_back(p); break; }
-    }
-    const int nc = int(cand.size());
-    auto cost = [&](int p, int ci, int i) {
-      if (!allowed(p, keys[i])) return 1e9;
-      const double tp = nc > 1 ? double(ci) / (nc - 1) : 0.5, si = double(i) / (n - 1);
-      return std::fabs(si - tp) + (easy(p, keys[i]) ? 0 : 0.3);
-    };
-    std::vector<int> cover(n, 0);
-    for (int ci = 0; ci < nc; ++ci) {
-      int best = -1;
-      double bc = 1e8;
-      for (int i = 0; i < n; ++i) {
-        const double c = cost(cand[ci], ci, i);
-        if (c < bc) bc = c, best = i;
-      }
-      if (best >= 0) pk[cand[ci]].push_back(best), ++cover[best];
-    }
-    // The keys no part chose: the nearest part that can still divide takes each.
-    for (int i = 0; i < n; ++i) {
-      if (cover[i]) continue;
-      int bp = -1;
-      double bc = 1e8;
-      for (int ci = 0; ci < nc; ++ci) {
-        const int p = cand[ci], have = int(pk[p].size());
-        if (have >= kChoirPart[p].maxDiv || have >= seatsOf[p]) continue;
-        const double c = cost(p, ci, i) + 0.15 * have;
-        if (c < bc) bc = c, bp = p;
-      }
-      if (bp >= 0) pk[bp].push_back(i), ++cover[i];
-    }
+    std::vector<int> all(n);
+    for (int i = 0; i < n; ++i) all[i] = i;
+    deal(all, 0x3fu);
     for (auto& v : pk) std::sort(v.begin(), v.end());
   }
-  if (C.role < 0 && n == 1) {
+  if (kLineOwn && C.role < 0) {
+    // (as the clients' own lines are)
+  } else if (C.role < 0 && n == 1) {
     C.lineParts = 0;
     for (int p = 0; p < kChoirParts; ++p)
       if (!pk[p].empty()) C.lineParts |= 1 << p;
@@ -693,19 +842,27 @@ void Ensemble::choirAssign() {
         for (size_t q = 0; q < spare.size() && have[j] < want[j]; ++q) {
           // (first those who reach it; if none of the part does, the nearest anyway: pass 1, only
           // while the key still has no one)
-          // A bass who does not reach a deep key sings it an octave up (doubling the oktavists).
+          // A bass who does not reach a deep key sings it an octave up (doubling the oktavists); in a line not
+          // (PJ_CHOIR_LINEUP, 0; 1: as before 2026-12-06): he rests, the line one line, not octaves for its deep notes.
+          static const bool kLineUp = knob("PJ_CHOIR_LINEUP", 0) > 0;
           const ChoirState::Seat& sq = C.seats[spare[q]];
-          const bool up = pass == 1 && !reaches(spare[q], ks[j]) && keys[ks[j]] + 12 >= sq.lo && keys[ks[j]] + 12 <= sq.hi &&
+          const bool up = pass == 1 && (kLineUp || !lineKey[size_t(ks[j])]) && !reaches(spare[q], ks[j]) && keys[ks[j]] + 12 >= sq.lo && keys[ks[j]] + 12 <= sq.hi &&
                           keys[ks[j]] < 40;
           if (used[q] || (pass == 0 && !reaches(spare[q], ks[j])) || (pass == 1 && have[j] > 0 && !up)) continue;
           used[q] = true;
           ++have[j];
           ChoirState::Seat& s = C.seats[spare[q]];
           const bool fresh = s.want < 0;
-          s.wantWho = own[keys[ks[j]]];
+          // (a part singing a client's line: that client's way and velocity, whoever else holds the key)
+          const bool mine = partWho[p] >= 0 && partKey[p] == ks[j];
+          const int kv = mine ? cvel[size_t(partWho[p])][size_t(keys[ks[j]])] : vel[keys[ks[j]]];
+          const int ka = mine ? cacc[size_t(partWho[p])][size_t(keys[ks[j]])] : acc[keys[ks[j]]];
+          s.wantWho = mine ? partWho[p] : own[keys[ks[j]]];
           s.want = keys[ks[j]] + (up ? 12 : 0);
-          s.vel = std::clamp(vel[keys[ks[j]]] + int(13 * C.rnd()) - 6 - (up ? 25 : 0), 1, 127);  // (the doubling under them)
-          s.body = acc[keys[ks[j]]] != 0 ? std::clamp(s.vel - acc[keys[ks[j]]], 1, 127) : 0;
+          s.vel = std::clamp(kv + int(13 * C.rnd()) - 6 - (up ? 25 : 0), 1, 127);  // (the doubling under them)
+          const BodyCourse* kc = mine ? ccrs[size_t(partWho[p])][size_t(keys[ks[j]])] : crs[keys[ks[j]]];
+          s.course = kc && kc->on() ? *kc : BodyCourse{};
+          s.body = ka != 0 || s.course.on() ? std::clamp(s.vel - ka, 1, 127) : 0;
           s.at = now_ + std::max(0.0, spread * ((fresh ? enter() : 0.06 * C.rnd()) + s.habit + partAt));
         }
     for (size_t q = 0; q < spare.size(); ++q) {  // nothing for it: it stops (by breath: 1.5 x as scattered)
@@ -865,8 +1022,9 @@ void Ensemble::choirTune() {
 
 void Ensemble::choirOn(int key, int velocity) {
   const int acc = bodyNow_ > 0 ? velocity - bodyNow_ : 0;  // (bodyNext: the accent the attack's)
-  if (choirHost_) { choirHost_->choirKey(choirClient_, key, velocity, acc); return; }
-  choirKey(0, key, velocity, acc);
+  const BodyCourse* crs = bodyNow_ > 0 && courseNow_.on() ? &courseNow_ : nullptr;  // (... its course)
+  if (choirHost_) { choirHost_->choirKey(choirClient_, key, velocity, acc, crs); return; }
+  choirKey(0, key, velocity, acc, crs);
 }
 
 void Ensemble::choirOff(int key) {
@@ -875,21 +1033,74 @@ void Ensemble::choirOff(int key) {
 }
 
 // A client's key down (velocity > 0) or up, on the choir it sings in.
-void Ensemble::choirKey(int who, int key, int velocity, int acc) {
+void Ensemble::choirKey(int who, int key, int velocity, int acc, const BodyCourse* course) {
   key = std::clamp(key, 0, 127);
-  int& h = choir_->held[key];
+  ChoirState& C = *choir_;
+  if (who < 0 || who >= int(C.clients.size())) return;
+  ChoirState::Client& cl = C.clients[size_t(who)];
+  int& h = cl.held[key];
   if (velocity > 0) {
     // (beyond the choir's range: choirAssign folds it by octaves)
     int lo = 127, hi = 0;
     for (int p = 0; p < kChoirParts; ++p)
-      if (choir_->role >= 0 ? p == choir_->role : choir_->var->parts >> p & 1) lo = std::min(lo, kChoirPart[p].lo), hi = std::max(hi, kChoirPart[p].hi);
+      if (C.role >= 0 ? p == C.role : C.var->parts >> p & 1) lo = std::min(lo, kChoirPart[p].lo), hi = std::max(hi, kChoirPart[p].hi);
     if (key < lo || key > hi) compassNote(Compass::kFolded, key, lo, hi);
+    // A line's key overlapped by its next (written legato: the old key let go a little after the new one is pressed)
+    // is the line going on, not a chord for a moment: the old key is let go into the new one while it lasts, up to
+    // PJ_CHOIR_LINEJOIN s; held longer, it is a voice of its own again (choirRender). Only a line's (one key held,
+    // pressed a while ago: not a chord's keys coming in one by one). 0: as before 2026-12-06.
+    static const double kJoin = knob("PJ_CHOIR_LINEJOIN", 0.3);
+    int others = 0, older = -1;
+    for (int k = 0; k < 128; ++k)
+      if (k != key && cl.held[k] > 0 && !(cl.joinUntil[k] > now_)) ++others, older = k;
+    if (kJoin > 0 && C.role < 0 && others == 1 && now_ - cl.pressAt[older] > 0.1) cl.joinUntil[older] = now_ + kJoin;
+    // The velocity: the part's line and the note's emphasis over it (PJ_CHOIR_VELEMPH; the owner, 2026-12-06: "the
+    // notes might be moderately emphasized based on the velocities or the arc might be guided by them"). The line is
+    // where the velocities go, not each one: the middle of this key's and the two before (a rising or falling run
+    // passes a note late, a note standing out does not move it), glided to over PJ_CHOIR_VELTAU s; a phrase after a
+    // rest of 1.5 s or more begins at its own. A key's excess over the line, at most PJ_CHOIR_VELMAX steps, is
+    // kept at the share PJ_CHOIR_VELEMPH: a little more breath for the note (the lungs: its pressure, and with it its
+    // level and brightness), not a level of its own. Measured on one bass line (F2 .. C#3, the room's sound): a key 40
+    // over its neighbours +2.5 dB (as written +11), 30 under -2 dB (-8); a crescendo 50 .. 120 over eight notes still
+    // ~11 dB. All read on the note's held level (its body: the director's accent of its attack over it, PJ_VELBODY,
+    // kept as it was). (In -play the director has mostly read a held part's velocities already, src/velline.h: its
+    // line in the part's level, its keys the line's usual and their accents.) < 0: each key at its own velocity, as
+    // before 2026-12-06.
+    static const double kEmph = knob("PJ_CHOIR_VELEMPH", 0.25), kTau = knob("PJ_CHOIR_VELTAU", 1.0), kMax = knob("PJ_CHOIR_VELMAX", 32);
+    cl.sung[key] = 0;
+    if (kEmph >= 0) {
+      // (read on the note's held level, its body: the director's accent of the attack over it, PJ_VELBODY, as it was)
+      const int body = std::clamp(velocity - acc, 1, 127);
+      const bool fresh = cl.line < 0 || (others == 0 && now_ - cl.restFrom > 1.5);
+      if (now_ - cl.lineAt > 0.03) {  // a new moment of the line (its velocities kept 6 s at most)
+        if (fresh || now_ - cl.lineAt > 6) cl.past[0] = cl.past[1] = cl.past[2] = -1;
+        cl.lineFrom = cl.past[2] < 0 ? -1 : cl.line;
+        cl.lineDt = now_ - cl.lineAt;
+        cl.lineAt = now_;
+        cl.past[0] = cl.past[1], cl.past[1] = cl.past[2], cl.past[2] = body;
+      } else {
+        cl.past[2] = std::max(cl.past[2], body);  // (a chord's keys, coming in together: its loudest)
+      }
+      const int c = cl.past[2], b = cl.past[1] < 0 ? c : cl.past[1], a = cl.past[0] < 0 ? b : cl.past[0];
+      const int mid = std::max(std::min(a, b), std::min(std::max(a, b), c));
+      cl.line = cl.lineFrom < 0 ? mid : cl.lineFrom + (1 - std::exp(-cl.lineDt / std::max(0.05, kTau))) * (mid - cl.lineFrom);
+      const double over = std::clamp(body - cl.line, -kMax, kMax);
+      cl.sung[key] = std::clamp(int(std::lround(cl.line + kEmph * over)) + acc, 1, 127);
+      if (static const bool kTrace = std::getenv("PJ_CHOIR_TRACE") != nullptr; kTrace)
+        std::fprintf(stderr, "choir %.3f s: client %d key %d vel %d: line %.1f, sung %d\n", now_, who, key, velocity, cl.line, cl.sung[key]);
+    }
+    cl.pressAt[key] = now_;
+    cl.joinUntil[key] = 0;
     h = std::clamp(velocity, 1, 127);
-    choir_->acc[key] = acc;
-    choir_->owner[key] = who;
+    cl.acc[key] = acc;
+    cl.course[key] = course ? *course : BodyCourse{};
   } else {
-    if (h == 0 || choir_->owner[key] != who) return;
+    if (h == 0) return;
     h = 0;
+    cl.joinUntil[key] = 0;
+    bool any = false;
+    for (int k = 0; k < 128; ++k) any |= cl.held[k] > 0;
+    if (!any) cl.restFrom = now_;
   }
   choirAssign();
   choirTune();
@@ -1014,6 +1225,13 @@ void Ensemble::choirRender(float* left, float* right, int n) {
     return;
   }
   if (listens() && choirEar(n / 48000.0)) choirTune();
+  {  // (a line's overlapped key held past PJ_CHOIR_LINEJOIN: a voice of its own after all)
+    bool back = false;
+    for (ChoirState::Client& cl : choir_->clients)
+      for (int k = 0; k < 128; ++k)
+        if (cl.joinUntil[k] > 0 && cl.joinUntil[k] <= now_) cl.joinUntil[k] = 0, back |= cl.held[k] > 0;
+    if (back) { choirAssign(); choirTune(); }
+  }
   Ensemble& kid = *kids_[0].ens;
   // (a shared choir: each singer at its client's level, the part's fader its singers' own)
   const bool shared = choir_->clients.size() > 1;
@@ -1046,7 +1264,10 @@ void Ensemble::choirRender(float* left, float* right, int n) {
       }
       // To its new key before it leaves the old one: a slur.
       if (auto* sp = dynamic_cast<SingerPlayer*>(&kid.f_[s.slot].v->player())) sp->setKeyRows(velGain_);
-      if (s.want >= 0) kid.drive(s.slot, s.want, s.vel, true, s.body);
+      if (static const bool kTrace = std::getenv("PJ_CHOIR_TRACE") != nullptr; kTrace)
+        std::fprintf(stderr, "choir %.3f s: seat %d (%s) %d -> %d vel %d body %d\n", now_, s.slot, kChoirPart[s.part].name, s.cur,
+                     s.want, s.vel, s.body);
+      if (s.want >= 0) kid.drive(s.slot, s.want, s.vel, true, s.body, &s.course);
       if (s.cur >= 0) kid.drive(s.slot, s.cur, 0, false);
       s.cur = s.want;
     }

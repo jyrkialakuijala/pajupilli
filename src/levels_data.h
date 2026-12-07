@@ -36,7 +36,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"trumpet", 1.7f},
     {"muted-trumpet", 17.9f},
     {"trombone", 9.7f},
-    {"tuba", 10.4f},
+    {"tuba", 13.7f},  // (2026-12-06: the refitted bore 3.3 dB under the old at the same trim, tools/levels.py measure, so kept its level)
     {"brass-section", -3.6f},  // (by hand, 2026-11-28: 9.6 dB under levels.py's +4.8, measured while every seat's first note played 8 dB soft (src/brasssect.cc dynAt): a key now 2 dB over a lone trumpet, as designed; 2026-12-05 +1.2 dB: the seats on the calibration's lip curve, PJ_LIPCURVE_SECTION, put a key +0.8 dB over it)
     {"lead-saw", 0.8f},
     {"lead-square", -2.9f},

@@ -1,10 +1,16 @@
 #include "bassbody.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <complex>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "cellobody_data.h"
 #include "knob.h"
+#include "rng.h"
 #include "violabody_data.h"
 #include "violinbody_data.h"
 
@@ -88,6 +94,7 @@ void BassBody::prepare() {
   static const bool kGrid = knob("PJ_BODY_GRID", 0) > 0;
   if (grid_ < 0 ? kGrid : grid_ > 0) {
     modes_.reset();
+    buildLobes();  // (none on the grid)
     return;
   }
   modes_ = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, airKs_, postBehind(d_), sides_, plugs_});
@@ -97,6 +104,324 @@ void BassBody::prepare() {
   std::memset(feet_, 0, sizeof feet_);
   fhole_ = side_ = 0;
   std::memset(dip_, 0, sizeof dip_);
+  buildLobes();
+}
+
+void BassBody::buildLobes() {
+  std::memset(lobe_, 0, sizeof lobe_);
+  std::memset(hpS_, 0, sizeof hpS_);
+  lobes_.clear();
+  if (!modes_ || lobeGain_ <= 0) return;
+  typedef std::complex<double> cd;
+  const BodyModes& m = *modes_;
+  const double a = 0.5 * bassdata::kNY * std::fabs(d_.rowY[1] - d_.rowY[0]);  // (half the top's length, m)
+  const double G = lobeGain_;
+  for (int o = 0; o < 2; ++o) {  // (the high-passes: Butterworth, the bilinear transform)
+    const double fc = (o == 0 ? 2.0 : 3.0) * 343.0 / (2 * M_PI * a);
+    const double K = std::tan(M_PI * std::min(fc, 0.45 * fs_) / fs_), q = M_SQRT1_2, nrm = 1 / (1 + K / q + K * K);
+    hp_[o][0] = float(nrm);
+    hp_[o][1] = float(-2 * nrm);
+    hp_[o][2] = float(nrm);
+    hp_[o][3] = float(2 * (K * K - 1) * nrm);
+    hp_[o][4] = float((1 - K / q + K * K) * nrm);
+  }
+  // Each mode: its pole, its drive from the bass foot, its share of the mix, its order's strengths and its directions.
+  struct Mode { cd lam, b, c; double f, g1, g2, dir[8]; };
+  std::vector<Mode> ms;
+  Rng r(streamSeed(Stream::kBodyLobes, lobeSeed_));
+  static const bool kParity = knob("PJ_BODY_LOBES_PARITY", 0) > 0;  // (each mode's lobes by its symmetry, below)
+  static const bool kParityLog = std::getenv("PJ_BODY_LOBES_LOG") != nullptr;
+  auto normal = [&]() {  // (a normal draw: Box-Muller)
+    const double u1 = std::max(1e-12, r.unit()), u2 = r.unit();
+    return std::sqrt(-2 * std::log(u1)) * std::cos(2 * M_PI * u2);
+  };
+  for (size_t g = 0; g < m.groups.size(); ++g) {
+    const BodyModes::Group& c = m.groups[g];
+    for (int l = 0; l < 16; ++l) {
+      Mode md;
+      md.lam = cd(c.lr[l], c.li[l]);
+      md.b = cd(c.b0r[l], c.b0i[l]);
+      md.f = std::fabs(std::arg(md.lam)) * fs_ / (2 * M_PI);
+      const double ka = 2 * M_PI * md.f * a / 343.0, x1 = ka / 2, x2 = ka / 3;
+      md.g1 = G * x1 / std::sqrt(1 + x1 * x1);
+      md.g2 = G * x2 * x2 / (1 + x2 * x2);
+      double c1[3], c2[5], n1 = 0, n2 = 0;
+      for (double& v : c1) { v = normal(); n1 += v * v; }
+      for (double& v : c2) { v = normal(); n2 += v * v; }
+      if (kParity > 0 && std::abs(md.lam) >= 1e-12) {
+        // Each mode by its symmetry (PJ_BODY_LOBES_PARITY; the owner, 2026-12-06: "some modes could send a +/-
+        // out-of-phase signal into the lobes, at the same time when another signal is a +/+ signal to the same
+        // lobes"). The body is nearly its own mirror image across (bass side against treble side) and through its
+        // thickness (top against back): a mode is even or odd under each, and its lobes with it, so a mirrored pair
+        // of directions hears it alike (+/+) or opposed (+/-), the next mode perhaps the other way. Both from the
+        // mode's own motion in the grid (its far-field shares: the volume's change, the moments' change over the
+        // speed of sound), as the violin's low modes are classed (Gough, Bissinger; the owner's catalogue,
+        // research/body_lobes.md):
+        //   - across: odd as much as it moves across (dipole 0: C2's lower bout rocking side to side, CBR's and A2's
+        //     f-holes in and out by turns), even as much as it breathes or moves along (A0, B1-, B1+; C1 along);
+        //   - through: odd as much as top and back move together (dipole 2: the in-phase plate bending, the box
+        //     neither filling nor emptying), even as much as it breathes or moves in the plane.
+        // The soundpost, the bass bar and the f-holes on the top alone mix the classes, as the grid finds them.
+        // Each part's class (x across, y along, z out of the top): first order x odd/even, y even/even, z
+        // even/odd; second xy odd/even, yz even/odd, xz odd/odd, x^2 - y^2 and 3 z^2 - 1 even/even. The mode's lobe
+        // power (both orders) is kept.
+        const double m0 = std::abs(cd(c.wr[0][l], c.wi[0][l])), mx = std::abs(cd(c.wr[3][l], c.wi[3][l])),
+                     my = std::abs(cd(c.wr[4][l], c.wi[4][l])), mz = std::abs(cd(c.wr[5][l], c.wi[5][l]));
+        const double evx = std::hypot(m0, std::hypot(my, mz)), hx = std::hypot(mx, evx);
+        const double evz = std::hypot(m0, std::hypot(mx, my)), hz = std::hypot(mz, evz);
+        const double ax = hx > 0 ? mx / hx : M_SQRT1_2, sx = hx > 0 ? evx / hx : M_SQRT1_2;
+        const double oz = hz > 0 ? mz / hz : M_SQRT1_2, ez = hz > 0 ? evz / hz : M_SQRT1_2;
+        if (kParityLog)
+          std::fprintf(stderr, "lobe class %7.1f Hz  odd across %.2f  odd through %.2f  (vol %.3g hole %.3g x %.3g y %.3g z %.3g drive %.3g)\n", md.f, ax, oz, m0,
+                       std::abs(cd(c.wr[1][l], c.wi[1][l])), mx, my, mz, std::abs(md.b));
+        const double w1[3] = {ax * ez, sx * ez, sx * oz}, w2[5] = {ax * ez, sx * oz, ax * oz, sx * ez, sx * ez};
+        const double p1 = md.g1 * md.g1, p2 = md.g2 * md.g2;
+        double q1 = 0, q2 = 0;
+        for (int j = 0; j < 3; ++j) c1[j] *= w1[j], q1 += c1[j] * c1[j];
+        for (int j = 0; j < 5; ++j) c2[j] *= w2[j], q2 += c2[j] * c2[j];
+        // (the two orders' power shared as the classes give it, their sum the mode's p1 + p2: the expected shares
+        // p1 E|w1 c1|^2 / 3 ... so each order keeps its own strength's weight)
+        const double e1 = (w1[0] * w1[0] + w1[1] * w1[1] + w1[2] * w1[2]) / 3, e2 = (w2[0] * w2[0] + w2[1] * w2[1] + w2[2] * w2[2] + w2[3] * w2[3] + w2[4] * w2[4]) / 5;
+        const double t1 = p1 * e1, t2 = p2 * e2, sc = std::sqrt((p1 + p2) / std::max(1e-30, t1 + t2));
+        const double a1 = sc * std::sqrt(t1 / std::max(1e-30, q1)), a2 = sc * std::sqrt(t2 / std::max(1e-30, q2));
+        for (int j = 0; j < 3; ++j) md.dir[j] = std::sqrt(3.0) * a1 * c1[j];
+        for (int j = 0; j < 5; ++j) md.dir[3 + j] = std::sqrt(5.0) * a2 * c2[j];
+      } else {
+        n1 = std::sqrt(std::max(n1, 1e-12));
+        n2 = std::sqrt(std::max(n2, 1e-12));
+        // (each order's parts: its strength x sqrt(its count) x a unit direction: over all directions the order's mean
+        // power is g^2 x the mode's own, the room's lobes taking a third (first) and a fifth (second) of each part's)
+        for (int j = 0; j < 3; ++j) md.dir[j] = md.g1 * std::sqrt(3.0) * c1[j] / n1;
+        for (int j = 0; j < 5; ++j) md.dir[3 + j] = md.g2 * std::sqrt(5.0) * c2[j] / n2;
+      }
+      // (the mode's share of the mix: the far sound, the f-hole, the bass foot's velocity and its change a sample x
+      // the rate, (1 - 1 / lambda) fs on the mode's state)
+      const cd v(c.wr[8][l], c.wi[8][l]);
+      md.c = std::abs(md.lam) < 1e-12 ? cd(0)  // (a group's empty places: no mode)
+                                       : double(mix_[0]) * cd(c.wr[0][l], c.wi[0][l]) + double(mix_[1]) * cd(c.wr[1][l], c.wi[1][l]) +
+                                             double(mix_[2]) * v + double(mix_[3]) * fs_ * (1.0 - 1.0 / md.lam) * v;
+      ms.push_back(md);
+    }
+  }
+  // How much each mode is scaled (its sound all round and its lobes alike): so that, a third of an octave at a time,
+  // the power the instrument sends out over all directions is what it was without lobes (the timbre the hall
+  // gathers, the key rows, as heard and approved), only where each overtone goes its own. Found from the body's
+  // answer to a force on the bass foot, as the modes give it in closed form (each the real part of a complex pole's
+  // state, read the sample before the force comes in), with the parts it has besides (the feet straight to the
+  // outputs, the sides' and directions' low-passes): on 240 frequencies from 60 Hz, three rounds.
+  const int nf = 240;
+  const double fLo = 60, fHi = std::min(16000.0, 0.45 * fs_);
+  std::vector<double> fq(nf);
+  for (int i = 0; i < nf; ++i) fq[i] = fLo * std::pow(fHi / fLo, double(i) / (nf - 1));
+  std::vector<cd> T(nf), hp0(nf), hp1(nf), Tres(nf);
+  static const bool kResLog = std::getenv("PJ_BODY_RES_LOG") != nullptr;
+  std::vector<cd> rr(ms.size() * nf);  // (each mode's sound in the mix, at each frequency)
+  constexpr int kG = BodyModes::kGlobal;
+  for (int i = 0; i < nf; ++i) {
+    const double w = 2 * M_PI * fq[i] / fs_;
+    const cd e1 = std::polar(1.0, -w);
+    // (the low-passes' states: (I - ps e1) phi = qs[.][0])
+    cd A[kG][kG + 1];
+    for (int rw = 0; rw < kG; ++rw) {
+      for (int c = 0; c < kG; ++c) A[rw][c] = (rw == c ? 1.0 : 0.0) - double(m.ps[rw][c]) * e1;
+      A[rw][kG] = double(m.qs[rw][0]);
+    }
+    for (int c = 0; c < kG; ++c) {
+      int pv = c;
+      for (int rw = c + 1; rw < kG; ++rw) if (std::abs(A[rw][c]) > std::abs(A[pv][c])) pv = rw;
+      for (int k = 0; k <= kG; ++k) std::swap(A[c][k], A[pv][k]);
+      if (std::abs(A[c][c]) < 1e-300) continue;
+      for (int rw = 0; rw < kG; ++rw) {
+        if (rw == c) continue;
+        const cd f = A[rw][c] / A[c][c];
+        for (int k = c; k <= kG; ++k) A[rw][k] -= f * A[c][k];
+      }
+    }
+    cd phi[kG];
+    for (int c = 0; c < kG; ++c) phi[c] = std::abs(A[c][c]) > 1e-300 ? A[c][kG] / A[c][c] : 0.0;
+    cd H[3];  // (the far sound, the f-hole, the bass foot's velocity)
+    const int outs[3] = {0, 1, 8};
+    for (int q = 0; q < 3; ++q) {
+      const int o = outs[q];
+      cd h = double(m.d[o][0]);
+      for (int c = 0; c < kG; ++c) h += double(m.e[o][c]) * phi[c];
+      H[q] = h;
+    }
+    // (the part of the sound no mode carries: the feet's own path and the low-passes' states)
+    Tres[i] = double(mix_[0]) * H[0] + double(mix_[1]) * H[1] + double(mix_[2]) * H[2] + double(mix_[3]) * fs_ * (1.0 - e1) * H[2];
+    for (size_t k = 0; k < ms.size(); ++k) {
+      const Mode& md = ms[k];
+      const cd R = e1 / (1.0 - md.lam * e1), Rc = e1 / (1.0 - std::conj(md.lam) * e1);
+      auto real = [&](cd wv) { return 0.5 * (wv * md.b * R + std::conj(wv * md.b) * Rc); };  // (Re(w z)'s spectrum)
+      const BodyModes::Group& cg = m.groups[k / 16];
+      const int l = int(k % 16);
+      H[0] += real(cd(cg.wr[0][l], cg.wi[0][l]));
+      H[1] += real(cd(cg.wr[1][l], cg.wi[1][l]));
+      H[2] += real(cd(cg.wr[8][l], cg.wi[8][l]));
+      rr[k * nf + i] = real(md.c);
+    }
+    T[i] = double(mix_[0]) * H[0] + double(mix_[1]) * H[1] + double(mix_[2]) * H[2] + double(mix_[3]) * fs_ * (1.0 - e1) * H[2];
+    auto biq = [&](const float* c) { return (double(c[0]) + double(c[1]) * e1 + double(c[2]) * e1 * e1) / (1.0 + double(c[3]) * e1 + double(c[4]) * e1 * e1); };
+    hp0[i] = biq(hp_[0]);
+    hp1[i] = biq(hp_[1]);
+  }
+  if (kResLog) {
+    std::fprintf(stderr, "body: the part no mode carries, against the whole (dB, power per octave):");
+    for (double fc = 62.5; fc < fHi; fc *= 2) {
+      double pr = 0, pt = 0;
+      for (int i = 0; i < nf; ++i)
+        if (fq[i] >= fc / M_SQRT2 && fq[i] < fc * M_SQRT2) pr += std::norm(Tres[i]), pt += std::norm(T[i]);
+      if (pt > 0) std::fprintf(stderr, " %.0f:%+.1f", fc, 10 * std::log10(std::max(1e-30, pr) / pt));
+    }
+    std::fprintf(stderr, "\n");
+  }
+  // The sound heard all round: a shelf on the whole (shelf()), two first-order steps at the orders' onsets, down to
+  // 1 / sqrt(1 + G^2) and 1 / sqrt(1 + 2 G^2): what goes into the lobes is taken from it; and a third back up to 1 from
+  // 0.7 x the highest mode that carries the sound (above it no mode is left to carry lobes: the body's highest octave kept whole).
+  // (the highest mode that carries a tenth or more of the sound at its own frequency, as the closed form below finds it)
+  double fTop = 0;
+  // (what the lobes carry against what the shelf took, as measured by the instrument's answer to a force on its
+  // bass foot (tools: lobe power over all directions against the sound without them, four instruments of each, G
+  // 0.6), dB an octave from 250 Hz to 16 kHz: the closed form here drives the bass foot alone, the instrument's
+  // bridge both and its strings answer; this takes the difference out)
+  static const double kTab[4][7] = {{7.2, 2.2, -1.2, -1.5, -0.8, -0.4, 0},   // (the violin)
+                                    {4.0, -0.8, -3.4, -2.9, -1.0, 0.2, 0},   // (the viola)
+                                    {0.1, -4.7, -0.2, 0.0, -0.4, 1.5, 0},    // (the cello)
+                                    {-6.0, -2.5, -3.6, 0.0, -3.2, 3.8, 0}};  // (the double bass; two rounds)
+  const double* tab = &d_ == &kViolinBodyData ? kTab[0] : &d_ == &kViolaBodyData ? kTab[1] : &d_ == &kCelloBodyData ? kTab[2] : kTab[3];
+  static const bool kCal = knob("PJ_BODY_LOBES_CAL", 1) > 0;
+  auto tabAt = [&](double f) {
+    if (!kCal) return 1.0;
+    const double u = std::clamp(std::log2(f / 250), 0.0, 6.0);
+    const int i = std::min(5, int(u));
+    return std::pow(10, std::clamp(tab[i] + (u - i) * (tab[i + 1] - tab[i]), -6.0, 6.0) / 10);
+  };
+  for (size_t k = 0; k < ms.size(); ++k) {
+    if (ms[k].f < fLo || ms[k].f > fHi) continue;
+    const int i = std::clamp(int(std::lround((nf - 1) * std::log(ms[k].f / fLo) / std::log(fHi / fLo))), 0, nf - 1);
+    if (std::abs(rr[k * nf + i]) >= 0.1 * std::abs(T[i])) fTop = std::max(fTop, ms[k].f);
+  }
+  if (fTop <= 0) fTop = fHi;
+  for (int o = 0; o < 3; ++o) {
+    const double fc = o == 2 ? std::min(0.7 * fTop, 0.45 * fs_) : (o == 0 ? 2.0 : 3.0) * 343.0 / (2 * M_PI * a);
+    shelfP_[o] = float(std::exp(-2 * M_PI * fc / fs_));
+    shelfA_[o] = float(o == 0 ? 1 / std::sqrt(1 + G * G) : o == 1 ? std::sqrt((1 + G * G) / (1 + 2 * G * G)) : std::sqrt(1 + 2 * G * G));
+  }
+  std::vector<double> sh2(nf);
+  for (int i = 0; i < nf; ++i) {
+    const cd e1 = std::polar(1.0, -2 * M_PI * fq[i] / fs_);
+    cd S = 1;
+    for (int o = 0; o < 3; ++o) {
+      const cd lp = (1.0 - double(shelfP_[o])) / (1.0 - double(shelfP_[o]) * e1);
+      S *= lp + double(shelfA_[o]) * (1.0 - lp);
+    }
+    sh2[i] = std::norm(S);
+  }
+  // The lobes: each mode's, x a factor found a third of an octave at a time, so that their power over all
+  // directions is what the shelf took from the sound all round (its power x (1 - |S|^2)): the instrument's power
+  // over all directions as before at every frequency, only spread. Three rounds (a mode's lobes reach its
+  // neighbours' frequencies too).
+  // The part no mode carries, its own lobes (PJ_BODY_LOBES_RES; resLobes): octave bands from the first order's onset
+  // (ka 2), each band's directions drawn as a mode's (its orders' strengths at the band's middle), each scaled so its
+  // lobes carry what the shelf took from that part in its band; the modes' lobes then make up the rest.
+  static const bool kRes = knob("PJ_BODY_LOBES_RES", 0) > 0;
+  nRes_ = 0;
+  std::vector<std::vector<cd>> rb;  // [band][frequency]: the part's sound in the band
+  std::vector<std::array<double, 8>> rdir;
+  if (kRes) {
+    const double e0 = 2 * 343.0 / (2 * M_PI * a);
+    while (nRes_ < kResBands && e0 * std::exp2(nRes_) < 0.45 * fs_) {
+      resLp_[nRes_] = float(1 - std::exp(-2 * M_PI * e0 * std::exp2(nRes_) / fs_));
+      ++nRes_;
+    }
+    rb.assign(nRes_, std::vector<cd>(nf));
+    for (int i = 0; i < nf; ++i) {
+      const cd e1 = std::polar(1.0, -2 * M_PI * fq[i] / fs_);
+      cd lp[kResBands + 1];
+      for (int b = 0; b < nRes_; ++b) lp[b] = double(resLp_[b]) / (1.0 - (1.0 - double(resLp_[b])) * e1);
+      for (int b = 0; b < nRes_; ++b) rb[b][i] = Tres[i] * ((b + 1 < nRes_ ? lp[b + 1] : cd(1)) - lp[b]);
+    }
+    for (int b = 0; b < nRes_; ++b) {
+      const double f = e0 * std::exp2(b + 0.5), ka = 2 * M_PI * f * a / 343.0, x1 = ka / 2, x2 = ka / 3;
+      const double g1 = G * x1 / std::sqrt(1 + x1 * x1), g2 = G * x2 * x2 / (1 + x2 * x2);
+      double c1[3], c2[5], n1 = 0, n2 = 0;
+      for (double& v : c1) { v = normal(); n1 += v * v; }
+      for (double& v : c2) { v = normal(); n2 += v * v; }
+      std::array<double, 8> dd{};
+      for (int j = 0; j < 3; ++j) dd[size_t(j)] = g1 * std::sqrt(3.0) * c1[j] / std::sqrt(std::max(n1, 1e-12));
+      for (int j = 0; j < 5; ++j) dd[size_t(3 + j)] = g2 * std::sqrt(5.0) * c2[j] / std::sqrt(std::max(n2, 1e-12));
+      // (its scale: what the shelf took from the part in the band, against its lobes' power there)
+      double po = 0, pn = 0;
+      for (int i = 0; i < nf; ++i) {
+        po += std::max(0.0, 1 - sh2[i]) * std::norm(rb[b][i]) * tabAt(fq[i]);
+        double p = 0;
+        for (int j = 0; j < 3; ++j) p += std::norm(hp0[i] * dd[size_t(j)] * rb[b][i]) / 3;
+        for (int j = 0; j < 5; ++j) p += std::norm(hp1[i] * dd[size_t(3 + j)] * rb[b][i]) / 5;
+        pn += p;
+      }
+      const double k = pn > 0 ? std::sqrt(po / pn) : 0.0;
+      for (double& v : dd) v *= k;
+      rdir.push_back(dd);
+      for (int o = 0; o < kLobeOut; ++o) resDir_[b][o] = float(dd[size_t(o)]);
+    }
+  }
+  std::vector<double> sc(ms.size(), 1.0), pOld(nf), pNew(nf);
+  for (int round = 0; round < 3; ++round) {
+    for (int i = 0; i < nf; ++i) {
+      cd l1[3] = {}, l2[5] = {};
+      for (int b = 0; b < nRes_; ++b) {
+        for (int j = 0; j < 3; ++j) l1[j] += rdir[size_t(b)][size_t(j)] * rb[b][i];
+        for (int j = 0; j < 5; ++j) l2[j] += rdir[size_t(b)][size_t(3 + j)] * rb[b][i];
+      }
+      for (size_t k = 0; k < ms.size(); ++k) {
+        const cd x = sc[k] * rr[k * nf + i];
+        for (int j = 0; j < 3; ++j) l1[j] += ms[k].dir[j] * x;
+        for (int j = 0; j < 5; ++j) l2[j] += ms[k].dir[3 + j] * x;
+      }
+      double p = 0;
+      for (const cd& v : l1) p += std::norm(hp0[i] * v) / 3;
+      for (const cd& v : l2) p += std::norm(hp1[i] * v) / 5;
+      pOld[i] = std::max(0.0, 1 - sh2[i]) * std::norm(T[i]) * tabAt(fq[i]);  // (the power the lobes should carry)
+      pNew[i] = p;
+    }
+    for (size_t k = 0; k < ms.size(); ++k) {
+      if (ms[k].f < fLo) continue;
+      double po = 0, pn = 0;
+      for (int i = 0; i < nf; ++i)
+        if (std::fabs(std::log2(fq[i] / ms[k].f)) <= 1.0 / 6) { po += pOld[i]; pn += pNew[i]; }
+      if (pn > 0) sc[k] = std::min(4.0, sc[k] * std::sqrt(po / pn));
+    }
+  }
+  if (std::getenv("PJ_BODY_LOBES_LOG")) {
+    std::fprintf(stderr, "  (lobes: %zu modes, the highest %.0f Hz; their power against what the shelf took:", ms.size(), fTop);
+    for (double f0 = 125; f0 < fHi; f0 *= 2) {
+      double po = 0, pn = 0, pt = 0;
+      for (int i = 0; i < nf; ++i) if (fq[i] >= f0 && fq[i] < 2 * f0) { po += pOld[i]; pn += pNew[i]; pt += std::norm(T[i]); }
+      std::fprintf(stderr, " %g Hz %+.2f dB (shelf %.1f dB)", f0, 10 * std::log10(std::max(1e-300, pn) / std::max(1e-300, po)), 10 * std::log10(std::max(1e-300, (pt - po) / pt)));
+    }
+    std::fprintf(stderr, ")\n");
+  }
+  lobes_.resize(m.groups.size());
+  for (size_t k = 0; k < ms.size(); ++k) {
+    LobeGroup& L = lobes_[k / 16];
+    const int l = int(k % 16);
+    double kk[kLobeOut];
+    for (int j = 0; j < 8; ++j) kk[j] = sc[k] * ms[k].dir[j];
+    for (int j = 0; j < kLobeOut; ++j) {
+      L.wr[j][l] = float(ms[k].c.real() * kk[j]);
+      L.wi[j][l] = float(ms[k].c.imag() * kk[j]);
+    }
+  }
+}
+
+void BassBody::lobeFilter(float* y) {
+  for (int o = 0; o < kLobeOut; ++o) {  // (transposed direct form II)
+    const float* c = hp_[o >= 3 && o < 8 ? 1 : 0];
+    const float x = y[o], v = c[0] * x + hpS_[o][0];
+    hpS_[o][0] = c[1] * x - c[3] * v + hpS_[o][1];
+    hpS_[o][1] = c[2] * x - c[4] * v;
+    y[o] = v;
+  }
 }
 
 float BassBody::stepModes(float bassFoot, float trebleFoot) {
@@ -115,19 +440,41 @@ float BassBody::stepModes(float bassFoot, float trebleFoot) {
   // The modes, 16 at a time: each output's share of their states, then their step.
   v16 acc[kO] = {};
   const int ng = int(m.groups.size());
-  for (int g = 0; g < ng; ++g) {
-    const BodyModes::Group& c = m.groups[g];
-    const v16 zr = zr_[g], zi = zi_[g];
-    for (int o = 0; o < kO; ++o) acc[o] += c.wr[o] * zr - c.wi[o] * zi;
-    zr_[g] = c.lr * zr - c.li * zi + c.b0r * bassFoot + c.b1r * trebleFoot;
-    zi_[g] = c.lr * zi + c.li * zr + c.b0i * bassFoot + c.b1i * trebleFoot;
-  }
-  float y[kO];
+  if (!lobes_.empty()) {
+    v16 accL[kLobeOut] = {};
+    for (int g = 0; g < ng; ++g) {
+      const BodyModes::Group& c = m.groups[g];
+      const LobeGroup& L = lobes_[g];
+      const v16 zr = zr_[g], zi = zi_[g];
+      for (int o = 0; o < kO; ++o) acc[o] += c.wr[o] * zr - c.wi[o] * zi;
+      for (int o = 0; o < kLobeOut; ++o) accL[o] += L.wr[o] * zr - L.wi[o] * zi;
+      zr_[g] = c.lr * zr - c.li * zi + c.b0r * bassFoot + c.b1r * trebleFoot;
+      zi_[g] = c.lr * zi + c.li * zr + c.b0i * bassFoot + c.b1i * trebleFoot;
+    }
+    for (int o = 0; o < kLobeOut; ++o) {
+      float t = 0;
+      for (int l = 0; l < 16; ++l) t += accL[o][l];
+      lobe_[o] = t;
+    }
+  } else
+    for (int g = 0; g < ng; ++g) {
+      const BodyModes::Group& c = m.groups[g];
+      const v16 zr = zr_[g], zi = zi_[g];
+      for (int o = 0; o < kO; ++o) acc[o] += c.wr[o] * zr - c.wi[o] * zi;
+      zr_[g] = c.lr * zr - c.li * zi + c.b0r * bassFoot + c.b1r * trebleFoot;
+      zi_[g] = c.lr * zi + c.li * zr + c.b0i * bassFoot + c.b1i * trebleFoot;
+    }
+  float y[kO], res[kO];
   for (int o = 0; o < kO; ++o) {
     float s = m.d[o][0] * bassFoot + m.d[o][1] * trebleFoot;
-    for (int l = 0; l < 16; ++l) s += acc[o][l];
     for (int r = 0; r < kG; ++r) s += m.e[o][r] * phi[r];
+    res[o] = s;
+    for (int l = 0; l < 16; ++l) s += acc[o][l];
     y[o] = s;
+  }
+  if (!lobes_.empty()) {
+    resLobes(res[0], res[1], res[8]);
+    lobeFilter(lobe_);
   }
   fhole_ = y[1];
   side_ = y[2];
@@ -150,7 +497,7 @@ float BassBody::stepModesPlugs(float* phi, float bassFoot, float trebleFoot) {
   const float p0 = push_[0], p1 = push_[1];
   for (int r = 0; r < kG; ++r) phi[r] += m.qsPlug[r][0] * p0 + m.qsPlug[r][1] * p1;
   std::memcpy(phi_, phi, sizeof phi_);
-  v16 acc[kO] = {}, accP[kP] = {};
+  v16 acc[kO] = {}, accP[kP] = {}, accL[kLobeOut] = {};
   const int ng = int(m.groups.size());
   for (int g = 0; g < ng; ++g) {
     const BodyModes::Group& c = m.groups[g];
@@ -158,14 +505,17 @@ float BassBody::stepModesPlugs(float* phi, float bassFoot, float trebleFoot) {
     const v16 zr = zr_[g], zi = zi_[g];
     for (int o = 0; o < kO; ++o) acc[o] += c.wr[o] * zr - c.wi[o] * zi;
     for (int o = 0; o < kP; ++o) accP[o] += cp.wr[o] * zr - cp.wi[o] * zi;
+    if (!lobes_.empty())
+      for (int o = 0; o < kLobeOut; ++o) accL[o] += lobes_[g].wr[o] * zr - lobes_[g].wi[o] * zi;
     zr_[g] = c.lr * zr - c.li * zi + c.b0r * bassFoot + c.b1r * trebleFoot + cp.b2r * p0 + cp.b3r * p1;
     zi_[g] = c.lr * zi + c.li * zr + c.b0i * bassFoot + c.b1i * trebleFoot + cp.b2i * p0 + cp.b3i * p1;
   }
-  float y[kO];
+  float y[kO], res[kO];
   for (int o = 0; o < kO; ++o) {
     float s = m.d[o][0] * bassFoot + m.d[o][1] * trebleFoot + m.dPlug[o][0] * p0 + m.dPlug[o][1] * p1;
-    for (int l = 0; l < 16; ++l) s += acc[o][l];
     for (int r = 0; r < kG; ++r) s += m.e[o][r] * phi[r];
+    res[o] = s;
+    for (int l = 0; l < 16; ++l) s += acc[o][l];
     y[o] = s;
   }
   float yp[kP];
@@ -187,6 +537,16 @@ float BassBody::stepModesPlugs(float* phi, float bassFoot, float trebleFoot) {
   plugV_[1] = yp[1];
   plugPh_[0] = yp[2];
   plugPh_[1] = yp[3];
+  if (!lobes_.empty())
+    for (int o = 0; o < kLobeOut; ++o) {
+      float t = 0;
+      for (int l = 0; l < 16; ++l) t += accL[o][l];
+      lobe_[o] = t;
+    }
+  if (!lobes_.empty()) {
+    resLobes(res[0], res[1], res[8]);
+    lobeFilter(lobe_);
+  }
   return y[0];
 }
 
@@ -194,6 +554,11 @@ void BassBody::reset() {
   for (auto& z : zr_) z = BodyModes::v16{};
   for (auto& z : zi_) z = BodyModes::v16{};
   std::memset(phi_, 0, sizeof phi_);
+  std::memset(hpS_, 0, sizeof hpS_);
+  std::memset(lobe_, 0, sizeof lobe_);
+  std::memset(resS_, 0, sizeof resS_);
+  res8Prev_ = 0;
+  std::memset(shelfLp_, 0, sizeof shelfLp_);
   std::memset(feet_, 0, sizeof feet_);
   std::memset(w_, 0, sizeof w_);
   std::memset(v_, 0, sizeof v_);

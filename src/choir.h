@@ -56,7 +56,8 @@
 //     neighbours): the aahs 3 for every part; an ooh e.g. 0 or 0.5;
 //   - highVowel: the women's vowel at the top of their range, opened toward it from ~D5 to G5
 //     (an ooh opens toward ɔ: 2), < 0 none;
-//   - attack, release: the lungs' rise and fall (time constants, s, at mf; soft keys rise slower);
+//   - attack, release: the lungs' rise and fall (time constants, s; the rise by the articulation, not the
+//     key's velocity: SingerPlayer::noteOn);
 //     softness 0 .. 1: a gentler voice (the pressure range lower, a breathier onset);
 //   - breath, vibrato, spread: x the parts' breath (the chink), x the vibrato's extent, x the
 //     onset scatter;
@@ -182,12 +183,15 @@ class SingerPlayer : public Performer {
   // The note.
   int cur_ = -1, vel_ = 64;
   int body_ = 64;            // (the note's body velocity, bodyNext: the lungs let go to it after the onset)
+  BodyCourse course_;        // (... and its course over the note, bodyCourseNext)
   double bodyAt_ = -1e9;     // (... from when: clock_)
   bool releasing_ = false, breathing_ = false;
   double t_ = 0, noteNow_ = 60, noteCents_ = 0, startOff_ = 0, jawJit_ = 0, lung_ = 0, onsetAir_ = 0, tuneNow_ = 0;
   // A run's notes: each slurred note pulsed by the breath (the clock, the last onset, the pulse's start, length, depth).
   double clock_ = 0, lastOnAt_ = -1, pulseAt_ = -1, pulseLen_ = 0, pulseDepth_ = 0, glideTau_ = 0.035;
   double nextBreath_ = 10, breathEnd_ = 0, dClock_ = 1e9;
+  double onsetLogAt_ = -1, onsetT50_ = -1;  // (PJ_CHOIR_ONSETLOG)
+  double onsetMul_ = 1, offAt_ = -1e9;       // (the onset's speed, x the variant's attack: noteOn; the last let go)
 };
 
 // The choir as one voice (-inst choir -note, -seq: a bare Voice): the whole choir inside, dry.

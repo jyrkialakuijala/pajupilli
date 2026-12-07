@@ -147,6 +147,9 @@ const float* Voice::dipole(int n, int k) {
 }
 
 const float* Voice::dipoleAxes() const { return rs_.identity() ? model_->dipoleAxes() : nullptr; }
+void Voice::face(double yaw) { model_->face(yaw); }
+const float* Voice::dipoleBeam() const { return rs_.identity() ? model_->dipoleBeam() : nullptr; }
+int Voice::dipoleParts() const { return model_->dipoleParts(); }
 
 int Voice::parts() const { return rs_.identity() || model_->beamAtOut() ? model_->parts() : 0; }
 const float* Voice::partPlaces() const { return rs_.identity() || model_->beamAtOut() ? model_->partPlaces() : nullptr; }

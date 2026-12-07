@@ -80,7 +80,15 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   const FFForm* ff = brassFF(inst);  // (lipcontact.h: the ff form)
   contactLoud_ = lipContactKnob(inst, "PJ_LIPCONTACT_LOUD", ff ? ff->contact : 0);
   contactLoudZ_ = lipContactKnob(inst, "PJ_LIPCONTACT_LOUDZ", ff ? ff->contactZ : 0.5);
-  kStroke_ = knob("PJ_VALVESTROKE", 0.007);  // a valve's press (s): a slurring finger is quick (slower, the half-valve between the notes is a hole in the legato)
+  // A valve's press (s): a slurring finger is quick (slower, the half-valve between the notes is a hole in the legato).
+  // The tuba's large pistons travel further and weigh more: 18 ms (real valves 10-30 ms, the tuba at the slow end:
+  // research/tuba.md 7), never under 12 ms however quick the practised fingers (PJ_VALVEMIN). At the trumpet's 7 ms,
+  // and the practice's fingers x1.34 on that, its valve changes clicked: their 2-16 kHz 18-20 dB over the new note's
+  // (2026-12-06, the owner: "ventil mechanism for tuba is too loud"). PJ_VALVESTROKE_TUBA=0.007 PJ_VALVEMIN_TUBA=0: as
+  // before.
+  const bool bigValves = !std::strcmp(inst.name, "tuba");
+  kStroke_ = lipContactKnob(inst.name, "PJ_VALVESTROKE", bigValves ? 0.018 : 0.007, false);
+  kStrokeMin_ = lipContactKnob(inst.name, "PJ_VALVEMIN", bigValves ? 0.012 : 0, false);
   kRelease_ = knob("PJ_VALVEUP", 1.3);    // a valve's spring: the return stroke, x the press
   kMu_ = knob("PJ_LIPMU", 1);             // the lips' mass per area, x the design's
   kHk_ = knob("PJ_LIPHK", 1);             // their rest opening, x the design's
@@ -307,7 +315,7 @@ void Horn::setHoles(const char* pattern, double fingerSpeed) {
     if (t == v.target) continue;
     v.target = t;
     // A finger presses in ~7 ms; the spring returns it a little slower.
-    v.stroke = kStroke_ / fingerSpeed * (t ? 1 : kRelease_);
+    v.stroke = std::max(kStrokeMin_, kStroke_ / fingerSpeed) * (t ? 1 : kRelease_);
     // A glide: the valve moves slowly, through half-valve.
     if (glide_ != 0) v.stroke = std::max(v.stroke, std::abs(glide_));
   }

@@ -16,6 +16,7 @@
 #include <map>
 #include <set>
 
+#include "busylight.h"
 #include "joins.h"
 #include "knob.h"
 #include "rng.h"
@@ -1305,7 +1306,22 @@ static Direction directOwn(const DirInput& in) {
     }
   }
   const double vibBase = baroque ? 0.5 : romantic ? 1.0 : 0.8;
-  int keyLegatos = 0;
+  int keyLegatos = 0, tpReleased = 0, obReleased = 0, obLong = 0, soloLong = 0, soloReleased[2] = {}, soloKept[3] = {};
+  double obShare = 0, soloShare = 0;
+  // (the parts' roles, for the trumpets' and the double reeds' releases: who carries, who accompanies, who plays a
+  // solo; src/busylight.h's planRoles)
+  std::vector<double> roleOf;
+  if (baroque && std::any_of(nt.begin(), nt.end(), [](const DirNote& q) { return q.release != 0; })) {
+    std::vector<LightNote> rl;
+    for (const DirNote& x : nt) {
+      LightNote l{secsAt(in.tempo, double(x.tick) / div), secsAt(in.tempo, double(x.tickOff) / div), x.ch, x.key};
+      l.holds = x.ch != 9 && (in.cont[x.ch] || in.wind[x.ch]);
+      l.drum = x.ch == 9;
+      l.melody = x.ch == melody;
+      rl.push_back(l);
+    }
+    roleOf = planRoles(rl);
+  }
   for (int i = 0; i < n; ++i) {
     const DirNote& x = nt[i];
     Cue& c = d.cues[i];
@@ -1437,6 +1453,108 @@ static Direction directOwn(const DirInput& in) {
     if (resolves[i]) acc -= 0.2 * kHarm;
     if (repAt[i]) { acc += repShape[i].acc; len = std::min(len, double(repShape[i].len)); }  // (portato, shaped)
     if (speech || leapUp >= 3 || trillAt[i] || repAt[i] || harm) c.v[kCueAccent] = float(std::clamp(acc * kAcc, -1.0, 1.0));
+    // A natural trumpet's release in a Baroque tutti (PJ_TP_RELEASE, 1: the share of it; the owner on the Christmas
+    // Oratorio's opening chorus, 2026-12-07: "probably some longer trumpet notes could be shortened"; Phrasing.md 2.5f):
+    // the trumpeter speaks a longer note (a dotted eighth or more) and lets it go early, air between it and the next,
+    // the lips' and the breath's release (the trumpet's own tail), not a cut. The note's sounding share of its
+    // written length: one filling its bar from the downbeat 0.88, a shorter one on the downbeat 0.8, on a weaker
+    // place 0.68; a note before a rest x0.9, before the same key again x0.92, in a fanfare (a leap of a third to a
+    // sixth from a chord's tone to the next) x0.95; the gap at most 0.35 s, at least 0.12 s sounding. Kept whole (but
+    // for their breath or lift as before): a suspension and its resolution, a phrase's last note a bar or longer (a cadence's),
+    // its crest, a note tied over the bar from a weaker place (a syncope; one held on from the downbeat over the bar
+    // is let go as one filling its bar), one slurred into the next (the file's overlap). Not in a thin texture
+    // (fewer than three other parts moving within four quarters), not a trumpet in another style.
+    // A double reed's air in a Baroque tutti (PJ_OB_RELEASE, 1; the owner, 2026-12-07: "oboes also, sometimes could
+    // have long notes played as 75 % of their specified length to create breathing room for the ears"; Phrasing.md
+    // 2.5f): an oboe's longer note (a quarter or more) let go at about 75 % where the texture asks for air, the
+    // player's breath and lips (its bell's decay running into the end): before its rest, before another part's new
+    // entry (after a beat or more of its silence), on a weak beat, before the same key again, at the start of a new
+    // phrase after its cadence. Where the oboe accompanies (its role under 0.5 while another part carries) one reason
+    // is enough, 0.75; where it carries two are needed, 0.85. A note filling its bar from the downbeat keeps more
+    // (0.85, 0.9). Kept whole: a suspension and its resolution, a sigh, a cadence's note (a bar or longer), its
+    // phrase's crest, a note tied over the bar from a weaker place (a syncope), one slurred into the next. The gap at
+    // most 0.4 s.
+    // A Baroque solo (PJ_SOLO_RELEASE, 1; the owner, 2026-12-07: "baroque solo: shorten the long notes by 75 % or at
+    // most one beat if they are followed with another note (for trumpets and oboe here)"): where the trumpet or the
+    // double reed carries the line alone or over a thin accompaniment, its long note (a quarter or longer, and 0.35 s
+    // or longer as played) followed by another of its notes (no rest between) sounds max(0.75 x written, written - a
+    // beat): the air the owner asks for, the release the instrument's own. Kept: a slur into the next (no air inside
+    // a slur), a syncope tied over the bar, a suspension. Solo (PJ_SOLO_PARTS, 6): three or fewer other parts moving
+    // within four quarters, or six or fewer with this part carrying (planRoles 0.5 or more); the tutti rules above elsewhere.
+    static const double kTpRelease = knob("PJ_TP_RELEASE", 1.0), kObRelease = knob("PJ_OB_RELEASE", 1.0);
+    static const double kSoloRelease = knob("PJ_SOLO_RELEASE", 1.0), kSoloParts = knob("PJ_SOLO_PARTS", 6);
+    if (baroque && x.release && dur >= 3 * div / 4) {
+      long barStart = 0, barLen = bar;  // (the bar it is in, by the file's meters)
+      for (const auto& [mt, mb] : in.meters)
+        if (long(mt) <= x.tick && mb > 0) {
+          barStart = long(mt) + (x.tick - long(mt)) / mb * mb;
+          barLen = mb;
+        }
+      if (in.meters.empty()) barStart = x.tick / bar * bar;
+      const long pos = x.tick - barStart, beat = barLen % div == 0 ? div : div / 2;
+      // (slurred: the next note of the part begins under this one, a step away; a section's chord on one channel moves
+      // its voices at once, not one into another)
+      const bool slurred = nx >= 0 && nt[nx].tick < x.tickOff - div / 32 && std::abs(nt[nx].key - x.key) <= 2;
+      const bool cadence = lastOfPhrase && dur >= barLen - div / 32;  // (a phrase's end a bar or longer; a fanfare's quarter is let go)
+      const bool syncope = pos != 0 && pos + dur > barLen + div / 32;
+      const bool keep = diss[i] > 0 || resolves[i] || sighFrom[i] || cadence || i == climax[p] || syncope || slurred;
+      bool others[16] = {};
+      for (int q = i - 1; q >= 0 && nt[q].tick >= x.tick - 4 * div; --q) others[nt[q].ch] = nt[q].ch != x.ch;
+      for (int q = i + 1; q < n && nt[q].tick <= x.tick + 4 * div; ++q) others[nt[q].ch] |= nt[q].ch != x.ch;
+      const int tutti = int(std::count(others, others + 16, true));
+      const double role = roleOf.empty() ? 0.0 : roleOf[size_t(i)];
+      const bool solo = tutti <= 3 || (tutti <= kSoloParts && role >= 0.5);
+      const double q1 = lenAt(in.tempo, double(x.tick) / div), wrote = double(dur) / div * q1;
+      const double was = len;
+      const char* soloWhy = "";
+      if (solo) {
+        const bool followed = nx >= 0 && nt[nx].tick <= x.tickOff + div / 8;
+        if (dur >= div - div / 16 && wrote >= 0.35 && followed) {
+          ++soloLong;
+          soloWhy = " long";
+          if (slurred) ++soloKept[0], soloWhy = " kept:slur";
+          else if (syncope) ++soloKept[1], soloWhy = " kept:syncope";
+          else if (diss[i] > 0) ++soloKept[2], soloWhy = " kept:suspension";
+          else if (kSoloRelease > 0) {
+            const double sound = std::max(0.75, 1 - double(beat) / dur);
+            len = std::min(len, 1 - kSoloRelease * (1 - sound));
+            if (len < was - 1e-6) ++soloReleased[x.release - 1], soloShare += len;
+          }
+        }
+      } else if (x.release == 1 && kTpRelease > 0) {
+        if (!keep && tutti >= 3) {
+          double share = pos == 0 ? (pos + dur >= barLen - div / 32 ? 0.88 : 0.8) : 0.68;
+          const long gap = nx >= 0 ? nt[nx].tick - x.tickOff : barLen;
+          if (gap >= div / 4) share *= 0.9;
+          else if (nx >= 0 && nt[nx].key == x.key) share *= 0.92;
+          else if (nx >= 0 && std::abs(nt[nx].key - x.key) >= 3 && std::abs(nt[nx].key - x.key) <= 9 && std::abs(nt[nx].key - x.key) != 6) share *= 0.95;
+          const double sound = std::max({1 - std::min(0.35, (1 - share) * wrote) / wrote, 0.12 / wrote});
+          len = std::min(len, 1 - kTpRelease * (1 - std::min(1.0, sound)));
+          tpReleased += len < was - 1e-6;
+        }
+      } else if (x.release == 2 && kObRelease > 0 && !chord) {
+        ++obLong;
+        if (!keep && tutti >= 3) {
+          const long gap = nx >= 0 ? nt[nx].tick - x.tickOff : barLen;
+          bool entry = false;  // (another part comes in as this one ends, after a beat or more of its silence)
+          for (int q = i + 1; q < n && nt[q].tick <= x.tickOff + div / 4 && !entry; ++q)
+            entry = nt[q].ch != x.ch && nt[q].ch != 9 && nt[q].tick >= x.tick + dur / 2 && (prevIn[q] < 0 || nt[q].tick - nt[prevIn[q]].tickOff >= div);
+          const bool newPhrase = pv >= 0 && phraseOf(nt[pv].tick) != p;
+          const int why = (gap >= div / 4) + entry + (pos != 0) + (nx >= 0 && nt[nx].key == x.key && gap < div / 4) + newPhrase;
+          const bool accomp = role < 0.5;
+          if (why >= (accomp ? 1 : 2)) {
+            const bool full = pos == 0 && pos + dur >= barLen - div / 32;
+            const double share = accomp ? (full ? 0.85 : 0.75) : (full ? 0.9 : 0.85);
+            const double sound = 1 - std::min(0.4, (1 - share) * wrote) / wrote;
+            len = std::min(len, 1 - kObRelease * (1 - sound));
+            if (len < was - 1e-6) ++obReleased, obShare += len;
+          }
+        }
+      }
+      if (std::getenv("PJ_TP_RELEASE_LOG"))
+        std::fprintf(stderr, "  (tp ch %d beat %.3f pos %ld dur %ld x%.3f %s tutti %d role %.2f was %.3f%s%s)\n", x.ch + 1, double(x.tick) / div, pos, dur, len,
+                     solo ? "solo" : "tutti", tutti, role, was, chord ? " chord" : "", soloWhy);
+    }
     c.v[kCueLength] = float(1 + (len - 1) * std::min(1.0, kAll));
     static const bool kAccLog = std::getenv("PJ_ACCENT_LOG") != nullptr;
     if (kAccLog)
@@ -2095,6 +2213,12 @@ static Direction directOwn(const DirInput& in) {
     if (i > kNamed) sum += strf("%zu more fermatas; ", i - kNamed);
   }
   if (keyLegatos) sum += strf("%d piano keys held a moment into the next (finger legato); ", keyLegatos);
+  if (tpReleased) sum += strf("%d longer trumpet notes released early in the tutti (a natural trumpet's); ", tpReleased);
+  if (obReleased) sum += strf("%d of %d longer double-reed notes given air in the tutti (x%.2f on average); ", obReleased, obLong, obShare / obReleased);
+  if (soloLong)
+    sum += strf("Baroque solos: %d long notes followed by another, %d trumpet and %d double-reed notes given air (x%.2f on average), "
+                "kept %d slurred, %d syncopes over the bar, %d suspensions; ", soloLong, soloReleased[0], soloReleased[1],
+                soloReleased[0] + soloReleased[1] ? soloShare / (soloReleased[0] + soloReleased[1]) : 1.0, soloKept[0], soloKept[1], soloKept[2]);
   if (runs) sum += strf("%d runs leaning onward over the bar line into the notes they reach; ", runs);
   if (rubatos) sum += strf("%d phrases pressing into their crests and leaning on them, the time given back; ", rubatos);
   if (freeArches)
@@ -2188,8 +2312,8 @@ static Direction directOwn(const DirInput& in) {
   if (bowParts)
     sum += strf("  the bowing (%d part%s): %d strokes, %d down-bows, %d retakes, %d downbeats taken up-bow\n", bowParts, bowParts == 1 ? "" : "s",
                 bowSt.strokes, bowSt.down, bowSt.retakes, bowSt.againstBeat);
-  // --- The ornaments a player adds (PJ_ORNAMENTS, 0: none until heard; the owner, 2026-12-06: "figure out how to do
-  // ornamentations"). Not written in the file, as the music was not: the player's graces (C. P. E. Bach's Versuch
+  // --- The ornaments a player adds (PJ_ORNAMENTS, 1; 0: none. The owner, 2026-12-06: "figure out how to do
+  // ornamentations"; heard on BWV 1007's Sarabande and Menuet I: "the ornamented ... 'after' sounded ok", on). Not written in the file, as the music was not: the player's graces (C. P. E. Bach's Versuch
   // 1753, Quantz 1752, Tartini's Traite des agremens, Geminiani 1751; Neumann, Ornamentation in Baroque and
   // Post-Baroque Music): where the line asks, by the style.
   //   - The cadential trill (tremblement appuye): the note before a phrase's arrival that falls a step onto it, an
@@ -2212,7 +2336,7 @@ static Direction directOwn(const DirInput& in) {
   // in an echo; a slow piece (a quarter of 0.75 s or more) x1.3, a quick one (under 0.45 s) x0.5 but its trills.
   // PJ_ORNAMENTS scales the chances (1: these); PJ_ORNAMENT_LOG prints each.
   int ornN[4] = {};
-  if (static const double kOrn = knob("PJ_ORNAMENTS", 0.0); kOrn > 0 && d.acts && !romantic && n > 0) {
+  if (static const double kOrn = knob("PJ_ORNAMENTS", 1.0); kOrn > 0 && d.acts && !romantic && n > 0) {
     static const bool kLog = std::getenv("PJ_ORNAMENT_LOG") != nullptr;
     const double q0 = lenAt(in.tempo, 0);
     const double pace = q0 >= 0.75 ? 1.3 : q0 < 0.45 ? 0.5 : 1.0;

@@ -81,13 +81,18 @@ struct Cue {
   float v[kCueDims];
 };
 
-struct DirNote { long tick, tickOff; int ch, key, vel; };  // (not the drums; sorted by tick)
+struct DirNote {  // (not the drums; sorted by tick)
+  long tick, tickOff;
+  int ch, key, vel;
+  int release;  // whose longer notes a Baroque tutti or solo lets go early (Phrasing.md 2.5f): 1 a trumpet's, 2 a double reed's, 0 not
+};
 struct DirTempo { double t, beat, len; };                  // from t s on (at `beat` quarters), a quarter lasts len s
 struct DirInput {
   std::vector<DirNote> notes;
   std::vector<DirTempo> tempo;
   int div = 480;         // ticks a quarter
   long barTicks = 0;     // a bar (0: 4/4 taken)
+  std::vector<std::pair<uint64_t, long>> meters;  // (tick, its bar's ticks) where the bar changes (empty: barTicks throughout)
   bool ownTime = false;  // (its beats found from its notes and its ticks written on them, src/beatgrid.h: the tempo map
                          // is the file's own performance, many events; read as quantized, its time not moved)
   int tonic = -1;

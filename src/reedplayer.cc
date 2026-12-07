@@ -247,7 +247,7 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     // note struck again (or tongued) is split from the last by a grace note:
     // high G, or E on high G and A; from silence the bag's air starts the reed.
     velDynTarget_ = velDyn_ = velAccent_ = 0;
-    bodyIn_ = -1;  // (no body of its own: the bag's)
+    bodyIn_ = -1, course_ = BodyCourse{};  // (no body of its own: the bag's)
     // (The bag keeps the reed going between keys: a key soon after a release is
     // split by a grace note, not started again.)
     if (a != kSlur && a != kBreath && (blowing_ || sinceOff_ < 0.08)) {

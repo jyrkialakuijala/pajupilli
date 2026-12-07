@@ -385,8 +385,11 @@ static PianoDesign designFor(const Instrument& inst) {
   d.bridgeIn = knob("PJ_PIANO_BRIDGEIN", 0.5);  // (the strings' sustain: lower, longer)
   d.bridgeBass = knob("PJ_PIANO_BRIDGEBASS", 0.25);  // (... the wound and long strings' further, C3 and under)
   // (the exchange reciprocal: PianoDesign::bridgeRecip. On for the concert grand: the owner 2026-12-05, "I don't
-  // hear a difference, but could be better"; the bright piano not heard with it, off)
-  d.bridgeRecip = knob("PJ_PIANO_RECIP", bright ? 0 : 1) != 0;
+  // hear a difference, but could be better". The bright piano's too since 2026-12-06 (PJ_BRIGHT_RECIP, 1; 0: the voiced
+  // cut as before): its semi-concert grand's strings meet its own board at a bridge as the grand's do, so what a string
+  // loses there and what its unisons and sympathy take is its board's admittance at its bridge point; weaknesses.md
+  // bright-piano. Not heard)
+  d.bridgeRecip = (bright ? knob("PJ_BRIGHT_RECIP", 1) : knob("PJ_PIANO_RECIP", 1)) != 0;
   return d;
 }
 
@@ -897,7 +900,11 @@ void PianoPlayer::noteOn(int midi, int velocity) {
                         : brightTrim         ? pianoTrimVelocity(kBrightTrebleVel[key], velocity)
                         : kUpTrim && up      ? pianoTrimVelocity(honky ? kHonkyTrebleVel[key] : kUprightTrebleVel[key], velocity)
                                              : double(velocity);
-  const double hs = hammerSpeed(played, dyn_, grand ? kTop : up ? kUpTop : 5.35);
+  // (the bright piano's semi-concert grand action thrown by the same hand: the grand's top speed, PJ_BRIGHT_TOPSPEED, 7 m/s
+  // since 2026-12-06; 5.35: as before. Its rows (brighttrim_data.h) choose the stroke below it, as the grand's do.)
+  static const double kBrightTop = knob("PJ_BRIGHT_TOPSPEED", 7);
+  const bool bright = std::strcmp(m_.instrument().name, "bright-piano") == 0;
+  const double hs = hammerSpeed(played, dyn_, grand ? kTop : up ? kUpTop : bright ? kBrightTop : 5.35);
   m_.piano().strike(key, hs * (1 - 0.25 * nearer_));
   m_.actionKnock(key, hs * (1 - 0.25 * nearer_));
   // The hammered dulcimer's tremolo (PJ_DULCIMER_ROLL, 1): a note the director says sounds 1 s or more (kCueOwnLen)
@@ -967,6 +974,11 @@ void PianoPlayer::setHold(bool h) {
     }
 }
 
+const PianoPlayer::HalfPedal& PianoPlayer::halfPedal() {
+  static const HalfPedal kLaw{knob("PJ_PIANO_HALFLO", 38), knob("PJ_PIANO_HALFHI", 76)};
+  return kLaw;
+}
+
 // The pedal's speed. Its controller moving through the values between (a continuous pedal
 // sensor): the foot's speed, from how far it moved since the last value, over the 6 mm the
 // pedal lifts the dampers by; never more than they fall by themselves (~0.3 m/s: 5 mm under
@@ -982,8 +994,8 @@ void PianoPlayer::sustainPedal(int cc) {
   // PJ_PIANO_HALFPEDAL=0: the pedal a switch at 64, as before. (The dampers then meet the strings at kHi: the
   // foot's speed is taken there, and they land as lightly as the rail still holds them.)
   static const bool kHalf = knob("PJ_PIANO_HALFPEDAL", 1) != 0;
-  static const double kLo = knob("PJ_PIANO_HALFLO", 38), kHi = knob("PJ_PIANO_HALFHI", 76);
-  const double up = kHalf ? kHi : 64;
+  const HalfPedal& law = halfPedal();
+  const double up = kHalf ? law.hi : 64;
   if ((cc >= up) != pedalDown_) {
     const bool between = (cc > 0 && cc < 127) || (pedalCC_ > 0 && pedalCC_ < 127);
     const double dt = now_ - pedalT_;
@@ -996,9 +1008,9 @@ void PianoPlayer::sustainPedal(int cc) {
   pedalCC_ = cc;
   pedalT_ = now_;
   if (kHalf) {
-    const double carry = cc >= kHi ? 0.0 : std::clamp((cc - kLo) / (kHi - kLo), 0.0, 1.0);
+    const double carry = law.carry(cc);
     landLoud_ = 1 - carry;
-    setHold(cc >= kHi);
+    setHold(law.lifted(cc));
     landLoud_ = 1;
     m_.piano().damperCarry(carry);
     return;

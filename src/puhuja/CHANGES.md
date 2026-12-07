@@ -118,6 +118,15 @@ A change with no entry here is a mistake.
   dictionary +317, pairs -80, total +237, noise about +-65; not an independent gate). Here: the lead singer's
   tests all pass (with PJ_SINGER_HARMONY=0 the unsung E-flat 4 +4.1 dB over its floor, was +2.4). A scat line
   with thirds, old against new: 0.3-0.4 dB louder, peak 0.86 -> 0.91. Heard: "sounds very good" (2026-12-06): kept.
+- 29 more 2026-12-07 (the author: "bring the new "knobs" parameters from puhuja to pajupilli"): the values of
+  puhuja's `33675d2` ("Forced-choice knob search, pass 2, knobs 488-517 deployed, both voices": 29 moved, 1
+  stayed; made default by the author). Copied by name as before: each changed knob's old value checked equal to
+  this copy's (all 29 found once) before it was replaced. Files: english.cc (2), puhuja.cc (24), string.cc (1),
+  tuned_defaults.h (2). Not taken: `a8dc730` (the nose as a tree of air cells, LINE_NTREE, on by default
+  upstream) and the nose split; note that knobs 488-500 were searched with the nose split on and 501-517 with the
+  nose tree too, so here, without either nose, they act on a voice the search did not score. Motivation as above.
+  Judged by: puhuja's search on speech (after 500 knobs against cfef3e8 on the split + tree: dictionary +131,
+  pairs -130, total +2, noise about +-65). Here: see the lead singer's tests and listening below.
 
 ## How it is built
 
@@ -493,6 +502,19 @@ What to try in speech.
   level ending and ending depth other draws of the same distributions.
 - Judged by: the level match above; built, the singer renders. Not yet heard.
 - For puhuja: as it is.
+
+### 2026-12-07: the pitch controller times cycles at small flows
+- Motivation: pajupilli's lead singer now sings a pianissimo on a fifth of the usual breath pressure (its
+  practised dynamics). There the mean glottal flow is under the 5 cm^3/s from which the pitch controller times
+  the voice's cycles, so nothing was measured or corrected: the baritone's A3 71 to 85 cents flat from pp down,
+  the mezzo's A4 26 to 72. Speech does not go that soft.
+- Change: `larynx.h`: `LarynxControl::pitchFlowMin` (< 0: 5, as before); `larynx.cc`: the cycle mark's condition
+  uses it; `puhuja.h/.cc`: `Synth::setPitchFlowMin(float)`, passed on with the pitch control. Speech unchanged
+  (never set). The singer sets 0.5 (PJ_SINGER_EAR_FLOW) and its learning threshold 0.5 (PJ_SINGER_EAR_VIB, was
+  3: a soft note's flow swings 1.4 to 2.3).
+- Judged by: the ladder pppp .. ffff on one note, mezzo and baritone: every mark within 1 cent. Heard in a song
+  with the rest of the day's singer work: "approved!" (2026-12-07).
+- For puhuja: as it is (an API call; the default the speaker's).
 
 ## The form of an entry
 

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "bass.h"
@@ -13,6 +14,7 @@
 #include "bassplan.h"
 #include "slurs.h"
 #include "stops.h"
+#include "streams.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -41,9 +43,30 @@ class BassModel : public Tube {
     return dipOut_[k].data();
   }
   const float* dipoleAxes() const override { return axes_; }
+  int dipoleParts() const override { return beam_[0] > 0 ? kDirParts : bass_.dipoleParts(); }  // (8 with the body's lobes: Bass::setLobes; 10 with the top's beam)
+  const float* dipoleBeam() const override { return beam_[0] > 0 ? beam_ : nullptr; }
+  bool faces() const override { return true; }
+  void face(double yaw) override {  // (the rest axes and the beam's normal turned about the vertical: Tube::face)
+    const float c = float(std::cos(yaw)), sn = float(std::sin(yaw));
+    for (int k = 0; k < 3; ++k) {
+      const float x = axes_[3 * k], y = axes_[3 * k + 1];
+      axes_[3 * k] = c * x - sn * y, axes_[3 * k + 1] = sn * x + c * y;
+    }
+    const float x = beam_[2], y = beam_[3];
+    beam_[2] = c * x - sn * y, beam_[3] = sn * x + c * y;
+  }
   void vary(unsigned seat) override { bass_.vary(seat); }
-  void seed(unsigned s) override { Tube::seed(s); bass_.seed(s); }
+  void seed(unsigned s) override { Tube::seed(s); bass_.seed(s); turnRng_.reseed(streamSeed(Stream::kStringsTurn, s)); }
   void resetAir() override;
+  // The player moves the instrument as it plays (PJ_STRINGS_MOVE, the scale; 0: held still; the owner, 2026-12-06:
+  // "all string instruments move a little when played, cello and double base less -- but still some degrees"):
+  // the body turns, and its directional parts (the dipoles and the modes' lobes) turn with it into the room. The
+  // player's hints, each block: the place across the strings being played (0 the lowest .. 3 the highest; < 0: none
+  // now), the loudness (0 .. 1) and the bow's direction (+1 down, -1 up, 0 none: a plucked note).
+  void turnHints(double strings, double loud, int bow) {
+    if (strings >= 0) tStr_ = strings;
+    tLoud_ = loud, tBow_ = bow;
+  }
 
  private:
   void controlStep() override {}
@@ -52,8 +75,45 @@ class BassModel : public Tube {
   bool bowed_ = false;
   float last_ = 0;
   std::vector<float> side_, sideOut_;
-  std::vector<float> dip_[3], dipOut_[3];
+  std::vector<float> dip_[kDirParts], dipOut_[kDirParts];
   float axes_[9];
+  // (the motion: turnStep every kTurnStep samples sets the rotation's mixing of the first order's three parts, M_,
+  // and of the second's five, D_; each sample moves them a step towards it, dM_, dD_)
+  void turnStep();
+  static constexpr int kTurnStep = 16;
+  double turnScale_ = 0;  // (PJ_STRINGS_MOVE; 0: none)
+  struct TurnRange { double sway, swayT, nod, nodT, roll, lift, push; } tr_{};  // (degrees, s)
+  Rng turnRng_{streamSeed(Stream::kStringsTurn)};  // (seed gives each voice its own)
+  double sway1_ = 0, sway_ = 0, nod1_ = 0, nod_ = 0;  // (the body's slow sway, about the vertical, and nod, about across)
+  double tStr_ = 1.5, tLoud_ = 0.5, roll_ = 0, lift_ = 0, push_ = 0;
+  int tBow_ = 0, turnAt_ = 0;
+  float M_[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, dM_[9] = {};
+  float D_[25] = {1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1}, dD_[25] = {};
+  // The top's highs beamed forward along its normal (PJ_BODY_BEAM, the share of the highs; 0: none): two bands above
+  // one-pole crossovers (bl_: their coefficients, bs_ their states), each its own order; beam_: the orders, then the
+  // normal in the room now (turnStep turns it with the instrument); bk_: each band's scale (1: the power kept; 1 /
+  // sqrt(2 n + 1), PJ_BODY_BEAM_KEEP=1: straight along the normal as before).
+  float beam_[5] = {0, 0, 0, 0, 1};
+  float bl_[2] = {}, bs_[2] = {}, bk_[2] = {1, 1}, bShare_ = 0;
+  // The felt bank's spectral correction (PJ_BANK_FEEL_EQ; Bass's bank felt by the bridge moves the bridge's hill and,
+  // on the cello and the bass, is heard at the feet: the owner, 2026-12-06, on feel 1, "nice and intense, but perhaps
+  // it is spectrally already far from string instruments ... correcting for the spectral characteristics to stay more
+  // true to the original"): eight peaking filters an octave apart, 125 Hz .. 16 kHz, the same on the sound heard all
+  // round and on every directional part, so the long-term spectrum stays the approved one while the strings feel it.
+  static constexpr int kEq = 8;
+  bool eqOn_ = false;
+  float eqB_[kEq][3] = {}, eqA_[kEq][2] = {};
+  float eqS_[1 + kDirParts][kEq][2] = {};  // (transposed direct form II states: the whole, then each part)
+  float eq(int ch, float x) {
+    for (int k = 0; k < kEq; ++k) {
+      float* st = eqS_[ch][k];
+      const float y = eqB_[k][0] * x + st[0];
+      st[0] = eqB_[k][1] * x - eqA_[k][0] * y + st[1];
+      st[1] = eqB_[k][2] * x - eqA_[k][1] * y;
+      x = y;
+    }
+    return x;
+  }
 };
 
 // The bassist. A key is a string and a place on it: the highest string whose

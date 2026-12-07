@@ -69,9 +69,9 @@ The miss of every other measured program moved by -5.4 to -9.3 dB, by the piano 
 
 | | v40 | v64 | v96 | v127 |
 |---|---|---|---|---|
-| mean | -4.8 | -6.8 | -7.9 | -8.9 |
-| mean abs | 5.7 | 6.9 | 8.0 | 8.9 |
-| within 3 dB | 21 % | 10 % | 5 % | 6 % |
+| mean | -4.7 | -6.7 | -7.9 | -8.9 |
+| mean abs | 5.8 | 6.9 | 8.0 | 8.9 |
+| within 3 dB | 20 % | 11 % | 5 % | 6 % |
 
 The fonts' own spread at v96: median sd 3.0 dB. Dynamic range v40-v127: pajupilli median 14.3 dB, fonts 17.5 dB.
 
@@ -172,7 +172,7 @@ The fonts' own spread at v96: median sd 3.0 dB. Dynamic range v40-v127: pajupill
 |---|---|---|---|---|---|---|---|---|---|---|
 | 57 | Trumpet | trumpet | -8.5 | -3.7 | -9.6 | -10.7 | -10.0 | 3.7 | 11.3 / 17.6 | -10.5 / 0.2 |
 | 58 | Trombone | trombone | -6.7 | -2.6 | -7.1 | -8.5 | -8.4 | 2.2 | 11.6 / 17.4 | -5.2 / 3.3 |
-| 59 | Tuba | tuba | -4.9 | -2.1 | -6.0 | -6.5 | -5.1 | 2.5 | 14.5 / 17.5 | -1.9 / 4.6 |
+| 59 | Tuba | tuba | +0.1 | +9.2 | +2.3 | -4.3 | -6.9 | 2.5 | 1.5 / 17.5 | 0.3 / 4.6 |
 | 60 | Muted Trumpet | muted-trumpet | -7.9 | -3.6 | -8.6 | -10.1 | -9.2 | 2.2 | 12.9 / 18.5 | -10.0 / 0.1 |
 | 61 | French Horn | horn | -5.9 | -3.2 | -6.9 | -6.9 | -6.6 | 2.5 | 14.1 / 17.5 | 0.2 / 7.2 |
 | 62 | Brass Section | brass-section | -12.2 | -10.5 | -11.2 | -12.8 | -14.3 | 2.0 | 13.9 / 17.6 | -11.0 / 1.8 |

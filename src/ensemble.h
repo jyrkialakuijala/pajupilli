@@ -68,6 +68,7 @@
 #include <string>
 #include <vector>
 
+#include "bodycourse.h"
 #include "calibrate.h"
 #include "compass.h"
 #include "rng.h"
@@ -98,6 +99,8 @@ class Ensemble {
   // The next note's body velocity (a held part's, Direction::bodyVel): its attack at the key's velocity, its
   // gain let go to the body's within ~0.15 s (PJ_VELBODY_HOLD, PJ_VELBODY_TAU). Phrasing.md 2.0.
   void bodyNext(int velocity) { body_ = velocity; }
+  // ... and its body planned over its length (src/bodycourse.h; before its bodyNext): the gain and the player follow it.
+  void bodyCourseNext(const BodyCourse& c) { course_ = c; }
   // The file's portamento (General MIDI 2: CC 65 on from 64, CC 5 its time, CC 84 the next key's source):
   // each key slides from the last one played on the part (or from CC 84's key, once), on a player that
   // has a portamento (the synthesizers' circuits, Performer::portamento). The time is a rate, as the Sound
@@ -211,6 +214,8 @@ class Ensemble {
     double gl = 1, gr = 1;   // its pan (no room): gains left and right
     double vg = 1, vgTo = 1, vgTau = 0.005, vgAt = -1;  // velocity's gain: now, its goal, how fast (s), when it was set
     double vgFull = 0, vgBody = 0;  // (an attack's velocity gain let go to its body's: bodyNext; 0: none)
+    BodyCourse course;       // (... the body moving over the note: bodyCourseNext; vgVel, vgPitch: its body velocity, its pitch)
+    int vgVel = 0, vgPitch = 60;
     double sg = 1;           // (a shared string orchestra's player: its part's fader, x vgTo)
     int earSelf = -2;        // (... and the part it plays for, the band's channel; -2: the ensemble's)
     std::vector<float> room; // the room's pressure here, next block
@@ -293,7 +298,7 @@ class Ensemble {
   bool own_ = false;  // (initBowed: one section of the part's own instrument)
   BowedSeats ownSeats_;
   const char* ownInst_ = nullptr;
-  void drive(int slot, int pitch, int velocity, bool on, int body = 0);
+  void drive(int slot, int pitch, int velocity, bool on, int body = 0, const BodyCourse* course = nullptr);
   void sectAssign();
   void sectOn(int key, int velocity);
   void sectOff(int key);
@@ -370,7 +375,7 @@ class Ensemble {
   // (a file's choir parts as one choir: src/choir.cc joinChoir)
   Ensemble* choirHost_ = nullptr;
   int choirClient_ = 0;
-  void choirKey(int who, int key, int velocity, int acc = 0);
+  void choirKey(int who, int key, int velocity, int acc = 0, const BodyCourse* course = nullptr);
   void choirFader(float g);
  public:
   bool wholeChoir() const;
@@ -460,6 +465,7 @@ class Ensemble {
   int portaTime_ = 0, portaLast_ = -1, portaNext_ = -1, portaSrc_ = -1;  // (CC 5; the last key sounded; CC 84's; a chord's source)
   double portaAt_ = -1e9;
   int body_ = 0, bodyNow_ = 0;  // (bodyNext: asked, and for the key being played)
+  BodyCourse course_, courseNow_;  // (bodyCourseNext: likewise)
   double trickFifth_ = 0.7;
   bool plain_[128] = {};    // (asked for itself)
   uint8_t by_[128] = {};    // (struck for a low key: bit 0 as its octave, 1 as its twelfth)

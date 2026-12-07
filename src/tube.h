@@ -61,8 +61,18 @@ class Tube {
   // axis of the instrument and with the opposite sign the other way (k = 0 .. 2; the last n
   // samples, taken once); dipoleAxes(): those axes in the room (3 x 3: x to the listener's right,
   // y towards the listener, z up), or null if it has none. The room gives every reflection its
-  // own mix of them (Room::setAxes).
+  // own mix of them (Room::setAxes). Parts 3 .. 7 (dipoleParts() 8): the second order, five more parts, each heard
+  // as a quadrupole (Room::lobes2) in the same axes: a body whose modes send each overtone its own way.
   virtual const float* takeDipole(int /*n*/, int /*k*/) { return nullptr; }
+  static constexpr int kDirParts = 10;  // (the most directional parts: first order 3, second 5, the top's beams 2)
+  virtual int dipoleParts() const { return 3; }
+  // Parts 8, 9 (dipoleParts() 10): the top's highs beamed along its normal (Room::setAxes's beam): the two bands' orders,
+  // then the normal in the room now (it turns as the player moves the instrument); null: none.
+  virtual const float* dipoleBeam() const { return nullptr; }
+  // The player turned about the vertical by yaw (radians, towards the listener's right) from facing the listener: its
+  // directional parts' axes and beam with it (a section facing its conductor, a quartet the middle of its arc).
+  virtual void face(double /*yaw*/) {}
+  virtual bool faces() const { return false; }  // (face() turns it)
   // One of many alike in a section: this instrument's own build, fixed for its seat (no two
   // violins have their resonances in the same places).
   virtual void vary(unsigned /*seat*/) {}

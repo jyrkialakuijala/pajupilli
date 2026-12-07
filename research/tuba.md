@@ -284,6 +284,29 @@ Held levels, `-note` dry at dynamics 0.5: old E2..F#2 −36..−38 dB against G2
 G2 −37.3, the register step gone. `brass_stability`'s tuba, practised starts and slurs off on both: score 637 -> 168,
 repeats' level spread 13.1 -> 1.4 dB, slurs' settling 414 -> 117 ms.
 
+Re-practised on the new bore (`tools/slurs.py recalibrate tuba`; the old tables threw F4 at v110 a semitone up):
+starts 26 -> 19 fail, 4 -> 0 crack, speaking median 221 -> 133 ms; trills mostly cheaper (+1 at 6/s 439 -> 202),
+rising from 0..4 to 6..8 notes a second; tongued intervals a little worse (95 -> 116 fail, 32 -> 46 crack);
+slurs 136 of 2803 fail. Practised again after the derived tables below (they move each key's blowing, and the first
+practice's own rows then failed outright on 125 of 350 pairs where the plain way spoke): slurs 77 of 2789 fail,
+starts 18 fail 0 crack (median 139 ms), tongued with the table 76 fail 38 crack against 87 / 48 without it. With the first, `brass_stability`'s tuba against df4618a's figures: score 166.1 -> 5.0, worst
+136.7 -> 1.8, key-to-key jumps 7.1 dB / 8 over 3 dB -> 3.4 / 1, ranges under 4 dB 14 -> 0, repeats' spread
+13.1 -> 3.6 dB, slurs' settling 414 -> 123 ms (the ratchet in tools/test.py). G1..A1 keep a range of 5.5-7.2 dB
+against the median's 11.5 (their softest bounded by speaking).
+
+The tables derived from the model, refitted for the tuba alone (the others' rows untouched):
+- key row (src/gmkeys_data.h, `keytrend.py --programs 58`, then `--refine`): steps rms 2.21 -> 0.93 dB, off the
+  fonts' trend rms 6.87 -> 2.72;
+- velocity rows (src/velgain_data.h, `velcurve.py -emit-winds 59`): "tuba" with `PJ_FF=0`, "tuba+ff" with the ff
+  form on (the latter's shape close to the old: −21.8 at the softest against −19.7);
+- line maps (src/linemap_data.h, linemap.py on the tuba alone): "tuba" and "tuba+ff", breath span 5.8 / 14.6 dB;
+- level trim (src/levels_data.h) 10.4 -> 13.7 dB: the new bore 3.3 dB under the old at `levels.py`'s three notes,
+  so kept (−29.28 against −29.24 LUFS);
+- velocity response (src/velresponse_data.h) −9.8/−5.8/0/+3.4 dB at v40/64/100/127 (was −8.3/−5.4/0/+3.9);
+- the GM level (src/gmlevels_data.h) −2.6 -> +0.3 dB: `gmcompare.py levels --programs 58 --pj-only` read it 3.2 dB
+  under the fonts in -play; now −0.3 (the old bore with its tables: −0.9). Its v40 / v127 against the fonts' (+9.2 /
+  −6.9, the old +8.1 / −7.5) is as before: the tuba's soft end louder, its loud end quieter than the fonts'.
+
 ---
 
 ## 4. Fingering chart, CC tuba (E1–F4)

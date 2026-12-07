@@ -60,7 +60,14 @@ goes through everything a MIDI file does (the director, the planners, the player
   0.92 of it; a sung part keeps its lengths (the singer joins its own notes);
 - ornaments: grace notes on the beat (a single one half its note, at most its written value; others about
   70 ms), trills, mordents, turns (about 70 ms notes), tremolos, arpeggiated chords (35 ms a note);
-- the pedal marks as controller 64;
+- the pedal marks as controller 64; a piano part with none pedalled by the pianist's plan (as `-pianist`, by the
+  harmony; `PJ_MXL_PEDAL=0`: dry as written); a piano's chords as a pianist's hands play them: the louder top note
+  ahead of the rest by 5 ms + 1 ms a velocity step (at most 25, `PJ_HANDS_LEAD`), the other notes scattered by 5 ms
+  (`PJ_HANDS_SCATTER`; `PJ_HANDS=0`: together); a keyboard part named a harpsichord (cembalo, clavecin) on the harpsichord;
+- who sings: the voice the part names (soprano, mezzo, alto, tenor, baritone, bass); a man's part written in the
+  treble clef (a clef with an 8 below, a named man's voice, or a song cycle for a man: Winterreise, Die schöne
+  Müllerin, Schwanengesang, Dichterliebe, ...) sung an octave lower, by a baritone when no voice is named
+  (`PJ_MXL_VOICE=0`: the range alone; `PJ_SINGER_VOICE`, `PJ_SINGER_SHIFT` still choose);
 - the era, from the composer's name (Baroque, Classical, else Romantic): the director's style unless
   `-style` gives one (`PJ_MXL_ERA=0`: read from the notes, which take a song's even accompaniment for a
   Baroque motor).
@@ -1092,7 +1099,14 @@ language is read from the words (`PJ_SINGER_LANG`: de, en, it, la, fr): German b
 classical singer's: r rolled, final b d g unvoiced, ich- and ach-sound as h, the unstressed e neutral; stress
 on the stem's first syllable), English by puhuja's own pronunciation, Italian and Latin by their spelling, French
 by a few of its rules (silent finals, nasal vowels as their nearest vowels). A score's song is sung in the
-director's style for its era (Romantic, Classical, Baroque; `PJ_SINGER_STYLE` still chooses). The log line
+director's style for its era (Romantic, Classical, Baroque; `PJ_SINGER_STYLE` still chooses).
+
+**A straight start** (2026-12-06: "sometimes singing 2 or 2.5 beats without vibrato, then switching during the
+note"): a long note may be sung plain for 2 or 2.5 beats (the felt pulse: a quarter longer than 0.85 s counts in
+eighths), its vibrato then blooming in over 0.45 s, usually quickening into its rate. Only where 0.7 s (and three
+quarters of a beat) of vibrato follow; 0.3 of such notes, 1.5 times as often at a phrase's end, at least 0.7 where the
+planner placed the vibrato late. `PJ_SINGER_STRAIGHT` (0.3; 0 off), `PJ_SINGER_STRAIGHT_LONG` (0.45 of them 2.5
+beats), `PJ_SINGER_STRAIGHT_GROW`, `PJ_SINGER_STRAIGHT_QUICKEN` (0.65), `PJ_SINGER_STRAIGHT_LOG=1`. The log line
 shows the words, the weighted syllables in capitals and a melisma's notes as `~`.
 
 `voice-lead` (`src/jazzsinger.h`, `src/jazzsinger.cc`) is a jazz singer on puhuja's voice who scats a

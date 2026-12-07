@@ -68,7 +68,7 @@ constexpr GmLevel kGmLevels[] = {
     {"orchestra-hit", -4.6f},  // GM 56 Orchestra Hit
     {"trumpet", -2.2f},  // GM 57 Trumpet
     {"trombone", -3.0f},  // GM 58 Trombone
-    {"tuba", -2.6f},  // GM 59 Tuba
+    {"tuba", 0.3f},  // GM 59 Tuba
     {"muted-trumpet", 1.8f},  // GM 60 Muted Trumpet
     {"horn", 0.8f},  // GM 61 French Horn
     {"brass-section", 14.0f},  // GM 62 Brass Section

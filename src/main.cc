@@ -165,6 +165,7 @@ void impulse(int midi) {
   // PJ_IMPHOLES: any fingering (tools/fitgrid.py).
   const char* holes = std::getenv("PJ_IMPHOLES");
   if (!holes || !*holes) holes = noteInfo(*gInst, midi)->holes;
+  if (const char* s = std::getenv("PJ_IMPSEED")) fl.seed(unsigned(std::atoi(s)));  // (an instrument's own draws: as voice s)
   fl.selectPipe(midi);
   fl.setHoles(holes);
   // Let the pads settle and their thuds die away: at 0.1 s the bore still rings
@@ -179,6 +180,10 @@ void impulse(int midi) {
     fl.process(&y, 1);
     q[i] = fl.testResponse();
     if (std::getenv("PJ_IMPOUT")) q[i] = y;  // the radiated sound instead
+    // (PJ_IMPDIP=k: the directional part k (Tube::takeDipole; 0 .. 2 along the axes, 3 .. 7 the second order's), on
+    // the radiated sound's scale)
+    static const int kDip = std::getenv("PJ_IMPDIP") ? std::atoi(std::getenv("PJ_IMPDIP")) : -1;
+    if (kDip >= 0 && kDip < fl.dipoleParts() && fl.dipoleAxes()) q[i] = fl.takeDipole(1, kDip)[0];
   }
   if (const char* dump = std::getenv("PJ_IMPDUMP")) {  // the impulse response (Pa per 1e-8 m^3/s), float64
     if (FILE* f = std::fopen(dump, "wb")) {
@@ -456,7 +461,9 @@ const char kUsage[] =
     "                      and gives every part one reading: phrases, dynamics, accents,\n"
     "                      vibrato, a final ritardando, fermatas. auto (default): only\n"
     "                      for a file with no performance of its own; on; off\n"
-    "  -volume DB          with -play: the whole mix up or down (e.g. -volume -6)\n"
+    "  -volume DB          with -play: the whole mix up or down (e.g. -volume -6); played live, the\n"
+    "                      volume ramps down by itself when the mix reaches the limit and prints\n"
+    "                      'volume level N', the -volume N that starts there (PJ_AUTO_VOLUME=0: off)\n"
     "  -start_time T       with -play: begin at T in the song (seconds or m:ss, e.g. 2:35)\n"
     "  -organ NAME         which church organ: large (default), janakkala (40 stops, North German baroque)\n"
     "  -hammer_pos X       where the grand's hammers strike, a share of the string (default 0.125)\n"

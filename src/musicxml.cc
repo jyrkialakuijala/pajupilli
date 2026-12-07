@@ -329,6 +329,8 @@ struct Part {
   int program = 0, channel = 0;
   bool vocal = false, drums = false, skip = false;
   int verse = 0;  // a staff of one verse's own notes ("Voice (verse 2)", "Voice (v.2)"): sung on that pass, by the part's singer
+  std::string voiceType;  // the voice the score names ("tenor", "baritone", ...; "": none)
+  bool octaveDown = false;  // sung an octave under the written notes (a man's part in the treble clef)
   const XNode* node = nullptr;
   std::vector<const XNode*> measures;
 };
@@ -355,7 +357,8 @@ std::string composerEra(const std::string& composer) {
   };
   if (c.empty()) return "";
   if (has({"philipp emanuel", "c. p. e.", "cpe bach", "haydn", "mozart", "gluck", "beethoven", "clementi", "boccherini", "salieri", "zelter",
-           "reichardt", "paisiello", "cimarosa", "zumsteeg", "dussek", "hummel", "pleyel", "stamitz"}))
+           "reichardt", "paisiello", "cimarosa", "zumsteeg", "dussek", "hummel", "pleyel", "stamitz", "paradis", "arne", "storace",
+           "kozeluch", "ko\xc5\xbe" "eluch", "vanhal", "dittersdorf", "sterkel", "schulz", "neefe", "weigl"}))
     return "classical";
   if (has({"bach", "handel", "h\xc3\xa4ndel", "haendel", "vivaldi", "telemann", "purcell", "monteverdi", "scarlatti", "couperin", "rameau",
            "lully", "corelli", "buxtehude", "pergolesi", "caccini", "dowland", "sch\xc3\xbctz", "schutz", "strozzi", "caldara", "frescobaldi",
@@ -391,6 +394,14 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
         }
       }
       p.program = std::clamp(prog, 0, 127);
+      // (a keyboard part the score names a harpsichord, a cembalo, a clavecin, while its sound is a piano's, as
+      // MuseScore writes it when the part was made from a piano: the harpsichord the composer wrote for)
+      {
+        const std::string n = lower(p.name + " " + sp.kidText("part-abbreviation"));
+        if (p.program <= 2 && (n.find("cembalo") != std::string::npos || n.find("harpsichord") != std::string::npos ||
+                               n.find("clavecin") != std::string::npos))
+          p.program = 6;
+      }
       p.drums = ch == 9 || p.sound.rfind("drum.", 0) == 0;
       p.vocal = p.sound.rfind("voice.", 0) == 0;
       p.skip = lower(p.name).find("practice only") != std::string::npos;
@@ -445,6 +456,43 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
         p.program = 85;
         if (mainVoice < 0 || p.verse > 0) mainVoice = mainVoice < 0 ? int(pi) : mainVoice;
       }
+    }
+  }
+  // Who sings: the voice the part names (its name, its instrument, its sound); a treble clef written an octave
+  // high (without a transposition that already says so); a song cycle written for a man's voice, whose part in the
+  // treble clef a man sings an octave lower (the singer then chooses among the men's voices by the range).
+  {
+    std::string title;
+    if (const XNode* w = score->kid("work")) title += lower(w->kidText("work-title")) + " ";
+    title += lower(score->kidText("movement-title"));
+    static const char* kManCycles[] = {"winterreise", "sch\xc3\xb6ne m\xc3\xbcllerin", "schone mullerin", "schwanengesang", "dichterliebe",
+                                       "ferne geliebte", "fahrenden gesellen", "ernste ges\xc3\xa4nge", "ernste gesange"};
+    bool manCycle = false;
+    for (const char* c : kManCycles) manCycle = manCycle || title.find(c) != std::string::npos;
+    for (Part& p : parts) {
+      if (!p.vocal) continue;
+      std::string n = " " + lower(p.name + " " + p.sound) + " ";
+      for (char& c : n)
+        if (!std::isalnum(uint8_t(c)) && uint8_t(c) < 0x80) c = ' ';
+      auto word = [&](const char* w) { return n.find(std::string(" ") + w) != std::string::npos; };
+      if (word("mezzo")) p.voiceType = "mezzo";
+      else if (word("sopran")) p.voiceType = "soprano";
+      else if (word("contralto") || word("alto ") || word("alt ")) p.voiceType = "contralto";
+      else if (word("countertenor")) p.voiceType = "countertenor";
+      else if (word("tenor") || word("t\xc3\xa9nor")) p.voiceType = "tenor";
+      else if (word("bariton")) p.voiceType = "baritone";
+      else if (word("bass") || word("basso") || word("basse")) p.voiceType = "bass";
+      bool treble = false, octaveClef = false, transposed = false;
+      if (const XNode* a = p.measures[0]->kid("attributes")) {
+        for (const XNode& c : a->kids)
+          if (c.tag == "clef" && (!c.get("number") || std::strcmp(c.get("number"), "1") == 0)) {
+            treble = c.kidText("sign") == "G";
+            octaveClef = c.kidNum("clef-octave-change", 0) == -1;
+          }
+        if (const XNode* tr = a->kid("transpose")) transposed = tr->kidNum("octave-change", 0) != 0 || tr->kidNum("chromatic", 0) != 0;
+      }
+      const bool man = p.voiceType == "tenor" || p.voiceType == "baritone" || p.voiceType == "bass" || p.voiceType == "countertenor";
+      p.octaveDown = treble && !transposed && (octaveClef || (man && p.voiceType != "countertenor") || (p.voiceType.empty() && manCycle));
     }
   }
   for (Part& p : parts)  // (names on one line)
@@ -1135,6 +1183,8 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     if (parts[pi].skip) continue;
     const uint8_t ch = uint8_t(parts[pi].channel);
     trk[pi + 1].push_back({0, 0, meta(3, parts[pi].name.empty() ? parts[pi].id : parts[pi].name)});
+    if (parts[pi].vocal && (!parts[pi].voiceType.empty() || parts[pi].octaveDown))  // (who sings it: src/midifile.cc reads it)
+      trk[pi + 1].push_back({0, 0, meta(1, "pajupilli voice: " + (parts[pi].voiceType.empty() ? std::string("any") : parts[pi].voiceType) + (parts[pi].octaveDown ? "; octave down" : ""))});
     if (!parts[pi].drums) trk[pi + 1].push_back({0, 1, {uint8_t(0xc0 | ch), uint8_t(parts[pi].program)}});
     trk[pi + 1].push_back({0, 1, {uint8_t(0xb0 | ch), 7, 100}});
   }
@@ -1182,8 +1232,9 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     *log = b;
     for (const Part& p : parts) {
       if (p.skip) { *log += "[" + p.name + ": left out] "; continue; }
-      std::snprintf(b, sizeof b, "%s (%s%s, ch %d) ", p.name.empty() ? p.id.c_str() : p.name.c_str(), p.vocal ? "sung" : p.drums ? "drums" : ("program " + std::to_string(p.program)).c_str(),
-                    p.verse ? (", verse " + std::to_string(p.verse)).c_str() : "", p.channel + 1);
+      std::snprintf(b, sizeof b, "%s (%s%s%s%s, ch %d) ", p.name.empty() ? p.id.c_str() : p.name.c_str(), p.vocal ? "sung" : p.drums ? "drums" : ("program " + std::to_string(p.program)).c_str(),
+                    p.verse ? (", verse " + std::to_string(p.verse)).c_str() : "", p.voiceType.empty() ? "" : (" by a " + p.voiceType).c_str(),
+                    p.octaveDown ? ", an octave under the written notes" : "", p.channel + 1);
       *log += b;
     }
     std::snprintf(b, sizeof b, "; %d syllables, %zu fermatas, %zu tempo changes", lyrics, fermatas.size(), tmap.size());

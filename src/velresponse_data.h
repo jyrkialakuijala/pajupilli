@@ -30,7 +30,7 @@ constexpr VelResponse kVelResponses[] = {
     {"trumpet", {-12.3f, -5.4f, 0.0f, 3.8f}},
     {"muted-trumpet", {-12.9f, -6.1f, 0.0f, 1.6f}},
     {"trombone", {-11.5f, -7.5f, 0.0f, 6.3f}},
-    {"tuba", {-8.3f, -5.4f, 0.0f, 3.9f}},
+    {"tuba", {-9.8f, -5.8f, 0.0f, 3.4f}},
     {"horn", {-11.1f, -5.7f, 0.0f, 3.7f}},
     {"soprano-sax", {-12.1f, -5.8f, 0.0f, 1.4f}},
     {"alto-sax", {-12.0f, -5.6f, 0.0f, 3.1f}},

@@ -81,6 +81,9 @@ const BassString kViolinStrings[4] = {{195.556, 0.328, 43, 6e-5, 3.50, 0.76, 4.3
 // The violin's upper bank falls faster from here (Hz; BassSpec::bankCorner): the viola's 4.5 kHz
 // at the violin's size, x 1.15.
 const double kBankCornerViolin = knob("PJ_VIOLIN_BANK_CORNER", 5200);
+// Each design's kappa for its upper resonances felt by the bridge (BodyBank::setFeel; PJ_BANK_FEEL 1: the bank's mean
+// admittance at the strings' termination in its band equal to the grid's there, as the bridge probe measures it).
+const double kBankKappaViolin = 0.105, kBankKappaViola = 0.126, kBankKappaCello = 0.045, kBankKappaBass = 0.041;
 // The fiddle's (Violin.md, Step 2): steel cores, chrome-steel wound, as many fiddlers string theirs.
 // A medium steel-core set's tensions (5.5, 5.9, 6.5, 7.8 kg: 54, 58, 64, 76 N; one maker's table,
 // Prim's own not found), tighter than the violin's gut cores below the E. A steel core loses less
@@ -265,10 +268,30 @@ Bass::Bass(double fs, const BassSpec& sp)
       os_(std::max(1, sp.oversample)), body_(fs, *sp.body) {
   noiseK_ = float(1 - fastPow(0.7, 1.0 / os_));  // (the rosin's flicker: the same band at any rate)
   gripFlicker_ = float(sp.gripFlicker);
+  bankLo_ = sp.bankLo, bankHi_ = sp.bankHi, bankStep_ = sp.bankStep, bankCorner_ = sp.bankCorner;
   if (sp.bankGain > 0) {
     bank_.init(fs, sp.bankLo, sp.bankHi, sp.bankStep, 35, 7, sp.bankCorner);
     bankG_ = float(sp.bankGain);
   }
+  // The bank felt by the bridge (PJ_BANK_FEEL, x each design's kappa: what makes the bank's mean admittance at the
+  // strings' termination in its band equal the grid's there, tools: the bridge probe; 0 until heard). The cello and
+  // the bass get theirs (heard x PJ_BANK_LOWGAIN, 0: felt only).
+  {
+    static const double kFeel = knob("PJ_BANK_FEEL", 0);
+    const bool violin = &sp == &kViolinSpec || &sp == &kFiddleSpec, viola = &sp == &kViolaSpec, cello = &sp == &kCelloSpec;
+    const double kappa0 = violin ? kBankKappaViolin : viola ? kBankKappaViola : cello ? kBankKappaCello : kBankKappaBass;
+    if (kFeel > 0) {
+      bankKappa_ = kFeel * kappa0;
+      if (sp.bankGain <= 0) {
+        bankLo_ = cello ? 450 : 280, bankHi_ = cello ? 6000 : 4000, bankStep_ = cello ? 35 : 18, bankCorner_ = cello ? 2500 : 1500;
+        bankG_ = float(knob("PJ_BANK_LOWGAIN", 0));
+        bank_.init(fs, bankLo_, bankHi_, bankStep_, 35, 7, bankCorner_);
+      }
+      bank_.setFeel(float(bankKappa_));
+    }
+  }
+  twistScale_ = knob("PJ_BODY_TWIST", 1);  // (heard on the Sarabande and the quartet: "nicer", 2026-12-06)
+  if (twistScale_ > 0) twistInit(0);
   micTop_ = float(knob("PJ_MIC_TOP", micTop_));  // (the top by the bridge in the mix; tests: 0 to hear the rest)
   kBridgeM = float(sp.bridgeM);
   kKy = kBridgeM * float(std::pow(2 * M_PI * sp.bridgeFy, 2));
@@ -811,14 +834,16 @@ void Bass::vary(unsigned seat) {
   micHole_ *= float(1 + 0.2 * u());
   micPickup_ *= float(1 + 0.2 * u());
   micTop_ *= float(1 + 0.2 * u());
+  if (body_.lobesWanted()) lobeMix();  // (the lobes on the seat's own mix)
   // Its upper resonances its own. (A violin alone has no bank of them yet: in a section each
   // gets one, a violin's higher and wider apart than the viola's, so that the section's violins
   // differ above 1 kHz too, where recorded violins differ as much as below.)
   const bool violin = spec_.strings[0].f0 > 150;
   if (bankG_ <= 0 && violin) bankG_ = 14;
-  if (bankG_ > 0) {
+  if (bankG_ > 0 || bankKappa_ > 0) {
     bankG_ *= float(1 + 0.3 * u());
-    bank_.init(fsOut_, spec_.bankLo, spec_.bankHi, spec_.bankStep, 35 * (1 + 0.15 * u()), 7 + seat, spec_.bankCorner);
+    bankQ_ = 35 * (1 + 0.15 * u());
+    bankInit(voice_);  // (by the voice, as Bass::seed draws it; was 7 + seat on kBodyBank, alike between sections)
   }
   // Its low modes its own: the neck's and the body's bending within +-6 % (a whole-body mode
   // follows the wood's stiffness and the neck's set; drawn last, the draws above as before).
@@ -902,8 +927,12 @@ void Bass::tune(Str& s) {
     // (the solo instrument's from its own stream, Stream::kBowOvertone (2026-12-06: was a hand-made (1 << 40) | ..., a
     // re-roll the owner allows); a section's each its own)
     const uint32_t f = uint32_t(int(d.f0 * 16));
-    return Rng(seat_ == 0 ? streamSeed(Stream::kBowOvertone, f, (uint32_t(salt) << 8) | uint32_t(k))
-                          : streamSeed(Stream::kBowOvertoneSeat, f, (uint32_t(salt) << 8) | uint32_t(k), seat_)).sym();
+    // (a second solo instrument of the kind, voice_ > 0, e.g. the quartet's second violin: its own, kBowOvertoneVoice;
+    // they drew alike before, seedaudit 2026-12-06)
+    const uint32_t sk = (uint32_t(salt) << 8) | uint32_t(k);
+    return Rng(seat_ != 0  ? streamSeed(Stream::kBowOvertoneSeat, f, sk, seat_)
+               : voice_ == 0 ? streamSeed(Stream::kBowOvertone, f, sk)
+                             : streamSeed(Stream::kBowOvertoneVoice, f, sk, voice_)).sym();
   };
   const double open = s.stopped ? 1.0 : 0.33;
   // (restring's stopStiff: the stopped string's stiffness by its own length, B ~ 1 / l^2, and the
@@ -1191,6 +1220,8 @@ double Bass::bowForce(int si, double speed, double where, double pressure, int h
   return std::min(20.0, lo * fastPow(hi / lo, pressure));
 }
 
+static int kLandMode0() { static const int m = int(knob("PJ_BOW_LAND_MODE", 2)); return m; }
+
 void Bass::bow(int si, double speed, double force, double where, double rise, double riseForce) {
   Str& s = str_[si];
   static const double kForceX = knob("PJ_BOW_FORCE_X", 1);  // (tests: every bow's force x this, Schelleng's least)
@@ -1239,6 +1270,26 @@ void Bass::bow(int si, double speed, double force, double where, double rise, do
   s.bowK2 = float(1 - std::exp(-dt_ / std::max(4e-4, 0.41 * rise)));
   s.bowKF = float(1 - std::exp(-dt_ / std::max(1e-3, riseForce > 0 ? riseForce : rise)));
   if (force > 0 && !s.bowOn) {
+    if (s.nBite && !nThrown_[si]) {  // (the bite: biteNext)
+      s.biting = true, s.biteFree = s.nBiteTp <= 0, s.biteClock = 0;
+      s.biteP = s.nBiteP, s.biteTp = s.nBiteTp, s.biteK = s.nBiteK, s.biteAcc = s.nBiteAcc, s.biteRel = s.nBiteRel, s.biteDecay = s.nBiteDecay;
+      s.bowV = s.bowVm = s.biteTp > 0 ? 0.0f : s.biteK * float(speed);
+      s.bowF = s.bowFm = s.biteTp > 0 ? 0.0f : s.biteP * float(std::max(0.0, force));
+      s.landT = 0;
+    }
+    s.nBite = false;
+    if (s.landT > 0 && !nThrown_[si]) {  // (landing: landNext)
+      s.landing = true;
+      static const double kLandLead = knob("PJ_BOW_LAND_LEAD", 0.5);
+      s.bowKL = float(1 - std::exp(-dt_ / std::max(4e-4, 0.41 * kLandLead * double(s.landT))));
+      s.bowKLV = float(1 - std::exp(-dt_ / std::max(4e-4, 0.41 * double(s.landT))));
+      s.bowF = s.bowFm = 0;
+      s.bowV = s.bowVm = (kLandMode0() == 2 ? 1.0f : s.landArrive) * float(speed);
+      s.landClock = 0, s.landDur = s.landT;
+      static const bool kLandLog = std::getenv("PJ_LAND_LOG") != nullptr;  // (tests)
+      if (kLandLog) std::fprintf(stderr, "land string %d t %.1f ms force %.4f speed %.3f\n", si, 1000 * s.landT, force, speed);
+    }
+    s.landT = 0;
     atkOn_[si] = probeT_, atkT_[si] = atkLast_[si] = -1, atkGood_[si] = 0;  // (PJ_SLIP_PROBE)
     if (!nThrown_[si]) {  // (stage 2: laid on the string, the hair just touching; thrown: throwBow)
       nX_[si] = nV_[si] = nN_[si] = nSlow_[si] = nYs_[si] = nLine_[si] = 0;
@@ -1792,7 +1843,8 @@ float Bass::sample(float testForce) {
   if (fhOn_) stepFhole();
   float far = body_.step(footForce_ + testForce + nlB, footTSum_ * inv + nlT);
   far += wingAcc_;  // (the f-holes' wings: setFhole; 0 without)
-  if (bankG_ > 0) {  // (the body's upper resonances: src/bodybank.h)
+  if (twistScale_ > 0) twist_.step(footForce_ + testForce, footTSum_ * inv);  // (the top's twisting modes: twistInit)
+  if (bankG_ > 0 || bankKappa_ > 0) {  // (the body's upper resonances: src/bodybank.h)
     bank_.step(footForce_ + testForce, footTSum_ * inv);
     far += bankG_ * bank_.out();
   }
@@ -1821,10 +1873,13 @@ float Bass::sample(float testForce) {
   side_ = width_ * body_.sideSound() / farLevel_;
   // A microphone close to the top by the bridge hears the top's acceleration
   // there (the pluck's definition, the fingerboard's click).
-  const float v = body_.bassFootV();
+  // (a bank felt but with no sound of its own, the cello's and the bass's: heard where its motion is, at the feet, by
+  // the top's and the pickup's microphones; the violin's and the viola's are heard as they were, BodyBank::out)
+  const float v = body_.bassFootV() + (bankG_ <= 0 ? bank_.bassFootV() : 0.0f);
   const float topAcc = (v - prevFootV_) * float(fsOut_);
   prevFootV_ = v;
-  const float out = micTop_ * topAcc / topLevel_ + micFar_ * far / farLevel_ + micHole_ * (body_.fholeSound() + wingAcc_) / holeLevel_ + micPickup_ * body_.bassFootV() / pickupLevel_;
+  // (with the body's lobes, less what went into them: BassBody::shelf; as is without)
+  const float out = body_.shelf(micTop_ * topAcc / topLevel_ + micFar_ * far / farLevel_ + micHole_ * (body_.fholeSound() + wingAcc_) / holeLevel_ + micPickup_ * v / pickupLevel_);
   // To rest: every string still and all that is heard under -140 dB (of a pluck) for a quarter
   // of a second. PJ_BASS_REST=0: never.
   static const bool kRest = knob("PJ_BASS_REST", 1) != 0;
@@ -2846,18 +2901,73 @@ void Bass::stepStrings() {
       // the turn's time, so the hair leaves its speed and reaches the new one without a corner, through nothing when
       // the one stage did. Elsewhere one stage, the arm and the hand together, as before.
       static const bool kBrush = knob("PJ_ARCO_BRUSH", 0) > 0;
-      if (kBrush && s.bowTurn > 0) {
+      static const int kLandMode = int(knob("PJ_BOW_LAND_MODE", 2));
+      if (s.biting) {  // (the bite: biteNext)
+        s.biteClock += dt;
+        const float t = s.biteClock - s.biteTp, vTo = s.bowVTo;
+        if (t < 0) s.bowV = 0;
+        else if (t < s.biteAcc) s.bowV = vTo * s.biteK * t / std::max(1e-4f, s.biteAcc);
+        else s.bowV = vTo * (1 + (s.biteK - 1) * std::exp(-(t - s.biteAcc) / std::max(1e-3f, s.biteDecay)));
+        s.bowVm = s.bowV;
+        // (the weight: pressed in 2 ms at the pinch, held until the string breaks free (at most 40 ms past the pull),
+        // then let go to the stroke's)
+        if (!s.biteFree && t > 0 && (s.slipping || t > 0.04f)) s.biteFree = true;
+        const float aim = s.biteFree ? s.bowFTo : s.biteP * s.bowFTo;
+        const float k = 1 - std::exp(-dt / std::max(2e-4f, s.biteFree ? 0.41f * s.biteRel : 0.41f * 0.002f));
+        s.bowFm += k * (aim - s.bowFm);
+        s.bowF += k * (s.bowFm - s.bowF);
+        if (s.bowFTo <= 0 || (s.biteFree && t > s.biteAcc + 4 * s.biteDecay)) s.biting = false;
+      } else if (s.landing && kLandMode == 2) {  // (landing, the owner's: the bow at its speed from the touch; only the weight lands)
+        s.landClock += dt;
+        s.bowV = s.bowVm = s.bowVTo;
+      } else if (s.landing && kLandMode == 1) {  // (landing, Guettler's: the speed at a constant acceleration to its own)
+        s.landClock += dt;
+        const float a = s.bowVTo / std::max(1e-3f, s.landDur);
+        s.bowV = std::fabs(s.bowV + a * dt) < std::fabs(s.bowVTo) ? s.bowV + a * dt : s.bowVTo;
+        s.bowVm = s.bowV;
+      } else if (s.landing) {  // (landing: the speed in two stages too)
+        s.bowVm += s.bowKLV * (s.bowVTo - s.bowVm);
+        s.bowV += s.bowKLV * (s.bowVm - s.bowV);
+      } else if (kBrush && s.bowTurn > 0) {
         s.bowVm += s.bowK2 * (s.bowVTo - s.bowVm);
         s.bowV += s.bowK2 * (s.bowVm - s.bowV);
       } else {
         s.bowV += s.bowK * (s.bowVTo - s.bowV);
         s.bowVm = s.bowV;
       }
-      s.bowF += s.bowKF * (s.bowFTo - s.bowF);
+      if (s.biting) {
+        // (the bite's weight: above)
+      } else if (s.landing) {  // (landing: the weight in two stages, no corner at the touch; then as any stroke)
+        static const float kTrack = float(knob("PJ_BOW_LAND_TRACK", 0));
+        if (kLandMode == 2) {  // (the weight from nothing to the stroke's over the landing: 0: linear, 1: smoothstep, 2: sine-in)
+          static const int kShape = int(knob("PJ_BOW_LAND_SHAPE", 2));
+          const float u = std::clamp(s.landClock / std::max(1e-3f, s.landDur), 0.0f, 1.0f);
+          const float w = kShape == 0 ? u : kShape == 1 ? u * u * (3 - 2 * u) : 1 - std::cos(0.5f * float(M_PI) * u);
+          s.bowF = s.bowFm = s.bowFTo * w;
+          if (u >= 1) s.landing = false;
+        } else if (kLandMode == 1) {  // (the weight settles at the touch, a share of the stroke's, growing with the speed to it)
+          static const float kTouch = float(knob("PJ_BOW_LAND_TOUCH", 0.003)), kShare = float(knob("PJ_BOW_LAND_WEIGHT", 0.5));
+          const float k = 1 - std::exp(-dt / (0.41f * kTouch));
+          const float r = std::clamp(std::fabs(s.bowV) / std::max(1e-4f, std::fabs(s.bowVTo)), 0.0f, 1.0f);
+          const float aim = s.bowFTo * (kShare + (1 - kShare) * r);
+          s.bowFm += k * (aim - s.bowFm);
+          s.bowF += k * (s.bowFm - s.bowF);
+        } else if (kTrack > 0) {  // (the weight tied to the speed: F = F_to (v / v_to)^p)
+          const float r = std::clamp(std::fabs(s.bowV) / std::max(1e-4f, std::fabs(s.bowVTo)), 0.0f, 1.0f);
+          s.bowF = s.bowFm = s.bowFTo * std::pow(r, kTrack);
+        } else {
+          s.bowFm += s.bowKL * (s.bowFTo - s.bowFm);
+          s.bowF += s.bowKL * (s.bowFm - s.bowF);
+        }
+        if (s.bowFTo <= 0 || (s.bowF >= 0.97f * s.bowFTo && std::fabs(s.bowV) >= 0.97f * std::fabs(s.bowVTo))) s.landing = false;
+      } else {
+        s.bowF += s.bowKF * (s.bowFTo - s.bowF);
+      }
       if (s.bowFTo <= 0 && s.bowF < 2e-3f) {  // the bow has left the string
         s.bowOn = false;
         nThrown_[si] = false;
-        s.bowF = 0;
+        s.bowF = s.bowFm = 0;
+        s.landing = s.biting = false;
         drive[0] = drive[1] = 0;
       } else {
         // The string's velocity under the hair, along the stroke, after this
@@ -3270,10 +3380,10 @@ void Bass::stepStrings() {
   }
   // The bridge. Its feet's motion: y their mean, z their difference through
   // the bridge's height (it rocks).
-  const float by = 0.5f * (body_.bassFootW() + body_.trebleFootW());
-  const float bz = lever * (body_.bassFootW() - body_.trebleFootW());
-  const float vby = 0.5f * (body_.bassFootV() + body_.trebleFootV());
-  const float vbz = lever * (body_.bassFootV() - body_.trebleFootV());
+  const float by = 0.5f * (footBW() + footTW());
+  const float bz = lever * (footBW() - footTW());
+  const float vby = 0.5f * (footBV() + footTV());
+  const float vbz = lever * (footBV() - footTV());
   float feetY, feetZ;  // what goes down the legs
   // (tests, PJ_BRIDGE_PROBE=t s: a 1e-6 N s push sideways (z) on the bridge's top at t, and the top's
   // velocity, z and y, written each step for 0.5 s to PJ_BRIDGE_PROBE_OUT, float32 pairs: its admittance
@@ -3407,6 +3517,55 @@ __attribute__((noinline)) void Bass::dsFeet(const float* slopeY, const float* sl
   footBSum_ += dB;
   footTSum_ += dT;
   feetYSum_ += dB + dT;
+}
+
+// The upper resonances drawn by the voice (Bass::seed; Stream::kBodyBankVoice): each player's own, a quartet's two
+// violins no longer alike; the band, Q and feel as set (the design's, a seat's: vary).
+void Bass::bankInit(uint32_t voice) {
+  bank_.init(fsOut_, bankLo_, bankHi_, bankStep_, bankQ_, voice, bankCorner_, Stream::kBodyBankVoice);
+  bank_.setFeel(float(bankKappa_));
+}
+
+// The top's twisting modes (PJ_BODY_TWIST; Bass::twist_): the twist and CBR at the catalogue's frequencies for the
+// design (the owner's, 2026-12-06: Gough, Bissinger; violin twist 350-400, CBR 380-440 Hz; viola 280-330, 310-365;
+// cello 120-145, 130-155; double bass 75-90, 80-100), Q 40 (35 .. 50), each player's drawn within them. Their peak
+// admittance to the feet's difference (vB - vT) / (FB - FT), m/(N s), x PJ_BODY_TWIST: CBR as the grid's strongest peaks
+// below 700 Hz at the bridge top (the bridge probe: violin and viola ~0.15, cello ~0.14, bass ~0.03; the feet's values
+// below), the twist half of it. Driven by the
+// difference alone: ps 0, pd^2 = Y / 2 with kappa 1 (BodyBank: the difference's admittance 2 kappa pd^2 at the peak).
+void Bass::twistInit(uint32_t voice) {
+  twist_.clear();
+  twist_.setFeel(1);
+  const bool violin = &spec_ == &kViolinSpec || &spec_ == &kFiddleSpec, viola = &spec_ == &kViolaSpec, cello = &spec_ == &kCelloSpec;
+  const double tw[2] = {violin ? 350.0 : viola ? 280.0 : cello ? 120.0 : 75.0, violin ? 400.0 : viola ? 330.0 : cello ? 145.0 : 90.0};
+  const double cbr[2] = {violin ? 380.0 : viola ? 310.0 : cello ? 130.0 : 80.0, violin ? 440.0 : viola ? 365.0 : cello ? 155.0 : 100.0};
+  const double y = (violin || viola ? 0.12 : cello ? 0.04 : 0.015) * twistScale_;  // (at the feet; the bridge top sees ~1.3 x (violin), 3.5 x (cello), 2 x (bass) of it)
+  Rng r(streamSeed(Stream::kBodyTwist, voice));
+  const double ft = tw[0] + (tw[1] - tw[0]) * r.unit(), fc = cbr[0] + (cbr[1] - cbr[0]) * r.unit();
+  const double qt = 35 + 15 * r.unit(), qc = 35 + 15 * r.unit();
+  twist_.addResonance(fsOut_, ft, qt, 0, std::sqrt(0.5 * y / 2));
+  twist_.addResonance(fsOut_, fc, qc, 0, std::sqrt(0.5 * y));
+  // The body's bending (PJ_BODY_BEND, the scale; 0 until heard): B-1, the whole body and neck bending as one beam; B0,
+  // the neck and fingerboard flapping against the body's middle (often tuned to A0); the in-phase plate bending, top
+  // and back moving together, the box neither filling nor emptying (the catalogue: violin B-1 170-200, B0 270-300,
+  // plates 600-900 Hz; viola 130-160, 215-245, 500-750; cello 60-75, 95-110, 220-330; double bass 38-48, 55-70 (N, the
+  // 4/4's Askenfelt), 85-405 (its braces')). Driven by the feet together (the bridge pressed down: ps, pd 0), moving
+  // them so (the strings' bridge up and down: vby = kappa ps^2 (FB + FT) at the peak), radiating next to nothing. Their
+  // peaks a fraction of each grid's strongest up and down below 700 Hz (the probe: violin 0.053, cello 0.086, bass
+  // 0.016; the viola the violin's): B0 0.5 x, B-1 0.3 x, the plates 0.3 x; Q 25-35 (the neck held by the hand), the
+  // plates 35-50. Drawn after the twist's (its draws as before).
+  static const double kBend = knob("PJ_BODY_BEND", 0);
+  if (kBend > 0) {
+    const double yv = (violin || viola ? 0.053 : cello ? 0.086 : 0.016) * kBend;
+    const double r1[2] = {violin ? 170.0 : viola ? 130.0 : cello ? 60.0 : 38.0, violin ? 200.0 : viola ? 160.0 : cello ? 75.0 : 48.0};
+    const double r0[2] = {violin ? 270.0 : viola ? 215.0 : cello ? 95.0 : 55.0, violin ? 300.0 : viola ? 245.0 : cello ? 110.0 : 70.0};
+    const double rp[2] = {violin ? 600.0 : viola ? 500.0 : cello ? 220.0 : 85.0, violin ? 900.0 : viola ? 750.0 : cello ? 330.0 : 405.0};
+    const double f1 = r1[0] + (r1[1] - r1[0]) * r.unit(), f0 = r0[0] + (r0[1] - r0[0]) * r.unit(), fp = rp[0] + (rp[1] - rp[0]) * r.unit();
+    const double q1 = 25 + 10 * r.unit(), q0 = 25 + 10 * r.unit(), qp = 35 + 15 * r.unit();
+    twist_.addResonance(fsOut_, f1, q1, std::sqrt(0.3 * yv), 0);
+    twist_.addResonance(fsOut_, f0, q0, std::sqrt(0.5 * yv), 0);
+    twist_.addResonance(fsOut_, fp, qp, std::sqrt(0.3 * yv), 0);
+  }
 }
 
 }  // namespace pajupilli

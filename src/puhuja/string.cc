@@ -50,7 +50,7 @@ const float kTopStiff = param("STRING_TOPSTIFF", 1.05943399f) /* cost Whisper 85
 const float kShearRel = param("STRING_SHEAR", 6.5084907f) /* cost Whisper 852 composite 23.90/26.04 92b-cheap9 */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 3.4412, then 15 % back toward the earlier 2.275 (Jyrki: the more trained voice) */;
 // Damping ratios while open per layer; extra while touching the wall.
 constexpr float kZeta[L] = {0.1f, 0.4f};
-const float kZetaClosed = param("STRING_ZCLOSED", 0.08366668f) /* cost 5.3123456789012345 schwa-run2-kokoro-dB */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 0.207612, then 15 % back toward the earlier 0.1868 (Jyrki: the more trained voice) */;
+const float kZetaClosed = param("STRING_ZCLOSED", 0.07893083f) /* cost 5.3123456789012345 schwa-run2-kokoro-dB */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 0.207612, then 15 % back toward the earlier 0.1868 (Jyrki: the more trained voice) */;
 // The collision's thickening (a prototype, off at 0; the author 2026-11-29: "when the voice cords hit together,
 // perhaps they could move the energy to thickening and then this thickening could release energy for getting out
 // of the closed situation"). The tissue does not compress: pressed on the midline it gives way upward and

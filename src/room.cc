@@ -384,15 +384,21 @@ bool Room::ambienceArray(int count, double near, double far, bool say) {
   return true;
 }
 
-void Room::setAxes(int s, const float* axes) {
+void Room::setAxes(int s, const float* axes, int parts, const float* beam) {
   const int ns = int(x_.size());
   if (hasDip_.empty()) {
     hasDip_.assign(ns, 0);
-    dring_.assign(size_t(3) * ns * kSpan, 0.0f);
-    // (their own random directions into the network, apart from the sources' own)
+    beamOrd_.assign(size_t(2) * ns, 0.0f);
+    beamMove_.assign(ns, 0);
+    dring_.assign(size_t(kDirParts) * ns * kSpan, 0.0f);
+    // (their own random directions into the network, apart from the sources' own; the first three of each source
+    // drawn as before, in the order before: [3 * source + k], the second order's after all of them, the beams' last)
     Rng seed(streamSeed(Stream::kRoomScatter));
-    inDirDip_.assign(size_t(3) * ns * kLines, 0.0f);
-    for (int r = 0; r < 3 * ns; ++r) {
+    inDirDip_.assign(size_t(kDirParts) * ns * kLines, 0.0f);
+    for (int q = 0; q < kDirParts * ns; ++q) {
+      const int r = q < 3 * ns   ? kDirParts * (q / 3) + q % 3
+                    : q < 8 * ns ? kDirParts * ((q - 3 * ns) / 5) + 3 + (q - 3 * ns) % 5
+                                 : kDirParts * ((q - 8 * ns) / 2) + 8 + (q - 8 * ns) % 2;
       double nn = 0;
       for (int k = 0; k < nl_; ++k) {
         double t = 0;
@@ -403,11 +409,47 @@ void Room::setAxes(int s, const float* axes) {
       for (int k = 0; k < nl_; ++k) inDirDip_[r * kLines + k] = float(inDirDip_[r * kLines + k] / std::sqrt(nn));
     }
   }
-  hasDip_[s] = 1;
+  hasDip_[s] = char(parts >= kDirParts && beam ? kDirParts : parts >= 8 ? 8 : 3);
   for (Tap& tp : early_)
-    if (tp.src == s)
-      for (int k = 0; k < 3; ++k)
-        tp.dg[k] = tp.gain * (axes[3 * k] * tp.n[0] + axes[3 * k + 1] * tp.n[1] + axes[3 * k + 2] * tp.n[2]);
+    if (tp.src == s) {
+      float u[3];
+      for (int k = 0; k < 3; ++k) {
+        u[k] = axes[3 * k] * tp.n[0] + axes[3 * k + 1] * tp.n[1] + axes[3 * k + 2] * tp.n[2];
+        tp.dg[k] = tp.gain * u[k];
+      }
+      if (hasDip_[s] >= 8) {
+        float q[5];
+        lobes2(u, q);
+        for (int k = 0; k < 5; ++k) tp.dg[3 + k] = tp.gain * q[k];
+      }
+    }
+  if (hasDip_[s] == kDirParts) {
+    beamOrd_[size_t(2 * s)] = beam[0];
+    beamOrd_[size_t(2 * s + 1)] = beam[1];
+    beamGains(s, beam + 2);
+    for (Tap& tp : early_)
+      if (tp.src == s) tp.dgFrom[0] = tp.dg[8], tp.dgFrom[1] = tp.dg[9];
+  }
+}
+
+void Room::beamGains(int s, const float* axis) {
+  for (Tap& tp : early_)
+    if (tp.src == s) {
+      const double c = std::clamp(double(axis[0] * tp.n[0] + axis[1] * tp.n[1] + axis[2] * tp.n[2]), -1.0, 1.0);
+      for (int b = 0; b < 2; ++b) {
+        const double n = beamOrd_[size_t(2 * s + b)];
+        tp.dg[8 + b] = float(tp.gain * std::sqrt(2 * n + 1) * std::pow(0.5 * (1 + c), n));
+      }
+    }
+}
+
+void Room::setBeamAxis(int s, const float* axis) {
+  if (hasDip_.empty() || hasDip_[s] != kDirParts) return;
+  if (beamMove_[s] == 0)  // (from where the beam was at the end of the last call)
+    for (Tap& tp : early_)
+      if (tp.src == s) tp.dgFrom[0] = tp.dg[8], tp.dgFrom[1] = tp.dg[9];
+  beamGains(s, axis);
+  beamMove_[s] = 1;
 }
 
 void Room::setSway(int s, const float* w, int np) {
@@ -635,11 +677,18 @@ void Room::process(const float* const* src, int n, float* const* atSource, float
       pMove_[s] = 2;
     }
   }
+  for (char& m : beamMove_) if (m == 1) m = 2;
   rampN_ = n;
   for (int o = 0; o < n; o += step)
     if (nl_ == kLines) block<kLines>(src, o, std::min(step, n - o), atSource, left, right, listenGain);
     else block<kLines / 2>(src, o, std::min(step, n - o), atSource, left, right, listenGain);
   for (char& m : pMove_) if (m == 2) m = 0;
+  for (size_t s = 0; s < beamMove_.size(); ++s)
+    if (beamMove_[s] == 2) {
+      beamMove_[s] = 0;
+      for (Tap& tp : early_)
+        if (tp.src == int(s)) tp.dgFrom[0] = tp.dg[8], tp.dgFrom[1] = tp.dg[9];
+    }
 }
 
 namespace {
@@ -724,9 +773,9 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       upLp_[s] = lp;
     }
     if (dips && hasDip_[s])
-      for (int k = 0; k < 3; ++k) {
-        const float* d = dip_ ? dip_[3 * s + k] : nullptr;
-        float* dr = &dring_[size_t(3 * s + k) * kSpan];
+      for (int k = 0; k < hasDip_[s]; ++k) {
+        const float* d = dip_ ? dip_[kDirParts * s + k] : nullptr;
+        float* dr = &dring_[size_t(kDirParts * s + k) * kSpan];
         for (int i = 0; i < n; ++i) {
           const float v = d ? d[o + i] : 0.0f;
           const int at = (rpos_ + i) & (kRing - 1);
@@ -875,11 +924,11 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
         for (int k = 0; k < NL; ++k) y[k] += dir[k] * in;
       }
       // (The directional parts' power into the reverberant field: each a third of what the
-      // same sound sent all round would give.)
+      // same sound sent all round would give; a second order's a fifth.)
       if (dips && hasDip_[s])
-        for (int c = 0; c < 3; ++c) {
-          const float d = 0.57735f * inGain_ * dring_[size_t(3 * s + c) * kSpan + now];
-          const float* dd = &inDirDip_[size_t(3 * s + c) * kLines];
+        for (int c = 0; c < hasDip_[s]; ++c) {
+          const float d = (c < 3 ? 0.57735f : c < 8 ? 0.44721f : 1.0f) * inGain_ * dring_[size_t(kDirParts * s + c) * kSpan + now];
+          const float* dd = &inDirDip_[size_t(kDirParts * s + c) * kLines];
           for (int k = 0; k < NL; ++k) y[k] += dd[k] * d;
         }
     }
@@ -950,8 +999,21 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       const int at = (rpos_ - tp.delay) & (kRing - 1);
       addRun(e[tp.mic], ring, at, n, gl * tp.gain);
       if (tp.up != 0) addRun(e[tp.mic], &upRing_[size_t(s) * kSpan], at, n, gl * tp.gain * tp.up);
-      if (dip)
-        for (int c = 0; c < 3; ++c) addRun(e[tp.mic], &dring_[size_t(3 * s + c) * kSpan], at, n, gl * tp.dg[c]);
+      if (dip) {
+        const int nc = std::min(8, int(hasDip_[s]));
+        for (int c = 0; c < nc; ++c) addRun(e[tp.mic], &dring_[size_t(kDirParts * s + c) * kSpan], at, n, gl * tp.dg[c]);
+        if (hasDip_[s] == kDirParts)
+          for (int c = 8; c < 10; ++c) {
+            const float* rg = &dring_[size_t(kDirParts * s + c) * kSpan];
+            if (beamMove_[s] == 2) {  // (the player turning it: from where it was to where it is, across the call)
+              const float a = gl * tp.dgFrom[c - 8], b = gl * tp.dg[c];
+              const float r0 = float(o) / float(rampN_), r1 = float(o + n) / float(rampN_);
+              addRamp(e[tp.mic], rg, at, n, a + (b - a) * r0, a + (b - a) * r1);
+            } else {
+              addRun(e[tp.mic], rg, at, n, gl * tp.dg[c]);
+            }
+          }
+      }
     }
   }
   // The room microphones' direct sound and first reflections, already mixed to left and right.

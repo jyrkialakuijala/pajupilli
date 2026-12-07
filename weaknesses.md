@@ -25,7 +25,15 @@ Open from it (measured, not yet heard as faults):
 - src/lead.cc Lead::seed and LeadPlayer::seed compose their seeds by hand ((99991 << 32) | s, (4242 << 32) | s),
   marked kept; a stream re-rolls the circuits (pad-bowed's autotune then 4 c against its 3 c limit).
 - The lead singer's "PJ_SINGER_HARMONY=0" check: E-flat 4 -19.8 dB (limit -20, was -29.1) since the src/puhuja
-  edit of 2026-12-06 01:41, not these changes.
+  edit of 2026-12-06 01:41, not these changes. Resolved: the knobs heard "the same or new a little better"; the check
+  now asks for no E-flat standing 20 dB over the voice's floor round it (a44baeb).
+- The lead singer's soft held note can stay ~250 cents sharp (found 2026-12-06, building the singer's line; not
+  heard). A scat line C4 D4 E4 F4, G4 held 2 s (GM 85, dry), the held note's turn at its beginning (A4, as meant):
+  at velocities 18 and 22 the pitch then leaves G4 again 0.7 s in and stays near 453 Hz to the note's end; at 17,
+  19, 20, 21, 23 and from 26 to 127 it holds G4. With PJ_SINGER_TURN=0 it does not happen. So after the turn the
+  soft voice has two states at one tension, and a hair decides (0.08 dB of breath moved it to velocity 20). The
+  classical styles have no turn; soft held notes after a leap are not yet looked at. For the dynamics step
+  (SingerDesign.md 17, step 2); the lead singer's velocity check sings its soft line at 30 until then.
 
 Each pair is before, after (the knob on). On a "better", turn the knob on by default.
 
@@ -82,6 +90,37 @@ Decisions for the owner:
 
 Open, not for the ear yet: the double bass's held notes swelling 6-9 dB through sympathy (§9),
 which keeps `PJ_BASS_BRIGHT` off.
+
+## MusicXML scores and sung words (2026-12-06, built, on; waiting for the owner's ear)
+
+`-play` reads MusicXML (`src/musicxml.*`), and the lead singer sings a part's lyrics in their words (`src/lyrics.*`):
+MANUAL.md, "Scores (MusicXML) in -play" and the lead singer's "Words". All 1462 OpenScore Lieder scores read; test
+`musicxml`. Open, measured or seen, not yet heard:
+- The words are hard to make out: Whisper large-v3 (German) on the voice alone of Gute Nacht's first 28 s heard "Ich
+  bin der Herr des Orden, ich seh' dich in der Nacht ... Das Land hat mir vorwärmen" for "Fremd bin ich eingezogen,
+  fremd zieh ich wieder aus. Der Mai war mir gewogen" (a weak judge of singing; "bin", "ich", "der ... mir" caught).
+- The voice: read from the part's name, the clef's octave, and a short list of song cycles for a man (the owner:
+  "winterreise is a baritone song"; now a baritone an octave down). 1270 of the 1462 Lieder name no voice and are
+  sung by the range alone; a man's song outside the list (by the poem's speaker) is still sung by a woman.
+- "Voice (cutaway)" staves (an ossia shown only where it differs) are sung as a second voice.
+- German: compounds' inner s-t, s-p ("Blumen-strauss" s-t-r, not sch-t-r); the long and short vowels of closed
+  syllables by a short list; the r always rolled (the final -er as the neutral vowel and r). French: the nasal
+  vowels as their nearest oral ones (puhuja has no nasal vowel), liaisons not made. English, Italian, Latin: the
+  stress by the dictionary or the second-last syllable.
+- The singer's syllable timing is the scat's: the consonants' lengths learnt per phrase, a syllable's closing
+  consonants up to 70 ms each at the end of its last note; a German cluster ("-mst", "-nds") may crowd short notes.
+- Not read from a score: breath marks as breaths, caesuras as pauses, slurs in the voice (the singer's own joins),
+  the piano's arpeggio across both staves rolled as one chord only when written on both, grace notes before the beat.
+
+- Built after the owner's ear (2026-12-06), waiting for a verdict: the singer's straight starts (`PJ_SINGER_STRAIGHT`),
+  a score's unmarked piano pedalled (`PJ_MXL_PEDAL`) and its chords played by hands (`PJ_HANDS`): Faure's Vocalise
+  "like a machine". Still as written: the piano's beats on the grid but for the director's rubato (3 of the
+  Vocalise's 12 phrases pressed); a chord's inner note under a repeated-chord figure cut to half its length.
+
+Listening (each: the whole song; the words from the first sung note on):
+- Schubert, Gute Nacht (German; the voice from 18 s, the repeat's second verse from 103 s; 6 min 5 s).
+- Quilter, O Mistress Mine (English; 83 s).
+- Fauré, Après un rêve (French; 166 s).
 
 ## Status: fixed since the survey
 
@@ -1240,6 +1279,28 @@ grand holds except where said.
   not the concert scale's table that the grand itself now uses (`concertScale` is applied to the grand only,
   src/pianoinst.cc:166-171). The owner's voicing of 2026-12-02 (hammers 2 % lighter, felt softer low, harder high)
   is skipped for it (`!bright`, src/pianoinst.cc:193, 197). The action's knock is the grand's.
+- **[2026-12-06: the grand's later work ported, two parts; built, not heard]** What the grand got since the bright
+  piano took its felt and treble hammers (`PJ_BRIGHT_GRANDWORK`, 2026-12-04), against this semi-concert grand: the
+  middle hammers harder, the seats, the half pedal, the sostenuto, the even key row and the treble by perceived
+  loudness it has already (shared code, or its own rows); the strike place, graded nap, heavier middle hammers and
+  uneven strings are off on the grand too; the open strings' sympathy by length was rejected. Taken now:
+  **the bridge exchange reciprocal** (`PJ_BRIGHT_RECIP` 1; 0: the voiced cut, byte-identical; the grand's
+  `PJ_PIANO_RECIP`, on since the owner's "could be better", 2026-12-05): its strings meet its own board at a bridge as
+  the grand's do, so their loss there, their unisons' locking and their sympathy are its board's admittance at their
+  bridge points. **The grand's top hammer speed** (`PJ_BRIGHT_TOPSPEED` 7 m/s; 5.35: as before, byte-identical; the
+  grand's `PJ_PIANO_TOPSPEED`, the owner's "less harmonic, less musical" on the old ff): the same grand action thrown by
+  the same hand; its trim rows still choose the stroke under it. Measured, dry, `-seq`, single keys held 15 s, the
+  exchange (velocity 80): the time to -20 dB A0 5.6 -> 1.2 s, C2 6.7 -> 1.5, C3 7.0 -> 1.8, C4 5.2 -> 2.5, C5 1.7 ->
+  1.1, C6 1.1 -> 0.7, C7 0.27 -> 0.17 (the grand's own change: C2 7.6 -> 3.0, C3 6.1 -> 2.4, C4 4.0 -> 1.3, C5 2.4 ->
+  1.4, C6 1.3 -> 0.6); level re peak at 2 / 8 / 14 s C3 -8 / -21 / -38 -> -21 / -40 / -49, C4 -8 / -26 / -43 -> -15 /
+  -42 / -54, C5 -25 / -45 / -69 -> -29 / -51 / -76 (the grand now C4 -27 / -42 / -55): the double decay, a prompt
+  fall then the aftersound. Peaks within -0.1 .. -0.7 dB, the first half second's centroid within 2 % but C2 at
+  80 +18 % and C3 +10 %, pitch within the measure's 3 c. The top speed (no exchange change, the first 400 ms'
+  loudest, K-free power): velocity 100 +0.3..+0.7 dB, 110 +0.9..+1.5, 120 +1.6..+2.4, 127 +1.9..+2.8 (the grand's
+  +1.3 at 127) at C1-A7; C7 unchanged (its row plays it under velocity 89, where the curve is as before); the share
+  above 2 kHz at 127 C3 +2.2, C4 +3.3, C5 +0.5, C1 +1.1, C2 -0.9, C6 -2.3 dB; the pitch's rise at 127 a little more
+  (C3 +4 -> +12 c, C4 +1 -> +4 c over 0.2-1.2 s: the strings' nonlinearity, the owner's open doubt, left as it is).
+  Listening pair below. Not heard
 
 #### upright-piano
 The grand's engine on a 121 cm upright's scale and board (src/upright.cc, tools/uprightboard.py), microphones behind
@@ -1317,6 +1378,18 @@ three delay lines for the case (src/pianoinst.cc:40-85, 261-279, 310-351). All o
   partials 2-15 under +0.5 dB, levels within 0.14 dB (`PJ_HONKY_MIDHARD=1`, a trial knob, 0 by default, no rows of its
   own). Its treble felt stays unsteepened (`PJ_HONKY_TREBLECOL` 0) and its damped strings uncheapened (`PJ_PIANO_DOZE`
   is not on it: its tacks meet a string whose state is off and come off it differently). Byte-identical to before
+- **[2026-12-06: the grand's treble by perceived loudness, ported; built, not heard]** Of the grand's work since
+  2026-12-05 one part was not yet its: the key row's treble refitted by perceived loudness (tools/pianoloud.py,
+  `PJ_PIANO_LOUDROW`; the grand, the bright piano and the upright had it, the honky-tonk was not measured). It stands on
+  the upright's board and pair, and the same hole showed (tools/loudness.py, each key's largest short-term loudness,
+  dry, `-play`, velocities 40/64/80/110, the mean): G6-A#6 2.6-5.4 phon and C7-C#7 3-5 phon under the line from C6 to
+  C8, the top keys 3-5 phon over it. Its row refitted from C6 up by tools/pianoloud.py as the others' (four steps, the
+  row's cap 12 dB): **calibration rows: src/gmkeys_data.h `honky-tonk` (from C6 up only; below as pianoeven.py left
+  it), the old kept as `honky-tonk-row1205e`**; `PJ_HONKY_LOUDROW` (1; 0: the old row; `PJ_PIANO_LOUDROW=0` takes all
+  five back). With the build's row: off the line rms 2.59 -> 0.99 phon (largest 5.6 -> 2.9), neighbour steps C6-C8
+  rms 2.27 -> 1.00, the treble's mean 91.9 -> 92.0 phon (kept). In the listening phrase (hall): G6 +2.4..+3.5 dB,
+  C#7 +2.8..+5.7, G#7 +0.2..+2.1, C8 -5.2..-7.3; keys under C6 unchanged. `-note`/`-seq` play without rows (as
+  before). The sound otherwise byte-identical. Not heard
 
 #### electric-grand (GM 3)
 The grand's strings, hammers and dampers on a short scale, on a rigid lossy support, read as the strings' force by a
@@ -1378,6 +1451,26 @@ pickup a key, then a tone circuit and an optical tremolo (src/electricgrand.cc).
   felt by ear; this one's felt is its own fit, without a nap: K alone moves little), the half pedal and sostenuto (its
   player has a switch only; a shared pedal for both players is the way, not built). Tests: `electric_grand` passes
   (in tune -8/-2/+1 c, was -13/-2/+0: its lowest test note read after the rise). Not heard
+- **[2026-12-06: the grand's half pedal and its treble by perceived loudness, ported; built, not heard]** Of the grand's
+  work not yet its, two parts apply to it. **The half pedal** (the grand's `PJ_PIANO_HALFPEDAL`, heard "cheaper half
+  pedaling ok" 2026-12-02): it has the same grand action's felt dampers on a rail the pedal lifts (research/
+  electricgrand.md 2.2), and its player had a switch at 64 only. Now one law for both players
+  (`PianoPlayer::halfPedal`, CC 38..76, `PJ_PIANO_HALFLO` / `_HALFHI`; the engine's `damperCarry` as on the grand: the
+  bass's dampers lifting first, a lightened head thrown off by the loud low partials and still catching the quiet and
+  the high; a damper let down lands as lightly as the rail still holds it). `PJ_CP_HALFPEDAL` (1; 0: the switch,
+  byte-identical); a file's pedal of 0 and 127 alone is byte-identical either way. Measured, dry, `-seq`, C2 C3 G3 E4
+  at 100 let go under the pedal, 0.1-1.1 s after, re the full pedal: CC 0 -19.0 dB, 40 -18.1, 50 -13.2, 60 -8.6, 70
+  -2.3 (below 300 Hz -38.0 / -36.1 / -23.5 / -12.3 / -2.3, 1-8 kHz -51.2 / -48.2 / -36.5 / -23.0 / -4.3: the bass rings
+  on longer, as on the grand: -30.2 / -29.4 / -24.4 / -19.6 / -10.3). Its pedal's rail knock and the foot's speed
+  from the controller (the grand's player) not taken: no board for the knock to reach, the landings at the dampers'
+  own fall as before. **The treble by perceived loudness** (`PJ_PIANO_LOUDROW`, left on 2026-12-05 as "only falls"):
+  measured again it does not fall evenly, D#7-F7 lie 5-6 phon under the line C6-C8 and F#7-C8 3-4 over (D#7-F7 sit at
+  the evenness row's +8 cap); refitted from C6 up by tools/pianoloud.py, **calibration rows: src/gmkeys_data.h
+  `electric-grand` (from C6 up only), the old kept as `electric-grand-row1205e`**, `PJ_CP_LOUDROW` (1; 0: the old
+  row). With the build's row: off the line rms 2.51 -> 1.60 phon (largest 6.1 -> 4.3), C6-C8 neighbour steps rms 2.55
+  -> 1.93, the treble's mean 79.5 -> 79.2 phon; D#7-F7 at the new cap (12) still 3-4 phon under at velocity 40-80 (a
+  harder stroke cannot reach them: its soft treble is 20-40 phon under its loud). In the phrase (studio): D#7 +2.1 dB
+  at 40, F#7 -0.6..-2.0, C8 -1.6..-2.6; under C6 unchanged. Tests below (the family's). Not heard
 
 #### harpsichord (GM 7), harpsichord-8, harpsichord-full
 One model: 4 choirs x 61 strings (8' back, 8' front, 4', 16'), each string one "key" of the piano's engine, plucked by
@@ -1500,6 +1593,34 @@ dampers, played by the pianist's player (src/dulcimer.cc).
   strong, but let's go along with them for now (upright, electric-grand, grand-piano)". Open: the strength of the
   strings' nonlinearity (the pitch's rise on a loud blow: electric grand E2 +50 c at 120, the grand's E1 +23) on all
   three; a weaker-rise pair to be offered when it is taken up]**
+  **[2026-12-06: the grand's later work listed again against the family; built, not heard]** Already shared: the
+  strings' seats, the sympathy taking the bridge in full (`PJ_PIANO_SYMBACK`), the half pedal and the sostenuto on
+  the pianist's player (grand, bright, upright, honky-tonk), the cheaper damped strings, the even key rows
+  (`PJ_PIANO_KEYROW`, all five), the hereditary felt and top speed (all but the bright's speed), the treble hammers
+  (grand, bright, upright, honky-tonk), the harder middle (grand, bright, upright); the upright's and the honky-tonk's
+  exchange was never cut (`bridgeIn` 1: reciprocal all along). Ported now, each under its entry: the bright piano's
+  exchange reciprocal (`PJ_BRIGHT_RECIP`) and the grand's top speed (`PJ_BRIGHT_TOPSPEED`); the honky-tonk's treble by
+  perceived loudness (`PJ_HONKY_LOUDROW`); the electric grand's half pedal on the grand's law, one function for both
+  players (`PianoPlayer::halfPedal`, `PJ_CP_HALFPEDAL`), and its treble by perceived loudness (`PJ_CP_LOUDROW`).
+  Calibration rows changed: src/gmkeys_data.h `honky-tonk` and `electric-grand`, from C6 up only (the old kept as
+  NAME-row1205e). Not taken: the reciprocal exchange on the electric grand (its support is rigid: no board to
+  exchange with); the open strings' sympathy (rejected on the grand), the middle's strike place, graded nap, heavier
+  middle hammers, uneven strings and `PJ_PIANO_SYMLOCAL` (off or unheard on the grand itself); the grand's 2026-12-02
+  plain-hammer and low-felt voicing on the bright piano (the owner's ear on the grand's own keys; the bright's felt
+  is its own fit, its GRANDWORK approved without it); the electric grand's sostenuto (not on the instrument), its
+  treble hammers and seats (tried 2026-12-05, against it); the honky-tonk's harder middle (its flat worn felt); the
+  final chord held longer (the director's, for the grand and bells by the owner's word). The grand, the upright and
+  the honky-tonk through `-seq` (single keys, a chord, the pedal at 0/50/60/70/127) byte-identical before and after;
+  the bright piano at `PJ_BRIGHT_RECIP=0 PJ_BRIGHT_TOPSPEED=5.35` and the electric grand at `PJ_CP_HALFPEDAL=0`
+  too. Tests `piano upright bright_piano honky_tonk electric_grand pianist`, before -> after: 3 -> 2 failures, none
+  new: the upright's C1 clarity 0.5 (both), the bright piano's real-time margin under the machine's load (6886 ->
+  5250 ns a sample, limit 4000, load 45 and 32 on 32 threads), and the bright piano's "a shade brighter than the
+  grand" now passes (+2.0 / +1.0 / +1.3 -> +2.7 / +1.6 / +2.8 dB at 60 / 85 / 115). Pairs, the same file each,
+  before rendered with the knobs at 0 (the bright piano also `PJ_BRIGHT_TOPSPEED=5.35`): C2 C3 C4 C5 C6 (the bright
+  piano; the honky-tonk C3 C5 G6 C#7 G#7 C8; the electric grand C2 C4 G6 D#7 F#7 C8) at velocity 40, 80, 120, then a
+  chord at 100; the honky-tonk then C6-C8 by whole tones at 64 (from 17.1 s), the electric grand's chord under the
+  pedal let go to CC 68 at 15.7 s: listen/1206/pianoport/{bright-piano,honky-tonk,electric-grand}-{before,after}.wav
+  (the electric grand in the studio, the others in the hall). Not heard
 - [code] Levels are held by tables on top of the models: velocity rows (grand, bright, upright, honky-tonk, electric
   grand, clavi), per-key rows (electric grand, honky-tonk, harpsichord, clavi, dulcimer), the bright piano's own
   key table, trims from -9.4 to +26 dB. TODO.md:60-64 keeps open that the grand, the reference of all levels, rose
@@ -4763,7 +4884,7 @@ lowers partial 3 by about half what it lowers the others. Valve 1 unpulled: part
 the others within +-40), so it is the fitted bore's (research/tuba.md 3.4's warning: "Partial 3 goes 50-110 c sharp"),
 not the waveguide's loops. The fourth valve does not help: on partial 4, 1+4 for F2 +77 c, 1+2+3+4 for E2 +65 c. The fix
 is a refit of the bore against the valved series too (its open fit, 4.3 c rms on partials 2..12 of BE994, is a guess at
-the shape); it would move every tuba note, its calibration and its approved ff form: asked of the owner first]** **[refitted 2026-12-06 (the owner: "refit the bore for Tuba"), research/tuba.md 3.5: a smooth bore fitted to the open peaks and every valve combination at once (`tools/tubafit.py`), every combination's peaks moving evenly (partial 3 no longer half), a main tuning slide of 130 mm, the pulls 150-613 mm gone but F#1 160, Ab1 70, E1 120. The calibration takes the breath over the register (`PJ_CAL_BREATHLINE`, 20 for the tuba, 0 elsewhere: before, neighbours a rung or two apart on the breath ladder) and blows a note harder where that lets it speak softer (`PJ_CAL_SOFTREACH`, on: only the tuba's E1 and B1 move). Raw at 0.5: E2..F#2 -38.7/-39.4/-38.3 against G2 -37.3 dB (was -36..-38 against -24.9). `brass_stability`'s tuba (practice off on both): score 637 -> 168, repeats' spread 13.1 -> 1.4 dB, level jumps over the slope 7.1 -> 4.3 dB. F4 (65) given the open 11th as an alternate (the calibration keeps valve 1's 12th). The practised slurs, attacks and tonguing re-practised on the new bore (the old ones threw F4 at v110 a semitone up). Not heard]**
+the shape); it would move every tuba note, its calibration and its approved ff form: asked of the owner first]** **[refitted 2026-12-06 (the owner: "refit the bore for Tuba"), research/tuba.md 3.5: a smooth bore fitted to the open peaks and every valve combination at once (`tools/tubafit.py`), every combination's peaks moving evenly (partial 3 no longer half), a main tuning slide of 130 mm, the pulls 150-613 mm gone but F#1 160, Ab1 70, E1 120. The calibration takes the breath over the register (`PJ_CAL_BREATHLINE`, 20 for the tuba, 0 elsewhere: before, neighbours a rung or two apart on the breath ladder) and blows a note harder where that lets it speak softer (`PJ_CAL_SOFTREACH`, on: only the tuba's E1 and B1 move). Raw at 0.5: E2..F#2 -38.7/-39.4/-38.3 against G2 -37.3 dB (was -36..-38 against -24.9). `brass_stability`'s tuba (practice off on both): score 637 -> 168, repeats' spread 13.1 -> 1.4 dB, level jumps over the slope 7.1 -> 4.3 dB. F4 (65) given the open 11th as an alternate (the calibration keeps valve 1's 12th). The practised slurs, attacks and tonguing re-practised on the new bore (the old ones threw F4 at v110 a semitone up): starts 26 -> 18 fail, 0 cracks, slurs 77 of 2789 fail, tongued 76 fail with the table against 87 without (practised again after the derived rows: the first practice's own rows failed once the key rows moved the blowing); with them brass_stability 166.1 -> 5.0, jumps 3.4 dB / 1, ranges under 4 dB 14 -> 0 (the ratchet). The derived rows refitted for the tuba alone: key row, velocity rows (plain, +ff), line maps, level trim 13.7, velocity response, GM level +0.3. Not heard: listen/1206/tuba/scale_{before,after}.wav (G2 at 7.5 s and 12.5 s, Bb2 at 9 s and 11 s, E1 at 0 and 20 s) and line_{before,after}.wav. Heard: "tuba after is better" (2026-12-06)]** **[2026-12-06 (the owner: "ventil mechanism for tuba is too loud"): its valves pressed in the trumpet's 7 ms (the practised fingers x1.34 on that), the bore's switch a click, 2-16 kHz 14-20 dB over the new note's. Now 18 ms, never under 12 (`PJ_VALVESTROKE_TUBA`, `PJ_VALVEMIN_TUBA`; real valves 10-30 ms, the tuba's at the slow end, research/tuba.md 7): the click 5-11 dB less, held levels unchanged; slurs re-practised on it. Not heard: listen/1206/tuba/valves_{before,after}.wav, line_valves_{before,after}.wav. Re-practised on the slow valves: slurs 90 of 2810 fail (77 on the quick ones), tongued 70 fail 24 crack (76 / 38), starts 17; E1's practised start at 0.75 made plain (its own way threw a quick repeat at v70 an octave down)]** **[2026-12-06 (the owner: "the tuba should project its sound high up into the room, less forward sounding than ... trumpet"): its bell beamed as research/tuba.md 6 has it (Pätynen & Lokki: below ~250 Hz all ways, above "very strongly concentrated on the axis of the bell", ~90 degrees at 1 kHz): orders 2 from 250 Hz and 4.5 from 900 Hz, the bell 75 degrees up and 15 to the player's right, its reference the bell at the listener; `PJ_TUBA_BEAM`, `PJ_TUBA_UP`, `PJ_TUBA_SIDE` (src/midifile.cc). The tuba's model runs at 20 kHz: a resampled model's beam is fed at the output's rate (Performer::project, now also for a bell posed but not turned; Horn's own feed skipped then). In the hall the line's whole sound <250 Hz -0.5, 250-900 -1.6, 0.9-3k -2.4, 3-10k -2.8 dB, the direct sound's highs 8 / 18 dB under. Not heard: listen/1206/tuba/line_up_{before,after}.wav]**
 - [listen] (high) **[fixed 2026-12-04 in the ff form (heard and approved 2026-12-04, on by default)]** Under its ff form (`PJ_FF_TUBA=1`) the middle notes F2..E3 still capped at 0.65-0.85 (14 notes): past 0.7 they ran onto a flat branch (Bb2 -33 c at 0.8 whatever the lips: 0.86-0.95), and in play froze in level and colour above velocity 64 (Bb2 -31.3 dB from v90 to v127). The lips meeting harder or softer (`PJ_LIPCONTACT_LOUD_TUBA` 1-4, damping 0.7-2) did not help (-20 c at 0.7). The inward lip mode's share falling past mezzo-forte did (`FFForm::lip2Dyn` 1.5, `Calibration::lip2`), walked only where the note stops short without it: 3 capped (G1, G#1 at 0.50, F2 0.80); Bb2 now +14 dB to velocity 127, centroid 191 -> 286 Hz, in tune. The same lifts the trombone's 40 and 43, the trumpet's 52 and 53 and the horn's 43, 44, 46, 47 to 1.00 (the horn's form now has it too: its G2..B2 at velocity 127 5-6 dB louder, level with its D3). Pair: listen_tuba_ff (re-rendered).
 - [run] (high) **[partly fixed 2026-12-03: the slide pulls refitted by calibrating: A1 1+2 with no pull (its +52 flattened it, and a valve's slide cannot go in), Ab1 216 -> 150, C#2 186 -> 250; -note at 90: Ab1 -9 -> -4, A1 -41 -> -16, C#2 +20 -> +4 c (the calibration's centre +14/-21/+10, was -19/-48/+26); the brass tests pass. A1 still 16 c flat: its slot is so with either fingering. Not heard yet]** **[checked 2026-12-04 night: `-note` (dynamics 0.5) A1 55.0 Hz +1 c, Bb1 -2 c, the horn's F#2, G2, Bb2, B2 -4..-5 c (learned -17..+23 c: the ear and the lip curve take them in); the calibration still learns A1 -21 and Bb1 -17]** A1 is a quarter tone flat. `-inst tuba -cal`: MIDI 33 -48 c, MIDI 34 -17 c, MIDI 37 +26 c.
   `-inst tuba -note 33 -secs 2` printed "A1 target 55.0 Hz: played 53.7 Hz (-41 cents)". The test passes

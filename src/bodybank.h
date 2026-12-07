@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "rng.h"
+#include "streams.h"
 
 namespace pajupilli {
 
@@ -32,13 +33,15 @@ class BodyBank {
  public:
   // (corner: where the level falls faster; the whole shape, its coming in and its 6 dB an octave,
   // moves with it: a smaller body's at corner / 4500 x the viola's frequencies)
+  // (stream: whose draws; Stream::kBodyBankVoice by the voice, unique in a render)
   void init(double fs, double lo = 900, double hi = 9000, double spacing = 80, double q = 35, uint32_t seed = 7,
-            double corner = 4500) {
+            double corner = 4500, Stream stream = Stream::kBodyBank) {
+    dt_ = float(1 / fs);
     const double sc = corner / 4500;
     const int n = std::max(0, int((hi - lo) / spacing));
     n_ = n;
     for (auto* v : {&b0_, &a1_, &a2_, &x1_, &x2_, &y1_, &y2_, &ps_, &pd_, &m_, &d0_, &d1_, &d2_}) v->assign(n, 0.0f);
-    Rng r((uint64_t(12345) << 32) | seed);
+    Rng r(streamSeed(stream, seed));  // (was the hand-composed (12345 << 32) | seed)
     auto rnd = [&]() { return r.sym(); };  // -1 .. 1
     for (int k = 0; k < n; ++k) {
       const double f = lo + (k + 0.5 + 0.4 * rnd()) * spacing;
@@ -65,15 +68,49 @@ class BodyBank {
       d2_[k] = float(g[3] / nn);
     }
   }
+  // One resonance of its own (not drawn: the twist's, CBR's): at f, its Q, driven by the feet's sum and difference in
+  // the shares ps, pd and heard all round (m) and along the axes (d) in these. Appended to those there.
+  void addResonance(double fs, double f, double q, double ps, double pd, double m = 0, double d0 = 0, double d1 = 0, double d2 = 0) {
+    dt_ = float(1 / fs);
+    const double w = 2 * M_PI * f / fs, alpha = std::sin(w) / (2 * q);
+    b0_.push_back(float(alpha / (1 + alpha)));
+    a1_.push_back(float(-2 * std::cos(w) / (1 + alpha)));
+    a2_.push_back(float((1 - alpha) / (1 + alpha)));
+    for (auto* v : {&x1_, &x2_, &y1_, &y2_}) v->push_back(0.0f);
+    ps_.push_back(float(ps));
+    pd_.push_back(float(pd));
+    m_.push_back(float(m));
+    d0_.push_back(float(d0));
+    d1_.push_back(float(d1));
+    d2_.push_back(float(d2));
+    n_ = int(b0_.size());
+  }
+  void clear() {
+    for (auto* v : {&b0_, &a1_, &a2_, &x1_, &x2_, &y1_, &y2_, &ps_, &pd_, &m_, &d0_, &d1_, &d2_}) v->clear();
+    n_ = 0;
+    out_ = dip_[0] = dip_[1] = dip_[2] = 0;
+    vB_ = vT_ = wB_ = wT_ = 0;
+  }
   void reset() {
     for (auto* v : {&x1_, &x2_, &y1_, &y2_}) std::fill(v->begin(), v->end(), 0.0f);
     out_ = dip_[0] = dip_[1] = dip_[2] = 0;
+    vB_ = vT_ = wB_ = wT_ = 0;
   }
+  // Felt by the bridge (PJ_BANK_FEEL; the owner, 2026-12-06: "some of the resonances should affect the slippage"):
+  // each resonance a mode the feet drive by their shares, and move by the same shares, kappa (m / (N s)) its velocity
+  // per unit of its unit-peak band-pass: the admittance it adds at the feet kappa s_i s_j BP(f), positive-real (a
+  // series resonator's): it only takes energy. 0: as before, heard only.
+  void setFeel(float kappa) { kappa_ = kappa; }
+  float feel() const { return kappa_; }
+  float bassFootV() const { return vB_; }
+  float trebleFootV() const { return vT_; }
+  float bassFootW() const { return wB_; }
+  float trebleFootW() const { return wT_; }
   bool on() const { return n_ > 0; }
   // One sample: the two feet's forces on the top (N).
   void step(float bassFoot, float trebleFoot) {
     const float sum = bassFoot + trebleFoot, diff = bassFoot - trebleFoot;
-    float o = 0, e0 = 0, e1 = 0, e2 = 0;
+    float o = 0, e0 = 0, e1 = 0, e2 = 0, fb = 0, ft = 0;
     // (The arrays apart, said so: sixteen resonances abreast.)
     const int n = n_;
     const float* __restrict b0 = b0_.data();
@@ -101,6 +138,14 @@ class BodyBank {
       e0 += d0[k] * y;
       e1 += d1[k] * y;
       e2 += d2[k] * y;
+      fb += (ps[k] + pd[k]) * y;
+      ft += (ps[k] - pd[k]) * y;
+    }
+    if (kappa_ > 0) {  // (the feet's motion from the resonances; their places a little leaky, the band-passes holding none)
+      vB_ = kappa_ * fb;
+      vT_ = kappa_ * ft;
+      wB_ = 0.9995f * wB_ + vB_ * dt_;
+      wT_ = 0.9995f * wT_ + vT_ * dt_;
     }
     out_ = o;
     dip_[0] = e0;
@@ -114,6 +159,7 @@ class BodyBank {
   int n_ = 0;
   std::vector<float> b0_, a1_, a2_, x1_, x2_, y1_, y2_, ps_, pd_, m_, d0_, d1_, d2_;
   float out_ = 0, dip_[3] = {0, 0, 0};
+  float kappa_ = 0, vB_ = 0, vT_ = 0, wB_ = 0, wT_ = 0, dt_ = 1.0f / 48000;
 };
 
 }  // namespace pajupilli

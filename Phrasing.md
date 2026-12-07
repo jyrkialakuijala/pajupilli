@@ -457,6 +457,195 @@ Of the other files in `~/midi` and the tree, only test material the comparison t
 director off is caught. Open: whether the beat found is the notation's (here likely its eighth:
 the movement is in 2/4), the downbeat checked only by ear.
 
+### 2.5b A busy texture lightens its held notes
+
+The owner (2026-12-06): "If a lot of things are happening in a song spectrally, like in the active parts of
+~/midi/bwv0248f.mid, it would be nice to lighten the sustained parts of the notes instead of keeping them heavy
+and thick throughout". **Built** (`src/busylight.h`, the hook in `src/midifile.cc` before the players' own cues;
+`PJ_BUSY_LIGHTEN`, 1).
+
+- **The busy line**, the director's, planned from the score (not heard): onsets a second across the parts (a drum
+  stroke half, a triangle of +-1 s) ramped 6 .. 24 (`PJ_BUSY_LIGHTEN_RATE`, `_RATE1`), the voices moving (parts
+  with an onset within +-0.75 s) ramped 3 .. 9 (`_VOICES`, `_VOICES1`), their geometric mean (both needed: a run
+  of one part, or many parts holding a chord, is not busy), smoothed both ways over 1 s (`_SMOOTH`).
+  bwv0248f: the opening chorus 0.95-1 (20-45 onsets a second, 8-14 voices), its choir-and-continuo bars
+  (55-65 s) 0.3-0.6, the recitatives 0-0.1; Haydn's op. 20 no. 4 (`quartet.mid`) 0 nearly throughout (11 of
+  414 notes, -0.1 dB); a solo suite nothing.
+- **Each held note's crowd**: the other parts' notes sounding with it, each by its share of the note's time and
+  how near in pitch (1 at the unison, 0 an octave away): 0.4 of the lightening whatever it is, the rest from 0.5 ..
+  2.5 voices near it (a register of its own keeps more).
+- **The boundary with the long notes** (`src/longnote.h`, approved: over a busy band a long note expands, over a
+  quiet one it sinks a little; the held last note; the vibrato's place): by the note's length. Up to 0.8 s
+  (`_LONG0`) the note is the texture's and lightens fully; from 1.6 s (`_LONG1`) it is a long note, exposed or
+  held, and keeps the approved shaping untouched; between, crossed smoothly. The long-note shaping itself
+  begins at 0.6 s and reaches its size about 1.5 s, so the two meet where both are small. The melody's notes
+  lighten half, a phrase's climax 0.3: the tune stays present over its texture.
+- **What lightens**: the body only, through the existing attack/body split (Direction::bodyVel,
+  `Performer::bodyNext`, PJ_VELBODY_HOLD 40 ms, then ~0.1 s): each family by its own means -- the bow's speed
+  and the section's gain, the breath's pressure, the reed's and the lips' drive, the choir's lungs. At most
+  2.5 dB (`_DB`) on the instrument's own velocity curve (voicedVelocity). A note slurred into (kCueJoin 1, 2, or a
+  bow's same planned stroke) has no attack of its own: lightened whole, its key too, so a slur's first note
+  speaks and the rest go on light, no bump at each note. A tongued or rebowed note keeps its attack.
+- **Not**: the organs (no touch: their plans articulate them), the synthesizers, the lead singer, the plucked and
+  struck. A note only (not built): an organ plan could detach more in a busy texture, a pianist's pedal could
+  clear sooner; both are articulation, not a body to lighten.
+
+Measured on bwv0248f's first 95 s (stems, -only, against `PJ_BUSY_LIGHTEN=0`; notes of 0.45 s and more, alone):
+asked 1.7-2.3 dB; the body (0.25-0.6 s in) oboe -1.5 .. -2.4 dB, violins I -1.1 .. -2.0, continuo cello -1.1 ..
+-1.8, trumpet II -0.5, choir soprano (with its alto-sax doubling) -0.4 .. -1.0; the onset (50-150 ms) within
+0.2-0.9 dB of before (the first 20 ms is the last note's lighter tail). The violins' 8-16 kHz -4.9 dB, the oboe's
+-2.0 .. -2.4 against -1.4 below 250 Hz: fewer upper partials, not only less level. The whole mix, before its
+peak normalisation: -0.3 .. -1.1 dB, 8-16 kHz ~ -1.8 .. -2.3 dB, under 250 Hz ~0. The normalisation then raises
+the whole excerpt 1.3 dB (its peak, the attacks, the same): heard, the attacks stand a little clearer over lighter
+bodies. Open: the trumpet's and the choir's bodies answer their body velocity weakly (their own drive laws).
+
+### 2.5c Bell shapes: the reeds' and the choir's lightening as a course
+
+The owner on the lightened chorus (2026-12-06): "clarinets (not 100 % sure which instrument it is) could be more
+bell like, the same for choir". In bwv0248f's first 95 s no part plays a clarinet (programs 71, 65, 57, 70 come in
+the vocal tracks only later): the "clarinets" are the two oboes on 68 (D5-F#5 mostly; lightened, the oboe's 8-16 kHz
+fall ~1 dB more than its low end, 2.5b: rounder, nearer a clarinet's), the choir all four parts on 52. Read as
+the note's shape over time: a clear start, then the body falling away and ringing off, instead of a flat plateau
+a little lower. **Built** (`src/busylight.h` bellDb, `src/bodycourse.h`; `PJ_BELL_SHAPE`, 1):
+
+- **Where**: the notes the busy texture lightens (2.5b: the same busy line, crowd, length boundary, melody half), of
+  the double reeds and the clarinet (General MIDI 68-71) and the choir (52-54).
+- **One gesture a slur group**: an attacked note and the notes slurred on from it (the rule of 2.5b) share one
+  course over the group's time, its depth the group's lightening (its notes' by their lengths). A slurred note's
+  key goes on where the course is (no bump); the group's first key speaks at its own velocity, its gain there at
+  once (10 ms) out of the last one's fall.
+- **The bell (1)**: in dB 1 - e^(-u/0.6) (front-loaded, the decay a rate), to 1.7 x the lightening at the end, x
+  sqrt(group / 0.37 s) within 0.8 .. 1.5, at most 6 dB (`PJ_BELL_DEPTH`, `_CURVE`, `_MAX`); the choir's first
+  onset firmer by the lightening, its time x 0.6 from 1.25 dB on (`PJ_BELL_ONSET`, 0.4; the choir's quarters rose
+  ~200 ms, a swell of their own).
+- **The swell (2)**, messa di voce: 1.8 x the lightening .. 0.3 x at 40 % .. 1.8 x; its first key half way down.
+- **Means**: the body's velocity along the course, each by its own curve and means: the reeds' air (their bite,
+  `src/windplayer.h`) and velocity gain, the singers' lungs (`src/choir.cc`), led by their lag (`PJ_BELL_LEAD`
+  0.04 s, `PJ_BELL_LEAD_CHOIR` 0.08 s). 0: the step of 2.5b, bit for bit.
+
+Measured dry (`-room dry -only`, against `PJ_BUSY_LIGHTEN=0`): oboe I's quarters -0.3 dB 60-90 ms in, falling to
+-3.0 at the end (the step: -0.5 .. -1.8), its longer notes -0.8 .. -4.3, its eighths (mostly inside slurs) -1.8 ..
+-2.7; the tenors' quarters +0.9 at ~180 ms, -2.0 at the end (the step -0.1 .. -1.1). The swell: the oboe's longer
+notes -2.9 .. -1.1 .. -2.5, the tenors' quarters -3.0 .. -0.4 .. -2.9. The strings (48, the violins and viola
+playing the same figures) are not given it: a bow's stroke has its own course (the bow's speed through the stroke,
+src/bassinst.cc), and a Baroque "bell" stroke there is a bowing to plan, not this; a candidate once heard here.
+
+Heard (2026-12-06): "I like both oboes decay and oboes swell", then on the choir "choir-decay and choir-swell were
+both nice, but choir-decay could get a more active beginning, at least sometimes". So **`PJ_BELL_SHAPE` 3, the
+default: chosen** by the director per slur group (bellChoose), the reeds and the choir alike: the swell where there is
+time to rise and fall (the group 1.5 beats within 0.5 .. 0.6 s and longer, x 0.75 at a climax: the swell measured
+whole from ~0.5 s), the bell on shorter groups, slurred fast runs (notes under 0.25 s on average), a note struck again,
+a sigh (two slurred, falling), a phrase's last note under a second. bwv0248f's first 95 s: the oboes 207 bells, 27
+swells; the choir 165 and 24. **The choir's impulse**: on a bell group's first note its lungs get a short push (a
+raised cosine 20 .. 140 ms after the key, its peak ~80 ms: the diaphragm's, the appoggio's), `PJ_BELL_IMPULSE` 0.04
+of the pressure at the baseline, planned per start: x 1 + 0.4 each for a phrase's first note, a new entry, and x 1 +
+0.2 for a downbeat, a leap up, an accent, a repeated figure's half, x the meter's (2.5d), up to `PJ_BELL_IMPULSE_MAX`
+2.2: over the whole piece 1.9 % (10th) 3.6 (median) 5.5 (90th) 8.0 % (most). Radiated: the choir's level grows 1.1-1.2
+dB a dB of pressure (A3, A4, dry, -dyn 0.5 .. 0.6): 4 % is ~0.4 dB, 8 % ~0.8 dB at its peak (the lungs' own lag smooths
+it some); inside a render the singers' scatter (+-0.4 dB a frame) hides it in averages.
+
+### 2.5d The meter's and the roles' hierarchy: no marching band
+
+The owner on the whole chorus with the bells (2026-12-06): "it doesn't sound good, the beat becomes too steady 1-2-3-4
+beat like a highschool marching band, not high level artistry, there should likely be variation between different
+instruments doing 'decay' emphasis and others doing just pianissimo with less accentuation, and there should be some
+'lightness' in interpretation instead of 'steadiness'". With a Baroque guide (good and bad notes; beat 1 the fullest
+bell, 2 a light rebound, 3 ~75 %, 4 the lightest or a springboard; passing off-beats 30 %, upbeats 50-60 %; rising
+lines linked; cadences tapered; a Seufzer's dissonance struck, its resolution soft). **Built** in the busy
+lightening's planning (`src/busylight.h` meterWeight, planRoles, meterShape; `PJ_METER` 1, 0 every note alike), so it
+acts wherever 2.5b/2.5c act (the reeds' and the choir's courses, the strings' and the brass's bodies and keys):
+
+- **The place** (relative stress, not levels): a bar's 1 1.0; in four 0.45, 0.75, 0.5; in three 0.4, 0.5; an off-beat
+  0.3, finer 0.2, the upbeat into a bar 0.5. A bar of one beat (3/8 as here: 1.125 s, eighths 0.375 s) is the beat:
+  bars go in fours, 1.0, 0.45, 0.75, 0.5 (the owner's 1-2-3-4 is these bars), their eighths under them.
+- **The roles** (0.5 s steps, +-1 s, smoothed): the part carrying the line now: the busiest (its onsets: a chord one),
+  a new entry for 2 s, the melody's share, the highest a little; a part doubling another at its onsets and pitch
+  classes yields (a wind before a string). bwv0248f 0-95 s: trumpet I mostly, violins I and trumpet II at 40-60 s, the
+  sopranos and the altos at their entries; the oboes, violas, continuo accompanying (their shares under 0.2).
+- **The carrier**: its attack +-1 dB by its place (2.4 dB x (w - 0.55)), its body fuller on a strong place, the bell
+  there longer and gentler (depth x 1.4 - 0.75 w, the curve 0.3 + 0.5 w), quick on a light one; a rising line's bells
+  x 0.7, an upbeat's x 0.4 (it leans on). **The accompaniment**: a third of the accent, lighter bodies (x 1.45 - 0.2 w
+  of the lightening), its course smooth (depth x 0.3, the curve 0.9): pianissimo, little accent, not striking with the
+  carrier. Over the piece: attacks moved 0.50 dB on average carrying (2870 notes), 0.34 between (2285), 0.24
+  accompanying (4256).
+- **Off-beat phrase beginnings** (the owner's, approved: a clear attack, a light body, a short ring, leaning to the next
+  downbeat; the full bell only tied over a strong beat or marked), after 0.2 s of the part's silence, off the 1 and
+  the half-bar: a **pickup** within a beat of the strong beat (+0.2 dB x role, x 1.5 light, no ring, the bell landing
+  on the arrival): 696; an **answer** after a rest on the beat (crisp +0.5 dB x role, x 1.3 light, a quick bell): 399;
+  a **syncope** held over the strong beat (+0.4, fuller x 0.8, the swell where the hidden beat falls): 10; a
+  **rhetorical** start (a leap of a fifth and more over a rest under 0.8 s, the director's accent over 0.5: +0.9, an
+  immediate taper): 177. An accompanying part's off-beat start nearly disappears (its key -1 dB). In 0-95 s (stems,
+  dry, against 2.5c's chosen): 20 pickups attack -0.6 dB, body 0, decay 0.0 -> -0.1 (no ring); 30 answers (mostly
+  accompanying) attack -1.1, body -1.5, decay -0.7 -> -0.9; 4 rhetorical attack -0.9, body -1.7; no syncope.
+
+Measured on the first 95 s (stems dry; attacks 0-60 ms by place, the in-note decay 60-120 ms against the last 30 %):
+the oboes' bar-1 attacks +0.5 dB, bar-2 -0.4, their decays -2.8 -> -2.3 dB on average (accompanying, lighter), bar 1
+-4.3 -> -3.5 (a longer ring); the choir's bar 3 -0.9, bar 4's decay -2.3 -> -3.0; the strings' bar 1 -0.5, bar 4 -0.8
+(their roles mostly accompanying); the trumpets' bar 1 +0.5, off-beats -0.3. The places' spread of attacks per part
+grows (oboes 5.7 -> 6.1 dB, strings 1.0 -> 1.1, trumpets 4.6 -> 5.1, choir 2.7 -> 3.0); the whole mix's onset rise
+bar 1 +0.68 -> +0.77 dB, bars 2-3 +0.37/+0.27 -> +0.20/+0.19. Small numbers by design: the file's own velocities carry
+most of the meter; this takes the bells off where they do not belong. Open: the strings get it through their key and
+body velocities only (the bow's speed), not a planned bow weight per beat in src/bowing.h; to hear first.
+
+### 2.5e The string section steps back under a carrier in a tutti
+
+The owner on the chorus (2026-12-07): "the strings are usually much less prominent, like 4 db less at least in the
+first minute" (violins I, II and viola against the mix, 0-60 s: -5.7 dB; the work above moved them by 0-0.6 dB).
+**Built** (`src/midifile.cc`, after the bells; `PJ_STRINGS_BACK` 4 dB, 0 off): the string section (General MIDI 48-51)
+accompanying (planRoles: all of it under a role of 0.3, none from 0.8) in a busy texture (the busy line 0.1 .. 0.5)
+under a carrier that is not a bowed string (the part carrying most in that 0.5 s and its neighbours: the trumpets,
+the choir, the winds) plays under, by its velocity on its keys and bodies (the bows' speed and weight, the section's
+drive). As heard against the band the section moves ~0.55 dB a dB of its velocity's curve: `PJ_STRINGS_BACK_VEL` 1.8.
+bwv0248f: 2976 notes, 3.5 dB asked on average; against the mix 0-10 s -4.8 -> -9.8, 10-20 -5.1 -> -10.3, 20-30 -5.3 ->
+-8.6, 30-40 -5.6 -> -9.6, 40-50 -6.9 -> -8.1 and 50-60 -6.5 -> -7.6 (the violins I carrying there: they come back), 60-70
+-9.2 -> -12.3, 70-80 -10.4 -> -15.9, 80-90 -7.7 -> -13.0; 0-60 -5.7 -> -8.8. The continuo (a cello, 42) unchanged
+(0.00 dB). Haydn's op. 20 no. 4 (`quartet.mid`, solo strings, not busy): nothing. Beethoven's first symphony, first
+movement (`symphony_1_1`, 62 % of its notes the section's): 4748 notes stepped back where the winds carry, a
+Classical balance, not heard yet.
+
+### 2.5f The natural trumpet's and the oboe's air in a Baroque tutti
+
+The owner on the chorus with the strings back (2026-12-07): "now it is much better, but probably some longer trumpet
+notes could be shortened", and "oboes also, sometimes could have long notes played as 75 % of their specified length
+to create breathing room for the ears". **Built** in the director's articulation (`src/director.cc`, the notes'
+length cue, which the winds' own reading applies when the director stays out; `DirInput::release`), Baroque only:
+
+- **Trumpets** (`PJ_TP_RELEASE`, 1; the trumpet by name, not the horn, trombones or tuba, which in Bach double the
+  choir or hold): a note a dotted eighth or longer in a tutti (three or more other parts within a beat) sounds 0.88
+  of itself when it fills its bar from the downbeat (or is held on over it), 0.8 when shorter on the downbeat, 0.68
+  on a weaker place; x0.9 before a rest, x0.92 before the same key, x0.95 in a fanfare's leap; the gap at most
+  0.35 s, the note at least 0.12 s. Kept: a suspension, its resolution, a sigh, a cadence's note (a phrase's last a
+  bar or longer), the phrase's crest, a syncope over the bar, a slur into the next (a step, begun under it).
+- **Oboes, English horn, bassoon** (`PJ_OB_RELEASE`, 1): a quarter or longer let go at 0.75 (0.85 filling its bar)
+  where the oboe accompanies (planRoles, under 0.5) and one reason asks for air: its rest next, another part's new
+  entry as it ends, a weak beat, the same key next, a new phrase after its cadence; where it carries two reasons are
+  needed, 0.85 (0.9). The same notes kept; the gap at most 0.4 s.
+
+The releases are the players' own (the lips' and the breath's tail, the bell course's decay already ending there).
+bwv0248f, the whole piece (the director's length cue, sounding / written): trumpet quarters on the downbeat
+0.89 -> 0.78 (39 of 49), on a weaker place 0.93 -> 0.85 (4 of 21; most there are syncopes over the bar, kept),
+longer notes from the downbeat 0.99 -> 0.96 (4 of 18), dotted quarters 2 of 11; 49 notes in all. In 0-95 s 18:
+the long ones at 41.6 s (2.24 -> 1.89 s), 46.1 s (1.12 -> 0.98) and 49.5 s (3.00 -> 2.65), their freed span 3.5-7.3
+dB under before (dry), the quarters from 0.60 to 0.57 s (they were let go at 0.8 already). Oboes: quarters on the
+downbeat 0.95 -> 0.88 (46 of 158), weaker 0.90 -> 0.86 (71 of 260), longer 4 of 21; 121 in all, at 0.75-0.9; in
+0-95 s 9 (5.6, 6.8, 27.0, 54.0 (both), 73.1 (two), 83.3 s), sounding 0.56 s of 0.75, the freed span 2-13 dB under.
+A jazz file (benblues, georgia) and Beethoven's first symphony: unchanged (not Baroque).
+
+**A Baroque solo** (the owner, 2026-12-07: "baroque solo: shorten the long notes by 75 % or at most one beat if they
+are followed with another note (for trumpets and oboe here)"; `PJ_SOLO_RELEASE`, 1): where the trumpet or the double
+reed plays solo, its long note (a quarter or longer, written, and 0.35 s or longer as played) followed by another of
+its notes with no rest sounds max(0.75 x written, written - a beat): a quarter, a dotted quarter or a half at 0.75, a
+note of five quarters or more held to its last beat less (x0.8 at five). Kept: a slur into the next (a step, begun
+under it), a syncope tied over the bar (begun off the downbeat), a suspension. Solo (`PJ_SOLO_PARTS`, 6): three or
+fewer other parts moving within four quarters, or six or fewer with this part carrying (planRoles 0.5 or more);
+elsewhere the tutti rules above (the opening chorus's 9-13 parts). The note's instrument is its own now (a channel
+turning from choir to bassoon: its choir notes no longer taken for a reed's), and each bar its own meter's.
+bwv0248f has no trumpet solo (the trumpets play in the choruses only; 1 note at the very start, before the others
+come in, read as solo). The oboes d'amore: the soprano's aria with strings (390-545 s) and the tenor's with two oboes
+(788-1145 s), 1163-1175 s the bassoon: 28 long notes given air (15 quarters 0.88 -> 0.75, 3 dotted quarters, 6 halves
+0.99 -> 0.75, 3 longer 0.99 -> 0.78), kept 41 syncopes over the bar and 2 suspensions (no slurs), 30 more followed by
+a rest. The 41 syncopes are most of the long notes there: the owner's plain rule would give them air too.
+
 ### 2.6 Each program's own
 
 Section 3: what each program's note asks that its player does not do yet; 3.1 ranks them. After 2.1-2.5,

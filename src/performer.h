@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "bodycourse.h"
 #include "calibrate.h"
 #include "director.h"
 #include "rng.h"
@@ -77,6 +78,9 @@ class Performer {
   // key's velocity, the note's body at this one. A player whose velocity drives the whole note (the bow's
   // speed) lets it go to this after the attack; the others leave it to the voice's gain (src/ensemble.h).
   virtual void bodyNext(int velocity) { nextBody_ = velocity; }
+  // (-play) The next key's body planned over its length (src/bodycourse.h, before its bodyNext): a player that
+  // carries the body's course takes it with the body; the rest keep the body's one level.
+  virtual void bodyCourseNext(const BodyCourse& c) { nextCourse_ = c; }
   virtual void direct(const Cue& c) {
     cue_ = c;
     cued_ = true;
@@ -225,6 +229,7 @@ class Performer {
 
  protected:
   int nextBody_ = 0;  // (bodyNext: for the next key; 0: its own velocity)
+  BodyCourse nextCourse_;  // (bodyCourseNext: for the next key)
   Cue cue_{};         // the director's last cue (cued_: there was one)
   bool cued_ = false;
   // The cue's vibrato delay (s into the note; 0: none given, the player's own onset): for the

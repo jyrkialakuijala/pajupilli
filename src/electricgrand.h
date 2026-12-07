@@ -95,11 +95,15 @@ class ElectricGrandPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  // The sustain pedal as the grand's, its half pedal included (PianoPlayer::halfPedal; PJ_CP_HALFPEDAL, 1; 0: a
+  // switch at 64, as before): the same grand action's dampers on a rail, lifted by the pedal's rod.
+  void sustainPedal(int cc) override;
   void seed(unsigned) override {}
 
  private:
   ElectricGrandModel& m_;
   bool down_[Piano::kKeys] = {};
+  double landLoud_ = 1;  // (the dampers' landing x this: half pedal, the share of their weight on the strings)
 };
 
 }  // namespace pajupilli

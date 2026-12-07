@@ -246,6 +246,9 @@ class Synth {
   // asked; a speaker's loose control (PITCH_CONTROL 0.30, kPitchLearnVib 98) does not engage at sung pitches, where
   // the folds swing less. < 0: the speaker's.
   void setPitchControl(float share, float learnVib) { pitchControl_ = share; pitchLearnVib_ = learnVib; }
+  // The mean glottal flow from which the pitch controller times the voice's cycles (cm^3/s; < 0: 5, the speaker's).
+  // A singer's pianissimo flows less than that and was left uncontrolled, 50 to 80 cents flat (pajupilli, 2026-12-07).
+  void setPitchFlowMin(float flow) { pitchFlowMin_ = flow; }
   // (pajupilli, singing: CHANGES.md 2026-11-25) What the singer knows of the folds' tension by pitch, so a note
   // starts near its pitch and the controller (the ear) only trims: x[i] multiplies the tension at loHz x 2^(i/12),
   // between the entries by the pitch's logarithm, the end ones beyond. Empty: nothing known (1).
@@ -832,6 +835,7 @@ class Synth {
   float aspGainTarget_ = 1, aspGainNow_ = 1;  // smoothed toward the target
   float kAspGainFollow_ = 0;
   double kLookAheadSamples_ = 0;  // how far ahead the targets are read
+  float pitchFlowMin_ = -1;  // (setPitchFlowMin)
   float pitchControl_ = -1, pitchLearnVib_ = -1;  // (setPitchControl; < 0: the speaker's)
   float tensionLoHz_ = 0;  // (setTensionMap)
   std::vector<float> tensionMap_;

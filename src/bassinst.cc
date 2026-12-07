@@ -2,6 +2,7 @@
 #include "heard.h"
 
 #include <algorithm>
+#include <array>
 #include <complex>
 #include <cmath>
 #include <numeric>
@@ -13,6 +14,7 @@
 #include "songclock.h"
 #include "vmath.h"
 #include "maqam.h"
+#include "room.h"
 
 namespace pajupilli {
 
@@ -313,7 +315,64 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   //     its top up and tilted some 30 degrees towards the listener, the treble side nearer them.
   static const float kStanding[9] = {-1, 0, 0, 0, 0, -1, 0, 1, 0};
   static const float kUnderChin[9] = {0, 0.866f, -0.5f, -1, 0, 0, 0, 0.5f, 0.866f};
-  std::copy_n(std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0 ? kUnderChin : kStanding, 9, axes_);
+  const bool chin = std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0;
+  std::copy_n(chin ? kUnderChin : kStanding, 9, axes_);
+  // How the player moves it (turnStep; PJ_STRINGS_MOVE scales it, 0: held still; degrees and seconds):
+  //   - the body's slow sway, about the vertical (sd, its time), and nod, the scroll up and down;
+  //   - the roll towards the string the bow is on, per string from the middle (the arm and the instrument meet
+  //     each other: the violin turned under the bow, the cello and bass turned on their pins);
+  //   - the lift of the scroll as the playing grows loud (from mezzo forte to fortissimo), and
+  //   - the bow's push: the stroke's friction drags the instrument a little along it.
+  // Under the chin the instrument goes wherever the player's upper body goes; the cello and the double bass stand on
+  // their pins against the knees or the body, which turns them less, the bass least.
+  const bool cello = std::strcmp(inst.name, "cello") == 0;
+  tr_ = chin ? TurnRange{3.5, 1.5, 1.5, 2.5, 3.0, 3.0, 0.6} : cello ? TurnRange{1.5, 2.5, 0.6, 3.0, 1.2, 1.0, 0.3} : TurnRange{1.2, 3.0, 0.5, 3.5, 1.0, 0.7, 0.25};
+  turnScale_ = knob("PJ_STRINGS_MOVE", 1.0);  // (heard on the Sarabande and a quartet: "moving sounds better than still", 2026-12-06)
+  // The top's highs beam forward (the owner's review, 2026-12-06: above ~1-2 kHz on the violin, ~400 Hz on the bass, the
+  // top's small patches send the sound out ahead of it, within some +-15 .. 30 degrees, the back damped by the player
+  // and behind the air; turning the instrument from a microphone dulls it): the bands' crossovers by the body's size
+  // (the violin 1.5 and 3.75 kHz, the viola 1.2 / 3, the cello 0.7 / 1.75, the bass 0.45 / 1.1), orders 2 and 6 (half
+  // the power at 47 and 27 degrees from the normal).
+  // The felt bank's correction (eq): the gains at PJ_BANK_FEEL 0.7, fitted to each instrument's long-term spectrum
+  // (its whole range, -scale, and its demo phrase, against the bank not felt; a third of an octave each side smoothed;
+  // two rounds), at another feel in proportion (dB).
+  {
+    static const double kFeel = knob("PJ_BANK_FEEL", 0);
+    static const bool kEqOn = knob("PJ_BANK_FEEL_EQ", 1) > 0;
+    if (bowed_ && kFeel > 0 && kEqOn) {
+      static const double kG[4][kEq] = {{+0.4, -0.3, +1.0, -4.5, +5.6, +0.4, -2.2, +0.2},  // (the violin)
+                                        {-0.4, +0.0, -0.5, -3.3, +9.5, -2.8, -1.0, +0.2},  // (the viola)
+                                        {-1.0, +1.2, -8.1, +2.7, -5.7, -6.3, -2.1, -5.6},  // (the cello)
+                                        {-9.1, -3.2, +5.3, -4.3, -7.5, -11.5, -4.1, -13.9}};  // (the double bass; two rounds)
+      const bool vn = chin && std::strcmp(inst.name, "viola") != 0;
+      const double* g = vn ? kG[0] : chin ? kG[1] : cello ? kG[2] : kG[3];
+      for (int k = 0; k < kEq; ++k) {
+        const double f0 = 125 * std::exp2(k), A = std::pow(10, g[k] * kFeel / 0.7 / 40), w = 2 * M_PI * f0 / inst.fs;
+        const double al = std::sin(w) / (2 * 1.41), a0 = 1 + al / A;
+        eqB_[k][0] = float((1 + al * A) / a0);
+        eqB_[k][1] = float(-2 * std::cos(w) / a0);
+        eqB_[k][2] = float((1 - al * A) / a0);
+        eqA_[k][0] = float(-2 * std::cos(w) / a0);
+        eqA_[k][1] = float((1 - al / A) / a0);
+      }
+      eqOn_ = true;
+    }
+  }
+  bShare_ = float(knob("PJ_BODY_BEAM", 0.0));
+  if (bShare_ > 0) {
+    const double f1 = std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0 ? 1500
+                      : std::strcmp(inst.name, "viola") == 0                                         ? 1200
+                      : cello                                                                        ? 700
+                                                                                                     : 450;
+    const double fc[2] = {f1, 2.5 * f1}, ord[2] = {2, 6};
+    static const bool kAhead = knob("PJ_BODY_BEAM_KEEP", 0) > 0;
+    for (int b = 0; b < 2; ++b) {
+      bl_[b] = float(1 - std::exp(-2 * M_PI * fc[b] / inst.fs));
+      beam_[b] = float(ord[b]);
+      bk_[b] = kAhead ? float(1 / std::sqrt(2 * ord[b] + 1)) : 1.0f;
+    }
+    for (int k = 0; k < 3; ++k) beam_[2 + k] = axes_[6 + k];
+  }
   // (tests: PJ_SEAT n: this instrument built as a section's n-th, Bass::vary)
   static const int kSeat = int(knob("PJ_SEAT", 0));
   if (kSeat > 0) bass_.vary(unsigned(kSeat));
@@ -334,11 +393,115 @@ float BassModel::sample() {
   // (A mezzo-forte pluck peaks near 0.1; the bow gives the string far more.)
   const float g = bowed_ ? 1.0f : 0.7f;
   side_.push_back(g * float(outScale()) * bass_.side());
-  for (int k = 0; k < 3; ++k) {
-    if (dip_[k].size() > 4096) dip_[k].clear();  // (nobody takes them: no room)
-    dip_[k].push_back(g * float(outScale()) * bass_.dipole(k));
+  const int nb = bass_.dipoleParts(), nk = dipoleParts();
+  float d[kDirParts] = {};
+  for (int k = 0; k < nb; ++k) d[k] = g * float(outScale()) * bass_.dipole(k);
+  float whole = last_;
+  if (eqOn_) {  // (the felt bank's correction: the same on everything the body sends out)
+    whole = eq(0, whole);
+    for (int k = 0; k < nb; ++k) d[k] = eq(1 + k, d[k]);
   }
-  return finish(g * last_);
+  if (beam_[0] > 0) {  // (the top's highs: two bands off the sound heard all round, into the beam parts 8 and 9)
+    bs_[0] += bl_[0] * (whole - bs_[0]);
+    bs_[1] += bl_[1] * (whole - bs_[1]);
+    const float b1 = bShare_ * (bs_[1] - bs_[0]), b2 = bShare_ * (whole - bs_[1]);
+    whole -= b1 + b2;
+    d[8] = g * float(outScale()) * bk_[0] * b1;
+    d[9] = g * float(outScale()) * bk_[1] * b2;
+  }
+  if (turnScale_ > 0) {  // (the instrument turned as it is played: its parts mixed by the rotation, turnStep)
+    if (turnAt_-- <= 0) turnStep();
+    float r[kDirParts];
+    for (int j = 0; j < 3; ++j) r[j] = M_[3 * j] * d[0] + M_[3 * j + 1] * d[1] + M_[3 * j + 2] * d[2];
+    for (int j = 0; j < 9; ++j) M_[j] += dM_[j];
+    if (nb >= 8) {
+      for (int l = 0; l < 5; ++l) {
+        float a = 0;
+        for (int m = 0; m < 5; ++m) a += D_[5 * l + m] * d[3 + m];
+        r[3 + l] = a;
+      }
+      for (int j = 0; j < 25; ++j) D_[j] += dD_[j];
+    }
+    std::copy_n(r, nb, d);
+  }
+  for (int k = 0; k < nk; ++k) {
+    if (dip_[k].size() > 4096) dip_[k].clear();  // (nobody takes them: no room)
+    dip_[k].push_back(d[k]);
+  }
+  return finish(g * whole);
+}
+
+// The instrument's turn now (BassModel::turnHints; the ranges tr_, PJ_STRINGS_MOVE), as the mixing of its
+// directional parts. Its axes a_k (the rows of axes_, in the room) turned by R become R a_k; a path leaving along n
+// takes part k by R a_k . n, which is the parts mixed, d'_j = sum_k M_jk d_k, M = A R A^T, along the axes as they
+// stand. R is the sway's turn about the vertical after the body's own: M = (A Rz A^T) Rb, Rb the nod and lift about
+// the across axis and the roll about the along axis, in the body's frame. The second order's five parts
+// (Room::lobes2) by the same turn: D_lm = 5/12 sum_i q_l(u_i) q_m(M^T u_i) over the icosahedron's twelve vertices (a
+// spherical 5-design, so the sum is exact for these products of order-2 harmonics).
+void BassModel::turnStep() {
+  turnAt_ = kTurnStep - 1;
+  const double dt = kTurnStep / double(inst_.fs);
+  // (the sway and the nod: noise through two one-poles, each of its time; the second's sd 1/sqrt(2) of the first's 1)
+  auto smooth = [&](double& x1, double& x, double t) {
+    x1 += std::sqrt(6 * dt / t) * turnRng_.sym() - dt / t * x1;
+    x += (x1 - x) * dt / t;
+    return x * std::sqrt(2.0);
+  };
+  const double sway = tr_.sway * smooth(sway1_, sway_, tr_.swayT), nod = tr_.nod * smooth(nod1_, nod_, tr_.nodT);
+  roll_ += (tr_.roll * (tStr_ - 1.5) - roll_) * std::min(1.0, dt / 0.25);
+  lift_ += (tr_.lift * std::max(0.0, 2 * tLoud_ - 1) - lift_) * std::min(1.0, dt / 0.6);
+  push_ += (tr_.push * tBow_ - push_) * std::min(1.0, dt / 0.12);
+  const double deg = turnScale_ * 3.14159265358979 / 180;
+  const double yaw = deg * (sway + push_), pitch = deg * (nod + lift_), roll = deg * roll_;
+  // Rb = Rx(pitch) Ry(roll), body frame (x across, y along, z out of the top)
+  const double cp = std::cos(pitch), sp = std::sin(pitch), cr = std::cos(roll), sr = std::sin(roll);
+  const double rx[9] = {1, 0, 0, 0, cp, -sp, 0, sp, cp}, ry[9] = {cr, 0, sr, 0, 1, 0, -sr, 0, cr};
+  double rb[9], rz[9] = {std::cos(yaw), -std::sin(yaw), 0, std::sin(yaw), std::cos(yaw), 0, 0, 0, 1}, az[9], t[9], m[9];
+  auto mul = [](const double* a, const double* b, double* c) {
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j) c[3 * i + j] = a[3 * i] * b[j] + a[3 * i + 1] * b[3 + j] + a[3 * i + 2] * b[6 + j];
+  };
+  mul(rx, ry, rb);
+  double a[9], at[9];
+  for (int i = 0; i < 9; ++i) a[i] = axes_[i];
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) at[3 * i + j] = a[3 * j + i];
+  mul(a, rz, t);
+  mul(t, at, az);
+  mul(az, rb, m);
+  for (int i = 0; i < 9; ++i) dM_[i] = float((m[i] - M_[i]) / kTurnStep);
+  if (beam_[0] > 0) {  // (the top's normal turned: R a_2 = Rz A^T Rb e_z, in the room)
+    double bz[3], tz[3];
+    for (int i = 0; i < 3; ++i) bz[i] = rb[3 * i + 2];  // (Rb e_z, the body's frame)
+    for (int i = 0; i < 3; ++i) tz[i] = a[i] * bz[0] + a[3 + i] * bz[1] + a[6 + i] * bz[2];  // (A^T: into the room)
+    for (int i = 0; i < 3; ++i) beam_[2 + i] = float(rz[3 * i] * tz[0] + rz[3 * i + 1] * tz[1] + rz[3 * i + 2] * tz[2]);
+  }
+  if (bass_.dipoleParts() < 8) return;
+  static const auto kIco = [] {
+    const double ph = (1 + std::sqrt(5.0)) / 2, nn = std::sqrt(1 + ph * ph);
+    std::array<float, 36> v{};
+    int i = 0;
+    for (int s1 : {-1, 1})
+      for (int s2 : {-1, 1}) {
+        const double p[3][3] = {{0, s1 * 1.0, s2 * ph}, {s1 * 1.0, s2 * ph, 0}, {s2 * ph, 0, s1 * 1.0}};
+        for (const auto& q : p) {
+          for (int k = 0; k < 3; ++k) v[size_t(3 * i + k)] = float(q[k] / nn);
+          ++i;
+        }
+      }
+    return v;
+  }();
+  double dd[25] = {};
+  for (int i = 0; i < 12; ++i) {
+    const float* u = &kIco[size_t(3 * i)];
+    float v[3], ql[5], qm[5];
+    for (int k = 0; k < 3; ++k) v[k] = float(m[k] * u[0] + m[3 + k] * u[1] + m[6 + k] * u[2]);  // (M^T u)
+    Room::lobes2(u, ql);
+    Room::lobes2(v, qm);
+    for (int l = 0; l < 5; ++l)
+      for (int k = 0; k < 5; ++k) dd[5 * l + k] += ql[l] * qm[k];
+  }
+  for (int i = 0; i < 25; ++i) dD_[i] = float((5.0 / 12 * dd[i] - D_[i]) / kTurnStep);
 }
 
 // The plucking place from the brightness knob (0.3 .. 2.5, the knob's whole
@@ -786,6 +949,11 @@ void BassPlayer::render(float* out, int n) {
     const int m = std::min(kBlock, n - i);
     const double bdt = m / fs_;
     tick(bdt);
+    {  // (how the instrument is turned: towards the string last plucked, lifted when loud)
+      bool any = false;
+      for (int s = 0; s < 4; ++s) any = any || key_[s] >= 0;
+      m_.turnHints(lastString_, any ? lastVel_ / 127.0 : 0.5, 0);
+    }
     sinceAny_ += bdt;
     if (!moves_.empty()) {  // (the left hand's ornaments, in order)
       for (Move& mv : moves_) mv.in -= bdt;
@@ -991,6 +1159,29 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   body_[s] = curBody_ > 0 ? curBody_ : velocity, bodyT_[s] = 0;
   on_[s] = true;
   strokeT_[s] = newStroke ? 0 : 0.5;
+  // (a new stroke not accented lands, Bass::landNext: the weight settles over 0.6 x the stroke's ease-in (15 .. 80 ms),
+  // the bow at half its speed as it touches; an accent, 100 and over, bites as before: the weight first. PJ_BOW_LAND,
+  // the share of the ease-in; 0: the old start)
+  static const double kLand = knob("PJ_BOW_LAND", 0.6);  // (mode 2, the weight landing at the stroke's speed: "land2 is good", 2026-12-06)
+  if (kLand > 0 && newStroke && !b.bowing(s) && velocity < 100) {
+    const double v = velocity / 127.0, attack = std::clamp((0.14 - 0.13 * v) * b.spec().attackScale / hardness_, 0.006, 0.25);
+    static const double kArrive = knob("PJ_BOW_LAND_ARRIVE", 0);
+    static const double kLandMs = knob("PJ_BOW_LAND_MS", 0);  // (a fixed landing, ms; 0: by the stroke's ease-in)
+    b.landNext(s, kLandMs > 0 ? 1e-3 * kLandMs : std::clamp(kLand * attack, 0.015, 0.08), kArrive);
+  }
+  // (an accented new stroke bites, Bass::biteNext, by the note's length (the director's cue; a key alone: martele):
+  // under 0.15 s colle (a small, sharp pinch and flick, the bow off at the end), under 0.6 s, or nothing else sounding,
+  // martele (a firm pinch, a fast pull let go at the break), a long note's accent fouette (thrown, the weight at the
+  // touch, the bow fast). PJ_BOW_BITE 0: the old start; 1 until heard: 0)
+  static const bool kBite = knob("PJ_BOW_BITE", 0) > 0;
+  if (kBite && newStroke && !b.bowing(s) && velocity >= 100 && !harmonic) {
+    static const int kKind = int(knob("PJ_BOW_BITE_KIND", 0));  // (tests: 1 colle, 2 martele, 3 fouette)
+    const double len = kKind ? (kKind == 1 ? 0.1 : kKind == 2 ? 0.3 : 1.0) : cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 0.3;
+    const double hard = std::clamp((velocity - 100) / 27.0, 0.0, 1.0);
+    if (len < 0.15) b.biteNext(s, 1.5 + 0.4 * hard, 0.006, 1.9 + 0.3 * hard, 0.0015, 0.003, 0.03);       // (colle)
+    else if (len < 0.6) b.biteNext(s, 1.7 + 0.5 * hard, 0.010, 1.5 + 0.3 * hard, 0.002, 0.004, 0.07);   // (martele)
+    else b.biteNext(s, 1.8 + 0.6 * hard, 0.0, 1.5 + 0.2 * hard, 0.0, 0.008, 0.08);                       // (fouette)
+  }
   if (semis > 0) hand_ = semis;
   lastVel_ = velocity;
   lastString_ = s;
@@ -1797,6 +1988,12 @@ void BowPlayer::render(float* out, int n) {
     const int m = std::min(kBlock, n - i);
     const double bdt = m / fs_;
     tick(bdt);
+    {  // (how the instrument is turned: towards the strings under the bow, lifted when loud, pushed by the stroke)
+      double sum = 0, cnt = 0, loud = 0;
+      for (int s = 0; s < 4; ++s)
+        if (on_[s]) sum += s, ++cnt, loud = std::max(loud, double(vel_[s]) / 127);
+      m_.turnHints(cnt > 0 ? sum / cnt : -1, cnt > 0 ? loud : 0.5, cnt > 0 ? (dir_ > 0 ? 1 : -1) : 0);
+    }
     sinceAny_ += bdt;
     lastOn_ += bdt;
     sinceSlur_ += bdt;

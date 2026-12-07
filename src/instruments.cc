@@ -267,8 +267,11 @@ double gmKeyDb(const Instrument& inst, int key) {
     // (PJ_PIANO_LOUDROW=0: the grand's, the bright piano's and the upright's rows by evenness alone, NAME-row1205e:
     // their treble from C6 now goes toward a line in perceived loudness, tools/pianoloud.py: heard, the keys
     // around C7 were quieter than the top)
+    // (the honky-tonk's and the electric grand's treble refitted the same way on 2026-12-06: PJ_HONKY_LOUDROW=0,
+    // PJ_CP_LOUDROW=0 each its row by evenness alone, NAME-row1205e, as PJ_PIANO_LOUDROW=0 does for all five)
     static const bool oldLoud = knob("PJ_PIANO_LOUDROW", 1) <= 0;
-    if (oldLoud && !oldPiano) {
+    static const bool oldHonky = knob("PJ_HONKY_LOUDROW", 1) <= 0, oldCp = knob("PJ_CP_LOUDROW", 1) <= 0;
+    if ((oldLoud || (oldHonky && std::strcmp(want, "honky-tonk") == 0) || (oldCp && std::strcmp(want, "electric-grand") == 0)) && !oldPiano) {
       const std::string olde = std::string(want) + "-row1205e";
       for (const GmKeys& t : kGmKeys)
         if (olde == t.name) want = t.name;

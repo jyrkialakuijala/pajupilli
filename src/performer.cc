@@ -183,7 +183,13 @@ void Performer::projectOn(uint64_t seed) {
 }
 
 void Performer::project(const float* out, int n) {
-  if (!project_ || tube_.beamBands() <= 0) return;
+  if (tube_.beamBands() <= 0) return;
+  // (a bell beamed and posed but not turned by the phrases, fed at the output's rate: the resampled tuba's, its bell up,
+  // src/midifile.cc; before 2026-12-06 such a beam's bands were never fed, nobody's but the turned leads')
+  if (!project_) {
+    if (tube_.beamAtOut()) tube_.feedBeam(out, n);
+    return;
+  }
   static const double kScale = knob("PJ_LEAD_PROJECT", 1.0);
   constexpr double deg = M_PI / 180;
   const double dt = n / (tube_.beamAtOut() ? 48000.0 : fs_);  // (fed at the output's rate: a resampled model)

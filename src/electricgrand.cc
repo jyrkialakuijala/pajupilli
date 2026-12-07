@@ -346,7 +346,25 @@ void ElectricGrandPlayer::setHold(bool h) {
   hold_ = h;
   for (int k = 0; k < m_.piano().keys(); ++k)
     if (h) m_.piano().damper(k, false);
-    else if (!down_[k]) m_.piano().damper(k, true);
+    else if (!down_[k]) m_.piano().damper(k, true, -1, landLoud_);
+}
+
+// The concert grand's half pedal (PJ_PIANO_HALFPEDAL, heard 2026-12-02, "cheaper half pedaling ok") on the electric
+// grand's dampers: the same grand action's felts on a rail the pedal lifts (research/electricgrand.md 2.2), so between
+// CC 38 and 76 they stay on the strings with the rail carrying a growing share of their weight (the engine's
+// damperCarry: a lightened head is thrown off by the loud, low partials and still catches the quiet and the high), all
+// clear from 76; a damper let down lands as lightly as the rail still holds it. A file's pedal of 0 and 127 alone sounds
+// as before. PJ_CP_HALFPEDAL=0: the switch at 64, as before.
+void ElectricGrandPlayer::sustainPedal(int cc) {
+  static const bool kHalf = knob("PJ_CP_HALFPEDAL", 1) != 0;
+  if (!kHalf) { setHold(cc >= 64); return; }
+  const PianoPlayer::HalfPedal& law = PianoPlayer::halfPedal();
+  cc = std::clamp(cc, 0, 127);
+  const double carry = law.carry(cc);
+  landLoud_ = 1 - carry;
+  setHold(law.lifted(cc));
+  landLoud_ = 1;
+  m_.piano().damperCarry(carry);
 }
 
 void ElectricGrandPlayer::render(float* out, int n) {

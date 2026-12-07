@@ -94,6 +94,7 @@ struct LarynxControl {
   // (pajupilli, singing: CHANGES.md 2026-11-25) the pitch controller's share per cycle and the flow fluctuation it
   // learns from, for this voice; < 0: the speaker's (PITCH_CONTROL, kPitchLearnVib). Synth::setPitchControl.
   float pitchControl = -1, pitchLearnVib = -1;
+  float pitchFlowMin = -1;  // the mean flow from which the pitch controller times cycles (< 0: 5; singing softly: Synth::setPitchFlowMin)
   // (pajupilli, singing: CHANGES.md 2026-11-25) what the singer knows of the tension this pitch takes: x the
   // tension, beside the controller's correction (which then only trims). 1: nothing known. Synth::setTensionMap.
   float tensionPrior = 1;

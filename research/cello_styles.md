@@ -87,7 +87,10 @@ Allemande .. Gigue). Their points, each against the code. The director reads the
 - A point of view: the director's plan is one reading; a player's character (Casals, Fournier, du Pré) as a set of
   knobs: not built.
 
-## Ornaments (built 2026-12-06: `PJ_ORNAMENTS`, 0 until heard; the owner: "figure out how to do ornamentations")
+## Ornaments (built 2026-12-06: `PJ_ORNAMENTS`, on; the owner: "figure out how to do ornamentations")
+
+Heard 2026-12-06 (the Sarabande and Menuet I, plain against ornamented; the Gigue's repetition colour off against on):
+"the ornamented and repetition color samples 'after' sounded ok": both on by default.
 
 The player's own graces, not written in the file, as they were not in the music (C. P. E. Bach's Versuch 1753, Quantz
 1752, Tartini, Geminiani; Neumann's Ornamentation in Baroque and Post-Baroque Music). The director plans them

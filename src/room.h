@@ -84,7 +84,24 @@ class Room {
   // what moves the two halves of a top against each other reaches the left wall and the right
   // with opposite signs, and nothing straight ahead. The reverberant field takes the three
   // parts' power (a third of each: its mean over all directions).
-  void setAxes(int s, const float* axes);
+  // parts: 3, or 8 (Tube::dipoleParts): five more, the second order in those axes (lobes2), each path taking them by its
+  // direction as it leaves, the reverberant field a fifth of each's power.
+  // parts 10: two more, the top's highs beamed along its normal (beam: their orders n, two; and the normal, three: a path at
+  // angle theta to it takes each by sqrt(2 n + 1) ((1 + cos theta) / 2)^n, its mean power over all directions 1; the
+  // reverberant field the whole of each part's power). setBeamAxis turns the normal (the player moving it), the paths'
+  // gains ramped across the next process().
+  void setAxes(int s, const float* axes, int parts = 3, const float* beam = nullptr);
+  void setBeamAxis(int s, const float* axis);
+  static constexpr int kDirParts = 10;
+  // The second order's five parts' gains on a path leaving along u (in the source's axes, unit): real spherical
+  // harmonics of order 2 whose squares sum to 1 in every direction (each's mean power over all directions a fifth).
+  static void lobes2(const float* u, float* q) {
+    q[0] = 1.7320508f * u[0] * u[1];
+    q[1] = 1.7320508f * u[1] * u[2];
+    q[2] = 1.7320508f * u[0] * u[2];
+    q[3] = 0.8660254f * (u[0] * u[0] - u[1] * u[1]);
+    q[4] = 0.5f * (3 * u[2] * u[2] - 1);
+  }
   // A source that sends its highs along an axis, both ways, and little in the plane across it (a
   // drum's head, up and down; the axis in the room's frame, as setAxes): above fc (one pole) each
   // early path takes them by its own angle, upDown(); the reverberant field the whole sound as
@@ -209,7 +226,8 @@ class Room {
     float gain;
     int u, w, z;              // the image (walls hit)
     float n[3] = {0, 0, 0};   // the path's direction as it leaves the source
-    float dg[3] = {0, 0, 0};  // the source's three directional parts' gains on it
+    float dg[kDirParts] = {};  // the source's directional parts' gains on it (3, 8 or 10: setAxes)
+    float dgFrom[2] = {};      // (the beam parts' gains at the start of a turning call: setBeamAxis)
     float up = 0;             // (setUpDown: the highs' gain on it, less 1)
     bool scattered = false;   // (a part of a wall's scattered cluster, not the mirror path)
   };
@@ -235,15 +253,18 @@ class Room {
   void partRev(int s, const float* lobes, bool first);
   void partPaths(int s, int np, const float* places, const float* lobes, std::vector<int>& dl, std::vector<float>& gn) const;
   size_t partTapAt(int s) const;
-  std::vector<char> hasDip_;    // [source]
+  std::vector<char> hasDip_;    // [source]: its directional parts (0: none, 3, 8, 10)
+  std::vector<float> beamOrd_;  // [2 * source + b]: its beam parts' orders (setAxes)
+  std::vector<char> beamMove_;  // [source]: 1 its beam turned since the last process(), 2 turning in this one
+  void beamGains(int s, const float* axis);
   // (setSway: [source] how many; [source][part][line] their directions; [source][line] the mix now; the one pole's state)
   static constexpr int kSway = 16;
   std::vector<int> swN_;
   std::vector<float> swE_, swDir_, swLp_;
   float swA_ = 0;
   std::vector<float> upA_, upLp_, upRing_;  // (setUpDown: [source] the one pole (0: none), its state; [source][kSpan] the highs)
-  std::vector<float> dring_;    // [3 * source + k][kSpan]
-  std::vector<float> inDirDip_; // [3 * source + k][line], unit length
+  std::vector<float> dring_;    // [kDirParts * source + k][kSpan]
+  std::vector<float> inDirDip_; // [kDirParts * source + k][line], unit length
   std::vector<Tap> early_;      // to the microphones: direct and reflections
   struct AmbTap { int src, delay; float gl, gr; };
   std::vector<AmbTap> amb_;     // the room microphones' direct sound and first reflections, mixed to left and right
