@@ -881,7 +881,7 @@ static Direction directOwn(const DirInput& in) {
     for (int i = 0; i < n; ++i) {
       const int ch = nt[i].ch;
       // (a bowed part's fast run too, its groups for the ricochet: PJ_BOW_RICOCHET, BowPlayer::strike)
-      static const bool kBowGroups = knob("PJ_BOW_RICOCHET", 0) > 0;
+      static const bool kBowGroups = knob("PJ_BOW_RICOCHET", 1) > 0;
       if (!(in.flute[ch] || (kBowGroups && in.joins[ch] && !in.wind[ch])) || tongue[i]) continue;
       auto ioi = [&](int q) { const int nx = nextIn[q]; return nx < 0 ? -1L : nt[nx].tick - nt[q].tick; };
       auto quick = [&](int q) {
@@ -1324,6 +1324,34 @@ static Direction directOwn(const DirInput& in) {
     }
     roleOf = planRoles(rl);
   }
+  // The bowed strokes by the era's practice (PJ_DIRECTOR_STROKES, 1; the owner, 2026-12-07: "can the director study
+  // when to ask for different ways to play, which ones are default or very common, which ones are suitable for baroque";
+  // research/bow_strokes_practice.md): each phrase of each part draws once which strokes its bowing may use, a stroke
+  // allowed with the share a player of the era would mark it in such a phrase; the player's own rules (BowPlayer::strike)
+  // then find where each fits (a dotted rhythm hooked, a fast group thrown, a hard chord at the frog...). One draw a
+  // phrase: a bowing is marked for a passage, not note by note; one cue a channel: a section bows alike.
+  //   share of phrases          lance porte hooked Viotti ricochet talon gettato fing.trem bariolage bite spiccato
+  //   Baroque                    0.90  0.15  0.90    0      0        0     0       1        0.90     0.25  0.15
+  //   Classical                  0.70  0.45  0.70   0.50   0.15     0.25  0.10     1        0.60     0.60  0.50
+  //   Romantic                   0.45  0.80  0.50   0.35   0.60     0.75  0.45     1        0.50     0.75  0.85
+  //   jazz, a band               0.50  0.60  0.40   0.10   0.20     0.40  0.20     1        0.40     0.50  0.50
+  static const bool kStrokes = knob("PJ_DIRECTOR_STROKES", 1) > 0;
+  static const double kPalette[4][11] = {{0.90, 0.15, 0.90, 0, 0, 0, 0, 1, 0.90, 0.25, 0.15},
+                                         {0.70, 0.45, 0.70, 0.50, 0.15, 0.25, 0.10, 1, 0.60, 0.60, 0.50},
+                                         {0.45, 0.80, 0.50, 0.35, 0.60, 0.75, 0.45, 1, 0.50, 0.75, 0.85},
+                                         {0.50, 0.60, 0.40, 0.10, 0.20, 0.40, 0.20, 1, 0.40, 0.50, 0.50}};
+  const int era = d.jazz || d.amped ? 3 : d.style == Direction::kBaroque ? 0 : d.style == Direction::kRomantic ? 2 : 1;
+  std::map<std::pair<int, int>, int> palette;
+  auto strokePalette = [&](int ch, int p) {
+    if (!kStrokes) return 0;
+    auto it = palette.find({ch, p});
+    if (it != palette.end()) return it->second;
+    Rng r(streamSeed(Stream::kDirectorBowStrokes, uint64_t(ch), uint64_t(std::max(0, p))));
+    int m = 1 << 15;
+    for (int k = 0; k < 11; ++k)
+      if (r.unit() < kPalette[era][k]) m |= 1 << k;
+    return palette[{ch, p}] = m;
+  };
   for (int i = 0; i < n; ++i) {
     const DirNote& x = nt[i];
     Cue& c = d.cues[i];
@@ -1571,6 +1599,7 @@ static Direction directOwn(const DirInput& in) {
       if (x.tick >= h.from && x.tick < h.to) c.v[kCueColour] = float(std::clamp(c.v[kCueColour] + h.colour, -1.0, 1.0));
     c.v[kCueMelody] = x.ch == melody ? 1.0f : 0.0f;
     c.v[kCueTongue] = float(tongue[i]);
+    c.v[kCueStrokes] = float(strokePalette(x.ch, p));
     c.v[kCueMute] = muted[p] ? 1.0f : 0.0f;
     // Vibrato: none on Baroque passagework, an ornament on its long notes; light in the
     // Classical; always there in the Romantic; widest at the climax, wider when louder.

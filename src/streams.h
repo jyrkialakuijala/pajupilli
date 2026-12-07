@@ -234,6 +234,9 @@ enum class Stream : uint16_t {
   kSingLineWander = 224,  // singline.cc SingLine::solve (each row's own small wander, SingerDesign.md 3.8; by the singer and the row; 222 at first, which kBodyBankVoice holds)
   kSingerNose = 225,  // jazzsinger.cc JazzSinger (puhuja's Synth::seedNose: the nose's uneven cells, LINE_NTREE; by the singer: a harmony singer's nose its own)
   kCallNose = 226,  // bandwords.cc speakCall (puhuja's Synth::seedNose: the shouting player's nose; by the speaker, alike for one speaker's calls)
+  kPianoOutOfTune = 227,  // piano.cc Piano::build (the out-of-tune piano's own draws, by the design's seed: was the hand-composed (seed << 8) | 1)
+  kPianoTacks = 228,  // piano.cc Piano::build (the tack piano's tacks: which strings each hammer's metal meets, by the design's seed: was (seed << 8) | 2)
+  kDirectorBowStrokes = 229,  // director.cc the bowed strokes a phrase's bowing allows by the era's practice (kCueStrokes; by the channel and the phrase: one draw a phrase, a section's players alike by sharing the cue)
 };
 
 }  // namespace pajupilli

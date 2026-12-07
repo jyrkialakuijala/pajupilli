@@ -441,6 +441,53 @@ so its pair is the other major candidate, 1/7; per note, 54 of its 124 middle no
 `grand_attack_{attack_notes,phrase}_{base,napgrade,napgrade_soft,heavier,uneven}.wav`: C3 E3 G3 C4 E4 G4 C5 at velocity
 40 (0.5-14 s) and 64 (15.5-29 s); the middle-C phrase of section 9. Not heard yet.
 
+## 11. The Steinway D's strike places, the A3-C5 felt, sub-hammers (2026-12-07)
+
+The owner, after the per-note chooser: "let's copy the striking positions from a real steinway D -- the optimization is
+not working out that well". Then: "hammer felt could be 2 % harder from A3 upwards until C5 or so". Heard on MIDI files
+with both: "this made the piano to sound better on midi files". Both are defaults.
+
+**The places (`PJ_PIANO_STRIKETABLE`=steinwayd, the default; =flat, or `PJ_PIANO_STRIKE` set: the old 1/8 everywhere;
+`src/pianostriketable.h`).** No per-key measurement of a Steinway D's strike line is published that we found (Steinway's
+own data, PTG archives, Conklin, Askenfelt, Chabassier). Measured or stated:
+- The D's speaking lengths: the model's own (`concertScale`) are Chabassier and Duruflé's Steinway D table (INRIA RT-0425,
+  2012, appendix A: fitted to six strings measured on a D, D#1 C2 F3 C#5 G6 C7; C1 2007 mm, C4 657, C8 by the model 49).
+  Their model strikes at xH / L = 0.120 on every note (a model parameter, not a measurement).
+- Conklin ("Where should the hammer strike?", KTH Five lectures on the acoustics of the piano): a little under 1/8 in the
+  bass, decreasing gradually to about A4 (key 49), then quickly; C8 in the best modern grands 1/12 .. 1/17, set note by
+  note for the most loudness; his patent (US 4,674,386): conventional 1/7 .. 1/9, the extreme treble "as small as 1/20".
+- Wessell, Nickel and Gross (key and action scale stick from the strings at the strike line): grands 1/7 .. 1/9 in the
+  lower half, 1/8 the commonest; note 88 ~2.4 mm from the V-bar (~1/21 of a 51 mm string).
+- Pianotech list (2008, "Unstringable C8"): Steinway C8 speaking lengths ~51 mm (M 50.8, S 57, A 46).
+The table: A0 .. A4 0.120 (Chabassier's D; Conklin's "a little under 1/8"); C8 1/17 (Conklin's range at its small end,
+between McMorrow's 0.064 and WNG's ~1/21; 2.9 mm on 49 mm); A4 .. C8 interpolated in log x by key: C5 1/8.8, C6 1/11.0,
+C7 1/13.7, C8 1/17.0. Each key's damper moved with its hammer. Every key level-matched against the flat 1/8 by its row
+(`kPianoTableVel`, `tools/pianotrim.py --table`, `PJ_PIANO_TABLETRIM`): at A0 .. C8, velocities 40 and 80, within 0.13 dB.
+Against flat, the same level: A0 .. A4 partials 5-15 +0.3 .. +0.8 dB (0.120 for 0.125), else alike; C5 v40 partials 2-4
+-2.2; C6 v80 partials 2-4 +5.7, 5-15 +2.3; C7 v40 -3.6 / -1.0; G7 and C8 partials 2-4 -3 .. -12 dB (8-16 kHz); the
+centroid in the top octave +30 Hz. The treble's forte needs a softer stroke (C8 v127 played at 91: the place nearer the
+end gives more), its soft end a harder one (C8 v8 at 18). Pitch within 0.11 c, the decay unchanged. Contact shorter in the
+treble: C6 0.75 against 0.85 ms (v80), C7 0.69 / 0.75, C8 0.40 / 0.40 at v80, 0.29 / 0.33 at v120. The felt's footprint
+(the model's raised cosine, 7 mm across at C8) reaches past the capo bar beyond 1/14 at C8 (half its width at 2.9 mm:
+1.75 mm from the end at half height): the model projects it on the modes, no geometry breaks; noted, not limited. The
+chooser (PJ_PIANO_STRIKENOTE), when on, takes each key's table place as its base; 1/8 by the key (STRIKEMODE) leaves them.
+
+**The A3-C5 felt (`PJ_PIANO_A3C5FELT` 1.02; 1: off).** The felt x 1.02 fully A3 .. C5, in smoothly from E3, out by E5, on
+top of the middle hammers' work (MIDHARD, MIDMH). At C4, E4, A4, C5 (24-104) the level moves under 0.05 dB and partials
+5-15 under 0.1 dB: no row is needed (the fitted ones were the grid's noise at the soft end, not kept). In this model 2 %
+is a very small change.
+
+**Sub-hammers, an experiment (`PJ_PIANO_SUBHAMMERS` "2,4,10", off).** The owner: "we could try steinway + a subhammers at
+1/2, 1/4 and 1/10 -- to see how more excited string would behave". Each a felt hammer of its own (`Piano::subHammers`:
+Hunt and Crossley's felt, the main one's K and p, mass x `PJ_PIANO_SUBHAMMER_MASS` 0.25, thrown at the main speed x
+`_SPEED` 1, `_MS` 0 later), on the key's strings' modes at its place (couplings as `Piano::setStrike`'s), solved a string
+at a time each sample. Against the Steinway D alone: C2 +1.8 / +0.8 dB (v64 / v100), partials 2-8 -2 .. -13 dB against
+the fundamental (the 1/2 hammer feeds the odd ones, the fundamental most); C4 +1.0 / +1.7 dB, partials 3-16 +5 .. +18 dB
+(the knock +4.9 dB at v64); C6 -2.7 / -0.6 dB, partials 2-16 +2 .. +17 (v64), up to +39 at v100. Pitch and decay unchanged;
+the main hammer's contact +0-7 %. Not level-matched.
+Listening (`listen/1207/strike/`): `{elise,traumerei,fantaisie}-{steinwayd,flat,steinwayd-sub}.wav`,
+`notes-steinwayd{,-sub}.wav` (C2, C4, C6 at 64 and 100, 3.5 s each).
+
 ## 7. Sources
 
 - Russell, The piano hammer as a nonlinear spring: https://www.acs.psu.edu/drussell/piano/nonlinearhammer.html

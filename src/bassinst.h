@@ -366,12 +366,18 @@ class BowPlayer : public BassPlayer {
   // The strokes of 2026-12-07 (research/bow_landing.md): each string's stroke shape (1 detache lance, 2 porte) over its
   // note's length; s since a key was let go; the last note's own length; col legno; the keys before (fingered tremolo,
   // bariolage); this stroke kept in the bow's way (a staccato in one bow, a hooked stroke, a ricochet)
+  double landed_[4] = {};  // (each string's landing this stroke, s: the ear waits it out, PJ_SLIP_EAR_LAND)
   int shape_[4] = {};
   double shapeLen_[4] = {};
   double sinceOff_ = 1e9, lastOwn_ = -1;
   int legno_ = 0;
   int hist_[2] = {-1, -1};
   bool keepBow_ = false, rico_ = false;
+  // (the director's palette for the phrase, kCueStrokes: whether stroke `bit` may be used; no director: every one)
+  bool asks(int bit) const {
+    const int m = cued_ ? int(cue_.v[kCueStrokes]) : 0;
+    return m == 0 || ((m >> bit) & 1) != 0;
+  }
   double sinceSlur_ = 1e9;  // s since a practised slur began (its string: lastString_)
   bool crossed_ = false;    // ... which crossed to another string
   // One of a section (vary): its stops this much off (cents), its bow's speed x and pressure +,

@@ -80,7 +80,7 @@ the last. The first note of a passage is not bounced in -seq (no cue: the last k
   (spiccato still: 75 ms > 0.8 / 11.5 Hz) 9.0 -> 7.9.
 - To hear: listen/1207 violin_8ps_*, violin_15ps_*, cello_8ps_* (plain / spiccato).
 
-## The seven (the owner: "build these seven styles", 2026-12-07)
+## The seven (the owner: "build these seven styles", 2026-12-07; heard: "these sound ok, hopefully some of them can be used by the director or the musician for expression": on by default, chosen by the cues below)
 
 Each its own switch, 0 until heard; with all off every render is bit-identical to before (the violin demo, the
 Sarabande). Test pieces: one violin part each (scratch tools/mid, listen/1207 violin_<stroke>_off/on).
@@ -118,3 +118,19 @@ Sarabande). Test pieces: one violin part each (scratch tools/mid, listen/1207 vi
 
 Found on the way: in -play the director's dynamics leave a piece's loudest keys at ~100 (an all-ff test at level 0.5,
 v99), so the bites' 100 rarely fires there: the bites now also take the director's accent 0.5.
+- On by default (2026-12-07). Counted on real pieces at first (all on): the quartet's 351 strokes 98 coup de talon,
+  the Sarabande 10, the Prelude's running 16ths 64 hooked: the talon now asks the director's accent 0.5 at level 0.65
+  (a key alone 112), the staccato only a dotted rhythm's short note after a 20 ms gap (not the planned same way: the
+  plan's slurs over keys that do not overlap are slurs), the ricochet notes within 0.11 s.
+
+## The landing and the slip ear (2026-12-07)
+
+The full tests found the landing tipping single long low notes: the contrabass's A3 (57) pressed to its most and read an
+octave high (the string caught once a period at 220 Hz, but its 2nd partial +19.6 dB over the 1st and the 3rd -0.2: the
+odd partials gone, the reader's octave), its E1 -10 c. Cause: the slip ear (BowPlayer, slipEar) hears the landing's
+light start slipping twice a period, by design, as a whistle, leans in and holds the lean through the note. Now the ear
+may ease a crushed string but not lean in until PJ_SLIP_EAR_LAND (0.1 s) past the landing. The ear is a held
+correction: what it hears first decides where a long note settles, and the low notes tip either way with small changes
+(waits 0.15: the cello's D2 at 2 s slipping once in two periods, clarity 0.58; 0.2-0.3: the bass's A1 settling 16-19 c
+flat and staying so; 0.1-0.12: every note in tune, the cello's D2 at 2 s clarity 0.67). At 0.1: the strings' tests in
+tune, the cello's D2 clarity the one failure. Heard pairs: listen/1207 cello_38_*, contrabass_57_*, contrabass_33_*.

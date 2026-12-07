@@ -574,7 +574,21 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
     if (!sorted.empty()) {
       std::sort(sorted.begin(), sorted.end());
       const double mid = sorted[sorted.size() / 2];
-      for (size_t i = 0; i < note_.size(); ++i) heardDb_[i] = lv[i] > -90 ? float(std::clamp(lv[i] - mid, -15.0, 15.0)) : -99.0f;
+      // (heard as a line, not note by note: each note's is the mean of those within PJ_SINGER_BALANCE_S, 2, s round
+      // it (a bell-shaped weight); the others' single loud chord lifted one sung note out of its phrase)
+      static const double kHearS = knobD("PJ_SINGER_BALANCE_S", 2);
+      for (size_t i = 0; i < note_.size(); ++i) {
+        if (lv[i] <= -90) continue;
+        double sum = 0, wsum = 0;
+        for (size_t k = 0; k < note_.size(); ++k) {
+          if (lv[k] <= -90) continue;
+          const double d = (note_[k].on - note_[i].on) / std::max(0.05, kHearS);
+          if (std::fabs(d) > 3) continue;
+          const double w = std::exp(-0.5 * d * d);
+          sum += w * lv[k], wsum += w;
+        }
+        heardDb_[i] = float(std::clamp(sum / wsum - mid, -15.0, 15.0));
+      }
     }
     std::vector<int> vels;
     for (const SungNote& sn : note_) vels.push_back(sn.vel);
@@ -1034,7 +1048,7 @@ int JazzSinger::practiseDynamics(const char* outPath) {
         js.note_.resize(1);
         js.note_[0].on = 0, js.note_[0].off = 1.6, js.note_[0].key = key, js.note_[0].vel = 80;
         js.syl_.resize(1);
-        js.syl_[0].nucleus = 'a';
+        js.syl_[0].nucleus = probing && std::getenv("PJ_SINGER_DYN_PROBE_VOWEL") ? std::getenv("PJ_SINGER_DYN_PROBE_VOWEL")[0] : 'a';
         js.weight_.assign(1, 0.4f);
         js.wordStart_.assign(1, 1);
         js.play_.assign(1, 0.0f); js.bright_.assign(1, 0.0f); js.mischief_.assign(1, 0.0f);
@@ -2459,6 +2473,12 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       // (PJ_SINGER_DYN_RANGE, 0.7, x the marks' steps: at 1 a pp is 18 dB under mezzo forte and a ff 10 over, a
       // trained singer's widest; 0.7 is a first value for a song with a piano, for the ear to move)
       static const double kDynRange = knobD("PJ_SINGER_DYN_RANGE", 0.7);
+      // (a syllable's weight in the level: PJ_SINGER_DYN_WEIGHT_DB, 1, dB from the lightest to the heaviest, where
+      // the voice held by its own hand had 3 and its compressor halved them. With 3 the level moved up to 2.4 dB
+      // from syllable to syllable; the owner, 2026-12-07, on Gute Nacht: "should be more of a continuous line in
+      // expression and dynamics, today it is (at least sometimes) just individual stronger notes in volume". The
+      // weight stays in the consonants, the length and the vowel's colour; the level is the phrase's.)
+      static const double kDynWeightDb = knobD("PJ_SINGER_DYN_WEIGHT_DB", 1), kDynAccent = knobD("PJ_SINGER_DYN_ACCENT", 0.35);
       static const double kDynAnchor = knobD("PJ_SINGER_DYN_ANCHOR", 0.33), kBalance = knobD("PJ_SINGER_BALANCE", 1), kBalanceDb = knobD("PJ_SINGER_BALANCE_DB", 6);
       const std::vector<const SingerDynRow*> dyn = kDyn && lined && !scat ? dynRows(kVoices[voice_].name) : std::vector<const SingerDynRow*>();
       // (mezzo forte on this key: the level the old mapping's pressure gives over the voice's keys, as a straight
@@ -2492,12 +2512,25 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         // (the mark in its context: its step from the piece's middle mark, and the middle mark itself only
         // PJ_SINGER_DYN_ANCHOR, 0.33, of its way from mezzo forte, where the voice held by its own hand had
         // it: a soft song is sung at a soloist's level, its marks steps round that)
-        double want = kDynAnchor * markDb(midVel_) + kDynRange * (markDb(n.vel) - markDb(midVel_)) + kDynDrama * kDramaDb * (L - 0.5) + kWeightDb * (W - 0.4);
+        // (one note marked apart from its neighbours is an accent, not a new dynamic: the mark is the middle one of
+        // the note's and its two neighbours' velocities, and what the note has over or under it counts
+        // PJ_SINGER_DYN_ACCENT, 0.35: Gute Nacht's one mp note among pp stood 10 dB over its line)
+        const size_t ni = size_t(p.first + j);
+        const double vPrev = ni > 0 ? note_[ni - 1].vel : n.vel, vNext = ni + 1 < note_.size() ? note_[ni + 1].vel : n.vel;
+        const double vMid = std::max(std::min(vPrev, double(n.vel)), std::min(std::max(vPrev, double(n.vel)), vNext));
+        const double markStep = markDb(vMid) - markDb(midVel_) + kDynAccent * (markDb(n.vel) - markDb(vMid));
+        double want = kDynAnchor * markDb(midVel_) + kDynRange * markStep + kDynDrama * kDramaDb * (L - 0.5) + kDynWeightDb * (W - 0.4);
         // (and listening: the singer's level against its usual one in the piece does not fall more than
         // PJ_SINGER_BALANCE_DB, 6, under the others' against theirs: where they grow, it grows with them; the
         // soloist is not left under the accompaniment. PJ_SINGER_BALANCE=0: not.)
         if (kBalance > 0 && size_t(p.first + j) < heardDb_.size() && heardDb_[p.first + j] > -90)
           want = std::max(want, kDynAnchor * markDb(midVel_) + kBalance * (heardDb_[p.first + j] - kBalanceDb));
+        {
+          static const bool kTrace = knobD("PJ_SINGER_DYN_TRACE", 0) > 0;
+          if (kTrace && song == n.on + 0.5 * (n.off - n.on))
+            std::fprintf(stderr, "dyntrace %.2f key %d vel %d mark %+.1f L %+.1f W %+.1f heard %+.1f want %+.1f\n", n.on, n.key, n.vel, kDynRange * markStep,
+                         kDynDrama * kDramaDb * (L - 0.5), kDynWeightDb * (W - 0.4), size_t(p.first + j) < heardDb_.size() ? heardDb_[p.first + j] - kBalanceDb : -99.0, want - kDynAnchor * markDb(midVel_));
+        }
         wantNow = want;
         // (the breath for the level with the colour's shelf on: the shelf changes the level too)
         return float(dynPress(dyn, n.key, dynMf + want, std::clamp(kColour * want, -kColourMost, kColourMost)));

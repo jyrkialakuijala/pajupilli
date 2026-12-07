@@ -1163,11 +1163,11 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   // (a separate stroke shaped, PJ_BOW_LANCE: a melody's long one (0.4 s on) porte, the weight leaned in early; a detached
   // one of 0.12-0.4 s lance, the speed's swell and its ease at the end; by the director's cue; an accent bites instead)
   shape_[s] = 0;
-  static const bool kLance = knob("PJ_BOW_LANCE", 0) > 0;
+  static const bool kLance = knob("PJ_BOW_LANCE", 1) > 0;
   if (kLance && newStroke && cued_ && velocity < 100 && !harmonic && legno_ == 0) {
     const double own = cue_.v[kCueOwnLen];
-    if (own >= 0.4 && cue_.v[kCueMelody] > 0.5) shape_[s] = 2, shapeLen_[s] = own;
-    else if (own >= 0.12 && own < 0.4 && cue_.v[kCueLegato] < 0.5) shape_[s] = 1, shapeLen_[s] = own;
+    if (own >= 0.4 && cue_.v[kCueMelody] > 0.5 && asks(1)) shape_[s] = 2, shapeLen_[s] = own;
+    else if (own >= 0.12 && own < 0.4 && cue_.v[kCueLegato] < 0.5 && asks(0)) shape_[s] = 1, shapeLen_[s] = own;
   }
   // (a new stroke not accented lands, Bass::landNext: the weight settles over 0.6 x the stroke's ease-in (15 .. 80 ms),
   // the bow at half its speed as it touches; an accent, 100 and over, bites as before: the weight first. PJ_BOW_LAND,
@@ -1177,14 +1177,17 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
     const double v = velocity / 127.0, attack = std::clamp((0.14 - 0.13 * v) * b.spec().attackScale / hardness_, 0.006, 0.25);
     static const double kArrive = knob("PJ_BOW_LAND_ARRIVE", 0);
     static const double kLandMs = knob("PJ_BOW_LAND_MS", 0);  // (a fixed landing, ms; 0: by the stroke's ease-in)
-    b.landNext(s, kLandMs > 0 ? 1e-3 * kLandMs : std::clamp(kLand * attack, 0.015, 0.08), kArrive);
+    landed_[s] = kLandMs > 0 ? 1e-3 * kLandMs : std::clamp(kLand * attack, 0.015, 0.08);
+    b.landNext(s, landed_[s], kArrive);
+  } else if (newStroke) {
+    landed_[s] = 0;
   }
   // (an accented new stroke bites, Bass::biteNext, by the note's length (the director's cue; a key alone: martele):
   // under 0.15 s colle (a small, sharp pinch and flick, the bow off at the end), under 0.6 s, or nothing else sounding,
   // martele (a firm pinch, a fast pull let go at the break), a long note's accent fouette (thrown, the weight at the
   // touch, the bow fast). PJ_BOW_BITE 0: the old start; 1 until heard: 0)
   static const bool kBite = knob("PJ_BOW_BITE", 0) > 0;
-  if (kBite && newStroke && !b.bowing(s) && (velocity >= 100 || (cued_ && cue_.v[kCueAccent] >= 0.5)) && !harmonic) {
+  if (kBite && asks(9) && newStroke && !b.bowing(s) && (velocity >= 100 || (cued_ && cue_.v[kCueAccent] >= 0.5)) && !harmonic) {
     static const int kKind = int(knob("PJ_BOW_BITE_KIND", 0));  // (tests: 1 colle, 2 martele, 3 fouette)
     const double len = kKind ? (kKind == 1 ? 0.1 : kKind == 2 ? 0.3 : 1.0) : cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 0.3;
     const double hard = std::clamp((velocity - 100) / 27.0, 0.0, 1.0);
@@ -1804,8 +1807,8 @@ void BowPlayer::strike(int midi, int velocity) {
   // Fingered tremolo (PJ_BOW_FTREM): two notes a third or less apart alternating fast (within 0.1 s) on one string
   // are played in one bow, the fingers alone changing them (each coming down a hammer, lifting a small pluck), also
   // where the keys do not overlap: the bow not taken off between them.
-  static const bool kFTrem = knob("PJ_BOW_FTREM", 0) > 0;
-  const bool ftrem = kFTrem && alt && ioi < 0.1 && std::abs(midi - h0) <= 4;
+  static const bool kFTrem = knob("PJ_BOW_FTREM", 1) > 0;
+  const bool ftrem = kFTrem && asks(7) && alt && ioi < 0.1 && std::abs(midi - h0) <= 4;
   if (ftrem && sounding == 0 && sinceOff_ < 0.05 && lastString_ >= 0 && b.bowing(lastString_) && !harm_[lastString_]) {
     on_[lastString_] = true, key_[lastString_] = h0;
     sounding = 1;
@@ -1816,8 +1819,8 @@ void BowPlayer::strike(int midi, int velocity) {
   // Bariolage (PJ_BOW_BARIOLAGE): a fast alternation (within 0.15 s) of two notes three semitones or more apart, one of
   // them an open string's: that one on its open string (ringing on, undamped, while the bow rocks back to the other
   // string), the other stopped on the string beside it. (bario: the string the alternation's other note is on)
-  static const bool kBario = knob("PJ_BOW_BARIOLAGE", 0) > 0;
-  const bool bario = kBario && alt && ioi < 0.15 && std::abs(midi - h0) >= 3;
+  static const bool kBario = knob("PJ_BOW_BARIOLAGE", 1) > 0;
+  const bool bario = kBario && asks(8) && alt && ioi < 0.15 && std::abs(midi - h0) >= 3;
   auto barioPlace = [&](int& s0, int& stop0, int& harm0) {
     if (!bario || harm0) return false;
     for (int k = 0; k < 4; ++k)
@@ -1834,9 +1837,9 @@ void BowPlayer::strike(int midi, int velocity) {
   static const bool kStrokeLog = std::getenv("PJ_STROKE_LOG") != nullptr;  // (tests: the stroke each key got)
   auto slog = [&](const char* what) { if (kStrokeLog) say(stderr, "stroke %d v%d level %.2f accent %+.2f: %s\n", midi, velocity, cued_ ? cue_.v[kCueLevel] : -1.0f, cued_ ? cue_.v[kCueAccent] : 0.0f, what); };
   // (a ricochet's rebound inside a slur: the director's fast-run group, its second or third note: PJ_BOW_RICOCHET)
-  static const bool kRicoS = knob("PJ_BOW_RICOCHET", 0) > 0;
+  static const bool kRicoS = knob("PJ_BOW_RICOCHET", 1) > 0;
   auto rebound = [&](int st) {
-    if (!kRicoS || !cued_ || ioi >= 0.25) return;
+    if (!kRicoS || !cued_ || ioi >= 0.11 || !asks(4)) return;
     const int g = int(std::lround(cue_.v[kCueTongue]));
     if (g != 2 && g != 4 && g != 5) return;
     static const double kRPeak = knob("PJ_SPICCATO_PEAK", 1.5);
@@ -1845,8 +1848,8 @@ void BowPlayer::strike(int midi, int velocity) {
     shape_[st] = 0;
     if (kStrokeLog) say(stderr, "stroke %d v%d: ricochet rebound\n", midi, velocity);
   };
-  static const bool kViotti = knob("PJ_BOW_VIOTTI", 0) > 0;
-  const bool viotti = kViotti && !ftrem && (velocity >= lastVel_ + 15 || (cued_ && cue_.v[kCueAccent] >= 0.6));
+  static const bool kViotti = knob("PJ_BOW_VIOTTI", 1) > 0;
+  const bool viotti = kViotti && asks(3) && !ftrem && (velocity >= lastVel_ + 15 || (cued_ && cue_.v[kCueAccent] >= 0.6));
   // (the stroke's length planned, x the note's sounding length, its holds and stretches in it: below)
   bowLeft_ = cued_ && cue_.v[kCueBowLeft] > 0 && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueBowLeft]) * cue_.v[kCueOwnLen] : -1;
   // (an open string's note bent or shaken: stopped instead, place. Shaken: the director's vibrato,
@@ -1929,15 +1932,17 @@ void BowPlayer::strike(int midi, int velocity) {
   // way again within 0.12 s of the last key let go, a short note: the bow stops on the string and pinches anew; and a
   // hooked stroke, a short note after one 1.8 x or more its length, as a dotted rhythm's), and a ricochet's rebound
   // (PJ_BOW_RICOCHET: the director's fast-run group, its second or third note, short and within 0.25 s).
-  static const bool kStacc = knob("PJ_BOW_STACCATO", 0) > 0, kRico = knob("PJ_BOW_RICOCHET", 0) > 0;
+  static const bool kStacc = knob("PJ_BOW_STACCATO", 1) > 0, kRico = knob("PJ_BOW_RICOCHET", 1) > 0;
   const double ownLen = cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : -1;
   const int grp = cued_ ? int(std::lround(cue_.v[kCueTongue])) : 0;
   keepBow_ = rico_ = false;
   if (!chord && sounding == 0 && restBefore < 1.0 && ownLen > 0) {
     const int planned0 = int(std::lround(cue_.v[kCueBow]));
-    if (kRico && (grp == 2 || grp == 4 || grp == 5) && ownLen < 0.16 && ioi < 0.25) rico_ = keepBow_ = true;
-    else if (kStacc && ownLen < 0.3 && sinceOff_ < 0.12 && ((planned0 != 0 && planned0 == dir_) || lastOwn_ >= 1.8 * ownLen))
-      keepBow_ = true;
+    // (not the planned bowing's same way: where the plan slurs keys that do not overlap, they are a slur, not a staccato
+    // (the Prelude's 16ths: 64 hooked); a dotted rhythm's short note after a gap of 20 ms or more)
+    (void)planned0;
+    if (kRico && asks(4) && (grp == 2 || grp == 4 || grp == 5) && ownLen < 0.16 && ioi < 0.11) rico_ = keepBow_ = true;
+    else if (kStacc && asks(2) && ownLen < 0.3 && sinceOff_ >= 0.02 && sinceOff_ < 0.12 && lastOwn_ >= 1.8 * ownLen) keepBow_ = true;
   }
   lastOwn_ = ownLen;
   if (!chord && !keepBow_) {  // a new stroke: the other way (after a rest: a down-bow)
@@ -2035,7 +2040,7 @@ void BowPlayer::strike(int midi, int velocity) {
   static const bool kDrawn = knob("PJ_SPICCATO_DRAWN", 0) > 0;
   // (the ricochet: thrown once at its group's first note, rebounding lower on each after, in one direction; an
   // arpeggio's across the strings the same)
-  const bool groupFirst = kRico && (grp == 1 || grp == 3) && ownLen > 0 && ownLen < kSpLen && !chord && !harmonic;
+  const bool groupFirst = kRico && asks(4) && (grp == 1 || grp == 3) && ownLen > 0 && ownLen < kSpLen && ioi < 0.25 && !chord && !harmonic;
   if ((rico_ || groupFirst) && !spicc_ && !harmonic) {
     bowAt_ = std::clamp(bowAt_, 0.45 * b.hairLength(), 0.65 * b.hairLength());
     b.setBowAt(bowAt_);
@@ -2046,7 +2051,7 @@ void BowPlayer::strike(int midi, int velocity) {
     const double hard = std::clamp((velocity - 60) / 67.0, 0.0, 1.0);
     b.biteNext(s, 1.3 + 0.3 * hard, 0.004, 1.3, 0.002, 0.003, 0.04);
     shape_[s] = 0;
-  } else if (kDrawn && !spicc_ && !chord && !harmonic && sounding == 0 && ioi < kSpIoi) {
+  } else if (kDrawn && asks(10) && !spicc_ && !chord && !harmonic && sounding == 0 && ioi < kSpIoi) {
     const double own = cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : prevLen_;
     if (own < kSpLen) {
       bowAt_ = std::clamp(bowAt_, 0.45 * b.hairLength(), 0.6 * b.hairLength());
@@ -2064,21 +2069,25 @@ void BowPlayer::strike(int midi, int velocity) {
   // the arm's whole weight: a short note after a rest (0.4 s) dropped there with the bow's own rebound (gettato, the
   // bounce at the frog's slow rate, ~2.4 x the weight), a longer one or a chord pinched hard and pulled (coup de talon:
   // 2.6 x, 12 ms, the speed 1.3 x let back over 120 ms).
-  static const bool kTalon = knob("PJ_BOW_TALON", 0) > 0;
-  // (the key's velocity as the director leaves it: a piece's ff at ~100 (its dynamics are the piece's own), so 96 with a
-  // chord or an accent of its own)
-  if (kTalon && !harmonic && velocity >= 96 && (chord || (cued_ && cue_.v[kCueAccent] >= 0.15) || !cued_) && !keepBow_ && !rico_ && legno_ == 0 && (sounding == 0 || chord) && (dir_ > 0 || restBefore > 0.25)) {
+  static const bool kTalon = knob("PJ_BOW_TALON", 1) > 0;
+  // (the director's: an accent of 0.5 at a level of 0.65 or more (a piece's ff keys come at ~100, its dynamics its own:
+  // at velocity 96 with a chord, 98 of the quartet's 351 strokes and 10 of a Sarabande's were struck so); a key alone
+  // 112)
+  const char* talonKind = "";
+  if (kTalon && !harmonic && (cued_ ? cue_.v[kCueAccent] >= 0.5 && cue_.v[kCueLevel] >= 0.65 && velocity >= 90 : velocity >= 112) && !keepBow_ && !rico_ && legno_ == 0 && (sounding == 0 || chord) && (dir_ > 0 || restBefore > 0.25) && (asks(5) || asks(6))) {
     const double lh = b.hairLength();
     dir_ = 1;  // (an up-bow due: the bow retaken at the frog in the gap)
-    if (!chord && ownLen > 0 && ownLen < 0.2 && restBefore > 0.4) {
+    if (!chord && ownLen > 0 && ownLen < 0.2 && restBefore > 0.4 && asks(6)) {
       bowAt_ = 0.08 * lh;
       b.setBowAt(bowAt_);
       const double fb = b.bounceHz(s);
       b.bounce(s, 2.4, std::min(0.5 / fb, 0.7 * ownLen), 0.0);
-    } else if (chord || ownLen >= 0.2 || ownLen < 0) {
+      talonKind = " gettato";
+    } else if ((chord || ownLen >= 0.2 || ownLen < 0) && asks(5)) {
       bowAt_ = 0.04 * lh;
       b.setBowAt(bowAt_);
       b.biteNext(s, 2.6, 0.012, 1.3, 0.003, 0.006, 0.12);
+      talonKind = " coup de talon";
     }
     shape_[s] = 0;
   }
@@ -2086,7 +2095,7 @@ void BowPlayer::strike(int midi, int velocity) {
     char w[160];
     std::snprintf(w, sizeof w, "string %d dir %+d%s%s%s%s%s%s", s, dir_, keepBow_ && !rico_ ? " staccato/hooked" : "", rico_ ? " ricochet" : groupFirst ? " ricochet-throw" : "",
                   shape_[s] == 1 ? " lance" : shape_[s] == 2 ? " porte" : "", bario ? " bariolage" : "", legno_ == 1 ? " tratto" : legno_ == 2 ? " battuto" : "",
-                  kTalon && bowAt_ < 0.1 * b.hairLength() ? " talon/gettato" : "");
+                  talonKind);
     slog(w);
   }
   if (stop)
@@ -2354,13 +2363,18 @@ void BowPlayer::render(float* out, int n) {
         static const double kEarAfter = knob("PJ_SLIP_EAR_AFTER", 1.5), kEarTurn = knob("PJ_SLIP_EAR_TURN", 0.25);
         if (heardT_[s] >= 0.025 && heardT_[s] * f >= kEarPeriods) {
           const double rate = heardN_[s] / (heardT_[s] * f);
+          // (after a landing the string settles from its light start, slipping twice a period a while by design (the bass's
+          // A3 leaned in on it, pressed to its most and sounded its octave): the ear waits PJ_SLIP_EAR_LAND past it)
+          static const double kEarLand = knob("PJ_SLIP_EAR_LAND", 0.1);
+          // (it may still ease a crushed string meanwhile: the cello's C2, left pressed, slipped once in two periods)
+          const bool settling = landed_[s] > 0 && strokeT_[s] <= landed_[s] + kEarLand;
           if (strokeT_[s] > std::max(0.1, kEarAfter * attack) && sinceTurn_ > kEarTurn && speed > 0.02) {
             // (slipping more than once a period pressed over the most the string takes is crushed, not whistling: the
             // player feels the weight in the arm and eases. Leaning in there, the cello's C string at 16 bands went to
             // 3 slips a period at 1.5 x the most force; the one contact as it was)
             static const double kCrush = knob("PJ_SLIP_EAR_CRUSH", 1);
             if (rate > 1.4 && b.bowBands() > 1 && pressure + lean_[s] > kCrush) lean_[s] = std::max(-0.5 * ear, lean_[s] - kEarStep);
-            else if (rate > 1.4) lean_[s] = std::min(ear, lean_[s] + kEarStep);
+            else if (rate > 1.4 && !settling) lean_[s] = std::min(ear, lean_[s] + kEarStep);
             else if (rate < 0.6) lean_[s] = std::max(-0.5 * ear, lean_[s] - kEarStep);
           }
           heardN_[s] = 0;

@@ -556,6 +556,21 @@ What to try in speech.
   yee-haw) render finite. Heard only with the nose sync above (in its "after", kept 2026-12-07).
 - For puhuja: a seed for the anatomy beside PUHUJA_SEED (a speaker's nose), if it wants speakers of its own.
 
+### 2026-12-07: a tilt on the folds' flow for the singer's colour by level
+- Motivation: pajupilli's lead singer's practice found the voice's colour hardly follows its level: over 40 dB of
+  level the sound over 1 kHz against under it moves 1 to 6 dB, where a voice brightens faster than it grows. The
+  controls at hand did not move it: Expr::adduct 0.6 .. 1.6 under 1 dB of level and no colour (the rest gap matters
+  only at the softest breath); LARYNX_SRC_SHELF_DB acts on the male voice alone and raises its level more than
+  its colour.
+- Change: `larynx.h`: `LarynxControl::tiltDb`, `tiltHz` (0 dB, 1200 Hz); `larynx.cc`: a first-order shelf on the
+  flow as the line tract receives it, after the source shelves (y + (G - 1)(y - lp(y)): unity below the corner, no
+  DC change; the low-pass runs at 0 dB too). `puhuja.h/.cc`: `Expr::tilt` (dB, interpolated like the others),
+  `Synth::setTiltHz`. Speech unchanged (no expression line: 0 dB).
+- Judged by: the ladder pppp .. ffff with 0.4 dB of tilt per dB of level: the 2-4 kHz band against under 1 kHz
+  spans 14.6 dB on the mezzo's A4 (7.0 without), 12.7 on the baritone's A3 (8.5); pitch within 1 cent. Not yet heard.
+- For puhuja: a stand-in for the folds' closing speed growing with the pressure, which the fold model should give
+  by itself; as it is until then.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

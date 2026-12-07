@@ -1298,6 +1298,16 @@ new [O]: a before and after renders the commit before.
      against under it moves 1 to 6 dB; a voice brightens faster than it grows. That is the body's other
      controls (closure, mass, the mouth by level, the larynx: section 12, row 2), next. At the softest marks
      the ratio rises again: breath noise.
+   - Built 2026-12-07; heard on the mezzo: "colour feels better than plain for mezzo" (the baritone not judged yet): the colour by the level. Probed first (`PJ_SINGER_DYN_PROBE`): the folds'
+     rest gap (Expr::adduct, 0.6 .. 1.6) moves neither level nor colour but at the softest breath, so the
+     singer's old "folds more together as it grows" did nothing. New in src/puhuja: a shelf on the folds' flow
+     (Expr::tilt, above `PJ_SINGER_COLOUR_HZ` 1200), `PJ_SINGER_COLOUR_DYN` 0.4 dB for each dB the level meant
+     is from the voice's mezzo forte (at most 10): a soft note rounder, a loud one with more edge. The breath
+     accounts for the shelf's own level (from the practised share over 1 kHz). The ladder: 2-4 kHz against
+     under 1 kHz spans 14.6 dB on the mezzo's A4 (7.0 before), 12.7 on the baritone's A3 (8.5); levels within
+     1 dB of before but the mezzo's fff and ffff (+1.5, +1.7). A stand-in: the fold model's closure should
+     sharpen with the pressure by itself (section 12, row 2).
+   - Seen in the probe, open: the mezzo's A5 sings about 100 cents flat at every pressure, G#5 less.
 3. **The lungs and the breath plan,** with the plosive breath. (H7)
 4. **The time is the singer's** (section 12, row 1): one sung pass, rehearsal, consonants on their landmarks; the five
    languages' missing sounds; the intelligibility check. (H3, H9, H10)

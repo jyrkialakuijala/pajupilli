@@ -617,12 +617,12 @@ void Piano::build() {
   bloomFloor_.assign(total_, 1.0f);
 
   const double hamW = d_.hammerWidth;
-  Rng rng2((uint64_t(d_.seed) << 8) | 1);  // (the out-of-tune piano's own draws: the others stay as they are)
+  Rng rng2(streamSeed(Stream::kPianoOutOfTune, uint64_t(d_.seed)));  // (the out-of-tune piano's own draws: the others stay as they are; was the hand-composed (seed << 8) | 1, re-rolled 2026-12-07)
   auto draw2 = [&]() { return rng2.unit(); };
   if (d_.tackHard > 0) {
     // (the tacks: each key's hammer meets one or two of its strings with a metal head, the rest
     // with softer felt around it; its face uneven, each string met at its own moment; its own draws)
-    Rng rng3((uint64_t(d_.seed) << 8) | 2);
+    Rng rng3(streamSeed(Stream::kPianoTacks, uint64_t(d_.seed)));  // (was the hand-composed (seed << 8) | 2, re-rolled 2026-12-07)
     auto draw3 = [&]() { return rng3.unit(); };
     for (int k = 0; k < keys(); ++k) {
       const int ns = key_[k].ns;

@@ -2949,7 +2949,8 @@ void Bass::stepStrings() {
           static const int kShape = int(knob("PJ_BOW_LAND_SHAPE", 2));
           const float u = std::clamp(s.landClock / std::max(1e-3f, s.landDur), 0.0f, 1.0f);
           const float w = kShape == 0 ? u : kShape == 1 ? u * u * (3 - 2 * u) : 1 - std::cos(0.5f * float(M_PI) * u);
-          s.bowF = s.bowFm = s.bowFTo * w;
+          static const float kFloor = float(knob("PJ_BOW_LAND_FLOOR", 0));  // (the weight at the touch, x the stroke's)
+          s.bowF = s.bowFm = s.bowFTo * (kFloor + (1 - kFloor) * w);
           if (u >= 1) s.landing = false;
         } else if (kLandMode == 1) {  // (the weight settles at the touch, a share of the stroke's, growing with the speed to it)
           static const float kTouch = float(knob("PJ_BOW_LAND_TOUCH", 0.003)), kShare = float(knob("PJ_BOW_LAND_WEIGHT", 0.5));
