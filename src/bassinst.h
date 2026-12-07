@@ -282,6 +282,8 @@ class BowPlayer : public BassPlayer {
   // The player's pizzicato switch (Performer::setPizzicato, CC 80): the keys from now on plucked at once
   // (pizzKey) as the pizzicato section's, or bowed again; a key let go the way it began.
   void setPizzicato(double x) override { pizzSwitch_ = x >= 0.5; }
+  // Col legno (CC 81, Performer::setColLegno): 1 tratto (the wood drawn: light, airy), 2 battuto (the wood struck).
+  void setColLegno(double x) override { legno_ = int(std::lround(x)); }
   static double bowPlace(double brightness);  // the bow's place, a share of the sounding length
   static const char* bowPlaceName(double brightness);
   // Double stops (src/stops.h, research/solo_or_section.md): two neighbouring strings under one
@@ -361,6 +363,15 @@ class BowPlayer : public BassPlayer {
   bool slurWay(int from, int to, int velocity, double sounded);
   SlurGesture gesture_;
   double sincePulse_ = 1e9;  // s since a portato's pulse (the same stroke, eased and leaned on again)
+  // The strokes of 2026-12-07 (research/bow_landing.md): each string's stroke shape (1 detache lance, 2 porte) over its
+  // note's length; s since a key was let go; the last note's own length; col legno; the keys before (fingered tremolo,
+  // bariolage); this stroke kept in the bow's way (a staccato in one bow, a hooked stroke, a ricochet)
+  int shape_[4] = {};
+  double shapeLen_[4] = {};
+  double sinceOff_ = 1e9, lastOwn_ = -1;
+  int legno_ = 0;
+  int hist_[2] = {-1, -1};
+  bool keepBow_ = false, rico_ = false;
   double sinceSlur_ = 1e9;  // s since a practised slur began (its string: lastString_)
   bool crossed_ = false;    // ... which crossed to another string
   // One of a section (vary): its stops this much off (cents), its bow's speed x and pressure +,

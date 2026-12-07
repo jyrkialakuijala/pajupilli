@@ -1071,7 +1071,100 @@ void Piano::build() {
     srcD_ = std::min(int(std::lround(mz / 345.0 * fs_)), kRing - 2);
     srcG_ = float(1.18 / (2 * M_PI * mz) * ((1 - pat) + pat * std::cos(ang)));
   }
+  buildSubs();
   reset();
+}
+
+// The sub-hammers' couplings (PianoDesign::subN): as Piano::setStrike's for the main hammer, at each one's place, its felt's
+// footprint the main one's.
+void Piano::buildSubs() {
+  const int nSub = std::clamp(d_.subN, 0, int(PianoDesign::kMaxSub));
+  subHc_.assign(size_t(total_) * nSub, 0.0f);
+  subHs_.assign(size_t(total_) * nSub, 0.0f);
+  subHk_.assign(size_t(total_) * nSub, 0.0f);
+  for (int q = 0; q < nSub; ++q) {
+    const double share = 1 / std::max(2.0, d_.subDen[q]);
+    float* hc = subHc_.data() + size_t(q) * total_;
+    float* hs = subHs_.data() + size_t(q) * total_;
+    float* hk = subHk_.data() + size_t(q) * total_;
+    for (int key = 0; key < nKeys_; ++key) {
+      const Key& k = key_[key];
+      if (k.pluckK > 0) continue;
+      for (int j = 0; j < k.ns; ++j) {
+        Str& st = str_[k.s0 + j];
+        double comply = 0;
+        for (int i = 0; i < st.live; ++i) {
+          const int n = i + 1, m = st.off + i;
+          const double f = hF_[m], w = 2 * M_PI * f;
+          if (f <= 0) continue;
+          const double shape = std::sin(n * M_PI * share) * hTail_[m];
+          hk[m] = float(shape / st.mass / fs_);
+          hc[m] = float(shape * cs0_[m] / w);
+          hs[m] = float(shape * sn0_[m] / w);
+          comply += hk[m] * hs[m];
+        }
+        st.subComply[q] = float(comply);
+      }
+    }
+  }
+}
+
+// The sub-hammers of a key (PianoDesign::subN), each a felt as the main hammer's wool (Hunt and Crossley's: K d^p, pressing
+// harder by its speed), lighter (subMass), on the strings' modes at its own place; one pass over the strings a sample.
+void Piano::subHammers(Key& k) {
+  static const float kHyst = float(knob("PJ_PIANO_HYST", 0.25));
+  const int nSub = std::clamp(d_.subN, 0, int(PianoDesign::kMaxSub));
+  const float mh = float(k.mh * d_.subMass), hm = dt_ * dt_ / mh, K0 = k.K * voicing_, p = k.p;
+  bool any = false;
+  for (int q = 0; q < nSub; ++q) {
+    if (!k.subOn[q]) continue;
+    any = true;
+    if (k.subWait[q] > 0) { --k.subWait[q]; continue; }
+    const float* hcq = subHc_.data() + size_t(q) * total_;
+    const float* hsq = subHs_.data() + size_t(q) * total_;
+    const float* hkq = subHk_.data() + size_t(q) * total_;
+    const float reach = k.subEta[q] + dt_ * k.subVh[q];
+    float total = 0, lowest = 1e9f;
+    for (int j = 0; j < k.ns; ++j) {
+      Str& s = str_[k.s0 + j];
+      const float* x = x_[0] + s.off;
+      const float* v = v_[0] + s.off;
+      float y = 0;
+      for (int i = 0; i < s.n; ++i) y += hcq[s.off + i] * x[i] + hsq[s.off + i] * v[i];
+      lowest = std::min(lowest, y);
+      const float A = s.subComply[q] + hm, b = reach - s.gap - y - hm * total;
+      float d = 0, f = 0;
+      if (b > 0) {
+        const float K = K0 * s.hard;
+        d = std::min(b, std::max(s.subD[q], 1e-7f));
+        for (int it = 0; it < 6; ++it) {
+          const float pw = K * fastPow(d, p - 1);
+          const float h = std::max(0.0f, 1 + kHyst * (d - s.subD[q]) / dt_);
+          f = pw * d * h;
+          const float df = pw * p * h + pw * d * kHyst / dt_;
+          const float step = (d + A * f - b) / (1 + A * df);
+          d = std::clamp(d - step, 0.0f, b);
+        }
+        f = K * fastPow(d, p) * std::max(0.0f, 1 + kHyst * (d - s.subD[q]) / dt_);
+      }
+      s.subD[q] = b > 0 ? d : 0;
+      if (f > 0) {
+        float* v0 = v_[0] + s.off;
+        float* v1 = v_[1] + s.off;
+        const float* vw = vw_ + s.off;
+        const float f1 = f * s.tanH;
+        for (int i = 0; i < s.n; ++i) {
+          v0[i] += hkq[s.off + i] * vw[i] * f;
+          v1[i] += hkq[s.off + i] * vw[i] * f1;
+        }
+      }
+      total += f;
+    }
+    k.subVh[q] -= dt_ * (total / mh + 30.0f);
+    k.subEta[q] += dt_ * k.subVh[q];
+    if (total <= 0 && k.subVh[q] < 0 && k.subEta[q] < lowest - 5e-4f) k.subOn[q] = false;
+  }
+  k.anySub = any;
 }
 
 // The board's resonances under the strings that now rest damped on it.
@@ -1496,6 +1589,18 @@ static void blowVowel(double speed, double depth, double f1, double B, int n, in
   }
 }
 
+double Piano::hammerPatch(int key) const {
+  // (as Piano::build: 24 mm at A0, 18 at C4, 12 at C6, 7 at C8, x PJ_PIANO_HAMW / 0.010)
+  static const double kKw[] = {1, 40, 64, 88}, kW[] = {0.024, 0.018, 0.012, 0.007};
+  double crown = kW[3];
+  for (int j = 0; j < 3; ++j)
+    if (key + 1 <= kKw[j + 1]) {
+      crown = kW[j] + (kW[j + 1] - kW[j]) * (key + 1 - kKw[j]) / (kKw[j + 1] - kKw[j]);
+      break;
+    }
+  return crown * d_.hammerWidth / 0.010;
+}
+
 void Piano::setStrike(int key, double share) {
   if (key < 0 || key >= nKeys_ || share <= 0 || share >= 0.5) return;
   const Key& k = key_[key];
@@ -1565,6 +1670,22 @@ void Piano::strike(int key, double speed) {
   k.vh = float(speed * (d_.massPower != 1 && nKeys_ > 48 ? fastPow(std::max(k.mh / key_[48].mh, 1.0f), (d_.massPower - 1) / 2) : 1.0));
   k.una = una_;
   k.hammerOn = true;
+  // (the sub-hammers: each just under the lowest of its strings at its place, thrown with the main one)
+  for (int q = 0; q < std::clamp(d_.subN, 0, int(PianoDesign::kMaxSub)) && k.pluckK <= 0; ++q) {
+    float low = 0;
+    for (int j = 0; j < k.ns; ++j) {
+      Str& s = str_[k.s0 + j];
+      float y = 0;
+      for (int i = 0; i < s.n; ++i) y += subHc_[size_t(q) * total_ + s.off + i] * x_[0][s.off + i] + subHs_[size_t(q) * total_ + s.off + i] * v_[0][s.off + i];
+      low = std::min(low, y);
+      s.subD[q] = 0;
+    }
+    k.subEta[q] = low - 1e-4f;
+    k.subVh[q] = float(k.vh * d_.subSpeed);
+    k.subWait[q] = int(std::lround(d_.subDelay * fs_));
+    k.subOn[q] = true;
+    k.anySub = true;
+  }
   k.own = true;
   k.fresh = true;
   k.symNow = 1;
@@ -2318,6 +2439,7 @@ float Piano::sample(float testForce) {
   for (int a = 0; a < nActive_; ++a) {
     Key& k = key_[activeKeys_[a]];
     if (k.hammerOn) hammer(k);
+    if (k.anySub) subHammers(k);
     if (k.restrikeT >= 0) restrikeStep(k);
     if (k.bloomT >= 0) bloomStep(k);
     if (d_.glide > 0) glideStep(k);

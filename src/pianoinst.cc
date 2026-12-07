@@ -5,6 +5,8 @@
 #include "pianomidtrim_data.h"
 #include "uprightmidtrim_data.h"
 #include "pianostriketrim_data.h"
+#include "pianostrike.h"
+#include "pianostriketable.h"
 #include "organ.h"
 #include "songclock.h"
 
@@ -18,6 +20,7 @@
 #include <thread>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
 
 #include "knob.h"
 #include "detune.h"
@@ -161,10 +164,14 @@ void printStrikeLine(const StrikeLine& l) {
                     : l.why == 'y' ? "kept: a better place within the hysteresis" : l.why == 'd' ? "kept: dissonant setting"
                     : l.why == 'h' ? "kept: harmony unchanged" : l.why == 'z' ? "kept: nothing sounding with it"
                     : l.why == 's' ? "kept: jazz, blues or rock, no choice" : "planned";
+  // (a kept note at the range's end, where the grand's own 1/8 lies outside PJ_PIANO_STRIKEMIN .. _STRIKEMAX)
+  const bool ranged = strikeClamp(8) != 8 && l.want == float(strikeClamp(8)) && l.why && l.why != 'c';
   const char* src = l.src == 'n' ? why : l.src == 'p' ? "the piece's (by its key)" : l.src == 'k' ? "PJ_PIANO_MIDSTRIKE"
+                    : l.src == 'r' ? "kept (range): the grand's own 1/8 outside PJ_PIANO_STRIKEMIN .. _STRIKEMAX"
                     : "the grand's own (nothing planned)";
   char b[200];
-  int k = std::snprintf(b, sizeof b, "grand %s%d v%d strike 1/%.3g %s", kName[l.midi % 12], l.midi / 12 - 1, l.vel, 1 / l.x, src);
+  int k = std::snprintf(b, sizeof b, "grand %s%d v%d strike 1/%.3g %s%s", kName[l.midi % 12], l.midi / 12 - 1, l.vel, 1 / l.x, src,
+                        ranged ? " (range)" : "");
   if (l.want > 0 && l.want != 8 && l.share < 0.999f)  // (a key at the middle's edge: the place blended towards the chosen one by its share)
     k += std::snprintf(b + k, sizeof b - k, " (1/%.3g at share %.2f)", l.want, l.share);
   if (std::fabs(l.played - l.vel) >= 0.05f) std::snprintf(b + k, sizeof b - k, ", played v%.1f", l.played);
@@ -344,9 +351,15 @@ static PianoDesign designFor(const Instrument& inst) {
     concertScale(&d);  // (the concert grand's lengths; 0: the earlier scale)
   }
   tuneTheGrand(&d);
-  {  // (the hammers strike every string at an eighth of its length, from its far end from the bridge)
+  {  // (the hammers strike every string at an eighth of its length, from its far end from the bridge; the concert grand by
+     // the Steinway D's places key by key, PJ_PIANO_STRIKETABLE (pianostriketable.h), its dampers moved with them)
     const double strike = pianoCommonStrike();
     for (int key = 0; key < 88; ++key) d.key[key].strike = strike;
+    if (!bright && gHammerPos <= 0 && strikeTableOn())
+      for (int key = 0; key < 88; ++key) {
+        d.key[key].damper += kSteinwayDStrike[key] - strike;
+        d.key[key].strike = kSteinwayDStrike[key];
+      }
     // (either side of the break: PJ_PIANO_STRIKE20, the top wound key's (E2), back to the common
     // place by key 8; PJ_PIANO_STRIKE21, the lowest plain key's (F2), back to it by key 36; 0: as the rest)
     static const double kS20 = knob("PJ_PIANO_STRIKE20", 0), kS21 = knob("PJ_PIANO_STRIKE21", 0);
@@ -397,7 +410,7 @@ static PianoDesign designFor(const Instrument& inst) {
   // PJ_PIANO_UNEVEN u: a key's strings met unevenly, the face up to u x PJ_PIANO_UNEVENGAP (m) further at a string and its
   // felt x 1 +- u x PJ_PIANO_UNEVENHARD: the whole keyboard.)
   if (!bright) {
-    static const double kMidStrike = knob("PJ_PIANO_MIDSTRIKE", 0), kGrade = knob("PJ_PIANO_NAPGRADE", 0);
+    static const double kMidStrike = strikeMidOwn(), kGrade = knob("PJ_PIANO_NAPGRADE", 0);  // (held to PJ_PIANO_STRIKEMIN/MAX)
     static const double kMidMh = knob("PJ_PIANO_MIDMH", kPianoMidMhDefault);
     static const double kMidMhK = fastPow(kMidMh, knob("PJ_PIANO_MIDMHFELT", kPianoMidMhFeltDefault));
     static const double kUneven = knob("PJ_PIANO_UNEVEN", 0);
@@ -410,6 +423,25 @@ static PianoDesign designFor(const Instrument& inst) {
       if (kMidMh != 1) s.mh *= fastPow(kMidMh, share);
       if (kMidMhK != 1) s.K *= fastPow(kMidMhK, share);
     }
+    // (PJ_PIANO_A3C5FELT: the felt from A3 to C5 x 1.02, faded in from E3 and out by E5; no row, the level unmoved)
+    // (PJ_PIANO_SUBHAMMERS "2,4,10": sub-hammers at those 1/n, an experiment, off; PJ_PIANO_SUBHAMMER_MASS 0.25 of the main
+    // hammer's, _SPEED x 1, _MS 0 later; Piano::subHammers)
+    if (const char* sv = std::getenv("PJ_PIANO_SUBHAMMERS"); sv && *sv) {
+      d.subN = 0;
+      for (const char* c = sv; *c && d.subN < PianoDesign::kMaxSub;) {
+        char* end = nullptr;
+        const double n = std::strtod(c, &end);
+        if (end == c) { ++c; continue; }
+        if (n >= 2) d.subDen[d.subN++] = n;
+        c = end;
+      }
+      d.subMass = knob("PJ_PIANO_SUBHAMMER_MASS", 0.25);
+      d.subSpeed = knob("PJ_PIANO_SUBHAMMER_SPEED", 1);
+      d.subDelay = knob("PJ_PIANO_SUBHAMMER_MS", 0) * 1e-3;
+    }
+    static const double kA3C5 = knob("PJ_PIANO_A3C5FELT", kPianoA3C5FeltDefault);
+    if (kA3C5 != 1)
+      for (int midi = 52; midi <= 76; ++midi) d.key[midi - 21].K *= fastPow(kA3C5, pianoA3C5Share(midi));
     if (kUneven > 0) {
       d.unevenGap = kUneven * knob("PJ_PIANO_UNEVENGAP", 1e-4);
       d.unevenHard = kUneven * knob("PJ_PIANO_UNEVENHARD", 0.08);
@@ -866,6 +898,10 @@ PianoPlayer::PianoPlayer(PianoModel& m) : Performer(m), m_(m) {
     setHold(true);
   }
   if (dulcimer(m.instrument())) { lo_ = m.instrument().lo; hi_ = m.instrument().hi; }  // (G2 .. A6: src/bassinst.cc)
+  if (knob("PJ_PIANO_STRIKELIMITS", 0) != 0 && std::strcmp(m.instrument().name, "grand-piano") == 0)
+    for (int k = 0; k < Piano::kKeys; ++k)
+      std::fprintf(stderr, "limit %d len %.4f patch %.4f nmax %.2f\n", k + kLowest, m_.piano().length(k), m_.piano().hammerPatch(k),
+                   2 * m_.piano().length(k) / m_.piano().hammerPatch(k));
 }
 
 int PianoPlayer::fold(int midi) const {  // (an instrument of a smaller compass: by octaves into it)
@@ -920,7 +956,7 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   char strikeSrc = 0, strikeWhyNow = 0;  // (for the strike log: 'n' planned for the note, 'p' the piece's, 'k' the knob's, 'o' the grand's own)
   double strikeWant = 0;
   if (grand) {
-    static const double kMidStrike = knob("PJ_PIANO_MIDSTRIKE", 0), kGrade = knob("PJ_PIANO_NAPGRADE", 0);
+    static const double kMidStrike = strikeMidOwn(), kGrade = knob("PJ_PIANO_NAPGRADE", 0);  // (held to PJ_PIANO_STRIKEMIN/MAX)
     static const double kMidMh = knob("PJ_PIANO_MIDMH", kPianoMidMhDefault), kUneven = knob("PJ_PIANO_UNEVEN", 0);
     static const bool kAttackTrim = knob("PJ_PIANO_ATTACKTRIM", 1) != 0;
     const int midi = key + kLowest;
@@ -929,15 +965,20 @@ void PianoPlayer::noteOn(int midi, int velocity) {
     if ((strikeNext_ > 0 || gPieceStrike > 0) && pianoMidStrikeShare(midi) > 0) {
       const double want = strikeNext_ > 0 ? strikeNext_ : gPieceStrike;
       if (want != strikeN_[key]) {
-        m_.piano().setStrike(key, pianoMidStrikeAt(midi, pianoCommonStrike(), want));
+        m_.piano().setStrike(key, pianoMidStrikeAt(midi, gHammerPos > 0 ? gHammerPos : strikeOwnX(midi), want));
         strikeN_[key] = want;
       }
     }
     strikeNext_ = 0;
     const double n = strikeN_[key] > 0 ? strikeN_[key] : kMidStrike;
-    if (strikeSrc == 'o' && kMidStrike > 0) strikeSrc = 'k';
+    if (strikeSrc == 'o' && kMidStrike > 0) strikeSrc = knob("PJ_PIANO_MIDSTRIKE", 0) > 0 ? 'k' : 'r';
     if (pianoMidStrikeShare(midi) <= 0) strikeSrc = 'o';
     strikeWant = strikeSrc == 'o' ? 0 : n;
+    // (the Steinway D's place, the key's own: its row against the flat 1/8, PJ_PIANO_TABLETRIM; a place the director
+    // chose instead, by its rows against 1/8)
+    static const bool kTableTrim = knob("PJ_PIANO_TABLETRIM", 1) != 0 && gHammerPos <= 0 && strikeTableOn();
+    if (kTableTrim && strikeN_[key] <= 0 && (kMidStrike <= 0 || pianoMidStrikeShare(midi) <= 0))
+      vWant = pianoTrimVelocityD(kPianoTableVel[key], vWant);
     if (kAttackTrim) {
       vWant = pianoStrikeTrimVelocity(midi, vWant, n);
       if (kGrade > 1) {  // (the rows for the one layer's stiffness in the middle and the deepest; between, a blend)

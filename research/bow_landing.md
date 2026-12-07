@@ -79,3 +79,42 @@ the last. The first note of a passage is not bounced in -seq (no cue: the last k
 - **[M]** violin D major at 8 notes a second: the level's dip within each note 9.2 -> 11.8 dB; at 13 a second
   (spiccato still: 75 ms > 0.8 / 11.5 Hz) 9.0 -> 7.9.
 - To hear: listen/1207 violin_8ps_*, violin_15ps_*, cello_8ps_* (plain / spiccato).
+
+## The seven (the owner: "build these seven styles", 2026-12-07)
+
+Each its own switch, 0 until heard; with all off every render is bit-identical to before (the violin demo, the
+Sarabande). Test pieces: one violin part each (scratch tools/mid, listen/1207 violin_<stroke>_off/on).
+
+1. **Détaché lancé / porté** (`PJ_BOW_LANCE`): a separate, unaccented stroke by the director's cue: a melody's note of
+   0.4 s or more porté (the weight +0.25 leaned in at a fifth of the note, the speed +10 %, eased 15 % at the end), a
+   detached one of 0.12-0.4 s lancé (the speed +30 % at 15 % of the note, eased 35 % over its last quarter: a breath
+   of separation, the bow not stopped). 16 lancé, 5 porté of 24 in the test.
+2. **Slurred staccato, hooked stroke** (`PJ_BOW_STACCATO`): a short note (< 0.3 s) within 0.12 s of the last key's
+   release, the planned bowing the same way again or the note after one 1.8 x its length (a dotted rhythm): the bow kept
+   in its way and place, stopped on the string and pinched anew (1.3-1.6 x the weight, 4 ms, kick 1.3, let go in 3 ms;
+   Bass::biteNext now bites at once on a string the bow is on). 8 of 16 short notes in the dotted test (the others the
+   director joined).
+   **Viotti** (`PJ_BOW_VIOTTI`): a note in a slur 15 velocity over the one before, or the director's accent 0.6: an
+   impulse inside the stroke (the weight x 1.5 let go in 6 ms, the speed x 1.35 back over 50 ms). 7 of 16.
+3. **Ricochet / jeté** (`PJ_BOW_RICOCHET`): the director's fast-run groups now for the bowed parts too (the flutes'
+   tonguing groups, kCueTongue); a group's first note thrown (the drawn bounce, 1.8 x), its second and third rebounding
+   lower (1.5 x 0.8, 0.8^2) in the same bow direction, slurred or not; across strings the same (an arpeggio's). 11
+   throws, 21 rebounds in the triplet test; the level -4.9 dB (light bounces).
+4. **Col legno** (CC 81: under 43 off, under 86 tratto, else battuto; `PJ_COL_LEGNO` forces it in tests): battuto, the
+   hair kept off (no bow drawn), the wood's blow a short hard pull aside where the bow plays, let go (0.5 x a mm,
+   PJ_LEGNO_BATTUTO): peaks ~1/3 of an arco note's, 15-20 dB under it; tratto, the wood's grip 0.12 x the hair's force
+   (PJ_LEGNO_TRATTO_F), drawn 1.3 x faster: 6-15 dB under arco, a whisper of the pitch. (Found: under the bow the
+   friction's drive replaces the finger's, and a bow held at zero force ran non-finite: so no hair at all.)
+5. **Coup de talon, gettato** (`PJ_BOW_TALON`): a hard key (96 and over as the director leaves it, a piece's ff ~100;
+   with a chord or an accent of 0.15), the bow retaken to the frog: a short note after 0.4 s of rest dropped there with
+   the bow's own rebound (gettato: the drawn bounce at 8 % of the hair, 2.4 x), a longer one or a chord at 4 % pinched
+   hard (2.6 x, 12 ms) and pulled (1.3 x back over 120 ms). 12 of 14 in the test.
+6. **Fingered tremolo** (`PJ_BOW_FTREM`): two keys a major third or less apart alternating within 0.1 s: one bow (the bow
+   not taken off between detached keys), the fingers alone: coming down a soft hammer at the new stop (0.15 mm), lifting
+   a small pluck at the old (0.25 mm). 123 of 125.
+7. **Bariolage** (`PJ_BOW_BARIOLAGE`): an alternation within 0.15 s of two notes 3 semitones or more apart, one an open
+   string's: that one on its open string, the other on the string beside it; in a slur the bow rocks over and the string
+   left rings on undamped. 44 crossings of 49.
+
+Found on the way: in -play the director's dynamics leave a piece's loudest keys at ~100 (an all-ff test at level 0.5,
+v99), so the bites' 100 rarely fires there: the bites now also take the director's accent 0.5.

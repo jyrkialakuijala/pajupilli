@@ -196,6 +196,13 @@ struct PianoDesign {
   // The felt: a share of it Stulov's hereditary felt, its push relaxing while it stays pressed, the rest the
   // wool pressing harder by its speed (Piano::hammer, PJ_PIANO_RELAXMIX). 0: the latter alone.
   double relaxMix = 0;
+  // Sub-hammers (an experiment, the owner 2026-12-07: "we could try steinway + a subhammers at 1/2, 1/4 and 1/10 -- to see
+  // how more excited string would behave"; PJ_PIANO_SUBHAMMERS "2,4,10"): smaller felt hammers striking the same key's
+  // strings with the main one, at 1/subDen[i] of the speaking length: mass x subMass, speed x subSpeed, subDelay s later.
+  static constexpr int kMaxSub = 4;
+  int subN = 0;
+  double subDen[kMaxSub] = {};
+  double subMass = 0.25, subSpeed = 1, subDelay = 0;
   // The treble's hammers from F#4 up (in over 12 keys): their mass x trebleMh, their felt's exponent + trebleCol
   // (matched at 10 N: a gentle blow as soft). 1 and 0: as the scale gives them (Piano::build).
   double trebleMh = 1, trebleCol = 0;
@@ -333,6 +340,8 @@ class Piano {
   double frequency(int key) const { return key_[key].f1; }
   double inharmonicity(int key) const { return key_[key].B; }
   double length(int key) const { return key_[key].len; }
+  // The hammer felt's footprint along the strings (m: the raised cosine's width, as Piano::build makes it)
+  double hammerPatch(int key) const;
   int strings(int key) const { return key_[key].ns; }
   int modes(int key) const { return str_[key_[key].s0].n; }
   int totalModes() const { return total_; }
@@ -362,6 +371,8 @@ class Piano {
     float comply;         // its displacement under the hammer per unit force, one sample on (m/N)
     double len = 0, mass = 0, at = 0;  // (its speaking length, modal mass, the hammer's place as a share: setStrike)
     float dPrev = 0;      // the felt's compression at the last sample (m)
+    float subD[PianoDesign::kMaxSub] = {};      // (each sub-hammer's felt compression at the last sample)
+    float subComply[PianoDesign::kMaxSub] = {};  // (... and the string's give under it)
     float hI = 0;         // (the felt's memory of its compression, d^p, relaxing: PJ_PIANO_RELAXMIX)
     float hard = 1, gap = 0;  // (a tacked hammer: this string's felt stiffness x, its face's distance (m))
     float tack = 0;           // (... its metal's sharp knock: peak force per m/s of the hammer (N s/m))
@@ -408,6 +419,11 @@ class Piano {
     float eta = 0, vh = 0, force = 0;  // its place (m, from the strings' rest) and speed
     float una = 0;        // (its stroke's soft pedal)
     bool hammerOn = false;
+    // (the sub-hammers, PianoDesign::subN: each one's place and speed, the samples it waits, whether it touches)
+    float subEta[PianoDesign::kMaxSub] = {}, subVh[PianoDesign::kMaxSub] = {};
+    int subWait[PianoDesign::kMaxSub] = {};
+    bool subOn[PianoDesign::kMaxSub] = {};
+    bool anySub = false;
     int contactN = 0;      // (PJ_PIANO_CONTACTLOG: the samples the felt pressed in this blow, its peak force)
     float contactPeak = 0;
     bool hasDamper = true, damperDown = true;
@@ -448,6 +464,8 @@ class Piano {
   void linearWatch(Key& k);
   void build();
   void hammer(Key& k);
+  void subHammers(Key& k);
+  void buildSubs();
   void bloomStep(Key& k);
   float rearStep(Key& k, float own);
   void restrikeStep(Key& k);
@@ -471,6 +489,7 @@ class Piano {
   std::vector<Str> str_;
   std::vector<float> wdt_, cs0_, sn0_, cs10_, sn10_;  // (each mode's turn per sample at rest)
   std::vector<float> restrikeLn_;  // (each mode: the log of what a restrike leaves of its swing)
+  std::vector<float> subHc_, subHs_, subHk_;  // (the sub-hammers' couplings to each mode, as hc_, hs_, hk_: [sub][mode])
   std::vector<double> hTail_, hF_;  // (each mode: the felt's footprint on it, the hammer's coupling over sin(n pi strike); its frequency)
   std::vector<float> outFull_, bloomTau_, bloomFloor_;  // (each mode: its output in full, how long it takes (samples), from what)
   Key key_[kKeys];

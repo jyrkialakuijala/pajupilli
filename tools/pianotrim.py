@@ -7,6 +7,7 @@ piano's (src/brighttrim_data.h: the grand's felt and treble hammers on it, PJ_BR
     tools/pianotrim.py --mid [--out src/pianomidtrim_data.h]
     tools/pianotrim.py --mid --upright [--out src/uprightmidtrim_data.h]
     tools/pianotrim.py --cp [--out src/cptrim_data.h]
+    tools/pianotrim.py --table [-j N] [--step 6] [--out src/pianostriketable.h]
     tools/pianotrim.py --attack [--only NAME,...] [--step 6] [-j N] [--out src/pianostriketrim_data.h]
 
 With --mid: the grand's rows for its harder middle hammers (PJ_PIANO_MIDHARD 1 and 2, src/pianoinst.cc), against
@@ -117,6 +118,7 @@ def main():
     ap.add_argument('--bright', action='store_true')
     ap.add_argument('--mid', action='store_true')
     ap.add_argument('--attack', action='store_true')
+    ap.add_argument('--table', action='store_true')  # (the Steinway D's places against the flat 1/8: src/pianostriketable.h)
     ap.add_argument('--upright', action='store_true')  # (--mid: the upright's rows)
     ap.add_argument('--cp', action='store_true')
     ap.add_argument('--only')
@@ -139,7 +141,7 @@ def main():
         with ThreadPoolExecutor(a.jobs) as pool:
             # (each against the middle hammers as they were, PJ_PIANO_MIDMH 1: the rows compose in the grand, the heavier
             # hammers' row on top of the others; the heavier hammers' own row with them, as they play by default)
-            light = {'PJ_PIANO_MIDMH': '1'}
+            light = {'PJ_PIANO_MIDMH': '1', 'PJ_PIANO_A3C5FELT': '1'}
             olds = {(k, v): pool.submit(level, 'grand-piano', k, v, light, tmp) for k in keys for v in VELS}
             t = {name: rows('grand-piano', tmp, pool, light, dict(light, **env, PJ_PIANO_ATTACKTRIM='0'), keys, near=True, olds=olds, fine=fine)
                  for name, env in changes.items()}
@@ -151,6 +153,21 @@ def main():
             body = ''.join('    {' + ', '.join(f'{v:.2f}' for v in t[name].get(k, VELS)) + f'}},  // {k}\n' for k in range(45, 78))
             src = src[:i] + body + src[j:]
         open(out, 'w').write(src)
+        print('wrote', out)
+        return
+    if a.table:
+        # (the Steinway D's strike places key by key against the flat 1/8, every key, as the grand plays otherwise)
+        out = a.out or os.path.join(ROOT, 'src', 'pianostriketable.h')
+        keys = range(21, 109)
+        with ThreadPoolExecutor(a.jobs) as pool:
+            t = rows('grand-piano', tmp, pool, {'PJ_PIANO_STRIKETABLE': 'flat'}, {'PJ_PIANO_TABLETRIM': '0'}, keys, near=True,
+                     fine=sorted(set(list(range(4, 128, a.step)) + [127])))
+        src = open(out).read()
+        head = 'constexpr float kPianoTableVel[88][kPianoTrimN] = {\n'
+        i = src.index(head) + len(head)
+        j = src.index('};', i)
+        body = ''.join('    {' + ', '.join(f'{v:.2f}' for v in t[k]) + f'}},  // {k}\n' for k in keys)
+        open(out, 'w').write(src[:i] + body + src[j:])
         print('wrote', out)
         return
     if a.mid:

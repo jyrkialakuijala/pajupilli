@@ -375,6 +375,17 @@ roughness (a tempered third's rubbing 5th partial). `PJ_PIANO_STRIKESTEP` with t
 chosen, moved", "kept: dissonant setting", "kept: harmony unchanged", "kept: jazz, blues or rock, no choice"). Off by
 default as before; not heard yet.
 
+**The range 1/8 .. 1/24 (2026-12-07).** The owner: "hammer can be 1/8..1/24 spectral choise (let's make denominator range
+as PJ_ parameters)". `PJ_PIANO_STRIKEMIN` 8, `PJ_PIANO_STRIKEMAX` 24: every whole n between. Rows for 1/5 .. 1/32
+(21-32 made the same way); a knob past them plays the end row. With 1/8 the lower end the roughness alone takes it
+(97 % of the notes), and the bowl round 1/8 would pull to the edge: the bowl's centre is now `PJ_PIANO_STRIKECENTRE`, the
+piece's place if the key chose one (`PJ_PIANO_STRIKEMODE`), else 1/12; w 0.4, p 0.1. Over the eight pieces: 1/8 19 %
+(with the dissonant settings' kept notes), 1/9-1/10 3 %, 1/11-1/13 22 %, 1/14-1/17 50 %, 1/18-1/19 7 %, 1/20-1/24 under
+1 %. The far end is stable and in tune (C4, A4: within 0.13 c of 1/8, the decay unchanged); the contact shortens as the
+place nears the end (C4: 4.21 / 3.00 / 2.29 ms at v40 / 64 / 100 at 1/8, 3.96 / 2.65 / 1.94 at 1/12, 3.73 / 2.19 / 1.46
+at 1/24: the reflection from the near end comes back sooner); a soft blow at 1/24 is 6 dB quieter at the same velocity,
+partials 2-4 +6..+11 dB, 5-15 +7..+19 (the rows play it louder).
+
 **The middle hammers heavier, by default (2026-12-07).** The owner: "we need to get the C4 domain plastic hammers to sound
 more realistic, perhaps with a bit more weight on them, let's add 10 % weight in that area, and 2 % harder hammers".
 `PJ_PIANO_MIDMH` 1.1 and `PJ_PIANO_MIDMHFELT` 0.2078 (the felt x 1.1^0.2078 = 1.02) by default, over the middle's span

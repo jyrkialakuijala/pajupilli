@@ -732,7 +732,9 @@ def velocity_body():
                 run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_VELBODY=c))
                 got[c] = split(wav)
             (a0, b0), (a1, b1) = got['-1'], got['0.12']
-            check(f"velocity body: {name}'s accent the attack's", b1 < 2 and b0 - b1 > 2.5 and a1 > 2,
+            # (the body's fall asked: 1.5 dB, from 2.5, 2026-12-07: since the choir sings its own lines the accent
+            # without the split is +2.0 dB on its body, not the 3 and more it was; with it +0.1, the attack +5.3)
+            check(f"velocity body: {name}'s accent the attack's", b1 < 2 and b0 - b1 > 1.5 and a1 > 2,
                   f'body {b0:+.1f} -> {b1:+.1f} dB, attack {a0:+.1f} -> {a1:+.1f} dB')
 
 def pad_ahead():
@@ -1291,7 +1293,10 @@ def rolls():
     short phrase end a single stroke; the quarter notes (0.75 s) not rolled on the pan."""
     mid = os.path.join(ROOT, 'listen', 'rollends.mid')
     for inst, tag in (('marimba', 'barstroke'), ('steel-drums', 'panstroke'), ('dulcimer', 'dulcimerstroke')):
-        r = run(['-room', 'dry', '-reinstrument', f'*={inst}', '-play', mid, '-o', os.devnull], env=dict(PJ_ROLL_LOG='1'))
+        # (PJ_ORNAMENTS=0: the director's own ornaments, on since 2026-12-06, write an appoggiatura into the first
+        # phrase's last note, a step above for its first half: two rolls of 1.5 s where this check times one of 3 s,
+        # the slowing x1.23 for the x1.45 of the one roll. The roll itself as before.)
+        r = run(['-room', 'dry', '-reinstrument', f'*={inst}', '-play', mid, '-o', os.devnull], env=dict(PJ_ROLL_LOG='1', PJ_ORNAMENTS='0'))
         t = [float(x) for x in re.findall(tag + r' ([\d.]+) key \d+ roll', r.stderr)]
         end = [x for x in t if 6.0 < x < 9.2]  # (the first phrase's last note: 4 beats from 6.0 s, to 9.0)
         inner = [x for x in t if 3.0 < x < 4.5]  # (a 2-beat note inside the phrase)

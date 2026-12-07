@@ -6920,11 +6920,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           all.push_back({e.t, e.t + 0.25, long(e.tick), e.a, e.b, ch * 128 + pr[ch]});
         }
       }
-      double base = knob("PJ_PIANO_MIDSTRIKE", 0) > 0 ? knob("PJ_PIANO_MIDSTRIKE", 0) : 8;
+      double base = strikeMidOwn() > 0 ? strikeMidOwn() : 8;  // (PJ_PIANO_MIDSTRIKE or 1/8, held to the range)
       if (kMode) {
         const PieceStrike ps = choosePieceStrike(all);
         std::fprintf(stderr, "  grand piano's strike place (by the key): %s\n", ps.why.c_str());
-        if (ps.n > 0) setPianoPieceStrike(base = ps.n);
+        // (1/8 by the key is "the grand's own": with the Steinway D's places, PJ_PIANO_STRIKETABLE, those stay)
+        if (ps.n > 0 && !(ps.n == 8 && strikeTableOn() && strikeClamp(8) == 8)) setPianoPieceStrike(base = strikeClamp(ps.n));
       }
       if (kNote) {
         std::vector<double> qs;

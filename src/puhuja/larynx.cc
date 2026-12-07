@@ -299,6 +299,14 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
       line_->setGlottalArea(core_->area());
     }
     const float raw = core_->step(1.0f / (kFoldOversample * fs_), in);
+    // (pajupilli, singing: LarynxControl::tiltDb) y + (G - 1) (y - lp(y)); the low-pass keeps running at 0 dB.
+    const auto tilt = [&](float y) {
+      if (!(c.tiltHz == mTA_.in)) mTA_.in = c.tiltHz, mTA_.out = 1.0f - std::exp(-2.0f * 3.14159265f * c.tiltHz / (kFoldOversample * fs_));
+      srcLpT_ += mTA_.out * (y - srcLpT_);
+      if (c.tiltDb == 0.0f) return y;
+      if (!(c.tiltDb == mTG_.in)) mTG_.in = c.tiltDb, mTG_.out = std::pow(10.0f, c.tiltDb / 20.0f) - 1.0f;
+      return y + mTG_.out * (y - srcLpT_);
+    };
     if (line_) {
       const float db1Full = c.female && kSrcShelfFDb > -900 ? kSrcShelfFDb : kSrcShelfDb;
       const float db2Full = c.female && kSrcShelf2FDb > -900 ? kSrcShelf2FDb : kSrcShelf2Db;
@@ -347,9 +355,9 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
           }
           if (c.cs > 0.0f) y2 += (memo(mCsL_, csL * c.cs * (kVqcsLowOpen > 1.5f ? std::clamp(c.vibDrive, 0.0f, 1.0f) * c.shelfScale : kVqcsLowOpen > 0.0f ? c.shelfScale : 1.0f) / 20.0f, p10) - 1.0f) * lowBand;
         }
-        p1_ = line_->substep(y2);
+        p1_ = line_->substep(tilt(y2));
       } else {
-        p1_ = line_->substep(raw);
+        p1_ = line_->substep(tilt(raw));
       }
     }
     u = foldAa_[2].process(foldAa_[1].process(foldAa_[0].process(raw)));

@@ -20,6 +20,7 @@
 //     rock (Direction::jazz, amped), where the roughness is the music's.
 #pragma once
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <utility>
@@ -70,8 +71,30 @@ constexpr int kStrikeNLo = 8, kStrikeNHi = 24;
 constexpr double kStrikeCentreDefault = 12;  // (the bowl's centre without a piece's place, by measurement)
 int strikeNLo();
 int strikeNHi();
+// A place 1/n held to the range (the owner, 2026-12-07: "make setting PJ_PIANO_STRIKEMIN to a value to be respected"): the
+// nearest end. Every middle place goes through it: the chooser's, the piece's by its key, PJ_PIANO_MIDSTRIKE's and the
+// grand's own 1/8 (unplanned and live keys too: with PJ_PIANO_STRIKEMIN 10 no middle key strikes at 1/8).
+double strikeClamp(double n);
+// The middle's own place, 1/n at full share, when nothing is planned: PJ_PIANO_MIDSTRIKE, or 8, held to the range; 0 when
+// that is the grand's own 1/8 (as built).
+double strikeMidOwn();
 constexpr double kStrikePriorDefault = 0.1;   // (PJ_PIANO_STRIKEPRIOR's default, by measurement)
 constexpr double kStrikeRichDefault = 0.4;   // (PJ_PIANO_STRIKERICH's default, by measurement)
+// The hammer's nearest place to the string's end at a MIDI key (21 .. 108): 1/n with n at most 2 x its speaking length
+// over the felt's footprint (Piano::hammerPatch), the footprint's half kept off the termination: 99 (none) in the bass,
+// 24 at G6, 20 at C7, 14 at C8. Computed from the grand as built (PJ_PIANO_STRIKELIMITS=1 prints it).
+constexpr int kPianoStrikeNMax[88] = {
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 96, 91, 87, 83, 79, 76, 73, 70, 67, 64, 62, 59, 57, 55, 53, 51, 49, 47, 45, 44, 42, 40, 39, 38, 36, 35, 34,
+    33, 32, 31, 30, 29, 27, 26, 25, 25, 24, 23, 22, 21, 21, 20, 20, 19, 18, 18, 17, 17, 16, 16, 15, 15, 14, 14, 14};
+inline double strikeKeyLimit(int midi, double n) {
+  return midi < 21 || midi > 108 ? n : std::min(n, double(kPianoStrikeNMax[midi - 21]));
+}
+// The grand's own strike place at a MIDI key (a share of the speaking length from its far end from the bridge): the
+// Steinway D's per key (PJ_PIANO_STRIKETABLE=steinwayd, the default; src/pianostriketable.h), or PJ_PIANO_STRIKE (0.125)
+// for every key (=flat, or PJ_PIANO_STRIKE set).
+bool strikeTableOn();
+double strikeOwnX(int midi);
 bool strikeSetOld();
 std::vector<double> strikeCandidates(double base);
 

@@ -249,6 +249,8 @@ class Synth {
   // The mean glottal flow from which the pitch controller times the voice's cycles (cm^3/s; < 0: 5, the speaker's).
   // A singer's pianissimo flows less than that and was left uncontrolled, 50 to 80 cents flat (pajupilli, 2026-12-07).
   void setPitchFlowMin(float flow) { pitchFlowMin_ = flow; }
+  // The corner of Expr::tilt's shelf on the folds' flow (Hz; pajupilli, 2026-12-07: the colour by the level).
+  void setTiltHz(float hz) { tiltHz_ = hz; }
   // (pajupilli, singing: CHANGES.md 2026-11-25) What the singer knows of the folds' tension by pitch, so a note
   // starts near its pitch and the controller (the ear) only trims: x[i] multiplies the tension at loHz x 2^(i/12),
   // between the entries by the pitch's logarithm, the end ones beyond. Empty: nothing known (1).
@@ -309,7 +311,7 @@ class Synth {
   // for a stressed syllable, > 1 let apart for a breathy ghost note)
   // (neutral: the vowel's shape this far towards the neutral vowel's, 0 .. 1: a quick or unstressed sung
   // syllable, whose articulators do not reach the vowel)
-  struct Expr { double t; float press, vibCents, vibHz; float cents = 0; float open = 0; float adduct = 1; float neutral = 0; float front = 0; float tall = 0; };
+  struct Expr { double t; float press, vibCents, vibHz; float cents = 0; float open = 0; float adduct = 1; float neutral = 0; float front = 0; float tall = 0; float tilt = 0; };
   void setExpression(std::vector<Expr> e) { expr_ = std::move(e); exprI_ = 0; }
   // Reference prosody: a reference reading's profile guides rhythm, pitch and level (prosody.h); nullptr: puhuja's own.
   void setProsodyGuide(ProsodyGuide* g) { prosodyGuide_ = g; }
@@ -854,6 +856,7 @@ class Synth {
   std::vector<Expr> expr_;  // (setExpression)
   size_t exprI_ = 0;
   double exprPhase_ = 0;
+  float exprTilt_ = 0, tiltHz_ = 1200;  // (Expr::tilt, setTiltHz)
   float exprOpen_ = 0, exprAdduct_ = 1, exprNeutral_ = 0, exprFront_ = 0, exprTall_ = 0;
   float creakTarget_ = 0, creakNow_ = 0, kCreakFollow_ = 0;  // creaky irregularity
   float liqShelfNow_ = 0, liqShelfTarget_ = 0;  // LIQ agent31: extra source shelf share in an ɹ / l (LIQ_R_SHELF ...)

@@ -12887,9 +12887,11 @@ float Synth::tick() {
       exprNeutral_ = a.neutral + x * (b.neutral - a.neutral);
       exprFront_ = a.front + x * (b.front - a.front);
       exprTall_ = a.tall + x * (b.tall - a.tall);
+      exprTilt_ = a.tilt + x * (b.tilt - a.tilt);
       const float off = a.cents + x * (b.cents - a.cents);
       if (off != 0.0f) lc.f0 *= 1.0f + 5.7762265e-4f * off;
     }
+    lc.tiltDb = expr_.empty() ? 0.0f : exprTilt_, lc.tiltHz = tiltHz_;  // (Expr::tilt)
     lc.restX = adduction_ * (expr_.empty() ? 1.0f : exprAdduct_);  // (setAdduction, Expr::adduct)
     lc.shield = shield_, lc.shieldHz = shieldHz_;  // (setTractShield)
     lc.bulge = bulge_, lc.bulgeHz = bulgeHz_, lc.bulgeZeta = bulgeZeta_;  // (setFoldBulge)

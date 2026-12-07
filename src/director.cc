@@ -880,7 +880,9 @@ static Direction directOwn(const DirInput& in) {
   if (kTongue > 0)
     for (int i = 0; i < n; ++i) {
       const int ch = nt[i].ch;
-      if (!in.flute[ch] || tongue[i]) continue;
+      // (a bowed part's fast run too, its groups for the ricochet: PJ_BOW_RICOCHET, BowPlayer::strike)
+      static const bool kBowGroups = knob("PJ_BOW_RICOCHET", 0) > 0;
+      if (!(in.flute[ch] || (kBowGroups && in.joins[ch] && !in.wind[ch])) || tongue[i]) continue;
       auto ioi = [&](int q) { const int nx = nextIn[q]; return nx < 0 ? -1L : nt[nx].tick - nt[q].tick; };
       auto quick = [&](int q) {
         const long g = ioi(q);

@@ -327,6 +327,7 @@ class JazzSinger {
   const Way* tryWay_ = nullptr;
   int tryWayAt_ = 1;  // (which note of the phrase the way tried leads into)
   float forcePress_ = 0;  // (the dynamics practice: the breath's pressure, in place of the level's)
+  float forceAdduct_ = 1, forceOpen_ = 0;  // (the practice's probes: x the folds' opening, + the mouth's)
   const ::SingerTrim* tryNote_ = nullptr;
   bool tryNoteSet_ = false, plain_ = false, noLevel_ = false;
   std::vector<float> weight_;    // each syllable's weight, 0 (unweighted) .. 1

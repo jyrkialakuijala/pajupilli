@@ -8,6 +8,7 @@
 
 #include "knob.h"
 #include "pianostriketrim_data.h"
+#include "pianostriketable.h"
 
 namespace pajupilli {
 
@@ -50,8 +51,22 @@ double rough(double f1, double f2) {
   const double lo = std::min(f1, f2), d = std::fabs(f1 - f2), s = 0.24 / (0.0207 * lo + 18.96);
   return std::exp(-3.5 * s * d) - std::exp(-5.75 * s * d);
 }
-double strikeX(int midi, double n) { return pianoMidStrikeAt(midi, 0.125, n); }
+double strikeX(int midi, double n) { return pianoMidStrikeAt(midi, strikeOwnX(midi), n); }
 }  // namespace
+
+bool strikeTableOn() {
+  static const bool k = [] {
+    const char* v = std::getenv("PJ_PIANO_STRIKETABLE");
+    const char* f = std::getenv("PJ_PIANO_STRIKE");
+    return !(v && std::strcmp(v, "flat") == 0) && !(f && *f);
+  }();
+  return k;
+}
+
+double strikeOwnX(int midi) {
+  static const double kCommon = knob("PJ_PIANO_STRIKE", 0.125);
+  return strikeTableOn() && midi >= 21 && midi <= 108 ? kSteinwayDStrike[midi - 21] : kCommon;
+}
 
 bool strikeSetOld() {
   static const bool kOld = [] {
@@ -70,12 +85,22 @@ int strikeNHi() {
   return k;
 }
 
+double strikeClamp(double n) { return std::clamp(n, double(strikeNLo()), double(strikeNHi())); }
+
+double strikeMidOwn() {
+  static const double k = [] {
+    const double m = knob("PJ_PIANO_MIDSTRIKE", 0), c = strikeClamp(m > 0 ? m : 8);
+    return m > 0 || c != 8 ? c : 0.0;
+  }();
+  return k;
+}
+
 std::vector<double> strikeCandidates(double base) {
   std::vector<double> c;
   if (strikeSetOld()) c = {7, 8, 10, 12};
   else
     for (int n = strikeNLo(); n <= strikeNHi(); ++n) c.push_back(n);
-  if (std::find(c.begin(), c.end(), base) == c.end()) c.push_back(base);
+  if (std::find(c.begin(), c.end(), base) == c.end() && (strikeSetOld() || base == strikeClamp(base))) c.push_back(base);
   std::sort(c.begin(), c.end());
   return c;
 }
@@ -139,11 +164,21 @@ PieceStrike choosePieceStrike(const std::vector<StrikeNote>& all) {
 
 NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, double base, bool style, double quarter) {
   NoteStrikes out;
+  if (!strikeSetOld()) base = strikeClamp(base);  // (the range a hard limit: the kept notes and the bowl there too)
   static const double kHyst = knob("PJ_PIANO_STRIKEHYST", 0.02);
   static const bool kStep = knob("PJ_PIANO_STRIKESTEP", 0) != 0;
   static const double kTau = knob("PJ_PIANO_STRIKETAU", 1.5);  // (s: a sounding note's weight falls so with its age)
-  const std::vector<double> cands = strikeCandidates(base);
   const bool oldSet = strikeSetOld();
+  // (each key's own place: the piece's (by its key, or PJ_PIANO_MIDSTRIKE), else the grand's own at that key, the Steinway
+  // D's (strikeOwnX) as 1/n, held to the range; the candidates the range's and every key's own, each note weighing the
+  // range's and its key's own alone)
+  const bool pieceBase = base != 8 || oldSet;
+  const auto keyBase = [&](int key) { return pieceBase ? base : strikeClamp(std::round(1000 / strikeOwnX(key)) / 1000); };
+  const std::vector<double> rangeSet = strikeCandidates(base);
+  std::vector<double> cands = rangeSet;
+  for (int k = 0; k < 128; ++k)
+    if (pianoMidStrikeShare(k) > 0 && std::find(cands.begin(), cands.end(), keyBase(k)) == cands.end()) cands.push_back(keyBase(k));
+  std::sort(cands.begin(), cands.end());
   // (PJ_PIANO_STRIKESTEP with the old four: one place along them a change. With 1/5 .. 1/20 a step in n is uneven, 1/5 ->
   // 1/6 the hammer 35 mm along a 1 m string, 1/19 -> 1/20 3 mm, and the low partials' levels (~ n pi x) move by log x: a
   // step is a reach in x, the places within PJ_PIANO_STRIKESTEPRATIO (1.25: 1/8 -> 1/10 or 1/7, as the old four's steps)
@@ -175,7 +210,7 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
   const double look = std::clamp(quarter, 0.4, 1.0);
   double cur[128];
   unsigned harmony[128];
-  for (int k = 0; k < 128; ++k) cur[k] = base, harmony[k] = 0;
+  for (int k = 0; k < 128; ++k) cur[k] = keyBase(k), harmony[k] = 0;
   std::map<std::pair<int, long>, float> chosen;  // (this part's notes decided so far)
   int planned = 0, changed = 0, dissonant = 0;
   std::map<double, int> count;
@@ -210,7 +245,7 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
         double x = 0;
         if (o.part == part) {
           auto c = chosen.find({o.key, o.tick});
-          x = strikeX(o.key, c != chosen.end() ? c->second : base);
+          x = strikeX(o.key, c != chosen.end() ? c->second : keyBase(o.key));
         }
         ctx.push_back({o.key, w, x});
       }
@@ -239,7 +274,12 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
         const size_t nc = cands.size();
         std::vector<double> raw(nc, 0.0), q(nc, 0.0), score(nc, 0.0);
         const int ci = int(std::find(cands.begin(), cands.end(), n) - cands.begin());
-        const int bc = int(std::find(cands.begin(), cands.end(), base) - cands.begin());
+        const double bkey = keyBase(me.key);
+        const int bc = int(std::find(cands.begin(), cands.end(), bkey) - cands.begin());
+        // (the places this note may take: the range's, its key's own, the one it has)
+        std::vector<char> ok(nc);
+        for (size_t c = 0; c < nc; ++c)
+          ok[c] = cands[c] == bkey || cands[c] == n || std::find(rangeSet.begin(), rangeSet.end(), cands[c]) != rangeSet.end();
         for (size_t c = 0; c < nc; ++c) {
           const Partials p = partials(me.key, strikeX(me.key, cands[c]));
           double h = 0;
@@ -259,11 +299,12 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
             q[c] -= q[bc] * (c != size_t(bc));
             const double L = std::log2(cands[c] / centre);
             score[c] = r - kRich * (c == size_t(bc) ? 0 : q[c]) + kPrior * L * L;
-            if (kStats) st.r[c] += r, st.q[c] += c == size_t(bc) ? 0 : q[c];
+            if (kStats && ok[c]) st.r[c] += r, st.q[c] += c == size_t(bc) ? 0 : q[c];
           }
           if (kStats) ++st.n;
           for (size_t c = 0; c < nc; ++c) {
             if (cands[c] == n) now = score[c];
+            if (!ok[c]) continue;
             // (a step: with the old four the next place along them, with 1/5 .. 1/20 the reach in x)
             if (kStep && !oldSet && std::fabs(std::log(cands[c] / n)) > std::log(kStepRatio) + 1e-9) continue;
             if (score[c] < best) best = score[c], bi = int(c);
