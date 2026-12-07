@@ -2270,7 +2270,21 @@ void BowPlayer::render(float* out, int n) {
           heardT_[s] = 0;
         }
       }
-      if (!on_[s]) continue;
+      static const double kVibOwn = knob("PJ_ARCO_VIB", 1.0);  // (the player's own vibrato x; 0: none)
+      if (!on_[s]) {
+        // The hand shakes on after the bow has left (the owner, 2026-12-07: "they vibrate even after the note has died
+        // to be sure they don't stop the vibration too early"): the stopped string ringing under the finger keeps its
+        // vibrato, fading over PJ_STRING_VIB_AFTER s (0: frozen where it was, as before).
+        static const double kAfter = knob("PJ_STRING_VIB_AFTER", 0.35);
+        offT_[s] += bdt;
+        if (kAfter > 0 && handVib_[s] > 0 && key_[s] > open_[s] && !harm_[s] && offT_[s] < 5 * kAfter) {
+          const double own = kVibOwn * b.spec().vibNat * std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s))) * vib *
+                             handVib_[s] * std::exp(-offT_[s] / kAfter);
+          b.bend(s, aimBase_[s] + own + tone_[s]);
+        }
+        continue;
+      }
+      offT_[s] = 0;
       strokeT_[s] += bdt;
       bodyT_[s] += bdt;
       // (the key's velocity for the attack; the note's body at its own, PJ_VELBODY_HOLD then PJ_VELBODY_TAU)
@@ -2407,9 +2421,10 @@ void BowPlayer::render(float* out, int n) {
       }
       // (the instrument's own vibrato, with no knob: the same finger travel is wider in cents on
       // the shorter string up the neck, to 3.5 x)
-      static const double kVibOwn = knob("PJ_ARCO_VIB", 1.0);  // (the player's own vibrato x; 0: none)
-      const double own = kVibOwn * b.spec().vibNat * std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s))) * vib * vibScale_ *
-                         std::clamp((since_[s] - vibDelay_ - seatVibDelay_) / 0.15, 0.0, 1.0);
+      // (a short note's, shortVib_: from 40 ms, the hand already moving; the deeper of the two)
+      handVib_[s] = std::max(vibScale_ * std::clamp((since_[s] - vibDelay_ - seatVibDelay_) / 0.15, 0.0, 1.0),
+                             shortVib_ * std::clamp(since_[s] / 0.04, 0.0, 1.0));
+      const double own = kVibOwn * b.spec().vibNat * std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s))) * vib * handVib_[s];
       // (the tuning by ear, Performer::setTuning: the ensemble's just intervals and the band's pull,
       // src/ensemble.cc retune, src/windear.cc; the violin, the viola and the cello, on a stopped
       // note: an open string is where it is, and so is a harmonic. PJ_STRING_EAR=0: tempered.)
@@ -2426,6 +2441,7 @@ void BowPlayer::render(float* out, int n) {
         if (other && upper) detune = kDetune;
       }
       aimCents_[s] = cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + (hears ? earCents_ : 0.0) + dsPure_[s] + detune;
+      aimBase_[s] = aimCents_[s] - cents - own;
       b.bend(s, key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] : 0.0);
     }
     // A double stop's bow: one stick, drawn at one speed (the mean of what each note's dynamics,

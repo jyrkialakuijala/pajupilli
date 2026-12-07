@@ -481,7 +481,7 @@ void Piano::build() {
       K.rearN = 0;
       // (each string's own few cents drawn, the key's own stream: uniform in +-3.67 c, the spread
       // (rms 2.1 c) of the 3 c sine of the key number it replaces)
-      Rng rearRng((((uint64_t(d_.seed) << 8) | 6) << 8) | uint64_t(k));
+      Rng rearRng(streamSeed(Stream::kPianoRear, uint64_t(d_.seed), uint64_t(k)));  // (was the hand-composed ((seed << 8) | 6) << 8 | key, re-rolled 2026-12-07)
       for (int j = 0; j < q.strings; ++j) {
         const double cents = (j - 0.5 * (q.strings - 1)) * 5 + 3.67 * rearRng.sym();
         for (int m = 1; m <= Key::kRear; ++m) {
@@ -961,7 +961,7 @@ void Piano::build() {
   {
     // Each damper's regulation: how much of the lift it still has to fall when the others touch
     // (0 .. damperSpread m), fixed for the instrument; its own draws.
-    Rng r((uint64_t(d_.seed) << 8) | 3);
+    Rng r(streamSeed(Stream::kPianoDamperRegulation, uint64_t(d_.seed)));  // (was the hand-composed (seed << 8) | 3, re-rolled 2026-12-07)
     for (int k = 0; k < kKeys; ++k) key_[k].landDelay = float(d_.damperSpread * r.unit());
     noiseRng_.reseed(noiseSeed());
   }
@@ -1005,7 +1005,7 @@ void Piano::build() {
       yhi = std::max(yhi, double(d_.board.patchPos[2 * p + 1]));
     }
     std::vector<double> ys(n, 0.0), zs(n);
-    Rng r((uint64_t(d_.seed) << 8) | 5);
+    Rng r(streamSeed(Stream::kPianoMicArray, uint64_t(d_.seed)));  // (was the hand-composed (seed << 8) | 5, re-rolled 2026-12-07)
     for (int m = 1; m < n; ++m) ys[m] = ys[m - 1] + 0.02 + 0.09 * r.unit();
     const double shift = 0.5 * (ylo + yhi) - 0.5 * (ys[0] + ys[n - 1]);
     for (double& y : ys) y += shift;

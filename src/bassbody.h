@@ -148,6 +148,10 @@ class BassBody {
   // resonances move by the square root of it) and its air (the ribs a little higher or lower).
   void setVariation(double plates, double air) { plateK_ = float(plates); airKs_ = float(air); dirty_ = true; }
   double plateVariation() const { return plateK_; }
+  // The f-holes' size: their air's inverse mass x h (larger holes, lighter air in them: A0 higher; a luthier's way to
+  // move A0, where a stiffer air soon only presses the walls). In the grid and the modes alike.
+  void setHoles(double h) { holeK_ = float(h); dirty_ = true; }
+  double holeVariation() const { return holeK_; }
   double airVariation() const { return airKs_; }
   // A0, the air's (Helmholtz) resonance, Hz, were the air's stiffness this (x the design's): the mode below 700 Hz that
   // sends the most out of the f-holes (from the modes, bodymodes.h, whether this body runs as them or as its grid).
@@ -258,7 +262,7 @@ class BassBody {
   float crossArea_ = 0, holeY_ = 0;
   bool sides_ = true;  // (PJ_AIR_SIDES 0: one column of air and one plug for both f-holes, as before)
   float dip_[3] = {}, dip1_[3] = {}, momPrev_[3] = {};
-  float plateK_ = 1, airKs_ = 1;
+  float plateK_ = 1, airKs_ = 1, holeK_ = 1;
   float pressPrev_[2][bassdata::kNX + 1] = {};
   float dt_, rate_ = 18, stiff_ = 3e-6f, airRate_ = 14;
 };

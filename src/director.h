@@ -79,6 +79,7 @@ enum {
                     // 0 detache lance, 1 porte, 2 staccato in one bow / hooked, 3 Viotti, 4 ricochet, 5 coup de talon, 6 gettato,
                     // 7 fingered tremolo, 8 bariolage, 9 martele / colle / fouette, 10 spiccato / sautille; bit 15 set: asked
                     // (0: no director, every stroke the player's own)
+  kCueEra,          // the piece's era as the director reads it: 1 Baroque, 2 Classical, 3 Romantic, 4 jazz or a band (0: none)
   kCueDims
 };
 struct Cue {

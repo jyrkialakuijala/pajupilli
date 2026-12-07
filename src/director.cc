@@ -1600,6 +1600,7 @@ static Direction directOwn(const DirInput& in) {
     c.v[kCueMelody] = x.ch == melody ? 1.0f : 0.0f;
     c.v[kCueTongue] = float(tongue[i]);
     c.v[kCueStrokes] = float(strokePalette(x.ch, p));
+    c.v[kCueEra] = float(era + 1);
     c.v[kCueMute] = muted[p] ? 1.0f : 0.0f;
     // Vibrato: none on Baroque passagework, an ornament on its long notes; light in the
     // Classical; always there in the Romantic; widest at the climax, wider when louder.

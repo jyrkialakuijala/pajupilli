@@ -310,9 +310,11 @@ class Synth {
   // and the lips flared, which raises the tract's first resonance; a soprano keeps it at or above her pitch)
   // (adduct: the folds' rest gap and chink x this at that moment, on top of setAdduction: < 1 pressed together
   // for a stressed syllable, > 1 let apart for a breathy ghost note)
+  // (prior: the folds' tension known beforehand for this moment, cents on top of setTensionMap's: unlike `cents`
+  // it does not move the pitch meant, so the pitch controller does not steer towards it; it only has less to correct)
   // (neutral: the vowel's shape this far towards the neutral vowel's, 0 .. 1: a quick or unstressed sung
   // syllable, whose articulators do not reach the vowel)
-  struct Expr { double t; float press, vibCents, vibHz; float cents = 0; float open = 0; float adduct = 1; float neutral = 0; float front = 0; float tall = 0; float tilt = 0; float shield = -1; };
+  struct Expr { double t; float press, vibCents, vibHz; float cents = 0; float open = 0; float adduct = 1; float neutral = 0; float front = 0; float tall = 0; float tilt = 0; float shield = -1; float prior = 0; };
   void setExpression(std::vector<Expr> e) { expr_ = std::move(e); exprI_ = 0; }
   // Reference prosody: a reference reading's profile guides rhythm, pitch and level (prosody.h); nullptr: puhuja's own.
   void setProsodyGuide(ProsodyGuide* g) { prosodyGuide_ = g; }
@@ -493,6 +495,7 @@ class Synth {
   // which the pressure sags and the one where it collapses (cm^3), the air
   // a phoneme takes (cm^3/s of its planned duration) and the learned ratio
   // of the larynx's real drain to that table.
+  float lungVolume() const { return lungVolume_; }  // the air in the lungs now, as rendered (cm^3)
   float lungMax() const;
   float lungFloor() const;
   float lungEmpty() const;
@@ -903,6 +906,7 @@ class Synth {
   size_t exprI_ = 0;
   double exprPhase_ = 0;
   float exprShield_ = -1;  // (Expr::shield; < 0: setTractShield's)
+  float exprPrior_ = 0;  // (Expr::prior, cents)
   float exprTilt_ = 0, tiltHz_ = 1200;  // (Expr::tilt, setTiltHz)
   float exprOpen_ = 0, exprAdduct_ = 1, exprNeutral_ = 0, exprFront_ = 0, exprTall_ = 0;
   float creakTarget_ = 0, creakNow_ = 0, kCreakFollow_ = 0;  // creaky irregularity

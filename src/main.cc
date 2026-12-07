@@ -501,6 +501,11 @@ const char kUsage[] =
     "  -onlyskip LIST      as -only, and the song from just before their first note\n"
     "  -singer-dynamics    the lead singer practises its dynamics (the level a breath pressure gives,\n"
     "                      by voice and key): writes src/singerdyn_data.h\n"
+    "  -singer-intonation [VOICE ...]  the lead singer practises its intonation with its ear off (the\n"
+    "                      folds' tension by voice, key, vowel and breath pressure): writes\n"
+    "                      src/singerintone_data.h, other voices' rows kept; build again to use it\n"
+    "                      (no voice: mezzo and baritone; all: every voice; PJ_SINGER_INTONE_PROBE=1:\n"
+    "                      measures what the table built in leaves, writes nothing)\n"
     "  -singer-practice    the lead singer practises its notes and intervals (slurred and\n"
     "                      direct) and writes src/singer_data.h; build again to use it\n"
     "  -polydemo           a line, a held note under a melody, chords, a rolled\n"
@@ -690,6 +695,11 @@ int run(int argc, char** argv) {
     else if (a == "-poly") lopt.poly = std::max(1, std::min(16, std::atoi(next())));
     else if (a == "-singer-practice") return JazzSinger::practise("src/singer_data.h", 0);
     else if (a == "-singer-dynamics") return JazzSinger::practiseDynamics("src/singerdyn_data.h");
+    else if (a == "-singer-intonation") {  // (the voices named after it, to the next option)
+      std::vector<std::string> voices;
+      while (i + 1 < argc && argv[i + 1][0] != '-') voices.push_back(argv[++i]);
+      return JazzSinger::practiseIntonation("src/singerintone_data.h", voices);
+    }
     else if (a == "-singer-voices") { setenv("PJ_SINGER_PRACTICE_VOICES_MODE", "1", 1); return JazzSinger::practise("src/singer_data.h", 0); }  // (which folds suit each voice: src/jazzsinger.cc)  // (the lead singer practises: src/jazzsinger.h)
     else if (a == "-polydemo") polyDemo = true;
     else if (a == "-play") playFile = next();

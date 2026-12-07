@@ -172,6 +172,14 @@ A change with no entry here is a mistake.
   right, German 50.4 %); here the lead singer's tests pass, and a German and an Italian line sung (see the next
   entry's use). Heard: French, old spelling rules against the reader: "singer-fr-after is better" (2026-12-07); German
   and Italian the same way: "they are also good". Kept, on by default.
+- 98 more 2026-12-07 (the author: "bring new knobs values from puhuja"): the values of puhuja's `d968070` and
+  `cf79e3f` ("Forced-choice knob search, pass 2", knobs 605-665 and 666-702, both voices; made default by the
+  author), copied by name from `6bbd096`: each changed knob's old value checked equal to this copy's first (all 98).
+  Files: english.cc (3), line.cc (3), puhuja.cc (81), tuned_defaults.h (11). Nothing else changed upstream in the
+  sources. Checked: of the 3836 knobs in cf79e3f every one equals this copy's but this copy's own. Motivation as
+  above. Judged by: puhuja's search on speech (not an independent gate). Here: the lead singer's tests pass; a line
+  full of m, n, ng and the German line sung, old against new: the levels within 0.1 dB, the difference signal -1.3
+  and -2.2 dB under them. Heard (both lines, old against new): "knobs are ok" (2026-12-07): kept.
 
 ## How it is built
 
@@ -614,6 +622,39 @@ What to try in speech.
 - Judged by: German and Italian lyric lines dealt (PJ_LYRICS_TRACE in pajupilli): ç, x, the diphthongs' glides, the
   trilled r, ʎ, ɲ, the double consonants and the stress where the reader puts them.
 - For puhuja: as it is (an API for a host that times its own sounds).
+
+### 2026-12-07: the lungs' air read from outside (Synth::lungVolume)
+- Motivation: pajupilli's singer is to plan its breaths by the air its phrases take (SingerDesign.md 4.3, 6.6);
+  the air in the lungs as rendered could not be read.
+- Change: `puhuja.h`: `lungVolume()` returns `lungVolume_`. No change to the sound.
+- Judged by: the singer's air log.
+- For puhuja: as it is.
+
+### 2026-12-07: the uvular r's place a parameter (LINE_UVULAR_X); a burst before a nasal, open
+- Motivation: pajupilli's singer on Après un rêve, "pour m'enfuir" (the owner at 1:06: "some unfortunate event ...
+  probably an Inf or a very large value"): the uvular ʁ (ʒ made at 0.54 of the tract) followed by m or n, also
+  across a 50 ms silence, made the voice's output burst to 4000 times its usual size for some 30 ms. By the
+  place: 0.46 worse (40000 times), 0.50 .. 0.56 as bad, 0.58 40 times, 0.60 none: the narrowing behind the
+  velum's port (0.55) as the port opens.
+- Change: `puhuja.cc`: `kUvularX` is `param("LINE_UVULAR_X", 0.54)` (was a constant), for the search. The default
+  and the sound unchanged. The singer goes round it (src/jazzsinger.cc, PJ_SINGER_UVULAR_NASAL_X: such an r at
+  0.60); the cause in the tract (line.cc: the port's tap, the narrowing's noise or sink upstream of it) is open.
+- Judged by: the raw voice's largest sample against its mean size per phrase (PJ_SINGER_BURST_LOG): 3855 -> 9.
+- For puhuja: the burst is likely there too for ʁ + nasal; to be looked at.
+
+### 2026-12-07: the folds' tension known beforehand along the expression line (Expr::prior)
+- Motivation: pajupilli's lead singer is to have its intonation practised (the owner: "having an intonation table
+  for all pressures, could help to get it approximately correct without having to go too deep and then recover
+  etc. Practicing with the intonation hearing control off could build a 'muscle memory' for this"). With the
+  pitch controller off a held note came out 100 to 270 cents off either way by key, vowel and lung pressure. The
+  tension map (setTensionMap) goes by pitch alone and is set once; `Expr::cents` moves the pitch meant, which the
+  controller then steers to, so neither can carry a correction by the pressure of the moment.
+- Change: `puhuja.h/.cc`: `Synth::Expr::prior` (cents, 0 by default, the struct's last member), read along the
+  line as the other members (`exprPrior_`) and multiplied into `LarynxControl::tensionPrior` after the tension
+  map's. The pitch meant and the controller's target are not moved. Speech and every line with prior 0 unchanged.
+- Judged by: pajupilli's `-singer-intonation` practice (the ear off, the miss of each held note before and after)
+  and the singer's tests.
+- For puhuja: as it is (an API for a host that knows its voice's tension by more than the pitch).
 
 ## The form of an entry
 

@@ -217,7 +217,7 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
       case 'n': mu[k] = 1 / double(invM[f.p][f.j][f.i]); rate[k] = ratePlate; break;
       case 's': mu[k] = 0.5 * d.slugArea[f.i - 1] / d.slugInv; rate[k] = rateSlug; break;
       case 'c': mu[k] = crossArea / crossInv[f.i]; rate[k] = rateSlug; break;
-      default: mu[k] = 0.5 / d.plugInvM; rate[k] = rateAir; break;
+      default: mu[k] = 0.5 / (d.plugInvM * P.holeK); rate[k] = rateAir; break;
     }
   }
   // --- The stiffness: the plates' (13 neighbours) and the air's (each cell's pressure against
@@ -744,7 +744,7 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
   // every output: the same area under its peak, the peak lower, nothing damped. B1- and B1+: the two strongest at the
   // bass foot (its velocity, from its force) from 1.3 to 2.3 x A0 (the lowest within 15 dB of the strongest out of the
   // f-holes under 700 Hz); PJ_BODY_B1_WHICH 1 B1+ only, 2 B1- only, 3 both. The grid (the definition) has none.
-  static const int kSplit = std::clamp(int(knob("PJ_BODY_B1_SPLIT", 0)), 1, 8);
+  static const int kSplit = std::clamp(int(knob("PJ_BODY_B1_SPLIT", 4)), 1, 8);  // ("I like the B1 split to 4", 2026-12-07)
   static const double kSpread = knob("PJ_BODY_B1_SPREAD", 30);
   static const int kWhich = int(knob("PJ_BODY_B1_WHICH", 3));
   std::vector<int> copies(kept.size(), 1);
@@ -819,8 +819,8 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
 }  // namespace
 
 bool BodyParams::operator<(const BodyParams& o) const {
-  return std::tie(data, fs, rate, stiff, air, plateK, airKs, postBehind, sides, plugs) <
-         std::tie(o.data, o.fs, o.rate, o.stiff, o.air, o.plateK, o.airKs, o.postBehind, o.sides, o.plugs);
+  return std::tie(data, fs, rate, stiff, air, plateK, airKs, postBehind, sides, plugs, holeK) <
+         std::tie(o.data, o.fs, o.rate, o.stiff, o.air, o.plateK, o.airKs, o.postBehind, o.sides, o.plugs, o.holeK);
 }
 
 std::shared_ptr<const BodyModes> bodyModes(const BodyParams& p) {

@@ -272,6 +272,13 @@ class BowPlayer : public BassPlayer {
     vibDepth_ = 0;  // (not the knob's vibrato: the hand's own, scaled)
     vibScale_ = c.v[kCueVibDepth];
     vibDelay_ = c.v[kCueVibDelay];
+    // (a note given no vibrato only for being short: a string player shakes it all the same, a share of what it would
+    // have had by the era (the owner, 2026-12-07: "string players often vibrate a note even if it is very short");
+    // Baroque a hint, its passagework near plain. PJ_STRING_SHORT_VIB x; 0: as the director says)
+    static const double kShortVib = knob("PJ_STRING_SHORT_VIB", 1);
+    const int era = int(c.v[kCueEra]) - 1;
+    const double share = era == 0 ? 0.25 : era == 2 ? 0.8 : 0.6;
+    shortVib_ = c.v[kCueVibNear] > 0 ? kShortVib * share * c.v[kCueVibWould] : 0.0;
     m_.bass().setMute(c.v[kCueMute] > 0.5f);
   }
   // Every key plucked (pizzicato strings): no wait, no bow, each key a pluck at once (pizzKey).
@@ -357,7 +364,9 @@ class BowPlayer : public BassPlayer {
   std::vector<std::pair<int, double>> pizzUp_;     // (keys let go while their pluck was under way, and when)
   // (a plucked stopped string: the finger's loss, begun once the pluck has left the finger: in s, at this rate (1/s))
   double pizzLossIn_[4] = {-1, -1, -1, -1}, pizzLoss_[4] = {};
-  double vibScale_ = 1, vibDelay_ = 0;
+  double vibScale_ = 1, vibDelay_ = 0, shortVib_ = 0;
+  double handVib_[4] = {}, offT_[4] = {}, aimBase_[4] = {};  // (each string's vibrato depth, s since its bow left, its pitch
+                                                             // less the vibrato: the hand shaking on after the note)
   // A practised slur (src/slurs.h, read for the bow: the left hand's speed; the bow's speed,
   // pressure and place at the change; a crossing's overlap and the new string's pick-up).
   bool slurWay(int from, int to, int velocity, double sounded);

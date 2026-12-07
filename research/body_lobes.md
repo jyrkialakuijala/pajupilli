@@ -235,3 +235,47 @@ growing with the feel (G3 +1 / -6 / -44 / -12 c at 0 / 0.35 / 0.7 / 1). The grid
   (C dF/dt, then through a low-pass) whistled, or at 40 Hz made G3 -70 c: removed. Moving the bank's lower edge (280 ->
   400 / 550 Hz) moved the pulls about but not away. Open.
 - Heard pairs: listen/1207 cello_sarabande_snap0/snaptet/snapharm, quartet_snap*.
+
+## Between the keys, A0 to the harmony, B1 split, the ideal viola (2026-12-07, all off until heard)
+
+The owner's turns, the same day: the strongest resonances not on the keys but between them ("a resonance between notes
+boosts both neighbours evenly, makes no wolf"); only A0 towards the piece's harmony; then the wolves (B1- and B1+, not
+A0: the air is too damped), and the viola.
+
+- `PJ_BANK_SNAP=1` now: the felt bank's 5 strongest exactly between the keys (12-tet of the virtual pitch + 50 c).
+  Every instrument in the process shares one register (bankSnap's SnapTaken): no two snapped resonances within
+  `PJ_BANK_SNAP_APART` 10 c; one instrument's own never on one key (its key: the one below the slot) nor a fifth apart
+  (octaves included: key differences 0, 5, 7); the nearest free slot within three semitones, else the nearest as it
+  is. Harmonic mode 2 kept (the virtual pitch's harmonics). Quartet: 20 snaps; mode 2 none stacked, no own clash;
+  between-keys mode some fallbacks (four instruments' strongest crowd 1.4-2.2 kHz).
+- `PJ_BODY_A0_TUNE=1`: A0 (the lowest mode within 15 dB of the strongest out of the f-holes under 700 Hz; the
+  catalogue's 279.5 / 224.6 / 96.0 Hz found) moved by the air's stiffness (three rounds) onto the nearest note of the
+  key's tonic triad (else, none within 1.5 semitones, the scale's), `PJ_BODY_A0_OFFSET` c short (0); never within 30 c
+  of an octave under B1- (that note's second partial on B1-). Quartet: violins 279.5 -> 289.9 Hz (aim D4 293.7, air
+  x1.22), viola 224.7 -> 221.9 (A3), cello 96.0 -> 97.2 (G2).
+- `PJ_BODY_B1_SPLIT=K` (2, 4): B1- and B1+ (`PJ_BODY_B1_WHICH` 1 B1+, 2 B1-, 3 both), the two strongest at the bass
+  foot from 1.3 to 2.3 x A0, each made K modes `PJ_BODY_B1_SPREAD` 30 c apart, each 1/K of every output's share: the
+  area kept, the peak lower, nothing damped (bodymodes.cc; the grid, the definition, has none). The cello at v120,
+  E3-G#3, 2.5 s: no period doubling with or without (no wolf in the model to tame); pitch wobble (vibrato in it)
+  22 / 16 / 13 / 41 / 31 c -> split 4 19 / 18 / 10 / 42 / 26 c.
+- `PJ_VIOLA_IDEAL=1`: the viola's body as the violin's to its strings, at 2/3 (the catalogue's middles: A0 187, B1- 303,
+  B1+ 363 Hz): plates x0.671 (B1- 356.6 -> 301.0 Hz), air x0.904 (A0 224.7 -> 189.3 Hz). Its B1+ (read as 493 Hz;
+  the 427 Hz mode is the air's A1: -60 dB at the foot) comes to ~420 Hz, not 363: the design's B1+ / B1- x1.38 (the
+  violin catalogue's x1.20) kept by plates scaled alike. A seat varies about it.
+- Heard: listen/1207 *_base, *_snapbetween, *_a0harmony, *_b1split4, quartet_violaideal, cello_wolfzone_split1/2/4.
+- Open: B0 (the neck's bending, Bass low modes) matched to A0, as luthiers do.
+
+## Chosen (2026-12-07)
+
+"I like viola ideal, I like resonances in between, ... I like the B1 split to 4": on by default (PJ_VIOLA_IDEAL 1,
+PJ_BANK_SNAP 1, PJ_BODY_B1_SPLIT 4). A0: "slightly higher than second lowest open string ... 1.5 or 2.5 semitones
+higher, perhaps even 3.5 ... one of these if there are more instruments": PJ_BODY_A0_TUNE 2 (the default; 1 the
+harmony's): each design's instruments take 2.5, 1.5, 3.5 st over its second open string in turn (A0Taken), by the
+f-holes' size (BassBody::setHoles: the plugs' inverse mass x, grid and modes alike; PJ_BODY_HOLES_MAX 2). The air
+first: x2.4 stiffer took the violin only 279.5 -> 310 Hz. The holes: the violin's A0 279.5 / 302 / 310.7 / 314.2 Hz at
+x1 / 2 / 4 / 8 (the air's part moving to the mode above, 383 -> 431 Hz: the avoided crossing), the cello's 96.0 / 101.8
+/ 103.6 at x1 / 3 / 8, the ideal viola's 186.5 / 188.8 / 189.5. A0 is held by the walls' give: the aims (violin 320-349,
+viola 214-233, cello 107-117 Hz) need stiffer plates. The bass reaches its aim (63.6 Hz, A1 + 2.5 st, holes x0.87).
+Quartet at x2: violins 302.0, viola 188.2, cello 100.3 Hz. Body-grid check run with the split off (the modes' alone).
+
+Heard: listen/1207 *_chosen against *_base: "the chosen are better" (2026-12-07): kept as the defaults.

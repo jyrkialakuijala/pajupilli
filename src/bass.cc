@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <tuple>
 #include <type_traits>
 #include <initializer_list>
 #include <mutex>
@@ -3571,10 +3572,27 @@ struct SnapTaken {
 };
 }  // namespace
 
-Bass::~Bass() { SnapTaken::get().release(this); }
+// The A0 places taken (a0Tune, mode 2): by each design, the offsets over its second open string its instruments hold.
+struct A0Taken {
+  std::mutex m;
+  std::vector<std::tuple<const void*, double, const void*>> at;  // (the design, the offset, whose)
+  static A0Taken& get() {
+    static A0Taken t;
+    return t;
+  }
+  void release(const void* who) {
+    std::lock_guard<std::mutex> g(m);
+    at.erase(std::remove_if(at.begin(), at.end(), [&](const auto& e) { return std::get<2>(e) == who; }), at.end());
+  }
+};
+
+Bass::~Bass() {
+  SnapTaken::get().release(this);
+  A0Taken::get().release(this);
+}
 
 void Bass::bankSnap() {
-  static const int kMode = int(knob("PJ_BANK_SNAP", 0));
+  static const int kMode = int(knob("PJ_BANK_SNAP", 1));  // (between the keys: "I like resonances in between", 2026-12-07)
   static const int kN = int(knob("PJ_BANK_SNAP_N", 5));
   // (two snapped resonances nearer than this, cents, stack up: the next free pitch is taken instead, within three
   // semitones of where it was drawn; and one instrument's own never share a key, nor stand a fifth apart, octaves
@@ -3648,7 +3666,7 @@ void Bass::bankSnap() {
 // plates' stiffness x0.72), then the air until A0 is at 187 Hz; three rounds each, the air and the plates coupled. A
 // seat's own varies about it.
 void Bass::violaIdeal() {
-  static const bool kOn = knob("PJ_VIOLA_IDEAL", 0) > 0;
+  static const bool kOn = knob("PJ_VIOLA_IDEAL", 1) > 0;  // (heard: "I like viola ideal", 2026-12-07)
   if (!kOn || &spec_ != &kViolaSpec) return;
   double plate = 1, air = 1;
   for (int it = 0; it < 3; ++it) {
@@ -3676,12 +3694,57 @@ void Bass::violaIdeal() {
 // else, none within 1.5 semitones, of the key's scale; but never within 30 c of an octave below B1- (the note at A0
 // would have its second partial on B1-: rough, wolf-like): the next nearest then. A piece's key from SongClock; none:
 // as built.
+// 2 (the default; the owner, 2026-12-07: "A0 to be slightly higher than second lowest open string on the instrument,
+// perhaps 1.5 or 2.5 semitones higher, perhaps even 3.5 semitones ... make it one of these if there are more
+// instruments"): A0 that far over the second open string (the violin's D4, the viola's G3, the cello's G2, the bass's
+// A1), each instrument of a design its own of the three while it can (A0Taken: 2.5, then 1.5, 3.5), none an octave
+// under B1-. 1: the harmony's, as below. 0: as built.
 void Bass::a0Tune() {
-  static const bool kOn = knob("PJ_BODY_A0_TUNE", 0) > 0;
-  if (std::getenv("PJ_BODY_MODES_DUMP")) body_.dumpModes(body_.airVariation());
+  static const int kMode = int(knob("PJ_BODY_A0_TUNE", 2));
+  if (const char* h = std::getenv("PJ_BODY_MODES_DUMP")) {
+    body_.setHoles(std::atof(h) > 0 ? std::atof(h) : 1);
+    body_.dumpModes(body_.airVariation());
+  }
   static const double kOff = knob("PJ_BODY_A0_OFFSET", 0);
   const SongClock& sc = SongClock::get();
-  if (!kOn || sc.tonic < 0) return;
+  A0Taken::get().release(this);  // (tuned again: the solo's in its constructor, a seat's after its variation)
+  if (kMode == 2) {  // (above the second open string: a0Tune's comment)
+    const double air0 = body_.airVariation(), b1 = body_.b1Hz(air0);
+    const double guard = b1 > 0 ? 1200 * std::log2(b1 / 440) - 1200 : 1e9;
+    const double base = 100 * (spec_.open[1] - 69);  // (cents from A 440)
+    A0Taken& t = A0Taken::get();
+    std::lock_guard<std::mutex> g(t.m);
+    double pick = 0;
+    int fewest = 1 << 30;
+    for (double off : {2.5, 1.5, 3.5}) {  // (the middle first; then whichever the fewest of its kind hold)
+      if (std::fabs(base + 100 * off - guard) < 30) continue;
+      int n = 0;
+      for (const auto& e : t.at) n += std::get<0>(e) == &spec_ && std::get<1>(e) == off;
+      if (n < fewest) fewest = n, pick = off;
+    }
+    if (pick == 0) return;
+    t.at.emplace_back(&spec_, pick, this);
+    const double want = base + 100 * pick;
+    // (by the f-holes' size: a stiffer air, x2.4 on the violin, brought A0 279.5 -> 310 Hz of 339 and no further)
+    double hole = body_.holeVariation();
+    for (int it = 0; it < 4; ++it) {
+      const double f = body_.airHz(air0);
+      if (f <= 0) return;
+      // (within PJ_BODY_HOLES_MAX x (2) or its inverse: f-holes of a size a maker might cut. A0 stops where the walls give
+      // (the violin's ~314 Hz however large, the cello's ~104, the ideal viola's ~190): there it lands as near as it can)
+      static const double kHoleMax = std::max(1.0, knob("PJ_BODY_HOLES_MAX", 2));
+      hole = std::clamp(hole * std::pow(440 * std::exp2(want / 1200) / f, 2), 1 / kHoleMax, kHoleMax);
+      body_.setHoles(hole);
+    }
+    const double air = air0;
+    static const bool kLog = knob("PJ_BANK_SNAP_LOG", 0) > 0;
+    if (kLog)
+      std::fprintf(stderr, "a0open %p (open %d) seat %u: +%.1f st over %d: %.1f Hz (aim %.1f; holes x%.3f; B1- %.1f)\n",
+                   static_cast<const void*>(this), spec_.open[0], seat_, pick, spec_.open[1], body_.airHz(air),
+                   440 * std::exp2(want / 1200), body_.holeVariation(), b1);
+    return;
+  }
+  if (kMode != 1 || sc.tonic < 0) return;
   const double air0 = body_.airVariation(), f0 = body_.airHz(air0);
   if (f0 <= 0) return;
   const double c0 = 1200 * std::log2(f0 / 440);  // (cents from A 440)

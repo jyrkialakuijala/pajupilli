@@ -134,3 +134,18 @@ correction: what it hears first decides where a long note settles, and the low n
 (waits 0.15: the cello's D2 at 2 s slipping once in two periods, clarity 0.58; 0.2-0.3: the bass's A1 settling 16-19 c
 flat and staying so; 0.1-0.12: every note in tune, the cello's D2 at 2 s clarity 0.67). At 0.1: the strings' tests in
 tune, the cello's D2 clarity the one failure. Heard pairs: listen/1207 cello_38_*, contrabass_57_*, contrabass_33_*.
+
+## The hand keeps shaking (2026-12-07)
+
+The owner: "the string players often vibrate a note even if it is very short, they vibrate even after the note has died
+to be sure they don't stop the vibration too early". Built in BowPlayer (on by default):
+
+- A note the director leaves without vibrato only for being short (kCueVibNear) is shaken all the same, a share of
+  the depth it would have had (kCueVibWould) by the era (a new cue, kCueEra: Baroque 0.25, its passagework near plain;
+  Classical 0.6; Romantic 0.8; jazz or a band 0.6), from 40 ms (the hand already moving). PJ_STRING_SHORT_VIB x (0:
+  as the director says). A long note's own delay and bloom as before; the deeper of the two.
+- After the bow leaves, the stopped string ringing under the finger keeps its vibrato at its depth, fading over
+  PJ_STRING_VIB_AFTER (0.35 s; 0: the pitch frozen where the vibrato left it, as before).
+- Heard pairs: listen/1207 quartet_vib_old/new, cello_prelude_vib_old/new.
+- (A build race: another session's make compiled against director.h without kCueEra and the render threw bad_alloc;
+  touching the header and building again cured it.)

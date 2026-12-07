@@ -647,7 +647,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
         // the same vowel inside the phrase (both voices), the reference readers' 1.19 (1.12-1.25).
         { static const float kFinVowelLen = param("EN_FINAL_VOWEL_LEN", 1.0f); if (phraseFinal && kFinVowelLen != 1.0f) prc *= kFinVowelLen; }
         // (PROS agent28: knobs EN_NONFINAL_SYL_VOWEL / EN_POLY_VOWEL; long words ran 1.3-1.4x the reference readers' relative length)
-        { static const float kNonFinSyl = param("EN_NONFINAL_SYL_VOWEL", 0.82533632f), kPoly = param("EN_POLY_VOWEL", 0.754717f);
+        { static const float kNonFinSyl = param("EN_NONFINAL_SYL_VOWEL", 0.874856503f), kPoly = param("EN_POLY_VOWEL", 0.754717f);
         if (!inLastSyllable) prc *= kNonFinSyl;
         if (vowels > 1) prc *= kPoly; }
         if (!stressed) {
@@ -711,7 +711,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
           // EN_PRE_FINAL_S_VOWEL (a voiceless plosive clips it to 0.75, an s left it at 1: "ice" aɪ 354 ms, "rise" 402).
           // Lab (180 vowel + z and 120 vowel + s words, both voices, three seeded draw pairs): 0.85 231 -> 199 errors (the s
           // heard z 109 -> 78), 0.75 / 0.6 -22 / -22 over two; with LINE_FINAL_S_AB_MS 15 and LINE_Z_AG_LAG_MS 30 see there.
-          static const float kPreFinalSVowel = param("EN_PRE_FINAL_S_VOWEL", 0.86700002f);
+          static const float kPreFinalSVowel = param("EN_PRE_FINAL_S_VOWEL", 0.91902f);
           if (kPreFinalSVowel != 1.0f && n == "S" && i + 2 == tok.size()) prc *= kPreFinalSVowel;
           // (NG-M-FINAL agent23 round U, lab; 1: as before) the variable part of a vowel before a word-final ŋ / m x
           // EN_PRE_FINAL_NG_VOWEL / EN_PRE_FINAL_M_VOWEL. The vowel outweighed its final nasal: puhuja's monosyllables
@@ -1990,7 +1990,7 @@ void applyForeign(std::vector<EnglishReader::Word>& phrase, const ForeignWord (&
 const float kArcStartDb = param("EN_ARC_START_DB", 0.97094432f), kArcEndDb = param("EN_ARC_END_DB", -2.1459072f);  // (-3: with the end release too steep)
 static const float kCreakBelow = param("EN_CREAK_BELOW", -6.5f);  // st: statement endings this low get creaky voice (-5: nearly all)
 constexpr float kPressedAccent = 0.9f, kLaxUnstressed = 1.08f, kLaxFinal = 1.12f;  // glottal opening
-const float kAccentDb = param("EN_ACCENT_DB", 1.4829888f), kFunctionWordDb = param("EN_FUNC_WORD_DB", -1.4705882f);
+const float kAccentDb = param("EN_ACCENT_DB", 1.4829888f), kFunctionWordDb = param("EN_FUNC_WORD_DB", -1.55882353f);
 const float kSecondaryDb = param("kSecondaryDb", -4.0344977f), kUnstressedDb = param("kUnstressedDb", 1.9538567f);
 const float kSecondaryPreDb = param("kSecondaryPreDb", 2.763968f);  // a secondary stress before the primary (see the level rule; Jyrki 2026-11-06: "gen-sp4 is the best, but probably sp3 would be better", then "sp3 is better"; kennedy 788 vs 798)
 const float kSecondaryVowelLength = param("kSecondaryVowelLength", 1.3609469f) /* cost 0.0307218938484690 wobble */ /* 1.19 from the timing search made the secondary-stress syllable as long as the primary */, kInitialRLength = 1.0f;

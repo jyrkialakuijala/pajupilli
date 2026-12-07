@@ -237,6 +237,9 @@ enum class Stream : uint16_t {
   kPianoOutOfTune = 227,  // piano.cc Piano::build (the out-of-tune piano's own draws, by the design's seed: was the hand-composed (seed << 8) | 1)
   kPianoTacks = 228,  // piano.cc Piano::build (the tack piano's tacks: which strings each hammer's metal meets, by the design's seed: was (seed << 8) | 2)
   kDirectorBowStrokes = 229,  // director.cc the bowed strokes a phrase's bowing allows by the era's practice (kCueStrokes; by the channel and the phrase: one draw a phrase, a section's players alike by sharing the cue)
+  kPianoRear = 230,  // piano.cc Piano::build (each string behind the bridge its own few cents; by the design's seed and the key: was ((seed << 8) | 6) << 8 | key)
+  kPianoDamperRegulation = 231,  // piano.cc Piano::build (each damper's regulation, how much lift is left when the others touch; by the design's seed: was (seed << 8) | 3)
+  kPianoMicArray = 232,  // piano.cc Piano::build (PJ_PIANO_ARRAY's microphone gaps; by the design's seed: was (seed << 8) | 5)
 };
 
 }  // namespace pajupilli

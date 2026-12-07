@@ -254,6 +254,15 @@ class JazzSinger {
   // singing's own path; the level and the brightness it comes out at are written to src/singerdyn_data.h. With
   // that table a wanted level becomes the pressure that gives it (PJ_SINGER_DYN).
   static int practiseDynamics(const char* outPath);
+  // The intonation practice (./pajupilli -singer-intonation [voice ...]; SingerDesign.md 17): each voice named (none:
+  // PJ_SINGER_PRACTICE_VOICE, else the mezzo and the baritone; "all": every voice) sings a held note on every key
+  // of its range, on each of the vowels "auoie@" and at eleven breath pressures, with its ear off, and in rounds
+  // moves the folds' tension until the note is in tune by itself. The tension found (cents) is written to
+  // src/singerintone_data.h, the other voices' rows there kept; in a song it is the tension known beforehand for
+  // the key, the vowel and the breath of each moment (PJ_SINGER_INTONE), the ear left on for what remains.
+  // Begins from nothing each time. PJ_SINGER_INTONE_PROBE=1: sings with the table as built in and prints what is
+  // left, writing nothing. Returns 0 if it went well.
+  static int practiseIntonation(const char* outPath, const std::vector<std::string>& voices);
 
   // One note's syllable. cons: up to two consonants before the beat ('d', 'b', 't', 'p', 'k', 'g',
   // 'l', 'w', 'j', 'n', 'm', 's'; 0: none); nucleus: what is sung on the note ('a' ah, 'u' oo,
@@ -328,7 +337,13 @@ class JazzSinger {
   int tryWayAt_ = 1;  // (which note of the phrase the way tried leads into)
   float forcePress_ = 0;  // (the dynamics practice: the breath's pressure, in place of the level's)
   std::vector<HeardNote> heardKept_;  // (setScore: the others' notes, for what the harmony does under a long note)
+  mutable std::vector<float> lungTrace_;  // take(): the voice's lungs every 0.1 s of its sound (cm^3)
   bool dynVowelOff_ = false;  // (the dynamics practice: the vowels not evened, as they come)
+  // (the intonation practice: the ear off; the folds' tension known beforehand set to forceIntone_ cents in place
+  // of the table's; the colour's shelf on the flow, dB)
+  bool earOff_ = false, intoneForce_ = false;
+  float forceIntone_ = 0, forceTilt_ = 0;
+  bool plainBreath_ = false;  // (the intonation practice: the breath at forcePress_ outright, the line's support and the pulse not on it)
   float forceAdduct_ = 1, forceOpen_ = 0;  // (the practice's probes: x the folds' opening, + the mouth's)
   const ::SingerTrim* tryNote_ = nullptr;
   bool tryNoteSet_ = false, plain_ = false, noLevel_ = false;

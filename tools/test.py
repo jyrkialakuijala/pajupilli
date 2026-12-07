@@ -2103,7 +2103,8 @@ def strings():
             wav = os.path.join(d, f's{sp}.wav')
             r = run(['-inst', 'violin', '-room', 'dry', '-seq', seq, '-o', wav],
                     env={'PJ_BOW_ELASTIC': '2', 'PJ_BOW_ACROSS': '0', 'PJ_SPICCATO': sp, 'PJ_PIZZ_MS': '0', 'PJ_BOW_LOG': '1',
-                         'PJ_SPICCATO_DRAWN': '0'})  # (the drawn bounce would bounce the on-string side too)
+                         'PJ_SPICCATO_DRAWN': '0', 'PJ_BANK_SNAP': '0'})  # (the drawn bounce would bounce the on-string side too;
+                         # the bank's snap (between the keys, 2026-12-07) puts a resonance by one of the notes: a bow check)
             if sp == '1':
                 hz = [float(h) for h in re.findall(r'spiccato string \d at [\d.]+ m from the frog: bounce ([\d.]+) Hz', r.stderr)]
             fs, x = wavfile.read(wav)
@@ -2136,10 +2137,13 @@ def strings():
     check('viola: bowed notes clear', min(clar) >= 0.7, f'clarity {clar}')
     # Its two main resonances as heard (a force on the bridge's foot, the open strings silent): the
     # air (A0) 2-4 semitones above the open G, the main wood resonance near F#4, each about a
-    # semitone wide or a little less (Q 15 .. 50).
+    # semitone wide or a little less (Q 15 .. 50). (The design as built: the ideal viola (PJ_VIOLA_IDEAL), A0 by the
+    # strings (PJ_BODY_A0_TUNE), the split B1 (PJ_BODY_B1_SPLIT) and the bank's snap moved and widened them, heard and
+    # chosen, 2026-12-07.)
     with tempfile.TemporaryDirectory() as d:
         dump = os.path.join(d, 'imp.bin')
-        run(['-inst', 'viola', '-imp', '60'], env={'PJ_BASS_SYMP': '0', 'PJ_IMPOUT': '1', 'PJ_IMPDUMP': dump})
+        run(['-inst', 'viola', '-imp', '60'], env={'PJ_BASS_SYMP': '0', 'PJ_IMPOUT': '1', 'PJ_IMPDUMP': dump, 'PJ_VIOLA_IDEAL': '0',
+                                                  'PJ_BODY_A0_TUNE': '0', 'PJ_BODY_B1_SPLIT': '1', 'PJ_BANK_SNAP': '0'})
         q = np.fromfile(dump)
     X = np.abs(np.fft.rfft(q, 8 * len(q)))
     f = np.fft.rfftfreq(8 * len(q), 1 / 48000)
@@ -2371,7 +2375,8 @@ def bowed_body_modes():
         with tempfile.TemporaryDirectory() as d:
             dump = os.path.join(d, 'imp.bin')
             run(['-inst', inst, '-imp', '60'], env={'PJ_BASS_SYMP': '0', 'PJ_IMPOUT': '1', 'PJ_IMPDUMP': dump,
-                                                   'PJ_BODY_GRID': str(grid), 'PJ_SEAT': str(seat)})
+                                                   'PJ_BODY_GRID': str(grid), 'PJ_SEAT': str(seat),
+                                                   'PJ_BODY_B1_SPLIT': '1'})  # (the split is the modes' alone)
             return np.fromfile(dump)
     for inst, seat in (('contrabass', 0), ('cello', 0), ('viola', 0), ('violin', 0), ('viola', 14), ('violin', 5), ('cello', 20)):
         g, m = imp(inst, 1, seat), imp(inst, 0, seat)
@@ -2393,7 +2398,7 @@ def bowed_body_modes():
         for grid in (1, 0):
             wav = os.path.join(d, f'{grid}.wav')
             run(['-inst', 'cello', '-seq', 'on 48 90 wait 0.6 on 55 90 wait 0.05 off 48 wait 0.5 off 55 on 57 100 wait 0.4 off 57 wait 0.5', '-o', wav],
-                env={'PJ_BODY_GRID': str(grid), 'PJ_BOW_BANDS': '1'})
+                env={'PJ_BODY_GRID': str(grid), 'PJ_BOW_BANDS': '1', 'PJ_BODY_B1_SPLIT': '1'})  # (the split: the modes' alone)
             x.append(wavfile.read(wav)[1].astype(float))
     n = min(len(x[0]), len(x[1]))
     e = 10 * math.log10(np.sum((x[0][:n] - x[1][:n]) ** 2) / np.sum(x[0][:n] ** 2))

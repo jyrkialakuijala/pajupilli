@@ -97,7 +97,7 @@ void BassBody::prepare() {
     buildLobes();  // (none on the grid)
     return;
   }
-  modes_ = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, airKs_, postBehind(d_), sides_, plugs_});
+  modes_ = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, airKs_, postBehind(d_), sides_, plugs_, holeK_});
   zr_.assign(modes_->groups.size(), BodyModes::v16{});
   zi_.assign(modes_->groups.size(), BodyModes::v16{});
   std::memset(phi_, 0, sizeof phi_);
@@ -134,8 +134,8 @@ double strongest(const BodyModes& m, double fs, int o, double lo, double hi, dou
 }  // namespace
 
 void BassBody::dumpModes(double air) const {  // (tests, PJ_BODY_MODES_DUMP: each mode under 1 kHz, its f-hole and bass foot energies, its shift with the air x1.1)
-  const auto m = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air), postBehind(d_), sides_, plugs_});
-  const auto m2 = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air * 1.1), postBehind(d_), sides_, plugs_});
+  const auto m = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air), postBehind(d_), sides_, plugs_, holeK_});
+  const auto m2 = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air * 1.1), postBehind(d_), sides_, plugs_, holeK_});
   auto list = [&](const BodyModes& mm, int o, std::vector<std::pair<double, double>>& out) {
     for (int k = 0; k < mm.modes; ++k) {
       const BodyModes::Group& G = mm.groups[k / 16];
@@ -165,13 +165,13 @@ void BassBody::dumpModes(double air) const {  // (tests, PJ_BODY_MODES_DUMP: eac
 }
 
 double BassBody::airHz(double air) const {
-  const auto m = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air), postBehind(d_), sides_, plugs_});
+  const auto m = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air), postBehind(d_), sides_, plugs_, holeK_});
   return strongest(*m, fs_, 1, 20, 700, 15);  // (the lowest within 15 dB of the strongest out of the f-holes: the cello's
                                              // 96 Hz at -11.9 dB; the violin's B1- at 372 Hz the strongest)
 }
 
 double BassBody::b1Hz(double air) const {
-  const auto m = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air), postBehind(d_), sides_, plugs_});
+  const auto m = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air), postBehind(d_), sides_, plugs_, holeK_});
   const double a0 = strongest(*m, fs_, 1, 20, 700, 15);
   return strongest(*m, fs_, 8, 1.3 * a0, 2.2 * a0);  // (the bass foot's velocity)
 }
@@ -827,7 +827,7 @@ float BassBody::stepOne(float bassFoot, float trebleFoot) {
     const float ph = d_.holeCells >= 3 ? 0.25f * press[s][kBridgeI - 1] + 0.5f * press[s][kBridgeI] + 0.25f * press[s][kBridgeI + 1]
                                        : press[s][kBridgeI];
     plugPh_[s] = ph;
-    const float a = (ph + push_[s]) * kPlugArea * kPlugInvM;  // (push_: Bass::setFhole; 0 as before)
+    const float a = (ph + push_[s]) * kPlugArea * kPlugInvM * holeK_;  // (push_: Bass::setFhole; 0 as before; holeK_: setHoles)
     const float q = 0.5f * kPlugArea * a;
     accel += q;
     fhole_ += q;

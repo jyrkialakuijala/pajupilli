@@ -44,6 +44,7 @@ struct BodyParams {
   float postBehind;        // the post's place (the design's, or PJ_POST_BEHIND)
   bool sides;              // PJ_AIR_SIDES
   bool plugs = false;      // the f-holes' plugs as inputs and outputs too (BassBody::setPlugs)
+  float holeK = 1;         // the f-holes' size: their air's inverse mass x (BassBody::setHoles)
   bool operator<(const BodyParams& o) const;
 };
 

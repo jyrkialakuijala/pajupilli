@@ -1360,6 +1360,16 @@ new [O]: a before and after renders the commit before.
      `PJ_SINGER_VIB_UNDO=0`: not; `PJ_SINGER_LINE_LOG=1` prints each long high note's figures. Après un rêve,
      Gute Nacht and O Mistress Mine have no such note (roughness at most 0.18, never let go under a plain next
      note); a four-bar test (E5 over F-A-C-F, then C major): 28 cents at 6.6 s to 2 cents by 7.4 s.
+   - 2026-12-07, the owner: "let's only consider the vibrato to be taken away if it is the same note to be held --
+     it doesn't need to be perfect in the sense of dissonance, that is just one way to choose the note if more than
+     one qualifies". So: any long high held note with a vibrato and a little-vibrated next note may be the one;
+     a roughness let go is no longer required, it ranks (length x (0.2 + the roughness let go)) and times the
+     removal; without one the vibrato goes `PJ_SINGER_VIB_UNDO_AT` 0.6 of the way through. Après un rêve: the
+     F5 at 103.8 s (2.4 s long), from 105.1 s. Gute Nacht: no long high note. Not yet heard.
+   - Found and gone round 2026-12-07: a burst at "pour m'enfuir" (Après un rêve, 1:06, the owner heard it), the
+     voice 4000 times its size for 30 ms: the French uvular r straight into a nasal (src/puhuja/CHANGES.md).
+     The singer makes such an r at the soft palate (`PJ_SINGER_UVULAR_NASAL_X` 0.60). `PJ_SINGER_BURST_LOG=1`
+     prints each phrase's largest raw sample against its mean: now 9 to 19 in the three songs.
 3. **The lungs and the breath plan,** with the plosive breath. (H7)
 4. **The time is the singer's** (section 12, row 1): one sung pass, rehearsal, consonants on their landmarks; the five
    languages' missing sounds; the intelligibility check. (H3, H9, H10)
