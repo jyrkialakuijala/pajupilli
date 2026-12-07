@@ -2227,6 +2227,7 @@ void Piano::hammer(Key& k) {
     }
   }
   k.force = total;
+  if (total > 0) ++k.contactN, k.contactPeak = std::max(k.contactPeak, total);
   // (The hammer falls back: its weight and the action's spring.)
   k.vh -= dt_ * (total / mh + 30.0f);
   k.eta += dt_ * k.vh;
@@ -2237,6 +2238,9 @@ void Piano::hammer(Key& k) {
     if (k.eta < lowest - 5e-4f) {
       k.hammerOn = false;
       k.force = 0;
+      static const bool kLog = knob("PJ_PIANO_CONTACTLOG", 0) != 0;  // (the blow's contact, for measurements)
+      if (kLog) std::fprintf(stderr, "contact key %d %.3f ms peak %.2f N\n", int(&k - key_), 1e3 * k.contactN * dt_, k.contactPeak);
+      k.contactN = 0, k.contactPeak = 0;
     }
   }
 }

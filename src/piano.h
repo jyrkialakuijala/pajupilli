@@ -408,6 +408,8 @@ class Piano {
     float eta = 0, vh = 0, force = 0;  // its place (m, from the strings' rest) and speed
     float una = 0;        // (its stroke's soft pedal)
     bool hammerOn = false;
+    int contactN = 0;      // (PJ_PIANO_CONTACTLOG: the samples the felt pressed in this blow, its peak force)
+    float contactPeak = 0;
     bool hasDamper = true, damperDown = true;
     bool noSym = false;
     // (a string with no damper ringing in sympathy, not from its own stroke: the bridge's motion reaches it

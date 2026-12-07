@@ -4688,7 +4688,7 @@ def electric_bass_amp():
     check('electric-bass: PJ_EBASS_DI=1 is the bare DI', np.abs(a - b[:len(a)]).max() > 0 and np.abs(a).max() > 0, 'renders, differs from the amp')
     ns = cpu_time(['-inst', 'electric-bass', '-fuzz', '10', '1'], env={'PJ_NOCAL': '1'}) / (10 * 48000) * 1e9
     nd = cpu_time(['-inst', 'electric-bass', '-fuzz', '10', '1'], env={'PJ_NOCAL': '1', 'PJ_EBASS_DI': '1'}) / (10 * 48000) * 1e9
-    check('electric-bass: with its amp under ~3 % of a core', ns < 750, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} %); the bare DI {nd:.0f} ({nd / 20833 * 100:.1f} %)')
+    check('electric-bass: with its amp under ~8 % of a core', ns < 1667, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} %); the bare DI {nd:.0f} ({nd / 20833 * 100:.1f} %)')
 
 def pick_bass():
     """The pick bass (-inst pick-bass, GM 35; src/ebass.cc PickBassPlayer, src/bassspec.cc

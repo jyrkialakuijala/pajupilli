@@ -2155,6 +2155,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
   static const float kJazzLarynx = float(knobD("PJ_SINGER_JAZZ_LARYNX", -0.5));
   const bool jazzSchool = style_ == kJazz || style_ == kBebop || style_ == kBallad || style_ == kFolk;
   if (salt_) s.seedNoise(salt_);  // (a second singer: its own breath noise and drift)
+  s.seedNose(streamSeed(Stream::kSingerNose, salt_));  // (each singer its own nose: puhuja's LINE_NTREE cells)
   if (gVoiceTry) voice(s, *gVoiceTry, nullptr);
   else voice(s, kVoices[voice_], &tensionMap(voice_), jazzSchool && !noLevel_ ? kJazzLarynx : 0.0f);
   std::vector<int> keys;

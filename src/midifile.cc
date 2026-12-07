@@ -1228,6 +1228,7 @@ struct Part {
   std::set<std::pair<int, long>> slaps;
   // The grand's strike place per note (key, tick) -> 1/n (src/pianostrike.h, PJ_PIANO_STRIKENOTE).
   std::map<std::pair<int, long>, float> strikes;
+  std::map<std::pair<int, long>, char> strikeWhy;  // (why each has its place: NoteStrikes::why, for the strike log)
   // A bass's left hand (bassplan.h): how it plays a note (key, tick).
   std::map<std::pair<int, long>, BassStroke> bassStrokes;
   // A solo bowed part (violin, viola, cello, contrabass, fiddle) read by the director (src/director.h
@@ -6936,6 +6937,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           NoteStrikes ns = planNoteStrikes(all, id, base, style, qs.empty() ? 0.5 : qs[qs.size() / 2]);
           std::fprintf(stderr, "  piano   %2d: the strike place note by note: %s\n", id / 128 + 1, ns.summary.c_str());
           p.strikes = std::move(ns.at);
+          p.strikeWhy = std::move(ns.why);
         }
         std::fprintf(stderr, "  (the strike places planned in %.0f ms)\n", 1e3 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
       }
@@ -10257,7 +10259,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (!it->second.strikes.empty())  // (the grand's strike place for this note: src/pianostrike.h)
             if (auto st = it->second.strikes.find({e.a, long(e.tick)}); st != it->second.strikes.end())
               for (int q = 0; q < it->second.ens->size(); ++q)
-                if (auto* pp = dynamic_cast<PianoPlayer*>(&it->second.ens->player(q))) pp->strikeNext(st->second);
+                if (auto* pp = dynamic_cast<PianoPlayer*>(&it->second.ens->player(q))) {
+                  const auto w = it->second.strikeWhy.find(st->first);
+                  pp->strikeNext(st->second, w != it->second.strikeWhy.end() ? w->second : 0);
+                }
           if (!it->second.slaps.empty() && it->second.ens->size() > 0 && it->second.slaps.count({e.a, long(e.tick)}))
             if (auto* bp = dynamic_cast<BassPlayer*>(&it->second.ens->player(0))) bp->slapNext();
           if (!it->second.bassStrokes.empty() && it->second.ens->size() > 0 && !e.thump)
@@ -10411,6 +10416,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (e.a == 80)  // the pizzicato switch (General Purpose 5, on from 64): a bowed string's keys plucked (Performer::setPizzicato)
             for (auto& [id, p] : parts)
               if (id / 128 == ch && p.ens) p.ens->all(&Performer::setPizzicato, e.b >= 64 ? 1.0 : 0.0);
+          if (e.a == 81)  // col legno (General Purpose 6): under 43 off, under 86 tratto (the wood drawn), else battuto (struck)
+            for (auto& [id, p] : parts)
+              if (id / 128 == ch && p.ens) p.ens->all(&Performer::setColLegno, e.b < 43 ? 0.0 : e.b < 86 ? 1.0 : 2.0);
           if (e.a == 82)  // the Rotary's switch (as the digital rotary speaker's default): stop, slow, fast
             for (auto& [id, p] : parts)
               if (hears(id, p) && std::strcmp(p.inst->family, "tonewheel") == 0)

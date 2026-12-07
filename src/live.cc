@@ -353,6 +353,7 @@ int runLive(const Instrument& inst, const LiveOptions& o, Ensemble& player) {
   }
   Controls ctl(player, inst, o);
   ctl.init();
+  startPianoStrikeLog();  // (the grand's keys and their strike places, printed off the audio thread; PJ_PIANO_STRIKELOG=0: off)
   if (!o.kitOnKeys) std::fprintf(stderr, "ensemble: %s\n", player.describe().c_str());
   if (o.kit)
     std::fprintf(stderr, "drum kit on the %s (General MIDI keys%s):\n%s", o.kitOnKeys ? "keys and pads" : "pads",

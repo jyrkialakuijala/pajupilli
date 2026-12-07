@@ -232,6 +232,8 @@ enum class Stream : uint16_t {
   kBodyBankVoice = 222,  // bodybank.h BodyBank::init by Bass::seed (a bowed body's upper resonances drawn by the voice: two violins of a quartet no longer alike; kBodyBank's 7 + seat before)
   kBodyTwist = 223,  // bass.cc Bass::twistInit (the top's twisting modes, the twist and CBR: their frequencies and Q within the design's ranges; PJ_BODY_TWIST; by the voice)
   kSingLineWander = 224,  // singline.cc SingLine::solve (each row's own small wander, SingerDesign.md 3.8; by the singer and the row; 222 at first, which kBodyBankVoice holds)
+  kSingerNose = 225,  // jazzsinger.cc JazzSinger (puhuja's Synth::seedNose: the nose's uneven cells, LINE_NTREE; by the singer: a harmony singer's nose its own)
+  kCallNose = 226,  // bandwords.cc speakCall (puhuja's Synth::seedNose: the shouting player's nose; by the speaker, alike for one speaker's calls)
 };
 
 }  // namespace pajupilli

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 #include "knob.h"
 #include "pianostriketrim_data.h"
@@ -50,6 +52,33 @@ double rough(double f1, double f2) {
 }
 double strikeX(int midi, double n) { return pianoMidStrikeAt(midi, 0.125, n); }
 }  // namespace
+
+bool strikeSetOld() {
+  static const bool kOld = [] {
+    const char* v = std::getenv("PJ_PIANO_STRIKESET");
+    return v && (std::strcmp(v, "old") == 0 || std::strcmp(v, "4") == 0);
+  }();
+  return kOld;
+}
+
+int strikeNLo() {
+  static const int k = std::max(2, int(std::lround(knob("PJ_PIANO_STRIKEMIN", kStrikeNLo))));
+  return k;
+}
+int strikeNHi() {
+  static const int k = std::max(strikeNLo(), int(std::lround(knob("PJ_PIANO_STRIKEMAX", kStrikeNHi))));
+  return k;
+}
+
+std::vector<double> strikeCandidates(double base) {
+  std::vector<double> c;
+  if (strikeSetOld()) c = {7, 8, 10, 12};
+  else
+    for (int n = strikeNLo(); n <= strikeNHi(); ++n) c.push_back(n);
+  if (std::find(c.begin(), c.end(), base) == c.end()) c.push_back(base);
+  std::sort(c.begin(), c.end());
+  return c;
+}
 
 double strikeRoughness(int key, double n, const std::vector<std::pair<int, double>>& context) {
   const Partials me = partials(key, strikeX(key, n));
@@ -113,9 +142,34 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
   static const double kHyst = knob("PJ_PIANO_STRIKEHYST", 0.02);
   static const bool kStep = knob("PJ_PIANO_STRIKESTEP", 0) != 0;
   static const double kTau = knob("PJ_PIANO_STRIKETAU", 1.5);  // (s: a sounding note's weight falls so with its age)
-  std::vector<double> cands = {7, 8, 10, 12};
-  if (std::find(cands.begin(), cands.end(), base) == cands.end()) cands.push_back(base);
-  std::sort(cands.begin(), cands.end());
+  const std::vector<double> cands = strikeCandidates(base);
+  const bool oldSet = strikeSetOld();
+  // (PJ_PIANO_STRIKESTEP with the old four: one place along them a change. With 1/5 .. 1/20 a step in n is uneven, 1/5 ->
+  // 1/6 the hammer 35 mm along a 1 m string, 1/19 -> 1/20 3 mm, and the low partials' levels (~ n pi x) move by log x: a
+  // step is a reach in x, the places within PJ_PIANO_STRIKESTEPRATIO (1.25: 1/8 -> 1/10 or 1/7, as the old four's steps)
+  // of the present one, the least rough of them.)
+  static const double kStepRatio = knob("PJ_PIANO_STRIKESTEPRATIO", 1.25);
+  // (PJ_PIANO_STRIKEPRIOR p: a bowl round the piece's place (1/8 unless chosen by the key), p log2 (n / base)^2 added to
+  // the score: with the richness below the score is nearly straight in log n, and would jump from end to end)
+  static const double kPrior = knob("PJ_PIANO_STRIKEPRIOR", oldSet ? 0 : kStrikePriorDefault);
+  // (the bowl's centre, 1/c: PJ_PIANO_STRIKECENTRE c; 0 (the default): the piece's place when the key chose one
+  // (PJ_PIANO_STRIKEMODE), else kStrikeCentreDefault inside the range, clamped to it)
+  static const double kCentre = knob("PJ_PIANO_STRIKECENTRE", 0);
+  const double centre = kCentre > 0 ? kCentre : base != 8 ? base
+                        : std::clamp(kStrikeCentreDefault, double(strikeNLo()), double(strikeNHi()));
+  // (PJ_PIANO_STRIKERICH w, the owner 2026-12-07: "some bias in spectral selection should favor the more rich spectra,
+  // because those are going to be less favorable from the information point of view, but can still sound more
+  // interesting". The roughness alone prefers the places that take partials away (1/5, 1/6: dull, sparse); a place's
+  // richness, q = ln (its effective number of partials / the piece's place's), is taken off its relative roughness, w
+  // times: w 0.1 lets a place 10 % richer (q 0.1) win over one 1 % less rough.)
+  static const double kRich = knob("PJ_PIANO_STRIKERICH", oldSet ? 0 : kStrikeRichDefault);
+  static const bool kStats = knob("PJ_PIANO_STRIKESTATS", 0) != 0;  // (the candidates' mean r and q, in the summary)
+  struct { std::vector<double> r, q, cr, cq; std::vector<int> cn; int n = 0; } st;
+  st.cr.assign(cands.size(), 0.0);
+  st.cq.assign(cands.size(), 0.0);
+  st.cn.assign(cands.size(), 0);
+  st.r.assign(cands.size(), 0.0);
+  st.q.assign(cands.size(), 0.0);
   std::vector<StrikeNote> all = allIn;
   std::stable_sort(all.begin(), all.end(), [](const StrikeNote& a, const StrikeNote& b) { return a.on < b.on; });
   const double look = std::clamp(quarter, 0.4, 1.0);
@@ -125,12 +179,14 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
   std::map<std::pair<int, long>, float> chosen;  // (this part's notes decided so far)
   int planned = 0, changed = 0, dissonant = 0;
   std::map<double, int> count;
+  std::map<char, int> reasons;
   double cost = 0;
   for (size_t i = 0; i < all.size(); ++i) {
     const StrikeNote& me = all[i];
     if (me.part != part || pianoMidStrikeShare(me.key) <= 0) continue;
     ++planned;
     double n = cur[me.key];
+    char why = style ? 'h' : 's';
     if (style) {
       // The context: the notes sounding at its start (and struck with it), those coming next.
       struct Ctx { int key; double w; double x; };
@@ -168,6 +224,7 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
           }
       if (!consonant) {
         ++dissonant;
+        why = 'd';
       } else if (sound != harmony[me.key] || harmony[me.key] == 0) {
         // Each partial's roughness against the context, then each candidate's: its partials' amplitudes at that place.
         const Partials p0 = partials(me.key, 0.125);
@@ -177,22 +234,53 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
           for (int a = 0; a < p0.n; ++a)
             for (int b = 0; b < o.n; ++b) R[a] += c.w * o.a[b] * rough(p0.f[a], o.f[b]);
         }
-        double score[8] = {}, best = 1e30, now = 0;
-        int bi = 0;
-        for (size_t c = 0; c < cands.size(); ++c) {
+        // (the candidates' roughness over the piece's place's, r; their spectra's richness, q = ln (the effective number of
+        // partials, e^ (their powers' entropy)) over the piece's place's; the score r (1 + prior) - w q)
+        const size_t nc = cands.size();
+        std::vector<double> raw(nc, 0.0), q(nc, 0.0), score(nc, 0.0);
+        const int ci = int(std::find(cands.begin(), cands.end(), n) - cands.begin());
+        const int bc = int(std::find(cands.begin(), cands.end(), base) - cands.begin());
+        for (size_t c = 0; c < nc; ++c) {
           const Partials p = partials(me.key, strikeX(me.key, cands[c]));
-          for (int a = 0; a < p.n; ++a) score[c] += p.a[a] * R[a];
-          if (score[c] < best) best = score[c], bi = int(c);
-          if (cands[c] == n) now = score[c];
-        }
-        if (best < now * (1 - kHyst)) {
-          double to = cands[bi];
-          if (kStep) {  // (one step along the candidates towards it)
-            const int ci = int(std::find(cands.begin(), cands.end(), n) - cands.begin());
-            to = cands[ci + (bi > ci ? 1 : -1)];
+          double h = 0;
+          for (int a = 0; a < p.n; ++a) {
+            raw[c] += p.a[a] * R[a];
+            const double pw = p.a[a] * p.a[a];
+            if (pw > 1e-300) h -= pw * std::log(pw);
           }
-          if (to != n) ++changed;
-          n = to;
+          q[c] = h;  // (ln of the effective number of partials)
+        }
+        double best = 1e30, now = 0;
+        int bi = 0;
+        why = 'z';
+        if (raw[bc] > 0) {
+          for (size_t c = 0; c < nc; ++c) {
+            const double r = raw[c] / raw[bc];
+            q[c] -= q[bc] * (c != size_t(bc));
+            const double L = std::log2(cands[c] / centre);
+            score[c] = r - kRich * (c == size_t(bc) ? 0 : q[c]) + kPrior * L * L;
+            if (kStats) st.r[c] += r, st.q[c] += c == size_t(bc) ? 0 : q[c];
+          }
+          if (kStats) ++st.n;
+          for (size_t c = 0; c < nc; ++c) {
+            if (cands[c] == n) now = score[c];
+            // (a step: with the old four the next place along them, with 1/5 .. 1/20 the reach in x)
+            if (kStep && !oldSet && std::fabs(std::log(cands[c] / n)) > std::log(kStepRatio) + 1e-9) continue;
+            if (score[c] < best) best = score[c], bi = int(c);
+          }
+          why = cands[bi] == n ? 'b' : 'y';
+          if (best < now * (1 - kHyst)) {
+            double to = cands[bi];
+            if (kStep && oldSet) to = cands[ci + (bi > ci ? 1 : -1)];  // (one step along the candidates towards it)
+            if (to != n) ++changed, why = 'c';
+            n = to;
+          }
+          if (kStats) {  // (the place the note takes: its roughness and richness over the piece's place's)
+            const int k = int(std::find(cands.begin(), cands.end(), n) - cands.begin());
+            st.cr[k] += raw[k] / raw[bc];
+            st.cq[k] += k == bc ? 0 : q[k];
+            ++st.cn[k];
+          }
         }
         cost += 1;
         harmony[me.key] = sound;
@@ -200,7 +288,9 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
     }
     cur[me.key] = n;
     chosen[{me.key, me.tick}] = float(n);
+    out.why[{me.key, me.tick}] = why;
     ++count[n];
+    ++reasons[why];
   }
   out.at = chosen;
   char b[160];
@@ -210,6 +300,34 @@ NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& allIn, int part, doub
   for (const auto& [n, c] : count) {
     std::snprintf(b, sizeof b, " 1/%g %d", n, c);
     out.summary += b;
+  }
+  // (why the notes have their places)
+  {
+    static const char* const kWhy[][2] = {{"c", "moved"}, {"b", "kept as the best"}, {"y", "kept within the hysteresis"},
+                                          {"d", "kept in a dissonant setting"}, {"h", "kept, the harmony unchanged"},
+                                          {"z", "kept, nothing sounding"}, {"s", "no choice by the style"}};
+    out.summary += "\n    (why:";
+    for (const auto& w : kWhy)
+      if (reasons.count(w[0][0])) {
+        std::snprintf(b, sizeof b, " %s %d,", w[1], reasons[w[0][0]]);
+        out.summary += b;
+      }
+    out.summary.back() = ')';
+  }
+  if (kStats && st.n > 0) {
+    std::snprintf(b, sizeof b, "\n    (over %d choices, each place's mean roughness / the piece's place's, and q:", st.n);
+    out.summary += b;
+    for (size_t c = 0; c < cands.size(); ++c) {
+      std::snprintf(b, sizeof b, " 1/%g %.3f %+.2f", cands[c], st.r[c] / st.n, st.q[c] / st.n);
+      out.summary += b;
+    }
+    out.summary += ")\n    (the places taken, how often and their mean roughness / the piece's place's and q:";
+    for (size_t c = 0; c < cands.size(); ++c)
+      if (st.cn[c]) {
+        std::snprintf(b, sizeof b, " 1/%g %d %.3f %+.2f", cands[c], st.cn[c], st.cr[c] / st.cn[c], st.cq[c] / st.cn[c]);
+        out.summary += b;
+      }
+    out.summary += ")";
   }
   (void)cost;
   return out;

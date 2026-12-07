@@ -74,6 +74,7 @@ SpokenCall speakCall(CallWord w, int who, double strength, std::uint64_t seed) {
   static const double kPress = knob("PJ_CALL_PRESS", 1.5), kAdd = knob("PJ_CALL_ADDUCT", 0.85), kOpen = knob("PJ_CALL_OPEN", 0.05), kPitch = knob("PJ_CALL_PITCH", 0);
   Synth s(48000);
   s.seedNoise(seed);
+  s.seedNose(streamSeed(Stream::kCallNose, uint32_t(who & 3)));  // (the speaker's own nose, the same at each of their calls)
   if (q.woman != 0) s.setVoiceBlend(q.woman);
   s.setCarrier(puhuja::Carrier::String);
   s.setFormantMotion(puhuja::FormantMotion::Planned);

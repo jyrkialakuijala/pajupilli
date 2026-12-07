@@ -43,11 +43,37 @@ PieceStrike choosePieceStrike(const std::vector<StrikeNote>& all);
 
 struct NoteStrikes {
   std::map<std::pair<int, long>, float> at;  // (key, tick) -> 1/n, every planned note
+  // (key, tick) -> why it has its place (for the strike log, PJ_PIANO_STRIKELOG): 'c' chosen, moved there (the least rough,
+  // richness and the bowl weighed); 'b' kept, the best; 'y' kept, a better place within the hysteresis; 'd' kept in a
+  // dissonant setting; 'h' kept, the harmony at the key unchanged; 'z' kept, nothing sounding; 's' no choice, the style
+  std::map<std::pair<int, long>, char> why;
   std::string summary;
 };
 // One piano part's notes' places (part: its id in StrikeNote::part); `base`: the place the piece has without this (8, or
 // the piece's); `style`: false where its roughness is the music's (jazz, blues, rock): every note at base.
 NoteStrikes planNoteStrikes(const std::vector<StrikeNote>& all, int part, double base, bool style, double quarter);
+
+// The score (2026-12-07). The roughness alone is nearly a straight line in the spectrum's richness (over eight Yamaha
+// pieces each place's mean roughness over 1/8's 0.83-0.96 at 1/5, 1.05-1.21 at 1/20): it takes the dullest place in
+// range (1/5 80 % of the notes over 1/5 .. 1/20; 1/8 97 % over 1/8 .. 1/24). So each place is scored
+//   r - PJ_PIANO_STRIKERICH (0.4) q + PJ_PIANO_STRIKEPRIOR (0.1) log2 (n / centre)^2,
+// r its roughness over the piece's place's, q ln (its effective number of partials, e^ the entropy of their powers, over
+// the piece's place's): the owner, "favor the more rich spectra". The bowl round PJ_PIANO_STRIKECENTRE (the piece's
+// place when the key chose one, else 1/12, inside 1/8 .. 1/24) keeps the nearly straight score from jumping to an end.
+// Over 1/8 .. 1/24 the places taken: 1/8 19 % (with the dissonant settings' kept notes), 1/11-1/13 22 %, 1/14-1/17 50 %,
+// 1/18-1/19 7 %, 1/20 and up under 1 %. PJ_PIANO_STRIKESTATS 1: the means and the places taken, printed.
+// The per-note chooser's candidates (with `base` among them): every 1/n in the range, or with PJ_PIANO_STRIKESET=old the
+// first four, 1/7, 1/8, 1/10, 1/12.
+// The range: PJ_PIANO_STRIKEMIN .. PJ_PIANO_STRIKEMAX, every whole n between (the owner, 2026-12-07: "hammer can be
+// 1/8..1/24 spectral choise"; rows to 1/5 .. 1/32, past them the end rows).
+constexpr int kStrikeNLo = 8, kStrikeNHi = 24;
+constexpr double kStrikeCentreDefault = 12;  // (the bowl's centre without a piece's place, by measurement)
+int strikeNLo();
+int strikeNHi();
+constexpr double kStrikePriorDefault = 0.1;   // (PJ_PIANO_STRIKEPRIOR's default, by measurement)
+constexpr double kStrikeRichDefault = 0.4;   // (PJ_PIANO_STRIKERICH's default, by measurement)
+bool strikeSetOld();
+std::vector<double> strikeCandidates(double base);
 
 // The roughness of one note's partials at the place 1/n against a context (for tools and the log): the tested rows.
 double strikeRoughness(int key, double n, const std::vector<std::pair<int, double>>& context);

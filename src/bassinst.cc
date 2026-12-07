@@ -1159,6 +1159,7 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   body_[s] = curBody_ > 0 ? curBody_ : velocity, bodyT_[s] = 0;
   on_[s] = true;
   strokeT_[s] = newStroke ? 0 : 0.5;
+  b.unbounce(s);  // (a bounce is asked note by note: strike)
   // (a new stroke not accented lands, Bass::landNext: the weight settles over 0.6 x the stroke's ease-in (15 .. 80 ms),
   // the bow at half its speed as it touches; an accent, 100 and over, bites as before: the weight first. PJ_BOW_LAND,
   // the share of the ease-in; 0: the old start)
@@ -1920,6 +1921,26 @@ void BowPlayer::strike(int midi, int velocity) {
     b.setBowAt(bowAt_);
     static const bool kLog = std::getenv("PJ_BOW_LOG") != nullptr;  // (tests)
     if (kLog) say(stderr, "spiccato string %d at %.3f m from the frog: bounce %.1f Hz\n", s, bowAt_, b.bounceHz(s));
+  }
+  // Spiccato and sautille on the rigid bow (PJ_SPICCATO_DRAWN; Bass::bounce: the contact force drawn, not solved):
+  // a short, detached note in a fast passage (its own length under PJ_SPICCATO_LEN, from the director's cue, or the
+  // last key's; the keys within PJ_SPICCATO_IOI) at the bow's spiccato point (0.45-0.6 of the hair). Where the notes
+  // come slower than the bow's bounce there (bounceHz: the violin's ~13.5 Hz) each is dropped and rebounds: spiccato,
+  // the hair on the string half the bounce's period, off it after (the string rings). Faster, the bow is kept in its
+  // bounce by the notes: sautille, in contact 0.6 of each note's time, hardly leaving the string (0.1 x the weight).
+  static const bool kDrawn = knob("PJ_SPICCATO_DRAWN", 0) > 0;
+  if (kDrawn && !spicc_ && !chord && !harmonic && sounding == 0 && ioi < kSpIoi) {
+    const double own = cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : prevLen_;
+    if (own < kSpLen) {
+      bowAt_ = std::clamp(bowAt_, 0.45 * b.hairLength(), 0.6 * b.hairLength());
+      b.setBowAt(bowAt_);
+      const double fb = b.bounceHz(s);
+      const bool sautille = ioi < 0.8 / fb;
+      if (sautille) b.bounce(s, 1.3, 0.6 * ioi, 0.1);
+      else b.bounce(s, kSpPeak, std::min(0.5 / fb, 0.6 * ioi), 0.0);
+      static const bool kLog = std::getenv("PJ_BOW_LOG") != nullptr;  // (tests)
+      if (kLog) say(stderr, "%s string %d: bounce %.1f Hz, notes every %.0f ms\n", sautille ? "sautille" : "spiccato", s, fb, 1000 * ioi);
+    }
   }
   if (stop)
     for (int t = 0; t < 4; ++t)

@@ -104,8 +104,12 @@ class TransmissionLine {
   // The walls' total volume velocity (cm^3/s): the yielding tissue moves with
   // the pressure, and radiates (the throat and cheeks carry a voice bar).
   float wallFlow() const {
+    // (16 partial sums over the whole blocks, zero past n: the one running sum kept it scalar, 2 % of a render)
+    float part[kBlock] = {};
+    for (int b = 0; b < blocks_ * kBlock; b += kBlock)
+      for (int i = 0; i < kBlock; ++i) part[i] += sWall_[b + i] * wallV_[b + i];
     float s = 0;
-    for (int k = 0; k < n_; ++k) s += sWall_[k] * wallV_[k];
+    for (int i = 0; i < kBlock; ++i) s += part[i];
     return s;
   }
   float pressureAt(int k) const { return p_[k]; }
@@ -151,6 +155,18 @@ class TransmissionLine {
   int glideLeft_ = 0;
   alignas(64) float aTarget_[kMaxSections] = {};
   alignas(64) float aStep_[kMaxSections] = {};  // per-substep area ratio
+  // 1 / a and sqrt(a), gliding with a by their own ratios (exact at each setAreas): coefficients() runs every substep
+  // of a glide, and its square roots and divisions were most of its cost (2026-11-25).
+  alignas(64) float invA_[kMaxSections] = {};
+  alignas(64) float sqrtA_[kMaxSections] = {};
+  alignas(64) float invStep_[kMaxSections] = {};
+  alignas(64) float sqrtStep_[kMaxSections] = {};
+  void exactRoots() { for (int k = 0; k < n_; ++k) { invA_[k] = 1.0f / a_[k]; sqrtA_[k] = std::sqrt(a_[k]); } }
+  void glideStep() {  // one substep of the glide, then the coefficients
+    --glideLeft_;
+    for (int k = 0; k < n_; ++k) { a_[k] *= aStep_[k]; invA_[k] *= invStep_[k]; sqrtA_[k] *= sqrtStep_[k]; }
+    coefficients();
+  }
   float rrInv_ = 0, lrInvDt_ = 0;  // the lips' load
   // How open the lips are for radiation (0: a rigid end). Only a true closure
   // (under ~0.03 cm^2) is sealed; a labial fricative's 0.1 cm^2 radiates.
@@ -265,7 +281,7 @@ class VocalTractLine {
   void setCsAspLp(float hz, float mix) { csAspA_ = 1.0f - std::exp(-6.2831853f * hz * dt_); csAspMix_ = mix; }
   // NASAL agent32 (round AD): the nasal walls' radiation x s (1: as before); the nasal line's HF loss bandwidth (Hz)
   void setNasalRad(float s) { nasRadScale_ = s; }
-  void setNasalHfBw(float bw) { nasal_.setHfLoss(bw, nasHfFc_); }
+  void setNasalHfBw(float bw) { nasal_.setHfLoss(bw, nasHfFc_); if (nasSplit_) nasR_.setHfLoss(bw, nasHfFc_); }
   // NASAL agent32: the nasal passage's port / cavity / nostril areas (cm^2; < 0: LINE_NASAL_PORT_A / _CAVITY_A / LINE_NOSTRIL_A)
   void setNasalGeom(float portA, float cavA, float nostA, float endX = -1.0f, float endA = 8.0f);  // endX >= 0: from endX cm on, endA (an open end there)
   // NASAL2 agent33 (round AE): the velum port's coupling point on the oral line moves to `frac` of the oral tract (from
@@ -306,7 +322,10 @@ class VocalTractLine {
   float output() const { return out_; }  // the radiated sound, anti-aliased
   const TransmissionLine& oral() const { return oral_; }
   float velumArea() const { return an_; }  // the velum's opening as the nasal branch sees it (cm^2)
-  void reseed(uint64_t s) { fixedRng_.reseed(s); }  // PUHUJA_SEED: the frication noise starts over from s
+  void reseed(uint64_t s) { fixedRng_.reseed(s); }
+  // (pajupilli: CHANGES.md 2026-12-07) The nose trees' unevenness drawn on this seed (0: the fixed one), now if the
+  // line is built, else when it is. Not the frication noise's reseed: a nose is redrawn only between sounds.
+  void setNoseSeed(uint64_t s) { noseSeed_ = s; if (nTree_) ntreeInit(); }  // PUHUJA_SEED: the frication noise starts over from s
 
  private:
   float noise();
@@ -390,6 +409,34 @@ class VocalTractLine {
   float winMin_[32] = {}, winSum_[32] = {}, winMinOld_ = 0, winSumOld_ = 0; int winI_ = 0, winN_ = 0;  // (LINE_NOISE_SOFT_WIN_MS)
   float softA_ = -1.0f; int softK_ = -1;  // the area and place a substep ago (is the constriction opening?)
   Rng fixedRng_{1611686018427387904ull};  // the frication noise's generator (rng.h)
+  // LINE_NASAL_SPLIT (owner 2026-12-03: "the nose has many resonances ... it likely will improve the 'ng' sound and 'n'
+  // and 'm'"): the septum splits the nose at the choanae into two passages that are never quite alike (Dang & Honda
+  // 1996: the asymmetry adds pole-zero pairs). nasal_ is then the nasopharynx and the left passage, nasR_ the right
+  // passage, fed from nasal_'s section nasKb_ (the last of the port) through a junction slug like the velum's. Each
+  // passage has its own maxillary sinus and nostril; both nostrils radiate. Last, so the members before keep their place.
+  TransmissionLine nasR_;
+  bool nasSplit_ = false;
+  int nasKb_ = 0, nasRSinK_ = -1;
+  float uBr_ = 0, brG_ = 0, brOri_ = 0;
+  void nasalAreas(float portA, float cavA, float nostA, float endX, float endA, bool glide);
+  void nasalSinuses(float vx1, float vx2, float qx, bool init);
+  // LINE_NTREE (owner 2026-12-06: "the nose could have a chain of resonators with various Q and frequency, at least 4th
+  // order, probably better if it would be a binary tree of resonators where the Q would always double ..." and "let's
+  // try different noses"): a binary tree of Helmholtz resonators, LINE_NTREE levels (0: none; 4 by default), hung off each nasal passage
+  // at LINE_NTREE_AT cm. Node i (breadth first: its children 2i+1, 2i+2) has a neck from its parent's volume (the
+  // root's: the line's section) into its own volume. The leaves spread over LINE_NTREE_OCT octaves around
+  // LINE_NTREE_F; every node sits at the middle of its leaves' range (log frequency). Level l: Q = LINE_NTREE_Q x
+  // LINE_NTREE_QR^l, volume = LINE_NTREE_V x LINE_NTREE_VR^l. Each node's own resonance (its neck and volume alone)
+  // is its frequency; coupled, the tree's poles and zeros move from them. Last, so the members before keep their place.
+  struct NTree { int n = 0, k = -1; TransmissionLine* line = nullptr; std::vector<float> u, p, dtOverM, invDen, cInv; };
+  NTree ntree_[2];  // one per passage (split), else ntree_[0] alone
+  int nTree_ = 0;
+  void ntreeInit();
+  // (pajupilli, singing: CHANGES.md 2026-12-07, the nose's own draw) 0: the trees' unevenness from the fixed seeds,
+  // as upstream; else from one generator on this seed, both sides in turn: each singer its own nose (setNoseSeed).
+  uint64_t noseSeed_ = 0;
+  void ntreeFlows();
+  void ntreePressures();
 };
 
 }  // namespace puhuja

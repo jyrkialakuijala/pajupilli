@@ -356,6 +356,37 @@ a dissonant setting left), the left hand 254 / 34; Träumerei 107 / 68 1/7 / 1/8
 (the director reads its triplets as swung jazz: the style limit); 5-38 changes of place a part. What the ear calls fitting
 may be the body (B's 1/10), not the roughness (C's 1/7): the pair is for the owner.
 
+**Sixteen places, 1/5 .. 1/20 (2026-12-07).** The owner: "try 1/N where N is [5..20] for spectral matching", then
+"some bias in spectral selection should favor the more rich spectra, because those are going to be less favorable from
+the information point of view, but can still sound more interesting". The per-note choice (C) now weighs every 1/n, n 5
+.. 20 (`PJ_PIANO_STRIKESET=old`: the first four), each level-matched by its rows (`tools/pianotrim.py --attack -j N`; at
+C3-A4 and velocities 24-104 within 0.5 dB, rms 0.1-0.2). At the same velocity, against 1/8: 1/5 partials 2-4 -4 dB,
+partial 5 -40..-70 dB, the centroid at A4 v80 491 Hz against 552; 1/20 partials 2-4 +5..+9 dB, 5-15 +5..+13, the centroid
+844 Hz, a soft blow 5 dB quieter (its row plays C4 v8 at v23). Pitch within 0.1 c, the decay unchanged, no instability
+at either end (the model has no contact-time readout; a far place's longer contact is not checked). The roughness alone
+is almost straight in the spectrum's richness: over eight Yamaha pieces 1/5 took 80 % of the notes. So the score is
+r - w q + p log2(n / base)^2: r the roughness over the piece's place's, q ln(the effective number of partials, e^ their
+powers' entropy, over the piece's place's), w `PJ_PIANO_STRIKERICH` 0.5, p `PJ_PIANO_STRIKEPRIOR` 0.1 (a bowl: with w
+alone the straight score jumps to 1/20). The distribution: 1/5 5 %, 1/6-1/7 7 %, 1/8 32 % (most in dissonant settings,
+kept), 1/9-1/10 6 %, 1/11-1/13 40 %, 1/14-1/15 9 %, 1/16 and over none; 1/5 now taken only where it removes 23-30 % of the
+roughness (a tempered third's rubbing 5th partial). `PJ_PIANO_STRIKESTEP` with the sixteen: a reach in x
+(`PJ_PIANO_STRIKESTEPRATIO` 1.25), not a step in n. `PJ_PIANO_STRIKESTATS` 1: the means and the places taken.
+`PJ_PIANO_STRIKELOG` (on live, off in renders, 1 everywhere): each key down, its place and why ("grand C4 v55 strike 1/12
+chosen, moved", "kept: dissonant setting", "kept: harmony unchanged", "kept: jazz, blues or rock, no choice"). Off by
+default as before; not heard yet.
+
+**The middle hammers heavier, by default (2026-12-07).** The owner: "we need to get the C4 domain plastic hammers to sound
+more realistic, perhaps with a bit more weight on them, let's add 10 % weight in that area, and 2 % harder hammers".
+`PJ_PIANO_MIDMH` 1.1 and `PJ_PIANO_MIDMHFELT` 0.2078 (the felt x 1.1^0.2078 = 1.02) by default, over the middle's span
+(pianoMidStrikeShare: fully D3-A4, in from A2, out by F5; C4 near its centre); `PJ_PIANO_MIDMH=1`: as before. The keys
+played by their refitted row (kPianoMidMhVel, against the light hammers): levels within 0.25 dB at D3-A4, velocities
+24-100 (the same velocity untrimmed +0.25..+0.41 dB at C4). At C4, level-matched: contact 4.08 -> 4.23 ms at v40, 2.92
+-> 3.02 at v64, 2.21 -> 2.33 at v100 (peak force +6 %, +4 %, +1 %; `PJ_PIANO_CONTACTLOG` 1 prints each blow); partials
+2-4 -0.9 dB at every velocity; partials 5-15 -15 dB at v40 (p5 -44 -> -57, p6 -42 -> -65 dB under the fundamental),
+-1.4 at v64, -0.6 at v100: a soft blow much rounder above the 4th partial, louder ones a little darker. The strike-place
+rows compose with it (1/5, 1/12, 1/20 against 1/8 with the heavier hammers within 0.6 dB but D3 v24, -1.4..-1.6).
+Listening: `listen/1207/strike/midhammer-{before,after}.wav` (Für Elise 0-45 s), `midhammer-traumerei-*.wav`.
+
 **The "plastic" attack, D.** Each a knob, off; each level-matched by its own rows (the same tool).
 
 1. *A graded nap* (`PJ_PIANO_NAPGRADE` g, `PJ_PIANO_NAPLAYERS` 6, `PJ_PIANO_NAPCENTRE` c): the nap not one loose layer

@@ -118,6 +118,33 @@ A change with no entry here is a mistake.
   dictionary +317, pairs -80, total +237, noise about +-65; not an independent gate). Here: the lead singer's
   tests all pass (with PJ_SINGER_HARMONY=0 the unsung E-flat 4 +4.1 dB over its floor, was +2.4). A scat line
   with thirds, old against new: 0.3-0.4 dB louder, peak 0.86 -> 0.91. Heard: "sounds very good" (2026-12-06): kept.
+- Brought up to date 2026-12-07, code and knobs (the author: "integrate puhuja changes again"): the sources are now
+  puhuja's `33675d2`, merged with this copy's own changes. Taken: the speed work (`ba3e3b8`: the line's 1 / a and
+  sqrt(a) gliding with the areas, the wall flow in 16 partial sums, the folds' lane sums as a tree), the nose in two
+  passages (`8ceb91d`, LINE_NASAL_SPLIT 1) and its tree of air cells (`a8dc730`, LINE_NTREE 4, "new2" by the
+  author's ear), the comments of `fb02316` and `d638a4d` (references named only in benchmarking.md), the generator
+  port of `5a4de93` (its rng.h is this copy's byte for byte) and the knobs 488-517 of `33675d2` (29 moved; searched
+  with the nose split and, from 501, the tree: the earlier knobs were searched without them). How: a three-way merge
+  of each file, the base `be11668` (the last code taken) with every knob set to this copy's value, so that only this
+  copy's own changes could meet upstream's. They met in 14 places, all resolved for this copy's own: the plain
+  closure (folds.h, larynx.cc/.h, puhuja.cc/.h, string.cc), the thickening off (STRING_BULGE 0, STRING_BULGE_HZ 600,
+  no STRING_BULGE_HZ@f: upstream's d3a1995 is still not taken), the frication noise from rng.h alone (line.cc/.h:
+  upstream keeps its first generator by default, LINE_NOISE_RNG 0, a hand-made one this project does not use), and
+  one comment (string.cc: upstream's wording, this copy's "off at 0"). Upstream moved `nasalScale_ = nasalScale` in
+  VocalTractLine::init; the merge took that as is. Checked: of 3787 knobs in puhuja's 33675d2 every one equals this
+  copy's but this copy's own (STRING_BULGE, STRING_BULGE_HZ, its @f, LINE_NOISE_RNG; LINE_TALL_* this copy's only);
+  every file equals upstream's but for this copy's own changes. Motivation as above: the author wants upstream's
+  speech model under the singers. Judged by: puhuja's search on speech (after 500 knobs on the new nose against
+  cfef3e8: dictionary +131, pairs -130, total +2, noise about +-65: the nose not yet better there by the score, the
+  author's ear chose it) and, here, the lead singer's tests (all pass; the harmony-off E-flat 4 +8.5 dB over its
+  floor). A singer's render costs 17 % more (8.5 -> 9.9 s user for a 17 s line; upstream: the split about +15 %).
+  A sung line, old against new: the levels the same to 0.1 dB, the bands within 0.2 dB (scat, no nasals; the
+  difference signal -4.7 dB); words full of m, n and ng the same. Heard (a line of words full of m, n and ng, old
+  against new, with the tree alone off, the split alone off, both off): "after has more nasality feeling in them";
+  "more nasality is probably ok here, let's pretend it is ok for now" (2026-12-07): kept, the nose as upstream's.
+  Of the five (old, new, no tree, no split, the old nose with the new knobs): "puhuja-nose-words-after.wav is
+  best": the full new nose, split and tree.
+  If it is to go for the singers alone: LINE_NTREE 0 and LINE_NASAL_SPLIT 0 rendered as puhuja-nose-words-*.wav.
 - 29 more 2026-12-07 (the author: "bring the new "knobs" parameters from puhuja to pajupilli"): the values of
   puhuja's `33675d2` ("Forced-choice knob search, pass 2, knobs 488-517 deployed, both voices": 29 moved, 1
   stayed; made default by the author). Copied by name as before: each changed knob's old value checked equal to
@@ -515,6 +542,19 @@ What to try in speech.
 - Judged by: the ladder pppp .. ffff on one note, mezzo and baritone: every mark within 1 cent. Heard in a song
   with the rest of the day's singer work: "approved!" (2026-12-07).
 - For puhuja: as it is (an API call; the default the speaker's).
+
+### 2026-12-07: each voice its own nose
+- Motivation: the nose's tree of cells (LINE_NTREE, taken today) draws its cells' unevenness from rng.h on a fixed
+  seed per side, at the line's building, so every voice has the same nose: a lead singer and the harmony singer under
+  it, or two players calling at once, were one nose twice. This project gives no two voices one stream.
+- Change: `line.h/.cc`: `VocalTractLine::setNoseSeed(uint64_t)`, `noseSeed_`: 0 keeps the fixed seeds (upstream's
+  nose); else one generator on the seed draws both sides in turn, now if the line is built, else when it is (never
+  with the frication noise's reseeds, which come while it sounds). `puhuja.h`: `Synth::seedNose(uint64_t)`. Speech
+  unchanged (never set). pajupilli: the singer seeds it by `streamSeed(Stream::kSingerNose, singer)`, the band's
+  calls by `streamSeed(Stream::kCallNose, speaker)` (one speaker's calls the same nose, as one person's).
+- Judged by: the lead singer's tests pass; a bluegrass piece's calls (2 in words, the "hey", the whoop and
+  yee-haw) render finite. Heard only with the nose sync above (in its "after", kept 2026-12-07).
+- For puhuja: a seed for the anatomy beside PUHUJA_SEED (a speaker's nose), if it wants speakers of its own.
 
 ## The form of an entry
 

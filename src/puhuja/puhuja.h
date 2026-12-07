@@ -311,9 +311,9 @@ class Synth {
   // syllable, whose articulators do not reach the vowel)
   struct Expr { double t; float press, vibCents, vibHz; float cents = 0; float open = 0; float adduct = 1; float neutral = 0; float front = 0; float tall = 0; };
   void setExpression(std::vector<Expr> e) { expr_ = std::move(e); exprI_ = 0; }
-  // Kokoro mode: a reference reading's profile guides rhythm, pitch and level (prosody.h); nullptr: puhuja's own.
+  // Reference prosody: a reference reading's profile guides rhythm, pitch and level (prosody.h); nullptr: puhuja's own.
   void setProsodyGuide(ProsodyGuide* g) { prosodyGuide_ = g; }
-  // Kokoro mode: the reference's gap after the given input word (1-based as setWord; 0: before the first word), ms; < 0: none.
+  // Reference prosody: the reference's gap after the given input word (1-based as setWord; 0: before the first word), ms; < 0: none.
   float prosodyPauseMs(int sourceWord) const;
   float baseF0() const { return baseF0_; }
 
@@ -358,7 +358,7 @@ class Synth {
     float level = 1;   // voicing (and frication noise) multiplier
     float prosody = 1;  // the prosodic part of the level alone (arc, accent, stress, function word): the line's lung-pressure factor
     float ms = 0;      // absolute duration (plosives: closure), 0 = table
-    float wordMs = 0;  // the planned total of the word's tokens (same units; Kokoro mode's word rhythm, 0 unknown)
+    float wordMs = 0;  // the planned total of the word's tokens (same units; the reference profile's word rhythm, 0 unknown)
     float press = 1;   // vowels: glottal opening multiplier (< 1 pressed, > 1 lax)
     bool flap = false;  // a d said as a tap (English t/d between vowels)
     unsigned char dctx = 0;  // a d's context for the line's d knobs (english.cc, D agent9 round J; 0: none)
@@ -472,6 +472,9 @@ class Synth {
   // noise (rng_, shared) and the line's frication noise, starts from seed instead of the built-in states, so two
   // draws of the same text differ by a seed, not by a nudge to an unrelated knob (review dsp.md 3, evaluation.md).
   void seedNoise(uint64_t seed);
+  // (pajupilli, singing: CHANGES.md 2026-12-07) The nose's own draw (LINE_NTREE's uneven cells) on this seed, so that
+  // two voices sounding at once have noses of their own; 0: the fixed nose. Before the voice sounds.
+  void seedNose(uint64_t seed) { line_.setNoseSeed(seed); }
   // ... and starts over at each input line, from the seed and the line (key: a hash of its text), when the line's
   // sounds begin: a word's random numbers no longer depend on the words before it in its shard. Its waveform still
   // does (the folds' state carries over): the same 20 words after two other prefixes, per-word SNR 7-10 dB with or
@@ -543,7 +546,7 @@ class Synth {
   float splineAt(int param, double t) const;
   void resolveF1(float target, double tTarget);
   void addLabel(const Token& tok);
-  // Kokoro mode (prosody.h): a reference reading's rhythm and melody imposed on
+  // Reference prosody (prosody.h): a reference reading's rhythm and melody imposed on
   // the tokens through the guide, for comparison. The hook is prosodyOverride.
   void prosodyOverride(Token* tok);
   ProsodyGuide* prosodyGuide_ = nullptr;

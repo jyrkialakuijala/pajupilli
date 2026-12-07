@@ -13,6 +13,9 @@
 #include <cstdio>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstring>
 
@@ -143,6 +146,57 @@ static double gPieceStrike = 0;
 void setPianoPieceStrike(double n) { gPieceStrike = n; }
 double pianoPieceStrike() { return gPieceStrike; }
 // (the grand's common strike place: -hammer_pos, or PJ_PIANO_STRIKE)
+// (the strike log: a ring the note-ons write a slot of (fetch_add on the head, the slot's ticket stored last) and the
+// printer reads in order; when it falls a ring behind, lines are dropped rather than the audio thread waiting)
+namespace {
+struct StrikeLine { int midi, vel; float played, x, want, share; char src, why; };
+constexpr unsigned kStrikeLogN = 512;
+StrikeLine gStrikeLine[kStrikeLogN];
+std::atomic<unsigned> gStrikeTicket[kStrikeLogN];
+std::atomic<unsigned> gStrikeHead{0}, gStrikeTail{0};
+std::atomic<bool> gStrikeLive{false};
+void printStrikeLine(const StrikeLine& l) {
+  static const char* kName[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+  const char* why = l.why == 'c' ? "chosen, moved (the least rough, richness weighed)" : l.why == 'b' ? "kept: still the best"
+                    : l.why == 'y' ? "kept: a better place within the hysteresis" : l.why == 'd' ? "kept: dissonant setting"
+                    : l.why == 'h' ? "kept: harmony unchanged" : l.why == 'z' ? "kept: nothing sounding with it"
+                    : l.why == 's' ? "kept: jazz, blues or rock, no choice" : "planned";
+  const char* src = l.src == 'n' ? why : l.src == 'p' ? "the piece's (by its key)" : l.src == 'k' ? "PJ_PIANO_MIDSTRIKE"
+                    : "the grand's own (nothing planned)";
+  char b[200];
+  int k = std::snprintf(b, sizeof b, "grand %s%d v%d strike 1/%.3g %s", kName[l.midi % 12], l.midi / 12 - 1, l.vel, 1 / l.x, src);
+  if (l.want > 0 && l.want != 8 && l.share < 0.999f)  // (a key at the middle's edge: the place blended towards the chosen one by its share)
+    k += std::snprintf(b + k, sizeof b - k, " (1/%.3g at share %.2f)", l.want, l.share);
+  if (std::fabs(l.played - l.vel) >= 0.05f) std::snprintf(b + k, sizeof b - k, ", played v%.1f", l.played);
+  std::fprintf(stderr, "%s\n", b);
+}
+}  // namespace
+
+void startPianoStrikeLog() {
+  if (knob("PJ_PIANO_STRIKELOG", 1) == 0 || gStrikeLive.exchange(true)) return;
+  std::thread([] {
+    for (;;) {
+      unsigned t = gStrikeTail.load(std::memory_order_relaxed);
+      while (gStrikeTicket[t % kStrikeLogN].load(std::memory_order_acquire) == t + 1) {
+        printStrikeLine(gStrikeLine[t % kStrikeLogN]);
+        gStrikeTail.store(++t, std::memory_order_release);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }).detach();
+}
+
+static void logStrike(const StrikeLine& l) {
+  static const double kLog = knob("PJ_PIANO_STRIKELOG", -1);
+  const bool live = gStrikeLive.load(std::memory_order_relaxed);
+  if (kLog == 0 || (kLog < 0 && !live)) return;
+  if (!live) { printStrikeLine(l); return; }  // (a render: printed at once, nothing real-time waits on it)
+  const unsigned t = gStrikeHead.fetch_add(1, std::memory_order_relaxed);
+  if (t - gStrikeTail.load(std::memory_order_acquire) >= kStrikeLogN) return;  // (the printer a ring behind: dropped)
+  gStrikeLine[t % kStrikeLogN] = l;
+  gStrikeTicket[t % kStrikeLogN].store(t + 1, std::memory_order_release);
+}
+
 static double pianoCommonStrike() { return gHammerPos > 0 ? gHammerPos : knob("PJ_PIANO_STRIKE", 0.125); }
 
 bool setPianoTuning(const std::string& name) {
@@ -335,13 +389,17 @@ static PianoDesign designFor(const Instrument& inst) {
   // PJ_PIANO_MIDSTRIKE n: the hammers strike there at 1/n of the speaking length (7, 8, 9, 10, 12; 0: the common place, 1/8).
   // PJ_PIANO_NAPGRADE g: the nap graded, its deepest layer g x the surface's (0: one loose layer).
   // PJ_PIANO_NAPCENTRE c: where the one layer's stiffness lies among the graded ones' (0.5: the middle; 1: the deepest).
-  // PJ_PIANO_MIDMH m: the middle hammers m x heavier (1: as they are), their felt x m ^ PJ_PIANO_MIDMHFELT (5: x 1.6 at 1.1,
-  // keeping their blow as short as the lighter's).
+  // PJ_PIANO_MIDMH m: the middle hammers m x heavier, their felt x m ^ PJ_PIANO_MIDMHFELT. 1.1 and 0.2078 (felt x 1.02) by
+  // default since 2026-12-07, the owner: "we need to get the C4 domain plastic hammers to sound more realistic, perhaps
+  // with a bit more weight on them, let's add 10 % weight in that area, and 2 % harder hammers"; their keys played by
+  // the stroke that keeps each its level (kPianoMidMhVel). 1: as before. (The trial of 2026-12-04: 1.1 with the felt
+  // exponent 5, x 1.6, the blow as short as the lighter's.)
   // PJ_PIANO_UNEVEN u: a key's strings met unevenly, the face up to u x PJ_PIANO_UNEVENGAP (m) further at a string and its
   // felt x 1 +- u x PJ_PIANO_UNEVENHARD: the whole keyboard.)
   if (!bright) {
     static const double kMidStrike = knob("PJ_PIANO_MIDSTRIKE", 0), kGrade = knob("PJ_PIANO_NAPGRADE", 0);
-    static const double kMidMh = knob("PJ_PIANO_MIDMH", 1), kMidMhK = fastPow(kMidMh, knob("PJ_PIANO_MIDMHFELT", 5));
+    static const double kMidMh = knob("PJ_PIANO_MIDMH", kPianoMidMhDefault);
+    static const double kMidMhK = fastPow(kMidMh, knob("PJ_PIANO_MIDMHFELT", kPianoMidMhFeltDefault));
     static const double kUneven = knob("PJ_PIANO_UNEVEN", 0);
     for (int midi = kPianoStrikeLo; midi <= kPianoStrikeHi; ++midi) {
       PianoKey& s = d.key[midi - 21];
@@ -859,11 +917,15 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   // (the middle's attack, PJ_PIANO_MIDSTRIKE / _STRIKEMODE / _STRIKENOTE, _NAPGRADE, _MIDMH, _UNEVEN: the key's strike place
   // set for this blow, and each change's row first, then the rows above as before)
   double vWant = velocity;
+  char strikeSrc = 0, strikeWhyNow = 0;  // (for the strike log: 'n' planned for the note, 'p' the piece's, 'k' the knob's, 'o' the grand's own)
+  double strikeWant = 0;
   if (grand) {
     static const double kMidStrike = knob("PJ_PIANO_MIDSTRIKE", 0), kGrade = knob("PJ_PIANO_NAPGRADE", 0);
-    static const double kMidMh = knob("PJ_PIANO_MIDMH", 1), kUneven = knob("PJ_PIANO_UNEVEN", 0);
+    static const double kMidMh = knob("PJ_PIANO_MIDMH", kPianoMidMhDefault), kUneven = knob("PJ_PIANO_UNEVEN", 0);
     static const bool kAttackTrim = knob("PJ_PIANO_ATTACKTRIM", 1) != 0;
     const int midi = key + kLowest;
+    strikeSrc = strikeNext_ > 0 ? 'n' : gPieceStrike > 0 ? 'p' : 'o';
+    strikeWhyNow = strikeNext_ > 0 ? strikeWhy_ : 0;
     if ((strikeNext_ > 0 || gPieceStrike > 0) && pianoMidStrikeShare(midi) > 0) {
       const double want = strikeNext_ > 0 ? strikeNext_ : gPieceStrike;
       if (want != strikeN_[key]) {
@@ -873,6 +935,9 @@ void PianoPlayer::noteOn(int midi, int velocity) {
     }
     strikeNext_ = 0;
     const double n = strikeN_[key] > 0 ? strikeN_[key] : kMidStrike;
+    if (strikeSrc == 'o' && kMidStrike > 0) strikeSrc = 'k';
+    if (pianoMidStrikeShare(midi) <= 0) strikeSrc = 'o';
+    strikeWant = strikeSrc == 'o' ? 0 : n;
     if (kAttackTrim) {
       vWant = pianoStrikeTrimVelocity(midi, vWant, n);
       if (kGrade > 1) {  // (the rows for the one layer's stiffness in the middle and the deepest; between, a blend)
@@ -905,6 +970,8 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   static const double kBrightTop = knob("PJ_BRIGHT_TOPSPEED", 7);
   const bool bright = std::strcmp(m_.instrument().name, "bright-piano") == 0;
   const double hs = hammerSpeed(played, dyn_, grand ? kTop : up ? kUpTop : bright ? kBrightTop : 5.35);
+  if (strikeSrc)
+    logStrike({midi, velocity, float(played), float(m_.piano().strikeAt(key)), float(strikeWant), float(pianoMidStrikeShare(midi)), strikeSrc, strikeWhyNow});
   m_.piano().strike(key, hs * (1 - 0.25 * nearer_));
   m_.actionKnock(key, hs * (1 - 0.25 * nearer_));
   // The hammered dulcimer's tremolo (PJ_DULCIMER_ROLL, 1): a note the director says sounds 1 s or more (kCueOwnLen)

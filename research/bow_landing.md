@@ -61,3 +61,21 @@ ms, kick 1.9-2.2 in 1.5 ms, release 3 ms, decay 30 ms), under 0.6 s martelé (1.
   cello old 0.96 / 25 / -14.0; collé 1.96 / 6 / +10.2; martelé 1.76 / 13 / +8.0; fouetté 2.19 / 6 / +9.7.
   The pinch delays the sound 6 (collé) / 10 ms (martelé).
 - To hear: violin_accents_{old,colle,martele,fouette}, cello_accents_*, quartet_land2 / quartet_bite (listen/1206).
+
+## The strokes (the owner's list, 2026-12-07)
+
+Had: détaché, legato and slurs, portato (director), unmeasured tremolo, the sounding point (sul tasto .. ponticello),
+the landing, the bites (martelé, collé, fouetté), stage 2's thrown spiccato (off: stage 2 not trusted). Missing:
+détaché lancé / porté, son filé as a stroke, slurred and flying staccato, Viotti bowing, brushed spiccato, sautillé,
+ricochet / jeté, arpeggio ricochet, saltato, col legno (battuto, tratto), gettato, coup de talon, fingered tremolo,
+bariolage played (the director only names it).
+
+**Drawn bounce (`PJ_SPICCATO_DRAWN`, 0 until heard; `Bass::bounce`)**: on the rigid bow, the contact force drawn as
+one half sine per note, peak 1.5 x the stroke's weight over half the bow's bounce period at the spiccato point
+(bounceHz from the stick's spring and mass: the violin ~11.5 Hz at 0.45 of the hair), then off (the string rings);
+the bow at the stroke's speed throughout. Notes faster than 0.8 x the bounce rate: sautillé, contact 0.6 of each
+note's time, 1.3 x, the hair never quite off (0.1 x). Chosen for a short (< 0.16 s) detached note within 0.25 s of
+the last. The first note of a passage is not bounced in -seq (no cue: the last key's length unknown).
+- **[M]** violin D major at 8 notes a second: the level's dip within each note 9.2 -> 11.8 dB; at 13 a second
+  (spiccato still: 75 ms > 0.8 / 11.5 Hz) 9.0 -> 7.9.
+- To hear: listen/1207 violin_8ps_*, violin_15ps_*, cello_8ps_* (plain / spiccato).

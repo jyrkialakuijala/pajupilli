@@ -31,6 +31,12 @@ void setPianoHammerPos(double share);
 // 0: none, the common place or PJ_PIANO_MIDSTRIKE). Set before the piece plays.
 void setPianoPieceStrike(double n);
 double pianoPieceStrike();
+// The grand's strike log (the owner, 2026-12-07: "as keys are pressed for grand piano -- print out the piano keys and which
+// hammer position was chosen for the key at key down"): at each key down one line to stderr, "grand C4 v64 strike 1/10
+// planned". PJ_PIANO_STRIKELOG 1: on everywhere, 0: off; unset: on when playing live, off in renders. Live (src/live.cc
+// calls this once, before the audio starts): the lines queued lock-free by the audio thread and printed by a thread of
+// their own, so a print never holds up a period.
+void startPianoStrikeLog();
 
 bool grandPiano(const Instrument& inst);  // -inst grand-piano, upright-piano: a PianoModel (among the string instruments)
 
@@ -199,7 +205,8 @@ class PianoPlayer : public Performer {
   void sostenuto(int cc);
   // (-play) The next note's strike place in the grand's middle register, 1/n at full share (the per-note choice:
   // PJ_PIANO_STRIKENOTE, src/pianostrike.h); taken by that note.
-  void strikeNext(double n) { strikeNext_ = n; }
+  // `why`: the plan's reason (NoteStrikes::why), for the strike log.
+  void strikeNext(double n, char why = 0) { strikeNext_ = n, strikeWhy_ = why; }
 
  private:
   int fold(int midi) const;
@@ -220,6 +227,7 @@ class PianoPlayer : public Performer {
   double t_ = 0;       // the player's clock (s)
   double nearer_ = 0;  // (an upright's soft pedal)
   double strikeNext_ = 0;  // (the next note's strike place, 1/n; 0: the piece's)
+  char strikeWhy_ = 0;     // (... and why, for the strike log)
   double strikeN_[Piano::kKeys] = {};  // (each key's strike place as last set, 1/n; 0: as built)
   // (the hammered dulcimer's tremolo on a long note, src/roll.h: the roll, its first stroke's velocity, its draws)
   MalletRoll roll2_;

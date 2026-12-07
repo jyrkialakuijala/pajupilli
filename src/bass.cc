@@ -1491,6 +1491,7 @@ void Bass::reset() {
   wingAcc_ = 0;
   ux_ = vx_ = xt_ = vxt_ = 0;
   bank_.reset();
+  twist_.reset();  // (the twisting modes: a NaN kept there reset the voice at every block, no sound again)
   body_.reset();
 }
 
@@ -2902,7 +2903,12 @@ void Bass::stepStrings() {
       // the one stage did. Elsewhere one stage, the arm and the hand together, as before.
       static const bool kBrush = knob("PJ_ARCO_BRUSH", 0) > 0;
       static const int kLandMode = int(knob("PJ_BOW_LAND_MODE", 2));
-      if (s.biting) {  // (the bite: biteNext)
+      if (s.bouncing) {  // (the bounce: bounce())
+        s.bounceClock += dt;
+        s.bowV = s.bowVm = s.bowVTo;
+        const float u = s.bounceClock / s.bounceOn;
+        s.bowF = s.bowFm = s.bowFTo * (u < 1 ? std::max(s.bounceFloor, s.bouncePk * std::sin(float(M_PI) * u)) : s.bounceFloor);
+      } else if (s.biting) {  // (the bite: biteNext)
         s.biteClock += dt;
         const float t = s.biteClock - s.biteTp, vTo = s.bowVTo;
         if (t < 0) s.bowV = 0;
@@ -2935,8 +2941,8 @@ void Bass::stepStrings() {
         s.bowV += s.bowK * (s.bowVTo - s.bowV);
         s.bowVm = s.bowV;
       }
-      if (s.biting) {
-        // (the bite's weight: above)
+      if (s.biting || s.bouncing) {
+        // (the bite's, the bounce's weight: above)
       } else if (s.landing) {  // (landing: the weight in two stages, no corner at the touch; then as any stroke)
         static const float kTrack = float(knob("PJ_BOW_LAND_TRACK", 0));
         if (kLandMode == 2) {  // (the weight from nothing to the stroke's over the landing: 0: linear, 1: smoothstep, 2: sine-in)
@@ -2967,7 +2973,7 @@ void Bass::stepStrings() {
         s.bowOn = false;
         nThrown_[si] = false;
         s.bowF = s.bowFm = 0;
-        s.landing = s.biting = false;
+        s.landing = s.biting = s.bouncing = false;
         drive[0] = drive[1] = 0;
       } else {
         // The string's velocity under the hair, along the stroke, after this

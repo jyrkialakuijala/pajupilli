@@ -222,11 +222,32 @@ class Bass {
   // click: the stored pull let go as one corner), then the weight let go to the stroke's in `rel` s ("pronation must
   // release instantaneously at the moment of breakaway") and the speed back to the stroke's over `decay` s. pinch 0:
   // thrown (fouette): the weight there at the touch, let go at once, the bow already fast.
+  // On a string the bow is on already, it bites at once: pinch > 0 stops the bow there and pinches anew (a staccato in
+  // one bow, a hooked stroke), pinch 0 is an impulse inside the stroke (the speed kicked, the weight x press let go in
+  // rel: a Viotti's accent); the weight goes on from where it is.
   void biteNext(int s, double press, double pinch, double kick, double acc, double rel, double decay) {
     Str& t = str_[s];
     t.nBite = true, t.nBiteP = float(press), t.nBiteTp = float(pinch), t.nBiteK = float(kick), t.nBiteAcc = float(acc);
     t.nBiteRel = float(rel), t.nBiteDecay = float(decay);
+    if (t.bowOn) {
+      t.nBite = false, t.landing = t.bouncing = false, t.landT = 0;
+      t.biting = true, t.biteFree = pinch <= 0, t.biteClock = 0;
+      t.biteP = float(press), t.biteTp = float(pinch), t.biteK = float(kick), t.biteAcc = float(acc), t.biteRel = float(rel), t.biteDecay = float(decay);
+      if (pinch <= 0) t.bowF = t.bowFm = t.bowF * float(press);
+    }
   }
+  // Bounce on string s from now (the owner's paste of 2026-12-07 on the strokes: spiccato, "the bow drops onto the
+  // string from a small height and rebounds after each note"; sautille, "a very rapid, involuntary bounce in the middle
+  // of the bow"): the hair on the string as one half sine of the contact force, `peak` x the stroke's weight over `on`
+  // s (about half the bow's bounce period there, bounceHz), then off it (`floor` x the weight: 0 off, a little: the
+  // hair brushing it) until the next note bounces again; the bow at the stroke's speed throughout. The rigid bow's
+  // bounce: the stick's own motion is not solved, its contact force is drawn (stage 2's throwBow solves it).
+  void bounce(int s, double peak, double on, double floor) {
+    Str& t = str_[s];
+    t.bouncing = true, t.bouncePk = float(peak), t.bounceOn = float(std::max(0.004, on)), t.bounceFloor = float(floor), t.bounceClock = 0;
+    t.landT = 0, t.nBite = false, t.biting = t.landing = false;
+  }
+  void unbounce(int s) { str_[s].bouncing = false; }
   void landNext(int s, double t, double arrive) { str_[s].landT = float(t), str_[s].landArrive = float(arrive); }
   // The hair's tilt, 0 .. 1 (before bow()): flat (0), all of the ribbon on the string, pressed
   // evenly: a loud stroke near the bridge; tilted (1), the stick leaning towards the fingerboard,
@@ -368,6 +389,10 @@ class Bass {
     float biteP = 0, biteTp = 0, biteK = 1, biteAcc = 0, biteRel = 0, biteDecay = 0, biteClock = 0;
     float nBiteP = 0, nBiteTp = 0, nBiteK = 1, nBiteAcc = 0, nBiteRel = 0, nBiteDecay = 0;
     bool biting = false, biteFree = false, nBite = false;
+    // (the bounce, bounce(): the hair on the string as a half sine of bouncePk x the stroke's weight over bounceOn s,
+    // then off by bounceFloor x it until the next; bounceClock from the touch)
+    float bouncePk = 0, bounceOn = 0, bounceFloor = 0, bounceClock = 0;
+    bool bouncing = false;
     double bowDist = 0;
     bool bowOn = false, slipping = true;
     unsigned releases = 0;  // the string's releases from the hair (stick to slip), counted on (BowPlayer's ear)
