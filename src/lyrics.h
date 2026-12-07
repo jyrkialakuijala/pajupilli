@@ -3,12 +3,16 @@
 // ends; an elision "Schad'_um" two syllables on one note), turned into puhuja's phonemes: the consonants before
 // the vowel, the vowel (two for a diphthong), the consonants after it, and whether the syllable carries its
 // word's stress.
-//   German: by its spelling rules (the classical singer's diction: the r rolled, the final b d g unvoiced, the
-//     ich- and ach-sound as h, the unstressed e as the neutral vowel; the long and short vowels by the open or
-//     closed syllable); stress on the stem's first syllable (not on be-, ge-, er-, ver-, zer-, ent-, emp-).
+//   German and Italian: puhuja's readers (the Wiktionary lexicon and its letter rules: the word's sounds as the
+//     reader says it, each with its articulation: ç x ʁ ʏ ɐ, the affricates, ɲ ʎ, the trilled r), the sounds dealt
+//     to the written syllables; a long consonant split between two (prepared on the note before). PJ_LYRICS_LEXICON=0:
+//     the spelling rules below. (German by them: the classical singer's diction: the r rolled, the final b d g
+//     unvoiced, the ich- and ach-sound as h, the unstressed e as the neutral vowel; the long and short vowels by the
+//     open or closed syllable; stress on the stem's first syllable, not on be-, ge-, er-, ver-, zer-, ent-, emp-.)
 //   English: puhuja's own pronunciation (its rules and dictionary edits) of the whole word, its syllables
 //     dealt out to the written ones.
-//   Italian and Latin: by their spelling rules (the vowels pure). French: a few of its rules on the same.
+//   Latin (and Italian with PJ_LYRICS_LEXICON=0): by their spelling rules (the vowels pure). French: a few of its rules
+//   on the same.
 #ifndef PAJUPILLI_LYRICS_H_
 #define PAJUPILLI_LYRICS_H_
 
@@ -23,6 +27,9 @@ enum class LyricLang { kGerman, kEnglish, kItalian, kLatin, kFrench };
 
 struct LyricSyl {
   std::vector<puhuja::Ph> onset, nucleus, coda;  // nucleus: one vowel, or two (a diphthong)
+  // Each sound's articulation as puhuja's reader makes it (place, tongue shape, affricate, trill, its level), one per
+  // phoneme above; empty: the phonemes' own (the spelling rules, English).
+  std::vector<puhuja::Synth::Shape> onsetArt, nucleusArt, codaArt;
   bool wordStart = true, wordEnd = true;
   bool stressed = false;   // its word's stressed syllable
   bool light = false;      // a function word's (an article, a pronoun, a preposition): sung lightly

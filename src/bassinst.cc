@@ -337,7 +337,7 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   // (its whole range, -scale, and its demo phrase, against the bank not felt; a third of an octave each side smoothed;
   // two rounds), at another feel in proportion (dB).
   {
-    static const double kFeel = knob("PJ_BANK_FEEL", 0);
+    static const double kFeel = knob("PJ_BANK_FEEL", 0.7);
     static const bool kEqOn = knob("PJ_BANK_FEEL_EQ", 1) > 0;
     if (bowed_ && kFeel > 0 && kEqOn) {
       static const double kG[4][kEq] = {{+0.4, -0.3, +1.0, -4.5, +5.6, +0.4, -2.2, +0.2},  // (the violin)
@@ -358,14 +358,14 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
       eqOn_ = true;
     }
   }
-  bShare_ = float(knob("PJ_BODY_BEAM", 0.0));
+  bShare_ = float(knob("PJ_BODY_BEAM", 1.0));  // (the beam kept straight ahead, PJ_BODY_BEAM_KEEP: heard better, 2026-12-07)
   if (bShare_ > 0) {
     const double f1 = std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0 ? 1500
                       : std::strcmp(inst.name, "viola") == 0                                         ? 1200
                       : cello                                                                        ? 700
                                                                                                      : 450;
     const double fc[2] = {f1, 2.5 * f1}, ord[2] = {2, 6};
-    static const bool kAhead = knob("PJ_BODY_BEAM_KEEP", 0) > 0;
+    static const bool kAhead = knob("PJ_BODY_BEAM_KEEP", 1) > 0;
     for (int b = 0; b < 2; ++b) {
       bl_[b] = float(1 - std::exp(-2 * M_PI * fc[b] / inst.fs));
       beam_[b] = float(ord[b]);
@@ -385,6 +385,9 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
 void BassModel::resetAir() {
   Tube::resetAir();
   bass_.reset();
+  // (the felt bank's correction and the beam's crossovers: a NaN kept there reset the voice at every block, no sound)
+  std::memset(eqS_, 0, sizeof eqS_);
+  bs_[0] = bs_[1] = 0;
 }
 
 float BassModel::sample() {
@@ -1186,7 +1189,7 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   // under 0.15 s colle (a small, sharp pinch and flick, the bow off at the end), under 0.6 s, or nothing else sounding,
   // martele (a firm pinch, a fast pull let go at the break), a long note's accent fouette (thrown, the weight at the
   // touch, the bow fast). PJ_BOW_BITE 0: the old start; 1 until heard: 0)
-  static const bool kBite = knob("PJ_BOW_BITE", 0) > 0;
+  static const bool kBite = knob("PJ_BOW_BITE", 1) > 0;  // (heard better, 2026-12-07)
   if (kBite && asks(9) && newStroke && !b.bowing(s) && (velocity >= 100 || (cued_ && cue_.v[kCueAccent] >= 0.5)) && !harmonic) {
     static const int kKind = int(knob("PJ_BOW_BITE_KIND", 0));  // (tests: 1 colle, 2 martele, 3 fouette)
     const double len = kKind ? (kKind == 1 ? 0.1 : kKind == 2 ? 0.3 : 1.0) : cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 0.3;
@@ -2037,7 +2040,7 @@ void BowPlayer::strike(int midi, int velocity) {
   // come slower than the bow's bounce there (bounceHz: the violin's ~13.5 Hz) each is dropped and rebounds: spiccato,
   // the hair on the string half the bounce's period, off it after (the string rings). Faster, the bow is kept in its
   // bounce by the notes: sautille, in contact 0.6 of each note's time, hardly leaving the string (0.1 x the weight).
-  static const bool kDrawn = knob("PJ_SPICCATO_DRAWN", 0) > 0;
+  static const bool kDrawn = knob("PJ_SPICCATO_DRAWN", 1) > 0;  // (heard better, 2026-12-07)
   // (the ricochet: thrown once at its group's first note, rebounding lower on each after, in one direction; an
   // arpeggio's across the strings the same)
   const bool groupFirst = kRico && asks(4) && (grp == 1 || grp == 3) && ownLen > 0 && ownLen < kSpLen && ioi < 0.25 && !chord && !harmonic;

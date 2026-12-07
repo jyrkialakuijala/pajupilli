@@ -1308,6 +1308,58 @@ new [O]: a before and after renders the commit before.
      1 dB of before but the mezzo's fff and ffff (+1.5, +1.7). A stand-in: the fold model's closure should
      sharpen with the pressure by itself (section 12, row 2).
    - Seen in the probe, open: the mezzo's A5 sings about 100 cents flat at every pressure, G#5 less.
+   - Heard 2026-12-07, Gute Nacht: "should be more of a continuous line in expression and dynamics, today it is
+     (at least sometimes) just individual stronger notes in volume". Three causes found and built:
+     a syllable's weight moved the level up to 2.4 dB from note to note (3 dB a full weight, which the
+     compressor had halved): now 1 dB (`PJ_SINGER_DYN_WEIGHT_DB`), the weight left to the consonants, the
+     length and the colour; the listening lifted single notes: now a mean over 2 s (`PJ_SINGER_BALANCE_S`); one
+     note marked apart from its neighbours stood 10 dB over its line: now an accent, 0.35 of the step
+     (`PJ_SINGER_DYN_ACCENT`). The level meant steps 0.4 dB between neighbours at the median (1.1 before).
+     Heard: "this sounds good".
+   - Built 2026-12-07, heard "vowels better": the vowels evened in the school's own singing. On one breath the vowels
+     differ by 4 to 17 dB on a key ("oo" and "ee" 4 to 6 dB over "ah" at the median), and not as the notes'
+     practice (src/singer_data.h, practised again today for these two voices) knows them: the classical
+     schools open the mouth their own way. The dynamics practice now sings "uoie@" too on every key at the
+     usual pressure (SingerDynRow::vowel) and the level after the voice takes each vowel's step off
+     (`PJ_SINGER_DYN_VOWEL` 1). Probed: the five vowels within 0.1 dB on a key at the usual pressure (4.5 to
+     14.3 before), within 2.3 dB at a quarter and at twice it, one key 4.1.
+   - Built 2026-12-07, heard "wander seemed ok": the pitch and the vibrato alive. The owner: "sound before vibrato can be
+     fluctuating a few cents, too, now it is surprising too stable, and in vibrato the frequency is not stable,
+     nor the amplitude, both should fluctuate to some extent (but not excessive), perhaps like 6 % the vibrato
+     amplitude should change and the mid frequency could fluctuate 3 cents"; "with blooming and resonances, the
+     vibrato turning points (amplitude) and mid frequency fluctuations will have a complexifying effect". The
+     line's pitch row p now sings (added to the aim): its wander 2 cents over 0.9 s (solved: sd 1.9 c, nine
+     tenths within -3.2 .. +3.1). A row's wander can be a share of where it is pulled (LineRowDef::noiseRel):
+     the vibrato's extent 6 % of itself over 0.35 s (solved: sd 4.6 %, nine tenths within -7 .. +9 %).
+     `PJ_SINGER_PITCH_WANDER`, `PJ_SINGER_LINE_WANDER` scale them. The vibrato's rate does not wander yet.
+   - Built 2026-12-07, heard "beautiful, exactly what I wanted" (the mezzo's held notes): a delayed vibrato grows by doublings (the owner: "it might be nice if it
+     started slower from 0.5 to 1 cent, then from 1 to 2, then from 2 to 4, i.e., exponential slow growth of the
+     vibrato", "until s-curving it to the target level"). The extent is a logistic curve of the urge's whole
+     way from -1 to 1 (`vibGrown`, `PJ_SINGER_VIB_EXP`, from `PJ_SINGER_VIB_START_C` 0.5 cents); the urge
+     rises with `PJ_SINGER_VIB_EXP_TAU` 0.3 s from 0.75 of the delay, quicker where the note has no room. On a
+     3.5 s note: 1 cent at 0.92 s, 2 at 1.00, 4 at 1.10, 8 at 1.20, 16 at 1.34, 24 at 1.54, 30 of 33 at 1.98.
+   - Built 2026-12-07, not yet heard: the mezzo's top in tune. Her A5 on "ah" sang 109 cents flat (G#5 30), her
+     "ee" 82 to 183 cents flat from F#5, at every breath: the tract's sound on the folds, which the sopranos
+     are shielded from throughout (setTractShield). A woman's voice that is not a soprano now gets the shield
+     at her top only (Expr::shield, new in src/puhuja; `PJ_SINGER_TOP_SHIELD` 0.75, from 7 keys under her
+     highest to all of it 3 under), so the voice below is as it was. Probed on keys 72 .. 81, five vowels,
+     three pressures: all within 5 cents. The dynamics practised again with it: every key of the mezzo now in
+     tune down to 23 dB and more under the usual breath (the top two keys had 4 to 6 dB).
+   - Built 2026-12-07, not yet heard: the vibrato taken away again, once in a song (the owner: "once in a song a
+     vibratoed high note can go back in vibrato to no vibrato, if harmony develops during that long note from
+     dissonant to 'perfect harmonic' and the next noted is not vibrated much -- you can consider such a note
+     double decorated"; "can be decided spectrally ... the longest under sharpest dissonance release ... dissonance
+     goes away (through spectral decay, decay, reverbration, or the note ending) -- I am only interested in
+     dissonance against the singers planned harmonics of the vowel being sang"). The roughness (Plomp and
+     Levelt) between the singer's harmonics on that vowel (three formants) and the others' partials as they
+     stand at each moment (struck and plucked notes dying, every note falling off after its end), against a
+     semitone clash at full strength. The note: 1.6 s and more, in the part's upper third of keys, with a
+     vibrato, rough at `PJ_SINGER_VIB_UNDO_ROUGH` 0.1 and more, then under a third of that to its end; the
+     next note's vibrato under `PJ_SINGER_VIB_UNDO_NEXT_S` 1.2 s. One in a song: the longest x the roughest.
+     The vibrato shrinks as it grew (`PJ_SINGER_VIB_UNDO_TAU` 0.3 s), 0.7 s of it sung first, 0.5 s left.
+     `PJ_SINGER_VIB_UNDO=0`: not; `PJ_SINGER_LINE_LOG=1` prints each long high note's figures. Après un rêve,
+     Gute Nacht and O Mistress Mine have no such note (roughness at most 0.18, never let go under a plain next
+     note); a four-bar test (E5 over F-A-C-F, then C major): 28 cents at 6.6 s to 2 cents by 7.4 s.
 3. **The lungs and the breath plan,** with the plosive breath. (H7)
 4. **The time is the singer's** (section 12, row 1): one sung pass, rehearsal, consonants on their landmarks; the five
    languages' missing sounds; the intelligibility check. (H3, H9, H10)

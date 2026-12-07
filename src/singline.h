@@ -60,6 +60,7 @@ struct LineRowDef {
   float noise, noiseTau; // its wander: size (its unit), time scale (s); 0: none
   float speedUp, speedDown;  // limits (unit / s); 0: none
   bool jumps;            // whether it may jump
+  float noiseRel = 0;    // its wander as a share of where it is pulled (a vibrato's extent: +-6 % of itself), beside noise
 };
 const LineRowDef& lineRow(LineRow r);
 

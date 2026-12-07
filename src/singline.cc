@@ -26,10 +26,14 @@ const LineRowDef kRows[int(LineRow::kCount)] = {
     {"grit", "", 0, 1, 0.1f, 0.1f, 1.0f, 0, 0, 0, 0, 0, true},
     {"cry", "", 0, 1, 0.09f, 0.09f, 1.0f, 0, 0, 0, 0, 0, true},
     {"speech", "", 0, 1, 0.2f, 0.2f, 1.0f, 0, 0, 0, 0, 0, true},
-    {"p", "c", -2400, 2400, 0.045f, 0.045f, 0.85f, 0, 0, 0, 0, 0, true},
+    // (the pitch's own small wander, 2 cents over 0.9 s, and the vibrato's extent 6 % of itself over 0.35 s; the
+    // owner, 2026-12-07: "sound before vibrato can be fluctuating a few cents, too, now it is surprising too stable,
+    // and in vibrato the frequency is not stable, nor the amplitude ... perhaps like 6 % the vibrato amplitude
+    // should change and the mid frequency could fluctuate 3 cents")
+    {"p", "c", -2400, 2400, 0.045f, 0.045f, 0.85f, 0, 2.0f, 0.9f, 0, 0, true},
     {"join", "", -1, 1, 0.1f, 0.1f, 1.0f, 0, 0, 0, 0, 0, false},
     {"mu", "", -1, 1, 0.3f, 0.3f, 1.0f, 0, 0, 0, 0, 0, true},
-    {"a", "c", 0, 300, 0.1f, 0.1f, 1.0f, 0, 0, 0, 0, 0, true},
+    {"a", "c", 0, 300, 0.1f, 0.1f, 1.0f, 0, 0, 0.35f, 0, 0, true, 0.06f},
     {"K", "", 0, 1, 0.15f, 0.15f, 1.0f, 0.5f, 0, 0, 0, 0, false},
     {"Z", "", 0, 1, 0.07f, 0.07f, 1.0f, 0, 0, 0, 0, 0, false},
     {"D", "ms", -400, 400, 1.5f, 1.5f, 1.0f, 0, 0, 0, 0, 0, true},
@@ -169,12 +173,12 @@ void SingLine::solve(double from, double to, uint32_t singer, double wander) {
     std::vector<const LineJump*> jumps;
     for (const LineJump& j : jump_)
       if (int(j.row) == r) jumps.push_back(&j);
-    const bool noisy = wander > 0 && d.noise > 0 && d.noiseTau > 0;
+    const bool noisy = wander > 0 && (d.noise > 0 || d.noiseRel > 0) && d.noiseTau > 0;
     if (acts.empty() && jumps.empty() && !noisy && into.empty()) continue;
     std::stable_sort(acts.begin(), acts.end(), [](const Act& a, const Act& b) { return a.open < b.open; });
     const double rest = restSet_[r] ? rest_[r] : d.rest;
     Rng rng(streamSeed(Stream::kSingLineWander, singer, uint64_t(r)));
-    const double keep = noisy ? std::exp(-kStep / d.noiseTau) : 0, kick = noisy ? wander * d.noise * std::sqrt(1 - keep * keep) : 0;
+    const double keep = noisy ? std::exp(-kStep / d.noiseTau) : 0, kick = noisy ? std::sqrt(1 - keep * keep) : 0;  // (the wander of unit size; scaled where it pulls)
     double x = rest, v = 0, noise = 0;
     size_t first = 0, nextJump = 0;
     x_[r].resize(n_);
@@ -218,7 +222,7 @@ void SingLine::solve(double from, double to, uint32_t singer, double wander) {
         noise = noise * keep + kick * z;
       }
       // (the couplings, from the rows already solved, at the step's beginning)
-      double pull = noise;
+      double pull = wander * (d.noise + d.noiseRel * std::fabs(tUp / kUp)) * noise;
       for (const Coupling& c : into) pull += c.gain * (x_[c.from][k] - (restSet_[c.from] ? rest_[c.from] : kRows[c.from].rest));
       const bool up = tUp / kUp + pull >= x;
       const double u = (up ? tUp / kUp : tDown / kDown) + pull;

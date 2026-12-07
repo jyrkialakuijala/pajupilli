@@ -738,30 +738,69 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
     for (int t = 0; t < 20; ++t) mx = std::max(mx, cont[size_t(q) * 20 + t] / std::max(1e-300, tot[t]));
     if (mx > kPrune) kept.push_back(q);
   }
+  // --- B1- and B1+ split (PJ_BODY_B1_SPLIT; the owner, 2026-12-07, exploring the wolf: "divide the B1 into two or
+  // four equal resonators slightly detuned"; a luthier's tailpiece, afterlength or fingerboard tuned onto B1 does it by
+  // coupling): each becomes K modes of the same decay, PJ_BODY_B1_SPREAD c apart about it, each with 1/K of its share at
+  // every output: the same area under its peak, the peak lower, nothing damped. B1- and B1+: the two strongest at the
+  // bass foot (its velocity, from its force) from 1.3 to 2.3 x A0 (the lowest within 15 dB of the strongest out of the
+  // f-holes under 700 Hz); PJ_BODY_B1_WHICH 1 B1+ only, 2 B1- only, 3 both. The grid (the definition) has none.
+  static const int kSplit = std::clamp(int(knob("PJ_BODY_B1_SPLIT", 0)), 1, 8);
+  static const double kSpread = knob("PJ_BODY_B1_SPREAD", 30);
+  static const int kWhich = int(knob("PJ_BODY_B1_WHICH", 3));
+  std::vector<int> copies(kept.size(), 1);
+  if (kSplit > 1) {
+    auto freq = [&](int q) { return std::arg(L[sel[q]]) * P.fs / (2 * M_PI); };
+    double mh = 0;
+    for (int q : kept)
+      if (freq(q) > 20 && freq(q) < 700) mh = std::max(mh, cont[size_t(q) * 20 + 1 * 2]);
+    double a0 = 0;
+    for (int q : kept) {
+      const double f = freq(q);
+      if (f > 20 && f < 700 && cont[size_t(q) * 20 + 1 * 2] >= mh * 0.0316 && (a0 == 0 || f < a0)) a0 = f;
+    }
+    int b[2] = {-1, -1};  // (the two strongest at the bass foot's velocity)
+    for (int k = 0; k < int(kept.size()); ++k) {
+      const double f = freq(kept[k]), e = cont[size_t(kept[k]) * 20 + 8 * 2];
+      if (a0 <= 0 || f < 1.3 * a0 || f > 2.3 * a0) continue;
+      if (b[0] < 0 || e > cont[size_t(kept[b[0]]) * 20 + 16]) b[1] = b[0], b[0] = k;
+      else if (b[1] < 0 || e > cont[size_t(kept[b[1]]) * 20 + 16]) b[1] = k;
+    }
+    if (b[0] >= 0 && b[1] >= 0) {
+      const int lo = freq(kept[b[0]]) < freq(kept[b[1]]) ? b[0] : b[1], hi = lo == b[0] ? b[1] : b[0];
+      if (kWhich & 1) copies[hi] = kSplit;
+      if (kWhich & 2) copies[lo] = kSplit;
+    }
+  }
+  int total = 0;
+  for (int c : copies) total += c;
   out->total = ns;
-  out->modes = int(kept.size());
+  out->modes = total;
   const int ng = (out->modes + 15) / 16;
   out->groups.assign(ng, BodyModes::Group{});
-  for (int k = 0; k < out->modes; ++k) {
-    const int q = kept[k], i = sel[q];
-    BodyModes::Group& G = out->groups[k / 16];
-    const int l = k % 16;
+  for (int k = 0, c = 0, at = 0; at < out->modes; ++at) {
+    // (the at-th packed mode: kept[k]'s copy c of copies[k])
+    const int q = kept[k], i = sel[q], K = copies[k], cc = c;
+    if (++c >= K) c = 0, ++k;
+    const cd Lk = K > 1 ? std::polar(std::abs(L[i]), std::arg(L[i]) * std::exp2(kSpread * (cc - 0.5 * (K - 1)) / 1200)) : L[i];
+    const double share = 1.0 / K;
+    BodyModes::Group& G = out->groups[at / 16];
+    const int l = at % 16;
     const bool real = fac[q] == 1;
-    G.lr[l] = float(L[i].real());
-    G.li[l] = real ? 0.0f : float(L[i].imag());
+    G.lr[l] = float(Lk.real());
+    G.li[l] = real ? 0.0f : float(Lk.imag());
     G.b0r[l] = float(bS[size_t(i) * 4].real());
     G.b0i[l] = float(bS[size_t(i) * 4].imag());
     G.b1r[l] = float(bS[size_t(i) * 4 + 1].real());
     G.b1i[l] = float(bS[size_t(i) * 4 + 1].imag());
     if (P.plugs) {
       if (out->plug.empty()) out->plug.assign(ng, BodyModes::PlugGroup{});
-      BodyModes::PlugGroup& Gp = out->plug[k / 16];
+      BodyModes::PlugGroup& Gp = out->plug[at / 16];
       Gp.b2r[l] = float(bS[size_t(i) * 4 + 2].real());
       Gp.b2i[l] = float(bS[size_t(i) * 4 + 2].imag());
       Gp.b3r[l] = float(bS[size_t(i) * 4 + 3].real());
       Gp.b3i[l] = float(bS[size_t(i) * 4 + 3].imag());
       for (int o = 0; o < BodyModes::kPlugOut; ++o) {
-        const cd w = fac[q] * Wo[size_t(10 + o) * N + i];
+        const cd w = share * fac[q] * Wo[size_t(10 + o) * N + i];
         Gp.wr[o][l] = float(w.real());
         Gp.wi[o][l] = float(w.imag());
       }
@@ -769,7 +808,7 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
     for (int o = 0; o < 10; ++o) {
       // (a real pole's drive and shares may carry a rounding's worth of an imaginary part, a
       // factor common to both: kept, re(w z) is unchanged by it)
-      const cd w = fac[q] * Wo[size_t(o) * N + i];
+      const cd w = share * fac[q] * Wo[size_t(o) * N + i];
       G.wr[o][l] = float(w.real());
       G.wi[o][l] = float(w.imag());
     }

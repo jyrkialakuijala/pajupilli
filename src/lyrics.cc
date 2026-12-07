@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
@@ -10,6 +12,8 @@
 #include <vector>
 
 #include "puhuja/english.h"
+#include "puhuja/langreader.h"
+#include "knob.h"
 
 namespace pajupilli {
 namespace {
@@ -407,6 +411,185 @@ void romance(const std::vector<U>& syl, LyricLang lang, std::vector<LyricSyl>* o
   }
 }
 
+// --- German and Italian: puhuja's readers. The word's sounds as the reader says it alone (its lexicon's
+// pronunciation, or its letter rules' for a word not in it), each with its articulation; dealt to the written
+// syllables as English's are.
+std::string encode(const U& s) {
+  std::string o;
+  for (char32_t c : s) {
+    if (c < 0x80) o.push_back(char(c));
+    else if (c < 0x800) o.push_back(char(0xc0 | (c >> 6))), o.push_back(char(0x80 | (c & 0x3f)));
+    else if (c < 0x10000) o.push_back(char(0xe0 | (c >> 12))), o.push_back(char(0x80 | ((c >> 6) & 0x3f))), o.push_back(char(0x80 | (c & 0x3f)));
+    else o.push_back(char(0xf0 | (c >> 18))), o.push_back(char(0x80 | ((c >> 12) & 0x3f))), o.push_back(char(0x80 | ((c >> 6) & 0x3f))), o.push_back(char(0x80 | (c & 0x3f)));
+  }
+  return o;
+}
+
+const std::set<U>& itLight() {
+  static const std::set<U> s = [] {
+    std::set<U> r;
+    for (const char* w : {"il", "lo", "la", "i", "gli", "le", "l", "un", "uno", "una", "di", "a", "da", "in", "con", "su", "per", "tra", "fra",
+                          "e", "ed", "o", "ma", "che", "se", "mi", "ti", "si", "ci", "vi", "ne", "del", "dello", "della", "dei", "degli", "delle",
+                          "al", "allo", "alla", "ai", "agli", "alle", "nel", "nello", "nella", "nei", "negli", "nelle", "dal", "dalla", "sul",
+                          "sulla", "col", "non", "mio", "mia", "tuo", "tua", "suo", "sua", "è", "son", "sono"})
+      r.insert(decode(w));
+    return r;
+  }();
+  return s;
+}
+
+const std::set<U>& frLight() {
+  static const std::set<U> s = [] {
+    std::set<U> r;
+    for (const char* w : {"le", "la", "les", "l", "un", "une", "de", "du", "des", "d", "et", "à", "au", "aux", "en", "dans", "pour", "par",
+                          "sur", "je", "j", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "me", "m", "te", "t", "se", "s",
+                          "ne", "n", "que", "qu", "qui", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "ce", "c", "est"})
+      r.insert(decode(w));
+    return r;
+  }();
+  return s;
+}
+
+bool lexVowel(const puhuja::Synth::Sound& s) {
+  const P p = s.ph;
+  const bool v = p == P::A || p == P::E || p == P::I || p == P::O || p == P::U || p == P::Y || p == P::AE || p == P::OE || p == P::Schwa ||
+                 p == P::IH || p == P::EH || p == P::UH || p == P::AO || p == P::AH || p == P::AA || p == P::OH || p == P::ER;
+  return v;
+}
+
+// A consonant pair a syllable can begin with (the second sound of a cluster before a vowel): an obstruent before
+// l or r (the uvular ʁ too), s or ʃ before a voiceless stop (Italian s impura: "pa-sta"; German "Fen-ster").
+bool lexOnsetPair(const puhuja::Synth::Sound& a, const puhuja::Synth::Sound& b) {
+  const bool liquid = b.ph == P::L || b.ph == P::R || b.ph == P::RR || (b.ph == P::ZH && b.shape.place >= 0);
+  const bool obstruent = a.ph == P::P || a.ph == P::B || a.ph == P::T || a.ph == P::D || a.ph == P::K || a.ph == P::G || a.ph == P::F ||
+                         a.ph == P::VV || (a.ph == P::SH && a.shape.place < 0);
+  if (liquid && obstruent && !(a.ph == P::T && b.ph == P::L) && !(a.ph == P::D && b.ph == P::L)) return true;
+  return (a.ph == P::S || (a.ph == P::SH && a.shape.place < 0)) && (b.ph == P::P || b.ph == P::T || b.ph == P::K) && !b.shape.affricate;
+}
+
+bool lexicon(const std::vector<U>& syl, LyricLang lang, std::vector<LyricSyl>* out) {
+  static const bool kOn = knob("PJ_LYRICS_LEXICON", 1) > 0;
+  if (!kOn) return false;
+  const puhuja::Language* L = puhuja::findLanguage(lang == LyricLang::kGerman ? "de" : lang == LyricLang::kFrench ? "fr" : "it");
+  if (!L) return false;
+  U whole;
+  for (const U& s : syl) whole += s;
+  if (whole.empty()) return false;
+  const std::vector<puhuja::Synth::Sound> snd = puhuja::langSounds(*L, encode(whole));
+  using Sound = puhuja::Synth::Sound;
+  struct G { std::vector<Sound> on, nuc, coda; bool stress = false; };
+  std::vector<G> g;
+  std::vector<Sound> pend;
+  bool pendStress = false;
+  for (const Sound& s : snd) {
+    const bool vowel = lexVowel(s);
+    if (vowel && s.shape.nonSyllabic && !g.empty() && pend.empty()) { g.back().nuc.push_back(s); continue; }  // (ɪ̯ ʊ̯ ɐ̯: the glide of the syllable before)
+    if (!vowel) {
+      pend.push_back(s);
+      pendStress = pendStress || s.stress == 2;
+      continue;
+    }
+    G x;
+    // (the consonants waiting: the stress mark's place if the reader put one there; else the last one, or a pair a
+    // syllable can begin with; a long one split, prepared at the end of the syllable before)
+    size_t keep = pend.empty() ? 0 : 1;
+    if (pend.size() >= 2 && lexOnsetPair(pend[pend.size() - 2], pend.back())) keep = 2;
+    if (pend.size() >= 3 && keep == 2 && (pend[pend.size() - 3].ph == P::S || pend[pend.size() - 3].ph == P::SH) &&
+        (pend[pend.size() - 2].ph == P::P || pend[pend.size() - 2].ph == P::T || pend[pend.size() - 2].ph == P::K))
+      keep = 3;  // ("Strom", "strada")
+    for (size_t k = 0; k < pend.size(); ++k)
+      if (pend[k].stress == 2) { keep = pend.size() - k; break; }  // (the reader's onset of the stressed syllable)
+    if (g.empty()) keep = pend.size();
+    std::vector<Sound> on(pend.end() - long(keep), pend.end());
+    if (!g.empty()) {
+      g.back().coda.insert(g.back().coda.end(), pend.begin(), pend.end() - long(keep));
+      if (!on.empty() && on.front().isLong && g.back().coda.empty()) {  // (a double consonant: "not-te", "Mut-ter")
+        Sound c = on.front();
+        c.isLong = false;
+        g.back().coda.push_back(c);
+        on.front().isLong = false;
+      }
+    }
+    x.on = on;
+    x.nuc = {s};
+    x.stress = s.stress == 2 || pendStress;
+    g.push_back(x);
+    pend.clear();
+    pendStress = false;
+  }
+  if (g.empty()) return false;
+  g.back().coda.insert(g.back().coda.end(), pend.begin(), pend.end());
+  const size_t n = syl.size();
+  const bool light = n == 1 && (lang == LyricLang::kGerman ? deLight() : lang == LyricLang::kFrench ? frLight() : itLight()).count(whole);
+  // French: the mute e the reader drops in speech ("belle" bɛl, "chantent" ʃɑ̃t) is sung where the music gives it a
+  // note ("bel-le" bɛ-lə): a written syllable more than the spoken ones takes the word's last consonants as its
+  // onset and a mute e, the neutral vowel rounded half way toward ø (PJ_LYRICS_FR_E_ROUND), as French singers sing it.
+  if (lang == LyricLang::kFrench && n > g.size()) {
+    static const float kRound = float(knob("PJ_LYRICS_FR_E_ROUND", 0.5));
+    G e;
+    std::swap(e.on, g.back().coda);
+    Sound v{P::Schwa, puhuja::Synth::Shape(), false, 0, false};
+    if (kRound > 0) v.shape.shapeAs = static_cast<unsigned char>(1 + static_cast<int>(P::OE)), v.shape.shapeMix = kRound;
+    e.nuc = {v};
+    g.push_back(e);
+  }
+  auto put = [](const std::vector<Sound>& from, std::vector<P>* ph, std::vector<puhuja::Synth::Shape>* art) {
+    for (const Sound& s : from) ph->push_back(s.ph), art->push_back(s.shape);
+  };
+  for (size_t k = 0; k < n; ++k) {
+    LyricSyl y;
+    y.wordStart = k == 0;
+    y.wordEnd = k + 1 == n;
+    y.light = light;
+    if (k < g.size()) {
+      put(g[k].on, &y.onset, &y.onsetArt);
+      put(g[k].nuc, &y.nucleus, &y.nucleusArt);
+      put(g[k].coda, &y.coda, &y.codaArt);
+      y.stressed = g[k].stress && !light;
+      if (k + 1 == n)  // (more spoken syllables than written: the rest sung on this note)
+        for (size_t e = k + 1; e < g.size(); ++e) {
+          put(g[e].on, &y.coda, &y.codaArt);
+          put(g[e].nuc, &y.coda, &y.codaArt);
+          put(g[e].coda, &y.coda, &y.codaArt);
+        }
+    } else {
+      put({g.back().nuc.front()}, &y.nucleus, &y.nucleusArt);  // (fewer: the last vowel again)
+    }
+    out->push_back(y);
+  }
+  if (n == 1 && g.size() == 1 && !light) out->back().stressed = true;
+  // PJ_LYRICS_TRACE=1: each word as dealt, its sounds with their articulation (@place, ~shape, +affricate, *trill)
+  static const bool kTrace = knob("PJ_LYRICS_TRACE", 0) > 0;
+  if (kTrace) {
+    static const char* const kName[] = {"a", "e", "i", "o", "u", "y", "ae", "oe", "@", "I", "E", "U", "O", "V", "A", "Q", "3",
+                                        "p", "t", "k", "b", "d", "g", "tS", "dZ", "m", "n", "N", "l", "r", "j", "v", "R", "w",
+                                        "s", "S", "Z", "f", "z", "T", "D", "vv", "h", "_"};
+    auto one = [&](P p, const puhuja::Synth::Shape& a) {
+      std::string s = size_t(p) < sizeof(kName) / sizeof(*kName) ? kName[size_t(p)] : "?";
+      if (a.place >= 0) s += "@" + std::to_string(int(std::lround(100 * a.place)));
+      if (a.shapeAs) s += std::string("~") + kName[a.shapeAs - 1];
+      if (a.affricate) s += std::string("+") + kName[a.affricate - 1];
+      if (a.trill > 0) s += "*";
+      if (a.nasal > 0) s += "%";
+      if (a.nonSyllabic) s += "^";
+      return s;
+    };
+    std::fprintf(stderr, "lyrics %s:", encode(whole).c_str());
+    for (size_t k = out->size() - n; k < out->size(); ++k) {
+      const LyricSyl& y = (*out)[k];
+      std::string t = y.stressed ? " '" : " ";
+      for (size_t i = 0; i < y.onset.size(); ++i) t += one(y.onset[i], y.onsetArt[i]) + ".";
+      t += "[";
+      for (size_t i = 0; i < y.nucleus.size(); ++i) t += (i ? " " : "") + one(y.nucleus[i], y.nucleusArt[i]);
+      t += "]";
+      for (size_t i = 0; i < y.coda.size(); ++i) t += "." + one(y.coda[i], y.codaArt[i]);
+      std::fprintf(stderr, "%s", t.c_str());
+    }
+    std::fprintf(stderr, "\n");
+  }
+  return true;
+}
+
 }  // namespace
 
 const char* lyricLanguageName(LyricLang l) {
@@ -475,16 +658,31 @@ std::vector<LyricSyl> lyricSyllables(const std::vector<std::string>& texts, Lyri
     std::vector<U> syl;
     for (const U& w : word) syl.push_back(letters(w));
     std::vector<LyricSyl> got;
-    if (lang == LyricLang::kGerman) german(syl, &got);
+    if ((lang == LyricLang::kGerman || lang == LyricLang::kItalian || lang == LyricLang::kFrench) && lexicon(syl, lang, &got)) {}
+    else if (lang == LyricLang::kGerman) german(syl, &got);
     else if (lang == LyricLang::kEnglish) english(syl, &got);
     else romance(syl, lang, &got);
     for (size_t k = 0; k < got.size() && k < wordNotes.size(); ++k) {
       LyricSyl& d = done[wordNotes[k]];
       if (d.nucleus.empty()) { d = got[k]; d.text = texts[wordNotes[k]]; }
       else {  // (an elision: this word's first syllable after the note's first)
+        // (the articulations kept beside, each list as long as its phonemes: a part without them the phonemes' own)
+        auto arts = [](const std::vector<P>& ph, const std::vector<puhuja::Synth::Shape>& a) {
+          return a.size() == ph.size() ? a : std::vector<puhuja::Synth::Shape>(ph.size());
+        };
+        const bool any = !d.codaArt.empty() || !got[k].onsetArt.empty() || !got[k].nucleusArt.empty() || !got[k].codaArt.empty();
+        std::vector<puhuja::Synth::Shape> art;
+        if (any) {
+          art = arts(d.coda, d.codaArt);
+          for (auto [ph, a] : {std::pair{&got[k].onset, &got[k].onsetArt}, {&got[k].nucleus, &got[k].nucleusArt}, {&got[k].coda, &got[k].codaArt}}) {
+            const auto x = arts(*ph, *a);
+            art.insert(art.end(), x.begin(), x.end());
+          }
+        }
         d.coda.insert(d.coda.end(), got[k].onset.begin(), got[k].onset.end());
         d.coda.insert(d.coda.end(), got[k].nucleus.begin(), got[k].nucleus.end());
         d.coda.insert(d.coda.end(), got[k].coda.begin(), got[k].coda.end());
+        d.codaArt = art;
       }
     }
     word.clear();

@@ -2049,7 +2049,9 @@ def strings():
         cents.append(int(c.group(1)) if c else 999)
         clar.append(float(c.group(2)) if c else 0)
     check('cello: bowed notes in tune', max(abs(c) for c in cents) <= 10, f'cents {cents}')
-    check('cello: bowed notes clear', min(clar) >= 0.7, f'clarity {clar}')
+    # (0.65: the landing (PJ_BOW_LAND) leaves the open D2's last third of 2 s at 0.67 (0.83 with the old start), heard and
+    # kept: "the landings are all ok for me", 2026-12-07; a period doubled, as at 0.58, still fails)
+    check('cello: bowed notes clear', min(clar) >= 0.65, f'clarity {clar}')
     # A soft or loud held note is caught once a period (Helmholtz's motion), not twice (the surface
     # sound under the bow's least force: weaknesses.md 2.2): the hair's releases counted 0.4 .. 1.4 s
     # (PJ_SLIP_PROBE), the cello's and the contrabass's C and G strings and the cello's D3, v16 .. v127.
@@ -2100,7 +2102,8 @@ def strings():
         for sp in ('0', '1'):
             wav = os.path.join(d, f's{sp}.wav')
             r = run(['-inst', 'violin', '-room', 'dry', '-seq', seq, '-o', wav],
-                    env={'PJ_BOW_ELASTIC': '2', 'PJ_BOW_ACROSS': '0', 'PJ_SPICCATO': sp, 'PJ_PIZZ_MS': '0', 'PJ_BOW_LOG': '1'})
+                    env={'PJ_BOW_ELASTIC': '2', 'PJ_BOW_ACROSS': '0', 'PJ_SPICCATO': sp, 'PJ_PIZZ_MS': '0', 'PJ_BOW_LOG': '1',
+                         'PJ_SPICCATO_DRAWN': '0'})  # (the drawn bounce would bounce the on-string side too)
             if sp == '1':
                 hz = [float(h) for h in re.findall(r'spiccato string \d at [\d.]+ m from the frog: bounce ([\d.]+) Hz', r.stderr)]
             fs, x = wavfile.read(wav)

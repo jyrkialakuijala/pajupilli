@@ -9561,6 +9561,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::vector<std::pair<double, float>> bends;
       BendRanges bendRanges;
       double singerWheel = 0;
+      // (a lyric taken by a note: a later note with the same one, the director's ornament made of a written note,
+      // sings on in it as a melisma instead of saying the syllable again; notes beginning with it share it, a harmony)
+      int lyricTaken = -1;
+      double lyricTakenT = 0;
       for (const Event& e : song.ev) {
         const int ech = e.status & 15, kind = e.status & 0xf0;
         if (kind == 0xc0) pg[ech] = e.a;
@@ -9606,7 +9610,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         s.off = s.on + 0.25;
         s.key = e.a;
         s.vel = e.b;
-        if (e.lyric >= 0) s.lyric = song.lyrics[size_t(e.lyric)].text;
+        if (e.lyric >= 0 && !(e.lyric == lyricTaken && e.t - lyricTakenT > 1e-3)) {
+          s.lyric = song.lyrics[size_t(e.lyric)].text;
+          if (e.lyric != lyricTaken) lyricTaken = e.lyric, lyricTakenT = e.t;
+        }
         {  // (where in the bar: the weighted syllables)
           const long bar = song.barTicks ? song.barTicks : 4L * song.div;
           const long tk = long(e.tick);

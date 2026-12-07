@@ -156,6 +156,9 @@ const BassString (&jazzGutStrings())[4];
 
 class Bass {
  public:
+  ~Bass();  // (its snapped resonances' pitches given back: bankSnap)
+  Bass(const Bass&) = delete;  // (bankSnap's register knows it by its address)
+  Bass& operator=(const Bass&) = delete;
   static constexpr int kStrings = 4, kModes = 64, kAfter = 6, kBoard = 5;
   explicit Bass(double fs, const BassSpec& spec = kDoubleBassSpec);
   const BassSpec& spec() const { return spec_; }
@@ -483,6 +486,10 @@ class Bass {
   // ~250 Hz, their plates' modes denser: one per 35 / 18 Hz; heard x PJ_BANK_LOWGAIN, 0 until heard).
   double bankLo_ = 0, bankHi_ = 0, bankStep_ = 80, bankQ_ = 35, bankCorner_ = 4500, bankKappa_ = 0;
   void bankInit(uint32_t voice);
+  void violaIdeal();  // (the viola's body as the others' are to their strings: PJ_VIOLA_IDEAL)
+  double idealPlate_ = 1, idealAir_ = 1;
+  void a0Tune();    // (A0 towards the piece's harmony: PJ_BODY_A0_TUNE)
+  void bankSnap();  // (the felt bank's strongest resonances on the music's pitches: PJ_BANK_SNAP)
   // The top's twisting modes (PJ_BODY_TWIST, the scale of their admittance; 0: none; the owner, 2026-12-06: "whatever
   // is the twisting mode of the top plate should have the largest impact on the slippage"): the twist (the bouts
   // turning against each other) and CBR (the C-bouts shearing, the plates twisting against each other), which the

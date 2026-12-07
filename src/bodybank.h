@@ -41,10 +41,13 @@ class BodyBank {
     const int n = std::max(0, int((hi - lo) / spacing));
     n_ = n;
     for (auto* v : {&b0_, &a1_, &a2_, &x1_, &x2_, &y1_, &y2_, &ps_, &pd_, &m_, &d0_, &d1_, &d2_}) v->assign(n, 0.0f);
+    f_.assign(n, 0.0);
+    q_ = q;
     Rng r(streamSeed(stream, seed));  // (was the hand-composed (12345 << 32) | seed)
     auto rnd = [&]() { return r.sym(); };  // -1 .. 1
     for (int k = 0; k < n; ++k) {
       const double f = lo + (k + 0.5 + 0.4 * rnd()) * spacing;
+      f_[k] = f;
       const double w = 2 * M_PI * f / fs, alpha = std::sin(w) / (2 * q);
       // A band-pass of unit gain at its peak.
       b0_[k] = float(alpha / (1 + alpha));
@@ -85,7 +88,21 @@ class BodyBank {
     d2_.push_back(float(d2));
     n_ = int(b0_.size());
   }
+  // The drawn resonances (not addResonance's): how many, each one's frequency, and its weight at the feet (the
+  // admittance it adds there goes as its shares squared: the strongest pull a string's pitch the most).
+  int drawn() const { return int(f_.size()); }
+  double freq(int k) const { return f_[k]; }
+  double weight(int k) const { return double(ps_[k]) * ps_[k] + double(pd_[k]) * pd_[k]; }
+  // A drawn resonance moved to f, its Q and shares kept (Bass::bankSnap). Before the first step.
+  void retune(int k, double f) {
+    f_[k] = f;
+    const double w = 2 * M_PI * f * dt_, alpha = std::sin(w) / (2 * q_);
+    b0_[k] = float(alpha / (1 + alpha));
+    a1_[k] = float(-2 * std::cos(w) / (1 + alpha));
+    a2_[k] = float((1 - alpha) / (1 + alpha));
+  }
   void clear() {
+    f_.clear();
     for (auto* v : {&b0_, &a1_, &a2_, &x1_, &x2_, &y1_, &y2_, &ps_, &pd_, &m_, &d0_, &d1_, &d2_}) v->clear();
     n_ = 0;
     out_ = dip_[0] = dip_[1] = dip_[2] = 0;
@@ -160,6 +177,8 @@ class BodyBank {
   std::vector<float> b0_, a1_, a2_, x1_, x2_, y1_, y2_, ps_, pd_, m_, d0_, d1_, d2_;
   float out_ = 0, dip_[3] = {0, 0, 0};
   float kappa_ = 0, vB_ = 0, vT_ = 0, wB_ = 0, wT_ = 0, dt_ = 1.0f / 48000;
+  std::vector<double> f_;  // (the drawn resonances' frequencies)
+  double q_ = 35;
 };
 
 }  // namespace pajupilli

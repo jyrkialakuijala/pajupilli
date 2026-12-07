@@ -35,8 +35,8 @@ Nineteenth Centuries*). Not fetched or quoted here: the shares below are judgmen
 | gettato | absent | rare | occasional | thrown at the frog |
 | fingered tremolo | trills always fingered; measured tremolo rare | common | common (orchestral) | physics: a trill is one |
 | bariolage | very common (Bach's Preludio in E, the cello suites' Preludes, Vivaldi) | common | occasional | open strings ringing |
-| martelé / collé / fouetté | rare (the "coup d'archet" accent only) | common | very common | the bites (PJ_BOW_BITE, still off) |
-| spiccato / sautillé | rare and light | common from late Mozart / Beethoven | very common | the drawn bounce (PJ_SPICCATO_DRAWN, still off) |
+| martelé / collé / fouetté | rare (the "coup d'archet" accent only) | common | very common | the bites (PJ_BOW_BITE, on since 2026-12-07) |
+| spiccato / sautillé | rare and light | common from late Mozart / Beethoven | very common | the drawn bounce (PJ_SPICCATO_DRAWN, on since 2026-12-07) |
 | col legno | rare (Biber's *Battalia*) | rare | occasional (Berlioz) | the composer's mark: CC 81, never the director's |
 
 ## The table (share of phrases whose bowing may use the stroke)
@@ -74,4 +74,5 @@ Before the palette, all seven allowed everywhere: the quartet's 351 strokes had 
 - The shares are judgments: refine by ear and by piece.
 - Style subdivisions: French versus Italian Baroque (the French hooked dotted rhythms and the *coup d'archet* far more),
   early versus late Romantic, folk fiddling (shuffle bowings, chops: not built).
-- The bites and the drawn spiccato are in the palette but stay off until heard on their own.
+- The bites and the drawn spiccato: heard "consistently better and more interesting" (2026-12-07), on; their counts
+  in the pieces not yet logged.

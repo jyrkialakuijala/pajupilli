@@ -1095,10 +1095,19 @@ lyric events, meta 5: "zo-" when the word goes on) is sung in its words instead 
 consonants before the beat, its vowel on the note (a diphthong turning at 60 % of its last note), its closing
 consonants at its end; a note without a syllable under a melisma goes on with the vowel; the stressed
 syllable of each word carries the weight, a function word is light, the neutral vowel unweighted. The
-language is read from the words (`PJ_SINGER_LANG`: de, en, it, la, fr): German by its spelling rules (the
-classical singer's: r rolled, final b d g unvoiced, ich- and ach-sound as h, the unstressed e neutral; stress
-on the stem's first syllable), English by puhuja's own pronunciation, Italian and Latin by their spelling, French
-by a few of its rules (silent finals, nasal vowels as their nearest vowels). A score's song is sung in the
+language is read from the words (`PJ_SINGER_LANG`: de, en, it, la, fr): German and Italian by puhuja's readers
+(2026-12-07: the Wiktionary lexicon and its letter rules, each sound with its articulation: ç and x at the
+palate and the velum, ʏ, ɐ and the diphthongs' glides, the affricates, ɲ ʎ, the trilled r; a double consonant
+split between its two syllables, prepared on the note before; stress where the reader puts it; the voice set as
+the reader sets it: a clear l, German's ü), English by puhuja's own pronunciation, Latin by its spelling, French
+by a few of its rules (silent finals, nasal vowels as their nearest vowels). `PJ_LYRICS_LEXICON=0`: German and
+Italian by the earlier spelling rules (German's the classical singer's: r rolled, final b d g unvoiced, ich- and
+ach-sound as h, the unstressed e neutral; stress on the stem's first syllable). `PJ_LYRICS_TRACE=1` prints each
+word as dealt (`'` the stressed syllable, `[ ]` its vowel, `@` a place, `~` a borrowed tongue shape, `*` a trill,
+`^` a glide, `%` a nasal vowel). French (2026-12-07) by its reader too: the mute e the reader drops in speech
+is sung where the music gives it a note ("bel-le" bɛ-lə, the word's last consonants moved to it; the neutral vowel
+rounded half way toward ø, `PJ_LYRICS_FR_E_ROUND` 0.5). A note the director's ornaments made of a written note sings on in its syllable as a melisma
+(before 2026-12-07 it said the syllable again). A score's song is sung in the
 director's style for its era (Romantic, Classical, Baroque; `PJ_SINGER_STYLE` still chooses).
 
 **A straight start** (2026-12-06: "sometimes singing 2 or 2.5 beats without vibrato, then switching during the

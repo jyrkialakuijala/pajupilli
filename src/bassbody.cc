@@ -107,6 +107,75 @@ void BassBody::prepare() {
   buildLobes();
 }
 
+namespace {
+// The mode between lo and hi Hz with the most energy at output o from the bass foot (|w|^2 |b|^2 / (1 - |L|^2)); or,
+// lowestWithin > 0, the lowest within that many dB of it.
+double strongest(const BodyModes& m, double fs, int o, double lo, double hi, double lowestWithin = 0) {
+  std::vector<std::pair<double, double>> all;
+  double best = -1, hz = 0;
+  for (int k = 0; k < m.modes; ++k) {
+    const BodyModes::Group& G = m.groups[k / 16];
+    const int l = k % 16;
+    const std::complex<double> L(G.lr[l], G.li[l]);
+    const double f = std::arg(L) * fs / (2 * M_PI);
+    if (f < lo || f > hi) continue;
+    const double e = (double(G.wr[o][l]) * G.wr[o][l] + double(G.wi[o][l]) * G.wi[o][l]) *
+                     (double(G.b0r[l]) * G.b0r[l] + double(G.b0i[l]) * G.b0i[l]) / std::max(1e-30, 1 - std::norm(L));
+    all.push_back({f, e});
+    if (e > best) best = e, hz = f;
+  }
+  if (lowestWithin > 0) {
+    std::sort(all.begin(), all.end());
+    for (const auto& x : all)
+      if (x.second >= best * std::pow(10, -lowestWithin / 10)) return x.first;
+  }
+  return hz;
+}
+}  // namespace
+
+void BassBody::dumpModes(double air) const {  // (tests, PJ_BODY_MODES_DUMP: each mode under 1 kHz, its f-hole and bass foot energies, its shift with the air x1.1)
+  const auto m = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air), postBehind(d_), sides_, plugs_});
+  const auto m2 = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air * 1.1), postBehind(d_), sides_, plugs_});
+  auto list = [&](const BodyModes& mm, int o, std::vector<std::pair<double, double>>& out) {
+    for (int k = 0; k < mm.modes; ++k) {
+      const BodyModes::Group& G = mm.groups[k / 16];
+      const int l = k % 16;
+      const std::complex<double> L(G.lr[l], G.li[l]);
+      const double f = std::arg(L) * fs_ / (2 * M_PI);
+      if (f < 20 || f > 1000) continue;
+      const double e = (double(G.wr[o][l]) * G.wr[o][l] + double(G.wi[o][l]) * G.wi[o][l]) *
+                       (double(G.b0r[l]) * G.b0r[l] + double(G.b0i[l]) * G.b0i[l]) / std::max(1e-30, 1 - std::norm(L));
+      out.push_back({f, e});
+    }
+    std::sort(out.begin(), out.end());
+  };
+  std::vector<std::pair<double, double>> a, b, c;
+  list(*m, 1, a);
+  list(*m, 8, b);
+  list(*m2, 1, c);
+  double ma = 0, mb = 0;
+  for (auto& x : a) ma = std::max(ma, x.second);
+  for (auto& x : b) mb = std::max(mb, x.second);
+  for (size_t i = 0; i < a.size(); ++i) {
+    double sh = 0, best = 1e9;  // (the nearest mode with the stiffer air: its shift, %)
+    for (auto& x : c) if (std::fabs(x.first - a[i].first) < best) best = std::fabs(x.first - a[i].first), sh = 100 * (x.first / a[i].first - 1);
+    std::fprintf(stderr, "mode %7.1f Hz  fhole %6.1f dB  foot %6.1f dB  air+10%% %+5.2f %%\n", a[i].first, 10 * std::log10(a[i].second / ma + 1e-30),
+                 10 * std::log10((i < b.size() ? b[i].second : 0) / mb + 1e-30), sh);
+  }
+}
+
+double BassBody::airHz(double air) const {
+  const auto m = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air), postBehind(d_), sides_, plugs_});
+  return strongest(*m, fs_, 1, 20, 700, 15);  // (the lowest within 15 dB of the strongest out of the f-holes: the cello's
+                                             // 96 Hz at -11.9 dB; the violin's B1- at 372 Hz the strongest)
+}
+
+double BassBody::b1Hz(double air) const {
+  const auto m = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, float(air), postBehind(d_), sides_, plugs_});
+  const double a0 = strongest(*m, fs_, 1, 20, 700, 15);
+  return strongest(*m, fs_, 8, 1.3 * a0, 2.2 * a0);  // (the bass foot's velocity)
+}
+
 void BassBody::buildLobes() {
   std::memset(lobe_, 0, sizeof lobe_);
   std::memset(hpS_, 0, sizeof hpS_);
@@ -129,7 +198,7 @@ void BassBody::buildLobes() {
   struct Mode { cd lam, b, c; double f, g1, g2, dir[8]; };
   std::vector<Mode> ms;
   Rng r(streamSeed(Stream::kBodyLobes, lobeSeed_));
-  static const bool kParity = knob("PJ_BODY_LOBES_PARITY", 0) > 0;  // (each mode's lobes by its symmetry, below)
+  static const bool kParity = knob("PJ_BODY_LOBES_PARITY", 1) > 0;  // (heard: "all the after are consistently better and more interesting", 2026-12-07)  // (each mode's lobes by its symmetry, below)
   static const bool kParityLog = std::getenv("PJ_BODY_LOBES_LOG") != nullptr;
   auto normal = [&]() {  // (a normal draw: Box-Muller)
     const double u1 = std::max(1e-12, r.unit()), u2 = r.unit();

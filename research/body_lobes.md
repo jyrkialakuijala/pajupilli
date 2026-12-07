@@ -210,3 +210,28 @@ of their own (the catalogue's "boring" radiators; their energy goes into the woo
 The guitars, harp and other plucked bodies (their own bodies, `src/guitar.cc`'s dipoles); the section violins'
 upper bank (`src/bodybank.h`, its own four-part directions) not yet with second-order lobes; higher orders (3: seven
 more parts, 4: nine) where the room resolves them, which the motion needs to matter.
+
+## Heard 2026-12-07
+
+"all the after are consistently better and more interesting": on by default the felt bank at 0.7 with its correction
+(PJ_BANK_FEEL 0.7, PJ_BANK_FEEL_EQ), the beam kept straight ahead (PJ_BODY_BEAM 1, PJ_BODY_BEAM_KEEP 1), the lobes by
+the modes' symmetry (PJ_BODY_LOBES_PARITY 1). All together against the morning's defaults: the Sarabande +4.3 -0.5 -3.4
+-2.7 -3.2 dB (60-250 ... 5-12k), the quartet +2.1 -0.4 +0.4 -0.3 -0.4 (listen/1207 *_all_after).
+
+## The felt bank and the pitch (2026-12-07)
+
+With the felt bank on (0.7) the full tests found notes pulled: the plucked bass's D3 / G3 -21 / -20 c (G3 -44 c at 2 s),
+the bowed A1 -18 c, the cello's D2 to its octave, the cello's C2 and G2 at v120 slipping twice a period; the pull not
+growing with the feel (G3 +1 / -6 / -44 / -12 c at 0 / 0.35 / 0.7 / 1). The grid's check apart below 125 Hz (-41 dB at
+62.5 Hz on the cello; a phase -4.7 deg at 20-40 Hz), not by rounding (double integration: the same) nor by the rest.
+
+- The owner's idea, built (`PJ_BANK_SNAP`, off): the N strongest resonances (by their weight at the feet,
+  `PJ_BANK_SNAP_N` 5) moved onto the piece's pitches from a virtual pitch near 30 Hz (the key's tonic, SongClock; A
+  without one): 1 12-tet with the key's third `PJ_BANK_SNAP_THIRD` (0.33) of the way to pure; 2 the virtual pitch's
+  harmonics (in minor v / 5). On the test notes: the cello's D2 in tune in both (clarity 0.92 / 0.85, was 0.63); the
+  bass's D3 / G3 unmoved, even with every resonance snapped (-21 / -24 c): not one resonance's place.
+- The bass's D3 fundamental with the feel: 16 dB louder and 26 c flat in its first second, the bank's lowest resonance
+  at 280 Hz. Read as the resonances' tails below the band adding to one spring under the feet; taking it off
+  (C dF/dt, then through a low-pass) whistled, or at 40 Hz made G3 -70 c: removed. Moving the bank's lower edge (280 ->
+  400 / 550 Hz) moved the pulls about but not away. Open.
+- Heard pairs: listen/1207 cello_sarabande_snap0/snaptet/snapharm, quartet_snap*.

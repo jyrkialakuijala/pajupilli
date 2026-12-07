@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 #include <type_traits>
+#include <initializer_list>
+#include <mutex>
 #include <vector>
 
 #include "bowlevels_data.h"
@@ -16,6 +18,7 @@
 #include "knob.h"
 #include "vmath.h"
 #include "maqam.h"
+#include "songclock.h"
 #if defined(__AVX512F__)
 #include <immintrin.h>
 #endif
@@ -277,7 +280,7 @@ Bass::Bass(double fs, const BassSpec& sp)
   // strings' termination in its band equal the grid's there, tools: the bridge probe; 0 until heard). The cello and
   // the bass get theirs (heard x PJ_BANK_LOWGAIN, 0: felt only).
   {
-    static const double kFeel = knob("PJ_BANK_FEEL", 0);
+    static const double kFeel = knob("PJ_BANK_FEEL", 0.7);  // (0.7 with its spectral correction: heard better, 2026-12-07)
     const bool violin = &sp == &kViolinSpec || &sp == &kFiddleSpec, viola = &sp == &kViolaSpec, cello = &sp == &kCelloSpec;
     const double kappa0 = violin ? kBankKappaViolin : viola ? kBankKappaViola : cello ? kBankKappaCello : kBankKappaBass;
     if (kFeel > 0) {
@@ -288,10 +291,13 @@ Bass::Bass(double fs, const BassSpec& sp)
         bank_.init(fs, bankLo_, bankHi_, bankStep_, 35, 7, bankCorner_);
       }
       bank_.setFeel(float(bankKappa_));
+      bankSnap();  // (the solo instrument's bank, drawn here; a seat's again by its voice, bankInit)
     }
   }
   twistScale_ = knob("PJ_BODY_TWIST", 1);  // (heard on the Sarabande and the quartet: "nicer", 2026-12-06)
   if (twistScale_ > 0) twistInit(0);
+  violaIdeal();
+  a0Tune();
   micTop_ = float(knob("PJ_MIC_TOP", micTop_));  // (the top by the bridge in the mix; tests: 0 to hear the rest)
   kBridgeM = float(sp.bridgeM);
   kKy = kBridgeM * float(std::pow(2 * M_PI * sp.bridgeFy, 2));
@@ -827,8 +833,9 @@ void Bass::vary(unsigned seat) {
   Rng r(streamSeed(Stream::kBowBuildSeat, seat));
   fhRng_ = Rng(streamSeed(Stream::kFholeTurb, seat));
   auto u = [&]() { return r.sym(); };  // -1 .. 1
-  body_.setVariation(1 + 0.12 * u(), 1 + 0.08 * u());
+  body_.setVariation(idealPlate_ * (1 + 0.12 * u()), idealAir_ * (1 + 0.08 * u()));  // (about the design's, violaIdeal)
   body_.setDamping(body_.dampRate() * (1 + 0.25 * u()), body_.dampStiff() * (1 + 0.25 * u()), body_.dampAir() * (1 + 0.25 * u()));
+  a0Tune();  // (the seat's own air, then towards the piece's harmony)
   kBridgeM *= float(1 + 0.08 * u());
   micFar_ *= float(1 + 0.2 * u());
   micHole_ *= float(1 + 0.2 * u());
@@ -3531,6 +3538,181 @@ __attribute__((noinline)) void Bass::dsFeet(const float* slopeY, const float* sl
 void Bass::bankInit(uint32_t voice) {
   bank_.init(fsOut_, bankLo_, bankHi_, bankStep_, bankQ_, voice, bankCorner_, Stream::kBodyBankVoice);
   bank_.setFeel(float(bankKappa_));
+  if (bankKappa_ > 0) bankSnap();
+}
+
+// The felt bank's strongest resonances moved onto the music's pitches (PJ_BANK_SNAP; the owner, 2026-12-07). Felt at
+// 0.7, a drawn resonance a little off a note's partial pulled it (the plucked bass's G3 -44 c, the bowed A1 -18 c, the
+// cello's D2 to its octave): a resonance's pull on a mode at its own frequency is even both ways, the worst a
+// bandwidth (Q 35: ~50 c) aside. So the N strongest (by their weight at the feet, PJ_BANK_SNAP_N) are placed on the
+// piece's own pitches, from a virtual pitch near 30 Hz: the key's tonic (the piece's, SongClock; A without one) at the
+// octave nearest 30 Hz, 12-tet from A 440.
+//   1: exactly between the keys, 12-tet of the virtual pitch a quarter tone off (the owner, 2026-12-07: a body's
+//      resonances between the notes boost both neighbours evenly and make no wolf; only A0 goes towards the harmony,
+//      a0Tune). (Was the keys themselves, the key's third a third of the way to pure.)
+//   2: the virtual pitch's harmonics (M x v; in a minor key v / 5 placed again near 30 Hz: the tonic its fifth
+//      harmonic): the intervals pure.
+// 0: as drawn.
+namespace {
+// The pitches the felt banks' snapped resonances hold, every instrument's in the process (a render's violins, violas,
+// cellos and basses): the owner, 2026-12-07, "tune them ... in a way that they don't stack up on the same frequency
+// accidentally". Each in cents from A 440, with whose it is.
+struct SnapTaken {
+  std::mutex m;
+  std::vector<std::pair<double, const void*>> at;
+  static SnapTaken& get() {
+    static SnapTaken t;
+    return t;
+  }
+  void release(const void* who) {
+    std::lock_guard<std::mutex> g(m);
+    at.erase(std::remove_if(at.begin(), at.end(), [&](const auto& e) { return e.second == who; }), at.end());
+  }
+};
+}  // namespace
+
+Bass::~Bass() { SnapTaken::get().release(this); }
+
+void Bass::bankSnap() {
+  static const int kMode = int(knob("PJ_BANK_SNAP", 0));
+  static const int kN = int(knob("PJ_BANK_SNAP_N", 5));
+  // (two snapped resonances nearer than this, cents, stack up: the next free pitch is taken instead, within three
+  // semitones of where it was drawn; and one instrument's own never share a key, nor stand a fifth apart, octaves
+  // included (the owner, 2026-12-07). None free so near: the nearest semitone, as it is.)
+  static const double kApart = knob("PJ_BANK_SNAP_APART", 10);
+  SnapTaken& taken = SnapTaken::get();
+  taken.release(this);  // (a bank drawn again: the solo's in its constructor, a seat's by its voice)
+  if (kMode <= 0 || kN <= 0) return;
+  const SongClock& sc = SongClock::get();
+  const int tonic = sc.tonic >= 0 ? sc.tonic : 9;
+  const bool minor = sc.tonic >= 0 && sc.minor;
+  auto nearOctave = [](double f) {  // (the octave of f nearest 30 Hz, by its logarithm)
+    while (f > 30 * M_SQRT2) f *= 0.5;
+    while (f < 30 / M_SQRT2) f *= 2;
+    return f;
+  };
+  const double tonicHz = nearOctave(440 * std::exp2((tonic - 9) / 12.0));
+  const double v = kMode == 2 && minor ? nearOctave(tonicHz / 5) : tonicHz;
+  auto between = [&](int st) { return v * std::exp2((st + 0.5) / 12); };  // (between key st and st + 1)
+  auto centsOf = [](double f) { return 1200 * std::log2(f / 440); };
+  const int n = bank_.drawn();
+  std::vector<int> order(n);
+  for (int k = 0; k < n; ++k) order[k] = k;
+  std::sort(order.begin(), order.end(), [&](int a, int b) { return bank_.weight(a) > bank_.weight(b); });
+  std::lock_guard<std::mutex> g(taken.m);
+  for (int i = 0; i < std::min(kN, n); ++i) {
+    const int k = order[i];
+    const double f = bank_.freq(k), fc = centsOf(f);
+    // The candidates within three semitones of f, nearest first.
+    std::vector<double> cand;
+    if (kMode == 2) {
+      for (int m = std::max(1, int(std::floor(f / v / 1.19))); m <= int(std::ceil(f / v * 1.19)); ++m) cand.push_back(v * m);
+    } else {
+      const int st = int(std::floor(12 * std::log2(f / v)));
+      for (int d = -3; d <= 3; ++d) cand.push_back(between(st + d));
+    }
+    std::sort(cand.begin(), cand.end(), [&](double a, double b) { return std::fabs(centsOf(a) - fc) < std::fabs(centsOf(b) - fc); });
+    auto keyOf = [&](double c) { return ((int(std::floor(c / 100)) % 12) + 12) % 12; };  // (its key, or the one below it)
+    double pick = cand.front();
+    for (double to : cand) {
+      const double c = centsOf(to);
+      if (std::fabs(c - fc) > 300.5) break;
+      bool free = true;
+      for (const auto& e : taken.at) {
+        if (std::fabs(e.first - c) < kApart) free = false;
+        if (e.second == this) {  // (its own: not the same key, not a fifth apart)
+          const int d = (keyOf(e.first) - keyOf(c) + 12) % 12;
+          if (d == 0 || d == 5 || d == 7) free = false;
+        }
+      }
+      if (free) {
+        pick = to;
+        break;
+      }
+    }
+    {
+      const double to = pick, c = centsOf(to);
+      taken.at.push_back({c, this});
+      static const bool kLog = knob("PJ_BANK_SNAP_LOG", 0) > 0;
+      if (kLog) std::fprintf(stderr, "banksnap %p (open %d) seat %u: %.1f -> %.1f Hz (%+.0f c)\n", static_cast<const void*>(this), spec_.open[0], seat_, f, to, centsOf(to) - fc);
+      bank_.retune(k, to);
+    }
+  }
+}
+
+// The viola as the others are (PJ_VIOLA_IDEAL; the owner, 2026-12-07: "we could afford to make the viola ideally the
+// same like violin, cello and double bass"). A viola is a fifth under the violin but its body only 15-20 % longer, so
+// that it can be held: its A0 and B1 stand high over its strings (ours 224.6, 356.5, 427.2 Hz). Unheld, it may have
+// the violin's at 2/3 (the catalogue's middles, 2026-12-07: A0 280, B1- 455, B1+ 545 Hz -> 187, 303, 363 Hz; the
+// violin octet's alto, Hutchins): the plates softened until B1- is at 303 Hz (B1+ follows: both x0.85 with the
+// plates' stiffness x0.72), then the air until A0 is at 187 Hz; three rounds each, the air and the plates coupled. A
+// seat's own varies about it.
+void Bass::violaIdeal() {
+  static const bool kOn = knob("PJ_VIOLA_IDEAL", 0) > 0;
+  if (!kOn || &spec_ != &kViolaSpec) return;
+  double plate = 1, air = 1;
+  for (int it = 0; it < 3; ++it) {
+    body_.setVariation(plate, air);
+    const double b1 = body_.b1Hz(air);
+    if (b1 <= 0) return;
+    plate *= std::pow(303 / b1, 2);
+  }
+  for (int it = 0; it < 3; ++it) {
+    body_.setVariation(plate, air);
+    const double a0 = body_.airHz(air);
+    if (a0 <= 0) return;
+    air *= std::pow(187 / a0, 2);
+  }
+  body_.setVariation(plate, air);
+  idealPlate_ = plate, idealAir_ = air;
+  static const bool kLog = knob("PJ_BANK_SNAP_LOG", 0) > 0;
+  if (kLog) std::fprintf(stderr, "violaideal: plates x%.3f air x%.3f: A0 %.1f B1- %.1f Hz\n", plate, air, body_.airHz(air), body_.b1Hz(air));
+}
+
+// A0 towards the piece's harmony (PJ_BODY_A0_TUNE; the owner, 2026-12-07: "only tune A0 towards the harmony of the
+// piece", the other resonances between the keys, bankSnap). The air's stiffness set (A0 as its square root, the air
+// coupled to the plates: three rounds) so that A0 lands on the nearest note of the key's tonic triad (PJ_BODY_A0_OFFSET
+// c short of it, from the side it was on: 0, A0 too damped by the air to make a wolf; the wolves are B1-'s and B1+'s),
+// else, none within 1.5 semitones, of the key's scale; but never within 30 c of an octave below B1- (the note at A0
+// would have its second partial on B1-: rough, wolf-like): the next nearest then. A piece's key from SongClock; none:
+// as built.
+void Bass::a0Tune() {
+  static const bool kOn = knob("PJ_BODY_A0_TUNE", 0) > 0;
+  if (std::getenv("PJ_BODY_MODES_DUMP")) body_.dumpModes(body_.airVariation());
+  static const double kOff = knob("PJ_BODY_A0_OFFSET", 0);
+  const SongClock& sc = SongClock::get();
+  if (!kOn || sc.tonic < 0) return;
+  const double air0 = body_.airVariation(), f0 = body_.airHz(air0);
+  if (f0 <= 0) return;
+  const double c0 = 1200 * std::log2(f0 / 440);  // (cents from A 440)
+  static const int kMaj[7] = {0, 2, 4, 5, 7, 9, 11}, kMin[7] = {0, 2, 3, 5, 7, 8, 10};
+  const int* scale = sc.minor ? kMin : kMaj;
+  const double b1 = body_.b1Hz(air0), guard = b1 > 0 ? 1200 * std::log2(b1 / 440) - 1200 : 1e9;  // (an octave under B1-)
+  auto nearest = [&](std::initializer_list<int> degs) {  // (the nearest pitch, cents, of these degrees of the key)
+    double best = 1e9;
+    for (int d : degs)
+      for (int oct = -6; oct <= 6; ++oct) {
+        const double c = 100 * (sc.tonic + scale[d] - 9) + 1200 * oct;
+        if (std::fabs(c - guard) < 30) continue;
+        if (std::fabs(c - c0) < std::fabs(best - c0)) best = c;
+      }
+    return best;
+  };
+  double note = nearest({0, 2, 4});
+  if (std::fabs(note - c0) > 150) note = nearest({0, 1, 2, 3, 4, 5, 6});
+  const double side = c0 < note ? -1 : 1, want = note + side * std::min(kOff, std::fabs(note - c0));
+  double air = air0;
+  for (int it = 0; it < 3; ++it) {
+    const double f = body_.airHz(air);
+    if (f <= 0) return;
+    air *= std::pow(440 * std::exp2(want / 1200) / f, 2);
+  }
+  body_.setVariation(body_.plateVariation(), air);
+  static const bool kLog = knob("PJ_BANK_SNAP_LOG", 0) > 0;
+  if (kLog)
+    std::fprintf(stderr, "a0tune %p (open %d) seat %u: %.1f -> %.1f Hz (aim %.1f; air x%.3f; B1- %.1f)\n",
+                 static_cast<const void*>(this), spec_.open[0], seat_, f0, body_.airHz(air), 440 * std::exp2(want / 1200),
+                 air / air0, b1);
 }
 
 // The top's twisting modes (PJ_BODY_TWIST; Bass::twist_): the twist and CBR at the catalogue's frequencies for the

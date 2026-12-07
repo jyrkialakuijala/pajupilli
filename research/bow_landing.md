@@ -38,7 +38,7 @@ from 10 ms gone.
 
 ## Open
 
-- Heard: "land2 is good" (2026-12-06): mode 2 at 0.6 on by default; PJ_BOW_LAND=0 the old start.
+- Heard: "land2 is good" (2026-12-06): mode 2 at 0.6 on by default; PJ_BOW_LAND=0 the old start. The edge notes with the ear's wait (cello D2, bass A3, A1): "the landings are all ok for me" (2026-12-07).
 - The old start's long first stick on the cello and the bass is a defect by itself, landing or not.
 
 ## The bites: martelé, collé, fouetté (`PJ_BOW_BITE`, 0 until heard)

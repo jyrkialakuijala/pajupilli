@@ -147,6 +147,15 @@ class BassBody {
   // Another instrument of the same design: its plates this much stiffer (x; its wood
   // resonances move by the square root of it) and its air (the ribs a little higher or lower).
   void setVariation(double plates, double air) { plateK_ = float(plates); airKs_ = float(air); dirty_ = true; }
+  double plateVariation() const { return plateK_; }
+  double airVariation() const { return airKs_; }
+  // A0, the air's (Helmholtz) resonance, Hz, were the air's stiffness this (x the design's): the mode below 700 Hz that
+  // sends the most out of the f-holes (from the modes, bodymodes.h, whether this body runs as them or as its grid).
+  double airHz(double air) const;
+  void dumpModes(double air) const;
+  // B1-, the first strong wood mode at the bridge, Hz: the mode from 1.3 to 2.6 x A0 that moves the bass foot the most
+  // (its velocity from the bass foot's force).
+  double b1Hz(double air) const;
   // The modes for the damping and build set (found once for each, bodymodes.h; else at the next
   // step). The body is put at rest when they change.
   void prepare();

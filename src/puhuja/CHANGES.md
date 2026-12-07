@@ -153,7 +153,25 @@ A change with no entry here is a mistake.
   upstream) and the nose split; note that knobs 488-500 were searched with the nose split on and 501-517 with the
   nose tree too, so here, without either nose, they act on a voice the search did not score. Motivation as above.
   Judged by: puhuja's search on speech (after 500 knobs against cfef3e8 on the split + tree: dictionary +131,
-  pairs -130, total +2, noise about +-65). Here: see the lead singer's tests and listening below.
+  pairs -130, total +2, noise about +-65). Here: see the lead singer's tests and listening below. (Correction: the
+  sync above, the same day, brought the nose split and tree in with these knobs, so they act on the voice the
+  search scored; the values here are the same.)
+- Brought up to date 2026-12-07 again (the author: "bring the German and Italian languages from puhuja to
+  pajupilli"): the sources are now puhuja's `6bbd096`, merged three ways on `33675d2` with this copy's own changes
+  (no conflicts). New files: `langreader.cc/.h` (the reader for Italian, French and German: the Wiktionary lexicon
+  with letter rules, numbers, abbreviations, each language's synth settings), `it_data.inc`, `fr_data.inc`,
+  `de_data.inc` (their compressed tables), `inflate.h` (a raw-deflate decoder for them). Changed: puhuja.cc/.h (the
+  IPA sounds French, German and Italian add, `9f62a23`: ç x χ ʁ ʁ̞ ɣ ɥ ʏ ɐ ɲ ʎ, the affricates, nasal vowels,
+  the tapped trill, the marks for length, non-syllabic, raised and advanced; Italian `7e2898d`, German `7572538`,
+  `3020696`, `f7c7ad2`, French `ed6ee08`, `464edc3`), english.cc and others (the knobs 518-604 of `6bbd096`, 87 moved).
+  French comes in with the others (one reader); pajupilli's singer uses all three (French from the same day: its mute
+  e sung where the music gives it a note, in pajupilli's src/lyrics.cc, not here). Checked: of the 3836 knobs every one
+  equals this copy's but this copy's own (as before); the new files hold no hand-made random numbers. Motivation:
+  pajupilli's singer reads German and Italian lyrics by spelling rules of its own (src/lyrics.cc); puhuja's readers
+  know the words. Judged by: puhuja's dictionary tests on speech (Italian 65.4 % of the 2000 frequent words heard
+  right, German 50.4 %); here the lead singer's tests pass, and a German and an Italian line sung (see the next
+  entry's use). Heard: French, old spelling rules against the reader: "singer-fr-after is better" (2026-12-07); German
+  and Italian the same way: "they are also good". Kept, on by default.
 
 ## How it is built
 
@@ -570,6 +588,32 @@ What to try in speech.
   spans 14.6 dB on the mezzo's A4 (7.0 without), 12.7 on the baritone's A3 (8.5); pitch within 1 cent. Not yet heard.
 - For puhuja: a stand-in for the folds' closing speed growing with the pressure, which the fold model should give
   by itself; as it is until then.
+
+### 2026-12-07: the tract shield by the moment (Expr::shield)
+- Motivation: pajupilli's mezzo sang her top flat: A5 on "ah" 109 cents (G#5 30), "ee" 82 to 160 cents from F#5
+  up, at every breath pressure, the pitch controller at its limit. The tract shield (2026-11-26) cures it (0.75:
+  within 5 cents) but changes the voice below (F5 6.7 dB softer), so it must come in at the top only.
+- Change: `puhuja.h`: `Expr::shield` (-1: none); `puhuja.cc`: interpolated, and the larynx gets the larger of it
+  and setTractShield's. Speech unchanged (no expression line).
+- Judged by: the mezzo's keys 76 .. 81 probed at three pressures. Not yet heard.
+- For puhuja: as it is.
+
+### 2026-12-07: the sounds of IPA for a singer (Synth::ipaSounds, langSounds, languageSetup)
+- Motivation: pajupilli's singer sings German and Italian words with its own timing, level and pitch: it pushes
+  phoneme by phoneme with a Shape of its own, not text. It needs a word's sounds as the readers make them, with
+  each sound's articulation (ç is ʃ at the palate in i's shape, ɲ n under j's tongue, the trilled r ...), which
+  pushCodepoint builds into the Shape and push merges (a tie bar's affricate, a long consonant, a mark on the sound
+  before).
+- Change: `puhuja.h/.cc`: `Synth::Sound` (phoneme, Shape, long, stress, word start) and `Synth::ipaSounds(ipa)`:
+  pushText's reading with `emit` recording the tokens instead of sounding them (`capture_`; prosodyOverride left
+  out), the reading state set aside and put back. `Shape::nonSyllabic`, set by the non-syllabic mark (ɪ̯ ʊ̯ ɐ̯): the
+  vowel is the glide of the syllable before (the sound unchanged). `langreader.h/.cc`: `languageSetup(lang, synth)`
+  (the language's settings on a synth, as LangReader's constructor puts them) and `langSounds(lang, word)` (the
+  word's IPA by LangReader::ipaOf, its sounds by ipaSounds, in a synth of the language's settings kept per thread).
+  Speech unchanged (none of them called by the readers).
+- Judged by: German and Italian lyric lines dealt (PJ_LYRICS_TRACE in pajupilli): ç, x, the diphthongs' glides, the
+  trilled r, ʎ, ɲ, the double consonants and the stress where the reader puts them.
+- For puhuja: as it is (an API for a host that times its own sounds).
 
 ## The form of an entry
 

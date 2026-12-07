@@ -327,6 +327,8 @@ class JazzSinger {
   const Way* tryWay_ = nullptr;
   int tryWayAt_ = 1;  // (which note of the phrase the way tried leads into)
   float forcePress_ = 0;  // (the dynamics practice: the breath's pressure, in place of the level's)
+  std::vector<HeardNote> heardKept_;  // (setScore: the others' notes, for what the harmony does under a long note)
+  bool dynVowelOff_ = false;  // (the dynamics practice: the vowels not evened, as they come)
   float forceAdduct_ = 1, forceOpen_ = 0;  // (the practice's probes: x the folds' opening, + the mouth's)
   const ::SingerTrim* tryNote_ = nullptr;
   bool tryNoteSet_ = false, plain_ = false, noLevel_ = false;
