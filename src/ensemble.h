@@ -399,6 +399,7 @@ class Ensemble {
   // (at: where on the stage, -1 .. 1 of its half width from the middle: a duet's two a little apart)
   void setLeadFeed(std::function<void(float*, int)> f, double at = 0, float near = 1);
   int feedSlot_ = -1;
+  std::vector<float> ringBuf_;  // (the fed singer's sound for its ring's parts: Tube::ringOn)
   float feedNear_ = 1;
   int feedSlot2_ = -1;
   std::function<void(float*, int)> feed_;

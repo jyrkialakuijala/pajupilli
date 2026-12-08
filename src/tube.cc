@@ -771,8 +771,38 @@ void Tube::beamSplit(float x, float* low, float* band) {
   }
 }
 
+void Tube::ringOn(double hz, double q, double order, double up) {
+  if (spread_ || aim_ || beamBands_) return;
+  beamBands_ = 1, beamOut_ = true, ring_ = true;
+  // (the band: a two-pole band-pass, 1 and in phase at hz, so that the rest, the sound less the band, has nothing there
+  // and the two together are the sound itself)
+  const double w = 2 * M_PI * hz / 48000.0, al = std::sin(w) / (2 * std::max(0.3, q));
+  ringB_ = al / (1 + al), ringA1_ = -2 * std::cos(w) / (1 + al), ringA2_ = (1 - al) / (1 + al);
+  beamN_[0] = float(std::max(0.25, order));
+  beamG_[0] = float(1 / std::pow(0.5 * (1 + std::cos(up)), beamN_[0]));
+  beamLowLobe_ = 0;
+  const float axis[2][3] = {{0, 1, 0}, {0, float(std::cos(up)), float(std::sin(up))}};
+  for (int j = 0; j < 2; ++j) {
+    for (int c = 0; c < 3; ++c) aimPlace_[3 * j + c] = 0, aimLobe_[4 * j + c] = axis[j][c];
+    aimLobe_[4 * j + 3] = j == 1 ? -beamN_[0] : 0.0f;  // (0: all round; below 0: a beam of that order, src/room.h setParts)
+  }
+  ++aimMoved_;
+}
+
+void Tube::feedRing(const float* x, int n) {
+  if (!ring_) return;
+  if (aimBuf_[0].size() >= 1 << 15)  // (nobody takes them: played without a room)
+    for (int b = 0; b < 2; ++b) aimBuf_[b].clear();
+  for (int i = 0; i < n; ++i) {
+    const double in = x[i], y = ringB_ * (in - ringX_[1]) - ringA1_ * ringY_[0] - ringA2_ * ringY_[1];
+    ringX_[1] = ringX_[0], ringX_[0] = in, ringY_[1] = ringY_[0], ringY_[0] = y;
+    aimBuf_[0].push_back(float(in - y));
+    aimBuf_[1].push_back(float(beamG_[0] * y));
+  }
+}
+
 void Tube::feedBeam(const float* x, int n) {
-  if (aim_ || !beamBands_) return;
+  if (aim_ || !beamBands_ || ring_) return;  // (a ring's sound comes from outside: feedRing)
   if (aimBuf_[0].size() >= 1 << 15)  // (nobody takes them: played without a room)
     for (int b = 0; b <= beamBands_; ++b) aimBuf_[b].clear();
   for (int i = 0; i < n; ++i) {
@@ -784,7 +814,7 @@ void Tube::feedBeam(const float* x, int n) {
 }
 
 void Tube::setBellPose(double down, double side) {
-  if (aim_ || !beamBands_) return;
+  if (aim_ || !beamBands_ || ring_) return;
   const double cd = std::cos(down), sd = std::sin(down), cs = std::cos(side), ss = std::sin(side);
   const double u[3] = {ss * cd, cs * cd, -sd};
   for (int j = 0; j <= beamBands_; ++j) {

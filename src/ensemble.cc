@@ -1359,6 +1359,13 @@ void Ensemble::block(float* left, float* right, int n) {
       // through the church: the room adds only its late field)
       lg[i] = f_[i].v->ownEarly() ? 0.0f : g;
       if (i == feedSlot_ || i == feedSlot2_) lg[i] *= feedNear_;  // (its close microphone: setFeed)
+      // (the fed singer's ring aimed upwards, Tube::ringOn: its parts are the sound as the room's source has it)
+      if ((i == feedSlot_ || i == feedSlot2_) && feed_ && f_[i].v->model().ringed()) {
+        ringBuf_.resize(size_t(n));
+        const float gr = make / g;  // (the parts take vg, the up-down make and 1 / k themselves, below)
+        for (int j = 0; j < n; ++j) ringBuf_[size_t(j)] = buf_[i][j] * gr;
+        f_[i].v->model().feedRing(ringBuf_.data(), n);
+      }
     }
     // An instrument whose sound differs with direction: its directional parts (three, or eight with the second
     // order: Tube::dipoleParts), to the same scale (the velocity's gain; not the listener's gain and trim, which the

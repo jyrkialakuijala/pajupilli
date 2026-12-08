@@ -1145,6 +1145,20 @@ void Ensemble::setLeadFeed(std::function<void(float*, int)> f, double at, float 
   if (at == 0 && std::fabs(mid->x) > 0.05)
     for (const ChoirState::Seat& q : choir_->seats)
       if (q.slot != mid->slot && std::fabs(q.x + mid->x) < 0.02) { slot2 = q.slot; break; }
+  // The singer's ring a little upwards into the room (Tube::ringOn; the owner, 2026-12-08: "could the head resonance
+  // be projected slightly more upwards into the space than the rest of the sound"): the band where the ring is
+  // (PJ_SINGER_RING_HZ, 2800, of quality PJ_SINGER_RING_Q, 1.4: about 1.9 to 3.9 kHz) a beam (PJ_SINGER_RING_ORDER, 2)
+  // aimed PJ_SINGER_RING_UP degrees over the horizontal (20; 0: the whole voice all round as before), the rest of the
+  // voice as it was. (The owner, of Après un rêve with 12 and with 30 degrees: "let's put it in between at 20 degrees up".)
+  static const double kRingUp = knob("PJ_SINGER_RING_UP", 20), kRingOrder = knob("PJ_SINGER_RING_ORDER", 2);
+  static const double kRingHz = knob("PJ_SINGER_RING_HZ", 2800), kRingQ = knob("PJ_SINGER_RING_Q", 1.4);
+  if (kRingUp != 0 && kids_[0].ens->mainRoom()) {
+    Ensemble& e = *kids_[0].ens;
+    e.model(mid->slot).ringOn(kRingHz, kRingQ, kRingOrder, kRingUp * M_PI / 180);
+    if (slot2 >= 0) e.model(slot2).ringOn(kRingHz, kRingQ, kRingOrder, kRingUp * M_PI / 180);
+    e.placeParts();
+  }
+  if (std::getenv("PJ_SINGER_TRACE")) std::fprintf(stderr, "singer seat: slot %d ring %d, slot2 %d ring %d\n", mid->slot, int(kids_[0].ens->model(mid->slot).ringed()), slot2, slot2 >= 0 ? int(kids_[0].ens->model(slot2).ringed()) : -1);
   kids_[0].ens->setFeed(mid->slot, std::move(f), near, slot2);
 }
 

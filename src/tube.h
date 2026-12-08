@@ -136,6 +136,16 @@ class Tube {
   bool beamAtOut() const { return beamOut_; }
   int beamBands() const { return beamBands_; }
   void feedBeam(const float* x, int n);
+  // A singer's ring sent a little upwards (the owner, 2026-12-08: "could the head resonance be projected slightly
+  // more upwards into the space than the rest of the sound"). The sound, handed over from outside at 48 kHz
+  // (feedRing: the lead singer's, heard from this seat, Ensemble::setFeed), in two parts from the player's place:
+  // the ring, a band round hz (a two-pole band-pass of quality q), a beam of order n whose axis is `up` radians
+  // above the horizontal, towards the listener, scaled so that level ahead it is heard as before; and the rest (the
+  // sound less the band), all round as a source without parts. The room's every path then takes the ring by its
+  // own angle: more of it off the ceiling and the upper walls, less off the floor and from behind.
+  void ringOn(double hz, double q, double order, double up);
+  bool ringed() const { return ring_; }
+  void feedRing(const float* x, int n);
   void setBellPose(double down, double side);
   int partsMoved() const { return aimMoved_; }
   bool aimed() const { return aim_; }
@@ -286,7 +296,8 @@ class Tube {
   // (beamOn: the bands, their one poles' coefficients and states, orders, gains; the low part's
   // lobe; the foot's radiator when aimed)
   int beamBands_ = 0, beamFoot_ = -1;
-  bool beamOut_ = false;
+  bool beamOut_ = false, ring_ = false;
+  double ringB_ = 0, ringA1_ = 0, ringA2_ = 0, ringX_[2] = {}, ringY_[2] = {};  // (ringOn: the band's filter)
   float beamA_[2] = {}, beamLp_[2] = {}, beamN_[2] = {}, beamG_[2] = {}, beamLowLobe_ = 0;
   void beamSplit(float x, float* low, float* band);
   int ctl_ = 0;

@@ -1740,6 +1740,19 @@ new [O]: a before and after renders the commit before.
      **Open:** the classical tables (`-singer-dynamics`, `-singer-vowels`, `-singer-intonation`) are still the
      plain throat's until practised again; rock and pop are not told apart yet (they sing by their style's school);
      the baritone and the other voices were not heard one by one.
+   - 2026-12-08, heard (12 and 30 degrees: "let's put it in between at 20 degrees up"): **the ring a little upwards** (the owner: "could the head resonance be projected
+     slightly more upwards into the space than the rest of the sound"). The lead singer was a source alike in all
+     directions, heard from the choir's middle seats. Now the band where the ring is (a two-pole band round
+     `PJ_SINGER_RING_HZ` 2800 of quality `PJ_SINGER_RING_Q` 1.4, about 1.9 to 3.9 kHz) leaves as a beam of order
+     `PJ_SINGER_RING_ORDER` 2 whose axis is `PJ_SINGER_RING_UP` 20 degrees over the horizontal (0: as before, bit
+     for bit); the rest of the voice, the sound less that band, all round as it was (src/tube.cc `Tube::ringOn`,
+     `feedRing`; src/choir.cc `setLeadFeed`; src/ensemble.cc). Level ahead the ring is as loud as before, and its
+     share of the reverberant field is unchanged; every early path takes it by its own angle: against a level
+     beam, a path 40 degrees up gains 2.2 dB and one 40 degrees down loses 2.3 (at 20 degrees). At the hall's microphones (a
+     mezzo's vowels alone): the beam itself moves 2-3 kHz by -0.7 dB and 3-4 kHz by +0.8 against the voice all
+     round; a lift of 12 degrees adds +0.13 dB at 3-4 kHz (30 degrees: +0.3; 12 degrees down: -0.16). **Open:** one band for
+     every voice (a baritone's ring is centred lower than a soprano's); the harmony singers share the lead's seat
+     and its ring; the choir's own singers are not touched.
    - 2026-12-08, not yet heard, found while the traditions' work was joined:
      - **The director's ornaments stay out of the traditions' songs** (src/midifile.cc; `PJ_ORNAMENTS_TRADITIONS=1`:
        written in as before): where the words are Mandarin, Zulu, Xhosa, Sotho, Swahili, Bambara, Yoruba or Wolof,
