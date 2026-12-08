@@ -117,6 +117,16 @@ struct LarynxControl {
   // (pajupilli, singing: CHANGES.md 2026-11-29, the plain closure) the closure without four of its helpers.
   // Synth::setPlainClosure.
   bool plainClosure = false;
+  // (pajupilli, singing: CHANGES.md 2026-12-08, the folds' drive) the share of the air's pressure on the folds'
+  // surfaces that drives them. < 0: the knob's (STRING_KAPPA). Synth::setFoldDrive.
+  float drive = -1;
+  // (pajupilli, singing: CHANGES.md 2026-12-08, the registers) thin: the mechanism, 0 the thick fold (chest, M1: as
+  // built), 1 the thin fold (falsetto and head, M2: less of the fold swings, a stiffer and briefer contact, the
+  // lips a little off the midline; LARYNX_M2_*). squeeze: the vocalis muscle's work, the fold thick and its medial surface
+  // bulged: 0 as built, > 0 the layers coupled more loosely and the contact softer and deeper (a longer closed
+  // phase, a more skewed flow: LARYNX_SQ_*), < 0 the other way and the lips a little apart. Synth::Expr::thin,
+  // Expr::squeeze.
+  float thin = 0, squeeze = 0;
 };
 
 // What the larynx gives back for this sample.

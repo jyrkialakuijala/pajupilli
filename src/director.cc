@@ -1687,6 +1687,13 @@ static Direction directOwn(const DirInput& in) {
       j.sigh = sighTo[i] > 0;
       j.vel = x.vel;
       j.ioi = sec(k + 1 < ln.size() ? nt[ln[k + 1]].tick - x.tick : x.tickOff - x.tick, i);
+      if (js == JoinStyle::kBaroqueBow) {  // (the phrase's bowing of its quick notes: one draw a phrase, PJ_BAROQUE_SLURS)
+        static const bool kVary = knob("PJ_BAROQUE_SLURS", 1) > 0;
+        const int p = phraseOf(x.tick);
+        Rng r(streamSeed(Stream::kDirectorBowSlurs, uint32_t(ch), uint32_t(p)));
+        const double u = r.unit();  // (pairs 0.4, each its own 0.25, three and one 0.15, the beat's in one bow 0.2)
+        j.bowPattern = !kVary ? 0 : u < 0.4 ? 1 : u < 0.65 ? 2 : u < 0.8 ? 3 : 0;
+      }
       if (k == 0) continue;
       const int q = ln[k - 1];
       const double o = over(q, i);
@@ -2278,7 +2285,7 @@ static Direction directOwn(const DirInput& in) {
                 echoesSaid, rising, falling, sections);
   sum += strf("  vibrato: %s; articulation: %s  (%s)",
                 baroque ? "an ornament, long notes only" : romantic ? "always, widest at the climaxes" : "light, on the longer notes",
-                soloBow ? "each beat's quick notes under one bow, the separate strokes on the string, the line carried over the joins"
+                soloBow ? "the beats' quick notes bowed by the phrase (in one bow, in pairs, each its own, three and one), the separate strokes on the string, the line carried over the joins"
                 : baroque ? "detached, leaps and before strong beats more" : "legato, a breath at each phrase end", why);
   // The bowing (src/bowing.h; PJ_BOWING, 1): a bowed part whose joins are planned has its strokes' ways planned too,
   // the down-bow on the strong beats, the up-bow into a growth.
@@ -2713,7 +2720,10 @@ Direction direct(const DirInput& in) {
   const double len0 = in.tempo.empty() ? 0.5 : in.tempo.front().len;
   moved.tempo.clear();
   moved.tempo.push_back({0, 0, len0});
-  for (const DirTempo& x : in.tempo) moved.tempo.push_back({x.t + Db * len0, x.beat + Db, x.len});
+  // (an entry going on at the tempo before it is no change: left out, so a file with one tempo still has one and keeps
+  // its rubato, which the gates below give only to a file without a tempo map of its own)
+  for (const DirTempo& x : in.tempo)
+    if (x.len != moved.tempo.back().len) moved.tempo.push_back({x.t + Db * len0, x.beat + Db, x.len});
   Direction d = directOwn(moved);
   // (and its ticks given back: the tempo map from the moved beat D on, the curves, the phrases)
   if (!d.tempo.empty()) {

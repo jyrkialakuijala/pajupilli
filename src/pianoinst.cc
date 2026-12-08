@@ -263,6 +263,37 @@ static void midHardOf(PianoDesign* d, double s) {
   }
 }
 
+// The middle hammers' firm core under a soft crown (PJ_PIANO_MIDCORE s, GrandPiano.md 12; 0: none, byte-identical): the
+// voicer's answer to a "plasticky" middle with no body -- a hard crust over soft shoulders -- is to soften the crown and
+// firm up the felt under it, not to harden the whole head. On top of midHardOf (whose felt x2 also thinned the nap by
+// x0.71): the felt x PJ_PIANO_MIDCOREK ^ e (1.5) and the loose nap x PJ_PIANO_MIDCORENAP ^ e (sqrt 2), e = s x the key's
+// share (pianoMidHardShare). s = 1: the felt x3 and the nap as before the hardening (the owner's "core3" of 2026-12-07,
+// "more of the kind of sound that I'm looking for"); s = 2: the felt x4.5, the nap 1.41 x as deep as before. Each key
+// played by the stroke that keeps its level (kPianoMidCoreVel, kPianoMidCore2Vel).
+// (s by the key, linearly between: PJ_PIANO_MIDCORE at C4 and below, PJ_PIANO_MIDCORETOP at C5 (unset: as at C4),
+// PJ_PIANO_MIDCOREHIGH at G5 and above (unset: as at C5); the owner 2026-12-08: "core1.5 at c4 and core0.8 at c5", then
+// "the higher notes could go to lower core number, let's try to 0.3 for G5". In from A#2 as the hardening (fully from
+// G3); from there up to C8 by the curve alone.)
+static double midCoreAt(int midi) {
+  // (by default since 2026-12-08, the owner: "let's make this default for now": 1.8 at C4, 0.55 at G5 and above, one
+  // straight line between (C5 1.0105 on it). PJ_PIANO_MIDCORE=0 alone: TOP and HIGH follow it, none.)
+  static const double kLo = knob("PJ_PIANO_MIDCORE", kPianoMidCoreDefault);
+  static const double kTop = knob("PJ_PIANO_MIDCORETOP", kLo == kPianoMidCoreDefault ? kPianoMidCoreTopDefault : kLo);
+  static const double kHigh = knob("PJ_PIANO_MIDCOREHIGH", kLo == kPianoMidCoreDefault && kTop == kPianoMidCoreTopDefault ? kPianoMidCoreHighDefault : kTop);
+  const double s = midi <= 72 ? kLo + (kTop - kLo) * std::clamp((midi - 60) / 12.0, 0.0, 1.0)
+                              : kTop + (kHigh - kTop) * std::clamp((midi - 72) / 7.0, 0.0, 1.0);
+  return s * (midi <= 69 ? pianoMidHardShare(midi) : 1.0);
+}
+
+static void midCoreOf(PianoDesign* d) {
+  static const double kCoreK = knob("PJ_PIANO_MIDCOREK", 1.5), kCoreNap = knob("PJ_PIANO_MIDCORENAP", M_SQRT2);
+  for (int midi = 47; midi <= 108; ++midi) {
+    const double e = midCoreAt(midi);
+    d->key[midi - 21].K *= fastPow(kCoreK, e);
+    d->key[midi - 21].nap *= fastPow(kCoreNap, e);
+  }
+}
+
 static PianoDesign uprightGrandWork(PianoDesign d, bool honky) {
   static const bool kOn = knob("PJ_UP_GRANDWORK", 1) != 0;
   if (!kOn) return d;
@@ -395,6 +426,7 @@ static PianoDesign designFor(const Instrument& inst) {
   // (the bright piano with the grand's later voicing, PJ_BRIGHT_GRANDWORK=1, below, takes them too: its own felt sags
   // the same way, 0.30 mm at D3 to 0.52 at A4; played by the grand's rows. Without it, as it was.)
   if (kMidHard != 0 && (!bright || knob("PJ_BRIGHT_GRANDWORK", 1) != 0)) midHardOf(&d, kMidHard);
+  if (!bright && (midCoreAt(60) != 0 || midCoreAt(72) != 0 || midCoreAt(79) != 0)) midCoreOf(&d);
   // (the concert grand's middle attack, the owner 2026-12-04: the soft and medium blows of the middle "plastic", with little
   // body or cohesion; he likes the strike at 1/10, "it fits the minor chords" (GrandPiano.md 10). Each over the middle,
   // fully D3 .. A4, in from A2, out by F5 (pianoMidStrikeShare), its keys played by the stroke that keeps their level
@@ -989,6 +1021,16 @@ void PianoPlayer::noteOn(int midi, int velocity) {
       }
       if (kMidMh != 1) vWant = pianoAttackRowVelocity(kPianoMidMhVel, midi, vWant, std::log(kMidMh) / std::log(kPianoMidMhFit));
       if (kUneven > 0) vWant = pianoAttackRowVelocity(kPianoUnevenVel, midi, vWant, kUneven / kPianoUnevenFit);
+      // (the key's row by its s; the row itself, fitted at s = 1 and 2, has the key's in-from-A#2 share in it)
+      const double kMidCore = midCoreAt(midi) / std::max(1e-9, midi <= 69 ? pianoMidHardShare(midi) : 1.0);
+      if (kMidCore > 0) {  // (the firm core's rows: s = 1 and 2, between linearly; under 1 the first by its share)
+        if (kMidCore <= 1) {
+          vWant = pianoMidCoreRowVelocity(kPianoMidCoreVel, midi, vWant, kMidCore);
+        } else {
+          const double a = pianoMidCoreRowVelocity(kPianoMidCoreVel, midi, vWant, 1), b = pianoMidCoreRowVelocity(kPianoMidCore2Vel, midi, vWant, 1);
+          vWant = a + std::min(kMidCore - 1, 1.0) * (b - a);
+        }
+      }
     }
   }
   // (the upright's harder middle, PJ_UP_MIDHARD: its own rows, PJ_UP_MIDTRIM; then its treble rows as before)

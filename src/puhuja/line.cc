@@ -27,7 +27,7 @@ const float kNoiseStSmoothGMs = param("LINE_NOISE_ST_SMOOTH_G_MS", 15.001933f); 
 const float kNoiseStSmoothFMs = param("LINE_NOISE_ST_SMOOTH_F_MS", -1.0f);  // ... the constriction's jet's
 const float kNoiseFcMax = param("LINE_NOISE_FC_MAX", 8000.0f);  // the corners' ceiling (Hz; a closing constriction sat at the clamp: 8-12 ms pings at 12 kHz in d, t, m)
 const float kNoiseUMax = param("LINE_NOISE_U_MAX", 1.0557262f);  // > 0: the jet speed behind the corners and the constriction's Reynolds number capped at this x the Bernoulli speed sqrt(2 Ps / rho) (the line's flow lags a closing area: 1.3-1.4 x the limit into a p)
-const float kNoiseAreaExp = param("LINE_NOISE_AREA_EXP", 1.4863244f);  // 2026-11-05: the constriction noise drive x (LINE_NOISE_AREA_REF / area)^this. The Re^2 law (U^2 d^2 ~ u^2 / a) grows as a groove opens on the glottis-limited flow (u ~ a): the s of "save" rose 12 dB over its last 13 ms as its groove opened and its corner fell 8.8 -> 2.1 kHz, then the fade cut it (the reference readings: a 20 dB fade over the last 30 ms). Stevens: the source goes as U^3 / A^2.5. 0: as before.
+const float kNoiseAreaExp = param("LINE_NOISE_AREA_EXP", 1.40219287f);  // 2026-11-05: the constriction noise drive x (LINE_NOISE_AREA_REF / area)^this. The Re^2 law (U^2 d^2 ~ u^2 / a) grows as a groove opens on the glottis-limited flow (u ~ a): the s of "save" rose 12 dB over its last 13 ms as its groove opened and its corner fell 8.8 -> 2.1 kHz, then the fade cut it (the reference readings: a 20 dB fade over the last 30 ms). Stevens: the source goes as U^3 / A^2.5. 0: as before.
 const float kNoiseAreaRef = param("LINE_NOISE_AREA_REF", 0.05f);  // cm^2 (an s groove): no change there
 const float kNoiseAreaTarget = param("LINE_NOISE_AREA_TARGET", 0.0010198654f);  // > 0: the reference is instead the constriction's own area (the smaller end of its glide, at least this many cm^2), and the factor never exceeds 1: every steady fricative keeps its level, only the glides out of and into a groove or a closure are damped (the absolute law cut z v ð by 15 dB and lifted f ʃ by 8: -45 in the word test)
 const float kNoiseStSnap = param("LINE_NOISE_ST_SNAP", 0.0f);  // 2026-11-05: > 0: a smoothed corner follows its target at once while its jet is silent, so a hiss starts at its own corner and the smoothing shapes only the sweeps inside it (smoothed from the vowel floor, an s began 20 ms of dull f: -70 in the word test in round 6; the t release into ə swept 11 -> 4 kHz over 30 ms in the female voice)
@@ -41,7 +41,7 @@ const float kGlottisLength = param("LINE_GLOTTIS_L", 1.2359176f);  // the glotti
 const float kGlottalLpRatio = param("LINE_GLOTTAL_LPR", -1.0f);
 const float kGlottalLpMin = param("LINE_GLOTTAL_LPMIN", 0.0f);
 const float kSlitWidth = param("LINE_SLIT_W", 1.0560448f);         // a fricative slit's width (cm): its height = area / this
-const float kWallRadiate = param("LINE_WALL_RADIATE", 10.251009f);  // the walls' volume velocity radiated with the lips' (0: not; 2026-11-04: 10 with LINE_VOICED_SOFT 2, d words right 24 -> 28 of 108, the vowels 2-4 dB less bright above 1 kHz)
+const float kWallRadiate = param("LINE_WALL_RADIATE", 9.670763f);  // the walls' volume velocity radiated with the lips' (0: not; 2026-11-04: 10 with LINE_VOICED_SOFT 2, d words right 24 -> 28 of 108, the vowels 2-4 dB less bright above 1 kHz)
 const float kWallDamp = param("LINE_WALL_B", 1.019e+04f) /* cost 0.0308115287161875 wobble */;
 const float kWallStiff = param("LINE_WALL_K", 3.0e5f);
 const float kClosureMin = param("LINE_CLOSURE_MIN", 0.002085935f);  // the smallest constriction area the hump reaches (cm^2)
@@ -388,6 +388,15 @@ void VocalTractLine::setFemale(bool female) {
     const float len = TransmissionLine::kC * TransmissionLine::kC * pfA / (pfV * w0 * w0);  // w0^2 = c^2 A / (V L)
     oral_.addSinus(std::max(1, std::min(oral_.sections() - 2, static_cast<int>(pfAt / oral_.dx()))), pfV, pfA, len, pfQ);
   }
+}
+
+void VocalTractLine::setPiriform(float hz, float volume, float neck, float q, float at) {  // (line.h)
+  oral_.clearSinuses();
+  oralSinus_ = hz > 0 && volume > 0 && neck > 0;
+  if (!oralSinus_) return;
+  const float w0 = 2.0f * 3.14159265f * hz;
+  const float len = TransmissionLine::kC * TransmissionLine::kC * neck / (volume * w0 * w0);  // w0^2 = c^2 A / (V L)
+  oral_.addSinus(std::max(1, std::min(oral_.sections() - 2, static_cast<int>(at / oral_.dx()))), volume, neck, len, q);
 }
 
 void VocalTractLine::setOralHfMix(float consBw, float openness) {  // (round AB VQ3: LINE_HF_BW_CONS)
@@ -1205,7 +1214,7 @@ void VocalTractLine::nasalAreas(float portA, float cavA, float nostA, float endX
 // init: added (with their places), else retuned in the same order. Split: the larger maxillary sinus on the left
 // passage, the smaller on the right one, each where the single line had them (5 cm).
 void VocalTractLine::nasalSinuses(float vx1, float vx2, float qx, bool init) {
-  const float v1 = param("LINE_SINUS1_V", 21.657403f), a1 = param("LINE_SINUS1_A", 0.098856103f), l1 = param("LINE_SINUS1_L", 0.6242561f);
+  const float v1 = param("LINE_SINUS1_V", 20.431513f), a1 = param("LINE_SINUS1_A", 0.098856103f), l1 = param("LINE_SINUS1_L", 0.6242561f);
   const float v2 = param("LINE_SINUS2_V", 0.0f), a2 = param("LINE_SINUS2_A", 0.09755848f), l2 = param("LINE_SINUS2_L", 0.48846771f);
   const float q = param("LINE_SINUS_Q", 5.3f) * qx;
   // The maxillary pair as two cavities, one LINE_SINUS1_SPLIT times the other's volume (0: one cavity for both).

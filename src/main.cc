@@ -20,6 +20,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cctype>
 #include <cerrno>
 #include <climits>
 #include <ctime>
@@ -32,6 +33,8 @@
 
 #include "rng.h"
 #include "jazzsinger.h"
+#include "sing_formant.h"
+#include "lyrics_bantu.h"
 #include "director.h"
 #include "analysis.h"
 #include "brasssect.h"
@@ -501,6 +504,12 @@ const char kUsage[] =
     "  -onlyskip LIST      as -only, and the song from just before their first note\n"
     "  -singer-dynamics    the lead singer practises its dynamics (the level a breath pressure gives,\n"
     "                      by voice and key): writes src/singerdyn_data.h\n"
+    "  -singer-vowels      the lead singer practises the words' vowels (each vowel of the French,\n"
+    "                      German, Italian, English and Latin readers against its \"ah\", by voice and\n"
+    "                      key): writes src/singervowel_data.h; build again to use it\n"
+    "  -singer-formants    the lead singer practises its resonances (the tract's first resonance, the\n"
+    "                      level and the ring by voice, vowel, key and the mouth's shape, for\n"
+    "                      PJ_SINGER_FTUNE): writes src/singerformant_data.h; build again to use it\n"
     "  -singer-intonation [VOICE ...]  the lead singer practises its intonation with its ear off (the\n"
     "                      folds' tension by voice, key, vowel and breath pressure): writes\n"
     "                      src/singerintone_data.h, other voices' rows kept; build again to use it\n"
@@ -514,7 +523,8 @@ const char kUsage[] =
     "\n"
     "Options:\n"
     "  -o FILE.wav         write the sound (48 kHz)\n"
-    "  -out_mp4 FILE.mp4   write FILE.wav, then a video of it over pajupilli.png (needs ffmpeg;\n"
+    "  -out_mp4 FILE.mp4   write FILE.wav, then a video of it over pajupilli.png, with the words a singer\n"
+    "                      sang karaoke style (FILE.ass; PJ_KARAOKE=0: without) (needs ffmpeg;\n"
     "                      the image is looked for beside the program, then in this folder)\n"
     "  -secs S             note length (default 1)\n"
     "  -dyn D              dynamics 0 (piano) .. 1 (forte), default 0.5\n"
@@ -694,7 +704,10 @@ int run(int argc, char** argv) {
     else if (a == "-v") lopt.verbose = true;
     else if (a == "-poly") lopt.poly = std::max(1, std::min(16, std::atoi(next())));
     else if (a == "-singer-practice") return JazzSinger::practise("src/singer_data.h", 0);
+    else if (a == "-bantu-ipa") return bantuIpaMain(argc - i - 1, argv + i + 1);  // (-bantu-ipa zu|xh|st|sw WORD...: the words' sounds, src/lyrics_bantu.h)
     else if (a == "-singer-dynamics") return JazzSinger::practiseDynamics("src/singerdyn_data.h");
+    else if (a == "-singer-vowels") return JazzSinger::practiseVowels("src/singervowel_data.h");
+    else if (a == "-singer-formants") return practiseFormants("src/singerformant_data.h");  // (the resonance aims: src/sing_formant.h)
     else if (a == "-singer-intonation") {  // (the voices named after it, to the next option)
       std::vector<std::string> voices;
       while (i + 1 < argc && argv[i + 1][0] != '-') voices.push_back(argv[++i]);
@@ -1236,17 +1249,312 @@ std::string findLogo() {
   return access("pajupilli.png", R_OK) == 0 ? "pajupilli.png" : "";
 }
 
-// The still logo with the sound under it. (ffmpeg is run directly: no shell to read the file names.)
+// The words for -out_mp4, karaoke style (the owner, 2026-12-08: "make the mp4 output to include the actual
+// [words] being sang as a karaoke style thing with some animation"): the lead singer's syllables as they were
+// sung (src/jazzsinger.h: karaokeSyllables; of several singers the one with the most syllables), written as ASS
+// subtitles which ffmpeg burns into the picture. A line a phrase (a breath to a breath). The line comes up
+// white when the one before is done (3 s before its first syllable at most), each syllable fills with gold from
+// left to right through its own sung time; the line to come waits under it,
+// smaller and grey. Returns the file written, empty: no words were sung (or PJ_KARAOKE=0).
+std::string writeKaraoke(const std::string& wav) {
+  if (const char* e = std::getenv("PJ_KARAOKE"))
+    if (!std::strcmp(e, "0")) return "";
+  // The singers with words, from the highest (by their notes' middle); a lead's harmony singers sing its syllables
+  // and are not shown. A choir (the owner, 2026-12-08: "Karaoke-style visualizations for SATB music (even with
+  // further SATB divisi)"): where the voices sing the same words together they share a row; a voice with other
+  // words, or the same at another time, has its own row under it, each row filling by its own singer's time. The
+  // rows are named when there is more than one: S A T B, numbered in a divisi (S1 S2), by the voices' kind.
+  struct Singer { std::vector<KaraokeSyl> syl; double mean = 0; bool woman = false; std::string label; };
+  std::vector<Singer> singers;
+  {
+    const std::vector<KaraokeSyl> all = karaokeSyllables();
+    for (size_t a = 0; a < all.size();) {
+      size_t b = a;
+      while (b < all.size() && all[b].singer == all[a].singer) ++b;
+      if (all[a].singer < 128) {
+        Singer g;
+        g.syl.assign(all.begin() + long(a), all.begin() + long(b));
+        for (const KaraokeSyl& k : g.syl) g.mean += k.key;
+        g.mean /= double(g.syl.size());
+        const std::string& v = g.syl[0].voice;
+        g.woman = v == "soprano" || v == "coloratura" || v == "mezzo" || v == "contralto";
+        singers.push_back(std::move(g));
+      }
+      a = b;
+    }
+  }
+  if (singers.empty()) return "";
+  std::stable_sort(singers.begin(), singers.end(), [](const Singer& a, const Singer& b) { return a.woman != b.woman ? a.woman : a.mean > b.mean; });
+  {
+    size_t women = 0;
+    for (const Singer& g : singers) women += g.woman;
+    const size_t men = singers.size() - women;
+    auto name = [](size_t k, size_t n, const char* hi, const char* lo) {  // (the k-th of n, from the top: the upper half the higher voice)
+      if (n == 1) return std::string(hi);
+      const size_t upper = (n + 1) / 2, lower = n - upper;
+      const bool up = k < upper;
+      const size_t in = up ? upper : lower, at = up ? k : k - upper;
+      return std::string(up ? hi : lo) + (in > 1 ? std::to_string(at + 1) : std::string());
+    };
+    for (size_t k = 0; k < singers.size(); ++k)
+      singers[k].label = k < women ? name(k, women, "S", "A") : name(k - women, men, "T", "B");
+    // (one woman or one man alone by the voice: a mezzo or a contralto an A, a baritone or a bass a B)
+    if (women == 1 && singers[0].syl[0].voice == "contralto") singers[0].label = "A";
+    if (men == 1 && (singers[women].syl[0].voice == "baritone" || singers[women].syl[0].voice == "bass" || singers[women].syl[0].voice == "profondo")) singers[women].label = "B";
+  }
+  auto clean = [](const std::string& t) {  // (the score's joining marks off; ASS's own signs out of the way)
+    std::string out;
+    for (char c : t)
+      if (c != '{' && c != '}' && c != '\\' && c != '_' && c != '\n' && c != '\r') out += c;
+    while (!out.empty() && (out.back() == '-' || out.back() == ' ')) out.pop_back();
+    while (!out.empty() && (out.front() == '-' || out.front() == ' ')) out.erase(out.begin());
+    return out;
+  };
+  // A singer's lines: a new one only where it begins a phrase, after a breath: a line is a phrase. One too long for
+  // a row is wrapped into two by the renderer, still one line: the owner, 2026-12-08, "broken rows don't suggest a
+  // broken phrase".
+  struct Span { size_t a, b; double start, end; };
+  auto linesOf = [](const std::vector<KaraokeSyl>& syl) {
+    std::vector<Span> lines;
+    for (size_t i = 0; i < syl.size(); ++i) {
+      if (lines.empty() || (syl[i].phrase && syl[i].word)) lines.push_back({i, i, syl[i].at, 0});
+      lines.back().b = i + 1;
+      lines.back().end = std::max(lines.back().end, syl[i].at + syl[i].len);
+    }
+    return lines;
+  };
+  // The windows: the highest singer's lines; then, for what the others sing outside them, the next singer's lines
+  // there, and so on. In a window each singer's syllables are those begun in it.
+  struct Row { std::vector<size_t> who; std::vector<KaraokeSyl> syl; bool goesOn = false; };
+  struct Window { double start, end; std::vector<Row> rows; };
+  std::vector<Window> windows;
+  {
+    std::vector<std::vector<char>> taken(singers.size());
+    for (size_t g = 0; g < singers.size(); ++g) taken[g].assign(singers[g].syl.size(), 0);
+    for (size_t lead = 0; lead < singers.size(); ++lead) {
+      std::vector<KaraokeSyl> left;
+      for (size_t i = 0; i < singers[lead].syl.size(); ++i)
+        if (!taken[lead][i]) left.push_back(singers[lead].syl[i]);
+      if (left.empty()) continue;
+      if (lead > 0) left[0].phrase = left[0].word = true;
+      for (size_t i = 1; lead > 0 && i < left.size(); ++i)  // (a stretch cut off by a window is a line of its own)
+        if (left[i].at - (left[i - 1].at + left[i - 1].len) > 2.5) left[i].phrase = left[i].word = true;
+      for (const Span& l : linesOf(left)) {
+        Window w;
+        w.start = l.start, w.end = l.end;
+        const double from = l.start - 0.3, to = l.end - 0.05;
+        for (size_t g = lead; g < singers.size(); ++g) {
+          Row r;
+          r.who.push_back(g);
+          const std::vector<KaraokeSyl>& gs = singers[g].syl;
+          size_t i0 = gs.size(), i1 = 0;
+          for (size_t i = 0; i < gs.size(); ++i) {
+            if (taken[g][i] || gs[i].at < from || gs[i].at >= to) continue;
+            i0 = std::min(i0, i), i1 = std::max(i1, i);
+          }
+          if (i0 == gs.size()) continue;
+          // (a word is not cut between two lines: one begun up to 8 s before the window by a voice that enters
+          // ahead of the highest, "Ple-" under the sopranos' "Pleni", is this row's, and so is its end up to 4 s
+          // after it)
+          while (i0 > 0 && !gs[i0].word && !taken[g][i0 - 1] && gs[i0 - 1].at > from - 8) --i0;
+          while (i1 + 1 < gs.size() && !gs[i1 + 1].word && !taken[g][i1 + 1] && gs[i1 + 1].at < to + 4) ++i1;
+          size_t lastI = i1;
+          for (size_t i = i0; i <= i1; ++i) {
+            if (taken[g][i]) continue;
+            taken[g][i] = 1;
+            r.syl.push_back(gs[i]);
+            w.start = std::min(w.start, gs[i].at);
+            w.end = std::max(w.end, gs[i].at + gs[i].len);
+          }
+          r.goesOn = lastI + 1 < gs.size() && !gs[lastI + 1].word;
+          // (with a row above that sings the same words at the same times: one row)
+          bool joined = false;
+          for (Row& above : w.rows) {
+            bool same = above.syl.size() == r.syl.size();
+            for (size_t i = 0; same && i < r.syl.size(); ++i)
+              same = clean(above.syl[i].text) == clean(r.syl[i].text) && std::fabs(above.syl[i].at - r.syl[i].at) < 0.3;
+            if (same) { above.who.push_back(g); joined = true; break; }
+          }
+          if (!joined) w.rows.push_back(std::move(r));
+        }
+        // (a row whose every syllable another row sings at the same time, a divisi's second line that sings a part
+        // of what its section sings: with that row)
+        for (size_t a = 0; a < w.rows.size();) {
+          bool folded = false;
+          for (size_t b = 0; b < w.rows.size() && !folded; ++b) {
+            if (b == a || w.rows[b].syl.size() < w.rows[a].syl.size()) continue;
+            bool all = true;
+            for (const KaraokeSyl& k : w.rows[a].syl) {
+              bool found = false;
+              for (const KaraokeSyl& o : w.rows[b].syl) found = found || (clean(o.text) == clean(k.text) && std::fabs(o.at - k.at) < 0.3);
+              all = all && found;
+            }
+            if (!all) continue;
+            w.rows[b].who.insert(w.rows[b].who.end(), w.rows[a].who.begin(), w.rows[a].who.end());
+            std::sort(w.rows[b].who.begin(), w.rows[b].who.end());
+            folded = true;
+          }
+          if (folded) w.rows.erase(w.rows.begin() + long(a));
+          else ++a;
+        }
+        if (!w.rows.empty()) windows.push_back(std::move(w));
+      }
+    }
+    std::stable_sort(windows.begin(), windows.end(), [](const Window& a, const Window& b) { return a.start < b.start; });
+  }
+  if (windows.empty()) return "";
+  const std::string path = wav.substr(0, wav.rfind('.')) + ".ass";
+  std::FILE* f = std::fopen(path.c_str(), "w");
+  if (!f) return "";
+  std::fprintf(f, "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1080\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n"
+                  "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+                  "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                  // (sung: gold; to come: white; a dark outline and a soft shadow against the picture)
+                  "Style: Sung,DejaVu Sans,49,&H0030C8FF,&H00FFFFFF,&H00101010,&H80000000,1,0,0,0,100,100,0,0,1,3,1.5,8,30,30,0,1\n"
+                  "Style: Next,DejaVu Sans,34,&H50D0D0D0,&H50D0D0D0,&H60101010,&H80000000,0,0,0,0,100,100,0,0,1,2.5,1,8,30,30,0,1\n\n"
+                  "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
+  auto stamp = [](double t) {
+    t = std::max(0.0, t);
+    const long cs = std::lround(t * 100);
+    char b[32];
+    std::snprintf(b, sizeof b, "%ld:%02ld:%02ld.%02ld", cs / 360000, cs / 6000 % 60, cs / 100 % 60, cs % 100);
+    return std::string(b);
+  };
+  auto plain = [&](const Row& r) {
+    std::string t;
+    for (size_t i = 0; i < r.syl.size(); ++i) {
+      if (i > 0 && r.syl[i].word) t += " ";
+      t += clean(r.syl[i].text);
+    }
+    if (r.goesOn) t += "-";
+    return t;
+  };
+  std::vector<double> shown(windows.size());  // (when each window's rows come up)
+  for (size_t k = 0; k < windows.size(); ++k) {
+    shown[k] = std::max(0.0, windows[k].start - 3);
+    if (k > 0) shown[k] = std::min(std::max(shown[k], windows[k - 1].end + 0.3), windows[k].start - 0.05);
+    shown[k] = std::max(0.0, shown[k]);
+  }
+  size_t count = 0, most = 1;
+  // (windows on the screen at one time, voices entering one after another: the later one's rows under the earlier's)
+  std::vector<double> offAt(windows.size());
+  std::vector<size_t> base(windows.size(), 0), deep(windows.size(), 0);
+  for (size_t k = 0; k < windows.size(); ++k) {
+    offAt[k] = k + 1 < windows.size() ? std::min(windows[k].end + 0.6, std::max(shown[k + 1], windows[k].end)) : windows[k].end + 1.0;
+    for (bool moved = true; moved;) {  // (the highest free place for its rows)
+      moved = false;
+      for (size_t j = 0; j < k; ++j)
+        if (offAt[j] > shown[k] + 0.01 && base[k] < base[j] + windows[j].rows.size() && base[j] < base[k] + windows[k].rows.size()) base[k] = base[j] + windows[j].rows.size(), moved = true;
+    }
+    deep[k] = base[k] + windows[k].rows.size();
+    for (size_t j = 0; j < k; ++j)
+      if (offAt[j] > shown[k] + 0.01) deep[j] = std::max(deep[j], deep[k]), deep[k] = std::max(deep[k], deep[j]);
+  }
+  std::string letters;  // (the sections there are: S A T B)
+  for (const Singer& g : singers)
+    if (letters.find(g.label[0]) == std::string::npos) letters += g.label[0];
+  for (size_t k = 0; k < windows.size(); ++k) {
+    const Window& w = windows[k];
+    const double off = offAt[k];
+    const size_t rows = w.rows.size(), depth = deep[k];
+    most = std::max(most, depth);
+    // (one row: as a song's; more: smaller, from a little higher, a row's height apart)
+    const int size = depth <= 1 ? 49 : depth == 2 ? 42 : depth <= 4 ? 36 : depth <= 6 ? 30 : 25;
+    const int step = int(std::lround(size * 1.42));
+    // (... and many rows, a fugue's entries: begun higher, so that the lowest stays on the picture)
+    const int top = std::min(depth <= 1 ? 770 : depth <= 4 ? 750 : 725, 1045 - int(depth) * step);
+    // (who sings a row: a section whole, of those of it that sing in this window, by its letter alone; no names
+    // where one row is every section's)
+    std::vector<char> sings(singers.size(), 0);
+    for (const Row& r : w.rows)
+      for (size_t g : r.who) sings[g] = 1;
+    auto whoOf = [&](const Row& r, size_t* sections) {
+      std::string who;
+      *sections = 0;
+      for (char L : letters) {
+        size_t in = 0, of = 0;
+        std::string each;
+        for (size_t g = 0; g < singers.size(); ++g) {
+          if (singers[g].label[0] != L || !sings[g]) continue;
+          ++of;
+          if (std::find(r.who.begin(), r.who.end(), g) != r.who.end()) ++in, each += (each.empty() ? "" : " ") + singers[g].label;
+        }
+        if (in == 0) continue;
+        ++*sections;
+        who += (who.empty() ? "" : " ") + (in == of ? std::string(1, L) : each);
+      }
+      return who;
+    };
+    size_t sections0 = 0;
+    whoOf(w.rows[0], &sections0);
+    const bool named = singers.size() > 1 && !(depth == 1 && sections0 == letters.size());
+    for (size_t ri = 0; ri < rows; ++ri) {
+      const Row& r = w.rows[ri];
+      char head[160];
+      std::snprintf(head, sizeof head, "{\\an8\\pos(540,%d)\\fs%d\\fad(250,200)}", top + int(base[k] + ri) * step, size);
+      std::string text = head;
+      if (named) {  // (who sings the row: grey, smaller, not filled)
+        size_t sections = 0;
+        const std::string who = whoOf(r, &sections);
+        std::snprintf(head, sizeof head, "{\\fs%d\\b0\\1c&HC8C8C8&\\2c&HC8C8C8&}%s   {\\fs%d\\b1\\1c&H30C8FF&\\2c&HFFFFFF&}", int(std::lround(size * 0.62)), who.c_str(), size);
+        text += head;
+      }
+      double t = shown[k];
+      for (size_t i = 0; i < r.syl.size(); ++i) {
+        char b[160];
+        if (r.syl[i].at > t + 0.005) {  // (the wait before it: nothing fills)
+          std::snprintf(b, sizeof b, "{\\k%ld}", std::lround((r.syl[i].at - t) * 100));
+          text += b;
+          t += std::lround((r.syl[i].at - t) * 100) / 100.0;
+        }
+        if (i > 0 && r.syl[i].word) text += " ";
+        const double len = std::max(0.05, std::min(r.syl[i].len, (i + 1 < r.syl.size() ? r.syl[i + 1].at : w.end) - r.syl[i].at));
+        // (the fill through its time. No swell: the owner, 2026-12-08, "make the text not to pulsate with size")
+        std::snprintf(b, sizeof b, "{\\kf%ld}", std::lround(len * 100));
+        text += b;
+        text += clean(r.syl[i].text);
+        t += std::lround(len * 100) / 100.0;
+        ++count;
+      }
+      if (r.goesOn) text += "-";  // (the word goes on in the next line)
+      std::fprintf(f, "Dialogue: 1,%s,%s,Sung,,0,0,0,,%s\n", stamp(shown[k]).c_str(), stamp(off).c_str(), text.c_str());
+    }
+    // (the line to come, under the one being sung, from when that one came up: where both are a single row)
+    const double from = k > 0 ? std::max(shown[k - 1], w.start - 8) : shown[k];
+    if (k > 0 && shown[k] - from > 0.4 && depth == 1 && deep[k - 1] == 1)
+      std::fprintf(f, "Dialogue: 0,%s,%s,Next,,0,0,0,,{\\an8\\pos(540,930)\\fad(300,150)}%s\n", stamp(from).c_str(), stamp(shown[k]).c_str(), plain(w.rows[0]).c_str());
+  }
+  std::fclose(f);
+  std::fprintf(stderr, "wrote %s (%zu sung syllables of %zu singer%s in %zu lines, %zu rows at most)\n", path.c_str(), count, singers.size(), singers.size() == 1 ? "" : "s", windows.size(), most);
+  return path;
+}
+
+// The still logo with the sound under it, and the words where a singer sang some. (ffmpeg is run directly: no shell
+// to read the file names.)
 bool makeVideo(const std::string& wav, const std::string& mp4) {
   const std::string logo = findLogo();
   if (logo.empty()) {
     std::fprintf(stderr, "-out_mp4: pajupilli.png not found; the sound is in %s\n", wav.c_str());
     return false;
   }
+  // (the words: the filter is given the file by a name of plain letters in the temporary folder, a link to it, so
+  // that nothing in the sound's own name needs the filter's escaping)
+  const std::string words = writeKaraoke(wav);
+  std::string vf = "scale=1080:1080,format=yuv420p", link;
+  if (!words.empty()) {
+    char real[PATH_MAX];
+    const char* tmp = std::getenv("TMPDIR");
+    link = std::string(tmp && *tmp ? tmp : "/tmp") + "/pajupilli_karaoke_" + std::to_string(getpid()) + ".ass";
+    bool plain = true;
+    for (char c : link) plain = plain && (std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '_' || c == '.' || c == '-');
+    unlink(link.c_str());
+    if (plain && realpath(words.c_str(), real) && symlink(real, link.c_str()) == 0) vf = "scale=1080:1080,ass=" + link + ",format=yuv420p";
+    else { std::fprintf(stderr, "-out_mp4: the words could not be given to ffmpeg; the video is without them (%s has them)\n", words.c_str()); link.clear(); }
+  }
   const char* args[] = {"ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
                         "-loop", "1", "-framerate", "30", "-i", logo.c_str(), "-i", wav.c_str(),
-                        "-vf", "scale=1080:1080,format=yuv420p",
-                        "-c:v", "libx264", "-preset", "medium", "-tune", "stillimage", "-crf", "18",
+                        "-vf", vf.c_str(),
+                        "-c:v", "libx264", "-preset", "medium", "-tune", link.empty() ? "stillimage" : "animation", "-crf", "18",
                         "-c:a", "aac", "-b:a", "320k", "-ar", "48000",
                         "-shortest", "-movflags", "+faststart", mp4.c_str(), nullptr};
   std::fflush(nullptr);
@@ -1261,6 +1569,7 @@ bool makeVideo(const std::string& wav, const std::string& mp4) {
   } else {
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
   }
+  if (!link.empty()) unlink(link.c_str());
   if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
     std::fprintf(stderr, "wrote %s\n", mp4.c_str());
     return true;

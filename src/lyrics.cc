@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -14,6 +15,15 @@
 #include "puhuja/english.h"
 #include "puhuja/langreader.h"
 #include "knob.h"
+#include "lyrics_arabic.h"
+#include "lyrics_iberian.h"
+#include "lyrics_hindi.h"
+#include "lyrics_russian.h"
+#include "lyrics_westafrican.h"
+#include "lyrics_finnic.h"
+#include "lyrics_bantu.h"
+#include "lyrics_zh.h"
+#include "lyrics_ja.h"
 
 namespace pajupilli {
 namespace {
@@ -467,6 +477,38 @@ bool lexOnsetPair(const puhuja::Synth::Sound& a, const puhuja::Synth::Sound& b) 
   return (a.ph == P::S || (a.ph == P::SH && a.shape.place < 0)) && (b.ph == P::P || b.ph == P::T || b.ph == P::K) && !b.shape.affricate;
 }
 
+// PJ_LYRICS_TRACE=1: each word as dealt, its sounds with their articulation (@place, ~shape, +affricate, *trill,
+// %nasal, ^non-syllabic); ' before the stressed syllable. The word's n syllables are out's last.
+void traceWord(const U& whole, const std::vector<LyricSyl>& out, size_t n) {
+  static const bool kTrace = knob("PJ_LYRICS_TRACE", 0) > 0;
+  if (!kTrace) return;
+  static const char* const kName[] = {"a", "e", "i", "o", "u", "y", "ae", "oe", "@", "I", "E", "U", "O", "V", "A", "Q", "3",
+                                      "p", "t", "k", "b", "d", "g", "tS", "dZ", "m", "n", "N", "l", "r", "j", "v", "R", "w",
+                                      "s", "S", "Z", "f", "z", "T", "D", "vv", "h", "_"};
+  auto one = [&](P p, const puhuja::Synth::Shape& a) {
+    std::string s = size_t(p) < sizeof(kName) / sizeof(*kName) ? kName[size_t(p)] : "?";
+    if (a.place >= 0) s += "@" + std::to_string(int(std::lround(100 * a.place)));
+    if (a.shapeAs) s += std::string("~") + kName[a.shapeAs - 1];
+    if (a.affricate) s += std::string("+") + kName[a.affricate - 1];
+    if (a.trill > 0) s += "*";
+    if (a.nasal > 0) s += "%";
+    if (a.nonSyllabic) s += "^";
+    return s;
+  };
+  std::fprintf(stderr, "lyrics %s:", encode(whole).c_str());
+  for (size_t k = out.size() - n; k < out.size(); ++k) {
+    const LyricSyl& y = out[k];
+    std::string t = y.stressed ? " '" : " ";
+    for (size_t i = 0; i < y.onset.size(); ++i) t += one(y.onset[i], y.onsetArt[i]) + ".";
+    t += "[";
+    for (size_t i = 0; i < y.nucleus.size(); ++i) t += (i ? " " : "") + one(y.nucleus[i], y.nucleusArt[i]);
+    t += "]";
+    for (size_t i = 0; i < y.coda.size(); ++i) t += "." + one(y.coda[i], y.codaArt[i]);
+    std::fprintf(stderr, "%s", t.c_str());
+  }
+  std::fprintf(stderr, "\n");
+}
+
 bool lexicon(const std::vector<U>& syl, LyricLang lang, std::vector<LyricSyl>* out) {
   static const bool kOn = knob("PJ_LYRICS_LEXICON", 1) > 0;
   if (!kOn) return false;
@@ -558,39 +600,498 @@ bool lexicon(const std::vector<U>& syl, LyricLang lang, std::vector<LyricSyl>* o
     out->push_back(y);
   }
   if (n == 1 && g.size() == 1 && !light) out->back().stressed = true;
-  // PJ_LYRICS_TRACE=1: each word as dealt, its sounds with their articulation (@place, ~shape, +affricate, *trill)
-  static const bool kTrace = knob("PJ_LYRICS_TRACE", 0) > 0;
-  if (kTrace) {
-    static const char* const kName[] = {"a", "e", "i", "o", "u", "y", "ae", "oe", "@", "I", "E", "U", "O", "V", "A", "Q", "3",
-                                        "p", "t", "k", "b", "d", "g", "tS", "dZ", "m", "n", "N", "l", "r", "j", "v", "R", "w",
-                                        "s", "S", "Z", "f", "z", "T", "D", "vv", "h", "_"};
-    auto one = [&](P p, const puhuja::Synth::Shape& a) {
-      std::string s = size_t(p) < sizeof(kName) / sizeof(*kName) ? kName[size_t(p)] : "?";
-      if (a.place >= 0) s += "@" + std::to_string(int(std::lround(100 * a.place)));
-      if (a.shapeAs) s += std::string("~") + kName[a.shapeAs - 1];
-      if (a.affricate) s += std::string("+") + kName[a.affricate - 1];
-      if (a.trill > 0) s += "*";
-      if (a.nasal > 0) s += "%";
-      if (a.nonSyllabic) s += "^";
-      return s;
-    };
-    std::fprintf(stderr, "lyrics %s:", encode(whole).c_str());
-    for (size_t k = out->size() - n; k < out->size(); ++k) {
-      const LyricSyl& y = (*out)[k];
-      std::string t = y.stressed ? " '" : " ";
-      for (size_t i = 0; i < y.onset.size(); ++i) t += one(y.onset[i], y.onsetArt[i]) + ".";
-      t += "[";
-      for (size_t i = 0; i < y.nucleus.size(); ++i) t += (i ? " " : "") + one(y.nucleus[i], y.nucleusArt[i]);
-      t += "]";
-      for (size_t i = 0; i < y.coda.size(); ++i) t += "." + one(y.coda[i], y.codaArt[i]);
-      std::fprintf(stderr, "%s", t.c_str());
-    }
-    std::fprintf(stderr, "\n");
-  }
+  traceWord(whole, *out, n);
   return true;
 }
 
+// --- Latin, sung the Italian (Roman) way or the German way (lyrics.h). The word is read letter by letter with its
+// neighbours across the written syllables (c before a front vowel, ti before a vowel, s between vowels, x before c),
+// each sound put in the written syllable its letter stands in: before the syllable's vowel its onset, after it its
+// coda. The sounds are written in IPA and read by a synth with the Italian or the German reader's settings, which
+// gives each its articulation (ɲ, the affricates, ç, x, ø, ʏ, the trilled r).
+//
+// The Italian way: the Liber Usualis' "Rules for the proper pronunciation of liturgical Latin": e as in "red" and o
+// as in "for" (PJ_LATIN_ROMAN_OPEN=0: the closer e and o); ae, oe = e; y = i; au, eu: both vowels heard in one
+// syllable; c before e ae oe i y = tʃ, cc there t-tʃ, sc there ʃ, xc there k-ʃ; ch = k; g before them dʒ; gn = ɲ;
+// h silent, k in mihi and nihil; j = the glide; s hard, "slightly softened" between two vowels: sung z
+// (PJ_LATIN_ROMAN_S=0: s); ti before a vowel after any letter but s, t, x = tsi; th = t; x = ks, softened in ex-
+// before a vowel (gz); z = dz; qu, ngu before a vowel with the glide w; double consonants both sounded.
+//
+// The German way (deutsche Aussprache des Lateinischen, the church choirs' of the German-speaking lands): c before
+// e i y ae oe = ts ("coeli" tsøːli, "caeli" tsɛːli), cc there k-ts, sc there s-ts, xc there ks-ts; g always hard,
+// gn = g-n, ng = ŋg; ch = ç, x after a o u, k at a word's start before a o u l r ("Christe", "chorus"); h sounded;
+// qu = kv; s voiced before a vowel at a word's start, after a vowel and after l m n r ("Sanctus" z-, "Jesu" -z-,
+// "excelsis" -lz-; not sp, st, ss; kAustrian: never voiced); ti before a vowel = tsi (as above); x = ks; z = ts;
+// v = v; y = ü; ae = ɛː, oe = øː; au = aʊ, eu in one syllable ɔʏ ("eu-ge", "seu"; "De-us" is two syllables and two
+// vowels), ei in one syllable aɪ ("e-lei-son"); a final b d g, and one closing a syllable before another
+// consonant, unvoiced ("sub" zʊp, "ad" at); the vowels closed in an open syllable (Do-mi-nus oː i) and open in one
+// a consonant closes or two consonants follow (sanctus a ʊ, terra ɛ), a mute with l or r not closing (Patrem aː),
+// "non", "nos", "vos", "res", "spes" and the endings -es, -os closed and long; an unstressed final e open (ɛ), not
+// the neutral vowel of speech.
+//
+// The stress: a written acute; else the last syllable but one when it is heavy (a diphthong, two consonants after
+// its vowel), the one before it when a vowel follows its vowel (glo-ri-a, fi-li-us; not Ma-ri-a, to-ti-us) or the
+// word is one of the liturgy's with a short one there (Do-mi-nus, spi-ri-tus, sae-cu-la, ho-mi-ni-bus, e-le-i-son).
+struct LatinChoice {
+  LatinDiction d = LatinDiction::kItalianate;
+  std::string why = "no composer is known";
+  bool said = false;
+  bool set = false;  // (a piece's composer, or none, has been given)
+};
+LatinChoice& latinChoice() {
+  static LatinChoice c;
+  return c;
+}
+
+const std::vector<puhuja::Synth::Sound>& latinSound(const std::string& ipa, bool german) {
+  struct Reading {
+    std::unique_ptr<puhuja::Synth> synth;
+    std::map<std::string, std::vector<puhuja::Synth::Sound>> known;
+  };
+  thread_local Reading r[2];
+  Reading& x = r[german ? 1 : 0];
+  auto it = x.known.find(ipa);
+  if (it != x.known.end()) return it->second;
+  if (!x.synth) {
+    x.synth = std::make_unique<puhuja::Synth>(48000.0f);
+    if (const puhuja::Language* L = puhuja::findLanguage(german ? "de" : "it")) puhuja::languageSetup(*L, *x.synth);
+  }
+  return x.known[ipa] = x.synth->ipaSounds(ipa);
+}
+
+bool laVowel(char32_t c) { return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'y'; }
+
+struct LatinWord {
+  U w;                    // its letters, the ligatures written out, the accents taken off
+  std::vector<int> syl;   // each letter's written syllable
+  std::vector<char> sep;  // a vowel with a diaeresis: not one sound with the vowel before it
+  int accent = -1;        // the syllable with a written acute
+  int n = 0;
+  char32_t at(size_t i) const { return i < w.size() ? w[i] : 0; }
+  bool same(size_t i, size_t j) const { return i < w.size() && j < w.size() && syl[i] == syl[j]; }
+  // ae, oe as one sound: both in one written syllable, no diaeresis
+  bool digraph(size_t i) const {
+    return (at(i) == 'a' || at(i) == 'o') && at(i + 1) == 'e' && !sep[i + 1] && same(i, i + 1);
+  }
+  bool front(size_t i) const { return at(i) == 'e' || at(i) == 'i' || at(i) == 'y' || digraph(i); }
+  // a u that is a glide: after q, after ng, after s (sua-vis), before a vowel of its syllable
+  bool glideU(size_t i) const {
+    if (at(i) != 'u' || i == 0 || !laVowel(at(i + 1)) || sep[i + 1] || !same(i, i + 1)) return false;
+    if (w[i - 1] == 'q') return true;
+    if (w[i - 1] == 'g' && i >= 2 && w[i - 2] == 'n') return true;
+    return w[i - 1] == 's' && same(i - 1, i) && (w[i + 1] == 'a' || w[i + 1] == 'e');
+  }
+  // an i that is the glide j: before another vowel of its syllable (Ie-su, e-ius, al-le-lu-ia, gra-tias)
+  bool glideI(size_t i) const {
+    return at(i) == 'i' && laVowel(at(i + 1)) && at(i + 1) != 'i' && !sep[i + 1] && same(i, i + 1) && !(i > 0 && glideU(i - 1));
+  }
+};
+
+LatinWord latinWord(const std::vector<U>& syl) {
+  LatinWord x;
+  x.n = int(syl.size());
+  for (int k = 0; k < x.n; ++k)
+    for (char32_t c : syl[size_t(k)]) {
+      auto put = [&](char32_t l, bool sep = false) { x.w.push_back(l); x.syl.push_back(k); x.sep.push_back(sep); };
+      switch (c) {
+        case 0xe6: put('a'); put('e'); break;
+        case 0x1fd: put('a'); put('e'); x.accent = k; break;
+        case 0x153: put('o'); put('e'); break;
+        case 0xe1: put('a'); x.accent = k; break;
+        case 0xe9: put('e'); x.accent = k; break;
+        case 0xed: put('i'); x.accent = k; break;
+        case 0xf3: put('o'); x.accent = k; break;
+        case 0xfa: put('u'); x.accent = k; break;
+        case 0xfd: put('y'); x.accent = k; break;
+        case 0xe0: case 0xe2: case 0xe3: put('a'); break;
+        case 0xe8: case 0xea: put('e'); break;
+        case 0xec: case 0xee: put('i'); break;
+        case 0xf2: case 0xf4: case 0xf5: put('o'); break;
+        case 0xf9: case 0xfb: put('u'); break;
+        case 0xe4: put('a', true); break;
+        case 0xeb: put('e', true); break;
+        case 0xef: put('i', true); break;
+        case 0xf6: put('o', true); break;
+        case 0xfc: put('u', true); break;
+        case 0xff: put('y', true); break;
+        case 'w': put('v'); break;
+        default: if (c < 0x80) put(c); break;
+      }
+    }
+  // (Is-ra-el, Mi-cha-el, Ra-pha-el, written with the a and the e in one syllable: still two vowels)
+  const size_t m = x.w.size();
+  if (m >= 4 && x.w[m - 3] == 'a' && x.w[m - 2] == 'e' && x.w[m - 1] == 'l') x.sep[m - 2] = 1;
+  return x;
+}
+
+bool laHas(const U& w, size_t at, const char* t) { return starts(w, at, t); }
+bool laIs(const U& w, std::initializer_list<const char*> ws) {
+  for (const char* t : ws)
+    if (w.size() == std::strlen(t) && starts(w, 0, t)) return true;
+  return false;
+}
+
+// The stressed syllable of a word of three or more (see above). nuc: where each syllable's vowel begins and ends.
+int latinStress(const LatinWord& x, const std::vector<size_t>& nucAt, const std::vector<size_t>& nucEnd) {
+  const int n = x.n;
+  if (x.accent >= 0) return x.accent;
+  if (n <= 2) return 0;
+  const U& w = x.w;
+  const int pen = n - 2;
+  const size_t pv = nucAt[size_t(pen)], pe = nucEnd[size_t(pen)];
+  if (pv >= w.size()) return pen;
+  // (short there, by the word: when the score divides it into its usual count of syllables)
+  for (const auto& [t, count] : {std::pair<const char*, int>{"eleison", 4}, {"benedicite", 5}, {"benedic", 3}, {"crederis", 3}, {"subveni", 3},
+                                 {"jerusalem", 4}, {"ierusalem", 4}, {"hierusalem", 4}, {"quemadmodum", 4}})
+    if (n == count && laIs(w, {t})) return n - 3;
+  // (a vowel before a vowel long all the same)
+  for (const char* t : {"maria", "sophi", "messia", "elia", "isaia", "jeremia", "ieremia", "zacharia", "tobia", "totius", "illius", "ipsius",
+                        "unius", "solius", "diei", "kyrieleison"})
+    if (laHas(w, 0, t)) return pen;
+  if (pe - pv >= 2) return pen;  // (ae, oe, au, eu)
+  // the consonants between the vowel and the next
+  int cons = 0;
+  size_t j = pe;
+  for (; j < w.size(); ++j) {
+    const char32_t c = w[j];
+    if (laVowel(c) && !x.glideU(j) && !x.glideI(j)) break;
+    if (x.glideU(j)) continue;                                                       // (qu: one consonant)
+    if (x.glideI(j)) { cons += 2; continue; }                                         // (e-ius: the j long)
+    if (c == 'h') continue;  // (ch, ph, th one consonant; an h alone none: mi-hi)
+    if (c == 'x' || c == 'z') { cons += 2; continue; }
+    if ((c == 'l' || c == 'r') && j > pe && std::strchr("bpdtgcf", int(w[j - 1])) && cons == 1) continue;  // (a mute with l or r)
+    ++cons;
+  }
+  if (j >= w.size()) return pen;  // (cannot be: a syllable follows)
+  if (cons >= 2) return pen;
+  if (cons == 0) return n - 3;
+  const U tail = w.substr(pv);
+  bool shortPen = false;
+  for (const char* t : {"ibus", "imus", "umus", "ulus", "ulum", "ula", "uli", "ulo", "ulis", "ulos", "ulae", "ulam", "ulas", "icus", "ica",
+                        "icum", "icam", "ici", "ico", "icae", "icis", "icos", "icas", "idus", "ida", "idum", "idi", "ido", "idam", "idae",
+                        "ilis", "ile", "ili", "ilem", "iter", "itur"})
+    shortPen = shortPen || (tail.size() == std::strlen(t) && starts(tail, 0, t));
+  if (shortPen)  // (a long i there all the same)
+    for (const char* t : {"amic", "inimic", "pudic", "mendic", "benedic", "maledic", "praedic", "dic", "audi", "senti", "dormi", "custodi", "gentil",
+                          "civil", "viril", "subtil", "hostil", "ovil", "sedil", "cubil", "largit"})
+      if (laHas(w, 0, t) && std::strlen(t) + 3 >= w.size()) shortPen = false;
+  if (!shortPen)
+    for (const char* t : {"domin", "homin", "virgin", "nomin", "lumin", "sanguin", "carmin", "termin", "crimin", "semin", "flumin", "numin",
+                          "ordin", "imagin", "origin", "femin", "germin", "culmin", "spirit", "exercit", "paraclit", "unigenit", "genit",
+                          "primogenit", "merit", "debit", "dexter", "uter", "viscer", "oper", "muner", "vulner", "sider", "sceler", "funer",
+                          "gener", "oner", "pauper", "miser", "prosper", "liber", "tener", "asper", "numer", "vesper", "lucifer", "iter",
+                          "angel", "archangel", "apostol", "diabol", "cherub", "seraph", "martyr", "arbor", "tempor", "corpor", "pector",
+                          "memor", "anim", "lacrim", "lacrym", "maxim", "optim", "ultim", "proxim", "minim", "altissim", "sanctissim",
+                          "omnipot", "suscip", "accip", "recip", "excip", "respic", "aspic", "despic", "erip", "effic", "perfic", "credid",
+                          "tradid", "perdid", "reddid", "sabbat", "simil", "humil", "facil", "nobil", "psallit", "plaudit", "tollit",
+                          "surgit", "quaerit", "credit", "dicit", "accipit", "comedit", "bibit", "currit", "sumit", "catholic", "apostolic",
+                          "unic", "cantic", "public", "dominic", "angelic", "mirabil", "laudabil", "terribil", "admirabil", "incessabil",
+                          "visibil", "amabil", "venerabil", "stabil", "trinit", "unit", "verit", "carit", "charit", "bonit",
+                          "sanctit", "posit"}) {
+      const size_t len = std::strlen(t);
+      // (the stem's last vowel is this one)
+      if (laHas(w, 0, t) && pv < len) {
+        bool last = true;
+        for (size_t q = pe; q < len; ++q) last = last && !laVowel(w[q]);
+        if (last) shortPen = true;
+      }
+    }
+  return shortPen ? n - 3 : pen;
+}
+
+void latin(const std::vector<U>& sylIn, LatinDiction diction, std::vector<LyricSyl>* out) {
+  static const bool kRomanOpen = knob("PJ_LATIN_ROMAN_OPEN", 1) > 0, kRomanSoftS = knob("PJ_LATIN_ROMAN_S", 1) > 0;
+  const bool de = diction != LatinDiction::kItalianate, voicedS = diction == LatinDiction::kGerman;
+  const LatinWord x = latinWord(sylIn);
+  const U& w = x.w;
+  const int n = x.n;
+  struct Part { std::vector<std::string> on, nuc, coda; };
+  std::vector<Part> part(size_t(n), Part{});
+  std::vector<size_t> nucAt(size_t(n), w.size()), nucEnd(size_t(n), w.size());
+  auto in = [](char32_t c, const char* set) { return c && c < 0x80 && std::strchr(set, int(c)) != nullptr; };
+  const bool mihi = laHas(w, 0, "mihi") || laHas(w, 0, "nihil");
+  // A consonant at i: its sounds put to o, the letters it takes returned.
+  auto cons = [&](size_t i, bool onset, std::vector<std::string>* o) -> size_t {
+    const char32_t c = w[i], prev = i > 0 ? w[i - 1] : 0, nx = x.at(i + 1);
+    auto put = [&](std::initializer_list<const char*> ph) { for (const char* p : ph) o->push_back(p); };
+    const char* glide = de ? "v" : "w";
+    const bool unvoice = de && !onset && !laVowel(nx);  // (German: a closing b d g)
+    switch (c) {
+      case 'c':
+        if (nx == 'h') {
+          const char32_t after = x.at(i + 2);
+          if (!de) put({"k"});
+          else if (i == 0 && !(after == 'e' || after == 'i' || after == 'y')) put({"k"});
+          else if (in(prev, "aou")) put({"x"});
+          else put({"\xc3\xa7"});
+          return 2;
+        }
+        if (x.front(i + 1)) {
+          if (de) put({"t", "s"});
+          else if (prev == 's' || prev == 'x') put({"\xca\x83"});
+          else put({"t\xcd\xa1\xca\x83"});
+          return 1;
+        }
+        if (nx == 'c' && x.front(i + 2)) { put({de ? "k" : "t"}); return 1; }
+        put({"k"});
+        return nx == 'c' && x.same(i, i + 1) ? 2 : 1;
+      case 'q':
+        put({"k"});
+        if (x.glideU(i + 1)) { put({glide}); return 2; }
+        return 1;
+      case 'g':
+        if (nx == 'n' && !de) { put({"\xc9\xb2"}); return x.same(i, i + 1) ? 2 : 1; }
+        if (x.glideU(i + 1)) { put({"g", glide}); return 2; }
+        if (!de && x.front(i + 1)) { put({"d\xcd\xa1\xca\x92"}); return 1; }
+        if (!de && nx == 'g' && x.front(i + 2)) { put({"d"}); return 1; }
+        put({unvoice && !in(nx, "lrn") ? "k" : "g"});
+        return nx == 'g' && x.same(i, i + 1) ? 2 : 1;
+      case 'h':
+        if (in(prev, "cptr") && i > 0) return 1;  // (ch, ph, th, rh across a division)
+        if (!de) { if (mihi && i == 2) put({"k"}); }
+        else if (onset) put({"h"});
+        return 1;
+      case 's': {
+        if (!de && nx == 'c' && x.front(i + 2)) {  // (sc before a front vowel: ʃ, long when the division splits it)
+          if (!x.same(i, i + 1)) put({"\xca\x83"});
+          return 1;
+        }
+        if (x.glideU(i + 1)) { put({"s", glide}); return 2; }
+        const bool beforeVowel = laVowel(nx);
+        bool z = false;
+        if (de) z = voicedS && beforeVowel && (i == 0 || laVowel(prev) || in(prev, "lmnr"));
+        else z = kRomanSoftS && beforeVowel && i > 0 && laVowel(prev);
+        put({z ? "z" : "s"});
+        return nx == 's' && x.same(i, i + 1) ? 2 : 1;
+      }
+      case 't':
+        if (nx == 'h') { put({"t"}); return 2; }
+        if (nx == 'i' && laVowel(x.at(i + 2)) && !x.sep[i + 2] && i > 0 && !in(prev, "stx") && !laHas(w, 0, "totius")) {
+          if (de) put({"t", "s"});
+          else put({"t\xcd\xa1s"});
+          return 1;
+        }
+        put({"t"});
+        return nx == 't' && x.same(i, i + 1) ? 2 : 1;
+      case 'x':
+        if (!de && nx == 'c' && x.front(i + 2)) { put({"k"}); return 1; }
+        if (!de && i == 1 && w[0] == 'e' && (laVowel(nx) || nx == 'h')) { put({"g", "z"}); return 1; }
+        put({"k", "s"});
+        return 1;
+      case 'z':
+        if (de) put({"t", "s"});
+        else put({"d\xcd\xa1z"});
+        return nx == 'z' && x.same(i, i + 1) ? 2 : 1;
+      case 'n': {
+        if (!de && prev == 'g' && i > 0 && !x.same(i - 1, i)) { put({"\xc9\xb2"}); return 1; }
+        const bool hardC = nx == 'c' && !x.front(i + 2) && (!de || x.at(i + 2) != 'h');
+        const bool hardG = nx == 'g' && (de || !x.front(i + 2));
+        put({nx == 'q' || nx == 'x' || hardC || hardG ? "\xc5\x8b" : "n"});
+        return nx == 'n' && x.same(i, i + 1) ? 2 : 1;
+      }
+      case 'p':
+        if (nx == 'h') { put({"f"}); return 2; }
+        put({"p"});
+        return nx == 'p' && x.same(i, i + 1) ? 2 : 1;
+      case 'r':
+        put({"r"});
+        return (nx == 'h' || nx == 'r') && x.same(i, i + 1) ? 2 : 1;
+      case 'b': put({unvoice && !in(nx, "lr") ? "p" : "b"}); return nx == 'b' && x.same(i, i + 1) ? 2 : 1;
+      case 'd': put({unvoice && nx != 'r' ? "t" : "d"}); return nx == 'd' && x.same(i, i + 1) ? 2 : 1;
+      case 'f': put({"f"}); return nx == 'f' && x.same(i, i + 1) ? 2 : 1;
+      case 'j': put({"j"}); return 1;
+      case 'k': put({"k"}); return 1;
+      case 'l': put({"l"}); return nx == 'l' && x.same(i, i + 1) ? 2 : 1;
+      case 'm': put({"m"}); return nx == 'm' && x.same(i, i + 1) ? 2 : 1;
+      case 'v': put({"v"}); return 1;
+      default: return 1;
+    }
+  };
+  // German: whether the vowel ending before j stands in a closed syllable (see above).
+  auto closed = [&](size_t j) {
+    const char32_t c1 = x.at(j), c2 = x.at(j + 1), c3 = x.at(j + 2);
+    if (!c1 || laVowel(c1)) return false;
+    if (c1 == 'x' || c1 == 'z') return true;
+    if (!c2) return true;
+    if (c1 == 'h') return false;
+    if (laVowel(c2)) return false;
+    if (c2 == 'h' && in(c1, "cptr")) return !(c3 && laVowel(c3)) && !(c3 && in(c3, "lr"));
+    if (in(c1, "bpdtgcf") && in(c2, "lr") && laVowel(c3)) return false;
+    return true;
+  };
+  auto vowel = [&](char32_t c, bool shut) -> const char* {
+    if (!de) {
+      switch (c) {
+        case 'a': return "a";
+        case 'e': return kRomanOpen ? "\xc9\x9b" : "e";
+        case 'o': return kRomanOpen ? "\xc9\x94" : "o";
+        case 'u': return "u";
+        default: return "i";
+      }
+    }
+    switch (c) {
+      case 'a': return "a";
+      case 'e': return shut ? "\xc9\x9b" : "e";
+      case 'o': return shut ? "\xc9\x94" : "o";
+      case 'u': return shut ? "\xca\x8a" : "u";
+      case 'y': return shut ? "\xca\x8f" : "y";
+      default: return shut ? "\xc9\xaa" : "i";
+    }
+  };
+  const bool longOne = n == 1 && laIs(w, {"non", "nos", "vos", "res", "spes"});
+  size_t i = 0;
+  for (int k = 0; k < n; ++k) {
+    Part& p = part[size_t(k)];
+    size_t e = i;
+    while (e < w.size() && x.syl[e] == k) ++e;
+    while (i < e && (!laVowel(w[i]) || x.glideU(i) || x.glideI(i) || (w[i] == 'i' && x.at(i + 1) == 'i' && x.same(i, i + 1)))) {
+      if (x.glideI(i)) { p.on.push_back("j"); ++i; }
+      else if (laVowel(w[i])) ++i;  // (ii: one i; a glide u its consonant took)
+      else i += cons(i, true, &p.on);
+    }
+    if (i >= e) { p.nuc.push_back("\xc9\x99"); i = e; continue; }  // (no vowel written: the neutral one)
+    nucAt[size_t(k)] = i;
+    const char32_t a = w[i], b = i + 1 < e && laVowel(w[i + 1]) && !x.sep[i + 1] ? w[i + 1] : 0;
+    size_t len = b ? 2 : 1;
+    if (x.digraph(i)) {
+      p.nuc.push_back(a == 'a' ? (de ? "\xc9\x9b" : vowel('e', false)) : (de ? "\xc3\xb8" : vowel('e', false)));
+    } else if (a == 'a' && b == 'u') {
+      p.nuc = {"a", de ? "\xca\x8a\xcc\xaf" : "u\xcc\xaf"};
+    } else if (a == 'e' && b == 'u') {
+      if (de) p.nuc = {"\xc9\x94", "\xca\x8f\xcc\xaf"};
+      else p.nuc = {vowel('e', false), "u\xcc\xaf"};
+    } else if (a == 'e' && b == 'i') {
+      if (de) p.nuc = {"a", "\xc9\xaa\xcc\xaf"};
+      else p.nuc = {vowel('e', false), "i\xcc\xaf"};
+    } else if (a == 'u' && b == 'i') {
+      p.nuc = {"u", "i\xcc\xaf"};
+    } else {
+      size_t end = i + len;
+      while (end < e && laVowel(w[end])) ++end;
+      bool shut = closed(end);
+      if (de && !b) {
+        if (longOne) shut = false;
+        if (n > 1 && k + 1 == n && end + 1 == w.size() && w[end] == 's' && (a == 'e' || a == 'o')) shut = false;  // (-es, -os)
+        if (n > 1 && k + 1 == n && end == w.size() && a == 'e') shut = true;                                     // (a final e)
+      }
+      p.nuc.push_back(vowel(a, shut));
+      if (b) p.nuc.push_back(vowel(b, shut));
+    }
+    i += len;
+    while (i < e && laVowel(w[i])) ++i;
+    nucEnd[size_t(k)] = i;
+    while (i < e) {
+      if (laVowel(w[i])) ++i;
+      else i += cons(i, false, &p.coda);
+    }
+    i = e;
+  }
+  const int stress = latinStress(x, nucAt, nucEnd);
+  const bool light = n == 1 && laIs(w, {"et", "in", "ad", "de", "ex", "e", "a", "ab", "cum", "per", "pro", "sub", "ut", "sed", "nec", "aut", "vel", "ac", "at", "si"});
+  for (int k = 0; k < n; ++k) {
+    LyricSyl y;
+    y.wordStart = k == 0;
+    y.wordEnd = k + 1 == n;
+    y.light = light;
+    y.stressed = !light && k == stress;
+    auto put = [&](const std::vector<std::string>& from, std::vector<P>* ph, std::vector<puhuja::Synth::Shape>* art) {
+      for (const std::string& t : from)
+        for (const puhuja::Synth::Sound& s : latinSound(t, de)) ph->push_back(s.ph), art->push_back(s.shape);
+    };
+    put(part[size_t(k)].on, &y.onset, &y.onsetArt);
+    put(part[size_t(k)].nuc, &y.nucleus, &y.nucleusArt);
+    put(part[size_t(k)].coda, &y.coda, &y.codaArt);
+    if (y.nucleus.empty()) y.nucleus = {P::Schwa}, y.nucleusArt = {puhuja::Synth::Shape()};
+    out->push_back(y);
+  }
+  U whole;
+  for (const U& s : sylIn) whole += s;
+  traceWord(whole, *out, size_t(n));
+}
+
 }  // namespace
+
+// --- Which Latin (lyrics.h).
+LatinDiction latinDictionFor(const std::string& composer, std::string* why) {
+  // (the name's first line, its words in lower case)
+  std::string name = composer.substr(0, composer.find('\n'));
+  while (!name.empty() && (name.back() == ' ' || name.back() == '\r' || name.back() == '\t')) name.pop_back();
+  std::string low;
+  for (char c : name) low.push_back(char(std::tolower(uint8_t(c))));
+  std::set<std::string> words;
+  std::string cur;
+  for (size_t i = 0; i <= low.size(); ++i) {
+    const uint8_t c = i < low.size() ? uint8_t(low[i]) : 0;
+    if ((c >= 'a' && c <= 'z') || c >= 0x80) cur.push_back(char(c));
+    else { if (!cur.empty()) words.insert(cur); cur.clear(); }
+  }
+  auto any = [&](std::initializer_list<const char*> ns) {
+    for (const char* n : ns)
+      if (words.count(n)) return true;
+    return false;
+  };
+  auto say = [&](const std::string& s) { if (why) *why = s; };
+  if (words.empty()) { say("no composer is known"); return LatinDiction::kItalianate; }
+  // (their Latin written in Italy, for Roman and Milanese choirs)
+  if (any({"handel", "h\xc3\xa4ndel", "haendel", "hasse"}) || low.find("johann christian") != std::string::npos || low.find("j. c. bach") != std::string::npos ||
+      low.find("j.c. bach") != std::string::npos || low.find("jc bach") != std::string::npos || any({"ferrari"})) {
+    say("its composer (" + name + ") wrote his Latin for Italian choirs");
+    return LatinDiction::kItalianate;
+  }
+  if (any({"sch\xc3\xbctz", "schutz", "schuetz", "praetorius", "schein", "scheidt", "hassler", "ha\xc3\x9fler", "lechner", "senfl", "aichinger", "eccard",
+           "hammerschmidt", "rosenm\xc3\xbcller", "buxtehude", "pachelbel", "kuhnau", "telemann", "bach", "zelenka", "heinichen", "fux", "biber",
+           "kerll", "froberger", "muffat", "graun", "st\xc3\xb6lzel", "stolzel", "haydn", "mozart", "beethoven", "schubert", "hummel", "weber",
+           "diabelli", "eybler", "s\xc3\xbcssmayr", "sussmayr", "s\xc3\xbc\xc3\x9fmayr", "albrechtsberger", "vogler", "vanhal", "dittersdorf",
+           "neukomm", "sechter", "seyfried", "mendelssohn", "schumann", "brahms", "bruckner", "rheinberger", "reger", "wagner", "wolf", "mahler",
+           "strauss", "strau\xc3\x9f", "faist", "herzogenberg", "cornelius", "lachner", "silcher", "kempter", "f\xc3\xbchrer", "fuhrer", "gruber",
+           "goller", "griesbacher", "mitterer", "witt", "haller", "stehle", "filke", "brosig", "schnabel", "aiblinger", "ett", "hauptmann",
+           "nicolai", "spohr", "loewe", "bruch", "humperdinck", "pfitzner", "distler", "pepping", "hindemith", "orff", "schmidt", "sch\xc3\xb6nberg",
+           "schoenberg", "webern", "kaminski", "heiller", "kropfreiter", "planyavsky", "doppelbauer", "herbeck", "habert", "kalliwoda", "czerny",
+           "bernhard", "homilius", "naumann", "danzi", "krommer", "drobisch", "molitor", "schiedermayr", "preindl"})) {
+    say("its composer (" + name + ") wrote for the choirs of the German-speaking lands");
+    return LatinDiction::kGerman;
+  }
+  if (any({"charpentier", "lully", "rameau", "couperin", "campra", "delalande", "lalande", "mont", "berlioz", "gounod", "franck", "faur\xc3\xa9", "faure",
+           "sa\xc3\xabns", "saens", "delibes", "bizet", "dubois", "gigout", "bo\xc3\xabllmann", "boellmann", "bouzignac"})) {
+    say("its composer (" + name + ") is of France, whose own Latin is not built: the Italian way in its place");
+    return LatinDiction::kItalianate;
+  }
+  say("its composer (" + name + ") is not of the German-speaking lands");
+  return LatinDiction::kItalianate;
+}
+
+void setLatinComposer(const std::string& composer) {
+  LatinChoice& c = latinChoice();
+  c.said = false;
+  c.set = true;
+  c.d = latinDictionFor(composer, &c.why);
+  // PJ_SINGER_LATIN: it (roman, italian), de (german), at (austrian: the German way, the s never voiced)
+  if (const char* e = std::getenv("PJ_SINGER_LATIN")) {
+    std::string v;
+    for (const char* q = e; *q; ++q) v.push_back(char(std::tolower(uint8_t(*q))));
+    const bool it = v == "it" || v == "roman" || v == "italian", ger = v == "de" || v == "german", at = v == "at" || v == "austrian";
+    if (it || ger || at) {
+      c.d = it ? LatinDiction::kItalianate : ger ? LatinDiction::kGerman : LatinDiction::kAustrian;
+      c.why = std::string("PJ_SINGER_LATIN=") + e;
+    }
+  }
+}
+
+LatinDiction latinDiction() {
+  if (!latinChoice().set) setLatinComposer("");  // (no piece read yet: the knob, or the Italian way)
+  return latinChoice().d;
+}
+
+void sayLatinDiction() {
+  const LatinDiction d = latinDiction();
+  LatinChoice& c = latinChoice();
+  if (c.said) return;
+  c.said = true;
+  const bool forced = c.why.compare(0, 16, "PJ_SINGER_LATIN=") == 0;
+  std::fprintf(stderr, "  (Latin sung the %s way: %s%s)\n",
+               d == LatinDiction::kItalianate ? "Italian (Roman)" : d == LatinDiction::kGerman ? "German" : "German (its s never voiced, as in Austria)",
+               c.why.c_str(), forced ? "" : "; PJ_SINGER_LATIN=it or de to choose");
+}
 
 const char* lyricLanguageName(LyricLang l) {
   switch (l) {
@@ -599,11 +1100,38 @@ const char* lyricLanguageName(LyricLang l) {
     case LyricLang::kItalian: return "Italian";
     case LyricLang::kLatin: return "Latin";
     case LyricLang::kFrench: return "French";
+    case LyricLang::kSpanish: return "Spanish (Latin American)";
+    case LyricLang::kSpanishSpain: return "Spanish (Castilian)";
+    case LyricLang::kPortuguese: return "Portuguese (Brazilian)";
+    case LyricLang::kPortuguesePortugal: return "Portuguese (European)";
+    case LyricLang::kHindi: return "Hindi";
+    case LyricLang::kRussian: return "Russian";
+    case LyricLang::kChurchSlavonic: return "Church Slavonic";
+    case LyricLang::kArabic: return "Arabic (Egyptian)";
+    case LyricLang::kArabicFusha: return "Arabic (classical)";
+    case LyricLang::kArabicLevantine: return "Arabic (Levantine)";
+    case LyricLang::kFinnish: return "Finnish";
+    case LyricLang::kEstonian: return "Estonian";
+    case LyricLang::kZulu: return "isiZulu";
+    case LyricLang::kXhosa: return "isiXhosa";
+    case LyricLang::kSotho: return "Sesotho";
+    case LyricLang::kSwahili: return "Kiswahili";
+    case LyricLang::kMandarin: return "Mandarin";
+    case LyricLang::kJapanese: return "Japanese";
+    case LyricLang::kBambara: return "Bambara";
+    case LyricLang::kYoruba: return "Yoruba";
+    case LyricLang::kWolof: return "Wolof";
   }
   return "?";
 }
 
 LyricLang guessLyricLanguage(const std::vector<std::string>& texts) {
+  if (LyricLang w; westAfricanGuess(texts, &w)) return w;  // (Bambara, Yoruba by their own letters ɛ ɔ ɲ ŋ, ẹ ọ, or their words: lyrics_westafrican.h; before the readers that take a dotted ṣ)
+  if (mandarinWords(texts, nullptr, true)) return LyricLang::kMandarin;  // (Chinese characters without kana, pinyin with its tones: lyrics_zh.h; first: these are certain)
+  if (hindiGuess(texts, -1)) return LyricLang::kHindi;  // (Devanagari, IAST, sargam, the words of a piece with a raga: lyrics_hindi.h)
+  if (LyricLang ar; arabicGuess(texts, &ar)) return ar;  // (Arabic script, or romanised by its song words: lyrics_arabic.h)
+  if (japaneseWords(texts)) return LyricLang::kJapanese;  // (kana, or rÅmaji by its syllables and function words: lyrics_ja.h)
+  if (mandarinWords(texts)) return LyricLang::kMandarin;  // (plain pinyin by its spellings: lyrics_zh.h)
   std::string all = " ";
   for (const std::string& t : texts) {
     std::string s = t;
@@ -612,18 +1140,35 @@ LyricLang guessLyricLanguage(const std::vector<std::string>& texts) {
     all += t.empty() || t.back() != '-' ? " " : "";
   }
   std::string low;
-  for (char c : all) low.push_back(char(std::tolower(uint8_t(c))));
+  for (char c : all)
+    if (!std::strchr(",.;:!?", c) || !c) low.push_back(char(std::tolower(uint8_t(c))));  // ("Dei," is "dei")
   auto count = [&](std::initializer_list<const char*> ws) {
     int n = 0;
     for (const char* w : ws)
       for (size_t at = low.find(w); at != std::string::npos; at = low.find(w, at + 1)) ++n;
     return n;
   };
-  const int de = count({" und ", " ich ", " der ", " die ", " das ", " nicht ", " ist ", " mein ", " dich ", " mich ", " sch", "\xc3\xa4", "\xc3\xb6", "\xc3\xbc", "\xc3\x9f"});
-  const int en = count({" the ", " and ", " you ", " my ", " of ", " is ", " with ", " that ", " thy ", " thee ", " love "});
+  const int de = count({" und ", " ich ", " der ", " die ", " das ", " nicht ", " ist ", " mein", " dich ", " mich ", " sch", "\xc3\xa4", "\xc3\xb6", "\xc3\xbc", "\xc3\x9f",
+                        " in ", " im ", " zu ", " von ", " mit ", " ein ", " den ", " dem ", " wir ", " wie ", " auf "});
+  const int en = count({" the ", " and ", " you ", " my ", " of ", " is ", " with ", " that ", " thy ", " thee ", " love ", " in ", " to ", " for ",
+                        " his ", " we ", " i ", " a "});
   const int fr = count({" le ", " la ", " les ", " et ", " je ", " de ", " des ", " est ", " mon ", " qui ", "\xc3\xa9", "\xc3\xa8", "\xc3\xaa", "\xc3\xa7"});
-  const int it = count({" il ", " che ", " di ", " non ", " per ", " mio ", " sei ", " amor", " cor "});
-  const int la = count({" et ", " in ", " est ", " domine", " dei ", " deus", " sanctus", " gloria", " nobis", " qui ", "ae ", "um "});
+  const int it = count({" il ", " che ", " di ", " non ", " per ", " mio ", " sei ", " amor", " cor ", " del ", " della ", " nel ", " con ", " una ",
+                        " gli ", " io ", "zione ", "\xc3\xa0 ", "\xc3\xb2 ", "\xc3\xb9 ", " \xc3\xa8 ", " pi\xc3\xb9 ", " perch", " mi ", " ti ", " ma ",
+                        " lo ", " un ", " al ", " da ", " e ", " ed ", " mia ", " senza ", " ogni ", " ben ", " voi ", " noi ", " quest", " quell",
+                        " cuor", " core ", " in ", " a ", " o "});
+  // (Latin: the liturgy's words, Kyrie eleison among them, and the endings -ae, -um, -us, -ibus, -orum; "in", "non", "per"
+  // are other languages' too and count for both)
+  const int la = count({" et ", " in ", " est ", " domin", " dei ", " deus", " deo ", " deum ", " sanct", " gloria in ", " gloria patri", " gloriam",
+                        " nobis", " qui ", "ae ", "um ", " non ", " per ", " kyrie", " eleison", " christe", " christum", " christi ", " agnus",
+                        " pacem", " gratia", " tecum", " benedict", " mundi", " peccata ", " miserere", " patrem", " patris", " fili",
+                        " spiritu", " coel", " cael", " excelsis", " sabaoth", " laudamus", " requiem", " aetern", " tibi ", " pro ", " cum ",
+                        " sunt ", "ibus ", "orum ", " mater ", " lux ", " eis ", " magnificat", " quoniam ", " sicut ", " saecul", " omn",
+                        " ave maria", " ave verum", " salutaris", " hostia", " panis ", " stabat", " tantum", " ergo ", " veni ", " corpus ",
+                        " natum ", " lacrimosa", " jubilate", " iubilate", " laudate", " cantate", " exsultate", " dixit", " meus", " meum",
+                        " tuum", " tuam", " ejus", " eius", " quia ", " quod ", " sed ", " autem", " enim ", " ut ", " ex ", " sine ", " nunc ",
+                        " semper ", " hodie", " ecce ", " ego ", " nos ", " vos ", " hic ", " haec ", " hoc ", " erat ", " esse ", "us "}) -
+                 count({"ous ", "aus ", " us ", " jesus ", " thus ", " plus "});
   int best = de;
   LyricLang l = LyricLang::kGerman;
   if (en > best) { best = en; l = LyricLang::kEnglish; }
@@ -631,10 +1176,24 @@ LyricLang guessLyricLanguage(const std::vector<std::string>& texts) {
   if (it > best) { best = it; l = LyricLang::kItalian; }
   if (la > best && la > fr) { best = la; l = LyricLang::kLatin; }
   if (best == 0) l = LyricLang::kEnglish;
-  return l;
+  if (const LyricLang b = bantuGuess(low, l, best); lyricBantu(b)) return b;  // (Zulu, Xhosa, Sotho, Swahili by two words of theirs alone: lyrics_bantu.h)
+  if (LyricLang ru; russianGuess(texts, best, &ru)) return ru;  // (Russian, Church Slavonic; Cyrillic or transliterated: lyrics_russian.h)
+  // (Spanish or Portuguese, if the words are: lyrics_iberian.h; Zulu, Xhosa, Sotho or Swahili: lyrics_bantu.h)
+  if (const LyricLang f = lyricFinnicGuess(low, l, best); lyricFinnic(f)) return f;  // (Finnish, Estonian: lyrics_finnic.h)
+  if (hindiGuess(texts, best)) return LyricLang::kHindi;  // (romanised Hindi by the songs' words: lyrics_hindi.h)
+  return bantuGuess(low, iberianGuess(low, l, best), best);
 }
 
 std::vector<LyricSyl> lyricSyllables(const std::vector<std::string>& texts, LyricLang lang) {
+  if (lyricWestAfrican(lang)) return westAfricanSyllables(texts, lang);  // (Bambara, Yoruba, Wolof: lyrics_westafrican.h)
+  if (lyricArabic(lang)) return arabicSyllables(texts, lang);  // (Arabic: lyrics_arabic.h)
+  if (lyricRussian(lang)) return russianSyllables(texts, lang);  // (Russian, Church Slavonic: lyrics_russian.h)
+  if (lyricIberian(lang)) return iberianSyllables(texts, lang);  // (Spanish, Portuguese: lyrics_iberian.h)
+  if (lang == LyricLang::kHindi) return hindiSyllables(texts);  // (Hindi, Braj, sargam, tarana: lyrics_hindi.h)
+  if (lyricFinnic(lang)) return finnicSyllables(texts, lang);  // (Finnish, Estonian: lyrics_finnic.h)
+  if (lyricBantu(lang)) return bantuSyllables(texts, lang);  // (Zulu, Xhosa, Sotho, Swahili: lyrics_bantu.h)
+  if (lang == LyricLang::kJapanese) return japaneseSyllables(texts);  // (lyrics_ja.h)
+  if (lang == LyricLang::kMandarin) return mandarinSyllables(texts);  // (lyrics_zh.h)
   std::vector<LyricSyl> out;
   out.reserve(texts.size());
   // A word: the syllables up to one that does not go on ("-"). An elision ("_") is two syllables on one note:
@@ -661,6 +1220,7 @@ std::vector<LyricSyl> lyricSyllables(const std::vector<std::string>& texts, Lyri
     if ((lang == LyricLang::kGerman || lang == LyricLang::kItalian || lang == LyricLang::kFrench) && lexicon(syl, lang, &got)) {}
     else if (lang == LyricLang::kGerman) german(syl, &got);
     else if (lang == LyricLang::kEnglish) english(syl, &got);
+    else if (lang == LyricLang::kLatin && knob("PJ_LYRICS_LATIN", 1) > 0) latin(syl, latinDiction(), &got);
     else romance(syl, lang, &got);
     for (size_t k = 0; k < got.size() && k < wordNotes.size(); ++k) {
       LyricSyl& d = done[wordNotes[k]];
@@ -706,7 +1266,7 @@ std::vector<LyricSyl> lyricSyllables(const std::vector<std::string>& texts, Lyri
   return done;
 }
 
-bool lyricHasLetters(const std::string& text) { return !letters(decode(text)).empty(); }
+bool lyricHasLetters(const std::string& text) { return !letters(decode(text)).empty() || westAfricanHasLetters(text) /* (ɛ ɔ ɲ ŋ ẹ ọ ń alone on a note: lyrics_westafrican.h) */ || hindiHasLetters(text) /* (Devanagari, IAST: lyrics_hindi.h) */ || japaneseHasLetters(text) /* (kana, kanji: lyrics_ja.h) */ || russianHasLetters(text) /* (Cyrillic: lyrics_russian.h) */ || arabicHasLetters(text) /* (Arabic script: lyrics_arabic.h) */; }
 
 char lyricVowelCode(puhuja::Ph v) {
   switch (v) {

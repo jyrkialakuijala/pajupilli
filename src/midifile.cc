@@ -84,6 +84,16 @@
 #include "modalinst.h"
 #include "choir.h"
 #include "jazzsinger.h"
+#include <cctype>
+#include "sing_tarab.h"
+#include "lyrics_iberian.h"
+#include "sing_iberia.h"
+#include "sing_soul.h"
+#include "lyrics.h"
+#include "sing_russian.h"
+#include "sing_hindustani.h"
+#include "lyrics_zh.h"
+#include "sing_japan.h"
 #include "musicxml.h"
 #include "knob.h"
 #include "songclock.h"
@@ -315,6 +325,8 @@ uint32_t be(const uint8_t* p, int n) {
 
 bool readSong(const std::string& path, Song* song, std::string* err) {
   std::vector<uint8_t> d;
+  setLatinComposer("");  // (a MIDI file names no composer; a score's reader gives its own: src/lyrics.h)
+  setMandarinScoreHint("", "");  // (nor a language or a title for the Chinese manner: src/lyrics_zh.h)
   if (isMusicXml(path)) {  // (a score: performed as written into a MIDI file, read as any other: src/musicxml.h)
     std::string log, era;
     if (!musicXmlToMidi(path, &d, err, &log, &era)) return false;
@@ -2745,6 +2757,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     // The maqam and the iqa' (src/maqam.h, src/iqa.h): the whole band's tuning, set before any
     // instrument is built or calibrated; its rhythm, for the players of the percussion.
     keyTuning() = dir.maqam.tuning;
+    {  // (a raga, its tuning and its singer's gestures: src/sing_hindustani.h)
+      std::vector<std::string> sung;
+      for (const auto& l : song.lyrics) sung.push_back(l.text);
+      const std::string raga = readRaga(di.maqam, sung, &keyTuning());
+      if (!raga.empty()) std::fprintf(stderr, "  (%s)\n", raga.c_str());
+    }
     iqaPiece() = dir.iqa;
     // (the file's own steady quarter tones, now the tuning's: the wheel lets go of them)
     if (dir.maqam.tuning.on && dir.maqam.ownTones) {
@@ -3072,7 +3090,23 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // its note begun where the ornament leaves it; each with a cue of its own from the note's (no vibrato, no phrase
       // end; the first keeps the note's way in and its weight, the others lighter), the note's own slurred into and
       // lighter (the resolution). Not the organs (their own plans) nor the drums.
-      if (!dir.orns.empty()) {
+      // (Nor in a piece sung in Japanese: its ornaments are the singer's own, the kobushi: src/sing_japan.h.)
+      if (!dir.orns.empty() && ![&] { std::vector<std::string> t; for (const auto& l : song.lyrics) t.push_back(l.text); return hindustaniPiece().on /* (nor in a raga's piece: its ornaments are the singer's, src/sing_hindustani.h) */ || japanOrnamentsOut(t) || tarabOrnamentsOut(t) /* (nor under Arabic words: the singer's own 'urab in the maqam's steps, src/sing_tarab.h) */ || finnicOrnamentsOut(t) /* (nor in a runo song, a note a syllable: src/sing_finnic.h) */ || russianOrnamentsOut(t) /* (nor in a Church Slavonic chant: src/sing_russian.h) */
+          || [&] {  // (nor under the words of the other traditions that have their singer's own ornaments: a trill was written into a jeli's praise line, the era's graces into a fado; PJ_ORNAMENTS_TRADITIONS=1: written in, as before)
+               static const bool kIn = [] { const char* e = std::getenv("PJ_ORNAMENTS_TRADITIONS"); return e && std::atoi(e) > 0; }();
+               if (kIn || t.empty()) return false;
+               switch (guessLyricLanguage(t)) {
+                 case LyricLang::kMandarin: case LyricLang::kZulu: case LyricLang::kXhosa: case LyricLang::kSotho: case LyricLang::kSwahili:
+                 case LyricLang::kBambara: case LyricLang::kYoruba: case LyricLang::kWolof: return true;
+                 default: break;
+               }
+               std::string about = lyricScoreAbout(), palo;
+               for (char& ch : about) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+               if (iberiaCanteAbout(about, &palo)) return true;
+               for (const char* w : {"fado", "bossa", "samba", "tango", "bolero", "ranchera", "huayno", "yarav", "blues", "gospel", "spiritual"})
+                 if (about.find(w) != std::string::npos) return true;
+               return false;
+             }(); }()) {
         std::vector<Event> added;
         int done = 0;
         for (const Direction::Orn& o : dir.orns) {
@@ -9544,6 +9578,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // The lead voice (General MIDI "Lead 6 (voice)"): a jazz singer on puhuja's voice, who reads the
   // whole part now, with the director's accents and phrase ends and when the other parts' notes
   // begin, and sings it in syllables (src/jazzsinger.h). PJ_SINGER=0: the choir's few singers.
+  if (knob("PJ_SINGER", 1) > 0) africanChoirScan(song, parts, startT);  // (an African choir's manner, by the sung lines together: src/sing_african.h)
   if (knob("PJ_SINGER", 1) > 0)
     for (auto& [id, p] : parts) {
       if (id / 128 == 9 || std::strcmp(p.inst->name, "voice-lead") != 0) continue;
@@ -9690,6 +9725,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       JazzSinger::Style singStyle = JazzSinger::kAuto;
       if (song.score && !std::getenv("PJ_SINGER_STYLE") && std::any_of(notes.begin(), notes.end(), [](const SungNote& s) { return !s.lyric.empty(); }))
         singStyle = dir.style == Direction::kBaroque ? JazzSinger::kBaroque : dir.style == Direction::kClassical ? JazzSinger::kClassical : JazzSinger::kRomantic;
+      p.singer->setAbout(path + " " + song.title + " " + song.names);  // (a Latin American manner by the piece's name: src/sing_latam.h)
+      // (how many lead singers the piece has, for a gospel choir's lead and response: src/sing_soul.h)
+      soulSingers() = int(std::count_if(parts.begin(), parts.end(), [](const auto& q) { return q.first / 128 != 9 && std::strcmp(q.second.inst->name, "voice-lead") == 0; }));
+      p.singer->setManner(africanChoirManner(id, &notes));  // (its share of an African choir's manner: src/sing_african.h)
       p.singer->setScore(notes, others, heard, singStyle);
       JazzSinger* js = p.singer.get();
       // (one singer at the centre; two a tenth of the stage either side; more spread a little wider)
@@ -9700,6 +9739,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           ++nLead;
         }
       p.singerSide = nLead < 2 ? 0.0f : float(-0.1 * (nLead - 1) + 0.2 * kLead);
+      js->setEnsemble(nLead);
       // The part's chords (research/solo_or_section.md, "Winds and choir"): the lead keeps its one voice, the top
       // of the notes begun together; each lower note of a chord goes to a harmony singer, one a line (the second
       // highest to the first, ...), up to PJ_SINGER_HARMONY (3; 0: the top only, as before) singers. Each sings
@@ -9766,7 +9806,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // to the voice blended in, PJ_SINGER_NEAR_DB: its direct and early sound that much over what
       // the hall's main microphones have of it, the reverberation as it was)
       if (harm.empty())
-        p.ens->setLeadFeed([js](float* out, int n) { js->render(out, n); }, p.singerSide, float(std::pow(10.0, knob("PJ_SINGER_NEAR_DB", 6) / 20)));
+        p.ens->setLeadFeed([js](float* out, int n) { js->render(out, n); }, p.singerSide, float(std::pow(10.0, (knob("PJ_SINGER_NEAR_DB", 6) + knob("PJ_LATAM_NEAR", 1) * js->latam().m.nearDb) / 20)));
       else
         p.ens->setLeadFeed(
             [js, harm, harmGain, buf = std::vector<float>()](float* out, int n) mutable {
@@ -9777,11 +9817,14 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                 for (int i = 0; i < n; ++i) out[i] += harmGain[r] * buf[size_t(i)];
               }
             },
-            p.singerSide, float(std::pow(10.0, knob("PJ_SINGER_NEAR_DB", 6) / 20)));
+            p.singerSide, float(std::pow(10.0, (knob("PJ_SINGER_NEAR_DB", 6) + knob("PJ_LATAM_NEAR", 1) * js->latam().m.nearDb) / 20)));
       say(stderr, "  (channel %d: the lead voice sung by a %s%s%s%s, moved %+d semitones%s; %d of its %d notes outside the voice's range %s; it begins: %s)\n",
           id / 128 + 1, js->voiceName(), js->singsBass() ? " as a plucked bass" : "", js->singsWords() ? " in its words, " : "", js->singsWords() ? js->language() : "",
           js->transposed(), js->shiftAsked() ? " as asked" : "", js->outside(), int(notes.size()), js->range().c_str(),
-          js->weighted().substr(0, std::min<size_t>(js->weighted().find('\n'), 90)).c_str());
+          js->weighted().substr(0, tarabTextCut(js->weighted(), std::min<size_t>(js->weighted().find('\n'), 90))).c_str());  // (cut between letters, not inside one: src/sing_tarab.h)
+      if (js->latam().on())  // (src/sing_latam.h)
+        say(stderr, "  (channel %d: the singer's manner: %s, by %s; %+.1f dB and %.2f of the dynamics' range, the microphone %+.0f dB nearer; %s)\n", id / 128 + 1,
+            js->latam().m.name, js->latam().why.c_str(), js->latam().m.levelDb, js->latam().m.range, js->latam().m.nearDb, js->latam().said.c_str());
     }
   // Two lead singers' vibratos find each other on some of the notes they hold together (JazzSinger::meet,
   // VibratoWheel.md 7).

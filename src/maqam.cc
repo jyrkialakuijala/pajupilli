@@ -80,12 +80,30 @@ std::string wordIn(const std::string& text, int* weight) {
   return "";
 }
 
+// "maqam NAME" (or makam) in a piece's names: that maqam of the table.
+const Maqam* namedInTitle(const std::string& text) {
+  const char* off = std::getenv("PJ_MAQAM_TITLE");
+  if (off && *off == '0') return nullptr;
+  std::string low;
+  for (char ch : text) low += char(std::tolower((unsigned char)ch));
+  for (const char* key : {"maqam ", "makam "})
+    for (size_t at = low.find(key); at != std::string::npos; at = low.find(key, at + 1)) {
+      const size_t from = at + std::strlen(key);
+      size_t to = from;
+      while (to < low.size() && std::isalpha((unsigned char)low[to])) ++to;
+      if (const Maqam* m = byName(low.substr(from, to - from))) return m;
+    }
+  return nullptr;
+}
+
 const char* kName[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
 
 void set(MaqamReading& r, const Maqam& m, int tonic) {
   r.maqam = m.name;
   r.tonic = tonic;
   r.tuning.on = true;
+  r.tuning.tonic = tonic;
+  r.tuning.maqam = m.name;
   for (int i = 0; i < 12; ++i) r.tuning.cents[(tonic + i) % 12] = m.c[i] - 100 * i;
 }
 
@@ -236,6 +254,11 @@ MaqamReading readMaqam(const MaqamInput& in) {
   const Maqam* use = m ? byName(m) : nullptr;
   bool forced = false;
   if (asked) { use = asked; forced = true; }
+  // (a piece that names its maqam, "maqam rast" in its title: that one, on the tonic read; a typed rast or bayati has
+  // no neutral key to be read by. PJ_MAQAM_TITLE=0: not.)
+  bool titled = false;
+  if (!asked && askName == "auto")
+    if (const Maqam* t = namedInTitle(in.text)) { use = t; titled = true; r.eastern = true; }
 
   char why[500];
   std::snprintf(why, sizeof why, "%s (%d points: %s%s%s%s%s%s%s%s%s; the bass on %s %.0f %%, triads on other roots %.0f %%)",
@@ -245,7 +268,7 @@ MaqamReading readMaqam(const MaqamInput& in) {
                 cycle ? ", a cycle of its rhythms" : "", handDrums ? ", hand drums" : "", exoticBand ? ", its instruments" : "", ownTones ? ", its own quarter tones" : "", in.jazz ? ", jazz" : rockBand ? ", rock guitars" : "",
                 kName[tonic], 100 * drone, 100 * moving);
   r.why = why;
-  if (forced || (r.eastern && use && !r.ownTones && moving < 0.3 && askName != "off")) {
+  if (forced || titled || (r.eastern && use && !r.ownTones && moving < 0.3 && askName != "off")) {
     set(r, *use, tonic);
     // The degree the typist preferred is the neutral one.
     if (r.maqam == "bayati" && d(2) > d(1)) {
@@ -253,7 +276,7 @@ MaqamReading readMaqam(const MaqamInput& in) {
       r.tuning.cents[(tonic + 2) % 12] = -52;
     }
     if (r.maqam == "saba") r.tuning.cents[(tonic + (d(2) > d(1) ? 1 : 2)) % 12] = d(2) > d(1) ? -10 : 4;
-    r.why += "\n  the tuning: maqam " + r.maqam + " on " + kName[tonic] + (forced ? " (asked)" : "") + ", cents against equal temperament:";
+    r.why += "\n  the tuning: maqam " + r.maqam + " on " + kName[tonic] + (forced ? " (asked)" : titled ? " (named in its title)" : "") + ", cents against equal temperament:";
     for (int i = 0; i < 12; ++i) {
       char t[32];
       std::snprintf(t, sizeof t, " %s %+.0f", kName[(tonic + i) % 12], r.tuning.cents[(tonic + i) % 12]);

@@ -25,34 +25,34 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_0_FL", -0.0586553483f},
     {"LINE_CAV_10_FA", 0.449146883f},
     {"LINE_CAV_10_FL", 0.710911393f},  // force2 (2026-12-06)
-    {"LINE_CAV_11_FA", -0.17031247f},
+    {"LINE_CAV_11_FA", -0.180531219f},
     {"LINE_CAV_11_FL", -0.549784358f},  // force2 (2026-12-05)
     {"LINE_CAV_11_HA", 0.21893191f},
     {"LINE_CAV_12_FA", -0.403165375f},
     {"LINE_CAV_12_FL", -0.699225477f},
     {"LINE_CAV_12_HA", -0.571167413f},  // force2 (2026-12-05)
     {"LINE_CAV_13_FA", 0.0839737616f},
-    {"LINE_CAV_13_FL", -0.0400167851f},
+    {"LINE_CAV_13_FL", -0.0377516858f},
     {"LINE_CAV_13_HA", -0.189952539f},  // force2 (2026-12-05)
     {"LINE_CAV_14_FA", -0.196082872f},
     {"LINE_CAV_14_FL", -0.0184816555f},
-    {"LINE_CAV_14_HL", 0.855286507f},
+    {"LINE_CAV_14_HL", 0.806874037f},
     {"LINE_CAV_16_FA", -0.156658016f},  // force2 (2026-12-05)
     {"LINE_CAV_16_FL", -0.776623548f},
-    {"LINE_CAV_16_HA", -0.439774289f},
+    {"LINE_CAV_16_HA", -0.414881408f},
     {"LINE_CAV_1_FL", 0.180880255f},  // force2 (2026-12-05)
     {"LINE_CAV_1_HA", -0.0633774604f},
     {"LINE_CAV_2_FL", 1.09123459f},
     {"LINE_CAV_2_HL", -0.272873916f},  // force2 (2026-12-06)
-    {"LINE_CAV_3_FA", -0.16632682f},
+    {"LINE_CAV_3_FA", -0.156912088f},
     {"LINE_CAV_3_FL", -0.626863905f},  // force2 (2026-12-05)
     {"LINE_CAV_3_HA", -0.591023219f},
     {"LINE_CAV_3_HL", -0.117291327f},  // force2 (2026-12-05)
     {"LINE_CAV_4_FA", -0.571055626f},  // force2 (2026-12-06)
     {"LINE_CAV_4_HA", -0.290619361f},
-    {"LINE_CAV_6_FA", -0.252634019f},
+    {"LINE_CAV_6_FA", -0.26779206f},
     {"LINE_CAV_6_FL", -0.469597485f},
-    {"LINE_CAV_6_HA", 0.690002847f},
+    {"LINE_CAV_6_HA", 0.731403018f},
     {"LINE_CAV_6_HL", -0.0430780897f},
     {"LINE_CAV_8_FA", -0.121180452f},
     {"LINE_CAV_8_HA", -0.779129163f},
@@ -64,27 +64,27 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LIQ_J_APH", 0.929209508f},
     {"LIQ_J_LIPL", 0.97281179f},
     {"LIQ_LC_APH", 0.999849834f},
-    {"LIQ_LC_LIPA", 0.968219369f},
+    {"LIQ_LC_LIPA", 0.913414478f},
     {"LIQ_LC_LIPL", 0.968596991f},
-    {"LIQ_L_APH", 0.979128773f},
+    {"LIQ_L_APH", 1.03787649f},
     {"LIQ_L_LIPA", 0.954337726f},  // force2 (2026-12-06)
     {"LIQ_L_LIPL", 0.87753688f},
     {"LIQ_RC_APH", 0.621155101f},
     {"LIQ_RC_LIPA", 0.944742613f},  // force2 (2026-12-05)
     {"LIQ_RC_LIPL", 1.08955974f},
     {"LIQ_R_LIPL", 1.0264461f},
-    {"LIQ_W_APH", 1.01211339f},
-    {"LIQ_W_LIPA", 1.03708765f},
-    {"LIQ_W_LIPL", 1.00374772f},
+    {"LIQ_W_APH", 0.954823953f},
+    {"LIQ_W_LIPA", 1.09931291f},
+    {"LIQ_W_LIPL", 0.946931811f},
     {"LIQ_W_ROW", 11.5572805f},
     {"RED_I_N_LAB", 0.611211369f},
     {"RED_I_N_PAL", 0.965984226f},
     {"RED_I_N_VEL", 0.935625222f},
     {"RED_I_P_L", 0.99331771f},
     {"RED_I_P_R", 0.824325213f},
-    {"RED_I_P_W", 0.510657213f},
+    {"RED_I_P_W", 0.541296661f},
     {"RED_S_N_COR", 0.460182971f},
-    {"RED_S_N_L", 0.961409211f},
+    {"RED_S_N_L", 1.01909375f},
     {"RED_S_N_PAL", 0.377568552f},
     {"RED_S_N_V", 1.04073509f},
     {"RED_S_N_VEL", 0.0951722629f},
@@ -114,7 +114,7 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_0_FA", 0.160806581f},  // run8
     {"LIQ_R_APH", 0.600348938f},  // run11
     {"RED_S_N_LAB", 0.0955288463f},  // run122
-    {"LIQ_R_LIPA", 1.01170629f},  // run65
+    {"LIQ_R_LIPA", 0.954439896f},  // run65
     {"RED_I_N_L", 0.948294179f},  // run60
     {"LINE_CAV_13_HL", 0.528984304f},  // force2 (2026-12-06)
     {"LINE_CAV_12_HL", -0.308003347f},  // run8
@@ -125,9 +125,9 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LIQ_W_MIX", 0.479652937f},  // run8
     {"LINE_CAV_0_HA", 0.467348081f},  // run7
     {"LINE_CAV_10_HA", 0.677442958f},  // run7
-    {"LINE_CAV_10_HL", 0.095524617f},  // run7
+    {"LINE_CAV_10_HL", 0.0901175663f},  // run7
     {"LINE_CAV_11_HL", 0.0319540775f},  // run7
-    {"LINE_CAV_1_FA", -0.286760125f},  // run7
+    {"LINE_CAV_1_FA", -0.303965732f},  // run7
     {"LINE_CAV_2_HA", -0.764355372f},  // run7
     {"LINE_CAV_4_FL", -0.75516467f},  // run7
     {"LINE_CAV_9_HL", -0.124499895f},  // run7

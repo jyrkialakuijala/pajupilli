@@ -125,11 +125,21 @@
 #include <vector>
 
 #include "lyrics.h"
+#include "sing_finnic.h"
+#include "sing_zh.h"
+#include "sing_latam.h"
+#include "sing_african.h"
 #include "singline.h"
 
 struct SingerTrim;  // (a practised note: src/singer_data.h)
 
 namespace pajupilli {
+
+struct IberiaPlan;  // (flamenco cante, fado: src/sing_iberia.h)
+
+struct SoulPlan;  // (the blues, gospel and soul manner: src/sing_soul.h)
+struct FormantAim;  // (the resonance aims: src/sing_formant.h)
+struct TarabPlan;  // (the Arabic singer's manner over the maqam: src/sing_tarab.h)
 
 struct SungNote {
   double on = 0, off = 0;  // s from the start of the rendering
@@ -200,11 +210,19 @@ class JazzSinger {
   // instrument; a solo line (an instrument or another singer) sounds in a higher register. With either of the two a
   // basso profondo or a bass sings a plucked bass's syllables ("dum", "dzum", "djum", "tzum": plan()).
   void setBassPlace(bool bassPart, bool soloAbove) { bassPart_ = bassPart; soloAbove_ = soloAbove; }
+  // How many lead singers sing the piece: one of three or more is a choir's singer, not a soloist (its vibrato).
+  void setEnsemble(int singers) { ensemble_ = singers; }
+  // What the piece is called (its title, names and file name; before setScore): a Latin American manner is
+  // recognised by it and the words' language (src/sing_latam.h). latam(): the manner chosen (after setScore).
+  void setAbout(const std::string& about) { about_ = about; }
+  const LatamPlan& latam() const { return latam_; }
   bool singsBass() const { return bassSyl_; }
   // Which singer of the rendering this is (before setScore; 0: the first, or the only one): the choices drawn by
   // lot (syllables, modes, vibrato, colours) and the voice's noise and drift are then its own. Without it two
   // singers draw the same at the same note of their parts.
   void setSinger(int k) { salt_ = uint32_t(k); }
+  // Its share of an African choir's manner (before setScore; src/sing_african.h).
+  void setManner(const SingManner& m) { manner_ = m; }
   // A harmony singer beside a lead (before setScore; the lead's score set first): on every note it
   // begins together with the lead (within 20 ms) it sings the lead's syllable and follows the lead's
   // play (level, colour, mischief), so the two sing one word in two parts; its own notes elsewhere.
@@ -254,6 +272,19 @@ class JazzSinger {
   // singing's own path; the level and the brightness it comes out at are written to src/singerdyn_data.h. With
   // that table a wanted level becomes the pressure that gives it (PJ_SINGER_DYN).
   static int practiseDynamics(const char* outPath);
+  // The vowels' practice (./pajupilli -singer-vowels): each vowel the words' readers know (French's u, eu and nasal
+  // vowels, German's ü and ö, the English ones ...), as the words sing it, held on every key of the mezzo and the
+  // baritone at the usual breath; its level against the practice's "ah" is written to src/singervowel_data.h, and a
+  // sung word's vowel is evened by its own row there instead of the nearest of the six of src/singerdyn_data.h.
+  static int practiseVowels(const char* outPath);
+  // A held note for a practice kept outside this file (the resonance aims', src/sing_formant.h): `voice`'s `key` on
+  // the vowel `nucleus` (a e i o u) for `secs` at the breath pressure `press`, as the dynamics practice sings
+  // it. aim: the practice's hold on the mouth's shape (null: none). vowelAt: where the vowel begins in the sound
+  // returned (s); lo, hi: the voice's range. firstAt: where the vowel came in a first, learning pass (< 0: not
+  // known, the pass is sung and it is written; else the pass is left out). word, lang: sung on this word, read in
+  // this language (a LyricLang; null: the bare vowel), and then sig, code: its vowel as the vowels' practice
+  // numbers it and its letter. Empty: no such voice.
+  static std::vector<float> heldNote(const std::string& voice, int key, char nucleus, float press, double secs, FormantAim* aim, double* vowelAt, int* lo, int* hi, double* firstAt = nullptr, const char* word = nullptr, int lang = -1, int* sig = nullptr, char* code = nullptr);
   // The intonation practice (./pajupilli -singer-intonation [voice ...]; SingerDesign.md 17): each voice named (none:
   // PJ_SINGER_PRACTICE_VOICE, else the mezzo and the baritone; "all": every voice) sings a held note on every key
   // of its range, on each of the vowels "auoie@" and at eleven breath pressures, with its ear off, and in rounds
@@ -276,6 +307,9 @@ class JazzSinger {
     double start = 0;          // where its sound begins in the rendering (s), once rendered
     double lead = 0;           // ... and how long before its first beat that is (the breath, the consonant)
     double breath = 0;         // ... and how much of its beginning is the breath in (s)
+    double airSecs = -1;       // planAir(): the breath in before it, s (< 0: the voice's own) ...
+    double airLitres = 0;      // ... the air it takes in ...
+    double fill0 = 0, fill1 = 0;  // ... and the lungs after it and at the phrase's end, of the vital capacity
     std::vector<float> pcm;
     bool done = false;
   };
@@ -292,6 +326,11 @@ class JazzSinger {
   struct Meet { int note; double from, to, hz, pull; };
   std::vector<Meet> meets_;
   bool partnered_ = false;  // (another lead singer in the piece: meet() was called with it)
+  // The trained throat's share (0: the plain throat): the classical schools', not jazz's, folk's or a tradition's own
+  // manner's (src/jazzsinger.cc throatKnob; PJ_SINGER_THROAT).
+  double throat() const;
+  FinnicManner finnic_;  // (Finnish and Estonian words: the manner, src/sing_finnic.h)
+  ZhManner zh_;  // (Mandarin words: the Chinese manner, its tones and ornaments, src/sing_zh.h)
   const JazzSinger* lead_ = nullptr;  // (follow(): the lead this one sings harmony with)
   std::vector<std::pair<double, float>> bend_;  // (setBend())
   float bendAt(double t) const;
@@ -313,6 +352,7 @@ class JazzSinger {
   // changed at once between two notes as a jump), W (each syllable's push), the vibrato's urge and extent, and
   // the mouth's opening.
   void buildLine();
+  void planAir(std::vector<double>* endFill = nullptr);  // the lungs through the part: each phrase's air, each breath's depth and length
   // What the reading finds before the line is built: the dissonances leaned on, each phrase's goal and how sure
   // it is, and the singer's clock (the notes' beginnings moved against the written times; clock_: by how much, s).
   void findLeans();
@@ -338,6 +378,7 @@ class JazzSinger {
   float forcePress_ = 0;  // (the dynamics practice: the breath's pressure, in place of the level's)
   std::vector<HeardNote> heardKept_;  // (setScore: the others' notes, for what the harmony does under a long note)
   mutable std::vector<float> lungTrace_;  // take(): the voice's lungs every 0.1 s of its sound (cm^3)
+  int forceLang_ = -1;  // (the vowels' practice: the words' language, a LyricLang; -1: guessed from the words)
   bool dynVowelOff_ = false;  // (the dynamics practice: the vowels not evened, as they come)
   // (the intonation practice: the ear off; the folds' tension known beforehand set to forceIntone_ cents in place
   // of the table's; the colour's shelf on the flow, dB)
@@ -369,11 +410,43 @@ class JazzSinger {
   std::vector<float> sent_;  // the voice as rendered, waiting for halo()
   double compEnv_ = 0;
   std::shared_ptr<void> bank_, headBank_;  // the resonators after the voice (render())
+  std::shared_ptr<const struct WestAfricanManner> wa_;  // (setScore: the jeli's or Yoruba song's manner and the words' tones, src/sing_westafrican.h; null: none)
   uint32_t salt_ = 0;
   double lastEnd_ = -1e9;  // when the last phrase's last note ended (s)
+  mutable std::vector<double> wantOf_;  // take(): each note's level meant at its middle, dB against the voice's mezzo forte (NaN: none)
   mutable std::vector<double> sungLen_;  // take(): how long each note's word sounded in the sound it returned, from its vowel's beginning (s; -1: not known)
+  int ensemble_ = 1;
+  std::shared_ptr<class HindPlan> hind_;  // (a raga's gestures, src/sing_hindustani.h; null: none)
+  std::string about_;  // (setAbout)
+  std::shared_ptr<const struct RussianManner> russian_;  // (Russian or Church Slavonic words in the Orthodox choir's or the romance's manner, src/sing_russian.h; null: none)
+  std::shared_ptr<class JapanManner> japan_;  // (Japanese words in the min'yÅ or enka manner, src/sing_japan.h; none: as before)
+  LatamPlan latam_;    // (a Latin American manner, src/sing_latam.h; kind kNone: the default)
+  mutable bool dry_ = false;  // take(): a silent rehearsal: the voice plans the sounds' times and makes no sound (sing())
   mutable double breathEnd_ = 0;  // take(): where the breath in ends in the sound it returned (s)
+  SingManner manner_;  // (setManner: an African choir's manner, src/sing_african.h; kind kNone: the singer as it is)
+  std::shared_ptr<TarabPlan> tarab_;  // (plan(): the tarab manner's plan, src/sing_tarab.h; none: not such a piece)
+  std::shared_ptr<SoulPlan> soul_;  // (setScore: the blues, gospel or soul manner's plan, src/sing_soul.h; none: not such a piece)
+  std::shared_ptr<const IberiaPlan> iberia_;  // (setScore: the cante's or the fado's manner, src/sing_iberia.h; none: null)
+  std::shared_ptr<const struct RegisterPlan> reg_;  // (setScore: the registers' plan or a yodel's, src/sing_registers.h; null: the folds as before)
+  std::shared_ptr<FormantAim> fmt_;  // (heldNote: the resonance aims' practice's hold, src/sing_formant.h; null: none)
 };
+
+// The words as they were sung, for -out_mp4's karaoke: every sung note that carries a syllable of the text, when
+// its vowel began in the rendering and how long it sounded (a melisma's further notes lengthen their syllable).
+struct KaraokeSyl {
+  double at = 0, len = 0;   // s
+  std::string text;         // the syllable as the score has it
+  bool word = false;        // begins a word
+  bool phrase = false;      // begins a phrase (a breath before it)
+  uint32_t singer = 0;      // which singer (setSinger; 128 and over: a lead's harmony singer)
+  int key = 60;             // its note
+  std::string voice;        // the singer's voice ("mezzo", "tenor", ...)
+};
+// All of them so far, by singer and time. (Gathered as the phrases are sung; safe from any thread.)
+std::vector<KaraokeSyl> karaokeSyllables();
+
+// Whether the classical schools sing with the trained throat (JazzSinger::throat; PJ_SINGER_THROAT=0: not).
+bool singerThroatOn();
 
 }  // namespace pajupilli
 

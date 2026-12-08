@@ -190,6 +190,29 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   in.shield = c.shield, in.shieldHz = c.shieldHz;
   in.bulge = c.bulge, in.bulgeHz = c.bulgeHz, in.bulgeZeta = c.bulgeZeta;
   in.plain = c.plainClosure;
+  in.drive = c.drive;
+  if (c.thin != 0.0f || c.squeeze != 0.0f) {  // (pajupilli, singing: LarynxControl::thin, squeeze; else the folds as built)
+    // The thin fold: its mass x LARYNX_M2_MASS (the body no longer swings, the edge and ligament do), its lips
+    // LARYNX_M2_APART cm off the midline, both layers alike (measured: with the lower lip alone drawn back, or the
+    // upper, the folds do not start; parallel they swing without meeting, or meet briefly), the medial surface's
+    // depth x LARYNX_M2_DEPTH, the layers' coupling x LARYNX_M2_SHEAR, the contact's stiffness x LARYNX_M2_COLL; all
+    // in proportion to thin (the mass, the coupling and the contact in the logarithm).
+    // The squeeze (the vocalis' work, the thick fold): the coupling x LARYNX_SQ_SHEAR and the contact's stiffness x
+    // LARYNX_SQ_COLL per unit (in the logarithm; under zero the other way, and the lips LARYNX_SQ_APART cm apart per
+    // unit). (Measured on a baritone's D3 at one unit: the coupling alone, the closed quotient 0.34 -> 0.40 and the
+    // flow's steepest fall 1.7 times as steep; the contact softened as well, 0.45, but softened to 0.17 the voice's
+    // 2-4 kHz fell 10 dB against the rest: the contact is softened only a little.) On the thin fold it works half as much, and closes the lips' distance by LARYNX_M2_CLOSE of it per unit
+    // (a head voice that closes; under zero a falsetto that lets more air through).
+    static const float m2Mass = param("LARYNX_M2_MASS", 0.7f), m2Apart = param("LARYNX_M2_APART", 0.007f), m2Close = param("LARYNX_M2_CLOSE", 0.8f);
+    static const float m2Depth = param("LARYNX_M2_DEPTH", 0.7f), m2Shear = param("LARYNX_M2_SHEAR", 1.0f), m2Coll = param("LARYNX_M2_COLL", 2.0f);
+    static const float sqShear = param("LARYNX_SQ_SHEAR", 0.35f), sqColl = param("LARYNX_SQ_COLL", 0.5f), sqApart = param("LARYNX_SQ_APART", 0.001f);
+    const float th = std::clamp(c.thin, 0.0f, 1.0f), sq = std::clamp(c.squeeze, -1.5f, 1.2f), sqW = sq * (1.0f - 0.5f * th);
+    in.mass *= std::pow(m2Mass, th);
+    in.shear = std::pow(m2Shear, th) * std::pow(sqShear, sqW);
+    in.collision = std::pow(m2Coll, th) * std::pow(sqColl, sqW);
+    in.depth = 1.0f + (m2Depth - 1.0f) * th;
+    in.restLow = in.restTop = m2Apart * th * std::clamp(1.0f - m2Close * sq, 0.1f, 1.6f) + (sq < 0 ? -sqApart * sq * (1.0f - th) : 0.0f);
+  }
   // A half-open glottis (breathy h between vowels) lets the folds sag in
   // pitch (-2.4 st in "few who"), faster than the pitch control learns:
   // the tension makes up for it, following the opening over ~8 ms (at

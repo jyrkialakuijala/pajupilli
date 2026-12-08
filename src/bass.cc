@@ -391,7 +391,10 @@ Bass::Bass(double fs, const BassSpec& sp)
   // The body's losses: its resonances ring for a few tenths of a second (Q
   // about 45 at the wood resonance, 45 at the air resonance).
   static const double kBodyRate = knob("PJ_BODY_RATE", 0);  // (> 0: instead of the instrument's own)
-  body_.setDamping(kBodyRate > 0 ? kBodyRate : sp.bodyRate, sp.bodyStiff, sp.bodyAir);
+  // (PJ_BODY_STIFF_X: the wood's loss, the part rising with frequency, x; a review of 2026-12-08, a luthier's: the cello's
+  // modes over 300 Hz at Q 60-85, a real cello's 25-50)
+  static const double kStiffX = knob("PJ_BODY_STIFF_X", 1);
+  body_.setDamping(kBodyRate > 0 ? kBodyRate : sp.bodyRate, sp.bodyStiff * kStiffX, sp.bodyAir);
   kSymp_ = knob("PJ_BASS_SYMP", 1) > 0;
   kAfter_ = knob("PJ_BASS_AFTER", 1) > 0;
   kTail_ = knob("PJ_BASS_TAIL", 1) > 0;
@@ -2919,18 +2922,25 @@ void Bass::stepStrings() {
       } else if (s.biting) {  // (the bite: biteNext)
         s.biteClock += dt;
         const float t = s.biteClock - s.biteTp, vTo = s.bowVTo;
+        // (the review of 2026-12-08, a bow maker's: the pull reached in 2 ms is ~500 m/s^2, an arm's is 1-20; the pinch
+        // over the window's top held the string stuck 30-45 ms, a dead start before the 40 ms timeout let go. Now the
+        // pull takes at least PJ_BITE_ACC_MIN s, the pinch is at most PJ_BITE_PINCH_MAX x the stroke's force, held at
+        // most PJ_BITE_HOLD s: the click from the stored displacement let go, not from a stuck string)
+        static const float kAccMin = float(knob("PJ_BITE_ACC_MIN", 0.008)), kPinchMax = float(knob("PJ_BITE_PINCH_MAX", 1.3)),
+                           kHold = float(knob("PJ_BITE_HOLD", 0.008));
+        const float acc = std::max(kAccMin, s.biteAcc);
         if (t < 0) s.bowV = 0;
-        else if (t < s.biteAcc) s.bowV = vTo * s.biteK * t / std::max(1e-4f, s.biteAcc);
-        else s.bowV = vTo * (1 + (s.biteK - 1) * std::exp(-(t - s.biteAcc) / std::max(1e-3f, s.biteDecay)));
+        else if (t < acc) s.bowV = vTo * s.biteK * t / acc;
+        else s.bowV = vTo * (1 + (s.biteK - 1) * std::exp(-(t - acc) / std::max(1e-3f, s.biteDecay)));
         s.bowVm = s.bowV;
         // (the weight: pressed in 2 ms at the pinch, held until the string breaks free (at most 40 ms past the pull),
         // then let go to the stroke's)
-        if (!s.biteFree && t > 0 && (s.slipping || t > 0.04f)) s.biteFree = true;
-        const float aim = s.biteFree ? s.bowFTo : s.biteP * s.bowFTo;
+        if (!s.biteFree && t > 0 && (s.slipping || t > kHold)) s.biteFree = true;
+        const float aim = s.biteFree ? s.bowFTo : std::min(s.biteP, kPinchMax) * s.bowFTo;
         const float k = 1 - std::exp(-dt / std::max(2e-4f, s.biteFree ? 0.41f * s.biteRel : 0.41f * 0.002f));
         s.bowFm += k * (aim - s.bowFm);
         s.bowF += k * (s.bowFm - s.bowF);
-        if (s.bowFTo <= 0 || (s.biteFree && t > s.biteAcc + 4 * s.biteDecay)) s.biting = false;
+        if (s.bowFTo <= 0 || (s.biteFree && t > acc + 4 * s.biteDecay)) s.biting = false;
       } else if (s.landing && kLandMode == 2) {  // (landing, the owner's: the bow at its speed from the touch; only the weight lands)
         s.landClock += dt;
         s.bowV = s.bowVm = s.bowVTo;

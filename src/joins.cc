@@ -8,8 +8,10 @@ std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style) 
   std::vector<char> out(line.size(), kJoinOwn);
   double slurred = 0;  // (how long the slur has gone on, s)
   int inSlur = 0;      // (... its notes)
+  int inBeat = 0;      // (the note's place in its beat: 0 on it)
   for (size_t k = 0; k < line.size(); ++k) {
     const JoinNote& x = line[k];
+    inBeat = x.beat || k == 0 ? 0 : inBeat + 1;
     const int leap = std::abs(x.step);
     char j = kJoinOwn;
     if (!x.joined || x.trill || x.repeat) {
@@ -37,8 +39,14 @@ std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style) 
           // A string player's Baroque (a bowed solo: Anna Magdalena Bach's copy of the cello suites, Geminiani 1751):
           // a new bow on the beat; the quick notes after it in the same bow, a broken chord's crossings too
           // (bariolage), unless a leap of over a tenth; slower notes slurred in pairs by step, a leap a new bow.
+          // The quick notes' bowing by the phrase (the owner, 2026-12-07: "too much is played as a slur on the same
+          // string": a cellist varies it, passage by passage): the beat's in one bow, in pairs, each its own, or three
+          // and one (bowPattern).
           if (x.beat) j = kJoinTongue;
-          else if (x.before < 0.25) j = leap >= 16 ? kJoinTongue : kJoinSlur;
+          else if (x.before < 0.25) {
+            const bool slur = x.bowPattern == 1 ? inBeat % 2 == 1 : x.bowPattern == 2 ? false : x.bowPattern == 3 ? inBeat <= 2 : true;
+            j = leap >= 16 || !slur ? kJoinTongue : kJoinSlur;
+          }
           else j = leap <= 2 && inSlur < 1 ? kJoinSlur : kJoinTongue;
           break;
         case JoinStyle::kClassical:

@@ -1,3 +1,4 @@
+#include <atomic>
 // The choir (General MIDI 53 "Choir Aahs"): the parts, the singers and the dealing of the keys.
 // See src/choir.h.
 #include "choir.h"
@@ -521,7 +522,7 @@ struct ChoirState {
   unsigned bandVer[128] = {};
   int role = -1;  // (one voice part only: setChoirRole)
   bool heard[128] = {};
-  Rng rng{2027};
+  Rng rng{0};  // (seeded in Ensemble::initChoir: Stream::kChoirDeal)
   float gain = 1;
   double rnd() { return rng.unit(); }
   double gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; }
@@ -539,6 +540,11 @@ void Ensemble::initChoir(const Instrument& inst, const RoomSpec* room, int role,
   ChoirState& C = *choir_;
   C.var = &choirVariant(inst);
   C.role = role;
+  {  // (each choir its own dealing: src/streams.h. Its number is the choirs' own count in this run, not a seat taken:
+     // the singers keep their seat numbers and with them their voices)
+    static std::atomic<unsigned> nextChoir{0};
+    C.rng = Rng(streamSeed(Stream::kChoirDeal, nextChoir.fetch_add(1)));
+  }
   kids_.clear();
   kidCals_.clear();
   kidCals_.emplace_back(new Calibration());

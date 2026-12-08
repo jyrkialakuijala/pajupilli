@@ -250,6 +250,13 @@ class Synth {
   // The mean glottal flow from which the pitch controller times the voice's cycles (cm^3/s; < 0: 5, the speaker's).
   // A singer's pianissimo flows less than that and was left uncontrolled, 50 to 80 cents flat (pajupilli, 2026-12-07).
   void setPitchFlowMin(float flow) { pitchFlowMin_ = flow; }
+  // The first breath in, given: this long (ms) and this much air (cm^3; the lungs begin that far under full), in place
+  // of the speaker's own (always the same from rest). Before the first sound is pushed. (pajupilli, 2026-12-08: a singer's
+  // breath by what the phrase to come needs.)
+  void setFirstBreath(float ms, float cm3);
+  // (pajupilli's copy) Sung: a vowel before a nasal consonant keeps the velum shut until this long before the nasal
+  // (ms; <= 0: speech's nasalization through a share of the vowel).
+  void setSungNasalLead(float ms) { sungNasalLeadMs_ = ms; }
   // The corner of Expr::tilt's shelf on the folds' flow (Hz; pajupilli, 2026-12-07: the colour by the level).
   void setTiltHz(float hz) { tiltHz_ = hz; }
   // (pajupilli, singing: CHANGES.md 2026-11-25) What the singer knows of the folds' tension by pitch, so a note
@@ -263,6 +270,29 @@ class Synth {
   // singer's low larynx); raiseScale x the consonants' larynx rise (LINE_RAISE_*; 0: it stays where it is through
   // s k g r). 0 and 1: the speaker's.
   void setLarynx(float lowerCm, float raiseScale) { larynxLow_ = lowerCm; larynxRaiseX_ = raiseScale; }
+  // (pajupilli, singing: CHANGES.md 2026-12-08, the trained singer's throat) The throat held as a classical singer
+  // holds it, laid on every shape after the vowel's own (all at their defaults: the speaker's, nothing changes):
+  //   epiArea: the larynx tube (the epilarynx, from the folds to where the throat widens) this wide on every vowel
+  //     (cm^2; 0: each vowel's fitted one); epiLen: its length (cm; 0: LINE_LARYNX_LEN).
+  //   hypoArea, hypoLen: the space above the tube (the hypopharynx, with the piriform recesses beside it) at least
+  //     this wide and long (cm^2, cm; 0: LINE_HYPO_MUL x the tube's area, LINE_HYPO_LEN). Six times the tube's
+  //     opening or more, and the tube rings by itself near 3 kHz: the singer's formant (Sundberg 1974).
+  //   rootArea: the tongue's root kept off the throat's back wall: the pharynx, and a vowel's narrowing where it lies
+  //     in the pharynx ("ah", "oh"), no narrower than this (cm^2; 0: as fitted from speech).
+  //   velum: the port to the nose left this far open through the vowels (cm^2; 0: shut), shut as before where the
+  //     mouth is closed or narrowed for a consonant.
+  //   piriHz: the piriform recesses as a side branch of piriCm3 cm^3 through a neck of piriNeck cm^2, piriAt cm above
+  //     the folds, tuned to this (Hz; 0: LINE_PIRIFORM_HZ's, none by default), its loss piriQ.
+  struct SingTract {
+    float epiArea = 0, epiLen = 0, hypoArea = 0, hypoLen = 0, rootArea = 0, velum = 0;
+    float piriHz = 0, piriCm3 = 2.0f, piriNeck = 1.0f, piriQ = 4.0f, piriAt = 1.5f;
+  };
+  void setSingTract(const SingTract& s);
+  // (pajupilli, singing: CHANGES.md 2026-12-08, the resonance aims) The tract's shape as it is sung, for a practice
+  // that computes its resonances: every 10 ms the time (s), the tract's length (cm) and its areas in 44 sections
+  // from the folds to the lips (cm^2), as PUHUJA_CAVITY_TRACE prints them. Reads only; nullptr (the default): none.
+  struct ShapeProbe { std::vector<float> t, len; std::vector<std::vector<float>> areas; };
+  void setShapeProbe(ShapeProbe* p) { shapeProbe_ = p; }
   // (pajupilli, singing: CHANGES.md 2026-11-26) Lighter vocal folds, for a higher voice: their mass x `scale`;
   // and above `kneeHz` (0: nowhere) also x (kneeHz / pitch)^power, so that with power 2 the folds' stiffness
   // stops growing with the pitch from there up. The larynx follows a change within 3 ms. 1, 0: as built.
@@ -290,10 +320,19 @@ class Synth {
   // (STRING_CSMOOTHMS), the rounding of the heard area (STRING_ROUND) and the smoothing of the forces along the
   // cord (STRING_FSMOOTH). Off: as built, for speech.
   void setPlainClosure(bool on) { plainClosure_ = on; }
+  // (pajupilli, singing: CHANGES.md 2026-12-08, the folds' drive) The share of the air's pressure on the folds'
+  // surfaces that moves them (STRING_KAPPA, 0.42 as fitted for speech: the folds open to 0.03-0.05 cm^2 and pass a
+  // mean 30-60 cm^3/s at a sung mezzo forte, a fifth of a singer's flow). 1: the whole pressure; the folds swing
+  // wider, meet harder, and the flow is cut off more sharply. < 0 (the default): the knob's.
+  void setFoldDrive(float share) { foldDrive_ = share; }
   // (pajupilli, singing: CHANGES.md 2026-11-26, a held pitch) The motion plan's smoothness weight for the pitch line
   // alone (PLAN_EPS, 0.05, for all four lines otherwise). A speaker's pitch never rests; a singer's note is to hold
   // still, and with 0.05 a held note wandered 20 to 30 cents around its pitch. < 0: as built.
   void setPitchSmoothing(float eps) { planPitchEps_ = eps; }
+  // (pajupilli, singing: CHANGES.md 2026-12-08, the registers) The motion plan's speed limit for the pitch line alone
+  // (PLAN_F0VMAX, 3.3 octaves a second: a speaker's; a fifth then takes 180 ms and an octave 300). A yodel's flip
+  // between the registers is a leap with no glide. < 0: as built.
+  void setPitchSpeed(float octPerS) { planPitchVmax_ = octPerS; }
   // (pajupilli, singing: CHANGES.md 2026-11-26, a held pitch) The speaker's slow random pitch drift (1.2 %, about
   // 20 cents) x this. 1: as built.
   void setPitchDrift(float x) { pitchDriftX_ = x; }
@@ -314,7 +353,16 @@ class Synth {
   // it does not move the pitch meant, so the pitch controller does not steer towards it; it only has less to correct)
   // (neutral: the vowel's shape this far towards the neutral vowel's, 0 .. 1: a quick or unstressed sung
   // syllable, whose articulators do not reach the vowel)
-  struct Expr { double t; float press, vibCents, vibHz; float cents = 0; float open = 0; float adduct = 1; float neutral = 0; float front = 0; float tall = 0; float tilt = 0; float shield = -1; float prior = 0; };
+  struct Expr { double t; float press, vibCents, vibHz; float cents = 0; float open = 0; float adduct = 1; float neutral = 0; float front = 0; float tall = 0; float tilt = 0; float shield = -1; float prior = 0;
+    // (pajupilli, singing: CHANGES.md 2026-12-08, the registers) thin: the folds' mechanism at that moment, 0 the
+    // thick fold (chest, M1), 1 the thin (falsetto, head: M2), between them a mix; squeeze: the thick fold's medial
+    // compression, > 0 a longer closed phase (a loud chest note), < 0 a shorter. LarynxControl::thin, squeeze.
+    float thin = 0; float squeeze = 0;
+    // (pajupilli, singing: CHANGES.md 2026-12-08, the cover) cover: the vowel closed and rounded with the larynx let
+    // down, 0 .. 1: the lips' opening narrower and their tube longer, the jaw a little less open, the tract longer
+    // (LINE_COVER_*). It lowers the tract's first resonance, as `open` raises it: a man's voice through its passaggio
+    // lets the first resonance fall under the note's second partial this way.
+    float cover = 0; };
   void setExpression(std::vector<Expr> e) { expr_ = std::move(e); exprI_ = 0; }
   // Reference prosody: a reference reading's profile guides rhythm, pitch and level (prosody.h); nullptr: puhuja's own.
   void setProsodyGuide(ProsodyGuide* g) { prosodyGuide_ = g; }
@@ -346,6 +394,10 @@ class Synth {
   // IPA as written, for the readers of other languages (langreader.h): z is a voiced z (not Finnish "ts"), x a
   // voiceless velar fricative (not "ks"), v a labiodental fricative (not the Finnish approximant ʋ). Off by default.
   void setIpaStrict(bool on) { ipaStrict_ = on; }
+  // (pajupilli, singing: CHANGES.md 2026-12-08, the sounds of Spanish and Portuguese) The IPA reader also reads
+  // β (the lips' approximant), ʝ (the voiced palatal fricative), ɾ as one tap of the tongue tip and ɨ as the close
+  // central vowel. Off (the default): those symbols as before (β ʝ not read, ɾ the untrilled r, ɨ as i).
+  void setIpaIberian(bool on) { ipaIberian_ = on; }
   // Strict IPA: y said with its tongue this share of the way to i's (German ü, fronter than the Finnish y; 0: y).
   void setFrontRoundedI(float mix) { frontRoundedI_ = mix; }
 
@@ -430,6 +482,11 @@ class Synth {
     // (pajupilli, singing: CHANGES.md 2026-12-07) a vowel marked non-syllabic (ɪ̯ ʊ̯ ɐ̯): the glide of the syllable
     // before, not a nucleus of its own (read by ipaSounds' users; the sound itself is as before).
     bool nonSyllabic = false;
+    // (pajupilli, singing: CHANGES.md 2026-12-08, the registers) a vowel's held part, as shares of its length: its
+    // targets (and with them a sung vowel's pitch) stand from heldFrom to heldTo. < 0: the vowel's middle half (0.25
+    // and 0.75), as built: the move from one vowel to the next then takes a quarter of each, a glide of 100 to 300 ms
+    // between two sung vowels with no consonant between them. A flip between the registers has none.
+    float heldFrom = -1, heldTo = -1;
   };
   void shapeNext(const Shape& s) { nextShape_ = s; }
   // (pajupilli, singing: CHANGES.md 2026-12-07, the sounds of IPA) One sound as push would emit it: the phoneme, its
@@ -621,6 +678,9 @@ class Synth {
   float pitchAnchor_ = 1;
   std::deque<Event> events_;  // sorted by time
   double timeline_ = 0;       // where the next phoneme starts (samples)
+  // (pajupilli's copy) A pause's event that waits (after a final voiceless fricative or plosive): when it is due and
+  // when the pause began; < 0: none waiting. See emit().
+  double pauseCutT_ = -1, pauseCutT0_ = -1;
 
   // Current segment as cubic polynomials in s in [0,1):
   // p(s) = c0 + c1 s + c2 s^2 + c3 s^3, per parameter.
@@ -643,6 +703,7 @@ class Synth {
   Token pending_{};
   uint8_t stressMark_ = 0;  // stress mark waiting for the next phoneme
   bool ipaStrict_ = false;  // setIpaStrict
+  bool ipaIberian_ = false;  // setIpaIberian
   float frontRoundedI_ = 0;  // setFrontRoundedI
   bool tieNext_ = false;  // a tie bar (U+0361) was read: the next fricative is the release of the plosive before it
   float nextPitch_ = kNoPitch;  // setPitch() value waiting for the next phoneme
@@ -890,6 +951,8 @@ class Synth {
   float kAspGainFollow_ = 0;
   double kLookAheadSamples_ = 0;  // how far ahead the targets are read
   float pitchFlowMin_ = -1;  // (setPitchFlowMin)
+  float sungNasalLeadMs_ = 0;  // (setSungNasalLead)
+  float firstBreathMs_ = -1;  // (setFirstBreath)
   float pitchControl_ = -1, pitchLearnVib_ = -1;  // (setPitchControl; < 0: the speaker's)
   float tensionLoHz_ = 0;  // (setTensionMap)
   std::vector<float> tensionMap_;
@@ -907,6 +970,8 @@ class Synth {
   double exprPhase_ = 0;
   float exprShield_ = -1;  // (Expr::shield; < 0: setTractShield's)
   float exprPrior_ = 0;  // (Expr::prior, cents)
+  float exprThin_ = 0, exprSqueeze_ = 0;  // (Expr::thin, Expr::squeeze)
+  float planPitchVmax_ = -1;  // (setPitchSpeed)
   float exprTilt_ = 0, tiltHz_ = 1200;  // (Expr::tilt, setTiltHz)
   float exprOpen_ = 0, exprAdduct_ = 1, exprNeutral_ = 0, exprFront_ = 0, exprTall_ = 0;
   float creakTarget_ = 0, creakNow_ = 0, kCreakFollow_ = 0;  // creaky irregularity
@@ -968,6 +1033,13 @@ class Synth {
   Resonator cavPole_[10];  // nose / sinus cavities: resonances...
   AntiResonator cavZero_[10];  // ...and their anti-resonances
   float prevTract_ = 0, lipGain_ = 1;  // lip radiation differentiator
+  // (setSingTract; last, so the members before keep their place)
+  SingTract sing_;
+  bool singOn_ = false;
+  float singVelum_ = 0;  // (the port in the velum opening's own unit)
+  float foldDrive_ = -1;  // (setFoldDrive)
+  float exprCover_ = 0;  // (Expr::cover)
+  ShapeProbe* shapeProbe_ = nullptr;  // (setShapeProbe)
 };
 
 }  // namespace puhuja

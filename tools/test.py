@@ -2103,7 +2103,9 @@ def strings():
             wav = os.path.join(d, f's{sp}.wav')
             r = run(['-inst', 'violin', '-room', 'dry', '-seq', seq, '-o', wav],
                     env={'PJ_BOW_ELASTIC': '2', 'PJ_BOW_ACROSS': '0', 'PJ_SPICCATO': sp, 'PJ_PIZZ_MS': '0', 'PJ_BOW_LOG': '1',
-                         'PJ_SPICCATO_DRAWN': '0', 'PJ_BANK_SNAP': '0'})  # (the drawn bounce would bounce the on-string side too;
+                         'PJ_SPICCATO_DRAWN': '0', 'PJ_BANK_SNAP': '0', 'PJ_BOW_LAND_GAP': '0'})  # (the drawn bounce would bounce the on-string side too;
+                         # the landing on every stroke, as before 2026-12-08: with the bow kept on the string through the 45 ms
+                         # gaps the on-string side starts crisp, its own separation, not the bounce's;
                          # the bank's snap (between the keys, 2026-12-07) puts a resonance by one of the notes: a bow check)
             if sp == '1':
                 hz = [float(h) for h in re.findall(r'spiccato string \d at [\d.]+ m from the frog: bounce ([\d.]+) Hz', r.stderr)]
@@ -10565,6 +10567,1009 @@ def musicxml():
           f'{held_db - f_db:+.1f} dB against the f bar')
 
 
+def formant_aims():
+    """The singer's resonance aims (src/sing_formant.h, PJ_SINGER_FTUNE; SingerDesign.md 17): off by default and then
+    nothing said; on with the trained throat (the table's rows are practised with it), the log says what was moved
+    and the voice differs; on without the throat's rows, the log says none are practised and the voice is as it was."""
+    notes = ''.join(f'<note><pitch><step>{s}</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice>'
+                    f'<lyric number="1"><syllabic>single</syllabic><text>{w}</text></lyric></note>' for s, w in zip('DEFGA', ('la', 'le', 'li', 'lo', 'lu')))
+    score = ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Baritone</part-name>'
+             '</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>10</beats><beat-type>4</beat-type></time>'
+             '<clef><sign>F</sign><line>4</line></clef></attributes><direction><sound tempo="120"/></direction>' + notes + '</measure></part></score-partwise>\n')
+    throat = {'PJ_SINGER_THROAT': '1', 'PJ_SINGER_AH': '0.1', 'PJ_SINGER_CLASSICAL_OPEN': '0.15', 'PJ_SINGER_HEAD_OPEN': '0.05'}
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 's.musicxml')
+        open(path, 'w', encoding='utf-8').write(score)
+        runs, dumps = {}, {}
+        for name, extra in (('plain', {}), ('plain_on', {'PJ_SINGER_FTUNE': '1'}), ('throat', throat), ('throat_on', {**throat, 'PJ_SINGER_FTUNE': '1'})):
+            dump = os.path.join(d, name + '.f32')
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')],
+                             env={'PJ_PLAY_RINGOUT': '0', 'PJ_SINGER_LANG': 'la', 'PJ_SINGER_DUMP': dump, **extra})
+            dumps[name] = open(dump, 'rb').read() if os.path.exists(dump) else b''
+    said = lambda r: (re.search(r'\(the resonance aims[^\n]*', r.stderr) or re.search(r'$', '')).group(0)
+    check('formant aims: off by default, nothing said',
+          runs['plain'].returncode == 0 and not said(runs['plain']) and not said(runs['throat']) and len(dumps['plain']) > 100000, said(runs['plain'])[:120])
+    have_plain = 'placed against the partials' in said(runs['plain_on'])
+    check('formant aims: on without the throat: the table\'s rows of the plain throat used, or none practised said and the voice as it was',
+          runs['plain_on'].returncode == 0 and (have_plain or ('none for baritone' in said(runs['plain_on']) and dumps['plain_on'] == dumps['plain'])),
+          said(runs['plain_on'])[:160])
+    m = re.search(r'moved on (\d+) of (\d+) vowels and keys and a small step on \d+ more, the resonance by (\d+) % at most', said(runs['throat_on']))
+    check('formant aims: on with the trained throat: the log says how many shapes were moved, some but not most, by 60 % at most, and the voice differs',
+          runs['throat_on'].returncode == 0 and bool(m) and 0 < int(m.group(1)) < int(m.group(2)) and int(m.group(3)) <= 60
+          and dumps['throat_on'] != dumps['throat'] and len(dumps['throat_on']) > 100000, said(runs['throat_on'])[:200])
+
+
+def latin_diction():
+    """Latin sung the Italian (Roman) way or the German way (src/lyrics.h; the owner, 2026-12-08: "add singing in latin
+    (both italian and german latin, and rules which one to use)"): a score of the liturgy's telling words with no
+    composer is guessed Latin and sung the Italian way, the same score by Anton Faist the German way, each word's
+    sounds as its tradition has them (PJ_LYRICS_TRACE); PJ_SINGER_LATIN forces either."""
+    words = ('coe-li ex-cel-sis re-gi-na a-gnus gra-ti-a Je-su mi-hi san-ctus quo-ni-am pa-cem su-sci-pe De-us Chri-ste '
+             'lau-da-mus be-ne-di-ctus ec-cle-si-a Sa-ba-oth Ky-ri-e e-le-i-son eu-ge')
+    roman = {'coeli': "'tS.[E] l.[i]", 'excelsis': "[E].k 'S.[E].l s.[i].s", 'regina': "r*.[E] 'dZ.[i] n.[a]", 'agnus': "'[a] n~j.[u].s",
+             'gratia': "'g.r*.[a] t+s.[i] [a]", 'jesu': "'j.[E] z.[u]", 'mihi': "'m.[i] k.[i]", 'sanctus': "'s.[a].N k.t.[u].s",
+             'quoniam': "'k.w.[O] n.[i] [a].m", 'pacem': "'p.[a] tS.[E].m", 'suscipe': "'s.[u] S.[i] p.[E]", 'deus': "'d.[E] [u].s",
+             'christe': "'k.r*.[i] s.t.[E]", 'laudamus': "l.[a u^] 'd.[a] m.[u].s", 'benedictus': "b.[E] n.[E] 'd.[i] k.t.[u].s",
+             'ecclesia': "[E].k 'k.l.[E] z.[i] [a]", 'sabaoth': "'s.[a] b.[a] [O].t", 'kyrie': "'k.[i] r*.[i] [E]",
+             'eleison': "[E] 'l.[E] [i] z.[O].n", 'euge': "'[E u^] dZ.[E]"}
+    german = {'coeli': "'t.s.[oe] l.[i]", 'excelsis': "[E].k.s 't.s.[E].l z.[I].s", 'regina': "r*.[e] 'g.[i] n.[a]", 'agnus': "'[a] g.n.[U].s",
+              'gratia': "'g.r*.[a] t.s.[i] [a]", 'jesu': "'j.[e] z.[u]", 'mihi': "'m.[i] h.[i]", 'sanctus': "'z.[a].N k.t.[U].s",
+              'quoniam': "'k.vv.[o] n.[i] [a].m", 'pacem': "'p.[a] t.s.[E].m", 'suscipe': "'z.[U] s.t.s.[i] p.[E]", 'deus': "'d.[e] [U].s",
+              'christe': "'k.r*.[I] s.t.[E]", 'laudamus': "l.[a U^] 'd.[a] m.[U].s", 'benedictus': "b.[e] n.[e] 'd.[I] k.t.[U].s",
+              'ecclesia': "[E].k 'k.l.[e] z.[i] [a]", 'sabaoth': "'z.[a] b.[a] [O].t", 'kyrie': "'k.[y~i] r*.[i] [E]",
+              'eleison': "[e] 'l.[e] [i] z.[O].n", 'euge': "'[O y~oe^] g.[E]"}
+    def score(text, composer):
+        notes = ''
+        for w in text.split():
+            ps = w.split('-')
+            for i, t in enumerate(ps):
+                kind = 'single' if len(ps) == 1 else 'begin' if i == 0 else 'end' if i + 1 == len(ps) else 'middle'
+                notes += (f'<note><pitch><step>{"CDEDEFED"[len(notes) % 7]}</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice>'
+                          f'<lyric number="1"><syllabic>{kind}</syllabic><text>{t}</text></lyric></note>')
+        ident = f'<identification><creator type="composer">{composer}</creator></identification>' if composer else ''
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">' + ident +
+                '<part-list><score-part id="P1"><part-name>Mezzo</part-name></score-part></part-list><part id="P1"><measure number="1">'
+                '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                '</attributes><direction><sound tempo="200"/></direction>' + notes + '</measure></part></score-partwise>\n')
+    def traced(r):
+        got = {}
+        for m in re.finditer(r'^lyrics (\w+): ?(.*)$', r.stderr, re.M):
+            got.setdefault(m.group(1), re.sub(r'@\d+', '', m.group(2)).strip())
+        return got
+    def wrong(got, want):
+        return [f'{w}: {got.get(w, "(not sung)")} for {x}' for w, x in want.items() if got.get(w) != x]
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1'}
+        runs = {}
+        for name, composer, text, extra in (('none', '', words, {}), ('faist', 'Anton Faist op. 36', words, {}),
+                                            ('forced', 'Anton Faist op. 36', 'A-gnus De-i', {'PJ_SINGER_LATIN': 'it'}),
+                                            ('handel', 'G. F. Händel', 'A-gnus De-i', {})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(text, composer))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={**env, **extra})
+    r = runs['none']
+    bad = wrong(traced(r), roman)
+    check('latin: no composer known: the words guessed Latin and sung the Italian (Roman) way, the log saying so',
+          r.returncode == 0 and 'in its words, Latin' in r.stderr and 'Latin sung the Italian (Roman) way: no composer is known' in r.stderr,
+          (re.search(r'Latin sung[^\n]*', r.stderr) or re.search(r'in its words, \w+', r.stderr) or re.search(r'$', '')).group(0)[:120])
+    check('latin: the Italian way\'s sounds (coeli tS, excelsis k-S, regina dZ, agnus the palatal n, gratia ts, mihi k, sanctus s, Deus two vowels)',
+          not bad, '; '.join(bad)[:400] if bad else f'{len(roman)} words as the Liber Usualis has them')
+    r = runs['faist']
+    bad = wrong(traced(r), german)
+    check('latin: a composer of the German-speaking lands (Anton Faist): the German way, the log saying why',
+          r.returncode == 0 and 'Latin sung the German way: its composer (Anton Faist op. 36)' in r.stderr,
+          (re.search(r'Latin sung[^\n]*', r.stderr) or re.search(r'$', '')).group(0)[:140])
+    check('latin: the German way\'s sounds (coeli ts-oe, excelsis ks-ts and z, regina g, agnus g-n, mihi h, sanctus z, quoniam kv, Kyrie y)',
+          not bad, '; '.join(bad)[:400] if bad else f'{len(german)} words as German choirs sing them')
+    r, h = runs['forced'], runs['handel']
+    check('latin: PJ_SINGER_LATIN=it forces the Italian way on the German composer\'s piece; Handel\'s Latin (written in Rome) the Italian way',
+          'Latin sung the Italian (Roman) way: PJ_SINGER_LATIN=it' in r.stderr and traced(r).get('agnus') == roman['agnus'] and
+          'Latin sung the Italian (Roman) way: its composer' in h.stderr,
+          (re.search(r'Latin sung[^\n]*', r.stderr) or re.search(r'$', '')).group(0)[:100] + ' | ' + (re.search(r'Latin sung[^\n]*', h.stderr) or re.search(r'$', '')).group(0)[:100])
+
+
+def latin_manners():
+    """The Latin American singing manners (src/sing_latam.h; the owner, 2026-12-08): a score with Brazilian words and
+    a bossa's name is sung in the bossa nova manner (the log saying so), softer than the default and without the
+    default's vibrato; Spanish words under a tango's name in the tango's; neither name: the default, the dry voice
+    the same as with PJ_SINGER_MANNER=0; PJ_SINGER_MANNER forces a manner and turns them off."""
+    import array
+    def score(title, text):
+        notes = ''
+        k = 0
+        for w in text.split():
+            ps = w.split('-')
+            for i, t in enumerate(ps):
+                kind = 'single' if len(ps) == 1 else 'begin' if i == 0 else 'end' if i + 1 == len(ps) else 'middle'
+                last = w == text.split()[-1] and i + 1 == len(ps)
+                notes += (f'<note><pitch><step>{"GAGEGED"[k % 7]}</step><octave>4</octave></pitch><duration>{8 if last else 2}</duration><voice>1</voice>'
+                          f'<lyric number="1"><syllabic>{kind}</syllabic><text>{t}</text></lyric></note>')
+                k += 1
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><work><work-title>' + title + '</work-title></work>'
+                '<part-list><score-part id="P1"><part-name>Mezzo</part-name></score-part></part-list><part id="P1"><measure number="1">'
+                '<attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                '</attributes><direction><sound tempo="120"/></direction>' + notes + '</measure></part></score-partwise>\n')
+    def level(path):
+        a = array.array('f')
+        with open(path, 'rb') as f:
+            a.frombytes(f.read())
+        return 10 * math.log10(sum(x * x for x in a) / max(1, len(a)) + 1e-20), a
+    pt = 'o-lha que coi-sa mais lin-da não vo-cê co-ra-ção mar'
+    es = 'vol-ver con la fren-te mar-chi-ta el co-ra-zón muy le-jos y yo'
+    with tempfile.TemporaryDirectory() as d:
+        runs, lv = {}, {}
+        for name, title, text, extra in (('bossa', 'Bossa nova', pt, {}), ('plain', 'Canção', pt, {}), ('off', 'Bossa nova', pt, {'PJ_SINGER_MANNER': '0'}),
+                                         ('plain0', 'Canção', pt, {'PJ_SINGER_MANNER': '0'}), ('tango', 'Tango', es, {}),
+                                         ('forced', 'Canción', es, {'PJ_SINGER_MANNER': 'bolero'})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(title, text))
+            dump = os.path.join(d, name + '.f32')
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={'PJ_PLAY_RINGOUT': '0', 'PJ_SINGER_DUMP': dump, **extra})
+            lv[name] = level(dump) if os.path.exists(dump) else (-200.0, None)
+    said = lambda r: (re.search(r"the singer's manner: [^;]*", r.stderr) or re.search(r'$', '')).group(0)[:150]
+    check('latin manners: Brazilian words under a bossa\'s name are sung in the bossa nova manner, the log saying why',
+          runs['bossa'].returncode == 0 and "the singer's manner: bossa nova, by Brazilian Portuguese words" in runs['bossa'].stderr, said(runs['bossa']))
+    check('latin manners: the same words with no such name: the default manner, the dry voice as with PJ_SINGER_MANNER=0',
+          "the singer's manner" not in runs['plain'].stderr and lv['plain'][1] is not None and lv['plain'][1] == lv['plain0'][1],
+          f"{said(runs['plain']) or 'no manner'}; {len(lv['plain'][1] or [])} samples")
+    check('latin manners: PJ_SINGER_MANNER=0 turns the bossa off; =bolero forces one on Spanish words with no name',
+          "the singer's manner" not in runs['off'].stderr and "the singer's manner: bolero, by asked for" in runs['forced'].stderr, said(runs['forced']))
+    check('latin manners: Spanish words under a tango\'s name: the tango canción', "the singer's manner: tango canción, by Spanish words" in runs['tango'].stderr,
+          said(runs['tango']))
+    d_db = lv['bossa'][0] - lv['off'][0]
+    check('latin manners: the bossa nova is sung 5 to 14 dB under the default manner', -14 <= d_db <= -5, f'{d_db:+.1f} dB')
+
+def japanese_lyrics():
+    """Japanese sung (src/lyrics_ja.h, src/sing_japan.h; the owner, 2026-12-08: Japanese singing, "the words, and the
+    min'yō and enka manner with kobushi"): kana and rōmaji read mora by mora (the moraic nasal by what follows, the
+    doubled consonant's closure on the note before, the particles は and へ, the y rows, Hepburn's and the kunrei
+    spelling alike), the language known by the script and by rōmaji's words, the manner by the title or the five
+    notes, its kobushi on the piece's scale, PJ_JA_MANNER=off plain."""
+    def score(text, title='', notes='CDEDEFED', durs=None, octave=5):
+        out, k = '', 0
+        for w in text.split():
+            ps = w.split('-')
+            for i, t in enumerate(ps):
+                kind = 'single' if len(ps) == 1 else 'begin' if i == 0 else 'end' if i + 1 == len(ps) else 'middle'
+                out += (f'<note><pitch><step>{notes[k % len(notes)]}</step><octave>{octave}</octave></pitch><duration>{durs[k % len(durs)] if durs else 1}</duration>'
+                        f'<voice>1</voice><lyric number="1"><syllabic>{kind}</syllabic><text>{t}</text></lyric></note>')
+                k += 1
+        work = f'<work><work-title>{title}</work-title></work>' if title else ''
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">' + work +
+                '<part-list><score-part id="P1"><part-name>Mezzo</part-name></score-part></part-list><part id="P1"><measure number="1">'
+                '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                '</attributes><direction><sound tempo="160"/></direction>' + out + '</measure></part></score-partwise>\n')
+    def traced(r):
+        m = re.search(r'^lyrics ja[^:]*: ?(.*)$', r.stderr, re.M)
+        return m.group(1).strip() if m else '(no Japanese words read)'
+    kana = 'に-ほ-ん の は-な は きっ-と さ-ん-ぽ しゃ-しん が-っ-こう きょ-う へ ゆ-く か-ぎ ふ-じ ひ-と つ-き を み-る'
+    want = 'ni.ho.n no ha.na wa kit.to sa.m.po ɕa.ɕiŋ ɡa.ak.koɯ kjo.ɯ e jɯ.kɯ ka.ɡi ɸɯ.ʤi çi.to ʦɯ.ki o mi.ɾɯ'
+    kunrei, hepburn = 'sya-sin ti-zu hu-zi tya zyo-o kit-te si-n-bu-n', 'sha-shin chi-zu fu-ji cha jo-o kit-te shi-m-bu-n'
+    sakura = 'sa-ku-ra sa-ku-ra ya-yo-i no so-ra wa mi-wa-ta-su ka-gi-ri'
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_JA_LOG': '1'}
+        runs = {}
+        for name, text, kw, extra in (('kana', kana, {}, {}), ('kunrei', kunrei, {}, {'PJ_SINGER_LANG': 'ja'}), ('hepburn', hepburn, {}, {'PJ_SINGER_LANG': 'ja'}),
+                                      ('romaji', sakura, {}, {}),
+                                      ('minyo', kana, {'title': 'ソーラン節', 'notes': 'EGABDBAE', 'durs': [1, 1, 1, 4, 1, 1, 4, 2]}, {}),
+                                      ('off', kana, {'title': 'ソーラン節', 'notes': 'EGABDBAE', 'durs': [1, 1, 1, 4, 1, 1, 4, 2]}, {'PJ_JA_MANNER': 'off'}),
+                                      ('enka', kana, {'title': 'enka', 'notes': 'ABCEFECA', 'durs': [1, 1, 1, 4, 1, 1, 4, 6], 'octave': 4}, {})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(text, **kw))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={**env, **extra})
+    r = runs['kana']
+    check('japanese: kana are known as Japanese by the script and read mora by mora (ん by what follows: n, m, ŋ; っ a closure on the note before; '
+          'は and へ as the particles wa and e; きょ, しゃ; ふ ɸ, ひ ç, つ ts, を o, the u unrounded)',
+          r.returncode == 0 and 'in its words, Japanese' in r.stderr and traced(r) == want, traced(r)[:200])
+    check('japanese: these four notes are no pentatonic song and the score has no title: sung plainly, the log saying so, g a stop',
+          'Japanese words sung plainly' in r.stderr and 'the singer\'s manner' not in r.stderr and 'japan:' not in r.stderr,
+          (re.search(r'\(Japanese words[^\n]*', r.stderr) or re.search(r'$', '')).group(0)[:120])
+    a, b = traced(runs['kunrei']), traced(runs['hepburn'])
+    check('japanese: rōmaji in the kunrei spelling and in Hepburn\'s give the same sounds (sya = sha, ti = chi, hu = fu, zyo = jo; n and m before b the moraic nasal)',
+          a == b == 'ɕa.ɕin ʧi.zɯ ɸɯ.ʤi ʧa ʤo.o kit.te ɕi.m.bɯ.ɴ', a[:90] + ' | ' + b[:90])
+    r = runs['romaji']
+    check('japanese: rōmaji is known as Japanese by its syllables and function words (Sakura\'s first lines), the director\'s European ornaments left out',
+          r.returncode == 0 and 'in its words, Japanese' in r.stderr and traced(r).startswith('sa.kɯ.ɾa sa.kɯ.ɾa ja.jo.i no so.ɾa wa') and
+          'ornaments not written in' in r.stderr, traced(r)[:80])
+    r = runs['minyo']
+    kob = [[float(c) for c in re.findall(r'([+-]\d+) c \d+ ms', l)] for l in re.findall(r'^japan: kobushi[^\n]*', r.stderr, re.M)]
+    scale_ok = all(c in (0, 200, 300, -200, -300) for k in kob for c in k)
+    check('japanese: a title with 節 is a min\'yō: the manner chosen and said, kobushi on held notes with their notes on the piece\'s five (a tone or a minor third away), g inside a word as ŋ',
+          r.returncode == 0 and 'the singer\'s manner: min\'yō (the score names it' in r.stderr and len(kob) >= 1 and scale_ok and 'ka.ŋi' in traced(r),
+          (re.search(r'^japan: kobushi[^\n]*', r.stderr, re.M) or re.search(r'the singer\'s manner[^\n]*', r.stderr) or re.search(r'$', '')).group(0)[:170])
+    check('japanese: every kobushi has 2 to 6 notes of 45 to 150 ms',
+          all(2 <= len(k) <= 6 for k in kob) and all(45 <= float(ms) <= 150 for l in re.findall(r'^japan: kobushi[^\n]*', r.stderr, re.M) for ms in re.findall(r' c (\d+) ms', l)),
+          f'{len(kob)} kobushi')
+    r = runs['off']
+    check('japanese: PJ_JA_MANNER=off sings the same words plainly (no gesture planned, g a stop)',
+          r.returncode == 0 and 'PJ_JA_MANNER=off' in r.stderr and 'japan:' not in r.stderr and 'ka.ɡi' in traced(r),
+          (re.search(r'\(Japanese words[^\n]*', r.stderr) or re.search(r'$', '')).group(0)[:100])
+    r = runs['enka']
+    check('japanese: a score named enka on the yonanuki minor: the enka manner, the last long note with its own wide vibrato (about 5 Hz, 50 c or more) after a straight beginning',
+          r.returncode == 0 and 'the singer\'s manner: enka' in r.stderr and 'yonanuki minor' in r.stderr and
+          any(float(c) >= 50 and 4.5 <= float(hz) <= 5.5 and float(t) >= 0.3
+              for c, hz, t in re.findall(r'^japan: phrase-end vibrato[^\n]*: (\d+) c either way at ([\d.]+) Hz from ([\d.]+) s', r.stderr, re.M)),
+          (re.search(r'^japan: phrase-end vibrato[^\n]*', r.stderr, re.M) or re.search(r'the singer\'s manner[^\n]*', r.stderr) or re.search(r'$', '')).group(0)[:170])
+
+
+def african_choral():
+    """Southern and East African choral singing (src/lyrics_bantu.h, src/sing_african.h; the owner, 2026-12-08): isiZulu,
+    isiXhosa, Sesotho and Kiswahili words read by their spelling (open syllables, a nasal with its own note, the breath
+    of ph th kh, hl and dl, the clicks' stand-ins, the weight on the last syllable but one), the language guessed from
+    the words, and a choir score with such words sung in the choir's manner: men's lines soft isicathamiya, loud mbube,
+    a mixed choir makwaya, a line that sings alone the leader; PJ_CHOIR_MANNER=0 none, and none for other words."""
+    want = {'zu': {'N-ko-si': 'ŋ̩.ˈko.si', "si-ke-le-l'": 'si.kɛ.ˈlɛ.l', 'i-A-fri-ka': 'i.a.ˈfɾi.ka', 'u-phon-do': 'u.ˈpʰɔ.ndɔ', 'thina': 'ˈtʰi.na',
+                   'lusapho': 'lu.ˈsa.pʰɔ', 'Shosholoza': 'ʃɔ.ʃɔ.ˈlɔ.za', 'kulezo': 'ku.ˈlɛ.zɔ', 'ntaba': 'ˈnta.ba', 'stimela': 'sti.ˈmɛ.la',
+                   "Siyahamb'": 'si.ja.ˈhamb', 'ekukhanyeni': 'e.ku.kʰa.ˈɲe.ni', "kwen-kos'": 'kwɛ.ˈŋkɔs', 'icala': 'i.ˈt[ǀ]a.la',
+                   'iqanda': 'i.ˈt[ǃ]a.nda', 'ixoxo': 'i.ˈt[ǁ]ɬ̆ɔ.t[ǁ]ɬ̆ɔ', 'iqhawe': 'i.ˈt[ǃ]ʰa.wɛ', 'igcwele': 'i.ˈd[ǀ]wɛ.lɛ',
+                   'incwadi': 'i.ˈnt[ǀ]wa.di', 'umntwana': 'u.m̩.ˈntwa.na', 'hlala': 'ˈɬa.la', 'dlala': 'ˈɮa.la'},
+            'xh': {'uThixo': 'u.ˈtʰi.t[ǁ]ɬ̆ɔ', 'tyala': 'ˈca.la', 'ukutsha': 'u.ˈku.t͡ʃʰa', 'irhamba': 'i.ˈxa.mba'},
+            'st': {'Morena': 'mo̝.ˈrɛ.na', 'boloka': 'bo̝.ˈlɔ.ka', 'setjhaba': 'se̝.ˈt͡ʃʰa.ba', 'heso': 'ˈhɛ.so̝', 'haholong': 'ha.ˈhɔ.lɔŋ',
+                   'tlhoho': 'ˈtɬʰɔ.hɔ', 'm-me': 'ˈm̩.mɛ'},
+            'sw': {'Mungu': 'ˈmu.ŋgu', 'ibariki': 'i.ba.ˈɾi.ki', 'm-tu': 'ˈm̩.tu', "ng'ombe": 'ˈŋɔ.mbɛ', 'ngoma': 'ˈŋgɔ.ma', 'dhahabu': 'ða.ˈha.bu',
+                   'thamani': 'θa.ˈma.ni', 'ghali': 'ˈɣa.li', 'chakula': 't͡ʃa.ˈku.la'}}
+    bad = []
+    for lang, words in want.items():
+        r = run(['-bantu-ipa', lang] + list(words))
+        got = dict(l.split('\t') for l in r.stdout.splitlines() if '\t' in l)
+        bad += [f'{lang} {w}: {got.get(w, "(none)")} for {x}' for w, x in words.items() if got.get(w) != x]
+    check('african choral: the words\' sounds (a nasal with its note, ph th kh with a breath, hl dl, the clicks\' stand-ins, ng and ng\', the weight on the last syllable but one)',
+          not bad, '; '.join(bad)[:400] if bad else f'{sum(len(w) for w in want.values())} words in four languages')
+    guesses = (("Nko- si si- ke- lel' i- A- fri- ka", 'isiXhosa'), ('Sho- sho- lo- za ku- le- zo nta- ba', 'isiZulu'),
+               ('Mu- ngu i- ba- ri- ki A- fri- ka', 'Kiswahili'), ('Mo- re- na bo- lo- ka se- tjha- ba sa he- so', 'Sesotho'),
+               ('Gu- te Nacht ich bin ge- kom- men', 'German'), ('Glo- ri- a in ex- cel- sis De- o', 'Latin'), ('A- ma- zing grace how sweet the sound', 'English'))
+    bad = []
+    for text, lang in guesses:
+        g = run(['-bantu-ipa', 'guess'] + text.split()).stdout.strip()
+        if g != lang: bad.append(f'"{text}": {g} for {lang}')
+    check('african choral: the language guessed from the words, the other languages\' songs left theirs', not bad, '; '.join(bad)[:300] if bad else f'{len(guesses)} lines')
+    def score(parts, dyn):
+        def part(i, clef, toks):
+            notes, on = '', False
+            for k, tok in enumerate(toks.split()):
+                f = tok.split(':')
+                if f[0] == 'R':
+                    notes += f'<note><rest/><duration>{f[1]}</duration><voice>1</voice></note>'
+                    continue
+                goes = f[2].endswith('-')
+                kind = ('middle' if goes else 'end') if on else ('begin' if goes else 'single')
+                on = goes
+                ly = f'<lyric number="1"><syllabic>{kind}</syllabic><text>{f[2].rstrip("-")}</text></lyric>'
+                notes += f'<note><pitch><step>{f[0][0]}</step><octave>{f[0][1]}</octave></pitch><duration>{f[1]}</duration><voice>1</voice>{ly}</note>'
+            sign, line = ('G', 2) if clef == 'G' else ('F', 4)
+            return (f'<part id="P{i}"><measure number="1"><attributes><divisions>1</divisions><time><beats>16</beats><beat-type>4</beat-type></time>'
+                    f'<clef><sign>{sign}</sign><line>{line}</line></clef></attributes><direction><direction-type><dynamics><{dyn[0]}/></dynamics></direction-type>'
+                    f'<sound dynamics="{dyn[1]}" tempo="132"/></direction>{notes}</measure></part>')
+        plist = ''.join(f'<score-part id="P{i + 1}"><part-name>{n}</part-name></score-part>' for i, (n, _, _) in enumerate(parts))
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><part-list>' + plist + '</part-list>' +
+                ''.join(part(i + 1, c, t) for i, (_, c, t) in enumerate(parts)) + '</score-partwise>\n')
+    def tune(words, lead):  # (16 quarters: a call of four notes, the answer of four on the call's last, and again)
+        w = words.split()
+        call = f'D5:1:{w[0]} G5:1:{w[1]} B5:1:{w[2]} A5:2:{w[3]} R:3 D5:1:{w[0]} G5:1:{w[1]} B5:1:{w[2]} A5:2:{w[3]} R:3'
+        def ans(p): return f'R:3 {p}:1:{w[0]} {p}:1:{w[1]} {p}:1:{w[2]} {p}:2:{w[3]} R:3 {p}:1:{w[0]} {p}:1:{w[1]} {p}:1:{w[2]} {p}:2:{w[3]}'
+        def all4(p): return f'{p}:1:{w[0]} {p}:1:{w[1]} {p}:1:{w[2]} {p}:2:{w[3]} R:3 {p}:1:{w[0]} {p}:1:{w[1]} {p}:1:{w[2]} {p}:2:{w[3]} R:3'
+        return call if lead else None, ans, all4
+    with tempfile.TemporaryDirectory() as d:
+        runs = {}
+        call, ans, all4 = tune('Sho- sho- lo- za', True)
+        men = [('Tenor 1', 'G', call), ('Tenor 2', 'G', ans('B4')), ('Baritone', 'F', ans('G3')), ('Bass', 'F', ans('G2'))]
+        _, _, all4 = tune('Nko- si ye- thu', False)
+        mixed = [('Soprano', 'G', all4('B4')), ('Alto', 'G', all4('G4')), ('Tenor', 'G', all4('D5')), ('Bass', 'F', all4('G2'))]
+        _, _, all4 = tune('Gu- te Nacht, Freund', False)
+        german = [('Soprano', 'G', all4('B4')), ('Alto', 'G', all4('G4')), ('Tenor', 'G', all4('D5')), ('Bass', 'F', all4('G2'))]
+        for name, parts, dyn, extra in (('soft', men, ('p', 54), {}), ('loud', men, ('ff', 112), {}), ('mixed', mixed, ('mf', 80), {}),
+                                        ('off', men, ('p', 54), {'PJ_CHOIR_MANNER': '0'}), ('german', german, ('mf', 80), {}),
+                                        ('forced', german, ('mf', 80), {'PJ_CHOIR_MANNER': 'isicathamiya'})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(parts, dyn))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={'PJ_PLAY_RINGOUT': '0', **extra})
+    def manner(r):
+        m = re.search(r"\(the choir's manner: [^\n]*", r.stderr)
+        return m.group(0) if m else '(no manner)' + ('' if r.returncode == 0 else f' [exit {r.returncode}: {r.stderr.strip()[-200:]}]')
+    m = manner(runs['soft'])
+    check('african choral: men\'s lines sung softly with isiZulu words: isicathamiya, the line that calls alone the leader, the others answering, the bass the strongest',
+          runs['soft'].returncode == 0 and 'manner: isicathamiya, by the rules: isiZulu words, 4 sung lines, men\'s' in m and 'the leader channel 1' in m
+          and 'answered by 3 lines' in m and 'the bass channel 4 +7.8 dB' in m and 'vibrato x0.12' in m, m[:260])
+    m = manner(runs['loud'])
+    check('african choral: the same sung loudly: mbube', runs['loud'].returncode == 0 and 'manner: mbube, by the rules' in m and 'the leader channel 1' in m, m[:160])
+    m = manner(runs['mixed'])
+    check('african choral: a mixed choir in parts: makwaya, no leader, a straight tone', runs['mixed'].returncode == 0 and 'manner: makwaya, by the rules' in m
+          and 'mixed' in m and 'no leader' in m and 'vibrato x0.35' in m, m[:200])
+    check('african choral: PJ_CHOIR_MANNER=0: no manner; a German part song: none either; PJ_CHOIR_MANNER=isicathamiya: it, as asked',
+          manner(runs['off']) == '(no manner)' and manner(runs['german']) == '(no manner)'
+          and 'manner: isicathamiya, as asked' in manner(runs['forced']),
+          ' / '.join(manner(runs[k])[:70] for k in ('off', 'german', 'forced')))
+
+
+def russian_lyrics():
+    """Russian and Church Slavonic sung (src/lyrics_russian.h, src/sing_russian.h; the owner, 2026-12-08: "singing in
+    Russian and Church Slavonic, with the Russian choral and romance manners"): Cyrillic words are guessed Russian
+    and read by the sung norm (soft and hard consonants, the sung reduction, the final consonants unvoiced, -ого,
+    Бог, что, счастье, солнце), the liturgy's words Church Slavonic (no vowel reduced, -аго as written), a
+    transliteration read back into Cyrillic (PJ_LYRICS_TRACE); an unknown word's stress by the music; the manner by
+    the words (the romance's for a soloist, the Orthodox choir's for Church Slavonic); PJ_SINGER_LANG and
+    PJ_SINGER_RUSSIAN force and switch off."""
+    ru_words = ('мо-ло-ко хо-ро-шо е-го но-во-го Бог друг хлеб сад жизнь цирк что ко-неч-но счасть-е солн-це ёл-ка ты ме-ня лю-бовь '
+                'пес-ня день жаж-ду ве-чер-ний звон мо-я о-на')
+    ru_want = {'молоко': 'mʌ.la.ˈko', 'хорошо': 'xʌ.ɾa.ˈʃo', 'его': 'jɪ.ˈvo', 'нового': 'ˈno.vʌ.vʌ', 'бог': 'ˈbox', 'друг': 'ˈdruk',
+               'хлеб': 'ˈxlʲɛp', 'сад': 'ˈsat', 'жизнь': 'ˈʒɨzʲnʲ', 'цирк': 'ˈtsɨrk', 'что': 'ˈʃto', 'конечно': 'ka.ˈnʲɛʃ.nʌ',
+               'счастье': 'ˈɕasʲtʲ.jɛ', 'солнце': 'ˈson.tsɛ', 'ёлка': 'ˈjol.kʌ', 'ты': 'ˈtɨ', 'меня': 'mʲɪ.ˈnʲa', 'любовь': 'lʲu.ˈbofʲ',
+               'песня': 'ˈpʲesʲ.nʲʌ', 'день': 'ˈdʲenʲ', 'жажду': 'ˈʒaʒ.du', 'вечерний': 'vʲɪ.ˈʧɛr.nʲii̯', 'звон': 'ˈzvon', 'моя': 'ma.ˈja',
+               'она': 'a.ˈna'}
+    cu_words = 'Бо-го-ро-ди-це Де-во, ра-дуй-ся, Гос-подь с_То-бо-ю. Гос-по-ди, по-ми-луй. Свя-та-го Ду-ха и во ве-ки ве-ков.'
+    cu_want = {'богородице': 'bo.go.ˈɾo.dʲi.tsɛ', 'дево': 'ˈdʲɛ.vo', 'радуйся': 'ˈra.dui̯.sʲa', 'господь': 'gos.ˈpotʲ', 'тобою': 'sto.ˈbo.ju',
+               'господи': 'ˈgos.po.dʲi', 'помилуй': 'po.ˈmʲi.lui̯', 'святаго': 'svʲa.ˈta.go', 'духа': 'ˈdu.xa', 'веки': 'ˈvʲe.kʲi',
+               'веков': 'vʲɛ.ˈkof'}
+    tl_words = "Bo-go-ro-di-tse De-vo, ra-duy-sya, Gos-pod' s_To-bo-yu."
+    def score(text, title='', parts=1, beats=4):
+        def part(pid):
+            notes, k = '', 0
+            for w in text.split():
+                ps = w.split('-')
+                for i, t in enumerate(ps):
+                    kind = 'single' if len(ps) == 1 else 'begin' if i == 0 else 'end' if i + 1 == len(ps) else 'middle'
+                    notes += (f'<note><pitch><step>{"CDEDEFE"[k % 7]}</step><octave>{6 - pid if parts > 1 else 4}</octave></pitch><duration>1</duration>'
+                              f'<voice>1</voice><lyric number="1"><syllabic>{kind}</syllabic><text>{t}</text></lyric></note>')
+                    k += 1
+            return (f'<part id="P{pid}"><measure number="1"><attributes><divisions>1</divisions><time><beats>{beats}</beats><beat-type>4</beat-type></time>'
+                    '<clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="160"/></direction>' + notes + '</measure></part>')
+        names = ['Soprano', 'Alto', 'Tenor', 'Bass']
+        work = f'<work><work-title>{title}</work-title></work>' if title else ''
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">' + work + '<part-list>' +
+                ''.join(f'<score-part id="P{i + 1}"><part-name>{names[i] if parts > 1 else "Baritone"}</part-name></score-part>' for i in range(parts)) +
+                '</part-list>' + ''.join(part(i + 1) for i in range(parts)) + '</score-partwise>\n')
+    def clean(w):
+        return ''.join(c for c in w.lower() if c.isalpha())
+    def traced(r):
+        m = re.search(r'^lyrics (?:ru|cu): ?(.*)$', r.stderr, re.M)
+        return m.group(1).split() if m else []
+    def wrong(r, text, want):
+        got = traced(r)
+        words = [clean(w.split('_')[-1]) for w in text.split()]
+        if len(got) != len(words):
+            return [f'{len(got)} words sung for {len(words)}']
+        said = dict(zip(words, got))
+        return [f'{w}: {said.get(w, "(not sung)")} for {x}' for w, x in want.items() if said.get(w) != x]
+    def named(r):
+        return (re.search(r'in its words, ([^,]*),', r.stderr) or re.search(r'()$', '')).group(1)
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_SINGER_LYR_LOG': '1'}
+        runs = {}
+        # (music: го-ло-ва, a word the list does not have, in 3/4 with its last syllable on the bar's first beat; the
+        # endings' rule alone would stress -ло-)
+        for name, text, kw, extra in (('ru', ru_words, {}, {}), ('cu', cu_words, {}, {}), ('tl', tl_words, {}, {}),
+                                      ('forced', 'мо-ло-ко', {}, {'PJ_SINGER_LANG': 'cu'}),
+                                      ('music', 'ла го-ло-ва ла ла', {'beats': 3}, {}),
+                                      ('choir', 'Гос-по-ди, по-ми-луй.', {'parts': 4}, {}),
+                                      ('off', 'мо-ло-ко', {}, {'PJ_SINGER_RUSSIAN': 'off'})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(text, **kw))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={**env, **extra})
+    r = runs['ru']
+    bad = wrong(r, ru_words, ru_want)
+    check('russian: Cyrillic words are guessed Russian, the log saying why, a soloist in the romance\'s manner',
+          r.returncode == 0 and named(r) == 'Russian' and 'Cyrillic letters' in r.stderr and "the Russian romance's manner" in r.stderr,
+          named(r) or r.stderr[-200:])
+    check('russian: the sung norm (o as a before the stress and a darker one elsewhere, e and ya as short i, soft consonants, the final b d g unvoiced, '
+          '-ogo with v, Bog with x, chto with sh, schast\'ye, the silent l of solntse, the hard zh sh ts with y)',
+          not bad, '; '.join(bad)[:400] if bad else f'{len(ru_want)} words')
+    r = runs['cu']
+    bad = wrong(r, cu_words, cu_want)
+    check('russian: the liturgy\'s words are guessed Church Slavonic: no vowel reduced (Bogoroditse with four o), -ago as written, g a stop; '
+          'a soloist too in the Orthodox choir\'s manner',
+          r.returncode == 0 and named(r) == 'Church Slavonic' and not bad and "the Russian Orthodox choir's manner (Church Slavonic words)" in r.stderr,
+          '; '.join(bad)[:400] if bad else named(r) or r.stderr[-200:])
+    r = runs['tl']
+    bad = wrong(r, tl_words, {w: cu_want[w] for w in ('богородице', 'дево', 'радуйся', 'господь', 'тобою')})
+    got = traced(r)
+    check('russian: a singer\'s transliteration ("Bogoroditse Devo, raduysya, Gospod\' s Toboyu") is found and sung as the Cyrillic text is',
+          r.returncode == 0 and named(r) == 'Church Slavonic' and 'a transliteration' in r.stderr and got == traced(runs['cu'])[:len(got)] and len(got) == 5,
+          ' '.join(got)[:200] or r.stderr[-200:])
+    r = runs['forced']
+    check('russian: PJ_SINGER_LANG=cu sings a Russian word the church way (moloko with three o)',
+          named(r) == 'Church Slavonic' and traced(r) == ['mo.lo.ˈko'], ' '.join(traced(r)))
+    r = runs['music']
+    m = re.search(r'stress by[^:]*: (\S+)', r.stderr)
+    check('russian: a word the list does not know takes its stress from the music (go-lo-VA with -va on the bar\'s first beat), the trace saying so',
+          traced(r)[1:2] == ['gʌ.la.ˈva'] and m is not None and m.group(1)[1:2] == 'b', (' '.join(traced(r)) + ' | ' + (m.group(1) if m else ''))[:200])
+    r = runs['choir']
+    lines = re.findall(r"singer \d+, (\w+): the Russian Orthodox choir's manner[^\n]*the vibrato x ([\d.]+)", r.stderr)
+    check('russian: four parts of Church Slavonic: every singer in the Orthodox choir\'s manner, the bass\'s vibrato held less than the upper voices\'',
+          r.returncode == 0 and len(lines) == 4 and all(float(v) <= 0.5 for _, v in lines), str(lines)[:200] or r.stderr[-200:])
+    r = runs['off']
+    check('russian: PJ_SINGER_RUSSIAN=off: the default manner, the diction kept',
+          'PJ_SINGER_RUSSIAN=off)' in r.stderr and "the Russian romance's manner" not in r.stderr and traced(r) == ['mʌ.la.ˈko'],
+          ' '.join(traced(r)))
+
+
+def finnic_singing():
+    """Finnish and Estonian sung, and the runo song (src/lyrics_finnic.h, src/sing_finnic.h; the owner, 2026-12-08:
+    "singing in Finnish and Estonian, with the Finnish folk manners"): the words guessed Finnish or Estonian and
+    read by the languages' rules (PJ_LYRICS_TRACE): the long vowels, the divided long consonants, ng and nk, the
+    opening diphthongs ie uo yö, the final gemination where it is certain; Estonian's õ, its three stop lengths,
+    its palatalised consonants. A long stop's closure is longer than a single one's in the sound. Kalevala lines
+    on a narrow tune are sung as runolaulu (the log; no ornaments written in; no vibrato), a hymn in the classical
+    manner; a German line stays German."""
+    def score(bars, title='', beats=4, tempo=120):
+        # bars: a list of bars, each a list of (step, octave, sixteenths, text or None); text "Mie-" goes on
+        out, cont = [], False
+        for bi, bar in enumerate(bars):
+            m = f'<measure number="{bi + 1}">'
+            if bi == 0:
+                m += (f'<attributes><divisions>4</divisions><time><beats>{beats}</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                      f'</attributes><direction><sound tempo="{tempo}"/></direction>')
+            for step, octave, dur, text in bar:
+                if step == 'R':
+                    m += f'<note><rest/><duration>{dur}</duration><voice>1</voice></note>'
+                    continue
+                ly = ''
+                if text:
+                    goes = text.endswith('-')
+                    kind = ('middle' if goes else 'end') if cont else ('begin' if goes else 'single')
+                    cont = goes
+                    ly = f'<lyric number="1"><syllabic>{kind}</syllabic><text>{text.rstrip("-")}</text></lyric>'
+                m += f'<note><pitch><step>{step}</step><octave>{octave}</octave></pitch><duration>{dur}</duration><voice>1</voice>{ly}</note>'
+            out.append(m + '</measure>')
+        work = f'<work><work-title>{title}</work-title></work>' if title else ''
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">' + work +
+                '<part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list><part id="P1">' + ''.join(out) + '</part></score-partwise>\n')
+    def plain(text, octave=4, dur=4):
+        bars, bar = [], []
+        for k, t in enumerate(text.split()):
+            bar.append(('DEFE'[k % 4], octave, dur, t))
+            if len(bar) == 4:
+                bars.append(bar)
+                bar = []
+        return bars + ([bar] if bar else [])
+    fi_text = ('Mie- le- ni mi- nun te- ke- vi, kuk- ka kan- gas hen- ki leh- ti Suo- mi yö tie tuu- li tul- li tu- li '
+               'tu- le tän- ne, kan- kaal- le mat- kal- le, kat- so, si- nun päi- väs koit- taa.')
+    fi_want = ('ˈmi̯e.le.ni ˈmi.nun ˈte.ke.ʋi ˈkuk.kɑ ˈkɑŋ.ŋɑs ˈheŋ.ki ˈleh.ti ˈsu̯o.mi ˈy̯ø ˈti̯e ˈtuː.li ˈtul.li ˈtu.li '
+               'ˈtu.letˣ ˈtæn.ne ˈkɑŋ.kɑːl.lemˣ ˈmɑt.kɑl.le ˈkɑt.so ˈsi.nun ˈpæi̯.ʋæs ˈkoi̯t.tɑː')
+    et_text = 'Mu i- sa- maa, mu õnn ja rõõm, kui kau- nis o- led sa! li- na lin- na ka- bi ka- pi kap- pi palk kas- si tüd- ruk'
+    et_want = 'mu ˈi.sɑ.mɑː mu ˈɤnʲnʲ jɑ ˈrɤːm kui̯ ˈkɑu̯.nʲis ˈo.let̆ sɑ ˈli.nɑ ˈlin.nɑ ˈkɑ.p̆i ˈkɑ.pˑi ˈkɑp.pi ˈpɑlʲk ˈkɑsʲ.sʲi ˈtyt̆.ruk'
+    lines = ['Mie- le- ni mi- nun te- ke- vi,', 'ai- vo- ni a- jat- te- le- vi,', 'läh- te- ä- ni lau- la- ma- han,', 'saa- a- ni sa- ne- le- ma- han.']
+    tune = [('D', 3), ('E', 3), ('F', 3), ('G', 3), ('F', 3), ('E', 3), ('E', 3), ('E', 3)]
+    runo = [[(tune[k][0], tune[k][1], 2 if k < 6 else 4, t) for k, t in enumerate(l.split())] for l in lines]
+    hymn = [[('R', 0, 4, None), ('A', 4, 4, 'Oi,'), ('G', 4, 4, 'Suo-'), ('A', 4, 4, 'mi,')], [('B', 4, 12, 'kat-'), ('A', 4, 4, 'so,')],
+            [('G', 4, 4, 'si-'), ('A', 4, 4, 'nun'), ('F', 4, 8, 'päi-')], [('G', 4, 4, 'väs'), ('G', 4, 4, 'koit-'), ('A', 4, 8, 'taa.')]]
+    gem = [[('D', 4, 4, 'ku-'), ('D', 4, 4, 'ka'), ('D', 4, 4, 'kuk-'), ('D', 4, 4, 'ka')], [('D', 4, 4, 'tu-'), ('D', 4, 4, 'li'), ('D', 4, 4, 'tul-'), ('D', 4, 4, 'li.')]]
+    def traced(r, code):
+        m = re.search(r'^lyrics ' + code + r': ?(.*)$', r.stderr, re.M)
+        return m.group(1).strip() if m else '(not sung)'
+    def named(r):
+        m = re.search(r'in its words, ([\w ()]+),', r.stderr)
+        return m.group(1) if m else ''
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_SINGER_LYR_LOG': '1'}
+        runs = {}
+        for name, bars, kw, extra in (('fi', plain(fi_text), {}, {}), ('et', plain(et_text), {}, {}),
+                                      ('runo', runo, {'beats': 5, 'tempo': 92}, {}), ('runo_off', runo, {'beats': 5, 'tempo': 92}, {'PJ_SINGER_FINNIC': '0'}),
+                                      ('hymn', hymn, {'title': 'Finlandia-hymni', 'tempo': 66}, {}),
+                                      ('hymn_runo', hymn, {'title': 'Finlandia-hymni', 'tempo': 66}, {'PJ_SINGER_FINNIC': 'runo', 'PJ_SINGER_RUNO_SCHOOL': '0'}),
+                                      ('gem', gem, {'tempo': 80}, {'PJ_SINGER_LANG': 'fi', 'PJ_ORNAMENTS': '0'}),
+                                      ('de', plain('Fremd bin ich ein- ge- zo- gen, fremd zieh ich wie- der aus.'), {}, {})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(bars, **kw))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')],
+                             env={**env, **extra, 'PJ_SINGER_DUMP': os.path.join(d, name + '.f32')})
+        import numpy as np
+        x = {k: (np.fromfile(os.path.join(d, k + '.f32'), dtype=np.float32).astype(float) if os.path.exists(os.path.join(d, k + '.f32')) else np.zeros(1))
+             for k in ('hymn', 'hymn_runo', 'gem')}
+    def onsets(r):
+        return [(float(m.group(1)), int(m.group(2)), m.group(3)) for m in re.finditer(r'singer lyric: note \d+ at ([\d.]+) s key (\d+) "([^"]*)"', r.stderr)]
+    r = runs['fi']
+    got = traced(r, 'fi')
+    check('finnic: Finnish words guessed; their sounds (the long vowels and the divided long consonants, ng a long ŋ, nk, h before a consonant, '
+          'ie uo yö held on their second vowel, the final gemination after tule and -lle)',
+          r.returncode == 0 and named(r) == 'Finnish' and got == fi_want, named(r) + ': ' + (got if got != fi_want else f'{len(fi_want.split())} words')[:400])
+    r = runs['et']
+    got = traced(r, 'et')
+    check('finnic: Estonian words guessed; their sounds (õ, the short b d g, the half-long single p t k, the long pp, palatalised õnn, palk, kassi)',
+          r.returncode == 0 and named(r) == 'Estonian' and got == et_want, named(r) + ': ' + (got if got != et_want else f'{len(et_want.split())} words')[:400])
+    r, off = runs['runo'], runs['runo_off']
+    m = re.search(r'Finnish words sung as runolaulu, (\d+) of its (\d+) lines have eight syllables', r.stderr)
+    check('finnic: Kalevala lines on a tune within a fifth are sung as runolaulu (the log), with none of the director\'s ornaments written in; PJ_SINGER_FINNIC=0: not',
+          bool(m) and 'ornaments written in' not in r.stderr and 'runolaulu' not in off.stderr, m.group(0) if m else r.stderr[-300:])
+    r, forced = runs['hymn'], runs['hymn_runo']
+    def wobble(sig, log):
+        # (the pitch's standard deviation inside each note of 0.8 s or more, cents, a line taken out; their median)
+        ns = onsets(log)
+        out = []
+        for i, (on, key, _) in enumerate(ns):
+            end = ns[i + 1][0] if i + 1 < len(ns) else on + 1.0
+            if end - on < 0.8:
+                continue
+            f0 = 440 * 2 ** ((key - 69) / 12)
+            cs = []
+            for a in range(int((on + 0.2) * 48000), int((end - 0.15) * 48000) - 2400, 480):
+                w = sig[a:a + 2400] * np.hanning(2400)
+                ac = np.fft.irfft(np.abs(np.fft.rfft(w, 8192)) ** 2)
+                l0, l1 = int(48000 / (f0 * 1.26)), int(48000 / (f0 / 1.26)) + 1
+                k = l0 + int(np.argmax(ac[l0:l1]))
+                dk = (ac[k - 1] - ac[k + 1]) / (2 * (ac[k - 1] - 2 * ac[k] + ac[k + 1]) + 1e-20)
+                cs.append(1200 * np.log2(48000 / (k + dk) / f0))
+            if len(cs) >= 8:
+                t = np.arange(len(cs))
+                out.append(float(np.std(np.array(cs) - np.polyval(np.polyfit(t, cs, 1), t))))
+        return float(np.median(out)) if out else -1.0
+    wh, wr = wobble(x['hymn'], r), wobble(x['hymn_runo'], forced)
+    check('finnic: a hymn (Finlandia) is sung in the classical manner with its vibrato; forced to the runo manner its long notes are straight',
+          'Finnish words in the classical manner' in r.stderr and 'sung as runolaulu, PJ_SINGER_FINNIC=runo' in forced.stderr and wh > 12 and 0 <= wr < 0.6 * wh,
+          f'the long notes\' pitch wobble {wh:.1f} cents as a hymn, {wr:.1f} as a runo')
+    r = runs['gem']
+    def closure(sig, t):
+        h = 120
+        a, b = int((t - 0.3) * 48000), int((t + 0.12) * 48000)
+        env = np.array([np.sqrt(np.mean(sig[k:k + h] ** 2)) for k in range(max(a, 0), min(b, len(sig) - h), h)])
+        if len(env) < 8:
+            return 0.0
+        db = 20 * np.log10(env + 1e-9)
+        ref = max(np.max(db[:len(db) // 2]), np.max(db[len(db) // 2:]))
+        best = cur = 0
+        for v in db < ref - 18:
+            cur = cur + 1 if v else 0
+            best = max(best, cur)
+        return best * h / 48.0
+    ons = onsets(r)
+    cl = [closure(x['gem'], on) for on, _, _ in ons]
+    ok = len(cl) == 8 and cl[3] >= cl[1] + 40
+    check('finnic: a long stop is held: the silence before "-ka" of kuk-ka is 40 ms or more longer than before "ka" of ku-ka',
+          ok, f'ku-ka {cl[1]:.0f} ms, kuk-ka {cl[3]:.0f} ms' if len(cl) == 8 else r.stderr[-300:])
+    r = runs['de']
+    check('finnic: a German line stays German and gets no Finnish manner', named(r) == 'German' and 'runolaulu' not in r.stderr and 'classical manner with the language' not in r.stderr,
+          named(r))
+
+
+def registers_yodel():
+    """The registers as mechanisms and the Alpine yodel (src/sing_registers.h, src/puhuja/CHANGES.md 2026-12-08): the
+    folds' closed share of the cycle (PUHUJA_STRING_TRACE's area) follows the mechanism (a tenor's A4 in falsetto
+    hardly closes) and the level (a baritone's D3 closes for longer at fortissimo than at pianissimo); a part of
+    yodel syllables is recognised, read the German way, and its notes sung thick or thin by pitch and vowel with
+    flips between; PJ_SINGER_YODEL=0 and other words leave the singer as it was (no plan, no log line)."""
+    def score(part, notes, tempo=60, clef='F', line=4):
+        xs = ''
+        for key, text, dur, dyn in notes:
+            if dyn:
+                xs += f'<direction placement="below"><direction-type><dynamics><{dyn}/></dynamics></direction-type></direction>'
+            step, alter = [('C', 0), ('C', 1), ('D', 0), ('D', 1), ('E', 0), ('F', 0), ('F', 1), ('G', 0), ('G', 1), ('A', 0), ('A', 1), ('B', 0)][key % 12]
+            al = f'<alter>{alter}</alter>' if alter else ''
+            xs += (f'<note><pitch><step>{step}</step>{al}<octave>{key // 12 - 1}</octave></pitch><duration>{dur}</duration><voice>1</voice>'
+                   f'<lyric number="1"><syllabic>single</syllabic><text>{text}</text></lyric></note>')
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><part-list><score-part id="P1">'
+                f'<part-name>{part}</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions>'
+                f'<time><beats>{sum(n[2] for n in notes) // 4}</beats><beat-type>4</beat-type></time><clef><sign>{clef}</sign><line>{line}</line></clef>'
+                f'</attributes><direction><sound tempo="{tempo}"/></direction>{xs}</measure></part></score-partwise>\n')
+    def closed(trace):
+        # (the share of the trace's middle half with the glottis shut: its area under 2 % of the largest there)
+        a = [float(l.split()[0]) for l in open(trace) if l.strip()]
+        a = a[len(a) // 4: 3 * len(a) // 4]
+        top = max(a) if a else 0
+        return sum(1 for v in a if v < 0.02 * top) / max(1, len(a)), top
+    yodel = [(55, 'hol', 2, 'f'), (64, 'di', 2, ''), (67, 'ri', 2, ''), (60, 'a', 4, ''), (55, 'ho', 2, ''),
+             (60, 'hol', 2, ''), (72, 'di', 2, ''), (67, 'ri', 2, ''), (60, 'a', 4, ''), (55, 'ho', 2, '')]
+    lied = [(55 + k % 5, t, 2, 'mf' if k == 0 else '') for k, t in enumerate('Gu ten A bend gut Nacht mit Ro sen be dacht'.split())]
+    with tempfile.TemporaryDirectory() as d:
+        def sing(name, part, notes, env, tempo=60):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(part, notes, tempo))
+            e = {'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PUHUJA_STRING_TRACE': os.path.join(d, name + '.str'), **env}
+            return run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env=e), os.path.join(d, name + '.str')
+        jobs = {'plain': ('Tenor', [(69, 'la', 8, 'mf')], {'PJ_SINGER_LANG': 'la'}), 'falsetto': ('Tenor', [(69, 'la', 8, 'mf')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': 'falsetto'}),
+                'pp': ('Baritone', [(50, 'la', 8, 'pp')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': '1'}), 'ff': ('Baritone', [(50, 'la', 8, 'ff')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': '1'}),
+                'tune': ('Tenor', yodel, {'PJ_REG_LOG': '1'}), 'tune_off': ('Tenor', yodel, {'PJ_SINGER_YODEL': '0'}), 'lied': ('Tenor', lied, {})}
+        out = {}
+        def work(name):
+            part, notes, env = jobs[name]
+            out[name] = sing(name, part, notes, env, 150 if name.startswith('tune') or name == 'lied' else 60)
+        threads = [threading.Thread(target=work, args=(n,)) for n in jobs]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        cq = {n: closed(out[n][1]) for n in ('plain', 'falsetto', 'pp', 'ff')}
+    check('registers: a tenor\'s A4 as built closes for about a third of the cycle; in falsetto (PJ_SINGER_REGISTERS=falsetto) hardly at all',
+          0.25 < cq['plain'][0] < 0.45 and cq['falsetto'][0] < 0.2 and cq['falsetto'][1] > 0.01,
+          f'closed share {cq["plain"][0]:.2f} as built, {cq["falsetto"][0]:.2f} in falsetto (its glottis opens to {cq["falsetto"][1]:.3f} cm^2)')
+    check('registers: the thick fold\'s closed phase follows the level (PJ_SINGER_REGISTERS=1): a baritone\'s D3 closes for longer at ff than at pp',
+          cq['ff'][0] > cq['pp'][0] + 0.07 and cq['ff'][0] > 0.38, f'closed share {cq["pp"][0]:.2f} at pp, {cq["ff"][0]:.2f} at ff')
+    r = out['tune'][0]  # (the file's name must not say it: a piece's name alone makes a yodel)
+    m = {int(a): (b, float(c), 'a flip' in e) for a, b, c, e in re.findall(r'\(register: note (\d+) at [\d.]+ s key \d+ "(\w+)": m ([\d.]+) from [\d.]+(.*)\)', r.stderr)}
+    want = [0, 1, 1, 0, 0, 0, 1, 1, 0, 0]
+    got = [int(m[i][1] > 0.5) if i in m else -1 for i in range(len(want))]
+    line = (re.search(r'\(registers:[^\n]*', r.stderr) or re.search(r'$', '')).group(0)
+    check('yodel: "hol-di-ri-a-ho" is recognised by its syllables, read as German, the log saying so',
+          r.returncode == 0 and 'a yodel, by its syllables' in line and 'in its words, German' in r.stderr, line[:160])
+    check('yodel: chest on hol, a, ho; falsetto on the leaps up to di, ri; a flip at each change (4), none on the first note',
+          got == want and sum(1 for i in m if m[i][2]) == 4 and not m.get(0, ('', 0, True))[2], f'thin by note {got}, flips at {[i for i in sorted(m) if m[i][2]]}')
+    r0, rl = out['tune_off'][0], out['lied'][0]
+    check('yodel: PJ_SINGER_YODEL=0, and a Lied\'s words: no register plan, the singer as it was',
+          r0.returncode == 0 and '(registers:' not in r0.stderr and rl.returncode == 0 and '(registers:' not in rl.stderr and 'in its words, German' in rl.stderr,
+          (re.search(r'in its words, \w+', rl.stderr) or re.search(r'$', '')).group(0))
+
+def soul_manner():
+    """The blues, gospel and soul manner of the lead singer (src/sing_soul.h; 2026-12-08): a twelve-bar blues with
+    English words is recognised by its form and sung with blue notes (the minor third over a dominant chord 40 cents
+    up and bent into, the seventh 31 cents low), the log saying so; PJ_SINGER_MANNER=none and German words leave
+    the singer as it was (the same sound as before the manner existed is the Lied's: no log line, no plan)."""
+    def score(words):
+        # (twelve bars in A, a quarter 12 divisions: the voice's bar "E4 E4 D4 C4 A3", the piano's sevenths on the beats)
+        chords = {'A': ('A', 2, [('C', 1, 4), ('E', 0, 4), ('G', 0, 4)]), 'D': ('D', 3, [('C', 0, 4), ('D', 0, 4), ('F', 1, 4)]),
+                  'E': ('E', 2, [('D', 0, 4), ('E', 0, 4), ('G', 1, 4)])}
+        form = 'ADAADDAAEDAA'
+        def note(step, alter, octave, dur, lyric=None, chord=False):
+            ly = f'<lyric number="1"><syllabic>single</syllabic><text>{lyric}</text></lyric>' if lyric else ''
+            al = f'<alter>{alter}</alter>' if alter else ''
+            return (f'<note>{"<chord/>" if chord else ""}<pitch><step>{step}</step>{al}<octave>{octave}</octave></pitch><duration>{dur}</duration>'
+                    f'<voice>1</voice>{ly}</note>')
+        voice, piano = '', ''
+        w = words.split()
+        for k, c in enumerate(form):
+            head = ('<attributes><divisions>12</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef>'
+                    '</attributes><direction><sound tempo="150"/></direction>') if k == 0 else ''
+            line = [('E', 4, 12), ('E', 4, 12), ('D', 4, 6), ('C', 4, 6), ('A', 3, 12)] if k % 4 < 2 else []
+            v = ''.join(note(s, 0, o, d, w[(i + 5 * k) % len(w)]) for i, (s, o, d) in enumerate(line)) or '<note><rest/><duration>48</duration><voice>1</voice></note>'
+            voice += f'<measure number="{k + 1}">{head}{v}</measure>'
+            root, ro, up = chords[c]
+            beat = note(root, 0, ro, 12) + ''.join(note(s, a, o, 12, chord=True) for s, a, o in up)
+            piano += f'<measure number="{k + 1}">{head.replace("<sign>F</sign><line>4</line>", "<sign>G</sign><line>2</line>")}{beat * 4}</measure>'
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Baritone</part-name></score-part>'
+                '<score-part id="P2"><part-name>Piano</part-name></score-part></part-list>'
+                f'<part id="P1">{voice}</part><part id="P2">{piano}</part></score-partwise>\n')
+    english = 'woke up this morning trouble on my mind lord I am leaving all my worries now behind'
+    german = 'heute früh am Morgen Sorgen ohne Ruh und ich gehe weiter immer weiter immer zu'
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_SINGER_MANNER_LOG': '1'}
+        runs = {}
+        for name, words, extra in (('blues', english, {}), ('off', english, {'PJ_SINGER_MANNER': 'none'}), ('german', german, {}),
+                                   ('forced', german, {'PJ_SINGER_MANNER': 'gospel'})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(words))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={**env, **extra})
+    r = runs['blues']
+    said = (re.search(r'sung in the \w+ manner[^\n]*', r.stderr) or re.search(r'$', '')).group(0)
+    check('soul manner: a twelve-bar blues with English words is recognised by its form, the log saying so',
+          r.returncode == 0 and 'sung in the blues manner (the twelve-bar form in A)' in r.stderr, said[:160] or 'no line')
+    notes = re.findall(r'soul note \d+: t=[\d.]+ \(written [\d.]+\) key (\d+) len [\d.]+ chord (\S*) rel (-?\d+) cents ([+-]\d+) from ([+-]\d+)', r.stderr)
+    thirds = [(int(c), int(f)) for key, ch, rel, c, f in notes if rel == '3' and ch == 'A7']
+    sevenths = [int(c) for key, ch, rel, c, f in notes if rel == '10' and ch == 'D7']
+    plain = [int(c) for key, ch, rel, c, f in notes if rel in ('0', '7')]
+    check('soul manner: the minor third over the dominant chord 40 cents up and bent into from under it, the seventh over the IV chord 31 cents low, roots and fifths left',
+          thirds and all(c == 40 and f < -40 for c, f in thirds) and sevenths and all(c == -31 for c in sevenths) and plain and all(abs(c) <= 16 for c in plain),
+          f'{len(thirds)} thirds {sorted(set(thirds))}, {len(sevenths)} sevenths {sorted(set(sevenths))}, {len(plain)} roots and fifths within {max([abs(c) for c in plain] or [0])} c')
+    check('soul manner: PJ_SINGER_MANNER=none and German words: no manner (the singer as before); PJ_SINGER_MANNER=gospel forces it',
+          not re.search(r'sung in the \w+ manner', runs['off'].stderr) and not re.search(r'sung in the \w+ manner', runs['german'].stderr) and 'sung in the gospel manner (PJ_SINGER_MANNER)' in runs['forced'].stderr,
+          f"off: {bool(re.search(r'sung in the \w+ manner', runs['off'].stderr))}, german: {bool(re.search(r'sung in the \w+ manner', runs['german'].stderr))}, forced: {'gospel manner' in runs['forced'].stderr}")
+
+
+def mandarin_lyrics():
+    """Mandarin sung (src/lyrics_zh.h, src/sing_zh.h; the owner, 2026-12-08: Chinese singing): Chinese characters by
+    the table, pinyin with tone marks, tone numbers or none, each syllable as head, belly and tail (PJ_LYRICS_TRACE);
+    the folk song's manner by the score's title, with the tones' inflections and the ornaments on the pitch line,
+    and none of them with the knobs at 0."""
+    def score(texts, title=''):
+        notes = ''
+        for i, t in enumerate(texts):
+            notes += (f'<note><pitch><step>{"FGACDCAG"[i % 8]}</step><octave>{5 if "FGACDCAG"[i % 8] in "CD" else 4}</octave></pitch><duration>2</duration><voice>1</voice>'
+                      f'<lyric number="1"><syllabic>single</syllabic><text>{t}</text></lyric></note>')
+        work = f'<work><work-title>{title}</work-title></work>' if title else ''
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">' + work +
+                '<part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list><part id="P1"><measure number="1">'
+                '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                '</attributes><direction><sound tempo="120"/></direction>' + notes + '</measure></part></score-partwise>\n')
+    def traced(r):
+        m = re.search(r'^lyrics zh: (.*)$', r.stderr, re.M)
+        return dict(x.split('=', 1) for x in m.group(1).split() if '=' in x) if m else {}
+    han = '好 一 朵 美 丽 的 茉 莉 花 芬 芳 满 枝 桠'.split()
+    han_want = {'好': 'hao3[h+A>U]', '一': 'yi1[+i]', '朵': 'duo3[d+u|O]', '美': 'mei3[m+e>I]', '丽': 'li4[l+i]', '的': 'de5[d+7]',
+                '茉': 'mo4[m+u|O]', '莉': 'li4[l+i]', '花': 'hua1[h+u|a]', '芬': 'fen1[f+@+n]', '芳': 'fang1[f+A+ng]', '满': 'man3[m+a+n]',
+                '枝': 'zhi1[zh+2]', '桠': 'ya1[+i|a]'}
+    pin = 'zhī chí shǐ rì zī cí sì jū qù xué yuán lǜ nǚ xiān huār èr bō wǒ yòng qióng'.split()
+    pin_want = {'zhi': 'zhi1[zh+2]', 'chi': 'chi2[ch+2]', 'shi': 'shi3[sh+2]', 'ri': 'ri4[r+2]', 'zi': 'zi1[z+1]', 'ci': 'ci2[c+1]', 'si': 'si4[s+1]',
+                'ju': 'ju1[j+y]', 'qu': 'qu4[q+y]', 'xue': 'xue2[x+v|E]', 'yuan': 'yuan2[+v|E+n]', 'lv': 'lv4[l+y]', 'nv': 'nv3[n+y]',
+                'xian': 'xian1[x+i|E+n]', 'huar': 'huar1[h+u|a+r]', 'er': 'er4[+7a+r]', 'bo': 'bo1[b+u|O]', 'wo': 'wo3[+u|O]',
+                'yong': 'yong4[+v|U+ng]', 'qiong': 'qiong2[q+v|U+ng]'}
+    num = 'hao3 yi1 duo3 mei3 li4 de5 mo4 li4 hua1'.split()
+    plain = 'hao yi duo mei li de mo li hua fen fang mei li man zhi ya'.split()
+    italian = 'la mi a ca sa e bel la co me te'.split()
+    def wrong(got, want):
+        return [f'{w}: {got.get(w, "(not sung)")} for {x}' for w, x in want.items() if got.get(w) != x]
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1'}
+        runs = {}
+        for name, texts, title, extra in (('han', han, '茉莉花 (江苏民歌)', {}), ('pin', pin, '', {}), ('num', num, '', {}), ('plain', plain, '', {}),
+                                          ('italian', italian, '', {}), ('off', han, '茉莉花 (江苏民歌)', {'PJ_SINGER_ZH_TONE': '0', 'PJ_SINGER_ZH_ORNAMENTS': '0'})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(texts, title))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={**env, **extra})
+        r = runs['han']
+        bad = wrong(traced(r), han_want)
+        check('mandarin: Chinese characters are guessed Mandarin, each read by the table (的 de, the tones with them), head, belly and tail',
+              r.returncode == 0 and 'in its words, Mandarin' in r.stderr and not bad, '; '.join(bad)[:400] if bad else f'{len(han_want)} characters')
+        m = re.search(r'\(Mandarin: ([^\n]*)', r.stderr)
+        check('mandarin: a folk song by its title (民歌): the folk manner with tone inflections, the log saying so',
+              bool(m) and 'folk song' in m.group(1) and re.search(r'[1-9]\d* tone inflections', m.group(1)) is not None, m.group(1)[:160] if m else 'no line')
+        r = runs['pin']
+        bad = wrong(traced(r), pin_want)
+        check('mandarin: pinyin with tone marks: the apical vowels of zhi chi shi ri and zi ci si, ü after j q x y, -n and -ng, er, erhua, the medials',
+              r.returncode == 0 and 'in its words, Mandarin' in r.stderr and not bad, '; '.join(bad)[:400] if bad else f'{len(pin_want)} syllables')
+        r = runs['num']
+        got = traced(r)
+        check('mandarin: pinyin with tone numbers reads as the characters do', all(got.get(k[:-1], '').startswith(k) for k in num),
+              ' '.join(f'{k}:{v}' for k, v in got.items())[:200])
+        r, it = runs['plain'], runs['italian']
+        check('mandarin: plain pinyin without tones is guessed Mandarin by its spellings; Italian syllables that are also pinyin are not',
+              'in its words, Mandarin' in r.stderr and 'in its words, Mandarin' not in it.stderr and it.returncode == 0,
+              (re.search(r'in its words, \w+', r.stderr) or re.search(r'$', '')).group(0) + ' | ' + (re.search(r'in its words, \w+', it.stderr) or re.search(r'$', '')).group(0))
+        r = runs['off']
+        m = re.search(r'\(Mandarin: ([^\n]*)', r.stderr)
+        a, b = os.path.join(d, 'han.wav'), os.path.join(d, 'off.wav')
+        differ = os.path.exists(a) and os.path.exists(b) and open(a, 'rb').read() != open(b, 'rb').read()
+        check('mandarin: PJ_SINGER_ZH_TONE=0 and PJ_SINGER_ZH_ORNAMENTS=0: no inflections, no ornaments, and another sound than with them',
+              bool(m) and ' 0 tone inflections' in m.group(1) and ' 0 slides, 0 grace notes, 0 falling releases' in m.group(1) and differ,
+              m.group(1)[:160] if m else 'no line')
+
+
+def iberian_lyrics():
+    """Spanish and Portuguese sung (src/lyrics_iberian.h; the owner, 2026-12-08: "sing in Spanish and Portuguese"):
+    scores of telling words are guessed Spanish or Portuguese, sung the Latin American or the Brazilian way with no
+    sign of Spain or Portugal and the Castilian or the European way with one (the composer Falla, a fado, xml:lang),
+    each word's sounds as its variety has them (PJ_LYRICS_TRACE); two words' vowels on one note one syllable
+    (sinalefa); PJ_SINGER_LANG forces a variety."""
+    es_words = ('bé-sa-me mu-cho no-che vez cie-li-to ca-ba-llo ro-jo ciu-dad ci-güe-ña ni-ño que-rer gui-ta-rra gi-ta-no a-gua ha-cer '
+                'e-xa-men hie-lo hue-so rey muy un be-so mis-mo pa-ís a-mor hon-ra la bo-ca el de-do zo-rro Mé-xi-co y yo')
+    es_latam = {'bésame': 'ˈbe.sa.me', 'mucho': 'ˈmu.ʧo', 'vez': 'ˈβes', 'cielito': 'sje.ˈli.to', 'caballo': 'ka.ˈβa.ʝo', 'rojo': 'ˈro.xo',
+                'ciudad': 'sju.ˈð̞að̞', 'cigüeña': 'si.ˈɣ̞we.ɲa', 'niño': 'ˈni.ɲo', 'querer': 'ke.ˈɾeɾ', 'guitarra': 'ɣ̞i.ˈta.ra',
+                'gitano': 'xi.ˈta.no', 'agua': 'ˈa.ɣ̞wa', 'hacer': 'a.ˈseɾ', 'examen': 'e.ˈksa.men', 'hielo': 'ˈʝe.lo', 'hueso': 'ˈwe.so',
+                'rey': 'ˈrei̯', 'muy': 'ˈmwi', 'un': 'um', 'beso': 'ˈbe.so', 'mismo': 'ˈmiz.mo', 'país': 'pa.ˈis', 'amor': 'a.ˈmoɾ',
+                'honra': 'ˈon.ra', 'boca': 'ˈβo.ka', 'dedo': 'ˈde.ð̞o', 'zorro': 'ˈso.ro', 'méxico': 'ˈme.xi.ko', 'y': 'i', 'yo': 'ˈʝo'}
+    es_spain = dict(es_latam, vez='ˈβeθ', cielito='θje.ˈli.to', caballo='ka.ˈβa.ʎo', ciudad='θju.ˈð̞að̞', cigüeña='θi.ˈɣ̞we.ɲa',
+                    hacer='a.ˈθeɾ', zorro='ˈθo.ro')
+    pt_words = ('o-lha que coi-sa lin-da chei-a de gra-ça co-ra-ção mãe can-ções fa-lam ho-mem tam-bém mui-to cam-po noi-te ci-da-de ti-o '
+                'Bra-sil sol al-to ro-sa car-ro hon-ra a-mor ca-sa mes-mo os o-lhos fe-liz nas-cer pei-xe e-xa-me tá-xi pró-xi-mo ex-pli-car '
+                'fi-lho so-nho gen-te guer-ra quen-te qua-se á-gua a-vó a-vô no-vo no-va por-to por-ta me-do fes-ta e-le e-la es-tre-la '
+                'sa-ú-de ra-i-nha ou-ro pri-mei-ro ba-nho')
+    pt_brazil = {'olha': 'ˈɔ.ʎɐ', 'que': 'ki', 'coisa': 'ˈkoi̯.zɐ', 'linda': 'ˈlĩ.dɐ', 'cheia': 'ˈʃei̯.ɐ', 'de': 'ʤi', 'graça': 'ˈgɾa.sɐ',
+                 'coração': 'ko.ɾa.ˈsʌ̃ũ̯', 'mãe': 'ˈmʌ̃ĩ̯', 'canções': 'kʌ̃.ˈsõĩ̯s', 'falam': 'ˈfa.lʌ̃ũ̯', 'homem': 'ˈo.mẽĩ̯',
+                 'também': 'tʌ̃.ˈbẽĩ̯', 'muito': 'ˈmũĩ̯.tu', 'campo': 'ˈkʌ̃.pu', 'noite': 'ˈnoi̯.ʧi', 'cidade': 'si.ˈda.ʤi', 'tio': 'ˈʧi.u',
+                 'brasil': 'bɾa.ˈziu̯', 'sol': 'ˈsɔu̯', 'alto': 'ˈau̯.tu', 'rosa': 'ˈhɔ.zɐ', 'carro': 'ˈka.hu', 'honra': 'ˈõ.hɐ',
+                 'amor': 'a.ˈmoɾ', 'casa': 'ˈka.zɐ', 'mesmo': 'ˈmez.mu', 'os': 'uz', 'olhos': 'ˈɔ.ʎus', 'nascer': 'na.ˈseɾ',
+                 'peixe': 'ˈpei̯.ʃi', 'exame': 'e.ˈzʌ̃.mi', 'táxi': 'ˈta.ksi', 'próximo': 'ˈpɾɔ.si.mu', 'explicar': 'is.pli.ˈkaɾ',
+                 'filho': 'ˈfi.ʎu', 'sonho': 'ˈso.ɲu', 'gente': 'ˈʒẽ.ʧi', 'guerra': 'ˈgɛ.hɐ', 'quente': 'ˈkẽ.ʧi', 'quase': 'ˈkwa.zi',
+                 'água': 'ˈa.gwɐ', 'avó': 'a.ˈvɔ', 'avô': 'a.ˈvo', 'novo': 'ˈno.vu', 'nova': 'ˈnɔ.vɐ', 'porto': 'ˈpoɾ.tu', 'porta': 'ˈpɔɾ.tɐ',
+                 'medo': 'ˈme.du', 'festa': 'ˈfɛs.tɐ', 'ele': 'ˈe.li', 'ela': 'ˈɛ.lɐ', 'estrela': 'is.ˈtɾe.lɐ', 'saúde': 'sa.ˈu.ʤi',
+                 'rainha': 'ha.ˈi.ɲɐ', 'ouro': 'ˈou̯.ɾu', 'primeiro': 'pɾi.ˈmei̯.ɾu', 'banho': 'ˈbʌ̃.ɲu'}
+    pt_portugal = dict(pt_brazil, que='kɨ', cheia='ˈʃʌi̯.ɐ', de='dɨ', coração='ku.ɾɐ.ˈsʌ̃ũ̯', canções='kʌ̃.ˈsõĩ̯ʃ', homem='ˈo.mʌ̃ĩ̯',
+                       também='tʌ̃.ˈbʌ̃ĩ̯', noite='ˈnoi̯.tɨ', cidade='si.ˈda.dɨ', tio='ˈti.u', brasil='bɾɐ.ˈzil', sol='ˈsɔl', alto='ˈal.tu',
+                       rosa='ˈʁɔ.zɐ', carro='ˈka.ʁu', honra='ˈõ.ʁɐ', amor='ɐ.ˈmoɾ', mesmo='ˈmeʒ.mu', olhos='ˈɔ.ʎuʃ', nascer='nɐʃ.ˈseɾ',
+                       peixe='ˈpʌi̯.ʃɨ', exame='i.ˈzʌ.mɨ', explicar='ɨʃ.pli.ˈkaɾ', gente='ˈʒẽ.tɨ', guerra='ˈgɛ.ʁɐ', quente='ˈkẽ.tɨ',
+                       quase='ˈkwa.zɨ', avó='ɐ.ˈvɔ', avô='ɐ.ˈvo', festa='ˈfɛʃ.tɐ', ele='ˈe.lɨ', estrela='ɨʃ.ˈtɾe.lɐ', saúde='sɐ.ˈu.dɨ',
+                       rainha='ʁɐ.ˈi.ɲɐ', ouro='ˈo.ɾu', primeiro='pɾi.ˈmʌi̯.ɾu', banho='ˈbʌ.ɲu')
+    es_join = 'co-mo si fue-ra_es-ta no-che la_úl-ti-ma vez can-ta_y no llo-res se_a-le-gran mi_al-ma'
+    pt_join = 'mi-nha_al-ma que_eu de_a-mor tu-do_é é_e-la que não tem fim'
+    def score(text, composer='', title='', lang=''):
+        notes = ''
+        k = 0
+        for w in text.split():
+            ps = w.split('-')
+            for i, t in enumerate(ps):
+                kind = 'single' if len(ps) == 1 else 'begin' if i == 0 else 'end' if i + 1 == len(ps) else 'middle'
+                la = f' xml:lang="{lang}"' if lang else ''
+                body = '<elision/>'.join(f'<text{la}>{x}</text>' for x in t.split('_'))
+                notes += (f'<note><pitch><step>{"CDEDEFE"[k % 7]}</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice>'
+                          f'<lyric number="1"><syllabic>{kind}</syllabic>{body}</lyric></note>')
+                k += 1
+        ident = f'<identification><creator type="composer">{composer}</creator></identification>' if composer else ''
+        work = f'<work><work-title>{title}</work-title></work>' if title else ''
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">' + work + ident +
+                '<part-list><score-part id="P1"><part-name>Mezzo</part-name></score-part></part-list><part id="P1"><measure number="1">'
+                '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                '</attributes><direction><sound tempo="200"/></direction>' + notes + '</measure></part></score-partwise>\n')
+    import unicodedata
+    nfd = lambda t: unicodedata.normalize('NFD', t)  # (the trace writes a nasal vowel as the vowel and a combining tilde)
+    def traced(r):
+        m = re.search(r'^lyrics [\w-]+: ?(.*)$', r.stderr, re.M)
+        return nfd(m.group(1)).split() if m else []
+    def wrong(r, text, want):
+        want = {w: nfd(x) for w, x in want.items()}
+        got = traced(r)
+        words = [w.replace('-', '').lower() for w in text.split()]
+        if len(got) != len(words):
+            return [f'{len(got)} words sung for {len(words)}']
+        said = dict(zip(words, got))
+        return [f'{w}: {said.get(w, "(not sung)")} for {x}' for w, x in want.items() if said.get(w) != x]
+    def named(r):
+        return (re.search(r'in its words, ([^,]*),', r.stderr) or re.search(r'()$', '')).group(1)
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_SINGER_LYR_LOG': '1'}
+        runs = {}
+        for name, text, kw, extra in (('es', es_words, {}, {}), ('falla', es_words, {'composer': 'Manuel de Falla'}, {}),
+                                      ('pt', pt_words, {}, {}), ('fado', pt_words, {'title': 'Fado da saudade'}, {}),
+                                      ('xmllang', 'a-mor a-mor', {'lang': 'pt-PT'}, {}),
+                                      ('forced', 'cie-li-to lin-do', {}, {'PJ_SINGER_LANG': 'es-es'}),
+                                      ('esjoin', es_join, {}, {}), ('ptjoin', pt_join, {}, {})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(text, **kw))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={**env, **extra})
+        import numpy as np
+        from scipy.io import wavfile
+        x = wavfile.read(os.path.join(d, 'esjoin.wav'))[1].astype(float) if runs['esjoin'].returncode == 0 else np.zeros((1, 2))
+    r = runs['es']
+    bad = wrong(r, es_words, es_latam)
+    check('iberian: Spanish words with no sign of Spain: guessed Spanish, sung the Latin American way (seseo), the log saying why',
+          r.returncode == 0 and named(r) == 'Spanish (Latin American)' and 'the variety: the default (seseo' in r.stderr, named(r) or r.stderr[-200:])
+    check('iberian: Latin American Spanish sounds (b d g soft between vowels and hard after a pause or nasal, c z as s, ll y as the palatal, j x, the trilled rr, n before b as m)',
+          not bad, '; '.join(bad)[:400] if bad else f'{len(es_latam)} words')
+    r = runs['falla']
+    bad = wrong(r, es_words, es_spain)
+    check('iberian: the same words in a score by Manuel de Falla: Castilian (c z as the dental fricative, ll as the palatal l), the log saying why',
+          named(r) == 'Spanish (Castilian)' and 'point to Spain ("falla")' in r.stderr and not bad, '; '.join(bad)[:400] if bad else named(r))
+    r = runs['pt']
+    bad = wrong(r, pt_words, pt_brazil)
+    check('iberian: Portuguese words with no sign of Portugal: guessed Portuguese, sung the Brazilian way, the log saying why',
+          r.returncode == 0 and named(r) == 'Portuguese (Brazilian)' and "the variety: the default (Brazil's" in r.stderr, named(r) or r.stderr[-200:])
+    check('iberian: Brazilian sounds (nasal vowels and diphthongs, final e o a reduced, t d before i as affricates, l closing a syllable as w, rr as h, x four ways, open and closed e o)',
+          not bad, '; '.join(bad)[:400] if bad else f'{len(pt_brazil)} words')
+    r = runs['fado']
+    bad = wrong(r, pt_words, pt_portugal)
+    check('iberian: the same words in a fado: European Portuguese (the unstressed vowels reduced, a final s as sh, rr uvular, l kept, t d plain)',
+          named(r) == 'Portuguese (European)' and 'point to Portugal ("fado")' in r.stderr and not bad, '; '.join(bad)[:400] if bad else named(r))
+    r, f = runs['xmllang'], runs['forced']
+    check('iberian: a score\'s xml:lang pt-PT is taken (two words not enough to guess by); PJ_SINGER_LANG=es-es forces Castilian',
+          named(r) == 'Portuguese (European)' and "the score's xml:lang pt-PT" in r.stderr and named(f) == 'Spanish (Castilian)' and
+          traced(f)[:1] == ['θje.ˈli.to'], f'{named(r)} | {named(f)} {" ".join(traced(f))}')
+    es_want = nfd('ˈko.mo si ˈfwe.ˈɾa̯es.ta ˈno.ʧe ˈla̯ul.ti.ma ˈβes ˈkan.tai̯ ˈno ˈʝo.ɾes se̯a.ˈle.ɣ̞ɾam ˈmjal.ma')
+    pt_want = nfd('ˈmi.ˈɲau̯.mɐ ˈkjeu̯ ʤja.ˈmoɾ ˈtu.ˈdwɛ ˈɛ.lɐ ki ˈnʌ̃ũ̯ ˈtẽĩ̯ ˈfĩ')
+    r, q = runs['esjoin'], runs['ptjoin']
+    check('iberian: two words\' vowels on one note sung as one syllable (ra_es, la_úl, ta_y, se_a, mi_al; nha_al, que_eu, de_a, do_é, é_e), the song finite and sounding',
+          ' '.join(traced(r)) == es_want and ' '.join(traced(q)) == pt_want and np.isfinite(x).all() and np.sqrt(np.mean(x ** 2)) > 1e-3 * (32768 if np.abs(x).max() > 1.5 else 1),
+          ' '.join(traced(r)) + ' | ' + ' '.join(traced(q)))
+
+
+def arabic_lyrics():
+    """Arabic sung, and the tarab manner (src/lyrics_arabic.h, src/sing_tarab.h; research/singing_arabic.md): romanised
+    words (chat digits 3 7 2, kh gh q) are guessed Arabic and sung Egyptian by default (q as the glottal stop), the
+    classical way when asked; Arabic script with its vowel marks is read as written (the article's l given to a sun
+    letter, tanwin), without them by the lexicon; the manner comes with the words or a maqam's tuning, says what it
+    planned, and PJ_SINGER_TARAB=0 leaves it out; a German line has none of it."""
+    roman = 'ya ha-bi-bi ta-3a-la 2al-bi ga-mil el-le-la esh-shams 7a-yat-i kha-lli-ni gha-li qal-bi sa-7ar el-le-il ya 3e-in'
+    eg_want = 'ja̟ː ħa.ˈbiː.biː ˈta.ʕa.la̟ ˈʔa̟l.bɪ ɡa̟.ˈmiːl el.ˈle.la̟ eʃ.ˈʃa̟ms ˈħa.ja̟.tɪ xa̠l.ˈlɪ.nɪ ˈɣa̠.lɪ ˈʔa̟l.biː ˈsa.ħa̠ɾ el.ˈleː.eːl ja̟ː ˈʕeː.eːn'
+    marked = 'يَا حَ-بِي-بِي الشَّمْ-سُ وَالْ-قَ-مَ-رُ مَ-دِي-نَ-ةٌ جَ-مِي-لَ-ةٌ قَلْ-بِي صَ-بَا-حُ ال-خَيْ-رِ'
+    marked_want = 'jaː ħa.ˈbiː.biːʃ ˈʃam.sʊ wal.ˈqa̠.ma̠.ɾʊ ma.ˈdiː.na.tʊn ʤa.ˈmiː.la.tʊn ˈqa̠l.biː sˤɑ.ˈbaː.ħʊ al.ˈxa̠j.ɾɪ'
+    bare = 'يا ح-بي-بي يا لي-ل يا عي-ن قل-بي ال-شم-س ج-مي-ل'
+    bare_want = 'ja̟ː ħa.ˈbiː.biː ja̟ː ˈleː.eːl ja̟ː ˈʕeː.eːn ˈʔa̟l.biː eʃ.ˈʃa̟.a̟ms ɡa̟.ˈmiː.iːl'
+    german = 'Der Mond ist auf-ge-gan-gen die gold-nen Stern-lein pran-gen'
+    def score(text, title=''):
+        notes = ''
+        k = 0
+        for w in text.split():
+            ps = w.split('-')
+            for i, t in enumerate(ps):
+                kind = 'single' if len(ps) == 1 else 'begin' if i == 0 else 'end' if i + 1 == len(ps) else 'middle'
+                notes += (f'<note><pitch><step>{"CDEDEFE"[k % 7]}</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice>'
+                          f'<lyric number="1"><syllabic>{kind}</syllabic><text>{t}</text></lyric></note>')
+                k += 1
+        work = f'<work><work-title>{title}</work-title></work>' if title else ''
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">' + work +
+                '<part-list><score-part id="P1"><part-name>Mezzo</part-name></score-part></part-list><part id="P1"><measure number="1">'
+                '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                '</attributes><direction><sound tempo="200"/></direction>' + notes + '</measure></part></score-partwise>\n')
+    import unicodedata
+    nfd = lambda t: unicodedata.normalize('NFD', t)
+    def traced(r):
+        m = re.search(r'^lyrics [\w-]+: ?(.*)$', r.stderr, re.M)
+        return nfd(m.group(1)).strip() if m else ''
+    def named(r):
+        return (re.search(r'in its words, ([^,]*),', r.stderr) or re.search(r'()$', '')).group(1)
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_SINGER_LYR_LOG': '1'}
+        runs = {}
+        for name, text, title, extra in (('eg', roman, '', {}), ('fus', roman, '', {'PJ_SINGER_LANG': 'ar-fus'}), ('marked', marked, '', {}),
+                                         ('bare', bare, '', {}), ('rast', roman, 'Maqam rast', {}),
+                                         ('off', roman, 'Maqam rast', {'PJ_SINGER_TARAB': '0'}), ('de', german, '', {})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(text, title))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={**env, **extra})
+        import numpy as np
+        from scipy.io import wavfile
+        x = wavfile.read(os.path.join(d, 'marked.wav'))[1].astype(float) if runs['marked'].returncode == 0 else np.zeros((1, 2))
+    r = runs['eg']
+    check('arabic: romanised words with chat digits: guessed Arabic, Egyptian by default (q and 2 as the glottal stop, 3 the ayn, 7 the pharyngeal h, kh gh, the article given to sh, a word\'s closing consonant sung at its melisma\'s end)',
+          r.returncode == 0 and named(r) == 'Arabic (Egyptian)' and traced(r) == nfd(eg_want), f'{named(r)}: {traced(r)}'[:400])
+    f = runs['fus']
+    check('arabic: PJ_SINGER_LANG=ar-fus: the classical language (q kept, uvular)', named(f) == 'Arabic (classical)' and nfd('ˈqa̠l.biː') in traced(f).split(),
+          f'{named(f)}: {traced(f)}'[:300])
+    r = runs['marked']
+    check('arabic: script with its vowel marks: classical, read as written (the article\'s l given to the sun letter and its a dropped after a vowel, tanwin, the emphatic\'s dark a), the song finite and sounding',
+          r.returncode == 0 and named(r) == 'Arabic (classical)' and traced(r) == nfd(marked_want) and np.isfinite(x).all() and
+          np.sqrt(np.mean(x ** 2)) > 1e-3 * (32768 if np.abs(x).max() > 1.5 else 1), f'{named(r)}: {traced(r)}'[:400])
+    r = runs['bare']
+    check('arabic: script without vowel marks: the lexicon\'s words, Egyptian', r.returncode == 0 and named(r) == 'Arabic (Egyptian)' and traced(r) == nfd(bare_want),
+          f'{named(r)}: {traced(r)}'[:300])
+    r, o, g = runs['rast'], runs['off'], runs['de']
+    check('arabic: a title naming maqam rast tunes the piece to it and the singer\'s log tells the tarab manner on it; PJ_SINGER_TARAB=0: no manner; a German line: German, no manner',
+          'the tarab manner (maqam rast on ' in r.stderr and 'the tarab manner' in runs['eg'].stderr and 'the tarab manner' not in o.stderr and
+          named(g) == 'German' and 'the tarab manner' not in g.stderr, (re.search(r'\(the singer: the tarab manner[^\n]*', r.stderr) or re.search(r'()$', '')).group(0)[:200] + ' | ' + named(g))
+
+
+def iberia_manner():
+    """Flamenco cante and fado (src/sing_iberia.h, src/lyrics_andaluz.h; 2026-12-08): a score titled with a palo and
+    Spanish words is sung in the cante's manner (the log's line; the quejío's "ay" held straight and broken into a
+    melisma's quick notes; the Andalusian cadence's second and third sung high on the way down) with Andalusian
+    diction (PJ_LYRICS_TRACE); one titled a fado with Portuguese words in the fado's (voltinhas, the rubato inside
+    the bar, the long notes' late vibrato); neither without the title or with PJ_SINGER_IBERIA=0, nor on German
+    words under such a title; PJ_SINGER_IBERIA forces one."""
+    def score(title, toks, lang, tempo=90):
+        notes = ''
+        for tok in toks.split():
+            text, pitch, q = tok.split(':')
+            x = f'<note><pitch><step>{pitch[0]}</step><octave>{pitch[1]}</octave></pitch><duration>{int(float(q) * 2)}</duration><voice>1</voice>'
+            if text:
+                goes = text.endswith('-')
+                x += f'<lyric number="1"><syllabic>{"begin" if goes else "single"}</syllabic><text xml:lang="{lang}">{text.rstrip("-")}</text></lyric>'
+            notes += x + '</note>'
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><work><work-title>' + title + '</work-title></work>'
+                '<part-list><score-part id="P1"><part-name>Mezzo</part-name></score-part></part-list><part id="P1"><measure number="1">'
+                '<attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                f'</attributes><direction><sound tempo="{tempo}"/></direction>' + notes + '</measure></part></score-partwise>\n')
+    es = ('Ay:A4:6 :G4:2 :F4:1 :E4:3 los:E4:1 ni-:G4:1 ños:A4:1 al-:A4:1 ma:G4:1 can-:A4:1 ta-:C5:2 do:B4:1 ver-:A4:1 dad,:A4:2 '
+          'mu-:A4:1 jer:G4:1 mu-:A4:1 cho:G4:1 ce-:A4:1 lo:G4:1 ja-:F4:1 más:G4:1 ca-:F4:1 lle:E4:3')
+    es_want = 'ˈai̯ lɔh ˈni.ɲɔh ˈaɾ.ma kan.ˈta.o βeɾ.ˈð̞a mu.ˈhɛ ˈmu.ʃo ˈse.lo ha.ˈmah ˈka.ʝe'
+    pt = ('Ó:E4:1 mi-:A4:2 nha:A4:1 mãe,:C5:2 mi-:B4:1 nha:A4:1 mãe,:A4:6 quem:E4:1 não:A4:1 tem:B4:1 mãe:C5:2 não:B4:1 tem:B4:2 na-:B4:3 da.:A4:5')
+    de = 'Der:E4:1 Mond:A4:2 ist:A4:1 auf-:C5:2 ge-:B4:1 gan-:A4:1 gen,:A4:6 die:E4:1 gold-:A4:1 nen:B4:1 Stern-:C5:2 lein:B4:1 pran-:B4:2 gen:A4:5'
+    def traced(r):
+        m = re.search(r'^lyrics [\w-]+: ?(.*)$', r.stderr, re.M)
+        return m.group(1).strip() if m else ''
+    def manner(r):
+        m = re.search(r"\(the singer's manner: ([^(:]*)", r.stderr)
+        return m.group(1).strip() if m else ''
+    def notes(r):
+        return [l for l in r.stderr.splitlines() if l.startswith('iberia: note ')]
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_SINGER_IBERIA_LOG': '1'}
+        runs = {}
+        for name, title, text, lang, extra in (('cante', 'Soleá (cante flamenco)', es, 'es', {'PJ_SINGER_LANG': 'es'}),
+                                               ('canteoff', 'Soleá (cante flamenco)', es, 'es', {'PJ_SINGER_LANG': 'es', 'PJ_SINGER_IBERIA': '0'}),
+                                               ('plain', 'Canción', es, 'es', {'PJ_SINGER_LANG': 'es'}), ('fado', 'Fado menor', pt, 'pt', {}), ('fadooff', 'Fado menor', pt, 'pt', {'PJ_SINGER_IBERIA': '0'}),
+                                               ('german', 'Fandango', de, 'de', {}), ('forced', 'Canção', pt, 'pt', {'PJ_SINGER_IBERIA': 'fado'})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(title, text, lang))
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={**env, **extra})
+        import numpy as np
+        from scipy.io import wavfile
+        x = wavfile.read(os.path.join(d, 'cante.wav'))[1].astype(float) if runs['cante'].returncode == 0 else np.zeros((1, 2))
+    r = runs['cante']
+    check('iberia: Spanish words under a palo\'s title (Soleá): sung in the cante\'s manner, the log saying so; the song finite and sounding',
+          r.returncode == 0 and manner(r).startswith('flamenco cante, soleá, over the compás') and 'Andalusian (Phrygian) on E' in r.stderr and
+          np.isfinite(x).all() and np.sqrt(np.mean(x ** 2)) > 1e-3 * (32768 if np.abs(x).max() > 1.5 else 1), manner(r) or r.stderr[-300:])
+    check('iberia: Andalusian diction (a closing s breathed or dropped with the vowel opened, alma as arma, -ado as -ao, the last d and r dropped, ch soft, j breathed, seseo, ll as y)',
+          traced(r) == es_want, traced(r))
+    nl = notes(r)
+    q = [k for k, l in enumerate(nl) if '"Ay"' in l]
+    orn = 0
+    if q:
+        for l in nl[q[0] + 1:]:
+            if ' orn ' not in l:
+                break
+            orn += 1
+    check('iberia: the quejío: the "ay" held straight, then a melisma of four quick notes or more, each a step from the one before',
+          bool(q) and ' straight ' in nl[q[0]] and orn >= 4, f'{orn} quick notes after the straight part' if q else 'no "Ay" in the log')
+    second = [l for l in nl if ' key 65 ' in l and ' orn ' not in l]
+    third = [l for l in nl if ' key 67 ' in l and 'cents +35' in l]
+    check('iberia: the Andalusian cadence on the way down: the second degree (F over E) 25 cents high and sinking, the third (G) 35 high, the tonic as it is',
+          any('cents +25 unstable 20' in l for l in second) and bool(third) and all('cents +0' in l for l in nl if ' key 64 ' in l),
+          f'{len(second)} F, {len(third)} G raised')
+    o, p = runs['canteoff'], runs['plain']
+    check('iberia: PJ_SINGER_IBERIA=0, or no palo in the title: no manner, the Spanish reader\'s own sounds (los, niños with their s, alma, cantado)',
+          manner(o) == '' and manner(p) == '' and not notes(o) and 'andaluz:' not in o.stderr + p.stderr and traced(p).startswith('ˈai̯ loz ˈni.ɲos ˈal.ma kan.ˈta.ð̞o'),
+          f'{manner(o)} | {manner(p)} | {traced(p)[:40]}')
+    r, o, f = runs['fado'], runs['fadooff'], runs['forced']
+    m = re.search(r'(\d+) bars with rubato .*?(\d+) voltinhas \((\d+) quick notes\).*?(\d+) long notes', r.stderr)
+    check('iberia: Portuguese words under a fado\'s title: the fado\'s manner (bars with rubato, voltinhas, long notes with the late vibrato), the last note cut; not with PJ_SINGER_IBERIA=0; forced by PJ_SINGER_IBERIA=fado',
+          manner(r) == 'fado' and m is not None and int(m.group(1)) >= 1 and int(m.group(2)) >= 1 and int(m.group(4)) >= 1 and
+          any(' cut ' in l for l in notes(r)[-1:]) and manner(o) == '' and manner(f) == 'fado',
+          (m.group(0)[:120] if m else manner(r) or r.stderr[-200:]) + f' | off: {manner(o) or "none"} | forced: {manner(f)}')
+    g = runs['german']
+    check('iberia: German words under the title Fandango: no manner', g.returncode == 0 and manner(g) == '', manner(g))
+
+
 def lead_singer():
     """The lead singer (GM 85, src/jazzsinger.h): a jazz singer who scats a file's part. A short line
     sounds, finite; its held G4 in tune (within 15 c); the log names the voice and the syllables."""
@@ -11448,6 +12453,108 @@ def pluck_brightness():
         hi.append((S * np.fft.rfftfreq(8192, 1 / fs)).sum() / max(S.sum(), 1e-30))
     check('plucks: the kalimba\'s C6 brighter at 127 than at 40', hi[1] >= 1.08 * hi[0], f'{hi[1] / hi[0]:.2f}')
 
+def west_african():
+    """West African singing (src/lyrics_westafrican.h, src/sing_westafrican.h; 2026-12-08): Bambara and Yoruba words are
+    guessed by their letters and words and read to their sounds and tones (PJ_LYRICS_TRACE), a Yoruba text without
+    marks gets the common words' dots and tones; Bambara words bring the jeli's manner (a declaimed line told from the
+    song, its level falling along the breath) and Yoruba words Yoruba song's with the tones' gestures; PJ_SINGER_WAF=0
+    sings without; a German line is sung as before, with no manner."""
+    import unicodedata
+    nfd = lambda t: unicodedata.normalize('NFD', t)
+    def score(text, notes=None, dur=1, tempo=200):
+        syls = []
+        for w in text.split():
+            ps = w.split('-')
+            syls += [(t, 'single' if len(ps) == 1 else 'begin' if i == 0 else 'end' if i + 1 == len(ps) else 'middle') for i, t in enumerate(ps)]
+        out = ''
+        k = 0
+        for step, octave, d in (notes or [('A', 4, dur)] * len(syls)):
+            if step == 'R':
+                out += f'<note><rest/><duration>{d}</duration><voice>1</voice></note>'
+                continue
+            out += (f'<note><pitch><step>{step}</step><octave>{octave}</octave></pitch><duration>{d}</duration><voice>1</voice>'
+                    f'<lyric number="1"><syllabic>{syls[k][1]}</syllabic><text>{syls[k][0]}</text></lyric></note>')
+            k += 1
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">'
+                '<part-list><score-part id="P1"><part-name>Mezzo</part-name></score-part></part-list><part id="P1"><measure number="1">'
+                '<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                f'</attributes><direction><sound tempo="{tempo}"/></direction>' + out + '</measure></part></score-partwise>\n')
+    def traced(r):
+        m = re.search(r'^lyrics [\w-]+: ?(.*)$', r.stderr, re.M)
+        return nfd(m.group(1)).split() if m else []
+    def wrong(r, text, want):
+        got = traced(r)
+        words = [w.replace('-', '').lower() for w in text.split()]
+        if len(got) != len(words):
+            return [f'{len(got)} words sung for {len(words)}']
+        said = dict(zip(words, got))
+        return [f'{w}: {said.get(w, "(not sung)")} for {nfd(x)}' for w, x in want.items() if said.get(w) != nfd(x)]
+    def named(r):
+        return (re.search(r'singer lyric language: ([^(]*) \(', r.stderr) or re.search(r'()$', '')).group(1)
+    bm_words = 'Sun-ja-ta je-li-ya A-la ɲɔ-gɔn ŋɔ-ni Djé-li-ba Tchè-gnou-man n ta-ra Man-deng nbi-fɛ'
+    bm_want = {'sunjata': 'sũɲ.ʤa.ta', 'jeliya': 'ʤe.li.ja', 'ala': 'a.la', 'ɲɔgɔn': 'ɲɔ.ɡɔ̃', 'ŋɔni': 'ŋɔ.ni', 'djéliba': 'ʤe.li.ba',
+               'tchègnouman': 'ʧɛ.ɲu.mã', 'n': 'n̩', 'tara': 'ta.ɾa', 'mandeng': 'mãn.dẽŋ', 'nbifɛ': 'mbi.fɛ'}
+    yo_words = 'O-lú-wa ọ-ba ẹ̀-gbọ́n gbo-gbo à-pà-là a-kpa-la ń-lá ṣọ-ọ̀-ṣì ọ-kàn ọ̀-run mọ̀'
+    yo_want = {'olúwa': 'o˧.lu˥.wa˧', 'ọba': 'ɔ˧.ba˧', 'ẹ̀gbọ́n': 'ɛ˩.ɡ͡bɔ̃˥', 'gbogbo': 'ɡ͡bo˧.ɡ͡bo˧', 'àpàlà': 'a˩.k͡pa˩.la˩', 'akpala': 'a˧.k͡pa˧.la˧',
+               'ńlá': 'n̩˥.la˥', 'ṣọọ̀ṣì': 'ʃɔ˧.ɔ˩.ʃi˩', 'ọkàn': 'ɔ˧.kã˩', 'ọ̀run': 'ɔ˩.ɾũ˧', 'mọ̀': 'mɔ̃˩'}
+    bare_words = 'I-se O-lu-wa ko le ba-je o O-lo-run o-ba o-mo e-gbon'
+    bare_want = {'ise': 'i˧.ʃɛ˥', 'oluwa': 'o˧.lu˥.wa˧', 'ko': 'ko˩', 'le': 'le˩', 'baje': 'ba˩.ʤɛ˥', 'olorun': 'ɔ˧.lɔ˥.ɾũ˧', 'oba': 'ɔ˧.ba˧',
+                 'omo': 'ɔ˧.mɔ̃˧', 'egbon': 'ɛ˩.ɡ͡bɔ̃˥'}
+    # (a song and a declaimed line: four long notes, then twelve quick ones on two reciting notes, the last long)
+    jeli_text = 'Sun-ja-ta man-sa ' + 'Sɔ-gɔ-lɔn den Na-re Ma-gan Kɔ-na-tɛ den ja-ma-na ti-gi'
+    jeli_notes = [('C', 5, 8), ('A', 4, 8), ('A', 4, 8), ('G', 4, 8), ('F', 4, 12), ('R', 0, 4)] + [('C', 5, 1)] * 7 + [('A', 4, 1)] * 5 + [('F', 4, 8)]
+    yo_song = 'I-ṣẹ́ O-lú-wa kò lè bà-jẹ́ o'
+    yo_notes = [('G', 4, 2), ('B', 4, 2), ('A', 4, 2), ('B', 4, 2), ('A', 4, 4), ('E', 4, 2), ('E', 4, 2), ('E', 4, 2), ('A', 4, 4), ('G', 4, 4)]
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_SINGER_LYR_LOG': '1'}
+        runs = {}
+        for name, text, kw, extra in (('bm', bm_words, {}, {}), ('yo', yo_words, {}, {}), ('bare', bare_words, {}, {'PJ_SINGER_LANG': 'yo'}),
+                                      ('jeli', jeli_text, {'notes': jeli_notes, 'tempo': 100}, {}),
+                                      ('plain', jeli_text, {'notes': jeli_notes, 'tempo': 100}, {'PJ_SINGER_WAF': '0'}),
+                                      ('even', jeli_text, {'notes': jeli_notes, 'tempo': 100}, {'PJ_JELI_DESCENT': '0'}),
+                                      ('yosong', yo_song, {'notes': yo_notes, 'tempo': 100}, {}),
+                                      ('de', 'Fremd bin ich ein-ge-zo-gen fremd zieh ich wie-der aus', {}, {})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(score(text, **kw))
+            dump = os.path.join(d, name + '.f32')
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={**env, **extra, 'PJ_SINGER_DUMP': dump})
+        import numpy as np
+        x = {k: (np.fromfile(os.path.join(d, k + '.f32'), dtype=np.float32).astype(float) if os.path.exists(os.path.join(d, k + '.f32')) else np.zeros(1))
+             for k in ('jeli', 'even')}
+    r = runs['bm']
+    bad = wrong(r, bm_words, bm_want)
+    check('west african: Bambara words guessed by their letters and words, the log saying why', r.returncode == 0 and named(r) == 'Bambara', named(r) or r.stderr[-200:])
+    check('west african: Bambara sounds (nasal vowels with the nasal at the next stop\'s place, ɲ ŋ, the syllabic n, the old spellings dj tch gn ou è, Mandinka\'s final ŋ)',
+          not bad, '; '.join(bad)[:400] if bad else f'{len(bm_want)} words')
+    r = runs['yo']
+    bad = wrong(r, yo_words, yo_want)
+    check('west african: Yoruba words guessed; its sounds and tones (ẹ ọ ṣ, gb and p doubly articulated, nasal vowels, the syllabic nasal, high mid low)',
+          r.returncode == 0 and named(r) == 'Yoruba' and not bad, '; '.join(bad)[:400] if bad else named(r))
+    r = runs['bare']
+    bad = wrong(r, bare_words, bare_want)
+    check('west african: a Yoruba text without marks gets the common words\' dots and tones', not bad, '; '.join(bad)[:400] if bad else f'{len(bare_want)} words')
+    r = runs['jeli']
+    m = re.search(r'the jeli\'s manner, by the Bambara words: (\d+) of (\d+) phrases declaimed', r.stderr)
+    check('west african: Bambara words bring the jeli\'s manner; the quick line on reciting notes is taken for declaimed, the song not',
+          bool(m) and int(m.group(1)) == 1 and int(m.group(2)) >= 2, m.group(0) if m else r.stderr[-300:])
+    def db(v, a, b):
+        s = v[int(a * 48000):int(b * 48000)]
+        return 10 * np.log10(np.mean(s * s) + 1e-20) if len(s) else -200.0
+    # (the declaimed line: 16th notes at 100 from 7.2 s; its first seven on C5, then five on A4)
+    on = 7.2
+    head = db(x['jeli'], on + 0.1, on + 0.9) - db(x['even'], on + 0.1, on + 0.9)
+    tail = db(x['jeli'], on + 2.05, on + 2.75) - db(x['even'], on + 2.05, on + 2.75)  # (its last, long note)
+    check('west african: along the declaimed line the level comes down against the same sung evenly, PJ_JELI_DESCENT=0 (louder at its beginning, softer on its last note)',
+          np.isfinite(x['jeli']).all() and head > 0.7 and head - tail > 2.5, f'{head:+.1f} dB at the beginning, {tail:+.1f} dB by the end')
+    check('west african: PJ_SINGER_WAF=0 sings without the manner', 'manner' not in runs['plain'].stderr and runs['plain'].returncode == 0)
+    r = runs['yosong']
+    m = re.search(r'Yoruba song\'s manner, by the Yoruba words: the lead, (\d+) ms behind the beat; tones known on (\d+) of (\d+) syllables: the melody goes their way on (\d+) steps, against on (\d+)', r.stderr)
+    check('west african: Yoruba words bring Yoruba song\'s manner: the lead behind the beat, every tone known, the tune counted against the tones',
+          bool(m) and 15 <= int(m.group(1)) <= 45 and m.group(2) == m.group(3) == '10' and int(m.group(4)) >= 4 and int(m.group(5)) == 0, m.group(0) if m else r.stderr[-300:])
+    r = runs['de']
+    check('west african: a German line is not taken for Bambara or Yoruba and gets no manner', r.returncode == 0 and 'German' in r.stderr and 'manner' not in r.stderr,
+          r.stderr[-200:])
+
 GROUPS = None  # (set below: every test group, in the order they run)
 
 def main():
@@ -11501,9 +12608,93 @@ def main():
     print(f"\n{len(bad)} failed, {time.time() - t0:.0f} s" + (f": {bad}" if bad else ''))
     return 1 if bad else 0
 
+def hindustani():
+    """North Indian classical singing (src/sing_hindustani.h, src/lyrics_hindi.h; the owner, 2026-12-08): Hindi words
+    read from Devanagari, IAST and the songbooks' romanisation (PJ_LYRICS_TRACE); a raga named in the title found with
+    Sa from the drone and its just tuning set; the singer's gestures planned (Darbari's andolan on komal ga, a
+    bhajan's plain manner); PJ_SINGER_RAGA=off and a piece of another tradition untouched."""
+    deg = {'S': 0, 'r': 1, 'R': 2, 'g': 3, 'G': 4, 'm': 5, 'M': 6, 'P': 7, 'd': 8, 'D': 9, 'n': 10, 'N': 11}
+    step = [('C', 0), ('C', 1), ('D', 0), ('E', -1), ('E', 0), ('F', 0), ('F', 1), ('G', 0), ('A', -1), ('A', 0), ('B', -1), ('B', 0)]
+    def pitch(key):
+        s, a = step[key % 12]
+        return f'<pitch><step>{s}</step>{f"<alter>{a}</alter>" if a else ""}<octave>{key // 12 - 1}</octave></pitch>'
+    def score(title, notes, lyrics, sa=60, tempo=120, drone=True):
+        toks, lyr = notes.split(), lyrics.split()
+        total = sum(int(t.split(':')[1]) for t in toks)
+        v = ''
+        for t, l in zip(toks, lyr):
+            p, d = t.split(':')
+            on = l.endswith('-')
+            ly = '' if l == '_' else f'<lyric number="1"><syllabic>{"begin" if on else "single"}</syllabic><text>{l[:-1] if on else l}</text></lyric>'
+            v += f'<note>{pitch(sa + deg[p[0]] + 12 * p.count("^") - 12 * p.count(","))}<duration>{d}</duration><voice>1</voice>{ly}</note>'
+        head = (f'<attributes><divisions>4</divisions><time><beats>{total // 4}</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                f'</attributes><direction><sound tempo="{tempo}"/></direction>')
+        dr = ''.join(f'<note>{pitch(k)}<duration>4</duration><voice>1</voice></note>' for _, k in zip(range(total // 4), [sa - 5, sa, sa, sa - 12] * 64))
+        parts = '<score-part id="P1"><part-name>Mezzo</part-name></score-part>'
+        body = f'<part id="P1"><measure number="1">{head}{v}</measure></part>'
+        if drone:
+            parts += ('<score-part id="P2"><part-name>Tanpura</part-name><score-instrument id="P2-I1"><instrument-name>Sitar</instrument-name></score-instrument>'
+                      '<midi-instrument id="P2-I1"><midi-channel>2</midi-channel><midi-program>105</midi-program></midi-instrument></score-part>')
+            body += f'<part id="P2"><measure number="1">{head}{dr}</measure></part>'
+        return (f'<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><work><work-title>{title}</work-title></work>'
+                f'<part-list>{parts}</part-list>{body}</score-partwise>\n')
+    tune = 'G:4 G:4 m:4 P:4 m:4 G:4 R:4 G:4 S:8 R:4 G:4 m:4 P:4 m:4 G:4 R:4 S:4'
+    deva = 'र- घु- प- ति रा- घव रा- जा राम प- ति- त पा- वन सी- ता- राम'
+    roman = 'Ra- ghu- pa- ti Ra- ghav Ra- ja Ram Pa- ti- ta Pa- van Si- ta- ram'
+    read = 'r a - gh u - p a - t i | r aa - gh a v | r aa - j aa | r aa m | p a - t i - t a | p aa - v a n | s ii - t aa - r aa m'
+    iast = ('ṭhu- ma- ka saṃ- ta meṃ ḍhol jñā- na', 'Th u - m a - k a | s a n - t a | m e~ | Dh o l | g y aa - n a')
+    with tempfile.TemporaryDirectory() as d:
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_SINGER_HIND_LOG': '1'}
+        runs = {}
+        for name, text, extra in (('deva', score('Bhajan', tune, deva), {}), ('roman', score('A song', tune, roman, drone=False), {}),
+                                  ('iast', score('A song', 'S:4 R:4 G:4 m:4 P:4 m:4 G:4 R:4 S:4', iast[0], drone=False), {}),
+                                  ('darbari', score('Raga Darbari Kanada', 'S:8 R:8 g:24 m:4 R:4 S:16', 'aa _ _ _ _ _', sa=62, tempo=60), {}),
+                                  ('guess', score('Khayal', 'N,:4 R:4 G:4 M:4 P:4 D:4 N:4 S^:4 N:4 D:4 P:4 M:4 G:4 R:4 S:8', 'aa ' + '_ ' * 14), {}),
+                                  ('off', score('Raga Darbari Kanada', 'S:8 R:8 g:24 m:4 R:4 S:16', 'aa _ _ _ _ _', sa=62, tempo=60), {'PJ_SINGER_RAGA': 'off'}),
+                                  ('latin', score('Motet', 'S:4 R:4 G:4 R:4 S:4 R:4 G:4 S:4', 'A- gnus De- i qui tol- lis _', drone=False), {})):
+            path = os.path.join(d, name + '.musicxml')
+            open(path, 'w', encoding='utf-8').write(text)
+            # (the log's line of the words as sung may cut a Devanagari letter in two: read leniently)
+            runs[name] = subprocess.run([FLUTE, '-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], capture_output=True, encoding='utf-8',
+                                        errors='replace', env={**os.environ, **env, **extra}, cwd=ROOT)
+    def trace(r):
+        m = re.search(r'^lyrics trace \(Hindi[^)]*\): (.*)$', r.stderr, re.M)
+        return m.group(1).strip() if m else '(no Hindi trace)'
+    def line(r, what):
+        m = re.search(r'^.*' + what + r'.*$', r.stderr, re.M)
+        return m.group(0).strip()[:230] if m else '(no such line)'
+    r = runs['deva']
+    check('hindustani: Devanagari words guessed Hindi and read (the inherent a sung where it is the note\'s only vowel, dropped in "राम", "घव", "वन")',
+          r.returncode == 0 and 'in its words, Hindi' in r.stderr and trace(r) == read, trace(r)[:200])
+    check('hindustani: a bhajan by its title and words: the plain manner, no raga known, the tuning left',
+          "a bhajan's plain manner" in r.stderr and "the singer's raga: none known" in r.stderr, line(r, r'\(the singer: '))
+    r = runs['roman']
+    check('hindustani: the songbooks\' romanisation guessed Hindi by its words and read alike (ram, raja, sita, pavan long by the word list)',
+          r.returncode == 0 and 'in its words, Hindi' in r.stderr and trace(r) == read, trace(r)[:200])
+    r = runs['iast']
+    check('hindustani: IAST (retroflex and aspirated stops, the anusvara before a stop its nasal, else a nasal vowel, jñ as gy)',
+          r.returncode == 0 and trace(r) == iast[1], trace(r)[:200])
+    r = runs['darbari']
+    m = re.search(r'andolan (-\d+) c at ([\d.]+) Hz, (\d+) swings', r.stderr)
+    check('hindustani: a raga named in the title: Darbari, Sa on D from the drone, komal ga at 32/27 (-6 c) and dha at 128/81 (-8 c)',
+          r.returncode == 0 and "the singer's raga: Darbari (named), Sa on D (the drone's" in r.stderr and ' ga -6 ' in r.stderr and ' dha -8 ' in r.stderr,
+          line(r, "the singer's raga"))
+    check('hindustani: Darbari\'s long komal ga takes the andolan (under the note, 1 to 2 Hz, begun from the note above); no vibrato',
+          m is not None and -60 <= int(m.group(1)) <= -25 and 1.0 <= float(m.group(2)) <= 2.0 and int(m.group(3)) >= 2 and
+          'begun from the note beside' in r.stderr and 'no vibrato' in r.stderr, line(r, ' andolan -'))
+    r = runs['guess']
+    check('hindustani: no raga named, a khayal by its title: Yaman guessed from the scale over the drone\'s Sa',
+          r.returncode == 0 and "the singer's raga: Yaman (guessed from the scale over the drone), Sa on C" in r.stderr, line(r, "the singer's raga"))
+    r, l = runs['off'], runs['latin']
+    check('hindustani: PJ_SINGER_RAGA=off leaves the piece as before; a Latin motet is not taken for one',
+          r.returncode == 0 and "singer's raga" not in r.stderr and 'singer gesture' not in r.stderr and
+          l.returncode == 0 and "singer's raga" not in l.stderr and 'in its words, Latin' in l.stderr,
+          line(l, 'in its words'))
+
+
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
-              pluck_brightness)
+              pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

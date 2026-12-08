@@ -17,6 +17,14 @@
 #include <string>
 #include <vector>
 
+#include "lyrics.h"
+#include "lyrics_arabic.h"
+#include "lyrics_iberian.h"
+#include "sing_soul.h"
+#include "lyrics_westafrican.h"
+#include "lyrics_zh.h"
+#include "lyrics_finnic.h"
+
 namespace pajupilli {
 namespace {
 
@@ -244,6 +252,7 @@ struct PNote {
   std::string lyric;
   int vel = 80;
   bool merged = false;  // (a tie's continuation, joined to the note before)
+  int line = 0;  // (a sung part's line: 0 the top voice, then the voices and divisi under it, each its own singer)
 };
 
 struct DynMark { double q; int vel; int kind; int second; };  // kind 0 a level, 1 sf (that note), 2 fp (vel, then second)
@@ -401,6 +410,8 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
         if (p.program <= 2 && (n.find("cembalo") != std::string::npos || n.find("harpsichord") != std::string::npos ||
                                n.find("clavecin") != std::string::npos))
           p.program = 6;
+        // (... and one it names an organ, Orgel, orgue, organo: the church organ)
+        if (p.program <= 2 && (n.find("orgel") != std::string::npos || n.find("organ") != std::string::npos || n.find("orgue") != std::string::npos)) p.program = 19;
       }
       p.drums = ch == 9 || p.sound.rfind("drum.", 0) == 0;
       p.vocal = p.sound.rfind("voice.", 0) == 0;
@@ -481,6 +492,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       else if (word("countertenor")) p.voiceType = "countertenor";
       else if (word("tenor") || word("t\xc3\xa9nor")) p.voiceType = "tenor";
       else if (word("bariton")) p.voiceType = "baritone";
+      else if (word("profondo") || word("oktavist") || word("octavist")) p.voiceType = "profondo";  // (the Russian choir's lowest basses: src/sing_russian.h)
       else if (word("bass") || word("basso") || word("basse")) p.voiceType = "bass";
       bool treble = false, octaveClef = false, transposed = false;
       if (const XNode* a = p.measures[0]->kid("attributes")) {
@@ -491,7 +503,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
           }
         if (const XNode* tr = a->kid("transpose")) transposed = tr->kidNum("octave-change", 0) != 0 || tr->kidNum("chromatic", 0) != 0;
       }
-      const bool man = p.voiceType == "tenor" || p.voiceType == "baritone" || p.voiceType == "bass" || p.voiceType == "countertenor";
+      const bool man = p.voiceType == "tenor" || p.voiceType == "baritone" || p.voiceType == "bass" || p.voiceType == "profondo" || p.voiceType == "countertenor";
       p.octaveDown = treble && !transposed && (octaveClef || (man && p.voiceType != "countertenor") || (p.voiceType.empty() && manCycle));
     }
   }
@@ -571,6 +583,21 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
         }
     return false;
   };
+  // (the lowest verse number any note of the piece carries)
+  int lowestVerse = 99;
+  for (const Part& p : parts)
+    for (const XNode* m : p.measures) {
+      std::function<void(const XNode&)> f = [&](const XNode& n) {
+        if (n.tag == "note") {
+          int k = 0;
+          for (const XNode& l : n.kids)
+            if (l.tag == "lyric") lowestVerse = std::min(lowestVerse, verseOf(l, k++));
+          return;
+        }
+        for (const XNode& c : n.kids) f(c);
+      };
+      f(*m);
+    }
   auto maxVerse = [&](int a, int b) {
     int v = 1;
     for (const Part& p : parts)
@@ -672,6 +699,8 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
   std::vector<double> aTempo;
   std::vector<Ctrl> ctrls;
   std::vector<std::pair<double, double>> fermatas;
+  struct RestSpan { int part, voice; double a, b; };
+  std::vector<RestSpan> restSpans;  // (the written rests: a sung part's lines, below)
   for (size_t pi = 0; pi < parts.size(); ++pi) {
     Part& part = parts[pi];
     if (part.skip) continue;
@@ -788,6 +817,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
           }
           if (!chord && !n.grace) { lastStart = pos; lastDur = dur; pos += dur; }
           if (n.rest) {
+            if (!n.grace) restSpans.push_back({n.part, n.voice + 100 * n.staff, n.q, n.q + dur});
             for (const XNode& no : e.kids)
               if (no.tag == "notations" && no.kid("fermata")) fermatas.push_back({n.q, n.q + dur});
             continue;
@@ -852,13 +882,23 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
             int kk = 0;
             for (const XNode& l : e.kids)
               if (l.tag == "lyric") ly[verseOf(l, kk++)] = lyricText(l);
-            if (!ly.empty()) {  // (none for this pass: the highest verse under it, else the first)
+            if (!ly.empty()) {  // (none for this pass: the highest verse under it)
               auto it = ly.upper_bound(order[k].pass);
-              n.lyric = it == ly.begin() ? it->second : std::prev(it)->second;
+              // (no verse at or under the pass: a line under the first one that the first leaves empty here, a
+              // translation printed below the original. Not sung: before, its syllable was, and Fauré's Après un
+              // rêve, French over Italian, sang "réveil mor des songes" (a-mor) and "nuit, vo rends-moi". Only
+              // where the piece has no first verse on any note is its lowest line the one sung.)
+              if (it != ly.begin()) n.lyric = std::prev(it)->second;
+              else if (it->first == lowestVerse) n.lyric = it->second;
             }
           }
           if (n.fermata) fermatas.push_back({n.q, n.q + n.len});
-          if (n.tieStop) {
+          // (a tied note with a syllable of its own is sung anew: the tie is another line's, as "– las, | tris-te" in
+          // Après un rêve, tied for the Italian under it; before, "tris" was lost in the tie)
+          bool ownSyllable = false;
+          for (char c : n.lyric) ownSyllable = ownSyllable || std::isalpha(uint8_t(c)) || uint8_t(c) >= 0x80;
+          if (n.tieStop && ownSyllable) tieOpen.erase(n.key);
+          if (n.tieStop && !ownSyllable) {
             auto o = tieOpen.find(n.key);
             if (o != tieOpen.end() && std::abs(notes[o->second].q + notes[o->second].len - n.q) < 0.02) {
               PNote& was = notes[o->second];
@@ -1025,8 +1065,9 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
   };
 
   // The notes as sounded: grace notes, ornaments, tremolos, arpeggios, lengths.
-  struct Out { int part; double on, off; int key, vel; std::string lyric; };
+  struct Out { int part; double on, off; int key, vel; std::string lyric; int line = 0; };
   std::vector<Out> out;
+  std::vector<size_t> outFrom(notes.size() + 1, 0);  // (the sounded notes each written one made: out[outFrom[i] .. outFrom[i + 1]))
   std::map<std::pair<int, double>, std::pair<bool, std::vector<size_t>>> arps;  // (part, q) -> downwards, the rolled notes
   std::vector<std::vector<size_t>> graceRun(notes.size());
   {
@@ -1038,8 +1079,135 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       if (!n.chord && pending.count(pv)) { graceRun[i] = pending[pv]; pending.erase(pv); }
     }
   }
+  // A sung part's lines (the owner, 2026-12-08: a choir's score, "SATB music (even with further SATB divisi)"): a
+  // part with two voices on its staff (the women's soprano and alto, the men's tenor and bass) or with chords in a
+  // voice (a divisi) is as many singers, each with its own line, words and breath. A line: a voice of the part, and
+  // under it each further note of the voice's chords; one with fewer than 8 notes and under 15 % of the part's
+  // notes stays with the line above it (a chord here and there: the lead's harmony singers, as before); so does a
+  // second voice with under 40 % of the fullest one's notes. The lines
+  // are numbered from the highest (by their notes' middle). PJ_MXL_LINES=0: a part is one singer.
+  std::vector<int> partLines(parts.size(), 1);
+  std::vector<std::vector<char>> lineHalf(parts.size());  // (a line that is half of a section divided: below)
+  if (!std::getenv("PJ_MXL_LINES") || std::atoi(std::getenv("PJ_MXL_LINES")) != 0) {
+    for (size_t pi = 0; pi < parts.size(); ++pi) {
+      if (!parts[pi].vocal || parts[pi].skip || parts[pi].verse > 0) continue;
+      std::map<std::tuple<int, long>, std::vector<size_t>> at;  // (voice, time) -> the notes begun there
+      size_t all = 0;
+      for (size_t i = 0; i < notes.size(); ++i) {
+        const PNote& n = notes[i];
+        if (n.part != int(pi) || n.grace || n.rest) continue;
+        at[{n.voice + 100 * n.staff, std::lround(n.q * 960)}].push_back(i);
+        ++all;
+      }
+      std::map<std::pair<int, int>, std::vector<size_t>> group;  // (voice, rank in the chord) -> its notes
+      for (auto& [where, idx] : at) {
+        std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return notes[a].key > notes[b].key; });
+        int rank = 0;
+        for (size_t k = 0; k < idx.size(); ++k) {
+          if (k > 0 && notes[idx[k]].key != notes[idx[k - 1]].key) ++rank;
+          group[{std::get<0>(where), rank}].push_back(idx[k]);
+        }
+      }
+      // (a small group goes to the one above it in its voice, a voice's only small group to the part's first)
+      struct G { std::pair<int, int> id; std::vector<size_t> idx; double mean; };
+      std::vector<G> gs;
+      size_t top = 0;  // (the part's fullest voice)
+      for (auto& [id, idx] : group)
+        if (id.second == 0) top = std::max(top, idx.size());
+      for (auto& [id, idx] : group) {
+        // (... and a second voice on the staff is a singer only with 40 % of the fullest voice's notes: a few bars
+        // of another rhythm for a translation's words, as in Fauré's Après un rêve, are not a second singer)
+        const bool small = (idx.size() < 8 && idx.size() < 0.15 * all) || (id.second == 0 && idx.size() < 0.4 * top);
+        if (small && !gs.empty()) { gs.back().idx.insert(gs.back().idx.end(), idx.begin(), idx.end()); continue; }
+        gs.push_back({id, idx, 0});
+      }
+      for (G& g : gs) {
+        for (size_t i : g.idx) g.mean += notes[i].key;
+        g.mean /= std::max<size_t>(1, g.idx.size());
+      }
+      std::stable_sort(gs.begin(), gs.end(), [](const G& a, const G& b) { return a.mean > b.mean; });
+      for (size_t k = 0; k < gs.size(); ++k)
+        for (size_t i : gs[k].idx) notes[i].line = int(std::min<size_t>(k, 7));
+      partLines[pi] = int(std::min<size_t>(std::max<size_t>(1, gs.size()), 8));
+      // (a chord's word stands at one of its notes, the lowest in some writers' files: it is the word of every
+      // line that has a note in the chord. Without this the upper line of a divisi lost its words to the lower.)
+      if (gs.size() > 1)
+        for (auto& [where, idx] : at) {
+          const std::string* word = nullptr;
+          for (size_t i : idx)
+            if (!notes[i].lyric.empty()) { word = &notes[i].lyric; break; }
+          if (!word) continue;
+          const std::string w = *word;
+          std::map<int, size_t> first;  // (line -> its first note here)
+          std::map<int, bool> has;
+          for (size_t i : idx) {
+            if (!first.count(notes[i].line)) first[notes[i].line] = i;
+            has[notes[i].line] = has[notes[i].line] || !notes[i].lyric.empty();
+          }
+          for (auto& [line, i] : first)
+            if (!has[line]) notes[i].lyric = w;
+        }
+      // (a voice with neither a note nor a rest where the voice over it on the staff has a note: the two on one
+      // note, written once, as a hymn's alto on the soprano's note; it sings that note, and its word)
+      for (size_t k = 1; k < gs.size() && k < 8; ++k) {
+        if (gs[k].id.second != 0 || gs[k - 1].id.second != 0) continue;  // (a voice's own line under another voice's)
+        std::vector<std::pair<double, double>> has;
+        for (size_t i : gs[k].idx) has.push_back({notes[i].q, notes[i].q + notes[i].len});
+        for (const RestSpan& r : restSpans)
+          if (r.part == int(pi) && r.voice == gs[k].id.first) has.push_back({r.a, r.b});
+        std::vector<PNote> more;
+        for (size_t i : gs[k - 1].idx) {
+          const PNote& n = notes[i];
+          if (n.grace || n.len <= 0) continue;
+          double covered = 0;
+          for (const auto& h : has) covered += std::max(0.0, std::min(h.second, n.q + n.len) - std::max(h.first, n.q));
+          if (covered > 0.1 * n.len) continue;
+          PNote d = n;
+          d.voice = gs[k].id.first % 100, d.staff = gs[k].id.first / 100, d.line = int(k);
+          d.arp = false;
+          more.push_back(d);
+        }
+        for (const PNote& d : more) { gs[k].idx.push_back(notes.size()); notes.push_back(d); }
+      }
+      // (a divisi, the lower notes of a voice's chords: the section's second half. Where the section is not
+      // divided it sings with the first, the same notes and words, as a choir's second tenors do; without this it
+      // sang only the divided bars, entering and leaving inside words. Both halves at 3 dB under a whole section's
+      // singer, the two together a section. PJ_MXL_DIVISI_UNISON=0: the divided bars alone.)
+      lineHalf[pi].assign(size_t(partLines[pi]), 0);
+      if (!std::getenv("PJ_MXL_DIVISI_UNISON") || std::atoi(std::getenv("PJ_MXL_DIVISI_UNISON")) != 0)
+        for (size_t k = 0; k < gs.size() && k < 8; ++k) {
+          if (gs[k].id.second == 0) continue;
+          size_t up = gs.size();
+          for (size_t q = 0; q < gs.size() && q < 8; ++q)
+            if (gs[q].id.first == gs[k].id.first && gs[q].id.second == 0) up = q;
+          if (up == gs.size()) continue;
+          std::vector<std::pair<double, double>> has;
+          for (size_t i : gs[k].idx) has.push_back({notes[i].q, notes[i].q + notes[i].len});
+          std::vector<PNote> more;
+          for (size_t i : gs[up].idx) {
+            const PNote& n = notes[i];
+            if (n.grace || n.len <= 0) continue;
+            double covered = 0;
+            for (const auto& h : has) covered += std::max(0.0, std::min(h.second, n.q + n.len) - std::max(h.first, n.q));
+            if (covered > 0.1 * n.len) continue;
+            PNote d = n;
+            d.line = int(k);
+            d.arp = false;
+            more.push_back(d);
+          }
+          for (const PNote& d : more) { gs[k].idx.push_back(notes.size()); notes.push_back(d); }
+          lineHalf[pi][k] = lineHalf[pi][up] = 1;
+        }
+    }
+    graceRun.resize(notes.size());
+    outFrom.assign(notes.size() + 1, 0);
+    // (grace notes with their note)
+    for (size_t i = 0; i < notes.size(); ++i)
+      for (size_t g : graceRun[i]) notes[g].line = notes[i].line;
+  }
   for (size_t i = 0; i < notes.size(); ++i) {
     PNote& n = notes[i];
+    outFrom[i] = out.size();
     if (n.grace) continue;
     const Part& part = parts[size_t(n.part)];
     n.vel = velocity(n);
@@ -1120,6 +1288,69 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     }
     out.push_back({n.part, on, on + sounding, n.key, n.vel, n.lyric});
   }
+  outFrom[notes.size()] = out.size();
+  for (size_t i = 0; i < notes.size(); ++i)
+    for (size_t k = outFrom[i]; k < outFrom[i + 1] && k < out.size(); ++k) out[k].line = notes[i].line;
+  // The words of a line that has none (a hymn's words stand once, under the soprano; the men's staff has none): each
+  // of its notes sings the syllable of the note begun with it in the nearest line that has words (its own part's
+  // first), a note between two of them sings on (a melisma), and a syllable the line has no note for is left out
+  // (its word then ends at the syllable before). PJ_MXL_LEND_WORDS=0: not.
+  int lent = 0;
+  if (!std::getenv("PJ_MXL_LEND_WORDS") || std::atoi(std::getenv("PJ_MXL_LEND_WORDS")) != 0) {
+    std::map<std::pair<int, int>, std::vector<size_t>> lineOut;
+    for (size_t k = 0; k < out.size(); ++k)
+      if (parts[size_t(out[k].part)].vocal && !parts[size_t(out[k].part)].skip) lineOut[{out[k].part, out[k].line}].push_back(k);
+    auto worded = [&](const std::vector<size_t>& idx) {
+      size_t w = 0;
+      for (size_t k : idx) w += !out[k].lyric.empty();
+      return w;
+    };
+    std::vector<std::pair<int, int>> givers;
+    for (auto& [id, idx] : lineOut)
+      if (worded(idx) >= 4 && worded(idx) >= 0.2 * idx.size()) givers.push_back(id);
+    for (auto& [id, idx] : lineOut) {
+      if (givers.empty() || worded(idx) >= 0.2 * idx.size()) continue;  // (a few of its own: a note shared with the voice above)
+      std::pair<int, int> from = givers[0];
+      auto far = [&](const std::pair<int, int>& g) { return 10 * std::abs(g.first - id.first) + std::abs(g.second - id.second); };
+      for (const auto& g : givers)
+        if (far(g) < far(from)) from = g;
+      std::vector<size_t> give;
+      for (size_t k : lineOut[from])
+        if (!out[k].lyric.empty()) give.push_back(k);
+      std::sort(give.begin(), give.end(), [&](size_t a, size_t b) { return out[a].on < out[b].on; });
+      std::vector<size_t> mine = idx;
+      std::sort(mine.begin(), mine.end(), [&](size_t a, size_t b) { return out[a].on < out[b].on; });
+      // (a syllable the line had no note for waits, two quarters at most, for the line's next note that has none
+      // of its own: a voice that comes to the word a little after the others)
+      size_t g = 0;
+      long lastTaken = -1;
+      size_t lastMine = 0;
+      std::vector<size_t> waiting;
+      for (size_t k : mine) {
+        while (g < give.size() && out[give[g]].on < out[k].on - 0.02) waiting.push_back(g++);
+        while (!waiting.empty() && out[k].on - out[give[waiting.front()]].on > 2.0) waiting.erase(waiting.begin());
+        size_t take;
+        if (!out[k].lyric.empty()) {  // (its own word: the giver's place kept)
+          if (g < give.size() && out[give[g]].on <= out[k].on + 0.02) lastTaken = long(g++), lastMine = k;
+          waiting.clear();
+          continue;
+        }
+        if (g < give.size() && out[give[g]].on <= out[k].on + 0.02) { take = g++; waiting.clear(); }
+        else if (!waiting.empty()) { take = waiting.front(); waiting.erase(waiting.begin()); }
+        else continue;
+        // (syllables left out since the last one taken: that one's word goes on only if they all do)
+        if (lastTaken >= 0 && long(take) > lastTaken + 1) {
+          bool goesOn = true;
+          for (size_t q = size_t(lastTaken) + 1; q < take; ++q) goesOn = goesOn && !out[give[q]].lyric.empty() && out[give[q]].lyric.back() == '-';
+          std::string& t = out[lastMine].lyric;
+          if (!goesOn && !t.empty() && t.back() == '-') t.pop_back();
+        }
+        out[k].lyric = out[give[take]].lyric;
+        lastTaken = long(take), lastMine = k;
+        ++lent;
+      }
+    }
+  }
   for (auto& [where, roll] : arps) {  // (a rolled chord: 35 ms a note, from the bottom unless written down)
     const bool down = roll.first;
     std::vector<size_t>& idx = roll.second;
@@ -1136,7 +1367,48 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
   const int div = 1920;
   auto tick = [&](double q) { return uint32_t(std::max(0L, std::lround(q * div))); };
   struct Ev { uint32_t t; int pri; std::vector<uint8_t> b; };
-  std::vector<std::vector<Ev>> trk(parts.size() + 1);
+  // (a sung part's further lines: each its own track after the parts', and its own channel while there are any)
+  std::vector<std::vector<int>> lineTrack(parts.size()), lineChannel(parts.size());
+  int extraTracks = 0;
+  {
+    std::vector<char> used(16, 0);
+    used[9] = 1;
+    for (const Part& p : parts)
+      if (!p.skip) used[size_t(std::clamp(p.channel, 0, 15))] = 1;
+    for (size_t pi = 0; pi < parts.size(); ++pi) {
+      lineTrack[pi].assign(size_t(partLines[pi]), int(pi) + 1);
+      lineChannel[pi].assign(size_t(partLines[pi]), parts[pi].channel);
+      for (int l = 1; l < partLines[pi]; ++l) {
+        int ch = -1;
+        for (int c = 0; c < 16 && ch < 0; ++c)
+          if (!used[size_t(c)]) ch = c;
+        if (ch < 0) { lineTrack[pi][size_t(l)] = lineTrack[pi][size_t(l - 1)]; lineChannel[pi][size_t(l)] = lineChannel[pi][size_t(l - 1)]; continue; }  // (no channel left: with the line above)
+        used[size_t(ch)] = 1;
+        lineTrack[pi][size_t(l)] = int(parts.size()) + 1 + extraTracks++;
+        lineChannel[pi][size_t(l)] = ch;
+      }
+    }
+  }
+  // (who sings a line: the part's own word; else by the part (women, men: its name, its sound, its notes) and the
+  // line's place in it, the higher women a soprano when her notes' middle is C5 or over and else a mezzo, the lower
+  // a contralto; the men a tenor over a baritone or, with its middle under A2, a bass)
+  auto lineVoice = [&](size_t pi, int l) -> std::string {
+    if (partLines[pi] < 2 || !parts[pi].voiceType.empty()) return parts[pi].voiceType;  // (a named part's divisi: all its voice)
+    double sum = 0, all = 0, mine = 0, mineN = 0;
+    for (const Out& o : out)
+      if (o.part == int(pi)) { sum += o.key, ++all; if (o.line == l) mine += o.key, ++mineN; }
+    if (mineN == 0) return parts[pi].voiceType;
+    const std::string n = " " + lower(parts[pi].name + " " + parts[pi].sound) + " ";
+    const bool women = n.find("women") != std::string::npos || n.find("female") != std::string::npos || n.find("sopran") != std::string::npos || n.find(" alt") != std::string::npos ||
+                       n.find("frauen") != std::string::npos || n.find("femmes") != std::string::npos;
+    const bool men = !women && (n.find(" men") != std::string::npos || n.find(".male") != std::string::npos || n.find("tenor") != std::string::npos || n.find("bass") != std::string::npos ||
+                                n.find("m\xc3\xa4nner") != std::string::npos || n.find("hommes") != std::string::npos);
+    const bool high = women || (!men && sum / all >= 60);
+    const double m = mine / mineN - (parts[pi].octaveDown ? 12 : 0);
+    if (high && !parts[pi].octaveDown) return l == 0 ? (m >= 72 ? "soprano" : "mezzo") : l + 1 == partLines[pi] ? "contralto" : "mezzo";
+    return l == 0 ? "tenor" : l + 1 < partLines[pi] ? "baritone" : m < 45 ? "bass" : "baritone";
+  };
+  std::vector<std::vector<Ev>> trk(parts.size() + 1 + size_t(extraTracks));
   auto meta = [](int type, const std::string& s) {
     std::vector<uint8_t> b{0xff, uint8_t(type)};
     uint32_t n = uint32_t(s.size());
@@ -1159,6 +1431,27 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     trk[0].push_back({0, 0, meta(3, name)});
     if (!composer.empty()) trk[0].push_back({0, 0, meta(1, composer)});
     if (era) *era = composerEra(composer);
+    setLatinComposer(composer);  // (the Italian or the German way of singing Latin, by the composer: src/lyrics.h)
+    {  // (Spanish and Portuguese, src/lyrics_iberian.h: the language the score gives its words, xml:lang on a lyric's
+       // text or in the defaults' lyric-language, and the title and names, for the variety: Spain, Portugal)
+      std::string lyricLang, about = title + " " + work;
+      if (const XNode* id = score->kid("identification"))
+        for (const XNode& c : id->kids)
+          if (c.tag == "creator" || c.tag == "rights") about += " " + c.text;
+      const std::function<void(const XNode&)> find = [&](const XNode& x) {
+        if (!lyricLang.empty()) return;
+        if ((x.tag == "text" || x.tag == "lyric" || x.tag == "lyric-language") && x.get("xml:lang")) { lyricLang = x.get("xml:lang"); return; }
+        if (x.tag == "note" && !x.kid("lyric")) return;
+        for (const XNode& k : x.kids) find(k);
+      };
+      find(*score);
+      setLyricScoreHint(lyricLang, about);
+      setArabicScoreHint(about);  // (the dialect of Arabic words: a muwashshah, a qasida in the classical language; src/lyrics_arabic.h)
+      setSoulScoreHint(about);  // (blues, gospel, soul by the title: src/sing_soul.h)
+      setWestAfricanScoreHint(lyricLang);  // (Bambara, Yoruba, Wolof by xml:lang: src/lyrics_westafrican.h)
+      setMandarinScoreHint(lyricLang, about);  // (Mandarin and the Chinese manner by the title and names: src/lyrics_zh.h)
+      setFinnicScoreHint(lyricLang, about);  // (Finnish, Estonian and their manners: src/lyrics_finnic.h, src/sing_finnic.h)
+    }
     int lastB = -1, lastT = -1, lastF = 99;
     bool lastMinor = false;
     for (size_t k = 0; k < order.size(); ++k) {
@@ -1183,20 +1476,37 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     if (parts[pi].skip) continue;
     const uint8_t ch = uint8_t(parts[pi].channel);
     trk[pi + 1].push_back({0, 0, meta(3, parts[pi].name.empty() ? parts[pi].id : parts[pi].name)});
-    if (parts[pi].vocal && (!parts[pi].voiceType.empty() || parts[pi].octaveDown))  // (who sings it: src/midifile.cc reads it)
-      trk[pi + 1].push_back({0, 0, meta(1, "pajupilli voice: " + (parts[pi].voiceType.empty() ? std::string("any") : parts[pi].voiceType) + (parts[pi].octaveDown ? "; octave down" : ""))});
+    const std::string voice0 = parts[pi].vocal ? lineVoice(pi, 0) : std::string();
+    if (parts[pi].vocal && (!voice0.empty() || parts[pi].octaveDown))  // (who sings it: src/midifile.cc reads it)
+      trk[pi + 1].push_back({0, 0, meta(1, "pajupilli voice: " + (voice0.empty() ? std::string("any") : voice0) + (parts[pi].octaveDown ? "; octave down" : ""))});
     if (!parts[pi].drums) trk[pi + 1].push_back({0, 1, {uint8_t(0xc0 | ch), uint8_t(parts[pi].program)}});
-    trk[pi + 1].push_back({0, 1, {uint8_t(0xb0 | ch), 7, 100}});
+    trk[pi + 1].push_back({0, 1, {uint8_t(0xb0 | ch), 7, uint8_t(!lineHalf[pi].empty() && lineHalf[pi][0] ? 84 : 100)}});  // (84: 3 dB under)
+    for (int l = 1; l < partLines[pi]; ++l) {  // (its further lines' tracks)
+      const size_t t = size_t(lineTrack[pi][size_t(l)]);
+      if (t == size_t(lineTrack[pi][size_t(l - 1)]) || !trk[t].empty()) continue;
+      const uint8_t lc = uint8_t(lineChannel[pi][size_t(l)]);
+      const std::string v = lineVoice(pi, l);
+      trk[t].push_back({0, 0, meta(3, (parts[pi].name.empty() ? parts[pi].id : parts[pi].name) + " " + std::to_string(l + 1))});
+      trk[t].push_back({0, 0, meta(1, "pajupilli voice: " + (v.empty() ? std::string("any") : v) + (parts[pi].octaveDown ? "; octave down" : ""))});
+      trk[t].push_back({0, 1, {uint8_t(0xc0 | lc), uint8_t(parts[pi].program)}});
+      trk[t].push_back({0, 1, {uint8_t(0xb0 | lc), 7, uint8_t(size_t(l) < lineHalf[pi].size() && lineHalf[pi][size_t(l)] ? 84 : 100)}});
+    }
   }
-  for (const Ctrl& c : ctrls) trk[size_t(c.part) + 1].push_back({tick(c.q), 2, {uint8_t(0xb0 | parts[size_t(c.part)].channel), c.cc, c.val}});
+  for (const Ctrl& c : ctrls)  // (a part's controllers on each of its lines' channels)
+    for (int l = 0; l < partLines[size_t(c.part)]; ++l) {
+      if (l > 0 && lineChannel[size_t(c.part)][size_t(l)] == lineChannel[size_t(c.part)][size_t(l - 1)]) continue;
+      trk[size_t(lineTrack[size_t(c.part)][size_t(l)])].push_back({tick(c.q), 2, {uint8_t(0xb0 | lineChannel[size_t(c.part)][size_t(l)]), c.cc, c.val}});
+    }
   int lyrics = 0;
   for (const Out& o : out) {
     if (o.key < 0 || o.key > 127) continue;
-    const uint8_t ch = uint8_t(parts[size_t(o.part)].channel);
+    const size_t ol = size_t(std::clamp(o.line, 0, partLines[size_t(o.part)] - 1));
+    const uint8_t ch = uint8_t(lineChannel[size_t(o.part)][ol]);
+    const size_t ot = size_t(lineTrack[size_t(o.part)][ol]);
     const uint32_t a = tick(o.on), b = std::max(a + 1, tick(o.off));
-    if (!o.lyric.empty()) { trk[size_t(o.part) + 1].push_back({a, 3, meta(5, o.lyric)}); ++lyrics; }
-    trk[size_t(o.part) + 1].push_back({a, 4, {uint8_t(0x90 | ch), uint8_t(o.key), uint8_t(std::clamp(o.vel, 1, 127))}});
-    trk[size_t(o.part) + 1].push_back({b, 0, {uint8_t(0x80 | ch), uint8_t(o.key), 0}});
+    if (!o.lyric.empty()) { trk[ot].push_back({a, 3, meta(5, o.lyric)}); ++lyrics; }
+    trk[ot].push_back({a, 4, {uint8_t(0x90 | ch), uint8_t(o.key), uint8_t(std::clamp(o.vel, 1, 127))}});
+    trk[ot].push_back({b, 0, {uint8_t(0x80 | ch), uint8_t(o.key), 0}});
   }
   // (a note played again before its sounding one is over: the earlier one let go there)
   smf->clear();
@@ -1239,6 +1549,17 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     }
     std::snprintf(b, sizeof b, "; %d syllables, %zu fermatas, %zu tempo changes", lyrics, fermatas.size(), tmap.size());
     *log += b;
+    for (size_t pi = 0; pi < parts.size(); ++pi)
+      if (partLines[pi] > 1) {
+        std::string who;
+        for (int l = 0; l < partLines[pi]; ++l) who += std::string(l ? ", " : "") + lineVoice(pi, l) + " ch " + std::to_string(lineChannel[pi][size_t(l)] + 1);
+        std::snprintf(b, sizeof b, "; %s in %d lines, a singer each (%s)", parts[pi].name.c_str(), partLines[pi], who.c_str());
+        *log += b;
+      }
+    if (lent > 0) {
+      std::snprintf(b, sizeof b, "; %d syllables lent to the lines without words", lent);
+      *log += b;
+    }
   }
   return true;
 }

@@ -365,7 +365,7 @@ class BowPlayer : public BassPlayer {
   // (a plucked stopped string: the finger's loss, begun once the pluck has left the finger: in s, at this rate (1/s))
   double pizzLossIn_[4] = {-1, -1, -1, -1}, pizzLoss_[4] = {};
   double vibScale_ = 1, vibDelay_ = 0, shortVib_ = 0;
-  double handVib_[4] = {}, offT_[4] = {}, aimBase_[4] = {};  // (each string's vibrato depth, s since its bow left, its pitch
+  double handVib_[4] = {}, offT_[4] = {}, aimBase_[4] = {}; double handSince_ = 1e9;  // (each string's vibrato depth, s since its bow left, its pitch
                                                              // less the vibrato: the hand shaking on after the note)
   // A practised slur (src/slurs.h, read for the bow: the left hand's speed; the bow's speed,
   // pressure and place at the change; a crossing's overlap and the new string's pick-up).

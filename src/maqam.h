@@ -21,6 +21,9 @@ namespace pajupilli {
 struct KeyTuning {
   bool on = false;
   double cents[12] = {};  // by pitch class (0 = C), against equal temperament
+  // (a named maqam's: its tonic's pitch class and its name, for those who play in its steps: src/sing_tarab.h)
+  int tonic = -1;
+  const char* maqam = "";
 };
 KeyTuning& keyTuning();
 inline bool tunedToMaqam() { return keyTuning().on; }

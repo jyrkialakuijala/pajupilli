@@ -29,6 +29,9 @@ struct JoinNote {
   bool trill = false;     // inside a trill (its own ways: left alone)
   bool repeat = false;    // a portato group's repeated note (shaped by its own rule: left alone)
   int vel = 64, velBefore = 64;
+  // A bowed Baroque solo's phrase, how its beats' quick notes are bowed (JoinStyle::kBaroqueBow; the director's draw):
+  // 0 the beat's in one bow, 1 slurred in pairs, 2 each its own, 3 three slurred and one its own.
+  int bowPattern = 0;
 };
 // Per note, a Join.
 std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style);

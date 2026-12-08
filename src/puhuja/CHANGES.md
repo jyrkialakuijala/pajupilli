@@ -180,6 +180,33 @@ A change with no entry here is a mistake.
   above. Judged by: puhuja's search on speech (not an independent gate). Here: the lead singer's tests pass; a line
   full of m, n, ng and the German line sung, old against new: the levels within 0.1 dB, the difference signal -1.3
   and -2.2 dB under them. Heard (both lines, old against new): "knobs are ok" (2026-12-07): kept.
+- 49 more 2026-12-08 (the author: "copy puhuja knob changes to pajupilli"): the values of puhuja's `191ac4c`
+  ("Forced-choice knob search, pass 2, knobs 703-753 deployed, both voices"; its message counts 51 moved, its diff
+  changes 49 values), copied by name from `cf79e3f`: each changed knob's old value checked equal to this copy's first
+  (all 49; LINE_AH_W stands twice, both changed). Files: line.cc (1), puhuja.cc (42 knobs, 43 places), string.cc (1),
+  tuned_defaults.h (5). Nothing else changed upstream in the sources. Checked: of the 3799 knobs in 191ac4c every one
+  equals this copy's but this copy's own (STRING_BULGE, STRING_BULGE_HZ). Motivation as above. Judged by: puhuja's
+  search on speech (not an independent gate). Here: the lead singer's, sing_line's and voice_oohs's tests pass; the
+  German line and the m/n/ng line sung, old against new: levels +0.15 and -0.17 dB. Listening:
+  `listen/1208/knobs753-{de,nasal}-{before,after}.wav`. Heard: "this is good" (2026-12-08): kept.
+- 47 more 2026-12-08 (the author: "copy the latest knobs from ~/puhuja"): puhuja's deployment of knobs 754-800
+  ("force2-754-800", forced-choice pass 2; ref/opt/HISTORY.md 2026-12-08T09-45), not yet a commit of puhuja's: the
+  values standing uncommitted in its sources at 09:45 on top of `191ac4c`, its pops check still running then. Copied by
+  name, each changed knob's old value checked equal to this copy's first (all 47). Files: english.cc (7), line.cc (2),
+  puhuja.cc (36), tuned_defaults.h (2). Checked: of the 3799 knobs in puhuja's sources every one equals this copy's but
+  this copy's own (STRING_BULGE, STRING_BULGE_HZ). Motivation as above. Judged by: puhuja's search on speech (not an
+  independent gate). Here: the lead singer's, sing_line's and voice_oohs's tests pass; the German line and the m/n/ng
+  line sung, old against new: levels -0.09 and +0.12 dB. Listening: `listen/1208/knobs800-{de,nasal}-{before,after}.wav`.
+  Heard: "they are ok after" (2026-12-08): kept. Puhuja committed it unchanged as `0f54abf` (the copy's knobs checked equal to it). Should puhuja revert or change the deployment before committing it, this entry follows it.
+- 69 more 2026-12-08 (the author: "copy the latest knobs from ~/puhuja"): the values of puhuja's `17750ae` ("Forced-choice
+  knob search, pass 2, knobs 801-869 deployed, both voices"), copied by name from `0f54abf`: each changed knob's old value
+  checked equal to this copy's first (all 69). Files: english.cc (4), puhuja.cc (54), string.cc (1), tuned_defaults.h
+  (10). Checked: of the 3799 knobs in 17750ae every one equals this copy's but this copy's own (STRING_BULGE,
+  STRING_BULGE_HZ). Motivation as above. Judged by: puhuja's search on speech (not an independent gate). Here: the lead
+  singer's and sing_line's tests pass; voice_oohs's "a slower onset than the aahs" fails (oohs 125 ms, aahs 127 ms) with
+  the old knobs as with the new: the other sessions' work in the tree, not these. The German line and the m/n/ng line
+  sung, old against new: levels +0.35 and -0.10 dB. Listening: `listen/1208/knobs869-{de,nasal}-{before,after}.wav`.
+  Not heard yet.
 
 ## How it is built
 
@@ -655,6 +682,168 @@ What to try in speech.
 - Judged by: pajupilli's `-singer-intonation` practice (the ear off, the miss of each held note before and after)
   and the singer's tests.
 - For puhuja: as it is (an API for a host that knows its voice's tension by more than the pitch).
+
+### 2026-12-08: the first breath in, given (Synth::setFirstBreath)
+- Motivation: pajupilli's singer sings each phrase on a new Synth, so every breath in was the speaker's first: the
+  same 0.47 s from rest to full, before a two-note phrase as before a twelve-second one. The singer plans its
+  breaths by the air the phrase to come needs (SingerDesign.md 4.3, 6.6) and must say how long and how deep.
+- Change: `puhuja.h/.cc`: `setFirstBreath(ms, cm3)`: the first breathPoint takes `ms` in place of its own length,
+  and the lungs begin `cm3` under full (so the inhale's rate, and with it its noise, is the air over the time).
+  Not called: as before. Speech unchanged.
+- Judged by: the singer's breath lengths in its trace; listening pairs.
+- For puhuja: as it is.
+
+### 2026-12-08: sung, a vowel before a nasal keeps the velum shut to the last
+- Motivation: the line tract opens the velum part way through a vowel before m, n, ŋ for a share of the vowel's
+  length (speech's nasalization, English's). A sung vowel is held: "lu-" of "lumière" fell 9 dB through its half
+  second, a vowel held 1.6 s before an m was nasal for most of a second; and the sung languages (French above all,
+  where a nasal vowel is another word) keep the vowel oral.
+- Change: `Synth::setSungNasalLead(ms)` (puhuja.h, `sungNasalLeadMs_`); in puhuja.cc's event planning, when set, a
+  vowel before a nasal consonant keeps the port shut and opens it to LINE_ANTICIP_NASAL's share over the last `ms`
+  only; a nasal vowel (Shape::nasal) keeps its own port. Not called: as before. Speech unchanged.
+- Judged by: the raw voice's level through "vers la lu-miè-re" (the u steady before the m); listening pairs.
+- For puhuja: as it is (a singing mode's call).
+
+### 2026-12-08: a pause shorter than its own wait no longer stops the breath for good
+- Motivation: a pause's event waits 40 ms after a final voiceless fricative (60 after a plosive) and then stops the
+  breath over 80 ms. Speech's pauses are longer; a singer's articulation rest of 45 ms inside a phrase is not, and
+  the event came after the next sound's own beginning (its lead into the pause): the breath stayed at nothing until
+  some later sound asked for it. Après un rêve's "in-con-" (after the devoiced r of "splendeurs") was a second of
+  silence, "l'au-" a quarter (the owner, 2026-12-08: "in 'inconnues' the female singer has a hickup").
+- Change: puhuja.cc emit(): the waiting event's time is kept (`pauseCutT_`, `pauseCutT0_`, puhuja.h); when the next
+  sound that is not a pause is emitted and the event is due later than 45 ms before it, the event is moved to there
+  (not before the pause's beginning). A pause longer than the wait plus 45 ms: unchanged, so speech is.
+- Judged by: the raw voice's level through the phrase with the singer's rests under 60 ms made again
+  (PJ_SINGER_REST_LEAST_MS=20): no silent syllable.
+- For puhuja: as it is.
+
+### 2026-12-08: the sounds of Spanish and Portuguese for the IPA reader (Synth::setIpaIberian)
+- Motivation: pajupilli's singer sings Spanish and Portuguese words (the owner, 2026-12-08: "sing in Spanish and
+  Portuguese"), read by rule in src/lyrics_iberian.cc into IPA and given their articulation by `Synth::ipaSounds`.
+  Four of their frequent sounds the reader did not have: β (Spanish b, v between vowels) was not read at all, ʝ
+  (Spanish y, ll) neither, ɾ (the single r of both languages) was the untrilled r of the table, as long as any r,
+  and ɨ (European Portuguese's unstressed e) was read as i.
+- Change: `puhuja.h`: `Synth::setIpaIberian(bool)` (`ipaIberian_`, off by default). `puhuja.cc`
+  `pushCodepoint`, when it is on: β is the approximant ʋ made at the lips (`LINE_BETA_X` 0.97); ʝ is ç's voiced
+  partner, ʒ at the hard palate in i's shape at 0.6 of its level (`LINE_PALATAL_VOICED_LEVEL`); ɾ is the trilled
+  r held for one contact of the tongue tip only (`Shape::trill` 1 with `Shape::ms`, `LINE_TAP_MS` 44: the trill's
+  first contact, a quarter cycle in at 26 a second, is over by 37 ms); ɨ is i's tongue half way to the neutral
+  vowel's (`LINE_BARRED_I_MIX` 0.5). Speech and the other languages' readers: unchanged (none of them sets it;
+  the symbols read as before).
+- Judged by: the singer's raw sounds on a Spanish line (PJ_SINGER_RAW_AT): the ɾ of "Morena" 44 ms long with
+  one dip of the level (15 dB under the vowels for some 40 ms), the rr of "Sierra" (pajupilli gives the trilled
+  r 80 ms) two dips. β, ʝ and ɨ not yet heard by the owner, and not measured against speakers.
+- For puhuja: these would be plain rows of the IPA reader for a Spanish and a Portuguese LangReader (with the
+  lexicon tables the other languages have); the tap's length belongs with the trill's knobs.
+
+### 2026-12-08: the trained singer's throat (Synth::setSingTract, VocalTractLine::setPiriform)
+- Motivation: the owner, 2026-12-08: "perhaps there are more possibilities for 'head resonances' than the nasal
+  resonances, since the singing sounds still like it is throaty and not full classical singing". Measured on the
+  lead singer (pajupilli's research/singer_head_resonance.md): the speech-fitted shapes give the larynx tube
+  0.26 to 1.0 cm^2 by the vowel and the space above it 1.0 to 1.7 cm^2 on "ah" (3 to 4.6 times the tube; the
+  tube rings as its own resonator from about 6 times, Sundberg 1974), with "ah"'s tongue root 0.64 cm^2 from the
+  back wall. The baritone's third to fifth resonances lay at 3.0, 3.5 and 4.2 kHz with no cluster, and the first
+  near 800 Hz on every vowel: the narrow pharynx and raised first resonance of a throaty voice (Laukkanen,
+  Björkner & Sundberg 2006). Speech wants its fitted shapes; a classical singer holds the throat otherwise.
+- Change: `puhuja.h`: `Synth::SingTract` and `Synth::setSingTract` (members `sing_`, `singOn_`, `singVelum_`,
+  last in the class). `puhuja.cc`: `singThroat()`, called after `epilarynx()` at its three places when the
+  setter was given anything: the larynx tube at one area on every vowel (`epiArea`) and its length (`epiLen`), the
+  space above it at least `hypoArea` over `hypoLen`, the pharynx and a vowel's narrowing lying in the pharynx no
+  narrower than `rootArea`; and the velum's port given to the line at least `velum` cm^2 while the mouth is open
+  (nothing of it under a consonant's narrowing of 0.3 cm^2, all from 1 cm^2). `line.h`, `line.cc`:
+  `VocalTractLine::setPiriform`, the piriform side branch (the one LINE_PIRIFORM_HZ makes) for one voice.
+  All at 0 by default: speech and every singer that does not call it are bit for bit as before (checked on the
+  singer's dry voice).
+- Judged by: the tract's resonances computed from the traced area functions (PUHUJA_CAVITY_TRACE), and the
+  sung voice's partials. Baritone "ah" at D3, the tube 0.45 cm^2 over 3.2 cm, the space 6 cm^2 over 3 cm, the
+  root 1.2 cm^2, the larynx 1 cm lower: the resonances 565, 1330, 2785, 3730 Hz (before 790, 1280, 2985, 3490,
+  4185), the third 2 dB over the first in the tract's own gain (before: 6 under). Not yet heard.
+- For puhuja: as it is, a voice setting; the areas would belong to a voice preset's own table.
+
+### 2026-12-08: the folds' drive for one voice (Synth::setFoldDrive)
+- Motivation: with STRING_KAPPA 0.42 (the share of the air's pressure on the folds' surfaces that moves them,
+  fitted for speech) the singer's folds open to 0.03-0.05 cm^2 and pass a mean 30 to 60 cm^3/s at a sung mezzo
+  forte, peaks of 80 to 150: a quarter of what singers' flow glottograms show (mean 100-200 cm^3/s, peaks
+  200-800), which in a teacher's terms is a tight, small-flow voice. Its flow falls 13 to 17 dB an octave, and
+  the ring a classical voice has near 3 kHz has little to stand on, whatever the tract does.
+- Change: `folds.h` `VocalFolds::Input::drive`, `larynx.h` `LarynxControl::drive`, `larynx.cc` (passed on),
+  `string.cc` (the string folds use it in place of STRING_KAPPA when >= 0), `puhuja.h` `Synth::setFoldDrive`
+  (`foldDrive_`, last in the class), `puhuja.cc` (`lc.drive`). -1 by default: the knob's, bit for bit as before.
+- Judged by: the glottal area and flow (PUHUJA_STRING_TRACE) and the sung partials: at 1.0 the baritone's A2
+  opens to 0.15 cm^2, peak flow 336 and mean 135 cm^3/s, the flow's 1.6-3.2 kHz octave 8 dB stronger against its
+  fundamental; over a whole song the strongest partial of 2-4 kHz against the strongest below (Omori's singing
+  power ratio) -19 dB for -25, the pitch as accurate. Uneven from note to note on single held notes (one E3 lost
+  its highs). Not yet heard.
+- For puhuja: a per-voice knob beside the fold mass; speech keeps the fitted value.
+
+### 2026-12-08: the cover, and the shape as it is sung (Expr::cover, Synth::setShapeProbe)
+- Motivation: the lead singer's resonance aims (SingerDesign.md 4.2 rows R1, R2; section 12 row 5): a trained
+  singer places the tract's first resonance against the note's partials by the mouth's shape. `Expr::open` could
+  only raise it (the vowel towards "ah"); nothing lowered it, which is what a man's voice does through its
+  passaggio (the vowel closed and rounded, the larynx let down: the cover) and what any voice needs to step a
+  resonance down off a partial. And the singer's practice needs the tract's shape as it is sung, to compute its
+  resonances (before: only as text on stderr, PUHUJA_CAVITY_TRACE).
+- Change: `puhuja.h` `Synth::Expr::cover` (last in the struct, 0 by default), `exprCover_`, `struct ShapeProbe`,
+  `setShapeProbe`, `shapeProbe_` (the members last in the class); `puhuja.cc`: the expression line carries
+  `cover`; in the shape's path, after `tall` and before `front`: the lips' opening x LINE_COVER_LIP (0.5) and
+  their tube x LINE_COVER_LEN (1.4), the mouth's cavity x LINE_COVER_ORAL (0.85) at 1, and the tract
+  LINE_COVER_LOW (0.6) cm longer (the larynx let down); the probe takes the time, the length and the 44 areas
+  every 10 ms where the cavity trace prints them (reads only). With no expression line, or `cover` 0 and no
+  probe set: nothing is computed, speech and the singer's default voice bit for bit as before (checked against a
+  build without the lines).
+- Judged by: the tract's first resonance computed from the probed shapes (chain matrices, as the voice coach's
+  transfer function): the baritone's "ah" 547 Hz as sung, 485 Hz with the cover at 1, 613 Hz with `open` at 1.
+  Not yet heard.
+- For puhuja: `cover` as a vowel-colour control beside `open`; the probe as a debug API in place of the trace's text.
+
+### 2026-12-08: the registers as mechanisms: the folds' thickness and coupling (Expr::thin, Expr::squeeze)
+- Motivation: the string folds closed for 0.31 to 0.35 of the cycle at every pitch, level and voice
+  (research/singer_head_resonance.md): a register was the folds' mass by pitch and nothing else, a falsetto
+  could not be asked for, and a fortissimo's source had the same shape as a pianissimo's. Found on the way:
+  the closed share is set by the contact's stiffness against the fold's own (a fold at rest on the midline
+  spends its time either side by the two stiffnesses) and by the two layers' phase lag; the rest gap scaled
+  (setAdduction, Expr::adduct) hardly moves it, the gap being a few micrometres; and a lower layer pressed
+  past the midline stops the folds outright, a shut lower layer feeling no lung pressure in this model.
+- Change: `folds.h` `VocalFolds::Input::restLow, restTop` (cm added to each layer's rest width), `depth` (x the
+  medial surface's depth for the air), `shear` (x the layers' coupling), `collision` (x the contact's
+  stiffness); `string.cc` uses them (each only when it differs from its neutral value). `larynx.h`
+  `LarynxControl::thin, squeeze`; `larynx.cc` `FoldLarynx::step` turns the two into the five (knobs
+  `LARYNX_M2_MASS` 0.7, `LARYNX_M2_APART` 0.007 cm, `LARYNX_M2_CLOSE` 0.8, `LARYNX_M2_DEPTH` 0.7,
+  `LARYNX_M2_SHEAR` 1, `LARYNX_M2_COLL` 2; `LARYNX_SQ_SHEAR` 0.35, `LARYNX_SQ_COLL` 0.5, `LARYNX_SQ_APART`
+  0.001 cm): thin, the thin fold (less mass, the lips parallel and a little apart, a stiffer and briefer
+  contact); squeeze, the vocalis' work (the layers coupled more loosely, so that the upper lips part later than
+  the lower meet, and the contact a little softer; on the thin fold it closes the lips' distance). `puhuja.h`
+  `Synth::Expr::thin, squeeze` (last in the struct; `exprThin_`, `exprSqueeze_`), `puhuja.cc` (interpolated
+  with the expression line, to `lc.thin`, `lc.squeeze`). Both 0 by default and with no expression line:
+  the folds' step then takes the same path with the same numbers as before (checked: a tree with these code
+  paths removed renders the same samples; see the entry's end).
+- Judged by: the glottal area and flow (PUHUJA_STRING_TRACE). A baritone's D3 from pp to ff with the squeeze by
+  the level: the closed quotient 0.31, 0.31, 0.38, 0.41, 0.44 (as built 0.33 to 0.35), the flow's first
+  harmonic over its second 15.4 -> 10.6 dB (14.9 -> 14.7), over its fourth 33.0 -> 18.5 (31.2 -> 25.0), the
+  normalised amplitude quotient 0.18 -> 0.08 (0.17 -> 0.14). A tenor's E4 to C5 thin with no squeeze: closed
+  quotient 0.00 to 0.12, a leak of 3 to 7 cm^3/s, the first harmonic 13 to 23 dB over the second (10 to 15
+  thick). Tried and left: the thin fold's layers coupled twice as stiffly (the folds start 0.6 s late or not
+  at all), the lower lip alone drawn back or the upper alone (they do not start), the contact softened to 0.17
+  for the squeeze (the closed quotient 0.49, but the voice's 2-4 kHz 10 dB weaker against the rest: a soft
+  contact closes gently). Not yet heard.
+- For puhuja: a voice-quality control beside creak and breathiness (a falsetto, a pressed or flow phonation);
+  speech uses neither.
+
+### 2026-12-08: a leap in the pitch line (Synth::setPitchSpeed, Shape::heldFrom, heldTo)
+- Motivation: a yodel's flip between the registers is a leap with no glide. Between two sung vowels with no
+  consonant between them ("ri-a") the pitch line moved from the first vowel's last keyframe (at 0.75 of it) to
+  the second's first (at 0.25): a glide of 250 ms for a fifth, whatever the singer asked (measured: 1.8
+  semitones still to go 120 ms into the note). The plan's speed limit for the pitch (PLAN_F0VMAX, 3.3 octaves
+  a second) is a speaker's as well.
+- Change: `puhuja.h` `Synth::Shape::heldFrom, heldTo` (the shares of a vowel between which its keyframes
+  stand; -1: 0.25 and 0.75, as built) and `Synth::setPitchSpeed` (`planPitchVmax_`; -1: the knob's);
+  `puhuja.cc`: the vowel's keyframes at those shares, with a second keyframe 10 ms inside a moved end (the line
+  through two keyframes at one value does not swing out before the leap or past it), and the plan's speed
+  limit for the pitch line. Unset by default: the same calls with the same numbers as before.
+- Judged by: the sung pitch every 10 ms round the flip (a tenor's G4 to C4 on "ri-a"): at the old pitch to 10 ms
+  before the note, at the new one 40 ms into it (before: 5 semitones off at its beginning, 1.8 off 120 ms in).
+  Not yet heard.
+- For puhuja: as it is; a speaker has no use for it.
 
 ## The form of an entry
 
