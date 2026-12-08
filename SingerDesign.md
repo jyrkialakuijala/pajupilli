@@ -1709,7 +1709,8 @@ new [O]: a before and after renders the commit before.
      checked again, 6 breaths at most. Après un rêve: one breath added, before the first "Hélas!" at 1:42 (the
      phrase "lueurs divines entrevues, Hélas!" would have ended at 0.07 of the lungs; now 0.16 and 0.29); the
      12.6 s phrase at 2:30 ends at 0.19 and stays whole. Gute Nacht: none needed. `PJ_SINGER_AIR_LOG=1` prints it.
-   - Built 2026-12-08, not yet heard: **the phrase's last sound on the written cut-off** (8.1; `PJ_SINGER_CUTOFF` 1,
+   - Built 2026-12-08, heard 2026-12-09 on Gute Nacht with the next two ("gute_step4_after.wav is ok") and on the
+     hymn's quartet ("saints_step4_after.wav is ok"): **the phrase's last sound on the written cut-off** (8.1; `PJ_SINGER_CUTOFF` 1,
      0: as before). The last note was asked its written length and never checked: its word ended up to 130 ms short
      (Après un rêve: 124 ms on average, up to 316), so four singers on one chord stopped 72 ms apart on average
      (the hymn, worst 127). The silent rehearsal now corrects the last note's length as it corrects the beats: phrase
@@ -1718,7 +1719,7 @@ new [O]: a before and after renders the commit before.
      vowel onset against the beat, vowel end and last sound against the written end) and the syllables' texts.
      Measured with it: vowels on their beats within 4.3 ms everywhere; a quartet's first consonants begin within
      7 ms of each other (they are the same sounds of one speaker, and the clock is shared).
-   - Built 2026-12-08, not yet heard: **no consonant louder than its vowel** (13; `PJ_SINGER_CONS_CAP_DB` 0, 99:
+   - Built 2026-12-08, heard 2026-12-09 on Gute Nacht ("is ok"): **no consonant louder than its vowel** (13; `PJ_SINGER_CONS_CAP_DB` 0, 99:
      none). An s or z before a soft vowel stood up to 13 dB over that vowel in its loudest 10 ms ("soll", "selbst"
      in Gute Nacht; "l'au-" in Après un rêve 11 dB): 35 of 265 syllables in Gute Nacht, 16 of 108 in Après un rêve.
      Where a consonant's 10 ms level is over its own syllable's vowel (the median), it is eased to it, the gain
@@ -1735,9 +1736,45 @@ new [O]: a before and after renders the commit before.
      recogniser makes up text on singing it does not follow (subtitle credits), so low numbers say little about
      which sounds fail; the French speaker itself is heard poorly, which is puhuja's reader's to look at first.
      Crowded consonants: 7 in Gute Nacht (at 37.3 s 89 % of the note before), 1 in Après un rêve.
-   - Step 4, still open: the rehearsal's check of the gesture speed (6.7); doubled consonants in Italian and
-     Latin (`LyricSyl::codaMs`), the "ts" that leaves the next note quiet; the crowded consonants are found but not
-     yet shortened; the words' numbers have no pass mark yet.
+   - Built 2026-12-08, heard 2026-12-09 on Gute Nacht ("is ok"): **the consonants fit before their beats** (6.7; `PJ_SINGER_CONS_ROOM` 0.5,
+     `PJ_SINGER_CONS_QUICK` 0.6; 0: never). Consonants that take over half of the time from the note before's beat
+     are asked quicker in the rehearsal, down to 0.6 of their length, and the phrase is rehearsed again: "men-(a)
+     Strauss" in Gute Nacht 89 % -> 62 % of the note before; the others (7 in Gute Nacht, 1 in Après un rêve, 2
+     in the hymn) to the half.
+   - Built 2026-12-08, heard 2026-12-09 ("italian doubles is ok"): **Italian's doubled consonants, and Latin's the Italian way**
+     (src/lyrics.cc; `PJ_LYRICS_IT_GEM_STOP_MS` 150, `PJ_LYRICS_IT_GEM_MS` 110; 0: a single consonant's 70 ms), held
+     through `LyricSyl::codaMs` as Finnish's are. Measured (the silence before the next vowel): "no-te" 55 ms,
+     "not-te" 50 -> 130 ms.
+   - Looked at, 2026-12-08, nothing changed: **"ts"**. German z before a vowel ("zu", "Zahn" against "du", "dann",
+     "tu", "Tann" on one pitch): the vowel after it comes at its level at once, "zu" 2 dB under "du" and "tu" over
+     the whole vowel, "Zahn" level with "dann". A closing n-t-s ("saints") takes 210 ms of its note, the next
+     vowel at its level within 20 ms. No note left quiet was found.
+   - The words' check, more (2026-12-08): the recogniser hears each phrase three times (0.25, 0.4, 0.6 s around
+     it) at temperature 0, a word counted by its share: one hearing moved the hymn's count by a quarter, a whole
+     phrase taken or lost. The gesture's speed (6.7): notes on a new pitch under 65 ms (the folds' 65 to 80 ms for
+     a step of pitch, Sundberg 1979); none in the Lieder, none in the hymn (its ornaments' notes are 67 to 70 ms).
+     The pass marks: vowels and phrase ends within 30 ms, no consonant over its vowel by more than 2 dB, none
+     taking over 55 % of the note before, none faster than its row, and the sung words heard at least 0.7 as often
+     as the same words spoken (`--pass-words`); the tool ends with the marks missed, its exit status 1 with any.
+     Now: the hymn's mezzo 43 % sung against 93 % spoken (0.46), Gute Nacht 28 % against 63 % (0.44), Après un rêve
+     4 % against 18 %: the words' mark is missed in all three, the others kept but one crowded cluster. The hymn's
+     count was 59 % with the cut-off, the cap and the quicker consonants all off; with four phrases that is one or
+     two phrases' difference and not yet told apart from the recogniser's chance. Open after step 4: why the sung
+     words are heard half as often as the spoken ones, and French's reader.
+   - Built 2026-12-08, the French nose heard 2026-12-09 (shut, 0.02, 0.05 on Après un rêve: "fr_0.02.wav sounds the
+     best of three"; the default stays 0.02), the rest not yet heard, on the owner's question ("could it be that female french singing is slightly
+     more nasal than italian or germanic") and notes: **the nose by the tradition** (`JazzSinger::noseOpen`,
+     puhuja's `SingTract::velum`): the port to the nose left a little open through the vowels in French, classical
+     `PJ_SINGER_FR_NOSE` 0.02 cm^2 (the nasal consonants' port is 0.25), chanson, pop and jazz
+     `PJ_SINGER_FR_NOSE_POP` 0.08 (heard 2026-12-09 with the plain throat on Après un rêve, shut, 0.04, 0.08: "0.08
+     seems ok"; it was 0.04); blues, gospel and soul `PJ_SINGER_SOUL_NOSE` 0.03; the others shut. Every voice
+     of the tradition, a woman's port smaller with her head. Measured on Après un rêve's mezzo: 300-700 Hz -0.4 dB
+     at 0.02, -0.7 dB at 0.05, the bands over 700 Hz +0.2 to +0.9. The nasal vowels still have the velum down
+     through the whole vowel; the classical way (late in the vowel) is not built.
+     **Twang** for blues, gospel and soul, heard 2026-12-09 (plain, twang, twang and nose on the hymn's mezzo in
+     the gospel manner: "with twang and nose is good for gospel"; both stay on) (`JazzSinger::twang`, `PJ_SINGER_TWANG` 0.3 cm^2; 0: none): the larynx
+     tube narrowed with the larynx where speech has it (`SingTract::epiArea`). Measured (the hymn's mezzo in the
+     gospel manner): 1.5-2.5 kHz +2.1 dB, 2.5-4 kHz +3.8, 4-8 kHz +6.1, 300-700 Hz -1.0, the level +0.9 dB.
    - 2026-12-08, not yet heard: **a choir's vibrato** (`PJ_SINGER_CHOIR_VIB` 0.55 of a soloist's extent for one of
      three lead singers or more, `PJ_SINGER_DUET_VIB` 0.85 for one of two; JazzSinger::setEnsemble from
      src/midifile.cc). Measured on a three-voice round, the soprano: 15.2 -> 7.9 cents either way.

@@ -198,7 +198,7 @@ double headOpenOf(bool throat) {
   return k >= 0 ? k : throat ? 0.05 : 0.1;
 }
 
-void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float larynxCm = 0, double throat = 0) {
+void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float larynxCm = 0, double throat = 0, double nose = 0, double twang = 0) {
   static const bool kWoman = knobD("PJ_SINGER_WOMAN", 1) > 0;
   static const float kBlendAdd = float(knobD("PJ_SINGER_BLEND_ADD", 0));  // (a trial knob: the voice moved along the male-female line)
   if (vt.woman != 0 && kWoman) s.setVoiceBlend(vt.woman + kBlendAdd);
@@ -315,6 +315,16 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   static const float kDrive = float(knobD("PJ_SINGER_DRIVE", -1)), kDriveW = float(knobD("PJ_SINGER_DRIVE_WOMAN", -1));
   if (kDrive >= 0) s.setFoldDrive(kDriveW >= 0 ? kDrive + (kDriveW - kDrive) * std::clamp(vt.woman, 0.0f, 1.0f) : kDrive);
   const double kThroat = throat;
+  // (a manner's own colour on a throat left as the speaker's or trained: nose, the port to the nose left this far
+  // open through the vowels (cm^2; French, soul: JazzSinger::noseOpen); twang, the larynx tube narrowed to this
+  // (cm^2; soul, gospel: JazzSinger::twang), only where the throat is not the trained one, which has its own tube)
+  if (kThroat <= 0 && (nose > 0 || twang > 0)) {
+    const double w = std::clamp(double(vt.woman), -0.2, 1.2), ax = 1 - 0.25 * w;
+    Synth::SingTract t;
+    t.velum = float(nose * ax);
+    if (twang > 0) t.epiArea = float(twang * ax);
+    s.setSingTract(t);
+  }
   if (kThroat > 0) {
     static const double kEpiA = knobD("PJ_SINGER_EPI_A", 0.45), kEpiL = knobD("PJ_SINGER_EPI_L", 3.2);
     static const double kHypoA = knobD("PJ_SINGER_HYPO_A", 6.0), kHypoL = knobD("PJ_SINGER_HYPO_L", 3.0);
@@ -329,7 +339,7 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
     // the women's voices have)
     static const double kHypoAW = knobD("PJ_SINGER_HYPO_A_WOMAN", 3.0);
     t.hypoArea = float((kHypoA + (kHypoAW - kHypoA) * std::clamp(w, 0.0, 1.0)) * ax), t.hypoLen = float(kHypoL * lx);
-    t.rootArea = float(kRootA * ax), t.velum = float(kVelum * ax);
+    t.rootArea = float(kRootA * ax), t.velum = float((kVelum + nose) * ax);
     t.piriHz = float(kPiriHz / lx), t.piriCm3 = float(kPiriCm3 * ax * lx), t.piriNeck = float(kPiriNeck * ax), t.piriQ = float(kPiriQ), t.piriAt = float(kPiriAt * lx);
     s.setSingTract(t);
   }
@@ -565,6 +575,30 @@ bool wayOf(int vi, int kind, int from, int interval, double ms, JazzSinger::Way*
 }  // namespace
 
 bool singerThroatOn() { return throatKnob() != 0; }
+
+// The port to the nose through the vowels, by the tradition (the owner, 2026-12-08: "could it be that female french
+// singing is slightly more nasal than italian or germanic", and on gospel, soul and R&B: "slight nasal coupling as
+// an expressive color"). French has nasal vowels that carry meaning, and its singers' velum is not held as high
+// between them as an Italian's or a German's: sung in the classical school a little, PJ_SINGER_FR_NOSE 0.02 cm^2
+// (the nasal consonants' port is 0.25), in chanson, pop and jazz more, PJ_SINGER_FR_NOSE_POP 0.08 (the owner,
+// 2026-12-09, of shut, 0.04 and 0.08 with the plain throat: "0.08 seems ok"; it was 0.04); blues, gospel
+// and soul PJ_SINGER_SOUL_NOSE 0.03. Every voice of the tradition, not the women alone: a woman's port is smaller
+// with her head (voice()). Italian, German and the others: shut, as before. 0: shut.
+double JazzSinger::noseOpen() const {
+  static const double kFr = knobD("PJ_SINGER_FR_NOSE", 0.02), kFrPop = knobD("PJ_SINGER_FR_NOSE_POP", 0.08), kSoul = knobD("PJ_SINGER_SOUL_NOSE", 0.03);
+  if (soul_) return kSoul;
+  if (!lyr_.empty() && lang_ == LyricLang::kFrench) return throat() > 0 ? kFr : kFrPop;
+  return 0;
+}
+
+// Twang (blues, gospel, soul: the owner's note, 2026-12-08, "an oral/pharyngeal adjustment above the vocal folds
+// that boosts frequencies around 2-4 kHz, giving the voice brightness, cut, and projection without air escaping
+// through the nose"): the larynx tube narrowed, PJ_SINGER_TWANG cm^2 (0.3; 0: each vowel's own, the speaker's),
+// with the larynx where speech has it. The classical throat has its own narrow tube under a wide space.
+double JazzSinger::twang() const {
+  static const double kTwang = knobD("PJ_SINGER_TWANG", 0.3);
+  return soul_ ? kTwang : 0.0;
+}
 
 double JazzSinger::throat() const {
   if (throatKnob() >= 0) return throatKnob();
@@ -3445,14 +3479,14 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
   // European way: the larynx low, the tract long, dark and round, a vibrato all through the note.
   // The way jazz has from the African traditions: the larynx at speech level (the tract
   // PJ_SINGER_JAZZ_LARYNX cm, -0.5, shorter: brighter, forward, the words' own vowels), the tone
-  // straight and locked, the vibrato an ornament late in a note. (Not here yet: the twang of a
-  // narrowed epilarynx, and nasal colour.)
+  // straight and locked, the vibrato an ornament late in a note. (The twang of a narrowed
+  // epilarynx and the nasal colour: JazzSinger::twang, noseOpen, for blues, gospel and soul.)
   static const float kJazzLarynx = float(knobD("PJ_SINGER_JAZZ_LARYNX", -0.5));
   const bool jazzSchool = style_ == kJazz || style_ == kBebop || style_ == kBallad || style_ == kFolk;
   if (salt_) s.seedNoise(salt_);  // (a second singer: its own breath noise and drift)
   s.seedNose(streamSeed(Stream::kSingerNose, salt_));  // (each singer its own nose: puhuja's LINE_NTREE cells)
   if (gVoiceTry) voice(s, *gVoiceTry, nullptr);
-  else voice(s, kVoices[voice_], &tensionMap(voice_), jazzSchool && !noLevel_ ? kJazzLarynx : iberia_ && !noLevel_ ? iberiaLarynx(*iberia_) : latam_.on() ? float(knobD("PJ_LATAM_LARYNX", 1)) * latam_.m.larynxCm : zh_.kind && !noLevel_ ? zh_.larynx /* (Mandarin: the Chinese manner's forward placement, src/sing_zh.h) */ : russian_ && !noLevel_ ? russian_->larynxCm /* (the Russian choir's and romance's darker placement: src/sing_russian.h) */ : 0.0f, throat());
+  else voice(s, kVoices[voice_], &tensionMap(voice_), jazzSchool && !noLevel_ ? kJazzLarynx : iberia_ && !noLevel_ ? iberiaLarynx(*iberia_) : latam_.on() ? float(knobD("PJ_LATAM_LARYNX", 1)) * latam_.m.larynxCm : zh_.kind && !noLevel_ ? zh_.larynx /* (Mandarin: the Chinese manner's forward placement, src/sing_zh.h) */ : russian_ && !noLevel_ ? russian_->larynxCm /* (the Russian choir's and romance's darker placement: src/sing_russian.h) */ : 0.0f, throat(), noseOpen(), twang());
   if (earOff_) s.setPitchControl(0.0f, 0.5f);  // (the intonation practice: nothing corrected by ear)
   if (fmt_ && (fmt_->force || fmt_->record)) s.setShapeProbe(&fmt_->probe);  // (the resonance aims' practice: src/sing_formant.h)
   // (words read by puhuja's German or Italian reader, src/lyrics.h: the language's own settings on the voice, as

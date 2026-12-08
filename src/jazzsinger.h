@@ -428,6 +428,8 @@ class JazzSinger {
   double lastEnd_ = -1e9;  // when the last phrase's last note ended (s)
   mutable std::vector<double> wantOf_;  // take(): each note's level meant at its middle, dB against the voice's mezzo forte (NaN: none)
   mutable std::vector<double> lmBegin_, lmVowelEnd_;  // take(): where each note's word began (its first consonant) and its vowel ended in the sound (s; -1: not known)
+  double noseOpen() const;  // the port to the nose through the vowels, cm^2 (French, soul; 0: shut)
+  double twang() const;     // the larynx tube narrowed to this, cm^2 (soul, gospel; 0: not)
   mutable std::vector<double> consFit_;  // sing() to take(): each note's opening consonants' length factor (the rehearsal: crowded ones made quicker; empty: 1)
   mutable std::vector<double> sungLen_;  // take(): how long each note's word sounded in the sound it returned, from its vowel's beginning (s; -1: not known)
   int ensemble_ = 1;
