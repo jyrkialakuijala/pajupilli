@@ -281,7 +281,7 @@ Bass::Bass(double fs, const BassSpec& sp)
   // strings' termination in its band equal the grid's there, tools: the bridge probe; 0 until heard). The cello and
   // the bass get theirs (heard x PJ_BANK_LOWGAIN, 0: felt only).
   {
-    static const double kFeel = knob("PJ_BANK_FEEL", 0.7);  // (0.7 with its spectral correction: heard better, 2026-12-07)
+    static const double kFeel = knob("PJ_BANK_FEEL", 0.1);  // (0.7 with its spectral correction heard better on single notes, 2026-12-07; in pieces at 0.7 a 1-1.5 kHz hump, F5 read as its octave, pulled notes: 0.1 "better than 0, could be lower, perhaps 0.05", 2026-12-08: 0.05 itself broke the contrabass A1 (-19 c) and the fiddle E5 (its octave), 0.1 clean)
     const bool violin = &sp == &kViolinSpec || &sp == &kFiddleSpec, viola = &sp == &kViolaSpec, cello = &sp == &kCelloSpec;
     const double kappa0 = violin ? kBankKappaViolin : viola ? kBankKappaViola : cello ? kBankKappaCello : kBankKappaBass;
     if (kFeel > 0) {

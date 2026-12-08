@@ -227,6 +227,9 @@ class JazzSinger {
   // begins together with the lead (within 20 ms) it sings the lead's syllable and follows the lead's
   // play (level, colour, mischief), so the two sing one word in two parts; its own notes elsewhere.
   void follow(const JazzSinger* lead) { lead_ = lead; }
+  // Singers of several parts keep one clock (before setScore): this one takes `first`'s lean (leanClock) instead of
+  // finding its own: on a note the two begin together the same, between them what lies between.
+  void shareClock(const JazzSinger* first) { clockLead_ = first; }
   // The file's pitch wheel on the part: (s from the start of the rendering, cents), in time order, each in force
   // until the next. Sung as it says (PJ_SINGER_BEND, 1; 0: not read, as before 2026-12-04): the pitch line follows
   // it, its steps rounded by the voice as every pitch change is.
@@ -242,6 +245,14 @@ class JazzSinger {
   // notes' beginning, before either vibrato is in, and come in together. Never exactly: each of the two
   // voices' rates wanders (PJ_SINGER_VIB_WANDER, 4 %), and the pull only keeps them near each other. Returns how many.
   static int meet(JazzSinger& a, JazzSinger& b, uint64_t seed);
+  // A quartet's vibrato on the notes it holds together (the owner, 2026-12-08: "if singing in harmony with the same
+  // note in SATB quartet, everyone else can ramp down vibrato amplitude by 20 % but soprano only 5 %"). For three
+  // or four singers: a note of 0.4 s or more through which every other singer sings too (0.7 of it or more) has its
+  // vibrato eased down over its first PJ_SINGER_HARMONY_RAMP seconds (0.5) to PJ_SINGER_HARMONY_VIB (0.8) of its
+  // extent, the highest voice's to PJ_SINGER_HARMONY_VIB_TOP (0.95); a note sung alone or against moving parts keeps
+  // the whole of it. These singers then leave the choir's general share (PJ_SINGER_CHOIR_VIB) aside. Returns the
+  // notes eased. (PJ_SINGER_HARMONY_VIB=0: not done, the choir's share as before.)
+  static int blend(const std::vector<JazzSinger*>& singers);
   std::string range() const;  // "C4-C6"
   int outside() const { return outside_; }  // notes outside the voice's range as sung
 
@@ -325,6 +336,7 @@ class JazzSinger {
   // to a wheel of `hz` whose odometer is 0 at `from`.
   struct Meet { int note; double from, to, hz, pull; };
   std::vector<Meet> meets_;
+  std::vector<float> togetherVib_;  // (blend(): by note, the share of its vibrato's extent it eases to; empty: not one of a quartet)
   bool partnered_ = false;  // (another lead singer in the piece: meet() was called with it)
   // The trained throat's share (0: the plain throat): the classical schools', not jazz's, folk's or a tradition's own
   // manner's (src/jazzsinger.cc throatKnob; PJ_SINGER_THROAT).
@@ -332,6 +344,7 @@ class JazzSinger {
   FinnicManner finnic_;  // (Finnish and Estonian words: the manner, src/sing_finnic.h)
   ZhManner zh_;  // (Mandarin words: the Chinese manner, its tones and ornaments, src/sing_zh.h)
   const JazzSinger* lead_ = nullptr;  // (follow(): the lead this one sings harmony with)
+  const JazzSinger* clockLead_ = nullptr;  // (shareClock(): the singer of another part whose clock this one keeps)
   std::vector<std::pair<double, float>> bend_;  // (setBend())
   float bendAt(double t) const;
   // (follow(): for each note, the lead's note begun with it, -1: none)
@@ -414,6 +427,8 @@ class JazzSinger {
   uint32_t salt_ = 0;
   double lastEnd_ = -1e9;  // when the last phrase's last note ended (s)
   mutable std::vector<double> wantOf_;  // take(): each note's level meant at its middle, dB against the voice's mezzo forte (NaN: none)
+  mutable std::vector<double> lmBegin_, lmVowelEnd_;  // take(): where each note's word began (its first consonant) and its vowel ended in the sound (s; -1: not known)
+  mutable std::vector<double> consFit_;  // sing() to take(): each note's opening consonants' length factor (the rehearsal: crowded ones made quicker; empty: 1)
   mutable std::vector<double> sungLen_;  // take(): how long each note's word sounded in the sound it returned, from its vowel's beginning (s; -1: not known)
   int ensemble_ = 1;
   std::shared_ptr<class HindPlan> hind_;  // (a raga's gestures, src/sing_hindustani.h; null: none)
@@ -421,6 +436,7 @@ class JazzSinger {
   std::shared_ptr<const struct RussianManner> russian_;  // (Russian or Church Slavonic words in the Orthodox choir's or the romance's manner, src/sing_russian.h; null: none)
   std::shared_ptr<class JapanManner> japan_;  // (Japanese words in the min'yÅ or enka manner, src/sing_japan.h; none: as before)
   LatamPlan latam_;    // (a Latin American manner, src/sing_latam.h; kind kNone: the default)
+  mutable bool inSong_ = false;  // (sing(): a phrase of the song, with the head's resonances in the voice; a practice's take is without, as its tables were made)
   mutable bool dry_ = false;  // take(): a silent rehearsal: the voice plans the sounds' times and makes no sound (sing())
   mutable double breathEnd_ = 0;  // take(): where the breath in ends in the sound it returned (s)
   SingManner manner_;  // (setManner: an African choir's manner, src/sing_african.h; kind kNone: the singer as it is)

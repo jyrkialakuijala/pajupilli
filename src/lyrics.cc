@@ -1261,6 +1261,25 @@ std::vector<LyricSyl> lyricSyllables(const std::vector<std::string>& texts, Lyri
     }
   }
   flush();
+  // Italian's doubled consonants, and Latin's the Italian way ("not-te", "ter-ra", "bel-la"; "double consonants both
+  // sounded"): the syllable before closes early on the consonant and holds it into the next note, as Finnish's long
+  // consonants are sung (lyrics_finnic.h). They had a single consonant's 70 ms, and "note" and "notte" were sung
+  // alike. A stop's closure is held PJ_LYRICS_IT_GEM_STOP_MS, 150, another consonant PJ_LYRICS_IT_GEM_MS, 110 (the
+  // singer lets it take 0.45 of the vowel's time at most); 0: the 70 ms.
+  if (lang == LyricLang::kItalian || (lang == LyricLang::kLatin && latinDiction() == LatinDiction::kItalianate)) {
+    static const float kStop = float(knob("PJ_LYRICS_IT_GEM_STOP_MS", 150)), kOther = float(knob("PJ_LYRICS_IT_GEM_MS", 110));
+    for (size_t i = 0; i + 1 < done.size(); ++i) {
+      LyricSyl& y = done[i];
+      if (y.nucleus.empty() || y.coda.empty() || y.wordEnd || y.codaMs > 0) continue;
+      size_t k = i + 1;
+      while (k < done.size() && done[k].nucleus.empty()) ++k;
+      if (k >= done.size() || done[k].onset.empty() || done[k].onset.front() != y.coda.back()) continue;
+      const P c = y.coda.back();
+      const bool stop = c == P::P || c == P::T || c == P::K || c == P::B || c == P::D || c == P::G;
+      const float ms = stop ? kStop : kOther;
+      if (ms > 0) y.codaMs = 70.0f * float(y.coda.size() - 1) + ms;
+    }
+  }
   for (size_t i = 0; i < done.size(); ++i)
     if (done[i].nucleus.empty()) { done[i].nucleus = {P::Schwa}; done[i].text = texts[i]; }
   return done;

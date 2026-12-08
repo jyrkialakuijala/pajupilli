@@ -1709,6 +1709,35 @@ new [O]: a before and after renders the commit before.
      checked again, 6 breaths at most. Après un rêve: one breath added, before the first "Hélas!" at 1:42 (the
      phrase "lueurs divines entrevues, Hélas!" would have ended at 0.07 of the lungs; now 0.16 and 0.29); the
      12.6 s phrase at 2:30 ends at 0.19 and stays whole. Gute Nacht: none needed. `PJ_SINGER_AIR_LOG=1` prints it.
+   - Built 2026-12-08, not yet heard: **the phrase's last sound on the written cut-off** (8.1; `PJ_SINGER_CUTOFF` 1,
+     0: as before). The last note was asked its written length and never checked: its word ended up to 130 ms short
+     (Après un rêve: 124 ms on average, up to 316), so four singers on one chord stopped 72 ms apart on average
+     (the hymn, worst 127). The silent rehearsal now corrects the last note's length as it corrects the beats: phrase
+     ends within 8 ms of the cut-off in the hymn and both Lieder, the quartet's ends 11 ms apart on average (worst 19),
+     for 1 to 1.6 silent passes more a phrase. `PJ_SINGER_LANDMARKS=1` prints each note's landmarks (first consonant,
+     vowel onset against the beat, vowel end and last sound against the written end) and the syllables' texts.
+     Measured with it: vowels on their beats within 4.3 ms everywhere; a quartet's first consonants begin within
+     7 ms of each other (they are the same sounds of one speaker, and the clock is shared).
+   - Built 2026-12-08, not yet heard: **no consonant louder than its vowel** (13; `PJ_SINGER_CONS_CAP_DB` 0, 99:
+     none). An s or z before a soft vowel stood up to 13 dB over that vowel in its loudest 10 ms ("soll", "selbst"
+     in Gute Nacht; "l'au-" in Après un rêve 11 dB): 35 of 265 syllables in Gute Nacht, 16 of 108 in Après un rêve.
+     Where a consonant's 10 ms level is over its own syllable's vowel (the median), it is eased to it, the gain
+     moving over 3 ms each way; the others are untouched. After: 11 and 9 syllables over, by 1.8 dB at most.
+     (Tried and removed: the breath at the consonants' beginning held to the following vowel's. It changed nothing
+     measurable: the loud ones are hisses, not the breath's.)
+   - Built 2026-12-08: **the words' check**, `tools/singerwords.py SCORE` (13, "Words (H3)"; run with a Python
+     that has faster-whisper, puhuja's `stt/venv/bin/python`). It renders the singer dry and alone, then reports the
+     landmarks; the consonants against their vowels; the consonants' room in the note before (over half: crowded);
+     the reach (levels asked outside what the voice has on the key: `reach` line, 3.5 to 4.3 % over, none under,
+     in the Lieder); and the words: a recogniser (whisper large-v3) hears each phrase, and the same words spoken by
+     puhuja, set against the sung text. First numbers: the hymn's mezzo (English) 60 % of the words heard sung,
+     81 % spoken; Gute Nacht (baritone) 25 % sung, 59 % spoken; Après un rêve (mezzo) 4 % sung, 14 % spoken. The
+     recogniser makes up text on singing it does not follow (subtitle credits), so low numbers say little about
+     which sounds fail; the French speaker itself is heard poorly, which is puhuja's reader's to look at first.
+     Crowded consonants: 7 in Gute Nacht (at 37.3 s 89 % of the note before), 1 in Après un rêve.
+   - Step 4, still open: the rehearsal's check of the gesture speed (6.7); doubled consonants in Italian and
+     Latin (`LyricSyl::codaMs`), the "ts" that leaves the next note quiet; the crowded consonants are found but not
+     yet shortened; the words' numbers have no pass mark yet.
    - 2026-12-08, not yet heard: **a choir's vibrato** (`PJ_SINGER_CHOIR_VIB` 0.55 of a soloist's extent for one of
      three lead singers or more, `PJ_SINGER_DUET_VIB` 0.85 for one of two; JazzSinger::setEnsemble from
      src/midifile.cc). Measured on a three-voice round, the soprano: 15.2 -> 7.9 cents either way.
@@ -1737,9 +1766,14 @@ new [O]: a before and after renders the commit before.
      B stays behind its knobs (research/singer_head_resonance.md). Checked: a classical mezzo at the defaults is
      bit for bit candidate A as heard; with `PJ_SINGER_THROAT=0` bit for bit the old voice. The notes' own
      practice (`-singer-practice`, sung in the jazz school) is the plain throat's and is shared.
-     **Open:** the classical tables (`-singer-dynamics`, `-singer-vowels`, `-singer-intonation`) are still the
-     plain throat's until practised again; rock and pop are not told apart yet (they sing by their style's school);
-     the baritone and the other voices were not heard one by one.
+     **The classical tables practised again on the trained throat,** 2026-12-08, not yet heard: the dynamics and
+     the vowels (eight voices), the intonation (six), the resonances (mezzo, baritone), in that order, each built
+     on the one before (about two hours on a shared machine). The notes' level spread, the voice alone and dry,
+     old tables against new: Après un rêve's mezzo 2.62 -> 2.28 dB (the plain throat's was 2.04), Gute Nacht's
+     baritone 2.34 -> 2.54 (not better); the songs' levels within 0.5 dB. The singer's and the choir's tests: 0
+     failed. The pitch's miss was not measured again.
+     **Open:** rock and pop are not told apart yet (they sing by their style's school); the baritone and the
+     other voices were not heard one by one; the baritone's evenness.
    - 2026-12-08, heard (12 and 30 degrees: "let's put it in between at 20 degrees up"): **the ring a little upwards** (the owner: "could the head resonance be projected
      slightly more upwards into the space than the rest of the sound"). The lead singer was a source alike in all
      directions, heard from the choir's middle seats. Now the band where the ring is (a two-pole band round
@@ -1753,6 +1787,40 @@ new [O]: a before and after renders the commit before.
      round; a lift of 12 degrees adds +0.13 dB at 3-4 kHz (30 degrees: +0.3; 12 degrees down: -0.16). **Open:** one band for
      every voice (a baritone's ring is centred lower than a soprano's); the harmony singers share the lead's seat
      and its ring; the choir's own singers are not touched.
+   - 2026-12-08, heard ("at 10 seconds there is a weird sound ... otherwise excellent"; the sound: the entry
+     below): **a quartet's vibrato on the notes it holds together** (the owner: "if singing in
+     harmony with the same note in SATB quartet, everyone else can ramp down vibrato amplitude by 20 % but soprano
+     only 5 %"). For three or four singers (`JazzSinger::blend`, src/midifile.cc beside `meet`): a note of 0.4 s or
+     more through which every other singer sings too (0.7 of it or more) has its vibrato eased over its first
+     `PJ_SINGER_HARMONY_RAMP` 0.5 s to `PJ_SINGER_HARMONY_VIB` 0.8 of its extent, the highest voice's (by where
+     its notes lie) to `PJ_SINGER_HARMONY_VIB_TOP` 0.95; a note sung alone or against moving parts keeps the whole
+     of it. It takes the place of the choir's general share (`PJ_SINGER_CHOIR_VIB` 0.55 on every note), which
+     stays for five singers or more; `PJ_SINGER_HARMONY_VIB=0`: that share as before. On the four-part hymn
+     (mezzo, contralto, tenor, baritone): 212 of its 270 notes eased. The extents themselves were not measured in
+     the sound.
+   - 2026-12-08, heard (own clocks against the shared one: "better!"): **singers of several parts keep one clock** (`JazzSinger::shareClock`,
+     src/midifile.cc; `PJ_SINGER_SHARED_CLOCK=0`: each its own). Each part's singer leaned by its own phrase's
+     goals (leanClock: up to 60 ms held back at a goal), so a chord's entries came apart: in the four-part hymn
+     the mezzo's "earth's" at 10.0 s came 50 ms after the other three and the piano (the owner's "weird sound"),
+     the four "s" after it spread over 0.1 s. Now the singers after the first part's take its lean: the same on a
+     note begun with it, what lies between its notes otherwise, let go over a rest. On the hymn's beats begun by
+     three singers or more: the entries 24 ms apart on average and 60 at worst before, together now. A lead's
+     harmony singers already took their lead's clock. **Open:** the first part in the file leads, whichever
+     voice it is; the accompaniment does not follow the singers' lean.
+   - 2026-12-08: **the head's resonances through puhuja's own interface** (the owner: "could you interface the
+     head resonances use with puhuja's interface for it -- if there is one there already"). puhuja has
+     `Synth::setHeadResonance(amount, db)` (written there the same day after the singer's six resonances; in its
+     working tree, not yet committed there). It is brought into src/puhuja as it stands (CHANGES.md) and the
+     singer calls it for a sung phrase (take(): `PJ_SINGER_HEAD` x, `PJ_SINGER_HEAD_DB`) instead of filtering its
+     own output in render() (`PJ_SINGER_HEAD_OWN=1`, or a width of our own, `PJ_SINGER_HEAD_Q`: that bank as
+     before). A practice's take is without them, as it was. The singer's hearing of its notes' levels
+     (`PJ_SINGER_HEAR_LEVEL`) judges the voice without them, as before (they are taken out again for the
+     measuring, exactly): left in, it turned ringing notes down, the voice 0.5 to 2 dB quieter. Checked: the
+     hymn's mezzo alone and dry, the old bank against the interface, differs by -57 dB of the signal; a mezzo's
+     vowels in the hall by -69 dB; the four-part hymn's bands within 0.13 dB (its waveform not alike: four
+     singers who hear each other). **Open:** the amount is 1 for every school; puhuja's note has the owner's
+     "sometimes we don't want to use so much head resonance in singing (e.g. blues or folk)", so the amount by
+     the school is the next use of it.
    - 2026-12-08, not yet heard, found while the traditions' work was joined:
      - **The director's ornaments stay out of the traditions' songs** (src/midifile.cc; `PJ_ORNAMENTS_TRADITIONS=1`:
        written in as before): where the words are Mandarin, Zulu, Xhosa, Sotho, Swahili, Bambara, Yoruba or Wolof,

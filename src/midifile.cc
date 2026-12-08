@@ -9729,6 +9729,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // (how many lead singers the piece has, for a gospel choir's lead and response: src/sing_soul.h)
       soulSingers() = int(std::count_if(parts.begin(), parts.end(), [](const auto& q) { return q.first / 128 != 9 && std::strcmp(q.second.inst->name, "voice-lead") == 0; }));
       p.singer->setManner(africanChoirManner(id, &notes));  // (its share of an African choir's manner: src/sing_african.h)
+      // (singers of several parts keep one clock, the first part's: JazzSinger::shareClock. PJ_SINGER_SHARED_CLOCK=0: each its own)
+      static const bool kSharedClock = knob("PJ_SINGER_SHARED_CLOCK", 1) > 0;
+      if (kSharedClock)
+        for (auto& [id2, p2] : parts)
+          if (id2 != id && p2.singer && p2.singer.get() != p.singer.get()) { p.singer->shareClock(p2.singer.get()); break; }
       p.singer->setScore(notes, others, heard, singStyle);
       JazzSinger* js = p.singer.get();
       // (one singer at the centre; two a tenth of the stage either side; more spread a little wider)
@@ -9839,6 +9844,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (size_t a = 0; a < leads.size(); ++a)
       for (size_t b = a + 1; b < leads.size(); ++b) met += JazzSinger::meet(*leads[a], *leads[b], streamSeed(Stream::kLeadsMeet, uint32_t(a), uint32_t(b)));
     if (met) say(stderr, "  (the lead singers' vibratos meet on %d of the notes they hold together)\n", met);
+    // (a quartet's vibrato eased on the notes it holds together: JazzSinger::blend)
+    if (const int eased = JazzSinger::blend(leads)) say(stderr, "  (%zu singers in harmony: the vibrato eased on %d notes they hold together, the top voice's least)\n", leads.size(), eased);
   }
   // The band's own noise on its stage (src/bandlife.h): bluegrass.
   struct LifeSeat { std::unique_ptr<BandPerson> who; std::unique_ptr<Calibration> cal; std::unique_ptr<Ensemble> ens; std::vector<float> l, r; };

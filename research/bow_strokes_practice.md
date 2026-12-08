@@ -76,3 +76,16 @@ Before the palette, all seven allowed everywhere: the quartet's 351 strokes had 
   early versus late Romantic, folk fiddling (shuffle bowings, chops: not built).
 - The bites and the drawn spiccato: heard "consistently better and more interesting" (2026-12-07), on; their counts
   in the pieces not yet logged.
+
+## Slurs in a bowed Baroque solo (2026-12-07)
+
+The owner: "too much is played as a slur on the same string instead of separate notes, leading to funny overall voice".
+Counted (PJ_JOIN_LOG=1, each key's join): the Prelude 298 of its 467 keys slurred (200 on the same string, the left
+hand alone), the Gigue 60, the quartet 84 of 405. The slurs were the plan's (kCueJoin, src/joins.cc kBaroqueBow: a
+new bow on the beat, every quick note after it in the same bow): the key overlap followed the plan, only 4 against it.
+
+Now (JoinNote::bowPattern, PJ_BAROQUE_SLURS 1): a bowed Baroque solo's phrase bows its beats' quick notes one way,
+drawn per phrase (Stream::kDirectorBowSlurs 233, by the channel and the phrase): in pairs 0.4, each its own 0.25, three
+and one 0.15, the beat's in one bow 0.2, as a cellist varies it passage by passage. The Prelude: 148 slurred, 284
+separate (was 303 / 129); the Gigue 51 (was 61). Heard pairs: listen/1207 cello_bwv1007-1_slurs_old/new,
+cello_bwv1007-6_slurs_old/new.

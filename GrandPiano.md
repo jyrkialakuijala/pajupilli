@@ -488,6 +488,69 @@ the main hammer's contact +0-7 %. Not level-matched.
 Listening (`listen/1207/strike/`): `{elise,traumerei,fantaisie}-{steinwayd,flat,steinwayd-sub}.wav`,
 `notes-steinwayd{,-sub}.wav` (C2, C4, C6 at 64 and 100, 3.5 s each).
 
+## 12. The middle's firm core under a soft crown, and the board at C4 (2026-12-07/08)
+
+The owner, still on the "plastic" C4, with a technician's account of a Steinway D's voicing: a plasticky middle is a hard
+crust over soft shoulders; soften the crown, firm up the felt under it, and do not voice C4 alone (F3-F4 together). Of
+the trial notes (C4 at velocity 30-90, unmatched), "E_core3_grade and D_core3 seemed to have more of the kind of sound
+that I'm looking for, but unsure": both the felt x3 with the nap left as it was before section 9 thinned it.
+
+**What C4 is (velocity 70, dry).** Contact 5.1 ms at velocity 20, 3.5 at 50, 2.7 at 80, 2.0 at 127 (the
+`PJ_PIANO_CONTACTLOG` blows): not short. Partials against the fundamental: the 2nd -40 dB at velocity 30, -11 at 70;
+partials 8-14 -35 at 70. The strings' force on the bridge (`PJ_PIANO_FORCEDUMP`) has the 2nd at -2 and 8-14 at -22:
+the board and microphones take the rest. Through the keys the force darkens steadily from F3 to A4 (partials 8-14 -15
+to -38 dB at velocity 70: the middle's felt work, sections 9-11), and the board adds a dark tilt at B3-E4 only (-7 to -14
+dB for 8-14 against the force, where G4 and A4 get none).
+
+**The board (`tools/pianoboard.py`).** Alone, the bridge points C4-F#4 pass their fundamental 5-8 dB over the 1.5-5 kHz
+band, the keys around ~2 dB: the resonances at 269, 320, 352 and 410 Hz move strongly under them, where the bridge
+crosses the board's middle (as a D's C4 does: "near the central belly ... low-order, high-compliance board modes").
+Unmoved by sugar-pine ribs (8.2 GPa, 360-400 kg/m^3, against 10 GPa / 400), by broadening the plate's resonances from 120
+or 170 Hz (`EVEN_FROM`, 250), and little by half of the radiation's make-up below ~1 kHz (`RAD_POWER` 0.5: C4's partials
+8-14 +3 dB, the keys' levels down 3.5-7 dB unevenly; the make-up of section 4's "too much odd partials" fix). Kept as
+it is. Tools for trying a board: `tools/pianoboard.py -set NAME=VALUE -binary FILE` and `PJ_PIANO_BOARDFILE=FILE`
+(`src/piano.cc` grandDesign; a file of today's board renders as the built-in one).
+
+**Built (`PJ_PIANO_MIDCORE` s, off by default; `src/pianoinst.cc` midCoreOf).** Over the hardened middle
+(pianoMidHardShare: fully G3-A4, in from A#2, out by F5), on top of section 9: the felt x `PJ_PIANO_MIDCOREK`^e (1.5)
+and the nap x `PJ_PIANO_MIDCORENAP`^e (sqrt 2), e = s x the share. s = 1 is the "core3" heard (felt x3, the nap as
+before section 9; bit-identical to `PJ_PIANO_MIDHARDK=3 PJ_PIANO_MIDHARDNAP=0`); s = 2 the felt x4.5, the nap 1.41 x
+as deep as before. Each key played by the stroke that keeps its level: `kPianoMidCoreVel`, `kPianoMidCore2Vel`
+(`src/pianostriketrim_data.h`, `tools/pianotrim.py --attack --only kPianoMidCoreVel,kPianoMidCore2Vel --step 3`):
+D3-A4 at 24-100 within 0.65 dB, but G3 at 24-40 with s = 2 1.0-1.3 dB under (the rows, fitted against the lighter
+hammers, compose loosely there). Level-matched, the core is rounder, not brighter: C4 at velocity 64 partials 2-4
+-8.8 / -9.7 / -11.4 dB (s 0 / 1 / 2), 8-14 -37 / -40 / -47; at 100 alike within 2 dB; G3 at 64 8-14 -23 / -26 / -31.
+The section-9 crown, thinned, was the glassy part.
+
+Listening (`listen/1208/midcore/`, each set within 0.05 dBA): `notes-core{0,1,2}.wav` (C3 E3 G3 C4 E4 G4 C5 at velocity
+40, 0-10.5 s, then 70), `elise-core{0,1,2}.wav`, `traumerei-core{0,1,2}.wav` (45 s each). Not heard yet.
+
+**By the key (2026-12-08).** The owner, after the core's physics: "core1.5 at c4 and core0.8 at c5 -- or something like
+this". `PJ_PIANO_MIDCORETOP` t: s at C4 and below is `PJ_PIANO_MIDCORE`, at C5 and above t, linearly by key between
+(unset: s everywhere, bit-identical); the key's rows by its own s (1.5 halfway between the two rows). With 1.5 -> 0.8 the
+keys C4-D5 at velocity 40 and 70 are within 0.3 dB of the default, the pieces within 0.12 dBA. Listening: core 1.5
+(flat) and 1.5 -> 0.8, `notes-core{1.5,1.5to0.8}.wav`, `elise-`, `traumerei-`; `scale-core{0,1.5,1.5to0.8}.wav` (C4 D4
+E4 F4 G4 A4 B4 C5 D5, 1 s each, velocity 40, then 70).
+
+**On up the treble (2026-12-08).** The owner: "the higher notes could go to lower core number, let's try to 0.3 for G5".
+`PJ_PIANO_MIDCOREHIGH` h: s from C5's to h at G5, held above (unset: C5's); the core no longer fades out with the
+hardening by F5 but runs by its curve to C8 (in from A#2 as before), so 1.5 -> 0.8 now holds 0.8 above C5. Its rows reach
+C8 (`kPianoMidCoreLo` 45 .. `kPianoMidCoreHi` 108, `tools/pianotrim.py --attack --only kPianoMidCoreVel,kPianoMidCore2Vel
+--step 3`): C4 .. C7 at 40 and 70 within 0.5 dB, the pieces +0.11 / +0.01 dBA. Above C5 the felt is already hard and its
+nap thin: G5's partials move by under 1.5 dB between s 0, 0.8 and 0.3. Listening: `treble-core{0,1.5to0.8,1.5to0.3}.wav`
+(C4 E4 G4 C5 E5 G5 C6 G6 C7, 1 s each, 40 then 70), `elise-core1.5to0.3.wav`, `traumerei-core1.5to0.3.wav` (the
+`-core1.5to0.8` pieces rendered again with 0.8 held).
+Then "try from core1.8 (C4) to core0.55 (G5+)": one straight line, `PJ_PIANO_MIDCORE=1.8 PJ_PIANO_MIDCORETOP=1.0105
+PJ_PIANO_MIDCOREHIGH=0.55` (C5 on the line); levels as above (keys within 0.4 dB, pieces +0.13 / +0.02 dBA).
+Listening: `{notes,scale,treble,elise,traumerei}-core1.8to0.55.wav`.
+
+**The default (2026-12-08).** The owner: "let's make this default for now". 1.8 at C4, 1.0105 at C5, 0.55 at G5 and above
+(`kPianoMidCoreDefault`, `_TopDefault`, `_HighDefault`, `src/pianostriketrim_data.h`); bit-identical to the trial render.
+`PJ_PIANO_MIDCORE=0`: none (TOP and HIGH follow it unless set), bit-identical to before. The trim tool fits every attack
+row against the grand without it (`light`: PJ_PIANO_MIDCORE 0). Tests (`piano`, `bright_piano`, `half_pedal_grand`,
+`doubled_piano`, `electric_grand`): all pass but two that fail without the core too: the bright piano "a shade brighter"
+(its C5-D6 -0.4 dB against the grand at 60, needing >= 0; -1.1 without the core) and its real-time margin under load.
+
 ## 7. Sources
 
 - Russell, The piano hammer as a nonlinear spring: https://www.acs.psu.edu/drussell/piano/nonlinearhammer.html

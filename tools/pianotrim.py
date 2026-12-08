@@ -133,7 +133,9 @@ def main():
         changes = {f'kPianoStrikeVel{n}': {'PJ_PIANO_MIDSTRIKE': str(n)} for n in range(5, 33) if n != 8}
         changes.update({'kPianoNapGradeVel': {'PJ_PIANO_NAPGRADE': '8', 'PJ_PIANO_NAPCENTRE': '0.5'},
                    'kPianoNapGrade1Vel': {'PJ_PIANO_NAPGRADE': '8', 'PJ_PIANO_NAPCENTRE': '1'},
-                   'kPianoMidMhVel': {'PJ_PIANO_MIDMH': '1.1', 'PJ_PIANO_MIDMHFELT': '0.2078'}, 'kPianoUnevenVel': {'PJ_PIANO_UNEVEN': '1'}})
+                   'kPianoMidMhVel': {'PJ_PIANO_MIDMH': '1.1', 'PJ_PIANO_MIDMHFELT': '0.2078'}, 'kPianoUnevenVel': {'PJ_PIANO_UNEVEN': '1'},
+                   'kPianoMidCoreVel': {'PJ_PIANO_MIDCORE': '1', 'PJ_PIANO_MIDCORETOP': '1', 'PJ_PIANO_MIDCOREHIGH': '1'},
+                   'kPianoMidCore2Vel': {'PJ_PIANO_MIDCORE': '2', 'PJ_PIANO_MIDCORETOP': '2', 'PJ_PIANO_MIDCOREHIGH': '2'}})
         if a.only:
             changes = {k: v for k, v in changes.items() if k in a.only.split(',')}
         # (the grand as it plays, rendered once for every table; a coarser grid of strokes, every --step'th: the rows' curves are smooth)
@@ -141,16 +143,24 @@ def main():
         with ThreadPoolExecutor(a.jobs) as pool:
             # (each against the middle hammers as they were, PJ_PIANO_MIDMH 1: the rows compose in the grand, the heavier
             # hammers' row on top of the others; the heavier hammers' own row with them, as they play by default)
-            light = {'PJ_PIANO_MIDMH': '1', 'PJ_PIANO_A3C5FELT': '1'}
+            # (and without the firm core, PJ_PIANO_MIDCORE 0, the default since 2026-12-08: its rows are fitted against none)
+            light = {'PJ_PIANO_MIDMH': '1', 'PJ_PIANO_A3C5FELT': '1', 'PJ_PIANO_MIDCORE': '0'}
             olds = {(k, v): pool.submit(level, 'grand-piano', k, v, light, tmp) for k in keys for v in VELS}
-            t = {name: rows('grand-piano', tmp, pool, light, dict(light, **env, PJ_PIANO_ATTACKTRIM='0'), keys, near=True, olds=olds, fine=fine)
+            # (the firm core's rows reach C8: its curve runs up the treble, PJ_PIANO_MIDCOREHIGH)
+            core = [n for n in changes if n.startswith('kPianoMidCore')]
+            if core:
+                olds.update({(k, v): pool.submit(level, 'grand-piano', k, v, light, tmp) for k in range(77, 109) for v in VELS})
+            t = {name: rows('grand-piano', tmp, pool, light, dict(light, **env, PJ_PIANO_ATTACKTRIM='0'),
+                            range(46, 109) if name in core else keys, near=True, olds=olds, fine=fine)
                  for name, env in changes.items()}
         src = open(out).read()
         for name in changes:
-            head = f'constexpr float {name}[kPianoStrikeHi - kPianoStrikeLo + 1][kPianoTrimN] = {{\n'
+            lo, hi = ('kPianoMidCoreLo', 'kPianoMidCoreHi') if name.startswith('kPianoMidCore') else ('kPianoStrikeLo', 'kPianoStrikeHi')
+            head = f'constexpr float {name}[{hi} - {lo} + 1][kPianoTrimN] = {{\n'
             i = src.index(head) + len(head)
             j = src.index('};', i)
-            body = ''.join('    {' + ', '.join(f'{v:.2f}' for v in t[name].get(k, VELS)) + f'}},  // {k}\n' for k in range(45, 78))
+            span = range(45, 109) if name.startswith('kPianoMidCore') else range(45, 78)
+            body = ''.join('    {' + ', '.join(f'{v:.2f}' for v in t[name].get(k, VELS)) + f'}},  // {k}\n' for k in span)
             src = src[:i] + body + src[j:]
         open(out, 'w').write(src)
         print('wrote', out)

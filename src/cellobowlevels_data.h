@@ -4,12 +4,12 @@
 namespace pajupilli {
 constexpr int kCelloBowLevelLo = 36;
 constexpr float kCelloBowLevels[] = {
-    2.2f, 0.0f, -6.9f, -4.3f, 0.7f, 4.9f, 5.2f, -7.5f, 0.0f, 0.0f, 2.8f, -0.8f,
-    -5.5f, 3.0f, -5.5f, -3.4f, 0.0f, 4.2f, 5.3f, -6.0f, 1.5f, -2.8f, 0.4f, 4.5f,
-    -2.1f, -0.4f, -5.9f, 3.9f, 4.7f, 7.1f, -4.6f, -2.2f, 4.6f, 1.8f, -5.0f, -4.3f,
-    1.2f, 2.3f, 2.5f, 0.0f, -0.5f, -3.5f, -1.4f, 6.8f, 4.0f, 0.4f, -2.4f, 0.0f,
-    2.4f, 0.0f, -0.5f, 0.5f, -0.2f, 0.2f, -0.7f, 0.7f, 0.0f, -0.3f, -2.1f, 0.3f,
-    0.0f,
+    2.0f, 0.0f, -7.4f, -3.4f, 1.2f, 6.3f, 6.5f, -6.9f, -1.7f, 0.0f, 2.5f, 0.2f,
+    -7.9f, 1.1f, -3.1f, -5.2f, 0.0f, 4.1f, 5.3f, -7.0f, 0.0f, -4.8f, 0.0f, 4.2f,
+    -3.4f, 0.0f, -5.5f, 2.3f, 4.6f, 7.9f, -5.0f, -6.9f, 5.0f, 5.0f, -1.7f, -1.0f,
+    0.0f, 3.0f, -3.5f, 2.8f, -4.6f, -3.2f, -1.9f, 4.9f, 3.1f, 0.0f, -7.0f, 0.0f,
+    8.0f, -0.4f, -1.3f, 2.4f, -0.4f, 1.7f, -11.4f, 6.3f, -4.9f, -9.4f, -1.9f, 5.6f,
+    1.9f,
 };
 constexpr int kCelloBowLevelN = int(sizeof kCelloBowLevels / sizeof kCelloBowLevels[0]);
 }  // namespace pajupilli

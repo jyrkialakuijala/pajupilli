@@ -149,3 +149,32 @@ to be sure they don't stop the vibration too early". Built in BowPlayer (on by d
 - Heard pairs: listen/1207 quartet_vib_old/new, cello_prelude_vib_old/new.
 - (A build race: another session's make compiled against director.h without kCueEra and the render threw bad_alloc;
   touching the header and building again cured it.)
+
+## Attacks, 2026-12-08 (the owner: "there are oddities in the attacks")
+
+- The landing was taken on every new stroke whose string was not bowed, 115 of the Prelude's 118 within 60 ms of the
+  last note's end: bow changes and crossings with the bow on the strings, each softened as a bow from the air. Now
+  only after PJ_BOW_LAND_GAP (0.1 s) without a note: the Prelude's landings 118 -> 3.
+- A bow maker's review: the bites (martele, talon) pinched over the window's top and held the string stuck until a
+  40 ms timeout, 35-50 ms near silence at v120; the pull 0.7 -> 1.1 m/s in 2 ms (~500 m/s^2). Now the pinch at most
+  1.3 x the stroke's force (PJ_BITE_PINCH_MAX), held at most 8 ms (PJ_BITE_HOLD), the pull over 8 ms at least
+  (PJ_BITE_ACC_MIN): the dead window ~10 ms. Pairs: listen/1208 *_attack_old/new.
+- The players' evening tables (tools/bowlevels.py, src/*bowlevels_data.h) were measured on the bodies before
+  2026-12-07's tuning (the felt bank, A0 by the holes, the snap, the split): the player still pushed the notes the
+  old body left weak, now loud (the cello's G#2 table -5.4 dB, the new body +6). Re-measured for the violin, viola and
+  cello (the contrabass's kept: pushed by its new table, E1 broke, -32 c, wobble 258 c); an open string's key played
+  stopped (a bend, a vibrato) evened as its neighbours, the table measuring it open. Measured: a
+  chromatic scale (0.45 s notes, v80) against its neighbours (K-weighted, +-3 notes) 2.9-3.3 dB -> 2.3-3.0 dB, the
+  median step 2.8-3.5 -> 2.2-2.3 dB, the worst note 8.4-11 -> 5.5-8.3 dB. Pairs: listen/1208 *_even_old/new.
+  (Body damping x2-4, PJ_BODY_STIFF_X, a luthier's suggestion: no evening; kept at 1.)
+- The violin's F5 read as its octave at PJ_BANK_FEEL 0.7 and 0.35 (the string slips once a period: the radiated second
+  partial at 1397 Hz over the fundamental, in the felt bank's 1-1.5 kHz hump, the luthier's review), fine with the bank
+  or the beam off; the open E5 ~7 dB under its neighbours with the bank, 2.5 dB without. Pieces at 0.7 / 0.35 / 0:
+  listen/1208 *_feel*.wav (the bank also lowers the level 1-2 dB). For the owner's ear.
+- The hand's vibrato carried through a slur (PJ_STRING_VIB_CARRY, timed from the stroke): the teacher's review, the
+  wheel's bloom drawn anew at every slurred note. A violin slur B4-C#5-D5 (0.8 s notes): the swing after the change
+  2-13 c for 0.2 s -> 22-32 c. Pairs: listen/1208 *_vibcarry_old/new.
+- The owner, on the felt bank in pieces: "0.1 is better than 0, but it could be lower, perhaps 0.05 would also be
+  ok" (2026-12-08). 0.05 itself broke the contrabass A1 (-19 c) and the fiddle E5 (read as its octave), not
+  monotonic; 0.1 clean: PJ_BANK_FEEL 0.1 the default, the four evening tables re-measured at it, the evening at most
+  4 dB (PJ_ARCO_EVEN_MAX; 6 pushed open strings over: the fiddle's E5, the cello's open C and G at v120).

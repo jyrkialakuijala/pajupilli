@@ -845,6 +845,20 @@ What to try in speech.
   Not yet heard.
 - For puhuja: as it is; a speaker has no use for it.
 
+### 2026-12-08: the head's resonances through puhuja's own interface (Synth::setHeadResonance)
+- Motivation: the owner, 2026-12-08: "could you interface the head resonances use with puhuja's interface for it
+  -- if there is one there already". puhuja has one, written there the same day after the singer's
+  (`Synth::setHeadResonance(amount, db)`, the knobs HEAD_RES, HEAD_RES_DB, HEAD_RES_F, HEAD_RES_Q; in puhuja's
+  working tree on 17750ae, not yet committed there): the six broad resonances after the voice that the singer
+  laid on itself in JazzSinger::render (PJ_SINGER_HEAD).
+- Change: `puhuja.h` (`setHeadResonance`, `headResonance`, the members) and `puhuja.cc` (`Synth::tick`, after the
+  treble shelf and before the room tone), copied as they stand in puhuja; nothing of this copy's own. Off by
+  default (HEAD_RES 0): speech and every other use as before. The singer calls it for a sung phrase
+  (src/jazzsinger.cc take(): PJ_SINGER_HEAD x, PJ_SINGER_HEAD_DB) and no longer filters its own output
+  (PJ_SINGER_HEAD_OWN=1: its own bank as before).
+- Judged by: see SingerDesign.md 17 (the song's bands before and after the move).
+- For puhuja: it is puhuja's; the next sync takes it from there.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

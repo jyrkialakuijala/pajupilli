@@ -337,7 +337,7 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   // (its whole range, -scale, and its demo phrase, against the bank not felt; a third of an octave each side smoothed;
   // two rounds), at another feel in proportion (dB).
   {
-    static const double kFeel = knob("PJ_BANK_FEEL", 0.7);
+    static const double kFeel = knob("PJ_BANK_FEEL", 0.1);
     static const bool kEqOn = knob("PJ_BANK_FEEL_EQ", 1) > 0;
     if (bowed_ && kFeel > 0 && kEqOn) {
       static const double kG[4][kEq] = {{+0.4, -0.3, +1.0, -4.5, +5.6, +0.4, -2.2, +0.2},  // (the violin)
@@ -1802,7 +1802,7 @@ void BowPlayer::strike(int midi, int velocity) {
   order_[midi] = ++clock_;
   // (the director's plan for this key, -play: its string, its joining the strings sounding)
   const int planS = dsMode_ > 0 ? nextString_ : -1;
-  const bool join = dsMode_ > 0 && nextJoin_;
+  bool join = dsMode_ > 0 && nextJoin_;
   nextString_ = -1;
   nextJoin_ = false;
   int sounding = 0;
@@ -1825,6 +1825,15 @@ void BowPlayer::strike(int midi, int velocity) {
   }
   const bool chord = sounding > 0 && lastOn_ < 0.06;
   lastOn_ = 0;
+  // (PJ_BOW_SLURS=0, for listening: no slur at all, each key a new stroke, the note before let go as the bow turns;
+  // chords and double stops as before)
+  static const bool kSlurs = knob("PJ_BOW_SLURS", 1) > 0;
+  if (!kSlurs && sounding > 0 && !chord) {
+    for (int k = 0; k < 4; ++k)
+      if (on_[k] && key_[k] >= 0) lift(k);
+    sounding = 0;
+    join = false;
+  }
   // Bariolage (PJ_BOW_BARIOLAGE): a fast alternation (within 0.15 s) of two notes three semitones or more apart, one of
   // them an open string's: that one on its open string (ringing on, undamped, while the bow rocks back to the other
   // string), the other stopped on the string beside it. (bario: the string the alternation's other note is on)
@@ -2340,7 +2349,10 @@ void BowPlayer::render(float* out, int n) {
           const int lo = std::max(0, li - 1), hi = std::min(b.spec().bowLevelN - 1, li + 1);
           lv = 0.5 * (double(b.spec().bowLevels[lo]) + double(b.spec().bowLevels[hi]));
         }
-        const double even = fastPow(10.0, std::clamp(-kEven * lv, -6.0, 6.0) / 20);
+        // (at most PJ_ARCO_EVEN_MAX dB: 6 until 2026-12-08, when the pushed open strings broke, the fiddle's E5 to its octave,
+        // the cello's open C and G at v120 caught twice a period; a player evens a note within a few dB of bow)
+        static const double kEvenMax = knob("PJ_ARCO_EVEN_MAX", 4);
+        const double even = fastPow(10.0, std::clamp(-kEven * lv, -kEvenMax, kEvenMax) / 20);
         speed *= even;
         dEven[s] = even;
       }

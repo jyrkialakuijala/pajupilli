@@ -11040,9 +11040,9 @@ def finnic_singing():
         m = re.search(r'in its words, ([\w ()]+),', r.stderr)
         return m.group(1) if m else ''
     with tempfile.TemporaryDirectory() as d:
-        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_SINGER_LYR_LOG': '1'}
+        env = {'PJ_PLAY_RINGOUT': '0', 'PJ_LYRICS_TRACE': '1', 'PJ_SINGER_LYR_LOG': '1', 'PJ_SINGER_LANDMARKS': '1'}
         runs = {}
-        for name, bars, kw, extra in (('fi', plain(fi_text), {}, {}), ('et', plain(et_text), {}, {}),
+        for name, bars, kw, extra in (('fi', plain(fi_text), {}, {}), ('et', plain(et_text), {}, {}), ('fi_cut0', plain(fi_text), {}, {'PJ_SINGER_CUTOFF': '0'}),
                                       ('runo', runo, {'beats': 5, 'tempo': 92}, {}), ('runo_off', runo, {'beats': 5, 'tempo': 92}, {'PJ_SINGER_FINNIC': '0'}),
                                       ('hymn', hymn, {'title': 'Finlandia-hymni', 'tempo': 66}, {}),
                                       ('hymn_runo', hymn, {'title': 'Finlandia-hymni', 'tempo': 66}, {'PJ_SINGER_FINNIC': 'runo', 'PJ_SINGER_RUNO_SCHOOL': '0'}),
@@ -11062,6 +11062,15 @@ def finnic_singing():
     check('finnic: Finnish words guessed; their sounds (the long vowels and the divided long consonants, ng a long ŋ, nk, h before a consonant, '
           'ie uo yö held on their second vowel, the final gemination after tule and -lle)',
           r.returncode == 0 and named(r) == 'Finnish' and got == fi_want, named(r) + ': ' + (got if got != fi_want else f'{len(fi_want.split())} words')[:400])
+    # (the landmarks, SingerDesign.md 17 step 4: every vowel on its beat, each phrase's last sound on the written cut-off)
+    def marks(r):
+        ms = [l[l.index('landmark '):].split() for l in r.stderr.splitlines() if 'landmark ' in l]
+        return [abs(float(f[7])) for f in ms], [float(f[11]) for f in ms if f[12] == 'last']
+    (v1, e1), (v0, e0) = marks(runs['fi']), marks(runs['fi_cut0'])
+    check('finnic: the sung landmarks (PJ_SINGER_LANDMARKS): every vowel within 8 ms of its beat, every phrase\'s last sound within 15 ms of the written cut-off; '
+          'PJ_SINGER_CUTOFF=0: the phrases end as the voice makes them, further off',
+          len(v1) > 8 and len(e1) >= 1 and max(v1) < 8 and max(abs(e) for e in e1) < 15 and max(abs(e) for e in e0) > max(abs(e) for e in e1),
+          f'{len(v1)} notes, vowels at worst {max(v1):.1f} ms off; {len(e1)} phrase ends at worst {max(abs(e) for e in e1):.0f} ms off the cut-off (without: {max(abs(e) for e in e0):.0f})' if v1 and e1 and e0 else 'no landmarks')
     r = runs['et']
     got = traced(r, 'et')
     check('finnic: Estonian words guessed; their sounds (õ, the short b d g, the half-long single p t k, the long pp, palatalised õnn, palk, kassi)',
@@ -11087,7 +11096,9 @@ def finnic_singing():
                 l0, l1 = int(48000 / (f0 * 1.26)), int(48000 / (f0 / 1.26)) + 1
                 k = l0 + int(np.argmax(ac[l0:l1]))
                 dk = (ac[k - 1] - ac[k + 1]) / (2 * (ac[k - 1] - 2 * ac[k] + ac[k + 1]) + 1e-20)
-                cs.append(1200 * np.log2(48000 / (k + dk) / f0))
+                # (a window after the note's written end, in its release or the rest, has no pitch: left out)
+                if abs(dk) <= 1:
+                    cs.append(1200 * np.log2(48000 / (k + dk) / f0))
             if len(cs) >= 8:
                 t = np.arange(len(cs))
                 out.append(float(np.std(np.array(cs) - np.polyval(np.polyfit(t, cs, 1), t))))

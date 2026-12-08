@@ -4,11 +4,11 @@
 namespace pajupilli {
 constexpr int kViolinBowLevelLo = 55;
 constexpr float kViolinBowLevels[] = {
-    1.9f, 0.3f, -6.0f, -0.3f, -0.0f, 6.3f, 6.7f, -0.7f, 0.0f, -1.1f, 0.0f, 2.0f,
-    -0.5f, 0.0f, -4.4f, 0.0f, 0.2f, 6.1f, 4.0f, -5.3f, -5.3f, -9.0f, 5.0f, 3.2f,
-    1.3f, 0.0f, -2.5f, -5.3f, 0.0f, 2.5f, 1.5f, -3.9f, 2.8f, 1.5f, 5.3f, 0.0f,
-    -3.8f, 3.1f, -3.6f, -10.9f, 0.0f, 5.2f, 7.6f, 0.0f, -6.0f, -5.4f, 2.0f, 6.2f,
-    -0.7f, 0.0f, -1.1f,
+    2.4f, 0.5f, -3.5f, -0.5f, -0.0f, 7.7f, 7.4f, -1.3f, 0.0f, -1.2f, -1.0f, 1.4f,
+    0.0f, 0.6f, -3.2f, 0.0f, -0.0f, 4.9f, 4.7f, -3.8f, -4.8f, -6.5f, 3.7f, 1.1f,
+    1.9f, 0.0f, -2.1f, -5.0f, -0.1f, 2.1f, 1.6f, -4.3f, 0.2f, 0.0f, 4.9f, 0.2f,
+    -4.8f, 3.9f, 0.0f, -10.5f, -0.2f, 2.1f, 6.6f, 0.0f, -4.6f, -8.2f, 2.3f, 6.6f,
+    -0.5f, 0.0f, -1.2f,
 };
 constexpr int kViolinBowLevelN = int(sizeof kViolinBowLevels / sizeof kViolinBowLevels[0]);
 }  // namespace pajupilli
