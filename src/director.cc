@@ -347,6 +347,8 @@ static Direction directOwn(const DirInput& in) {
   const double longShare = double(longN) / n, melLongShare = melN ? double(melLong) / melN : 0;
   d.style = motor >= 0.55 && longShare < 0.08 && modeIoi <= div / 2 ? Direction::kBaroque
           : melLongShare >= 0.3 ? Direction::kRomantic : Direction::kClassical;
+  if (std::getenv("PJ_STYLE_LOG"))
+    std::fprintf(stderr, "  (style: motor %.2f at ioi %.2f quarters, long notes %.3f, melody's long %.3f)\n", motor, double(modeIoi) / div, longShare, melLongShare);
   if (gStyle >= 0) d.style = Direction::Style(gStyle);  // (-style)
   const bool baroque = d.style == Direction::kBaroque, romantic = d.style == Direction::kRomantic;
   // A Baroque solo on a bow (PJ_BAROQUE_BOW, 1; the owner, 2026-12-06, on the first cello suite: "cello should
@@ -989,6 +991,42 @@ static Direction directOwn(const DirInput& in) {
       d.onShift[nx] += sh;
       ++unequal;
     }
+  }
+  // --- Over-dotting (PJ_OVERDOT, 0.4; Baroque x1, Classical x PJ_OVERDOT_CLASSICAL 0.25; Quantz 1752 V.21, Leopold
+  // Mozart 1756 I.3.11, the owner's paste of 2026-12-09: "hold the dotted note slightly longer than written and play the
+  // following short note as late and crisp as possible without sounding jerky"): a dotted note (three units) and its
+  // short note (one unit, an eighth or shorter) into a note on the next unit's end: the short note begins that share of
+  // its value later and ends where written (a dotted eighth and sixteenth near a double-dotted one). Every part alike;
+  // not where another part's note begins inside the short one's written time and is not itself so dotted (running
+  // notes against it: the two would part), not a trill's.
+  int overdotted = 0;
+  const double kOverdot = kAll * knob("PJ_OVERDOT", 0.4) * (baroque ? 1.0 : d.style == Direction::kClassical ? knob("PJ_OVERDOT_CLASSICAL", 0.25) : 0.0);
+  if (kOverdot > 0 && !d.jazz && !d.amped && (d.acts || d.gridded)) {
+    std::vector<char> dot(n, 0);  // (1: the short note of a dotted pair)
+    for (int i = 0; i < n; ++i) {
+      const DirNote& x = nt[i];
+      const int nx = nextIn[i];
+      if (x.ch == 9 || nx < 0 || trillAt[i] || trillAt[nx]) continue;
+      const long u = nt[nx].tickOff - nt[nx].tick, d3 = nt[nx].tick - x.tick;
+      if (u <= 0 || u > div / 2 || std::labs(d3 - 3 * u) > u / 8 || x.tickOff < nt[nx].tick - u / 4) continue;
+      const int nn = nextIn[nx];
+      if (nn >= 0 && std::labs(nt[nn].tick - nt[nx].tickOff) > u / 8) continue;
+      if (weight(nt[nx].tickOff) < weight(nt[nx].tick) + 0.1) continue;  // (the short note leads into a stronger place)
+      dot[nx] = 1;
+    }
+    for (int i = 0; i < n; ++i) {
+      if (!dot[i]) continue;
+      const long u = nt[i].tickOff - nt[i].tick;
+      bool clash = false;
+      for (int q = 0; q < n && !clash; ++q)
+        clash = nt[q].ch != nt[i].ch && nt[q].ch != 9 && nt[q].tick > nt[i].tick - u / 8 && nt[q].tick < nt[i].tickOff - u / 8 && !dot[q];
+      if (clash) continue;
+      const long sh = long(std::lround(kOverdot * u));
+      d.onShift[i] += sh;
+      if (prevIn[i] >= 0) d.offShift[prevIn[i]] += sh;
+      ++overdotted;
+    }
+    if (overdotted) std::fprintf(stderr, "  over-dotted: %d short notes after a dot played %.0f %% of their value later\n", overdotted, 100 * kOverdot);
   }
   // A flute's three repeated notes beginning an accompanying passage (PJ_FLUTE_REPEAT, 1; Baroque
   // x1, Classical x0.7, Romantic x0.3; Quantz's good and bad notes, the soft "di-ri" tonguing): a
@@ -1774,7 +1812,7 @@ static Direction directOwn(const DirInput& in) {
                  joinN[kJoinSemi], joinN[kJoinTongue], joinN[kJoinOwn]);
   // The bell's articulation (PJ_STRINGS_BELL, 1; 0: as before; the owner on the quartet, 2026-12-09: "many notes should
   // be 'bell like', shortened, lightened", with notes on period practice): a bowed ensemble part of the Baroque (x1) or
-  // the Classical (x PJ_STRINGS_BELL_CLASSICAL, 0.8) shapes its notes as a period player does (Leopold Mozart 1756,
+  // the Classical (x PJ_STRINGS_BELL_CLASSICAL, 0.3: the owner liked the full bell on the quartet, "bell2_strong sounds rather good", but "there are other classical pieces with different kinds of bowing, this is more for baroque") shapes its notes as a period player does (Leopold Mozart 1756,
   // Quantz 1752 XVII, Geminiani 1751): not a modern even legato but each separate stroke let go before the next, its
   // string ringing on out of the lifted bow (the bell's tail; the stroke's own fall is the player's, BowPlayer):
   //   - the slower notes (an eighth or longer, 0.2 s or more) detached, the strong beats fuller (0.16 of the note let
@@ -1786,9 +1824,9 @@ static Direction directOwn(const DirInput& in) {
   //   - a phrase's last note let go more (0.25): the punctuation, the pulse kept;
   //   - the gap at most 0.22 s (a phrase's end 0.3 s); inside a slur nothing (one bow). Not a chord's (a section's,
   //     double stops), nor a bowed Baroque solo's (its own: bowSolo), nor where a rest follows anyway.
-  int bellN[4] = {};  // (detached, runs' leaps lifted, two-note slurs tapered, phrase ends)
+  int bellN[4] = {}, bellSwells = 0, bellWalk = 0;  // (detached, runs' leaps lifted, two-note slurs tapered, phrase ends; suspensions swelled, walking notes)
   static const double kBell = knob("PJ_STRINGS_BELL", 1.0);
-  const double bellAmt = kBell * std::min(1.0, kAll) * (baroque ? 1.0 : era == 1 ? knob("PJ_STRINGS_BELL_CLASSICAL", 0.8) : 0.0);
+  const double bellAmt = kBell * std::min(1.0, kAll) * (baroque ? 1.0 : era == 1 ? knob("PJ_STRINGS_BELL_CLASSICAL", 0.3) : 0.0);
   for (int i = 0; bellAmt > 0 && i < n; ++i) {
     const DirNote& x = nt[i];
     const int ch = x.ch, nx = nextIn[i], pv = prevIn[i];
@@ -1802,6 +1840,18 @@ static Direction directOwn(const DirInput& in) {
     const double wrote = double(dur) / div * lenAt(in.tempo, double(x.tick) / div);
     auto slurAt = [&](int j) { return j >= 0 && std::lround(d.cues[j].v[kCueJoin]) == kJoinSlur; };
     const bool slurIn = slurAt(i), slurOn = slurAt(nx);
+    // (a suspension held on a bow: the player swells into the clash, messa di voce, peaking late, the others' moving
+    // voices under it (the owner's paste of 2026-12-09: "the player holding the suspended note swells subtly into the
+    // clash ... once the suspension resolves downward, the resolving bow tapers rapidly"): PJ_BELL_SUSPEND (0.08) of
+    // level at 0.6 of the note, where no longer swell is planned)
+    static const double kSuspend = knob("PJ_BELL_SUSPEND", 0.08);
+    if (diss[i] > 0 && dur >= div && wrote >= 0.4 && c.v[kCueSwell] <= 0 && kSuspend > 0) {
+      const float depth = float(kSuspend * bellAmt * std::min(1.0, double(diss[i]) / 0.5));
+      c.v[kCueSwell] = depth;
+      c.v[kCueSwellPeak] = 0.6f;
+      swells[ch].push_back({x.tick, x.tick + long(0.6 * dur), x.tickOff, depth});
+      ++bellSwells;
+    }
     if (slurOn) {  // (under one bow on: connected; a two-note slur's first leaned into)
       if (!slurIn && !(nextIn[nx] >= 0 && slurAt(nextIn[nx]))) c.v[kCueAccent] = float(std::clamp(c.v[kCueAccent] + 0.06 * bellAmt, -1.0, 1.0));
       continue;
@@ -1823,6 +1873,13 @@ static Direction directOwn(const DirInput& in) {
       if (dur >= 2 * div) share *= 0.6;
       kind = 0;
     }
+    // (the walking bass, a bass's run of beat-long notes: the bell-tone, a clear start and the bow's weight let go so the
+    // string rings (the paste: "quarter-note walking basses typically receive a resonant 'bell-tone' envelope"): 0.34;
+    // a resolution, the bow tapering rapidly: 0.3)
+    const bool beatLong = std::labs(dur - div) <= div / 8;
+    if (ch == bass && beatLong && !slurIn && std::labs(nt[nx].tickOff - nt[nx].tick - div) <= div / 8 && (pv < 0 || std::labs(nt[pv].tickOff - nt[pv].tick - div) <= div / 8))
+      share = std::max(share, 0.34), kind = std::max(kind, 0), ++bellWalk;
+    if (resolves[i] && kind != 2) share = std::max(share, 0.3), kind = std::max(kind, 0);
     if (end) share = std::max(share, 0.25), most = 0.3, kind = 3;
     if (kind < 0 || share <= 0) continue;
     const double gap = std::min(share * wrote, most) * bellAmt;
@@ -1836,9 +1893,9 @@ static Direction directOwn(const DirInput& in) {
       ++bellN[kind];
     }
   }
-  if (bellAmt > 0 && bellN[0] + bellN[1] + bellN[2] + bellN[3])
-    std::fprintf(stderr, "  the strings' bell articulation (x%.2f): %d notes detached, %d running leaps lifted, %d two-note slurs tapered, %d phrase ends let go\n",
-                 bellAmt, bellN[0], bellN[1], bellN[2], bellN[3]);
+  if (bellAmt > 0 && bellN[0] + bellN[1] + bellN[2] + bellN[3] + bellSwells)
+    std::fprintf(stderr, "  the strings' bell articulation (x%.2f): %d notes detached, %d running leaps lifted, %d two-note slurs tapered, %d phrase ends let go; %d walking-bass bell-tones, %d suspensions swelled into\n",
+                 bellAmt, bellN[0], bellN[1], bellN[2], bellN[3], bellWalk, bellSwells);
   // The ensemble's bowings agreed (PJ_ENSEMBLE_BOWING, 1; 0: each part its own): string players who play together mark
   // their parts alike, the leader's way (the melody's, else the first violin's: the lowest channel). Where two bowed
   // parts move in the same rhythm (a note on the same tick, the note before on the same tick and the next too), the

@@ -1152,10 +1152,19 @@ void Ensemble::setLeadFeed(std::function<void(float*, int)> f, double at, float 
   // voice as it was. (The owner, of Après un rêve with 12 and with 30 degrees: "let's put it in between at 20 degrees up".)
   static const double kRingUp = knob("PJ_SINGER_RING_UP", 20), kRingOrder = knob("PJ_SINGER_RING_ORDER", 2);
   static const double kRingHz = knob("PJ_SINGER_RING_HZ", 2800), kRingQ = knob("PJ_SINGER_RING_Q", 1.4);
+  // The mouth's highs ahead (SingerDesign.md 11.5: "the lows fill the room, the highs go where the singer faces",
+  // "dry consonants on wet vowels"): the voice over PJ_SINGER_AIR_HZ (0: all round, the default; 3500 tried) apart
+  // from the ring a beam of order PJ_SINGER_AIR_ORDER (1.5: 9 dB down to the side, nothing behind) straight ahead;
+  // the split is a one-pole's, the lobe growing with the frequency. On the axis the voice is as practised.
+  // Off: measured 2026-12-09, it changes the sound by 0.1 dB and the room's tail after a word not at all. The room
+  // holds a beamed part's early energy and its share of the reverberant field to the all-round sound's at its
+  // first pose (Room::setParts' norm, partRev), so a beam that never turns is the same voice with its early paths
+  // weighed a little differently. It is for the singer's turn and nod (line row 24), when they move the parts.
+  static const double kAirHz = knob("PJ_SINGER_AIR_HZ", 0), kAirOrder = knob("PJ_SINGER_AIR_ORDER", 1.5);
   if (kRingUp != 0 && kids_[0].ens->mainRoom()) {
     Ensemble& e = *kids_[0].ens;
-    e.model(mid->slot).ringOn(kRingHz, kRingQ, kRingOrder, kRingUp * M_PI / 180);
-    if (slot2 >= 0) e.model(slot2).ringOn(kRingHz, kRingQ, kRingOrder, kRingUp * M_PI / 180);
+    e.model(mid->slot).ringOn(kRingHz, kRingQ, kRingOrder, kRingUp * M_PI / 180, kAirHz, kAirOrder);
+    if (slot2 >= 0) e.model(slot2).ringOn(kRingHz, kRingQ, kRingOrder, kRingUp * M_PI / 180, kAirHz, kAirOrder);
     e.placeParts();
   }
   if (std::getenv("PJ_SINGER_TRACE")) std::fprintf(stderr, "singer seat: slot %d ring %d, slot2 %d ring %d\n", mid->slot, int(kids_[0].ens->model(mid->slot).ringed()), slot2, slot2 >= 0 ? int(kids_[0].ens->model(slot2).ringed()) : -1);

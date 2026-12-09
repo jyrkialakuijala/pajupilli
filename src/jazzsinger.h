@@ -146,6 +146,7 @@ struct SungNote {
   int key = 60, vel = 80;
   float accent = 0;        // the director's emphasis, -1 .. 1 (0: none given)
   bool phraseEnd = false;  // the director's phrase end
+  bool sectionBreath = false;  // (JazzSinger::together: the singers sing on together here, and breathe before it as one)
   float cents = 0;         // its tuning against equal temperament (the singer's own: tune())
   // The director's reading of the note (src/director.h's cue; cued: one was given): the level at
   // its start and its end (0 pp .. 1 ff, 0.5 as written: the drama and the hairpins), a long
@@ -165,6 +166,7 @@ struct SungNote {
   // Its lyric syllable as the file gives it ("zo-": the word goes on; "": none, a melisma's note goes on with the
   // syllable before it). A part with lyrics sings its words (src/lyrics.h) instead of scat.
   std::string lyric;
+  bool lent = false;       // its syllable another line's, lent to this one (a hymn's lower voices): sung as backing
 };
 
 // A note of another part, as the singer hears it (its tuning: below).
@@ -172,6 +174,8 @@ struct HeardNote {
   double on = 0, off = 0;  // s from the start of the rendering
   int ch = 0, pitch = 60, vel = 80;
   int fam = 0;             // BandFamily (src/band.h)
+  float cents = 0;         // its tuning, where known (another singer's under this one: JazzSinger::together)
+  bool voice = false;      // another singer's note
 };
 
 class JazzSinger {
@@ -253,6 +257,9 @@ class JazzSinger {
   // the whole of it. These singers then leave the choir's general share (PJ_SINGER_CHOIR_VIB) aside. Returns the
   // notes eased. (PJ_SINGER_HARMONY_VIB=0: not done, the choir's share as before.)
   static int blend(const std::vector<JazzSinger*>& singers);
+  // Singers hear each other's notes: the balance and the roles, the harmony, the tuning from the lowest voice up
+  // (src/jazzsinger.cc). Called once, when every singer's score is set. Returns the notes whose pitch moved.
+  static int together(const std::vector<JazzSinger*>& singers);
   std::string range() const;  // "C4-C6"
   int outside() const { return outside_; }  // notes outside the voice's range as sung
 
@@ -389,6 +396,18 @@ class JazzSinger {
   const Way* tryWay_ = nullptr;
   int tryWayAt_ = 1;  // (which note of the phrase the way tried leads into)
   float forcePress_ = 0;  // (the dynamics practice: the breath's pressure, in place of the level's)
+  void hearOthers(const std::vector<HeardNote>& heard);
+  std::vector<char> backing_;  // (together(): by note, sung as backing under a line on its own words)
+  // (setScore's own score, kept for together() to plan the part again with the section's breaths; and from the plan,
+  // each note's written beginning and end and the notes a phrase begins on)
+  struct ScoreIn { std::vector<SungNote> notes; std::vector<double> others; std::vector<HeardNote> heard; Style style = kAuto; };
+  ScoreIn scoreIn_;
+  std::vector<double> wrOn_, wrOff_;
+  std::vector<int> breathAt_;
+  bool clockHad_ = false;  // (setScore: the shared clock's first part had its clock then)
+  static int breatheTogether(const std::vector<JazzSinger*>& s);
+  std::vector<float> tunedCents_;  // (setScore: each note's cents from the tuning alone)
+  std::vector<float> forwardDb_;  // (setScore: dB a note comes forward among the other voices: an entry alone, the dissonance)
   std::vector<HeardNote> heardKept_;  // (setScore: the others' notes, for what the harmony does under a long note)
   mutable std::vector<float> lungTrace_;  // take(): the voice's lungs every 0.1 s of its sound (cm^3)
   int forceLang_ = -1;  // (the vowels' practice: the words' language, a LyricLang; -1: guessed from the words)

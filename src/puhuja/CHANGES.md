@@ -225,6 +225,17 @@ A change with no entry here is a mistake.
   than the aahs" fails as before these knobs (oohs 125 ms, aahs 127 ms; the choir is not on them). The German line
   and the m/n/ng line sung, old against new: levels +0.03 and +0.25 dB. Listening:
   `listen/1209/knobs883-{de,nasal}-{before,after}.wav`. Not heard yet.
+- 58 more 2026-12-09 (the author: "copy knobs from ~/puhuja/"): the values of puhuja's `8725fe2` ("Forced-choice knob
+  search, pass 2, knobs 884-941 deployed, both voices"; 58 moved; its check after 900 knobs: dictionary +509, pairs
+  +70, total +579 words against the start), copied by name from `bce2c7f`: each changed knob's old value checked
+  equal to this copy's first (all 58; GAP_PS_DB stands twice, both changed). Files: english.cc, line.cc, puhuja.cc,
+  string.cc (STRING_KAPPA), tuned_defaults.h. Nothing else: puhuja's `c2c16da` (the head's resonances) is this copy's
+  already, `bce2c7f` is its search tools, and its uncommitted LINE_LEN_GLIDE and LINE_VELUM_GLIDE (line.cc/.h, off
+  by default) are not taken. Checked: of the knobs in 8725fe2 that this copy holds every one equals this copy's but
+  this copy's own (STRING_BULGE, STRING_BULGE_HZ). Motivation as above. Judged by: puhuja's search on speech (not an
+  independent gate). Here: the lead singer's and sing_line's tests pass; voice_oohs's onset check fails as before.
+  The German line and the m/n/ng line sung, old against new: levels +0.07 and -0.33 dB. Listening:
+  `listen/1209/knobs941-{de,nasal}-{before,after}.wav`. Not heard yet.
 
 ## How it is built
 
@@ -900,6 +911,35 @@ What to try in speech.
   0.075 and the late opening with the classical hold); the singer's tests.
 - For puhuja: worth taking: the French and Portuguese readers' nasal vowels after plosives ("temps", "content",
   "pão") are oral there today. Not judged on speech here.
+
+### 2026-12-09: the hiss's fall limit on every voice; the per-phoneme lengths' table behind a lock
+- Motivation: the hymn's quartet did not render the same twice from one binary (one thread: the same; each part
+  alone: the same). `Synth`'s sample loop switched the line's fall tracking on (`line_.setFallTrack()`, the ʃ and
+  s hiss's limited fall, SH agent30) behind a function-level `static bool tracked`: in a process with several
+  voices only the first to arrive got it, by the threads' chance, and no later voice (a singer's next phrase,
+  another singer) ever. The English reader's `perPh` map (DUR_CS_P_*) was filled by whichever thread came first,
+  without a lock.
+- Change: puhuja.cc: `setFallTrack()` on every voice whose fall limit is on (it only sets a flag). english.cc: a
+  mutex round the `perPh` table.
+  puhuja.cc's reduced vowels' `tab` and grid.cc's `massMul` table: filled once behind `std::call_once` (the
+  thread sanitizer's finding; the values were the same from every thread).
+- Judged by: the quartet rendered twice (see SingerDesign.md 17, 2026-12-09).
+- For puhuja: a single voice per process there, so nothing changes; worth taking for any use with several
+  `Synth` objects.
+
+### 2026-12-09: the voice's per-token switches per thread
+- Motivation: the same hunt as the entry before, and its real cause. `vowWordSel`, `gWord1`, `vqCsNow`,
+  `gRedTongueW/LipW/JawW`, `vqFemale` ("the voice of this process"), `vqCsScale`, `vqfScale` (and the trace's
+  `cavityLastIndex/B`) are globals that `Synth::setVoice` and `Synth::emit` set for the voice at hand. pajupilli
+  sings several voices at once, each phrase on its own thread: a quartet's bass planned its vowels with the
+  soprano's `vqFemale` whenever her thread had set it last, and the other way round. A four-part score of four
+  notes rendered differently on every run (one thread, or the silent rehearsal off: the same).
+- Change: puhuja.cc: the eight declarations `thread_local`. A phrase is planned and sung inside one call on one
+  thread (src/jazzsinger.cc take()), which sets the voice first.
+  `Synth::setVoice` puts the per-token switches to their rest, so a voice does not begin from where the voice
+  before it on the thread left them.
+- Judged by: the four-part probe and the hymn rendered repeatedly (SingerDesign.md 17, 2026-12-09).
+- For puhuja: nothing changes with one voice on one thread; needed before any use with voices in parallel.
 
 ## The form of an entry
 

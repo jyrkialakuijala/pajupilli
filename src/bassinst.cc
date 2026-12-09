@@ -1172,8 +1172,8 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   // length for its fall, the planned bow (kCueBowLeft) or the note's own)
   static const bool kBaroqueStroke = knob("PJ_BAROQUE_BOW_STROKE", 1) > 0;
   baroqueBow_ = kBaroqueStroke && cued_ && std::lround(cue_.v[kCueEra]) == 1;
-  {  // (the bell, PJ_BELL_CLASSICAL (0.8): the Classical player's stroke shaped as the Baroque one, a little less)
-    static const double kBellClassical = knob("PJ_BELL_CLASSICAL", 0.8);
+  {  // (the bell, PJ_BELL_CLASSICAL (0.3; the owner, 2026-12-09: "there are other classical pieces with different kinds of bowing, this is more for baroque"): the Classical player's stroke shaped as the Baroque one, a little less)
+    static const double kBellClassical = knob("PJ_BELL_CLASSICAL", 0.3);
     const long era = cued_ ? std::lround(cue_.v[kCueEra]) : 0;
     bell_ = !kBaroqueStroke ? 0.0 : era == 1 ? 1.0 : era == 2 ? kBellClassical : 0.0;
   }
@@ -2372,14 +2372,24 @@ void BowPlayer::render(float* out, int n) {
       // stroke (shaped already), nor a tremolo or the wood.
       // The bell (the owner on the quartet, 2026-12-09: "many notes should be 'bell like', shortened, lightened"; the
       // period players' "bell or teardrop": a clean start, a slight bloom, the decay to the stroke's end): the Classical
-      // stroke too (bell_), the fall deeper (PJ_BAROQUE_FALL 0.3 -> 0.45: -4.6 dB of speed by the end), a bloom of
-      // PJ_BELL_BLOOM (0.08) at a fifth of the stroke, and the arm's weight eased with the fall (PJ_BELL_PRESS, 0.25 of
+      // stroke too (bell_), the fall deeper (PJ_BAROQUE_FALL 0.3 -> 0.6: -6.3 dB of speed by the end; the owner chose the strong one of
+      // 0.45 / 0.6, "bell2_strong sounds rather good"), a bloom of PJ_BELL_BLOOM (0.1) at a fifth of the stroke, and the arm's weight eased with the fall (PJ_BELL_PRESS, 0.25 of
       // the fall's share off the pressure), so the softer end is a lighter bow, not a slower pressed one.
-      static const double kFall = knob("PJ_BAROQUE_FALL", 0.45), kBloom = knob("PJ_BELL_BLOOM", 0.08);
+      static const double kFall = knob("PJ_BAROQUE_FALL", 0.6), kBloom = knob("PJ_BELL_BLOOM", 0.1);
       double fallBy = 0;
       if (strokeBell_ > 0 && kFall > 0 && shape_[s] == 0 && legno_ == 0 && !trem) {
-        const double reach = strokeBell_ * std::clamp((2.0 - fallLen_) / 1.2, 0.0, 1.0), u = fallT_ / std::max(0.05, fallLen_);
-        fallBy = kFall * reach * (1 - std::exp(-2.5 * u));
+        // (a running note's stroke hardly falls: the bell is the slower notes' (0.5 s or longer fully), a quick separate
+        // stroke speaks and goes on near level, PJ_BELL_QUICK (0.25) of it at 0.2 s and under; the owner on
+        // cello_prelude_bell2, 2026-12-09: "chopped of weirdly" -- each 0.2 s note fell 6 dB and the next began whole)
+        static const double kBellQuick = knob("PJ_BELL_QUICK", 0.25);
+        const double slow = std::clamp(kBellQuick + (1 - kBellQuick) * (fallLen_ - 0.2) / 0.3, kBellQuick, 1.0);
+        const double reach = strokeBell_ * slow * std::clamp((2.0 - fallLen_) / 1.2, 0.0, 1.0), u = fallT_ / std::max(0.05, fallLen_);
+        // (the bow's own asymmetry (the owner's paste of 2026-12-09 on the Baroque bow: "every down-bow naturally decays
+        // as it approaches the tip, while an up-bow naturally crescendos toward the frog"): the down-bow's fall x
+        // PJ_BELL_DOWN (1.15), the up-bow's x PJ_BELL_UP (0.5), its weight growing towards the frog besides (the tip's
+        // lightness let go, above)
+        static const double kBellDown = knob("PJ_BELL_DOWN", 1.15), kBellUp = knob("PJ_BELL_UP", 0.5);
+        fallBy = std::min(0.85, kFall * reach * (dir_ > 0 ? kBellDown : kBellUp) * (1 - std::exp(-2.5 * u)));
         speed *= (1 + kBloom * reach * std::exp(-std::pow((u - 0.2) / 0.12, 2))) * (1 - fallBy);
       }
       // A practised slur's bow (slurWay), on the string the slur went to.

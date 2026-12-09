@@ -1910,7 +1910,7 @@ new [O]: a before and after renders the commit before.
      file's own pitch bend of 20 cents or more. `PJ_SINGER_ADDS` prints the measure ("performed ..."). The test: a
      jazz line on the grid, 19 notes laid back; the same played 17 to 44 ms off it, none. A score (MusicXML) is on
      the grid by its nature and sounds as before.
-   - Built 2026-12-09, not yet heard, on the owner's note ("classical singers raise the soft palate as much as
+   - Built 2026-12-09, heard ("after variations sound better again"), on the owner's note ("classical singers raise the soft palate as much as
      possible, using minimal, brief nasal coupling only at the very end of nasal vowels"): **French's nasal vowels
      opened late in the classical school** (`PJ_SINGER_FR_NASAL_HOLD` 0.3 of the vowel's port through the note,
      `PJ_SINGER_FR_NASAL_LATE_MS` 180, a third of the note at most, on the syllable's last note; 1: the velum down
@@ -1921,7 +1921,7 @@ new [O]: a before and after renders the commit before.
      in (`LINE_NASAL_VOWEL_AFTER_PLOSIVE_MS`). So until today "dans", "ton", "temps", "content" were sung, in every
      school, with oral vowels: the chanson's 0.08 and the classical 0.02 heard on 2026-12-09 were heard without
      them. The levels do not move (the note's practised level); the colour does.
-   - Built 2026-12-09, not yet heard: **the vowels' opening towards "ah" by the pitch, where words are sung**
+   - Built 2026-12-09, heard ("after variations sound better again"): **the vowels' opening towards "ah" by the pitch, where words are sung**
      (`JazzSinger::openShare`; `PJ_SINGER_OPEN_BY_PITCH` 1, 0: on every note as before). The words' check on Gute
      Nacht's baritone, the recogniser's count of 232 words, the same text spoken 63 %:
 
@@ -1945,14 +1945,22 @@ new [O]: a before and after renders the commit before.
      `_HI_X`, 1.335), none below, and without words (scat, "la") they are on every note as before. The owner's
      "20 % more aah" (2026-11-28) was asked on wordless singing and stays there; whether the words' vowels now
      sound too plain low in the voice is for the ear. The throat's ring helps the words (32 % without it).
-   - Built 2026-12-09, not yet heard: **legato between words in the classical school.** An unweighted syllable
+   - Built 2026-12-09, heard ("after variations sound better again"): **legato between words in the classical school.** An unweighted syllable
      at its word's end gave a tenth of its note to a silence before the next word: 150 ms on a note of 1.5 s. The
      share and its most are the style's (`word_gap_share`, `word_gap_most_ms`: 30 ms in the baroque, classical and
      romantic files, no limit in the others; `PJ_SINGER_WORD_GAP_MOST_MS`). Gute Nacht: words ending over 100 ms
      before their written end inside a phrase 54 -> 28 of 349. The words heard: unchanged (40 % with and without).
    - Built 2026-12-09 (no sound changed): **the phrase's clock by the style file** (`phrase_clock`: 1 in the
      classical and romantic files; the code named the two styles).
-   - Step 5, still open: the other values the code still holds by style (the vibrato's rules in `vibOf`, the scat
+   - Built 2026-12-09 (no sound changed: a probe bit for bit): **the vibrato's school values by the style file**
+     (`vib_least_s`, `vib_delay_most_s`, `vib_rate_x`: 0.3 s, 0.06 s and 1.08 in the classical school's files; a
+     voice without a style, a choir's seat, sings by the romantic file's). The man's scat placement (half-way, from
+     the beginning, a trace at the end) is still the code's.
+   - The words' check with all of 2026-12-09's on (the recogniser's share against the same words spoken): Gute
+     Nacht 0.44 -> 0.71, the hymn's soprano 0.44 -> 0.62; Après un rêve 3 to 6 of 76 words in every state, too few
+     to tell one state from another: French sung is not yet heard as words, with oral or nasal vowels, and its
+     spoken reading is itself poorly heard. Open.
+   - Step 5, still open: the other values the code still holds by style (the man's scat vibrato placement in `vibOf`, the scat
      lexicon, the release); the director's ornaments asked of the singer's licence (they are written into
      the notes before the singer sees them; the director leaves them out in its Romantic style, from which the
      singer's comes, so the two agree today); "no vibrato where forbidden" (no style of the seven forbids it);
@@ -2024,7 +2032,63 @@ new [O]: a before and after renders the commit before.
      whistle (M3) are not built; a crack (noise on the ridge) is not; the blue yodel was not tried. A hairpin
      inside one held vowel did not come from the test score's marks (the level stayed flat with and without).
 7. **Capture and channel** (section 11), and the radiators in the room (11.5). (H22)
+   - Tried 2026-12-09, built and left off (`PJ_SINGER_AIR_HZ` 0; `Tube::ringOn`'s third part): **the mouth's highs
+     as a beam ahead** (over 3.5 kHz, order 1.5, beside the ring's beam). Measured on a probe and two songs: the
+     levels by band within 0.3 dB, the room's tail after a word against the word the same to 0.3 dB in every band.
+     The room holds a beamed part's early energy and its reverberant share to the all-round sound's at its first
+     pose, so that an instrument at rest is its calibrated self; only a part that turns changes the room's answer.
+     11.5's "the lows fill the room, the highs go where the singer faces" therefore needs one of two things first:
+     the singer's turn and nod moving the parts (row 24), or the voice's own reference taken as its power all
+     round and not its sound on the axis (a darker room for every singer: the owner's to hear before it is done).
 8. **Singing together:** harmony singers and duets on follow; then the choir's seats on the same rows. (H21)
+   - Found 2026-12-09: **the singers of a piece did not hear each other.** Each was given the instruments' notes
+     when its score was set and no other singer's: an a cappella quartet sang in equal temperament (no "singer
+     tune" line in its log), each part balanced against nothing, with no harmony under its long notes. What was
+     built for singing together (the shared clock, the quartet's vibrato, the duet's meeting wheels) worked from
+     the notes' times alone. Measured on the hymn before anything was changed: notes begun by all four, the
+     vowels' beginnings 13 ms apart at most 14 (the seats' spread), phrase ends 16 ms: time was already together.
+   - Built 2026-12-09, heard on Abide with me ("otherwise ok"): **singers hear each other** (`JazzSinger::together`, once every singer's
+     score is set; `PJ_SINGER_TOGETHER` 1, 0: not). Each hears the others' notes: its level against theirs (the
+     balance of 2026-12-07, which had nothing to hear in a quartet), the harmony under its notes, and its tuning:
+     the lowest voice first, each next one to the instruments and to the voices under it as they are tuned by
+     then (the choir's practice, from the bass up; two voices each tuning to the other's written pitch would both
+     move). What a note had over its tuning (the buoy, a manner's cents) it keeps. A soprano's E over an alto's C:
+     12 cents down; her G: 2 up.
+   - Built 2026-12-09, not yet heard: **forward by the part's role** (10.1 "the voice with the dissonance or an
+     imitative entry comes forward (2-3 dB for its first notes), then yields"; `PJ_SINGER_FORWARD` 1). An entry
+     alone (a phrase begun after a beat's rest or more while another voice is in the middle of a note and none
+     begins with it): `PJ_SINGER_FORWARD_ENTRY_DB` 2.5 on its first note, two thirds and a third on the next two.
+     The dissonance (a second, seventh or tritone against another voice for 0.15 s and 40 % of the note, held into
+     it, left by a step down: the suspension): `PJ_SINGER_FORWARD_DISS_DB` 2, the resolution 1 dB under its own.
+     `PJ_SINGER_ADDS` names each ("balance entry", "balance dissonance").
+   - Built 2026-12-09, not yet heard, on the owner's note of Abide with me ("the background voices should likely
+     sing less loud than solist voices with words -- now it is the opposite"): **backing under the line with the
+     words.** A hymn's words stand once, under the soprano; the lower lines sing them lent (the score reader now
+     marks a lent syllable, a byte 1 before it in the converted file, taken off by the MIDI reader into
+     `SungNote::lent`), or hum, or carry a few stray words of their own. A line whose own words cover under half
+     the share of the most worded line's is backing where such a line sings with it: `PJ_SINGER_BACKING_DB` 6 on a
+     wordless note, `PJ_SINGER_BACKING_WORDS_DB` 3 on a lent word (a hymn's chorus, the melody a little ahead),
+     and `PJ_SINGER_BACKING_MANY` 0.5 x 10 log10 of the number of backing lines more; the balance's lift does not
+     undo it. Measured on Abide (`PJ_SINGER_HEAR_ONLY=N`: all planned, one singer sounding): the soprano -19.3 dB,
+     the four backing voices together -14.3 before (+5.0 over her), -22.1 after (-2.8 under her). A part song with
+     its own words in every line: no backing.
+   - Built 2026-12-09: **a part named for a voice is sung** where another part of the score is. A separate "Alto"
+     staff without words was played on the piano under the singers; a part whose name holds a voice's word
+     (soprano, alto, tenor, baritone, bass, choir, voice, S A T B ...) and no instrument's (guitar, viol, double,
+     electric ...) is now sung and given the words (`PJ_MXL_VOICE_NAMES=0`: not).
+   - Built 2026-12-09: **a part naming several voices gives them to its lines**, high to low (the men's staff
+     "TENOR BASS", the women's "SOPRANO ALTO"; `PJ_MXL_PART_VOICES=0`: not). Before, every line of such a part was
+     the first voice named: Abide with me's bass lines sung by a tenor an octave up, its alto line by a soprano.
+     Now a contralto, and basses at their own pitch.
+   - Found and fixed 2026-12-09: **a quartet did not render the same twice** (one thread did; each part alone
+     did). The synthesizer's copy kept the voice at hand in process-wide switches (`vqFemale`, "the voice of this
+     process", the single word's vowel rows, the per-token scales): with four singers on four threads a bass
+     planned his vowels with the soprano's whenever her thread had set them last. Now each thread's own; the
+     hiss's fall limit on every voice and not the first made alone; two lazily filled tables filled once
+     (src/puhuja/CHANGES.md, three entries). A four-part probe: the same on every run, and the same as on one
+     thread. The hymn: in a few runs of many a phrase still differs; open (the thread sanitizer names nothing
+     more in the planning). The practice tables were made on several threads too: whether a voice's rows were
+     practised with another's switches is not yet looked into.
 9. **Outward, a tradition at a time:** its tuning, its oscillations and ornaments, its grammar, its language, the
    mechanism it needs. The order is the owner's pleasure.
    - 2026-12-08, Arabic: the words, and the tarab manner over the maqam (not yet heard;

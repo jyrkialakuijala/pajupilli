@@ -240,3 +240,16 @@ cello_prelude_after / cello_prelude_bell (the solo's deeper fall, bloom, eased p
   note will be not very loud"): a stroke carrying more notes (kCueBowLeft over 1.05, or kCueLegato) gets PJ_BELL_SLUR
   (0.2) of the bell (strokeBell_). Prelude (mostly slurred) -23.0 -> -21.1 dB (the old Baroque fall had faded its slurs
   too: before -22.2). Pairs: quartet_bell2 / _strong, cello_prelude_bell2.
+- The owner: "bell2_strong sounds rather good", then "there are other classical pieces with different kinds of bowing,
+  this is more for baroque". So the strong bell (PJ_BAROQUE_FALL 0.6, PJ_BELL_BLOOM 0.1, the director's lengths x1) is
+  the Baroque's; the Classical gets 0.3 of it (PJ_STRINGS_BELL_CLASSICAL, PJ_BELL_CLASSICAL). The quartet, read
+  Classical, gets its full bell with -style baroque.
+- cello_prelude_bell2 "sounds strange ... chopped of weirdly ... perhaps the problem is in the midi file itself": the
+  file is not BWV 1007's Prelude as written (a pickup, a chord, then stepwise eighths). But each 0.2 s separate stroke
+  also fell 6 dB. Now a quick stroke falls PJ_BELL_QUICK (0.25) of the bell at 0.2 s, fully from 0.5 s.
+- From the owner's paste on Baroque bowing (2026-12-09): the down-bow falls x1.15, the up-bow x0.5 (PJ_BELL_DOWN/UP);
+  over-dotting (PJ_OVERDOT 0.4 of the short note's value later, every part alike unless another part runs against it;
+  Classical x0.25); the walking bass's bell-tone (beat-long bass notes 0.34 let go); a resolution let go 0.3; a bowed
+  suspension's swell into the clash (PJ_BELL_SUSPEND 0.08 at 0.6; none found in the quartet).
+Files: listen/1209 quartet_classical (the Classical 0.3), quartet_baroque (-style baroque, the full bell),
+cello_prelude_bell3.

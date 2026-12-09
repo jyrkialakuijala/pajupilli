@@ -339,6 +339,7 @@ struct Part {
   bool vocal = false, drums = false, skip = false;
   int verse = 0;  // a staff of one verse's own notes ("Voice (verse 2)", "Voice (v.2)"): sung on that pass, by the part's singer
   std::string voiceType;  // the voice the score names ("tenor", "baritone", ...; "": none)
+  std::vector<std::string> voiceTypes;  // a part naming several ("TENOR BASS"): them all, high to low (lineVoice)
   bool octaveDown = false;  // sung an octave under the written notes (a man's part in the treble clef)
   const XNode* node = nullptr;
   std::vector<const XNode*> measures;
@@ -439,6 +440,28 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       for (const XNode* m : p.measures)
         if (has(*m)) { p.vocal = true; break; }
   }
+  // A part named for a voice (an alto's, a tenor's or a bass's staff of a choir score whose words stand once, under
+  // the soprano) is sung, where another part of the score is: before, a separate "Alto" without words was played on
+  // the piano under the singers. Its words are lent below. A bass named so beside a guitar or a viol is not one: an
+  // instrument's word in the name keeps it an instrument. PJ_MXL_VOICE_NAMES=0: not.
+  {
+    static const bool kOn = !std::getenv("PJ_MXL_VOICE_NAMES") || std::atoi(std::getenv("PJ_MXL_VOICE_NAMES")) != 0;
+    bool anySung = false;
+    for (const Part& p : parts) anySung = anySung || p.vocal;
+    for (Part& p : parts) {
+      if (!kOn || !anySung || p.vocal || p.drums) continue;
+      std::string l = " " + lower(p.name) + " ";
+      for (char& c : l)
+        if (!std::isalpha(uint8_t(c))) c = ' ';
+      auto word = [&](const char* w) { return l.find(std::string(" ") + w + " ") != std::string::npos; };
+      static const char* kVoice[] = {"soprano", "sopran", "mezzo", "alto", "alt", "contralto", "tenor", "baritone", "bariton", "bass", "basso", "choir", "chorus", "voice", "voices", "satb", "s", "a", "t", "b"};
+      static const char* kInstr[] = {"guitar", "viol", "violone", "contrabass", "double", "electric", "e", "synth", "sax", "saxophone", "clarinet", "flute", "recorder", "trombone", "tuba", "horn", "trumpet", "oboe", "bassoon", "piano", "organ", "drum", "drums", "kit", "pizz", "cello", "string", "strings", "fiddle", "ukulele", "banjo", "continuo", "harpsichord", "harp", "lute", "gamba", "keyboard", "keys"};
+      bool voiced = false, instr = false;
+      for (const char* w : kVoice) voiced = voiced || word(w);
+      for (const char* w : kInstr) instr = instr || word(w);
+      if (voiced && !instr && p.program == 0) p.vocal = true;
+    }
+  }
   for (Part& p : parts) {  // (a verse's own staff: its number from the name)
     if (!p.vocal) continue;
     std::string l = lower(p.name);
@@ -494,6 +517,19 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       else if (word("bariton")) p.voiceType = "baritone";
       else if (word("profondo") || word("oktavist") || word("octavist")) p.voiceType = "profondo";  // (the Russian choir's lowest basses: src/sing_russian.h)
       else if (word("bass") || word("basso") || word("basse")) p.voiceType = "bass";
+      // (a part that names two or more voices, the men's staff "TENOR BASS", the women's "SOPRANO ALTO": its lines
+      // sing them, high to low (lineVoice); before, all its lines were the first named: Abide with me's bass line
+      // a tenor an octave up, its alto line a soprano. PJ_MXL_PART_VOICES=0: not.)
+      {
+        static const bool kOn = !std::getenv("PJ_MXL_PART_VOICES") || std::atoi(std::getenv("PJ_MXL_PART_VOICES")) != 0;
+        const std::pair<const char*, bool> kOrder[] = {{"soprano", word("sopran")}, {"mezzo", word("mezzo")}, {"contralto", word("contralto") || word("alto ") || word("alt ")},
+                                                      {"countertenor", word("countertenor")}, {"tenor", word("tenor") || word("t\xc3\xa9nor")}, {"baritone", word("bariton")},
+                                                      {"bass", word("bass") || word("basso") || word("basse")}, {"profondo", word("profondo") || word("oktavist") || word("octavist")}};
+        p.voiceTypes.clear();
+        for (const auto& [v, named] : kOrder)
+          if (named) p.voiceTypes.push_back(v);
+        if (!kOn || p.voiceTypes.size() < 2) p.voiceTypes.clear();
+      }
       bool treble = false, octaveClef = false, transposed = false;
       if (const XNode* a = p.measures[0]->kid("attributes")) {
         for (const XNode& c : a->kids)
@@ -1345,7 +1381,10 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
           std::string& t = out[lastMine].lyric;
           if (!goesOn && !t.empty() && t.back() == '-') t.pop_back();
         }
+        // (marked lent, a byte 1 before it in the file: src/midifile.cc's reader takes it off and tells the singer, who
+        // sings a line on another's words as backing: JazzSinger::together)
         out[k].lyric = out[give[take]].lyric;
+        if (!out[k].lyric.empty() && out[k].lyric[0] != '\x01') out[k].lyric.insert(0, 1, '\x01');
         lastTaken = long(take), lastMine = k;
         ++lent;
       }
@@ -1393,6 +1432,10 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
   // line's place in it, the higher women a soprano when her notes' middle is C5 or over and else a mezzo, the lower
   // a contralto; the men a tenor over a baritone or, with its middle under A2, a bass)
   auto lineVoice = [&](size_t pi, int l) -> std::string {
+    if (partLines[pi] >= 2 && !parts[pi].voiceTypes.empty()) {  // (its named voices, high to low: the first line the first, the last the last)
+      const std::vector<std::string>& v = parts[pi].voiceTypes;
+      return l == 0 ? v.front() : l + 1 >= partLines[pi] ? v.back() : v[std::min(v.size() - 1, size_t(l))];
+    }
     if (partLines[pi] < 2 || !parts[pi].voiceType.empty()) return parts[pi].voiceType;  // (a named part's divisi: all its voice)
     double sum = 0, all = 0, mine = 0, mineN = 0;
     for (const Out& o : out)

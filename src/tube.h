@@ -143,7 +143,10 @@ class Tube {
   // above the horizontal, towards the listener, scaled so that level ahead it is heard as before; and the rest (the
   // sound less the band), all round as a source without parts. The room's every path then takes the ring by its
   // own angle: more of it off the ceiling and the upper walls, less off the floor and from behind.
-  void ringOn(double hz, double q, double order, double up);
+  // airHz > 0: the rest's highs over airHz (a one-pole split, so the lobe grows with the frequency as a mouth's does)
+  // a third part, a beam of order airOrder straight ahead: the sibilants and the voice's air go where the singer
+  // faces and raise little of the room, the lows fill it (SingerDesign.md 11.5).
+  void ringOn(double hz, double q, double order, double up, double airHz = 0, double airOrder = 0);
   bool ringed() const { return ring_; }
   void feedRing(const float* x, int n);
   void setBellPose(double down, double side);
@@ -297,7 +300,7 @@ class Tube {
   // lobe; the foot's radiator when aimed)
   int beamBands_ = 0, beamFoot_ = -1;
   bool beamOut_ = false, ring_ = false;
-  double ringB_ = 0, ringA1_ = 0, ringA2_ = 0, ringX_[2] = {}, ringY_[2] = {};  // (ringOn: the band's filter)
+  double ringB_ = 0, ringA1_ = 0, ringA2_ = 0, ringX_[2] = {}, ringY_[2] = {}, ringAirA_ = 0, ringAirLp_ = 0;  // (ringOn: the band's filter)
   float beamA_[2] = {}, beamLp_[2] = {}, beamN_[2] = {}, beamG_[2] = {}, beamLowLobe_ = 0;
   void beamSplit(float x, float* low, float* band);
   int ctl_ = 0;

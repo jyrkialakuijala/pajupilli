@@ -650,7 +650,278 @@ std::string JazzSinger::words() const {
   return out;
 }
 
+// What the singer hears of the other parts' levels and what its part is among the other voices: setScore's, and
+// together()'s again once the other singers' notes are known.
+void JazzSinger::hearOthers(const std::vector<HeardNote>& heard) {
+  if (note_.empty()) return;
+  {
+    heardDb_.assign(note_.size(), -99.0f);  // (-99: nothing to hear, the singer alone)
+    std::vector<double> lv(note_.size(), -99.0);
+    for (size_t i = 0; i < note_.size(); ++i) {
+      const SungNote& sn = note_[i];
+      double power = 0;
+      for (double t = sn.on; t < std::min(sn.off, sn.on + 0.6) + 1e-9; t += 0.1)
+        for (const HeardNote& h : heard)
+          if (h.on <= t + 0.03 && h.off > t) power += std::pow(std::clamp(h.vel, 1, 127) / 127.0, 4) * std::exp(-std::max(0.0, t - h.on) / 0.8);
+      if (power > 0) lv[i] = 10 * std::log10(power);
+    }
+    std::vector<double> sorted;
+    for (double x : lv)
+      if (x > -90) sorted.push_back(x);
+    if (!sorted.empty()) {
+      std::sort(sorted.begin(), sorted.end());
+      const double mid = sorted[sorted.size() / 2];
+      // (heard as a line, not note by note: each note's is the mean of those within PJ_SINGER_BALANCE_S, 2, s round
+      // it (a bell-shaped weight); the others' single loud chord lifted one sung note out of its phrase)
+      static const double kHearS = knobD("PJ_SINGER_BALANCE_S", 2);
+      for (size_t i = 0; i < note_.size(); ++i) {
+        if (lv[i] <= -90) continue;
+        double sum = 0, wsum = 0;
+        for (size_t k = 0; k < note_.size(); ++k) {
+          if (lv[k] <= -90) continue;
+          const double d = (note_[k].on - note_[i].on) / std::max(0.05, kHearS);
+          if (std::fabs(d) > 3) continue;
+          const double w = std::exp(-0.5 * d * d);
+          sum += w * lv[k], wsum += w;
+        }
+        heardDb_[i] = float(std::clamp(sum / wsum - mid, -15.0, 15.0));
+      }
+    }
+    std::vector<int> vels;
+    for (const SungNote& sn : note_) vels.push_back(sn.vel);
+    std::sort(vels.begin(), vels.end());
+    midVel_ = float(vels[vels.size() / 2]);
+  }
+  // Forward by the part's role among the other voices (SingerDesign.md 10.1, "Balance. The voice with the dissonance
+  // or an imitative entry comes forward (2-3 dB for its first notes), then yields"). Among sung parts alone (the
+  // others' notes of the choir's family):
+  // - an entry alone: a phrase begun after a rest of a beat or more (0.5 s at least) while another voice is in the
+  //   middle of a note and none begins with it (within 0.12 s): PJ_SINGER_FORWARD_ENTRY_DB, 2.5, on its first note,
+  //   two thirds of it on the second, a third on the third;
+  // - the dissonance: a note that sounds a second, a seventh or a tritone against another voice's for 0.15 s and
+  //   40 % of its length or more, was sounding 0.1 s or more before that voice's note began (the suspension: held
+  //   into it), and leaves by a step down (two parts moving into a dissonance together are not it: the hymn had
+  //   33 such in 32 s, both voices forward at once): PJ_SINGER_FORWARD_DISS_DB, 2, on it; the note of its
+  //   resolution half that under its own level ("then yields").
+  // PJ_SINGER_FORWARD=0: not. PJ_SINGER_ADDS names each.
+  {
+    static const double kForward = knobD("PJ_SINGER_FORWARD", 1), kEntryDb = knobD("PJ_SINGER_FORWARD_ENTRY_DB", 2.5), kDissDb = knobD("PJ_SINGER_FORWARD_DISS_DB", 2);
+    forwardDb_.assign(note_.size(), 0.0f);
+    std::vector<const HeardNote*> voices;
+    for (const HeardNote& h : heard)
+      if (h.voice && h.off > h.on) voices.push_back(&h);
+    if (kForward > 0 && !voices.empty() && !noLevel_) {
+      for (size_t i = 0; i < note_.size(); ++i) {
+        const SungNote& sn = note_[i];
+        const double len = sn.off - sn.on;
+        // (an entry alone)
+        const double rest = i > 0 ? sn.on - note_[i - 1].off : 0.0;
+        if (i > 0 && rest >= std::max(0.5, double(sn.beatLen))) {
+          bool under = false, with = false;
+          for (const HeardNote* h : voices) {
+            if (h->on < sn.on - 0.15 && h->off > sn.on + 0.1) under = true;
+            if (std::fabs(h->on - sn.on) <= 0.12) with = true;
+          }
+          if (under && !with)
+            for (size_t k = 0; k < 3 && i + k < note_.size(); ++k) {
+              if (k > 0 && note_[i + k].on - note_[i + k - 1].off > 0.25) break;  // (its phrase over)
+              forwardDb_[i + k] = std::max(forwardDb_[i + k], float(kForward * kEntryDb * (3 - k) / 3.0));
+              added(salt_, note_[i + k].on, "balance", "entry", kForward * kEntryDb * (3 - k) / 3.0, "dB", "ensemble");
+            }
+        }
+        // (the dissonance)
+        if (len < 0.2 || i + 1 >= note_.size()) continue;
+        const SungNote& nx = note_[i + 1];
+        const int step = std::abs(nx.key - sn.key);
+        if (nx.on - sn.off > 0.08 || nx.key >= sn.key || step > 2) continue;  // (it resolves a step down)
+        for (const HeardNote* h : voices) {
+          const int ic = ((std::abs(h->pitch - sn.key) % 12) + 12) % 12;
+          if (ic != 1 && ic != 2 && ic != 10 && ic != 11 && ic != 6) continue;
+          const double both = std::min(sn.off, h->off) - std::max(sn.on, h->on);
+          if (both < 0.15 || both < 0.4 * len) continue;
+          if (sn.on > h->on - 0.1) continue;  // (not held into it: a passing note, or two parts moving at once)
+          const float db = float(kForward * kDissDb);
+          if (db > forwardDb_[i]) {
+            forwardDb_[i] = db;
+            added(salt_, sn.on, "balance", "dissonance", db, "dB", "ensemble");
+            if (forwardDb_[i + 1] == 0) forwardDb_[i + 1] = -0.5f * db;
+          }
+          break;
+        }
+      }
+    }
+  }
+}
+
+// Singers hear each other (SingerDesign.md 10.1; step 8). Each singer was given the instruments' notes when its
+// score was set, and no other singer's: an a cappella quartet sang in equal temperament, each part balanced
+// against nothing. Here, once all are set, each hears the others' notes too:
+// - its levels against theirs and its role among them (hearOthers: the balance, an entry alone, the dissonance);
+// - the harmony under its long notes (heardKept_);
+// - its tuning: the lowest voice first, each next one to the instruments and to the voices under it as they are
+//   tuned by then (the choir's practice: tuned from the bass up; two voices each tuning to the other's written
+//   pitch would both move, a third made 28 cents narrower for the 14 it needs). What a note had on top of its
+//   tuning (the buoy, a manner's own cents) it keeps.
+// Returns the notes whose pitch moved a cent or more. PJ_SINGER_TOGETHER=0: not.
+// The section's breaths (SingerDesign.md 10.2: "a section's breath, cut-off, final consonant ... is decided once, by
+// the section"). Each singer's plan breathes where its own line asks: a rest, the director's phrase end, a long line's
+// short gap, the air check's breath inside a phrase. Abide with me's women breathed at 18.7 s where the men sang on,
+// the men at 39.0 s where the women sang on, the alto alone at 41.2 s. A breath a singer chose (not a written rest of
+// its line, over 0.35 s) is now the section's: each other singer who sings on through it in the same rhythm (a note
+// of its own begun within 60 ms, its note before ending within 0.35 s of it, a word of its own beginning there when
+// it has words, and around it, 4 s each way, half or more of the two lines' beginnings together) breathes there too,
+// and the part is planned again (its own breaths, the air check's among them, as the lungs then ask: fewer, where
+// the section's came first). A singer who then needs no air is silent in the breath (planAir).
+// PJ_SINGER_BREATHE_TOGETHER=0: each its own. Returns the breaths given.
+int JazzSinger::breatheTogether(const std::vector<JazzSinger*>& s) {
+  static const bool kOn = knobD("PJ_SINGER_BREATHE_TOGETHER", 1) > 0;
+  if (!kOn || s.size() < 2) return 0;
+  auto near = [](const std::vector<double>& on, double t, double tol) {  // (the note begun within tol of t, else -1)
+    const auto it = std::lower_bound(on.begin(), on.end(), t - tol);
+    return it != on.end() && *it <= t + tol ? int(it - on.begin()) : -1;
+  };
+  auto together = [&](const JazzSinger* a, const JazzSinger* b, double t) {  // (the two lines' beginnings around t)
+    int na = 0, nb = 0, both = 0;
+    for (size_t i = 0; i < a->wrOn_.size(); ++i)
+      if (std::fabs(a->wrOn_[i] - t) <= 4) { ++na; both += near(b->wrOn_, a->wrOn_[i], 0.04) >= 0; }
+    for (double on : b->wrOn_) nb += std::fabs(on - t) <= 4;
+    return std::max(na, nb) > 0 && both >= 0.5 * std::max(na, nb);
+  };
+  std::vector<std::vector<double>> give(s.size());
+  int given = 0;
+  for (size_t a = 0; a < s.size(); ++a)
+    for (int i : s[a]->breathAt_) {
+      if (i <= 0 || size_t(i) >= s[a]->wrOn_.size()) continue;
+      const double t = s[a]->wrOn_[size_t(i)];
+      if (t - s[a]->wrOff_[size_t(i) - 1] > 0.35) continue;  // (a written rest: its line's own)
+      for (size_t b = 0; b < s.size(); ++b) {
+        if (b == a) continue;
+        const JazzSinger* k = s[b];
+        const int m = near(k->wrOn_, t, 0.06);
+        if (m <= 0 || k->wrOn_[size_t(m)] - k->wrOff_[size_t(m) - 1] > 0.35) continue;
+        if (std::find(k->breathAt_.begin(), k->breathAt_.end(), m) != k->breathAt_.end()) continue;
+        if (!k->lyr_.empty() && (size_t(m) >= k->wordStart_.size() || !k->wordStart_[size_t(m)])) continue;
+        if (!together(s[a], k, t)) continue;
+        const double at = k->wrOn_[size_t(m)];
+        if (std::find(give[b].begin(), give[b].end(), at) == give[b].end()) give[b].push_back(at), ++given;
+      }
+    }
+  // (every part planned again, in the order they were first, each with the shared clock as it had it then: a part
+  // given a breath leans its phrases anew, and the parts that keep its clock follow it)
+  if (!given) return 0;
+  for (size_t b = 0; b < s.size(); ++b) {
+    JazzSinger* k = s[b];
+    ScoreIn in = k->scoreIn_;
+    for (double at : give[b]) {
+      int marked = 0;
+      for (SungNote& n : in.notes)
+        if (std::fabs(n.on - at) < 0.02) n.sectionBreath = true, ++marked;
+      if (std::getenv("PJ_SINGER_ADDS"))
+        std::fprintf(stderr, "adds %u %.3f breath section (sung on through it; another singer of the section breathes there; %d notes)\n", k->salt_, at, marked);
+    }
+    const JazzSinger* lead = k->clockLead_;
+    if (!k->clockHad_) k->clockLead_ = nullptr;
+    k->setScore(in.notes, in.others, in.heard, in.style);
+    k->clockLead_ = lead;
+  }
+  return given;
+}
+
+int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
+  static const bool kOn = knobD("PJ_SINGER_TOGETHER", 1) > 0;
+  std::vector<JazzSinger*> s;
+  for (JazzSinger* j : singers)
+    if (j && !j->note_.empty() && !j->noLevel_) s.push_back(j);
+  if (!kOn || s.size() < 2) return 0;
+  breatheTogether(s);
+  auto mid = [](const JazzSinger* j) {
+    std::vector<int> k;
+    for (const SungNote& n : j->note_) k.push_back(n.key);
+    std::sort(k.begin(), k.end());
+    return k[k.size() / 2];
+  };
+  std::stable_sort(s.begin(), s.end(), [&](const JazzSinger* a, const JazzSinger* b) { return mid(a) < mid(b); });
+  int moved = 0;
+  for (size_t a = 0; a < s.size(); ++a) {
+    std::vector<HeardNote> heard, under;
+    for (const HeardNote& h : s[a]->heardKept_)
+      if (!h.voice) heard.push_back(h);
+    under = heard;
+    for (size_t b = 0; b < s.size(); ++b) {
+      if (b == a) continue;
+      for (const SungNote& n : s[b]->note_) {
+        HeardNote h;
+        h.on = n.on, h.off = n.off, h.ch = 32 + int(b), h.pitch = n.key, h.vel = n.vel, h.fam = kBandChoir, h.voice = true;
+        h.cents = b < a ? n.cents : 0.0f;
+        heard.push_back(h);
+        if (b < a) under.push_back(h);
+      }
+    }
+    s[a]->hearOthers(heard);
+    s[a]->heardKept_ = heard;
+    // (the owner, 2026-12-09, of "Abide with me": "the background voices should likely sing less loud than solist
+    // voices with words -- now it is the opposite". The line with the words is the one with the most of its own:
+    // a hymn's words stand under the soprano; the lower lines sing them lent (src/musicxml.cc), or hum, or carry a
+    // few stray words of their own (Abide's tenor lines: the editor's note and the later verses printed under the
+    // bass, a third of their notes). A line whose own words cover under half the share the most worded line's do is
+    // backing: its notes sung with a note of such a line PJ_SINGER_BACKING_DB, 6, under their level where they have
+    // no word (a hum, a vowel: the background), PJ_SINGER_BACKING_WORDS_DB, 3, where they sing words (a hymn's lower
+    // voices on the soprano's words: the chorus, the melody a little ahead of it); the balance's lift does not undo
+    // it. And more where there are several of them: PJ_SINGER_BACKING_MANY, 0.5, of 10 log10 of their number (four
+    // backing lines: 3 dB more; measured on Abide, each of four 3 to 8 dB under the soprano still summed to her level,
+    // and with the extra the group sits some 3 dB under her). Lines with their own words alike (a part song): none.
+    // 0: as before.)
+    {
+      static const double kBacking = knobD("PJ_SINGER_BACKING_DB", 6), kBackingWords = knobD("PJ_SINGER_BACKING_WORDS_DB", 3);
+      auto own = [](const JazzSinger* j) {
+        int w = 0;
+        for (const SungNote& n : j->note_) w += !n.lent && !n.lyric.empty();
+        return double(w) / double(std::max<size_t>(1, j->note_.size()));
+      };
+      double most = 0;
+      for (const JazzSinger* j : s) most = std::max(most, own(j));
+      static const double kMany = knobD("PJ_SINGER_BACKING_MANY", 0.5);
+      int lines = 0;
+      for (const JazzSinger* j : s) lines += most > 0.2 && own(j) < 0.5 * most && j->note_.size() > 12;
+      const double extra = kMany * 10 * std::log10(std::max(1, lines));
+      std::vector<float>& f = s[a]->forwardDb_;
+      if (f.size() != s[a]->note_.size()) f.assign(s[a]->note_.size(), 0.0f);
+      s[a]->backing_.assign(s[a]->note_.size(), 0);
+      int backed = 0;
+      const bool back = kBacking > 0 && most > 0.2 && own(s[a]) < 0.5 * most;
+      for (size_t i = 0; back && i < s[a]->note_.size(); ++i) {
+        const SungNote& n = s[a]->note_[i];
+        bool solo = false;
+        for (size_t b = 0; b < s.size() && !solo; ++b)
+          if (b != a && own(s[b]) >= 0.5 * most)
+            for (const SungNote& m : s[b]->note_)
+              if (m.on < n.off - 0.05 && m.off > n.on + 0.05) { solo = true; break; }
+        if (solo) f[i] -= float((n.lyric.empty() ? kBacking : kBackingWords) + extra), ++backed, s[a]->backing_[i] = 1;
+      }
+      if (std::getenv("PJ_SINGER_ADDS")) {
+        std::fprintf(stderr, "adds %u 0 balance backing %d notes -%.1f/-%.1f dB ensemble (a %s, %zu notes, its own words on %.0f %%, the most worded line's %.0f %%)\n", s[a]->salt_, backed,
+                     kBacking, kBackingWords, s[a]->voiceName(), s[a]->note_.size(), 100 * own(s[a]), 100 * most);
+      }
+    }
+    if (tunedToMaqam() || under.empty() || s[a]->tunedCents_.size() != s[a]->note_.size()) continue;
+    std::vector<float> had;
+    for (SungNote& n : s[a]->note_) had.push_back(n.cents);
+    for (size_t i = 0; i < s[a]->note_.size(); ++i) s[a]->note_[i].cents = s[a]->tunedCents_[i];
+    s[a]->tune(std::move(under));  // (not the spectral tuning: the cents stay as they were)
+    for (size_t i = 0; i < s[a]->note_.size(); ++i) {
+      const float now = s[a]->note_[i].cents, d = now - s[a]->tunedCents_[i];
+      if (std::fabs(d) >= 1) ++moved;
+      s[a]->tunedCents_[i] = now;
+      s[a]->note_[i].cents = had[i] + d;
+    }
+  }
+  return moved;
+}
+
 void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> others, std::vector<HeardNote> heard, Style style) {
+  scoreIn_ = ScoreIn{notes, others, heard, style};  // (together(): the part planned again with the section's breaths)
+  clockHad_ = clockLead_ && clockLead_->clock_.size() == clockLead_->note_.size() && !clockLead_->note_.empty();
+  outside_ = 0;
   // One voice: of the notes beginning together the highest; a note ends where the next begins.
   std::stable_sort(notes.begin(), notes.end(), [](const SungNote& a, const SungNote& b) { return a.on < b.on; });
   note_.clear();
@@ -703,6 +974,9 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
   soul_ = noLevel_ ? nullptr : soulBefore(&note_, heard, salt_);
   if (soul_ && !std::getenv("PJ_SINGER_STYLE")) style = kAuto;
   plan(style);
+  wrOn_.clear(), wrOff_.clear(), breathAt_.clear();  // (together(): the written times and the breaths as planned)
+  for (const SungNote& sn : note_) wrOn_.push_back(sn.on), wrOff_.push_back(sn.off);
+  for (size_t k = 1; k < phrase_.size(); ++k) breathAt_.push_back(phrase_[k].first);
   {  // (the Mande jeli, Yoruba song and their tones on Bambara or Yoruba words: src/sing_westafrican.h)
     std::vector<std::pair<int, int>> ph;
     for (const Phrase& q : phrase_) ph.push_back({q.first, q.count});
@@ -738,46 +1012,11 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
   // of theirs sounding in its first 0.6 s, by its key's velocity (the power as its fourth power: 12 dB a
   // doubling) and dying away since its beginning (0.8 s); against the median of it over the part, dB. And the
   // piece's middle mark: the part's median velocity.
-  {
-    heardDb_.assign(note_.size(), -99.0f);  // (-99: nothing to hear, the singer alone)
-    std::vector<double> lv(note_.size(), -99.0);
-    for (size_t i = 0; i < note_.size(); ++i) {
-      const SungNote& sn = note_[i];
-      double power = 0;
-      for (double t = sn.on; t < std::min(sn.off, sn.on + 0.6) + 1e-9; t += 0.1)
-        for (const HeardNote& h : heard)
-          if (h.on <= t + 0.03 && h.off > t) power += std::pow(std::clamp(h.vel, 1, 127) / 127.0, 4) * std::exp(-std::max(0.0, t - h.on) / 0.8);
-      if (power > 0) lv[i] = 10 * std::log10(power);
-    }
-    std::vector<double> sorted;
-    for (double x : lv)
-      if (x > -90) sorted.push_back(x);
-    if (!sorted.empty()) {
-      std::sort(sorted.begin(), sorted.end());
-      const double mid = sorted[sorted.size() / 2];
-      // (heard as a line, not note by note: each note's is the mean of those within PJ_SINGER_BALANCE_S, 2, s round
-      // it (a bell-shaped weight); the others' single loud chord lifted one sung note out of its phrase)
-      static const double kHearS = knobD("PJ_SINGER_BALANCE_S", 2);
-      for (size_t i = 0; i < note_.size(); ++i) {
-        if (lv[i] <= -90) continue;
-        double sum = 0, wsum = 0;
-        for (size_t k = 0; k < note_.size(); ++k) {
-          if (lv[k] <= -90) continue;
-          const double d = (note_[k].on - note_[i].on) / std::max(0.05, kHearS);
-          if (std::fabs(d) > 3) continue;
-          const double w = std::exp(-0.5 * d * d);
-          sum += w * lv[k], wsum += w;
-        }
-        heardDb_[i] = float(std::clamp(sum / wsum - mid, -15.0, 15.0));
-      }
-    }
-    std::vector<int> vels;
-    for (const SungNote& sn : note_) vels.push_back(sn.vel);
-    std::sort(vels.begin(), vels.end());
-    midVel_ = float(vels[vels.size() / 2]);
-  }
+  hearOthers(heard);
   heardKept_ = heard;
   tune(std::move(heard));
+  tunedCents_.clear();
+  for (const SungNote& sn : note_) tunedCents_.push_back(sn.cents);  // (together(): what the tuning alone gave)
   if (iberia_) iberiaTune(*iberia_, &note_);  // (the Andalusian cadence's degrees: src/sing_iberia.h)
   // Buoyed (the author, 2026-11-26): a singer leans to the top side of the pitch, which the ear takes
   // as bright and alive where the same amount flat is tired and out of tune: PJ_SINGER_BUOY_C (5)
@@ -2086,7 +2325,10 @@ void JazzSinger::tune(std::vector<HeardNote> heard) {
     for (; e < ev.size() && ev[e].t <= at; ++e) {
       to(ev[e].t);
       const HeardNote& h = heard[ev[e].i];
-      if (ev[e].on) band.on(h.ch, h.pitch, h.pitch, h.vel, h.fam);
+      if (ev[e].on) {
+        band.on(h.ch, h.pitch, h.pitch, h.vel, h.fam);
+        if (h.cents != 0) band.setCents(h.ch, h.pitch, h.cents);  // (a voice under this one, as it is tuned: together())
+      }
       else band.off(h.ch, h.pitch);
     }
     to(at);
@@ -2215,7 +2457,7 @@ void JazzSinger::plan(Style style) {
     bool fresh = i == 0;
     if (!fresh) {
       const double gap = note_[i].on - note_[i - 1].off, len = note_[i].on - note_[phrase_.back().first].on;
-      fresh = note_[i - 1].phraseEnd || gap > 0.35 || (len > 6 && gap > 0.1) || len > 10;
+      fresh = note_[i - 1].phraseEnd || note_[i].sectionBreath || gap > 0.35 || (len > 6 && gap > 0.1) || len > 10;
     }
     if (fresh) phrase_.push_back(Phrase{i, 0, 0, 0, 0, {}, false});
     ++phrase_.back().count;
@@ -3109,9 +3351,9 @@ void JazzSinger::vibOf(int index, double len, double* depthOut, double* delayOut
   // (the three values are the style's, vib_least_s, vib_delay_most_s, vib_rate_x; a voice without a style, a
   // choir's seat, sings by the romantic file's)
   const SingerStyleRow& vr = style_ == kAuto ? kSingerStyles[kRomantic] : styleRow();
-  if (vr.vibDelayMostS > 0 && len > double(vr.vibLeastS)) {
+  if (vr.vibDelayMostS > 0 && len > vr.vibLeastS) {
     if (!n.cued) depth = kVib;
-    delay = std::min(delay, double(vr.vibDelayMostS));
+    delay = std::min(delay, vr.vibDelayMostS);
   }
   // A straight start (the owner, 2026-12-06: "vibrato use of the singer could be a little more elegant -- like
   // sometimes singing 2 or 2.5 beats without vibrato, then switching during the note"): a long note sung plain
@@ -3154,7 +3396,7 @@ void JazzSinger::vibOf(int index, double len, double* depthOut, double* delayOut
   *depthOut = depth;
   *delayOut = delay;
   const WestAfricanManner* waf = wa_ ? wa_.get() : lead_ && lead_->wa_ ? lead_->wa_.get() : nullptr;  // (src/sing_westafrican.h)
-  *hzOut = kVibHz * (n.cued ? std::clamp(double(n.vibRate), 0.5, 1.6) : 1.0) * double(vr.vibRateX);
+  *hzOut = kVibHz * (n.cued ? std::clamp(double(n.vibRate), 0.5, 1.6) : 1.0) * vr.vibRateX;
   // (after a straight start the vibrato quickens more often: PJ_SINGER_STRAIGHT_QUICKEN, 0.65)
   static const double kQuickStraight = knobD("PJ_SINGER_STRAIGHT_QUICKEN", 0.65);
   *quickenOut = len - delay > 0.5 && (draw(salt_, 9, 0, uint32_t(index)) >> 9) % 1000 < 1000 * (straight ? kQuickStraight : kQuick);
@@ -3513,9 +3755,13 @@ void JazzSinger::planAir(std::vector<double>* endFill) {
     // syllable, a 0.27 s note, a breath of 0.07 l in 0.12 s, a gasp, and louder for being quick.)
     static const double kLeast = knobD("PJ_SINGER_AIR_LEAST", 0.2);
     const bool none = k > 0 && in < 1000 * kLeast;
+    // (... but at the section's breath (together()) the note before ends with the others' all the same, and the
+    // singer who needs no air is silent in it)
+    const bool cutAnyway = none && note_[size_t(p.first)].sectionBreath;
     if (none) {
-      if (!rehearsal) note_[size_t(p.first - 1)].off += stolen;
-      stolen = 0, in = 0;
+      if (!rehearsal && !cutAnyway) note_[size_t(p.first - 1)].off += stolen;
+      if (!cutAnyway) stolen = 0;
+      in = 0;
     }
     if (rehearsal) {
       (*endFill)[k] = std::max(0.0, fill + in / vc - need / vc);
@@ -3527,8 +3773,8 @@ void JazzSinger::planAir(std::vector<double>* endFill) {
     p.fill0 = fill + in / vc;
     p.fill1 = std::max(0.0, p.fill0 - need / vc);
     if (std::getenv("PJ_SINGER_AIR_LOG"))
-      std::fprintf(stderr, "singer air plan: phrase at %.2f s, %d notes, %.1f s long, %.2f s after the last: needs %.2f l; a breath of %.2f l in %.2f s (%.2f s of it from the note before); the lungs %.2f -> %.2f -> %.2f%s\n",
-                   note_[size_t(p.first)].on, p.count, note_[size_t(p.first + p.count - 1)].off - note_[size_t(p.first)].on, gap, need / 1000, p.airLitres, p.airSecs, stolen, fill, p.fill0, p.fill1,
+      std::fprintf(stderr, "singer air plan: %u phrase at %.2f s, %d notes, %.1f s long, %.2f s after the last: needs %.2f l; a breath of %.2f l in %.2f s (%.2f s of it from the note before); the lungs %.2f -> %.2f -> %.2f%s\n",
+                   salt_, note_[size_t(p.first)].on, p.count, note_[size_t(p.first + p.count - 1)].off - note_[size_t(p.first)].on, gap, need / 1000, p.airLitres, p.airSecs, stolen, fill, p.fill0, p.fill1,
                    p.fill1 < 0.2 ? " (LOW)" : "");
     fill = p.fill1;
   }
@@ -4065,7 +4311,8 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         // (and listening: the singer's level against its usual one in the piece does not fall more than
         // PJ_SINGER_BALANCE_DB, 6, under the others' against theirs: where they grow, it grows with them; the
         // soloist is not left under the accompaniment. PJ_SINGER_BALANCE=0: not.)
-        if (kBalance > 0 && size_t(p.first + j) < heardDb_.size() && heardDb_[p.first + j] > -90)
+        if (ni < forwardDb_.size()) want += forwardDb_[ni];  // (the part's role among the voices: an entry alone, the dissonance)
+        if (kBalance > 0 && size_t(p.first + j) < heardDb_.size() && heardDb_[p.first + j] > -90 && !(ni < backing_.size() && backing_[ni]))
           want = std::max(want, kDynAnchor * markDb(midVel_) + kBalance * (heardDb_[p.first + j] - kBalanceDb));
         {
           static const bool kTrace = knobD("PJ_SINGER_DYN_TRACE", 0) > 0;
@@ -5117,6 +5364,10 @@ void JazzSinger::render(float* out, int n) {
   static const JazzSinger* dumped = nullptr;
   if (dump && !dumped) dumped = this;
   if (dump && dumped == this) { std::fwrite(out, sizeof(float), size_t(n), dump); std::fflush(dump); }
+  // (PJ_SINGER_HEAR_ONLY=N: every singer planned and heard by the others, only the one with salt N sounding; for
+  // measuring one voice of several)
+  static const double kHearOnly = knobD("PJ_SINGER_HEAR_ONLY", -1);
+  if (kHearOnly >= 0 && uint32_t(kHearOnly) != salt_) std::fill(out, out + n, 0.0f);
   at_ += n;
 }
 

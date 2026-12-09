@@ -309,7 +309,7 @@ struct Song {
   std::vector<std::pair<uint64_t, long>> meters;  // every time signature: its tick, a bar's ticks (readers sort it)
   bool regridded = false;  // (its beats found from its notes and its ticks written on them: regridSong; the time its own)
   // The lyrics (meta event 5: a syllable at its note, "-" after it when the word goes on), each on its track.
-  struct Lyric { uint64_t tick; int track; std::string text; };
+  struct Lyric { uint64_t tick; int track; std::string text; bool lent = false; };  // (lent: a score's line singing another's words, src/musicxml.cc)
   std::vector<Lyric> lyrics;
   bool score = false;  // (read from a MusicXML score: src/musicxml.h)
   // Who sings a track's part, as the score says (src/musicxml.h: "pajupilli voice: baritone; octave down"): the voice
@@ -396,7 +396,12 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
           if (int(song->trackName.size()) <= tr) song->trackName.resize(tr + 1);
           if (song->trackName[tr].empty()) song->trackName[tr].assign(d.begin() + p, d.begin() + std::min(end, p + n));
         }
-        if (type == 0x05 && n > 0 && p + n <= end) song->lyrics.push_back({tick, tr, std::string(d.begin() + long(p), d.begin() + long(p + n))});
+        if (type == 0x05 && n > 0 && p + n <= end) {
+          std::string text(d.begin() + long(p), d.begin() + long(p + n));
+          const bool lent = text[0] == '\x01';  // (src/musicxml.cc: words lent to a line without its own)
+          if (lent) text.erase(0, 1);
+          song->lyrics.push_back({tick, tr, text, lent});
+        }
         if (type == 0x01 && n > 17 && p + n <= end && std::string(d.begin() + long(p), d.begin() + long(p + 17)) == "pajupilli voice: ") {
           const std::string v(d.begin() + long(p + 17), d.begin() + long(p + n));
           Song::VoiceHint& h = song->voiceHint[tr];
@@ -9719,6 +9724,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         s.vel = e.b;
         if (e.lyric >= 0 && !(e.lyric == lyricTaken && e.t - lyricTakenT > 1e-3)) {
           s.lyric = song.lyrics[size_t(e.lyric)].text;
+          s.lent = song.lyrics[size_t(e.lyric)].lent;
           if (e.lyric != lyricTaken) lyricTaken = e.lyric, lyricTakenT = e.t;
         }
         {  // (where in the bar: the weighted syllables)
@@ -9860,7 +9866,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         std::vector<HeardNote> heardH = heard;
         for (const SungNote& s : leadSung) {
           HeardNote h;
-          h.on = s.on; h.off = s.off; h.ch = id / 128; h.pitch = s.key - js->transposed(); h.vel = s.vel; h.fam = kBandChoir;
+          h.on = s.on; h.off = s.off; h.ch = id / 128; h.pitch = s.key - js->transposed(); h.vel = s.vel; h.fam = kBandChoir; h.voice = true;
           heardH.push_back(h);
         }
         for (int r = 0; r < kHarm; ++r) {
@@ -9912,6 +9918,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (p.singer) leads.push_back(p.singer.get());
       for (auto& h : p.harmony) leads.push_back(h.get());  // (a harmony singer's with the lead's: held together)
     }
+    // (the singers hear each other: the balance, the roles, the tuning from the lowest voice up: JazzSinger::together)
+    if (const int tunedNow = JazzSinger::together(leads)) say(stderr, "  (%zu singers hear each other: %d notes tuned to the voices under them)\n", leads.size(), tunedNow);
     int met = 0;
     for (size_t a = 0; a < leads.size(); ++a)
       for (size_t b = a + 1; b < leads.size(); ++b) met += JazzSinger::meet(*leads[a], *leads[b], streamSeed(Stream::kLeadsMeet, uint32_t(a), uint32_t(b)));
