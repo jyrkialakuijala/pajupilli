@@ -2080,14 +2080,59 @@ new [O]: a before and after renders the commit before.
      "TENOR BASS", the women's "SOPRANO ALTO"; `PJ_MXL_PART_VOICES=0`: not). Before, every line of such a part was
      the first voice named: Abide with me's bass lines sung by a tenor an octave up, its alto line by a soprano.
      Now a contralto, and basses at their own pitch.
+   - Heard 2026-12-09, "listening is good": **the section's breaths** (10.2: "a section's breath ... is decided once, by the
+     section"; `JazzSinger::breatheTogether`, `PJ_SINGER_BREATHE_TOGETHER` 1, 0: each its own). Each part's plan
+     breathed where its own line asked: Abide with me's women at 18.7 s where the men sang on, the men at 39.0 s
+     where the women sang on, the alto alone at 41.2 s and in every verse after. A breath a singer chooses (the
+     director's phrase end, a long line's short gap, the air check's; not a written rest of its line over 0.35 s,
+     and not the last resort of a line past 10 s with no better place) is now the section's: each singer who sings on
+     through it in the same rhythm (a note of its own begun within 60 ms, its note before ending within 0.35 s, a
+     word of its own beginning there, half or more of the two lines' beginnings together 4 s each way) and has no
+     breath of its own within `PJ_SINGER_BREATHE_NEAR_S` 1.5 s breathes there too, and the parts are planned
+     again, each in its first order with the shared clock as it had it, in rounds (`PJ_SINGER_BREATHE_ROUNDS` 3) as
+     the lungs then choose their own anew. Where its text leans the word on the next one (the merge of step 4), the
+     part keeps singing through. A singer who then needs no air ends its note with the others, silent in the breath.
+     `PJ_SINGER_ADDS` names each ("breath section"). Abide: breath places all five take, 30 of 60 before, 33 of 59
+     after; those left are where the men's and the women's lines move apart (a held note across it, or a word
+     leaning onward in one text). The hymn's quartet already breathed as one: nothing given. Abide plans 50 s
+     longer (each round plans the seven parts again, about 17 s).
+   - Built 2026-12-09, not yet heard: **a note's pitch reached where the singer says** (the owner: "sometimes it
+     sounds a bit sluggish or too slow in portamento-intonation"). The singer anchors a note's pitch 8 ms into its
+     vowel and leaves it 8 ms before its end, but the synthesizer's pitch line passes only through keyframes, and a
+     vowel's first and last stand a quarter of it from its ends: the pitch went from three quarters of one note's
+     vowel to a quarter of the next, the same for a tone as for a fifth. Abide's soprano: leaps of a fourth to a
+     sixth 138 ms (10-90 %, median; 208 at the 75th), "O a-bide" 240 ms. Now a pitch-only knot stands at each anchor
+     (src/puhuja/CHANGES.md; `SUNG_PITCH_KNOTS` 0: none), and a vowel straight after a vowel across a syllable, with
+     no consonant to carry the move, is timed as a melisma's step (`PJ_SINGER_HIATUS_STEP` 0: as before; "hiatus-step"
+     in `PJ_SINGER_ADDS`). Abide's soprano after: those leaps 71 ms (78), the tenor's 72 -> 59 ms; a test of leaps
+     on vowels 130-160 -> 44-88 ms. The pitch speed limit was not what held it (3.3 to 20 octaves a second the
+     same).
+   - Built 2026-12-09, not yet heard: **a line in volume, not single louder notes** (the owner: "the singer should
+     maintain more of a 'line' in volume instead of singing single notes louder", "the same for pianist in this
+     material"). Gute Nacht, the baritone's K-weighted level against its neighbours: 3.5 dB (sd) where the line asked
+     1.0; 153 of 379 notes over 3 dB off. In the singer's hearing of the level: the loudness by the ear's weighting
+     (BS.1770's K; `PJ_SINGER_HEAR_LOUD`), with the head's ring in (`PJ_SINGER_HEAR_LOUD_HEAD`); the resonances that
+     follow the 3rd and 5th partials laid on before the hearing, not after it (they lifted an "ah" 1.5 dB over an
+     "ee", unheard); the voice's 4 dB an octave by the phrase's mean pitch, not each note's (`PJ_SINGER_RISE_LINE`
+     1: a leap is not louder for being a leap; 0.43 dB a semitone before); and a note's miss taken back 0.85, not
+     0.7 (`PJ_SINGER_HEAR_LEVEL`). After: 1.9 dB, 25 notes over 3 dB; "ah" against "ee" +0.8 / -0.8 (+1.7 / -1.5).
+     The piano: the score's fp was velocity 96 wherever written, five chords at 103 to 107 among 45 to 50 in that
+     pianissimo song; an fp, sfp, sf and accent now add their push in proportion to the level they stand in
+     (src/musicxml.cc, `PJ_MXL_MARKS_RELATIVE`, `PJ_MXL_FP_PUSH` 20 at mezzo forte): those chords 57 to 67, the
+     largest step from chord to chord +16 -> +7 dB.
    - Found and fixed 2026-12-09: **a quartet did not render the same twice** (one thread did; each part alone
      did). The synthesizer's copy kept the voice at hand in process-wide switches (`vqFemale`, "the voice of this
      process", the single word's vowel rows, the per-token scales): with four singers on four threads a bass
      planned his vowels with the soprano's whenever her thread had set them last. Now each thread's own; the
      hiss's fall limit on every voice and not the first made alone; two lazily filled tables filled once
      (src/puhuja/CHANGES.md, three entries). A four-part probe: the same on every run, and the same as on one
-     thread. The hymn: in a few runs of many a phrase still differs; open (the thread sanitizer names nothing
-     more in the planning). The practice tables were made on several threads too: whether a voice's rows were
+     thread. The hymn: in a few runs of many a phrase still differed. Found and fixed the same day: a table
+     made the first time it is asked for (a practice table, a resonance plan) is made on the asking singer's
+     thread with voices of its own, which set the thread's switches in the middle of that singer's phrase; now
+     each voice keeps its own switches and puts them on its thread only while it works. And six knobs with a
+     woman's value were the first voice's for every voice of the process; now each voice's. The hymn six times,
+     each singer written alone (`PJ_SINGER_DUMP_EACH=PREFIX`, a dev knob): the same every time (src/puhuja/CHANGES.md,
+     two entries). The practice tables were made on several threads too: whether a voice's rows were
      practised with another's switches is not yet looked into.
 9. **Outward, a tradition at a time:** its tuning, its oscillations and ornaments, its grammar, its language, the
    mechanism it needs. The order is the owner's pleasure.

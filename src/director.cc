@@ -345,7 +345,13 @@ static Direction directOwn(const DirInput& in) {
     if (x.ch == melody) { ++melN; melLong += dur >= 3 * div / 2; melDur.push_back(double(dur)); }
   }
   const double longShare = double(longN) / n, melLongShare = melN ? double(melLong) / melN : 0;
-  d.style = motor >= 0.55 && longShare < 0.08 && modeIoi <= div / 2 ? Direction::kBaroque
+  // (counterpoint (PJ_STYLE_COUNTER, 0.85): the parts together running one unbroken motor of eighths or quicker, each
+  // line holding long notes of its own against it (a fugue's subject in halves, its countersubject running), is the
+  // Baroque's too; the Classical quartets' motor is 0.38-0.59 (Haydn op. 74/1, Mozart K. 80 and 458, Beethoven op.
+  // 18/1), Contrapunctus I's 0.95 with 20 % long notes, which read it Romantic until 2026-12-09)
+  static const double kCounter = knob("PJ_STYLE_COUNTER", 0.85);
+  const bool counter = kCounter > 0 && motor >= kCounter && modeIoi <= div / 2 && channels >= 2 && in.drums.empty();  // (no kit: a hi-hat's eighths over a pad are no fugue)
+  d.style = (motor >= 0.55 && longShare < 0.08 && modeIoi <= div / 2) || counter ? Direction::kBaroque
           : melLongShare >= 0.3 ? Direction::kRomantic : Direction::kClassical;
   if (std::getenv("PJ_STYLE_LOG"))
     std::fprintf(stderr, "  (style: motor %.2f at ioi %.2f quarters, long notes %.3f, melody's long %.3f)\n", motor, double(modeIoi) / div, longShare, melLongShare);
@@ -3078,7 +3084,10 @@ BowedChoice bowedVoices(const std::vector<BowedNote>& in, const BowedSetup& s) {
   // bow, as double stops, unless no hand stops most of them (PJ_SOLO_DOUBLESTOPS=0: as before).
   static const bool kSoloStops = knob("PJ_SOLO_DOUBLESTOPS", 1) > 0;
   const bool soloPiece = kSoloStops && s.bowedParts == 1 && !s.ensemblePart && !s.orchestral && s.otherParts <= 2;
-  if (!c.chords) pick(BowedChoice::kOne, 1, "one line");
+  // A part its name calls a section ("Violins", "Cellos", "Double basses", "tutti", "divisi"), in an orchestra
+  // or a string ensemble, is the section: in unison on one line, divided on its chords and voices.
+  if (named < 0 && (s.orchestral || s.bowedParts >= 3)) pick(BowedChoice::kSection, 0, strf("a section by its name (\"%s\")", word.c_str()));
+  else if (!c.chords) pick(BowedChoice::kOne, 1, "one line");
   else if (c.most >= 5) pick(BowedChoice::kSection, 0, strf("%d notes at once: no hand, no desk of players", c.most));
   else if (c.three >= 0.15 && c.held >= 0.8)
     pick(soloish ? BowedChoice::kFew : BowedChoice::kSection, soloish ? few : 0,

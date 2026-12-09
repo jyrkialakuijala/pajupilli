@@ -11182,6 +11182,40 @@ def singers_together():
           bk.get('contralto', bk.get('mezzo', 0)) >= 5 and bk.get('soprano', -1) == 0, f'backing notes by voice: {bk}')
     check('singers together: two voices on their threads render the same sound twice (the synthesizer\'s per-voice switches are each thread\'s own)',
           on['same'] and off['same'], f'the same twice: together {on["same"]}, apart {off["same"]}')
+    # the section's breaths (10.2): the alto sings on for seven seconds and breathes at the next short gap, at 7 s, a
+    # breath she chooses; the soprano, her line begun again after a rest at 3 s, sings on through it in the same
+    # rhythm and now breathes there with her
+    words = ['sing', 'bright', 'stars', 'shine', 'glow', 'warm', 'light', 'fire']
+    def line(pid, gap):
+        ms, w = '', 0
+        for m in range(3):
+            ms += '<measure number="%d">' % (m + 1)
+            if m == 0:
+                ms += ('<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>'
+                       '</attributes><direction><sound tempo="60"/></direction>')
+            for q in range(4):
+                st, o = ('E', 5) if pid == 'P1' else ('C', 4)
+                ly = '<lyric><syllabic>single</syllabic><text>%s</text></lyric>' % words[w % len(words)]
+                w += 1
+                if m == 0 and q == 2 and gap:
+                    ms += '<note><pitch><step>%s</step><octave>%d</octave></pitch><duration>2</duration><type>eighth</type>%s</note>' % (st, o, ly)
+                    ms += '<note><rest/><duration>2</duration><type>eighth</type></note>'
+                else:
+                    ms += '<note><pitch><step>%s</step><octave>%d</octave></pitch><duration>4</duration><type>quarter</type>%s</note>' % (st, o, ly)
+            ms += '</measure>'
+        return '<part id="%s">%s</part>' % (pid, ms)
+    breaths = {}
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'breath.musicxml')
+        open(path, 'w').write('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>Hymn</work-title></work><part-list>'
+                              '<score-part id="P1"><part-name>Soprano</part-name></score-part><score-part id="P2"><part-name>Alto</part-name></score-part></part-list>'
+                              + line('P1', True) + line('P2', False) + '</score-partwise>')
+        for name, extra in (('on', {}), ('off', {'PJ_SINGER_BREATHE_TOGETHER': '0'})):
+            r = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_ADDS': '1', **extra})
+            breaths[name] = [l[l.index('adds '):].split()[1:3] for l in r.stderr.splitlines() if 'breath section' in l]
+    check('singers together: a breath the alto chooses (the first short gap past six seconds of her line) is the section\'s: the soprano, singing on through it '
+          'in the same rhythm, breathes there too (at 7 s); not with PJ_SINGER_BREATHE_TOGETHER=0',
+          len(breaths['on']) == 1 and breaths['on'][0][0] == '0' and abs(float(breaths['on'][0][1]) - 7) < 0.06 and not breaths['off'], f'given (singer, s): {breaths["on"]}; without: {breaths["off"]}')
 
 
 def finnic_singing():

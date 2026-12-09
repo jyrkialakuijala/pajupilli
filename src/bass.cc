@@ -41,10 +41,12 @@ void xferLog(float drop, float peak) {
 }
 // Gut strings, E1 A1 D2 G2 on a 106 cm scale (first guesses, to be fitted to
 // recordings): tension (N), stiffness, losses, stretch stiffness, action.
-const BassString kGut[4] = {{41.203, 1.06, 230, 3e-4, 0.55, 0.34, 1.5e4, 0.0095},
-                            {55.0, 1.06, 240, 2e-4, 0.50, 0.31, 1.3e4, 0.0085},
-                            {73.416, 1.06, 240, 1.2e-4, 0.45, 0.28, 1.1e4, 0.0075},
-                            {97.999, 1.06, 230, 8e-5, 0.45, 0.25, 0.95e4, 0.0065}};
+// (the last two: the twist's speed against the transverse's and its Q, BassString::torsRatio: gut, lossy; the speed not
+// measured: 3.0 .. 3.8 put the bowed E1 an octave up or the A1 18 c flat (a regime of the one contact), 4.2 .. 4.6 not)
+const BassString kGut[4] = {{41.203, 1.06, 230, 3e-4, 0.55, 0.34, 1.5e4, 0.0095, 4.2, 20},
+                            {55.0, 1.06, 240, 2e-4, 0.50, 0.31, 1.3e4, 0.0085, 4.2, 20},
+                            {73.416, 1.06, 240, 1.2e-4, 0.45, 0.28, 1.1e4, 0.0075, 4.2, 20},
+                            {97.999, 1.06, 230, 8e-5, 0.45, 0.25, 0.95e4, 0.0065, 4.2, 20}};
 // Along the strings: the strings' angles over the bridge (6 degrees on the long side, 15 behind).
 constexpr float kSinA = 0.10f, kSinB = 0.26f;
 // The fingerboard against the string: a stiff, lossy one-sided spring.
@@ -56,19 +58,21 @@ const float kMuS = float(knob("PJ_MUS", 0.9)), kMuD = float(knob("PJ_MUD", 0.35)
 // Tuned in pure fifths down from A3 = 220 Hz (BassSpec::openFlat). Tensions as measured on a set (131.5, 135.5, 136, 171 N); inharmonicity 0.3 .. 1 e-4, the thick
 // C string the most. (Stretch stiffness: a rope-core string is at about 1 % strain at pitch,
 // E A = 100 x its tension.)
-const BassString kCelloStrings[4] = {{65.185, 0.69, 131.5, 1.0e-4, 0.85, 0.42, 1.32e4, 0.0080},
-                                     {97.778, 0.69, 135.5, 6e-5, 0.80, 0.38, 1.36e4, 0.0070},
-                                     {146.667, 0.69, 136, 4e-5, 0.75, 0.34, 1.36e4, 0.0062},
-                                     {220.0, 0.69, 171, 3e-5, 0.75, 0.30, 1.71e4, 0.0055}};
+// (the twist: a steel core's, Q 34, at a measured Dominant D's 5.2 x the transverse speed: research/cello.md 1.1)
+const BassString kCelloStrings[4] = {{65.185, 0.69, 131.5, 1.0e-4, 0.85, 0.42, 1.32e4, 0.0080, 5.2, 34},
+                                     {97.778, 0.69, 135.5, 6e-5, 0.80, 0.38, 1.36e4, 0.0070, 5.2, 34},
+                                     {146.667, 0.69, 136, 4e-5, 0.75, 0.34, 1.36e4, 0.0062, 5.2, 34},
+                                     {220.0, 0.69, 171, 3e-5, 0.75, 0.30, 1.71e4, 0.0055, 5.2, 34}};
 // A viola's strings (synthetic cores, the C and G silver-wound: research/viola.md): C3 G3 D4 A4 on
 // 0.37 m, tuned in pure fifths down from A4 = 440 Hz. Tensions of a medium set (55, 52, 58, 76 N:
 // the A much the tightest); the C short and heavy (98 m/s: nearly a cello string's), the stiffest.
 // Losses as the cello's strings of the same rank (the same materials); the action 5.5 mm (C) to
 // 3.6 mm (A) over the fingerboard's end.
-const BassString kViolaStrings[4] = {{130.370, 0.37, 55, 1.0e-4, 0.85, 0.42, 5.5e3, 0.0055},
-                                     {195.556, 0.37, 52, 6e-5, 0.80, 0.38, 5.2e3, 0.0048},
-                                     {293.333, 0.37, 58, 4e-5, 0.75, 0.34, 5.8e3, 0.0042},
-                                     {440.0, 0.37, 76, 3e-5, 0.75, 0.30, 7.6e3, 0.0036}};
+// (the twist: synthetic cores, Q 45, 5.2 x the transverse speed)
+const BassString kViolaStrings[4] = {{130.370, 0.37, 55, 1.0e-4, 0.85, 0.42, 5.5e3, 0.0055, 5.2, 45},
+                                     {195.556, 0.37, 52, 6e-5, 0.80, 0.38, 5.2e3, 0.0048, 5.2, 45},
+                                     {293.333, 0.37, 58, 4e-5, 0.75, 0.34, 5.8e3, 0.0042, 5.2, 45},
+                                     {440.0, 0.37, 76, 3e-5, 0.75, 0.30, 7.6e3, 0.0036, 5.2, 45}};
 // The violin's: G3 D4 A4 E5 on 32.8 cm, in pure fifths from A 440; gut-core G, D, A (43, 42,
 // 51 N) and a steel E (78 N, 0.25 mm: stiff to stretch, little loss); the action 4.2 mm (G) to
 // 2.8 mm (E) over the fingerboard's end.
@@ -78,10 +82,12 @@ const BassString kViolaStrings[4] = {{130.370, 0.37, 55, 1.0e-4, 0.85, 0.42, 5.5
 // (the model's takes little there). With the cello's losses an open string ringing along held an
 // overtone for 5 .. 6 s (the open D's third, A5, after every A4; the open A for 4 s after A3);
 // now ~2.3 s.
-const BassString kViolinStrings[4] = {{195.556, 0.328, 43, 6e-5, 3.50, 0.76, 4.3e3, 0.0042},
-                                      {293.333, 0.328, 42, 4e-5, 3.50, 0.68, 4.2e3, 0.0036},
-                                      {440.0, 0.328, 51, 3e-5, 3.50, 0.60, 5.1e3, 0.0032},
-                                      {660.0, 0.328, 78, 1.5e-5, 2.60, 0.44, 9.8e3, 0.0028}};
+// (the twist: the gut cores wound, Q 20, 4 x the transverse speed (gut slower than a steel core's 5.2, the winding
+// slowing it); the plain steel E sqrt(G / rho) = 3.17 km/s against its 433 m/s, 7.3 x, Q 34)
+const BassString kViolinStrings[4] = {{195.556, 0.328, 43, 6e-5, 3.50, 0.76, 4.3e3, 0.0042, 4.0, 20},
+                                      {293.333, 0.328, 42, 4e-5, 3.50, 0.68, 4.2e3, 0.0036, 4.0, 20},
+                                      {440.0, 0.328, 51, 3e-5, 3.50, 0.60, 5.1e3, 0.0032, 4.0, 20},
+                                      {660.0, 0.328, 78, 1.5e-5, 2.60, 0.44, 9.8e3, 0.0028, 7.3, 34}};
 // The violin's upper bank falls faster from here (Hz; BassSpec::bankCorner): the viola's 4.5 kHz
 // at the violin's size, x 1.15.
 const double kBankCornerViolin = knob("PJ_VIOLIN_BANK_CORNER", 5200);
@@ -171,7 +177,7 @@ const BassString* baroqueGutStrings(const BassSpec& sp) {
                         {&kCelloSpec, {{1.50e-3, 115, true}, {1.40e-3, 120, true}, {1.90e-3, 0, false}, {1.25e-3, 0, false}}, {}}};
   static const bool built = [] {
     constexpr double kRho = 1320, kStretchE = 6e9;
-    const double kBendE = knob("PJ_GUT_BEND_E", 1e9);
+    const double kBendE = knob("PJ_GUT_BEND_E", 1e9), kShearG = knob("PJ_GUT_SHEAR", 1e9);
     sets[2].g[2].core = knob("PJ_GUT_CELLO_D", 1.90) * 1e-3;  // (the cello's plain D, mm: its G3 near the body's wolf)
     for (Set& st : sets)
       for (int i = 0; i < 4; ++i) {
@@ -186,6 +192,11 @@ const BassString* baroqueGutStrings(const BassSpec& sp) {
         // (the violin's steel E: its loss1 the gut A's, then as plain gut)
         const double l1 = st.spec == &kViolinSpec && i == 3 ? st.spec->strings[2].loss1 : own.loss1;
         b.loss1 = l1 * (g.wound ? 1.1 : 1.25);
+        // (the twist, PJ_BOW_TWIST_MODES: plain gut's torsional waves at sqrt(G / rho), G PJ_GUT_SHEAR 1 GPa (an estimate:
+        // twisted gut, its strands sliding; no measurement found), against its transverse speed; a wound one's slowed by
+        // the winding's inertia, 3 x; gut's Q 20, research/cello.md 1.1)
+        b.torsRatio = g.wound ? 3.0 : std::sqrt(kShearG / kRho) / (2 * own.length * own.f0);
+        b.torsQ = 20;
         st.out[i] = b;
       }
     return true;
@@ -242,8 +253,10 @@ extern const BassSpec kCelloSpec = {
     // for the surface sound: soft and loud held notes caught once a period. PJ_CELLO_OS=2 PJ_CELLO_BRIGHT=0.75:
     // the viola's two steps and bow's reach, measured but not taken: louder brighter, 2 x the cost, fewer
     // notes caught once a period. PJ_CELLO_BRIGHT 0.75 alone on since 2026-12-05, the owner: "cello_bright1.wav is nicer")
-    1, 0.5, int(knob("PJ_CELLO_OS", 1)), knob("PJ_CELLO_BRIGHT", 0.75), 0, 0, 900, 9000, 80, 4500,
-    knob("PJ_CELLO_GRIP", 0), knob("PJ_CELLO_EAR", 1.2), kBowBandsCello, kBowNew >= 2};  // (the floor: +5 dB on D2's fundamental, 73 Hz)
+    // (PJ_CELLO_REACH: the bow's place by how loud and its wandering, as the violin's: BassSpec::bowReach; tilted at pp half
+    // as far, PJ_CELLO_TILT, bowTiltMax)
+    1, 0.5, int(knob("PJ_CELLO_OS", 1)), knob("PJ_CELLO_BRIGHT", 0.75), 0, knob("PJ_CELLO_REACH", 0), 900, 9000, 80, 4500,
+    knob("PJ_CELLO_GRIP", 0), knob("PJ_CELLO_EAR", 1.2), kBowBandsCello, kBowNew >= 2, knob("PJ_CELLO_TILT", 0.5)};  // (the floor: +5 dB on D2's fundamental, 73 Hz)
 
 // The viola (research/viola.md): the cello's construction with a violin family's body
 // (tools/bassbody.py -viola: 410 mm, A0 225 Hz and the main wood resonance 370 Hz, between the
@@ -271,9 +284,12 @@ extern const BassSpec kViolaSpec = {
     // (Viola.md: two steps of the strings a sample; the bow's reach with its force; the body's
     // upper resonances)
     // (the bow's reach on middle C: 2.1 kHz at pp, 3.3 at p, 5.2 at mf, 7.5 from f on)
-    int(knob("PJ_VIOLA_OS", 2)), knob("PJ_VIOLA_BRIGHT", 0.75), knob("PJ_VIOLA_BANK", 14), 0, 900, 9000, 80, 4500,
+    // (PJ_VIOLA_REACH: the bow's place by how loud and its wandering, as the violin's: BassSpec::bowReach; tilted at pp half
+    // as far, PJ_VIOLA_TILT, bowTiltMax)
+    int(knob("PJ_VIOLA_OS", 2)), knob("PJ_VIOLA_BRIGHT", 0.75), knob("PJ_VIOLA_BANK", 14), knob("PJ_VIOLA_REACH", 0), 900, 9000, 80, 4500,
     // (the cello's grip and ear, weaknesses.md 2.2: measured here, not taken; approved as it was)
-    knob("PJ_VIOLA_GRIP", 1), knob("PJ_VIOLA_EAR", -1), kBowBandsSolo, kBowNew >= 1};
+    knob("PJ_VIOLA_GRIP", 1), knob("PJ_VIOLA_EAR", -1), kBowBandsSolo, kBowNew >= 1, knob("PJ_VIOLA_TILT", 0.5),
+    knob("PJ_VIOLA_WANDER", 0.55)};
 
 // The violin: the viola's construction at its size (tools/bassbody.py -violin, 356 mm), its body
 // fitted to recorded violins; a violin bridge, 33 mm high, 41 mm feet, the strings 11 mm apart,
@@ -1059,7 +1075,7 @@ void Bass::tune(Str& s) {
 // its width.
 void Bass::bowShape(Str& s) {
   const double x = std::clamp(s.len - s.bowDist, 0.03 * s.len, 0.97 * s.len);
-  double sum = 0, br = 0, tap[kModes];
+  double sum = 0, br = 0, tap[kModes], reach = 0.5;
   for (int k = 1; k <= kModes; ++k) {
     const int i = k - 1;
     const double a = k * M_PI * kHair / (2 * s.len);
@@ -1076,6 +1092,7 @@ void Bass::bowShape(Str& s) {
     const double wTop = os_ > 1 ? std::min(0.5, wRef * s.bowBright) : wRef * std::min(1.0f, s.bowBright);
     const double kWmax = wTop <= 0.5 ? wTop : wTop - (wTop - 0.5) * std::clamp((s.w[0][0] / (2 * M_PI) - 400) / 400, 0.0, 1.0);
     const double taper = 1 / (1 + std::pow(s.wdt[0][i] / kWmax, 6));
+    reach = kWmax;
     // (Under a finger lying at 1/n of the string only every n-th mode lives:
     // the bow drives those.)
     // The hair across its width: flat, the mode's shape averaged evenly (sin a / a); tilted, over
@@ -1112,6 +1129,54 @@ void Bass::bowShape(Str& s) {
   static const double kTors = knob("PJ_BOW_TORS", 2.0);
   s.bowTwR = float(2 * M_PI * 4 * s.def.f0);
   s.bowTors = kTors > 0 ? float(1 / (2 * kTors * std::sqrt(s.def.tension * mu))) : 0.0f;
+  // The twist's own modes (PJ_BOW_TWIST_MODES, 1: on; 0: the spring alone). The torsional waves run kTorsRatio x as fast as
+  // the transverse (research/cello.md 1.1: a cello's Dominant D 5.2; a plain steel E ~7; gut slower), so the twist rings at
+  // its own harmonic series over the stopped length: n x ratio x the note, at Q 20 (gut) .. 45 (nylon), each mode's mass
+  // Z_R L / (2 c_T), Z_R the twist's wave resistance as above (kTors x Z0). The modes under the bow's reach (the transverse
+  // modes' taper, bowWmax x the force's brightness: driven 15 kHz up, past the transverse's 1..4 kHz, the twist took a
+  // soft cello note's contact over, 2..5 slips a period), and of those only the first PJ_TWIST_NMAX (1): the model's
+  // transverse modes give the contact a small share of a real string's give (a cello C's 0.028 m/(N s) against 1 / 2 Z0,
+  // 0.34), so the twist's upper modes, in proportion to a real string's, outweighed them: the second, on a harmonic (the
+  // violin's gut 2 x 4 = 8th, the cello's 2 x 5.2 ~ 10th), split soft notes into 3 slips a period, the 5th to 16th
+  // stuck loud ones (a violin G f 0.26 slips a period, 10 dB down and noisy). The first alone: caught once a period
+  // everywhere the spring was, the contrabass's E1 pp better (2.2 -> 1.0); the rest of the twist's give stays a resistance
+  // on the spring (bowTwR), so the bow sees the same instant give as before, and the twist's ringing on top.
+  static const double kTwOn = knob("PJ_BOW_TWIST_MODES", 0);
+  s.tN = 0, s.tY = 0, s.tRes = s.bowTors;
+  if (kTwOn > 0 && kTors > 0) {
+    static const double kRatio = knob("PJ_TORS_RATIO", 5.2), kQ = knob("PJ_TORS_Q", 40);
+    static const double kRx = knob("PJ_TORS_RX", 1), kQx = knob("PJ_TORS_QX", 1);  // (each string's ratio and Q, x)
+    const double ratio = kRx * (s.def.torsRatio > 0 ? s.def.torsRatio : kRatio), q = kQx * (s.def.torsQ > 0 ? s.def.torsQ : kQ);
+    const double c = 2 * s.def.length * s.def.f0, cT = ratio * c;
+    const double zR = kTors * std::sqrt(s.def.tension * mu), m = zR * s.len / (2 * cT), f1 = cT / (2 * s.len);
+    double y = 0;
+    static const int kTwMax = int(knob("PJ_TWIST_NMAX", 1));
+    static const double kTwCut = knob("PJ_TWIST_CUT", 1);
+    for (int n = 1; n <= std::min(kTwMax, int(Bass::kTwModes)); ++n) {
+      const double w = 2 * M_PI * n * f1, wd = w * dt_;
+      if (wd > kTwCut * reach) break;  // (the bow's reach as the transverse modes'; PJ_TWIST_CUT x it)
+      const double a = n * M_PI * kHair / (2 * s.len);
+      const double sh = std::sin(n * M_PI * x / s.len) * (std::sin(a) / a) / (1 + std::pow(wd / reach, 6));
+      const int i = s.tN++;
+      s.tcs[i] = float(std::cos(wd)), s.tsn[i] = float(std::sin(wd));
+      s.tdec[i] = float(std::exp(-w / (2 * q) * dt_)), s.tw[i] = float(w), s.tsh[i] = float(kTwOn * sh);
+      y += kTwOn * kTwOn * sh * sh;
+    }
+    for (int i = s.tN; i < Bass::kTwModes; ++i) s.tq[i] = s.tv[i] = 0;
+    s.tInvM = float(1 / m);
+    s.tY = float(dt_ * y / m);
+    s.tRes = std::max(0.0f, s.bowTors - s.tY);
+    // (the twist's give held still, as the spring alone gave it, bowTors / bowTwR: the modes' own, sum sh^2 / (M w^2), and
+    // the rest the spring's, stiffened to make up the same: so the most force the string bears stays where it was)
+    double cm = 0;
+    for (int i = 0; i < s.tN; ++i) cm += double(s.tsh[i]) * s.tsh[i] / (double(s.tw[i]) * s.tw[i]);
+    cm /= m;
+    const double cOld = s.bowTors / s.bowTwR, cRest = std::max(0.1 * cOld, cOld - cm);
+    s.tR = float(std::min(s.tRes / cRest, 0.5 / dt_));
+    if (std::getenv("PJ_TWIST_DEBUG"))
+      std::fprintf(stderr, "twist: f0 %.1f len %.3f ratio %.2f q %.0f n %d f1 %.0f Hz M %.2e tY %.4f tors %.4f modal %.4f cOld %.2e cm %.2e R %.0f/%.0f\n", s.def.f0,
+                   s.len, ratio, q, s.tN, f1, m, s.tY, s.bowTors, dt_ * s.invModalMass * s.bowSum, cOld, cm, s.tR, s.bowTwR);
+  }
   if (nBand_ > 1) bandShapes(s, tap, x);
 }
 
@@ -3061,8 +3126,10 @@ void Bass::stepStrings() {
         // yt f (torsional waves running off along the string, mostly lost);
         // held, it winds up only so far (it springs back at bowTwR, a few
         // times the string's own frequency).
-        const float yt = s.bowTors;
-        const float back = s.bowTwR * s.bowTw;
+        const float yt = s.tN ? s.tRes + s.tY : s.bowTors;
+        const float back = (s.tN ? s.tR : s.bowTwR) * s.bowTw;
+        float vt = 0;  // (PJ_BOW_TWIST_MODES: the twist's modes' surface velocity under the hair)
+        for (int i = 0; i < s.tN; ++i) vt += s.tv[i] * s.tsh[i];
         // (the elastic bow: the hair's own give at the contact, taken with the string's)
         float Y = dt * s.invModalMass * s.bowSum + yt;
         if constexpr (kElastic) Y += dt * hY_;
@@ -3106,6 +3173,7 @@ void Bass::stepStrings() {
         if (!split) Fd = Fn;
         // (a double stop: the hair under this string moved by the others' friction)
         float a = vh - back - s.bowV;  // the string's surface against the hair, without friction
+        if (s.tN) a += vt;
         if constexpr (kHairs)
           if (bowShared_[si]) a -= hairSum - hairV_[si];
         if constexpr (kElastic) a -= hairVel;  // (the elastic bow: the hair's own speed under the string)
@@ -3126,6 +3194,7 @@ void Bass::stepStrings() {
             s.probeN += 1;
           }
           s.bowTw += dt * (s.bowTors * f - back);
+          if (s.tN) s.bowTw += dt * (s.tRes - s.bowTors) * f, twistStep(s, f, dt);
           if constexpr (kElastic) hairF += f;
           if constexpr (kDsHair) dhF[si] = bowShared_[si] ? f : 0.0f;
         } else {
@@ -3210,6 +3279,7 @@ void Bass::stepStrings() {
           }
           f = s.slipping ? -sg * Fn * (kMuD + (kMuS - kMuD) / (1 + std::max(u, 0.0f) / kMuV)) : -a / Y;
           s.bowTw += dt * (yt * f - back);
+          if (s.tN) s.bowTw += dt * (s.tRes - yt) * f, twistStep(s, f, dt);
           if constexpr (kElastic) hairF += f;  // (the elastic bow: -f on the hair)
           if constexpr (kDsHair) dhF[si] = bowShared_[si] ? f : 0.0f;
           if (xferOn) {  // (PJ_DS_SLIPXFER: this string's slip, its friction's fall step by step, sent to the other bowed strings)

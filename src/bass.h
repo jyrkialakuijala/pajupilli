@@ -65,6 +65,9 @@ struct BassString {
   double loss0, loss1;  // decay rates (1/s): loss0 + loss1 k^1.2
   double ea;       // the string's stretch stiffness E A (N)
   double action;   // its height over the fingerboard's end (m)
+  // Its twist (the bow's torsional modes, PJ_BOW_TWIST_MODES): the torsional waves' speed against the transverse's, and
+  // their Q (0: the defaults, PJ_TORS_RATIO 5.2 and PJ_TORS_Q 40; research/cello.md 1.1).
+  double torsRatio = 0, torsQ = 0;
 };
 
 // An instrument of this construction: the double bass, or the cello (research/cello.md), the
@@ -148,6 +151,11 @@ struct BassSpec {
   // strings' pushes through the bridge, the whole hair between them, one string's slip dipping the other's grip), the
   // ears. 0 as before.
   int bowNew = 0;
+  // With bowReach: how far the hair tilts at pp (1 the violin's: all the way, only its far 40 % touching).
+  double bowTiltMax = 1;
+  // With bowReach: its wandering from stroke to stroke, x PJ_BOW_WANDER (the viola's about half: at the violin's, its open
+  // C's fundamental dipped 3 dB 540 ms of 5 s against 380 without, the test's bow turns).
+  double bowWander = 1;
 };
 extern const BassSpec kDoubleBassSpec, kCelloSpec, kViolaSpec, kViolinSpec, kFiddleSpec;
 // The plucked jazz double bass's gut strings from their gauges and the material (src/bass.cc); the
@@ -162,7 +170,7 @@ class Bass {
   ~Bass();  // (its snapped resonances' pitches given back: bankSnap)
   Bass(const Bass&) = delete;  // (bankSnap's register knows it by its address)
   Bass& operator=(const Bass&) = delete;
-  static constexpr int kStrings = 4, kModes = 64, kAfter = 6, kBoard = 5;
+  static constexpr int kStrings = 4, kModes = 64, kAfter = 6, kBoard = 5, kTwModes = 16;
   explicit Bass(double fs, const BassSpec& spec = kDoubleBassSpec);
   const BassSpec& spec() const { return spec_; }
   void setStringDef(int s, const BassString& def);
@@ -382,6 +390,12 @@ class Bass {
     alignas(64) float bowShape[kModes] = {};
     float bowSum = 0, bowBr = 0, bowV = 0, bowF = 0, bowVTo = 0, bowFTo = 0, bowK = 0.01f, bowKF = 0.01f, bowSin = 0, bowCos = 1;
     float bowNoise = 0, bowTors = 0, bowTw = 0, bowTwR = 0;
+    // (the twist's own modes under the hair, PJ_BOW_TWIST_MODES: surface displacement and velocity, each step's rotation
+    // and decay, their shapes at the bow; their one-step admittance tY, the rest of bowTors a resistance tRes; tN live)
+    alignas(64) float tq[kTwModes] = {}, tv[kTwModes] = {}, tcs[kTwModes] = {}, tsn[kTwModes] = {}, tdec[kTwModes] = {},
+                      tw[kTwModes] = {}, tsh[kTwModes] = {};
+    float tInvM = 0, tY = 0, tRes = 0, tR = 0;  // (tR: the spring's rate with the modes, for bowTwR)
+    int tN = 0;
     float bowTilt = 0, bowTiltAt = 0;   // the hair's tilt (Bass::setBowTilt), now and as the shape was made
     float bowBright = 1, bowBrightAt = 1;  // the bow's reach against bowWmax now; as the shape was made
     float bowTurn = 0;  // (a change of direction under way: the speed it came from)
@@ -413,6 +427,15 @@ class Bass {
   };
   void tune(Str& s);     // the modes' coefficients at the present length
   void bowShape(Str& s);
+  // The twist's modes take the bow's force f for one step, then turn and decay (PJ_BOW_TWIST_MODES).
+  static void twistStep(Str& s, float f, float dt) {
+    const float k = dt * f * s.tInvM;
+    for (int i = 0; i < s.tN; ++i) {
+      const float v = s.tv[i] + k * s.tsh[i], x = s.tq[i] * s.tw[i];
+      s.tq[i] = (x * s.tcs[i] + v * s.tsn[i]) * s.tdec[i] / s.tw[i];
+      s.tv[i] = (s.tcs[i] * v - x * s.tsn[i]) * s.tdec[i];
+    }
+  }
   template <bool kHairs, bool kElastic, bool kDsHair = false>
   void stepStrings();    // one step of the strings, the bow, the tailpiece and the bridge
   void control();        // every 16 samples: slides, vibrato, which strings sound

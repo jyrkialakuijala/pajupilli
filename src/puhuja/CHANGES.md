@@ -236,6 +236,17 @@ A change with no entry here is a mistake.
   independent gate). Here: the lead singer's and sing_line's tests pass; voice_oohs's onset check fails as before.
   The German line and the m/n/ng line sung, old against new: levels +0.07 and -0.33 dB. Listening:
   `listen/1209/knobs941-{de,nasal}-{before,after}.wav`. Not heard yet.
+- 65 more 2026-12-09 (the author: "copy new knob values from ~/puhuja/"): the values of puhuja's `a84f210`
+  ("Forced-choice knob search, pass 2, knobs 942-1006 deployed, both voices"; 65 moved; its check after 1000 knobs:
+  dictionary +414.5, pairs -209.5, total +205 words against the start, after 900 +579: knobs 901-1000 likely cost
+  pairs), copied by name from `8725fe2`: each changed knob's old value checked equal to this copy's first (all 65).
+  Files: english.cc, line.cc, puhuja.cc, string.cc, tuned_defaults.h. Nothing else changed upstream in the sources
+  (its uncommitted LINE_LEN_GLIDE and LINE_VELUM_GLIDE still not taken). Checked: of the knobs in a84f210 that this
+  copy holds every one equals this copy's but this copy's own (STRING_BULGE, STRING_BULGE_HZ). Motivation as above.
+  Judged by: puhuja's search on speech (not an independent gate; its own check says this stretch lost on pairs).
+  Here: the lead singer's and sing_line's tests pass; voice_oohs's onset check fails as before. The German line and
+  the m/n/ng line sung, old against new: levels -0.6 and 0.0 dB. Listening:
+  `listen/1209/knobs1006-{de,nasal}-{before,after}.wav`. Heard: "sounds ok" (2026-12-09): kept.
 
 ## How it is built
 
@@ -940,6 +951,80 @@ What to try in speech.
   before it on the thread left them.
 - Judged by: the four-part probe and the hymn rendered repeatedly (SingerDesign.md 17, 2026-12-09).
 - For puhuja: nothing changes with one voice on one thread; needed before any use with voices in parallel.
+
+### 2026-12-09: each voice's own switches, held on its thread while it works
+- Motivation: after the entry before, the hymn's quartet still came out one of three ways (one voice, one or two
+  phrases at a time), its plan the same in every run. A voice's switches on its thread could still change in the
+  middle of its phrase: when a table a voice needs is made the first time it is asked for (a practice table, a
+  resonance plan), the singer asking makes it on its own thread with voices of its own, whose `setVoice` and
+  tokens set the thread's switches; the phrase in progress then went on with theirs. Which singer asked first, and
+  in which of its phrases, was the threads' timing.
+- Change: puhuja.h: `Synth::Switches` (the per-token switches as one voice's), `switches_`, `switchDepth_`;
+  puhuja.cc: `threadSwitches()`, `setThreadSwitches()`, and `Synth::SwitchesHeld`, which the outermost `push()`,
+  `finish()` and `pull()` hold: the voice's own switches are put on the thread, taken back after, and the thread's
+  left as they were. `setVoice()` sets the voice's own (its rest, the female switch) and changes the thread's only
+  inside a call that holds them.
+- Judged by: the hymn rendered six times, each singer written alone: the same every time (before: three ways in
+  one singer); two-voice probes, women and men: the same as before to the bit.
+- For puhuja: per-voice state on the Synth, not the thread; the globals could go into it outright.
+
+### 2026-12-09: the female knobs chosen by the voice at hand, not by the first voice
+- Motivation: found on the same hunt. Six knobs with a female value were read into a function's `static` by
+  whichever voice came there first: `EN_ACC_PITCH_AT[_F]`, `EN_ACC_DIP_ST[_F]` (english.cc), `F0_DIP_AT_VL_CS[_F]`,
+  `F0_DIP_RATE[_F]`, `F0_FALL_SHARP_CS[_F]`, `F0_RISE_SHARP_CS[_F]`, and `LINE_TR_D_SEX`'s switch (puhuja.cc). In
+  one process every voice had the first one's values: with women and men singing together, by the threads' timing.
+- Change: both values kept in statics (the female's defaulting to the shared knob's, as before) and the one used
+  chosen by `female_` at the time; `LINE_TR_D_PRESS` by the voice's own switch.
+- Judged by: reading; a process of one voice is unchanged.
+- For puhuja: the same; a process that speaks with both voices (a dialogue) had the same fault.
+
+### 2026-12-09: a sung note's pitch reached and left where the singer says
+- Motivation: the owner, after listening: "sometimes it sounds a bit sluggish or too slow in
+  portamento-intonation". A sung vowel's pitch anchors at `Shape::sungAt` and `sungEndAt` (8 ms from its ends,
+  2026-11-25), but the pitch line passes only through keyframes, and a vowel's first and last stand at a quarter of
+  it from its ends: the pitch went from three quarters of one vowel to a quarter of the next. Measured on the
+  planned line: 70 to 125 ms (10-90 %) for a tone to an octave on notes of half a second; where no consonant
+  hides it (a vowel straight after a vowel, "O a-bide"), heard as 130 to 160 ms whatever the step, 240 ms on
+  the hymn's notes of 0.75 s. The pitch speed limit (PLAN_F0VMAX) was not what held it: 3.3, 8 and 20 oct/s
+  planned the same line.
+- Change: puhuja.cc `Synth::insertKnot` (puhuja.h): a keyframe at a time between two, the pitch-to-be there and
+  the other parameters on the straight line between its neighbours, no formant point (`edge`). The vowel case
+  puts one at `sungAt` (unless `heldFrom` placed the vowel's first keyframe itself, a melisma's step or a
+  flip) and one at `sungEndAt` (unless `heldTo`), the latter going in with the next sound's first keyframe
+  (`pendingKnotT_`, in `addKeyframe`). Only a vowel with both `setPitch` and `setPitchEnd` and `sungAt` set, the
+  singer's; speech never sets them, so it is unchanged. `SUNG_PITCH_KNOTS=0`: as before.
+- Judged by: the sung pitch on a test of leaps (a tone to an octave, mezzo, no vibrato): between vowels
+  130-160 ms -> 12-34 ms, which the singer then times as a melisma's step (jazzsinger.cc, 44-88 ms); through
+  an l 50-110 -> 48-68 ms; a melisma's steps unchanged.
+- For puhuja: a pitch line with its own anchors (a keyframe list for the pitch alone) would do it without
+  the knots touching the other parameters' curve.
+
+### 2026-12-09: a sung note neither sinks after it is reached nor swings past it
+- Motivation: the owner: "sometimes in intonation the singing goes too low and needs to recover, often slowly
+  -- it would be nice if it didn't do that". Measured on the singer alone against the written notes (Après un
+  rêve, mezzo and soprano; Gute Nacht, baritone and tenor): long notes began 50 to 115 cents flat and came up over
+  0.4 to 0.9 s (the mezzo's Eb5 at 138.5 s, -55 c for 0.65 s; the last C5 at 159.4 s, -115 c for 0.7 s). The
+  singer asked the right pitch and the folds followed their target: the target itself, puhuja's pitch line, sank.
+  Two causes, with the knots above in place:
+  1. The micro-intonation onset keyframe (after a voiced obstruent 0.5 st low, after a voiceless one 0.8 st
+     high, `kOnsetDipVoiced`, `kOnsetRiseVoiceless`) stands at 0.05 of the vowel: 7 ms into a spoken vowel, 170
+     ms into a 3.4 s sung one, after the note's knot at `sungAt` and before the vowel's keyframe at a quarter.
+     The line went to the note, back down to the dip and up again over most of a second.
+  2. The keyframe spline (Catmull-Rom) carried a leap's slope through the knot where the note is reached and
+     swung past the note until the vowel's next keyframe: a fifth down into the last note, 115 cents under it.
+- Change: puhuja.cc, the vowel case: a sung vowel's onset keyframe (`Shape::sungAt` set) at no more than half
+  of `sungAt`, on the way into the note (`SUNG_ONSET_AT_REACH`, 1; 0: as before). `Synth::splineAt`, the
+  pitch (kF0Mul) of a voice with `setPitchSmoothing` set (only the singer's): Fritsch-Carlson slopes, flat where
+  the line turns or stands still on either side of a keyframe and no steeper than three times either side's, so
+  it never passes its keyframes (`SUNG_PITCH_MONOTONE`, 1; 0: as before). Speech sets neither and is unchanged.
+- Judged by: the four renders, the pitch tracked against each written note (vibrato smoothed over 180 ms): no
+  note left that sinks under -20 c in its first 0.3 s (before: the Eb5, the C5, the Bb4 at 48.4 s, G4s at 24.2,
+  76.1, 128.1 s); what remains flat is the end of a note going into the next or into a breath. The worst tenth
+  50 to 150 ms into the notes: mezzo -52/-44 -> -36/-28 c, soprano -48/-41 -> -31/-26, tenor -29/-18 -> -20/-16,
+  baritone -26/-15 -> -17/-14; the medians -7..-8 -> -2..-5 c (French), -2 -> -2 (German). Tests: the singer
+  groups pass; voice_oohs's onset check fails as before. Not heard yet.
+- For puhuja: speech's micro-intonation keyframe could stand at a time in ms rather than a share of the vowel,
+  and the pitch spline could be monotone for every voice (a rise over syllables then never overshoots either).
 
 ## The form of an entry
 

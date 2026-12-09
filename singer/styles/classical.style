@@ -1,0 +1,51 @@
+# Classical (Haydn, Mozart, the early Lied): the classical school; time and inflection opened lightly (the Lied's
+# clock: SingerDesign.md 17 step 3), the ornaments the convention's.
+#
+# A singing style of the cascade (SingerDesign.md 9.1, 9.2): what this style sets, over the school and the voice.
+# One "key: value" a line; after "@" where the value came from: drafted, sourced, measured, or heard with the date
+# and the owner's words (a heard value is not moved without the owner). tools/singerstyles.py compiles the files of
+# this folder into src/singerstyle_data.h and checks each value against the style's licence.
+#
+# licence (6.4): six layers, each "level density": 0 as written, 1 conventions only, 2 expected variation,
+# 3 improvised; the density is events a phrase where the layer is open.
+# never: what this style never adds (13, "Never adds"): step_most_ms, a step of pitch over a minor third inside a
+# syllable takes no longer than this (0: no limit); step_third_ms, a minor third no longer than this, and each
+# semitone under it step_less_ms less (0: the step's own time); scoop_most_c, no note begun further under its pitch than this
+# (0: no limit); added_pitch no: no pitch that is not written.
+
+name: classical
+school: classical
+
+licence.time: 1 0
+licence.inflection: 1 0
+licence.ornament: 1 0.3
+licence.paraphrase: 0 0
+licence.form: 0 0
+licence.text: 0 0
+
+never.step_most_ms: 80   @ sourced (SingerDesign.md 13: zero glides over a minor third longer than 80 ms)
+never.step_third_ms: 76   @ heard 2026-12-09 "let's make the minor third the to go in 76 ms so that it is a little faster than 80 ms"
+never.step_less_ms: 4   @ drafted (a whole tone 72, a semitone 68: each a little faster again)
+never.scoop_most_c: 50   @ sourced (SingerDesign.md 13: zero scoops over 50 cents)
+never.added_pitch: no   @ sourced (SingerDesign.md 13: zero added pitches)
+
+# the heavy syllables behind the beat, ms (the time layer, level 2)
+layback_ms: 0   @ drafted
+# a weighted syllable begun this far under its note, semitones x its weight (inflection, level 1)
+stress_scoop_st: 0.3   @ drafted
+# a turn at the beginning of a note of 1.3 s or more: its chance, and what the mischief adds (ornament, level 3)
+turn_chance: 0   @ drafted
+turn_mischief: 0   @ drafted
+# an unweighted syllable at its word's end gives this share of its time to a silence before the next word, and no
+# more than word_gap_most_ms of it (0: no limit): the classical school sings legato, the words joined
+word_gap_share: 0.1   @ drafted
+word_gap_most_ms: 30   @ drafted (legato: on a note of 1.5 s the tenth was a hole of 150 ms between two words)
+# the phrase's own clock: the singer holds back before a phrase's goal note and gives the time back after it
+# (1: sung so, the Lied's rubato; 0: on the band's or the accompanist's time)
+phrase_clock: 1   @ drafted (from the code: the classical and romantic styles alone)
+# the vibrato's placement: with vib_delay_most_s over 0, every note longer than vib_least_s has a vibrato that
+# begins no later than vib_delay_most_s into it (the classical school: all through the note); 0: placed by the
+# director and the singer's habit, on notes over 0.45 s. vib_rate_x: the vibrato's rate x this
+vib_least_s: 0.3   @ drafted (from the code)
+vib_delay_most_s: 0.06   @ drafted (from the code)
+vib_rate_x: 1.08   @ drafted (from the code: the classical school's a little quicker)

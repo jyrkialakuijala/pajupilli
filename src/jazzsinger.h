@@ -404,8 +404,12 @@ class JazzSinger {
   ScoreIn scoreIn_;
   std::vector<double> wrOn_, wrOff_;
   std::vector<int> breathAt_;
+  std::vector<char> lastResort_;  // (plan(): by note, a phrase begun there only for a line past 10 s with no better place)
   bool clockHad_ = false;  // (setScore: the shared clock's first part had its clock then)
   static int breatheTogether(const std::vector<JazzSinger*>& s);
+  // (together(): the section's end for a note before a silence, s on the notes' clock; -1: the note's own)
+  std::vector<double> cutAt_;
+  static int cutTogether(const std::vector<JazzSinger*>& s);
   std::vector<float> tunedCents_;  // (setScore: each note's cents from the tuning alone)
   std::vector<float> forwardDb_;  // (setScore: dB a note comes forward among the other voices: an entry alone, the dissonance)
   std::vector<HeardNote> heardKept_;  // (setScore: the others' notes, for what the harmony does under a long note)
@@ -439,6 +443,7 @@ class JazzSinger {
   size_t head_ = 0;
   struct Plate;
   std::shared_ptr<Plate> plate_;
+  std::FILE* eachDump_ = nullptr;  // (PJ_SINGER_DUMP_EACH)
   std::vector<float> sent_;  // the voice as rendered, waiting for halo()
   double compEnv_ = 0;
   std::shared_ptr<void> bank_, headBank_;  // the resonators after the voice (render())

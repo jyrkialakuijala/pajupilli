@@ -627,7 +627,20 @@ class Synth {
   void recordArticulation(float frameMs) { artFrameMs_ = frameMs; }
   std::vector<ArticulationFrame> articulation() const;
 
+  // (pajupilli's copy: the per-token switches the voice keeps on its thread (puhuja.cc), this voice's own. Its
+  // outermost push(), finish() and pull() put them on the thread and take them back, and setVoice() leaves the
+  // thread's as it found them: another voice made on the same thread in the middle of this one's phrase (a practice
+  // table filled when first asked for) no longer changes this one's.)
+  struct Switches {
+    int vowWordSel = 0;
+    bool word1 = false, csNow = false, female = false;
+    float redTongue = 1, redLip = 1, redJaw = 1, csScale = 1, fScale = 1;
+  };
+  struct SwitchesHeld;
+
  private:
+  Switches switches_;
+  int switchDepth_ = 0;
   struct Token {
     Ph ph;
     bool isLong;
@@ -651,6 +664,9 @@ class Synth {
   float nextVowelF(Ph next, int k) const;
   void emitAffricate(const Token& tok, const Ph* next);
   void addKeyframe(const Params& p, double t, bool vowel = false);
+  // (pajupilli, singing: CHANGES.md 2026-12-09) a pitch-only keyframe at t, the other parameters on the line between
+  // its neighbours: a sung note's pitch reached and left where Shape::sungAt and sungEndAt say.
+  void insertKnot(double t);
   void addHeld(const Params& p, double t0, double dur, double a, double b, bool vowel = false);
   void addEvent(const Event& e, int srcLine = __builtin_LINE());
   void addEventAt(const Event& e);
@@ -686,6 +702,8 @@ class Synth {
   // Keyframes: k_[0] is the one before the current segment, k_[1]..k_[2]
   // span the current segment, k_[3] is the one after.
   std::deque<Keyframe> k_;
+  double pendingKnotT_ = -1;  // a sung vowel's pitch left here: its knot goes in with the next keyframe (insertKnot)
+  float pendingKnotF0_ = 1;
   // Pitch line: the last vowel centre's time (samples, -1: none) and pitch.
   double pitchAnchorT_ = -1;
   float pitchAnchor_ = 1;

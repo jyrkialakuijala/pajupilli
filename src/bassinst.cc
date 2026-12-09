@@ -2313,7 +2313,8 @@ void BowPlayer::render(float* out, int n) {
     static const double kListen = knob("PJ_STRINGS_LISTEN", 0.5);
     const double tog = cued_ ? kListen * std::clamp(double(cue_.v[kCueTogether]), 0.0, 1.0) : 0.0;
     const double rateNear = tog > 0 ? std::pow(vib_.rateMul, -tog) : 1.0;
-    const double vib = vib_.step(bdt, b.spec().vibRate * vibRate_ * rateNear, sinceOn, support, wander_ * (1 - tog)) * vib_.env() * vib_.depthMul;
+    const double turn = vib_.step(bdt, b.spec().vibRate * vibRate_ * rateNear, sinceOn, support, wander_ * (1 - tog));
+    const double vib = turn * vib_.env() * vib_.depthMul, wheel = turn * vib_.depthMul;  // (wheel: without its bloom)
     tunePure(bdt);  // (a double stop's notes by ear: dsPure_, 0 on a single note)
     intone(bdt);    // (a single stopped note by ear: tone_)
     const double cents = 230 * (vibOrWheel() + 0.04 * std::max(0.0, breathCtl_)) * vib;
@@ -2425,17 +2426,20 @@ void BowPlayer::render(float* out, int n) {
       // at pp (0.16: the fingerboard's end), 1 x at mf, 0.5 x at ff (0.055); the hair flat from mf
       // up, tilted below, fully at pp. PJ_BOW_REACH 0: as before, 1.12 - 0.3 v.)
       static const double kReach = knob("PJ_BOW_REACH", 1), kWander = knob("PJ_BOW_WANDER", 0.15);
-      const bool reach = kReach > 0 && b.spec().bowReach > 0;  // (the violin and the fiddle; the others not yet heard so)
+      const bool reach = kReach > 0 && b.spec().bowReach > 0;  // (the violin and the fiddle; the viola and the cello by PJ_VIOLA_REACH, PJ_CELLO_REACH)
       const double loud = std::clamp(v + 2 * kLinePlace * std::clamp(breathCtl_, -0.5, 0.5), 0.0, 1.0);
-      const double byLoud = loud < 0.5 ? fastPow(1.45, 1 - 2 * loud) : fastPow(0.5, 2 * loud - 1);
+      // (towards the bridge x bowReach's value: the violin's 1, ff at half its mf place; the cello's and the viola's less)
+      const double byLoud = loud < 0.5 ? fastPow(1.45, 1 - 2 * loud) : fastPow(0.5, std::min(1.0, b.spec().bowReach) * (2 * loud - 1));
       const double beta = bowPlace(brightness_) *
                           (reach ? byLoud : 1.12 - 0.3 * v - kLinePlace * std::clamp(breathCtl_, -0.5, 0.5));
-      const double tiltOwn = reach ? std::clamp((0.5 - loud) / 0.4, 0.0, 1.0) : 0.0;
+      // (BassSpec::bowTiltMax: the viola's and the cello's half: tilted all the way at pp, their soft notes slipped 1.4 .. 3
+      // times a period, at the place alone once)
+      const double tiltOwn = reach ? b.spec().bowTiltMax * std::clamp((0.5 - loud) / 0.4, 0.0, 1.0) : 0.0;
       if (defer[s]) dTilt[s] = tiltOwn;
       else b.setBowTilt(s, tiltOwn);
       // (no nearer the bridge than the hair's width allows, not past the fingerboard's end)
       const double place = way ? std::exp(gesture_.dip * std::exp(-sinceSlur_ / std::max(1e-3f, gesture_.dipT))) : 1.0;
-      const double wander = reach ? std::clamp(1 + kWander * place_, 0.6, 1.4) : 1.0;
+      const double wander = reach ? std::clamp(1 + kWander * b.spec().bowWander * place_, 0.6, 1.4) : 1.0;
       // (the director's colour for a repetition's sake, kCueColour: -1 towards the fingerboard, +1 nearer the bridge,
       // x 1.41 either way; reached over ~0.15 s, the arm moving the bow along the string, not a jump: colour_)
       const double hue = std::exp2(-0.5 * colour_);
@@ -2530,9 +2534,28 @@ void BowPlayer::render(float* out, int n) {
       // the shorter string up the neck, to 3.5 x)
       // (a short note's, shortVib_: from 40 ms, the hand already moving; the deeper of the two)
       const double hs = kVibCarry && on_[s] ? std::max(since_[s], handSince_) : since_[s];
-      handVib_[s] = std::max(vibScale_ * std::clamp((hs - vibDelay_ - seatVibDelay_) / 0.15, 0.0, 1.0),
-                             shortVib_ * std::clamp(since_[s] / 0.04, 0.0, 1.0));
-      const double own = kVibOwn * b.spec().vibNat * std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s))) * vib * handVib_[s];
+      // (PJ_STRING_VIB_GROW, 1: the hand's coming in as the singer's (the owner on it, 2026-12-07: "beautiful, exactly what
+      // I wanted"; tried on the strings 2026-12-09): from its delay, PJ_STRING_VIB_START_C (0.5 c) doubling about every
+      // tenth of PJ_STRING_VIB_RISE (0.5 s), then bending into the full width (jazzsinger.cc vibGrown's logistic), in place
+      // of the 0.15 s ramp under the wheel's own 0.4 s bloom; 0: as before)
+      static const bool kGrow = knob("PJ_STRING_VIB_GROW", 0) > 0;
+      static const double kGrowRise = knob("PJ_STRING_VIB_RISE", 0.5), kGrowStart = knob("PJ_STRING_VIB_START_C", 0.5);
+      const double lenK = std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s)));
+      double grown = std::clamp((hs - vibDelay_ - seatVibDelay_) / 0.15, 0.0, 1.0);
+      if (kGrow) {
+        // (from the director's delay; with no director, the wheel's own 0.3 s)
+        const double u = std::clamp((hs - (cued_ ? vibDelay_ + seatVibDelay_ : 0.3)) / kGrowRise, 0.0, 1.0);
+        const double width = kVibOwn * b.spec().vibNat * lenK * vibScale_;  // (the full width, cents either way)
+        if (u <= 0 || width <= 0) grown = 0;
+        else if (width <= kGrowStart) grown = u;
+        else {
+          const double q = width / kGrowStart, r = std::log(q) + 3;
+          auto curve = [&](double x) { return 1 / (1 + (q - 1) * std::exp(-r * x)); };
+          grown = curve(u) / curve(1);
+        }
+      }
+      handVib_[s] = std::max(vibScale_ * grown, shortVib_ * std::clamp(since_[s] / 0.04, 0.0, 1.0));
+      const double own = kVibOwn * b.spec().vibNat * lenK * (kGrow ? wheel : vib) * handVib_[s];
       // (the tuning by ear, Performer::setTuning: the ensemble's just intervals and the band's pull,
       // src/ensemble.cc retune, src/windear.cc; the violin, the viola and the cello, on a stopped
       // note: an open string is where it is, and so is a harmonic. PJ_STRING_EAR=0: tempered.)

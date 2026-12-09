@@ -960,3 +960,35 @@ test's measure (the fundamental 3 dB down on a held 6 s note, median of 5 player
 -> 400, viola C3 320 -> 300, the deepest dips no shallower. Not taken: the dip is the string caught at nearly no
 speed, not the corner; what the paste gives the wrist (the hand's give keeping the hair on a vibrating string) is
 the elastic bow's stick and hair, not the speed's path.
+
+### The twist's own modes (2026-12-09, `PJ_BOW_TWIST_MODES`, off until heard)
+
+The bow's grip twisted the string through a damped spring alone (`PJ_BOW_TORS`: an instant give of 1 / (2 kTors Z0),
+springing back at 4 x the note): no ringing. Now the twist's harmonic series over the stopped length is built as modes
+(src/bass.cc bowShape, Bass::twistStep): n x ratio x the note, at the string's Q, each mode's mass Z_R L / (2 c_T),
+the rest of the instant give kept as the spring's resistance and its static give made up to the spring's.
+Ratios and Q by the string (BassString::torsRatio, torsQ): the cello's steel cores 5.2 (the measured Dominant D), Q 34;
+the viola's synthetic 5.2, Q 45; the violin's gut cores 4, Q 20, its steel E 7.3 (sqrt(G / rho) against 433 m/s), Q 34;
+Baroque plain gut sqrt(1 GPa / rho), wound gut 3, Q 20 (gut's shear modulus not found: PJ_GUT_SHEAR); the
+contrabass's gut 4.2 (3.0 .. 3.8 put the one contact's E1 an octave up or its A1 18 c flat).
+Found on the way:
+- The modes must stop at the bow's reach (the transverse modes' taper): driven to 15 kHz the twist took a soft
+  cello note's contact over (2..5 slips a period).
+- Only the first mode (PJ_TWIST_NMAX 1). The model's transverse modes give the contact a small share of a real
+  string's give (a cello C's 0.028 m/(N s) against 1 / (2 Z0) = 0.34), so the twist's upper modes, in a real string's
+  proportion, outweighed them: the second, on a harmonic (2 x 4 = the violin's 8th), split soft notes into 3 slips a
+  period; the 5th to 16th stuck loud ones (violin G f: 0.26 slips a period, 10 dB down, noisy).
+- With the first mode: every held probe caught once a period, the cello's soft-note test passing (it fails without),
+  the contrabass's E1 pp 2.2 -> 1.0 slips a period; a violin A4 f 2..3 dB less noise between its partials; pieces'
+  levels within 0.5 dB.
+- Under -ffast-math the knob's off path is not the same bits (the chaotic bands amplify a reordered sum within 10 ms);
+  built without it, off is bit-identical to before.
+
+### The bow's reach on the viola and the cello (2026-12-09, `PJ_VIOLA_REACH`, `PJ_CELLO_REACH`, off until heard)
+
+The violin's place by how loud (BowPlayer: 1.45 x beta at pp, the hair tilted; towards the bridge at ff; wandering)
+given to the lower two. The violin's whole way failed them: tilted fully at pp their soft notes slipped 1.4..3 times
+a period (the place alone held: BassSpec::bowTiltMax 0.5), and at ff half the place crushed the cello's loud notes
+(0.45..0.63 slips a period at v127): bowReach's value is now the strength towards the bridge, 0.3 for both (ff at
+0.81 x). The viola's wander halved (BassSpec::bowWander 0.55): at the violin's its open C's fundamental dipped in the
+bow-turn test 540 ms against 380 (that test's spread over draws, 330..580, covers both).

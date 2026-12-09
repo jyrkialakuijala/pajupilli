@@ -1062,15 +1062,28 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     if (dyn[pi].empty() && wedges[pi].empty() && lead >= 0) { dyn[pi] = dyn[size_t(lead)]; wedges[pi] = wedges[size_t(lead)]; }
     std::stable_sort(dyn[pi].begin(), dyn[pi].end(), [](const DynMark& a, const DynMark& b) { return a.q < b.q; });
   }
+  // (the marks on one note relative to the level around it (the owner, 2026-12-09, of Gute Nacht's piano: "the same
+  // for pianist", after "the singer should maintain more of a 'line' in volume instead of singing single notes
+  // louder"; and 2026-12-07: "there is nothing absolute about pppp and ffff, they relate to their musical
+  // context"). An fp stood at velocity 96 wherever it was written: in that pianissimo song five chords at 103 to
+  // 107 among 45 to 50. Now an fp, an sfp, an sf and an accent each add their push to the level they stand in, the
+  // push as it was at mezzo forte (80) and in proportion to the level elsewhere, PJ_MXL_FP_PUSH, 20 (sfp 28), for the
+  // fp; after it the level is piano (49), or the one before if that was softer. PJ_MXL_MARKS_RELATIVE=0: as before.)
+  static const bool kRelMarks = [] { const char* e = std::getenv("PJ_MXL_MARKS_RELATIVE"); return !e || std::atof(e) > 0; }();
+  static const double kFpPush = [] { const char* e = std::getenv("PJ_MXL_FP_PUSH"); return e ? std::atof(e) : 20.0; }();
   auto levelAt = [&](int pi, double q) {  // the steady level and the note's own push at q
     int v = 80;
     for (const DynMark& d : dyn[size_t(pi)]) {
       if (d.q > q + 1e-6) break;
       if (d.kind == 0) v = d.vel;
-      else if (d.kind == 2) v = std::abs(d.q - q) < 1e-6 ? d.vel : d.second;
+      else if (d.kind == 2) {
+        if (!kRelMarks) v = std::abs(d.q - q) < 1e-6 ? d.vel : d.second;
+        else if (std::abs(d.q - q) >= 1e-6) v = std::min(v, d.second);  // (after it: piano, or softer as it was)
+      }
     }
     return v;
   };
+  auto pushOf = [&](double push, double level) { return kRelMarks ? push * std::clamp(level, 1.0, 127.0) / 80.0 : push; };
   auto velocity = [&](const PNote& n) {
     double v = levelAt(n.part, n.q);
     for (const Wedge& w : wedges[size_t(n.part)]) {
@@ -1094,9 +1107,11 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
         if (!marked) v += delta;
       }
     }
+    const double around = v;
     for (const DynMark& d : dyn[size_t(n.part)])
-      if (d.kind == 1 && std::abs(d.q - n.q) < 1e-6) v += d.vel;
-    v += n.accent;
+      if (d.kind == 1 && std::abs(d.q - n.q) < 1e-6) v += pushOf(d.vel, around);
+      else if (kRelMarks && d.kind == 2 && std::abs(d.q - n.q) < 1e-6) v += pushOf(d.vel > 100 ? kFpPush * 1.4 : kFpPush, around);
+    v += pushOf(n.accent, around);
     return std::clamp(int(std::lround(v)), 1, 127);
   };
 
