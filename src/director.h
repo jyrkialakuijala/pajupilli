@@ -80,6 +80,10 @@ enum {
                     // 7 fingered tremolo, 8 bariolage, 9 martele / colle / fouette, 10 spiccato / sautille; bit 15 set: asked
                     // (0: no director, every stroke the player's own)
   kCueEra,          // the piece's era as the director reads it: 1 Baroque, 2 Classical, 3 Romantic, 4 jazz or a band (0: none)
+  kCueIntone,       // a bowed melody's note leaned off its tuning by the line (cents; expressive intonation: a semitone rising
+                    // into the next note a little high, one falling a little low; 0: as the ear tunes it)
+  kCueTogether,     // a bowed note held with the other bowed parts (src/midifile.cc, an ensemble of two or more): the share of its
+                    // length they all sound with it (0 .. 1); their vibratos then listen to each other (the rate's wander narrowed)
   kCueDims
 };
 struct Cue {
@@ -97,6 +101,7 @@ struct DirInput {
   std::vector<DirTempo> tempo;
   int div = 480;         // ticks a quarter
   long barTicks = 0;     // a bar (0: 4/4 taken)
+  int compoundSig = -1;  // the file's first time signature: 1 compound (6/8, 9/8, 12/8), 0 simple (3/4, 2/4, 4/4), -1 none given
   std::vector<std::pair<uint64_t, long>> meters;  // (tick, its bar's ticks) where the bar changes (empty: barTicks throughout)
   bool ownTime = false;  // (its beats found from its notes and its ticks written on them, src/beatgrid.h: the tempo map
                          // is the file's own performance, many events; read as quantized, its time not moved)
@@ -196,6 +201,9 @@ bool& jazzPiece();
 bool& ampedPiece();
 // ... a small band or a ballad (Direction::sparse, ballad): room for a rotary speaker.
 bool& rotaryRoom();
+// ... its era as the director read it (0: not read, 1 Baroque, 2 Classical, 3 Romantic, 4 jazz or a band): the Baroque's
+// players string their violins, violas and cellos with gut (src/bassinst.cc).
+int& pieceEra();
 
 // -director on|off|auto (default auto). False: not one of those.
 bool setDirectorMode(const std::string& mode);

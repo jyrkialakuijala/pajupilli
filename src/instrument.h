@@ -277,6 +277,12 @@ double notePull(const Instrument& inst);
 // A solo brass player's start ahead of the beat (s), by its own speaking time: the key to its sound within
 // 10 dB of its held level, as the brass section's seats start (src/brasssect.cc speakTime). 0 for others.
 double brassSpeakAhead(const Instrument& inst, int key, int velocity);
+// A violinist's, a violist's or a cellist's start ahead of the beat (s; a fiddler's as the violinist's), by its own speaking time
+// (tools/bowahead.py: the key to its sound within 10 dB of its held level, as -play plays it): 10 .. 25 ms the violin and the
+// viola, the cello 15 .. 25 ms loud and 45 .. 60 ms soft. The file player takes it whole after a rest, a share of it on a
+// new stroke straight out of the last note, none on a slur (src/midifile.cc). PJ_BOW_AHEAD scales it (1; 0: none, as before
+// 2026-12-09). 0 for others (the contrabass's is its noteAhead).
+double bowSpeakAhead(const Instrument& inst, int key, int velocity);
 // (-play) A slow-speaking part's start after a rest, early by its own build time (s; Phrasing.md 3.1 item 2): the slow
 // strings, the synth strings 1, the warm, bowed, sweep and choir pads, the soundtrack and the goblins, each the time
 // its sound takes to come within 10 dB of its full level (measured in -play, by velocity), at most PJ_PAD_AHEAD_MAX (0.7 s);

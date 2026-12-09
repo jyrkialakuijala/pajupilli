@@ -45,6 +45,9 @@ struct LineSetting {
   // and the accompaniment follows the tune's line the more.
   double conductor = 0;
   std::vector<long> goals;
+  // How far the accompaniment stands under the foreground's line (dB; < 0: PJ_LINE_UNDER's, 1). A string ensemble alone
+  // (a quartet, a trio: every part bowed) gives its tune more room: PJ_LINE_UNDER_STRINGS (2.5), the director's.
+  double under = -1;
 };
 struct PlannedLine {
   int ch;

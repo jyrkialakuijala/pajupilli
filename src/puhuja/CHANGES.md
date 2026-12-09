@@ -207,6 +207,24 @@ A change with no entry here is a mistake.
   the old knobs as with the new: the other sessions' work in the tree, not these. The German line and the m/n/ng line
   sung, old against new: levels +0.35 and -0.10 dB. Listening: `listen/1208/knobs869-{de,nasal}-{before,after}.wav`.
   Not heard yet.
+- 14 more 2026-12-09 (the author: "copy knob values from puhuja"): the values of puhuja's `97038d8` ("Forced-choice
+  knob search, pass 2, knobs 870-883 deployed, both voices"), copied by name from `17750ae`: each changed knob's old
+  value checked equal to this copy's first (all 14, each standing once). Files: english.cc (EN_DOWNSTEP), line.cc
+  (LINE_ORAL_WALL_X), puhuja.cc (11: LINE_V0_ALIP, LINE_V14_LLIP, LINE_V15_ALIP, LINE_ONSET_KICK_AG, LINE_VQ_3_ALIP,
+  LINE_VQ_10_AOR, LINE_VQF_4_FA, LINE_VQF_STR_X, LINE_L_CODA_APH, TRANS_W_RAMP, LINE_F_RAMP0), tuned_defaults.h
+  (LINE_CAV_12_FL). And two that the sync to `191ac4c` (2026-12-08) missed, which is why its diff seemed to change 49
+  values against the message's 51: kSentenceBreathScale 1.0733879 -> 1.0126301 and kParagraphBreathScale 1.32277724
+  -> 1.40214387 (puhuja.cc), knobs named in mixed case, which the comparison of the earlier syncs did not read (it
+  took capitals only; it reads every name now, and no other knob was hidden by it). Not taken: everything else
+  between `17750ae` and `97038d8`, which is code (the readers for Spanish, Portuguese, Russian, Estonian, Latin,
+  Japanese, Mandarin, Arabic, Hindi and the African languages with their new IPA rows and 51 new knobs, the trill
+  next to a stop `f78daba`), and puhuja's uncommitted work (the head's resonances, here already). Checked: of the
+  knobs in 97038d8 that this copy holds every one equals this copy's but this copy's own (STRING_BULGE,
+  STRING_BULGE_HZ). Motivation as above. Judged by: puhuja's search on speech (no check there since the one after 800
+  knobs; not an independent gate). Here: the lead singer's and sing_line's tests pass; voice_oohs's "a slower onset
+  than the aahs" fails as before these knobs (oohs 125 ms, aahs 127 ms; the choir is not on them). The German line
+  and the m/n/ng line sung, old against new: levels +0.03 and +0.25 dB. Listening:
+  `listen/1209/knobs883-{de,nasal}-{before,after}.wav`. Not heard yet.
 
 ## How it is built
 
@@ -858,6 +876,30 @@ What to try in speech.
   (PJ_SINGER_HEAD_OWN=1: its own bank as before).
 - Judged by: see SingerDesign.md 17 (the song's bands before and after the move).
 - For puhuja: it is puhuja's; the next sync takes it from there.
+
+### 2026-12-09: a nasal vowel sung with the velum lowered late
+- Motivation: the owner's note on French singing (2026-12-08): in the classical school the soft palate stays raised
+  as long as possible, "minimal, brief nasal coupling only at the very end of nasal vowels"; chanson, pop and jazz
+  lean into the nasal vowels. The speaker lowers the velum as the vowel begins and keeps it down, which on a note
+  of a second or more is a long nasal tone, weaker and duller than the notes around it.
+- Change: puhuja.h `Synth::Shape::nasalHold`, `nasalLateMs`; puhuja.cc, the nasal vowel's event: the port is held at
+  `nasal x nasalHold` and opens to the whole over the vowel's last `nasalLateMs` (a vowel shorter than that: nasal
+  from its beginning). The defaults (1, 0) are the speaker's: speech unchanged. Set by the singer for French in
+  the classical school (src/jazzsinger.cc take(): PJ_SINGER_FR_NASAL_HOLD, PJ_SINGER_FR_NASAL_LATE_MS).
+- Judged by: see SingerDesign.md 17 (the nasal vowels' level through the note, before and after).
+- For puhuja: a sung mode's own, as setSungNasalLead is; of no use to speech.
+
+### 2026-12-09: a nasal vowel after a plosive keeps its port
+- Motivation: found while measuring the entry above: French "dans" and "ton" sung on long notes had the port to
+  the nose at 0 cm^2 through the whole vowel, "chant" at 0.25. After a plosive the vowel's own event is not added
+  (the release's events stand in for it), and the release shuts the port: every nasal vowel after p t k b d g
+  was an oral one, in speech as in singing.
+- Change: puhuja.cc, at the end of the token's scheduling: after a plosive a nasal vowel's port is opened by an
+  event of its own, `LINE_NASAL_VOWEL_AFTER_PLOSIVE_MS` (25) after the vowel's beginning (< 0: not, as before).
+- Judged by: the port's area traced on "dans ton chant" (0, 0, 0.25 -> 0.25 on all three with the velum down;
+  0.075 and the late opening with the classical hold); the singer's tests.
+- For puhuja: worth taking: the French and Portuguese readers' nasal vowels after plosives ("temps", "content",
+  "pão") are oral there today. Not judged on speech here.
 
 ## The form of an entry
 

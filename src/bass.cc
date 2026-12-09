@@ -145,6 +145,57 @@ const BassString (&jazzGutStrings())[4] {
   return g;
 }
 
+// A Baroque player's gut strings (the director's Baroque reading: src/bassinst.cc; research/bow_landing.md "Lighter
+// Baroque playing"): plain gut on the upper strings -- the violin's E, A and D, the viola's A and D, the cello's A and D
+// -- and gut wound with silver below (the G, the viola's and the cello's C), as period players string theirs (Gamut's
+// and Aquila's period sets; gauges at A 440, a little thinner than their A 415 tables so the tensions stay near them).
+//   - Plain gut: 1320 kg/m3 (as the jazz bass's set); mass from the gauge, the tension T = mu (2 L f)^2.
+//   - Its bending modulus PJ_GUT_BEND_E (1 GPa: a twisted gut string's strands bend more easily than the solid would,
+//     as a rope's; the harp strings' 5.5-6.5 GPa is their stretch at a vibrating string's rate), B = pi^3 E d^4 /
+//     (64 T L^2): the plain D the stiffest, as players know it. Stretch E A at 6 GPa. (In BWV 1007's Prelude, notes
+//     more than 50 c off their key, of 471: the synthetic set 34; gut at 3 GPa 58, the cello's G3 flipping to B3 by
+//     the body's wolf and its neighbours unsettled; 1.5 GPa 40; 1 GPa 31; 0.75 GPa 30; 0.1 GPa 35.)
+//   - The wound strings: the tension of the set, the gut core's bending and stretch alone (the wraps roll).
+//   - Losses: the body's stand-in (loss0) as the instrument's own; the string's own (loss1) x1.25 the synthetic
+//     gut-core's for plain gut (gut's internal friction), x1.1 for the wound; the violin's E, plain gut for steel, x1.25
+//     its A's. The action as the instrument's.
+// (violin 32.8 cm: G wound 45 N on a 0.80 mm core, D 1.10 mm 46 N, A 0.82 mm 58 N, E 0.60 mm 70 N; viola 37 cm: C wound
+// 50 N on 0.95, G wound 48 N on 0.85, D 1.10 mm 59 N, A 0.82 mm 74 N; cello 69 cm: C wound 115 N on 1.50, G wound 120 N on
+// 1.40, D 1.90 mm 153 N (1.70 and 1.80 left its G3, by the body's wolf, flipping to B3 at some bows: a thick D, as many
+// period cellists choose), A 1.25 mm 149 N)
+const BassString* baroqueGutStrings(const BassSpec& sp) {
+  struct Gauge { double core, tension; bool wound; };  // (core m; tension N for a wound string, 0: from the gauge)
+  struct Set { const BassSpec* spec; Gauge g[4]; BassString out[4]; };
+  static Set sets[3] = {{&kViolinSpec, {{0.80e-3, 45, true}, {1.10e-3, 0, false}, {0.82e-3, 0, false}, {0.60e-3, 0, false}}, {}},
+                        {&kViolaSpec, {{0.95e-3, 50, true}, {0.85e-3, 48, true}, {1.10e-3, 0, false}, {0.82e-3, 0, false}}, {}},
+                        {&kCelloSpec, {{1.50e-3, 115, true}, {1.40e-3, 120, true}, {1.90e-3, 0, false}, {1.25e-3, 0, false}}, {}}};
+  static const bool built = [] {
+    constexpr double kRho = 1320, kStretchE = 6e9;
+    const double kBendE = knob("PJ_GUT_BEND_E", 1e9);
+    sets[2].g[2].core = knob("PJ_GUT_CELLO_D", 1.90) * 1e-3;  // (the cello's plain D, mm: its G3 near the body's wolf)
+    for (Set& st : sets)
+      for (int i = 0; i < 4; ++i) {
+        const BassString& own = st.spec->strings[i];
+        const Gauge& g = st.g[i];
+        const double area = M_PI / 4 * g.core * g.core;
+        const double T = g.wound ? g.tension : kRho * area * std::pow(2 * own.length * own.f0, 2);
+        BassString b = own;
+        b.tension = T;
+        b.stiff = std::pow(M_PI, 3) * kBendE * std::pow(g.core, 4) / (64 * T * own.length * own.length);
+        b.ea = kStretchE * area;
+        // (the violin's steel E: its loss1 the gut A's, then as plain gut)
+        const double l1 = st.spec == &kViolinSpec && i == 3 ? st.spec->strings[2].loss1 : own.loss1;
+        b.loss1 = l1 * (g.wound ? 1.1 : 1.25);
+        st.out[i] = b;
+      }
+    return true;
+  }();
+  (void)built;
+  for (Set& st : sets)
+    if (st.spec == &sp) return st.out;
+  return nullptr;
+}
+
 // The double bass. The bridge's top (the part above the waist): 60 g on its legs; up and down
 // ~1500 Hz, sideways on the waist ~440 Hz (the bridge's own resonance), both well damped. The
 // tailpiece: 250 g hanging on its cord and the strings: ~48 Hz, Q ~12. Along the strings: the

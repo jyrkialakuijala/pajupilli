@@ -1872,6 +1872,92 @@ new [O]: a before and after renders the commit before.
    - Open of this step: the rehearsal's other checks (6.7: the reach, the written rhythm), the
      consonants on their landmarks given by the singer instead of learnt, the intelligibility check.
 5. **The cascade:** today's styles (Baroque to pop) as files, the licence, the "never adds" tests. (H12, H24)
+   - Built 2026-12-09, not yet heard: **the seven styles as files** (9.2), `singer/styles/NAME.style` (jazz, ballad,
+     bebop, baroque, classical, romantic, folk): the school, the licence's six layers with their levels and
+     densities (6.4), what the style never adds, and the first values taken out of the code: the heavy syllables'
+     lay-back (jazz 18 ms; it was `style == kJazz` in the code), the stress scoop (0.3 semitones x the weight), the
+     turn at a long note's beginning (the speech-level school's 18 % + 25 % x mischief; it was the scat school's
+     in the code). Each value says where it came from (drafted, sourced, measured, heard). `tools/singerstyles.py`
+     compiles them into src/singerstyle_data.h (`kSingerStyles`, `JazzSinger::styleRow`) and **checks the licence
+     before any sound**: a value that adds on a layer the style has not opened that far (a lay-back with the time
+     under 2, a turn with the ornaments under 3 or with "no added pitch"), or a scoop over the style's own limit,
+     stops the build of the table; `--check` (a test) says when the header is not what the files give, `--card`
+     prints each style's card. The singer reads the row and asks the licence again where it adds.
+     With the files as they are the sound is the same (the hymn's mezzo bit for bit), but for:
+   - **Never adds** (13): in the classical school's three styles a step over a minor third inside a syllable takes
+     no longer than `never.step_most_ms`, 80 (it was 90 ms + 8 a semitone: 122 for a major third, 146 for a fifth;
+     `PJ_SINGER_STEP_CAP=0`: so); no note begun over `never.scoop_most_c`, 50 cents, under its pitch (the stress
+     scoop is 21 to 30); no pitch that is not written (no turn). In the songs at hand only Gute Nacht has such
+     steps, ten major thirds. The smaller steps (the owner, 2026-12-09, on the minor third left slower than
+     the major one: "let's make the minor third the to go in 76 ms so that it is a little faster than 80 ms"):
+     `never.step_third_ms` 76, and each semitone under it `never.step_less_ms`, 4, less again, a whole tone 72, a
+     semitone 68 (they were 114, 106, 98; the two smaller ones are this session's continuation of the owner's
+     rule, not yet heard; `PJ_SINGER_STEP_SMALL=0`: the three as before). Every step inside a syllable in the
+     classical school's styles is now quicker: 33 in Après un rêve, 70 in Gute Nacht, 31 in the hymn's mezzo.
+   - `PJ_SINGER_ADDS=1` prints what the singer adds to the written notes, a line each: the layer, what (layback,
+     stress-scoop, turn, step-N), its size, and its origin (convention, licence, improvised). The tests
+     (tools/test.py singer_styles): the files and the header; a probe in the Lied's style (a syllable over a fifth,
+     a sixth, a major and a minor third): the steps asked 80, 80, 80, 76 ms, 114 to 162 without the limit; nothing
+     added but stress scoops, none over 50 cents, and in the sound no syllable begun over 50 cents low (9); jazz
+     lays back by its file's 18 ms x 1.3 (a man). Measured in the sound once, by hand: the fifth 148 -> 72 ms.
+   - Built 2026-12-09 (no sound changed: five styles' probes, the hymn's mezzo and its gospel manner bit for bit):
+     **the school from the files.** The ten places that wrote the scat school out by hand ask
+     `JazzSinger::speechSchool()`, the style file's `school`.
+   - Built 2026-12-09, not yet heard: **performed-ness** (6.4; `PJ_SINGER_PERFORMED` 1, 0: not looked at). A file
+     whose notes begin off the grid (the median distance from the nearest sixteenth or triplet eighth over
+     `PJ_SINGER_PERF_GRID_MS`, 12) has its own lay-back: the style's is not added. One with its own graces
+     (`PJ_SINGER_PERF_GRACE`, 0.03 of its notes under 80 ms): no turn added. No stress scoop within 150 ms of the
+     file's own pitch bend of 20 cents or more. `PJ_SINGER_ADDS` prints the measure ("performed ..."). The test: a
+     jazz line on the grid, 19 notes laid back; the same played 17 to 44 ms off it, none. A score (MusicXML) is on
+     the grid by its nature and sounds as before.
+   - Built 2026-12-09, not yet heard, on the owner's note ("classical singers raise the soft palate as much as
+     possible, using minimal, brief nasal coupling only at the very end of nasal vowels"): **French's nasal vowels
+     opened late in the classical school** (`PJ_SINGER_FR_NASAL_HOLD` 0.3 of the vowel's port through the note,
+     `PJ_SINGER_FR_NASAL_LATE_MS` 180, a third of the note at most, on the syllable's last note; 1: the velum down
+     through the vowel, as chanson, pop and jazz keep it; puhuja's `Shape::nasalHold`, `nasalLateMs`,
+     src/puhuja/CHANGES.md). **Found on the way, and fixed: a nasal vowel after a plosive was not nasal at all.**
+     The port's area traced on "dans ton chant": 0, 0 and 0.25 cm^2. After p t k b d g the vowel's own event is
+     not sent (the release's stand in for it) and the release shuts the port; now the vowel opens it again 25 ms
+     in (`LINE_NASAL_VOWEL_AFTER_PLOSIVE_MS`). So until today "dans", "ton", "temps", "content" were sung, in every
+     school, with oral vowels: the chanson's 0.08 and the classical 0.02 heard on 2026-12-09 were heard without
+     them. The levels do not move (the note's practised level); the colour does.
+   - Built 2026-12-09, not yet heard: **the vowels' opening towards "ah" by the pitch, where words are sung**
+     (`JazzSinger::openShare`; `PJ_SINGER_OPEN_BY_PITCH` 1, 0: on every note as before). The words' check on Gute
+     Nacht's baritone, the recogniser's count of 232 words, the same text spoken 63 %:
+
+     | sung | heard | of spoken |
+     |---|---|---|
+     | as it was | 28 % | 0.44 |
+     | step 4 off (cut-off, cap, crowded consonants), each | 28 % | 0.44 |
+     | the head's resonances off; the head's opening off | 28 % | 0.44 |
+     | vibrato off | 27 % | |
+     | consonants +4 dB | 29 % | |
+     | the trained throat off | 11 % (then, with the openings) / 32 % (now) | 0.51 |
+     | the mix towards "ah" off (`PJ_SINGER_AH=0`) | 36 % | 0.57 |
+     | the classical open mouth off (`PJ_SINGER_CLASSICAL_OPEN=0`) | 37 % | 0.59 |
+     | both off | 45 % | 0.71 |
+     | both by the pitch, from the register change to the upper one | 40 % | 0.64 |
+     | **both by the pitch, a fourth higher (the default)** | 45 % | 0.71 |
+
+     The two openings, laid on every note alike, were what the words paid for; nothing else measured moved them.
+     Singers open their vowels where the pitch asks, towards the top of the voice: with words the two now come in
+     between a fourth over the voice's register change and a fourth over its upper one (`PJ_SINGER_OPEN_LO_X`,
+     `_HI_X`, 1.335), none below, and without words (scat, "la") they are on every note as before. The owner's
+     "20 % more aah" (2026-11-28) was asked on wordless singing and stays there; whether the words' vowels now
+     sound too plain low in the voice is for the ear. The throat's ring helps the words (32 % without it).
+   - Built 2026-12-09, not yet heard: **legato between words in the classical school.** An unweighted syllable
+     at its word's end gave a tenth of its note to a silence before the next word: 150 ms on a note of 1.5 s. The
+     share and its most are the style's (`word_gap_share`, `word_gap_most_ms`: 30 ms in the baroque, classical and
+     romantic files, no limit in the others; `PJ_SINGER_WORD_GAP_MOST_MS`). Gute Nacht: words ending over 100 ms
+     before their written end inside a phrase 54 -> 28 of 349. The words heard: unchanged (40 % with and without).
+   - Built 2026-12-09 (no sound changed): **the phrase's clock by the style file** (`phrase_clock`: 1 in the
+     classical and romantic files; the code named the two styles).
+   - Step 5, still open: the other values the code still holds by style (the vibrato's rules in `vibOf`, the scat
+     lexicon, the release); the director's ornaments asked of the singer's licence (they are written into
+     the notes before the singer sees them; the director leaves them out in its Romantic style, from which the
+     singer's comes, so the two agree today); "no vibrato where forbidden" (no style of the seven forbids it);
+     the traditions' manners as files; the origin on every gesture of the line (`Origin`
+     kLicence, kImprovised are still unused).
 6. **The register row and the mechanisms** (section 12, row 4): the passaggio drills, falsetto, the flip, a yodel.
    (H18, H23)
    - Built 2026-12-08, not yet heard: the folds' two mechanisms, the closed phase by the level, the flip, and the

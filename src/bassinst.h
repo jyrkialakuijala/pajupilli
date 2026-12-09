@@ -278,7 +278,11 @@ class BowPlayer : public BassPlayer {
     static const double kShortVib = knob("PJ_STRING_SHORT_VIB", 1);
     const int era = int(c.v[kCueEra]) - 1;
     const double share = era == 0 ? 0.25 : era == 2 ? 0.8 : 0.6;
-    shortVib_ = c.v[kCueVibNear] > 0 ? kShortVib * share * c.v[kCueVibWould] : 0.0;
+    // (Baroque passagework plain: the vibrato an ornament of the longer notes; a note under half of the shortest that gets
+    // one (an eighth at a quarter of 0.5 s), none. PJ_BAROQUE_RUN_VIB 1: as before 2026-12-09, a hint on them too)
+    static const bool kRunVib = knob("PJ_BAROQUE_RUN_VIB", 0) > 0;
+    const bool run = era == 0 && !kRunVib && c.v[kCueVibNear] < 0.5f;
+    shortVib_ = c.v[kCueVibNear] > 0 && !run ? kShortVib * share * c.v[kCueVibWould] : 0.0;
     m_.bass().setMute(c.v[kCueMute] > 0.5f);
   }
   // Every key plucked (pizzicato strings): no wait, no bow, each key a pluck at once (pizzKey).
@@ -365,6 +369,11 @@ class BowPlayer : public BassPlayer {
   // (a plucked stopped string: the finger's loss, begun once the pluck has left the finger: in s, at this rate (1/s))
   double pizzLossIn_[4] = {-1, -1, -1, -1}, pizzLoss_[4] = {};
   double vibScale_ = 1, vibDelay_ = 0, shortVib_ = 0;
+  // (a Baroque bow, the director's era: its stroke's time and length, for the stroke's fall (PJ_BAROQUE_FALL); bowed so)
+  double fallT_ = 1e9, fallLen_ = 0.5;
+  bool baroqueBow_ = false;
+  double bell_ = 0, strokeBell_ = 0;  // (strokeBell_: this stroke's, less under a slur: PJ_BELL_SLUR)
+  double bellOld_ = 0;  // (the stroke's bell shape by the era: 1 Baroque, PJ_BELL_CLASSICAL Classical, 0 else)
   double handVib_[4] = {}, offT_[4] = {}, aimBase_[4] = {}; double handSince_ = 1e9;  // (each string's vibrato depth, s since its bow left, its pitch
                                                              // less the vibrato: the hand shaking on after the note)
   // A practised slur (src/slurs.h, read for the bow: the left hand's speed; the bow's speed,

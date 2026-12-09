@@ -124,6 +124,11 @@ bool& rotaryRoom() {
   return room;
 }
 
+int& pieceEra() {
+  static int era = 0;
+  return era;
+}
+
 // Jazz, from what a listener hears first (research/bass_amps.md 13.6): swung eighths (the off-beat
 // at two thirds of the beat, not at half: in a file played or written with its swing), the time
 // kept on the ride cymbal more than on the hi-hat, a walking bass (a line of quarter notes), the
@@ -700,6 +705,9 @@ static Direction directOwn(const DirInput& in) {
       onQuarter += pos % div == 0 && pos % dq != 0;
     }
     compound = onDot >= n / 30 && onDot > 2 * onQuarter;
+    // (a written 6/8 says so: running eighths fall on the dotted quarters and the quarters between alike, so the count
+    // above cannot tell a gigue in 6/8 from a 3/4 -- the critic heard BWV 1007's Gigue "in 3/4", 2026-12-07)
+    if (in.compoundSig >= 0) compound = in.compoundSig == 1;
   }
   // The dance (PJ_DIRECTOR_DANCE, 1; Baroque only): its bar has its own weights (Mattheson 1739;
   // Little and Jenne, Dance and the Music of J. S. Bach):
@@ -714,7 +722,9 @@ static Direction directOwn(const DirInput& in) {
   if (baroque && knob("PJ_DIRECTOR_DANCE", 1.0) > 0 && bars >= 8) {
     const double q = lenAt(in.tempo, 0);  // (a quarter, s)
     if (compound) {
-      if (1.5 * q < 0.6) dance = kGigue;
+      // (a dotted beat under 0.8 s: a gigue (BWV 1007's, as filed, 0.75 s; it was 0.6 until 2026-12-09, when a written 6/8
+      // was first read as compound); slower, a siciliano's or a pastorale's, not danced so)
+      if (1.5 * q < 0.8) dance = kGigue;
     } else if (bar == 3 * div) {
       int beat2Long = 0, beat1Long = 0;
       for (const DirNote& x : nt) {
@@ -1617,6 +1627,18 @@ static Direction directOwn(const DirInput& in) {
     c.v[kCueVibDepth] = float(1 + (vib - 1) * std::min(1.0, kAll * kVib));
     c.v[kCueVibDelay] = float(delay);
     c.v[kCueVibRate] = float(1 + (romantic ? 0.04 : 0.0) + 0.03 * c.v[kCueAccent]);
+    // Expressive intonation (PJ_STRING_LEAN, 1; 0: none): the melody on a bow leans its semitones toward where they go,
+    // as Casals taught it and string players do -- a note rising a semitone into the next (a leading note) PJ_STRING_LEAN_UP
+    // (8) cents high, one falling a semitone PJ_STRING_LEAN_DOWN (4) low; the next note within an eighth of its end. The
+    // melody only: the inner parts stay in tune with the chord, by ear (src/windear.cc). The Baroque x0.5 (its sharps were
+    // not raised: the comma sat the other way), the Romantic x1.25.
+    if (in.joins[x.ch] && !in.wind[x.ch] && in.cont[x.ch] && x.ch == melody && nextIn[i] >= 0) {
+      static const double kLean = kAll * knob("PJ_STRING_LEAN", 1.0), kUp = knob("PJ_STRING_LEAN_UP", 8), kDown = knob("PJ_STRING_LEAN_DOWN", 4);
+      const DirNote& y = nt[nextIn[i]];
+      const int step = y.key - x.key;
+      if (y.tick - x.tickOff <= div / 2 && (step == 1 || step == -1))
+        c.v[kCueIntone] = float(kLean * (baroque ? 0.5 : romantic ? 1.25 : 1.0) * (step > 0 ? kUp : -kDown));
+    }
     // A long note of a line swells and fades.
     // (a wind line's notes: the bar's stress and each note's own shape)
     if (speech || flutes(x.ch)) {
@@ -1750,6 +1772,125 @@ static Direction directOwn(const DirInput& in) {
   if (joinParts)
     std::fprintf(stderr, "  the joins (%d parts): %d slurred, %d semi-slurred, %d tongued, %d their own\n", joinParts, joinN[kJoinSlur],
                  joinN[kJoinSemi], joinN[kJoinTongue], joinN[kJoinOwn]);
+  // The bell's articulation (PJ_STRINGS_BELL, 1; 0: as before; the owner on the quartet, 2026-12-09: "many notes should
+  // be 'bell like', shortened, lightened", with notes on period practice): a bowed ensemble part of the Baroque (x1) or
+  // the Classical (x PJ_STRINGS_BELL_CLASSICAL, 0.8) shapes its notes as a period player does (Leopold Mozart 1756,
+  // Quantz 1752 XVII, Geminiani 1751): not a modern even legato but each separate stroke let go before the next, its
+  // string ringing on out of the lifted bow (the bell's tail; the stroke's own fall is the player's, BowPlayer):
+  //   - the slower notes (an eighth or longer, 0.2 s or more) detached, the strong beats fuller (0.16 of the note let
+  //     go) than the weak (0.26); a leap (over a whole tone) set apart more (+0.07), a step joined more (-0.06); an
+  //     accompanying part (planRoles under 0.5) lighter still (+0.05); a long note (two beats or more) x0.6, its own
+  //     fall saying the rest;
+  //   - the running notes (quicker) connected, a leap of over a third among them lifted a little (0.12);
+  //   - a two-note slur leaned into (+0.06) and its second note released early (0.3) and softer (-0.08);
+  //   - a phrase's last note let go more (0.25): the punctuation, the pulse kept;
+  //   - the gap at most 0.22 s (a phrase's end 0.3 s); inside a slur nothing (one bow). Not a chord's (a section's,
+  //     double stops), nor a bowed Baroque solo's (its own: bowSolo), nor where a rest follows anyway.
+  int bellN[4] = {};  // (detached, runs' leaps lifted, two-note slurs tapered, phrase ends)
+  static const double kBell = knob("PJ_STRINGS_BELL", 1.0);
+  const double bellAmt = kBell * std::min(1.0, kAll) * (baroque ? 1.0 : era == 1 ? knob("PJ_STRINGS_BELL_CLASSICAL", 0.8) : 0.0);
+  for (int i = 0; bellAmt > 0 && i < n; ++i) {
+    const DirNote& x = nt[i];
+    const int ch = x.ch, nx = nextIn[i], pv = prevIn[i];
+    if (!joinsPlanned[ch] || !in.joins[ch] || in.wind[ch] || !in.cont[ch] || bowSolo(ch) || nx < 0) continue;
+    bool chord = false;
+    for (int q = i - 1; q >= 0 && nt[q].tick == x.tick && !chord; --q) chord = nt[q].ch == ch;
+    for (int q = i + 1; q < n && nt[q].tick == x.tick && !chord; ++q) chord = nt[q].ch == ch;
+    if (chord || nt[nx].tick - x.tickOff > div / 16) continue;
+    Cue& c = d.cues[i];
+    const long dur = std::max(1L, x.tickOff - x.tick);
+    const double wrote = double(dur) / div * lenAt(in.tempo, double(x.tick) / div);
+    auto slurAt = [&](int j) { return j >= 0 && std::lround(d.cues[j].v[kCueJoin]) == kJoinSlur; };
+    const bool slurIn = slurAt(i), slurOn = slurAt(nx);
+    if (slurOn) {  // (under one bow on: connected; a two-note slur's first leaned into)
+      if (!slurIn && !(nextIn[nx] >= 0 && slurAt(nextIn[nx]))) c.v[kCueAccent] = float(std::clamp(c.v[kCueAccent] + 0.06 * bellAmt, -1.0, 1.0));
+      continue;
+    }
+    const int leap = std::abs(nt[nx].key - x.key);
+    const double w = weight(x.tick), role = roleOf.empty() ? 0.0 : roleOf[size_t(i)];
+    const bool end = c.v[kCuePhraseEnd] > 0.5f;
+    double share = 0, most = 0.22;
+    int kind = -1;
+    if (slurIn && !slurAt(pv)) {  // (a two-note slur's second: released early and softer)
+      share = 0.3, kind = 2;
+      c.v[kCueAccent] = float(std::clamp(c.v[kCueAccent] - 0.08 * bellAmt, -1.0, 1.0));
+    } else if (slurIn) {
+      share = 0.1, kind = 0;  // (a longer slur's last note: the bow lifts, not cut)
+    } else if (dur < div / 2 || wrote < 0.2) {
+      if (leap > 4) share = 0.12, kind = 1;
+    } else {
+      share = (w >= 0.6 ? 0.16 : 0.26) + (leap > 2 ? 0.07 : leap > 0 ? -0.06 : 0.0) + (role < 0.5 ? 0.05 : 0.0);
+      if (dur >= 2 * div) share *= 0.6;
+      kind = 0;
+    }
+    if (end) share = std::max(share, 0.25), most = 0.3, kind = 3;
+    if (kind < 0 || share <= 0) continue;
+    const double gap = std::min(share * wrote, most) * bellAmt;
+    const float len = float(1 - gap / wrote);
+    if (std::getenv("PJ_BELL_LOG"))
+      std::fprintf(stderr, "  (bell ch %d beat %6.2f key %3d dur %.2f s kind %d slur %d/%d: x%.3f, was x%.3f)\n", ch + 1, double(x.tick) / div, x.key, wrote, kind,
+                   int(slurIn), int(slurOn), double(len), double(c.v[kCueLength]));
+    if (len < c.v[kCueLength] - 1e-4f) {
+      c.v[kCueLength] = len;
+      c.v[kCueLegato] = 0;
+      ++bellN[kind];
+    }
+  }
+  if (bellAmt > 0 && bellN[0] + bellN[1] + bellN[2] + bellN[3])
+    std::fprintf(stderr, "  the strings' bell articulation (x%.2f): %d notes detached, %d running leaps lifted, %d two-note slurs tapered, %d phrase ends let go\n",
+                 bellAmt, bellN[0], bellN[1], bellN[2], bellN[3]);
+  // The ensemble's bowings agreed (PJ_ENSEMBLE_BOWING, 1; 0: each part its own): string players who play together mark
+  // their parts alike, the leader's way (the melody's, else the first violin's: the lowest channel). Where two bowed
+  // parts move in the same rhythm (a note on the same tick, the note before on the same tick and the next too), the
+  // follower takes the leader's join into it (its slur, its change of bow) and the leader's length on the note before
+  // and on this one: the same strokes, the same short notes, so their bowing (below) goes the same way too.
+  int agreed = 0;
+  if (knob("PJ_ENSEMBLE_BOWING", 1) > 0) {
+    std::vector<int> bowCh;
+    for (int ch = 0; ch < 16; ++ch)
+      if (joinsPlanned[ch] && in.joins[ch] && !in.wind[ch]) bowCh.push_back(ch);
+    if (bowCh.size() >= 2) {
+      // (per channel: its onsets, one note each (the first at a tick), in order)
+      std::vector<std::vector<int>> on(16);
+      for (int i = 0; i < n; ++i)
+        if (on[nt[i].ch].empty() || nt[on[nt[i].ch].back()].tick != nt[i].tick) on[nt[i].ch].push_back(i);
+      auto find = [&](int ch, long t) -> int {  // (its index in on[ch], -1: none)
+        const auto& v = on[ch];
+        auto it = std::lower_bound(v.begin(), v.end(), t, [&](int i, long tt) { return nt[i].tick < tt; });
+        return it != v.end() && nt[*it].tick == t ? int(it - v.begin()) : -1;
+      };
+      std::vector<int> leaderAt;
+      for (int lead : bowCh) {
+        const auto& lv = on[lead];
+        for (size_t k = 1; k < lv.size(); ++k) {
+          const int i = lv[k], q = lv[k - 1];
+          const long nextT = k + 1 < lv.size() ? nt[lv[k + 1]].tick : -1;
+          for (int f : bowCh) {
+            if (f == lead) continue;
+            const int kf = find(f, nt[i].tick);
+            if (kf < 1) continue;
+            const auto& fv = on[f];
+            const int j = fv[size_t(kf)], pq = fv[size_t(kf - 1)];
+            if (nt[pq].tick != nt[q].tick || nt[pq].tickOff != nt[q].tickOff) continue;
+            if ((size_t(kf) + 1 < fv.size() ? nt[fv[size_t(kf) + 1]].tick : -1) != nextT) continue;
+            // (who leads here: the melody's part, else the lower channel)
+            const bool lm = d.cues[i].v[kCueMelody] > 0.5f, fm = d.cues[j].v[kCueMelody] > 0.5f;
+            if (fm && !lm) continue;
+            if (lm == fm && f < lead) continue;
+            bool changed = false;
+            for (int dim : {int(kCueJoin)})
+              if (d.cues[j].v[dim] != d.cues[i].v[dim]) d.cues[j].v[dim] = d.cues[i].v[dim], changed = true;
+            for (int dim : {int(kCueLength), int(kCueLegato)}) {
+              if (d.cues[pq].v[dim] != d.cues[q].v[dim]) d.cues[pq].v[dim] = d.cues[q].v[dim], changed = true;
+              if (d.cues[j].v[dim] != d.cues[i].v[dim]) d.cues[j].v[dim] = d.cues[i].v[dim], changed = true;
+            }
+            agreed += changed;
+          }
+        }
+      }
+      std::fprintf(stderr, "  the ensemble's bowings agreed (%zu bowed parts): %d notes took the leader's join or length\n", bowCh.size(), agreed);
+    }
+  }
 
   // --- A wind line's own shape (PJ_WIND_ARC, 1; Baroque x0.5, Classical x0.8, Romantic x1): each
   // phrase rises to the line's highest note in it and falls after (the melody's own charge), and
@@ -1936,6 +2077,13 @@ static Direction directOwn(const DirInput& in) {
     if (baroque || d.conducted > 0)
       for (const auto& a : arc) ls.base.push_back({a.first, (baroque ? 1.0 : d.conducted) * 20 * (a.second - 0.5)});
     ls.conductor = d.conducted;
+    {  // (a string ensemble alone: its tune stands out more over the others, LineSetting::under)
+      int bowedN = 0, otherN = 0;
+      for (int c = 0; c < 16; ++c)
+        if (chNotes[c] >= 8) (in.joins[c] && !in.wind[c] && in.cont[c] ? bowedN : otherN) += 1;
+      static const double kUnderStrings = knob("PJ_LINE_UNDER_STRINGS", 2.5);
+      if (bowedN >= 2 && otherN == 0 && in.drums.empty()) ls.under = kUnderStrings;
+    }
     for (int p = 0; p < np; ++p) ls.goals.push_back(climax[p] >= 0 ? nt[climax[p]].tick : -1);
     for (long t = 0; t < lastOff + bar; t += bar) ls.busy.push_back({t, std::log2(std::max(1e-3, activity(t)) / medAct)});
     std::vector<LinePart> lp;

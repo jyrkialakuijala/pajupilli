@@ -380,6 +380,11 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   // PJ_BASS_GUTPHYS 0: the guessed set it shares with the bowed contrabass).
   static const bool kGutPhys = knob("PJ_BASS_GUTPHYS", 1) > 0;
   if (!bowed_ && kGutPhys && &bass_.spec() == &kDoubleBassSpec) bass_.restring(jazzGutStrings(), true);
+  // A Baroque piece's violin, viola and cello on gut (src/bass.cc baroqueGutStrings; the director's era, pieceEra).
+  // PJ_GUT_STRINGS: -1 by the era, 0 never, 1 always.
+  static const int kGut = int(knob("PJ_GUT_STRINGS", -1));
+  if (bowed_ && (kGut > 0 || (kGut < 0 && pieceEra() == 1)))
+    if (const BassString* g = baroqueGutStrings(bass_.spec())) bass_.restring(*reinterpret_cast<const BassString(*)[4]>(g), true);
 }
 
 void BassModel::resetAir() {
@@ -1163,6 +1168,25 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   on_[s] = true;
   strokeT_[s] = newStroke ? 0 : 0.5;
   if (newStroke) handSince_ = 0;  // (the hand's vibrato timed from the stroke: PJ_STRING_VIB_CARRY)
+  // (the Baroque bow, by the director's era (kCueEra 1; PJ_BAROQUE_BOW_STROKE 0: as the modern bow): the stroke's
+  // length for its fall, the planned bow (kCueBowLeft) or the note's own)
+  static const bool kBaroqueStroke = knob("PJ_BAROQUE_BOW_STROKE", 1) > 0;
+  baroqueBow_ = kBaroqueStroke && cued_ && std::lround(cue_.v[kCueEra]) == 1;
+  {  // (the bell, PJ_BELL_CLASSICAL (0.8): the Classical player's stroke shaped as the Baroque one, a little less)
+    static const double kBellClassical = knob("PJ_BELL_CLASSICAL", 0.8);
+    const long era = cued_ ? std::lround(cue_.v[kCueEra]) : 0;
+    bell_ = !kBaroqueStroke ? 0.0 : era == 1 ? 1.0 : era == 2 ? kBellClassical : 0.0;
+  }
+  if (newStroke) fallT_ = 0, fallLen_ = bowLeft_ > 0 ? bowLeft_ : cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 0.5;
+  // (a slurred stroke, more notes under this bow (kCueBowLeft over this note's own, or bound to the next: kCueLegato),
+  // much less of a bell (PJ_BELL_SLUR, 0.2 of it; the owner, 2026-12-09: "the bell should only be if it is not a
+  // slur ... otherwise the next note will be not very loud"): the slur's notes said at one level, the bow lifting only
+  // after its last)
+  if (newStroke) {
+    static const double kBellSlur = knob("PJ_BELL_SLUR", 0.2);
+    const bool slurred = cued_ && (cue_.v[kCueBowLeft] > 1.05f || cue_.v[kCueLegato] > 0.5f);
+    strokeBell_ = bell_ * (slurred ? kBellSlur : 1.0);
+  }
   b.unbounce(s);  // (a bounce is asked note by note: strike)
   // (a separate stroke shaped, PJ_BOW_LANCE: a melody's long one (0.4 s on) porte, the weight leaned in early; a detached
   // one of 0.12-0.4 s lance, the speed's swell and its ease at the end; by the director's cue; an accent bites instead)
@@ -2246,6 +2270,7 @@ void BowPlayer::render(float* out, int n) {
     // note, the vibrato gone ~0.25 s and full again ~0.6 s later; a good player's hand keeps shaking through)
     static const bool kVibCarry = knob("PJ_STRING_VIB_CARRY", 1) > 0;
     handSince_ += bdt;
+    fallT_ += bdt;
     for (int s = 0; s < 4; ++s)
       if (on_[s] && key_[s] > open_[s] && !harm_[s]) sinceOn = std::min(sinceOn, kVibCarry ? handSince_ : since_[s]);
     // A double stop's strings (joinStop): their bow is worked out below, after each string's own.
@@ -2283,7 +2308,12 @@ void BowPlayer::render(float* out, int n) {
     }
     colour_ += ((cued_ ? double(cue_.v[kCueColour]) : 0.0) - colour_) * std::min(1.0, bdt / 0.15);  // (kCueColour, the director's)
     const double support = std::clamp(dyn_ + breathCtl_, 0.0, 1.0);
-    const double vib = vib_.step(bdt, b.spec().vibRate * vibRate_, sinceOn, support, wander_) * vib_.env() * vib_.depthMul;
+    // (an ensemble's note held with the others, kCueTogether: the players hear each other's vibratos, their own rate's
+    // lean (rateMul) and its wander halved at full (PJ_STRINGS_LISTEN 0.5; 0: each its own))
+    static const double kListen = knob("PJ_STRINGS_LISTEN", 0.5);
+    const double tog = cued_ ? kListen * std::clamp(double(cue_.v[kCueTogether]), 0.0, 1.0) : 0.0;
+    const double rateNear = tog > 0 ? std::pow(vib_.rateMul, -tog) : 1.0;
+    const double vib = vib_.step(bdt, b.spec().vibRate * vibRate_ * rateNear, sinceOn, support, wander_ * (1 - tog)) * vib_.env() * vib_.depthMul;
     tunePure(bdt);  // (a double stop's notes by ear: dsPure_, 0 on a single note)
     intone(bdt);    // (a single stopped note by ear: tone_)
     const double cents = 230 * (vibOrWheel() + 0.04 * std::max(0.0, breathCtl_)) * vib;
@@ -2334,6 +2364,24 @@ void BowPlayer::render(float* out, int n) {
         else speed *= (1 + 0.1 * std::exp(-std::pow((u - 0.2) / 0.18, 2))) * (1 - 0.15 * end);
       }
       if (legno_ == 1) speed *= 1.3;  // (col legno tratto: the wood drawn light and fast)
+      // The Baroque stroke speaks and falls away (PJ_BAROQUE_FALL, 0.3): the convex stick's weight is in the stroke's start,
+      // and the player lets the note die rather than holding it level (Leopold Mozart's Violinschule 1756 V: every
+      // stroke begins with a softness, swells a little and "dies away"; Geminiani's "swelling and softening"; Boyden). Its
+      // bow speed falls by that share over the stroke (1 - e^(-2.5 u), u its share gone), -2.8 dB by its end; a stroke of
+      // 0.8 s or shorter fully, none from 2 s (a long note's shape is the director's swell). Not a lance's or a porte's
+      // stroke (shaped already), nor a tremolo or the wood.
+      // The bell (the owner on the quartet, 2026-12-09: "many notes should be 'bell like', shortened, lightened"; the
+      // period players' "bell or teardrop": a clean start, a slight bloom, the decay to the stroke's end): the Classical
+      // stroke too (bell_), the fall deeper (PJ_BAROQUE_FALL 0.3 -> 0.45: -4.6 dB of speed by the end), a bloom of
+      // PJ_BELL_BLOOM (0.08) at a fifth of the stroke, and the arm's weight eased with the fall (PJ_BELL_PRESS, 0.25 of
+      // the fall's share off the pressure), so the softer end is a lighter bow, not a slower pressed one.
+      static const double kFall = knob("PJ_BAROQUE_FALL", 0.45), kBloom = knob("PJ_BELL_BLOOM", 0.08);
+      double fallBy = 0;
+      if (strokeBell_ > 0 && kFall > 0 && shape_[s] == 0 && legno_ == 0 && !trem) {
+        const double reach = strokeBell_ * std::clamp((2.0 - fallLen_) / 1.2, 0.0, 1.0), u = fallT_ / std::max(0.05, fallLen_);
+        fallBy = kFall * reach * (1 - std::exp(-2.5 * u));
+        speed *= (1 + kBloom * reach * std::exp(-std::pow((u - 0.2) / 0.12, 2))) * (1 - fallBy);
+      }
       // A practised slur's bow (slurWay), on the string the slur went to.
       const bool way = s == lastString_ && sinceSlur_ < 2;
       if (way) speed *= std::max(0.1, 1 + gesture_.air * std::exp(-sinceSlur_ / std::max(1e-3f, gesture_.airT)));
@@ -2394,10 +2442,20 @@ void BowPlayer::render(float* out, int n) {
                                      0.95 * b.spec().boardEnd);
       // Its pressure, the air knob; a hard key bites at the start (martele);
       // a harmonic wants a light, fast bow.
-      const double bite = std::clamp((vel_[s] - 100) / 27.0, 0.0, 1.0) * std::max(0.0, 1 - strokeT_[s] / 0.07);
+      // (the bell's clean start: a hard key's bite halved at full bell, PJ_BELL_BITE 0.5)
+      static const double kBellBite = knob("PJ_BELL_BITE", 0.5);
+      const double bite = std::clamp((vel_[s] - 100) / 27.0, 0.0, 1.0) * std::max(0.0, 1 - strokeT_[s] / 0.07) * (1 - kBellBite * bell_);
       double pressure = std::clamp(0.5 + 1.1 * (air_ - 0.35) + 0.3 * bite + seatPress_, -0.3, 1.2);
       if (harm_[s]) pressure -= 0.15;
       pressure += 0.15 * colour_;  // (the colour: lighter towards the fingerboard, a little more weight nearer the bridge)
+      // (the Baroque bow, lighter towards its tip (the stick thinner, no heavy frog's counterweight, the hair slacker there):
+      // its weight on the string falls as the contact moves out, and the player does not press it back as a modern one
+      // does. PJ_BAROQUE_BOW_TIP (0.3) at the tip, as (share of the hair)^1.5)
+      static const double kTipLight = knob("PJ_BAROQUE_BOW_TIP", 0.3);
+      if (baroqueBow_ && kTipLight > 0 && bowAt_ >= 0 && legno_ == 0)
+        pressure -= kTipLight * std::pow(std::clamp(bowAt_ / b.hairLength(), 0.0, 1.0), 1.5);
+      static const double kBellPress = knob("PJ_BELL_PRESS", 0.25);
+      pressure -= kBellPress * fallBy;
       if (shape_[s] == 2 && shapeLen_[s] > 0) pressure += 0.25 * std::exp(-std::pow((strokeT_[s] / shapeLen_[s] - 0.2) / 0.18, 2));  // (porte)
       static const double kTratto = knob("PJ_LEGNO_TRATTO_P", -0.1);
       if (legno_ == 1) pressure = std::min(pressure, kTratto);  // (tratto: the wood grips little: a whisper of the pitch)
@@ -2480,7 +2538,9 @@ void BowPlayer::render(float* out, int n) {
           if (t != s && ds_[t] && on_[t]) other = true, upper &= key_[t] < key_[s];
         if (other && upper) detune = kDetune;
       }
-      aimCents_[s] = cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + (hears ? earCents_ : 0.0) + dsPure_[s] + detune;
+      // (the melody's expressive intonation, the director's kCueIntone: on a stopped single note, not a double stop's)
+      const double lean = cued_ && !(ds_[s]) ? double(cue_.v[kCueIntone]) : 0.0;
+      aimCents_[s] = cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + (hears ? earCents_ : 0.0) + dsPure_[s] + detune + lean;
       aimBase_[s] = aimCents_[s] - cents - own;
       b.bend(s, key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] : 0.0);
     }

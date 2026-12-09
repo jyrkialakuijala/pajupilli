@@ -348,7 +348,7 @@ LinePlan planVolumeLines(const std::vector<LinePart>& parts, const LineSetting& 
       // (an orchestra's accompaniment follows the tune's line the more: PJ_LINE_CONDFOLLOW)
       static const double kCondFollow = knob("PJ_LINE_CONDFOLLOW", 0.9);
       const double follow = kFollow + (std::max(kFollow, kCondFollow) - kFollow) * std::clamp(s.conductor, 0.0, 1.0);
-      const double own = slow[p][k], acc = follow * common[k] + (1 - follow) * own - kUnder;
+      const double own = slow[p][k], acc = follow * common[k] + (1 - follow) * own - (s.under >= 0 ? s.under : kUnder);
       const double v = f * (big * own + 0.5) + (1 - f) * acc + (0.6 + 0.4 * f) * big * fast[p][k] + lineAt(base, t) +
                        kBase * z.busy * std::clamp(lineAt(s.busy, t), -1.5, 1.5) / 1.5;
       pl.db.push_back({t, float(std::clamp(v, -9.0, 8.0))});

@@ -178,3 +178,65 @@ to be sure they don't stop the vibration too early". Built in BowPlayer (on by d
   ok" (2026-12-08). 0.05 itself broke the contrabass A1 (-19 c) and the fiddle E5 (read as its octave), not
   monotonic; 0.1 clean: PJ_BANK_FEEL 0.1 the default, the four evening tables re-measured at it, the evening at most
   4 dB (PJ_ARCO_EVEN_MAX; 6 pushed open strings over: the fiddle's E5, the cello's open C and G at v120).
+
+## Playing together, and the lighter Baroque (2026-12-09; the owner: "make the strings, including quartet more like they played a lot together, and play more lightly for baroque")
+
+The ensemble (a quartet's four parts, the first violin leading):
+- The time was already everyone's (one tempo map); what was not was the speaking. The bowed players had no early start:
+  measured by tools/bowahead.py (a key after silence to its sound within 10 dB of its held level, -play), the violin and
+  the viola speak in 10-25 ms, the cello in 15-25 ms loud but 45-60 ms soft. So the quartet's cello entered 30-40 ms after
+  the violins. Now `bowSpeakAhead` (src/instruments.cc) starts each note that much early after a rest, half of it on a
+  new stroke straight out of the last note (PJ_BOW_AHEAD_LINE 0.5), none on a slur; the earlier note let go before it.
+  The quartet's entries after a rest, each part alone, dry: lag median 15/15/15/22 ms -> 0/-2/-2/-2 ms.
+  PJ_BOW_AHEAD 0: as before.
+- The bowings agreed (PJ_ENSEMBLE_BOWING): where two bowed parts move in the same rhythm, the follower takes the
+  leader's join (slur or change) and the note lengths (the melody's part leads, else the lower channel). The quartet: 14
+  notes changed. Their up- and down-bows then follow (one plan, the same strokes).
+- The vibratos blend (PJ_STRINGS_BLEND_VIB 0.8, _TOP 0.95): the singers' quartet rule on long notes every bowed part
+  holds together (61 in the quartet); and each note carries how much the others hold with it (kCueTogether), which
+  halves the player's own rate lean and the rate's wander there (PJ_STRINGS_LISTEN 0.5): the teacher's 15 % jitter.
+- Tuning: the open strings were already pure fifths and each stopped note tuned by ear to the others (src/windear.cc).
+  New: the melody's expressive intonation (PJ_STRING_LEAN; kCueIntone): a semitone rising into the next note 8 c high,
+  one falling 4 c low; the Baroque half of that, the Romantic x1.25. The inner parts stay with the chord.
+- Balance: a string ensemble alone sets the accompaniment 2.5 dB under the foreground's line (PJ_LINE_UNDER_STRINGS;
+  was PJ_LINE_UNDER's 1 dB for all).
+
+The lighter Baroque (the director's Baroque reading, kCueEra 1):
+- The metre: a written 6/8 is now compound (the time signature passed in; running eighths fooled the onset count, the
+  critic's "Gigue in 3/4"), and a dotted beat under 0.8 s dances as a gigue (was 0.6 s). BWV 1007's Gigue: "compound
+  metre, a gigue's weights".
+- The Baroque bow (PJ_BAROQUE_BOW_STROKE): lighter towards the tip, its weight on the string falling as the contact
+  moves out (PJ_BAROQUE_BOW_TIP 0.3 at the tip, as share^1.5), not pressed back as with a modern bow (the bow maker's
+  "frog and tip identical"); and every separate stroke speaks and falls away, its speed 30 % lower by its end (-2.8 dB;
+  PJ_BAROQUE_FALL), fully for strokes of 0.8 s or shorter, none from 2 s (Leopold Mozart 1756: each stroke dies away).
+- Vibrato on passagework: none (a note under half of the shortest that gets one; PJ_BAROQUE_RUN_VIB 1: as before).
+- Gut strings (PJ_GUT_STRINGS -1 by the era, 0, 1; src/bass.cc baroqueGutStrings): plain gut on the upper strings,
+  silver on gut below, from gauges at A 440. The bending modulus decided it: at 3 GPa the cello's G3 (the body's wolf)
+  flipped to B3 and the Prelude had 58 notes more than 50 c off against the synthetic set's 34; 1 GPa (a twisted
+  string's strands) 31. The cello's D 1.90 mm (1.70 and 1.80 flipped its G3 at some bows). Levels within ~1 dB of the
+  synthetic set on every key (-note).
+- Not done: A = 415. A concert pitch is not one place here (the bowed strings tune from their strings, the winds and
+  keyboards each their own way, keyTuning() is the maqam's and turns the ears off), so the strings alone at 415 would
+  sit a semitone from a harpsichord or an organ in the same piece.
+Pairs: listen/1209 quartet_before/after, cello_prelude_before/after (and _after_nogut: all but the gut), cello_gigue_before/after.
+
+## The bell (2026-12-09; the owner on quartet_after: "many notes should be 'bell like', shortened, lightened", with notes on period practice)
+
+The quartet is read Classical, so the Baroque stroke's fall had not reached it.
+- The director (PJ_STRINGS_BELL 1; Baroque x1, Classical x PJ_STRINGS_BELL_CLASSICAL 0.8): a bowed ensemble part's
+  separate strokes let go before the next, the string ringing on out of the lifted bow. Slower notes (an eighth, 0.2 s
+  or more) detached, strong beats 0.16 of the note, weak 0.26; a leap +0.07, a step -0.06; accompaniment +0.05; two
+  beats or longer x0.6. Running notes connected (a leap over a third 0.12). A two-note slur leaned in (+0.06), its
+  second let go at 0.3 and softer (-0.08). A phrase's last note 0.25. Gap at most 0.22 s (phrase end 0.3). Inside a
+  slur nothing. Not a chord's, nor a Baroque solo's (bowSolo keeps its own). PJ_BELL_LOG=1 lists the notes.
+  The quartet: 131 detached, 4 running leaps lifted, 22 two-note slurs tapered, 12 phrase ends.
+- The player (BowPlayer bell_: Baroque 1, Classical PJ_BELL_CLASSICAL 0.8): the stroke's fall deeper (PJ_BAROQUE_FALL
+  0.3 -> 0.45, -4.6 dB of speed by a short stroke's end), a bloom (PJ_BELL_BLOOM 0.08 at a fifth of the stroke), the
+  pressure eased with the fall (PJ_BELL_PRESS 0.25), a hard key's bite halved (PJ_BELL_BITE 0.5).
+- Quartet: -0.8 dB overall, the in-second level range 4.8 -> 5.2 dB. Tests: only the old failures.
+Pairs: listen/1209 quartet_after / quartet_bell / quartet_bell_strong (Classical at full bell, fall 0.6, bloom 0.1);
+cello_prelude_after / cello_prelude_bell (the solo's deeper fall, bloom, eased pressure; its lengths its own).
+- Slurs (the owner: "the bell should only be if it is not a slur, slur should be much less of a bell otherwise the next
+  note will be not very loud"): a stroke carrying more notes (kCueBowLeft over 1.05, or kCueLegato) gets PJ_BELL_SLUR
+  (0.2) of the bell (strokeBell_). Prelude (mostly slurred) -23.0 -> -21.1 dB (the old Baroque fall had faded its slurs
+  too: before -22.2). Pairs: quartet_bell2 / _strong, cello_prelude_bell2.

@@ -258,6 +258,8 @@ enum class Stream : uint16_t {
   kYorubaLeadLag = 248,  // sing_westafrican.cc westAfricanManner (the Yoruba lead singer's lag behind the beat, each phrase's share of PJ_YORUBA_LAG_MS; by the singer)
   kSingerHindustani = 249,  // sing_hindustani.cc hindustaniPlan (a raga's singer: which notes take a meend, a kan, a gamak, a khatka or murki, and their sizes; by the singer)
   kChoirDeal = 250,  // choir.cc Ensemble::initChoir (a choir's dealing: its seats' habits of entry, the scatter of its entries and velocities; by the choir's number in the run. Was a bare 2027 in every choir: two choirs at once drew the same)
+  kFileVibPlace = 251,  // midifile.cc the long notes' vibrato placed (which are plain, their delays' spread; was a bare 4243)
+  kBowedChordPlan = 252,  // midifile.cc planBowedChords (a solo bowed part's chords: which are broken, rolled, pressed through; by the part. Was a hand-composed (4127 << 32) | id)
 };
 
 }  // namespace pajupilli

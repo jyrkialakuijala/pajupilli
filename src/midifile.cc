@@ -305,6 +305,7 @@ struct Song {
   std::vector<Tempo> tempo;
   int div = 480;       // ticks a quarter
   long barTicks = 0;   // a bar (the first time signature; 0: none given, 4/4 taken)
+  int compoundSig = -1;  // (the first time signature: 1 compound (6/8, 9/8, 12/8, 6/16 ...), 0 simple, -1 none given)
   std::vector<std::pair<uint64_t, long>> meters;  // every time signature: its tick, a bar's ticks (readers sort it)
   bool regridded = false;  // (its beats found from its notes and its ticks written on them: regridSong; the time its own)
   // The lyrics (meta event 5: a syllable at its note, "-" after it when the word goes on), each on its track.
@@ -404,8 +405,10 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
           h.octaveDown = v.find("octave down") != std::string::npos;
         }
         if (type == 0x58 && n >= 2 && p + 2 <= end) song->meters.push_back({tick, std::max(1L, long(d[p]) * div * 4 / (1L << std::min<int>(d[p + 1], 6)))});
-        if (type == 0x58 && n >= 2 && p + 2 <= end && song->barTicks == 0)  // the time signature: a bar's ticks
+        if (type == 0x58 && n >= 2 && p + 2 <= end && song->barTicks == 0) {  // the time signature: a bar's ticks
           song->barTicks = long(d[p]) * div * 4 / (1L << std::min<int>(d[p + 1], 6));
+          song->compoundSig = d[p] >= 6 && d[p] % 3 == 0 && d[p + 1] >= 3 ? 1 : 0;  // (its beat a dotted note)
+        }
         p += n;
         continue;
       }
@@ -1625,6 +1628,7 @@ static void regridSong(Song& song) {
   song.tempo = tm;
   song.barTicks = long(m) * div;
   song.meters.assign(1, {0, song.barTicks});
+  song.compoundSig = -1;  // (its bar found, not written: the director reads the metre from the notes)
   song.regridded = true;
   int onNew = 0;
   for (const Event& e : song.ev) {
@@ -2570,6 +2574,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     DirInput di;
     di.div = song.div;
     di.barTicks = song.barTicks;
+    di.compoundSig = song.compoundSig;
     di.meters = song.meters;
     std::sort(di.meters.begin(), di.meters.end());
     di.ownTime = song.regridded;
@@ -2752,6 +2757,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::fprintf(stderr, "%s\n", dir.summary.c_str());
     jazzPiece() = dir.jazz;
     ampedPiece() = dir.amped;
+    pieceEra() = dir.jazz || dir.amped ? 4 : dir.style == Direction::kBaroque ? 1 : dir.style == Direction::kRomantic ? 3 : dir.style == Direction::kClassical ? 2 : 0;
     rotaryRoom() = dir.sparse || dir.ballad;
     std::fprintf(stderr, "  (the director: %s)\n", dir.jazzWhy.c_str());
     // The maqam and the iqa' (src/maqam.h, src/iqa.h): the whole band's tuning, set before any
@@ -4832,7 +4838,21 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     };
     int vibSlur[3] = {};
     // (a long note's vibrato placed, below)
-    Rng vibRng(4243);
+    Rng vibRng(streamSeed(Stream::kFileVibPlace));  // (was a bare 4243)
+    // (the bowed ensemble, for its vibratos' blend below: its parts, and its top voice, by where its notes lie)
+    bool bowCh[16] = {};
+    int bowParts = 0, bowTop = -1, vibBlended = 0;
+    {
+      double sum[16] = {}, w[16] = {};
+      for (const N& y : ns)
+        if (y.cue >= 0 && y.inst && bowedBass(*y.inst)) bowCh[y.ch] = true, sum[y.ch] += y.key * (y.off - y.on), w[y.ch] += y.off - y.on;
+      double topKey = -1;
+      for (int ch = 0; ch < 16; ++ch)
+        if (bowCh[ch]) {
+          ++bowParts;
+          if (w[ch] > 0 && sum[ch] / w[ch] > topKey) topKey = sum[ch] / w[ch], bowTop = ch;
+        }
+    }
     int prevOfCh[16], vibHalf = 0, vibEarly = 0, vibPlain = 0, vibBegun = 0, vibAcc = 0, vibAccPlain = 0, vibSurfaced = 0, vibSaved = 0;
     std::fill(prevOfCh, prevOfCh + 16, -1);
     double vibDry[16] = {}, vibDryEnd[16];  // (how long each part has sounded without vibrato, s; to where that is counted)
@@ -5005,6 +5025,28 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
         }
       }
+      // A bowed ensemble's vibratos blend (the singers' quartet rule, the owner's of 2026-12-08: "excellent"; PJ_STRINGS_BLEND_VIB
+      // 0.8, PJ_STRINGS_BLEND_VIB_TOP 0.95; 0: as placed): a note of 0.4 s or more that every other bowed part sounds with for 70 %
+      // of it or more is shaken x0.8, the top voice's x0.95; and every bowed note learns how much the others hold with it
+      // (kCueTogether): their rates then listen to each other (src/bassinst.cc).
+      if (cued && bowParts >= 2 && xi && bowedBass(*xi)) {
+        static const double kBlend = knob("PJ_STRINGS_BLEND_VIB", 0.8), kBlendTop = knob("PJ_STRINGS_BLEND_VIB_TOP", 0.95);
+        double least = 1;
+        for (int ch = 0; ch < 16; ++ch) {
+          if (!bowCh[ch] || ch == x.ch) continue;
+          double with = 0;
+          for (const N& y : ns) {
+            if (y.on >= x.off) break;
+            if (y.ch == ch) with += std::max(0.0, std::min(x.off, y.off) - std::max(x.on, y.on));
+          }
+          least = std::min(least, with / std::max(1e-3, len));
+        }
+        c.v[kCueTogether] = float(std::clamp(least, 0.0, 1.0));
+        if (kBlend > 0 && len >= 0.4 && least >= 0.7 && c.v[kCueVibDepth] > 0) {
+          c.v[kCueVibDepth] = float(c.v[kCueVibDepth] * (x.ch == bowTop ? kBlendTop : kBlend));
+          ++vibBlended;
+        }
+      }
       // A slur's longer, high note on a flute (the owner, 2026-12-01: its vibrato begins an eighth of the way
       // into the note if it begins on the bar's first beat, else three or five eighths in, the later the lower
       // it lies under the recent top). In a slur: slurred or semi-slurred
@@ -5095,6 +5137,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                    "%d beginning a phrase; accompanying notes narrower: %d, of them plain %d; short notes given it after a long time without: %d; "
                    "saved for a higher note near them: %d)\n",
                    vibHalf, vibEarly, vibPlain, vibBegun, vibAcc, vibAccPlain, vibSurfaced, vibSaved);
+    if (bowParts >= 2) std::fprintf(stderr, "  (the bowed ensemble's vibratos blended: %d long notes held together eased)\n", vibBlended);
     if (vibSlur[0] + vibSlur[1] + vibSlur[2])
       std::fprintf(stderr, "  (a slur's long high note: the vibrato from 1/8 of it on a first beat: %d, from 3/8: %d, from 5/8: %d)\n", vibSlur[0], vibSlur[1], vibSlur[2]);
     for (auto& oc : ownLevel) std::stable_sort(oc.begin(), oc.end());
@@ -5961,6 +6004,16 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (double& f : padFree) f = -1e9;
     for (double& f : padStart) f = -1e9;
     int padEntries = 0;
+    // (a violinist's, a violist's, a cellist's note early by its speaking time (bowSpeakAhead): whole after a rest (at most
+    // the rest less 30 ms), PJ_BOW_AHEAD_LINE of it on a new stroke straight out of the last note (the string still
+    // sounding speaks sooner), none on a slur (the bow goes on: the finger changes the note at once); a chord's keys within
+    // 30 ms of its first as much. The earlier note let go before it, as a bass's. So a quartet's cello, slower to speak
+    // soft, sounds with the violins.)
+    static const double kBowLine = knob("PJ_BOW_AHEAD_LINE", 0.5);
+    int bowHeld[16] = {}, bowEntries = 0;
+    double bowFree[16], bowStart[16], bowAhead[16] = {};
+    for (double& f : bowFree) f = -1e9;
+    for (double& f : bowStart) f = -1e9;
     for (size_t ei = 0; ei < song.ev.size(); ++ei) {
       Event& e = song.ev[ei];
       const int ch = e.status & 15, kind = e.status & 0xf0;
@@ -6007,16 +6060,34 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           padFree[ch] = was;
         }
       }
+      const bool bowed = ch != 9 && !bass && bowSpeakAhead(*in, 60, 80) > 0;
+      if (bowed) {
+        if (on) {
+          if (was - bowStart[ch] > 0.03) {
+            const bool slur = e.cue >= 0 && e.cue < int(dir.cues.size()) && std::lround(dir.cues[size_t(e.cue)].v[kCueJoin]) == 1;
+            const double sp = bowSpeakAhead(*in, e.a, e.b);
+            bowAhead[ch] = bowHeld[ch] > 0 ? 0.0
+                           : was - bowFree[ch] > 0.03 ? std::min(sp, was - bowFree[ch] - 0.03)
+                           : slur ? 0.0 : kBowLine * sp;
+            bowStart[ch] = was;
+            bowEntries += bowAhead[ch] > 0;
+          }
+          ahead = std::max(ahead, bowAhead[ch]);
+          ++bowHeld[ch];
+        } else if (bowHeld[ch] > 0 && --bowHeld[ch] == 0) {
+          bowFree[ch] = was;
+        }
+      }
       double lead = wait + ahead;
       const int id = ch * 128 + (piano ? e.a : 0);
       if (on) {
-        if (ahead > 0 && (piano || bass))
+        if (ahead > 0 && (piano || bass || bowed))
           for (const Off& o : offs[id])
             if (o.was <= was) song.ev[o.i].t = std::min(song.ev[o.i].t, std::max(0.0, was - lead - 0.001));
         if (piano) offs[id].clear();
         else if (offs[id].size() > 16) offs[id].erase(offs[id].begin(), offs[id].end() - 16);
         if (bass) lastOn[ch] = {was, ahead, e.a};
-      } else if (piano || bass) {
+      } else if (piano || bass || bowed) {
         if (bass && lastOn[ch].key >= 0 && lastOn[ch].key != e.a && was - lastOn[ch].was < 0.1) lead += lastOn[ch].ahead;
         offs[id].push_back({size_t(&e - song.ev.data()), was});
       }
@@ -6027,6 +6098,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     if (moved) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
     if (padEntries) std::fprintf(stderr, "  the slow pads' entries after a rest: %d early by their build time\n", padEntries);
+    if (bowEntries) std::fprintf(stderr, "  the bowed strings: %d notes early by their speaking time\n", bowEntries);
     noteLeadsApplied() = true;
     // What drives the swirl's wheel (snareinst.h): the strokes of those who keep the time, as they are played and heard.
     {
@@ -7487,7 +7559,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
       }
       if (p.bowed.kind != BowedChoice::kOne || !p.bowed.chords) continue;
-      const BowedPlan plan = planBowedChords(notes, p.inst->name, (uint64_t(4127) << 32) | uint64_t(id));
+      const BowedPlan plan = planBowedChords(notes, p.inst->name, streamSeed(Stream::kBowedChordPlan, uint32_t(id)));  // (was a hand-composed (4127 << 32) | id)
       std::fprintf(stderr, "  %s %2d: %s\n", p.inst->name, ch + 1, plan.summary.c_str());
       p.bowMoved = plan.moved;
       p.bowDropped = plan.dropped;

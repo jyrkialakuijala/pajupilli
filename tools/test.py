@@ -2746,7 +2746,10 @@ def solo_strings():
             run(['-play', p, '-o', w], env={'PJ_BOW_STOPOPEN': k})
             fs, x = wavfile.read(w)
             x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
-            got[k] = (cents_at(x, fs, 69, 0.53, 0.61), cents_at(x, fs, 69, 1.0, 1.4), cents_at(x, fs, 76, 3.9, 3.98))
+            # (the end: once the wheel is all the way down (3.95 s), to just past the key's release; 3.9-3.98 caught the fall
+            # itself, which the bowed strings' early start (bowSpeakAhead, 2026-12-09) follows more smoothly: -108 c there,
+            # -204 at its bottom)
+            got[k] = (cents_at(x, fs, 69, 0.53, 0.61), cents_at(x, fs, 69, 1.0, 1.4), cents_at(x, fs, 76, 3.96, 4.04))
     a, b2 = got['2'], got['0']
     check('-play: an open string\'s note the file bends is stopped and bent (slid into from a semitone under, falling a tone at its end)',
           a[0] < -50 and abs(a[1]) <= 15 and a[2] < -120 and abs(b2[0]) <= 40 and abs(b2[2]) <= 40,
@@ -10982,6 +10985,150 @@ def russian_lyrics():
           ' '.join(traced(r)))
 
 
+def singer_styles():
+    """The singer's styles as files (SingerDesign.md 9.2; 17 step 5): singer/styles/*.style compiled into
+    src/singerstyle_data.h with the licence checked; what a style never adds, measured in the sound: in the Lied's
+    style a step over a minor third inside a syllable takes no longer than 80 ms, no note begins over 50 cents under
+    its pitch, and nothing is added to the pitches or laid back; jazz lays its heavy syllables back."""
+    import numpy as np
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'singerstyles.py'), '--check'], capture_output=True, text=True)
+    check('singer styles: singer/styles/*.style keep their licence and src/singerstyle_data.h is what they give (tools/singerstyles.py --check)',
+          r.returncode == 0, (r.stdout + r.stderr).strip()[-300:])
+    def score(notes, tempo=160):
+        # notes: (step, octave, quarters, text or None: the syllable before goes on); whole notes of 1.5 s
+        body = ''
+        for i, (st, o, q, tx) in enumerate(notes):
+            body += ('<measure number="%d">' % (i + 1)) + ('<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>%d</beats><beat-type>4</beat-type></time>'
+                     '<clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="%d"/></direction>' % (4, tempo) if i == 0 else '')
+            body += '<note><pitch><step>%s</step><octave>%d</octave></pitch><duration>%d</duration><type>whole</type>%s</note>' % (
+                st, o, 16, '<lyric><syllabic>single</syllabic><text>%s</text></lyric>' % tx if tx else '<notations><slur type="continue"/></notations>')
+            body += '</measure>'
+        return ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>Lied</work-title></work><part-list><score-part id="P1">'
+                '<part-name>Voice</part-name></score-part></part-list><part id="P1">%s</part></score-partwise>' % body)
+    # (a syllable held over a fifth up, a sixth down, a major third up, a minor third up; then two more syllables)
+    probe = [('A', 3, 4, 'la'), ('E', 4, 4, None), ('G', 3, 4, None), ('B', 3, 4, None), ('D', 4, 4, None), ('A', 3, 4, 'la'), ('C', 4, 4, 'la')]
+    keys = [57, 64, 55, 59, 62, 57, 60]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'probe.musicxml')
+        open(path, 'w').write(score(probe))
+        runs, x = {}, {}
+        for name, extra in (('lied', {}), ('nocap', {'PJ_SINGER_STEP_CAP': '0'}), ('jazz', {'PJ_SINGER_STYLE': 'jazz'})):
+            runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')],
+                             env={'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_ADDS': '1', 'PJ_SINGER_LANDMARKS': '1', 'PJ_SINGER_LANG': 'it', 'PJ_SINGER_DUMP': os.path.join(d, name + '.f32'), **extra})
+            f = os.path.join(d, name + '.f32')
+            x[name] = np.fromfile(f, dtype=np.float32).astype(float) if os.path.exists(f) else np.zeros(1)
+    def beats(r):
+        return [float(l[l.index('landmark '):].split()[2]) for l in r.stderr.splitlines() if 'landmark ' in l]
+    def pitch(sig, t, lo, hi):
+        a = int(t * 48000)
+        w = sig[a:a + 1920]
+        if len(w) < 1920 or np.sqrt((w ** 2).mean()) < 1e-4: return None
+        w = w * np.hanning(1920)
+        ac = np.fft.irfft(np.abs(np.fft.rfft(w, 8192)) ** 2)
+        l0, l1 = int(48000 / hi), int(48000 / lo) + 1
+        # (the shortest period among the strong ones: two periods fit as well as one)
+        seg = ac[l0:l1]
+        top = seg.max()
+        k = l0 + next(i for i in range(1, len(seg) - 1) if seg[i] >= 0.9 * top and seg[i] >= seg[i - 1] and seg[i] >= seg[i + 1]) if top > 0 and any(
+            seg[i] >= 0.9 * top and seg[i] >= seg[i - 1] and seg[i] >= seg[i + 1] for i in range(1, len(seg) - 1)) else l0 + int(np.argmax(seg))
+        dk = (ac[k - 1] - ac[k + 1]) / (2 * (ac[k - 1] - 2 * ac[k] + ac[k + 1]) + 1e-20)
+        return 48000 / (k + dk) if abs(dk) <= 1 else None
+    def scoop(sig, on):
+        # (how far under its pitch each new syllable's note begins: the lowest pitch of its first 120 ms against its own)
+        worst = 0.0
+        for i in (5, 6):
+            if i >= len(on): continue
+            f0 = 440 * 2 ** ((keys[i] - 69) / 12)
+            c = [pitch(sig, on[i] + dt, 0.8 * f0, 1.25 * f0) for dt in np.arange(0.01, 0.12, 0.004)]
+            c = [1200 * np.log2(f / f0) for f in c if f]
+            if c: worst = min(worst, min(c))
+        return -worst
+    on = {k: beats(runs[k]) for k in runs}
+    adds = {k: [l[l.index('adds '):].split() for l in runs[k].stderr.splitlines() if 'adds ' in l] for k in runs}
+    # (each step inside the syllable as the singer asks it: "step-N" of N semitones, its length in ms)
+    def steps(k):
+        return {int(a[4][5:]): float(a[5]) for a in adds[k] if a[4].startswith('step-')}
+    s1, s0 = steps('lied'), steps('nocap')
+    check('singer styles: in the Lied\'s style a step over a minor third inside a syllable is asked no longer than its 80 ms (the fifth, the sixth, the major third), '
+          'the minor third 76; PJ_SINGER_STEP_CAP=0: 114 to 162 ms, as before',
+          set(s1) == {7, 9, 4, 3} and all(s1[n] <= 80 for n in (7, 9, 4)) and s1[3] == 76 and s0.get(3, 0) > 100 and all(s0.get(n, 0) > 100 for n in (7, 9, 4)),
+          f'steps of 3, 4, 7, 9 semitones: {", ".join("%.0f" % s1.get(n, -1) for n in (3, 4, 7, 9))} ms; without the limit {", ".join("%.0f" % s0.get(n, -1) for n in (3, 4, 7, 9))}')
+    sc = scoop(x['lied'], on['lied'])
+    kinds = lambda k: sorted({a[4] for a in adds[k] if not a[4].startswith('step-')})
+    check('singer styles: the Lied\'s style adds no pitch and no lay-back (PJ_SINGER_ADDS: stress scoops alone, none over 50 cents; in the sound no syllable begun over 60 cents low: the asked 50 and 10 for the pitch measure in a syllable\'s first 100 ms)',
+          kinds('lied') in ([], ['stress-scoop']) and all(float(a[5]) <= 50 for a in adds['lied'] if a[4] == 'stress-scoop') and sc <= 60,
+          f'added: {kinds("lied") or "nothing"}; the lowest beginning {sc:.0f} cents under')
+    check('singer styles: jazz lays its heavy syllables back, by its file\'s 18 ms (a man 1.3 x, a woman 0.6 x), the licence\'s time layer open',
+          any(a[4] == 'layback' and a[3] == 'time' and a[7] == 'licence' and abs(float(a[5]) - 18 * 1.3) < 0.2 or a[4] == 'layback' and abs(float(a[5]) - 18 * 0.6) < 0.2 for a in adds['jazz'])
+          and not any(a[4] == 'layback' for a in adds['lied']),
+          f'jazz: {sum(a[4] == "layback" for a in adds["jazz"])} notes laid back' + (f' by {adds["jazz"][0][5]} ms' if adds['jazz'] else ''))
+
+    # Performed-ness (SingerDesign.md 6.4): a file whose notes are off the grid has its own lay-back; none is added.
+    import struct
+    def vlq(n):
+        b = [n & 0x7f]
+        while n > 0x7f:
+            n >>= 7
+            b.insert(0, (n & 0x7f) | 0x80)
+        return bytes(b)
+    def midi(offs):
+        ev, tick = vlq(0) + b'\xff\x51\x03' + (500000).to_bytes(3, 'big') + vlq(0) + bytes([0xC0, 85]), 0
+        for i in range(24):
+            on = i * 480 + offs[i % len(offs)]
+            ev += vlq(on - tick) + bytes([0x90, 60 + (0, 2, 4, 5, 7, 5, 4, 2)[i % 8], 100 if i % 2 == 0 else 70]) + vlq(400) + bytes([0x80, 60 + (0, 2, 4, 5, 7, 5, 4, 2)[i % 8], 0])
+            tick = on + 400
+        ev += vlq(0) + b'\xff\x2f\x00'
+        return b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(ev)) + ev
+    with tempfile.TemporaryDirectory() as d:
+        out = {}
+        for name, offs in (('grid', [0]), ('played', [22, 41, 17, 35, 28, 44, 19, 31])):
+            path = os.path.join(d, name + '.mid')
+            open(path, 'wb').write(midi(offs))
+            out[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={'PJ_PLAY_RINGOUT': '0', 'PJ_SINGER_ADDS': '1', 'PJ_SINGER_STYLE': 'jazz'})
+    lay = lambda r: sum(1 for l in r.stderr.splitlines() if 'adds ' in l and ' layback ' in l)
+    said = lambda r: next((l[l.index('performed '):] for l in r.stderr.splitlines() if 'performed ' in l), '')
+    check('singer styles: performed-ness: a jazz line on the grid gets the style\'s lay-back; the same line played 17 to 44 ms off the grid is taken as performed and none is added',
+          lay(out['grid']) > 0 and lay(out['played']) == 0 and 'no lay-back added' in said(out['played']) and 'no lay-back added' not in said(out['grid']),
+          f'on the grid {lay(out["grid"])} notes laid back; played: {lay(out["played"])}; {said(out["played"])[:120]}')
+
+    # French's nasal vowels in the classical school: the velum high through the note, lowered at its end.
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'fr.musicxml')
+        open(path, 'w').write(score([('A', 3, 4, 'dans'), ('A', 3, 4, 'ton'), ('A', 3, 4, 'chant')]))
+        sig = {}
+        for name, extra in (('late', {'PJ_SINGER_THROAT': '1'}), ('down', {'PJ_SINGER_THROAT': '1', 'PJ_SINGER_FR_NASAL_HOLD': '1'}),
+                            ('pop', {'PJ_SINGER_THROAT': '0'}), ('pop_down', {'PJ_SINGER_THROAT': '0', 'PJ_SINGER_FR_NASAL_HOLD': '1'})):
+            f = os.path.join(d, name + '.f32')
+            run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')],
+                env={'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_LANG': 'fr', 'PJ_SINGER_DUMP': f, **extra})
+            sig[name] = np.fromfile(f, dtype=np.float32).astype(float) if os.path.exists(f) else np.zeros(1)
+    def apart(a, b):  # (the two voices' difference against the voice, dB, over the first note's body)
+        n = min(len(a), len(b), int(1.2 * 48000))
+        a, b = a[int(0.3 * 48000):n], b[int(0.3 * 48000):n]
+        return 10 * np.log10(((a - b) ** 2).mean() / ((a ** 2).mean() + 1e-20) + 1e-20) if len(a) > 1000 else -200.0
+    d1, d0 = apart(sig['late'], sig['down']), apart(sig['pop'], sig['pop_down'])
+    check('singer styles: French\'s nasal vowels in the classical school are sung with the port to the nose held nearly shut through the note (the voice differs from the one '
+          'with the velum down throughout, PJ_SINGER_FR_NASAL_HOLD=1); with the plain throat (chanson, pop, jazz) the velum stays down: the same voice either way',
+          d1 > -40 and d0 < -150, f'the classical voices {d1:.0f} dB apart, the plain throat\'s {d0:.0f}')
+
+    # The vowels' opening towards "ah" by the pitch, where words are sung.
+    def nolyric(notes):
+        return score(notes).replace('<lyric><syllabic>single</syllabic><text>la</text></lyric>', '')
+    with tempfile.TemporaryDirectory() as d:
+        low = [('C', 3, 4, 'la'), ('D', 3, 4, 'la'), ('E', 3, 4, 'la')]
+        sig = {}
+        for name, text, extra in (('words', score(low), {}), ('words_all', score(low), {'PJ_SINGER_OPEN_BY_PITCH': '0'}),
+                                  ('scat', nolyric(low), {}), ('scat_all', nolyric(low), {'PJ_SINGER_OPEN_BY_PITCH': '0'})):
+            path, f = os.path.join(d, name + '.musicxml'), os.path.join(d, name + '.f32')
+            open(path, 'w').write(text)
+            run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env={'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_LANG': 'it', 'PJ_SINGER_DUMP': f, **extra})
+            sig[name] = np.fromfile(f, dtype=np.float32).astype(float) if os.path.exists(f) else np.zeros(1)
+    d1, d0 = apart(sig['words'], sig['words_all']), apart(sig['scat'], sig['scat_all'])
+    check('singer styles: with words the vowels are opened towards "ah" by the pitch: low in the voice they are the words\' own (the voice differs from the one opened on '
+          'every note, PJ_SINGER_OPEN_BY_PITCH=0); without words the opening is on every note as before (the same voice)',
+          d1 > -40 and d0 < -150, f'with words {d1:.0f} dB apart, without {d0:.0f}')
+
+
 def finnic_singing():
     """Finnish and Estonian sung, and the runo song (src/lyrics_finnic.h, src/sing_finnic.h; the owner, 2026-12-08:
     "singing in Finnish and Estonian, with the Finnish folk manners"): the words guessed Finnish or Estonian and
@@ -12705,7 +12852,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

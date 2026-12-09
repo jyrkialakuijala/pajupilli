@@ -385,6 +385,33 @@ double brassSpeakAhead(const Instrument& inst, int key, int velocity) {
   return 0;
 }
 
+double bowSpeakAhead(const Instrument& inst, int key, int velocity) {
+  // (measured 2026-12-09 by tools/bowahead.py: every key at velocities 50, 80, 110, every third key's the median of five
+  // neighbours; the violin's C#5 at 80 (55 ms) and the cello's F#4 at 50 (100 ms) are lone slow notes, set to their
+  // neighbours': a player anticipates the instrument's way, not one note's. In a quartet the cello's soft entries came
+  // 30 .. 40 ms after the violins'.)
+  struct Row { const char* name; int lo, n; float ms[3][14]; };
+  static const Row kRows[] = {
+      {"violin", 55, 13, {{15, 15, 18, 17, 15, 18, 20, 15, 18, 17, 13, 25, 22}, {10, 12, 15, 13, 15, 15, 17, 15, 15, 15, 15, 27, 20},
+                          {15, 15, 18, 17, 17, 18, 20, 17, 17, 12, 15, 22, 27}}},
+      {"viola", 48, 13, {{22, 20, 15, 15, 15, 15, 15, 15, 20, 25, 22, 17, 15}, {22, 25, 15, 15, 15, 15, 15, 12, 12, 20, 20, 15, 15},
+                         {20, 20, 18, 17, 17, 17, 17, 15, 15, 17, 17, 15, 15}}},
+      {"cello", 36, 14, {{50, 50, 53, 47, 47, 48, 60, 50, 50, 62, 58, 55, 50, 45}, {30, 32, 35, 35, 37, 37, 42, 38, 32, 42, 45, 38, 35, 38},
+                         {25, 25, 23, 20, 17, 20, 20, 17, 17, 20, 20, 17, 15, 14}}}};
+  static const double kScale = knob("PJ_BOW_AHEAD", 1);
+  if (kScale <= 0) return 0;
+  const char* name = std::strcmp(inst.name, "fiddle") == 0 ? "violin" : inst.name;
+  for (const Row& r : kRows) {
+    if (std::strcmp(name, r.name) != 0) continue;
+    const double x = std::clamp((key - r.lo) / 3.0, 0.0, r.n - 1.0), y = std::clamp((velocity - 50) / 30.0, 0.0, 2.0);
+    const int i = std::min(int(x), r.n - 2), j = std::min(int(y), 1);
+    const double fx = x - i, fy = y - j;
+    auto at = [&](int jj) { return r.ms[jj][i] + fx * (r.ms[jj][i + 1] - r.ms[jj][i]); };
+    return kScale * (at(j) + fy * (at(j + 1) - at(j))) / 1000;
+  }
+  return 0;
+}
+
 double notePull(const Instrument& inst) {
   static const double kPull = knob("PJ_BASS_PULL_MS", 15) * knob("PJ_BASS_AHEAD", 1) / 1000;
   return std::strcmp(inst.name, "double-bass") == 0 ? kPull : 0.0;

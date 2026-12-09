@@ -428,6 +428,14 @@ class JazzSinger {
   double lastEnd_ = -1e9;  // when the last phrase's last note ended (s)
   mutable std::vector<double> wantOf_;  // take(): each note's level meant at its middle, dB against the voice's mezzo forte (NaN: none)
   mutable std::vector<double> lmBegin_, lmVowelEnd_;  // take(): where each note's word began (its first consonant) and its vowel ended in the sound (s; -1: not known)
+  // The style's row of the cascade (src/singerstyle_data.h, from singer/styles/*.style): its licence, what it never
+  // adds, its values.
+  const struct SingerStyleRow& styleRow() const;
+  bool speechSchool() const;
+  double openShare(int key) const;  // the share of the vowels' opening towards "ah" a note of this key takes (words: by pitch)
+  // How performed the file already is (SingerDesign.md 6.4): what it holds itself, the singer does not add again.
+  bool perfTime_ = false, perfGrace_ = false;  // its notes off the grid; its own grace notes
+  bool bentNear(double t) const;               // its own pitch bend within 150 ms of t
   double noseOpen() const;  // the port to the nose through the vowels, cm^2 (French, soul; 0: shut)
   double twang() const;     // the larynx tube narrowed to this, cm^2 (soul, gospel; 0: not)
   mutable std::vector<double> consFit_;  // sing() to take(): each note's opening consonants' length factor (the rehearsal: crowded ones made quicker; empty: 1)

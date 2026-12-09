@@ -481,6 +481,10 @@ class Synth {
     // nasal: a nasal vowel (French ɑ̃ ɛ̃ ɔ̃ œ̃): the velum lowered through the whole vowel, its port this share of
     // a nasal consonant's (0: oral).
     float nasal = 0;
+    // (pajupilli, singing: CHANGES.md 2026-12-09, the nasal vowel sung late) nasalHold: the port's share of `nasal`
+    // held through the vowel until its last nasalLateMs, over which it opens to the whole (1, 0: the speaker's, the
+    // velum down from the vowel's beginning; nasalLateMs 0 with nasalHold < 1: held at the share throughout).
+    float nasalHold = 1, nasalLateMs = 0;
     // affricate: a plosive released into a fricative at its own place (1 + the fricative's Ph; 0: a plain stop):
     // t͡s d͡z p͡f. The frication is affricateLen of the fricative's own length.
     unsigned char affricate = 0;

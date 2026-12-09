@@ -153,6 +153,9 @@ extern const BassSpec kDoubleBassSpec, kCelloSpec, kViolaSpec, kViolinSpec, kFid
 // The plucked jazz double bass's gut strings from their gauges and the material (src/bass.cc); the
 // bowed contrabass keeps the spec's.
 const BassString (&jazzGutStrings())[4];
+// A Baroque player's gut strings for the violin, the viola or the cello (src/bass.cc baroqueGutStrings): plain gut for
+// the upper ones, silver wound on gut below, from their gauges at A 440. nullptr: no such set for this spec.
+const BassString* baroqueGutStrings(const BassSpec& sp);
 
 class Bass {
  public:
