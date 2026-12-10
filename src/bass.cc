@@ -255,7 +255,7 @@ extern const BassSpec kCelloSpec = {
     // notes caught once a period. PJ_CELLO_BRIGHT 0.75 alone on since 2026-12-05, the owner: "cello_bright1.wav is nicer")
     // (PJ_CELLO_REACH: the bow's place by how loud and its wandering, as the violin's: BassSpec::bowReach; tilted at pp half
     // as far, PJ_CELLO_TILT, bowTiltMax)
-    1, 0.5, int(knob("PJ_CELLO_OS", 1)), knob("PJ_CELLO_BRIGHT", 0.75), 0, knob("PJ_CELLO_REACH", 0), 900, 9000, 80, 4500,
+    1, 0.5, int(knob("PJ_CELLO_OS", 1)), knob("PJ_CELLO_BRIGHT", 0.75), 0, knob("PJ_CELLO_REACH", 0.3), 900, 9000, 80, 4500,
     knob("PJ_CELLO_GRIP", 0), knob("PJ_CELLO_EAR", 1.2), kBowBandsCello, kBowNew >= 2, knob("PJ_CELLO_TILT", 0.5)};  // (the floor: +5 dB on D2's fundamental, 73 Hz)
 
 // The viola (research/viola.md): the cello's construction with a violin family's body
@@ -286,7 +286,7 @@ extern const BassSpec kViolaSpec = {
     // (the bow's reach on middle C: 2.1 kHz at pp, 3.3 at p, 5.2 at mf, 7.5 from f on)
     // (PJ_VIOLA_REACH: the bow's place by how loud and its wandering, as the violin's: BassSpec::bowReach; tilted at pp half
     // as far, PJ_VIOLA_TILT, bowTiltMax)
-    int(knob("PJ_VIOLA_OS", 2)), knob("PJ_VIOLA_BRIGHT", 0.75), knob("PJ_VIOLA_BANK", 14), knob("PJ_VIOLA_REACH", 0), 900, 9000, 80, 4500,
+    int(knob("PJ_VIOLA_OS", 2)), knob("PJ_VIOLA_BRIGHT", 0.75), knob("PJ_VIOLA_BANK", 14), knob("PJ_VIOLA_REACH", 0.3), 900, 9000, 80, 4500,
     // (the cello's grip and ear, weaknesses.md 2.2: measured here, not taken; approved as it was)
     knob("PJ_VIOLA_GRIP", 1), knob("PJ_VIOLA_EAR", -1), kBowBandsSolo, kBowNew >= 1, knob("PJ_VIOLA_TILT", 0.5),
     knob("PJ_VIOLA_WANDER", 0.55)};
@@ -1141,7 +1141,7 @@ void Bass::bowShape(Str& s) {
   // stuck loud ones (a violin G f 0.26 slips a period, 10 dB down and noisy). The first alone: caught once a period
   // everywhere the spring was, the contrabass's E1 pp better (2.2 -> 1.0); the rest of the twist's give stays a resistance
   // on the spring (bowTwR), so the bow sees the same instant give as before, and the twist's ringing on top.
-  static const double kTwOn = knob("PJ_BOW_TWIST_MODES", 0);
+  static const double kTwOn = knob("PJ_BOW_TWIST_MODES", 1);
   s.tN = 0, s.tY = 0, s.tRes = s.bowTors;
   if (kTwOn > 0 && kTors > 0) {
     static const double kRatio = knob("PJ_TORS_RATIO", 5.2), kQ = knob("PJ_TORS_Q", 40);

@@ -1769,7 +1769,58 @@ static Direction directOwn(const DirInput& in) {
       j.before = sec(x.tick - nt[q].tick, i);
       j.joined = o >= -0.03 && o <= 0.5 * j.before && !(parts[q] && !(d.cues[q].v[kCuePhraseEnd] > 0.5f && o > 0.003)) && nextIn[q] == i;
     }
+    // The bowing by the figure (PJ_BACH_BOWING, 0: the phrase's draw alone; the owner's paste of 2026-12-10 on the
+    // Prelude's bowings): each half bar of a bowed Baroque solo read as a broken chord, a scale (5 of its 7 steps a
+    // tone or less) or a pedal (every other note one open string's, the others moving: the bariolage), and the
+    // phrase's draw read by it, the same draw for the same character (low: the slurred bowings). A broken chord:
+    // 3+1+2+2 0.35 (the editions' standard: Becker, Fournier), 3+3+2 0.15, the beat's in one bow 0.15, pairs 0.15,
+    // each its own 0.2 (not 3+1 a beat: no edition's). A scale: the beat's in one bow 0.4, the half bar's 0.2 (the sweep to a climax), pairs 0.15, each its
+    // own 0.25. A pedal: pairs 0.5 (the stopped note slurred to the open one: the shimmer), the beat's in one bow 0.15,
+    // each its own 0.35 (crisp).
+    static const bool kFigBow = knob("PJ_BACH_BOWING", 1) > 0;
+    if (js == JoinStyle::kBaroqueBow && kFigBow && knob("PJ_BAROQUE_SLURS", 1) > 0)
+      for (size_t a0 = 0; a0 < ln.size();) {
+        size_t b0 = a0 + 1;
+        while (b0 < ln.size() && !(line[b0].beat && line[b0].weight >= 0.55)) ++b0;
+        int steps = 0, moves = 0, pedal = 0, alts = 0;
+        for (size_t k = a0 + 1; k < b0; ++k) {
+          const int st = std::abs(nt[ln[k]].key - nt[ln[k - 1]].key);
+          ++moves;
+          steps += st >= 1 && st <= 2;
+        }
+        int open = -1;  // (the pedal: the key on every other note, an open string's on the cello's, viola's or violin's)
+        for (int ph = 0; ph < 2 && open < 0; ++ph) {
+          const size_t f = a0 + ph;
+          if (f >= b0) break;
+          const int key = nt[ln[f]].key;
+          pedal = alts = 0;
+          for (size_t k = f; k < b0; k += 2) { pedal += nt[ln[k]].key == key; ++alts; }
+          bool openKey = false;
+          for (int o : {28, 33, 36, 38, 43, 45, 50, 55, 57, 62, 64, 69, 76})  // (C2 G2 D3 A3 / G3 D4 A4 E5 / E1 A1 D2 G2)
+            openKey |= key == o;
+          if (alts >= 3 && pedal == alts && openKey) open = key;
+        }
+        const int fig = open >= 0 ? 2 : moves >= 3 && steps * 7 >= 5 * moves ? 1 : 0;
+        for (size_t k = a0; k < b0; ++k) {
+          const double u = [&] { Rng r(streamSeed(Stream::kDirectorBowSlurs, uint32_t(ch), uint32_t(phraseOf(nt[ln[k]].tick)))); return r.unit(); }();
+          line[k].bowPattern = fig == 0 ? (u < 0.35 ? 4 : u < 0.5 ? 6 : u < 0.65 ? 0 : u < 0.8 ? 1 : 2)
+                             : fig == 1 ? (u < 0.4 ? 0 : u < 0.6 ? 5 : u < 0.75 ? 1 : 2)
+                                        : (u < 0.5 ? 1 : u < 0.65 ? 0 : 2);
+        }
+        a0 = b0;
+      }
     const std::vector<char> jn = planJoins(line, js);
+    static const bool kShow = knob("PJ_JOINS_SHOW", 0) > 0;
+    if (kShow) {  // (each bar's bows: | a new bar, a space a new bow, - a slur, . a brushed note)
+      std::string o;
+      for (size_t k = 0; k < ln.size(); ++k) {
+        if (line[k].bar) o += "\n  |";
+        o += k == 0 || jn[k] == kJoinOwn || jn[k] == kJoinTongue ? " " : jn[k] == kJoinSlur ? "-" : ".";
+        o += std::to_string(nt[ln[k]].key);
+        if (js == JoinStyle::kBaroqueBow && line[k].bar) o += "(" + std::to_string(line[k].bowPattern) + ")";
+      }
+      std::fprintf(stderr, "  the joins of channel %d:%s\n", ch, o.c_str());
+    }
     ++joinParts;
     joinsPlanned[ch] = true;
     // (a bowed Baroque solo: the weight on a slur's first note, the notes after it under the same bow tapering, so a

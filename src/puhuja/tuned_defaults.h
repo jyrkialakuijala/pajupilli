@@ -28,7 +28,7 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_11_FA", -0.180531219f},
     {"LINE_CAV_11_FL", -0.549784358f},  // force2 (2026-12-05)
     {"LINE_CAV_11_HA", 0.232067825f},
-    {"LINE_CAV_12_FA", -0.403165375f},
+    {"LINE_CAV_12_FA", -0.380344693f},
     {"LINE_CAV_12_FL", -0.659646676f},
     {"LINE_CAV_12_HA", -0.571167413f},  // force2 (2026-12-05)
     {"LINE_CAV_13_FA", 0.0839737616f},
@@ -62,14 +62,14 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_9_HA", 0.67933342f},  // force2 (2026-12-05)
     {"LINE_ROOM_TONE", 0.0399166492f},  // force2 (2026-12-06)
     {"LIQ_J_APH", 0.929209508f},
-    {"LIQ_J_LIPL", 0.97281179f},
-    {"LIQ_LC_APH", 0.999849834f},
+    {"LIQ_J_LIPL", 1.0311805f},
+    {"LIQ_LC_APH", 0.94325456f},
     {"LIQ_LC_LIPA", 0.913414478f},
     {"LIQ_LC_LIPL", 0.968596991f},
     {"LIQ_L_APH", 1.03787649f},
     {"LIQ_L_LIPA", 0.954337726f},  // force2 (2026-12-06)
     {"LIQ_L_LIPL", 0.87753688f},
-    {"LIQ_RC_APH", 0.621155101f},
+    {"LIQ_RC_APH", 0.585995378f},
     {"LIQ_RC_LIPA", 0.944742613f},  // force2 (2026-12-05)
     {"LIQ_RC_LIPL", 1.08955974f},
     {"LIQ_R_LIPL", 1.0264461f},
@@ -86,10 +86,10 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"RED_S_N_COR", 0.487793949f},
     {"RED_S_N_L", 1.01909375f},
     {"RED_S_N_PAL", 0.377568552f},
-    {"RED_S_N_V", 1.04073509f},
+    {"RED_S_N_V", 1.1031792f},
     {"RED_S_N_VEL", 0.0951722629f},
     {"RED_S_P_COR", 0.286075177f},
-    {"RED_S_P_R", 0.099260569f},
+    {"RED_S_P_R", 0.105216203f},
     {"RED_S_P_V", 0.523298179f},  // force2 (2026-12-06)
     {"RED_S_P_W", 0.639278357f},  // force2 (2026-12-06)
     {"DUR_CS_FUNC@f", 1.0f},  // VOWDICT agent36 #2: female only, the pre-search value
@@ -126,12 +126,12 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_0_HA", 0.467348081f},  // run7
     {"LINE_CAV_10_HA", 0.677442958f},  // run7
     {"LINE_CAV_10_HL", 0.0901175663f},  // run7
-    {"LINE_CAV_11_HL", 0.0319540775f},  // run7
+    {"LINE_CAV_11_HL", 0.0301453561f},  // run7
     {"LINE_CAV_1_FA", -0.303965732f},  // run7
-    {"LINE_CAV_2_HA", -0.764355372f},  // run7
+    {"LINE_CAV_2_HA", -0.721089974f},  // run7
     {"LINE_CAV_4_FL", -0.80047455f},  // run7
     {"LINE_CAV_9_HL", -0.124499895f},  // run7
-    {"LINE_CAV_2_FA", 0.612745098f},  // force1 (2026-12-04)
+    {"LINE_CAV_2_FA", 0.578061413f},  // force1 (2026-12-04)
     {"RED_S_P_L", 0.27746949f},  // force1 (2026-12-04)
     {"EN_ACC_PITCH_AT_F", 0.596875246f},  // force1 (2026-12-04)
     {"LINE_GAIN", 9.56078433e-06f},  // force1 (2026-12-04)

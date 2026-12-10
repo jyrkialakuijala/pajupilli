@@ -992,3 +992,103 @@ a period (the place alone held: BassSpec::bowTiltMax 0.5), and at ff half the pl
 (0.45..0.63 slips a period at v127): bowReach's value is now the strength towards the bridge, 0.3 for both (ff at
 0.81 x). The viola's wander halved (BassSpec::bowWander 0.55): at the violin's its open C's fundamental dipped in the
 bow-turn test 540 ms against 380 (that test's spread over draws, 330..580, covers both).
+
+## The Prelude's bowings, its pedal, the finger kept down (2026-12-10)
+
+From the owner's paste on BWV 1007's Prelude (the bowing editions, the bariolage, "let the bass note ring"). Heard
+the same day: without the ring "bowing issues", with all three "ok": all three on by default since (each knob 0: as
+before). `PJ_JOINS_SHOW=1` prints each bowed line's bows bar by bar.
+
+- `PJ_BACH_BOWING`: each half bar of a bowed Baroque solo is read as a broken chord, a scale (5 of 7 steps a tone or
+  less) or a pedal (every other note one open string's key), and the phrase's draw picks the bowing by it. Broken chords:
+  3+1+2+2 (Becker, Fournier) 0.35, 3+3+2 0.15, the beat's 4 in one bow 0.15, pairs 0.15, separate 0.2 (the old 3+1
+  per beat dropped: no edition's). Scales: the beat in one bow 0.4, the half bar's 8 0.2, pairs 0.15, separate 0.25.
+  Pedals: stopped+open pairs 0.5, the beat 0.15, separate 0.35.
+- `PJ_BOW_PEDAL`: an open string's key on every other note three times running, notes within 0.3 s. The old
+  bariolage rule wanted 0.15 s and 3 semitones, so it never fired in the Prelude (16ths 0.17-0.2 s). The pedal goes
+  open; the notes between go on the string above (notes above it, up to an octave), else below (up to 13 semitones),
+  else on its own string a finger lifting (a fifth). The unison A3 of bars 33-36 is stopped on the D string. A note
+  that fits nowhere ends the pedal (bar 40: G4 over A3). In the Prelude it fires in bars 6, 10-11 and 31-38.
+- `PJ_BOW_KEEPDOWN`: in a quick passage (keys within 0.35 s), a string the bow leaves is not damped (it was: the
+  lift's 1.5-14/s, and a slurred crossing's 25/s, -54 dB in 0.25 s) but rings on under its finger. The finger lifts
+  when a key a tone or semitone from its note comes, the hand shifts 2 semitones, no key comes for 0.4 s, or after
+  1.6 s (an open string 3 s). The Prelude comes out 1-1.4 dB louder (the listening files are level-matched).
+
+## Open strings and slow lines ringing on (2026-12-10, later)
+
+After the ring was heard as the cure for the Prelude's "bowing issues". Off by default until heard:
+- `PJ_BOW_OPENRING`: an open string left by the bow is not damped as if a finger lifted (no finger is on it): it
+  rings on at any pace and through rests, until a key a tone or semitone from it, a key on it, or 3 s.
+- `PJ_BOW_OPENRING` heard "open ring is good" the same day: on by default.
+- `PJ_BOW_KEEPSLOW`: first the finger kept down at any pace. Narrowed by my proposal, which the owner chose: in a slow line
+  only where it outlines a chord. The left string is held for the next key's judgement (0.15 s at most). It stays down if
+  that key is a minor third or more away, on another string, and without vibrato (vibrato moves the whole hand). Then the
+  quick rules apply. Pairs against open ring: listen/1210/slowchord/ (Sarabande -0.2 dB, Haydn ii +0.7 dB). Heard
+  "chord much better": on by default. The Sarabande is almost all separate strokes (118 new, 1 slurred crossing), so this is where
+  its ring lives.
+- `PJ_BOW_CROSS_CHOP` (1: as before): a slurred crossing's left string, when not kept, stopped at 25/s; 0 lets it go
+  at the lift's rate. Bit for bit no effect on the Sarabande or Haydn op. 74/1 ii: their slurred crossings are quick
+  (kept) or none.
+Levels: within 0.2 dB.
+
+## The elegant start (2026-12-10, late)
+
+The owner asked for "elegance" and a more interesting start of a bowed sound, on all four instruments. Built behind
+knobs, off until heard. Pairs are in listen/1210/grace/.
+- `PJ_BOW_GRACE`: applies to an unaccented new stroke of 0.15 s or more (half as much at a bow change with the hair
+  still on the string).
+  - The hair starts rolled toward its far edge (+0.5 of the tilt, the banded bows) and rolls flat.
+  - The place starts 15 % further from the bridge and settles. Both are larger soft and long.
+  - Over 0.12 s × (196 Hz / the lowest open string)^0.5 × 0.7..1.3, with a raised cosine.
+  - Each amount varies ±25 % and the time ±20 %, from Stream::kBowGrace by the voice.
+  - Slip probe: every body ~1 slip a period (the contrabass A2 at v40 0.87 -> 1.01). The soft starts mostly
+    longer (cello C2 v40 262 -> 383 ms to its level); the soft viola D4 shorter (175 -> 152 ms).
+- `PJ_BOW_FINGERFALL` (with GRACE): a stopped note's finger, landing where none was on a string not being played,
+  knocks it (Bass::tap, soft, 0.12 mm × the string's length / 0.33 m × 0.6..1 by velocity).
+  - The tap must come after the bow is set on: `Bass::bow` setting a bow on cancels a finger pluck.
+- Heard the same day: "grace is nice, finger is nice, the plainness of 'off' is also somewhat nice"; the knock "slightly
+  less sound, like 2 dB less" sometimes. Both on by default. `PJ_BOW_GRACE_PLAIN` (0.25) of the starts stay plain;
+  `PJ_BOW_FINGERFALL_SOFT` (0.5) of the knocks are 2 dB softer; both drawn note by note.
+- The ear (slipEar) leant in while the place drew in and held that weight. The double bass's A1 sounded 42 c flat
+  (a half reset: -41 c; blocking the ear through the start: E1 an octave up). So once the start has settled,
+  `PJ_BOW_GRACE_EARRESET` (1) lets go of the lean and the ear judges again: E1..G2 within -3..+4 c.
+- The viola's bow-turn test (seeds 1-5) moved from a 380 ms median to 460 (limit 450). It is a lottery: over seeds
+  6-10 the old start gives 550, grace 570, grace without the reset 550, so all fail there.
+- Twist, reach and vibrato growth (2026-12-09 pairs) heard 2026-12-10: "I like all of them". `PJ_BOW_TWIST_MODES` 1,
+  `PJ_VIOLA_REACH` and `PJ_CELLO_REACH` 0.3, `PJ_STRING_VIB_GROW` 1 by default.
+- The elegant start "could be a little faster while remaining interesting otherwise": `PJ_BOW_GRACE_T` 0.12 -> 0.085 s
+  (the amounts unchanged). Pairs in listen/1210/fast/ (a_old 0.12, b_new 0.085, c_faster 0.06).
+
+## The catch: no dead zone after the attack (2026-12-10, night)
+
+The owner: "make the bowing more skillful, try to avoid a dead zone after attack with bass".
+- **What it was:** after a start the double bass's strings slipped twice a period for 0.2 .. 0.6 s (PJ_SLIP_PROBE
+  windows; Helmholtz motion, 5 periods in a row, at a median 237 ms over 48 notes E1..G2, v40..100; 17 over 300 ms).
+  That is a whistling stretch with no fundamental: the 300-4000 Hz band 5-9 dB down for 60-200 ms after the onset.
+  - The landing (PJ_BOW_LAND, the weight arriving under the bow's full speed) sets the double slip going. It is stable,
+    and the ear leant out of it only 0.2 a step every four of the bass's long periods.
+  - Without the landing: a median of 109 ms, but the old start's thump back.
+- **The catch, `PJ_BOW_CATCH` 0.8:** extra weight held through the landing (the weight lands on it, so no thump),
+  eased out over `PJ_BOW_CATCH_T` 0.08 s × (196 Hz / the lowest string)^0.5. This is Guettler's attack: Helmholtz
+  motion holds under less weight than it takes to start.
+  - The amount by instrument: × `PJ_BOW_CATCH_TOP` 0.5 on the violin, growing with log(196 / lowest) to all of it
+    from the cello down (the violin keeps some of its airy landing).
+  - The amount by velocity: none at v25 (`PJ_BOW_CATCH_V0` 0.2), all from v38 (`PJ_BOW_CATCH_V` 0.1). A pianissimo
+    start keeps its air: at v25 even a 0.2 catch set the cello's C2/D2 slipping twice a period for good.
+  - Results (median / over 300 ms, 48 notes each):
+    - double bass: 237 / 17 → 82 / 4 (seeds 2-3: 224 / 14 → 93 / 3, 212 / 16 → 97 / 4);
+    - cello: 189 / 7 → 117 / 1;
+    - viola: 150 → 95;
+    - violin: 97 → 58.
+    - No thump: the first 3 ms are under 0.04 of the steady peak everywhere.
+  - The amount is chaotic in between: 0.65 left 9 notes over 300 ms, and 1.0-1.2 were slower. 0.8 is robust over the
+    seeds.
+- **The ear tells crushed from whistling by its last move, `PJ_SLIP_EAR_TRY` 1:** the banded bows' crush rule eased
+  whenever the string slipped under weight above 1.
+  - After a catch the cello's D3 at v40 sat in a steady double slip (2.00 a period at lean 0.8 and 1.0 alike), and the
+    ear swung between them all note long (2.7 / 2.4 slips a period on D3 v40 and A3 v50).
+  - Now the ear blames its lean only when leaning in made the rate rise (by 0.1). Those notes come out at 1.00 / 0.95.
+  - The ear also waits out the catch.
+  - `PJ_EAR_LOG=1` prints the judgements.
+- tools/test.py strings: only the long-standing three fail (viola cents, violin brightness, real time). The elastic bow's
+  spiccato and the viola's bow turn pass on this run.

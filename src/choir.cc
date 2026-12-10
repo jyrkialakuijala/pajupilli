@@ -16,6 +16,7 @@
 #include "knob.h"
 #include "vmath.h"
 #include "maqam.h"
+#include "singline.h"
 
 namespace pajupilli {
 
@@ -377,7 +378,31 @@ void SingerPlayer::render(float* out, int n) {
     static const bool kDirVib = knob("PJ_CHOIR_DIRVIB", 1) > 0;
     const bool dir = kDirVib && cued_;
     const double vDelay = dir ? std::max(0.05, double(cue_.v[kCueVibDelay]) + vibDelay_ - 0.3) : vibDelay_;
-    const double vib = vibExt_ / 100 * V.vibrato * (dir ? double(cue_.v[kCueVibDepth]) : 1.0) * smooth(t_, vDelay, vDelay + 0.35);
+    // (grown as the lead singer's (SingerDesign.md step 8, "the choir's seats on the same rows"; the owner of the lead's,
+    // 2026-12-07: "beautiful, exactly what I wanted"): from 0.5 cents by doublings, then bending into the extent
+    // (vibGrown, src/singline.h), on an urge that rises from -1 to 1 as a critically damped row from 0.75 of the
+    // delay with PJ_CHOIR_VIB_TAU, 0.3 s: the full extent about 1.2 s after, where it was 0.35 s, a ramp from
+    // nothing. And narrower when soft (the owner, 2026-12-08, of the lead: "in piano or pianissimo, I'd expect less
+    // vibrato, perhaps 60 % of the amplitude of vibrato in forte"): PJ_CHOIR_VIB_SOFT, 0.6, of the extent at the
+    // lungs' level of velocity 61.5 (the lead's -6 dB against mezzo forte) and under, whole from 89.6 (+3 dB) up,
+    // an S-curve between, the expression's and the director's dynamics in it. PJ_CHOIR_VIB_GROW=0: the ramp, the
+    // same at every level, as before.)
+    static const bool kGrow = knob("PJ_CHOIR_VIB_GROW", 1) > 0;
+    static const double kGrowTau = knob("PJ_CHOIR_VIB_TAU", 0.3), kSoftVib = knob("PJ_CHOIR_VIB_SOFT", 0.6);
+    double vib;
+    {
+      const double extent = vibExt_ * V.vibrato * (dir ? double(cue_.v[kCueVibDepth]) : 1.0);
+      if (!kGrow) {
+        vib = extent / 100 * smooth(t_, vDelay, vDelay + 0.35);
+      } else {
+        const double x = std::max(0.0, (t_ - 0.75 * vDelay) / std::max(0.02, kGrowTau));
+        const double urge = -1 + 2 * (1 - (1 + x) * std::exp(-x));
+        static const double kLSoft = fastPow(61.5 / 127, kVelExp), kLLoud = fastPow(89.6 / 127, kVelExp);
+        const double u = std::clamp((L - kLSoft) / (kLLoud - kLSoft), 0.0, 1.0);
+        const double soft = kSoftVib + (1 - kSoftVib) * u * u * (3 - 2 * u);
+        vib = extent > 0 ? soft * vibGrown(float(extent), float(urge)) / 100 : 0.0;
+      }
+    }
     // The vowel: the part's; the women's top opening toward the variant's high vowel.
     double vowel = std::clamp(vowelNow_ + vowelSeat_, 0.0, 5.0);
     if (part_.female && V.highVowel >= 0) vowel += (V.highVowel - vowel) * smooth(noteNow_, 74, 79);

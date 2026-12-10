@@ -167,6 +167,8 @@ struct SungNote {
   // syllable before it). A part with lyrics sings its words (src/lyrics.h) instead of scat.
   std::string lyric;
   bool lent = false;       // its syllable another line's, lent to this one (a hymn's lower voices): sung as backing
+  int velEnd = 0;          // the velocity a written hairpin reaches by its end (src/musicxml.cc; 0: none)
+  bool reentry = false;    // a held note's piece after a breath taken inside it (setScore): its vowel on, begun softly
 };
 
 // A note of another part, as the singer hears it (its tuning: below).
@@ -181,6 +183,11 @@ struct HeardNote {
 class JazzSinger {
  public:
   enum Style { kJazz, kBallad, kBebop, kBaroque, kClassical, kRomantic, kFolk, kAuto };
+  // A style by its name (the style files' names: jazz, ballad, ...); kAuto: none of them.
+  static Style styleNamed(const char* name);
+  // A style's licence for one layer (SingerDesign.md 6.4; src/singerstyle_data.h): its level (0 as written ...
+  // 3 improvised) and its density, events a phrase. kAuto: jazz's.
+  static int licenceOf(Style s, int layer, double* density = nullptr);
   // The part, and when the other parts' notes begin (how busy the accompaniment is around each
   // note). style kAuto: jazz, a ballad or bebop by how fast the part moves (PJ_SINGER_STYLE:
   // jazz, ballad, bebop, baroque, classical, romantic, folk).
@@ -326,6 +333,7 @@ class JazzSinger {
     double lead = 0;           // ... and how long before its first beat that is (the breath, the consonant)
     double breath = 0;         // ... and how much of its beginning is the breath in (s)
     double airSecs = -1;       // planAir(): the breath in before it, s (< 0: the voice's own) ...
+    double holdSecs = 0;       // ... held after it, silent, before the phrase's first sound (a plosive breath taken at the release)
     double airLitres = 0;      // ... the air it takes in ...
     double fill0 = 0, fill1 = 0;  // ... and the lungs after it and at the phrase's end, of the vital capacity
     std::vector<float> pcm;
@@ -338,7 +346,12 @@ class JazzSinger {
                           const std::vector<double>& sungAt, std::vector<double>* vowelAt, double* lead) const;
   // A note's vibrato as the singer will make it (len: its sung length, s): the depth (cents; 0: none), when in
   // the note it begins (s), its rate (Hz), and whether it begins slower and quickens.
-  void vibOf(int index, double len, double* depth, double* delay, double* hz, bool* quicken, bool* straightOut = nullptr) const;
+  // origin: who placed the vibrato (SingerDesign.md 3.3): the reading, the notes, the singer's convention (a straight
+  // start) or its licence (a man's scat placement).
+  void vibOf(int index, double len, double* depth, double* delay, double* hz, bool* quicken, bool* straightOut = nullptr, Origin* origin = nullptr) const;
+  // Whether the style lets a gesture of this origin on this layer in (6.4): a convention needs the layer's level
+  // 1, the licence 2, the improvised 3; the others always.
+  bool licensed(Origin o, int layer) const;
   // A meeting (meet()): on note `note`, from `from` to `to` (s of the rendering), the vibrato drawn with `pull`
   // to a wheel of `hz` whose odometer is 0 at `from`.
   struct Meet { int note; double from, to, hz, pull; };
@@ -410,6 +423,10 @@ class JazzSinger {
   // (together(): the section's end for a note before a silence, s on the notes' clock; -1: the note's own)
   std::vector<double> cutAt_;
   static int cutTogether(const std::vector<JazzSinger*>& s);
+  // (together(): where the singer breathes inside its notes held longer than a breath, s as the score gives them;
+  // empty: each such note's breaths evenly its own)
+  std::vector<double> holdBreaths_;
+  static int staggerHolds(const std::vector<JazzSinger*>& s);
   std::vector<float> tunedCents_;  // (setScore: each note's cents from the tuning alone)
   std::vector<float> forwardDb_;  // (setScore: dB a note comes forward among the other voices: an entry alone, the dissonance)
   std::vector<HeardNote> heardKept_;  // (setScore: the others' notes, for what the harmony does under a long note)
@@ -475,6 +492,17 @@ class JazzSinger {
   mutable double breathEnd_ = 0;  // take(): where the breath in ends in the sound it returned (s)
   SingManner manner_;  // (setManner: an African choir's manner, src/sing_african.h; kind kNone: the singer as it is)
   std::shared_ptr<TarabPlan> tarab_;  // (plan(): the tarab manner's plan, src/sing_tarab.h; none: not such a piece)
+  // The vocal fry (M0) planned on the notes (planFry; SingerDesign.md 3.5, step 6): a creaky onset (its amount and
+  // seconds), a creaky release (the same, at the end), and a creaky colour all through a note under the voice's range.
+  struct Fry { float on = 0, onS = 0, end = 0, endS = 0, hold = 0; };
+  std::vector<Fry> fry_;
+  bool paletteRows_ = false;  // (buildLine put the scat styles' press and speech on the line's rows)
+  // The whistle mechanism (M3) on a coloratura's top notes (planFry; each note's amount, 0 .. 1) and its sound
+  // (whistleShape: the voice over the fundamental let down, the flow nearly a sine).
+  std::vector<float> whistle_;
+  void whistleShape(const Phrase& p, std::vector<float>* pcm) const;
+  void planFry();
+  float fryAt(int note, double t) const;
   std::shared_ptr<SoulPlan> soul_;  // (setScore: the blues, gospel or soul manner's plan, src/sing_soul.h; none: not such a piece)
   std::shared_ptr<const IberiaPlan> iberia_;  // (setScore: the cante's or the fado's manner, src/sing_iberia.h; none: null)
   std::shared_ptr<const struct RegisterPlan> reg_;  // (setScore: the registers' plan or a yodel's, src/sing_registers.h; null: the folds as before)

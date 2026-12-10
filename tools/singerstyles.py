@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAYERS = ('time', 'inflection', 'ornament', 'paraphrase', 'form', 'text')
 LEVELS = ('as written', 'conventions only', 'expected variation', 'improvised')
 ORDER = ('jazz', 'ballad', 'bebop', 'baroque', 'classical', 'romantic', 'folk')  # JazzSinger::Style's order
-VALUES = ('layback_ms', 'stress_scoop_st', 'turn_chance', 'turn_mischief', 'word_gap_share', 'word_gap_most_ms', 'phrase_clock', 'vib_least_s', 'vib_delay_most_s', 'vib_rate_x')
+VALUES = ('layback_ms', 'stress_scoop_st', 'turn_chance', 'turn_mischief', 'word_gap_share', 'word_gap_most_ms', 'phrase_clock', 'vib_least_s', 'vib_delay_most_s', 'vib_rate_x', 'vib_man_halfway', 'vib_man_start', 'release_s', 'cons_sung_x', 'cons_hiss_x')
 
 
 def read(path):
@@ -47,10 +47,11 @@ def load():
         r['scoop_most_c'] = float(s.get('never.scoop_most_c', '0'))
         if s.get('never.added_pitch', 'yes') not in ('yes', 'no'): sys.exit('%s: never.added_pitch: yes or no' % path)
         r['added_pitch'] = s.get('never.added_pitch', 'yes') == 'yes'
+        r['vibrato_c'] = float(s.get('never.vibrato_c', '0'))
         for k in VALUES:
             if k not in s: sys.exit('%s: %s missing' % (path, k))
             r[k] = float(s[k])
-        known = {'name', 'school'} | {'licence.' + l for l in LAYERS} | {'never.step_most_ms', 'never.step_third_ms', 'never.step_less_ms', 'never.scoop_most_c', 'never.added_pitch'} | set(VALUES)
+        known = {'name', 'school'} | {'licence.' + l for l in LAYERS} | {'never.step_most_ms', 'never.step_third_ms', 'never.step_less_ms', 'never.scoop_most_c', 'never.added_pitch', 'never.vibrato_c'} | set(VALUES)
         for k in s:
             if k not in known: sys.exit('%s: "%s" is not a key' % (path, k))
         # the licence
@@ -65,6 +66,10 @@ def load():
         if r['step_third_ms'] > 0 and r['step_most_ms'] > 0 and r['step_third_ms'] > r['step_most_ms']: bad.append('a minor third slower than the larger steps')
         if r['step_third_ms'] > 0 and r['step_third_ms'] - 2 * r['step_less_ms'] < 40: bad.append('a semitone under 40 ms')
         if not 0 <= r['word_gap_share'] <= 0.3: bad.append('word_gap_share 0 .. 0.3')
+        if r['vib_man_halfway'] < 0 or r['vib_man_start'] < 0 or r['vib_man_halfway'] + r['vib_man_start'] > 1: bad.append('vib_man_halfway + vib_man_start 0 .. 1')
+        if r['vibrato_c'] > 0 and r['vib_delay_most_s'] > 0: bad.append('never.vibrato_c with a vibrato on every note (vib_delay_most_s)')
+        if r['release_s'] < 0 or r['release_s'] > 1: bad.append('release_s 0 .. 1')
+        if not 0.5 <= r['cons_sung_x'] <= 2 or not 0.5 <= r['cons_hiss_x'] <= 2: bad.append('cons_sung_x and cons_hiss_x 0.5 .. 2')
         for l in LAYERS:
             if lic[l] == 0 and r['dens'][LAYERS.index(l)] > 0: bad.append('licence.%s is 0 with a density' % l)
         if bad: sys.exit('%s: %s' % (path, '; '.join(bad)))
@@ -73,7 +78,69 @@ def load():
     return [out[n] for n in ORDER]
 
 
-def header(rows):
+def lexicon():
+    """singer/styles/scat.lexicon: (class, who, word) in its order."""
+    path = os.path.join(ROOT, 'singer', 'styles', 'scat.lexicon')
+    out = []
+    for n, line in enumerate(open(path, encoding='utf-8'), 1):
+        line = line.split('#')[0].strip()
+        if not line: continue
+        m = re.match(r'([1-4])\s+([BLE])\s+(\S.*)$', line)
+        if not m: sys.exit('%s:%d: "class who word": class 1-4, who B, L or E' % (path, n))
+        word = m.group(3).split()
+        for syl in word:
+            if not re.fullmatch(r'[a-zA-Z@]{1,4}', syl): sys.exit('%s:%d: "%s" is not a syllable of the singer\'s spelling' % (path, n, syl))
+        out.append((int(m.group(1)), m.group(2), ' '.join(word)))
+    if not out: sys.exit('%s: no words' % path)
+    return out
+
+
+MANNER_NUMBERS = ('level_db', 'range', 'air', 'adduct', 'larynx_cm', 'release_s', 'near_db')
+
+
+def manners():
+    """singer/manners/*.manner: the traditions' manners' whole-song numbers, by tradition, in their order."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(ROOT, 'singer', 'manners', '*.manner'))):
+        s, src = read(path)
+        if s.get('tradition') != 'latam': sys.exit('%s: tradition: latam (the one so far)' % path)
+        for k in ('name', 'kind', 'order', 'names') + MANNER_NUMBERS:
+            if k not in s: sys.exit('%s: %s missing' % (path, k))
+        for k in s:
+            if k not in ('name', 'tradition', 'kind', 'order', 'names') + MANNER_NUMBERS: sys.exit('%s: "%s" is not a key' % (path, k))
+        r = {k: float(s[k]) for k in MANNER_NUMBERS}
+        r.update(name=s['name'], kind=s['kind'], order=int(s['order']), names=s['names'].split('|'), path=path)
+        bad = []
+        if not 0 <= r['air'] <= 1: bad.append('air 0 .. 1')
+        if not 0.5 <= r['adduct'] <= 1.5: bad.append('adduct 0.5 .. 1.5')
+        if not 0 < r['release_s'] <= 1: bad.append('release_s 0 .. 1')
+        if r['range'] <= 0: bad.append('range over 0')
+        if bad: sys.exit('%s: %s' % (path, '; '.join(bad)))
+        out.append(r)
+    out.sort(key=lambda r: r['order'])
+    if [r['order'] for r in out] != list(range(len(out))): sys.exit('singer/manners: the orders are not 0 .. %d' % (len(out) - 1))
+    return out
+
+
+def manner_header(ms):
+    f = lambda v: repr(float(v)) + 'f'
+    L = ['// The singing manners\' whole-song numbers: written by tools/singerstyles.py from singer/manners/*.manner. Not edited',
+         '// by hand. (SingerDesign.md 9.2; 17 step 5.)', '#pragma once', '', '#include <utility>', '', '#include "sing_latam.h"', '',
+         'namespace pajupilli {', '',
+         '// The Latin American manners (src/sing_latam.h LatamManner): kind, name, level dB, range, air, adduct, larynx cm,',
+         '// release s, near dB.',
+         'inline const LatamManner kLatamManners[] = {']
+    for r in ms:
+        L.append('    {LatamKind::%s, "%s", %s},' % (r['kind'], r['name'], ', '.join(f(r[k]) for k in MANNER_NUMBERS)))
+    L += ['};', '', '// What PJ_SINGER_MANNER may call each.', 'inline const std::pair<const char*, LatamKind> kLatamNames[] = {']
+    for r in ms:
+        for a in r['names']:
+            L.append('    {"%s", LatamKind::%s},' % (a, r['kind']))
+    L += ['};', '', '}  // namespace pajupilli', '']
+    return '\n'.join(L)
+
+
+def header(rows, lex=()):
     L = ['// The singer\'s styles as a table: written by tools/singerstyles.py from singer/styles/*.style. Not edited by hand.',
          '// (SingerDesign.md 9.2; the rows in JazzSinger::Style\'s order.)',
          '#pragma once', '', 'namespace pajupilli {', '',
@@ -96,13 +163,24 @@ def header(rows):
          '  float wordGapShare, wordGapMostMs;  // an unweighted last syllable\'s silence before the next word: its share of the note, and its most (0: no limit)',
          '  float phraseClock;             // 1: the phrase\'s own clock (held back before a goal note, given back after)',
          '  double vibLeastS, vibDelayMostS, vibRateX;  // the vibrato: on every note over vibLeastS no later than vibDelayMostS in (0: placed), its rate x',
+         '  double vibManHalfway, vibManStart;  // a man in the speech-level school: the shares of his long notes whose vibrato comes about half-way, from the start (the rest: a trace at the end); 0 0: not so placed',
+         '  double releaseS;               // a note let go to breath before a silence over its last so many s (0: not let go)',
+         '  float vibratoC;                // never: a vibrato wider than this, cents (0: no limit)',
+         '  float consSungX, consHissX;    // the diction: a syllable\'s m n ng l x consSungX (sung on), its s sh f th x consHissX',
          '};', '',
          'inline constexpr SingerStyleRow kSingerStyles[] = {']
     f = lambda v: ('%g' % v) + ('f' if ('.' in '%g' % v or 'e' in '%g' % v) else '.0f')
     for r in rows:
-        L.append('    {"%s", %s, {%s}, {%s}, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s},' % (
+        L.append('    {"%s", %s, {%s}, {%s}, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s},' % (
             r['name'], 'true' if r['school'] == 'classical' else 'false', ', '.join(str(v) for v in r['lic']), ', '.join(f(v) for v in r['dens']),
-            f(r['step_most_ms']), f(r['step_third_ms']), f(r['step_less_ms']), f(r['scoop_most_c']), 'true' if r['added_pitch'] else 'false', f(r['layback_ms']), f(r['stress_scoop_st']), f(r['turn_chance']), f(r['turn_mischief']), f(r['word_gap_share']), f(r['word_gap_most_ms']), f(r['phrase_clock']), repr(float(r['vib_least_s'])), repr(float(r['vib_delay_most_s'])), repr(float(r['vib_rate_x']))))
+            f(r['step_most_ms']), f(r['step_third_ms']), f(r['step_less_ms']), f(r['scoop_most_c']), 'true' if r['added_pitch'] else 'false', f(r['layback_ms']), f(r['stress_scoop_st']), f(r['turn_chance']), f(r['turn_mischief']), f(r['word_gap_share']), f(r['word_gap_most_ms']), f(r['phrase_clock']), repr(float(r['vib_least_s'])), repr(float(r['vib_delay_most_s'])), repr(float(r['vib_rate_x'])), repr(float(r['vib_man_halfway'])), repr(float(r['vib_man_start'])), repr(float(r['release_s'])), f(r['vibrato_c']), f(r['cons_sung_x']), f(r['cons_hiss_x'])))
+    L += ['};', '']
+    L += ['// The scat singers\' words (singer/styles/scat.lexicon): how rare (1 common .. 4 rare), whose (B everyone\'s,',
+          '// L the men\'s, Louis Armstrong\'s; E the women\'s, Ella Fitzgerald\'s), the word in the singer\'s spelling.',
+          'struct ScatLexWord { int cls; char who; const char* text; };',
+          'inline constexpr ScatLexWord kScatLex[] = {']
+    for c, w, t in lex:
+        L.append('    {%d, \'%s\', "%s"},' % (c, w, t))
     L += ['};', '', '}  // namespace pajupilli', '']
     return '\n'.join(L)
 
@@ -116,6 +194,7 @@ def card(r):
     if r['step_third_ms'] > 0: nv.append('a minor third longer than %g ms, a whole tone %g, a semitone %g' % (r['step_third_ms'], r['step_third_ms'] - r['step_less_ms'], r['step_third_ms'] - 2 * r['step_less_ms']))
     if r['scoop_most_c'] > 0: nv.append('a scoop over %g cents' % r['scoop_most_c'])
     if not r['added_pitch']: nv.append('a pitch that is not written')
+    if r['vibrato_c'] > 0: nv.append('a vibrato over %g cents' % r['vibrato_c'])
     L.append('  never adds: ' + ('; '.join(nv) if nv else 'nothing forbidden'))
     L.append('  lay-back %g ms; stress scoop %g cents x weight; turn on a long note %g %% (+ %g %% x mischief)' % (r['layback_ms'], 100 * r['stress_scoop_st'], 100 * r['turn_chance'], 100 * r['turn_mischief']))
     heard = ['%s: %s' % (k, v) for k, v in r['src'].items() if v.startswith('heard')]
@@ -126,15 +205,20 @@ def card(r):
 def main():
     rows = load()
     path = os.path.join(ROOT, 'src', 'singerstyle_data.h')
-    h = header(rows)
+    h = header(rows, lexicon())
     if '--card' in sys.argv:
         print('\n\n'.join(card(r) for r in rows)); return 0
+    mpath = os.path.join(ROOT, 'src', 'singermanner_data.h')
+    mh = manner_header(manners())
     if '--check' in sys.argv:
         if not os.path.exists(path) or open(path).read() != h:
             print('src/singerstyle_data.h is not what singer/styles/*.style give: run tools/singerstyles.py'); return 1
+        if not os.path.exists(mpath) or open(mpath).read() != mh:
+            print('src/singermanner_data.h is not what singer/manners/*.manner give: run tools/singerstyles.py'); return 1
         print('%d styles, the licence kept, src/singerstyle_data.h up to date' % len(rows)); return 0
     open(path, 'w').write(h)
-    print('wrote src/singerstyle_data.h: %d styles' % len(rows))
+    open(mpath, 'w').write(mh)
+    print('wrote src/singerstyle_data.h: %d styles; src/singermanner_data.h: %d manners' % (len(rows), len(manners())))
     return 0
 
 

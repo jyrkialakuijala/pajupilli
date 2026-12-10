@@ -516,7 +516,7 @@ constexpr int kClausePauseStops = 18;    // after ; and : at least 270 ms
 const float kPauseVariation = param("EN_PAUSE_VARIATION", 0.15f); // +- share
 const float kFinalLengthSentence = param("kFinalLengthSentence", 1.3f) /* 1.17: the sentence-final word was 1.18x a content word, goog 1.41, reference readings 1.21 */, kFinalLengthPhrase = param("kFinalLengthPhrase", 1.1501482f);  // final lengthening
 constexpr float kFinalLengthClause = 1.25f;  // before ; or :
-const float kFunctionWordVowel = param("kFunctionWordVowel", 0.78431374f);  // vowel length in a function word inside the phrase
+const float kFunctionWordVowel = param("kFunctionWordVowel", 0.83137256f);  // vowel length in a function word inside the phrase
 const float kFinalCodaSonorant = param("EN_FINAL_CODA_SON", 3.5976234f);  // a phrase-final l m n ŋ coda
 const float kFinalCodaFricative = param("EN_FINAL_CODA_FRIC", 2.939886f);  // a phrase-final s ʃ f θ after a vowel or sonorant
 const int kSentencePauseStops = static_cast<int>(param("EN_SENTENCE_PAUSE_STOPS", 10));  // + the breath before the next sentence
@@ -1993,7 +1993,7 @@ void applyForeign(std::vector<EnglishReader::Word>& phrase, const ForeignWord (&
 const float kArcStartDb = param("EN_ARC_START_DB", 0.97094432f), kArcEndDb = param("EN_ARC_END_DB", -2.1459072f);  // (-3: with the end release too steep)
 static const float kCreakBelow = param("EN_CREAK_BELOW", -6.5f);  // st: statement endings this low get creaky voice (-5: nearly all)
 constexpr float kPressedAccent = 0.9f, kLaxUnstressed = 1.08f, kLaxFinal = 1.12f;  // glottal opening
-const float kAccentDb = param("EN_ACCENT_DB", 1.4829888f), kFunctionWordDb = param("EN_FUNC_WORD_DB", -1.55882353f);
+const float kAccentDb = param("EN_ACCENT_DB", 1.39904604f), kFunctionWordDb = param("EN_FUNC_WORD_DB", -1.55882353f);
 const float kSecondaryDb = param("kSecondaryDb", -4.2765676f), kUnstressedDb = param("kUnstressedDb", 1.9538567f);
 const float kSecondaryPreDb = param("kSecondaryPreDb", 2.763968f);  // a secondary stress before the primary (see the level rule; Jyrki 2026-11-06: "gen-sp4 is the best, but probably sp3 would be better", then "sp3 is better"; kennedy 788 vs 798)
 const float kSecondaryVowelLength = param("kSecondaryVowelLength", 1.3609469f) /* cost 0.0307218938484690 wobble */ /* 1.19 from the timing search made the secondary-stress syllable as long as the primary */, kInitialRLength = 1.0f;
@@ -2119,7 +2119,7 @@ float bgStep(float a, float b, float x) {
   const float t = std::clamp((x - a) / std::max(b - a, 1e-3f), 0.0f, 1.0f);
   return t * t * (3.0f - 2.0f * t);
 }
-float bgStartTo() { static const float v = param("EN_BG_START_TO", 0.15244794f); return v; }
+float bgStartTo() { static const float v = param("EN_BG_START_TO", 0.14381881f); return v; }
 float bgFinalFrom() { static const float v = param("EN_BG_FINAL_FROM", 0.74826134f); return v; }
 }  // namespace
 
@@ -3745,7 +3745,7 @@ void EnglishReader::sayPhrase(char end) {
           // last word 3.2 under the group's mean), puhuja 1.9 (1.2).
           {
             static const float kBgDb = param("EN_BG_DB", 0.0f), kAirDb = param("EN_AIR_DB", 0.0f),
-                               kBgFinDb = param("EN_BG_FINAL_DB", 0.9791288f), kBgStartDb = param("EN_BG_START_DB", 0.848f);
+                               kBgFinDb = param("EN_BG_FINAL_DB", 1.0378765f), kBgStartDb = param("EN_BG_START_DB", 0.848f);
             if ((kBgDb != 0 || kAirDb != 0 || kBgFinDb != 0 || kBgStartDb != 0) && w < wordGroupPos_.size()) {
               const float g = wordGroupPos_[w];
               db += kBgDb * (0.5f - g) + kAirDb * (wordAirU_[w] - 0.5f) +

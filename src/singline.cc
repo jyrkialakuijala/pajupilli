@@ -111,6 +111,11 @@ void SingLine::clear() {
   }
 }
 
+void SingLine::scaleRow(LineRow r, float k) {
+  for (LineGesture& g : gest_)
+    if (g.row == r) g.alpha *= k;
+}
+
 void SingLine::add(LineGesture g) {
   if (g.to < g.from) std::swap(g.from, g.to);
   gest_.push_back(std::move(g));

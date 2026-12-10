@@ -37,6 +37,33 @@ instrument's lowest octave, notes outside its range fold in by octaves),
 Latency, key to first sound: ≈ 10–15 ms (1.3 ms periods; PipeWire is asked
 for the same quantum).
 
+### Video (`-out_mp4 FILE.mp4`)
+
+`-play FILE -out_mp4 OUT.mp4` writes `OUT.wav` and a 1080 x 1080 video of it (ffmpeg). A singer's
+words run karaoke style (`OUT.ass`; `PJ_KARAOKE=0`: without). With piano, harpsichord, clavinet
+or organ parts, their notes fall onto a keyboard (src/keysvideo.h): each key at the moment the
+player played it, bars rounded with velocity as their tone's depth, the keys going down under them,
+a faint trace where a string rings on under the sustain pedal, the pedal's depth as a line under
+the keys. The hands by a score's staves (else by a part's two tracks, else by each hand's reach),
+an organ's colours by its plan's divisions (Pedal in the left hand's). The range is the piece's, to
+octave edges; with words the keyboard rises and the words sit under it. A score's title and
+composer show for the first seconds. A light "PAJUPILLI" watermark sits in the middle of the notes' fall. A singer's voice falls with
+the notes as a drawn line at its place in the piano's scale (a Lied's voice over its piano): the
+pitch it sang, heard from its own sound every 6 ms near each note, so the vibrato is a wave and a
+scoop or a glide is drawn as sung; the line as wide as the voice is loud, broken where no tone
+sounds (a consonant, a breath), a small point at the strike line where it sings now. 60 frames a second, each at its exact time.
+A church organ is shown as its console: three manuals (III Swell, or Janakkala's Brustwerk; II
+Hauptwerk; I Positiv) and the pedalboard under them, each key going down on the manual its plan
+plays it on, the notes falling in their division's colour; above the notes the stops of the
+organ's disposition as drawknobs after the Gloria Concerto 355cc's (on two jambs of wooden
+shelves, a division's half on each with its nameplate; couplers and tremulants on the top
+shelves), each knob's face a diffuse lamp, grey when off, pulled out and glowing warm yellow to
+orange while its stop is drawn; the swell box's opening as ten lamps by the pedals
+(`PJ_NOTES_CONSOLE=0`: one keyboard).
+`PJ_NOTES=0`: the still picture; `PJ_NOTES_THEME` slate (default), ivory, parchment, sage, night,
+walnut; `PJ_NOTES_FALL` 3.2 (s from the top to the keys); `PJ_NOTES_FPS` 60; `PJ_NOTES_TITLE` 7 (s;
+0 none); `PJ_NOTES_GLOW=0`: no light at the strikes. `PJ_PLAY_UNTIL=40`: only the first 40 s.
+
 ### Scores (MusicXML) in `-play`
 
     ./pajupilli -play song.mxl -o song.wav      # .mxl (compressed), .musicxml or a MusicXML .xml

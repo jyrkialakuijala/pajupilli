@@ -1,0 +1,72 @@
+// -out_mp4's falling notes (the owner, 2026-12-10: "Add falling note visualization for piano and organ music for
+// out_mp4 flag, keep it working together with karaoke option for Lieder"): the keyboard parts (the pianos, the
+// harpsichord, the clavinet, the organs) drawn as bars falling onto a keyboard, each at the moment -play gave it to
+// its player (the pianist's own timing, the hands' spread, the pedalling as played), the keys going down under them.
+//
+// The look is the owner's brief's: editorial restraint (typography, space, a few quiet colours; no neon, no
+// particles, no full-screen bloom), musical legibility (the two hands, or an organ's divisions, told apart by
+// colour and by luminance, so the pairs also hold for colour-blind eyes), tactile realism (matte paper grain,
+// keys with travel, a felt strip at the hit line, light falling off towards the corners).
+//
+//   - the notes: rounded bars with a soft bevel and a thin darker edge, their tone deeper the harder the key
+//     (velocity), falling at a constant speed (PJ_NOTES_FALL s from the top to the keys, default 3.2);
+//   - the piano's sustain: a released key still ringing under the pedal leaves a thin fading trace until the
+//     dampers fall (or the string has rung out, by its register); the pedal's depth as a line under the keys;
+//   - the strike: the key goes down in 25 ms, tinted by its hand, a small warm light where the bar met it
+//     (PJ_NOTES_GLOW=0: none);
+//   - the hands: a part on two tracks by its tracks; on one, by a hand-split that follows the music (each hand's
+//     span, crossing, where each hand was); an organ by its plan's divisions (Hauptwerk, Swell, Positiv, Pedal);
+//   - the range: the keys the piece uses, to whole octaves' edges (C or F, E or B), at least three octaves;
+//   - the title card: the score's title and composer in EB Garamond, fading away after PJ_NOTES_TITLE s (7; 0
+//     none);
+//   - the themes (PJ_NOTES_THEME): slate (Nordic slate and brass, the default), ivory (ivory and charcoal),
+//     parchment (warm parchment and ink), sage (botanical sage and linen), night (midnight and pearl), walnut
+//     (walnut and cream);
+//   - the words (main.cc's karaoke) stay where they were, on a quiet panel under the keyboard, which rises to
+//     make room for them;
+//   - 1080 x 1080 at PJ_NOTES_FPS (60) frames a second, every frame's time exact (frame n at n / fps s), drawn on
+//     all cores and piped raw to ffmpeg; BT.709.
+// PJ_NOTES=0: the still picture as before.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace pajupilli {
+
+// Recording (src/midifile.cc's -play loop); nothing is kept until keysVideoEnable(true).
+void keysVideoEnable(bool on);
+bool keysVideoEnabled();
+// A new rendering: what was kept is dropped; the piece's title and composer for the title card.
+void keysVideoBegin(const std::string& title, const std::string& composer, bool score);
+// t: s in the written sound. raw: the file's key (to find its note-off), key: the key drawn. role: -1 a piano's (the
+// hands found later), 0 the main manual (the Hauptwerk, a Tonewheel's upper), 1 the Pedal, 2 the Swell (a
+// Tonewheel's lower), 3 the Positiv. rings: the strings ring on under the sustain pedal (a piano). staff: a score's
+// staff (1 the right hand, 2 the left; 0 not known).
+void keysVideoNoteOn(double t, int ch, int raw, int key, int vel, int track, int role, bool rings, int staff = 0);
+// A church organ's key (src/organ.h): div its division (0 Hauptwerk, 1 Swell, 2 Positiv, 3 Pedal), key as played
+// (folded into the manual, the Pedal's octave raised). Its notes make the video a console.
+void keysVideoOrganNote(double t, int ch, int raw, int key, int vel, int track, int div);
+// The organ's registration as its plan draws it (OrganModel::setRegistration's list, presets and all), and its
+// swell box's opening (0 closed .. 1 open).
+void keysVideoRegistration(double t, const std::string& stops);
+void keysVideoSwell(double t, double opening);
+void keysVideoNoteOff(double t, int ch, int raw);
+void keysVideoAllOff(double t, int ch);
+void keysVideoPedal(double t, int ch, int value);  // CC 64
+bool keysVideoHasNotes();
+// A singer's phrase as sung (src/jazzsinger.cc): its sound (pcm, n samples at fs, beginning at t0 s) and its notes'
+// sung times and written pitches (MIDI, cents in). The pitch it sang is heard from the sound every 6 ms within
+// 3.5 semitones of each note's (so no octave is mistaken): the video draws it as a line falling onto the piano
+// with the keys' notes, at its place in the piano's scale, the vibrato a wave, a scoop or a glide as sung, its
+// width by the voice's level.
+struct KeysSungSpan { double at, len, midi; };
+void keysVideoSungPhrase(uint32_t singer, const float* pcm, size_t n, double t0, double fs, const std::vector<KeysSungSpan>& notes);
+
+// The video: frames piped to ffmpeg with the sound; words: a karaoke .ass to burn in (a plain path; "": none),
+// wordsTop: its highest row's top (of 1080). True if written.
+bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::string& words, int wordsTop);
+
+}  // namespace pajupilli

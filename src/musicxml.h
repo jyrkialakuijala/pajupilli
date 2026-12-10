@@ -35,6 +35,9 @@ bool isMusicXml(const std::string& path);
 // Reads the score and writes it as a Standard MIDI File (format 1, a track a part). false: err says why.
 // log: a line or two on what was read (the form, the parts).
 // era: the style of its composer's time ("baroque", "classical", "romantic"; "" not known), from the name.
+// The staff (1 the top) a note-on of the last score written came from, by its channel, tick and key; 0: not known
+// (-out_mp4's hands: src/keysvideo.h).
+int scoreStaff(int ch, uint64_t tick, int key);
 bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::string* err, std::string* log, std::string* era = nullptr);
 
 // The era of a composer by name ("baroque", "classical", "romantic"; "": not one known).

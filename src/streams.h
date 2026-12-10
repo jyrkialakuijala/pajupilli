@@ -260,6 +260,9 @@ enum class Stream : uint16_t {
   kChoirDeal = 250,  // choir.cc Ensemble::initChoir (a choir's dealing: its seats' habits of entry, the scatter of its entries and velocities; by the choir's number in the run. Was a bare 2027 in every choir: two choirs at once drew the same)
   kFileVibPlace = 251,  // midifile.cc the long notes' vibrato placed (which are plain, their delays' spread; was a bare 4243)
   kBowedChordPlan = 252,  // midifile.cc planBowedChords (a solo bowed part's chords: which are broken, rolled, pressed through; by the part. Was a hand-composed (4127 << 32) | id)
+  kVideoPaper = 253,
+  kSingerCrack = 254,  // sing_registers.cc registerPlan (the break school's cracks: which notes near the ridge crack, when and how long; by the singer)  // keysvideo.cc keysVideoRender (-out_mp4's falling notes: the background's fixed matte grain, once a video)
+  kBowGrace = 254,  // bassinst.cc BowPlayer: each new stroke's start, its hair's roll, its place's settling, its time (PJ_BOW_GRACE; by the voice)
 };
 
 }  // namespace pajupilli

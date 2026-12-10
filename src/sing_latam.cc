@@ -13,22 +13,15 @@
 #include "knob.h"
 #include "lyrics_iberian.h"
 #include "rng.h"
+#include "singermanner_data.h"
 
 namespace pajupilli {
 namespace {
 
-// The manners' numbers. The level and the range are against the default manner on the same notes; the breath in
-// the tone is the line's air row (the folds parted by 1 + 0.6 x it); the larynx against the classical school's.
-//                          kind                 name        dB   range  air   adduct larynx release near
-const LatamManner kManners[] = {
-    {LatamKind::kBossa,    "bossa nova",   -9.0f, 0.30f, 0.35f, 1.00f, -0.5f, 0.22f, 8.0f},
-    {LatamKind::kSamba,    "samba",        -1.5f, 0.75f, 0.00f, 0.95f, -0.5f, 0.20f, 2.0f},
-    {LatamKind::kBolero,   "bolero",       -3.5f, 0.80f, 0.12f, 1.00f, -0.3f, 0.45f, 4.0f},
-    {LatamKind::kRanchera, "ranchera",      2.5f, 1.20f, 0.00f, 0.93f, -0.2f, 0.30f, 0.0f},
-    {LatamKind::kTango,    "tango canción", 0.0f, 1.45f, 0.00f, 0.95f, -0.3f, 0.25f, 2.0f},
-    {LatamKind::kHuayno,   "huayno",        1.0f, 0.80f, 0.00f, 0.88f, -0.7f, 0.18f, 0.0f},
-    {LatamKind::kYaravi,   "yaraví",       -4.0f, 0.70f, 0.10f, 1.00f, -0.4f, 0.50f, 2.0f},
-};
+// The manners' numbers: singer/manners/*.manner, compiled into src/singermanner_data.h (kLatamManners). The level
+// and the range are against the default manner on the same notes; the breath in the tone is the line's air row (the
+// folds parted by 1 + 0.6 x it); the larynx against the classical school's.
+const auto& kManners = kLatamManners;
 
 std::string lowered(const std::string& s) {
   std::string out = " ";
@@ -92,11 +85,7 @@ void bump(LatamPlan* p, std::vector<std::pair<double, float>> pts) {
 LatamManner latamByName(const std::string& asked) {
   std::string a = lowered(asked);
   a = a.substr(1, a.size() - 2);
-  const std::pair<const char*, LatamKind> names[] = {
-      {"bossa", LatamKind::kBossa}, {"bossa nova", LatamKind::kBossa}, {"bossanova", LatamKind::kBossa}, {"samba", LatamKind::kSamba},
-      {"mpb", LatamKind::kSamba}, {"bolero", LatamKind::kBolero}, {"ranchera", LatamKind::kRanchera}, {"mariachi", LatamKind::kRanchera},
-      {"tango", LatamKind::kTango}, {"huayno", LatamKind::kHuayno}, {"andean", LatamKind::kHuayno}, {"yaravi", LatamKind::kYaravi},
-      {"yaraví", LatamKind::kYaravi}};
+  const auto& names = kLatamNames;  // (singer/manners/*.manner: names)
   for (const auto& [nm, k] : names)
     if (a == nm)
       for (const LatamManner& m : kManners)

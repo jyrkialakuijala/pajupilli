@@ -41,7 +41,8 @@
 // opening in a falsetto that lets air through), PJ_REG_M2_PRESS (1: x the breath's pressure in the thin
 // mechanism), PJ_REG_HEAD_SQ (1: the squeeze of a full head voice), PJ_YODEL_NATURAL (0; 1: a yodel's notes on the
 // alphorn's natural scale over the part's last note as the tonic, the fourth the alphorn-fa, +51 cents;
-// PJ_YODEL_TONIC: the tonic's pitch class 0-11 instead), PJ_REG_LOG (1: every note's mechanism on stderr).
+// PJ_YODEL_TONIC: the tonic's pitch class 0-11 instead), PJ_REG_LOG (1: every note's mechanism on stderr),
+// PJ_REG_CRACK (0.15: the break school's chance that a note near the ridge cracks; 0: never; SingerDesign.md 3.5).
 #ifndef PAJUPILLI_SING_REGISTERS_H_
 #define PAJUPILLI_SING_REGISTERS_H_
 
@@ -66,6 +67,7 @@ struct RegisterPlan {
     bool flip = false; // the change is a flip, heard (else a join that is not)
     float kick = 0;    // an overshoot of the pitch added at a flip (cents, in the flip's direction; the folds make their own)
     float close = 0;   // + the thin mechanism's squeeze on this note (a low note's)
+    float crackAt = -1, crackS = 0;  // a crack: the voice in the other mechanism from crackAt s into the note for crackS s (< 0: none)
   };
   std::vector<Note> note;
   float headSq = 1;     // the thin mechanism's squeeze (about 1: closing fully; 0: a falsetto)
@@ -74,6 +76,7 @@ struct RegisterPlan {
   float sqPerDb = 0.12f;  // the thick fold's squeeze by the level: 0.12 the slope as measured (0.085 a dB), 0 none
   float woman = 0;
   int flips = 0;        // how many of the notes begin with a flip
+  int cracks = 0;       // how many crack (the break school's, near the ridge)
 };
 
 // What a voice is, for the plan: its name, its two pivots (the crossover zone's ends, Hz) and where it lies between
@@ -86,7 +89,7 @@ struct RegisterVoice { const char* name; float kneeHz, knee2Hz, woman; };
 // the singing style is a classical one (Baroque, Classical, Romantic). Says what it chose on stderr.
 std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, const std::vector<std::pair<int, int>>& phrases,
                                                  const std::vector<std::string>& text, const std::string& about, bool classical,
-                                                 const RegisterVoice& voice);
+                                                 const RegisterVoice& voice, uint32_t singer = 0);
 
 // One point of the voice's line: tin s into the note's sung part (len s long), the level meant there wantDb (dB
 // against the voice's mezzo forte).
@@ -101,6 +104,9 @@ float registerPitchSpeed();
 
 // Whether the words are a yodel's syllables (jo, ho, hol, di, ri, li, lü, ü ...), and why.
 bool yodelSyllables(const std::vector<std::string>& text, std::string* why);
+// Whether the piece is a yodel by its name (about: the title and names) or its syllables, as registerPlan finds it
+// (PJ_SINGER_YODEL 1: always, 0: never).
+bool yodelPiece(const std::string& about, const std::vector<std::string>& text);
 
 }  // namespace pajupilli
 

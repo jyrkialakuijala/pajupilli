@@ -2062,6 +2062,32 @@ void setOrganTemperament(OrganTemperament t) { gTemperament = t; }
 double temperamentCentsOf(OrganTemperament t, int midi) { return temperamentOf(t, midi); }
 double organTuningLookAhead() { return gTemperament == kJyrkiHeuristic ? knob("PJ_JI_AHEAD_MS", 150) * 1e-3 : 0.0; }
 const char* organDispositionName() { return gDisposition == 1 ? "after Janakkala, Porthan 1993" : "the large organ"; }
+std::vector<OrganStopInfo> organStopList() {
+  std::vector<OrganStopInfo> out;
+  for (const Stop& st : kStops) {
+    if (!ofThisOrgan(st)) continue;
+    bool seen = false;
+    for (const OrganStopInfo& o : out) seen = seen || o.token == st.token;
+    if (!seen) out.push_back({st.token, int(st.div), st.ratio, isReed(st.fam)});
+  }
+  return out;
+}
+std::vector<std::string> organRegistrationTokens(const std::string& list) {
+  std::vector<std::string> toks;
+  for (size_t at = 0; at <= list.size();) {
+    const size_t e = std::min(list.find(',', at), list.size());
+    std::string tok = list.substr(at, e - at);
+    for (const Preset& pr : kPresets)
+      if (tok == pr.name) tok = pr.stops;
+    for (size_t b = 0; b <= tok.size();) {
+      const size_t f = std::min(tok.find(',', b), tok.size());
+      if (f > b) toks.push_back(tok.substr(b, f - b));
+      b = f + 1;
+    }
+    at = e + 1;
+  }
+  return toks;
+}
 namespace {
 const struct { const char* name; OrganTemperament t; const char* shown; } kTunings[] = {
     {"jyrki-spectral", kJyrkiSpectral, "jyrki-spectral (adaptive, by the pipes' partials)"},

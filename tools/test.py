@@ -10985,6 +10985,148 @@ def russian_lyrics():
           ' '.join(traced(r)))
 
 
+def singer_origins():
+    """Who allowed each gesture of the singer's line (SingerDesign.md 3.3, 6.4; 17 step 5): every gesture carries its
+    origin. In jazz the play's level moves and a man's vibrato placement are the singer's licence, opened by the style;
+    in the Lied's style the play's moves are said to be outside the licence, and PJ_SINGER_PLAY_LICENCE=1 leaves them
+    out (no licence gesture left); read from PJ_SINGER_ORIGINS before the sound."""
+    import re
+    phrase = [('C', 5, 'la'), ('D', 5, 'la'), ('E', 5, 'la'), ('G', 5, 'la'), ('E', 5, 'la'), ('D', 5, 'la'), ('C', 5, 'la'), (None, 0, None)]
+    body = ''
+    for m in range(8):
+        notes = ''.join('<note><rest/><duration>4</duration></note>' if st is None else
+                        '<note><pitch><step>%s</step><octave>%d</octave></pitch><duration>4</duration><lyric><syllabic>single</syllabic><text>%s</text></lyric></note>' % (st, o, tx)
+                        for st, o, tx in phrase[(m % 2) * 4:(m % 2) * 4 + 4])
+        body += '<measure number="%d">' % (m + 1) + ('<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>'
+                '<clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="96"/></direction>' if m == 0 else '') + notes + '</measure>'
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>Lied</work-title></work><part-list><score-part id="P1">'
+           '<part-name>Voice</part-name></score-part></part-list><part id="P1">%s</part></score-partwise>' % body)
+    def origins(path, env):
+        e = dict(os.environ); e.update({'PJ_SINGER_ORIGINS': '1', 'PJ_ORNAMENTS': '0', **env})
+        pr = subprocess.Popen([FLUTE, '-play', path, '-room', 'dry', '-o', os.devnull], stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True, env=e, cwd=ROOT)
+        got = None
+        try:
+            for line in pr.stderr:
+                if line.startswith('singer origins'):
+                    got = line.strip(); break
+        finally:
+            pr.kill(); pr.wait()
+        return got or ''
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'lied.musicxml')
+        open(path, 'w').write(xml)
+        r = {k: origins(path, env) for k, env in (('jazz', {'PJ_SINGER_STYLE': 'jazz'}), ('lied', {'PJ_SINGER_STYLE': 'romantic'}),
+                                                  ('gated', {'PJ_SINGER_STYLE': 'romantic', 'PJ_SINGER_PLAY_LICENCE': '1'}))}
+    lic = lambda s: int(m.group(1)) if (m := re.search(r' licence (\d+)', s)) else 0
+    ok = (lic(r['jazz']) > 0 and 'not in the licence' not in r['jazz'] and 'convention' in r['jazz']
+          and lic(r['lied']) > 0 and 'not in the licence' in r['lied'] and lic(r['gated']) == 0 and 'not in the licence' not in r['gated'])
+    check('singer origins: jazz\'s licence gestures are in its licence; the Lied\'s play is said to be outside it, and PJ_SINGER_PLAY_LICENCE=1 leaves none',
+          ok, ' | '.join(r.values()))
+
+
+def singer_never_vibrato():
+    """No vibrato where the style forbids one (SingerDesign.md 13: "vibrato under 15 cents where forbidden"; 17 step 5):
+    a style's never.vibrato_c holds the vibrato's extent under it after every manner (PJ_SINGER_NEVER_VIB_C, the
+    check's limit, 10 cents): a held A4 in the Lied's style swings under 15 cents either side with it, over 20 without."""
+    import numpy as np
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>Lied</work-title></work><part-list><score-part id="P1">'
+           '<part-name>Voice</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths></key>'
+           '<time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="60"/></direction>'
+           '<note><pitch><step>A</step><octave>4</octave></pitch><duration>16</duration><type>whole</type><lyric><syllabic>single</syllabic><text>la</text></lyric></note></measure>'
+           '<measure number="2"><note><pitch><step>F</step><octave>4</octave></pitch><duration>16</duration><type>whole</type><lyric><syllabic>single</syllabic><text>la</text></lyric></note></measure>'
+           '</part></score-partwise>')
+    def swing(sig, a, b, f0):
+        out = []
+        for t in np.arange(a, b, 0.01):
+            i = int(t * 48000); w = sig[i:i + 2400]
+            if len(w) < 2400: break
+            w = w * np.hanning(2400)
+            ac = np.fft.irfft(np.abs(np.fft.rfft(w, 16384)) ** 2)
+            l0, l1 = int(48000 / (1.1 * f0)), int(48000 / (0.9 * f0)) + 1
+            k = l0 + int(np.argmax(ac[l0:l1]))
+            dk = (ac[k - 1] - ac[k + 1]) / (2 * (ac[k - 1] - 2 * ac[k] + ac[k + 1]) + 1e-20)
+            out.append(1200 * np.log2(48000 / (k + dk) / f0))
+        c = np.array(out)
+        if len(c) < 20: return 0.0
+        c = c - np.convolve(c, np.ones(31) / 31, mode='same')  # (the swing round its own slow line)
+        c = c[15:-15]
+        return float(np.percentile(np.abs(c), 95))
+    res = {}
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'lied.musicxml')
+        open(path, 'w').write(xml)
+        for name, extra in (('free', {}), ('never', {'PJ_SINGER_NEVER_VIB_C': '10'})):
+            f = os.path.join(d, name + '.f32')
+            r = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')],
+                    env={'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_STYLE': 'romantic', 'PJ_SINGER_ADDS': '1', 'PJ_SINGER_DUMP': f, **extra})
+            sig = np.fromfile(f, dtype=np.float32).astype(float) if os.path.exists(f) else np.zeros(1)
+            on = [float(l[l.index('landmark '):].split()[2]) for l in r.stderr.splitlines() if 'landmark ' in l]
+            res[name] = (swing(sig, 1.0, 3.6, 440.0), r.stderr.count('vibrato held under'))
+    check('singer never vibrato: a style\'s vibrato limit (PJ_SINGER_NEVER_VIB_C 10) keeps a held A4 under 15 cents either side; free, over 20',
+          res['never'][0] < 15 and res['free'][0] > 20 and res['never'][1] > 0, f'95th percentile of the swing: free {res["free"][0]:.1f} c, limited {res["never"][0]:.1f} c ({res["never"][1]} notes held under)')
+
+
+def singer_ornament_licence():
+    """The director's ornaments asked of the singer's licence (SingerDesign.md 6.4, 6.5; 17 step 5): on a sung part
+    the style's ornament layer decides. The Romantic file (as written) takes none, the Classical (conventions only,
+    0.3 a phrase) no more than its density over the part's phrases, the Baroque (expected variation, 1 a phrase)
+    more, jazz (improvised) all; PJ_SINGER_ORN_LICENCE=0: all, as before. Read from the log before the sound."""
+    import re
+    # (sixteen two-bar phrases, each falling a step onto a long last note: the cadential trill's and the
+    # appoggiatura's places; the director's chances x3)
+    notes = []
+    for ph in range(16):
+        top = [('E', 5), ('G', 5), ('F', 5), ('A', 5)][ph % 4]
+        seq = [top, ('D', 5), ('C', 5)]
+        notes += [(seq[0], 4, 'la'), (seq[1], 4, 'la'), (seq[2], 8, 'la'), (None, 0, None)]
+    meas, cur, mi = [], '', 1
+    beat = 0
+    for (pc, q, tx) in notes:
+        if pc is None:
+            cur += '<note><rest/><duration>%d</duration></note>' % 16
+            beat += 16
+        else:
+            cur += '<note><pitch><step>%s</step><octave>%d</octave></pitch><duration>%d</duration><lyric><syllabic>single</syllabic><text>%s</text></lyric></note>' % (pc[0], pc[1], 4 * q, tx)
+            beat += 4 * q
+        if beat >= 32:
+            meas.append(cur); cur, beat = '', 0
+    if cur: meas.append(cur)
+    body = ''
+    for i, mm in enumerate(meas):
+        body += '<measure number="%d">' % (i + 1) + ('<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>'
+                '<clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="72"/></direction>' if i == 0 else '') + mm + '</measure>'
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>Canzonetta</work-title></work><part-list><score-part id="P1">'
+           '<part-name>Voice</part-name></score-part></part-list><part id="P1">%s</part></score-partwise>' % body)
+    def taken(path, env):
+        e = dict(os.environ); e.update({'PJ_ORNAMENTS': '3', **env})
+        pr = subprocess.Popen([FLUTE, '-play', path, '-style', 'classical', '-o', os.devnull], stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True, env=e, cwd=ROOT)
+        got, written = None, None
+        try:
+            for line in pr.stderr:
+                mm = re.search(r"ornament licence, (\w+): (\d+) of the director's (\d+) ornaments on the sung part taken, (\d+) at most over its (\d+) phrases", line)
+                if mm: got = (mm.group(1), int(mm.group(2)), int(mm.group(3)), int(mm.group(4)), int(mm.group(5)))
+                mw = re.search(r'the ornaments written in: (\d+)', line)
+                if mw: written = int(mw.group(1))
+                if 'rendering' in line or 'voice-lead 1' in line or (got and written is not None): break
+        finally:
+            pr.kill(); pr.wait()
+        return got, written
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'canzonetta.musicxml')
+        open(path, 'w').write(xml)
+        res = {k: taken(path, env) for k, env in (('romantic', {'PJ_SINGER_STYLE': 'romantic'}), ('classical', {'PJ_SINGER_STYLE': 'classical'}),
+                                                  ('baroque', {'PJ_SINGER_STYLE': 'baroque'}), ('jazz', {'PJ_SINGER_STYLE': 'jazz'}),
+                                                  ('off', {'PJ_SINGER_STYLE': 'romantic', 'PJ_SINGER_ORN_LICENCE': '0'}))}
+    g = {k: v[0] for k, v in res.items()}
+    w = {k: v[1] or 0 for k, v in res.items()}
+    ok = (g['romantic'] and g['romantic'][1] == 0 and g['romantic'][2] >= 8 and w['romantic'] == 0
+          and g['classical'] and 1 <= g['classical'][1] <= max(1, round(0.3 * g['classical'][4])) and w['classical'] == g['classical'][1]
+          and g['baroque'] and g['classical'][1] < g['baroque'][1] <= g['baroque'][4]
+          and g['jazz'] is None and w['jazz'] == g['romantic'][2] and g['off'] is None and w['off'] == g['romantic'][2])
+    check('singer ornament licence: Romantic takes none of the director\'s ornaments on the sung part, Classical no more than 0.3 a phrase, Baroque more, '
+          'jazz and PJ_SINGER_ORN_LICENCE=0 all of them', bool(ok), f'{g} written {w}')
+
+
 def singer_styles():
     """The singer's styles as files (SingerDesign.md 9.2; 17 step 5): singer/styles/*.style compiled into
     src/singerstyle_data.h with the licence checked; what a style never adds, measured in the sound: in the Lied's
@@ -12941,7 +13083,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singers_together, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singers_together, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

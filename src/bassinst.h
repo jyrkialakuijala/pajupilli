@@ -333,7 +333,8 @@ class BowPlayer : public BassPlayer {
   int body_[4] = {64, 64, 64, 64}, curBody_ = 0;  // (the note's body velocity, bodyNext: the bow's speed let go to it after the attack)
   double bodyT_[4] = {1e9, 1e9, 1e9, 1e9};        // (s since that note's key)
   double speed_[4] = {}, dist_[4] = {0.1, 0.1, 0.1, 0.1};
-  double heardT_[4] = {}, lean_[4] = {};  // the ear on the surface sound: its time listened, the lean (BassSpec::slipEar)
+  double heardT_[4] = {}, lean_[4] = {};
+  double earRate_[4] = {}, earStep_[4] = {};  // (the ear's last judged rate and its last move, PJ_SLIP_EAR_TRY)  // the ear on the surface sound: its time listened, the lean (BassSpec::slipEar)
   unsigned heardN_[4] = {}, heardRel_[4] = {};  // releases heard; the string's count when last looked
   double sinceTurn_ = 1e9;  // s since the bow last turned where its hair ran out
   double strokeT_[4] = {};     // s since the stroke (or its last change of direction) began
@@ -390,6 +391,16 @@ class BowPlayer : public BassPlayer {
   double sinceOff_ = 1e9, lastOwn_ = -1;
   int legno_ = 0;
   int hist_[2] = {-1, -1};
+  // (the finger kept down, PJ_BOW_KEEPDOWN: a string the bow left in a quick passage ringing on, its key, how long,
+  // the hand's place then; the last keys' spacing; each string's key as last stopped)
+  int kept_[4] = {-1, -1, -1, -1}, keptHand_[4] = {}, fingerKey_[4] = {-1, -1, -1, -1};
+  double keptT_[4] = {}, lastIoi_ = 1e9;
+  bool keptSlow_[4] = {}, keptOk_[4] = {};  // (a slow line's kept finger: waiting for the next key's judgement, judged)
+  bool keepDown() const;
+  bool keep(int s);
+  void unkeep(int s);
+  int pedalKey_ = -1, pedalN_ = 0;  // (an open string's pedal, PJ_BOW_PEDAL: its key, how many times it came)
+  bool lastPedal_ = false;          // (... the last key was it)
   bool keepBow_ = false, rico_ = false;
   // (the director's palette for the phrase, kCueStrokes: whether stroke `bit` may be used; no director: every one)
   bool asks(int bit) const {
@@ -439,6 +450,11 @@ class BowPlayer : public BassPlayer {
   unsigned dsRelLo_ = 0, dsRelHi_ = 0;
   bool dsListened_ = true;
   StopHand stop_;
+  Rng graceRng_{streamSeed(Stream::kBowGrace)};  // (PJ_BOW_GRACE's draws: seed() gives each voice its own)
+  double graceT_[4] = {}, graceDist_[4] = {}, graceRoll_[4] = {};
+  double fall_[4] = {};
+  double catchT_[4] = {}, catchP_[4] = {};  // (PJ_BOW_CATCH: the start's extra weight that sets the string going, its time and amount)
+  bool graceHeard_[4] = {};  // (the ear's leaning during the elegant start let go)  // (PJ_BOW_FINGERFALL: the finger's knock waiting for the bow to be set on, m)  // (each string's elegant start: its time, place, roll)
   Rng dsRng_{streamSeed(Stream::kBowDoubleStops)};  // (its own stream: a chord leaves the single notes' draws as they were)
 };
 

@@ -25,7 +25,7 @@ constexpr float kFoldRestPressed = -0.15f; // ag 0: pressed shut (vibration stop
 // "hands" where readers are 3-13 dB under or voiceless (INPUT.md
 // 2026-10-31). Real folds stop phonating well before 0.3 cm^2. From
 // kAgBreathy (a voiced h) the rest grows smoothly to this.
-const float kFoldRestOpen = param("kFoldRestOpen", 5.1333594f);  // (1.5 with STRING_REST 0.047 left the folds vibrating in f, a pitch swoop 126 -> 82 Hz through the f of "different", Jyrki: "a swirp", 2026-11-02)
+const float kFoldRestOpen = param("kFoldRestOpen", 5.441361f);  // (1.5 with STRING_REST 0.047 left the folds vibrating in f, a pitch swoop 126 -> 82 Hz through the f of "different", Jyrki: "a swirp", 2026-11-02)
 // f0 of the fold model at tension 1: the tension mapping q = target / this.
 // 155 is the two-mass model's; the string folds (the default source,
 // STRING_F0 105.7) sound at about 128 Hz at q = 1 under the tract's load and
@@ -40,7 +40,7 @@ const float kFoldRestOpen = param("kFoldRestOpen", 5.1333594f);  // (1.5 with ST
 // kMaleF0 / kFemaleF0 by 0.83 / 0.81 (ref/opt/lab/BUG-PITCH/keep.params).
 const float kFoldNaturalF0 = param("PITCH_NATURAL_F0", 131.73791f);
 const float kPitchControl = param("PITCH_CONTROL", 0.290041877f);     // per cycle: share of pitch error corrected
-const float kPitchLearnVib = param("kPitchLearnVib", 96.12729f);     // flow fluctuation (cm^3/s) needed to learn (100 before 2026-11-02)
+const float kPitchLearnVib = param("kPitchLearnVib", 101.89493f);     // flow fluctuation (cm^3/s) needed to learn (100 before 2026-11-02)
 const float kPitchCorrMin = param("kPitchCorrMin", 0.5f), kPitchCorrMax = param("kPitchCorrMax", 2.0f);  // (0.7-1.4 pinned the string folds half an octave low, 2026-11-02)  // the tension correction's range
 // Tract load on the folds: each formant mode turns the flow into pressure
 // above the glottis (physically the coupling is 30-100x stronger; see

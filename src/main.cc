@@ -48,6 +48,7 @@
 #include "live.h"
 #include "player.h"
 #include "keysout.h"
+#include "keysvideo.h"
 #include "reed.h"
 #include "room.h"
 #include "vmath.h"
@@ -525,7 +526,11 @@ const char kUsage[] =
     "  -o FILE.wav         write the sound (48 kHz)\n"
     "  -out_mp4 FILE.mp4   write FILE.wav, then a video of it over pajupilli.png, with the words a singer\n"
     "                      sang karaoke style (FILE.ass; PJ_KARAOKE=0: without) (needs ffmpeg;\n"
-    "                      the image is looked for beside the program, then in this folder)\n"
+    "                      the image is looked for beside the program, then in this folder); with\n"
+    "                      piano, harpsichord or organ parts their notes falling onto a keyboard\n"
+    "                      instead, the words under it (PJ_NOTES=0: the still image; PJ_NOTES_THEME\n"
+    "                      slate, ivory, parchment, sage, night, walnut; PJ_NOTES_FALL 3.2 s;\n"
+    "                      PJ_NOTES_FPS 60; PJ_NOTES_TITLE 7 s, 0 none; PJ_NOTES_GLOW 0 none)\n"
     "  -secs S             note length (default 1)\n"
     "  -dyn D              dynamics 0 (piano) .. 1 (forte), default 0.5\n"
     "  -dump FILE          with -note: raw float32 window pressure\n"
@@ -1256,7 +1261,8 @@ std::string findLogo() {
 // white when the one before is done (3 s before its first syllable at most), each syllable fills with gold from
 // left to right through its own sung time; the line to come waits under it,
 // smaller and grey. Returns the file written, empty: no words were sung (or PJ_KARAOKE=0).
-std::string writeKaraoke(const std::string& wav) {
+std::string writeKaraoke(const std::string& wav, int* wordsTop) {
+  *wordsTop = 1080;
   if (const char* e = std::getenv("PJ_KARAOKE"))
     if (!std::strcmp(e, "0")) return "";
   // The singers with words, from the highest (by their notes' middle); a lead's harmony singers sing its syllables
@@ -1463,6 +1469,7 @@ std::string writeKaraoke(const std::string& wav) {
     const int step = int(std::lround(size * 1.42));
     // (... and many rows, a fugue's entries: begun higher, so that the lowest stays on the picture)
     const int top = std::min(depth <= 1 ? 770 : depth <= 4 ? 750 : 725, 1045 - int(depth) * step);
+    *wordsTop = std::min(*wordsTop, top + int(base[k]) * step - size / 4);
     // (who sings a row: a section whole, of those of it that sing in this window, by its letter alone; no names
     // where one row is every section's)
     std::vector<char> sings(singers.size(), 0);
@@ -1532,14 +1539,17 @@ std::string writeKaraoke(const std::string& wav) {
 // The still logo with the sound under it, and the words where a singer sang some. (ffmpeg is run directly: no shell
 // to read the file names.)
 bool makeVideo(const std::string& wav, const std::string& mp4) {
-  const std::string logo = findLogo();
+  // (the keyboard parts' falling notes, when there were some: src/keysvideo.h)
+  const bool keys = keysVideoHasNotes();
+  const std::string logo = keys ? std::string("-") : findLogo();
   if (logo.empty()) {
     std::fprintf(stderr, "-out_mp4: pajupilli.png not found; the sound is in %s\n", wav.c_str());
     return false;
   }
   // (the words: the filter is given the file by a name of plain letters in the temporary folder, a link to it, so
   // that nothing in the sound's own name needs the filter's escaping)
-  const std::string words = writeKaraoke(wav);
+  int wordsTop = 1080;
+  const std::string words = writeKaraoke(wav, &wordsTop);
   std::string vf = "scale=1080:1080,format=yuv420p", link;
   if (!words.empty()) {
     char real[PATH_MAX];
@@ -1550,6 +1560,11 @@ bool makeVideo(const std::string& wav, const std::string& mp4) {
     unlink(link.c_str());
     if (plain && realpath(words.c_str(), real) && symlink(real, link.c_str()) == 0) vf = "scale=1080:1080,ass=" + link + ",format=yuv420p";
     else { std::fprintf(stderr, "-out_mp4: the words could not be given to ffmpeg; the video is without them (%s has them)\n", words.c_str()); link.clear(); }
+  }
+  if (keys) {
+    const bool ok = keysVideoRender(wav, mp4, link, wordsTop);
+    if (!link.empty()) unlink(link.c_str());
+    return ok;
   }
   const char* args[] = {"ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
                         "-loop", "1", "-framerate", "30", "-i", logo.c_str(), "-i", wav.c_str(),
@@ -1605,6 +1620,7 @@ int main(int argc, char** argv) {
     break;
   }
   const std::time_t started = std::time(nullptr);
+  if (!mp4.empty() && knob("PJ_NOTES", 1) > 0) keysVideoEnable(true);  // (the keyboards' falling notes: src/keysvideo.h)
   args.push_back(nullptr);
   const int code = run(argc, args.data());
   if (code != 0 || mp4.empty()) return code;

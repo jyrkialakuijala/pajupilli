@@ -247,6 +247,30 @@ A change with no entry here is a mistake.
   Here: the lead singer's and sing_line's tests pass; voice_oohs's onset check fails as before. The German line and
   the m/n/ng line sung, old against new: levels -0.6 and 0.0 dB. Listening:
   `listen/1209/knobs1006-{de,nasal}-{before,after}.wav`. Heard: "sounds ok" (2026-12-09): kept.
+- 38 more 2026-12-10 (the author: "copy puhuja knobs here"): the values of puhuja's `a423571` (knobs 1007-1033 and
+  LINE_V0_APH probed down: 26 moved), `3ab22a6` (knobs 1034-1038 and LINE_V0_APH further down: 9 moved; LINE_V0_APH
+  0.800 -> 0.656 -> 0.619, -23 % from its start, its leash widened to 0.3 on the owner's word) and `09815b1` (knobs
+  1042-1045: kLungPressureSpent 0.821 -> 0.774, LINE_H_OPEN_MIX 0.358 -> 0.337, LINE_VQF_12_AOR 0.201 -> 0.213),
+  copied by name, in order: each changed knob's old value checked equal to this copy's first (all 38). Files:
+  larynx.cc, line.cc, puhuja.cc, string.cc, tuned_defaults.h. Not taken: `b64fa38` (puhuja's nose drawn on seed 2
+  by default: this copy draws each voice its own nose, 2026-12-07), and the ports from this copy (`ffd6f92`, `d64219d`,
+  `f42b24b`, `79cd25a`, `2a4e636`), which are this copy's already; its uncommitted LINE_LEN_GLIDE and LINE_VELUM_GLIDE
+  still not taken. Checked: of the 3890 knobs this copy holds, every one equals puhuja's `09815b1` but this copy's own
+  (STRING_BULGE, STRING_BULGE_HZ). Motivation as above. Judged by: puhuja's search on speech (not an independent gate;
+  09815b1's on the seed-2 nose, which this copy does not use; puhuja's last check, after 1000 knobs, still +205 words
+  against the start, pairs -209.5). Here: the lead singer's and sing_line's tests pass; voice_oohs's onset check fails
+  as before. The German line and the m/n/ng line sung, old against new: levels +0.04 and -0.03 dB. Listening:
+  `listen/1210/knobs1045-{de,nasal}-{before,after}.wav`. Heard: "those are ok" (2026-12-10): kept.
+- 92 more 2026-12-10, 94 values (the author: "copy knobs from ~/puhuja/"): the values of puhuja's `4e381dc` (knobs 1046-1083:
+  38 moved) and `4f2aeab` (knobs 1084-1138: 54 moved; its check after 1100 knobs: dictionary +351, pairs -68, total
+  +283 words against the start, after 1000 +205), both found on puhuja's seed-2 nose, which this copy does not use.
+  Copied by name, in order: each changed value's old one checked equal to this copy's first (all 94; LINE_Z_FRIC and
+  LINE_R_REL_AC stand twice, both places changed). Files: english.cc, puhuja.cc, string.cc, tuned_defaults.h.
+  Nothing but knob values changed upstream in these commits. Checked: every knob this copy holds equals puhuja's
+  `4f2aeab` but this copy's own (STRING_BULGE, STRING_BULGE_HZ). Motivation as above. Judged by: puhuja's search on
+  speech (not an independent gate). Here: the lead singer's and sing_line's tests pass; voice_oohs's onset check
+  fails as before. The German line and the m/n/ng line sung, old against new: levels +0.05 and +0.12 dB. Listening:
+  `listen/1210/knobs1138-{de,nasal}-{before,after}.wav`. Heard: "sound is ok" (2026-12-10): kept.
 
 ## How it is built
 
@@ -1025,6 +1049,30 @@ What to try in speech.
   groups pass; voice_oohs's onset check fails as before. Not heard yet.
 - For puhuja: speech's micro-intonation keyframe could stand at a time in ms rather than a share of the vowel,
   and the pitch spline could be monotone for every voice (a rise over syllables then never overshoots either).
+
+### 2026-12-10: fry as a field of the expression line
+- Motivation: the singer's design (SingerDesign.md 3.5, step 6) has the vocal fry (M0) as a mechanism of its own:
+  a popular singer's creaky onset and creaky release, and the creak of a bass under his range (the oktavist's
+  Strohbass). Speech's creak is planned by the phrase (LINE_CREAK_*, CREAK_END_*) and cannot be asked at a chosen
+  moment of a note.
+- Change: puhuja.h, `Synth::Expr::fry` (0 .. 1, interpolated like the other fields, `exprFry_`); puhuja.cc, after
+  `setDiplo`'s subharmonic: x fry, the creak's irregularity + LINE_CREAK_JITTER x LINE_FRY_IRR (1.5), alternate
+  cycles' pressure +-LINE_FRY_DIPLO (0.35), per-cycle tension and pressure deviations LINE_FRY_JIT (0.04) and
+  LINE_FRY_SHIM (0.15), the breath x (1 - LINE_FRY_PS, 0.45), the medial squeeze + LINE_FRY_SQ (0.8), the thin
+  mechanism let go. Only with an expression line and fry over 0.001: speech is unchanged.
+- Judged by: a bass's held A2 and E3 at fry 0 / 0.5 / 1: the half-pitch subharmonic -54 / -32 / -21 dB under the
+  fundamental, the alternation's 1.5 f0 partial -48 / -14 / -7 dB, the cycle-to-cycle jitter 0.9 / 2.3 / 5.6 %, the
+  level -0 / -0 / -3 dB at A2 and -0 / -4 / -9 at E3; the pitch 2 % (35 cents) low at full fry. Not yet heard.
+- For puhuja: the same field could carry speech's phrase-end creak (a planned envelope through setExpression).
+
+## 2026-12-10: the first breath held before the first sound
+
+`Synth::setFirstBreath(ms, cm3, holdMs)`: a third, optional argument, the breath held that long after it, silent
+(whole 15 ms stops added to the ones the inhale takes), before the first sound. Motivation: pajupilli's singer takes
+a quick breath through the release of a phrase that ended on t, k, p or d; it came just before the next phrase, at
+the end of a gap of 0.64 s, with 0.45 s of silence between the release and it, and the owner heard the change as "a
+little better but not perfect". The breath now begins at the release and is held until the phrase begins. 0 (the
+default): as before, nothing else changes.
 
 ## The form of an entry
 

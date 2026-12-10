@@ -101,6 +101,8 @@ class SingLine {
   void clear();
   void add(LineGesture g);
   void add(const LineJump& j);
+  // Every gesture on a row so far weighed by k (its strength x k): another's pull added after takes the rest.
+  void scaleRow(LineRow r, float k);
   // A coupling (3.7): gain x (the row `from` - its rest value) added to the row `to`'s target. The rows are
   // solved in an order that has `from` before `to`; a coupling that would close a ring is refused (false).
   bool couple(LineRow from, LineRow to, float gain);
@@ -135,6 +137,10 @@ class SingLine {
 
 // One exact step of tau^2 x'' + 2 zeta tau x' + x = u over h, u and tau held (x, v in and out).
 void lineStep(double* x, double* v, double u, double tau, double zeta, double h);
+
+// A vibrato's extent (cents) as its urge grows from -1 to 1: from 0.5 cents, doubling, then bending into the full
+// extent (src/jazzsinger.cc; the lead singer's and the choir's seats').
+float vibGrown(float extent, float urge);
 
 }  // namespace pajupilli
 

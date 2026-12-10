@@ -60,6 +60,13 @@ bool organTuningByName(const std::string& name, OrganTemperament& t);
 const char* organTuningName();
 int organDisposition();
 const char* organDispositionName();
+// The stops of the organ played (its disposition's), each once, in the table's order (-out_mp4's console:
+// src/keysvideo.h): its token, division (0 Hauptwerk, 1 Swell (Janakkala's Brustwerk), 2 Positiv, 3 Pedal),
+// its pitch as a ratio to 8' (0: a mixture), a reed or not.
+struct OrganStopInfo { std::string token; int div; double ratio; bool reed; };
+std::vector<OrganStopInfo> organStopList();
+// A registration's tokens with its presets expanded (setRegistration's reading).
+std::vector<std::string> organRegistrationTokens(const std::string& list);
 
 // A pipe of either kind (a flue, a reed), one interface.
 struct AnyPipe {

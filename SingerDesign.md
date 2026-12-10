@@ -1255,8 +1255,20 @@ new [O]: a before and after renders the commit before.
      style; the last note sounds its length. The release is laid on the note as it really sounded (the voice
      sings about 7 % shorter than asked) and lengthened to 0.45 s with an even fall: a held vowel now falls
      25 dB over its last 0.25 s before the mouth closes. Not yet heard.
-   - Still to do in this step: the fold and vowel rules as palette rows (the scat styles'), the pitch row (the
-     practised ways). The tongue's and lips' pitch rules wait for the body's rows.
+   - Built 2026-12-10, heard and approved 2026-12-10: the scat styles' fold and vowel rules as palette rows. The folds' closure by
+     the syllable's weight (an accent pressed, an unweighted syllable let apart, a hummed ghost note further) is on
+     the press row as the adduction - 1, and an unweighted syllable's vowel reduced towards the neutral one is on
+     the speech row; both are gestures on the notes, prepared, the folds' arriving in 20 ms and the tongue's in 50
+     (`PJ_SINGER_PALETTE_ROWS`; 0: note by note as before). What needs the vowel's sung length (a quick note's
+     reduction) and the accent's onset (its pulse and opening over the first 40 to 60 ms) stay on the note. On the
+     blues an octave down, the adduction asked goes 0.93 -> 1.17 -> 1.25 into an unweighted syllable where it
+     stepped, and the reduction leaves over 0.1 s.
+   - Left, 2026-12-10: the pitch row for the practised ways (the leave, the arrival, the overshoot between notes).
+     The pitch is the voice's own line through knots at the singer's anchors (CHANGES.md 2026-12-10: monotone, no
+     sinking after a note is reached), practised against the ear (the intonation table) and heard approved; the
+     pitch row carries the wander and what the manners add. Moving the ways onto the row would replace that
+     machinery and its practice; it waits for a reason heard in the singing. The tongue's and lips' pitch rules
+     wait for the body's rows.
 2. **The dynamics:** the body's new controls in puhuja (section 12, row 2), the practice of 5.3 for the mezzo and the
    baritone, the compressor moved to the channel. The ladder, then a messa di voce, then the songs. (H4, H6)
    - Step 1 heard 2026-12-06: "apres_un_reve_line7.wav is good enough, let's take the next step".
@@ -1281,6 +1293,12 @@ new [O]: a before and after renders the commit before.
      `PJ_SINGER_BALANCE_DB` 6 under that. First values; the director's part of the balance (the ensemble's
      levels for a mark's feeling) is not built. Gute Nacht's voice alone is now at its old median (-11.8 for
      -12.3 dB) with a wider spread (quartiles -16.1 .. -7.3 for -16.1 .. -8.6).
+   - Measured 2026-12-10, the director's part of the balance (not built): the voice against the piano, both by the
+     ear's weighting in 0.4 s, the voice as the whole render less one with the singer's fader at 0, where the voice
+     sings (within 6 dB of its median): Gute Nacht +7.4 dB (median), under the piano in 30 of 595 windows, at worst
+     -4.9; Après un rêve +12.7, 5 of 345, -4.2. Where it is under, the piano plays at its usual velocities (33 to 42,
+     median 33): the voice's own soft moments over the steady chords, not an accompaniment pushing up. Nothing given
+     until a song where the ear asks for it.
    - Found on the ladder, 2026-12-07: soft notes were flat, the baritone's A3 71 to 85 cents from pp down, the
      mezzo's A4 26 to 72 (and the old singer's pp wandered +50 to +80). The folds' pitch control neither timed a
      small flow's cycles (mean flow under 5 cm^3/s) nor learned from a small swing (under 3). With
@@ -1682,6 +1700,35 @@ new [O]: a before and after renders the commit before.
        a stop has no short nasal consonant after it; the new nasal vowels have no rows of their own in the
        practised vowel levels (src/singervowel_data.h: the nearest row). Galician, Catalan, Rioplatense,
        Caribbean, African Portuguese: not built.
+   - Built 2026-12-10, heard 2026-12-10 ("got a little better but not perfect"; approved, refined below): **the plosive breath** (6.6). A phrase ending on a word's final t, k, p or d
+     lets its air go out through the release; the breath after it is a quick fill with the mouth open, the belly
+     dropped: in at 1.6 x the usual rate (5.6 l/s) and with no 0.1 s to set out (`PJ_SINGER_PLOSIVE_FILL`, 1.6;
+     1: an ordinary breath). Gute Nacht: 14 of its 30 breaths (after "Nacht", "fort", "Mut" ...), 1.0 to 1.15 l in
+     0.17 to 0.21 s (before, the same air in about 0.4 s); O Mistress Mine and Après un rêve end no phrase so.
+     And the air check's breath inside a phrase counts a place after a word's final t, k, p or d
+     (`PJ_SINGER_AIR_PLOSIVE_PLACE`, 0.8, under the punctuation's 2): in Gute Nacht with the check forced (lungs
+     under 0.5) "fremd | zieh" is such a place, though the middle of the phrase still wins there; at the defaults
+     the three songs need no added breath.
+   - Built 2026-12-10, heard and approved 2026-12-10: **the lungs heard in the tone.** At a high lung volume the trachea pulls the
+     larynx down and the folds lie looser; at a low one they press (measured on singers as the closed quotient
+     against the lung volume). The folds' adduction x 1 + `PJ_SINGER_LUNG_TONE` (0.08) x 2 (fill - 0.5), the fill
+     going down along the phrase from its breath's to what it leaves: in Gute Nacht's ten-second phrase at 114 s
+     (the lungs 0.56 -> 0.33) the folds go from x 1.01 to x 0.97 of their rest, a small pressing towards the
+     phrase's end. 0: not.
+   - Fixed 2026-12-10: **the air plan's flows were every note's most.** The plan asked the dynamics table for a
+     note's level against mezzo forte as if on the table's own scale, where 0 dB is over every key's loudest: every
+     note's flow came out the voice's most (the level log showed the plan's asks, 0.0 and -6.5 dB, out of reach on
+     every key). Now the level is the key's mezzo forte and the step (`mfDb`, as sing() asks it); the base flow,
+     an assumption made with the error in place, 50 -> 100 cm^3/s: the mean flows 105 (Gute Nacht) and 114 cm^3/s
+     (Après un rêve), a trained singer's at mezzo forte, and the loud phrases now take more than the soft (Après
+     un rêve's largest need 2.30 -> 1.53 l, its mean breath 0.36 -> 0.32 s; Gute Nacht's 0.25 -> 0.24 s).
+     `PJ_SINGER_AIR_FLOW_MF=0`: as before.
+   - Built 2026-12-10, not yet heard: **the plosive breath taken at the release** (the owner on the plosive breath,
+     2026-12-10: "got a little better but not perfect"). Found: the quick breath came at the next phrase's door: in
+     Gute Nacht's gaps of 0.64 s the t's release, then up to 0.2 s of silence (in a small probe 0.3 s, and the breath
+     itself not heard), then the breath. Now it begins 0.06 s after the note before ends (`PJ_SINGER_PLOSIVE_AT_S`;
+     0: at the door) and is held until the phrase's first consonant (in the probe: its noise 0.24 s from 40 ms after
+     the release, then 0.1 s quiet): puhuja's first breath takes a hold after it (`Synth::setFirstBreath`'s third argument, src/puhuja/CHANGES.md 2026-12-10).
 4. **The time is the singer's** (section 12, row 1): one sung pass, rehearsal, consonants on their landmarks; the five
    languages' missing sounds; the intelligibility check. (H3, H9, H10)
    - Built 2026-12-08, not yet heard: **the rehearsal is silent, and the phrase is sung once**
@@ -1869,8 +1916,30 @@ new [O]: a before and after renders the commit before.
        soul manner stands back when the knob asks for another.
      - **The choir's smaller vibrato is not laid on an African choir manner's own** (it has its share already).
        It still is on the Russian choir's.
-   - Open of this step: the rehearsal's other checks (6.7: the reach, the written rhythm), the
-     consonants on their landmarks given by the singer instead of learnt, the intelligibility check.
+   - Built 2026-12-10, heard and approved 2026-12-10: two of the rehearsal's checks (6.7). **The reach:** a level asked beyond
+     the key's profile is sung at its end (dynPress, as before) and now said (`PJ_SINGER_REACH_LOG`); with the air
+     plan's error fixed (step 3) Après un rêve sung whole asks none out of reach. **The written rhythm:** where two
+     inter-onset intervals in a row stand 1.8 : 1 or more apart as written (dotted, double-dotted, a triplet's
+     long-short), the singer's clock keeps their ratio within 15 % (`PJ_SINGER_CLOCK_RATIO`, 1.15; 0: no check):
+     the middle note's move is drawn back towards the one that keeps it exactly. The worst figures were 16, 18 and
+     22 % off (Gute Nacht, Après un rêve, O Mistress Mine); 3, 2 and 1 moves drawn back.
+   - Built 2026-12-10, not yet heard: **the consonants' lengths are the singer's** (8.1, 8.3): a style's
+     `cons_sung_x` (the voiced consonants that carry the pitch, m n ng l, sung on) and `cons_hiss_x` (s sh f th, kept
+     short), x the speaker's length before the vowel, words sung only; the landmarks stay where the rehearsal puts
+     them (the vowel on its beat, the cut-off). The art song's diction manuals ask "sing on the voiced consonants;
+     the s short", 1.3 and 0.75; measured with the words' check on Gute Nacht the recogniser hears fewer words with
+     them (46 % -> 41 %; the voiced ones alone 42 %, the hisses alone 41 %), the hymn's lead too (50 -> 46 %). The
+     recogniser learnt speech's lengths, so a sung length is foreign to it whether or not a listener follows it
+     better: the files keep the speaker's (1, 1) and the pair is for the ear (`PJ_SINGER_CONS_SUNG_X`,
+     `PJ_SINGER_CONS_HISS_X`). The vowel-on-the-beat anchor stays for every style, jazz's consonant on the beat
+     (8.3) left out by the owner's word of 2026-11-26.
+   - The words' check, 2026-12-10, all of today's on: Gute Nacht 46 % sung against 61 % spoken, 0.75: the mark
+     (0.7) kept, the first time; the hymn's lead 50 % against 93 %, 0.54, missed ("saints" heard "sense": the
+     diphthong's glide late, as 8.3 asks; "Sing" heard "they"). New in the tool: the words by their place, a
+     phrase's first word after the breath against the others: no loss at the phrase's door (Gute Nacht 58 % against
+     44 %, the hymn 50 % and 50 %).
+   - Open of this step: the hymn's words (the diphthongs, the first consonant of a high soprano's syllable), and
+     whether the recogniser can stand for a listener on sung lengths at all.
 5. **The cascade:** today's styles (Baroque to pop) as files, the licence, the "never adds" tests. (H12, H24)
    - Built 2026-12-09, not yet heard: **the seven styles as files** (9.2), `singer/styles/NAME.style` (jazz, ballad,
      bebop, baroque, classical, romantic, folk): the school, the licence's six layers with their levels and
@@ -1960,12 +2029,42 @@ new [O]: a before and after renders the commit before.
      Nacht 0.44 -> 0.71, the hymn's soprano 0.44 -> 0.62; Après un rêve 3 to 6 of 76 words in every state, too few
      to tell one state from another: French sung is not yet heard as words, with oral or nasal vowels, and its
      spoken reading is itself poorly heard. Open.
-   - Step 5, still open: the other values the code still holds by style (the man's scat vibrato placement in `vibOf`, the scat
-     lexicon, the release); the director's ornaments asked of the singer's licence (they are written into
-     the notes before the singer sees them; the director leaves them out in its Romantic style, from which the
-     singer's comes, so the two agree today); "no vibrato where forbidden" (no style of the seven forbids it);
-     the traditions' manners as files; the origin on every gesture of the line (`Origin`
-     kLicence, kImprovised are still unused).
+   - Built 2026-12-10 (no sound changed: the singer's output bit for bit on a scat blues, a man's wordless scat and a
+     Lied): **the code's last values by style into the files.** The man's scat vibrato placement (`vib_man_halfway`
+     0.8, `vib_man_start` 0.15: the shares of his long notes whose vibrato comes about half-way or from the start,
+     the rest a trace at the end; 0 in the classical files), the release's length (`release_s`, 0.45 s in the
+     classical files, 0 in the speech-level school's: no release), and the scat lexicon, its 75 words with their
+     class and whose they are, out of `kLex` into `singer/styles/scat.lexicon`; tools/singerstyles.py compiles all
+     into src/singerstyle_data.h and checks them.
+   - Built 2026-12-10, not yet heard: **the director's ornaments asked of the singer's licence** (6.4, 6.5;
+     src/midifile.cc, `PJ_SINGER_ORN_LICENCE`, 1; 0: every one written in, as before). Found: the director
+     ornaments a Classical-era song's voice far past the classical file's licence (conventions only, 0.3 a phrase):
+     Haydn's "O tuneful voice" 24 ornaments in 26 phrases (17 appoggiaturas, 7 cadential trills), "A Pastoral Song"
+     11 cadential trills in 24, Arne's "Blow, blow, thou winter wind" 36 in 19. Now the sung part's ornaments are the
+     singer's style's to take: as written (0, the romantic file) none; conventions only (1) the appoggiatura, the
+     port de voix and the cadential trill (no mordent nor turn); expected variation (2, the baroque file) every
+     kind; at 1 and 2 no more than the layer's density a phrase over the part (one a phrase first, the
+     appoggiaturas before the trills, then in time); improvised (3: jazz, ballad, bebop, folk) all. "O tuneful
+     voice" 8 (its appoggiaturas), "A Pastoral Song" 7, the Arne 6 (19 as baroque). The piano's are untouched.
+   - Built 2026-12-10 (no style forbids one yet, so no sound changed): **no vibrato where forbidden** (13): a
+     style's `never.vibrato_c`, the cents a vibrato keeps under, laid after every manner has had its say
+     (`PJ_SINGER_NEVER_VIB_C` for the check: at 10 a held A4's swing is 10.6 cents at its 95th percentile, 31.4
+     free). The style files' compiler refuses a limit beside a vibrato on every note.
+   - Built 2026-12-10 (no sound changed by default): **the origin on the line's gestures** (3.3). The play's level
+     moves (0.02 of the level or more) are the singer's licence, a man's scat vibrato placement too, the straight
+     start and the scat palette rows the school's convention; `JazzSinger::licensed` says whether a style opens a
+     layer to an origin (a convention needs level 1, the licence 2, the improvised 3), and `PJ_SINGER_ORIGINS=1`
+     prints the line's gestures by origin and those outside the licence. **Found:** the play (the scat singer's
+     level swing, phrase against phrase, about 4 dB either way at its most) runs in every style; in the Lied it
+     moves the drama row's level by up to some 2.5 dB, outside the romantic file's licence (inflection, conventions
+     only): 16 gestures in a short blues sung as a Lied. It was heard so in every Lied approved since, so it stays
+     (`PJ_SINGER_PLAY_LICENCE`, 0); =1 plays only where the style opens the layer, for the owner's ear.
+   - Built 2026-12-10 (no sound changed): **the manners as files, begun**: the seven Latin American manners'
+     whole-song numbers (level, range, breath, folds, larynx, release, microphone) and the names PJ_SINGER_MANNER
+     calls them by, out of src/sing_latam.cc into `singer/manners/*.manner`, compiled into src/singermanner_data.h
+     by the same tool. The other traditions (blues/gospel/soul, flamenco and fado, maqam, raga, kobushi, the Chinese,
+     Finnic, Russian, West and South African manners) hold their numbers inside their per-note rules, a manner a
+     source file; each is moved as its rules are next worked on.
 6. **The register row and the mechanisms** (section 12, row 4): the passaggio drills, falsetto, the flip, a yodel.
    (H18, H23)
    - Built 2026-12-08, not yet heard: the folds' two mechanisms, the closed phase by the level, the flip, and the
@@ -2029,8 +2128,56 @@ new [O]: a before and after renders the commit before.
      lower layer feels no lung pressure in the string folds). The dynamics', vowels' and intonation tables are
      the old folds': with the registers on by default, practise again. A falsetto's level is uneven from key
      to key. The mix is a blend of the two mechanisms' settings, not a third way of vibrating. Fry (M0) and
-     whistle (M3) are not built; a crack (noise on the ridge) is not; the blue yodel was not tried. A hairpin
+     whistle (M3) are not built (both since, below); a crack (noise on the ridge) is not; the blue yodel was not tried (all since, below). A hairpin
      inside one held vowel did not come from the test score's marks (the level stayed flat with and without).
+   - Built 2026-12-10, heard and approved 2026-12-10: **a hairpin through one held note** (the score contract, H25). The score reader
+     gave a note its velocity at its beginning only, and a crescendo over one held vowel came out as the director's
+     swell, up and down again; a diminuendo the same. Now a sung note whose written level moves 3 steps or more under
+     it carries the level it reaches by its end ("pajupilli hairpin: VEL" in the converted file, `SungNote::velEnd`;
+     `PJ_MXL_HAIRPIN_IN`), and the singer's mark moves on through the note to it (`PJ_SINGER_HAIRPIN`); the director's
+     level, swell and the note's own development are held off it. A held A4 under p < f, K-weighted: before -14 dB a
+     second in, -24 by its end; now -15 rising to -10. Under f > p: before flat at -3 to the release, now -7 falling to
+     -15. The voice grows less in a crescendo's upper half than its practised table says (the pressure 0.55 to 0.80,
+     8 dB by the table, 4 sung): the crescendo ends 3 dB under the next f note's beginning. Après un rêve has 27 such
+     notes, O Mistress Mine 20, Gute Nacht 3.
+   - Built 2026-12-10, heard and approved 2026-12-10: **the vocal fry (M0)**. The voice has a fry field on its expression line (puhuja's
+     `Expr::fry`, CHANGES.md 2026-12-10: irregular cycles, alternate cycles strong and weak, the breath low, the
+     fold pressed). The singer plans it (`planFry`): a fry onset on a phrase begun on a vowel or a sonorant in the
+     lower 55 % of the voice and not loud, in creak for 70 to 140 ms (by lot, `PJ_SINGER_FRY_ON` 0.3 for blues and
+     soul, x 0.6 gospel, x 0.5 the other popular styles in English or wordless; never classical or another
+     tradition's manner); a creaky release over the last 0.15 to 0.3 s of a phrase's low last note
+     (`PJ_SINGER_FRY_END` 0.25, so scaled); and a creak through a note at the voice's lowest two keys in any style
+     (`PJ_SINGER_FRY_LOW` 0.3 at the lowest: the oktavist's Strohbass). `PJ_SINGER_FRY=0`: none. A bass's held A2 in
+     full fry: the subharmonic -21 dB, the half-pitch alternation -7 dB, jitter 5.6 % (modal 0.9). The
+     twelve-bar blues an octave down: by lot 1 onset in 3 phrases.
+   - Built 2026-12-10, heard and approved 2026-12-10: **the whistle mechanism (M3)** on a coloratura's top: her notes from D6
+     (none) through E6 and F6 (all) (`PJ_SINGER_WHISTLE`, 1: x the amount; 0: none). Only a small part of the
+     folds swings and they do not close: the flow nearly a sine. Asked of the fold model itself, the thin
+     mechanism let a little apart left D6 two semitones flat, and a filter on the flow into the tract (puhuja's
+     shelf, its corner at the pitch) pulled the pitch as far, -50 to +235 cents; so the voice sings the note as before and
+     `whistleShape` lets down what it has over the fundamental: a four-pole low-pass at 1.25 x the pitch, one
+     filter running through a run of whistled notes, its corner gliding, in and out over 25 ms. E6's second and
+     third partials -5 / -13 -> -20 / -44 dB against the fundamental, F6's -14 / -11 -> -29 / -42; the pitch as
+     before. Open: the whistle's own air, and notes over F6 (the singer moves them down an octave).
+   - Built 2026-12-10, heard and approved 2026-12-10: **the crack** (3.5, "noise near the ridge"), in the break school (the registers
+     on, a folk, jazz or popular style): a note sung near where the voice would flip (in the thick mechanism within
+     two keys under the flip up, in the thin within a key and a half over the flip down), 0.25 s or longer and not
+     a phrase's first, may break into the other mechanism for 40 to 90 ms and come back, 15 to 50 % into the note,
+     the tension the meant mechanism's (`PJ_REG_CRACK`, 0.15 x the nearness; by lot, its own stream). A tenor's E4
+     cracking: the level 9 to 17 dB down and the pitch a semitone off for the crack's length. The trained school and
+     the yodel's chosen flips do not crack. Found with it: a baritone's falsetto D4 (half a key over his zone's
+     middle) sang at 239 Hz, 357 cents flat and 15 dB weak: the thin fold's added closure for low notes now begins
+     four keys over the middle (`PJ_REG_CLOSE_FROM`, 4): 9 cents, 8 dB stronger; the Ländler's misses as before
+     (7.1 -> 7.0 cents in the mean). And a man's flip up in the break school is three keys over the model's zone
+     (`PJ_REG_BREAK_UP_MAN`, 3): the zone is the fold model's, its knees set low for smoothness, and a popular tenor
+     carries his chest to G4 or A4.
+   - Tried 2026-12-10, heard and approved 2026-12-10: **the blue yodel**. A twelve-bar blues named "Blue Yodel" with "o-de-lay-ee-o-
+     hoo" in its free bars: both manners recognised (the blues by its form, the yodel by the name), but the singer took
+     a countertenor for its A3 to A4 and sang all of it in the thin mechanism, no flip. Now a yodel's singer is not a
+     countertenor unless asked; a word among the yodel's syllables is sung as the break school sings (a syllable
+     the yodel shares with words, "i", "o", counts as the yodel's only beside another of its own): the tenor sings
+     the verses in chest and flips up on "de-lay-ee", down on "o-hoo" (6 flips; before 0, or 15 with the verse's
+     words flipping too).
 7. **Capture and channel** (section 11), and the radiators in the room (11.5). (H22)
    - Tried 2026-12-09, built and left off (`PJ_SINGER_AIR_HZ` 0; `Tube::ringOn`'s third part): **the mouth's highs
      as a beam ahead** (over 3.5 kHz, order 1.5, beside the ring's beam). Measured on a probe and two songs: the
@@ -2120,6 +2267,51 @@ new [O]: a before and after renders the commit before.
      pianissimo song; an fp, sfp, sf and accent now add their push in proportion to the level they stand in
      (src/musicxml.cc, `PJ_MXL_MARKS_RELATIVE`, `PJ_MXL_FP_PUSH` 20 at mezzo forte): those chords 57 to 67, the
      largest step from chord to chord +16 -> +7 dB.
+   - Built 2026-12-10, heard and approved 2026-12-10 (Abide with all the together changes "was the best"): **the section's cut-off** (10.2; `JazzSinger::cutTogether`, `PJ_SINGER_CUT_TOGETHER` 1,
+     0: each its own; "cut section" in `PJ_SINGER_ADDS`). Each part rehearsed its word's last sound onto its own
+     written end (`PJ_SINGER_CUTOFF_MID`, 2026-12-09, for the ends inside a phrase), and those ends were not one: the
+     melody a little ahead, each part's lean and its breath its own, so on one chord of Abide with me the five ends
+     lay 72.311 to 72.499 s. Now the notes that end before a silence (a phrase's last, or 0.15 s or more before the
+     next) in two or more parts whose next notes begin together (each within 0.06 s of the one before; the parts'
+     last notes by their ends) end at one time, the middle of their ends; the most of them within 0.25 s, so a part
+     that rested long before the same beginning is not of it. The beginnings stay each part's. Abide, the 68 places
+     where two to five voices stop before a silence, their last sounds apart: 37 ms (median; 56 at the 75th, 88 at
+     most) -> 1 ms (6, 35). The joins under 0.12 s, sung through by the hums while the words' consonant stops the
+     melody, are not cut-offs and were left (24 ms median). A seat's small spread is its rehearsal's own miss (the
+     rehearsal stops within 8 ms); none is drawn.
+   - Built 2026-12-10, heard and approved 2026-12-10: **the staggered breath in a held note** (10.2, "each seat out in turn,
+     re-entering softly, the summed level never dipping more than 3 dB ... extended to backing singers and drones").
+     A drone tied over eight bars at 60 bpm was one note of 33 s, sung on one breath to its end. Now a note longer
+     than `PJ_SINGER_HOLD_MOST_S`, 10 s, is breathed in, as few times as keep each piece under that: out
+     `PJ_SINGER_HOLD_GAP_S` 0.5 s, the piece before let go as any note before a silence, the piece after its
+     syllable's vowel on (`SungNote::reentry`), faded in over `PJ_SINGER_HOLD_IN_S` 0.4 s, its breath
+     `PJ_SINGER_HOLD_BREATH_DB` 6 dB under a usual one (it was the quick breath's +3). The parts holding long notes
+     at once (sharing 0.7 of the shorter's time) breathe in turn (`JazzSinger::staggerHolds`): each as often as it
+     needs, moved by its place among them 1/k of a breath's spacing, so one is out at a time. A piece is a part of
+     the held note's shape and does not develop as a note of its own (with its own swell each 8 s piece rose 6 dB
+     and fell). Two altos on a 33 s drone: out at 5.8, 14.1, 22.4 s and 9.9, 18.3, 26.6 s; their sum's worst dip
+     4.9 dB, 1.0 s of the 28 s over 3 dB (two seats: one out is 3 dB by itself). Found on the way: a phrase's last
+     note was brought to its end by at most 0.4 s, and the voice sings a held vowel some 7 % short: every phrase-end
+     note over about 6 s ended early (7.8 s: 0.19 s). Now at most 0.12 of the note where that is more.
+   - Built 2026-12-10, heard and approved 2026-12-10: **the choir's seats on the lead's vibrato rows** (src/choir.cc; GM 53 and its
+     variants). A seat's vibrato came in as a ramp from nothing over 0.35 s after its delay, the same at every level.
+     Now it grows as the lead's does (approved 2026-12-07, "beautiful, exactly what I wanted"): from 0.5 cents by
+     doublings, then bending into its extent (`vibGrown`, now in src/singline.h for both), on an urge rising as a
+     critically damped row from 0.75 of the delay with `PJ_CHOIR_VIB_TAU` 0.3 s; and narrower when soft, as the
+     owner asked of the lead (`PJ_CHOIR_VIB_SOFT` 0.6 of the extent at velocity 61.5 and under, whole from 89.6,
+     the expression's and the director's dynamics in it). One alto seat on a held G4: before full (63 cents peak to
+     peak) by 0.7 s at p and f alike; now 9 cents at 0.5 s, 49 at 0.9, 61 at 1.5 at f, and 38 at p. The level rows
+     (L and W) the seats had already from the director's volume lines and body courses. `PJ_CHOIR_VIB_GROW=0`:
+     as before.
+   - Built 2026-12-10, heard and approved 2026-12-10: **the backing follows the line with the words** (10.1, "Follow ... pulled toward
+     the lead's by a follow weight; high harmony backs off; the backing sings straight under a free lead"). Each
+     part found its own phrase goals (6.3) on its own notes, a hum's melodic peak as much as the tune's: on Abide
+     with me the four backing lines' tension T against the soprano's correlated 0.05 to 0.13. Now a backing line's
+     T (and what follows it, the level and the vibrato's extent) is the worded line's by `PJ_SINGER_FOLLOW` 0.7, its
+     own goals by the rest (`SingLine::scaleRow`): correlation 0.99. A backing note adds no scoop of its own
+     (`PJ_SINGER_BACKING_STRAIGHT`; the hums took 38 each, the soprano keeps her 90), and one above the worded line
+     sits `PJ_SINGER_BACKING_HIGH_DB` 2 dB further under. Kept as they were: the shared clock, the forward of an
+     entry or a dissonance, the melisma steps (the notes' own), the vibrato's easing on notes held together.
    - Found and fixed 2026-12-09: **a quartet did not render the same twice** (one thread did; each part alone
      did). The synthesizer's copy kept the voice at hand in process-wide switches (`vqFemale`, "the voice of this
      process", the single word's vowel rows, the per-token scales): with four singers on four threads a bass
@@ -2133,7 +2325,9 @@ new [O]: a before and after renders the commit before.
      woman's value were the first voice's for every voice of the process; now each voice's. The hymn six times,
      each singer written alone (`PJ_SINGER_DUMP_EACH=PREFIX`, a dev knob): the same every time (src/puhuja/CHANGES.md,
      two entries). The practice tables were made on several threads too: whether a voice's rows were
-     practised with another's switches is not yet looked into.
+     practised with another's switches is not yet looked into. Looked into 2026-12-10: the intonation practice
+     (`-singer-intonation`, the mezzo's and the others' 8250 cells each) made on all cores, on seven threads and on
+     one thread gives one table, byte for byte (one thread: 191 minutes). The practice does not depend on its threads.
 9. **Outward, a tradition at a time:** its tuning, its oscillations and ornaments, its grammar, its language, the
    mechanism it needs. The order is the owner's pleasure.
    - 2026-12-08, Arabic: the words, and the tarab manner over the maqam (not yet heard;

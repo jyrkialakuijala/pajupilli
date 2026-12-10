@@ -1,4 +1,5 @@
 #include "midifile.h"
+#include "keysvideo.h"
 
 #include <array>
 
@@ -84,6 +85,7 @@
 #include "modalinst.h"
 #include "choir.h"
 #include "jazzsinger.h"
+#include "singerstyle_data.h"
 #include <cctype>
 #include "sing_tarab.h"
 #include "lyrics_iberian.h"
@@ -290,6 +292,7 @@ struct BendRanges {
 struct Song {
   std::vector<Event> ev;
   std::string title;
+  std::string composer;  // a score's (its first text in the first track; -out_mp4's title card)
   std::string names;   // every track name and text (for the director: what the piece is called)
   std::vector<std::string> trackName;  // each track's own name (meta event 3; "": none)
   int tonic = -1;      // the key's tonic, a pitch class (-1: not known)
@@ -315,6 +318,7 @@ struct Song {
   // Who sings a track's part, as the score says (src/musicxml.h: "pajupilli voice: baritone; octave down"): the voice
   // ("": the singer's choice) and an octave under the written notes.
   struct VoiceHint { std::string voice; bool octaveDown = false; };
+  std::map<std::pair<int, uint64_t>, int> hairpinEnd;  // (track, tick) -> the velocity a hairpin reaches at a sung note's end (src/musicxml.cc)
   std::map<int, VoiceHint> voiceHint;
 };
 
@@ -392,6 +396,7 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
         if ((type == 0x03 || type == 0x01) && n < 200 && song->names.size() < 4000)
           song->names += " | " + std::string(d.begin() + p, d.begin() + std::min(end, p + n));
         if (type == 0x03 && song->title.empty() && tr <= 1) song->title.assign(d.begin() + p, d.begin() + std::min(end, p + n));
+        if (type == 0x01 && song->score && tr == 0 && song->composer.empty() && n < 200) song->composer.assign(d.begin() + p, d.begin() + std::min(end, p + n));
         if (type == 0x03 && n < 200 && tr < 256) {
           if (int(song->trackName.size()) <= tr) song->trackName.resize(tr + 1);
           if (song->trackName[tr].empty()) song->trackName[tr].assign(d.begin() + p, d.begin() + std::min(end, p + n));
@@ -402,6 +407,8 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
           if (lent) text.erase(0, 1);
           song->lyrics.push_back({tick, tr, text, lent});
         }
+        if (type == 0x01 && n > 19 && p + n <= end && std::string(d.begin() + long(p), d.begin() + long(p + 19)) == "pajupilli hairpin: ")
+          song->hairpinEnd[{tr, tick}] = std::atoi(std::string(d.begin() + long(p + 19), d.begin() + long(p + n)).c_str());
         if (type == 0x01 && n > 17 && p + n <= end && std::string(d.begin() + long(p), d.begin() + long(p + 17)) == "pajupilli voice: ") {
           const std::string v(d.begin() + long(p + 17), d.begin() + long(p + n));
           Song::VoiceHint& h = song->voiceHint[tr];
@@ -3120,7 +3127,60 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
              }(); }()) {
         std::vector<Event> added;
         int done = 0;
-        for (const Direction::Orn& o : dir.orns) {
+        // The singer takes the director's ornaments by the licence of its style (SingerDesign.md 6.4, 6.5; 17 step 5):
+        // a sung part's ornaments are asked of its ornament layer, not written in over it. As written (0): none;
+        // conventions only (1, the classical file): the appoggiatura and the port de voix (a phrase end's, the
+        // convention singers of the time took as written) and the cadential trill, no mordent nor turn; expected
+        // variation (2, the baroque file): every kind; at 1 and 2 no more than the layer's density a phrase over the
+        // part (rounded, at least one), taken one a phrase first, the appoggiaturas before the trills, then in time;
+        // improvised (3): all the director's. The style is the singer's own (PJ_SINGER_STYLE, else a score's song with
+        // words by the reading's era). PJ_SINGER_ORN_LICENCE=0: as before, every one written in.
+        std::vector<char> keepOrn(dir.orns.size(), 1);
+        if (static const bool kLic = knob("PJ_SINGER_ORN_LICENCE", 1) > 0; kLic) {
+          auto sungAt = [&](size_t q) { return q < order.size() && spans[order[q]].inst && std::strcmp(spans[order[q]].inst->name, "voice-lead") == 0; };
+          std::vector<size_t> sung;
+          for (size_t k = 0; k < dir.orns.size(); ++k)
+            if (sungAt(size_t(dir.orns[k].note))) sung.push_back(k);
+          JazzSinger::Style st = JazzSinger::styleNamed(std::getenv("PJ_SINGER_STYLE"));
+          if (st == JazzSinger::kAuto && song.score && std::any_of(song.lyrics.begin(), song.lyrics.end(), [](const auto& l) { return !l.text.empty(); }))
+            st = dir.style == Direction::kBaroque ? JazzSinger::kBaroque : dir.style == Direction::kClassical ? JazzSinger::kClassical : JazzSinger::kRomantic;
+          double dens = 0;
+          const int lvl = JazzSinger::licenceOf(st, kLayerOrnament, &dens);
+          if (!sung.empty() && lvl < 3) {
+            for (size_t k : sung) keepOrn[k] = 0;
+            auto phraseAt = [&](long tick) {
+              for (size_t f = 0; f < dir.phrases.size(); ++f)
+                if (tick >= dir.phrases[f].first && tick < dir.phrases[f].second) return int(f);
+              return -1;
+            };
+            std::set<int> parts;  // (the sung part's phrases)
+            for (const Span& sp : spans)
+              if (sp.inst && std::strcmp(sp.inst->name, "voice-lead") == 0) parts.insert(phraseAt(long(song.ev[sp.on].tick)));
+            const int cap = lvl == 0 ? 0 : std::max(1, int(std::lround(dens * double(parts.size()))));
+            auto rank = [](const char* kind) {
+              const std::string s = kind ? kind : "";
+              return s == "appoggiatura" || s == "port de voix" ? 0 : s == "cadential trill" ? 1 : 2;
+            };
+            std::vector<size_t> cand;
+            for (size_t k : sung)
+              if (lvl >= 2 || rank(dir.orns[k].kind) < 2) cand.push_back(k);
+            std::stable_sort(cand.begin(), cand.end(), [&](size_t x, size_t y) { return rank(dir.orns[x].kind) < rank(dir.orns[y].kind); });
+            int took = 0;
+            std::set<int> used;
+            for (int pass = 0; pass < 2; ++pass)
+              for (size_t k : cand) {
+                if (took >= cap || keepOrn[k]) continue;
+                const int f = phraseAt(long(song.ev[spans[order[size_t(dir.orns[k].note)]].on].tick));
+                if (pass == 0 && used.count(f)) continue;
+                keepOrn[k] = 1, used.insert(f), ++took;
+              }
+            std::fprintf(stderr, "  (the singer's ornament licence, %s: %d of the director's %zu ornaments on the sung part taken, %d at most over its %zu phrases)\n",
+                         kSingerStyles[st >= 0 && st < JazzSinger::kAuto ? st : 0].name, took, sung.size(), cap, parts.size());
+          }
+        }
+        for (size_t ko = 0; ko < dir.orns.size(); ++ko) {
+          const Direction::Orn& o = dir.orns[ko];
+          if (!keepOrn[ko]) continue;
           const size_t q = size_t(o.note);
           if (q >= order.size() || o.seg.empty()) continue;
           const Span& sp = spans[order[q]];
@@ -9502,6 +9562,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::fprintf(stderr, "  starting at %d:%04.1f\n", int(startT) / 60, std::fmod(startT, 60.0));
   }
   SongClock::get().start = startT;  // (what is printed tells the song's time)
+  keysVideoBegin(song.title, song.composer, song.score);  // (-out_mp4's falling notes: src/keysvideo.h)
   const size_t frames = (size_t(std::max(end - startT, 0.1) * kRate) / kBlock + 1) * kBlock;
   // The song is rendered on its own thread into this buffer; the player (or
   // the file) takes what is ready: playing starts once 10 s are ahead, and
@@ -9745,6 +9806,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           s.swell = cv[kCueSwell]; s.swellPeak = cv[kCueSwellPeak];
           s.vibDepth = cv[kCueVibDepth]; s.vibDelay = cv[kCueVibDelay]; s.vibRate = cv[kCueVibRate];
         }
+        // (a hairpin through the note, from the score (src/musicxml.cc): the mark it reaches by the note's end, for the
+        // singer's dynamics (JazzSinger, sung()); the director's level held through it, no swell of its own)
+        if (auto hp = song.hairpinEnd.find({e.track, e.tick}); hp != song.hairpinEnd.end()) s.velEnd = hp->second, s.swell = 0, s.levelEnd = s.level;
         open[e.a] = notes.size();
         notes.push_back(s);
         partTrack = e.track;
@@ -10261,6 +10325,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                 if (kTrem == "pos" || kTrem == "both") reg += ",trempos";
                 op->setRegistration(reg);
                 op->setSwellOpening(c.swell);
+                keysVideoRegistration(e.t - startT, reg), keysVideoSwell(e.t - startT, c.swell);  // (-out_mp4's console)
               }
               for (auto& [t, d] : c.manuals) p.manualOf[t] = d;
             }
@@ -10356,6 +10421,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
               if (key != asked) compassNote(Compass::kFolded, asked, OrganModel::kLo, div == 3 ? OrganModel::kPedalHi : OrganModel::kHi, key);
               pl->noteOnManual(div, key, e.touch);
               op.organKey[ch * 128 + e.a] = {div, key};
+              keysVideoOrganNote(e.t - startT, ch, e.a, key, e.b, e.track, div);
             }
             ++op.played;
             continue;
@@ -10370,6 +10436,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
               auto tv = hp.hplan->velocity.find({ch * 128 + e.a, long(e.tick)});  // (a trill's rising touch)
               CompassScope compassScope(&hp.ens->compass());
               pl->noteOnManual(div, e.a, tv != hp.hplan->velocity.end() ? tv->second : e.b);
+              keysVideoNoteOn(e.t - startT, ch, e.a, e.a, e.b, e.track, div == TonewheelModel::kPedal ? 1 : div == TonewheelModel::kLower ? 2 : 0, false);
               hp.ens->keyed_ = true;  // (its leak and hum from here on: src/instrument.h silentBeforeKey)
               hp.tonewheelDiv[ch * 128 + e.a] = div;
               auto rl = hp.hplan->release.find({ch * 128 + e.a, long(e.tick)});  // (to be let go early)
@@ -10424,10 +10491,17 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
           it->second.ens->noteOn(pk, ch == 9 ? drumVelocity(e.a, kitOf(prog[ch]), e.b, kitProg(prog[ch]), song.gs) : vel);
           ++it->second.played;
+          if (ch != 9 && keysVideoEnabled()) {  // (-out_mp4: a keyboard's key, src/keysvideo.h)
+            const char* fam = it->second.inst->family;
+            const bool piano = !std::strcmp(fam, "piano");
+            if (piano || !std::strcmp(fam, "organ") || !std::strcmp(fam, "harpsichord") || !std::strcmp(fam, "clavi") || !std::strcmp(fam, "tonewheel"))
+              keysVideoNoteOn(e.t - startT, ch, e.a, pk, e.b, e.track, -1, piano, song.score ? scoreStaff(ch, e.tick, e.a) : 0);
+          }
         } else if (kind == 0x80 || kind == 0x90) {
           auto it = noteOwner.find(ch * 128 + e.a);
           if (it == noteOwner.end()) continue;
           if (ch != 9) band.off(ch, e.a);
+          if (ch != 9) keysVideoNoteOff(e.t - startT, ch, e.a);
           Part& np = parts[it->second];
           if (np.plan) {
             auto k = np.organKey.find(ch * 128 + e.a);
@@ -10485,6 +10559,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                 for (int q = 0; q < p.ens->size(); ++q)
                   if (auto* pp = dynamic_cast<PianoPlayer*>(&p.ens->player(q))) pp->softPedal(e.b);
           if (e.a == 64) band.pedal(ch, e.b >= 64);
+          if (e.a == 64) keysVideoPedal(e.t - startT, ch, e.b);
           if (e.a == 64)  // the sustain pedal
             for (auto& [id, p] : parts)
               if (hears(id, p) && rotaryFrom(p)) {
@@ -10510,7 +10585,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                 if (!p.plan && !(p.hplan && !p.hplan->exprChannels.count(ch))) p.ens->all(&Performer::setBreath, e.b / 127.0 - 0.5);
                 // (a planned organ: the file's own swell, where it plays one, over the plan's openings)
                 if (p.plan && p.organExpr.count(ch))
-                  if (auto* op = dynamic_cast<OrganPlayer*>(&p.ens->player(0))) op->setFileSwell(e.b / 127.0);
+                  if (auto* op = dynamic_cast<OrganPlayer*>(&p.ens->player(0))) op->setFileSwell(e.b / 127.0), keysVideoSwell(e.t - startT, e.b / 127.0);
                 swell = true;
               }
             // (The reed organ's feet: expression 127 treads as the keys ask, less eases them, at 0 to
@@ -10561,6 +10636,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             for (auto& [id, p] : parts)
               if (hears(id, p) && std::strcmp(p.inst->family, "tonewheel") == 0)
                 if (auto* hp = dynamic_cast<TonewheelPlayer*>(&p.ens->player(0))) hp->setRotary(e.b < 43 ? 0 : e.b < 86 ? 1 : 2);
+          if (e.a == 123 || e.a == 120) keysVideoAllOff(e.t - startT, ch);
           if (e.a == 123 || e.a == 120)  // all notes off
             for (auto& [k, id] : noteOwner)
               if (k / 128 == ch) {

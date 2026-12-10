@@ -2,6 +2,7 @@
 #include "singerstyle_data.h"
 
 #include "band.h"
+#include "keysvideo.h"
 
 #include <algorithm>
 #include <atomic>
@@ -586,6 +587,18 @@ bool singerThroatOn() { return throatKnob() != 0; }
 // and soul PJ_SINGER_SOUL_NOSE 0.03. Every voice of the tradition, not the women alone: a woman's port is smaller
 // with her head (voice()). Italian, German and the others: shut, as before. 0: shut.
 // The speech-level (scat) school: jazz, the ballad, bebop, folk, by their files' school (a style not yet planned: not).
+JazzSinger::Style JazzSinger::styleNamed(const char* name) {
+  const std::string s = name ? name : "";
+  return s == "jazz" ? kJazz : s == "ballad" ? kBallad : s == "bebop" ? kBebop : s == "baroque" ? kBaroque : s == "classical" ? kClassical
+         : s == "romantic" ? kRomantic : s == "folk" ? kFolk : kAuto;
+}
+
+int JazzSinger::licenceOf(Style s, int layer, double* density) {
+  const SingerStyleRow& r = kSingerStyles[s >= 0 && s < kAuto ? s : kJazz];
+  if (density) *density = r.density[layer];
+  return r.licence[layer];
+}
+
 bool JazzSinger::speechSchool() const { return style_ != kAuto && !styleRow().classicalSchool; }
 
 const SingerStyleRow& JazzSinger::styleRow() const { return kSingerStyles[style_ >= 0 && style_ < kAuto ? style_ : kJazz]; }
@@ -844,17 +857,19 @@ int JazzSinger::breatheTogether(const std::vector<JazzSinger*>& s) {
 // 20 ms)"). Each singer ended a note before a silence where its own clock put it: the melody a little ahead of the
 // backing, each part's lean its own. On Abide with me, where two to five voices stopped together before a rest or a
 // breath their written ends lay 13 ms apart (median; 53 at the 75th, one chord 5.681 to 5.713 s), and their last
-// sounds 37 ms (88 at most), each voice meeting its own end. Now notes that end before a silence (the part's last,
-// its phrase's last, or one with PJ_SINGER_CUT_GAP_S, 0.15 s, or more before its next) within PJ_SINGER_CUT_NEAR_S,
-// 0.08 s, of each other in two or more parts end at one time, the middle of their ends: each part's rehearsal
+// sounds 37 ms (88 at most), each voice meeting its own end; on one chord the five ends lay 72.311 to 72.499 s, the
+// breaths after them each part's own length. Now notes that end before a silence (its phrase's last, or one with
+// PJ_SINGER_CUT_GAP_S, 0.15 s, or more before its next) in two or more parts whose next notes begin together (each
+// within PJ_SINGER_CUT_NEAR_S, 0.06 s, of the one before; the parts' last notes by their ends), their ends within
+// PJ_SINGER_CUT_SPAN_S, 0.25 s, end at one time, the middle of their ends: each part's rehearsal
 // brings its word's last sound there as it did to its own end. The beginnings stay each part's. Returns the notes
 // given an end. PJ_SINGER_CUT_TOGETHER=0: each its own; PJ_SINGER_ADDS names each ("cut section").
 int JazzSinger::cutTogether(const std::vector<JazzSinger*>& s) {
   static const bool kOn = knobD("PJ_SINGER_CUT_TOGETHER", 1) > 0;
-  static const double kNear = knobD("PJ_SINGER_CUT_NEAR_S", 0.08), kGap = knobD("PJ_SINGER_CUT_GAP_S", 0.15);
+  static const double kNear = knobD("PJ_SINGER_CUT_NEAR_S", 0.06), kSpan = knobD("PJ_SINGER_CUT_SPAN_S", 0.25), kGap = knobD("PJ_SINGER_CUT_GAP_S", 0.15);
   for (JazzSinger* j : s) j->cutAt_.assign(j->note_.size(), -1.0);
   if (!kOn || s.size() < 2) return 0;
-  struct End { size_t a, i; double off; };
+  struct End { size_t a, i; double off, key; };  // (key: its next note's beginning; the part's last: its end, apart)
   std::vector<End> ends;
   for (size_t a = 0; a < s.size(); ++a) {
     const JazzSinger* k = s[a];
@@ -864,22 +879,31 @@ int JazzSinger::cutTogether(const std::vector<JazzSinger*>& s) {
     for (size_t i = 0; i < k->note_.size(); ++i) {
       const SungNote& n = k->note_[i];
       if (n.off - n.on < 0.1) continue;
-      if (i + 1 == k->note_.size() || last[i] || k->note_[i + 1].on - n.off >= kGap) ends.push_back({a, i, n.off});
+      if (i + 1 == k->note_.size()) ends.push_back({a, i, n.off, 1e6 + n.off});
+      else if (last[i] || k->note_[i + 1].on - n.off >= kGap) ends.push_back({a, i, n.off, k->note_[i + 1].on});
     }
   }
-  std::sort(ends.begin(), ends.end(), [](const End& x, const End& y) { return x.off < y.off; });
+  std::sort(ends.begin(), ends.end(), [](const End& x, const End& y) { return x.key < y.key; });
   int given = 0;
   for (size_t b = 0; b < ends.size();) {
     size_t e = b + 1;
-    while (e < ends.size() && ends[e].off - ends[b].off <= kNear) ++e;
-    // (one end a part: the nearest to the group's first; two parts or more)
+    while (e < ends.size() && ends[e].key - ends[e - 1].key <= kNear) ++e;
+    // (one end a part: its first; two parts or more)
     std::vector<End> g;
     for (size_t x = b; x < e; ++x)
       if (std::none_of(g.begin(), g.end(), [&](const End& y) { return y.a == ends[x].a; })) g.push_back(ends[x]);
+    // (the most ends within PJ_SINGER_CUT_SPAN_S, the latest such; a part that rested long before the same beginning
+    // is not of this cut-off)
+    std::sort(g.begin(), g.end(), [](const End& x, const End& y) { return x.off < y.off; });
+    size_t from = 0, to = 0;
+    for (size_t x = 0, y = 0; y < g.size(); ++y) {
+      while (g[y].off - g[x].off > kSpan) ++x;
+      if (y + 1 - x >= to - from) from = x, to = y + 1;
+    }
+    g = std::vector<End>(g.begin() + long(from), g.begin() + long(to));
+    std::vector<double> offs;
+    for (const End& y : g) offs.push_back(y.off);
     if (g.size() >= 2) {
-      std::vector<double> offs;
-      for (const End& y : g) offs.push_back(y.off);
-      std::sort(offs.begin(), offs.end());
       const double t = offs.size() % 2 ? offs[offs.size() / 2] : 0.5 * (offs[offs.size() / 2 - 1] + offs[offs.size() / 2]);
       for (const End& y : g) {
         s[y.a]->cutAt_[y.i] = t, ++given;
@@ -892,6 +916,57 @@ int JazzSinger::cutTogether(const std::vector<JazzSinger*>& s) {
   return given;
 }
 
+// The section's staggered breath in notes held longer than a breath (SingerDesign.md 10.2; setScore breathes them):
+// the parts holding long notes at once (each such note, as the score gives it, over PJ_SINGER_HOLD_MOST_S, 10 s,
+// sharing 0.7 of the shorter's time with another) breathe in turn, never two together: each as often as it needs,
+// its breaths evenly through its note and moved by its place among them, 1/k of a breath's spacing apart, so that
+// one is out at a time; each part then planned again. Returns the breaths placed.
+int JazzSinger::staggerHolds(const std::vector<JazzSinger*>& s) {
+  static const double kHoldMost = knobD("PJ_SINGER_HOLD_MOST_S", 10);
+  if (kHoldMost <= 0) return 0;
+  struct Held { size_t a; double on, off; };
+  std::vector<Held> held;
+  for (size_t a = 0; a < s.size(); ++a)
+    for (const SungNote& n : s[a]->scoreIn_.notes)
+      if (n.off - n.on > kHoldMost) held.push_back({a, n.on, n.off});
+  std::vector<std::vector<double>> give(s.size());
+  std::vector<char> done(held.size(), 0);
+  int placed = 0;
+  for (size_t x = 0; x < held.size(); ++x) {
+    if (done[x]) continue;
+    std::vector<size_t> g{x};
+    for (size_t y = x + 1; y < held.size(); ++y) {
+      if (done[y] || std::any_of(g.begin(), g.end(), [&](size_t z) { return held[z].a == held[y].a; })) continue;
+      const double both = std::min(held[x].off, held[y].off) - std::max(held[x].on, held[y].on);
+      if (both >= 0.7 * std::min(held[x].off - held[x].on, held[y].off - held[y].on)) g.push_back(y);
+    }
+    for (size_t z : g) done[z] = 1;
+    if (g.size() < 2) continue;
+    const double k = double(g.size());
+    for (size_t r = 0; r < g.size(); ++r) {
+      const Held& h = held[g[r]];
+      const double len = h.off - h.on;
+      const int nb = int(std::ceil(len / kHoldMost)) - 1;
+      const double step = len / (nb + 1);
+      for (int m = 1; m <= nb; ++m) {
+        const double t = h.on + step * m + (double(r) - 0.5 * (k - 1)) * step / k;
+        if (t > h.on + 2 && t < h.off - 2) give[h.a].push_back(t), ++placed;
+      }
+    }
+  }
+  for (size_t a = 0; a < s.size(); ++a) {
+    if (give[a].empty() && s[a]->holdBreaths_.empty()) continue;
+    JazzSinger* k = s[a];
+    k->holdBreaths_ = give[a];
+    const ScoreIn in = k->scoreIn_;
+    const JazzSinger* lead = k->clockLead_;
+    if (!k->clockHad_) k->clockLead_ = nullptr;
+    k->setScore(in.notes, in.others, in.heard, in.style);
+    k->clockLead_ = lead;
+  }
+  return placed;
+}
+
 int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
   static const bool kOn = knobD("PJ_SINGER_TOGETHER", 1) > 0;
   std::vector<JazzSinger*> s;
@@ -899,6 +974,7 @@ int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
     if (j && !j->note_.empty() && !j->noLevel_) s.push_back(j);
   if (!kOn || s.size() < 2) return 0;
   breatheTogether(s);
+  staggerHolds(s);
   cutTogether(s);
   auto mid = [](const JazzSinger* j) {
     std::vector<int> k;
@@ -957,16 +1033,74 @@ int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
       const bool back = kBacking > 0 && most > 0.2 && own(s[a]) < 0.5 * most;
       for (size_t i = 0; back && i < s[a]->note_.size(); ++i) {
         const SungNote& n = s[a]->note_[i];
-        bool solo = false;
+        bool solo = false, above = false;
         for (size_t b = 0; b < s.size() && !solo; ++b)
           if (b != a && own(s[b]) >= 0.5 * most)
             for (const SungNote& m : s[b]->note_)
-              if (m.on < n.off - 0.05 && m.off > n.on + 0.05) { solo = true; break; }
-        if (solo) f[i] -= float((n.lyric.empty() ? kBacking : kBackingWords) + extra), ++backed, s[a]->backing_[i] = 1;
+              if (m.on < n.off - 0.05 && m.off > n.on + 0.05) { solo = true, above = n.key > m.key; break; }
+        // (10.1, "high harmony backs off": a backing note above the line with the words, where the ear takes the top
+        // voice for the tune, PJ_SINGER_BACKING_HIGH_DB, 2, more under)
+        static const double kHigh = knobD("PJ_SINGER_BACKING_HIGH_DB", 2);
+        if (solo) f[i] -= float((n.lyric.empty() ? kBacking : kBackingWords) + extra + (above ? kHigh : 0.0)), ++backed, s[a]->backing_[i] = 1;
       }
       if (std::getenv("PJ_SINGER_ADDS")) {
         std::fprintf(stderr, "adds %u 0 balance backing %d notes -%.1f/-%.1f dB ensemble (a %s, %zu notes, its own words on %.0f %%, the most worded line's %.0f %%)\n", s[a]->salt_, backed,
                      kBacking, kBackingWords, s[a]->voiceName(), s[a]->note_.size(), 100 * own(s[a]), 100 * most);
+      }
+    }
+    // (10.1, "Follow. A harmony or backing singer's ... urge and extent are pulled toward the lead's by a follow
+    // weight": a backing line's tension T, its way to the phrase's goal and what follows it (the level, the vibrato's
+    // extent), is the line with the words' by PJ_SINGER_FOLLOW, 0.7, and its own by the rest: the section shapes the
+    // tune's phrase, not each line its own melodic peak. 0: its own.)
+    {
+      static const double kFollow = knobD("PJ_SINGER_FOLLOW", 0.7);
+      JazzSinger* k = s[a];
+      const JazzSinger* lead = nullptr;
+      size_t lw = 0;
+      for (const JazzSinger* j : s)
+        if (j != k) {
+          size_t w = 0;
+          for (const SungNote& n : j->note_) w += !n.lent && !n.lyric.empty();
+          if (w > lw) lw = w, lead = j;
+        }
+      const size_t nb = size_t(std::count(k->backing_.begin(), k->backing_.end(), char(1)));
+      if (kFollow > 0 && lead && lead->line_.solved() && k->line_.solved() && nb > 0 && lead->line_.active(LineRow::kTension)) {
+        const double from = k->note_.front().on - 1, to = k->note_.back().off + 1;
+        LineGesture g;
+        g.row = LineRow::kTension, g.from = from, g.to = to, g.alpha = float(kFollow), g.prep = 0, g.tau = 0.05f, g.edge = 0.05f, g.origin = Origin::kEnsemble;
+        std::vector<double> own0, theirs;
+        for (double t = from; t <= to; t += 0.1) {
+          g.path.push_back({t, lead->line_.at(LineRow::kTension, t)});
+          own0.push_back(k->line_.at(LineRow::kTension, t)), theirs.push_back(lead->line_.at(LineRow::kTension, t));
+        }
+        k->line_.scaleRow(LineRow::kTension, float(1 - kFollow));
+        k->line_.add(g);
+        if (!k->line_.active(LineRow::kTension) || k->goal_.empty()) {
+          static const double kTenL = knobD("PJ_SINGER_TENSION_L", 0.08), kTenVib = knobD("PJ_SINGER_TENSION_VIB", 5);
+          k->line_.couple(LineRow::kTension, LineRow::kLevel, float(kTenL));
+          k->line_.couple(LineRow::kTension, LineRow::kExtent, float(kTenVib));
+        }
+        static const double kWander = knobD("PJ_SINGER_LINE_WANDER", 1);
+        k->line_.solve(from, to, k->salt_, kWander);
+        added(k->salt_, 0, "follow", "tension", kFollow, "", "ensemble");
+        if (std::getenv("PJ_SINGER_ADDS")) {  // (how alike its T and the lead's, before and after)
+          auto corr = [](const std::vector<double>& x, const std::vector<double>& y) {
+            double mx = 0, my = 0, sxy = 0, sxx = 0, syy = 0;
+            for (size_t i = 0; i < x.size(); ++i) mx += x[i], my += y[i];
+            mx /= double(x.size()), my /= double(x.size());
+            for (size_t i = 0; i < x.size(); ++i) sxy += (x[i] - mx) * (y[i] - my), sxx += (x[i] - mx) * (x[i] - mx), syy += (y[i] - my) * (y[i] - my);
+            return sxx > 0 && syy > 0 ? sxy / std::sqrt(sxx * syy) : 0.0;
+          };
+          std::vector<double> own1;
+          for (double t = from; t <= to; t += 0.1) own1.push_back(k->line_.at(LineRow::kTension, t));
+          std::fprintf(stderr, "adds %u 0 follow tension: its T against the lead's (singer %u), correlation %.2f before, %.2f after\n", k->salt_, lead->salt_, corr(own0, theirs), corr(own1, theirs));
+        }
+        if (const char* path = std::getenv("PJ_SINGER_LINE_TRACE"))  // (the followed line, in PATH.follow)
+          if (std::FILE* f = std::fopen((std::string(path) + ".follow").c_str(), "a")) {
+            std::fprintf(f, "# singer %u\n", k->salt_);
+            k->line_.trace(f);
+            std::fclose(f);
+          }
       }
     }
     if (tunedToMaqam() || under.empty() || s[a]->tunedCents_.size() != s[a]->note_.size()) continue;
@@ -1000,6 +1134,50 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
     if (!note_.empty()) note_.back().off = std::min(note_.back().off, n.on);
     note_.push_back(n);
   }
+  // A note held longer than a breath lasts (SingerDesign.md 10.2: "a staggered breath is the section's plan too: each
+  // seat out in turn, re-entering softly, the summed level never dipping more than 3 dB ... extended to backing
+  // singers and drones"). A drone tied over eight bars at 60 bpm was one note of 33 s, sung on one breath to its end.
+  // Now a note longer than PJ_SINGER_HOLD_MOST_S, 10 s, is breathed in: at the times together() gave the singer
+  // (staggerHolds: the parts holding with it breathe in turn), else evenly, as few times as keep each piece under
+  // that; out PJ_SINGER_HOLD_GAP_S, 0.5 s, before each, the piece before let go as any note before a silence, the
+  // one after its syllable's vowel on (reentry), begun softly (sing()). 0: held whole, as before.
+  {
+    static const double kHoldMost = knobD("PJ_SINGER_HOLD_MOST_S", 10), kHoldGap = knobD("PJ_SINGER_HOLD_GAP_S", 0.5);
+    if (kHoldMost > 0) {
+      std::vector<SungNote> split;
+      for (const SungNote& n : note_) {
+        const double len = n.off - n.on;
+        std::vector<double> at;
+        for (double t : holdBreaths_)
+          if (t > n.on + 2 && t < n.off - 2) at.push_back(t);
+        if (at.empty() && len > kHoldMost) {
+          const int nb = int(std::ceil(len / kHoldMost)) - 1;
+          for (int m = 1; m <= nb; ++m) at.push_back(n.on + len * m / (nb + 1));
+        }
+        std::sort(at.begin(), at.end());
+        double from = n.on;
+        for (size_t m = 0; m <= at.size(); ++m) {
+          SungNote q = n;
+          q.on = from;
+          q.off = m < at.size() ? at[m] - kHoldGap : n.off;
+          if (m > 0) q.lyric.clear(), q.reentry = true, q.accent = 0;
+          if (m < at.size()) q.phraseEnd = true;
+          if (!at.empty()) {
+            const auto lv = [&](double t) { return n.level + (n.levelEnd - n.level) * float((t - n.on) / len); };
+            q.level = lv(q.on), q.levelEnd = lv(q.off), q.swell = 0;
+          }
+          split.push_back(q);
+          if (m < at.size()) {
+            added(salt_, at[m], "breath", "in a held note", kHoldGap, "s", "ensemble");
+            from = at[m];
+          }
+        }
+      }
+      note_ = std::move(split);
+    }
+  }
+  for (const SungNote& n : note_)  // (a written hairpin through a note: PJ_SINGER_ADDS names it)
+    if (n.velEnd > 0) added(salt_, n.on, "dynamic", "hairpin through the note", n.velEnd - n.vel, "velocity", "mark");
   others_ = std::move(others);
   std::sort(others_.begin(), others_.end());
   phrase_.clear();
@@ -1105,8 +1283,9 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
     for (size_t i = 0; i < note_.size() && i < syllOf_.size() && i < newSyl_.size(); ++i)
       if (newSyl_[i] && syllOf_[i] >= 0 && size_t(syllOf_[i]) < lyr_.size()) text[i] = lyr_[size_t(syllOf_[i])].text;
     reg_ = registerPlan(&note_, ph, text, about_, style_ != kAuto && styleRow().classicalSchool,
-                        RegisterVoice{kVoices[voice_].name, kVoices[voice_].kneeHz, kVoices[voice_].knee2Hz, kVoices[voice_].woman});
+                        RegisterVoice{kVoices[voice_].name, kVoices[voice_].kneeHz, kVoices[voice_].knee2Hz, kVoices[voice_].woman}, salt_);
   }
+  planFry();
   planAir();
   findLeans();
   findGoals();
@@ -1290,6 +1469,27 @@ void JazzSinger::leanClock() {
       shift[i] = std::clamp(shift[i] + std::min(more, 0.04), -kMost, kMost);
     }
   }
+  // The rehearsal's check of the written rhythm (6.7: "dotted ratios, triplets"): where two inter-onset intervals
+  // in a row stand 1.8 : 1 or more apart as written (a dotted figure, a double-dotted one, a triplet's long-short),
+  // the moves must keep their ratio within PJ_SINGER_CLOCK_RATIO, 1.15 (15 %), either way; else the middle note's
+  // move is drawn back towards the one that keeps it exactly, a tenth at a time, until it does. The neighbours'
+  // moves are left. 0: no check.
+  int rhythmKept = 0;
+  double worstRatio = 0;
+  if (static const double kRatio = knobD("PJ_SINGER_CLOCK_RATIO", 1.15); kRatio > 1) {
+    for (size_t i = 0; i + 2 < n; ++i) {
+      const double A = note_[i + 1].on - note_[i].on, B = note_[i + 2].on - note_[i + 1].on;
+      if (A <= 0.03 || B <= 0.03 || A > 2.0 || B > 2.0) continue;
+      const double r = A / B;
+      if (r < 1.8 && r > 1 / 1.8) continue;
+      auto dev = [&](double x) { return std::fabs(std::log(((A + x - shift[i]) / std::max(1e-3, B + shift[i + 2] - x)) / r)); };
+      worstRatio = std::max(worstRatio, dev(shift[i + 1]));
+      if (dev(shift[i + 1]) <= std::log(kRatio)) continue;
+      const double exact = (r * shift[i + 2] + shift[i]) / (1 + r), was = shift[i + 1];
+      for (int k = 9; k >= 0 && dev(shift[i + 1]) > std::log(kRatio); --k) shift[i + 1] = exact + (was - exact) * k / 10.0;
+      ++rhythmKept;
+    }
+  }
   // (the written rhythm kept; the notes' beginnings moved, a joined note's end with the next beginning, a free
   // end with its own beginning)
   std::vector<double> on(n), off(n);
@@ -1312,7 +1512,8 @@ void JazzSinger::leanClock() {
       std::fprintf(stderr, "singer clock: %.2f s, key %d \"%s\" %+.0f ms\n", note_[i].on, note_[i].key, note_[i].lyric.c_str(), 1e3 * shift[i]);
     note_[i].on = on[i], note_[i].off = std::max(off[i], on[i] + 0.03);
   }
-  if (std::getenv("PJ_SINGER_TRACE")) std::fprintf(stderr, "singer clock: %zu notes moved by %.1f ms on average, %.0f ms at most\n", n, 1e3 * sum / n, 1e3 * most);
+  if (std::getenv("PJ_SINGER_TRACE") || std::getenv("PJ_SINGER_CLOCK_LOG"))
+    std::fprintf(stderr, "singer clock: %zu notes moved by %.1f ms on average, %.0f ms at most; %d moves drawn back to keep a dotted or triplet figure's ratio (the worst %.0f %% off before)\n", n, 1e3 * sum / n, 1e3 * most, rhythmKept, 100 * (std::exp(worstRatio) - 1));
 }
 
 // The vowels' opening towards "ah" by the pitch, where words are sung (2026-12-09). The mix towards "ah"
@@ -1350,6 +1551,7 @@ float JazzSinger::mouthOf(int index) const {
 void JazzSinger::buildLine() {
   static const double kJump = knobD("PJ_SINGER_LINE_JUMP", 0.15), kWander = knobD("PJ_SINGER_LINE_WANDER", 1);
   line_.clear();
+  paletteRows_ = false;
   if (note_.empty()) return;
   std::vector<char> firstOfPhrase(note_.size(), 0);
   for (const Phrase& p : phrase_)
@@ -1366,6 +1568,8 @@ void JazzSinger::buildLine() {
     g.prep = 0;
     g.edge = 0.01f;
     g.origin = n.cued ? Origin::kReading : Origin::kNotes;
+    // (the play moved the note's level, 0.02 or more of it: the singer's licence, SingerDesign.md 3.3)
+    if (i < play_.size() && std::fabs(0.3f * play_[i]) >= 0.02f) g.origin = Origin::kLicence;
     g.ref = int(i);
     const double pk = std::clamp(double(n.swellPeak), 0.1, 0.9);
     for (int q = 0; q <= 12; ++q) {
@@ -1566,7 +1770,8 @@ void JazzSinger::buildLine() {
       const double len = n.off - n.on;
       double depth, delay, hz;
       bool quicken, straight;
-      vibOf(int(i), len, &depth, &delay, &hz, &quicken, &straight);
+      Origin vibFrom = Origin::kReading;
+      vibOf(int(i), len, &depth, &delay, &hz, &quicken, &straight, &vibFrom);
       const bool joined = i > 0 && n.on - note_[i - 1].off < 0.05;
       const bool has = depth > 0 && delay < len - 0.05;
       const bool through = kThrough && has && joined && inAtEnd && delay <= 0.07;
@@ -1593,7 +1798,7 @@ void JazzSinger::buildLine() {
       }
       LineGesture g;
       g.row = LineRow::kUrge;
-      g.prep = 0, g.edge = 0.005f, g.origin = Origin::kReading, g.ref = int(i);
+      g.prep = 0, g.edge = 0.005f, g.origin = vibFrom == Origin::kNotes ? Origin::kReading : vibFrom, g.ref = int(i);
       if (!through) {  // (held back until it comes in; or all through a note without one)
         g.from = n.on - 0.06, g.to = has ? std::max(n.on - 0.06, in) : end;
         g.target = -1, g.tau = 0.02f;
@@ -1630,10 +1835,12 @@ void JazzSinger::buildLine() {
   // it, half as long and to a fifth; one closed by a plosive or a voiceless fricative keeps its breath for it.
   // The classical schools; PJ_SINGER_RELEASE=0: not.
   {
-    static const double kRelease = knobD("PJ_SINGER_RELEASE", 1), kReleaseS = knobD("PJ_SINGER_RELEASE_S", 0.45), kReleaseAir = knobD("PJ_SINGER_RELEASE_AIR", 0.7);
-    const bool scat = speechSchool();
+    // (how long: the style's release_s, 0.45 s in the classical school's files, 0 in the others; a voice without a
+    // style sings by the romantic file's; PJ_SINGER_RELEASE_S: for every style)
+    static const double kRelease = knobD("PJ_SINGER_RELEASE", 1), kReleaseAir = knobD("PJ_SINGER_RELEASE_AIR", 0.7);
+    const double kReleaseS = std::getenv("PJ_SINGER_RELEASE_S") ? knobD("PJ_SINGER_RELEASE_S", 0.45) : (style_ == kAuto ? kSingerStyles[kRomantic] : styleRow()).releaseS;
     released_.assign(note_.size(), 0);
-    for (size_t i = 0; kRelease > 0 && !scat && i < note_.size(); ++i) {
+    for (size_t i = 0; kRelease > 0 && kReleaseS > 0 && i < note_.size(); ++i) {
       const SungNote& n = note_[i];
       // (joined to the next: under PJ_SINGER_RELEASE_GAP, 0.12 s, between them. It was 0.05: a 0.06 s gap is the
       // singer's articulation, sung through, not a silence to fade into; in Après un rêve at 2:02 a 0.34 s note
@@ -1677,6 +1884,30 @@ void JazzSinger::buildLine() {
         if (j.at > n.off + 0.02) line_.add(j);
       }
     }
+  }
+  // The scat styles' palette (SingerDesign.md 4.1, step 1): the folds' closure by the syllable's weight on the press
+  // row (an accent pressed, 0.925 to 0.85 of the rest; an unweighted syllable let apart, 1.25; a hummed ghost note
+  // 1.4: the row is the adduction - 1), and an unweighted syllable's vowel towards the neutral one on the speech row
+  // (PJ_SINGER_REDUCE, 0.35, of the way). Before, both were set note by note, stepping at its border; as rows they
+  // are prepared and arrive with the syllable, the folds in 20 ms, the tongue in 50. PJ_SINGER_PALETTE_ROWS=0: the
+  // note-by-note rules.
+  if (static const bool kPalette = knobD("PJ_SINGER_PALETTE_ROWS", 1) > 0; kPalette && speechSchool()) {
+    static const double kReduceX = knobD("PJ_SINGER_REDUCE", 0.35);
+    for (size_t i = 0; i < note_.size() && i < weight_.size() && i < syl_.size(); ++i) {
+      const SungNote& n = note_[i];
+      const double w = weight_[i];
+      const bool ghost = syl_[i].nucleus == 'n' || syl_[i].nucleus == 'm';
+      LineGesture g;
+      g.from = n.on, g.to = i + 1 < note_.size() ? std::min(n.off, note_[i + 1].on) : n.off;
+      g.origin = Origin::kConvention, g.ref = int(i), g.edge = 0.01f;  // (the school's convention)
+      g.row = LineRow::kPress, g.tau = 0.02f;
+      g.target = float((ghost ? 1.4 : w >= 0.7 ? (1 - 0.15 * (w - 0.7) / 0.3) * 0.925 + 0.075 : w < 0.2 ? 1.25 : 1.0) - 1);
+      line_.add(g);
+      g.row = LineRow::kSpeech, g.tau = 0.05f;
+      g.target = float(syl_[i].nucleus != '@' && w < 0.2 ? std::min(0.6, kReduceX) : 0.0);
+      line_.add(g);
+    }
+    paletteRows_ = true;
   }
   // The mouth (SingerDesign.md 4.1, open): each note's opening by its pitch and the school (mouthOf) as a
   // gesture, prepared: the jaw is slower than the folds, so it moves on the note before and is there when the
@@ -1727,6 +1958,21 @@ void JazzSinger::buildLine() {
     latamLine(latam_, note_, firsts, &line_);
   }
   line_.solve(note_.front().on - 1, note_.back().off + 1, salt_, kWander);
+  // Who allowed each gesture (SingerDesign.md 3.3, 6.4): PJ_SINGER_ORIGINS=1 prints the line's gestures and jumps
+  // by their origin, and those the style's licence does not open (the layer of a row's shape: the inflection).
+  if (std::getenv("PJ_SINGER_ORIGINS")) {
+    int count[8] = {}, unlicensed[8] = {};
+    for (const LineGesture& g : line_.gestures()) ++count[int(g.origin)], unlicensed[int(g.origin)] += !licensed(g.origin, kLayerInflection);
+    for (const LineJump& j : line_.jumps()) ++count[int(j.origin)], unlicensed[int(j.origin)] += !licensed(j.origin, kLayerInflection);
+    std::string s;
+    for (int o = 0; o < 8; ++o)
+      if (count[o]) {
+        char buf[96];
+        std::snprintf(buf, sizeof buf, unlicensed[o] ? " %s %d (%d not in the licence)" : " %s %d", originName(Origin(o)), count[o], unlicensed[o]);
+        s += buf;
+      }
+    std::fprintf(stderr, "singer origins %u (%s):%s\n", salt_, style_ == kAuto ? "no style: the romantic file's" : styleRow().name, s.c_str());
+  }
   if (const char* path = std::getenv("PJ_SINGER_LINE_TRACE"))
     if (std::FILE* f = std::fopen(path, salt_ ? "a" : "w")) {
       line_.trace(f);
@@ -2420,7 +2666,7 @@ void JazzSinger::tune(std::vector<HeardNote> heard) {
 }
 
 namespace {
-// The scat singers' words (the author's lists, 2026-11-26: the common syllables every singer uses,
+// The scat singers' words (singer/styles/scat.lexicon: the author's lists, 2026-11-26: the common syllables every singer uses,
 // the swing and bebop connectors, the percussive ones, the quick bebop clusters; and Louis
 // Armstrong's, hard stops at the front of the mouth on open vowels). cls: how rare, 1 common ..
 // 4 rare (the rarer the more the play has to be up; the classes beyond, the drum-kit sounds,
@@ -2431,19 +2677,9 @@ namespace {
 // the men's voices favour Louis Armstrong's words ('L': heavy, hard stops at the front of the mouth, "sk",
 // "br", open vowels, the horn's "wah", "zoot", "bwee"), the women's Ella Fitzgerald's ('E': d and b on "oo"
 // and "ee", "dn", "dm", "dl", the light quick clusters); 'B': everyone's.
-struct LexWord { int cls; char who; const char* text; };
-const LexWord kLex[] = {
-    {1, 'B', "du"}, {1, 'B', "ba"}, {1, 'B', "da"}, {1, 'B', "bi"}, {1, 'B', "di"}, {1, 'B', "bop"}, {1, 'B', "d@p"}, {1, 'B', "dot"}, {1, 'B', "la"}, {1, 'B', "ja"},
-    {1, 'B', "bo"}, {1, 'L', "So"}, {1, 'B', "bu"}, {1, 'B', "bap"}, {1, 'B', "dIt"}, {1, 'B', "du bi"}, {1, 'B', "du da"}, {1, 'B', "ba da"}, {1, 'B', "di da"},
-    {2, 'B', "Su bi"}, {2, 'B', "du wa"}, {2, 'B', "bIp"}, {2, 'B', "dap"}, {2, 'L', "skit"}, {2, 'L', "skat"}, {2, 'L', "zut"}, {2, 'L', "vut"}, {2, 'B', "bi bop"},
-    {2, 'L', "ri bop"}, {2, 'B', "up"}, {2, 'L', "dwi"}, {2, 'L', "bwi"}, {2, 'E', "tu dl"}, {2, 'B', "wa"}, {2, 'L', "zup"}, {2, 'L', "Su"}, {2, 'L', "lo"}, {2, 'L', "li"},
-    {2, 'L', "lu"}, {2, 'L', "jo"}, {2, 'L', "ji"}, {2, 'E', "du dl a"}, {2, 'E', "bu bi"}, {2, 'E', "di dI"},
-    {3, 'E', "dm"}, {3, 'E', "bdn"}, {3, 'E', "dja"}, {3, 'L', "bja"}, {3, 'L', "bdW"}, {3, 'B', "gdY"}, {3, 'E', "sbop"}, {3, 'L', "kbop"}, {3, 'B', "fdu"}, {3, 'L', "dW"},
-    {3, 'L', "if"}, {3, 'L', "gaf"}, {3, 'L', "m bop"}, {3, 'L', "bR"}, {3, 'E', "zYt"},
-    {4, 'E', "du dl ot"}, {4, 'E', "skI bi"}, {4, 'E', "zI bi"}, {4, 'E', "bdu dl"}, {4, 'L', "kdut"}, {4, 'L', "tbop"}, {4, 'E', "dl ot"}, {4, 'L', "brIp"},
-    {4, 'L', "brip"}, {4, 'L', "skip"}, {4, 'L', "skup"}, {4, 'L', "skId dat di dat"}, {4, 'L', "rIp bop di bop di du"}, {4, 'L', "zup di dup di bop"},
-    {4, 'L', "di di di di da ba"}, {4, 'E', "bI bi bI bi du dap"},
-};
+// (the words are in singer/styles/scat.lexicon, compiled into src/singerstyle_data.h: kScatLex)
+using LexWord = ScatLexWord;
+const auto& kLex = kScatLex;
 constexpr int kLexN = int(sizeof(kLex) / sizeof(kLex[0]));
 const std::vector<std::vector<JazzSinger::Syllable>>& lexicon() {
   static const std::vector<std::vector<JazzSinger::Syllable>> words = [] {
@@ -2480,8 +2716,17 @@ void JazzSinger::plan(Style style) {
     if (voice_ >= 0 && !asked_ && russianOktavist(kVoices[voice_].name, note_)) setVoice("profondo");  // (a Russian choir's bass line under E2: src/sing_russian.h)
     double best = 1e30;
     int bestV = voice_ >= 0 ? voice_ : 2, bestK = shift_;
+    // (a yodel is a chest voice flipping into falsetto: a countertenor, all in the thin mechanism, never flips; he
+    // is not chosen by the range for one (a blue yodel's A3 to A4 went to him), only asked for)
+    bool yodel = false;
+    if (voice_ < 0) {
+      std::vector<std::string> words;
+      for (const SungNote& s : note_) words.push_back(s.lyric);
+      yodel = yodelPiece(about_, words);
+    }
     for (int vi = 0; vi < kNVoices; ++vi) {
       if (voice_ >= 0 && vi != voice_) continue;
+      if (yodel && !std::strcmp(kVoices[vi].name, "countertenor")) continue;
       for (int k = -48; k <= 24; k += 12) {
         const int sh = asked_ ? shift_ : k;
         double out = 0, far = 0;
@@ -2546,11 +2791,8 @@ void JazzSinger::plan(Style style) {
   const double usual = iois.empty() ? 0.4 : iois[iois.size() / 2];
   const int usualVel = vels[vels.size() / 2];
   if (style == kAuto) {
-    const char* e = std::getenv("PJ_SINGER_STYLE");
-    const std::string s = e ? e : "";
-    style = s == "jazz" ? kJazz : s == "ballad" ? kBallad : s == "bebop" ? kBebop : s == "baroque" ? kBaroque
-            : s == "classical" ? kClassical : s == "romantic" ? kRomantic : s == "folk" ? kFolk
-            : usual > 0.5 ? kBallad : usual < 0.2 ? kBebop : kJazz;
+    style = styleNamed(std::getenv("PJ_SINGER_STYLE"));
+    if (style == kAuto) style = usual > 0.5 ? kBallad : usual < 0.2 ? kBebop : kJazz;
   }
   {  // (Finnish and Estonian words: the runo song, the tango, the Lied: src/sing_finnic.h)
     bool speech = false;
@@ -2624,7 +2866,15 @@ void JazzSinger::plan(Style style) {
         flip_[i] = lead_->flip_[j]; again_[i] = lead_->again_[j]; playV_[i] = lead_->playV_[j]; brightV_[i] = lead_->brightV_[j];
       }
     }
-    // (the level it plays at: on top of the director's, about 4 dB either way at the most)
+    // (the level it plays at: on top of the director's, about 4 dB either way at the most. It is the singer's
+    // licence on the inflection layer (6.4): PJ_SINGER_PLAY_LICENCE=1 plays only where the style opens that layer
+    // to expected variation (2), the speech-level school's files; 0, as heard so far: in every style, the Lied's
+    // too, where it moves the drama row by up to some 2.5 dB)
+    static const bool kPlayLicence = knobD("PJ_SINGER_PLAY_LICENCE", 0) > 0;
+    if (kPlayLicence && !licensed(Origin::kLicence, kLayerInflection)) {
+      std::fill(play_.begin(), play_.end(), 0.0f);
+      std::fill(bright_.begin(), bright_.end(), 0.0f);
+    }
     for (int i = 0; i < n; ++i) {
       note_[i].level = std::clamp(note_[i].level + 0.3f * play_[i], 0.0f, 1.0f);
       note_[i].levelEnd = std::clamp(note_[i].levelEnd + 0.3f * play_[i], 0.0f, 1.0f);
@@ -3071,7 +3321,15 @@ void JazzSinger::plan(Style style) {
           const std::string& before = note_[u - 1].lyric;
           const char last = before.empty() ? ' ' : before.back();
           const bool stop = last == ',' || last == ';' || last == ':' || last == '.' || last == '!' || last == '?';
-          const double score = 2.0 * stop + std::min(1.0, (note_[u - 1].off - note_[u - 1].on) / 1.5) + (note_[u].on - note_[u - 1].off > 0.05 ? 1.0 : 0.0) -
+          // (after a word's final t, k, p or d, the plosive breath's place (6.6: after the punctuation, before a catch
+          // after another consonant): PJ_SINGER_AIR_PLOSIVE_PLACE, 0.8, more)
+          static const double kPlosivePlace = knobD("PJ_SINGER_AIR_PLOSIVE_PLACE", 0.8);
+          bool plosiveEnd = false;
+          if (syllOf_[u - 1] >= 0 && lastOfSyl_[u - 1] && !lyr_[size_t(syllOf_[u - 1])].coda.empty()) {
+            const Ph c = lyr_[size_t(syllOf_[u - 1])].coda.back();
+            plosiveEnd = c == Ph::T || c == Ph::K || c == Ph::P || c == Ph::D;
+          }
+          const double score = 2.0 * stop + kPlosivePlace * plosiveEnd + std::min(1.0, (note_[u - 1].off - note_[u - 1].on) / 1.5) + (note_[u].on - note_[u - 1].off > 0.05 ? 1.0 : 0.0) -
                                1.5 * std::fabs(note_[u].on - 0.5 * (t0 + t1)) / (0.5 * (t1 - t0));
           if (score > bestScore) bestScore = score, best = i;
         }
@@ -3399,27 +3657,34 @@ std::string JazzSinger::weighted() const {
 
 // One rendering of a phrase with the given lengths (ms): each note's sung part, and the rest after
 // it. Returns the sound; vowelAt: when each note's sung part began in it (s); lead: the first's.
-void JazzSinger::vibOf(int index, double len, double* depthOut, double* delayOut, double* hzOut, bool* quickenOut, bool* straightOut) const {
+bool JazzSinger::licensed(Origin o, int layer) const {
+  const int need = o == Origin::kConvention ? 1 : o == Origin::kLicence ? 2 : o == Origin::kImprovised ? 3 : 0;
+  return need == 0 || licenceOf(style_ == kAuto ? kRomantic : style_, layer) >= need;
+}
+
+void JazzSinger::vibOf(int index, double len, double* depthOut, double* delayOut, double* hzOut, bool* quickenOut, bool* straightOut, Origin* originOut) const {
   static const double kVib = knobD("PJ_SINGER_VIB", 30), kVibHz = knobD("PJ_SINGER_VIB_HZ", 5.4);
   const SungNote& n = note_[index];
-  const bool scat = speechSchool();
+  // (the style's row; a voice without a style, a choir's seat, sings by the romantic file's)
+  const SingerStyleRow& vr = style_ == kAuto ? kSingerStyles[kRomantic] : styleRow();
   // (without a director: the singer's own habit, a long note's vibrato coming in late)
   double depth = kVib * (n.cued ? n.vibDepth : len > 0.45 ? 1.0 : 0.0), delay = n.cued ? n.vibDelay : 0.25;
-  // (a man scatting: when the vibrato comes in a long note, and how deep, src/jazzsinger.h)
-  if (scat && kVoices[voice_].woman < 0.5f && len > 0.45) {
+  Origin origin = n.cued ? Origin::kReading : Origin::kNotes;
+  // (a man scatting: when the vibrato comes in a long note, and how deep, src/jazzsinger.h; the shares are the
+  // style's, vib_man_halfway and vib_man_start, the speech-level school's files 0.8 and 0.15)
+  if (vr.vibManHalfway + vr.vibManStart > 0 && kVoices[voice_].woman < 0.5f && len > 0.45) {
     const uint32_t r = draw(salt_, 8, 0, uint32_t(index));
     const double u = (r >> 8) % 1000 / 1000.0;
     if (!n.cued) depth = kVib;
-    if (u < 0.80) delay = (0.42 + 0.16 * ((r >> 20) % 100) / 100.0) * len;  // about half-way
-    else if (u < 0.95) delay = 0.03;                                       // from the beginning
+    origin = Origin::kLicence;
+    if (u < vr.vibManHalfway) delay = (0.42 + 0.16 * ((r >> 20) % 100) / 100.0) * len;  // about half-way
+    else if (u < vr.vibManHalfway + vr.vibManStart) delay = 0.03;                      // from the beginning
     else { delay = 0.8 * len; depth *= 0.3; }                              // a trace at the end
     depth *= (0.75 + 0.6 * n.harm) * std::clamp(1.3 - 0.6 * n.busy / 8.0, 0.7, 1.3);
   }
   // (the classical school: a vibrato all through every note that has the time for one, from its
   // beginning, a little quicker)
-  // (the three values are the style's, vib_least_s, vib_delay_most_s, vib_rate_x; a voice without a style, a
-  // choir's seat, sings by the romantic file's)
-  const SingerStyleRow& vr = style_ == kAuto ? kSingerStyles[kRomantic] : styleRow();
+  // (the three values are the style's, vib_least_s, vib_delay_most_s, vib_rate_x)
   if (vr.vibDelayMostS > 0 && len > vr.vibLeastS) {
     if (!n.cued) depth = kVib;
     delay = std::min(delay, vr.vibDelayMostS);
@@ -3449,10 +3714,12 @@ void JazzSinger::vibOf(int index, double len, double* depthOut, double* delayOut
       if (len - hold >= std::max(0.7, 0.75 * beat) && u < chance) {
         delay = hold;
         straight = true;
+        origin = Origin::kConvention;
       }
     }
   }
   if (straightOut) *straightOut = straight;
+  if (originOut) *originOut = origin;
   if (noLevel_) depth = 0;  // (the practice hears the notes plain: no vibrato)
   if (manner_.on()) depth *= manner_.vib;  // (an African choir's straight tone: src/sing_african.h)
   // How a vibrato comes in (the author, 2026-11-27: "sometimes vibrato could start with a lower frequency and
@@ -3482,6 +3749,17 @@ void JazzSinger::vibOf(int index, double len, double* depthOut, double* delayOut
   }
   if (tarab_ && !noLevel_) tarabVib(*tarab_, index, len, depthOut, delayOut, hzOut, quickenOut, straightOut);  // (the tarab manner: narrow, quick, late: src/sing_tarab.h)
   if (soul_ && !noLevel_) soulVib(*soul_, index, len, depthOut, delayOut, hzOut, quickenOut, straightOut);  // (blues, gospel, soul: src/sing_soul.h)
+  // No vibrato where the style forbids one (SingerDesign.md 13, "vibrato under 15 cents where forbidden"): its
+  // never.vibrato_c, the cents a vibrato keeps under, after every manner has had its say (no style of the seven
+  // forbids one yet: 0, no limit). PJ_SINGER_NEVER_VIB_C: another limit (the check's).
+  {
+    static const double kNever = knobD("PJ_SINGER_NEVER_VIB_C", -1);
+    const double most = kNever >= 0 ? kNever : vr.vibratoC;
+    if (most > 0 && *depthOut > most) {
+      added(salt_, n.on, "inflection", "vibrato held under the style's limit", *depthOut - most, "c", "never");
+      *depthOut = most;
+    }
+  }
 }
 
 int JazzSinger::meet(JazzSinger& a, JazzSinger& b, uint64_t seed) {
@@ -3595,6 +3873,8 @@ double dynVowelDb(const std::vector<const SingerDynRow*>& rows, double key, char
   return rows[hi - 1]->vowel[v] + x * (rows[hi]->vowel[v] - rows[hi - 1]->vowel[v]);
 }
 
+}  // namespace
+
 // A vibrato's extent as its urge grows from 0 to 1 (the owner, 2026-12-07: "when delayed vibrato, it might be nice
 // if it started slower from 0.5 to 1 cent, then from 1 to 2, then from 2 to 4, i.e., exponential slow growth of the
 // vibrato"): from PJ_SINGER_VIB_START_C, 0.5 cents, doubling in equal shares of the urge, then bending into the full extent.
@@ -3613,6 +3893,8 @@ float vibGrown(float extent, float urge) {
   auto curve = [&](double v) { return 1 / (1 + (q - 1) * std::exp(-r * v)); };
   return float(extent * curve(u) / curve(1));
 }
+
+namespace {
 
 // The level (dB) a voice gives on a key at a pressure, by its rows: between two keys and two pressures (the
 // pressure by its logarithm), the ends held.
@@ -3708,13 +3990,49 @@ double dynPress(const std::vector<const SingerDynRow*>& rows, double key, double
     lo = std::max(lo, 1.17 * r->press[k]);  // (half a step of the ladder over it: at the step itself a note may still waver)
   }
   ++gReach.asked;
-  if (db <= dynDb(rows, key, lo, tilt)) { if (db < dynDb(rows, key, lo, tilt) - 1) ++gReach.under; return lo; }
-  if (db >= dynDb(rows, key, hi, tilt)) { if (db > dynDb(rows, key, hi, tilt) + 1) ++gReach.over; return hi; }
+  static const bool kReachLog = std::getenv("PJ_SINGER_REACH_LOG") != nullptr;
+  if (db <= dynDb(rows, key, lo, tilt)) {
+    if (db < dynDb(rows, key, lo, tilt) - 1) { ++gReach.under; if (kReachLog) std::fprintf(stderr, "reach: key %.1f asked %.1f dB, the soft end %.1f\n", key, db, dynDb(rows, key, lo, tilt)); }
+    return lo;
+  }
+  if (db >= dynDb(rows, key, hi, tilt)) {
+    if (db > dynDb(rows, key, hi, tilt) + 1) { ++gReach.over; if (kReachLog) std::fprintf(stderr, "reach: key %.1f asked %.1f dB, the loud end %.1f\n", key, db, dynDb(rows, key, hi, tilt)); }
+    return hi;
+  }
   for (int it = 0; it < 30; ++it) {
     const double mid = std::sqrt(lo * hi);
     (dynDb(rows, key, mid, tilt) < db ? lo : hi) = mid;
   }
   return std::sqrt(lo * hi);
+}
+
+// Mezzo forte on this key (dB, the dynamics table's scale): the level the old mapping's pressure gives over the
+// voice's keys, as a straight line through them by the key, PJ_SINGER_DYN_EVEN, 1: the voice even from key to key,
+// where at one pressure neighbours differ by several dB as the partials meet the mouth's resonances; 0: each key's
+// own. 0 with no table.
+// The breath's factor for a velocity (sing(): PJ_SINGER_VEL_DB, 20, of the voice's level from velocity 16 to 127 on
+// (v / 127)^1.5, none at 90).
+float velPressOf(int vel) {
+  static const double kVelDb = knobD("PJ_SINGER_VEL_DB", 20);
+  auto u = [](double v) { return std::pow(std::clamp(v, 1.0, 127.0) / 127.0, 1.5); };
+  return float(std::exp(kLn10 * (kVelDb / (u(127) - u(16)) * (u(vel) - u(90)) / 20 / 1.5)));
+}
+
+double mfDb(const std::vector<const SingerDynRow*>& dyn, double key) {
+  auto velPress = velPressOf;
+  static const bool kDynEven = knobD("PJ_SINGER_DYN_EVEN", 1) > 0;
+  if (dyn.empty()) return 0;
+  double mf = dynDb(dyn, key, velPress(80));
+  if (kDynEven) {
+    double sk = 0, sd = 0, skk = 0, skd = 0;
+    for (const SingerDynRow* r : dyn) {
+      const double d = dynDb(dyn, r->key, velPress(80));
+      sk += r->key, sd += d, skk += double(r->key) * r->key, skd += r->key * d;
+    }
+    const double m = double(dyn.size()), den = m * skk - sk * sk;
+    if (den > 0) mf = (sd * skk - sk * skd) / den + (m * skd - sk * sd) / den * key;
+  }
+  return mf;
 }
 
 // A written mark's level against mezzo forte (dB), by the key's velocity as the readers give the marks (pppp 18,
@@ -3735,6 +4053,138 @@ std::vector<KaraokeSyl> karaokeSyllables() {
   std::vector<KaraokeSyl> out = gKaraoke;
   std::stable_sort(out.begin(), out.end(), [](const KaraokeSyl& a, const KaraokeSyl& b) { return a.singer != b.singer ? a.singer < b.singer : a.at < b.at; });
   return out;
+}
+
+// The vocal fry (M0) on the notes (SingerDesign.md 3.5, step 6; puhuja's Synth::Expr::fry, src/puhuja/CHANGES.md
+// 2026-12-10). Three uses:
+//   - a fry onset: a phrase begun on a vowel or a sonorant, low in the voice and not loud, begins in creak and is
+//     in its note PJ_SINGER_FRY_ON_S (0.07 to 0.14) s in: the popular singer's soft entry. By lot, the chance
+//     PJ_SINGER_FRY_ON (0.3) for blues and soul, x 0.6 for gospel, x 0.5 for the other popular styles in English or
+//     wordless; never in a classical style or another tradition's manner;
+//   - a creaky release: a phrase's last note low in the voice, 0.4 s or longer, ends in creak over its last 0.15 to
+//     0.3 s, PJ_SINGER_FRY_END (0.25) the chance, scaled as above;
+//   - under the voice's range (its lowest key and the two over it): a creak in the whole note, PJ_SINGER_FRY_LOW
+//     (0.3) at the voice's lowest key and under, any style: the bass going down past his voice, the oktavist's
+//     Strohbass.
+// PJ_SINGER_FRY=0: none.
+void JazzSinger::planFry() {
+  fry_.clear();
+  whistle_.clear();
+  // The whistle mechanism (M3): a coloratura's notes from three keys under her top, all of it from one key under
+  // (her E6 and F6; D6 half), PJ_SINGER_WHISTLE (1: x the amount; 0: none). Only a small part of the folds swings
+  // and they do not close: the flow nearly a sine, its partials over the fundamental 15 to 30 dB down. The fold
+  // model asked for that itself (the thin mechanism let a little apart) left the pitch two semitones under the note
+  // at D6 and a filter on the flow into the tract pulled it as far; so the voice sings the note in the thin
+  // mechanism closing fully and whistleShape lets down what it has over its fundamental.
+  if (static const double kWh = knobD("PJ_SINGER_WHISTLE", 1); kWh > 0 && voice_ >= 0 && !std::strcmp(kVoices[voice_].name, "coloratura")) {
+    const int top = kVoices[voice_].hi;
+    int any = 0;
+    whistle_.assign(note_.size(), 0.0f);
+    for (size_t i = 0; i < note_.size(); ++i) {
+      whistle_[i] = float(kWh * std::clamp((note_[i].key + note_[i].cents / 100.0 - (top - 3)) / 2.0, 0.0, 1.0));
+      if (whistle_[i] < 0.05f) whistle_[i] = 0;  // (a D6 a few cents sharp, the buoy's: not)
+      if (whistle_[i] > 0) ++any, added(salt_, note_[i].on, "voice", "whistle mechanism", whistle_[i], "share", "register");
+    }
+    if (!any) whistle_.clear();
+    else std::fprintf(stderr, "  (the singer's whistle mechanism: %d notes)\n", any);
+  }
+  static const double kOn = knobD("PJ_SINGER_FRY", 1) > 0 ? 1.0 : 0.0;
+  if (kOn <= 0 || voice_ < 0 || noLevel_ || forcePress_ > 0 || note_.empty()) return;
+  static const double kOnChance = knobD("PJ_SINGER_FRY_ON", 0.3), kEndChance = knobD("PJ_SINGER_FRY_END", 0.25), kLow = knobD("PJ_SINGER_FRY_LOW", 0.3);
+  const bool classical = style_ != kAuto && styleRow().classicalSchool;
+  double share = 0;  // (the popular styles' chance against blues and soul's)
+  if (soul_) share = soul_->choir ? 0 : soul_->manner == SoulManner::kGospel ? 0.6 : 1.0;
+  else if (!classical && (lyr_.empty() || lang_ == LyricLang::kEnglish) && !hind_) share = 0.5;
+  const int lo = kVoices[voice_].lo, hi = kVoices[voice_].hi;
+  const double lowZone = lo + 0.55 * (hi - lo);
+  fry_.assign(note_.size(), Fry{});
+  int ons = 0, ends = 0, lows = 0;
+  auto sonorant = [](char c) { return c == 0 || c == 'm' || c == 'n' || c == 'l' || c == 'w' || c == 'j' || c == 'r' || c == 'h'; };
+  for (const Phrase& ph : phrase_) {
+    if (ph.count <= 0) continue;
+    const int f = ph.first, l = ph.first + ph.count - 1;
+    const SungNote& a = note_[size_t(f)];
+    if (share > 0 && a.key <= lowZone && a.vel <= 90 && (size_t(f) >= syl_.size() || sonorant(syl_[size_t(f)].cons[0]))) {
+      const uint32_t r = draw(salt_, 12, again_.empty() ? 0 : again_[size_t(f)], uint32_t(f));
+      if ((r & 0xffff) < 65536.0 * kOnChance * share) {
+        fry_[size_t(f)].on = float(0.7 + 0.3 * ((r >> 16) & 0xff) / 255.0), fry_[size_t(f)].onS = float(0.07 + 0.07 * ((r >> 24) & 0xff) / 255.0), ++ons;
+        added(salt_, a.on, "voice", "fry onset", fry_[size_t(f)].onS * 1000, "ms", "creak");
+      }
+    }
+    const SungNote& z = note_[size_t(l)];
+    if (share > 0 && z.key <= lowZone && z.off - z.on >= 0.4) {
+      const uint32_t r = draw(salt_, 13, again_.empty() ? 0 : again_[size_t(l)], uint32_t(l));
+      if ((r & 0xffff) < 65536.0 * kEndChance * share) {
+        fry_[size_t(l)].end = float(0.45 + 0.3 * ((r >> 16) & 0xff) / 255.0), fry_[size_t(l)].endS = float(0.15 + 0.15 * ((r >> 24) & 0xff) / 255.0), ++ends;
+        added(salt_, z.off - fry_[size_t(l)].endS, "voice", "creaky release", fry_[size_t(l)].endS * 1000, "ms", "creak");
+      }
+    }
+  }
+  for (size_t i = 0; i < note_.size(); ++i) {
+    const double under = std::clamp((lo + 2 - note_[i].key - note_[i].cents / 100.0) / 2.0, 0.0, 1.0);
+    if (under > 0 && kLow > 0) fry_[i].hold = float(kLow * under), ++lows, added(salt_, note_[i].on, "voice", "creak under the range", fry_[i].hold, "fry", "amount");
+  }
+  if (ons + ends + lows == 0) fry_.clear();
+  else std::fprintf(stderr, "  (the singer's fry: %d onsets, %d releases, %d notes under the range; the popular share %.1f)\n", ons, ends, lows, share);
+}
+
+// The whistle's sound on a phrase's pcm (planFry): over each run of whistled notes (from 30 ms before it to its end,
+// in and out over PJ_SINGER_WHISTLE_MS, 25), the voice through a four-pole low-pass at PJ_SINGER_WHISTLE_HZ_X (1.25) times
+// the note's pitch, mixed in by its amount: the second partial 16 dB down against the fundamental, the third 30.
+void JazzSinger::whistleShape(const Phrase& p, std::vector<float>* pcm) const {
+  static const double kHzX = knobD("PJ_SINGER_WHISTLE_HZ_X", 1.25), kMs = knobD("PJ_SINGER_WHISTLE_MS", 25);
+  const long N = long(pcm->size()), ramp = std::max(1L, std::lround(kMs * 1e-3 * kFs));
+  // (a run of whistled notes is one span: the filter runs on through it, its corner gliding from note to note over
+  // the ramp, so that no bright burst comes between them)
+  for (int j = 0; j < p.count;) {
+    const size_t k0 = size_t(p.first + j);
+    if (k0 >= whistle_.size() || whistle_[k0] <= 0) { ++j; continue; }
+    int j1 = j;
+    while (j1 + 1 < p.count && size_t(p.first + j1 + 1) < whistle_.size() && whistle_[size_t(p.first + j1 + 1)] > 0) ++j1;
+    const long a = std::max(0L, std::lround((note_[k0].on - 0.03 - p.start) * kFs));
+    const long b = std::min(N, std::lround((note_[size_t(p.first + j1)].off - p.start) * kFs));
+    if (b - a < 2 * ramp) { j = j1 + 1; continue; }
+    double z[2][2] = {{0, 0}, {0, 0}}, c[2][5] = {}, hz = -1, amt = -1;
+    int cur = j;
+    for (long i = a; i < b; ++i) {
+      const double t = p.start + double(i) / kFs;
+      while (cur < j1 && t >= note_[size_t(p.first + cur + 1)].on - 0.03) ++cur;
+      const SungNote& n = note_[size_t(p.first + cur)];
+      const double want = std::min(0.45 * kFs, kHzX * 440 * std::exp2((n.key + n.cents / 100.0 - 69) / 12));
+      const double step = 1.0 / ramp;
+      hz = hz < 0 ? want : hz * std::pow(want / hz, std::min(1.0, 4 * step));  // (the corner glides over about a quarter of the ramp)
+      amt = amt < 0 ? whistle_[size_t(p.first + cur)] : amt + std::clamp(double(whistle_[size_t(p.first + cur)]) - amt, -step, step);
+      if (((i - a) & 15) == 0) {  // (two RBJ low-pass biquads, Q 0.5412 and 1.3066: a fourth-order Butterworth)
+        const double Q[2] = {0.5411961, 1.3065630}, w0 = 2 * M_PI * hz / kFs;
+        for (int s = 0; s < 2; ++s) {
+          const double al = std::sin(w0) / (2 * Q[s]), cw = std::cos(w0), a0 = 1 + al;
+          c[s][0] = (1 - cw) / 2 / a0, c[s][1] = (1 - cw) / a0, c[s][2] = (1 - cw) / 2 / a0, c[s][3] = -2 * cw / a0, c[s][4] = (1 - al) / a0;
+        }
+      }
+      double y = (*pcm)[size_t(i)];
+      for (int s = 0; s < 2; ++s) {  // (transposed direct form II)
+        const double o = c[s][0] * y + z[s][0];
+        z[s][0] = c[s][1] * y - c[s][3] * o + z[s][1];
+        z[s][1] = c[s][2] * y - c[s][4] * o;
+        y = o;
+      }
+      const double u = std::min({1.0, double(i - a) / ramp, double(b - i) / ramp});
+      const double g = amt * u * u * (3 - 2 * u);
+      (*pcm)[size_t(i)] += float(g * (y - (*pcm)[size_t(i)]));
+    }
+    j = j1 + 1;
+  }
+}
+
+float JazzSinger::fryAt(int note, double t) const {
+  if (note < 0 || size_t(note) >= fry_.size()) return 0;
+  const Fry& f = fry_[size_t(note)];
+  const SungNote& n = note_[size_t(note)];
+  auto smooth = [](double u) { u = std::clamp(u, 0.0, 1.0); return u * u * (3 - 2 * u); };
+  double v = f.hold;
+  if (f.on > 0) v = std::max(v, f.on * (1 - smooth((t - n.on) / f.onS)));
+  if (f.end > 0) v = std::max(v, f.end * smooth((t - (n.off - f.endS)) / f.endS));
+  return float(v);
 }
 
 // The lungs through the part (SingerDesign.md 4.3, 6.6; a first part). Before, every breath in was the same, 0.47 s
@@ -3774,7 +4224,10 @@ void JazzSinger::planAir(std::vector<double>* endFill) {
     midVel_ = float(vels[vels.size() / 2]);
   }
   struct Back { JazzSinger* s; float v; bool on; ~Back() { if (on) s->midVel_ = v; } } back{this, midVelKept, rehearsal};
-  static const double kOn = knobD("PJ_SINGER_LUNGS", 1), kBase = knobD("PJ_SINGER_AIR_BASE", 50), kScale = knobD("PJ_SINGER_AIR_SCALE", 0.6);
+  // (each note's air: PJ_SINGER_AIR_BASE + PJ_SINGER_AIR_SCALE x the practised flow at its level, cm^3/s. The base
+  // 50 until 2026-12-10, when the level was asked wrongly and every note's flow was the voice's most; with the level
+  // right, 100: Gute Nacht's and Après un rêve's mean flows 105 and 114 cm^3/s, a trained singer's at mezzo forte)
+  static const double kOn = knobD("PJ_SINGER_LUNGS", 1), kBase = knobD("PJ_SINGER_AIR_BASE", knobD("PJ_SINGER_AIR_FLOW_MF", 1) > 0 ? 100 : 50), kScale = knobD("PJ_SINGER_AIR_SCALE", 0.6);
   static const double kIn = knobD("PJ_SINGER_AIR_IN", 3500), kAnchor = knobD("PJ_SINGER_DYN_ANCHOR", 0.33), kRange = knobD("PJ_SINGER_DYN_RANGE", 0.7);
   if (!(kOn > 0) || phrase_.empty() || voice_ < 0) return;
   const bool scat = speechSchool();
@@ -3784,11 +4237,35 @@ void JazzSinger::planAir(std::vector<double>* endFill) {
                             : name == "baritone" ? 5.0 : name == "bass" ? 5.4 : kVoices[voice_].woman >= 0.5f ? 3.5 : 4.8);
   auto flowOf = [&](const SungNote& n) {
     if (rows.empty()) return 150.0 * std::clamp(n.vel / 80.0, 0.4, 1.8);
+    // (the level meant is against the key's mezzo forte, as sing() asks it: PJ_SINGER_AIR_FLOW_MF=0, as it was
+    // until 2026-12-10, asks it on the table's own scale, where 0 dB is over every key's loudest: every note's
+    // flow was the most the voice can give)
+    static const bool kFromMf = knobD("PJ_SINGER_AIR_FLOW_MF", 1) > 0;
     const double want = kAnchor * markDb(midVel_) + kRange * (markDb(n.vel) - markDb(midVel_));
-    return kBase + kScale * std::max(0.0, dynOf(rows, n.key, dynPress(rows, n.key, want), 3));
+    return kBase + kScale * std::max(0.0, dynOf(rows, n.key, dynPress(rows, n.key, (kFromMf ? mfDb(rows, n.key) : 0.0) + want), 3));
   };
   static const double kSteal = knobD("PJ_SINGER_AIR_STEAL", 0.3);
   const size_t K = phrase_.size();
+  // The plosive breath (SingerDesign.md 6.6, step 3): a phrase that ends on a word's final t, k, p or d lets its
+  // air go out through the release, and the breath after it is a quick fill with the mouth open and the belly
+  // dropped, 0.15 to 0.3 s for what an ordinary breath takes longer over: in at PJ_SINGER_PLOSIVE_FILL, 1.6, x the
+  // usual rate, with no 0.1 s to set out (the release did it). PJ_SINGER_PLOSIVE_FILL=1: an ordinary breath.
+  static const double kPlosiveFill = knobD("PJ_SINGER_PLOSIVE_FILL", 1.6);
+  std::vector<char> plosive(K, 0);
+  for (size_t k = 1; k < K && kPlosiveFill > 1; ++k) {
+    const size_t i = size_t(phrase_[k].first - 1);
+    if (!lyr_.empty()) {
+      if (i < syllOf_.size() && syllOf_[i] >= 0 && i < lastOfSyl_.size() && lastOfSyl_[i] && !lyr_[size_t(syllOf_[i])].coda.empty()) {
+        const Ph c = lyr_[size_t(syllOf_[i])].coda.back();
+        plosive[k] = c == Ph::T || c == Ph::K || c == Ph::P || c == Ph::D;
+      }
+    } else if (i < syl_.size()) {
+      const char c = syl_[i].coda;
+      plosive[k] = c == 't' || c == 'k' || c == 'p' || c == 'd';
+    }
+  }
+  auto rateOf = [&](size_t k) { return plosive[k] ? kIn * kPlosiveFill : kIn; };
+  auto setOut = [&](size_t k) { return plosive[k] ? 0.0 : 0.1; };
   std::vector<double> needs(K), cap(K), req(K);
   for (size_t k = 0; k < K; ++k) {
     const Phrase& p = phrase_[k];
@@ -3799,7 +4276,7 @@ void JazzSinger::planAir(std::vector<double>* endFill) {
       const SungNote& last = note_[size_t(p.first - 1)];
       most = note_[size_t(p.first)].on - last.off + std::min(0.7, kSteal * (last.off - last.on));
     }
-    cap[k] = kIn * std::max(0.02, std::min(most, 1.2) - 0.1);
+    cap[k] = rateOf(k) * std::max(0.02, std::min(most, 1.2) - setOut(k));
   }
   for (size_t k = K; k-- > 0;)
     req[k] = std::min(0.9, needs[k] / vc + (k + 1 < K ? std::max(0.25, req[k + 1] - cap[k + 1] / vc) : 0.25));
@@ -3812,13 +4289,13 @@ void JazzSinger::planAir(std::vector<double>* endFill) {
     double stolen = 0;
     if (k > 0) {
       SungNote& last = note_[size_t(p.first - 1)];
-      const double wanted = std::clamp(std::max(0.0, to - fill) * vc / kIn + 0.1, 0.12, 1.2);
+      const double wanted = std::clamp(std::max(0.0, to - fill) * vc / rateOf(k) + setOut(k), 0.12, 1.2);
       stolen = std::clamp(wanted - gap, 0.0, std::min(0.7, kSteal * (last.off - last.on)));
       if (!rehearsal) last.off -= stolen;
       gap += stolen;
     }
-    const double time = std::max(0.02, gap - 0.1);
-    double in = std::clamp((to - fill) * vc, 0.0, kIn * time);
+    const double time = std::max(0.02, gap - setOut(k));
+    double in = std::clamp((to - fill) * vc, 0.0, rateOf(k) * time);
     // (no breath worth taking, under PJ_SINGER_AIR_LEAST 0.2 l: none is taken and the note before keeps its length.
     // The owner, 2026-12-08, on Après un rêve: "in 'inconnues' the female singer has a hickup": after its last
     // syllable, a 0.27 s note, a breath of 0.07 l in 0.12 s, a gasp, and louder for being quick.)
@@ -3838,13 +4315,25 @@ void JazzSinger::planAir(std::vector<double>* endFill) {
       continue;
     }
     p.airLitres = in / 1000;
-    p.airSecs = none ? 0.0 : std::clamp(in / kIn + 0.1, 0.12, 1.2);
+    p.airSecs = none ? 0.0 : std::clamp(in / rateOf(k) + setOut(k), 0.12, 1.2);
+    // (the plosive breath is taken at the release, not at the next phrase's door: the owner on Gute Nacht's,
+    // 2026-12-10, "a little better but not perfect". Its quick 0.19 s came at the end of a 0.64 s gap, 0.45 s of
+    // silence after the t. Now it begins PJ_SINGER_PLOSIVE_AT_S, 0.06 s, after the note before's end and is held,
+    // the throat open and the air still, until the phrase's first consonant (its own 0.07 s a consonant ahead of
+    // the note). 0: at the door, as before.)
+    p.holdSecs = 0;
+    if (static const double kAt = knobD("PJ_SINGER_PLOSIVE_AT_S", 0.06); kAt > 0 && plosive[k] && !none && k > 0) {
+      const size_t f = size_t(p.first);
+      double lead = 0.07;
+      if (!lyr_.empty() && f < syllOf_.size() && syllOf_[f] >= 0) lead = 0.07 * double(lyr_[size_t(syllOf_[f])].onset.size());
+      p.holdSecs = std::max(0.0, gap - kAt - p.airSecs - lead);
+    }
     p.fill0 = fill + in / vc;
     p.fill1 = std::max(0.0, p.fill0 - need / vc);
     if (std::getenv("PJ_SINGER_AIR_LOG"))
-      std::fprintf(stderr, "singer air plan: %u phrase at %.2f s, %d notes, %.1f s long, %.2f s after the last: needs %.2f l; a breath of %.2f l in %.2f s (%.2f s of it from the note before); the lungs %.2f -> %.2f -> %.2f%s\n",
+      std::fprintf(stderr, "singer air plan: %u phrase at %.2f s, %d notes, %.1f s long, %.2f s after the last: needs %.2f l; a breath of %.2f l in %.2f s (%.2f s of it from the note before); the lungs %.2f -> %.2f -> %.2f%s%s\n",
                    salt_, note_[size_t(p.first)].on, p.count, note_[size_t(p.first + p.count - 1)].off - note_[size_t(p.first)].on, gap, need / 1000, p.airLitres, p.airSecs, stolen, fill, p.fill0, p.fill1,
-                   p.fill1 < 0.2 ? " (LOW)" : "");
+                   p.fill1 < 0.2 ? " (LOW)" : "", plosive[k] ? " (a plosive breath)" : "");
     fill = p.fill1;
   }
 }
@@ -3868,7 +4357,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
     static const float kNasalLead = float(knobD("PJ_SINGER_NASAL_LEAD_MS", 60));
     s.setSungNasalLead(kNasalLead);
   }
-  if (p.airSecs >= 0) s.setFirstBreath(float(1000 * p.airSecs), float(1000 * p.airLitres));  // (planAir)
+  if (p.airSecs >= 0) s.setFirstBreath(float(1000 * p.airSecs), float(1000 * p.airLitres), float(1000 * p.holdSecs));  // (planAir)
   // The school (the author, 2026-11-26: the same apparatus, shaped by the tradition). The classical
   // European way: the larynx low, the tract long, dark and round, a vibrato all through the note.
   // The way jazz has from the African traditions: the larynx at speech level (the tract
@@ -3984,6 +4473,17 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       // (the closure held a little longer before a weighted syllable: the pressure builds behind it)
       if (speechSchool()) cs.length = float(1 + 0.3 * std::clamp(wt - 0.4, -0.3, 0.6));
       if (lyr) articulate(&cs, lyr->onsetArt, ci, lyr->onset.size());
+      // (the diction's lengths, the singer's and not the speaker's (SingerDesign.md 8.1, 8.3; 17 step 4): the
+      // voiced consonants that carry the pitch, m n ng l, x the style's cons_sung_x, sung on (the classical files
+      // 1.3), and the hisses, s sh f th, x cons_hiss_x (0.75); the speech-level school's 1 and 1. Words sung only.
+      // PJ_SINGER_CONS_SUNG_X, PJ_SINGER_CONS_HISS_X: those for every style.)
+      if (lyr) {
+        static const double kSungK = knobD("PJ_SINGER_CONS_SUNG_X", -1), kHissK = knobD("PJ_SINGER_CONS_HISS_X", -1);
+        const SingerStyleRow& dr = style_ == kAuto ? kSingerStyles[kRomantic] : styleRow();
+        const double sungX = kSungK > 0 ? kSungK : dr.consSungX, hissX = kHissK > 0 ? kHissK : dr.consHissX;
+        if (c == Ph::M || c == Ph::N || c == Ph::NG || c == Ph::L) cs.length *= float(sungX);
+        else if (c == Ph::S || c == Ph::SH || c == Ph::F || c == Ph::TH) cs.length *= float(hissX);
+      }
       if (consFit_.size() == size_t(p.count) && consFit_[size_t(j)] < 1) cs.length *= float(consFit_[size_t(j)]);  // (crowded: quicker, sing())
       // (a uvular r carried over to this syllable before its nasal, "pour m'enfuir": at the soft palate, as at a
       // syllable's end below, PJ_SINGER_UVULAR_NASAL_X)
@@ -4015,7 +4515,11 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
     static const double kReduce = knobD("PJ_SINGER_REDUCE", 0.35), kStressKnob = knobD("PJ_SINGER_STRESS_SCOOP", -1);
     const SingerStyleRow& srow = styleRow();
     const double kStressDip = srow.licence[kLayerInflection] >= 1 ? (kStressKnob >= 0 ? kStressKnob : double(srow.stressScoopSt)) : 0.0;
-    if (wt >= 0.7 && kStressDip > 0 && !bentNear(n.on)) {
+    // (10.1, "the backing sings straight under a free lead": a backing note, together(), adds no scoop of its own;
+    // Abide with me's hums took 38 each. PJ_SINGER_BACKING_STRAIGHT=0: as the lead's.)
+    static const bool kBackStraight = knobD("PJ_SINGER_BACKING_STRAIGHT", 1) > 0;
+    const bool backed = kBackStraight && size_t(p.first + j) < backing_.size() && backing_[size_t(p.first + j)];
+    if (wt >= 0.7 && kStressDip > 0 && !bentNear(n.on) && !backed) {
       sh.pitchDip = float(kStressDip * wt);  // (semitones under the note at its onset)
       if (srow.scoopMostC > 0) sh.pitchDip = std::min(sh.pitchDip, srow.scoopMostC / 100);
       if (!dry_) added(salt_, n.on, "inflection", "stress-scoop", 100 * sh.pitchDip, "c", "convention");
@@ -4269,11 +4773,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
     // (-play, the same line: -17.7 dB at every velocity; the choir 15 dB from 20 to 100). The breath's pressure is
     // now moved by PJ_SINGER_VEL_DB (20) of the voice's level from velocity 16 to 127 on (v / 127)^1.5, none at 90
     // (the level heard and set by ear); the director's drama on top, as before. 0: as before.
-    static const double kVelDb = knobD("PJ_SINGER_VEL_DB", 20);
-    auto velPress = [](int vel) {
-      auto u = [](double v) { return std::pow(std::clamp(v, 1.0, 127.0) / 127.0, 1.5); };
-      return float(std::exp(kLn10 * (kVelDb / (u(127) - u(16)) * (u(vel) - u(90)) / 20 / 1.5)));
-    };
+    auto velPress = velPressOf;
     double carried = 0.4;  // the weight the breath is at, at the end of the syllable before
     for (int j = 0; j < p.count; ++j) {
       const SungNote& n = note_[p.first + j];
@@ -4313,11 +4813,14 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       // How a long note develops (src/jazzsinger.h): which way, from where the play is going.
       static const double kDevelop = knobD("PJ_SINGER_DEVELOP", 1), kTurn = knobD("PJ_SINGER_TURN", 1);
       const uint32_t rd = draw(salt_, 10, 0, uint32_t(p.first + j));
-      const double devAmp = kDevelop * std::clamp((len - 0.6) / 0.6 + 0.5, 0.0, 1.0) * (len >= 0.6 ? 1.0 : 0.0);
+      // (a piece of a note held over a breath, setScore: the held note's shape goes on through it; it does not
+      // develop as a note of its own: with its own swell each 8 s piece of a drone rose 6 dB and fell)
+      const bool heldPiece = n.reentry || (size_t(p.first + j + 1) < note_.size() && note_[size_t(p.first + j + 1)].reentry);
+      const double devAmp = heldPiece ? 0.0 : kDevelop * std::clamp((len - 0.6) / 0.6 + 0.5, 0.0, 1.0) * (len >= 0.6 ? 1.0 : 0.0);
       const double trend = playV_[p.first + j];
       const int devKind = std::fabs(trend) > 0.08 && (rd >> 4) % 10 < 7 ? (trend > 0 ? 0 : 1) : (rd >> 8) % 8 == 0 ? 3 : 2;  // up, down, swell, dip
       const double devColour = brightV_[p.first + j] >= 0 ? 1.0 : -1.0;  // (brightening: the mouth opens with it; darkening: it closes)
-      const bool directed = n.cued && (std::fabs(n.swell) > 0.03f || std::fabs(n.levelEnd - n.level) > 0.03f);  // (the director shapes this note's level already)
+      const bool directed = n.velEnd > 0 || (n.cued && (std::fabs(n.swell) > 0.03f || std::fabs(n.levelEnd - n.level) > 0.03f));  // (the director, or a written hairpin, shapes this note's level already)
       // (the turn at a very long scat note's beginning)
       // (its chance is the style's, turn_chance and turn_mischief: the scat school's 18 % and 25 %, none in the
       // classical school's styles, which add no pitch; and only where the licence opens the ornaments to improvising)
@@ -4362,20 +4865,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       // (mezzo forte on this key: the level the old mapping's pressure gives over the voice's keys, as a straight
       // line through them by the key, PJ_SINGER_DYN_EVEN, 1: the voice even from key to key, where at one
       // pressure neighbours differ by several dB as the partials meet the mouth's resonances; 0: each key's own)
-      static const bool kDynEven = knobD("PJ_SINGER_DYN_EVEN", 1) > 0;
-      double dynMf = 0;
-      if (!dyn.empty()) {
-        dynMf = dynDb(dyn, n.key, velPress(80));
-        if (kDynEven) {
-          double sk = 0, sd = 0, skk = 0, skd = 0;
-          for (const SingerDynRow* r : dyn) {
-            const double d = dynDb(dyn, r->key, velPress(80));
-            sk += r->key, sd += d, skk += double(r->key) * r->key, skd += r->key * d;
-          }
-          const double m = double(dyn.size()), den = m * skk - sk * sk;
-          if (den > 0) dynMf = (sd * skk - sk * skd) / den + (m * skd - sk * sd) / den * n.key;
-        }
-      }
+      const double dynMf = mfDb(dyn, n.key);
       // (the colour by the level: a voice brightens faster than it grows. Practised, the sound over 1 kHz against
       // under it moved 1 to 6 dB over 40 dB of level; the folds' flow is shelved above PJ_SINGER_COLOUR_HZ, 1200,
       // by PJ_SINGER_COLOUR_DYN, 0.4, dB for each dB the level meant is from the voice's mezzo forte, at most
@@ -4396,7 +4886,15 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         const size_t ni = size_t(p.first + j);
         const double vPrev = ni > 0 ? note_[ni - 1].vel : n.vel, vNext = ni + 1 < note_.size() ? note_[ni + 1].vel : n.vel;
         const double vMid = std::max(std::min(vPrev, double(n.vel)), std::min(std::max(vPrev, double(n.vel)), vNext));
-        const double markStep = markDb(vMid) - markDb(midVel_) + kDynAccent * (markDb(n.vel) - markDb(vMid));
+        double markStep = markDb(vMid) - markDb(midVel_) + kDynAccent * (markDb(n.vel) - markDb(vMid));
+        // (a written hairpin through the note (SungNote::velEnd, from the score): its mark moves on through it, the
+        // whole way by the note's end. Before, the velocity was the note's beginning only, and a crescendo over one
+        // held note came out as the director's swell, up and down again. PJ_SINGER_HAIRPIN=0: not.)
+        static const bool kHairpin = knobD("PJ_SINGER_HAIRPIN", 1) > 0;
+        if (kHairpin && n.velEnd > 0) {
+          const double x = std::clamp((song - n.on) / std::max(0.05, n.off - n.on), 0.0, 1.0);
+          markStep += markDb(n.vel + (n.velEnd - n.vel) * x) - markDb(n.vel);
+        }
         double want = kDynAnchor * markDb(midVel_) + kDynRange * markStep + kDynDrama * kDramaDb * (L - 0.5) + kDynWeightDb * (W - 0.4);
         // (and listening: the singer's level against its usual one in the piece does not fall more than
         // PJ_SINGER_BALANCE_DB, 6, under the others' against theirs: where they grow, it grows with them; the
@@ -4406,14 +4904,16 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           want = std::max(want, kDynAnchor * markDb(midVel_) + kBalance * (heardDb_[p.first + j] - kBalanceDb));
         {
           static const bool kTrace = knobD("PJ_SINGER_DYN_TRACE", 0) > 0;
-          if (kTrace && song == n.on + 0.5 * (n.off - n.on))
+          if (kTrace && (song == n.on + 0.5 * (n.off - n.on) || (n.velEnd > 0 && std::getenv("PJ_SINGER_DYN_TRACE_ALL"))))
             std::fprintf(stderr, "dyntrace %.2f key %d vel %d mark %+.1f L %+.1f W %+.1f heard %+.1f want %+.1f\n", n.on, n.key, n.vel, kDynRange * markStep,
                          kDynDrama * kDramaDb * (L - 0.5), kDynWeightDb * (W - 0.4), size_t(p.first + j) < heardDb_.size() ? heardDb_[p.first + j] - kBalanceDb : -99.0, want - kDynAnchor * markDb(midVel_));
         }
         if (latam_.on()) want = latam_.wantDb(want, ni, (song - n.on) / std::max(1e-3, n.off - n.on));  // (the manner's level and range: src/sing_latam.h)
         wantNow = want;
         // (the breath for the level with the colour's shelf on: the shelf changes the level too)
-        return float(dynPress(dyn, n.key, dynMf + want, std::clamp(kColour * want, -kColourMost, kColourMost)));
+        const float pr = float(dynPress(dyn, n.key, dynMf + want, std::clamp(kColour * want, -kColourMost, kColourMost)));
+        if (n.velEnd > 0 && std::getenv("PJ_SINGER_DYN_TRACE_ALL")) std::fprintf(stderr, "dynpress %.2f want %+.2f press %.3f\n", song - n.on, want, pr);
+        return pr;
       };
       const double span = n.off - n.on;
       if (lined && !dyn.empty() && forcePress_ <= 0) {  // (the level meant at the note's middle: the hearing of the level, below)
@@ -4533,13 +5033,16 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         // (the vowel towards the neutral one: an unweighted syllable's, PJ_SINGER_REDUCE of the way;
         // a quick note's more, the tongue and lips busy with the consonants and not reaching the vowel)
         float neutral = 0;
-        if (scat && syl_[p.first + j].nucleus != '@') neutral = float(std::max(w < 0.2 ? kReduceX : 0.0, len < 0.16 ? 0.5 * (0.16 - len) / 0.08 : 0.0));
+        const bool palette = paletteRows_ && lined;  // (the weight's parts on the line's rows: buildLine)
+        if (scat && syl_[p.first + j].nucleus != '@')
+          neutral = float(std::max(w < 0.2 && !palette ? kReduceX : 0.0, len < 0.16 ? 0.5 * (0.16 - len) / 0.08 : 0.0));
+        if (scat && palette) neutral = std::max(neutral, line_.at(LineRow::kSpeech, n.on + x * span));
         neutral = std::min(neutral, 0.6f);
         // (stress from the larynx and the mouth, in the jazz styles: src/jazzsinger.h)
         float adduct = 1, pulse = 1;
         if (scat) {
           const bool ghost = syl_[p.first + j].nucleus == 'n' || syl_[p.first + j].nucleus == 'm';
-          adduct = ghost ? 1.4f : w >= 0.7 ? float(1 - 0.15 * (w - 0.7) / 0.3) * 0.925f + 0.075f : w < 0.2 ? 1.25f : 1.0f;
+          adduct = palette ? 1 + line_.at(LineRow::kPress, n.on + x * span) : ghost ? 1.4f : w >= 0.7 ? float(1 - 0.15 * (w - 0.7) / 0.3) * 0.925f + 0.075f : w < 0.2 ? 1.25f : 1.0f;
           if (w >= 0.7) {
             open = std::min(1.0f, open + 0.15f * float(std::min(1.0, x * len / 0.04)));
             pulse = float(std::exp(kLn10 * (kPulseDb * std::max(0.0, 1 - x * len / 0.06) / 20 / 1.5)));
@@ -4586,6 +5089,15 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         }
         // (the intonation practice: the pressure outright, so that the table is by the pressure blown, which the
         // line's support, the pulse and a way's dip move in a song: plainBreath_)
+        // (the lungs heard in the tone (6.6, step 3): at a high lung volume the trachea pulls the larynx down and the
+        // folds lie looser, at a low one they press (lung volume against the closed quotient, as measured on singers):
+        // the adduction x 1 + PJ_SINGER_LUNG_TONE (0.08) x the fill's step from the half, the fill gone down along
+        // the phrase from its breath's to what it leaves. 0: not.)
+        if (static const double kLungTone = knobD("PJ_SINGER_LUNG_TONE", 0.08); kLungTone > 0 && p.airSecs > 0 && lined) {
+          const double a = note_[size_t(p.first)].on, b = note_[size_t(p.first + p.count - 1)].off;
+          const double fillNow = p.fill0 + (p.fill1 - p.fill0) * std::clamp((n.on + x * span - a) / std::max(0.1, b - a), 0.0, 1.0);
+          adduct *= float(1 + kLungTone * 2 * (std::clamp(fillNow, 0.0, 1.0) - 0.5));
+        }
         if (iberia_) iberiaVoice(*iberia_, p.first + j, x * len, len, &aim, &breath, &adduct);  // (the cante's glottal pulses and pressed tone, the fado's slides: src/sing_iberia.h)
         const float blown = plainBreath_ && forcePress_ > 0 ? forcePress_ : (lined ? sung(n.on + x * span) : press(level, w0 + (w1 - w0) * ease) * velPress(n.vel)) * breath * pulse * (lined ? line_.at(LineRow::kSupport, n.on + x * span) : 1.0f) * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f);
         // The intonation as practised (the owner, 2026-12-07: "having an intonation table for all pressures, could help
@@ -4656,6 +5168,17 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
                        ex[i].adduct, ex[i].neutral, ex[i].tall, ex[i].tilt, ex[i].shield, ex[i].prior);
     }
     if (hind_) for (Synth::Expr& e : ex) e.vibCents = 0;  // (a raga's singer: no vibrato, src/sing_hindustani.h)
+    {
+      static const float kFryAll = float(knobD("PJ_SINGER_FRY_ALL", 0));  // (research: every point in fry)
+      if (kFryAll > 0) for (Synth::Expr& e : ex) e.fry = kFryAll;
+      else if (!fry_.empty()) {  // (the fry planned: planFry)
+        int k = p.first;
+        for (Synth::Expr& e : ex) {
+          while (k + 1 < p.first + p.count && e.t >= note_[size_t(k + 1)].on - 0.03) ++k;
+          e.fry = fryAt(k, e.t);
+        }
+      }
+    }
     s.setExpression(std::move(ex));
   }
   std::vector<float> pcm;
@@ -5239,14 +5762,21 @@ void JazzSinger::sing(Phrase& p) {
     if (kCutoff && n > 0 && at[size_t(n - 1)] >= 0 && sungLen_.size() == size_t(n) && sungLen_[size_t(n - 1)] > 0) {
       const double endErr = (at[size_t(n - 1)] - lead + sungLen_[size_t(n - 1)]) - (endAim(p.first + n - 1) - t0);  // + late
       worst = std::max(worst, std::fabs(endErr));
-      endAdj = std::clamp(endAdj - endErr, -0.4, 0.4);
+      // (at most 0.4 s, or 0.12 of the note where that is more: the voice sings a held vowel some 7 % shorter than asked,
+      // and a phrase's last note of 7.8 s ended 0.19 s early with 0.4 s at most)
+      const double most = std::max(0.4, 0.12 * (note_[size_t(p.first + n - 1)].off - note_[size_t(p.first + n - 1)].on));
+      endAdj = std::clamp(endAdj - endErr, -most, most);
+      static const bool kEndTrace = knobD("PJ_SINGER_CUTOFF_TRACE", 0) > 0;
+      if (kEndTrace)
+        std::fprintf(stderr, "singer cutoff %u: last note at %.3f pass %d end %+.1f ms, asked v%.0f, adj now %+.1f ms\n", salt_, note_[size_t(p.first + n - 1)].on, pass, 1e3 * endErr, vowelMs[size_t(n - 1)], 1e3 * endAdj);
     }
     if (kCutoffMid && sungLen_.size() == size_t(n))
       for (int j = 0; j + 1 < n; ++j) {
         if (at[size_t(j)] < 0 || sungLen_[size_t(j)] <= 0 || restMs[j] <= 0) continue;
         const double endErr = (at[size_t(j)] - lead + sungLen_[size_t(j)]) - (endAim(p.first + j) - t0);  // + late
         worst = std::max(worst, std::fabs(endErr));
-        endAdjAt[size_t(j)] = std::clamp(endAdjAt[size_t(j)] - endErr, -0.4, 0.4);
+        const double most = std::max(0.4, 0.12 * (note_[size_t(p.first + j)].off - note_[size_t(p.first + j)].on));
+        endAdjAt[size_t(j)] = std::clamp(endAdjAt[size_t(j)] - endErr, -most, most);
         static const bool kEndTrace = knobD("PJ_SINGER_CUTOFF_TRACE", 0) > 0;  // (each pass: a note's end against its written one)
         if (kEndTrace)
           std::fprintf(stderr, "singer cutoff %u: note at %.3f pass %d end %+.1f ms, asked v%.0f r%.0f, adj now %+.1f ms\n", salt_, note_[p.first + j].on, pass,
@@ -5294,8 +5824,17 @@ void JazzSinger::sing(Phrase& p) {
   // (the voice at the level the level hold is set for; the singer's fader, PJ_SINGER_GAIN, comes
   // after the hold: render())
   for (float& v : pcm) v *= 6.0f;
+  // (a held note's piece after a breath inside it, setScore: its vowel back in softly, over PJ_SINGER_HOLD_IN_S,
+  // 0.4 s, a raised cosine from nothing: the seat re-entering under the others who sang on)
+  if (note_[size_t(p.first)].reentry) {
+    static const double kIn = knobD("PJ_SINGER_HOLD_IN_S", 0.4);
+    const long a = std::max(0L, std::lround((lead - 0.01) * kFs)), len = std::max(1L, std::lround(kIn * kFs));
+    for (long i = 0; i < a && i < long(pcm.size()); ++i) pcm[size_t(i)] = 0;
+    for (long i = 0; i < len && a + i < long(pcm.size()); ++i) pcm[size_t(a + i)] *= float(0.5 - 0.5 * std::cos(M_PI * double(i) / double(len)));
+  }
   p.pcm = std::move(pcm);
   p.start = t0 - lead;
+  if (!whistle_.empty()) whistleShape(p, &p.pcm);  // (a coloratura's top in the whistle mechanism: planFry)
   // (PJ_SINGER_LABELS=FILE: where each note's sung part lies in the rendering, for measuring:
   // start s, length s, key, cents asked, the syllable's nucleus, its weight)
   static std::FILE* lab = std::getenv("PJ_SINGER_LABELS") ? std::fopen(std::getenv("PJ_SINGER_LABELS"), "w") : nullptr;
@@ -5332,6 +5871,12 @@ void JazzSinger::sing(Phrase& p) {
       gKaraoke.push_back(k);
       first = false;
     }
+  }
+  if (keysVideoEnabled() && salt_ < 128) {  // (-out_mp4: the line it sang, its pitch heard from its own sound: src/keysvideo.h)
+    std::vector<KeysSungSpan> spans;
+    for (int j = 0; j < n && j < int(bestAt.size()); ++j)
+      if (bestAt[j] >= 0) spans.push_back({p.start + bestAt[j], bestMs[j] / 1000, note_[size_t(p.first + j)].key + note_[size_t(p.first + j)].cents / 100.0});
+    keysVideoSungPhrase(salt_, p.pcm.data(), p.pcm.size(), p.start, kFs, spans);
   }
   p.lead = lead;
   p.breath = std::min(bestBreath, lead);
@@ -5372,7 +5917,11 @@ void JazzSinger::render(float* out, int n) {
         dst = std::min(dst, std::lround((n0.on - (n0.inBar + 1.0) * n0.beatLen) * kFs));
       dst = std::max({dst, at_, std::lround(lastEnd_ * kFs)});
       const long cut = std::max(0L, dst - s0), shift = std::min(0L, dst - s0);  // (cut from its beginning; or moved earlier)
-      const float gq = (s0 + B) / kFs - lastEnd_ < kQuickS ? float(std::exp(kLn10 * (kQuickDb / 20))) : 1.0f;
+      // (a breath taken inside a held note, setScore's reentry: a seat's sneaked breath under the others, not the quick
+      // one's louder catch, PJ_SINGER_HOLD_BREATH_DB, -6, under a breath's usual level)
+      static const double kHoldBreathDb = knobD("PJ_SINGER_HOLD_BREATH_DB", -6);
+      const float gq = n0.reentry ? float(std::exp(kLn10 * (kHoldBreathDb / 20)))
+                     : (s0 + B) / kFs - lastEnd_ < kQuickS ? float(std::exp(kLn10 * (kQuickDb / 20))) : 1.0f;
       if (knobD("PJ_SINGER_TRACE", 0) > 0)
         std::fprintf(stderr, "singer: breath for the phrase at %.2f s: in bar %.2f, beat %.3f s, gap %.2f s, breath %.2f s, begins %.2f s before the note, cut %.2f s%s\n", n0.on, n0.inBar, n0.beatLen,
                      s0 / kFs + p.breath - lastEnd_, p.breath, n0.on - (s0 + shift + cut) / kFs, cut / kFs, gq > 1 ? ", quick" : "");

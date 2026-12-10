@@ -1,0 +1,24 @@
+# A singing manner of South and Latin America (src/sing_latam.h; research/singing_latin_america.md; SingerDesign.md
+# 9.2, 17 step 5: out of the code, src/sing_latam.cc kManners before): Gardel's fraseo: the syllables late after a strong beat and hurried onto the next, dramatic dynamics, a quick vibrato on the phrases' last notes.
+# tools/singerstyles.py compiles singer/manners/*.manner into src/singermanner_data.h. One "key: value" a line; after
+# "@" where the value came from.
+#
+# tradition: whose code plays it (latam: src/sing_latam.cc); kind: its name there; order: its place in the table.
+# names: what PJ_SINGER_MANNER may call it, "|" apart. The numbers hold for the whole song: level_db, its level
+# against the default manner's on the same notes; range, x the dynamics' range round the voice's mezzo forte; air,
+# the breath in the tone (the line's air row, the folds parted by 1 + 0.6 x it), 0 .. 1; adduct, x the folds'
+# opening (under 1: pressed, brighter); larynx_cm, the larynx against the classical school's low one (negative:
+# higher); release_s, a free note's letting go; near_db, the close microphone over the default's.
+
+name: tango canción
+tradition: latam
+kind: kTango
+order: 4
+names: tango
+level_db: 0.0   @ drafted 2026-12-08 (research/singing_latin_america.md)
+range: 1.45   @ drafted 2026-12-08
+air: 0.00   @ drafted 2026-12-08
+adduct: 0.95   @ drafted 2026-12-08
+larynx_cm: -0.3   @ drafted 2026-12-08
+release_s: 0.25   @ drafted 2026-12-08
+near_db: 2.0   @ drafted 2026-12-08

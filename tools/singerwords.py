@@ -160,9 +160,11 @@ def main():
     ref = [(t, w, norm(w)) for t, w in words if norm(w)]
     PADS = (0.25, 0.4, 0.6)
     hit, hyp, said = [0.0] * len(ref), [], [False] * len(ref)
+    firsts = set()  # (each phrase's first word)
     words_at = {t: w for t, w in words}
     for (b, e) in spans:
         idx = [i for i, r in enumerate(ref) if b - 0.3 <= r[0] <= e + 0.05]
+        if idx: firsts.add(idx[0])
         # (heard three times, with 0.25, 0.4 and 0.6 s around the phrase: the recogniser takes or loses a whole phrase
         # by a few ms of silence, and one hearing moved the hymn's count by a quarter; a word counts by its share of the three)
         for pad in PADS:
@@ -188,6 +190,12 @@ def main():
     ratio = sum(hit) / max(1, sum(said)) if any(said) else None
     if any(said): print('  the same words spoken (%s): %d of %d (%.0f %%); of those heard spoken, heard sung: %.0f %%' % (os.path.basename(a.speak), sum(said), len(ref), 100.0 * sum(said) / len(ref), 100.0 * sum(h for h, s in zip(hit, said) if s) / max(1, sum(said))))
     missed = [(t, w) for (t, w, _), h in zip(ref, hit) if h == 0]
+    # (where in the phrase the words are lost: its first word, after the breath, against the others)
+    rest = [i for i in range(len(ref)) if i not in firsts]
+    if firsts and rest:
+        print('  by place: a phrase\'s first word heard %.0f %% sung (%.0f %% spoken), the others %.0f %% (%.0f %%)' % (
+            100.0 * sum(hit[i] for i in firsts) / len(firsts), 100.0 * sum(said[i] for i in firsts) / len(firsts),
+            100.0 * sum(hit[i] for i in rest) / len(rest), 100.0 * sum(said[i] for i in rest) / len(rest)))
     # (the pass mark: the sung words heard at least --pass-words, 0.7, as often as the same words spoken)
     if ratio is not None:
         ok = ratio >= a.pass_words

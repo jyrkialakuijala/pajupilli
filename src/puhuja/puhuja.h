@@ -253,7 +253,9 @@ class Synth {
   // The first breath in, given: this long (ms) and this much air (cm^3; the lungs begin that far under full), in place
   // of the speaker's own (always the same from rest). Before the first sound is pushed. (pajupilli, 2026-12-08: a singer's
   // breath by what the phrase to come needs.)
-  void setFirstBreath(float ms, float cm3);
+  // holdMs: the breath held that long after it, silent, before the first sound (pajupilli, 2026-12-10: a quick breath
+  // taken at the release of the phrase before, the next phrase begun later).
+  void setFirstBreath(float ms, float cm3, float holdMs = 0);
   // (pajupilli's copy) Sung: a vowel before a nasal consonant keeps the velum shut until this long before the nasal
   // (ms; <= 0: speech's nasalization through a share of the vowel).
   void setSungNasalLead(float ms) { sungNasalLeadMs_ = ms; }
@@ -362,7 +364,11 @@ class Synth {
     // down, 0 .. 1: the lips' opening narrower and their tube longer, the jaw a little less open, the tract longer
     // (LINE_COVER_*). It lowers the tract's first resonance, as `open` raises it: a man's voice through its passaggio
     // lets the first resonance fall under the note's second partial this way.
-    float cover = 0; };
+    float cover = 0;
+    // (pajupilli, singing: CHANGES.md 2026-12-10, fry) fry: the creaky mechanism (M0), 0 .. 1: the folds slack and
+    // pressed, the breath low, alternate cycles strong and weak and every cycle irregular (LINE_FRY_*): a fry onset,
+    // a creaky release, the oktavist's lowest notes.
+    float fry = 0; };
   void setExpression(std::vector<Expr> e) { expr_ = std::move(e); exprI_ = 0; }
   // Reference prosody: a reference reading's profile guides rhythm, pitch and level (prosody.h); nullptr: puhuja's own.
   void setProsodyGuide(ProsodyGuide* g) { prosodyGuide_ = g; }
@@ -984,6 +990,7 @@ class Synth {
   float pitchFlowMin_ = -1;  // (setPitchFlowMin)
   float sungNasalLeadMs_ = 0;  // (setSungNasalLead)
   float firstBreathMs_ = -1;  // (setFirstBreath)
+  float firstBreathHoldMs_ = 0;  // (setFirstBreath)
   float pitchControl_ = -1, pitchLearnVib_ = -1;  // (setPitchControl; < 0: the speaker's)
   float tensionLoHz_ = 0;  // (setTensionMap)
   std::vector<float> tensionMap_;
@@ -1076,6 +1083,7 @@ class Synth {
   float singVelum_ = 0;  // (the port in the velum opening's own unit)
   float foldDrive_ = -1;  // (setFoldDrive)
   float exprCover_ = 0;  // (Expr::cover)
+  float exprFry_ = 0;    // (Expr::fry)
   ShapeProbe* shapeProbe_ = nullptr;  // (setShapeProbe)
 };
 

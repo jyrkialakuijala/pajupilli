@@ -13,6 +13,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <tuple>
 #include <set>
 #include <string>
 #include <vector>
@@ -345,7 +346,15 @@ struct Part {
   std::vector<const XNode*> measures;
 };
 
+// (each note-on's staff, by its channel, tick and key: scoreStaff)
+std::map<std::tuple<int, uint64_t, int>, int> gStaffOf;
+
 }  // namespace
+
+int scoreStaff(int ch, uint64_t tick, int key) {
+  const auto it = gStaffOf.find({ch, tick, key});
+  return it == gStaffOf.end() ? 0 : it->second;
+}
 
 bool isMusicXml(const std::string& path) {
   const std::string l = lower(path);
@@ -378,6 +387,7 @@ std::string composerEra(const std::string& composer) {
 }
 
 bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::string* err, std::string* log, std::string* era) {
+  gStaffOf.clear();
   std::string xml;
   if (!readScoreText(path, &xml, err)) return false;
   XNode doc;
@@ -1084,29 +1094,34 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     return v;
   };
   auto pushOf = [&](double push, double level) { return kRelMarks ? push * std::clamp(level, 1.0, 127.0) / 80.0 : push; };
-  auto velocity = [&](const PNote& n) {
-    double v = levelAt(n.part, n.q);
-    for (const Wedge& w : wedges[size_t(n.part)]) {
-      if (n.q < w.a - 1e-6) continue;
+  // (the level line at q: the marks and the wedges, no accent or push)
+  auto lineVel = [&](int part, double nq) {
+    double v = levelAt(part, nq);
+    for (const Wedge& w : wedges[size_t(part)]) {
+      if (nq < w.a - 1e-6) continue;
       int target = -1;
-      for (const DynMark& d : dyn[size_t(n.part)])
+      for (const DynMark& d : dyn[size_t(part)])
         if (d.kind != 1 && d.q >= w.b - 1.0 && d.q <= w.b + 1.0 && d.q > w.a + 1e-6) { target = d.vel; break; }
-      const double from = levelAt(n.part, w.a);
-      const double x = std::clamp((n.q - w.a) / std::max(0.01, w.b - w.a), 0.0, 1.0);
+      const double from = levelAt(part, w.a);
+      const double x = std::clamp((nq - w.a) / std::max(0.01, w.b - w.a), 0.0, 1.0);
       if (target >= 0) {
-        if (n.q <= w.b) v += (target - from) * x;
+        if (nq <= w.b) v += (target - from) * x;
         continue;
       }
       const double delta = w.sign * 12.0;
-      if (n.q <= w.b) v += delta * x;
-      else if (w.b - w.a < 6) v += delta * std::max(0.0, 1 - (n.q - w.b));
+      if (nq <= w.b) v += delta * x;
+      else if (w.b - w.a < 6) v += delta * std::max(0.0, 1 - (nq - w.b));
       else {
         bool marked = false;
-        for (const DynMark& d : dyn[size_t(n.part)])
-          if (d.kind == 0 && d.q > w.b - 1e-6 && d.q <= n.q + 1e-6) marked = true;
+        for (const DynMark& d : dyn[size_t(part)])
+          if (d.kind == 0 && d.q > w.b - 1e-6 && d.q <= nq + 1e-6) marked = true;
         if (!marked) v += delta;
       }
     }
+    return v;
+  };
+  auto velocity = [&](const PNote& n) {
+    double v = lineVel(n.part, n.q);
     const double around = v;
     for (const DynMark& d : dyn[size_t(n.part)])
       if (d.kind == 1 && std::abs(d.q - n.q) < 1e-6) v += pushOf(d.vel, around);
@@ -1116,7 +1131,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
   };
 
   // The notes as sounded: grace notes, ornaments, tremolos, arpeggios, lengths.
-  struct Out { int part; double on, off; int key, vel; std::string lyric; int line = 0; };
+  struct Out { int part; double on, off; int key, vel; std::string lyric; int line = 0; int staff = 1; };
   std::vector<Out> out;
   std::vector<size_t> outFrom(notes.size() + 1, 0);  // (the sounded notes each written one made: out[outFrom[i] .. outFrom[i + 1]))
   std::map<std::pair<int, double>, std::pair<bool, std::vector<size_t>>> arps;  // (part, q) -> downwards, the rolled notes
@@ -1341,7 +1356,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
   }
   outFrom[notes.size()] = out.size();
   for (size_t i = 0; i < notes.size(); ++i)
-    for (size_t k = outFrom[i]; k < outFrom[i + 1] && k < out.size(); ++k) out[k].line = notes[i].line;
+    for (size_t k = outFrom[i]; k < outFrom[i + 1] && k < out.size(); ++k) out[k].line = notes[i].line, out[k].staff = notes[i].staff;
   // The words of a line that has none (a hymn's words stand once, under the soprano; the men's staff has none): each
   // of its notes sings the syllable of the note begun with it in the nearest line that has words (its own part's
   // first), a note between two of them sings on (a melisma), and a syllable the line has no note for is left out
@@ -1555,7 +1570,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       if (l > 0 && lineChannel[size_t(c.part)][size_t(l)] == lineChannel[size_t(c.part)][size_t(l - 1)]) continue;
       trk[size_t(lineTrack[size_t(c.part)][size_t(l)])].push_back({tick(c.q), 2, {uint8_t(0xb0 | lineChannel[size_t(c.part)][size_t(l)]), c.cc, c.val}});
     }
-  int lyrics = 0;
+  int lyrics = 0, hairpinsIn = 0;
   for (const Out& o : out) {
     if (o.key < 0 || o.key > 127) continue;
     const size_t ol = size_t(std::clamp(o.line, 0, partLines[size_t(o.part)] - 1));
@@ -1563,7 +1578,19 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     const size_t ot = size_t(lineTrack[size_t(o.part)][ol]);
     const uint32_t a = tick(o.on), b = std::max(a + 1, tick(o.off));
     if (!o.lyric.empty()) { trk[ot].push_back({a, 3, meta(5, o.lyric)}); ++lyrics; }
+    // (a hairpin through a sung note: the level its line reaches at the note's end, "pajupilli hairpin: VEL", for the
+    // singer (src/midifile.cc); a velocity is the note's beginning only, and a crescendo over one held note came out
+    // as the director's swell, up and down again. Where the line moves 3 steps or more. PJ_MXL_HAIRPIN_IN=0: not.)
+    static const bool kHairpinIn = !std::getenv("PJ_MXL_HAIRPIN_IN") || std::atoi(std::getenv("PJ_MXL_HAIRPIN_IN")) != 0;
+    if (kHairpinIn && parts[size_t(o.part)].vocal && o.off - o.on >= 0.5) {
+      const double v0 = lineVel(o.part, o.on), v1 = lineVel(o.part, o.off - 0.01);
+      if (std::fabs(v1 - v0) >= 3) {
+        trk[ot].push_back({a, 3, meta(1, "pajupilli hairpin: " + std::to_string(std::clamp(int(std::lround(double(o.vel) + v1 - v0)), 1, 127)))});
+        ++hairpinsIn;
+      }
+    }
     trk[ot].push_back({a, 4, {uint8_t(0x90 | ch), uint8_t(o.key), uint8_t(std::clamp(o.vel, 1, 127))}});
+    gStaffOf[{int(ch), uint64_t(a), o.key}] = o.staff;
     trk[ot].push_back({b, 0, {uint8_t(0x80 | ch), uint8_t(o.key), 0}});
   }
   // (a note played again before its sounding one is over: the earlier one let go there)
@@ -1616,6 +1643,10 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       }
     if (lent > 0) {
       std::snprintf(b, sizeof b, "; %d syllables lent to the lines without words", lent);
+      *log += b;
+    }
+    if (hairpinsIn > 0) {
+      std::snprintf(b, sizeof b, "; %d sung notes with a hairpin through them", hairpinsIn);
       *log += b;
     }
   }

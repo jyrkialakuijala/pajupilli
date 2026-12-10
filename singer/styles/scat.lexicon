@@ -1,0 +1,97 @@
+# The scat singers' words (SingerDesign.md 9.2; 17 step 5: out of the code, src/jazzsinger.cc kLex before).
+# The author's lists, 2026-11-26: the common syllables every singer uses, the swing and bebop connectors, the
+# percussive ones, the quick bebop clusters; and Louis Armstrong's, hard stops at the front of the mouth on open
+# vowels. tools/singerstyles.py compiles this file into src/singerstyle_data.h (kScatLex), in this order.
+#
+# A line: "class who word", the word's syllables apart by spaces.
+#   class: how rare, 1 common .. 4 rare (the rarer the more the play has to be up; the classes beyond, the drum-kit
+#     sounds, lip trills, growls and clicks, have no voice here yet).
+#   who: singing is cultural, and has its code of what a man and a woman sing (the author, 2026-11-26): the men's
+#     voices favour Louis Armstrong's words (L: heavy, hard stops at the front of the mouth, "sk", "br", open vowels,
+#     the horn's "wah", "zoot", "bwee"), the women's Ella Fitzgerald's (E: d and b on "oo" and "ee", "dn", "dm",
+#     "dl", the light quick clusters); B: everyone's.
+#   word: the singer's own spelling, a syllable a note: consonants (S: sh, j: y), a nucleus (a ah, u oo, o oh, i ee,
+#     e eh, I ih, @ uh, E ey, Y oy, W ow, R er; or the last consonant, sung: "dl", "dn", "dm"), a closing consonant.
+
+# class 1
+1 B du
+1 B ba
+1 B da
+1 B bi
+1 B di
+1 B bop
+1 B d@p
+1 B dot
+1 B la
+1 B ja
+1 B bo
+1 L So
+1 B bu
+1 B bap
+1 B dIt
+1 B du bi
+1 B du da
+1 B ba da
+1 B di da
+
+# class 2
+2 B Su bi
+2 B du wa
+2 B bIp
+2 B dap
+2 L skit
+2 L skat
+2 L zut
+2 L vut
+2 B bi bop
+2 L ri bop
+2 B up
+2 L dwi
+2 L bwi
+2 E tu dl
+2 B wa
+2 L zup
+2 L Su
+2 L lo
+2 L li
+2 L lu
+2 L jo
+2 L ji
+2 E du dl a
+2 E bu bi
+2 E di dI
+
+# class 3
+3 E dm
+3 E bdn
+3 E dja
+3 L bja
+3 L bdW
+3 B gdY
+3 E sbop
+3 L kbop
+3 B fdu
+3 L dW
+3 L if
+3 L gaf
+3 L m bop
+3 L bR
+3 E zYt
+
+# class 4
+4 E du dl ot
+4 E skI bi
+4 E zI bi
+4 E bdu dl
+4 L kdut
+4 L tbop
+4 E dl ot
+4 L brIp
+4 L brip
+4 L skip
+4 L skup
+4 L skId dat di dat
+4 L rIp bop di bop di du
+4 L zup di dup di bop
+4 L di di di di da ba
+4 E bI bi bI bi du dap
