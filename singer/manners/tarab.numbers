@@ -1,0 +1,10 @@
+# The whole-song numbers of the Arabic tarab manner (src/sing_tarab.cc; research/singing_arabic.md;
+# SingerDesign.md 17 step 5: out of the code, the knobs' defaults there before). tools/singerstyles.py compiles
+# singer/manners/*.numbers into src/singernumbers_data.h. One "KNOB: value" a line: the knob that still overrides it,
+# its value; after "@" where it came from and what it is (the rules that use it are explained in the source).
+
+tradition: tarab
+PJ_TARAB_LEADING_C: 10   @ the code's default since 2026-12-08
+PJ_TARAB_ORN_AFTER_CS: 500   @ the code's default since 2026-12-08
+PJ_TARAB_VIB_C: 14   @ the code's default since 2026-12-08
+PJ_TARAB_VIB_HZ: 6.4   @ the code's default since 2026-12-08

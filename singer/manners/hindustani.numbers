@@ -1,0 +1,10 @@
+# The whole-song numbers of the Hindustani manner: the raga's tuning, meend, kan, andolan, gamak, murki (src/sing_hindustani.cc; research/singing_hindustani.md;
+# SingerDesign.md 17 step 5: out of the code, the knobs' defaults there before). tools/singerstyles.py compiles
+# singer/manners/*.numbers into src/singernumbers_data.h. One "KNOB: value" a line: the knob that still overrides it,
+# its value; after "@" where it came from and what it is (the rules that use it are explained in the source).
+
+tradition: hindustani
+PJ_SINGER_HIND_LAG_MS: 40   @ the code's default since 2026-12-08
+PJ_SINGER_KAN_MS: 80   @ the code's default since 2026-12-08
+PJ_SINGER_GAMAK_C: 110   @ the code's default since 2026-12-08
+PJ_SINGER_HIND_JOIN_MS: 90   @ the code's default since 2026-12-08

@@ -1,0 +1,13 @@
+# The whole-song numbers of the Finnic manners: the runo song, the Finnish tango, the Lied in Finnish (src/sing_finnic.cc; research/singing_finnic.md;
+# SingerDesign.md 17 step 5: out of the code, the knobs' defaults there before). tools/singerstyles.py compiles
+# singer/manners/*.numbers into src/singernumbers_data.h. One "KNOB: value" a line: the knob that still overrides it,
+# its value; after "@" where it came from and what it is (the rules that use it are explained in the source).
+
+tradition: finnic
+PJ_SINGER_RUNO_EVEN: 0.3   @ the code's default since 2026-12-08
+PJ_SINGER_TANGO_VIB_MIN: 0.7   @ the code's default since 2026-12-08
+PJ_SINGER_TANGO_VIB_AT: 0.45   @ the code's default since 2026-12-08
+PJ_SINGER_TANGO_VIB: 0.75   @ the code's default since 2026-12-08
+PJ_SINGER_RUNO_RISE: 0.55   @ the code's default since 2026-12-08
+PJ_SINGER_RUNO_FALL: 0.3   @ the code's default since 2026-12-08
+PJ_SINGER_RUNO_FIRST: 0.62   @ the code's default since 2026-12-08

@@ -1,0 +1,38 @@
+# The whole-song numbers of the Iberian manners: flamenco cante and Portuguese fado (src/sing_iberia.cc; research/singing_flamenco_fado.md;
+# SingerDesign.md 17 step 5: out of the code, the knobs' defaults there before). tools/singerstyles.py compiles
+# singer/manners/*.numbers into src/singernumbers_data.h. One "KNOB: value" a line: the knob that still overrides it,
+# its value; after "@" where it came from and what it is (the rules that use it are explained in the source).
+
+tradition: iberia
+PJ_CANTE_ORN_MS: 125   @ the code's default since 2026-12-08 (a melisma's note, ms)
+PJ_CANTE_SPIN: 0.6   @ the code's default since 2026-12-08 (how many of the long stressed syllables are spun)
+PJ_CANTE_SECOND_C: 25   @ the code's default since 2026-12-08 (the second degree on the way down, cents high)
+PJ_CANTE_UNSTABLE_C: 20   @ the code's default since 2026-12-08 (... and how far it sinks through the note)
+PJ_CANTE_THIRD_C: 35   @ the code's default since 2026-12-08 (the minor third on the way down, cents high)
+PJ_CANTE_THIRD_MAJ_C: -20   @ the code's default since 2026-12-08 (the major third on the way down, cents)
+PJ_CANTE_WOBBLE_C: 40   @ the code's default since 2026-12-08 (the wobble at a held note's end, cents either way)
+PJ_CANTE_WOBBLE_HZ: 4.3   @ the code's default since 2026-12-08
+PJ_CANTE_ADDUCT: 0.82   @ the code's default since 2026-12-08 (x the folds' opening (under 1: pressed))
+PJ_CANTE_PRESS_DB: 2   @ the code's default since 2026-12-08 (the breath over the school's)
+PJ_CANTE_PULSE_DB: 5   @ the code's default since 2026-12-08 (the breath's dip between a melisma's notes)
+PJ_CANTE_FLOAT_MS: 70   @ the code's default since 2026-12-08 (the voice's floating over the compás, at most)
+PJ_CANTE_LIBRE: 0.3   @ the code's default since 2026-12-08 (free rhythm: long notes longer, short shorter (0: as written))
+PJ_CANTE_LARYNX: -0.5   @ the code's default since 2026-12-08 (cm (shorter tract: speech height))
+PJ_FADO_ESTILAR: 0.3   @ the code's default since 2026-12-08 (the stressed syllable's stretch, of its length)
+PJ_FADO_ESTILAR_MS: 160   @ the code's default since 2026-12-08 (... at most)
+PJ_FADO_VOLTA: 0.35   @ the code's default since 2026-12-08 (how many of the stressed syllables take a voltinha)
+PJ_FADO_VOLTA_MS: 85   @ the code's default since 2026-12-08 (a voltinha's note, ms)
+PJ_FADO_LONG_S: 1.2   @ the code's default since 2026-12-08 (a long note from here)
+PJ_FADO_VIB: 1.6   @ the code's default since 2026-12-08 (its vibrato, x the singer's own depth)
+PJ_FADO_VIB_HZ: 6.4   @ the code's default since 2026-12-08
+PJ_FADO_VIB_AT: 0.4   @ the code's default since 2026-12-08 (... beginning this far into the note)
+PJ_FADO_SWELL: 0.28   @ the code's default since 2026-12-08 (the long note's swell (of the drama's range))
+PJ_FADO_SCOOP_C: 110   @ the code's default since 2026-12-08 (the slide from below, cents)
+PJ_FADO_SCOOP_MS: 130   @ the code's default since 2026-12-08
+PJ_FADO_SCOOP: 0.45   @ the code's default since 2026-12-08 (how many of the stressed syllables)
+PJ_FADO_WHISPER: 0.22   @ the code's default since 2026-12-08 (a phrase's first level (0 pp .. 1 ff))
+PJ_FADO_WHISPER_DB: 4   @ the code's default since 2026-12-08 (... its breath under the level's own, dB, and the folds apart)
+PJ_FADO_PEAK: 0.85   @ the code's default since 2026-12-08 (... and its peak's)
+PJ_FADO_RIT_MS: 140   @ the code's default since 2026-12-08 (the last phrase's last note, late by)
+PJ_FADO_FERMATA: 0.25   @ the code's default since 2026-12-08 (... and longer by, of its length)
+PJ_FADO_VOLTA_APART: 2.5   @ the code's default since 2026-12-08

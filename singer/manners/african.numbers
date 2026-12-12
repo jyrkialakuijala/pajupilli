@@ -1,0 +1,18 @@
+# The whole-song numbers of the South African choral manners: isicathamiya, mbube, makwaya (src/sing_african.cc; research/singing_african_choral.md;
+# SingerDesign.md 17 step 5: out of the code, the knobs' defaults there before). tools/singerstyles.py compiles
+# singer/manners/*.numbers into src/singernumbers_data.h. One "KNOB: value" a line: the knob that still overrides it,
+# its value; after "@" where it came from and what it is (the rules that use it are explained in the source).
+
+tradition: african
+PJ_CHOIR_MANNER_LOUD: 90   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_LEAD_DB: 2.0   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_AHEAD_MS: 25   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_SWELL: 0.15   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_VIB_ISICATHAMIYA: 0.12   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_VIB_MBUBE: 0.25   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_VIB_MAKWAYA: 0.35   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_LEVEL_ISICATHAMIYA: -0.35   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_LEVEL_MBUBE: 0.15   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_LEVEL_MAKWAYA: 0.08   @ the code's default since 2026-12-08
+PJ_CHOIR_MANNER_BASS_DB_MEN: 7.8   @ the code's default since 2026-12-08 (isicathamiya and mbube)
+PJ_CHOIR_MANNER_BASS_DB_MAKWAYA: 1.5   @ the code's default since 2026-12-08

@@ -1,0 +1,14 @@
+# The whole-song numbers of the Russian manners: the choral and the romance (src/sing_russian.cc; research/singing_russian.md;
+# SingerDesign.md 17 step 5: out of the code, the knobs' defaults there before). tools/singerstyles.py compiles
+# singer/manners/*.numbers into src/singernumbers_data.h. One "KNOB: value" a line: the knob that still overrides it,
+# its value; after "@" where it came from and what it is (the rules that use it are explained in the source).
+
+tradition: russian
+PJ_RU_CHOIR_VIB: 0.35   @ the code's default since 2026-12-08
+PJ_RU_BASS_VIB: 0.5   @ the code's default since 2026-12-08
+PJ_RU_OKTAVIST_VIB: 0.3   @ the code's default since 2026-12-08
+PJ_RU_CHOIR_LARYNX: 0.4   @ the code's default since 2026-12-08
+PJ_RU_OKTAVIST_LARYNX: 0.6   @ the code's default since 2026-12-08
+PJ_RU_SWELL: 0.3   @ the code's default since 2026-12-08
+PJ_RU_ROMANCE_LARYNX: 0.3   @ the code's default since 2026-12-08
+PJ_RU_SWELL_S: 1.5   @ the code's default since 2026-12-08

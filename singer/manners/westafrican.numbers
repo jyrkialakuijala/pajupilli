@@ -1,0 +1,17 @@
+# The whole-song numbers of the West African manners: the jeli's and the Yoruba (src/sing_westafrican.cc; research/singing_west_african.md;
+# SingerDesign.md 17 step 5: out of the code, the knobs' defaults there before). tools/singerstyles.py compiles
+# singer/manners/*.numbers into src/singernumbers_data.h. One "KNOB: value" a line: the knob that still overrides it,
+# its value; after "@" where it came from and what it is (the rules that use it are explained in the source).
+
+tradition: westafrican
+PJ_JELI_START_DB: 3   @ the code's default since 2026-12-08
+PJ_JELI_END_DB: 5   @ the code's default since 2026-12-08
+PJ_JELI_MORDENT: 0.25   @ the code's default since 2026-12-08
+PJ_JELI_FALL_CENTS: 150   @ the code's default since 2026-12-08
+PJ_YORUBA_LAG_MS: 30   @ the code's default since 2026-12-08
+PJ_WAF_TONE_BM: 0.5   @ the code's default since 2026-12-08
+PJ_WAF_TONE_CENTS: 90   @ the code's default since 2026-12-08
+PJ_WAF_TONE_RISE_MS: 140   @ the code's default since 2026-12-08
+PJ_WAF_TONE_FALL_MS: 100   @ the code's default since 2026-12-08
+PJ_JELI_SHAKE_CENTS: 9   @ the code's default since 2026-12-08
+PJ_JELI_SHAKE_HZ: 6.8   @ the code's default since 2026-12-08

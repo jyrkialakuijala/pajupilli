@@ -1,0 +1,19 @@
+# The whole-song numbers of the Japanese manners: min'yo and enka (kobushi, yuri, shakuri) (src/sing_japan.cc; research/singing_japanese.md;
+# SingerDesign.md 17 step 5: out of the code, the knobs' defaults there before). tools/singerstyles.py compiles
+# singer/manners/*.numbers into src/singernumbers_data.h. One "KNOB: value" a line: the knob that still overrides it,
+# its value; after "@" where it came from and what it is (the rules that use it are explained in the source).
+
+tradition: japan
+PJ_JA_YURI_C: 70   @ the code's default since 2026-12-08
+PJ_JA_YURI_HZ: 3.6   @ the code's default since 2026-12-08
+PJ_JA_SOB_C: 120   @ the code's default since 2026-12-08
+PJ_JA_MINYO_VIB: 0.15   @ the code's default since 2026-12-08
+PJ_JA_ENKA_VIB_REST: 0.6   @ the code's default since 2026-12-08
+PJ_JA_ENKA_VIB_C: 70   @ the code's default since 2026-12-08
+PJ_JA_ENKA_VIB_HZ: 5.0   @ the code's default since 2026-12-08
+PJ_JA_ENKA_VIB_DELAY: 0.4   @ the code's default since 2026-12-08
+PJ_JA_KOBUSHI_GLIDE_MS: 24   @ the code's default since 2026-12-08
+PJ_JA_LEAD_MS: 10   @ the code's default since 2026-12-08
+PJ_JA_KNOT_DB: -2.5   @ the code's default since 2026-12-08
+PJ_JA_KNOT_MS: 30   @ the code's default since 2026-12-08
+PJ_JA_SOB_DB: 3   @ the code's default since 2026-12-08

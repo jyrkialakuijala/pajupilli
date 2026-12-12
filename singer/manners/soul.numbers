@@ -1,0 +1,17 @@
+# The whole-song numbers of the blues, gospel and soul manners (src/sing_soul.cc; research/singing_blues_gospel_soul.md;
+# SingerDesign.md 17 step 5: out of the code, the knobs' defaults there before). tools/singerstyles.py compiles
+# singer/manners/*.numbers into src/singernumbers_data.h. One "KNOB: value" a line: the knob that still overrides it,
+# its value; after "@" where it came from and what it is (the rules that use it are explained in the source).
+
+tradition: soul
+PJ_SOUL_CHOIR_BACKBEAT: 14   @ the code's default since 2026-12-08
+PJ_SOUL_CHOIR_RISE: 5   @ the code's default since 2026-12-08
+PJ_SOUL_LEAD_RISE: 4   @ the code's default since 2026-12-08
+PJ_SINGER_BLUE_THIRD_C: 40   @ the code's default since 2026-12-08
+PJ_SINGER_BLUE_SEVENTH_C: 31   @ the code's default since 2026-12-08
+PJ_SINGER_BLUE_FIFTH_C: 45   @ the code's default since 2026-12-08
+PJ_SINGER_SQUALL_DB: 2.5   @ the code's default since 2026-12-08
+PJ_SINGER_RUN_UP: 0.18   @ the code's default since 2026-12-08
+PJ_SINGER_RUN_DOWN: 0.06   @ the code's default since 2026-12-08
+PJ_SINGER_RUN_PEAK: 0.7   @ the code's default since 2026-12-08
+PJ_SINGER_BREATH_HIT_DB: 6   @ the code's default since 2026-12-08
