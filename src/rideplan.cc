@@ -1,5 +1,7 @@
 #include "rideplan.h"
 
+#include "knob.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -194,7 +196,10 @@ double swirlTurn(const SwirlPhrase& p, double before) {
   // the owner 2026-12-02, of Over the Rainbow at 61 turning an eighth (0.5 s), "way way too much for a ballad".)
   double b[3] = {p.twoFeel ? 60.0 : std::clamp(85 * k, 75.0, 90.0), p.twoFeel ? 150.0 : std::clamp(160 * k, 150.0, 185.0), 380};
   if (waltz) b[1] = 205, b[2] = 1e9;
-  const double kTurn[4] = {waltz ? 3.0 : 2.0, 1, waltz ? 3.0 : 2.0, 4};
+  // (the circles, the owner's pasted notes 2026-12-12: a ballad's circle a bar, medium and up one "roughly every two beats", a
+  // waltz's a bar at every tempo; PJ_SNARE_CIRCLES 0: as before, a quarter note from 85 a minute, a waltz's too)
+  static const bool kCircles = knob("PJ_SNARE_CIRCLES", 1) > 0;
+  const double kTurn[4] = {waltz ? 3.0 : kCircles ? 4.0 : 2.0, waltz && kCircles ? 3.0 : kCircles ? 2.0 : 1.0, waltz ? 3.0 : 2.0, waltz && kCircles ? 3.0 : 4.0};
   for (int i = 0; i < 3; ++i)
     if (before > 0) b[i] *= before > kTurn[i] ? 1 / 1.1 : 1.1;
   int i = 0;

@@ -629,14 +629,15 @@ float PianoModel::sample() {
   // (a mild lift of the highs, the author 2026-11-28: "perhaps piano would benefit from mild eq -- something like
   // adding highs: +1 db above 1 kHz and another +1 db above 3 kHz". Two first-order shelves, PJ_PIANO_EQ1_DB (1) from
   // PJ_PIANO_EQ1_HZ (1000) and PJ_PIANO_EQ2_DB (1) from PJ_PIANO_EQ2_HZ (3000); the pianos, not the harpsichord.)
+  const bool board = !bodyOut();  // (PJ_BODY_OUT: no voicing of the board's sound, no honky-tonk case)
   for (int k = 0; k < 2; ++k)
-    if (eqG_[k] != 0) {
+    if (eqG_[k] != 0 && board) {
       eqM_[k] += eqA_[k] * (y - eqM_[k]);
       eqS_[k] += eqA_[k] * (sd - eqS_[k]);
       y += eqG_[k] * (y - eqM_[k]);
       sd += eqG_[k] * (sd - eqS_[k]);
     }
-  if (treble_ != 0) {
+  if (treble_ != 0 && board) {
     // (the honky-tonk: the bar-room upright with its front off, miked close to the strings: its
     // highs lifted from ~2 kHz, the top above ~6 kHz shelved down again (a bright piano, no hiss))
     trebleM_ += trebleA_ * (y - trebleM_);
@@ -1002,6 +1003,11 @@ void PianoPlayer::noteOn(int midi, int velocity) {
       }
     }
     strikeNext_ = 0;
+    // (the middle's harder core reached sooner, PJ_PIANO_MIDREACH: its row first, fitted against the grand with all its
+    // other rows on, which then play what it gives; PJ_PIANO_REACHTRIM 0: none)
+    static const double kReach = knob("PJ_PIANO_MIDREACH", kPianoMidReachDefault);
+    static const bool kReachTrim = knob("PJ_PIANO_REACHTRIM", 1) != 0;
+    if (kReachTrim && kReach != 1) vWant = pianoMidReachVelocity(midi, vWant, kReach);
     const double n = strikeN_[key] > 0 ? strikeN_[key] : kMidStrike;
     if (strikeSrc == 'o' && kMidStrike > 0) strikeSrc = knob("PJ_PIANO_MIDSTRIKE", 0) > 0 ? 'k' : 'r';
     if (pianoMidStrikeShare(midi) <= 0) strikeSrc = 'o';

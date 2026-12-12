@@ -301,8 +301,11 @@ class Lead : public Tube {
   // Scat: the syllable (vowel, its glide target, the stop: 0 d, 1 b), the
   // time since its strike, the closure's length, the source's gate, the burst.
   int scV_ = 0, scV2_ = 0, scC_ = 0;
+  // (the syllable's vowel and the one it glides to: formants, levels; an a until the first)
+  double scF_[2][4] = {{800, 1250, 2650, 3500}, {800, 1250, 2650, 3500}}, scG_[2][4] = {{1.0, 0.9, 0.45, 0.25}, {1.0, 0.9, 0.45, 0.25}};
   double scT_ = 1, scClose_ = 0.015, srcGain_ = 1, burst_ = 0;
   void scatFormants(double dt, double f0, double* F, double* G);
+  static void scatVowel(double p, double* F, double* G);  // (on the line u - a - i)
   // The notch (a biquad, fixed), the chorus's delay line and its two LFOs.
   double nb_[5] = {}, nz_[2] = {};
   std::vector<float> bbd_;

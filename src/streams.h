@@ -260,9 +260,16 @@ enum class Stream : uint16_t {
   kChoirDeal = 250,  // choir.cc Ensemble::initChoir (a choir's dealing: its seats' habits of entry, the scatter of its entries and velocities; by the choir's number in the run. Was a bare 2027 in every choir: two choirs at once drew the same)
   kFileVibPlace = 251,  // midifile.cc the long notes' vibrato placed (which are plain, their delays' spread; was a bare 4243)
   kBowedChordPlan = 252,  // midifile.cc planBowedChords (a solo bowed part's chords: which are broken, rolled, pressed through; by the part. Was a hand-composed (4127 << 32) | id)
-  kVideoPaper = 253,
-  kSingerCrack = 254,  // sing_registers.cc registerPlan (the break school's cracks: which notes near the ridge crack, when and how long; by the singer)  // keysvideo.cc keysVideoRender (-out_mp4's falling notes: the background's fixed matte grain, once a video)
-  kBowGrace = 254,  // bassinst.cc BowPlayer: each new stroke's start, its hair's roll, its place's settling, its time (PJ_BOW_GRACE; by the voice)
+  kVideoPaper = 253,  // keysvideo.cc keysVideoRender (-out_mp4's falling notes: the background's fixed matte grain, once a video)
+  kSingerCrack = 254,  // sing_registers.cc registerPlan (the break school's cracks: which notes near the ridge crack, when and how long; by the singer)
+  kBowGrace = 255,  // bassinst.cc BowPlayer: each new stroke's start, its hair's roll, its place's settling, its time (PJ_BOW_GRACE; by the voice. Was 254 with kSingerCrack: re-rolled)
+  kVideoDrums = 256,  // keysvideo.cc keysVideoRender (-out_mp4's drum kit: where each stroke lands on its drum or cymbal, once a video)
+  kBowNoteNoise = 257,  // bass.cc Bass::noteSeed (PJ_NOTE_SEEDS: a bowed stroke's own noise, the bow's, the bands' flicker and the f-holes', drawn anew at each stroke; by the voice, the stroke's time in 10 ms and the stream's number)
+  kBowNoteDraws = 258,  // bassinst.cc BowPlayer::strike (PJ_NOTE_SEEDS: the stroke's grace, double-stop and seat draws anew at each stroke; by the voice, the stroke's time in 10 ms and the draw's number)
+  kSectNoteSpread = 259,  // stringsect.cc Ensemble::sectAssign (PJ_NOTE_SEEDS: a section's dealing, its entries' spread, drawn anew at each dealing; by the part's reach and the moment in 10 ms)
+  kWoodPerc = 260,  // woodperc.h WoodPercPlayer::seed (woodblock, taiko, etc. stroke scatter, by the voice: was (4242 << 32) | s)
+  kWindPlayer = 261,  // windplayer.h WindPlayer default rng_ before Player/ReedPlayer/HornPlayer::seed
+  kTimpaniPlayer = 262,  // timpani.h TimpaniPlayer::seed (was (7151 << 32) | s)
 };
 
 }  // namespace pajupilli

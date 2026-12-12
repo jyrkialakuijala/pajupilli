@@ -370,3 +370,71 @@ Helmholtz motion in bowed strings* (2002); Schelleng, *The bowed string and the 
 Askenfelt (2008); Woodhouse, *The acoustics of the violin: a review* (2014); Bissinger on violin modes; Percival
 (2013) on violin string parameters. Most are already summarized in `research/kalimba_fiddle.md` part B and
 `research/viola.md`; the thermal and contact-width papers are to be read for their constants before Steps 3-4.
+
+## The file's expression ride played by the bow (2026-12-10, `PJ_BOW_RIDE`)
+
+The owner on a sequenced Beethoven 1 (Lucarelli): "in pianissimo and piano place there is perhaps too much pressure on
+the string and the bow of violins is too close to the bridge", "may sound a bit 'scratchy'". The file writes its
+dynamics as expression (CC 11, 27 .. 122) at velocity ~110 throughout; a bowed part took expression as a fader (and a
+small, clamped share as the bow's speed), so every pianissimo was bowed as a forte and turned down: near the bridge,
+the martele bite of velocity >= 100 on every start, no soft landing or elegant start (both under 100).
+
+Now a bowed part whose level the file rides (`rideLined`) plays it (`BowPlayer::setLevelRide`): each key at its
+velocity x 10^(share x ride dB / 35) (clamped 0.1 .. 1.3), a held note's bow following the ride as it moves, and the
+bow's own fall of level given back by the model's gain (`rideDrop`, measured per instrument over five keys: violin
+8.8 / 13.9 / 17.4 dB at rides -10 / -20 / -30, viola 8.6 / 16.5 / 20.3, cello 10.4 / 17.4 / 21.0, contrabass 9.6 /
+14.6 / 16.9; the keys scatter +-3 dB about it). On the Allegro's piano theme (66 .. 107 s) the level stays within
++-2 dB of before, the energy over 4 kHz falls 9 .. 20 dB in the soft bars (B2, share 0.6: 5 .. 11 dB), the forte
+unchanged. `PJ_BOW_RIDE` 0: as before; `PJ_BOW_RIDE_COMP` 0: no level given back (tests); `PJ_BOW_RIDE_TEST` dB: a
+fixed ride for -seq. Velocity 15 .. 20 on the viola's D4 and the bass's E1 is louder than 30 (the bow's least speed),
+before and after.
+
+Heard 2026-12-10: A, B and B2 all "sounded nice"; the choice was left to me. Default share 0.6 (B2): the scratch
+halved and more (5 .. 11 dB over 4 kHz) while a pianissimo keeps some rosin and air; the level rests less on the
+measured give-back (its +-3 dB key scatter shrinks with the share); and the softest ride (-40 dB) asks for velocity
+~23 of 110, not ~11, staying above the bow's least-speed corner (15 .. 20) where the viola's D4 and the bass's E1 get
+louder. `PJ_BOW_RIDE` 1: the bow plays the whole ride (B).
+
+## One string for a phrase: sul G, sul D (2026-12-11, `PJ_SUL`)
+
+The owner: "sul G and sul D are important for me, please get them right". Until now the bow chose a string note by
+note (`BassPlayer::pickString`, the hand's position the cost), so a line went back to the first positions at once.
+
+- The plan (`src/fingering.h`, `planOneString`, run with the director's bowed-part plans in `src/midifile.cc`): a
+  phrase of notes alone (joined within 0.25 s) that is a melody (the median step a major third or less, four pitches
+  or more, under 2 s a note) and sings (legato x not fast) is kept on the lowest string that holds it (its top within
+  the era's reach, its mean within the 13th semitone), where a note would otherwise go higher. Romantic: any singing
+  phrase, to the 19th semitone (violin; viola 17, cello 16); Classical: the most singing (legato 70 %, 0.45 s a note),
+  to the 12th, not the lowest string; Baroque, jazz, bands, the fiddle: never. The score's words or CC 82 choose it in
+  any era (`src/musicxml.cc stringWords`, matched by the score's ticks, not the director's moved times).
+- The player (`BowPlayer::sulNext`, every player of the part, a section's too, by the key): the planned string for
+  the slurred and the new strokes. Shifts of a minor third or more into a note that lasts slide: Romantic 0.13 s,
+  Classical 0.08 (a fall 0.7 x, at most 30 % of the note left), half before the beat; the old note sounds into it (a
+  bow change's gap of up to 0.2 s closed), the finger slides in the old bow, and the bow turns as it arrives unless
+  the two are slurred (Flesch's B portamento; the new finger sliding in from below, the L, is what it was before this
+  was found: a slide in the new bow, `Bass::slideFrom`, kept only where the old note cannot sound into it). The bow
+  lightens by `PJ_SUL_LIGHT` (0.15 of the pressure's window) at the slide's middle.
+- The sound: a key on a lower string drives the bridge harder (the violin's G string: its wave impedance ~1.7 x the D's,
+  +5 dB; its octave +12 dB). Measured per instrument, string and position (`tools/sullevels.py -emit`, `-refine` twice;
+  with the Romantic director's vibrato on: a steady note's peaks stand out more), and evened by the bow's speed,
+  `PJ_SUL_EVEN` 0.7 of it (in a line the whole put a sul G phrase 1.9 dB under its plain playing, 0.65 level with it).
+  Left: the cello's C string ~2.4 dB over (its bow near its slowest).
+- The veil: the low strings high up (above the 7th semitone, not the top string, the violin family only) are bowed
+  relatively further from the bridge (`PJ_HIGH_PLACE` 0.5: the distance as the root of the length) and lose their
+  overtones by their own speed (`PJ_HIGH_LOSS` 1). The Romantic test line (`scratchpad sul/mk.py`): the sul G phrase's
+  centroid 988 -> 893 Hz, the sul D phrase's 1281 -> 1139 Hz, the energy over 5 kHz 8 dB less, the levels as before.
+- In the strings test set: Bach and Mozart's Adagio none; Beethoven op. 18/1's Adagio a few (the first violin sul A,
+  the cello sul D, 4-5 notes each).
+
+## Staggered bow changes (2026-12-11, `PJ_BOW_STAGGER`, `PJ_BOW_SAVE`)
+
+The owner: "staggered playing is important for strings". A section's players began each stroke anywhere in their bow,
+drawn anew: on held chords their changes fell together as often as chance has it (within 25 ms of another: 0.93 others,
+chance 0.90; the violins' 21 % under 20 ms apart). Now each seat has its place in its section (`BowPlayer::stand`: two
+to a stand, the second half a bow from the first, the stands by the golden ratio), and a section's board
+(`TurnBoard`, filled before each block one player at a time, `Performer::blockStart`: the render stays the same
+however its players are threaded) lets a player draw on (up to 12 % more of its bow) rather than change within 40 ms
+of its section or 150 ms of its stand partner: 0.62 others within 25 ms, the violins 6 % under 20 ms, the cellos none.
+The violins still change every ~1.1 s on a held mezzo-forte chord: bow economy (`PJ_BOW_SAVE=1`, off until heard; a
+new cue, `kCueNoteLen`, every note's length) halves the changes, but the held notes come out 2.5-3 dB softer and
+4-12 % brighter (the bow nearer the bridge does not keep the level as v / beta would; no arm weight added yet).

@@ -1,5 +1,9 @@
 # pajupilli — improvement plan
 
+> **Historical note:** This plan covers the initial 2026-11-11 Boehm concert flute review
+> (commit `701a84a`). For the current General MIDI instrument audit and active backlog, see
+> `weaknesses.md`, `weaknesses-fixed.md`, and `TODO.md`.
+
 From the review of 2026-11-11 (commit 701a84a). Five reviewers worked independently, each with
 their own experiments on a scratch copy of the code. Their reports are in `review/`:
 

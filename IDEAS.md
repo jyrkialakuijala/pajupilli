@@ -46,8 +46,9 @@ Work noticed but not done, collected 2026-11-28. Open questions for the owner ar
 
 ## The manual
 
-- `MANUAL.md` says nothing yet of the slap as the bassist's choice, the last chord held, or the
-  wound hammers softer (the research notes and Director.md do).
+- `MANUAL.md` says nothing yet of `planBassSlaps` (the slap as the bassist's choice) or
+  `PJ_FINAL_LISTEN` (the last chord held); the wound-hammer felt knobs (`COLOURWOUND`, `KWOUND`)
+  are now documented under the piano section.
 
 ## Tests already failing (before 2026-11-28's changes; the same with them turned off)
 

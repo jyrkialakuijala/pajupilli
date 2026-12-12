@@ -366,11 +366,11 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     // from the fractions up to N/11, the simple ones the most: none within 1.2 % of one over 1 .. 5,
     // the closest misses 0.6-0.9 % from 8/7, 10/7, 11/9, 13/10, 12/11; scaled to centre on the
     // usual speeds, which keeps every cross ratio):
-    //   1: x 1.081, the model's own horn/drum (1.6), a little left, turned 15 degrees left;
-    //   2: x 0.953, the published 122's ratios (1.20 on slow, 1.17 on fast), right and back,
-    //      turned 30 degrees right;
-    //   3: x 0.827, published ratios, by the left wall, further back, turned 40 left;
-    //   4: x 1.172, published ratios, toward the right wall, turned 50 degrees right.
+    //   1: x 1.172, the model's own horn/drum (1.6), in the middle, facing the listener;
+    //   2: x 1.081, the published 122's ratios (1.20 on slow, 1.17 on fast), 2 m to the left,
+    //      turned 25 degrees left;
+    //   3: x 0.953, published ratios, 2 m to the right, turned 25 degrees right;
+    //   4: x 0.827, published ratios, 5 m further back, a little left, turned 10 degrees left.
     // PJ_ROTARY_SPEEDS="a,b,c,d" sets them. One cabinet: as built (no spread, x 1), where it
     // always stood.
     static const int kCount = std::clamp(int(knob("PJ_ROTARY_COUNT", 4)), 1, 4);

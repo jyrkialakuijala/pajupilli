@@ -81,7 +81,10 @@ const NoteInfo kHornNotes[] = {
     {"xoo", 6},   // F4
     {"oxo", 6},   // F#4
     {"ooo", 6},   // G4
-    {"xoo", 7},   // G#4 (2026-12-03: valve 1 on the 7th partial; 2+3 on the 8th learned +21 c at mezzo-forte only, here 0 c, soft to loud)
+    {"oxx+50", 8},  // G#4 (2026-12-11: 2+3 on the 8th, the 3rd slide pulled 50 mm as a player does for the sharp 2+3, -0..+2 c
+                    // soft to loud. From 2026-12-03 valve 1 on the 7th partial (2+3 unshaded learned +21 c at mezzo-forte), but
+                    // every slur out of it up to D4 and D#4 (the 8th) stayed on the 7th, -160 c the whole note: in a quick
+                    // run whose 50 ms rests the speaking time closes to a slur too)
     {"oox", 8},   // A4 (2026-12-03: valve 3 alone, a player's remedy for a sharp 1+2; that learned +19 c at mezzo-forte only, this +5 c, soft to loud)
     {"xoo", 8},   // Bb4
     {"oxo", 8},   // B4

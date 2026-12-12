@@ -13,6 +13,7 @@ namespace pajupilli {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
+constexpr float kBodyOutScale = 0.4f;  // (PJ_BODY_OUT: the pull in N to the output; set to the body's level: kaikukoppa)
 double urand(Rng& r) { return r.unit(); }  // 0 .. 1
 }  // namespace
 
@@ -1477,6 +1478,13 @@ float Guitar::run() {
     for (int i = 0; i < s_.strings; ++i) str_[i].active = true;
   out *= float(fs_);
   side_ = sd * float(fs_);
+  // (PJ_BODY_OUT, src/knob.h: the strings' pull towards the top instead, as the body is driven by it; the pick's
+  // own click, not through the body, added as before.)
+  const float bodySound = out;  // (the sleep's test reads the body as it is)
+  if (bodyOut() && !elec) {
+    out = kBodyOutScale * fy;
+    side_ = 0;
+  }
   if (s_.click > 0) {
     // The pick's own sound: a burst of noise as the string leaves the edge, 0.6 ms on a plain
     // string; on a wound one the edge rattles over the wrap first (at ~3 kHz, 1.5 ms).
@@ -1508,7 +1516,7 @@ float Guitar::run() {
     side_ = 0;
   }
   if (!std::isfinite(out)) { reset(); ++nanResets_; return 0; }  // (early: before the amp, the side, the room)
-  if (!any && std::fabs(out) < 1e-7f) {
+  if (!any && std::fabs(bodyOut() && !elec ? bodySound : out) < 1e-7f) {
     if (++quiet_ > int(0.2 * fs_)) asleep_ = true;
   } else {
     quiet_ = 0;

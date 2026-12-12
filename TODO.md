@@ -1,5 +1,8 @@
 # Open questions
 
+> For the broader per-instrument audit, recent fixes, and items waiting for listening, see
+> `weaknesses.md` and `weaknesses-fixed.md`.
+
 ## Brushes for a file that names a brush set in its text?
 
 Some files select the Standard kit by number (program 1 on channel 10) while their own text says

@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "kicklength.h"
 #include "membrane.h"
 #include "performer.h"
 #include "rng.h"
@@ -59,6 +60,9 @@ class Kick {
   // radius); bury: the foot stays on.
   void strike(double speed, double r, bool bury);
   void setBury(bool b) { bury_ = b; }  // the foot on the pedal, or lifted
+  // The magical hand (src/kicklength.h) for the stroke just struck: it lifts now, holds the body
+  // through `len` s and comes down on both heads to end the drum there (0: none; the drum rings).
+  void hand(double len);
   double home() const { return home_; }  // the kind's own strike place (share of the radius: kKicks' where, PJ_KICK_WHERE)
   // The room's sound outside each head this sample (Pa): it presses on them
   // (the band's bass notes ring the drum along). Loud enough, it wakes it.
@@ -97,6 +101,8 @@ class Kick {
   bool asleep_ = true;
   int quiet_ = 0;
   float pOutB_ = 0, pOutR_ = 0;  // the room outside the batter and the resonant head (Pa)
+  KickHand hand_;
+  double handAlpha_ = 10, handX_ = 1, handXl_ = 1;  // (the slowest low mode's loss, nepers a second; the hand's x now, above and under its holdHz)
 };
 
 class KickModel : public Tube {

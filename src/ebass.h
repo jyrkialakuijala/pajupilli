@@ -152,6 +152,7 @@ class BassLinePlayer : public Performer, public SlurringBass {
   // What the player adds to the cost of taking note a on string s at fret (the slap player's
   // pops want the D and G strings).
   virtual double cost(int /*s*/, int /*fret*/, const Asked& /*a*/) { return 0; }
+  virtual int touchKind(int /*s*/) const { return BassTouch::kPluck; }  // (-out_mp4's fingerboard: how a string is struck)
   // The plan's joins (src/bassplan.h): the left hand alone, a hammer-on or pull-off from the fret the string is stopped at. ring_: a
   // string sounding on past its key into the next note (s yet); glide_: a finger pressed on, over the frets (a scoop's: after its stroke).
   void slur(int s, int from, int fret, double v);
@@ -216,6 +217,7 @@ class PickBassPlayer : public BassLinePlayer {
   void begin(int count) override;
   void strike(int s, int fret, const Asked& a) override;
   void retuned() override;
+  int touchKind(int) const override { return BassTouch::kPick; }
   bool up_ = false, downOnly_ = false;
   double place_ = 0.10, kp_ = 6000, slip_ = 0.00015, mute_ = 0, felt_ = 0, upGain_ = 1.3, pushPp_ = 0.012, pushFf_ = 0.003, velExp_ = 1.8;
 };
@@ -247,6 +249,7 @@ class SlapBassPlayer : public BassLinePlayer {
 
  private:
   enum Tech { kThumb, kPop, kGhost, kHammer, kPull, kLeft };  // (kLeft: the fretting hand's slap)
+  int touchKind(int s) const override { return pos(s) >= 2 ? BassTouch::kPop : BassTouch::kSlap; }
   struct Pend {
     int midi, vel;
     double t;          // when the key came (the player's clock)

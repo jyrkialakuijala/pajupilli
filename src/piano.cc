@@ -16,8 +16,16 @@
 namespace pajupilli {
 
 namespace {
+constexpr float kBodyOutScale = 1.0f;  // (PJ_BODY_OUT: the strings' force in N to the output; set to the board's level: kaikukoppa)
 
 constexpr int kRing = 512;
+
+// (the share of the middle's harder core reached sooner, PJ_PIANO_MIDREACH, at a MIDI key: fully D3 (50) .. G#4 (68), in
+// smoothly from C3 (48), out by C5 (72))
+double pianoMidReachShare(int midi) {
+  const auto smooth = [](double x) { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
+  return midi <= 68 ? smooth((midi - 48) / 2.0) : 1 - smooth((midi - 68) / 4.0);
+}
 static_assert(pianoboard::kPatches <= 64, "more patches than Piano::kMaxPatches");
 
 // The wound bass strings' speaking lengths (m), keys 1 .. 20 (the plain
@@ -203,6 +211,19 @@ PianoDesign grandDesign() {
       const double oct = (key - 40) / 12.0;
       s.nap = knob("PJ_PIANO_NAP", 1.4e-3) * std::exp2(-knob("PJ_PIANO_NAPTHIN", 1.2) * std::max(oct, 0.0));
       s.napK = knob("PJ_PIANO_NAPK", 1200) * std::exp2(oct * (oct > 0 ? knob("PJ_PIANO_NAPSLOPE", 2.5) : knob("PJ_PIANO_NAPSLOPEBASS", 0.8)));
+    }
+    if (key == 20) {
+      s.K *= knob("PJ_PIANO_E2_K", 1.0);
+      s.colour *= knob("PJ_PIANO_E2_COL", 1.0);
+      s.nap *= knob("PJ_PIANO_E2_NAP", 1.0);
+      s.napK *= knob("PJ_PIANO_E2_NAPK", 1.0);
+      s.levelDb += knob("PJ_PIANO_E2_DB", 0.0);
+    } else if (key == 21) {
+      s.K *= knob("PJ_PIANO_F2_K", 1.0);
+      s.colour *= knob("PJ_PIANO_F2_COL", 1.0);
+      s.nap *= knob("PJ_PIANO_F2_NAP", 1.0);
+      s.napK *= knob("PJ_PIANO_F2_NAPK", 1.0);
+      s.levelDb += knob("PJ_PIANO_F2_DB", 0.0);
     }
     s.loss = knob("PJ_PIANO_LOSS", 0.05) * std::exp2(3.5 * (key - 1) / 87.0);
     // The loss's rise with frequency (1/s per Hz): the wire's own Q; the wound bass strings lose more.
@@ -1758,7 +1779,15 @@ void Piano::strike(int key, double speed) {
     static const double kBrillFrom = knob("PJ_PIANO_BRILLFROM", 50);  // (MIDI: in over six keys from here)
     const double upK = std::clamp((key + 21 - kBrillFrom) * (1 / 6.0), 0.0, 1.0);
     const double hardK = std::clamp(std::log(speed / 0.9) / std::log(1.8 / 0.9), 0.0, 1.0);
-    const double brill = upK * hardK * std::log(kBrill);
+    double brill = upK * hardK * std::log(kBrill);
+    // The middle's harder core reached sooner (the owner 2026-12-11: "the piano sounds still a bit plasticy roughly from D3
+    // to Ab4, we might want to have more overtones in this area -- perhaps harder core in the hammers"): the felt under the
+    // nap is already far stiffer than the strings take (x60 moved C4's partials 8-14 by ~3 dB), so a harder core is heard
+    // as the nap packing onto it sooner. From the same moderate blow as the brilliance, its depth x PJ_PIANO_MIDREACH more:
+    // fully D3 .. G#4, in from C3, out by C5; the soft blows' round core (PJ_PIANO_MIDCORE) as it was. 0.5 by default since
+    // 2026-12-11 (the owner, of 0.5 and 0.25 level-matched: "reach0.5.wav is ok"); 1: as before.
+    static const double kReach = knob("PJ_PIANO_MIDREACH", kPianoMidReachDefault);
+    if (kReach != 1) brill += pianoMidReachShare(key + 21) * hardK * std::log(kReach);
     // (the soft pedal: the felt beside the grooves, its nap standing: PJ_UNA_NAP)
     static const double kUnaNap = knob("PJ_UNA_NAP", 1.8);
     const double unaUp = std::clamp((key + 21 - 69) / 18.0, 0.0, 1.0);  // (less up the treble, where the blow lasts half a period)
@@ -2487,7 +2516,7 @@ float Piano::sample(float testForce) {
     if (d_.glide > 0) glideStep(k);
   }
   std::memset(bf_, 0, sizeof(float) * kB);
-  float pick = 0;
+  float pick = 0, bodyIn = 0;  // (bodyIn: what the strings give the board, PJ_BODY_OUT)
   // The keys four at a time: how far the bridge moved under each in the last sample (four
   // independent sums over the board's modes), their strings, their push on the board (its force
   // read and written once for the four).
@@ -2569,6 +2598,7 @@ float Piano::sample(float testForce) {
       }
       pick += d_.pickupGain[ki] * Fp;
       F4[u] = F * k.lenGain * k.symNow + (k.rearN ? rearStep(k, F) : 0.0f);
+      bodyIn += F4[u];
       if (ki == dumpKey_) std::fwrite(&F4[u], sizeof(float), 1, dump_);
     }
     axpy4(bf_, ph, F4, kB);
@@ -2750,6 +2780,13 @@ float Piano::sample(float testForce) {
       asleep_ = true;
       dozePeak_ = 0;
     }
+  }
+  // (PJ_BODY_OUT, src/knob.h: the strings' force on the board instead (the case's knocks left out: not strings), at
+  // the board's level; the regions empty)
+  if (bodyOut()) {
+    side_ = 0;
+    for (int j = 0; j < kRegions; ++j) region_[j] = 0;
+    return kBodyOutScale * bodyIn * fs;
   }
   if (keepRegions_ && regionSrc_ && !pickup_) {  // (the whole: the regions' sum, nothing left at the centre)
     float sum = 0;

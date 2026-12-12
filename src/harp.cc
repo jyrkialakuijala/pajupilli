@@ -13,6 +13,7 @@
 namespace pajupilli {
 
 namespace {
+constexpr float kBodyOutScale = 0.55f;  // (PJ_BODY_OUT: the force in N to the output; set to the body's level: kaikukoppa)
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRhoAir = 1.2, kNuAir = 1.5e-5, kC = 343.0;
 double urand(Rng& r) { return r.unit(); }  // 0 .. 1
@@ -343,6 +344,7 @@ float Harp::sample() {
   std::fill(bf, bf + nB, 0.0f);
   const bool count = (++clock_ & 255) == 0;
   bool fingers = false;
+  float bodyIn = 0;  // (the strings' pull on the board, across it: PJ_BODY_OUT)
   for (int s = 0; s < kStrings; ++s) {
     Str& st = str_[s];
     // The finger: taking the string and drawing it out, sliding with it, leaving the pad.
@@ -426,6 +428,7 @@ float Harp::sample() {
     const float* ph = &phi_[size_t(s) * nB];
     const float* sd = &side_phi_[size_t(s) * nB];
     for (int m = 0; m < nB; ++m) bf[m] += ph[m] * fn + sd[m] * fs;
+    bodyIn += fn;
     if (count) {
       double e[2] = {0, 0};
       for (int p = 0; p < 2; ++p)
@@ -515,6 +518,11 @@ float Harp::sample() {
     } else {
       quiet_ = 0;
     }
+  }
+  // (PJ_BODY_OUT, src/knob.h: the strings' pull across the board instead, at the board's level)
+  if (bodyOut()) {
+    side_ = 0;
+    return kOut_ * kBodyOutScale * bodyIn * float(fs_);
   }
   return out;
 }

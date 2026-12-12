@@ -47,6 +47,7 @@ class Membrane : public Surface {
   double radius() const override { return spec_.radius; }
   double frequency(int k) const { return freq_[k]; }  // Hz, as loaded by the air
   double tension() const { return spec_.tension * pitch_ * pitch_; }  // N/m, as set and turned (setPitch)
+  double loss(int k) const { return alpha_[k]; }  // its own loss (nepers a second; setDamping's x 1)
   int diameters(int k) const { return m_[k]; }
   int circles(int k) const { return nc_[k]; }  // its nodal circles, the rim counted (1: (m, 1))
   // Re-voice mode k (a timpani's air and kettle, research/timpani.md 12.1): its family's frequency
@@ -69,6 +70,8 @@ class Membrane : public Surface {
   double energy() const;  // J
   // The modes' loss, all times `x` (a hand or a brush lying on the head).
   void setDamping(double x);
+  // ... the modes under lowHz (Hz) x xLow instead (the magical kick's hand holding the body, src/kicklength.h).
+  void setDamping(double x, double xLow, double lowHz);
   // Every mode at `ratio` x its frequency now set (the tension x ratio^2: the air's load is the same,
   // so all of them alike), as the head swings; 1: as set.
   void setPitch(double ratio);
@@ -86,7 +89,7 @@ class Membrane : public Surface {
   std::vector<float> a11_, a12_, a21_, a22_, alpha_;
   int maxM_ = 0;
   float stretchK_ = 0;
-  double damp_ = 1, pitch_ = 1;
+  double damp_ = 1, pitch_ = 1, dampLow_ = 1, lowHz_ = 0;
   void coefs();
   static constexpr int kRadii = 96;
 };

@@ -51,12 +51,14 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   // travel, the lips play against what comes back, the bell radiates what arrives; the grid laid at
   // a Courant number of PJ_BRASS_NLCOURANT (0.86: a compression up to ~15 % faster than c stays
   // stable), the shocks' viscosity PJ_BRASS_NLQ. The side chain (brassy()) is then not used.
-  static const bool kNlBore = knob("PJ_BRASS_NL", 0) > 0;
-  // (the viscosity: the least that keeps every note's loudest dynamics, 2026-12-05: 3 on the trombone's and
-  // the tuba's coarse grids (32 and 20 kHz: a shock a bigger jump per cell; at 1.5 seven of the trombone's 42 notes
-  // capped under 0.75, at 0 25), 2 on the trumpet's 48 kHz (at 3 its D5 at ff 1.4 kHz of centroid, at 2 2.5))
+  // Default on for trumpet and trombone (heard and approved 2026-12-10: "trumpet and trombone got better");
+  // PJ_BRASS_NL=0 turns it off, PJ_BRASS_NL=1 turns it on for all brass.
+  const bool nlDefault = std::strcmp(inst.name, "trumpet") == 0 || std::strcmp(inst.name, "trombone") == 0;
+  const bool kNlBore = knob("PJ_BRASS_NL", nlDefault ? 1 : 0) > 0;
+  // (the viscosity: 1.2 stays inside the explicit parabolic CFL limit 2 q^2 |dv|/c Courant <= 0.5,
+  // whereas 2..3 blew up trombone -fuzz and damped 1-8 kHz)
   static const double kNlCourant = knob("PJ_BRASS_NLCOURANT", 0.86);
-  const double kNlQ = knob("PJ_BRASS_NLQ", fs_ >= 44100 ? 2 : 3);
+  const double kNlQ = knob("PJ_BRASS_NLQ", 1.2);
   nlBore_ = kNlBore;
   if (nlBore_ || knob("PJ_BRASS_GRID", 0) > 0) bore_.setCourant(kNlCourant);  // (PJ_BRASS_GRID: the grid alone, linear)
   {
@@ -239,7 +241,8 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
 // The cup's volume +-5 %, the lips' Q +-10 % (another player's lips), the brassiness +-12 %
 // (another bore's taper, another player's loud buzz).
 void Horn::vary(unsigned seat) {
-  Rng r(familySeed((uint64_t(0x5eed) << 32) | seat, Stream::kBrassBuildSeat, seat));
+  // (the registry's seed for every seat; before 2026-12-11 the first 8 kept a hand-made (0x5eed << 32) | seat, a re-roll)
+  Rng r(streamSeed(Stream::kBrassBuildSeat, seat));
   auto u = [&]() { return r.sym(); };  // (a stream per seat: the seats' draws independent)
   bore_.addVolume(0, 0.05 * lp_.cup * u());
   bore_.update();

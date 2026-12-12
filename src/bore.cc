@@ -149,6 +149,8 @@ void Bore::buildU() {
       k.ck[j][i] = float(0.5 * kap * kFitC[j] * (1 + k.a[j]) / d);
   }
   for (int i = 0; i < kCells; ++i) nlInvS_[i] = i < foot_ && area_[i] > 0 ? float(1 / area_[i]) : 0.0f;
+  for (int i = 0; i < kCells; ++i) nlInvSt_[i] = float(1.0 / stretch_[i]);
+  nlInvA_[-1] = 0.0f;
   for (int i = 0; i < kCells; ++i)
     // (a valve's port part shut is not the air's speed there, u / S: its flow goes round by the loop)
     nlInvA_[i] = i < foot_ - 1 && gate_[i] >= 1 && areaI_[i] > 0 ? float(1 / areaI_[i]) : 0.0f;
@@ -313,11 +315,11 @@ void Bore::stepNonlinear(int ec, float* pOld, float* J, float pRoom) {
   constexpr float kRhoF = float(kRho), kInvRC2 = float(1 / (kRho * kC * kC)), kGamma = 1.4f;
   const float qq = kRhoF * nlQ_ * nlQ_;
   constexpr float kVMax = float(0.1 * kC), kPMax = float(0.12 * kRho * kC * kC);  // (the guard)
-  constexpr float kConv = 1, kStiff = 1;  // (the convection's and the stiffness's shares: tried apart, 2026-12-05)
+  constexpr float kConv = 1, kStiff = 1;  // (the convection's and the stiffness's shares)
   float* __restrict K = nlK_ + 1;  // (K[-1] reads 0: the cork's side)
-  // The cells' kinetic pressure from this step's flows (u[-1] is the zero pad).
+  // The cells' kinetic pressure from this step's flows (u[-1] is the zero pad, nlInvA_[-1] = 0).
   for (int i = 0; i < n; ++i) {
-    const float va = u[i - 1] * (i > 0 ? nlInvA_[i - 1] : 0.0f), vb = u[i] * nlInvA_[i];
+    const float va = u[i - 1] * nlInvA_[i - 1], vb = u[i] * nlInvA_[i];
     // (the cell's compression: its flows' difference over its area, not the velocities' (a cone's
     // flow speeds up or slows down along it uncompressed))
     const float vm = std::clamp(0.5f * (va + vb), -kVMax, kVMax);
@@ -332,7 +334,7 @@ void Bore::stepNonlinear(int ec, float* pOld, float* J, float pRoom) {
     // (the flow carried by itself, v dv/dx, taken explicitly: its Lax-Wendroff term, (v dt / dx)^2 / 2
     // of the flows' second difference, keeps it stable (forward in time and centred in space alone, it
     // grows) and second order)
-    const float cv = kConv * nlM_[i] * std::clamp(u[i] * nlInvA_[i], -kVMax, kVMax) * dtdx;
+    const float cv = kConv * nlM_[i] * std::clamp(u[i] * nlInvA_[i], -kVMax, kVMax) * dtdx * nlInvSt_[i];
     const float lw = 0.5f * cv * cv * (u[i + 1] - 2 * u[i] + u[i - 1]);
     const float un = k.au[i] * u[i] - k.bu[i] * grad - k.ck[0][i] * s.psi[0][i] - k.ck[1][i] * s.psi[1][i] -
                      k.ck[2][i] * s.psi[2][i] + lw;
@@ -346,16 +348,17 @@ void Bore::stepNonlinear(int ec, float* pOld, float* J, float pRoom) {
   *J = u[ec - 1] - u[ec];
   // The nonlinear share of each cell's dp, from the old pressures and the new flows (dt / dx from
   // the cell's own length: a slide's cells are longer).
-  const float hdt = float(0.5 * dt_ / dx_);
+  const float dtdx2 = float(dt_ / dx_);
   const float* __restrict v0 = k.v[0];
+  p[-1] = p[0];
   for (int i = 0; i < n; ++i) {
-    const float va = u[i - 1] * (i > 0 ? nlInvA_[i - 1] : 0.0f), vb = u[i] * nlInvA_[i];
+    const float va = u[i - 1] * nlInvA_[i - 1], vb = u[i] * nlInvA_[i];
     const float vm = std::clamp(0.5f * (va + vb), -kVMax, kVMax);
-    const float st = float(stretch_[i]);
-    const float pl = i > 0 ? p[i - 1] : p[i], cp = kConv * 2 * hdt / st * vm;
+    const float pl = p[i - 1], cp = kConv * dtdx2 * nlInvSt_[i] * vm;
     nlDp_[i] = nlM_[i] * (kStiff * v0[i] * (u[i - 1] - u[i]) * kGamma * kInvRC2 * std::clamp(p[i], -kPMax, kPMax) -
-                          0.5f * cp * (p[i + 1] - pl) + 0.5f * cp * cp * (p[i + 1] - 2 * p[i] + pl));
+                          0.5f * cp * (p[i + 1] - pl) + 0.5f * std::fabs(cp) * (p[i + 1] - 2 * p[i] + pl));
   }
+  p[-1] = 0;
   nlDp_[ec] = 0;
   // The linear continuity, as step() does it.
   if (listDirty_) listFull();

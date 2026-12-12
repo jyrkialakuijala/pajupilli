@@ -196,6 +196,11 @@ double tableDb(const VelGain& t, double v) {
 double gmDb(double v) { return 33.3 * std::log10(v / 90); }
 }  // namespace
 
+int velocityByDb(int velocity, double db) {
+  if (db == 0) return velocity;
+  return std::clamp(int(std::lround(90 * std::pow(10.0, (gmDb(velocity) + db) / 33.3))), 1, 127);
+}
+
 double gmKeyDb(const Instrument& inst, int key) {
   static const bool off = std::getenv("PJ_NOGMKEYS") != nullptr;
   if (off || key < 0) return 0;
@@ -247,6 +252,11 @@ double gmKeyDb(const Instrument& inst, int key) {
     }
     // (PJ_HARP_POWER=0: the harp's board heard through its two microphones alone, src/harp.cc, and its row as
     // fitted to that, harp-row1205h)
+    // (PJ_CLARINET_KEYROW=0: the clarinet's row as it was until 2026-12-11, clarinet-row1211: fitted to an
+    // older build, it asked the throat G#4 for +8.2 dB, and that note now speaks 8 dB over its neighbours)
+    if (std::strcmp(want, "clarinet") == 0 && knob("PJ_CLARINET_KEYROW", 1) <= 0)
+      for (const GmKeys& t : kGmKeys)
+        if (std::strcmp(t.name, "clarinet-row1211") == 0) want = t.name;
     if (std::strcmp(want, "harp") == 0 && knob("PJ_HARP_POWER", 1) <= 0)
       for (const GmKeys& t : kGmKeys)
         if (std::strcmp(t.name, "harp-row1205h") == 0) want = t.name;
@@ -523,9 +533,9 @@ bool velocityAsGain(const Instrument& inst) {
 // table's gain: the softest u whose loudness reaches the GM curve at v.
 // (A key's level, gmKeyDb, is asked of the stroke too: the player evening the scale. Without
 // the instrument's own curve, General MIDI's is taken for it.)
-int velocityRemap(const Instrument& inst, int velocity, int key) {
+int velocityRemap(const Instrument& inst, int velocity, int key, double extraDb) {
   const VelGain* t = velGainOf(inst);
-  const double kdb = gmKeyDb(inst, key);
+  const double kdb = gmKeyDb(inst, key) + extraDb;
   if (!t && kdb == 0) return velocity;
   // (What the hardest stroke cannot reach is given up evenly over the dynamics, in dB, so every
   // velocity keeps its own stroke: asked straight, nylon guitar's C4 (+4.2 dB) struck 127 from

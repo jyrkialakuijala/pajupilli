@@ -127,6 +127,13 @@ void Kettle::retune() {
       else t = std::clamp(std::min(t3, 4.5) * 0.9 * fastPow(0.85, m - 4), 0.8, 4.5);
     } else {
       t = m == 1 && c == 2 ? 1.2 : m == 2 && c == 2 ? 0.7 : 0.5;
+      // (The (1,2) as it radiates (PJ_TIMP_12DECAY, 1; 0: 1.2 s at every pitch, as before 2026-12-11):
+      // Christian's 26 in. drum held it 2.5 s at ka 1.82 (the 145 Hz tuning) and 0.5 s at ka 2.07
+      // (172 Hz), 12.3's 0.5-1 s; between them log-linear, 1.2 s at most, 0.5 at least. At a small
+      // drum's top the fixed 1.2 s outlasted the main tone (0.6 s) twice over: C4 and D4's (1,2), a
+      // 3.5 % stretched octave, rang 29-31 dB over it, clanging.)
+      static const bool k12 = knob("PJ_TIMP_12DECAY", 1) > 0;
+      if (k12 && m == 1 && c == 2) t = std::clamp(2.5 * std::pow(0.2, (ka - 1.82) / 0.25), 0.5, 1.2);
     }
     if (hz > 600) t = std::min(t, std::max(0.15, 600 / hz));
     if (m == 1 && c == 1) t11_ = t * kDecay;

@@ -313,6 +313,7 @@ void FretlessBassPlayer::start(size_t k) {
         l.key = midi;
         l.fret = nf;
         l.age = 0;
+        touched(p.midi, s, nf, kOpen, n_, 0, BassTouch::kSlide);
         l.vibDelay = 0.2 + 0.15 * ur();
         double w;
         const double want = bandPull(s, midi, &w);
@@ -371,6 +372,7 @@ void FretlessBassPlayer::start(size_t k) {
   l.harmonic = hn;
   l.fret = hs >= 0 ? 0 : fret;
   l.vibDelay = 0.2 + 0.15 * ur();
+  touched(p.midi, s, hs >= 0 ? 0 : fret, kOpen, n_, 0, hs >= 0 ? BassTouch::kHarmonic : BassTouch::kPluck);
   l.vib.setAngle(ur());
   l.vibRate = vibRate_ * (0.95 + 0.1 * ur());
   double e0 = 0, w = 0;

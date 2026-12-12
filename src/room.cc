@@ -103,10 +103,35 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
   const double len = rl * a, wid = rw * a, hei = rh * a;
   const double surface = 2 * (len * wid + len * hei + wid * hei);
   const double mfp = 4 * v / surface;
-  const double rt = std::max(spec.rt60, 0.05), rtHigh = rt / 3;  // walls and air take the highs
+  // (PJ_ROOM_RT60: the middle's reverberation time in s instead of the room's own, a measured room rendered in the
+  // named one's walls; 0: the room's. PJ_ROOM_RTHIGH: the middle's time over the top's, walls and air taking the
+  // highs; 3: as before. nuotintaja reads both from the recording's fastest falls, 2026-12-11.)
+  const double rtKnob = knob("PJ_ROOM_RT60", 0.0);
+  const double rt = std::max(rtKnob > 0 ? rtKnob : spec.rt60, 0.05), rtHigh = rt / std::max(1.0, knob("PJ_ROOM_RTHIGH", 3.0));
   // (PJ_CONCERT_BASSRT: the symphony hall's reverberation time in the bass, x the middle's; 1: as the middle)
   const double bassRt = std::strcmp(spec.name, "concert") == 0 ? std::max(1.0, knob("PJ_CONCERT_BASSRT", 1.0)) : 1.0;
   bassA_ = float(1 - std::exp(-2 * M_PI * knob("PJ_ROOM_BASSHZ", 200) / fs));
+  // The deep bass of the early sound one signal at both microphones (PJ_ROOM_BASSMONO, Hz: the side's high-pass,
+  // fourth-order Butterworth; 0: as before). The pair is 2 m wide: a player 4-5 m to one side, as a string
+  // orchestra's basses sit, reaches the far microphone 5 ms after the near one, a half period at 80-120 Hz, so its
+  // direct sound and its first reflections came out of phase in the two channels (a GM 49 section's E1: the
+  // channels' correlation -0.6 in 30-120 Hz, the side 6 dB over the mid, the mono sum 7-9 dB down). Under a hall's
+  // bass a real pair's paths are many and the main system's centre holds the low end together; the side is kept
+  // above the corner (the stage's width) and in the late reverberation (the hall's envelopment).
+  // The late field's deep bass likewise (PJ_ROOM_BASSMONO_LATE, Hz; 0: as before): the network's two taps are
+  // orthogonal, its left and right uncorrelated at every frequency, where a diffuse field at two microphones 2 m apart
+  // is coherent as sin(kd)/kd: over 0.6 under 50 Hz, its first zero at 86 Hz. So its side is high-passed there too,
+  // lower down; the hall's envelopment, its uncorrelated sides, stays above.
+  auto sideHp = [&](double fc, double (&B)[2][3], double (&A)[2][2]) {
+    const double k = std::tan(M_PI * fc / fs);
+    for (int j = 0; j < 2; ++j) {
+      const double q = 1 / (2 * std::cos(M_PI * (2 * j + 1) / 8)), nrm = 1 / (1 + k / q + k * k);
+      B[j][0] = nrm, B[j][1] = -2 * nrm, B[j][2] = nrm;
+      A[j][0] = 2 * (k * k - 1) * nrm, A[j][1] = (1 - k / q + k * k) * nrm;
+    }
+  };
+  if (const double fc = knob("PJ_ROOM_BASSMONO", 160); fc > 0 && fc < 0.4 * fs) sideHp_ = true, sideHp(fc, sideB_, sideA_);
+  if (const double fc = knob("PJ_ROOM_BASSMONO_LATE", 90); fc > 0 && fc < 0.4 * fs) lateHp_ = true, sideHp(fc, lateB_, lateA_);
   // (PJ_ROOM_DENSE: 32 lines, twice the modes; 0: 16, as before. Above ~1 kHz a hall's modes overlap by thousands, and
   // a pure tone's level at the two microphones comes and goes independently, Rayleigh-like; with 16 lines of the
   // mean free path the network had 0.4 modes per Hz in the hall, about one in a mode's width: its peaks and dips
@@ -898,8 +923,23 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       if (gate_.close) gateBuf_[size_t(o + i)] = gg;
       else { amb[0] *= gg; amb[1] *= gg; }
     }
-    left[o + i] += g * wetGain_ * amb[0];
-    right[o + i] += g * wetGain_ * amb[1];
+    static const bool kLate = knob("PJ_ROOM_OUT", 0) != 1 && knob("PJ_ROOM_OUT", 0) != 3;  // (PJ_ROOM_OUT: below)
+    if (lateHp_) {
+      const double m = 0.5 * (double(amb[0]) + amb[1]);
+      double sd = 0.5 * (double(amb[0]) - amb[1]);
+      for (int j = 0; j < 2; ++j) {
+        const double yv = lateB_[j][0] * sd + lateZ_[j][0];
+        lateZ_[j][0] = lateB_[j][1] * sd - lateA_[j][0] * yv + lateZ_[j][1];
+        lateZ_[j][1] = lateB_[j][2] * sd - lateA_[j][1] * yv;
+        sd = yv;
+      }
+      amb[0] = float(m + sd);
+      amb[1] = float(m - sd);
+    }
+    if (kLate) {
+      left[o + i] += g * wetGain_ * amb[0];
+      right[o + i] += g * wetGain_ * amb[1];
+    }
     // Mixing: fast Hadamard transform, / sqrt(lines) (orthogonal).
     for (int k = 0; k < NL; ++k) y[k] = x[k];
     for (int h = 1; h < NL; h <<= 1)
@@ -946,6 +986,15 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
   }
   // Early sound at the microphones.
   alignas(64) float e[2][kBlock] = {};
+  // (PJ_ROOM_OUT: 0 the whole room at the microphones; 1 the direct paths alone, 2 all but them, 3 all but the late
+  // reverberation (the direct paths, the walls' reflections and their scattered clusters, the room microphones'
+  // early sound): the room still runs and the players still hear it, only what reaches the output is chosen, so that
+  // the renders are one performance; nuotintaja/kaiuton's truths, 2026-12-11)
+  static const int kOut = int(knob("PJ_ROOM_OUT", 0));
+  auto pass = [&](const Tap& t) {
+    const bool direct = !t.scattered && t.u == 0 && t.w == 0 && t.z == 0;
+    return kOut == 0 || kOut == 3 || (kOut == 1) == direct;
+  };
   for (int s = 0; s < ns; ++s) {
     const float gl = listenGain[s];
     if (!heard(s) || gl == 0) continue;
@@ -965,7 +1014,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
           const float* g0 = &pGainFrom_[q];
           const float r0 = float(o) / float(rampN_), r1 = float(o + n) / float(rampN_);
           for (int k = 0; k < nt; ++k) {
-            if (early_[tapFrom_[s] + k].scattered) continue;
+            if (early_[tapFrom_[s] + k].scattered || !pass(early_[tapFrom_[s] + k])) continue;
             float* ek = e[early_[tapFrom_[s] + k].mic];
             const float a = gl * g0[k], b = gl * gn[k];
             if (d0[k] == dl[k] && a == b) {
@@ -980,14 +1029,14 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
           continue;
         }
         for (int k = 0; k < nt; ++k)
-          if (!early_[tapFrom_[s] + k].scattered)
+          if (!early_[tapFrom_[s] + k].scattered && pass(early_[tapFrom_[s] + k]))
             addRun(e[early_[tapFrom_[s] + k].mic], pr, (rpos_ - dl[k]) & (kRing - 1), n, gl * gn[k]);
       }
       // (the walls' scattered clusters: diffuse, they take the whole source's sound, once)
       {
         const float* whole = &ring_[size_t(s) * kSpan];
         for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k)
-          if (early_[k].scattered)
+          if (early_[k].scattered && pass(early_[k]))
             addRun(e[early_[k].mic], whole, (rpos_ - early_[k].delay) & (kRing - 1), n, gl * early_[k].gain);
       }
       continue;
@@ -996,6 +1045,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     const bool dip = dips && hasDip_[s];
     for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
       const Tap& tp = early_[k];
+      if (!pass(tp)) continue;
       const int at = (rpos_ - tp.delay) & (kRing - 1);
       addRun(e[tp.mic], ring, at, n, gl * tp.gain);
       if (tp.up != 0) addRun(e[tp.mic], &upRing_[size_t(s) * kSpan], at, n, gl * tp.gain * tp.up);
@@ -1017,7 +1067,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     }
   }
   // The room microphones' direct sound and first reflections, already mixed to left and right.
-  if (ambMics_)
+  if (ambMics_ && kOut != 1)
     for (int s = 0; s < ns; ++s) {
       const float gl = listenGain[s];
       if (!heard(s) || gl == 0) continue;
@@ -1027,6 +1077,19 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
         const int at = (rpos_ - t.delay) & (kRing - 1);
         addRun2(e[0], e[1], ring, at, n, gl * t.gl, gl * t.gr);
       }
+    }
+  if (sideHp_)
+    for (int i = 0; i < n; ++i) {
+      const double m = 0.5 * (double(e[0][i]) + e[1][i]);
+      double sd = 0.5 * (double(e[0][i]) - e[1][i]);
+      for (int j = 0; j < 2; ++j) {  // (transposed direct form II)
+        const double y = sideB_[j][0] * sd + sideZ_[j][0];
+        sideZ_[j][0] = sideB_[j][1] * sd - sideA_[j][0] * y + sideZ_[j][1];
+        sideZ_[j][1] = sideB_[j][2] * sd - sideA_[j][1] * y;
+        sd = y;
+      }
+      e[0][i] = float(m + sd);
+      e[1][i] = float(m - sd);
     }
   if (gate_.on && gate_.close)
     for (int i = 0; i < n; ++i) { e[0][i] *= gateBuf_[size_t(o + i)]; e[1][i] *= gateBuf_[size_t(o + i)]; }

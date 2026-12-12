@@ -109,6 +109,20 @@ float levelAt(const std::vector<std::pair<long, float>>& c, long tick) {
   return float(lo->second + a * (hi->second - lo->second));
 }
 
+bool baroqueCatalogue(const std::string& path) {
+  std::string base = path.substr(path.find_last_of('/') == std::string::npos ? 0 : path.find_last_of('/') + 1);
+  for (char& ch : base) ch = char(std::tolower((unsigned char)ch));
+  for (const char* cat : {"bwv", "hwv", "twv", "buxwv", "rv"})
+    for (size_t at = base.find(cat); at != std::string::npos; at = base.find(cat, at + 1)) {
+      size_t k = at + std::strlen(cat);
+      while (k < base.size() && (base[k] == ' ' || base[k] == '_' || base[k] == '-' || base[k] == '.')) ++k;
+      // (rv not inside a word; the others are no word's ending: "jsbwv532")
+      if (k < base.size() && std::isdigit((unsigned char)base[k]) && (std::strcmp(cat, "rv") != 0 || at == 0 || !std::isalpha((unsigned char)base[at - 1])))
+        return true;
+    }
+  return false;
+}
+
 bool& jazzPiece() {
   static bool jazz = false;
   return jazz;
@@ -175,6 +189,7 @@ static void readJazz(const DirInput& in, Direction& d) {
     walk = steps ? double(beats) / steps : 0;
     eighths = steps ? double(halves) / steps : 0;
   }
+  d.swingShare = offs >= 16 ? swing : -1;
   const bool swung = offs >= 16 && swing >= 0.6, rides = ride >= 16 && ride >= 1.5 * hat, walks = walk >= 0.5;
   // (Rock, funk, blues: GM 30 / 31 overdriven and distorted guitars, 19 rock organ, 8 clavinet,
   // 37 / 38 slap basses; or a shuffle not read as jazz.)
@@ -202,6 +217,11 @@ static void readJazz(const DirInput& in, Direction& d) {
   }
   d.sparse = parts >= 1 && parts <= 3;
   d.ballad = quarter >= 0.75;
+  // (a Baroque catalogue's number names the piece: not a band's, whatever its programs; bwv0248a's choir on saxophones
+  // and its continuo on a rock organ read it as rock until 2026-12-11)
+  const bool named = in.catalogue && knob("PJ_DIRECTOR_IDIOM", 1) > 0;
+  if (named && kForce < 0) d.jazz = false;
+  if (named) d.amped = false;
   static const int kAmped = int(knob("PJ_DIRECTOR_AMPED", -1));
   if (kAmped >= 0) d.amped = kAmped > 0;
   char why[400];
@@ -210,6 +230,109 @@ static void readJazz(const DirInput& in, Direction& d) {
                 d.sparse ? strf(" (a small band: %d part%s)", parts, parts == 1 ? "" : "s").c_str() : "", d.ballad ? strf(" (a ballad: %.0f a minute)", 60 / quarter).c_str() : "", 100 * swing, offs, ride, hat, bass >= 0 ? strf("channel %d", bass + 1).c_str() : "none", 100 * walk, 100 * eighths, band ? ", a jazz band's instruments" : "",
                 in.jazzBand ? ", a piano and an upright bass" : "", kForce >= 0 ? " (PJ_DIRECTOR_JAZZ)" : "");
   d.jazzWhy = why;
+  if (named) d.jazzWhy += ", but a Baroque catalogue's number";
+}
+
+// The idiom (Direction::idiom; PJ_DIRECTOR_IDIOM, 1): what kind of music the piece is when it is not the concert's,
+// from its instruments and its name; the rhythm alone (a motor of even eighths) cannot tell a reel, a step sequencer
+// or a strummed compas from a Baroque allegro, and the classical reading gave each of them terraces, echoes, hairpins
+// and cadential trills (the review of 2026-12-11). Each part's program the one most of its notes have.
+//   - Electronic: every part (8 notes or more) a synthesizer's (a synth bass, lead (not the singer's), pad, effect or
+//     synth brass), one of them a sequencer's steps (16 notes or more, 80 % of them of one length, an eighth or
+//     shorter). Left as set: the director stays out (the sequencer musician: "recognised and left mechanical"). Held
+//     synths alone (a pad's chorale) keep the phrase line the owner approved (2026-12-05).
+//   - Jazz, a band: the jazz reading or the amped one (readJazz), a drum kit keeping time (16 strokes or more of its
+//     hi-hat or ride), a Hammond (drawbar or percussive organ) carrying a part, an electric guitar's part.
+//   - Folk: the melody (the highest part) on a fiddle, a whistle, a sitar, a banjo, a shamisen, a koto, a kalimba, a
+//     bagpipe, a shehnai, a shakuhachi, an ocarina, a pan flute, an accordion, a harmonica or a bandoneon; or the name
+//     says a reel, a jig, a hornpipe, a polka, a strathspey or a raga (a guitar strumming under it too).
+//   - A nylon guitar strumming (four notes or more struck together in a quarter of its onsets or more: a flamenco
+//     rasgueado): only not the Baroque (readIdiom's answer); its reading otherwise as before. (Not yet the steel
+//     guitar's folk strum: its palm chop was set by ear and by test on the Baroque reading it has had, -4.7 dB; read
+//     Classical it measures -3.8, against the test's 4.)
+//   - Eastern: the maqam's reading (src/maqam.h).
+// Not with a Baroque catalogue's number (in.catalogue), nor where a score's era or -style says the style.
+static bool readIdiom(const DirInput& in, Direction& d) {
+  if (knob("PJ_DIRECTOR_IDIOM", 1) <= 0 || in.catalogue || gStyle >= 0) return false;
+  int chN[16] = {};
+  double chKey[16] = {};
+  std::map<int, int> progs[16];
+  for (size_t k = 0; k < in.notes.size(); ++k) {
+    const DirNote& x = in.notes[k];
+    ++chN[x.ch];
+    chKey[x.ch] += x.key;
+    if (k < in.maqam.notes.size()) ++progs[x.ch][in.maqam.notes[k].program & 127];
+  }
+  int prog[16], melody = -1, parts = 0;
+  for (int c = 0; c < 16; ++c) {
+    prog[c] = -1;
+    int most = 0;
+    for (auto& [p, k] : progs[c]) if (k > most) { most = k; prog[c] = p; }
+    if (chN[c] < 8) continue;
+    ++parts;
+    if (melody < 0 || chKey[c] / chN[c] > chKey[melody] / chN[melody]) melody = c;
+  }
+  if (parts == 0) return false;
+  auto synth = [](int p) { return p == 38 || p == 39 || p == 62 || p == 63 || (p >= 80 && p <= 103 && p != 85); };
+  auto folkProg = [](int p) { return (p >= 104 && p <= 111) || (p >= 75 && p <= 79 && p != 76) || (p >= 21 && p <= 23); };
+  bool allSynth = true, steps = false, hammond = false, electric = false, strum = false;
+  for (int c = 0; c < 16; ++c) {
+    if (chN[c] < 8) continue;
+    allSynth &= synth(prog[c]);
+    if (chN[c] >= 16) {  // (a sequencer's steps: one short length)
+      std::map<long, int> len;
+      for (const DirNote& x : in.notes)
+        if (x.ch == c) ++len[x.tickOff - x.tick];
+      int most = 0;
+      long at = 0;
+      for (auto& [l, k] : len) if (k > most) { most = k; at = l; }
+      steps |= most >= 0.8 * chN[c] && at <= in.div / 2;
+    }
+    hammond |= prog[c] == 16 || prog[c] == 17;
+    electric |= prog[c] >= 26 && prog[c] <= 31;
+    if (prog[c] == 24) {  // (a nylon guitar strummed, a rasgueado: its chords struck whole)
+      int onsets = 0, full = 0;
+      for (size_t k = 0; k < in.notes.size();) {
+        size_t e = k;
+        int here = 0;
+        while (e < in.notes.size() && in.notes[e].tick - in.notes[k].tick <= in.div / 16) here += in.notes[e++].ch == c;
+        if (here > 0) { ++onsets; full += here >= 4; }
+        k = e;
+      }
+      strum |= onsets >= 8 && full >= 0.25 * onsets;
+    }
+  }
+  int hats = 0;
+  for (const auto& [t, k] : in.drums) hats += k == 42 || k == 44 || k == 46 || k == 51 || k == 59;
+  std::string text;
+  for (char ch : in.maqam.text) text += char(std::tolower((unsigned char)ch));
+  const char* word = nullptr;
+  for (size_t a = 0; a < text.size() && !word;) {
+    while (a < text.size() && !std::isalpha((unsigned char)text[a])) ++a;
+    size_t b = a;
+    while (b < text.size() && std::isalpha((unsigned char)text[b])) ++b;
+    const std::string w = text.substr(a, b - a);
+    for (const char* f : {"reel", "reels", "jig", "jigs", "hornpipe", "polka", "strathspey", "raga"})
+      if (w == f) word = f;
+    a = b;
+  }
+  if (allSynth && steps) {
+    d.machine = true;
+    d.idiom = "Electronic";
+    d.idiomWhy = "every part a synthesizer's";
+  } else if (d.jazz || d.amped || hats >= 16 || hammond || electric) {
+    d.idiom = d.jazz ? "Jazz" : "Band";
+    d.idiomWhy = d.jazz ? "the jazz reading" : d.amped ? "rock, funk or blues" : hats >= 16 ? "a drum kit keeping time"
+               : hammond ? "a Hammond organ" : "an electric guitar";
+  } else if ((melody >= 0 && folkProg(prog[melody])) || word) {  // (a reel's guitar strumming under it: still the tune's)
+    d.folk = true;
+    d.idiom = "Folk";
+    d.idiomWhy = word ? strf("named a %s", word) : strf("its tune on GM program %d", prog[melody] + 1);
+  } else if (d.maqam.eastern) {
+    d.idiom = "Eastern";
+    d.idiomWhy = "a maqam";
+  }
+  return strum;
 }
 
 static Direction directOwn(const DirInput& in) {
@@ -225,6 +348,7 @@ static Direction directOwn(const DirInput& in) {
     d.maqam = readMaqam(mi);
     if (d.maqam.eastern && knob("PJ_DIRECTOR_IQA", 1.0) > 0) { d.iqa = mi.iqa; d.iqaWhy = iqaWhy; }
   }
+  const bool strummed = readIdiom(in, d);
   const std::vector<DirNote>& nt = in.notes;
   const int n = int(nt.size());
   d.cues.assign(n, Cue{{0.5f, 0.5f, 0, 0.5f, 0, 1, 0, 1, 1, 0, 0, 0}});
@@ -269,6 +393,7 @@ static Direction directOwn(const DirInput& in) {
   }
   const bool fewTempo = in.ownTime || double(in.tempo.size()) <= 1 + bars / 4;  // (its beats found: the map its performance)
   d.acts = gMode > 0 || (gMode == 0 && (quant >= kQuant || in.ownTime) && flat && fewTempo);  // (its beats found: read on them)
+  if (d.machine && gMode == 0) d.acts = false;  // (an electronic piece: its steps as set)
   d.gridded = quant >= kQuant;
   char why[200];
   std::snprintf(why, sizeof why, "%.0f %% of the notes on the grid, velocities %s, %d tempo events in %.0f bars",
@@ -284,7 +409,9 @@ static Direction directOwn(const DirInput& in) {
   // chooses how). Not with the director off. PJ_DIRECTOR_VIBALL (1; 0: as before, only where it
   // reads the part).
   d.vib = gMode >= 0 && knob("PJ_DIRECTOR_VIBALL", 1.0) > 0;
-  const std::string outWhy = gMode < 0 ? "director: off" : std::string("director: stays out (the file has its own performance: ") + why + ")";
+  const std::string outWhy = gMode < 0 ? "director: off"
+                           : d.machine && (quant >= kQuant || in.ownTime) && flat && fewTempo ? "director: stays out (an electronic piece: " + d.idiomWhy + ", its steps played as set)"
+                           : std::string("director: stays out (the file has its own performance: ") + why + ")";
   if (!d.acts) {
     bool any = false;
     for (int c = 0; c < 16; ++c) any |= in.wind[c] && !in.ridden[c] && chNotes[c] > 0;
@@ -355,6 +482,10 @@ static Direction directOwn(const DirInput& in) {
           : melLongShare >= 0.3 ? Direction::kRomantic : Direction::kClassical;
   if (std::getenv("PJ_STYLE_LOG"))
     std::fprintf(stderr, "  (style: motor %.2f at ioi %.2f quarters, long notes %.3f, melody's long %.3f)\n", motor, double(modeIoi) / div, longShare, melLongShare);
+  // (the idiom's motor, a reel's eighths, a sequencer's steps, a strum, is not a Baroque one; a Baroque catalogue's
+  // number is the Baroque, its long melodic notes too: Bach's Christmas Oratorio was read Classical and muted)
+  if ((!d.idiom.empty() || strummed) && d.style == Direction::kBaroque) d.style = Direction::kClassical;
+  if (in.catalogue && knob("PJ_DIRECTOR_IDIOM", 1) > 0) d.style = Direction::kBaroque;
   if (gStyle >= 0) d.style = Direction::Style(gStyle);  // (-style)
   const bool baroque = d.style == Direction::kBaroque, romantic = d.style == Direction::kRomantic;
   // A Baroque solo on a bow (PJ_BAROQUE_BOW, 1; the owner, 2026-12-06, on the first cello suite: "cello should
@@ -611,7 +742,9 @@ static Direction directOwn(const DirInput& in) {
   int loKey = 127, hiKey = 0;  // (a bowed solo's: its phrases' crests, for the arc over the piece)
   for (int p = 0; p < np; ++p)
     if (climax[p] >= 0) { loKey = std::min(loKey, nt[climax[p]].key); hiKey = std::max(hiKey, nt[climax[p]].key); }
-  for (int p = 0; p < np && !self; ++p) {
+  // (not in an idiom's piece, Direction::idiom: a band, a folk tune or a maqam keeps its level; its beats' accents
+  // and each player's own shaping are its dynamics)
+  for (int p = 0; p < np && !self && d.idiom.empty(); ++p) {
     const long s = d.phrases[p].first, e = d.phrases[p].second;
     if (soloBow) {
       // (a hairpin to the phrase's crest, the higher crests the larger: 0.08 .. 0.16, the piece's +0.04; the
@@ -1007,7 +1140,7 @@ static Direction directOwn(const DirInput& in) {
   // notes against it: the two would part), not a trill's.
   int overdotted = 0;
   const double kOverdot = kAll * knob("PJ_OVERDOT", 0.4) * (baroque ? 1.0 : d.style == Direction::kClassical ? knob("PJ_OVERDOT_CLASSICAL", 0.25) : 0.0);
-  if (kOverdot > 0 && !d.jazz && !d.amped && (d.acts || d.gridded)) {
+  if (kOverdot > 0 && !d.jazz && !d.amped && d.idiom.empty() && (d.acts || d.gridded)) {
     std::vector<char> dot(n, 0);  // (1: the short note of a dotted pair)
     for (int i = 0; i < n; ++i) {
       const DirNote& x = nt[i];
@@ -1394,7 +1527,7 @@ static Direction directOwn(const DirInput& in) {
                                          {0.70, 0.45, 0.70, 0.50, 0.15, 0.25, 0.10, 1, 0.60, 0.60, 0.50},
                                          {0.45, 0.80, 0.50, 0.35, 0.60, 0.75, 0.45, 1, 0.50, 0.75, 0.85},
                                          {0.50, 0.60, 0.40, 0.10, 0.20, 0.40, 0.20, 1, 0.40, 0.50, 0.50}};
-  const int era = d.jazz || d.amped ? 3 : d.style == Direction::kBaroque ? 0 : d.style == Direction::kRomantic ? 2 : 1;
+  const int era = d.jazz || d.amped || !d.idiom.empty() ? 3 : d.style == Direction::kBaroque ? 0 : d.style == Direction::kRomantic ? 2 : 1;
   std::map<std::pair<int, int>, int> palette;
   auto strokePalette = [&](int ch, int p) {
     if (!kStrokes) return 0;
@@ -1504,7 +1637,10 @@ static Direction directOwn(const DirInput& in) {
     // the last instant: a lift of 15 % of it, at most 70 ms, and never slurred into the next.
     static const double kRepLift = knob("PJ_DIRECTOR_REPEATLIFT", 1.0);
     const bool repeatNext = !chord && nx >= 0 && nt[nx].key == x.key && gapless && !trillAt[i];
-    if (repeatNext && kRepLift > 0) {
+    // (a tin whistle's repeat is cut, its air kept on: the note before it sounds to it, or the cut finds no air (the
+    // player keeps it 40 ms) and the repeat is tongued; a reel lost 3 of its 3 cuts to the lift until 2026-12-11)
+    const bool cutNext = repeatNext && in.cuts[x.ch] && !lastOfPhrase;
+    if (repeatNext && kRepLift > 0 && !cutNext) {
       const double lift = std::min(0.15 * dur, 0.07 / std::max(1e-3, lenAt(in.tempo, double(x.tickOff) / div)) * div);
       len = std::min(len, 1 - kRepLift * lift / dur);
     }
@@ -1639,6 +1775,7 @@ static Direction directOwn(const DirInput& in) {
         std::fprintf(stderr, "  (tp ch %d beat %.3f pos %ld dur %ld x%.3f %s tutti %d role %.2f was %.3f%s%s)\n", x.ch + 1, double(x.tick) / div, pos, dur, len,
                      solo ? "solo" : "tutti", tutti, role, was, chord ? " chord" : "", soloWhy);
     }
+    if (cutNext && !breathe) len = std::max(len, 1.0);
     c.v[kCueLength] = float(1 + (len - 1) * std::min(1.0, kAll));
     static const bool kAccLog = std::getenv("PJ_ACCENT_LOG") != nullptr;
     if (kAccLog)
@@ -2177,7 +2314,7 @@ static Direction directOwn(const DirInput& in) {
     std::fprintf(stderr, "%s\n", z.c_str());
     for (int i = 0; i < n; ++i) if (d.cues[i].v[kCueLength] < 0.95) std::fprintf(stderr, "   short: ch %d beat %.2f x%.2f end %g\n", nt[i].ch + 1, double(nt[i].tick) / div, d.cues[i].v[kCueLength], d.cues[i].v[kCuePhraseEnd]);
   }
-  if (kLines && !d.phrases.empty()) {
+  if (kLines && !d.phrases.empty() && !(d.machine && !d.acts)) {  // (an electronic piece left as set: no line drawn over its steps)
     LineSetting ls;
     ls.div = div;
     ls.bar = bar;
@@ -2354,7 +2491,7 @@ static Direction directOwn(const DirInput& in) {
   }
   const double barBeats = double(bar) / div;
   const double ritLen = std::max(2.0, std::min(lastBeat, bars >= 16 ? 2 * barBeats : barBeats));
-  const double ritDepth = in.ownTime ? 0.0 : (baroque ? 0.14 : 0.22) * kRit;
+  const double ritDepth = in.ownTime || d.folk || d.machine ? 0.0 : (baroque ? 0.14 : 0.22) * kRit;  // (a dance tune ends in time)
   // A phrase's own time, given back (Phrasing.md 2.3; PJ_RUBATO, 1): a little forward into its crest (the
   // melody's highest note: -1.5 % Classical, -2.5 % Romantic, -0.8 % Baroque over up to two quarters before
   // it), a linger on the crest (+4, +6, +2 % over its note, half a quarter to a quarter: an agogic weight),
@@ -2483,7 +2620,10 @@ static Direction directOwn(const DirInput& in) {
   static const char* const kStyle[] = {"unknown", "Baroque", "Classical", "Romantic"};
   // (A string of any length: a long piece with every line below to say needs more than 800 bytes.)
   std::string sum = strf("director: %s%s, %s; %.0f bars of %g quarters; %d phrases%s; melody on channel %d%s\n",
-                         kStyle[d.style], gStyle >= 0 ? " (-style)" : "", baroque && !soloBow ? "terraced dynamics" : soloBow ? "a bowed solo: hairpins to each phrase's crest, one arc to the climax" : "hairpins to each phrase's climax", bars, barBeats, np,
+                         d.idiom.empty() ? kStyle[d.style] : d.idiom.c_str(), gStyle >= 0 ? " (-style)" : "",
+                         !d.idiom.empty() ? strf("%s: the beats' accents, no arc, no ornaments%s", d.idiomWhy.c_str(), d.folk ? ", no final rit." : "").c_str() :
+                         in.catalogue && knob("PJ_DIRECTOR_IDIOM", 1) > 0 && baroque && !soloBow ? "a Baroque catalogue's number: terraced dynamics" :
+                         baroque && !soloBow ? "terraced dynamics" : soloBow ? "a bowed solo: hairpins to each phrase's crest, one arc to the climax" : "hairpins to each phrase's climax", bars, barBeats, np,
                          echoes ? (", " + std::to_string(echoes) + " echoes").c_str() : "", melody + 1,
                          bass >= 0 ? (", bass on " + std::to_string(bass + 1)).c_str() : "");
   if (rolled || hpsiHeld)
@@ -2528,6 +2668,7 @@ static Direction directOwn(const DirInput& in) {
   else if (gFreeTime)
     sum += strf("-rubato: not taken (%s); ", !in.drums.empty() ? "a drummer keeps the time" : in.ownTime ? "the file's own time" : "the file's tempo map");
   if (in.ownTime) sum += "the time the file's own (its beats found from its notes)\n";
+  else if (ritDepth <= 0) sum += "no final rit. (a dance tune's or a sequencer's time), the last chord held\n";
   else sum += strf("final rit. over %g quarters (-%.0f %%), the last chord held\n", ritLen, 100 * ritDepth / (1 + ritDepth));
   if (mutedN) sum += strf("  mutes on in %d of the %d phrases\n", mutedN, np);
   {
@@ -2637,7 +2778,7 @@ static Direction directOwn(const DirInput& in) {
   // in an echo; a slow piece (a quarter of 0.75 s or more) x1.3, a quick one (under 0.45 s) x0.5 but its trills.
   // PJ_ORNAMENTS scales the chances (1: these); PJ_ORNAMENT_LOG prints each.
   int ornN[4] = {};
-  if (static const double kOrn = knob("PJ_ORNAMENTS", 1.0); kOrn > 0 && d.acts && !romantic && n > 0) {
+  if (static const double kOrn = knob("PJ_ORNAMENTS", 1.0); kOrn > 0 && d.acts && !romantic && d.idiom.empty() && n > 0) {
     static const bool kLog = std::getenv("PJ_ORNAMENT_LOG") != nullptr;
     const double q0 = lenAt(in.tempo, 0);
     const double pace = q0 >= 0.75 ? 1.3 : q0 < 0.45 ? 0.5 : 1.0;
@@ -3023,10 +3164,11 @@ int nameSays(const std::string& name, std::string* word, bool* numbered) {
     if (std::isalnum(static_cast<unsigned char>(c))) cur += char(std::tolower(static_cast<unsigned char>(c)));
     else if (!cur.empty()) { w.push_back(cur); cur.clear(); }
   }
-  static const std::set<std::string> kOne = {"solo", "soloist", "fiddle", "fiddler"};
+  static const std::set<std::string> kOne = {"solo", "soloist", "fiddle", "fiddler", "principale", "principal", "concertino",
+                                             "obbligato", "obligato", "concertante"};
   static const std::set<std::string> kMany = {"violins", "violas", "cellos", "celli", "violoncelli", "basses", "contrabasses",
                                               "contrabassi", "doublebasses", "vlns", "vlas", "vcs", "vns", "strings", "string",
-                                              "section", "tutti", "divisi", "div", "archi", "violini", "viole", "ensemble"};
+                                              "section", "tutti", "divisi", "div", "archi", "violini", "viole", "ensemble", "ripieno", "ripieni"};
   static const std::set<std::string> kInst = {"violin", "vln", "vn", "vl", "violino", "viola", "vla", "va", "cello", "vc",
                                               "violoncello", "bass", "contrabass", "cb", "fiddle"};
   *numbered = false;
@@ -3137,7 +3279,43 @@ BowedChoice bowedVoices(const std::vector<BowedNote>& in, const BowedSetup& s) {
   const bool soloPiece = kSoloStops && s.bowedParts == 1 && !s.ensemblePart && !s.orchestral && s.otherParts <= 2;
   // A part its name calls a section ("Violins", "Cellos", "Double basses", "tutti", "divisi"), in an orchestra
   // or a string ensemble, is the section: in unison on one line, divided on its chords and voices.
+  // An orchestra's string part is its section, named in the singular as the scores name them ("Violin I", "Viola",
+  // "Violoncello", "Contrabass"), unless it is the concerto's soloist: named so ("Solo", "Violino principale",
+  // "concertino"), or the one part of its instrument with no desk number where the others have one ("Violin" over
+  // "Violin I" and "Violin II"), or of two unnumbered ones the busier by half again ("Cello" over "Violoncello").
+  // Only with the full band round it (fullBand): a septet's, an octet's or a nonet's strings stay players; a string
+  // section (GM 49-52) in the file leaves the part a soloist over it, as before. PJ_ORCH_SECTIONS=0: as before
+  // (one player a line: one flute 6.6 dB(A) over the whole first violins, the basses 13.5 dB under it).
+  static const bool kOrchSections = knob("PJ_ORCH_SECTIONS", 1) > 0;
+  bool soloist = named > 0;
+  if (!numbered)
+    for (const BowedSetup::Sibling& o : s.siblings) {
+      std::string ow;
+      bool on = false;
+      const int os = nameSays(o.name, &ow, &on);
+      if (on || os < 0 || (os == 0 && s.notes >= 1.5 * o.notes && s.notes >= o.notes + 8)) soloist = true;
+    }
+  const bool orchSection = kOrchSections && s.orchestral && s.fullBand && !s.ensemblePart && !soloist && !s.folk;
   if (named < 0 && (s.orchestral || s.bowedParts >= 3)) pick(BowedChoice::kSection, 0, strf("a section by its name (\"%s\")", word.c_str()));
+  else if (orchSection) {
+    // (its size by the era: a Baroque band's 5-3-3-2 a part, a Classical orchestra's 8-5-4-3, a Romantic one's
+    // 12 (the seconds 10)-8-6-4; PJ_ORCH_SECTION_X scales them)
+    static const double kSize = knob("PJ_ORCH_SECTION_X", 1.0);
+    const std::string in = s.inst;
+    const int e = std::clamp(s.era, 0, 2);
+    std::string lw;
+    for (char ch : " " + s.name + " ") lw += std::isalnum(static_cast<unsigned char>(ch)) ? char(std::tolower(static_cast<unsigned char>(ch))) : ' ';
+    const bool seconds = lw.find(" ii ") != std::string::npos || lw.find(" 2 ") != std::string::npos || lw.find("2nd") != std::string::npos ||
+                         lw.find("second") != std::string::npos || lw.find("vn2") != std::string::npos || lw.find("vln2") != std::string::npos ||
+                         lw.find("violin2") != std::string::npos || lw.find("vl2") != std::string::npos;
+    static const int kSizes[3][4] = {{5, 3, 3, 2}, {8, 5, 4, 3}, {12, 8, 6, 4}};
+    const int k = in == "viola" ? 1 : in == "cello" ? 2 : in == "contrabass" ? 3 : 0;
+    int n = kSizes[e][k];
+    if (k == 0 && seconds && e == 2) n = 10;
+    n = std::max(2, int(std::lround(n * kSize)));
+    pick(BowedChoice::kSection, n, strf("an orchestra's part, its section of %d (%s)", n, e == 0 ? "Baroque" : e == 1 ? "Classical" : "Romantic"));
+    c.orchestra = true;
+  }
   else if (!c.chords) pick(BowedChoice::kOne, 1, "one line");
   else if (c.most >= 5) pick(BowedChoice::kSection, 0, strf("%d notes at once: no hand, no desk of players", c.most));
   else if (c.three >= 0.15 && c.held >= 0.8)
@@ -3174,6 +3352,7 @@ BowedChoice bowedVoices(const std::vector<BowedNote>& in, const BowedSetup& s) {
   else if (f == "old") c.kind = BowedChoice::kOne, c.players = 1, c.chords = false, why = "PJ_SOLO_STRINGS=old: one, every key as before";
   else if (gMode < 0) c.kind = BowedChoice::kOne, c.players = 1, c.chords = false, why = "the director off: one, every key as before";
   else forced = false;
+  if (forced) c.orchestra = false;
   (void)forced;
   const std::string head = c.kind == BowedChoice::kOne ? std::string("one ") + s.inst
                          : c.kind == BowedChoice::kFew ? strf("%d %s, dividing the part", c.players, plural(s.inst))

@@ -203,6 +203,11 @@ Kick::Kick(double fs, const KickSpec& spec)
     : s_(spec), fs_(fs), dt_(1 / fs), bat_(fs, spec.batter), res_(fs, spec.reso), air_(spec.air) {
   phi_.assign(bat_.modes(), 0.0f);
   home_ = s_.beaterR;
+  handAlpha_ = 1e9;
+  for (const Membrane* h : {&bat_, &res_})
+    for (int k = 0; k < h->modes(); ++k)
+      if (h->frequency(k) < 150) handAlpha_ = std::min(handAlpha_, h->loss(k));
+  if (handAlpha_ > 1e8) handAlpha_ = 10;
   place(s_.beaterR);
   // The microphones in front of the resonant head: each mode of a head by its
   // shape, summed over the head with each patch's distance and its delay at
@@ -307,7 +312,22 @@ void Kick::throwBeater(double speed, double r, bool bury) {
   quiet_ = 0;
 }
 
+void Kick::hand(double len) {
+  hand_.plan(len, handAlpha_, fs_);
+  // (lifted as the foot strikes: the body held from now, if the hand is to come)
+  double x = 1, xl = 1;
+  if (hand_.on()) hand_.step(&x, &xl, 0);
+  handX_ = x;
+  handXl_ = xl;
+  bat_.setDamping(x, xl, hand_.holdHz);
+  res_.setDamping(x, xl, hand_.holdHz);
+}
+
 void Kick::reset() {
+  hand_.t = -1;
+  handX_ = handXl_ = 1;
+  bat_.setDamping(1);
+  res_.setDamping(1);
   bat_.reset();
   res_.reset();
   air_.leak = 0;
@@ -383,6 +403,17 @@ float Kick::sample() {
     const float *vb = bat_.volume(), *vr = res_.volume();
     for (int k = 0; k < bat_.modes(); ++k) fb[k] -= pOutB_ * vb[k];
     for (int k = 0; k < res_.modes(); ++k) fr[k] += pOutR_ * vr[k];
+  }
+  // The magical hand coming down (src/kicklength.h): both heads' loss, every fourth sample while it moves.
+  if (hand_.on() && hand_.t <= hand_.to) {
+    double x, xl;
+    hand_.step(&x, &xl);
+    if ((x != handX_ || xl != handXl_) && ((hand_.t & 3) == 0 || hand_.t >= hand_.to)) {
+      handX_ = x;
+      handXl_ = xl;
+      bat_.setDamping(x, xl, hand_.holdHz);
+      res_.setDamping(x, xl, hand_.holdHz);
+    }
   }
   air_.couple(bat_, res_, dt_);
   bat_.step();
@@ -489,6 +520,7 @@ void KickPlayer::noteOn(int midi, int velocity) {
   // 0.12 for every kind, the table's place unread)
   const double r = m_.kick().home() + (midi == 35 ? 0.10 : 0.0) + 0.03 * (ur() - 0.5);
   m_.kick().strike(beaterSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, hold_ || always);
+  m_.kick().hand(kickLengthNow(m_.instrument().name));
 }
 
 void KickPlayer::render(float* out, int n) {

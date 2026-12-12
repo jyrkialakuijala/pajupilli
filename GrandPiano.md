@@ -551,6 +551,42 @@ row against the grand without it (`light`: PJ_PIANO_MIDCORE 0). Tests (`piano`, 
 `doubled_piano`, `electric_grand`): all pass but two that fail without the core too: the bright piano "a shade brighter"
 (its C5-D6 -0.4 dB against the grand at 60, needing >= 0; -1.1 without the core) and its real-time margin under load.
 
+## 13. The middle's harder core reached sooner, D3 to G#4 (2026-12-11)
+
+The owner: "the piano sounds still a bit plasticy roughly from D3 to Ab4, we might want to have more overtones in this area
+-- perhaps harder core in the hammers". In the model the felt under the nap is already far stiffer than the strings let it
+matter: the felt x 2-63 at C4 (`PJ_PIANO_MIDCOREK` 2 .. 10) moved the bridge force's partials 8-14 by 1-4 dB and the
+contact by 0.1 ms (3.19 -> 3.08 ms at velocity 70); its hardening (`PJ_PIANO_COLOUR` 3), its pivot (1 N) and the felt's
+relaxation (`PJ_PIANO_RELAX` 0.5) under 1 dB. Without any nap the contact is 1.7 ms at 40-100. As on 2026-11-24 (the
+brilliance, `PJ_PIANO_BRILL`): it is the nap that holds the middle's overtones back, so a harder core is heard as the nap
+packing onto it sooner. (The heads' shape, the footprint's raised cosine 24 mm at A0, 18 at C4, 12 at C6, 7 at C8, filters
+first near partial 70 at C4: not this.)
+
+**Built (`PJ_PIANO_MIDREACH` r, 1: none; `src/piano.cc`).** From the brilliance's moderate blow (0.9 m/s, fully from 1.8)
+the nap's depth x r more, by the key's share (fully D3 .. G#4, in from C3, out by C5); the soft blows' round core
+(section 12) as it was. Each key played by the stroke that keeps its level: `kPianoMidReachVel` (r 0.5), `kPianoMidReach2Vel`
+(r 0.25), by s = log r / log 0.5 (`src/pianostriketrim_data.h`, `tools/pianotrim.py --reach`, fitted against the grand with
+every other row on and applied before them; `PJ_PIANO_REACHTRIM` 0: none). Keys within 0.4 dB but F3 (-0.9 at 40, +0.7
+at 55 with r 0.25).
+
+Level-matched, partials 8-14 against the fundamental (radiated, dry; r 1 -> 0.5 -> 0.25):
+
+| key | velocity 55 | velocity 70 |
+|---|---|---|
+| D3 | -25 -> -17 -> -14 | -13 -> -8 -> -5 |
+| F3 | -38 -> -28 -> -23 | -22 -> -16 -> -13 |
+| A3 | -54 -> -40 -> -35 | -34 -> -27 -> -26 |
+| C4 | -63 -> -50 -> -43 | -44 -> -38 -> -34 |
+| E4 | -55 -> -47 -> -44 | -43 -> -38 -> -36 |
+| G#4 | -45 -> -42 -> -40 | -38 -> -35 -> -34 |
+
+Velocity 40 (played softer by the rows) 1-5 dB rounder; 100 within 2 dB. Listening (`listen/1211/midreach/`, each set
+within 0.001 dBA): `notes-reach{1,0.5,0.25}.wav` (D3 F3 A3 C4 E4 G#4 and a chord at velocity 55 from 2 s, then 70),
+`elise-`, `traumerei-` (45 s).
+
+**The default (2026-12-11).** The owner: "reach0.5.wav is ok". `PJ_PIANO_MIDREACH` 0.5 by default (`kPianoMidReachDefault`,
+`src/piano.h`); 1: as before.
+
 ## 7. Sources
 
 - Russell, The piano hammer as a nonlinear spring: https://www.acs.psu.edu/drussell/piano/nonlinearhammer.html

@@ -63,6 +63,16 @@ bool keysVideoHasNotes();
 // with the keys' notes, at its place in the piano's scale, the vibrato a wave, a scoop or a glide as sung, its
 // width by the voice's level.
 struct KeysSungSpan { double at, len, midi; };
+// A band's bass and drums (a jazz trio's, a band's): the bass on a fingerboard strip under the keyboard, its
+// stopping fingers and its plucking hand; the drums as the kit seen from above, each piece struck as it is.
+// keysVideoBassNote: a bass key at t (the played key); keysVideoBassTouch: what the hands did for it (src/bassplan.h
+// BassTouch: its string, its stop, the open strings, the finger, how), matched to the oldest key of its channel
+// waiting for one. keysVideoDrum: a drum key (GM) at t, its velocity, the part's instrument (its name: a brushed
+// snare's "brush-snare").
+struct BassTouch;
+void keysVideoBassNote(double t, int ch, int raw, int key, int vel, const char* inst);
+void keysVideoBassTouch(int ch, const BassTouch& touch);
+void keysVideoDrum(double t, int key, int vel, const char* inst);
 void keysVideoSungPhrase(uint32_t singer, const float* pcm, size_t n, double t0, double fs, const std::vector<KeysSungSpan>& notes);
 
 // The video: frames piped to ffmpeg with the sound; words: a karaoke .ass to burn in (a plain path; "": none),

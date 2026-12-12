@@ -173,6 +173,7 @@ void Brush::jump(double x, double y, double angle) {
 }
 
 void Brush::strike(double speed, double spread, double follow, double dwell, double share) {
+  rebound_ = 0;
   layout(share);
   x_ = xTo_; y_ = yTo_; ang_ = angTo_;
   double low = 0;
@@ -195,17 +196,24 @@ void Brush::strike(double speed, double spread, double follow, double dwell, dou
 
 void Brush::rest(double load, double share) {
   if (load <= 0) {
-    if (mode_ == kRest) { mode_ = kLift; speed_ = 0.3; }
+    if (mode_ == kRest) { mode_ = kLift; speed_ = 0.3; rebound_ = 0; }
     return;
   }
   if (mode_ != kRest) {
+    rebound_ = 0;
     layout(share);
     x_ = xTo_; y_ = yTo_; ang_ = angTo_;
     double low = 0;
     for (int i = 0; i < s_.tips; ++i) {
       Tip& t = tip_[i];
       if (i >= active_) { t.h = -0.05; continue; }  // (held back: in the air)
-      t.h = 2.0e-3 * urand(rng_);  // (a light hand: only the longest ends touch; a heavy one: all)
+      // (a light hand: only the longest ends touch; a heavy one: all. The brush lies at lie_ degrees to the head (setLie; the snare's, PJ_SNARE_LIE_DEG 20: the
+      // owner 2026-12-12, "the brush that is swooshing is almost aligned with the drum membrane -- the angle between the brush
+      // and the drum membrane can be 20 degrees"): the ends furthest from the hand hang lowest, by the fan's length along the
+      // wires at that angle, what the wires' bend leaves of it (0.14: the 2 mm the ends hung within before, 4 cm at 20 deg),
+      // each still a little off the line. 0: 2 mm at random, as before, the cymbals' and toms' brushes)
+      const double lie = lie_ > 0 ? std::tan(std::min(lie_, 60.0) * 3.14159265358979 / 180) * 0.14 * s_.width : 0;
+      t.h = lie > 0 ? lie * (0.7 * (t.w / s_.width + 0.5) + 0.3 * urand(rng_)) : 2.0e-3 * urand(rng_);
       shapes(i);
       low = std::max(low, heightAt(i) + t.h);
     }
@@ -254,7 +262,7 @@ void Brush::step() {
       if (t_ >= dwell_) { mode_ = kLift; t_ = 0; }
       break;
     case kLift:
-      vHand_ += (0.5 * speed_ + 0.3 - vHand_) * (1 - std::exp(-dt_ / 0.003));
+      vHand_ += ((rebound_ > 0 ? std::sqrt(2 * 9.81 * rebound_) : 0.5 * speed_ + 0.3) - vHand_) * (1 - std::exp(-dt_ / 0.003));
       if (touching_ == 0 && zHand_ > zTouch_ + 4e-3) { mode_ = kUp; return; }
       break;
     case kRest: {
@@ -342,7 +350,7 @@ void Brush::step() {
     t.z += dt_ * t.v;
     if (fc > 0) {
       float* f = head_.force();
-      const float g = float(-fc) * (mode_ == kRest ? restHead_ : 1.0f);
+      const float g = float(-fc) * (mode_ == kRest ? restHead_ * restSound_ : 1.0f);
       for (int k = 0; k < n_; ++k) f[k] += phi[k] * g;
     }
     force_ += float(fc);

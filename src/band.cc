@@ -43,6 +43,11 @@ bool& jazzBandFile() {
   return jazz;
 }
 
+bool& jazzTrioFile() {
+  static bool trio = false;
+  return trio;
+}
+
 int bandFamily(const char* family, const char* name) {
   if (!family) return kBandOther;
   if (any(family, {"drum", "cymbal", "tom", "taiko", "block", "agogo", "sfx", "fx"})) return kBandNone;

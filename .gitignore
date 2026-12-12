@@ -5,3 +5,9 @@
 __pycache__/
 listen/
 /build/
+
+# nuotintaja: renders, models and caches
+nuotintaja/*/work/
+nuotintaja/*/*/work/
+nuotintaja/**/*.npz
+nuotintaja/**/*.log

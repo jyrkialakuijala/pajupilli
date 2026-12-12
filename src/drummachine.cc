@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "kicklength.h"
 #include "knob.h"
 #include "vmath.h"
 
@@ -184,6 +185,7 @@ struct DrumMachineModel::Circuit {
   virtual bool quiet() const = 0;  // rung down below hearing: can sleep
   virtual void clear() = 0;
   virtual void choke() {}
+  virtual void hand(double) {}  // (a kick: the magical hand's length for the stroke just triggered, s; src/kicklength.h)
   bool awake = false, metal = false;
   float gain = 1;  // the key's level (at the output: the kit's levels, MANUAL.md)
 };
@@ -215,7 +217,10 @@ struct BassDrum808 : Circuit {
   Svf bt;
   float venv = 0, envAtt, envRel, vcomm = 0, level = 0;
   float kIn, kRp, kComm, kSigh;
+  KickHand hd;  // (the magical hand: the network's loss held, then let down; src/kicklength.h)
+  double alpha;
   BassDrum808(double fs_, double hz, double t60, double toneHz) : fs(fs_), f0(float(hz)) {
+    alpha = 6.9078 / t60;
     q0 = float(kPi * hz * t60 / 6.9078);
     w0 = float(kPi * hz / fs);
     shapeLp.set(1 / (2 * kPi * 0.3e-3), fs);   // the shaper's 0.3 ms
@@ -235,7 +240,10 @@ struct BassDrum808 : Circuit {
     trig.fire(a.volts, fs);
     level = a.level;
   }
+  void hand(double len) override { hd.plan(len, alpha, fs); }
   float tick(Shared&) override {
+    double hx = 1, hl = 1;
+    if (hd.on()) hd.step(&hx, &hl);
     const float p = trig.tick();
     const float shaped = diodeClip(0.33f * p + 0.67f * (p - shapeLp.lp(p)));
     if (p > 0) venv += envAtt * (p * (1 / 14.0f) - venv);              // (Q42's collector: up with the pulse's height)
@@ -244,13 +252,15 @@ struct BassDrum808 : Circuit {
     const float rp = std::min(0.0f, venv - rpLp.lp(venv));            // (the falling edge: D52 passes it)
     const float ic = softplus(14.315f * (-vcomm - 0.556f)) / 14.315f;  // leakage through R161
     const float f = (1 + 1.25f * sw) * (1 + kSigh * ic);
-    bt.setG(smallTan(w0 * f), q0 * (1 + 0.5f * sw));
+    // (the hand's loss no further than critical: past it one of the network's poles slows, a tail under the drop)
+    bt.setG(smallTan(w0 * f), std::max(std::min(0.5f, q0), q0 * (1 + 0.5f * sw) / float(std::max(hl, 1e-3))));
     const float y = bt.tick(kIn * shaped + kRp * rp);
     vcomm = kComm * y;
     return coupling.hp(tone.lp(y)) * level * gain;
   }
-  bool quiet() const override { return trig.n == 0 && venv < 1e-4f && bt.energy() < kQuiet; }
+  bool quiet() const override { return trig.n == 0 && venv < 1e-4f && bt.energy() < kQuiet && (!hd.on() || hd.t >= hd.to); }
   void clear() override {
+    hd.t = -1;
     bt.clear();
     shapeLp.y = rpLp.y = tone.y = coupling.y = 0;
     venv = vcomm = 0;
@@ -576,6 +586,7 @@ struct EKick : Circuit {
   float bendRel, bend2Rel, ampRel, ampAtt, clickRel;
   int pulse = 0;
   Rc clickHp, pulseLp, coupling;
+  KickHand hd;  // (the magical hand: the VCA's envelope held, then its fall quick; src/kicklength.h)
   EKick(double fs_) : fs(fs_), dt(1 / fs_) {
     bendRel = decayOf(0.030, fs);
     bend2Rel = decayOf(0.14, fs);
@@ -598,12 +609,15 @@ struct EKick : Circuit {
     click = 1;
     pulse = int(0.5e-3 * fs);
   }
+  void hand(double len) override { hd.plan(len, 1 / 0.11, fs); }
   float tick(Shared& s) override {
     bend *= bendRel;
     bend2 *= bend2Rel;
+    double hx = 1, hl = 1;
+    if (hd.on()) hd.step(&hx, &hl);
     const double hz = 52.0 * (1 + depth * bend) * (1 + 0.05 * bend2);
     amp += ampAtt * (ampT - amp);
-    ampT *= ampRel;
+    ampT *= hl == 1 ? ampRel : float(std::exp(std::log(double(ampRel)) * hl));
     click *= clickRel;
     const float p = pulse > 0 ? (--pulse, 1.0f) : 0.0f;
     const float y = vco.tick(hz, dt) * amp + 0.35f * clickHp.hp(s.noise()) * click + 0.5f * pulseLp.lp(p);
@@ -611,6 +625,7 @@ struct EKick : Circuit {
   }
   bool quiet() const override { return amp < 1e-5f && ampT < 1e-5f && click < 1e-5f && pulse == 0 && std::fabs(pulseLp.y) < 1e-6f; }
   void clear() override {
+    hd.t = -1;
     amp = ampT = click = 0;
     clickHp.y = pulseLp.y = coupling.y = 0;
   }
@@ -928,6 +943,7 @@ void DrumMachineModel::hit(int key, double v) {
   Circuit* c = c_[size_t(key - 35)].get();
   if (analog_ && (key == 42 || key == 44) && c_[46 - 35]->awake) c_[46 - 35]->choke();  // (the closed hat shuts the open)
   c->trigger(v);
+  if (key == 35 || key == 36) c->hand(kickLengthNow(instrument().name));  // (src/kicklength.h)
   if (!c->awake) {
     c->awake = true;
     awake_.push_back(c);

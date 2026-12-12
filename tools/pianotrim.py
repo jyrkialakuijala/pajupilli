@@ -9,6 +9,7 @@ piano's (src/brighttrim_data.h: the grand's felt and treble hammers on it, PJ_BR
     tools/pianotrim.py --cp [--out src/cptrim_data.h]
     tools/pianotrim.py --table [-j N] [--step 6] [--out src/pianostriketable.h]
     tools/pianotrim.py --attack [--only NAME,...] [--step 6] [-j N] [--out src/pianostriketrim_data.h]
+    tools/pianotrim.py --reach [-j N] [--out src/pianostriketrim_data.h]
 
 With --mid: the grand's rows for its harder middle hammers (PJ_PIANO_MIDHARD 1 and 2, src/pianoinst.cc), against
 PJ_PIANO_MIDHARD 0, keys B2 .. E5 (the rest of src/pianomidtrim_data.h kept as it is). With --mid --upright: the
@@ -23,6 +24,9 @@ With --attack: the grand's rows for its middle attack (src/pianoinst.cc, GrandPi
 but 1/8 (PJ_PIANO_MIDSTRIKE), the graded nap (PJ_PIANO_NAPGRADE 8, PJ_PIANO_NAPCENTRE 0.5 and 1), the heavier middle hammers
 (PJ_PIANO_MIDMH 1.1), the strings met unevenly (PJ_PIANO_UNEVEN 1), each against the grand as it plays, keys A2 .. F5 (the
 rest of src/pianostriketrim_data.h kept as it is; --only: those tables alone).
+
+With --reach: the grand's rows for its middle's harder core reached sooner (PJ_PIANO_MIDREACH 0.5 and 0.25, src/piano.cc;
+GrandPiano.md 13), keys B2 .. C5, against the grand as it plays now (every other row on: these are applied before them).
 
 With the grand's later work on them (src/pianoinst.cc uprightGrandWork) the treble hammers are half as heavy
 and (the upright's) their felt steeper, from F#4 (MIDI 66) up. Each treble key is then played by the stroke that
@@ -121,11 +125,35 @@ def main():
     ap.add_argument('--table', action='store_true')  # (the Steinway D's places against the flat 1/8: src/pianostriketable.h)
     ap.add_argument('--upright', action='store_true')  # (--mid: the upright's rows)
     ap.add_argument('--cp', action='store_true')
+    ap.add_argument('--reach', action='store_true')
     ap.add_argument('--only')
     ap.add_argument('-j', '--jobs', type=int, default=os.cpu_count())  # (renders at once)
     ap.add_argument('--step', type=int, default=6)  # (--attack: the strokes' grid; 3 for a steep table, the softer graded nap's)
     a = ap.parse_args()
     tmp = tempfile.mkdtemp()
+    if a.reach:
+        out = a.out or os.path.join(ROOT, 'src', 'pianostriketrim_data.h')
+        keys = range(47, 73)
+        with ThreadPoolExecutor(a.jobs) as pool:
+            # (against the grand without it, PJ_PIANO_MIDREACH 1: the default since 2026-12-11 is 0.5)
+            olds = {(k, v): pool.submit(level, 'grand-piano', k, v, {'PJ_PIANO_MIDREACH': '1'}, tmp) for k in keys for v in VELS}
+            t = {name: rows('grand-piano', tmp, pool, {}, {'PJ_PIANO_MIDREACH': r, 'PJ_PIANO_REACHTRIM': '0'}, keys, near=True,
+                            olds=olds, fine=sorted(set(list(range(3, 128, 3)) + [127])))
+                 for name, r in (('kPianoMidReachVel', '0.5'), ('kPianoMidReach2Vel', '0.25'))}
+        # (the nap packs from a moderate blow, 0.9 m/s (~ velocity 35): the softer strokes are as they were, every key at 24
+        # within 0.2; under it the treble's rows give a flat floor the fit would read as 3)
+        for name in t:
+            for k in keys:
+                t[name][k] = [v if v <= 24 else r for v, r in zip(VELS, t[name][k])]
+        src = open(out).read()
+        for name in t:
+            head = f'constexpr float {name}[kPianoMidReachHi - kPianoMidReachLo + 1][kPianoTrimN] = {{\n'
+            i = src.index(head) + len(head)
+            j = src.index('};', i)
+            src = src[:i] + ''.join('    {' + ', '.join(f'{v:.2f}' for v in t[name][k]) + f'}},  // {k}\n' for k in keys) + src[j:]
+        open(out, 'w').write(src)
+        print('wrote', out)
+        return
     if a.attack:
         out = a.out or os.path.join(ROOT, 'src', 'pianostriketrim_data.h')
         keys = range(46, 77)  # (A2 and F5 have no share: as they are)

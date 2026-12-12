@@ -2,7 +2,7 @@
 // instrument keeps its own way with it (not played, folded by octaves into its compass, played at
 // its edge key), and -play says so once per part at the end of the render, e.g.
 //   (organ-plan 1: of 250 notes: 89 under its compass, C2, not played)
-//   (nylon-guitar 3: of 300 notes: 12 under its compass, E2, folded up by octaves; 2 over it, B5, folded down by octaves)
+//   (nylon-guitar 3: of 300 notes: 12 under its compass, E2 (from C2), folded up by octaves; 2 over it, B5 (to D6), folded down by octaves)
 // Nothing is said when every note was played as written. The places that move or drop a note
 // call compassNote(); the part being played is the one in scope (CompassScope: an ensemble's
 // keys, an organ's or a tonewheel's manuals from -play); outside one (-inst, live) nothing is kept.
@@ -18,6 +18,7 @@ struct CompassTally {
   static constexpr int kKinds = 3;
   int under[kKinds] = {}, over[kKinds] = {};  // notes, under the compass and over it
   int lo[kKinds] = {}, hi[kKinds] = {};        // the compass's edges (the last told)
+  int lowest[kKinds] = {128, 128, 128}, highest[kKinds] = {-1, -1, -1};  // the farthest keys the file asked beyond them
   // Keys a note was moved to, not yet taken up by its player: how it was counted (0: not moved;
   // +-(kind + 1): under, over), so a second move is the same note's.
   signed char moved[128] = {};

@@ -1,5 +1,6 @@
 #include "compass.h"
 
+#include <algorithm>
 #include <cstdlib>
 
 #include "heard.h"
@@ -23,7 +24,8 @@ void compassNote(Compass what, int key, int lo, int hi, int to) {
   CompassTally& t = *gScope;
   int i = int(what);
   bool under = key < lo;
-  if (key >= 0 && key < 128 && t.moved[key]) {
+  const bool again = key >= 0 && key < 128 && t.moved[key];
+  if (again) {
     // (moved before, the ensemble's octaves: the same note, now where its player has it; counted
     // once, as what became of it, under or over the file's key as first counted)
     const int was = std::abs(t.moved[key]) - 1;
@@ -31,6 +33,11 @@ void compassNote(Compass what, int key, int lo, int hi, int to) {
     t.moved[key] = 0;
     --(under ? t.under : t.over)[was];
     if (what == Compass::kFolded && was != i) i = was;  // (a clamp or a drop moved on by octaves: still that)
+  }
+  // (the farthest key the file asked, as first counted: the notes named, not only counted)
+  if (!again && key >= 0 && key < 128) {
+    if (under) t.lowest[i] = std::min(t.lowest[i], key);
+    else t.highest[i] = std::max(t.highest[i], key);
   }
   ++(under ? t.under : t.over)[i];
   t.lo[i] = lo;
@@ -61,12 +68,14 @@ std::string CompassTally::say(int notes) const {
   bool said = false;
   for (int i = 0; i < kKinds; ++i)
     if (under[i] > 0) {
-      s += strf("%s%d under %s, %s, %s", said ? "; " : ": ", under[i], said ? "it" : "its compass", keyName(lo[i]).c_str(), kUnder[i]);
+      s += strf("%s%d under %s, %s (from %s), %s", said ? "; " : ": ", under[i], said ? "it" : "its compass", keyName(lo[i]).c_str(),
+                keyName(lowest[i] < 128 ? lowest[i] : lo[i]).c_str(), kUnder[i]);
       said = true;
     }
   for (int i = 0; i < kKinds; ++i)
     if (over[i] > 0) {
-      s += strf("%s%d over %s, %s, %s", said ? "; " : ": ", over[i], said ? "it" : "its compass", keyName(hi[i]).c_str(), kOver[i]);
+      s += strf("%s%d over %s, %s (to %s), %s", said ? "; " : ": ", over[i], said ? "it" : "its compass", keyName(hi[i]).c_str(),
+                keyName(highest[i] >= 0 ? highest[i] : hi[i]).c_str(), kOver[i]);
       said = true;
     }
   if (chordMoved > 0 || chordDropped > 0) {

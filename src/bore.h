@@ -202,11 +202,13 @@ class Bore {
   double courant_ = kCourantMax;
   bool nl_ = false;
   float nlQ_ = 1.5f;
-  alignas(64) float nlInvA_[kRow] = {};  // 1 / the interface's open area (0 shut or idle): v = u / S
+  alignas(64) float nlInvAPad_[16 + kRow] = {};  // 1 / the interface's open area (0 shut or idle): v = u / S ([-1] = 0)
+  float* nlInvA_ = nlInvAPad_ + 16;
   alignas(64) float nlK_[kRow + 2] = {};  // the cells' rho v^2 / 2 (+ a shock's viscous pressure)
   alignas(64) float nlDp_[kRow] = {};     // the step's nonlinear share of dp
   alignas(64) float nlM_[kRow] = {};      // 1 where the cell is nonlinear
   alignas(64) float nlInvS_[kRow] = {};   // 1 / the cell's area
+  alignas(64) float nlInvSt_[kRow] = {};  // 1 / stretch_[i]
   int foot_ = 0, ec_ = 0, n_ = kVec;
   double cellVol_[kCells] = {};  // lumped extra volume (cork cavity) (m^3)
   double series_[kCells] = {};   // series length per cell (m)

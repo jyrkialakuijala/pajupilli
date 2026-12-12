@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "bass.h"
@@ -25,6 +26,8 @@ class BassModel : public Tube {
  public:
   explicit BassModel(const Instrument& inst);
   Bass& bass() { return bass_; }
+  // (BowPlayer::setLevelRide: the bow's own change of level given back, on everything the body sends out; eased over ~5 ms)
+  void setRideGain(float g) { rideTo_ = g; }
   double testResponse() const override { return last_; }
   // The last n samples' side signal (left = out + side, right = out - side);
   // taken once: cleared for the next block.
@@ -57,6 +60,8 @@ class BassModel : public Tube {
   }
   void vary(unsigned seat) override { bass_.vary(seat); }
   void seed(unsigned s) override { Tube::seed(s); bass_.seed(s); turnRng_.reseed(streamSeed(Stream::kStringsTurn, s)); }
+  // (PJ_NOTE_SEEDS: the turning's noise drawn anew at a stroke: BowPlayer::strike)
+  void noteSeed(unsigned v, unsigned t) { turnRng_.reseed(streamSeed(Stream::kBowNoteDraws, v, t, 3)); }
   void resetAir() override;
   // The player moves the instrument as it plays (PJ_STRINGS_MOVE, the scale; 0: held still; the owner, 2026-12-06:
   // "all string instruments move a little when played, cello and double base less -- but still some degrees"):
@@ -72,6 +77,7 @@ class BassModel : public Tube {
   void controlStep() override {}
   float sample() override;
   Bass bass_;
+  float rideTo_ = 1, rideG_ = 1;  // (setRideGain)
   bool bowed_ = false;
   float last_ = 0;
   std::vector<float> side_, sideOut_;
@@ -295,6 +301,14 @@ class BowPlayer : public BassPlayer {
   void setPizzicato(double x) override { pizzSwitch_ = x >= 0.5; }
   // Col legno (CC 81, Performer::setColLegno): 1 tratto (the wood drawn: light, airy), 2 battuto (the wood struck).
   void setColLegno(double x) override { legno_ = int(std::lround(x)); }
+  // The file's ride (Performer::setLevelRide; PJ_BOW_RIDE, the share of it the bow plays, 1; 0: the fader alone, as before
+  // 2026-12-10). A file that writes its dynamics as expression at one velocity (a sequenced symphony: CC 11 27 .. 122 at
+  // velocity ~110) had the bow play every pianissimo as a forte, turned down: near the bridge, the hard key's bite, no soft
+  // landing (the owner, 2026-12-10: "in pianissimo and piano ... too much pressure on the string and the bow of violins is
+  // too close to the bridge", "may sound a bit 'scratchy'"). The ride is played: each key at its velocity x the ride's
+  // ratio (and a held note's bow follows the ride as it moves), and the bow's own change of level given back by the
+  // model's gain (PJ_BOW_RIDE_COMP, 1), measured per instrument (rideDrop).
+  void setLevelRide(double db) override;
   static double bowPlace(double brightness);  // the bow's place, a share of the sounding length
   static const char* bowPlaceName(double brightness);
   // Double stops (src/stops.h, research/solo_or_section.md): two neighbouring strings under one
@@ -306,15 +320,47 @@ class BowPlayer : public BassPlayer {
   // (within 60 ms) read as one chord and fingered as one hand stops it (-inst, live). Default 2.
   // (PJ_DOUBLE_STOPS=0: none anywhere, every key as before 2026-12-03)
   void setDoubleStops(int mode);
+  // A section's player (vary): its place among the section's seats, two to a stand, for staggered bow changes; the
+  // section's board, where each shows when its bow last changed (blockStart), shared by its players.
+  struct TurnBoard { std::vector<double> last; };
+  void stand(int index, std::shared_ptr<TurnBoard> board);
+  void blockStart() override;
   // (-play) The director's plan for the next key (src/director.h planBowedChords): its string (-1:
   // the player's own choice), and whether it joins the strings sounding, in the same stroke (a
   // broken chord's upper notes; a second voice against a held note), rather than a slur.
   void planNext(int string, bool join) { nextString_ = string; nextJoin_ = join; }
+  // (-play) One string for a phrase (src/fingering.h: sul G, sul D ..., the director's or the score's): the key, when
+  // it comes (a section's player a moment later), on string s (0 the lowest), slid into from the note before on that
+  // string over `slide` s (0: the player's own shift), the bow lighter as the finger slides (PJ_SUL_LIGHT).
+  void sulNext(int key, int s, float slide) {
+    for (Sul& q : sul_)
+      if (q.age > 0.6 || q.key == key) { q = {key, s, slide, 0}; return; }
+  }
   // (-play) The next key is bent by the file's wheel while it sounds (read ahead: src/midifile.cc):
   // not on an open string, which no wheel bends (PJ_BOW_STOPOPEN).
   void bentNext() { bentNext_ = true; }
 
  private:
+  // (setLevelRide: the ride as a ratio of the velocity now; each string's at its note's start; the bow's own fall of level
+  // for a ride, measured: rideDrop)
+  double rideR_ = 1, rideV0_[4] = {1, 1, 1, 1};
+  // (sulNext: the planned keys waiting, by age in s; a slide under way on string slideS_: its time and length)
+  struct Sul { int key = -1, s = -1; float slide = 0; double age = 1e9; };
+  Sul sul_[8];
+  int slideS_ = -1;
+  double slideT_ = 1e9, slideDur_ = 0;
+  bool turnAfterSlide_ = false;
+  double standPhase_ = -1;  // (stand: where in its bow its strokes begin, a share; -1: drawn each stroke)
+  std::shared_ptr<TurnBoard> board_;  // (stand: the section's; its seat on it)
+  int standIdx_ = -1;
+  unsigned noteVoice_ = 0;  // (seed: the voice, for PJ_NOTE_SEEDS)
+  double clockS_ = 0, lastTurnS_ = -1e9;  // (the player's own time, s, and its bow's last change in it)
+  double saveLen_ = -1;  // (bow economy: the stroke's planned length, s; -1: not known)
+  // (the keys the plan put on a lower string than their own, per string (-1: none), evened by ear: src/sullevels_data.h;
+  // the one waiting for its start; the instrument's row of the table, -1: none)
+  int sulKey_[4] = {-1, -1, -1, -1}, sulPendKey_ = -1, sulPend_ = -1, sulInst_ = -1;
+  bool takeSul(int midi, int& s, float& slide);
+  double rideDrop(double db) const;
   void joinStop(int s);    // string s begins as one of a double stop (its landing, its share)
   void dropStop(int s);    // ... ends as one
   void tunePure(double bdt);  // a double stop's two notes tuned by ear against their partials' beating (PJ_DS_PURE)
@@ -334,6 +380,7 @@ class BowPlayer : public BassPlayer {
   double bodyT_[4] = {1e9, 1e9, 1e9, 1e9};        // (s since that note's key)
   double speed_[4] = {}, dist_[4] = {0.1, 0.1, 0.1, 0.1};
   double heardT_[4] = {}, lean_[4] = {};
+  int earOff_[4] = {}, earWay_[4] = {};  // (judgements in a row neither once nor twice a period, and the way tried: PJ_SLIP_EAR_OFF)
   double earRate_[4] = {}, earStep_[4] = {};  // (the ear's last judged rate and its last move, PJ_SLIP_EAR_TRY)  // the ear on the surface sound: its time listened, the lean (BassSpec::slipEar)
   unsigned heardN_[4] = {}, heardRel_[4] = {};  // releases heard; the string's count when last looked
   double sinceTurn_ = 1e9;  // s since the bow last turned where its hair ran out

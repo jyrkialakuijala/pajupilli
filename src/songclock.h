@@ -69,6 +69,8 @@ struct SongClock {
   std::vector<Figure> figures;
   // A jazz piece (its slow ones: the brushes' backbeat, src/snareinst.cc), and the file's own strokes on the snare, in the band's beats, in order.
   bool jazz = false;
+  // Straight eighths or a Latin groove (bossa) all through: the brushes' left hand goes back and forth in lines, not circles.
+  bool straight = false;
   std::vector<double> snareStrokes;
   bool snareIn(double b0, double b1) const {
     auto it = std::lower_bound(snareStrokes.begin(), snareStrokes.end(), b0);

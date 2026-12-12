@@ -44,7 +44,7 @@ const ChoirVariant kChoirVariants[] = {
     // section is at half level in ~0.1 s, within 2-3 dB of full in ~0.2 s. (At 0.14, tau 0.19 s,
     // it was full only after ~0.5 s: an attack of 774 ms against the SoundFonts' 40-80,
     // research/gm_compare.md p053; rhythmic "ooh" parts dragged.)
-    {"voice-oohs", {0.7, 0.6, 0.5, 0.3, 0.2, 0.2}, 2, 0.055, 0.2, 0.5, 1.3, 0.8, 1.1, 0x3f, 60, 0.4, 0, 0},
+    {"voice-oohs", {0.7, 0.6, 0.5, 0.3, 0.2, 0.2}, 2, 0.095, 0.2, 0.5, 1.3, 0.8, 1.1, 0x3f, 60, 0.4, 0, 0},
     // 92 Pad 4 (choir), sung by the same singers: a soft, half-hummed [ʊ] .. [u], coming in slowly
     // (the lungs' tau ~0.3 s) and dying away slowly, breathy, little vibrato, the entries widely
     // scattered: a bed of voices, no start to hear.
@@ -1052,19 +1052,23 @@ void Ensemble::choirTune() {
 }
 
 void Ensemble::choirOn(int key, int velocity) {
+  // (the interval's trim on the velocity as sung, after the line: through the line its share was PJ_CHOIR_VELEMPH's,
+  // and a slurred key's none; measured 2026-12-11)
+  const double ivDb = sectionTrimDb(key);
   const int acc = bodyNow_ > 0 ? velocity - bodyNow_ : 0;  // (bodyNext: the accent the attack's)
   const BodyCourse* crs = bodyNow_ > 0 && courseNow_.on() ? &courseNow_ : nullptr;  // (... its course)
-  if (choirHost_) { choirHost_->choirKey(choirClient_, key, velocity, acc, crs); return; }
-  choirKey(0, key, velocity, acc, crs);
+  if (choirHost_) { choirHost_->choirKey(choirClient_, key, velocity, acc, crs, ivDb); return; }
+  choirKey(0, key, velocity, acc, crs, ivDb);
 }
 
 void Ensemble::choirOff(int key) {
+  sectionTrimOff(key);
   if (choirHost_) { choirHost_->choirKey(choirClient_, key, 0); return; }
   choirKey(0, key, 0);
 }
 
 // A client's key down (velocity > 0) or up, on the choir it sings in.
-void Ensemble::choirKey(int who, int key, int velocity, int acc, const BodyCourse* course) {
+void Ensemble::choirKey(int who, int key, int velocity, int acc, const BodyCourse* course, double ivDb) {
   key = std::clamp(key, 0, 127);
   ChoirState& C = *choir_;
   if (who < 0 || who >= int(C.clients.size())) return;
@@ -1116,13 +1120,13 @@ void Ensemble::choirKey(int who, int key, int velocity, int acc, const BodyCours
       const int mid = std::max(std::min(a, b), std::min(std::max(a, b), c));
       cl.line = cl.lineFrom < 0 ? mid : cl.lineFrom + (1 - std::exp(-cl.lineDt / std::max(0.05, kTau))) * (mid - cl.lineFrom);
       const double over = std::clamp(body - cl.line, -kMax, kMax);
-      cl.sung[key] = std::clamp(int(std::lround(cl.line + kEmph * over)) + acc, 1, 127);
+      cl.sung[key] = velocityByDb(std::clamp(int(std::lround(cl.line + kEmph * over)) + acc, 1, 127), ivDb);
       if (static const bool kTrace = std::getenv("PJ_CHOIR_TRACE") != nullptr; kTrace)
         std::fprintf(stderr, "choir %.3f s: client %d key %d vel %d: line %.1f, sung %d\n", now_, who, key, velocity, cl.line, cl.sung[key]);
     }
     cl.pressAt[key] = now_;
     cl.joinUntil[key] = 0;
-    h = std::clamp(velocity, 1, 127);
+    h = std::clamp(kEmph >= 0 ? velocity : velocityByDb(velocity, ivDb), 1, 127);
     cl.acc[key] = acc;
     cl.course[key] = course ? *course : BodyCourse{};
   } else {

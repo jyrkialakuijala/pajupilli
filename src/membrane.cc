@@ -97,7 +97,7 @@ Membrane::Membrane(double fs, const HeadSpec& spec) : spec_(spec), fs_(fs), dt_(
 
 void Membrane::coefs() {
   for (int k = 0; k < n_; ++k) {
-    const double a = alpha_[k] * damp_, w0 = std::sqrt(double(w2_[k]));
+    const double a = alpha_[k] * (freq_[k] < lowHz_ ? dampLow_ : damp_), w0 = std::sqrt(double(w2_[k]));
     const double w = std::sqrt(std::max(w0 * w0 - a * a, 1.0));
     const double g = std::exp(-a * dt_), c = std::cos(w * dt_), s = std::sin(w * dt_);
     // (q, v) one sample on, exactly, for the damped swing.
@@ -133,8 +133,17 @@ void Membrane::setPitch(double ratio) {
 }
 
 void Membrane::setDamping(double x) {
-  if (x == damp_) return;
+  if (x == damp_ && lowHz_ == 0) return;
   damp_ = x;
+  lowHz_ = 0;
+  coefs();
+}
+
+void Membrane::setDamping(double x, double xLow, double lowHz) {
+  if (x == damp_ && xLow == dampLow_ && lowHz == lowHz_) return;
+  damp_ = x;
+  dampLow_ = xLow;
+  lowHz_ = lowHz;
   coefs();
 }
 

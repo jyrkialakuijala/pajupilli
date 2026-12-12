@@ -84,6 +84,8 @@ enum {
                     // into the next note a little high, one falling a little low; 0: as the ear tunes it)
   kCueTogether,     // a bowed note held with the other bowed parts (src/midifile.cc, an ensemble of two or more): the share of its
                     // length they all sound with it (0 .. 1); their vibratos then listen to each other (the rate's wander narrowed)
+  kCueNoteLen,      // the note's own length as the file holds it (s), any part's (a chord's too: kCueOwnLen is a line's only); a
+                    // bowed player's bow economy (BowPlayer, PJ_BOW_SAVE)
   kCueDims
 };
 struct Cue {
@@ -118,12 +120,16 @@ struct DirInput {
   float airScale[16] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};  // ... the air its tone takes, x the trumpet's at a key
   bool rides[16] = {};   // the channel's level is ridden in the file while its notes sound (not one setting)
   bool flute[16] = {};   // ... a flute's (a transverse flute, a recorder, a pan pipe: its high notes blown hard)
+  bool cuts[16] = {};    // ... a tin whistle's: a note said again is cut (a finger lifted, the air kept on), not tongued
   bool keyLegato[16] = {};  // ... a piano's, an electric piano's, a celesta's: a key let up by a finger (its legato overlaps)
   // For the jazz reading: the drum channel's strokes (tick, key), the programs that play notes,
   // and src/midifile.cc's jazz-trio rule (a piano and an upright bass).
   std::vector<std::pair<long, int>> drums;
   bool program[128] = {};
   bool jazzBand = false;
+  // The file is named by a Baroque catalogue's number (BWV, HWV, TWV, BuxWV, RV: baroqueCatalogue()): the style is the
+  // Baroque, and not a band's whatever its programs (a choir's line on saxophones, a continuo on a rock organ).
+  bool catalogue = false;
   MaqamInput maqam;  // (for the maqam: what else it hears, src/maqam.h)
 };
 
@@ -179,11 +185,19 @@ struct Direction {
   // Is it jazz (whatever else the reading says: the style above is the classical one's): the
   // players choose their own ways from it (the electric bass's DI share). What it heard, to print.
   bool jazz = false;
+  double swingShare = -1;  // (the off-beats swung, 0 .. 1; -1: too few to tell)
   std::string jazzWhy;
   // Rock, funk or blues (not jazz): the band's overdriven or distorted guitars, a rock organ, a
   // clavinet, a slapped bass; or a shuffle (swung, not jazz). Where the players reach for amps
   // (the electric piano through a valve combo, its DI under it).
   bool amped = false;
+  // The music's idiom when it is not the concert's (the classical reading's hairpins, terraces, echoes and ornaments are
+  // not its): jazz or a band (amped, a drum kit keeping time, a Hammond, electric or strummed guitars), a folk or
+  // traditional tune (its melody on a fiddle, a whistle, a sitar ..., or named a reel, a jig), an Eastern maqam, or an
+  // electronic piece (every part a synthesizer's: a sequencer's steps, left as set). Empty: the concert's. The
+  // director's own reading (PJ_DIRECTOR_IDIOM, 1; 0: every piece read as before).
+  std::string idiom, idiomWhy;
+  bool folk = false, machine = false;
   // A small band (at most three parts besides the drums: a singer, a bass, a keyboard) or a ballad
   // (slow: a quarter of 0.75 s or longer, under 80 a minute): room for a keyboard's rotary
   // speaker (the owner's: the electric piano into its Leslies).
@@ -204,6 +218,10 @@ bool& rotaryRoom();
 // ... its era as the director read it (0: not read, 1 Baroque, 2 Classical, 3 Romantic, 4 jazz or a band): the Baroque's
 // players string their violins, violas and cellos with gut (src/bassinst.cc).
 int& pieceEra();
+
+// A file's name holds a Baroque catalogue's number: BWV, HWV, TWV, BuxWV (any letters before them, "jsbwv532"), RV
+// (not inside a word); a number after it, spaces, '_', '-' or '.' between.
+bool baroqueCatalogue(const std::string& path);
 
 // -director on|off|auto (default auto). False: not one of those.
 bool setDirectorMode(const std::string& mode);
@@ -246,10 +264,17 @@ struct BowedSetup {
   bool ensemblePart = false;  // a string ensemble part (GM 49-52) plays too
   int bowedParts = 1;        // the file's parts on the solo bowed programs, this one too
   int otherParts = 0;        // ... and the others (drums aside)
+  bool fullBand = false;     // an orchestra's full winds: timpani, trumpets, trombones or a tuba, or four wind and brass
+                             // parts round two violin parts (not a wind septet's, octet's or nonet's chamber band)
+  int era = 1;               // the director's: 0 Baroque, 1 Classical, 2 Romantic and later
+  int notes = 0;             // this part's notes
+  struct Sibling { std::string name; int notes; };
+  std::vector<Sibling> siblings;  // the file's other parts on this instrument
 };
 struct BowedChoice {
   enum Kind { kOne, kFew, kSection } kind = kOne;
-  int players = 1;
+  int players = 1;           // (a section: 0, the section's own size; or an orchestra's by its era)
+  bool orchestra = false;    // a section for being an orchestra's string part (its size by the era)
   bool chords = false;       // notes together at all (none: one instrument, every key as before)
   double together = 0;       // the share of onsets with two or more notes sounding
   double three = 0;          // ... three or more

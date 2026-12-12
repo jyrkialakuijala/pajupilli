@@ -369,13 +369,24 @@ class Ensemble {
   // block of the stage's width, the index-th of count from the left)
   void initChoir(const Instrument& inst, const RoomSpec* room, int role = -1, int index = 0, int count = 1);
   const Instrument* choirInst_ = nullptr;
+  // The interval practice's level trims (src/intervaltrim.h) for the sections, which play keys, not voices: the key
+  // before, when the last key went up, the keys held. sectionTrimDb: the new key's trim (dB), where a section's level
+  // is set (the brass section's seat gain, the choir's sung velocity); sectionTrim: the velocity it is asked at (the
+  // string sections, whose players' velocity is their level).
+  const Instrument* ivInst_ = nullptr;
+  int ivLast_ = -1;
+  double ivOff_ = -1e9;
+  bool ivHeld_[128] = {};
+  double sectionTrimDb(int key);
+  int sectionTrim(int key, int velocity);
+  void sectionTrimOff(int key);
   const RoomSpec* choirRoom_ = nullptr;
   void choirAssign();
   void choirTune();  // (the chord tuned by the spectra: src/choir.cc)
   // (a file's choir parts as one choir: src/choir.cc joinChoir)
   Ensemble* choirHost_ = nullptr;
   int choirClient_ = 0;
-  void choirKey(int who, int key, int velocity, int acc = 0, const BodyCourse* course = nullptr);
+  void choirKey(int who, int key, int velocity, int acc = 0, const BodyCourse* course = nullptr, double ivDb = 0);
   void choirFader(float g);
  public:
   bool wholeChoir() const;

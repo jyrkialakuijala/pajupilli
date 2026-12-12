@@ -1,21 +1,22 @@
 # pajupilli
 
-A real-time physical model of a Boehm concert flute (B foot), played from an
-25-key MIDI controller. Also the piccolo, alto flute and bass flute, and other woodwinds
-on the same air column: recorder, ocarina, shakuhachi, pan flute, clarinet, the
-saxophones (soprano, alto, tenor, baritone), oboe, bassoon, duduk and shawm, and the
-brass: horn in F, trumpet (open and with a Harmon mute), trombone and tuba (`-inst`).
+A real-time General MIDI instrument built on physical models (pianos, organs, guitars,
+basses, bowed and plucked strings, brass, woodwinds, tuned and untuned percussion, voices,
+synthesizers, effects, and room acoustics), played live from a MIDI keyboard or rendered
+from MIDI / MusicXML files (`-play`). See `README.md` for a quick start and `research/`
+for the physics and measurements.
 
-- The bore is a 1-D acoustic waveguide: 96 pressure points at 48 kHz (7.5 mm apart),
-  stored as 6 × 16 float32 so the loops compile to AVX-512. Geometry from a measured
-  Pearl PF-661 (UNSW); it agrees with a transfer-matrix model of the same flute
+It began as a Boehm concert flute (B foot) waveguide model (see `REQUIREMENTS.md` for that
+initial milestone); its woodwinds and brass still share that air-column core:
+
+- The wind/brass bore is a 1-D acoustic waveguide: 96 pressure points at 48 kHz (7.5 mm
+  apart), stored as 6 × 16 float32 so the loops compile to AVX-512. Flute geometry from a
+  measured Pearl PF-661 (UNSW); it agrees with a transfer-matrix model of the same flute
   (`tools/tmm.py`) within 1.4 cents rms over the first three resonances of every fingering.
 - 16 tone holes with pads that move in 10–16 ms, real fingerings C4–C7.
 - An air jet driven by the sound in the embouchure hole, from the player's
   lungs, mouth, tongue and lips.
-- About 1-2 % of one core per instrument (the ensemble in a hall: ~7 %).
-
-See `REQUIREMENTS.md` and `research/` for the physics and the numbers.
+- About 1-2 % of one core per wind instrument (the ensemble in a hall: ~7 %).
 
 ## Build
 
@@ -51,12 +52,28 @@ composer show for the first seconds. A light "PAJUPILLI" watermark sits in the m
 the notes as a drawn line at its place in the piano's scale (a Lied's voice over its piano): the
 pitch it sang, heard from its own sound every 6 ms near each note, so the vibrato is a wave and a
 scoop or a glide is drawn as sung; the line as wide as the voice is loud, broken where no tone
-sounds (a consonant, a breath), a small point at the strike line where it sings now. 60 frames a second, each at its exact time.
+sounds (a consonant, a breath), a small point at the strike line where it sings now. A band's bass and
+drums (a jazz trio's: piano, bass, drums) sit under the keyboard, where there are no words and no
+organ console (`PJ_NOTES_BAND=0`: not). An upright bass stands at the right the whole height of
+the picture, seen from the hall (scroll, board, the varnished body with its bouts and f-holes,
+bridge, tailpiece; the G string at the left), the keys and the kit beside it
+(`PJ_NOTES_UPRIGHT=0`: lying as the electric's); an electric bass on a fingerboard strip under
+the keys, the nut at the left and the lowest string at the bottom. Either way each note on the string and at the stop the bassist's hands
+chose, the stopping hand's fingers moving from place to place, one pressing while its note
+sounds, the plucking hand's fingers pulling through the strings (the thumb, both fingers stacked,
+the tips in turn, as the bassist plucks), the string swinging as a blur from the stop to the
+bridge and dying away; an upright without frets, an electric with its frets, inlays and
+pickups. Under it the drum kit seen from above, the drummer at the bottom: a drum's head
+pressed where struck, a ripple running out; a cymbal tilting and swinging back, its light
+moving, ringing out over its own time; the hi-hat opening and closing with the foot; with
+brushes the strokes as fans of wires and the left hand's brush circling on the snare, a turn
+a bar. 60 frames a second, each at its exact time.
 A church organ is shown as its console: three manuals (III Swell, or Janakkala's Brustwerk; II
 Hauptwerk; I Positiv) and the pedalboard under them, each key going down on the manual its plan
 plays it on, the notes falling in their division's colour; above the notes the stops of the
 organ's disposition as drawknobs after the Gloria Concerto 355cc's (on two jambs of wooden
-shelves, a division's half on each with its nameplate; couplers and tremulants on the top
+shelves, a division's half on each with its nameplate, the knobs on a hexagonal lattice: every
+second shelf offset by half a pitch, evenly spaced; couplers and tremulants on the top
 shelves), each knob's face a diffuse lamp, grey when off, pulled out and glowing warm yellow to
 orange while its stop is drawn; the swell box's opening as ten lamps by the pedals
 (`PJ_NOTES_CONSOLE=0`: one keyboard).
@@ -110,6 +127,7 @@ ch 1) Pianoforte (program 0, ch 2); 318 syllables, ...`. All 1462 scores of the 
 | Joystick Y | Breath push |
 | Sustain pedal | Keep blowing between keys (every key slurs unless hit hard) |
 | CC 80 (a button or footswitch) | The bowed strings (violin, viola, cello, contrabass): pizzicato while on (64 and up), each key plucked at once; arco again at 0 |
+| CC 82 (in a file) | The bowed strings: the string to play on (sul G ...): 1 .. 4 by number (I the highest), 107 G, 102 D, 109 A, 100 C, 99 the director's, 0 the player's own again |
 | Pad 1 (hold, press harder) | Breath controller: pad pressure is the breath |
 | Pad 2 (hold) | Flutter tongue; pressure = depth |
 | Knob 1 (CC70) | Dynamics: breath and lip opening |
@@ -889,7 +907,29 @@ set, from 64 on), on any of these instruments' channels, live (`-live`), in a fi
 double bass with the jazz pull); a key keeps the way it began until it is let go, and a bowed section switched over
 sounds at the pizzicato section's level (3 dB under its bowed one). (Until 2026-12-05 a live key let go within
 100 ms was plucked, every key and release 100 ms late for it: `PJ_PIZZ_LIVE=1` brings that back, `PJ_PIZZ_MS` its
-wait; `PJ_PIZZ_FILE=1` the same for files, as before 2026-12-03.) `-inst orchestra-hit` (GM 56) scores
+wait; `PJ_PIZZ_FILE=1` the same for files, as before 2026-12-03.)
+
+**One string for a phrase** (sul G, sul D, sul A, sul C; `src/fingering.h`): in a file (`-play`), a singing phrase of
+the violin, viola or cello may be kept on one lower string, its high notes far up that string, for the darker, fuller
+colour and one voice; the shifts on it slide, the expressive ones audibly (Romantic 0.13 s), in the old bow, the bow
+changing as the finger arrives. The director chooses by the era: never in Baroque music; in Classical music only the
+most singing phrases, within the 12th semitone and not on the lowest string; in Romantic music any singing phrase, up
+to the 19th semitone of the violin's string (the log says which: `one string: ...`). A score's words choose it
+("sul G", "sul D string", "sulla corda di re", "G-Saite", "IV", "III corda", "sul una corda" ... until "ord.", "nat.",
+"modo ordinario"), as does **CC 82** on the part's channel in a file: 0 the player's own string again, 1 .. 4 the string
+by its number (I the highest), 107 G, 102 D, 109 A, 100 C, 104 E by its open note's name, 99 one string of the
+director's choice. The player evens such a note's level by its bow, measured per string and position
+(`tools/sullevels.py`). `PJ_SUL=0`: none of it; `PJ_SUL_SLIDE` the slides' length (x, 0: the player's quick shifts);
+`PJ_SUL_EVEN` the evening's share (0.7); `PJ_HIGH_PLACE`, `PJ_HIGH_LOSS` the low strings' veil high up (the bow's place
+and the string's losses there, 0: as before 2026-12-11).
+
+**Staggered bow changes**: a string section's players change bow at their own places in the bow (two to a stand, the
+second half a bow from the first), and none changes within 40 ms of another of its section or 150 ms of its stand
+partner, drawing on a little longer instead (`PJ_BOW_STAGGER=0`: each anywhere, as before 2026-12-11;
+`PJ_BOW_STAGGER_GAP`, `_STAND`, `_SLACK`). `PJ_BOW_SAVE=1` (off until heard): bow economy, a long note drawn in a few
+slow bows (about 3 s each at mezzo-forte) nearer the bridge, half the bow changes.
+
+`-inst orchestra-hit` (GM 56) scores
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key: woodwinds, brass,
 the string section of GM 49 (24 players in divisi), timpani, the gran cassa (`-inst concert-bass-drum`, a 34"
 drum struck by hand), piano and harp, each section a little ahead by its own speaking time, a held hit a
@@ -4677,6 +4717,21 @@ amplified band's loud fills by the toms' rule; 0 never, 2 always with sticks): a
 (`_MICZ` 0.07 m), harder click (`_CLICK` 3.7), presence (`_EQ` 13 dB round `_EQHZ` 2600) and little of the room (`_ROOM` -9 dB, `_RANGE` 14), level-matched (`_GAIN` 0.47).
 The verdicts are printed as "the snare's room" and "the toms".
 
+The kick's length tied to the rhythm (`-play`, `src/kicklength.h`): the director gives the piece a magical
+kick, as a modern record's: its body flat through a note value of the piece (a sixteenth, an eighth, a dotted eighth, a
+quarter; a triplet eighth or a triplet quarter in a triplet groove), exactly at the tempo now, then dropping some 43 dB in
+the last 12 ms. A hand no drummer has holds the heads' modes under 150 Hz without their loss from the stroke (the click
+dies as it does), then comes down on both heads, the high modes first; the next stroke lifts it. The 808's kick the same
+by its bridged-T's loss, the electronic kit's by its VCA envelope. Only in a groove (16 kicks or more, 0.4 a beat),
+never on an open kick (the jazz kicks, the 20" of an acoustic band), the orchestra's, with brushes or in a ballad; the value is the grid's nearest 150 ms
+(`PJ_KICK_LEN_MS`) within the kicks' shortest common distance. It sounds "commercial" (heard 2026-12-12: more
+interesting, and more commercial): on by default, off for a played record: folk, bluegrass or a string band, punk, a
+garage band (by the file's name and tracks' words, else the instruments: the folk tune's, banjo and fiddle over acoustic
+guitars, overdriven or distorted guitars without synths fast or in a small band or with a combo organ; printed as the
+reason). `PJ_KICK_LEN` (1; 0 never, 2 every such groove, jazz kicks and played records too),
+`PJ_KICK_LEN_BEATS` (a value in quarter notes for every piece taken), `_HOLD` (1: the body's loss all taken away; 0: its
+own decay, then the hand), `_HOLDHZ` (150), `_FADE` (12 ms), `_DEPTH` (43 dB). Printed as "the kick damped at ...".
+
 The cymbals (`-inst ride-cymbal`, `ride-cymbal-2`, `crash-cymbal`, `crash-cymbal-2`,
 `splash-cymbal`, `china-cymbal`; `src/cymbal.cc`, `research/cymbals_built.md`): a 22" thin jazz
 ride, a 20" drier ride, 16" and 18" thin crashes, a 10" splash, an 18" china. Each is a free
@@ -5288,7 +5343,7 @@ Every model idea is an environment variable (`PJ_*`, see `src/flute.cc` and
   | recorders (soprano, alto, tenor, bass) | all 27 each (two octaves and a tone) | 12 of 1056 notes of fast runs and leaps miss their register: a leap of a ninth up into it (alto G5–E6, tenor D5–B5, bass G4–E5), a slurred leap of an octave and more down at eight notes a second, once tenor C6–B5 |
   | shakuhachi | 29 / 32 (D4–A6) | F4 -25 c, D5 +12 c (2026-12-05); (D#4 -62 c and E5 +16 c before 2026-12-03; now E4's half-hole meri and the lowest hole shaded, within 5 c); D6 +29 c is its own pitch (lips at rest) |
   | clarinet | 32 / 33 (D3–A#5 sounding), none silent | A#5 +23 c; the altissimo needs the player's vocal tract |
-  | saxophones | soprano 28 / 29, alto 28 / 30, tenor 30 / 30, baritone 26 / 30 (the alto scaled x2) | soprano C6 +45 c; alto E5 +20, F5 +14; baritone C#2–E2 +11..+14, E4 +17 (sounding pitches, 2026-12-05); palm keys above D#6 left out (the low mode wins) |
+  | saxophones | soprano 29 / 29, alto 30 / 30, tenor 30 / 30, baritone 26 / 30 (the alto scaled x2) | soprano and alto all within 10 c; baritone C#2–E2 +11..+14, E4 +17 (sounding pitches, 2026-12-05); palm keys above D#6 left out (the low mode wins) |
   | oboe | 28 / 28 (Bb3–C#6), within 10 c (2026-12-05) | Bb3 +10 c at the lips' limit (x0.50) |
   | bassoon | 32 / 32 (Bb1–F4), all within 7 c (2026-12-04) | E4 and F4 on the upper vent over E3 and F3; F4 and Eb4 on firmer lips and x2.0 breath (the calibration's last resort in a reed's top octave) and 4.5–6 dB louder than their neighbours; A3 and A#3 on new vents (2026-12-05: in tune at every velocity, dynamics 0.20-0.50 and 0.25-0.50; C4 calibrates 0.15-0.75 now); F#4 up fold down an octave (on firm lips F#4 held alone but broke in a piece) |
   | duduk | 17 / 17, within 6 c | — |

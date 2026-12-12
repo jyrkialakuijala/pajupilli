@@ -81,7 +81,7 @@ class WindPlayer : public Performer {
 
   // The player's own noise and the slow wander made of it: two-pole low-passed noise, ~1 Hz
   // (the breath's support) and ~2 Hz (the lips, the aim); wanderAt for one more of a player's own.
-  Rng rng_{4242};
+  Rng rng_{streamSeed(Stream::kWindPlayer, 0)};
   double urand() { return rng_.sym(); }  // -1 .. 1
   double w1a_ = 0, w1b_ = 0, w2a_ = 0, w2b_ = 0;
   void wanderAt(double& a, double& b, double hz, double dt) {
@@ -102,8 +102,8 @@ class WindPlayer : public Performer {
     vib_.cueFrom(vibFrom_);
     return vib_.step(dt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);
   }
-  double vibratoDepth() const { return vibOrWheel() * vib_.depthMul * vib_.env(); }
-  double wheelVibratoDepth() const { return wheelVib() * vib_.depthMul * vib_.env(); }  // (the mod wheel's alone)
+  double vibratoDepth() const { return vibOut() * vibOrWheel() * vib_.depthMul * vib_.env(); }
+  double wheelVibratoDepth() const { return vibOut() * wheelVib() * vib_.depthMul * vib_.env(); }  // (the mod wheel's alone)
 
   // Flutter tongue: the tip trills against the ridge (~27 Hz, this player's own rate; x rate:
   // a player whose flutter drifts). Multiplies the tongue's opening.

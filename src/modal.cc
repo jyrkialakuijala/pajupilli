@@ -1,4 +1,5 @@
 #include "modal.h"
+#include "knob.h"
 #include "vmath.h"
 
 #include <algorithm>
@@ -10,6 +11,7 @@
 namespace pajupilli {
 
 namespace {
+constexpr float kBodyOutScale = 0.3f;  // (PJ_BODY_OUT: the force in N to the output; set to the body's level: kaikukoppa)
 constexpr double kLn1000 = 6.907755278982137;  // t60: e^(-s t) falls by 60 dB
 }
 
@@ -620,7 +622,11 @@ float ModalSet::sample() {
       v.oPrev = v.oNow;
     }
   // The pressure ~ the volume acceleration.
-  const float y = float((out - prevOut_) * fs_ * 1e-3);
+  float y = float((out - prevOut_) * fs_ * 1e-3);
+  if (bodyOut() && nb_ > 0) {  // (PJ_BODY_OUT, src/knob.h: the force on the bridge instead, the body's own knock with it)
+    y = kBodyOutScale * Fb;
+    side = prevSide_;
+  }
   side_ = float((side - prevSide_) * fs_ * 1e-3);
   prevOut_ = out;
   prevSide_ = side;

@@ -388,6 +388,7 @@ void BassLinePlayer::play() {
       held_[best] = true;
       last_ = best;
       lastFret_ = fret;
+      touched(a.midi, best, fret, kOpen, n_, 0, BassTouch::kSlur);
       continue;
     }
     if (orn && orn->kind == BassOrn::kGrace && fret + orn->from >= 0 && fret > 0) {
@@ -407,6 +408,7 @@ void BassLinePlayer::play() {
         moves_.push_back({orn->wait + 0.055, best, fret});
       }
     }
+    touched(a.midi, best, fret, kOpen, n_, 0, join ? (p.how == BassStroke::kSlide ? BassTouch::kSlide : BassTouch::kSlur) : touchKind(best));
     for (int s = 0; s < n_; ++s) joins_[s] = s == best && p.joins && (best == p.string || ownSlurs());
     noteOn_[best] = a.midi;
     held_[best] = true;

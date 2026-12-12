@@ -1,0 +1,642 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+<part-list>
+<score-part id="P1"><part-name>Violins</part-name><score-instrument id="P1-I1"><instrument-name>violin</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>41</midi-program></midi-instrument></score-part>
+<score-part id="P2"><part-name>Violas</part-name><score-instrument id="P2-I1"><instrument-name>viola</instrument-name></score-instrument><midi-instrument id="P2-I1"><midi-channel>2</midi-channel><midi-program>42</midi-program></midi-instrument></score-part>
+<score-part id="P3"><part-name>Cellos</part-name><score-instrument id="P3-I1"><instrument-name>cello</instrument-name></score-instrument><midi-instrument id="P3-I1"><midi-channel>3</midi-channel><midi-program>43</midi-program></midi-instrument></score-part>
+<score-part id="P4"><part-name>Double basses</part-name><score-instrument id="P4-I1"><instrument-name>contrabass</instrument-name></score-instrument><midi-instrument id="P4-I1"><midi-channel>4</midi-channel><midi-program>44</midi-program></midi-instrument></score-part>
+</part-list>
+<part id="P1">
+<measure number="1">
+<attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><direction><sound tempo="60"/></direction>
+<note><rest/><duration>122</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>36</duration><voice>1</voice></note>
+<note><rest/><duration>3</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="55.6"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="76.7"/></direction>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>10</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>127</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="25.6"/></direction>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>12</duration><voice>2</voice></note>
+<note><rest/><duration>7</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>12</duration><voice>2</voice></note>
+<note><rest/><duration>17</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>2</voice><sound dynamics="98.9"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>17</duration><tie type="start"/><voice>2</voice><notations><tied type="start"/></notations></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>151</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>3</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>7</duration><voice>3</voice></note>
+<note><rest/><duration>34</duration><voice>3</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>4</voice></note>
+</measure>
+<measure number="2">
+<note><rest/><duration>14</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="55.6"/></direction>
+<note><pitch><step>D</step><octave>6</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>10</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="68.9"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>5</octave></pitch><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="11.1"/></direction>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>10</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice><sound dynamics="102.2"/></direction>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="48.9"/></direction>
+<note><pitch><step>G</step><octave>5</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>E</step><alter>-1</alter><octave>4</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="47.8"/></direction>
+<note><pitch><step>E</step><alter>-1</alter><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>29</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>4</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="61.1"/></direction>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>17</duration><voice>1</voice></note>
+<note><rest/><duration>7</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>14</duration><tie type="stop"/><voice>2</voice><notations><tied type="stop"/></notations></note>
+<note><rest/><duration>3</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>2</voice><sound dynamics="94.4"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>17</duration><voice>2</voice></note>
+<note><rest/><duration>2</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>2</voice><sound dynamics="58.9"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>12</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="11.1"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>10</duration><voice>2</voice></note>
+<note><rest/><duration>9</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>2</voice><sound dynamics="96.7"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>10</duration><voice>2</voice></note>
+<note><rest/><duration>9</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="42.2"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>12</duration><voice>2</voice></note>
+<note><rest/><duration>3</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>2</voice><sound dynamics="71.1"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>26</duration><voice>2</voice></note>
+<note><rest/><duration>65</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>41</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>3</voice><sound dynamics="40.0"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>5</octave></pitch><duration>22</duration><voice>3</voice></note>
+<note><rest/><duration>23</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>3</voice><sound dynamics="31.1"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>14</duration><voice>3</voice></note>
+<note><rest/><duration>92</duration><voice>3</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>43</duration><voice>4</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>4</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>7</duration><voice>4</voice></note>
+<note><rest/><duration>46</duration><voice>4</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>4</voice><sound dynamics="51.1"/></direction>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>19</duration><voice>4</voice></note>
+<note><rest/><duration>77</duration><voice>4</voice></note>
+</measure>
+<measure number="3">
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="93.3"/></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>17</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice><sound dynamics="107.8"/></direction>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>14</duration><voice>1</voice></note>
+<note><rest/><duration>3</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice><sound dynamics="105.6"/></direction>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>12</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="70.0"/></direction>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>10</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="56.7"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="57.8"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>14</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>3</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="22.2"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>10</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>17</duration><voice>1</voice></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="77.8"/></direction>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>10</duration><tie type="start"/><voice>1</voice><notations><tied type="start"/></notations></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>5</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>2</voice><sound dynamics="101.1"/></direction>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>10</duration><voice>2</voice></note>
+<note><rest/><duration>4</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>2</voice><sound dynamics="94.4"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>12</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>2</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>2</voice></note>
+<note><rest/><duration>5</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="40.0"/></direction>
+<note><pitch><step>A</step><octave>5</octave></pitch><duration>17</duration><voice>2</voice></note>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>10</duration><voice>2</voice></note>
+<note><rest/><duration>31</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>3</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>36</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="11.1"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>29</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>24</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>3</voice><sound dynamics="75.6"/></direction>
+<note><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>10</duration><voice>3</voice></note>
+<note><rest/><duration>24</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>3</voice><sound dynamics="67.8"/></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>7</duration><voice>3</voice></note>
+<note><rest/><duration>127</duration><voice>3</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>24</duration><voice>4</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>4</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>4</voice></note>
+<note><rest/><duration>156</duration><voice>4</voice></note>
+</measure>
+<measure number="4">
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>12</duration><tie type="stop"/><voice>1</voice><notations><tied type="stop"/></notations></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="82.2"/></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="55.6"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice><sound dynamics="100.0"/></direction>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>17</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="65.6"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="40.0"/></direction>
+<note><pitch><step>G</step><octave>5</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>3</duration><voice>1</voice></note>
+<note><pitch><step>B</step><alter>-1</alter><octave>5</octave></pitch><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="75.6"/></direction>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="95.6"/></direction>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>17</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="96.7"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="57.8"/></direction>
+<note><pitch><step>A</step><octave>5</octave></pitch><duration>10</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="76.7"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>19</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="82.2"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="63.3"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>5</duration><tie type="start"/><voice>1</voice><notations><tied type="start"/></notations></note>
+<backup><duration>192</duration></backup>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>2</voice><sound dynamics="50.0"/></direction>
+<note><pitch><step>A</step><octave>5</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>39</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="42.2"/></direction>
+<note><pitch><step>A</step><octave>5</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>14</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>2</voice><sound dynamics="71.1"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>12</duration><voice>2</voice></note>
+<note><rest/><duration>3</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>7</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>2</voice><sound dynamics="55.6"/></direction>
+<note><pitch><step>A</step><octave>5</octave></pitch><duration>14</duration><voice>2</voice></note>
+<note><rest/><duration>10</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>2</voice><sound dynamics="58.9"/></direction>
+<note><pitch><step>C</step><alter>1</alter><octave>5</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>12</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>2</voice><sound dynamics="86.7"/></direction>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>17</duration><voice>2</voice></note>
+<note><rest/><duration>7</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>2</voice><sound dynamics="76.7"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>5</octave></pitch><duration>12</duration><voice>2</voice></note>
+<note><rest/><duration>3</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>2</voice><sound dynamics="74.4"/></direction>
+<note><pitch><step>A</step><octave>4</octave></pitch><duration>14</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>46</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>3</voice><sound dynamics="86.7"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>19</duration><voice>3</voice></note>
+<note><rest/><duration>127</duration><voice>3</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>4</voice></note>
+</measure>
+<measure number="5">
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>7</duration><tie type="stop"/><voice>1</voice><notations><tied type="stop"/></notations></note>
+<note><rest/><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="57.8"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>3</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice><sound dynamics="103.3"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice><sound dynamics="111.1"/></direction>
+<note><pitch><step>G</step><octave>5</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>3</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>7</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice><sound dynamics="104.4"/></direction>
+<note><pitch><step>A</step><octave>5</octave></pitch><duration>10</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>36</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="124.4"/></direction>
+<note><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>19</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="63.3"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="27.8"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>C</step><alter>1</alter><octave>6</octave></pitch><duration>14</duration><voice>1</voice></note>
+<note><rest/><duration>8</duration><voice>1</voice></note>
+<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>19</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>2</voice><sound dynamics="81.1"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>15</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>2</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>14</duration><voice>2</voice></note>
+<note><rest/><duration>17</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>2</voice><sound dynamics="124.4"/></direction>
+<note><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>12</duration><voice>2</voice></note>
+<note><rest/><duration>5</duration><voice>2</voice></note>
+<note><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>10</duration><voice>2</voice></note>
+<note><rest/><duration>9</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>2</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>3</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>2</voice><sound dynamics="94.4"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>7</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="34.4"/></direction>
+<note><pitch><step>C</step><alter>1</alter><octave>5</octave></pitch><duration>12</duration><voice>2</voice></note>
+<note><rest/><duration>9</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>2</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>17</duration><voice>2</voice></note>
+<note><rest/><duration>29</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>22</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>3</voice><sound dynamics="68.9"/></direction>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>10</duration><voice>3</voice></note>
+<note><rest/><duration>18</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>3</voice><sound dynamics="124.4"/></direction>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>22</duration><voice>3</voice></note>
+<note><rest/><duration>7</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>3</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>7</duration><voice>3</voice></note>
+<note><rest/><duration>10</duration><voice>3</voice></note>
+<note><pitch><step>A</step><octave>5</octave></pitch><duration>7</duration><voice>3</voice></note>
+<note><rest/><duration>43</duration><voice>3</voice></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>34</duration><voice>3</voice></note>
+<note><rest/><duration>12</duration><voice>3</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>4</voice></note>
+</measure>
+<measure number="6">
+<note><rest/><duration>7</duration><voice>1</voice></note>
+<note><pitch><step>B</step><octave>4</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>19</duration><voice>1</voice></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>12</duration><voice>1</voice></note>
+<note><pitch><step>C</step><alter>1</alter><octave>6</octave></pitch><duration>14</duration><voice>1</voice></note>
+<note><rest/><duration>116</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>10</duration><voice>2</voice></note>
+<note><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>31</duration><voice>2</voice></note>
+<note><pitch><step>G</step><octave>3</octave></pitch><duration>10</duration><voice>2</voice></note>
+<note><rest/><duration>4</duration><voice>2</voice></note>
+<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>24</duration><voice>2</voice></note>
+<note><rest/><duration>106</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>10</duration><voice>3</voice></note>
+<note><pitch><step>C</step><alter>1</alter><octave>6</octave></pitch><duration>12</duration><voice>3</voice></note>
+<note><rest/><duration>40</duration><voice>3</voice></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>34</duration><voice>3</voice></note>
+<note><rest/><duration>96</duration><voice>3</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>12</duration><voice>4</voice></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>26</duration><voice>4</voice></note>
+<note><rest/><duration>154</duration><voice>4</voice></note>
+</measure>
+</part>
+<part id="P2">
+<measure number="1">
+<attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><direction><sound tempo="60"/></direction>
+<note><rest/><duration>192</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>2</voice></note>
+</measure>
+<measure number="2">
+<note><rest/><duration>161</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="11.1"/></direction>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>21</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>2</voice></note>
+</measure>
+<measure number="3">
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="82.2"/></direction>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>17</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="141.1"/></direction>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>14</duration><voice>1</voice></note>
+<note><rest/><duration>20</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="76.7"/></direction>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>19</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="70.0"/></direction>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>24</duration><voice>1</voice></note>
+<note><rest/><duration>22</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="63.3"/></direction>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>55</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>130</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>2</voice><sound dynamics="55.6"/></direction>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>10</duration><voice>2</voice></note>
+<note><rest/><duration>52</duration><voice>2</voice></note>
+</measure>
+<measure number="4">
+<note><rest/><duration>120</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type><voice>1</voice><sound dynamics="105.6"/></direction>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>62</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>2</voice></note>
+</measure>
+<measure number="5">
+<note><rest/><duration>125</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="82.2"/></direction>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>28</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="124.4"/></direction>
+<note><pitch><step>E</step><alter>-1</alter><octave>3</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>3</duration><voice>1</voice></note>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>19</duration><tie type="start"/><voice>1</voice><notations><tied type="start"/></notations></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>2</voice></note>
+</measure>
+<measure number="6">
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>17</duration><tie type="stop"/><voice>1</voice><notations><tied type="stop"/></notations></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<note><pitch><step>E</step><alter>-1</alter><octave>3</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>29</duration><voice>1</voice></note>
+<note><rest/><duration>21</duration><voice>1</voice></note>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>96</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>2</voice></note>
+</measure>
+</part>
+<part id="P3">
+<measure number="1">
+<attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><direction><sound tempo="60"/></direction>
+<note><rest/><duration>158</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="80.0"/></direction>
+<note><pitch><step>G</step><octave>2</octave></pitch><duration>17</duration><voice>1</voice></note>
+<note><rest/><duration>17</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>3</voice></note>
+</measure>
+<measure number="2">
+<note><rest/><duration>31</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="81.1"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>2</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="40.0"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>2</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>91</duration><voice>1</voice></note>
+<note><pitch><step>A</step><alter>-1</alter><octave>2</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>31</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>3</voice></note>
+</measure>
+<measure number="3">
+<note><rest/><duration>38</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="124.4"/></direction>
+<note><pitch><step>F</step><octave>2</octave></pitch><duration>19</duration><voice>1</voice></note>
+<note><rest/><duration>32</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="51.1"/></direction>
+<note><pitch><step>D</step><octave>2</octave></pitch><duration>17</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="20.0"/></direction>
+<note><pitch><step>D</step><octave>2</octave></pitch><duration>14</duration><voice>1</voice></note>
+<note><rest/><duration>20</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="41.1"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>2</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>11</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="40.0"/></direction>
+<note><pitch><step>G</step><octave>2</octave></pitch><duration>19</duration><voice>1</voice></note>
+<note><rest/><duration>10</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>55</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>2</voice><sound dynamics="66.7"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>2</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>130</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>3</voice></note>
+</measure>
+<measure number="4">
+<note><rest/><duration>22</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="16.7"/></direction>
+<note><pitch><step>C</step><octave>2</octave></pitch><duration>14</duration><voice>1</voice></note>
+<note><rest/><duration>29</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="57.8"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>2</octave></pitch><duration>12</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="22.2"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>2</octave></pitch><duration>19</duration><voice>1</voice></note>
+<note><rest/><duration>14</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="62.2"/></direction>
+<note><pitch><step>C</step><octave>2</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="64.4"/></direction>
+<note><pitch><step>C</step><octave>2</octave></pitch><duration>26</duration><voice>1</voice></note>
+<note><rest/><duration>22</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="73.3"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>2</octave></pitch><duration>17</duration><tie type="start"/><voice>1</voice><notations><tied type="start"/></notations></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>34</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>2</voice><sound dynamics="50.0"/></direction>
+<note><pitch><step>D</step><octave>2</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>91</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>2</voice><sound dynamics="73.3"/></direction>
+<note><pitch><step>B</step><octave>2</octave></pitch><duration>14</duration><voice>2</voice></note>
+<note><rest/><duration>46</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>34</duration><voice>3</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>3</voice><sound dynamics="65.6"/></direction>
+<note><pitch><step>B</step><octave>2</octave></pitch><duration>7</duration><voice>3</voice></note>
+<note><rest/><duration>151</duration><voice>3</voice></note>
+</measure>
+<measure number="5">
+<note><pitch><step>B</step><alter>-1</alter><octave>2</octave></pitch><duration>7</duration><tie type="stop"/><voice>1</voice><notations><tied type="stop"/></notations></note>
+<note><rest/><duration>22</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="124.4"/></direction>
+<note><pitch><step>E</step><alter>-1</alter><octave>2</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>24</duration><voice>1</voice></note>
+<note><pitch><step>E</step><octave>2</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>12</duration><voice>1</voice></note>
+<note><pitch><step>E</step><alter>-1</alter><octave>2</octave></pitch><duration>22</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="96.7"/></direction>
+<note><pitch><step>E</step><alter>-1</alter><octave>2</octave></pitch><duration>26</duration><voice>1</voice></note>
+<note><rest/><duration>1</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="48.9"/></direction>
+<note><pitch><step>D</step><octave>2</octave></pitch><duration>17</duration><voice>1</voice></note>
+<note><rest/><duration>45</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>34</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>2</voice><sound dynamics="124.4"/></direction>
+<note><pitch><step>E</step><octave>2</octave></pitch><duration>12</duration><voice>2</voice></note>
+<note><rest/><duration>88</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="11.1"/></direction>
+<note><pitch><step>E</step><alter>-1</alter><octave>2</octave></pitch><duration>7</duration><voice>2</voice></note>
+<note><rest/><duration>51</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>3</voice></note>
+</measure>
+<measure number="6">
+<note><rest/><duration>50</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="124.4"/></direction>
+<note><pitch><step>D</step><octave>2</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>132</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>2</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>3</voice></note>
+</measure>
+</part>
+<part id="P4">
+<measure number="1">
+<attributes><divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><direction><sound tempo="60"/></direction>
+<note><rest/><duration>103</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="75.6"/></direction>
+<note><pitch><step>G</step><octave>1</octave></pitch><duration>43</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="57.8"/></direction>
+<note><pitch><step>G</step><octave>1</octave></pitch><duration>24</duration><voice>1</voice></note>
+<note><rest/><duration>17</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>106</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>2</voice><sound dynamics="85.6"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>34</duration><voice>2</voice></note>
+<note><rest/><duration>52</duration><voice>2</voice></note>
+</measure>
+<measure number="2">
+<note><rest/><duration>14</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="86.7"/></direction>
+<note><pitch><step>G</step><octave>1</octave></pitch><duration>17</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="88.9"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>5</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="40.0"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>19</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="82.2"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>19</duration><voice>1</voice></note>
+<note><rest/><duration>34</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="133.3"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>31</duration><voice>1</voice></note>
+<note><rest/><duration>22</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="54.4"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="57.8"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>2</duration><tie type="start"/><voice>1</voice><notations><tied type="start"/></notations></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>127</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>2</voice><sound dynamics="82.2"/></direction>
+<note><pitch><step>G</step><octave>1</octave></pitch><duration>22</duration><voice>2</voice></note>
+<note><rest/><duration>43</duration><voice>2</voice></note>
+</measure>
+<measure number="3">
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>5</duration><tie type="stop"/><voice>1</voice><notations><tied type="stop"/></notations></note>
+<note><rest/><duration>31</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><ff/></dynamics></direction-type><voice>1</voice><sound dynamics="130.0"/></direction>
+<note><pitch><step>G</step><octave>1</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>4</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mf/></dynamics></direction-type><voice>1</voice><sound dynamics="82.2"/></direction>
+<note><pitch><step>G</step><octave>1</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="11.1"/></direction>
+<note><pitch><step>G</step><octave>1</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>67</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="40.0"/></direction>
+<note><pitch><step>G</step><octave>1</octave></pitch><duration>24</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>1</voice><sound dynamics="11.1"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>7</duration><voice>1</voice></note>
+<note><rest/><duration>22</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>142</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>2</voice><sound dynamics="55.6"/></direction>
+<note><pitch><step>A</step><alter>-1</alter><octave>1</octave></pitch><duration>19</duration><voice>2</voice></note>
+<note><rest/><duration>31</duration><voice>2</voice></note>
+</measure>
+<measure number="4">
+<note><rest/><duration>53</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="64.4"/></direction>
+<note><pitch><step>F</step><alter>1</alter><octave>1</octave></pitch><duration>10</duration><voice>1</voice></note>
+<note><rest/><duration>2</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="57.8"/></direction>
+<note><pitch><step>B</step><octave>1</octave></pitch><duration>50</duration><voice>1</voice></note>
+<note><rest/><duration>48</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>1</voice><sound dynamics="60.0"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>1</octave></pitch><duration>14</duration><voice>1</voice></note>
+<note><rest/><duration>3</duration><voice>1</voice></note>
+<direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><voice>1</voice><sound dynamics="64.4"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>1</octave></pitch><duration>12</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>74</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><pp/></dynamics></direction-type><voice>2</voice><sound dynamics="45.6"/></direction>
+<note><pitch><step>B</step><alter>-1</alter><octave>1</octave></pitch><duration>31</duration><voice>2</voice></note>
+<note><rest/><duration>85</duration><voice>2</voice></note>
+<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type><voice>2</voice><sound dynamics="51.1"/></direction>
+<note><pitch><step>B</step><octave>1</octave></pitch><duration>2</duration><tie type="start"/><voice>2</voice><notations><tied type="start"/></notations></note>
+</measure>
+<measure number="5">
+<note><rest/><duration>192</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><pitch><step>B</step><octave>1</octave></pitch><duration>17</duration><tie type="stop"/><voice>2</voice><notations><tied type="stop"/></notations></note>
+<note><rest/><duration>175</duration><voice>2</voice></note>
+</measure>
+<measure number="6">
+<note><rest/><duration>192</duration><voice>1</voice></note>
+<backup><duration>192</duration></backup>
+<note><rest/><duration>192</duration><voice>2</voice></note>
+</measure>
+</part>
+</score-partwise>

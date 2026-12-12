@@ -1,5 +1,6 @@
 #include "drumkit.h"
 #include "ensemble.h"
+#include "intervaltrim.h"
 
 #include "heard.h"
 
@@ -75,6 +76,7 @@ Ensemble::Ensemble(const Instrument& inst, const Calibration& cal, int maxFlutes
                    const RoomSpec* room, int players)
     : verbose_(verbose), ji_(std::getenv("PJ_JI") ? std::atof(std::getenv("PJ_JI")) != 0 : true) {
   seats_ = players;
+  ivInst_ = &inst;
   pool_ = true;  // (so many voices of one instrument, not so many players: see block())
   if (std::strcmp(inst.family, "choir") == 0) {  // (the choir: its parts' singers, src/choir.cc)
     std::fill(owner_, owner_ + 128, -1);
@@ -459,12 +461,18 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
   const Instrument& tin = s.v->instrument();
   const bool windLine = !tin.circuit() && !tin.plucked() && !tin.modal() && (tin.reed() || tin.lip());
   const bool silent = s.held == 0 && !s.v->player().busy() && now_ - s.lastOff > (windLine ? kFreshWind : kFresh);
+  // (The interval the note is reached by, as the player practised it (src/intervaltrim.h): slurred from the note
+  // held, or detached within a phrase, the last key up under a second ago; out of silence, nothing.)
+  static const double kTrimPhrase = knob("PJ_INTERVAL_TRIM_PHRASE_S", 1.0);
+  const bool ivSlur = s.held > 0;
+  const double ivDb = s.lastNote >= 0 && (ivSlur || now_ - s.lastOff < kTrimPhrase) ? intervalTrimDb(tin, s.lastNote, pitch, ivSlur) : 0.0;
+  const double ivGain = ivDb != 0 ? fastPow(10.0, ivDb / 20) : 1.0;
   // (A one-voice instrument sounds all its keys in one voice: a gain would
   // move the notes still ringing; its stroke is chosen instead.)
   // (The key's gain by the pitch it sounds: a note under the compass is played octaves up, and the gain of the
   // file's key, under the table, was its lowest note's: the bass recorder's D3 sounded as D4 23 dB too loud.)
   if (velGain_ && velocityAsGain(s.v->instrument())) {
-    s.vgTo = fastPow(10.0, velocityGainDb(s.v->instrument(), velocity, pitch) / 20);
+    s.vgTo = ivGain * fastPow(10.0, velocityGainDb(s.v->instrument(), velocity, pitch) / 20);
     s.vgTau = s.held ? 0.06 : 0.005;  // a slur moves there as the breath does; an attack at once
     s.vgAt = now_;
     s.vgBody = 0;
@@ -472,7 +480,7 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
     if (s.course.speaks) s.vgTau = 0.01;  // (a bell group's first note: its attack speaks at once, out of the last one's fall)
     if (bodyNow_ > 0 && (bodyNow_ != velocity || courseNow_.on())) {  // (the accent the attack's: the body at its own)
       s.vgFull = s.vgTo;
-      s.vgBody = fastPow(10.0, velocityGainDb(s.v->instrument(), bodyNow_, pitch) / 20);
+      s.vgBody = ivGain * fastPow(10.0, velocityGainDb(s.v->instrument(), bodyNow_, pitch) / 20);
     }
     if (silent) s.vg = s.vgTo;
   } else if (velGain_ && s.v->player().voicesKeys()) {
@@ -481,7 +489,7 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
     s.v->player().voiceKey(pitch, gmKeyDb(s.v->instrument(), pitch));
     velocity = velocityRemap(s.v->instrument(), velocity);
   } else if (velGain_) {
-    velocity = velocityRemap(s.v->instrument(), velocity, pitch);
+    velocity = velocityRemap(s.v->instrument(), velocity, pitch, ivDb);
   }
   // (A drum at the SoundFonts' level: its one gain, never moving (drumkit.cc).)
   if (!velocityAsGain(s.v->instrument()))
@@ -518,10 +526,17 @@ void Ensemble::placeParts() {
 }
 
 void Ensemble::release(int key) {
-  Slot& s = f_[owner_[key]];
+  const int f = owner_[key];
+  Slot& s = f_[f];
   owner_[key] = -1;
   --s.held;
   s.lastOff = now_;
+  // (Another key held on this voice at the same pitch, a key folded into the compass slurred to the key it was
+  // folded onto: its note goes on; the player's noteOff would end it. PJ_SLUR_FOLD=0: as before.)
+  static const bool kSlurFold = knob("PJ_SLUR_FOLD", 1) > 0;
+  if (kSlurFold)
+    for (int k = 0; k < 128; ++k)
+      if (k != key && owner_[k] == f && pitch_[k] == pitch_[key]) return;
   s.v->player().noteOff(pitch_[key]);
 }
 
@@ -719,7 +734,11 @@ void Ensemble::keyOn(int key, int velocity) {
   }
   int f = -1, p = key;
   if (own) f = pickFree(key, &p);
-  if (f < 0) { f = nearestHeld(key); p = key; }
+  // (A slur onto the held voice folds the key into its compass as a free voice would: played as written, a key
+  // under the trumpet's E3 slurred from one inside it was asked of the trumpet as written and was silent;
+  // tools/intervals.py, 2026-12-10. PJ_SLUR_FOLD=0: as before.)
+  static const bool kSlurFold = knob("PJ_SLUR_FOLD", 1) > 0;
+  if (f < 0) { f = nearestHeld(key); p = f >= 0 && kSlurFold ? fold(f, key, nullptr) : key; }
   if (f < 0) { f = 0; p = fold(0, key, nullptr); }
   if (p < 0) { compassNote(Compass::kSilent, key, f_[f].lo, f_[f].hi); return; }
   if (p != key) compassNote(Compass::kFolded, key, f_[f].lo, f_[f].hi, p);
@@ -1261,6 +1280,7 @@ void Ensemble::block(float* left, float* right, int n) {
   // render them interleaved, 4 samples at a time.
   const int step = circuits ? 4 : n;
   static const bool kVoicePar = knob("PJ_VOICE_THREADS", 1) > 0;
+  for (int i : go) f_[i].v->player().blockStart();  // (one at a time: what each shows its section for this block)
   if (!circuits && kVoicePar && go.size() > 1) {
     // Each voice on its own until the room couples them (next block): side by side on the shared
     // pool (src/parallel.h), each into its own buffer, mixed below in their order as before.
@@ -1511,6 +1531,32 @@ void Ensemble::resetAir() {
   for (Slot& s : f_) s.v->model().resetAir();
   for (Section& k : kids_) k.ens->resetAir();
   if (Ensemble* e = shareKid()) e->resetAir();
+}
+
+// A section's new key after its key before: as a voice's in take(), slurred (a key still held) or within the phrase
+// (PJ_INTERVAL_TRIM_PHRASE_S after the last key went up), the interval's trim; sectionTrim asks it of the velocity on
+// General MIDI's curve.
+int Ensemble::sectionTrim(int key, int velocity) {
+  return velocity > 0 ? velocityByDb(velocity, sectionTrimDb(key)) : velocity;
+}
+
+double Ensemble::sectionTrimDb(int key) {
+  static const double kTrimPhrase = knob("PJ_INTERVAL_TRIM_PHRASE_S", 1.0);
+  if (key < 0 || key > 127) return 0;
+  bool slur = false;
+  for (int k = 0; k < 128; ++k) slur |= k != key && ivHeld_[k];
+  const double db = ivInst_ && ivLast_ >= 0 && (slur || now_ - ivOff_ < kTrimPhrase) ? intervalTrimDb(*ivInst_, ivLast_, key, slur) : 0.0;
+  ivLast_ = key;
+  ivHeld_[key] = true;
+  return db;
+}
+
+void Ensemble::sectionTrimOff(int key) {
+  if (key < 0 || key > 127) return;
+  ivHeld_[key] = false;
+  bool any = false;
+  for (int k = 0; k < 128; ++k) any |= ivHeld_[k];
+  if (!any) ivOff_ = now_;
 }
 
 }  // namespace pajupilli

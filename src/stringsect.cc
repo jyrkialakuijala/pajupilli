@@ -37,6 +37,7 @@
 // The pizzicato section (GM 46) has no wait: every seat, the double basses too, plucks each key at once
 // (BowPlayer::pizzKey); a bowed section switched to pizzicato (CC 80: setPizzicato) does the same.
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -198,11 +199,13 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
       share_->ens.reset(new Ensemble(members, false, room));
       share_->ens->quiet_ = true;
       unsigned seat = Ensemble::takeSeats(unsigned(share_->ens->f_.size()));  // (this render's: src/rng.h)
+      std::map<std::string, int> sat;  // (each section's seats in turn: two to a stand, BowPlayer::stand; its board)
+      std::map<std::string, std::shared_ptr<BowPlayer::TurnBoard>> boards;
       for (Slot& f : share_->ens->f_) {  // (each its own player on its own instrument)
         ++seat;
         f.v->player().vary(seat);
         f.v->model().vary(seat);
-        if (auto* bp = dynamic_cast<BowPlayer*>(&f.v->player())) bp->setDoubleStops(0);  // (a key each)
+        if (auto* bp = dynamic_cast<BowPlayer*>(&f.v->player())) { bp->setDoubleStops(0); const std::string nm = f.v->player().instrument().name; auto& bd = boards[nm]; if (!bd) bd = std::make_shared<BowPlayer::TurnBoard>(); bp->stand(sat[nm]++, bd); }  // (a key each)
       }
     }
     client_.reset(new StringClient);
@@ -246,13 +249,15 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
   // How the players play (above). (The controls' knobs and the director's cues go to every
   // player after this, as to any ensemble.)
   unsigned seat = takeSeats(unsigned(kids_[0].ens->f_.size()));  // (this render's: src/rng.h)
+  std::map<std::string, int> sat;  // (each section's seats in turn: two to a stand, BowPlayer::stand; its board)
+  std::map<std::string, std::shared_ptr<BowPlayer::TurnBoard>> boards;
   for (Slot& f : kids_[0].ens->f_) {
     Performer& p = f.v->player();
     // (each its own player on its own instrument: Performer::vary, Tube::vary)
     ++seat;
     p.vary(seat);
     f.v->model().vary(seat);
-    if (auto* bp = dynamic_cast<BowPlayer*>(&p)) bp->setDoubleStops(0);  // (a key each)
+    if (auto* bp = dynamic_cast<BowPlayer*>(&p)) { bp->setDoubleStops(0); const std::string nm = p.instrument().name; auto& bd = boards[nm]; if (!bd) bd = std::make_shared<BowPlayer::TurnBoard>(); bp->stand(sat[nm]++, bd); }  // (a key each)
     StringClient way;
     way.slow = slow_;
     way.tremolo = tremolo_;
@@ -298,11 +303,13 @@ void Ensemble::initBowed(const Instrument& inst, const Calibration& cal, const R
   kids_.push_back(std::move(s));
   strings_ = true;
   unsigned seat = takeSeats(unsigned(kids_[0].ens->f_.size()));  // (this render's: src/rng.h)
+  std::map<std::string, int> sat;  // (each section's seats in turn: two to a stand, BowPlayer::stand; its board)
+  std::map<std::string, std::shared_ptr<BowPlayer::TurnBoard>> boards;
   for (Slot& f : kids_[0].ens->f_) {
     ++seat;
     f.v->player().vary(seat);
     f.v->model().vary(seat);
-    if (auto* bp = dynamic_cast<BowPlayer*>(&f.v->player())) bp->setDoubleStops(0);
+    if (auto* bp = dynamic_cast<BowPlayer*>(&f.v->player())) { bp->setDoubleStops(0); const std::string nm = f.v->player().instrument().name; auto& bd = boards[nm]; if (!bd) bd = std::make_shared<BowPlayer::TurnBoard>(); bp->stand(sat[nm]++, bd); }
   }
 }
 
@@ -512,6 +519,10 @@ void Ensemble::drive(int slot, int pitch, int velocity, bool on, int body, const
 // The held keys dealt to the players (see the top).
 void Ensemble::sectAssign() {
   static const double kSpread = knob("PJ_STRINGS_SPREAD", 1.0);
+  // (PJ_NOTE_SEEDS: the dealing's draws by its moment (10 ms) and the part's reach, not by how many came before: one
+  // note's change leaves the later entries as they were; nuotintaja, 2026-12-11)
+  static const bool kNoteSeeds = knob("PJ_NOTE_SEEDS", 0) > 0;
+  if (kNoteSeeds) srng_.reseed(streamSeed(Stream::kSectNoteSpread, unsigned(lo_) & 0xffff, unsigned(hi_) & 0xffff, unsigned(std::lround(now_ * 100)) & 0xffff));
   const double kLate = bowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;  // (the others' wait: PJ_PIZZ_LIVE, PJ_PIZZ_FILE only)
   auto rnd = [&]() { return srng_.unit(); };  // 0 .. 1
   auto gauss = [&]() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; };  // (about a unit normal)
@@ -592,6 +603,7 @@ static int sectFold(int key, int lo, int hi) {
 }
 
 void Ensemble::sectOn(int key, int velocity) {
+  velocity = sectionTrim(key, velocity);
   const int asked = key;
   key = sectFold(key, lo_, hi_);
   if (key != asked) compassNote(key % 12 == asked % 12 ? Compass::kFolded : Compass::kClamped, asked, lo_, hi_, key);
@@ -617,6 +629,7 @@ void Ensemble::sectOn(int key, int velocity) {
 }
 
 void Ensemble::sectOff(int key) {
+  sectionTrimOff(key);
   key = sectFold(key, lo_, hi_);
   if (sectDepth_ >= 0.1) {  // (played on by the pedal)
     static const size_t kKeep = size_t(std::max(0.0, knob("PJ_STRINGS_PEDAL_KEYS", 6)));

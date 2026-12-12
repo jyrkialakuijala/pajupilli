@@ -25,11 +25,11 @@
 //     (a Rayleigh sum over the plate; below the coincidence pitch only its
 //     edge sounds).
 //
-// The plate's nonlinearity (cymbal_plan.md step 4): by default a hard stroke on the
-// crashes, splash and china has its cascade in a simple form (PlateSpec::bloomRate):
-// the low modes drained, a part of it a short burst in the highs. PJ_CYM_NL=1: von
-// Karman's stretching over the modes under 1.5 kHz and the cascade above them
-// (PlateSpec::nlCore, 2026-12-05; built, not yet heard, off).
+// The plate's nonlinearity (cymbal_plan.md step 4): by default (PJ_CYM_NL=1, on since
+// 2026-12-05, heard: "made sounds more interesting") von Karman's stretching over the modes
+// under 1.5 kHz and the cascade above them (PlateSpec::nlCore). PJ_CYM_NL=0: a hard stroke on
+// the crashes, splash and china has its cascade in a simple form (PlateSpec::bloomRate): the
+// low modes drained, a part of it a short burst in the highs.
 #pragma once
 
 #include <cstdint>

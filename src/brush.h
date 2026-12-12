@@ -84,6 +84,14 @@ class Brush {
   // 0 they are off again at once: little of the brush lies on what it has
   // struck, so that rings on brighter and longer.
   void strike(double speed, double spread, double follow, double dwell, double share = 1);
+  // The same as a flick of the wrist (the owner 2026-12-12: "when you hit the drum with a brush, you want the brush to naturally
+  // rebound from the membrane about 2 cm up"; "it doesn't need to be hit hard but can be a bit of a whipping motion but still
+  // gentle"): it does not stay on the head; the hand lets it go as soon as the fan has given, and it flies up as from a
+  // bounce `rebound` m high (rising at sqrt(2 g h)).
+  void flick(double speed, double spread, double follow, double rebound, double share = 1) {
+    strike(speed, spread, follow, 0, share);
+    rebound_ = rebound;
+  }
   // Lying on the head with `load` N (0: lift). The ends ride the grain as
   // place() draws them along. share: how much of the fan lies on it (as
   // strike's; set when it comes down).
@@ -97,6 +105,12 @@ class Brush {
   // How much of a lying, drawn brush's press reaches the head (1: all of it): a sweep's wires ride the film's grain
   // and hiss themselves; less of that pressed into the head is less of the drum under the sweep. A stroke: all of it.
   void setRestHead(double x) { restHead_ = float(x); }
+  // A lying, drawn brush's whole sound x `x` (1: as ever): its press on the head and the ends' own hiss alike (heard()); a
+  // stroke as it is.
+  void setRestSound(double x) { restSound_ = float(x); }
+  // The angle (degrees) the lying brush makes with the head: its far ends hang lowest (0: the ends at random heights).
+  void setLie(double deg) { lie_ = deg; }
+  float heard() const { return mode_ == kRest ? restSound_ * force_ : force_; }  // (force() as the microphones get it)
   // While it lies and is drawn: the grain bites this much more (1: as ever). A slow brush's wires settle into the coating and drag harder on it
   // (dry friction falls with the speed), which leaning on it does not give: the weight also holds the head down.
   void setGrip(double x) { grip_ = float(x); }
@@ -104,7 +118,8 @@ class Brush {
   // coating's grain finer by `grain` (a share of BrushSpec's), so the swirl hisses higher; a stroke
   // keeps BrushSpec's (1, 1: alike).
   void setRestGrain(double stiff, double grain) { restStiff_ = stiff; restGrain_ = grain; }
-  float restHead_ = 1;
+  float restHead_ = 1, restSound_ = 1;
+  double lie_ = 0, rebound_ = 0;  // (rebound_: a flick's height, m; 0: lifted by the hand)
   float grip_ = 1;
   double restStiff_ = 1, restGrain_ = 1;
   bool up() const { return mode_ == kUp; }

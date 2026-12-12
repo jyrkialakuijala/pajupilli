@@ -294,6 +294,35 @@ bool ReedPlayer::rings(int from, int to) const {
   return kOn && from >= 0 && (d == 12 || d == 19 || d == 24);
 }
 
+// A leap down out of the clarinet's upper register into its chalumeau, wider than an octave (the widest
+// interval its slurs are practised over): the column, still ringing at the note left, finds an upper
+// resonance of the low fingering (its twelfth, its fifth harmonic) and the reed starts on that, not on the
+// note. Measured 2026-12-11 (-play, v80, the joins tonguing them): 36 of 137 leaps down from B4..A#5 onto
+// D3..A#4 sounded their twelfth for the whole note (C5 -> E3 a B4 at H3 +63 dB over H1), every one from
+// 15 semitones on; slurred, -seq, the same. A clarinettist's tongue stays on the reed until the column is
+// still: s of tongue, less the gap since the note left was released (PJ_CLAR_LEAPTONGUE, 0: as before).
+double ReedPlayer::leapRing(int from, int to, double gap) const {
+  static const double kT = knob("PJ_CLAR_LEAPTONGUE", 0.04);
+  if (kT <= 0 || from < 0 || to < 0 || from - to <= 12 || std::strcmp(inst_.family, "clarinet") != 0) return 0;
+  const NoteInfo *a = info(from), *b = info(to);
+  if (!a || !b || a->harmonic <= b->harmonic) return 0;
+  return std::max(0.0, kT - gap);
+}
+
+// The skilled start's ring of the column (ReedParams::prime), the design's; and the clarinet's on the notes of
+// its clarion, the register key's (PJ_CLAR_PRIME, m^3/s, as the English horn's; 0: none, as before 2026-12-11).
+// There the first mode of the long fingering is a twelfth under the note, the register vent too small to kill it
+// at the top: a tongued start found it first. Measured 2026-12-11 (-play, dry, isolated notes at v40/80/115): A5
+// (written B5) sounded D4 for 350-395 ms of a 0.5 s note, F5..A#5 20-65 ms; with this start none, at 3e-5 A5 v40
+// still all D4. The clarion's 90 % level from 85-165 ms to 10-60 ms at v40..v80.
+double ReedPlayer::primeOf(int note) const {
+  const double own = inst_.design->reed.prime;
+  if (own > 0 || note < 0 || std::strcmp(inst_.family, "clarinet") != 0) return own;
+  static const double kClar = knob("PJ_CLAR_PRIME", 1e-4);
+  const NoteInfo* i = info(note);
+  return i && i->harmonic >= 2 ? kClar : 0;
+}
+
 // How a slur from `from` to the note now is played: as practised (src/slurs.h: the gesture kept
 // for applyNote), else the old way. A slur found unplayable is tongued lightly ("du").
 ReedPlayer::Attack ReedPlayer::slurPlan(int from, Attack a, bool plain) {
@@ -301,6 +330,11 @@ ReedPlayer::Attack ReedPlayer::slurPlan(int from, Attack a, bool plain) {
   ringT_ = kRingT_;
   const bool trill = trillSense_.at(from, note_, sinceOn_);
   if (a != kSlur || bag_ || !plain || from < 0 || from == note_) return a;
+  if (const double lr = leapRing(from, note_, 0); lr > 0) {  // (the clarinet's leap down: above)
+    ringing_ = true;
+    ringT_ = lr;
+    return kDu;
+  }
   if (slurGesture(inst_.name, from, note_, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &gesture_, sinceOn_, trill)) {
     if (gesture_.fails) return kDu;
     practised_ = true;
@@ -386,6 +420,8 @@ void ReedPlayer::applyNote(Attack a) {
     addTone(&ag, tone);
     started = true;
   }
+  // (... a tongued leap down out of the clarinet's clarion: the tongue on the reed till the column is still)
+  if (a != kSlur && !ringing_ && toneFrom_ >= 0) tongueClosed_ = std::max(tongueClosed_, leapRing(toneFrom_, note_, toneGap_));
   toneFrom_ = -1;  // (a slur's touch of the tongue, or a note from the stack, is not one)
   if (started) {
     tongueRelease_ *= ag.release;
@@ -410,7 +446,7 @@ void ReedPlayer::applyNote(Attack a) {
   lungAttack_ *= 1 + 0.15 * wander_ * urand();
   tongueClock_ = 0;
   sinceOn_ = 0;
-  primePending_ = inst_.design->reed.prime > 0;
+  primePending_ = primeOf(note_) > 0;
 }
 
 void ReedPlayer::render(float* out, int n) {
@@ -452,7 +488,7 @@ void ReedPlayer::render(float* out, int n) {
                          : kDynFree ? std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0)
                                     : std::clamp(dyn_ + breathCtl_ + velDyn_, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));
       playedDyn_ = dyn;
-      const double lo = noteFrequency(inst_.lo), hi = noteFrequency(inst_.hi);
+      const double lo = noteFrequency(inst_.lo), hi = noteFrequency(rp.pressTop > 0 ? rp.pressTop : inst_.hi);
       const double fw = glideFrequency() * std::exp2(-inst_.transpose / 12.0);
       const double u = std::clamp(std::log(fw / lo) / std::log(hi / lo), 0.0, 1.0);
       const double p0 = rp.press * fastPow(rp.pressHi / rp.press, u);
@@ -518,7 +554,7 @@ void ReedPlayer::render(float* out, int n) {
       static const double kPrime = knob("PJ_PRIME", 1.0), kCycles = knob("PJ_PRIMECYC", 4);
       const double hz = glideFrequency() * std::exp2(-inst_.transpose / 12.0);
       const double p0 = rp.press * std::pow(rp.pressHi / rp.press, 0.5);
-      reed_.prime(kPrime * rp.prime * std::sqrt(std::max(lungTarget, 0.0) / p0), hz, kCycles);
+      reed_.prime(kPrime * primeOf(note_) * std::sqrt(std::max(lungTarget, 0.0) / p0), hz, kCycles);
       primePending_ = false;
     }
     // The release: as the breath falls, the lips (and the bag's piper, the

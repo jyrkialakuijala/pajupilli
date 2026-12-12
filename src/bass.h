@@ -306,6 +306,12 @@ class Bass {
   // The left hand alone: string s stopped at this length (0: open), at once.
   void finger(int s, double stoppedLength);
   double length(int s) const { return str_[s].len; }
+  // The left hand slides to the stop the string was just set to (setLength, finger) from `from` (m), over `glide` s:
+  // a shift taken with the bow's change (BowPlayer's one string for a phrase).
+  void slideFrom(int s, double from, double glide);
+  // The violin family's low strings high up veiled (PJ_HIGH_LOSS: their losses by the overtones' own speed above the
+  // 7th semitone; BowPlayer sets it). Others as built.
+  void setHighVeil(bool on) { highVeil_ = on; }
   bool bowing(int s) const { return str_[s].bowOn; }
   bool slipping(int s) const { return str_[s].bowOn && str_[s].slipping; }  // (tests)
   unsigned releases(int s) const { return str_[s].releases; }  // releases so far: Helmholtz's motion, one a period
@@ -359,7 +365,7 @@ class Bass {
   // Parts 3 .. 7 (dipoleParts() 8): the body's modes' second-order lobes; 0 .. 2 take their first order too
   // (BassBody::setLobes, PJ_BODY_LOBES), on the scale of the microphones' mix they are shares of (setLobeMix).
   float dipole(int k) const {
-    if (rest_) return 0.0f;
+    if (rest_ || bodyOut()) return 0.0f;  // (PJ_BODY_OUT: no body sound, src/knob.h)
     const float lobe = body_.lobesWanted() ? body_.lobe(k) : 0.0f;
     return k < 3 ? dipScale_ * (body_.dipole(k) + bankG_ * bank_.dipole(k)) / farLevel_ + lobe : lobe;
   }
@@ -551,6 +557,7 @@ class Bass {
   float dipScale_ = 1;  // PJ_DIPOLE: the directional parts against the physical (1; 0: none)
   double thumpF_ = 0, thumpLen_ = 0.007, thumpT_ = 1e9;  // (s from its start)
   bool stopStiff_ = false;  // (restring)
+  bool highVeil_ = false;  // (setHighVeil)
   double kAlive_ = 1;  // PJ_BASS_ALIVE: the two directions' differences and the string's irregularities
   static constexpr double kRise_ = 0.012, kHold_ = 0.003;
   // (a double stop's (Bass::shareBow): the hair along the stroke at a contact, its spring, losses
@@ -739,6 +746,11 @@ class Bass {
   alignas(64) float bandShY_[kModes] = {}, bandShZ_[kModes] = {};
   FILE* bandLog_ = nullptr;
   void seedBands(unsigned s);
+  // (PJ_NOTE_SEEDS: the noise streams drawn anew for a stroke starting at `when` (10 ms units), so an edit of one note
+  // leaves the later notes' noise as it was: nuotintaja's judge, 2026-12-11)
+ public:
+  void noteSeed(unsigned when);
+ private:
   void bowSetup();  // (the bowed set: the double stops' and the bands', BassSpec::bowNew; bowNew_)
   bool bowNew_ = false;
   void bandShapes(Str& s, const double* taper, double x);

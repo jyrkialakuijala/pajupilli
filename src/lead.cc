@@ -22,6 +22,12 @@
 
 namespace pajupilli {
 
+// The scat's vowels, a (open), u, i, e: formants (adult, between a man's and a woman's) and levels.
+static const double kScatV[4][4] = {{800, 1250, 2650, 3500}, {330, 780, 2300, 3300},
+                                    {290, 2250, 2950, 3600}, {460, 1900, 2600, 3500}};
+static const double kScatG[4][4] = {{1.0, 0.9, 0.45, 0.25}, {1.0, 0.35, 0.12, 0.08},
+                                    {0.8, 0.5, 0.45, 0.3}, {1.0, 0.65, 0.4, 0.25}};
+
 namespace {
 
 constexpr double kBoltzmannQ = 8.617333e-5;  // k / q (V/K)
@@ -1052,9 +1058,30 @@ void Lead::controlStep() {
       if (P.scat > 0) {
         // The vowel from the key's speed (soft u, a, i, hard ei), now and
         // then a neighbour; the stop mostly alternating d, b.
-        const double v = std::clamp(ctl_.vel + 0.08 * urand(), 0.0, 1.0);
+        static const bool kSmooth = knob("PJ_SCAT_SMOOTH", 1) > 0;
+        const double nb = urand();  // (drawn either way: the draws after it as they were)
+        const double v = std::clamp(ctl_.vel + (kSmooth ? 0.0 : 0.08 * nb), 0.0, 1.0);
         scV_ = v < 0.32 ? 1 : v < 0.6 ? 0 : v < 0.78 ? 2 : 3;  // u a i e(i)
         scV2_ = scV_ == 3 ? 2 : scV_;                        // ei: e gliding to i
+        // (PJ_SCAT_SMOOTH, 1: the vowel moves on with the key's speed, not in steps: u at 0.16, a at
+        // 0.46, i at 0.85 and over, between them their formants blended (in log frequency), so a key a
+        // little harder is a little more open, then a little brighter; from 0.7 up the syllable starts
+        // that much nearer the e and glides on to its vowel, the old ei. 0: the four vowels by the
+        // speed's steps, as before 2026-12-11: at E5 the centroid jumped 974 -> 2131 Hz between
+        // velocity 50 and 80, the neighbour drawn at every key moving it a vowel on. Smooth, no
+        // neighbour: the same key's speed, the same vowel.)
+        if (kSmooth) {
+          const double p = v < 0.16 ? 0 : v < 0.46 ? (v - 0.16) / 0.30 : v < 0.85 ? 1 + (v - 0.46) / 0.39 : 2;
+          const double g = std::clamp((v - 0.7) / 0.2, 0.0, 1.0), from = p - 0.5 * g * g * (3 - 2 * g);
+          scatVowel(p, scF_[1], scG_[1]);
+          scatVowel(from, scF_[0], scG_[0]);
+          scV2_ = from < p ? -1 : scV_;  // (a glide)
+        } else {
+          for (int k = 0; k < 4; ++k) {
+            scF_[0][k] = kScatV[scV_][k], scG_[0][k] = kScatG[scV_][k];
+            scF_[1][k] = kScatV[scV2_][k], scG_[1][k] = kScatG[scV2_][k];
+          }
+        }
         scC_ = urand() < 0.4 ? scC_ : 1 - scC_;
         scT_ = 0;
         scClose_ = 0.010 + 0.015 * (1 - ctl_.vel);  // a soft syllable lingers in the closure
@@ -1375,12 +1402,21 @@ double Lead::events(double slope, double vStart, double vPre, double d, bool res
 //   - The release: the formants glide from the stop's locus to the vowel
 //     (F1 from 250 Hz; F2 from ~900 Hz for b, ~1700 Hz for d), ~30 ms.
 //   - ei: e gliding to i from 120 ms over ~150 ms.
+// The scat vowel at p on the line u (0) - a (1) - i (2): the formants blended in log frequency, the
+// levels as they are.
+void Lead::scatVowel(double p, double* F, double* G) {
+  static const int kLine[3] = {1, 0, 2};  // u, a, i
+  p = std::clamp(p, 0.0, 2.0);
+  const int i = std::min(1, int(p));
+  const double u = p - i;
+  const int a = kLine[i], b = kLine[i + 1];
+  for (int k = 0; k < 4; ++k) {
+    F[k] = kScatV[a][k] * std::pow(kScatV[b][k] / kScatV[a][k], u);
+    G[k] = kScatG[a][k] + u * (kScatG[b][k] - kScatG[a][k]);
+  }
+}
+
 void Lead::scatFormants(double dt, double f0, double* F, double* G) {
-  // a (open), u, i, e: formants (adult, between a man's and a woman's) and levels.
-  static const double V[4][4] = {{800, 1250, 2650, 3500}, {330, 780, 2300, 3300},
-                                 {290, 2250, 2950, 3600}, {460, 1900, 2600, 3500}};
-  static const double Gv[4][4] = {{1.0, 0.9, 0.45, 0.25}, {1.0, 0.35, 0.12, 0.08},
-                                  {0.8, 0.5, 0.45, 0.3}, {1.0, 0.65, 0.4, 0.25}};
   static const double locus[2][3] = {{250, 1700, 2700}, {250, 900, 2200}};  // d, b
   scT_ += dt;
   const double t = scT_ - scClose_;
@@ -1389,8 +1425,8 @@ void Lead::scatFormants(double dt, double f0, double* F, double* G) {
   const double dg = scV2_ != scV_ ? std::clamp((scT_ - 0.12) / 0.15, 0.0, 1.0) : 0;
   const double sm = dg * dg * (3 - 2 * dg);
   for (int k = 0; k < 4; ++k) {
-    tgt[k] = V[scV_][k] + sm * (V[scV2_][k] - V[scV_][k]);
-    gain[k] = Gv[scV_][k] + sm * (Gv[scV2_][k] - Gv[scV_][k]);
+    tgt[k] = scF_[0][k] + sm * (scF_[1][k] - scF_[0][k]);
+    gain[k] = scG_[0][k] + sm * (scG_[1][k] - scG_[0][k]);
   }
   const double sc = fastPow(std::max(f0, 80.0) / 220, 0.1);  // a higher voice, higher formants
   if (t < 0) {  // the closure: the voice bar
@@ -2484,7 +2520,7 @@ void LeadPlayer::render(float* out, int n) {
     if (P.pitchEnv != 0)  // a drum: the skin's pitch falls from the strike
       c.note += P.pitchEnv * (0.4 + 0.6 * velAmt_) * std::exp(-sinceOnClock_ / P.pitchTau);
     {
-      c.vibDepth = 2 * vibOrWheel() * noteVibDepth_ * noteBloom_.envAt(sinceOnClock_);
+      c.vibDepth = 2 * vibOut() * vibOrWheel() * noteVibDepth_ * noteBloom_.envAt(sinceOnClock_);
       c.vibRate = vibRate_ * noteVibRate_ * noteBloom_.quickAt(sinceOnClock_);
     }
     // The filter, on two knobs of its own (the dynamics knob is the level

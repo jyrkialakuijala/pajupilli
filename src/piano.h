@@ -36,6 +36,10 @@
 
 namespace pajupilli {
 
+// (the middle's harder core reached sooner, PJ_PIANO_MIDREACH (src/piano.cc; GrandPiano.md 13): the nap's depth x 0.5 from a
+// moderate blow, D3 .. G#4, by default since 2026-12-11, the owner on the level-matched set: "reach0.5.wav is ok"; 1: none)
+inline constexpr double kPianoMidReachDefault = 0.5;
+
 // One key's strings, hammer and damper, as built.
 struct PianoKey {
   int strings = 3;                 // 1, 2 or 3

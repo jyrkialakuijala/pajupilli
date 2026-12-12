@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "knob.h"
 #include "lyrics.h"
 #include "lyrics_arabic.h"
 #include "lyrics_iberian.h"
@@ -250,6 +251,7 @@ struct PNote {
   int trem = 0, tremType = 0;  // strokes; 1 single, 2 start of a two-note tremolo, 3 its end
   bool arp = false, arpDown = false;
   bool fermata = false;
+  bool caesura = false, breath = false;  // (a caesura after the note: time stops; a breath mark: a lift taken from it)
   std::string lyric;
   int vel = 80;
   bool merged = false;  // (a tie's continuation, joined to the note before)
@@ -332,6 +334,236 @@ std::string lyricText(const XNode& l) {
   const std::string syl = l.kidText("syllabic");
   if (!t.empty() && (syl == "begin" || syl == "middle")) t += '-';
   return t;
+}
+
+// A string part's words naming the string to play on (src/fingering.h, CC 82): "sul G", "sul D", "sul A", "sul C",
+// "sul E", "sulla corda di sol" (re, la, do, mi), "G-Saite", "sur la corde de sol", "IV", "sul IV", "III corda", "4e
+// corde", "sul una corda" (99: one string, the director's), and "ord.", "modo ordinario", "nat.", "naturale",
+// "normale" ending it (0). -1: not such words.
+static int stringWords(std::string w) {
+  while (!w.empty() && (w.back() == ' ' || w.back() == '.' || w.back() == '-' || w.back() == '_')) w.pop_back();
+  while (!w.empty() && (w.front() == ' ' || w.front() == '(')) w.erase(w.begin());
+  if (!w.empty() && w.back() == ')') w.pop_back();
+  for (const char* e : {"ord", "ordinario", "modo ordinario", "nat", "naturale", "normale", "norm", "modo naturale"})
+    if (w == e) return 0;
+  if (w.find("una corda") != std::string::npos && w.find("sul") != std::string::npos) return 99;
+  auto letter = [](const std::string& x) -> int {
+    if (x == "g" || x == "sol") return 107;
+    if (x == "d" || x == "re" || x == "r\xc3\xa9") return 102;
+    if (x == "a" || x == "la") return 109;
+    if (x == "c" || x == "do" || x == "ut") return 100;
+    if (x == "e" || x == "mi") return 104;
+    return -1;
+  };
+  auto roman = [](const std::string& x) -> int {
+    if (x == "i" || x == "1" || x == "1e" || x == "1st") return 1;
+    if (x == "ii" || x == "2" || x == "2e" || x == "2nd") return 2;
+    if (x == "iii" || x == "3" || x == "3e" || x == "3rd") return 3;
+    if (x == "iv" || x == "4" || x == "4e" || x == "4th") return 4;
+    return -1;
+  };
+  std::vector<std::string> tok;
+  {
+    std::string cur;
+    for (char c : w) {
+      if (c == ' ' || c == '-' || c == '.' || c == ',') { if (!cur.empty()) tok.push_back(cur), cur.clear(); }
+      else cur += c;
+    }
+    if (!cur.empty()) tok.push_back(cur);
+  }
+  if (tok.empty() || tok.size() > 6) return -1;
+  // "sul X [string|corda|saite]", "sulla corda di X", "sur la corde de X", "X saite", "X string", "IV [corda]", "sul IV"
+  size_t i = 0;
+  const bool sul = tok[0] == "sul" || tok[0] == "sulla" || tok[0] == "sur" || tok[0] == "auf" || tok[0] == "on";
+  if (sul) ++i;
+  while (i < tok.size() && (tok[i] == "la" || tok[i] == "der" || tok[i] == "the" || tok[i] == "corda" || tok[i] == "corde" || tok[i] == "di" ||
+                            tok[i] == "de" || tok[i] == "du") && i + 1 < tok.size())
+    ++i;
+  if (i >= tok.size()) return -1;
+  int v = roman(tok[i]);
+  if (v < 0 && (sul || i + 1 < tok.size())) v = letter(tok[i]);
+  if (v < 0) return -1;
+  // what may follow: the string's word, nothing else
+  for (size_t k = i + 1; k < tok.size(); ++k)
+    if (tok[k] != "string" && tok[k] != "corda" && tok[k] != "corde" && tok[k] != "saite" && tok[k] != "c" && tok[k] != "str") return -1;
+  // a bare letter ("G") is not enough: a word or "sul" with it; a bare roman numeral (a string part's "IV") is
+  if (v >= 100 && !sul && i + 1 >= tok.size()) return -1;
+  // a bare number ("1.", "2.": the desks of a divided part) is not a string either
+  if (v < 100 && !sul && i + 1 >= tok.size() && tok[i][0] >= '0' && tok[i][0] <= '9') return -1;
+  return v;
+}
+
+// A direction's words as whole words: lower case, the accents of Latin letters taken off (à a, é e, ö o, ß ss, ...),
+// anything else not a letter or a digit a break; dot: the word was written with a dot after it, an abbreviation
+// ("string." is stringendo, "strings" and "string" are not); cap: written with a capital. Before, the words were
+// searched for pieces: "rit" in "con spirito", "spiritoso" and "ritmico" slowed the music, "cresc" in "decresc."
+// made it louder, "string" in "strings" hastened it.
+struct Word { std::string w; bool dot = false, cap = false; };
+static std::vector<Word> plainWords(const std::string& s) {
+  std::vector<Word> out;
+  std::string cur;
+  bool cap = false;
+  auto end = [&](bool dot) {
+    if (!cur.empty()) out.push_back({cur, dot, cap});
+    cur.clear();
+  };
+  for (size_t i = 0; i < s.size(); ++i) {
+    const uint8_t c = uint8_t(s[i]);
+    if (std::isalnum(c)) {
+      if (cur.empty()) cap = std::isupper(c);
+      cur += char(std::tolower(c));
+      continue;
+    }
+    if (c == 0xc3 && i + 1 < s.size()) {  // (Latin-1's letters in UTF-8: their plain letter)
+      const uint8_t raw = uint8_t(s[++i]), d = raw | 0x20;  // (upper case to lower: À 0x80 .. Þ 0x9e, à 0xa0 .. þ 0xbe)
+      const char* m = raw == 0x9f ? "ss" : d <= 0xa5 ? "a" : d == 0xa7 ? "c" : d >= 0xa8 && d <= 0xab ? "e" : d >= 0xac && d <= 0xaf ? "i" : d == 0xb1 ? "n" :
+                      (d >= 0xb2 && d <= 0xb6) || d == 0xb8 ? "o" : d >= 0xb9 && d <= 0xbc ? "u" : d == 0xbd || d == 0xbf ? "y" : "";
+      if (*m) {
+        if (cur.empty()) cap = raw < 0xa0 && raw != 0x9f;
+        cur += m;
+        continue;
+      }
+      end(false);
+      continue;
+    }
+    if (c >= 0x80) {  // (other letters: kept as they are)
+      if (cur.empty()) cap = false;
+      cur += char(c);
+      continue;
+    }
+    end(c == '.');
+  }
+  end(false);
+  return out;
+}
+
+static bool oneOf(const std::string& w, std::initializer_list<const char*> l) {
+  for (const char* x : l)
+    if (w == x) return true;
+  return false;
+}
+
+// What a direction's words say of the tempo as it goes: a gradual slowing (x < 1, "rit.", "rall.", "allargando",
+// "en retenant", "zurückhaltend"), slowing and dying away ("smorzando", "morendo", "calando", "perdendosi": also
+// softer), a gradual hastening (x > 1, "accel.", "stringendo", "string.", "en pressant"), back to the tempo ("a
+// tempo", "im Tempo", "au mouvement"; to the first: "Tempo I", "Tempo primo", "come prima", "Erstes Tempo", "1er
+// mouvement"); and louder or softer ("cresc.", "dim.", "decresc.").
+struct WordsSay { double gradual = 0; bool aTempo = false, primo = false; int dyn = 0; };
+static WordsSay wordsSay(const std::vector<Word>& t) {
+  WordsSay r;
+  for (size_t i = 0; i < t.size(); ++i) {
+    const std::string& w = t[i].w;
+    const std::string next = i + 1 < t.size() ? t[i + 1].w : "";
+    // ("non ritenuto", "nicht zurückhalten", "senza rall.", "sans ralentir": not)
+    if (i > 0 && oneOf(t[i - 1].w, {"non", "nicht", "senza", "sans", "ohne", "no", "not", "without"})) continue;
+    if (oneOf(w, {"cresc", "crescendo", "cres", "crescend"})) r.dyn = 1;
+    else if (oneOf(w, {"dim", "dimin", "diminuendo", "decresc", "decrescendo", "decr", "descresc"})) r.dyn = -1;
+    if ((w == "tempo" && oneOf(next, {"i", "1", "primo", "1o", "io"})) || (oneOf(w, {"1o", "1mo", "primo"}) && next == "tempo") || (w == "come" && next == "prima") ||
+        (w == "1er" && next == "mouvement") || (w == "mouvement" && next == "initial") || (oneOf(w, {"erstes", "erste"}) && oneOf(next, {"tempo", "zeitmass"})))
+      r.aTempo = r.primo = true;
+    else if ((w == "a" && next == "tempo") || (w == "au" && next == "mouvement") || (w == "im" && next == "tempo") ||
+             (w == "im" && (next == "zeitmass" || next == "zeitmaass")) || (w == "tempo" && t.size() == 1))
+      r.aTempo = true;
+    if (oneOf(w, {"rit", "ritard", "ritardando", "ritar", "riten", "ritenuto", "ritenente", "rall", "rallent", "rallentando", "allarg", "allargando", "slent",
+                  "slentando", "lentando", "retenant", "retenu", "cedez", "ralentir", "ralentissez", "ralentissant", "zuruckhaltend", "zuruckhalten",
+                  "zogernd", "slower", "slowing", "rallentare", "ritardare"}) ||
+        (w == "langsamer" && i > 0 && oneOf(t[i - 1].w, {"und", "allmahlich", "nach"})) || (w == "slow" && next == "down"))
+      r.gradual = 0.8;
+    else if (oneOf(w, {"smorz", "smorzando", "morendo", "calando", "perdendosi", "mancando", "estinto", "spegnendo"})) r.gradual = 0.85, r.dyn = -1;
+    else if (oneOf(w, {"accel", "accelerando", "acceler", "stringendo", "stringen", "incalzando", "affrettando", "affrett", "pressez", "pressant", "animez",
+                       "animant", "faster", "drangend", "eilend"}) ||
+             (w == "string" && t[i].dot))
+      r.gradual = 1.15;
+  }
+  return r;
+}
+
+// A tempo the words name (Grave, Largo, Adagio, Andante, Allegro, Presto ...; Langsam, Mässig, Lebhaft, Schnell;
+// Lent, Modéré, Vif; Slow, Moderately, Fast; Tempo di Minuetto), qualified ("Allegro ma non troppo", "Allegro con
+// brio", "Adagio molto", "Andante con moto", "Allegro moderato", "Sehr langsam", "Etwas bewegt", "Assez vif"), in
+// beats a minute of a simple metre's quarter beat; 0: none. cap: its first word written with a capital, as a tempo's
+// heading is ("Lento"; "grave, ému" is a character). rel: a change from the tempo before (più mosso, plus lent,
+// schneller, poco mosso: 1.15, 1 / 1.15 (1.07 a little); 0: none).
+static double tempoWords(const std::vector<Word>& t, double* rel, bool* cap) {
+  static const std::map<std::string, double> kTerm = {
+      {"larghissimo", 36}, {"grave", 40}, {"adagissimo", 40}, {"largo", 48}, {"lento", 54}, {"lentamente", 54}, {"larghetto", 63}, {"adagio", 66},
+      {"adagietto", 72}, {"andante", 84}, {"andantino", 90}, {"moderato", 108}, {"allegretto", 112},
+      {"allegro", 138}, {"allegramente", 138}, {"vivace", 160}, {"vivo", 160}, {"vivacissimo", 172}, {"presto", 180}, {"prestissimo", 200},
+      {"minuetto", 132}, {"menuetto", 132}, {"minuet", 132}, {"menuet", 132}, {"menuett", 132}, {"marcia", 112},
+      {"langsam", 56}, {"getragen", 56}, {"breit", 58}, {"feierlich", 60}, {"ruhig", 69}, {"gemachlich", 80}, {"gehend", 88}, {"massig", 92},
+      {"bewegt", 112}, {"lebhaft", 132}, {"munter", 132}, {"frisch", 132}, {"rasch", 150}, {"schnell", 160}, {"geschwind", 160},
+      {"lent", 54}, {"lentement", 54}, {"modere", 100}, {"moderement", 100}, {"allant", 100}, {"anime", 132}, {"gai", 132}, {"vif", 152},
+      {"vite", 160}, {"vivement", 160}, {"rapide", 168},
+      {"slow", 56}, {"slowly", 56}, {"moderate", 100}, {"moderately", 100}, {"lively", 132}, {"brisk", 140}, {"briskly", 140}, {"bright", 140},
+      {"brightly", 140}, {"quick", 150}, {"quickly", 150}, {"fast", 152}};
+  *rel = 0;
+  *cap = !t.empty() && t[0].cap;
+  double q = 0;
+  int terms = 0;
+  for (size_t i = 0; i < t.size(); ++i) {
+    const std::string& w = t[i].w;
+    const std::string next = i + 1 < t.size() ? t[i + 1].w : "";
+    const bool little = i > 0 && (t[i - 1].w == "poco" || t[i - 1].w == "peu" || t[i - 1].w == "etwas" || t[i - 1].w == "little");
+    // (a change from the tempo before: più / meno, plus / moins and a word; a German comparative; poco mosso)
+    if (oneOf(w, {"piu", "meno", "plus", "moins"}) && i + 1 < t.size()) {
+      const bool faster = oneOf(next, {"mosso", "moto", "allegro", "vivo", "presto", "animato", "stretto", "vivace", "agitato", "anime", "vite", "vif", "allant", "mouvemente"});
+      const bool slower = oneOf(next, {"lento", "largo", "adagio", "tranquillo", "sostenuto", "calmo", "andante", "pesante", "lent", "lentement", "calme", "large"});
+      if (faster || slower) {
+        const double up = little ? 1.07 : 1.15;
+        *rel = (faster == (w == "piu" || w == "plus")) ? up : 1 / up;
+        return 0;
+      }
+    }
+    if (oneOf(w, {"schneller", "belebter", "bewegter", "lebhafter", "rascher", "faster", "quicker"})) { *rel = little ? 1.07 : 1.15; return 0; }
+    if (oneOf(w, {"langsamer", "ruhiger", "breiter", "slower"})) { *rel = little ? 1 / 1.07 : 1 / 1.15; return 0; }
+    if (w == "poco" && next == "mosso") { *rel = 1.07; return 0; }
+    if (w == "listesso" || (w == "istesso" && i > 0)) return 0;
+    auto it = kTerm.find(w);
+    if (it == kTerm.end()) continue;
+    if ((i > 0 && oneOf(t[i - 1].w, {"piu", "meno", "poco", "plus", "moins", "sans", "senza", "ohne"})) || (w == "slow" && next == "down")) continue;
+    // (the first names the tempo; one further qualifies it: Allegro moderato, Allegro vivace, Mässig bewegt)
+    q = terms == 0 ? it->second : std::exp(0.6 * std::log(q) + 0.4 * std::log(it->second));
+    ++terms;
+  }
+  if (terms == 0) {
+    for (size_t i = 0; i + 1 < t.size(); ++i)  // ("Con moto" alone)
+      if (t[i].w == "con" && t[i + 1].w == "moto") return 112;
+    return 0;
+  }
+  // (the qualifiers: towards the ends of the scale, or towards its middle, about 100; a character a little slower or
+  // quicker: tranquillo, maestoso, sostenuto, con brio, con moto, agitato)
+  const bool fast = q > 100;
+  auto extreme = [&](double x) { q = fast ? q * x : q / x; };
+  for (size_t i = 0; i < t.size(); ++i) {
+    const std::string& w = t[i].w;
+    const std::string next = i + 1 < t.size() ? t[i + 1].w : "";
+    if (oneOf(w, {"assai", "molto", "sehr", "tres", "very", "molt"})) extreme(1.1);
+    else if (oneOf(w, {"ziemlich", "etwas", "assez", "rather", "fairly", "somewhat"})) extreme(0.85);
+    else if ((w == "non" && oneOf(next, {"troppo", "tanto"})) || (w == "nicht" && next == "zu") || (w == "pas" && next == "trop") || (w == "not" && next == "too")) extreme(0.9);
+    else if (w == "con" && next == "brio") q *= 1.05;
+    else if (w == "con" && (next == "moto" || next == "motto")) q *= 1.1;
+    else if (oneOf(w, {"mosso", "agitato", "animato"})) q *= 1.06;
+    else if (oneOf(w, {"sostenuto", "comodo", "pesante"})) q *= 0.93;
+    else if (oneOf(w, {"tranquillo", "maestoso", "calmo"})) q *= 0.9;
+  }
+  return q;
+}
+
+// A beat's rate (tempoWords) in quarters a minute, in a metre of beats/beatType: a simple metre's beat its note
+// (2/2 and 3/2 a half note, at 0.62 of a quarter beat's rate; 2/8 an eighth, 1.25), a compound metre's (6/8, 9/8,
+// 12/8) a dotted note at 0.72 of the rate from 76 up, its eighths at 1.1 at 58 and under (Langsam, Lento: a slow 9/8
+// is counted in nine; Schubert's Mignon, "Langsam" in 6/8), between them between the two (Adagio 66: an eighth 97,
+// Beethoven's own mark for op. 18/1 ii 72); a 12/8 always in four (Schubert's Im Dorfe, "Etwas langsam"); and a 3/8
+// at Allegro and faster one beat a bar.
+static double beatQpm(double rate, int beats, int beatType) {
+  const double unit = 4.0 / std::max(1, beatType);
+  if (beatType >= 8 && beats % 3 == 0 && beats > 3) {
+    const double x = beats >= 12 ? 1.0 : std::clamp((rate - 58) / 18, 0.0, 1.0);
+    return std::exp((1 - x) * std::log(rate * 1.1 * unit) + x * std::log(rate * 0.72 * 3 * unit));
+  }
+  if (beatType >= 8 && beats == 3 && rate >= 120) return rate * 0.72 * 3 * unit;
+  const double f = unit >= 4 ? 0.4 : unit >= 2 ? 0.62 : unit >= 1 ? 1.0 : unit >= 0.5 ? 1.25 : 1.5;
+  return rate * f * unit;
 }
 
 struct Part {
@@ -742,9 +974,14 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
   std::vector<TempoMark> tempos;
   struct Gradual { double q; double x; };  // rit. (x < 1) / accel. (x > 1) words
   std::vector<Gradual> graduals;
-  std::vector<double> aTempo;
+  std::vector<double> aTempo, tempoPrimo;  // (a tempo; Tempo I)
+  struct WordTempo { double q, rate, rel; };  // a tempo the words name (beats a minute) or change (rel)
+  std::vector<WordTempo> wordTempos;
+  static const bool kWholeWords = knob("PJ_MXL_WORDS_WHOLE", 1) > 0;
   std::vector<Ctrl> ctrls;
   std::vector<std::pair<double, double>> fermatas;
+  std::vector<double> caesuras;  // (where a caesura's pause stands: the end of its note)
+  static const double kCaesura = knob("PJ_MXL_CAESURA", 1);
   struct RestSpan { int part, voice; double a, b; };
   std::vector<RestSpan> restSpans;  // (the written rests: a sung part's lines, below)
   for (size_t pi = 0; pi < parts.size(); ++pi) {
@@ -799,11 +1036,47 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
                 }
               } else if (x.tag == "words") {
                 const std::string w = lower(x.text);
-                if (w.find("cresc") != std::string::npos) wedges[pi].push_back({q, -1, 1});
-                else if (w.find("dim") != std::string::npos || w.find("decresc") != std::string::npos) wedges[pi].push_back({q, -1, -1});
-                if (w.find("a tempo") != std::string::npos || w.find("tempo i") != std::string::npos || w.find("tempo primo") != std::string::npos) aTempo.push_back(q);
-                else if (w.find("rit") != std::string::npos || w.find("rall") != std::string::npos || w.find("allarg") != std::string::npos || w.find("smorz") != std::string::npos) graduals.push_back({q, 0.8});
-                else if (w.find("accel") != std::string::npos || w.find("string") != std::string::npos) graduals.push_back({q, 1.15});
+                // (a string part's string to play on, src/fingering.h: CC 82)
+                if (const int sw = stringWords(w); sw >= 0 && ((part.program >= 40 && part.program <= 43) || part.program == 110)) {
+                  ctrls.push_back({q, int(pi), 82, uint8_t(sw)});
+                  continue;
+                }
+                // (whole words: plainWords, wordsSay, tempoWords; PJ_MXL_WORDS_WHOLE=0: pieces of words, as before)
+                if (kWholeWords) {
+                  const std::vector<Word> t = plainWords(x.text);
+                  const WordsSay say = wordsSay(t);
+                  if (say.dyn) wedges[pi].push_back({q, -1, say.dyn});
+                  if (say.aTempo) (say.primo ? tempoPrimo : aTempo).push_back(q);
+                  else if (say.gradual > 0) graduals.push_back({q, say.gradual});
+                  double rel = 0;
+                  bool cap = false;
+                  if (say.gradual > 0) continue;  // ("nach und nach langsamer": not a step)
+                  // (a tempo named after the beginning: written as a heading, with a capital)
+                  if (const double r = tempoWords(t, &rel, &cap); r > 0 && (cap || q < 0.01)) wordTempos.push_back({q, r, 0});
+                  else if (rel > 0) wordTempos.push_back({q, 0, rel});
+                  continue;
+                }
+                auto hasTerm = [&](const char* p) {
+                  const size_t n = std::strlen(p);
+                  for (size_t pos = 0; (pos = w.find(p, pos)) != std::string::npos; pos += n)
+                    if (pos == 0 || w[pos - 1] < 'a' || w[pos - 1] > 'z') return true;
+                  return false;
+                };
+                auto hasExactWord = [&](const char* p) {
+                  const size_t n = std::strlen(p);
+                  for (size_t pos = 0; (pos = w.find(p, pos)) != std::string::npos; pos += n) {
+                    const bool pre = pos == 0 || w[pos - 1] < 'a' || w[pos - 1] > 'z';
+                    const bool post = pos + n >= w.size() || w[pos + n] < 'a' || w[pos + n] > 'z';
+                    if (pre && post) return true;
+                  }
+                  return false;
+                };
+                if (hasTerm("cresc")) wedges[pi].push_back({q, -1, 1});
+                else if (hasTerm("dim") || hasTerm("decresc")) wedges[pi].push_back({q, -1, -1});
+                if (hasTerm("a tempo") || hasTerm("tempo i") || hasTerm("tempo primo")) aTempo.push_back(q);
+                else if (hasExactWord("rit") || hasTerm("ritard") || hasTerm("riten") || hasTerm("rall") || hasTerm("allarg") || hasTerm("smorz"))
+                  graduals.push_back({q, 0.8});
+                else if (hasTerm("accel") || hasExactWord("string") || hasTerm("stringend")) graduals.push_back({q, 1.15});
               } else if (x.tag == "metronome" && !(snd && snd->get("tempo"))) {
                 const std::string unit = x.kidText("beat-unit");
                 const double per = x.kidNum("per-minute", 0);
@@ -864,8 +1137,11 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
           if (!chord && !n.grace) { lastStart = pos; lastDur = dur; pos += dur; }
           if (n.rest) {
             if (!n.grace) restSpans.push_back({n.part, n.voice + 100 * n.staff, n.q, n.q + dur});
-            for (const XNode& no : e.kids)
+            for (const XNode& no : e.kids) {
               if (no.tag == "notations" && no.kid("fermata")) fermatas.push_back({n.q, n.q + dur});
+              if (no.tag == "notations" && kCaesura > 0)
+                if (const XNode* a = no.kid("articulations"); a && a->kid("caesura")) caesuras.push_back(n.q + dur);
+            }
             continue;
           }
           for (const XNode& t : e.kids)
@@ -893,7 +1169,12 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
                   else if (a.tag == "tenuto") n.tenuto = true;
                   else if (a.tag == "accent") n.accent = std::max(n.accent, 14);
                   else if (a.tag == "strong-accent") n.accent = std::max(n.accent, 20);
-                  else if (a.tag == "breath-mark" || a.tag == "caesura") n.portato = true;
+                  // (a caesura: a short pause after the note, the time stopped; a breath mark: a small lift, the note
+                  // shortened and the time kept. Before, both were portato. PJ_MXL_CAESURA=0: as before.)
+                  else if (a.tag == "breath-mark" || a.tag == "caesura") {
+                    if (kCaesura > 0) (a.tag == "caesura" ? n.caesura : n.breath) = true;
+                    else n.portato = true;
+                  }
                 }
               } else if (x.tag == "ornaments") {
                 int acc = 99;
@@ -950,6 +1231,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
               PNote& was = notes[o->second];
               was.len = n.q + n.len - was.q;
               was.fermata = was.fermata || n.fermata;
+              was.caesura = was.caesura || n.caesura, was.breath = was.breath || n.breath;
               was.stacc = n.stacc; was.staccatissimo = n.staccatissimo;
               if (!n.tieStart) tieOpen.erase(o);
               continue;
@@ -971,41 +1253,175 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
 
   // The tempo: written marks, then rit. / accel. where nothing is written for them, then the fermatas.
   std::sort(tempos.begin(), tempos.end(), [](const TempoMark& a, const TempoMark& b) { return a.q < b.q; });
-  if (tempos.empty() || tempos[0].q > 0.01) tempos.insert(tempos.begin(), {0, tempos.empty() ? 100.0 : tempos[0].qpm});
+  // (a tempo the words name, Allegro, Adagio, Langsam, più mosso, where no number is written by them (within half
+  // a quarter), at the metre's beat (beatQpm); with no number and no such words anywhere, the movement's title and
+  // the score's printed words ("1. Grave"); and with none of them, a guess from the notes. Before, all these played
+  // at 100 quarters a minute: 10 of the 12 quartet movements in ~/midi/strings, Mozart's K. 458 Adagio at more than
+  // three times its tempo. PJ_MXL_TEMPO_WORDS=0: as before.)
+  std::string tempoFrom;
+  std::map<double, int> wordKind;  // (the tempos from the words: 1 named, 2 a change from the one before)
+  if (knob("PJ_MXL_TEMPO_WORDS", 1) > 0) {
+    auto metreAt = [&](double q) {
+      size_t k = size_t(std::upper_bound(mStart.begin(), mStart.end() - 1, q + 1e-6) - mStart.begin());
+      k = std::min(order.size() - 1, k > 0 ? k - 1 : 0);
+      return std::pair<int, int>(beats[size_t(order[k].m)], beatType[size_t(order[k].m)]);
+    };
+    std::stable_sort(wordTempos.begin(), wordTempos.end(), [](const WordTempo& a, const WordTempo& b) { return a.q < b.q; });
+    const bool numbered = !tempos.empty();
+    bool wordAtStart = false;
+    for (const WordTempo& w : wordTempos) wordAtStart = wordAtStart || (w.rate > 0 && w.q < 0.5);
+    if (!numbered && !wordAtStart) {  // (the titles and the printed words)
+      std::string titles = score->kidText("movement-title");
+      if (const XNode* w = score->kid("work")) titles += " , " + w->kidText("work-title");
+      for (const XNode& c : score->kids)
+        if (c.tag == "credit")
+          for (const XNode& cw : c.kids)
+            if (cw.tag == "credit-words") titles += " , " + cw.text;
+      double rel = 0;
+      bool cap = false;
+      if (const double r = tempoWords(plainWords(titles), &rel, &cap); r > 0 && !order.empty()) {
+        const auto [b, bt] = metreAt(0);
+        tempos.push_back({0, beatQpm(r, b, bt)});
+        char buf[120];
+        std::snprintf(buf, sizeof buf, "; the tempo from the title, %.0f a minute", tempos[0].qpm);
+        tempoFrom = buf;
+      }
+    }
+    // (nothing written: a guess, for an instrumental piece of the Classical or a later era (the guess is fitted on
+    // the quartets in ~/midi/strings): with short notes (32nds, sextuplets: a quarter's sixth or less) for 3 % of its
+    // notes or more, a slow movement, its notes begun at about 2.5 a second (150 / the onsets a quarter, all parts
+    // together: K. 458 iii 34 against some 30 played, op. 18/1 ii 53 against 40-50, K. 80 i 49, Haydn op. 74/1 ii 48
+    // against 48), 30 to 80 a minute; without them a quick one, Allegro at the metre's beat (op. 18/1 i 138 against
+    // some 140, op. 74/1 i 138 against 132, iv 138 against 160, K. 458 ii 128 against 138, iv 138 against 168). The
+    // songs keep 100: their accompaniments' figures say little of their tempo (the Lieder corpus's 1352 written
+    // tempos: a median of 94 whatever the notes). PJ_MXL_TEMPO_GUESS=0: 100.)
+    bool sung = false;
+    for (const Part& p : parts) sung = sung || (p.vocal && !p.skip);
+    std::string composer;
+    if (const XNode* id = score->kid("identification"))
+      for (const XNode& c : id->kids)
+        if (c.tag == "creator" && c.get("type") && std::strcmp(c.get("type"), "composer") == 0) composer = c.text;
+    if (!numbered && !wordAtStart && tempos.empty() && !sung && composerEra(composer) != "baroque" && knob("PJ_MXL_TEMPO_GUESS", 1) > 0 && !order.empty() && mStart.back() > 8) {
+      std::set<long> onsets;
+      size_t all = 0, shorts = 0;
+      for (const PNote& n : notes) {
+        if (n.grace || n.chord || parts[size_t(n.part)].drums) continue;
+        onsets.insert(std::lround(n.q * 96));
+        ++all;
+        shorts += n.len <= 1.0 / 6 + 1e-3;
+      }
+      if (all >= 32) {
+        const double perQ = double(onsets.size()) / mStart.back(), share = double(shorts) / double(all);
+        const auto [b, bt] = metreAt(0);
+        const bool slow = share >= 0.03;
+        // (a quick one with few notes moving, a minuet in quarters (op. 74/1 iii, 1.14 onsets a quarter: 100 against
+        // some 150) or a chorale, nearer 100: Allegro from 2 onsets a quarter, 100 at 1.2 and under)
+        const double x = std::clamp(std::log(perQ / 1.2) / std::log(2 / 1.2), 0.0, 1.0);
+        tempos.push_back({0, slow ? std::clamp(150 / perQ, 30.0, 80.0) : beatQpm(100 * std::pow(1.38, x), b, bt)});
+        char buf[200];
+        std::snprintf(buf, sizeof buf, "; no tempo written: guessed %.0f a minute (%s: %.0f %% of the notes a sixth of a quarter or shorter, %.2f onsets a quarter)",
+                      tempos[0].qpm, slow ? "a slow movement" : "no short notes", 100 * share, perQ);
+        tempoFrom = buf;
+      }
+    }
+    // (then the words' tempos and changes through the piece; a change has the tempo before it to change)
+    int named = 0;
+    double firstWord = 0;
+    for (const WordTempo& w : wordTempos) {
+      bool near = false;
+      double base = -1;
+      for (const TempoMark& t : tempos) {
+        if (std::abs(t.q - w.q) < 0.5) near = true;
+        if (t.q <= w.q + 1e-6) base = t.qpm;
+      }
+      for (const auto& [q, kind] : wordKind)  // (a change written in two parts a little apart: once)
+        if (w.rel > 0 && kind == 2 && std::abs(q - w.q) < 4) near = true;
+      if (near) continue;
+      if (base < 0) base = tempos.empty() || wordKind.count(tempos[0].q) ? 100 : tempos[0].qpm;  // (as the beginning will have it)
+      const auto [b, bt] = metreAt(w.q);
+      const double qpm = w.rate > 0 ? beatQpm(w.rate, b, bt) : base > 0 ? base * w.rel : -1;
+      if (qpm <= 0) continue;
+      tempos.push_back({w.q, qpm});
+      std::stable_sort(tempos.begin(), tempos.end(), [](const TempoMark& a, const TempoMark& c) { return a.q < c.q; });
+      wordKind[w.q] = w.rate > 0 ? 1 : 2;
+      if (named == 0) firstWord = qpm;
+      ++named;
+    }
+    if (named > 0) {
+      char b[160];
+      std::snprintf(b, sizeof b, "; %d tempo%s from the words%s, the first %.0f a minute", named, named == 1 ? "" : "s", numbered ? " beside the numbers" : "", firstWord);
+      tempoFrom += b;
+    }
+  }
+  // (the first tempo written later: from the beginning; one the words name later, from there only, 100 before it)
+  if (tempos.empty() || tempos[0].q > 0.01) tempos.insert(tempos.begin(), {0, tempos.empty() || wordKind.count(tempos[0].q) ? 100.0 : tempos[0].qpm});
   {
     std::vector<TempoMark> add;
     std::sort(graduals.begin(), graduals.end(), [](const Gradual& a, const Gradual& b) { return a.q < b.q; });
-    std::sort(aTempo.begin(), aTempo.end());
+    // (a tempo: back to the tempo before the change; Tempo I: to the first. The change undone: a rit., a più mosso
+    // or such, a tempo named by the words for 8 quarters or less ("Lento" for a bar in Haydn's Sympathy); before, an
+    // a tempo went back to the last tempo written, which a word now may be)
+    std::vector<std::pair<double, bool>> backs;  // (q, to the first)
+    for (double a : aTempo) backs.push_back({a, false});
+    for (double a : tempoPrimo) backs.push_back({a, true});
+    std::sort(backs.begin(), backs.end());
+    auto backTo = [&](double a, bool primo) {
+      if (primo) return tempos[0].qpm;
+      int at = 0;
+      for (size_t i = 0; i < tempos.size(); ++i)
+        if (tempos[i].q <= a + 1e-6) at = int(i);
+      while (at > 0) {
+        const auto k = wordKind.find(tempos[size_t(at)].q);
+        if (k == wordKind.end() || (k->second == 1 && a - tempos[size_t(at)].q > 8)) break;
+        --at;
+      }
+      return tempos[size_t(at)].qpm;
+    };
     for (const Gradual& g : graduals) {
       double end = g.q + 8;
       bool written = false;
       for (const TempoMark& t : tempos) {
-        if (t.q > g.q + 0.01 && t.q < g.q + 8) { written = true; break; }
+        if (t.q > g.q + 0.01 && t.q < g.q + 8 && !wordKind.count(t.q)) { written = true; break; }  // (a number written in it: the rit.'s own)
       }
       if (written) continue;
-      double resume = 1e30;
-      for (double a : aTempo)
-        if (a > g.q) { resume = a; break; }
+      // (resumeQpm: the tempo it goes back to at an a tempo, -2 at a tempo written there, which stands)
+      static const bool kResume = knob("PJ_MXL_RIT_RESUME", 1) > 0;
+      double resume = 1e30, resumeQpm = -1;
+      for (const auto& [a, primo] : backs)
+        if (a > g.q) { resume = a, resumeQpm = backTo(a, primo); break; }
       for (const TempoMark& t : tempos)
-        if (t.q > g.q) { resume = std::min(resume, t.q); break; }
+        if (t.q > g.q) {
+          if (t.q < resume) resume = t.q, resumeQpm = -2;
+          break;
+        }
       end = std::min(end, resume);
       double base = tempos[0].qpm;
       for (const TempoMark& t : tempos)
         if (t.q <= g.q) base = t.qpm;
       for (double q = g.q; q < end - 1e-6; q += 0.25) add.push_back({q, base * (1 + (g.x - 1) * std::min(1.0, (q - g.q + 0.25) / std::max(0.25, end - g.q)))});
-      if (resume < 1e29) add.push_back({resume, base});
+      // (nothing written after it, or written only later than its 8 quarters: back in tempo after them, where they
+      // are not in the piece's last 8 quarters (its end, and a final rit. kept). Before, the rest of the piece stayed
+      // slowed: the calando in bar 86 of K. 458 i made the 197 bars after it, the exposition's repeat and all, 15 %
+      // slower; and a tempo written further on was overwritten by the one before the rit. PJ_MXL_RIT_RESUME=0: as
+      // before.)
+      if (!kResume) {
+        if (resume < 1e29) add.push_back({resume, base});
+      } else if (resumeQpm == -2) {
+        if (end < resume - 1e-6 && end < mStart.back() - 8) add.push_back({end, base});
+      } else if (resume < 1e29) {
+        add.push_back({resume, resumeQpm > 0 ? resumeQpm : base});
+      } else if (end < mStart.back() - 8) {
+        add.push_back({end, base});
+      }
     }
-    for (double a : aTempo) {  // (a tempo: the last tempo written before the change)
+    for (const auto& [a, primo] : backs) {  // (a tempo: the tempo before the change)
       bool has = false;
       for (const TempoMark& t : tempos)
         if (std::abs(t.q - a) < 0.01) has = true;
       for (const TempoMark& t : add)
         if (std::abs(t.q - a) < 0.01) has = true;
       if (has) continue;
-      double base = tempos[0].qpm;
-      for (const TempoMark& t : tempos)
-        if (t.q <= a) base = t.qpm;
-      add.push_back({a, base});
+      add.push_back({a, backTo(a, primo)});
     }
     tempos.insert(tempos.end(), add.begin(), add.end());
     std::stable_sort(tempos.begin(), tempos.end(), [](const TempoMark& a, const TempoMark& b) { return a.q < b.q; });
@@ -1034,13 +1450,31 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       if (q >= f.first - 1e-9 && q < f.second - 1e-9) return kFermata;
     return 1.0;
   };
+  // (a caesura: the time stops for a beat at the tempo (a quarter), 0.3 to 0.8 s, times PJ_MXL_CAESURA; the pause
+  // put into the last 16th of a quarter before it, which hardly a note begins in; a MIDI tempo is 3.6 a minute at
+  // the slowest, the pause at most a second)
+  for (const PNote& n : notes)
+    if (n.caesura) caesuras.push_back(n.q + n.len);
+  std::sort(caesuras.begin(), caesuras.end());
+  caesuras.erase(std::unique(caesuras.begin(), caesuras.end(), [](double a, double b) { return std::abs(a - b) < 0.01; }), caesuras.end());
+  const double kCaesuraW = 1.0 / 16;
+  auto caesuraAt = [&](double q) {
+    for (double c : caesuras)
+      if (q >= c - kCaesuraW - 1e-9 && q < c - 1e-9) return true;
+    return false;
+  };
   std::vector<TempoMark> tmap;  // the tempo actually played, from each point on
   {
     std::set<double> at;
     for (const TempoMark& t : tempos) at.insert(t.q);
     for (const auto& f : fermatas) { at.insert(f.first); at.insert(f.second); }
+    for (double c : caesuras) { at.insert(c - kCaesuraW); at.insert(c); }
     for (double q : at) {
-      const double v = baseQpm(q) / held(q);
+      double v = baseQpm(q) / held(q);
+      if (caesuraAt(q)) {
+        const double pause = kCaesura * std::clamp(60 / v, 0.3, 0.8);
+        v = std::max(3.6, kCaesuraW * 60 / (kCaesuraW * 60 / v + pause));
+      }
       if (tmap.empty() || std::abs(tmap.back().qpm - v) > 1e-9) tmap.push_back({q, v});
     }
   }
@@ -1325,6 +1759,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     } else if (n.stacc || n.staccatissimo) {
       sounding = len * 0.6;
     }
+    if (n.breath) sounding = std::min(sounding, len - std::min(0.25 * len, qAfter(on, 0.15) - on));  // (a breath mark's lift: 150 ms, a quarter of the note at most)
     if (n.orn) {  // (ornaments in about 70 ms notes, at most a third of the note before the principal is held)
       const double s = std::min(qAfter(on, 0.07) - on, len / 3);
       std::vector<int> seq;
@@ -1355,6 +1790,9 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     out.push_back({n.part, on, on + sounding, n.key, n.vel, n.lyric});
   }
   outFrom[notes.size()] = out.size();
+  for (double c : caesuras)  // (what ends at a caesura ends before its pause)
+    for (Out& o : out)
+      if (o.off > c - kCaesuraW + 1e-9 && o.off <= c + 1e-6 && o.on < c - kCaesuraW - 1e-9) o.off = c - kCaesuraW;
   for (size_t i = 0; i < notes.size(); ++i)
     for (size_t k = outFrom[i]; k < outFrom[i + 1] && k < out.size(); ++k) out[k].line = notes[i].line, out[k].staff = notes[i].staff;
   // The words of a line that has none (a hymn's words stand once, under the soprano; the men's staff has none): each
@@ -1371,15 +1809,38 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       for (size_t k : idx) w += !out[k].lyric.empty();
       return w;
     };
+    // (who gives: a line with words on half the share of the notes the most worded line has, or more; who takes: a
+    // line with less, its own words kept where it has them. Before, a line with words on a fifth of its notes gave
+    // and took none: in Abide with me the tenor, with the editor's note and a later verse under the men's staff on
+    // a fifth of its notes, sang no hymn words, and the two bass lines took its few as theirs, all three "~ ~ ~"
+    // and turned down as wordless backing. And of the givers the one sharing the most of the line's onsets (the
+    // homophony of a hymn: its words are every voice's), then the nearest. PJ_MXL_LEND_SHARE=0: as before.)
+    static const bool kShare = knob("PJ_MXL_LEND_SHARE", 1) > 0;
+    double most = 0;
+    for (auto& [id, idx] : lineOut) most = std::max(most, double(worded(idx)) / double(std::max<size_t>(1, idx.size())));
+    auto gives = [&](const std::vector<size_t>& idx) {
+      const double share = double(worded(idx)) / double(std::max<size_t>(1, idx.size()));
+      return worded(idx) >= 4 && (kShare ? share >= 0.5 * most && share >= 0.2 : share >= 0.2);
+    };
     std::vector<std::pair<int, int>> givers;
     for (auto& [id, idx] : lineOut)
-      if (worded(idx) >= 4 && worded(idx) >= 0.2 * idx.size()) givers.push_back(id);
+      if (gives(idx)) givers.push_back(id);
+    auto together = [&](const std::vector<size_t>& mine, const std::vector<size_t>& theirs) {  // (the share of mine begun with one of theirs)
+      std::set<long> at;
+      for (size_t k : theirs) at.insert(std::lround(out[k].on * 48));
+      size_t n = 0;
+      for (size_t k : mine) n += at.count(std::lround(out[k].on * 48)) > 0;
+      return double(n) / double(std::max<size_t>(1, mine.size()));
+    };
     for (auto& [id, idx] : lineOut) {
-      if (givers.empty() || worded(idx) >= 0.2 * idx.size()) continue;  // (a few of its own: a note shared with the voice above)
+      if (givers.empty() || (kShare ? gives(idx) : worded(idx) >= 0.2 * idx.size())) continue;  // (a few of its own: a note shared with the voice above)
       std::pair<int, int> from = givers[0];
       auto far = [&](const std::pair<int, int>& g) { return 10 * std::abs(g.first - id.first) + std::abs(g.second - id.second); };
-      for (const auto& g : givers)
-        if (far(g) < far(from)) from = g;
+      double best = kShare ? together(idx, lineOut[from]) : 0;
+      for (const auto& g : givers) {
+        const double t = kShare ? together(idx, lineOut[g]) : 0;
+        if (t > best + 0.05 || (std::abs(t - best) <= 0.05 && far(g) < far(from))) from = g, best = std::max(best, t);
+      }
       std::vector<size_t> give;
       for (size_t k : lineOut[from])
         if (!out[k].lyric.empty()) give.push_back(k);
@@ -1633,7 +2094,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       *log += b;
     }
     std::snprintf(b, sizeof b, "; %d syllables, %zu fermatas, %zu tempo changes", lyrics, fermatas.size(), tmap.size());
-    *log += b;
+    *log += b + tempoFrom;
     for (size_t pi = 0; pi < parts.size(); ++pi)
       if (partLines[pi] > 1) {
         std::string who;

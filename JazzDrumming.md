@@ -273,3 +273,69 @@ built yet.
 5. A slowing ending: the sweep given up, swells under the last notes.
 6. Breaks: lifting the sweep for a soloist's pickup, and the way back in on the "and" of 4.
 7. Section 4: the swirl dropped for breaks, soft singing, bass solos, stops and the bridge.
+
+- **The swoosh 2 dB softer, two hits a turn, the trio's bass (2026-12-11, the owner).** "the jazz swoosh is 2 db too loud":
+  `PJ_SNARE_SWOOSH_DB` (-2.5) scales all a lying, drawn brush gives (its press on the head and the wire ends' hiss,
+  `Brush::setRestSound`, `heard()`); the strokes as they were. The head answers back, so -2.5 of gain is -2.0 heard (the swirl
+  alone at 80 / 120 / 170 a minute: -1.9 / -2.1 / -2.0). Not by a lighter hand: that fell 2.0 dB at 120 but 3.0 at 170, its
+  grain changing. "the brushes should hit on two places of the circular jazz swoosh roughly 180 degrees of in phase": a
+  second pull `PJ_SNARE_PULL2AT` (0.5) of a turn after the first, as strong (`PJ_SNARE_PULL2` 1; 0: one, as before), both
+  x0.7 as wide (`PJ_SNARE_PULL2WIDE`) and x1.75 as strong (`PJ_SNARE_PULL2GAIN`): the swirl's swell once a turn -18 dB, twice
+  a turn -4 dB against the one pull's once (it was -9), the level +0.1 dB. "make the double bass in jazz trio (piano, drums,
+  upright bass) -- 3 db louder": `PJ_TRIO_BASS_DB` (3) on a jazz file whose parts are pianos, the upright and the drums alone
+  (`gJazzTrio`, from the whole file; Autumn Leaves +3.00 dB, goodbait with its guitar unchanged). Listening:
+  `listen/1211/swoosh/goodbait-hits{1,2}-{drums,full}.wav` (0:38 on, 32 s; both -2 dB). Heard 2026-12-12: "this sounds better" (hits2): two hits stay the default.
+- 2026-12-12, the brushes by the owner's notes (four pasted guides and the owner's own words), all defaults, each with its knob
+  to go back:
+  - **Circles** (`PJ_SNARE_CIRCLES` 1; src/rideplan.cc swirlTurn, src/snareinst.cc): "you typically play two or four slaps per
+    full circle, rather than just one"; the left hand "roughly one full rotation every two beats". A ballad's circle a bar
+    (up to 5 s), its two pulls on 2 and 4; medium and up a circle in two beats, a strong pull on 2 and 4 and a light one on 1
+    and 3 (`PJ_SNARE_PULL13` 0.4); a waltz's a bar at every tempo, one pull on 2; a beat or less (cut where a slow tempo asks)
+    two alike, as heard on goodbait ("this sounds better"). goodbait's swirl now `hhhh…` (was `qqqq…`). The swirl alone, its
+    swell at half the beat rate (2 and 4): -7 dB at 80, 120 and 170 a minute; at the beat rate -17 / -10 / -12.
+  - **On its own weight** (`PJ_SNARE_LIE` 1, `_LIE_N` 0.25 N): "swooshing brush is not pushed towards the membrane but is there
+    more or less on its own weight, perhaps a bit of the weight of the hand". The circling hands lie with 0.25 N (x0.85..1.15 by
+    the dynamics, a little by the turn), never pressed into the pull: the beat in the circle is the speed alone (its swell on 2
+    and 4 1-3 dB less than with the press). What the press did for the loudness is the sound's gain, as load^0.84
+    (`_LIE_EXP`): the swirl alone at 80 / 120 / 170 within 0.4 dB. (The pressed loads were 0.08-0.2 N, peaks 0.28.)
+  - **The 20-degree lie** (`PJ_SNARE_LIE_DEG` 20, `Brush::setLie`): "the angle between the brush and the drum membrane can be
+    20 degrees" (a pasted guide: 10-15). The far ends hang lowest, by the fan's 4 cm along the wires at the angle, 0.14 of it
+    left by the wires' bend (2 mm, as the random spread before), each a little off the line. +1.0 / +1.25 / +1.6 dB at 80 /
+    120 / 170 (more ends together on the head), `PJ_SNARE_LIE_DB` -1.3 taking it back. The snare's brushes only; the cymbals'
+    and toms' as before.
+  - **Flicks** (`PJ_SNARE_FLICK` 1, `Brush::flick`): "when you hit the drum with a brush, you want the brush to naturally
+    rebound from the membrane about 2 cm up"; "it doesn't need to be hit hard but can be a bit of a whipping motion but still
+    gentle"; "don't try to mute the sound by pressing into the drum but keep brushes without much pressure on the tip". Every
+    stroke not drawn on (taps, slaps, the flat ones, the ballad's) follows through 0.4 of its old press (`_FLICK_FOLLOW`), does
+    not stay, and rises at sqrt(2 g 0.02 m) = 0.63 m/s (`PJ_SNARE_REBOUND`); the drawn sweeps' press 0.4 too. Strokes alone
+    peak within 0.5 dB of before (`_FLICK_GAIN` 1).
+  - **Snares off in a trio** (`PJ_SNARE_BRUSH_WIRES` -1; `jazzTrioFile()`, src/band.cc): "some drummers remove snare wires
+    from the snare drum when they play with brushes -- 'this improves articulation'". The strainer (`Snare::setWires`, unused
+    before) off for the brushed snare when the file is pianos, the upright and the drums alone; on with more players. 0: always
+    off; 1: always on.
+  - Not done from the guides: the right hand playing the ride's figure on the snare (taps on the beats, sweeps on the and of 2
+    and 4); the waltz's broad sweep on 1 (the first guide: the accent on 2, kept); linear strokes for straight eighths and bossa;
+    the right hand's whispers in a ballad.
+  Listening: `listen/1212/brushes/{goodbait,romantic,miyako}-{before,after}.wav` (before: all five knobs back).
+  Heard: "after got better in swooshing". Then: "let's go to 15 degrees from the long guide then, build the right hand playing
+  the ride pattern on the snare, straight strokes instead of circles for straight eighths and bossa, and the right hand's soft
+  whispers in ballads".
+- 2026-12-12, later. "upright bass can be 0.5 db lower in volume": `PJ_JAZZ_BASS_DB` (-0.5) on the double bass in a jazz band's
+  file (the trio's +3 with it: +2.5); goodbait's bass -0.50 dB. "ride symbal could be 1 db lower": `PJ_JAZZ_RIDE_DB` (-1) in
+  src/drumkit.cc drumLevelDb (the drums' gains are not the parts' gmGain), in a jazz piece or band; goodbait's ride -1.00 dB.
+  Then the four asked from the guides:
+  - **15 degrees** (`PJ_SNARE_LIE_DEG` 15): the swirl alone +2.1 / +2.6 / +2.9 dB at 80 / 120 / 170, `PJ_SNARE_LIE_DB` -3.2
+    taking it back: -0.6 / 0.0 / +0.5 dB against the circled swirl of 2026-12-11.
+  - **The ride's pattern on the snare** (`PJ_SNARE_RIDEON` 1, src/midifile.cc after planGrooves): with the brushed snare (Brush
+    or Jazz kit), from 90 a minute, in the 8 bars no louder than the piece's middle phrase, the ride's strokes (51, 59) become
+    right-hand taps (38) at x0.55 of their velocity (`_RIDEON_VEL`), the skip x0.8 of that, drawn on as each tap is; the left
+    hand's sweep goes on under them. goodbait `ssss--s----sssss---s` (285 strokes); Blue Bossa, Desafinado too (their straight
+    eighths: the guide's "short taps (eighth notes)").
+  - **Lines for straight time** (`PJ_SNARE_STRAIGHT` 1; SongClock::straight: straight eighths, a Latin groove in straight
+    eighths (not the loose Latin reading alone: it took goodbait), or the director's count under 30 % of the off-beats swung,
+    `Direction::swingShare`; Carnival 8 %, Inasent 17 %; these files' Blue Bossa and Desafinado are played swung, 90 / 78 %): the left hand there
+    and back in a line (the wipe, its bow 0.08), a stroke a quarter note (a turn two beats), a pull in each.
+  - **A ballad's whispers** (`PJ_SNARE_WHISPER` 1, `_DB` -8): between the slaps the right hand draws a short stroke inward from
+    the right of the head on each triplet (each eighth in straight time), over 0.7 of it, lifted for the rest, on the brush's
+    weight. Printed: "(the brushes: a ballad's hands from ... s ...)". Inasent from 8.3 s.
+  Listening: `listen/1212/brushes2/{goodbait,carnival,inasent}-{before,after}.wav` (before: these off, 20 degrees).

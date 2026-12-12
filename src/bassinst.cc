@@ -1,4 +1,5 @@
 #include "bassinst.h"
+#include "sullevels_data.h"
 #include "heard.h"
 
 #include <algorithm>
@@ -399,17 +400,18 @@ float BassModel::sample() {
   last_ = bass_.sample(float(testDp_));  // (tests: a force on the bridge's bass foot)
   testDp_ = 0;
   // (A mezzo-forte pluck peaks near 0.1; the bow gives the string far more.)
-  const float g = bowed_ ? 1.0f : 0.7f;
+  rideG_ += 0.004f * (rideTo_ - rideG_);  // (setRideGain: ~5 ms)
+  const float g = (bowed_ ? 1.0f : 0.7f) * rideG_;
   side_.push_back(g * float(outScale()) * bass_.side());
   const int nb = bass_.dipoleParts(), nk = dipoleParts();
   float d[kDirParts] = {};
   for (int k = 0; k < nb; ++k) d[k] = g * float(outScale()) * bass_.dipole(k);
   float whole = last_;
-  if (eqOn_) {  // (the felt bank's correction: the same on everything the body sends out)
+  if (eqOn_ && !bodyOut()) {  // (the felt bank's correction: the same on everything the body sends out)
     whole = eq(0, whole);
     for (int k = 0; k < nb; ++k) d[k] = eq(1 + k, d[k]);
   }
-  if (beam_[0] > 0) {  // (the top's highs: two bands off the sound heard all round, into the beam parts 8 and 9)
+  if (beam_[0] > 0 && !bodyOut()) {  // (the top's highs: two bands off the sound heard all round, into the beam parts 8 and 9)
     bs_[0] += bl_[0] * (whole - bs_[0]);
     bs_[1] += bl_[1] * (whole - bs_[1]);
     const float b1 = bShare_ * (bs_[1] - bs_[0]), b2 = bShare_ * (whole - bs_[1]);
@@ -622,6 +624,7 @@ void BassPlayer::noteOn(int midi, int velocity) {
     thumpNext_ = false;
     static const double kThump = knob("PJ_BASS_THUMP", 0.8);
     m_.bass().thump(kThump * lastDepth_ * 1000 * (1 + 0.1 * urand()), 0.007 * (1 + 0.15 * urand()));
+    touched(midi, -1, 0, open_, 4, lastPlayed_, BassTouch::kThump);
     return;
   }
   const bool dead = deadNext_;  // (planBassChoices)
@@ -660,6 +663,7 @@ void BassPlayer::noteOn(int midi, int velocity) {
       if (plan.shift != 0) { shiftIn_[s] = plan.shiftIn; shiftSecs_[s] = plan.shiftSecs; shiftTo_[s] = semis + int(plan.shift); }
       note_ = midi;
       blowing_ = true;
+      touched(midi, s, semis, open_, 4, lastPlayed_, plan.how == BassStroke::kSlide ? BassTouch::kSlide : BassTouch::kSlur);
       return;
     }
   }
@@ -680,6 +684,7 @@ void BassPlayer::noteOn(int midi, int velocity) {
     key_[s] = midi;
     since_[s] = 0.1;  // (the vibrato goes on)
     note_ = midi;
+    touched(midi, s, semis, open_, 4, lastPlayed_, BassTouch::kSlide);
     return;
   }
   const BassOrn* orn = dead ? nullptr : ornNow(midi);
@@ -699,6 +704,7 @@ void BassPlayer::noteOn(int midi, int velocity) {
     if (midi > open_[ls]) hand_ = midi - open_[ls];
     note_ = midi;
     blowing_ = true;
+    touched(midi, ls, midi - open_[ls], open_, 4, lastPlayed_, BassTouch::kSlur);
     return;
   }
   // Above G4: harmonics. A natural one where an open string has it (its
@@ -855,6 +861,7 @@ void BassPlayer::noteOn(int midi, int velocity) {
     say(stderr, "bass pluck key %d vel %d %s depth %.2f mm angle %.2f where %.3f keydb %+.1f\n", midi, velocity,
         finger == 3 ? "thumb" : finger == 4 ? "flat" : finger == 2 ? "stacked" : finger == -1 ? "tips" : finger == 0 ? "index" : "middle",
         depth * 1000, angle, where, keyed ? keyDb_ : 0.0);
+  touched(midi, s, semis, open_, 4, finger, harmonic ? BassTouch::kHarmonic : dead ? BassTouch::kDead : slapped ? BassTouch::kSlap : BassTouch::kPluck);
   if (harmonic) {  // a fingertip near the bridge; the other hand's finger touches
     b.pluck(s, semis ? b.openLength(s) / std::exp2((semis + b.spec().openFlat[s]) / 12.0) : 0, 1.3 * depth, 0.085 + 0.01 * urand(), 0.05, 0);
     b.touch(s, harmonic);
@@ -986,7 +993,7 @@ void BassPlayer::render(float* out, int n) {
       // the knob's), and it settles into each note from a little below.
       // (the second of a pair blooming: its own narrow vibrato, from 80 ms, ~12 c)
       const double soon = vibSoon_[s] ? 12 / 230.0 * std::clamp((since_[s] - 0.08) / 0.15, 0.0, 1.0) : 0.0;
-      const double vib = 230 * (vibOrWheel() * in + soon + 0.3 * std::max(0.0, breathCtl_)) * vibW_.im();
+      const double vib = 230 * vibOut() * (vibOrWheel() * in + soon + 0.3 * std::max(0.0, breathCtl_)) * vibW_.im();
       m_.bass().bend(s, key_[s] > open_[s] && !harm_[s] ? vib + 200 * roll_ - scoop_[s] * std::exp(-since_[s] / 0.05) : 0.0);
     }
     // The strings' height over the fingerboard, the air knob: at its rest and
@@ -1055,6 +1062,37 @@ const char* BowPlayer::bowPlaceName(double brightness) {
 
 BowPlayer::BowPlayer(BassModel& m) : BassPlayer(m), wait_(m.bass().spec().pizzWait), waitOwn_(wait_), stop_(stopHand(inst_.name)) {
   setDoubleStops(2);
+  if (const char* t = std::getenv("PJ_BOW_RIDE_TEST")) setLevelRide(std::atof(t));
+  {
+    const std::string n = inst_.name;
+    sulInst_ = n == "violin" || n == "fiddle" ? 0 : n == "viola" ? 1 : n == "cello" ? 2 : -1;
+    m_.bass().setHighVeil(sulInst_ >= 0);
+  }  // (tests: -seq, -note played at a ride, dB)
+}
+
+// The bow's own fall of level (dB, > 0) when its keys are played at the ride's velocity, the ride given as the velocity's
+// ratio in dB on 35 dB a decade (setLevelRide). Measured 2026-12-10 (PJ_BOW_RIDE_TEST 0, -10, -20, -30, PJ_BOW_RIDE_COMP=0,
+// -seq at velocity 110, 0.8 .. 2.3 s of a held note, five keys a string's octave apart over each instrument, averaged):
+// not one slope: it flattens towards pianissimo, the bow's least speed (5 cm/s) and the landing taking over; the keys
+// themselves scatter +-4 dB about it, as their velocities' own rows do. Past -30 the last step's slope.
+double BowPlayer::rideDrop(double db) const {
+  if (pizzOnly_) return -db * 33.3 / 35;  // (the pull's depth: General MIDI's curve, pizzKey)
+  static const double kViolin[4] = {0, 8.8, 13.9, 17.4}, kViola[4] = {0, 8.6, 16.5, 20.3}, kCello[4] = {0, 10.4, 17.4, 21.0},
+                      kBass[4] = {0, 9.6, 14.6, 16.9};
+  const std::string n = inst_.name;
+  const double* t = n == "violin" || n == "fiddle" ? kViolin : n == "viola" ? kViola : n == "cello" ? kCello : kBass;
+  const double x = std::max(0.0, -db / 10);  // (0 .. 3 the table's steps; a ride up: its first step's slope)
+  if (db > 0) return -t[1] * db / 10;
+  const int i = std::min(2, int(x));
+  return t[i] + (t[i + 1] - t[i]) * (x - i);
+}
+
+void BowPlayer::setLevelRide(double db) {
+  static const double kShare = knob("PJ_BOW_RIDE", 0.6);
+  static const bool kComp = knob("PJ_BOW_RIDE_COMP", 1) > 0;
+  if (kShare <= 0) return;
+  rideR_ = std::clamp(fastPow(10.0, kShare * db / 35), 0.1, 1.3);
+  m_.setRideGain(kComp ? float(fastPow(10.0, rideDrop(35 * std::log10(rideR_)) / 20)) : 1.0f);
 }
 
 void BowPlayer::setDoubleStops(int mode) {
@@ -1064,6 +1102,7 @@ void BowPlayer::setDoubleStops(int mode) {
 
 void BowPlayer::seed(unsigned s) {
   BassPlayer::seed(s);
+  noteVoice_ = s;
   graceRng_.reseed(streamSeed(Stream::kBowGrace, s));
   vib_.seed(s);
   vib_.rateMul = 1 + 0.08 * urand();
@@ -1076,6 +1115,21 @@ void BowPlayer::seed(unsigned s) {
 // 12 % either way: 5.3 to 6.7 Hz on a violin; its depth 30 %; beginning up to 0.15 s later), or
 // draw the bow alike (speed and pressure 10 %). Each is somewhere else in its bow, so the
 // section's bow changes never fall together.
+// A seat's place among its section's (0, 1, 2 ... as they sit, two to a stand): its share of the bow where its strokes
+// begin (each stand's second player half a bow from the first; the stands by the golden ratio's turns, so any number of
+// them spread evenly: 0, 0.62, 0.24, 0.85 ...).
+void BowPlayer::stand(int index, std::shared_ptr<TurnBoard> board) {
+  const double desk = std::fmod((index / 2) * 0.6180339887498949, 1.0);
+  standPhase_ = std::fmod(desk + (index % 2 ? 0.5 : 0.0), 1.0);
+  standIdx_ = index;
+  board_ = std::move(board);
+  if (board_ && int(board_->last.size()) <= index) board_->last.resize(size_t(index) + 1, -1e9);
+}
+
+void BowPlayer::blockStart() {
+  if (board_ && standIdx_ >= 0 && standIdx_ < int(board_->last.size())) board_->last[size_t(standIdx_)] = lastTurnS_;
+}
+
 void BowPlayer::vary(unsigned seat) {
   Rng r(streamSeed(Stream::kBowSeat, seat));
   auto u = [&]() { return r.sym(); };  // -1 .. 1
@@ -1157,6 +1211,11 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   const bool wasOn = on_[s];  // (the bow on this string as the key came: the finger fall's)
   if (ds_[s]) dropStop(s);  // (a string anew: a double stop's again only if its caller says so)
   const int semis = stopNote - open_[s];
+  sulKey_[s] = midi == sulPendKey_ && s == sulPend_ && !harmonic ? midi : -1;
+  {
+    static const bool kLog = std::getenv("PJ_BOW_LOG") != nullptr;  // (tests: each stroke's string)
+    if (kLog) say(stderr, "stroke key %d string %d semis %d%s\n", midi, s, semis, newStroke ? " new" : "");
+  }
   // (A stiff string's harmonics run sharp: the hand stops an artificial one
   // ~7 c lower, by ear.)
   b.finger(s, harmonic ? (semis ? b.openLength(s) / std::exp2((semis + b.spec().openFlat[s] - 0.07) / 12.0) : 0) : stopLength(b, s, semis));
@@ -1169,6 +1228,7 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   since_[s] = 0;
   harm_[s] = harmonic != 0;
   vel_[s] = velocity;
+  rideV0_[s] = rideR_;
   body_[s] = curBody_ > 0 ? curBody_ : velocity, bodyT_[s] = 0;
   on_[s] = true;
   strokeT_[s] = newStroke ? 0 : 0.5;
@@ -1180,7 +1240,10 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   {  // (the bell, PJ_BELL_CLASSICAL (0.3; the owner, 2026-12-09: "there are other classical pieces with different kinds of bowing, this is more for baroque"): the Classical player's stroke shaped as the Baroque one, a little less)
     static const double kBellClassical = knob("PJ_BELL_CLASSICAL", 0.3);
     const long era = cued_ ? std::lround(cue_.v[kCueEra]) : 0;
-    bell_ = !kBaroqueStroke ? 0.0 : era == 1 ? 1.0 : era == 2 ? kBellClassical : 0.0;
+    // (PJ_BELL_UNCUED: the bell of a stroke whose era no director tells (a file played literally, PJ_DIRECTOR=0:
+    // nuotintaja's renders, whose held notes fell 1 dB/s against the recording's 25); 0: none, as before)
+    static const double kBellUncued = knob("PJ_BELL_UNCUED", 0.0);
+    bell_ = !kBaroqueStroke ? 0.0 : era == 1 ? 1.0 : era == 2 ? kBellClassical : kBellUncued;
   }
   if (newStroke) fallT_ = 0, fallLen_ = bowLeft_ > 0 ? bowLeft_ : cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 0.5;
   // (a slurred stroke, more notes under this bow (kCueBowLeft over this note's own, or bound to the next: kCueLegato),
@@ -1261,7 +1324,7 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   static const double kGrace = knob("PJ_BOW_GRACE", 1);
   graceT_[s] = 0;
   graceHeard_[s] = false;
-  if (newStroke) earStep_[s] = 0;  // (the ear's trial begins anew with the stroke)
+  if (newStroke) earStep_[s] = 0, earOff_[s] = earWay_[s] = 0;  // (the ear's trial begins anew with the stroke)
   if (kGrace > 0 && newStroke && !harmonic && legno_ == 0 && velocity < 100 && !(cued_ && cue_.v[kCueAccent] >= 0.5)) {
     const double own = cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 0.5;
     static const double kPlain = knob("PJ_BOW_GRACE_PLAIN", 0.25);
@@ -1385,6 +1448,10 @@ void BowPlayer::unkeep(int s) {
 // key released while it still waits is plucked at its time.
 void BowPlayer::noteOn(int midi, int velocity) {
   if (midi < inst_.lo || midi > inst_.hi) return;
+  if (rideR_ != 1) {  // (the ride played: the key at its level, its body too: setLevelRide)
+    velocity = std::clamp(int(std::lround(velocity * rideR_)), 1, 127);
+    if (nextBody_ > 0) nextBody_ = std::clamp(int(std::lround(nextBody_ * rideR_)), 1, 127);
+  }
   if (pizzOnly_) { pizzKey(midi, velocity); return; }
   if (pizzSwitch_) {
     pizzDown_[midi] = true;
@@ -1584,6 +1651,7 @@ void BowPlayer::pizzKey(int midi, int velocity) {
   since_[st] = 0;
   harm_[st] = false;
   vel_[st] = velocity;
+  rideV0_[st] = rideR_;
   if (semis > 0) hand_ = semis;
   lastString_ = st;
   lastVel_ = velocity;
@@ -1629,6 +1697,17 @@ bool BowPlayer::slurWay(int from, int to, int velocity, double sounded) {
   if (!slurGesture(calibName(inst_.name), from, to, dyn, &gesture_, sounded) || gesture_.fails) return false;
   sinceSlur_ = 0;
   return true;
+}
+
+// The plan's one string for this key (sulNext), taken: false if none waits for it.
+bool BowPlayer::takeSul(int midi, int& s, float& slide) {
+  for (Sul& q : sul_)
+    if (q.key == midi && q.age < 0.6) {
+      s = q.s, slide = q.slide;
+      q = Sul{};
+      return true;
+    }
+  return false;
 }
 
 // A string the plan names for a key: it has the key under its highest stop, and no other key sounds on it.
@@ -1943,11 +2022,32 @@ bool BowPlayer::joinKey(int midi, int velocity, int planS) {
 void BowPlayer::strike(int midi, int velocity) {
   static const double glideVel = knob("PJ_GLIDEVEL", 45), dvGlide = knob("PJ_DVGLIDE", 30);
   Bass& b = m_.bass();
+  // (PJ_NOTE_SEEDS: each stroke's noise and draws by its own time, so one note's change leaves the next notes as they
+  // were: a velocity 1 off on one violin note re-rolled the section to the piece's end, 3 dB rms in semitone bands,
+  // through any rest (nuotintaja, 2026-12-11). 0: the streams run on, as before)
+  static const bool kNoteSeeds = knob("PJ_NOTE_SEEDS", 0) > 0;
+  if (kNoteSeeds) {
+    const unsigned t = unsigned(std::lround(clockS_ * 100)) & 0xffff, v = noteVoice_ & 0xffff;
+    b.noteSeed(t);
+    graceRng_.reseed(streamSeed(Stream::kBowNoteDraws, v, t, 0));
+    dsRng_.reseed(streamSeed(Stream::kBowNoteDraws, v, t, 1));
+    if (seated_) seatRng_.reseed(streamSeed(Stream::kBowNoteDraws, v, t, 2));
+    m_.noteSeed(v, t);
+    rng_.reseed(streamSeed(Stream::kBowNoteDraws, v, t, 4));
+  }
   down_[midi] = true;
   order_[midi] = ++clock_;
   // (the director's plan for this key, -play: its string, its joining the strings sounding)
   const int planS = dsMode_ > 0 ? nextString_ : -1;
   bool join = dsMode_ > 0 && nextJoin_;
+  int sulS = -1;  // (one string for the phrase, sulNext: the string, the slide into the key)
+  float sulSlide = 0;
+  const bool sul = takeSul(midi, sulS, sulSlide);
+  sulPendKey_ = sul ? midi : -1, sulPend_ = sul ? sulS : -1;
+  {
+    static const bool kLog = std::getenv("PJ_BOW_LOG") != nullptr;  // (tests)
+    if (kLog && sul) say(stderr, "sul key %d on string %d, slide %.3f s\n", midi, sulS, double(sulSlide));
+  }
   nextString_ = -1;
   nextJoin_ = false;
   int sounding = 0;
@@ -2101,6 +2201,7 @@ void BowPlayer::strike(int midi, int velocity) {
     const bool wasHarm = harm_[from];
     key_[from] = -1;
     place(s, midi, stopNote, harmonic);
+    if (sul && planOk(sulS, midi)) s = sulS, stopNote = midi, harmonic = 0;
     const bool rings = barioPlace(s, stopNote, harmonic) && s != from;
     if (s == from && !harmonic && !wasHarm) {
       // The left hand alone: a finger down or up, a shift for a wider step;
@@ -2109,11 +2210,19 @@ void BowPlayer::strike(int midi, int velocity) {
       const bool slide = velocity <= glideVel && velocity - lastVel_ <= -dvGlide;
       const bool way = !slide && slurWay(old, midi, velocity, sinceAny_);
       crossed_ = false;
+      const bool sulSlid = sul && sulSlide > 0 && !slide;  // (the plan's expressive slide: its own time)
       b.setLength(s, stopLength(b, s, semis),
-                  slide ? 0.07 + 0.022 * step : (step <= 4 ? 0.018 : 0.03 + 0.004 * step) / (way ? std::max(0.2f, gesture_.fingers) : 1));
+                  sulSlid ? double(sulSlide)
+                  : slide ? 0.07 + 0.022 * step : (step <= 4 ? 0.018 : 0.03 + 0.004 * step) / (way ? std::max(0.2f, gesture_.fingers) : 1));
+      if (sulSlid) {
+        slideS_ = s, slideT_ = 0, slideDur_ = sulSlide;
+        // (a slide in the old bow: the bow turns as the finger arrives, unless the plan slurs the two)
+        turnAfterSlide_ = !(cued_ && std::lround(cue_.v[kCueJoin]) == 1);
+      }
       key_[s] = midi;
+      sulKey_[s] = sul && s == sulS ? midi : -1;
       since_[s] = std::min(since_[s], 0.25);  // (the vibrato eases back in)
-      if (!slide) vel_[s] = velocity, body_[s] = curBody_ > 0 ? curBody_ : velocity, bodyT_[s] = 0;
+      if (!slide) vel_[s] = velocity, rideV0_[s] = rideR_, body_[s] = curBody_ > 0 ? curBody_ : velocity, bodyT_[s] = 0;
       if (ftrem && !slide) {  // (the finger's own sound: down, a hammer at the new stop; up, the old stop plucked lifting)
         const double was = stopLength(b, s, old - open_[s]), now = stopLength(b, s, semis);
         if (midi > old) b.tap(s, 0.00015, 0.004, 0.0, true);
@@ -2176,6 +2285,7 @@ void BowPlayer::strike(int midi, int velocity) {
     else if (kStacc && asks(2) && ownLen < 0.3 && sinceOff_ >= 0.02 && sinceOff_ < 0.12 && lastOwn_ >= 1.8 * ownLen) keepBow_ = true;
   }
   lastOwn_ = ownLen;
+  if (!chord) saveLen_ = cued_ && cue_.v[kCueNoteLen] > 0 ? double(cue_.v[kCueNoteLen]) : ownLen;  // (bow economy: the first key's length)
   if (!chord && !keepBow_) {  // a new stroke: the other way (after a rest: a down-bow)
     const bool rested = sinceAny_ > 1.0;
     // (the bowing planned, src/bowing.h: the way the director's cue says, a section's players all alike; the same way
@@ -2186,7 +2296,12 @@ void BowPlayer::strike(int midi, int velocity) {
     travel_ = 0;
     if (seated_) {  // (one of a section: anywhere in the first 3/4 of its bow, and either way)
       const double x = seatRng_.unit();
-      travel_ = 0.75 * x * seatBow_ * m_.bass().spec().bowLength;
+      // (staggered: where in its bow each player's stroke begins is its own share of the section's (standPhase), a
+      // little loose each stroke, so that on a held note the section's bow changes fall evenly apart and never two of a
+      // stand together; PJ_BOW_STAGGER 0: each anywhere, drawn anew each stroke, as before 2026-12-11)
+      static const bool kStagger = knob("PJ_BOW_STAGGER", 1) > 0;
+      const double at = kStagger && standPhase_ >= 0 ? standPhase_ + 0.04 * seatRng_.sym() : x;
+      travel_ = 0.75 * (at - std::floor(at)) * seatBow_ * m_.bass().spec().bowLength;
       if (rested && x >= 0.5 && !planned) dir_ = -1;
     }
     // Where on the hair (the elastic bow): the bow goes on from where the last stroke left it; after
@@ -2215,7 +2330,13 @@ void BowPlayer::strike(int midi, int velocity) {
     }
   }
   place(s, midi, stopNote, harmonic);
+  if (sul && !chord && planOk(sulS, midi)) s = sulS, stopNote = midi, harmonic = 0;
   barioPlace(s, stopNote, harmonic);
+  // (a planned slide into a new stroke on the string the last note was stopped on, the bow changing as the finger
+  // slides: from that stop, over the slide's time)
+  const bool sulSlid = sul && sulSlide > 0 && !chord && s == lastString_ && !harm_[s] && midi > open_[s] && b.length(s) < b.openLength(s) - 1e-4 &&
+                       sinceOff_ < 0.15;
+  const double sulFrom = b.length(s);
   // A double stop (setDoubleStops): on the planned string; or, a second key with one just begun,
   // the two fingered as one hand stops them (src/stops.h), the first moved to its string if the
   // chord wants it elsewhere (it has only just begun); a third or fourth key where place() puts it.
@@ -2244,6 +2365,10 @@ void BowPlayer::strike(int midi, int velocity) {
   }
   if (on_[s]) b.damp(s, 60);
   start(s, midi, stopNote, harmonic, velocity, true);
+  if (sulSlid && !stop) {
+    b.slideFrom(s, sulFrom, sulSlide);
+    slideS_ = s, slideT_ = 0, slideDur_ = sulSlide;
+  }
   // Spiccato (PJ_SPICCATO, on the elastic bow's stage 2): a fast passage of short, detached notes
   // (the last key let go within 0.16 s and before this one, this one within 0.25 s of it: four or
   // more notes a second) is played off the string: the bow thrown at the string for each note at
@@ -2417,6 +2542,15 @@ void BowPlayer::render(float* out, int n) {
     sinceAny_ += bdt;
     lastOn_ += bdt;
     sinceSlur_ += bdt;
+    clockS_ += bdt;
+    if (turnAfterSlide_ && slideT_ < slideDur_ && slideT_ + bdt >= slideDur_) {  // (the slide's bow change: sulNext)
+      dir_ = -dir_;
+      sinceTurn_ = 0;
+      travel_ = 0;
+      turnAfterSlide_ = false;
+    }
+    slideT_ += bdt;
+    for (Sul& q : sul_) q.age += bdt;
     sincePulse_ += bdt;
     sinceOff_ += bdt;
     if (!pend_.empty()) due(bdt);
@@ -2506,7 +2640,7 @@ void BowPlayer::render(float* out, int n) {
     const double tog = cued_ ? kListen * std::clamp(double(cue_.v[kCueTogether]), 0.0, 1.0) : 0.0;
     const double rateNear = tog > 0 ? std::pow(vib_.rateMul, -tog) : 1.0;
     const double turn = vib_.step(bdt, b.spec().vibRate * vibRate_ * rateNear, sinceOn, support, wander_ * (1 - tog));
-    const double vib = turn * vib_.env() * vib_.depthMul, wheel = turn * vib_.depthMul;  // (wheel: without its bloom)
+    const double vib = vibOut() * turn * vib_.env() * vib_.depthMul, wheel = vibOut() * turn * vib_.depthMul;  // (wheel: without its bloom)
     tunePure(bdt);  // (a double stop's notes by ear: dsPure_, 0 on a single note)
     intone(bdt);    // (a single stopped note by ear: tone_)
     const double cents = 230 * (vibOrWheel() + 0.04 * std::max(0.0, breathCtl_)) * vib;
@@ -2542,11 +2676,31 @@ void BowPlayer::render(float* out, int n) {
       // (the key's velocity for the attack; the note's body at its own, PJ_VELBODY_HOLD then PJ_VELBODY_TAU)
       static const double kBodyHold = knob("PJ_VELBODY_HOLD", 0.04), kBodyTau = knob("PJ_VELBODY_TAU", 0.1);
       const double bw = bodyT_[s] < kBodyHold ? 1.0 : std::exp(-(bodyT_[s] - kBodyHold) / kBodyTau);
-      const double v = (body_[s] + (vel_[s] - body_[s]) * bw) / 127.0;
+      // (and a held note's bow following the file's ride as it moves since the note began: setLevelRide)
+      const double v = std::min(1.0, (body_[s] + (vel_[s] - body_[s]) * bw) / 127.0 * rideR_ / rideV0_[s]);
       // The bow's speed: 5 cm/s (pp) to ~50 cm/s (ff), with the dynamics knob
       // and the joystick's swell.
       double speed = (0.05 + b.spec().bowSpeed * v * v) * (0.6 + 0.8 * dyn_) * bowSwell(breathCtl_) *
                      (1 + 0.05 * wander_ * drift_) * seatSpeed_;
+      // Bow economy (PJ_BOW_SAVE, 0 until heard; 1: on): a note the player knows is long (its length in the file,
+      // kCueNoteLen, 1.5 s or more) is drawn so that each bow lasts about PJ_BOW_SAVE_SECS (4.5 s) less 2.5 s at the
+      // loudest (a mezzo-forte's ~3 s, a forte's 2): the length in as few equal bows as that allows, the bow slowed to it
+      // (at most to PJ_BOW_SAVE_MIN, 0.5, of its speed), and brought nearer the bridge as it slows (beta x the slowing ^
+      // PJ_BOW_SAVE_PLACE, 1), the tone's core held (Galamian's bow division; an orchestra's long notes, their few bow
+      // changes staggered: stand). Measured on a section's held chords (v80, 2026-12-11): the bow changes halved (284 ->
+      // 159 in 16 s), the level 2.5 .. 3 dB lower, the centroid 4 .. 12 % up (the place does not keep the level as
+      // v / beta would: no weight added yet).
+      double saveF = 1.0;
+      {
+        static const double kSave = knob("PJ_BOW_SAVE", 0), kSaveSecs = knob("PJ_BOW_SAVE_SECS", 4.5), kSaveMin = knob("PJ_BOW_SAVE_MIN", 0.5);
+        if (kSave > 0 && saveLen_ >= 1.5 && speed > 1e-3 && !trem && legno_ == 0) {
+          const double per = std::max(1.0, kSaveSecs - 2.5 * std::clamp(v, 0.0, 1.0));  // (a bow's seconds at this level)
+          const double bows = std::max(1.0, std::ceil(saveLen_ / per - 0.15));
+          const double want = saveLen_ / bows, now = seatBow_ * b.spec().bowLength / speed;
+          if (want > now) saveF = std::max(kSaveMin, std::pow(now / want, kSave));
+        }
+      }
+      speed *= saveF;
       if (trem) speed *= 0.75;
       if (sincePulse_ < 0.2) speed *= 1 - 0.5 * std::exp(-std::pow((sincePulse_ - 0.02) / 0.035, 2));
       // (detache lance: the speed's swell early in the stroke, eased at its end, a breath of separation without stopping;
@@ -2607,6 +2761,16 @@ void BowPlayer::render(float* out, int n) {
         speed *= even;
         dEven[s] = even;
       }
+      // A key the plan put on a lower string than its own (sulNext: sul G, sul D ...): the string's own sound there
+      // against the key's own string's, measured on single notes (tools/sullevels.py), evened by ear with the bow
+      // (PJ_SUL_EVEN of it, 0.7; at most PJ_SUL_EVEN_MAX dB, 12): the player keeping the line one voice as it goes up the
+      // string. (0.7: in a line, slurred and softer, the G string's octave and its neighbours stand out less than alone;
+      // the whole table put a Romantic sul G phrase 1.9 dB under its plain playing, 0.65 level with it, 10 % darker)
+      static const double kSulEven = knob("PJ_SUL_EVEN", 0.7), kSulMax = knob("PJ_SUL_EVEN_MAX", 12);
+      if (kSulEven > 0 && sulInst_ >= 0 && s < 3 && sulKey_[s] >= 0 && sulKey_[s] == key_[s]) {
+        const int pos = key_[s] - open_[s];
+        if (pos >= 0 && pos < kSulLevelPos) speed *= fastPow(10.0, std::clamp(-kSulEven * double(kSulLevels[sulInst_][s][pos]), -kSulMax, kSulMax) / 20);
+      }
       // Its place: the knob's; a louder note nearer the bridge. Between the
       // bridge and the fingerboard's end.
       // (PJ_LINES: the level too, 0.45 of a velocity's whole way to a unit of it: nearer the bridge as it grows)
@@ -2622,7 +2786,15 @@ void BowPlayer::render(float* out, int n) {
       const double loud = std::clamp(v + 2 * kLinePlace * std::clamp(breathCtl_, -0.5, 0.5), 0.0, 1.0);
       // (towards the bridge x bowReach's value: the violin's 1, ff at half its mf place; the cello's and the viola's less)
       const double byLoud = loud < 0.5 ? fastPow(1.45, 1 - 2 * loud) : fastPow(0.5, std::min(1.0, b.spec().bowReach) * (2 * loud - 1));
-      const double beta = bowPlace(brightness_) *
+      // (high on a lower string, above its 7th semitone (sul G, sul D ...): the bow cannot come nearer the bridge as fast
+      // as the string shortens; the place, a share of the sounding length, grows as (open / sounding / 1.5)^PJ_HIGH_PLACE
+      // (0.5: the distance from the bridge as the root of the length): the harmonics over 1 / beta fall, the note veiled,
+      // as a low string high up is. The top string as before: its high notes there were heard and approved)
+      static const double kHighPlace = knob("PJ_HIGH_PLACE", 0.5);
+      const double lenRatio = b.openLength(s) / std::max(1e-4, b.length(s));
+      const double highPlace = sulInst_ >= 0 && s < 3 && lenRatio > 1.5 && kHighPlace > 0 && !harm_[s] ? fastPow(lenRatio / 1.5, kHighPlace) : 1.0;
+      static const double kSavePlace = knob("PJ_BOW_SAVE_PLACE", 1.0);
+      const double beta = highPlace * (saveF < 1 ? fastPow(saveF, kSavePlace) : 1.0) * bowPlace(brightness_) *
                           (reach ? byLoud : 1.12 - 0.3 * v - kLinePlace * std::clamp(breathCtl_, -0.5, 0.5));
       // (BassSpec::bowTiltMax: the viola's and the cello's half: tilted all the way at pp, their soft notes slipped 1.4 .. 3
       // times a period, at the place alone once)
@@ -2669,6 +2841,10 @@ void BowPlayer::render(float* out, int n) {
       static const double kTratto = knob("PJ_LEGNO_TRATTO_P", -0.1);
       if (legno_ == 1) pressure = std::min(pressure, kTratto);  // (tratto: the wood grips little: a whisper of the pitch)
       if (way) pressure = std::clamp(pressure + gesture_.lip * std::exp(-sinceSlur_ / std::max(1e-3f, gesture_.lipT)), -0.3, 1.4);
+      // (a planned slide on one string, sulNext: the bow lighter as the finger slides, most at its middle, so the slide
+      // is a join and not a glissando's whine; PJ_SUL_LIGHT of the pressure's window)
+      static const double kLight = knob("PJ_SUL_LIGHT", 0.15);
+      if (s == slideS_ && slideT_ < slideDur_) pressure -= kLight * std::sin(M_PI * slideT_ / slideDur_);
       // How fast the stroke starts: a soft key eases in over ~130 ms, a hard
       // one in ~12 ms (the hardness knob scales it); a change of direction
       // takes ~15 ms.
@@ -2711,9 +2887,28 @@ void BowPlayer::render(float* out, int n) {
             static const bool kTry = knob("PJ_SLIP_EAR_TRY", 1) > 0;
             const bool blame = !kTry || (earStep_[s] > 0 && rate > earRate_[s] + 0.1);
             const double was = lean_[s];
+            // (PJ_SLIP_EAR_OFF, 1: slipping more than once a period and less than the whistle's twice, judged so twice in a
+            // row, is no Helmholtz motion either: the string locked a quarter or a third sharp of its note (the cello's open G2
+            // at v80, leaned in to its most against a starting whistle, went on at 1.25 slips a period, 118-122 Hz for 98;
+            // its D5 at v100 at 1.23, near F#5), between the ear's two bands, and it was left so to the end. The player
+            // hears the wrong note and tries, a step a judgement while it lasts: eases what it leaned in, or leans in from no
+            // lean, and at the end of the way, or where the way crushed the string or set it whistling, turns the other.
+            // 0: as before)
+            static const bool kOff = knob("PJ_SLIP_EAR_OFF", 1) > 0;
+            const bool off = kOff && rate > 1.12 && rate <= 1.4 && !settling;
+            earOff_[s] = off ? earOff_[s] + 1 : 0;
+            // (a trial that crushed the string or set it whistling went the wrong way: the next one goes the other)
+            if (earWay_[s] > 0 && rate < 0.6) earWay_[s] = -1;
+            else if (earWay_[s] < 0 && rate > 1.4) earWay_[s] = 1;
             if (rate > 1.4 && b.bowBands() > 1 && pressure + lean_[s] > kCrush && blame) lean_[s] = std::max(-0.5 * ear, lean_[s] - kEarStep);
             else if (rate > 1.4 && !settling) lean_[s] = std::min(ear, lean_[s] + kEarStep);
             else if (rate < 0.6) lean_[s] = std::max(-0.5 * ear, lean_[s] - kEarStep);
+            else if (earOff_[s] >= 2) {
+              if (earWay_[s] == 0) earWay_[s] = lean_[s] > 0 ? -1 : 1;
+              const double to = lean_[s] + earWay_[s] * kEarStep;
+              if (to > ear + 1e-9 || to < -0.5 * ear - 1e-9) earWay_[s] = -earWay_[s];
+              lean_[s] = std::clamp(lean_[s] + earWay_[s] * kEarStep, -0.5 * ear, ear);
+            }
             earStep_[s] = lean_[s] - was, earRate_[s] = rate;
             static const bool kEarLog = std::getenv("PJ_EAR_LOG") != nullptr;  // (tests: the ear's judgements)
             if (kEarLog) std::fprintf(stderr, "ear string %d t %.3f rate %.2f pressure %.2f lean %.2f -> %.2f\n", s, strokeT_[s], rate, pressure, was, lean_[s]);
@@ -2863,7 +3058,27 @@ void BowPlayer::render(float* out, int n) {
       if (parts > 1) turnAt = total / parts;
       bowLeft_ = std::max(0.0, bowLeft_ - bdt);
     }
-    if (travel_ > turnAt && !trem) {
+    bool turnNow = travel_ > turnAt && !trem;
+    // Staggered (PJ_BOW_STAGGER): a section's player does not change its bow with another's: one of its section changed
+    // within PJ_BOW_STAGGER_GAP s (0.04), or its stand's other player within PJ_BOW_STAGGER_STAND s (0.15), it draws on
+    // a little longer, up to PJ_BOW_STAGGER_SLACK (0.12) more of its share of the bow (and never past the hair's end),
+    // the section's changes falling apart (as the players watch their stand and hear their section; the board shows
+    // each change as of the block's start, so the render is the same however its players are computed)
+    static const bool kStaggerOn = knob("PJ_BOW_STAGGER", 1) > 0;
+    if (turnNow && kStaggerOn && board_ && standIdx_ >= 0) {
+      static const double kGap = knob("PJ_BOW_STAGGER_GAP", 0.04), kStand = knob("PJ_BOW_STAGGER_STAND", 0.15),
+                          kSlack = knob("PJ_BOW_STAGGER_SLACK", 0.12);
+      const bool hard = travel_ > turnAt * (1 + kSlack) || travel_ > 0.98 * b.spec().bowLength;
+      bool busy = false;
+      for (size_t j = 0; j < board_->last.size() && !busy; ++j) {
+        if (int(j) == standIdx_) continue;
+        const double ago = clockS_ - board_->last[j];
+        busy = ago < kGap || (int(j) == (standIdx_ ^ 1) && ago < kStand);
+      }
+      if (busy && !hard) turnNow = false;
+    }
+    if (turnNow) {
+      lastTurnS_ = clockS_;
       dir_ = -dir_;
       sinceTurn_ = 0;
       for (int s = 0; s < 4; ++s) heardN_[s] = 0, heardT_[s] = 0;  // (the ear: the turn's own slips not counted)

@@ -15,12 +15,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "knob.h"
+#include "bassplan.h"
 #include "organ.h"
 #include "rng.h"
 
@@ -47,6 +49,19 @@ std::vector<std::pair<double, std::string>> gReg;  // the organ's registrations,
 std::vector<std::pair<double, float>> gSwell;      // ... its swell box's opening
 struct SungPoint { double t; float midi, db; };
 std::map<uint32_t, std::vector<SungPoint>> gSung;  // the singers' pitch as sung, by singer
+// The band's bass (on its fingerboard) and drums (the kit).
+struct KBass {
+  double on = 0, off = -1;
+  int ch = 0, raw = 0, key = 0, vel = 64;
+  bool touched = false;
+  int string = -1, fret = 0, strings = 4, finger = 0, kind = 0;  // (BassTouch's)
+  int open[5] = {28, 33, 38, 43, 0};
+  std::string inst;
+};
+struct KDrum { double t; int key, vel; std::string inst; };
+std::vector<KBass> gBass;
+std::map<int, size_t> gBassOpen;  // ch * 128 + raw -> its note
+std::vector<KDrum> gDrums;
 std::string gTitle, gComposer;
 bool gScore = false;
 
@@ -59,12 +74,17 @@ void keysVideoBegin(const std::string& title, const std::string& composer, bool 
   if (!gOn) return;
   std::lock_guard<std::mutex> lock(gMutex);
   gNotes.clear(), gPedal.clear(), gOpen.clear(), gReg.clear(), gSwell.clear(), gSung.clear();
+  gBass.clear(), gBassOpen.clear(), gDrums.clear();
   gTitle = title, gComposer = composer, gScore = score;
 }
 
 void keysVideoNoteOff(double t, int ch, int raw) {
   if (!gOn) return;
   std::lock_guard<std::mutex> lock(gMutex);
+  if (auto b = gBassOpen.find(ch * 128 + raw); b != gBassOpen.end()) {
+    gBass[b->second].off = std::max(t, gBass[b->second].on + 0.01);
+    gBassOpen.erase(b);
+  }
   auto it = gOpen.find(ch * 128 + raw);
   if (it == gOpen.end()) return;
   gNotes[it->second].off = std::max(t, gNotes[it->second].on + 0.01);
@@ -157,9 +177,36 @@ void keysVideoSungPhrase(uint32_t singer, const float* pcm, size_t n, double t0,
   all.insert(all.end(), pts.begin(), pts.end());
 }
 
+void keysVideoBassNote(double t, int ch, int raw, int key, int vel, const char* inst) {
+  if (!gOn) return;
+  keysVideoNoteOff(t, ch, raw);
+  std::lock_guard<std::mutex> lock(gMutex);
+  KBass n;
+  n.on = std::max(0.0, t), n.ch = ch, n.raw = raw, n.key = key, n.vel = std::clamp(vel, 1, 127), n.inst = inst ? inst : "";
+  gBassOpen[ch * 128 + raw] = gBass.size();
+  gBass.push_back(n);
+}
+
+void keysVideoBassTouch(int ch, const BassTouch& bt) {
+  if (!gOn) return;
+  std::lock_guard<std::mutex> lock(gMutex);
+  for (KBass& n : gBass)  // (the oldest key of the channel waiting for its hands)
+    if (n.ch == ch && !n.touched && n.key == bt.key) {
+      n.touched = true, n.string = bt.string, n.fret = bt.fret, n.strings = std::clamp(bt.strings, 1, 5), n.finger = bt.finger, n.kind = bt.kind;
+      for (int k = 0; k < 5; ++k) n.open[k] = bt.open[k];
+      return;
+    }
+}
+
+void keysVideoDrum(double t, int key, int vel, const char* inst) {
+  if (!gOn) return;
+  std::lock_guard<std::mutex> lock(gMutex);
+  gDrums.push_back({std::max(0.0, t), key, std::clamp(vel, 1, 127), inst ? inst : ""});
+}
+
 bool keysVideoHasNotes() {
   std::lock_guard<std::mutex> lock(gMutex);
-  return !gNotes.empty();
+  return !gNotes.empty() || !gBass.empty() || !gDrums.empty();
 }
 
 namespace {
@@ -551,6 +598,9 @@ struct Scene {
   // The singers' lines (src/keysvideo.h keysVideoSungPhrase): each its pitch as sung, by time, and its loud level.
   struct SungLine { std::vector<SungPoint> pts; float loudDb = 0; };
   std::vector<SungLine> sung;
+  // The band (src/keysvideo.h): the bass on its fingerboard, the drum kit; their views are defined below.
+  std::shared_ptr<struct BassView> bass;
+  std::shared_ptr<struct KitView> kit;
 };
 
 // Where a pitch lies on the keyboard (MIDI, cents in: between two keys' middles).
@@ -647,6 +697,603 @@ float pedalAt(const std::vector<KPedal>& p, double t) {
     d = e.depth;
   }
   return d;
+}
+
+// ---- The band (src/keysvideo.h): the bass on its fingerboard, the drums as the kit seen from above ----
+
+float ease(float u);
+
+// The bass's fingerboard strip, the instrument lying along the picture: the nut at the left, the bridge at the right, the
+// lowest string at the bottom. The stopping hand's fingers come up from under the strip, the plucking hand's down
+// from over it, by the end of the fingerboard.
+struct BassView {
+  bool on = false, fretted = false, upright = true, fretless = false;
+  int ch = -1, strings = 4, open[5] = {28, 33, 38, 43, 0};
+  float y0 = 0, y1 = 0, sp = 0, sy[5] = {};  // the strip, the strings' spacing, each string's line (0 the lowest)
+  float nutX = 0, scaleLen = 0, boardEnd = 0, pluckX = 0, bridgeX = 0;
+  int boardFrets = 26;
+  float span = 2;                              // the stopping hand's reach (semitones, finger 1 to 4)
+  float slots[4] = {0, 1, 1.6f, 2};            // its fingers' places over the first's
+  std::vector<KBass> notes;                    // by onset
+  std::vector<int> stopped;                    // the notes stopped by a finger (index into notes), in order
+  std::vector<float> handAt;                   // ... the first finger's semitone at each
+  std::vector<int> plucks;                     // the notes the right hand plays (index), in order
+  std::vector<int> pluckFinger;                // ... with which: 0 index, 1 middle, 2 thumb, 3 index and middle
+  float x(float semis) const { return nutX + scaleLen * (1 - std::exp2(-semis / 12)); }
+  // Standing (an upright, src/keysvideo.h): the strings running down from the nut at nutY to the bridge, across them
+  // spN apart at the nut, spB at the bridge, the G string at the left.
+  bool standing = false;
+  float cx = 0, nutY = 0, bridgeY = 0, spN = 13, spB = 21, boardEndY = 0, pluckY = 0, bodyTop = 0, bodyBottom = 0, bodyW = 110;
+  float alongY(float semis) const { return nutY + scaleLen * (1 - std::exp2(-semis / 12)); }
+  float spAt(float y) const { return spN + (spB - spN) * std::clamp((y - nutY) / scaleLen, 0.0f, 1.0f); }
+  float acrossX(float c, float y) const { return cx + (0.5f * float(strings - 1) - c) * spAt(y); }
+  float boardHalf(float y) const { return 0.5f * float(strings - 1) * spAt(y) + 0.55f * spAt(y); }
+  float boardRight(float y) const { return cx + boardHalf(y); }
+  // (the body's half width at y: sloping shoulders, the upper bout, the C bouts' waist by the bridge, the lower bout)
+  float bodyHalf(float y) const {
+    static const float kV[] = {0.0f, 0.05f, 0.14f, 0.26f, 0.40f, 0.52f, 0.64f, 0.79f, 0.92f, 1.0f};
+    static const float kW[] = {0.10f, 0.34f, 0.62f, 0.78f, 0.68f, 0.60f, 0.72f, 1.0f, 0.93f, 0.60f};
+    const float v = (y - bodyTop) / (bodyBottom - bodyTop);
+    if (v < 0 || v > 1) return 0;
+    int k = 0;
+    while (k < 8 && v > kV[k + 1]) ++k;
+    // (a Catmull-Rom curve through the points: a smooth outline, no flat steps at them)
+    const float u = (v - kV[k]) / (kV[k + 1] - kV[k]);
+    const float p0 = kW[std::max(0, k - 1)], p1 = kW[k], p2 = kW[k + 1], p3 = kW[std::min(9, k + 2)];
+    const float h0 = kV[k + 1] - kV[k];
+    const float m1 = h0 * (p2 - p0) / (kV[std::min(9, k + 1)] - kV[std::max(0, k - 1)]), m2 = h0 * (p3 - p1) / (kV[std::min(9, k + 2)] - kV[k]);
+    const float u2 = u * u, u3 = u2 * u;
+    float w = (2 * u3 - 3 * u2 + 1) * p1 + (u3 - 2 * u2 + u) * m1 + (-2 * u3 + 3 * u2) * p2 + (u3 - u2) * m2;
+    if (k == 0) w = std::max(w, boardHalf(y) / bodyW);
+    if (v > 0.9f) w *= std::sqrt(std::max(0.0f, 1 - std::pow((v - 0.9f) / 0.1f, 2.0f)) * 0.6f + 0.4f);
+    return w * bodyW;
+  }
+  float stopX(float semis) const {  // (where a finger stops it: behind its fret on a fretted neck)
+    return semis <= 0 ? nutX : fretted ? x(semis) - 0.32f * (x(semis) - x(semis - 1)) : x(semis);
+  }
+};
+
+// The drum kit from above, the drummer at its bottom edge.
+struct KitView {
+  bool on = false, brushes = false;
+  enum Type { kDrum, kSnare, kKick, kCymbal, kHat };
+  struct Hit { double t; float v, hx, hy; int key; bool brush; };
+  struct Piece { int type; float cx, cy, r, w = 0, h = 0; float decay = 1; std::vector<Hit> hits; int lugs = 8; bool china = false; };
+  std::vector<Piece> pieces;  // drawn in order (the kick under the toms, the cymbals over all)
+  float u = 1, dx = 540, dy = 1100;  // the scale; where the drummer sits
+  struct HatState { double t; int key; };
+  std::vector<HatState> hat;  // the hi-hat's pedal and strokes in order
+  int hatPiece = -1, snarePiece = -1;
+  double swirlBar = 2;           // (the brushes' swirl: a turn in this many s)
+  std::vector<double> playing;   // every stroke's time (the swirl goes on while the drummer plays)
+};
+
+const Rgb kSkin = {214, 178, 152}, kSkinShade = {170, 128, 104};
+
+// A finger: a capsule from its base to its tip, the tip a little rounder; its shadow on what lies under it first.
+void drawFinger(Canvas& cv, float bx, float by, float tx, float ty, float r, float alpha, bool pressing, float clipY) {
+  if (pressing) cv.disc(tx + 3, ty + 3, r * 1.05f, c8(0, 0, 0), c8(0, 0, 0), 0.32f * alpha, 3.0f);
+  else cv.disc(tx + 5, ty + 6, r * 1.0f, c8(0, 0, 0), c8(0, 0, 0), 0.16f * alpha, 4.5f);
+  cv.strokeSegment(bx, by, tx, ty, r * 1.12f, r, clipY);
+  cv.strokeApply(kSkinShade, alpha);
+  cv.strokeSegment(bx - 0.25f * r, by, tx - 0.2f * r, ty - 0.1f * r, r * 0.80f, r * 0.72f, clipY);
+  cv.strokeApply(kSkin, alpha);
+  cv.disc(tx - 0.25f * r, ty - 0.25f * r, 0.42f * r, c8(255, 236, 220), c8(255, 236, 220), 0.22f * alpha, 0.4f * r);  // (the nail's sheen)
+}
+
+float ease(float u) { u = std::clamp(u, 0.0f, 1.0f); return u * u * (3 - 2 * u); }
+
+// What the bass's hands and strings are doing at t, in the instrument's own terms: along a string in semitones from
+// the nut, across the strings in string places (0 the lowest; between them fractions).
+struct BassState {
+  float amp[5] = {}, stop[5] = {};  // each string's swing (px) and where it is stopped (semitones)
+  bool hand = false, press = false;
+  float pos = 0, str = 0;           // the stopping hand's first finger (semitones), the string it is over
+  int pressSlot = 0;
+  bool rh = false;
+  int who = 0;                      // the plucking finger: 0 index, 1 middle, 2 thumb, 3 both
+  float play = 0, hover = 0;        // the playing finger's place across the strings, the others'
+};
+
+BassState bassState(const BassView& b, double t) {
+  BassState st;
+  // (the strings sounding: their swing dying away from the pluck, let go damped in a moment)
+  for (int s = 0; s < b.strings; ++s) {
+    const KBass* cur = nullptr;
+    const KBass* prev = nullptr;
+    double plucked = -1;
+    for (const KBass& n : b.notes) {
+      if (n.on > t) break;
+      if (n.string != s) continue;
+      prev = cur, cur = &n;
+      if (n.kind != BassTouch::kSlur && n.kind != BassTouch::kSlide) plucked = n.on;
+    }
+    if (!cur || plucked < 0 || cur->kind == BassTouch::kThump) continue;
+    double end = cur->off;  // (another string plucked since: a line is one voice, this one damped by then)
+    for (const KBass& n : b.notes)
+      if (n.on > cur->on && n.string >= 0 && n.string != s && n.kind != BassTouch::kSlur && n.kind != BassTouch::kSlide) { end = std::min(end, n.on + 0.03); break; }
+    const double tau = b.upright ? 1.5 : 2.4;
+    float a = (1.2f + 3.4f * cur->vel / 127.0f) * float(std::exp(-(t - plucked) / tau));
+    if (cur->kind == BassTouch::kDead) a *= float(std::exp(-(t - plucked) / 0.05));
+    if (t > end) a *= float(std::exp(-(t - end) / 0.06));
+    a *= float(std::min(1.0, (t - plucked) / 0.008 + 0.3));
+    float semis = float(cur->fret);
+    if (cur->kind == BassTouch::kSlide && prev && t < cur->on + 0.07) semis = float(prev->fret) + (semis - float(prev->fret)) * ease(float((t - cur->on) / 0.07));
+    st.amp[s] = a, st.stop[s] = semis;
+  }
+  // (the stopping hand: its first finger's place moving from note to note, just before the next or as it slides)
+  if (!b.stopped.empty()) {
+    st.hand = true;
+    size_t i = 0;
+    while (i + 1 < b.stopped.size() && b.notes[size_t(b.stopped[i + 1])].on <= t) ++i;
+    const KBass& n = b.notes[size_t(b.stopped[i])];
+    st.pos = b.handAt[i], st.str = float(n.string);
+    bool moving = false;
+    if (i + 1 < b.stopped.size()) {
+      const KBass& m = b.notes[size_t(b.stopped[i + 1])];
+      const bool slide = m.kind == BassTouch::kSlide;
+      const double d = std::min(0.11, 0.5 * (m.on - n.on)), from = slide ? m.on : m.on - d, len = slide ? 0.07 : d;
+      if (t >= from - 1e-9 && n.on <= t) {
+        const float u = ease(float((t - from) / std::max(1e-3, len)));
+        st.pos += (b.handAt[i + 1] - st.pos) * u, st.str += (float(m.string) - st.str) * u;
+        moving = !slide && u < 1;
+      }
+    }
+    const KBass* last = nullptr;
+    for (const KBass& q : b.notes) {
+      if (q.on > t) break;
+      last = &q;
+    }
+    st.press = !moving && last == &n && n.on <= t && t < n.off + 0.02;
+    const int finger = int(std::lround(float(n.fret) - b.handAt[i]));
+    st.pressSlot = b.upright ? (finger <= 0 ? 0 : finger == 1 ? 1 : 3) : std::clamp(finger, 0, 3);
+  }
+  // (the plucking hand: the finger that plays goes to its string, pulls through it towards the next lower one (a pop:
+  // up, out of the board) and comes back; the others hover over the string last played)
+  if (!b.plucks.empty()) {
+    st.rh = true;
+    size_t i = 0;
+    while (i + 1 < b.plucks.size() && b.notes[size_t(b.plucks[i + 1])].on - 0.09 <= t) ++i;
+    auto hov = [&](size_t k) { return float(std::max(0, b.notes[size_t(b.plucks[k])].string)) + 0.62f; };
+    st.hover = hov(i);
+    if (i > 0) st.hover = hov(i - 1) + (hov(i) - hov(i - 1)) * ease(float((t - (b.notes[size_t(b.plucks[i])].on - 0.09)) / 0.09));
+    const KBass& n = b.notes[size_t(b.plucks[i])];
+    st.who = b.pluckFinger[i];
+    const float s = float(std::max(0, n.string)), touch = s + 0.06f, through = n.kind == BassTouch::kPop ? s + 0.9f : s - 0.55f;
+    const double a = t - n.on;
+    if (a < 0) st.play = st.hover + (touch - st.hover) * ease(float((a + 0.09) / 0.09));
+    else if (a < 0.035) st.play = touch + (through - touch) * ease(float(a / 0.035));
+    else if (a < 0.08) st.play = through;
+    else st.play = through + (st.hover - through) * ease(float((a - 0.08) / 0.18));
+  }
+  return st;
+}
+
+// A string's blur: from (x0, y0) at its stop to (x1, y1) at the bridge, swinging across by a (px) at its middle;
+// brighter at the turning points, where it lingers. (nx, ny): the unit across.
+void stringBlur(Canvas& cv, float x0, float y0, float x1, float y1, float a, float w, Rgb col) {
+  if (a < 0.12f) return;
+  const float len = std::hypot(x1 - x0, y1 - y0);
+  const float nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+  for (float d = 1; d < len; d += 1) {
+    const float u = d / len, h = a * std::sin(float(M_PI) * u);
+    const float cx = x0 + (x1 - x0) * u, cy = y0 + (y1 - y0) * u;
+    const float fill = std::clamp(w / (2 * h + w), 0.10f, 1.0f);
+    cv.strokeSegment(cx - nx * h, cy - ny * h, cx + nx * h, cy + ny * h, 0.5f * w, 0.5f * w, 1e9f);
+    cv.strokeApply(col, 0.85f * fill);
+    if (h > 0.8f) {
+      cv.disc(cx - nx * h, cy - ny * h, 0.5f * w, col, col, 0.35f, 0.8f);
+      cv.disc(cx + nx * h, cy + ny * h, 0.5f * w, col, col, 0.35f, 0.8f);
+    }
+  }
+}
+
+// The bass lying along a strip (an electric's way): the nut at the left, the lowest string at the bottom; the stopping
+// hand's fingers over the neck from the G string's side, the plucking hand's by the end of the board.
+void drawBassStrip(const BassView& b, const BassState& st, Canvas& cv) {
+  auto yOf = [&](float c) { return b.y1 - 0.5f * (b.y1 - b.y0 - b.sp * (b.strings - 1)) - c * b.sp; };
+  for (int s = 0; s < b.strings; ++s) {
+    const float xs = b.stopX(st.stop[s]), xb = b.bridgeX, y = b.sy[s], w = 3.2f - 0.5f * s, a = st.amp[s];
+    if (a < 0.12f) continue;
+    const Rgb col = b.upright ? c8(214, 192, 150) : c8(222, 222, 214);
+    for (int x = int(xs) + 1; x < int(xb); ++x) {
+      const float u = (x + 0.5f - xs) / (xb - xs), h = a * std::sin(float(M_PI) * u);
+      const float fill = std::clamp(w / (2 * h + w), 0.10f, 1.0f);
+      cv.rect(float(x), y - h - 0.5f * w, float(x + 1), y + h + 0.5f * w, col, 0.85f * fill);
+      if (h > 0.8f) cv.rect(float(x), y - h - 0.5f * w, float(x + 1), y - h + 0.5f * w, col, 0.35f), cv.rect(float(x), y + h - 0.5f * w, float(x + 1), y + h + 0.5f * w, col, 0.35f);
+    }
+  }
+  if (st.hand) {
+    const float r = std::clamp(0.30f * b.sp, 5.0f, 8.0f), yStr = yOf(st.str);
+    float tx[4], ty[4];
+    bool on[4];
+    for (int k = 0; k < 4; ++k) {
+      tx[k] = b.stopX(std::max(0.4f, st.pos + b.slots[k]));
+      on[k] = st.press && k == st.pressSlot;
+      ty[k] = on[k] ? yStr : std::max(b.y0 + 4, yStr - 0.45f * b.sp - 2.0f * float(k % 2));
+    }
+    const float by = b.y0 - 12;
+    cv.bar(tx[0] - 3.2f * r, by - 1.1f * r, tx[3] + 1.2f * r, by + 1.3f * r, 1.1f * r, kSkinShade, 0.95f, 1e9f);
+    cv.bar(tx[0] - 3.0f * r, by - 1.0f * r, tx[3] + 1.0f * r, by + 0.9f * r, 1.0f * r, kSkin, 0.95f, 1e9f);
+    for (int k = 3; k >= 0; --k) drawFinger(cv, tx[k] - 8 - 1.5f * float(k), by, tx[k], ty[k], r, 0.97f, on[k], 1e9f);
+  }
+  if (st.rh) {
+    const float r = std::clamp(0.32f * b.sp, 5.5f, 8.5f), py = yOf(st.play), hv = yOf(st.hover);
+    const float xi = b.pluckX, xm = b.pluckX + 2.3f * r, xt = b.pluckX - 3.2f * r;
+    const bool idx = st.who == 0 || st.who == 3, mid = st.who == 1 || st.who == 3, th = st.who == 2;
+    const float by = b.y0 - 14;
+    cv.bar(xt - 2.0f * r, by - 1.1f * r, xm + 3.4f * r, by + 1.3f * r, 1.1f * r, kSkinShade, 0.95f, 1e9f);
+    cv.bar(xt - 1.8f * r, by - 1.0f * r, xm + 3.2f * r, by + 0.9f * r, 1.0f * r, kSkin, 0.95f, 1e9f);
+    drawFinger(cv, xm + 8, by, xm, mid ? py : hv + 0.15f * b.sp, r, 0.95f, false, 1e9f);
+    drawFinger(cv, xi + 6, by, xi, idx ? py : hv, r, 0.95f, false, 1e9f);
+    drawFinger(cv, xt - 18, by + 4, xt, th ? py : hv - 0.35f * b.sp, 1.15f * r, 0.95f, false, 1e9f);
+  }
+}
+
+// The upright standing, seen from the hall: the scroll at the top, the strings running down to the bridge, the G
+// string at the left, the E at the right. The stopping hand round the neck from the E string's side, its fingers
+// over the board; the plucking hand from the G string's side by the end of the board, pulling across.
+void drawUpright(const BassView& b, const BassState& st, Canvas& cv) {
+  for (int s = 0; s < b.strings; ++s) {
+    const float y0 = b.alongY(st.stop[s]), y1 = b.bridgeY;
+    stringBlur(cv, b.acrossX(float(s), y0), y0, b.acrossX(float(s), y1), y1, st.amp[s], 3.4f - 0.5f * s, c8(222, 200, 156));
+  }
+  if (st.hand) {
+    const float r = 6.5f;
+    float tx[4], ty[4];
+    bool on[4];
+    for (int k = 0; k < 4; ++k) {
+      ty[k] = b.alongY(std::max(0.4f, st.pos + b.slots[k]));
+      on[k] = st.press && k == st.pressSlot;
+      tx[k] = on[k] ? b.acrossX(st.str, ty[k]) : std::min(b.boardRight(ty[k]) - 3, b.acrossX(st.str - 0.45f, ty[k]) + 2.0f * float(k % 2));
+    }
+    // (the back of the hand at the neck's E side, the fingers curling over onto the board)
+    const float bx = b.boardRight(ty[1]) + 16;
+    cv.bar(bx - 1.0f * r, ty[0] - 3.0f * r, bx + 1.3f * r, ty[3] + 1.2f * r, 1.1f * r, kSkinShade, 0.95f, 1e9f);
+    cv.bar(bx - 0.9f * r, ty[0] - 2.8f * r, bx + 0.9f * r, ty[3] + 1.0f * r, 1.0f * r, kSkin, 0.95f, 1e9f);
+    for (int k = 3; k >= 0; --k) drawFinger(cv, bx, ty[k] - 7 - 1.5f * float(k), tx[k], ty[k], r, 0.97f, on[k], 1e9f);
+  }
+  if (st.rh) {
+    const float y = b.pluckY, r = 7.0f;
+    const float px = b.acrossX(st.play, y), hv = b.acrossX(st.hover, y);
+    const bool idx = st.who == 0 || st.who == 3, mid = st.who == 1 || st.who == 3, th = st.who == 2;
+    // (the hand from the G side; the index by the board's end, the middle below it, the thumb resting on the board's
+    // edge above, plucking only when it plays)
+    const float yi = y, ym = y + 2.3f * r, yt = y - 3.4f * r;
+    const float bx = b.acrossX(float(b.strings - 1) + 1.6f, y) - 6;
+    cv.bar(bx - 1.3f * r, yt - 1.6f * r, bx + 1.1f * r, ym + 3.0f * r, 1.1f * r, kSkinShade, 0.95f, 1e9f);
+    cv.bar(bx - 1.1f * r, yt - 1.4f * r, bx + 0.9f * r, ym + 2.8f * r, 1.0f * r, kSkin, 0.95f, 1e9f);
+    drawFinger(cv, bx, ym + 6, mid ? px : hv - 0.15f * b.spAt(y), ym, r, 0.95f, false, 1e9f);
+    drawFinger(cv, bx, yi + 4, idx ? px : hv, yi, r, 0.95f, false, 1e9f);
+    drawFinger(cv, bx, yt - 6, th ? px : b.acrossX(float(b.strings - 1) + 0.9f, yt), yt, 1.15f * r, 0.95f, false, 1e9f);
+  }
+}
+
+void drawBass(const BassView& b, Canvas& cv, double t) {
+  const BassState st = bassState(b, t);
+  if (b.standing) drawUpright(b, st, cv);
+  else drawBassStrip(b, st, cv);
+}
+
+// An annulus (a ripple), its colour at alpha a.
+void ringOn(Canvas& cv, float cx, float cy, float rad, float w, Rgb c, float a) {
+  if (a <= 0.003f) return;
+  const int x0 = std::max(0, int(cx - rad - w - 2)), x1 = int(cx + rad + w + 2), y0 = std::max(0, int(cy - rad - w - 2)), y1 = int(cy + rad + w + 2);
+  for (int y = y0; y <= y1; ++y)
+    for (int x = x0; x <= x1; ++x) {
+      const float d = std::fabs(std::hypot(x + 0.5f - cx, y + 0.5f - cy) - rad);
+      const float cov = std::clamp(0.5f * w + 0.5f - d, 0.0f, 1.0f);
+      if (cov > 0) cv.rect(float(x), float(y), float(x + 1), float(y + 1), c, a * cov);
+    }
+}
+
+// A cymbal tilting: lit on the side towards the light along angle phi, shaded on the other (amount 0..1).
+void tiltOn(Canvas& cv, float cx, float cy, float r, float phi, float amount) {
+  if (amount < 0.004f) return;
+  const float c = std::cos(phi), sn = std::sin(phi);
+  for (int y = int(cy - r - 1); y <= int(cy + r + 1); ++y)
+    for (int x = int(cx - r - 1); x <= int(cx + r + 1); ++x) {
+      const float px = x + 0.5f - cx, py = y + 0.5f - cy, d = std::hypot(px, py);
+      const float cov = std::clamp(r + 0.5f - d, 0.0f, 1.0f);
+      if (cov <= 0) continue;
+      const float k = (px * c + py * sn) / r;
+      if (k > 0) cv.rect(float(x), float(y), float(x + 1), float(y + 1), c8(255, 236, 190), cov * amount * k);
+      else cv.rect(float(x), float(y), float(x + 1), float(y + 1), c8(0, 0, 0), -cov * 0.8f * amount * k);
+    }
+}
+
+void drawCymbal(Canvas& cv, float cx, float cy, float r, float u, bool china) {
+  const Rgb hi = china ? c8(186, 140, 84) : c8(206, 162, 88), lo = china ? c8(128, 90, 52) : c8(150, 108, 52);
+  cv.disc(cx + 3 * u, cy + 5 * u, r, c8(0, 0, 0), c8(0, 0, 0), 0.35f, 5 * u);  // (its shadow on what is under it)
+  cv.disc(cx, cy, r, hi, lo, 1.0f);
+  for (float q = 0.32f; q < 0.98f; q += 2.4f * u / r)  // (the lathe's grooves)
+    ringOn(cv, cx, cy, q * r, 0.8f * u, (int(q * r / u) % 2) ? c8(255, 232, 170) : c8(60, 40, 16), 0.07f);
+  ringOn(cv, cx, cy, r - 0.6f * u, 1.2f * u, c8(70, 48, 22), 0.5f);
+  cv.disc(cx, cy, 0.27f * r, mix(hi, c8(255, 240, 200), 0.18f), lo, 1.0f);  // (the bell)
+  ringOn(cv, cx, cy, 0.27f * r, 1.0f * u, c8(80, 56, 26), 0.45f);
+  cv.disc(cx, cy, 0.07f * r + 1.5f * u, c8(40, 36, 34), c8(16, 14, 13), 1.0f);  // (the felt and the wing nut)
+}
+
+void drawDrum(Canvas& cv, const KitView::Piece& p, float u, Rgb shell) {
+  cv.disc(p.cx + 3 * u, p.cy + 5 * u, p.r + 4 * u, c8(0, 0, 0), c8(0, 0, 0), 0.40f, 6 * u);
+  cv.disc(p.cx, p.cy, p.r + 4 * u, mix(shell, c8(255, 255, 255), 0.12f), scale(shell, 0.7f), 1.0f);
+  for (int k = 0; k < p.lugs; ++k) {  // (the lugs)
+    const float a = float(2 * M_PI) * (k + 0.5f) / p.lugs;
+    cv.disc(p.cx + (p.r + 3.5f * u) * std::cos(a), p.cy + (p.r + 3.5f * u) * std::sin(a), 2.2f * u, c8(236, 236, 232), c8(120, 120, 118), 1.0f);
+  }
+  cv.disc(p.cx, p.cy, p.r, c8(226, 228, 228), c8(140, 142, 144), 1.0f);  // (the hoop)
+  cv.disc(p.cx, p.cy, p.r - 2.5f * u, c8(240, 235, 222), c8(214, 206, 190), 1.0f);  // (the coated head)
+  ringOn(cv, p.cx, p.cy, p.r - 4.5f * u, 1.6f * u, c8(150, 140, 120), 0.18f);  // (the collar)
+  if (p.type == KitView::kSnare)  // (the strainer)
+    cv.bar(p.cx + p.r + 2 * u, p.cy - 6 * u, p.cx + p.r + 9 * u, p.cy + 6 * u, 1.5f * u, c8(200, 200, 196), 1.0f, 1e9f);
+}
+
+void drawKick(Canvas& cv, const KitView::Piece& p, float u, Rgb shell) {
+  const float x0 = p.cx - p.w, x1 = p.cx + p.w, y0 = p.cy - p.h, y1 = p.cy + p.h;
+  cv.bar(x0 + 4 * u, y0 + 6 * u, x1 + 4 * u, y1 + 6 * u, 10 * u, c8(0, 0, 0), 0.35f, 1e9f);
+  cv.bar(x0, y0, x1, y1, 4 * u, shell, 1.0f, 1e9f);
+  for (int k = 0; k < 3; ++k)  // (the lacquer's light along the shell's curve)
+    cv.rect(p.cx - p.w * (0.55f - 0.3f * k), y0 + 6 * u, p.cx - p.w * (0.45f - 0.3f * k), y1 - 6 * u, c8(255, 255, 255), 0.05f);
+  for (float yy : {y0, y1 - 7 * u}) {  // (the hoops, wood, and their claws)
+    cv.bar(x0 - 1 * u, yy, x1 + 1 * u, yy + 7 * u, 2 * u, c8(150, 112, 70), 1.0f, 1e9f);
+    for (int k = 0; k < 6; ++k) cv.disc(x0 + (k + 0.5f) * (x1 - x0) / 6, yy + 3.5f * u, 2.0f * u, c8(230, 230, 226), c8(120, 120, 118), 1.0f);
+  }
+}
+
+void drawKit(const KitView& k, Canvas& cv, bool rest, double t, const Theme& th) {
+  const float u = k.u;
+  const Rgb shell = mix(c8(96, 30, 34), th.hand[0], 0.12f);
+  for (size_t pi = 0; pi < k.pieces.size(); ++pi) {
+    const KitView::Piece& p = k.pieces[pi];
+    if (rest) {
+      if (p.type == KitView::kKick) drawKick(cv, p, u, shell);
+      else if (p.type == KitView::kCymbal) drawCymbal(cv, p.cx, p.cy, p.r, u, p.china);
+      else if (p.type == KitView::kHat) drawCymbal(cv, p.cx, p.cy, p.r, u, false);  // (the bottom one)
+      else drawDrum(cv, p, u, shell);
+      continue;
+    }
+    // (the strokes alive now)
+    auto from = std::lower_bound(p.hits.begin(), p.hits.end(), t - std::max(0.6, 3.0 * p.decay), [](const KitView::Hit& h, double v) { return h.t < v; });
+    if (p.type == KitView::kHat) {  // (the top cymbal: open or closed by the pedal, struck)
+      float open = 0;
+      size_t q = 0;
+      for (; q < k.hat.size() && k.hat[q].t <= t; ++q) {
+        const double a = t - k.hat[q].t;
+        const float to = k.hat[q].key == 46 ? 1.0f : 0.0f;
+        open = open + (to - open) * ease(float(a / (to > open ? 0.03 : 0.035)));
+      }
+      // (the foot rising before it comes down on a chick: the top cymbal lifts a little)
+      if (q < k.hat.size() && k.hat[q].key == 44 && open < 0.3f) {
+        const double before = k.hat[q].t - t, prev = q > 0 ? k.hat[q].t - k.hat[q - 1].t : 1;
+        const double lift = std::min(0.16, 0.45 * prev);
+        if (before < lift) open = std::max(open, 0.45f * ease(float((lift - before) / (0.6 * lift))));
+      }
+      const float ox = -3.0f * u * open, oy = -5.0f * u * open;
+      cv.disc(p.cx + 2 * u * open, p.cy + 3 * u * open, p.r, c8(0, 0, 0), c8(0, 0, 0), 0.45f * open, 3 * u);
+      drawCymbal(cv, p.cx + ox, p.cy + oy, p.r, u, false);
+      for (auto it = from; it != p.hits.end() && it->t <= t; ++it) {
+        const float a = float(t - it->t);
+        if (it->key == 44) continue;
+        const float tau = open > 0.5f ? 0.5f : 0.10f;
+        tiltOn(cv, p.cx + ox, p.cy + oy, p.r, std::atan2(it->hy, it->hx) + 0.8f * std::sin(17.0f * a) * std::exp(-a / 0.3f), 0.28f * it->v * std::exp(-a / tau));
+        if (a < 0.15f) cv.disc(p.cx + ox + it->hx, p.cy + oy + it->hy, 2.2f * u, c8(40, 30, 20), c8(40, 30, 20), 0.6f * (1 - a / 0.15f));
+      }
+      continue;
+    }
+    if (int(pi) == k.snarePiece && k.brushes && !k.playing.empty()) {  // (the left hand's brush circling on the head)
+      auto nx = std::lower_bound(k.playing.begin(), k.playing.end(), t);
+      const bool before = nx != k.playing.begin() && t - *(nx - 1) < 1.5, after = nx != k.playing.end() && *nx - t < 0.4;
+      if (before || after) {
+        const float al = 0.50f * (before ? 1.0f : 0.0f) + (after && !before ? 0.50f * float(1 - (*nx - t) / 0.4) : 0.0f);
+        const float th0 = float(2 * M_PI * std::fmod(t / k.swirlBar, 1.0)) - float(M_PI / 2);
+        for (int tr = 0; tr < 12; ++tr) {  // (its trail: the wires' last quarter turn, fading)
+          const float th = th0 - 0.06f * tr, rr = 0.52f * p.r;
+          const float wx = p.cx + rr * std::cos(th), wy = p.cy + rr * std::sin(th);
+          for (int w = -3; w <= 3; ++w) {
+            const float ang = th + float(M_PI / 2) + 0.09f * w;
+            cv.strokeSegment(wx - 0.02f * p.r * std::cos(ang), wy - 0.02f * p.r * std::sin(ang), wx + 0.26f * p.r * std::cos(ang), wy + 0.26f * p.r * std::sin(ang), 0.40f * u, 0.40f * u, 1e9f);
+          }
+          cv.strokeApply(c8(96, 90, 80), al * (1 - tr / 12.0f) * 0.6f);
+        }
+      }
+    }
+    for (auto it = from; it != p.hits.end() && it->t <= t; ++it) {
+      const float a = float(t - it->t), v = it->v;
+      const float hx = p.cx + it->hx, hy = p.cy + it->hy;
+      if (p.type == KitView::kKick) {  // (the beater into the head, the shell's breath)
+        const float b = a < 0.02f ? a / 0.02f : std::exp(-(a - 0.02f) / 0.06f);
+        cv.halo(p.cx, p.cy + p.h, p.w, 0.8f * p.h, c8(255, 214, 160), 0.16f * v * std::exp(-a / 0.18f));
+        cv.bar(p.cx - 6 * u, p.cy + p.h - 6 * u - 10 * u * b, p.cx + 6 * u, p.cy + p.h + 3 * u - 10 * u * b, 3 * u, c8(232, 226, 212), 1.0f, 1e9f);
+        continue;
+      }
+      if (p.type == KitView::kCymbal) {  // (it tilts and swings back, rings, the stick's mark where it struck)
+        const float phi = std::atan2(it->hy, it->hx) + 0.9f * std::sin(2 * float(M_PI) * 2.6f * a) * std::exp(-a / 0.9f);
+        tiltOn(cv, p.cx, p.cy, p.r, phi, std::min(0.35f, 0.32f * v * std::exp(-a / (0.5f * p.decay))));
+        cv.halo(p.cx + 0.45f * p.r * std::cos(phi), p.cy + 0.45f * p.r * std::sin(phi), 0.3f * p.r, 0.3f * p.r, c8(255, 236, 190), 0.30f * v * std::exp(-a / p.decay));
+        if (a < 0.16f) cv.disc(hx, hy, 2.4f * u, c8(40, 30, 20), c8(40, 30, 20), 0.65f * (1 - a / 0.16f));
+        continue;
+      }
+      // (a drum's head: pressed where struck, a ripple running out from there; a brush's wires a fan of fine marks)
+      if (it->brush) {
+        if (a > 0.5f) continue;
+        const float base = std::atan2(k.dy - p.cy, k.dx - p.cx), al = 0.45f * v * (1 - a / 0.5f);
+        for (int w = -4; w <= 4; ++w) {
+          const float ang = base + 0.07f * w;
+          cv.strokeSegment(hx + 0.10f * p.r * std::cos(ang), hy + 0.10f * p.r * std::sin(ang), hx + 0.5f * p.r * std::cos(ang), hy + 0.5f * p.r * std::sin(ang), 0.45f * u, 0.45f * u, 1e9f);
+        }
+        cv.strokeApply(c8(90, 84, 74), al);
+        continue;
+      }
+      if (it->key == 37) {  // (a side stick: the stick across the head from the rim)
+        if (a > 0.3f) continue;
+        const float base = std::atan2(k.dy - p.cy, k.dx - p.cx) + 0.5f;
+        cv.strokeSegment(p.cx + p.r * std::cos(base), p.cy + p.r * std::sin(base), p.cx + 0.1f * p.r * std::cos(base + 0.3f), p.cy + 0.1f * p.r * std::sin(base + 0.3f), 2.4f * u, 2.0f * u, 1e9f);
+        cv.strokeApply(c8(196, 160, 110), 0.85f * (1 - a / 0.3f));
+        continue;
+      }
+      if (a < 0.08f) cv.disc(hx, hy, 9 * u, c8(90, 80, 66), c8(90, 80, 66), 0.30f * v * (1 - a / 0.08f), 6 * u);
+      if (a < 0.24f) ringOn(cv, hx, hy, 5 * u + 0.8f * p.r * std::pow(a / 0.24f, 0.7f), 1.4f * u, c8(110, 100, 84), 0.45f * v * (1 - a / 0.24f));
+      if (a < 0.14f) cv.disc(hx, hy, 2.2f * u, c8(50, 40, 30), c8(50, 40, 30), 0.7f * (1 - a / 0.14f));
+    }
+  }
+}
+
+// The upright at rest, standing: the scroll and the pegbox, the board, the body's varnished top with its bouts, its
+// purfling and its f-holes, the bridge and the tailpiece, the strings.
+void drawUprightBody(const BassView& b, Canvas& cv) {
+  const Rgb varnish = c8(156, 84, 38), deep = c8(70, 32, 16);
+  // (the shadow it throws, the body)
+  for (int y = int(b.bodyTop); y <= int(b.bodyBottom); ++y) {
+    const float hw = b.bodyHalf(y + 0.5f);
+    if (hw <= 0) continue;
+    cv.rect(b.cx - hw + 5, float(y) + 6, b.cx + hw + 5, float(y + 1) + 6, c8(0, 0, 0), 0.30f);
+  }
+  for (int y = int(b.bodyTop); y <= int(b.bodyBottom); ++y) {
+    const float hw = b.bodyHalf(y + 0.5f);
+    if (hw <= 0.5f) continue;
+    for (int x = int(b.cx - hw) - 1; x <= int(b.cx + hw) + 1; ++x) {
+      const float dx = x + 0.5f - b.cx, in = hw - std::fabs(dx);
+      const float cov = std::clamp(in + 0.5f, 0.0f, 1.0f);
+      if (cov <= 0) continue;
+      // (the arch: lighter along the middle, the grain of the spruce faint, darker to the edges, the purfling inside them)
+      const float arch = 1 - std::pow(std::fabs(dx) / hw, 2.0f);
+      Rgb c = mix(deep, varnish, 0.35f + 0.65f * arch);
+      c = scale(c, 1 + 0.035f * std::sin(0.9f * dx + 0.4f * std::sin(0.03f * y)));
+      if (in > 3.0f && in < 4.6f) c = mix(c, c8(30, 16, 10), 0.75f);
+      if (in < 1.6f) c = mix(c, c8(40, 20, 10), 0.6f);
+      cv.rect(float(x), float(y), float(x + 1), float(y + 1), c, cov);
+    }
+  }
+  cv.halo(b.cx - 0.25f * b.bodyW, b.bodyTop + 0.3f * (b.bodyBottom - b.bodyTop), 0.35f * b.bodyW, 0.22f * (b.bodyBottom - b.bodyTop), c8(255, 214, 150), 0.12f);
+  // (the f-holes, by the bridge, either side; their eyes at the ends, the notches level with the bridge)
+  for (int side : {-1, 1}) {
+    const float fx = b.cx + side * (0.5f * float(b.strings - 1) * b.spB + 18), top = b.bridgeY - 0.20f * b.scaleLen, bot = b.bridgeY + 0.10f * b.scaleLen;
+    float lx = 0, ly = 0;
+    for (int i = 0; i <= 40; ++i) {
+      const float u = i / 40.0f, y = top + (bot - top) * u;
+      const float x = fx + side * (7.0f * std::cos(float(M_PI) * u) - 1.5f);
+      if (i > 0) cv.strokeSegment(lx, ly, x, y, 1.4f + 1.3f * std::sin(float(M_PI) * u), 1.4f + 1.3f * std::sin(float(M_PI) * u), 1e9f);
+      lx = x, ly = y;
+    }
+    cv.strokeApply(c8(16, 9, 6), 1.0f);
+    cv.disc(fx + side * 5.5f, top + 2, 4.2f, c8(16, 9, 6), c8(16, 9, 6), 1.0f);
+    cv.disc(fx - side * 8.5f, bot - 2, 4.8f, c8(16, 9, 6), c8(16, 9, 6), 1.0f);
+    const float ny = b.bridgeY + 0.01f * b.scaleLen, nx = fx + side * (7.0f * std::cos(float(M_PI) * (ny - top) / (bot - top)) - 1.5f);
+    cv.rect(nx - 4, ny - 0.6f, nx + 4, ny + 0.6f, c8(16, 9, 6), 0.9f);
+  }
+  // (the pegbox and the scroll above the nut, the tuning machines' brass)
+  const float pw = b.boardHalf(b.nutY) + 2, ptop = b.nutY - 0.135f * b.scaleLen;
+  cv.bar(b.cx - pw + 4, ptop + 6, b.cx + pw + 4, b.nutY + 6, 4, c8(0, 0, 0), 0.3f, 1e9f);
+  cv.bar(b.cx - pw, ptop, b.cx + pw, b.nutY + 4, 4, mix(deep, varnish, 0.6f), 1.0f, 1e9f);
+  cv.bar(b.cx - pw + 4, ptop + 6, b.cx + pw - 4, b.nutY - 4, 3, c8(26, 14, 8), 1.0f, 1e9f);
+  for (int q = 0; q < b.strings; ++q) {
+    const float py = ptop + 14 + q * (b.nutY - ptop - 24) / std::max(1, b.strings - 1), side = (q % 2) ? 1.0f : -1.0f;
+    cv.disc(b.cx + side * (pw + 6), py, 5.0f, c8(226, 196, 120), c8(150, 116, 56), 1.0f);
+    cv.rect(b.cx + side * pw - (side > 0 ? 0 : 6), py - 1.2f, b.cx + side * pw + (side > 0 ? 6 : 0), py + 1.2f, c8(190, 160, 90), 1.0f);
+    cv.disc(b.cx, py, 3.0f, c8(70, 50, 30), c8(30, 20, 12), 1.0f);
+  }
+  const float sr = 0.6f * pw + 4;
+  cv.disc(b.cx + 3, ptop - sr + 6, sr, c8(0, 0, 0), c8(0, 0, 0), 0.3f, 3);
+  cv.disc(b.cx, ptop - sr + 3, sr, mix(deep, varnish, 0.75f), deep, 1.0f);
+  ringOn(cv, b.cx, ptop - sr + 3, 0.62f * sr, 1.6f, c8(40, 20, 10), 0.8f);
+  ringOn(cv, b.cx + 1, ptop - sr + 3.5f, 0.30f * sr, 1.4f, c8(40, 20, 10), 0.8f);
+  // (the board, ebony, widening to its end; the nut)
+  for (int y = int(b.nutY); y < int(b.boardEndY); ++y) {
+    const float hw = b.boardHalf(y + 0.5f);
+    cv.rect(b.cx - hw + 4, float(y) + 5, b.cx + hw + 4, float(y + 1) + 5, c8(0, 0, 0), 0.25f);
+    cv.rect(b.cx - hw, float(y), b.cx + hw, float(y + 1), c8(28, 25, 23), 1.0f);
+    cv.rect(b.cx - hw, float(y), b.cx - hw + 1.2f, float(y + 1), c8(255, 255, 255), 0.12f);
+  }
+  {
+    const float hw = b.boardHalf(b.boardEndY);
+    cv.bar(b.cx - hw, b.boardEndY - 3, b.cx + hw, b.boardEndY + 2, 2, c8(22, 20, 18), 1.0f, 1e9f);
+  }
+  cv.bar(b.cx - b.boardHalf(b.nutY), b.nutY - 4, b.cx + b.boardHalf(b.nutY), b.nutY + 1, 1.5f, c8(232, 224, 204), 1.0f, 1e9f);
+  // (the tailpiece, ebony, from below the bridge; the bridge, maple, standing on the top, its feet)
+  const float tailTop = b.bridgeY + 0.10f * b.scaleLen, tailBot = std::min(b.bodyBottom - 10, b.bridgeY + 0.36f * b.scaleLen);
+  for (int y = int(tailTop); y < int(tailBot); ++y) {
+    const float u = (y - tailTop) / (tailBot - tailTop), hw = (0.5f * float(b.strings - 1) * 0.72f * b.spB + 7) * (1 - 0.55f * u);
+    cv.rect(b.cx - hw + 3, float(y) + 4, b.cx + hw + 3, float(y + 1) + 4, c8(0, 0, 0), 0.3f);
+    cv.rect(b.cx - hw, float(y), b.cx + hw, float(y + 1), c8(24, 20, 18), 1.0f);
+  }
+  const float bw = 0.5f * float(b.strings - 1) * b.spB + 13;
+  cv.bar(b.cx - bw + 3, b.bridgeY - 3, b.cx + bw + 3, b.bridgeY + 9, 3, c8(0, 0, 0), 0.35f, 1e9f);
+  for (int side : {-1, 1}) cv.bar(b.cx + side * 0.62f * bw - 6, b.bridgeY + 1, b.cx + side * 0.62f * bw + 6, b.bridgeY + 9, 2, c8(196, 166, 118), 1.0f, 1e9f);
+  cv.bar(b.cx - bw, b.bridgeY - 4, b.cx + bw, b.bridgeY + 3, 2.5f, c8(228, 204, 158), 1.0f, 1e9f);
+  // (the strings: from the pegbox over the nut, the board and the bridge to the tailpiece; gut-brown, wound, the low
+  // ones thicker, a dark side and a light one)
+  for (int q = 0; q < b.strings; ++q) {
+    const float w = 3.4f - 0.5f * q;
+    const float xa = b.acrossX(float(q), b.nutY), xb = b.acrossX(float(q), b.bridgeY), xt = b.cx + (0.5f * float(b.strings - 1) - q) * 0.72f * b.spB;
+    const float ya = b.nutY - 0.10f * b.scaleLen;
+    for (int pass = 0; pass < 2; ++pass) {
+      const float o = pass ? 0.0f : 1.3f;
+      cv.strokeSegment(xa + o, ya, xa + o, b.nutY, 0.5f * w, 0.5f * w, 1e9f);
+      cv.strokeSegment(xa + o, b.nutY, xb + o, b.bridgeY, 0.5f * w, 0.5f * w, 1e9f);
+      cv.strokeSegment(xb + o, b.bridgeY, xt + o, tailTop, 0.5f * w, 0.5f * w, 1e9f);
+      cv.strokeApply(pass ? c8(184, 156, 112) : c8(0, 0, 0), pass ? 1.0f : 0.4f);
+    }
+    cv.strokeSegment(xa - 0.3f * w, b.nutY, xb - 0.3f * w, b.bridgeY, 0.35f, 0.35f, 1e9f);
+    cv.strokeApply(c8(255, 246, 220), 0.30f);
+  }
+}
+
+// The fingerboard at rest: the board, its frets or its plain ebony, the body past it, the bridge, the strings.
+void drawBassBoard(const BassView& b, Canvas& cv) {
+  const float top = b.y0 + 0.30f * b.sp, bot = b.y1 - 0.30f * b.sp;
+  const Rgb board = b.upright ? c8(30, 26, 24) : b.fretless ? c8(34, 28, 26) : c8(62, 40, 30);
+  // (the body under the strings past the board: an upright's varnished spruce, an electric's lacquer with its pickups)
+  const Rgb body = b.upright ? c8(132, 70, 34) : c8(52, 56, 64);
+  cv.bar(b.boardEnd - 20, b.y0 - 2, b.bridgeX + 40, b.y1 + 2, 6, body, 1.0f, 1e9f);
+  cv.rect(b.boardEnd - 20, b.y0 - 2, b.bridgeX + 40, 0.5f * (b.y0 + b.y1), c8(255, 230, 190), b.upright ? 0.10f : 0.05f, 0.0f);
+  if (!b.upright)
+    for (float f : {28.5f, 32.0f}) {
+      const float px = b.x(f);
+      cv.bar(px - 9, top - 6, px + 9, bot + 6, 3, c8(18, 18, 20), 1.0f, 1e9f);
+      for (int s = 0; s < b.strings; ++s) cv.disc(px, b.sy[s], 2.0f, c8(190, 190, 186), c8(110, 110, 108), 1.0f);
+    }
+  // (the board, a little wider towards the body, its edge catching the light)
+  for (int x = int(b.nutX); x < int(b.boardEnd); ++x) {
+    const float u = (x - b.nutX) / (b.boardEnd - b.nutX), grow = 4 * u;
+    cv.rect(float(x), top - grow, float(x + 1), bot + grow, board, 1.0f);
+    cv.rect(float(x), top - grow, float(x + 1), top - grow + 1, c8(255, 255, 255), 0.10f);
+    cv.rect(float(x), bot + grow - 1, float(x + 1), bot + grow, c8(0, 0, 0), 0.4f);
+  }
+  cv.rect(b.boardEnd - 1, top - 4, b.boardEnd + 1, bot + 4, c8(0, 0, 0), 0.5f);
+  if (b.fretted || b.fretless) {
+    const int frets = b.boardFrets;
+    for (int f = 1; f <= frets; ++f) {  // (the frets, nickel; a fretless's lines inlaid)
+      const float fx = b.x(float(f)), g = 4.0f * (fx - b.nutX) / (b.boardEnd - b.nutX);
+      if (b.fretted) {
+        cv.rect(fx - 1.2f, top - g, fx + 1.2f, bot + g, c8(214, 212, 204), 1.0f);
+        cv.rect(fx + 1.2f, top - g, fx + 2.4f, bot + g, c8(0, 0, 0), 0.35f);
+      } else {
+        cv.rect(fx - 0.5f, top - g, fx + 0.5f, bot + g, c8(200, 190, 170), 0.35f);
+      }
+    }
+    for (int f : {3, 5, 7, 9, 12, 15, 17, 19, 21})  // (the inlays)
+      if (f <= frets) {
+        const float cx = 0.5f * (b.x(float(f - 1)) + b.x(float(f))), cy = 0.5f * (top + bot);
+        if (f == 12) for (float dy : {-0.9f, 0.9f}) cv.disc(cx, cy + dy * b.sp, 3.2f, c8(236, 230, 216), c8(196, 188, 170), 1.0f);
+        else cv.disc(cx, cy, 3.2f, c8(236, 230, 216), c8(196, 188, 170), 1.0f);
+      }
+  } else {  // (an upright's board has no marks: a player's faint pencil ticks at the octave and the fifth)
+    for (int f : {7, 12, 19, 24}) cv.rect(b.x(float(f)) - 0.5f, bot + 3, b.x(float(f)) + 0.5f, bot + 7, c8(220, 210, 190), 0.35f);
+  }
+  // (the nut, bone; the bridge, maple, its shadow; the tailpiece)
+  cv.bar(b.nutX - 5, top - 2, b.nutX + 1, bot + 2, 1.5f, c8(232, 224, 204), 1.0f, 1e9f);
+  cv.bar(b.bridgeX - 2, b.y0 + 2, b.bridgeX + 8, b.y1 - 2, 2.5f, c8(0, 0, 0), 0.35f, 1e9f);
+  cv.bar(b.bridgeX - 4, b.y0 + 4, b.bridgeX + 4, b.y1 - 4, 2.0f, b.upright ? c8(222, 196, 150) : c8(200, 200, 196), 1.0f, 1e9f);
+  if (b.upright) cv.bar(b.bridgeX + 26, top + 4, b.bridgeX + 60, bot - 4, 6, c8(22, 18, 16), 1.0f, 1e9f);
+  // (the strings: wound, the low ones thicker; a dark underside, a light line along the top)
+  for (int s = 0; s < b.strings; ++s) {
+    const float w = 3.2f - 0.5f * s, y = b.sy[s];
+    const Rgb col = b.upright ? c8(176, 150, 108) : c8(190, 190, 184);
+    const float xEnd = b.upright ? b.bridgeX + 30 : b.bridgeX + 4;
+    cv.rect(b.nutX - 30, y - 0.5f * w + 1.2f, xEnd, y + 0.5f * w + 1.2f, c8(0, 0, 0), 0.35f);
+    cv.rect(b.nutX - 30, y - 0.5f * w, xEnd, y + 0.5f * w, col, 1.0f);
+    cv.rect(b.nutX - 30, y - 0.5f * w, xEnd, y - 0.5f * w + 0.8f, c8(255, 250, 236), 0.35f);
+  }
 }
 
 // A frame at time t.
@@ -777,6 +1424,8 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
     const float y = float(bottom) + 7;
     cv.rect(L.left, y, L.right, y + 3, s.th->hand[s.th->light ? 1 : 0], 0.10f + 0.70f * d);  // (seen on the dark panel)
   }
+  if (s.kit) drawKit(*s.kit, cv, false, t, *s.th);
+  if (s.bass) drawBass(*s.bass, cv, t);
 }
 
 }  // namespace
@@ -830,12 +1479,15 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     }
   }
   std::vector<std::pair<double, std::string>> registrations;
+  std::vector<KBass> bassNotes;
+  std::vector<KDrum> drums;
   {
     std::lock_guard<std::mutex> lock(gMutex);
     registrations = gReg;
+    bassNotes = gBass, drums = gDrums;
   }
   for (const KNote& n : s.notes) s.console = s.console || (n.organDiv >= 0 && knob("PJ_NOTES_CONSOLE", 1) > 0);
-  if (s.notes.empty()) return false;
+  if (s.notes.empty() && bassNotes.empty() && drums.empty()) return false;
   const double secs = wavSeconds(wav);
   if (secs <= 0) { std::fprintf(stderr, "-out_mp4: cannot read %s's length\n", wav.c_str()); return false; }
   for (KNote& n : s.notes)
@@ -896,9 +1548,98 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   s.fall = std::clamp(knob("PJ_NOTES_FALL", 3.2), 1.0, 8.0);
   s.glowOn = knob("PJ_NOTES_GLOW", 1) > 0;
   const int fps = std::clamp(int(knob("PJ_NOTES_FPS", 60)), 10, 120);
+  // The band (src/keysvideo.h): under the keyboard the bass's fingerboard and the drum kit, where there are no words
+  // and no organ console.
+  std::string bandHow;
+  const bool bandRoom = words.empty() && !s.console && knob("PJ_NOTES_BAND", 1) > 0;
+  if (bandRoom && !bassNotes.empty()) {
+    auto b = std::make_shared<BassView>();
+    std::map<int, int> count;  // (the bass part with the most notes; a doubling of it left out)
+    for (const KBass& n : bassNotes) ++count[n.ch];
+    for (const auto& [ch, c] : count)
+      if (b->ch < 0 || c > count[b->ch]) b->ch = ch;
+    for (const KBass& n : bassNotes)
+      if (n.ch == b->ch) b->notes.push_back(n);
+    std::stable_sort(b->notes.begin(), b->notes.end(), [](const KBass& a, const KBass& c) { return a.on < c.on; });
+    const std::string& inst = b->notes.front().inst;
+    b->upright = inst.find("double") != std::string::npos || inst.find("contrabass") != std::string::npos || inst.find("acoustic") != std::string::npos;
+    b->fretless = inst.find("fretless") != std::string::npos;
+    b->fretted = !b->upright && !b->fretless;
+    for (const KBass& n : b->notes)
+      if (n.touched && n.string >= 0) {
+        b->strings = n.strings;
+        for (int k = 0; k < 5; ++k) b->open[k] = n.open[k];
+        break;
+      }
+    b->boardFrets = b->upright ? 26 : 21;
+    if (b->upright) { const float sl[4] = {0, 1, 1.6f, 2}; std::copy(sl, sl + 4, b->slots), b->span = 2; }
+    else { const float sl[4] = {0, 1, 2, 3}; std::copy(sl, sl + 4, b->slots), b->span = 3; }
+    // (a key the hands did not report: on the string nearest the last, low on the neck)
+    int lastFret = 3, untouched = 0;
+    for (KBass& n : b->notes) {
+      if (n.off < 0) n.off = std::max(n.on + 0.05, secs);
+      if (n.touched && n.string >= 0) { lastFret = n.fret > 0 ? n.fret : lastFret; continue; }
+      if (n.touched && n.kind == BassTouch::kThump) continue;
+      ++untouched;
+      int key = n.key;
+      while (key < b->open[0]) key += 12;
+      int best = -1;
+      double cost = 1e9;
+      for (int k = 0; k < b->strings; ++k) {
+        const int f = key - b->open[k];
+        if (f < 0 || f > b->boardFrets) continue;
+        const double c = (f == 0 ? -0.3 : std::fabs(f - lastFret)) + 0.12 * f;
+        if (c < cost) cost = c, best = k;
+      }
+      if (best < 0) continue;
+      n.string = best, n.fret = key - b->open[best], n.kind = BassTouch::kPluck, n.finger = -1;
+      if (n.fret > 0) lastFret = n.fret;
+    }
+    // (the stopping hand's place at each stopped note: moved as little as reaches it)
+    float hand = -1;
+    int alt = 0;
+    for (size_t i = 0; i < b->notes.size(); ++i) {
+      const KBass& n = b->notes[i];
+      if (n.string < 0) continue;
+      if (n.fret > 0 && n.kind != BassTouch::kHarmonic) {
+        if (hand < 0) hand = float(std::max(1, n.fret - 1));
+        if (n.fret < hand) hand = float(n.fret);
+        if (n.fret > hand + b->span) hand = float(n.fret) - b->span;
+        b->stopped.push_back(int(i)), b->handAt.push_back(hand);
+      }
+      if (n.kind == BassTouch::kSlur || n.kind == BassTouch::kSlide) continue;
+      // (the plucking finger: the thumb for a soft one or a slap, both stacked for a full pull, the tips in turn)
+      int who = 0;
+      if (n.kind == BassTouch::kSlap) who = 2;
+      else if (n.kind == BassTouch::kPop) who = 0;
+      else if (b->upright && n.finger == 3) who = 2;
+      else if (b->upright && n.finger == 2) who = 3;
+      else if (b->upright && (n.finger == 0 || n.finger == 1)) who = n.finger;
+      else who = (alt++ % 2);
+      b->plucks.push_back(int(i)), b->pluckFinger.push_back(who);
+    }
+    b->on = true;
+    char msg[160];
+    std::snprintf(msg, sizeof msg, "the bass (%s, channel %d) on its fingerboard, %zu notes%s", inst.c_str(), b->ch + 1, b->notes.size(),
+                  untouched ? (", " + std::to_string(untouched) + " placed by the video").c_str() : "");
+    bandHow = msg;
+    s.bass = b;
+  }
+  if (bandRoom && !drums.empty()) {
+    auto k = std::make_shared<KitView>();
+    std::map<int, int> used;
+    for (const KDrum& d : drums) ++used[d.key], k->brushes = k->brushes || d.inst.find("brush") != std::string::npos;
+    s.kit = k;
+    bandHow += std::string(bandHow.empty() ? "" : "; ") + "the drum kit" + (k->brushes ? " (brushes)" : "");
+  }
   // The layout: the range to whole octaves' edges, the keys as wide as the picture lets them be; with words, the
-  // keyboard over them.
+  // keyboard over them; with the band, over the bass's fingerboard and the kit.
   Layout& L = s.L;
+  // (an upright stands at the right, the whole height of the picture, the keys and the kit beside it)
+  const bool standing = s.bass && s.bass->upright && knob("PJ_NOTES_UPRIGHT", 1) > 0;
+  const float standW = standing ? 330 : 0;
+  const int kitH = s.kit ? 292 : 0, boardH = s.bass && !standing ? 112 : 0;
+  const int bandH = kitH + boardH + (kitH && boardH ? 12 : 0) + (kitH || boardH ? 22 : 0);
   {
     int lo = 127, hi = 0;
     for (const KNote& n : s.notes) lo = std::min(lo, n.key), hi = std::max(hi, n.key);
@@ -913,8 +1654,8 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     L.lo = lo, L.hi = hi;
     int whites = 0;
     for (int k = lo; k <= hi; ++k) whites += !isBlack(k);
-    const float margin = 28, ww = (L.W - 2 * margin) / whites;
-    L.left = margin, L.right = L.W - margin;
+    const float margin = 28, ww = (L.W - 2 * margin - (standing ? standW + 12 : 0)) / whites;
+    L.left = margin, L.right = L.W - margin - (standing ? standW + 12 : 0);
     float x = margin;
     for (int k = lo; k <= hi; ++k)
       if (!isBlack(k)) L.x0[k] = x, L.x1[k] = x + ww, x += ww;
@@ -928,11 +1669,129 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     }
     const bool hasWords = !words.empty();
     const int whiteH = int(std::clamp(4.2f * ww, 80.0f, hasWords ? 110.0f : 132.0f));
-    L.kbBottom = hasWords ? std::min(700, wordsTop - 34) : L.H - 42;
-    L.kbTop = L.kbBottom - whiteH;
-    L.blackH = int(0.63f * whiteH);
+    L.kbBottom = hasWords ? std::min(700, wordsTop - 34) : bandH ? L.H - 12 - bandH : L.H - 42;
+    L.kbTop = L.kbBottom - (bandH ? std::min(whiteH, 96) : whiteH);
+    if (bandH) L.blackH = int(0.63f * (L.kbBottom - L.kbTop));
+    if (!bandH) L.blackH = int(0.63f * whiteH);
     L.line = L.kbTop - 5;
     L.pps = L.line / s.fall;
+  }
+  // The band's places: the fingerboard under the keys, the kit under it, the drummer at its bottom edge.
+  if (s.bass && standing) {
+    BassView& b = *s.bass;
+    b.standing = true;
+    b.cx = float(L.W) - 12 - 0.5f * standW, b.bodyW = 0.5f * standW - 8;
+    b.nutY = 150, b.scaleLen = (float(L.H) - 16 - b.nutY) / 1.38f, b.bridgeY = b.nutY + b.scaleLen;
+    b.bodyTop = b.alongY(6.5f), b.bodyBottom = float(L.H) - 16;
+    b.boardEndY = b.alongY(float(b.boardFrets)), b.pluckY = b.boardEndY + 0.06f * (b.bridgeY - b.boardEndY);
+  } else if (s.bass) {
+    BassView& b = *s.bass;
+    b.y0 = float(L.kbBottom + 22), b.y1 = b.y0 + float(boardH);
+    b.sp = (b.y1 - b.y0 - 2 * 0.25f * (b.y1 - b.y0) / b.strings) / std::max(1, b.strings - 1);
+    const float pad = 0.5f * (b.y1 - b.y0 - b.sp * (b.strings - 1));
+    for (int q = 0; q < b.strings; ++q) b.sy[q] = b.y1 - pad - q * b.sp;
+    b.nutX = 70, b.bridgeX = float(L.W) - 96, b.scaleLen = b.bridgeX - b.nutX;
+    b.boardEnd = b.x(float(b.boardFrets)) + (b.fretted ? 0.5f * (b.x(float(b.boardFrets + 1)) - b.x(float(b.boardFrets))) : 0);
+    b.pluckX = b.upright ? b.x(float(b.boardFrets) + 2.6f) : b.x(30.2f);
+  }
+  if (s.kit) {
+    KitView& k = *s.kit;
+    // (laid out at the scale 1 about 0, then fitted into its place: under the keys, beside a standing bass)
+    const float ky0 = float(L.H - 12 - kitH), ky1 = float(L.H - 12), kx0 = 14, kx1 = standing ? L.right + 6 : float(L.W) - 14;
+    const float cx = 0, u = 1;
+    std::map<int, int> used;
+    for (const KDrum& d : drums) ++used[d.key];
+    auto any = [&](std::initializer_list<int> keys) { for (int q : keys) if (used.count(q)) return true; return false; };
+    const bool twoRack = any({45, 47}) && any({48, 50});
+    auto add = [&](int type, float x, float y, float r, float decay) {
+      KitView::Piece p;
+      p.type = type, p.cx = cx + x * u, p.cy = ky0 + y * u, p.r = r * u, p.decay = decay;
+      k.pieces.push_back(p);
+      return int(k.pieces.size()) - 1;
+    };
+    // (from the back: the kick, the toms on it, the snare and the floor tom; the hi-hat, the cymbals over all)
+    const int kick = add(KitView::kKick, 0, 168, 0, 1);
+    k.pieces[size_t(kick)].w = 78 * u, k.pieces[size_t(kick)].h = 54 * u;
+    const int tomHi = twoRack ? add(KitView::kDrum, -54, 100, 35, 1) : add(KitView::kDrum, -8, 98, 39, 1);
+    const int tomMid = twoRack ? add(KitView::kDrum, 50, 94, 39, 1) : tomHi;
+    const int snare = add(KitView::kSnare, -122, 206, 50, 1);
+    k.pieces[size_t(snare)].lugs = 10;
+    const int floorTom = add(KitView::kDrum, 136, 212, 58, 1);
+    const int hat = k.hatPiece = add(KitView::kHat, -244, 172, 47, 0.2f);
+    const int ride = add(KitView::kCymbal, 268, 132, 82, 2.4f);
+    const int crash = add(KitView::kCymbal, -230, 52, 64, 2.8f);
+    const int crash2 = any({57}) ? add(KitView::kCymbal, 118, 38, 60, 2.6f) : crash;
+    int china = ride;
+    if (any({52})) china = add(KitView::kCymbal, 388, 48, 54, 1.8f), k.pieces.back().china = true;
+    const int splash = any({55}) ? add(KitView::kCymbal, -92, 24, 34, 1.0f) : crash;
+    {
+      float bx0 = 1e9f, bx1 = -1e9f, by0 = 1e9f, by1 = -1e9f;
+      for (const KitView::Piece& p : k.pieces) {
+        const float hx = p.type == KitView::kKick ? p.w : p.r + 6, hy = p.type == KitView::kKick ? p.h : p.r + 6;
+        bx0 = std::min(bx0, p.cx - hx), bx1 = std::max(bx1, p.cx + hx), by0 = std::min(by0, p.cy - hy), by1 = std::max(by1, p.cy + hy + 6);
+      }
+      const float f = k.u = std::min({(ky1 - ky0) / (by1 - by0), (kx1 - kx0) / (bx1 - bx0), 1.25f});
+      const float ox = 0.5f * (kx0 + kx1) - f * 0.5f * (bx0 + bx1), oy = ky1 - f * by1;
+      for (KitView::Piece& p : k.pieces) p.cx = ox + f * p.cx, p.cy = oy + f * p.cy, p.r *= f, p.w *= f, p.h *= f;
+      k.dx = ox, k.dy = ky1 + 40 * f;
+    }
+    Rng rng(streamSeed(Stream::kVideoDrums));
+    int unknown = 0;
+    for (const KDrum& d : drums) {
+      int pi = -1;
+      float reach = 0.25f, spread = 0.35f;
+      switch (d.key) {
+        case 35: case 36: pi = kick; break;
+        case 37: case 38: case 39: case 40: pi = snare, reach = 0.22f; break;
+        case 41: case 43: pi = floorTom, reach = 0.3f; break;
+        case 45: case 47: pi = tomMid; break;
+        case 48: case 50: pi = tomHi; break;
+        case 42: case 44: case 46: pi = hat, reach = 0.62f, spread = 0.25f; break;
+        case 49: pi = crash, reach = 0.86f, spread = 0.3f; break;
+        case 57: pi = crash2, reach = 0.86f, spread = 0.3f; break;
+        case 51: case 59: pi = ride, reach = 0.62f, spread = 0.22f; break;
+        case 53: pi = ride, reach = 0.14f, spread = 0.6f; break;
+        case 52: pi = china, reach = 0.85f, spread = 0.3f; break;
+        case 55: pi = splash, reach = 0.8f, spread = 0.3f; break;
+        default: ++unknown; break;
+      }
+      if (pi < 0) continue;
+      KitView::Piece& p = k.pieces[size_t(pi)];
+      // (where it lands: towards the drummer, scattered a little; the ride's bow on the drummer's right side)
+      const float toward = std::atan2(k.dy - p.cy, k.dx - p.cx) + (pi == ride ? -0.45f : 0.0f);
+      const float ang = toward + spread * float(rng.sym()), rr = p.r * std::max(0.0f, reach + 0.08f * float(rng.sym()));
+      KitView::Hit h;
+      h.t = d.t, h.v = std::pow(d.vel / 127.0f, 0.8f), h.hx = rr * std::cos(ang), h.hy = rr * std::sin(ang), h.key = d.key;
+      h.brush = k.brushes && p.type == KitView::kSnare && d.key != 37;
+      p.hits.push_back(h);
+      if (pi == hat) k.hat.push_back({d.t, d.key});
+    }
+    for (KitView::Piece& p : k.pieces) std::stable_sort(p.hits.begin(), p.hits.end(), [](const KitView::Hit& a, const KitView::Hit& b) { return a.t < b.t; });
+    std::stable_sort(k.hat.begin(), k.hat.end(), [](const KitView::HatState& a, const KitView::HatState& b) { return a.t < b.t; });
+    {
+      int nk = 0, ns = 0, nh = 0, nr = 0, nc = 0, nt = 0;
+      for (const KitView::Piece& p : k.pieces)
+        (p.type == KitView::kKick ? nk : p.type == KitView::kSnare ? ns : p.type == KitView::kHat ? nh : p.type == KitView::kCymbal ? (&p == &k.pieces[size_t(ride)] ? nr : nc) : nt) += int(p.hits.size());
+      bandHow += ": kick " + std::to_string(nk) + ", snare " + std::to_string(ns) + ", hi-hat " + std::to_string(nh) + ", ride " + std::to_string(nr) + ", other cymbals " +
+                 std::to_string(nc) + ", toms " + std::to_string(nt);
+    }
+    // (the brushes' swirl on the snare: a turn a bar, the bar from the hi-hat's foot on 2 and 4)
+    if (k.brushes) {
+      std::vector<double> gaps;
+      for (size_t q = 1; q < k.hat.size(); ++q)
+        if (k.hat[q].key == 44 && k.hat[q - 1].key == 44 && k.hat[q].t - k.hat[q - 1].t > 0.25 && k.hat[q].t - k.hat[q - 1].t < 2.5) gaps.push_back(k.hat[q].t - k.hat[q - 1].t);
+      if (!gaps.empty()) {
+        std::nth_element(gaps.begin(), gaps.begin() + long(gaps.size() / 2), gaps.end());
+        k.swirlBar = 2 * gaps[gaps.size() / 2];
+      } else {
+        k.swirlBar = 2.0;
+      }
+      k.snarePiece = snare;
+      for (const KDrum& d : drums) k.playing.push_back(d.t);
+      std::sort(k.playing.begin(), k.playing.end());
+    }
+    if (unknown) bandHow += ", " + std::to_string(unknown) + " strokes of percussion not on the kit";
+    k.on = true;
   }
   // The console (src/keysvideo.h): the stop buttons in a band at the top, by division (Pedal, I, II, III) and the
   // couplers, four rows each; the three manuals and the pedalboard at the bottom; the notes fall between.
@@ -974,9 +1833,17 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
       const size_t left = (mine.size() + 1) / 2;
       for (size_t i = 0; i < mine.size(); ++i) half[i < left ? 0 : 1][size_t(shelfOf[g])].push_back(mine[i]);
     }
+    // (the knobs on a hexagonal lattice, as on a console's jamb: every second shelf's slots offset by half a pitch, the
+    // knobs of a shelf in its neighbouring slots, centred as near as the lattice lets; the phase, which shelves have
+    // the full row of slots, chosen for the fewest slots, one for both jambs so that they mirror)
     size_t most = 1;
-    for (int j = 0; j < 2; ++j)
-      for (const auto& row : half[j]) most = std::max(most, row.size());
+    int phase = 0;
+    for (int ph = 0; ph < 2; ++ph) {
+      size_t need = 1;
+      for (int j = 0; j < 2; ++j)
+        for (int r = 0; r < 5; ++r) need = std::max(need, half[j][size_t(r)].size() + ((r + ph) % 2 ? 1 : 0));
+      if (ph == 0 || need < most) most = need, phase = ph;
+    }
     const float margin = 12, jambGap = 16, sh = hasWords ? 40 : 52, bandTop = 6, plateW = hasWords ? 74 : 88;
     const float jw = (L.W - 2 * margin - jambGap) / 2;
     s.bandBottom = int(bandTop + 5 * sh + 6);
@@ -993,7 +1860,11 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
         s.shelves.push_back(sf);
         const std::vector<std::string>& row = half[j][size_t(r)];
         const float ax0 = j == 0 ? sf.px1 + 6 : jx0 + 6;
-        const float start = ax0 + 0.5f * (area - pitch * float(row.size())) + 0.5f * pitch;
+        const bool shifted = (r + phase) % 2 != 0;
+        const size_t slots = most - (shifted ? 1 : 0);
+        // (centred in its slots; when that falls between two, towards the middle of the console)
+        const size_t first = row.size() <= slots ? (slots - row.size() + (j == 0 ? 1 : 0)) / 2 : 0;
+        const float start = ax0 + 0.5f * (area - pitch * float(most)) + (shifted ? 1.0f : 0.5f) * pitch + pitch * float(first);
         for (size_t i = 0; i < row.size(); ++i) {
           Scene::Button b;
           b.token = row[i];
@@ -1134,6 +2005,11 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     }
     bg.rect(0, float(L.kbBottom), float(L.W), float(L.H), s.th->panel, 1.0f);
     bg.rect(0, float(L.kbBottom) + 2, float(L.W), float(L.kbBottom) + 3, mix(s.th->panel, c8(255, 255, 255), 0.07f), 1.0f);
+    if (s.kit) drawKit(*s.kit, bg, true, 0, *s.th);
+    if (s.bass) {
+      if (s.bass->standing) drawUprightBody(*s.bass, bg);
+      else drawBassBoard(*s.bass, bg);
+    }
     s.background = std::move(bg.data());
   }
   // The title card and the watermark (their own .ass beside the words; a plain name in the temporary folder).
@@ -1162,8 +2038,16 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
         const double all = wavSeconds(wav) + 1;
         const long cs = std::lround(all * 100);
         const int top = s.console ? s.bandBottom : 0;
-        std::fprintf(f, "Dialogue: 0,0:00:00.00,%ld:%02ld:%02ld.%02ld,Mark,,0,0,0,,{\\an5\\pos(540,%d)\\fsp22\\1c%s\\1a%s}PAJUPILLI\n", cs / 360000,
-                     cs / 6000 % 60, cs / 100 % 60, cs % 100, (top + L.line) / 2, s.th->light ? "&H000000&" : "&HFFFFFF&", s.th->light ? "&HED&" : "&HF2&");
+        std::fprintf(f, "Dialogue: 0,0:00:00.00,%ld:%02ld:%02ld.%02ld,Mark,,0,0,0,,{\\an5\\pos(%d,%d)\\fsp22\\1c%s\\1a%s}PAJUPILLI\n", cs / 360000,
+                     cs / 6000 % 60, cs / 100 % 60, cs % 100, int(0.5f * (L.left + L.right)), (top + L.line) / 2, s.th->light ? "&H000000&" : "&HFFFFFF&", s.th->light ? "&HED&" : "&HF2&");
+      }
+      if (s.bass && !s.bass->standing) {  // (the open strings' names by the nut)
+        static const char* kName[12] = {"C", "C\xe2\x99\xaf", "D", "E\xe2\x99\xad", "E", "F", "F\xe2\x99\xaf", "G", "A\xe2\x99\xad", "A", "B\xe2\x99\xad", "B"};
+        const double all = wavSeconds(wav) + 1;
+        const long cs = std::lround(all * 100);
+        for (int q = 0; q < s.bass->strings; ++q)
+          std::fprintf(f, "Dialogue: 0,0:00:00.00,%ld:%02ld:%02ld.%02ld,Mark,,0,0,0,,{\\an6\\pos(%d,%d)\\fnOpen Sans\\fs13\\b1\\1c&HC8D6E2&\\1a&H40&}%s\n", cs / 360000,
+                       cs / 6000 % 60, cs / 100 % 60, cs % 100, int(s.bass->nutX) - 36, int(s.bass->sy[q]), kName[((s.bass->open[q] % 12) + 12) % 12]);
       }
       const int ms = int(std::lround(titleSecs * 100));
       char end[32];
@@ -1173,16 +2057,16 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
       const std::string t = card && titleWorthShowing(title, score) ? assText(title) : "";
       if (!t.empty()) {
         const int size = t.size() > 44 ? 38 : t.size() > 30 ? 46 : 54;
-        std::fprintf(f, "Dialogue: 0,0:00:00.30,%s,Card,,0,0,0,,{\\an8\\pos(540,%d)\\fs%d%s}%s\n", end, y, size, fx.c_str(), t.c_str());
+        std::fprintf(f, "Dialogue: 0,0:00:00.30,%s,Card,,0,0,0,,{\\an8\\pos(%d,%d)\\fs%d%s}%s\n", end, int(0.5f * (L.left + L.right)), y, size, fx.c_str(), t.c_str());
         y += int(size * (t.size() > 44 ? 2.4 : 1.35));
       }
       if (card && !composer.empty()) {
         std::string up;  // (the composer in letter-spaced capitals)
         for (char c : assText(composer)) up += char(std::toupper(static_cast<unsigned char>(c)));
-        std::fprintf(f, "Dialogue: 0,0:00:00.60,%s,Card,,0,0,0,,{\\an8\\pos(540,%d)\\fs26\\fsp5%s\\1a&H30&}%s\n", end, y, fx.c_str(), up.c_str());
+        std::fprintf(f, "Dialogue: 0,0:00:00.60,%s,Card,,0,0,0,,{\\an8\\pos(%d,%d)\\fs26\\fsp5%s\\1a&H30&}%s\n", end, int(0.5f * (L.left + L.right)), y, fx.c_str(), up.c_str());
         y += 44;
       }
-      if (card) std::fprintf(f, "Dialogue: 0,0:00:00.90,%s,Card,,0,0,0,,{\\an8\\pos(540,%d)\\fs17\\fsp7%s\\1a&H70&}PAJUPILLI\n", end, y, fx.c_str());
+      if (card) std::fprintf(f, "Dialogue: 0,0:00:00.90,%s,Card,,0,0,0,,{\\an8\\pos(%d,%d)\\fs17\\fsp7%s\\1a&H70&}PAJUPILLI\n", end, int(0.5f * (L.left + L.right)), y, fx.c_str());
       std::fclose(f);
     }
   }
@@ -1220,6 +2104,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   const size_t bytes = size_t(L.W) * L.H * 3;
   std::vector<std::vector<uint8_t>> batch(size_t(threads) * 2, std::vector<uint8_t>(bytes));
   std::fprintf(stderr, "-out_mp4: %zu keyboard notes, keys %d..%d, %ld frames at %d fps (%s; %s)\n", s.notes.size(), L.lo, L.hi, frames, fps, s.th->name, how.c_str());
+  if (!bandHow.empty()) std::fprintf(stderr, "-out_mp4: %s\n", bandHow.c_str());
   bool ok = true;
   for (long f0 = 0; f0 < frames && ok; f0 += long(batch.size())) {
     const long nb = std::min(long(batch.size()), frames - f0);

@@ -326,7 +326,7 @@ float Snare::sample() {
   // A force f on a light film sets the air moving as a whole by f / sigma
   // (the film's own mass is all that resists at first): rho f / (2 pi sigma r)
   // at the microphone. The modes carry that up to their top; this is the rest.
-  const float tipF = brush_[0]->force() + brush_[1]->force();
+  const float tipF = brush_[0]->heard() + brush_[1]->heard();
   const float aW = float(std::exp(-2 * kPi * s_.wireTop * dt_)), aT = float(std::exp(-2 * kPi * s_.batter.top * dt_));
   hpW_ = aW * (hpW_ + wireF - lastW_); lastW_ = wireF;
   hpT_ = aT * (hpT_ + tipF - lastT_); lastT_ = tipF;
@@ -338,7 +338,7 @@ float Snare::sample() {
   {
     const float kTip = float(s_.aim * s_.tipAim * s_.tipDirect * kRho / (2 * kPi * s_.batter.sigma * rMic) / bat_.radius());
     for (int h = 0; h < 2; ++h) {
-      const float f = brush_[h]->force();
+      const float f = brush_[h]->heard();
       hpH_[h] = aT * (hpH_[h] + f - lastH_[h]); lastH_[h] = f;
       dp[0] -= kTip * float(brush_[h]->x()) * hpH_[h];
       dp[1] -= kTip * float(brush_[h]->y()) * hpH_[h];

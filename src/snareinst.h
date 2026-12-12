@@ -117,9 +117,11 @@ class SnarePlayer : public Performer {
 
  private:
   double ur();
+  // A stroke of the brush that is not drawn on: a flick that bounces off (PJ_SNARE_FLICK), else as asked.
+  void hit(Brush& b, double speed, double spread, double follow, double dwell);
   void control(double dt);
   SnareModel& m_;
-  Rng rng_{uint64_t(99991) << 32};
+  Rng rng_{streamSeed(Stream::kSnarePlayer, 0)};
   bool swirl_ = false;
   double load_ = 0, bpm_ = 120, beat_ = 0, phase_ = 0;
   bool loop_ = true;
@@ -128,6 +130,19 @@ class SnarePlayer : public Performer {
   bool sweeps_ = true;
   static constexpr int kWarp = 256;
   double pull_ = 0.8, pullWide_ = 1.0, pullAt_ = 0.75, warpW_[kWarp], warpT_[kWarp], warpN_ = 1;
+  // (the hand's paces by the circle's kind, src/snareinst.cc: 0 one pull (a waltz's bar, on 2), 1 two alike (a bar, on 2 and 4;
+  // a beat or less), 2 a strong pull on 2 and 4 and a light one on 1 and 3 (two beats); warpW_/T_ the one in use, taken at the top of a turn)
+  double setW_[3][kWarp], setT_[3][kWarp], setNorm_[3] = {1, 1, 1}, setBump_[3] = {0, 0, 0}, pullNorm_ = 0.8, pullBump_ = 0;
+  double swooshOut_ = 1;  // (the lying brushes' sound, PJ_SNARE_SWOOSH_DB)
+  int warpSet_ = -1;
+  void useWarp(int set) {
+    if (set == warpSet_) return;
+    warpSet_ = set;
+    for (int i = 0; i < kWarp; ++i) { warpW_[i] = setW_[set][i]; warpT_[i] = setT_[set][i]; }
+    pullNorm_ = setNorm_[set];
+    pullBump_ = setBump_[set];
+  }
+  int warpFor(double turnBeats) const;  // (the circle's paces for a turn this many beats long)
   double pulse_ = 0.5, swoosh_ = 0.28;
   int misses_ = 0;
   // The swirl's wheel: a rotator z = re + i im on the unit circle, turning by its own speed (turns/s), which has inertia. Its phase is
@@ -165,7 +180,7 @@ class SnarePlayer : public Performer {
   long roundPhrase_ = -1;
   int figureWay_ = 1;  // (how the hand goes with it, by the tempo)
   // A slow ballad's backbeat: slaps on 2 and 4 against a constant sweep (decided by the bar; balladIn_: how far in).
-  bool ballad_ = false;
+  bool ballad_ = false, balladSaid_ = false;
   long balladBar_ = -1;
   double balladBeat_ = -1, balladIn_ = 0;
   double under_ = 1, compT_ = 0, compBeat_ = -1;  // (the sweep under the ride; the left hand off it to comp; its beat)

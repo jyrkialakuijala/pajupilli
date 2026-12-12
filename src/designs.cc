@@ -53,7 +53,7 @@ const NoteInfo kClarinetNotes[] = {
     {"xxxxoxooxoxoxooxooo", 1},  // 67 G4 (+0 c passive)
     {"xxxooxooxoxoxooxooo", 1},  // 68 G#4 (+1 c passive)
     {"xxoxoxooxoxoxooxooo", 1},  // 69 A4 (+0 c passive)
-    {"xoxxoxooxoxoxooxooo", 1},  // 70 A#4 (-0 c passive)
+    {"ooxxoxooxoxoxooxooo", 1},  // 70 A#4 (real Boehm throat Bb: register + A4 key; was xoxx... -17 c, -41 dB, capped at 0.65)
     {"oxxxxxxxxxxxxxxxxxx", 2},  // 71 B4 (+17 c passive)
     {"oxxxxxxxxxxxxxxxxxo", 2},  // 72 C5 (+11 c passive)
     {"oxxxxxxxxxxxxxxxxoo", 2},  // 73 C#5 (+4 c passive)
@@ -197,7 +197,7 @@ const NoteInfo kEnglishHornNotes[] = {
 };
 const Design kEnglishHornDesign = {kEnglishHornBore, 7, kEnglishHornHoles, 17, kEnglishHornNotes, 3.73, 938.0, false, nullptr, 0, {0.008, 0.0004, 2.4e+07, 2000, 0.9, 0.00015, 0, 1e-05, 4000, 5500, 0, 0.75, 0, 0.5, 0.0001, 0.15, 0.5}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Bassoon, Bb1..F4
+// Bassoon, Bb1..G#4
 // A long narrow cone and a double reed; small holes with long oblique
 // chimneys; flick-key vents for the second register.
 const BorePoint kBassoonBore[] = {
@@ -258,12 +258,21 @@ const NoteInfo kBassoonNotes[] = {
     {"oxxxooxooxoxoxooxoxoo", 2},  // 63 D#4 (-8 c passive)
     {"oxxoxoxooxoxoxooxoxoo", 2},  // 64 E4 (+28 c passive; firm lips, 2026-12-04)
     {"oxooxoxooxoxoxooxoxoo", 2},  // 65 F4 (+43 c passive; firm lips, 2026-12-04)
+    // (The tenor register, 2026-12-11: the third resonance of B2..C#3's fingerings with the lower flick vent open and
+    // the first hole shaded (4 tenths open, G#4 a half), the half-hole's way. Found by -imp and -note over every vent,
+    // shade and one or two holes changed; -note -1..+1 c, tools/reedcheck.py (six velocities, slurs from -7..+7) every
+    // one within 20 c. Before, F#4 and up were folded an octave down. Not found so: A#4, C5..E5 (none held); B4
+    // (xxxoxoxooxoxoxooxoxoo, +1 c), D5 (xoxoxoxoxxoxooooxoxoo, -2 c) and A4 (xohxxxoxxxoxoxooxoxoo, -14 c, slurs into it
+    // from G#4 and D4 +490..+557 c) held alone, a compass with gaps: still folded, and -play says so.)
+    {"xo4xxxxxoxoxoxooxoxoo", 3},  // 66 F#4 (found)
+    {"xo4xxxxooxoxoxooxoxoo", 3},  // 67 G4 (found)
+    {"xohxxxoooxoxoxooxoxoo", 3},  // 68 G#4 (found)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn:
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
 // matrix, tools/attacks.py: 15 -> 4 of 288.)
-const Design kBassoonDesign = {kBassoonBore, 5, kBassoonHoles, 21, kBassoonNotes, 7.47, 2625.5, false, nullptr, 0, {0.013, 0.0006, 1e+07, 1100, 0.35, 6e-05, 0, 1.3e-05, 2500, 3800, 0, 1, 0, 1, 3e-4, 0.1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kBassoonDesign = {kBassoonBore, 5, kBassoonHoles, 21, kBassoonNotes, 7.47, 2625.5, false, nullptr, 0, {0.013, 0.0006, 1e+07, 1100, 0.35, 6e-05, 0, 1.3e-05, 2500, 3800, 0, 1, 0, 1, 3e-4, 0.1, 1, 65}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Duduk in A, A3..C#5
 // A cylindrical bore and a large soft double reed; diatonic finger holes,
@@ -1091,7 +1100,7 @@ const Design kBottleDesign = {kBottleBore, 2, nullptr, 0, kBottleNotes, 1.87, 20
 const BorePoint kSopranoSaxBore[] = {
     {0.0, 7.50}, {16.7, 8.51}, {33.3, 7.00}, {41.3, 8.00}, {680.9, 43.50}, {707.6, 56.55}};
 const HoleDef kSopranoSaxHoles[] = {
-    {73.3, 1.73, 3.3, 1.0, 5.3, kNormallyClosed},  // 1 neck
+    {73.3, 2.50, 3.3, 1.0, 5.3, kNormallyClosed},  // 1 neck (was 1.73; 2.50 suppresses mode 1 on 82..84 so C6 speaks in tune without dropping an octave)
     {133.4, 6.04, 2.7, 1.8, 11.0, kNormallyClosed},  // 2 F#6
     {140.0, 6.43, 2.7, 1.9, 11.4, kNormallyClosed},  // 3 F6
     {164.5, 6.85, 2.7, 2.1, 11.8, kNormallyClosed},  // 4 E6
@@ -1151,13 +1160,13 @@ const NoteInfo kSopranoSaxNotes[] = {
 // matrix, tools/attacks.py: 30 -> 18 of 277.)
 const Design kSopranoSaxDesign = {kSopranoSaxBore, 6, kSopranoSaxHoles, 22, kSopranoSaxNotes, 3.73, 707.6, false, nullptr, 0, {0.011, 0.0008, 4.5e+06, 2400, 0.3, 4.3e-05, 0, 0, 1700, 2300, 1, 1, 0, 1, 0, 0.1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Alto saxophone in Eb, written Bb3..D#6
+// Alto saxophone in Eb, written Bb3..E6
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
 // for the second register; palm keys open their own holes for D6..F#6.
 const BorePoint kAltoSaxBore[] = {
     {0.0, 12.42}, {25.0, 14.07}, {50.0, 11.59}, {62.0, 12.00}, {1026.0, 65.50}, {1066.0, 85.16}};
 const HoleDef kAltoSaxHoles[] = {
-    {134.5, 2.60, 5.0, 1.5, 8.0, kNormallyClosed},  // 1 neck
+    {134.5, 3.60, 5.0, 1.5, 8.0, kNormallyClosed},  // 1 neck (was 2.60)
     {220.2, 9.04, 4.0, 2.7, 14.0, kNormallyClosed},  // 2 F#6
     {230.1, 9.63, 4.0, 2.9, 14.6, kNormallyClosed},  // 3 F6
     {266.0, 10.26, 4.0, 3.1, 15.3, kNormallyClosed},  // 4 E6
@@ -1208,15 +1217,17 @@ const NoteInfo kAltoSaxNotes[] = {
     {"oxxxxxxxxxooxoxooxoxoo", 2},  // 82 A#5 (+12 c passive)
     {"oxxxxxxxxoxoxoxooxoxoo", 2},  // 83 B5 (+19 c passive)
     {"oxxxxxxxooxoxoxooxoxoo", 2},  // 84 C6 (+29 c passive)
-    {"oxxxxxxoxoxoxoxooxoxoo", 2},  // 85 C#6 (+64 c passive)
+    {"oxxxxxxoxxxoxoxooxoxoo", 2},  // 85 C#6 (C5 and B4 closed under it: +7 -> -0 c, -28 dB; was oxxxxxxoxoxoxoxooxoxoo +64 c passive, +34 -> -4 c)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+30 c passive)
     {"oxxxoxxoxxoxxoxooxoxoo", 2},  // 87 D#6 (2026-12-03: B4 and G#4 closed under it, 0 c played, 9 dB under its neighbours; the passive oxxxoxxoxoxoxoxooxoxoo, +2 c, spoke an octave low)
+    {"oxxxooxoooxoxoxooxoxoo", 2},  // 88 E6 (2026-12-11, the palm keys: D6's and D#6's holes open, and C5's: -14 c; before, folded an octave down. F6 and
+    // F#6 not found: oxxoooxoxxxoxoxooxoxoo learned -2 c alone and played an octave low at every velocity and slur)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn:
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
 // matrix, tools/attacks.py: 16 -> 10 of 288.)
-const Design kAltoSaxDesign = {kAltoSaxBore, 6, kAltoSaxHoles, 22, kAltoSaxNotes, 3.73, 1066.0, false, nullptr, 0, {0.013, 0.0008, 4e+06, 1900, 0.3, 6e-05, 0, 0, 1500, 2100, 1, 1, 0, 1, 0, 0.1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kAltoSaxDesign = {kAltoSaxBore, 6, kAltoSaxHoles, 22, kAltoSaxNotes, 3.73, 1066.0, false, nullptr, 0, {0.013, 0.0008, 4e+06, 1900, 0.3, 6e-05, 0, 0, 1500, 2100, 1, 1, 0, 1, 0, 0.1, 1, 87}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Tenor saxophone in Bb, written Bb3..D#6
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
@@ -1292,7 +1303,7 @@ const Design kTenorSaxDesign = {kTenorSaxBore, 6, kTenorSaxHoles, 22, kTenorSaxN
 const BorePoint kBaritoneSaxBore[] = {
     {0.0, 24.83}, {50.0, 28.14}, {100.0, 23.18}, {124.0, 24.00}, {2052.1, 131.01}, {2132.1, 170.31}};
 const HoleDef kBaritoneSaxHoles[] = {
-    {269.0, 5.20, 10.0, 3.0, 16.0, kNormallyClosed},  // 1 neck
+    {269.0, 7.20, 10.0, 3.0, 16.0, kNormallyClosed},  // 1 neck (was 5.20; 2x alto's 3.60)
     {440.3, 18.09, 8.0, 5.4, 23.1, kNormallyClosed},  // 2 F#6
     {460.1, 19.27, 8.0, 5.8, 24.3, kNormallyClosed},  // 3 F6
     {532.1, 20.52, 8.0, 6.2, 25.5, kNormallyClosed},  // 4 E6
@@ -1355,7 +1366,7 @@ extern const Instrument kDesigned[] = {
     {"clarinet", -2, 52, 84, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
     {"oboe", 0, 58, 85, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
     {"english-horn", -7, 58, 85, 1.5, 1, 1, 48000, 0, false, false, 0, 0.4, Kind::kDoubleReed, &kEnglishHornDesign, "oboe"},
-    {"bassoon", 0, 34, 65, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
+    {"bassoon", 0, 34, 68, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
     {"duduk", 0, 57, 73, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kDoubleReed, &kDudukDesign, "duduk"},
     {"shawm", 0, 62, 74, 1, 1, 1, 48000, 0, false, false, 0, 0.2, Kind::kDoubleReed, &kShawmDesign, "shawm"},
     {"shehnai", 0, 60, 79, 1, 1, 1, 48000, 0, false, false, 0, 0.25, Kind::kDoubleReed, &kShehnaiDesign, "shehnai"},
@@ -1372,7 +1383,7 @@ extern const Instrument kDesigned[] = {
     {"panflute", 0, 48, 96, 1, 1, 0.8, 96000, 0, false, false, 0, 1, Kind::kEndBlown, &kPanfluteDesign, "panflute"},
     {"bottle", 0, 36, 108, 1, 1, 1, 96000, 0, false, false, 0, 1, Kind::kEndBlown, &kBottleDesign, "bottle"},
     {"soprano-sax", -2, 58, 86, 0.666667, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kSopranoSaxDesign, "sax"},
-    {"alto-sax", -9, 58, 87, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kAltoSaxDesign, "sax"},
+    {"alto-sax", -9, 58, 88, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kAltoSaxDesign, "sax"},
     {"tenor-sax", -14, 58, 87, 1.33333, 1, 1, 36000, 0, false, false, 0, 0.4, Kind::kReed, &kTenorSaxDesign, "sax"},
     {"baritone-sax", -21, 58, 87, 2, 1, 1, 24000, 0, false, false, 0, 0.45, Kind::kReed, &kBaritoneSaxDesign, "sax"},
 };

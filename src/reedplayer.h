@@ -43,6 +43,8 @@ class ReedPlayer : public WindPlayer {
   bool ringing_ = false;
   double kRingT_ = 0.002;
   bool rings(int from, int to) const;  // a slur down onto a note the old one is a harmonic of
+  double leapRing(int from, int to, double gap) const;  // the clarinet's leap down out of its clarion (s of tongue)
+  double primeOf(int note) const;  // the skilled start's ring (m^3/s; 0: none)
   // A practised slur (src/slurs.h): its gesture, kept from slurPlan for applyNote.
   Attack slurPlan(int from, Attack a, bool plain);
   SlurGesture gesture_;

@@ -104,6 +104,14 @@ class Performer {
   // do nothing with it.
   virtual void setPizzicato(double /*x*/) {}
   virtual void setColLegno(double /*x*/) {}  // (a bowed string's col legno, CC 81: 0 off, 1 tratto, 2 battuto)
+  // (-play) The file's own ride of the level (its expression, CC 11, held notes' level moved in the file), dB against
+  // the usual (expression 100), smoothed, block by block. A player that plays it (the bow: BowPlayer::setLevelRide) plays
+  // its keys at that level and gives back its own change of level, so the fader's level stays the file's; the rest
+  // leave it to the fader.
+  virtual void setLevelRide(double /*db*/) {}
+  // Before each block, one player at a time (the ensemble renders its players side by side after): what a player shows
+  // the others of its section for the block to come (the bow's last change: BowPlayer, staggered bowing).
+  virtual void blockStart() {}
   // A synthesizer's portamento (a file's CC 65 on, its rate CC 5; src/ensemble.h setPortamento): the next key
   // slides from `fromKey` at `secsPerOctave`, its control voltage's lag. The rest do nothing with it.
   virtual void portamento(int /*fromKey*/, double /*secsPerOctave*/) {}

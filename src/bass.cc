@@ -1018,6 +1018,12 @@ void Bass::tune(Str& s) {
   const double stiff = stopStiff_ ? d.stiff * std::pow(d.length / s.len, 2) : d.stiff;
   static const double kTuneK = knob("PJ_BASS_TUNEK", 2);
   const double tuneTo = stopStiff_ ? std::sqrt(1 + stiff * kTuneK * kTuneK) : 1.0;
+  // (high on a lower string, above its 7th semitone: a string loses about the same share of its energy each cycle, and
+  // its overtones there run faster than the open string's of the same rank: the rank's losses x (open / sounding /
+  // 1.5)^PJ_HIGH_LOSS (1); the wound low strings high up are veiled so. The top string as before: heard and approved)
+  static const double kHighLoss = knob("PJ_HIGH_LOSS", 1);
+  const double lenRatio = d.length / std::max(1e-4, len);
+  const double highLoss = highVeil_ && s.stopped && &s - str_ < kStrings - 1 && lenRatio > 1.5 && kHighLoss > 0 ? fastPow(lenRatio / 1.5, kHighLoss) : 1.0;
   for (int k = 1; k <= kModes; ++k) {
     const int i = k - 1;
     // A gut string is not uniform: every overtone a little off (up to 3 c).
@@ -1030,7 +1036,7 @@ void Bass::tune(Str& s) {
     // nut, shines and a stopped one less so.)
     static const double kFingerHi = knob("PJ_FINGER_HI", 15);
     const double fingerHi = s.stopped ? kFingerHi * std::pow(f / 4000, 2) : 0.0;
-    const double loss = ((d.loss0 + d.loss1 * fastPow(k, 1.2)) * (s.stopped ? 1.2 : 0.7) + (s.stopped ? 0.3 + 0.12 * k : 0.0) + fingerHi) *
+    const double loss = ((d.loss0 + d.loss1 * highLoss * fastPow(k, 1.2)) * (s.stopped ? 1.2 : 0.7) + (s.stopped ? 0.3 + 0.12 * k : 0.0) + fingerHi) *
                         (1 + kAlive_ * 0.25 * rnd(k, 2));
     for (int dir = 0; dir < 2; ++dir) {
       // Along the top (z) the ends give differently than towards it (y):
@@ -1182,6 +1188,15 @@ void Bass::bowShape(Str& s) {
 
 // (PJ_BOW_BANDS: each band's rosin flicker a stream of its own, by the voice, the string and the band)
 static_assert(alignof(Bass) >= 64, "the bands' arrays a vector apart");
+void Bass::noteSeed(unsigned when) {
+  const unsigned v = voice_ & 0xffff, t = when & 0xffff;
+  rng_.reseed(streamSeed(Stream::kBowNoteNoise, v, t, 0));
+  fhRng_.reseed(streamSeed(Stream::kBowNoteNoise, v, t, 1));
+  if (nBand_ > 1)
+    for (int si = 0; si < kStrings; ++si)
+      for (int b = 0; b < kBandMax; ++b) bandRng_[si][b].reseed(streamSeed(Stream::kBowNoteNoise, v, t, unsigned(16 + si * kBandMax + b)));
+}
+
 void Bass::seedBands(unsigned v) {
   // (tests: PJ_BOW_DRAW d > 0, another draw of the bands' flicker and the rosin's coat for the same voice. The bands are
   // chaotic (a 1e-6 change decorrelates a held note within ~1 s), so a count over one note is one draw of many: the
@@ -1746,6 +1761,18 @@ void Bass::setLength(int si, double stoppedLength, double glide) {
   s.touchN = 1;
 }
 
+void Bass::slideFrom(int si, double from, double glide) {
+  Str& s = str_[si];
+  const double to = s.glideT < s.glideDur ? s.lenTo : s.len;
+  if (from <= 0 || std::fabs(from - to) < 1e-5) return;
+  s.lenFrom = from;
+  s.lenTo = to;
+  s.len = from;
+  s.glideT = 0;
+  s.glideDur = std::max(1e-3, glide);
+  tune(s);
+}
+
 void Bass::touch(int si, int n, double secs, double rate) {
   Str& s = str_[si];
   for (int k = 1; k <= kModes; ++k) {
@@ -2021,6 +2048,12 @@ float Bass::sample(float testForce) {
   } else if (++calm_ > int(0.25 * fsOut_)) {
     rest_ = true;
     side_ = 0;
+  }
+  // (PJ_BODY_OUT, src/knob.h: the strings' sideways pull on the bridge instead, near the body's level (violin -11 dB,
+  // viola -6, cello -3, double bass +5); the rest's test above read the body as it is)
+  if (bodyOut()) {
+    side_ = 0;
+    return 0.15f * srcSum_ * inv;
   }
   return out;
 }

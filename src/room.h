@@ -273,6 +273,12 @@ class Room {
   alignas(64) float ambDir_[2 * kLines] = {};  // the array's reverberant field, left and right (its level in it)
   double wid_ = 0, len_m_ = 0, hei_ = 0, ys_ = 0, alpha_ = 0, yb_ = 0;
   int lead_ = 0;  // (yb_: the players' own depth, ys_ the stage's; the shoebox, the stage's depth, the walls' absorption)
+  // (the early sound's side signal high-passed, PJ_ROOM_BASSMONO: two Butterworth sections and their states; on: a corner)
+  double sideB_[2][3] = {}, sideA_[2][2] = {}, sideZ_[2][2] = {};
+  bool sideHp_ = false;
+  // (... and the late field's, PJ_ROOM_BASSMONO_LATE: its own corner and states)
+  double lateB_[2][3] = {}, lateA_[2][2] = {}, lateZ_[2][2] = {};
+  bool lateHp_ = false;
 };
 
 }  // namespace pajupilli

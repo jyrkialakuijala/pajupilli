@@ -700,11 +700,18 @@ void ModalModel::build1() {
       // The skin (Kokubun 2012): its first mode 151.7 Hz (Q ~50), the higher
       // ones a square membrane's; the frame 570, 631, 672 Hz; the whole
       // instrument 67.6, 85.4 Hz. The bridge (koma) is light on the skin.
+      // The skin's modes as the koma feels them (PJ_SHAMISEN_KOMA, x their mass, x their radiation: the
+      // skin's sound for a force at the koma the same): the koma stands near the skin's lower edge, where
+      // each mode moves a fraction of its middle's swing, so it meets a heavier skin than the modes'
+      // own masses. At 1 (as before 2026-12-11) the 151.7 Hz mode pulled the low string's fundamental
+      // flat of its harmonics (C3 -79 c, D3 -150 c, against +5..+46) and its open strings held the
+      // played string's old pitch under a wheel bend; at 8 C3's fundamental lies within 7 c of them.
+      static const float q = float(knob("PJ_SHAMISEN_KOMA", 8.0));
       body({67.6f, 85.4f, 151.7f, 240, 303, 339, 387, 443, 570, 631, 672, 900},
            {0.5f, 0.4f, 0.72f, 0.4f, 0.3f, 0.28f, 0.25f, 0.22f, 0.1f, 0.1f, 0.1f, 0.08f},
-           {0.2f, 0.2f, 0.006f, 0.006f, 0.006f, 0.007f, 0.007f, 0.008f, 0.03f, 0.03f, 0.03f, 0.01f},
-           {0.2f, 0.2f, 1, 0.9f, 0.9f, 0.8f, 0.8f, 0.7f, 0.5f, 0.5f, 0.5f, 0.6f},
-           {0.1f, -0.1f, 0.3f, -0.4f, 0.4f, -0.3f, 0.3f, -0.3f, 0.2f, -0.2f, 0.2f, -0.2f});
+           {0.2f, 0.2f, 0.006f * q, 0.006f * q, 0.006f * q, 0.007f * q, 0.007f * q, 0.008f * q, 0.03f, 0.03f, 0.03f, 0.01f},
+           {0.2f, 0.2f, 1 * q, 0.9f * q, 0.9f * q, 0.8f * q, 0.8f * q, 0.7f * q, 0.5f, 0.5f, 0.5f, 0.6f},
+           {0.1f, -0.1f, 0.3f * q, -0.4f * q, 0.4f * q, -0.3f * q, 0.3f * q, -0.3f * q, 0.2f, -0.2f, 0.2f, -0.2f});
       gain = 1.0;
       break;
     }
@@ -2433,14 +2440,14 @@ void ModalPlayer::render(float* out, int n) {
           const int v = vibOf_[k];
           if (v < 0) continue;
           if (t == ModalModel::kFiddle) {
-            const double cents = 100 * roll_ + 100 * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
+            const double cents = 100 * roll_ + 100 * vibOut() * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
             m_.bowed[v].fNow = m_.bowed[v].f * std::exp2(cents / 1200);
             continue;
           }
           const ModalModel::Str& sv = m_.strings[v];
           const double base = t == ModalModel::kKoto ? kotoRatio_[v] : hz(k) / (sv.fStop > 0 ? sv.fStop : sv.f0);
           double cents = t == ModalModel::kSitar ? 500 * std::max(0.0, roll_) : 100 * roll_;
-          if (t == ModalModel::kFiddle) cents += 100 * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
+          if (t == ModalModel::kFiddle) cents += 100 * vibOut() * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
           // (A file's mod wheel, General MIDI's vibrato, on the plucked four: the left hand pressing or pulling
           // the string and letting it back, never under the note (a koto's yuri behind the ji, a sitar's pull),
           // up to PJ_MODAL_WHEEL cents at the full wheel (40, as the guitars'; 0: not read, as before 2026-12-04),

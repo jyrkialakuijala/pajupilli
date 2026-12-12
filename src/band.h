@@ -116,5 +116,7 @@ double bandPull(const SoundingSet& band, const BandListener& me, double* weight,
 // (-play) The file is a jazz trio's (a piano and an upright bass: src/midifile.cc's rule): its GM
 // 36 is an upright, and a fretless forced onto it plays its keyboard legato without slides.
 bool& jazzBandFile();
+// (-play) ... and only pianos, the upright and the drums in it (src/midifile.cc gJazzTrio).
+bool& jazzTrioFile();
 
 }  // namespace pajupilli

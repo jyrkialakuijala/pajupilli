@@ -71,12 +71,30 @@ struct BassPlan {
 BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector<RiffBand>& band, double quarter, double barBeats,
                        const BassHand& hand, const FreePlan& free);
 
+// What the hands did for a key, for -out_mp4's fingerboard (src/keysvideo.h): its string and its stop (semitones over
+// the open string), the open strings, the plucking finger, and how the note began. Kept only while `recording`.
+struct BassTouch {
+  enum Kind { kPluck, kSlur, kSlide, kSlap, kDead, kHarmonic, kThump, kPop, kPick };
+  int key = -1, string = -1, fret = 0, strings = 4, finger = 0, kind = kPluck;
+  int open[5] = {};
+};
+
 // A player that is told, before a key, how the plan plays it.
 struct SlurringBass {
   virtual ~SlurringBass() = default;
   void strokeNext(const BassStroke& s) { nextStroke_ = s; }
+  static inline bool recording = false;
+  std::vector<BassTouch> takeTouches() { std::vector<BassTouch> t; t.swap(touches_); return t; }
 
  protected:
+  void touched(int key, int string, int fret, const int* open, int strings, int finger, int kind) {
+    if (!recording) return;
+    BassTouch t;
+    t.key = key, t.string = string, t.fret = fret, t.strings = strings, t.finger = finger, t.kind = kind;
+    for (int k = 0; k < strings && k < 5; ++k) t.open[k] = open[k];
+    touches_.push_back(t);
+  }
+  std::vector<BassTouch> touches_;
   BassStroke takeStroke() { const BassStroke s = nextStroke_; nextStroke_ = BassStroke(); return s; }
   BassStroke nextStroke_;
 };

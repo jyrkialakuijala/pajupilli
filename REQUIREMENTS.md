@@ -1,5 +1,10 @@
 # pajupilli — requirements
 
+> **Historical note:** This document records the initial 2026-11-11 Boehm concert flute
+> milestone (128-point mono waveguide). pajupilli has since expanded into a full 128-program
+> stereo General MIDI physical-modeling synthesizer with MusicXML and singing support; see
+> `README.md` and `MANUAL.md` for the current system.
+
 A real-time physical model of a modern concert flute (Boehm system, C foot), played live
 from a 25-key MIDI controller. Status: draft, 2026-11-11. Open questions are marked **(Q)**.
 

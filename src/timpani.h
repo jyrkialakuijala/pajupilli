@@ -135,7 +135,7 @@ class TimpaniPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(7151) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kTimpaniPlayer, s)); }
   static double malletSpeed(int velocity);  // m/s
   static int drumFor(int midi);  // the key's own drum
   int chooseDrum(int midi);      // the drum it is played on (timpani.cc)
@@ -149,7 +149,7 @@ class TimpaniPlayer : public Performer {
   void strike(int d, double speed, double r, double theta, double hard = 1);
   double rollRate(int d) const;  // strokes a second
   TimpaniModel& m_;
-  Rng rng_{uint64_t(7151) << 32};
+  Rng rng_{streamSeed(Stream::kTimpaniPlayer, 0)};
   double now_ = 0;
   int hand_ = 0;
   int lastKey_ = -1;  // (the key struck last: another key begins with the leading hand again)
@@ -166,7 +166,7 @@ class TimpaniPlayer : public Performer {
   int self_ = -1;
   double cents_[128] = {};
   double earCents(int midi) const;
-  // The pitch wheel as the pedal (PJ_TIMP_BEND, off: not yet heard): the drum struck last glides
+  // The pitch wheel as the pedal (PJ_TIMP_BEND, on; 0: the wheel ignored): the drum struck last glides
   // with it, from the pitch its stroke was tuned to; a key struck with the wheel away from rest is
   // tuned to the bent pitch.
   int bendDrum_ = -1;

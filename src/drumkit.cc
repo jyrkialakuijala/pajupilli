@@ -12,7 +12,9 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "band.h"
 #include "cowbellplan.h"
+#include "director.h"
 #include "drummachine.h"
 #include "drumcal_data.h"
 #include "drumcal_old_data.h"
@@ -680,12 +682,18 @@ Kit& drumKitNow() {
 // map: the same strokes, louder.
 // The güiro likewise by PJ_GUIRO_DB (the owner's ear, 2026-11-30, of a Latin jazz piece: "guiro doesn't seem loud
 // enough"; its soft scrapes are lifted more: drumVelocity).
+static double jazzRideDb() {
+  static const double k = knob("PJ_JAZZ_RIDE_DB", -1.0);
+  return k;
+}
 static double drumLevelDb(const char* inst) {
   static const double tom = knob("PJ_TOM_DB", 2.0), guiro = knob("PJ_GUIRO_DB", 3.0);
   // (PJ_ORCH_KICK: the gran cassa at the 22"'s loudness, PJ_ORCH_KICK_DB over the jazz kicks' gain)
   static const double cassa = knob("PJ_ORCH_KICK", 0) > 0 ? knob("PJ_ORCH_KICK_DB", 0.0) : 0.0;
   return drumCal().gainOf(inst, kitIndex(drumKitNow())) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0) + (std::strcmp(inst, "guiro") == 0 ? guiro : 0.0) +
-         (cassa != 0 && std::strcmp(inst, "concert-bass-drum") == 0 ? cassa : 0.0);
+         (cassa != 0 && std::strcmp(inst, "concert-bass-drum") == 0 ? cassa : 0.0) +
+         // (the ride in a jazz piece: the owner 2026-12-12, "ride symbal could be 1 db lower"; PJ_JAZZ_RIDE_DB)
+         (std::strncmp(inst, "ride-cymbal", 11) == 0 && (jazzBandFile() || jazzPiece()) ? jazzRideDb() : 0.0);
 }
 double drumGainDb(const char* inst) { return drumCal().on ? std::min(drumLevelDb(inst), 6.0) : 0; }
 double drumTrimDb(const char* inst) { return drumCal().on ? std::max(drumLevelDb(inst) - 6.0, 0.0) : 0; }

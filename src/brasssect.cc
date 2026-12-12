@@ -515,14 +515,29 @@ std::vector<int> BrassVoicer::voice(const std::vector<int>& keysIn, const BrassH
   std::vector<bool> uni(n_, true);
   if (keys.size() == 1) {
     const int k = lead;
+    // (a line going on keeps its players: one on it stays until the line is PJ_BRASS_LINEKEEP semitones past its
+    // part of the register, one off it joins only that far inside; measured 2026-12-11, a line over C4 D4 Eb4 took
+    // the trumpets in and the trombones out by half steps, the section's level jumping 5-10 dB between them; 0: as
+    // before)
+    static const int kKeep = int(knob("PJ_BRASS_LINEKEEP", 3));
+    bool going = false;
+    for (int s = 0; s < n_ && s < int(prev.size()); ++s) going |= prev[s] >= 0;
+    going &= h.line;
     bool any = false;
     for (int s = 0; s < n_; ++s) {
       const BrassSeatDef& d = s_[s];
-      bool on;
-      if (mode_ == kBrassOrchestral)
-        on = d.kind == kBrTrumpet ? k >= 62 : d.kind == kBrHorn ? (k >= 48 && k <= 74) : d.kind == kBrTrombone ? k <= 62 : k <= 50;
-      else
-        on = d.kind == kBrTrumpet ? k >= 60 : std::strcmp(d.label, "tb4") == 0 ? k <= 62 : k <= 70;
+      int lo = 0, hi = 127;
+      if (mode_ == kBrassOrchestral) {
+        if (d.kind == kBrTrumpet) lo = 62;
+        else if (d.kind == kBrHorn) lo = 48, hi = 74;
+        else if (d.kind == kBrTrombone) hi = 62;
+        else hi = 50;
+      } else {
+        if (d.kind == kBrTrumpet) lo = 60;
+        else hi = std::strcmp(d.label, "tb4") == 0 ? 62 : 70;
+      }
+      const int m = !going ? 0 : s < int(prev.size()) && prev[s] >= 0 ? -kKeep : kKeep;
+      const bool on = k >= (lo > 0 ? lo + m : 0) && k <= (hi < 127 ? hi - m : 127);
       uni[s] = on && k >= d.lo && k <= d.hi;
       any |= uni[s];
     }
@@ -877,6 +892,7 @@ struct BrassState {
   };
   std::vector<Seat> seats;
   double pressT[128] = {};
+  double ivDb[128] = {};       // (the interval practice's trim of the key as it came, src/intervaltrim.h: on its seats' gain)
   bool ghost[128] = {};
   int ghostOf[128];           // (the key that took over its line)
   double groupT = -1e9;
@@ -935,7 +951,8 @@ void Ensemble::brassBuild(int mode) {
   for (int i = 0; i < n; ++i) {
     const BrassSeatDef& d = B.voicer->seat(i);
     // (a seat's lips as at HEAD: PJ_BRASS_STEADY is the solo players', lipcontact.h)
-    const Instrument* in = &plainLips(*findInstrument(d.inst));
+    static const bool kPlain = knob("PJ_BRASS_PLAINLIPS", 0) > 0;
+    const Instrument* in = kPlain ? &plainLips(*findInstrument(d.inst)) : findInstrument(d.inst);
     auto& c = B.cals[d.inst];
     if (!c) c.reset(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
     Member m{in, c.get()};
@@ -1016,6 +1033,9 @@ void Ensemble::brassOn(int key, int velocity) {
   }
   // (a key struck again: its old note goes first)
   if (sheld_[key] > 0) brassOff(key);
+  // (the interval's trim on the seats' gain, not the velocity: a seat slurring on the same breath keeps its level
+  // whatever the velocity; measured 2026-12-11, the velocity's trim moved the slurred leaps 0.14 dB a dB)
+  B.ivDb[key] = sectionTrimDb(key);
   // An onset: keys within 35 ms of the first are one chord.
   if (now_ - B.groupT > 0.035) {
     B.prevGroupN = B.lastGroupN;
@@ -1029,10 +1049,14 @@ void Ensemble::brassOn(int key, int velocity) {
   B.pressT[key] = now_;
   B.ghost[key] = false;
   // A key while others are held from before, more than the lines lately played: the nearest of
-  // them (a step or two away) is the line moving on (a legato's overlap), not another line.
+  // them (a step or two away) is the line moving on (a legato's overlap), not another line. One line
+  // playing: whatever it leaps, the key held from before is that line (PJ_BRASS_LEAPJOIN; measured
+  // 2026-12-11, a legato leap of a fifth or more was dealt as a chord for the overlap, the old key's seats
+  // kept on it and the new one's few: such leaps came 3-4 dB off the line's level; 0: as before).
   {
-    int held = 0, near = -1, nd = 6;
+    static const bool kLeapJoin = knob("PJ_BRASS_LEAPJOIN", 1) > 0;
     const int lines = std::max(B.lastGroupN, B.groupN);
+    int held = 0, near = -1, nd = kLeapJoin && lines <= 1 ? 128 : 6;
     for (int k = 0; k < 128; ++k)
       if (sheld_[k] > 0 && !B.ghost[k]) {
         ++held;
@@ -1048,6 +1072,7 @@ void Ensemble::brassOn(int key, int velocity) {
 }
 
 void Ensemble::brassOff(int key) {
+  sectionTrimOff(key);
   BrassState& B = *brass_;
   if (key < 0 || key > 127 || sheld_[key] == 0) return;
   sheld_[key] = 0;
@@ -1200,6 +1225,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           // the row was never heard and its fits ran to the limits for nothing)
           static const bool kRows = knob("PJ_BRASS_KEYROWS", 1) > 0;
           if (velGain_) g *= fastPow(10.0, velocityGainDb(*B.inst, s.vel, kRows ? s.want : -1) / 20);
+          if (B.ivDb[s.want] != 0) g *= fastPow(10.0, B.ivDb[s.want] / 20);
           s.vgTo = g;
           s.vgBody = 0;
           if (velGain_ && s.body > 0) s.vgFull = g, s.vgBody = g * fastPow(10.0, (velocityGainDb(*B.inst, s.body, kRows ? s.want : -1) - velocityGainDb(*B.inst, s.vel, kRows ? s.want : -1)) / 20);

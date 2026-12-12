@@ -333,7 +333,9 @@ static void coverRange(const Instrument& inst, int m, double* cmin, double* cmax
       return;
     case Kind::kReed:
     case Kind::kDoubleReed:  // the lips' force on the reed
-      *cmin = 0.5;
+      // (the baritone's low notes from x0.25 (PJ_BARI_LIPMIN; 0.5 before 2026-12-11): at x0.5 C#2..F#2 learned their
+      // lips at the floor and played sharp (-note: C#2 +23, D2 +8..+22, E2 +23, F#2 +12 c); from x0.25 +10, +11, +3, +1)
+      *cmin = std::strcmp(inst.name, "baritone-sax") == 0 ? knob("PJ_BARI_LIPMIN", 0.25) : 0.5;
       *cmax = tReedLipMax;
       return;
     case Kind::kLip:  // brass: the lips' resonance, within the note's slot
@@ -880,7 +882,7 @@ static double earIntoLips(const Instrument& inst, int m, double a4, double cv, d
   // that flat before the ear came in. PJ_CALEARFAR, 0.35: as before 2026-12-05. On the duduk only by
   // default: on every reed it moves ~60 notes' lips, under the other reeds' practised starts and slurs)
   static const double kFar = knob("PJ_CALEARFAR", -1);
-  const double far = kFar >= 0 ? kFar : std::strcmp(inst.name, "duduk") == 0 ? 0.45 : 0.35;
+  const double far = kFar >= 0 ? kFar : std::strcmp(inst.name, "duduk") == 0 ? 0.45 : std::strcmp(inst.name, "soprano-sax") == 0 ? 0.50 : 0.35;
   if (std::fabs(std::log(x / cv)) > far) {
     if (std::getenv("PJ_CALDEBUG")) std::fprintf(stderr, "  %d at %.2f: the ear's trim x%.3f: too far, left\n", m, d, x / cv);
     return cv;
@@ -1291,7 +1293,7 @@ static void calibrateNoteOnce(const Instrument& inst, int m, double a4, Calibrat
     // compass the baritone saxophone's low C#2..E2 took x1.7 too for a few cents: not wanted.)
     static const bool kFirm = knob("PJ_CALREEDFIRM", 1) > 0;
     static const double kReedFirm[] = {1.7, 2.0};
-    if (reed && kFirm && m > inst.hi - 12 && !(bestWob < kSteady && bestAbs <= 10)) {
+    if (reed && kFirm && m > (inst.design && inst.design->reed.pressTop > 0 ? inst.design->reed.pressTop : inst.hi) - 12 && !(bestWob < kSteady && bestAbs <= 10)) {
       tReedLipMax = 2.8;
       search(kReedFirm, 2, h);
       if (!(bestPress >= kReedFirm[0])) tReedLipMax = 2.0;  // (the earlier one stays)

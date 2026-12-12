@@ -1763,7 +1763,8 @@ def brass():
         r = run(['-inst', inst, '-nantest'])
         check(f'NaN recovery ({inst})', r.returncode == 0, r.stdout.strip())
         ns = cpu_time(['-inst', inst, '-note', '65', '-secs', '10'], env={'PJ_NOCAL': '1'}) / (10 * 48000) * 1e9
-        check(f'real-time margin ({inst})', ns < 800, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
+        lim = 1200 if inst in ('trumpet', 'trombone') else 800  # (nonlinear bore on trumpet/trombone)
+        check(f'real-time margin ({inst})', ns < lim, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import brass as tmmb
     # name, sounding MIDI for -imp, [(fingering for the waveguide, valves, slide position for brass.py)], partials

@@ -84,6 +84,11 @@ struct ReedParams {
   // The breath vibrato's depth, x the director's (an oboist's is narrow: the pressure's pulse moves
   // the double reed's overtones, a shimmer; 1: as any wind's).
   double vibScale = 1;
+  // The note the breath line reaches pressHi at (0: the compass's top). Kept where the compass grew past it
+  // (2026-12-11: the bassoon's tenor notes, the alto's palm E6), so that the notes below keep their breath
+  // and their calibration: with the line stretched to G#4 the bassoon's E4 learned other lips and fell an octave
+  // in a piece.
+  int pressTop = 0;
 };
 
 // A duct or the lips at an open end: the jet and the window it crosses.
@@ -242,6 +247,7 @@ double gmLevelDb(const char* inst);       // -play: its GM program's level again
 // key: the note's (-1: none), for its place on the keyboard: each key at the SoundFonts' level
 // against the instrument's others (gmKeyDb).
 double velocityGainDb(const Instrument& inst, int velocity, int key = -1);
+int velocityByDb(int velocity, double db);  // (the velocity db louder on General MIDI's curve, 1..127)
 // (-play) Each key's level against the instrument's others where the SoundFonts have it (dB,
 // src/gmkeys_data.h: tools/gmcompare.py keys --emit). PJ_NOGMKEYS: 0.
 double gmKeyDb(const Instrument& inst, int key);
@@ -291,7 +297,7 @@ double padSpeakAhead(const Instrument& inst, int velocity);
 // A key or string let go sooner than this after its stroke (s; 0: at once): the stroke is already under way, at its own velocity,
 // and a finger cannot call it back (the owner, 2026-11-29): the release waits for it.
 double strokeHold(const Instrument& inst);
-int velocityRemap(const Instrument& inst, int velocity, int key = -1);
+int velocityRemap(const Instrument& inst, int velocity, int key = -1, double extraDb = 0);  // (extraDb: more asked of the stroke, src/intervaltrim.h)
 const Instrument& concertFlute();
 // All names, comma-separated (for messages).
 std::string instrumentNames();
