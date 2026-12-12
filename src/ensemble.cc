@@ -717,6 +717,8 @@ void Ensemble::keyOn(int key, int velocity) {
     // The pads have no portamento: every key its own voice, always.
     if (std::strcmp(f_[0].v->instrument().family, "pad") == 0 || std::strcmp(f_[0].v->instrument().family, "fx") == 0)
       own = true;  // (nor the effects: a struck plate does not slide)
+    // synth-bass-2: 303-style slide on any overlapping note (not chords).
+    if (std::strcmp(f_[0].v->instrument().name, "synth-bass-2") == 0) own = false;
   }
   if (mono_ && h > 0 && !chord) own = false;
   if (mixed_) {
@@ -1381,10 +1383,19 @@ void Ensemble::block(float* left, float* right, int n) {
       if (i == feedSlot_ || i == feedSlot2_) lg[i] *= feedNear_;  // (its close microphone: setFeed)
       // (the fed singer's ring aimed upwards, Tube::ringOn: its parts are the sound as the room's source has it)
       if ((i == feedSlot_ || i == feedSlot2_) && feed_ && f_[i].v->model().ringed()) {
+        // (turned with the singer: its turn and nod, JazzSinger::pose)
+        if (double down, side; feedPose_ && feedPose_(&down, &side)) f_[i].v->model().setRingPose(down, side);
         ringBuf_.resize(size_t(n));
         const float gr = make / g;  // (the parts take vg, the up-down make and 1 / k themselves, below)
         for (int j = 0; j < n; ++j) ringBuf_[size_t(j)] = buf_[i][j] * gr;
-        f_[i].v->model().feedRing(ringBuf_.data(), n);
+        // (the chest apart, at its own place: JazzSinger::chestBlock; halved as the voice is between two seats)
+        const float* ch = feedChest_ && f_[i].v->model().ringChest() ? feedChest_() : nullptr;
+        if (ch) {
+          chestBuf_.resize(size_t(n));
+          const float gc = gr * (feedSlot2_ >= 0 ? 0.5f : 1.0f);
+          for (int j = 0; j < n; ++j) chestBuf_[size_t(j)] = ch[j] * gc;
+        }
+        f_[i].v->model().feedRing(ringBuf_.data(), n, ch ? chestBuf_.data() : nullptr);
       }
     }
     // An instrument whose sound differs with direction: its directional parts (three, or eight with the second

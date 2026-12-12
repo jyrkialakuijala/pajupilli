@@ -381,6 +381,9 @@ class BowPlayer : public BassPlayer {
   double speed_[4] = {}, dist_[4] = {0.1, 0.1, 0.1, 0.1};
   double heardT_[4] = {}, lean_[4] = {};
   int earOff_[4] = {}, earWay_[4] = {};  // (judgements in a row neither once nor twice a period, and the way tried: PJ_SLIP_EAR_OFF)
+  int earN_[4] = {};  // (the ear's judgements since the stroke, the bow's change or the last setting going: PJ_SLIP_EAR_RECATCH)
+  double reCatch_[4] = {-1e9, -1e9, -1e9, -1e9};
+  double reShare_[4] = {};  // (its weight's share by the instrument and the key's velocity, as the catch's)  // (the stroke's time the string was set going anew, PJ_SLIP_EAR_RECATCH)
   double earRate_[4] = {}, earStep_[4] = {};  // (the ear's last judged rate and its last move, PJ_SLIP_EAR_TRY)  // the ear on the surface sound: its time listened, the lean (BassSpec::slipEar)
   unsigned heardN_[4] = {}, heardRel_[4] = {};  // releases heard; the string's count when last looked
   double sinceTurn_ = 1e9;  // s since the bow last turned where its hair ran out

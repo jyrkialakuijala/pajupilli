@@ -55,6 +55,7 @@ class SurdoPlayer : public Performer {
  private:
   double ur();
   SurdoModel& m_;
+  double muteIn_ = -1;
   Rng rng_{uint64_t(811) << 32};
 };
 

@@ -10,6 +10,7 @@
 #include "jazzsinger.h"
 #include "knob.h"
 #include "lyrics_russian.h"
+#include "singernumbers_data.h"
 
 namespace pajupilli {
 
@@ -26,9 +27,9 @@ std::shared_ptr<const RussianManner> russianMannerFor(LyricLang lang, bool words
   auto m = std::make_shared<RussianManner>();
   const std::string v = voice ? voice : "";
   if (choral) {
-    static const float kVib = float(knob("PJ_RU_CHOIR_VIB", 0.35)), kBassVib = float(knob("PJ_RU_BASS_VIB", 0.5)), kOktVib = float(knob("PJ_RU_OKTAVIST_VIB", 0.3));
-    static const float kLarynx = float(knob("PJ_RU_CHOIR_LARYNX", 0.4)), kOktLarynx = float(knob("PJ_RU_OKTAVIST_LARYNX", 0.6));
-    static const float kSwell = float(knob("PJ_RU_SWELL", 0.3));
+    static const float kVib = float(knob("PJ_RU_CHOIR_VIB", mannerv::PJ_RU_CHOIR_VIB)), kBassVib = float(knob("PJ_RU_BASS_VIB", mannerv::PJ_RU_BASS_VIB)), kOktVib = float(knob("PJ_RU_OKTAVIST_VIB", mannerv::PJ_RU_OKTAVIST_VIB));
+    static const float kLarynx = float(knob("PJ_RU_CHOIR_LARYNX", mannerv::PJ_RU_CHOIR_LARYNX)), kOktLarynx = float(knob("PJ_RU_OKTAVIST_LARYNX", mannerv::PJ_RU_OKTAVIST_LARYNX));
+    static const float kSwell = float(knob("PJ_RU_SWELL", mannerv::PJ_RU_SWELL));
     const bool oktavist = v == "profondo", low = v == "bass" || v == "baritone";
     m->kind = RussianManner::kChoral;
     m->vib = oktavist ? kOktVib : low ? kBassVib : kVib;
@@ -38,7 +39,7 @@ std::shared_ptr<const RussianManner> russianMannerFor(LyricLang lang, bool words
     std::fprintf(stderr, "  (singer %u, %s: the Russian Orthodox choir's manner (%s): %s, the vibrato x %.2f, the larynx %.1f cm lower, slow swells on the long notes; PJ_SINGER_RUSSIAN=off: the default manner)\n",
                  singer, v.c_str(), why, oktavist ? "the oktavist, dark and steady" : "a nearly straight tone", m->vib, m->larynxCm);
   } else {
-    static const float kLarynx = float(knob("PJ_RU_ROMANCE_LARYNX", 0.3));
+    static const float kLarynx = float(knob("PJ_RU_ROMANCE_LARYNX", mannerv::PJ_RU_ROMANCE_LARYNX));
     m->kind = RussianManner::kRomance;
     m->larynxCm = kLarynx;
     std::fprintf(stderr, "  (singer %u, %s: the Russian romance's manner (%s): the default manner with Russian diction, the vowels placed darker, the larynx %.1f cm lower; PJ_SINGER_RUSSIAN=off: the default manner)\n",
@@ -49,7 +50,7 @@ std::shared_ptr<const RussianManner> russianMannerFor(LyricLang lang, bool words
 
 int russianSwells(const RussianManner& m, std::vector<SungNote>* notes) {
   if (m.kind != RussianManner::kChoral || m.swell <= 0) return 0;
-  static const double kLong = knob("PJ_RU_SWELL_S", 1.5);
+  static const double kLong = knob("PJ_RU_SWELL_S", mannerv::PJ_RU_SWELL_S);
   int count = 0;
   for (SungNote& n : *notes) {
     if (n.off - n.on < kLong) continue;

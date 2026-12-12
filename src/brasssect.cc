@@ -951,8 +951,7 @@ void Ensemble::brassBuild(int mode) {
   for (int i = 0; i < n; ++i) {
     const BrassSeatDef& d = B.voicer->seat(i);
     // (a seat's lips as at HEAD: PJ_BRASS_STEADY is the solo players', lipcontact.h)
-    static const bool kPlain = knob("PJ_BRASS_PLAINLIPS", 0) > 0;
-    const Instrument* in = kPlain ? &plainLips(*findInstrument(d.inst)) : findInstrument(d.inst);
+    const Instrument* in = &plainLips(*findInstrument(d.inst));
     auto& c = B.cals[d.inst];
     if (!c) c.reset(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
     Member m{in, c.get()};

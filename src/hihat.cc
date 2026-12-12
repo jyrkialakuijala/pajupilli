@@ -191,6 +191,14 @@ void HiHat::pedal(double open, double speed, double force, double leanX, double 
   wake();
 }
 
+void HiHat::snapPedal(double open) {
+  target_ = std::clamp(open, 0.0, 1.0);
+  rod_ = target_ > 0 ? target_ * s_.openGap : -force_ / s_.clutchK;
+  rodV_ = 0;
+  t_.z = target_ * s_.openGap;
+  t_.vz = 0;
+}
+
 double HiHat::gap() const {
   double g = 1;
   for (int p = 0; p < np_; ++p)

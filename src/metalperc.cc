@@ -217,7 +217,7 @@ void MetalPercModel::strikeBell(double speed, double where, double place, double
   // g, and a stiffer local contact: a shorter one that reaches the walls'
   // high modes). The tip is further out on the stick than the shoulder: it
   // moves faster for the same swing (x 1.4).
-  static const double kTipSpeed = knob("PJ_COWBELL_TIP_SPEED", 1.4), kTipMass = knob("PJ_COWBELL_TIP", 0.007);
+  static const double kTipSpeed = knob("PJ_COWBELL_TIP_SPEED", 1.9), kTipMass = knob("PJ_COWBELL_TIP", 0.007);
   const bool top = p >= 0.5;
   const double mass = top ? kTipMass : knob("PJ_COWBELL_STICK", 0.02), K = knob("PJ_COWBELL_K", 2e9) * (top ? 2 : 1);
   set_.strike(0, mass, speed * (top ? kTipSpeed : 1), K, 1.5);

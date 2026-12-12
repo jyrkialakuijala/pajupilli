@@ -366,14 +366,15 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     // from the fractions up to N/11, the simple ones the most: none within 1.2 % of one over 1 .. 5,
     // the closest misses 0.6-0.9 % from 8/7, 10/7, 11/9, 13/10, 12/11; scaled to centre on the
     // usual speeds, which keeps every cross ratio):
-    //   1: x 1.172, the model's own horn/drum (1.6), in the middle, facing the listener;
+    //   1: x 1.172 (when four cabinets are used; x 1 as the single-cabinet default), the published
+    //      122's ratios (1.20 on slow, 1.17 on fast), in the middle, facing the listener;
     //   2: x 1.081, the published 122's ratios (1.20 on slow, 1.17 on fast), 2 m to the left,
     //      turned 25 degrees left;
     //   3: x 0.953, published ratios, 2 m to the right, turned 25 degrees right;
     //   4: x 0.827, published ratios, 5 m further back, a little left, turned 10 degrees left.
-    // PJ_ROTARY_SPEEDS="a,b,c,d" sets them. One cabinet: as built (no spread, x 1), where it
-    // always stood.
-    static const int kCount = std::clamp(int(knob("PJ_ROTARY_COUNT", 4)), 1, 4);
+    // PJ_ROTARY_SPEEDS="a,b,c,d" sets them. One cabinet (default): as built (no spread, x 1),
+    // with the published 122 ratios (horn 6.67/0.80 Hz, drum 5.70/0.67 Hz).
+    static const int kCount = std::clamp(int(knob("PJ_ROTARY_COUNT", 1)), 1, 4);
     static const double kSpread = knob("PJ_ROTARY_SPREAD", 0.07);
     double speed[4] = {1.1724, 1.0811, 0.9534, 0.8271};
     if (const char* e = std::getenv("PJ_ROTARY_SPEEDS")) std::sscanf(e, "%lf,%lf,%lf,%lf", &speed[0], &speed[1], &speed[2], &speed[3]);
@@ -392,7 +393,7 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     for (int c = 0; c < kCount; ++c) {
       // (each cabinet its own draws: the organ's serial, the voice (seed: 0 until then), the cabinet)
       cab_[c].les.setup(fs, streamSeed(Stream::kRotaryOrganFlaws, serial, 0, uint32_t(c)), streamSeed(Stream::kRotaryOrganParts, serial, 0, uint32_t(c)),
-                        kCount > 1 ? kSpread : 0.0, c == 0, speed[c], c ? 1.20 : 0.0, c ? 1.17 : 0.0);
+                        kCount > 1 ? kSpread : 0.0, c == 0, speed[c], 1.20, 1.17);
       if (kCount > 1) {
         cab_[c].x = place[c][0];
         cab_[c].y = place[c][1];

@@ -214,10 +214,10 @@ static double pipeTopRatio(int key) {
 // them each its own sound circuit (research/synth_leads.md section 4).
 const LeadPatch kPatches[] = {
     // 82 Sawtooth: the ramp alone.
-    {"lead-saw"},
+    [] { LeadPatch p{"lead-saw"}; p.velCut = 12; return p; }(),
     // 81 Square: a comparator on the ramp; its threshold swept slowly by its
-    // own triangle (a pulse width 35..65 %): hollow, odd harmonics, moving.
-    [] { LeadPatch p{"lead-square"}; p.saw = 0; p.pulse = 1; p.pwm = 0.15; p.cutoff = 6; p.fltEnv = 0.7;
+    // own triangle (a pulse width 48.5..51.5 %): hollow, odd harmonics, moving.
+    [] { LeadPatch p{"lead-square"}; p.saw = 0; p.pulse = 1; p.pwm = 0.015; p.cutoff = 6; p.fltEnv = 0.7; p.velCut = 12;
          p.ampD = 0.4; p.ampS = 0.8; return p; }(),
     // 83 Calliope: the ramp rectified into a triangle, a differential pair
     // rounds it into a near-sine; breath from a junction's noise, its band
@@ -269,16 +269,16 @@ const LeadPatch kPatches[] = {
     [] { LeadPatch p{"synth-bass-1"}; p.saw = 0; p.fusion = 0.5; p.makeup = 7.2;
          p.osc[0] = {0, 4, 0.14, 0, 0}; p.osc[1] = {0, 0, 0.6, 1.0, 0, true};
          p.osc[1].twin = true; p.osc[1].triWarp = 0.5; p.osc[1].atKey = 0;
-         p.ampA = 0.001; p.ampD = 0.7; p.ampS = 0.15; p.cutoff = -13; p.fltEnv = 1.9; p.fltA = 0.0015; p.fltD = 0.18;
+         p.ampA = 0.001; p.ampD = 0.7; p.ampS = 0.15; p.cutoff = -13; p.velCut = 12; p.fltEnv = 1.9; p.fltA = 0.0015; p.fltD = 0.18;
          p.fltS = 0.08; p.resScale = 0.8; p.relMul = 0.4; return p; }(),
     // 40 Synth Bass 2, the rubbery one: a pulse, narrower under a harder key, its edge wandering (32 LFOs), and the folded
     // triangle (62, left and right) on one clock, begun with the key; a resonant filter that opens a little later than the
     // amplifier; a short glide on a slur.
-    [] { LeadPatch p{"synth-bass-2"}; p.saw = 0; p.fusion = 0.5; p.makeup = 3.54; p.glide = 0.025;
+    [] { LeadPatch p{"synth-bass-2"}; p.saw = 0; p.fusion = 0.5; p.makeup = 3.54; p.glide = 0.025; p.accent = 1;
          p.osc[0] = {0, 0, 0, 0, -0.8, true, 0.42, 0.2}; p.osc[1] = {0, 0, 0, 0.8, 0, true};
          p.osc[0].warp = 0.06; p.osc[0].atKey = 0.5;
          p.osc[1].twin = true; p.osc[1].triWarp = 0.5; p.osc[1].atKey = 0.5;
-         p.ampA = 0.001; p.ampD = 0.5; p.ampS = 0.35; p.cutoff = -13; p.fltEnv = 1.6; p.fltA = 0.003; p.fltD = 0.22;
+         p.ampA = 0.001; p.ampD = 0.5; p.ampS = 0.35; p.cutoff = -13; p.velCut = 12; p.fltEnv = 1.6; p.fltA = 0.003; p.fltD = 0.22;
          p.fltS = 0.08; p.resScale = 1.25; p.relMul = 0.4; return p; }(),
     // The clean ones, as both were until 2026-11-30: steady, no LFOs, the same from note to note, for a line that is busy itself
     // (the director's choice, bassLine; research/synth_bass.md 8). 1: the ramp and its octave below (/2), a low
@@ -301,7 +301,7 @@ const LeadPatch kPatches[] = {
     // attack (da, du, bi, dei, ba, bu, bei ...: the vowel from the key's speed),
     // breathy, through the ensemble.
     [] { LeadPatch p{"synth-voice"}; p.saw = 0.5; p.pulse = 0.8; p.pw = 0.15; p.formants = 1; p.scat = 1;
-         p.breath = 0.5; p.chorus = 0.8; p.ampA = 0.01; p.ampD = 0.7; p.ampS = 0.85; p.cutoff = 18; p.fltEnv = 0.1;
+         p.breath = 0.5; p.chorus = 0.8; p.ampA = 0.01; p.ampD = 0.7; p.ampS = 0.85; p.cutoff = 18; p.velCut = 12; p.fltEnv = 0.1;
          p.resScale = 0.2; p.relMul = 1.2; return p; }(),
     // 63 Synth Brass 1: two cores 6 c apart; the filter opens slower than the
     // amplifier speaks, overshoots and settles (the "bwah").
@@ -1056,31 +1056,33 @@ void Lead::controlStep() {
         }
       }
       if (P.scat > 0) {
-        // The vowel from the key's speed (soft u, a, i, hard ei), now and
-        // then a neighbour; the stop mostly alternating d, b.
-        static const bool kSmooth = knob("PJ_SCAT_SMOOTH", 1) > 0;
-        const double nb = urand();  // (drawn either way: the draws after it as they were)
-        const double v = std::clamp(ctl_.vel + (kSmooth ? 0.0 : 0.08 * nb), 0.0, 1.0);
-        scV_ = v < 0.32 ? 1 : v < 0.6 ? 0 : v < 0.78 ? 2 : 3;  // u a i e(i)
-        scV2_ = scV_ == 3 ? 2 : scV_;                        // ei: e gliding to i
-        // (PJ_SCAT_SMOOTH, 1: the vowel moves on with the key's speed, not in steps: u at 0.16, a at
-        // 0.46, i at 0.85 and over, between them their formants blended (in log frequency), so a key a
-        // little harder is a little more open, then a little brighter; from 0.7 up the syllable starts
-        // that much nearer the e and glides on to its vowel, the old ei. 0: the four vowels by the
-        // speed's steps, as before 2026-12-11: at E5 the centroid jumped 974 -> 2131 Hz between
-        // velocity 50 and 80, the neighbour drawn at every key moving it a vowel on. Smooth, no
-        // neighbour: the same key's speed, the same vowel.)
-        if (kSmooth) {
-          const double p = v < 0.16 ? 0 : v < 0.46 ? (v - 0.16) / 0.30 : v < 0.85 ? 1 + (v - 0.46) / 0.39 : 2;
-          const double g = std::clamp((v - 0.7) / 0.2, 0.0, 1.0), from = p - 0.5 * g * g * (3 - 2 * g);
-          scatVowel(p, scF_[1], scG_[1]);
-          scatVowel(from, scF_[0], scG_[0]);
-          scV2_ = from < p ? -1 : scV_;  // (a glide)
-        } else {
-          for (int k = 0; k < 4; ++k) {
-            scF_[0][k] = kScatV[scV_][k], scG_[0][k] = kScatG[scV_][k];
-            scF_[1][k] = kScatV[scV2_][k], scG_[1][k] = kScatG[scV2_][k];
+        // Hold one vowel per phrase (from brightness_/knob, default [a]), instead of re-rolling it
+        // per key speed (PJ_SCAT_VEL=1 restores the velocity-driven vowel).
+        static const bool kVelVowel = knob("PJ_SCAT_VEL", 0) > 0;
+        const double nb = urand();
+        if (kVelVowel) {
+          static const bool kSmooth = knob("PJ_SCAT_SMOOTH", 1) > 0;
+          const double v = std::clamp(ctl_.vel + (kSmooth ? 0.0 : 0.08 * nb), 0.0, 1.0);
+          scV_ = v < 0.32 ? 1 : v < 0.6 ? 0 : v < 0.78 ? 2 : 3;
+          scV2_ = scV_ == 3 ? 2 : scV_;
+          if (kSmooth) {
+            const double p = v < 0.16 ? 0 : v < 0.46 ? (v - 0.16) / 0.30 : v < 0.85 ? 1 + (v - 0.46) / 0.39 : 2;
+            const double g = std::clamp((v - 0.7) / 0.2, 0.0, 1.0), from = p - 0.5 * g * g * (3 - 2 * g);
+            scatVowel(p, scF_[1], scG_[1]);
+            scatVowel(from, scF_[0], scG_[0]);
+            scV2_ = from < p ? -1 : scV_;
+          } else {
+            for (int k = 0; k < 4; ++k) {
+              scF_[0][k] = kScatV[scV_][k], scG_[0][k] = kScatG[scV_][k];
+              scF_[1][k] = kScatV[scV2_][k], scG_[1][k] = kScatG[scV2_][k];
+            }
           }
+        } else {
+          const double p = std::clamp(ctl_.vowel * 0.5, 0.0, 2.0);  // (default brightness 1.0 -> vowel 2.0 -> p=1.0 [a])
+          scatVowel(p, scF_[1], scG_[1]);
+          scatVowel(p, scF_[0], scG_[0]);
+          scV_ = 1;
+          scV2_ = 1;
         }
         scC_ = urand() < 0.4 ? scC_ : 1 - scC_;
         scT_ = 0;
@@ -2439,14 +2441,16 @@ void LeadPlayer::noteOn(int midi, int velocity) {
   // (tongued legato: a harder key re-triggers); a glide slides the CV.
   // (The pads have no portamento: a glide gesture is a plain slur there.)
   const bool pad = std::strcmp(lead_.instrument().family, "pad") == 0 || std::strcmp(lead_.instrument().family, "fx") == 0;
-  glideTau_ = art == kArtGlide && !pad ? std::max(0.02, glideDur_ / 2.5) : art == kArtSlur ? lead_.patch().glide : 0;
+  const bool slide = lead_.patch().accent > 0 && legato;
+  glideTau_ = art == kArtGlide && !pad ? std::max(0.02, glideDur_ / 2.5) : (art == kArtSlur || slide) ? lead_.patch().glide : 0;
   if (portaFrom_ >= 0 && !pad) {  // (the file's portamento: the CV from the last key, its lag by the interval)
     const double dur = std::abs(midi - portaFrom_) / 12.0 * portaRate_;
     cv_ = portaFrom_ + keyCents(portaFrom_) / 100 + 2 * roll_;
     glideTau_ = std::max(0.002, dur / 2.5);
   }
   portaFrom_ = -1;
-  if (art == kArtSlur || art == kArtGlide) {
+  if (art == kArtSlur || art == kArtGlide || slide) {
+    if (slide) velAmt_ = velocity / 127.0;
     gate(true, false);
   } else {
     velAmt_ = velocity / 127.0;
@@ -2551,6 +2555,7 @@ void LeadPlayer::render(float* out, int n) {
       static const double kVelCut = knob("PJ_CALLIOPE_VEL", 1);
       c.cutoff = 69 + 0.5 * (cv_ - 69) + knobSemis + formantNow_ + P.cutoff + kVelCut * P.velCut * (velAmt_ - 0.6) +
                  kFltEnv_ * P.fltEnv * flt_.v * velAmt_ * velAmt_ + ctlCut_ + lineCut;
+      if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.cutoff += 8.0 * flt_.v;
       // The resonance: the knob, and the key's speed: a fast key rings more
       // (the knob's reading moved by up to +-0.2 around a mezzo key).
       c.res = resonance(air_ + ctlRes_ + 0.4 * (velAmt_ - 0.5)) * P.resScale;
@@ -2561,6 +2566,7 @@ void LeadPlayer::render(float* out, int n) {
     // other leads keep a synth's gentle velocity, +-20 %.)
     const bool drum = std::strcmp(lead_.instrument().family, "tom") == 0 || std::strcmp(lead_.instrument().family, "drum") == 0;
     c.peak = (0.4 + 0.6 * dyn) * (drum ? fastPow(std::max(velAmt_, 0.01), 1.6) : 0.6 + 0.4 * velAmt_);
+    if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.peak *= 1.45;
     c.level = amp_.v * c.peak;
     fltPeak_ = std::max(fltPeak_, flt_.v);
     c.fltOpen = fltPeak_;  // (as far as this note's filter has opened: the phaser stays in as it settles)

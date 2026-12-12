@@ -186,6 +186,7 @@ struct DrumMachineModel::Circuit {
   virtual void clear() = 0;
   virtual void choke() {}
   virtual void hand(double) {}  // (a kick: the magical hand's length for the stroke just triggered, s; src/kicklength.h)
+  virtual void setParams(double, double, double) {}  // decayMul, tuneMul, toneMul
   bool awake = false, metal = false;
   float gain = 1;  // the key's level (at the output: the kit's levels, MANUAL.md)
 };
@@ -210,7 +211,7 @@ constexpr float kQuiet = 1e-12f;  // (state energy, volts^2: -120 dB re 1 V)
 // so a loud note starts a little sharp and sighs down as it decays: a hard accent bends more.
 // Then the tone control (a passive low-pass) and the output's coupling capacitor.
 struct BassDrum808 : Circuit {
-  double fs;
+  double fs, baseHz, baseT60, baseToneHz;
   float f0, q0, w0;  // centre (Hz), Q, pi f0 / fs
   Trigger trig;
   Rc shapeLp, rpLp, tone, coupling;
@@ -219,7 +220,8 @@ struct BassDrum808 : Circuit {
   float kIn, kRp, kComm, kSigh;
   KickHand hd;  // (the magical hand: the network's loss held, then let down; src/kicklength.h)
   double alpha;
-  BassDrum808(double fs_, double hz, double t60, double toneHz) : fs(fs_), f0(float(hz)) {
+  BassDrum808(double fs_, double hz, double t60, double toneHz)
+      : fs(fs_), baseHz(hz), baseT60(t60), baseToneHz(toneHz), f0(float(hz)) {
     alpha = 6.9078 / t60;
     q0 = float(kPi * hz * t60 / 6.9078);
     w0 = float(kPi * hz / fs);
@@ -234,6 +236,14 @@ struct BassDrum808 : Circuit {
     kComm = float(knob("PJ_DM_BD_COMM", 140));
     kSigh = float(knob("PJ_DM_BD_SIGH", 0.022));
     bt.setG(smallTan(w0), q0);
+  }
+  void setParams(double decayMul, double tuneMul, double toneMul) override {
+    const double hz = baseHz * tuneMul, t60 = std::max(0.08, baseT60 * decayMul);
+    f0 = float(hz);
+    alpha = 6.9078 / t60;
+    q0 = float(kPi * hz * t60 / 6.9078);
+    w0 = float(kPi * hz / fs);
+    tone.set(std::clamp(baseToneHz * toneMul, 200.0, 0.45 * fs), fs);
   }
   void trigger(double v) override {
     const Accent a(v);
@@ -938,6 +948,14 @@ void DrumMachineModel::resetAir() {
 
 bool DrumMachineModel::asleep() const { return awake_.empty(); }
 
+void DrumMachineModel::setKnobs(double decayMul, double tuneMul, double toneMul) {
+  decayMul_ = decayMul;
+  tuneMul_ = tuneMul;
+  toneMul_ = toneMul;
+  for (auto& c : c_)
+    if (c) c->setParams(decayMul, tuneMul, toneMul);
+}
+
 void DrumMachineModel::hit(int key, double v) {
   if (key < 35 || key >= 35 + int(c_.size()) || !c_[size_t(key - 35)]) return;
   Circuit* c = c_[size_t(key - 35)].get();
@@ -976,6 +994,15 @@ float DrumMachineModel::sample() {
 }
 
 DrumMachinePlayer::DrumMachinePlayer(DrumMachineModel& m) : Performer(m), m_(m) {}
+
+void DrumMachinePlayer::soundController(int cc, int value) {
+  const double u = (std::clamp(value, 0, 127) - 64) / 64.0;
+  if (cc == 75 || cc == 72) decayMul_ = std::exp2(2.0 * u);       // Decay: 0.25x .. 4x
+  else if (cc == 74) toneMul_ = std::exp2(2.0 * u);                // Tone/Brightness: 0.25x .. 4x
+  else if (cc == 76 || cc == 71) tuneMul_ = std::exp2(0.5 * u);    // Tune: +-6 semitones
+  else return;
+  m_.setKnobs(decayMul_, tuneMul_, toneMul_);
+}
 
 void DrumMachinePlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);

@@ -12,6 +12,7 @@
 #include "knob.h"
 #include "lyrics.h"
 #include "rng.h"
+#include "singernumbers_data.h"
 #include "streams.h"
 
 namespace pajupilli {
@@ -270,7 +271,7 @@ std::shared_ptr<SoulPlan> soulBefore(std::vector<SungNote>* notesIn, const std::
   }
   if (plan->choir) {
     // The response: on the beat, the backbeat (2 and 4) accented together, each repeat of a vamp a little louder.
-    static const double kBack = knob("PJ_SOUL_CHOIR_BACKBEAT", 14), kRise = knob("PJ_SOUL_CHOIR_RISE", 5);
+    static const double kBack = knob("PJ_SOUL_CHOIR_BACKBEAT", mannerv::PJ_SOUL_CHOIR_BACKBEAT), kRise = knob("PJ_SOUL_CHOIR_RISE", mannerv::PJ_SOUL_CHOIR_RISE);
     for (size_t i = 0; i < n; ++i) {
       SungNote& s = notes[i];
       double up = std::min(3, again[i]) * kRise;
@@ -287,7 +288,7 @@ std::shared_ptr<SoulPlan> soulBefore(std::vector<SungNote>* notesIn, const std::
   // 90 ms; soul 50; gospel 35; x 0.7 .. 1.3 by lot), the notes after it catching up (three quarters of the lateness
   // left at each), a note never later than a third of its length. Its end stays (the answering space is the
   // instrument's). PJ_SINGER_MANNER_LAYBACK x it (0: on the beat).
-  static const double kLay = knob("PJ_SINGER_MANNER_LAYBACK", 1), kRise = knob("PJ_SOUL_LEAD_RISE", 4);
+  static const double kLay = knob("PJ_SINGER_MANNER_LAYBACK", 1), kRise = knob("PJ_SOUL_LEAD_RISE", mannerv::PJ_SOUL_LEAD_RISE);
   const double base = (manner == SoulManner::kBlues ? 0.090 : manner == SoulManner::kSoul ? 0.050 : 0.035) * kLay;
   double late = 0;
   for (size_t i = 0; i < n; ++i) {
@@ -330,11 +331,11 @@ void soulAfter(SoulPlan& plan, std::vector<SungNote>* notesIn, const std::vector
   std::vector<double> written;
   for (const SoulNote& s : plan.note) written.push_back(s.written);
   const Bars bars = barsOf(notes, written);
-  static const double kBlue = knob("PJ_SINGER_BLUE", 1), kThirdC = knob("PJ_SINGER_BLUE_THIRD_C", 40), kSeventhC = knob("PJ_SINGER_BLUE_SEVENTH_C", 31);
-  static const double kFifthC = knob("PJ_SINGER_BLUE_FIFTH_C", 45);
+  static const double kBlue = knob("PJ_SINGER_BLUE", 1), kThirdC = knob("PJ_SINGER_BLUE_THIRD_C", mannerv::PJ_SINGER_BLUE_THIRD_C), kSeventhC = knob("PJ_SINGER_BLUE_SEVENTH_C", mannerv::PJ_SINGER_BLUE_SEVENTH_C);
+  static const double kFifthC = knob("PJ_SINGER_BLUE_FIFTH_C", mannerv::PJ_SINGER_BLUE_FIFTH_C);
   static const double kRuns = knob("PJ_SINGER_RUNS", 1), kRate = knob("PJ_SINGER_RUN_RATE", 0);
   static const double kScoops = knob("PJ_SINGER_SCOOPS", 1), kFalls = knob("PJ_SINGER_FALLS", 1);
-  static const double kVib = knob("PJ_SINGER_MANNER_VIB", 1), kSquall = knob("PJ_SINGER_SQUALL_DB", 2.5);
+  static const double kVib = knob("PJ_SINGER_MANNER_VIB", 1), kSquall = knob("PJ_SINGER_SQUALL_DB", mannerv::PJ_SINGER_SQUALL_DB);
   double t0 = notes.front().on, t1 = notes.back().off;
   int top = 0, bottom = 127;
   for (const SungNote& s : notes) top = std::max(top, s.key), bottom = std::min(bottom, s.key);
@@ -579,10 +580,10 @@ void soulAfter(SoulPlan& plan, std::vector<SungNote>* notesIn, const std::vector
           // (the voice is slower up than down: measured on runs of 90 ms tones, a rise came out at 0.85 of its size, a
           // fall 5 to 10 % too large; so a rise is asked PJ_SINGER_RUN_UP, 0.18, of itself more and a fall
           // PJ_SINGER_RUN_DOWN, 0.06, less; the landing as it is)
-          static const double kUp = knob("PJ_SINGER_RUN_UP", 0.18), kDown = knob("PJ_SINGER_RUN_DOWN", 0.06);
+          static const double kUp = knob("PJ_SINGER_RUN_UP", mannerv::PJ_SINGER_RUN_UP), kDown = knob("PJ_SINGER_RUN_DOWN", mannerv::PJ_SINGER_RUN_DOWN);
           // (a rise on top of a rise, the figure's peak, in a tone shorter than 0.13 s: the voice was only half way up
           // it by its end, 80 cents flat on a 90 ms tone (at 1.0 of itself more: 20 to 80 sharp); asked PJ_SINGER_RUN_PEAK, 0.7, of itself more at 90 ms)
-          static const double kPeak = knob("PJ_SINGER_RUN_PEAK", 0.7);
+          static const double kPeak = knob("PJ_SINGER_RUN_PEAK", mannerv::PJ_SINGER_RUN_PEAK);
           double before = 0, jumpBefore = 0;
           for (size_t k = 0; k < sn.run.size(); ++k) {
             const double meant = sn.run[k].cents, jump = meant - before;
@@ -617,7 +618,7 @@ void soulAfter(SoulPlan& plan, std::vector<SungNote>* notesIn, const std::vector
   // The meant breath (gospel's and soul's quick, heard intake before a big phrase; the blues' smaller): before a
   // phrase of 2 s or more, the breath in raised by PJ_SINGER_BREATH_HIT_DB (6; the blues half of it; 0: as it is).
   {
-    static const double kHit = knob("PJ_SINGER_BREATH_HIT_DB", 6);
+    static const double kHit = knob("PJ_SINGER_BREATH_HIT_DB", mannerv::PJ_SINGER_BREATH_HIT_DB);
     for (size_t i = 0; i < n; ++i) {
       if (!starts[i]) continue;
       size_t j = i;

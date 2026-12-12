@@ -71,7 +71,7 @@ class StickSnare {
   Stick st_[2];
   std::vector<Ring> stickRing_, hoop_;
   float hpC_ = 0, lastC_ = 0, side_ = 0;
-  double lastF_ = 0, K_ = 2e8;
+  double lastF_ = 0, K_ = 2e8, lastSpeed_ = 1;
   Rng rng_{streamSeed(Stream::kStickSnareBuild)};
   int quiet_ = 0;
 };

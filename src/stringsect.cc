@@ -219,6 +219,14 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
     return;
   }
   std::vector<Member> members;
+  // (the seats first: the players' habits are drawn on this section's own stream. On the shared kEnsembleSpread
+  // seed every section of a render drew the same habits: an orchestra's ten string sections at once, the seed
+  // audit 2026-12-12)
+  unsigned habitSeats = 0;
+  for (const StringSection& d : kStringSections)
+    if (findInstrument(d.inst)) habitSeats += unsigned(d.players);
+  const unsigned seat0 = takeSeats(habitSeats);  // (this render's: src/rng.h)
+  srng_.reseed(streamSeed(Stream::kSectionHabits, seat0));
   for (const StringSection& d : kStringSections) {
     const Instrument* in = findInstrument(d.inst);
     if (!in) continue;
@@ -248,7 +256,7 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
   strings_ = true;
   // How the players play (above). (The controls' knobs and the director's cues go to every
   // player after this, as to any ensemble.)
-  unsigned seat = takeSeats(unsigned(kids_[0].ens->f_.size()));  // (this render's: src/rng.h)
+  unsigned seat = seat0;  // (taken above)
   std::map<std::string, int> sat;  // (each section's seats in turn: two to a stand, BowPlayer::stand; its board)
   std::map<std::string, std::shared_ptr<BowPlayer::TurnBoard>> boards;
   for (Slot& f : kids_[0].ens->f_) {
@@ -285,6 +293,8 @@ void Ensemble::initBowed(const Instrument& inst, const Calibration& cal, const R
   ownSeats_ = b;
   ownInst_ = inst.name;
   std::vector<Member> members;
+  const unsigned seat0 = takeSeats(unsigned(b.players));  // (this render's: src/rng.h; the habits' own stream, above)
+  srng_.reseed(streamSeed(Stream::kSectionHabits, seat0));
   for (int i = 0; i < b.players; ++i) {
     Member m{&inst, &cal};
     m.x = (i - (b.players - 1) / 2.0) * b.gap;
@@ -302,7 +312,7 @@ void Ensemble::initBowed(const Instrument& inst, const Calibration& cal, const R
   s.stops = true;
   kids_.push_back(std::move(s));
   strings_ = true;
-  unsigned seat = takeSeats(unsigned(kids_[0].ens->f_.size()));  // (this render's: src/rng.h)
+  unsigned seat = seat0;  // (taken above)
   std::map<std::string, int> sat;  // (each section's seats in turn: two to a stand, BowPlayer::stand; its board)
   std::map<std::string, std::shared_ptr<BowPlayer::TurnBoard>> boards;
   for (Slot& f : kids_[0].ens->f_) {

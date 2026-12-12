@@ -26,14 +26,16 @@ constexpr double kRho = 1.2, kC = 343.0;
 // pipe's modes p_n, q'' + w0^2 q = vol p, p_n'' + w_n^2 p_n = D vol q'', give
 // at the note w: w0^2 = w^2 (1 + kappa sum 1 / (w_n^2 - w^2)), kappa = -D vol^2.
 // The head alone is tuned to that w0.
-double tensionFor(HeadSpec h, double f01, double pipeL = 0, double footA = 0) {
+double tensionFor(HeadSpec h, double f01, double pipeL = 0, double footA = 0, bool by11 = false) {
+  const double fTarget = f01;
+  if (by11) f01 /= 1.59336;
   const double c = 2 * kPi * h.radius * f01 / 2.4048;
   h.tension = h.sigma * c * c;
-  h.top = 1.2 * f01;
-  h.stretch = 0;
+  h.top = by11 ? 1.5 * fTarget : 1.2 * f01;
+  if (!by11) h.stretch = 0;
   const Membrane trial(48000, h);
   double want = f01;
-  if (pipeL > 0) {
+  if (!by11 && pipeL > 0) {
     const double L = pipeL + 0.6 * footA, A = kPi * h.radius * h.radius;
     const double kappa = 2 * kRho * kC * kC / (A * L) * double(trial.volume()[0]) * trial.volume()[0];
     const double w = 2 * kPi * f01;
@@ -45,27 +47,28 @@ double tensionFor(HeadSpec h, double f01, double pipeL = 0, double footA = 0) {
     const double r = 1 + kappa * sum;
     if (r > 0.25) want = f01 * std::sqrt(r);
   }
-  const double f = trial.frequency(0);
-  return h.tension * (want / f) * (want / f);
+  const double f = trial.frequency(by11 ? 1 : 0);
+  const double goal = by11 ? fTarget : want;
+  return h.tension * (goal / f) * (goal / f);
 }
 
 // 0 conga, 1 bongo, 2 timbale; high: the drum of the pair (research/hand_drums.md 2, 3).
 HandDrumSpec handSpec(int kind, bool high) {
   HandDrumSpec s;
   static const double tune = std::exp2(knob("PJ_HD_TUNE", 0) / 12);  // semitones, all drums
-  if (kind == 0) {  // congas: rawhide over a 76 cm barrel
+  if (kind == 0) {  // congas: rawhide over a 76 cm barrel, tuned by the (1,1) open tone (a fourth apart)
     s.head.radius = high ? 0.149 : 0.159;
     s.head.sigma = knob("PJ_CONGA_SIGMA", 1.6);
-    const double f = (high ? knob("PJ_CONGA_HI", 262) : knob("PJ_CONGA_LO", 196)) * tune;
+    const double f = (high ? knob("PJ_CONGA_HI", 392) : knob("PJ_CONGA_LO", 294)) * tune;
     s.head.top = knob("PJ_CONGA_TOP", 2200);
-    s.head.zeta01 = 0.03; s.head.zeta0 = 0.02; s.head.zeta = knob("PJ_CONGA_ZETA", 0.005);
+    s.head.zeta01 = 0.045; s.head.zeta0 = 0.008; s.head.zeta = knob("PJ_CONGA_ZETA", 0.004);
     s.head.lossKnee = knob("PJ_CONGA_KNEE", 1500);
     s.head.split = 0.012;
     s.head.stretch = knob("PJ_CONGA_STRETCH", 4.5e6);
     s.head.seed = high ? 21 : 22;
     s.pipeL = knob("PJ_CONGA_PIPE", 0.76);
     s.footA = 0.115;
-    s.head.tension = tensionFor(s.head, f, s.pipeL, s.footA);
+    s.head.tension = tensionFor(s.head, f, s.pipeL, s.footA, true);
     s.pipeQ = 10;
     s.mass = 0.03; s.K = 1e6; s.alpha = 1.5; s.loss = 2.0;
     s.where = 0.87; s.band = 0.035; s.returnHz = 12; s.vmax = 6;
@@ -76,7 +79,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     const double f = (high ? knob("PJ_BONGO_HI", 523) : knob("PJ_BONGO_LO", 392)) * tune;
     s.head.tension = tensionFor(s.head, f);
     s.head.top = knob("PJ_BONGO_TOP", 3500);
-    s.head.zeta01 = 0.03; s.head.zeta0 = 0.02; s.head.zeta = knob("PJ_BONGO_ZETA", 0.006);
+    s.head.zeta01 = 0.008; s.head.zeta0 = 0.004; s.head.zeta = knob("PJ_BONGO_ZETA", 0.0015);
     s.head.lossKnee = knob("PJ_BONGO_KNEE", 2000);
     s.head.split = 0.012;
     s.head.stretch = knob("PJ_BONGO_STRETCH", 2.8e6);
@@ -87,15 +90,16 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.mass = 0.015; s.K = 1.5e6; s.alpha = 1.5; s.loss = 2.0;
     s.where = 0.85; s.band = 0.022; s.returnHz = 15; s.vmax = 5;
     s.micZ = 0.35; s.micX = 0.12;
+    s.click = 25.0;
   } else if (kind == 3) {  // darbuka (the Egyptian tabla): a plastic head over a cast goblet (research/darbuka.md)
     s.head.radius = 0.11;
     s.head.sigma = knob("PJ_DARB_SIGMA", 0.36);
     // (the head's own (0,1), the outside air on it, before the bowl's spring; that puts the tek's (1,1)
     // and up where the bright ones are and the bowl's air takes the (0,1) further up, the neck's low: the dum)
     s.head.tension = tensionFor(s.head, knob("PJ_DARB_HEAD", 330) * tune);
-    s.head.top = knob("PJ_DARB_TOP", 5000);
-    s.head.zeta01 = knob("PJ_DARB_Z01", 0.05); s.head.zeta0 = 0.012; s.head.zeta = knob("PJ_DARB_ZETA", 0.0045);
-    s.head.lossKnee = knob("PJ_DARB_KNEE", 3500);
+    s.head.top = knob("PJ_DARB_TOP", 7000);
+    s.head.zeta01 = knob("PJ_DARB_Z01", 0.15); s.head.zeta0 = 0.002; s.head.zeta = knob("PJ_DARB_ZETA", 0.0002);
+    s.head.lossKnee = knob("PJ_DARB_KNEE", 7000);
     s.head.split = 0.008;
     s.head.stretch = knob("PJ_DARB_STRETCH", 0.3e6)  /* (stepped outright: a light head this tight blows up at 0.9e6) */;
     s.head.seed = 27;
@@ -107,6 +111,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.mass = 0.015; s.K = 2e6; s.alpha = 1.5; s.loss = 1.2;
     s.where = 0.9; s.band = 0.014; s.returnHz = 18; s.vmax = 6;
     s.micZ = 0.4; s.micX = 0.12;
+    s.click = 2.0;
     s.gain = knob("PJ_DARB_GAIN", 3.7);
   } else {  // timbales: thin plastic heads, steel shells, sticks
     s.head.radius = high ? 0.178 : 0.190;
@@ -135,6 +140,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.shellMass = 0.45; s.shellRad = 0.01;
     s.rimShare = knob("PJ_TIMBAL_RIM", 0.15);
     s.micZ = 0.5; s.micX = 0.2;
+    s.click = 25.0;
   }
   return s;
 }
@@ -291,6 +297,7 @@ void HandDrum::throwStriker(Striker& k, double speed, double r, double theta, co
   k.muteForce = s_.muteForce * gs.muteForce;
   k.muteLeft = s_.muteTime * gs.muteTime;
   k.muteDamp = s_.muteDamp * gs.muteDamp;
+  head_.setDamping(gs.muteForce > 1.5 ? 14.0 : 1.0);
   k.muteFade = 0.03;
   k.pend = false;
   if (gs.muteR >= 0) shapeAt(gs.muteR, theta, s_.band * 0.6, k.phiMute, k.gMute);
@@ -519,7 +526,7 @@ float HandDrum::sample() {
   const float yHead = (sh - prev_) * float(fs_);
   prev_ = sh;
   // The contact's own sound above the head's top.
-  const float aC = float(std::exp(-2 * kPi * s_.head.top * dt_));
+  const float aC = float(std::exp(-2 * kPi * std::min(s_.head.top, 2000.0) * dt_));
   // (with the stick's blow on the steel: the shell's higher modes, above the four, PJ_TIMBAL_SHELLCLICK)
   static const float kShellClick = float(knob("PJ_TIMBAL_SHELLCLICK", 0.03));
   const float Fall = F + kShellClick * ss_.lastF;
@@ -641,18 +648,24 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   // gives no bass tone (brighter, if anything): not played there. (PJ_HD_STROKE: 1 every stroke a slap, 2 a bass tone, 0 none:
   // for tests.)
   enum { kTone, kSlap, kBass } stroke = kTone;
-  if (m_.kind() != 2 && !mute) {
+  if (m_.kind() != 2) {
     static const double kForce = knob("PJ_HD_STROKE", -1);
     const double mean = velMean_[drum];
     velMean_[drum] += 0.15 * (velocity - velMean_[drum]);
+    const SongClock& clk = SongClock::get();
     if (kForce >= 0) {
-      stroke = kForce == 1 ? kSlap : kForce == 2 ? kBass : kTone;
-    } else {
-      const SongClock& clk = SongClock::get();
-      if (clk.valid && clk.playing) {
-        const double b = clk.beat - 4 * std::floor(clk.beat / 4);  // (in the bar, 0 .. 4)
-        const int on = int(std::floor(b + 0.08)) % 4;
-        const bool onBeat = std::fabs(b - std::round(b)) < 0.08;
+      if (!mute) stroke = kForce == 1 ? kSlap : kForce == 2 ? kBass : kTone;
+    } else if (clk.valid && clk.playing) {
+      const double b = clk.beat - 4 * std::floor(clk.beat / 4);  // (in the bar, 0 .. 4)
+      const int on = int(std::floor(b + 0.08)) % 4;
+      const bool onBeat = std::fabs(b - std::round(b)) < 0.08;
+      if (m_.kind() == 0 && midi == 62) {
+        // Key 62 (Mute High Conga): a hard 62 on 2 or 4 (or above the median) is a slap.
+        if (velocity >= mean + 8 || (onBeat && (on == 1 || on == 3) && velocity >= 85)) {
+          stroke = kSlap;
+          mute = false;
+        }
+      } else if (!mute) {
         const bool accent = velocity >= mean + 12 || velocity >= 105;
         const bool soft = velocity <= mean - 10;
         const double slapP = (m_.kind() == 0 ? 0.6 : 0.35) * (drum == 0 ? 1.0 : 0.4);
@@ -697,12 +710,12 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
     g.lift = 1.8;
   } else if (m_.kind() != 2 && stroke != kTone) {
     if (stroke == kSlap) {
-      r = d.spec().where - 0.06 + 0.04 * (ur() - 0.5);
-      g.mass = 0.45 * (0.9 + 0.2 * ur());
-      g.K = 2.2;
-      g.band = 0.55;
+      r = 0.93 + 0.03 * ur();
+      g.mass = 0.12 * (0.9 + 0.2 * ur());
+      g.K = 14.0;
+      g.band = 0.35;
       g.lift = 2.0;  // (the fingertips snap off: a short, hard contact)
-      static const double kSlapClick = knob("PJ_HD_SLAPCLICK", 8);
+      static const double kSlapClick = knob("PJ_HD_SLAPCLICK", 180);
       g.click = kSlapClick * (0.8 + 0.4 * ur());  // (the crack: the cupped fingers' air squeezed out)
       partnerSpeed *= 1.1;
     } else {
@@ -741,7 +754,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       g.muteR = std::max(0.2, r);
     } else if (partner) {  // a lighter tone, further in: drier
       r -= 0.08 + 0.08 * ur();
-    } else if (ur() < (0.12 + 0.25 * v) * kRebound) {  // a rebound stroke into the head
+    } else if (m_.kind() == 0 && ur() < (0.12 + 0.25 * v) * kRebound) {  // a rebound stroke into the head (conga)
       r = d.spec().where - 0.15 - 0.15 * ur();
       aimDr = r - rHand;
       // (how much of a rebound stroke's deeper place is taken back: on a conga all of it (PJ_HD_REBOUNDW, 1;
@@ -760,7 +773,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       g.muteR = 0.92 + 0.04 * ur();
     }
   } else if (mute) {
-    g.muteForce = 1; g.muteTime = 1;
+    g.muteForce = 3.0; g.muteTime = 2.0; g.muteDamp = 6.0; g.muteR = 0.65;
   }
   // The timbalero's own strokes (PJ_TIMBAL_STROKES): the rimshot, the stick on the head by the rim and on
   // the rim at once (its share of the stick's mass on the steel, PJ_TIMBAL_RIMM kg); the cascara, the stick
@@ -817,6 +830,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   }
   static const bool kLogHd = knob("PJ_HD_LOG", 0) > 0;
   if (kLogHd) std::fprintf(stderr, "handdrum %.3f key %d v%d r %.3f mass %.3f K %.3f band %.3f speed %.3f mute %.2f\n", now_, midi, velocity, r, g.mass, g.K, g.band, speed * partnerSpeed, g.muteForce);
+  if (m_.kind() == 1 || m_.kind() == 2) g.click *= (0.2 + 2.5 * v * v);
   d.strike(speed * partnerSpeed, r, th, g, hand);
 }
 
@@ -901,7 +915,7 @@ void HandDrumPlayer::darbukaStroke(int midi, int velocity) {
   else if (!side && role == Iqa::kBetween && !(velocity >= 105 && velocity >= mean + 12)) stroke = kKa;
   else if (!side && role == Iqa::kTek && velocity >= mean + 8 && ur() < 0.25) stroke = kSakka;
   static const double kDumMass = knob("PJ_DARB_DUMMASS", 3), kDumK = knob("PJ_DARB_DUMK", 0.04);
-  static const double kTekK = knob("PJ_DARB_TEKK", 12), kTekV = knob("PJ_DARB_TEKV", 2.7), kTekM = knob("PJ_DARB_TEKM", 0.35);
+  static const double kTekK = knob("PJ_DARB_TEKK", 200), kTekV = knob("PJ_DARB_TEKV", 2.7), kTekM = knob("PJ_DARB_TEKM", 0.025);
   static const double kDumLift = knob("PJ_DARB_DUMLIFT", 0.45), kDumV = knob("PJ_DARB_DUMV", 1.25);
   const double roll = any < 0.14 && stroke != kDum ? 0.6 + 0.4 * std::clamp((any - 0.07) / 0.07, 0.0, 1.0) : 1.0;
   HandDrum::Gesture g;
@@ -913,36 +927,38 @@ void HandDrumPlayer::darbukaStroke(int midi, int velocity) {
       g.K = kDumK;
       g.band = 2.4;
       g.lift = kDumLift;
+      g.click = 0.05;
       k = kDumV;
       break;
     case kTek:
-      r = 0.93 + 0.04 * ur();
+      r = 0.95 + 0.02 * ur();
       th += 0.5;
       g.mass = kTekM * (0.9 + 0.2 * ur());
       g.K = kTekK;
-      g.band = 0.6;
+      g.band = 0.15;
       g.lift = 1.6;
-      g.click = 1.6;
+      g.click = 1.2;
       k = kTekV;
       break;
     case kKa:
-      r = 0.88 + 0.06 * ur();
+      r = 0.92 + 0.03 * ur();
       th -= 1.9;  // (the other side: the left hand over the rim)
       g.mass = 0.8 * kTekM * (0.9 + 0.2 * ur());
       g.K = 0.6 * kTekK;
-      g.band = 0.6;
+      g.band = 0.15;
       g.lift = 1.6;
-      g.click = 1.3;
+      g.click = 1.8;
       k = kTekV * (hand || midi == 62 ? 0.55 : 0.45);
       break;
     case kSakka:
-      r = 0.3 + 0.12 * ur();
-      g.mass = 1.0;
-      g.K = 1.4;
-      g.band = 2.0;
-      g.click = 2.5 * (0.8 + 0.4 * ur());
-      g.muteForce = 1.2; g.muteTime = 0.5; g.muteDamp = 0.2; g.muteR = 0.62;  // (beside the blow: the two not on one spot)
-      k = 0.8;
+      r = 0.96 + 0.02 * ur();
+      g.mass = 0.022;
+      g.K = 350.0;
+      g.band = 0.14;
+      g.lift = 1.6;
+      g.click = 35.0 * (0.8 + 0.4 * ur());
+      g.muteForce = 0.08; g.muteTime = 0.4; g.muteDamp = 0.08; g.muteR = 0.65;  // (beside the blow: the two not on one spot)
+      k = 2.7;
       break;
   }
   if (tight_ > 0) {

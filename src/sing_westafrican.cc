@@ -12,6 +12,7 @@
 #include "lyrics.h"
 #include "lyrics_westafrican.h"
 #include "rng.h"
+#include "singernumbers_data.h"
 
 namespace pajupilli {
 namespace {
@@ -48,14 +49,14 @@ std::shared_ptr<const WestAfricanManner> westAfricanManner(std::vector<SungNote>
   m->note.assign(size_t(n), WestAfricanManner::Note());
   const bool jeli = kind == WestAfricanManner::kJeli, lead = !m->chorus;
 
-  static const double kDescent = knob("PJ_JELI_DESCENT", 1), kStartDb = knob("PJ_JELI_START_DB", 3), kEndDb = knob("PJ_JELI_END_DB", 5);
-  static const double kTense = knob("PJ_JELI_TENSE", 1), kMordent = knob("PJ_JELI_MORDENT", 0.25), kFall = knob("PJ_JELI_FALL_CENTS", 150);
-  static const double kLagMs = knob("PJ_YORUBA_LAG_MS", 30);
-  static const double kTone = knob("PJ_WAF_TONE", 1), kToneBm = knob("PJ_WAF_TONE_BM", 0.5), kToneCents = knob("PJ_WAF_TONE_CENTS", 90);
-  static const double kRiseMs = knob("PJ_WAF_TONE_RISE_MS", 140), kFallMs = knob("PJ_WAF_TONE_FALL_MS", 100);
+  static const double kDescent = knob("PJ_JELI_DESCENT", 1), kStartDb = knob("PJ_JELI_START_DB", mannerv::PJ_JELI_START_DB), kEndDb = knob("PJ_JELI_END_DB", mannerv::PJ_JELI_END_DB);
+  static const double kTense = knob("PJ_JELI_TENSE", 1), kMordent = knob("PJ_JELI_MORDENT", mannerv::PJ_JELI_MORDENT), kFall = knob("PJ_JELI_FALL_CENTS", mannerv::PJ_JELI_FALL_CENTS);
+  static const double kLagMs = knob("PJ_YORUBA_LAG_MS", mannerv::PJ_YORUBA_LAG_MS);
+  static const double kTone = knob("PJ_WAF_TONE", 1), kToneBm = knob("PJ_WAF_TONE_BM", mannerv::PJ_WAF_TONE_BM), kToneCents = knob("PJ_WAF_TONE_CENTS", mannerv::PJ_WAF_TONE_CENTS);
+  static const double kRiseMs = knob("PJ_WAF_TONE_RISE_MS", mannerv::PJ_WAF_TONE_RISE_MS), kFallMs = knob("PJ_WAF_TONE_FALL_MS", mannerv::PJ_WAF_TONE_FALL_MS);
   m->straight = knob("PJ_JELI_STRAIGHT", 1) > 0;
-  m->shakeCents = float(knob("PJ_JELI_SHAKE_CENTS", 9));
-  m->shakeHz = float(knob("PJ_JELI_SHAKE_HZ", 6.8));
+  m->shakeCents = float(knob("PJ_JELI_SHAKE_CENTS", mannerv::PJ_JELI_SHAKE_CENTS));
+  m->shakeHz = float(knob("PJ_JELI_SHAKE_HZ", mannerv::PJ_JELI_SHAKE_HZ));
 
   // --- The Yoruba lead behind the beat: each phrase late by its own share of the lag.
   double lagMean = 0;

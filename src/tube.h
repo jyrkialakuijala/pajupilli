@@ -87,7 +87,7 @@ class Tube {
   // listener, z up), and each one's last n samples (taken once, in the output's units, without
   // the instrument's gain: as takeDipole). The parts add up to the output; the room gives every
   // path from the instrument each part's own length.
-  virtual int parts() const { return spread_ ? kSpread + 1 : aim_ ? nRad_ + beamBands_ : beamBands_ ? 1 + beamBands_ : 0; }
+  virtual int parts() const { return spread_ ? kSpread + 1 : aim_ ? nRad_ + beamBands_ : beamBands_ ? 1 + beamBands_ + (ringChest_ ? 1 : 0) : 0; }
   virtual const float* partPlaces() const { return spread_ ? spreadPlace_ : aim_ || beamBands_ ? aimPlace_ : nullptr; }
   virtual const float* takePart(int n, int j);
   // A drum's sound spread over its rim (spreadOn): below ~400 Hz from its middle (the last part;
@@ -148,8 +148,16 @@ class Tube {
   // faces and raise little of the room, the lows fill it (SingerDesign.md 11.5).
   void ringOn(double hz, double q, double order, double up, double airHz = 0, double airOrder = 0);
   bool ringed() const { return ring_; }
-  void feedRing(const float* x, int n);
+  // The chest a part of its own (after ringOn; SingerDesign.md 11.5): all round, `below` m under the mouth. feedRing's
+  // chest then is that part's sound, taken out of the mouth's.
+  void ringChestOn(double below);
+  bool ringChest() const { return ringChest_; }
+  void feedRing(const float* x, int n, const float* chest = nullptr);
   void setBellPose(double down, double side);
+  // The ring's and the air's beams (ringOn) turned with the singer (SingerDesign.md 11.5, line row 24): down (radians,
+  // positive bowed, negative lifted) and side (positive to the listener's right) from facing the microphones; the ring
+  // keeps its lift over the head's own. The all-round rest does not turn.
+  void setRingPose(double down, double side);
   int partsMoved() const { return aimMoved_; }
   bool aimed() const { return aim_; }
   bool transverse() const { return transverse_; }
@@ -300,6 +308,8 @@ class Tube {
   // lobe; the foot's radiator when aimed)
   int beamBands_ = 0, beamFoot_ = -1;
   bool beamOut_ = false, ring_ = false;
+  double ringUp_ = 0;  // (ringOn: the ring's beam over the horizontal, radians)
+  bool ringChest_ = false;  // (ringChestOn)
   double ringB_ = 0, ringA1_ = 0, ringA2_ = 0, ringX_[2] = {}, ringY_[2] = {}, ringAirA_ = 0, ringAirLp_ = 0;  // (ringOn: the band's filter)
   float beamA_[2] = {}, beamLp_[2] = {}, beamN_[2] = {}, beamG_[2] = {}, beamLowLobe_ = 0;
   void beamSplit(float x, float* low, float* band);

@@ -109,6 +109,8 @@ struct LeadPatch {
   // and sustain, a pitch envelope (semitones at a full-velocity strike, falling
   // with its time constant, s: a drum's skin).
   double relMul = 1, fltA = 0.006, fltD = 0.25, fltS = 0.25, pitchEnv = 0, pitchTau = 0.05;
+  // 303-style accent: from velocity ~100 up, opens the filter envelope and VCA by a step.
+  double accent = 0;
   // The pads' parts (GM 89-96):
   //   - bell: the core's sine times the second core's sine (a ring modulator
   //     on two inharmonic cores: the partials at the sum and the difference),

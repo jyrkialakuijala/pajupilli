@@ -82,6 +82,9 @@ class HiHatPlayer : public Performer {
   double foot46() const;  // how high the foot goes for a 46 now
   double cc4_ = -1;       // the foot controller's last value (-1: none sent: a 46 opens all the way)
   double height_ = 0;     // where the foot holds the pedal now
+  bool hadStroke_ = false;
+  int velHist_[16] = {};
+  int velN_ = 0;
   double next_ = -1;      // the plan's height for the next stroke (-1: none)
   double loose_ = 0, openCap_ = 1;
   long traced_ = 0;

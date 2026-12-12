@@ -113,8 +113,9 @@ void SurdoPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
-  // 86 (and XG's 13): the hand on the head; 87 (and 14, any other): open.
-  m_.setHand(midi == 86 || midi == 13);
+  // 86 (and XG's 13): the hand damps the ring after the mallet's contact (~15 ms), not the attack.
+  m_.setHand(false);
+  muteIn_ = (midi == 86 || midi == 13) ? 0.015 : -1.0;
   // Near the middle, a little elsewhere each time (a surdo is struck
   // a third of the way out for its fullest tone).
   const double r = 0.3 + 0.1 * (ur() - 0.5), th = 2 * kPi * ur();
@@ -125,7 +126,9 @@ void SurdoPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
-    tick(m / fs_);
+    const double dt = m / fs_;
+    if (muteIn_ >= 0 && (muteIn_ -= dt) <= 0) { m_.setHand(true); muteIn_ = -1; }
+    tick(dt);
     m_.process(out + i, m);
   }
   blowing_ = !m_.drum().asleep();

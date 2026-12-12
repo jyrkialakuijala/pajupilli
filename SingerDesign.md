@@ -1723,7 +1723,7 @@ new [O]: a before and after renders the commit before.
      (Après un rêve), a trained singer's at mezzo forte, and the loud phrases now take more than the soft (Après
      un rêve's largest need 2.30 -> 1.53 l, its mean breath 0.36 -> 0.32 s; Gute Nacht's 0.25 -> 0.24 s).
      `PJ_SINGER_AIR_FLOW_MF=0`: as before.
-   - Built 2026-12-10, not yet heard: **the plosive breath taken at the release** (the owner on the plosive breath,
+   - Built 2026-12-10, heard 2026-12-12 ("after is ok"): **the plosive breath taken at the release** (the owner on the plosive breath,
      2026-12-10: "got a little better but not perfect"). Found: the quick breath came at the next phrase's door: in
      Gute Nacht's gaps of 0.64 s the t's release, then up to 0.2 s of silence (in a small probe 0.3 s, and the breath
      itself not heard), then the breath. Now it begins 0.06 s after the note before ends (`PJ_SINGER_PLOSIVE_AT_S`;
@@ -1930,8 +1930,8 @@ new [O]: a before and after renders the commit before.
      the s short", 1.3 and 0.75; measured with the words' check on Gute Nacht the recogniser hears fewer words with
      them (46 % -> 41 %; the voiced ones alone 42 %, the hisses alone 41 %), the hymn's lead too (50 -> 46 %). The
      recogniser learnt speech's lengths, so a sung length is foreign to it whether or not a listener follows it
-     better: the files keep the speaker's (1, 1) and the pair is for the ear (`PJ_SINGER_CONS_SUNG_X`,
-     `PJ_SINGER_CONS_HISS_X`). The vowel-on-the-beat anchor stays for every style, jazz's consonant on the beat
+     better. Heard 2026-12-12, "after is ok": the classical, baroque and romantic files take 1.3 and 0.75 (the ear
+     over the recogniser); the other styles keep the speaker's (`PJ_SINGER_CONS_SUNG_X`, `PJ_SINGER_CONS_HISS_X`). The vowel-on-the-beat anchor stays for every style, jazz's consonant on the beat
      (8.3) left out by the owner's word of 2026-11-26.
    - The words' check, 2026-12-10, all of today's on: Gute Nacht 46 % sung against 61 % spoken, 0.75: the mark
      (0.7) kept, the first time; the hymn's lead 50 % against 93 %, 0.54, missed ("saints" heard "sense": the
@@ -1940,6 +1940,17 @@ new [O]: a before and after renders the commit before.
      44 %, the hymn 50 % and 50 %).
    - Open of this step: the hymn's words (the diphthongs, the first consonant of a high soprano's syllable), and
      whether the recogniser can stand for a listener on sung lengths at all.
+   - Measured 2026-12-12 (the words' check, tools/singerwords.py, which had stopped finding the language of a part
+     sung by a section, "choir section (4 mezzos) in its words": mended): Gute Nacht's baritone 32 % of the words
+     heard, against 46 % on 2026-12-10 (spoken 62 %, 0.52, missed). Taken apart: the resonance aims
+     (`PJ_SINGER_FTUNE`, on by default since this morning, src/sing_formant.cc) cost 8 points (=0: 40 %); the
+     diction the owner heard and kept (1.3 / 0.75) 2 points (the speaker's lengths: 34 %); some 6 more from the
+     day's other changes. The hymn's section 44 %; its spoken reading fell from 93 % to 41 % with the reader's new
+     build (puhuja, 2026-12-11), so its "sung against spoken" (1.07) says nothing until the reader is mended. The
+     consonants louder than their vowel there (+10 .. +13 dB) are the section's four voices summed: after a
+     shared closure ("ry | to", "last- | ing") the first singer's vowel begins and the other three's t bursts land
+     60 .. 80 ms later on it, 11 .. 15 dB over the soft vowel's body; the check measures one voice's windows on the
+     sum. The baritone alone has none (median -7.7 dB).
 5. **The cascade:** today's styles (Baroque to pop) as files, the licence, the "never adds" tests. (H12, H24)
    - Built 2026-12-09, not yet heard: **the seven styles as files** (9.2), `singer/styles/NAME.style` (jazz, ballad,
      bebop, baroque, classical, romantic, folk): the school, the licence's six layers with their levels and
@@ -2036,7 +2047,7 @@ new [O]: a before and after renders the commit before.
      classical files, 0 in the speech-level school's: no release), and the scat lexicon, its 75 words with their
      class and whose they are, out of `kLex` into `singer/styles/scat.lexicon`; tools/singerstyles.py compiles all
      into src/singerstyle_data.h and checks them.
-   - Built 2026-12-10, not yet heard: **the director's ornaments asked of the singer's licence** (6.4, 6.5;
+   - Built 2026-12-10, heard 2026-12-12 ("after is ok"): **the director's ornaments asked of the singer's licence** (6.4, 6.5;
      src/midifile.cc, `PJ_SINGER_ORN_LICENCE`, 1; 0: every one written in, as before). Found: the director
      ornaments a Classical-era song's voice far past the classical file's licence (conventions only, 0.3 a phrase):
      Haydn's "O tuneful voice" 24 ornaments in 26 phrases (17 appoggiaturas, 7 cadential trills), "A Pastoral Song"
@@ -2058,13 +2069,23 @@ new [O]: a before and after renders the commit before.
      level swing, phrase against phrase, about 4 dB either way at its most) runs in every style; in the Lied it
      moves the drama row's level by up to some 2.5 dB, outside the romantic file's licence (inflection, conventions
      only): 16 gestures in a short blues sung as a Lied. It was heard so in every Lied approved since, so it stays
-     (`PJ_SINGER_PLAY_LICENCE`, 0); =1 plays only where the style opens the layer, for the owner's ear.
+     (`PJ_SINGER_PLAY_LICENCE`, 0); =1 plays only where the style opens the layer. Heard 2026-12-12, "after is
+     ok": the licence is on by default (1), the Lied sings without the play; =0 brings it back.
    - Built 2026-12-10 (no sound changed): **the manners as files, begun**: the seven Latin American manners'
      whole-song numbers (level, range, breath, folds, larynx, release, microphone) and the names PJ_SINGER_MANNER
      calls them by, out of src/sing_latam.cc into `singer/manners/*.manner`, compiled into src/singermanner_data.h
      by the same tool. The other traditions (blues/gospel/soul, flamenco and fado, maqam, raga, kobushi, the Chinese,
      Finnic, Russian, West and South African manners) hold their numbers inside their per-note rules, a manner a
-     source file; each is moved as its rules are next worked on.
+     source file.
+   - Built 2026-12-12 (no sound changed): **the other traditions' numbers as files**: 102 whole-song numbers of nine
+     traditions (South African choral, Finnic, Hindustani, flamenco and fado, Japanese, Russian, blues/gospel/soul,
+     tarab, West African) out of their src/sing_*.cc into `singer/manners/<tradition>.numbers`, one line a number
+     under the name of the knob that still overrides it, its comment from the code carried along; tools/singerstyles.py
+     compiles them into src/singernumbers_data.h (`mannerv::`) and checks that each is used where its file says. Left
+     in the code: the switches, the logs, the amounts that only scale a rule (x 1), the sentinels that mean "the
+     manner's own", and the numbers written into the rules themselves (the per-note shapes); the Chinese manners have
+     no whole-song number. The South African manners' per-kind amounts (vibrato, level, the bass) are three numbers
+     each.
 6. **The register row and the mechanisms** (section 12, row 4): the passaggio drills, falsetto, the flip, a yodel.
    (H18, H23)
    - Built 2026-12-08, not yet heard: the folds' two mechanisms, the closed phase by the level, the flip, and the
@@ -2178,6 +2199,36 @@ new [O]: a before and after renders the commit before.
      the yodel shares with words, "i", "o", counts as the yodel's only beside another of its own): the tenor sings
      the verses in chest and flips up on "de-lay-ee", down on "o-hoo" (6 flips; before 0, or 15 with the verse's
      words flipping too).
+   - Built 2026-12-12, not yet heard, from the owner's notes on the passaggio: **the mix school's crossfade, low dips
+     and messa di voce** (3.5; `src/sing_registers.cc`; the registers still off unless asked, `PJ_SINGER_REGISTERS=1`).
+     *The zone* is now the pedagogy's, from the first passaggio through the second: a bass A3-D4, a baritone B3-F4,
+     a tenor D4-G#4, a contralto F4-C5, a mezzo G4-D5, a soprano A4-E5, a coloratura B4-F#5 (a profondo two keys
+     under the bass; `PJ_REG_ZONE`, 0: the fold model's knees as before, which sit a third higher for the women and
+     lower for the tenor for the mass law's sake). A woman thins across it to the head voice; a man to 0.4 of it.
+     *Brief low dips:* a line that goes down for one to three notes under the mechanism it is in and comes up again
+     is sung on in the head-dominant mix, not shifted twice (`PJ_REG_DIP`). The chest comes in only by (a) depth:
+     the head mix carries three keys under the zone's bottom, none from five; (b) clock time, not beats: a note held
+     0.8 s (a soprano's; a bass's 1.0) begins to lean in, fully from 0.5 s more, easing in over 270 ms (a bass's 350)
+     and out as slowly into the next note; a rest after it leaves the release to the rest, 0.35 s sooner; an adagio's
+     quarter, a moderato's half, never an allegro's passing half; (c) a forte arrival: a loud note on a strong beat or
+     the phrase's end, the dip's longest, 0.6 of the way. A choir's singer (three or more lead singers) keeps the head
+     mix for the blend, depth alone limiting. *Messa di voce* (`PJ_REG_MESSA`): within a held note the mechanism
+     follows its level's course (the director's level line and swell, a written hairpin) at 1.5 keys a dynamic's step,
+     so a swell in the zone thickens and gives it back. On Après un rêve's first 46 s (mezzo): 66 of 173 notes mainly
+     thin (7 by the knees), 20 dips held, "rê-" F4 out of D-flat 5 for 0.6 s kept at 0.93; pitch as before note for
+     note, levels within 1 dB. Not built from the notes: the vowel narrowing in the zone (aggiustamento: the formant
+     aims' cover, step 6), and the practice drills themselves (SOVT, descending slides: how a singer learns this,
+     not what is heard). `registers_mix` in tools/test.py.
+     **Adopted 2026-12-12** ("let's go for the correct pedagogy ... the last file"): on by default where the style
+     says `registers: mix` (singer/styles; `PJ_SINGER_REGISTERS_MIX`, 1; 0: off). The owner: "many jazz singers have
+     quite a bit of cross-fading of the registers, perhaps a bit less of use of resonances", and his notes: a jazz
+     singer's speech-level crossfade spans three to five keys with light compression, close to the microphone. So jazz,
+     ballad and bebop sing the mix too, narrower (`reg_zone_keys` 4 round the zone's middle), lighter (`reg_head_sq`
+     0.6) and with a man's top lighter than the covered classical one (`reg_man_top` 0.7 for 0.4): drafted, not heard.
+     Folk stays without a plan (`registers: none`; traditional folk carries the chest high or flips, contemporary folk
+     a breathy mix: both open). Open: a jazz singer's gentle flips and breathy falsetto releases on phrase ends as
+     ornaments; the vowels kept speech-like through the zone (the formant aims' side); the head mix's brightness
+     against measured head voice (the thin fold sings brighter than the thick in the model, the wrong way).
 7. **Capture and channel** (section 11), and the radiators in the room (11.5). (H22)
    - Tried 2026-12-09, built and left off (`PJ_SINGER_AIR_HZ` 0; `Tube::ringOn`'s third part): **the mouth's highs
      as a beam ahead** (over 3.5 kHz, order 1.5, beside the ring's beam). Measured on a probe and two songs: the
@@ -2187,6 +2238,31 @@ new [O]: a before and after renders the commit before.
      11.5's "the lows fill the room, the highs go where the singer faces" therefore needs one of two things first:
      the singer's turn and nod moving the parts (row 24), or the voice's own reference taken as its power all
      round and not its sound on the axis (a darker room for every singer: the owner's to hear before it is done).
+   - Built 2026-12-12, not yet heard: **the singer's turn and nod** (11.5, line row 24; `JazzSinger::turn`,
+     `Tube::setRingPose`): the lead's ring and air beams turn with it in the room, as the synth leads and the choir's
+     women already turn (Performer::project, approved with them): a phrase faces a new way 4 to 14 degrees to one
+     side, three times in four the other side from the last; the head lifts with the drama's level (12 degrees over
+     its range), on the phrase's highest note (4) and an accent (3), bows out of the phrase's last note (12, half way
+     back to the middle) and rests a little low between phrases; a slow drift (+-2 degrees across, +-1 up and down).
+     The classical school turns 0.6 as far (`PJ_SINGER_TURN_CLASSICAL`; facing the hall, the piano beside);
+     `PJ_SINGER_TURN` (1) scales it, 0 standing still as before (byte for byte). Its own stream (kSingerTurn).
+     **Measured** on Après un rêve in the hall (20-80 s, 1 s windows, against standing still): with the ring's beam
+     alone the bands move +-0.2 dB at most, the two ears' likeness by 0.01; with the air's beam too
+     (`PJ_SINGER_AIR_HZ` 3500) the 4-8 kHz band by up to 0.8 dB (sd 0.2), and every band 0.1-0.4 dB lower. The beams
+     are broad (orders 1.5 and 2): a 10-degree turn moves the direct sound under 0.1 dB, the side walls' paths about a
+     dB. The turn is on; the air's beam stays off until heard (its steady 0.2 dB under the lows is the room's
+     normalisation of a part, not the beam).
+   - Built 2026-12-12, not yet heard: **the chest a radiator of its own** (11.5, "the chest is heard"). puhuja's
+     trachea, its walls moved by the pressure under the folds, now gives its radiation apart (`Synth::setChestApart`,
+     src/puhuja/CHANGES.md 2026-12-12): through the tissue's low-pass (`PJ_SINGER_CHEST_LP`, 500 Hz), under 80 Hz cut
+     (the lungs' slow pressure). The singer lays it out beside the voice through every gain the voice takes, and the
+     room takes it as a part of the ring's source, all round, `PJ_SINGER_CHEST_BELOW` 0.28 m under the mouth (the
+     breastbone); the whole voice, chest and all, is what the others and the reverberation hear. Its share follows
+     the voice by itself: at the fundamental's band against the mouth's, -25 dB on a baritone's C3-G3, -37 on his
+     C4-G4, -28 on a mezzo's C4-G4 (gain 1); `PJ_SINGER_CHEST` 4.5 (+13 dB, drafted) puts the baritone's low notes'
+     chest 12 dB under his mouth there, his high ones 24, the mezzo's 15; the bands above fall some 20 dB an octave.
+     PJ_SINGER_CHEST=0: none, the voice as before. Open: the nose's and the torso's radiators, the microphone and its
+     working (11.2), the channel (11.3).
 8. **Singing together:** harmony singers and duets on follow; then the choir's seats on the same rows. (H21)
    - Found 2026-12-09: **the singers of a piece did not hear each other.** Each was given the instruments' notes
      when its score was set and no other singer's: an a cappella quartet sang in equal temperament (no "singer

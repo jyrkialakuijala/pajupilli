@@ -81,6 +81,21 @@ orange while its stop is drawn; the swell box's opening as ten lamps by the peda
 walnut; `PJ_NOTES_FALL` 3.2 (s from the top to the keys); `PJ_NOTES_FPS` 60; `PJ_NOTES_TITLE` 7 (s;
 0 none); `PJ_NOTES_GLOW=0`: no light at the strikes. `PJ_PLAY_UNTIL=40`: only the first 40 s.
 
+### A score video (`tools/scorevideo.py`)
+
+`tools/scorevideo.py FILE.mid OUT.mp4` renders the piece (`OUT.wav`) and makes a 1920 x 1080 video of it as a full
+score: every part in notation, a system a screen, and a blue line that goes with what is heard. The line follows the
+render, the director's rubato included: `PJ_TICKMAP=FILE` makes `-play` write each note-on's file tick and the second it
+sounded. `--wav OUT.wav --ticks OUT.ticks` uses a render made before, `--seconds S` makes only the start (a test),
+`--keep` keeps the MusicXML and the pages' pictures.
+
+The score is the MIDI file read as a sequencer wrote it: onsets snapped to 16ths, 32nds and triplets, a note held to
+the next unless the file leaves a clear rest, one voice a staff, concert pitch (the double bass an octave up). Parts
+are named, ordered, clefed and bracketed by instrument (the track's name, else its program), the key from the file (a
+lone C major, often a default, replaced by the notes' key when that fits clearly better), accidentals spelled by the
+key, dynamics from the expression controller and the velocities at each entry. The drum channel is not drawn. It runs
+on its own Python, `/home/jyrki/.venvs/score` (Verovio engraves, music21 writes the MusicXML), and needs ffmpeg.
+
 ### Scores (MusicXML) in `-play`
 
     ./pajupilli -play song.mxl -o song.wav      # .mxl (compressed), .musicxml or a MusicXML .xml
@@ -93,9 +108,14 @@ goes through everything a MIDI file does (the director, the planners, the player
   endings, da capo / dal segno, to coda, fine; a staff of one verse's own notes ("Voice (v.2)") sung on that
   pass by the part's singer, the main staff resting there; a part "for practice only" left out;
 - the lyrics: each note's syllable of the verse of that pass, as a lyric event; the part with them is sung by
-  the lead singer (below), in its own words;
+  the lead singer (below), in its own words; a lyric printed smaller than the score's lyric font is a note on the
+  page, not sung, while such lyrics are under a quarter of all (Abide with me's "Edited, yet respectfully left
+  the domain." under the tenor; the only such score of the 2246 on this machine; `PJ_MXL_SMALL_LYRICS=0`: sung);
 - the tempo: the written tempi (`<sound tempo>`, metronome marks), rit. / rall. / accel. words where no
   tempo is written for them, a tempo; fermatas 1.75 times as long (`PJ_MXL_FERMATA`), the whole ensemble waiting;
+  nothing written in an instrumental piece after the Baroque: a guess from the notes (`PJ_MXL_TEMPO_GUESS`), and in
+  3/4 with no short notes and hardly a fermata at least a dance's 144 a minute (`PJ_MXL_MINUET`; Haydn op. 74/1's
+  Menuetto was 100, a chorale's tempo);
 - the dynamics: the marks as velocities (pp 36, p 49, mf 80, f 96, ...; fp an f attack then p; sf, sfz,
   fz a push on that note), hairpins and cresc. / dim. towards the next mark (a short one with none after it a
   swell of 12 that returns), accents; a part with no marks of its own (the singer's, as songs have them)
@@ -276,8 +296,8 @@ the velocity gain (`PJ_DYNP` sets the law for all of them).
 | `alto-sax` | in Eb (a sixth lower) | Bb3–D#6 (to F#6: not built) | 48 kHz |
 | `tenor-sax` | in Bb (a ninth lower); written D#6 with the A4 and F4 holes closed under the palm keys (the plain one fell into its low register from a rest, `PJ_TENOR_DS6`) | Bb3–D#6 (to F#6: not built) | 36 kHz |
 | `baritone-sax` | in Eb (an octave and a sixth lower) | Bb3–D#6 (to F#6: not built) | 24 kHz |
-| `oboe` | octave keys; B5 with the Ab and Eb keys, C6 with the B4 hole closed and the Eb key (the plain ones started or stayed in the low register; the English horn's written C6 likewise, `PJ_OBOE_TOP`) | Bb3–C#6 (the instrument to F6: not built) | 48 kHz |
-| `bassoon` | flick-key vents for the 2nd register; A3 on both vents and Bb3 on the upper one, as B3 to F4 (on the lower vent both sat 22-30 c flat on the lips' top, and Bb3's practised start spoke an octave low, `PJ_BASSOON_BB3`) | Bb1–F4 (the instrument to E5: F#4 up not built) | 24 kHz |
+| `oboe` | octave keys; B5 with the Ab and Eb keys, C6 with the B4 hole closed and the Eb key (the plain ones started or stayed in the low register; the English horn's written C6 likewise, `PJ_OBOE_TOP`; its written C#6 on its 4th resonance, `ooxxoxxxxxxxxxxoo`: on C#5's fingering with the octave vent the first resonance spoke for 140-210 ms, `PJ_EHORN_CS6`) | Bb3–C#6 (the instrument to F6: not built) | 48 kHz |
+| `bassoon` | flick-key vents for the 2nd register; A3 on both vents and Bb3 on the upper one, as B3 to F4 (on the lower vent both sat 22-30 c flat on the lips' top, and Bb3's practised start spoke an octave low, `PJ_BASSOON_BB3`) | Bb1–B4 (F#4–G#4 by fingering, 2026-12-11; A4, A#4, B4 half-hole with the lower flick vent, 2026-12-12, a slur or tongued note into them with the tongue kept on the reed 20 ms less the gap, `PJ_BSN_LEAPTONGUE`; the instrument to E5: C5 up not built, folded) | 24 kHz |
 | `duduk` | in A: a large soft double reed on a cylindrical bore | A3–C#5 | 48 kHz |
 | `shawm` | treble in D: a wide cone flaring smoothly into its bell, a reed behind a pirouette | D4–D5 | 48 kHz |
 | `shehnai` | in C: a narrow cone, a small reed between the lips, shaded holes for the komal notes | C4–G5 | 48 kHz |
@@ -928,6 +948,15 @@ second half a bow from the first), and none changes within 40 ms of another of i
 partner, drawing on a little longer instead (`PJ_BOW_STAGGER=0`: each anywhere, as before 2026-12-11;
 `PJ_BOW_STAGGER_GAP`, `_STAND`, `_SLACK`). `PJ_BOW_SAVE=1` (off until heard): bow economy, a long note drawn in a few
 slow bows (about 3 s each at mezzo-forte) nearer the bridge, half the bow changes.
+
+**The string lost and caught again** (the cello's slip ear, `src/bassinst.cc`; 2026-12-12): a string pressed over the
+window's top and slipping under 0.8 a period counts as crushed (`PJ_SLIP_EAR_OVER`, 0.6 before); a string lost
+(not caught at the first judgement, four judgements in the lock band, or a whistle at full lean or one leaning made
+worse) is set going again as the start's catch does it, the lean let go (`PJ_SLIP_EAR_RECATCH` 0.8, 0: off;
+`_RECATCH_AFTER` 4); just after a bow change an early listen catches it again and keeps the lean
+(`PJ_SLIP_EAR_RECATCH_TURN` 0.1 s, 0: off). A long E5 at velocity 120 whistled and then stayed crushed to its end
+(harmonic share 0.68, now 0.99); G2 at velocity 80 whistled for its first second (0.24, now 1.00); over 1029 long
+cello notes the lost windows halved (168 to 85) and the longest loss is 3 windows of 0.3 s, was 11.
 
 `-inst orchestra-hit` (GM 56) scores
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key: woodwinds, brass,
@@ -3140,6 +3169,13 @@ for the organ (the room's own early sound for it off). ~19 % more time on full o
 unless `-room` says otherwise). In any other room (the concert hall with the timpani, the hall over a continuo, a
 band's studio, a `-room` given) the organ stands in that room like the others, its sound to the shared room
 (`PJ_ORGAN_OWNROOM=1`: its church everywhere, as before 2026-12-03).
+
+**A dense piece is in the concert hall.** A piece with a church organ goes to the concert hall instead of the church
+when any part of it is dense: the most notes begun in any 4 s (the church's reverberation time) is 36 a second or more
+(`PJ_ORGAN_DENSE`, notes a second; 0: always the church). Quick, many-voiced choruses were messy under the church's
+4 s (the owner, 2026-12-12). This moves the Christmas Oratorio's Parts II, III and V (46-62 a second). A piece for
+the organ alone stays in the church however dense (the Passacaglia BWV 582, 52 a second): its music is the church's. Timpani named by
+their track (not only GM program 48) also take a piece to the concert hall (`PJ_ROOM_NAMED_TIMP`).
 
 **Its own nave** (`PJ_NAVE`, on with the paths; src/organnave.h): the late field behind the pipes'
 early sound is the organ's own, a 50 × 18.3 × 21.5 m stone nave (19 673 m³, `PJ_NAVE_VOLUME`) ringing 7 s

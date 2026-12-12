@@ -125,6 +125,7 @@
 #include <vector>
 
 #include "lyrics.h"
+#include "rng.h"
 #include "sing_finnic.h"
 #include "sing_zh.h"
 #include "sing_latam.h"
@@ -201,6 +202,14 @@ class JazzSinger {
   const char* language() const { return lyricLanguageName(lang_); }
   // The next n samples (48 kHz, mono), in order from the start of the rendering.
   void render(float* out, int n);
+  // Where the singer faces after the samples last rendered (SingerDesign.md 11.5, line row 24: the turn and the nod):
+  // down (radians: positive bowed, negative lifted) and side (positive to the listener's right), from facing the
+  // microphones; false: not turning (PJ_SINGER_TURN=0, or nothing sung yet).
+  bool pose(double* down, double* side) const;
+  // The chest's own sound in the n samples last rendered (SingerDesign.md 11.5: the trachea's walls through the chest,
+  // a radiator of its own under the mouth), already in render()'s output; null: none (PJ_SINGER_CHEST off).
+  const float* chestBlock() const { return chestBlk_.empty() ? nullptr : chestBlk_.data(); }
+  static bool chestOn();
   // The plate's return for the n samples last rendered, added to the part's two channels.
   // side: -1 .. 1, where the singer stands (a duet's two a little apart).
   void halo(float* l, float* r, int n, float side = 0);
@@ -337,6 +346,7 @@ class JazzSinger {
     double airLitres = 0;      // ... the air it takes in ...
     double fill0 = 0, fill1 = 0;  // ... and the lungs after it and at the phrase's end, of the vital capacity
     std::vector<float> pcm;
+    std::vector<float> chest;  // (the chest's own sound beside pcm: PJ_SINGER_CHEST)
     bool done = false;
   };
   void plan(Style style);
@@ -455,8 +465,19 @@ class JazzSinger {
   int shift_ = 0, outside_ = 0;
   bool asked_ = false;
   long at_ = 0;  // samples rendered
+  // (the turn and the nod, turn(): the phrase it is on, the side it turns to, how long it has sung or rested, the drift's
+  // phase, the pose's two followers each way and whether it has begun)
+  void turn(int n);
+  int turnPhrase_ = -1;
+  double turnSide_ = 0, turnOn_ = 0, turnRest_ = 1e9, turnDrift_ = -1, turnDown_[2] = {}, turnSideS_[2] = {};
+  bool turning_ = false;
+  Rng turnRng_;
   size_t next_ = 0;  // the first phrase not yet sung
   std::vector<float> ahead_;  // the sung sound: from at_ on at ahead_[head_]
+  // The chest apart (SingerDesign.md 11.5, "the chest is heard"; PJ_SINGER_CHEST): its sound laid out as ahead_ is, the
+  // block's last given (chestBlock()), and a take's (take(), for sing()).
+  std::vector<float> aheadChest_, chestBlk_;
+  mutable std::vector<float> takeChest_;
   size_t head_ = 0;
   struct Plate;
   std::shared_ptr<Plate> plate_;

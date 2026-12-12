@@ -50,6 +50,7 @@ class DrumMachineModel : public Tube {
   ~DrumMachineModel() override;
   // A stroke on a GM key; v: 0 .. 1 (the velocity / 127). Keys the kit lacks: nothing.
   void hit(int key, double v);
+  void setKnobs(double decayMul, double tuneMul, double toneMul);
   bool asleep() const;
   double testResponse() const override { return last_; }
   void resetAir() override;
@@ -65,6 +66,7 @@ class DrumMachineModel : public Tube {
   std::unique_ptr<Shared> sh_;
   std::vector<std::unique_ptr<Circuit>> c_;  // by key - 35 (nullptr: none)
   std::vector<Circuit*> awake_;
+  double decayMul_ = 1, tuneMul_ = 1, toneMul_ = 1;
   float last_ = 0, out_ = 1;
   unsigned tick_ = 0;
 };
@@ -77,9 +79,11 @@ class DrumMachinePlayer : public Performer {
   void render(float* out, int n) override;
   void setHold(bool) override {}
   void seed(unsigned) override {}
+  void soundController(int cc, int value) override;
 
  private:
   DrumMachineModel& m_;
+  double decayMul_ = 1, tuneMul_ = 1, toneMul_ = 1;
 };
 
 }  // namespace pajupilli

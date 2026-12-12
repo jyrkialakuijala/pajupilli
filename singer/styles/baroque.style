@@ -64,5 +64,15 @@ release_s: 0.45   @ drafted (from the code, PJ_SINGER_RELEASE_S; the release ask
 # carry the pitch (m, n, ng, l) cons_sung_x, sung on where the note before leaves room; the hisses (s, sh, f, th)
 # cons_hiss_x, kept short ("sing on the voiced consonants; the s short, never hissed": the diction manuals of the
 # art song, Marshall 1953, Adams 1999; Moriarty 1975 for German and French alike)
-cons_sung_x: 1   @ drafted 2026-12-10 (1.3 tried: the words heard 46 -> 42 % on Gute Nacht, for the ear: PJ_SINGER_CONS_SUNG_X)
-cons_hiss_x: 1   @ drafted 2026-12-10 (0.75 tried: the words heard 46 -> 41 %, for the ear: PJ_SINGER_CONS_HISS_X)
+cons_sung_x: 1.3   @ heard 2026-12-12 ("after is ok"; the recogniser heard fewer words, 46 -> 42 % on Gute Nacht, the ear rules)
+cons_hiss_x: 0.75   @ heard 2026-12-12 ("after is ok"; recogniser 46 -> 41 %)
+
+# registers (3.5, 4.5): how the voice crosses its passaggio: mix (a crossfade through the voice's zone, brief low
+# dips sung on in the head mix, the messa di voce: src/sing_registers.cc), break (two wells, a flip), none (no
+# register plan). reg_man_top: a man's share of the thin mechanism at his zone's top in the mix (the covered
+# classical top 0.4; the light mixed top of a crooner more). reg_zone_keys: the crossfade's span in keys, centred
+# on the voice's zone (0: the zone's own). reg_head_sq: the head mix's medial compression (1: closing fully).
+registers: mix   @ heard 2026-12-12 (on the romantic mezzo: "let's go for the correct pedagogy")
+reg_man_top: 0.4   @ drafted 2026-12-10 (the covered top)
+reg_zone_keys: 0   @ drafted 2026-12-12 (the voice's own zone, the pedagogy's 4-7 keys)
+reg_head_sq: 1   @ drafted 2026-12-08 (a head voice that closes fully)

@@ -107,6 +107,8 @@ extern const Instrument kPlucked[] = {
     {"electric-grand", 0, 21, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "piano"},
     // The tine electric piano (src/tinepiano.cc), General MIDI 5: the 88's harp, A0 .. C8.
     {"electric-piano-1", 0, 21, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "piano"},
+    // The reed electric piano 200/200A (src/reedpiano.cc): 64 keys, A1 .. C7.
+    {"electric-piano-reed", 0, 33, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "piano"},
     // The FM synth's E.PIANO 1 (src/fmsynth.cc), General MIDI 6: A0 .. C8.
     {"electric-piano-2", 0, 21, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "piano"},
     // FX 8 (sci-fi) (src/scifi.cc), General MIDI 104: a folded discharge and an FM'd filter ping, A0 .. C8.
@@ -1104,6 +1106,7 @@ void BowPlayer::seed(unsigned s) {
   BassPlayer::seed(s);
   noteVoice_ = s;
   graceRng_.reseed(streamSeed(Stream::kBowGrace, s));
+  dsRng_.reseed(streamSeed(Stream::kBowDoubleStops, s));  // (each voice its own: every bowed player drew its double stops on one seed, the seed audit 2026-12-12)
   vib_.seed(s);
   vib_.rateMul = 1 + 0.08 * urand();
   vib_.depthMul = 1 + 0.15 * urand();
@@ -1325,6 +1328,14 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   graceT_[s] = 0;
   graceHeard_[s] = false;
   if (newStroke) earStep_[s] = 0, earOff_[s] = earWay_[s] = 0;  // (the ear's trial begins anew with the stroke)
+  reCatch_[s] = -1e9, earN_[s] = 0;  // (and each key's string is heard anew: PJ_SLIP_EAR_RECATCH)
+  {  // (the ear's setting going anew weighs as the catch would: its share by the instrument and the key's velocity; none
+     // at pianissimo, where an added weight left the cello's open C and G and the double bass's A1 at v16 .. v40 locked
+     // 1.2 .. 1.6 times a period, the soft weight after it too light to bring them back, as the catch's own note says)
+    static const double kCatchV0 = knob("PJ_BOW_CATCH_V0", 0.2), kCatchV = knob("PJ_BOW_CATCH_V", 0.1), kCatchTop = knob("PJ_BOW_CATCH_TOP", 0.5);
+    const double deep = std::clamp(std::log(196.0 / std::max(20.0, b.spec().strings[0].f0)) / std::log(196.0 / 65.4), 0.0, 1.0);
+    reShare_[s] = (kCatchTop + (1 - kCatchTop) * deep) * std::clamp((velocity / 127.0 - kCatchV0) / kCatchV, 0.0, 1.0);
+  }
   if (kGrace > 0 && newStroke && !harmonic && legno_ == 0 && velocity < 100 && !(cued_ && cue_.v[kCueAccent] >= 0.5)) {
     const double own = cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 0.5;
     static const double kPlain = knob("PJ_BOW_GRACE_PLAIN", 0.25);
@@ -1888,6 +1899,13 @@ void BowPlayer::tunePure(double bdt) {
   if (kLog)
     std::fprintf(stderr, "ds pure: keys %d %d heard %.2f %.2f Hz, upper %+.1f c off, string %d to %+.1f c\n", key_[lo], key_[hi], f[0], f[1], dev,
                  dsMover_, dsPureTo_[dsMover_]);
+}
+
+// The time a string set going anew by the ear is pressed (PJ_SLIP_EAR_RECATCH_T, x (196 Hz / the lowest string)^0.5: the
+// catch's, PJ_BOW_CATCH_T).
+static double reCatchT(const Bass& b) {
+  static const double kReT = knob("PJ_SLIP_EAR_RECATCH_T", 0.08);
+  return kReT * std::sqrt(196.0 / std::max(20.0, b.spec().strings[0].f0));
 }
 
 // A single stopped note held in tune by ear (PJ_BOW_PITCH_EAR, 1; 0 off): a bowed note does not sound quite where its
@@ -2873,8 +2891,21 @@ void BowPlayer::render(float* out, int n) {
           if (kEarReset > 0 && graceT_[s] > 0 && !graceHeard_[s] && strokeT_[s] > graceT_[s] + kEarLand) graceHeard_[s] = true, lean_[s] *= 1 - kEarReset;
           // (nor while the catch presses (PJ_BOW_CATCH): its weight is the player's own, meant; judged on it, the ear eased
           // the cello's soft C2 under the elastic bow to below its weight and left it slipping twice a period after)
-          const bool catching = catchT_[s] > 0 && strokeT_[s] < landed_[s] + catchT_[s];
-          if (!catching && strokeT_[s] > std::max(0.1, kEarAfter * attack) && sinceTurn_ > kEarTurn && speed > 0.02) {
+          // (and the string set going anew, PJ_SLIP_EAR_RECATCH, is judged once that weight is off and it has settled)
+          const bool catching = (catchT_[s] > 0 && strokeT_[s] < landed_[s] + catchT_[s]) || strokeT_[s] < reCatch_[s] + reCatchT(b) + kEarLand;
+          // (PJ_SLIP_EAR_RECATCH_TURN, 0.1 s: after the bow's change the player listens for the string's speaking sooner than
+          // it leans (kEarTurn): not caught then, it is set going anew at once (below), the lean left as it is (let go there,
+          // the viola's open C, its lean found against its start's whistle, dipped its fundamental 120 ms longer a change).
+          // The cello's E5 at v120 whistled from a change and was set going only 0.35 s after it. 0: at the ear's own time)
+          static const double kReTurn = knob("PJ_SLIP_EAR_RECATCH_TURN", 0.1), kReOn = knob("PJ_SLIP_EAR_RECATCH", 0.8);
+          if (!catching && kReOn > 0 && kReTurn > 0 && earN_[s] == 0 && sinceTurn_ > kReTurn && sinceTurn_ <= kEarTurn &&
+              strokeT_[s] > std::max(0.1, kEarAfter * attack) && speed > 0.02) {
+            const double rate = heardN_[s] / (heardT_[s] * f);
+            ++earN_[s];
+            if (rate > 1.12 && reShare_[s] > 0 && strokeT_[s] > reCatch_[s] + 0.3) reCatch_[s] = strokeT_[s], earOff_[s] = earWay_[s] = 0, earN_[s] = 0;
+            static const bool kEarLog = std::getenv("PJ_EAR_LOG") != nullptr;
+            if (kEarLog) std::fprintf(stderr, "ear string %d t %.3f rate %.2f turn %.3f set %d key %d vel %d on %.3f\n", s, strokeT_[s], rate, sinceTurn_, int(earN_[s] == 0), key_[s], vel_[s], since_[s]);
+          } else if (!catching && strokeT_[s] > std::max(0.1, kEarAfter * attack) && sinceTurn_ > kEarTurn && speed > 0.02) {
             // (slipping more than once a period pressed over the most the string takes is crushed, not whistling: the
             // player feels the weight in the arm and eases. Leaning in there, the cello's C string at 16 bands went to
             // 3 slips a period at 1.5 x the most force; the one contact as it was)
@@ -2897,21 +2928,55 @@ void BowPlayer::render(float* out, int n) {
             static const bool kOff = knob("PJ_SLIP_EAR_OFF", 1) > 0;
             const bool off = kOff && rate > 1.12 && rate <= 1.4 && !settling;
             earOff_[s] = off ? earOff_[s] + 1 : 0;
+            // (PJ_SLIP_EAR_OVER, 0.8: pressed over the most the string takes (the note's own weight and the lean past the
+            // window's top) and caught less often than this a period, the string is crushed, eased as under 0.6. The cello's
+            // E5 at v120, a whistle after a bow change leaned against to its most, went on at 0.61 slips a period, a crushed
+            // half-rate creak, for the rest of the note: 0.6 is a cut between counts (10 of 16.5 periods in the ear's
+            // 25 ms), not a crushed string's measure. 0.6: as before)
+            static const double kOver = knob("PJ_SLIP_EAR_OVER", 0.8);
+            const bool crushed = rate < 0.6 || (rate < kOver && pressure + lean_[s] > kCrush);
             // (a trial that crushed the string or set it whistling went the wrong way: the next one goes the other)
-            if (earWay_[s] > 0 && rate < 0.6) earWay_[s] = -1;
+            if (earWay_[s] > 0 && crushed) earWay_[s] = -1;
             else if (earWay_[s] < 0 && rate > 1.4) earWay_[s] = 1;
             if (rate > 1.4 && b.bowBands() > 1 && pressure + lean_[s] > kCrush && blame) lean_[s] = std::max(-0.5 * ear, lean_[s] - kEarStep);
             else if (rate > 1.4 && !settling) lean_[s] = std::min(ear, lean_[s] + kEarStep);
-            else if (rate < 0.6) lean_[s] = std::max(-0.5 * ear, lean_[s] - kEarStep);
+            else if (crushed) lean_[s] = std::max(-0.5 * ear, lean_[s] - kEarStep);
             else if (earOff_[s] >= 2) {
               if (earWay_[s] == 0) earWay_[s] = lean_[s] > 0 ? -1 : 1;
               const double to = lean_[s] + earWay_[s] * kEarStep;
               if (to > ear + 1e-9 || to < -0.5 * ear - 1e-9) earWay_[s] = -earWay_[s];
               lean_[s] = std::clamp(lean_[s] + earWay_[s] * kEarStep, -0.5 * ear, ear);
             }
+            // (PJ_SLIP_EAR_RECATCH, 0.8: the string set going anew. A string lost to Helmholtz motion does not come back
+            // by leaning: the whistle after a bow change or a start, and the lock between once and twice a period, each
+            // held over a range of weights, and the steps swung between them (the cello's E5 at v120: whistle, lock, whistle,
+            // lock, then crushed at the most lean to the note's end; its G2 at v80 whistled 0.5 s at the most lean, then
+            // locked). The player sets it going as at the start (the catch, PJ_BOW_CATCH: Guettler's attack wants more
+            // weight than the motion running): PJ_SLIP_EAR_RECATCH of the pressure's units (x the catch's
+            // share by instrument and velocity: the violin's half, none at pp) added and eased
+            // out by a raised cosine over PJ_SLIP_EAR_RECATCH_T (0.08 s x (196 Hz / the lowest string)^0.5, as the catch),
+            // judged again after it. When: not caught at the first judgement after the start, the bow's change or the last
+            // setting going; PJ_SLIP_EAR_RECATCH_AFTER (4) judgements in a row neither once nor twice a period (the trials
+            // above did not find it); a whistle at the most lean; a whistle that leaning in made worse under the window's
+            // top. The lean is let go (kept when set going early after a bow change, PJ_SLIP_EAR_RECATCH_TURN). At most
+            // once in 0.3 s. Measured on 1029 long cello notes (C2-C6, v40-127, three orders of velocities,
+            // 0.3 s windows a 0.15 s step, the harmonic share under 0.8 with an 80 c tolerance), with the turn's listening
+            // below: windows 168 -> 85, notes lost for two windows or more 19 -> 7, the longest loss 11 windows -> 3. 0: as
+            // before)
+            static const double kRe = knob("PJ_SLIP_EAR_RECATCH", 0.8);
+            static const int kReAfter = int(knob("PJ_SLIP_EAR_RECATCH_AFTER", 4));
+            const bool lost = earOff_[s] >= kReAfter || (rate > 1.4 && was >= ear - 1e-9 && lean_[s] >= ear - 1e-9) ||
+                              (rate > 1.4 && blame && pressure + was <= kCrush);
+            const bool first = earN_[s] == 0 && rate > 1.12 && !settling;
+            ++earN_[s];
+            if (kRe > 0 && reShare_[s] > 0 && (lost || first) && strokeT_[s] > reCatch_[s] + 0.3) {
+              reCatch_[s] = strokeT_[s];
+              earOff_[s] = earWay_[s] = 0, earN_[s] = 0;
+              lean_[s] = 0;
+            }
             earStep_[s] = lean_[s] - was, earRate_[s] = rate;
             static const bool kEarLog = std::getenv("PJ_EAR_LOG") != nullptr;  // (tests: the ear's judgements)
-            if (kEarLog) std::fprintf(stderr, "ear string %d t %.3f rate %.2f pressure %.2f lean %.2f -> %.2f\n", s, strokeT_[s], rate, pressure, was, lean_[s]);
+            if (kEarLog) std::fprintf(stderr, "ear string %d t %.3f rate %.2f pressure %.2f lean %.2f -> %.2f key %d vel %d on %.3f beta %.3f speed %.3f\n", s, strokeT_[s], rate, pressure, was, lean_[s], key_[s], vel_[s], since_[s], dist / b.length(s), speed);
           }
           heardN_[s] = 0;
           heardT_[s] = 0;
@@ -2921,6 +2986,10 @@ void BowPlayer::render(float* out, int n) {
       if (catchT_[s] > 0) {  // (held through the landing, so the weight lands on it; eased after)
         const double ct = strokeT_[s] - landed_[s];
         if (ct < catchT_[s]) pressure = std::min(1.6, pressure + catchP_[s] * (ct <= 0 ? 1.0 : 0.5 + 0.5 * std::cos(M_PI * ct / catchT_[s])));
+      }
+      if (const double rt = strokeT_[s] - reCatch_[s], reT = reCatchT(b); rt >= 0 && rt < reT) {  // (set going anew: the ear's)
+        static const double kRe = knob("PJ_SLIP_EAR_RECATCH", 0.8);
+        pressure = std::min(1.6, pressure + kRe * reShare_[s] * (0.5 + 0.5 * std::cos(M_PI * rt / reT)));
       }
       static const double kTurn = knob("PJ_ARCO_TURN", 0.015);
       double rise = trem ? 0.006 : strokeT_[s] < 3 * attack ? attack : kTurn;
@@ -3081,7 +3150,7 @@ void BowPlayer::render(float* out, int n) {
       lastTurnS_ = clockS_;
       dir_ = -dir_;
       sinceTurn_ = 0;
-      for (int s = 0; s < 4; ++s) heardN_[s] = 0, heardT_[s] = 0;  // (the ear: the turn's own slips not counted)
+      for (int s = 0; s < 4; ++s) heardN_[s] = 0, heardT_[s] = 0, earN_[s] = 0;  // (the ear: the turn's own slips not counted)
       static const bool kLog = std::getenv("PJ_BOW_LOG") != nullptr;  // (the bow changes, for the tests)
       if (kLog) say(stderr, "bowturn %.0f Hz %p %.3f key %d\n", b.spec().strings[0].f0, (void*)this, sinceAny_, note_);
       travel_ = 0;

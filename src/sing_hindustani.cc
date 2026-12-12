@@ -12,6 +12,7 @@
 #include "knob.h"
 #include "lyrics_hindi.h"
 #include "rng.h"
+#include "singernumbers_data.h"
 
 namespace pajupilli {
 namespace {
@@ -355,7 +356,7 @@ float HindPlan::cents(int i, double u, double len) const {
   // (the voice is behind what is asked by about 80 ms, measured on the glides' ends: the ways between
   // the notes are asked PJ_SINGER_HIND_LAG_MS, 40, early: a glide into a note is then nine tenths done 60 ms before the
   // note begins and complete just after)
-  static const double kLag = 1e-3 * knob("PJ_SINGER_HIND_LAG_MS", 40);
+  static const double kLag = 1e-3 * knob("PJ_SINGER_HIND_LAG_MS", mannerv::PJ_SINGER_HIND_LAG_MS);
   const double x = len > 0 ? std::clamp(u / len, 0.0, 1.0) : 0.0, tau = g.on + x * (g.off - g.on) + kLag;
   double pitch = g.base;
   if (g.joined && i > 0 && tau < g.on + g.mAfter) {  // the way in from the note before: a meend, else a quick step
@@ -431,7 +432,7 @@ std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>& notes, con
   const int laya = (beat > 0 ? beat >= 0.85 : midLen >= 0.8) ? 0 : (beat > 0 ? beat <= 0.42 && midLen < 0.3 : midLen <= 0.2) ? 2 : 1;  // vilambit, madhya, drut
   static const double kMeendX = knob("PJ_SINGER_MEEND", 1), kKanX = knob("PJ_SINGER_KAN", 1), kAndolanX = knob("PJ_SINGER_ANDOLAN", 1),
                       kGamakX = knob("PJ_SINGER_GAMAK", 1), kMurkiX = knob("PJ_SINGER_MURKI", 1);
-  static const double kKanMs = knob("PJ_SINGER_KAN_MS", 80), kGamakC = knob("PJ_SINGER_GAMAK_C", 110), kJoinMs = knob("PJ_SINGER_HIND_JOIN_MS", 90);
+  static const double kKanMs = knob("PJ_SINGER_KAN_MS", mannerv::PJ_SINGER_KAN_MS), kGamakC = knob("PJ_SINGER_GAMAK_C", mannerv::PJ_SINGER_GAMAK_C), kJoinMs = knob("PJ_SINGER_HIND_JOIN_MS", mannerv::PJ_SINGER_HIND_JOIN_MS);
   // (sam: the bar's first beat, where the score's bars are a tala's cycles: six beats or more, as teental's 16,
   // ektal's 12, jhaptal's 10, keherwa's 8, rupak's 7, dadra's 6; an aalap written in bars of four has none)
   bool tala = false;

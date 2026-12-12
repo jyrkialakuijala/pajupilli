@@ -14,6 +14,7 @@
 #include "knob.h"
 #include "lyrics.h"
 #include "lyrics_finnic.h"
+#include "singernumbers_data.h"
 
 namespace pajupilli {
 namespace {
@@ -139,7 +140,7 @@ FinnicManner finnicManner(std::vector<SungNote>* notesIn, unsigned singer, bool*
   }
   const char* langName = finnic ? lyricLanguageName(lang) : "its";
   if (m.kind == FinnicManner::kRuno) {
-    static const double kEven = knob("PJ_SINGER_RUNO_EVEN", 0.3);
+    static const double kEven = knob("PJ_SINGER_RUNO_EVEN", mannerv::PJ_SINGER_RUNO_EVEN);
     static const bool kSchool = knob("PJ_SINGER_RUNO_SCHOOL", 1) > 0;
     m.foot.assign(notes.size(), -1);
     for (const Line& l : lines)
@@ -177,7 +178,7 @@ void finnicVibrato(const FinnicManner& m, double len, double* depth, double* del
   if (m.kind == FinnicManner::kRuno) {
     *depth = 0;
   } else if (m.kind == FinnicManner::kTango) {
-    static const double kMin = knob("PJ_SINGER_TANGO_VIB_MIN", 0.7), kAt = knob("PJ_SINGER_TANGO_VIB_AT", 0.45), kDepth = knob("PJ_SINGER_TANGO_VIB", 0.75);
+    static const double kMin = knob("PJ_SINGER_TANGO_VIB_MIN", mannerv::PJ_SINGER_TANGO_VIB_MIN), kAt = knob("PJ_SINGER_TANGO_VIB_AT", mannerv::PJ_SINGER_TANGO_VIB_AT), kDepth = knob("PJ_SINGER_TANGO_VIB", mannerv::PJ_SINGER_TANGO_VIB);
     if (len < kMin) { *depth = 0; return; }
     *depth *= kDepth;
     *delay = std::max(*delay, kAt * len);
@@ -186,7 +187,7 @@ void finnicVibrato(const FinnicManner& m, double len, double* depth, double* del
 
 void finnicWeights(const FinnicManner& m, std::vector<float>* weight) {
   if (m.kind != FinnicManner::kRuno) return;
-  static const float kRise = float(knob("PJ_SINGER_RUNO_RISE", 0.55)), kFall = float(knob("PJ_SINGER_RUNO_FALL", 0.3)), kFirst = float(knob("PJ_SINGER_RUNO_FIRST", 0.62));
+  static const float kRise = float(knob("PJ_SINGER_RUNO_RISE", mannerv::PJ_SINGER_RUNO_RISE)), kFall = float(knob("PJ_SINGER_RUNO_FALL", mannerv::PJ_SINGER_RUNO_FALL)), kFirst = float(knob("PJ_SINGER_RUNO_FIRST", mannerv::PJ_SINGER_RUNO_FIRST));
   for (size_t i = 0; i < weight->size() && i < m.foot.size(); ++i)
     if (m.foot[i] >= 0) (*weight)[i] = m.foot[i] == 2 ? kFirst : m.foot[i] == 1 ? kRise : kFall;
 }

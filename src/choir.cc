@@ -32,6 +32,21 @@ const ChoirPart kChoirPart[kChoirParts] = {
 
 namespace {
 
+int& globalChoirStyle() {
+  static int s = 0;
+  return s;
+}
+
+int activeChoirStyle() {
+  if (const char* e = std::getenv("PJ_CHOIR_STYLE")) {
+    if (std::strcmp(e, "baroque") == 0 || std::strcmp(e, "lutheran") == 0) return 1;
+    if (std::strcmp(e, "gospel") == 0) return 2;
+    if (std::strcmp(e, "bulgarian") == 0) return 3;
+    if (std::strcmp(e, "georgian") == 0) return 4;
+  }
+  return globalChoirStyle();
+}
+
 // The variants (see choir.h). The first is the default.
 const ChoirVariant kChoirVariants[] = {
     // 53 Choir Aahs: every part on a dark choral [ɑ], a moderate attack (the section full in ~0.2 s).
@@ -45,10 +60,10 @@ const ChoirVariant kChoirVariants[] = {
     // it was full only after ~0.5 s: an attack of 774 ms against the SoundFonts' 40-80,
     // research/gm_compare.md p053; rhythmic "ooh" parts dragged.)
     {"voice-oohs", {0.7, 0.6, 0.5, 0.3, 0.2, 0.2}, 2, 0.095, 0.2, 0.5, 1.3, 0.8, 1.1, 0x3f, 60, 0.4, 0, 0},
-    // 92 Pad 4 (choir), sung by the same singers: a soft, half-hummed [ʊ] .. [u], coming in slowly
+    // 92 Pad 4 (choir), sung by the same singers: a soft, warm [ɔ] .. [ɑ], coming in slowly
     // (the lungs' tau ~0.3 s) and dying away slowly, breathy, little vibrato, the entries widely
-    // scattered: a bed of voices, no start to hear.
-    {"choir-pad", {1.2, 1.1, 1.0, 0.9, 0.7, 0.7}, 2, 0.30, 0.6, 0.8, 1.3, 0.5, 1.8, 0x3f, 128, 0, 0.35, -2},
+    // scattered: a bed of voices, distinct from Voice Oohs.
+    {"choir-pad", {2.7, 2.6, 2.6, 2.5, 2.5, 2.5}, 2, 0.30, 0.6, 0.3, 1.1, 0.5, 1.8, 0x3f, 128, 0, 0.0, -2},
     // 86 Lead 6 (voice): a few singers of the choir as a lead voice, at most four in all (those
     // most at ease on the line): a clear [ɑ], a firm start with a soft "d", full vibrato, little
     // scatter (they sing as one), a little forward of the choir.
@@ -319,6 +334,8 @@ void SingerPlayer::render(float* out, int n) {
     double press = 400 * fastPow(3500.0 / 400, L) * (1 - 0.3 * V.softness);
     const double pitchMul = std::clamp(fastPow(1.4, (note - mid) / 12), 0.6, 2.0);
     press = std::min(press * pitchMul, 5000.0);
+    const int cStyle = activeChoirStyle();
+    if (cStyle == 2 || cStyle == 3) press = std::min(press * 1.35, 5000.0);  // Gospel / Bulgarian: chest, firmer
     // (a bell group's first note: the diaphragm's and the body's impulse as it speaks, the appoggio's accent, before the
     // fall; BodyCourse::impulse of the pressure, a raised-cosine hump PJ_BELL_IMPULSE_AT .. + PJ_BELL_IMPULSE_LEN s
     // from the key: src/busylight.h)
@@ -334,7 +351,7 @@ void SingerPlayer::render(float* out, int n) {
     if (on && m_.asleep()) m_.wake();
     const double target = on ? press : 0;
     double tau;
-    if (target > lung_) tau = V.attack * onsetMul_ * (1 + V.softness);
+    if (target > lung_) tau = V.attack * onsetMul_ * (1 + V.softness) * (cStyle == 2 ? 0.35 : 1.0);
     else tau = breathing_ ? 0.05 : V.release;
     lung_ += (1 - std::exp(-dt / tau)) * (target - lung_);
     // (PJ_CHOIR_ONSETLOG: each fresh onset's lungs, how long from the key to 50 % and 90 % of the pressure aimed at)
@@ -353,15 +370,18 @@ void SingerPlayer::render(float* out, int n) {
     blowing_ = cur_ >= 0 || lung_ > 0;
     // The knobs, glided (~40 ms: no click as they turn).
     const double kg = 1 - std::exp(-dt / 0.04);
-    const double vowelTo = knobVowel_ >= 0 ? knobVowel_ : V.vowel[m_.part()];
+    double vowelTo = knobVowel_ >= 0 ? knobVowel_ : V.vowel[m_.part()];
+    if (cStyle == 1) vowelTo = std::min(5.0, vowelTo + 0.35);  // Baroque/Lutheran: brighter [a]
+    else if (cStyle == 2 || cStyle == 3) vowelTo = std::max(vowelTo, 3.7);  // Gospel/Bulgarian: open [a]
     vowelNow_ = vowelNow_ < 0 ? vowelTo : vowelNow_ + kg * (vowelTo - vowelNow_);
-    openNow_ += kg * (knobOpen_ - openNow_);
+    const double openTarget = (cStyle == 2 || cStyle == 3) ? std::max(knobOpen_, 1.45) : knobOpen_;
+    openNow_ += kg * (openTarget - openNow_);
     const double openJaw = openNow_ > 0.5 ? 1.2 * (openNow_ - 0.5) : -0.6 * (0.5 - openNow_);
-    const double openAir = openNow_ < 0.5 ? 0.6 * (0.5 - openNow_) : -0.2 * (openNow_ - 0.5);
+    const double openAir = (cStyle == 2 || cStyle == 3) ? 0.0 : openNow_ < 0.5 ? 0.6 * (0.5 - openNow_) : -0.2 * (openNow_ - 0.5);
     // The breath: the part's and the seat's chink, more at the onset (it fades in ~60 ms) and as
     // the voice lets go.
     onsetAir_ *= std::exp(-dt / 0.06);
-    const double breath = std::clamp(breath_ * V.breath + openAir + onsetAir_ + (releasing_ || breathing_ ? 0.25 : 0) +
+    const double breath = std::clamp((breath_ * V.breath * (cStyle == 2 || cStyle == 3 ? 0.2 : 1.0)) + openAir + onsetAir_ + (releasing_ || breathing_ ? 0.25 : 0) +
                                          0.3 * (air_ - 0.35), 0.0, 1.0);
     // The pitch: a slur glides (~80 ms), a fresh start comes in a little flat (60 ms).
     if (cur_ >= 0) noteNow_ += (1 - std::exp(-dt / glideTau_)) * (cur_ - noteNow_);
@@ -391,7 +411,9 @@ void SingerPlayer::render(float* out, int n) {
     static const double kGrowTau = knob("PJ_CHOIR_VIB_TAU", 0.3), kSoftVib = knob("PJ_CHOIR_VIB_SOFT", 0.6);
     double vib;
     {
-      const double extent = vibExt_ * V.vibrato * (dir ? double(cue_.v[kCueVibDepth]) : 1.0);
+      double extent = vibExt_ * V.vibrato * (dir ? double(cue_.v[kCueVibDepth]) : 1.0);
+      if (cStyle == 1) extent = std::min(extent * 0.25, 7.5);  // Baroque/Lutheran: <= 13 c
+      else if (cStyle == 3) extent *= 0.25;  // Bulgarian: straighter chest sound
       if (!kGrow) {
         vib = extent / 100 * smooth(t_, vDelay, vDelay + 0.35);
       } else {
@@ -435,6 +457,7 @@ void SingerPlayer::render(float* out, int n) {
       if (std::fabs(j2) < 0.2) jaw = j2 * (1 - std::fabs(j2) / 0.2);
     }
     m_.singer().setJaw(jaw + jawJit_ + openJaw);
+    if (cStyle == 2 || cStyle == 3) m_.singer().setConstriction(0.12, 0.22);  // Gospel/Bulgarian: chest/twang 2-4 kHz ring
     // The level: the seat's; a strong voice +4 dB at f and ff.
     // (and in a file the variant's key row, gmkeys, at the note sung: never reached before
     // 2026-12-03, the choir's keys going to its singers past the ensemble's key gains, so the rows
@@ -459,7 +482,7 @@ void SingerPlayer::render(float* out, int n) {
       else pulse = 1 - pulseDepth_ * 0.5 * (1 - std::cos(2 * M_PI * u));
     }
     c.lung = lung_ * pulse;
-    c.effort = pitchMul;  // (a high note needs the pressure: it is not sung harder for it)
+    c.effort = (cStyle == 2 || cStyle == 3) ? pitchMul * 0.45 : pitchMul;  // (a high note needs the pressure; Gospel/Bulgarian: chest effort)
     c.breath = breath;
     c.vibDepth = vib;
     c.vibRate = vibRate_ * (dir ? std::clamp(double(cue_.v[kCueVibRate]), 0.7, 1.4) : 1.0);
@@ -936,13 +959,29 @@ void Ensemble::choirAssign() {
 // partials within 36 c of each other pulling their interval to where they meet, by the weaker
 // one's level (the beating's depth) over the higher harmonic number squared. A note already sounding stays near where it is (at most 3 c
 // a change); the new ones are placed together, their mean on equal temperament. At most +-25 c.
+void Ensemble::setChoirStyle(int style) { globalChoirStyle() = style; }
+
 void Ensemble::choirTune() {
   ChoirState& C = *choir_;
-  static const bool kOn = ji_ && !tunedToMaqam() && knob("PJ_CHOIR_JI", 1) != 0;
+  const int cStyle = activeChoirStyle();
+  static const bool kGeorgian = cStyle == 4;
+  static const bool kOn = ji_ && !tunedToMaqam() && cStyle != 3 && !kGeorgian && knob("PJ_CHOIR_JI", 1) != 0;
   const bool ear = listens();
-  if (!kOn) {  // (no intonation of its own: each note where the band pulls it, or tempered)
-    if (ear)
+  if (!kOn) {  // (no JI pull: Georgian scale table, band pull, or tempered)
+    if (kGeorgian) {
+      // Equidistant 7-step Georgian scale (1200/7 = 171.43 c) relative to 12-TET from C:
+      static constexpr double kGeo[12] = {0.0, 0.0, -28.6, +42.9, -57.1, +14.3, 0.0, -14.3, +57.1, -42.9, +28.6, -71.4};
+      static const int kRoot = int(knob("PJ_CHOIR_ROOT", 0)) % 12;
+      for (int k = 0; k < 128; ++k) C.tune[k] = kGeo[((k - kRoot) % 12 + 12) % 12];
+    } else if (ear) {
       for (int k = 0; k < 128; ++k) C.tune[k] = C.heard[k] ? C.band[k] : 0.0;
+    }
+    if (std::getenv("PJ_CHOIR_TUNEDBG")) {
+      std::string d = "choir tune:";
+      for (const ChoirState::Seat& s : C.seats)
+        if (s.want >= 0) d += strf(" %d %+.1f", s.want, C.tune[s.want]);
+      say(stderr, "%s\n", d.c_str());
+    }
     return;
   }
   // (By ear, each note's "equal temperament" is its band pull b: a new note anchored on it, a
@@ -1155,7 +1194,8 @@ void Ensemble::joinChoir(Ensemble& host) {
 }
 
 // The lead singer's place: the seat nearest the middle of the stage.
-void Ensemble::setLeadFeed(std::function<void(float*, int)> f, double at, float near) {
+void Ensemble::setLeadFeed(std::function<void(float*, int)> f, double at, float near, std::function<bool(double*, double*)> pose,
+                           std::function<const float*()> chest) {
   if (!choir_ || kids_.empty() || choir_->seats.empty()) return;
   double half = 0;
   for (const ChoirState::Seat& s : choir_->seats) half = std::max(half, std::fabs(double(s.x)));
@@ -1194,10 +1234,18 @@ void Ensemble::setLeadFeed(std::function<void(float*, int)> f, double at, float 
     Ensemble& e = *kids_[0].ens;
     e.model(mid->slot).ringOn(kRingHz, kRingQ, kRingOrder, kRingUp * M_PI / 180, kAirHz, kAirOrder);
     if (slot2 >= 0) e.model(slot2).ringOn(kRingHz, kRingQ, kRingOrder, kRingUp * M_PI / 180, kAirHz, kAirOrder);
+    // (the chest a radiator of its own, PJ_SINGER_CHEST_BELOW, 0.28 m under the mouth: the breastbone; SingerDesign.md 11.5)
+    if (chest) {
+      static const double kBelow = knob("PJ_SINGER_CHEST_BELOW", 0.28);
+      e.model(mid->slot).ringChestOn(kBelow);
+      if (slot2 >= 0) e.model(slot2).ringChestOn(kBelow);
+    }
     e.placeParts();
   }
   if (std::getenv("PJ_SINGER_TRACE")) std::fprintf(stderr, "singer seat: slot %d ring %d, slot2 %d ring %d\n", mid->slot, int(kids_[0].ens->model(mid->slot).ringed()), slot2, slot2 >= 0 ? int(kids_[0].ens->model(slot2).ringed()) : -1);
   kids_[0].ens->setFeed(mid->slot, std::move(f), near, slot2);
+  kids_[0].ens->feedPose_ = std::move(pose);
+  kids_[0].ens->feedChest_ = std::move(chest);
 }
 
 bool Ensemble::sharedPart() const { return share_ || choirHost_ || (choir_ && choir_->clients.size() > 1); }

@@ -12,6 +12,7 @@
 #include "lyrics.h"
 #include "lyrics_bantu.h"
 #include "rng.h"
+#include "singernumbers_data.h"
 #include "streams.h"
 
 namespace pajupilli {
@@ -110,7 +111,7 @@ void africanChoirPlan(std::vector<ChoirLine> lines) {
     for (const ChoirNote& n : l.notes) vel += n.vel, ++nNotes;
   vel /= std::max(1.0, nNotes);
   // (loud: the middle velocity PJ_CHOIR_MANNER_LOUD, 90, or over: a written forte comes to 95, a mezzo forte to 80)
-  const double kLoud = knob("PJ_CHOIR_MANNER_LOUD", 90);
+  const double kLoud = knob("PJ_CHOIR_MANNER_LOUD", mannerv::PJ_CHOIR_MANNER_LOUD);
   const int kind = forced ? forced : !men ? SingManner::kMakwaya : vel >= kLoud ? SingManner::kMbube : SingManner::kIsicathamiya;
   pl.kind = kind;
   const bool isi = kind == SingManner::kIsicathamiya, mbube = kind == SingManner::kMbube;
@@ -134,12 +135,12 @@ void africanChoirPlan(std::vector<ChoirLine> lines) {
     if (most && (lead < 0 || alone[a] > alone[size_t(lead)])) lead = int(a);
   }
   // The amounts.
-  const float kVib = float(knob("PJ_CHOIR_MANNER_VIB", isi ? 0.12 : mbube ? 0.25 : 0.35));
-  const float kBassDb = float(knob("PJ_CHOIR_MANNER_BASS_DB", isi || mbube ? 7.8 : 1.5));
-  const float kLeadDb = float(knob("PJ_CHOIR_MANNER_LEAD_DB", 2.0)), kAheadMs = float(knob("PJ_CHOIR_MANNER_AHEAD_MS", 25));
+  const float kVib = float(knob("PJ_CHOIR_MANNER_VIB", isi ? mannerv::PJ_CHOIR_MANNER_VIB_ISICATHAMIYA : mbube ? mannerv::PJ_CHOIR_MANNER_VIB_MBUBE : mannerv::PJ_CHOIR_MANNER_VIB_MAKWAYA));
+  const float kBassDb = float(knob("PJ_CHOIR_MANNER_BASS_DB", isi || mbube ? mannerv::PJ_CHOIR_MANNER_BASS_DB_MEN : mannerv::PJ_CHOIR_MANNER_BASS_DB_MAKWAYA));
+  const float kLeadDb = float(knob("PJ_CHOIR_MANNER_LEAD_DB", mannerv::PJ_CHOIR_MANNER_LEAD_DB)), kAheadMs = float(knob("PJ_CHOIR_MANNER_AHEAD_MS", mannerv::PJ_CHOIR_MANNER_AHEAD_MS));
   const double kSlide = knob("PJ_CHOIR_MANNER_SLIDE", 1), kFall = knob("PJ_CHOIR_MANNER_FALL", 1);
-  pl.level = float(knob("PJ_CHOIR_MANNER_LEVEL", isi ? -0.35 : mbube ? 0.15 : 0.08));
-  pl.swell = isi ? float(knob("PJ_CHOIR_MANNER_SWELL", 0.15)) : 0.0f;
+  pl.level = float(knob("PJ_CHOIR_MANNER_LEVEL", isi ? mannerv::PJ_CHOIR_MANNER_LEVEL_ISICATHAMIYA : mbube ? mannerv::PJ_CHOIR_MANNER_LEVEL_MBUBE : mannerv::PJ_CHOIR_MANNER_LEVEL_MAKWAYA));
+  pl.swell = isi ? float(knob("PJ_CHOIR_MANNER_SWELL", mannerv::PJ_CHOIR_MANNER_SWELL)) : 0.0f;
   // What the answering group does together: its entries after a rest all its sounding lines share (two lines or
   // more beginning within 30 ms), its phrase ends (two lines or more ending together before a rest of all).
   std::vector<size_t> group;

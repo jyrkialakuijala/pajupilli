@@ -43,6 +43,7 @@
 #include "clavi.h"
 #include "fmsynth.h"
 #include "tinepiano.h"
+#include "reedpiano.h"
 #include "scifi.h"
 #include "rain.h"
 #include "soundtrack.h"
@@ -181,6 +182,7 @@ std::unique_ptr<Tube> Voice::makeModel(const Instrument& inst) {
   if (inst.plucked() && clavi(inst)) return std::unique_ptr<Tube>(new ClaviModel(inst));
   if (inst.plucked() && fmPiano(inst)) return std::unique_ptr<Tube>(new FmSynthModel(inst));
   if (inst.plucked() && tinepiano(inst)) return std::unique_ptr<Tube>(new TinePianoModel(inst));
+  if (inst.plucked() && reedpiano(inst)) return std::unique_ptr<Tube>(new ReedPianoModel(inst));
   if (inst.plucked() && sciFi(inst)) return std::unique_ptr<Tube>(new SciFiModel(inst));
   if (inst.plucked() && fxRain(inst)) return std::unique_ptr<Tube>(new RainModel(inst));
   if (inst.plucked() && fxSoundtrack(inst)) return std::unique_ptr<Tube>(new AeolianModel(inst));
@@ -243,6 +245,8 @@ std::unique_ptr<Performer> Voice::makePlayer(Tube& t) {
     return std::unique_ptr<Performer>(new FmSynthPlayer(static_cast<FmSynthModel&>(t)));
   if (t.instrument().plucked() && tinepiano(t.instrument()))
     return std::unique_ptr<Performer>(new TinePianoPlayer(static_cast<TinePianoModel&>(t)));
+  if (t.instrument().plucked() && reedpiano(t.instrument()))
+    return std::unique_ptr<Performer>(new ReedPianoPlayer(static_cast<ReedPianoModel&>(t)));
   if (t.instrument().plucked() && sciFi(t.instrument()))
     return std::unique_ptr<Performer>(new SciFiPlayer(static_cast<SciFiModel&>(t)));
   if (t.instrument().plucked() && fxRain(t.instrument()))

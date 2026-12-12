@@ -51,7 +51,14 @@ def load():
         for k in VALUES:
             if k not in s: sys.exit('%s: %s missing' % (path, k))
             r[k] = float(s[k])
-        known = {'name', 'school'} | {'licence.' + l for l in LAYERS} | {'never.step_most_ms', 'never.step_third_ms', 'never.step_less_ms', 'never.scoop_most_c', 'never.added_pitch', 'never.vibrato_c'} | set(VALUES)
+        r['registers'] = s.get('registers', '')
+        if r['registers'] not in ('mix', 'break', 'none'): sys.exit('%s: registers: mix, break or none' % path)
+        r['reg_man_top'] = float(s.get('reg_man_top', '0.4'))
+        if not 0 <= r['reg_man_top'] <= 1: sys.exit('%s: reg_man_top 0 .. 1' % path)
+        r['reg_zone_keys'] = float(s.get('reg_zone_keys', '0'))
+        r['reg_head_sq'] = float(s.get('reg_head_sq', '1'))
+        if not 0 <= r['reg_zone_keys'] <= 12 or not 0 <= r['reg_head_sq'] <= 1.5: sys.exit('%s: reg_zone_keys 0 .. 12, reg_head_sq 0 .. 1.5' % path)
+        known = {'name', 'school', 'registers', 'reg_man_top', 'reg_zone_keys', 'reg_head_sq'} | {'licence.' + l for l in LAYERS} | {'never.step_most_ms', 'never.step_third_ms', 'never.step_less_ms', 'never.scoop_most_c', 'never.added_pitch', 'never.vibrato_c'} | set(VALUES)
         for k in s:
             if k not in known: sys.exit('%s: "%s" is not a key' % (path, k))
         # the licence
@@ -167,13 +174,16 @@ def header(rows, lex=()):
          '  double releaseS;               // a note let go to breath before a silence over its last so many s (0: not let go)',
          '  float vibratoC;                // never: a vibrato wider than this, cents (0: no limit)',
          '  float consSungX, consHissX;    // the diction: a syllable\'s m n ng l x consSungX (sung on), its s sh f th x consHissX',
+         '  int registers;                 // the passaggio: 0 no register plan, 1 the mix, 2 the break (src/sing_registers.h)',
+         '  float regManTop;               // a man\'s share of the thin mechanism at his zone\'s top in the mix',
+         '  float regZoneKeys, regHeadSq;  // the mix: its span in keys round the voice\'s zone (0: the zone\'s own), the head mix\'s squeeze',
          '};', '',
          'inline constexpr SingerStyleRow kSingerStyles[] = {']
     f = lambda v: ('%g' % v) + ('f' if ('.' in '%g' % v or 'e' in '%g' % v) else '.0f')
     for r in rows:
-        L.append('    {"%s", %s, {%s}, {%s}, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s},' % (
+        L.append('    {"%s", %s, {%s}, {%s}, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %d, %s, %s, %s},' % (
             r['name'], 'true' if r['school'] == 'classical' else 'false', ', '.join(str(v) for v in r['lic']), ', '.join(f(v) for v in r['dens']),
-            f(r['step_most_ms']), f(r['step_third_ms']), f(r['step_less_ms']), f(r['scoop_most_c']), 'true' if r['added_pitch'] else 'false', f(r['layback_ms']), f(r['stress_scoop_st']), f(r['turn_chance']), f(r['turn_mischief']), f(r['word_gap_share']), f(r['word_gap_most_ms']), f(r['phrase_clock']), repr(float(r['vib_least_s'])), repr(float(r['vib_delay_most_s'])), repr(float(r['vib_rate_x'])), repr(float(r['vib_man_halfway'])), repr(float(r['vib_man_start'])), repr(float(r['release_s'])), f(r['vibrato_c']), f(r['cons_sung_x']), f(r['cons_hiss_x'])))
+            f(r['step_most_ms']), f(r['step_third_ms']), f(r['step_less_ms']), f(r['scoop_most_c']), 'true' if r['added_pitch'] else 'false', f(r['layback_ms']), f(r['stress_scoop_st']), f(r['turn_chance']), f(r['turn_mischief']), f(r['word_gap_share']), f(r['word_gap_most_ms']), f(r['phrase_clock']), repr(float(r['vib_least_s'])), repr(float(r['vib_delay_most_s'])), repr(float(r['vib_rate_x'])), repr(float(r['vib_man_halfway'])), repr(float(r['vib_man_start'])), repr(float(r['release_s'])), f(r['vibrato_c']), f(r['cons_sung_x']), f(r['cons_hiss_x']), {'none': 0, 'mix': 1, 'break': 2}[r['registers']], f(r['reg_man_top']), f(r['reg_zone_keys']), f(r['reg_head_sq'])))
     L += ['};', '']
     L += ['// The scat singers\' words (singer/styles/scat.lexicon): how rare (1 common .. 4 rare), whose (B everyone\'s,',
           '// L the men\'s, Louis Armstrong\'s; E the women\'s, Ella Fitzgerald\'s), the word in the singer\'s spelling.',
@@ -202,6 +212,83 @@ def card(r):
     return '\n'.join(L)
 
 
+def numbers():
+    """singer/manners/*.numbers: the other traditions' whole-song numbers, each under the knob that overrides it."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(ROOT, 'singer', 'manners', '*.numbers'))):
+        s, src = read(path)
+        tr = s.get('tradition')
+        if not tr or not os.path.exists(os.path.join(ROOT, 'src', 'sing_%s.cc' % tr)): sys.exit('%s: tradition: one with a src/sing_*.cc' % path)
+        code = open(os.path.join(ROOT, 'src', 'sing_%s.cc' % tr)).read()
+        for k, v in s.items():
+            if k == 'tradition': continue
+            if not re.fullmatch(r'PJ_[A-Z0-9_]+', k): sys.exit('%s: "%s" is not a knob\'s name' % (path, k))
+            try: float(v)
+            except ValueError: sys.exit('%s: %s: "%s" is not a number' % (path, k, v))
+            if 'mannerv::%s' % k not in code: sys.exit('%s: %s is not used in src/sing_%s.cc' % (path, k, tr))
+            out.append((tr, k, v))
+    names = [k for _, k, _ in out]
+    if len(set(names)) != len(names): sys.exit('singer/manners/*.numbers: a knob given twice')
+    return out
+
+
+def numbers_header(ns):
+    L = ['// The traditions\' whole-song numbers: written by tools/singerstyles.py from singer/manners/*.numbers. Not edited by',
+         '// hand. Each is the default of the knob of its name. (SingerDesign.md 9.2; 17 step 5.)', '#pragma once', '',
+         'namespace pajupilli {', 'namespace mannerv {', '']
+    last = None
+    for tr, k, v in ns:
+        if tr != last:
+            if last: L.append('')
+            L.append('// src/sing_%s.cc' % tr); last = tr
+        L.append('inline constexpr double %s = %s;' % (k, v))
+    L += ['', '}  // namespace mannerv', '}  // namespace pajupilli', '']
+    return '\n'.join(L)
+
+
+def deliveries():
+    """singer/deliveries.table: the director's deliveries and what each does to the passaggio."""
+    path = os.path.join(ROOT, 'singer', 'deliveries.table')
+    s, src = read(path)
+    out = []
+    for name, v in s.items():
+        f = v.split()
+        if len(f) != 15 or f[0] not in ('mix', 'yodel'): sys.exit('%s: %s: "school shift width top sq air hold deep press cq adduct larynx twang nose grit"' % (path, name))
+        try: x = [float(a) for a in f[1:]]
+        except ValueError: sys.exit('%s: %s: not numbers' % (path, name))
+        shift, width, top, sq, air, hold, deep, press, cq, adduct, larynx, twang, nose, grit = x
+        if not (-6 <= shift <= 6 and 0.4 <= width <= 2 and 0.2 <= top <= 3 and 0.2 <= sq <= 1.6 and 0.5 <= air <= 2 and 0.3 <= hold <= 2 and -3 <= deep <= 3):
+            sys.exit('%s: %s: shift -6..6, width 0.4..2, top 0.2..3, sq 0.2..1.6, air 0.5..2, hold 0.3..2, deep -3..3' % (path, name))
+        if not (0.3 <= press <= 2.6 and -0.5 <= cq <= 0.6 and 0.6 <= adduct <= 2.2 and -1.5 <= larynx <= 1.5 and (twang == 0 or 0.15 <= twang <= 1.0) and 0 <= nose <= 0.1 and 0 <= grit <= 0.15):
+            sys.exit('%s: %s: press 0.3..2.6 (the practised ladder), cq -0.5..0.6, adduct 0.6..2.2, larynx -1.5..1.5, twang 0 or 0.15..1 cm^2, nose 0..0.1, grit 0..0.15' % (path, name))
+        out.append((name, f[0], x, src[name]))
+    if not out or out[0][0] != 'neutral': sys.exit('%s: the first delivery is neutral' % path)
+    return out
+
+
+def delivery_header(ds):
+    f = lambda v: ('%g' % v) + ('f' if ('.' in '%g' % v or 'e' in '%g' % v) else '.0f')
+    L = ['// The deliveries: written by tools/singerstyles.py from singer/deliveries.table. Not edited by hand.',
+         '// (SingerDesign.md 3.5; src/sing_registers.h: what each does to the passaggio.)', '#pragma once', '',
+         'namespace pajupilli {', '',
+         'struct SingerDelivery {',
+         '  const char* name;',
+         '  bool yodel;           // the yodel\'s flips instead of the crossfade',
+         '  float shift, width;   // the zone moved (keys, + the chest higher), x its span',
+         '  float top, sq, air;   // x the thin share at the top, x the head mix\'s squeeze, x its opening',
+         '  float hold, deep;     // x a dip\'s held time before the chest, + keys the head mix carries down',
+         '  float press, cq;      // x the lung pressure (the gain x press^-1.5), + the thick fold\'s squeeze',
+         '  float adduct, larynx; // x the folds\' rest opening, cm the larynx lower',
+         '  float twang, nose;    // the epilarynx narrowed to (cm^2; 0: as is), + the nasal port (cm^2)',
+         '  float grit;           // + the folds\' alternation: a growl\'s partial at half the pitch',
+         '};', '',
+         'inline constexpr SingerDelivery kSingerDeliveries[] = {']
+    for name, school, x, src in ds:
+        L.append('    {"%s", %s, %s},  // %s' % (name, 'true' if school == 'yodel' else 'false', ', '.join(f(v) for v in x), src))
+    L += ['};', '', '}  // namespace pajupilli', '']
+    return '\n'.join(L)
+
+
 def main():
     rows = load()
     path = os.path.join(ROOT, 'src', 'singerstyle_data.h')
@@ -210,15 +297,26 @@ def main():
         print('\n\n'.join(card(r) for r in rows)); return 0
     mpath = os.path.join(ROOT, 'src', 'singermanner_data.h')
     mh = manner_header(manners())
+    npath = os.path.join(ROOT, 'src', 'singernumbers_data.h')
+    nh = numbers_header(numbers())
+    dpath = os.path.join(ROOT, 'src', 'singerdelivery_data.h')
+    dh = delivery_header(deliveries())
     if '--check' in sys.argv:
         if not os.path.exists(path) or open(path).read() != h:
             print('src/singerstyle_data.h is not what singer/styles/*.style give: run tools/singerstyles.py'); return 1
         if not os.path.exists(mpath) or open(mpath).read() != mh:
             print('src/singermanner_data.h is not what singer/manners/*.manner give: run tools/singerstyles.py'); return 1
+        if not os.path.exists(npath) or open(npath).read() != nh:
+            print('src/singernumbers_data.h is not what singer/manners/*.numbers give: run tools/singerstyles.py'); return 1
+        if not os.path.exists(dpath) or open(dpath).read() != dh:
+            print('src/singerdelivery_data.h is not what singer/deliveries.table gives: run tools/singerstyles.py'); return 1
         print('%d styles, the licence kept, src/singerstyle_data.h up to date' % len(rows)); return 0
     open(path, 'w').write(h)
     open(mpath, 'w').write(mh)
-    print('wrote src/singerstyle_data.h: %d styles; src/singermanner_data.h: %d manners' % (len(rows), len(manners())))
+    open(npath, 'w').write(nh)
+    open(dpath, 'w').write(dh)
+    print('wrote src/singerstyle_data.h: %d styles; src/singermanner_data.h: %d manners; src/singernumbers_data.h: %d numbers; src/singerdelivery_data.h: %d deliveries'
+          % (len(rows), len(manners()), len(numbers()), len(deliveries())))
     return 0
 
 

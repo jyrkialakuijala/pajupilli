@@ -27,16 +27,19 @@ struct SingerStyleRow {
   double releaseS;               // a note let go to breath before a silence over its last so many s (0: not let go)
   float vibratoC;                // never: a vibrato wider than this, cents (0: no limit)
   float consSungX, consHissX;    // the diction: a syllable's m n ng l x consSungX (sung on), its s sh f th x consHissX
+  int registers;                 // the passaggio: 0 no register plan, 1 the mix, 2 the break (src/sing_registers.h)
+  float regManTop;               // a man's share of the thin mechanism at his zone's top in the mix
+  float regZoneKeys, regHeadSq;  // the mix: its span in keys round the voice's zone (0: the zone's own), the head mix's squeeze
 };
 
 inline constexpr SingerStyleRow kSingerStyles[] = {
-    {"jazz", false, {2, 2, 3, 3, 0, 3}, {1.0f, 1.0f, 0.3f, 0.5f, 0.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 0.0f, true, 18.0f, 0.3f, 0.18f, 0.25f, 0.1f, 0.0f, 0.0f, 0.45, 0.0, 1.0, 0.8, 0.15, 0.0, 0.0f, 1.0f, 1.0f},
-    {"ballad", false, {1, 2, 3, 2, 0, 2}, {0.0f, 1.0f, 0.3f, 0.3f, 0.0f, 0.5f}, 0.0f, 0.0f, 0.0f, 0.0f, true, 0.0f, 0.3f, 0.18f, 0.25f, 0.1f, 0.0f, 0.0f, 0.45, 0.0, 1.0, 0.8, 0.15, 0.0, 0.0f, 1.0f, 1.0f},
-    {"bebop", false, {1, 2, 3, 3, 0, 3}, {0.0f, 1.0f, 0.3f, 1.0f, 0.0f, 2.0f}, 0.0f, 0.0f, 0.0f, 0.0f, true, 0.0f, 0.3f, 0.18f, 0.25f, 0.1f, 0.0f, 0.0f, 0.45, 0.0, 1.0, 0.8, 0.15, 0.0, 0.0f, 1.0f, 1.0f},
-    {"baroque", true, {1, 1, 2, 0, 0, 0}, {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f}, 80.0f, 76.0f, 4.0f, 50.0f, false, 0.0f, 0.3f, 0.0f, 0.0f, 0.1f, 30.0f, 0.0f, 0.3, 0.06, 1.08, 0.0, 0.0, 0.45, 0.0f, 1.0f, 1.0f},
-    {"classical", true, {1, 1, 1, 0, 0, 0}, {0.0f, 0.0f, 0.3f, 0.0f, 0.0f, 0.0f}, 80.0f, 76.0f, 4.0f, 50.0f, false, 0.0f, 0.3f, 0.0f, 0.0f, 0.1f, 30.0f, 1.0f, 0.3, 0.06, 1.08, 0.0, 0.0, 0.45, 0.0f, 1.0f, 1.0f},
-    {"romantic", true, {1, 1, 0, 0, 0, 0}, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, 80.0f, 76.0f, 4.0f, 50.0f, false, 0.0f, 0.3f, 0.0f, 0.0f, 0.1f, 30.0f, 1.0f, 0.3, 0.06, 1.08, 0.0, 0.0, 0.45, 0.0f, 1.0f, 1.0f},
-    {"folk", false, {1, 2, 3, 1, 0, 1}, {0.0f, 0.5f, 0.3f, 0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f, true, 0.0f, 0.3f, 0.18f, 0.25f, 0.1f, 0.0f, 0.0f, 0.45, 0.0, 1.0, 0.8, 0.15, 0.0, 0.0f, 1.0f, 1.0f},
+    {"jazz", false, {2, 2, 3, 3, 0, 3}, {1.0f, 1.0f, 0.3f, 0.5f, 0.0f, 1.0f}, 0.0f, 0.0f, 0.0f, 0.0f, true, 18.0f, 0.3f, 0.18f, 0.25f, 0.1f, 0.0f, 0.0f, 0.45, 0.0, 1.0, 0.8, 0.15, 0.0, 0.0f, 1.0f, 1.0f, 1, 0.7f, 4.0f, 0.6f},
+    {"ballad", false, {1, 2, 3, 2, 0, 2}, {0.0f, 1.0f, 0.3f, 0.3f, 0.0f, 0.5f}, 0.0f, 0.0f, 0.0f, 0.0f, true, 0.0f, 0.3f, 0.18f, 0.25f, 0.1f, 0.0f, 0.0f, 0.45, 0.0, 1.0, 0.8, 0.15, 0.0, 0.0f, 1.0f, 1.0f, 1, 0.7f, 4.0f, 0.6f},
+    {"bebop", false, {1, 2, 3, 3, 0, 3}, {0.0f, 1.0f, 0.3f, 1.0f, 0.0f, 2.0f}, 0.0f, 0.0f, 0.0f, 0.0f, true, 0.0f, 0.3f, 0.18f, 0.25f, 0.1f, 0.0f, 0.0f, 0.45, 0.0, 1.0, 0.8, 0.15, 0.0, 0.0f, 1.0f, 1.0f, 1, 0.7f, 4.0f, 0.6f},
+    {"baroque", true, {1, 1, 2, 0, 0, 0}, {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f}, 80.0f, 76.0f, 4.0f, 50.0f, false, 0.0f, 0.3f, 0.0f, 0.0f, 0.1f, 30.0f, 0.0f, 0.3, 0.06, 1.08, 0.0, 0.0, 0.45, 0.0f, 1.3f, 0.75f, 1, 0.4f, 0.0f, 1.0f},
+    {"classical", true, {1, 1, 1, 0, 0, 0}, {0.0f, 0.0f, 0.3f, 0.0f, 0.0f, 0.0f}, 80.0f, 76.0f, 4.0f, 50.0f, false, 0.0f, 0.3f, 0.0f, 0.0f, 0.1f, 30.0f, 1.0f, 0.3, 0.06, 1.08, 0.0, 0.0, 0.45, 0.0f, 1.3f, 0.75f, 1, 0.4f, 0.0f, 1.0f},
+    {"romantic", true, {1, 1, 0, 0, 0, 0}, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, 80.0f, 76.0f, 4.0f, 50.0f, false, 0.0f, 0.3f, 0.0f, 0.0f, 0.1f, 30.0f, 1.0f, 0.3, 0.06, 1.08, 0.0, 0.0, 0.45, 0.0f, 1.3f, 0.75f, 1, 0.4f, 0.0f, 1.0f},
+    {"folk", false, {1, 2, 3, 1, 0, 1}, {0.0f, 0.5f, 0.3f, 0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f, true, 0.0f, 0.3f, 0.18f, 0.25f, 0.1f, 0.0f, 0.0f, 0.45, 0.0, 1.0, 0.8, 0.15, 0.0, 0.0f, 1.0f, 1.0f, 0, 0.4f, 0.0f, 1.0f},
 };
 
 // The scat singers' words (singer/styles/scat.lexicon): how rare (1 common .. 4 rare), whose (B everyone's,

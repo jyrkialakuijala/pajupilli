@@ -58,7 +58,9 @@ def load(p):
 
 RUNNERS = {
     'room': ('kaiuton', "import learned; y = learned.apply(x, model='work/learned_early_all_6rooms.pkl', tsmooth=8)"),
-    'body': ('kaikukoppa', "import learned; y = learned.apply(x, INST, cascade=True)"),
+    # (the learned gain alone: the cascade's fixed inverse divides out resonances that have not built up yet at a
+    # note's start, which left the low attacks 3-5 dB too strong; README "The attack")
+    'body': ('kaikukoppa', "import learned; y = learned.apply(x, INST, cascade=os.environ.get('KETJU_BODYCASCADE', '0') == '1')"),
     'vib': ('mankeli', "import mankeli, numpy; mankeli.INST = INST; y, v = mankeli.split(x); "
                        "numpy.savez(OUT + '.npz', cents=v['cents'], notes=numpy.array(v['notes']))"),
     # (the pitch read from a WPE-dereverberated copy of the chain's input, ANALYSIS; the warp on the chain's signal)
@@ -80,7 +82,7 @@ def stage(name, src, dst, inst, piece='', analysis='', wpe=None):
     """One stage in its own process, in its own subproject's directory (each has its own corpus, learned, ...)."""
     d, code = RUNNERS[name]
     if os.path.exists(dst) and os.path.getmtime(dst) > os.path.getmtime(src) and REUSE: return load(dst)
-    prog = ("import sys, numpy as np\nfrom scipy.io import wavfile\nINST = %r; OUT = %r; PIECE = %r; ANALYSIS = %r; WPE = %r\n"
+    prog = ("import os, sys, numpy as np\nfrom scipy.io import wavfile\nINST = %r; OUT = %r; PIECE = %r; ANALYSIS = %r; WPE = %r\n"
             "fs, x = wavfile.read(%r); x = x.astype(np.float64)\n%s\n"
             "wavfile.write(OUT, 48000, y.astype(np.float32))\n") % (inst, dst, piece, analysis, wpe or {}, src, code)
     r = subprocess.run([sys.executable, '-c', prog], cwd=NU + '/' + d, capture_output=True, text=True,

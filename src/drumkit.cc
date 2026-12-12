@@ -99,7 +99,8 @@ Drum drumFor(int k, Kit kit, bool gs, int program) {
       if (s.key == k) return {s.inst, s.note};
     if (k < 13) return {nullptr, -1};
   }
-  if ((program == 24 || program == 25) && drumMachineKey(program == 25, k)) return {program == 25 ? "analog-kit" : "electronic-kit", k};
+  if ((program == 24 || program == 25 || program == 26) && drumMachineKey(program >= 25, k))
+    return {program >= 25 ? "analog-kit" : "electronic-kit", k};
   if (program == 24 || program == 25) kit = Kit::kStandard;
   if (orchestraKit(program)) {
     if (k >= 41 && k <= 53) return {"timpani", k};

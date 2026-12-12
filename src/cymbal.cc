@@ -69,7 +69,7 @@ CymbalSpec cymbalSpec(int which) {
     default:
     case 0:  // 22" thin jazz ride: hammered, a small bell, the bow 3 cm high
       p.radius = 0.2794; p.thickness = 1.15e-3; p.domeRadius = sphere(p.radius, 0.030);
-      p.lossA = 0.0055; p.lossB = 0.5; p.split = 0.012; p.seed = 21;
+      p.lossA = 0.0045; p.lossB = 0.35; p.split = 0.012; p.seed = 21;
       s.ride = true; s.bowAt = 0.62; s.bellR = 0.065;
       {  // (to FluidR3's ride: 500 Hz 5.6 -> 3.8 s, 2 kHz 2.5 -> 3.9 s, ...; its highs then held
          // ~25 % longer than the recording's, the user's: 4 kHz 0.88, 8 kHz 1.0, 12.5 kHz 1.2 were)
@@ -170,7 +170,7 @@ CymbalSpec cymbalSpec(int which) {
   }
   // (The cup as a piston over the mode sum: set so a bell stroke is a few dB
   // over a bow stroke of the same velocity.)
-  s.bellGain *= 0.015;
+  s.bellGain *= 0.032;
   // (One sphere's dome lifts every stretching mode just above one pitch, and
   // on an edge stroke their round members drown the rest. A cymbal is most
   // curved at the bell and nearly flat at the edge: the curvature tapers,
@@ -866,10 +866,19 @@ void CymbalPlayer::noteOn(int midi, int velocity) {
     return;
   }
   if (s.ride) {
+    const int kMed = [&] {
+      const int n = std::min(velN_, 16);
+      if (n < 4) return 127;
+      int b[16];
+      std::copy(velHist_, velHist_ + n, b);
+      std::nth_element(b, b + n / 2, b + n);
+      return b[n / 2];
+    }();
+    velHist_[velN_++ % 16] = velocity;
     if (k == 53) {
       c.stick(speed, (0.45 + 0.15 * ur()) * s.bellR, th, false);           // the bell, with the tip
     } else if (k == 51 || k == 59) {
-      if (velocity >= 112) c.stick(0.9 * speed, (bowPlace() + 0.15) * R, th, true);  // an accent: the shoulder
+      if (velN_ > 4 && velocity >= kMed + 15) c.stick(0.9 * speed, (bowPlace() + 0.15) * R, th, true);  // an accent (15+ over median): the shoulder
       else c.stick(speed, bowPlace() * R, th, false);                            // the bow, with the tip
     } else if (k == 49 || k == 57 || k == 55 || k == 52) {
       c.stick(speed, 0.97 * R, th, true);                                    // crashed

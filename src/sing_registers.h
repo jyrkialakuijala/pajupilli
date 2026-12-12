@@ -30,7 +30,9 @@
 // In every school the thick fold's closed phase follows the level (the squeeze by the level meant, dB against the
 // voice's mezzo forte): PJ_REG_SQ.
 //
-// Knobs: PJ_SINGER_REGISTERS (0, the default: no register plan unless a yodel is recognised; 1: the school by the
+// Knobs: PJ_SINGER_REGISTERS (unset, the default: the mix school where the singing style says registers: mix, the
+// classical and the jazz ones (PJ_SINGER_REGISTERS_MIX, 1, since 2026-12-12; 0: none), none for the others unless a
+// yodel is recognised; 0: none; 1: the school by the
 // style; mix, break, yodel, chest, falsetto, head: that school), PJ_SINGER_YODEL (1: a yodel whatever the words;
 // 0: never), PJ_REG_SQ (1: x the squeeze's slope by the level; 0: no squeeze), PJ_REG_SQ_MF (0.35: the squeeze at a
 // mezzo forte), PJ_REG_SQ_MIN and PJ_REG_SQ_MAX (-0.12, 1: its ends, a pianissimo's and a fortissimo's),
@@ -43,6 +45,13 @@
 // alphorn's natural scale over the part's last note as the tonic, the fourth the alphorn-fa, +51 cents;
 // PJ_YODEL_TONIC: the tonic's pitch class 0-11 instead), PJ_REG_LOG (1: every note's mechanism on stderr),
 // PJ_REG_CRACK (0.15: the break school's chance that a note near the ridge cracks; 0: never; SingerDesign.md 3.5).
+// The mix school (2026-12-12): PJ_REG_ZONE (1: the crossfade by the pedagogy's zone for the voice, a bass A3-D4 ... a
+// coloratura B4-F#5; 0: by the fold model's knees, as before), PJ_REG_DIP (1: a dip of one to three notes under the
+// line's mechanism and up again sung on in the head mix; 0: none), PJ_REG_DIP_DEEP_FROM, _TO (3, 5: keys under the
+// zone where the head mix gives out), PJ_REG_DIP_HELD_S (0.8: a soprano's note held this long begins to lean into the
+// chest, all of it 0.5 s more; a bass 0.2 s later), PJ_REG_DIP_REST_S (0.35: that much sooner before a rest),
+// PJ_REG_DIP_EASE_MS (270: the ramp in and out, a bass's 80 more), PJ_REG_MESSA (1: within a held note the mechanism
+// follows its level's course, 1.5 keys a dynamic's step; 0: none).
 #ifndef PAJUPILLI_SING_REGISTERS_H_
 #define PAJUPILLI_SING_REGISTERS_H_
 
@@ -67,6 +76,8 @@ struct RegisterPlan {
     bool flip = false; // the change is a flip, heard (else a join that is not)
     float kick = 0;    // an overshoot of the pitch added at a flip (cents, in the flip's direction; the folds make their own)
     float close = 0;   // + the thin mechanism's squeeze on this note (a low note's)
+    float k0 = 0;      // the mix school by the zone: its key less the loudness's shift at its beginning (keys)
+    float dLevel = 0, swell = 0, swellPeak = 0.5f;  // ... and its level's course in it (0..1 pp..ff: the director's line, a hairpin)
     float crackAt = -1, crackS = 0;  // a crack: the voice in the other mechanism from crackAt s into the note for crackS s (< 0: none)
   };
   std::vector<Note> note;
@@ -77,11 +88,30 @@ struct RegisterPlan {
   float woman = 0;
   int flips = 0;        // how many of the notes begin with a flip
   int cracks = 0;       // how many crack (the break school's, near the ridge)
+  int dips = 0;         // the mix school: brief low dips sung on in the head-dominant mix
+  // The delivery's power, source and larynx (singer/deliveries.table): x the lung pressure, + the thick fold's squeeze,
+  // x the folds' rest opening, cm the larynx lower, the epilarynx narrowed to (cm^2; 0: as is), + the nasal port (cm^2), + grit; the voice's gain (x press^-1.5).
+  float dPress = 1, dCq = 0, dAdduct = 1, dLarynx = 0, dTwang = 0, dNose = 0, dGain = 1;
+  float dGrit = 0;  // + the folds' alternation (Synth::setDiplo): a growl's partial at half the pitch
+  std::string delivery = "neutral";
+  float zoneLo = 0, zoneHi = 0, zoneTop = 0;  // the mix school's crossfade zone (keys) and its thinnest (0: not by the zone)
 };
 
 // What a voice is, for the plan: its name, its two pivots (the crossover zone's ends, Hz) and where it lies between
 // the man's voice (0) and the woman's (1).
-struct RegisterVoice { const char* name; float kneeHz, knee2Hz, woman; };
+// choir: one of three or more singers (keeps the head mix in a dip for the blend). styleSchool: the singing style's
+// school (singer/styles: 0 none, 1 the mix, 2 the break; -1 no style: by `classical`), manTop: a man's thin share at
+// his zone's top in the mix (the style's reg_man_top); zoneKeys: the crossfade's span round the zone's middle (0:
+// the zone's own; reg_zone_keys), headSq: x the head mix's squeeze (reg_head_sq).
+// delivery: the director's delivery (kSingerDeliveries, src/singerdelivery_data.h, from singer/deliveries.table; 0
+// neutral), deliveryWhy: why it was chosen ("" none chosen: neutral; "PJ_SINGER_DELIVERY": asked, which turns the
+// mix on whatever the style).
+struct RegisterVoice { const char* name; float kneeHz, knee2Hz, woman; bool choir = false; int styleSchool = -1; float manTop = 0.4f; float zoneKeys = 0, headSq = 1;
+                       int delivery = 0; std::string deliveryWhy; };
+
+// The delivery named (a hyphen read as "_"; case ignored), or -1.
+int deliveryByName(const std::string& name);
+const char* deliveryName(int delivery);
 
 // The plan for a singer's part, or nothing when the registers are off and the part is no yodel. notes: the part's
 // notes (a yodel's natural scale moves their cents); phrases: each phrase's first note and count; text: each

@@ -12471,7 +12471,7 @@ float Synth::splineAt(int i, double t) const {
   return p1 + s * (m1 + s * (c2 + s * c3));
 }
 
-size_t Synth::pull(float* out, size_t n) {
+size_t Synth::pull(float* out, size_t n, float* chest) {
   SwitchesHeld held(*this);
 #if defined(__SSE__) || defined(_M_X64)
   // Denormals flushed to zero while rendering (decaying filter states in
@@ -12496,7 +12496,10 @@ size_t Synth::pull(float* out, size_t n) {
     if (!finished_ && (k_.empty() || k_.back().t < t_ + kLookAheadSamples_ + 1)) break;
     // The planned line renders a phrase once it is planned.
     if (!finished_ && motion_ == FormantMotion::Planned && tract_ == Tract::Line && t_ + 1 > shapePlanEnd_) break;
-    out[i++] = tick();
+    if (chest) chest[i] = 0;
+    out[i] = tick();
+    if (chest && chestGain_ > 0) chest[i] = lastChest_;
+    ++i;
     t_ += 1;
   }
   return i;
@@ -13132,6 +13135,10 @@ float Synth::tick() {
       }
       epilarynx(sh, female_);
       if (singOn_) singThroat(sh, sing_);  // (setSingTract)
+      if (exprRing_ > 0.001f) {  // (setExpression's ring: the larynx tube narrowed, LINE_RING_NARROW, 0.6, of it at 1)
+        static const float kNarrow = param("LINE_RING_NARROW", 0.6f);
+        sh.aLarynx *= 1.0f - kNarrow * std::min(exprRing_, 1.0f);
+      }
       cavity(sh, female_, lineX_, ac);
       static const bool kCavTrace = std::getenv("PUHUJA_CAVITY_TRACE") != nullptr;
       if (kCavTrace && (lineCount_ % 160) == 1) {  // every 10 ms: t, index, b, the spaces, the areas
@@ -13144,7 +13151,11 @@ float Synth::tick() {
         shapeProbe_->t.push_back(static_cast<float>(t_ / fs_)), shapeProbe_->len.push_back(sh.length), shapeProbe_->areas.push_back(sh.sections(44));
       }
       // (setSingTract's velum: the port left a little open through the vowels, shut where the mouth narrows for a consonant)
-      line_.setShape(sh, lineX_, ac, singOn_ ? std::max(an, singVelum_ * std::clamp((ac - 0.3f) / 0.7f, 0.0f, 1.0f)) : an);
+      {
+        // (setSingTract's velum and setExpression's nasal, cm^2 through LINE_VELUM's scale; shut where the mouth closes)
+        const float vel = (singOn_ ? singVelum_ : 0.0f) + std::max(exprNasal_, 0.0f) / std::max(param("LINE_VELUM", 6.5493828f), 1e-3f);
+        line_.setShape(sh, lineX_, ac, vel > 0 ? std::max(an, vel * std::clamp((ac - 0.3f) / 0.7f, 0.0f, 1.0f)) : an);
+      }
     lineShapeDone:;
     }
     // PUHUJA_ENERGY_TRACE=file: per output sample the acoustic energy stored in the oral line (reads only):
@@ -13396,6 +13407,7 @@ float Synth::tick() {
       exprThin_ = a.thin + x * (b.thin - a.thin), exprSqueeze_ = a.squeeze + x * (b.squeeze - a.squeeze);
       exprCover_ = a.cover + x * (b.cover - a.cover);
       exprFry_ = a.fry + x * (b.fry - a.fry);
+      exprRing_ = a.ring + x * (b.ring - a.ring), exprNasal_ = a.nasal + x * (b.nasal - a.nasal), exprGrit_ = a.grit + x * (b.grit - a.grit);
       const float off = a.cents + x * (b.cents - a.cents);
       if (off != 0.0f) lc.f0 *= 1.0f + 5.7762265e-4f * off;
     }
@@ -13482,7 +13494,7 @@ float Synth::tick() {
       lc.ag *= std::max(0.0f, 1.0f + kCrEndAg * endE_ + kCrOnAg * onO_);
       lc.diplo = kCrEndDiplo * endE_;
     }
-    if (diploX_ > 0) lc.diplo = std::max(lc.diplo, diploX_);  // (setDiplo: a singer's faint subharmonic)
+    if (diploX_ + exprGrit_ > 0) lc.diplo = std::max(lc.diplo, diploX_ + exprGrit_);  // (setDiplo: a singer's faint subharmonic; Expr::grit: a growl on a vowel)
     if (!expr_.empty() && exprFry_ > 0.001f) {  // (Expr::fry: the creaky mechanism, M0; CHANGES.md 2026-12-10)
       // LINE_FRY_IRR: x the creak's irregularity; _DIPLO: the alternate cycles' pressure +-; _JIT, _SHIM: per-cycle
       // tension and pressure deviations; _PS: the breath x (1 - _PS fry); _SQ: + the medial squeeze (a long closed
@@ -13588,6 +13600,7 @@ float Synth::tick() {
     lc.bw[1] = p[kB2];
     lc.bw[2] = p[kB3];
     lc.vibDrive = vibAmp_;
+    lastPs_ = lc.ps;  // (lastSubglottal: the pressure as the folds get it)
     larynx_->step(lc, lo);
   }
   if (runFolds) glottalFlow = lo.flow;
@@ -13839,6 +13852,7 @@ float Synth::tick() {
   // I'll listen to it if it gives 100+ words")
   static const float kRoomToneK = param("LINE_ROOM_TONE", kRoomTone);
   out += kRoomToneK * roomLp2_;
+  if (chestGain_ > 0) lastChest_ = tract_ == Tract::Line ? kMasterGain * voice_.gain * kOutGain * kLineGain * chestGain_ * chestHp_.process(line_.chestOutput()) : 0.0f;
   return kMasterGain * voice_.gain * out;
 }
 

@@ -569,7 +569,7 @@ static double beatQpm(double rate, int beats, int beatType) {
 struct Part {
   std::string id, name, sound;
   int program = 0, channel = 0;
-  bool vocal = false, drums = false, skip = false;
+  bool vocal = false, drums = false, skip = false, choirPart = false;
   int verse = 0;  // a staff of one verse's own notes ("Voice (verse 2)", "Voice (v.2)"): sung on that pass, by the part's singer
   std::string voiceType;  // the voice the score names ("tenor", "baritone", ...; "": none)
   std::vector<std::string> voiceTypes;  // a part naming several ("TENOR BASS"): them all, high to low (lineVoice)
@@ -608,12 +608,13 @@ std::string composerEra(const std::string& composer) {
   };
   if (c.empty()) return "";
   if (has({"philipp emanuel", "c. p. e.", "cpe bach", "haydn", "mozart", "gluck", "beethoven", "clementi", "boccherini", "salieri", "zelter",
-           "reichardt", "paisiello", "cimarosa", "zumsteeg", "dussek", "hummel", "pleyel", "stamitz", "paradis", "arne", "storace",
-           "kozeluch", "ko\xc5\xbe" "eluch", "vanhal", "dittersdorf", "sterkel", "schulz", "neefe", "weigl"}))
+           "reichardt", "paisiello", "cimarosa", "giordani", "martini", "piccinni", "jommelli", "zumsteeg", "dussek", "hummel", "pleyel",
+           "stamitz", "paradis", "arne", "storace", "kozeluch", "ko\xc5\xbe" "eluch", "vanhal", "dittersdorf", "sterkel", "schulz", "neefe", "weigl"}))
     return "classical";
   if (has({"bach", "handel", "h\xc3\xa4ndel", "haendel", "vivaldi", "telemann", "purcell", "monteverdi", "scarlatti", "couperin", "rameau",
            "lully", "corelli", "buxtehude", "pergolesi", "caccini", "dowland", "sch\xc3\xbctz", "schutz", "strozzi", "caldara", "frescobaldi",
-           "charpentier", "albinoni", "marcello", "campion", "lawes", "blow", "biber", "pachelbel", "zelenka", "graupner", "hasse", "porpora"}))
+           "charpentier", "albinoni", "marcello", "campion", "lawes", "blow", "biber", "pachelbel", "zelenka", "graupner", "hasse", "porpora",
+           "durante", "lotti", "carissimi", "bononcini", "stradella", "cavalli", "cesti", "gasparini"}))
     return "baroque";
   return "romantic";  // (the songs and most scores here are of the nineteenth century and after)
 }
@@ -729,6 +730,11 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       if (ch == 9) ++ch;
       p.channel = std::min(ch++, 15);
       if (p.vocal) {
+        std::string nm = " " + lower(p.name) + " ";
+        for (char& c : nm)
+          if (!std::isalpha(uint8_t(c))) c = ' ';
+        auto hasW = [&](const char* w) { return nm.find(std::string(" ") + w + " ") != std::string::npos; };
+        p.choirPart = p.program == 52 || p.program == 53 || hasW("choir") || hasW("chorus") || hasW("satb") || hasW("chor") || hasW("coro");
         p.program = 85;
         if (mainVoice < 0 || p.verse > 0) mainVoice = mainVoice < 0 ? int(pi) : mainVoice;
       }
@@ -861,6 +867,32 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
         }
     return false;
   };
+  // (A lyric printed smaller than the score's lyric font, where the sung lines are not, is a note on the page,
+  // not words to sing: Abide with me's "Edited, yet respectfully left the domain." under the tenor, verse 1 at
+  // 10 points against the score's 11, was sung in bars 10-12. Only while such lyrics are under a quarter of
+  // all: a score whose verses are all small sings them. PJ_MXL_SMALL_LYRICS=0: sung as before.)
+  double lyricPt = 0;
+  if (const XNode* d = score->kid("defaults"))
+    if (const XNode* lf = d->kid("lyric-font"); lf && lf->get("font-size")) lyricPt = std::atof(lf->get("font-size"));
+  auto smallLyric = [&](const XNode& l) {
+    for (const XNode& k : l.kids)
+      if (k.tag == "text" && k.get("font-size")) return std::atof(k.get("font-size")) < lyricPt - 0.25;
+    return false;
+  };
+  bool dropSmall = false;
+  if (lyricPt > 0 && knob("PJ_MXL_SMALL_LYRICS", 1) > 0) {
+    size_t all = 0, small = 0;
+    for (const Part& p : parts)
+      for (const XNode* m : p.measures) {
+        std::function<void(const XNode&)> f = [&](const XNode& n) {
+          if (n.tag == "lyric") { ++all; small += smallLyric(n); return; }
+          for (const XNode& c : n.kids) f(c);
+        };
+        f(*m);
+      }
+    dropSmall = small > 0 && small * 4 < all;
+    if (dropSmall) std::fprintf(stderr, "  (%zu of the %zu lyrics printed small, under the score's %.0f points: a note on the page, not sung)\n", small, all, lyricPt);
+  }
   // (the lowest verse number any note of the piece carries)
   int lowestVerse = 99;
   for (const Part& p : parts)
@@ -1208,7 +1240,10 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
             std::map<int, std::string> ly;
             int kk = 0;
             for (const XNode& l : e.kids)
-              if (l.tag == "lyric") ly[verseOf(l, kk++)] = lyricText(l);
+              if (l.tag == "lyric") {
+                const int v = verseOf(l, kk++);
+                if (!(dropSmall && smallLyric(l))) ly[v] = lyricText(l);
+              }
             if (!ly.empty()) {  // (none for this pass: the highest verse under it)
               auto it = ly.upper_bound(order[k].pass);
               // (no verse at or under the pass: a line under the first one that the first leaves empty here, a
@@ -1317,10 +1352,18 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
         // (a quick one with few notes moving, a minuet in quarters (op. 74/1 iii, 1.14 onsets a quarter: 100 against
         // some 150) or a chorale, nearer 100: Allegro from 2 onsets a quarter, 100 at 1.2 and under)
         const double x = std::clamp(std::log(perQ / 1.2) / std::log(2 / 1.2), 0.0, 1.0);
-        tempos.push_back({0, slow ? std::clamp(150 / perQ, 30.0, 80.0) : beatQpm(100 * std::pow(1.38, x), b, bt)});
+        // (but a minuet is not a chorale: in 3/4, with no short notes and hardly a fermata (a chorale halts at
+        // each line's end: one in 8 bars or more), the dance's quarter, 144: op. 74/1 iii's Menuetto Allegretto
+        // some 150 (was 100), K. 458 ii's Menuetto Moderato some 138 (was 128); a quick 3/4 is at least that, op. 18/1 i's
+        // Allegro con brio 144 (was 138). PJ_MXL_MINUET: that tempo, 0: by the notes as above.)
+        std::set<long> halts;
+        for (const auto& f : fermatas) halts.insert(std::lround(f.first * 96));
+        const double minuet = knob("PJ_MXL_MINUET", 144.0);
+        const bool dance = !slow && minuet > 0 && b == 3 && bt == 4 && double(halts.size()) * 8 < double(mStart.size());
+        tempos.push_back({0, slow ? std::clamp(150 / perQ, 30.0, 80.0) : dance ? std::max(minuet, beatQpm(100 * std::pow(1.38, x), b, bt)) : beatQpm(100 * std::pow(1.38, x), b, bt)});
         char buf[200];
         std::snprintf(buf, sizeof buf, "; no tempo written: guessed %.0f a minute (%s: %.0f %% of the notes a sixth of a quarter or shorter, %.2f onsets a quarter)",
-                      tempos[0].qpm, slow ? "a slow movement" : "no short notes", 100 * share, perQ);
+                      tempos[0].qpm, slow ? "a slow movement" : dance ? "3/4, no short notes, no fermatas: a dance's quarter at least" : "no short notes", 100 * share, perQ);
         tempoFrom = buf;
       }
     }
@@ -2013,6 +2056,8 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     const std::string voice0 = parts[pi].vocal ? lineVoice(pi, 0) : std::string();
     if (parts[pi].vocal && (!voice0.empty() || parts[pi].octaveDown))  // (who sings it: src/midifile.cc reads it)
       trk[pi + 1].push_back({0, 0, meta(1, "pajupilli voice: " + (voice0.empty() ? std::string("any") : voice0) + (parts[pi].octaveDown ? "; octave down" : ""))});
+    if (parts[pi].vocal && parts[pi].choirPart)
+      trk[pi + 1].push_back({0, 0, meta(1, "pajupilli choir section")});
     if (!parts[pi].drums) trk[pi + 1].push_back({0, 1, {uint8_t(0xc0 | ch), uint8_t(parts[pi].program)}});
     trk[pi + 1].push_back({0, 1, {uint8_t(0xb0 | ch), 7, uint8_t(!lineHalf[pi].empty() && lineHalf[pi][0] ? 84 : 100)}});  // (84: 3 dB under)
     for (int l = 1; l < partLines[pi]; ++l) {  // (its further lines' tracks)

@@ -12,6 +12,7 @@
 #include "lyrics_arabic.h"
 #include "maqam.h"
 #include "rng.h"
+#include "singernumbers_data.h"
 #include "zahfa.h"
 
 namespace pajupilli {
@@ -52,7 +53,7 @@ std::shared_ptr<TarabPlan> tarabPlan(std::vector<SungNote>* notesIn, const std::
   const int n = int(notes.size());
   if (n == 0) return nullptr;
   static const double kOrn = knob("PJ_TARAB_ORNAMENTS", 1), kQafla = knob("PJ_TARAB_QAFLA", 1), kRit = knob("PJ_TARAB_QAFLA_RIT", 1);
-  static const double kLead = knob("PJ_TARAB_LEADING_C", 10);
+  static const double kLead = knob("PJ_TARAB_LEADING_C", mannerv::PJ_TARAB_LEADING_C);
   static const bool kLog = knob("PJ_TARAB_LOG", 0) > 0;
   auto pc = [](int key) { return ((key % 12) + 12) % 12; };
   auto lenOf = [&](int i) { return notes[size_t(i)].off - notes[size_t(i)].on; };
@@ -261,7 +262,7 @@ std::shared_ptr<TarabPlan> tarabPlan(std::vector<SungNote>* notesIn, const std::
       // after the note's beginning, with the manner or without; the ornament waits for the arrival, or its
       // neighbours measured 50 to 100 cents off their steps. PJ_TARAB_ORN_AFTER_CS 500: cents of the step a second
       // of waiting, and 0.15 s.)
-      static const double kAfter = std::max(1.0, knob("PJ_TARAB_ORN_AFTER_CS", 500));
+      static const double kAfter = std::max(1.0, knob("PJ_TARAB_ORN_AFTER_CS", mannerv::PJ_TARAB_ORN_AFTER_CS));
       h0 = std::max(h0, float(std::fabs(centsOf(notes[size_t(i - 1)].key, key - notes[size_t(i - 1)].key)) / kAfter + 0.15));
     }  // (after the consonant and the voice's way in)
     enum { kNone, kUp, kLow, kTurn, kDouble, kAbove } kind = kNone;
@@ -366,7 +367,7 @@ float tarabAim(const TarabPlan& p, int index, double t, double len) {
 
 void tarabVib(const TarabPlan& p, int index, double len, double* depth, double* delay, double* hz, bool* quicken, bool* straight) {
   static const bool kOn = knob("PJ_TARAB_VIB", 1) > 0;
-  static const double kCents = knob("PJ_TARAB_VIB_C", 14), kHz = knob("PJ_TARAB_VIB_HZ", 6.4);
+  static const double kCents = knob("PJ_TARAB_VIB_C", mannerv::PJ_TARAB_VIB_C), kHz = knob("PJ_TARAB_VIB_HZ", mannerv::PJ_TARAB_VIB_HZ);
   if (!kOn || index < 0 || index >= int(p.note.size())) return;
   const TarabNote& n = p.note[size_t(index)];
   if (*depth <= 0 && len < 0.9) return;

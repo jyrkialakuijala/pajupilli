@@ -97,8 +97,9 @@ double tipE(int midi) {
   if (midi <= 50) return 1.1;   // Shore 30, A0 .. D3
   if (midi <= 60) return 2.5;   // Shore 50
   if (midi <= 70) return 5.5;   // Shore 70
-  if (midi <= 84) return 21;    // Shore 90
-  return 120;                   // maple under shrink tubing
+  if (midi <= 82) return 21;    // Shore 90
+  if (midi == 83) return 55;    // transition to wood core
+  return 120;                   // maple under shrink tubing (C6 .. C8)
 }
 
 double urand(Rng& h) { return h.sym(); }  // -1 .. 1
@@ -292,7 +293,8 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     K.alpha = kAlpha;
     K.k = 1.5e11 * tipE(midi) / 5.5 * std::pow(kC0, 2.8 - kAlpha);  // (the same force at a mezzo-forte's 0.3 mm)
     K.mu = 0.6;
-    K.M = knob("PJ_TINEPIANO_HAMMER_G", 11) * 1e-3;
+    const double treble = std::clamp((midi - 72) / 12.0, 0.0, 1.0);
+    K.M = knob("PJ_TINEPIANO_HAMMER_G", 11) * (1 - 0.82 * treble) * 1e-3;
   }
   // The action: each key's hammer speed scaled so that a blow at 1 m/s leaves its tine's tip
   // moving at PJ_TINEPIANO_TIP m/s (the TinePiano is built for an even touch: the same tip speed, so
@@ -751,7 +753,7 @@ float TinePianoModel::sample() {
     const double pre = treb_ + 0.1 * rip + tick_;
     // The vibrato: a square wave lights the lamps in antiphase; each filament heats (30 ms) and
     // cools (70 ms), its light steep in its heat; each CdS cell follows the light fast (10 ms) and
-    // lets go slowly (200 ms); the cell shunts its channel.
+    // lets go in tens of ms (25 ms); the cell shunts its channel.
     double gch[2] = {1, 1};
     if (vibDepth_ > 1e-3) {
       vibPh_ += vibRate_ * dt_;
@@ -762,7 +764,7 @@ float TinePianoModel::sample() {
         const double tau = drive > lampT_[c] ? 0.03 : 0.07;
         lampT_[c] += (drive - lampT_[c]) * (1 - std::exp(-dt_ / tau));
         const double light = lampT_[c] * lampT_[c] * lampT_[c];
-        const double tc = light > cell_[c] ? 0.01 : 0.2;
+        const double tc = light > cell_[c] ? 0.01 : 0.025;
         cell_[c] += (light - cell_[c]) * (1 - std::exp(-dt_ / tc));
         gch[c] = 1 / (1 + 9 * cell_[c]);
       }

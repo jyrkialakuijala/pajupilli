@@ -14,46 +14,47 @@
 #include "lyrics.h"
 #include "lyrics_iberian.h"
 #include "rng.h"
+#include "singernumbers_data.h"
 
 namespace pajupilli {
 namespace {
 
 // --- The knobs.
 // Cante.
-double kOrnMs() { static const double v = knob("PJ_CANTE_ORN_MS", 125); return v; }          // a melisma's note, ms
-double kSpin() { static const double v = knob("PJ_CANTE_SPIN", 0.6); return v; }             // how many of the long stressed syllables are spun
+double kOrnMs() { static const double v = knob("PJ_CANTE_ORN_MS", mannerv::PJ_CANTE_ORN_MS); return v; }          // a melisma's note, ms
+double kSpin() { static const double v = knob("PJ_CANTE_SPIN", mannerv::PJ_CANTE_SPIN); return v; }             // how many of the long stressed syllables are spun
 double kRun() { static const double v = knob("PJ_CANTE_RUN", 1); return v; }                 // the terraced runs (0: none)
 double kQuejio() { static const double v = knob("PJ_CANTE_QUEJIO", 1); return v; }           // the quejío (0: the "ay" as written)
-double kSecondC() { static const double v = knob("PJ_CANTE_SECOND_C", 25); return v; }       // the second degree on the way down, cents high
-double kUnstableC() { static const double v = knob("PJ_CANTE_UNSTABLE_C", 20); return v; }   // ... and how far it sinks through the note
-double kThirdC() { static const double v = knob("PJ_CANTE_THIRD_C", 35); return v; }         // the minor third on the way down, cents high
-double kThirdMajC() { static const double v = knob("PJ_CANTE_THIRD_MAJ_C", -20); return v; } // the major third on the way down, cents
-double kWobbleC() { static const double v = knob("PJ_CANTE_WOBBLE_C", 40); return v; }       // the wobble at a held note's end, cents either way
-double kWobbleHz() { static const double v = knob("PJ_CANTE_WOBBLE_HZ", 4.3); return v; }
-double kCanteAdduct() { static const double v = knob("PJ_CANTE_ADDUCT", 0.82); return v; }   // x the folds' opening (under 1: pressed)
-double kCantePressDb() { static const double v = knob("PJ_CANTE_PRESS_DB", 2); return v; }   // the breath over the school's
-double kPulseDb() { static const double v = knob("PJ_CANTE_PULSE_DB", 5); return v; }        // the breath's dip between a melisma's notes
-double kFloatMs() { static const double v = knob("PJ_CANTE_FLOAT_MS", 70); return v; }       // the voice's floating over the compás, at most
-double kLibre() { static const double v = knob("PJ_CANTE_LIBRE", 0.3); return v; }           // free rhythm: long notes longer, short shorter (0: as written)
-double kCanteLarynx() { static const double v = knob("PJ_CANTE_LARYNX", -0.5); return v; }   // cm (shorter tract: speech height)
+double kSecondC() { static const double v = knob("PJ_CANTE_SECOND_C", mannerv::PJ_CANTE_SECOND_C); return v; }       // the second degree on the way down, cents high
+double kUnstableC() { static const double v = knob("PJ_CANTE_UNSTABLE_C", mannerv::PJ_CANTE_UNSTABLE_C); return v; }   // ... and how far it sinks through the note
+double kThirdC() { static const double v = knob("PJ_CANTE_THIRD_C", mannerv::PJ_CANTE_THIRD_C); return v; }         // the minor third on the way down, cents high
+double kThirdMajC() { static const double v = knob("PJ_CANTE_THIRD_MAJ_C", mannerv::PJ_CANTE_THIRD_MAJ_C); return v; } // the major third on the way down, cents
+double kWobbleC() { static const double v = knob("PJ_CANTE_WOBBLE_C", mannerv::PJ_CANTE_WOBBLE_C); return v; }       // the wobble at a held note's end, cents either way
+double kWobbleHz() { static const double v = knob("PJ_CANTE_WOBBLE_HZ", mannerv::PJ_CANTE_WOBBLE_HZ); return v; }
+double kCanteAdduct() { static const double v = knob("PJ_CANTE_ADDUCT", mannerv::PJ_CANTE_ADDUCT); return v; }   // x the folds' opening (under 1: pressed)
+double kCantePressDb() { static const double v = knob("PJ_CANTE_PRESS_DB", mannerv::PJ_CANTE_PRESS_DB); return v; }   // the breath over the school's
+double kPulseDb() { static const double v = knob("PJ_CANTE_PULSE_DB", mannerv::PJ_CANTE_PULSE_DB); return v; }        // the breath's dip between a melisma's notes
+double kFloatMs() { static const double v = knob("PJ_CANTE_FLOAT_MS", mannerv::PJ_CANTE_FLOAT_MS); return v; }       // the voice's floating over the compás, at most
+double kLibre() { static const double v = knob("PJ_CANTE_LIBRE", mannerv::PJ_CANTE_LIBRE); return v; }           // free rhythm: long notes longer, short shorter (0: as written)
+double kCanteLarynx() { static const double v = knob("PJ_CANTE_LARYNX", mannerv::PJ_CANTE_LARYNX); return v; }   // cm (shorter tract: speech height)
 // Fado.
-double kEstilar() { static const double v = knob("PJ_FADO_ESTILAR", 0.3); return v; }        // the stressed syllable's stretch, of its length
-double kEstilarMs() { static const double v = knob("PJ_FADO_ESTILAR_MS", 160); return v; }   // ... at most
-double kVolta() { static const double v = knob("PJ_FADO_VOLTA", 0.35); return v; }            // how many of the stressed syllables take a voltinha
-double kVoltaMs() { static const double v = knob("PJ_FADO_VOLTA_MS", 85); return v; }        // a voltinha's note, ms
-double kFadoLongS() { static const double v = knob("PJ_FADO_LONG_S", 1.2); return v; }       // a long note from here
-double kFadoVib() { static const double v = knob("PJ_FADO_VIB", 1.6); return v; }            // its vibrato, x the singer's own depth
-double kFadoVibHz() { static const double v = knob("PJ_FADO_VIB_HZ", 6.4); return v; }
-double kFadoVibAt() { static const double v = knob("PJ_FADO_VIB_AT", 0.4); return v; }       // ... beginning this far into the note
-double kFadoSwell() { static const double v = knob("PJ_FADO_SWELL", 0.28); return v; }       // the long note's swell (of the drama's range)
-double kScoopC() { static const double v = knob("PJ_FADO_SCOOP_C", 110); return v; }         // the slide from below, cents
-double kScoopMs() { static const double v = knob("PJ_FADO_SCOOP_MS", 130); return v; }
-double kScoopShare() { static const double v = knob("PJ_FADO_SCOOP", 0.45); return v; }       // how many of the stressed syllables
-double kWhisper() { static const double v = knob("PJ_FADO_WHISPER", 0.22); return v; }       // a phrase's first level (0 pp .. 1 ff)
-double kWhisperDb() { static const double v = knob("PJ_FADO_WHISPER_DB", 4); return v; }   // ... its breath under the level's own, dB, and the folds apart
-double kPeak() { static const double v = knob("PJ_FADO_PEAK", 0.85); return v; }             // ... and its peak's
-double kRitMs() { static const double v = knob("PJ_FADO_RIT_MS", 140); return v; }           // the last phrase's last note, late by
-double kFermata() { static const double v = knob("PJ_FADO_FERMATA", 0.25); return v; }       // ... and longer by, of its length
+double kEstilar() { static const double v = knob("PJ_FADO_ESTILAR", mannerv::PJ_FADO_ESTILAR); return v; }        // the stressed syllable's stretch, of its length
+double kEstilarMs() { static const double v = knob("PJ_FADO_ESTILAR_MS", mannerv::PJ_FADO_ESTILAR_MS); return v; }   // ... at most
+double kVolta() { static const double v = knob("PJ_FADO_VOLTA", mannerv::PJ_FADO_VOLTA); return v; }            // how many of the stressed syllables take a voltinha
+double kVoltaMs() { static const double v = knob("PJ_FADO_VOLTA_MS", mannerv::PJ_FADO_VOLTA_MS); return v; }        // a voltinha's note, ms
+double kFadoLongS() { static const double v = knob("PJ_FADO_LONG_S", mannerv::PJ_FADO_LONG_S); return v; }       // a long note from here
+double kFadoVib() { static const double v = knob("PJ_FADO_VIB", mannerv::PJ_FADO_VIB); return v; }            // its vibrato, x the singer's own depth
+double kFadoVibHz() { static const double v = knob("PJ_FADO_VIB_HZ", mannerv::PJ_FADO_VIB_HZ); return v; }
+double kFadoVibAt() { static const double v = knob("PJ_FADO_VIB_AT", mannerv::PJ_FADO_VIB_AT); return v; }       // ... beginning this far into the note
+double kFadoSwell() { static const double v = knob("PJ_FADO_SWELL", mannerv::PJ_FADO_SWELL); return v; }       // the long note's swell (of the drama's range)
+double kScoopC() { static const double v = knob("PJ_FADO_SCOOP_C", mannerv::PJ_FADO_SCOOP_C); return v; }         // the slide from below, cents
+double kScoopMs() { static const double v = knob("PJ_FADO_SCOOP_MS", mannerv::PJ_FADO_SCOOP_MS); return v; }
+double kScoopShare() { static const double v = knob("PJ_FADO_SCOOP", mannerv::PJ_FADO_SCOOP); return v; }       // how many of the stressed syllables
+double kWhisper() { static const double v = knob("PJ_FADO_WHISPER", mannerv::PJ_FADO_WHISPER); return v; }       // a phrase's first level (0 pp .. 1 ff)
+double kWhisperDb() { static const double v = knob("PJ_FADO_WHISPER_DB", mannerv::PJ_FADO_WHISPER_DB); return v; }   // ... its breath under the level's own, dB, and the folds apart
+double kPeak() { static const double v = knob("PJ_FADO_PEAK", mannerv::PJ_FADO_PEAK); return v; }             // ... and its peak's
+double kRitMs() { static const double v = knob("PJ_FADO_RIT_MS", mannerv::PJ_FADO_RIT_MS); return v; }           // the last phrase's last note, late by
+double kFermata() { static const double v = knob("PJ_FADO_FERMATA", mannerv::PJ_FADO_FERMATA); return v; }       // ... and longer by, of its length
 bool kLog() { static const bool v = knob("PJ_SINGER_IBERIA_LOG", 0) > 0; return v; }
 
 // Lower case, the Latin-1 capitals with their accents too.
@@ -511,7 +512,7 @@ std::shared_ptr<const IberiaPlan> iberiaRead(std::vector<SungNote>* notes, const
     // --- The voltinhas, the long notes, the slides.
     Rng orn(streamSeed(Stream::kFadoVoltinha, singer));
     double lastVolta = -1e9;  // (voltinhas PJ_FADO_VOLTA_APART s apart at least: an ornament, not a habit)
-    static const double kApart = knob("PJ_FADO_VOLTA_APART", 2.5);
+    static const double kApart = knob("PJ_FADO_VOLTA_APART", mannerv::PJ_FADO_VOLTA_APART);
     for (int i = 0; i < n; ++i) {
       const SungNote& s = nt[i];
       const double len = s.off - s.on;

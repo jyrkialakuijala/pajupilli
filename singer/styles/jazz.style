@@ -66,3 +66,13 @@ release_s: 0   @ drafted (from the code: the classical school alone)
 # art song, Marshall 1953, Adams 1999; Moriarty 1975 for German and French alike)
 cons_sung_x: 1   @ drafted 2026-12-10 (the speaker's)
 cons_hiss_x: 1   @ drafted 2026-12-10 (the speaker's)
+
+# registers (3.5, 4.5): how the voice crosses its passaggio: mix (a crossfade through the voice's zone, brief low
+# dips sung on in the head mix, the messa di voce: src/sing_registers.cc), break (two wells, a flip), none (no
+# register plan). reg_man_top: a man's share of the thin mechanism at his zone's top in the mix (the covered
+# classical top 0.4; the light mixed top of a crooner more). reg_zone_keys: the crossfade's span in keys, centred
+# on the voice's zone (0: the zone's own). reg_head_sq: the head mix's medial compression (1: closing fully).
+registers: mix   @ the owner 2026-12-12: "many jazz singers have quite a bit of cross-fading of the registers"
+reg_man_top: 0.7   @ drafted 2026-12-12 (the speech-level school's light mixed top: a crooner's high notes)
+reg_zone_keys: 4   @ drafted 2026-12-12 (the owner's notes: a jazz singer's speech-level crossfade spans three to five semitones)
+reg_head_sq: 0.6   @ drafted 2026-12-12 (the owner's notes: light medial compression, close to the microphone)

@@ -83,7 +83,7 @@ def main():
             if marks: marks[-1]['key'], marks[-1]['quick'] = int(f[3]), float(f[4])
         elif l.startswith('reach '):
             reach = [int(v) for v in f[1:4]]
-        elif lang is None and 'sung by a' in l and 'in its words,' in l:
+        elif lang is None and ('sung by a' in l or 'choir section' in l) and 'in its words,' in l:
             name = l.split('in its words,')[1].split(',')[0].strip().lower()
             lang = {'french': 'fr', 'german': 'de', 'english': 'en', 'italian': 'it', 'latin': 'la', 'spanish': 'es', 'portuguese': 'pt', 'finnish': 'fi',
                     'russian': 'ru', 'japanese': 'ja', 'mandarin': 'zh', 'estonian': 'et', 'arabic': 'ar', 'hindi': 'hi', 'swahili': 'sw'}.get(name.split()[-1])

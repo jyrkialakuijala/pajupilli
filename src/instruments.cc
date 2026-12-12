@@ -302,7 +302,12 @@ double gmKeyDb(const Instrument& inst, int key) {
 
 double velocityGainDb(const Instrument& inst, int velocity, int key) {
   const VelGain* t = velGainOf(inst);
-  return std::min(6.0, (t ? tableDb(*t, velocity) : 0) + gmKeyDb(inst, key));
+  double vdb = t ? tableDb(*t, velocity) : 0;
+  // (GM 39/40/81/82: keep ~10-12 dB of level span from v20 to v127; the rest moves into velCut.)
+  if (std::strncmp(inst.name, "synth-bass-1", 12) == 0 || std::strncmp(inst.name, "synth-bass-2", 12) == 0 ||
+      std::strcmp(inst.name, "lead-square") == 0 || std::strcmp(inst.name, "lead-saw") == 0)
+    vdb *= 0.35;
+  return std::min(6.0, vdb + gmKeyDb(inst, key));
 }
 
 double noteLead(const Instrument& inst) {
@@ -787,6 +792,19 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
   if (kOboeTop && inst.design && w == 84 && std::strcmp(inst.name, "english-horn") == 0) {
     static const NoteInfo kC6 = {"oxxoxxoxooxoooxoo", 2};
     return &kC6;
+  }
+  // And its written C#6, the top (its F#5): on C#5's fingering with the upper octave vent (oxoooxoxooxoxoxoo) the
+  // first resonance, 426 Hz, stayed the stronger, and every start sat in the low register (~399 Hz, its third
+  // partial loudest, -390 c) for 140-210 ms until the ear moved the lips, at every velocity; the calibration found
+  // lips x0.84 (its neighbours x1.7-1.95) and dynamics 0.50 alone, so v1 and v127 sounded alike (-24 dB). The
+  // long fingering with both octave vents and the first finger up, on its fourth resonance (ooxxoxxxxxxxxxxoo):
+  // lips x1.76, breath x1.15 as C6's, dynamics 0.40..1.00, from silence in its register by 0-50 ms at v1..v127,
+  // slurs into it from E4..F5 in by 0-70 ms (were 130-180), tools/reedcheck.py F#4..F#5 0 of 136 off (found by
+  // -note and the attack over every vent and one hole changed, 2026-12-12). PJ_EHORN_CS6=0: the old one.
+  if (inst.design && w == 85 && std::strcmp(inst.name, "english-horn") == 0) {
+    static const bool kOwn = knob("PJ_EHORN_CS6", 1) > 0;
+    static const NoteInfo kCs6 = {"ooxxoxxxxxxxxxxoo", 4};
+    if (kOwn) return &kCs6;
   }
   return inst.design ? &inst.design->notes[w - inst.lo] : noteInfo(w);
 }

@@ -23,6 +23,7 @@
 #include "clavi.h"
 #include "fmsynth.h"
 #include "tinepiano.h"
+#include "reedpiano.h"
 #include "scifi.h"
 #include "rain.h"
 #include "soundtrack.h"
@@ -142,7 +143,7 @@ bool openMidi(Midi& m) {
 // player_and_controller.md part B). Keys on any channel but 10; pads on 10.
 class Controls {
  public:
-  Controls(Ensemble& p, const Instrument& inst, const LiveOptions& o) : p_(p), o_(o), circuit_(inst.circuit()), plucked_(inst.plucked() && !grandPiano(inst) && !electricGrand(inst) && !clavi(inst) && !fmPiano(inst) && !tinepiano(inst) && !sciFi(inst) && !fxRain(inst) && !fxSoundtrack(inst) && !fxAtmosphere(inst) && !fxBrightness(inst) && !fxGoblins(inst) && !fxEchoes(inst)), bowed_(inst.plucked() && bowedBass(inst)) {
+  Controls(Ensemble& p, const Instrument& inst, const LiveOptions& o) : p_(p), o_(o), circuit_(inst.circuit()), plucked_(inst.plucked() && !grandPiano(inst) && !electricGrand(inst) && !clavi(inst) && !fmPiano(inst) && !tinepiano(inst) && !reedpiano(inst) && !sciFi(inst) && !fxRain(inst) && !fxSoundtrack(inst) && !fxAtmosphere(inst) && !fxBrightness(inst) && !fxGoblins(inst) && !fxEchoes(inst)), bowed_(inst.plucked() && bowedBass(inst)) {
     singing_ = std::strcmp(inst.name, "pad-choir") == 0;
     // Sounding range; keys outside it fold in by octaves.
     lo_ = p.lo();

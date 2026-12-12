@@ -277,6 +277,7 @@ class CymbalPlayer : public Performer {
   double bow_ = 0, bowTo_ = 0, home_ = 0, wander_ = 0, thWander_ = 0;
   int held_ = 0, side_ = 1;
   double choked_ = 0, noteChoke_ = 0;
+  int velHist_[16] = {}, velN_ = 0;
 };
 
 }  // namespace pajupilli

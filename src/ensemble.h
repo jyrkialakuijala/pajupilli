@@ -408,7 +408,13 @@ class Ensemble {
     feedSlot_ = slot; feed_ = std::move(f); feedNear_ = near; feedSlot2_ = slot2;
   }
   // (at: where on the stage, -1 .. 1 of its half width from the middle: a duet's two a little apart)
-  void setLeadFeed(std::function<void(float*, int)> f, double at = 0, float near = 1);
+  // pose: where the singer faces after the samples last given (down, side, radians: Tube::setRingPose); false: as it was.
+  void setLeadFeed(std::function<void(float*, int)> f, double at = 0, float near = 1, std::function<bool(double*, double*)> pose = {},
+                   std::function<const float*()> chest = {});
+  std::function<bool(double*, double*)> feedPose_;
+  // (the singer's chest apart, for the n samples feed_ last gave, already in them; null: none: JazzSinger::chestBlock)
+  std::function<const float*()> feedChest_;
+  std::vector<float> chestBuf_;
   int feedSlot_ = -1;
   std::vector<float> ringBuf_;  // (the fed singer's sound for its ring's parts: Tube::ringOn)
   float feedNear_ = 1;
@@ -426,6 +432,7 @@ class Ensemble {
   // section standing in its own block, the index-th of count across the stage from the left
   // (src/choir.cc; the director's reading, src/midifile.cc).
   void setChoirRole(int part, int index, int count);
+  void setChoirStyle(int style);  // 0 default, 1 baroque/lutheran, 2 gospel, 3 bulgarian
  private:
   double choirKey(int key, bool share) const;
   std::shared_ptr<ChoirState> choir_;

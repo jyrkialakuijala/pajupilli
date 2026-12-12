@@ -301,9 +301,24 @@ bool ReedPlayer::rings(int from, int to) const {
 // D3..A#4 sounded their twelfth for the whole note (C5 -> E3 a B4 at H3 +63 dB over H1), every one from
 // 15 semitones on; slurred, -seq, the same. A clarinettist's tongue stays on the reed until the column is
 // still: s of tongue, less the gap since the note left was released (PJ_CLAR_LEAPTONGUE, 0: as before).
+// The bassoon's slurs into its tenor notes from A4 (their fingerings' sixth resonance, the half-hole with the flick
+// vent): the column ringing at the note left finds a neighbouring resonance of the new fingering instead (D4 -> A4
+// slurred at v40..v90 a D5, +456 c; F#4 -> A4 at v40 -1443 c; 7 of 13 notes from D3..G#4 slurred into A4 wrong at
+// some of v40/80/110; A4 -> B4 at v20/v40 +856 c; in -play phrases B4 -> A4 +452..+649 c, 2026-12-12). The tongue
+// on the reed for 20 ms less the gap, as the clarinet's leap down (PJ_BSN_LEAPTONGUE, s; 0: none): those 13 in tune,
+// and four -play phrases over D4..B4 (legato and detached, v40 and v90) 25 of 280 notes off by 50 c, 31 with the
+// slurs down left alone (the base: all 280 an octave low, the part folded). A semitone up (G#4 -> A4, A4 -> A#4)
+// slurs by itself.
 double ReedPlayer::leapRing(int from, int to, double gap) const {
+  if (from < 0 || to < 0) return 0;
+  if (std::strcmp(inst_.name, "bassoon") == 0) {
+    static const double kB = knob("PJ_BSN_LEAPTONGUE", 0.02);
+    const NoteInfo *a = info(from), *b = info(to);
+    if (kB <= 0 || !a || !b || b->harmonic < 4 || to == from || to - from == 1) return 0;
+    return std::max(0.0, kB - gap);
+  }
   static const double kT = knob("PJ_CLAR_LEAPTONGUE", 0.04);
-  if (kT <= 0 || from < 0 || to < 0 || from - to <= 12 || std::strcmp(inst_.family, "clarinet") != 0) return 0;
+  if (kT <= 0 || from - to <= 12 || std::strcmp(inst_.family, "clarinet") != 0) return 0;
   const NoteInfo *a = info(from), *b = info(to);
   if (!a || !b || a->harmonic <= b->harmonic) return 0;
   return std::max(0.0, kT - gap);
@@ -330,7 +345,7 @@ ReedPlayer::Attack ReedPlayer::slurPlan(int from, Attack a, bool plain) {
   ringT_ = kRingT_;
   const bool trill = trillSense_.at(from, note_, sinceOn_);
   if (a != kSlur || bag_ || !plain || from < 0 || from == note_) return a;
-  if (const double lr = leapRing(from, note_, 0); lr > 0) {  // (the clarinet's leap down: above)
+  if (const double lr = leapRing(from, note_, 0); lr > 0) {  // (the clarinet's leap down, the bassoon's slur into its tenor: above)
     ringing_ = true;
     ringT_ = lr;
     return kDu;
@@ -420,7 +435,7 @@ void ReedPlayer::applyNote(Attack a) {
     addTone(&ag, tone);
     started = true;
   }
-  // (... a tongued leap down out of the clarinet's clarion: the tongue on the reed till the column is still)
+  // (... a tongued leap down out of the clarinet's clarion, into the bassoon's tenor: the tongue on the reed till the column is still)
   if (a != kSlur && !ringing_ && toneFrom_ >= 0) tongueClosed_ = std::max(tongueClosed_, leapRing(toneFrom_, note_, toneGap_));
   toneFrom_ = -1;  // (a slur's touch of the tongue, or a note from the stack, is not one)
   if (started) {

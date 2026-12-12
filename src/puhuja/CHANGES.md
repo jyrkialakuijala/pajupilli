@@ -1074,6 +1074,22 @@ the end of a gap of 0.64 s, with 0.45 s of silence between the release and it, a
 little better but not perfect". The breath now begins at the release and is held until the phrase begins. 0 (the
 default): as before, nothing else changes.
 
+### 2026-12-12: the chest apart, a radiator of its own
+- Motivation: the singer's voice leaves the body at several places (SingerDesign.md 11.5): the owner, 2026-12-06, "I
+  can hear a person speaking close to me -- I can hear their chest sound from a different direction than their 'mouth
+  voice'". The trachea's walls already moved with the pressure under the folds (LINE_TRACHEA_RADIATE, 0: off) and
+  could only be summed into the one output; the room needs the chest's sound apart, to place it under the mouth.
+- Change: `VocalTractLine::setChestApart(on, lpHz)` / `chestOutput()` (line.h, line.cc): the trachea's wall flow
+  through two low-passes at lpHz at the substep rate, averaged and differentiated at the output rate as the mouth's
+  flow is, and not added to `output()`; nothing computed while off. `Synth::setChestApart(gain, lpHz, hpHz)`, and
+  `pull(out, n, chest)` (puhuja.h, puhuja.cc): the chest's samples beside the voice's, at the line's output gain x
+  gain, under hpHz cut by two poles (the walls also move with the lungs' slow pressure, a rumble the mouth does not
+  have). Speech: unchanged (off unless called; `pull(out, n)` as before).
+- Judged by: held vowels, the chest at the fundamental's band against the mouth's at gain 1: -25 dB on a baritone's
+  C3-G3, -37 on his C4-G4, -28 on a mezzo's C4-G4; the bands above falling about 20 dB an octave; the slow rumble 59 to
+  67 dB under the voice after the 80 Hz cut. The level is the singer's (pajupilli's PJ_SINGER_CHEST); the ear's.
+- For puhuja: the same call; a speaker heard close by (a voice assistant at arm's length) could place it too.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title
@@ -1081,3 +1097,26 @@ default): as before, nothing else changes.
     - Change: files, functions, knobs; the default behaviour for speech (unchanged, or how not).
     - Judged by: the measurement or the listening that settled it.
     - For puhuja: how it would go in natively (a knob, an API call, a mode), if not as it is.
+
+### 2026-12-12: the folds' driving pressure readable
+
+**Why.** The singer's subglottal pressure was to be measured against the voice science's figures (speech 3-6 cmH2O,
+moderate singing 7-15, loud opera 20-40; about 6-9 dB a doubling; the pitch's rise with the pressure), and the
+synthesizer did not show it. **What.** `Synth::lastSubglottal()` (puhuja.h): the pressure driving the folds at the last
+tick (`lc.ps`, dyn/cm^2, with the line level, the expression's press and the onset's and ending's changes), kept in
+`lastPs_` just before the larynx steps with it (puhuja.cc). Nothing else changes: the
+output is the same sample for sample. The singer's `PJ_SINGER_PSUB_DUMP` reads it.
+
+### 2026-12-12: ring, nasal and grit as fields of the expression line
+
+**Why.** The owner's notes on word-level delivery: singers switch twang (the narrowed epilarynx), the nasal port and
+the false folds' growl for a single syllable ("injecting AES narrowing on keywords", "micro-distortion for just the peak
+vowel"), not as one setting for a song. The epilarynx's area and the velum were set once a take (`setSingTract`), the
+subharmonic once (`setDiplo`). SingerDesign.md's palette rows 8, 11 and 12 (ring, nasal, grit) need them per moment.
+**What.** `Synth::Expr::ring`, `nasal`, `grit` (puhuja.h), interpolated like the other fields (puhuja.cc). ring: on the
+planned line shape, after the throat (`singThroat`), the larynx tube's area x (1 - `LINE_RING_NARROW` x ring), 0.6;
+nasal: cm^2 more of the port to the nose, through `LINE_VELUM`'s scale as `setSingTract`'s velum, shut where the mouth
+closes for a consonant as that one is (it now also opens without a sing tract set); grit: added to `setDiplo`'s
+alternation at that moment. All at 0 (the default): the output is the same sample for sample. Only the planned path
+(singing) reads ring and nasal; speech's interpolated shapes do not. Judged by measurement (the singer's word-level
+delivery, SingerDesign.md 3.5).

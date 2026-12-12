@@ -12,6 +12,7 @@
 #include "jazzsinger.h"
 #include "knob.h"
 #include "rng.h"
+#include "singerdelivery_data.h"
 #include "streams.h"
 
 namespace pajupilli {
@@ -61,7 +62,7 @@ RegisterPlan::School schoolByName(const char* e, bool* named) {
   *named = true;
   if (!std::strcmp(e, "mix")) return RegisterPlan::kMix;
   if (!std::strcmp(e, "break")) return RegisterPlan::kBreak;
-  if (!std::strcmp(e, "yodel")) return RegisterPlan::kYodel;
+  if (!std::strcmp(e, "yodel") || !std::strcmp(e, "krimanchuli")) return RegisterPlan::kYodel;
   if (!std::strcmp(e, "chest")) return RegisterPlan::kChest;
   if (!std::strcmp(e, "falsetto")) return RegisterPlan::kFalsetto;
   if (!std::strcmp(e, "head")) return RegisterPlan::kHead;
@@ -79,6 +80,20 @@ const char* schoolName(RegisterPlan::School s) {
     case RegisterPlan::kHead: return "all in the head voice";
   }
   return "";
+}
+
+// The mix school's crossfade between the mechanisms, by the voice (keys; the pedagogy's zones, from the first
+// passaggio through the second: a bass A3-D4, a baritone B3-F4, a tenor D4-G#4, a contralto F4-C5, a mezzo G4-D5, a
+// soprano A4-E5, a coloratura B4-F#5; a basso profondo two keys under the bass). The fold model's own knees
+// (VoiceType::kneeHz, knee2Hz) are set for its mass law and smoothness, lower for the tenor and the women; this is
+// where the singer hands the weight over. false: not known (the knees are used).
+bool crossZone(const char* name, double* lo, double* hi) {
+  static const struct { const char* n; int lo, hi; } kZone[] = {
+      {"profondo", 55, 60}, {"bass", 57, 62}, {"baritone", 59, 65}, {"tenor", 62, 68},
+      {"contralto", 65, 72}, {"mezzo", 67, 74}, {"soprano", 69, 76}, {"coloratura", 71, 78}};
+  for (const auto& z : kZone)
+    if (!std::strcmp(name, z.n)) { *lo = z.lo, *hi = z.hi; return true; }
+  return false;
 }
 
 }  // namespace
@@ -125,11 +140,23 @@ bool yodelWhy(const std::string& about, const std::vector<std::string>& text, st
   if (y == 0) return false;
   std::string low;
   for (char c : about) low += char(std::tolower(static_cast<unsigned char>(c)));
-  for (const char* k : {"jodel", "jodler", "jodl", "yodel", "juchz", "juuz", "jutz", "z\xC3\xA4uerli", "zauerli"})
+  for (const char* k : {"jodel", "jodler", "jodl", "yodel", "krimanchuli", "juchz", "juuz", "jutz", "z\xC3\xA4uerli", "zauerli"})
     if (low.find(k) != std::string::npos) { *w = std::string("the piece's name (\"") + k + "\")"; return true; }
   return yodelSyllables(text, w);
 }
 }  // namespace
+
+int deliveryByName(const std::string& name) {
+  std::string n;
+  for (char c : name) n += c == '-' || c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
+  for (size_t i = 0; i < sizeof kSingerDeliveries / sizeof kSingerDeliveries[0]; ++i)
+    if (n == kSingerDeliveries[i].name) return int(i);
+  return -1;
+}
+
+const char* deliveryName(int delivery) {
+  return delivery >= 0 && size_t(delivery) < sizeof kSingerDeliveries / sizeof kSingerDeliveries[0] ? kSingerDeliveries[delivery].name : "neutral";
+}
 
 bool yodelPiece(const std::string& about, const std::vector<std::string>& text) {
   std::string w;
@@ -141,14 +168,27 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
                                                  const RegisterVoice& voice, uint32_t singer) {
   const char* e = std::getenv("PJ_SINGER_REGISTERS");
   bool named = false;
-  RegisterPlan::School school = classical ? RegisterPlan::kMix : RegisterPlan::kBreak;
+  const bool styleMix = voice.styleSchool == 1 || (voice.styleSchool < 0 && classical);
+  RegisterPlan::School school = styleMix ? RegisterPlan::kMix : RegisterPlan::kBreak;
   bool on = false;
-  std::string why = classical ? "a classical style" : "a folk, jazz or popular style";
+  std::string why = voice.styleSchool == 1 ? (classical ? "a classical style" : "a jazz style's crossfade")
+                    : styleMix ? "a classical style" : "a folk or popular style";
   if (e && *e) {
     const RegisterPlan::School s = schoolByName(e, &named);
     if (named) school = s, on = true, why = "PJ_SINGER_REGISTERS";
     else on = std::atof(e) > 0;
+  } else {
+    // (the mix on by default since 2026-12-12 where the style says so (singer/styles: registers), the owner on Après
+    // un rêve: "let's go for the correct pedagogy ... the last file (new zone, dips, messa di voce)", and "many jazz
+    // singers have quite a bit of cross-fading of the registers"; PJ_SINGER_REGISTERS_MIX, 1; 0: off as before. The
+    // break school stays off unless asked: not heard in pieces.)
+    on = (voice.styleSchool >= 0 ? voice.styleSchool == 1 : classical) && knob("PJ_SINGER_REGISTERS_MIX", 1) > 0;
   }
+  // The director's delivery (singer/deliveries.table): asked by name it turns the mix on in any style; the yodeling
+  // delivery is the yodel's school.
+  const SingerDelivery& dv = kSingerDeliveries[std::clamp(voice.delivery, 0, int(sizeof kSingerDeliveries / sizeof kSingerDeliveries[0]) - 1)];
+  if (!named && voice.delivery > 0 && voice.deliveryWhy == "PJ_SINGER_DELIVERY")
+    school = dv.yodel ? RegisterPlan::kYodel : RegisterPlan::kMix, on = true, why = std::string("the delivery asked, ") + dv.name;
   // A yodel: by the knob, the piece's name, or the syllables.
   if (!named) {
     std::string w;
@@ -171,7 +211,7 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
   // The thin mechanism's closure and air by the school.
   const double headSq = knob("PJ_REG_HEAD_SQ", 1), breathy = knob("PJ_REG_BREATHY", 1.3);
   switch (school) {
-    case RegisterPlan::kMix: plan->headSq = float(counter ? 0.7 * headSq : headSq); break;
+    case RegisterPlan::kMix: plan->headSq = float((counter ? 0.7 * headSq : headSq) * voice.headSq * dv.sq), plan->breathy = dv.air; break;
     case RegisterPlan::kHead: plan->headSq = float(headSq); break;
     // (a woman's thin folds are lighter and swing less far: with the lips as far apart as a man's falsetto has them
     // her D5 and G5 sang two and three semitones flat and 12 to 20 dB weak; half closed they hold the pitch)
@@ -182,6 +222,9 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
     case RegisterPlan::kChest: break;
   }
   plan->m2Press = float(knob("PJ_REG_M2_PRESS", 1));
+  plan->delivery = dv.name;
+  plan->dPress = dv.press, plan->dCq = dv.cq, plan->dAdduct = dv.adduct, plan->dLarynx = dv.larynx, plan->dTwang = dv.twang, plan->dNose = dv.nose, plan->dGrit = dv.grit;
+  plan->dGain = float(std::pow(double(dv.press), -1.5));  // (the level goes as the pressure's power 1.5: the microphone keeps it)
 
   const size_t n = notes->size();
   plan->note.resize(n);
@@ -189,6 +232,95 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
   for (const auto& p : phrases)
     if (p.first >= 0 && size_t(p.first) < n) first[size_t(p.first)] = 1;
   first[0] = 1;
+  // The mix school's mechanism by the pedagogy's zone (PJ_REG_ZONE, 1; 0: by the fold model's knees, as it was),
+  // then the brief low dips (PJ_REG_DIP, 1; 0: none): a line that goes down for one to three notes and comes up
+  // again is sung on in the head-dominant mix it was in, not shifted twice. What lets the chest in: the depth (a
+  // head voice carries PJ_REG_DIP_DEEP_FROM, 3, keys under the zone's bottom, none from PJ_REG_DIP_DEEP_TO, 5), a
+  // note held long enough by the clock (a soprano 0.8 to 1.3 s, a bass 1.0 to 1.5; it eases into the chest mix over
+  // 270 to 350 ms and out again), and a
+  // forte arrival (a loud note on a strong beat or the phrase's end, the dip's longest). A choir's singer keeps the
+  // head mix for the blend, the depth alone limiting.
+  std::vector<float> mixRaw;
+  int dips = 0;
+  std::vector<float> easeMs(n, 0.0f);
+  double zlo = lo, zhi = hi;
+  if (school == RegisterPlan::kMix && !counter && knob("PJ_REG_ZONE", 1) > 0 && crossZone(voice.name, &zlo, &zhi)) {
+    // (a jazz singer's speech-level crossfade is narrower, three to five keys round the same middle: reg_zone_keys)
+    if (voice.zoneKeys > 0) {
+      const double c = 0.5 * (zlo + zhi);
+      zlo = c - 0.5 * voice.zoneKeys, zhi = c + 0.5 * voice.zoneKeys;
+    }
+    // (the delivery: the zone moved, its span x width round its middle)
+    {
+      const double c = 0.5 * (zlo + zhi) + dv.shift, h = 0.5 * (zhi - zlo) * dv.width;
+      zlo = c - h, zhi = c + h;
+    }
+    mixRaw.resize(n);
+    std::vector<double> kk(n);
+    const float top = std::min(1.0f, (woman ? 1.0f : voice.manTop) * dv.top);  // (the thin share at the top: the delivery's x the voice's)
+    for (size_t i = 0; i < n; ++i) {
+      const SungNote& sn = (*notes)[i];
+      kk[i] = sn.key + sn.cents / 100.0 - std::clamp(1.5 * (sn.vel - 80) / 16.0, -2.0, 2.0);
+      const double u = smooth((kk[i] - zlo) / (zhi - zlo));
+      mixRaw[i] = float(top * u);  // (a man's top: a share of thinning, never the flip; covered in the classical school, lighter in jazz)
+      // (the messa di voce: within a held note the mechanism follows the level, 1.5 keys a dynamic's step, four
+      // steps pp to ff)
+      RegisterPlan::Note& r = plan->note[i];
+      r.k0 = float(kk[i]), r.swell = sn.swell, r.swellPeak = sn.swellPeak;
+      r.dLevel = sn.levelEnd - sn.level + (sn.velEnd > 0 ? (sn.velEnd - sn.vel) / 64.0f : 0.0f);
+    }
+    plan->zoneLo = float(zlo), plan->zoneHi = float(zhi), plan->zoneTop = top;
+    static const double kDip = knob("PJ_REG_DIP", 1), kDeepFrom0 = knob("PJ_REG_DIP_DEEP_FROM", 3), kDeepTo0 = knob("PJ_REG_DIP_DEEP_TO", 5);
+    const double kDeepFrom = std::max(0.0, kDeepFrom0 + dv.deep), kDeepTo = std::max(kDeepFrom + 0.5, kDeepTo0 + dv.deep);
+    if (kDip > 0) {
+      const std::vector<float> raw = mixRaw;
+      const double heavy = std::clamp((69 - zlo) / 12, -0.2, 1.2);  // (the zone's bottom against A4, in octaves)
+      for (size_t a = 0; a + 2 < n; ++a) {
+        if (raw[a + 1] >= raw[a] - 0.02f || first[a + 1]) continue;
+        for (size_t len = 1; len <= 3; ++len) {
+          const size_t b = a + len + 1;
+          if (b >= n || first[b]) break;
+          const float ceil = std::min(raw[a], raw[b]);
+          bool under = true;
+          for (size_t q = a + 1; q < b; ++q) under = under && raw[q] < ceil - 0.02f;
+          if (!under) continue;
+          // (the dip's arrival: its longest note)
+          size_t arr = a + 1;
+          for (size_t q = a + 1; q < b; ++q)
+            if ((*notes)[q].off - (*notes)[q].on > (*notes)[arr].off - (*notes)[arr].on) arr = q;
+          bool eased = false;
+          static const double kEase = knob("PJ_REG_DIP_EASE_MS", 270);
+          const double kEaseMs = kEase + 80 * heavy;  // (the ramp: a soprano's 270 ms, a bass's 350)
+          for (size_t q = a + 1; q < b; ++q) {
+            const SungNote& sn = (*notes)[q];
+            const double dur = sn.off - sn.on;
+            const double depth = std::clamp((kDeepTo - (zlo - kk[q])) / (kDeepTo - kDeepFrom), 0.0, 1.0);
+            // (held long enough to lean into the chest mix and settle there: clock time, not beats. The vocalis
+            // ramps in over 250-400 ms and lets go over as long again, and the colour must stand 0.8-1.2 s to be heard
+            // as meant: none under PJ_REG_DIP_HELD_S, 0.8 s, all from 0.5 s more (an adagio's quarter, a moderato's
+            // half note; an allegro's half note stays in the head mix). A rest after the note leaves the letting go
+            // to it: the threshold PJ_REG_DIP_REST_S, 0.35 s, sooner.)
+            static const double kHeldS = knob("PJ_REG_DIP_HELD_S", 0.8), kRestS = knob("PJ_REG_DIP_REST_S", 0.35);
+            // (a heavier, lower voice needs a little longer: its folds' mass, and half the cycles a second to settle
+            // in at a zone an octave down. PJ_REG_DIP_HELD_S is a soprano's at A4; a bass's at A3 0.2 s more)
+            const bool rest = (*notes)[q + 1].on - sn.off > 0.15;
+            const double held = std::clamp((dur - ((kHeldS + 0.2 * heavy) * dv.hold - (rest ? kRestS : 0.0))) / (0.5 * dv.hold), 0.0, 1.0);
+            const double forte = std::clamp((sn.vel - 88) / 16.0, 0.0, 1.0) *
+                                 (q == arr && (sn.beat >= 0.75f || sn.phraseEnd || q + 1 == b && (*notes)[b].on - sn.off > 0.15) ? 1.0 : 0.3);
+            double keep = std::min(1 - 0.7 * held, 1 - 0.6 * forte);
+            if (voice.choir) keep = std::max(keep, 0.9);
+            keep *= depth * kDip;
+            const float m = float(raw[q] + (ceil - raw[q]) * std::min(1.0, keep));
+            mixRaw[q] = std::max(mixRaw[q], m);
+            if (held > 0 && keep < 1) easeMs[q] = float(kEaseMs), eased = true;
+          }
+          if (eased) easeMs[b] = float(kEaseMs);  // (and lets go of it as slowly into the note after)
+          ++dips;
+          break;
+        }
+      }
+    }
+  }
   int thin = 0, flips = 0;
   float prev = 0;
   int state = 0;  // (the break's and the yodel's well: 0 thick, 1 thin)
@@ -206,7 +338,8 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
       case RegisterPlan::kFalsetto: case RegisterPlan::kHead: r.m = 1; break;
       case RegisterPlan::kMix: {
         const double k = key - std::clamp(loud, -2.0, 2.0);
-        if (counter) r.m = float(smooth((k - (lo - 2)) / 4.0));
+        if (!mixRaw.empty()) r.m = mixRaw[i];
+        else if (counter) r.m = float(smooth((k - (lo - 2)) / 4.0));
         else if (woman) r.m = float(smooth((k - lo) / (hi - lo + 2)));
         else r.m = float(0.4 * smooth((k - lo) / (hi - lo + 3)));  // (a man's covered top: a share of thinning, never the flip)
         break;
@@ -264,7 +397,7 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
     static const double kCloseFrom = knob("PJ_REG_CLOSE_FROM", 4), kCloseMost = knob("PJ_REG_CLOSE", 0.6);
     r.close = float(kCloseMost * std::clamp((mid + kCloseFrom - key) / 6.0, 0.0, 1.0));
     if (flip) r.flipMs = float(flipMs), r.flip = true, r.kick = float(r.m > prev ? kickC : -0.7 * kickC), ++flips;
-    else if (r.from != r.m) r.flipMs = 80;  // (the mix: the join is not heard)
+    else if (r.from != r.m) r.flipMs = std::max(80.0f, easeMs[i]);  // (the mix: the join is not heard; into and out of a long low note, 300 ms)
     thin += r.m > 0.5f;
     prev = r.m;
   }
@@ -298,10 +431,11 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
     }
   }
   plan->cracks = cracks;
+  plan->dips = dips;
   plan->flips = flips;
-  std::fprintf(stderr, "  (registers: %s, %s, by %s: %d of %d notes in the thin mechanism, %d flips%s, %d cracks; the zone %.0f-%.0f Hz; the closed phase by the level%s)\n",
-               voice.name, schoolName(school), why.c_str(), thin, int(n), flips, school == RegisterPlan::kYodel ? ", none glided" : "", cracks, voice.kneeHz,
-               440 * std::exp2((hi - 69) / 12), natural ? "; the alphorn's natural scale" : "");
+  std::fprintf(stderr, "  (registers: %s, %s, by %s: %d of %d notes in the thin mechanism, %d flips%s, %d cracks, %d low dips sung on in the mix; the zone %.0f-%.0f Hz; the closed phase by the level%s%s)\n",
+               voice.name, schoolName(school), why.c_str(), thin, int(n), flips, school == RegisterPlan::kYodel ? ", none glided" : "", cracks, dips,
+               mixRaw.empty() ? double(voice.kneeHz) : 440 * std::exp2((zlo - 69) / 12), 440 * std::exp2(((mixRaw.empty() ? hi : zhi) - 69) / 12), natural ? "; the alphorn's natural scale" : "", voice.delivery > 0 ? ("; delivered " + std::string(dv.name) + (voice.deliveryWhy.empty() ? "" : ", by " + voice.deliveryWhy)).c_str() : "");
   if (knob("PJ_REG_LOG", 0) > 0)
     for (size_t i = 0; i < n; ++i)
       std::fprintf(stderr, "  (register: note %d at %.2f s key %d \"%s\": m %.2f from %.2f%s%s)\n", int(i), (*notes)[i].on, (*notes)[i].key, i < text.size() ? text[i].c_str() : "",
@@ -322,7 +456,6 @@ float registerPitchSpeed() {
 }
 
 void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e) {
-  (void)len;
   if (note < 0 || size_t(note) >= plan.note.size()) return;
   const RegisterPlan::Note& r = plan.note[size_t(note)];
   // (research: the two controls outright)
@@ -336,6 +469,18 @@ void registerShape(const RegisterPlan& plan, int note, double tin, double len, d
   }
   // (a crack: the other mechanism for crackS s, in and out over 8 ms each, its pitch as it falls; the singer does
   // not mean it, so nothing of it is planned on the pitch line)
+  // (the messa di voce in the mix: a swell or a hairpin through a held note in the zone lets the thick fold in as it
+  // grows and gives it back as it fades: PJ_REG_MESSA, 1, x the 1.5 keys a dynamic's step; 0: the note's own)
+  static const double kMessa = knob("PJ_REG_MESSA", 1);
+  if (plan.zoneTop > 0 && kMessa > 0 && len > 0) {
+    const double x = std::clamp(tin / len, 0.0, 1.0), pk = std::clamp(double(r.swellPeak), 0.1, 0.9);
+    const double bump = x < pk ? std::sin(0.5 * M_PI * x / pk) : std::cos(0.5 * M_PI * (x - pk) / (1 - pk));
+    const double shift = kMessa * 6 * (r.dLevel * x + r.swell * bump * bump);
+    if (shift != 0) {
+      const double w = plan.zoneHi - plan.zoneLo;
+      m = std::clamp(m + plan.zoneTop * (smooth((r.k0 - shift - plan.zoneLo) / w) - smooth((r.k0 - plan.zoneLo) / w)), 0.0, double(plan.zoneTop));
+    }
+  }
   const double meant = m;  // (the mechanism the singer means: its tension is the one known, below)
   if (r.crackAt >= 0 && tin > r.crackAt - 0.008 && tin < r.crackAt + r.crackS + 0.008) {
     const double u = std::clamp(std::min(tin - (r.crackAt - 0.008), r.crackAt + r.crackS + 0.008 - tin) / 0.016, 0.0, 1.0);
@@ -357,7 +502,9 @@ void registerShape(const RegisterPlan& plan, int note, double tin, double len, d
   // 220, cents lower in the thin mechanism, which leaves a part of the leap's overshoot, in the flip's direction.)
   static const double kPrior = knob("PJ_REG_M2_PRIOR_C", 220);
   e->prior -= float(kPrior * meant);
-  e->adduct *= float(1 + (plan.breathy - 1) * m);
+  e->adduct *= float(1 + (plan.breathy - 1) * m) * plan.dAdduct;
+  e->press *= plan.dPress;  // (the delivery's power: its gain on the voice takes the level back)
+  if (kForceSq < -90) e->squeeze += float((1 - m) * plan.dCq);  // (the delivery's closure on the thick fold)
   e->press *= float(1 + (plan.m2Press - 1) * m);
   // (the squeezed fold makes more sound of the same breath, 5 dB on the baritone's D3 and 0 to 1 on his A3;
   // PJ_REG_SQ_LEVEL_DB, 3.5: the breath eased by that much, the level going as the pressure's power 1.5, so that a dynamic keeps the

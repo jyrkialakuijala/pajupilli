@@ -134,3 +134,36 @@ learned gain on the piano:
 - **The chain.** kaiuton's output into kaikukoppa: a body test set rendered in rooms, judged against the
   strings with the room gone.
 - **The rest of the list:** sitar, shamisen, kalimba, the archtop, erhu-like skins.
+
+## The attack: the fixed inverse sharpens it (2026-12-12)
+
+The owner heard kaikukoppa as too active, sharpening the signal and above all a note's first transient. Measured on
+ketju's room-removed bowed lines (`lineB`, `lineC`, `fastB` in the hall): a note's first 50 ms against its next 200 ms,
+in dB, the output's minus the strings' truth's:
+
+| | violin <1k / 1-4k / >4k | viola | cello | double bass | Zimtohrli to the truth (mean) |
+|---|---|---|---|---|---|
+| untouched (kaiuton's output) | +0.7 / +1.1 / −0.6 | −3.1 / +0.8 / −3.6 | −0.5 / −0.3 / −1.2 | −1.0 / −0.4 / +3.8 | 0.0108 |
+| the fixed inverse (eq or wiener) | +1.5 / +1.7 / −0.9 | **+5.5** / +1.1 / −3.6 | **+3.4** / −0.3 / −0.3 | −0.9 / −0.9 / +0.9 | 0.0107 |
+| the cascade (fixed, then learned; was ketju's) | +2.7 / +1.5 / −0.9 | **+4.3** / +1.0 / −3.2 | **+3.3** / −0.7 / −0.9 | −0.8 / −0.6 / +1.4 | 0.0100 |
+| **the learned gain alone** (now ketju's) | +2.0 / +1.7 / +0.3 | −0.5 / +0.7 / −2.2 | +1.6 / −0.2 / −0.2 | −0.8 / −0.8 / +3.8 | 0.0101 |
+
+The ear was right. The fixed inverse divides out the body's long-term resonances, but at a note's start they have not
+yet rung up: the start is boosted by what the sustain needed cut, 3-5 dB too strong under 1 kHz on viola and cello.
+Smoothing the learned gain in time (1-12 frames) changes nothing; letting the fixed inverse in after each onset
+(ramped over 50 or 120 ms) neither. The learned gain alone, whose features see the slopes around each cell, keeps the
+attacks within about 2 dB at the same Zimtohrli, so ketju now takes it (`KETJU_BODYCASCADE=1` for the old cascade).
+
+Listening (viola and cello line B, the strings' truth, the old cascade, the learned gain alone; the line from 1.5 s):
+
+    mpv /home/jyrki/pajupilli/listen/1212-kaikukoppa-viola-strings-truth.wav /home/jyrki/pajupilli/listen/1212-kaikukoppa-viola-body-removed-old.wav /home/jyrki/pajupilli/listen/1212-kaikukoppa-viola-body-removed-new.wav
+    mpv /home/jyrki/pajupilli/listen/1212-kaikukoppa-cello-strings-truth.wav /home/jyrki/pajupilli/listen/1212-kaikukoppa-cello-body-removed-old.wav /home/jyrki/pajupilli/listen/1212-kaikukoppa-cello-body-removed-new.wav
+
+### The body names the instrument
+
+Each instrument's fixed inverse is also a fingerprint: its body's peaks and dips at fixed frequencies. On kierros'
+single-instrument rounds (in the small hall, never seen by kaikukoppa), every one of the 12 instruments' `eq` inverses
+was applied and the one leaving the flattest long-term spectrum (the deviation from its own octave-smoothed curve,
+100 Hz-8 kHz) taken: right for cello, double bass, harp, nylon, steel, viola; second for harpsichord and piano; fourth
+for violin (7 of 9 first, 8 in the top two). kierros' transcriber uses the same principle for all its instruments: an
+instrument must explain each note with one key's own sound (`kierros/README.md`).

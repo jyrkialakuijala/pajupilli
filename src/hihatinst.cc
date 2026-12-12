@@ -69,8 +69,13 @@ void HiHatPlayer::stroke(int velocity) {
     // small touches, not one blow.)
     h.brush().strike(0.6 * speed, (6 + 3 * ur()) * 1e-3, (4 + 2 * v) * 1e-3, 0.0);
     h.wake();
-  } else if (velocity >= 100) {
-    h.stick(0.8 * speed, R, th, true);                          // an accent: the shoulder on the edge
+  } else if (velN_ >= 4 && velocity >= [&] {
+    int k = std::min(velN_, 16), b[16];
+    std::copy(velHist_, velHist_ + k, b);
+    std::nth_element(b, b + k / 2, b + k);
+    return b[k / 2] + 15;
+  }()) {
+    h.stick(0.8 * speed, 0.85 * R, th, true);                     // an accent (15+ over median): the shoulder near the edge
   } else {
     h.stick(speed, (0.68 + 0.12 * (ur() - 0.5)) * R, th, false);  // the tip on the bow
   }
@@ -107,11 +112,18 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
   if (midi == 46) {
     // (as far as the foot lets it: all the way, unless the foot controller holds it lower: half open)
     const double up = std::max(std::min(next_ >= 0 ? next_ : foot46(), openCap_), 0.5 * restShare());
-    if (foot_ != kOpen) lean();
-    if (foot_ != kOpen || std::fabs(up - height_) > 1e-3) hold(up, 0.5);
-    strokeIn_ = foot_ == kDown ? 0.004 : 0;  // (from closed: as the rims part)
+    if (!hadStroke_) {
+      foot_ = kOpen;
+      height_ = up;
+      h.snapPedal(up);
+      strokeIn_ = 0;
+    } else {
+      if (foot_ != kOpen) lean();
+      if (foot_ != kOpen || std::fabs(up - height_) > 1e-3) hold(up, 0.5);
+      strokeIn_ = foot_ == kDown ? 0.004 : 0;  // (from closed: as the rims part)
+      foot_ = kOpen;
+    }
     strokeVel_ = velocity;
-    foot_ = kOpen;
     liftIn_ = closeIn_ = -1;
   } else if (midi == 42) {
     closeForce_ = 25 + 35 * v;
@@ -165,6 +177,8 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
     // Keeping time with the foot: it comes up again, ready for the next.
     liftIn_ = since42_ > 1.5 ? 0.18 : -1;
   }
+  velHist_[velN_++ % 16] = velocity;
+  hadStroke_ = true;
   next_ = -1;
 }
 

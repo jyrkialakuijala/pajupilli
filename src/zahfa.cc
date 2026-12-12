@@ -16,7 +16,7 @@ SlideMeans slideMeans(const char* nm, bool wind, bool circuit) {
   auto is = [nm](const char* s) { return std::strcmp(nm, s) == 0; };
   if (is("violin") || is("viola") || is("cello") || is("strings") || is("slow-strings") || is("fretless-bass")) m.up = m.down = 200;
   else if (is("choir") || is("voice-oohs")) m.up = m.down = 200;
-  else if (is("fiddle") || is("koto")) m.up = m.down = 100;
+  else if (is("fiddle") || is("koto") || is("shamisen") || is("banjo")) m.up = m.down = 100;
   else if (is("sitar")) m.up = 500;        // (the meend: only pulled, only up)
   else if (is("steel-guitar")) m.up = 200;
   else if (circuit) m.up = m.down = 200;

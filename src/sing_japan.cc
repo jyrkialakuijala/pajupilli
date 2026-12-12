@@ -11,6 +11,7 @@
 #include "knob.h"
 #include "lyrics_ja.h"
 #include "rng.h"
+#include "singernumbers_data.h"
 #include "streams.h"
 
 namespace pajupilli {
@@ -137,10 +138,10 @@ void JapanManner::plan(const std::vector<SungNote>& notes, const std::vector<int
   plan_.assign(size_t(n), Note());
   if (n == 0) return;
   static const double kKob = knob("PJ_JA_KOBUSHI", 1), kKobMs = knob("PJ_JA_KOBUSHI_MS", 1), kKobDepth = knob("PJ_JA_KOBUSHI_DEPTH", 1);
-  static const double kYuri = knob("PJ_JA_YURI", 1), kYuriC = knob("PJ_JA_YURI_C", 70), kYuriHz = knob("PJ_JA_YURI_HZ", 3.6);
-  static const double kShakuri = knob("PJ_JA_SHAKURI", 1), kSob = knob("PJ_JA_SOB", 1), kSobC = knob("PJ_JA_SOB_C", 120), kFall = knob("PJ_JA_FALL", 1);
-  static const double kMinyoVib = knob("PJ_JA_MINYO_VIB", 0.15), kEnkaRest = knob("PJ_JA_ENKA_VIB_REST", 0.6);
-  static const double kEnkaVibC = knob("PJ_JA_ENKA_VIB_C", 70), kEnkaVibHz = knob("PJ_JA_ENKA_VIB_HZ", 5.0), kEnkaVibDelay = knob("PJ_JA_ENKA_VIB_DELAY", 0.4);
+  static const double kYuri = knob("PJ_JA_YURI", 1), kYuriC = knob("PJ_JA_YURI_C", mannerv::PJ_JA_YURI_C), kYuriHz = knob("PJ_JA_YURI_HZ", mannerv::PJ_JA_YURI_HZ);
+  static const double kShakuri = knob("PJ_JA_SHAKURI", 1), kSob = knob("PJ_JA_SOB", 1), kSobC = knob("PJ_JA_SOB_C", mannerv::PJ_JA_SOB_C), kFall = knob("PJ_JA_FALL", 1);
+  static const double kMinyoVib = knob("PJ_JA_MINYO_VIB", mannerv::PJ_JA_MINYO_VIB), kEnkaRest = knob("PJ_JA_ENKA_VIB_REST", mannerv::PJ_JA_ENKA_VIB_REST);
+  static const double kEnkaVibC = knob("PJ_JA_ENKA_VIB_C", mannerv::PJ_JA_ENKA_VIB_C), kEnkaVibHz = knob("PJ_JA_ENKA_VIB_HZ", mannerv::PJ_JA_ENKA_VIB_HZ), kEnkaVibDelay = knob("PJ_JA_ENKA_VIB_DELAY", mannerv::PJ_JA_ENKA_VIB_DELAY);
   static const uint64_t kSeed = uint64_t(std::max(0.0, knob("PJ_JA_SEED", 0))) & 0xff;
   static const bool kLog = knob("PJ_JA_LOG", 0) > 0;
   std::vector<char> first(size_t(n), 0), last(size_t(n), 0);
@@ -323,7 +324,7 @@ double JapanManner::asked(const Note& p, double tin, double len) const {
     const double x = total > room ? room / total : 1.0;
     double t = len - p.kobTail - total * x;
     double before = 0;
-    static const double kGlide = knob("PJ_JA_KOBUSHI_GLIDE_MS", 24) * 1e-3;
+    static const double kGlide = knob("PJ_JA_KOBUSHI_GLIDE_MS", mannerv::PJ_JA_KOBUSHI_GLIDE_MS) * 1e-3;
     if (tin >= t) {
       double now = 0;
       bool in = false;
@@ -364,7 +365,7 @@ float JapanManner::cents(int i, double tin, double len) const {
   const Note& p = plan_[size_t(i)];
   // (the voice comes to an asked pitch with a lag: what is asked runs ahead of what is wanted by the lag's
   // length times how fast the wanted pitch moves)
-  static const double kLead = knob("PJ_JA_LEAD_MS", 10) * 1e-3;
+  static const double kLead = knob("PJ_JA_LEAD_MS", mannerv::PJ_JA_LEAD_MS) * 1e-3;
   const double now = asked(p, tin, len);
   if (kLead <= 0 || (p.kob.empty() && p.yuriWaves == 0)) return float(now);
   const double d = 0.004;
@@ -374,8 +375,8 @@ float JapanManner::cents(int i, double tin, double len) const {
 float JapanManner::breath(int i, double tin, double len) const {
   if (i < 0 || size_t(i) >= plan_.size()) return 1;
   const Note& p = plan_[size_t(i)];
-  static const double kKnotDb = knob("PJ_JA_KNOT_DB", -2.5), kKnotMs = knob("PJ_JA_KNOT_MS", 30);
-  static const double kSobDb = knob("PJ_JA_SOB_DB", 3);
+  static const double kKnotDb = knob("PJ_JA_KNOT_DB", mannerv::PJ_JA_KNOT_DB), kKnotMs = knob("PJ_JA_KNOT_MS", mannerv::PJ_JA_KNOT_MS);
+  static const double kSobDb = knob("PJ_JA_SOB_DB", mannerv::PJ_JA_SOB_DB);
   auto db = [](double d) { return std::exp(std::log(10.0) * d / 20 / 1.5); };  // (the voice's amplitude goes about as pressure^1.5)
   double b = 1;
   if (p.sobC > 0 && tin < p.sobS + 0.08) {

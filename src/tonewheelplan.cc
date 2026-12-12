@@ -77,6 +77,27 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     bool chords = false;
     for (size_t i = 1; i < v.size() && !chords; ++i) chords = v[i]->on - v[i - 1]->on <= together;
     const bool mayPedal = pedalLine < 0 && chords;
+    // Keep a walking/root-fifth bass line on one division (pedals or lower manual) by its range
+    // and continuity, rather than splitting individual notes at C3 / F#2.
+    int bassDiv = TonewheelModel::kLower;
+    if (mayPedal) {
+      double bSum = 0;
+      int bN = 0, bMin = 128;
+      for (size_t i = 0; i < v.size();) {
+        size_t j = i;
+        while (j < v.size() && v[j]->on - v[i]->on <= together) ++j;
+        std::vector<const TonewheelNote*> g(v.begin() + i, v.begin() + j);
+        std::sort(g.begin(), g.end(), [](const TonewheelNote* a, const TonewheelNote* b) { return a->pitch < b->pitch; });
+        if ((g.size() >= 2 && g[0]->pitch <= 55 && g[1]->pitch - g[0]->pitch >= 7) ||
+            (g.size() == 1 && g[0]->pitch <= 55)) {
+          bSum += g[0]->pitch;
+          ++bN;
+          bMin = std::min(bMin, g[0]->pitch);
+        }
+        i = j;
+      }
+      if (bN > 0 && bMin < 48 && (bSum / bN) < 48.0) bassDiv = TonewheelModel::kPedal;
+    }
     int lastSingle = -1, lastDiv = TonewheelModel::kUpper;
     for (size_t i = 0; i < v.size();) {
       size_t j = i;
@@ -84,7 +105,7 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
       std::vector<const TonewheelNote*> g(v.begin() + i, v.begin() + j);
       std::sort(g.begin(), g.end(), [](const TonewheelNote* a, const TonewheelNote* b) { return a->pitch < b->pitch; });
       size_t lo = 0;
-      if (mayPedal && g.size() >= 2 && g[0]->pitch < 48 && g[1]->pitch - g[0]->pitch >= 7) {
+      if (mayPedal && bassDiv == TonewheelModel::kPedal && g.size() >= 2 && g[0]->pitch <= 55 && g[1]->pitch - g[0]->pitch >= 7) {
         plan.division[{g[0]->ch * 128 + g[0]->pitch, g[0]->on}] = TonewheelModel::kPedal;
         ++counts[TonewheelModel::kPedal];
         lo = 1;
@@ -96,12 +117,12 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
         }
       } else if (g.size() - lo == 1) {
         // A single note: the tune keeps its manual while it moves by steps; a leap down into
-        // the low register goes to the lower manual (or, alone and low, the pedals).
+        // the low register goes to the bass division (pedals or lower manual).
         const TonewheelNote* n = g[lo];
         int div;
         if (!chords && mode == 'S') div = TonewheelModel::kUpper;
+        else if (mayPedal && n->pitch <= 55) div = bassDiv;
         else if (lastSingle >= 0 && std::abs(n->pitch - lastSingle) <= 5) div = lastDiv;
-        else if (mayPedal && lo == 0 && n->pitch < 43) div = TonewheelModel::kPedal;
         else div = n->pitch < 55 ? TonewheelModel::kLower : TonewheelModel::kUpper;
         if (div != TonewheelModel::kPedal) { lastSingle = n->pitch; lastDiv = div; }
         plan.division[{n->ch * 128 + n->pitch, n->on}] = div;
@@ -575,7 +596,8 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
   std::string regText;
   std::array<int, 9> finalUpper = r.upper;  // (the upper's registration at the end, after the pauses)
   std::vector<long> resumes;                // (the re-registering pauses: the music resuming after each)
-  {
+  const bool handUpper = std::getenv("PJ_TONEWHEEL_UPPER") != nullptr;
+  if (!handUpper) {
     std::vector<const TonewheelNote*> byOn;
     for (const TonewheelNote& nt : notes) byOn.push_back(&nt);
     std::sort(byOn.begin(), byOn.end(), [](const TonewheelNote* a, const TonewheelNote* b) { return a->on < b->on; });
@@ -929,8 +951,9 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
       }
     }
     // Two more drawbars pulled out through a final chord of 2 s or more (the next in the order of
-    // the pauses'), the chord opening up: not a ballad's, nor on harmony thinned to one foundation.
-    if (style != "ballad" && endDur >= 2.0 && harmonyCx < 0.4 && !dive) {
+    // the pauses'), the chord opening up: not a ballad's, nor on harmony thinned to one foundation,
+    // nor when the drawbars were set by hand.
+    if (!handUpper && style != "ballad" && endDur >= 2.0 && harmonyCx < 0.4 && !dive) {
       static const int kOrder[6] = {3, 5, 4, 8, 7, 6};
       std::array<int, 9> cur = finalUpper;
       int pulled = 0;

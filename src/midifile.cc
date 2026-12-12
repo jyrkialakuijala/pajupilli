@@ -320,7 +320,7 @@ struct Song {
   bool score = false;  // (read from a MusicXML score: src/musicxml.h)
   // Who sings a track's part, as the score says (src/musicxml.h: "pajupilli voice: baritone; octave down"): the voice
   // ("": the singer's choice) and an octave under the written notes.
-  struct VoiceHint { std::string voice; bool octaveDown = false; };
+  struct VoiceHint { std::string voice; bool octaveDown = false; bool choirSection = false; };
   std::map<std::pair<int, uint64_t>, int> hairpinEnd;  // (track, tick) -> the velocity a hairpin reaches at a sung note's end (src/musicxml.cc)
   std::map<int, VoiceHint> voiceHint;
 };
@@ -412,6 +412,15 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
         }
         if (type == 0x01 && n > 19 && p + n <= end && std::string(d.begin() + long(p), d.begin() + long(p + 19)) == "pajupilli hairpin: ")
           song->hairpinEnd[{tr, tick}] = std::atoi(std::string(d.begin() + long(p + 19), d.begin() + long(p + n)).c_str());
+        if (type == 0x01 && n == 23 && p + n <= end && std::string(d.begin() + long(p), d.begin() + long(p + 23)) == "pajupilli choir section")
+          song->voiceHint[tr].choirSection = true;
+        if (type == 0x03 && n > 0 && p + n <= end) {
+          std::string tn(d.begin() + long(p), d.begin() + long(p + n));
+          for (char& c : tn) c = std::isalpha(uint8_t(c)) ? char(std::tolower(uint8_t(c))) : ' ';
+          tn = " " + tn + " ";
+          for (const char* w : {"choir", "chorus", "satb", "chor", "coro"})
+            if (tn.find(std::string(" ") + w + " ") != std::string::npos) song->voiceHint[tr].choirSection = true;
+        }
         if (type == 0x01 && n > 17 && p + n <= end && std::string(d.begin() + long(p), d.begin() + long(p + 17)) == "pajupilli voice: ") {
           const std::string v(d.begin() + long(p + 17), d.begin() + long(p + n));
           Song::VoiceHint& h = song->voiceHint[tr];
@@ -2013,7 +2022,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   static const bool kJazzKit = knob("PJ_KIT_JAZZ", 1) > 0;
   auto kitProg = [&](int program) { return song.xg && orchestraKit(program) ? 0 : program; };
   auto kitOf = [&](int program) {
-    if (orchestraKit(kitProg(program)) || program == 24 || program == 25) return Kit::kStandard;  // (the Orchestra kit, the machines: sticks)
+    if (orchestraKit(kitProg(program)) || program == 24 || program == 25 || program == 26) return Kit::kStandard;  // (the Orchestra kit, the machines: sticks)
     if (brushKitWanted() || kitFor(program) == Kit::kBrush) return Kit::kBrush;
     if (kJazzKit && kitFor(program) == Kit::kJazz) return Kit::kJazz;
     return jazzBand ? Kit::kJazz : Kit::kStandard;
@@ -2030,7 +2039,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (kJazzKit && !jazzBand && kitFor(pr9) == Kit::kJazz && !brushKitWanted())
       std::fprintf(stderr, "  (drums: the file's Jazz kit: the jazz drummer, the brushed snare)\n");
     if (orchestraKit(kitProg(pr9))) std::fprintf(stderr, "  (drums: the file's Orchestra kit: timpani on 41 .. 53, the concert drums)\n");
-    if (pr9 == 24 || pr9 == 25) std::fprintf(stderr, "  (drums: the file's %s kit: the drum machine's circuits, the rest from the Standard kit)\n", pr9 == 25 ? "Analog" : "Electronic");
+    if (pr9 == 24 || pr9 == 25 || pr9 == 26) std::fprintf(stderr, "  (drums: the file's %s kit: the drum machine's circuits, the rest from the Standard kit)\n", pr9 == 26 ? "TR-909" : pr9 == 25 ? "Analog" : "Electronic");
   }
   // With the brushed snare the drummer now and then swirls a brush on a cymbal
   // for a few bars (drumkit.h: planCymbalSwirls): its own held keys on the drum channel.
@@ -2380,7 +2389,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::vector<DrumPlanNote> notes;
     std::vector<size_t> bell;
     int pr[16] = {};
-    auto machine = [](int program) { return (program == 24 || program == 25) && drumMachineKey(program == 25, 56); };
+    auto machine = [](int program) { return (program >= 24 && program <= 26) && drumMachineKey(program >= 25, 56); };
     for (size_t i = 0; i < song.ev.size(); ++i) {
       const Event& e = song.ev[i];
       const int ch = e.status & 15, kind = e.status & 0xf0;
@@ -3110,7 +3119,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             kl.keys.push_back(e.a);
             if (!kl.inst) {
               const int kp = kitProg(pk);
-              kl.inst = kp == 25 ? "analog-kit" : kp == 24 && e.a == 36 ? "electronic-kit" : chosenKick() ? chosenKick() : "jazz-kick";
+              kl.inst = kp >= 25 && kp <= 26 ? "analog-kit" : kp == 24 && e.a == 36 ? "electronic-kit" : chosenKick() ? chosenKick() : "jazz-kick";
             }
           }
           kl.jazz = ks.jazz;
@@ -7139,7 +7148,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // reverberation time, over 4: the oratorio's six parts 41-62 a second, the Passacaglia
       // BWV 582's last variations 52; every other organ piece of the collection 33 or fewer, its
       // trio sonatas 13-18. PJ_ORGAN_DENSE: the threshold in notes a second, 0: always the church.)
+      // (An organ alone stays in the church however dense, the owner 2026-12-12: its music is
+      // written for the church's room, the Passacaglia's last variations too.)
       const double denseAt = knob("PJ_ORGAN_DENSE", 36.0);
+      bool organOnly = true;
+      for (auto& [pid, pp] : parts)
+        if (std::strcmp(pp.inst->family, "organ") != 0) organOnly = false;
       double densest = 0;
       if (denseAt > 0) {
         std::vector<double> ts;
@@ -7154,7 +7168,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (!on.empty() && organIsContinuo(on, company) && organCompanyIsChamber(company)) {
         room = findRoom("hall");
         std::fprintf(stderr, "  (chamber music over an organ's continuo: in the hall, on a positive organ)\n");
-      } else if (denseAt > 0 && densest >= denseAt) {
+      } else if (denseAt > 0 && densest >= denseAt && !organOnly) {
         room = findRoom("concert");
         std::fprintf(stderr, "  (an organ, but dense: %.0f notes a second at the most: in the concert hall, on its organ)\n", densest);
       } else {
@@ -8495,6 +8509,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   // The choir parts that do not sing in sections are one choir (PJ_CHOIR_SHARED, 1; src/choir.cc
   // joinChoir): the aahs, the oohs, the choir pad and the lead voice's few, the same singers.
+  if (dir.style == 1)
+    for (auto& [id, p] : parts)
+      if (id / 128 != 9 && std::strcmp(p.inst->family, "choir") == 0) p.ens->setChoirStyle(1);
   if (knob("PJ_CHOIR_SHARED", 1) > 0) {
     Ensemble* host = nullptr;
     for (auto& [id, p] : parts) {
@@ -9877,6 +9894,17 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   SongClock::get().start = startT;  // (what is printed tells the song's time)
   keysVideoBegin(song.title, song.composer, song.score);
+  // The file's ticks as played (PJ_TICKMAP=FILE: "tick seconds" a line, a note-on's beat as rendered, its
+  // ahead put back; the score video's playhead follows the director's rubato by it: tools/scorevideo.py).
+  if (const char* tm = std::getenv("PJ_TICKMAP"); tm && *tm) {
+    if (FILE* f = std::fopen(tm, "w")) {
+      std::fprintf(f, "# division %d start %.6f\n", song.div, startT);
+      for (const Event& e : song.ev)
+        if ((e.status & 0xf0) == 0x90 && e.b > 0 && (e.status & 0x0f) != 9 && !e.skip && !e.dead)
+          std::fprintf(f, "%llu %.6f\n", (unsigned long long)e.tick, e.t + e.ahead - startT);
+      std::fclose(f);
+    }
+  }
   SlurringBass::recording = keysVideoEnabled();  // (-out_mp4's falling notes: src/keysvideo.h)
   const size_t frames = (size_t(std::max(end - startT, 0.1) * kRate) / kBlock + 1) * kBlock;
   // The song is rendered on its own thread into this buffer; the player (or
@@ -10267,20 +10295,74 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // (intimacy by our own means: the singer in the hall everyone shares, with a microphone close
       // to the voice blended in, PJ_SINGER_NEAR_DB: its direct and early sound that much over what
       // the hall's main microphones have of it, the reverberation as it was)
+      bool choirSec = false;
+      if (auto h = song.voiceHint.find(partTrack); h != song.voiceHint.end()) choirSec = h->second.choirSection;
+      const int secN = choirSec ? std::max(1, int(knob("PJ_CHOIR_SECTION_N", 4))) : 1;
+      if (secN > 1 && harm.empty()) {
+        const std::vector<SungNote>& leadSung = js->sung();
+        for (int r = 1; r < secN; ++r) {
+          std::vector<SungNote> secNotes = notes;
+          Rng rPitch(streamSeed(Stream::kChoirSectionScatter, id, r));
+          Rng rOnset(streamSeed(Stream::kChoirSectionOnset, id, r));
+          const double pitchOffC = rPitch.sym() * 6.0;  // +-6 c spread between singers
+          const double onsetOffS = rOnset.unit() * 0.080;  // 0..80 ms onset scatter
+          for (SungNote& sn : secNotes) {
+            sn.cents += float(pitchOffC);
+            sn.on += onsetOffS;
+            if (sn.off > sn.on + 0.04) sn.off = std::max(sn.on + 0.04, sn.off + onsetOffS * 0.5);
+          }
+          auto h = std::make_unique<JazzSinger>();
+          h->setShift(js->transposed());
+          h->setBassPlace(false, false);
+          h->setSinger(1000 + (id / 128) * 16 + r);
+          h->follow(js);
+          h->setBend(bends);
+          h->setScore(secNotes, others, heard, singStyle);
+          if (!h->hasScore()) continue;
+          harm.push_back(h.get());
+          harmGain.push_back(1.0f);
+          p.harmony.push_back(std::move(h));
+        }
+        (void)leadSung;
+      }
+      const float secScale = harm.empty() || secN <= 1 ? 1.0f : float(1.0 / std::sqrt(double(1 + harm.size())));
       if (harm.empty())
-        p.ens->setLeadFeed([js](float* out, int n) { js->render(out, n); }, p.singerSide, float(std::pow(10.0, (knob("PJ_SINGER_NEAR_DB", 6) + knob("PJ_LATAM_NEAR", 1) * js->latam().m.nearDb) / 20)));
-      else
+        p.ens->setLeadFeed([js](float* out, int n) { js->render(out, n); }, p.singerSide, float(std::pow(10.0, (knob("PJ_SINGER_NEAR_DB", 6) + knob("PJ_LATAM_NEAR", 1) * js->latam().m.nearDb) / 20)),
+                           [js](double* down, double* side) { return js->pose(down, side); },
+                           JazzSinger::chestOn() ? std::function<const float*()>([js] { return js->chestBlock(); }) : std::function<const float*()>());
+      else {
+        // (the chests of all who sing here, summed as their voices are: JazzSinger::chestBlock)
+        auto chest = std::make_shared<std::vector<float>>();
         p.ens->setLeadFeed(
-            [js, harm, harmGain, buf = std::vector<float>()](float* out, int n) mutable {
+            [js, harm, harmGain, secScale, chest, buf = std::vector<float>()](float* out, int n) mutable {
               js->render(out, n);
+              if (secScale != 1.0f) for (int i = 0; i < n; ++i) out[i] *= secScale;
+              const bool withChest = JazzSinger::chestOn();
+              if (withChest) {
+                chest->assign(size_t(n), 0.0f);
+                if (const float* c = js->chestBlock())
+                  for (int i = 0; i < n; ++i) (*chest)[size_t(i)] += secScale * c[i];
+              }
               buf.resize(size_t(n));
               for (size_t r = 0; r < harm.size(); ++r) {
                 harm[r]->render(buf.data(), n);
-                for (int i = 0; i < n; ++i) out[i] += harmGain[r] * buf[size_t(i)];
+                const float g = harmGain[r] * secScale;
+                for (int i = 0; i < n; ++i) out[i] += g * buf[size_t(i)];
+                if (const float* c = withChest ? harm[r]->chestBlock() : nullptr)
+                  for (int i = 0; i < n; ++i) (*chest)[size_t(i)] += g * c[i];
               }
             },
-            p.singerSide, float(std::pow(10.0, (knob("PJ_SINGER_NEAR_DB", 6) + knob("PJ_LATAM_NEAR", 1) * js->latam().m.nearDb) / 20)));
-      say(stderr, "  (channel %d: the lead voice sung by a %s%s%s%s, moved %+d semitones%s; %d of its %d notes outside the voice's range %s; it begins: %s)\n",
+            p.singerSide, float(std::pow(10.0, (knob("PJ_SINGER_NEAR_DB", 6) + knob("PJ_LATAM_NEAR", 1) * js->latam().m.nearDb) / 20)),
+            [js](double* down, double* side) { return js->pose(down, side); },
+            JazzSinger::chestOn() ? std::function<const float*()>([chest] { return chest->empty() ? nullptr : chest->data(); }) : std::function<const float*()>());
+      }
+      if (secN > 1)
+        say(stderr, "  (channel %d: choir section (%d %ss)%s%s, moved %+d semitones%s; %d of its %d notes outside the voice's range %s; it begins: %s)\n",
+            id / 128 + 1, int(1 + harm.size()), js->voiceName(), js->singsWords() ? " in its words, " : "", js->singsWords() ? js->language() : "",
+            js->transposed(), js->shiftAsked() ? " as asked" : "", js->outside(), int(notes.size()), js->range().c_str(),
+            js->weighted().substr(0, tarabTextCut(js->weighted(), std::min<size_t>(js->weighted().find('\n'), 90))).c_str());
+      else
+        say(stderr, "  (channel %d: the lead voice sung by a %s%s%s%s, moved %+d semitones%s; %d of its %d notes outside the voice's range %s; it begins: %s)\n",
           id / 128 + 1, js->voiceName(), js->singsBass() ? " as a plucked bass" : "", js->singsWords() ? " in its words, " : "", js->singsWords() ? js->language() : "",
           js->transposed(), js->shiftAsked() ? " as asked" : "", js->outside(), int(notes.size()), js->range().c_str(),
           js->weighted().substr(0, tarabTextCut(js->weighted(), std::min<size_t>(js->weighted().find('\n'), 90))).c_str());  // (cut between letters, not inside one: src/sing_tarab.h)
@@ -10964,7 +11046,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
               if (hears(id, p) && harmoniumInstrument(*p.inst)) p.ens->all(&Performer::setBreath, 0.5 * e.b / 127.0);
               else if (hears(id, p))
                 for (int q = 0; q < p.ens->size(); ++q) chArm[ch] |= p.ens->player(q).breathController(e.b / 127.0);
-          if (e.a >= 71 && e.a <= 74 && kSoundCtl)  // the sound controllers: the synthesizers' (src/lead.h)
+          if (e.a >= 71 && e.a <= 76 && kSoundCtl)  // the sound controllers: the synthesizers' and drum machines'
             for (auto& [id, p] : parts)
               if (id / 128 == ch && p.ens)
                 for (int q = 0; q < p.ens->size(); ++q) p.ens->player(q).soundController(e.a, e.b);

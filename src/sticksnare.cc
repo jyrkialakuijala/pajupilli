@@ -70,6 +70,7 @@ void StickSnare::stick(int hand, double speed, double r, double theta, double ma
 }
 
 void StickSnare::throwStick(Stick& s, double speed, double r, double theta, double mass) {
+  lastSpeed_ = speed;
   Membrane& b = snare_.batter();
   b.shape(std::min(r, 0.95) * R_, theta, s.phi.data());
   double g = 0;
@@ -220,12 +221,13 @@ float StickSnare::sample() {
   }
   // The contact's click above the batter's top: a force on a light film
   // moves the air at once (rho F / (2 pi sigma r)), heard at the microphones.
-  static const float kClick = float(knob("PJ_SSNARE_CLICK", 1.0));
-  const double top = 4500;
+  static const float kClick = float(knob("PJ_SSNARE_CLICK", 4.0));
+  const double top = 2500;
   const float aC = float(std::exp(-2 * kPi * top * dt_));
   hpC_ = aC * (hpC_ + float(F) - lastC_);
   lastC_ = float(F);
-  const float click = kClick * float(kRho / (2 * kPi * 0.26 * 0.5)) * hpC_;
+  const float spMul = float(std::clamp(lastSpeed_ / 3.5, 0.1, 2.0));
+  const float click = kClick * (spMul * spMul) * float(kRho / (2 * kPi * 0.26 * 0.5)) * hpC_;
   y += rn + click;
   side_ = sd + rnSide;
   if (!std::isfinite(y)) { reset(); return 0; }

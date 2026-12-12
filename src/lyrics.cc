@@ -179,6 +179,15 @@ void german(const std::vector<U>& syl, std::vector<LyricSyl>* out) {
     U rest;
     for (size_t i = 0; i < coda.size(); ++i)
       if (deVowel(coda[i])) { rest = coda.substr(i); coda = coda.substr(0, i); break; }
+    // Keep [n] before ge- in German compounds (eingezogen, angefangen, hingehen, ...).
+    if (coda.size() >= 2 && coda.substr(coda.size() - 2) == decode("ng") && !rest.empty() && rest[0] == 'e') {
+      const U pfx = s.substr(0, v1) + coda.substr(0, coda.size() - 1);
+      if (pfx == decode("ein") || pfx == decode("an") || pfx == decode("hin") ||
+          pfx == decode("un") || pfx == decode("in") || pfx == decode("von")) {
+        coda.pop_back();
+        rest = U(1, 'g') + rest;
+      }
+    }
     if (!fixedQ) {
       const bool open = coda.empty();
       const bool single = coda.size() == 1;
@@ -561,6 +570,50 @@ bool lexicon(const std::vector<U>& syl, LyricLang lang, std::vector<LyricSyl>* o
   }
   if (g.empty()) return false;
   g.back().coda.insert(g.back().coda.end(), pend.begin(), pend.end());
+  if (lang == LyricLang::kItalian) {
+    // 1. Single 'r' is one tap (trill = 0), only doubled 'rr' is trilled.
+    const bool hasDoubleR = whole.find(decode("rr")) != U::npos;
+    if (!hasDoubleR) {
+      for (G& x : g) {
+        for (Sound& s : x.on) if (s.ph == P::R) s.shape.trill = 0;
+        for (Sound& s : x.coda) if (s.ph == P::R) s.shape.trill = 0;
+      }
+    }
+    // 2. Honour written acute/grave accents (é, ó, à, è, ì, ò, ù) as primary stress.
+    auto isAcc = [](char32_t c) {
+      return c == 0xe0 || c == 0xe1 || c == 0xe8 || c == 0xe9 || c == 0xec || c == 0xed || c == 0xf2 || c == 0xf3 || c == 0xf9 || c == 0xfa;
+    };
+    int accIdx = -1, vIdx = 0;
+    for (size_t i = 0; i < whole.size(); ++i) {
+      if (roVowel(whole[i])) {
+        if (isAcc(whole[i])) accIdx = vIdx;
+        ++vIdx;
+      }
+    }
+    if (accIdx >= 0 && accIdx < int(g.size())) {
+      for (G& x : g) x.stress = false;
+      g[size_t(accIdx)].stress = true;
+    } else if (g.size() >= 2) {
+      // 3. Truncated forms ending in -en, -or, -ar, -ir, -er (almen, amor, signor, dolor...): final stress.
+      auto endsWith = [&](const char* sfx) {
+        const U u = decode(sfx);
+        return whole.size() >= u.size() && whole.compare(whole.size() - u.size(), u.size(), u) == 0;
+      };
+      const bool hasStress = std::any_of(g.begin(), g.end(), [](const G& x) { return x.stress; });
+      const bool clitic = g.size() >= 3 && (endsWith("mi") || endsWith("ti") || endsWith("si") || endsWith("ci") ||
+                                            endsWith("vi") || endsWith("lo") || endsWith("la") || endsWith("li") ||
+                                            endsWith("le") || endsWith("ne"));
+      if ((endsWith("men") || endsWith("or") || endsWith("ar") || endsWith("ir")) && whole.size() >= 4) {
+        for (G& x : g) x.stress = false;
+        g.back().stress = true;
+      } else if (clitic) {
+        for (G& x : g) x.stress = false;
+        g[g.size() - 3].stress = true;
+      } else if (!hasStress) {
+        g[g.size() - 2].stress = true;
+      }
+    }
+  }
   const size_t n = syl.size();
   const bool light = n == 1 && (lang == LyricLang::kGerman ? deLight() : lang == LyricLang::kFrench ? frLight() : itLight()).count(whole);
   // French: the mute e the reader drops in speech ("belle" bɛl, "chantent" ʃɑ̃t) is sung where the music gives it a

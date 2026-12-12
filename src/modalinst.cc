@@ -675,11 +675,14 @@ void ModalModel::build1() {
       // (290 Hz with the air, Q ~3: it radiates hard), the higher ones sharp
       // (Q 50..80; Stephey & Moore's list); the 2.2 g bridge on the head's
       // stiffness (~20 kN/m): the 500-800 Hz formant; the bridge hills (3, 5 kHz).
+      // The bridge stands off-centre on the head (as the shamisen's koma, PJ_SHAMISEN_KOMA=8): it meets a heavier
+      // effective mass (PJ_BANJO_HEAD, 8.0) than the centre's 8 g, so the open strings are not pulled 20-33 c flat.
+      static const float hm = float(knob("PJ_BANJO_HEAD", 8.0));
       body({277.0f, 550.0f, 580.0f, 831.0f, 842.0f, 978.0f, 1084.0f, 1320.0f, 1549.0f, 1771.0f, 1991.0f, 600.0f, 3000.0f, 5000.0f},
            {0.0238267f, 0.2f, 0.189655f, 0.158845f, 0.15677f, 0.157464f, 0.142066f, 0.133333f, 0.113622f, 0.0993789f, 0.0883978f, 0.022f, 0.00366667f, 0.0022f},
-           {0.008f, 0.006f, 0.006f, 0.006f, 0.006f, 0.006f, 0.006f, 0.006f, 0.006f, 0.006f, 0.006f, 0.0022f, 0.01f, 0.01f},
-           {1.0f, 0.9f, 0.9f, 0.8f, 0.8f, 0.8f, 0.7f, 0.7f, 0.6f, 0.6f, 0.5f, 0.5f, 0.4f, 0.3f},
-           {0.3f, -0.4f, 0.4f, -0.4f, 0.4f, -0.3f, 0.3f, -0.3f, 0.3f, -0.2f, 0.2f, 0.1f, -0.2f, 0.2f});
+           {0.008f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.0022f * hm, 0.01f * hm, 0.01f * hm},
+           {1.0f * hm, 0.9f * hm, 0.9f * hm, 0.8f * hm, 0.8f * hm, 0.8f * hm, 0.7f * hm, 0.7f * hm, 0.6f * hm, 0.6f * hm, 0.5f * hm, 0.5f * hm, 0.4f * hm, 0.3f * hm},
+           {0.3f * hm, -0.4f * hm, 0.4f * hm, -0.4f * hm, 0.4f * hm, -0.3f * hm, 0.3f * hm, -0.3f * hm, 0.3f * hm, -0.2f * hm, 0.2f * hm, 0.1f * hm, -0.2f * hm, 0.2f * hm});
       gain = 1.0;
       break;
     }

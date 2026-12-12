@@ -10989,8 +10989,8 @@ def russian_lyrics():
 def singer_origins():
     """Who allowed each gesture of the singer's line (SingerDesign.md 3.3, 6.4; 17 step 5): every gesture carries its
     origin. In jazz the play's level moves and a man's vibrato placement are the singer's licence, opened by the style;
-    in the Lied's style the play's moves are said to be outside the licence, and PJ_SINGER_PLAY_LICENCE=1 leaves them
-    out (no licence gesture left); read from PJ_SINGER_ORIGINS before the sound."""
+    in the Lied's style the play is left out by default (no licence gesture left; heard 2026-12-12), and
+    PJ_SINGER_PLAY_LICENCE=0 brings its moves back, said to be outside the licence; read from PJ_SINGER_ORIGINS before the sound."""
     import re
     phrase = [('C', 5, 'la'), ('D', 5, 'la'), ('E', 5, 'la'), ('G', 5, 'la'), ('E', 5, 'la'), ('D', 5, 'la'), ('C', 5, 'la'), (None, 0, None)]
     body = ''
@@ -11016,12 +11016,12 @@ def singer_origins():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, 'lied.musicxml')
         open(path, 'w').write(xml)
-        r = {k: origins(path, env) for k, env in (('jazz', {'PJ_SINGER_STYLE': 'jazz'}), ('lied', {'PJ_SINGER_STYLE': 'romantic'}),
-                                                  ('gated', {'PJ_SINGER_STYLE': 'romantic', 'PJ_SINGER_PLAY_LICENCE': '1'}))}
+        r = {k: origins(path, env) for k, env in (('jazz', {'PJ_SINGER_STYLE': 'jazz'}), ('lied', {'PJ_SINGER_STYLE': 'romantic', 'PJ_SINGER_PLAY_LICENCE': '0'}),
+                                                  ('gated', {'PJ_SINGER_STYLE': 'romantic'}))}
     lic = lambda s: int(m.group(1)) if (m := re.search(r' licence (\d+)', s)) else 0
     ok = (lic(r['jazz']) > 0 and 'not in the licence' not in r['jazz'] and 'convention' in r['jazz']
           and lic(r['lied']) > 0 and 'not in the licence' in r['lied'] and lic(r['gated']) == 0 and 'not in the licence' not in r['gated'])
-    check('singer origins: jazz\'s licence gestures are in its licence; the Lied\'s play is said to be outside it, and PJ_SINGER_PLAY_LICENCE=1 leaves none',
+    check('singer origins: jazz\'s licence gestures are in its licence; the Lied leaves the play out by default; PJ_SINGER_PLAY_LICENCE=0 brings it back, said to be outside it',
           ok, ' | '.join(r.values()))
 
 
@@ -11065,6 +11065,71 @@ def singer_never_vibrato():
             res[name] = (swing(sig, 1.0, 3.6, 440.0), r.stderr.count('vibrato held under'))
     check('singer never vibrato: a style\'s vibrato limit (PJ_SINGER_NEVER_VIB_C 10) keeps a held A4 under 15 cents either side; free, over 20',
           res['never'][0] < 15 and res['free'][0] > 20 and res['never'][1] > 0, f'95th percentile of the swing: free {res["free"][0]:.1f} c, limited {res["never"][0]:.1f} c ({res["never"][1]} notes held under)')
+
+
+def singer_turn():
+    """The singer's turn and nod (SingerDesign.md 11.5, line row 24; 17 step 7): its ring's and air's beams turn with
+    it in the room, phrase by phrase. In a Lied (the classical school, 0.6 as far) the poses go both ways, within 12
+    degrees across and 15 up or down, and the hall's sound differs from the singer's standing still (PJ_SINGER_TURN=0),
+    which says no pose."""
+    import re
+    import numpy as np
+    notes = ''.join(f'<note><pitch><step>{s}</step><octave>4</octave></pitch><duration>4</duration><type>whole</type><lyric><syllabic>single</syllabic><text>{w}</text></lyric></note>'
+                    + ('<note><rest/><duration>2</duration><type>half</type></note>' if i % 2 else '')
+                    for i, (s, w) in enumerate(zip('CEGAFDEC', ('la', 'le', 'li', 'lo', 'la', 'le', 'li', 'lo'))))
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>Lied</work-title></work><part-list><score-part id="P1">'
+           '<part-name>Voice</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key>'
+           '<time><beats>36</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="60"/></direction>'
+           + notes + '</measure></part></score-partwise>')
+    res = {}
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'lied.musicxml')
+        open(path, 'w').write(xml)
+        for name, extra in (('turn', {'PJ_SINGER_TURN_LOG': '1'}), ('still', {'PJ_SINGER_TURN': '0', 'PJ_SINGER_TURN_LOG': '1'})):
+            wav = os.path.join(d, name + '.wav')
+            r = run(['-play', path, '-room', 'hall', '-o', wav], env={'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_STYLE': 'romantic', **extra})
+            poses = [(float(m.group(1)), float(m.group(2))) for m in re.finditer(r'singer turn [\d.]+ s: down ([-+\d.]+), side ([-+\d.]+)', r.stderr)]
+            res[name] = (poses, open(wav, 'rb').read() if os.path.exists(wav) else b'')
+    poses = res['turn'][0]
+    sides = [s for _, s in poses]
+    ok = (len(poses) > 20 and min(sides) < -2 and max(sides) > 2 and max(abs(s) for s in sides) <= 12.5
+          and max(abs(dn) for dn, _ in poses) <= 15.5 and not res['still'][0] and res['turn'][1] != res['still'][1] and len(res['still'][1]) > 100000)
+    check('singer turn: a Lied\'s singer turns both ways within 12 degrees and nods within 15, the hall\'s sound differs from standing still, which says no pose',
+          ok, f'{len(poses)} poses, side {min(sides, default=0):+.1f} .. {max(sides, default=0):+.1f}, down {min((p[0] for p in poses), default=0):+.1f} .. {max((p[0] for p in poses), default=0):+.1f}; still: {len(res["still"][0])} poses')
+
+
+def singer_chest():
+    """The chest a radiator of its own (SingerDesign.md 11.5, "the chest is heard"; 17 step 7; puhuja's
+    setChestApart): the baritone's held low notes carry, beside the mouth's sound, the chest's, some 12 dB under the
+    mouth's at the fundamental (PJ_SINGER_CHEST 4.5), little above 2 kHz; PJ_SINGER_CHEST=0 none. Read from the dry
+    voice with and without it (the difference is the chest's)."""
+    import numpy as np
+    notes = ''.join(f'<note><pitch><step>{s}</step><octave>3</octave></pitch><duration>4</duration><type>whole</type><lyric><syllabic>single</syllabic><text>{w}</text></lyric></note>'
+                    for s, w in zip('CEGEC', ('la', 'lo', 'la', 'lu', 'la')))
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>Lied</work-title></work><part-list><score-part id="P1">'
+           '<part-name>Baritone</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key>'
+           '<time><beats>20</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes><direction><sound tempo="60"/></direction>'
+           + notes + '</measure></part></score-partwise>')
+    sig = {}
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'lied.musicxml')
+        open(path, 'w').write(xml)
+        for name, extra in (('chest', {}), ('none', {'PJ_SINGER_CHEST': '0'})):
+            f = os.path.join(d, name + '.f32')
+            run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')],
+                env={'PJ_PLAY_RINGOUT': '0', 'PJ_SINGER_STYLE': 'romantic', 'PJ_SINGER_DUMP': f, **extra})
+            sig[name] = np.fromfile(f, dtype=np.float32).astype(float) if os.path.exists(f) else np.zeros(1)
+    def lv(x, lo, hi):
+        X = np.abs(np.fft.rfft(x)) ** 2; fr = np.fft.rfftfreq(len(x), 1 / 48000)
+        return 10 * np.log10(X[(fr >= lo) & (fr < hi)].sum() + 1e-30)
+    ok = len(sig['chest']) == len(sig['none']) and len(sig['none']) > 100000
+    low = high = -999.0
+    if ok:
+        c = sig['chest'] - sig['none']
+        low, high = lv(c, 100, 200) - lv(sig['none'], 100, 200), lv(c, 2000, 8000) - lv(sig['none'], 2000, 8000)
+        ok = -16 < low < -8 and high < -60
+    check('singer chest: the baritone\'s chest some 12 dB under the mouth at the fundamental, little above 2 kHz; none at PJ_SINGER_CHEST=0',
+          ok, f'at the fundamental {low:+.1f} dB, 2-8 kHz {high:+.1f} dB')
 
 
 def singer_ornament_licence():
@@ -11510,6 +11575,32 @@ def finnic_singing():
           named(r))
 
 
+def registers_mix():
+    """The mix school's brief low dips (SingerDesign.md 3.5, src/sing_registers.cc, PJ_REG_DIP): a mezzo's line at
+    D5 dipping to F4 for an eighth and up again stays in the head-dominant mix (the thin share held); the same F4 held
+    for a half note at 60 eases into the chest mix; a dip to C4, seven keys under her zone, goes to the chest however
+    short. Read from PJ_REG_LOG with PJ_SINGER_REGISTERS=1, romantic."""
+    def m_of(step, octave, typ, dur):
+        notes = []
+        for st, oc, ty, du in (('D', 5, 'half', 4), ('D', 5, 'half', 4), (step, octave, typ, dur), ('D', 5, 'half', 4)):
+            notes.append(f'<note><pitch><step>{st}</step><octave>{oc}</octave></pitch><duration>{du}</duration><type>{ty}</type>'
+                         '<lyric><syllabic>single</syllabic><text>la</text></lyric></note>')
+        xml = ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>Lied</work-title></work><part-list><score-part id="P1">'
+               '<part-name>Mezzo-soprano</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><key><fifths>0</fifths></key>'
+               '<time><beats>8</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="60"/></direction>'
+               + ''.join(notes) + '</measure></part></score-partwise>')
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'lied.musicxml')
+            open(path, 'w').write(xml)
+            r = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, 'o.wav')],
+                    env={'PJ_PLAY_RINGOUT': '0', 'PJ_SINGER_STYLE': 'romantic', 'PJ_SINGER_REGISTERS': '1', 'PJ_REG_LOG': '1'})
+        ms = [float(x) for x in re.findall(r'\(register: note 2 at [^)]*: m ([0-9.]+)', r.stderr)]
+        return ms[0] if ms else -1.0
+    short, held, deep = m_of('F', 4, 'eighth', 1), m_of('F', 4, 'half', 4), m_of('C', 4, 'eighth', 1)
+    check('registers mix: a mezzo\'s eighth-note dip from D5 to F4 stays in the head mix (its thin share >= 0.8)', short >= 0.8, f'{short:.2f}')
+    check('registers mix: the same F4 held 2 s eases into the chest mix (<= 0.6)', 0 <= held <= 0.6, f'{held:.2f}')
+    check('registers mix: a dip to C4, seven keys under her zone, goes to the chest however short (<= 0.1)', 0 <= deep <= 0.1, f'{deep:.2f}')
+
 def registers_yodel():
     """The registers as mechanisms and the Alpine yodel (src/sing_registers.h, src/puhuja/CHANGES.md 2026-12-08): the
     folds' closed share of the cycle (PUHUJA_STRING_TRACE's area) follows the mechanism (a tenor's A4 in falsetto
@@ -11570,8 +11661,10 @@ def registers_yodel():
     check('yodel: chest on hol, a, ho; falsetto on the leaps up to di, ri; a flip at each change (4), none on the first note',
           got == want and sum(1 for i in m if m[i][2]) == 4 and not m.get(0, ('', 0, True))[2], f'thin by note {got}, flips at {[i for i in sorted(m) if m[i][2]]}')
     r0, rl = out['tune_off'][0], out['lied'][0]
-    check('yodel: PJ_SINGER_YODEL=0, and a Lied\'s words: no register plan, the singer as it was',
-          r0.returncode == 0 and '(registers:' not in r0.stderr and rl.returncode == 0 and '(registers:' not in rl.stderr and 'in its words, German' in rl.stderr,
+    # (since 2026-12-12 a classical style's singer has the mix by default: no yodel's plan is what is checked)
+    noYodel = lambda e: not re.search(r'\(registers: [^)]*a yodel', e)
+    check('yodel: PJ_SINGER_YODEL=0, and a Lied\'s words: no yodel\'s register plan',
+          r0.returncode == 0 and noYodel(r0.stderr) and rl.returncode == 0 and noYodel(rl.stderr) and 'in its words, German' in rl.stderr,
           (re.search(r'in its words, \w+', rl.stderr) or re.search(r'$', '')).group(0))
 
 def soul_manner():
@@ -13084,7 +13177,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singers_together, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

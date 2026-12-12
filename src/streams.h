@@ -270,6 +270,11 @@ enum class Stream : uint16_t {
   kWoodPerc = 260,  // woodperc.h WoodPercPlayer::seed (woodblock, taiko, etc. stroke scatter, by the voice: was (4242 << 32) | s)
   kWindPlayer = 261,  // windplayer.h WindPlayer default rng_ before Player/ReedPlayer/HornPlayer::seed
   kTimpaniPlayer = 262,  // timpani.h TimpaniPlayer::seed (was (7151 << 32) | s)
+  kReedPianoWear = 263,  // reedpiano.cc (the reed piano's per-key scatter)
+  kChoirSectionScatter = 264,  // midifile.cc (worded choir section: per-singer pitch scatter)
+  kChoirSectionOnset = 265,  // midifile.cc (worded choir section: per-singer onset scatter)
+  kSectionHabits = 266,  // stringsect.cc a string section's players' habits of entry (by its first seat in the render; was kEnsembleSpread, one seed for every section)
+  kSingerTurn = 267,  // jazzsinger.cc JazzSinger::turn (the singer's turn and nod into the room by its phrases, by the singer)
 };
 
 }  // namespace pajupilli

@@ -197,7 +197,7 @@ const NoteInfo kEnglishHornNotes[] = {
 };
 const Design kEnglishHornDesign = {kEnglishHornBore, 7, kEnglishHornHoles, 17, kEnglishHornNotes, 3.73, 938.0, false, nullptr, 0, {0.008, 0.0004, 2.4e+07, 2000, 0.9, 0.00015, 0, 1e-05, 4000, 5500, 0, 0.75, 0, 0.5, 0.0001, 0.15, 0.5}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Bassoon, Bb1..G#4
+// Bassoon, Bb1..B4
 // A long narrow cone and a double reed; small holes with long oblique
 // chimneys; flick-key vents for the second register.
 const BorePoint kBassoonBore[] = {
@@ -263,10 +263,23 @@ const NoteInfo kBassoonNotes[] = {
     // shade and one or two holes changed; -note -1..+1 c, tools/reedcheck.py (six velocities, slurs from -7..+7) every
     // one within 20 c. Before, F#4 and up were folded an octave down. Not found so: A#4, C5..E5 (none held); B4
     // (xxxoxoxooxoxoxooxoxoo, +1 c), D5 (xoxoxoxoxxoxooooxoxoo, -2 c) and A4 (xohxxxoxxxoxoxooxoxoo, -14 c, slurs into it
-    // from G#4 and D4 +490..+557 c) held alone, a compass with gaps: still folded, and -play says so.)
+    // from G#4 and D4 +490..+557 c) held alone, a compass with gaps: still folded, and -play says so. A4..B4 since: below.)
     {"xo4xxxxxoxoxoxooxoxoo", 3},  // 66 F#4 (found)
     {"xo4xxxxooxoxoxooxoxoo", 3},  // 67 G4 (found)
     {"xohxxxoooxoxoxooxoxoo", 3},  // 68 G#4 (found)
+    // (A4..B4, 2026-12-12: long fingerings, most holes down and a key or two of the long joint open, with the lower
+    // flick vent open and the first hole shaded, the half-hole's way again, on a high resonance (the sixth peak of the
+    // passive impedance, 35 c flat of the note: the lips take it up). A4 found by -note and the attack among the
+    // fingerings whose passive peaks fall there (-imp), A#4 and B4 by -note over every vent, shade and one or two holes
+    // changed from the note below; then each played apart 32 ways (v20..v127 from silence, after 50 and 200 ms of rest
+    // and after four other notes, slurred into from -1, -2, -3, -7 at v40/80/110 and out of): 0 of 32 off by 20 c each,
+    // A4's slurs from each of D3..G#4 within 12 c, soft A4 and B4 -11..-14 c. A slur into them other than a semitone up
+    // lands on a neighbouring resonance unless the tongue touches the reed (ReedPlayer::leapRing). tools/reedcheck.py
+    // D4..B4: the base's 3 of 100 off (F4's slurs from D#4 and G4, F#4 v20), no new one. In quick -play phrases the
+    // tenor stays fragile, as F#4..G#4 were (25 of 280 notes off by 50 c over D4..B4). C5 and up: none found that held.)
+    {"xohxxxoxxxxoxxxoxoxoo", 6},  // 69 A4 (found)
+    {"xo2xxoxxxxoxxxxoxoxoo", 6},  // 70 A#4 (found)
+    {"xoxxooxxxxoxxxoxxoxoo", 6},  // 71 B4 (found)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn:
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
@@ -1366,7 +1379,7 @@ extern const Instrument kDesigned[] = {
     {"clarinet", -2, 52, 84, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
     {"oboe", 0, 58, 85, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
     {"english-horn", -7, 58, 85, 1.5, 1, 1, 48000, 0, false, false, 0, 0.4, Kind::kDoubleReed, &kEnglishHornDesign, "oboe"},
-    {"bassoon", 0, 34, 68, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
+    {"bassoon", 0, 34, 71, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
     {"duduk", 0, 57, 73, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kDoubleReed, &kDudukDesign, "duduk"},
     {"shawm", 0, 62, 74, 1, 1, 1, 48000, 0, false, false, 0, 0.2, Kind::kDoubleReed, &kShawmDesign, "shawm"},
     {"shehnai", 0, 60, 79, 1, 1, 1, 48000, 0, false, false, 0, 0.25, Kind::kDoubleReed, &kShehnaiDesign, "shehnai"},

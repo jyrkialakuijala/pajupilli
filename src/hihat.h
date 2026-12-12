@@ -73,6 +73,7 @@ class HiHat {
   // this as the rims come within `ease` of each other, and lands the plates at it: a soft chick
   // (HiHatPlayer, PJ_HH_SOFTFOOT).
   void pedal(double open, double speed, double force, double leanX = 0, double leanY = 0, double land = 0, double ease = 1.5e-3);
+  void snapPedal(double open);
   double gap() const;          // the rims' narrowest gap now (m; <= 0: touching)
   double rod() const { return rod_; }  // the rod's height (m; under 0 while it presses the plates together)
   // The rub's law (HiHatSpec::rubExp) while the foot holds the plates near (pressed, resting or

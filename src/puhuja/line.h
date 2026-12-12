@@ -323,6 +323,11 @@ class VocalTractLine {
   void setLungPressure(float ps) { lungPressure_ = ps; }
   float subglottalPressure() const { return pSub_; }
   float output() const { return out_; }  // the radiated sound, anti-aliased
+  // (pajupilli, singing: CHANGES.md 2026-12-12) The chest apart: the trachea's walls' flow, through the tissue's low-pass
+  // at lpHz, differentiated at the output rate as the mouth's is, but not added to output(): chestOutput(), a radiator
+  // of its own under the mouth. Off: nothing computed.
+  void setChestApart(bool on, float lpHz);
+  float chestOutput() const { return chestOut_; }
   const TransmissionLine& oral() const { return oral_; }
   float velumArea() const { return an_; }  // the velum's opening as the nasal branch sees it (cm^2)
   void reseed(uint64_t s) { fixedRng_.reseed(s); }
@@ -440,6 +445,10 @@ class VocalTractLine {
   uint64_t noseSeed_ = 0;
   void ntreeFlows();
   void ntreePressures();
+  // (setChestApart)
+  bool chestApart_ = false;
+  LineLowPass chestLp1_, chestLp2_;
+  float chestAcc_ = 0, chestPrev_ = 0, chestOut_ = 0;
 };
 
 }  // namespace puhuja

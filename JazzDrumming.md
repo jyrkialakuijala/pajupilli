@@ -339,3 +339,4 @@ built yet.
     the right of the head on each triplet (each eighth in straight time), over 0.7 of it, lifted for the rest, on the brush's
     weight. Printed: "(the brushes: a ballad's hands from ... s ...)". Inasent from 8.3 s.
   Listening: `listen/1212/brushes2/{goodbait,carnival,inasent}-{before,after}.wav` (before: these off, 20 degrees).
+  Verdict (2026-12-12): "I like the after for all brushes2 pairs": all kept as defaults.
