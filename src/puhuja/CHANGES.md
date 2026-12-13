@@ -292,7 +292,7 @@ A change with no entry here is a mistake.
   every knob this copy holds equals puhuja's `2cc3587` but these. Here: the singer groups (lead_singer, sing_line,
   singer_styles, singer_chest, singers_together, voice_oohs, singer_turn, finnic_singing, iberian_lyrics) pass, 64
   checks, as before. Listening (30 s, the voice from 2 s): `listen/1213/sync-{gutenacht,hymn}-{old,sync,piriform}.wav`
-  (old: before; sync: as taken; piriform: with upstream's notch). Not yet heard.
+  (old: before; sync: as taken; piriform: with upstream's notch). Heard 2026-12-13: "piriform feels a bit strange, it felt good on speech but here it is strange": the notch stays off in the copy. (Undone the same day: it was in the wrong place for a trained throat, now moved to the tube's top and on again: "2026-12-13: the piriform recesses beside the trained throat's tube".)
 
 ## How it is built
 
@@ -1136,6 +1136,25 @@ closes for a consonant as that one is (it now also opens without a sing tract se
 alternation at that moment. All at 0 (the default): the output is the same sample for sample. Only the planned path
 (singing) reads ring and nasal; speech's interpolated shapes do not. Judged by measurement (the singer's word-level
 delivery, SingerDesign.md 3.5).
+
+### 2026-12-13: the piriform recesses beside the trained throat's tube, not in it
+
+**Why.** puhuja's piriform notch (LINE_PIRIFORM_HZ 4300, _F 4800, a side branch 1.5 cm above the folds; approved on
+speech, "I like the piriform") was first kept off here: in Gute Nacht it took the singer's 2-3.5 kHz down 7.9 dB and in
+Abide with me 11.1 dB. The owner heard it: "piriform feels a bit strange, it felt good on speech but here it is
+strange", "perhaps it was integrated in a wrong way". It was: the trained throat (`setSingTract`, every classical
+singer, both pieces) makes the larynx tube 0.45 cm^2 over 3.2 cm (the man's), so 1.5 cm is inside the tube that makes
+the singer's ring, where a side branch tears into it. The recesses lie beside the tube and open at its top (Dang &
+Honda 1997). The same branch at 3.2 cm (PJ_SINGER_PIRI_HZ 4300, _AT 3.2, _CM3 2) left Gute Nacht's 2-3.5 kHz -0.6 dB
+and 3.5-5 kHz -1.2, the trough speech's notch was made for.
+**What.** `line.h`, `line.cc`: `VocalTractLine::movePiriform(at, female)`, setFemale's piriform (its knobs, now read
+there) at `at` cm; setFemale calls it at LINE_PIRIFORM_AT. `puhuja.cc` `setSingTract`: with a tube length (epiLen)
+and no piriform of the singer's own, the voice's recesses moved to the tube's top. LINE_PIRIFORM_HZ / _F back to
+upstream's 4300 / 4800 (the copy's own 0 of the sync above dropped). Speech and a singer without the trained throat:
+upstream's notch at 1.5 cm, as puhuja. For puhuja: setSingTract is the copy's, so this belongs with it when ported.
+**Judged by.** The bands above: this build renders Gute Nacht band for band as the 3.2 cm test. Listening (30 s, the
+voice from 2 s): `listen/1213/sync-gutenacht-moved.wav` and `sync-hymn-moved.wav` against `sync-*-sync.wav` (no notch)
+and `sync-*-piriform.wav` (the notch inside the tube). Not yet heard.
 
 ## The form of an entry
 

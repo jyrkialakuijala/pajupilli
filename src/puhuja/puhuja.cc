@@ -2649,6 +2649,8 @@ void Synth::setSingTract(const SingTract& s) {
   singOn_ = s.epiArea > 0 || s.epiLen > 0 || s.hypoArea > 0 || s.hypoLen > 0 || s.rootArea > 0 || s.velum > 0;
   singVelum_ = s.velum / std::max(param("LINE_VELUM", 6.5493828f), 1e-3f);
   if (tract_ == Tract::Line && s.piriHz > 0) line_.setPiriform(s.piriHz, s.piriCm3, s.piriNeck, s.piriQ, s.piriAt);
+  // (CHANGES.md 2026-12-13) else the voice's own recesses (LINE_PIRIFORM_HZ) beside the trained tube's top, not inside it
+  else if (tract_ == Tract::Line && s.epiLen > 0) line_.movePiriform(s.epiLen, female_);
 }
 
 void Synth::setCarrier(Carrier c) {
