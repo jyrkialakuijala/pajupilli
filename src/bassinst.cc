@@ -387,7 +387,7 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   // PJ_GUT_STRINGS: -1 by the era, 0 never, 1 always.
   static const int kGut = int(knob("PJ_GUT_STRINGS", -1));
   if (bowed_ && (kGut > 0 || (kGut < 0 && pieceEra() == 1)))
-    if (const BassString* g = baroqueGutStrings(bass_.spec())) bass_.restring(*reinterpret_cast<const BassString(*)[4]>(g), true);
+    if (const BassString* g = baroqueGutStrings(bass_.spec())) bass_.restring(g, true);
 }
 
 void BassModel::resetAir() {
@@ -1402,8 +1402,204 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   sinceAny_ = 0;
 }
 
+// The release (the owner, 2026-12-13: "cello: perhaps roll the finger a little higher pitch when releasing string: that
+// way the pitch doesn't end in the end of the note when the bow removes its pressure giving tension to the string?").
+// Bowed, a stopped string sounds at the bow's pitch: the stick-slip holds its overtones in one series, above the
+// string's own the more the hair grips and the bigger the swing (its stretch, PJ_BASS_TMOD). As the hair's weight goes
+// (~20 ms after the bow is lifted) it rings at its own: each overtone at its mode's pitch as the bridge and the body
+// pull it, its stiffness's stretch heard, the swing's going as it dies. Measured (tools/releasedrift.py: dry, vibrato
+// off, the open strings' sympathy off, the heard pitch over 30 .. 250 ms after the bow against its last 0.35 s): the
+// cello's low stopped notes fall flat, more the louder (E2 5 c at v40, 9 at v80, 15 at v120; B2 1, 5, 10; C#2-B2 6.7 c
+// on average, C3-B3 4.9); from E4 up hardly at all, a few cents either way (A4 rings 6 c sharp: a body mode near it
+// rings on at its own pitch). The high register does not sag here; the low one does. What a player does about it,
+// with the left hand:
+//   - PJ_RELEASE_HAND (1; 0: as before): the hand after the bow has left as PJ_STRING_VIB_AFTER meant it, its vibrato
+//     fading on around where the note was and the ear's finger (intone) kept, till the finger leaves the string; the
+//     key is let go before the bow leaves, so the hand stood still where the vibrato happened to be (on average where
+//     the note was, but up to 30 c off on one note: the cello's D5 30 c flat).
+//   - PJ_RELEASE_ROLL (0 .. 1): the finger rolls towards the bridge as the ring falls, or back where it goes sharp,
+//     by ear: the player hears the note against where the finger stands, under the bow (its period against the
+//     string's tuned fundamental) and once the hair is off (its first six partials, each against that many times the
+//     fundamental, weighted by its energy, over ~60 ms), and rolls by the difference; ahead of the ear, as the bow
+//     leaves, by what it knows: the bowed note's height over the finger, less its overtones' own stretch (the string's
+//     stiffness) and how the bridge and the body pulled the key the last time it was let go; a cent or two not
+//     chased. The vibrato and the roll move the finger and what it is heard against alike; a ringing tone (an open
+//     string's harmonic ringing along) and a body mode ringing on are not the finger's, and not heard as it. The
+//     violin's and the viola's low notes fall as the cello's (their lowest octave 8.6 and 12.7 c on average at v40 and
+//     v120, now 1.8 and 5.6); the double bass's ring does not, and it rolls only with its player's ear
+//     (PJ_STRING_EAR_BASS).
+//   - PJ_RELEASE_VIBBIAS (0 .. 1): the vibrato ringing on after the bow is widened on the side the ring falls from
+//     (its upper half for a flat-falling ring), its mean moved by what that can (the half at most doubled: the width
+//     / pi); with the roll on, the roll takes the rest.
+//   - PJ_RELEASE_LHEASE (0 .. 1): the finger's press eases as the bow lightens (against the note's most force) and as
+//     it leaves: the flesh's share of the stopped string's losses less by up to PJ_RELEASE_LHEASE_MAX (0.5) of it,
+//     the string not pinned dull under it (Bass::setFingerEase): the ring's high partials die slower, its pitch as it
+//     was.
+// Open strings and harmonics have no finger: none of it acts on them.
+static bool relHand() {
+  static const bool k = knob("PJ_RELEASE_HAND", 1) > 0;
+  return k;
+}
+static double relRoll() {
+  static const double k = std::clamp(knob("PJ_RELEASE_ROLL", 1), 0.0, 1.0);
+  return k;
+}
+static double relBias() {
+  static const double k = std::clamp(knob("PJ_RELEASE_VIBBIAS", 1), 0.0, 1.0);
+  return k;
+}
+static double relEase() {
+  static const double k = std::clamp(knob("PJ_RELEASE_LHEASE", 1), 0.0, 1.0) * std::clamp(knob("PJ_RELEASE_LHEASE_MAX", 0.5), 0.0, 0.9);
+  return k;
+}
+static bool releaseOn() {
+  static const bool k = relHand() || relRoll() > 0 || relBias() > 0 || relEase() > 0;
+  return k;
+}
+
+// (each block of a bowed string: a new note's press firm again; where it may roll, the ear on it: from 0.15 s in, the
+// bowed note's pitch against the finger, its releases from the hair (one a period) counted against the turns of the
+// string's tuned fundamental over the same time, >= 0.12 s at a time (the vibrato's and the ear's own moves in both
+// alike); the last two such spans' mean kept)
+void BowPlayer::releaseTrack(int s) {
+  Bass& b = m_.bass();
+  Release& r = rel_[s];
+  if (r.key != key_[s]) {
+    r.key = key_[s];
+    r.forcePk = 0;
+    r.looked = r.have = r.anchor = false;
+    b.setFingerEase(s, r.ease = 0);  // (and the last ring's ease let go)
+  }
+  // (the double bass's player tunes by ear only with PJ_STRING_EAR_BASS, and so rolls only then: its ring measured
+  // 1 .. 5 c sharper with the roll, tools/releasedrift.py)
+  static const bool kBassEar = knob("PJ_STRING_EAR_BASS", 0) > 0;
+  r.listen = (relRoll() > 0 || relBias() > 0) && key_[s] > open_[s] && !harm_[s] &&
+             (kBassEar || std::strcmp(inst_.name, "contrabass") != 0);
+  if (!r.listen) return;
+  const double t = b.stepClock(), f = b.tunedHz(s);  // (f: as it was over the block just played)
+  const unsigned n = b.releases(s);
+  if (!r.looked) {
+    r.looked = true;
+    r.clk = t, r.phi = 0, r.lastR = n;
+    return;
+  }
+  if (n != r.lastR) {
+    const double tr = b.releaseAt(s), phr = r.phi + f * (tr - r.clk);
+    if (since_[s] > 0.15) {
+      if (r.anchor && tr - r.anchorT >= 0.12 && phr > r.anchorPhi) {
+        const double x = 1200 * std::log2(double(n - r.anchorR) / (phr - r.anchorPhi));
+        if (std::fabs(x) < 40) r.bow = r.have ? 0.5 * (r.bow + x) : x, r.have = true;  // (not a double slip's count)
+      }
+      if (!r.anchor || tr - r.anchorT >= 0.12) r.anchor = true, r.anchorR = n, r.anchorT = tr, r.anchorPhi = phr;
+    }
+    r.lastR = n;
+  }
+  r.phi += f * (t - r.clk);
+  r.clk = t;
+}
+
+// (the ring heard once the hair is off: each of the string's first six modes, both ways, by how fast its swing turns
+// against where it is tuned; its cents against that many times the tuned fundamental (its stiffness's stretch heard, as
+// the bridge's and the body's pull and the swing's own stretch are), weighted by its energy; a running mean from the
+// hair's leaving, ~60 ms on (a mode by itself: the beat of its two ways or of string and body is no pitch to follow))
+void BowPlayer::releaseHear(int s, double bdt) {
+  constexpr int K = Release::kModes;
+  Release& r = rel_[s];
+  float zr[2 * K], zi[2 * K], w[2 * K];
+  m_.bass().modes(s, K, zr, zi, w);
+  if (r.span > 0) {
+    const double e = std::max(1 - std::exp(-bdt / 0.06), bdt / (r.span + bdt));
+    double num = 0, den = 0;
+    for (int d = 0; d < 2; ++d)
+      for (int k = 0; k < K; ++k) {
+        const int i = d * K + k;
+        // (z now against z then, turned back by the tuned rate: what is left, its excess)
+        const double pr = double(zr[i]) * r.zr[i] + double(zi[i]) * r.zi[i], pi = double(zi[i]) * r.zr[i] - double(zr[i]) * r.zi[i];
+        const double rot = w[i] * bdt, qr = pr * std::cos(rot) - pi * std::sin(rot), qi = pr * std::sin(rot) + pi * std::cos(rot);
+        const double p = double(zr[i]) * zr[i] + double(zi[i]) * zi[i];
+        if (p <= 0 || w[d * K] <= 0) continue;
+        const double weff = w[i] - std::atan2(qi, qr) / bdt;
+        const double c = 1200 * std::log2(std::max(1e-3, weff / ((k + 1) * double(w[d * K]))));
+        r.c[i] += e * (p * c - r.c[i]);
+        r.p[i] += e * (p - r.p[i]);
+        num += r.c[i], den += r.p[i];
+      }
+    if (den > 0) r.heardC = num / den, r.heard = true;
+  }
+  r.span += bdt;
+  std::copy(zr, zr + 2 * K, r.zr);
+  std::copy(zi, zi + 2 * K, r.zi);
+}
+
+// (the finger's press under the bow: eased as the force falls from the note's most, ~50 ms behind it)
+void BowPlayer::releaseEase(int s, double force, double bdt) {
+  Release& r = rel_[s];
+  if (key_[s] <= open_[s] || harm_[s] || r.key != key_[s]) return;
+  r.forcePk = std::max(r.forcePk, force);
+  const double to = since_[s] < 0.15 || r.forcePk <= 0 ? 0.0 : relEase() * std::clamp(1 - force / r.forcePk, 0.0, 1.0);
+  r.ease += (1 - std::exp(-bdt / 0.05)) * (to - r.ease);
+  m_.bass().setFingerEase(s, r.ease);
+}
+
+// (the string ringing on under the finger after the bow: the bend, the vibrato `own` and its width `amp`, cents)
+double BowPlayer::releaseRing(int s, double own, double amp, double bdt) {
+  Bass& b = m_.bass();
+  Release& r = rel_[s];
+  // (the bow's leaving, an S over its time: what the ease follows)
+  const double u = std::clamp(offT_[s] / (r.ringRise + 0.005), 0.0, 1.0), w = u * u * (3 - 2 * u);
+  if (offT_[s] <= r.ringRise) r.span = 0, r.heard = false;  // (the hair still leaving: the string's slips stumble)
+  else if (r.listen && r.have) releaseHear(s, bdt);
+  if (r.have && r.heard && r.listen && b.stopped(s)) {
+    // (the hand knows the ring goes to where the finger stands, its overtones each at its own (the string's stiffness,
+    // Release::stiff), give or take how the bridge and the body pulled this key the last time: it rolls by the bowed
+    // note's height over that as the swing settles (~40 ms); the ear has the ring once the hair is off (while it
+    // leaves the string's slips stumble), and takes over ~30 .. 100 ms later; ~0.15 .. 0.3 s in, the pull heard is
+    // kept for the next time; the hand ~30 ms behind, 20 c at most)
+    const int k = std::clamp(r.key, 0, 127);
+    const double ahead = (r.bow - r.stiff - ringOwn_[k]) * (1 - std::exp(-offT_[s] / 0.04));
+    const double ear = std::clamp((offT_[s] - r.ringRise - 0.03) / 0.07, 0.0, 1.0);
+    // (a cent or two is not chased: x^3 / (x^2 + 2^2), the most of a larger fall)
+    const double x = ahead + ear * (r.bow - r.heardC - ahead), to = x * x * x / (x * x + 4);
+    r.drift += (1 - std::exp(-bdt / 0.03)) * (std::clamp(to, -20.0, 20.0) - r.drift);
+    if (offT_[s] > 0.15 && offT_[s] < 0.3) r.own += r.heardC * bdt / 0.15;
+    else if (offT_[s] >= 0.3 && offT_[s] - bdt < 0.3) {
+      ringOwn_[k] = std::clamp(r.own - r.stiff, -30.0, 30.0);
+      static const bool kLog = std::getenv("PJ_RELEASE_LOG") != nullptr;  // (tests)
+      if (kLog) std::fprintf(stderr, "release ring: key %d string %d bowed %+.2f c ring %+.2f c (stiffness %+.2f)\n", r.key, s, r.bow, r.own, r.stiff);
+    }
+  }
+  double bias = 0;
+  if (relBias() > 0 && amp > 0.5) {
+    bias = relBias() * std::copysign(std::min(std::fabs(r.drift), amp / M_PI), r.drift);
+    if (own * r.drift > 0) own *= 1 + M_PI * std::fabs(bias) / amp;
+  }
+  if (relEase() > 0) b.setFingerEase(s, r.ease + w * (relEase() - r.ease));
+  const double base = relHand() ? aimBase_[s] + r.ringTone + own : r.ringBend;
+  return base + relRoll() * (r.drift - bias);
+}
+
 void BowPlayer::lift(int s) {
   Bass& b = m_.bass();
+  if (on_[s] && releaseOn()) {  // (what the bow leaves: the ear's finger, the bend as it was, the bow's time to leave)
+    Release& r = rel_[s];
+    r.drift = r.own = 0;
+    {  // (the ring's overtones each at its own: as tuned, against that many times the fundamental, by their energy now)
+      constexpr int K = Release::kModes;
+      float zr[2 * K], zi[2 * K], w[2 * K];
+      b.modes(s, K, zr, zi, w);
+      double num = 0, den = 0;
+      for (int d = 0; d < 2; ++d)
+        for (int i = 0; i < K; ++i) {
+          const double e = double(zr[d * K + i]) * zr[d * K + i] + double(zi[d * K + i]) * zi[d * K + i];
+          if (w[d * K] > 0 && w[d * K + i] > 0) num += e * 1200 * std::log2(w[d * K + i] / ((i + 1) * double(w[d * K]))), den += e;
+        }
+      r.stiff = den > 0 ? num / den : 0.0;
+    }
+    r.ringTone = tone_[s];
+    r.ringRise = std::clamp(0.7 * release_, 0.015, 0.4);
+    static const bool kLog = std::getenv("PJ_RELEASE_LOG") != nullptr;  // (tests)
+    if (kLog) std::fprintf(stderr, "release: key %d string %d heard %+.2f c%s\n", r.key, s, r.bow, r.have ? "" : " (not heard)");
+  }
   on_[s] = false;
   sinceOff_ = 0;
   if (ds_[s]) dropStop(s);
@@ -2690,12 +2886,29 @@ void BowPlayer::render(float* out, int n) {
         // vibrato, fading over PJ_STRING_VIB_AFTER s (0: frozen where it was, as before).
         static const double kAfter = knob("PJ_STRING_VIB_AFTER", 0.35);
         offT_[s] += bdt;
-        if (kAfter > 0 && handVib_[s] > 0 && key_[s] > open_[s] && !harm_[s] && offT_[s] < 5 * kAfter) {
+        if (releaseOn()) {
+          // (the finger still on the string the bow left, till it leaves it (Bass::stopped): its key as last stopped,
+          // the key itself let go already; PJ_RELEASE_HAND 0: the key, as before, so the hand stood where the vibrato
+          // left it)
+          const bool finger = (relHand() ? fingerKey_[s] > open_[s] && b.stopped(s) : key_[s] > open_[s]) && !harm_[s];
+          if (finger) {
+            const bool shake = kAfter > 0 && handVib_[s] > 0 && offT_[s] < 5 * kAfter;
+            const double amp = shake ? kVibOwn * b.spec().vibNat * std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s))) *
+                                           vib_.depthMul * handVib_[s] * std::exp(-offT_[s] / kAfter) : 0.0;
+            b.bend(s, releaseRing(s, shake ? amp / vib_.depthMul * vib : 0.0, amp, bdt));
+          } else {
+            rel_[s].listen = false;  // (the finger off: nothing to roll, the ear off the string)
+          }
+        } else if (kAfter > 0 && handVib_[s] > 0 && key_[s] > open_[s] && !harm_[s] && offT_[s] < 5 * kAfter) {
           const double own = kVibOwn * b.spec().vibNat * std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s))) * vib *
                              handVib_[s] * std::exp(-offT_[s] / kAfter);
           b.bend(s, aimBase_[s] + own + tone_[s]);
         }
         continue;
+      }
+      if (releaseOn()) {
+        if (offT_[s] > 0) rel_[s].key = -2;  // (the string bowed anew after ringing: a note of its own, the same key or not)
+        releaseTrack(s);
       }
       offT_[s] = 0;
       strokeT_[s] += bdt;
@@ -3027,7 +3240,9 @@ void BowPlayer::render(float* out, int n) {
         dRise[s] = rise;
       } else {
         static const double kTrattoF = knob("PJ_LEGNO_TRATTO_F", 0.12);  // (tratto: the wood's grip, x the hair's force)
-        b.bow(s, dir_ * speed, (legno_ == 1 ? kTrattoF : 1.0) * b.bowForce(s, speed, dist, pressure, harmN_[s]), dist, rise, std::max(0.004, kLead * rise));
+        const double force = (legno_ == 1 ? kTrattoF : 1.0) * b.bowForce(s, speed, dist, pressure, harmN_[s]);
+        b.bow(s, dir_ * speed, force, dist, rise, std::max(0.004, kLead * rise));
+        if (relEase() > 0) releaseEase(s, force, bdt);
         if (fall_[s] > 0) b.tap(s, fall_[s], 0.004 * (b.openLength(s) / 0.33), 0.0, true), fall_[s] = 0;  // (the bow set on: a pluck kept)
         speed_[s] = speed;
         dist_[s] = dist;
@@ -3079,6 +3294,7 @@ void BowPlayer::render(float* out, int n) {
       aimCents_[s] = cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + (hears ? earCents_ : 0.0) + dsPure_[s] + detune + lean;
       aimBase_[s] = aimCents_[s] - cents - own;
       b.bend(s, key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] : 0.0);
+      rel_[s].ringBend = key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] : 0.0;
     }
     // A double stop's bow: one stick, drawn at one speed (the mean of what each note's dynamics,
     // swell and the arm's drift ask), at one distance from the bridge (between theirs, their geometric

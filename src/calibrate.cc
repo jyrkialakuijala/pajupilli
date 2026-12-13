@@ -56,7 +56,7 @@ thread_local int tForceFing = -1;
 // control alone.
 double tryNote(const Instrument& inst, int midi, double cover, double press, double a4, double dyn = 0.5,
                double jet = 1, double* wobble = nullptr, double tol = 150, bool keyed = false, int restruck = 0,
-               unsigned seed = 0) {
+               unsigned seed = 0, int from = -1) {
   Voice v(inst);
   if (seed) v.seed(seed);  // (another player of the pool: its own breath noise)
   Performer& pl = v.player();
@@ -92,7 +92,15 @@ double tryNote(const Instrument& inst, int midi, double cover, double press, dou
     pl.noteOff(midi);
     v.render(x.data(), std::min(n, e));
   }
+  // (from: the note slurred into out of that one, held 0.4 s at its design's settings, as a piece
+  // reaches it: the player's own way of the slur, the tongue's touch with it where it takes one)
+  if (from >= 0) {
+    std::vector<float> y(int(0.4 * kFs));
+    pl.noteOn(from, vel);
+    v.render(y.data(), int(y.size()));
+  }
   pl.noteOn(midi, vel);
+  if (from >= 0) pl.noteOff(from);
   v.render(x.data(), n);
   if (const char* dir = std::getenv("PJ_TRYDUMP")) {  // (a trial's sound: DIR/try-NAME-M-COVER-PRESS-JET.f32, mono float at kFs)
     char path[512];
@@ -828,6 +836,19 @@ static double playReed(const Instrument& inst, int m, double a4, double cv, doub
     for (int s = 1; s <= kSeeds; ++s) {
       double wob = 1;
       const double c = tryNote(inst, m, cv, press, a4, d, 1, &wob, kReedTol + 10, true, 2, unsigned(s));
+      if (std::isnan(c) || wob > kSteady) return NAN;
+    }
+  // ... and slurred into from the note above (PJ_CAL_TOUCHED, 1; 0: not, as before 2026-12-13), on the
+  // clarinet's clarion and over: a setting that speaks from every attack can still fall to the
+  // fingering's first mode when the note is reached out of a sounding one. Its Bb5 learned at the
+  // breath x1.15 (lips x0.56) spoke from the key, but slurred into from any note above it, the
+  // tongue's touch out of the altissimo with it (leapRing), it fell to the twelfth below in 18 of
+  // 408 (tools: -seq, four players); learned on x1.30, as every other start ring had it, in none.
+  static const bool kTouched = knob("PJ_CAL_TOUCHED", 1) > 0;
+  if (kTouched && std::strcmp(inst.family, "clarinet") == 0 && m + 1 <= inst.hi + inst.transpose)
+    if (const NoteInfo* ni = inst.design ? noteInfo(inst, m) : nullptr; ni && ni->harmonic >= 2) {
+      double wob = 1;
+      const double c = tryNote(inst, m, cv, press, a4, d, 1, &wob, kReedTol + 10, false, 0, 0, m + 1);
       if (std::isnan(c) || wob > kSteady) return NAN;
     }
   return worst;

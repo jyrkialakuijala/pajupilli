@@ -428,6 +428,27 @@ class BowPlayer : public BassPlayer {
   double bellOld_ = 0;  // (the stroke's bell shape by the era: 1 Baroque, PJ_BELL_CLASSICAL Classical, 0 else)
   double handVib_[4] = {}, offT_[4] = {}, aimBase_[4] = {}; double handSince_ = 1e9;  // (each string's vibrato depth, s since its bow left, its pitch
                                                              // less the vibrato: the hand shaking on after the note)
+  // The release (PJ_RELEASE_HAND, _ROLL, _VIBBIAS, _LHEASE: BowPlayer::lift): each string's note followed (its key, its
+  // most force, the finger's press eased), the ear on it (under the bow: the releases counted from an anchor, the turns
+  // of the tuned fundamental; after it: the first modes' last phasors, each mode's cents x energy and energy, and their
+  // mean, cents) and what it keeps: the note as heard under the bow, the roll, the ring heard over 0.15 .. 0.3 s, its
+  // overtones' own stretch (cents), the ear's finger, the bend as it was, the bow's time to leave
+  struct Release {
+    static constexpr int kModes = 6;
+    int key = -1;
+    bool listen = false, looked = false, have = false, anchor = false, heard = false;
+    unsigned lastR = 0, anchorR = 0;
+    double clk = 0, phi = 0, anchorT = 0, anchorPhi = 0;
+    float zr[2 * kModes] = {}, zi[2 * kModes] = {};
+    double c[2 * kModes] = {}, p[2 * kModes] = {}, heardC = 0, span = 0;
+    double bow = 0, forcePk = 0, ease = 0, drift = 0, own = 0, stiff = 0, ringTone = 0, ringBend = 0, ringRise = 0.02;
+  };
+  Release rel_[4];
+  double ringOwn_[128] = {};  // (how the bridge and the body pulled each key's ring the last time it was let go, cents)
+  void releaseTrack(int s);
+  void releaseHear(int s, double bdt);
+  void releaseEase(int s, double force, double bdt);
+  double releaseRing(int s, double own, double amp, double bdt);
   // A practised slur (src/slurs.h, read for the bow: the left hand's speed; the bow's speed,
   // pressure and place at the change; a crossing's overlap and the new string's pick-up).
   bool slurWay(int from, int to, int velocity, double sounded);

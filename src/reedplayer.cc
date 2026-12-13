@@ -340,7 +340,13 @@ double ReedPlayer::leapRing(int from, int to, double gap) const {
   // (Out of the altissimo, its third resonance, the same at any step down: slurred from written C#6 to C6 the
   // column stayed between the two, -184 c, for the whole note.)
   if (from - to <= 12 && a->harmonic < 3) return 0;
-  return std::max(0.0, kT - gap);
+  // (Tongued again after a rest, the gap does not shorten it below the keys' travel (PJ_CLAR_LEAPKEYS, s; 0: as
+  // before 2026-12-13): the fingers move when the note comes, not in the rest, and the tongue that left the reed
+  // at once set the column going on a fingering still on its way down from the altissimo. The clarion's A5 and
+  // Bb5 re-tongued 0.06-0.4 s after a note of the altissimo sounded their twelfth below in 40 of 756 (-play, dry,
+  // v40, v64, v100), with it in none; 5 ms as without, 10 ms and over none: a key's spring takes 16 ms.)
+  static const double kKeys = knob("PJ_CLAR_LEAPKEYS", 0.02);
+  return std::max(gap > 0 ? kKeys : 0.0, kT - gap);
 }
 
 // The skilled start's ring of the column (ReedParams::prime), the design's; and the clarinet's on the notes of
@@ -484,13 +490,20 @@ void ReedPlayer::applyNote(Attack a) {
   const int fromLo = note_ - (inst_.lo + inst_.transpose);
   const bool unpractised = kPlain && fromLo >= 0 && fromLo <= 4 && fromLo != 2 && std::strcmp(inst_.name, "baritone-sax") == 0;
   bool started = !bag_ && !ringing_ && !unpractised && attackGesture(inst_.name, note_, startDyn, &ag);
-  // (... and out of the note before, as practised for the interval: tools/slurs.py tongued)
-  if (!bag_ && !ringing_ && !unpractised && toneGesture(inst_.name, toneFrom_, note_, startDyn, toneGap_, &tone)) {
+  // (... a tongued leap down out of the clarinet's clarion, into the bassoon's tenor: the tongue on the reed till the column is still)
+  const double leap = a != kSlur && !ringing_ && toneFrom_ >= 0 ? leapRing(toneFrom_, note_, toneGap_) : 0;
+  // (... and out of the note before, as practised for the interval: tools/slurs.py tongued. Not the clarinet's leap
+  // out of the altissimo by the interval's general row (PJ_CLAR_LEAPTONES, 0; 1: as before 2026-12-13): no key over
+  // its Bb5 was practised, and the general row is the old compass's way: the leap of a sixth down's (release x1.8, the
+  // breath -30 % at the start) let Bb5 after G6 fall to its twelfth below at every start of a phrase alone (v64).)
+  static const bool kLeapTones = knob("PJ_CLAR_LEAPTONES", 0) > 0;
+  const NoteInfo* fromInfo = leap > 0 ? info(toneFrom_) : nullptr;
+  const bool leapPlain = !kLeapTones && fromInfo && fromInfo->harmonic >= 3 && std::strcmp(inst_.family, "clarinet") == 0;
+  if (!bag_ && !ringing_ && !unpractised && !leapPlain && toneGesture(inst_.name, toneFrom_, note_, startDyn, toneGap_, &tone)) {
     addTone(&ag, tone);
     started = true;
   }
-  // (... a tongued leap down out of the clarinet's clarion, into the bassoon's tenor: the tongue on the reed till the column is still)
-  if (a != kSlur && !ringing_ && toneFrom_ >= 0) tongueClosed_ = std::max(tongueClosed_, leapRing(toneFrom_, note_, toneGap_));
+  if (leap > 0) tongueClosed_ = std::max(tongueClosed_, leap);
   toneFrom_ = -1;  // (a slur's touch of the tongue, or a note from the stack, is not one)
   if (started) {
     tongueRelease_ *= ag.release;

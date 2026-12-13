@@ -933,7 +933,7 @@ void Bass::vary(unsigned seat) {
   body_.prepare();
 }
 
-void Bass::restring(const BassString (&strings)[4], bool stopStiff) {
+void Bass::restring(const BassString* strings, bool stopStiff) {
   stopStiff_ = stopStiff;
   for (int s = 0; s < kStrings; ++s) {
     // PJ_BASS_OLDGUT (0..1): plain gut as on 1950s records, where the
@@ -1036,7 +1036,11 @@ void Bass::tune(Str& s) {
     // nut, shines and a stopped one less so.)
     static const double kFingerHi = knob("PJ_FINGER_HI", 15);
     const double fingerHi = s.stopped ? kFingerHi * std::pow(f / 4000, 2) : 0.0;
-    const double loss = ((d.loss0 + d.loss1 * highLoss * fastPow(k, 1.2)) * (s.stopped ? 1.2 : 0.7) + (s.stopped ? 0.3 + 0.12 * k : 0.0) + fingerHi) *
+    // (the finger's own part, its flesh: the stopped string's 0.2 of the string's losses over the open one's, the 0.3 +
+    // 0.12 k and the highs; a share of it let go as the press eases, setFingerEase)
+    const double own = d.loss0 + d.loss1 * highLoss * fastPow(k, 1.2);
+    const double loss = (s.stopped && s.ease > 0 ? own + (0.2 * own + 0.3 + 0.12 * k + fingerHi) * (1 - s.ease)
+                                                 : own * (s.stopped ? 1.2 : 0.7) + (s.stopped ? 0.3 + 0.12 * k : 0.0) + fingerHi) *
                         (1 + kAlive_ * 0.25 * rnd(k, 2));
     for (int dir = 0; dir < 2; ++dir) {
       // Along the top (z) the ends give differently than towards it (y):
@@ -1824,6 +1828,14 @@ void Bass::bend(int si, double cents) {
   }
   s.invModalMass *= r;
   if (s.bowOn) bowShape(s);
+}
+
+void Bass::setFingerEase(int si, double ease) {
+  Str& s = str_[si];
+  ease = std::clamp(ease, 0.0, 0.9);
+  if (std::fabs(ease - s.ease) < 0.01 && (ease > 0 || s.ease == 0)) return;
+  s.ease = ease;
+  if (s.stopped) tune(s);
 }
 
 void Bass::damp(int si, double rate) {
@@ -2917,6 +2929,7 @@ void Bass::dsNormalForces(float dt) {
 // sample), against the body as the last sample left it.
 template <bool kHairs, bool kElastic, bool kDsHair>
 void Bass::stepStrings() {
+  ++steps_;
   static const bool kProbe = knob("PJ_SLIP_PROBE", 0) > 0;
   if (kProbe) {
     static const double kP1 = knob("PJ_SLIP_T1", 1.4);
@@ -3217,6 +3230,7 @@ void Bass::stepStrings() {
         if (nBand_ > 1) {
           f = bandContact(si, s, a - vh, Y - dt * s.invModalMass * s.bowSum, base, turnK, bay, baz, dt);
           s.releases += !wasSlipping && s.slipping;
+          if (!wasSlipping && s.slipping) s.relStep = steps_;
           static const bool kProbeB = knob("PJ_SLIP_PROBE", 0) > 0;
           static const double kP0B = knob("PJ_SLIP_T0", 0.4), kP1B = knob("PJ_SLIP_T1", 1.4);
           if (kProbeB && probeT_ >= kP0B && probeT_ < kP1B) {
@@ -3288,6 +3302,7 @@ void Bass::stepStrings() {
           const bool canSlip = u > 0;
           s.slipping = s.slipping ? canSlip || !canStick : !canStick;
           s.releases += !wasSlipping && s.slipping;  // (each release: once a period in Helmholtz's motion)
+          if (!wasSlipping && s.slipping) s.relStep = steps_;
           if (slipLog_) {  // (tests, PJ_SLIP_LOG: each release, its string and moment: where the grip's margin crossed, within the step)
             const float m = A - Y * Fd * kMuS;
             if (!wasSlipping && s.slipping) {

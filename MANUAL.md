@@ -312,7 +312,7 @@ the velocity gain (`PJ_DYNP` sets the law for all of them).
 | `bottle` | blown bottles, one per note, jugs to vials (Helmholtz): a pan flute of glass, its jet, vibrato kinds, phrase ends and tonguing | C2–C8 | 96 kHz |
 | `shakuhachi` | 1.8 (in D), end-blown: the lips cover the rim (meri / kari); otsu, kan and dai-kan by overblowing | D4–A6 | 48 kHz |
 | `panflute` | chromatic nai with bass pipes (bass nai, toyo), one stopped pipe per note; the jet aims itself (a stopped pipe takes no steady flow); a hand, diaphragm and throat vibrato; airy phrase ends; the pipe put down rings on (~25 ms at G4, `PJ_PIPE_RINGON`); a glide (a soft overlapped key, or the director's slide) a third or more is a run, the jet sliding over the piece's scale's pipes between, ~30 ms each (`PJ_PAN_RUNS`) | C3–C7 | 96 kHz |
-| `clarinet` | in Bb (sounds a tone lower), register key; the altissimo (written C#6–C7) on the third resonance, the player voicing it (the mouth's resonance tuned to the note, `PJ_REED_VOICING`) | E3–C7 | 48 kHz |
+| `clarinet` | in Bb (sounds a tone lower), register key; the altissimo (written C#6–C7) on the third resonance, the player voicing it (the mouth's resonance tuned to the note, `PJ_REED_VOICING`); tongued again out of the altissimo after a rest, the tongue stays on the reed till the keys have landed, at least 20 ms (`PJ_CLAR_LEAPKEYS`, s; 0: the rest counted against it, as before), and without the old compass's general row for the interval (`PJ_CLAR_LEAPTONES=1`: with it): no key over written C6 was practised | E3–C7 | 48 kHz |
 | `soprano-sax` | in Bb (a tone lower); D#6–F6 voiced (`PJ_REED_VOICING`) | Bb3–F6 (F#6: not found, folded) | 48 kHz |
 | `alto-sax` | in Eb (a sixth lower); F6 and F#6 voiced: on their fingerings the bore's first resonance is the stronger, and the player tunes the mouth to the note (`PJ_REED_VOICING`, `PJ_REED_VOICEQ`, `PJ_REED_VOICEAT`; after one, the mouth lets go over 0.3 s, `PJ_REED_VOICEHOLD`; the breath's noise driven into that resonance no more than into a vowel's, `PJ_REED_VOICEHISS` (the soprano's whole); the ear listening within 90 c of the note, `PJ_REED_VOICEEAR` (not the clarinet's); a voiced note's breath no softer than 0.35 of the dynamics, `PJ_REED_VOICEFLOOR`, and the dynamics asked past its narrow breath given as level, 16 dB per unit, `PJ_REED_VOICEGAIN`, so the velocity and the key row move it as its neighbours) | Bb3–F#6 | 48 kHz |
 | `tenor-sax` | in Bb (a ninth lower); written D#6 with the A4 and F4 holes closed under the palm keys (the plain one fell into its low register from a rest, `PJ_TENOR_DS6`); E6–F#6 the palm keys, voiced (`PJ_REED_VOICING`) | Bb3–F#6 | 36 kHz |
@@ -566,7 +566,10 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
   bassoon its Eb4 (-42 -> -1 c) and F4; no other reed note moved. `PJ_CALRESTSTART=1` (off by
   default) also strikes each learned reed note after 0.01, 0.04 and 0.1 s of silence, as a piece
   does, and narrows its dynamics where it breaks there (the trials otherwise all start at a
-  render's first sample).
+  render's first sample). The clarinet's notes of the clarion and over are also slurred into
+  from the note above at each trial, as a piece reaches them (`PJ_CAL_TOUCHED=0` off): its
+  written C6 had settled on breath x1.15, which spoke from every attack but fell to its twelfth
+  below when slurred into from above (11 of 765 -seq slurs); on x1.30, none.
 - **The geometry** (`tools/design.py`, `tools/instruments.py` -> `src/designs.cc`): bores, hole
   and reed sizes typical of the real instruments; the hole positions (and, for the recorder and
   shakuhachi, diameters; for the ocarina only the diameters), the bore's length and the volume at
@@ -996,6 +999,19 @@ string and gone from 6 x (`PJ_BOW_CATCH_HIGH` 6, 0: as before): on the cello ful
 short string speaks as the motion running does; the added weight locked it between once and twice a period. The
 cello's D5 at velocity 100 in a rising line of 1.2 s notes slipped 1.23 times a period for its first 0.45 s (723 Hz,
 harmonic share 0.62 over the note, now 0.95); over 56 such notes A3-E6 the lost windows went from 11 notes to none.
+
+**The release** (2026-12-13): as the bow leaves a stopped note, the violin family's left hand keeps the pitch. Bowed,
+the string sounds at the bow's pitch, above its own the more the hair grips and the louder; let go, it rings at its
+own, and the low notes fell flat: the cello's E2 by 5, 9 and 15 c at velocity 40, 80 and 120, C#2-B2 6.7 c on
+average (now 3.0), C3-B3 4.9 (2.7); the violin's and the viola's lowest octave 8.6 and 12.7 c (1.8 and
+5.6); from E4 up a few cents either way, as before. Four knobs, all on: `PJ_RELEASE_HAND` (the hand's vibrato rings on
+after the bow, as `PJ_STRING_VIB_AFTER` meant: it had stood still wherever the vibrato was when the key was let go, up
+to 30 c off), `PJ_RELEASE_ROLL` (the finger rolls by ear as the ring falls: the bowed note's period and the string's
+ringing partials against where the finger stands; ahead of the ear by what the key did last time; a cent or two not
+chased; the double bass only with `PJ_STRING_EAR_BASS`), `PJ_RELEASE_VIBBIAS` (the vibrato after the bow widened on the
+side the ring falls from, its mean moved by up to its width / pi) and `PJ_RELEASE_LHEASE` (the finger's press eases as
+the bow lightens and leaves, up to `PJ_RELEASE_LHEASE_MAX` 0.5 of its flesh's loss: the ring's high partials die 10-25 %
+slower). Open strings and harmonics are left alone. `tools/releasedrift.py` measures the fall per key and velocity.
 
 `-inst orchestra-hit` (GM 56) scores
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key: woodwinds, brass,
@@ -5417,7 +5433,7 @@ Every model idea is an environment variable (`PJ_*`, see `src/flute.cc` and
   | ocarina | 21 / 21, within 2 c | — |
   | recorders (soprano, alto, tenor, bass) | all 27 each (two octaves and a tone) | 12 of 1056 notes of fast runs and leaps miss their register: a leap of a ninth up into it (alto G5–E6, tenor D5–B5, bass G4–E5), a slurred leap of an octave and more down at eight notes a second, once tenor C6–B5 |
   | shakuhachi | 29 / 32 (D4–A6) | F4 -25 c, D5 +12 c (2026-12-05); (D#4 -62 c and E5 +16 c before 2026-12-03; now E4's half-hole meri and the lowest hole shaded, within 5 c); D6 +29 c is its own pitch (lips at rest) |
-  | clarinet | 44 / 45 (D3–A#6 sounding), none silent | A#5 +23 c; the altissimo (B5–A#6 sounding, 2026-12-13) on the player's vocal tract, within 3 c (G#6 +10 c after a note a fifth under it) |
+  | clarinet | 44 / 45 (D3–A#6 sounding), none silent | A#5 +23 c (2026-12-13: learned slurred into from above, on breath x1.30, dynamics 0.50–0.65, +1 c alone); the altissimo (B5–A#6 sounding, 2026-12-13) on the player's vocal tract, within 3 c (G#6 +10 c after a note a fifth under it) |
   | saxophones | soprano 32 / 32, alto 32 / 32, tenor 33 / 33, baritone 29 / 33 before its lower joint was lengthened (the alto scaled x2) | soprano and alto all within 10 c; baritone E4 +17 (sounding pitches, 2026-12-05); the baritone's bottom on a lengthened lower joint (`PJ_BARI_JOINT`, 2026-12-13): C#2–F2 played +1..+6 c from v30 to v110 (C#2 +16, D2 +10 before; the bore itself stood +15 c there), none in its octave, their starts practised again on it, speaking in 50–116 ms (C#2 200–260 ms, D#2 soft over 600 ms before) but D#2 at v30/v40 (129 ms); the palm keys and the alto's F6, F#6 voiced (2026-12-13): the vocal tract tuned to the note, within 5 c (the alto's F6 soft -7 c); the soprano's F#6 not found |
   | oboe | 32 / 32 (Bb3–F6), within 10 c (2026-12-05; D6–F6 2026-12-13, within 1 c, D#6 at v20 -18 c) | Bb3 +10 c at the lips' limit (x0.50) |
   | bassoon | 32 / 32 (Bb1–F4), all within 7 c (2026-12-04) | E4 and F4 on the upper vent over E3 and F3; F4 and Eb4 on firmer lips and x2.0 breath (the calibration's last resort in a reed's top octave) and 4.5–6 dB louder than their neighbours; A3 and A#3 on new vents (2026-12-05: in tune at every velocity, dynamics 0.20-0.50 and 0.25-0.50; C4 calibrates 0.15-0.75 now); F#4 up fold down an octave (on firm lips F#4 held alone but broke in a piece) |

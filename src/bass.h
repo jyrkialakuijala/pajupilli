@@ -178,7 +178,7 @@ class Bass {
   // each set as the constructor sets the spec's. stopStiff: a stopped string's stiffness grows as
   // the square of its shortening (B ~ 1 / l^2) and the hand stops it where its fundamental, not a
   // length, is in tune.
-  void restring(const BassString (&strings)[4], bool stopStiff);
+  void restring(const BassString* strings, bool stopStiff);
   // Pluck string s, stopped at a sounding length (m; 0: open): pull depth (m),
   // where (share of the sounding length from the bridge), the pull's angle
   // from the top's plane (rad; outward positive: the string then swings back
@@ -315,6 +315,23 @@ class Bass {
   bool bowing(int s) const { return str_[s].bowOn; }
   bool slipping(int s) const { return str_[s].bowOn && str_[s].slipping; }  // (tests)
   unsigned releases(int s) const { return str_[s].releases; }  // releases so far: Helmholtz's motion, one a period
+  // BowPlayer's ear at the release: string s's fundamental as tuned now, stopped and bent (Hz); when its last release
+  // from the hair was and the strings' clock now (s); its first n modes, both ways (y then z), each as its swing's
+  // phasor (q w + i v: turning backwards at the mode's rate) and its tuned rate (rad/s); a finger on it (till the left
+  // hand leaves it, damp).
+  double tunedHz(int s) const { return str_[s].w[0][0] / (2 * M_PI); }
+  double releaseAt(int s) const { return double(str_[s].relStep) * dt_; }
+  double stepClock() const { return double(steps_) * dt_; }
+  void modes(int s, int n, float* re, float* im, float* w) const {
+    const Str& t = str_[s];
+    for (int d = 0; d < 2; ++d)
+      for (int i = 0; i < n; ++i) re[d * n + i] = t.q[d][i] * t.w[d][i], im[d * n + i] = t.v[d][i], w[d * n + i] = t.w[d][i];
+  }
+  bool stopped(int s) const { return str_[s].stopped; }
+  // The stopping finger pressed less (0: as stopped, firm; up to 0.9: as light as it still stops the string,
+  // PJ_RELEASE_LHEASE): that share of its flesh's part of the stopped string's losses let go (tune). Retunes the string
+  // when it changes.
+  void setFingerEase(int s, double ease);
   void bend(int s, double cents);           // vibrato: the fingertip rocks
   // The left hand lies on the string: it dies at `rate` (1/s; a firm stop ~70,
   // a light touch ~10 lets it ring out).
@@ -424,6 +441,8 @@ class Bass {
     double bowDist = 0;
     bool bowOn = false, slipping = true;
     unsigned releases = 0;  // the string's releases from the hair (stick to slip), counted on (BowPlayer's ear)
+    double ease = 0;        // (the stopping finger's press eased: setFingerEase)
+    uint64_t relStep = 0;   // (the step of the last release: releaseAt)
     double probeSlips = 0, probeF = 0, probeV = 0, probeD = 0, probeN = 0;  // (PJ_SLIP_PROBE: tools/test.py strings)
     // The finger: a force along its pull (N), rising, held, then slipping off.
     double fingerTarget = 0, fingerClock = 1e9, fingerAngle = 0.3, slip = 0.0012, cut = 0.00015, holdDamp = 12;
@@ -556,6 +575,7 @@ class Bass {
   int calm_ = 0;       // samples of stillness so far
   float micFar_ = 0.25f, micHole_ = 0.42f, micPickup_ = 0.33f, micTop_ = 0.08f, width_ = 0.7f, side_ = 0;
   bool kSymp_, kAfter_, kTail_, kBridge_, kTmod_, kBoard_;
+  uint64_t steps_ = 0;  // (the strings' steps so far: stepClock)
   float dipScale_ = 1;  // PJ_DIPOLE: the directional parts against the physical (1; 0: none)
   double thumpF_ = 0, thumpLen_ = 0.007, thumpT_ = 1e9;  // (s from its start)
   float click_ = 0;  // (Bass::click: N s, waiting for the next step)
