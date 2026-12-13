@@ -12802,6 +12802,34 @@ def doubled_piano():
     """A doubled piano (the owner, 2026-12-01; src/midifile.cc foldDoubledPiano, PJ_PLAY_PIANODOUBLE): the same part on
     the grand and the bright piano is played by the grand alone, at the velocity that gives the two together's level."""
     import numpy as np, re as re_
+def piano_merged_keys():
+    """A damped key's strings computed as one (src/piano.cc dozeMerge, PJ_PIANO_DOZEMERGE 1): a chord struck and let
+    go, a key struck again. The merged keys' strings take their push from Piano::mOut_ in swing(), whose arrays are
+    assumed 64-byte aligned: as a std::vector's (16-byte aligned) that was a protection fault in Gute Nacht
+    (2026-12-13), and no other test reached the merged path. The render ends without a fault or a state reset, keys
+    were merged in it, and the same render without the merge differs by little (the merge leaves out only what is
+    under the doze limit)."""
+    import numpy as np
+    from scipy.io import wavfile
+    seq = 'on 48 100 on 60 100 on 64 100 on 67 100 wait 0.5 off 48 off 60 off 64 off 67 wait 1.0 on 60 90 wait 0.5 off 60 wait 0.5'
+    with tempfile.TemporaryDirectory() as d:
+        got = {}
+        for v in ('1', '0'):
+            wav = os.path.join(d, f'm{v}.wav')
+            r = run(['-inst', 'grand-piano', '-seq', seq, '-o', wav], env=dict(PJ_PIANO_DOZEMERGE=v, PJ_PIANO_DOZESTAT='1'))
+            merged = [int(n) for n in re.findall(r'doze: merged keys (\d+)', r.stderr + r.stdout)]
+            x = wavfile.read(wav)[1].astype(float) if r.returncode == 0 and os.path.exists(wav) else None
+            got[v] = (r, merged, x)
+        r, merged, x = got['1']
+        check('piano merged keys: the render ends without a fault', r.returncode == 0 and x is not None and np.isfinite(x).all(),
+              f'exit {r.returncode}' + ('' if r.returncode == 0 else ': ' + r.stderr.strip()[-200:]))
+        check('piano merged keys: keys were merged', max(merged, default=0) >= 20, f'{merged} at the statistics\' prints')
+        check('piano merged keys: none merged with the merge off', max(got['0'][1], default=0) == 0, f"{got['0'][1]}")
+        x0 = got['0'][2]
+        if x is not None and x0 is not None and len(x) == len(x0):
+            null = 10 * np.log10(np.mean((x - x0) ** 2) / (np.mean(x0 ** 2) + 1e-30) + 1e-30)
+            info('piano merged keys: merged against not merged', f'{null:.1f} dB')
+
     ev = []
     mel = [60, 64, 67, 72, 71, 67, 64, 62, 60, 65, 69, 72, 70, 67, 64, 60] * 2
     for i, k in enumerate(mel):
@@ -13180,6 +13208,6 @@ def hindustani():
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
               realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
-              half_pedal_grand, pianist_rhythm, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
+              half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

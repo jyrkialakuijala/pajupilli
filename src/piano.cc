@@ -457,7 +457,6 @@ Piano::Piano(double fs, const PianoDesign& design) : d_(design), fs_(fs), dt_(fl
     dozeMerge_ = doze_ > 0 && knob("PJ_PIANO_DOZEMERGE", 1) != 0;
   }
   build();
-  if (dozeMerge_) mOut_.assign(size_t(total_), 0.0f);
 }
 
 Piano::~Piano() { std::free(mem_); }
@@ -657,21 +656,37 @@ void Piano::build() {
     }
   }
   // (every array is rounded up to 16 floats: counted so)
-  const auto r16 = [](size_t n) { return (n + 15) / 16 * 16; };
-  const size_t words = r16(total_) * (17 + 3 * kDPts) + r16(kB) * 12 + r16(size_t(kB) * kKeys) + r16(size_t(kB) * kP) + r16(size_t(kP) * kRing) + 64;
+  const auto r16 = [](size_t n) {
+    const size_t s = (n + 15) / 16 * 16;
+    return (s * sizeof(float) / 64) % 2 == 0 ? s + 16 : s;
+  };
+  const size_t words = r16(total_) * (18 + 3 * kDPts) + r16(kB) * 12 + r16(size_t(kB) * kKeys) + r16(size_t(kB) * kP) + r16(size_t(kP) * kRing) + 64;
   mem_ = static_cast<float*>(std::aligned_alloc(64, (words * sizeof(float) + 63) / 64 * 64));
   std::memset(mem_, 0, words * sizeof(float));
   float* p = mem_;
-  auto take = [&](size_t n) { float* q = p; p += (n + 15) / 16 * 16; return q; };
+  auto take = [&](size_t n) { float* q = p; p += r16(n); return q; };
   x_[0] = take(total_); x_[1] = take(total_); v_[0] = take(total_); v_[1] = take(total_);
   cs_ = take(total_); sn_ = take(total_); cs1_ = take(total_); sn1_ = take(total_); in_ = take(total_); out_ = take(total_);
   damp_ = take(total_); hk_ = take(total_); hc_ = take(total_); hs_ = take(total_); vw_ = take(total_); dk_ = take(total_); nw_ = take(total_);
+  mOut_ = take(total_);  // (in the aligned block as out_ is: swing() takes either as its out)
   for (int q = 0; q < kDPts; ++q) { dsh_[q] = take(total_); dshw_[q] = take(total_); dkp_[q] = take(total_); }
   bx_ = take(kB); bv_ = take(kB); bcs_ = take(kB); bsn_ = take(kB); bf_ = take(kB); ba_ = take(kB); binv_ = take(kB);
   bacc_ = take(kB);
   phi_ = take(size_t(kB) * kKeys);
   pvol_ = take(size_t(kB) * kP);
   ring_ = take(size_t(kP) * kRing);
+  {
+    // (swing() assumes each of its arrays 64-byte aligned (whole AVX-512 vectors, aligned moves): each array's start
+    // and each string's place in it checked here once, so a misplaced one says so instead of a protection fault)
+    const float* const arrays[] = {in_, out_, mOut_, damp_, x_[0], v_[0], x_[1], v_[1], cs_, sn_, cs1_, sn1_};
+    bool aligned = true;
+    for (const float* a : arrays) aligned &= reinterpret_cast<uintptr_t>(a) % 64 == 0;
+    for (const Str& st : str_) aligned &= st.off % 16 == 0 && st.n % 16 == 0;
+    if (!aligned || size_t(p - mem_) > words) {
+      std::fprintf(stderr, "piano: the strings' arrays are not 64-byte aligned or pass their block (%zu of %zu floats)\n", size_t(p - mem_), words);
+      std::abort();
+    }
+  }
   outFull_.assign(total_, 0.0f);
   restrikeLn_.assign(total_, 0.0f);
   hTail_.assign(total_, 0.0); hF_.assign(total_, 0.0);
@@ -1375,7 +1390,7 @@ bool Piano::dozeMerge(Key& k, double allow) {
     }
   }
   if (res > allow) return false;
-  float* mo = mOut_.data() + s0.off;
+  float* mo = mOut_ + s0.off;
   for (int i = 0; i < s0.n; ++i) mo[i] = out_[s0.off + i];
   for (int j = 1; j < k.ns; ++j) {
     Str& s = str_[k.s0 + j];
@@ -1430,7 +1445,7 @@ void Piano::dozeTick() {
     const float lg = k.lenGain * k.symNow;
     const float g2 = lg * lg;
     const float *x0 = x_[0] + s.off, *v0 = v_[0] + s.off, *x1 = x_[1] + s.off, *v1 = v_[1] + s.off;
-    const float *out = (k.merged ? mOut_.data() : out_) + s.off, *w = wdt_.data() + s.off;
+    const float *out = (k.merged ? mOut_ : out_) + s.off, *w = wdt_.data() + s.off;
     for (int b = 0; b * 16 < s.use; ++b) {
       float p = 0;
       for (int i = b * 16; i < std::min(s.use, b * 16 + 16); ++i) {
@@ -2445,6 +2460,19 @@ static inline void swing(int n, float e, float e1, float dy0, float dy1, const f
                          const float* __restrict s1, float* sum0p, float* sum1p) {
   // (n: a whole number of 16s: the modes past a string's top are padding at rest, all their
   // numbers 0, so every pass is a whole vector and nothing is left over at the end)
+  // (every array here is a string's place in Piano::mem_, 64-byte aligned: Piano::build() checks it. A merged key's
+  // out was once a std::vector's, 16-byte aligned only: assumed 64, Gute Nacht crashed)
+  in = static_cast<const float*>(__builtin_assume_aligned(in, 64));
+  out = static_cast<const float*>(__builtin_assume_aligned(out, 64));
+  dm = static_cast<const float*>(__builtin_assume_aligned(dm, 64));
+  x0 = static_cast<float*>(__builtin_assume_aligned(x0, 64));
+  v0 = static_cast<float*>(__builtin_assume_aligned(v0, 64));
+  x1 = static_cast<float*>(__builtin_assume_aligned(x1, 64));
+  v1 = static_cast<float*>(__builtin_assume_aligned(v1, 64));
+  c0 = static_cast<const float*>(__builtin_assume_aligned(c0, 64));
+  s0 = static_cast<const float*>(__builtin_assume_aligned(s0, 64));
+  c1 = static_cast<const float*>(__builtin_assume_aligned(c1, 64));
+  s1 = static_cast<const float*>(__builtin_assume_aligned(s1, 64));
   float sum0 = 0, sum1 = 0;
   if (e > 0 || e1 > 0) {
     // (e: the damper's grip on the up-and-down swing, e1 on the sideways one)
@@ -2585,7 +2613,7 @@ float Piano::sample(float testForce) {
         float sum0, sum1;
         const size_t o = s.off;
         if (s.use == 0) continue;  // (PJ_PIANO_DOZE: all of it left out, or computed as the key's first; nothing stretches it)
-        swing(s.use, e, e1, dy, kSide * dy, in_ + o, (k.merged ? mOut_.data() : out_) + o, damp_ + o, x_[0] + o, v_[0] + o, x_[1] + o,
+        swing(s.use, e, e1, dy, kSide * dy, in_ + o, (k.merged ? mOut_ : out_) + o, damp_ + o, x_[0] + o, v_[0] + o, x_[1] + o,
               v_[1] + o, cs_ + o, sn_ + o, cs1_ + o, sn1_ + o, &sum0, &sum1);
         F -= sum0 + kSide * sum1;
         if (pickup_) Fp -= sum0 + pickSide_ * sum1;

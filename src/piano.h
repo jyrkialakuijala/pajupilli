@@ -575,7 +575,7 @@ class Piano {
   bool allStrings_ = false;  // (awake: every string computed, wake())
   float doze_ = 0;           // (PJ_PIANO_DOZE: the damped modes left out, together under this x the strings' sound; 0 off)
   bool dozeMerge_ = false;   // (PJ_PIANO_DOZEMERGE: a damped key's strings as one)
-  std::vector<float> mOut_;  // (... the first string's modes' push for all of them)
+  float* mOut_ = nullptr;    // (... the first string's modes' push for all of them; in mem_, aligned as out_)
   double dozePeak_ = 0;      // (... the strings' push at its loudest since the piano woke)
   bool rigidQuiet_ = false;  // (PJ_PIANO_RIGIDQUIET: a rigid support's strings at rest left out, wake())
   int clock_ = 0;
