@@ -92,3 +92,8 @@ machine is busy.
   [EnglishHorn.md](EnglishHorn.md): notes on individual instruments.
 - [Director.md](Director.md): how a MIDI file gets a musical reading.
 - [research/](research/): the physics, measurements and sources.
+
+## License
+
+Apache License 2.0: see [LICENSE](LICENSE). `src/puhuja` carries its own copy of the same license, and
+[src/puhuja/LICENSE-CMUDICT](src/puhuja/LICENSE-CMUDICT) for the pronouncing dictionary.
