@@ -271,6 +271,15 @@ A change with no entry here is a mistake.
   speech (not an independent gate). Here: the lead singer's and sing_line's tests pass; voice_oohs's onset check
   fails as before. The German line and the m/n/ng line sung, old against new: levels +0.05 and +0.12 dB. Listening:
   `listen/1210/knobs1138-{de,nasal}-{before,after}.wav`. Heard: "sound is ok" (2026-12-10): kept.
+- 21 more 2026-12-13, 22 values (the author: "copy the knobs into puhuja"): the values of puhuja's `4c8b0c8`
+  (knobs 1139-1160: 21 moved; 1139-1149 by knob_force.py, 1150-1160 by the fast search, tools/knob_fast.py, Kennedy
+  per sentence on 2 seeds), found on puhuja's seed-2 nose, which this copy does not use. Copied by name: each changed
+  value's old one checked equal to this copy's first (all 22; LINE_POST_HW stands twice, both places changed). Files:
+  english.cc, line.cc, puhuja.cc, tuned_defaults.h. Nothing but knob values changed upstream in that commit. Checked:
+  every knob this copy holds equals puhuja's `4c8b0c8` but this copy's own (STRING_BULGE, STRING_BULGE_HZ). Motivation
+  as above. Judged by: puhuja's search on speech (not an independent gate). Here: lead_singer, singer_styles,
+  singers_together and voice_oohs pass. The German line and the m/n/ng line sung, old against new: levels +0.05 and
+  +0.08 dB. Listening: `listen/1213/knobs1160-{de,nasal}-{before,after}.wav`. Heard: "it is good" (2026-12-13): kept.
 - Both ways, 2026-12-12 and 13 (the author: "port copy changes back", then "let's now take a look at puhuja and
   pajupilli differences", "let's proceed"). To puhuja: this copy's singing interfaces, 2026-11-25 to 2026-12-12 (the
   plain closure to the chest apart), merged three ways on `6bbd096` into puhuja's `4f2aeab` (`e2bc7f8`) and into its
@@ -1154,7 +1163,23 @@ upstream's 4300 / 4800 (the copy's own 0 of the sync above dropped). Speech and 
 upstream's notch at 1.5 cm, as puhuja. For puhuja: setSingTract is the copy's, so this belongs with it when ported.
 **Judged by.** The bands above: this build renders Gute Nacht band for band as the 3.2 cm test. Listening (30 s, the
 voice from 2 s): `listen/1213/sync-gutenacht-moved.wav` and `sync-hymn-moved.wav` against `sync-*-sync.wav` (no notch)
-and `sync-*-piriform.wav` (the notch inside the tube). Not yet heard.
+and `sync-*-piriform.wav` (the notch inside the tube). Heard 2026-12-13 on Gute Nacht: "moved sounds better".
+
+### 2026-12-13: the folds' thickening on for every voice, as upstream
+
+**Why.** Upstream has had the thickening on since 2026-11-29 (STRING_BULGE 1, STRING_BULGE_HZ 1200, the female 2400:
+"for man and woman: new2"); this copy kept it off (0, 600 Hz) because at 600 Hz it rang in the soprano's sung range,
+and only the tenor thickened (his own, by setFoldBulge, 1 at 600 Hz). At upstream's 1200 / 2400 Hz the ring lies above
+the sung pitch. The owner (2026-12-13, "can we have STRING_BULGE in the main puhuja, too?", then "let's try bulge on
+and off") heard Gute Nacht (baritone) and Abide with me (soprano, contralto, tenor, two basses) both ways: "bulge is
+ok, sounds like singers should exercise again for intonation".
+**What.** `string.cc`: STRING_BULGE 0 -> 1, STRING_BULGE_HZ 600 -> 1200; `tuned_defaults.h`: STRING_BULGE_HZ@f 2400
+(upstream's line). The tenor keeps his own (setFoldBulge). Speech and every singer but the tenor change. Now every
+knob this copy holds equals upstream's `4c8b0c8`.
+**Judged by.** Listening: `listen/1213/bulge-{gutenacht,hymn}-{off,on}.wav` (30 s, the voices from 2 s): "bulge is ok"
+(2026-12-13). Measured over the whole songs (with the piano): -0.06 / -0.14 dB, 0.1-0.2 dB less above 1 kHz. The
+singers' practised tables (src/singer_data.h, singerdyn_data.h, singervowel_data.h, singerintone_data.h) are the
+old folds': practised again after this.
 
 ## The form of an entry
 
