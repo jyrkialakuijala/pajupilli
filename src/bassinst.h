@@ -76,6 +76,7 @@ class BassModel : public Tube {
  private:
   void controlStep() override {}
   float sample() override;
+  void testClick(double impulse) override { bass_.click(impulse); }  // (Tube::testClick: the bridge's top, sideways)
   Bass bass_;
   float rideTo_ = 1, rideG_ = 1;  // (setRideGain)
   bool bowed_ = false;

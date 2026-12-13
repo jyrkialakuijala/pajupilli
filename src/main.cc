@@ -268,6 +268,25 @@ int fuzz(double secs, unsigned seed) {
 }
 
 // A NaN injected into the window must not silence the flute for good.
+// -bodyclick (with -inst NAME, -o OUT.wav, -secs S): the instrument's body answering a click where its strings drive
+// it (Tube::testClick: the bridge's centre; the harp's board at its middle string; the piano's at middle C), nothing
+// played: 0.25 s of quiet, an impulse of 1e-3 N s, then S seconds (-secs, 1 by default) of the body ringing, mono 48 kHz,
+// dry. With PJ_BODY_OUT=1 the same run gives the click as the strings' signal, so the two files' ratio is the body's
+// response in nuotintaja/kaikukoppa's units (the owner, 2026-12-13: "add the click method to all resonance bodies").
+int bodyClickTest(const char* out, double secs) {
+  Voice v(*gInst);
+  const int pre = int(0.25 * kFs);
+  std::vector<float> x(size_t(pre + secs * kFs), 0.0f);
+  v.render(x.data(), pre);
+  v.model().testClick(1e-3);
+  v.render(x.data() + pre, int(x.size()) - pre);
+  double peak = 0;
+  for (float s : x) peak = std::max(peak, double(std::fabs(s)));
+  std::printf("%s: body click, peak %.3g\n", gInst->name, peak);
+  if (out && !writeWav(out, x, kFs, 1)) { std::fprintf(stderr, "cannot write %s\n", out); return 1; }
+  return peak > 0 ? 0 : 1;
+}
+
 int nanTest() {
   Voice v(*gInst);
   Performer& pl = v.player();
@@ -653,6 +672,7 @@ int run(int argc, char** argv) {
   __asm__ volatile("msr fpcr, %0" : : "r"(fpcr));
 #endif
   int note = -1, imp = -1, slurFrom = -1, slurTo = -1, ramp = -1;
+  bool bodyClick = false;
   bool scale = false, demo = false, live = false, cal = false, cfoot = false, polyDemo = false;
   LiveOptions lopt;
   bool kitOnKeys = false, padDrums = false;  // -inst drums; -pads drums
@@ -699,6 +719,7 @@ int run(int argc, char** argv) {
     else if (a == "-scale") scale = true;
     else if (a == "-cal") cal = true;
     else if (a == "-imp") imp = std::atoi(next());
+    else if (a == "-bodyclick") bodyClick = true;
     else if (a == "-slur") { slurFrom = std::atoi(next()); slurTo = std::atoi(next()); }
     else if (a == "-ramp") ramp = std::atoi(next());
     else if (a == "-secs") secs = std::atof(next());
@@ -896,6 +917,7 @@ int run(int argc, char** argv) {
     std::fprintf(stderr, "%s: the %s plays MIDI %d..%d\n", what, gInst->name, lo, hi);
     return false;
   };
+  if (bodyClick) return bodyClickTest(out, secs);
   if (imp >= 0) {
     if (!inRange(imp, "-imp")) return 1;
     impulse(imp);

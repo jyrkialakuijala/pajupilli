@@ -117,6 +117,7 @@ class ModalModel : public Tube {
  private:
   void controlStep() override {}
   float sample() override;
+  void testClick(double impulse) override { set_.push(float(impulse * fs())); }  // (Tube::testClick: the bridge)
   void build();
   void build1();
   Type type_;

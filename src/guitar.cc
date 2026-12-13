@@ -1310,6 +1310,10 @@ float Guitar::run() {
     fy -= a;
     fz -= b;
   }
+  if (bodyClick_ != 0) {  // (tests, Guitar::bodyClick: one step's force; PJ_BODY_OUT's fy sees it)
+    fy += bodyClick_ / dt;
+    bodyClick_ = 0;
+  }
   // The body under the bridge: each resonance takes its own mix of the two
   // pulls, and moves the bridge its own way.
   float bv = 0, bz = 0, out = 0, sd = 0;

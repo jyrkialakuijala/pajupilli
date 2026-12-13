@@ -295,3 +295,48 @@ What this gives kaikukoppa: per instrument a compact list of resonances (f, Q, g
 
 The existing `wiener` method is the full version of the same estimate. A designed excitation (an impulse or sweep
 through PJ_BODY_OUT's path in pajupilli) would measure the bodies cleanly, without the lines' harmonics.
+
+### The click: pajupilli's bodies measured directly (2026-12-13)
+
+On the owner's ask, every resonance body in pajupilli now takes a test click (`Tube::testClick`, `src/tube.h`):
+an impulse where the strings drive the body, at the bridge's centre where there is a choice.
+
+| family | where | file |
+|---|---|---|
+| violin, viola, cello, double bass | sideways on the bridge's top (as PJ_BRIDGE_PROBE) | `bass.h`, `bass.cc`, `bassinst.h` |
+| nylon, steel guitar | the bridge, towards the top (the strings' one input) | `guitar.h`, `guitar.cc`, `guitarinst.h` |
+| harp | the board at the middle string's point | `harp.h`, `harp.cc`, `harpinst.h` |
+| pianos, harpsichord, dulcimer | the board at middle C's bridge point (the existing test force) | `piano.cc`, `pianoinst.h` |
+| koto, banjo, the modal plucked | the bridge force | `modalinst.h` |
+
+`pajupilli -inst NAME -bodyclick -secs 3 -o OUT.wav`: 0.25 s of quiet, an impulse of 1e-3 N s, the body ringing,
+mono, dry. With `PJ_BODY_OUT=1` the same run gives the click as the strings' signal (each family's click goes into the
+very signal PJ_BODY_OUT reads), so `H = Y / X` is the body's response in kaikukoppa's units. Every path is guarded by
+a click waiting, so renders are unchanged. Files: `work/click/NAME_b0.wav` (the body) and `_b1.wav` (the input);
+`clickmodes.py` reads them into `work/click/modes.json` (resonances f, Q, gain; the ring time per third octave from the
+response's energy decay; the laws).
+
+| | resonances | Q law (peaks) | C (peaks) | tau at 250 Hz (decay) | C (decay) | tau at 100 / 250 / 1k / 4k Hz |
+|---|---|---|---|---|---|---|
+| violin | 11 | 27 (f/250)^−0.24 | 1.24 | 15 ms | 0.61 | 17 / 8 / 11 / 2 |
+| viola | 25 | 240 (f/250)^−0.98 | 1.98 | 63 | 0.49 | 17 / 118 / 101 / 18 |
+| cello | 26 | 83 (f/250)^−0.30 | 1.30 | 120 | 1.31 | 167 / 69 / 24 / 2 |
+| double bass | 25 | 43 (f/250)^−0.08 | 1.08 | 79 | 1.35 | 421 / 45 / 22 / 2 |
+| grand piano | 7 | 2.3 (f/250)^0.61 | 0.39 | 8 | 0.35 | 13 / 6 / 3 / 2 |
+| nylon | 21 | 31 (f/250)^−0.01 | 1.01 | 12 | 0.81 | 12 / 8 / 8 / 0 |
+| steel | 25 | 23 (f/250)^0.19 | 0.81 | 13 | 0.38 | 14 / 8 / 10 / 4 |
+| harp | 25 | 64 (f/250)^0.07 | 0.93 | 197 | 1.54 | 499 / 570 / 15 / 1 |
+| harpsichord | 8 | 9.8 (f/250)^−0.03 | 1.03 | 14 | 1.01 | 25 / 19 / 3 / 1 |
+| dulcimer | 42 | 177 (f/250)^−0.35 | 1.35 | 255 | 1.79 | 107 / 368 / 147 / 2 |
+| koto | 9 | 39 (f/250)^−0.06 | 1.06 | 8 | 1.02 | 14 / 7 / 3 / 0 |
+| banjo | 9 | 31 (f/250)^0.45 | 0.55 | 10 | 0.86 | 17 / 7 / 12 / 0 |
+
+- Measured cleanly, most bodies' resonances have a Q near constant with frequency (the peaks' C about 1): the ring
+  time goes as the wave length, as the owner first proposed. The decay-based C is 0.35-1.8, scattered.
+- The music-based estimates (from the lines, above) gave smaller C (0.1-0.6). There the strings feed the body all the
+  time, and the line's harmonics stand in for resonances, so the clean click is the better reference.
+- The click excites the open strings too (they stay coupled), so the long tails of harp (0.5 s under 250 Hz) and
+  dulcimer (0.37 s) include strings ringing along. Their input file carries the same strings' pull, so H divides it
+  out only as far as the body is linear and the strings are one input.
+- The piano's peak picking finds only 7 resonances (its board's modes overlap). Its decay-based numbers are the useful
+  ones (6 ms at 250 Hz: a heavily damped board).

@@ -2622,6 +2622,7 @@ float Piano::sample(float testForce) {
   if (testForce != 0 && kB) {  // (tests: a force at middle C's bridge point)
     const float* ph = phi_ + size_t(39) * kB;
     for (int m = 0; m < kB; ++m) bf_[m] += ph[m] * testForce * dt_;
+    bodyIn += testForce * dt_;  // (PJ_BODY_OUT: the test's force is the strings' signal)
   }
   // The soundboard's resonances.
   const float fs = float(fs_);

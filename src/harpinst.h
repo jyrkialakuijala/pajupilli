@@ -24,6 +24,7 @@ class HarpModel : public Tube {
  private:
   void controlStep() override {}
   float sample() override;
+  void testClick(double impulse) override { h_.bodyClick(float(impulse)); }  // (Tube::testClick: the board at the middle string)
   Harp h_;
   float last_ = 0;
   std::vector<float> side_, sideOut_;

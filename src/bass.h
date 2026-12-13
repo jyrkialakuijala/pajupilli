@@ -321,6 +321,8 @@ class Bass {
   void damp(int s, double rate = 40);
   // A light thump of the hand on the top, by the bridge: a soft push of `force` (N), `secs` long.
   void thump(double force, double secs = 0.007) { thumpF_ = force; thumpLen_ = secs; thumpT_ = 0; }
+  // (tests, Tube::testClick: an impulse sideways on the bridge's top, at its centre, in the next step)
+  void click(double impulse) { click_ += float(impulse); rest_ = false; calm_ = 0; }
   // The mute (con sordino): its mass on the bridge's top, which lowers the bridge's own
   // resonances and holds the upper overtones back from the body (veiled, softer).
   void setMute(bool on) { kBridgeM = float(spec_.bridgeM + (on ? spec_.muteM : 0.0)); }
@@ -556,6 +558,7 @@ class Bass {
   bool kSymp_, kAfter_, kTail_, kBridge_, kTmod_, kBoard_;
   float dipScale_ = 1;  // PJ_DIPOLE: the directional parts against the physical (1; 0: none)
   double thumpF_ = 0, thumpLen_ = 0.007, thumpT_ = 1e9;  // (s from its start)
+  float click_ = 0;  // (Bass::click: N s, waiting for the next step)
   bool stopStiff_ = false;  // (restring)
   bool highVeil_ = false;  // (setHighVeil)
   double kAlive_ = 1;  // PJ_BASS_ALIVE: the two directions' differences and the string's irregularities

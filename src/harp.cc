@@ -437,6 +437,13 @@ float Harp::sample() {
       st.energyPlane = 0.25 * st.mu * st.len * e[0];
     }
   }
+  if (bodyClick_ != 0) {  // (tests, Harp::bodyClick: one step's force at the middle string; PJ_BODY_OUT's bodyIn sees it)
+    const float F = bodyClick_ / dt;
+    const float* ph = &phi_[size_t(kStrings / 2) * nB];
+    for (int m = 0; m < nB; ++m) bf[m] += ph[m] * F;
+    bodyIn += F;
+    bodyClick_ = 0;
+  }
   // The board.
   float* bx = bx_.data();
   float* bv = bv_.data();

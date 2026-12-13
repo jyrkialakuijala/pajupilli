@@ -75,6 +75,7 @@ class GuitarModel : public Tube {
  private:
   void controlStep() override {}
   float sample() override;
+  void testClick(double impulse) override { g_.bodyClick(float(impulse)); }  // (Tube::testClick: the bridge, towards the top)
   Guitar g_;
   int nanSeen_ = 0;  // g_.nanResets() already answered with a resetAir()
   float strings();   // g_.sample(), with the tests' kick in and a caught NaN answered

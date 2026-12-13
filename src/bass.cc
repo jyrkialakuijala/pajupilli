@@ -3567,6 +3567,10 @@ void Bass::stepStrings() {
   // (tests, PJ_BRIDGE_PROBE=t s: a 1e-6 N s push sideways (z) on the bridge's top at t, and the top's
   // velocity, z and y, written each step for 0.5 s to PJ_BRIDGE_PROBE_OUT, float32 pairs: its admittance
   // at the strings' termination, as a string sees it, the body and the other strings included)
+  if (click_ != 0) {  // (tests, Bass::click: the impulse as one step's force; the strings' signal sees it, srcSum_)
+    Fz += float(click_ / dt_);
+    click_ = 0;
+  }
   static const double kBProbe = knob("PJ_BRIDGE_PROBE", -1);
   if (kBProbe >= 0) {
     static double t = 0;

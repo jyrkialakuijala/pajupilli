@@ -288,6 +288,8 @@ class Guitar {
   // Tests: a kick (or a NaN) into string 0's first mode on the next sample; and how many times a
   // non-finite state was caught and cleared (reset()) inside sample().
   void kick(float v) { str_[0].v[0][0] += v; str_[0].active = true; asleep_ = false; }
+  // (tests, Tube::testClick: an impulse towards the top at the bridge, in the next step)
+  void bodyClick(float impulse) { bodyClick_ += impulse; asleep_ = false; }
   int nanResets() const { return nanResets_; }
   double frequency(int s) const;  // as stopped now
   // The fretless's left hand (GuitarSpec::board; any guitar can): string s stopped `semis`
@@ -415,6 +417,7 @@ class Guitar {
   float clickX1_ = 0, clickX2_ = 0, clickY1_ = 0, clickY2_ = 0;
   float clickB0_ = 0, clickA1_ = 0, clickA2_ = 0;
   bool asleep_ = true;
+  float bodyClick_ = 0;  // (Guitar::bodyClick: N s)
   int quiet_ = 0;
   int nanResets_ = 0;
   static constexpr double kPlant_ = 0.005, kFlesh_ = 0.0022, kNail_ = 0.0005;  // s: the finger's rise; its two slips

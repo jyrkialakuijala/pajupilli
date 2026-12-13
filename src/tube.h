@@ -52,6 +52,10 @@ class Tube {
   // pressure in the window; a reed: a volume flow into the mouthpiece), and
   // the response seen there (window flow; mouthpiece pressure).
   virtual void testDrive(double v) { testDp_ = v; }
+  // Tests (-bodyclick): an impulse (N s) into the instrument's body where its strings drive it, at the bridge's
+  // centre, on the next sample; the instrument woken for it. Its body's response is the sound; with PJ_BODY_OUT the
+  // click itself as the strings' signal (src/knob.h). Instruments without a body ignore it.
+  virtual void testClick(double impulse) { (void)impulse; }
   // A model that sounds differently to its two sides (the double bass, the
   // metal pipes): the last n samples' difference (left = out + side, right =
   // out - side), taken once; null if it has none.

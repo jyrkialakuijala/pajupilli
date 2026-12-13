@@ -153,6 +153,7 @@ class PianoModel : public Tube {
   int boxLen_[3] = {2, 2, 2};
   void controlStep() override {}
   float sample() override;
+  void testClick(double impulse) override { testDp_ = impulse * fs(); }  // (Tube::testClick: middle C's bridge point)
   float footSample();
   Piano piano_;
   float last_ = 0;

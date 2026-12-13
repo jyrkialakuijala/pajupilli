@@ -94,6 +94,8 @@ class Harp {
 
   // The two microphones' mean (Pa, as at 1 m); side(): half their difference.
   float sample();
+  // (tests, Tube::testClick: an impulse across the board at the middle string's point, in the next step)
+  void bodyClick(float impulse) { bodyClick_ += impulse; asleep_ = false; quiet_ = 0; }
   float side() const { return side_; }
   void reset();
   bool asleep() const { return asleep_; }
@@ -156,6 +158,7 @@ class Harp {
   float side_ = 0;
   float kOut_ = 1, kCouple_ = 1;
   bool asleep_ = true;
+  float bodyClick_ = 0;  // (Harp::bodyClick: N s)
   int quiet_ = 0, clock_ = 0;
 };
 
