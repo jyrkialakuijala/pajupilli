@@ -261,9 +261,11 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   // out of the closed situation"; of the render with 1 / 600 Hz / 0.2: "I like"). His vowels 2.6 dB cleaner, the
   // worst tenth of his pitch misses 40 -> 34 c, 2.5-5 kHz 3.3 dB less. Only he: the baritone does not change with
   // it, and the soprano is spoilt by a thickening that rings in her sung range (src/puhuja/CHANGES.md).
+  // Since 2026-12-13 the others thicken too, by puhuja's knobs (1 at 1200 Hz, the women 2400: above their sung
+  // pitch; owner, of Gute Nacht and Abide with me off / on: "bulge is ok").
   // PJ_SINGER_BULGE (the tenor's share; 0: none), PJ_SINGER_BULGE_HZ, PJ_SINGER_BULGE_ZETA.
   static const float kBulge = float(knobD("PJ_SINGER_BULGE", 1)), kBulgeHz = float(knobD("PJ_SINGER_BULGE_HZ", 600)), kBulgeZeta = float(knobD("PJ_SINGER_BULGE_ZETA", 0.2));
-  s.setFoldBulge(!std::strcmp(vt.name, "tenor") ? kBulge : -1.0f, kBulgeHz, kBulgeZeta);  // (the others: puhuja's knobs, off)
+  s.setFoldBulge(!std::strcmp(vt.name, "tenor") ? kBulge : -1.0f, kBulgeHz, kBulgeZeta);  // (the others: puhuja's knobs, 1 at 1200 Hz / the women 2400, on since 2026-12-13)
   // The closure plain (2026-11-29, the author: the thickening "would allow to adjust heuristics related to the
   // waveform shape that have been built into the vocal cord dynamics ... or remove or simplify some of those"):
   // four of the speech model's helpers at the closure are left out for every singer (Synth::setPlainClosure).

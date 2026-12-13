@@ -112,7 +112,7 @@ struct LarynxControl {
   // feel the drop across them more than the tract's resonance. < 0: as built. Synth::setTractShield.
   float shield = -1, shieldHz = 0;
   // (pajupilli, singing: CHANGES.md 2026-11-29, the collision's thickening) a singer's own share, resonance and
-  // damping of it. bulge < 0: the knobs' (STRING_BULGE, off). Synth::setFoldBulge.
+  // damping of it. bulge < 0: the knobs' (STRING_BULGE, on since 2026-12-13). Synth::setFoldBulge.
   float bulge = -1, bulgeHz = 600, bulgeZeta = 0.2f;
   // (pajupilli, singing: CHANGES.md 2026-11-29, the plain closure) the closure without four of its helpers.
   // Synth::setPlainClosure.
