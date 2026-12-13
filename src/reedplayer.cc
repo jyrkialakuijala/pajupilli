@@ -219,9 +219,11 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   // than the note, and the attack decides which it falls into: a forte attack
   // on a mezzo-forte breath is not a way the calibration has played the note
   // (the English horn's G#3 spoke an octave up from any key over 64).
+  voiceOver_ = 0;
   if (!bag_ && art != kArtGlide && kVelDyn_ > 0) {
     const double want = dyn_ + breathCtl_ + kVelDyn_ * (velocity - 64) / 63.0;
-    const double got = std::clamp(want, dynLo[midi], std::max(dynLo[midi], dynHi[midi]));
+    const double got = std::clamp(want, voicedLo(midi), std::max(voicedLo(midi), dynHi[midi]));
+    voiceOver_ = std::clamp(want, 0.0, 1.0) - got;  // (a voiced note's: given as level, PJ_REED_VOICEGAIN below)
     const int v = int(std::lround(velocity - 63 * (want - got) / kVelDyn_));
     velocity = want > got ? std::clamp(v, std::min(velocity, 64), velocity)
                           : std::clamp(v, velocity, std::max(velocity, 64));
@@ -309,6 +311,20 @@ bool ReedPlayer::rings(int from, int to) const {
 // and four -play phrases over D4..B4 (legato and detached, v40 and v90) 25 of 280 notes off by 50 c, 31 with the
 // slurs down left alone (the base: all 280 an octave low, the part folded). A semitone up (G#4 -> A4, A4 -> A#4)
 // slurs by itself.
+// A voiced note's softest breath (rp.voiceFrom): no lower than PJ_REED_VOICEFLOOR (0.35) of the dynamics, what is asked
+// under it given as level (PJ_REED_VOICEGAIN). Down to the calibration's softest the oboe's voiced D#6 sounded 25-50 c
+// flat in a played line (14 of 249 notes, tongued softly after a rest); from 0.35, none. 0: the calibration's.
+// The clarinet's altissimo from 0.6 (PJ_CLAR_VOICEFLOOR): its calibration caps a note's softest at 0.5, and the
+// written F6 learned there sat on the edge of its state, a slur into it at v40 drifting to the chalumeau over
+// 0.2 s (2 of 28 ways; at 0.6 none).
+double ReedPlayer::voicedLo(int m) const {
+  static const double kFloorAll = knob("PJ_REED_VOICEFLOOR", 0.35), kFloorClar = knob("PJ_CLAR_VOICEFLOOR", 0.6);
+  const double kFloor = kFloorAll > 0 && std::strcmp(inst_.family, "clarinet") == 0 ? kFloorClar : kFloorAll;
+  const auto& rp = inst_.design->reed;
+  if (kFloor <= 0 || rp.voiceFrom <= 0 || m - inst_.transpose < rp.voiceFrom) return dynLo[m];
+  return std::min(std::max(dynLo[m], kFloor), std::max(dynLo[m], dynHi[m]));
+}
+
 double ReedPlayer::leapRing(int from, int to, double gap) const {
   if (from < 0 || to < 0) return 0;
   if (std::strcmp(inst_.name, "bassoon") == 0) {
@@ -318,9 +334,12 @@ double ReedPlayer::leapRing(int from, int to, double gap) const {
     return std::max(0.0, kB - gap);
   }
   static const double kT = knob("PJ_CLAR_LEAPTONGUE", 0.04);
-  if (kT <= 0 || from - to <= 12 || std::strcmp(inst_.family, "clarinet") != 0) return 0;
+  if (kT <= 0 || from <= to || std::strcmp(inst_.family, "clarinet") != 0) return 0;
   const NoteInfo *a = info(from), *b = info(to);
   if (!a || !b || a->harmonic <= b->harmonic) return 0;
+  // (Out of the altissimo, its third resonance, the same at any step down: slurred from written C#6 to C6 the
+  // column stayed between the two, -184 c, for the whole note.)
+  if (from - to <= 12 && a->harmonic < 3) return 0;
   return std::max(0.0, kT - gap);
 }
 
@@ -330,8 +349,35 @@ double ReedPlayer::leapRing(int from, int to, double gap) const {
 // at the top: a tongued start found it first. Measured 2026-12-11 (-play, dry, isolated notes at v40/80/115): A5
 // (written B5) sounded D4 for 350-395 ms of a 0.5 s note, F5..A#5 20-65 ms; with this start none, at 3e-5 A5 v40
 // still all D4. The clarion's 90 % level from 85-165 ms to 10-60 ms at v40..v80.
+// (A voiced top note of a saxophone, ReedParams::voiceFrom, is not rung by the second register's start: the mouth
+// tuned to it does that work. Rung (PJ_SAX_PRIME_SOP), the soprano's D#6 fell an octave from a soft tongued start in
+// 4 of 28 ways, unrung 1 (a slur down a fifth out of it, as without the ring). The clarinet's altissimo keeps its
+// ring: unrung its written F6 fell in 20 of 28. PJ_REED_VOICEPRIME=1: rung as the register's other notes.)
+bool ReedPlayer::voicedNote(int note) const {
+  static const bool kRing = knob("PJ_REED_VOICEPRIME", 0) > 0;
+  const auto& rp = inst_.design->reed;
+  return !kRing && rp.voiceFrom > 0 && note - inst_.transpose >= rp.voiceFrom;
+}
+
 double ReedPlayer::primeOf(int note) const {
   const double own = inst_.design->reed.prime;
+  // (the saxophones' second register the same way, from the octave key's vent (PJ_SAX_PRIME, m^3/s; 0: none, as
+  // before 2026-12-13): tongued, its notes began in the first register, an octave low for 20-75 ms (tools/attacks.py's
+  // starts read from the first 0.4 s: the alto's F5 and G5, the soprano's Bb5..C6 at every velocity, the tenor's B4
+  // and C#5). With it the alto's second register's tongued starts 24 -> 1 of 90 wrong for 20 ms or more, the tenor's
+  // 19 -> 0 of 84, the baritone's 21 -> 14 of 84. Not while the calibration learns the notes (PJ_SAX_PRIME_CAL, 0): it
+  // learns them from the plain start, as slurs reach them; learned with it, the tenor's C5 moved to other lips and
+  // 7 of 27 slurs into it settled an octave low (1 before); the soprano's B5 learned lips (x2.20, breath x1.45) that
+  // held its octave below at 5 of 11 starts. The soprano's own, PJ_SAX_PRIME_SOP: its Bb5 at every velocity (35 ms an
+  // octave low) and B5 now speak at once, its starts 48 -> 26 of 306 wrong for 20 ms or more; C6 still 35 ms low)
+  if (own == 0 && note >= 0 && std::strcmp(inst_.family, "sax") == 0) {
+    static const double kSax = knob("PJ_SAX_PRIME", 1e-4), kSop = knob("PJ_SAX_PRIME_SOP", 1e-4);
+    static const bool kCal = knob("PJ_SAX_PRIME_CAL", 0) > 0;
+    if (SaxWall::calibrating && !kCal) return 0;
+    if (voicedNote(note)) return 0;
+    const NoteInfo* i = info(note);
+    return i && i->harmonic >= 2 ? (std::strcmp(inst_.name, "soprano-sax") == 0 ? kSop : kSax) : 0;
+  }
   if (own > 0 || note < 0 || std::strcmp(inst_.family, "clarinet") != 0) return own;
   static const double kClar = knob("PJ_CLAR_PRIME", 1e-4);
   const NoteInfo* i = info(note);
@@ -429,9 +475,17 @@ void ReedPlayer::applyNote(Attack a) {
   riseX_ = 1;
   AttackGesture ag, tone;
   const double startDyn = std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0);
-  bool started = !bag_ && !ringing_ && attackGesture(inst_.name, note_, startDyn, &ag);
+  // (PJ_BARI_PLAIN, 0; 1: the baritone's C#2, D2, E2 and F2 started plain. Their starts practised on the old lower
+  // joint (src/reed.cc, PJ_BARI_JOINT), where they stood sharp, held the lips loose and the breath slow; on the new
+  // joint C#2 took 200 ms to speak at every velocity with them and E2 re-tongued went to its octave. Practised again
+  // on the new joint 2026-12-13 (tools/slurs.py attacks and tongued, PJ_PRACTICE_KEYS=37..41), its starts' rows are
+  // theirs again.)
+  static const bool kPlain = knob("PJ_BARI_JOINT", 1) > 0 && knob("PJ_BARI_PLAIN", 0) > 0;
+  const int fromLo = note_ - (inst_.lo + inst_.transpose);
+  const bool unpractised = kPlain && fromLo >= 0 && fromLo <= 4 && fromLo != 2 && std::strcmp(inst_.name, "baritone-sax") == 0;
+  bool started = !bag_ && !ringing_ && !unpractised && attackGesture(inst_.name, note_, startDyn, &ag);
   // (... and out of the note before, as practised for the interval: tools/slurs.py tongued)
-  if (!bag_ && !ringing_ && toneGesture(inst_.name, toneFrom_, note_, startDyn, toneGap_, &tone)) {
+  if (!bag_ && !ringing_ && !unpractised && toneGesture(inst_.name, toneFrom_, note_, startDyn, toneGap_, &tone)) {
     addTone(&ag, tone);
     started = true;
   }
@@ -462,6 +516,15 @@ void ReedPlayer::applyNote(Attack a) {
   tongueClock_ = 0;
   sinceOn_ = 0;
   primePending_ = primeOf(note_) > 0;
+  // (A voiced note's start rung, primeOf: the mouth set at the note before the tongue leaves, not still on its way
+  // there. Otherwise the ring met a resonance still gliding in from where the mouth rested (4 ms, src/reed.cc; the
+  // ring comes 6 ms after the key): from a rest the clarinet's written F6 then spoke in a weak state, 10 dB under its
+  // own, and fell to the chalumeau over 0.15 s (from a soft key in 3 of 28 ways), once the ring was at the sounding pitch
+  // (saxstart's PJ_PRIME_SOUNDING). The calibration never met it: each trial starts afresh, the mouth set at once
+  // (Tube::settle). PJ_REED_VOICESNAP=0: as before.)
+  static const bool kSnap = knob("PJ_REED_VOICESNAP", 1) > 0;
+  const ReedParams& rq = inst_.design->reed;
+  voiceSnap_ = kSnap && primePending_ && rq.voiceFrom > 0 && note_ - inst_.transpose >= rq.voiceFrom;
 }
 
 void ReedPlayer::render(float* out, int n) {
@@ -501,8 +564,17 @@ void ReedPlayer::render(float* out, int n) {
       static const bool kDynFree = knob("PJ_DYNFREE", 0) > 0;  // (diagnosis: the dynamics past the note's calibrated range)
       const double dyn = bag_ ? std::clamp(0.5, dynLo[note_], std::max(dynLo[note_], dynHi[note_]))
                          : kDynFree ? std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0)
-                                    : std::clamp(dyn_ + breathCtl_ + velDyn_, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));
+                                    : std::clamp(dyn_ + breathCtl_ + velDyn_, voicedLo(note_), std::max(voicedLo(note_), dynHi[note_]));
       playedDyn_ = dyn;
+      // (A voiced top note, rp.voiceFrom, holds its register over a narrow breath, often its mezzo-forte alone: the
+      // dynamics asked past what was found, by the key (voiceOver_) and after it, are given as level, PJ_REED_VOICEGAIN
+      // dB per unit of dynamics, as much as the old top notes' level moves with them (14-19 dB over 0 .. 1), so the
+      // velocity and the keys' levels (src/gmkeys_data.h) move it too. Without it the alto's F#6 sounded the same
+      // from v40 to v120. 0: none.)
+      static const double kVoiceGain = knob("PJ_REED_VOICEGAIN", 16);
+      voiceGainDb_ = rp.voiceFrom > 0 && note_ - inst_.transpose >= rp.voiceFrom && !kDynFree && !bag_
+                         ? kVoiceGain * (voiceOver_ + std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0) - dyn)
+                         : 0.0;
       const double lo = noteFrequency(inst_.lo), hi = noteFrequency(rp.pressTop > 0 ? rp.pressTop : inst_.hi);
       const double fw = glideFrequency() * std::exp2(-inst_.transpose / 12.0);
       const double u = std::clamp(std::log(fw / lo) / std::log(hi / lo), 0.0, 1.0);
@@ -531,7 +603,9 @@ void ReedPlayer::render(float* out, int n) {
       lip *= 1 + 2 * jaw * vib * sv;
       e.reed = lip;
       // The top notes: the lips rolled out (less lip on the blades).
-      const int top = inst_.hi + inst_.transpose;
+      // (from the compass's old top where it grew past it: the notes built above it take the whole roll, those below
+      // keep theirs)
+      const int top = (rp.pressTop > 0 ? rp.pressTop : inst_.hi) + inst_.transpose;
       e.reedDamp = fastPow(rp.roll, std::clamp((note_ - (top - 2)) / 2.0, 0.0, 1.0)) * dampTrim[note_];
       e.reedDamp *= std::exp(-kDynDamp_ * (dyn - 0.5));  // (softer, more of the lower lip on it: above)
       if (kColSoft_ > 0) {  // (the saxophone's colour: above)
@@ -553,7 +627,37 @@ void ReedPlayer::render(float* out, int n) {
         e.tract = vowelAmt_;
         e.tractHz = vowelHz_;
       }
+      // The top notes built past the compass's old top (rp.voiceFrom, written): the player voices them, the tongue
+      // tuning the mouth's resonance to the note, sharp-edged (Chen, Smith & Wolfe 2008: saxophonists' altissimo and
+      // palm notes need a vocal-tract peak at the note, as strong as the bore's). The bore's first resonance is the
+      // stronger on those fingerings, and the reed fell to it (an octave and more low) at every lip and breath the
+      // calibration tries; with the mouth tuned it speaks the note. PJ_REED_VOICING (x the amount; 0: none),
+      // PJ_REED_VOICEQ (6, the vowels', did nothing; 30 let the alto's F#6 fall; at 75 the clarinet's written F6 fell
+      // slurred up a fifth; the soprano's own 75, rp.voiceQ: at 60 its D#6 fell an octave when slurred into softly, at
+      // 90 after a soft note), PJ_REED_VOICEAT (the resonance / the note: at 1 the notes sat 10-20 c flat,
+      // at 1.03 the alto's F#6 fell).
+      // Leaving a voiced note for one below the voiced notes, the mouth follows the new note and lets go over
+      // PJ_REED_VOICEHOLD s: let go at once, a slur from the soprano's written E6 to D6 fell an octave (-1311 c;
+      // 0.06 s the same, 0.3 s in tune). Not the clarinet's: the tongue touches its reed out of the altissimo
+      // (leapRing), and a mouth tuned to its clarion's top after it kept the column between the two (C#6 -> C6
+      // +684 c).
+      e.tractQ = 0;
+      static const double kV = knob("PJ_REED_VOICING", 1), kQ = knob("PJ_REED_VOICEQ", 60), kAt = knob("PJ_REED_VOICEAT", 1.015);
+      static const double kHoldK = knob("PJ_REED_VOICEHOLD", 0.3);
+      const double kHold = std::strcmp(inst_.family, "clarinet") == 0 ? 0.0 : kHoldK;
+      const bool voiced = rp.voiceFrom > 0 && note_ - inst_.transpose >= rp.voiceFrom && kV > 0;
+      if (voiced) voiceLeft_ = kHold;
+      else voiceLeft_ = std::max(0.0, voiceLeft_ - bdt);
+      if (voiced || voiceLeft_ > 0) {
+        const double k = voiced ? 1 : voiceLeft_ / kHold;
+        e.tract = std::max(e.tract, std::min(1.0, kV) * k);
+        e.tractHz = noteFrequency(note_) * kAt;
+        e.tractQ = rp.voiceQ > 0 ? rp.voiceQ : kQ;
+        static const double kHiss = knob("PJ_REED_VOICEHISS", 1);
+        e.tractHiss = rp.voiceHiss >= 0 ? rp.voiceHiss : kHiss;
+      }
     }
+    if (note_ < 0) voiceLeft_ = 0;  // (a rest: the next note sets the mouth anew)
     // Lungs: a fast push, a slower release.
     fillLungs(bdt, lungTarget);
     tongueClock_ += bdt;
@@ -567,7 +671,8 @@ void ReedPlayer::render(float* out, int n) {
       // The skilled start: the column set ringing at the note as the tongue
       // leaves (scaled with the breath: a soft start rings it less).
       static const double kPrime = knob("PJ_PRIME", 1.0), kCycles = knob("PJ_PRIMECYC", 4);
-      const double hz = glideFrequency() * std::exp2(-inst_.transpose / 12.0);
+      static const bool kSounding = knob("PJ_PRIME_SOUNDING", 1) > 0;
+      const double hz = glideFrequency() * (kSounding ? 1.0 : std::exp2(-inst_.transpose / 12.0));
       const double p0 = rp.press * std::pow(rp.pressHi / rp.press, 0.5);
       reed_.prime(kPrime * primeOf(note_) * std::sqrt(std::max(lungTarget, 0.0) / p0), hz, kCycles);
       primePending_ = false;
@@ -584,7 +689,14 @@ void ReedPlayer::render(float* out, int n) {
     e.noise = 0.01 * noiseCtl_ * std::exp(-setFocus_ * setNow_);
     e.air = air_ * std::exp(-setFocus_ * setNow_);
     reed_.setEmbouchure(e);
+    if (voiceSnap_) reed_.snapTract(), voiceSnap_ = false;  // (the mouth set before the tongue leaves)
     reed_.process(out + i, m);
+    {  // (the voiced note's level past its dynamics: above; 30 ms, as a breath moves)
+      const double g0 = voiceGain_;
+      voiceGain_ += (1 - std::exp(-bdt / 0.03)) * (std::pow(10.0, (note_ >= 0 ? voiceGainDb_ : 0.0) / 20) - voiceGain_);
+      if (g0 != 1 || voiceGain_ != 1)
+        for (int j = 0; j < m; ++j) out[i + j] *= float(g0 + (voiceGain_ - g0) * (j + 1) / m);
+    }
     // The drones, from the same bag (their level against the chanter's:
     // PJ_DRONE_GAIN).
     if (bag_) {
@@ -618,8 +730,19 @@ void ReedPlayer::render(float* out, int n) {
     // the lips can bend a reed (PJ_REEDBEND, 0: the old aim): a sax a semitone down and 40 c up (jazz's
     // lipped bends and falls), the clarinet 60 / 25, the double reeds 50 / 25, the duduk 150 / 50 (its
     // pitch "bends a long way with the lips").
+    // (A voiced top note's neighbouring regime lies a semitone away: the ear listens within PJ_REED_VOICEEAR c of it
+    // (90), not kEarRange_. At 120 the soprano's D#6 started from silence softly in -play locked a semitone sharp in
+    // 3 of 24 starts, the ear pressing the lips to their limit against it; at 90, none (0 of 72 starts of D#6-F6). At
+    // 60 the calibration found the D#6 softer lips (x1.00 for x1.19), and it fell an octave in 5 of 28 ways. Not
+    // the clarinet: its altissimo starts further off, and at 90 its written F6 fell to the chalumeau from a soft key
+    // in 7 of 28 ways, at 120 in none.)
+    static const double kVoiceEar = knob("PJ_REED_VOICEEAR", 90);
+    const auto& rq = inst_.design->reed;
+    const double range = rq.voiceFrom > 0 && note_ - inst_.transpose >= rq.voiceFrom && kVoiceEar > 0 &&
+                                 std::strcmp(inst_.family, "clarinet") != 0
+                             ? std::min(kEarRange_, kVoiceEar) : kEarRange_;
     if (ear_ && note_ >= 0 && earClock_ > kEarStart_)
-      listen(out + i, m, earCorr_, earCents_ + bendCents() + (bag_ ? chanterJustCents(inst_, note_) : 0), earClock_, 150, 0.05, 0, kEarRange_);
+      listen(out + i, m, earCorr_, earCents_ + bendCents() + (bag_ ? chanterJustCents(inst_, note_) : 0), earClock_, 150, 0.05, 0, range);
   }
 }
 

@@ -36,6 +36,13 @@ class Reed : public Tube {
   const Embouchure& embouchure() const { return target_; }
   // A few cycles of flow at hz into the mouthpiece (peak m^3/s), from now:
   // the player's start (ReedParams::prime).
+  // The mouth's resonance (Embouchure::tract) set at once to what was asked, not glided in.
+  void snapTract() {
+    cur_.tract = target_.tract;
+    cur_.tractHz = target_.tractHz;
+    cur_.tractQ = target_.tractQ;
+    cur_.tractHiss = target_.tractHiss;
+  }
   void prime(double peak, double hz, double cycles) {
     primeAmp_ = peak;
     primeW_ = 2 * M_PI * hz / fs_;

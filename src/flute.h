@@ -44,6 +44,8 @@ struct Embouchure {
   // volume, fed through the airway), 1: tuned. The players use it in a slur (src/slurs.h).
   double tract = 0;
   double tractHz = 1000;
+  double tractQ = 0;  // (reeds) its Q (0: PJ_TRACTQ's, 6)
+  double tractHiss = 1;  // (reeds) a sharp tract's breath noise scaled by (PJ_TRACTQ / tractQ) to this power (src/reed.cc)
 };
 
 class Flute : public Tube {

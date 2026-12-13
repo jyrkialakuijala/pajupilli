@@ -1011,6 +1011,12 @@ AOCC = [(64, 0, False, None), (100, 0, False, None), (64, 1, False, None), (64, 
 # found (each better on its own occasions and its checks) went to its octave in a phrase: after G4,
 # after B3, re-tongued 25 ms after itself.
 APLAIN_KEYS = {'oboe': (62,)}
+# Starts set by hand, by dynamics: the soprano saxophone's C6 (2026-12-13). Its tongued start sat in the low register
+# for 30-35 ms (-1160 c: tools/attacks.py, a start's first 0.4 s), which the cost here does not see (it counts the
+# scoop after the note is found); the search kept the plain way or moved the lips and made it 40-70 ms. A push of the
+# breath as the tongue leaves finds the note at once (none of 6 starts low for 20 ms; 5 before), but scoops in from
+# +30..+65 c sharp for ~120 ms (the plain way, when it is found, from +35..+40), which the cost here counts at 600.
+AHAND_KEYS = {'soprano-sax': {84: {0.3: dict(push=0.5, pushT=0.02), 0.5: dict(push=0.62), 0.75: dict(push=0.62)}}}
 # (and the start chosen is checked on twelve draws more, against the plain way: AttackSearcher.holds)
 # (from silence and re-tongued after a short rest: the oboe's D4 held from silence and went to its
 # octave re-tongued)
@@ -1160,6 +1166,10 @@ def attacks(inst, jobs, quick):
             if m in APLAIN_KEYS.get(inst, ()):
                 rows.append(dict(key=m, dyn=d, g=dict(plain), cost=0.0, before=0.0))
                 print('%s %-4s %.2f: plain, by hand (APLAIN_KEYS)' % (inst, name(m), d), flush=True)
+                continue
+            if d in AHAND_KEYS.get(inst, {}).get(m, {}):
+                rows.append(dict(key=m, dyn=d, g=dict(plain, **AHAND_KEYS[inst][m][d]), cost=0.0, before=0.0))
+                print('%s %-4s %.2f: by hand (AHAND_KEYS)' % (inst, name(m), d), flush=True)
                 continue
             g, c, c0 = S.search(starts, m, d, [1, 0.5] if quick else [1, 1, 0.5, 0.25])
             if c0 >= FAIL and c >= FAIL:

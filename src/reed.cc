@@ -55,10 +55,37 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   // reed's own volume is the first stretch of the bore profile).
   const double half = 0.5 * kC / (Bore::kCourantMax * fs_);
   const Design* dp = &d;
-  setGeometry([dp](double x) { return designDiameterAt(*dp, x); }, half, d.end * 1e-3, d.closedEnd);
+  // The baritone's lower joint (PJ_BARI_JOINT, 1; 0 as before 2026-12-13): holes 15..22 and the bell further down
+  // the bore, by 4..14 mm at the holes and 13 mm at the bell (the cone between them stretched with them). Before, its
+  // bottom notes' first resonances stood +14..+19 c (-imp, C#2..F4 written), and neither the lips nor the breath could
+  // bring them down (PJ_CALSCAN: C#2 +10..+24 c over the whole player's range): the calibration starved the breath
+  // (x0.70..0.85) and put the lips at their floor, and C#2..F2 spoke slowly (C#2 v64 260 ms to 90 %), sat +10..+17 c
+  // and fell into their octave (D2 v40). After: -imp +0..+3 c, the notes from x0.85..1.0 breath.
+  std::vector<double> jointX, jointS;
+  if (std::strcmp(inst.name, "baritone-sax") == 0 && knob("PJ_BARI_JOINT", 1) > 0 && d.nHoles == 22) {
+    static const double kShift[] = {0, 4, 10, 14, 12, 11, 11, 12, 13};  // mm, at holes 14 .. 22
+    for (int k = 0; k < 9; ++k) {
+      jointX.push_back(d.holes[13 + k].x);
+      jointS.push_back(kShift[k]);
+    }
+  }
+  // (a point of the design, mm, to where it now is, and back)
+  auto moved = [&jointX, &jointS](double x) {
+    if (jointX.empty() || x <= jointX[0]) return x;
+    for (size_t k = 1; k < jointX.size(); ++k)
+      if (x <= jointX[k]) return x + jointS[k - 1] + (jointS[k] - jointS[k - 1]) * (x - jointX[k - 1]) / (jointX[k] - jointX[k - 1]);
+    return x + jointS.back();
+  };
+  auto unmoved = [moved](double y) {
+    double lo = y - 50, hi = y;
+    for (int it = 0; it < 50; ++it) (moved(0.5 * (lo + hi)) < y ? lo : hi) = 0.5 * (lo + hi);
+    return 0.5 * (lo + hi);
+  };
+  auto diameter = [dp, unmoved](double x) { return designDiameterAt(*dp, 1e-3 * unmoved(x * 1e3)); };
+  setGeometry(diameter, half, 1e-3 * moved(d.end), d.closedEnd);
   for (int i = 0; i < d.nHoles; ++i) {
     const HoleDef& h = d.holes[i];
-    addHole(h.x * 1e-3, 0.5e-3 * h.d, h.t * 1e-3, h.padH * 1e-3, 0.5e-3 * h.cup, h.flags);
+    addHole(1e-3 * moved(h.x), 0.5e-3 * h.d, h.t * 1e-3, h.padH * 1e-3, 0.5e-3 * h.cup, h.flags);
   }
   finishHoles();
   restHoles(d.notes[0].holes);
@@ -66,7 +93,7 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   // The saxophone's bell wall (PJ_SAX_WALL, 1; 0 none, as before 2026-12-06: src/saxwall.h): the bore's
   // cells over its last 2.2 bell radii.
   if (std::strcmp(inst.family, "sax") == 0 && !SaxWall::calibrating && knob("PJ_SAX_WALL", 0) > 0) {
-    const double dx = bore_.dx(), x0 = bore_.x0(), rEnd = 0.5 * designDiameterAt(d, endX_);
+    const double dx = bore_.dx(), x0 = bore_.x0(), rEnd = 0.5 * diameter(endX_);
     const double len = 2.2 * rEnd;
     std::vector<int> cells;
     std::vector<double> xi, rad;
@@ -75,7 +102,7 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
       if (x < endX_ - len) break;
       cells.push_back(c);
       xi.push_back(1 - (endX_ - x) / len);
-      rad.push_back(0.5 * designDiameterAt(d, x));
+      rad.push_back(0.5 * diameter(x));
     }
     if (!cells.empty()) {
       wall_ = std::make_unique<SaxWall>(fs_, cells, xi, rad, dx);
@@ -105,6 +132,8 @@ void Reed::settle() {
   cur_.lipPress = target_.lipPress;  // (the rest opening, by the bite)
   cur_.tract = target_.tract;
   cur_.tractHz = target_.tractHz;
+  cur_.tractQ = target_.tractQ;
+  cur_.tractHiss = target_.tractHiss;
   cur_.noise = target_.noise;
   cur_.air = target_.air;
 }
@@ -121,6 +150,8 @@ void Reed::controlStep() {
   glide(cur_.air, target_.air);
   cur_.tract += (1 - std::exp(-blockDt / 0.004)) * (std::clamp(target_.tract, 0.0, 1.0) - cur_.tract);
   cur_.tractHz *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.tractHz, 50.0) / std::max(cur_.tractHz, 50.0)));
+  cur_.tractQ = target_.tractQ;
+  cur_.tractHiss = target_.tractHiss;
   cur_.glottis += (1 - std::exp(-blockDt / 0.0005)) * (target_.glottis - cur_.glottis);
   tongue_ += (1 - std::exp(-blockDt / 0.001)) * (target_.tongue - tongue_);
   // The lips: more force closes the reed (smaller rest opening) and stiffens
@@ -224,8 +255,14 @@ float Reed::sample() {
   static const double kTractQ = knob("PJ_TRACTQ", 6);
   const double w = cur_.tract;
   const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
-  const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ;
-  ut_ = (ut_ + dt / mt * (cur_.lung + hiss - pm_)) / (1 + dt * rt / mt);
+  const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / (cur_.tractQ > 0 ? cur_.tractQ : kTractQ);
+  // (A voiced top note's sharp resonance, Embouchure::tractQ: the breath's noise driven into it no more than into
+  // the vowels' Q, kTractQ. Driven whole, the resonance gathered it Q-fold into a narrow band at the note: the
+  // baritone's F6 wavered in level by 18 %, the calibration found it steady only at dynamics 0.5, lips x2.0 and
+  // breath x0.7, 9 dB under its neighbours; scaled, 7 %, dynamics 0.45..1.0, lips x1.5, level with them.
+  // The power, Embouchure::tractHiss: 1, PJ_REED_VOICEHISS; the soprano's 0, driven whole, ReedParams::voiceHiss.)
+  const double hissT = cur_.tractQ > 0 ? hiss * std::pow(std::min(1.0, kTractQ / cur_.tractQ), cur_.tractHiss) : hiss;
+  ut_ = (ut_ + dt / mt * (cur_.lung + hissT - pm_)) / (1 + dt * rt / mt);
   pm_ = (cm / dt * pm_ + (1 - w) * gIn * (cur_.lung + hiss) + w * ut_ - u_) / (cm / dt + (1 - w) * gIn);
   // --- The bore, then the mouthpiece cell with the reed flow (trapezoidal).
   float pOld, jIn;

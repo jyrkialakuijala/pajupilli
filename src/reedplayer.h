@@ -41,8 +41,13 @@ class ReedPlayer : public WindPlayer {
   enum Attack { kSlur, kBreath, kDu, kTu, kAccent };
   void applyNote(Attack a);
   bool ringing_ = false;
+  double voiceGainDb_ = 0, voiceGain_ = 1, voiceOver_ = 0;  // the voiced note's level past its dynamics (PJ_REED_VOICEGAIN)
+  double voiceLeft_ = 0;  // s the mouth still follows a voiced note's set (PJ_REED_VOICEHOLD)
+  bool voiceSnap_ = false;  // a rung voiced start: the mouth set at once (PJ_REED_VOICESNAP)
   double kRingT_ = 0.002;
   bool rings(int from, int to) const;  // a slur down onto a note the old one is a harmonic of
+  bool voicedNote(int note) const;  // a voiced top note (ReedParams::voiceFrom), not rung by the register's start
+  double voicedLo(int m) const;  // a voiced note's softest dynamics (PJ_REED_VOICEFLOOR)
   double leapRing(int from, int to, double gap) const;  // the clarinet's leap down out of its clarion, the bassoon's slur into its tenor (s of tongue)
   double primeOf(int note) const;  // the skilled start's ring (m^3/s; 0: none)
   // A practised slur (src/slurs.h): its gesture, kept from slurPlan for applyNote.

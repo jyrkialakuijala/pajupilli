@@ -1323,6 +1323,15 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
     // bow slipping twice a period for good, the soft weight after it too light to bring them back)
     static const double kCatchV0 = knob("PJ_BOW_CATCH_V0", 0.2), kCatchV = knob("PJ_BOW_CATCH_V", 0.1);
     catchP_[s] = kCatch * (kCatchTop + (1 - kCatchTop) * deep) * std::clamp((velocity / 127.0 - kCatchV0) / kCatchV, 0.0, 1.0);
+    // (a high note wants none: its string, short, runs many periods within the stroke's ease-in and speaks as the motion
+    // running does; the weight added there pressed it past its window into a lock between once and twice a period. The
+    // cello's D5 at v100 in a rising line of 1.2 s notes slipped 1.23 times a period (723 Hz, 1 % of its energy on its
+    // harmonics, the panel's) for its first 0.45 s; C5-E5 alike. The catch whole up to PJ_BOW_CATCH_HIGH / 2 (3) x the
+    // lowest open string, none from PJ_BOW_CATCH_HIGH (6) x, by the log between: the cello full to G3, none from G4.
+    // Measured on the cello's rising lines (A3 .. E6 at v100, 56 notes, two draws): the 80 c harmonic share's severity
+    // 12.8 / 15.6 -> 0 / 0; round 2's 1029 long notes 11.4 / 9.7 -> 13.1 / 11.9, chaotic. 0: as before)
+    static const double kCatchHigh = knob("PJ_BOW_CATCH_HIGH", 6);
+    if (kCatchHigh > 0) catchP_[s] *= std::clamp(std::log2(kCatchHigh * low / (440.0 * std::exp2((midi - 69) / 12.0))), 0.0, 1.0);
   }
   static const double kGrace = knob("PJ_BOW_GRACE", 1);
   graceT_[s] = 0;
@@ -2775,7 +2784,19 @@ void BowPlayer::render(float* out, int n) {
         // (at most PJ_ARCO_EVEN_MAX dB: 6 until 2026-12-08, when the pushed open strings broke, the fiddle's E5 to its octave,
         // the cello's open C and G at v120 caught twice a period; a player evens a note within a few dB of bow)
         static const double kEvenMax = knob("PJ_ARCO_EVEN_MAX", 4);
-        const double even = fastPow(10.0, std::clamp(-kEven * lv, -kEvenMax, kEvenMax) / 20);
+        double even = fastPow(10.0, std::clamp(-kEven * lv, -kEvenMax, kEvenMax) / 20);
+        // (the double bass's bow travels at most PJ_BASS_BOW_TRAVEL (9.5 mm) along the string in one of the string's
+        // periods: its low notes at ff, F1 and G1 evened up to 0.55 and 0.63 m/s (+1.8 and +3.1 dB of bow, past the bass's
+        // own ff of 0.5), lost Helmholtz motion at most bow changes (every 0.9 s), the string set going again by the ear's
+        // recatch 0.3 s later: 165-180 Hz lines, no fundamental. The ff stroke on the low strings is slower and the note
+        // stays as weak as it is; a place nearer the bridge to keep the level (the same swing) lost it as before. Measured
+        // on 6 s notes, E1-E2 at v40/80/120, two draws: windows under 0.8 of the harmonic share at v120 88 -> 50 of 988,
+        // its severity 14.0 -> 6.6; F1 and G1 at ff 2.9 and 2.8 dB softer, the rest within 0.1 dB. 0: as before)
+        static const double kTravel = knob("PJ_BASS_BOW_TRAVEL", 9.5) * 1e-3;
+        if (kTravel > 0 && &b.spec() == &kDoubleBassSpec) {
+          const double vmax = kTravel * b.spec().strings[s].f0 * b.openLength(s) / b.length(s);
+          if (speed * even > vmax) even = vmax / speed;
+        }
         speed *= even;
         dEven[s] = even;
       }

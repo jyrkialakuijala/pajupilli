@@ -89,6 +89,15 @@ struct ReedParams {
   // and their calibration: with the line stretched to G#4 the bassoon's E4 learned other lips and fell an octave
   // in a piece.
   int pressTop = 0;
+  // The first written note the player voices (the mouth tuned to it, src/reedplayer.cc; 0: none): the top notes
+  // built past the old compass, whose fingerings' first resonance is the stronger.
+  int voiceFrom = 0;
+  // The voiced notes' mouth resonance's Q (0: PJ_REED_VOICEQ's): the soprano's, sharper.
+  double voiceQ = 0;
+  // The breath's noise into the voiced resonance scaled by (the vowels' Q / its Q) to this power (-1: PJ_REED_VOICEHISS's,
+  // 1; src/reed.cc). The soprano's 0, driven whole: scaled, its D#6 and E6 found softer lips and fell an octave in 6
+  // and 9 of 28 ways (re-tongued, slurred into); whole, 1 each.
+  double voiceHiss = -1;
 };
 
 // A duct or the lips at an open end: the jet and the window it crosses.

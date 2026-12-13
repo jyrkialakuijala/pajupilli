@@ -8,7 +8,7 @@
 namespace pajupilli {
 namespace {
 
-// Clarinet in Bb (Boehm), written E3..C6
+// Clarinet in Bb (Boehm), written E3..C6 (C7 voiced, 2026-12-13)
 // A cylindrical bore closed at the reed: odd harmonics; the register key
 // opens the second register a twelfth up; the altissimo is the third resonance.
 const BorePoint kClarinetBore[] = {
@@ -68,10 +68,27 @@ const NoteInfo kClarinetNotes[] = {
     {"oxxxxxxxooxoxooxooo", 2},  // 82 A#5 (+3 c passive)
     {"oxxxxxxoxoxoxooxooo", 2},  // 83 B5 (+5 c passive)
     {"oxxxxxooxoxoxooxooo", 2},  // 84 C6 (+17 c passive)
+    // (The altissimo, C#6..C7, 2026-12-13: the third resonance, the register key open and the throat's fingers lifted;
+    // voiced (ReedParams::voiceFrom, src/reedplayer.cc), the mouth tuned to the note. Found by -note among the
+    // fingerings within one or two holes of the charts' and of each other's, ranked by their passive peaks (-imp),
+    // then each played 28 ways (v20..v127 from silence, after rests and other notes, slurred into from -1, -2, -7 at
+    // v40/80/110 and out of): 0 of 28 off by 20 c each, within 4 c (A#6 +10 c after a note a fifth under it).)
+    {"oxxxoxxxxoooxxxoooo", 3},  // 85 C#6 (found)
+    {"oxxxoxxoxoxoxxxoooo", 3},  // 86 D6 (found)
+    {"oxxxoooooxxooxxxooo", 3},  // 87 D#6 (found)
+    {"oxxoooxooxxoxxooooo", 3},  // 88 E6 (found)
+    {"oxoooxxoooooxxooooo", 3},  // 89 F6 (found)
+    {"oxoooxxxxxooxoxoooo", 3},  // 90 F#6 (found)
+    {"oooooxxxxxooxxxoooo", 3},  // 91 G6 (found)
+    {"oooxoxxxooxxxxxxooo", 3},  // 92 G#6 (found)
+    {"ooxxoxxoxoxoxxxxooo", 3},  // 93 A6 (found)
+    {"oxxxoxxoooxxxxooooo", 3},  // 94 A#6 (found)
+    {"ooxxoxoooooxoxxxooo", 3},  // 95 B6 (found)
+    {"ooxxoxxxxooxxxooooo", 3},  // 96 C7 (found)
 };
-const Design kClarinetDesign = {kClarinetBore, 9, kClarinetHoles, 19, kClarinetNotes, 3.73, 595.8, false, nullptr, 0, {0.012, 0.00042, 8e+06, 3000, 0.35, 0.00012, 0, 0, 1600, 2100, -1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kClarinetDesign = {kClarinetBore, 9, kClarinetHoles, 19, kClarinetNotes, 3.73, 595.8, false, nullptr, 0, {0.012, 0.00042, 8e+06, 3000, 0.35, 0.00012, 0, 0, 1600, 2100, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Oboe, Bb3..C#6
+// Oboe, Bb3..F6 (D6..F6 voiced, 2026-12-13)
 // A narrow cone and a double reed; octave vents for the second register,
 // the third register by search among vented fingerings. The reed: the lips
 // damp it well (1/Q 0.9), and its blades meet from the sides over the last
@@ -131,6 +148,16 @@ const NoteInfo kOboeNotes[] = {
     // vent, oxoooxoxooxoxoxoo, +13 c passive, had its first resonance at 636 Hz as strong: the reed
     // fell to it, D#5 20 c flat, from every key and velocity.)
     {"oooxoxoxooxoxoxoo", 2},  // 85 C#6 (+0 c passive)
+    // (D6..F6, 2026-12-13, on the third resonance, voiced (ReedParams::voiceFrom, src/reedplayer.cc), the mouth tuned
+    // to the note; unvoiced they held too (the English horn's E6 then 19 c flat, and in a played line of 249 notes 23
+    // off against 20, most of them a tongued F6 after a rest falling an octave, as the old A#5 and B5 do, 12 of 300). Found by -note among 4096 fingerings ranked by their passive peaks (-imp) near the note, then each played
+    // 28 ways (v20..v127 from silence, after 50 and 200 ms of rest and after other notes, slurred into from -1, -2, -7
+    // at v40/80/110 and out of): 0 of 28 off by 20 c each; D#6 soft -4 c (v20 -18), the rest within 1 c. E6 the find
+    // that held in played lines: on oxxoxxxxoooxxoxoo a tongued F6 after it fell an octave.)
+    {"ooxoooxoxoxxxoxoo", 3},  // 86 D6 (found)
+    {"ooxooxxxxoooxoxoo", 3},  // 87 D#6 (found)
+    {"xxoxxxxxooooxoxoo", 3},  // 88 E6 (found)
+    {"xooxxxxxoxoxxoxxo", 3},  // 89 F6 (found)
 };
 // (2026-11-24, by ear: the lips a rounder cushion on the blades; the breath vibrato half the
 // other winds', vibScale. The darker tone first came from the reed's damping, 0.9 -> 1.45, but
@@ -139,9 +166,9 @@ const NoteInfo kOboeNotes[] = {
 // contact 0.2): the high partials as dark (H5-10 against H1-2: -1.6 dB, against -0.2 for the
 // old reed), 2 notes of 84 unsteady (C#6 loud, as before) against 14; the gain 0.33 keeps its
 // level.)
-const Design kOboeDesign = {kOboeBore, 7, kOboeHoles, 17, kOboeNotes, 3.73, 623.7, false, nullptr, 0, {0.007, 0.00025, 4.8e+07, 3000, 0.9, 9e-05, 0, 4.5e-06, 5000, 7000, 0, 0.55, 0.2, 0.5, 0, 0.15, 0.5}, {0, 0, 0, 0, 0, 0, 0, 0, 0}, nullptr, nullptr, 1.5};  // (holeNl 1.5: src/tube.cc)
+const Design kOboeDesign = {kOboeBore, 7, kOboeHoles, 17, kOboeNotes, 3.73, 623.7, false, nullptr, 0, {0.007, 0.00025, 4.8e+07, 3000, 0.9, 9e-05, 0, 4.5e-06, 5000, 7000, 0, 0.55, 0.2, 0.5, 0, 0.15, 0.5, 85, 86}, {0, 0, 0, 0, 0, 0, 0, 0, 0}, nullptr, nullptr, 1.5};  // (holeNl 1.5: src/tube.cc)
 
-// English horn in F, written Bb3..C#6
+// English horn in F, written Bb3..E6 (D6..E6 voiced, 2026-12-13)
 // A narrow cone and a double reed; octave vents for the second register,
 // the third register by search among vented fingerings.
 const BorePoint kEnglishHornBore[] = {
@@ -194,8 +221,14 @@ const NoteInfo kEnglishHornNotes[] = {
     {"oxxxoxoxooxoxoxoo", 2},  // 83 B5 (-11 c passive)
     {"oxxooxoxooxoxoxoo", 2},  // 84 C6 (-0 c passive)
     {"oxoooxoxooxoxoxoo", 2},  // 85 C#6 (+13 c passive)
+    // (Written D6..E6, 2026-12-13: voiced, found as the oboe's D6..F6 (above): 0 of 28 off by 20 c each. Written F6
+    // not found: none of 472 fingerings whose passive peaks lay near it held the note (all went 6-8 semitones low
+    // or 4 high), the compass ends at E6.)
+    {"oxoxoxxxxxxxxoxoo", 3},  // 86 D6 (found)
+    {"ooxoxxxxoxoxxoxoo", 3},  // 87 D#6 (found)
+    {"oxxoxxxoxooxxoxoo", 3},  // 88 E6 (found)
 };
-const Design kEnglishHornDesign = {kEnglishHornBore, 7, kEnglishHornHoles, 17, kEnglishHornNotes, 3.73, 938.0, false, nullptr, 0, {0.008, 0.0004, 2.4e+07, 2000, 0.9, 0.00015, 0, 1e-05, 4000, 5500, 0, 0.75, 0, 0.5, 0.0001, 0.15, 0.5}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kEnglishHornDesign = {kEnglishHornBore, 7, kEnglishHornHoles, 17, kEnglishHornNotes, 3.73, 938.0, false, nullptr, 0, {0.008, 0.0004, 2.4e+07, 2000, 0.9, 0.00015, 0, 1e-05, 4000, 5500, 0, 0.75, 0, 0.5, 0.0001, 0.15, 0.5, 85, 86}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Bassoon, Bb1..B4
 // A long narrow cone and a double reed; small holes with long oblique
@@ -1110,7 +1143,7 @@ const PipeDef kBottlePipes[] = {
     {108, 13.42, 8.93, 10.42, 7.07}};
 const Design kBottleDesign = {kBottleBore, 2, nullptr, 0, kBottleNotes, 1.87, 200.0, true, kBottlePipes, 73, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0.0015, 0, 0, 0, 0}};
 
-// Soprano saxophone in Bb, written Bb3..D6
+// Soprano saxophone in Bb, written Bb3..F6 (D#6..F6 voiced, 2026-12-13)
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
 // for the second register; palm keys open their own holes for D6..F#6.
 const BorePoint kSopranoSaxBore[] = {
@@ -1169,14 +1202,20 @@ const NoteInfo kSopranoSaxNotes[] = {
     {"oxxxxxxxooxoxoxooxoxoo", 2},  // 84 C6 (+9 c passive)
     {"oxxxxxxoxxxoxoxooxoxoo", 2},  // 85 C#6 (2026-12-03: C5 and B4 closed under it, -9 c played, 13 dB under its neighbours; the passive oxxxxxxoxoxoxoxooxoxoo, +48 c, spoke an octave low)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+13 c passive)
+    // (D#6..F6, 2026-12-13: voiced (ReedParams::voiceFrom), as the alto's F6 and F#6; E6 and F6 found by -note among
+    // the fingerings whose passive second peak lies near the note, D#6 the books' palm key. F#6 not found: none of
+    // 402 held the note (the reed went to the lower resonance), the compass ends at F6.)
+    {"oxxxooxoxoxoxoxooxoxoo", 2},  // 87 D#6 (palm key)
+    {"oxxoxoxxoooxxoxooxoxoo", 2},  // 88 E6 (found)
+    {"oxxoooooooooxoxooxoxoo", 2},  // 89 F6 (found)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn:
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
 // matrix, tools/attacks.py: 30 -> 18 of 277.)
-const Design kSopranoSaxDesign = {kSopranoSaxBore, 6, kSopranoSaxHoles, 22, kSopranoSaxNotes, 3.73, 707.6, false, nullptr, 0, {0.011, 0.0008, 4.5e+06, 2400, 0.3, 4.3e-05, 0, 0, 1700, 2300, 1, 1, 0, 1, 0, 0.1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kSopranoSaxDesign = {kSopranoSaxBore, 6, kSopranoSaxHoles, 22, kSopranoSaxNotes, 3.73, 707.6, false, nullptr, 0, {0.011, 0.0008, 4.5e+06, 2400, 0.3, 4.3e-05, 0, 0, 1700, 2300, 1, 1, 0, 1, 0, 0.1, 1, 86, 87, 75, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Alto saxophone in Eb, written Bb3..E6
+// Alto saxophone in Eb, written Bb3..F#6 (F6, F#6 voiced, 2026-12-13)
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
 // for the second register; palm keys open their own holes for D6..F#6.
 const BorePoint kAltoSaxBore[] = {
@@ -1237,15 +1276,22 @@ const NoteInfo kAltoSaxNotes[] = {
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+30 c passive)
     {"oxxxoxxoxxoxxoxooxoxoo", 2},  // 87 D#6 (2026-12-03: B4 and G#4 closed under it, 0 c played, 9 dB under its neighbours; the passive oxxxoxxoxoxoxoxooxoxoo, +2 c, spoke an octave low)
     {"oxxxooxoooxoxoxooxoxoo", 2},  // 88 E6 (2026-12-11, the palm keys: D6's and D#6's holes open, and C5's: -14 c; before, folded an octave down. F6 and
-    // F#6 not found: oxxoooxoxxxoxoxooxoxoo learned -2 c alone and played an octave low at every velocity and slur)
+    // F#6 not found: oxxoooxoxxxoxoxooxoxoo learned -2 c alone and played an octave low at every velocity and slur; voiced
+    // since, below)
+    // (F6, F#6, 2026-12-13: on these the bore's first resonance is 11-14 dB the stronger and the reed fell to it
+    // (-1100..-1400 c) at every lip and breath; voiced (ReedParams::voiceFrom, src/reedplayer.cc) they speak. Both found
+    // by -note among the fingerings whose passive second peak lies near the note (-imp, 2048 + 3072); each 0 of 28 off by 20 c (v20..v127, rests, slurs into it
+    // from -1, -2, -7 at v40/80/110 and out of), F6 soft -7 c, F#6 within 4 c.)
+    {"oxxoooooxoxoxoxooxoxoo", 2},  // 89 F6 (found)
+    {"oxooxoooooxoooxooxoxoo", 2},  // 90 F#6 (found)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn:
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
 // matrix, tools/attacks.py: 16 -> 10 of 288.)
-const Design kAltoSaxDesign = {kAltoSaxBore, 6, kAltoSaxHoles, 22, kAltoSaxNotes, 3.73, 1066.0, false, nullptr, 0, {0.013, 0.0008, 4e+06, 1900, 0.3, 6e-05, 0, 0, 1500, 2100, 1, 1, 0, 1, 0, 0.1, 1, 87}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kAltoSaxDesign = {kAltoSaxBore, 6, kAltoSaxHoles, 22, kAltoSaxNotes, 3.73, 1066.0, false, nullptr, 0, {0.013, 0.0008, 4e+06, 1900, 0.3, 6e-05, 0, 0, 1500, 2100, 1, 1, 0, 1, 0, 0.1, 1, 87, 89}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Tenor saxophone in Bb, written Bb3..D#6
+// Tenor saxophone in Bb, written Bb3..F#6 (E6..F#6 voiced, 2026-12-13)
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
 // for the second register; palm keys open their own holes for D6..F#6.
 const BorePoint kTenorSaxBore[] = {
@@ -1306,14 +1352,20 @@ const NoteInfo kTenorSaxNotes[] = {
                                      // learned and played +60 c; now -1..+1 c at v40..v110 in -play, level with C5; found among every one or two keys changed)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+32 c passive)
     {"oxxxoxxoxoxoxoxooxoxoo", 2},  // 87 D#6 (+7 c passive)
+    // (E6, F6, F#6, 2026-12-13: the palm keys as the books give them, D6's hole with D#6's, then E6's, F6's and F#6's
+    // open; voiced (ReedParams::voiceFrom), each 0 of 28 off by 20 c (as the alto's, above), within 5 c. Unvoiced
+    // the baritone's F6 fell to its first resonance, -1008 c.)
+    {"oxxoooxoxoxoxoxooxoxoo", 2},  // 88 E6 (palm keys)
+    {"oxooooxoxoxoxoxooxoxoo", 2},  // 89 F6 (palm keys)
+    {"ooooooxoxoxoxoxooxoxoo", 2},  // 90 F#6 (palm keys)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn:
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
 // matrix, tools/attacks.py: 10 -> 4 of 288.)
-const Design kTenorSaxDesign = {kTenorSaxBore, 6, kTenorSaxHoles, 22, kTenorSaxNotes, 4.98, 1424.4, false, nullptr, 0, {0.015, 0.00085, 3.5e+06, 1500, 0.3, 8e-05, 0, 0, 1400, 2000, 1, 1, 0, 1, 0, 0.1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kTenorSaxDesign = {kTenorSaxBore, 6, kTenorSaxHoles, 22, kTenorSaxNotes, 4.98, 1424.4, false, nullptr, 0, {0.015, 0.00085, 3.5e+06, 1500, 0.3, 8e-05, 0, 0, 1400, 2000, 1, 1, 0, 1, 0, 0.1, 1, 87, 88}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Baritone saxophone in Eb, written Bb3..D#6
+// Baritone saxophone in Eb, written Bb3..F#6 (E6..F#6 voiced, 2026-12-13)
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
 // for the second register; palm keys open their own holes for D6..F#6.
 const BorePoint kBaritoneSaxBore[] = {
@@ -1373,15 +1425,21 @@ const NoteInfo kBaritoneSaxNotes[] = {
     {"oxxxxxxoxoxoxoxooxoxoo", 2},  // 85 C#6 (+78 c passive)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+43 c passive)
     {"oxxxoxxoxoxoxoxooxoxoo", 2},  // 87 D#6 (+18 c passive)
+    // (E6, F6, F#6, 2026-12-13: the palm keys as the books give them, D6's hole with D#6's, then E6's, F6's and F#6's
+    // open; voiced (ReedParams::voiceFrom), each 0 of 28 off by 20 c (as the alto's, above), within 5 c. Unvoiced
+    // the baritone's F6 fell to its first resonance, -1008 c.)
+    {"oxxoooxoxoxoxoxooxoxoo", 2},  // 88 E6 (palm keys)
+    {"oxooooxoxoxoxoxooxoxoo", 2},  // 89 F6 (palm keys)
+    {"ooooooxoxoxoxoxooxoxoo", 2},  // 90 F#6 (palm keys)
 };
-const Design kBaritoneSaxDesign = {kBaritoneSaxBore, 6, kBaritoneSaxHoles, 22, kBaritoneSaxNotes, 7.47, 2132.1, false, nullptr, 0, {0.017, 0.0009, 2.4e+06, 1150, 0.3, 0.00036, 0, 0, 1300, 1900, 1, 0.3, 1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kBaritoneSaxDesign = {kBaritoneSaxBore, 6, kBaritoneSaxHoles, 22, kBaritoneSaxNotes, 7.47, 2132.1, false, nullptr, 0, {0.017, 0.0009, 2.4e+06, 1150, 0.3, 0.00036, 0, 0, 1300, 1900, 1, 0.3, 1, 1, 0, 0, 1, 87, 88}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 }  // namespace
 
 extern const Instrument kDesigned[] = {
-    {"clarinet", -2, 52, 84, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
-    {"oboe", 0, 58, 85, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
-    {"english-horn", -7, 58, 85, 1.5, 1, 1, 48000, 0, false, false, 0, 0.4, Kind::kDoubleReed, &kEnglishHornDesign, "oboe"},
+    {"clarinet", -2, 52, 96, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
+    {"oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
+    {"english-horn", -7, 58, 88, 1.5, 1, 1, 48000, 0, false, false, 0, 0.4, Kind::kDoubleReed, &kEnglishHornDesign, "oboe"},
     {"bassoon", 0, 34, 71, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
     {"duduk", 0, 57, 73, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kDoubleReed, &kDudukDesign, "duduk"},
     {"shawm", 0, 62, 74, 1, 1, 1, 48000, 0, false, false, 0, 0.2, Kind::kDoubleReed, &kShawmDesign, "shawm"},
@@ -1398,10 +1456,10 @@ extern const Instrument kDesigned[] = {
     {"ocarina", 0, 69, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kDuct, &kOcarinaDesign, "ocarina"},
     {"panflute", 0, 48, 96, 1, 1, 0.8, 96000, 0, false, false, 0, 1, Kind::kEndBlown, &kPanfluteDesign, "panflute"},
     {"bottle", 0, 36, 108, 1, 1, 1, 96000, 0, false, false, 0, 1, Kind::kEndBlown, &kBottleDesign, "bottle"},
-    {"soprano-sax", -2, 58, 86, 0.666667, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kSopranoSaxDesign, "sax"},
-    {"alto-sax", -9, 58, 88, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kAltoSaxDesign, "sax"},
-    {"tenor-sax", -14, 58, 87, 1.33333, 1, 1, 36000, 0, false, false, 0, 0.4, Kind::kReed, &kTenorSaxDesign, "sax"},
-    {"baritone-sax", -21, 58, 87, 2, 1, 1, 24000, 0, false, false, 0, 0.45, Kind::kReed, &kBaritoneSaxDesign, "sax"},
+    {"soprano-sax", -2, 58, 89, 0.666667, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kSopranoSaxDesign, "sax"},
+    {"alto-sax", -9, 58, 90, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kAltoSaxDesign, "sax"},
+    {"tenor-sax", -14, 58, 90, 1.33333, 1, 1, 36000, 0, false, false, 0, 0.4, Kind::kReed, &kTenorSaxDesign, "sax"},
+    {"baritone-sax", -21, 58, 90, 2, 1, 1, 24000, 0, false, false, 0, 0.45, Kind::kReed, &kBaritoneSaxDesign, "sax"},
 };
 extern const int kNumDesigned = 23;
 

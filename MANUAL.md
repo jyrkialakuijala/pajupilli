@@ -312,12 +312,12 @@ the velocity gain (`PJ_DYNP` sets the law for all of them).
 | `bottle` | blown bottles, one per note, jugs to vials (Helmholtz): a pan flute of glass, its jet, vibrato kinds, phrase ends and tonguing | C2–C8 | 96 kHz |
 | `shakuhachi` | 1.8 (in D), end-blown: the lips cover the rim (meri / kari); otsu, kan and dai-kan by overblowing | D4–A6 | 48 kHz |
 | `panflute` | chromatic nai with bass pipes (bass nai, toyo), one stopped pipe per note; the jet aims itself (a stopped pipe takes no steady flow); a hand, diaphragm and throat vibrato; airy phrase ends; the pipe put down rings on (~25 ms at G4, `PJ_PIPE_RINGON`); a glide (a soft overlapped key, or the director's slide) a third or more is a run, the jet sliding over the piece's scale's pipes between, ~30 ms each (`PJ_PAN_RUNS`) | C3–C7 | 96 kHz |
-| `clarinet` | in Bb (sounds a tone lower), register key | E3–C6 | 48 kHz |
-| `soprano-sax` | in Bb (a tone lower) | Bb3–D6 (the instrument's keys to F#6: not built) | 48 kHz |
-| `alto-sax` | in Eb (a sixth lower) | Bb3–D#6 (to F#6: not built) | 48 kHz |
-| `tenor-sax` | in Bb (a ninth lower); written D#6 with the A4 and F4 holes closed under the palm keys (the plain one fell into its low register from a rest, `PJ_TENOR_DS6`) | Bb3–D#6 (to F#6: not built) | 36 kHz |
-| `baritone-sax` | in Eb (an octave and a sixth lower) | Bb3–D#6 (to F#6: not built) | 24 kHz |
-| `oboe` | octave keys; B5 with the Ab and Eb keys, C6 with the B4 hole closed and the Eb key (the plain ones started or stayed in the low register; the English horn's written C6 likewise, `PJ_OBOE_TOP`; its written C#6 on its 4th resonance, `ooxxoxxxxxxxxxxoo`: on C#5's fingering with the octave vent the first resonance spoke for 140-210 ms, `PJ_EHORN_CS6`) | Bb3–C#6 (the instrument to F6: not built) | 48 kHz |
+| `clarinet` | in Bb (sounds a tone lower), register key; the altissimo (written C#6–C7) on the third resonance, the player voicing it (the mouth's resonance tuned to the note, `PJ_REED_VOICING`) | E3–C7 | 48 kHz |
+| `soprano-sax` | in Bb (a tone lower); D#6–F6 voiced (`PJ_REED_VOICING`) | Bb3–F6 (F#6: not found, folded) | 48 kHz |
+| `alto-sax` | in Eb (a sixth lower); F6 and F#6 voiced: on their fingerings the bore's first resonance is the stronger, and the player tunes the mouth to the note (`PJ_REED_VOICING`, `PJ_REED_VOICEQ`, `PJ_REED_VOICEAT`; after one, the mouth lets go over 0.3 s, `PJ_REED_VOICEHOLD`; the breath's noise driven into that resonance no more than into a vowel's, `PJ_REED_VOICEHISS` (the soprano's whole); the ear listening within 90 c of the note, `PJ_REED_VOICEEAR` (not the clarinet's); a voiced note's breath no softer than 0.35 of the dynamics, `PJ_REED_VOICEFLOOR`, and the dynamics asked past its narrow breath given as level, 16 dB per unit, `PJ_REED_VOICEGAIN`, so the velocity and the key row move it as its neighbours) | Bb3–F#6 | 48 kHz |
+| `tenor-sax` | in Bb (a ninth lower); written D#6 with the A4 and F4 holes closed under the palm keys (the plain one fell into its low register from a rest, `PJ_TENOR_DS6`); E6–F#6 the palm keys, voiced (`PJ_REED_VOICING`) | Bb3–F#6 | 36 kHz |
+| `baritone-sax` | in Eb (an octave and a sixth lower); E6–F#6 the palm keys, voiced (`PJ_REED_VOICING`) | Bb3–F#6 | 24 kHz |
+| `oboe` | octave keys; B5 with the Ab and Eb keys, C6 with the B4 hole closed and the Eb key (the plain ones started or stayed in the low register; the English horn's written C6 likewise, `PJ_OBOE_TOP`; its written C#6 on its 4th resonance, `ooxxoxxxxxxxxxxoo`: on C#5's fingering with the octave vent the first resonance spoke for 140-210 ms, `PJ_EHORN_CS6`); D6–F6 (the English horn's written D6–E6) on the third resonance, voiced (`PJ_REED_VOICING`) | Bb3–F6 (the English horn written Bb3–E6; its F6 not found, folded) | 48 kHz |
 | `bassoon` | flick-key vents for the 2nd register; A3 on both vents and Bb3 on the upper one, as B3 to F4 (on the lower vent both sat 22-30 c flat on the lips' top, and Bb3's practised start spoke an octave low, `PJ_BASSOON_BB3`) | Bb1–B4 (F#4–G#4 by fingering, 2026-12-11; A4, A#4, B4 half-hole with the lower flick vent, 2026-12-12, a slur or tongued note into them with the tongue kept on the reed 20 ms less the gap, `PJ_BSN_LEAPTONGUE`; the instrument to E5: C5 up not built, folded) | 24 kHz |
 | `duduk` | in A: a large soft double reed on a cylindrical bore | A3–C#5 | 48 kHz |
 | `shawm` | treble in D: a wide cone flaring smoothly into its bell, a reed behind a pirouette | D4–D5 | 48 kHz |
@@ -524,7 +524,13 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
   mouthpiece, scaled with the breath; `ReedParams::prime`, `PJ_PRIME`). Over 144 random
   tongued notes: none silent (5 before), the rise to full level 20 ms (30), 14 ending over
   20 c off (27). Bb3–Eb4 (on the speaker vents, built flat) still settle slowly: they need
-  their fingerings refitted.
+  their fingerings refitted. The English horn starts so too, the clarinet in its clarion, and
+  the saxophones in their second register (`PJ_SAX_PRIME`, the soprano's `PJ_SAX_PRIME_SOP`;
+  the calibration learns the notes without it): tongued, those notes began in the first
+  register, an octave low, for 20–75 ms (the soprano's Bb5 35 ms at every velocity). The column
+  rings at the sounding pitch (`PJ_PRIME_SOUNDING`; before 2026-12-13 at the written one, a
+  fifth over the English horn's note: its starts in a wrong state for 20 ms or more fell from
+  64 to 18 of 294).
 - **A duct** (recorder, ocarina): the windway and window fixed, the breath alone sets the pitch,
   so louder is sharper; the calibration learns each note's breath. **End-blown** (shakuhachi,
   pan flute): the flute's lips on the open top, the coverage bending the pitch. The shakuhachi's
@@ -978,6 +984,18 @@ worse) is set going again as the start's catch does it, the lean let go (`PJ_SLI
 (`PJ_SLIP_EAR_RECATCH_TURN` 0.1 s, 0: off). A long E5 at velocity 120 whistled and then stayed crushed to its end
 (harmonic share 0.68, now 0.99); G2 at velocity 80 whistled for its first second (0.24, now 1.00); over 1029 long
 cello notes the lost windows halved (168 to 85) and the longest loss is 3 windows of 0.3 s, was 11.
+
+**The double bass's low notes at ff** (2026-12-13): its bow travels at most 9.5 mm along the string in one of the
+string's periods (`PJ_BASS_BOW_TRAVEL`, mm; 0: as before). F1 and G1, evened by the bow up to 0.55 and 0.63 m/s, past
+the bass's own ff, lost Helmholtz motion at most bow changes, 0.3 s each; they are now 3 dB softer at ff, as weak as
+the instrument makes them, and caught at their bow changes (6 s notes E1-E2 at velocity 120: windows lost 88 to 50
+of 988).
+
+**No catch on high notes** (2026-12-13): the start's catch (`PJ_BOW_CATCH`) is whole up to 3 x the lowest open
+string and gone from 6 x (`PJ_BOW_CATCH_HIGH` 6, 0: as before): on the cello full to G3, none from G4. A high note's
+short string speaks as the motion running does; the added weight locked it between once and twice a period. The
+cello's D5 at velocity 100 in a rising line of 1.2 s notes slipped 1.23 times a period for its first 0.45 s (723 Hz,
+harmonic share 0.62 over the note, now 0.95); over 56 such notes A3-E6 the lost windows went from 11 notes to none.
 
 `-inst orchestra-hit` (GM 56) scores
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key: woodwinds, brass,
@@ -5399,9 +5417,9 @@ Every model idea is an environment variable (`PJ_*`, see `src/flute.cc` and
   | ocarina | 21 / 21, within 2 c | — |
   | recorders (soprano, alto, tenor, bass) | all 27 each (two octaves and a tone) | 12 of 1056 notes of fast runs and leaps miss their register: a leap of a ninth up into it (alto G5–E6, tenor D5–B5, bass G4–E5), a slurred leap of an octave and more down at eight notes a second, once tenor C6–B5 |
   | shakuhachi | 29 / 32 (D4–A6) | F4 -25 c, D5 +12 c (2026-12-05); (D#4 -62 c and E5 +16 c before 2026-12-03; now E4's half-hole meri and the lowest hole shaded, within 5 c); D6 +29 c is its own pitch (lips at rest) |
-  | clarinet | 32 / 33 (D3–A#5 sounding), none silent | A#5 +23 c; the altissimo needs the player's vocal tract |
-  | saxophones | soprano 29 / 29, alto 30 / 30, tenor 30 / 30, baritone 26 / 30 (the alto scaled x2) | soprano and alto all within 10 c; baritone C#2–E2 +11..+14, E4 +17 (sounding pitches, 2026-12-05); palm keys above D#6 left out (the low mode wins) |
-  | oboe | 28 / 28 (Bb3–C#6), within 10 c (2026-12-05) | Bb3 +10 c at the lips' limit (x0.50) |
+  | clarinet | 44 / 45 (D3–A#6 sounding), none silent | A#5 +23 c; the altissimo (B5–A#6 sounding, 2026-12-13) on the player's vocal tract, within 3 c (G#6 +10 c after a note a fifth under it) |
+  | saxophones | soprano 32 / 32, alto 32 / 32, tenor 33 / 33, baritone 29 / 33 before its lower joint was lengthened (the alto scaled x2) | soprano and alto all within 10 c; baritone E4 +17 (sounding pitches, 2026-12-05); the baritone's bottom on a lengthened lower joint (`PJ_BARI_JOINT`, 2026-12-13): C#2–F2 played +1..+6 c from v30 to v110 (C#2 +16, D2 +10 before; the bore itself stood +15 c there), none in its octave, their starts practised again on it, speaking in 50–116 ms (C#2 200–260 ms, D#2 soft over 600 ms before) but D#2 at v30/v40 (129 ms); the palm keys and the alto's F6, F#6 voiced (2026-12-13): the vocal tract tuned to the note, within 5 c (the alto's F6 soft -7 c); the soprano's F#6 not found |
+  | oboe | 32 / 32 (Bb3–F6), within 10 c (2026-12-05; D6–F6 2026-12-13, within 1 c, D#6 at v20 -18 c) | Bb3 +10 c at the lips' limit (x0.50) |
   | bassoon | 32 / 32 (Bb1–F4), all within 7 c (2026-12-04) | E4 and F4 on the upper vent over E3 and F3; F4 and Eb4 on firmer lips and x2.0 breath (the calibration's last resort in a reed's top octave) and 4.5–6 dB louder than their neighbours; A3 and A#3 on new vents (2026-12-05: in tune at every velocity, dynamics 0.20-0.50 and 0.25-0.50; C4 calibrates 0.15-0.75 now); F#4 up fold down an octave (on firm lips F#4 held alone but broke in a piece) |
   | duduk | 17 / 17, within 6 c | — |
   | shawm | 12 / 13 (D4–D5) on the smooth bore (2026-12-03; 2026-12-05: D#4 -13 c, the rest within 9) | D4 at the lips' limit (x0.50), +9 c; C5 (cross fingering 1 _ 3 4) holds only at dynamics 0.50; holes 1 and 2 only 12 mm apart; the second register is open |
