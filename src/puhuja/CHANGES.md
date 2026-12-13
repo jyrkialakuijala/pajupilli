@@ -1163,7 +1163,8 @@ upstream's 4300 / 4800 (the copy's own 0 of the sync above dropped). Speech and 
 upstream's notch at 1.5 cm, as puhuja. For puhuja: setSingTract is the copy's, so this belongs with it when ported.
 **Judged by.** The bands above: this build renders Gute Nacht band for band as the 3.2 cm test. Listening (30 s, the
 voice from 2 s): `listen/1213/sync-gutenacht-moved.wav` and `sync-hymn-moved.wav` against `sync-*-sync.wav` (no notch)
-and `sync-*-piriform.wav` (the notch inside the tube). Heard 2026-12-13 on Gute Nacht: "moved sounds better".
+and `sync-*-piriform.wav` (the notch inside the tube). Heard 2026-12-13 on Gute Nacht: "moved sounds better"; the hymn (its 2-3.5 kHz -0.9 dB, -11.2 inside the tube; the
+other bands within 0.9 dB): "moved is better".
 
 ### 2026-12-13: the folds' thickening on for every voice, as upstream
 
