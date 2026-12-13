@@ -134,6 +134,7 @@ HindustaniPiece& hindustaniPiece() {
 
 int ragaCount() { return kRagaCount; }
 const char* ragaName(int raga) { return raga >= 0 && raga < kRagaCount ? kRagas[raga].name : ""; }
+unsigned ragaMask(int raga) { return raga >= 0 && raga < kRagaCount ? kRagas[raga].mask : 0u; }
 double ragaCents(int raga, int degree) { return raga >= 0 && raga < kRagaCount ? kRagas[raga].cents[((degree % 12) + 12) % 12] : 100.0 * (((degree % 12) + 12) % 12); }
 
 std::string readRaga(const MaqamInput& in, const std::vector<std::string>& lyrics, KeyTuning* tuning) {
@@ -168,7 +169,17 @@ std::string readRaga(const MaqamInput& in, const std::vector<std::string>& lyric
   const bool hindiWords = !lyrics.empty() && hindiGuess(lyrics, 0);
   if (!indian && hindiWords) { indian = true; why = "its words are Hindi's, sargam or a tarana's"; }
   if (!indian && manner && (!std::strcmp(manner, "1") || !std::strcmp(manner, "khayal") || !std::strcmp(manner, "bhajan"))) indian = true, why = "asked for";
-  if (!indian) return "";
+  // (the instruments: a sitar's or a shehnai's part (GM 104, 111) carrying most of the melody may be a raga's, its
+  // Sa the drone's, or with none the phrase's last note; taken only if the scale over that Sa is one raga's
+  // that may be guessed and no other's: a sitar in a pop song keeps its tuning. The panel, 2026-12-11: a Yaman
+  // phrase on the sitar read no raga, its tarafs tuned to F# for the G it never plays. PJ_RAGA_BY_INST=0: not.)
+  bool byInstrument = false;
+  if (!indian && knob("PJ_RAGA_BY_INST", 1) > 0) {
+    int ind = 0, other = 0;
+    for (const MaqamInput::Note& n : in.notes) (n.program == 104 || n.program == 111 ? ind : other) += 1;
+    if (ind >= 8 && ind >= other) byInstrument = true, why = "a sitar's or a shehnai's part";
+  }
+  if (!indian && !byInstrument) return "";
   // The drone: a channel on one or two pitch classes (four notes or more); Sa the one struck most.
   int sa = askedSa, droneCh = -1;
   std::string saWhy = askedSa >= 0 ? "as asked" : "";
@@ -190,6 +201,17 @@ std::string readRaga(const MaqamInput& in, const std::vector<std::string>& lyric
       if (askedSa < 0) sa = top;
     }
     if (droneCh >= 0 && askedSa < 0) saWhy = "the drone's (channel " + std::to_string(droneCh + 1) + ")";
+    if (byInstrument && droneCh < 0 && askedSa < 0) {  // (no drone: the phrase's last note, where an alap comes home)
+      const MaqamInput::Note* last = nullptr;
+      for (const MaqamInput::Note& n : in.notes)
+        if ((n.ch & 15) != 9 && (!last || n.tick > last->tick)) last = &n;
+      // (held as a phrase comes home: twice the median note or longer; a scale run's last step is not a Sa)
+      std::vector<long> lens;
+      for (const MaqamInput::Note& n : in.notes)
+        if ((n.ch & 15) != 9) lens.push_back(n.tickOff - n.tick);
+      std::nth_element(lens.begin(), lens.begin() + long(lens.size() / 2), lens.end());
+      if (last && last->tickOff - last->tick >= 2 * lens[lens.size() / 2]) sa = ((last->key % 12) + 12) % 12, saWhy = "the phrase's last note, held";
+    }
     for (const MaqamInput::Note& n : in.notes)
       if ((n.ch & 15) != droneCh && (n.ch & 15) != 9) weight[((n.key % 12) + 12) % 12] += double(std::max(1L, n.tickOff - n.tick));
   }
@@ -211,7 +233,7 @@ std::string readRaga(const MaqamInput& in, const std::vector<std::string>& lyric
     }
     if (sa >= 0) saWhy = "where the raga's scale fits the melody";
   }
-  if (raga < 0 && asked != "plain" && sa >= 0 && droneCh >= 0 && all > 0) {
+  if (raga < 0 && asked != "plain" && sa >= 0 && (droneCh >= 0 || byInstrument) && all > 0) {
     // (no name: the scale over the drone's Sa, if it is one raga's that may be guessed and no other's)
     const unsigned m = used(sa);
     int found = -1, n = 0;
@@ -220,8 +242,10 @@ std::string readRaga(const MaqamInput& in, const std::vector<std::string>& lyric
       const bool both = r == 9;  // (Khamaj: both nis; the scale must have komal ni)
       if (both ? ((m & ~kRagas[r].mask) == 0 && (m & (1u << 10)) && (m | (1u << 11)) == kRagas[r].mask) : m == kRagas[r].mask) found = r, ++n;
     }
-    if (n == 1) raga = found, ragaWhy = "guessed from the scale over the drone";
+    if (n == 1) raga = found, ragaWhy = droneCh >= 0 ? "guessed from the scale over the drone" : "guessed from the scale over its Sa";
   }
+  if (byInstrument && (raga < 0 || sa < 0)) return "";  // (no raga named by the scale: not taken for one)
+  indian = true;
   piece.on = true;
   piece.raga = raga;
   piece.sa = sa;

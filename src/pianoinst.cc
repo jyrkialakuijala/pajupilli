@@ -172,8 +172,11 @@ void printStrikeLine(const StrikeLine& l) {
   char b[200];
   int k = std::snprintf(b, sizeof b, "grand %s%d v%d strike 1/%.3g %s%s", kName[l.midi % 12], l.midi / 12 - 1, l.vel, 1 / l.x, src,
                         ranged ? " (range)" : "");
-  if (l.want > 0 && l.want != 8 && l.share < 0.999f)  // (a key at the middle's edge: the place blended towards the chosen one by its share)
+  k = std::clamp(k, 0, int(sizeof b) - 1);
+  if (l.want > 0 && l.want != 8 && l.share < 0.999f) {  // (a key at the middle's edge: the place blended towards the chosen one by its share)
     k += std::snprintf(b + k, sizeof b - k, " (1/%.3g at share %.2f)", l.want, l.share);
+    k = std::clamp(k, 0, int(sizeof b) - 1);
+  }
   if (std::fabs(l.played - l.vel) >= 0.05f) std::snprintf(b + k, sizeof b - k, ", played v%.1f", l.played);
   std::fprintf(stderr, "%s\n", b);
 }
@@ -198,8 +201,11 @@ static void logStrike(const StrikeLine& l) {
   const bool live = gStrikeLive.load(std::memory_order_relaxed);
   if (kLog == 0 || (kLog < 0 && !live)) return;
   if (!live) { printStrikeLine(l); return; }  // (a render: printed at once, nothing real-time waits on it)
-  const unsigned t = gStrikeHead.fetch_add(1, std::memory_order_relaxed);
-  if (t - gStrikeTail.load(std::memory_order_acquire) >= kStrikeLogN) return;  // (the printer a ring behind: dropped)
+  unsigned t = gStrikeHead.load(std::memory_order_relaxed);
+  for (;;) {
+    if (t - gStrikeTail.load(std::memory_order_acquire) >= kStrikeLogN) return;  // (the printer a ring behind: dropped)
+    if (gStrikeHead.compare_exchange_weak(t, t + 1, std::memory_order_relaxed)) break;
+  }
   gStrikeLine[t % kStrikeLogN] = l;
   gStrikeTicket[t % kStrikeLogN].store(t + 1, std::memory_order_release);
 }

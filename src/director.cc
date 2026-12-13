@@ -1851,6 +1851,14 @@ static Direction directOwn(const DirInput& in) {
   int joinN[4] = {}, joinParts = 0;
   bool joinsPlanned[16] = {};  // (and so its bowing, below)
   static const double kJoins = knob("PJ_JOINS", 1);
+  // (the channels a fiddle plays, GM 111, or a violin in a folk tune: most of their notes on it)
+  int folkShuffle = 0;
+  auto fiddleCh = [&](int c) {
+    int f = 0, all = 0;
+    for (const auto& m : in.maqam.notes)
+      if ((m.ch & 15) == c) ++all, f += m.program == 110 || m.program == 40;
+    return all > 0 && 2 * f > all;
+  };
   for (int ch = 0; kJoins > 0 && ch < 16; ++ch) {
     if (!in.flute[ch] && !in.joins[ch]) continue;
     std::vector<int> ln;
@@ -1946,7 +1954,28 @@ static Direction directOwn(const DirInput& in) {
         }
         a0 = b0;
       }
-    const std::vector<char> jn = planJoins(line, js);
+    std::vector<char> jn = planJoins(line, js);
+    // The old-time and Irish fiddle's bowing in a folk tune (PJ_FIDDLE_SHUFFLE, 1; 0: the reading's own). The
+    // panel, 2026-12-11, on a reel: "That's not a reel, that's Corelli." The shuffle: a bar's eighths in bows of
+    // 3 + 3 + 2 (the Georgia shuffle: the bows change on the beat, on the "and" of 2 and on 4, the off-beat
+    // bow change the swing of it); a note a quarter or longer, a rest or a leap over an octave starts its own bow.
+    if (d.folk && fiddleCh(ch) && knob("PJ_FIDDLE_SHUFFLE", 1) > 0) {
+      const long e8 = div / 2;
+      int slurred = 0;
+      for (size_t k = 0; k < ln.size(); ++k) {
+        const DirNote& x = nt[ln[k]];
+        const long pos = ((x.tick % bar) + e8 / 4) / e8;  // (the eighth it starts on)
+        const bool onGrid = std::labs(x.tick % e8 - (x.tick % e8 > e8 / 2 ? e8 : 0)) <= e8 / 8;
+        bool bowStart = k == 0 || !onGrid || pos == 0 || pos == 3 || pos == 6 || pos >= 8 || x.tickOff - x.tick >= div;
+        if (!bowStart) {
+          const DirNote& p = nt[ln[k - 1]];
+          bowStart = x.tick - p.tickOff > e8 / 4 || p.tickOff - p.tick >= div || std::abs(x.key - p.key) > 12;
+        }
+        jn[k] = char(bowStart ? (k == 0 ? kJoinOwn : kJoinTongue) : kJoinSlur);
+        slurred += !bowStart;
+      }
+      folkShuffle += slurred;
+    }
     static const bool kShow = knob("PJ_JOINS_SHOW", 0) > 0;
     if (kShow) {  // (each bar's bows: | a new bar, a space a new bow, - a slur, . a brushed note)
       std::string o;
@@ -2004,6 +2033,7 @@ static Direction directOwn(const DirInput& in) {
   if (joinParts)
     std::fprintf(stderr, "  the joins (%d parts): %d slurred, %d semi-slurred, %d tongued, %d their own\n", joinParts, joinN[kJoinSlur],
                  joinN[kJoinSemi], joinN[kJoinTongue], joinN[kJoinOwn]);
+  if (folkShuffle) std::fprintf(stderr, "  the fiddle's shuffle: the eighths bowed 3 + 3 + 2 to the bar, %d notes slurred\n", folkShuffle);
   // The bell's articulation (PJ_STRINGS_BELL, 1; 0: as before; the owner on the quartet, 2026-12-09: "many notes should
   // be 'bell like', shortened, lightened", with notes on period practice): a bowed ensemble part of the Baroque (x1) or
   // the Classical (x PJ_STRINGS_BELL_CLASSICAL, 0.3: the owner liked the full bell on the quartet, "bell2_strong sounds rather good", but "there are other classical pieces with different kinds of bowing, this is more for baroque") shapes its notes as a period player does (Leopold Mozart 1756,

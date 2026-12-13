@@ -1,3 +1,4 @@
+#pragma once
 // What the lead singer has practised (./pajupilli -singer-practice writes this file; src/jazzsinger.h).
 // voice: 0 profondo, 1 bass, 2 baritone, 3 tenor, 4 countertenor, 5 contralto, 6 mezzo, 7 soprano, 8 coloratura.
 // Notes: {voice, key, vowel, cents added to the pitch asked, breath x, the mouth opened (0 .. 1: towards ah, jaw dropped, lips flared), its level then (dB), its level sung plainly (dB)}.

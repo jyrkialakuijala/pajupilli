@@ -192,16 +192,26 @@ bool unzipMember(const std::vector<uint8_t>& z, const std::string& want, std::st
     if (data + csize > z.size()) return false;
     if (method == 0) { out->assign(z.begin() + long(data), z.begin() + long(data + csize)); return true; }
     if (method != 8) return false;
-    out->assign(usize, '\0');
     z_stream s{};
     if (inflateInit2(&s, -15) != Z_OK) return false;
     s.next_in = const_cast<Bytef*>(&z[data]);
     s.avail_in = csize;
-    s.next_out = reinterpret_cast<Bytef*>(&(*out)[0]);
-    s.avail_out = usize;
-    const int r = inflate(&s, Z_FINISH);
+    out->clear();
+    if (usize > 0 && usize <= (1u << 28)) out->reserve(usize);
+    constexpr size_t kMaxXml = 256u << 20;  // 256 MiB cap against corrupt/zip-bomb streams
+    char chunk[65536];
+    int r = Z_OK;
+    do {
+      s.next_out = reinterpret_cast<Bytef*>(chunk);
+      s.avail_out = sizeof chunk;
+      r = inflate(&s, Z_NO_FLUSH);
+      if (r != Z_OK && r != Z_STREAM_END) { inflateEnd(&s); return false; }
+      const size_t have = sizeof chunk - s.avail_out;
+      if (out->size() + have > kMaxXml) { inflateEnd(&s); return false; }
+      out->append(chunk, have);
+    } while (r != Z_STREAM_END);
     inflateEnd(&s);
-    return r == Z_STREAM_END;
+    return true;
   }
   return false;
 }

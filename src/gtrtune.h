@@ -46,6 +46,8 @@ GuitarTuning& planTuning();
 struct PlanTuning {
   explicit PlanTuning(const GuitarTuning& t) : saved(planTuning()) { planTuning() = t; }
   ~PlanTuning() { planTuning() = saved; }
+  PlanTuning(const PlanTuning&) = delete;
+  PlanTuning& operator=(const PlanTuning&) = delete;
   GuitarTuning saved;
 };
 struct OpenStrings {

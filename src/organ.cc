@@ -1341,7 +1341,7 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
   // (Its swell boxes side by side: on the shared pool by default, where -play's parts and other
   // voices are too; PJ_ORGAN_RENDER_THREADS > 1: a pool of its own of that many; 1: one thread.)
   const int threads = int(knob("PJ_ORGAN_RENDER_THREADS", 0));
-  if (threads > 1 && pipes_.size() > 100) pool_ = std::make_unique<WorkPool>(threads);
+  if (threads > 1 && pipes_.size() > 100) pool_ = std::make_unique<TaskPool>(threads);
   sharedPool_ = threads == 0 && pipes_.size() > 100;
 }
 
@@ -1706,7 +1706,7 @@ void OrganModel::addRank(int stop) {
 static std::string organCachePath(const char* inst) {
   const char* home = std::getenv("HOME");
   struct stat st;
-  if (std::getenv("PJ_NOCALCACHE") || !home || stat("/proc/self/exe", &st) != 0) return "";
+  if (knob("PJ_NOCALCACHE", 0) != 0 || !home || stat("/proc/self/exe", &st) != 0) return "";
   uint64_t h = 1469598103934665603ull;  // FNV-1a
   auto mix = [&h](const void* d, size_t n) {
     for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(d)[i]) * 1099511628211ull;

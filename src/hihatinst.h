@@ -50,6 +50,13 @@ class HiHatModel : public Tube {
 // cymbal hangs differently for the next closing: sometimes level with the
 // lower one (it lands flat: a clap on a cushion of air), more often not (one
 // edge first, the rest rolling round after it).
+// How the drummer accents a closed hat (a stroke 15 or more over the part's running median): in rock,
+// funk and blues (the director's amped piece) on the stick's shoulder near the edge, the fat chunk of
+// the rims; elsewhere (jazz, pop, Latin, the rest) with the tip, harder and a little further out, the
+// chick as bright as the plain strokes' (the panel, 2026-12-11: a closed hat's accent dropped to a
+// 715 Hz clank, its centroid 9.7 -> 1.2 kHz). Set once a piece, by the hat's plan.
+void setHatAccentShoulder(bool on);
+
 class HiHatPlayer : public Performer {
  public:
   explicit HiHatPlayer(HiHatModel& m);

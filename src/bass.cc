@@ -3751,6 +3751,7 @@ struct A0Taken {
 };
 
 Bass::~Bass() {
+  if (slipLog_) std::fclose(slipLog_);
   SnapTaken::get().release(this);
   A0Taken::get().release(this);
 }

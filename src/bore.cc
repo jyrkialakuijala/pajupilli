@@ -59,7 +59,7 @@ void Bore::setBore(const std::function<double(double)>& diameter, double embX, d
   dx_ = kC * dt_ / courant_;
   ec_ = std::max(0, int(std::floor(embX / dx_ - 0.5)));
   x0_ = embX - (ec_ + 0.5) * dx_;
-  foot_ = std::min(kCells - 1, int(std::floor((footX - x0_) / dx_ + 0.5)));
+  foot_ = std::max(1, std::min(kCells - 1, int(std::floor((footX - x0_) / dx_ + 0.5))));
   // The used cells, past the foot by at least one idle cell (p[foot] reads 0).
   n_ = std::min(kCells, (foot_ / kVec + 1) * kVec);
   listDirty_ = true;
@@ -107,11 +107,11 @@ void Bore::setBore(const std::function<double(double)>& diameter, double embX, d
   // with the unflanged radiation load, a resistance 1.505 rho c / S in parallel
   // with the mass of 0.6133 a (Levine-Schwinger at low ka: Re Z = rho c / S (ka)^2 / 4).
   if (!closedEnd) {  // (closed: the last cell's volume already reaches the stopper)
-    const double s = area_[foot_ - 1], a = std::sqrt(s / M_PI);
+    const double sEnd = area_[foot_ - 1], a = std::sqrt(sEnd / M_PI);
     Branch end;
-    end.g = s / (kRho * std::max(endLen, 0.02 * dx_));
-    end.rr = 1.505 * kRho * kC / s;
-    end.hl = s / (kRho * 0.6133 * a);
+    end.g = sEnd / (kRho * std::max(endLen, 0.02 * dx_));
+    end.rr = 1.505 * kRho * kC / sEnd;
+    end.hl = sEnd / (kRho * 0.6133 * a);
     branch_[foot_ - 1] = end;
   }
   buildU();
@@ -157,10 +157,12 @@ void Bore::buildU() {
 }
 
 void Bore::moveStretch(int a, int b, double st) {
+  a = std::max(0, a);
+  b = std::min(kCells, b);
   if (b <= a || stretch_[a] == st) return;
   auto iface = [&](int i) { return 0.5 * (stretch_[i] + stretch_[i + 1 < kCells ? i + 1 : i]); };
   double was[kCells];
-  for (int i = a - 1; i < b; ++i) was[i] = iface(i);
+  for (int i = std::max(0, a - 1); i < b; ++i) was[i] = iface(i);
   float* p = s.p();
   for (int i = a; i < b; ++i) {
     // (The cell's own volume is what stretches: a lumped extra volume stays.)
@@ -171,7 +173,7 @@ void Bore::moveStretch(int a, int b, double st) {
     classify(i);
   }
   float* u = s.u();
-  for (int i = a - 1; i < b; ++i) {
+  for (int i = std::max(0, a - 1); i < b; ++i) {
     const float r = float(was[i] / iface(i));
     u[i] *= r;
     for (int j = 0; j < kLossSections; ++j) s.psi[j][i] *= r;

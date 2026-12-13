@@ -95,7 +95,7 @@ const float* FretlessBassModel::takeSide(int n) {
 float FretlessBassModel::strings() {
   if (testDp_ != 0) { g_.kick(float(testDp_)); testDp_ = 0; }
   const float x = g_.sample();
-  if (g_.nanResets() != nanSeen_) [[unlikely]] {
+  if (__builtin_expect(g_.nanResets() != nanSeen_, 0)) {
     nanSeen_ = g_.nanResets();
     resetAir();
     ++resets_;

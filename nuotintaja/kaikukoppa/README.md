@@ -141,18 +141,26 @@ The owner heard kaikukoppa as too active, sharpening the signal and above all a 
 ketju's room-removed bowed lines (`lineB`, `lineC`, `fastB` in the hall): a note's first 50 ms against its next 200 ms,
 in dB, the output's minus the strings' truth's:
 
-| | violin <1k / 1-4k / >4k | viola | cello | double bass | Zimtohrli to the truth (mean) |
+| | violin <1k / 1-4k / >4k | viola | cello | double bass | Zimtohrli to the truth, levels matched (mean) |
 |---|---|---|---|---|---|
-| untouched (kaiuton's output) | +0.7 / +1.1 / −0.6 | −3.1 / +0.8 / −3.6 | −0.5 / −0.3 / −1.2 | −1.0 / −0.4 / +3.8 | 0.0108 |
-| the fixed inverse (eq or wiener) | +1.5 / +1.7 / −0.9 | **+5.5** / +1.1 / −3.6 | **+3.4** / −0.3 / −0.3 | −0.9 / −0.9 / +0.9 | 0.0107 |
-| the cascade (fixed, then learned; was ketju's) | +2.7 / +1.5 / −0.9 | **+4.3** / +1.0 / −3.2 | **+3.3** / −0.7 / −0.9 | −0.8 / −0.6 / +1.4 | 0.0100 |
-| **the learned gain alone** (now ketju's) | +2.0 / +1.7 / +0.3 | −0.5 / +0.7 / −2.2 | +1.6 / −0.2 / −0.2 | −0.8 / −0.8 / +3.8 | 0.0101 |
+| untouched (kaiuton's output) | +0.7 / +1.1 / −0.6 | −3.1 / +0.8 / −3.6 | −0.5 / −0.3 / −1.2 | −1.0 / −0.4 / +3.8 | 0.0141 |
+| the fixed inverse (eq or wiener) | +1.5 / +1.7 / −0.9 | **+5.5** / +1.1 / −3.6 | **+3.4** / −0.3 / −0.3 | −0.9 / −0.9 / +0.9 | |
+| the cascade (fixed, then learned; was ketju's) | +2.7 / +1.5 / −0.9 | **+4.3** / +1.0 / −3.2 | **+3.3** / −0.7 / −0.9 | −0.8 / −0.6 / +1.4 | 0.0131 |
+| **the learned gain alone** (now ketju's) | +2.0 / +1.7 / +0.3 | −0.5 / +0.7 / −2.2 | +1.6 / −0.2 / −0.2 | −0.8 / −0.8 / +3.8 | 0.0136 |
 
 The ear was right. The fixed inverse divides out the body's long-term resonances, but at a note's start they have not
 yet rung up: the start is boosted by what the sustain needed cut, 3-5 dB too strong under 1 kHz on viola and cello.
 Smoothing the learned gain in time (1-12 frames) changes nothing; letting the fixed inverse in after each onset
 (ramped over 50 or 120 ms) neither. The learned gain alone, whose features see the slopes around each cell, keeps the
-attacks within about 2 dB at the same Zimtohrli, so ketju now takes it (`KETJU_BODYCASCADE=1` for the old cascade).
+attacks within about 2 dB, so ketju now takes it (`KETJU_BODYCASCADE=1` for the old cascade). The owner heard the
+new one as better on viola and cello (2026-12-12).
+
+Zimtohrli, levels matched, per instrument (untouched / cascade / learned alone): violin 0.0128 / 0.0138 / **0.0117**,
+viola 0.0141 / 0.0115 / **0.0109**, cello 0.0144 / **0.0143** / 0.0163, double bass 0.0150 / **0.0127** / 0.0156.
+On the listening files (line B in the hall, stereo): viola 0.0091 → 0.0082, cello 0.0079 → 0.0079. So Zimtohrli
+agrees with the ear on violin and viola but not on cello and double bass, where the learned gain alone leaves more of
+the body's colour on (the cascade's fixed inverse takes the long-term peaks off) and Zimtohrli weighs that over the
+attacks. The way forward is to keep the fixed inverse's colour work without its attack boost.
 
 Listening (viola and cello line B, the strings' truth, the old cascade, the learned gain alone; the line from 1.5 s):
 
@@ -167,3 +175,123 @@ was applied and the one leaving the flattest long-term spectrum (the deviation f
 100 Hz-8 kHz) taken: right for cello, double bass, harp, nylon, steel, viola; second for harpsichord and piano; fourth
 for violin (7 of 9 first, 8 in the top two). kierros' transcriber uses the same principle for all its instruments: an
 instrument must explain each note with one key's own sound (`kierros/README.md`).
+
+## The body rings up slower at low frequencies (2026-12-13)
+
+The owner's question: does the low end start later and last longer, and can a few parameters model it? Measured on
+the learning and judged pairs with time-domain third-octave filters (the same on body and strings, so their delay
+cancels), the body over the strings in dB after clean onsets, fitted `D(t) = Dinf + A exp(-t / tau)` per band:
+
+- In the lowest bands the body gives 5-20 dB less in the first 0-10 ms than over the long term. Median build-up times
+  over the instruments: 52 ms at 100 Hz, 38 at 125, 21 at 160, 18 at 200, then 10-16 ms from 250 Hz up.
+- Plucked instruments ring on after the strings fade: 60-250 Hz up 15-30 dB on guitars, harp, harpsichord, dulcimer.
+- Below about 90 Hz the gap is not a build-up (20-47 dB, no time constant within 200 ms): the box does not resonate
+  there, it just radiates little. A correction leaves it alone.
+
+| model of tau (90 Hz-1.7 kHz, weighted by the gap) | parameters | error (factor) |
+|---|---|---|
+| `tau = 5.9 periods` (linear in the wave length) | 1 | x2.09 |
+| `tau = 10.4 ms (1000 Hz / f)^0.57` | 2 | x1.88 |
+| `tau = 10.5 ms + 3.4 periods` | 2 | x2.02 |
+
+The power law is the conservative one: 39 ms at 100 Hz (the wave length's 59), 23 at 250, 12 at 800.
+
+The correction tried (`tvinv`): each STFT bin (2048/240) as a direct part plus a resonant part of share m following
+the strings' envelope with this tau, undone recursively, `s[n] = (b[n] - m rho r[n-1]) / (1 - m rho)`, never under a
+quarter of b, nothing under 90 Hz. zr on the judged pieces (1 untouched):
+
+| | learned alone | tvinv then learned | tvinv alone, m 0.5 | m 0.8 |
+|---|---|---|---|---|
+| mean of 12 | **0.594** | 0.631 | 1.009 | 1.026 |
+
+and in ketju (bowed, in the hall) it changes nothing (0.0136-0.0138 against 0.0136). A single tau(f) for all
+instruments is too coarse to undo; the learned gain, which sees each cell's slopes, already takes most of it. The
+same idea as data: the learned model given onset clocks (`CLOCK=1`: frames since the last onset, since the band's own
+rise and fall, until the next onset), below.
+
+zr with the clocks (`work/learned_clock.pkl`; `CLOCK=1 python3 learned.py train`), against the learned gain without:
+
+| | violin | viola | cello | double bass | piano | nylon | steel | harp | harpsichord | dulcimer | koto | banjo | mean |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| learned | 0.409 | 0.421 | 0.635 | 0.666 | 0.668 | 0.415 | 0.629 | 0.657 | 0.852 | 0.823 | 0.543 | 0.416 | 0.594 |
+| with clocks | 0.397 | 0.420 | 0.624 | 0.627 | 0.706 | 0.398 | 0.611 | 0.797 | 0.872 | 0.824 | 0.521 | 0.432 | 0.602 |
+
+Better on 7 of 12 (the double bass most, 6 %), worse on the harp (21 %) and piano; in ketju (bowed, in the hall)
+the same, 0.0136, attacks within 0.3 dB of before. Not taken: too small and mixed to risk. The build-up is real and
+measured, but the learned gain without clocks already follows it, and neither a shared tau(f) nor explicit clocks add
+a safe gain.
+
+### The resonance's strength per instrument (2026-12-13)
+
+The owner asked whether kaikukoppa models the resonance's intensity, guessing the harp has almost none (the string
+rings, the box hardly adds bass), so its C could be 0. A forward model per instrument, fitted on the learning pairs
+(third-octave bands, 5 ms frames, 100 Hz-8 kHz): `body = g(f) [(1 - m) strings + m r]`, `r` the strings' envelope
+smoothed with `tau(f) = tau250 (250 Hz / f)^C`:
+
+| | C | tau at 250 Hz | m | error | without the resonance |
+|---|---|---|---|---|---|
+| violin | 0 | 10 ms | 0.35 | 0.338 | 0.349 (−3 %) |
+| viola | 0.75 | 40 | 0.35 | 0.290 | 0.310 (−6 %) |
+| cello | 0.25 | 20 | 0.85 | 0.506 | 0.558 (−9 %) |
+| double bass | 0.5 | 80 | 0.35 | 0.508 | 0.542 (−6 %) |
+| piano | 0.25 | 10 | 0.7 | 0.366 | 0.381 (−4 %) |
+| nylon | 0.75 | 40 | 0.7 | 0.476 | 0.719 (−34 %) |
+| steel | 1 | 40 | 0.7 | 0.261 | 0.490 (−47 %) |
+| harp | 0.25 | 20 | 0.85 | 0.419 | 0.570 (−27 %) |
+| harpsichord | 0.75 | 20 | 0.7 | 0.288 | 0.377 (−24 %) |
+| dulcimer | 1 | 40 | 0.85 | 0.287 | 0.435 (−34 %) |
+| koto | 1 | 40 | 0.85 | 0.403 | 0.682 (−41 %) |
+| banjo | 0 | 5 | 0.2 | 0.174 | 0.176 (−1 %) |
+
+The resonance explains plucked instruments' bodies well (24-47 %), the bowed ones little (the bow keeps feeding the
+body). The banjo's head needs none. pajupilli's harp, against the guess, lags its strings strongly (m 0.85), but with
+little frequency dependency (C 0.25).
+
+Undone with each instrument's own values (zr on the judged pieces, 1 untouched):
+
+| | violin | viola | cello | double bass | piano | nylon | steel | harp | harpsichord | dulcimer | koto | banjo | mean |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| learned (now) | 0.409 | 0.421 | 0.635 | 0.666 | 0.668 | 0.415 | 0.629 | 0.657 | 0.852 | 0.823 | 0.543 | 0.416 | **0.594** |
+| resonance undone alone | 0.977 | 1.020 | 1.012 | 0.988 | 0.971 | 0.764 | 0.944 | 1.204 | 0.952 | 0.991 | 1.010 | 1.008 | 0.987 |
+| undone, then learned | 0.404 | 0.430 | 0.650 | 0.723 | 0.654 | 0.492 | 0.581 | 1.147 | 0.905 | 0.826 | 0.782 | 0.422 | 0.668 |
+| half undone, then learned | 0.398 | 0.420 | 0.636 | 0.687 | 0.649 | 0.435 | 0.576 | 0.835 | 0.876 | 0.823 | 0.567 | 0.418 | 0.610 |
+
+The forward model fits, but its inverse does not carry over. Undoing a strong smoothing (m 0.85) sharpens every attack
+by up to 1/(1 − m rho) (16 dB), the same overdoing the fixed inverse had. Only steel (0.629 → 0.576) and piano gain.
+Not taken.
+
+### pajupilli's own bodies measured as systems (2026-12-13)
+
+The owner asked whether candidate parametrizations can be learned from pajupilli's own instruments. Their bodies are
+built from parts (the bowed: body modes, low neck modes, an upper bank, f-hole plugs, a stage chain), too many paths
+to read from the code. So each body was measured as a system on its learning pairs: `H(f) = <B S*> / <|S|^2>` (16384
+points, both channels), its coherence (how much of the body sound is one linear path from the strings), its
+resonances (peaks 6 dB proud, Q from the half-power width, 80 Hz-6 kHz), and a law `Q = Q250 (f/250)^g`, so that the
+ring time `tau = Q / (pi f)` goes as `(250/f)^C` with `C = 1 - g` (scratch `bodyid2.py`):
+
+| | coherence | resonances | Q at 250 Hz | C | tau at 250 Hz |
+|---|---|---|---|---|---|
+| violin | 0.80 | 43 | 10.0 | 0.36 | 12.8 ms |
+| viola | 0.84 | 55 | 11.8 | 0.30 | 15.0 |
+| cello | 0.79 | 72 | 15.1 | 0.38 | 19.2 |
+| double bass | 0.55 | 107 | 19.0 | 0.56 | 24.2 |
+| piano | 0.47 | 191 | 23.0 | 0.20 | 29.3 |
+| steel | 0.94 | 140 | 14.4 | 0.11 | 18.3 |
+| harp | 0.69 | 92 | 21.7 | 0.34 | 27.7 |
+| harpsichord | 0.52 | 194 | 13.4 | −0.02 | 17.1 |
+| dulcimer | 0.84 | 135 | 13.0 | 0.13 | 16.5 |
+| nylon, koto, banjo | 0.94, 0.81, 0.95 | 58, 42, 23 | | (no clean law: 1.4, 2.4, 4.0) | |
+
+- The bowed family agrees: C 0.3-0.4 (Q rising about as f^0.65), tau at 250 Hz 13-19 ms growing with the size.
+  This matches the build-up measured from onsets (C 0.57 pooled, 22 ms at 250 Hz).
+- Harp: C 0.34. The ring time hardly depends on frequency, as the owner guessed.
+- Low coherence (piano 0.47, harpsichord 0.52, double bass 0.55): the body is not one linear path from the strings'
+  summed signal (many strings at different points of the board). A single inverse is weakest there, as zr shows.
+- Nylon, koto and banjo: too few clean peaks, or the peaks are the line's own harmonics. A designed sweep is needed.
+
+What this gives kaikukoppa: per instrument a compact list of resonances (f, Q, gain) and its C. These are candidates:
+- a prior for a conservative inverse that undoes only part of the high-Q modes;
+- a fingerprint for naming the instrument (kierros' choice).
+
+The existing `wiener` method is the full version of the same estimate. A designed excitation (an impulse or sweep
+through PJ_BODY_OUT's path in pajupilli) would measure the bodies cleanly, without the lines' harmonics.

@@ -1811,7 +1811,7 @@ static void logCalibration(const Instrument& inst, const Calibration& cal, FILE*
 static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) {
   const char* home = std::getenv("HOME");
   struct stat st;
-  if (std::getenv("PJ_NOCALCACHE") || !home || stat("/proc/self/exe", &st) != 0) return "";
+  if (knob("PJ_NOCALCACHE", 0) != 0 || !home || stat("/proc/self/exe", &st) != 0) return "";
   uint64_t h = 1469598103934665603ull;  // FNV-1a
   auto mix = [&h](const void* d, size_t n) {
     for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(d)[i]) * 1099511628211ull;

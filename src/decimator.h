@@ -52,12 +52,14 @@ class Decimator {
   // One input at the fast rate.
   void put(double x) {
     const int n = int(h_.size());
+    if (n == 0) return;
     buf_[pos_] = buf_[pos_ + n] = x;
     if (++pos_ == n) pos_ = 0;
   }
   // The output now (after os_ puts): the newest n inputs through the filter.
   double out() const {
     const int n = int(h_.size());
+    if (n == 0) return 0;
     const double* x = buf_.data() + pos_;  // oldest .. newest
     double s = 0;
     for (int i = 0; i < n; ++i) s += h_[i] * x[i];

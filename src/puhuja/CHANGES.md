@@ -271,6 +271,28 @@ A change with no entry here is a mistake.
   speech (not an independent gate). Here: the lead singer's and sing_line's tests pass; voice_oohs's onset check
   fails as before. The German line and the m/n/ng line sung, old against new: levels +0.05 and +0.12 dB. Listening:
   `listen/1210/knobs1138-{de,nasal}-{before,after}.wav`. Heard: "sound is ok" (2026-12-10): kept.
+- Both ways, 2026-12-12 and 13 (the author: "port copy changes back", then "let's now take a look at puhuja and
+  pajupilli differences", "let's proceed"). To puhuja: this copy's singing interfaces, 2026-11-25 to 2026-12-12 (the
+  plain closure to the chest apart), merged three ways on `6bbd096` into puhuja's `4f2aeab` (`e2bc7f8`) and into its
+  main (`2cc3587`): every one off unless called, speech byte-identical there (English Kennedy whole and 7 bytes at a
+  time, Finnish, it fr de es pt-br ru ja zh ar hi sw et, both voices, -duet, -g2p). From puhuja, here: `2cc3587`
+  merged three ways on `e2bc7f8` with this copy's changes since (lastSubglottal; ring, nasal and grit): its knobs per
+  voice (`VoiceKnob`, params.h: LINE_EH_W, LINE_TR_D_FRIC, LINE_TR_D_SLIT_X, STRING_BULGE_HZ and the others with an
+  "@f" value, each voice's own), the nasal port's glide (LINE_VELUM_GLIDE 1, "sounds good") and the tract length's
+  (LINE_LEN_GLIDE), the phrase-start pitch and the English reader's inline phonemes, and the 19 knobs the author heard
+  on speech on 2026-12-12 ("they are all improvements"; "I like the piriform, comma is ok, down-new is ok"): ð
+  (LINE_DH_SHAPE 1, LINE_DH_FRONT 0.5), ʊ (LINE_UH_*), k (LINE_K_X_FRONT, LINE_K_FINAL_SLIT_*,
+  LINE_FINAL_K_PRESS_FLOOR, LINE_K_VOT_UNSTR_INIT), ɛ (LINE_EH_W 2, LINE_EH_N_OFF_MIX), LINE_EXPAND_PHYS_OFF_FRIC 0,
+  MEL_CONT_M / _F 1.5, EN_DOWNSTEP 0.85. The frication noise is now upstream's, rng.h's draw as it is (this copy had
+  it x 0.977, the old generator's spread: 0.2 dB more hiss now; the author upstream, 2026-12-11: "make noise generator
+  in tract [-1, 1]"). Kept this copy's own: STRING_BULGE 0 and STRING_BULGE_HZ 600 for both voices (no @f), the nose
+  on seed 0 unless a voice draws its own, the English phrase variation from rng.h (2026-12-02), and, new, LINE_PIRIFORM_HZ / _F 0: upstream's piriform notch (4300 / 4800
+  Hz, on for speech since its 230d64d) took the singers' 2-3.5 kHz down 7.9 dB (Gute Nacht, the mix) and 11.1 dB (Abide
+  with me, the quartet), their ring; without it every band of both pieces stays within 0.3 dB of before. Checked:
+  every knob this copy holds equals puhuja's `2cc3587` but these. Here: the singer groups (lead_singer, sing_line,
+  singer_styles, singer_chest, singers_together, voice_oohs, singer_turn, finnic_singing, iberian_lyrics) pass, 64
+  checks, as before. Listening (30 s, the voice from 2 s): `listen/1213/sync-{gutenacht,hymn}-{old,sync,piriform}.wav`
+  (old: before; sync: as taken; piriform: with upstream's notch). Not yet heard.
 
 ## How it is built
 
@@ -1065,7 +1087,7 @@ What to try in speech.
   level -0 / -0 / -3 dB at A2 and -0 / -4 / -9 at E3; the pitch 2 % (35 cents) low at full fry. Not yet heard.
 - For puhuja: the same field could carry speech's phrase-end creak (a planned envelope through setExpression).
 
-## 2026-12-10: the first breath held before the first sound
+### 2026-12-10: the first breath held before the first sound
 
 `Synth::setFirstBreath(ms, cm3, holdMs)`: a third, optional argument, the breath held that long after it, silent
 (whole 15 ms stops added to the ones the inhale takes), before the first sound. Motivation: pajupilli's singer takes
@@ -1090,14 +1112,6 @@ default): as before, nothing else changes.
   67 dB under the voice after the 80 Hz cut. The level is the singer's (pajupilli's PJ_SINGER_CHEST); the ear's.
 - For puhuja: the same call; a speaker heard close by (a voice assistant at arm's length) could place it too.
 
-## The form of an entry
-
-    ### YYYY-MM-DD: a short title
-    - Motivation: what the lead singer (or another use here) needed, and why speech did not.
-    - Change: files, functions, knobs; the default behaviour for speech (unchanged, or how not).
-    - Judged by: the measurement or the listening that settled it.
-    - For puhuja: how it would go in natively (a knob, an API call, a mode), if not as it is.
-
 ### 2026-12-12: the folds' driving pressure readable
 
 **Why.** The singer's subglottal pressure was to be measured against the voice science's figures (speech 3-6 cmH2O,
@@ -1114,9 +1128,19 @@ the false folds' growl for a single syllable ("injecting AES narrowing on keywor
 vowel"), not as one setting for a song. The epilarynx's area and the velum were set once a take (`setSingTract`), the
 subharmonic once (`setDiplo`). SingerDesign.md's palette rows 8, 11 and 12 (ring, nasal, grit) need them per moment.
 **What.** `Synth::Expr::ring`, `nasal`, `grit` (puhuja.h), interpolated like the other fields (puhuja.cc). ring: on the
-planned line shape, after the throat (`singThroat`), the larynx tube's area x (1 - `LINE_RING_NARROW` x ring), 0.6;
+planned line shape, after the throat (`singThroat`), the larynx tube's area that share of the way in log area to
+`LINE_RING_AREA`, 0.3 cm^2, a twang's (never widened; first tried as x (1 - 0.6 ring): at a word's 0.3 the tube
+18 % narrower, and the stressed words measured no brighter than the others);
 nasal: cm^2 more of the port to the nose, through `LINE_VELUM`'s scale as `setSingTract`'s velum, shut where the mouth
 closes for a consonant as that one is (it now also opens without a sing tract set); grit: added to `setDiplo`'s
 alternation at that moment. All at 0 (the default): the output is the same sample for sample. Only the planned path
 (singing) reads ring and nasal; speech's interpolated shapes do not. Judged by measurement (the singer's word-level
 delivery, SingerDesign.md 3.5).
+
+## The form of an entry
+
+    ### YYYY-MM-DD: a short title
+    - Motivation: what the lead singer (or another use here) needed, and why speech did not.
+    - Change: files, functions, knobs; the default behaviour for speech (unchanged, or how not).
+    - Judged by: the measurement or the listening that settled it.
+    - For puhuja: how it would go in natively (a knob, an API call, a mode), if not as it is.

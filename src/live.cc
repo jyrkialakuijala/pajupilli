@@ -206,6 +206,7 @@ class Controls {
       if (o_.verbose) std::fprintf(stderr, "pad %d vel %d\n", pad + 1, vel);
       return;
     }
+    if (note < 0 || note >= 128) return;
     const int n = fold(note);
     sounding_[note] = n;
     p_.noteOn(n, vel);
@@ -221,6 +222,7 @@ class Controls {
       else if (pad == 1) p_.all(&Performer::setFlutter, 0);
       return;
     }
+    if (note < 0 || note >= 128) return;
     if (sounding_[note] >= 0) p_.noteOff(sounding_[note]);
     sounding_[note] = -1;
   }
@@ -269,9 +271,9 @@ class Controls {
           lastPlace_ = place;
         }
         if (singing_) {  // the choir: K2 is the vowel
-          const double b = 0.3 + 2.2 * x, v = b <= 1 ? 2 * (b - 0.3) / 0.7 : 2 + 2 * (b - 1) / 1.5;
+          const double b = 0.3 + 2.2 * x, vw = b <= 1 ? 2 * (b - 0.3) / 0.7 : 2 + 2 * (b - 1) / 1.5;
           static const char* const kNames[5] = {"uuh", "ooh", "aah", "eeh", "iih"};
-          const char* name = kNames[std::clamp(int(std::lround(v)), 0, 4)];
+          const char* name = kNames[std::clamp(int(std::lround(vw)), 0, 4)];
           if (name != lastPlace_) std::fprintf(stderr, "vowel: %s\n", name);
           lastPlace_ = name;
         }
@@ -335,7 +337,7 @@ int runLive(const Instrument& inst, const LiveOptions& o, Ensemble& player) {
   snd_pcm_t* pcm = openPcm(o, &isFloat, &period);
   if (!pcm) return 1;
   Midi midi;
-  if (!openMidi(midi)) return 1;
+  if (!openMidi(midi)) { snd_pcm_close(pcm); return 1; }
   // Hear about ports coming and going (hot-plug) from the system announce port.
   snd_seq_connect_from(midi.seq, midi.port, SND_SEQ_CLIENT_SYSTEM, SND_SEQ_PORT_SYSTEM_ANNOUNCE);
   midi.connected = connectSources(midi, o.midiName, true);

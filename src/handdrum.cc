@@ -90,7 +90,10 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.mass = 0.015; s.K = 1.5e6; s.alpha = 1.5; s.loss = 2.0;
     s.where = 0.85; s.band = 0.022; s.returnHz = 15; s.vmax = 5;
     s.micZ = 0.35; s.micX = 0.12;
-    s.click = 25.0;
+    // (the click x0.4: 25, as set on 2026-12-12 under the click's new 2 kHz corner, put a bongo's mf stroke 25 dB over
+    // the conga's and its slap 70 dB over (the owner: "explosions"); 0.4 gives each bongo stroke its 2026-12-11 level,
+    // v127 peak 1.9 against 1.8)
+    s.click = knob("PJ_BONGO_CLICK", 0.4);
   } else if (kind == 3) {  // darbuka (the Egyptian tabla): a plastic head over a cast goblet (research/darbuka.md)
     s.head.radius = 0.11;
     s.head.sigma = knob("PJ_DARB_SIGMA", 0.36);
@@ -101,7 +104,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.head.zeta01 = knob("PJ_DARB_Z01", 0.15); s.head.zeta0 = 0.002; s.head.zeta = knob("PJ_DARB_ZETA", 0.0002);
     s.head.lossKnee = knob("PJ_DARB_KNEE", 7000);
     s.head.split = 0.008;
-    s.head.stretch = knob("PJ_DARB_STRETCH", 0.3e6)  /* (stepped outright: a light head this tight blows up at 0.9e6) */;
+    s.head.stretch = knob("PJ_DARB_STRETCH", 0.15e6)  /* (0.15e6: with the lighter damping of 2026-12-12, 0.3e6 took a v127 dum 8 dB over its 2026-12-11 level and up to 622 Hz, a crack and not a dum; at 0.15e6 its old 3.07 peak, 385 Hz; the teks unchanged) */  /* (stepped outright: a light head this tight blows up at 0.9e6) */;
     s.head.seed = 27;
     s.bowlV = knob("PJ_DARB_BOWL", 0.0050);
     s.neckA = knob("PJ_DARB_NECK", 0.055);
@@ -140,7 +143,8 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.shellMass = 0.45; s.shellRad = 0.01;
     s.rimShare = knob("PJ_TIMBAL_RIM", 0.15);
     s.micZ = 0.5; s.micX = 0.2;
-    s.click = 25.0;
+    // (1 as before 2026-12-12: 25 put the timbales 30 dB over the kit; at 1 their 2026-12-11 levels exactly)
+    s.click = knob("PJ_TIMBAL_CLICK", 1.0);
   }
   return s;
 }
@@ -526,7 +530,8 @@ float HandDrum::sample() {
   const float yHead = (sh - prev_) * float(fs_);
   prev_ = sh;
   // The contact's own sound above the head's top.
-  const float aC = float(std::exp(-2 * kPi * std::min(s_.head.top, 2000.0) * dt_));
+  static const double kClickCap = knob("PJ_HD_CLICKCAP", 2000);  // (0: the head's top, as before 2026-12-12)
+  const float aC = float(std::exp(-2 * kPi * (kClickCap > 0 ? std::min(s_.head.top, kClickCap) : s_.head.top) * dt_));
   // (with the stick's blow on the steel: the shell's higher modes, above the four, PJ_TIMBAL_SHELLCLICK)
   static const float kShellClick = float(knob("PJ_TIMBAL_SHELLCLICK", 0.03));
   const float Fall = F + kShellClick * ss_.lastF;
@@ -660,8 +665,14 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       const int on = int(std::floor(b + 0.08)) % 4;
       const bool onBeat = std::fabs(b - std::round(b)) < 0.08;
       if (m_.kind() == 0 && midi == 62) {
-        // Key 62 (Mute High Conga): a hard 62 on 2 or 4 (or above the median) is a slap.
-        if (velocity >= mean + 8 || (onBeat && (on == 1 || on == 3) && velocity >= 85)) {
+        // Key 62 (Mute High Conga): a hard 62 on 2 or 4 (or above the median) is a slap. Hard against 62's own
+        // strokes (the velocity here is the kit's, scaled: a file's 105 may arrive as 60), not against the
+        // drum's mean, which the open tones on 63 pull up so that a slap never stood out (the panel, 2026-12-11:
+        // latin100's 62 at 105 on 2 played a closed tone, its centroid ~420 Hz): 8 over its mean, or on 2 or 4 at
+        // its mean or over.
+        const double m62 = mute62Mean_ < 0 ? velocity : mute62Mean_;
+        mute62Mean_ = m62 + 0.2 * (velocity - m62);
+        if (velocity >= m62 + 8 || (onBeat && (on == 1 || on == 3) && velocity >= m62 + 2)) {
           stroke = kSlap;
           mute = false;
         }
@@ -715,8 +726,13 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       g.K = 14.0;
       g.band = 0.35;
       g.lift = 2.0;  // (the fingertips snap off: a short, hard contact)
-      static const double kSlapClick = knob("PJ_HD_SLAPCLICK", 180);
-      g.click = kSlapClick * (0.8 + 0.4 * ur());  // (the crack: the cupped fingers' air squeezed out)
+      // (4.5: a slap stands a little over the open tone, as measured on 2026-12-11 (v127 peak 2.4 against the tone's
+      // 1.5), its first 30 ms centred at 812 Hz; 180, from 2026-12-12, put it 40 dB over the tone on a conga and
+      // 80 dB over on a bongo, an explosion in every tumbao)
+      static const double kSlapClick = knob("PJ_HD_SLAPCLICK", 4.5);
+      // (a bongo's x1.5 (PJ_BONGO_SLAP): its slap 6 dB under its 2026-12-11 level without it, at it with this)
+      static const double kBongoSlap = knob("PJ_BONGO_SLAP", 1.5);
+      g.click = kSlapClick * (m_.kind() == 1 ? kBongoSlap : 1.0) * (0.8 + 0.4 * ur());  // (the crack: the cupped fingers' air squeezed out)
       partnerSpeed *= 1.1;
     } else {
       r = 0.08 + 0.12 * ur();
@@ -830,7 +846,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   }
   static const bool kLogHd = knob("PJ_HD_LOG", 0) > 0;
   if (kLogHd) std::fprintf(stderr, "handdrum %.3f key %d v%d r %.3f mass %.3f K %.3f band %.3f speed %.3f mute %.2f\n", now_, midi, velocity, r, g.mass, g.K, g.band, speed * partnerSpeed, g.muteForce);
-  if (m_.kind() == 1 || m_.kind() == 2) g.click *= (0.2 + 2.5 * v * v);
+  if ((m_.kind() == 1 || m_.kind() == 2) && stroke != kSlap) g.click *= (0.2 + 2.5 * v * v);  // (the tone's crack; a slap's own click is its own)
   d.strike(speed * partnerSpeed, r, th, g, hand);
 }
 
@@ -956,7 +972,12 @@ void HandDrumPlayer::darbukaStroke(int midi, int velocity) {
       g.K = 350.0;
       g.band = 0.14;
       g.lift = 1.6;
-      g.click = 35.0 * (0.8 + 0.4 * ur());
+      // (the crack: the click 0.7 (PJ_DARB_SAKCLICK): alone, its 2026-12-11 level at every velocity (v40/80/127 peaks
+      // 0.72/1.69/3.02 against 0.62/1.6/3.09), its first 50 ms at 4.5 kHz against the tek's 3.9: brighter, not
+      // louder. 35, from 2026-12-12 under the click's new 2 kHz corner, overdrove the head to a sample peak of 57,
+      // 4 still 12 dB over; 2026-12-13)
+      static const double kSakClick = knob("PJ_DARB_SAKCLICK", 0.7);
+      g.click = kSakClick * (0.8 + 0.4 * ur());
       g.muteForce = 0.08; g.muteTime = 0.4; g.muteDamp = 0.08; g.muteR = 0.65;  // (beside the blow: the two not on one spot)
       k = 2.7;
       break;

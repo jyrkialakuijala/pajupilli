@@ -2012,7 +2012,6 @@ void Piano::damperContact(Key& k) {
   for (int j = 0; j < k.ns; ++j) {
     const Str& s = str_[k.s0 + j];
     if (!s.active) continue;
-    const float* x = x_[0] + s.off;
     float* v = v_[0] + s.off;
     // (half pedal: the contact on the modes under PJ_PIANO_HALFTOP alone; the ones above lose to the
     // felt as the linear loss in swing() gives, by its grip)

@@ -37,7 +37,7 @@ const std::string& binaryId() {
 }
 std::string cachePath(const char* kind, const std::string& key) {
   const char* home = std::getenv("HOME");
-  if (std::getenv("PJ_NOCALCACHE") || !home || binaryId().empty()) return "";
+  if (const char* v = std::getenv("PJ_NOCALCACHE"); (v && *v && std::atof(v) != 0) || !home || binaryId().empty()) return "";
   const std::string cache = std::string(home) + "/.cache", dir = cache + "/pajupilli";
   mkdir(cache.c_str(), 0755);
   mkdir(dir.c_str(), 0755);

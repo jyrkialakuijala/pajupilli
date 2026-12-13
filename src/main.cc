@@ -646,6 +646,11 @@ int run(int argc, char** argv) {
   // Flush denormals to zero: decaying states must not slow the real-time path
   // (fast-math links this in too, the portable build does not).
   _mm_setcsr(_mm_getcsr() | 0x8040);
+#elif defined(__aarch64__)
+  uint64_t fpcr;
+  __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+  fpcr |= 1ull << 24;
+  __asm__ volatile("msr fpcr, %0" : : "r"(fpcr));
 #endif
   int note = -1, imp = -1, slurFrom = -1, slurTo = -1, ramp = -1;
   bool scale = false, demo = false, live = false, cal = false, cfoot = false, polyDemo = false;
@@ -663,7 +668,13 @@ int run(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "-h" || a == "-help" || a == "--help") { std::fputs(kUsage, stdout); return 0; }
-    auto next = [&]() { return i + 1 < argc ? argv[++i] : (char*)""; };
+    bool missing = false;
+    auto next = [&]() {
+      if (i + 1 < argc) return argv[++i];
+      std::fprintf(stderr, "%s: missing argument\n", a.c_str());
+      missing = true;
+      return (char*)"";
+    };
     if (a == "-inst") {
       const char* nm = next();
       // (The drum kit is every percussion at once: its keys and pads are
@@ -861,6 +872,7 @@ int run(int argc, char** argv) {
       std::fprintf(stderr, "unknown option %s (try -h)\n", a.c_str());
       return 1;
     }
+    if (missing) return 1;
   }
   if (!playFile.empty()) {
     if (lopt.transpose != LiveOptions::kAutoTranspose) setPlayTranspose(lopt.transpose);
@@ -892,7 +904,7 @@ int run(int argc, char** argv) {
   if (note >= 0 && !inRange(note, "-note")) return 1;
   if (slurFrom >= 0 && (!inRange(slurFrom, "-slur") || !inRange(slurTo, "-slur"))) return 1;
   if (ramp >= 0 && !inRange(ramp, "-ramp")) return 1;
-  if (!std::getenv("PJ_NOCAL") && !sectionInst(*gInst)) {  // (a section calibrates its players: src/stringsect.cc)
+  if (!knob("PJ_NOCAL", 0) && !sectionInst(*gInst)) {  // (a section calibrates its players: src/stringsect.cc)
     // One note: learn only that one (fast); otherwise the whole range.
     if (note >= 0 && !scale && !demo && !live) gCal = calibrate(*gInst, 440, nullptr, note, note);
     else if (ramp >= 0) gCal = calibrate(*gInst, 440, nullptr, ramp, ramp);
@@ -922,7 +934,7 @@ int run(int argc, char** argv) {
       for (size_t j = 0; j < roster.size(); ++j)
         if (members[j] == in) c = roster[j].cal;
       if (!c) {
-        cals.emplace_back(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
+        cals.emplace_back(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
         c = cals.back().get();
       }
       roster.push_back({in, c});
@@ -937,7 +949,7 @@ int run(int argc, char** argv) {
     const int low = lopt.poly >= 8 ? 2 : 1;
     const Instrument *bass = findInstrument("bass"), *alto = findInstrument("alto");
     for (const Instrument* in : {bass, alto}) {
-      cals.emplace_back(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
+      cals.emplace_back(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
       for (int k = 0; k < low; ++k) roster.push_back({in, cals.back().get()});
     }
     for (int k = 0; k < lopt.poly - 2 * low; ++k) roster.push_back({gInst, &gCal});
@@ -1058,7 +1070,7 @@ int run(int argc, char** argv) {
     const Result r = playNote(note, secs, dyn, &all);
     std::printf("%s target %.1f Hz: played %.1f Hz (%+.0f cents) clarity %.2f rms %.4f; "
                 "pitch wobble %.1f cents, level wobble %.0f %%\n",
-                noteName(note), noteFrequency(note), r.f, cents(r.f, noteFrequency(note)),
+                noteName(note), noteFrequency(note), r.f, r.f > 0 ? cents(r.f, noteFrequency(note)) : 0.0,
                 r.clarity, r.rms, r.pitchSd, 100 * r.levelWobble);
   }
   if (scale) {
@@ -1550,20 +1562,32 @@ bool makeVideo(const std::string& wav, const std::string& mp4) {
   // that nothing in the sound's own name needs the filter's escaping)
   int wordsTop = 1080;
   const std::string words = writeKaraoke(wav, &wordsTop);
-  std::string vf = "scale=1080:1080,format=yuv420p", link;
+  std::string vf = "scale=1080:1080,format=yuv420p", link, tmpDir;
   if (!words.empty()) {
     char real[PATH_MAX];
     const char* tmp = std::getenv("TMPDIR");
-    link = std::string(tmp && *tmp ? tmp : "/tmp") + "/pajupilli_karaoke_" + std::to_string(getpid()) + ".ass";
-    bool plain = true;
+    std::string dirTmpl = std::string(tmp && *tmp ? tmp : "/tmp") + "/pajupilli_XXXXXX";
+    if (char* made = mkdtemp(&dirTmpl[0])) {
+      tmpDir = made;
+      link = tmpDir + "/karaoke.ass";
+    }
+    bool plain = !link.empty();
     for (char c : link) plain = plain && (std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '_' || c == '.' || c == '-');
-    unlink(link.c_str());
     if (plain && realpath(words.c_str(), real) && symlink(real, link.c_str()) == 0) vf = "scale=1080:1080,ass=" + link + ",format=yuv420p";
-    else { std::fprintf(stderr, "-out_mp4: the words could not be given to ffmpeg; the video is without them (%s has them)\n", words.c_str()); link.clear(); }
+    else {
+      std::fprintf(stderr, "-out_mp4: the words could not be given to ffmpeg; the video is without them (%s has them)\n", words.c_str());
+      if (!tmpDir.empty()) rmdir(tmpDir.c_str());
+      tmpDir.clear();
+      link.clear();
+    }
   }
+  auto cleanLink = [&] {
+    if (!link.empty()) unlink(link.c_str());
+    if (!tmpDir.empty()) rmdir(tmpDir.c_str());
+  };
   if (keys) {
     const bool ok = keysVideoRender(wav, mp4, link, wordsTop);
-    if (!link.empty()) unlink(link.c_str());
+    cleanLink();
     return ok;
   }
   const char* args[] = {"ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
@@ -1584,7 +1608,7 @@ bool makeVideo(const std::string& wav, const std::string& mp4) {
   } else {
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
   }
-  if (!link.empty()) unlink(link.c_str());
+  cleanLink();
   if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
     std::fprintf(stderr, "wrote %s\n", mp4.c_str());
     return true;
@@ -1619,13 +1643,15 @@ int main(int argc, char** argv) {
     args[i + 1] = &wav[0];
     break;
   }
-  const std::time_t started = std::time(nullptr);
+  struct timespec started{};
+  clock_gettime(CLOCK_REALTIME, &started);
   if (!mp4.empty() && knob("PJ_NOTES", 1) > 0) keysVideoEnable(true);  // (the keyboards' falling notes: src/keysvideo.h)
   args.push_back(nullptr);
   const int code = run(argc, args.data());
   if (code != 0 || mp4.empty()) return code;
   struct stat st;
-  if (stat(wav.c_str(), &st) != 0 || st.st_mtime < started) {  // (a mode with no sound to write: not an older file's)
+  if (stat(wav.c_str(), &st) != 0 || st.st_mtim.tv_sec < started.tv_sec ||
+      (st.st_mtim.tv_sec == started.tv_sec && st.st_mtim.tv_nsec < started.tv_nsec)) {  // (a mode with no sound to write: not an older file's)
     std::fprintf(stderr, "-out_mp4: this mode wrote no sound, so no video\n");
     return 1;
   }

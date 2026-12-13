@@ -197,6 +197,19 @@ void HiHat::snapPedal(double open) {
   rodV_ = 0;
   t_.z = target_ * s_.openGap;
   t_.vz = 0;
+  // (open from the start: both plates let go of the press they held closed, their modes at rest, and
+  // the upper one hanging still at its own lean. Before, the closed pair's static press was released into
+  // the first open stroke of a piece: a dark swell over 0.3 s, 6 dB over the next of the same velocity,
+  // the centroid 2.2 against 5.5 kHz; the panel, 2026-12-11. Now within 0.5 dB, 6.6 kHz.)
+  if (target_ > 0) {
+    t_.ax = leanX_;
+    t_.ay = leanY_;
+    t_.wx = t_.wy = 0;
+    top_.reset();
+    bot_.reset();
+    b_ = Body{};
+    b_.ax = s_.tilt;
+  }
 }
 
 double HiHat::gap() const {

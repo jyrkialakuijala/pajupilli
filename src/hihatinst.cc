@@ -56,6 +56,19 @@ void HiHatPlayer::lean() {
   }
 }
 
+namespace {
+bool& hatAccentShoulderFlag() {
+  static bool on = false;
+  return on;
+}
+bool hatAccentShoulder() {
+  static const int k = int(knob("PJ_HH_SHOULDER", -1));  // (-1: by the piece; 0 never; 1 always)
+  return k >= 0 ? k > 0 : hatAccentShoulderFlag();
+}
+}  // namespace
+
+void setHatAccentShoulder(bool on) { hatAccentShoulderFlag() = on; }
+
 void HiHatPlayer::stroke(int velocity) {
   HiHat& h = m_.hat();
   const double v = std::clamp(velocity, 1, 127) / 127.0, R = h.top().radius();
@@ -75,7 +88,8 @@ void HiHatPlayer::stroke(int velocity) {
     std::nth_element(b, b + k / 2, b + k);
     return b[k / 2] + 15;
   }()) {
-    h.stick(0.8 * speed, 0.85 * R, th, true);                     // an accent (15+ over median): the shoulder near the edge
+    if (hatAccentShoulder()) h.stick(0.8 * speed, 0.85 * R, th, true);  // (the shoulder near the edge)
+    else h.stick(1.2 * speed, (0.72 + 0.06 * (ur() - 0.5)) * R, th, false);   // (the tip, harder, a little further out)
   } else {
     h.stick(speed, (0.68 + 0.12 * (ur() - 0.5)) * R, th, false);  // the tip on the bow
   }

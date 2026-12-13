@@ -371,8 +371,12 @@ void Horn::resetAir() {
 
 void Horn::fadeBore(float g) {
   auto fade = [g](BoreState& st) {
-    float* f = reinterpret_cast<float*>(&st);
-    for (size_t i = 0; i < sizeof(st) / sizeof(float); ++i) f[i] *= g;
+    for (float& x : st.pbuf) x *= g;
+    for (float& x : st.ubuf) x *= g;
+    for (auto& row : st.psi)
+      for (float& x : row) x *= g;
+    for (float& x : st.q) x *= g;
+    for (float& x : st.l) x *= g;
   };
   fade(bore_.s);
   for (int k = 0; k < nValves_; ++k) fade(valve_[k].loop->s);

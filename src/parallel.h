@@ -134,7 +134,8 @@ class TaskPool {
     return pool;
   }
 
-  void run(int n, const std::function<void(int)>& f) {
+  template <class F>
+  void run(int n, F&& f) {
     if (n <= 0) return;
     Slot* s = nullptr;
     if (n > 1 && !workers_.empty())
@@ -149,7 +150,8 @@ class TaskPool {
       for (int i = 0; i < n; ++i) f(i);
       return;
     }
-    s->f = &f;
+    s->ctx = &f;
+    s->fn = [](const void* p, int i) { (*static_cast<const std::remove_reference_t<F>*>(p))(i); };
     s->n = n;
     s->next.store(0, std::memory_order_relaxed);
     s->done.store(0, std::memory_order_relaxed);
@@ -174,11 +176,12 @@ class TaskPool {
   }
 
  private:
-  struct Slot {
+  struct alignas(64) Slot {
     std::atomic<int> owned{0};     // a run holds it
     std::atomic<bool> open{false}; // its items may be taken
     std::atomic<int> users{0};     // helpers looking at it
-    const std::function<void(int)>* f = nullptr;
+    const void* ctx = nullptr;
+    void (*fn)(const void*, int) = nullptr;
     int n = 0;
     std::atomic<int> next{0}, done{0};
   };
@@ -206,7 +209,7 @@ class TaskPool {
       if (s.open.load(std::memory_order_seq_cst) && s.next.load(std::memory_order_relaxed) < s.n) {
         const int i = s.next.fetch_add(1, std::memory_order_acq_rel);
         if (i < s.n) {
-          (*s.f)(i);
+          s.fn(s.ctx, i);
           s.done.fetch_add(1, std::memory_order_acq_rel);
           did = true;
         }

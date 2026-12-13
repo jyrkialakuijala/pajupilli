@@ -953,7 +953,7 @@ void Ensemble::brassBuild(int mode) {
     // (a seat's lips as at HEAD: PJ_BRASS_STEADY is the solo players', lipcontact.h)
     const Instrument* in = &plainLips(*findInstrument(d.inst));
     auto& c = B.cals[d.inst];
-    if (!c) c.reset(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
+    if (!c) c.reset(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
     Member m{in, c.get()};
     m.x = d.x;
     members.push_back(m);

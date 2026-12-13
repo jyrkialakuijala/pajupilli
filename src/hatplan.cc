@@ -59,7 +59,7 @@ std::vector<double> planHats(const std::vector<DrumPlanNote>& notes, const std::
     if (std::fabs(f) < 0.06) kickBeats[barOf(n.t)] |= 1 << (int(std::floor(b + 0.5) - barOf(n.t) * bpb) & 7);
   }
   int four = 0;
-  for (const auto& [b, m] : kickBeats) four += m == (1 << int(bpb)) - 1;
+  for (const auto& [b, m] : kickBeats) four += bpb >= 1 && bpb <= 8 && m == (1 << int(bpb)) - 1;
   const bool disco = !kickBeats.empty() && four >= 0.5 * kickBeats.size();
   // The hat keeping the time: the closed strokes in a bar.
   std::map<long, int> closedIn;

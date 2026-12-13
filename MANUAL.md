@@ -81,6 +81,27 @@ orange while its stop is drawn; the swell box's opening as ten lamps by the peda
 walnut; `PJ_NOTES_FALL` 3.2 (s from the top to the keys); `PJ_NOTES_FPS` 60; `PJ_NOTES_TITLE` 7 (s;
 0 none); `PJ_NOTES_GLOW=0`: no light at the strikes. `PJ_PLAY_UNTIL=40`: only the first 40 s.
 
+### Checked tempos (`tempos.tsv`)
+
+A sequenced file's tempo is often not the composer's. `tempos.tsv` (beside the program, else in the current folder)
+lists files whose tempo was checked against the composer's metronome mark or a respected edition: the file's name and
+size, the scale, the reference and the sources. `-play` scales such a file's whole tempo map (its rubato kept) and says
+so: `(the tempo x1.368 by tempos.tsv: ...)`. `PJ_TEMPOS=0`: the file's own tempo; `PJ_TEMPO_SCALE=1.1`: any file 10 %
+faster.
+
+### An orchestra's winds
+
+In an orchestral file (two or more wind, brass, timpani or harp parts with bowed strings, not jazz or pop) the flute,
+the oboe and the clarinet play 2 dB louder, one player a line as written (the owner on Beethoven's First, II, 2026-12-13):
+`PJ_ORCH_FLUTE_DB`, `PJ_ORCH_OBOE_DB`, `PJ_ORCH_CLARINET_DB` (dB, 2; 0 as before).
+
+Where a file rides a brass part's level with its expression (CC 11), as a sequencer's orchestra does under flat
+velocities, the player tongues each note at the dynamic the expression stands at, the note's body staying at the
+fader's level: a p horn note no longer starts with an f note's attack turned down (7-12 dB over its own body, heard as
+accents where the music has none). A sforzando the file draws as a fall of the expression keeps its attack at the
+height it falls from. `PJ_EXPR_PLAYED`: the velocity x expression^this (0.7; 0: the fader alone, as before). The
+flute's and the clarinets' attacks were not lower with it, their spikes the file's own sforzandi.
+
 ### A score video (`tools/scorevideo.py`)
 
 `tools/scorevideo.py FILE.mid OUT.mp4` renders the piece (`OUT.wav`) and makes a 1920 x 1080 video of it as a full

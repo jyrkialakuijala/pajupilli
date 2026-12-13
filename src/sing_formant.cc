@@ -268,7 +268,9 @@ bool centsOff(const std::vector<float>& pcm, size_t i0, size_t i1, int key, floa
 }  // namespace
 
 bool formantTuneOn() {
-  static const bool on = knobD("PJ_SINGER_FTUNE", 1) > 0;
+  // (off by default since 2026-12-13: the owner, Après un rêve's mezzo, the voice alone with and without: "B better"
+  // (without); its tests expected it off. PJ_SINGER_FTUNE=1: on)
+  static const bool on = knobD("PJ_SINGER_FTUNE", 0) > 0;
   return on;
 }
 
@@ -282,7 +284,7 @@ void formantFrame(FormantAim* a, const char* voice, double key, int sig, char nu
     return;
   }
   if (!formantTuneOn() || !classical) return;
-  static const float kAmount = float(std::min(1.0, knobD("PJ_SINGER_FTUNE", 1)));
+  static const float kAmount = float(std::min(1.0, knobD("PJ_SINGER_FTUNE", 0)));
   static const double kEase = knobD("PJ_SINGER_FTUNE_EASE_MS", 90) * 1e-3;
   const Plan& pl = planOf(voice);
   if (!pl.have) return;

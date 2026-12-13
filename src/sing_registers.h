@@ -39,7 +39,7 @@
 // PJ_REG_SQ_LEVEL_DB (3.5: the breath eased by this many dB of level for the squeeze's gain),
 // PJ_REG_FLIP_MS (20),
 // PJ_REG_KICK_C (0: an overshoot of the pitch added at a flip, cents, fading over 25 ms; the folds overshoot of
-// themselves), PJ_REG_M2_PRIOR_C (220: the thin mechanism's tension known this many cents lower), PJ_REG_BREATHY (1.3: x the folds'
+// themselves), PJ_REG_M2_PRIOR_C (40, 220 until 2026-12-13: the thin mechanism's tension known this many cents lower than the practised intonation's mix), PJ_REG_BREATHY (1.3: x the folds'
 // opening in a falsetto that lets air through), PJ_REG_M2_PRESS (1: x the breath's pressure in the thin
 // mechanism), PJ_REG_HEAD_SQ (1: the squeeze of a full head voice), PJ_YODEL_NATURAL (0; 1: a yodel's notes on the
 // alphorn's natural scale over the part's last note as the tonic, the fourth the alphorn-fa, +51 cents;
@@ -79,6 +79,8 @@ struct RegisterPlan {
     float k0 = 0;      // the mix school by the zone: its key less the loudness's shift at its beginning (keys)
     float dLevel = 0, swell = 0, swellPeak = 0.5f;  // ... and its level's course in it (0..1 pp..ff: the director's line, a hairpin)
     float crackAt = -1, crackS = 0;  // a crack: the voice in the other mechanism from crackAt s into the note for crackS s (< 0: none)
+    bool start = false, stressed = false, peak = false, end = false;  // its role in the phrase, for the delivery's words
+    float hz = 0;      // its pitch (Hz), for the delivery's floor of breath (the folds' threshold pressure there)
   };
   std::vector<Note> note;
   float headSq = 1;     // the thin mechanism's squeeze (about 1: closing fully; 0: a falsetto)
@@ -91,8 +93,10 @@ struct RegisterPlan {
   int dips = 0;         // the mix school: brief low dips sung on in the head-dominant mix
   // The delivery's power, source and larynx (singer/deliveries.table): x the lung pressure, + the thick fold's squeeze,
   // x the folds' rest opening, cm the larynx lower, the epilarynx narrowed to (cm^2; 0: as is), + the nasal port (cm^2), + grit; the voice's gain (x press^-1.5).
-  float dPress = 1, dCq = 0, dAdduct = 1, dLarynx = 0, dTwang = 0, dNose = 0, dGain = 1;
-  float dGrit = 0;  // + the folds' alternation (Synth::setDiplo): a growl's partial at half the pitch
+  float dPress = 1, dCq = 0, dAdduct = 1, dLarynx = 0, dTwang = 0, dNose = 0, dGain = 1;  // (dGain: the delivery's press^-1.5, for the log; the take's gain follows each point's own, registerShape's breathGain)
+  float dGrit = 0;
+  float f0Mean = 0;  // the voice's speaking pitch (Hz): Titze's threshold pressure rises with (f0 / it)^2
+  float wOnset = 0, wBite = 0, wFlash = 0, wTail = 0;  // the delivery's words: onset, bite, flash, tail (singer/deliveries.table)  // + the folds' alternation (Synth::setDiplo): a growl's partial at half the pitch
   std::string delivery = "neutral";
   float zoneLo = 0, zoneHi = 0, zoneTop = 0;  // the mix school's crossfade zone (keys) and its thinnest (0: not by the zone)
 };
@@ -112,6 +116,7 @@ struct RegisterVoice { const char* name; float kneeHz, knee2Hz, woman; bool choi
 // The delivery named (a hyphen read as "_"; case ignored), or -1.
 int deliveryByName(const std::string& name);
 const char* deliveryName(int delivery);
+const struct SingerDelivery& deliveryRow(int delivery);  // (its row: src/singerdelivery_data.h; out of range: neutral's)
 
 // The plan for a singer's part, or nothing when the registers are off and the part is no yodel. notes: the part's
 // notes (a yodel's natural scale moves their cents); phrases: each phrase's first note and count; text: each
@@ -123,7 +128,9 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
 
 // One point of the voice's line: tin s into the note's sung part (len s long), the level meant there wantDb (dB
 // against the voice's mezzo forte).
-void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e);
+// breathGain, if given: the delivery's breath at this point taken back at the microphone, (delivered / as written
+// press)^-1.5 (1 where it takes none)
+void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e, float* breathGain = nullptr);
 
 // Whether the note begins with a flip (its pitch is then left and reached at once, registerFlipMs() ms asked of the
 // voice's pitch line, PJ_REG_FLIP_WAY_MS, 3: no glide, whatever way the interval was practised with).

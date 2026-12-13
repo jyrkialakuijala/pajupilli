@@ -13,7 +13,11 @@ MasterLimitReport masterLimit(std::vector<float>& all, int rate, const std::vect
   const size_t frames = all.size() / 2;
   const float kCeil = 0.98f;
   std::vector<float> a(frames);
-  for (size_t n = 0; n < frames; ++n) a[n] = std::max(std::fabs(all[2 * n]), std::fabs(all[2 * n + 1]));
+  for (size_t n = 0; n < frames; ++n) {
+    if (!std::isfinite(all[2 * n])) all[2 * n] = 0;
+    if (!std::isfinite(all[2 * n + 1])) all[2 * n + 1] = 0;
+    a[n] = std::max(std::fabs(all[2 * n]), std::fabs(all[2 * n + 1]));
+  }
   for (float v : a) rep.peak = std::max(rep.peak, double(v));
   if (rep.peak <= kCeil) return rep;
   static const bool kOn = knob("PJ_LIMIT", 1) != 0;
@@ -27,7 +31,7 @@ MasterLimitReport masterLimit(std::vector<float>& all, int rate, const std::vect
   // The song's gain, from its loud passages.
   static const double kDb = std::max(0.0, knob("PJ_LIMIT_DB", 2));
   static const double kShare = std::clamp(knob("PJ_LIMIT_SHARE", 0.05), 0.0, 50.0) / 100;
-  const size_t blk = size_t(rate / 100);
+  const size_t blk = std::max<size_t>(1, size_t(rate / 100));
   std::vector<float> bp;
   for (size_t s = 0; s < frames; s += blk) {
     const size_t e = std::min(frames, s + blk);

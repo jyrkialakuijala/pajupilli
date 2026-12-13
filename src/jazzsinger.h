@@ -186,6 +186,10 @@ class JazzSinger {
   enum Style { kJazz, kBallad, kBebop, kBaroque, kClassical, kRomantic, kFolk, kAuto };
   // A style by its name (the style files' names: jazz, ballad, ...); kAuto: none of them.
   static Style styleNamed(const char* name);
+  ~JazzSinger() { if (eachDump_) std::fclose(eachDump_); }
+  JazzSinger() = default;
+  JazzSinger(const JazzSinger&) = delete;
+  JazzSinger& operator=(const JazzSinger&) = delete;
   // A style's licence for one layer (SingerDesign.md 6.4; src/singerstyle_data.h): its level (0 as written ...
   // 3 improvised) and its density, events a phrase. kAuto: jazz's.
   static int licenceOf(Style s, int layer, double* density = nullptr);
@@ -526,6 +530,10 @@ class JazzSinger {
   float fryAt(int note, double t) const;
   std::shared_ptr<SoulPlan> soul_;  // (setScore: the blues, gospel or soul manner's plan, src/sing_soul.h; none: not such a piece)
   std::shared_ptr<const IberiaPlan> iberia_;  // (setScore: the cante's or the fado's manner, src/sing_iberia.h; none: null)
+  int delivery_ = 0;          // (chooseDelivery: the director's delivery, singer/deliveries.table's row; 0 neutral)
+  std::string deliveryWhy_;
+  void chooseDelivery();
+  const struct SingerDelivery& delivery() const;  // (that row)
   std::shared_ptr<const struct RegisterPlan> reg_;  // (setScore: the registers' plan or a yodel's, src/sing_registers.h; null: the folds as before)
   std::shared_ptr<FormantAim> fmt_;  // (heldNote: the resonance aims' practice's hold, src/sing_formant.h; null: none)
 };

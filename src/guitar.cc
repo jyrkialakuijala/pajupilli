@@ -1419,7 +1419,7 @@ float Guitar::run() {
       }
     };
     if (elec) modes(std::true_type{}); else modes(std::false_type{});
-    if (st.rubRate > 0 || st.rubT < 1.5e-4) [[unlikely]] {
+    if (__builtin_expect(st.rubRate > 0 || st.rubT < 1.5e-4, 0)) {
       // (The sliding fingertip's knock, into the modes' motion for the next sample.)
       const float f = im * rubForce(st);
       if (f != 0)

@@ -69,6 +69,8 @@ void seedAuditDrop(const Rng* r);
 struct SeedAuditScope {
   SeedAuditScope();
   ~SeedAuditScope();
+  SeedAuditScope(const SeedAuditScope&) = delete;
+  SeedAuditScope& operator=(const SeedAuditScope&) = delete;
   uint64_t outer;
 };
 #define PJ_RNG_SITE , const char* file = __builtin_FILE(), int line = __builtin_LINE()
@@ -86,11 +88,13 @@ class Rng {
   explicit Rng(uint64_t seed = 1 PJ_RNG_SITE) { reseed(seed PJ_RNG_FWD); }
 #ifdef PJ_SEED_AUDIT
   // (a copy goes on with the same stream: known as its own when it draws, at the line seeded)
-  Rng(const Rng& o) : s_{o.s_[0], o.s_[1], o.s_[2], o.s_[3]}, file_(o.file_), line_(o.line_), seed_(o.seed_) {}
+  Rng(const Rng& o)
+      : s_{o.s_[0], o.s_[1], o.s_[2], o.s_[3]}, file_(o.file_), line_(o.line_), seed_(o.seed_), alike_(o.alike_) {}
   Rng& operator=(const Rng& o) {
+    if (this == &o) return *this;
     if (drawn_) seedAuditDrop(this);
     for (int i = 0; i < 4; ++i) s_[i] = o.s_[i];
-    file_ = o.file_, line_ = o.line_, seed_ = o.seed_, drawn_ = false;
+    file_ = o.file_, line_ = o.line_, seed_ = o.seed_, drawn_ = false, alike_ = o.alike_;
     return *this;
   }
   ~Rng() { if (drawn_) seedAuditDrop(this); }

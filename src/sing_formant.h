@@ -9,7 +9,7 @@
 //     a woman's at or over her pitch (R1:f0), lets a man's fall under the second partial through his passaggio
 //     (the cover, not the yell), and runs the level evenly from a key to its neighbours.
 //   - The singing (formantFrame): each note's shape moved by its key's and vowel's step, eased from the note before.
-// PJ_SINGER_FTUNE (0: off, the default until heard; 1: on; between: that share of the move). Classical schools only.
+// PJ_SINGER_FTUNE (0: off, the default: heard 2026-12-13, Après un rêve's mezzo without it "better"; 1: on; between: that share of the move). Classical schools only.
 #ifndef PAJUPILLI_SING_FORMANT_H_
 #define PAJUPILLI_SING_FORMANT_H_
 

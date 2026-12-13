@@ -21,11 +21,14 @@ PUHUJA_FLAGS ?= -O3 -march=native -fno-math-errno -fno-signed-zeros -fno-trappin
 PUHUJA_LIB = build/libpuhuja.a
 .DEFAULT_GOAL := pajupilli
 
-build/puhuja/%.o: src/puhuja/%.cc $(PUHUJA_HDRS)
-	@mkdir -p build/puhuja
+build/puhuja/%.o: src/puhuja/%.cc $(PUHUJA_HDRS) build/puhuja/flags
 	$(CXX) $(PUHUJA_FLAGS) -c -o $@ $<
 
+build/puhuja/flags: FORCE
+	@mkdir -p build/puhuja; echo '$(CXX) $(PUHUJA_FLAGS)' | cmp -s - $@ || echo '$(CXX) $(PUHUJA_FLAGS)' > $@
+
 $(PUHUJA_LIB): $(PUHUJA_OBJS)
+	rm -f $@
 	ar rcs $@ $(PUHUJA_OBJS)
 
 # Each source compiled by itself, again only when it or a header it includes has changed (-MMD: build/*/*.d),

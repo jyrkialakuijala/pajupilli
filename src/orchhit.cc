@@ -142,7 +142,7 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
       s.ens.reset(new Ensemble(*in, Calibration(), 1, false, room));
       shareStrings(shared);
     } else {
-      kidCals_.emplace_back(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
+      kidCals_.emplace_back(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
       s.ens.reset(new Ensemble(std::vector<Member>(d.players, Member{in, kidCals_.back().get()}), false, room));
     }
     s.ens->quiet_ = true;

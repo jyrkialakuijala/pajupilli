@@ -389,7 +389,7 @@ class OrganModel : public Tube {
   float windFix_ = 0;  // (PJ_WIND_FIX > 0: every chest held there, to measure the pipes' own response)
   void setTremulants();
   int blockPos_ = kBlock;
-  std::unique_ptr<WorkPool> pool_;
+  std::unique_ptr<TaskPool> pool_;
   bool sharedPool_ = false;  // (its boxes on TaskPool::shared())
   OrganWind wind_;
   bool windOn_ = true;

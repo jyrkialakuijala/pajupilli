@@ -914,7 +914,7 @@ DrumKit::DrumKit(const RoomSpec* room, bool verbose, int voices, Kit kit, int pr
     if (p == int(parts_.size())) {
       Part np;
       np.inst = in;
-      np.cal.reset(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
+      np.cal.reset(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
       np.ens.reset(new Ensemble(*in, *np.cal, voices, verbose, room));
       np.ens->setKeepTails(1.5);  // (a stroke rings on past its key's release)
       parts_.push_back(std::move(np));

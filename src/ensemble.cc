@@ -1192,9 +1192,9 @@ void Ensemble::render(float* left, float* right, int n) {
 }
 
 void Ensemble::render(float* out, int n) {
-  std::vector<float> r(n);
-  render(out, r.data(), n);
-  for (int i = 0; i < n; ++i) out[i] = 0.5f * (out[i] + r[i]);
+  monoOut_.resize(n);
+  render(out, monoOut_.data(), n);
+  for (int i = 0; i < n; ++i) out[i] = 0.5f * (out[i] + monoOut_[i]);
 }
 
 void Ensemble::block(float* left, float* right, int n) {
@@ -1245,7 +1245,8 @@ void Ensemble::block(float* left, float* right, int n) {
   const int nf = int(f_.size());
   buf_.resize(nf);
   int playing = 0, sounding = 0;
-  std::vector<int> go;
+  std::vector<int>& go = go_;
+  go.clear();
   bool circuits = true;
   for (int i = 0; i < nf; ++i) {
     Slot& s = f_[i];
@@ -1345,9 +1346,12 @@ void Ensemble::block(float* left, float* right, int n) {
     // each instrument's balance (its gain).
     const float k = float(f_[0].v->model().outScale());
     srcBuf_.resize(size_t(nf) * n);
-    std::vector<const float*> src(nf);
-    std::vector<float*> at(nf);
-    std::vector<float> lg(nf);
+    srcPtr_.resize(nf);
+    atPtr_.resize(nf);
+    lg_.resize(nf);
+    std::vector<const float*>& src = srcPtr_;
+    std::vector<float*>& at = atPtr_;
+    std::vector<float>& lg = lg_;
     for (int i = 0; i < nf; ++i) {
       // (The voice's output carries its gain and its level trim: both are
       // the listener's, not the air's. Left in, a quiet instrument trimmed
@@ -1403,7 +1407,8 @@ void Ensemble::block(float* left, float* right, int n) {
     // voice's output carries and these do not).
     constexpr int kDP = Tube::kDirParts;
     static_assert(kDP == Room::kDirParts, "the room takes as many directional parts as a model gives");
-    std::vector<const float*> dipSrc(size_t(kDP) * nf, nullptr);
+    dipSrc_.assign(size_t(kDP) * nf, nullptr);
+    std::vector<const float*>& dipSrc = dipSrc_;
     dipBuf_.resize(size_t(kDP) * nf * n);
     for (int i : go)
       if (f_[i].v->dipoleAxes())
@@ -1416,10 +1421,14 @@ void Ensemble::block(float* left, float* right, int n) {
           }
     for (int c = 0; c < 3; ++c) {
       if (!rooms_[c]) continue;
-      std::vector<const float*> sc;
-      std::vector<float*> ac;
-      std::vector<float> gc;
-      std::vector<const float*> dc;
+      sc_.clear();
+      ac_.clear();
+      gc_.clear();
+      dc_.clear();
+      std::vector<const float*>& sc = sc_;
+      std::vector<float*>& ac = ac_;
+      std::vector<float>& gc = gc_;
+      std::vector<const float*>& dc = dc_;
       for (int i : roomSlots_[c]) {
         sc.push_back(src[i]);
         ac.push_back(at[i]);
@@ -1429,7 +1438,8 @@ void Ensemble::block(float* left, float* right, int n) {
         if (const float* bm = f_[i].v->dipoleBeam()) rooms_[c]->setBeamAxis(int(gc.size()) - 1, bm + 2);
       }
       // (the parts' sound, to the dipoles' scale)
-      std::vector<const float*> pc(size_t(rooms_[c]->partCount()), nullptr);
+      pc_.assign(size_t(rooms_[c]->partCount()), nullptr);
+      std::vector<const float*>& pc = pc_;
       partBuf_.resize(pc.size() * n);
       for (size_t q = 0; q < roomSlots_[c].size(); ++q) {
         const int i = roomSlots_[c][q];

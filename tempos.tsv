@@ -1,0 +1,5 @@
+# Tempos checked against the composer's marks or a respected edition (the owner, 2026-12-13: "check their tempo from
+# online sources ... trusting online sources more and overriding and documenting the tempos"). Read by -play: a file
+# whose name and size match plays its whole tempo map scaled (its rubato kept). Tab-separated:
+# file	bytes	scale	reference (the file's own tempo, the target)	source
+symphony_1_2_(c)lucarelli.mid	80361	1.368	Beethoven, Symphony 1, II, Andante cantabile con moto: his metronome mark eighth = 120; the file's mean eighth = 87.7	https://rogernorrington.co.uk/?p=598 (eighth = 120, 3/8 in one); https://www.esm.rochester.edu/beethoven/?p=16 (MM 120)

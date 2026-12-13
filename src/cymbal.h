@@ -109,6 +109,9 @@ class Cymbal {
     bool dirty = false;
   };
   Cymbal(double fs, const CymbalSpec& spec, uint32_t seed);
+  ~Cymbal() { if (trace_) std::fclose(trace_); }
+  Cymbal(const Cymbal&) = delete;
+  Cymbal& operator=(const Cymbal&) = delete;
   // A stick: the tip (or the shoulder) at `speed` m/s, r from the centre (m), theta.
   void stick(double speed, double r, double theta, bool shoulder);
   Brush& brush() { return *brush_; }

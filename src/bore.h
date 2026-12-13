@@ -153,9 +153,9 @@ class Bore {
   // A trombone's slide: cell i (and the interface after it) stand for s >= 1
   // times their length, a cylinder's mass, volume and losses all x s (the grid
   // stays; c dt / (s dx) only falls, so it stays stable). Its node at once.
-  void setStretch(int i, double s) {
-    if (stretch_[i] == s) return;
-    stretch_[i] = s;
+  void setStretch(int i, double st) {
+    if (stretch_[i] == st) return;
+    stretch_[i] = st;
     dirtyU_ = true;
     buildNode(i);
     classify(i);

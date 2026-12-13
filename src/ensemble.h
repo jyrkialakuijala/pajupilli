@@ -525,6 +525,10 @@ class Ensemble {
   std::vector<float> srcBuf_;  // physical pressures for the room
   std::vector<float> partBuf_;  // ... the sources' parts at their places (Tube::parts)
   std::vector<float> dipBuf_;  // ... and the sources' directional parts
+  std::vector<float> monoOut_, lg_, gc_;
+  std::vector<int> go_;
+  std::vector<const float*> srcPtr_, dipSrc_, sc_, dc_, pc_;
+  std::vector<float*> atPtr_, ac_;
   std::vector<float> qL_, qR_; // rendered, not yet handed out
   size_t qPos_ = 0;
 };

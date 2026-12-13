@@ -11222,7 +11222,8 @@ def singer_styles():
         runs, x = {}, {}
         for name, extra in (('lied', {}), ('nocap', {'PJ_SINGER_STEP_CAP': '0'}), ('jazz', {'PJ_SINGER_STYLE': 'jazz'})):
             runs[name] = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')],
-                             env={'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_ADDS': '1', 'PJ_SINGER_LANDMARKS': '1', 'PJ_SINGER_LANG': 'it', 'PJ_SINGER_DUMP': os.path.join(d, name + '.f32'), **extra})
+                             env={'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_ADDS': '1', 'PJ_SINGER_LANDMARKS': '1', 'PJ_SINGER_LANG': 'it', 'PJ_SINGER_DUMP': os.path.join(d, name + '.f32'),
+                                  'PJ_SINGER_DELIVERY_AUTO': '0', **extra})  # (the style files' own: the director's delivery would add its lag)
             f = os.path.join(d, name + '.f32')
             x[name] = np.fromfile(f, dtype=np.float32).astype(float) if os.path.exists(f) else np.zeros(1)
     def beats(r):
@@ -11593,7 +11594,8 @@ def registers_mix():
             path = os.path.join(d, 'lied.musicxml')
             open(path, 'w').write(xml)
             r = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, 'o.wav')],
-                    env={'PJ_PLAY_RINGOUT': '0', 'PJ_SINGER_STYLE': 'romantic', 'PJ_SINGER_REGISTERS': '1', 'PJ_REG_LOG': '1'})
+                    env={'PJ_PLAY_RINGOUT': '0', 'PJ_SINGER_STYLE': 'romantic', 'PJ_SINGER_REGISTERS': '1', 'PJ_REG_LOG': '1',
+                         'PJ_SINGER_DELIVERY_AUTO': '0'})  # (the pedagogy's own, neutral: a slow soft line would be sung tender)
         ms = [float(x) for x in re.findall(r'\(register: note 2 at [^)]*: m ([0-9.]+)', r.stderr)]
         return ms[0] if ms else -1.0
     short, held, deep = m_of('F', 4, 'eighth', 1), m_of('F', 4, 'half', 4), m_of('C', 4, 'eighth', 1)

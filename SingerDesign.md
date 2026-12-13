@@ -2229,6 +2229,45 @@ new [O]: a before and after renders the commit before.
      a breathy mix: both open). Open: a jazz singer's gentle flips and breathy falsetto releases on phrase ends as
      ornaments; the vowels kept speech-like through the zone (the formant aims' side); the head mix's brightness
      against measured head voice (the thin fold sings brighter than the thick in the model, the wrong way).
+   - Built 2026-12-12, not yet heard, from the owner's notes (the fifty delivery words; their power, source and filter
+     table; Estill's and CVT's levers; word-level delivery): **the director's delivery** (`singer/deliveries.table`,
+     compiled by tools/singerstyles.py into src/singerdelivery_data.h; applied in src/sing_registers.cc). Fifty
+     deliveries and a neutral one, each a row of drafted numbers: *the passaggio* (the zone moved, its span, the thin
+     share at the top, the head mix's squeeze and air, how long a dip's low note is held, how deep the head mix goes);
+     *the power and source* (x the lung pressure, with the voice's gain x press^-1.5 so the colour changes and not the
+     balance, point by point; + the thick fold's squeeze; x the folds' opening); *the larynx* (cm lower or higher), *twang* (the
+     epilarynx narrowed to an area, cm^2, the narrower of it and a manner's), *nose* (cm^2), *grit* (the folds'
+     alternation: a growl at half the pitch); and *the words* by their role in the phrase: an aspirate or a hard
+     onset on its first syllable, ring on a stressed word, a flash of grit on its peak note's vowel, a breath tail on
+     its last note. puhuja's expression line has ring, nasal and grit per moment for it (src/puhuja/CHANGES.md
+     2026-12-12). *Chosen:* `PJ_SINGER_DELIVERY=NAME` (any style; it turns the mix on), or the director for a jazz
+     style (`PJ_SINGER_DELIVERY_AUTO`): a ballad, or 76 a minute or slower and not written forte, intimate; the others
+     laid-back. *Limits kept* (a pianissimo G4 sang 220-400 cents flat under intimate and hushed): the breath lowered
+     only to 1.15 x Titze's threshold pressure for the pitch, x the delivery's opening of the folds; the head mix's
+     closure not under 0.65 of its own; the level taken back by each point's own breath, so a written pp stays 5.4 to
+     7.6 dB under the ff in all 51 deliveries (neutral 6.3) and every one holds that G4 within 15 cents. The classical styles stay neutral (the adopted mix, the same sample for sample). *Measured* on Après un
+     rêve in the jazz style, dry: the director chose intimate (52 a minute); belting +9 dB at 2-4 kHz against neutral
+     and no note in the thin fold, breathy -4.6 dB there, the levels within 2 dB of neutral; guttural's half-pitch
+     partial -10 to -23 dB under the fundamental (-56 to -70 neutral); gritty's flash: the phrases' peaks 4.6 dB more
+     growl than its other notes. *Open:* the model's twang is weak (ring at 1 on every point: +1.7 dB at 2.5-4 kHz, where
+     the literature has 6-12; the resonances' work); rattle and the broadband rasp are not in the model; belting's first
+     resonance on 2f0, Edge above Overdrive's ceiling, the jaw and tongue columns: the resonances; the deliveries' time,
+     vibrato, scoops and consonant lengths; a composer's delivery for the classical styles (Fauré's mélodies tender, his
+     Requiem hymnal), offered as a listening pair, not on.
+   - 2026-12-13: heard: "I like them all"; Après un rêve "classical_tender is the right one for this", the jazz style's
+     neutral "equally good or can be even better", intimate and wistful good. The classical director now sings a solo
+     voice's slow piece not written forte (76 a minute or slower, median velocity under 88) tender.
+   - 2026-12-13, the mix and the practised tables (the owner heard "some relatively low resonance popping out, making
+     some notes louder"; OrchestraReview's "long notes should land on pitch"): the vowel levels and the intonation were
+     practised in the thick fold alone (a forced breath skips the register plan), and the mix's thin fold was
+     foreknown 220 cents lower. Measured with the ear off: the soprano's held E5 and A5 150 cents flat, the best
+     foreknowledge about 50 (soprano) and 20 (mezzo); "on-" on B4 (the nasal o, its first resonance on the
+     fundamental) 4 dB over its neighbours. Both practices now sing each key in the song's mix (PJ_SINGER_VOWELS_MIX,
+     PJ_SINGER_INTONE_MIX), PJ_REG_M2_PRIOR_C 40 for what moves from it; tables re-practised (six voices' intonation,
+     the mezzo's and baritone's vowels). The sag in every note's first 0.8 s (-57 cents at 0.3 s, the ear on) was the
+     onset correction (+95 cents) fading in 350 ms while the voice stays under for about 0.8 s: PJ_SINGER_START_MS
+     700, -10 to -17 cents. "B better in both pairs": the resonance aims (PJ_SINGER_FTUNE) and the 3x/5x partial
+     resonances (PJ_SINGER_PARTIAL_DB) off by default.
 7. **Capture and channel** (section 11), and the radiators in the room (11.5). (H22)
    - Tried 2026-12-09, built and left off (`PJ_SINGER_AIR_HZ` 0; `Tube::ringOn`'s third part): **the mouth's highs
      as a beam ahead** (over 3.5 kHz, order 1.5, beside the ring's beam). Measured on a probe and two songs: the

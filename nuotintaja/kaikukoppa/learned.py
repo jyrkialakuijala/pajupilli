@@ -21,7 +21,27 @@ PER_OCT = 12
 EDGES = 40 * 2 ** (np.arange(10 * PER_OCT + 1) / PER_OCT)
 NB = len(EDGES) - 1
 INSTS = list(corpus.INST)
-CASCADE = os.environ.get('CASCADE', '0') == '1'   # (train on the fixed inverse's output: work/learned_cascade.pkl)
+CASCADE = os.environ.get('CASCADE', '0') == '1'
+CLOCK = os.environ.get('CLOCK', '0') == '1'      # (train with the onset clocks: work/learned_clock.pkl)
+
+
+def _since(ev, cap=64):
+    """Frames since the last True along the last axis (capped)."""
+    out = np.full(ev.shape, float(cap)); last = np.full(ev.shape[:-1], -10 ** 6)
+    for t in range(ev.shape[-1]):
+        last = np.where(ev[..., t], t, last); out[..., t] = np.minimum(t - last, cap)
+    return out
+
+
+def clocks(L):
+    """The body's resonances ring up after a note's start and ring on after the strings fall: per cell, frames since
+    the last broadband onset, since the band's own last rise, until the next onset, and since the band's last fall."""
+    nb, T = L.shape
+    E = 10 * np.log10(np.sum(10 ** (L / 10), 0) + 1e-20)
+    fl = np.diff(E, prepend=E[0]); on = (fl > 3) & (fl == maximum_filter1d(fl, 9))
+    d = np.diff(L, axis=1, prepend=L[:, :1]); bon = (d > 6) & (d == maximum_filter1d(d, 9, axis=1)); boff = d < -6
+    s_on = np.repeat(_since(on)[None], nb, 0); n_on = np.repeat(_since(on[::-1])[::-1][None], nb, 0)
+    return [s_on, _since(bon), n_on, _since(boff)]   # (train on the fixed inverse's output: work/learned_cascade.pkl)
 
 
 def bandpow(x):
@@ -37,7 +57,7 @@ def bandpow(x):
     return f, X, idx, B
 
 
-def features(x, inst):
+def features(x, inst, clock=False):
     f, X, idx, B = bandpow(x)
     L = 10 * np.log10(B + 1e-20)
     nb, T = L.shape
@@ -53,6 +73,7 @@ def features(x, inst):
         F.append(L - maximum_filter1d(L, w, axis=1)); F.append(L - uniform_filter1d(L, w, axis=1))
     cb = np.log2(np.sqrt(EDGES[:-1] * EDGES[1:]))
     F.append(np.repeat(cb[:, None], T, 1))
+    if clock: F.extend(clocks(L))
     F.append(np.full((nb, T), float(INSTS.index(inst))))
     return np.stack(F, -1).astype(np.float32), (f, X, idx)
 
@@ -75,7 +96,7 @@ def _pair(a):
     import bench, methods
     b, s = bench.pair(inst, p)
     if CASCADE: b = methods.apply_auto(first_stage(inst), b)   # (the gain learned on what the fixed inverse leaves)
-    Fe, _ = features(b, inst); y = target(b, s)
+    Fe, _ = features(b, inst, CLOCK); y = target(b, s)
     n = min(Fe.shape[1], y.shape[1]); Fe, y = Fe[:, :n], y[:, :n]
     m = Fe[..., 0] > -60
     return Fe[m], y[m].astype(np.float32), np.full(m.sum(), 1.0 / m.sum())
@@ -91,8 +112,8 @@ def train(out=None, sub=int(os.environ.get('SUB', '2')), iters=400):
     mdl = HistGradientBoostingRegressor(max_iter=iters, learning_rate=0.1, max_leaf_nodes=63, min_samples_leaf=200,
                                         l2_regularization=1.0, categorical_features=[X.shape[1] - 1], random_state=0)
     mdl.fit(X, y, sample_weight=w)
-    out = out or HERE + ('/work/learned_cascade.pkl' if CASCADE else '/work/learned.pkl')
-    pickle.dump(dict(model=mdl), open(out, 'wb')); print('saved', out)
+    out = out or HERE + ('/work/learned_cascade.pkl' if CASCADE else '/work/learned_clock.pkl' if CLOCK else '/work/learned.pkl')
+    pickle.dump(dict(model=mdl, clock=CLOCK), open(out, 'wb')); print('saved', out)
 
 
 _M = {}
@@ -105,7 +126,7 @@ def apply(x, inst, model=None, tsmooth=1, scale=1.0, cascade=False):
         model = model or HERE + '/work/learned_cascade.pkl'
     model = model or HERE + '/work/learned.pkl'
     if model not in _M: _M[model] = pickle.load(open(model, 'rb'))
-    Fe, (f, X, idx) = features(x, inst)
+    Fe, (f, X, idx) = features(x, inst, _M[model].get('clock', False))
     nb, T, k = Fe.shape
     G = _M[model]['model'].predict(Fe.reshape(-1, k)).reshape(nb, T) * scale
     if tsmooth > 1: G = uniform_filter1d(G, tsmooth, axis=1)

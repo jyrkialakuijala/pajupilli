@@ -21,6 +21,7 @@
 #include "heard.h"
 #include "knob.h"
 #include "songclock.h"
+#include "sing_hindustani.h"
 #include "vmath.h"
 #include "vibbar_data.h"
 #include "maqam.h"
@@ -431,7 +432,7 @@ namespace {
 std::string revCymbalCache(double fs) {
   const char* home = std::getenv("HOME");
   struct stat st;
-  if (std::getenv("PJ_NOCALCACHE") || !home || stat("/proc/self/exe", &st) != 0) return "";
+  if (knob("PJ_NOCALCACHE", 0) != 0 || !home || stat("/proc/self/exe", &st) != 0) return "";
   std::string key = std::to_string(st.st_size) + "/" + std::to_string(st.st_mtime) + "/" + std::to_string(fs);
   std::vector<std::string> env;
   for (char** e = environ; *e; ++e)
@@ -613,7 +614,22 @@ void ModalModel::build1() {
       // notes (major, or minor with the raised 7th as well, as Kafi and Asavari players add it), from the
       // 7th under the high Sa up, 13 strings (each 18 N as in the C# set, x r^2 with the shift).
       int taraf[13] = {61, 62, 63, 64, 66, 68, 70, 71, 73, 74, 75, 76, 77};
-      if (tonic >= 0) {
+      // (a raga read (src/sing_hindustani.h): its own notes over its Sa, as the sitarist tunes them for the
+      // evening's raga: Yaman's tivra Ma, not the major scale's shuddha one)
+      const HindustaniPiece& hp = hindustaniPiece();
+      const unsigned rmask = hp.on && hp.sa >= 0 ? ragaMask(hp.raga) : 0u;
+      if (rmask) {
+        int m = 61 + shift - 2, n = 0;
+        for (; n < 13; ++m)
+          if (rmask & (1u << (((m - hp.sa) % 12 + 12) % 12))) taraf[n++] = m;
+        static bool said = false;
+        if (!said) {
+          said = true;
+          std::string k;
+          for (int t : taraf) k += " " + std::to_string(t);
+          std::fprintf(stderr, "  (the sitar's tarafs on raga %s's notes:%s)\n", hp.name.c_str(), k.c_str());
+        }
+      } else if (tonic >= 0) {
         static const int kMaj[] = {0, 2, 4, 5, 7, 9, 11}, kMin[] = {0, 2, 3, 5, 7, 8, 10, 11};
         const int* sc = minor ? kMin : kMaj;
         const int ns = minor ? 8 : 7;

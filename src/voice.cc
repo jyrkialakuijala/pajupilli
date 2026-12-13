@@ -132,7 +132,7 @@ const float* Voice::finite(const float* p, int n) {
   if (!p) return p;
   bool ok = true;
   for (int i = 0; i < n; ++i) ok &= std::isfinite(p[i]);
-  if (ok) [[likely]] return p;
+  if (__builtin_expect(ok, 1)) return p;
   zeros_.assign(n, 0.0f);
   return zeros_.data();
 }

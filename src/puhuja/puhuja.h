@@ -132,6 +132,10 @@ struct Event {
   float vqcs = -1;  // VQCS agent33: the connected-speech voice quality target from now on (0 / 1; < 0: unchanged)
   float lineGlotFc = -1;  // the glottal noise band's corner x this on the line (an h's breath colour, LINE_H_GFC; < 0: unchanged)
   float lineHBreath = -1;  // an h's unthresholded breath gain on the line (x LINE_ASP; LINE_H_BREATH; < 0: unchanged)
+  // LINE_EXPAND_OFF_FRIC: this closure ends into a fricative (1) or not (0); < 0: unchanged. Set at the closure, not when
+  // the stop is planned: the planner runs ahead of the sound by as much as the input allows, and the flag set at plan
+  // time belonged to whichever stop was planned last (fed 7 bytes at a time, other samples: chunk invariance, 2026-12-10)
+  int8_t lineExpOffFric = -1;
   float lineExpandLp = -2;  // the voiced closure's expansion low-pass (Hz; -1: LINE_EXPAND_LP again; < -1: unchanged; BDG-Z agent20)
   float lineHumpNorm = -2;  // the hump's sampling norm power on the line (-1: LINE_HUMP_NORM again; < -1: unchanged; P agent 10)
   float linePuffLpr = -1;  // the glottal noise low-pass ratio on the line during a stop's puff (0: off; < 0: unchanged)
@@ -370,8 +374,8 @@ class Synth {
     // a creaky release, the oktavist's lowest notes.
     float fry = 0;
     // (pajupilli, singing: CHANGES.md 2026-12-12, the word-level palette) ring: the larynx tube (the epilarynx)
-    // narrowed, 0 .. 1: its area x (1 - LINE_RING_NARROW x ring), on top of the vowel's own or the throat's
-    // (twang, the 2.5-4 kHz ring, on one word); nasal: the port to the nose opened this much more, cm^2 (shut as
+    // narrowed, 0 .. 1: that share of the way, in log area, from the vowel's own or the throat's to LINE_RING_AREA
+    // (0.3 cm^2, a twang's; never widened) (twang, the 2.5-4 kHz ring, on one word); nasal: the port to the nose opened this much more, cm^2 (shut as
     // before where the mouth closes for a consonant); grit: alternate cycles strong and weak this much more
     // (setDiplo's, at that moment): the false folds' growl at half the pitch, on one vowel.
     float ring = 0; float nasal = 0; float grit = 0; };

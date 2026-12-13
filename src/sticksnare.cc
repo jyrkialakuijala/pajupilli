@@ -226,7 +226,10 @@ float StickSnare::sample() {
   const float aC = float(std::exp(-2 * kPi * top * dt_));
   hpC_ = aC * (hpC_ + float(F) - lastC_);
   lastC_ = float(F);
-  const float spMul = float(std::clamp(lastSpeed_ / 3.5, 0.1, 2.0));
+  // (the stick's speed brightens the click up to 3.5 m/s, not past it (PJ_SSNARE_SPMAX, 1; 2 as on 2026-12-12: the open rim shot
+  // at v127 6.7 dB over its 2026-12-11 level, the snare itself unchanged))
+  static const double kSpMax = knob("PJ_SSNARE_SPMAX", 1.0);
+  const float spMul = float(std::clamp(lastSpeed_ / 3.5, 0.1, kSpMax));
   const float click = kClick * (spMul * spMul) * float(kRho / (2 * kPi * 0.26 * 0.5)) * hpC_;
   y += rn + click;
   side_ = sd + rnSide;

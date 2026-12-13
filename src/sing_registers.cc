@@ -154,6 +154,10 @@ int deliveryByName(const std::string& name) {
   return -1;
 }
 
+const SingerDelivery& deliveryRow(int delivery) {
+  return kSingerDeliveries[std::clamp(delivery, 0, int(sizeof kSingerDeliveries / sizeof kSingerDeliveries[0]) - 1)];
+}
+
 const char* deliveryName(int delivery) {
   return delivery >= 0 && size_t(delivery) < sizeof kSingerDeliveries / sizeof kSingerDeliveries[0] ? kSingerDeliveries[delivery].name : "neutral";
 }
@@ -186,7 +190,24 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
   }
   // The director's delivery (singer/deliveries.table): asked by name it turns the mix on in any style; the yodeling
   // delivery is the yodel's school.
-  const SingerDelivery& dv = kSingerDeliveries[std::clamp(voice.delivery, 0, int(sizeof kSingerDeliveries / sizeof kSingerDeliveries[0]) - 1)];
+  SingerDelivery dv = kSingerDeliveries[std::clamp(voice.delivery, 0, int(sizeof kSingerDeliveries / sizeof kSingerDeliveries[0]) - 1)];
+  // (research: PJ_SINGER_DELIVERY_SET="press=0.85,cq=-0.05,..." sets the delivery's columns by name)
+  if (const char* e = std::getenv("PJ_SINGER_DELIVERY_SET"); e && voice.delivery > 0) {
+    std::string all(e);
+    for (size_t at = 0; at < all.size();) {
+      const size_t comma = std::min(all.find(',', at), all.size()), eq = all.find('=', at);
+      if (eq < comma) {
+        const std::string k = all.substr(at, eq - at);
+        const float v = float(std::atof(all.substr(eq + 1, comma - eq - 1).c_str()));
+        float* f = k == "shift" ? &dv.shift : k == "width" ? &dv.width : k == "top" ? &dv.top : k == "sq" ? &dv.sq : k == "air" ? &dv.air : k == "hold" ? &dv.hold
+                 : k == "deep" ? &dv.deep : k == "press" ? &dv.press : k == "cq" ? &dv.cq : k == "adduct" ? &dv.adduct : k == "larynx" ? &dv.larynx : k == "twang" ? &dv.twang
+                 : k == "nose" ? &dv.nose : k == "grit" ? &dv.grit : k == "onset" ? &dv.onset : k == "bite" ? &dv.bite : k == "flash" ? &dv.flash : k == "tail" ? &dv.tail : nullptr;
+        if (f) *f = v;
+        else std::fprintf(stderr, "  (PJ_SINGER_DELIVERY_SET: no column %s)\n", k.c_str());
+      }
+      at = comma + 1;
+    }
+  }
   if (!named && voice.delivery > 0 && voice.deliveryWhy == "PJ_SINGER_DELIVERY")
     school = dv.yodel ? RegisterPlan::kYodel : RegisterPlan::kMix, on = true, why = std::string("the delivery asked, ") + dv.name;
   // A yodel: by the knob, the piece's name, or the syllables.
@@ -211,7 +232,14 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
   // The thin mechanism's closure and air by the school.
   const double headSq = knob("PJ_REG_HEAD_SQ", 1), breathy = knob("PJ_REG_BREATHY", 1.3);
   switch (school) {
-    case RegisterPlan::kMix: plan->headSq = float((counter ? 0.7 * headSq : headSq) * voice.headSq * dv.sq), plan->breathy = dv.air; break;
+    case RegisterPlan::kMix: {
+      // (the delivery lightens the head mix's closure only down to PJ_REG_SQ_FLOOR, 0.65, of it: under 0.6 the thin
+      // fold lost its pitch, a pianissimo G4 breathy (0.5) 70 cents flat, whispered (0.3) 230; the breath's sound is
+      // the folds' opening and the air, which stay)
+      static const double kSqFloor = knob("PJ_REG_SQ_FLOOR", 0.65);
+      plan->headSq = float((counter ? 0.7 * headSq : headSq) * voice.headSq * std::max(double(dv.sq), std::min(1.0, kSqFloor))), plan->breathy = dv.air;
+      break;
+    }
     case RegisterPlan::kHead: plan->headSq = float(headSq); break;
     // (a woman's thin folds are lighter and swing less far: with the lips as far apart as a man's falsetto has them
     // her D5 and G5 sang two and three semitones flat and 12 to 20 dB weak; half closed they hold the pitch)
@@ -224,6 +252,8 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
   plan->m2Press = float(knob("PJ_REG_M2_PRESS", 1));
   plan->delivery = dv.name;
   plan->dPress = dv.press, plan->dCq = dv.cq, plan->dAdduct = dv.adduct, plan->dLarynx = dv.larynx, plan->dTwang = dv.twang, plan->dNose = dv.nose, plan->dGrit = dv.grit;
+  plan->f0Mean = plan->woman > 0.5f ? 200.0f : 110.0f;  // (the speaking voice: a woman's about 200 Hz, a man's 110)
+  plan->wOnset = dv.onset, plan->wBite = dv.bite, plan->wFlash = dv.flash, plan->wTail = dv.tail;
   plan->dGain = float(std::pow(double(dv.press), -1.5));  // (the level goes as the pressure's power 1.5: the microphone keeps it)
 
   const size_t n = notes->size();
@@ -232,6 +262,25 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
   for (const auto& p : phrases)
     if (p.first >= 0 && size_t(p.first) < n) first[size_t(p.first)] = 1;
   first[0] = 1;
+  // The words' roles in their phrases, for the delivery (singer/deliveries.table's onset, bite, flash, tail): a phrase's
+  // first note, a stressed one (the director's accent 0.5 or more), its peak (the highest, of those the longest), its last.
+  for (size_t i = 0; i < n; ++i) {
+    plan->note[i].start = first[i];
+    plan->note[i].hz = float(440 * std::exp2(((*notes)[i].key + (*notes)[i].cents / 100.0 - 69) / 12));
+    plan->note[i].stressed = (*notes)[i].accent >= 0.5f;
+    plan->note[i].end = i + 1 == n || first[i + 1];
+  }
+  for (size_t a = 0; a < n;) {
+    size_t b = a + 1;
+    while (b < n && !first[b]) ++b;
+    size_t pk = a;
+    for (size_t q = a; q < b; ++q) {
+      const SungNote& x = (*notes)[q], &y = (*notes)[pk];
+      if (x.key > y.key || (x.key == y.key && x.off - x.on > y.off - y.on)) pk = q;
+    }
+    if (b - a >= 3) plan->note[pk].peak = true;  // (a phrase of one or two notes has no peak of its own)
+    a = b;
+  }
   // The mix school's mechanism by the pedagogy's zone (PJ_REG_ZONE, 1; 0: by the fold model's knees, as it was),
   // then the brief low dips (PJ_REG_DIP, 1; 0: none): a line that goes down for one to three notes and comes up
   // again is sung on in the head-dominant mix it was in, not shifted twice. What lets the chest in: the depth (a
@@ -306,7 +355,7 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
             const bool rest = (*notes)[q + 1].on - sn.off > 0.15;
             const double held = std::clamp((dur - ((kHeldS + 0.2 * heavy) * dv.hold - (rest ? kRestS : 0.0))) / (0.5 * dv.hold), 0.0, 1.0);
             const double forte = std::clamp((sn.vel - 88) / 16.0, 0.0, 1.0) *
-                                 (q == arr && (sn.beat >= 0.75f || sn.phraseEnd || q + 1 == b && (*notes)[b].on - sn.off > 0.15) ? 1.0 : 0.3);
+                                 (q == arr && (sn.beat >= 0.75f || sn.phraseEnd || (q + 1 == b && (*notes)[b].on - sn.off > 0.15)) ? 1.0 : 0.3);
             double keep = std::min(1 - 0.7 * held, 1 - 0.6 * forte);
             if (voice.choir) keep = std::max(keep, 0.9);
             keep *= depth * kDip;
@@ -438,9 +487,10 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
                mixRaw.empty() ? double(voice.kneeHz) : 440 * std::exp2((zlo - 69) / 12), 440 * std::exp2(((mixRaw.empty() ? hi : zhi) - 69) / 12), natural ? "; the alphorn's natural scale" : "", voice.delivery > 0 ? ("; delivered " + std::string(dv.name) + (voice.deliveryWhy.empty() ? "" : ", by " + voice.deliveryWhy)).c_str() : "");
   if (knob("PJ_REG_LOG", 0) > 0)
     for (size_t i = 0; i < n; ++i)
-      std::fprintf(stderr, "  (register: note %d at %.2f s key %d \"%s\": m %.2f from %.2f%s%s)\n", int(i), (*notes)[i].on, (*notes)[i].key, i < text.size() ? text[i].c_str() : "",
+      std::fprintf(stderr, "  (register: note %d at %.2f s key %d \"%s\": m %.2f from %.2f%s%s%s%s%s%s)\n", int(i), (*notes)[i].on, (*notes)[i].key, i < text.size() ? text[i].c_str() : "",
                    plan->note[i].m, plan->note[i].from, plan->note[i].flip ? ", a flip" : "",
-                   plan->note[i].crackAt >= 0 ? (", a crack at " + std::to_string((*notes)[i].on + plan->note[i].crackAt) + " s, " + std::to_string(int(1000 * plan->note[i].crackS)) + " ms").c_str() : "");
+                   plan->note[i].crackAt >= 0 ? (", a crack at " + std::to_string((*notes)[i].on + plan->note[i].crackAt) + " s, " + std::to_string(int(1000 * plan->note[i].crackS)) + " ms").c_str() : "",
+                   plan->note[i].start ? ", first" : "", plan->note[i].stressed ? ", stressed" : "", plan->note[i].peak ? ", the peak" : "", plan->note[i].end ? ", last" : "");
   return plan;
 }
 
@@ -455,7 +505,8 @@ float registerPitchSpeed() {
   return kSpeed;
 }
 
-void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e) {
+void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e, float* breathGain) {
+  if (breathGain) *breathGain = 1;
   if (note < 0 || size_t(note) >= plan.note.size()) return;
   const RegisterPlan::Note& r = plan.note[size_t(note)];
   // (research: the two controls outright)
@@ -481,6 +532,26 @@ void registerShape(const RegisterPlan& plan, int note, double tin, double len, d
       m = std::clamp(m + plan.zoneTop * (smooth((r.k0 - shift - plan.zoneLo) / w) - smooth((r.k0 - plan.zoneLo) / w)), 0.0, double(plan.zoneTop));
     }
   }
+  static const float kRingAll = float(knob("PJ_REG_RING_ALL", 0));  // (research: Expr::ring on every point)
+  if (kRingAll > 0) e->ring += kRingAll;
+  // The delivery's words (singer/deliveries.table): the phrase's first syllable's onset, a stressed word's ring, the
+  // peak note's flash of grit, the last note's breath tail.
+  if (tin >= 0 && len > 0) {
+    if (r.start && plan.wOnset > 0 && tin < 0.08) e->adduct *= float(1 + 0.5 * plan.wOnset * (1 - tin / 0.08));
+    if (r.start && plan.wOnset < 0 && tin < 0.03) {
+      const double u = 1 - tin / 0.03;
+      e->adduct *= float(1 + 0.35 * plan.wOnset * u), e->press *= float(1 - 0.25 * plan.wOnset * u);
+    }
+    if (r.stressed && plan.wBite > 0) e->ring += float(plan.wBite * std::clamp(std::min(tin, len - tin) / 0.1, 0.0, 1.0));
+    if (r.peak && plan.wFlash > 0) {
+      const double x = tin / len;
+      e->grit += float(plan.wFlash * std::clamp(std::min(x - 0.3, 0.8 - x) / 0.1, 0.0, 1.0));
+    }
+    if (r.end && plan.wTail > 0 && len - tin < 0.2) {
+      const double w = 1 - (len - tin) / 0.2;
+      e->adduct *= float(1 + 0.6 * plan.wTail * w), e->press *= float(1 - 0.3 * plan.wTail * w);
+    }
+  }
   const double meant = m;  // (the mechanism the singer means: its tension is the one known, below)
   if (r.crackAt >= 0 && tin > r.crackAt - 0.008 && tin < r.crackAt + r.crackS + 0.008) {
     const double u = std::clamp(std::min(tin - (r.crackAt - 0.008), r.crackAt + r.crackS + 0.008 - tin) / 0.016, 0.0, 1.0);
@@ -498,12 +569,31 @@ void registerShape(const RegisterPlan& plan, int note, double tin, double len, d
   e->squeeze = float(kForceSq > -90 ? kForceSq : (1 - m) * chest + m * (plan.headSq + r.close + 0.3 * (chest - kMf * (plan.sqPerDb > 0 ? 1 : 0))));
   // (the thin fold sings sharp of the thick at one tension, about two to three semitones here: left to the ear, the
   // voice came a semitone or two over a note flipped up to for 50 ms, and 270 cents under one flipped down to for
-  // 80 ms, the ear's correction being the other mechanism's. The singer knows it: the tension PJ_REG_M2_PRIOR_C,
+  // 80 ms, the ear's correction being the other mechanism's. The singer knows it: the tension PJ_REG_M2_PRIOR_C (below),
   // 220, cents lower in the thin mechanism, which leaves a part of the leap's overshoot, in the flip's direction.)
-  static const double kPrior = knob("PJ_REG_M2_PRIOR_C", 220);
+  // (2026-12-13: 40, from 220. With the ear off and the mix's closure as sung, a note wholly thin against the same note
+  // with no foreknowledge: the soprano's E5 and A5 best at about 50, the mezzo's C5 and E5 at about 20; the 220 was
+  // measured before the 12-10 puhuja knobs, and left the held E5 and A5 150 cents flat. The practised intonation
+  // holds each key's own mix since then, so this is only what a dip, a swell or a flip moves from it.)
+  static const double kPrior = knob("PJ_REG_M2_PRIOR_C", 40);
   e->prior -= float(kPrior * meant);
   e->adduct *= float(1 + (plan.breathy - 1) * m) * plan.dAdduct;
-  e->press *= plan.dPress;  // (the delivery's power: its gain on the voice takes the level back)
+  // (the delivery's power: its gain on the voice takes the level back. A soft delivery's breath lowered only down to the
+  // folds' threshold at that pitch, PJ_REG_PTP_MARGIN, 1.15, x Titze's 0.14 + 0.06 (f0 / the speaking pitch)^2 kPa
+  // (Titze 1992), x the delivery's opening of the folds (the threshold
+  // goes with their resting gap), the lung pressure 1 being 7.9 cm H2O (-singer-intonation's ladder), and never under the note as
+  // written: under it the model's G4 at a pianissimo, hushed, sang 400 cents flat, intimate 220; a singer keeps it
+  // sounding.)
+  if (plan.dPress < 1 && r.hz > 0 && plan.f0Mean > 0) {
+    static const double kMargin = knob("PJ_REG_PTP_MARGIN", 1.15);
+    const double q = r.hz / plan.f0Mean, floor = kMargin * (0.14 + 0.06 * q * q) * 10.197 / 7.9 * std::max(1.0f, plan.dAdduct);  // (the folds held apart: the threshold rises with their resting gap)
+    const float written = e->press;
+    e->press = float(std::max(double(e->press) * plan.dPress, std::min(double(e->press), floor)));
+    if (breathGain && written > 0) *breathGain = float(std::pow(double(e->press) / written, -1.5));
+  } else {
+    e->press *= plan.dPress;
+    if (breathGain) *breathGain = plan.dGain;
+  }
   if (kForceSq < -90) e->squeeze += float((1 - m) * plan.dCq);  // (the delivery's closure on the thick fold)
   e->press *= float(1 + (plan.m2Press - 1) * m);
   // (the squeezed fold makes more sound of the same breath, 5 dB on the baritone's D3 and 0 to 1 on his A3;

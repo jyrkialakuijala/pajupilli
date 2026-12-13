@@ -184,7 +184,7 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
       for (const StringSection& d : kStringSections) {
         const Instrument* in = findInstrument(d.inst);
         if (!in) continue;
-        share_->cals.emplace_back(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
+        share_->cals.emplace_back(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
         const int sec = int(&d - kStringSections);
         for (int i = 0; i < d.players; ++i) {
           StringShare::Seat t;
@@ -230,7 +230,7 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
   for (const StringSection& d : kStringSections) {
     const Instrument* in = findInstrument(d.inst);
     if (!in) continue;
-    kidCals_.emplace_back(new Calibration(std::getenv("PJ_NOCAL") ? Calibration() : calibrate(*in, 440, nullptr)));
+    kidCals_.emplace_back(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
     const int sec = int(&d - kStringSections);
     for (int i = 0; i < d.players; ++i) {
       // (its seat: the desks further back answer a little later, 4 ms a desk, and everyone has

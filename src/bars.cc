@@ -331,7 +331,7 @@ BarDesign marimbaDesign() {
   // from C2 to C4 or C#4, falling to under 5 or under 7. Here: the second held to D#5, the third
   // to C#4, then each falls (in the logarithm) to 2.6 and 6.0 at C7; the fourth, never tuned,
   // keeps its place over the third (PJ_MARIMBA_UNTUNED=0: every bar as tuned, as before).
-  static double kr[61][4];
+  double kr[61][4];
   const bool untuned = knob("PJ_MARIMBA_UNTUNED", 1) > 0;
   auto fall = [](int midi, double r0, int from, double top) {
     if (midi <= from) return r0;

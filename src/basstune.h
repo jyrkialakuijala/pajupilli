@@ -46,6 +46,8 @@ BassTuning& planBassTuning();
 struct PlanBassTuning {
   explicit PlanBassTuning(const BassTuning& t) : saved(planBassTuning()) { planBassTuning() = t; }
   ~PlanBassTuning() { planBassTuning() = saved; }
+  PlanBassTuning(const PlanBassTuning&) = delete;
+  PlanBassTuning& operator=(const PlanBassTuning&) = delete;
   BassTuning saved;
 };
 

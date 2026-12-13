@@ -1895,11 +1895,13 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     s.swellX0 = L.x1[67] + 150, s.swellX1 = L.right - 10, s.swellY = s.pedTop + 0.5f * ph - 4;
     // The labels: engraved on the buttons (dark on a lit one), the divisions' names over them, the manuals' numbers.
     const char* tmp = std::getenv("TMPDIR");
-    consoleAss = std::string(tmp && *tmp ? tmp : "/tmp") + "/pajupilli_console_" + std::to_string(getpid()) + ".ass";
+    consoleAss = std::string(tmp && *tmp ? tmp : "/tmp") + "/pajupilli_console_XXXXXX.ass";
     bool plain = true;
     for (char c : consoleAss) plain = plain && (std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '_' || c == '.' || c == '-');
-    std::FILE* f = plain ? std::fopen(consoleAss.c_str(), "w") : nullptr;
+    const int fd = plain ? mkstemps(&consoleAss[0], 4) : -1;
+    std::FILE* f = fd >= 0 ? fdopen(fd, "w") : nullptr;
     if (!f) {
+      if (fd >= 0) { close(fd); unlink(consoleAss.c_str()); }
       consoleAss.clear();
     } else {
       std::fprintf(f, "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1080\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n"
@@ -2018,11 +2020,13 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   const bool card = titleSecs > 0 && (titleWorthShowing(title, score) || !composer.empty());
   {
     const char* tmp = std::getenv("TMPDIR");
-    titleAss = std::string(tmp && *tmp ? tmp : "/tmp") + "/pajupilli_title_" + std::to_string(getpid()) + ".ass";
+    titleAss = std::string(tmp && *tmp ? tmp : "/tmp") + "/pajupilli_title_XXXXXX.ass";
     bool plain = true;
     for (char c : titleAss) plain = plain && (std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '_' || c == '.' || c == '-');
-    std::FILE* f = plain ? std::fopen(titleAss.c_str(), "w") : nullptr;
+    const int fd = plain ? mkstemps(&titleAss[0], 4) : -1;
+    std::FILE* f = fd >= 0 ? fdopen(fd, "w") : nullptr;
     if (!f) {
+      if (fd >= 0) { close(fd); unlink(titleAss.c_str()); }
       titleAss.clear();
     } else {
       const std::string col = assColour(s.th->title), shade = assColour(s.th->light ? c8(255, 255, 255) : c8(0, 0, 0));

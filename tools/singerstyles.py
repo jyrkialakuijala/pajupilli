@@ -253,14 +253,14 @@ def deliveries():
     out = []
     for name, v in s.items():
         f = v.split()
-        if len(f) != 15 or f[0] not in ('mix', 'yodel'): sys.exit('%s: %s: "school shift width top sq air hold deep press cq adduct larynx twang nose grit"' % (path, name))
+        if len(f) != 24 or f[0] not in ('mix', 'yodel'): sys.exit('%s: %s: "school shift width top sq air hold deep press cq adduct larynx twang nose grit onset bite flash tail lag vib vlate scoop cons"' % (path, name))
         try: x = [float(a) for a in f[1:]]
         except ValueError: sys.exit('%s: %s: not numbers' % (path, name))
-        shift, width, top, sq, air, hold, deep, press, cq, adduct, larynx, twang, nose, grit = x
+        shift, width, top, sq, air, hold, deep, press, cq, adduct, larynx, twang, nose, grit, onset, bite, flash, tail, lag, vib, vlate, scoop, cons = x
         if not (-6 <= shift <= 6 and 0.4 <= width <= 2 and 0.2 <= top <= 3 and 0.2 <= sq <= 1.6 and 0.5 <= air <= 2 and 0.3 <= hold <= 2 and -3 <= deep <= 3):
             sys.exit('%s: %s: shift -6..6, width 0.4..2, top 0.2..3, sq 0.2..1.6, air 0.5..2, hold 0.3..2, deep -3..3' % (path, name))
-        if not (0.3 <= press <= 2.6 and -0.5 <= cq <= 0.6 and 0.6 <= adduct <= 2.2 and -1.5 <= larynx <= 1.5 and (twang == 0 or 0.15 <= twang <= 1.0) and 0 <= nose <= 0.1 and 0 <= grit <= 0.15):
-            sys.exit('%s: %s: press 0.3..2.6 (the practised ladder), cq -0.5..0.6, adduct 0.6..2.2, larynx -1.5..1.5, twang 0 or 0.15..1 cm^2, nose 0..0.1, grit 0..0.15' % (path, name))
+        if not (0.3 <= press <= 2.6 and -0.5 <= cq <= 0.6 and 0.6 <= adduct <= 2.2 and -1.5 <= larynx <= 1.5 and (twang == 0 or 0.15 <= twang <= 1.0) and 0 <= nose <= 0.1 and 0 <= grit <= 0.15 and -1 <= onset <= 1 and 0 <= bite <= 1 and 0 <= flash <= 0.15 and 0 <= tail <= 1 and -60 <= lag <= 100 and 0 <= vib <= 1.5 and 0.5 <= vlate <= 2 and 0 <= scoop <= 0.6 and 0.6 <= cons <= 1.5):
+            sys.exit('%s: %s: press 0.3..2.6 (the practised ladder), cq -0.5..0.6, adduct 0.6..2.2, larynx -1.5..1.5, twang 0 or 0.15..1 cm^2, nose 0..0.1, grit 0..0.15, onset -1..1, bite 0..1, flash 0..0.15, tail 0..1, lag -60..100, vib 0..1.5, vlate 0.5..2, scoop 0..0.6, cons 0.6..1.5' % (path, name))
         out.append((name, f[0], x, src[name]))
     if not out or out[0][0] != 'neutral': sys.exit('%s: the first delivery is neutral' % path)
     return out
@@ -281,6 +281,10 @@ def delivery_header(ds):
          '  float adduct, larynx; // x the folds\' rest opening, cm the larynx lower',
          '  float twang, nose;    // the epilarynx narrowed to (cm^2; 0: as is), + the nasal port (cm^2)',
          '  float grit;           // + the folds\' alternation: a growl\'s partial at half the pitch',
+         '  float onset, bite;    // the words: a phrase\'s first (+ aspirate, - hard), a stressed word\'s ring',
+         '  float flash, tail;    // the peak note\'s grit, the last note\'s breath tail',
+         '  float lag, vib, vlate; // ms behind the beat on the style\'s lay-back, x the vibrato\'s depth, x its delay',
+         '  float scoop, cons;    // + semitones a weighted syllable begins under, x the consonants\' lengths',
          '};', '',
          'inline constexpr SingerDelivery kSingerDeliveries[] = {']
     for name, school, x, src in ds:

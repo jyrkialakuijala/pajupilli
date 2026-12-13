@@ -912,7 +912,9 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
       ++(accent ? accents : comps);
     } else if (isKick(p)) {
       const double f = at[i] - std::floor(at[i]);
-      const bool on = f < 0.15 || f > 0.85;
+      // (on the beat: on the file's grid, or sounding with a bass note: a file whose grid is not the
+      // music's (begun at 0.5 s, an unmarked pickup) still has its kicks with the walking bass, feathered)
+      const bool on = f < 0.15 || f > 0.85 || near(i, 0.025, [](const PocketNote& x) { return x.who == PocketNote::kBass; }) >= 1;
       const bool bomb = p.velocity >= kickMed + 12 || (!on && p.velocity >= kickMed);
       if (bomb) { o = std::min(d, 0.0) - 5 * kOn; ++bombs; }
       else {  // (feathered: with the bassist, who may lean in the file)

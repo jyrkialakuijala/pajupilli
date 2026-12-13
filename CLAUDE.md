@@ -38,3 +38,18 @@
 
 - Give files to listen to as complete `mpv` command lines, ready to copy into another shell: no flags, only the
   audio files as parameters, each by its full absolute path (no `~`, variables, wildcards or relative paths).
+- Everything around and between those command lines (what differs, what to listen for) is written as shell comments,
+  each line beginning with `#`, in the same code block, so the whole block can be pasted into a shell as it is.
+  What to listen for (what differs, where, what to judge) is an `echo` line just before its `mpv` line instead, so it
+  is printed while the files play.
+- A listening experiment is an A vs B pair on one `mpv` line, A then B, both cut so that the difference to listen to
+  starts at 2 seconds into each file.
+
+## Machine load
+
+- The machine is shared by several sessions. Before starting a process (a build, a render, a practice, a test run, a
+  sweep), look at the load average (`uptime`) against the cores (`nproc`). When it is over the core count, start
+  nothing more that can wait, run what must run one at a time, and keep long jobs at low priority (`nice -n 19`, or
+  `renice` them). Parallel sweeps (`xargs -P`, many `&`) only while the load leaves room, sized to the free cores.
+- The owner's limit (2026-12-13): each session keeps to 2-3 cores in all: builds `make -j3` at most, one render or
+  practice at a time, and a program's own threads counted against it.

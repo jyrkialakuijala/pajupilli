@@ -169,8 +169,11 @@ CymbalSpec cymbalSpec(int which) {
     p.bloomRate = 0;
   }
   // (The cup as a piston over the mode sum: set so a bell stroke is a few dB
-  // over a bow stroke of the same velocity.)
-  s.bellGain *= 0.032;
+  // over a bow stroke of the same velocity. On the rides x2.5 (the panel, 2026-12-11: the 22" ride's
+  // bell was level with its bow, under it at velocity 120; the cup's strokes grow less with force
+  // than the bow's, 13 against 19 dB from 40 to 120. Now, dry, its first 50 ms: +7, +4, +1.6 dB
+  // over the bow at 40, 80, 120, the centroid 7.5 -> ~4.5 kHz, the cup's ring the stroke's colour).)
+  s.bellGain *= 0.032 * (s.ride ? 2.5 : 1.0);
   // (One sphere's dome lifts every stretching mode just above one pitch, and
   // on an edge stroke their round members drown the rest. A cymbal is most
   // curved at the bell and nearly flat at the edge: the curvature tapers,

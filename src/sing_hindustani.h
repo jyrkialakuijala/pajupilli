@@ -67,6 +67,8 @@ std::string readRaga(const MaqamInput& in, const std::vector<std::string>& lyric
 int ragaCount();
 const char* ragaName(int raga);
 double ragaCents(int raga, int degree);
+// Its notes: bit d set for d semitones over Sa (0: no such raga).
+unsigned ragaMask(int raga);
 
 // One singer's gestures over its part.
 class HindPlan {

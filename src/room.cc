@@ -729,10 +729,10 @@ inline void addRun(float* __restrict out, const float* __restrict ring, int at, 
 }
 // out[i] += g(i) * ring[at + i], the gain going from g0 towards g1 (reached one sample past the run).
 struct RampTable {
-  alignas(64) float t[Room::kBlock];
-  RampTable() { for (int i = 0; i < Room::kBlock; ++i) t[i] = float(i) / Room::kBlock; }
+  alignas(64) float t[Room::kBlock]{};
+  constexpr RampTable() { for (int i = 0; i < Room::kBlock; ++i) t[i] = float(i) / Room::kBlock; }
 };
-const RampTable kRamp;
+constexpr RampTable kRamp;
 inline void addRamp(float* __restrict out, const float* __restrict ring, int at, int n, float g0, float g1) {
   const float* __restrict r = ring + at;
   if (n == Room::kBlock) {

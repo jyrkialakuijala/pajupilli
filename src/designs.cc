@@ -326,7 +326,10 @@ const NoteInfo kDudukNotes[] = {
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
 // matrix, tools/attacks.py: 8 -> 6 of 145.)
-const Design kDudukDesign = {kDudukBore, 4, kDudukHoles, 9, kDudukNotes, 3.73, 409.9, false, nullptr, 0, {0.018, 0.0005, 5e+06, 900, 0.5, 8e-05, 0, 2e-05, 1100, 1500, 0.6, 1, 0, 1, 0, 0.1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+// (the duduk's long notes on its deep, slow lip vibrato: vibScale 2.6. The panel, 2026-12-11: a lament's held
+// notes measured +-7..10 c, where the Armenian player's sobbing voice is some 20-40 c either way at 4-6 Hz (to
+// check against recordings); now +-20..25 c.)
+const Design kDudukDesign = {kDudukBore, 4, kDudukHoles, 9, kDudukNotes, 3.73, 409.9, false, nullptr, 0, {0.018, 0.0005, 5e+06, 900, 0.5, 8e-05, 0, 2e-05, 1100, 1500, 0.6, 1, 0, 1, 0, 0.1, 2.6}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Treble shawm in D, D4..D5
 // A wide cone, a flared bell and a large double reed behind a pirouette

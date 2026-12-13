@@ -28,7 +28,7 @@ class ReedPlayer : public WindPlayer {
   explicit ReedPlayer(Reed& r);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
-  double bendCents() const;  // the wheel's bend the ear aims for (cents)
+  double bendCents() const override;  // the wheel's bend the ear aims for (cents)
   double scoopNow() const;   // a scoop's roll now (src/reedplayer.cc)
   double scoopAmt_ = 0, scoopRise_ = 0.08;
   Rng scoopRng_{0x5c00b};  // (its own draws: a scoop chosen or not leaves the player's other randomness as it was)

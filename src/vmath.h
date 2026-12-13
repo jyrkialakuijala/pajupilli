@@ -10,6 +10,7 @@
 
 #include <cmath>
 
+#if defined(__GNUC__) && !defined(__clang__)
 extern "C" {
 __attribute__((simd("notinbranch"))) float expf(float) noexcept;
 __attribute__((simd("notinbranch"))) float tanhf(float) noexcept;
@@ -17,6 +18,7 @@ __attribute__((simd("notinbranch"))) float expm1f(float) noexcept;
 __attribute__((simd("notinbranch"))) float sinf(float) noexcept;
 __attribute__((simd("notinbranch"))) float cosf(float) noexcept;
 }
+#endif
 
 namespace pajupilli {
 // tanh by one exponential (the library's goes by expm1 and takes three times as long): within

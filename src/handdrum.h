@@ -226,6 +226,7 @@ class HandDrumPlayer : public Performer {
   double lastAny_ = -1e9;
   double tight_ = 0;
   double velMean_[2] = {80, 80};  // (each drum's recent velocity: what is an accent here)
+  double mute62Mean_ = -1;        // (key 62's own recent velocity, the muted strokes' and the slaps': -1 none yet)
 };
 
 }  // namespace pajupilli
