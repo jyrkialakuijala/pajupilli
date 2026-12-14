@@ -37,10 +37,14 @@ CHOOSEFULL = os.environ.get('K_CHOOSEFULL', '0') == '1'
 DBPV = 0.4                                          # (dB per velocity step)
 PRUNE = float(os.environ.get('K_PRUNE', '0.7'))       # (a note kept when taking it out raises the notes-only misfit by this of its mass)
 NOTESEL = os.environ.get('K_NOTESEL', '0') == '1'   # (instruments chosen by the notes-only misfit)
+MDL = os.environ.get('K_MDL', '0') == '1'         # (notes and instruments kept by their code length, not PRUNE/DROP)
+MDLSCALE = float(os.environ.get('K_MDLSCALE', '1'))  # (times the measured counts per unit of V: 1 = as measured)
+MDLINFL = os.environ.get('K_MDLINFL', '0') == '1'   # (counts divided by the residual's correlation inflation: off, see counts)
+NLEN, NVEL = 16, 16                                 # (a note's length and velocity, each one of this many classes)
 PAD = 3                                             # (frames a note's support reaches before and after it)
 # the body's print (bodyprint.py) in the choice: z, each instrument's print correlation as a z-score over the
 # library; the shares weighted by exp(BODY1 z) before ordering, the misfit gain a candidate needs by exp(-BODY2 z)
-BODY1 = float(os.environ.get('K_BODY1', '0'))
+BODY1 = float(os.environ.get('K_BODY1', '2'))   # (2: kierros 54 cases F 0.481 -> 0.515, z 0.0192 -> 0.0172, 2026-12-14)
 BODY2 = float(os.environ.get('K_BODY2', '0'))
 
 
@@ -157,7 +161,7 @@ def _support(meta, notes, T):
     return M, spans
 
 
-def explain(V, W, meta, notes, iters=60):
+def explain(V, W, meta, notes, iters=60, full=False):
     """Only the notes may sound: the activations refitted inside their supports (each note one instrument's one
     key: its own colour, not pieced together from others). Returns the misfit and each note's gain: how much the
     misfit over its span rises without it, per unit of its span's mass."""
@@ -170,13 +174,69 @@ def explain(V, W, meta, notes, iters=60):
         H *= (W.T @ R) / (1.0 + LAMBDA)
     P = W @ H + 1e-9
     err = float((V * np.log((V + 1e-9) / P) - V + P).sum())
-    gains = []
+    gains, raw = [], []
     for cs, a, b in spans:
-        if not cs or b <= a: gains.append(0.0); continue
+        if not cs or b <= a: gains.append(0.0); raw.append(0.0); continue
         Va = V[:, a:b]; Pa = P[:, a:b]; Pb = Pa - W[:, cs] @ H[cs, a:b] + 1e-9
         e1 = (Va * np.log((Va + 1e-9) / Pa) - Va + Pa).sum(); e0 = (Va * np.log((Va + 1e-9) / Pb) - Va + Pb).sum()
-        gains.append(float((e0 - e1) / (Va.sum() + 1e-9)))
+        gains.append(float((e0 - e1) / (Va.sum() + 1e-9))); raw.append(float(e0 - e1))
+    if full: return err, np.array(gains), np.array(raw), P
     return err, np.array(gains)
+
+
+def counts(V, P, infl_=None):
+    """Counts per unit of V: V taken as Poisson counts / c around the fit P, so that a misfit of KL is c KL nats.
+    c from the Pearson residuals' dispersion (Var(V) = P / c), divided by their variance inflation from their
+    correlation over neighbouring frames and bands (AR(1): (1 + rho) / (1 - rho) each way), since the overlapping
+    windows and bands make fewer independent samples than bins. Only bins over 1e-6 of the loudest fitted.
+    The inflation is off by default (K_MDLINFL): the residual is mostly the templates' systematic mismatch, correlated
+    over a whole note (rho ~0.97 in time), which divided c by ~400 and kept 14 % of YourMT3's notes on the piano cases
+    (F 0.14, against 0.83 without it and 0.84 keeping all; kierros README, 2026-12-14)."""
+    m = P > 1e-6 * P.max()
+    r = np.where(m, (V - P) / np.sqrt(P), 0.0)
+    phi = float((r[m] ** 2).mean()) if m.any() else 1.0
+
+    def rho(a, b, mm):
+        if mm.sum() < 3: return 0.0
+        x, y = a[mm], b[mm]
+        return float(np.clip((x * y).sum() / np.sqrt((x * x).sum() * (y * y).sum() + 1e-30), 0, 0.95))
+    infl = 1.0
+    if MDLINFL if infl_ is None else infl_:
+        rt = rho(r[:, :-1], r[:, 1:], m[:, :-1] & m[:, 1:]); rf = rho(r[:-1], r[1:], m[:-1] & m[1:])
+        infl = (1 + rt) / (1 - rt) * (1 + rf) / (1 - rf)
+    return MDLSCALE / max(phi * infl, 1e-12)
+
+
+def note_cost(meta, T, ninsts, nb=None):
+    """A note's description in nats, as (fixed per instrument, per frame): which of its instrument's keys, which
+    instrument, its start frame, its length and velocity classes (uniform codes); and its activations, one free level
+    per frame of its support (the mixture of its stages and velocities taken as given), each costing 1/2 log(bands)
+    nats (Rissanen's two-part code: a parameter fitted from n samples, to its precision)."""
+    nk = {}
+    for n, k, _, _ in meta: nk.setdefault(n, set()).add(k)
+    base = np.log(max(T, 1)) + np.log(NLEN) + np.log(NVEL) + np.log(max(ninsts, 1))
+    return {n: base + np.log(len(ks)) for n, ks in nk.items()}, 0.5 * np.log(nb or common.NB)
+
+
+def frames(q, T):
+    a = max(0, int(round(q['t'] * 100)) - PAD); b = min(T, int(round((q['t'] + q['dur']) * 100)) + PAD)
+    return max(b - a, 0)
+
+
+def prune_mdl(V, W, meta, notes, rounds=3):
+    """Notes kept while the likelihood they bring (c x the misfit's rise without them, nats) is over what they cost
+    to describe; c measured again from each round's fit. Returns the notes and the last c."""
+    c = None
+    for _ in range(rounds):
+        if not notes: break
+        _, _, raw, P = explain(V, W, meta, notes, full=True)
+        c = counts(V, P)
+        fixed, per = note_cost(meta, V.shape[1], len({q['part'] for q in notes}), V.shape[0])
+        T = V.shape[1]
+        keep = [q for q, x in zip(notes, raw) if c * x > fixed[q['part']] + per * frames(q, T)]
+        if len(keep) == len(notes): break
+        notes = keep
+    return notes, c
 
 
 def prune(V, W, meta, notes, thr=None, rounds=2):
@@ -194,7 +254,8 @@ def notes_err(V, lib, insts):
     """The misfit when only the notes read with these instruments may sound."""
     W, meta = _dict(lib, insts)
     notes = notes_from(nmf(V, W, iters=60), meta, V, lib)
-    if PRUNE > 0: notes = prune(V, W, meta, notes)
+    if MDL: notes, _ = prune_mdl(V, W, meta, notes)
+    elif PRUNE > 0: notes = prune(V, W, meta, notes)
     if not notes: return float((V * np.log((V + 1e-9) / 1e-9)).sum()), notes
     return explain(V, W, meta, notes)[0], notes
 
@@ -301,11 +362,14 @@ def transcribe(x, insts=None, lib=None):
         W, meta = _dict(lib, insts)
         H = nmf(V, W)
         notes = notes_from(H, meta, V, lib)
-        if PRUNE > 0: notes = prune(V, W, meta, notes)
+        if MDL: notes, _ = prune_mdl(V, W, meta, notes)
+        elif PRUNE > 0: notes = prune(V, W, meta, notes)
         if known or len(insts) == 1: break
         m = {n: sum(q['mass'] for q in notes if q['part'] == n) for n in insts}
         tot = sum(m.values()) + 1e-12
-        keep = [n for n in insts if m[n] / tot >= DROP]
+        # (MDL: an instrument stays while any of its notes pays for itself; each note's gain is already conditional
+        # on all the others, so a shadow of another instrument's note does not)
+        keep = [n for n in insts if (m[n] > 0 if MDL else m[n] / tot >= DROP)]
         if not keep: keep = [max(m, key=m.get)]
         if keep == insts: break
         insts = keep

@@ -150,3 +150,106 @@ instrument. A marimba's near-pure keys can sum to a trumpet's note. Of the extra
   F 0.61 → 0.53. The misfit has no price per note, so an instrument that reads many notes (its harmonics among them)
   still wins. It needs a cost per note (a code length) before it can choose. kaikukoppa's body test (each body's
   inverse, the flattest result) named 7 of 9 string instruments right, and is the next feature to add to the choice.
+
+## YourMT3 as a diagnostic, and a code length per note (2026-12-14)
+
+A measurement, not the method (nuotintaja README, "The aim: one inverse of one forward model").
+
+**YourMT3+ on the 54 cases** (`mt3score.py`; `~/midi_convert/batch_to_midi.py` on the GPU, 6 min). Its notes against
+kuulija's blind result (the stored 12-12 run):
+
+| F | singles | 2 inst. | 3 inst. | 5 inst. | piano | all |
+|---|---|---|---|---|---|---|
+| YourMT3 | 0.59 | 0.63 | 0.56 | 0.53 | 0.84 | 0.62 |
+| kuulija | 0.61 | 0.32 | 0.26 | 0.21 | 0.47 | 0.47 |
+
+Its instruments are GM classes only (inst 0.08 of matched notes).
+
+**Its notes judged by our library** (`seeded.py`: each note given to the candidate instrument whose copy explains
+most of it, the fit restricted to the notes' supports). With the true instruments it names them (inst 0.93), but
+PRUNE 0.7 throws away true notes: R 0.63 → 0.46, piano F 0.84 → 0.22. On one piano case 87 of YourMT3's 91 notes
+are right (no timing offset). The gain per mass does separate true from false (medians 0.24 and 0.03), but PRUNE's
+threshold was tuned on kuulija's own noisier candidates.
+
+**The code length (`K_MDL=1`, off).** A note is kept while the likelihood it brings is over what it costs to describe:
+- **the likelihood:** c × the misfit's rise without it, in nats, with the KL misfit read as a Poisson model;
+- **c:** counts per unit of V, from the Pearson residual's dispersion;
+- **the cost:** its key, instrument, start, length class and velocity class (uniform codes), plus ½ log(bands)
+  nats per frame of free activation (Rissanen's two-part code).
+
+The parameter term was needed: in a synthetic test, a false note beside a loud one fitted noise worth 20 nats.
+Instruments stay while any of their notes pays (each gain is conditional on all the others), which replaces DROP.
+Tests: `test_mdl.py`.
+
+**Judges on YourMT3's notes, instruments known, the same fits** (F):
+
+| judge | piano (8) | mixtures (18) |
+|---|---|---|
+| keep all | 0.84 | 0.57 |
+| PRUNE 0.7 / 0.3 / 0.1 / 0.05 / 0.02 | 0.22 / 0.40 / 0.65 / 0.75 / 0.81 | 0.46 / 0.53 / 0.57 / 0.58 / 0.58 |
+| code length, c from the restricted fit | 0.83 | 0.58 |
+| code length, c from the free NMF fit | 0.84 | 0.57 |
+| either, c divided by the correlation inflation | 0.14 / 0.71 | 0.22 / 0.58 |
+
+The residual is mostly the templates' systematic mismatch: correlated over a whole note (ρ 0.97 in time, 0.74 in
+frequency), and 84 % of it energy the fit falls short of. Dividing c by its AR(1) inflation (about 400) priced every
+note out, so the inflation is off (`K_MDLINFL`). Without it, the code length loses nothing of YourMT3's good notes,
+with no threshold to tune.
+
+**On kuulija's own candidates it is too lenient** (kierros, `work/cases_mdl` against `work/cases_b0`, both body
+weight 0): notes per case 25 → 47, P 0.53 → 0.37, R 0.51 → 0.54, F 0.481 → 0.408, Zimtohrli 0.0192 → 0.0233 (worse
+in every group). kuulija's false candidates are not noise: they are neighbour keys and harmonics that do explain real
+energy the true notes' templates miss, so a count of evidence lets them pay. With the inflation, it was too harsh.
+Neither setting of a Poisson count model prices them right, so **`K_MDL` stays off** and PRUNE stays.
+
+The code length needs a noise model in which a template's mismatch is expected. Two ways:
+- relative per band (Itakura–Saito / Gamma), so that a note is paid only for the share of a band it explains beyond
+  the mismatch's spread;
+- the mismatch measured from the library itself: render a note, fit it with its own key's templates, and keep the
+  residual's spread per instrument, key and band as the variance in the likelihood.
+
+The second keeps the forward model as the judge of its own error.
+
+## The body's print in the instrument choice (2026-12-13/14)
+
+The owner's point that an instrument is known by its body's colour (above, "Notes that must each be one key's own
+sound"), built as `bodyprint.py`:
+- **the print:** the long-term spectrum (1/48 octave, 100 Hz–8 kHz) minus its 0.5-octave running mean, i.e. the
+  body's fine resonance pattern, weighted 1 within 40 dB of the loudest band and falling to 0 at 60 dB down;
+- **the score:** its weighted correlation with each library instrument's print (from the library renders,
+  `work/bodyprint.npz`), as a z-score over the 28 instruments.
+
+In kuulija.choose, the NMF shares are weighted by exp(BODY1·z) before ordering, and the misfit gain a candidate
+needs to be added is scaled by clip(exp(−BODY2·z), 0.25, 4) (`K_BODY1`, `K_BODY2`). Tests:
+`test_bodyprint.py`, `test_kuulija_body.py`.
+
+**The choice alone** (46 cases, the subsets' misfits memoized), how often the chosen set is exactly the truth:
+
+| K_BODY1 | exact | Jaccard | extra | missed |
+|---|---|---|---|---|
+| 0 | 1 | 0.23 | 184 | 34 |
+| 1 | 3 | 0.36 | 128 | 28 |
+| 1.5 | 8 | 0.45 | 102 | 26 |
+| **2** | **13** | **0.52** | **82** | **29** |
+| 3 | 16 | 0.52 | 67 | 38 |
+
+K_BODY2 changed little at any weight (it is left at 0). From 3 up, true instruments start to be missed.
+
+**Full kierros, fresh runs of both** (`work/cases_b0`, `work/cases_b2`, the same truth renders; the stored
+`work/cases` results were made before later changes and are not compared):
+
+| | F | inst | K | z |
+|---|---|---|---|---|
+| singles (28) | 0.675 → 0.714 | 0.75 → 0.90 | 0.561 → 0.605 | 0.0144 → 0.0122 |
+| 2 instruments | 0.348 → 0.410 | 0.57 → 0.73 | 0.254 → 0.315 | 0.0229 → 0.0190 |
+| 3 instruments | 0.223 → 0.279 | 0.50 → 0.08 | 0.178 → 0.188 | 0.0262 → 0.0258 |
+| 5 instruments | 0.188 → 0.207 | 0.23 → 0.29 | 0.130 → 0.145 | 0.0259 → 0.0243 |
+| piano (8) | 0.317 → 0.302 | 0.69 → 0.73 | 0.232 → 0.228 | 0.0232 → 0.0217 |
+| all (54) | 0.481 → 0.515 | 0.63 → 0.70 | 0.388 → 0.419 | 0.0192 → 0.0172 |
+
+Singles named exactly right: 14 → 19 of 28. Zimtohrli is better in every group, so **K_BODY1 = 2 is the default**.
+The 3-instrument cases stay poor either way (a mix's print is the sum of its bodies), and their inst is noisy over
+six cases.
+
+kierros.py takes `K_CASES` (a variant's own case directory; the truth and semitone renders copied from `work/cases`)
+and `K_KNOWN_FROM` (the known-instrument transcription reused, since it does not depend on the choice).
