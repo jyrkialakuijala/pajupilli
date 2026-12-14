@@ -3145,3 +3145,25 @@ sounded every 0.1 s; what is sent to the voice, PJ_SINGER_EXPR_TRACE=1). Found a
   A part of the practised correction (PJ_REG_SQ_LOSS 1 / 0.75 / 0.5 with those rows) is no better: the baritone's D3
   +8.1 / +6.5 / +5.3, A3 +5.3 / +4.6 / +3.7, E4 +10.9 / +9.9 / +9.0, the mezzo's A3 +7.3 / +7.3 / +7.6, G4 +8.4 / +8.2 /
   +8.0; the mean miss 1.6 / 1.9 / 2.1 dB. The low baritone needs all of it, his E4 about half.
+
+### Gute Nacht's "ich" and "wieder" jumping out (2026-12-14)
+
+The owner: "still the I and wIeder are bouncing off the scale in winterreise / gute nacht (at around 25 seconds)".
+Measured on the voice alone, dry: three bursts of 60 ms, every band from 60 Hz to 12 kHz up together, at 22.33,
+25.00 and 25.66 s, 6.5, 12.3 and 13.8 dB over the note they end: the end of "zo-", of "zieh" and of "wie-"'s
+first note, each followed by a short note on F3. Two things:
+
+- The hearing of the level (PJ_SINGER_HEAR_LEVEL) moves a note's gain from 50 ms before its vowel, in the consonant
+  that leads it in. A vowel joined to the vowel before it has none, and the move fell on the old vowel's end ("zieh"
+  -4.3 dB, "ich" +3.5; "wie-" -3.0, its second note +4.6). Such a vowel's gain now moves from its beginning
+  (PJ_SINGER_HEAR_JOIN_MS, 0; 50: as before): the bursts 0.6, 4.6 and 6.6 dB. With the hearing off they are 0.6, 4.6
+  and 7.4: what is left is in the voice at the step from A3 down to F3, not looked into yet.
+- Why the two notes' gains are 8 dB apart: the baritone's practised dynamics have "ah" 12 dB louder on F3 than on A3
+  (-12.98 against -25.10 dB at the usual breath), and the voice as it is today has 5 (-25.2 against -30.5, practised
+  this morning in the mix). The F3 notes are sung on a third of the A3 notes' breath and come 8 to 10 dB soft. The
+  table is from before the voice's changes of 2026-12-13/14 and has to be practised again; with this morning's
+  baritone rows the hearing gives "zieh", "ich", "wie-" and its second note -1.3, -0.8, +0.7 and -0.3 dB.
+- Heard, the passage with the piano in the hall, before / the gain's move / the move and this morning's baritone rows:
+  the owner, "you got it right, now it works !!! B2 is best (newrows)". Taken up: the baritone's and the mezzo's rows
+  practised in the mix are the table's (the mezzo's by measurement only), the practice is in the mix by default
+  (PJ_SINGER_DYN_MIX 1), and the other six voices are being practised so.

@@ -2065,7 +2065,7 @@ int JazzSinger::practiseDynamics(const char* outPath) {
   // (after the ladder, kDynVowels - 1 notes more on each key: the other vowels, "uoie@", at the ladder's pressure
   // nearest the usual. The vowels differ by 4 to 17 dB on one breath, and not as the notes' own practice
   // (src/singer_data.h) found them: the classical schools open the mouth their own way.)
-  // (2026-12-14, PJ_SINGER_DYN_MIX, 0 (1: on): each key in the folds' mechanism as a song sings it, the classical mix, at a
+  // (2026-12-14, PJ_SINGER_DYN_MIX, 1 (0: as before): each key in the folds' mechanism as a song sings it, the classical mix, at a
   // mezzo forte's squeeze; practised in the thick fold alone and unsqueezed until then, which a song never sings.
   // And kSqueezeLossSteps notes more: the same breath at the other squeezes a level brings (kSqueezeLossUp, each at the
   // ladder's step near the level that brings it), for the breath to pay the difference: src/sing_registers.cc.)
@@ -2073,7 +2073,11 @@ int JazzSinger::practiseDynamics(const char* outPath) {
   // rows as before with the registers' three figures -> these rows: the baritone's D3 +9.7 -> +8.1, A3 +6.1 -> +5.3,
   // E4 +6.8 -> +10.9; the mezzo's A3 +10.7 -> +7.3, G4 +8.6 -> +8.4: no nearer. A sung note's level goes with the
   // breath by another slope than this practice's plain held note's (the baritone's A3 1.5 dB a dB for 1.9). So 0.)
-  static const bool kPractiseMix = knobD("PJ_SINGER_DYN_MIX", 0) > 0;
+  // (Taken up the same day, on by default: across the keys these rows are the voice as it is. Gute Nacht's "zieh ich
+  // wieder": the rows as before had the baritone's F3 12 dB over his A3 at one breath where the voice of today has
+  // 5, the F3 notes sang 8 to 10 dB soft and the hearing of the level hauled them back; with these rows the four
+  // notes are within 1.3 dB before it. The owner: "you got it right, now it works !!! B2 is best (newrows)".)
+  static const bool kPractiseMix = knobD("PJ_SINGER_DYN_MIX", 1) > 0;
   constexpr int kVowelEnd = kSingerDynSteps + kDynVowels - 1;
   constexpr int kAll = kVowelEnd + kSqueezeLossSteps;
   constexpr int kLossStep[kSqueezeLossSteps] = {6, 7, 8, 8, 9};  // (pressures 0.72, 0.99, 1.37, 1.37, 1.89)
@@ -5927,7 +5931,17 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           const double c = std::clamp((std::isnan(offN[size_t(j)]) ? 0.0 : std::clamp(-kHear * (offN[size_t(j)] - midN), -kHearMost, kHearMost)) - kWhole * mid, -10.0, 10.0);
           if (kHearLog && !std::isnan(offN[size_t(j)]))
             std::fprintf(stderr, "singer hears: note at %.2f s key %d: %+.1f dB from the level meant, %+.1f given\n", note_[p.first + j].on, note_[p.first + j].key, offN[size_t(j)] - midN, c);
-          hp.push_back({(*vowelAt)[j] - 0.05, float(std::exp(kLn10 * (c / 20)))});
+          // (where the gain moves: 50 ms before the vowel, in the consonant that leads it in. A vowel joined to the
+          // vowel before it (a melisma's next note, "zieh ich") has no consonant there: the move, begun 50 ms early,
+          // fell on the end of the vowel before, and where the two notes' gains differ by 8 dB (Gute Nacht's
+          // "zieh" -4.3, "ich" +3.5; "wie-" -3.0, its second note +4.6) that end jumped out for 60 ms, 12 and 14 dB
+          // over the note it ended (the owner, 2026-12-14: "the I and wIeder are bouncing off the scale"). Such a
+          // vowel's gain now moves from PJ_SINGER_HEAR_JOIN_MS, 0, ms before its beginning; 50: as before.)
+          static const double kJoinLead = knobD("PJ_SINGER_HEAR_JOIN_MS", 0) * 1e-3;
+          bool joined = false;
+          for (const Phone& ph : phone)
+            if (ph.word != j && ph.nucleus && std::fabs(ph.end - (*vowelAt)[j]) < 0.012) joined = true;
+          hp.push_back({(*vowelAt)[j] - (joined ? kJoinLead : 0.05), float(std::exp(kLn10 * (c / 20)))});
         }
         if (!hp.empty()) {
           size_t q = 0;
