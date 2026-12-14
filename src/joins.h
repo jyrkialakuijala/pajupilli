@@ -28,6 +28,7 @@ struct JoinNote {
   bool sigh = false;      // resolves the leaning note before it (always slurred)
   bool trill = false;     // inside a trill (its own ways: left alone)
   bool repeat = false;    // a portato group's repeated note (shaped by its own rule: left alone)
+  bool dbl = false;       // a reed's double-tongued run (the director's, PJ_REED_DOUBLE): said, not slurred as an ornament
   int vel = 64, velBefore = 64;
   // A bowed Baroque solo's phrase, how its beats' quick notes are bowed (JoinStyle::kBaroqueBow; the director's draw):
   // 0 the beat's in one bow, 1 slurred in pairs, 2 each its own, 3 three slurred and one its own; over the half bar (from

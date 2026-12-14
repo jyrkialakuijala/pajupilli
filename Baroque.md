@@ -77,7 +77,18 @@ played evenly. Quantz (*Versuch*, 1752), Hotteterre (*Principes*, 1707), C. P. E
 
 The quick stepwise runs joined "tu ru" (`PJ_BAROQUE_RU`, `src/joins.cc`) reach a reed as a legato tongue, "du". By ear
 the oboe took it ("possibly better (new is more colorful)") and the bassoon did not ("likely worse ... breaks here and
-there"), so the bassoon's runs stay slurred until its "du" is played as below. Neither reed has double tonguing yet.
+there"), so the bassoon's runs stayed slurred until its "du" was played as below. Neither reed had double tonguing.
+
+Since (2026-12-14, `PJ_REED_DU`, `PJ_BSN_TURU`, `PJ_REED_DOUBLE`; MANUAL.md "The double reeds' du and double tongue"):
+the breaks were not the tongue but the start under it. A "du" in a line was played as a start from silence, with that
+start's practised push of the breath, which threw the bassoon's vented A3 and Bb3 into the wrong regime (up to 65 c flat,
+or half partials). Now a du in a line keeps the practised slur's embouchure between its two notes with the tongue's light
+touch on top, broad and soft low, light and quick high; the bassoon's run then plays as its slurred version does (no note
+25 c off it, the accents +0.1 dB). The fast runs (over 8.5 notes a second) are double-tongued, the "ku"/"gu" the back of
+the tongue closing the airway behind the mouth, not the reed.
+
+By ear (2026-12-14): the bassoon's tongued Baroque run "better", the oboe's fast "du-gu" "better", the bassoon's fast
+runs "slurred better"; "all of them are good and usable". So the bassoon is not double-tongued (`PJ_BSN_DOUBLE`, 0).
 
 **The oboe**
 - **Legato "du":** the tip of the tongue touches the tip of the reed while the air keeps going. A detached "tu" is

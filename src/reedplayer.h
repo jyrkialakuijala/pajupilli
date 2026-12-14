@@ -88,6 +88,18 @@ class ReedPlayer : public WindPlayer {
   double kDynOpen_ = 0, kDynDamp_ = 0;
   // (PJ_SAX_COLOUR: the saxophone's colour with the dynamics, src/reedplayer.cc)
   double kColSoft_ = 0, kColComp_ = 0;
+  // A double-tongued run's back syllable, "ku" / "gu" (the director's kCueTongue, PJ_REED_DOUBLE; src/reedplayer.cc
+  // applyNote): the back of the tongue shuts the mouth at the palate, the tip leaves the reed alone. backClock_: s since
+  // it began to close (1e9: none); its closing, held and release times (s), what it leaves open, the mouth's volume
+  // behind the reed (x), the breath and the lips the player evens it with.
+  bool backNote_ = false;
+  // The double reeds' legato "du" by register (PJ_REED_DU, duShape); duLegato_: a du in a sounding line (no start
+  // practised from silence).
+  void duShape();
+  bool duOn() const;
+  bool duLegato_ = false, duSlur_ = false, duStill_ = false;
+  double backClock_ = 1e9, backClose_ = 0.003, backHeld_ = 0, backRelease_ = 0.01, backFloor_ = 0.1, backMouth_ = 1;
+  double backPush_ = 0, backLip_ = 0;
 };
 
 }  // namespace pajupilli

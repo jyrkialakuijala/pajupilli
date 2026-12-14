@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -201,6 +202,12 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     if (join == 2 && art == kArtSlur) art = kArtTongueLegato;
     else if (join == 3 && (art == kArtSlur || art == kArtTongueLegato)) art = kArtTu;
   }
+  // (a double-tongued run's back syllable, "ku" / "gu": the director's groups, the back of a pair or a three's last; applyNote)
+  backNote_ = false;
+  if (cued_ && !bag_ && (legato || sinceOff_ < 0.1) && art != kArtGlide && art != kArtSlur) {
+    const int grp = int(std::lround(cue_.v[kCueTongue]));
+    backNote_ = grp == 2 || grp == 5;
+  }
   const int from = note_;
   toneFrom_ = from;
   toneGap_ = blowing_ ? 0.0 : sinceOff_;
@@ -252,6 +259,17 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   if (art != kArtGlide) velDynTarget_ = kVelDyn_ * (velocity - 64) / 63.0;
   armBody(art != kArtGlide ? std::exchange(nextBody_, 0) : (nextBody_ = 0));
   a = slurPlan(from, a, art == kArtSlur);
+  // (a double reed's "du" in a line, PJ_REED_DU: the embouchure as the slur practised between the two notes, the tongue
+  // only touching the reed: duShape)
+  // (and a "tu" there, PJ_REED_LINE_TU: the same embouchure, the tongue stopping the reed for its own time)
+  static const bool kLineTu = knob("PJ_REED_LINE_TU", 1) > 0;
+  duSlur_ = duStill_ = false;
+  if ((a == kDu || (kLineTu && (a == kTu || a == kAccent))) && !ringing_ && legato && from >= 0 && from != note_ && duOn()) {
+    if (slurGesture(inst_.name, from, note_, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &gesture_, sinceOn_) && !gesture_.fails)
+      duSlur_ = practised_ = true;
+    else
+      duStill_ = a == kDu;  // (a step nobody found a way to slur: duShape)
+  }
   if (a != kSlur) velDyn_ = velDynTarget_;
   const double over = std::max(0.0, (velocity - 50) / 77.0);
   velAccent_ = a == kAccent ? 1.2 * over : a == kTu ? 0.5 * over : 0;
@@ -425,6 +443,49 @@ ReedPlayer::Attack ReedPlayer::slurPlan(int from, Attack a, bool plain) {
   return ringing_ ? kDu : kSlur;
 }
 
+// The double reeds' "du" in a line (PJ_REED_DU; 0: one touch for every reed, as before 2026-12-14), as the owner plays
+// it: the air one stream, the tongue only a valve, so the touch narrows the slit and damps the reed but never seals it
+// (the tongue on the lower blade's edge, not into the opening; on the oboe the tip on the reed's tip), and its release
+// neither pops nor accents. By register, from the sounding pitch (between F2 and G3 the two blended):
+//   - low (F2 and under): a broad, soft "du" on warmer, slower air: a longer, gentler touch that leaves more air
+//     through, a slower release, the breath eased a little through it, so the reed does not chirp up an octave;
+//   - tenor and high (G3 and over, the oboe's whole compass): a very light, quick stroke, the "tu"/"tu" shape firmer:
+//     the lips a shade firmer through the release, so the note does not sag flat.
+// The column is still sounding, so the du is not a start: it takes the embouchure practised for the slur between the two
+// notes (src/slurs.h: the breath, the lips, the fingers' lead), with the touch above on top, and not the start practised
+// from silence (attackGesture), whose push of the breath sent the bassoon's vented A3 and Bb3 into the wrong regime (up to
+// 65 c flat, or an octave's half partials) in a fast Baroque run. A "tu" in a line does the same with a full closure
+// (PJ_REED_LINE_TU). A du with no slur practised (or none found playable) starts as before.
+bool ReedPlayer::duOn() const {
+  static const bool kOn = knob("PJ_REED_DU", 1) > 0;
+  return kOn && !bag_ && (std::strcmp(inst_.name, "oboe") == 0 || std::strcmp(inst_.name, "bassoon") == 0);
+}
+
+void ReedPlayer::duShape() {
+  duLegato_ = false;
+  if (!duOn() || note_ < 0) return;
+  static const double kFloorLo = knob("PJ_REED_DU_FLOOR_LO", 0.35), kFloorHi = knob("PJ_REED_DU_FLOOR_HI", 0.3);
+  static const double kHoldLo = knob("PJ_REED_DU_HOLD_LO", 0.004), kHoldHi = knob("PJ_REED_DU_HOLD_HI", 0.0012);
+  static const double kRelLo = knob("PJ_REED_DU_REL_LO", 0.012), kRelHi = knob("PJ_REED_DU_REL_HI", 0.003);
+  static const double kEase = knob("PJ_REED_DU_EASE", 0.0), kLip = knob("PJ_REED_DU_LIP", 0.0);
+  const double u = std::clamp((note_ - 41) / 14.0, 0.0, 1.0);  // (0 at F2 and under, 1 at G3 and over)
+  tongueFloor_ = kFloorLo + u * (kFloorHi - kFloorLo);
+  tongueClosed_ = kHoldLo + u * (kHoldHi - kHoldLo);
+  tongueRelease_ = kRelLo + u * (kRelHi - kRelLo);
+  if (!duSlur_) {
+    // (no slur practised into it, or none found playable: the note starts as practised from silence; PJ_REED_DU_STILL s
+    // (0: off) holds the tongue on the reed first, for a legato step with no playable slur. Not yet heard: in the runs
+    // measured every such du followed a gap, so it never played)
+    static const double kStill = knob("PJ_REED_DU_STILL", 0.0);
+    if (kStill > 0 && duStill_) tongueFloor_ = 0, tongueClosed_ = std::max(tongueClosed_, kStill);
+    return;
+  }
+  duLegato_ = true;
+  // (the air eased in the low register, the lips firmer in the high, on the slur's own breath and lips)
+  slurAir_ -= kEase * (1 - u);
+  slurLip_ += kLip * u;
+}
+
 void ReedPlayer::applyNote(Attack a) {
   // PJ_HOLES: any fingering (experiments).
   const char* ov = std::getenv("PJ_HOLES");
@@ -457,6 +518,7 @@ void ReedPlayer::applyNote(Attack a) {
   }
   practised_ = false;
   blowing_ = true;
+  duLegato_ = false;  // (duShape, for a du)
   if (!gliding()) earCorr_ = 0;
   earClock_ = 0;
   lastCross_ = -1;
@@ -477,6 +539,7 @@ void ReedPlayer::applyNote(Attack a) {
       tongueClosed_ = ringing_ ? ringT_ : 0.002;
       tongueRelease_ = 0.006;
       lungAttack_ = 0.008;
+      if (!ringing_) duShape();
       break;
     case kTu:
     case kAccent: {  // the tongue rests on the reed while the mouth fills, then leaves it
@@ -484,6 +547,7 @@ void ReedPlayer::applyNote(Attack a) {
       tongueClosed_ = 0.006;
       tongueRelease_ = 0.002 + 0.010 * (1 - v);
       lungAttack_ = 0.006 * std::exp2((64 - keyVel_) / 40.0);
+      if (duSlur_) duLegato_ = true, tongueFloor_ = 0;  // (a "tu" in a line on the slur's embouchure: duShape)
       break;
     }
   }
@@ -500,7 +564,7 @@ void ReedPlayer::applyNote(Attack a) {
   static const bool kPlain = knob("PJ_BARI_JOINT", 1) > 0 && knob("PJ_BARI_PLAIN", 0) > 0;
   const int fromLo = note_ - (inst_.lo + inst_.transpose);
   const bool unpractised = kPlain && fromLo >= 0 && fromLo <= 4 && fromLo != 2 && std::strcmp(inst_.name, "baritone-sax") == 0;
-  bool started = !bag_ && !ringing_ && !unpractised && attackGesture(inst_.name, note_, startDyn, &ag);
+  bool started = !bag_ && !ringing_ && !unpractised && !duLegato_ && attackGesture(inst_.name, note_, startDyn, &ag);
   // (... a tongued leap down out of the clarinet's clarion, into the bassoon's tenor: the tongue on the reed till the column is still)
   const double leap = a != kSlur && !ringing_ && toneFrom_ >= 0 ? leapRing(toneFrom_, note_, toneGap_) : 0;
   // (... and out of the note before, as practised for the interval: tools/slurs.py tongued. Not the clarinet's leap
@@ -510,7 +574,7 @@ void ReedPlayer::applyNote(Attack a) {
   static const bool kLeapTones = knob("PJ_CLAR_LEAPTONES", 0) > 0;
   const NoteInfo* fromInfo = leap > 0 ? info(toneFrom_) : nullptr;
   const bool leapPlain = !kLeapTones && fromInfo && fromInfo->harmonic >= 3 && std::strcmp(inst_.family, "clarinet") == 0;
-  if (!bag_ && !ringing_ && !unpractised && !leapPlain && toneGesture(inst_.name, toneFrom_, note_, startDyn, toneGap_, &tone)) {
+  if (!bag_ && !ringing_ && !unpractised && !leapPlain && !duLegato_ && toneGesture(inst_.name, toneFrom_, note_, startDyn, toneGap_, &tone)) {
     addTone(&ag, tone);
     started = true;
   }
@@ -537,6 +601,37 @@ void ReedPlayer::applyNote(Attack a) {
   lungAttack_ *= std::exp(-0.4 * sylHard_);
   tongueRelease_ *= 1 + 0.15 * wander_ * urand();
   lungAttack_ *= 1 + 0.15 * wander_ * urand();
+  // A double-tongued run's back syllable, "ku" detached, "gu" legato (the director's kCueTongue, PJ_REED_DOUBLE): the back
+  // of the tongue rises to the palate and shuts the mouth there, the tip leaving the reed alone. So the reed is not
+  // stopped and damped as by the tip's "tu"; the air stops behind the mouth, and the whole mouth before the reed, larger
+  // than the tip's (PJ_REED_KU_MOUTH, x the mouth's volume), drains through the reed while the back is shut and fills
+  // again from the lungs when it opens. The back of the tongue is heavier and slower than the tip: it closes over
+  // PJ_REED_KU_CLOSE s, opens over PJ_REED_KU_SLOW x the tip's release, and seals less well (PJ_REED_KU_LEAK mm^2 of the
+  // airway left open; a legato "gu" PJ_REED_GU_LEAK). Left so, the ku is the softer syllable (measured in a fast run, the
+  // ku -1.1 dB under the tu on the oboe and its colour 24 % brighter, -1.4 dB on the bassoon); the player evens it to the
+  // "tu": held closed PJ_REED_KU_HOLD x the tip's, a push of the breath as it opens (PJ_REED_KU_PUSH, the bassoon's
+  // PJ_BSN_KU_PUSH) and the lips (PJ_REED_KU_LIP, PJ_BSN_KU_LIP). So evened the oboe's ku is -0.45 dB, 8 % brighter and
+  // +1 c, the bassoon's -0.8 dB (2026-12-14).
+  backClock_ = 1e9;
+  if (backNote_ && !ringing_ && (a == kDu || a == kTu || a == kAccent)) {
+    const bool bsn = std::strcmp(inst_.name, "bassoon") == 0;
+    static const double kClose = knob("PJ_REED_KU_CLOSE", 0.003), kSlow = knob("PJ_REED_KU_SLOW", 1.0);
+    static const double kFloor = knob("PJ_REED_KU_LEAK", 0.5) / 150, kGuFloor = knob("PJ_REED_GU_LEAK", 1.0) / 150;  // (mm^2 of the airway's 150)
+    static const double kMouth = knob("PJ_REED_KU_MOUTH", 1.3), kHold = knob("PJ_REED_KU_HOLD", 3.0);
+    static const double kPushO = knob("PJ_REED_KU_PUSH", 0.08), kLipO = knob("PJ_REED_KU_LIP", 0.0);
+    static const double kPushB = knob("PJ_BSN_KU_PUSH", 0.1), kLipB = knob("PJ_BSN_KU_LIP", 0.0);
+    backClose_ = kClose;
+    backHeld_ = kHold * tongueClosed_;
+    backRelease_ = kSlow * tongueRelease_;
+    backFloor_ = a == kDu ? kGuFloor : kFloor;
+    backMouth_ = kMouth;
+    backPush_ = bsn ? kPushB : kPushO;
+    backLip_ = bsn ? kLipB : kLipO;
+    tongueClosed_ = 0;
+    tongueRelease_ = 1e-6;
+    backClock_ = 0;
+  }
+  backNote_ = false;
   tongueClock_ = 0;
   sinceOn_ = 0;
   primePending_ = primeOf(note_) > 0;
@@ -549,6 +644,12 @@ void ReedPlayer::applyNote(Attack a) {
   static const bool kSnap = knob("PJ_REED_VOICESNAP", 1) > 0;
   const ReedParams& rq = inst_.design->reed;
   voiceSnap_ = kSnap && primePending_ && rq.voiceFrom > 0 && note_ - inst_.transpose >= rq.voiceFrom;
+  // (PJ_REED_TONGUE_TRACE=1: each start's tongue and breath, on stderr)
+  static const bool kTrace = knob("PJ_REED_TONGUE_TRACE", 0) > 0;
+  if (kTrace)
+    std::fprintf(stderr, "reed %s %d: %s closed %.4f release %.4f floor %.2f rise %.4f push %+.3f/%.3f lip %+.3f/%.3f vowel %.2f started %d duslur %d back %d\n",
+                 inst_.name, note_, a == kSlur ? "slur" : a == kBreath ? "breath" : a == kDu ? "du" : a == kTu ? "tu" : "accent",
+                 tongueClosed_, tongueRelease_, tongueFloor_, lungAttack_, slurAir_, slurAirT_, slurLip_, slurLipT_, setVowel_, int(started), int(duSlur_), int(backClock_ == 0));
 }
 
 void ReedPlayer::render(float* out, int n) {
@@ -573,6 +674,17 @@ void ReedPlayer::render(float* out, int n) {
       wanderOn(bdt);
     }
     followVelocity(bdt);
+    // (the back syllable's valve at the palate now, 1 open; its weight, 1 from its closing to its opening, fading after)
+    double back = 1, backW = 0;
+    if (backClock_ < 1e8) {
+      const double t = backClock_, open = backClose_ + backHeld_;
+      back = t < backClose_ ? 1 - (1 - backFloor_) * t / backClose_
+             : t < open     ? backFloor_
+                            : backFloor_ + (1 - backFloor_) * std::min(1.0, (t - open) / backRelease_);
+      backW = t < open + backRelease_ ? 1 : std::exp(-(t - open - backRelease_) / 0.02);
+      reed_.setMouth(1 + (backMouth_ - 1) * backW);
+      if (backW < 1e-3) backClock_ = 1e9, reed_.setMouth(1);
+    }
     Embouchure e = reed_.embouchure();
     double lungTarget = 0;
     // Vibrato, fading in after 300 ms: the breath, or the jaw (rp.vib = 1).
@@ -612,6 +724,7 @@ void ReedPlayer::render(float* out, int n) {
       if (blowing_)
         lungTarget = open * p0 * std::exp(kDynP_ * (dyn - 0.5)) * pressTrim[note_] * kP_ * pressScale_ * accent *
                      std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_));
+      if (backW > 0 && backPush_ != 0) lungTarget *= 1 + backPush_ * backW;  // (the ku evened: above)
       // The lips: calibrated per note and dynamics; a little looser when loud;
       // the bend; the ear; the jaw vibrato.
       // (a scoop's jaw drop: faster than the ear, so the lips themselves go most of the way; x3 the
@@ -625,6 +738,7 @@ void ReedPlayer::render(float* out, int n) {
         lip *= std::exp(slurLip_ * el - slurDip_ * (std::exp(-sinceSlur_ / slurDipT_) - el));
       }
       lip *= 1 + 2 * jaw * vib * sv;
+      if (backW > 0 && backLip_ != 0) lip *= std::exp(backLip_ * backW);
       e.reed = lip;
       // The top notes: the lips rolled out (less lip on the blades).
       // (from the compass's old top where it grew past it: the notes built above it take the whole roll, those below
@@ -685,13 +799,14 @@ void ReedPlayer::render(float* out, int n) {
     // Lungs: a fast push, a slower release.
     fillLungs(bdt, lungTarget);
     tongueClock_ += bdt;
+    if (backClock_ < 1e8) backClock_ += bdt;
     sinceOn_ += bdt;
     sinceOff_ += bdt;
     if (reed_.aimed()) aim(bdt);
     e.tongue = tongueClock_ < tongueClosed_ ? 0 : std::min(1.0, (tongueClock_ - tongueClosed_) / tongueRelease_);
     e.tongue = tongueFloor_ + (1 - tongueFloor_) * e.tongue;
     e.tongue *= tongueStop();
-    if (primePending_ && note_ >= 0 && tongueClock_ >= tongueClosed_) {
+    if (primePending_ && note_ >= 0 && tongueClock_ >= tongueClosed_ && (backClock_ > 1e8 || backClock_ >= backClose_ + backHeld_)) {
       // The skilled start: the column set ringing at the note as the tongue
       // leaves (scaled with the breath: a soft start rings it less).
       static const double kPrime = knob("PJ_PRIME", 1.0), kCycles = knob("PJ_PRIMECYC", 4);
@@ -709,7 +824,7 @@ void ReedPlayer::render(float* out, int n) {
     else if (lungHeld_ > 0) e.tongue *= std::clamp(lung_ / lungHeld_, 0.0, 1.0);
     flutterTongue(bdt, 1, e.tongue);  // flutter tongue (or a growl)
     e.lung = lung_ * (1 + (1 - jaw) * vib * sv) * (1 + 0.04 * wander_ * w1b_);
-    e.glottis = 1.5e-4;
+    e.glottis = 1.5e-4 * back;  // (the back syllable's valve: above)
     e.noise = 0.01 * noiseCtl_ * std::exp(-setFocus_ * setNow_);
     e.air = air_ * std::exp(-setFocus_ * setNow_);
     reed_.setEmbouchure(e);

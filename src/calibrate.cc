@@ -1858,7 +1858,10 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
       // notes alone)
       for (const char* k : {"PJ_THREADS=", "PJ_VOICE_THREADS=", "PJ_PLAY_UNTIL=", "PJ_PLAY_TICK=", "PJ_PLAY_LEAD=", "PJ_SLURTRY",
                             "PJ_ATTACKTRY", "PJ_ATTACKS=", "PJ_SLURS=", "PJ_SLURSPEED=", "PJ_WANDER=", "PJ_PRACTICE_BIN=",
-                            "PJ_TONETRY", "PJ_TONES=", "PJ_RETONGUE=", "PJ_SEQ_SEED=", "PJ_CALSCAN=", "PJ_REEDPROBE=", "PJ_SAX_WALL"})
+                            "PJ_TONETRY", "PJ_TONES=", "PJ_RETONGUE=", "PJ_SEQ_SEED=", "PJ_CALSCAN=", "PJ_REEDPROBE=", "PJ_SAX_WALL",
+                            // (nor a reed's tonguing in a line: its "du", the double tongue's "ku", the director's runs)
+                            "PJ_REED_DU", "PJ_REED_KU_", "PJ_REED_GU_", "PJ_BSN_KU_", "PJ_BSN_TURU=", "PJ_REED_DOUBLE", "PJ_REED_LINE_TU=",
+                            "PJ_REED_TONGUE_TRACE="})
         skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
       if (!skip) env.emplace_back(*e);
     }

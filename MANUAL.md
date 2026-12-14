@@ -517,6 +517,34 @@ brushed, steps and thirds between them slurred. Always: a sigh slurred, a phrase
 harder than the one before tongued. Notes the file parts stay parted; a played part that overlaps some notes and parts others
 has said its own joins and keeps them. The pan flute's and the bottles' joins are their own "l". `PJ_JOINS=0`: none planned.
 
+**The double reeds' "du" and double tongue** (`src/reedplayer.cc`, `src/joins.cc`, `src/director.cc`; the oboe's and the
+bassoon's, as the owner plays them, Baroque.md "Reed tonguing"). The air is one stream and the tongue only a valve: a
+"du" in a line narrows the slit and damps the reed but never seals it, and the note it starts is not a start from
+silence but the practised slur between the two notes (its breath, lips and fingers) with the touch on top. Low (F2 and
+under) the touch is broad and soft (35 % of the slit left, 4 ms, released over 12 ms), tenor and high (G3 and over, the
+oboe's whole compass) light and quick (30 %, 1.2 ms, 3 ms), blended between. `PJ_REED_DU` (1; 0: one touch for every
+reed and the start practised from silence, as before 2026-12-14: in a fast Baroque run its push of the breath threw the
+bassoon's vented A3 and Bb3 up to 65 c flat or into half partials), `PJ_REED_DU_FLOOR_LO`/`_HI`, `PJ_REED_DU_HOLD_LO`/`_HI`,
+`PJ_REED_DU_REL_LO`/`_HI` (s), `PJ_REED_DU_EASE` (0: the breath eased through a low du), `PJ_REED_DU_LIP` (0: the lips
+firmer through a high one). A "tu" in a line the same, its closure full (`PJ_REED_LINE_TU`, 1). A du with no slur
+practised between its two notes starts as practised from silence (`PJ_REED_DU_STILL`, 0: s the tongue is first held on
+the reed in a legato step; an experiment, not yet heard). With the du so played the bassoon's quick Baroque steps are said "du" as the oboe's
+(`PJ_BSN_TURU`, 1; 0: slurred as an ornament's).
+A run quicker than one tongue says, `PJ_REED_DOUBLE_RATE` notes a second (8.5: a reed player single-tongues semiquavers
+at 120, 8 a second), is double-tongued (`PJ_REED_DOUBLE`, 1): in the Baroque its steps and thirds are said, not slurred,
+"du-gu" (or "tu-ku" where the plan tongues), the director's pairs from the beat's grid as the flutes' "ta-ka" (the back
+note off the beat). The "ku" is the back of the tongue on the soft palate, not on the reed: the airway behind the mouth
+closes in 3 ms (`PJ_REED_KU_CLOSE`), leaks 0.5 mm² ("ku") or 1 mm² ("gu") through (`PJ_REED_KU_LEAK`, `PJ_REED_GU_LEAK`,
+of the airway's 150), the mouth 1.3 x larger behind the reed while it does (`PJ_REED_KU_MOUTH`). Left so the ku is the
+softer syllable (in a fast run -1.1 dB under the tu on the oboe, its colour 24 % brighter; -1.4 dB on the bassoon), and
+the player evens it: held 3 x the tip's closure (`PJ_REED_KU_HOLD`), opened as quickly (`PJ_REED_KU_SLOW`, 1), the breath
+pushed through it, the oboe's 0.08 (`PJ_REED_KU_PUSH`), the bassoon's 0.1 (`PJ_BSN_KU_PUSH`), the lips as they are
+(`PJ_REED_KU_LIP`, `PJ_BSN_KU_LIP`, 0). So evened, the oboe's ku is -0.45 dB, 8 % brighter and +1 c against its tu, the
+bassoon's -0.8 dB. By ear (2026-12-14) the oboe's fast du-gu is "better" and the bassoon's fast runs "slurred better"
+("all of them are good and usable"): the bassoon double-tongues only with `PJ_BSN_DOUBLE=1` (0), its slow Baroque
+steps tongued "du" ("better").
+`PJ_REED_TONGUE_TRACE=1` prints each start's tongue.
+
 A slur's longer, high note (0.5 s or more, 1.5 x the neighbour it is bound to, in the upper half of the
 part's range in the last `PJ_VIB_SLUR_BACK` 4 bars): its vibrato begins an eighth of the way into it when it begins on the bar's first
 beat, else three eighths, or five eighths when it lies more than `PJ_VIB_SLUR_NEAR` (3) semitones under the recent top.

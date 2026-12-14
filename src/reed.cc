@@ -251,7 +251,8 @@ float Reed::sample() {
   const double gg = ag * std::sqrt(2 / (kRho * dpg));
   const double gIn = 1 / (1 / gg + kAirwayR);
   static const double kMouthMul = knob("PJ_MOUTHVOL", 1);  // (experiments: the mouth's volume, x)
-  const double cm = kMouthMul * kMouthVol / (kRho * kC * kC);
+  double cm = kMouthMul * kMouthVol / (kRho * kC * kC);
+  if (mouthX_ != 1) cm *= mouthX_;  // (a "ku"'s mouth: setMouth)
   const double vg = gIn * (cur_.lung - pm_) / ag;
   glotLp_ += glotA_ * (whiteNoise() - glotLp_);
   const double hiss = kGlotNoise_ * 0.5 * kRho * vg * vg * glotLp_;

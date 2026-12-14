@@ -2924,7 +2924,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         if (const Instrument* w = spans.back().inst)
           di.flute[ch] |= w->kind == Kind::kFlute || w->kind == Kind::kDuct || w->kind == Kind::kEndBlown;
         if (const Instrument* w = spans.back().inst)
-          di.tuRu[ch] |= w->kind == Kind::kFlute || w->kind == Kind::kDuct || w->kind == Kind::kEndBlown || std::strcmp(w->name, "oboe") == 0;
+          di.tuRu[ch] |= w->kind == Kind::kFlute || w->kind == Kind::kDuct || w->kind == Kind::kEndBlown || std::strcmp(w->name, "oboe") == 0 ||
+                         (std::strcmp(w->name, "bassoon") == 0 && knob("PJ_BSN_TURU", 1) > 0);
+        if (const Instrument* w = spans.back().inst)
+          // (the bassoon's fast runs stay slurred, PJ_BSN_DOUBLE 0: by ear "fast bassoon - slurred better", the oboe's
+          // du-gu "better", 2026-12-14; 1: the bassoon double-tongued too)
+          di.dblTongue[ch] |= (std::strcmp(w->name, "oboe") == 0 || (std::strcmp(w->name, "bassoon") == 0 && knob("PJ_BSN_DOUBLE", 0) > 0)) &&
+                              knob("PJ_REED_DOUBLE", 1) > 0;
         if (const Instrument* w = spans.back().inst) di.cuts[ch] |= std::strcmp(w->family, "whistle") == 0 && knob("PJ_WHISTLE_CUTS", 1) > 0;
         if (const Instrument* w = spans.back().inst)
           for (const char* nm : {"grand-piano", "bright-piano", "electric-grand", "honky-tonk", "upright-piano", "electric-piano-1",

@@ -120,8 +120,10 @@ struct DirInput {
   float airScale[16] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};  // ... the air its tone takes, x the trumpet's at a key
   bool rides[16] = {};   // the channel's level is ridden in the file while its notes sound (not one setting)
   bool flute[16] = {};   // ... a flute's (a transverse flute, a recorder, a pan pipe: its high notes blown hard)
-  bool tuRu[16] = {};    // ... a flute's or an oboe's: its quick Baroque steps tongued "tu ru" (src/joins.h; the bassoon's
-                        // broke here and there, the owner 2026-12-14: slurred)
+  bool tuRu[16] = {};    // ... a flute's, an oboe's or a bassoon's: its quick Baroque steps tongued "tu ru" (src/joins.h; the
+                        // bassoon's once its "du" took the slur's embouchure, PJ_BSN_TURU)
+  bool dblTongue[16] = {};  // ... an oboe's or a bassoon's: its runs faster than one tongue says double-tongued, "tu-ku" /
+                            // "du-gu" (PJ_REED_DOUBLE; the run's groups in kCueTongue, src/reedplayer.cc)
   bool cuts[16] = {};    // ... a tin whistle's: a note said again is cut (a finger lifted, the air kept on), not tongued
   bool keyLegato[16] = {};  // ... a piano's, an electric piano's, a celesta's: a key let up by a finger (its legato overlaps)
   // For the jazz reading: the drum channel's strokes (tick, key), the programs that play notes,

@@ -1026,20 +1026,25 @@ static Direction directOwn(const DirInput& in) {
   // (ta-ka) or of three (a triplet's, a compound beat's eighths), counted from the beat's grid
   // (the run's own note value), so a pair's back note falls off the beat. The trills' ta-ka too.
   // (tongue[i]: kCueTongue's value)
+  // An oboe's or a bassoon's run (PJ_REED_DOUBLE, src/midifile.cc) the same way, "tu-ku" / "du-gu", but only where one
+  // tongue cannot keep up: notes quicker than PJ_REED_DOUBLE_RATE a second (8.5: a reed player single-tongues
+  // semiquavers at 120, 8 a second, the owner's "du-du" for most runs, and doubles past it).
   static const double kTongue = knob("PJ_DIRECTOR_TONGUE", 1.0);
+  static const double kReedRate = std::max(1.0, knob("PJ_REED_DOUBLE_RATE", 8.5));
   std::vector<char> tongue(n, 0);
-  int tongueRuns = 0;
+  int tongueRuns = 0, reedRuns = 0;
   if (kTongue > 0)
     for (int i = 0; i < n; ++i) {
       const int ch = nt[i].ch;
       // (a bowed part's fast run too, its groups for the ricochet: PJ_BOW_RICOCHET, BowPlayer::strike)
       static const bool kBowGroups = knob("PJ_BOW_RICOCHET", 1) > 0;
-      if (!(in.flute[ch] || (kBowGroups && in.joins[ch] && !in.wind[ch])) || tongue[i]) continue;
+      const bool reed = in.dblTongue[ch] && !in.flute[ch];
+      if (!(in.flute[ch] || reed || (kBowGroups && in.joins[ch] && !in.wind[ch])) || tongue[i]) continue;
       auto ioi = [&](int q) { const int nx = nextIn[q]; return nx < 0 ? -1L : nt[nx].tick - nt[q].tick; };
       auto quick = [&](int q) {
         const long g = ioi(q);
         return g > 0 && g <= div / 2 && nt[nextIn[q]].tick <= nt[q].tickOff + div / 8 &&
-               double(g) / div * lenAt(in.tempo, double(nt[q].tick) / div) < 0.2;
+               double(g) / div * lenAt(in.tempo, double(nt[q].tick) / div) < (reed ? 1 / kReedRate : 0.2);
       };
       std::vector<int> run{i};
       for (int q = i; quick(q) && run.size() < 4096;) run.push_back(q = nextIn[q]);
@@ -1052,7 +1057,7 @@ static Direction directOwn(const DirInput& in) {
       auto near = [&](double x) { return std::abs(per - x) < 0.12 * x; };
       const bool three = near(3) || near(6) || near(1.5) || (compound && (near(2) || near(4)));
       const long group = three ? 3 * g : 2 * g;
-      ++tongueRuns;
+      ++(reed ? reedRuns : tongueRuns);
       for (int q : run) {
         const int pos = int(std::lround(double(nt[q].tick % group) / g)) % (three ? 3 : 2);
         tongue[q] = char(three ? 3 + pos : 1 + pos);
@@ -1896,6 +1901,7 @@ static Direction directOwn(const DirInput& in) {
       j.offbeat = x.tick % div >= 45 * div / 100 && x.tick % div <= 72 * div / 100;
       j.trill = trillAt[i] > 0;
       j.repeat = repAt[i] > 0;
+      j.dbl = in.dblTongue[ch] && tongue[i] > 0;
       j.sigh = sighTo[i] > 0;
       j.vel = x.vel;
       j.ioi = sec(k + 1 < ln.size() ? nt[ln[k + 1]].tick - x.tick : x.tickOff - x.tick, i);
@@ -2469,6 +2475,10 @@ static Direction directOwn(const DirInput& in) {
       std::snprintf(b2, sizeof b2, "\n  flutes: %d leaps up eased into, %d trills tongued ta-ka, %d fast runs double- or triple-tongued, %d accompanying repeated-note starts shaped", leapsUp, takaTrills, tongueRuns, repeats);
       d.summary += b2;
     }
+    if (reedRuns > 0) {
+      std::snprintf(b2, sizeof b2, "\n  oboe, bassoon: %d fast runs double-tongued (tu-ku, du-gu)", reedRuns);
+      d.summary += b2;
+    }
     if (lineParts > 0) {
       std::snprintf(b2, sizeof b2, "\n  their key velocities read as lines and accents (%d parts): %d notes growing or fading "
                     "through to the next, %d accents", lineParts, lineGlides, lineAccents);
@@ -2711,6 +2721,7 @@ static Direction directOwn(const DirInput& in) {
                           notes, lines, sighs, breaths);
     if (takaTrills + leapsUp + repeats + tongueRuns > 0)
       sum += strf("  flutes: %d leaps up eased into, %d trills tongued ta-ka, %d fast runs double- or triple-tongued, %d accompanying repeated-note starts shaped\n", leapsUp, takaTrills, tongueRuns, repeats);
+    if (reedRuns > 0) sum += strf("  oboe, bassoon: %d fast runs double-tongued (tu-ku, du-gu)\n", reedRuns);
   }
   if (repeated) sum += strf("  %d repeats (a bar or more said again at once): keyed long / mid / short in turn\n", repeated);
   if (!shades.empty())

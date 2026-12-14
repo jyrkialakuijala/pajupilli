@@ -43,6 +43,9 @@ class Reed : public Tube {
     cur_.tractQ = target_.tractQ;
     cur_.tractHiss = target_.tractHiss;
   }
+  // The mouth's volume, x its own (the back of the tongue raised for a "ku" leaves the whole mouth before the reed,
+  // and the "oh" behind it: src/reedplayer.cc, PJ_REED_KU_MOUTH).
+  void setMouth(double x) { mouthX_ = x; }
   void prime(double peak, double hz, double cycles) {
     primeAmp_ = peak;
     primeW_ = 2 * M_PI * hz / fs_;
@@ -79,7 +82,7 @@ class Reed : public Tube {
   double t00_ = 1, t01_ = 0, t10_ = 0, t11_ = 1, b0_ = 0, b1_ = 0;
   double aFlow_ = 0;  // sqrt(2 / rho) / sqrt(1 / (w h)^2 + psi / sd^2), without h's part
   // Mouth.
-  double pm_ = 0, u_ = 0, ut_ = 0;
+  double pm_ = 0, u_ = 0, ut_ = 0, mouthX_ = 1;
   double primeAmp_ = 0, primeW_ = 0;
   int primeLen_ = 0, primeAt_ = 0;
   double glotLp_ = 0, noiseLp_ = 0, noiseHp_ = 0, glotA_, noiseA_, noiseHpA_;
