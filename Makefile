@@ -45,6 +45,21 @@ pajupilli: $(OBJS) $(PUHUJA_LIB)
 
 scalar: pajupilli-scalar
 
+# A trial build beside the usual one, for trying compiler flags: `make trial TRIALFLAGS="-flto=3"`, or a
+# profile-guided pair, `make trial TRIALFLAGS="-fprofile-generate -fprofile-update=atomic"`, renders with
+# ./pajupilli-trial, then `make trial TRIALFLAGS="-fprofile-use -fprofile-correction"` (the counts lie beside the objects).
+TRIAL_OBJS = $(patsubst src/%.cc,build/trial/%.o,$(SRCS))
+trial: pajupilli-trial
+
+pajupilli-trial: $(TRIAL_OBJS) $(PUHUJA_LIB)
+	$(CXX) $(CXXFLAGS) $(TRIALFLAGS) -o $@ $(TRIAL_OBJS) $(PUHUJA_LIB) $(LDLIBS)
+
+build/trial/%.o: src/%.cc build/trial/flags
+	$(CXX) $(CXXFLAGS) $(TRIALFLAGS) -MMD -MP -c -o $@ $<
+
+build/trial/flags: FORCE
+	@mkdir -p build/trial; echo '$(CXX) $(CXXFLAGS) $(TRIALFLAGS)' | cmp -s - $@ || echo '$(CXX) $(CXXFLAGS) $(TRIALFLAGS)' > $@
+
 # The seed audit: a build that records which line seeded every random stream drawn from
 # (src/seedaudit.cc); tools/seedaudit.py renders a battery with it and lists seeds two lines share.
 AUDIT_OBJS = $(patsubst src/%.cc,build/audit/%.o,$(SRCS))
@@ -74,7 +89,7 @@ build/fast/flags: FORCE
 build/scalar/flags: FORCE
 	@mkdir -p build/scalar; echo '$(CXX) $(SCALARFLAGS)' | cmp -s - $@ || echo '$(CXX) $(SCALARFLAGS)' > $@
 
--include $(OBJS:.o=.d) $(SCALAR_OBJS:.o=.d) $(AUDIT_OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(SCALAR_OBJS:.o=.d) $(AUDIT_OBJS:.o=.d) $(TRIAL_OBJS:.o=.d)
 
 # Show that the bore loops use zmm registers.
 asm: $(SRCS) $(HDRS)

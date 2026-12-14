@@ -1,6 +1,7 @@
 /pajupilli
 /pajupilli-scalar
 /pajupilli-seedaudit
+/pajupilli-trial
 *.wav
 __pycache__/
 listen/
