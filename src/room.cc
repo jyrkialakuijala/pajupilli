@@ -204,6 +204,7 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
   }
   diff_.assign(size_t(ns) * kDiff * kDiffRing, 0.0f);
   ring_.assign(size_t(ns) * kSpan, 0.0f);
+  eRing_.assign(2 * size_t(kSpan), 0.0f);
   // Between players: direct sound.
   dDelay_.assign(ns * ns, 0);
   dGain_.assign(ns * ns, 0.0f);
@@ -742,10 +743,13 @@ void Room::process(const float* const* src, int n, float* const* atSource, float
                    const float* listenGain) {
   if (gate_.on && gateBuf_.size() < size_t(n)) gateBuf_.resize(size_t(n), 1.0f);
   const int step = std::min(kBlock, std::min(diffLen_[0], std::min(diffLen_[1], diffLen_[2])));
+  // (a source's paths lie one after another in early_ once block() has made tapFrom_)
+  const bool byFrom = !tapFrom_.empty() && int(tapFrom_.size()) == int(x_.size()) + 1;
   // (parts moved since the last call: from where they were to where they are now, across this one)
   for (size_t s = 0; s < pMove_.size(); ++s) {
     if (pMove_[s] == 1) {
-      const int nt = int(std::count_if(early_.begin(), early_.end(), [&](const Tap& tp) { return tp.src == int(s); }));
+      const int nt = byFrom ? tapFrom_[s + 1] - tapFrom_[s]
+                            : int(std::count_if(early_.begin(), early_.end(), [&](const Tap& tp) { return tp.src == int(s); }));
       const size_t a = partTapAt(int(s)), b = a + size_t(partFrom_[s + 1] - partFrom_[s]) * nt;
       std::copy(pDelay_.begin() + long(a), pDelay_.begin() + long(b), pDelayFrom_.begin() + long(a));
       std::copy(pGain_.begin() + long(a), pGain_.begin() + long(b), pGainFrom_.begin() + long(a));
@@ -763,8 +767,14 @@ void Room::process(const float* const* src, int n, float* const* atSource, float
   for (size_t s = 0; s < beamMove_.size(); ++s)
     if (beamMove_[s] == 2) {
       beamMove_[s] = 0;
-      for (Tap& tp : early_)
-        if (tp.src == int(s)) tp.dgFrom[0] = tp.dg[8], tp.dgFrom[1] = tp.dg[9];
+      // (its own paths by tapFrom_: a scan of every source's paths for each turning source, each call, was 5 % of
+      // a twenty-seat string section's render)
+      if (byFrom) {
+        for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) early_[size_t(k)].dgFrom[0] = early_[size_t(k)].dg[8], early_[size_t(k)].dgFrom[1] = early_[size_t(k)].dg[9];
+      } else {
+        for (Tap& tp : early_)
+          if (tp.src == int(s)) tp.dgFrom[0] = tp.dg[8], tp.dgFrom[1] = tp.dg[9];
+      }
     }
 }
 
@@ -1020,6 +1030,11 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
             std::memcpy(pr + kRing + r0, p + o, size_t(tail) * sizeof(float));
           }
           pa = fabsSum(p + o, n);
+        } else if (!p && fastRing) {
+          // (a part not sounding: its block of zeros by the block's width too; a sample at a time, with the
+          // wrap's tests, the silent parts of a wind's many were a fifth of the room's block)
+          std::memset(pr + r0, 0, size_t(n) * sizeof(float));
+          if (r0 < kBlock) std::memset(pr + kRing + r0, 0, size_t(std::min(n, kBlock - r0)) * sizeof(float));
         } else
 #endif
           for (int i = 0; i < n; ++i) {
@@ -1073,14 +1088,36 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     }
   }
   // The delay network, sample by sample.
+  // (The lines' ends for the whole block first, a row a sample: every line is longer than a block, so what the
+  // block reads none of its own samples wrote. Read one line after another inside the sample's loop, each at its
+  // own place in its own ring, the lines' filters stayed a scalar loop of 32 turns a sample, a third of the
+  // block's time under a single instrument; from the row they go sixteen lines abreast, with the same arithmetic.)
+  alignas(64) float rawT[kBlock][NL];
+  bool rows = true;
+  for (int k = 0; k < NL; ++k) rows = rows && len_[k] >= n;
+  if (rows)
+    for (int k = 0; k < NL; ++k) {
+      const float* ln = &line_[size_t(k) * kLineRing];
+      const int at = (pos_ - len_[k]) & (kLineRing - 1);
+      for (int i = 0; i < n; ++i) rawT[i][k] = ln[(at + i) & (kLineRing - 1)];
+    }
   for (int i = 0; i < n; ++i) {
     const int now = (rpos_ + i) & (kRing - 1);
     alignas(64) float x[NL], y[NL];
-    for (int k = 0; k < NL; ++k) {
-      const float raw = line_[k * kLineRing + ((pos_ - len_[k]) & (kLineRing - 1))];
-      lp_[k] = b0_[k] * raw + a1_[k] * lp_[k];
-      bass_[k] += bassA_ * (lp_[k] - bass_[k]);
-      x[k] = lp_[k] + bassC_[k] * bass_[k];
+    if (rows) {
+      const float* __restrict raw = rawT[i];
+      for (int k = 0; k < NL; ++k) {
+        lp_[k] = b0_[k] * raw[k] + a1_[k] * lp_[k];
+        bass_[k] += bassA_ * (lp_[k] - bass_[k]);
+        x[k] = lp_[k] + bassC_[k] * bass_[k];
+      }
+    } else {
+      for (int k = 0; k < NL; ++k) {
+        const float raw = line_[k * kLineRing + ((pos_ - len_[k]) & (kLineRing - 1))];
+        lp_[k] = b0_[k] * raw + a1_[k] * lp_[k];
+        bass_[k] += bassA_ * (lp_[k] - bass_[k]);
+        x[k] = lp_[k] + bassC_[k] * bass_[k];
+      }
     }
     // The gate's side chain, keyed by the dry sound: a hit (its fast level
     // jumping over its slow one, within 20 dB of the recent peaks) opens it
@@ -1224,6 +1261,225 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     else accAddRot(A1, k, gv0, gv1, p);
   };
 #endif
+  // The early sound sent, not fetched (PJ_ROOM_EMIT, 1; 0: as before 2026-12-14, each path reading its source's
+  // rings at its delay). A path's sound is its source's sound now, arriving its delay later: each source's fresh
+  // block (the whole sound, its highs, its directional parts: 32 samples each, all in the nearest cache) is
+  // weighted for the path and added into the microphone's own ring at the path's delay ahead. Fetching, every path
+  // read up to twelve rings of 64 kB at its own delay: a twenty-seat string section touched megabytes of delay
+  // memory a block, 30 000 cache lines from the third-level cache, and the room's block held 57 % of the render's
+  // cache misses. Sending, the memory touched is the two microphones' rings. The same sum where the gains stand
+  // still; a gain that moves (the listening gain, a turning beam, a part on its way) is now the path's as the sound
+  // leaves the source instead of as it arrives, the path's delay earlier, which is where the source is turned.
+  static const bool kEmit = knob("PJ_ROOM_EMIT", 1) > 0;
+  if (kEmit) {
+    const int r0e = rpos_ & (kRing - 1);
+    float* const er[2] = {eRing_.data(), eRing_.data() + kSpan};
+    const bool hasUp = !upRing_.empty();
+    // (a source's highs' one-pole dies away within this of its last sound; its paths have nothing to carry after)
+    constexpr int kEmitTail = 16384;
+#ifdef __AVX512F__
+    const __mmask16 k0 = n >= 16 ? __mmask16(0xffff) : __mmask16((1U << n) - 1);
+    const __mmask16 k1 = n >= 32 ? __mmask16(0xffff) : n > 16 ? __mmask16((1U << (n - 16)) - 1) : __mmask16(0);
+    const __m512 rampI0 = _mm512_mul_ps(_mm512_set_ps(15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0), _mm512_set1_ps(1.0f / float(n)));
+    const __m512 rampI1 = _mm512_add_ps(rampI0, _mm512_set1_ps(16.0f / float(n)));
+    auto put = [&](int mic, int delay, __m512 v0, __m512 v1) __attribute__((always_inline)) {
+      float* p = er[mic] + ((rpos_ + delay) & (kRing - 1));
+      if (n == Room::kBlock) {
+        _mm512_storeu_ps(p, _mm512_add_ps(_mm512_loadu_ps(p), v0));
+        _mm512_storeu_ps(p + 16, _mm512_add_ps(_mm512_loadu_ps(p + 16), v1));
+      } else {
+        _mm512_mask_storeu_ps(p, k0, _mm512_add_ps(_mm512_maskz_loadu_ps(k0, p), v0));
+        if (k1) _mm512_mask_storeu_ps(p + 16, k1, _mm512_add_ps(_mm512_maskz_loadu_ps(k1, p + 16), v1));
+      }
+    };
+    // (a gain going from g0 to g1 across the block's n samples)
+    auto ramp0 = [&](float g0, float g1) __attribute__((always_inline)) { return _mm512_fmadd_ps(_mm512_set1_ps(g1 - g0), rampI0, _mm512_set1_ps(g0)); };
+    auto ramp1 = [&](float g0, float g1) __attribute__((always_inline)) { return _mm512_fmadd_ps(_mm512_set1_ps(g1 - g0), rampI1, _mm512_set1_ps(g0)); };
+    for (int s = 0; s < ns; ++s) {
+      const float gl = listenGain[s];
+      if (gl == 0) continue;
+      const float* ring = &ring_[size_t(s) * kSpan] + r0e;
+      if (!partFrom_.empty() && partFrom_[s + 1] > partFrom_[s]) {
+        const int nt = tapFrom_[s + 1] - tapFrom_[s];
+        const Tap* tap = &early_[tapFrom_[s]];
+        const bool moving = !pMove_.empty() && pMove_[s] == 2;
+        for (int j = partFrom_[s]; j < partFrom_[s + 1]; ++j) {
+          if (pquiet_[j] > 0) continue;  // (this block of it silent)
+          const float* pr = &pring_[size_t(j) * kSpan] + r0e;
+          const __m512 x0 = _mm512_loadu_ps(pr), x1 = _mm512_loadu_ps(pr + 16);
+          const size_t q = size_t(pTap_[s] + (j - partFrom_[s]) * nt);
+          const int* dl = &pDelay_[q];
+          const float* gn = &pGain_[q];
+          if (moving) {
+            const int* d0 = &pDelayFrom_[q];
+            const float* g0 = &pGainFrom_[q];
+            const float r0 = kRo0, r1 = kRo1;
+            for (int k = 0; k < nt; ++k) {
+              if (tap[k].scattered || !pass(tap[k])) continue;
+              const int mic = tap[k].mic;
+              const float a = gl * g0[k], b = gl * gn[k];
+              if (d0[k] == dl[k] && a == b) {
+                const __m512 gv = _mm512_set1_ps(b);
+                put(mic, dl[k], _mm512_mul_ps(gv, x0), _mm512_mul_ps(gv, x1));
+              } else if (d0[k] == dl[k]) {
+                const float ga = a + (b - a) * r0, gb = a + (b - a) * r1;
+                put(mic, dl[k], _mm512_mul_ps(ramp0(ga, gb), x0), _mm512_mul_ps(ramp1(ga, gb), x1));
+              } else {  // (a path whose length changed: its old delay fading into its new one)
+                put(mic, d0[k], _mm512_mul_ps(ramp0(a * (1 - r0), a * (1 - r1)), x0), _mm512_mul_ps(ramp1(a * (1 - r0), a * (1 - r1)), x1));
+                put(mic, dl[k], _mm512_mul_ps(ramp0(b * r0, b * r1), x0), _mm512_mul_ps(ramp1(b * r0, b * r1), x1));
+              }
+            }
+            continue;
+          }
+          for (int k = 0; k < nt; ++k)
+            if (!tap[k].scattered && pass(tap[k])) {
+              const __m512 gv = _mm512_set1_ps(gl * gn[k]);
+              put(tap[k].mic, dl[k], _mm512_mul_ps(gv, x0), _mm512_mul_ps(gv, x1));
+            }
+        }
+        if (quiet_[s] == 0) {  // (the walls' scattered clusters: diffuse, they take the whole source's sound, once)
+          const __m512 x0 = _mm512_loadu_ps(ring), x1 = _mm512_loadu_ps(ring + 16);
+          for (int k = 0; k < nt; ++k)
+            if (tap[k].scattered && pass(tap[k])) {
+              const __m512 gv = _mm512_set1_ps(gl * tap[k].gain);
+              put(tap[k].mic, tap[k].delay, _mm512_mul_ps(gv, x0), _mm512_mul_ps(gv, x1));
+            }
+        }
+        continue;
+      }
+      if (quiet_[s] > kEmitTail) continue;
+      const int nd = dips ? int(hasDip_[s]) : 0;
+      const float* dr = nd ? &dring_[size_t(kDirParts * s) * kSpan] + r0e : nullptr;
+      const float* ur = hasUp ? &upRing_[size_t(s) * kSpan] + r0e : nullptr;
+      const bool turning = nd == kDirParts && beamMove_[s] == 2;
+      const __m512 x0 = _mm512_loadu_ps(ring), x1 = _mm512_loadu_ps(ring + 16);
+      for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
+        const Tap& tp = early_[k];
+        if (!pass(tp)) continue;
+        const float g = gl * tp.gain;
+        const __m512 gv = _mm512_set1_ps(g);
+        // (two chains a half: the parts' multiply-adds overlap)
+        __m512 a0 = _mm512_mul_ps(gv, x0), a1 = _mm512_mul_ps(gv, x1), b0 = _mm512_setzero_ps(), b1 = _mm512_setzero_ps();
+        if (tp.up != 0 && ur) {
+          const __m512 gu = _mm512_set1_ps(g * tp.up);
+          b0 = _mm512_mul_ps(gu, _mm512_loadu_ps(ur));
+          b1 = _mm512_mul_ps(gu, _mm512_loadu_ps(ur + 16));
+        }
+        const int nc = std::min(8, nd);
+        for (int c = 0; c + 1 < nc; c += 2) {
+          const float* p = dr + size_t(c) * kSpan;
+          const __m512 gc = _mm512_set1_ps(gl * tp.dg[c]), gd = _mm512_set1_ps(gl * tp.dg[c + 1]);
+          a0 = _mm512_fmadd_ps(gc, _mm512_loadu_ps(p), a0);
+          a1 = _mm512_fmadd_ps(gc, _mm512_loadu_ps(p + 16), a1);
+          b0 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(p + kSpan), b0);
+          b1 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(p + kSpan + 16), b1);
+        }
+        if (nc & 1) {
+          const float* p = dr + size_t(nc - 1) * kSpan;
+          const __m512 gc = _mm512_set1_ps(gl * tp.dg[nc - 1]);
+          a0 = _mm512_fmadd_ps(gc, _mm512_loadu_ps(p), a0);
+          a1 = _mm512_fmadd_ps(gc, _mm512_loadu_ps(p + 16), a1);
+        }
+        if (nd == kDirParts) {
+          const float* p8 = dr + size_t(8) * kSpan;
+          const float* p9 = dr + size_t(9) * kSpan;
+          if (turning) {  // (the player turning the beam: from where it was to where it is, across the call)
+            const float f8 = gl * tp.dgFrom[0], t8 = gl * tp.dg[8], f9 = gl * tp.dgFrom[1], t9 = gl * tp.dg[9];
+            const float g80 = f8 + (t8 - f8) * kRo0, g81 = f8 + (t8 - f8) * kRo1, g90 = f9 + (t9 - f9) * kRo0, g91 = f9 + (t9 - f9) * kRo1;
+            a0 = _mm512_fmadd_ps(ramp0(g80, g81), _mm512_loadu_ps(p8), a0);
+            a1 = _mm512_fmadd_ps(ramp1(g80, g81), _mm512_loadu_ps(p8 + 16), a1);
+            b0 = _mm512_fmadd_ps(ramp0(g90, g91), _mm512_loadu_ps(p9), b0);
+            b1 = _mm512_fmadd_ps(ramp1(g90, g91), _mm512_loadu_ps(p9 + 16), b1);
+          } else {
+            const __m512 g8 = _mm512_set1_ps(gl * tp.dg[8]), g9 = _mm512_set1_ps(gl * tp.dg[9]);
+            a0 = _mm512_fmadd_ps(g8, _mm512_loadu_ps(p8), a0);
+            a1 = _mm512_fmadd_ps(g8, _mm512_loadu_ps(p8 + 16), a1);
+            b0 = _mm512_fmadd_ps(g9, _mm512_loadu_ps(p9), b0);
+            b1 = _mm512_fmadd_ps(g9, _mm512_loadu_ps(p9 + 16), b1);
+          }
+        }
+        put(tp.mic, tp.delay, _mm512_add_ps(a0, b0), _mm512_add_ps(a1, b1));
+      }
+    }
+#else
+    // (the same, a sample at a time)
+    auto put = [&](int mic, int delay, const float* x, float g0, float g1) {
+      float* p = er[mic] + ((rpos_ + delay) & (kRing - 1));
+      const float d = (g1 - g0) / float(n);
+      for (int i = 0; i < n; ++i) p[i] += (g0 + d * float(i)) * x[i];
+    };
+    for (int s = 0; s < ns; ++s) {
+      const float gl = listenGain[s];
+      if (gl == 0) continue;
+      const float* ring = &ring_[size_t(s) * kSpan] + r0e;
+      if (!partFrom_.empty() && partFrom_[s + 1] > partFrom_[s]) {
+        const int nt = tapFrom_[s + 1] - tapFrom_[s];
+        const Tap* tap = &early_[tapFrom_[s]];
+        const bool moving = !pMove_.empty() && pMove_[s] == 2;
+        for (int j = partFrom_[s]; j < partFrom_[s + 1]; ++j) {
+          if (pquiet_[j] > 0) continue;
+          const float* pr = &pring_[size_t(j) * kSpan] + r0e;
+          const size_t q = size_t(pTap_[s] + (j - partFrom_[s]) * nt);
+          const int* dl = &pDelay_[q];
+          const float* gn = &pGain_[q];
+          for (int k = 0; k < nt; ++k) {
+            if (tap[k].scattered || !pass(tap[k])) continue;
+            const float b = gl * gn[k];
+            if (!moving) {
+              put(tap[k].mic, dl[k], pr, b, b);
+              continue;
+            }
+            const int d0 = pDelayFrom_[q + size_t(k)];
+            const float a = gl * pGainFrom_[q + size_t(k)];
+            if (d0 == dl[k]) {
+              put(tap[k].mic, dl[k], pr, a + (b - a) * kRo0, a + (b - a) * kRo1);
+            } else {
+              put(tap[k].mic, d0, pr, a * (1 - kRo0), a * (1 - kRo1));
+              put(tap[k].mic, dl[k], pr, b * kRo0, b * kRo1);
+            }
+          }
+        }
+        if (quiet_[s] == 0)
+          for (int k = 0; k < nt; ++k)
+            if (tap[k].scattered && pass(tap[k])) put(tap[k].mic, tap[k].delay, ring, gl * tap[k].gain, gl * tap[k].gain);
+        continue;
+      }
+      if (quiet_[s] > kEmitTail) continue;
+      const int nd = dips ? int(hasDip_[s]) : 0;
+      const float* dr = nd ? &dring_[size_t(kDirParts * s) * kSpan] + r0e : nullptr;
+      const float* ur = hasUp ? &upRing_[size_t(s) * kSpan] + r0e : nullptr;
+      const bool turning = nd == kDirParts && beamMove_[s] == 2;
+      for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
+        const Tap& tp = early_[k];
+        if (!pass(tp)) continue;
+        const float g = gl * tp.gain;
+        put(tp.mic, tp.delay, ring, g, g);
+        if (tp.up != 0 && ur) put(tp.mic, tp.delay, ur, g * tp.up, g * tp.up);
+        for (int c = 0; c < nd; ++c) {
+          const float t = gl * tp.dg[c];
+          if (c >= 8 && turning) {
+            const float f = gl * tp.dgFrom[c - 8];
+            put(tp.mic, tp.delay, dr + size_t(c) * kSpan, f + (t - f) * kRo0, f + (t - f) * kRo1);
+          } else {
+            put(tp.mic, tp.delay, dr + size_t(c) * kSpan, t, t);
+          }
+        }
+      }
+    }
+#endif
+    // (what arrives now: out of the microphones' rings, the places cleared for the next turn of the ring)
+    for (int m = 0; m < 2; ++m)
+      for (int i = 0; i < n; ++i) {
+        const int at = (r0e + i) & (kRing - 1);
+        float v = er[m][at];
+        er[m][at] = 0;
+        if (at < kBlock) {
+          v += er[m][kRing + at];
+          er[m][kRing + at] = 0;
+        }
+        e[m][i] += v;
+      }
+  } else {
   for (int s = 0; s < ns; ++s) {
     const float gl = listenGain[s];
     if (!heard(s) || gl == 0) continue;
@@ -1392,6 +1648,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     accFlush(A1, e[1]);
   }
 #endif
+  }  // (PJ_ROOM_EMIT 0)
   // The room microphones' direct sound and first reflections, already mixed to left and right.
   if (ambMics_ && kOut != 1)
     for (int s = 0; s < ns; ++s) {

@@ -205,6 +205,10 @@ class Room {
   // Each source's recent sound, for the direct paths and the reflections.
   static constexpr int kRing = 16384, kSpan = kRing + kBlock;  // (its first block again past its end)
   std::vector<float> ring_;     // [source][kSpan]
+  // (PJ_ROOM_EMIT: the early sound on its way to each microphone, [microphone][kSpan]: a source's block is added
+  // where it will arrive, each path at its delay ahead of now; a run past the ring's end stands in its last block
+  // and is folded to the start as it is read)
+  std::vector<float> eRing_;
   int rpos_ = 0;
   std::vector<int> dDelay_;     // between players: [to][from] samples
   std::vector<float> dGain_;
