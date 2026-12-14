@@ -3142,3 +3142,6 @@ sounded every 0.1 s; what is sent to the voice, PJ_SINGER_EXPR_TRACE=1). Found a
   practice's plain held note's (the baritone's A3 1.5 dB a dB for 1.9; with no squeeze at all his step is 6.7), which is
   what is left to find; and 37 of the baritone's 150 squeezed notes begun from silence did not sound (the mezzo's 1 of
   125), where the same squeeze inside a phrase sings.
+  A part of the practised correction (PJ_REG_SQ_LOSS 1 / 0.75 / 0.5 with those rows) is no better: the baritone's D3
+  +8.1 / +6.5 / +5.3, A3 +5.3 / +4.6 / +3.7, E4 +10.9 / +9.9 / +9.0, the mezzo's A3 +7.3 / +7.3 / +7.6, G4 +8.4 / +8.2 /
+  +8.0; the mean miss 1.6 / 1.9 / 2.1 dB. The low baritone needs all of it, his E4 about half.
