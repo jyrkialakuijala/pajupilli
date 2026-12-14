@@ -30,6 +30,18 @@ RHO, E_L, E_R, G_LR = 380.0, 11e9, 0.86e9, 0.70e9   # spruce (E_L, rho: Chabassi
 H_MID, H_EDGE = 0.009, 0.006    # thickness (m)
 RIB_SPACING, RIB_W, RIB_H, RIB_E, RIB_RHO = 0.125, 0.025, 0.025, 10e9, 400.0
 BRIDGE_W, BRIDGE_H, BRIDGE_E, BRIDGE_RHO = 0.036, 0.042, 12e9, 700.0
+# The bridge's section along it (the owner, 2026-12-14: "higher height and thickness for lower keys ... the
+# bridge should be lighter and narrower wood for high frequency and 2-3x thicker in the low end"), from the
+# Steinway D's measures the owner gave (this board is the D's: 2.74 m, the break at F2, key 21): the bass bridge
+# (on its maple apron, tall so that the wound strings cross over the tenor's) 32-38 mm wide at the cap and 55-68
+# mm over the board; the long bridge (laminated hard maple, a maple cap) 32-36 wide and 32-38 tall in the tenor
+# from F2, tapering to 25-28 wide and 26-32 tall at C8. Here (key: width, height, mm), linear between: the bass
+# bridge A0 36 x 66 to E2 (key 20) 33 x 57; the long bridge F2 (21) 35 x 37, C5 (52) 31 x 33, C8 26 x 28. Its
+# mass goes as width x height (A0's 3.3 x C8's), its bending stiffness as width x height^3 (19 x). None: one
+# section, BRIDGE_W x BRIDGE_H, as the other boards built with this tool have it (brightboard, dulcimerboard);
+# the grand's in main() below.
+BRIDGE_SECTION = None
+GRAND_BRIDGE_SECTION = ((1, 0.036, 0.066), (20, 0.033, 0.057), (21, 0.035, 0.037), (52, 0.031, 0.033), (88, 0.026, 0.028))
 Z_BRIDGE = 2500.0               # the bridge's impedance where the plate's resonances end (kg/s)
 ETA = 0.02                      # mean loss factor (Ege & Boutillon)
 N_MODES, N_TAIL, TAIL_TOP = 256, 96, 10000.0
@@ -78,6 +90,14 @@ def bridge_point(key):
     if key <= 20:
         return 0.30 + 0.72 * L, 0.26 + (key - 1) * 0.019
     return max(BRIDGE_MIN, L - min(0.07, 0.45 * L)), 0.22 + (key - 21) / 67 * 1.08
+
+
+def bridge_section(key):
+    """The bridge's width and height (m) under key 1..88 (fractional between keys)."""
+    if BRIDGE_SECTION is None:
+        return BRIDGE_W, BRIDGE_H
+    ks, ws, hs = zip(*BRIDGE_SECTION)
+    return float(np.interp(key, ks, ws)), float(np.interp(key, ks, hs))
 
 
 def bridge_line(keys):
@@ -159,19 +179,26 @@ def build():
     rib_cols = set(range(3, nu + 1, int(round(RIB_SPACING / D)))) if RIB_SPACING else set()
     rib_ei = RIB_E * RIB_W * RIB_H ** 3 / 6    # (glued to the board: stiffer than the bar alone)
     # The bridges: the grid points nearest their lines.
+    # (the bridge's mass by grid point (kg); along each line the key it stands under, the line's
+    # end past the last key as that key)
     on_bridge = {}
     for keys in BRIDGES:
         pts = bridge_line(keys)
+        kk = list(keys) + [list(keys)[-1]]
         for a in range(len(pts) - 1):
             (x0, y0), (x1, y1) = pts[a], pts[a + 1]
             steps = max(1, int(math.hypot(x1 - x0, y1 - y0) / (0.5 * D)))
             for t in range(steps):
                 x, y = x0 + (x1 - x0) * t / steps, y0 + (y1 - y0) * t / steps
+                bw, bh = bridge_section(kk[a] + (kk[a + 1] - kk[a]) * t / steps)
                 u, v = to_grain(x, y)
                 i, j = int(round((u - u0) / D + 0.5)) + 1, int(round((v - v0) / D + 0.5)) + 1
                 if idx[i, j] >= 0:
-                    on_bridge[(i, j)] = on_bridge.get((i, j), 0) + math.hypot(x1 - x0, y1 - y0) / steps
-    bridge_ei = BRIDGE_E * BRIDGE_W * BRIDGE_H ** 3 / 6
+                    on_bridge[(i, j)] = on_bridge.get((i, j), 0) + (BRIDGE_RHO * bw * bh
+                                                                    * math.hypot(x1 - x0, y1 - y0) / steps)
+    def bridge_ei(key):
+        bw, bh = bridge_section(key)
+        return BRIDGE_E * bw * bh ** 3 / 6
 
     def weights(x, y):
         u, v = to_grain(x, y)
@@ -185,6 +212,7 @@ def build():
     # the curvature at each step of D along the line, from the grid points around it.
     for keys in BRIDGES:
         pts = np.array(bridge_line(keys))
+        kk = np.array(list(keys) + [list(keys)[-1]], float)
         seg = np.hypot(*np.diff(pts, axis=0).T)
         along = np.concatenate([[0], np.cumsum(seg)])
         ss = np.arange(0, along[-1], D)
@@ -194,7 +222,7 @@ def build():
             for (x, y), c in ((line[a - 1], 1.0), (line[a], -2.0), (line[a + 1], 1.0)):
                 for i, j, w in weights(x, y):
                     st[(i, j)] = st.get((i, j), 0) + c * w / D ** 2
-            add([(i, j, w) for (i, j), w in st.items()], bridge_ei / D)
+            add([(i, j, w) for (i, j), w in st.items()], bridge_ei(float(np.interp(ss[a], along, kk))) / D)
     # The other bars (BARS) the same way, each its own section and wood; their mass along them.
     bar_mass = {}
     for line, bw, bh, be, brho in BARS:
@@ -230,7 +258,7 @@ def build():
                 if idx[i, j] >= 0:
                     M[idx[i, j]] += RIB_RHO * RIB_W * RIB_H * D
             if (i, j) in on_bridge:
-                M[idx[i, j]] += BRIDGE_RHO * BRIDGE_W * BRIDGE_H * on_bridge[(i, j)]
+                M[idx[i, j]] += on_bridge[(i, j)]
             add([(i - 1, j, 1 / D ** 2), (i, j, -2 / D ** 2), (i + 1, j, 1 / D ** 2)], dxx)
             add([(i, j - 1, 1 / D ** 2), (i, j, -2 / D ** 2), (i, j + 1, 1 / D ** 2)], dyy)
     for i in range(0, nu + 1):  # twist, at the cell corners
@@ -322,6 +350,11 @@ def tail(r):
         kern = np.exp(-0.5 * (np.arange(-20, 21) / reach) ** 2)
         smooth = np.convolve(noise, kern, 'valid')[:88]
         phi[:, k] = size * smooth / np.sqrt(np.mean(smooth ** 2))
+        if BRIDGE_SECTION is not None:
+            # (Z_BRIDGE fitted on the upper keys: each key's x its section's beam impedance over C7's: a beam's
+            # point impedance m' c_B, c_B = (EI / m')^(1/4) sqrt(w), goes as width x height^1.5)
+            zk = np.array([(lambda wh: wh[0] * wh[1] ** 1.5)(bridge_section(key)) for key in range(1, 89)])
+            phi[:, k] /= np.sqrt(zk / zk[75])
         # Its sound: a strip between two ribs (0.125 m x 0.6 m, 0.6 kg) radiating fully (above
         # the board's coincidence), as the air moved by the patches under the keys it belongs
         # to: volume velocity = c sqrt(2 pi S / M) / omega per unit of its motion, in all.
@@ -360,6 +393,8 @@ def conductance(f, phi, freqs, eta=ETA):
 
 def main():
     # (-set NAME=VALUE ...: a module constant changed for this run, e.g. -set EVEN_FROM=150)
+    global BRIDGE_SECTION
+    BRIDGE_SECTION = GRAND_BRIDGE_SECTION
     for i, a in enumerate(sys.argv):
         if a == '-set':
             name, val = sys.argv[i + 1].split('=', 1)
