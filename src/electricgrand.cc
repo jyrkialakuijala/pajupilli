@@ -257,7 +257,7 @@ void ElectricGrandCircuit::process(float in, float* left, float* right) {
     ph_ += 2 * M_PI * hz / fs_;
     if (ph_ > 2 * M_PI) ph_ -= 2 * M_PI;
   }
-  const double s = fastTanh(1.5 * std::sin(ph_)) / fastTanh(1.5);
+  const double s = tableTanh(1.5 * std::sin(ph_)) / tableTanh(1.5);
   // The LDR at full light ~11.8 k (each channel dips 8 dB with the depth
   // pot at 0), dark ~2 M; the depth pot in series (0 .. 67 k). Fitted to a
   // electric grand's tremolo at 0.92 Hz (two recordings, the L/R balance folded over

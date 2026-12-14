@@ -154,7 +154,7 @@ float SciFiModel::sample() {
       n.ic1 *= s;
       n.ic2 *= s;
     }
-    const double ping = fastTanh(1.2 * v1) * (1 / 1.2);
+    const double ping = tableTanh(1.2 * v1) * (1 / 1.2);
     out += (1 - n.mix) * fold + n.mix * ping;
     ++n.age;
     n.quiet = (n.pulsePos >= n.pulseLen && amp * std::min(1.0, n.z) <= 1e-5 && e < 1e-10) ? n.quiet + 1 : 0;

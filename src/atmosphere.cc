@@ -224,8 +224,8 @@ float AtmosphereModel::sample() {
       // lags it; the force goes as the flux squared: the current and, by the bias, its square.
       const double imax = rho * s.lim1, imax2 = octave * rho * s.lim2;
       if (imax > 1e-30 && n.amp > 1e-4) {
-        double cur = imax * fastTanh(s.g1 * s.bp1.run(pick) / imax);
-        if (imax2 > 1e-30) cur += imax2 * fastTanh(s.g2 * s.bp2.run(pick) / imax2);
+        double cur = imax * tableTanh(s.g1 * s.bp1.run(pick) / imax);
+        if (imax2 > 1e-30) cur += imax2 * tableTanh(s.g2 * s.bp2.run(pick) / imax2);
         s.coil += (cur - s.coil) * kc;
         s.drive = s.coil * (1 + kBias * s.coil / imax);
       } else {
