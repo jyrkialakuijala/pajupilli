@@ -17,6 +17,8 @@
 #include <immintrin.h>
 #endif
 
+extern char** environ;
+
 namespace pajupilli {
 
 // --- The build cache.
@@ -98,6 +100,23 @@ void storeBuildCache(const char* kind, const std::string& key, const std::string
   ok = std::fclose(f) == 0 && ok;
   if (ok) std::rename(tmp.c_str(), path.c_str());
   else std::remove(tmp.c_str());
+}
+
+std::string knobsKey() {
+  std::vector<std::string> env;
+  for (char** e = environ; *e; ++e)
+    if (std::strncmp(*e, "PJ_", 3) == 0) {
+      bool skip = false;
+      for (const char* k : {"PJ_ORGAN_THREADS=", "PJ_ORGAN_RENDER_THREADS=", "PJ_WIND_LOG=", "PJ_CALDBG=", "PJ_PLAY_THREADS=",
+                            "PJ_PLAY_LEAD=", "PJ_THREADS=", "PJ_VOICE_THREADS=", "PJ_PLAY_UNTIL=", "PJ_PLAY_TICK=",
+                            "PJ_KERNEL_TIME=", "PJ_TEMPO_SCALE=", "PJ_NOCAL="})
+        skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
+      if (!skip) env.emplace_back(*e);
+    }
+  std::sort(env.begin(), env.end());
+  std::string out;
+  for (const std::string& e : env) out += e + "\n";
+  return out;
 }
 
 namespace {

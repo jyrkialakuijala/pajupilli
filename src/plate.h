@@ -33,6 +33,9 @@ namespace pajupilli {
 // loaded as they were stored.
 bool loadBuildCache(const char* kind, const std::string& key, std::string* blob);
 void storeBuildCache(const char* kind, const std::string& key, const std::string& blob);
+// Every PJ_ knob set in the environment, sorted, as a part of such a key: for a build that reads knobs of its own
+// (all of them, but those that cannot touch a model: the threads, the logs, the timers, the file's tempo).
+std::string knobsKey();
 // (their bytes: numbers and vectors of numbers in turn)
 struct BlobOut {
   std::string s;

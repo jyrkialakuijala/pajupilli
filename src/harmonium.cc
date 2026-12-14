@@ -9,6 +9,7 @@
 #include <string>
 
 #include "knob.h"
+#include "plate.h"
 #include "detune.h"
 #include "rng.h"
 #include "vmath.h"
@@ -116,7 +117,21 @@ struct TuneTable {
 const TuneTable& tuneTable(double fs, Voicing v) {
   static TuneTable t[kVoicings];
   static std::once_flag once[kVoicings];
-  std::call_once(once[v], [&] { t[v].build(fs, v); });
+  std::call_once(once[v], [&] {
+    // (kept for the next run, src/plate.h's build cache: the table is 109 reeds each blown and timed twice, 0.6-0.9 s
+    // of every start; keyed on this binary, the rate and every knob set)
+    char head[64];
+    std::snprintf(head, sizeof head, "%a %d\n", fs, int(v));
+    const std::string key = head + knobsKey();
+    std::string blob;
+    TuneTable& tt = t[v];
+    if (loadBuildCache("harmoniumtune", key, &blob) && blob.size() == sizeof tt.r) {
+      std::memcpy(tt.r, blob.data(), sizeof tt.r);
+    } else {
+      t[v].build(fs, v);
+      storeBuildCache("harmoniumtune", key, std::string(reinterpret_cast<const char*>(tt.r), sizeof tt.r));
+    }
+  });
   return t[v];
 }
 

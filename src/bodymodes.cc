@@ -12,6 +12,7 @@
 
 #include "bassbody.h"
 #include "knob.h"
+#include "plate.h"
 
 namespace pajupilli {
 
@@ -818,6 +819,58 @@ std::shared_ptr<BodyModes> build(const BodyParams& P) {
 
 }  // namespace
 
+namespace {
+// A build kept for the next run (src/plate.h's build cache: ~/.cache/pajupilli/bodymodes-*.bin, keyed on this binary
+// and every input, the build's own knobs with them; PJ_NOCALCACHE: not on disk), loaded as it was stored: the same
+// bytes. A string section's twenty bodies, each its own wood, took 1.6 s of every start (the generalised
+// eigenproblem of each), most of a short note's or a test's time. Only the four designs' own tables (a body made
+// from another table is built each time: nothing names it).
+std::shared_ptr<const BodyModes> kept(const BodyParams& p) {
+  const BodyData* const designs[] = {&kBassBodyData, &kCelloBodyData, &kViolaBodyData, &kViolinBodyData};
+  int design = -1;
+  for (int i = 0; i < 4; ++i)
+    if (p.data == designs[i]) design = i;
+  if (design < 0) return build(p);
+  char key[512];
+  std::snprintf(key, sizeof key, "%d %a %a %a %a %a %a %a %d %d %a | %a %a %a %a %a", design, p.fs, double(p.rate), double(p.stiff),
+                double(p.air), double(p.plateK), double(p.airKs), double(p.postBehind), int(p.sides), int(p.plugs), double(p.holeK),
+                knob("PJ_BODY_TOL", 3e-3), knob("PJ_BODY_PRUNE", 1e-7), knob("PJ_BODY_B1_SPLIT", 4), knob("PJ_BODY_B1_SPREAD", 30),
+                knob("PJ_BODY_B1_WHICH", 3));
+  std::string blob;
+  if (loadBuildCache("bodymodes", key, &blob)) {
+    auto m = std::make_shared<BodyModes>();
+    BlobIn in{blob};
+    in.get(m->groups);
+    in.get(m->plug);
+    in.get(m->dPlug);
+    in.get(m->dOut);
+    in.get(m->qsPlug);
+    in.get(m->modes);
+    in.get(m->total);
+    in.get(m->d);
+    in.get(m->e);
+    in.get(m->ps);
+    in.get(m->qs);
+    if (in.ok && in.at == blob.size()) return m;
+  }
+  std::shared_ptr<BodyModes> m = build(p);
+  BlobOut o;
+  o.put(m->groups);
+  o.put(m->plug);
+  o.put(m->dPlug);
+  o.put(m->dOut);
+  o.put(m->qsPlug);
+  o.put(m->modes);
+  o.put(m->total);
+  o.put(m->d);
+  o.put(m->e);
+  o.put(m->ps);
+  o.put(m->qs);
+  storeBuildCache("bodymodes", key, o.s);
+  return m;
+}
+}  // namespace
+
 bool BodyParams::operator<(const BodyParams& o) const {
   return std::tie(data, fs, rate, stiff, air, plateK, airKs, postBehind, sides, plugs, holeK) <
          std::tie(o.data, o.fs, o.rate, o.stiff, o.air, o.plateK, o.airKs, o.postBehind, o.sides, o.plugs, o.holeK);
@@ -837,7 +890,7 @@ std::shared_ptr<const BodyModes> bodyModes(const BodyParams& p) {
   std::promise<std::shared_ptr<const BodyModes>> pr;
   cache.emplace(p, pr.get_future().share());
   lock.unlock();
-  std::shared_ptr<const BodyModes> m = build(p);
+  std::shared_ptr<const BodyModes> m = kept(p);
   pr.set_value(m);
   return m;
 }

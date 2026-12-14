@@ -9,6 +9,7 @@
 #include <mutex>
 
 #include "knob.h"
+#include "plate.h"
 #include "detune.h"
 #include "vmath.h"
 #include "maqam.h"
@@ -122,7 +123,21 @@ struct TuneTable {
 const TuneTable& tuneTable(double fs, bool bandoneon) {
   static TuneTable t[2];
   static std::once_flag once[2];
-  std::call_once(once[bandoneon], [&] { t[bandoneon].build(fs, bandoneon); });
+  std::call_once(once[bandoneon], [&] {
+    // (kept for the next run, src/plate.h's build cache: the table is 109 reeds each blown and timed twice, 0.6-0.9 s
+    // of every start; keyed on this binary, the rate and every knob set)
+    char head[64];
+    std::snprintf(head, sizeof head, "%a %d\n", fs, int(bandoneon));
+    const std::string key = head + knobsKey();
+    std::string blob;
+    TuneTable& tt = t[bandoneon];
+    if (loadBuildCache("accordiontune", key, &blob) && blob.size() == sizeof tt.r) {
+      std::memcpy(tt.r, blob.data(), sizeof tt.r);
+    } else {
+      t[bandoneon].build(fs, bandoneon);
+      storeBuildCache("accordiontune", key, std::string(reinterpret_cast<const char*>(tt.r), sizeof tt.r));
+    }
+  });
   return t[bandoneon];
 }
 
@@ -173,6 +188,20 @@ AccordionModel::AccordionModel(const Instrument& inst)
   if (ear) {
     earLock.lock();
     if (earFs[kind] != fs2_) earKept[kind].clear(), earFs[kind] = fs2_;
+  }
+  // (and kept for the next run, src/plate.h's build cache: the bandoneon's pairs took 0.4 s of every start)
+  bool earNew = false;
+  std::string earKey;
+  if (ear) {
+    char head[64];
+    std::snprintf(head, sizeof head, "%a %d\n", fs2_, kind);
+    earKey = head + knobsKey();
+    std::string blob;
+    if (earKept[kind].empty() && loadBuildCache("accordionear", earKey, &blob)) {
+      BlobIn in{blob};
+      in.get(earKept[kind]);
+      if (!in.ok) earKept[kind].clear();
+    }
   }
   keys_.resize(kHi - kLo + 1);
   for (int m = kLo; m <= kHi; ++m) {
@@ -228,6 +257,7 @@ AccordionModel::AccordionModel(const Instrument& inst)
           if (kept[at] == 0) {
             const double got = speakingHz(r, fs2_, tuneP);
             kept[at] = got > 0 ? r.ratio() * want / got : r.ratio();
+            earNew = true;
           }
           r.tune(kept[at]);
           if (si == 0) first[dir] = want;
@@ -236,6 +266,11 @@ AccordionModel::AccordionModel(const Instrument& inst)
         k.group.push_back(s.cass ? 1 : 0);
       }
     k.pan = m < 48 && !bandoneon_ ? -0.5f : bandoneon_ ? float(std::clamp((m - 66) / 30.0, -0.5, 0.5)) : 0.3f;
+  }
+  if (earNew) {
+    BlobOut o;
+    o.put(earKept[kind]);
+    storeBuildCache("accordionear", earKey, o.s);
   }
   // The radiation (research/free_reeds.md §3.2): the cassotto lowers the
   // highs (two poles at ~1.4 kHz), the grille and the box the very top; on
