@@ -3167,3 +3167,21 @@ first note, each followed by a short note on F3. Two things:
   the owner, "you got it right, now it works !!! B2 is best (newrows)". Taken up: the baritone's and the mezzo's rows
   practised in the mix are the table's (the mezzo's by measurement only), the practice is in the mix by default
   (PJ_SINGER_DYN_MIX 1), and the other six voices are being practised so.
+- The other six voices practised in the mix the same day (tenor, soprano, bass, contralto, countertenor, profondo; 90
+  minutes on one core) and joined. Two faults the first two voices' rows already had, found on singing each voice
+  and mended:
+  - Keys not sung in the practice. A held note begun from silence did not set the folds going at the usual breath
+    on the soprano's C#5 and D5 and the countertenor's E3 to F#3; one outlying pitch at the usual breath (the
+    baritone's and the bass's F2, the profondo's E2 and A2) put a whole row's pitches 15 to 25 c off. Either way the
+    key's soft limit (PJ_SINGER_DYN_FLOOR_C) came at the top of the ladder: the baritone's F2 sung at a breath of 2.2
+    whatever was asked (piano -15.0, forte -16.8 dB), the soprano's D5 at 3.0. tools/singerdynfix.py, run after a
+    practice: a row's pitches against the median of its sounding steps, a row with no sound at the usual breath
+    drawn between its neighbours. The baritone's F2 now +8.4 dB from piano to forte, the soprano's D5 +8.3.
+  - The soft limit was looked for from the ladder's top down, so a key whose pitch moves only at the loudest steps
+    (the countertenor's D#5) had it at the top too; now from the usual breath down (PJ_SINGER_DYN_FLOOR_TOP=1: as
+    before). The countertenor's G4 from piano to forte +3.7 -> +6.3 dB.
+  - The 8.7 dB step with the new rows: tenor A3 +6.5, bass D3 +7.4, soprano G4 +9.1, contralto A3 +8.6,
+    countertenor G4 +6.3, profondo D3 +5.2 (the rows before: +7.8, +11.1, +10.8, +11.9, +9.5, +11.6), the pitch
+    within 9 c; the baritone, the mezzo and Gute Nacht's passage as they were.
+  - Left: the countertenor's F3 does not sound in a phrase either, with these rows or the ones before (-88 dB): the
+    voice itself, low in his thin mechanism.

@@ -4176,7 +4176,14 @@ double dynPress(const std::vector<const SingerDynRow*>& rows, double key, double
   static const double kFloorC = knobD("PJ_SINGER_DYN_FLOOR_C", 15);
   for (const SingerDynRow* r : rows) {
     if (std::fabs(r->key - key) > 1.01) continue;
+    // (looked for from the usual breath down, the step nearest 1, not from the ladder's top: a key whose pitch
+    // moves at the loudest steps (a countertenor's D#5 29 and 62 c flat at the two top ones) had its soft limit put
+    // at the top of the ladder, and was sung at the most breath whatever was asked. PJ_SINGER_DYN_FLOOR_TOP=1: as before.)
+    static const bool kFloorTop = knobD("PJ_SINGER_DYN_FLOOR_TOP", 0) > 0;
     int k = kSingerDynSteps - 1;
+    if (!kFloorTop)
+      for (int q = 0; q < kSingerDynSteps; ++q)
+        if (std::fabs(std::log(r->press[q])) < std::fabs(std::log(r->press[k]))) k = q;
     while (k > 0 && std::fabs(r->cents[k - 1]) <= kFloorC) --k;
     lo = std::max(lo, 1.17 * r->press[k]);  // (half a step of the ladder over it: at the step itself a note may still waver)
   }
