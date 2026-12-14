@@ -26,10 +26,13 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
+#include "plate.h"
 #include "rng.h"
 #include "vmath.h"
 
@@ -130,9 +133,42 @@ class OrganRoom {
     for (int m = 0; m < 2; ++m) ps[m].resize(srcs_.size());
     double rmin = 1e9;
     std::vector<double> r1, r2;
+    // (every pipe's paths kept for the next run, src/plate.h's build cache: the walls' images and the edges' detours
+    // of a few thousand pipes were 0.5 s of every start; keyed on this binary and every number that goes into
+    // paths(), loaded as stored; 16 MB for the whole organ)
+    const std::string key = pathsKey(mouths);
+    std::string blob;
+    bool have = false;
+    if (loadBuildCache("organpaths", key, &blob)) {
+      BlobIn in{blob};
+      for (size_t i = 0; i < srcs_.size() && in.ok; ++i)
+        for (int m = 0; m < 2; ++m) {
+          uint64_t n = 0;
+          in.get(n);
+          if (!in.ok || n > 100000) { in.ok = false; break; }
+          ps[m][i].resize(n);
+          for (Path& q : ps[m][i]) {
+            in.get(q.r); in.get(q.order); in.get(q.reflDb); in.get(q.firstDir); in.get(q.arriveFrom);
+            in.get(q.shadow); in.get(q.diffDb); in.get(q.side);
+          }
+        }
+      have = in.ok && in.at == blob.size();
+    }
+    if (!have) {
+      BlobOut o;
+      for (size_t i = 0; i < srcs_.size(); ++i)
+        for (int m = 0; m < 2; ++m) {
+          ps[m][i] = srcs_[i].alias >= 0 ? ps[m][srcs_[i].alias] : paths(srcs_[i], lis_.mic[m]);
+          o.put(uint64_t(ps[m][i].size()));
+          for (const Path& q : ps[m][i]) {
+            o.put(q.r); o.put(q.order); o.put(q.reflDb); o.put(q.firstDir); o.put(q.arriveFrom);
+            o.put(q.shadow); o.put(q.diffDb); o.put(q.side);
+          }
+        }
+      storeBuildCache("organpaths", key, o.s);
+    }
     for (size_t i = 0; i < srcs_.size(); ++i)
       for (int m = 0; m < 2; ++m) {
-        ps[m][i] = srcs_[i].alias >= 0 ? ps[m][srcs_[i].alias] : paths(srcs_[i], lis_.mic[m]);
         for (const Path& p : ps[m][i]) {
           rmin = std::min(rmin, p.r);
           if (int(i) < mouths && m == 0) (p.order == 1 ? r1 : p.order == 2 ? r2 : r0_).push_back(p.r);
@@ -540,6 +576,38 @@ class OrganRoom {
   int cls(const Path& p) const { return p.order == 0 ? 0 : p.order == 1 ? (p.r < rSplit_[1] ? 1 : 2) : (p.r < rSplit_[2] ? 3 : 4); }
 
   // Every valid path from a source to a microphone, to second order.
+  // Everything paths() reads, number by number (no padding), folded to two 64-bit sums (FNV-1a, two offsets):
+  // the key of the kept paths.
+  std::string pathsKey(int mouths) const {
+    uint64_t h[2] = {1469598103934665603ull, 0x9ae16a3b2f90404full};
+    auto mix = [&h](const void* d, size_t n) {
+      for (size_t i = 0; i < n; ++i)
+        for (uint64_t& x : h) x = (x ^ static_cast<const unsigned char*>(d)[i]) * 1099511628211ull;
+      h[1] = (h[1] << 7) | (h[1] >> 57);
+    };
+    auto num = [&mix](double v) { mix(&v, sizeof v); };
+    auto v3 = [&num](const V3& v) { num(v.x), num(v.y), num(v.z); };
+    auto plane = [&](const Plane& q) {
+      num(q.axis), num(q.at), num(q.reflDb), num(q.finite);
+      for (int k = 0; k < 3; ++k) num(q.lo[k]), num(q.hi[k]);
+    };
+    num(fs_), num(mouths), num(lis_.pattern);
+    for (int m = 0; m < 2; ++m) v3(lis_.mic[m]), v3(lis_.axis[m]);
+    num(double(planes_.size()));
+    for (const Plane& q : planes_) plane(q);
+    v3(gallery_.lo), v3(gallery_.hi);
+    num(double(cases_.size()));
+    for (const Case& c : cases_) v3(c.box.lo), v3(c.box.hi), num(c.apLoY), num(c.apHiY), num(c.backZ), num(c.shadowOnly);
+    num(double(srcs_.size()));
+    for (const Source& q : srcs_) {
+      v3(q.at), num(q.caseId), num(q.hasBack);
+      if (q.hasBack) plane(q.back);
+      num(q.occl), num(q.dirDark), num(q.set), num(q.hz), num(q.alias), v3(q.aim), num(q.lobe);
+    }
+    char hex[40];
+    std::snprintf(hex, sizeof hex, "%016llx%016llx\n", static_cast<unsigned long long>(h[0]), static_cast<unsigned long long>(h[1]));
+    return hex;  // (paths() reads no knob of its own: the two of this file are finish()'s)
+  }
   std::vector<Path> paths(const Source& s, V3 mic) const {
     std::vector<Plane> planes = planes_;
     if (s.hasBack) planes.push_back(s.back);
