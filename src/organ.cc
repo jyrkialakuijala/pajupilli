@@ -1336,6 +1336,10 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
     }
   encPipes_.assign(enc_.size(), {});
   encActive_.assign(enc_.size(), {});
+  encWatch_.assign(enc_.size(), {});
+  encWatchAll_.assign(enc_.size(), 1);
+  encWatchNew_.assign(enc_.size(), 0);
+  for (Pipe& pp : pipes_) pp.watched = false;
   for (int i = 0; i < int(pipes_.size()); ++i) encPipes_[pipes_[i].enc].push_back(i);
   encOut_.assign(enc_.size(), {});
   if (enc_[0].spread()) encRest_.assign(enc_.size(), {});
@@ -2293,6 +2297,7 @@ void OrganModel::refreshKeys() {
         pp.keyed = want;
         if (want) headStart(pp);
         want ? pp.p.open(moveSecs_ > 0 ? moveSecs_ : palletOpen_[pp.div][m]) : pp.p.close(moveSecs_ > 0 ? moveSecs_ : palletClose_[pp.div][m]);
+        if (want) watch(i);
       }
     }
     octHeld_[m] = oct;
@@ -2308,6 +2313,7 @@ void OrganModel::refreshKeys() {
         pp.keyed = want;
         if (want) headStart(pp);
         want ? pp.p.open(moveSecs_ > 0 ? moveSecs_ : palletOpen_[pp.div][m]) : pp.p.close(moveSecs_ > 0 ? moveSecs_ : palletClose_[pp.div][m]);
+        if (want) watch(i);
       }
     }
     if (kPedalOn) pedalOn_[m] = ped;
@@ -2403,8 +2409,17 @@ void OrganModel::setSwell(double s) {
 }
 
 bool OrganModel::asleep() const {
-  for (const Pipe& p : pipes_)
-    if (p.p.awake()) return false;
+  // (an awake pipe is on its enclosure's watch list, once the list has been through a block: watch(), renderEnclosure)
+  bool listed = !encWatch_.empty();
+  for (char all : encWatchAll_) listed = listed && !all;
+  if (listed) {
+    for (const std::vector<int>& w : encWatch_)
+      for (int i : w)
+        if (pipes_[i].p.awake()) return false;
+  } else {
+    for (const Pipe& p : pipes_)
+      if (p.p.awake()) return false;
+  }
   for (const Enclosure& e : enc_)
     if (!e.quiet()) return false;
   return true;
@@ -2549,8 +2564,8 @@ void OrganModel::buildPaths() {
 // filters (the swell's rings through its shutters).
 void OrganModel::scatterPaths(int mic) {
   PJ_KERNEL_TIME("OrganModel::scatterPaths");
-  for (const Pipe& pp : pipes_) {
-    if (!pp.live) continue;
+  for (int i : liveNow_) {
+    const Pipe& pp = pipes_[i];
     nave_.scatter(pp.rsrc, mic, pp.blk);
     if (pp.rtop >= 0) nave_.scatter(pp.rtop, mic, pp.blkTop);
     if (pp.puffLive) nave_.scatter(pp.rpuff, mic, pp.blkPuff);
@@ -2648,13 +2663,26 @@ void OrganModel::renderEnclosure(int e) {
   demand.fill(0);
   std::vector<int>& active = encActive_[e];
   active.clear();
-  for (int i : encPipes_[e]) {
+  std::vector<int>& watched = encWatch_[e];
+  if (encWatchAll_[e]) {
+    watched = encPipes_[e];
+    for (int i : watched) pipes_[i].watched = true;
+    encWatchAll_[e] = 0;
+  } else if (encWatchNew_[e]) {
+    std::sort(watched.begin(), watched.end());
+  }
+  encWatchNew_[e] = 0;
+  size_t kept = 0;
+  for (size_t w = 0; w < watched.size(); ++w) {
+    const int i = watched[w];
     Pipe& pp = pipes_[i];
     pp.live = false;
     pp.puffLive = false;
     if (pp.p.awake()) {
       active.push_back(i);
+      watched[kept++] = i;
     } else {
+      pp.watched = false;
       pp.y = 0;
       std::memset(pp.blk, 0, sizeof pp.blk);
       std::memset(pp.blkTop, 0, sizeof pp.blkTop);
@@ -2666,6 +2694,7 @@ void OrganModel::renderEnclosure(int e) {
       }
     }
   }
+  watched.resize(kept);
   if (puffPaths_) zoneNow_[e].fill(0.0f);
   if (active.empty() && enc.quiet()) {
     encOut_[e].fill(0.0f);
@@ -3105,6 +3134,11 @@ void OrganModel::renderBlock() {
       nave_.setShutter(k, sw.shutterA(), sw.shutterGain(), sw.leak());
     }
     const bool late = naveOn_ && room_;  // (its own nave: a third job)
+    liveNow_.clear();
+    for (const std::vector<int>& act : encActive_)
+      for (int i : act)
+        if (pipes_[i].live) liveNow_.push_back(i);
+    std::sort(liveNow_.begin(), liveNow_.end());
     if (pool_) {
       pool_->run(late ? 3 : 2, [this](int m) { m < 2 ? scatterPaths(m) : runNave(); });
     } else if (sharedPool_) {

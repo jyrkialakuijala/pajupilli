@@ -186,6 +186,7 @@ class OrganModel : public Tube {
     int rsrc = -1, rtop = -1;
     float blk[16] = {}, blkTop[16] = {};
     bool live = false;
+    bool watched = false;  // (in its enclosure's encWatch_: awake, or not yet found asleep and cleared)
     // (its attack's puff, out of its own mouth the way that mouth faces: PJ_ORGAN_PUFFPATH)
     int rpuff = -1;
     float blkPuff[16] = {};
@@ -379,6 +380,19 @@ class OrganModel : public Tube {
   void renderBlock();
   void renderEnclosure(int e);
   std::vector<std::vector<int>> encPipes_, encActive_;
+  // The pipes a block looks at: those awake and those whose key just went down (watch()), in the pipes' order; a pipe
+  // found asleep is cleared once and leaves the list (a walk over every pipe of the organ each block, 2.5 kB apart,
+  // was most of a block's time). encWatchAll_: the list is every pipe of the enclosure (the first block).
+  std::vector<std::vector<int>> encWatch_;
+  std::vector<char> encWatchAll_, encWatchNew_;
+  std::vector<int> liveNow_;  // (the pipes that sounded in this block, in the pipes' order: scatterPaths)
+  void watch(int i) {
+    Pipe& pp = pipes_[i];
+    if (pp.watched || encWatch_.empty()) return;
+    pp.watched = true;
+    encWatch_[pp.enc].push_back(i);
+    encWatchNew_[pp.enc] = 1;
+  }
   std::vector<std::array<float, kBlock>> encOut_;
   std::vector<std::array<double, 4>> encDemand_;
   float church_[kBlock] = {}, windNow_[4] = {1, 1, 1, 1};
