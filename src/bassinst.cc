@@ -1436,6 +1436,18 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
 //     the string not pinned dull under it (Bass::setFingerEase): the ring's high partials die slower, its pitch as it
 //     was.
 // Open strings and harmonics have no finger: none of it acts on them.
+// What the owner heard in it ("sometimes there were intonation inaccuracies and wobbling", 2026-12-13), and after:
+//   - PJ_RELEASE_BIASREST (1): with the roll on, the widened half of the vibrato takes only what the roll does not;
+//     before, the roll took the rest of the widening, so the widening moved nothing and only made the vibrato
+//     lopsided (the upper half to twice the lower, +25 against -10 c on the low notes).
+//   - PJ_RELEASE_GUESS (1: as before): a key the player has not let go yet in the piece guessed only that share ahead
+//     of the ear. Measured (tools/releasedrift.py, every key a first time): 0.5 took the cello's D5 v120 from +4.9 to
+//     +3.4 c but left its low octave 0.7 c flatter (mean |fall| 3.5 -> 4.2 c): left at 1. The roll's first guesses
+//     on the high notes are small (the bowed note +2 c over the finger, its ring +0.5): D5's and C5's single draws
+//     moved by the bowed string's chaos and by the ear's misreadings (PJ_BOW_PITCH_EAR_MATCH: C5 v120 -4.4 -> 0.0).
+//   - PJ_RELEASE_VIBNARROW (0: off): the vibrato after the bow narrowing with the ring's amplitude (to that power),
+//     besides PJ_STRING_VIB_AFTER's time; measured no better (the string's energy stays up until its finger damps it).
+//   - the ear's own misreadings under the bow (intone: PJ_BOW_PITCH_EAR_REACH, PJ_BOW_PITCH_EAR_MATCH).
 static bool relHand() {
   static const bool k = knob("PJ_RELEASE_HAND", 1) > 0;
   return k;
@@ -1556,33 +1568,59 @@ double BowPlayer::releaseRing(int s, double own, double amp, double bdt) {
     // leaves the string's slips stumble), and takes over ~30 .. 100 ms later; ~0.15 .. 0.3 s in, the pull heard is
     // kept for the next time; the hand ~30 ms behind, 20 c at most)
     const int k = std::clamp(r.key, 0, 127);
-    const double ahead = (r.bow - r.stiff - ringOwn_[k]) * (1 - std::exp(-offT_[s] / 0.04));
+    // (a key not let go before this render: the hand's guess is only that share of it, PJ_RELEASE_GUESS; 1: all of it)
+    static const double kGuess = std::clamp(knob("PJ_RELEASE_GUESS", 1), 0.0, 1.0);
+    const double ahead = (ringSeen_[k] ? 1.0 : kGuess) * (r.bow - r.stiff - ringOwn_[k]) * (1 - std::exp(-offT_[s] / 0.04));
     const double ear = std::clamp((offT_[s] - r.ringRise - 0.03) / 0.07, 0.0, 1.0);
     // (a cent or two is not chased: x^3 / (x^2 + 2^2), the most of a larger fall)
     const double x = ahead + ear * (r.bow - r.heardC - ahead), to = x * x * x / (x * x + 4);
     r.drift += (1 - std::exp(-bdt / 0.03)) * (std::clamp(to, -20.0, 20.0) - r.drift);
+    r.rest += (1 - std::exp(-bdt / 0.03)) * (to - std::clamp(to, -20.0, 20.0) - r.rest);  // (what the roll cannot take)
     if (offT_[s] > 0.15 && offT_[s] < 0.3) r.own += r.heardC * bdt / 0.15;
     else if (offT_[s] >= 0.3 && offT_[s] - bdt < 0.3) {
       ringOwn_[k] = std::clamp(r.own - r.stiff, -30.0, 30.0);
+      ringSeen_[k] = true;
       static const bool kLog = std::getenv("PJ_RELEASE_LOG") != nullptr;  // (tests)
       if (kLog) std::fprintf(stderr, "release ring: key %d string %d bowed %+.2f c ring %+.2f c (stiffness %+.2f)\n", r.key, s, r.bow, r.own, r.stiff);
     }
   }
+  // (PJ_RELEASE_BIASREST, 1: with the roll on, the vibrato is widened only for what the roll does not take (its share
+  // left by PJ_RELEASE_ROLL under 1, and past its 20 c); the roll moves the centre and the vibrato stays even. Before
+  // (0), the roll took what the widening did not, so the widening only made the vibrato lopsided round the same centre:
+  // the cello's F2 and A2 rings' upper half twice their lower (+25 c against -10), heard as a wobble)
+  static const bool kRest = knob("PJ_RELEASE_BIASREST", 1) > 0;
+  const bool rest = kRest && relRoll() > 0;
+  const double want = rest ? (1 - relRoll()) * r.drift + r.rest : r.drift;
   double bias = 0;
   if (relBias() > 0 && amp > 0.5) {
-    bias = relBias() * std::copysign(std::min(std::fabs(r.drift), amp / M_PI), r.drift);
-    if (own * r.drift > 0) own *= 1 + M_PI * std::fabs(bias) / amp;
+    bias = relBias() * std::copysign(std::min(std::fabs(want), amp / M_PI), want);
+    if (own * want > 0) own *= 1 + M_PI * std::fabs(bias) / amp;
   }
   if (relEase() > 0) b.setFingerEase(s, r.ease + w * (relEase() - r.ease));
   const double base = relHand() ? aimBase_[s] + r.ringTone + own : r.ringBend;
-  return base + relRoll() * (r.drift - bias);
+  return base + relRoll() * (rest ? r.drift : r.drift - bias);
+}
+
+// (the hand's vibrato narrowing as the ring dies, PJ_RELEASE_VIBNARROW: the ring's amplitude against the bow's leaving,
+// its first modes' energy, to that power; 1 with the knob 0)
+double BowPlayer::ringNarrow(int s) const {
+  static const double k = std::clamp(knob("PJ_RELEASE_VIBNARROW", 0), 0.0, 2.0);
+  const Release& r = rel_[s];
+  if (k <= 0 || r.e0 <= 0) return 1.0;
+  constexpr int K = Release::kModes;
+  float zr[2 * K], zi[2 * K], w[2 * K];
+  m_.bass().modes(s, K, zr, zi, w);
+  double e = 0;
+  for (int i = 0; i < 2 * K; ++i)
+    if (w[i] > 0) e += double(zr[i]) * zr[i] + double(zi[i]) * zi[i];
+  return std::min(1.0, std::pow(e / r.e0, 0.5 * k));
 }
 
 void BowPlayer::lift(int s) {
   Bass& b = m_.bass();
   if (on_[s] && releaseOn()) {  // (what the bow leaves: the ear's finger, the bend as it was, the bow's time to leave)
     Release& r = rel_[s];
-    r.drift = r.own = 0;
+    r.drift = r.own = r.rest = 0;
     {  // (the ring's overtones each at its own: as tuned, against that many times the fundamental, by their energy now)
       constexpr int K = Release::kModes;
       float zr[2 * K], zi[2 * K], w[2 * K];
@@ -1594,6 +1632,7 @@ void BowPlayer::lift(int s) {
           if (w[d * K] > 0 && w[d * K + i] > 0) num += e * 1200 * std::log2(w[d * K + i] / ((i + 1) * double(w[d * K]))), den += e;
         }
       r.stiff = den > 0 ? num / den : 0.0;
+      r.e0 = den;
     }
     r.ringTone = tone_[s];
     r.ringRise = std::clamp(0.7 * release_, 0.015, 0.4);
@@ -2122,7 +2161,10 @@ static double reCatchT(const Bass& b) {
 // listen) over PJ_BOW_PITCH_EAR_WIN (0.25 s), from PJ_BOW_PITCH_EAR_FROM (0.3 s) after the key and 0.15 s after a
 // turn of the bow, again and again while the note lasts; against what the hand meant (the note, the band's tuning by
 // ear, the vibrato's and the tremor's mean over the same time); the finger moved PJ_BOW_PITCH_EAR_GAIN (0.8) of the
-// way, over 60 ms. Trusted only caught once a period (the rate within 50 c of the aim) and within 30 c; at most 25 c.
+// way, over 60 ms. Trusted only caught once a period (the rate within 50 c of the aim) and within PJ_BOW_PITCH_EAR_REACH
+// (50 c; 30 before 2026-12-13); the finger at most 5 c less (45 c). Loud low notes go that far: the cello's D2 at v115
+// sounded 33 .. 36 c sharp, E2 at v100 .. 115 14 .. 19 c (the finger rolled back 14 .. 19 c), and with a 30 c trust
+// the D2 was never heard and stayed sharp through its note.
 // The next note on the string starts half the last correction there (the hand knows the instrument). Not on an open
 // string or a harmonic, nor while the string is one of a double stop (tunePure's), nor on the contrabass (the
 // ensemble's ear is not its either, PJ_STRING_EAR_BASS).
@@ -2130,6 +2172,9 @@ void BowPlayer::intone(double bdt) {
   static const double kEar = knob("PJ_BOW_PITCH_EAR", -1), kFrom = knob("PJ_BOW_PITCH_EAR_FROM", 0.3),
                       kWin = knob("PJ_BOW_PITCH_EAR_WIN", 0.25), kGain = knob("PJ_BOW_PITCH_EAR_GAIN", 0.8);
   static const bool kBassToo = knob("PJ_STRING_EAR_BASS", 0) > 0;
+  // (how far off the ear trusts what it hears, and the finger goes 5 c less far: PJ_BOW_PITCH_EAR_REACH, 50 c; 0 or
+  // 30: as before, when the cello's D2 at v115 sounded 33 .. 36 c sharp all through and was not heard, 2026-12-13)
+  static const double kReach = knob("PJ_BOW_PITCH_EAR_REACH", 50), reach = kReach > 0 ? std::clamp(kReach, 10.0, 90.0) : 30.0;
   const Bass& b = m_.bass();
   const double kOn = kEar >= 0 ? kEar : b.bowNew() ? 1 : 0;  // (by default with the bands' set: BassSpec::bowNew)
   const bool bass = std::strcmp(inst_.name, "contrabass") == 0 && !kBassToo;
@@ -2147,6 +2192,7 @@ void BowPlayer::intone(double bdt) {
       tone_[s] = toneTo_[s] = 0.5 * toneMem_[s];
       toneT_[s] = -kFrom;
       toneAim_[s] = toneAimN_[s] = 0;
+      for (double& v : toneAimW_[s]) v = 0;
       for (double& v : toneReg_[s]) v = 0;
       toneRel_[s] = b.releases(s);
     }
@@ -2155,6 +2201,7 @@ void BowPlayer::intone(double bdt) {
     if ((ds_[s] && nds >= 2) || sinceTurn_ < 0.15) {  // (not listening: start again)
       toneT_[s] = std::min(toneT_[s], 0.0);
       toneAim_[s] = toneAimN_[s] = 0;
+      for (double& v : toneAimW_[s]) v = 0;
       for (double& v : toneReg_[s]) v = 0;
       toneRel_[s] = r;
       continue;
@@ -2168,20 +2215,39 @@ void BowPlayer::intone(double bdt) {
     for (unsigned k = toneRel_[s]; k != r; ++k) g[0] += 1, g[1] += toneT_[s], g[2] += g[0] - 1, g[3] += toneT_[s] * toneT_[s], g[4] += toneT_[s] * (g[0] - 1);
     toneRel_[s] = r;
     toneAim_[s] += aimCents_[s], toneAimN_[s] += 1;
+    {
+      double* a = toneAimW_[s];
+      const double t = toneT_[s];
+      a[0] += aimCents_[s] * t, a[1] += aimCents_[s] * t * t, a[2] += t, a[3] += t * t;
+    }
     if (toneT_[s] < kWin) continue;
     const double den = g[0] * g[3] - g[1] * g[1];
     const double f = g[0] >= 8 && den > 0 ? (g[0] * g[4] - g[1] * g[2]) / den : 0;
     const BassSpec& sp = b.spec();
     const int semis = key_[s] - open_[s];
     const double et = semis + sp.openFlat[s] + (keyCents(sp.open[s] + semis) - keyCents(sp.open[s])) / 100;
-    const double aim = sp.strings[s].f0 * std::exp2(et / 12 + toneAim_[s] / std::max(1.0, toneAimN_[s]) / 1200);
+    // (what the hand meant, as the ear hears it: the line through the releases weighs the time t of the window T as
+    // t (T - t), most in its middle; a plain mean of the hand's aim against that read a wide vibrato's part-periods as
+    // a mistuning, up to 14 c on the cello's E5 (+-40 c of vibrato, the aim's window mean 655 .. 663 Hz): the finger
+    // rolled 12 c flat by it at the note's end and the ring kept it. PJ_BOW_PITCH_EAR_MATCH (1; 0: the plain mean)
+    static const bool kMatch = knob("PJ_BOW_PITCH_EAR_MATCH", 1) > 0;
+    const double* aw = toneAimW_[s];
+    const double T = toneT_[s], wsum = T * aw[2] - aw[3];
+    const double aimC = kMatch && wsum > 1e-9 ? (T * aw[0] - aw[1]) / wsum : toneAim_[s] / std::max(1.0, toneAimN_[s]);
+    const double aim = sp.strings[s].f0 * std::exp2(et / 12 + aimC / 1200);
     const double dev = f > 0 ? 1200 * std::log2(f / aim) - tone_[s] : 1e9;  // (what the finger's own placing gives)
-    if (std::fabs(dev + tone_[s]) < 30)
-      toneTo_[s] = std::clamp(toneTo_[s] - kGain * (dev + toneTo_[s]), -25.0, 25.0);
+    // (past the old trust, 30 c, a step at most as large as it allowed: a loud note's first window can read its
+    // attack, the cello's D2 at v110 +41.5 c where it then sat +24 c over the finger; with a full step it was rolled
+    // 10 c past)
+    if (std::fabs(dev + tone_[s]) < reach) {
+      const double err = dev + toneTo_[s], step = reach > 30 ? std::clamp(err, -30.0, 30.0) : err;
+      toneTo_[s] = std::clamp(toneTo_[s] - kGain * step, 5.0 - reach, reach - 5.0);
+    }
     static const bool kLog = std::getenv("PJ_BOW_PITCH_EAR_LOG") != nullptr;
     if (kLog) std::fprintf(stderr, "intone: string %d key %d heard %.2f Hz aim %.2f Hz (%+.1f c), finger %+.1f c\n", s, key_[s], f, aim, dev + tone_[s], toneTo_[s]);
     toneT_[s] = 0;
     toneAim_[s] = toneAimN_[s] = 0;
+    for (double& v : toneAimW_[s]) v = 0;
     for (double& v : toneReg_[s]) v = 0;
   }
 }
@@ -2894,7 +2960,7 @@ void BowPlayer::render(float* out, int n) {
           if (finger) {
             const bool shake = kAfter > 0 && handVib_[s] > 0 && offT_[s] < 5 * kAfter;
             const double amp = shake ? kVibOwn * b.spec().vibNat * std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s))) *
-                                           vib_.depthMul * handVib_[s] * std::exp(-offT_[s] / kAfter) : 0.0;
+                                           vib_.depthMul * handVib_[s] * std::min(std::exp(-offT_[s] / kAfter), ringNarrow(s)) : 0.0;
             b.bend(s, releaseRing(s, shake ? amp / vib_.depthMul * vib : 0.0, amp, bdt));
           } else {
             rel_[s].listen = false;  // (the finger off: nothing to roll, the ear off the string)

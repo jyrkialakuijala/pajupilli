@@ -442,13 +442,17 @@ class BowPlayer : public BassPlayer {
     float zr[2 * kModes] = {}, zi[2 * kModes] = {};
     double c[2 * kModes] = {}, p[2 * kModes] = {}, heardC = 0, span = 0;
     double bow = 0, forcePk = 0, ease = 0, drift = 0, own = 0, stiff = 0, ringTone = 0, ringBend = 0, ringRise = 0.02;
+    double rest = 0;  // (the roll's target past its reach, cents: PJ_RELEASE_BIASREST)
+    double e0 = 0;  // (the first modes' energy as the bow left: the ring's level against it, PJ_RELEASE_VIBNARROW)
   };
   Release rel_[4];
   double ringOwn_[128] = {};  // (how the bridge and the body pulled each key's ring the last time it was let go, cents)
+  bool ringSeen_[128] = {};  // (and whether it has been heard yet: PJ_RELEASE_GUESS)
   void releaseTrack(int s);
   void releaseHear(int s, double bdt);
   void releaseEase(int s, double force, double bdt);
   double releaseRing(int s, double own, double amp, double bdt);
+  double ringNarrow(int s) const;
   // A practised slur (src/slurs.h, read for the bow: the left hand's speed; the bow's speed,
   // pressure and place at the change; a crossing's overlap and the new string's pick-up).
   bool slurWay(int from, int to, int velocity, double sounded);
@@ -510,6 +514,7 @@ class BowPlayer : public BassPlayer {
   // aim's cents summed over the listening (the bend asked, the finger's own aside), its steps; the releases' line
   // (n, sum t, sum k, sum t^2, sum t k) and the string's count when last looked; the hand's last correction a string)
   double tone_[4] = {}, toneTo_[4] = {}, toneT_[4] = {}, toneAim_[4] = {}, toneAimN_[4] = {}, toneReg_[4][5] = {}, toneMem_[4] = {};
+  double toneAimW_[4][4] = {};  // (the aim x t, x t^2, and t, t^2 summed: weighted as the ear hears, PJ_BOW_PITCH_EAR_MATCH)
   double aimCents_[4] = {};
   int toneKey_[4] = {-1, -1, -1, -1};
   unsigned toneRel_[4] = {};

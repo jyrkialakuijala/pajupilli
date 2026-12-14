@@ -1013,6 +1013,24 @@ side the ring falls from, its mean moved by up to its width / pi) and `PJ_RELEAS
 the bow lightens and leaves, up to `PJ_RELEASE_LHEASE_MAX` 0.5 of its flesh's loss: the ring's high partials die 10-25 %
 slower). Open strings and harmonics are left alone. `tools/releasedrift.py` measures the fall per key and velocity.
 
+**The release, wobble and intonation** (2026-12-13, on "sometimes there were intonation inaccuracies and wobbling"):
+the player's ear under the bow (`PJ_BOW_PITCH_EAR`) misheard two ways. Its aim, the hand's pitch over the 0.25 s it
+listens, was a plain mean while it hears a line through the string's periods, which weighs the window's middle most:
+under a wide vibrato (the cello's E5, +-40 c) the two differed by up to 14 c and the finger was rolled 12 c flat at
+the note's end, the ring keeping it; now weighed alike (`PJ_BOW_PITCH_EAR_MATCH`, 1; 0: as before), the E5's readings
+within 2 c. And it trusted only 30 c: the cello's D2 at velocity 115 sounded 33-36 c sharp through the note and was
+never heard; it now trusts `PJ_BOW_PITCH_EAR_REACH` (50 c; 0: 30, as before), the finger rolled at most 5 c less, a
+step past 30 c no larger than 30 c allowed (a loud note's first window reads its attack): that D2 now +1..+8 c. After
+the bow: with the roll on, the vibrato's widened half takes only what the roll cannot (`PJ_RELEASE_BIASREST`, 1; 0:
+the old split, where the widening moved nothing and only made the low notes' ring vibrato lopsided, its upper half
+twice the lower). `PJ_RELEASE_GUESS` (1) scales the roll's guess ahead of the ear on a key not let go yet in the
+piece: 0.5 measured 0.7 c worse on the low octave for 1.5 c better on the D5 at v120, so it stays 1. `PJ_RELEASE_VIBNARROW` (0: off) narrows the vibrato after the bow with the ring's amplitude (to that
+power): measured no better, left off. What remains is the body's: near A4 the cello's body mode at 442.6 Hz (Q ~68)
+and near 169 Hz (Q ~29) ring on at their own pitch as the string dies or its finger damps it (A4's ring reads ~+9 c
+radiated with the string itself at +1..+3 c; an F2's second partial -50..-80 c once the string is damped), and a ring
+of ~0.15 s (the finger lifting) is shorter than one vibrato period, so where the vibrato is at the lift still moves
+the short ring's centre by up to +-15 c on the high notes.
+
 `-inst orchestra-hit` (GM 56) scores
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key: woodwinds, brass,
 the string section of GM 49 (24 players in divisi), timpani, the gran cassa (`-inst concert-bass-drum`, a 34"

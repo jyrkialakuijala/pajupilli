@@ -2730,13 +2730,13 @@ def solo_strings():
         last = t
     trk += b'\x00\xff\x2f\x00'
 
-    def cents_at(x, fs, key, t0, t1):
+    def cents_at(x, fs, key, t0, t1, harms=(1, 2, 3, 4)):
         seg = x[int(t0 * fs):int(t1 * fs)]
         N = 1 << 18
         S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), N))
         f = np.fft.rfftfreq(N, 1 / fs)
         f0 = 440 * 2 ** ((key - 69) / 12)
-        best = max(range(-300, 301, 2), key=lambda c: sum(np.interp(h * f0 * 2 ** (c / 1200), f, S) for h in (1, 2, 3, 4)))
+        best = max(range(-300, 301, 2), key=lambda c: sum(np.interp(h * f0 * 2 ** (c / 1200), f, S) for h in harms))
         return best
 
     with tempfile.TemporaryDirectory() as d:
@@ -2750,7 +2750,11 @@ def solo_strings():
             # (the end: once the wheel is all the way down (3.95 s), to just past the key's release; 3.9-3.98 caught the fall
             # itself, which the bowed strings' early start (bowSpeakAhead, 2026-12-09) follows more smoothly: -108 c there,
             # -204 at its bottom)
-            got[k] = (cents_at(x, fs, 69, 0.53, 0.61), cents_at(x, fs, 69, 1.0, 1.4), cents_at(x, fs, 76, 3.96, 4.04))
+            # (the end by the fundamental alone, the median of three windows: the sum of partials 1-4 over one 80 ms
+            # window tipped toward the unbent open E ringing along once the finger held the bend steadier,
+            # PJ_BOW_PITCH_EAR_MATCH, 2026-12-13: -112 c there while the fundamental read -204)
+            end = sorted(cents_at(x, fs, 76, t, t + 0.08, (1,)) for t in (3.94, 3.96, 3.98))[1]
+            got[k] = (cents_at(x, fs, 69, 0.53, 0.61), cents_at(x, fs, 69, 1.0, 1.4), end)
     a, b2 = got['2'], got['0']
     check('-play: an open string\'s note the file bends is stopped and bent (slid into from a semitone under, falling a tone at its end)',
           a[0] < -50 and abs(a[1]) <= 15 and a[2] < -120 and abs(b2[0]) <= 40 and abs(b2[2]) <= 40,
