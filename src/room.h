@@ -256,6 +256,8 @@ class Room {
   std::vector<char> hasDip_;    // [source]: its directional parts (0: none, 3, 8, 10)
   std::vector<float> beamOrd_;  // [2 * source + b]: its beam parts' orders (setAxes)
   std::vector<char> beamMove_;  // [source]: 1 its beam turned since the last process(), 2 turning in this one
+  std::vector<float> beamAxis_;  // [3 * source + k]: the axis beamGains last computed for (a block that turns it
+                                 // no more does not recompute its pow's)
   void beamGains(int s, const float* axis);
   // (setSway: [source] how many; [source][part][line] their directions; [source][line] the mix now; the one pole's state)
   static constexpr int kSway = 16;

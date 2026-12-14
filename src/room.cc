@@ -8,6 +8,9 @@
 #include <cmath>
 #include <cstring>
 #include <cstdio>
+#ifdef __AVX512F__
+#include <immintrin.h>
+#endif
 
 namespace pajupilli {
 
@@ -415,6 +418,7 @@ void Room::setAxes(int s, const float* axes, int parts, const float* beam) {
     hasDip_.assign(ns, 0);
     beamOrd_.assign(size_t(2) * ns, 0.0f);
     beamMove_.assign(ns, 0);
+    beamAxis_.assign(size_t(3) * ns, -1e30f);
     dring_.assign(size_t(kDirParts) * ns * kSpan, 0.0f);
     // (their own random directions into the network, apart from the sources' own; the first three of each source
     // drawn as before, in the order before: [3 * source + k], the second order's after all of them, the beams' last)
@@ -458,21 +462,68 @@ void Room::setAxes(int s, const float* axes, int parts, const float* beam) {
 }
 
 void Room::beamGains(int s, const float* axis) {
+  // (the orders are whole (the top's beam's 2 and 6): x^n by squaring, not pow's thirty cycles a tap;
+  // the sqrt goes with the order, not the tap)
+  // (its paths lie one after another in early_ (tapFrom_, as block() reads them); before the first
+  // block has laid them out, all of early_ is searched for them as before)
+  double sb[2], sn[2];
+  bool whole[2];
+  for (int b = 0; b < 2; ++b) {
+    const double n = beamOrd_[size_t(2 * s + b)];
+    sb[b] = std::sqrt(2 * n + 1);
+    sn[b] = n;
+    whole[b] = n == std::floor(n) && n >= 0 && n < 64;
+  }
+  auto ipow = [](double x, long n) {
+    double r = 1;
+    while (n > 0) {
+      if (n & 1) r *= x;
+      x *= x;
+      n >>= 1;
+    }
+    return r;
+  };
+  if (!tapFrom_.empty() && int(tapFrom_.size()) == int(x_.size()) + 1) {
+    for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
+      Tap& tp = early_[size_t(k)];
+      const double c = std::clamp(double(axis[0] * tp.n[0] + axis[1] * tp.n[1] + axis[2] * tp.n[2]), -1.0, 1.0);
+      const double h = 0.5 * (1 + c);
+      for (int b = 0; b < 2; ++b) {
+        const double p = whole[b] ? ipow(h, long(sn[b])) : std::pow(h, sn[b]);
+        tp.dg[8 + b] = float(tp.gain * sb[b] * p);
+      }
+    }
+    return;
+  }
   for (Tap& tp : early_)
     if (tp.src == s) {
       const double c = std::clamp(double(axis[0] * tp.n[0] + axis[1] * tp.n[1] + axis[2] * tp.n[2]), -1.0, 1.0);
+      const double h = 0.5 * (1 + c);
       for (int b = 0; b < 2; ++b) {
-        const double n = beamOrd_[size_t(2 * s + b)];
-        tp.dg[8 + b] = float(tp.gain * std::sqrt(2 * n + 1) * std::pow(0.5 * (1 + c), n));
+        const double p = whole[b] ? ipow(h, long(sn[b])) : std::pow(h, sn[b]);
+        tp.dg[8 + b] = float(tp.gain * sb[b] * p);
       }
     }
 }
 
 void Room::setBeamAxis(int s, const float* axis) {
   if (hasDip_.empty() || hasDip_[s] != kDirParts) return;
-  if (beamMove_[s] == 0)  // (from where the beam was at the end of the last call)
-    for (Tap& tp : early_)
-      if (tp.src == s) tp.dgFrom[0] = tp.dg[8], tp.dgFrom[1] = tp.dg[9];
+  // (the beam where it was already: the gains are the same, and beamGains' two pow's per tap over every
+  // block of a held bow cost more than the block itself)
+  if (axis[0] == beamAxis_[size_t(3) * s] && axis[1] == beamAxis_[size_t(3) * s + 1] &&
+      axis[2] == beamAxis_[size_t(3) * s + 2])
+    return;
+  beamAxis_[size_t(3) * s] = axis[0];
+  beamAxis_[size_t(3) * s + 1] = axis[1];
+  beamAxis_[size_t(3) * s + 2] = axis[2];
+  if (beamMove_[s] == 0) {  // (from where the beam was at the end of the last call)
+    if (!tapFrom_.empty() && int(tapFrom_.size()) == int(x_.size()) + 1)
+      for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k)
+        early_[size_t(k)].dgFrom[0] = early_[size_t(k)].dg[8], early_[size_t(k)].dgFrom[1] = early_[size_t(k)].dg[9];
+    else
+      for (Tap& tp : early_)
+        if (tp.src == s) tp.dgFrom[0] = tp.dg[8], tp.dgFrom[1] = tp.dg[9];
+  }
   beamGains(s, axis);
   beamMove_[s] = 1;
 }
@@ -724,7 +775,23 @@ inline void addRun(float* __restrict out, const float* __restrict ring, int at, 
   if (n == Room::kBlock) {
     for (int i = 0; i < Room::kBlock; ++i) out[i] += g * r[i];
   } else {
+#ifdef __AVX512F__
+    if (n > 0) {
+      const __mmask16 m0 = n >= 16 ? 0xffff : __mmask16((1U << n) - 1);
+      const __m512 gv = _mm512_set1_ps(g);
+      __m512 o0 = _mm512_maskz_loadu_ps(m0, out);
+      o0 = _mm512_fmadd_ps(gv, _mm512_maskz_loadu_ps(m0, r), o0);
+      _mm512_mask_storeu_ps(out, m0, o0);
+      if (n > 16) {
+        const __mmask16 m1 = __mmask16((1U << (n - 16)) - 1);
+        __m512 o1 = _mm512_maskz_loadu_ps(m1, out + 16);
+        o1 = _mm512_fmadd_ps(gv, _mm512_maskz_loadu_ps(m1, r + 16), o1);
+        _mm512_mask_storeu_ps(out + 16, m1, o1);
+      }
+    }
+#else
     for (int i = 0; i < n; ++i) out[i] += g * r[i];
+#endif
   }
 }
 // out[i] += g(i) * ring[at + i], the gain going from g0 towards g1 (reached one sample past the run).
@@ -739,8 +806,28 @@ inline void addRamp(float* __restrict out, const float* __restrict ring, int at,
     const float d = g1 - g0;
     for (int i = 0; i < Room::kBlock; ++i) out[i] += (g0 + d * kRamp.t[i]) * r[i];
   } else {
+#ifdef __AVX512F__
+    if (n > 0) {
+      const float d = (g1 - g0) / float(n);
+      const __m512 idx = _mm512_set_ps(15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0);
+      const __m512 g0v = _mm512_set1_ps(g0), dv = _mm512_set1_ps(d);
+      const __mmask16 m0 = n >= 16 ? 0xffff : __mmask16((1U << n) - 1);
+      const __m512 gv0 = _mm512_fmadd_ps(dv, idx, g0v);
+      __m512 o0 = _mm512_maskz_loadu_ps(m0, out);
+      o0 = _mm512_fmadd_ps(gv0, _mm512_maskz_loadu_ps(m0, r), o0);
+      _mm512_mask_storeu_ps(out, m0, o0);
+      if (n > 16) {
+        const __mmask16 m1 = __mmask16((1U << (n - 16)) - 1);
+        const __m512 gv1 = _mm512_fmadd_ps(dv, _mm512_add_ps(idx, _mm512_set1_ps(16)), g0v);
+        __m512 o1 = _mm512_maskz_loadu_ps(m1, out + 16);
+        o1 = _mm512_fmadd_ps(gv1, _mm512_maskz_loadu_ps(m1, r + 16), o1);
+        _mm512_mask_storeu_ps(out + 16, m1, o1);
+      }
+    }
+#else
     const float d = (g1 - g0) / float(n);
     for (int i = 0; i < n; ++i) out[i] += (g0 + d * float(i)) * r[i];
+#endif
   }
 }
 // The same run into left and right at once (one read of the ring for both).
@@ -749,7 +836,23 @@ inline void addRun2(float* __restrict l, float* __restrict r, const float* __res
   if (n == Room::kBlock) {
     for (int i = 0; i < Room::kBlock; ++i) { l[i] += gl * s[i]; r[i] += gr * s[i]; }
   } else {
+#ifdef __AVX512F__
+    if (n > 0) {
+      const __mmask16 m0 = n >= 16 ? 0xffff : __mmask16((1U << n) - 1);
+      const __m512 glv = _mm512_set1_ps(gl), grv = _mm512_set1_ps(gr);
+      const __m512 s0 = _mm512_maskz_loadu_ps(m0, s);
+      _mm512_mask_storeu_ps(l, m0, _mm512_fmadd_ps(glv, s0, _mm512_maskz_loadu_ps(m0, l)));
+      _mm512_mask_storeu_ps(r, m0, _mm512_fmadd_ps(grv, s0, _mm512_maskz_loadu_ps(m0, r)));
+      if (n > 16) {
+        const __mmask16 m1 = __mmask16((1U << (n - 16)) - 1);
+        const __m512 s1 = _mm512_maskz_loadu_ps(m1, s + 16);
+        _mm512_mask_storeu_ps(l + 16, m1, _mm512_fmadd_ps(glv, s1, _mm512_maskz_loadu_ps(m1, l + 16)));
+        _mm512_mask_storeu_ps(r + 16, m1, _mm512_fmadd_ps(grv, s1, _mm512_maskz_loadu_ps(m1, r + 16)));
+      }
+    }
+#else
     for (int i = 0; i < n; ++i) { l[i] += gl * s[i]; r[i] += gr * s[i]; }
+#endif
   }
 }
 }  // namespace
@@ -776,15 +879,26 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       pTap_[q + 1] = pTap_[q] + (partFrom_.empty() ? 0 : (partFrom_[q + 1] - partFrom_[q]) * (tapFrom_[q + 1] - tapFrom_[q]));
   }
   // The players' sound into their rings; who is still heard.
+  const int r0 = rpos_ & (kRing - 1);
+  const bool fastRing = r0 + n <= kRing;
   for (int s = 0; s < ns; ++s) {
     const float* in = src[s] + o;
     float* ring = &ring_[size_t(s) * kSpan];
     float any = 0;
-    for (int i = 0; i < n; ++i) {
-      const int at = (rpos_ + i) & (kRing - 1);
-      ring[at] = in[i];
-      if (at < kBlock) ring[kRing + at] = in[i];  // (the ring's start again past its end: a run never wraps)
-      any += std::fabs(in[i]);
+    if (fastRing) {
+      std::memcpy(ring + r0, in, size_t(n) * sizeof(float));
+      if (r0 < kBlock) {
+        const int tail = std::min(n, kBlock - r0);
+        std::memcpy(ring + kRing + r0, in, size_t(tail) * sizeof(float));
+      }
+      for (int i = 0; i < n; ++i) any += std::fabs(in[i]);
+    } else {
+      for (int i = 0; i < n; ++i) {
+        const int at = (rpos_ + i) & (kRing - 1);
+        ring[at] = in[i];
+        if (at < kBlock) ring[kRing + at] = in[i];  // (the ring's start again past its end: a run never wraps)
+        any += std::fabs(in[i]);
+      }
     }
     if (!upA_.empty() && upA_[s] > 0) {  // (its highs, for the paths that take them by their angle)
       float* ur = &upRing_[size_t(s) * kSpan];
@@ -1043,6 +1157,91 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     }
     const float* ring = &ring_[size_t(s) * kSpan];
     const bool dip = dips && hasDip_[s];
+#ifdef __AVX512F__
+    // (the microphones' accumulators kept in registers across this source's taps: every tap's addRun was a
+    // read-modify-write of the same 32 floats, a store-to-load chain over all the taps and their dipoles)
+    if (n == Room::kBlock) {
+      __m512 m00 = _mm512_load_ps(e[0]), m01 = _mm512_load_ps(e[0] + 16);
+      __m512 m10 = _mm512_load_ps(e[1]), m11 = _mm512_load_ps(e[1] + 16);
+      // (kRamp.t's i / kBlock, the ramp's own table, in the two halves)
+      alignas(64) float rampT[2][16] = {};
+      for (int h = 0; h < 2; ++h)
+        for (int i = 0; i < 16; ++i) rampT[h][i] = float(16 * h + i) / Room::kBlock;
+      const __m512 rampT0 = _mm512_load_ps(rampT[0]), rampT1 = _mm512_load_ps(rampT[1]);
+      for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
+        const Tap& tp = early_[k];
+        if (!pass(tp)) continue;
+        const int at = (rpos_ - tp.delay) & (kRing - 1);
+        const float g = gl * tp.gain;
+        if (tp.mic == 0) {
+          const __m512 gv = _mm512_set1_ps(g);
+          m00 = _mm512_fmadd_ps(gv, _mm512_loadu_ps(ring + at), m00);
+          m01 = _mm512_fmadd_ps(gv, _mm512_loadu_ps(ring + at + 16), m01);
+        } else {
+          const __m512 gv = _mm512_set1_ps(g);
+          m10 = _mm512_fmadd_ps(gv, _mm512_loadu_ps(ring + at), m10);
+          m11 = _mm512_fmadd_ps(gv, _mm512_loadu_ps(ring + at + 16), m11);
+        }
+        if (tp.up != 0) {
+          const float* ur = &upRing_[size_t(s) * kSpan];
+          const __m512 gu = _mm512_set1_ps(g * tp.up);
+          if (tp.mic == 0) {
+            m00 = _mm512_fmadd_ps(gu, _mm512_loadu_ps(ur + at), m00);
+            m01 = _mm512_fmadd_ps(gu, _mm512_loadu_ps(ur + at + 16), m01);
+          } else {
+            m10 = _mm512_fmadd_ps(gu, _mm512_loadu_ps(ur + at), m10);
+            m11 = _mm512_fmadd_ps(gu, _mm512_loadu_ps(ur + at + 16), m11);
+          }
+        }
+        if (dip) {
+          const int nc = std::min(8, int(hasDip_[s]));
+          for (int c = 0; c < nc; ++c) {
+            const float* rg = &dring_[size_t(kDirParts * s + c) * kSpan];
+            const __m512 gd = _mm512_set1_ps(gl * tp.dg[c]);
+            if (tp.mic == 0) {
+              m00 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at), m00);
+              m01 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at + 16), m01);
+            } else {
+              m10 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at), m10);
+              m11 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at + 16), m11);
+            }
+          }
+          if (hasDip_[s] == kDirParts)
+            for (int c = 8; c < 10; ++c) {
+              const float* rg = &dring_[size_t(kDirParts * s + c) * kSpan];
+              if (beamMove_[s] == 2) {  // (the player turning it: from where it was to where it is, across the call)
+                const float a = gl * tp.dgFrom[c - 8], b = gl * tp.dg[c];
+                const float r0 = float(o) / float(rampN_), r1 = float(o + n) / float(rampN_);
+                const float g0 = a + (b - a) * r0, d = ((a + (b - a) * r1) - g0) / float(n);
+                const __m512 gv0 = _mm512_fmadd_ps(_mm512_set1_ps(d), rampT0, _mm512_set1_ps(g0));
+                const __m512 gv1 = _mm512_fmadd_ps(_mm512_set1_ps(d), rampT1, _mm512_set1_ps(g0));
+                if (tp.mic == 0) {
+                  m00 = _mm512_fmadd_ps(gv0, _mm512_loadu_ps(rg + at), m00);
+                  m01 = _mm512_fmadd_ps(gv1, _mm512_loadu_ps(rg + at + 16), m01);
+                } else {
+                  m10 = _mm512_fmadd_ps(gv0, _mm512_loadu_ps(rg + at), m10);
+                  m11 = _mm512_fmadd_ps(gv1, _mm512_loadu_ps(rg + at + 16), m11);
+                }
+              } else {
+                const __m512 gd = _mm512_set1_ps(gl * tp.dg[c]);
+                if (tp.mic == 0) {
+                  m00 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at), m00);
+                  m01 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at + 16), m01);
+                } else {
+                  m10 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at), m10);
+                  m11 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at + 16), m11);
+                }
+              }
+            }
+        }
+      }
+      _mm512_store_ps(e[0], m00);
+      _mm512_store_ps(e[0] + 16, m01);
+      _mm512_store_ps(e[1], m10);
+      _mm512_store_ps(e[1] + 16, m11);
+      continue;
+    }
+#endif
     for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
       const Tap& tp = early_[k];
       if (!pass(tp)) continue;

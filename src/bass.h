@@ -402,6 +402,8 @@ class Bass {
     alignas(64) float q[2][kModes] = {}, v[2][kModes] = {};
     // [direction]: the two directions differ a little in every mode.
     alignas(64) float cs[2][kModes], sn[2][kModes], w[2][kModes], wdt[2][kModes], decay[2][kModes];
+    // (decay / w kept apart: the step's q takes g / w[i], a division a mode; with it kept, a multiply)
+    alignas(64) float dw[2][kModes];
     alignas(64) float touch[kModes];  // a touching finger's damping of each mode, per sample
     double touchClock = 1e9, touchDur = 0;
     int touchN = 1;

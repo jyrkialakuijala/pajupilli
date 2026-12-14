@@ -1056,6 +1056,7 @@ void Bass::tune(Str& s) {
       s.cs[dir][i] = float(std::cos(w * dt_));
       s.sn[dir][i] = float(std::sin(w * dt_));
       s.decay[dir][i] = on ? float(std::exp(-loss * (dir == 0 ? 1.0 : 0.85) * dt_)) : 0.0f;
+      s.dw[dir][i] = s.decay[dir][i] / float(w);
     }
     // The plane of the swing turns slowly: up to 0.3 turns a second, either
     // way (the low overtones least: the note itself must not come and go).
@@ -1819,6 +1820,7 @@ void Bass::bend(int si, double cents) {
     for (int i = 0; i < kModes; ++i) {
       s.w[d][i] *= r;
       s.wdt[d][i] *= r;
+      s.dw[d][i] /= r;  // (decay / w with the string's new w)
       s.cs[d][i] = std::cos(s.wdt[d][i]);
       s.sn[d][i] = std::sin(s.wdt[d][i]);
     }
@@ -2079,9 +2081,9 @@ template <bool kBoardOn>
 __attribute__((noinline, optimize("no-associative-math", "no-reciprocal-math")))
 static void stepModes(float* __restrict q, float* __restrict v, const float* __restrict w,
                       const float* __restrict wdt, const float* __restrict csd, const float* __restrict snd,
-                      const float* __restrict dec, const float* __restrict tch, const float* __restrict shp,
-                      const float* __restrict bin, const float* __restrict bf, float dt, float dr, float a,
-                      float eps, float extra) {
+                      const float* __restrict dec, const float* __restrict dw, const float* __restrict tch,
+                      const float* __restrict shp, const float* __restrict bin, const float* __restrict bf,
+                      float dt, float dr, float a, float eps, float extra) {
   for (int i = 0; i < Bass::kModes; ++i) {
     // (the board's push folded into the same step, in the order the compiler had it)
     const float vv = kBoardOn ? __builtin_fmaf(dt, __builtin_fmaf(bin[i], a, __builtin_fmaf(dr, shp[i], bf[i])), v[i])
@@ -2091,8 +2093,11 @@ static void stepModes(float* __restrict q, float* __restrict v, const float* __r
     const float del = wdt[i] * eps;
     const float nrm = 1 / __builtin_sqrtf(__builtin_fmaf(del, del, 1.0f));
     const float cc = __builtin_fmaf(-snd[i], del, csd[i]) * nrm, ss = __builtin_fmaf(csd[i], del, snd[i]) * nrm;
-    const float g = dec[i] * extra * tch[i];
-    q[i] = __builtin_fmaf(x, cc, vv * ss) * g / w[i];
+    // (q's gain over w: dw = decay / w kept by tune and bend, so the step's one division a mode is a
+    // multiply; v keeps the plain gain)
+    const float et = extra * tch[i];
+    const float g = dec[i] * et;
+    q[i] = __builtin_fmaf(x, cc, vv * ss) * (dw[i] * et);
     v[i] = __builtin_fmaf(cc, vv, -(x * ss)) * g;
   }
 }
@@ -3472,8 +3477,8 @@ void Bass::stepStrings() {
       const float* __restrict dec = s.decay[d];
       const float a = acc[d] * accOn, dr = drive[d];
       const float* __restrict shp = d == 1 && shapeZ ? shapeZ : shape;
-      if (d == 0 && touching) stepModes<true>(q, v, w, wdt, csd, snd, dec, tch, shp, bin, boardF, dt, dr, a, eps, extra);
-      else stepModes<false>(q, v, w, wdt, csd, snd, dec, tch, shp, bin, boardF, dt, dr, a, eps, extra);
+      if (d == 0 && touching) stepModes<true>(q, v, w, wdt, csd, snd, dec, s.dw[d], tch, shp, bin, boardF, dt, dr, a, eps, extra);
+      else stepModes<false>(q, v, w, wdt, csd, snd, dec, s.dw[d], tch, shp, bin, boardF, dt, dr, a, eps, extra);
       slope[d] = slopeAt(q, s.slope);
     }
     // The plane of each mode's swing turns a little (y into z and back).
