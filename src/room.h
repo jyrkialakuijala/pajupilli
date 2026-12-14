@@ -209,6 +209,7 @@ class Room {
   // where it will arrive, each path at its delay ahead of now; a run past the ring's end stands in its last block
   // and is folded to the start as it is read)
   std::vector<float> eRing_;
+  std::vector<int> emitPlain_;  // (a source's mirror paths, as numbers among its paths: scratch)
   int rpos_ = 0;
   std::vector<int> dDelay_;     // between players: [to][from] samples
   std::vector<float> dGain_;

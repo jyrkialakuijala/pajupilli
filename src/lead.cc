@@ -1468,14 +1468,14 @@ double Lead::sound(double saw) {
     // differential pair (tanh) rounds it.
     // (The ramp a core sample back, as its band-limited output is: the layers of a mix in step.)
     const double tri = 2 * std::fabs(vLate_ - mid) / half - 1;
-    m += P.sine * half * std::tanh(sineK_ * tri) / sineTanhK_;
+    m += P.sine * half * fastTanh(sineK_ * tri) / sineTanhK_;
   }
   if (P.sub > 0) m += P.sub * half * ff1Out_;
   if (P.sub2 > 0) m += P.sub2 * half * ff2Out_;
   if (P.ring > 0) m += P.ring * r * ff1Out_;
   if (P.second > 0) m += P.second * (out2_ - mid);
   if (P.xring > 0)  // a Gilbert cell: both inputs through their differential pairs, multiplied
-    m += inharm_ * P.xring * half * std::tanh(1.5 * r / half) * std::tanh(1.5 * (out2_ - mid) / half);
+    m += inharm_ * P.xring * half * fastTanh(1.5 * r / half) * fastTanh(1.5 * (out2_ - mid) / half);
   if (bowString_) {
     // The bowed string in place of the ramp, the sine and the rosin's bursts (PJ_BOWED_STRING): the bow at
     // 0.127 of the length from the bridge, its speed with the envelope's root (it turns every 5-9 s), a
@@ -1563,7 +1563,7 @@ double Lead::sound(double saw) {
     // The overdrive: a preamp's gain into an asymmetric diode pair (a soft
     // knee one way, harder the other), then the mid scoop.
     const double x = (1 + 7 * P.drive) * m / half;
-    const double y = x > 0 ? std::tanh(x + 0.2) - std::tanh(0.2) : x / fastPow(1 + std::pow(-x, 2.5), 0.4);
+    const double y = x > 0 ? fastTanh(x + 0.2) - fastTanh(0.2) : x / fastPow(1 + std::pow(-x, 2.5), 0.4);
     m = 0.8 * half * y;
     if (P.notch > 0) {
       const double in = m;
@@ -1599,7 +1599,7 @@ double Lead::post(double y) {
     // The bell: the two cores' sines (each ramp rectified and rounded) into a
     // ring modulator; past the ladder, so it rings bright over the pad.
     const double mid = 0.5 * (vhi_ + vlo_), half = 0.5 * (vhiNow_ - vloNow_);
-    auto sine = [&](double v) { return std::tanh(1.6 * (2 * std::fabs(v - mid) / half - 1)) / std::tanh(1.6); };
+    auto sine = [&](double v) { return fastTanh(1.6 * (2 * std::fabs(v - mid) / half - 1)) / fastTanh(1.6); };
     y += inharm_ * P.bell * 3.0 * bellEnv_ * sine(v_) * sine(v2_);
   }
   if (P.pipes > 0) {
@@ -1700,7 +1700,7 @@ double Lead::post(double y) {
     // the magnetizing corner); as the core saturates the inductance falls
     // and the low notes lose their peaks (compressed, thickened).
     flux_ += xfA_ * (y - flux_);
-    const double s = std::tanh(flux_ / 0.5);
+    const double s = fastTanh(flux_ / 0.5);
     y *= 1 - 0.4 * P.xfmr * s * s;
   }
   if (P.phaser > 0) {
@@ -1734,7 +1734,7 @@ double Lead::post(double y) {
     // resonator adds (its output less its input) is heard from its own
     // place (left negative), each key its own (cPan_: F1 near the middle).
     static const double kRoom = knob("PJ_HALOROOM", 0.025);
-    const double pr = kRoom * std::tanh(roomP() / 0.5) * 0.5;
+    const double pr = kRoom * fastTanh(roomP() / 0.5) * 0.5;
     // A compressor on each resonator, governed by the main oscillator: what
     // a resonator adds (its output less its input) is lifted towards ~0.7 of
     // the oscillator's level, gently and slowly (the envelopes integrate over
@@ -1941,7 +1941,7 @@ float Lead::sample() {
   const bool bellOn = bellPost_ && !simple_ && patch_->bell > 0;
   auto bellSine = [&]() {
     const double half = 0.5 * (vhiNow_ - vloNow_);
-    auto sine = [&](double v) { return std::tanh(1.6 * (2 * std::fabs(v - mid) / half - 1)) / std::tanh(1.6); };
+    auto sine = [&](double v) { return fastTanh(1.6 * (2 * std::fabs(v - mid) / half - 1)) / fastTanh(1.6); };
     return sine(v_) * sine(v2_);
   };
   double y3;
@@ -2012,7 +2012,7 @@ float Lead::sample() {
     // (no DC through it: the amplifier's standing offset and feedthrough held off by the coupling, ~3 Hz)
     xfDc_ += xfDcA_ * (vca - xfDc_);
     flux_ += xfA_ * (vca - xfDc_ - flux_);
-    const double s = std::tanh(flux_ / (0.5 * kRef * patch_->makeup));
+    const double s = fastTanh(flux_ / (0.5 * kRef * patch_->makeup));
     xg = 1 - 0.4 * patch_->xfmr * s * s;
     vca *= xg;
   }
@@ -2296,7 +2296,7 @@ double Lead::echoStep(double x) {
   const double wet = a + fr * (b - a);
   echoLp1_ += echoLpA_ * (x + P.echoFb * wet - echoLp1_);
   echoLp2_ += echoLpA_ * (echoLp1_ - echoLp2_);
-  echo_[echoPos_] = float(2 * std::tanh(0.5 * echoLp2_));
+  echo_[echoPos_] = float(2 * fastTanh(0.5 * echoLp2_));
   echoPos_ = (echoPos_ + 1) % n;
   return x + P.echo * wet;
 }

@@ -827,6 +827,18 @@ template <int J>
     default: accAdd<3>(A, g0, g1, p); break;
   }
 }
+// The fast Hadamard transform of sixteen values in a register: each stage's pairs h apart, the lower of a pair
+// their sum, the upper the lower less the upper, as the loop's butterflies.
+[[gnu::always_inline]] inline __m512 hadamard16(__m512 v) {
+  __m512 s = _mm512_permute_ps(v, _MM_SHUFFLE(2, 3, 0, 1));
+  v = _mm512_mask_sub_ps(_mm512_add_ps(v, s), 0xAAAA, s, v);
+  s = _mm512_permute_ps(v, _MM_SHUFFLE(1, 0, 3, 2));
+  v = _mm512_mask_sub_ps(_mm512_add_ps(v, s), 0xCCCC, s, v);
+  s = _mm512_shuffle_f32x4(v, v, _MM_SHUFFLE(2, 3, 0, 1));
+  v = _mm512_mask_sub_ps(_mm512_add_ps(v, s), 0xF0F0, s, v);
+  s = _mm512_shuffle_f32x4(v, v, _MM_SHUFFLE(1, 0, 3, 2));
+  return _mm512_mask_sub_ps(_mm512_add_ps(v, s), 0xFF00, s, v);
+}
 [[gnu::always_inline]] inline void accZero(MicAcc& A) {
   for (int j = 0; j < 4; ++j) A.c[j][0] = A.c[j][1] = _mm512_setzero_ps();
 }
@@ -1186,15 +1198,29 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       right[o + i] += g * wetGain_ * amb[1];
     }
     // Mixing: fast Hadamard transform, / sqrt(lines) (orthogonal).
-    for (int k = 0; k < NL; ++k) y[k] = x[k];
-    for (int h = 1; h < NL; h <<= 1)
-      for (int k = 0; k < NL; k += 2 * h)
-        for (int j = k; j < k + h; ++j) {
-          const float p = y[j], q = y[j + h];
-          y[j] = p + q;
-          y[j + h] = p - q;
-        }
-    for (int k = 0; k < NL; ++k) y[k] *= kNorm;
+#ifdef __AVX512F__
+    // (EXP69-1: the butterflies in registers, the same sums and differences in the same order, so the same bits;
+    // as loops over the lines they were two fifths of the block's time under a single instrument)
+    if (NL == 32) {
+      const __m512 lo = _mm512_load_ps(x), hi = _mm512_load_ps(x + 16);
+      const __m512 a = hadamard16(lo), b = hadamard16(hi), kn = _mm512_set1_ps(kNorm);
+      _mm512_store_ps(y, _mm512_mul_ps(_mm512_add_ps(a, b), kn));
+      _mm512_store_ps(y + 16, _mm512_mul_ps(_mm512_sub_ps(a, b), kn));
+    } else if (NL == 16) {
+      _mm512_store_ps(y, _mm512_mul_ps(hadamard16(_mm512_load_ps(x)), _mm512_set1_ps(kNorm)));
+    } else
+#endif
+    {
+      for (int k = 0; k < NL; ++k) y[k] = x[k];
+      for (int h = 1; h < NL; h <<= 1)
+        for (int k = 0; k < NL; k += 2 * h)
+          for (int j = k; j < k + h; ++j) {
+            const float p = y[j], q = y[j + h];
+            y[j] = p + q;
+            y[j + h] = p - q;
+          }
+      for (int k = 0; k < NL; ++k) y[k] *= kNorm;
+    }
     // The players' diffused sound in.
     for (int s = 0; s < ns; ++s) {
       if (!heard(s)) continue;
@@ -1303,6 +1329,13 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
         const int nt = tapFrom_[s + 1] - tapFrom_[s];
         const Tap* tap = &early_[tapFrom_[s]];
         const bool moving = !pMove_.empty() && pMove_[s] == 2;
+        // (the mirror paths, the parts' own, listed once for the source: each part went through all of the
+        // source's paths, the scattered clusters' with them, five in six of them skipped, a quarter of the block)
+        emitPlain_.clear();
+        for (int k = 0; k < nt; ++k)
+          if (!tap[k].scattered && pass(tap[k])) emitPlain_.push_back(k);
+        const int np = int(emitPlain_.size());
+        const int* plain = emitPlain_.data();
         for (int j = partFrom_[s]; j < partFrom_[s + 1]; ++j) {
           if (pquiet_[j] > 0) continue;  // (this block of it silent)
           const float* pr = &pring_[size_t(j) * kSpan] + r0e;
@@ -1314,8 +1347,8 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
             const int* d0 = &pDelayFrom_[q];
             const float* g0 = &pGainFrom_[q];
             const float r0 = kRo0, r1 = kRo1;
-            for (int k = 0; k < nt; ++k) {
-              if (tap[k].scattered || !pass(tap[k])) continue;
+            for (int kk = 0; kk < np; ++kk) {
+              const int k = plain[kk];
               const int mic = tap[k].mic;
               const float a = gl * g0[k], b = gl * gn[k];
               if (d0[k] == dl[k] && a == b) {
@@ -1331,11 +1364,11 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
             }
             continue;
           }
-          for (int k = 0; k < nt; ++k)
-            if (!tap[k].scattered && pass(tap[k])) {
-              const __m512 gv = _mm512_set1_ps(gl * gn[k]);
-              put(tap[k].mic, dl[k], _mm512_mul_ps(gv, x0), _mm512_mul_ps(gv, x1));
-            }
+          for (int kk = 0; kk < np; ++kk) {
+            const int k = plain[kk];
+            const __m512 gv = _mm512_set1_ps(gl * gn[k]);
+            put(tap[k].mic, dl[k], _mm512_mul_ps(gv, x0), _mm512_mul_ps(gv, x1));
+          }
         }
         if (quiet_[s] == 0) {  // (the walls' scattered clusters: diffuse, they take the whole source's sound, once)
           const __m512 x0 = _mm512_loadu_ps(ring), x1 = _mm512_loadu_ps(ring + 16);
@@ -1353,17 +1386,34 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       const float* ur = hasUp ? &upRing_[size_t(s) * kSpan] + r0e : nullptr;
       const bool turning = nd == kDirParts && beamMove_[s] == 2;
       const __m512 x0 = _mm512_loadu_ps(ring), x1 = _mm512_loadu_ps(ring + 16);
+      // (A wall's scattered cluster leaves the source as its mirror path does, in the same direction: all its
+      // gains, the directional parts' too, are the mirror path's by the two paths' gains' ratio (setAxes,
+      // beamGains: each the path's gain by the direction's), so its sound is the mirror path's weighted block
+      // by that ratio, not the twelve rings weighted again; four in five of a hall's paths are such. The highs
+      // by the angle (up) are the mirror path's alone.)
+      __m512 base0 = _mm512_setzero_ps(), base1 = _mm512_setzero_ps();
+      const Tap* baseTap = nullptr;
       for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
         const Tap& tp = early_[k];
-        if (!pass(tp)) continue;
+        if (!pass(tp)) {
+          if (!tp.scattered) baseTap = nullptr;
+          continue;
+        }
+        if (tp.scattered && baseTap && tp.mic == baseTap->mic && tp.u == baseTap->u && tp.w == baseTap->w && tp.z == baseTap->z &&
+            tp.up == 0) {
+          const __m512 rho = _mm512_set1_ps(tp.gain / baseTap->gain);
+          put(tp.mic, tp.delay, _mm512_mul_ps(rho, base0), _mm512_mul_ps(rho, base1));
+          continue;
+        }
         const float g = gl * tp.gain;
         const __m512 gv = _mm512_set1_ps(g);
         // (two chains a half: the parts' multiply-adds overlap)
         __m512 a0 = _mm512_mul_ps(gv, x0), a1 = _mm512_mul_ps(gv, x1), b0 = _mm512_setzero_ps(), b1 = _mm512_setzero_ps();
+        __m512 u0 = _mm512_setzero_ps(), u1 = _mm512_setzero_ps();
         if (tp.up != 0 && ur) {
           const __m512 gu = _mm512_set1_ps(g * tp.up);
-          b0 = _mm512_mul_ps(gu, _mm512_loadu_ps(ur));
-          b1 = _mm512_mul_ps(gu, _mm512_loadu_ps(ur + 16));
+          u0 = _mm512_mul_ps(gu, _mm512_loadu_ps(ur));
+          u1 = _mm512_mul_ps(gu, _mm512_loadu_ps(ur + 16));
         }
         const int nc = std::min(8, nd);
         for (int c = 0; c + 1 < nc; c += 2) {
@@ -1398,7 +1448,14 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
             b1 = _mm512_fmadd_ps(g9, _mm512_loadu_ps(p9 + 16), b1);
           }
         }
-        put(tp.mic, tp.delay, _mm512_add_ps(a0, b0), _mm512_add_ps(a1, b1));
+        a0 = _mm512_add_ps(a0, b0);
+        a1 = _mm512_add_ps(a1, b1);
+        if (!tp.scattered) {
+          base0 = a0;
+          base1 = a1;
+          baseTap = tp.gain != 0 ? &tp : nullptr;
+        }
+        put(tp.mic, tp.delay, _mm512_add_ps(a0, u0), _mm512_add_ps(a1, u1));
       }
     }
 #else
