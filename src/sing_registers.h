@@ -130,7 +130,16 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
 // against the voice's mezzo forte).
 // breathGain, if given: the delivery's breath at this point taken back at the microphone, (delivered / as written
 // press)^-1.5 (1 where it takes none)
-void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e, float* breathGain = nullptr);
+// loss, if given: the level the thick fold's squeeze takes or gives on this key as practised (SqueezeLoss below); the
+// breath pays for it. Not given: by the three figures measured 2026-12-14 (PJ_REG_SQ_LOSS).
+// The squeeze's part of a level as practised (./pajupilli -singer-dynamics, src/singerdyn_data.h): the level (dB) of
+// a held note at the squeezes kSqueezeLossUp (the thick fold's, before a woman's share) against the same breath at
+// a mezzo forte's squeeze (PJ_REG_SQ_MF, 0.35: 0 there), and the thin fold's share the key was practised in.
+constexpr int kSqueezeLossSteps = 5;
+constexpr float kSqueezeLossUp[kSqueezeLossSteps] = {-0.12f, 0.1f, 0.6f, 0.85f, 1.0f};
+struct SqueezeLoss { float db[kSqueezeLossSteps] = {0, 0, 0, 0, 0}; float mix = 0; };
+void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e, float* breathGain = nullptr,
+                   const SqueezeLoss* loss = nullptr);
 
 // Whether the note begins with a flip (its pitch is then left and reached at once, registerFlipMs() ms asked of the
 // voice's pitch line, PJ_REG_FLIP_WAY_MS, 3: no glide, whatever way the interval was practised with).

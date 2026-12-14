@@ -2065,19 +2065,31 @@ int JazzSinger::practiseDynamics(const char* outPath) {
   // (after the ladder, kDynVowels - 1 notes more on each key: the other vowels, "uoie@", at the ladder's pressure
   // nearest the usual. The vowels differ by 4 to 17 dB on one breath, and not as the notes' own practice
   // (src/singer_data.h) found them: the classical schools open the mouth their own way.)
-  constexpr int kAll = kSingerDynSteps + kDynVowels - 1;
+  // (2026-12-14, PJ_SINGER_DYN_MIX, 0 (1: on): each key in the folds' mechanism as a song sings it, the classical mix, at a
+  // mezzo forte's squeeze; practised in the thick fold alone and unsqueezed until then, which a song never sings.
+  // And kSqueezeLossSteps notes more: the same breath at the other squeezes a level brings (kSqueezeLossUp, each at the
+  // ladder's step near the level that brings it), for the breath to pay the difference: src/sing_registers.cc.)
+  // (Tried on the baritone and the mezzo, 2026-12-14, and not taken up: a piano to forte step of 8.7 dB sang, the
+  // rows as before with the registers' three figures -> these rows: the baritone's D3 +9.7 -> +8.1, A3 +6.1 -> +5.3,
+  // E4 +6.8 -> +10.9; the mezzo's A3 +10.7 -> +7.3, G4 +8.6 -> +8.4: no nearer. A sung note's level goes with the
+  // breath by another slope than this practice's plain held note's (the baritone's A3 1.5 dB a dB for 1.9). So 0.)
+  static const bool kPractiseMix = knobD("PJ_SINGER_DYN_MIX", 0) > 0;
+  constexpr int kVowelEnd = kSingerDynSteps + kDynVowels - 1;
+  constexpr int kAll = kVowelEnd + kSqueezeLossSteps;
+  constexpr int kLossStep[kSqueezeLossSteps] = {6, 7, 8, 8, 9};  // (pressures 0.72, 0.99, 1.37, 1.37, 1.89)
   float ladder[kAll];
   for (int k = 0; k < kSingerDynSteps; ++k) ladder[k] = float(0.105 * std::pow(2.6 / 0.105, k / double(kSingerDynSteps - 1)));
   int ref = 0;
   for (int k = 1; k < kSingerDynSteps; ++k)
     if (std::fabs(std::log(ladder[k])) < std::fabs(std::log(ladder[ref]))) ref = k;
-  for (int k = kSingerDynSteps; k < kAll; ++k) ladder[k] = ladder[ref];
+  for (int k = kSingerDynSteps; k < kVowelEnd; ++k) ladder[k] = ladder[ref];
+  for (int k = kVowelEnd; k < kAll; ++k) ladder[k] = ladder[kLossStep[k - kVowelEnd]];
   // (probes, for studying the colour: PJ_SINGER_DYN_PROBE=1 prints and writes no table; with it
   // PJ_SINGER_DYN_PROBE_ADDUCT x the folds' opening, _OPEN + the mouth's, _STEP every so many keys)
   const bool probing = knobD("PJ_SINGER_DYN_PROBE", 0) > 0;
   const double probeAdduct = probing ? knobD("PJ_SINGER_DYN_PROBE_ADDUCT", 1) : 1, probeOpen = probing ? knobD("PJ_SINGER_DYN_PROBE_OPEN", 0) : 0;
   const int probeStep = probing ? std::max(1, int(knobD("PJ_SINGER_DYN_PROBE_STEP", 6))) : 1;
-  struct Row { std::string voice; int key; float db[kAll], bright[kAll], cents[kAll], flow[kAll]; };
+  struct Row { std::string voice; int key; float db[kAll], bright[kAll], cents[kAll], flow[kAll]; float mix = 0; };
   std::vector<Row> rows;
   for (const std::string& name : voices) {
     JazzSinger probe;
@@ -2090,14 +2102,14 @@ int JazzSinger::practiseDynamics(const char* outPath) {
     for (int key = probing ? std::max(v.lo, int(knobD("PJ_SINGER_DYN_PROBE_LO", 0))) : v.lo; key <= v.hi; key += probeStep) keys.push_back(key);  // (every key: the level at one pressure differs by several dB between neighbours)
     for (int key : keys) {
       Row row{name, key, {}, {}, {}, {}};
-      for (int k = 0; k < (probing ? kSingerDynSteps : kAll); ++k) {
+      for (int k = 0; k < (probing ? kSingerDynSteps : kPractiseMix ? kAll : kVowelEnd); ++k) {
         JazzSinger js;
         js.voice_ = probe.voice_;
         js.style_ = kRomantic;
         js.note_.resize(1);
         js.note_[0].on = 0, js.note_[0].off = 1.6, js.note_[0].key = key, js.note_[0].vel = 80;
         js.syl_.resize(1);
-        js.syl_[0].nucleus = probing && std::getenv("PJ_SINGER_DYN_PROBE_VOWEL") ? std::getenv("PJ_SINGER_DYN_PROBE_VOWEL")[0] : k < kSingerDynSteps ? 'a' : kDynVowelCodes[k - kSingerDynSteps + 1];
+        js.syl_[0].nucleus = probing && std::getenv("PJ_SINGER_DYN_PROBE_VOWEL") ? std::getenv("PJ_SINGER_DYN_PROBE_VOWEL")[0] : k < kSingerDynSteps || k >= kVowelEnd ? 'a' : kDynVowelCodes[k - kSingerDynSteps + 1];
         js.dynVowelOff_ = !(probing && std::getenv("PJ_SINGER_DYN_PROBE_EVEN"));  // (the practice: the vowels as they come)
         js.weight_.assign(1, 0.4f);
         js.wordStart_.assign(1, 1);
@@ -2110,6 +2122,15 @@ int JazzSinger::practiseDynamics(const char* outPath) {
         js.buildLine();
         js.forcePress_ = ladder[k];
         js.forceAdduct_ = float(probeAdduct), js.forceOpen_ = float(probeOpen);
+        if (kPractiseMix) {
+          js.reg_ = registerPlan(&js.note_, {{0, 1}}, {std::string()}, js.about_, true,
+                                 RegisterVoice{v.name, v.kneeHz, v.knee2Hz, v.woman, false, js.styleRow().registers, js.styleRow().regManTop,
+                                               js.styleRow().regZoneKeys, js.styleRow().regHeadSq, 0, std::string()}, js.salt_);
+          js.practiseLoss_ = true;
+          // (the level that brings the squeeze: PJ_REG_SQ_MF 0.35 + 0.085 a dB, src/sing_registers.cc registerShape)
+          js.forceWant_ = k >= kVowelEnd ? float((kSqueezeLossUp[k - kVowelEnd] - 0.35) / 0.085) : 0.0f;
+          if (js.reg_ && !js.reg_->note.empty()) row.mix = js.reg_->note[0].m;
+        }
         std::vector<double> vowelMs(1, 1600.0), restMs(1, 0.0), at, first;
         double lead = 0;
         js.take(js.phrase_[0], vowelMs, restMs, {}, &first, &lead);
@@ -2165,6 +2186,7 @@ int JazzSinger::practiseDynamics(const char* outPath) {
       {
         const float at1 = row.cents[ref];
         for (int k = 0; k < kSingerDynSteps; ++k) row.cents[k] -= at1;
+        for (int k = kVowelEnd; k < kAll; ++k) row.cents[k] -= at1;
       }
       rows.push_back(row);
     }
@@ -2180,7 +2202,8 @@ int JazzSinger::practiseDynamics(const char* outPath) {
                   "// Empty until practised: the singer then keeps its old mapping.\n"
                   "#ifndef PAJUPILLI_SINGERDYN_DATA_H_\n#define PAJUPILLI_SINGERDYN_DATA_H_\n\n"
                   "constexpr int kSingerDynSteps = %d;\n"
-                  "struct SingerDynRow { const char* voice; int key; float press[kSingerDynSteps], db[kSingerDynSteps], bright[kSingerDynSteps], cents[kSingerDynSteps], vowel[6], flow[kSingerDynSteps]; };\n"
+                  "struct SingerDynRow { const char* voice; int key; float press[kSingerDynSteps], db[kSingerDynSteps], bright[kSingerDynSteps], cents[kSingerDynSteps], vowel[6], flow[kSingerDynSteps];\n"
+                  "                      float mixed = 0, mix = 0, squeeze[5] = {0, 0, 0, 0, 0}; };  // (mixed 1: practised in the registers' mix, of which mix was the thin fold's share; squeeze: src/sing_registers.h SqueezeLoss)\n"
                   "static const SingerDynRow kSingerDyn[] = {\n", kSingerDynSteps);
   for (const Row& r : rows) {
     std::fprintf(f, "    {\"%s\", %d, {", r.voice.c_str(), r.key);
@@ -2190,12 +2213,32 @@ int JazzSinger::practiseDynamics(const char* outPath) {
     std::fprintf(f, "}, {");
     for (int k = 0; k < kSingerDynSteps; ++k) std::fprintf(f, "%s%.2ff", k ? ", " : "", r.bright[k]);
     std::fprintf(f, "}, {");
-    for (int k = 0; k < kSingerDynSteps; ++k) std::fprintf(f, "%s%.1ff", k ? ", " : "", r.cents[k]);
+    for (int k = 0; k < kSingerDynSteps; ++k) std::fprintf(f, "%s%.1ff", k ? ", " : "", std::isfinite(r.cents[k]) ? r.cents[k] : -300.0f);  // (no pitch found: a note that did not sound)
     std::fprintf(f, "}, {0.0f");  // (the vowels "auoie@" against "ah", dB, at the pressure nearest the usual)
-    for (int k = kSingerDynSteps; k < kAll; ++k) std::fprintf(f, ", %.1ff", r.db[k] - r.db[ref]);
+    for (int k = kSingerDynSteps; k < kVowelEnd; ++k) std::fprintf(f, ", %.1ff", r.db[k] - r.db[ref]);
     std::fprintf(f, "}, {");  // (the air the voice model takes, cm^3/s)
     for (int k = 0; k < kSingerDynSteps; ++k) std::fprintf(f, "%s%.1ff", k ? ", " : "", r.flow[k]);
-    std::fprintf(f, "}},\n");
+    std::fprintf(f, "}");
+    if (kPractiseMix) {
+      std::fprintf(f, ", 1.0f, %.3ff, {", r.mix);
+      // (a squeezed note that did not sound, 9 dB or more under the same breath at the mezzo forte's squeeze or over
+      // 60 cents off it, is no measurement: a held note begun from silence at a strong squeeze did not set the folds
+      // going on many keys, 37 of the baritone's 150 such notes, where the same squeeze inside a phrase sings. It takes the
+      // value of the nearest squeeze toward the mezzo forte's that sounded, 0 if none.)
+      float d[kSqueezeLossSteps];
+      bool ok[kSqueezeLossSteps];
+      for (int k = 0; k < kSqueezeLossSteps; ++k) {
+        d[k] = r.db[kVowelEnd + k] - r.db[kLossStep[k]];
+        ok[k] = d[k] > -9 && std::fabs(r.cents[kVowelEnd + k] - r.cents[kLossStep[k]]) <= 60;
+      }
+      if (!ok[1]) d[1] = 0;
+      if (!ok[0]) d[0] = d[1];
+      for (int k = 2; k < kSqueezeLossSteps; ++k)
+        if (!ok[k]) d[k] = k > 2 ? d[k - 1] : 0.0f;
+      for (int k = 0; k < kSqueezeLossSteps; ++k) std::fprintf(f, "%s%.2ff", k ? ", " : "", d[k]);
+      std::fprintf(f, "}");
+    }
+    std::fprintf(f, "},\n");
   }
   std::fprintf(f, "    {\"\", 0, {}, {}, {}, {}, {}, {}},\n};\n\n#endif  // PAJUPILLI_SINGERDYN_DATA_H_\n");
   if (std::ferror(f) | std::fclose(f) || std::rename(tmp.c_str(), outPath) != 0) {
@@ -5065,6 +5108,25 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       // line through them by the key, PJ_SINGER_DYN_EVEN, 1: the voice even from key to key, where at one
       // pressure neighbours differ by several dB as the partials meet the mouth's resonances; 0: each key's own)
       const double dynMf = mfDb(dyn, n.key);
+      // (the squeeze's part of the level on this key as practised, for the registers: src/sing_registers.h SqueezeLoss.
+      // The practice itself: nothing paid. A voice whose rows were practised before it: none, the registers' own figures.)
+      SqueezeLoss squeezeLossHere;
+      const SqueezeLoss* squeezeLoss = nullptr;
+      if (practiseLoss_) squeezeLoss = &squeezeLossHere;
+      else if (reg_) {
+        const std::vector<const SingerDynRow*> all = dynRows(kVoices[voice_].name);
+        if (!all.empty() && all.front()->mixed > 0) {
+          const double key = n.key + n.cents / 100.0;
+          size_t hi = 0;
+          while (hi < all.size() && all[hi]->key < key) ++hi;
+          const SingerDynRow* a = all[hi == 0 ? 0 : hi - 1];
+          const SingerDynRow* b = all[std::min(hi, all.size() - 1)];
+          const float x = b->key > a->key ? float(std::clamp((key - a->key) / double(b->key - a->key), 0.0, 1.0)) : 0.0f;
+          for (int k = 0; k < kSqueezeLossSteps; ++k) squeezeLossHere.db[k] = a->squeeze[k] + x * (b->squeeze[k] - a->squeeze[k]);
+          squeezeLossHere.mix = a->mix + x * (b->mix - a->mix);
+          squeezeLoss = &squeezeLossHere;
+        }
+      }
       // (the colour by the level: a voice brightens faster than it grows. Practised, the sound over 1 kHz against
       // under it moved 1 to 6 dB over 40 dB of level; the folds' flow is shelved above PJ_SINGER_COLOUR_HZ, 1200,
       // by PJ_SINGER_COLOUR_DYN, 0.4, dB for each dB the level meant is from the voice's mezzo forte, at most
@@ -5180,7 +5242,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         if (intoneForce_) e.prior = forceIntone_;
         else if (kIntone && !intone.empty() && !noteRow[j]) e.prior = kIntoneX * float(intoneOf(intone, n.key + n.cents / 100.0, syl_[p.first + j].nucleus, e.press, 0));  // (no shelf at this point)
         if (soul_) soulShape(*soul_, p.first + j, 0, len, n.on, &e);  // (a bend's beginning: src/sing_soul.h)
-        if (reg_) registerShape(*reg_, p.first + j, -0.06, len, lined ? wantNow : 0.0, &e);  // (the mechanism it comes from: src/sing_registers.h)
+        if (reg_) registerShape(*reg_, p.first + j, -0.06, len, practiseLoss_ ? forceWant_ : lined ? wantNow : 0.0, &e, nullptr, squeezeLoss);  // (the mechanism it comes from: src/sing_registers.h)
         put(e);
       }
       carried = w1;
@@ -5477,7 +5539,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         if (soul_) soulShape(*soul_, p.first + j, x * len, len, n.on + (t - t0), &ex.back());  // (bends, runs, falls: src/sing_soul.h)
         if (reg_) {
           float g = 1;
-          registerShape(*reg_, p.first + j, x * len, len, lined ? wantNow : 0.0, &ex.back(), &g);
+          registerShape(*reg_, p.first + j, x * len, len, practiseLoss_ ? forceWant_ : lined ? wantNow : 0.0, &ex.back(), &g, squeezeLoss);
           if (reg_->dPress != 1.0f) breathGain.push_back({ex.back().t, g});
         }  // (thick or thin fold, the closed phase by the level, a flip: src/sing_registers.h)
       }

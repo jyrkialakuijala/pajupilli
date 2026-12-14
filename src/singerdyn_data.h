@@ -6,7 +6,8 @@
 #define PAJUPILLI_SINGERDYN_DATA_H_
 
 constexpr int kSingerDynSteps = 11;
-struct SingerDynRow { const char* voice; int key; float press[kSingerDynSteps], db[kSingerDynSteps], bright[kSingerDynSteps], cents[kSingerDynSteps], vowel[6], flow[kSingerDynSteps]; };
+struct SingerDynRow { const char* voice; int key; float press[kSingerDynSteps], db[kSingerDynSteps], bright[kSingerDynSteps], cents[kSingerDynSteps], vowel[6], flow[kSingerDynSteps];
+                      float mixed = 0, mix = 0, squeeze[5] = {0, 0, 0, 0, 0}; };  // (mixed 1: practised in the registers' mix, of which mix was the thin fold's share; squeeze: src/sing_registers.h SqueezeLoss)
 static const SingerDynRow kSingerDyn[] = {
     {"baritone", 38, {0.105f, 0.145f, 0.200f, 0.275f, 0.379f, 0.522f, 0.720f, 0.993f, 1.368f, 1.886f, 2.600f}, {-62.13f, -57.75f, -53.46f, -48.87f, -44.20f, -39.27f, -34.47f, -29.84f, -25.41f, -21.29f, -17.32f}, {-15.41f, -14.82f, -14.36f, -14.03f, -13.70f, -11.52f, -10.09f, -10.25f, -10.46f, -9.68f, -9.18f}, {0.2f, -2.0f, -1.6f, -3.0f, -0.8f, -2.3f, -0.7f, 0.0f, -1.6f, 0.1f, 1.5f}, {0.0f, 6.3f, 3.9f, 6.0f, 3.0f, 2.9f}, {5.4f, 9.3f, 14.6f, 23.7f, 38.0f, 61.5f, 97.9f, 153.8f, 238.6f, 360.5f, 537.7f}},
     {"baritone", 39, {0.105f, 0.145f, 0.200f, 0.275f, 0.379f, 0.522f, 0.720f, 0.993f, 1.368f, 1.886f, 2.600f}, {-61.55f, -57.15f, -52.67f, -48.17f, -43.51f, -38.66f, -33.86f, -29.17f, -24.61f, -20.26f, -16.10f}, {-15.27f, -14.83f, -14.55f, -14.52f, -14.55f, -12.87f, -11.05f, -11.09f, -11.66f, -11.20f, -9.77f}, {-1.9f, 0.4f, -1.3f, -0.3f, -0.4f, -0.8f, -1.8f, 0.0f, -2.9f, -0.3f, -0.1f}, {0.0f, 6.3f, 3.4f, 5.8f, 2.5f, 3.6f}, {5.0f, 8.3f, 13.3f, 21.1f, 34.7f, 55.9f, 89.6f, 141.1f, 221.5f, 334.1f, 503.4f}},

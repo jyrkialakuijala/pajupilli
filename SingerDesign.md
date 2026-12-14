@@ -3133,3 +3133,12 @@ sounded every 0.1 s; what is sent to the voice, PJ_SINGER_EXPR_TRACE=1). Found a
   down into the next note; now +7.8 dB through the note, the next note within 1 dB of its end.
 - Left: the loss is three figures by the pitch, not a practised table (the dynamics practised with the mix on would
   hold it by the key); the baritone's A3 and E4 are 2 dB short; the pitch under the raised breath not measured.
+- The dynamics practised in the registers' mix (PJ_SINGER_DYN_MIX=1 with -singer-dynamics; off): each key at a mezzo
+  forte's squeeze, and the same breath at five other squeezes, for the breath to pay the squeeze's part as practised
+  instead of by the three figures (src/sing_registers.h SqueezeLoss; the table's new fields mixed, mix, squeeze).
+  Tried on the baritone and the mezzo and not taken up, the rows stay as they were: the 8.7 dB step sang, before ->
+  with these rows, the baritone's D3 +9.7 -> +8.1, A3 +6.1 -> +5.3, E4 +6.8 -> +10.9, the mezzo's A3 +10.7 -> +7.3, G4
+  +8.6 -> +8.4; the pitch within 5 c. Found: a sung note's level goes with the breath by another slope than the
+  practice's plain held note's (the baritone's A3 1.5 dB a dB for 1.9; with no squeeze at all his step is 6.7), which is
+  what is left to find; and 37 of the baritone's 150 squeezed notes begun from silence did not sound (the mezzo's 1 of
+  125), where the same squeeze inside a phrase sings.

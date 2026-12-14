@@ -454,6 +454,8 @@ class JazzSinger {
   bool earOff_ = false, intoneForce_ = false;
   float forceIntone_ = 0, forceTilt_ = 0;
   bool plainBreath_ = false;  // (the intonation practice: the breath at forcePress_ outright, the line's support and the pulse not on it)
+  float forceWant_ = 0;  // (the dynamics practice: the level meant, dB from the mezzo forte, that the registers' squeeze goes by)
+  bool practiseLoss_ = false;  // (... and the squeeze's loss left unpaid: it is what is measured)
   float forceAdduct_ = 1, forceOpen_ = 0;  // (the practice's probes: x the folds' opening, + the mouth's)
   const ::SingerTrim* tryNote_ = nullptr;
   bool tryNoteSet_ = false, plain_ = false, noLevel_ = false;

@@ -505,7 +505,7 @@ float registerPitchSpeed() {
   return kSpeed;
 }
 
-void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e, float* breathGain) {
+void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e, float* breathGain, const SqueezeLoss* loss) {
   if (breathGain) *breathGain = 1;
   if (note < 0 || size_t(note) >= plan.note.size()) return;
   const RegisterPlan::Note& r = plan.note[size_t(note)];
@@ -623,8 +623,30 @@ void registerShape(const RegisterPlan& plan, int note, double tin, double len, d
   // PJ_REG_SQ_LOSS, 1, x the loss, which is nothing up to a squeeze of 0.1 and grows evenly to its most at 0.5: 6 dB
   // at D3 and under, 3.5 at A3, 1.8 from E4 up, even in log frequency between; the level going as the pressure's
   // power 1.65 (the practised tables': 4.6 to 4.7 dB a step of 2.8 dB). 0: the easing above, as before.)
-  static const double kLoss = knob("PJ_REG_SQ_LOSS", 1);
-  if (kLoss > 0) {
+  // (The loss as practised, 2026-12-14: the three figures left the baritone's A3 and E4 2 dB short of a piano to
+  // forte step. The dynamics' practice now sings each key in the mix at a mezzo forte's squeeze and, beside it,
+  // the same breath at five other squeezes (SqueezeLoss, src/sing_registers.h): the breath pays for the difference
+  // from the mezzo forte's, both ways (a piano's open fold sings louder than practised, a forte's squeezed one
+  // softer), x the thick fold's share now against the share practised in (at most 2; as it is where the key was
+  // practised mostly thin). At most PJ_REG_SQ_LOSS_MOST, 9, dB. A voice not practised so: the three figures.)
+  static const double kLoss = knob("PJ_REG_SQ_LOSS", 1), kLossMost = knob("PJ_REG_SQ_LOSS_MOST", 9);
+  if (kLoss > 0 && loss) {
+    if (kForceSq < -90 && plan.sqPerDb > 0) {
+      double x0 = kMf, y0 = 0, d = 0;
+      if (up <= kMf) {
+        d = up <= kSqueezeLossUp[0] ? loss->db[0] : up <= kSqueezeLossUp[1] ? loss->db[0] + (loss->db[1] - loss->db[0]) * (up - kSqueezeLossUp[0]) / (kSqueezeLossUp[1] - kSqueezeLossUp[0])
+                                                    : loss->db[1] * (kMf - up) / std::max(1e-6, kMf - kSqueezeLossUp[1]);
+      } else {
+        d = loss->db[kSqueezeLossSteps - 1];
+        for (int k = 2; k < kSqueezeLossSteps; ++k) {
+          if (up <= kSqueezeLossUp[k]) { d = y0 + (loss->db[k] - y0) * (up - x0) / std::max(1e-6, double(kSqueezeLossUp[k]) - x0); break; }
+          x0 = kSqueezeLossUp[k], y0 = loss->db[k];
+        }
+      }
+      const double share = 1 - loss->mix > 0.3 ? std::clamp((1 - m) / (1 - loss->mix), 0.0, 2.0) : 1.0;
+      e->press *= float(std::exp(-2.302585 * std::clamp(kLoss * d * share, -kLossMost, kLossMost) / 20 / 1.65));
+    }
+  } else if (kLoss > 0) {
     if (kForceSq < -90 && chest > 0.1 && r.hz > 0) {
       const double oct = std::log2(r.hz / 146.83);
       const double most = oct <= 0 ? 6.0 : oct < 0.585 ? 6.0 + (3.5 - 6.0) * oct / 0.585 : oct < 1.17 ? 3.5 + (1.8 - 3.5) * (oct - 0.585) / 0.585 : 1.8;
