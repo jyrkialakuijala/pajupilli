@@ -1557,6 +1557,21 @@ void BowPlayer::releaseEase(int s, double force, double bdt) {
   m_.bass().setFingerEase(s, r.ease);
 }
 
+// The hand's own vibrato up the neck: the same rock of the finger is wider in cents on the shorter string, open / stopped
+// length, to 3.5 x. The cello's (PJ_CELLO_VIB_POS, 1; 0: as before) by that ratio ^ PJ_CELLO_VIB_POS_EXP (0.6): a
+// cellist's finger rocks less far as the hand goes up (the thumb position's shorter lever, the hand upright). Measured on
+// cellists (Hu, Kim, Kim, Mackay, Heller 2025, "Influence of string register locations on vibratos among violoncellists",
+// arXiv 2512.18162: 94 excerpts, half-depth 63.8 (x - 0.054)^2 + 3.31 c, x the stopped-off share of the string: the finger's
+// travel falling towards the bridge, rho -0.64; MacLeod 2008: wider in the higher registers, not in proportion): their
+// fit +-10 c at x 0.38, +-17.5 at 0.53, ~+-24 at D5 and ~+-27 at E5 on the A string, where the whole ratio gave +-37
+// and +-42 c (wobble.md); ^0.6 gives +-25 and +-27 from the same +-14 c in the first positions.
+static double vibLenK(const Bass& b, int s) {
+  const double r = std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s)));
+  static const bool kPos = knob("PJ_CELLO_VIB_POS", 1) > 0;
+  static const double kExp = knob("PJ_CELLO_VIB_POS_EXP", 0.6);
+  return kPos && &b.spec() == &kCelloSpec ? std::pow(r, kExp) : r;
+}
+
 // (the string ringing on under the finger after the bow: the bend, the vibrato `own` and its width `amp`, cents)
 double BowPlayer::releaseRing(int s, double own, double amp, double bdt) {
   Bass& b = m_.bass();
@@ -2963,14 +2978,14 @@ void BowPlayer::render(float* out, int n) {
           const bool finger = (relHand() ? fingerKey_[s] > open_[s] && b.stopped(s) : key_[s] > open_[s]) && !harm_[s];
           if (finger) {
             const bool shake = kAfter > 0 && handVib_[s] > 0 && offT_[s] < 5 * kAfter;
-            const double amp = shake ? kVibOwn * b.spec().vibNat * std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s))) *
+            const double amp = shake ? kVibOwn * b.spec().vibNat * vibLenK(b, s) *
                                            vib_.depthMul * handVib_[s] * std::min(std::exp(-offT_[s] / kAfter), ringNarrow(s)) : 0.0;
             b.bend(s, releaseRing(s, shake ? amp / vib_.depthMul * vib : 0.0, amp, bdt));
           } else {
             rel_[s].listen = false;  // (the finger off: nothing to roll, the ear off the string)
           }
         } else if (kAfter > 0 && handVib_[s] > 0 && key_[s] > open_[s] && !harm_[s] && offT_[s] < 5 * kAfter) {
-          const double own = kVibOwn * b.spec().vibNat * std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s))) * vib *
+          const double own = kVibOwn * b.spec().vibNat * vibLenK(b, s) * vib *
                              handVib_[s] * std::exp(-offT_[s] / kAfter);
           b.bend(s, aimBase_[s] + own + tone_[s]);
         }
@@ -3328,7 +3343,7 @@ void BowPlayer::render(float* out, int n) {
       // of the 0.15 s ramp under the wheel's own 0.4 s bloom; 0: as before)
       static const bool kGrow = knob("PJ_STRING_VIB_GROW", 1) > 0;
       static const double kGrowRise = knob("PJ_STRING_VIB_RISE", 0.5), kGrowStart = knob("PJ_STRING_VIB_START_C", 0.5);
-      const double lenK = std::min(3.5, b.openLength(s) / std::max(0.05, b.length(s)));
+      const double lenK = vibLenK(b, s);
       double grown = std::clamp((hs - vibDelay_ - seatVibDelay_) / 0.15, 0.0, 1.0);
       if (kGrow) {
         // (from the director's delay; with no director, the wheel's own 0.3 s)

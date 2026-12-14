@@ -614,7 +614,24 @@ void registerShape(const RegisterPlan& plan, int note, double tin, double len, d
     const double u = std::clamp(std::log(kLevelHi / r.hz) / std::log(kLevelHi / kLevelLo), 0.0, 1.0);
     eased = u * u * (3 - 2 * u);
   }
-  if (kForceSq < -90 && chest != 0) e->press *= float(std::exp(-2.302585 * eased * kLevelDb * (1 - m) * (1 - std::exp(-chest / 0.2)) / 20 / 1.5));
+  // (Measured again 2026-12-14 on the voice as it is since the folds' thickening came on for everyone (2026-12-13):
+  // the squeezed fold now makes less sound of the same breath, not more. A forte held with the squeeze forced
+  // (PJ_REG_FORCE_SQ 0.15 / 0.3 / 0.5 against 0): the baritone's D3 -0.4 / -2.2 / -6.0 dB, his A3 0 / -2.3 / -3.8, his
+  // E4 -0.7 / -1.3 / -1.2; the mezzo's A3 -0.6 / -1.4 / -3.0, her G4 -0.3 / -1.0 / -2.4. Eased for a gain on top of
+  // that, a forte sang softer than a piano: the baritone's D3 3.0 dB under it, his A3 2.8 (10.1 and 8.4 over it with
+  // no mix), the mezzo's G4 1.5 over (9.0). So the breath is now raised for what the squeeze takes:
+  // PJ_REG_SQ_LOSS, 1, x the loss, which is nothing up to a squeeze of 0.1 and grows evenly to its most at 0.5: 6 dB
+  // at D3 and under, 3.5 at A3, 1.8 from E4 up, even in log frequency between; the level going as the pressure's
+  // power 1.65 (the practised tables': 4.6 to 4.7 dB a step of 2.8 dB). 0: the easing above, as before.)
+  static const double kLoss = knob("PJ_REG_SQ_LOSS", 1);
+  if (kLoss > 0) {
+    if (kForceSq < -90 && chest > 0.1 && r.hz > 0) {
+      const double oct = std::log2(r.hz / 146.83);
+      const double most = oct <= 0 ? 6.0 : oct < 0.585 ? 6.0 + (3.5 - 6.0) * oct / 0.585 : oct < 1.17 ? 3.5 + (1.8 - 3.5) * (oct - 0.585) / 0.585 : 1.8;
+      const double lossDb = kLoss * most * std::min(1.0, (chest - 0.1) / 0.4) * (1 - m);
+      e->press *= float(std::exp(2.302585 * lossDb / 20 / 1.65));
+    }
+  } else if (kForceSq < -90 && chest != 0) e->press *= float(std::exp(-2.302585 * eased * kLevelDb * (1 - m) * (1 - std::exp(-chest / 0.2)) / 20 / 1.5));
 }
 
 }  // namespace pajupilli

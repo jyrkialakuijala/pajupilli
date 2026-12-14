@@ -244,6 +244,12 @@ class GuitarPlayer : public Performer {
   void setBeyond(bool on) { beyond_ = on; }
   void setPlaces(const std::vector<FitPlace>& p) { places_ = p; placeAt_ = 0; }
   void plainPicking() { hands1_ = 0; fingers_ = 0; }  // (bluegrass: as PJ_GUITAR_HANDS=0)
+  // A bottleneck slide (a glass or metal bar laid on the strings, no fret under it): the line's notes reached by the
+  // bar's continuous glide, scooped into from below, its vibrato both ways round the note, the winding's zing as it
+  // moves (setSlide, the director's choice for the piece, PJ_GUITAR_SLIDE). A blues piece: the major chord's root and
+  // fifth not pushed up round the sharp third (the blue third lies between minor and major, PJ_GUITAR_BLUESPUSH).
+  void setSlide(bool on) { slide_ = on; }
+  void setBlues(bool on) { blues_ = on; }
   void setHand(const HandPlan& plan) { hands_ = plan.strokes; handsAt_ = 0; if (!riff_) chucks_ = plan.ghosts; }
   // The notes the file's wheel bends (onset s, key; by onset): fretted, never on an open string (-play).
   void setBent(const std::vector<std::pair<double, int>>& b) { bentKeys_ = b; bentAt_ = 0; }
@@ -360,6 +366,8 @@ class GuitarPlayer : public Performer {
   // The steel-string acoustic (GM 26; research/steel_guitar_build.md 8.2): a flatpick as the
   // electric's, over the soundhole; its strums as measured; open strings left to ring.
   bool steel_ = false;
+  bool slide_ = false, blues_ = false;
+  double slidePos_[Guitar::kStrings] = {-1, -1, -1, -1, -1, -1};  // (the bar's last place on each string, for its zing)
   bool idleMuted_[Guitar::kStrings] = {};  // (steel: an unplayed string the hand lies on after the last key's release)
   // GM 31's palm on chugs: the last stroke's lowest note, its velocity, how long its key was
   // held (s; -1: still), how many strokes on that note so far; the knobs (palm rule, octave on a

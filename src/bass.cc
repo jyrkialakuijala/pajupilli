@@ -3415,11 +3415,31 @@ void Bass::stepStrings() {
     // when it lies on it.
     const float extra = s.damping ? float(std::exp(-s.dampRate * dt_)) : held && !s.bowOn ? float(std::exp(-s.holdDamp * dt_)) : 1.0f;
     // The stretch: the tension's rise turns every mode a little faster.
-    float eps = 0;
+    // (PJ_TMOD_SPREAD, 1: the rise is the string's whole stretch over its whole length, not over the part that swings.
+    // The finger and the nut are no clamps along the string: the nut's groove is graphited, the finger's pad gives
+    // lengthwise and the string slides under it once the tension's ripple at twice the note (as large as its mean, a
+    // few N in a loud low note) passes the contact's friction, so the rise spreads from the bridge to the peg, the
+    // stopped-off part and the pegbox's PJ_TMOD_PEG (0.13 of the string's length: a cello's ~9 cm, a violin's ~4) with
+    // it. PJ_TMOD_BRIDGE, 1: the bridge's top gives along the string (Bass's ux: its own spring, the other strings, the
+    // tailpiece), as the bridge already felt the pull, now in the string's tension too. The bridge's notch holds the
+    // string by its ~0.36 T of downforce: the afterlength does not take part. Measured with the player's ear held
+    // (tools/bowsharp.py): the cello's D2 at v120 bowed +37 c over its key, of it +33 c the stretch (the C string swinging
+    // ~10.7 mm at its middle under 0.85 m/s of bow), now +31 c; its C3 +10.9 -> +5.3, the viola's D3 +41 -> +34, the
+    // violin's A3 +29 -> +23; v80 within a cent. 0: as before, the swinging part clamped at both ends.)
+    static const double kSpread = std::clamp(knob("PJ_TMOD_SPREAD", 1), 0.0, 1.0), kPeg = knob("PJ_TMOD_PEG", 0.13),
+                        kTmBridge = std::clamp(knob("PJ_TMOD_BRIDGE", 1), 0.0, 1.0);
+    float eps = 0, epsP = 0;
     if (kTmod_) {
       float e = 0;
       for (int i = 0; i < kModes; ++i) e += s.stretch[i] * (s.q[0][i] * s.q[0][i] + s.q[1][i] * s.q[1][i]);
+      const double elLen = s.def.length * (1 + kPeg);  // (bridge to peg)
+      if (kSpread > 0) e *= float(s.len / (s.len + kSpread * std::max(0.0, elLen - s.len)));
       eps = 0.5f * std::min(e, 0.06f);  // (at most ~+50 c)
+      epsP = eps;
+      if (kTmBridge > 0) {  // (dT / T = E A / (T L) x the long part's stretch by the bridge's top, L the stretch's length)
+        const double L = s.def.length + kSpread * (elLen - s.def.length);
+        epsP = std::clamp(eps + float(kTmBridge * 0.5 * s.def.ea / (s.def.tension * L)) * (ux_ + kSinA * uy_), -0.03f, 0.03f);
+      }
     }
     // The fingerboard (y only, on the side towards the body: y negative).
     alignas(64) float boardF[kModes];
@@ -3477,8 +3497,8 @@ void Bass::stepStrings() {
       const float* __restrict dec = s.decay[d];
       const float a = acc[d] * accOn, dr = drive[d];
       const float* __restrict shp = d == 1 && shapeZ ? shapeZ : shape;
-      if (d == 0 && touching) stepModes<true>(q, v, w, wdt, csd, snd, dec, s.dw[d], tch, shp, bin, boardF, dt, dr, a, eps, extra);
-      else stepModes<false>(q, v, w, wdt, csd, snd, dec, s.dw[d], tch, shp, bin, boardF, dt, dr, a, eps, extra);
+      if (d == 0 && touching) stepModes<true>(q, v, w, wdt, csd, snd, dec, s.dw[d], tch, shp, bin, boardF, dt, dr, a, epsP, extra);
+      else stepModes<false>(q, v, w, wdt, csd, snd, dec, s.dw[d], tch, shp, bin, boardF, dt, dr, a, epsP, extra);
       slope[d] = slopeAt(q, s.slope);
     }
     // The plane of each mode's swing turns a little (y into z and back).

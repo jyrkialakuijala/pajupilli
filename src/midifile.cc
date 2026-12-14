@@ -2923,6 +2923,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (linesOn() && holdsTone(*w) && (kLineSinger || knob("PJ_SINGER", 1) <= 0 || std::strcmp(w->name, "voice-lead") != 0)) { di.cont[ch] = true; di.contSlope[ch] = float(lineSlope(*w)); }
         if (const Instrument* w = spans.back().inst)
           di.flute[ch] |= w->kind == Kind::kFlute || w->kind == Kind::kDuct || w->kind == Kind::kEndBlown;
+        if (const Instrument* w = spans.back().inst)
+          di.tuRu[ch] |= w->kind == Kind::kFlute || w->kind == Kind::kDuct || w->kind == Kind::kEndBlown || std::strcmp(w->name, "oboe") == 0;
         if (const Instrument* w = spans.back().inst) di.cuts[ch] |= std::strcmp(w->family, "whistle") == 0 && knob("PJ_WHISTLE_CUTS", 1) > 0;
         if (const Instrument* w = spans.back().inst)
           for (const char* nm : {"grand-piano", "bright-piano", "electric-grand", "honky-tonk", "upright-piano", "electric-piano-1",
@@ -8225,6 +8227,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   // The bassist's left hand (src/bassplan.h): jazz or a blues, by the piece.
   std::map<int, std::vector<BassOrn>> bassOrns;
+  bool bluesRead = false;  // (the bass's blues reading: the guitars' blue third, their slide)
   if (knob("PJ_BASS_ORN", 1) > 0 && song.div > 0 && !song.tempo.empty())
     for (auto& [id, p] : parts) {
       const bool upright = std::strcmp(p.inst->name, "double-bass") == 0, electric = std::strcmp(p.inst->name, "electric-bass") == 0 || std::strcmp(p.inst->name, "pick-bass") == 0;
@@ -8268,6 +8271,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       const double q = quarters[quarters.size() / 2], bar = song.barTicks > 0 ? std::max(1.0, double(song.barTicks) / song.div) : 4.0;
       std::string why;
       const bool blues = readsBlues(bn, band, bar, &why);
+      bluesRead = bluesRead || blues;
       const int style = knob("PJ_BASS_ORN_STYLE", -1) >= 0 ? int(knob("PJ_BASS_ORN_STYLE", -1)) : blues ? 2 : (jazzPiece() || jazzBand) ? 1 : 0;  // (PJ_BASS_ORN_STYLE: tests, 0 .. 2)
       if (style == 0) continue;
       const PlanBassTuning tuned(electric ? bassTuningOf(id) : BassTuning());
@@ -9481,6 +9485,35 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (int v = 0; v < p.ens->size(); ++v)
       if (auto* jp = dynamic_cast<JazzGuitarPlayer*>(&p.ens->player(v))) jp->setPlan(plan);
       else if (auto* gp = dynamic_cast<GuitarPlayer*>(&p.ens->player(v))) gp->setPlan(plan);
+  }
+  {
+    // The bottleneck slide and the blue third (GuitarPlayer::setSlide, setBlues). A blues: the bass's reading, or the
+    // file's name. The slide: named (slide, bottleneck, Delta, dobro, a resonator), or a blues the director tuned a
+    // steel or electric guitar open for (open G, D, E: half of Delta blues is played so). PJ_GUITAR_SLIDE -1 auto, 1, 0.
+    std::string words = " ";
+    for (char ch : path.substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1) + " " + song.names)
+      words += std::isalpha((unsigned char)ch) ? char(std::tolower((unsigned char)ch)) : ' ';
+    auto has = [&](const char* w) { return words.find(std::string(" ") + w) != std::string::npos; };
+    const bool named = has("slide") || has("bottleneck") || has("delta") || has("dobro") || has("resonator");
+    const bool blues = bluesRead || has("blues") || has("boogie") || named;
+    const double kSlide = knob("PJ_GUITAR_SLIDE", -1);
+    int slid = 0, blued = 0;
+    for (auto& [id, p] : parts) {
+      if (id / 128 == 9 || !p.ens || !guitarInstrument(*p.inst) || guitarHarmonics(*p.inst) || std::strcmp(p.inst->name, "jazz-guitar") == 0) continue;
+      const GuitarTuning t = tuningOf(id);
+      const bool open = std::strncmp(t.name, "open", 4) == 0;
+      const bool nylon = std::strstr(p.inst->name, "nylon") != nullptr;
+      const bool slide = kSlide > 0 || (kSlide < 0 && !nylon && (named || (blues && open)));
+      for (int v = 0; v < p.ens->size(); ++v)
+        if (auto* gp = dynamic_cast<GuitarPlayer*>(&p.ens->player(v))) {
+          gp->setBlues(blues);
+          gp->setSlide(slide);
+          blued += blues;
+          slid += slide;
+        }
+      if (slide) std::fprintf(stderr, "  guitar  %2d: %s played with a bottleneck slide (%s)\n", id / 128 + 1, p.inst->name, named ? "named" : t.name);
+    }
+    if (blued && !slid) std::fprintf(stderr, "  (blues: the guitars' major chords not pushed round the sharp third)\n");
   }
   if (plainPicking) {
     bool any = false;
@@ -11062,10 +11095,16 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             const double k = 1 - std::exp(-2 * dt / std::max(1e-3, kBody));
             p.lineA += k * (want - p.lineA);
             p.lineB += k * (p.lineA - p.lineB);
-            const LineMeans m = lineMeans(*p.inst, p.lineB, lineKey[ch]);
+            // (A player's support at piano: under the middle the breath follows the ride's fall by PJ_LINE_SUPPORT (0.6)
+            // of it, the gain giving the rest, the level as the fader's. The whole fall in the breath played the file's
+            // piano (CC 11 at 47: the breath's floor) starved, "low on air" (the owner, 2026-12-14, Beethoven's First,
+            // II, its sforzandi falling there at once).)
+            static const double kSupport = knob("PJ_LINE_SUPPORT", 0.6);
+            const double lvB = p.lineB < 0.5 ? 0.5 + kSupport * (p.lineB - 0.5) : p.lineB;
+            const LineMeans m = lineMeans(*p.inst, lvB, lineKey[ch]);
             static const double kDb = knob("PJ_LINE_UNITDB", 20);
             p.ens->all(&Performer::setBreath, m.breath);
-            const double g = m.gainDb - kDb * (p.lineB - 0.5);
+            const double g = m.gainDb - kDb * (lvB - 0.5);
             p.lineGain += (g - p.lineGain) * (p.lineGain < -1e8 ? 1 : 1 - std::exp(-dt / 0.012));
             p.dirGain = float(fastPow(10.0, p.lineGain / 20));
             continue;

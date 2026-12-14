@@ -2083,13 +2083,19 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   if (!titleAss.empty()) vf += "ass=" + titleAss + ",";
   vf += "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p";
   const std::string size = std::to_string(L.W) + "x" + std::to_string(L.H), rate = std::to_string(fps);
+  // (A fragmented MP4: an empty index first, then a fragment about every 2 s, so the video can be watched while it is
+  // still being made, mpv FILE.mp4 playing as far as it is written; a finished file plays and seeks as any other.
+  // PJ_MP4_FASTSTART=1: one index moved to the front at the end, as before 2026-12-14, unplayable until done.)
+  static const bool kFastStart = knob("PJ_MP4_FASTSTART", 0) > 0;
+  const char* movflags = kFastStart ? "+faststart" : "frag_keyframe+empty_moov+default_base_moof";
+  const char* fragDur = kFastStart ? "0" : "2000000";
   const char* args[] = {"ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
                         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", size.c_str(), "-framerate", rate.c_str(), "-i", "pipe:0",
                         "-i", wav.c_str(), "-vf", vf.c_str(),
                         "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-tune", "animation",
                         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                         "-c:a", "aac", "-b:a", "320k", "-ar", "48000",
-                        "-shortest", "-movflags", "+faststart", mp4.c_str(), nullptr};
+                        "-shortest", "-movflags", movflags, "-frag_duration", fragDur, mp4.c_str(), nullptr};
   int fd[2];
   if (pipe(fd) != 0) return false;
   std::fflush(nullptr);

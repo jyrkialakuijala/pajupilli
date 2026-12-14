@@ -810,6 +810,29 @@ void GuitarPlayer::play() {
       slide = there && jp->how == JazzStroke::kSlide && fretOf_[b] > 0 && !wheel;
       scoop = best == b && jp->how == JazzStroke::kScoop && !wheel && jp->fret + jp->from >= 1;
     }
+    double slideSecs = jp ? jp->secs : 0.05, scoopFrom = jp ? jp->from : 0;
+    bool slideEven = jp && jp->even;
+    if (slide_ && count == 1 && !together && !a.pinch && !wheel && !slur && !slide && !scoop) {
+      // The bar: from the line's note before, still sounding on its string, it glides there, the string never
+      // struck again (up to seven frets, most of the time); else the note may be scooped into from a fret or two below.
+      // The glide's time grows with the way (a slide guitarist's 40 ms for a step, 140 for a fifth: research/steel_guitar.md).
+      static const double kJoin = knob("PJ_GUITAR_SLIDE_JOIN", 0.7), kScoop = knob("PJ_GUITAR_SLIDE_SCOOP", 0.45);
+      const int b = lineString_;
+      if (b >= 0 && note_on_[b] == lineKey_ && lineKey_ != key && (held_[b] || ring_[b] > 0) && fretOf_[b] > 0 && !taken[b]) {
+        const int f = midi - kOpen[b];
+        if (f >= 1 && f <= g.frets() && std::abs(f - fretOf_[b]) <= 7 && ur() < kJoin) {
+          best = b;
+          slide = true;
+          slideEven = true;
+          slideSecs = std::clamp(0.025 + 0.016 * std::abs(f - fretOf_[b]), 0.04, 0.14);
+        }
+      }
+      if (!slide && best >= 0 && midi - kOpen[best] >= 2 && ur() < kScoop) {
+        scoop = true;
+        scoopFrom = midi - kOpen[best] >= 3 && ur() < 0.3 ? -2 : -1;
+        slideSecs = 0.05 + 0.05 * ur();
+      }
+    }
     // A note the file bends, placed on an open string (which no finger can push): the nearest free fretted place
     // instead, the line's join given up for it (setBent).
     if (best >= 0 && midi == kOpen[best] && bentNow(key)) {
@@ -1098,16 +1121,16 @@ void GuitarPlayer::play() {
     for (int s = 0; s < Guitar::kStrings; ++s)  // (the string that rang on for a join that did not come there)
       if (s != best && ring_[s] > 0) { ring_[s] = 0; release(s, steel_ ? 45 : electric_ ? 60 : 45); }
     ring_[best] = 0;
-    joins_[best] = jp && jp->joins && best == jp->string;
+    joins_[best] = (jp && jp->joins && best == jp->string) || (slide_ && count == 1 && !together && fret > 0);
     glide_[best].on = false;
-    if (slide) glide_[best] = {true, jp->even, double(wasFret), double(fret), std::max(0.01, jp->secs), 0, -1e9};
-    if (scoop) glide_[best] = {true, false, fret + jp->from, double(fret), std::max(0.01, jp->secs), -(delay + 0.002), -1e9};
+    if (slide) glide_[best] = {true, slideEven, double(wasFret), double(fret), std::max(0.01, slideSecs), 0, -1e9};
+    if (scoop) glide_[best] = {true, slide_, fret + scoopFrom, double(fret), std::max(0.01, slideSecs), -(delay + 0.002), -1e9};
     lineString_ = count == 1 && !strum ? best : -1;
     lineKey_ = key;
     let_[best].on = false;
     const double stroke = depthNow;
     depthNow *= keyDepth(key, a.velocity);
-    due_.push_back({delay, best, scoop ? int(fret + jp->from) : fret, depthNow, angleNow, nailNow, where, strum ? (strumWay_ > 0 ? 1 : 2) : 0, (electric_ || steel_) && !bare ? 0.0 : clack, palm, palmAt, how});
+    due_.push_back({delay, best, scoop ? int(fret + scoopFrom) : fret, depthNow, angleNow, nailNow, where, strum ? (strumWay_ > 0 ? 1 : 2) : 0, (electric_ || steel_) && !bare ? 0.0 : clack, palm, palmAt, how});
     due_.back().bare = bare;
     due_.back().stroke = stroke;
     due_.back().touched = fing >= 0;
@@ -1138,6 +1161,13 @@ void GuitarPlayer::play() {
     if (distorted_ && count == 1 && a.midi >= 52 && fret > 0)
       vibCents_[best] = will ? vibrato_ * wide_ * (12 + 18 * ur()) * (best < 2 ? 0.6 : 1.0) : 0;
     vibHz_[best] = 5.0 + 1.2 * ur();
+    if (slide_ && count == 1 && fret > 0) {
+      // (The bar's vibrato: the hand rocks it along the string, both ways round the note, 20-40 c from peak to peak at
+      // 5-7 Hz, on most held notes: research/steel_guitar.md.)
+      static const double kSlideVib = knob("PJ_GUITAR_SLIDE_VIB", 1.0);
+      vibCents_[best] = ur() < 0.85 ? kSlideVib * (20 + 20 * ur()) : 0;
+      vibHz_[best] = 5.2 + 1.6 * ur();
+    }
     vibW_[best].setAngle(0);
     ++order;
   }
@@ -1248,7 +1278,8 @@ void GuitarPlayer::render(float* out, int n) {
               for (int o = 0; o < Guitar::kStrings; ++o) mine = mine || (held_[o] && note_on_[o] == q);
               if (!mine) { give = std::min(give, 0.33); break; }
             }
-          majorPush = kMajor * pull_ * give;
+          static const bool kBluesPush = knob("PJ_GUITAR_BLUESPUSH", 0) > 0;
+          majorPush = blues_ && !kBluesPush ? 0.0 : kMajor * pull_ * give;
         }
       }
       // A chord the file bends (2026-12-05): every fretted string of the last gesture is pushed by the wheel, not its highest
@@ -1307,7 +1338,8 @@ void GuitarPlayer::render(float* out, int n) {
         // the same gesture): after 0.6 s; sooner, 0.45 s, when the music has
         // been busy; later, 0.9 s, and slower, when it has been slow.
         const double slow = std::clamp((pace_ - 0.6) / 0.9, 0.0, 1.0), busy = std::clamp((0.6 - pace_) / 0.35, 0.0, 1.0);
-        const double after = 0.6 + 0.3 * slow - 0.15 * busy;
+        // (Under the bar sooner: the slide's vibrato is part of the note's voice, in after a quarter to a third of a second.)
+        const double after = slide_ && fretOf_[s] > 0 ? 0.25 + 0.1 * slow : 0.6 + 0.3 * slow - 0.15 * busy;
         // The guitarist listens to the band too: another part's note begun
         // since then counts as something happening if it lies near this
         // note: surely within an octave, not at all two octaves off, and
@@ -1406,7 +1438,11 @@ void GuitarPlayer::render(float* out, int n) {
         vibW_[s].turn(step, vibHz_[s]);  // (the finger's wheel, vibwheel.h)
         // (Pushed up and let back: never flat. On a mended note the vibrato is shallower.)
         const double vibC = std::max(vib_[s] * vibCents_[s], wheelC) * (mend_[s] > 1 ? 0.6 : 1.0);
-        g.bend(s, pure_[s] + pushed + mend_[s] + vibC * (0.5 - 0.5 * vibW_[s].re()));
+        // (Under the bar the vibrato goes both ways round the note. On a note bent up, the finger lets it down and
+        // pushes it back: it dips under the bent pitch and never goes past it, PJ_GUITAR_BENTVIB; else pushed up.)
+        static const bool kBentVib = knob("PJ_GUITAR_BENTVIB", 1) > 0;
+        const double wave = slide_ && fretOf_[s] > 0 ? -0.5 * vibW_[s].re() : kBentVib && pushed > 50 ? -(0.5 - 0.5 * vibW_[s].re()) : 0.5 - 0.5 * vibW_[s].re();
+        g.bend(s, pure_[s] + pushed + mend_[s] + vibC * wave);
         bent_[s] = true;
       }
     }
@@ -1418,7 +1454,17 @@ void GuitarPlayer::render(float* out, int n) {
       if (!q.even && q.last > -1e8 && std::lround(at) != std::lround(q.last)) g.crown(s, 0.07, 0.02);
       q.last = at;
       const double f = std::floor(at), step = std::clamp((at - f - 0.25) / 0.5, 0.0, 1.0);
-      g.stop(s, x >= 1 ? q.to : f + step * step * (3 - 2 * step));
+      g.stop(s, x >= 1 ? q.to : slide_ ? at : f + step * step * (3 - 2 * step));
+      if (slide_ && s < g.spec().wound) {
+        // (The bar riding over the winding: its ridges a second (a 0.6 mm wrap wire), the zing 30-40 dB under the
+        // note, as the fretless's fingertip; a plain string is smooth under glass.)
+        const double L = g.spec().scale, p = x >= 1 ? q.to : at;
+        const double v = slidePos_[s] >= 0 ? std::fabs(L * (std::exp2(-slidePos_[s] / 12) - std::exp2(-p / 12))) / (m / fs_) : 0.0;
+        slidePos_[s] = x >= 1 ? -1 : p;
+        static const double kZing = knob("PJ_GUITAR_SLIDE_ZING", 1.0);
+        if (v > 0.03 && x < 1) g.rub(s, v / 0.6e-3, kZing * 1.6 * std::sqrt(std::min(v, 2.0) / 0.5));
+        else g.rub(s, 0, 0);
+      }
       if (x >= 1) q.on = false;
     }
     // A glissando: the finger pressed on, resting a little on each fret.

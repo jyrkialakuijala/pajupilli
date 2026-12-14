@@ -1955,7 +1955,7 @@ static Direction directOwn(const DirInput& in) {
         }
         a0 = b0;
       }
-    std::vector<char> jn = planJoins(line, js, in.flute[ch]);
+    std::vector<char> jn = planJoins(line, js, in.tuRu[ch]);
     // The old-time and Irish fiddle's bowing in a folk tune (PJ_FIDDLE_SHUFFLE, 1; 0: the reading's own). The
     // panel, 2026-12-11, on a reel: "That's not a reel, that's Corelli." The shuffle: a bar's eighths in bows of
     // 3 + 3 + 2 (the Georgia shuffle: the bows change on the beat, on the "and" of 2 and on 4, the off-beat

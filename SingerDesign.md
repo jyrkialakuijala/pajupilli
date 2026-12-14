@@ -3107,3 +3107,29 @@ vibraphone". Found and built:
   the shelf measured darker). A 110 among 50s: +0.5 dB, +1.9 dB brighter (was +3.4 dB, no brighter).
 - Large steps: past PJ_SINGER_DYN_KNEE 6 dB from the piece's middle the level takes PJ_SINGER_DYN_OVER 0.5 of the rest,
   the shelf PJ_SINGER_DYN_OVER_COLOUR 0.6 dB a dB of what is left out: 40 -> 100 rises 10 dB (was 12.7), as bright.
+
+### The loudness within notes, reviewed (2026-12-14)
+
+The owner: "singing perhaps, when trying to make lines of loudness, is interpolating the loudness within notes wrongly,
+ending in loudness ramping up wildly and then the next note is off from the line". Measured on test phrases (a mezzo's
+"la" line with a crescendo from p to f through a held G4; the level meant, PJ_SINGER_DYN_TRACE=2, against the level
+sounded every 0.1 s; what is sent to the voice, PJ_SINGER_EXPR_TRACE=1). Found and built:
+
+- A long vowel's edges (src/puhuja, setSungVowelEdges; PJ_SINGER_VOWEL_EDGE_MS 200): the voice opened into a vowel
+  and leaned toward the next consonant over shares of the vowel's length: a 2.4 s vowel 0.6 s opening, its last 0.8 s
+  6 dB down. Now the edges of a 200 ms vowel, in ms.
+- The score's wedges (src/musicxml.cc): the note at a wedge's target mark had the step twice (p < f: 127 for 96); an
+  unmarked < > pair went +12, -12, back (80 80 86 92 74 68; now 80 80 86 92 86 80).
+- A written hairpin on the marks' line (PJ_SINGER_DYN_ANCHORS): two points, the note's beginning and end, instead of
+  its step added on top of the line from middle to middle (the level meant rose 16 dB, the next note 11 dB lower).
+- A long note's own development (PJ_SINGER_DEVELOP_LINE): its level is a part of the line's L where the style opens
+  the inflection layer (not in the Lied), from the line where the note is joined; its colour goes with the level the
+  line means through the note (drawn alone it closed the mouth through a written crescendo).
+- The registers' squeeze by the level (src/sing_registers.cc, PJ_REG_SQ_LOSS): the breath was eased for a gain the
+  squeeze no longer has (measured again: it takes 6 dB at D3, 3.5 at A3, 1.8 from E4 up at a squeeze of 0.5), and a
+  forte sang softer than a piano. The breath is now raised for the loss. A p to f step, the hearing off, before ->
+  now (with no mix): the baritone's D3 -3.0 -> +9.7 (10.1), A3 -2.8 -> +6.1 (8.4), E4 +6.8 (8.8); the mezzo's A3
+  +10.2 (9.9), G4 +1.5 -> +8.0 (9.0). The held crescendo, 7.7 dB asked: before level to its last tenth, then 4 dB
+  down into the next note; now +7.8 dB through the note, the next note within 1 dB of its end.
+- Left: the loss is three figures by the pitch, not a practised table (the dynamics practised with the mix on would
+  hold it by the key); the baritone's A3 and E4 are 2 dB short; the pitch under the raised breath not measured.

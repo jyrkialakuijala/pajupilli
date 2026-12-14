@@ -73,6 +73,31 @@ played evenly. Quantz (*Versuch*, 1752), Hotteterre (*Principes*, 1707), C. P. E
 - **Rests speak:** the note before a rest is released, not cut. A rest after a cadence gets a
   moment more.
 
+### Reed tonguing (the owner's notes, 2026-12-14)
+
+The quick stepwise runs joined "tu ru" (`PJ_BAROQUE_RU`, `src/joins.cc`) reach a reed as a legato tongue, "du". By ear
+the oboe took it ("possibly better (new is more colorful)") and the bassoon did not ("likely worse ... breaks here and
+there"), so the bassoon's runs stay slurred until its "du" is played as below. Neither reed has double tonguing yet.
+
+**The oboe**
+- **Legato "du":** the tip of the tongue touches the tip of the reed while the air keeps going. A detached "tu" is
+  crisp. Never an "r".
+- **Fast passages:** double tonguing, "tu-ku" detached or "du-gu" legato. The "ku" sits further back in the mouth than
+  a flutist's, and it easily comes out heavier or flatter than the "tu"; the player evens it.
+- **Vowel:** high and narrow, "tü" / "dü".
+
+**The bassoon**
+- **Where the tongue goes:** on the edge of the lower blade, not into the opening at the tip.
+- **The air is one stream, the tongue only a valve.** Pressure gathers behind the resting tongue, and its release
+  neither pops nor accents the note.
+- **Low register (below F2):** a broader, softer "du" on warmer, slower air, so that the reed does not chirp up an
+  octave. That chirp is the likely cause of the breaks heard in the runs.
+- **Tenor and high register (above G3):** a very light, quick stroke with a firmer "tü" shape, so that the notes do
+  not sag flat.
+- **Mouth:** an open "oh" / "aw" cavity with the jaw still.
+- **Runs:** "du-du" for most of them. Where it is double tongued, "tu-ku" with the "ku" matched to the "tu" in level
+  and colour.
+
 ### Harmony as dynamics (needs a chord reading)
 
 - **Dissonance louder, resolution softer** (Quantz XVII.vi): a weight per harmony, from consonance

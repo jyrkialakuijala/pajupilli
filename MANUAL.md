@@ -1059,6 +1059,33 @@ radiated with the string itself at +1..+3 c; an F2's second partial -50..-80 c o
 of ~0.15 s (the finger lifting) is shorter than one vibrato period, so where the vibrato is at the lift still moves
 the short ring's centre by up to +-15 c on the high notes.
 
+**Loud low notes and the stretch** (2026-12-14, on "loud low bowed notes sound sharp"): a string swinging wide is
+stretched, its tension rises and every mode turns faster (`PJ_BASS_TMOD`); measured with the player's ear held
+(`tools/bowsharp.py`), that stretch was most of the sharpness of loud low notes: the cello's D2 at velocity 120 bowed
++37 c over its key, +33 c of it the stretch (+3..+6 c the hair's grip), the viola's D3 +41 c, the violin's A3 +29 c.
+The stretch had been worked out as if the swinging part were clamped at the finger and the bridge. Now
+(`PJ_TMOD_SPREAD`, 1; 0: as before) it spreads over the whole string from the bridge to its peg: the stopped-off part
+and the pegbox's `PJ_TMOD_PEG` (0.13 of the string's length) take their share, the graphited nut and the finger's pad
+letting the string slide once the tension's ripple passes their friction; the bridge's notch holds it, so the
+afterlength does not. And the bridge's top, which already gave along the strings to their pull, now lowers the
+string's tension as it gives (`PJ_TMOD_BRIDGE`, 1; 0: as before). Together a fifth to a quarter less: v120 on the two
+lowest strings (bowed pitch over the key, ear held; the stretch's own share in brackets) the cello's mean +15.9 ->
++12.9 c (14.3 -> 11.3), the viola's +21.9 -> +17.2 (19.0 -> 14.3), the violin's +12.9 -> +10.2 (9.4 -> 6.7); single
+keys cello D2 +36.7 -> +30.6, C3 +10.9 -> +5.3, viola D3 +41.4 -> +34.3, violin A3 +29.4 -> +22.8; v80 a cent less,
+v40 and the upper strings as before, the double bass (its bow's travel already capped) within a cent. What remains is the swing
+itself: at v120 the player's bow (0.8 m/s, beta 0.06-0.09) swings the cello's C string ~10.7 mm at its middle, the
+viola's ~5.7 mm, the violin's G ~3.4 mm, about 1.5-1.7 x what a real fortissimo's bow speed and place give
+(Helmholtz's v / (8 beta f) at v / beta ~ 4 m/s); the stretch goes with its square. That is the bowing's, not the
+string's, and was left as heard; the player's ear (`PJ_BOW_PITCH_EAR`) takes the stopped notes back from 0.3 s on.
+
+**The cello's vibrato up the neck** (2026-12-14): the hand's vibrato was the same rock of the finger everywhere, so
+its width in cents grew as the stopped string shortened, open / stopped length, to 3.5 x: E5 on the A string +-42 c,
+D5 +-26..37 c. Cellists rock less far as the hand goes up (Hu, Kim, Kim, Mackay and Heller 2025, 94 excerpts: the
+half-depth +-10 c at a third of the string stopped off, +-17.5 c at half, ~+-27 c at E5's two thirds; MacLeod 2008:
+wider in the higher registers, not in proportion). Now that ratio ^ `PJ_CELLO_VIB_POS_EXP` (0.6; `PJ_CELLO_VIB_POS` 0:
+as before): E5 ~+-27 c, D5 ~+-25 c from the same +-14 c in the first positions; the vibrato after the bow likewise.
+The violin's and the viola's are left as they were.
+
 `-inst orchestra-hit` (GM 56) scores
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key: woodwinds, brass,
 the string section of GM 49 (24 players in divisi), timpani, the gran cassa (`-inst concert-bass-drum`, a 34"

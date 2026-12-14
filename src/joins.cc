@@ -36,8 +36,10 @@ std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style, 
           // a leap detached. The semiquavers by step said too, "tu ru" (OrchestraReview, the oboist: "the 16th run
           // was slurred although the director printed 'articulation: detached'"); only an ornament's notes, quicker
           // than 0.12 s, under one slur (PJ_BAROQUE_RU 0: the old way, a run's semiquavers slurred from the beat).
-          // (the flutes' and recorders' for now: the reeds' re-tongued quick notes are less practised than their slurs,
-          // an oboe and a bassoon run waiting on the owner's ear and their own practice, 2026-12-14)
+          // (the flutes', recorders' and the oboe's: the owner on an oboe run, "possibly better, more colourful"; the
+          // bassoon's "likely worse ... breaks here and there": slurred as before, 2026-12-14. On a reed the semi-join is
+          // "du" (reedplayer.cc: kArtTongueLegato -> kDu), the tip brushing the reed with the air going on: never an "r",
+          // whose backward tongue chokes the oboe's small, stiff, high-pressure reed and drops its pitch.)
           static const bool kRuKnob = knob("PJ_BAROQUE_RU", 1) > 0;
           if (leap >= 5) j = kJoinTongue;
           else if (x.beat) j = x.weight >= 0.6 || leap >= 3 ? kJoinTongue : kJoinSemi;
