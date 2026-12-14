@@ -811,7 +811,7 @@ void Guitar::pluck(int s, double depth, double fromBridge, double angle, double 
   if (touch) {
     st.plant *= touch->plant;
     st.flesh *= touch->slip;
-    st.nailSlip *= touch->slip;
+    st.nailSlip *= touch->slip * touch->edge;
     st.wFlesh *= touch->pad;
     st.wNail *= touch->nail;
   }

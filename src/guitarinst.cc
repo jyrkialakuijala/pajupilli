@@ -1041,6 +1041,12 @@ void GuitarPlayer::play() {
       hand.nail *= 1 + k * (kNailW[fing] - 1);
       hand.slip *= 1 + k * (kSlip[fing] - 1);
       if (fing >= 3) delay += k * (fing == 3 ? 0.0012 : 0.0022) * (0.5 + ur());
+      // The nail's release on the nylon guitar (OrchestraReview, the Spanish maker's "brillo"): the string runs off the
+      // nail's edge in about 0.15 ms at a mezzo-forte, quicker the faster the finger (the slide's length over its speed,
+      // ~v^-0.5), not the 0.5 ms that held every partial above ~1.5 kHz down (the 3.15 kHz band of E3 at v90 -48 dB under
+      // the peak; the steel guitar's bare finger 0.11 ms). The flesh's slip stays. PJ_NYLON_NAILSLIP=1: as before.
+      static const double kNylonSlip = knob("PJ_NYLON_NAILSLIP", 0.3);
+      if (!electric_ && !steel_) hand.edge = kNylonSlip * std::clamp(std::pow(v / 0.7, -0.5), 0.75, 1.5);
       fingerAgo_[fing] = 0;
       lastFinger_ = fing;
     } else if (hs && (strum || count > 1) && !a.pinch && !palm31) {

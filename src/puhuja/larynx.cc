@@ -224,6 +224,7 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     in.depth = 1.0f + (m2Depth - 1.0f) * th;
     in.restLow = in.restTop = m2Apart * th * std::clamp(1.0f - m2Close * sq, 0.1f, 1.6f) + (sq < 0 ? -sqApart * sq * (1.0f - th) : 0.0f);
   }
+  if (c.shearX != 1.0f) in.shear *= c.shearX;  // (pajupilli, singing: LarynxControl::shearX, the singers' stiffer coupling)
   // A half-open glottis (breathy h between vowels) lets the folds sag in
   // pitch (-2.4 st in "few who"), faster than the pitch control learns:
   // the tension makes up for it, following the opening over ~8 ms (at

@@ -266,6 +266,17 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   // PJ_SINGER_BULGE (the tenor's share; 0: none), PJ_SINGER_BULGE_HZ, PJ_SINGER_BULGE_ZETA.
   static const float kBulge = float(knobD("PJ_SINGER_BULGE", 1)), kBulgeHz = float(knobD("PJ_SINGER_BULGE_HZ", 600)), kBulgeZeta = float(knobD("PJ_SINGER_BULGE_ZETA", 0.2));
   s.setFoldBulge(!std::strcmp(vt.name, "tenor") ? kBulge : -1.0f, kBulgeHz, kBulgeZeta);  // (the others: puhuja's knobs, 1 at 1200 Hz / the women 2400, on since 2026-12-13)
+  // The singers' folds stiffer in their layers' coupling than speech's (2026-12-14): puhuja's merge of 2026-12-13
+  // took STRING_SHEAR 6.508 -> 2, fitted to speech; in song the folds' oscillation then died in the middle of a
+  // phrase (Apres un reve's soprano silent 8.5 -> 12.7 s, 17 notes of the first minute, the mezzo 2) or never set in
+  // on a soft phrase start. The owner: "feel free to separate singers from speakers". PJ_SINGER_FOLD_SHEAR_X: the
+  // singers' coupling x this over puhuja's (STRING_SHEAR); 1: as puhuja has it. Swept 2, 2.5, 3, 4, 5, 6.508: from 2.5
+  // up no silent note in the soprano's 24 s or the mezzo's minute (2: 7 and 2), Gute Nacht's bursts 13 -> 6 from 3;
+  // the held notes' evenness worse with every step up (nine voices 3.3, 4.9, 5.8, 6.9, 7.9), so the least that
+  // sings: 2.5, x 1.25. The countertenor keeps puhuja's (PJ_SINGER_FOLD_SHEAR_CT, 1): stiffer, he sang his top
+  // D5 flat, 48-83 c at 2.5, 182 c at 3.
+  static const float kFoldShearX = float(knobD("PJ_SINGER_FOLD_SHEAR_X", 1.25)), kFoldShearCt = float(knobD("PJ_SINGER_FOLD_SHEAR_CT", 1));
+  s.setFoldShear(!std::strcmp(vt.name, "countertenor") ? kFoldShearCt : kFoldShearX);
   // The closure plain (2026-11-29, the author: the thickening "would allow to adjust heuristics related to the
   // waveform shape that have been built into the vocal cord dynamics ... or remove or simplify some of those"):
   // four of the speech model's helpers at the closure are left out for every singer (Synth::setPlainClosure).
@@ -5358,7 +5369,55 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           adduct *= float(1 + kLungTone * 2 * (std::clamp(fillNow, 0.0, 1.0) - 0.5));
         }
         if (iberia_) iberiaVoice(*iberia_, p.first + j, x * len, len, &aim, &breath, &adduct);  // (the cante's glottal pulses and pressed tone, the fado's slides: src/sing_iberia.h)
-        const float blown = plainBreath_ && forcePress_ > 0 ? forcePress_ : (lined ? sung(n.on + x * span) : press(level, w0 + (w1 - w0) * ease) * velPress(n.vel)) * breath * pulse * (lined ? line_.at(LineRow::kSupport, n.on + x * span) : 1.0f) * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f);
+        float blown = plainBreath_ && forcePress_ > 0 ? forcePress_ : (lined ? sung(n.on + x * span) : press(level, w0 + (w1 - w0) * ease) * velPress(n.vel)) * breath * pulse * (lined ? line_.at(LineRow::kSupport, n.on + x * span) : 1.0f) * (noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f);
+        {
+          // (the onset: a note begun from silence (a phrase's first, or one after a gap of PJ_SINGER_ONSET_GAP_MS,
+          // 80) gets the breath to start the folds: for PJ_SINGER_ONSET_MS, 60, at least PJ_SINGER_ONSET_X, 0 (off),
+          // of the breath the voice's mezzo forte takes on that key, eased back to the planned breath over
+          // PJ_SINGER_ONSET_EASE_MS, 120, and the folds PJ_SINGER_ONSET_ADDUCT, 0, closer meanwhile. Since puhuja's
+          // merge of 2026-12-13 (STRING_SHEAR 2, LINE_TRACT_F 1.19) a phrase begun a few dB under mezzo forte did
+          // not set the folds going at all: Apres un reve's phrase at 16 s sang 55 dB under the level meant, while
+          // the same breath inside a phrase already sounding sang. A singer starts a soft note so: the folds set
+          // going, then the breath let down to the soft level. The owner, 2026-12-14: "continue with the onset fix".)
+          static const double kOnX = knobD("PJ_SINGER_ONSET_X", 0), kOnMs = knobD("PJ_SINGER_ONSET_MS", 60) * 1e-3, kOnEase = knobD("PJ_SINGER_ONSET_EASE_MS", 120) * 1e-3;
+          static const double kOnGap = knobD("PJ_SINGER_ONSET_GAP_MS", 80) * 1e-3, kOnAdduct = knobD("PJ_SINGER_ONSET_ADDUCT", 0);
+          const size_t ni = size_t(p.first + j);
+          const bool fromSilence = j == 0 || (ni > 0 && note_[ni - 1].off < n.on - kOnGap);
+          if ((kOnX > 0 || kOnAdduct > 0) && fromSilence && !(plainBreath_ && forcePress_ > 0)) {
+            const double u = x * len;
+            const double wgt = u < kOnMs ? 1.0 : u < kOnMs + kOnEase ? 0.5 + 0.5 * std::cos(M_PI * (u - kOnMs) / kOnEase) : 0.0;
+            if (wgt > 0) {
+              if (kOnX > 0) {
+                const double floor = !dyn.empty() ? kOnX * dynPress(dyn, n.key, dynMf) : kOnX * blown;
+                if (floor > blown) blown = float(blown + wgt * (floor - blown));
+              }
+              adduct *= float(1 - wgt * kOnAdduct);
+            }
+          }
+          // (a falling step under continuous voicing: the folds' tension drops with the pitch while the breath stays
+          // up, and the folds were blown apart (Gute Nacht's "ich" and "wie-der", A3 -> F3 with a step back up soon:
+          // the glottal flow held at ~30 cm^3/s for 25 ms with no closure, a broadband burst of +12 .. 14 dB, then an
+          // irregular restart; found by the orchestra-review session [72e218], 2026-12-14). A singer firms the closure
+          // through the drop and lets the breath follow the pitch down: from PJ_SINGER_DROP_LEAD_MS, 40, before the
+          // boundary to PJ_SINGER_DROP_MS, 60, after it, the folds PJ_SINGER_DROP_ADDUCT, 0 (off), closer and the
+          // breath PJ_SINGER_DROP_PRESS, 0 (off), less, eased in and out with a raised cosine; scaled by the step,
+          // full from PJ_SINGER_DROP_FULL_ST, 3, semitones.)
+          static const double kDropAdd = knobD("PJ_SINGER_DROP_ADDUCT", 0), kDropPress = knobD("PJ_SINGER_DROP_PRESS", 0);
+          static const double kDropLead = knobD("PJ_SINGER_DROP_LEAD_MS", 40) * 1e-3, kDropAfter = knobD("PJ_SINGER_DROP_MS", 60) * 1e-3, kDropFull = knobD("PJ_SINGER_DROP_FULL_ST", 3);
+          if (kDropAdd > 0 || kDropPress > 0) {
+            const double u = x * len;
+            double wgt = 0;
+            auto stepOf = [&](size_t a, size_t b) { return std::clamp((note_[a].key - note_[b].key) / kDropFull, 0.0, 1.0); };
+            if (ni > 0 && note_[ni - 1].key > n.key && note_[ni - 1].off >= n.on - kOnGap && u < kDropAfter)
+              wgt = std::max(wgt, stepOf(ni - 1, ni) * (0.5 + 0.5 * std::cos(M_PI * u / kDropAfter)));
+            if (ni + 1 < note_.size() && note_[ni + 1].key < n.key && note_[ni + 1].on <= n.off + kOnGap && len - u < kDropLead)
+              wgt = std::max(wgt, stepOf(ni, ni + 1) * (0.5 + 0.5 * std::cos(M_PI * (len - u) / kDropLead)));
+            if (wgt > 0) {
+              adduct *= float(1 - wgt * kDropAdd);
+              blown *= float(1 - wgt * kDropPress);
+            }
+          }
+        }
         // The intonation as practised (the owner, 2026-12-07: "having an intonation table for all pressures, could help
         // to get it approximately correct without having to go too deep and then recover ... Practicing with the
         // intonation hearing control off could build a 'muscle memory' for this"): the folds' tension set beforehand

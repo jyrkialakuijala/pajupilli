@@ -195,7 +195,7 @@ class Guitar {
   // short knock before the pull (the hardest strokes; flamenco's): it adds
   // to the upper middle of the tone, not to the very top.
   // touch: whose finger (null: the usual one): how wide its pad and its nail lie on the string, how slow the string leaves them (x).
-  struct Touch { double pad = 1, nail = 1, slip = 1, plant = 1; };
+  struct Touch { double pad = 1, nail = 1, slip = 1, plant = 1, edge = 1; };  // (edge: the nail's slip alone)
   void pluck(int s, double depth, double fromBridge, double angle, double nail, int strum = 0, double clack = 0, const Touch* touch = nullptr);
   // A pick: string s pushed `depth` (m) aside at `fromBridge` (m), `angle` from the top's plane
   // (rad: a down stroke ~ +0.25, along and a little in; an up stroke ~ pi + 0.12), over `rise`

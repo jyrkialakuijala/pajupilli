@@ -130,6 +130,12 @@ system doesn't even understand which notes are sforzandos").
 `PJ_SFZ_LIFT` (x the lift, 1), `PJ_SFZ_TUTTI_FLUTE` (0.85), `PJ_SFZ_BOW` (0.8), `PJ_SFZ_BRASS` (1.15); `PJ_SFZ_LOG`
 lists each one found and how each keyed one is played.
 
+A wind's support at piano (`PJ_LINE_SUPPORT`, 0.6): wherever the file rides a wind's level with its expression, below
+the middle the breath follows only that share of the fall and a gain gives the rest, the level the same. With the
+whole fall in the breath, the file's piano (CC 11 at 47, the breath's floor) was played starved: "a bit low on air";
+with 0.6, the top octaves 1-2.5 dB fuller at the same loudness: "much better with support" (the owner, 2026-12-14,
+Beethoven's First, II). 1: the whole fall in the breath, as before.
+
 ### A score video (`tools/scorevideo.py`)
 
 `tools/scorevideo.py FILE.mid OUT.mp4` renders the piece (`OUT.wav`) and makes a 1920 x 1080 video of it as a full

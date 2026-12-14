@@ -1217,6 +1217,25 @@ singer calls it with PJ_SINGER_VOWEL_EDGE_MS, 200 (0: speech's shares). Not call
 its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pairs to come.
 **For puhuja.** As it is (a singing mode's call, with setSungNasalLead).
 
+### 2026-12-14: the singers' own fold coupling (Synth::setFoldShear, LarynxControl::shearX)
+- Motivation: after the merge of 2026-12-13 (STRING_SHEAR 6.508 -> 2, fitted to speech) the singers' folds stopped
+  oscillating in song. Après un rêve's soprano went silent in the middle of her first phrase (8.5 to 12.7 s, 17 of the
+  first minute's 58 notes 12 dB or more under the level meant), the mezzo lost 2 notes, and a soft phrase start a few
+  dB under mezzo forte did not set the folds going (the mezzo's phrase at 16 s, 55 dB under). Bisected over builds to
+  the merge; reverting STRING_SHEAR alone (env) brought every note back; LINE_TRACT_F 1 helped the women in part;
+  STRING_REVFLOW, LARYNX_CYCLE_INTERP, LINE_IFACE_HMEAN, GESTURE_SNAP, LUNG_DRAIN_MUL, LARYNX_SRC_SHELF2_DB did
+  not. The owner: "feel free to separate singers from speakers".
+- Change: larynx.h LarynxControl::shearX (1), applied in larynx.cc to VocalFolds::Input::shear after the registers'
+  own factors; puhuja.h Synth::setFoldShear(x) sets it per voice. Speech: unchanged (1). The lead singer sets it with
+  PJ_SINGER_FOLD_SHEAR_X (jazzsinger.cc), its value chosen by a sweep of the coupling on the silent notes, the
+  bursts of Gute Nacht's falling steps and the nine voices' held-note evenness (VocalResonance.md).
+- Judged by: a sweep of STRING_SHEAR on pj_r38 (2026-12-14): 2 / 2.5 / 3 / 4 / 5 / 6.508. Silent notes in the
+  soprano's first 24 s: 7 / 0 / 0 / 0 / 0 / 0; the mezzo's first minute: 2 / 0 / 0 / 0 / 0 / 0. Gute Nacht's bursts
+  (the review session's repro): 13 / - / 6 / 6 / 6 / 7. Nine voices' held-note evenness (tools/evenness.py, 0 best):
+  3.3 / - / 4.9 / 5.8 / 6.9 / 7.9, the countertenor's top D5 flat by 23-83 c at 2.5 and up to 182 c at 3. Chosen:
+  2.5 (x 1.25) for the singers, the countertenor at puhuja's 2 (PJ_SINGER_FOLD_SHEAR_CT). Not yet heard.
+- For puhuja: a per-voice coupling knob, or a singing mode that keeps the stiffer coupling.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

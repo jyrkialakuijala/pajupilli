@@ -271,6 +271,8 @@ class Synth {
   void setSungVowelEdges(float refMs) { sungVowelRefMs_ = refMs; }
   // The corner of Expr::tilt's shelf on the folds' flow (Hz; pajupilli, 2026-12-07: the colour by the level).
   void setTiltHz(float hz) { tiltHz_ = hz; }
+  // (pajupilli, singing: CHANGES.md 2026-12-14) the folds' layers' coupling x shearX for this voice (LarynxControl::shearX).
+  void setFoldShear(float shearX) { foldShear_ = shearX; }
   // (pajupilli, singing: CHANGES.md 2026-11-25) What the singer knows of the folds' tension by pitch, so a note
   // starts near its pitch and the controller (the ear) only trims: x[i] multiplies the tension at loHz x 2^(i/12),
   // between the entries by the pitch's logarithm, the end ones beyond. Empty: nothing known (1).
@@ -1049,6 +1051,7 @@ class Synth {
   float exprThin_ = 0, exprSqueeze_ = 0;  // (Expr::thin, Expr::squeeze)
   float planPitchVmax_ = -1;  // (setPitchSpeed)
   float exprTilt_ = 0, tiltHz_ = 1200;  // (Expr::tilt, setTiltHz)
+  float foldShear_ = 1;  // (setFoldShear)
   float exprOpen_ = 0, exprAdduct_ = 1, exprNeutral_ = 0, exprFront_ = 0, exprTall_ = 0;
   float creakTarget_ = 0, creakNow_ = 0, kCreakFollow_ = 0;  // creaky irregularity
   float liqShelfNow_ = 0, liqShelfTarget_ = 0;  // LIQ agent31: extra source shelf share in an ɹ / l (LIQ_R_SHELF ...)

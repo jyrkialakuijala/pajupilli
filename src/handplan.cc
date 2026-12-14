@@ -86,6 +86,20 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
     if (n == 4 && g[i].pinch && strummy[i] < 0.6 && !steel) g[i].strum = false;
     if (driven && n <= 3) g[i].strum = false;
   }
+  // A fingerstyle block (bossa nova, choro, a classical accompaniment): on the nylon guitar a chord of three or four
+  // notes over a bass the thumb plays on its own (single low notes between the chords, within the 4 beats round) is
+  // plucked by i-m-a together, a pinch of the fingers, not strummed: no up strokes. (The bossa review: a
+  // three-note chord over a thumb bass came out as a folk strum, 24 down and 8 up. PJ_GUITAR_BLOCK=0: as before.)
+  static const bool kBlock = knob("PJ_GUITAR_BLOCK", 1) > 0;
+  if (kBlock && nylon)
+    for (size_t i = 0; i < G; ++i) {
+      const std::vector<size_t>& v = g[i].n;
+      if (!g[i].strum || v.size() < 3 || v.size() > 4 || notes[v.back()].key - notes[v.front()].key > 12 || notes[v.front()].key < 52) continue;
+      int thumb = 0;
+      for (size_t j = 0; j < G; ++j)
+        if (std::fabs(g[j].beat - g[i].beat) <= 4 && g[j].n.size() == 1 && notes[g[j].n[0]].key < notes[v.front()].key - 4) ++thumb;
+      if (thumb >= 2) g[i].strum = false;
+    }
 
   // The tool, bar by bar: the cost of each over the bars, a change costing 6 (2 where there is a second's rest before).
   const int b0 = g.front().bar, B = g.back().bar - b0 + 1;
