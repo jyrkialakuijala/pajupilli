@@ -1,4 +1,5 @@
 #include "organ.h"
+#include "kerneltime.h"
 #include "compass.h"
 #include "heard.h"
 
@@ -2547,6 +2548,7 @@ void OrganModel::buildPaths() {
 // enclosures' fields scattered into its rings, read out through the classes'
 // filters (the swell's rings through its shutters).
 void OrganModel::scatterPaths(int mic) {
+  PJ_KERNEL_TIME("OrganModel::scatterPaths");
   for (const Pipe& pp : pipes_) {
     if (!pp.live) continue;
     nave_.scatter(pp.rsrc, mic, pp.blk);
@@ -2640,6 +2642,7 @@ void OrganModel::runNave() {
 // its neighbours' last samples, its chest's wind as the block began), into
 // it; its sound at the opening.
 void OrganModel::renderEnclosure(int e) {
+  PJ_KERNEL_TIME("OrganModel::renderEnclosure");
   Enclosure& enc = enc_[e];
   std::array<double, 4>& demand = encDemand_[e];
   demand.fill(0);

@@ -1,4 +1,5 @@
 #include "bassbody.h"
+#include "kerneltime.h"
 
 #include <algorithm>
 #include <array>
@@ -494,6 +495,7 @@ void BassBody::lobeFilter(float* y) {
 }
 
 float BassBody::stepModes(float bassFoot, float trebleFoot) {
+  PJ_KERNEL_TIME("BassBody::stepModes");
   using v16 = BodyModes::v16;
   const BodyModes& m = *modes_;
   constexpr int kG = BodyModes::kGlobal, kO = BodyModes::kOut;

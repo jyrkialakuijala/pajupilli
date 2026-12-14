@@ -1,4 +1,5 @@
 #include "harp.h"
+#include "kerneltime.h"
 
 #include <algorithm>
 #include <cmath>
@@ -336,6 +337,7 @@ void Harp::reset() {
 }
 
 float Harp::sample() {
+  PJ_KERNEL_TIME("Harp::sample");
   if (asleep_) return 0;
   const float dt = float(dt_);
   const float cosT = std::sqrt(1 - sinT_ * sinT_);

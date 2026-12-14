@@ -437,8 +437,11 @@ float BassModel::sample() {
         r[3 + l] = a;
       }
       for (int j = 0; j < 25; ++j) D_[j] += dD_[j];
+      for (int l = 0; l < 5; ++l) d[3 + l] = r[3 + l];
     }
-    std::copy_n(r, nb, d);
+    // (the parts turned, back in place: three, or eight, by the count; a copy of a run-time length was a
+    // rep movs every sample, a string instruction's start-up of tens of cycles for 12 or 32 bytes)
+    for (int j = 0; j < 3; ++j) d[j] = r[j];
   }
   for (int k = 0; k < nk; ++k) {
     if (dip_[k].size() > 4096) dip_[k].clear();  // (nobody takes them: no room)

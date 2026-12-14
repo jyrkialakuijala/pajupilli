@@ -1,4 +1,5 @@
 #include "piano.h"
+#include "kerneltime.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2524,6 +2525,7 @@ static inline void axpy4(float* __restrict y, const float* const* r, const float
 }
 
 float Piano::sample(float testForce) {
+  PJ_KERNEL_TIME("Piano::sample");
   if (boardStale_) boardNow();
   if (asleep_) {
     if (testForce == 0) {

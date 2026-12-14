@@ -1,4 +1,5 @@
 #include "bass.h"
+#include "kerneltime.h"
 
 #include <algorithm>
 #include <cmath>
@@ -2934,6 +2935,7 @@ void Bass::dsNormalForces(float dt) {
 // sample), against the body as the last sample left it.
 template <bool kHairs, bool kElastic, bool kDsHair>
 void Bass::stepStrings() {
+  PJ_KERNEL_TIME("Bass::stepStrings");
   ++steps_;
   static const bool kProbe = knob("PJ_SLIP_PROBE", 0) > 0;
   if (kProbe) {

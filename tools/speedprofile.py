@@ -14,7 +14,7 @@ organ (19). Programs are numbered from 0. --no-perf: the times only. Each is run
 first, so that a tuning learnt on the first run (the calibration cache) is not in the numbers.
 """
 import argparse, os, random, re, struct, subprocess, sys, time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -119,8 +119,15 @@ def main():
     progs = fixed + sorted(random.Random(a.seed).sample(rest, min(a.random, len(rest))))
     work = os.path.join(WORK, a.tag); os.makedirs(work, exist_ok=True)
     names, _ = gc.pj_names(a.bin)
+    # (progress as the renders end: done of all, the time spent and an estimate of what is left, the last one's cost)
+    R = []; t0 = time.time()
     with ThreadPoolExecutor(max(1, min(a.jobs, 15))) as ex:
-        R = list(ex.map(lambda p: one(p, a, work), progs))
+        for f in as_completed([ex.submit(one, p, a, work) for p in progs]):
+            r = f.result(); R.append(r)
+            spent = time.time() - t0; left = spent / len(R) * (len(progs) - len(R))
+            sys.stderr.write('  %d/%d done, %.0f s spent, about %.0f s left; program %d: %s\n' % (
+                len(R), len(progs), spent, left, r['p'], r.get('err') or 'cost %.2f' % (r['cpu'] / max(r['dur'], 1e-9))))
+            sys.stderr.flush()
     out = []
     out.append('seed %d, %d programs, one thread each; cost = CPU s per s of sound (1.00 = a whole core)' % (a.seed, len(progs)))
     out.append('')

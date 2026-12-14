@@ -1,4 +1,5 @@
 #include "room.h"
+#include "kerneltime.h"
 
 #include "knob.h"
 #include "rng.h"
@@ -794,6 +795,37 @@ inline void addRun(float* __restrict out, const float* __restrict ring, int at, 
 #endif
   }
 }
+#ifdef __AVX512F__
+// A microphone's block of early sound in registers: four chains of two vectors each (EXP12, EXP20: one
+// accumulator a microphone made every path's and every directional part's multiply-add wait for the one
+// before it, 4 cycles each where two a cycle can start; four chains let the taps overlap). Summed into the
+// block once, after all the sources.
+struct MicAcc {
+  __m512 c[4][2];
+};
+template <int J>
+[[gnu::always_inline]] inline void accAdd(MicAcc& A, __m512 g0, __m512 g1, const float* p) {
+  A.c[J][0] = _mm512_fmadd_ps(g0, _mm512_loadu_ps(p), A.c[J][0]);
+  A.c[J][1] = _mm512_fmadd_ps(g1, _mm512_loadu_ps(p + 16), A.c[J][1]);
+}
+// (the chain by the tap's number: a source of plain paths spreads them over the four)
+[[gnu::always_inline]] inline void accAddRot(MicAcc& A, int k, __m512 g0, __m512 g1, const float* p) {
+  switch (k & 3) {
+    case 0: accAdd<0>(A, g0, g1, p); break;
+    case 1: accAdd<1>(A, g0, g1, p); break;
+    case 2: accAdd<2>(A, g0, g1, p); break;
+    default: accAdd<3>(A, g0, g1, p); break;
+  }
+}
+[[gnu::always_inline]] inline void accZero(MicAcc& A) {
+  for (int j = 0; j < 4; ++j) A.c[j][0] = A.c[j][1] = _mm512_setzero_ps();
+}
+[[gnu::always_inline]] inline void accFlush(const MicAcc& A, float* e) {
+  for (int h = 0; h < 2; ++h)
+    _mm512_store_ps(e + 16 * h, _mm512_add_ps(_mm512_load_ps(e + 16 * h),
+                                              _mm512_add_ps(_mm512_add_ps(A.c[0][h], A.c[1][h]), _mm512_add_ps(A.c[2][h], A.c[3][h]))));
+}
+#endif
 // out[i] += g(i) * ring[at + i], the gain going from g0 towards g1 (reached one sample past the run).
 struct RampTable {
   alignas(64) float t[Room::kBlock]{};
@@ -886,6 +918,7 @@ inline float fabsSum(const float* __restrict x, int n) {
 template <int NL>
 void Room::block(const float* const* src, int o, int n, float* const* atSource, float* left, float* right,
                  const float* listenGain) {
+  PJ_KERNEL_TIME("Room::block");
   const int ns = int(x_.size());
   const float lg = micGain_;
   const bool dips = !hasDip_.empty();
@@ -1172,10 +1205,69 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
   };
   // (the call's ramp fractions: the same for every tap and part of every source)
   const float kRo0 = float(o) / float(rampN_), kRo1 = float(o + n) / float(rampN_);
+#ifdef __AVX512F__
+  const bool wholeBlock = n == Room::kBlock;
+  MicAcc A0, A1;
+  accZero(A0);
+  accZero(A1);
+  // (a block's ramp, i / kBlock, in its two halves; a path's run or ramp into its microphone's chains)
+  const __m512 rampT0 = _mm512_load_ps(kRamp.t), rampT1 = _mm512_load_ps(kRamp.t + 16);
+  auto accRun = [&](int mic, int k, const float* p, float g) __attribute__((always_inline)) {
+    const __m512 gv = _mm512_set1_ps(g);
+    if (mic == 0) accAddRot(A0, k, gv, gv, p);
+    else accAddRot(A1, k, gv, gv, p);
+  };
+  auto accRamp = [&](int mic, int k, const float* p, float g0, float g1) __attribute__((always_inline)) {
+    const __m512 dv = _mm512_set1_ps(g1 - g0), gv = _mm512_set1_ps(g0);
+    const __m512 gv0 = _mm512_fmadd_ps(dv, rampT0, gv), gv1 = _mm512_fmadd_ps(dv, rampT1, gv);
+    if (mic == 0) accAddRot(A0, k, gv0, gv1, p);
+    else accAddRot(A1, k, gv0, gv1, p);
+  };
+#endif
   for (int s = 0; s < ns; ++s) {
     const float gl = listenGain[s];
     if (!heard(s) || gl == 0) continue;
     if (!partFrom_.empty() && partFrom_[s + 1] > partFrom_[s]) {
+#ifdef __AVX512F__
+      if (wholeBlock) {  // (as below, into the chains)
+        const int nt = tapFrom_[s + 1] - tapFrom_[s];
+        const Tap* tap = &early_[tapFrom_[s]];
+        const bool moving = !pMove_.empty() && pMove_[s] == 2;
+        for (int j = partFrom_[s]; j < partFrom_[s + 1]; ++j) {
+          if (pquiet_[j] >= kRing) continue;
+          const float* pr = &pring_[size_t(j) * kSpan];
+          const size_t q = size_t(pTap_[s] + (j - partFrom_[s]) * nt);
+          const int* dl = &pDelay_[q];
+          const float* gn = &pGain_[q];
+          if (moving) {
+            const int* d0 = &pDelayFrom_[q];
+            const float* g0 = &pGainFrom_[q];
+            const float r0 = kRo0, r1 = kRo1;
+            for (int k = 0; k < nt; ++k) {
+              if (tap[k].scattered || !pass(tap[k])) continue;
+              const int mic = tap[k].mic;
+              const float a = gl * g0[k], b = gl * gn[k];
+              const float* pn = pr + ((rpos_ - dl[k]) & (kRing - 1));
+              if (d0[k] == dl[k] && a == b) {
+                accRun(mic, k, pn, b);
+              } else if (d0[k] == dl[k]) {
+                accRamp(mic, k, pn, a + (b - a) * r0, a + (b - a) * r1);
+              } else {
+                accRamp(mic, k, pr + ((rpos_ - d0[k]) & (kRing - 1)), a * (1 - r0), a * (1 - r1));
+                accRamp(mic, k + 1, pn, b * r0, b * r1);
+              }
+            }
+            continue;
+          }
+          for (int k = 0; k < nt; ++k)
+            if (!tap[k].scattered && pass(tap[k])) accRun(tap[k].mic, k, pr + ((rpos_ - dl[k]) & (kRing - 1)), gl * gn[k]);
+        }
+        const float* whole = &ring_[size_t(s) * kSpan];
+        for (int k = 0; k < nt; ++k)
+          if (tap[k].scattered && pass(tap[k])) accRun(tap[k].mic, k, whole + ((rpos_ - tap[k].delay) & (kRing - 1)), gl * tap[k].gain);
+        continue;
+      }
+#endif
       // (its parts, each by its own paths; a part silent longer than its ring holds: nothing)
       const int nt = tapFrom_[s + 1] - tapFrom_[s];
       for (int j = partFrom_[s]; j < partFrom_[s + 1]; ++j) {
@@ -1221,87 +1313,53 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     const float* ring = &ring_[size_t(s) * kSpan];
     const bool dip = dips && hasDip_[s];
 #ifdef __AVX512F__
-    // (the microphones' accumulators kept in registers across this source's taps: every tap's addRun was a
-    // read-modify-write of the same 32 floats, a store-to-load chain over all the taps and their dipoles)
-    if (n == Room::kBlock) {
-      __m512 m00 = _mm512_load_ps(e[0]), m01 = _mm512_load_ps(e[0] + 16);
-      __m512 m10 = _mm512_load_ps(e[1]), m11 = _mm512_load_ps(e[1] + 16);
-      // (kRamp.t's i / kBlock, the ramp's own table, in the two halves)
-      alignas(64) float rampT[2][16] = {};
-      for (int h = 0; h < 2; ++h)
-        for (int i = 0; i < 16; ++i) rampT[h][i] = float(16 * h + i) / Room::kBlock;
-      const __m512 rampT0 = _mm512_load_ps(rampT[0]), rampT1 = _mm512_load_ps(rampT[1]);
+    // (the microphones' accumulators kept in registers across the sources' taps: every tap's addRun was a
+    // read-modify-write of the same 32 floats, a store-to-load chain over all the taps and their dipoles; in
+    // four chains a microphone, the directional parts dealt over them, so that the multiply-adds overlap)
+    if (wholeBlock) {
+      const int nd = dip ? int(hasDip_[s]) : 0;
+      const float* dr = dip ? &dring_[size_t(kDirParts * s) * kSpan] : nullptr;
+      const float* ur = &upRing_[size_t(s) * kSpan];
+      const bool turning = nd == kDirParts && beamMove_[s] == 2;
+      auto tapInto = [&](MicAcc& A, const Tap& tp, int k) __attribute__((always_inline)) {
+        const int at = (rpos_ - tp.delay) & (kRing - 1);
+        const float g = gl * tp.gain;
+        const __m512 gv = _mm512_set1_ps(g);
+        accAddRot(A, k, gv, gv, ring + at);
+        if (tp.up != 0) {
+          const __m512 gu = _mm512_set1_ps(g * tp.up);
+          accAddRot(A, k + 1, gu, gu, ur + at);
+        }
+        if (nd == 0) return;
+#define PJ_DIP(c, J)                                              \
+  if (c < nd) {                                                   \
+    const __m512 gd = _mm512_set1_ps(gl * tp.dg[c]);              \
+    accAdd<J>(A, gd, gd, dr + size_t(c) * kSpan + at);            \
+  }
+        PJ_DIP(0, 2) PJ_DIP(1, 3) PJ_DIP(2, 0)
+        if (nd > 3) {
+          PJ_DIP(3, 1) PJ_DIP(4, 2) PJ_DIP(5, 3) PJ_DIP(6, 0) PJ_DIP(7, 1)
+          if (turning) {  // (the player turning the beam: from where it was to where it is, across the call)
+            for (int c = 8; c < 10; ++c) {
+              const float a = gl * tp.dgFrom[c - 8], b = gl * tp.dg[c];
+              const float g0 = a + (b - a) * kRo0, g1 = a + (b - a) * kRo1;
+              const __m512 dv = _mm512_set1_ps(g1 - g0), g0v = _mm512_set1_ps(g0);
+              const __m512 gv0 = _mm512_fmadd_ps(dv, rampT0, g0v), gv1 = _mm512_fmadd_ps(dv, rampT1, g0v);
+              if (c == 8) accAdd<2>(A, gv0, gv1, dr + size_t(c) * kSpan + at);
+              else accAdd<3>(A, gv0, gv1, dr + size_t(c) * kSpan + at);
+            }
+          } else {
+            PJ_DIP(8, 2) PJ_DIP(9, 3)
+          }
+        }
+#undef PJ_DIP
+      };
       for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
         const Tap& tp = early_[k];
         if (!pass(tp)) continue;
-        const int at = (rpos_ - tp.delay) & (kRing - 1);
-        const float g = gl * tp.gain;
-        if (tp.mic == 0) {
-          const __m512 gv = _mm512_set1_ps(g);
-          m00 = _mm512_fmadd_ps(gv, _mm512_loadu_ps(ring + at), m00);
-          m01 = _mm512_fmadd_ps(gv, _mm512_loadu_ps(ring + at + 16), m01);
-        } else {
-          const __m512 gv = _mm512_set1_ps(g);
-          m10 = _mm512_fmadd_ps(gv, _mm512_loadu_ps(ring + at), m10);
-          m11 = _mm512_fmadd_ps(gv, _mm512_loadu_ps(ring + at + 16), m11);
-        }
-        if (tp.up != 0) {
-          const float* ur = &upRing_[size_t(s) * kSpan];
-          const __m512 gu = _mm512_set1_ps(g * tp.up);
-          if (tp.mic == 0) {
-            m00 = _mm512_fmadd_ps(gu, _mm512_loadu_ps(ur + at), m00);
-            m01 = _mm512_fmadd_ps(gu, _mm512_loadu_ps(ur + at + 16), m01);
-          } else {
-            m10 = _mm512_fmadd_ps(gu, _mm512_loadu_ps(ur + at), m10);
-            m11 = _mm512_fmadd_ps(gu, _mm512_loadu_ps(ur + at + 16), m11);
-          }
-        }
-        if (dip) {
-          const int nc = std::min(8, int(hasDip_[s]));
-          for (int c = 0; c < nc; ++c) {
-            const float* rg = &dring_[size_t(kDirParts * s + c) * kSpan];
-            const __m512 gd = _mm512_set1_ps(gl * tp.dg[c]);
-            if (tp.mic == 0) {
-              m00 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at), m00);
-              m01 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at + 16), m01);
-            } else {
-              m10 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at), m10);
-              m11 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at + 16), m11);
-            }
-          }
-          if (hasDip_[s] == kDirParts)
-            for (int c = 8; c < 10; ++c) {
-              const float* rg = &dring_[size_t(kDirParts * s + c) * kSpan];
-              if (beamMove_[s] == 2) {  // (the player turning it: from where it was to where it is, across the call)
-                const float a = gl * tp.dgFrom[c - 8], b = gl * tp.dg[c];
-                const float r0 = kRo0, r1 = kRo1;
-                const float g0 = a + (b - a) * r0, d = ((a + (b - a) * r1) - g0) / float(n);
-                const __m512 gv0 = _mm512_fmadd_ps(_mm512_set1_ps(d), rampT0, _mm512_set1_ps(g0));
-                const __m512 gv1 = _mm512_fmadd_ps(_mm512_set1_ps(d), rampT1, _mm512_set1_ps(g0));
-                if (tp.mic == 0) {
-                  m00 = _mm512_fmadd_ps(gv0, _mm512_loadu_ps(rg + at), m00);
-                  m01 = _mm512_fmadd_ps(gv1, _mm512_loadu_ps(rg + at + 16), m01);
-                } else {
-                  m10 = _mm512_fmadd_ps(gv0, _mm512_loadu_ps(rg + at), m10);
-                  m11 = _mm512_fmadd_ps(gv1, _mm512_loadu_ps(rg + at + 16), m11);
-                }
-              } else {
-                const __m512 gd = _mm512_set1_ps(gl * tp.dg[c]);
-                if (tp.mic == 0) {
-                  m00 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at), m00);
-                  m01 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at + 16), m01);
-                } else {
-                  m10 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at), m10);
-                  m11 = _mm512_fmadd_ps(gd, _mm512_loadu_ps(rg + at + 16), m11);
-                }
-              }
-            }
-        }
+        if (tp.mic == 0) tapInto(A0, tp, k);
+        else tapInto(A1, tp, k);
       }
-      _mm512_store_ps(e[0], m00);
-      _mm512_store_ps(e[0] + 16, m01);
-      _mm512_store_ps(e[1], m10);
-      _mm512_store_ps(e[1] + 16, m11);
       continue;
     }
 #endif
@@ -1328,6 +1386,12 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       }
     }
   }
+#ifdef __AVX512F__
+  if (wholeBlock) {
+    accFlush(A0, e[0]);
+    accFlush(A1, e[1]);
+  }
+#endif
   // The room microphones' direct sound and first reflections, already mixed to left and right.
   if (ambMics_ && kOut != 1)
     for (int s = 0; s < ns; ++s) {
