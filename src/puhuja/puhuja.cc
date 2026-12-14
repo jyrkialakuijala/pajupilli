@@ -6992,6 +6992,14 @@ void Synth::emit(const Token& tok, const Ph* next) {
                 const Ph loc2 = n == Ph::L ? locL : loc != Ph::Count ? loc : kAntGl > 0 && n == Ph::W ? Ph::O : kAntGl > 0 && n == Ph::J ? Ph::I
                                 : kAntVel > 0 && (n == Ph::K || n == Ph::G || n == Ph::NG) ? Ph::U : Ph::Count;
                 TractShape o;
+            // (pajupilli's copy, CHANGES.md 2026-12-14, setSungVowelEdges: a sung vowel longer than sungVowelRefMs_
+            // keeps the edges of one that long, in ms, instead of the same shares of its own length: the way from the
+            // consonant before it, the hold of its own shape and, below, the lean toward the consonant after it)
+            const double sungEdge = sungVowelRefMs_ > 0 && isVowel(tok.ph) && dur > sungVowelRefMs_ * ms ? sungVowelRefMs_ * ms / dur : 1.0;
+            if (sungEdge < 1) {
+              dFrom *= sungEdge;
+              if (!wRamp && dTo < 1) dTo = std::max(dFrom, 1 - (1 - dTo) * sungEdge);
+            }
                 if (loc2 != Ph::Count && lineShapeOf(loc2, &o)) {
                   // (TRANS2 agent29: x TRANS_ANT_OTHER_X before a non-fricative; 0: fricatives only)
                   static const float kAntOtherX = param("TRANS_ANT_OTHER_X", 0.92132264f);
@@ -7000,7 +7008,7 @@ void Synth::emit(const Token& tok, const Ph* next) {
                   const float clsX = info(n).cls == Cls::Nasal ? kAntNasX : info(n).cls == Cls::Plosive ? kAntStopX : 1.0f;
                   const float mix = std::min(1.0f, kAntMix * clsX * (fric ? kAntFricX : kAntOtherX));
                   if (mix > 0)
-                  addShapeDemand(t0 + kAntFrom * dur, t0 + dur, lineShapeMix(shD, o, mix), tok.ph, dW * kAntW);
+                  addShapeDemand(t0 + (1 - (1 - kAntFrom) * sungEdge) * dur, t0 + dur, lineShapeMix(shD, o, mix), tok.ph, dW * kAntW);
                 }
               }
             }

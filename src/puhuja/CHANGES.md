@@ -1189,3 +1189,22 @@ old folds': practised again after this.
     - Change: files, functions, knobs; the default behaviour for speech (unchanged, or how not).
     - Judged by: the measurement or the listening that settled it.
     - For puhuja: how it would go in natively (a knob, an API call, a mode), if not as it is.
+### 2026-12-14: a sung vowel's edges in ms, not shares of its length
+
+**Why.** The line tract asks for a vowel's own shape over a share of its length (0.3 to 0.7 of it) and leans its
+shape toward the next consonant's place over its last third (TRANS_ANT_FROM 0.676, TRANS_ANT_MIX 0.47, the female
+0.64): speech's, where a vowel is 60 to 200 ms and those shares are 20 to 60 ms. A sung vowel is held: a mezzo's "la"
+on G4, 2.4 s before an l, took 0.6 s to open into the vowel (the level 6 dB up over them) and sang its last 0.8 s
+most of the way to the l's place, 6 dB under the vowel (the second partial 7 dB down, the fundamental under 2); a
+3.5 s one the same at the same shares (0.9 s, 1.1 s). Every long note bulged, whatever level the singer asked, and
+the next note began off the line (the owner, 2026-12-14: "interpolating the loudness within notes wrongly, ending in
+loudness ramping up wildly and then the next note is off from the line"). The same kind as the nasal's lead
+(2026-12-08).
+**What.** `Synth::setSungVowelEdges(refMs)` (puhuja.h, `sungVowelRefMs_`); in puhuja.cc's vowel case, when set, a
+vowel longer than refMs keeps the edges of one that long: its shape's demand from 0.3 x refMs after its beginning to
+0.3 x refMs before its end (not before a w's ramp), the anticipation over the last (1 - TRANS_ANT_FROM) x refMs. The
+singer calls it with PJ_SINGER_VOWEL_EDGE_MS, 200 (0: speech's shares). Not called: as before. Speech unchanged.
+**Judged by.** The sounded level through the held note (dry, 0.1 s steps): open within 0.1 s (was 0.6 s), level to
+its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pairs to come.
+**For puhuja.** As it is (a singing mode's call, with setSungNasalLead).
+

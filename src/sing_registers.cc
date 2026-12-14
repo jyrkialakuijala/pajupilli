@@ -601,7 +601,20 @@ void registerShape(const RegisterPlan& plan, int note, double tin, double len, d
   // level it was practised at and changes its colour)
   // (measured: the gain is there at a third of a unit already and grows little after: 1 - exp(-squeeze / 0.2) of it)
   static const double kLevelDb = knob("PJ_REG_SQ_LEVEL_DB", 3.5);
-  if (kForceSq < -90 && chest != 0) e->press *= float(std::exp(-2.302585 * kLevelDb * (1 - m) * (1 - std::exp(-chest / 0.2)) / 20 / 1.5));
+  // (... only where the squeeze makes that sound: the gain was measured on the baritone's D3, 5 dB, and on his A3, 0
+  // to 1. Eased at every pitch, the breath took the dynamics away wherever the gain is not there: a mezzo's G4 from
+  // piano to forte, 8.7 dB asked, sang 1.5 dB louder (9.0 with no mix, 6.9 with the squeeze and no easing; the
+  // squeeze itself costs the step 1.6 dB there), and a crescendo through a held note stayed level while the
+  // hearing of the level stepped the next note up to its forte. The easing now fades by the pitch, all of it from
+  // PJ_REG_SQ_LEVEL_LO, 146.8 Hz (D3), down and none from PJ_REG_SQ_LEVEL_HI, 220 Hz (A3), up, even in log
+  // frequency between. PJ_REG_SQ_LEVEL_HI=0: at every pitch, as before.)
+  static const double kLevelLo = knob("PJ_REG_SQ_LEVEL_LO", 146.83), kLevelHi = knob("PJ_REG_SQ_LEVEL_HI", 220.0);
+  double eased = 1;
+  if (kLevelHi > kLevelLo && kLevelLo > 0 && r.hz > 0) {
+    const double u = std::clamp(std::log(kLevelHi / r.hz) / std::log(kLevelHi / kLevelLo), 0.0, 1.0);
+    eased = u * u * (3 - 2 * u);
+  }
+  if (kForceSq < -90 && chest != 0) e->press *= float(std::exp(-2.302585 * eased * kLevelDb * (1 - m) * (1 - std::exp(-chest / 0.2)) / 20 / 1.5));
 }
 
 }  // namespace pajupilli

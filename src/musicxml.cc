@@ -1582,22 +1582,50 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
   };
   auto pushOf = [&](double push, double level) { return kRelMarks ? push * std::clamp(level, 1.0, 127.0) / 80.0 : push; };
   // (the level line at q: the marks and the wedges, no accent or push)
-  auto lineVel = [&](int part, double nq) {
+  // The wedges in their order, and the pairs: a short wedge with no mark at its end and a contrary one beginning
+  // within a quarter of that end are one swell, up and back (< >, or > <). (Before, each of the two returned by
+  // itself over a quarter after its end as well: a swell rose 12 steps, fell 24 in the diminuendo's first quarter
+  // and came back up 12 after it.)
+  std::vector<std::vector<char>> wedgePaired(parts.size());
+  auto wedgeTarget = [&](size_t part, const Wedge& w, double* at) {  // (the level mark a wedge leads to: within a quarter of its end)
+    for (const DynMark& d : dyn[part])
+      if (d.kind != 1 && d.q >= w.b - 1.0 && d.q <= w.b + 1.0 && d.q > w.a + 1e-6) { *at = d.q; return d.vel; }
+    return -1;
+  };
+  for (size_t pi = 0; pi < parts.size(); ++pi) {
+    std::vector<Wedge>& ws = wedges[pi];
+    std::stable_sort(ws.begin(), ws.end(), [](const Wedge& x, const Wedge& y) { return x.a < y.a; });
+    wedgePaired[pi].assign(ws.size(), 0);
+    for (size_t k = 0; k + 1 < ws.size(); ++k) {
+      double at = 0;
+      if (wedgePaired[pi][k] || ws[k].sign != -ws[k + 1].sign || ws[k].b - ws[k].a >= 6 || wedgeTarget(pi, ws[k], &at) >= 0) continue;
+      if (ws[k + 1].a >= ws[k].b - 1e-6 && ws[k + 1].a <= ws[k].b + 1.0) wedgePaired[pi][k] = wedgePaired[pi][k + 1] = 1;
+    }
+  }
+  // (the line with the part's first `count` wedges: a wedge to a mark starts from the line as the wedges before it
+  // left it, and is the line up to its mark; the mark itself is the level from its place on. Before, the wedge's
+  // whole step was added to the mark's own level on the note at the mark, when the mark stood at the wedge's end:
+  // a crescendo from p to f gave that note the step twice, 127, and a diminuendo through it back to f; and where
+  // the mark came after the wedge's end the notes between fell back to the level before the wedge.)
+  auto lineUpTo = [&](auto&& self, int part, double nq, size_t count) -> double {
+    const std::vector<Wedge>& ws = wedges[size_t(part)];
     double v = levelAt(part, nq);
-    for (const Wedge& w : wedges[size_t(part)]) {
+    for (size_t k = 0; k < std::min(count, ws.size()); ++k) {
+      const Wedge& w = ws[k];
       if (nq < w.a - 1e-6) continue;
-      int target = -1;
-      for (const DynMark& d : dyn[size_t(part)])
-        if (d.kind != 1 && d.q >= w.b - 1.0 && d.q <= w.b + 1.0 && d.q > w.a + 1e-6) { target = d.vel; break; }
-      const double from = levelAt(part, w.a);
+      double targetQ = 0;
+      const int target = wedgeTarget(size_t(part), w, &targetQ);
       const double x = std::clamp((nq - w.a) / std::max(0.01, w.b - w.a), 0.0, 1.0);
       if (target >= 0) {
-        if (nq <= w.b) v += (target - from) * x;
+        if (nq < targetQ - 1e-6) {
+          const double from = self(self, part, w.a, k);
+          v = from + (target - from) * x;
+        }
         continue;
       }
       const double delta = w.sign * 12.0;
       if (nq <= w.b) v += delta * x;
-      else if (w.b - w.a < 6) v += delta * std::max(0.0, 1 - (nq - w.b));
+      else if (w.b - w.a < 6 && !wedgePaired[size_t(part)][k]) v += delta * std::max(0.0, 1 - (nq - w.b));
       else {
         bool marked = false;
         for (const DynMark& d : dyn[size_t(part)])
@@ -1607,6 +1635,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     }
     return v;
   };
+  auto lineVel = [&](int part, double nq) { return lineUpTo(lineUpTo, part, nq, wedges[size_t(part)].size()); };
   auto velocity = [&](const PNote& n) {
     double v = lineVel(n.part, n.q);
     const double around = v;

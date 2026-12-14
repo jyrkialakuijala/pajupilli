@@ -399,6 +399,8 @@ class JazzSinger {
   // changed at once between two notes as a jump), W (each syllable's push), the vibrato's urge and extent, and
   // the mouth's opening.
   void buildLine();
+  void developOf(int index, double len, double* amp, int* kind) const;  // (a long note's own development: how much, which way)
+  bool developOnLine() const;  // (... its level a part of the line's L: buildLine)
   void planAir(std::vector<double>* endFill = nullptr);  // the lungs through the part: each phrase's air, each breath's depth and length
   // What the reading finds before the line is built: the dissonances leaned on, each phrase's goal and how sure
   // it is, and the singer's clock (the notes' beginnings moved against the written times; clock_: by how much, s).

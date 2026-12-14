@@ -263,6 +263,12 @@ class Synth {
   // (pajupilli's copy) Sung: a vowel before a nasal consonant keeps the velum shut until this long before the nasal
   // (ms; <= 0: speech's nasalization through a share of the vowel).
   void setSungNasalLead(float ms) { sungNasalLeadMs_ = ms; }
+  // (pajupilli, singing: CHANGES.md 2026-12-14, a sung vowel's edges) A vowel asks for its own shape over a share
+  // of its length (0.3 to 0.7 of it) and leans toward the next consonant over its last third (TRANS_ANT_FROM):
+  // speech's, where a vowel is 60 to 200 ms. A sung vowel longer than `refMs` keeps the edges of one that long, in
+  // ms: its shape asked for from 0.3 x refMs after its beginning to 0.3 x refMs before its end, the lean toward the
+  // consonant over the last (1 - TRANS_ANT_FROM) x refMs. 0: speech's shares whatever the length.
+  void setSungVowelEdges(float refMs) { sungVowelRefMs_ = refMs; }
   // The corner of Expr::tilt's shelf on the folds' flow (Hz; pajupilli, 2026-12-07: the colour by the level).
   void setTiltHz(float hz) { tiltHz_ = hz; }
   // (pajupilli, singing: CHANGES.md 2026-11-25) What the singer knows of the folds' tension by pitch, so a note
@@ -1020,6 +1026,7 @@ class Synth {
   float larynxLow_ = 0, larynxRaiseX_ = 1;  // (setLarynx)
   float foldMass_ = 1, foldKneeHz_ = 0, foldPower_ = 2, foldKnee2Hz_ = 0, foldPower2_ = 2;  // (setFoldMass)
   float adduction_ = 1;  // (setAdduction)
+  float sungVowelRefMs_ = 0;  // (setSungVowelEdges)
   float shield_ = -1, shieldHz_ = 0;  // (setTractShield)
   float bulge_ = -1, bulgeHz_ = 600, bulgeZeta_ = 0.2f;  // (setFoldBulge)
   bool plainClosure_ = false;  // (setPlainClosure)
