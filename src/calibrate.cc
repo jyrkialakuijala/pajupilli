@@ -1464,7 +1464,7 @@ static void copyNote(const Calibration& from, Calibration* to, int m) {
 // (PJ_CALHOLD=0: neither held nor verified, as before; 2: verified, not learned again.)
 // A bagpipe's chanter tuned just against its drones (A), as pipers set it, not in equal
 // temperament: each scale note's offset in cents from equal temperament with A at 440 (low G
-// 8:9 under A, B 9:8, C# 5:4, D 4:3, E 3:2, F# 5:3, high G 16:9). The cross-fingered and
+// 8:9 under A, B 9:8, C# 5:4, D 4:3, E 3:2, F# 5:3, high G 16:9, high A a little flat). The cross-fingered and
 // half-holed notes between keep equal temperament. The bag's player has no ear (the steady
 // bag): the calibration learns each note at it, and the player's ear aims there
 // (src/reedplayer.cc). PJ_BAGPIPE_JUST=0: equal, as before 2026-12-04.
@@ -1478,7 +1478,15 @@ double chanterJustCents(const Instrument& inst, int m) {
     case 2: return 1200 * std::log2(4.0 / 3) - 500;    // D  -2.0
     case 4: return 1200 * std::log2(3.0 / 2) - 700;    // E  +2.0
     case 6: return 1200 * std::log2(5.0 / 3) - 900;    // F# -15.6
-    default: return 0;                                  // A, and the notes between
+    case 9: {
+      // High A flat of the drones' octave, as pipers tune it ("typically by 10-30 cents", Macpherson's measured
+      // chanters): the true octave was reached only by pinching the reed (the lips x1.45 against E5's 1.00), and
+      // that pinched reed sounded 8 dB under the scale. PJ_BAGPIPE_HIGHA cents (-15; 0: the true octave, as before
+      // 2026-12-13).
+      static const double kHighA = knob("PJ_BAGPIPE_HIGHA", -15);
+      return m - inst.transpose >= 81 ? kHighA : 0;
+    }
+    default: return 0;                                  // low A, and the notes between
   }
 }
 

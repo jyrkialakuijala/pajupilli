@@ -721,12 +721,13 @@ struct BassView {
   std::vector<int> pluckFinger;                // ... with which: 0 index, 1 middle, 2 thumb, 3 index and middle
   float x(float semis) const { return nutX + scaleLen * (1 - std::exp2(-semis / 12)); }
   // Standing (an upright, src/keysvideo.h): the strings running down from the nut at nutY to the bridge, across them
-  // spN apart at the nut, spB at the bridge, the G string at the left.
+  // spN apart at the nut, spB at the bridge, seen from the front: the E string at the left, the G at the right (as a
+  // violin or a cello from the front: the bass side at the left; the owner, 2026-12-13: they were the other way).
   bool standing = false;
   float cx = 0, nutY = 0, bridgeY = 0, spN = 13, spB = 21, boardEndY = 0, pluckY = 0, bodyTop = 0, bodyBottom = 0, bodyW = 110;
   float alongY(float semis) const { return nutY + scaleLen * (1 - std::exp2(-semis / 12)); }
   float spAt(float y) const { return spN + (spB - spN) * std::clamp((y - nutY) / scaleLen, 0.0f, 1.0f); }
-  float acrossX(float c, float y) const { return cx + (0.5f * float(strings - 1) - c) * spAt(y); }
+  float acrossX(float c, float y) const { return cx + (c - 0.5f * float(strings - 1)) * spAt(y); }
   float boardHalf(float y) const { return 0.5f * float(strings - 1) * spAt(y) + 0.55f * spAt(y); }
   float boardRight(float y) const { return cx + boardHalf(y); }
   // (the body's half width at y: sloping shoulders, the upper bout, the C bouts' waist by the bridge, the lower bout)
@@ -930,9 +931,10 @@ void drawBassStrip(const BassView& b, const BassState& st, Canvas& cv) {
   }
 }
 
-// The upright standing, seen from the hall: the scroll at the top, the strings running down to the bridge, the G
-// string at the left, the E at the right. The stopping hand round the neck from the E string's side, its fingers
-// over the board; the plucking hand from the G string's side by the end of the board, pulling across.
+// The upright standing, seen from the hall: the scroll at the top, the strings running down to the bridge, the E
+// string at the left, the G at the right. The stopping hand (the player's left, the hall's right) round the neck from
+// the G string's side, its fingers over the board; the plucking hand (the player's right) from the E string's side
+// by the end of the board, each pluck pulling across toward the E.
 void drawUpright(const BassView& b, const BassState& st, Canvas& cv) {
   for (int s = 0; s < b.strings; ++s) {
     const float y0 = b.alongY(st.stop[s]), y1 = b.bridgeY;
@@ -945,9 +947,9 @@ void drawUpright(const BassView& b, const BassState& st, Canvas& cv) {
     for (int k = 0; k < 4; ++k) {
       ty[k] = b.alongY(std::max(0.4f, st.pos + b.slots[k]));
       on[k] = st.press && k == st.pressSlot;
-      tx[k] = on[k] ? b.acrossX(st.str, ty[k]) : std::min(b.boardRight(ty[k]) - 3, b.acrossX(st.str - 0.45f, ty[k]) + 2.0f * float(k % 2));
+      tx[k] = on[k] ? b.acrossX(st.str, ty[k]) : std::min(b.boardRight(ty[k]) - 3, b.acrossX(st.str + 0.45f, ty[k]) + 2.0f * float(k % 2));
     }
-    // (the back of the hand at the neck's E side, the fingers curling over onto the board)
+    // (the back of the hand at the neck's G side, the fingers curling over onto the board)
     const float bx = b.boardRight(ty[1]) + 16;
     cv.bar(bx - 1.0f * r, ty[0] - 3.0f * r, bx + 1.3f * r, ty[3] + 1.2f * r, 1.1f * r, kSkinShade, 0.95f, 1e9f);
     cv.bar(bx - 0.9f * r, ty[0] - 2.8f * r, bx + 0.9f * r, ty[3] + 1.0f * r, 1.0f * r, kSkin, 0.95f, 1e9f);
@@ -957,15 +959,15 @@ void drawUpright(const BassView& b, const BassState& st, Canvas& cv) {
     const float y = b.pluckY, r = 7.0f;
     const float px = b.acrossX(st.play, y), hv = b.acrossX(st.hover, y);
     const bool idx = st.who == 0 || st.who == 3, mid = st.who == 1 || st.who == 3, th = st.who == 2;
-    // (the hand from the G side; the index by the board's end, the middle below it, the thumb resting on the board's
+    // (the hand from the E side; the index by the board's end, the middle below it, the thumb resting on the board's
     // edge above, plucking only when it plays)
     const float yi = y, ym = y + 2.3f * r, yt = y - 3.4f * r;
-    const float bx = b.acrossX(float(b.strings - 1) + 1.6f, y) - 6;
+    const float bx = b.acrossX(-1.6f, y) + 6;
     cv.bar(bx - 1.3f * r, yt - 1.6f * r, bx + 1.1f * r, ym + 3.0f * r, 1.1f * r, kSkinShade, 0.95f, 1e9f);
     cv.bar(bx - 1.1f * r, yt - 1.4f * r, bx + 0.9f * r, ym + 2.8f * r, 1.0f * r, kSkin, 0.95f, 1e9f);
     drawFinger(cv, bx, ym + 6, mid ? px : hv - 0.15f * b.spAt(y), ym, r, 0.95f, false, 1e9f);
     drawFinger(cv, bx, yi + 4, idx ? px : hv, yi, r, 0.95f, false, 1e9f);
-    drawFinger(cv, bx, yt - 6, th ? px : b.acrossX(float(b.strings - 1) + 0.9f, yt), yt, 1.15f * r, 0.95f, false, 1e9f);
+    drawFinger(cv, bx, yt - 6, th ? px : b.acrossX(-0.9f, yt), yt, 1.15f * r, 0.95f, false, 1e9f);
   }
 }
 
@@ -1224,7 +1226,7 @@ void drawUprightBody(const BassView& b, Canvas& cv) {
   // ones thicker, a dark side and a light one)
   for (int q = 0; q < b.strings; ++q) {
     const float w = 3.4f - 0.5f * q;
-    const float xa = b.acrossX(float(q), b.nutY), xb = b.acrossX(float(q), b.bridgeY), xt = b.cx + (0.5f * float(b.strings - 1) - q) * 0.72f * b.spB;
+    const float xa = b.acrossX(float(q), b.nutY), xb = b.acrossX(float(q), b.bridgeY), xt = b.cx + (float(q) - 0.5f * float(b.strings - 1)) * 0.72f * b.spB;
     const float ya = b.nutY - 0.10f * b.scaleLen;
     for (int pass = 0; pass < 2; ++pass) {
       const float o = pass ? 0.0f : 1.3f;
@@ -1455,8 +1457,8 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
           float w[5];
           int k = 0;
           for (long j = long(i) - 2; j <= long(i) + 2; ++j)
-            if (j >= long(a) && j < long(b)) w[k++] = sl.pts[size_t(j)].midi;
-          std::sort(w, w + k);
+            if (j >= long(a) && j < long(b) && k < 5) w[k++] = sl.pts[size_t(j)].midi;
+          std::sort(w, w + std::min(k, 5));
           m[i - a] = w[k / 2];
         }
         for (size_t i = 0; i < m.size(); ++i) {

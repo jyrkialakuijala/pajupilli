@@ -275,6 +275,8 @@ enum class Stream : uint16_t {
   kChoirSectionOnset = 265,  // midifile.cc (worded choir section: per-singer onset scatter)
   kSectionHabits = 266,  // stringsect.cc a string section's players' habits of entry (by its first seat in the render; was kEnsembleSpread, one seed for every section)
   kSingerTurn = 267,  // jazzsinger.cc JazzSinger::turn (the singer's turn and nod into the room by its phrases, by the singer)
+  kBagpipeTenor = 268,  // reedplayer.cc the bagpipe's second tenor drone (by the player, key and slot)
+  kMbiraRattle = 269,  // rattle.h / modalinst.cc the mbira's machachara rattles (by the player)
 };
 
 }  // namespace pajupilli

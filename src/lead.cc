@@ -1874,6 +1874,10 @@ double Lead::post(double y) {
   return y;
 }
 
+void Lead::process(float* out, int n) {
+  processLoop(out, n, [this] { return Lead::sample(); }, [this] { Lead::controlStep(); }, [this] { Tube::settle(); });
+}
+
 float Lead::sample() {
   if (!simple_ && patch_->plate > 0) {
     if (testDp_ != 0) gRe_[0] += testDp_;  // (tests: a NaN, or a kick)

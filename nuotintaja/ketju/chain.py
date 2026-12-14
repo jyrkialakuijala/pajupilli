@@ -15,6 +15,7 @@ Bowed strings (a body and a vibrato): violin, viola, cello, double bass; mankeli
 import os, sys, subprocess, json, multiprocessing as mp, importlib.util
 import numpy as np
 from scipy.io import wavfile
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'progress')); import progress   # (progress as it goes)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NU = os.path.abspath(HERE + '/..')
@@ -60,7 +61,11 @@ RUNNERS = {
     'room': ('kaiuton', "import learned; y = learned.apply(x, model='work/learned_early_all_6rooms.pkl', tsmooth=8)"),
     # (the learned gain alone: the cascade's fixed inverse divides out resonances that have not built up yet at a
     # note's start, which left the low attacks 3-5 dB too strong; README "The attack")
-    'body': ('kaikukoppa', "import learned; y = learned.apply(x, INST, cascade=os.environ.get('KETJU_BODYCASCADE', '0') == '1')"),
+    # (KETJU_BODYMODAL F: F of the body's resonances measured from pajupilli's click undone first, modal.py; then the
+    # learned gain, README "The resonances measured from the click, undone")
+    'body': ('kaikukoppa', "import learned, modal; f = float(os.environ.get('KETJU_BODYMODAL', '0.5')); "
+                           "x = modal.undo(x, INST, f, guided=False) if f > 0 else x; "
+                           "y = learned.apply(x, INST, cascade=os.environ.get('KETJU_BODYCASCADE', '0') == '1')"),
     'vib': ('mankeli', "import mankeli, numpy; mankeli.INST = INST; y, v = mankeli.split(x); "
                        "numpy.savez(OUT + '.npz', cents=v['cents'], notes=numpy.array(v['notes']))"),
     # (the pitch read from a WPE-dereverberated copy of the chain's input, ANALYSIS; the warp on the chain's signal)
@@ -91,6 +96,16 @@ def stage(name, src, dst, inst, piece='', analysis='', wpe=None):
     return load(dst)
 
 
+BODY_KNOBS = (('m', 'KETJU_BODYMODAL'), ('c', 'KETJU_BODYCASCADE'))   # (every knob the body runner reads)
+DEFAULTS = {'KETJU_BODYMODAL': '0.5'}                                 # (as the body runner defaults them)
+
+
+def body_tag(env):
+    """The body stage's configuration as a file-name tag: '_body', then each knob set (not '' or '0')."""
+    return '_body' + ''.join('_%s%s' % (k, env.get(e, DEFAULTS.get(e, '0'))) for k, e in BODY_KNOBS
+                             if env.get(e, DEFAULTS.get(e, '0')) not in ('', '0'))
+
+
 def one(job):
     inst, piece, room_name = job
     sys.path.insert(0, NU + '/mankeli')   # (mankeli's judge, with its own corpus and mankeli)
@@ -99,14 +114,18 @@ def one(job):
     X = {m: load(p + m + '.wav') for m in MODES}
     d = HERE + '/work/out'; os.makedirs(d, exist_ok=True)
     q = '%s/%s_%s_%s_' % (d, inst, piece, room_name)
+    # (the body stage's configuration in the names of its outputs and of everything after it, the default's too
+    # ('_body'): a reused file is never one made under another configuration. Before 2026-12-13 the default's names
+    # were bare, and the cascade's outputs of 12-12 were judged as the learned gain alone's for a day.)
+    bt = body_tag(os.environ)
     # the chain
     y1 = stage('room', p + 'in.wav', q + 'y1.wav', inst)
-    y2 = stage('body', q + 'y1.wav', q + 'y2.wav', inst)
-    y3 = stage('vib', q + 'y2.wav', q + 'y3.wav', inst)
+    y2 = stage('body', q + 'y1.wav', q + 'y2%s.wav' % bt, inst)
+    y3 = stage('vib', q + 'y2%s.wav' % bt, q + 'y3%s.wav' % bt, inst)
     # each stage alone, fed its own truth input
-    a2 = stage('body', p + 'T1.wav', q + 'a2.wav', inst)
+    a2 = stage('body', p + 'T1.wav', q + 'a2%s.wav' % bt, inst)
     a3 = stage('vib', p + 'T2.wav', q + 'a3.wav', inst)
-    yk = stage('vibk', q + 'y2.wav', q + 'y3k.wav', inst, piece)     # (the chain's vibrato stage with the notes)
+    yk = stage('vibk', q + 'y2%s.wav' % bt, q + 'y3k%s.wav' % bt, inst, piece)     # (the chain's vibrato stage with the notes)
     z = bench.zdist
     r = {}
     for nm, truth, inp, out in [('room', 'T1', X['in'], y1), ('body', 'T2', y1, y2), ('vib', 'T3', y2, y3),
@@ -115,7 +134,7 @@ def one(job):
         z0 = z(X[truth], inp)
         r[nm] = z(X[truth], out) / z0 if z0 > 0 else np.nan
     # mankeli's pitch reading in the chain and alone: the pitch vibrato left, the curve's error
-    for tag, out in (('chain', 'y3'), ('alone', 'a3'), ('chaink', 'y3k')):
+    for tag, out in (('chain', 'y3' + bt), ('alone', 'a3'), ('chaink', 'y3k' + bt)):
         f = np.load(q + out + '.wav.npz')
         v = dict(cents=f['cents'], notes=[tuple(n) for n in f['notes']])
         j = bench.judge(X['T2'], X['T3'], load(q + out + '.wav'), v, load(q + out + '.wav'))
@@ -127,11 +146,11 @@ if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     if sys.argv[1] == 'render':
         jobs = [(i, p, rm, m) for i in INSTS for p in PIECES for rm in ROOMS for m in MODES]
-        with mp.Pool(24) as pool:
-            for o in pool.imap_unordered(render, jobs): print(o, flush=True)
+        progress.pmap(render, jobs, label='ketju-render')
     else:
         jobs = [(i, p, rm) for i in INSTS for p in PIECES for rm in ROOMS]
-        with mp.Pool(12) as pool: res = pool.map(one, jobs)
+        res = progress.pmap(one, jobs, label='ketju-' + sys.argv[1],
+                           partial=lambda d: 'chain %.4f' % np.mean([r['chain'] for *_, r in d.values()]))
         keys = ['room', 'body', 'vib', 'chain', 'body_alone', 'vib_alone', 'vibk', 'chaink', 'left_chain', 'left_alone', 'left_chaink', 'verr_chain', 'verr_alone', 'verr_chaink']
         rows = []
         for inst, piece, rm, r in res:

@@ -476,10 +476,12 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
     s.vgTau = s.held ? 0.06 : 0.005;  // a slur moves there as the breath does; an attack at once
     s.vgAt = now_;
     s.vgBody = 0;
+    s.vgHold = sfzHoldNow_, s.vgDecay = sfzTauNow_;
     s.course = courseNow_, s.vgVel = bodyNow_, s.vgPitch = pitch;
     if (s.course.speaks) s.vgTau = 0.01;  // (a bell group's first note: its attack speaks at once, out of the last one's fall)
-    if (bodyNow_ > 0 && (bodyNow_ != velocity || courseNow_.on())) {  // (the accent the attack's: the body at its own)
-      s.vgFull = s.vgTo;
+    if (bodyNow_ > 0 && (bodyNow_ != velocity || courseNow_.on() || sfzGainNow_ > 1)) {  // (the accent the attack's: the body at its own)
+      s.vgFull = s.vgTo * std::max(1.0, sfzGainNow_);  // (a sforzando's lift past the velocity's: the attack's alone)
+      s.vgTo = s.vgFull;
       s.vgBody = ivGain * fastPow(10.0, velocityGainDb(s.v->instrument(), bodyNow_, pitch) / 20);
     }
     if (silent) s.vg = s.vgTo;
@@ -498,6 +500,7 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
   s.lastNote = pitch;
   s.active = true;
   if (bodyNow_ > 0 && courseNow_.on()) s.v->player().bodyCourseNext(courseNow_);
+  if (bodyNow_ > 0 && sfzHoldNow_ >= 0) s.v->player().sforzandoNext(sfzHoldNow_, sfzTauNow_);
   if (bodyNow_ > 0) s.v->player().bodyNext(bodyNow_);
   if (portaOn_ && portaTime_ > 0) {
     // (a chord's keys, begun within 30 ms, all slide from the key before the chord, not from each other)
@@ -639,6 +642,8 @@ void Ensemble::noteOn(int key, int velocity) {
   bodyNow_ = trickLo_ > 0 ? 0 : body_;  // (an octave trick's keys: as played)
   courseNow_ = bodyNow_ > 0 ? course_ : BodyCourse{};
   body_ = 0, course_ = BodyCourse{};
+  sfzGainNow_ = sfzGain_, sfzHoldNow_ = sfzHold_, sfzTauNow_ = sfzTau_;
+  sfzGain_ = 0, sfzHold_ = sfzTau_ = -1;
   if (key >= 0 && key < 128 && countsKeys()) {
     ++presses_[key];
     pressedAt_[key] = now_;
@@ -1222,24 +1227,26 @@ void Ensemble::block(float* left, float* right, int n) {
     lines_ = std::max(1, h);
   }
   {  // Who is playing: holding a key, or did within kForget. Print changes.
-    std::string who;
-    std::vector<std::pair<int, std::string>> ins;  // (rank, name), low to high
+    who_.clear();
+    ins_.clear();  // (rank, name), low to high
     for (const Slot& s : f_)
       if (s.held || now_ - s.lastOff < kForget) {
         const char* nm = s.v->instrument().name;
-        ins.push_back({s.rank, std::strncmp(nm, "flute", 5) == 0 ? "flute" : nm});
+        ins_.push_back({s.rank, std::strncmp(nm, "flute", 5) == 0 ? "flute" : nm});
       }
-    std::stable_sort(ins.begin(), ins.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (size_t i = 0; i < ins.size();) {
+    std::stable_sort(ins_.begin(), ins_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (size_t i = 0; i < ins_.size();) {
       size_t j = i;
-      while (j < ins.size() && ins[j].second == ins[i].second) ++j;
-      who += (who.empty() ? "" : ", ") + (j - i > 1 ? std::to_string(j - i) + " x " : std::string()) + ins[i].second;
+      while (j < ins_.size() && std::strcmp(ins_[j].second, ins_[i].second) == 0) ++j;
+      if (!who_.empty()) who_ += ", ";
+      if (j - i > 1) { who_ += std::to_string(j - i); who_ += " x "; }
+      who_ += ins_[i].second;
       i = j;
     }
-    if (who.empty()) who = "none";
-    if (who != playing_) {
-      if (who != "none" && !quiet_) say(stderr, "playing: %s\n", who.c_str());
-      playing_ = who;
+    if (who_.empty()) who_ = "none";
+    if (who_ != playing_) {
+      if (who_ != "none" && !quiet_) say(stderr, "playing: %s\n", who_.c_str());
+      playing_ = who_;
     }
   }
   const int nf = int(f_.size());
@@ -1314,7 +1321,8 @@ void Ensemble::block(float* left, float* right, int n) {
   if (velGain_)
     for (Slot& s : f_) {
       if (s.vgBody > 0) {  // (bodyNext: the attack's accent held a moment, then let go to the body)
-        static const double kHold = knob("PJ_VELBODY_HOLD", 0.04), kTau = knob("PJ_VELBODY_TAU", 0.1);
+        static const double kHold0 = knob("PJ_VELBODY_HOLD", 0.04), kTau0 = knob("PJ_VELBODY_TAU", 0.1);
+        const double kHold = s.vgHold >= 0 ? s.vgHold : kHold0, kTau = s.vgDecay > 0 ? s.vgDecay : kTau0;  // (a sforzando's own)
         const double age = now_ - s.vgAt, w = age < kHold ? 1.0 : std::exp(-(age - kHold) / kTau);
         // (a body planned over the note, bodyCourseNext: its gain moving along the course, the velocity's own between steps)
         double body = s.vgBody;

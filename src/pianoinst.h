@@ -149,6 +149,9 @@ class PianoModel : public Tube {
     float lp[3] = {};
   };
   Box boxM_, boxS_;
+ public:
+  void process(float* out, int n) override;
+ private:
   float box_ = 0, boxFb_ = 0, boxLp_ = 0;
   int boxLen_[3] = {2, 2, 2};
   void controlStep() override {}

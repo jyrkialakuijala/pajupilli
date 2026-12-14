@@ -995,7 +995,7 @@ float TonewheelModel::sample() {
     v += kValve * v * v;
     ch.dc += capIn * (v - ch.dc);
     v -= ch.dc;
-    v = std::tanh(1.5 * v) / 1.5;
+    v = fastTanh(1.5 * v) / 1.5;
     // (its output coupling capacitor: the overload, round on a wave the valve has already made
     // lopsided, leaves a mean that follows the level; the capacitor passes the even harmonics and
     // no offset on to the line and the Rotaries)

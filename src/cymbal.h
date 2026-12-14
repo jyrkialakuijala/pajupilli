@@ -213,6 +213,9 @@ class CymbalModel : public Tube {
   float aimW_[Cymbal::kGroups], aimTo_[Cymbal::kGroups];
   int aimAge_ = 0;
   float shelfM_ = 0, shelfS_ = 0;  // (the highs' shelf)
+ public:
+  void process(float* out, int n) override;
+ private:
   void controlStep() override {}
   float sample() override;
   int which_;

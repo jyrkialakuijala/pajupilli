@@ -625,6 +625,10 @@ void PianoModel::resetAir() {
     for (int m = 0; m < kPearlModes; ++m) p.re[m] = p.im[m] = 0;
 }
 
+void PianoModel::process(float* out, int n) {
+  processLoop(out, n, [this] { return PianoModel::sample(); }, [] {}, [this] { Tube::settle(); });
+}
+
 float PianoModel::sample() {
   // (The microphones' pressure, Pa at 0.65 m over the strings: a mezzo-forte
   // middle C peaks near 1 Pa.)

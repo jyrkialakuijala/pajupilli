@@ -334,6 +334,11 @@ float ModalModel::Bowed::step(float* bridgeForce) {
   return stringVel;
 }
 
+static bool kMbiraPeak() {
+  static const bool k = knob("PJ_MBIRA_PEAK", 0) > 0;  // (tests: the signal's peak, to set PJ_MBIRA_LIFT by)
+  return k;
+}
+
 float ModalModel::sample() {
   if (type_ == kFiddle) {
     float F = 0;
@@ -401,6 +406,14 @@ float ModalModel::sample() {
     ++resets_;
     y = 0;
     sd = 0;
+  }
+  if (rattle_) {
+    y += float(rattleOut_ * rattle_->step(rattleIn_ * y));
+    if (kMbiraPeak()) {
+      static thread_local double pk = 0, tk = 0;
+      pk = std::max(pk, std::fabs(double(y)));
+      if ((tk += 1 / fs_) > 0.25) { std::fprintf(stderr, "mbira peak %.4g\n", pk); pk = tk = 0; }
+    }
   }
   last_ = y;
   side_.push_back(float(gain * outScale()) * sd);
@@ -822,6 +835,22 @@ void ModalModel::build1() {
       // The box: its air at ~400 Hz (a 30 mm hole), Q ~20; the board above.
       body({400, 900, 1500}, {0.11f, 0.06f, 0.04f}, {0.5f, 0.8f, 0.8f}, {1.5f, 0.6f, 0.4f}, {0.3f, -0.3f, 0.3f});
       gain = 1.0;
+      // The machachara (Shona: bottle caps or shells loose on a wire over the board; rattle.h): the mbira's buzz,
+      // heard on every note played over the board's lift-off, gone from a soft one and as a note decays
+      // (PJ_MBIRA_BUZZ: how many rattles, 0: a kalimba's clean board). The board's acceleration a unit of the model's
+      // signal gives: PJ_MBIRA_LIFT, the signal at which it reaches the rattles' mean preload (4.5 m/s^2); the
+      // rattles' sound: PJ_MBIRA_RATTLE (a gain; 25: the halo ~22 dB under a mezzo-forte tine at the pluck, ~14 dB in
+      // its ring, the shells' landings stopping as the board falls under their preload).
+      {
+        static const int kN = int(knob("PJ_MBIRA_BUZZ", 8));
+        static const double kLift = knob("PJ_MBIRA_LIFT", 0.01), kOut = knob("PJ_MBIRA_RATTLE", 25);
+        if (kN > 0) {
+          rattle_ = std::make_unique<RattleBank>();
+          rattle_->setup(fs_, streamSeed(Stream::kMbiraRattle, 0xffff), kN);
+          rattleIn_ = 4.5 / kLift;
+          rattleOut_ = kOut;
+        }
+      }
       break;
     }
     case kVibraphone: {

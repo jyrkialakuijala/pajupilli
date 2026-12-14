@@ -340,3 +340,44 @@ response's energy decay; the laws).
   out only as far as the body is linear and the strings are one input.
 - The piano's peak picking finds only 7 resonances (its board's modes overlap). Its decay-based numbers are the useful
   ones (6 ms at 250 Hz: a heavily damped board).
+
+## The resonances measured from the click, undone (2026-12-13)
+
+`modal.py`: each body's resonances measured from pajupilli's test click (`clickmodes.py`'s renders): H = Y X* /
+(|X|^2 + eps), its level smoothed at a constant Q of 600, against a baseline that is a straight line in log frequency
+fitted over 2/3 octave without the points over 0.5 dB above it or 3 dB under (a running median is lifted by the
+resonance's own skirt on a tilt; a notch pulls a plain fit down); peaks 4 dB over it, 3 dB proud of their own
+surroundings, 90 Hz-6 kHz, Q 2-150 (a higher Q is a string's), a weaker one within f0/Q of a stronger and 6 dB under
+it taken as its skirt. Each resonance is RBJ's peaking filter (Q from the width at half its gain in dB); its exact
+inverse is the same filter cutting: minimum phase, causal, and it undoes the ring with the resonance's own time
+Q/(pi f0). frac of each resonance's gain is cut (at most 12 dB), then the learned gain runs.
+
+zr on the judged pieces (1 untouched; level-matched Zimtohrli):
+
+| | learned alone | undo 0.5 alone | 0.25 then learned | **0.5 then learned** | 0.75 | 1 | guided 0.5 |
+|---|---|---|---|---|---|---|---|
+| mean of 12 | 0.594 | 0.863 | 0.556 | **0.542** | 0.549 | 0.558 | 1.090 |
+
+0.5 is better than learned alone on 11 of 12 (violin 0.409 -> 0.345, viola 0.421 -> 0.381, cello 0.635 -> 0.592,
+double bass 0.666 -> 0.612, nylon 0.415 -> 0.303; dulcimer 0.823 -> 0.841 the one worse). The two complement each
+other: the undo alone is worse than the learned gain, the learned gain cannot model each resonance's exact ring.
+
+**No regularization at the note's start.** The owner's worry: undoing a build-up divides by an envelope that is 0 when
+a note starts. True for the envelope inverse tried before (`tvinv`) and for a ratio per cell; not for this one: the
+cut filter's own correction starts at 0 and builds up with the resonance's time, and its direct path keeps gain 1.
+The guided variant (the undo faded in after each note start found from the band over 2 kHz, over each resonance's
+own Q/(pi f0)) counts the build-up twice: worse in the synthetic tests in every window even with the resonance 8 %
+off and Q x2 (`test_linear_inverse_needs_no_buildup_weight`), and 1.090 on the pieces.
+
+In ketju (bowed, in the hall; `KETJU_BODYMODAL`, default 0.5 since this): chain 0.895 -> 0.885, the body stage on its
+own truth 0.923 -> 0.890 (cello 1.224 -> 1.179, double bass 1.036 -> 0.972; violin and viola within 0.006); the
+attack's excess over the strings' truth under 1 kHz (first 25 ms over the next 100 ms): viola +4.1 -> +1.1 dB, cello
++3.3 -> +1.6, violin +2.5 -> +1.7, double bass -0.6 -> -0.3. Vibrato left after mankeli 1.088 -> 1.111 (viola 0.745 ->
+0.903), its pitch error 0.931 -> 0.922.
+
+(ketju's default outputs had bare names until now and were reused when newer than their input: the cascade's outputs
+of 12-12 were judged as the learned gain alone's after 23:03 that day. Every body output's name now carries the body
+stage's configuration; `ketju/test_chain.py`.)
+
+Listening: `listen/1213-kaikukoppa-{viola,cello}-{learned,resonances-learned,strings-truth}.wav`.
+Tests: `python3 -m pytest -q test_modal.py` (36, synthetic only, about a second).

@@ -34,7 +34,14 @@ bool formantTuneOn();
 // (the key with its cents; its word's vowel as the vowels' practice numbers it, < 0: no word's; the vowel's letter
 // a e i o u, for a note with no word); prevKey, prevSig, prevNucleus: the note sung before it in the phrase
 // (prevKey < 0: none); tin: s into the note; classical: not one of the jazz schools. A vowel the table has not: as it is.
-void formantFrame(FormantAim* a, const char* voice, double key, int sig, char nucleus, double prevKey, int prevSig, char prevNucleus, double tin, bool classical, puhuja::Synth::Expr* e);
+void formantFrame(FormantAim* a, const char* voice, double key, int sig, char nucleus, double prevKey, int prevSig, char prevNucleus, double tin, bool classical, puhuja::Synth::Expr* e,
+                  double loudDb = 0);
+// The evenness (PJ_SINGER_EVEN, 1; the owner, 2026-12-13: "uncontrolled resonances that brighten up some notes far too
+// much, like a beginner singer -- these resonances have to be shifted when singing these notes unless it is some kind of
+// choral fff"): where the aims are off, the same table planned for a vowel's level and ring even over the keys, the
+// mouth's shape moved (rounded, covered, opened) on the keys whose partials meet a resonance; loudDb, the level meant
+// against the voice's mezzo forte: let go over PJ_SINGER_EVEN_FFF.
+bool evenOn();
 // A tract's resonances (Hz), lowest first, from its areas (cm^2, folds to lips) and length (cm): the peaks of the
 // lips' flow against the folds' (chain matrices, yielding walls, a piston's radiation). Returns how many it found.
 int tractResonances(const std::vector<float>& areas, double lengthCm, double* hz, int most);

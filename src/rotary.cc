@@ -256,7 +256,7 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
   if (!os_ && kOsDrive > 0 && drive_ > kOsDrive) os_ = true;
   double y;
   if (!os_) {
-    y = (std::tanh(in * gIn + 0.12) - kT12) / (1 - kT12 * kT12);
+    y = (fastTanh(in * gIn + 0.12) - kT12) / (1 - kT12 * kT12);
   } else {
     // (four sub-samples: the input zero-stuffed and low-passed, the curve, low-passed again, every
     // fourth kept)
@@ -273,7 +273,7 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
     y = 0;
     for (int i = 0; i < 4; ++i) {
       const double u = sos(i == 0 ? 4.0 * in : 0.0, osUp_);
-      const double d = sos((std::tanh(u * gIn + 0.12) - kT12) / (1 - kT12 * kT12), osDown_);
+      const double d = sos((fastTanh(u * gIn + 0.12) - kT12) / (1 - kT12 * kT12), osDown_);
       if (i == 3) y = d;
     }
   }

@@ -18,9 +18,11 @@ inline double estimatePitch(const float* x, int n, double fs, double fmin, doubl
   if (w <= 0 || tmin >= tmax) return 0;
   std::vector<double> d(tmax + 2, 0.0);
   for (int t = 1; t <= tmax + 1; ++t) {
-    double s = 0;
-    for (int i = 0; i < w; ++i) { const double e = x[i] - x[i + t]; s += e * e; }
-    d[t] = s;
+    float s = 0;
+    const float* __restrict a = x;
+    const float* __restrict b = x + t;
+    for (int i = 0; i < w; ++i) { const float e = a[i] - b[i]; s += e * e; }
+    d[t] = double(s);
   }
   // Cumulative mean normalised difference.
   std::vector<double> dn(tmax + 2, 1.0);

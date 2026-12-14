@@ -680,7 +680,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
           const std::string n = baseName(tok[i + 1]);
           // (EN_PRE_ZH_VOWEL: before a ʒ the vowel x this instead of 1.4; "television", "decision": the stressed ɪ ran
           // 240-310 ms against a 50 ms ʒ, Jyrki 2026-11-09: "the vi could be shorter, the ci could be shorter")
-          static const float kPreZhVowel = param("EN_PRE_ZH_VOWEL", 0.62826485f);
+          static const float kPreZhVowel = param("EN_PRE_ZH_VOWEL", 0.6659607f);
           // (EN_AA_PRE_VLESS: the ɑ before a voiceless plosive x this instead of 0.75; 2026-11-10 AA agent: "not, got, hot, stop")
           static const float kAaPreVless = param("EN_AA_PRE_VLESS", 0.7822196f);
           // (EN_PRE_T_VOWEL, T agent 10 round K, lab; < 0: as the other voiceless plosives) the vowel before a t x this.
@@ -694,7 +694,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
           // (EN_PRE_G_VOWEL, G agent 7 round H, lab; < 0: the voiced plosives' 1.2) the vowel before a g of the same word.
           static const float kPreGVowel = param("EN_PRE_G_VOWEL", -1.0f);
           // (EN_PRE_JH_VOWEL: before a ʤ x this instead of the voiced plosives' 1.2; JH agent round H: a final ʤ is heard as ʧ)
-          static const float kPreJhVowel = param("EN_PRE_JH_VOWEL", 1.2085917f);
+          static const float kPreJhVowel = param("EN_PRE_JH_VOWEL", 1.2811072f);
           // (EN_PRE_D_VOWEL: before a d x this instead of the voiced plosives' 1.2; < 0: 1.2. D agent9 round J: the d is
           // heard as t 519 times in the dictionary, "beads" -> beats, "trader" -> traitor: the vowel's length is the
           // listener's voicing cue. EN_PRE_D_VOWEL_VV: only before a d between vowels; EN_PRE_D_VOWEL_DZ: before a d + s/z.)
@@ -1249,7 +1249,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
         // ... and the dentals on top (EN_TH_LEN): puhuja's initial θ ran 90-115 ms against the reference's 55-65 (its s 130
         // against 70-80), as long and as loud as an s, and the dictionary hears 68 % of θ as s or z (2026-11-09).
         { static const float kZhLen = param("EN_ZH_LEN", 1.9992268f); if (b == "ZH") whole *= kZhLen; }
-        { static const float kVLen = param("EN_V_LEN", 1.8006958f); if (b == "V") whole *= kVLen; }
+        { static const float kVLen = param("EN_V_LEN", 1.2f); if (b == "V") whole *= kVLen; }
         // The z's own length (EN_Z_LEN, all z) and between two vowels of a word (EN_MED_Z_LEN, "easy", "music"); lab
         // knobs 2026-11-11 (1: unchanged): the medial z ran 50-56 ms (the reference 70-80) and was heard as t (164 of the
         // dictionary's medial z errors).
@@ -2094,11 +2094,11 @@ void applyForeign(std::vector<EnglishReader::Word>& phrase, const ForeignWord (&
 }
 
 // Loudness shape of a phrase (dB, vowels).
-const float kArcStartDb = param("EN_ARC_START_DB", 0.97094432f), kArcEndDb = param("EN_ARC_END_DB", -2.1459072f);  // (-3: with the end release too steep)
+const float kArcStartDb = param("EN_ARC_START_DB", 1.8f), kArcEndDb = param("EN_ARC_END_DB", -2.6f);  // (-3: with the end release too steep)
 static const float kCreakBelow = param("EN_CREAK_BELOW", -6.5f);  // st: statement endings this low get creaky voice (-5: nearly all)
 constexpr float kPressedAccent = 0.9f, kLaxUnstressed = 1.08f, kLaxFinal = 1.12f;  // glottal opening
-const float kAccentDb = param("EN_ACCENT_DB", 1.39904604f), kFunctionWordDb = param("EN_FUNC_WORD_DB", -1.55882353f);
-const float kSecondaryDb = param("kSecondaryDb", -4.2765676f), kUnstressedDb = param("kUnstressedDb", 1.9538567f);
+const float kAccentDb = param("EN_ACCENT_DB", 1.39904604f), kFunctionWordDb = param("EN_FUNC_WORD_DB", -0.5f);
+const float kSecondaryDb = param("kSecondaryDb", -4.2765676f), kUnstressedDb = param("kUnstressedDb", 0.5f);
 const float kSecondaryPreDb = param("kSecondaryPreDb", 2.763968f);  // a secondary stress before the primary (see the level rule; Jyrki 2026-11-06: "gen-sp4 is the best, but probably sp3 would be better", then "sp3 is better"; kennedy 788 vs 798)
 const float kSecondaryVowelLength = param("kSecondaryVowelLength", 1.3609469f) /* cost 0.0307218938484690 wobble */ /* 1.19 from the timing search made the secondary-stress syllable as long as the primary */, kInitialRLength = 1.0f;
 // A word-initial ɹ before a vowel ("revolution", "republics", "rights") is a
@@ -3868,7 +3868,7 @@ void EnglishReader::sayPhrase(char end) {
           // EN_SFINAL_DB, a comma phrase's last word + EN_CFINAL_DB: against the reference Kennedy readings puhuja's
           // phrase-initial words were 2.5 dB too soft and its sentence-final words 1.9 dB (comma-final 0.7) too loud.
           {
-            static const float kPinitDb = param("EN_PINIT_DB", -1.3927108f), kSfinDb = param("EN_SFINAL_DB", -1.5683253f),
+            static const float kPinitDb = param("EN_PINIT_DB", 0.5f), kSfinDb = param("EN_SFINAL_DB", -1.5683253f),
                                kCfinDb = param("EN_CFINAL_DB", -0.51960784f);
             if (w == 0 && phrase_.size() > 1) db += kPinitDb;
             if (w + 1 == phrase_.size() && phrase_.size() > 1) db += sentenceEnd_ ? kSfinDb : kCfinDb;

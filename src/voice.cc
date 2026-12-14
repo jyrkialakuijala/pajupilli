@@ -93,7 +93,7 @@ Resampler::Resampler(int inRate, int outRate) {
   }
   h_.resize(n);
   for (int ph = 0; ph < L_; ++ph)
-    for (int k = 0; k < kTaps; ++k) h_[ph * kTaps + k] = float(p[k * L_ + ph] * L_ / sum);
+    for (int k = 0; k < kTaps; ++k) h_[ph * kTaps + (kTaps - 1 - k)] = float(p[k * L_ + ph] * L_ / sum);
   buf_.assign(kTaps, 0.0f);
 }
 
@@ -117,10 +117,10 @@ void Resampler::process(const float* in, float* out, int n) {
     const long long u = j_ * M_;
     const long long i = u / L_;
     const int ph = int(u - i * L_);
-    const float* x = buf_.data() + hist + (i - nin_);
-    const float* hp = h_.data() + ph * kTaps;
+    const float* __restrict x = buf_.data() + hist + (i - nin_) - (kTaps - 1);
+    const float* __restrict hp = h_.data() + ph * kTaps;
     float s = 0;
-    for (int k = 0; k < kTaps; ++k) s += hp[k] * x[-k];
+    for (int k = 0; k < kTaps; ++k) s += hp[k] * x[k];
     out[o] = s;
   }
   nin_ += need;
@@ -392,7 +392,7 @@ void Voice::render(float* out, int n, const float* room) {
     for (int k = 0; k < m; ++k) {
       const int a = int(pos);
       const double ph = (pos - a) * kPh;
-      const int p = int(ph);
+      const int p = std::min(kPh - 1, int(ph));
       const float u = float(ph - p);
       const float *h0 = &bh_[p * kTaps], *h1 = h0 + kTaps, *x = &bin_[a];
       float s = 0;

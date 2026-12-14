@@ -11,6 +11,7 @@ known.musicxml (the true instruments given), semi.wav (the truth a semitone up: 
 import os, sys, json, multiprocessing as mp
 import numpy as np
 import common, score, vertaa
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'progress')); import progress   # (progress as it goes)
 
 MIDI = '/home/jyrki/midi/'
 SECS = 10.0
@@ -31,7 +32,10 @@ PIANO = {
     'benblues': ('benblues.mid', [1, 2]),
     'walking': ('walking.mid', [1]),
 }
-CASES = common.WORK + '/cases'
+# K_CASES: another directory for a variant's cases (its truth and semitone renders copied from the default one when
+# there); K_KNOWN_FROM: take the known-instrument result from that directory's case (it does not depend on the choice)
+CASES = os.environ.get('K_CASES', common.WORK + '/cases')
+BASE_CASES = common.WORK + '/cases'
 
 
 def tracks_of(spec):
@@ -88,15 +92,22 @@ def run_case(job):
     d = '%s/%s' % (CASES, name); os.makedirs(d, exist_ok=True)
     rj = d + '/result.json'
     if os.path.exists(rj): return json.load(open(rj))
-    import kuulija
+    import kuulija, shutil
+    for f in ('truth.wav', 'semi.wav'):
+        b = '%s/%s/%s' % (BASE_CASES, name, f)
+        if d != os.path.dirname(b) and os.path.exists(b) and not os.path.exists(d + '/' + f): shutil.copy(b, d + '/' + f)
     score.write_xml(notes, progs, d + '/truth.musicxml')
     ref, ref_progs = score.read_xml(d + '/truth.musicxml')
     tw = common.render(d + '/truth.musicxml', d + '/truth.wav', secs=SECS + 2)
     x = common.load(tw)
     est, est_progs, info = kuulija.transcribe(x)
     score.write_xml(est, est_progs, d + '/est.musicxml')
-    known, kp, _ = kuulija.transcribe(x, insts=[common.PROG2NAME[p] for p in progs.values()])
-    score.write_xml(known, kp, d + '/known.musicxml')
+    kf = os.environ.get('K_KNOWN_FROM')
+    if kf and os.path.exists('%s/%s/known.musicxml' % (kf, name)):
+        shutil.copy('%s/%s/known.musicxml' % (kf, name), d + '/known.musicxml')
+    else:
+        known, kp, _ = kuulija.transcribe(x, insts=[common.PROG2NAME[p] for p in progs.values()])
+        score.write_xml(known, kp, d + '/known.musicxml')
     e, ep = score.read_xml(d + '/est.musicxml'); k, kpp = score.read_xml(d + '/known.musicxml')
     r = dict(name=name, truth=sorted(progs), chosen=info['insts'],
              share={a: round(b, 3) for a, b in sorted(info['share'].items(), key=lambda q: -q[1])[:6]},
@@ -180,11 +191,10 @@ if __name__ == '__main__':
     if what == 'table':
         import glob
         pre = sys.argv[2] if len(sys.argv) > 2 else ''
-        rows = [json.load(open(p)) for p in sorted(glob.glob(CASES + '/%s*/result.json' % pre))]
+        rows = [json.load(open(p)) for p in sorted(glob.glob(CASES + '/%s*/result.json' % pre))]  # K_CASES picks the set
         table(rows); sys.exit()
     if what == 'all': jobs = jobs_single() + jobs_combo(2) + jobs_combo(3) + jobs_combo(5) + jobs_piano()
     else: jobs = jobs_single() if what == 'single' else jobs_piano() if what == 'piano' else jobs_combo(int(sys.argv[2]))
     if len(sys.argv) > 3: jobs = [j for j in jobs if sys.argv[3] in j[0]]
-    with mp.Pool(int(os.environ.get('K_PROCS', '12'))) as pool:
-        rows = pool.map(run_case, jobs, chunksize=1)
+    rows = progress.pmap(run_case, jobs, int(os.environ['K_PROCS']) if 'K_PROCS' in os.environ else None, label='kierros-' + what)
     table(rows)

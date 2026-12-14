@@ -8,6 +8,7 @@ import os, sys, ast, json, time, multiprocessing as mp
 import numpy as np
 from scipy.io import wavfile
 import judge, methods, corpus
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'progress')); import progress   # (progress as it goes)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 C = corpus.OUT
@@ -56,8 +57,8 @@ def one(job):
 
 def run(name, meth, kw, insts=None, save=False):
     insts = insts or list(corpus.INST)
-    with mp.Pool(min(14, len(insts))) as pool:
-        res = pool.map(one, [(name, meth, kw, i, save) for i in insts])
+    res = progress.pmap(one, [(name, meth, kw, i, save) for i in insts], label='kaikukoppa-' + name,
+                       partial=lambda d: 'zr %.4f' % np.mean([r['zr'] for _, out in d.values() for _, r in out] or [np.nan]))
     keys = ['zr', 'colour', 'lsd', 'ring']
     rows = []
     for inst, out in res:

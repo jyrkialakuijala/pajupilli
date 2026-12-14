@@ -102,6 +102,34 @@ accents where the music has none). A sforzando the file draws as a fall of the e
 height it falls from. `PJ_EXPR_PLAYED`: the velocity x expression^this (0.7; 0: the fader alone, as before). The
 flute's and the clarinets' attacks were not lower with it, their spikes the file's own sforzandi.
 
+### Sforzandi (`src/sforzando.h`)
+
+Shared as in an orchestra: the conductor reads them and decides their weight, character and balance; each player makes
+the attack and its fall on their own instrument (the owner, 2026-12-13: "the immediate decay is missing", "the
+system doesn't even understand which notes are sforzandos").
+
+- **Read**: in a part whose level the file rides with its expression (CC 11), a leap up at a note's start (or a rise
+  within a 32nd) that falls back within about a beat (0.8 s at most) is a sforzando of that note, not a line: the
+  expression is held at the level it falls to, and the note gets the fall as its accent. A note of the part still
+  sounding over the start keeps the file's swell.
+- **Character** by the era the director reads: Classical a shock (the attack held 30 ms, let go with a time constant of
+  80 ms), Romantic a lean (50 ms, 200 ms), Baroque between (40, 120).
+- **Balance**: in a tutti sforzando (four parts or more within a 32nd) the flutes give x 0.85 of their bite.
+- **Played by the breath or the bow** (a flute, a reed, a brass instrument, a bowed part, a bellows): the file's
+  expression rides the breath or the bow (`PJ_BOW_RIDE`), so the sforzando is drawn again in it: from its peak, held for the conductor's hold, then falling to its level
+  in dB with the conductor's time constant (a low note's times slower by (262 Hz / f)^0.25 within 0.8 .. 1.5); the key
+  as written. (Flattened to the level it falls to with the lift put in the key, a wind's attack was blown at its piano:
+  the oboe spoke 40-60 ms late and the flute's peak was a 20 ms blip, 3-5 dB under the file's ride; the string
+  section's bow 2-4 dB under it, no bite.)
+- **Played by the key** (any other part): the key struck the lift over the note's own velocity as far as the
+  instrument's velocity goes, the rest a gain on the attack alone, the expression held at the level it falls to; the
+  body at the note's own velocity, no bell or swell over it; let go at the conductor's times x the player's: a bow's
+  bite x 0.8, brass's x 1.15, a low note slower as above.
+
+`PJ_SFZ` (1; 0: the expression a fader, as before), `PJ_SFZ_MIN_DB` (3), `PJ_SFZ_TAU` (x the times, 1),
+`PJ_SFZ_LIFT` (x the lift, 1), `PJ_SFZ_TUTTI_FLUTE` (0.85), `PJ_SFZ_BOW` (0.8), `PJ_SFZ_BRASS` (1.15); `PJ_SFZ_LOG`
+lists each one found and how each keyed one is played.
+
 ### A score video (`tools/scorevideo.py`)
 
 `tools/scorevideo.py FILE.mid OUT.mp4` renders the piece (`OUT.wav`) and makes a 1920 x 1080 video of it as a full

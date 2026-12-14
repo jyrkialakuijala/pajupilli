@@ -484,6 +484,8 @@ have, and the fit pays for it by turning the notes down.
     - *c.* **Instruments or not.** Compare instrument-labelled baselines (MT3) with pitch-only ones to see
       what the labels are worth.
 56. **Their notes as hypotheses:** feed the baselines' candidates into our fit.
+    (2026-12-13: written up as the default path, a learned proposer in front and pajupilli as the judge: README,
+    "Learned front ends, our forward model as the judge".)
     - *a.* **Weighted union.** Take the union of the baselines' notes with their confidences as priors in the
       fit.
     - *b.* **Only where residual is positive.** Add a baseline note only where our residual map (15) shows
@@ -3863,6 +3865,9 @@ have, and the fit pays for it by turning the notes down.
        judge's distance then shows how much error is room and how much is notes.
 
 ## Q. The way of working (491–500)
+
+(2026-12-14, the owner: the aim is one inverse of one forward model; outside tools such as YourMT3 are baselines and
+diagnostics, not stages of the method. README, "The aim: one inverse of one forward model".)
 
 491. **Fix the judge's noise first** (43, 451). Changes of 0.00002 then become measurable instead of
      0.0001.

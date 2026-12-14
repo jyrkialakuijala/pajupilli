@@ -104,6 +104,98 @@ std::vector<int> solve(const Hist& h, const std::vector<int>* prev) {
   return set;
 }
 
+// The traditional tunings (choshi, research/koto_expressive.md 2), each as its scale's steps over its root: the
+// first string the root, the second the scale's first step a fourth or more above it, the rest up the scale (the
+// hirajoshi on D: D3 G3 A3 Bb3 D4 Eb4 G4 ...). A choshi's own colour is in its presses: the notes between its
+// strings pushed up behind the ji, slightly sliding, tighter in tone; a chromatic set of open strings has none.
+struct Choshi { const char* name; int steps[5]; };
+const Choshi kChoshi[] = {
+    {"hirajoshi", {0, 1, 5, 7, 8}}, {"kumoijoshi", {0, 1, 5, 7, 10}}, {"iwatojoshi", {0, 1, 5, 6, 10}},
+    {"akebonojoshi", {0, 2, 3, 7, 8}}, {"gakusojoshi", {0, 2, 5, 7, 9}}};
+const char* const kRoot[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+
+std::vector<int> choshiSet(const Choshi& c, int root) {
+  auto in = [&](int k) {
+    for (int st : c.steps)
+      if (((k - root) % 12 + 12) % 12 == st) return true;
+    return false;
+  };
+  std::vector<int> s{root};
+  int k = root + 5;
+  while (!in(k)) ++k;
+  for (; s.size() < 13; ++k)
+    if (in(k)) s.push_back(k > kKotoOpenHi ? k - 12 : k);
+  return s;
+}
+
+// The window's notes on a choshi (any root; with one or two ji moved for the piece, each move costed as a
+// retuning's), when one reaches every note and leaves at most PJ_KOTO_CHOSHI of them (by weight) pressed: the
+// cheapest such. A choshi player keeps the instrument's voice; a part too chromatic for any (over the share, or a
+// note out of reach) gets the greedy set (solve). PJ_KOTO_CHOSHI 0.3 (0: the greedy set always, as before
+// 2026-12-13: the review's hirajoshi phrase with five passing tones was tuned chromatically, 0 % pressed; now
+// kumoijoshi on D, 28 % pressed).
+bool choshi(const Hist& h, std::vector<int>* out, std::string* name) {
+  static const double kShare = knob("PJ_KOTO_CHOSHI", 0.3);
+  if (kShare <= 0 || h.empty()) return false;
+  double wsum = 0;
+  for (const auto& [p, w] : h) wsum += w;
+  auto judge = [&](const std::vector<int>& s, double* c, bool* ok) {
+    double pw = 0;
+    *c = 0;
+    *ok = true;
+    for (const auto& [p, w] : h) {
+      const double k = cost(p, s);
+      *c += w * k;
+      if (k >= kAway) *ok = false;
+      else if (k > 0) pw += w;
+    }
+    *ok = *ok && pw <= kShare * wsum;
+  };
+  double best = 1e18;
+  bool found = false;
+  for (const Choshi& ch : kChoshi)
+    for (int r = 0; r < 12; ++r) {
+      std::vector<int> s = choshiSet(ch, kKotoOpenLo + r);
+      for (int mv = 0; mv <= 2; ++mv) {
+        double c;
+        bool ok;
+        judge(s, &c, &ok);
+        if (ok && c + kMoveCost * mv < best) {
+          best = c + kMoveCost * mv;
+          *out = s;
+          *name = std::string(ch.name) + " on " + kRoot[r] + (mv ? (mv == 1 ? ", one ji moved" : ", two ji moved") : "");
+          found = true;
+        }
+        if (mv == 2) break;
+        // (the one move that saves the most: a string to a pitch it lacks)
+        double bc = 1e18;
+        std::vector<int> bs;
+        for (int i = 0; i < 13; ++i)
+          for (int q = kKotoOpenLo; q <= kKotoOpenHi; ++q) {
+            if (std::find(s.begin(), s.end(), q) != s.end()) continue;
+            std::vector<int> s2 = s;
+            s2[i] = q;
+            double c2;
+            bool ok2;
+            judge(s2, &c2, &ok2);
+            if (c2 < bc) bc = c2, bs = s2;
+          }
+        if (bs.empty() || bc >= c) break;
+        s = bs;
+      }
+    }
+  if (found) std::sort(out->begin(), out->end());
+  return found;
+}
+
+// A window's set: a choshi when one serves, else the greedy one.
+std::vector<int> choose(const Hist& h, const std::vector<int>* prev, std::string* name) {
+  std::vector<int> s;
+  if (choshi(h, &s, name)) return s;
+  name->clear();
+  return solve(h, prev);
+}
+
 int moved(const std::vector<int>& a, const std::vector<int>& b) {
   std::vector<int> x = a, y = b, both;
   std::sort(x.begin(), x.end());
@@ -229,7 +321,8 @@ KotoPlan planKoto(const std::vector<KotoNote>& notes) {
     for (size_t d = c + 1; d < nc && notes[start[d]].t - notes[start[c]].t < kWindow; ++d) addChunk(h, d);
     return h;
   };
-  std::vector<int> cur = solve(window(0), nullptr);
+  std::string choshiName, nwName;
+  std::vector<int> cur = choose(window(0), nullptr, &choshiName);
   plan.steps.push_back({0.0, {}});
   std::copy(cur.begin(), cur.end(), plan.steps.back().open);
   double lastMove = notes[0].t;
@@ -248,7 +341,7 @@ KotoPlan planKoto(const std::vector<KotoNote>& notes) {
     const double t = notes[start[c]].t;
     if (!away && t - lastMove < kSettle) continue;
     const Hist hw = window(c);
-    const std::vector<int> nw = solve(hw, &cur);
+    const std::vector<int> nw = choose(hw, &cur, &nwName);
     const int m = moved(cur, nw);
     if (m == 0 || histCost(hw, cur) - histCost(hw, nw) < kMoveCost * m) continue;
     // (between the chunk's first onset and the one before it: the hands free)
@@ -313,10 +406,11 @@ KotoPlan planKoto(const std::vector<KotoNote>& notes) {
   size_t by[4] = {};
   for (const KotoStroke& s : plan.strokes) ++by[s.finger];
   const double N = 100.0 / notes.size();
-  char buf[640];
-  std::snprintf(buf, sizeof buf, "the ji set for the part: %s; %zu retunings (%d ji moved at breaths); %.0f %% of the notes pressed, %zu out of reach; "
+  char buf[720];
+  std::snprintf(buf, sizeof buf, "the ji set for the part: %s%s%s%s; %zu retunings (%d ji moved at breaths); %.0f %% of the notes pressed, %zu out of reach; "
                 "thumb %.0f %%, index %.0f %%, middle %.0f %%, the left hand %.0f %%; %zu pressed up after the pluck, %zu let down",
-                names(std::vector<int>(plan.steps[0].open, plan.steps[0].open + 13)).c_str(), plan.steps.size() - 1, moves,
+                names(std::vector<int>(plan.steps[0].open, plan.steps[0].open + 13)).c_str(), choshiName.empty() ? "" : " (",
+                choshiName.c_str(), choshiName.empty() ? "" : ")", plan.steps.size() - 1, moves,
                 100.0 * pressed / notes.size(), away, by[0] * N, by[1] * N, by[2] * N, by[3] * N, ato, hanashi);
   plan.summary = buf;
   return plan;

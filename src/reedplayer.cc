@@ -172,7 +172,18 @@ void ReedPlayer::noteOn(int midi, int velocity) {
       if (!d && !x.pipe.sounding()) d = &x;
     if (!d) { d = &drones_[droneNext_]; droneNext_ = (droneNext_ + 1) % 4; }
     d->midi = midi;
-    d->pipe.start(fs_, tunedHz(midi) * (1 + 0.0015 * urand()), streamSeed(Stream::kBagpipeDrone, uint32_t(midi), uint32_t(droneNext_)));
+    const uint32_t slot = uint32_t(d - drones_);
+    // (each pipe's noise by the player too, the seat Ensemble gives: two pipers' drones are not one stream)
+    const double hz = tunedHz(midi) * (1 + 0.0015 * urand());
+    d->pipe.start(fs_, hz, streamSeed(Stream::kBagpipeDrone, aimSeed_, uint32_t(midi), slot));
+    // A Highland pipe's three drones are two tenors and a bass: a drone within an octave of the chanter's low A is a
+    // tenor, and its twin starts with it. The piper tunes the tenors to each other until the beat all but stops: the
+    // twin within +-0.35 c of the first (a beat of a tenth of a hertz at A3 at most), its own reed noise
+    // (PJ_BAGPIPE_TENORS 2; 1: one pipe a key, as before 2026-12-13).
+    static const int kTenors = int(knob("PJ_BAGPIPE_TENORS", 2));
+    d->twin.stop();
+    if (kTenors >= 2 && midi >= inst_.lo + inst_.transpose + 2 - 12)
+      d->twin.start(fs_, hz * (1 + 0.0002 * urand()), streamSeed(Stream::kBagpipeTenor, aimSeed_, uint32_t(midi), slot));
     blowing_ = true;
     (void)velocity;
     return;
@@ -270,7 +281,7 @@ void ReedPlayer::noteOn(int midi, int velocity) {
 void ReedPlayer::noteOff(int midi) {
   if (midi < 0 || midi > 127) return;
   for (Drone& d : drones_)
-    if (d.midi == midi) { d.pipe.stop(); d.midi = -1; return; }
+    if (d.midi == midi) { d.pipe.stop(); d.twin.stop(); d.midi = -1; return; }
   liftKey(midi);
   if (midi != note_) return;
   if (stackTop_ > 0) {
@@ -720,6 +731,11 @@ void ReedPlayer::render(float* out, int n) {
         if (d.pipe.sounding()) {
           any = true;
           for (int j = 0; j < m; ++j) out[i + j] += kDroneGain * d.pipe.sample(kBag);
+        }
+      for (Drone& d : drones_)
+        if (d.twin.sounding()) {  // (a twin let go fades on its own, even when its slot is taken again)
+          any = true;
+          for (int j = 0; j < m; ++j) out[i + j] += kDroneGain * d.twin.sample(kBag);
         }
       if (any && note_ < 0) blowing_ = true;
       else if (!any && droneOn_ && note_ < 0) blowing_ = false;  // (the last drone gone quiet)

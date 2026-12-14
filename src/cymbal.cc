@@ -657,6 +657,10 @@ void CymbalModel::resetAir() {
   cym_.reset();
 }
 
+void CymbalModel::process(float* out, int n) {
+  processLoop(out, n, [this] { return CymbalModel::sample(); }, [] {}, [this] { Tube::settle(); });
+}
+
 float CymbalModel::sample() {
   static const float g = float(knob("PJ_CYM_OUT", 1.0 / 3));
   // The highs 3 dB down (from ~4 kHz up: a first-order shelf at 3 kHz, PJ_CYM_HIGHS -4.3 dB: -3 dB over 6-14 kHz): the cymbals heard

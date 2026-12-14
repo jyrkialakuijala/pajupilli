@@ -570,6 +570,10 @@ void Flute::resetAir() {
   std::fill(vHist_, vHist_ + kHist, 0.0f);
 }
 
+void Flute::process(float* out, int n) {
+  processLoop(out, n, [this] { return Flute::sample(); }, [this] { Flute::controlStep(); }, [this] { Flute::settle(); });
+}
+
 float Flute::sample() {
   const double dt = 1 / fs_;
   // --- The player: lungs -> mouth -> tongue -> lip slit -> jet.
@@ -673,8 +677,8 @@ float Flute::sample() {
   }
   // Large swings: the jet rolls up into vortices instead of growing on; its
   // swing at the edge saturates at a few millimetres.
-  if (kEtaMax_ > 0) eta = kEtaMax_ * std::tanh(eta / kEtaMax_);
-  const double fn = std::tanh((eta - y0_) / b);
+  if (kEtaMax_ > 0) eta = kEtaMax_ * fastTanh(eta / kEtaMax_);
+  const double fn = fastTanh((eta - y0_) / b);
   const double dd = jDd_;
   const double kj = kRho * dd * b * uj_ / W;
   // --- The bore, then the window branch at the embouchure cell (implicit).

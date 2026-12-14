@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 
 #include "harpsichordboard_data.h"
 #include "knob.h"
@@ -29,6 +30,8 @@ double along(const int* at, const double* v, int n, int midi) {
 bool harpsichord(const Instrument& inst) { return std::strncmp(inst.name, "harpsichord", 11) == 0; }
 
 PianoDesign harpsichordDesign() {
+  static std::mutex phiMu;
+  std::lock_guard<std::mutex> lk(phiMu);
   static std::vector<float> phi;  // [string][resonance]: the board's share at each string's bridge point
   const PianoDesign grand = grandDesign();
   PianoDesign des = grand;

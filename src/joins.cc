@@ -1,10 +1,12 @@
 #include "joins.h"
 
+#include "knob.h"
+
 #include <cstdlib>
 
 namespace pajupilli {
 
-std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style) {
+std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style, bool tuRu) {
   std::vector<char> out(line.size(), kJoinOwn);
   double slurred = 0;  // (how long the slur has gone on, s)
   int inSlur = 0;      // (... its notes)
@@ -31,10 +33,15 @@ std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style) 
       switch (style) {
         case JoinStyle::kBaroque:
           // Every note said (Hotteterre, Quantz): the good ones "tu", the passing ones a step away "ru";
-          // semiquavers by step under a slur from the beat; a leap detached.
+          // a leap detached. The semiquavers by step said too, "tu ru" (OrchestraReview, the oboist: "the 16th run
+          // was slurred although the director printed 'articulation: detached'"); only an ornament's notes, quicker
+          // than 0.12 s, under one slur (PJ_BAROQUE_RU 0: the old way, a run's semiquavers slurred from the beat).
+          // (the flutes' and recorders' for now: the reeds' re-tongued quick notes are less practised than their slurs,
+          // an oboe and a bassoon run waiting on the owner's ear and their own practice, 2026-12-14)
+          static const bool kRuKnob = knob("PJ_BAROQUE_RU", 1) > 0;
           if (leap >= 5) j = kJoinTongue;
           else if (x.beat) j = x.weight >= 0.6 || leap >= 3 ? kJoinTongue : kJoinSemi;
-          else if (leap <= 2) j = quick || x.before < 0.22 ? kJoinSlur : kJoinSemi;
+          else if (leap <= 2) j = kRuKnob && tuRu ? (x.before < 0.12 ? kJoinSlur : kJoinSemi) : quick || x.before < 0.22 ? kJoinSlur : kJoinSemi;
           else j = quick ? kJoinSlur : kJoinTongue;
           break;
         case JoinStyle::kBaroqueBow:

@@ -263,8 +263,9 @@ void Bore::step(int ec, float* pOld, float* J, float pRoom) {
     return;
   }
   for (int i = 0; i < n; ++i) {
-    const float un = k.au[i] * u[i] - k.bu[i] * (p[i + 1] - p[i]) - k.ck[0][i] * s.psi[0][i] - k.ck[1][i] * s.psi[1][i] -
-                     k.ck[2][i] * s.psi[2][i];
+    const float drv = k.au[i] * u[i] - k.bu[i] * (p[i + 1] - p[i]);
+    const float loss = (k.ck[0][i] * s.psi[0][i] + k.ck[1][i] * s.psi[1][i]) + k.ck[2][i] * s.psi[2][i];
+    const float un = drv - loss;
     const float du = un - u[i];
     s.psi[0][i] = k.a[0] * s.psi[0][i] + k.g[0] * du;
     s.psi[1][i] = k.a[1] * s.psi[1][i] + k.g[1] * du;

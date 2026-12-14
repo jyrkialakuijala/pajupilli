@@ -81,6 +81,10 @@ class Performer {
   // (-play) The next key's body planned over its length (src/bodycourse.h, before its bodyNext): a player that
   // carries the body's course takes it with the body; the rest keep the body's one level.
   virtual void bodyCourseNext(const BodyCourse& c) { nextCourse_ = c; }
+  // (-play) The next key a sforzando (the conductor's, src/sforzando.h; before its bodyNext): its accent let go to the
+  // body after hold s with tau s, not PJ_VELBODY_HOLD's and the player's usual lag. A player that carries its body by
+  // its own means (the air, src/windplayer.h) takes them; the rest leave it to the ensemble's gain.
+  virtual void sforzandoNext(double hold, double tau) { nextSfzHold_ = hold, nextSfzTau_ = tau; }
   virtual void direct(const Cue& c) {
     cue_ = c;
     cued_ = true;
@@ -239,6 +243,7 @@ class Performer {
  protected:
   int nextBody_ = 0;  // (bodyNext: for the next key; 0: its own velocity)
   BodyCourse nextCourse_;  // (bodyCourseNext: for the next key)
+  double nextSfzHold_ = -1, nextSfzTau_ = -1;  // (sforzandoNext: for the next key; -1: none)
   Cue cue_{};         // the director's last cue (cued_: there was one)
   bool cued_ = false;
   // The cue's vibrato delay (s into the note; 0: none given, the player's own onset): for the

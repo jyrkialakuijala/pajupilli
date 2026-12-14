@@ -11,6 +11,8 @@ const char* const kRecorderNames[kRecorders] = {"soprano-recorder", "alto-record
 
 namespace {
 
+bool gTreble = false;  // (this choice's: chooseRecorders's treble)
+
 int sounding(const Instrument& in, int written) { return written + in.transpose; }
 
 // (a key beyond every recorder, by octaves into the four's whole compass)
@@ -30,7 +32,7 @@ int choose(std::vector<RecorderNote>& n, size_t a, size_t b) {
     lo = std::min(lo, within(n[i].key));
     hi = std::max(hi, within(n[i].key));
   }
-  if (const int w = recorderFor(lo, hi); w >= 0) {
+  if (const int w = recorderFor(lo, hi, gTreble); w >= 0) {
     for (size_t i = a; i < b; ++i) n[i].which = w;
     return 1;
   }
@@ -49,25 +51,29 @@ int choose(std::vector<RecorderNote>& n, size_t a, size_t b) {
     if (score > best) { best = score; cut = i + 1; }
   }
   if (cut > a) return choose(n, a, cut) + choose(n, cut, b);
-  for (size_t i = a; i < b; ++i) n[i].which = recorderFor(within(n[i].key), within(n[i].key));
+  for (size_t i = a; i < b; ++i) n[i].which = recorderFor(within(n[i].key), within(n[i].key), gTreble);
   return 1;
 }
 
 }  // namespace
 
-int recorderFor(int lo, int hi) {
-  for (int k = 0; k < kRecorders; ++k)
+int recorderFor(int lo, int hi, bool treble) {
+  static const int kPlain[kRecorders] = {0, 1, 2, 3}, kTreble[kRecorders] = {1, 0, 2, 3};
+  for (int j = 0; j < kRecorders; ++j) {
+    const int k = (treble ? kTreble : kPlain)[j];
     if (const Instrument* in = findInstrument(kRecorderNames[k]); in && lo >= sounding(*in, in->lo) && hi <= sounding(*in, in->hi)) return k;
+  }
   return -1;
 }
 
-int chooseRecorders(std::vector<RecorderNote>* notes, bool whole) {
+int chooseRecorders(std::vector<RecorderNote>* notes, bool whole, bool treble) {
   std::vector<RecorderNote>& n = *notes;
   if (n.empty()) return 0;
+  gTreble = treble && knob("PJ_RECORDER_TREBLE", 1) > 0;
   if (whole) {
     int lo = 127, hi = 0;
     for (const RecorderNote& x : n) lo = std::min(lo, within(x.key)), hi = std::max(hi, within(x.key));
-    if (const int w = recorderFor(lo, hi); w >= 0) {
+    if (const int w = recorderFor(lo, hi, gTreble); w >= 0) {
       for (RecorderNote& x : n) x.which = w;
       return 1;
     }

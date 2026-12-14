@@ -6,6 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <tuple>
 #include <vector>
 
 namespace pajupilli {
@@ -39,37 +43,56 @@ inline std::vector<double> decimatorTaps(int os, double fsOut, double passHz = 0
   return h;
 }
 
+inline std::shared_ptr<const std::vector<float>> cachedDecimatorTapsF(int os, double fsOut, double passHz = 0, double stopHz = 0) {
+  static std::mutex mu;
+  static std::map<std::tuple<int, double, double, double>, std::shared_ptr<const std::vector<float>>> cache;
+  const auto key = std::make_tuple(os, fsOut, passHz, stopHz);
+  std::lock_guard<std::mutex> lk(mu);
+  auto& entry = cache[key];
+  if (!entry) {
+    const std::vector<double> d = decimatorTaps(os, fsOut, passHz, stopHz);
+    auto f = std::make_shared<std::vector<float>>(d.size());
+    for (size_t i = 0; i < d.size(); ++i) (*f)[i] = float(d[i]);
+    entry = std::move(f);
+  }
+  return entry;
+}
+
 class Decimator {
  public:
   void init(int os, double fsOut, double passHz = 0, double stopHz = 0) {
     os_ = std::max(1, os);
-    if (os_ == 1) return;
-    h_ = decimatorTaps(os_, fsOut, passHz, stopHz);
-    buf_.assign(2 * h_.size(), 0.0);
+    if (os_ == 1) { h_.reset(); ntaps_ = 0; return; }
+    h_ = cachedDecimatorTapsF(os_, fsOut, passHz, stopHz);
+    ntaps_ = int(h_->size());
+    buf_.assign(2 * size_t(ntaps_), 0.0f);
     pos_ = 0;
   }
-  int taps() const { return int(h_.size()); }
+  int taps() const { return ntaps_; }
   // One input at the fast rate.
   void put(double x) {
-    const int n = int(h_.size());
+    const int n = ntaps_;
     if (n == 0) return;
-    buf_[pos_] = buf_[pos_ + n] = x;
+    const float xf = float(x);
+    buf_[pos_] = buf_[pos_ + n] = xf;
     if (++pos_ == n) pos_ = 0;
   }
   // The output now (after os_ puts): the newest n inputs through the filter.
   double out() const {
-    const int n = int(h_.size());
+    const int n = ntaps_;
     if (n == 0) return 0;
-    const double* x = buf_.data() + pos_;  // oldest .. newest
-    double s = 0;
-    for (int i = 0; i < n; ++i) s += h_[i] * x[i];
-    return s;
+    const float* __restrict x = buf_.data() + pos_;  // oldest .. newest
+    const float* __restrict hp = h_->data();
+    float s = 0;
+    for (int i = 0; i < n; ++i) s += hp[i] * x[i];
+    return double(s);
   }
-  void reset() { std::fill(buf_.begin(), buf_.end(), 0.0); }
+  void reset() { std::fill(buf_.begin(), buf_.end(), 0.0f); }
 
  private:
-  int os_ = 1, pos_ = 0;
-  std::vector<double> h_, buf_;
+  int os_ = 1, pos_ = 0, ntaps_ = 0;
+  std::shared_ptr<const std::vector<float>> h_;
+  std::vector<float> buf_;
 };
 
 // Twice the rate: each input gives two outputs (zeros between the inputs, the same low-pass, x2),

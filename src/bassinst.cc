@@ -398,6 +398,10 @@ void BassModel::resetAir() {
   bs_[0] = bs_[1] = 0;
 }
 
+void BassModel::process(float* out, int n) {
+  processLoop(out, n, [this] { return BassModel::sample(); }, [] {}, [this] { Tube::settle(); });
+}
+
 float BassModel::sample() {
   last_ = bass_.sample(float(testDp_));  // (tests: a force on the bridge's bass foot)
   testDp_ = 0;

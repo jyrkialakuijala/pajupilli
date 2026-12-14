@@ -13,6 +13,9 @@
 
 namespace pajupilli {
 
+// An Andean piece (the file player decides, src/midifile.cc): its pan flutes are siku, two rows in hocket.
+bool& sikuPlays();
+
 class Player : public WindPlayer {
  public:
   explicit Player(Flute& f);
@@ -70,6 +73,28 @@ class Player : public WindPlayer {
   double vibThroat_ = 0, vibHand_ = 0, kPanVib_ = 1.6, kPanHand_ = 0.35, kPanHandK_ = 3;
   bool pipes_ = false;
   bool shaku_ = false;  // (the shakuhachi: its vibrato the head's)
+  // A recorder's flattement (Player::direct): the vibrato's share made by a finger over the first vent (Baroque
+  // readings, the melody's long notes the director gives a vibrato), and how near it goes (1; the second register: the
+  // rim only, the note would crack).
+  // flattBy_: 1 the Baroque's (the recorders, the one-keyed flute: an ornament of a Baroque reading's melody), 2 the
+  // folk flutes' (the whistle's edge-shading on long notes, the ocarina's finger over a sub-hole: a share of any
+  // vibrato they play; their breath pushes them sharp). flattPeak_, flattClimax_: where the note's swell peaks (its
+  // breath vibrato's middle), and whether it is the phrase's climax (more breath there).
+  int flattBy_ = 0;
+  double flatt_ = 0, flattPeak_ = 0.55, flattClimax_ = 0;
+  // The finger's depth learned by ear, note by note (a cross-fingering's vent is touchy, a plain one's dull): x
+  // its reach, nudged every 0.4 s of flattement toward PJ_FLATT_CENTS of dip (the pitch heard with the finger near
+  // against away); the block's nearness, the heard pitch's sums near and away, and the clock.
+  double flattGain_[128] = {}, flattNear_ = 0, flattHi_ = 0, flattLo_ = 0, flattClock_ = 0;
+  int flattNh_ = 0, flattNl_ = 0;
+  // The finger's vibrato eased in (the owner, 2026-12-13: "starts a bit abruptly"): its first cycle at 1/4 of the
+  // reach, the second at 1/2, then whole, each step taken where the finger is farthest (the cycle's bottom); the
+  // cycles counted, the last sv and its slope.
+  int flattCycle_ = -1, flattCounted_ = 0;
+  double flattSv_ = 0, flattDsv_ = 0, flattEase_ = 0.25;
+  bool flattArmed_ = false, flattEnd_ = false;  // (sv went under -0.3 since its last rise through 0; a cycle ended)
+  double flattD_ = 0, flattDpk_ = 0, flattNorm_ = 0, flattJudged_ = 0;  // (the dip wanted now, the cycle's peak, its peak over the gain)
+  int flattHeard_ = 0;                          // (cycles the ear has judged on this note)
   // A fast run's tonguing (the director's kCueTongue): the note's place in its pair or three;
   // the player's three is da-da-ga (TTK) or, by habit, da-ga-ga (TKK; PJ_PAN_TKK, a seeded
   // player's own choice: one in three).
@@ -139,6 +164,16 @@ class Player : public WindPlayer {
   // settling, the fingers' speed, the lips and air going first (lead), or a soft tongue ("d").
   SlurGesture gesture_;
   bool practised_ = false;
+  bool tilted_ = false;  // (this note a nai's tilted accidental: on the pipe a semitone above)
+  bool siku_ = false;    // (an Andean piece's pan flute: a siku's row, breathy, the golpe on the beat)
+  // A recorder's shading for pitch (OrchestraReview, the recorder maker: "breath for colour, shading for pitch,
+  // gain for the rest"): the harder breath's sharpness taken back by a finger held over the first vent, its dip
+  // as a share of the note's whole (the flattement's units), learned by ear on the note and kept, by the note and
+  // its loudness (five steps), for the next time.
+  bool shadePitch_ = false;
+  double shadeD_ = 0;
+  float shadeOf_[128][5] = {};
+  int shadeBin_ = 2;
   // A semi-slur: the director's word for the next note (kCueJoin), whether this note is one, the brush.
   int joinCue_ = 0;
   bool semi_ = false;

@@ -217,6 +217,8 @@ class Lead : public Tube {
     return std::hypot(re, a) / (2 * re);
   }
 
+ public:
+  void process(float* out, int n) override;
  private:
   void controlStep() override;
   float sample() override;

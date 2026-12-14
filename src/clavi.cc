@@ -441,7 +441,7 @@ float ClaviModel::sample() {
     hpX_ = x;
     hpY_ = hp;
     const double c = 0.8;
-    const double cl = hp >= 0 ? c * std::tanh(hp / c) : 0.6 * c * std::tanh(hp / (0.6 * c));
+    const double cl = hp >= 0 ? c * fastTanh(hp / c) : 0.6 * c * fastTanh(hp / (0.6 * c));
     lp1_ += (1 - std::exp(-2 * M_PI * 14000 * dt_)) * (cl - lp1_);
     lp3_ += (1 - std::exp(-2 * M_PI * 20 * dt_)) * (lp1_ - lp3_);  // (the clip's offset, blocked)
     y = lp1_ - lp3_;
@@ -480,7 +480,7 @@ float ClaviModel::sample() {
     // the tone node are not known together).
     if (model_ == Model::kLate) y *= 0.6;
     const double c = 1.14;
-    y = c * std::tanh(y / c);
+    y = c * fastTanh(y / c);
   }
   // The pedals. A wah: a resonant band-pass swept by the pedal (heel 450 Hz,
   // toe 1.6 kHz, Q 5), a little of the low end left. An envelope filter: the

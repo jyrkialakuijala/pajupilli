@@ -855,6 +855,32 @@ inline void addRun2(float* __restrict l, float* __restrict r, const float* __res
 #endif
   }
 }
+// (the sum of |x| over n floats, sixteen at a time: the quiet counters ask only whether it is zero,
+//  and no order of adding non-negatives changes that)
+#ifdef __AVX512F__
+inline float fabsSum(const float* __restrict x, int n) {
+  const __m512 sign = _mm512_castsi512_ps(_mm512_set1_epi32(0x7fffffff));
+  __m512 a0 = _mm512_setzero_ps(), a1 = _mm512_setzero_ps();
+  int i = 0;
+  for (; i + 32 <= n; i += 32) {
+    a0 = _mm512_add_ps(a0, _mm512_and_ps(_mm512_loadu_ps(x + i), sign));
+    a1 = _mm512_add_ps(a1, _mm512_and_ps(_mm512_loadu_ps(x + i + 16), sign));
+  }
+  for (; i + 16 <= n; i += 16) a0 = _mm512_add_ps(a0, _mm512_and_ps(_mm512_loadu_ps(x + i), sign));
+  float s = _mm512_reduce_add_ps(_mm512_add_ps(a0, a1));
+  if (i < n) {
+    const __mmask16 m = __mmask16((1U << (n - i)) - 1);
+    s += _mm512_reduce_add_ps(_mm512_and_ps(_mm512_maskz_loadu_ps(m, x + i), sign));
+  }
+  return s;
+}
+#else
+inline float fabsSum(const float* __restrict x, int n) {
+  float s = 0;
+  for (int i = 0; i < n; ++i) s += std::fabs(x[i]);
+  return s;
+}
+#endif
 }  // namespace
 
 template <int NL>
@@ -903,18 +929,43 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     if (!upA_.empty() && upA_[s] > 0) {  // (its highs, for the paths that take them by their angle)
       float* ur = &upRing_[size_t(s) * kSpan];
       float lp = upLp_[s];
-      for (int i = 0; i < n; ++i) {
-        lp += upA_[s] * (in[i] - lp);
-        const int at = (rpos_ + i) & (kRing - 1);
-        ur[at] = in[i] - lp;
-        if (at < kBlock) ur[kRing + at] = in[i] - lp;
-      }
+#ifdef __AVX512F__
+      if (fastRing) {  // (the one pole sample by sample, its highs out by the block's width, the mirror with them)
+        alignas(64) float hi[kBlock];
+        for (int i = 0; i < n; ++i) {
+          lp += upA_[s] * (in[i] - lp);
+          hi[i] = in[i] - lp;
+        }
+        std::memcpy(ur + r0, hi, size_t(n) * sizeof(float));
+        if (r0 < kBlock) {
+          const int tail = std::min(n, kBlock - r0);
+          std::memcpy(ur + kRing + r0, hi, size_t(tail) * sizeof(float));
+        }
+      } else
+#endif
+        for (int i = 0; i < n; ++i) {
+          lp += upA_[s] * (in[i] - lp);
+          const int at = (rpos_ + i) & (kRing - 1);
+          ur[at] = in[i] - lp;
+          if (at < kBlock) ur[kRing + at] = in[i] - lp;
+        }
       upLp_[s] = lp;
     }
     if (dips && hasDip_[s])
       for (int k = 0; k < hasDip_[s]; ++k) {
         const float* d = dip_ ? dip_[kDirParts * s + k] : nullptr;
         float* dr = &dring_[size_t(kDirParts * s + k) * kSpan];
+#ifdef __AVX512F__
+        if (d && fastRing) {  // (the part's sound in by the block's width, its |.| summed with it)
+          std::memcpy(dr + r0, d + o, size_t(n) * sizeof(float));
+          if (r0 < kBlock) {
+            const int tail = std::min(n, kBlock - r0);
+            std::memcpy(dr + kRing + r0, d + o, size_t(tail) * sizeof(float));
+          }
+          any += fabsSum(d + o, n);
+          continue;
+        }
+#endif
         for (int i = 0; i < n; ++i) {
           const float v = d ? d[o + i] : 0.0f;
           const int at = (rpos_ + i) & (kRing - 1);
@@ -928,13 +979,23 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
         const float* p = part_ ? part_[j] : nullptr;
         float* pr = &pring_[size_t(j) * kSpan];
         float pa = 0;
-        for (int i = 0; i < n; ++i) {
-          const float v = p ? p[o + i] : 0.0f;
-          const int at = (rpos_ + i) & (kRing - 1);
-          pr[at] = v;
-          if (at < kBlock) pr[kRing + at] = v;
-          pa += std::fabs(v);
-        }
+#ifdef __AVX512F__
+        if (p && fastRing) {
+          std::memcpy(pr + r0, p + o, size_t(n) * sizeof(float));
+          if (r0 < kBlock) {
+            const int tail = std::min(n, kBlock - r0);
+            std::memcpy(pr + kRing + r0, p + o, size_t(tail) * sizeof(float));
+          }
+          pa = fabsSum(p + o, n);
+        } else
+#endif
+          for (int i = 0; i < n; ++i) {
+            const float v = p ? p[o + i] : 0.0f;
+            const int at = (rpos_ + i) & (kRing - 1);
+            pr[at] = v;
+            if (at < kBlock) pr[kRing + at] = v;
+            pa += std::fabs(v);
+          }
         if (pa != 0) pquiet_[j] = 0;
         else if (pquiet_[j] < kRing + kBlock) pquiet_[j] += n;
       }
@@ -1109,6 +1170,8 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     const bool direct = !t.scattered && t.u == 0 && t.w == 0 && t.z == 0;
     return kOut == 0 || kOut == 3 || (kOut == 1) == direct;
   };
+  // (the call's ramp fractions: the same for every tap and part of every source)
+  const float kRo0 = float(o) / float(rampN_), kRo1 = float(o + n) / float(rampN_);
   for (int s = 0; s < ns; ++s) {
     const float gl = listenGain[s];
     if (!heard(s) || gl == 0) continue;
@@ -1126,7 +1189,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
           const size_t q = size_t(pTap_[s] + (j - partFrom_[s]) * nt);
           const int* d0 = &pDelayFrom_[q];
           const float* g0 = &pGainFrom_[q];
-          const float r0 = float(o) / float(rampN_), r1 = float(o + n) / float(rampN_);
+          const float r0 = kRo0, r1 = kRo1;
           for (int k = 0; k < nt; ++k) {
             if (early_[tapFrom_[s] + k].scattered || !pass(early_[tapFrom_[s] + k])) continue;
             float* ek = e[early_[tapFrom_[s] + k].mic];
@@ -1211,7 +1274,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
               const float* rg = &dring_[size_t(kDirParts * s + c) * kSpan];
               if (beamMove_[s] == 2) {  // (the player turning it: from where it was to where it is, across the call)
                 const float a = gl * tp.dgFrom[c - 8], b = gl * tp.dg[c];
-                const float r0 = float(o) / float(rampN_), r1 = float(o + n) / float(rampN_);
+                const float r0 = kRo0, r1 = kRo1;
                 const float g0 = a + (b - a) * r0, d = ((a + (b - a) * r1) - g0) / float(n);
                 const __m512 gv0 = _mm512_fmadd_ps(_mm512_set1_ps(d), rampT0, _mm512_set1_ps(g0));
                 const __m512 gv1 = _mm512_fmadd_ps(_mm512_set1_ps(d), rampT1, _mm512_set1_ps(g0));
@@ -1256,7 +1319,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
             const float* rg = &dring_[size_t(kDirParts * s + c) * kSpan];
             if (beamMove_[s] == 2) {  // (the player turning it: from where it was to where it is, across the call)
               const float a = gl * tp.dgFrom[c - 8], b = gl * tp.dg[c];
-              const float r0 = float(o) / float(rampN_), r1 = float(o + n) / float(rampN_);
+              const float r0 = kRo0, r1 = kRo1;
               addRamp(e[tp.mic], rg, at, n, a + (b - a) * r0, a + (b - a) * r1);
             } else {
               addRun(e[tp.mic], rg, at, n, gl * tp.dg[c]);

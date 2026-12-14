@@ -38,6 +38,10 @@ DBPV = 0.4                                          # (dB per velocity step)
 PRUNE = float(os.environ.get('K_PRUNE', '0.7'))       # (a note kept when taking it out raises the notes-only misfit by this of its mass)
 NOTESEL = os.environ.get('K_NOTESEL', '0') == '1'   # (instruments chosen by the notes-only misfit)
 PAD = 3                                             # (frames a note's support reaches before and after it)
+# the body's print (bodyprint.py) in the choice: z, each instrument's print correlation as a z-score over the
+# library; the shares weighted by exp(BODY1 z) before ordering, the misfit gain a candidate needs by exp(-BODY2 z)
+BODY1 = float(os.environ.get('K_BODY1', '0'))
+BODY2 = float(os.environ.get('K_BODY2', '0'))
 
 
 def _dict(lib, names, full=True):
@@ -87,9 +91,34 @@ def kl(V, W, H):
     return float((V * np.log((V + 1e-9) / P) - V + P).sum())
 
 
-def choose(V, lib, names=None):
+def body_z(bs):
+    """{name: z-score of its body print correlation over the instruments given}; all 0 when they do not differ."""
+    if not bs: return {}
+    v = np.array(list(bs.values()), float); sd = v.std()
+    return {n: (b - v.mean()) / sd if sd > 1e-9 else 0.0 for n, b in bs.items()}
+
+
+def rank(share, z, w1=None):
+    """The candidates: the shares weighted by exp(w1 z) and renormalized, those over SHARE / 2, at most CANDS,
+    strongest first."""
+    w1 = BODY1 if w1 is None else w1
+    adj = {n: v * np.exp(w1 * z.get(n, 0.0)) for n, v in share.items()}
+    t = sum(adj.values()) or 1.0
+    if w1 == 0: t = 1.0   # (the shares as they are: the old order exactly)
+    return [n for n, v in sorted(adj.items(), key=lambda q: (-q[1], q[0])) if v / t >= SHARE / 2][:CANDS]
+
+
+def needed(zc, w2=None):
+    """The share of the misfit a candidate must take off to be kept: GAIN, less for a body that fits, more for one
+    that does not (capped both ways at x4)."""
+    w2 = BODY2 if w2 is None else w2
+    return GAIN * float(np.clip(np.exp(-w2 * zc), 0.25, 4.0))
+
+
+def choose(V, lib, names=None, x=None):
     """Rank the instruments by their share of one fit with the whole library (all velocities and stages), then add
-    them greedily in that order: one is kept when it lowers the misfit (KL) by GAIN of the misfit so far."""
+    them greedily in that order: one is kept when it lowers the misfit (KL) by GAIN of the misfit so far. Given the
+    sound x and BODY1 / BODY2, the body print weighs in (rank, needed)."""
     names = names or list(lib)
     Vs = V[:, ::3]
     W, meta = _dict(lib, names, full=CHOOSEFULL)
@@ -99,14 +128,18 @@ def choose(V, lib, names=None):
     for (n, k, c, _v), v in zip(meta, tot): share[n] = share.get(n, 0) + v
     s = sum(share.values()) + 1e-12
     share = {n: v / s for n, v in share.items()}
-    order = [n for n, v in sorted(share.items(), key=lambda q: -q[1]) if v >= SHARE / 2][:CANDS]
+    z = {}
+    if x is not None and (BODY1 or BODY2):
+        import bodyprint
+        z = body_z(bodyprint.scores(x, names))
+    order = rank(share, z)
     if NOTESEL: return choose_notes(V, lib, order), share
     keep = [order[0]]
     Wk, _ = _dict(lib, keep); err = kl(Vs, Wk, nmf(Vs, Wk, iters=60))
     for c in order[1:]:
         if len(keep) >= MAXI: break
         Wc, _ = _dict(lib, keep + [c]); e2 = kl(Vs, Wc, nmf(Vs, Wc, iters=60))
-        if e2 < err * (1 - GAIN): keep.append(c); err = e2
+        if e2 < err * (1 - needed(z.get(c, 0.0))): keep.append(c); err = e2
     return keep, share
 
 
@@ -263,7 +296,7 @@ def transcribe(x, insts=None, lib=None):
     V = common.spec(x)
     share = None
     known = insts is not None
-    if not known: insts, share = choose(V, lib)
+    if not known: insts, share = choose(V, lib, x=x)
     for _ in range(3):
         W, meta = _dict(lib, insts)
         H = nmf(V, W)

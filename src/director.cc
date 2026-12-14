@@ -3,6 +3,7 @@
 #include <cstring>
 #include <tuple>
 #include "director.h"
+#include "sforzando.h"
 #include "bowing.h"
 #include "velline.h"
 #include "breathplan.h"
@@ -1954,7 +1955,7 @@ static Direction directOwn(const DirInput& in) {
         }
         a0 = b0;
       }
-    std::vector<char> jn = planJoins(line, js);
+    std::vector<char> jn = planJoins(line, js, in.flute[ch]);
     // The old-time and Irish fiddle's bowing in a folk tune (PJ_FIDDLE_SHUFFLE, 1; 0: the reading's own). The
     // panel, 2026-12-11, on a reel: "That's not a reel, that's Corelli." The shuffle: a bar's eighths in bows of
     // 3 + 3 + 2 (the Georgia shuffle: the bows change on the beat, on the "and" of 2 and on 4, the off-beat
@@ -2959,6 +2960,9 @@ BassVoices bassVoices(std::vector<BassNote> notes) {
     for (size_t j = i + 1; j < notes.size() && (notes[j].on < a.off || notes[j].on - a.on < 0.03); ++j) {
       const BassNote& b = notes[j];
       if (b.key == a.key) continue;
+      // (a grace: a note under 40 ms let go as the next one comes, a whistle's cut, a piper's gracenote: one line's,
+      // not a chord's, however close the two onsets)
+      if (a.off - a.on < 0.04 && a.off <= b.on + 0.005) continue;
       if (b.on - a.on < 0.03) chord[i] = chord[j] = 1;
       else if (std::min(a.off, b.off) - b.on > std::max(0.12, 0.5 * std::min(b.off - b.on, a.off - a.on))) joined = true;
     }
@@ -3144,6 +3148,7 @@ Direction direct(const DirInput& in) {
   if (D == 0) {
     Direction d = directOwn(in);
     hearRecording(in, d);
+    if (gMode >= 0) readSforzandi(in, d);  // (the conductor's: src/sforzando.h)
     return d;
   }
   // (the reading with the bars where the music has them: the notes, the tempo map moved by D ticks)
@@ -3176,6 +3181,7 @@ Direction direct(const DirInput& in) {
   for (auto& [t, h] : d.fermatas) t = un(t);
   for (auto& [t, m] : d.mutes) t = un(t);
   hearRecording(in, d);
+  if (gMode >= 0) readSforzandi(in, d);  // (the conductor's: src/sforzando.h, on the file's own ticks)
   return d;
 }
 

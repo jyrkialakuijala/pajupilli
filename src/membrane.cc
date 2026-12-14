@@ -170,17 +170,26 @@ void Membrane::shape(double r, double theta, float* phi) const {
 
 void Membrane::step() {
   const float dt = float(dt_);
+  const int n = n_;
+  float* __restrict q = q_.data();
+  float* __restrict v = v_.data();
+  float* __restrict f = f_.data();
+  const float* __restrict w2 = w2_.data();
+  const float* __restrict a11 = a11_.data();
+  const float* __restrict a12 = a12_.data();
+  const float* __restrict a21 = a21_.data();
+  const float* __restrict a22 = a22_.data();
+  float g = 0;
   if (stretchK_ > 0) {
     float e = 0;
-    for (int k = 0; k < n_; ++k) e += w2_[k] * q_[k] * q_[k];
-    const float g = stretchK_ * e;  // the tension's rise, as a share
-    for (int k = 0; k < n_; ++k) f_[k] -= g * w2_[k] * q_[k];
+    for (int k = 0; k < n; ++k) e += w2[k] * q[k] * q[k];
+    g = stretchK_ * e;  // the tension's rise, as a share
   }
-  for (int k = 0; k < n_; ++k) {
-    const float v = v_[k] + dt * f_[k], q = q_[k];
-    q_[k] = a11_[k] * q + a12_[k] * v;
-    v_[k] = a21_[k] * q + a22_[k] * v;
-    f_[k] = 0;
+  for (int k = 0; k < n; ++k) {
+    const float qk = q[k], vk = v[k] + dt * (f[k] - g * w2[k] * qk);
+    q[k] = a11[k] * qk + a12[k] * vk;
+    v[k] = a21[k] * qk + a22[k] * vk;
+    f[k] = 0;
   }
 }
 

@@ -28,10 +28,13 @@ struct RecorderNote {
 constexpr int kRecorders = 4;
 extern const char* const kRecorderNames[kRecorders];
 
-// The first recorder whose compass holds lo .. hi (sounding); -1: none.
-int recorderFor(int lo, int hi);
+// The first recorder whose compass holds lo .. hi (sounding); -1: none. treble: the alto tried
+// first (a Baroque reading's: OrchestraReview, the recorder maker, "a Baroque player would take the
+// treble, the instrument this literature was written for"), then soprano, tenor, bass.
+int recorderFor(int lo, int hi, bool treble = false);
 // One channel's notes, by their onset: chooses each one's recorder. whole: the channel on one
-// instrument if one holds it (a consort's). Returns the phrases (and parts of phrases) counted.
-int chooseRecorders(std::vector<RecorderNote>* notes, bool whole);
+// instrument if one holds it (a consort's). treble: as recorderFor's (PJ_RECORDER_TREBLE 0: never).
+// Returns the phrases (and parts of phrases) counted.
+int chooseRecorders(std::vector<RecorderNote>* notes, bool whole, bool treble = false);
 
 }  // namespace pajupilli

@@ -15,6 +15,9 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#if defined(__SSE__)
+#include <xmmintrin.h>
+#endif
 
 namespace pajupilli {
 
@@ -138,11 +141,13 @@ class TaskPool {
   void run(int n, F&& f) {
     if (n <= 0) return;
     Slot* s = nullptr;
+    int slotIdx = -1;
     if (n > 1 && !workers_.empty())
-      for (Slot& c : slots_) {
+      for (int idx = 0; idx < kSlots; ++idx) {
         int free = 0;
-        if (c.owned.compare_exchange_strong(free, 1, std::memory_order_acq_rel)) {
-          s = &c;
+        if (slots_[idx].owned.compare_exchange_strong(free, 1, std::memory_order_acq_rel)) {
+          s = &slots_[idx];
+          slotIdx = idx;
           break;
         }
       }
@@ -156,6 +161,7 @@ class TaskPool {
     s->next.store(0, std::memory_order_relaxed);
     s->done.store(0, std::memory_order_relaxed);
     s->open.store(true, std::memory_order_seq_cst);
+    openMask_.fetch_or(1ULL << slotIdx, std::memory_order_release);
     {
       std::lock_guard<std::mutex> lk(m_);
       gen_.fetch_add(1, std::memory_order_seq_cst);
@@ -170,6 +176,7 @@ class TaskPool {
       if (!help())
         for (int k = 0; k < 16 && s->done.load(std::memory_order_acquire) < n; ++k) spin();
     // Closed; free once no helper is still looking at it.
+    openMask_.fetch_and(~(1ULL << slotIdx), std::memory_order_release);
     s->open.store(false, std::memory_order_seq_cst);
     while (s->users.load(std::memory_order_seq_cst) != 0) spin();
     s->owned.store(0, std::memory_order_release);
@@ -200,9 +207,14 @@ class TaskPool {
   }
   // One item from any open run; false if there was none.
   bool help() {
-    const unsigned start = rot_.fetch_add(1, std::memory_order_relaxed);
-    for (int k = 0; k < kSlots; ++k) {
-      Slot& s = slots_[(start + k) % kSlots];
+    uint64_t mask = openMask_.load(std::memory_order_acquire);
+    if (!mask) return false;
+    const unsigned start = rot_.fetch_add(1, std::memory_order_relaxed) & 63u;
+    mask = (mask >> start) | (start ? (mask << (64 - start)) : 0);
+    while (mask) {
+      const unsigned bit = unsigned(__builtin_ctzll(mask));
+      mask &= mask - 1;
+      Slot& s = slots_[(start + bit) & 63u];
       if (!s.open.load(std::memory_order_acquire)) continue;
       s.users.fetch_add(1, std::memory_order_seq_cst);
       bool did = false;
@@ -220,6 +232,14 @@ class TaskPool {
     return false;
   }
   void loop() {
+#if defined(__SSE__)
+    _mm_setcsr(_mm_getcsr() | 0x8040);
+#elif defined(__aarch64__)
+    uint64_t fpcr;
+    __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
+    fpcr |= 1ull << 24;
+    __asm__ volatile("msr fpcr, %0" : : "r"(fpcr));
+#endif
     for (;;) {
       if (quit_.load(std::memory_order_acquire)) return;
       if (help()) continue;
@@ -244,9 +264,10 @@ class TaskPool {
 
   std::vector<std::thread> workers_;
   Slot slots_[kSlots];
-  std::atomic<unsigned> rot_{0};
-  std::atomic<int> sleepers_{0};
-  std::atomic<unsigned> gen_{0};
+  alignas(64) std::atomic<uint64_t> openMask_{0};
+  alignas(64) std::atomic<unsigned> rot_{0};
+  alignas(64) std::atomic<int> sleepers_{0};
+  alignas(64) std::atomic<unsigned> gen_{0};
   std::mutex m_;
   std::condition_variable cv_;
   std::atomic<bool> quit_{false};

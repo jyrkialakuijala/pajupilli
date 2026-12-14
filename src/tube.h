@@ -4,6 +4,8 @@
 // openings. The excitation (a jet, a reed) is the derived class's sample().
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "bore.h"
@@ -32,6 +34,14 @@ class Tube {
   // slide off and onto the holes one after another (s > 0, rising: from the
   // bottom hole up; falling: from the top down), keys and valves move slowly.
   void setGlide(double s) { glide_ = s; }
+  // Flattement, the finger vibrato (Hotteterre's "flattement", the Baroque recorder's and flute's): a finger
+  // shakes over the fingering's first vent, the open hole under the closed ones, without touching it. Its pad
+  // over the hole is the keys' radial slot (holeBranch): under a gap g the hole's inertance grows by
+  // b^2 ln(rPad / b) / (2 g) and a viscous resistance ~ 1 / g^3 comes with it, the note going flat and a
+  // little darker. near: 0 the finger away (~12 mm) .. 1 at its nearest (PJ_FLATT_GAP, 0.4 mm), log-spaced.
+  void setHover(double near);
+  bool hoverable() const { return hoverHole_ >= 0; }  // (the fingering has a first vent to hover over)
+  double hoverRange() const { return kHoverFar_ / kHoverMin_; }  // (setHover's gap: away / nearest)
   // A pan flute: the pipe for this note (others: nothing).
   virtual void selectPipe(int /*midi*/) {}
   // Another instrument and player of the same kind: its own noise and key timing.
@@ -41,7 +51,7 @@ class Tube {
   }
 
   // Render n mono samples (Pa at 1 m, roughly).
-  void process(float* out, int n);
+  virtual void process(float* out, int n);
   // The room's sound pressure outside (Pa) for the next samples of process(),
   // one per sample at the model's rate; it acts on the open holes, the end and
   // (a flute) the embouchure. The last value holds when it runs out.
@@ -179,7 +189,7 @@ class Tube {
   virtual void playedIn(const char* /*room*/) {}
   virtual double testResponse() const = 0;
   // Clear all air motion (keys and settings stay); done automatically on NaN.
-  virtual void resetAir();
+  [[gnu::cold, gnu::noinline]] virtual void resetAir();
   // A silent instrument picked up for a new note: what the player sets before
   // blowing (the keys, the lips) is in place at once on the next block, not
   // moved there from wherever the last note left it. The breath, the tongue
@@ -251,6 +261,12 @@ class Tube {
   double restShape(double t) const;
   double restTime(double s) const;
   double kEndShape_ = 1;  // PJ_HOLE_ENDSHAPE: a partial target rests at its own opening
+  // Flattement (setHover): the hole the finger hovers over (-1: none), its gap (m; 0: away), the
+  // branches to be recomputed, the nearest gap and the fingertip's pad radius (m).
+  int hoverHole_ = -1;
+  double hoverGap_ = 0, kHoverMin_ = 0.4e-3, kHoverFar_ = 12e-3, kHoverPad_ = 6.5e-3;
+  bool hoverMoved_ = false;
+  void findHoverHole();
   // One bore step with the pads' puffs and thuds; the caller then solves the
   // excitation's cell (pOld, J: see Bore::step).
   void stepBore(float* pOld, float* jIn);
@@ -258,6 +274,26 @@ class Tube {
   // flow (a flue) is `windowQ`. Returns this sample's pressure (before extras).
   float radiate(double windowQ);
   // Key ticks, DC blocker, output scale.
+  template <class SampleFn, class CtrlFn, class SettleFn>
+  void processLoop(float* out, int n, SampleFn&& sampleFn, CtrlFn&& ctrlFn, SettleFn&& settleFn) {
+    bool finite = true;
+    if (fresh_) {
+      fresh_ = false;
+      settleFn();
+      ctl_ = 0;
+    }
+    for (int i = 0; i < n; ++i) {
+      if (ctl_ == 0) ctrlFn();
+      ctl_ = (ctl_ + 1) & 15;
+      out[i] = sampleFn();
+      finite &= std::isfinite(out[i]);
+    }
+    if (__builtin_expect(!finite, 0)) {
+      resetAir();
+      std::fill(out, out + n, 0.0f);
+      ++resets_;
+    }
+  }
   float finish(float y);
 
   double glide_ = 0;  // setGlide

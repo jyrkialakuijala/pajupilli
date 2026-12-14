@@ -291,6 +291,24 @@ double gmKeyDb(const Instrument& inst, int key) {
     if (row && row->n > 0 && row->key[0] < foldLo) foldLo = 0, foldHi = 127;  // (a row by the key asked: the old ones)
   }
   if (!row || row->n == 0) return 0;
+  // The bagpipe's chanter at one level from low G to high A: the bag is squeezed to a single pressure, and on a
+  // good chanter high A is as strong as the rest. Its row (a font's trend, 2 dB over at low G, 4 dB under at high
+  // A) was applied to the whole voice, the drones with it: they dipped under every high note. Now its mean over
+  // the chanter's compass for every key (PJ_BAGPIPE_KEYROW 0; 1: the row, as before 2026-12-13).
+  thread_local const GmKeys* flatRow = nullptr;
+  thread_local double flatDb = 0;
+  if (row != flatRow && std::strcmp(inst.family, "bagpipe") == 0) {
+    static const bool kRow = knob("PJ_BAGPIPE_KEYROW", 0) > 0;
+    if (!kRow) {
+      double sum = 0;
+      int n = 0;
+      for (int i = 0; i < row->n; ++i)
+        if (row->key[i] >= inst.lo + inst.transpose && row->key[i] <= inst.hi + inst.transpose) sum += row->db[i], ++n;
+      flatRow = row;
+      flatDb = n ? sum / n : 0;
+    }
+  }
+  if (row == flatRow) return flatDb;
   while (key < foldLo) key += 12;
   while (key > foldHi) key -= 12;
   if (key <= row->key[0]) return row->db[0];

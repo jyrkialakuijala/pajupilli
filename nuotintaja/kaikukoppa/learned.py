@@ -14,6 +14,7 @@ import numpy as np
 from scipy.signal import stft, istft
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 import corpus, judge
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'progress')); import progress   # (progress as it goes)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FS, NFFT, HOP = 48000, 2048, 480
@@ -104,9 +105,9 @@ def _pair(a):
 
 def train(out=None, sub=int(os.environ.get('SUB', '2')), iters=400):
     from sklearn.ensemble import HistGradientBoostingRegressor
-    import bench, multiprocessing as mp
+    import bench
     jobs = [(i, p) for i in INSTS for p, s in corpus.pieces(i).items() if s == 'learn' and bench.have(i, p)]
-    with mp.Pool(12) as pool: res = pool.map(_pair, jobs)
+    res = progress.pmap(_pair, jobs, label='kaikukoppa-learned-features')
     X = np.concatenate([r[0][::sub] for r in res]); y = np.concatenate([r[1][::sub] for r in res]); w = np.concatenate([r[2][::sub] for r in res])
     print('training on %d cells, %d features, %d pieces' % (len(y), X.shape[1], len(jobs)), flush=True)
     mdl = HistGradientBoostingRegressor(max_iter=iters, learning_rate=0.1, max_leaf_nodes=63, min_samples_leaf=200,

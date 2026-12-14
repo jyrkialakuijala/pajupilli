@@ -527,6 +527,10 @@ void Horn::controlStep() {
   }
 }
 
+void Horn::process(float* out, int n) {
+  processLoop(out, n, [this] { return Horn::sample(); }, [this] { Horn::controlStep(); }, [this] { Horn::settle(); });
+}
+
 float Horn::sample() {
   const double dt = 1 / fs_;
   // --- The lips: the pressure across them (last sample's) pushes the outward

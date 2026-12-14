@@ -197,6 +197,10 @@ void Reed::controlStep() {
   holeLosses();
 }
 
+void Reed::process(float* out, int n) {
+  processLoop(out, n, [this] { return Reed::sample(); }, [this] { Reed::controlStep(); }, [this] { Reed::settle(); });
+}
+
 float Reed::sample() {
   const double dt = 1 / fs_;
   // --- The reed: the pressure across it (last sample's) pushes it shut.

@@ -10,6 +10,7 @@
 import os, sys, ast, json, time, multiprocessing as mp
 import numpy as np
 import corpus, beats as B
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'progress')); import progress   # (progress as it goes)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -85,7 +86,8 @@ if __name__ == '__main__':
         if a[i] == '--pieces': which = a[i + 1]; i += 2; continue
         k, v = a[i].split('=', 1); kw[k] = ast.literal_eval(v); i += 1
     names = [n for n, (_, s) in corpus.PIECES.items() if (which == 'all' or s == which) and n in VER]
-    with mp.Pool(min(16, len(names))) as pool: res = pool.map(one, [(n, kw) for n in names])
+    res = progress.pmap(one, [(n, kw) for n in names], label='tahti-' + which,
+                       partial=lambda d: 'F %.3f' % np.nanmean([r['F'] for _, r in d.values()]))
     for n, r in res: print('  %-12s F %.3f  CMLt %.3f  AMLt %.3f  ALLt %.3f  tempo %.2f' % (n, r['F'], r['CMLt'], r['AMLt'], r['ALLt'], r['tempo']))
     m = {k: float(np.nanmean([r[k] for _, r in res])) for k in ('F', 'CMLt', 'AMLt', 'ALLt')}
     line = 'tahti %-6s F %.3f  CMLt %.3f  AMLt %.3f  ALLt %.3f  (%d pieces)  %s' % (which, m['F'], m['CMLt'], m['AMLt'], m['ALLt'], len(res), json.dumps(kw))

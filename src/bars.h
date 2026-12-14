@@ -90,6 +90,9 @@ struct BarKey {
   BarKey() { for (int& q : pair) q = -1; for (int& q : dir) q = 2; for (int& q : order) q = 1; }
 };
 
+// The charleo plays (a Guatemalan or Mexican marimba's buzz: set by the piece's reading, src/midifile.cc; PJ_CHARLEO).
+bool& charleoPlays();
+
 struct BarDesign {
   static constexpr int kMaxKeys = 80;
   const char* name = "celesta";
@@ -178,6 +181,8 @@ class Bars {
     double s11 = 1, s12 = 0, s21 = 0, s22 = 1, t11 = 1, t12 = 0, t21 = 0, t22 = 1;
     long long at = 0;
     float radD[3][kModes] = {};  // (rad by the doublet's direction: the first, the second, neither)
+    float cRim = 1;        // the charleo's rim for this key's tube (Bars::Bars)
+    float mx = 0, mv = 0;  // the charleo's membrane (Bars::charleo_): its displacement (the air mode's units), velocity
     float gA = 1, gB = 1, dgA = 0, dgB = 0;
     float line[8] = {};
     int linePos = 0;
@@ -198,6 +203,11 @@ class Bars {
   Rng rng_{2024};
   Rng feltRng_{2025};  // (the felt's rubbing; the swing's misses: rng_'s strokes stay as they were)
   long long clk_ = 0;  // (samples rendered)
+  // The charleo (a marimba's buzzing membrane at each resonator's foot: Bars::Bars, PJ_CHARLEO): on, the air
+  // mode's swing that brings the membrane to the hole's rim, the membrane's hardening, its damping, its share of the
+  // sound and its tuning over the tube.
+  bool charleo_ = false;
+  float cRim_ = 1, cHard_ = 0.5f, cZeta_ = 0.08f, cOut_ = 0.11f, cTune_ = 1.35f;
 };
 
 }  // namespace pajupilli

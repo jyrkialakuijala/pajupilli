@@ -58,6 +58,8 @@ class Horn : public Tube {
   bool hasSlide() const { return lp_.slide != nullptr; }
   void setSlideBend(double cents);
 
+ public:
+  void process(float* out, int n) override;
  private:
   void controlStep() override;
   void settle() override;

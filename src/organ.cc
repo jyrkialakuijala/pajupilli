@@ -1334,6 +1334,7 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
       pp.log.a2 = -(1 - al) / (1 + al);
     }
   encPipes_.assign(enc_.size(), {});
+  encActive_.assign(enc_.size(), {});
   for (int i = 0; i < int(pipes_.size()); ++i) encPipes_[pipes_[i].enc].push_back(i);
   encOut_.assign(enc_.size(), {});
   if (enc_[0].spread()) encRest_.assign(enc_.size(), {});
@@ -2642,14 +2643,28 @@ void OrganModel::renderEnclosure(int e) {
   Enclosure& enc = enc_[e];
   std::array<double, 4>& demand = encDemand_[e];
   demand.fill(0);
-  bool any = false;
+  std::vector<int>& active = encActive_[e];
+  active.clear();
   for (int i : encPipes_[e]) {
-    any |= pipes_[i].p.awake();
-    pipes_[i].live = false;
-    pipes_[i].puffLive = false;
+    Pipe& pp = pipes_[i];
+    pp.live = false;
+    pp.puffLive = false;
+    if (pp.p.awake()) {
+      active.push_back(i);
+    } else {
+      pp.y = 0;
+      std::memset(pp.blk, 0, sizeof pp.blk);
+      std::memset(pp.blkTop, 0, sizeof pp.blkTop);
+      if (pp.decOn && !pp.decClear) {  // (asleep: its decimators' memory of the last notes let go)
+        pp.dec.reset();
+        pp.decTop.reset();
+        pp.decPuff.reset();
+        pp.decClear = true;
+      }
+    }
   }
   if (puffPaths_) zoneNow_[e].fill(0.0f);
-  if (!any && enc.quiet()) {
+  if (active.empty() && enc.quiet()) {
     encOut_[e].fill(0.0f);
     if (paths_) encField_[e].fill(0.0f);
     if (enc.spread())
@@ -2657,19 +2672,8 @@ void OrganModel::renderEnclosure(int e) {
     return;
   }
   for (int s = 0; s < kBlock; ++s) {
-    for (int i : encPipes_[e]) {
+    for (int i : active) {
       Pipe& pp = pipes_[i];
-      if (!pp.p.awake()) {
-        pp.y = 0;
-        pp.blk[s] = pp.blkTop[s] = 0;
-        if (pp.decOn && !pp.decClear) {  // (asleep: its decimators' memory of the last notes let go)
-          pp.dec.reset();
-          pp.decTop.reset();
-          pp.decPuff.reset();
-          pp.decClear = true;
-        }
-        continue;
-      }
       pp.live = true;
       float heard = enc.heard(pp.src);
       for (int c = 0; c < 4 && pp.near[c] >= 0; ++c) heard += pp.nearG[c] * pipes_[pp.near[c]].y;

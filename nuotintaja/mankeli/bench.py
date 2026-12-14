@@ -13,6 +13,7 @@ import numpy as np
 from scipy.io import wavfile
 from scipy.ndimage import uniform_filter1d
 import corpus, mankeli
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'progress')); import progress   # (progress as it goes)
 
 sys.path.insert(0, '/home/jyrki/zimtohrli/build/lib.linux-x86_64-cpython-314')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -106,7 +107,7 @@ def one(job):
 def run(name, kw, insts=None, which='judge', save=False):
     insts = insts or list(corpus.INST)
     jobs = [(name, kw, i, p, save) for i in insts for p, s in corpus.pieces(i).items() if which == 'all' or s == which]
-    with mp.Pool(min(16, len(jobs))) as pool: res = pool.map(one, jobs)
+    res = progress.pmap(one, jobs, label='mankeli-' + name, partial=lambda d: 'zr %.4f' % np.mean([r['zr'] for _, _, r in d.values()]))
     keys = ['zr', 'left', 'leftS', 'verr', 'back']
     harm = [r['harm'] for _, _, r in res if 'harm' in r]
     for inst, p, r in res:

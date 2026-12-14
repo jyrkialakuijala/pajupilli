@@ -302,6 +302,22 @@ A change with no entry here is a mistake.
   singer_styles, singer_chest, singers_together, voice_oohs, singer_turn, finnic_singing, iberian_lyrics) pass, 64
   checks, as before. Listening (30 s, the voice from 2 s): `listen/1213/sync-{gutenacht,hymn}-{old,sync,piriform}.wav`
   (old: before; sync: as taken; piriform: with upstream's notch). Heard 2026-12-13: "piriform feels a bit strange, it felt good on speech but here it is strange": the notch stays off in the copy. (Undone the same day: it was in the wrong place for a trained throat, now moved to the tube's top and on again: "2026-12-13: the piriform recesses beside the trained throat's tube".)
+- Up to puhuja's main, 2026-12-13 (the author: "take the next steps"): `2cc3587..2cd03a7` merged three ways on
+  `2cc3587` with this copy's changes since (the piriform at the trained tube's top, the Knob search session's 1139-1160
+  and the bulge, above): knobs 1161-1200 (`6685e9b`) and 1201-1208 (`2cd03a7`); five computation fixes from upstream's
+  physics review (`9895baf`: LINE_IFACE_HMEAN, STRING_REVFLOW, GESTURE_SNAP, LARYNX_CYCLE_INTERP, LUNG_DRAIN_MUL 2.4);
+  the voice closer to the reference readings (`b8737a3`: STRING_SHEAR 6.508 -> 2, LINE_WALL_RADIATE 9.671 -> 3,
+  LARYNX_SRC_SHELF2_DB 0 -> 6, the female tract shorter, LINE_TRACT_F 1.19, and her treble shelf gone, VOICE_TREBLE_F
+  0; quieter pauses, lighter l and j, a shorter v, a brighter f); phrase dynamics (`ed77bbc`) and a phrase's start
+  after a plosive clearing the last one's end voice (`a6e5075`). Conflicts: three, knob values only, upstream's taken
+  (this copy's side held nothing of its own). Checked: every knob this copy holds equals puhuja's `2cd03a7`. Measured,
+  the bands 80-300 / 300-1k / 1-2k / 2-3.5k / 3.5-5k / 5-8k / 8-16k Hz against before (dB): Gute Nacht's baritone
+  alone -3.7 -1.4 +6.5 +8.9 +2.0 +2.9 +7.2; Abide with me -5.0 -2.9 +2.0 +4.2 +4.0 -1.9 -1.6. Nearly all of it is
+  `b8737a3`'s (with its old values as parameters: within 1.1 dB, baritone, 1.2, hymn); the physics fixes, knobs and
+  phrase changes together about 1 dB. Listening (30 s, the voice from 2 s): `listen/1213/import-{gutenacht,hymn}-
+  {before,noref,after}.wav` (noref: all but `b8737a3`'s values). Heard: "after is more interesting, more powerful"
+  (2026-12-13): taken whole. The singers' note, interval and intonation tables practised again on the new voice
+  (`listen/1213/intone2`).
 
 ## How it is built
 
@@ -1182,13 +1198,6 @@ knob this copy holds equals upstream's `4c8b0c8`.
 singers' practised tables (src/singer_data.h, singerdyn_data.h, singervowel_data.h, singerintone_data.h) are the
 old folds': practised again after this.
 
-## The form of an entry
-
-    ### YYYY-MM-DD: a short title
-    - Motivation: what the lead singer (or another use here) needed, and why speech did not.
-    - Change: files, functions, knobs; the default behaviour for speech (unchanged, or how not).
-    - Judged by: the measurement or the listening that settled it.
-    - For puhuja: how it would go in natively (a knob, an API call, a mode), if not as it is.
 ### 2026-12-14: a sung vowel's edges in ms, not shares of its length
 
 **Why.** The line tract asks for a vowel's own shape over a share of its length (0.3 to 0.7 of it) and leans its
@@ -1208,3 +1217,10 @@ singer calls it with PJ_SINGER_VOWEL_EDGE_MS, 200 (0: speech's shares). Not call
 its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pairs to come.
 **For puhuja.** As it is (a singing mode's call, with setSungNasalLead).
 
+## The form of an entry
+
+    ### YYYY-MM-DD: a short title
+    - Motivation: what the lead singer (or another use here) needed, and why speech did not.
+    - Change: files, functions, knobs; the default behaviour for speech (unchanged, or how not).
+    - Judged by: the measurement or the listening that settled it.
+    - For puhuja: how it would go in natively (a knob, an API call, a mode), if not as it is.

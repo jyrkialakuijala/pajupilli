@@ -444,7 +444,9 @@ const Design kShehnaiDesign = {kShehnaiBore, 6, kShehnaiHoles, 7, kShehnaiNotes,
 const BorePoint kBagpipeBore[] = {
     {0.0, 2.67}, {20.0, 4.01}, {308.9, 14.00}, {328.9, 18.00}, {338.9, 26.00}};
 const HoleDef kBagpipeHoles[] = {
-    {104.5, 5.00, 5.0, 8.0, 15.0, kFingerHole},  // 1 thumb
+    {104.5, 7.00, 5.0, 8.0, 15.0, kFingerHole},  // 1 thumb (2026-12-13: 5.0 -> 7.0 mm: high A, the one note it opens
+                                                 // whole, sounded 8 dB under the scale, its reed pinched (lips x1.45)
+                                                 // to reach the octave; now x1.0 and +3.4 dB, F5 and G#5 unpinched too)
     {127.7, 5.50, 5.0, 8.0, 15.0, kFingerHole},  // 2 L1
     {138.0, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 3 L2
     {161.0, 6.00, 5.0, 8.0, 15.0, kFingerHole},  // 4 L3
@@ -1453,7 +1455,9 @@ extern const Instrument kDesigned[] = {
     {"baroque-flute", 0, 62, 93, 1, 1, 0.85, 48000, 0, false, false, 0, 1, Kind::kFlute, &kBaroqueFluteDesign, "flute", -1, 0.5},
     {"whistle", 0, 74, 93, 1, 1, 0.8, 96000, 0, false, false, 0, 0.8, Kind::kDuct, &kWhistleDesign, "whistle"},
     {"shakuhachi", 0, 62, 93, 1, 1, 1.3, 48000, 0, false, false, 0, 1, Kind::kEndBlown, &kShakuhachiDesign, "shakuhachi"},
-    {"ocarina", 0, 69, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kDuct, &kOcarinaDesign, "ocarina"},
+    // (the ocarina's breath noise x0.3, 2026-12-13: blown at up to 7000 Pa, its edge hiss (~U^3) stood 24 dB under the
+    // tone at A4, 19 at C5, 13 at G5 and 11 at D6, a hiss over a pure vessel's tone; now 32, 28, 23 and 21; 1: as before)
+    {"ocarina", 0, 69, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kDuct, &kOcarinaDesign, "ocarina", -1, 0.3},
     {"panflute", 0, 48, 96, 1, 1, 0.8, 96000, 0, false, false, 0, 1, Kind::kEndBlown, &kPanfluteDesign, "panflute"},
     {"bottle", 0, 36, 108, 1, 1, 1, 96000, 0, false, false, 0, 1, Kind::kEndBlown, &kBottleDesign, "bottle"},
     {"soprano-sax", -2, 58, 89, 0.666667, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kSopranoSaxDesign, "sax"},

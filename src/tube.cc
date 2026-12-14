@@ -237,6 +237,7 @@ void Tube::setHoles(const char* pattern, double fingerSpeed) {
     hole_[i].target = c == 'x' ? 0 : c == 'h' ? (hole_[i].finger ? kHalf_ : 0.5) : c >= '1' && c <= '9' ? 0.1 * (c - '0') : 1;
     hole_[i].glideStroke = 0;
   }
+  findHoverHole();
   if (glide_ != 0) {
     // The holes starting a stroke, in the order the fingers reach them.
     int idx[64], k = 0;
@@ -256,6 +257,75 @@ void Tube::setHoles(const char* pattern, double fingerSpeed) {
       hole_[idx[j]].glideStroke = std::max(0.010, 1.5 * g / k);
     }
     glide_ = 0;
+  }
+}
+
+// The fingering's first vent: the first open (or shaded) finger hole down the bore under a closed one (the thumb's hole, the
+// highest, counts as any). None: no flattement. A vessel (the ocarina: one Helmholtz cavity, every open hole an
+// inertance in parallel on it, where it sits nearly indifferent): the smallest open hole, a sub-hole, the finest
+// control (its share of the open area the depth).
+void Tube::findHoverHole() {
+  int prev = -1, found = -1;
+  if (static const bool kDbg3 = knob("PJ_FLATT_DEBUG", 0) > 2; kDbg3) {
+    static int n = 0;
+    if (++n % 500 == 0) {
+      std::fprintf(stderr, "holes %d:", nHoles_);
+      for (int i = 0; i < nHoles_; ++i) std::fprintf(stderr, " [%d x%.0f t%.2f f%d p%d]", i, hole_[i].x * 1e3, hole_[i].target, int(hole_[i].finger), int(hole_[i].present));
+      std::fprintf(stderr, "\n");
+    }
+  }
+  if (std::strcmp(inst_.name, "ocarina") == 0) {
+    for (int i = 0; i < nHoles_; ++i)
+      if (hole_[i].present && hole_[i].finger && hole_[i].target == 1 && (found < 0 || hole_[i].b < hole_[found].b)) found = i;
+    if (found != hoverHole_) {
+      hoverMoved_ = hoverMoved_ || hoverGap_ > 0;
+      hoverHole_ = found;
+    }
+    return;
+  }
+  double px = -1;
+  for (;;) {  // (the finger holes in order down the bore)
+    int nx = -1;
+    for (int i = 0; i < nHoles_; ++i)
+      if (hole_[i].present && hole_[i].finger && hole_[i].x > px && (nx < 0 || hole_[i].x < hole_[nx].x)) nx = i;
+    if (nx < 0) break;
+    if (prev >= 0 && hole_[prev].target == 0 && hole_[nx].target > 0) { found = nx; break; }  // (open, or shaded: its open part)
+    prev = nx;
+    px = hole_[nx].x;
+  }
+  if (found != hoverHole_) {
+    hoverMoved_ = hoverMoved_ || hoverGap_ > 0;
+    hoverHole_ = found;
+    if (static const bool kDbg = knob("PJ_FLATT_DEBUG", 0) > 1; kDbg) {
+      char t[64] = {};
+      for (int i = 0; i < nHoles_ && i < 63; ++i) t[i] = hole_[i].target == 0 ? 'x' : hole_[i].target == 1 ? 'o' : '~';
+      std::fprintf(stderr, "vent: %s -> hole %d\n", t, found);
+    }
+  }
+}
+
+void Tube::setHover(double near) {
+  static const double kMin = knob("PJ_FLATT_GAP", 0.4) * 1e-3;  // (the nearest the player may go; its ear sets how near, Player)
+  findHoverHole();  // (the fingering may have come by restHoles, or a cut's or a trill's own: found again each block)
+  kHoverMin_ = kMin;
+  const double g = near <= 0 || hoverHole_ < 0 ? 0 : kHoverFar_ * std::pow(kHoverMin_ / kHoverFar_, std::min(near, 1.0));
+  const bool same = std::abs(g - hoverGap_) < 0.002 * std::max(g, hoverGap_);  // (within 0.2 %: no recompute)
+  if (!same) {
+    hoverGap_ = g;
+    hoverMoved_ = true;
+  }
+  if (static const bool kDbg = knob("PJ_FLATT_DEBUG", 0) > 1; kDbg && hoverHole_ >= 0) {
+    static int n = 0;
+    if (++n % 200 == 0) {
+      const Hole& h = hole_[hoverHole_];
+      const double g0 = hoverGap_;
+      hoverGap_ = 0;
+      const Branch b0 = holeBranch(h);
+      hoverGap_ = g0;
+      const Branch b1 = holeBranch(h);
+      std::fprintf(stderr, "hover hole %d x %.1f mm b %.2f mm tSeries %.2f mm gap %.2f mm: g %.3g -> %.3g, rs %.3g -> %.3g, open %.2f\n", hoverHole_,
+                   h.x * 1e3, h.b * 1e3, h.tSeries * 1e3, g0 * 1e3, b0.g, b1.g, b0.rs, b1.rs, h.open);
+    }
   }
 }
 
@@ -305,6 +375,13 @@ Branch Tube::holeBranch(const Hole& h) const {
     br.rr = 1.5 * kRho * kC / she;
     br.hl = she / (kRho * 0.6133 * be);
     br.vol = vc * (1 - s);
+    if (hoverGap_ > 0 && hoverHole_ >= 0 && std::abs(h.x - hole_[hoverHole_].x) < 0.010) {
+      // (flattement: the fingertip hovering over the open part, a pad's radial slot, setHover; over a double
+      // hole's two halves, both under the one fingertip)
+      const double rp = std::max(kHoverPad_, 1.3 * be), lnr = std::log(rp / be);
+      br.g = she / (kRho * (std::max(ts, 1e-4) + be * be * lnr / (2 * hoverGap_)));
+      br.rs = 6 * kMu * lnr / (M_PI * hoverGap_ * hoverGap_ * hoverGap_);
+    }
     return br;
   }
   const double hp = s * h.padH;
@@ -330,7 +407,8 @@ double Tube::keyDelay() {
 }
 
 void Tube::updateHoles(double dtBlock) {
-  bool moved = dtBlock == 0;
+  bool moved = dtBlock == 0 || hoverMoved_;
+  hoverMoved_ = false;
   nPumping_ = 0;
   // Several fingers put down (or lifted) "together" move 0..3 ms apart: each
   // stroke that starts with others in the same direction waits a random delay.
@@ -540,23 +618,7 @@ void Tube::settle() {
 }
 
 void Tube::process(float* out, int n) {
-  bool finite = true;
-  if (fresh_) {  // settled, and a control step at once with the new settings
-    fresh_ = false;
-    settle();
-    ctl_ = 0;
-  }
-  for (int i = 0; i < n; ++i) {
-    if (ctl_ == 0) controlStep();
-    ctl_ = (ctl_ + 1) & 15;
-    out[i] = sample();
-    finite &= std::isfinite(out[i]);
-  }
-  if (!finite) {  // a NaN / Inf would stay in the state forever: start the air afresh
-    resetAir();
-    std::fill(out, out + n, 0.0f);
-    ++resets_;
-  }
+  processLoop(out, n, [this] { return sample(); }, [this] { controlStep(); }, [this] { settle(); });
 }
 
 void Tube::resetAir() {

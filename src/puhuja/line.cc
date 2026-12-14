@@ -41,7 +41,7 @@ const float kGlottisLength = param("LINE_GLOTTIS_L", 1.2359176f);  // the glotti
 const float kGlottalLpRatio = param("LINE_GLOTTAL_LPR", -1.0f);
 const float kGlottalLpMin = param("LINE_GLOTTAL_LPMIN", 0.0f);
 const float kSlitWidth = param("LINE_SLIT_W", 1.0560448f);         // a fricative slit's width (cm): its height = area / this
-const float kWallRadiate = param("LINE_WALL_RADIATE", 9.670763f);  // the walls' volume velocity radiated with the lips' (0: not; 2026-11-04: 10 with LINE_VOICED_SOFT 2, d words right 24 -> 28 of 108, the vowels 2-4 dB less bright above 1 kHz)
+const float kWallRadiate = param("LINE_WALL_RADIATE", 3.0f);  // the walls' volume velocity radiated with the lips' (0: not; 2026-11-04: 10 with LINE_VOICED_SOFT 2, d words right 24 -> 28 of 108, the vowels 2-4 dB less bright above 1 kHz)
 const float kWallDamp = param("LINE_WALL_B", 1.019e+04f) /* cost 0.0308115287161875 wobble */;
 const float kWallStiff = param("LINE_WALL_K", 3.0e5f);
 const float kClosureMin = param("LINE_CLOSURE_MIN", 0.002085935f);  // the smallest constriction area the hump reaches (cm^2)
@@ -162,6 +162,11 @@ void TransmissionLine::coefficients() {
   // Interfaces 1..n-1 (0 is the glottis, n the lips: set each substep).
   // The viscous resistance r = s / ah^2 viscK viscLoss lm (dyn s / cm^6 per cm) with the perimeter s = 2 sqrt(pi ah),
   // so dt ah r / rho = gK lm sqrt(ah) / ah.
+  // LINE_IFACE_HMEAN (1; 0: the narrower side's area, before 2026-12-13): the interface's inertance is the two half
+  // sections' in series, rho dx / 2 (1/A[k-1] + 1/A[k]), so its area is their harmonic mean. The narrower area made
+  // every narrowing about one section (0.27 cm) too long: F1 6 % low at 0.3 cm^2, 10-17 % at 0.02-0.05 (64 sections
+  // against 1024 and 2048, where both rules agree; ref/review/line, 2026-12-13).
+  static const bool kIfaceHmean = param("LINE_IFACE_HMEAN", 1.0f) != 0;
   const float sqrtPi = std::sqrt(kPiL), gK = dt_ * (1.0f / kRho) * 2.0f * sqrtPi * viscK * viscLoss_;
   for (int k = 1; k < n; ++k) {
     const bool behind = a_[k - 1] < a_[k];  // the narrower side
@@ -169,7 +174,7 @@ void TransmissionLine::coefficients() {
     const float invAh = behind ? invA_[k - 1] : invA_[k], invAw = behind ? invA_[k] : invA_[k - 1];
     const float sqrtAh = behind ? sqrtA_[k - 1] : sqrtA_[k];
     const float lm = lossMul_[k] > 0 ? lossMul_[k] : 1.0f;
-    cU_[k] = ah * dtOverRhoDx;
+    cU_[k] = (kIfaceHmean ? 2.0f / (invA_[k - 1] + invA_[k]) : ah) * dtOverRhoDx;
     gU_[k] = 1.0f / (1.0f + gK * lm * sqrtAh * invAh);  // the loss, implicit
     // The Borda-Carnot loss of an area change: rho u|u| / (2 A^2) times
     // (1 - A_small / A_large)^2 at this interface, applied implicitly in
@@ -360,7 +365,7 @@ const float kHumpReleaseMs = param("LINE_HUMP_RELEASE_MS", 40.0f);  // the const
 // centre sat on a section: in between, 0.028 -> 0.050 cm^2 at the f -> ɹ of "different" (place 0.95 -> 0.68 while the
 // f's 0.03 cm^2 was still shut), the flow under 9 kPa beating 81 -> 124 cm^3/s once per section crossed (~1 kHz,
 // falling): a 300-1500 Hz pulse +27 dB in 1 ms, the "ping-knock at the ff" (Jyrki 2026-11-11, PUHUJA_ENERGY_TRACE).
-const float kHumpNorm = param("LINE_HUMP_NORM", 1.0285319f);
+const float kHumpNorm = param("LINE_HUMP_NORM", 0.9703131f);
 const float kHumpFastTo = param("LINE_HUMP_FAST_TO", 2.0f);  // (2.0: off; 0.4 held F2 low through the vowel and affricated the t puff)        // ... after opening fast (6 ms) to this area (cm^2): the acoustic release
 const float kNoiseDx = param("LINE_NOISE_DX", 0.20742375f);  // the turbulence source this far (cm) past the hump's downstream edge
 const float kNasalCavityArea = param("LINE_NASAL_CAVITY_A", 4.004537f);  // the main nasal cavity, both sides (cm^2)
@@ -436,7 +441,7 @@ void VocalTractLine::init(float fs, float nasalScale) {
     const int nR = nasal_.sections() - (nasKb_ + 1);
     nasR_.init((nasal_.sections() - (nasKb_ + 1)) * nasal_.dx() * (1.0f + kNasalLenAsym), fs, nR);
   }
-  static const float kNasalLoss = param("LINE_NASAL_LOSS", 0.96324238f);
+  static const float kNasalLoss = param("LINE_NASAL_LOSS", 1.0210369f);
   nasal_.setWallLoss(kNasalLoss);  // the nasal walls (mucosa, the sinuses) lose more than the mouth
   if (nasSplit_) nasR_.setWallLoss(kNasalLoss);
   // The turbinates split the nose into narrow slits: everything above the

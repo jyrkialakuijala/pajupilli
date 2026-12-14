@@ -2268,6 +2268,14 @@ new [O]: a before and after renders the commit before.
      onset correction (+95 cents) fading in 350 ms while the voice stays under for about 0.8 s: PJ_SINGER_START_MS
      700, -10 to -17 cents. "B better in both pairs": the resonance aims (PJ_SINGER_FTUNE) and the 3x/5x partial
      resonances (PJ_SINGER_PARTIAL_DB) off by default.
+   - Built 2026-12-13, not yet heard: the deliveries' time, vibrato, scoops and consonants (the owner's notes on
+     word-level delivery), five more columns on the style's own levers: lag (ms on the style's lay-back of the heavy
+     syllables; negative ahead, never onto the note before), vib and vlate (x the vibrato's depth and delay), scoop
+     (+ semitones a weighted syllable begins under), cons (x the sung and hissed consonants' lengths). The director's
+     choice now comes as soon as the style is fixed (JazzSinger::chooseDelivery), before the timing is planned.
+     Tender keeps them neutral (its render heard and approved): the Fauré default the same, byte for byte. Measured
+     on the Fauré in the jazz style, a mezzo: the heavy syllables 10.8 ms behind (neutral), 34.8 (laid-back), 4.2
+     ahead (urgent); bluesy's stress scoop 80 cents (30); crooning's long notes' vibrato about 15-20 % wider.
 7. **Capture and channel** (section 11), and the radiators in the room (11.5). (H22)
    - Tried 2026-12-09, built and left off (`PJ_SINGER_AIR_HZ` 0; `Tube::ringOn`'s third part): **the mouth's highs
      as a beam ahead** (over 3.5 kHz, order 1.5, beside the ring's beam). Measured on a probe and two songs: the
@@ -3082,3 +3090,20 @@ new [O]: a before and after renders the commit before.
    the Lieder's mezzo and baritone.
 
 Added by the owner with that answer: the radiators' shapes and their connection to the room (11.5).
+
+### Velocity as a line, large steps as colour (2026-12-13, heard: "the after are better")
+
+The owner, after the deliveries: "singing could be still more about continuous lines of velocity and a huge midi key
+velocity difference or otherwise could be more of a color change than a similar velocity change like with a piano or
+vibraphone". Found and built:
+
+- The sung part (voice-lead) was lined by the director's volume lines (src/midifile.cc, di.cont): its keys flattened to
+  their accents (the Fauré's 73..116 sung as 79..86; a written crescendo 50..105 sung all at 45), and the line, given
+  as a breath the singer does not take and a gain its pre-rendered voice does not pass, lost. The singer now draws its
+  own line from the written velocities (PJ_LINE_SINGER=1: lined as before).
+- The marks as a line (PJ_SINGER_DYN_LINE, 1): the middles of the notes' marks joined, straight from one note's middle
+  to the next within the phrase; a note's own difference to that line is an accent: level PJ_SINGER_DYN_ACCENT 0.15
+  (was 0.35), colour PJ_SINGER_ACCENT_COLOUR 0.6 dB of the shelf a dB, on top of the breath (paid for with less breath
+  the shelf measured darker). A 110 among 50s: +0.5 dB, +1.9 dB brighter (was +3.4 dB, no brighter).
+- Large steps: past PJ_SINGER_DYN_KNEE 6 dB from the piece's middle the level takes PJ_SINGER_DYN_OVER 0.5 of the rest,
+  the shelf PJ_SINGER_DYN_OVER_COLOUR 0.6 dB a dB of what is left out: 40 -> 100 rises 10 dB (was 12.7), as bright.

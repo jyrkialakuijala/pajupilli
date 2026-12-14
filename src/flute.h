@@ -71,6 +71,9 @@ class Flute : public Tube {
 
  private:
   void embouchureGeometry();
+ public:
+  void process(float* out, int n) override;
+ private:
   void jetCoefs();
   void controlStep() override;
   void settle() override;

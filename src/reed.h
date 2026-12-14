@@ -61,6 +61,8 @@ class Reed : public Tube {
   // Closing pressure at mezzo-forte lips: the reed's own scale of pressure (Pa).
   double closingPressure() const { return inst_.design->reed.k * inst_.design->reed.h0; }
 
+ public:
+  void process(float* out, int n) override;
  private:
   void controlStep() override;
   void settle() override;

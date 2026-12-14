@@ -36,6 +36,7 @@ struct JoinNote {
   int bowPattern = 0;
 };
 // Per note, a Join.
-std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style);
+// tuRu: a Baroque line's quick steps said "tu ru" (a flute's, a recorder's: PJ_BAROQUE_RU), not slurred from the beat.
+std::vector<char> planJoins(const std::vector<JoinNote>& line, JoinStyle style, bool tuRu = false);
 
 }  // namespace pajupilli

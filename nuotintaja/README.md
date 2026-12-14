@@ -759,6 +759,8 @@ What follows for nuotintaja:
 
 ## Next
 
+(The direction since 2026-12-14: "The aim: one inverse of one forward model", at the end.)
+
 1. Notes as events (a start, an envelope, an end) instead of free frames, so that the tail is left
    to the room kernel.
 2. Templates per instrument learned from pajupilli's own renders, against the ghost notes.
@@ -772,3 +774,98 @@ Run in a work directory holding `t_dry.wav`, `t_hall.wav`, `t_church.wav`
 (writes `rot_ROOM.npz`), `rot2.py ROOM`, `joint.py rot_ROOM.npz D0|W 0|1 [sparsity] [tail] [show]`.
 
 Others' work to measure against: `~/wavtomidi/wav_to_midi.py` (YourMT3).
+
+## Long runs report their progress (2026-12-13)
+
+The benchmarks and sweeps run through `progress/` (`progress.pmap`): a line about once a minute with jobs done, time
+left and the partial result, a failing job stopping the run at once, workers at nice 19 on 3 processes by default,
+and `python3 progress/progress.py` listing every run's state from outside.
+
+## Learned front ends, our forward model as the judge (ideas, 2026-12-13)
+
+A pipeline the owner saw posted for wind instruments has three stages:
+1. Source separation with BS-RoFormer, a band-split transformer, takes out the instruments in the way.
+2. A learned transcriber (MuScriptor) turns the separated track into MIDI.
+3. An LLM (Codex) looks at the harmonics and the attack points and corrects the transcription's errors.
+
+The same three steps already exist here, joined into one loop:
+
+| their stage | here |
+|---|---|
+| separation in front | none in front: kuulija separates as part of the fit (NMF over pajupilli's renders of each instrument) |
+| learned wav → MIDI | kuulija's NMF and note picking, explain and prune |
+| an LLM reading harmonics and onsets | analysis by synthesis: render the guess with pajupilli, take the misfit and Zimtohrli |
+
+**Where theirs is stronger.** The first guess. On real recordings a learned separator and transcriber propose far
+better than library NMF. NMF's typical errors are notes assembled from another instrument's keys and harmonics
+taken for notes (kierros, "Notes that must each be one key's own sound"). A model trained on real performances
+seldom makes those errors.
+
+**Where ours is stronger.** The correction. Stage 3 has no forward model: an LLM reading harmonics cannot tell
+whether a corrected note sounds like the recording. A render-and-compare loop can, and it gives a number to
+minimise. Separation also leaves artefacts (bleed, smeared attacks, a phasey sustain) that the transcriber then reads
+as notes. That stays hidden unless the result is resynthesised and compared with the original mix, not with the
+separated stem.
+
+**The one app.** Learned models propose; pajupilli, the misfit and Zimtohrli verify and correct. (The owner, a day
+later: outside models such as YourMT3 are baselines and diagnostics, not the final method; see "The aim: one inverse
+of one forward model" below.)
+1. **A learned transcriber as the proposer.** YourMT3 (already at `~/wavtomidi/wav_to_midi.py`), MT3 or Basic Pitch
+   seeds kuulija:
+   - its notes start the activations, or limit the candidate instruments and keys per frame;
+   - kuulija's explain and prune then keep only the notes whose render lowers the misfit.
+
+   This is PROPOSALS 55–56 made the default path, not only a baseline. Measure it on kierros' 54 cases against
+   today's blind result (F, inst, z).
+2. **Separation for what we cannot model.** A separator (BS-RoFormer or the like) in front only for parts that have
+   no pajupilli instrument (voices, unknown ethnic instruments, drums in the way). The judge always compares
+   against the original mix, so what the separator smears is caught.
+3. **The correction stays physical.** Errors are found by the forward model's residual (where the render and the
+   recording differ, in time and band), not by rules about harmonics and onsets. Rules of that kind (a note an
+   octave or a twelfth above a stronger one, an onset without a high-frequency rise) can rank which notes to try
+   removing first, but the misfit decides.
+4. **Keep the learning busy.** Every kierros and ketju round writes rendered pairs of truth and recording (the score,
+   the wav, the room, the instruments). Collect them as training data:
+   - fine-tune the proposer on pajupilli's renders: notes, instruments and velocities exact, any room;
+   - fine-tune the separator on its stems, which can be rendered alone.
+
+   The forward model makes the labelled data; the learned models get better at proposing; the forward model keeps
+   the last word.
+5. **Where an LLM helps.** In the musical decisions over a whole piece, not in signal analysis: is a part plausible
+   for its instrument and style, are doublings and voice leading idiomatic, is a 7-against-8 really a tuplet or
+   rubato. These become priors or tie-breakers between transcriptions whose misfits are equal.
+
+## The aim: one inverse of one forward model (the owner, 2026-12-14)
+
+On the kuulija + YourMT3 combination (`kierros/seeded.py`) the owner said: "perhaps it is not a bad idea to try a
+combo of kuulija and YourMT3, but I'm hoping that we would eventually be able to find more elegant solutions".
+
+**Outside models are baselines and diagnostics, not the method.** YourMT3, separators and the like measure how far
+we are, and show where kuulija loses:
+- if YourMT3's notes judged by our library score high, kuulija's weakness is proposing notes;
+- if even the true instruments given gain little over YourMT3 alone, the library fit itself is the limit.
+
+They are not to become stages of the final pipeline.
+
+**The method is one inverse of one forward model.** pajupilli renders a score in a room; nuotintaja inverts that
+rendering. Every part of the solution is a part of that inverse:
+
+1. **Our own learned inverse, trained only on pajupilli.** kierros and ketju can render any number of scores, with
+   exact labels (notes, instruments, velocities, rooms). A network trained on them proposes in pajupilli's own
+   instruments, not in GM classes. The fit to the forward model has the last word, and its failures become new
+   training cases. One model throughout, and the learning kept busy.
+2. **Notes as parametric events, not free frames.** Each note has a start, a key, a level, an envelope (leaky
+   integrators) and its instrument's partials, ringing with τ = Q/(πf). The fit is regularized maximum a posteriori
+   over a few hundred event parameters, with a pink-noise (1/f) prior on the residual. A note exists only as a whole
+   event, so the ghosts (neighbour keys, harmonics) and the notes pieced together from another instrument's keys have
+   no place to live.
+3. **A code length per note (minimum description length).** The misfit plus the bits each note costs decides how many
+   notes and which instruments, in one criterion. It replaces the separate thresholds (PRUNE, DROP, GAIN, the
+   ghost and shadow rules). This is the price per note that choosing instruments by their notes' misfit lacked
+   (kierros README, `K_NOTESEL`).
+
+The three fit together: (1) gives the starting point, (2) is what is fitted, (3) says how much of it to keep.
+
+**How to apply.** Prefer a change that removes a rule or a threshold by making the model or the criterion more
+right, over one that adds a stage. A combination of outside tools is fine as a measurement, written up as one,
+and taken out of the default path afterwards.

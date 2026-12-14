@@ -101,6 +101,10 @@ class Ensemble {
   void bodyNext(int velocity) { body_ = velocity; }
   // ... and its body planned over its length (src/bodycourse.h; before its bodyNext): the gain and the player follow it.
   void bodyCourseNext(const BodyCourse& c) { course_ = c; }
+  // ... and a sforzando's (the conductor's, src/sforzando.h; before its bodyNext and key): the attack's gain x attack over
+  // the key's velocity's own (the lift its velocity could not give), let go to the body after hold s with tau s; the
+  // players' air or bow by the same times (Performer::sforzandoNext).
+  void sforzandoNext(double attack, double hold, double tau) { sfzGain_ = attack, sfzHold_ = hold, sfzTau_ = tau; }
   // The file's portamento (General MIDI 2: CC 65 on from 64, CC 5 its time, CC 84 the next key's source):
   // each key slides from the last one played on the part (or from CC 84's key, once), on a player that
   // has a portamento (the synthesizers' circuits, Performer::portamento). The time is a rate, as the Sound
@@ -214,6 +218,7 @@ class Ensemble {
     double gl = 1, gr = 1;   // its pan (no room): gains left and right
     double vg = 1, vgTo = 1, vgTau = 0.005, vgAt = -1;  // velocity's gain: now, its goal, how fast (s), when it was set
     double vgFull = 0, vgBody = 0;  // (an attack's velocity gain let go to its body's: bodyNext; 0: none)
+    double vgHold = -1, vgDecay = -1;  // (... a sforzando's own times for it, s: sforzandoNext; -1: PJ_VELBODY_HOLD, _TAU)
     BodyCourse course;       // (... the body moving over the note: bodyCourseNext; vgVel, vgPitch: its body velocity, its pitch)
     int vgVel = 0, vgPitch = 60;
     double sg = 1;           // (a shared string orchestra's player: its part's fader, x vgTo)
@@ -485,6 +490,7 @@ class Ensemble {
   double portaAt_ = -1e9;
   int body_ = 0, bodyNow_ = 0;  // (bodyNext: asked, and for the key being played)
   BodyCourse course_, courseNow_;  // (bodyCourseNext: likewise)
+  double sfzGain_ = 0, sfzHold_ = -1, sfzTau_ = -1, sfzGainNow_ = 0, sfzHoldNow_ = -1, sfzTauNow_ = -1;  // (sforzandoNext: likewise)
   double trickFifth_ = 0.7;
   bool plain_[128] = {};    // (asked for itself)
   uint8_t by_[128] = {};    // (struck for a low key: bit 0 as its octave, 1 as its twelfth)
@@ -527,6 +533,8 @@ class Ensemble {
   std::vector<float> dipBuf_;  // ... and the sources' directional parts
   std::vector<float> monoOut_, lg_, gc_;
   std::vector<int> go_;
+  std::vector<std::pair<int, const char*>> ins_;
+  std::string who_;
   std::vector<const float*> srcPtr_, dipSrc_, sc_, dc_, pc_;
   std::vector<float*> atPtr_, ac_;
   std::vector<float> qL_, qR_; // rendered, not yet handed out

@@ -14,6 +14,7 @@
 #include "banjoplan.h"
 #include "kotoplan.h"
 #include "performer.h"
+#include "rattle.h"
 #include "roll.h"
 #include "tube.h"
 
@@ -21,7 +22,11 @@ namespace pajupilli {
 
 class ModalModel : public Tube {
  public:
-  void seed(unsigned s) override { Tube::seed(s); if (sfx) sfx->seed(s); }
+  void seed(unsigned s) override {
+    Tube::seed(s);
+    if (sfx) sfx->seed(s);
+    if (rattle_) rattle_->setup(fs_, streamSeed(Stream::kMbiraRattle, s), rattle_->n);
+  }
 
  public:
   enum Type { kSitar, kBanjo, kShamisen, kKoto, kKalimba, kFiddle, kTinkle, kAgogo, kSteelpan, kWoodblock, kTaiko,
@@ -123,6 +128,10 @@ class ModalModel : public Tube {
   Type type_;
   ModalSet set_;
   float last_ = 0;
+  // The mbira's machachara (rattle.h; PJ_MBIRA_BUZZ): the rattles, the board's acceleration (m/s^2) a unit of
+  // the model's signal gives, and the rattles' sound into it.
+  std::unique_ptr<RattleBank> rattle_;
+  double rattleIn_ = 0, rattleOut_ = 0;
   std::vector<float> side_, sideOut_;
   std::vector<float> partPlace_;
   std::vector<std::vector<float>> part_;

@@ -743,6 +743,14 @@ class Synth {
   double pitchAnchorT_ = -1;
   float pitchAnchor_ = 1;
   std::deque<Event> events_;  // sorted by time
+  // The events tick() has applied, kept for the planner's look-backs (addEvent's clamp, addPressPulse): what the
+  // planner sees must not depend on how far rendering has got (chunk invariance). Trimmed by plan time only
+  // (trimPastEvents); the two latest press events are always kept.
+  std::deque<Event> pastEvents_;
+  int pastPress_ = 0;  // press events in pastEvents_
+  void trimPastEvents();
+  double frozenBefore() const;  // (the planner may still redraw keyframes from this time on)
+  bool keysCover(double t) const;  // (pull: the keyframes splineAt reads are queued)
   double timeline_ = 0;       // where the next phoneme starts (samples)
   // (pajupilli's copy) A pause's event that waits (after a final voiceless fricative or plosive): when it is due and
   // when the pause began; < 0: none waiting. See emit().
@@ -1018,6 +1026,7 @@ class Synth {
   double kLookAheadSamples_ = 0;  // how far ahead the targets are read
   float pitchFlowMin_ = -1;  // (setPitchFlowMin)
   float sungNasalLeadMs_ = 0;  // (setSungNasalLead)
+  float sungVowelRefMs_ = 0;  // (setSungVowelEdges)
   float firstBreathMs_ = -1;  // (setFirstBreath)
   float firstBreathHoldMs_ = 0;  // (setFirstBreath)
   float pitchControl_ = -1, pitchLearnVib_ = -1;  // (setPitchControl; < 0: the speaker's)
@@ -1026,7 +1035,6 @@ class Synth {
   float larynxLow_ = 0, larynxRaiseX_ = 1;  // (setLarynx)
   float foldMass_ = 1, foldKneeHz_ = 0, foldPower_ = 2, foldKnee2Hz_ = 0, foldPower2_ = 2;  // (setFoldMass)
   float adduction_ = 1;  // (setAdduction)
-  float sungVowelRefMs_ = 0;  // (setSungVowelEdges)
   float shield_ = -1, shieldHz_ = 0;  // (setTractShield)
   float bulge_ = -1, bulgeHz_ = 600, bulgeZeta_ = 0.2f;  // (setFoldBulge)
   bool plainClosure_ = false;  // (setPlainClosure)

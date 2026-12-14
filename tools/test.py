@@ -2753,8 +2753,10 @@ def solo_strings():
             # (the end by the fundamental alone, the median of three windows: the sum of partials 1-4 over one 80 ms
             # window tipped toward the unbent open E ringing along once the finger held the bend steadier,
             # PJ_BOW_PITCH_EAR_MATCH, 2026-12-13: -112 c there while the fundamental read -204)
+            # (the held A4 by its fundamental too: partials 2-4 carry the open E's sympathetic ring and the vibrato's
+            # swing more, +12 c of the 15 allowed against +6 for the fundamental, 2026-12-14)
             end = sorted(cents_at(x, fs, 76, t, t + 0.08, (1,)) for t in (3.94, 3.96, 3.98))[1]
-            got[k] = (cents_at(x, fs, 69, 0.53, 0.61), cents_at(x, fs, 69, 1.0, 1.4), end)
+            got[k] = (cents_at(x, fs, 69, 0.53, 0.61), cents_at(x, fs, 69, 1.0, 1.4, (1,)), end)
     a, b2 = got['2'], got['0']
     check('-play: an open string\'s note the file bends is stopped and bent (slid into from a semitone under, falling a tone at its end)',
           a[0] < -50 and abs(a[1]) <= 15 and a[2] < -120 and abs(b2[0]) <= 40 and abs(b2[2]) <= 40,
@@ -12802,10 +12804,6 @@ def pianist_rhythm():
           f"pedal down {share['rule'][0]} % ({'rhythmical' if share['rule'][1] else 'not read as rhythmical'}); "
           f"as harmony (PJ_PIANIST_RHYTHM=0) {share['off'][0]} %")
 
-def doubled_piano():
-    """A doubled piano (the owner, 2026-12-01; src/midifile.cc foldDoubledPiano, PJ_PLAY_PIANODOUBLE): the same part on
-    the grand and the bright piano is played by the grand alone, at the velocity that gives the two together's level."""
-    import numpy as np, re as re_
 def piano_merged_keys():
     """A damped key's strings computed as one (src/piano.cc dozeMerge, PJ_PIANO_DOZEMERGE 1): a chord struck and let
     go, a key struck again. The merged keys' strings take their push from Piano::mOut_ in swing(), whose arrays are
@@ -12834,6 +12832,10 @@ def piano_merged_keys():
             null = 10 * np.log10(np.mean((x - x0) ** 2) / (np.mean(x0 ** 2) + 1e-30) + 1e-30)
             info('piano merged keys: merged against not merged', f'{null:.1f} dB')
 
+def doubled_piano():
+    """A doubled piano (the owner, 2026-12-01; src/midifile.cc foldDoubledPiano, PJ_PLAY_PIANODOUBLE): the same part on
+    the grand and the bright piano is played by the grand alone, at the velocity that gives the two together's level."""
+    import numpy as np, re as re_
     ev = []
     mel = [60, 64, 67, 72, 71, 67, 64, 62, 60, 65, 69, 72, 70, 67, 64, 60] * 2
     for i, k in enumerate(mel):

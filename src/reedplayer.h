@@ -72,7 +72,7 @@ class ReedPlayer : public WindPlayer {
   // A bagpipe: the bag's steady pressure, no lips, no tongue; notes split by grace notes.
   bool bag_ = false;
   // Its drones: a pipe for each low key held (below the chanter), tuned to it.
-  struct Drone { int midi = -1; DronePipe pipe; };
+  struct Drone { int midi = -1; DronePipe pipe, twin; };  // (twin: a second tenor, PJ_BAGPIPE_TENORS)
   Drone drones_[4];
   int droneNext_ = 0;
   bool droneOn_ = false;

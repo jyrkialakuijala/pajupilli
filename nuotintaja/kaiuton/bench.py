@@ -10,6 +10,7 @@ import os, sys, ast, json, time, multiprocessing as mp
 import numpy as np
 from scipy.io import wavfile
 import score, methods, corpus, blind
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'progress')); import progress   # (progress as it goes)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 C = corpus.OUT
@@ -54,8 +55,7 @@ def zwet(ps):
     z = json.load(open(ZW)) if os.path.exists(ZW) else {}
     miss = [q for q in ps if '%s_%s' % q[:2] not in z]
     if miss:
-        with mp.Pool(min(28, len(miss))) as pool:
-            for (p, r, *_), v in zip(miss, pool.map(_zw, miss)): z['%s_%s' % (p, r)] = v
+        for (p, r, *_), v in zip(miss, progress.pmap(_zw, miss, label='kaiuton-zwet')): z['%s_%s' % (p, r)] = v
         json.dump(z, open(ZW, 'w'), indent=0)
     return z
 
@@ -65,12 +65,12 @@ def _zw(q):
     return score.zdist(d, score.level_to(d, w))
 
 
-def run(name, meth, kw, sel='all', rooms=None, save=False, quiet=False, procs=28):
+def run(name, meth, kw, sel='all', rooms=None, save=False, quiet=False, procs=None):
     ps = pairs(sel, rooms)
     z = zwet(ps)
     jobs = [(name, meth, kw, q, save, z['%s_%s' % q[:2]]) for q in ps]
-    with mp.Pool(min(procs, len(jobs))) as pool:
-        res = pool.map(one, jobs)
+    res = progress.pmap(one, jobs, procs, label='kaiuton-' + name,
+                       partial=lambda d: 'zr %.4f' % np.mean([v['zr'] for _, _, v in d.values()]))
     keys = ['zr', 'tail', 'sus', 'susrms', 'susA', 'lsd', 'z']
     if not quiet:
         for p, r, v in sorted(res):

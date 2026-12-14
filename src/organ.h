@@ -378,7 +378,7 @@ class OrganModel : public Tube {
   static constexpr int kBlock = 16;
   void renderBlock();
   void renderEnclosure(int e);
-  std::vector<std::vector<int>> encPipes_;
+  std::vector<std::vector<int>> encPipes_, encActive_;
   std::vector<std::array<float, kBlock>> encOut_;
   std::vector<std::array<double, 4>> encDemand_;
   float church_[kBlock] = {}, windNow_[4] = {1, 1, 1, 1};

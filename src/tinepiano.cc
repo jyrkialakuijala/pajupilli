@@ -783,8 +783,8 @@ float TinePianoModel::sample() {
     const double drive = std::fabs(pre);
     const double target = 1 - 0.25 * std::min(1.0, drive);
     rail_ += (target - rail_) * (1 - std::exp(-dt_ / (target < rail_ ? 0.05 : 0.3)));
-    l = rail_ * std::tanh(pre * gch[0] / rail_) + rip;
-    r = rail_ * std::tanh(pre * gch[1] / rail_) + rip;
+    l = rail_ * fastTanh(pre * gch[0] / rail_) + rip;
+    r = rail_ * fastTanh(pre * gch[1] / rail_) + rip;
     for (int i = 0; i < 3; ++i) l = cab_[0][i].run(l), r = cab_[1][i].run(r);
   }
   side_.push_back(float(outScale() * 0.5 * (l - r)));

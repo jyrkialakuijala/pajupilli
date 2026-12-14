@@ -131,6 +131,9 @@ struct DirInput {
   // Baroque, and not a band's whatever its programs (a choir's line on saxophones, a continuo on a rock organ).
   bool catalogue = false;
   MaqamInput maqam;  // (for the maqam: what else it hears, src/maqam.h)
+  // Each channel's expression (CC 11) as the file rides it: (tick, value), in the file's order. The conductor reads
+  // the sforzandi drawn in it (src/sforzando.h).
+  std::vector<std::pair<long, int>> expr[16];
 };
 
 struct Direction {
@@ -163,6 +166,14 @@ struct Direction {
   // (a held part's note: the velocity its body keeps, the rest of keyVel its attack's alone: the accent spoken at
   // the start and let go within ~0.15 s, not a fader step for the whole note. Phrasing.md 2.0, PJ_VELBODY; 0: as the key)
   std::vector<int> bodyVel;
+  // A sforzando, as the conductor reads it (src/sforzando.h), per input note (empty: none): the attack liftDb over the
+  // level the note lives at, let go to it after hold s with tau s; the expression the file draws the sforzando with
+  // (from .. to ticks) is then the line's level, floor, the attack's lift the player's.
+  // (breath: a wind's, its expression drawn again (sfzExpr), its key as written)
+  struct Sforzando { float liftDb = 0, hold = 0, tau = 0; int floor = 0; long from = 0, to = 0; bool breath = false; };
+  struct SfzExpr { int ch; long tick; int value; };  // (a wind's sforzando: its expression events' new values)
+  std::vector<SfzExpr> sfzExpr;
+  std::vector<Sforzando> sfz;
   // What each part's velocities carry (src/velline.h judgeVelocities, Phrasing.md 2.0).
   VelInfo velInfo[16];
   // Per input note, a trumpet's breath before it: s (0: none), litres, through the nose (empty: none planned).

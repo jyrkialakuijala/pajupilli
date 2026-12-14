@@ -61,6 +61,10 @@ struct Plan {
   bool have = false;
   int lo = 0, hi = -1;
   std::map<int, std::vector<float>> shape, step;
+  // (the evenness's second lever: where no shape of the mouth takes a key's ring down to its neighbours', the
+  // source darkened by this much (dB of Expr::tilt, the shelf over 1.2 kHz): the breath and the folds' closure
+  // eased on that note, as a singer takes the edge off a note that rings out of the line)
+  std::map<int, std::vector<float>> dark;
   std::map<char, int> byCode;
   // The shape for a vowel on a key, given the singer's own at this moment: the plan's outright where it lies well
   // off the singer's practised own; where it is a small step from it, that step from the singer's own now (a short
@@ -77,6 +81,16 @@ struct Plan {
     const float v = it->second[k];
     return v == kOwn ? own + step.find(it->first)->second[k] : v;
   }
+  float darkAt(int sig, char code, double key) const {
+    if (!have) return 0;
+    auto it = dark.find(sig);
+    if (it == dark.end() && sig < 0) {
+      auto c = byCode.find(code);
+      if (c != byCode.end()) it = dark.find(c->second);
+    }
+    if (it == dark.end() || it->second.empty()) return 0;
+    return it->second[size_t(std::clamp(int(std::lround(key)), lo, hi) - lo)];
+  }
 };
 
 Plan makePlan(const std::string& voice) {
@@ -89,7 +103,7 @@ Plan makePlan(const std::string& voice) {
   static const bool kLog = knobD("PJ_SINGER_FTUNE_LOG", 0) > 0;
   Plan pl;
   const int throat = throatOn(voice) ? 1 : 0, pass = passaggioOf(voice);
-  int moved = 0, stepped = 0, keys = 0, other = 0;
+  int moved = 0, stepped = 0, keys = 0, other = 0, darkened = 0;
   double most = 0;
   std::vector<int> sigs;  // (the table's vowels, in its order)
   for (const SingerFormantRow& r : kSingerFormant) {
@@ -118,6 +132,29 @@ Plan makePlan(const std::string& voice) {
     std::vector<float> sorted = own;
     std::sort(sorted.begin(), sorted.end());
     const double ref = sorted[size_t(n / 2)];
+    // (the evenness (PJ_SINGER_EVEN, the plan when the aims are off): each key's own level and ring against
+    // their trends over the keys, a running median of five keys and then a mean of three: a key that blooms over
+    // its neighbours is the one the singer sings otherwise)
+    const bool evenMode = evenOn() && !(knobD("PJ_SINGER_FTUNE", 0) > 0);
+    std::vector<double> ringTrend(size_t(n), 0.0), levelTrend(size_t(n), 0.0);
+    if (evenMode) {
+      std::vector<double> ownRing(static_cast<size_t>(n)), medR(static_cast<size_t>(n)), medL(static_cast<size_t>(n));
+      for (int k = 0; k < n; ++k) ownRing[size_t(k)] = at(rows[size_t(k)]->ring, rows[size_t(k)]->open);
+      for (int k = 0; k < n; ++k) {
+        std::vector<double> wr, wl;
+        for (int q = std::max(0, k - 2); q <= std::min(n - 1, k + 2); ++q) wr.push_back(ownRing[size_t(q)]), wl.push_back(own[size_t(q)]);
+        std::sort(wr.begin(), wr.end()), std::sort(wl.begin(), wl.end());
+        medR[size_t(k)] = wr[wr.size() / 2], medL[size_t(k)] = wl[wl.size() / 2];
+      }
+      for (int k = 0; k < n; ++k) {
+        double r = 0, l = 0;
+        int c = 0;
+        for (int q = std::max(0, k - 1); q <= std::min(n - 1, k + 1); ++q) r += medR[size_t(q)], l += medL[size_t(q)], ++c;
+        ringTrend[size_t(k)] = r / c, levelTrend[size_t(k)] = l / c;
+      }
+    }
+    static const double kEvenRing = knobD("PJ_SINGER_EVEN_RING", 0.15), kEvenDark = knobD("PJ_SINGER_EVEN_DARK", 1.0);
+    static const double kEvenLevel = knobD("PJ_SINGER_EVEN_LEVEL", 0.04);
     // (each key's steps' own cost)
     std::vector<double> node(size_t(n * kN), 1e9), goal(size_t(n), 0.0);
     for (int k = 0; k < n; ++k) {
@@ -133,6 +170,14 @@ Plan makePlan(const std::string& voice) {
         if (f1 <= 0 || g <= 0 || r.db[j] < -150) continue;
         const double d = std::log(f1 / g) / kRange;
         double cost = kKeep * d * d - kRing * (r.ring[j] - ringOwn) + kLevel * (r.db[j] - ref) * (r.db[j] - ref);
+        if (evenMode) {
+          // (no ring sought: the ring over its trend costs (PJ_SINGER_EVEN_RING a dB squared), under it
+          // PJ_SINGER_EVEN_DARK of that; the level off its trend PJ_SINGER_EVEN_LEVEL. 0.15 and 1.0 (darker as dear
+          // as brighter: a key darkened cheaply leaves the next one standing out) scored best over the nine voices,
+          // 2026-12-13, VocalResonance.md)
+          const double over = r.ring[j] - ringTrend[size_t(k)], lv = r.db[j] - levelTrend[size_t(k)];
+          cost = kKeep * d * d + kEvenRing * (over > 0 ? 1.0 : kEvenDark) * over * over + kEvenLevel * lv * lv;
+        }
         // (the first resonance not under the pitch: R1:f0, the women's upper notes)
         if (f1 < kOver * f0) cost += kRule * std::pow(std::log(kOver * f0 / f1) / 0.1, 2);
         // (... and the pitch not just under it, where this voice's folds are pulled flat and the fundamental drowns
@@ -170,6 +215,7 @@ Plan makePlan(const std::string& voice) {
     std::vector<float>& small = pl.step[sig];
     out.assign(size_t(n), Plan::kOwn);
     small.assign(size_t(n), 0.0f);
+    std::vector<double> chosenRing(size_t(n), 0.0);
     for (int k = n - 1; k >= 0; --k) {
       const SingerFormantRow& r = *rows[size_t(k)];
       // (well off the singer's own shape: the plan's outright; a step beside it: that step. But the singer opens
@@ -185,6 +231,7 @@ Plan makePlan(const std::string& voice) {
           if (kSingerFormantS[q] >= r.open - 0.3f && kSingerFormantS[q] <= r.open + 0.02f)
             hazard = hazard || std::fabs(r.cents[q]) > 12 || (r.f1[q] > 0.97 * f0 && r.f1[q] < 1.15 * f0);
       }
+      chosenRing[size_t(k)] = r.ring[j];
       if (std::fabs(d) > 0.1f || hazard) out[size_t(k)] = kSingerFormantS[j];
       else if (mv) small[size_t(k)] = d, ++stepped, --moved;
       ++keys;
@@ -195,10 +242,36 @@ Plan makePlan(const std::string& voice) {
                      kSingerFormantS[j], r.f1[j], r.f2[j], r.db[j], r.ring[j]);
       j = from[size_t(k * kN + j)];
     }
+    if (evenMode) {
+      // (the ring left over the chosen shapes' own trend (a running median of five keys, then a mean of three, as
+      // tools/evenness.py judges it) by more than PJ_SINGER_EVEN_TILT_SLACK, 1 dB: that much taken off with the
+      // source's tilt, PJ_SINGER_EVEN_TILT_RING, 0.8, dB of ring a dB of tilt, at most PJ_SINGER_EVEN_TILT_MOST, 6 dB)
+      static const double kSlack = knobD("PJ_SINGER_EVEN_TILT_SLACK", 1.0), kPer = knobD("PJ_SINGER_EVEN_TILT_RING", 0.8);
+      static const double kMost = knobD("PJ_SINGER_EVEN_TILT_MOST", 6.0);
+      std::vector<double> med(static_cast<size_t>(n), 0.0), trend(static_cast<size_t>(n), 0.0);
+      for (int k = 0; k < n; ++k) {
+        std::vector<double> w;
+        for (int q = std::max(0, k - 2); q <= std::min(n - 1, k + 2); ++q) w.push_back(chosenRing[size_t(q)]);
+        std::sort(w.begin(), w.end());
+        med[size_t(k)] = w[w.size() / 2];
+      }
+      for (int k = 0; k < n; ++k) {
+        double t = 0;
+        int c = 0;
+        for (int q = std::max(0, k - 1); q <= std::min(n - 1, k + 1); ++q) t += med[size_t(q)], ++c;
+        trend[size_t(k)] = t / c;
+      }
+      std::vector<float>& dk = pl.dark[sig];
+      dk.assign(size_t(n), 0.0f);
+      for (int k = 0; k < n; ++k) {
+        const double over = chosenRing[size_t(k)] - trend[size_t(k)] - kSlack;
+        if (over > 0) dk[size_t(k)] = float(std::min(kMost, over / kPer)), ++darkened;
+      }
+    }
   }
   if (pl.have)
-    std::fprintf(stderr, "  (the resonance aims, PJ_SINGER_FTUNE: %s's first resonance placed against the partials by the practised table: the mouth's shape moved on %d of %d vowels and keys and a small step on %d more, the resonance by %.0f %% at most)\n",
-                 voice.c_str(), moved, keys, stepped, 100 * (std::exp(most) - 1));
+    std::fprintf(stderr, "  (the resonance %s: %s's first resonance placed against the partials by the practised table: the mouth's shape moved on %d of %d vowels and keys and a small step on %d more, the resonance by %.0f %% at most; the source darkened on %d)\n",
+                 knobD("PJ_SINGER_FTUNE", 0) > 0 ? "aims, PJ_SINGER_FTUNE" : "kept even, PJ_SINGER_EVEN", voice.c_str(), moved, keys, stepped, 100 * (std::exp(most) - 1), darkened);
   else
     std::fprintf(stderr, "  (the resonance aims, PJ_SINGER_FTUNE: none for %s: not practised with the throat %s%s; ./pajupilli -singer-formants)\n", voice.c_str(), throat ? "on" : "off",
                  other ? ", only with the other" : "");
@@ -267,14 +340,20 @@ bool centsOff(const std::vector<float>& pcm, size_t i0, size_t i1, int key, floa
 
 }  // namespace
 
-bool formantTuneOn() {
-  // (off by default since 2026-12-13: the owner, Après un rêve's mezzo, the voice alone with and without: "B better"
-  // (without); its tests expected it off. PJ_SINGER_FTUNE=1: on)
-  static const bool on = knobD("PJ_SINGER_FTUNE", 0) > 0;
+bool evenOn() {
+  static const bool on = knobD("PJ_SINGER_EVEN", 1) > 0;
   return on;
 }
 
-void formantFrame(FormantAim* a, const char* voice, double key, int sig, char nucleus, double prevKey, int prevSig, char prevNucleus, double tin, bool classical, puhuja::Synth::Expr* e) {
+bool formantTuneOn() {
+  // (the aims off by default since 2026-12-13: the owner, Après un rêve's mezzo, the voice alone with and without:
+  // "B better" (without); its tests expected it off. PJ_SINGER_FTUNE=1: on. The evenness, PJ_SINGER_EVEN, plans
+  // through the same table when the aims are off)
+  static const bool on = knobD("PJ_SINGER_FTUNE", 0) > 0 || evenOn();
+  return on;
+}
+
+void formantFrame(FormantAim* a, const char* voice, double key, int sig, char nucleus, double prevKey, int prevSig, char prevNucleus, double tin, bool classical, puhuja::Synth::Expr* e, double loudDb) {
   if (a && a->force) {
     e->open = std::max(a->s, 0.0f), e->cover = std::max(-a->s, 0.0f);
     return;
@@ -284,7 +363,15 @@ void formantFrame(FormantAim* a, const char* voice, double key, int sig, char nu
     return;
   }
   if (!formantTuneOn() || !classical) return;
-  static const float kAmount = float(std::min(1.0, knobD("PJ_SINGER_FTUNE", 0)));
+  static const bool kAims = knobD("PJ_SINGER_FTUNE", 0) > 0;
+  float kAmount = kAims ? float(std::min(1.0, knobD("PJ_SINGER_FTUNE", 0))) : float(std::min(1.0, knobD("PJ_SINGER_EVEN", 1)));
+  // (the evenness let go at a fortissimo: from PJ_SINGER_EVEN_FFF, 8, dB over the voice's mezzo forte to 6 dB
+  // more the bloom is the sound wanted (a choir's fff), not the beginner's)
+  if (!kAims) {
+    static const double kFff = knobD("PJ_SINGER_EVEN_FFF", 8);
+    kAmount *= float(std::clamp(1 - (loudDb - kFff) / 6, 0.0, 1.0));
+    if (kAmount <= 0) return;
+  }
   static const double kEase = knobD("PJ_SINGER_FTUNE_EASE_MS", 90) * 1e-3;
   const Plan& pl = planOf(voice);
   if (!pl.have) return;
@@ -292,6 +379,15 @@ void formantFrame(FormantAim* a, const char* voice, double key, int sig, char nu
   // over the first PJ_SINGER_FTUNE_EASE_MS, 90: the jaw and the lips take their time. The plan's shape stands for
   // the whole note: the opening the singer gives a long note's middle is in the practised shape already.)
   const float own = e->open;
+  {
+    // (the source's darkening for this key, eased in from the note before's as the shape is)
+    float dk = pl.darkAt(sig, nucleus, key);
+    if (prevKey >= 0 && tin < kEase) {
+      const float before = pl.darkAt(prevSig, prevNucleus, prevKey), u = float(std::max(0.0, tin) / kEase);
+      dk = before + (dk - before) * u * u * (3 - 2 * u);
+    }
+    e->tilt -= kAmount * dk;
+  }
   float cur = pl.shapeAt(sig, nucleus, key, own);
   if (prevKey >= 0 && tin < kEase) {
     const float before = pl.shapeAt(prevSig, prevNucleus, prevKey, own), u = float(std::max(0.0, tin) / kEase);
@@ -410,6 +506,15 @@ int practiseFormants(const char* outPath) {
         const size_t i0 = std::min(pcm.size(), size_t((vowelAt + 0.3) * kFs)), i1 = std::min(pcm.size(), size_t((vowelAt + 0.8) * kFs));
         Sung& s = sung[ri];
         s.ok = levelAndRing(pcm, i0, i1, &s.db, &s.ring) && centsOff(pcm, i0, i1, row.key, &s.cents);
+        // (PJ_SINGER_FORMANT_WAV=DIR: each held note's measured stretch kept, raw 32-bit float, mono, kFs, as
+        // DIR/voice_vowel_key.f32, to look into a note's spectrum)
+        if (const char* dir = std::getenv("PJ_SINGER_FORMANT_WAV")) {
+          const std::string path = std::string(dir) + "/" + row.voice + "_" + row.word.text + "_" + std::to_string(row.key) + ".f32";
+          if (std::FILE* w = std::fopen(path.c_str(), "wb")) {
+            if (i1 > i0) std::fwrite(pcm.data() + i0, sizeof(float), i1 - i0, w);
+            std::fclose(w);
+          }
+        }
         continue;
       }
       double firstAt = -1;  // (where the vowel comes: learnt on the row's first note)
@@ -452,10 +557,29 @@ int practiseFormants(const char* outPath) {
     for (size_t a = 0; a < rows.size();) {
       size_t b = a;
       while (b < rows.size() && rows[b].voice == rows[a].voice && rows[b].sig == rows[a].sig) ++b;
-      std::string keys, lev, ring, cents;
-      std::vector<double> l, r, c;
+      std::string keys, lev, ring, cents, tLev, tRing;
+      std::vector<double> l, r, c, offL, offR;
+      // (the table against the voice: what the practised table says the note gives, at the shape it is sung with
+      // (the plan's, or the singer's own as the table noted it), and how far the sung note is off that. Far off
+      // (over 2 dB): the voice has changed since the practice, and the table is to be practised again)
+      const Plan& pl = planOf(rows[a].voice.c_str());
+      const int thr = throatOn(rows[a].voice) ? 1 : 0;
+      const bool planned = formantTuneOn();
       for (size_t i = a; i < b; ++i) {
         char buf[32];
+        const SingerFormantRow* t = nullptr;
+        for (const SingerFormantRow& q : kSingerFormant) {
+          if (!q.voice[0]) break;
+          if (rows[a].voice == q.voice && q.throat == thr && q.sig == rows[i].sig && q.key == rows[i].key) { t = &q; break; }
+        }
+        float pL = -200, pR = -200;
+        if (t) {
+          const float s = planned ? pl.shapeAt(t->sig, t->code, t->key, t->open) : t->open;
+          pL = at(t->db, s), pR = at(t->ring, s);
+          if (sung[i].db > -150 && pL > -150) offL.push_back(std::fabs(sung[i].db - pL)), offR.push_back(std::fabs(sung[i].ring - pR));
+        }
+        std::snprintf(buf, sizeof buf, " %5.1f", pL), tLev += buf;
+        std::snprintf(buf, sizeof buf, " %5.1f", pR), tRing += buf;
         std::snprintf(buf, sizeof buf, " %5d", rows[i].key), keys += buf;
         std::snprintf(buf, sizeof buf, " %5.1f", sung[i].db), lev += buf;
         std::snprintf(buf, sizeof buf, " %5.1f", sung[i].ring), ring += buf;
@@ -472,7 +596,11 @@ int practiseFormants(const char* outPath) {
       std::sort(c.begin(), c.end());
       for (double v : c) miss.push_back(std::fabs(v - c[c.size() / 2]));
       std::sort(miss.begin(), miss.end());
-      std::printf("%s %s (%d), keys %d .. %d\n  key:  %s\n  level:%s\n  ring: %s\n  cents:%s\n", rows[a].voice.c_str(), rows[a].word.text, rows[a].sig, rows[a].key, rows[b - 1].key, keys.c_str(), lev.c_str(), ring.c_str(), cents.c_str());
+      std::printf("%s %s (%d), keys %d .. %d\n  key:  %s\n  level:%s\n  ring: %s\n  cents:%s\n  table level:%s\n  table ring: %s\n", rows[a].voice.c_str(), rows[a].word.text, rows[a].sig, rows[a].key, rows[b - 1].key, keys.c_str(), lev.c_str(), ring.c_str(), cents.c_str(), tLev.c_str(), tRing.c_str());
+      std::sort(offL.begin(), offL.end()), std::sort(offR.begin(), offR.end());
+      const double mL = offL.empty() ? 0 : offL[offL.size() / 2], mR = offR.empty() ? 0 : offR[offR.size() / 2];
+      std::printf("  %s %s: the table off the sung note: level median %.1f dB, ring median %.1f dB%s\n", rows[a].voice.c_str(), rows[a].word.text, mL, mR,
+                  offL.empty() ? " (no rows in the table)" : mL > 2 || mR > 2 ? ": STALE, practise the table again (-singer-formants)" : "");
       std::printf("  %s %s: level range %.1f dB, sd %.1f, mean step between neighbours %.2f dB, worst step %.1f | ring median %.1f, lowest %.1f | pitch: median miss %.1f c, worst %.0f c, not clear on %zu\n",
                   rows[a].voice.c_str(), rows[a].word.text, l.empty() ? 0.0 : *std::max_element(l.begin(), l.end()) - *std::min_element(l.begin(), l.end()), std::sqrt(sd), step, worst,
                   r.empty() ? 0.0 : r[r.size() / 2], r.empty() ? 0.0 : r.front(), miss.empty() ? 0.0 : miss[miss.size() / 2], miss.empty() ? 0.0 : miss.back(), (b - a) - c.size());
@@ -495,7 +623,8 @@ int practiseFormants(const char* outPath) {
                   "// the ring (the sound of 2-4 kHz against that under 2 kHz, dB) and how far off the key the note came out (cents;\n"
                   "// 999: no clear pitch). open: what the singer does by itself in the note's middle.\n"
                   "// throat: practised with the classical schools' trained throat on (1) or off (0: PJ_SINGER_THROAT=0); the singer reads the rows of its own throat.\n"
-                  "// Practise again (with the singer's knobs as they will be sung) after the throat, the folds or the vowels change.\n"
+                  "// Practise again (with the singer's knobs as they will be sung) after the throat, the folds, the vowels or the singer's own practice (src/singer_data.h) change: the check\n"
+                  "// (PJ_SINGER_FORMANT_CHECK=1) says STALE where the sung notes have moved off the table.\n"
                   "#ifndef PAJUPILLI_SINGERFORMANT_DATA_H_\n#define PAJUPILLI_SINGERFORMANT_DATA_H_\n\n"
                   "constexpr int kSingerFormantSteps = %d;\nstatic const float kSingerFormantS[kSingerFormantSteps] = {", kN);
   for (int j = 0; j < kN; ++j) std::fprintf(f, "%s%.2ff", j ? ", " : "", kSingerFormantS[j]);
@@ -514,10 +643,12 @@ int practiseFormants(const char* outPath) {
     for (int j = 0; j < kN; ++j) std::fprintf(f, "%s%.0f", j ? ", " : "", cents[j]);
     std::fprintf(f, "}},\n");
   };
-  // (the rows already there of the voices not practised now, and of the other throat)
+  // (the rows already there of the voices and vowels not practised now (PJ_SINGER_FORMANT_LANGS=la practises
+  // Latin's five: a voice's other vowels stay as they were), and of the other throat)
   for (const SingerFormantRow& r : kSingerFormant) {
     if (!r.voice[0]) break;
-    if (r.throat == (throatOn(r.voice) ? 1 : 0) && std::find(voices.begin(), voices.end(), std::string(r.voice)) != voices.end()) continue;
+    const bool now = std::any_of(rows.begin(), rows.end(), [&](const Row& q) { return q.voice == r.voice && q.sig == r.sig; });
+    if (r.throat == (throatOn(r.voice) ? 1 : 0) && now) continue;
     put(r.voice, r.throat, r.sig, r.code, r.key, r.open, r.f1, r.f2, r.db, r.ring, r.cents);
   }
   for (const Row& r : rows) put(r.voice.c_str(), throatOn(r.voice) ? 1 : 0, r.sig, r.code, r.key, r.open, r.f1, r.f2, r.db, r.ring, r.cents);

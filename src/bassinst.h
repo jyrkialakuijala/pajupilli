@@ -73,6 +73,8 @@ class BassModel : public Tube {
     tLoud_ = loud, tBow_ = bow;
   }
 
+ public:
+  void process(float* out, int n) override;
  private:
   void controlStep() override {}
   float sample() override;

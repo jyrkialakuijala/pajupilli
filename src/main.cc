@@ -112,6 +112,7 @@ Result playNote(int midi, double secs, double dyn, std::vector<float>* keep) {
     c.v[kCueVibDepth] = float(std::atof(cv));
     c.v[kCueVibDelay] = 0.2f;
     if (const char* pe = std::getenv("PJ_NOTE_END")) c.v[kCuePhraseEnd] = float(std::atof(pe));  // (a phrase's last note: 1; the piece's: 2)
+    if (const char* er = std::getenv("PJ_NOTE_ERA")) c.v[kCueEra] = float(std::atof(er)), c.v[kCueMelody] = 1;  // (1: a Baroque melody's note)
     pl.direct(c);
   }
   const int n = int(secs * kFs);

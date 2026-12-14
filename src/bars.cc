@@ -840,8 +840,27 @@ void oscStep(double a, double w0, double t, double* a11, double* a12, double* a2
 }
 }  // namespace
 
+bool& charleoPlays() {
+  static bool on = false;
+  return on;
+}
+
 Bars::Bars(double fs, const BarDesign& design) : d_(design), fs_(fs), dt_(1 / fs) {
   n_ = std::min(d_.keys, kMaxKeys);
+  // The charleo (the marimba de tecomates' and the Guatemalan and Chiapas marimba's voice): a membrane (pig gut,
+  // once a spider's egg-sac silk) over a small hole at the foot of each resonator, waxed round its rim. The air
+  // in the tube pushes it; tuned over the tube (~1.35 x) it follows the pressure, hardening as it stretches (a
+  // Duffing spring); a strong stroke swings it onto the hole's rim each period, and the slap is the buzz, at the
+  // note's own pitch, gone from a soft stroke and as the note dies. PJ_CHARLEO: 1 always, 0 never, -1 by the
+  // piece (charleoPlays); PJ_CHARLEO_RIM: the air mode's swing at the rim; PJ_CHARLEO_OUT: its share of the sound.
+  if (std::strcmp(d_.name, "marimba") == 0) {
+    static const double kOn = knob("PJ_CHARLEO", -1);
+    charleo_ = kOn > 0 || (kOn < 0 && charleoPlays());
+    cRim_ = float(knob("PJ_CHARLEO_RIM", 1.2e-5));  // (at G4: a v30 stroke under it at C3 and nearly at G4, mezzo forte over it; a tube's own: x (f / 392)^-0.8, the bass's air swinging wider)
+    cOut_ = float(knob("PJ_CHARLEO_OUT", 0.11));
+    cHard_ = float(knob("PJ_CHARLEO_HARD", 0.5));
+    cTune_ = float(knob("PJ_CHARLEO_TUNE", 1.35));
+  }
   for (int i = 0; i < 4; ++i) {
     if (d_.knockF[i] <= 0) continue;
     const double w = 2 * kPi * d_.knockF[i], a = 6.91 / d_.knockT[i], gd = std::exp(-a * dt_), c = std::cos(w * dt_), sn = std::sin(w * dt_);
@@ -867,6 +886,7 @@ Bars::Bars(double fs, const BarDesign& design) : d_(design), fs_(fs), dt_(1 / fs
       k.w2[kModes] = float(wr * wr);
       k.rad[kModes] = float(b.resRad);
     }
+    k.cRim = b.resonator ? float(cRim_ * std::pow(b.resF / 392.0, -0.8)) : 1.0f;
     k.damperWant = d_.dampers ? 1 : 0;
     k.engage = d_.dampers ? 1 : 0;
     const double dl = std::hypot(b.x + d_.micApart / 2, d_.micDist), dr = std::hypot(b.x - d_.micApart / 2, d_.micDist);
@@ -1022,6 +1042,11 @@ void Bars::damper(int key, float depth) {
   if (!k.active && k.engage != k.damperWant) { k.engage = k.damperWant; coefs(k, d_.key[key]); }
 }
 
+static bool charleoPeak() {
+  static const bool k = knob("PJ_CHARLEO_PEAK", 0) > 0;  // (tests: the air modes' peak, to set PJ_CHARLEO_RIM by)
+  return k;
+}
+
 float Bars::sample() {
   float l = 0, r = 0;
   const float dt = float(dt_);
@@ -1164,6 +1189,26 @@ float Bars::sample() {
       k.q[m] = k.a11[m] * q + k.a12[m] * v;
       k.v[m] = k.a21[m] * q + k.a22[m] * v;
       y += k.rad[m] * k.v[m];
+      if (charleo_) {
+        // (two half steps a sample, semi-implicit; the rim a stiff one-sided spring, its stiffness held
+        // under the step's limit; x in the air mode's units, the rim at -cRim_)
+        const float w = float(2 * kPi * b.resF) * cTune_, w2 = w * w, R = k.cRim, h = 0.5f * dt;
+        const float wc2 = std::min(25 * w2, float(0.8 / (h * h)));
+        for (int s2 = 0; s2 < 2; ++s2) {
+          const float x = k.mx, xr = x / R;
+          float acc = w2 * (k.q[m] - x - cHard_ * x * xr * xr) - 2 * cZeta_ * w * k.mv;
+          if (x < -R) acc += wc2 * (-R - x) - 0.3f * std::sqrt(wc2) * std::min(0.0f, k.mv);
+          k.mv += h * acc;
+          k.mx += h * k.mv;
+        }
+        y += cOut_ * k.rad[m] * k.mv;
+        if (charleoPeak()) {
+          static thread_local float pk = 0;
+          static thread_local long long tk = 0;
+          pk = std::max(pk, std::fabs(k.q[m]));
+          if (++tk > (long long)(0.25 * fs_)) { std::fprintf(stderr, "charleo air peak %.4g\n", pk); pk = 0; tk = 0; }
+        }
+      }
     }
     l += k.gainL * y;
     r += k.gainR * y;
