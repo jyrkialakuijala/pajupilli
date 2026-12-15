@@ -26,19 +26,19 @@ lands on it; positive is laid back on purpose.
 
 | Instrument | Preparation | Onset against the grid | Course into the downbeat |
 |---|---|---|---|
-| Violin, viola | Bow set on the string (collé, a silent catch) 30-80 ms before a crisp pickup; a lifted up-bow enters from the air | -10 .. +5 ms | Up-bow (poussé) grows towards the frog: force and leverage; energy moves from f0 to 3-8 f0 |
+| Violin, viola | Bow set on the string (collé, a silent catch) 30-80 ms before a crisp pickup; a lifted up-bow or a flautando pickup enters from the air on a parabolic path | -10 .. +5 ms | Up-bow (poussé) grows towards the frog: force and leverage; energy moves from f0 to 3-8 f0 |
 | Cello, double bass | The string twisted 25-65 ms before its fundamental steadies | Bow 20-45 ms early on rhythmic pickups | As above |
 | Recorder, flute | Jet forms in 15-30 ms; a breathy, chiffy pickup begun 10-20 ms early so the edge tone blooms before the pitch locks | | Pressure ramp: centroid +200-800 Hz before the downbeat |
-| Oboe, bassoon | Reed resistance and the cone's air need pressurising first | Low bassoon pickups 25-50 ms early | As above |
+| Oboe, bassoon | Reed resistance and the cone's air need pressurising first; the embouchure damps the reed before the tongue lets go | Low bassoon pickups 25-50 ms early | As above |
 | Clarinet | Cylinder speaks fast (~15-25 ms) in the chalumeau | -5 .. +10 ms | As above |
 | Trumpet, trombone | Breath in time (often on the subdivision before), lips set, tongue behind the teeth | -5 .. +15 ms (laid back in jazz, funk) | Higher harmonics steepen (shock waves) as it grows: brassiness blooms at the downbeat |
 | Horn, tuba | 3.7-5.5 m of cone: 20-35 ms before the standing wave locks | Air 25-55 ms ahead on fast pickups | As above |
-| Voice | Silent breath, folds set (TA/CT tension), vowel shaped | Consonants 40-140 ms before the beat so the vowel's nucleus lands on it; /h/ 30-60 ms early; balanced onsets +-10 ms | Darker, lower-pressure tract (wider B1, a little epilaryngeal narrowing) opening into fR1 tracking and the 2.5-3.5 kHz ring on the downbeat |
-| Piano | Hammer escapement, 15-35 ms of flight by velocity | A slow pickup lengthened 15-40 ms (agogic weight), then the downbeat snapped in | |
+| Voice | Silent breath, folds set (TA/CT tension), vowel shaped | Consonants (plosives /p t k/, fricatives /s f ʃ/, sonorants /m n l/) 40-140 ms before the beat so the vowel's nucleus, where pitch and loudness settle, lands on it; /h/ 30-60 ms early on a rising pressure; balanced onsets +-10 ms | Darker, lower-pressure tract (wider B1, a little epilaryngeal narrowing) opening into fR1 tracking and the 2.5-3.5 kHz ring on the downbeat |
+| Piano | The finger's and the hand's lift sets the speed; hammer escapement, 15-35 ms of flight by velocity | A slow pickup lengthened 15-40 ms (agogic weight), then the downbeat snapped in | |
 | Harpsichord | No velocity: the growth only an illusion | Agogic lengthening | Over-legato, or a crisp 20-50 ms silence before the downbeat |
-| Harp, guitar | Finger on the string damps it 20-40 ms before the pluck | Bass strings 15-30 ms early | Flesh or nail sets the spectrum |
-| Snare, woodblock, high percussion | Under 5 ms rise | +-5-25 ms: the groove's feel itself | |
-| Timpani, bass drum | 25-60 ms for the fundamental to bloom (50-150 Hz) | Soft-mallet roll pickups 40-80 ms early, swelling into the downbeat | |
+| Harp, guitar | Finger on the string damps it 20-40 ms before the pluck | Bass strings 15-30 ms early (lower tension, a slower build-up) | Flesh or nail, and the angle of contact, set the spectrum |
+| Snare, woodblock, high percussion | The stick's height (the upstroke) is the stroke's energy; under 5 ms rise | +-5-25 ms: the groove's feel itself | |
+| Timpani, bass drum | Pedalling and the head's damping come before the upstroke; 25-60 ms for the fundamental to bloom (50-150 Hz) | Soft-mallet roll pickups 40-80 ms early, swelling into the downbeat | |
 
 ## 3. The four courses over the Auftakt [owner]
 
@@ -59,14 +59,14 @@ Over the Auftakt's length D, normalised time tau in [0, 1]:
 |---|---|---|---|---|
 | Joyful, buoyant (gioioso) | -10 .. -5 ms | 35-55 ms | Light (45-60 % of the downbeat's SPL), the top lifts in its last 20 % | Centred; portato, light spiccato |
 | Heroic (eroico, maestoso) | Lengthened +15-35 ms | 25-40 ms (a breath or bow reset) | Steep crescendo, p ~2.2, wide opening | Locked from its first ms; heavy tongue, martelé |
-| Tender (dolcissimo) | +10-25 ms stretch | none, elided | Soft, breathy or flautando, dark, hardly swelling | A slight rise (-10 c to 0); vibrato blooming at the barline |
-| Urgent (agitato) | Shortened 10-20 %, early -15 .. -5 ms | minimal | Edgy 1.5-3.5 kHz, quick transient | Leading note +8-15 c; clipped |
-| Melancholic (lagrimoso) | Late +15-40 ms | slow release | Flat or tapering, dark | Small fall; narrow slow vibrato; portamento across |
+| Tender (dolcissimo) | +10-25 ms stretch | none, elided | Soft, breathy or flautando, dark (little above 2 kHz), hardly swelling | A slight rise (-10 c to 0); flattement or a delayed vibrato blooming at the barline |
+| Urgent (agitato) | Shortened 10-20 %, early -15 .. -5 ms | minimal | Edgy 1.5-3.5 kHz, quick transient, a tight pressed sustain | Leading note +8-15 c; clipped |
+| Melancholic (lagrimoso) | Late +15-40 ms | slow release | Flat or tapering, dark (a dark vowel, the bow over the fingerboard), sighing down | Small fall; narrow slow vibrato; portamento across |
 | Playful (scherzando) | Unpredictable: late clipped staccato +10-20 ms, or | 50-80 ms | A bright ping, at once decaying | No vibrato; staccatissimo, the downbeat a punchline |
 | Solemn (religioso) | -5 .. +10 ms | none: full value | Even plateau, no spikes | Pure, no scoop; the section breathes and bows as one |
 | Angry (furioso) | -15 .. -5 ms | none | 85-100 % of the downbeat, noise and bow crunch | Slam; a bend settling onto the pitch |
-| Mysterious (misterioso) | +20-45 ms, floating | 40-70 ms | ppp, noisy (breath, ponticello, flautando, mutes) | Glassy, unstable, frozen before the downbeat |
-| Yearning (appassionato) | +20-50 ms stretch | none | Messa di voce across the barline | Portamento into the downbeat; vibrato 4.5 -> 6.5 Hz |
+| Mysterious (misterioso) | +20-45 ms, floating | 40-70 ms | ppp, noisy (breath, ponticello, flautando, mutes), swelling barely | Glassy, unstable, frozen before the downbeat |
+| Yearning (appassionato) | +20-50 ms stretch: the downbeat delayed to hold the harmony's suspension | none | Messa di voce across the barline, the upper middle (the singer's ring, the string's core) growing with it | Portamento into the downbeat; vibrato 4.5 -> 6.5 Hz |
 | Noble (nobile) | 0 .. +15 ms | 25-35 ms | mf, clear, never percussive | Crisp catch, poised taper |
 | Resigned (morendo) | +25-50 ms | breathy, none | Falling, centroid under 1 kHz | Sags -8 .. -15 c at its end |
 
@@ -76,32 +76,44 @@ Over the Auftakt's length D, normalised time tau in [0, 1]:
 |---|---|---|---|
 | Renaissance polyphony | Led by the text's unstressed syllable | carried | Messa di voce into the stressed syllable, no accent; blended, no spikes |
 | Baroque dances | Defines the dance (the gavotte's two-quarter mid-bar pickup, the bourrée's one) | 30-60 ms silence d'articulation; grouped across the barline | Light, clear; flattement on slow sarabande pickups |
-| Baroque solo, concertante | Wide leaps (rising sixths, octaves) lengthened a little | crisp release | Energetic onset, buoyant lift |
-| Viennese Classical (Haydn, Mozart, early Beethoven) | Tight, +-5 ms | clean separation, no portamento | Lighter pickup into a stronger thesis, unless marked sfz; launches told apart from feminine cadential pickups |
+| Baroque solo, concertante | The springboard of ritornello themes and Fortspinnung; wide leaps (rising sixths, octaves) lengthened a little | crisp release | Energetic onset, buoyant lift |
+| Viennese Classical (Haydn, Mozart, early Beethoven) | Tight, +-5 ms | clean separation, no portamento | Sparkling, articulate attacks; lighter pickup into a stronger thesis, unless marked sfz; launches told apart from feminine cadential pickups |
 | Late Romantic (Brahms, Mahler, Strauss, Wagner) | +20-60 ms stretch on wide pickups | none: crescendo and vibrato across | Dark opening into full resonance |
-| Impressionism (Debussy, Ravel) | Floating rubato | glides in | Shimmering, very soft onsets |
-| Motoric modernism (Stravinsky, Prokofiev, Bartók) | -5 .. 0 ms, dry | 30-50 ms secco before displaced accents | Biting even when soft |
-| Avant-garde, spectral (Ligeti, Grisey, Saariaho) | Non-metric ramp, 100-500 ms and more | | Noise to partials locking on the target |
-| Swing, big band | The and-of-4, laid back +15-30 ms | clipped (bah-DAT) | Crescendo; warm into bright brass bite |
-| Bebop, hard bop | Forward-leaning eighths | woven across barlines | Ghosted dark weak notes, bright accented off-beats |
-| Jazz ballad, torch song | +40-120 ms behind | breath or consonant first, blooming after the downbeat | Warm under 2 kHz, delayed vibrato |
-| Delta, Chicago blues | Dragging triplet +20-45 ms | | Grit 1-3 kHz; scoop up 30-100 c into the downbeat |
-| Funk, R&B | The "uh" of 4, dead on or +15-25 ms | cut 15-30 ms before beat 1 so the One comes out of silence | Snappy, bright |
-| Soul, gospel | Melismatic pentatonic runs | | Messa di voce speeding into a belt; twang at 3 kHz on the thesis |
-| Rock | -10 .. -2 ms | none: distortion carried | Saturated; slide and scrape noise rising into the downbeat |
-| Hip-hop, neo-soul | -15 ms or +20-35 ms | a breath stop | Consonants 4-8 kHz forward, a chest vowel on beat 1 |
+| Impressionism (Debussy, Ravel) | Floating rubato | glides in | Shimmering (flautando, muted brass, una corda; harp, flute, strings), very soft onsets |
+| Motoric modernism (Stravinsky, Prokofiev, Bartók) | -5 .. 0 ms, dry | 30-50 ms secco before displaced accents | Biting even when soft (martelé, hard mallets, crisp double tonguing) |
+| Avant-garde, spectral (Ligeti, Grisey, Saariaho) | Non-metric ramp, 100-500 ms and more | | Noise (air, bow hair, ponticello) to partials locking on the target |
+| Swing, big band | The and-of-4, on the triplet, +15-30 ms behind straight eighths; it drives the rhythm section | clipped (bah-DAT) | Crescendo; warm into bright brass bite |
+| Bebop, hard bop | Forward-leaning eighths, chromatic enclosures | woven across barlines | Ghosted dark weak notes, bright accented off-beats (doo-bah-doo-BAH) |
+| Jazz ballad, torch song | +40-120 ms behind, speech-like, detached from the accompaniment's barline | breath or consonant first, blooming after the downbeat | Low level, warm under 2 kHz, delayed vibrato |
+| Delta, Chicago blues | Call and response; dragging triplet +20-45 ms | | Grit 1-3 kHz; scoop up 30-100 c into the tonic or the flat third on the downbeat |
+| Funk, R&B | The "uh" of 4, dead on or +15-25 ms (the drunk, laid-back pocket) | cut 15-30 ms before beat 1 so the One comes out of silence | Snappy, bright (slap bass, a muted guitar's scratch, a staccato horn stab) |
+| Soul, gospel | Melismatic pentatonic runs | | Messa di voce speeding into a belt: pharyngeal warmth opening to fR1 on 2 fo, twang at 3 kHz on the thesis |
+| Rock | Driving eighths or a power chord's slide, with the drums' fill into the crash; -10 .. -2 ms | none: distortion carried | Saturated; slide and scrape noise rising into the downbeat |
+| Hip-hop, neo-soul | Syllables (or a chopped sample) before the snare or kick: sixteenth triplets ahead, -15 ms, or in the pocket, +20-35 ms | a breath stop | Consonants 4-8 kHz forward, a chest vowel on beat 1 |
 | EDM | Risers, reverse cymbals; ramp p 2.5-4 | 10-40 ms pre-drop gap | Low-pass opening 200 Hz -> 12 kHz |
-| Son, salsa | Anticipated tumbao and montuno on the and-of-4 (and of 2), tied over | | The Auftakt carries the accent, beat 1 often silent (`Son lanes`) |
-| Samba, bossa nova | Samba swung +10-20 ms; bossa +15-30 ms | | Samba bright; bossa warm, low transients |
-| Tango | Arrastre: 80-180 ms early, an accelerating low drag | slams into a dead-stop marcato | Dark growl bursting into bite |
-| Mande (balafon, kora, djembe) | Tight on a fast 12/8 or 4/4 timeline | | The mirlitons buzz on hard pickups |
-| Mbira | Steady, no heavy downbeat | | Buzzers' shimmer by strike |
-| Hindustani | Taan or mukhda aimed at sam | none: meend | Brightness peaks on the approach, relaxes on sam |
-| Maqam, taqsim | Rubato +15-45 ms; grace clusters (tahrir) | | Breathy ney or crisp oud |
-| Honkyoku, gagaku | Out of silence (ma), breath first | | Muraiki noise narrowing to the core; meri rising to centre |
-| Guqin, kunqu | Chuo: a slide up over 60-150 ms after a damped pre-pluck | | Nail transient, then warm sliding partials |
+| Son, salsa | Anticipated tumbao and montuno on the and-of-4 (and of 2), tied over; -8 .. 0 ms | | The Auftakt carries the accent and the brightness (slapped conga, piano octaves, trumpet), beat 1 often silent (`Son lanes`) |
+| Samba, bossa nova | Sixteenths wrapped round the surdo's beat 2; samba swung +10-20 ms; bossa +15-30 ms | | Samba bright; bossa warm, low transients |
+| Tango | Arrastre: 80-180 ms early, an accelerating low drag (the bandoneón's bellows, the bass's bow, a violin's glissando) | slams into a dead-stop marcato | Dark growl bursting into bite |
+| Mande (balafon, kora, djembe) | The lead's call (kumbengo, birimintingo) cues the cycle's changes; tight on a fast 12/8 or 4/4 timeline | | The mirlitons buzz on hard pickups: a broadband sparkle that carries outdoors |
+| Mbira | Kushaura and kutsinhira interlock, the downbeat's place blurred; steady, no heavy downbeat | | The buzzers' (machakata) shimmer by the strike's speed, a halo held across the cycle |
+| Hindustani | Taan or mukhda aimed at sam, the rhythm's density growing | none: meend | Brightness peaks on the approach, relaxes on sam |
+| Maqam, taqsim | Brings in the maqam's quarter tones (sikah, bayati, hijaz); rubato +15-45 ms; grace clusters (tahrir) into a held pivot tone | | Breathy ney or crisp oud, then a rich inflected sustain |
+| Honkyoku, gagaku | Out of silence (ma, weighing as much as the sound), breath first, by the breath's cycle (iki), not the metronome | | Muraiki noise narrowing to the core; meri rising to centre |
+| Guqin, kunqu | The brush stroke's start (yin, nao, chuo): a slide up over 60-150 ms after a damped pre-pluck | | Nail transient, then warm sliding partials |
 | Irish, Scottish dance | Lifted reel pickups; the strathspey's Scotch snap | clean separation | Cuts, rolls; bright, no vibrato |
-| Balkan additive (7/8, 9/8, 11/8) | -10 .. -5 ms into the long group | | Trileri before the downbeat; nasal 2-4 kHz |
+| Balkan additive (7/8, 9/8, 11/8) | -10 .. -5 ms into the long group (2+2+3, 2+2+2+3) | | Trileri before the downbeat (kaval, gaida, gadulka); nasal 2-4 kHz, razor-sharp |
+
+### In three stages [owner]
+
+The same as a rule for a generator: an Auftakt goes through three stages a downbeat note does not.
+
+1. **Before the onset.** The instrument's own lead (about 5 ms plucked and percussion, 20-40 ms winds and high
+   strings, 35-65 ms low strings and tuba, 50-120 ms sung consonants), and the excitation charged beforehand (bow
+   pressure, the breath's pressure, the mallet's height) by the genre and the expression.
+2. **The Auftakt itself.** The genre's placement (early: urgent, rock, the son's anticipation; late: swing, the ballad,
+   the melancholic drag), and the courses A, B and pitch of 3 by the expression.
+3. **Into the thesis.** Either the damped gap (20-80 ms: Baroque, Classical, funk, swing, scherzando) or the legato
+   carried across (Romantic, Hindustani, tender, yearning).
 
 ## 6. In pajupilli: who decides
 
