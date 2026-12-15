@@ -86,7 +86,7 @@ def measure_part(a):
         os.rmdir(work)
 
 
-def measure(pjbin, name, env, jobs=12):
+def measure(pjbin, name, env, jobs=3):
     """key -> the mean over VELS of its level."""
     parts = [KEYS[i:i + 8] for i in range(0, len(KEYS), 8)]
     out = {}
@@ -164,6 +164,7 @@ def main():
     ap.add_argument('--emit', action='store_true')
     ap.add_argument('--refine', action='store_true')
     ap.add_argument('--sigma', type=float, default=5.0)
+    ap.add_argument('--jobs', type=int, default=3, help='renders at once (the machine is shared: 2-3)')
     ap.add_argument('--vels', default='40,64,100', help='the velocities measured (their mean level a key)')
     a = ap.parse_args()
     VELS = tuple(int(v) for v in a.vels.split(','))
@@ -174,9 +175,9 @@ def main():
         cur = rows.get(nm, {})
         old = rows.get(nm + OLD_SUFFIX, cur if not a.refine else {})
         if a.refine:
-            lv = measure(pjbin, nm, {})
+            lv = measure(pjbin, nm, {}, a.jobs)
         else:
-            lv = measure(pjbin, nm, {'PJ_NOGMKEYS': '1'})
+            lv = measure(pjbin, nm, {'PJ_NOGMKEYS': '1'}, a.jobs)
         # the target: the trend of what is heard with the old row (the model alone + the old row's trend)
         if a.refine:
             base = {k: lv[k] - row_at(cur, k) for k in KEYS}  # (the model alone, by the row in force)

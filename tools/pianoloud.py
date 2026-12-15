@@ -111,7 +111,7 @@ def measure_part(a):
         os.rmdir(work)
 
 
-def measure(pjbin, name, row, keys, vels, room, emulate=True, jobs=12):
+def measure(pjbin, name, row, keys, vels, room, emulate=True, jobs=3):
     """(key, vel) -> phon, the row emulated by the velocity sent (or the build's own row)."""
     t = vel_table(name)
     items = [(k, v, sent_velocity(t, v, row.get(k, 0.0)) if emulate else v) for k in keys for v in vels]
