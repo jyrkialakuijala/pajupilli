@@ -1384,10 +1384,14 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
   // martele (a firm pinch, a fast pull let go at the break), a long note's accent fouette (thrown, the weight at the
   // touch, the bow fast). PJ_BOW_BITE 0: the old start; 1 until heard: 0)
   static const bool kBite = knob("PJ_BOW_BITE", 1) > 0;  // (heard better, 2026-12-07)
-  if (kBite && asks(9) && newStroke && !b.bowing(s) && (velocity >= 100 || (cued_ && cue_.v[kCueAccent] >= 0.5)) && !harmonic) {
+  // (a sforzando under the file's ride bites whatever the ridden velocity: sforzandoBite, Sforzando.md step 3)
+  const double sfz = std::exchange(sfzBite_, -1.0);
+  if (kBite && asks(9) && newStroke && !b.bowing(s) && (velocity >= 100 || sfz >= 0 || (cued_ && cue_.v[kCueAccent] >= 0.5)) && !harmonic) {
     static const int kKind = int(knob("PJ_BOW_BITE_KIND", 0));  // (tests: 1 colle, 2 martele, 3 fouette)
     const double len = kKind ? (kKind == 1 ? 0.1 : kKind == 2 ? 0.3 : 1.0) : cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 0.3;
-    const double hard = std::clamp((velocity - 100) / 27.0, 0.0, 1.0);
+    const double hard = std::max(sfz, std::clamp((velocity - 100) / 27.0, 0.0, 1.0));
+    static const bool kSfzLog = std::getenv("PJ_SFZ_LOG") != nullptr;
+    if (kSfzLog && sfz >= 0) std::fprintf(stderr, "  sfz bite key %d vel %d len %.2f\n", midi, velocity, len);
     if (len < 0.15) b.biteNext(s, 1.5 + 0.4 * hard, 0.006, 1.9 + 0.3 * hard, 0.0015, 0.003, 0.03);       // (colle)
     else if (len < 0.6) b.biteNext(s, 1.7 + 0.5 * hard, 0.010, 1.5 + 0.3 * hard, 0.002, 0.004, 0.07);   // (martele)
     else b.biteNext(s, 1.8 + 0.6 * hard, 0.0, 1.5 + 0.2 * hard, 0.0, 0.008, 0.08);                       // (fouette)

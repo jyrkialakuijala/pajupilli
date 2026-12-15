@@ -85,6 +85,8 @@ class Performer {
   // body after hold s with tau s, not PJ_VELBODY_HOLD's and the player's usual lag. A player that carries its body by
   // its own means (the air, src/windplayer.h) takes them; the rest leave it to the ensemble's gain.
   virtual void sforzandoNext(double hold, double tau) { nextSfzHold_ = hold, nextSfzTau_ = tau; }
+  // (... a bowed sforzando under the file's ride: the next stroke bites, whatever its velocity; BowPlayer)
+  virtual void sforzandoBite(double /*hard*/) {}
   virtual void direct(const Cue& c) {
     cue_ = c;
     cued_ = true;

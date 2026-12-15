@@ -312,6 +312,7 @@ class BowPlayer : public BassPlayer {
   // ratio (and a held note's bow follows the ride as it moves), and the bow's own change of level given back by the
   // model's gain (PJ_BOW_RIDE_COMP, 1), measured per instrument (rideDrop).
   void setLevelRide(double db) override;
+  void sforzandoBite(double hard) override { sfzBite_ = hard; }
   static double bowPlace(double brightness);  // the bow's place, a share of the sounding length
   static const char* bowPlaceName(double brightness);
   // Double stops (src/stops.h, research/solo_or_section.md): two neighbouring strings under one
@@ -347,6 +348,7 @@ class BowPlayer : public BassPlayer {
   // (setLevelRide: the ride as a ratio of the velocity now; each string's at its note's start; the bow's own fall of level
   // for a ride, measured: rideDrop)
   double rideR_ = 1, rideV0_[4] = {1, 1, 1, 1};
+  double sfzBite_ = -1;  // (sforzandoBite: the next stroke's bite's hardness, 0 .. 1; -1: none)
   // (sulNext: the planned keys waiting, by age in s; a slide under way on string slideS_: its time and length)
   struct Sul { int key = -1, s = -1; float slide = 0; double age = 1e9; };
   Sul sul_[8];

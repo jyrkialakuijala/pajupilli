@@ -134,7 +134,18 @@ A wind's support at piano (`PJ_LINE_SUPPORT`, 0.6): wherever the file rides a wi
 the middle the breath follows only that share of the fall and a gain gives the rest, the level the same. With the
 whole fall in the breath, the file's piano (CC 11 at 47, the breath's floor) was played starved: "a bit low on air";
 with 0.6, the top octaves 1-2.5 dB fuller at the same loudness: "much better with support" (the owner, 2026-12-14,
-Beethoven's First, II). 1: the whole fall in the breath, as before.
+Beethoven's First, II). 1: the whole fall in the breath, as before. The flute family (flute, piccolo, recorders,
+ocarina, end-blown) takes less, `PJ_LINE_SUPPORT_FLUTE` (0.85): with 0.6 the flute alone went 1.2 dB louder at the same
+ride (its gain does not give back all its breath's level), heard as "flute is getting a lot more volume". The reeds,
+single and double (clarinets, saxophones, oboes, bassoons), take more, `PJ_LINE_SUPPORT_REED` (0.5; the owner's choice). A bowed part
+gets support too, `PJ_BOW_SUPPORT` (0.85): below the middle the bow plays that share of the ride's fall.
+The ride's rise is taken quickly, its fall through the body (`PJ_LINE_RISE`, 0.01 s, against `PJ_LINE_BODY`'s
+0.05 s): a sforzando's air and bite come with the attack, not 40-60 ms after it.
+A bowed sforzando under the ride bites (martelé) whatever its ridden velocity (`PJ_SFZ_BITE`, 1): the section's
+sforzando keys had been landing eased in at 43-50. Heard with the reeds at 0.5: "both good", "perhaps reed is the
+best" (the owner, 2026-12-15). A part whose note rings away (piano, harp, timpani) plays its sforzando as the stroke
+alone, no gain over its attack (`PJ_SFZ_STROKE`, 1). `tools/sfzpitch.py` measures the pitch through a sforzando: within
+3.5 cents of the plain line after 120 ms for the eight instruments measured (Sforzando.md).
 
 ### A score video (`tools/scorevideo.py`)
 

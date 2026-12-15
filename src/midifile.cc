@@ -249,6 +249,7 @@ struct Event {
   bool stop = false;   // (a tubular bell's note-off: the felt fully down, a clashing harmony comes)
   int lyric = -1;      // (a note-on: its lyric syllable, an index into Song::lyrics; -1: none)
   float sfzLift = 0, sfzHold = 0, sfzTau = 0;  // (a note-on: the conductor's sforzando, dB over its body, s, s: src/sforzando.h)
+  bool sfzBite = false;  // (... a bowed part's, its level the ride's: the stroke bites, Performer::sforzandoBite)
 };
 
 // The pitch wheel's range as a file sets it, channel by channel (RPN 0, 0: CC 101 and 100 select it,
@@ -2975,6 +2976,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::vector<std::pair<long, std::pair<long, int>>> hold[16];  // (from, (to, level))
       for (size_t q = 0; q < order.size() && q < dir.sfz.size(); ++q) {
         const Direction::Sforzando& z = dir.sfz[q];
+        if (z.liftDb > 0 && z.breath) song.ev[spans[order[q]].on].sfzBite = true;  // (a bow's: its bite; winds ignore it)
         if (z.liftDb <= 0 || z.breath) continue;  // (a wind's: its breath's, the expression drawn again below)
         Event& on = song.ev[spans[order[q]].on];
         on.sfzLift = z.liftDb, on.sfzHold = z.hold, on.sfzTau = z.tau;
@@ -11131,6 +11133,14 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             p.dirGain = 1;
             continue;
           }
+          // (The ride's rise is taken at once, its fall through the body: a player gives a sforzando's or an accent's
+          // air or bite with the attack itself, the tongue's release, the bow's catch, and lets it go through the body.
+          // A rise through the same lag as a fall (PJ_LINE_BODY, 50 ms) reached the breath's peak 40-60 ms after the
+          // note had begun, the flute's 20 ms; PJ_LINE_RISE (0.01 s) the rise's own. Sforzando.md, step 2.)
+          static const double kRise = knob("PJ_LINE_RISE", 0.01);
+          const auto rideK = [](bool up, double dt, double body) {
+            return 1 - std::exp(-2 * dt / std::max(1e-3, up ? std::min(body, kRise) : body));
+          };
           if (dir.rideLined[ch] && holdsTone(*p.inst) && !p.plan && !p.hplan && !brassSectionInstrument(*p.inst)) {
             // (the file's own ride, a fader until now: its slow part in the breath or the bow as well, the fader's
             // own gain unchanged: only the colour is new; about 100, the usual)
@@ -11144,25 +11154,39 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                              nm == "slow-strings" || nm == "tremolo-strings" || nm == "pizzicato-strings")) {
               const double dt = double(kBlock) / kRate, want = std::clamp(40 * std::log10(std::max(0.02, chExpr[ch] * 127 / 100.0)), -40.0, 6.0) / 20;
               if (p.lineA < -1e8) p.lineA = p.lineB = want;
-              const double k = 1 - std::exp(-2 * dt / std::max(1e-3, kBody));
+              const double k = rideK(want > p.lineA, dt, kBody);
               p.lineA += k * (want - p.lineA);
               p.lineB += k * (p.lineA - p.lineB);
-              p.ens->all(&Performer::setLevelRide, 20 * p.lineB);
+              // (the bow's support at piano, as a wind's: under the usual level the bow plays PJ_BOW_SUPPORT (0.85) of
+              // the ride's fall, its own change of level given back by the model's gain (BowPlayer::setLevelRide):
+              // "it could also be needed for strings to have more support" (the owner, 2026-12-14))
+              static const double kBowSupport = knob("PJ_BOW_SUPPORT", 0.85);
+              p.ens->all(&Performer::setLevelRide, 20 * (p.lineB < 0 ? kBowSupport * p.lineB : p.lineB));
               p.ens->all(&Performer::setBreath, 0.0);
               p.dirGain = 1;
               continue;
             }
             const double dt = double(kBlock) / kRate, want = 0.5 + std::clamp(40 * std::log10(std::max(0.02, chExpr[ch] * 127 / 100.0)) / 20, -0.4, 0.3);
             if (p.lineA < -1e8) p.lineA = p.lineB = want;
-            const double k = 1 - std::exp(-2 * dt / std::max(1e-3, kBody));
+            const double k = rideK(want > p.lineA, dt, kBody);
             p.lineA += k * (want - p.lineA);
             p.lineB += k * (p.lineA - p.lineB);
             // (A player's support at piano: under the middle the breath follows the ride's fall by PJ_LINE_SUPPORT (0.6)
             // of it, the gain giving the rest, the level as the fader's. The whole fall in the breath played the file's
             // piano (CC 11 at 47: the breath's floor) starved, "low on air" (the owner, 2026-12-14, Beethoven's First,
             // II, its sforzandi falling there at once).)
-            static const double kSupport = knob("PJ_LINE_SUPPORT", 0.6);
-            const double lvB = p.lineB < 0.5 ? 0.5 + kSupport * (p.lineB - 0.5) : p.lineB;
+            // (The flutes' less, PJ_LINE_SUPPORT_FLUTE (0.85): an edge tone's jet, a duct's, a rim's; with 0.6 the
+            // flute alone went 1.2 dB louder at the same ride, its gain not giving back all its breath's level, and
+            // heard: "it feels like flute is getting a lot more volume" (the owner, 2026-12-14); the piccolo's
+            // sforzando is jet speed, not volume (Sforzando.md).)
+            // (The reeds' more, single and double (clarinets, saxophones, oboes, bassoons), PJ_LINE_SUPPORT_REED (0.5):
+            // the owner, 2026-12-14.)
+            static const double kSupport = knob("PJ_LINE_SUPPORT", 0.6), kSupportFlute = knob("PJ_LINE_SUPPORT_FLUTE", 0.85),
+                                kSupportReed = knob("PJ_LINE_SUPPORT_REED", 0.5);
+            const Kind fk = p.inst->kind;
+            const bool reed = fk == Kind::kDoubleReed || fk == Kind::kReed;
+            const double sup = fk == Kind::kFlute || fk == Kind::kDuct || fk == Kind::kEndBlown ? kSupportFlute : reed ? kSupportReed : kSupport;
+            const double lvB = p.lineB < 0.5 ? 0.5 + sup * (p.lineB - 0.5) : p.lineB;
             const LineMeans m = lineMeans(*p.inst, lvB, lineKey[ch]);
             static const double kDb = knob("PJ_LINE_UNITDB", 20);
             p.ens->all(&Performer::setBreath, m.breath);
@@ -11525,6 +11549,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           int vel = e.b;
           if (const Part& hp = it->second; hp.hairpinVel > 0 && ch != 9)  // (a floating part: its keys at one velocity, by its share)
             vel = std::clamp(int(std::lround(hp.hairpinVel + (1 - hp.hairpinShare) * (e.b - hp.hairpinVel))), 1, 127);
+          else if (e.sfzBite && ch != 9) {
+            // (A bowed sforzando under the ride: the key's level is the ride's, the bow's lagging behind it at the note's
+            // start (a sforzando's keys at 68 played at ~40, eased in); the stroke bites whatever the level (martele, the
+            // bow's own bite: BowPlayer::strike), its level the ride's. Sforzando.md, step 3. PJ_SFZ_BITE 0: as before.)
+            static const bool kSfzBite = knob("PJ_SFZ_BITE", 1) > 0;
+            if (kSfzBite) it->second.ens->all(&Performer::sforzandoBite, 0.5);
+          }
           else if (e.sfzLift > 0 && ch != 9) {
             // (A sforzando, the conductor's (src/sforzando.h), the player's to make: the key struck the lift over the
             // note's own velocity, as far as the instrument's velocity goes (its gain table, or General MIDI's 33.3 dB a
@@ -11550,10 +11581,19 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             bool bow = false;
             for (const char* nm : {"violin", "viola", "cello", "contrabass", "fiddle", "strings", "slow-strings", "tremolo-strings"}) bow |= std::strcmp(si.name, nm) == 0;
             const double f = 440 * std::pow(2.0, (pk - 69) / 12.0), x = (bow ? kBow : si.lip() ? kBrass : 1.0) * std::clamp(std::pow(262 / f, 0.25), 0.8, 1.5);
-            it->second.ens->sforzandoNext(std::pow(10.0, std::max(0.0, lift - got) / 20), e.sfzHold * x, e.sfzTau * x);
+            // (A part whose note rings away from its stroke (a piano, a harp, timpani, the plucked and struck): the
+            // sforzando is the stroke alone, the key at the lift as far as its velocity goes; no gain over the attack
+            // falling to a body, which shaped the ringing note's decay as a fader would, and no player can. Its drop is
+            // the ringing's own. Sforzando.md, step 5. PJ_SFZ_STROKE 0: the gain and the body as for a held tone.)
+            static const bool kStroke = knob("PJ_SFZ_STROKE", 1) > 0;
+            const bool sustains = std::strcmp(si.family, "bagpipe") == 0 || std::strcmp(si.family, "organ") == 0 || std::strcmp(si.family, "tonewheel") == 0;
+            const bool stroke = kStroke && !holdsTone(si) && !sustains;  // (an organ's, a bagpipe's tone does not ring away)
             static const bool kSfzLog = std::getenv("PJ_SFZ_LOG") != nullptr;
-            if (kSfzLog) std::fprintf(stderr, "  sfz play ch %2d key %3d: body %d key %d -> %d, lift %.1f dB, by the key %.1f, table %d\n", ch, pk, body, vel, va, lift, got, int(table));
-            it->second.ens->bodyNext(body);
+            if (kSfzLog) std::fprintf(stderr, "  sfz play ch %2d key %3d: body %d key %d -> %d, lift %.1f dB, by the key %.1f, table %d%s\n", ch, pk, body, vel, va, lift, got, int(table), stroke ? ", the stroke alone" : "");
+            if (!stroke) {
+              it->second.ens->sforzandoNext(std::pow(10.0, std::max(0.0, lift - got) / 20), e.sfzHold * x, e.sfzTau * x);
+              it->second.ens->bodyNext(body);
+            }
             vel = va;
           } else if (e.body > 0 && ch != 9) {  // (a held note's body: Direction::bodyVel; its course)
             if (e.course.on()) it->second.ens->bodyCourseNext(e.course);
