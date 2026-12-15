@@ -2130,13 +2130,23 @@ def strings():
     # (research/viola.md); its open strings, stopped notes to E6, harmonics to E7.
     import numpy as np
     from scipy.io import wavfile
-    cents, clar = [], []
+    # (in tune as heard: a held note's vibrato read over whole periods, its pitch weighted by the sound's loudness,
+    # power ^ 0.3 (tools/vibcentre.py; Iwamiya, Nishikawa & Kitamura 1984); the -note line's autocorrelation over its
+    # last 0.67 s, a part period and weighted by the power, read the E6's body resonance on its swing's upper side as
+    # +17 c where it is heard +2.5 (fix3/highvib.md); that reading shown beside it)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from vibcentre import analyse as vib_centre
+    cents, clar, acf = [], [], []
     for note in (50, 55, 62, 69, 76, 84, 88, 93):
-        r = run(['-inst', 'viola', '-note', str(note), '-secs', '2'])
-        c = re.search(r'\(([+-]?\d+) cents\) clarity ([0-9.]+)', r.stdout)
-        cents.append(int(c.group(1)) if c else 999)
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'n.wav')
+            r = run(['-inst', 'viola', '-note', str(note), '-secs', '2', '-o', wav])
+            c = re.search(r'\(([+-]?\d+) cents\) clarity ([0-9.]+)', r.stdout)
+            heard = vib_centre(wav, [(note, 0.0, 2.0, 90)])[0]['loud'] if c else 999
+        cents.append(round(float(heard), 1))
+        acf.append(int(c.group(1)) if c else 999)
         clar.append(float(c.group(2)) if c else 0)
-    check('viola: bowed notes in tune', max(abs(c) for c in cents) <= 10, f'cents {cents}')
+    check('viola: bowed notes in tune', max(abs(c) for c in cents) <= 10, f'cents as heard {cents} (autocorrelation {acf})')
     check('viola: bowed notes clear', min(clar) >= 0.7, f'clarity {clar}')
     # Its two main resonances as heard (a force on the bridge's foot, the open strings silent): the
     # air (A0) 2-4 semitones above the open G, the main wood resonance near F#4, each about a

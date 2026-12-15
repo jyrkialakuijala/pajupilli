@@ -446,6 +446,7 @@ class BowPlayer : public BassPlayer {
     double bow = 0, forcePk = 0, ease = 0, drift = 0, own = 0, stiff = 0, ringTone = 0, ringBend = 0, ringRise = 0.02;
     double rest = 0;  // (the roll's target past its reach, cents: PJ_RELEASE_BIASREST)
     double e0 = 0;  // (the first modes' energy as the bow left: the ring's level against it, PJ_RELEASE_VIBNARROW)
+    double cen = 0, cen1 = 0, cenP = 0, cenW = 0, cenAim = 0, cenMax = 0;  // (the hand's centre under the ring, PJ_RELEASE_CENTRE)
   };
   Release rel_[4];
   double ringOwn_[128] = {};  // (how the bridge and the body pulled each key's ring the last time it was let go, cents)
@@ -455,6 +456,12 @@ class BowPlayer : public BassPlayer {
   void releaseEase(int s, double force, double bdt);
   double releaseRing(int s, double own, double amp, double bdt);
   double ringNarrow(int s) const;
+  double ringCentre(int s, double own, double amp, double bdt);
+  // (the vibrato's turn timed to the note's end, PJ_RELEASE_VIBTIME: s to the planned lift (-1e9: not known), the speed's
+  // share now, the turn aimed at (the odometer's) and whether it is chosen yet)
+  double endIn_ = -1e9, vibSteer_ = 1, endAim_ = 0, endLate_ = 0;  // (endLate_: how late its lifts come, learned)
+  bool endAimed_ = false;
+  double vibEndSteer(double bdt);
   // A practised slur (src/slurs.h, read for the bow: the left hand's speed; the bow's speed,
   // pressure and place at the change; a crossing's overlap and the new string's pick-up).
   bool slurWay(int from, int to, int velocity, double sounded);
@@ -517,6 +524,10 @@ class BowPlayer : public BassPlayer {
   // (n, sum t, sum k, sum t^2, sum t k) and the string's count when last looked; the hand's last correction a string)
   double tone_[4] = {}, toneTo_[4] = {}, toneT_[4] = {}, toneAim_[4] = {}, toneAimN_[4] = {}, toneReg_[4][5] = {}, toneMem_[4] = {};
   double toneAimW_[4][4] = {};  // (the aim x t, x t^2, and t, t^2 summed: weighted as the ear hears, PJ_BOW_PITCH_EAR_MATCH)
+  // (PJ_BOW_PITCH_EAR_LOUD: the instrument's sound under the chin, its power a block eased ~4 ms, and each string's aim
+  // eased alike (the same lag); over the ear's window the aim x loudness x t, x t^2, the loudness x t, x t^2, the eased
+  // aim x t, x t^2)
+  double loudPow_ = 0, aimEased_[4] = {}, toneLoudW_[4][6] = {};
   double aimCents_[4] = {};
   int toneKey_[4] = {-1, -1, -1, -1};
   unsigned toneRel_[4] = {};
@@ -526,6 +537,7 @@ class BowPlayer : public BassPlayer {
   // counted and a line fitted through them, low and high: n, sum t, sum k, sum t^2, sum t k)
   int dsMover_ = -1, dsM_ = 1, dsN_ = 1;
   double dsG_ = 0, dsReg_[2][5] = {};
+  double dsLastRel_[2] = {}, dsIdx_[2] = {};  // (the second listen's last period counted and its count: PJ_DS_PURE_STEADY)
   unsigned dsRelLo_ = 0, dsRelHi_ = 0;
   bool dsListened_ = true;
   StopHand stop_;

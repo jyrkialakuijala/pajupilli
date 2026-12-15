@@ -1120,6 +1120,27 @@ wider in the higher registers, not in proportion). Now that ratio ^ `PJ_CELLO_VI
 as before): E5 ~+-27 c, D5 ~+-25 c from the same +-14 c in the first positions; the vibrato after the bow likewise.
 The violin's and the viola's are left as they were.
 
+**Where the ring is heard** (2026-12-14, after wobble's finding that the ring after the bow, ~0.15-0.3 s before the
+finger damps it, is shorter than a turn or two of the vibrato, so where the swing stood at the lift moved the short
+ring's heard centre). A short vibrato tone is heard at its loudness-weighted mean over time, its ending pulling it
+(d'Alessandro and Castellengo 1994), and string players fit the vibrato to the note's time: its rate rises ~15 % into
+a note's end, its cycles locked to the note's changes (Prame 1994; Desain, Honing, Aarts and Timmers 1999, the cellist
+and the violinist alike). Two things a player does, on the violin, the viola and the cello (the double bass only with
+its ear, `PJ_STRING_EAR_BASS`, as its roll): the hand swings on through the ring at its width while its middle eases
+(~40 ms, `PJ_RELEASE_CENTRE_LAG`, no step) to where the whole ring, as loud as it is heard, sits on the note
+(`PJ_RELEASE_CENTRE`, 1; 0: as before; at most 0.6 of the swing's width, a few cents); and a note whose length it
+knows (-play) is let go at the place of the turn where its ring falls evenly about the note: the turn timed over the
+note's last ~4 turns, at most 15 % quicker or 8 % slower, its own lifts' lateness learned (`PJ_RELEASE_VIBTIME`, 1; 0:
+as before). Measured (`tools/ringcentre.py -model`: 16 lifts a register at lengths that move the lift round the turn;
+the hand's pitch under the ring, loudness-weighted, against the note): the spread over the lifts 0.75-3.3 c (worst
+9.5 c, the violin's high notes) -> 0.06-0.73 c (worst 2.5 c); the radiated ring against the bowed note (dry, sympathy
+off) 7.0 -> 6.1 c over all lifts, the violin's high notes 11.5 -> 7.6 c; the rest is the bowed string's own draw, the
+roll and the body. A double stop's second listen (`PJ_DS_PURE_STEADY`, 1; 0: as before) now counts each string's
+periods as periods, a release one tuned period on from the last counted (an extra slip within half a period is not
+one, a missed release counts two): the violin's open D under F#4 left the hair 89-95 times in 0.3 s for its 88
+periods, read 2-8 % sharp and was never trusted, or, in a draw with fewer extra slips, misread by 10 c and moved the
+finger the wrong way; now read within 2 c, the pair at v72-v88 within 0.1-1.5 c of pure (was 1.4-2.4).
+
 `-inst orchestra-hit` (GM 56) scores
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key: woodwinds, brass,
 the string section of GM 49 (24 players in divisi), timpani, the gran cassa (`-inst concert-bass-drum`, a 34"

@@ -328,6 +328,8 @@ class Bass {
       for (int i = 0; i < n; ++i) re[d * n + i] = t.q[d][i] * t.w[d][i], im[d * n + i] = t.v[d][i], w[d * n + i] = t.w[d][i];
   }
   bool stopped(int s) const { return str_[s].stopped; }
+  // The finger's damping of a string let go (damp): its amplitude's decay rate (1/s), 0 while it is not damped.
+  double damping(int s) const { return str_[s].damping ? str_[s].dampRate : 0.0; }
   // The stopping finger pressed less (0: as stopped, firm; up to 0.9: as light as it still stops the string,
   // PJ_RELEASE_LHEASE): that share of its flesh's part of the stopped string's losses let go (tune). Retunes the string
   // when it changes.
