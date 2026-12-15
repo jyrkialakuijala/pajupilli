@@ -18,6 +18,91 @@ The panel:
 Each chapter brings its own guests (makers, a bow maker, reed makers, a cymbal smith, a bell founder, a piano and
 celesta tuner, repairers, a Tonmeister, a librarian, players born into the Viennese, French and German traditions).
 
+## Status of the corrections (paused 2026-12-15)
+
+The correction work on this review ran from 2026-12-12 to 2026-12-15. It is paused at the owner's request. Every
+change listed as done was heard by the owner as an A/B pair and approved. "Not done" means not taken up by this
+correction work; other sessions may have touched some of these items since, so check the code before starting one.
+Item numbers refer to each chapter's ranked list below.
+
+**Done (heard and approved)**
+
+- Round 1 (664211b, 9ce8c29; "all good as B"): orchestral string parts become sections (*The orchestra together*
+  #1, across #2); the brass section louder at ff than at mf (*Brass* #1, in part: the seats' row was fitted on plain
+  lips, see the open items); the horn's C#4 fingering (*Brass* #2, in part); a guessed tempo where the score has none,
+  K. 458's Adagio (*Together* #2, in part); the Christmas Oratorio's timpani taken from the track names (*Together* #4,
+  in part); round 2's shamisen low string, the Synth Voice's vowels and the 808 cowbell.
+- Round 2 (664211b; "All B were better"): the bassoon's A4-B4 (*Oboe, English horn and bassoon* #3, in part); the
+  English horn's F#5 start (*Oboe* #2, in part); the cello's E5 v120 whistle and G2 v80 start (*Cello* #2, in part);
+  the horn's slurs re-practised through C#4 (*Brass* #2); the Haydn minuet's tempo (*Together* #2); a hymn's
+  editor's note no longer sung; two seed collisions (kSectionHabits, kBowDoubleStops). The hand-made seeds of
+  across #9 (horn.cc, timpani.h) go through `streamSeed`.
+- Round 3 (1526701): the reeds' top notes voiced: saxophones to written F#6, oboe to F6, English horn to E6, clarinet
+  altissimo to C7 (*Flute, piccolo and clarinet* #1; *Oboe* #3, in part; across #3, in part); the clarinet's prime
+  at the sounding pitch; the saxophones' and English horn's starts (*Oboe* #2, in part); the contrabass's ff bow travel
+  at G1/F1/E1; the cello's high starts, D5 and the C5-E5 lines (*Cello* #2).
+- Round 4 (de089e2): the clarinet's C6 slurs and its keys 83-94 refitted (*Clarinet* #7-8, in part).
+- The bowed strings' intonation (de089e2, dc35be7, 21ce24d, 9d64c8c): the violin family's left hand at the release
+  (vibrato on, finger roll, bias); the player's ear trusting readings up to 50 c (the cello's loud D2 no longer 35 c
+  sharp); the tension rise spread bridge to peg and the bridge's give (*Violin and viola* #1, in part); the cello's
+  vibrato narrowed up the neck, E5 +-35 -> +-24 c (*Violin and viola* #2, for the cello); the ring after the bow on
+  the note's pitch whatever the vibrato's phase; the violin's double stop's second listen; the violin's and viola's
+  high notes tuned by the pitch as heard (the viola's E6 "+17 c" was the test's measuring; +2.5 c as heard).
+- Not from the review, done alongside: the double reeds' "du" and du-gu double tongue (29a18ef, the owner's own
+  playing notes, Baroque.md).
+
+**Built and left off by ear**
+
+- The violin's and viola's vibrato narrowed up the neck (`PJ_VIOLIN_VIB_POS`): "too narrow for my taste". Do not
+  narrow it again without asking.
+
+**Open: waiting for the owner's decision**
+
+- The v120 bow swings the low strings 1.5-1.7 times a real ff, the rest of the forte pitch rise (7-10 c would remain
+  with a real swing; narrowing costs 4-5 dB at ff). *Violin and viola* #1.
+- Bow economy (`PJ_BOW_SAVE`) with arm weight (*Violin and viola* #4); sul G / sul D; staggered bowing.
+- The brass section's lips: another session made the seats' lips not plain, and the velocity row approved in round 1
+  was fitted on plain lips; it needs a refit if that default stays.
+
+**Open: known faults found during the work, not yet fixed**
+
+- Strings: the violin's C#7/D#7 and the viola's F6/G6 5-7 c flat with almost no vibrato; the contrabass's B2 read an
+  octave off in the in-tune test and G1 lost at bow changes; the cello body's 442.6 Hz and 169 Hz modes ringing at
+  their own pitch after the bow (the body is approved by ear); the "elastic bow stage 1" test; the violin's "louder
+  is brighter" test at its limit.
+- Reeds: the oboe's C6 cracks after Bb5 (no Bb5-C6 slur practised) and its F6 falls after a rest; the soprano sax's
+  C5->C4 slurred at v90-100 and its F#6 not found; the English horn's F6 not found; the baritone's 17 tongued
+  intervals and D#2 v30/v40 starts at 129 ms; the other saxes' bottom notes about +12 c in the bore; the bassoon's
+  C5-E5 and E3 ff.
+
+**Not done**
+
+- *Across the chapters*: #1 dynamics by the instrument rather than a fader (flute, oboe, bassoon, horn and tuba past
+  mf, tubular bells, glockenspiel, xylophone; `-play`'s high-median velocity scaling); #5 vibrato by school; #6 the
+  score's words (rit, pizz., arco, sord.) and the vocal track names; #7 seating and concert pitch (443, 415); #8 the
+  missing instruments (tam-tam, clash and suspended cymbals, concert snare, open bass drum, stopped horn, straight
+  mute, Oehler and A clarinets, double horn, Viennese oboe and horn).
+- *Violin and viola*: #3 the bow's drive above 7 kHz; #5 the vibrato's 10-14 dB tremolo; #6 the real viola as a
+  choice; #7 the viola's Eb3 octave and the open E's balance; #8 the bow change's +20 c tail; #9 the top octave's
+  bridge hill; #10 Bb6/B6 and Eb6-F6; #11 fingerings by phrase; #12 the bow's physics; #13 the fiddle's idioms.
+- *Cello, double bass, harp and section*: #1 the section bass anti-phase in mono; #3 the contrabass's E/A family
+  evenness (only the ff bow travel was done); #4 the hall's low colouring; #5 seating; #6 section sizes and ranges;
+  #7 the contrabass's vibrato by style; #8 the cello's high long notes (partly helped by the intonation work, not
+  re-measured against this item); #9 the cello's velocity steps; #10 the harp's bottom and ff; #11 section intonation.
+- *Flute, piccolo and clarinet*: #2-6 and #9-13 (throat Bb, the flute's low spectrum, dynamics by breath, flute
+  vibrato, ff whole notes, piccolo, Oehler clarinets, expressive intonation, `-scale`, extended techniques).
+- *Oboe, English horn and bassoon*: #1 reed dynamics; #3 the bassoon's tenor F#4-E5 (only A4-B4 done); #4-11 (the
+  bassoon's formant, vibrato by school, wide-leap slurs, bell lip and bulb, the bassoon's band, reed contact, duduk
+  and shawm, period variants).
+- *Brass*: #3-13 (horn and tuba ff, vibrato by school, stopped horn and mutes, the horn's low octave, the tuba's low
+  entries, trombone glissando, low register and top, the horn's rip, German instruments, life in held notes).
+- *Timpani, percussion and keyboards*: all of #1-12.
+- *The orchestra together*: #3 seats on one stage; #4 the BWV/HWV style and vocal names (only the timpani name done);
+  #5-12 (unisons equal, phrase-final tempo, concert pitch, a narrower hall, a shared time feel, relative dynamics,
+  score details, a stalls seat).
+- *Round 2* chapters (pianos, organs, free reeds, guitars, basses and the rest): only the three items named in round 1
+  were taken up.
+
 ## Across the chapters: what the panel would fix first
 
 1. **Dynamics as a fader, not as the instrument** (flute, oboe, bassoon; horn and tuba past mf; tubular bells 12 dB;
