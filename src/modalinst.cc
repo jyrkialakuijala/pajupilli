@@ -1,4 +1,5 @@
 #include <array>
+#include "plate.h"
 #include "modalinst.h"
 
 #include <algorithm>
@@ -446,7 +447,7 @@ std::string revCymbalCache(double fs) {
   const char* home = std::getenv("HOME");
   struct stat st;
   if (knob("PJ_NOCALCACHE", 0) != 0 || !home || stat("/proc/self/exe", &st) != 0) return "";
-  std::string key = std::to_string(st.st_size) + "/" + std::to_string(st.st_mtime) + "/" + std::to_string(fs);
+  std::string key = binaryIdentity() + "/" + std::to_string(fs);
   std::vector<std::string> env;
   for (char** e = environ; *e; ++e)
     if (std::strncmp(*e, "PJ_", 3) == 0) {

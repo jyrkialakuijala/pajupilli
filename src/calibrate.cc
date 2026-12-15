@@ -1,3 +1,4 @@
+#include "plate.h"
 #include "calibrate.h"
 #include "saxwall.h"
 #include "lipcontact.h"
@@ -1845,8 +1846,7 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
   auto mix = [&h](const void* d, size_t n) {
     for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(d)[i]) * 1099511628211ull;
   };
-  mix(&st.st_size, sizeof st.st_size);
-  mix(&st.st_mtime, sizeof st.st_mtime);
+  mix(binaryIdentity().data(), binaryIdentity().size());
   std::vector<std::string> env;
   for (char** e = environ; *e; ++e)
     if (std::strncmp(*e, "PJ_", 3) == 0) {

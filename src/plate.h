@@ -35,6 +35,11 @@ bool loadBuildCache(const char* kind, const std::string& key, std::string* blob)
 void storeBuildCache(const char* kind, const std::string& key, const std::string& blob);
 // Every PJ_ knob set in the environment, sorted, as a part of such a key: for a build that reads knobs of its own
 // (all of them, but those that cannot touch a model: the threads, the logs, the timers, the file's tempo).
+// This binary, for the caches of what it computes (~/.cache/pajupilli): the linker's build ID, a hash of the
+// program's contents, so that the same program linked again, touched, or built in another tree finds its caches;
+// its size and time where there is no build ID (they told every new link apart, the same program's too: a
+// rebuild cost an orchestral piece's first render 107 s of calibration). Empty when unknown: the disk is not used.
+const std::string& binaryIdentity();
 std::string knobsKey();
 // (their bytes: numbers and vectors of numbers in turn)
 struct BlobOut {

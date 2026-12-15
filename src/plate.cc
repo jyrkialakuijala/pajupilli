@@ -2,6 +2,8 @@
 #include "rng.h"
 #include "vmath.h"
 
+#include <elf.h>
+#include <link.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -28,15 +30,7 @@ std::map<std::string, std::string>& memCache() {
   static std::map<std::string, std::string> m;
   return m;
 }
-// (this binary: its size and time; empty when unknown, the disk not used)
-const std::string& binaryId() {
-  static const std::string id = [] {
-    struct stat st;
-    if (stat("/proc/self/exe", &st) != 0) return std::string();
-    return std::to_string(st.st_size) + "/" + std::to_string(st.st_mtime);
-  }();
-  return id;
-}
+const std::string& binaryId() { return binaryIdentity(); }
 std::string cachePath(const char* kind, const std::string& key) {
   const char* home = std::getenv("HOME");
   if (const char* v = std::getenv("PJ_NOCALCACHE"); (v && *v && std::atof(v) != 0) || !home || binaryId().empty()) return "";
@@ -49,6 +43,49 @@ std::string cachePath(const char* kind, const std::string& key) {
 }
 const char kMagic[8] = {'p', 'j', 't', 'a', 'b', 'l', 'e', '1'};
 }  // namespace
+
+const std::string& binaryIdentity() {
+  static const std::string id = [] {
+    // The linker's build ID (.note.gnu.build-id, a hash of the program's contents), found in the running
+    // program's own note segments.
+    std::string hex;
+    dl_iterate_phdr(
+        [](struct dl_phdr_info* info, size_t, void* out) {
+          for (int i = 0; i < info->dlpi_phnum; ++i) {
+            const ElfW(Phdr)& ph = info->dlpi_phdr[i];
+            if (ph.p_type != PT_NOTE) continue;
+            const char* p = reinterpret_cast<const char*>(info->dlpi_addr + ph.p_vaddr);
+            const char* end = p + ph.p_memsz;
+            const size_t align = ph.p_align == 8 ? 8 : 4;
+            auto up = [align](size_t v) { return (v + align - 1) / align * align; };
+            while (p + sizeof(ElfW(Nhdr)) <= end) {
+              ElfW(Nhdr) nh;
+              std::memcpy(&nh, p, sizeof nh);
+              const char* name = p + sizeof nh;
+              const char* desc = name + up(nh.n_namesz);
+              if (desc + nh.n_descsz > end) break;
+              if (nh.n_type == NT_GNU_BUILD_ID && nh.n_namesz == 4 && std::memcmp(name, "GNU", 4) == 0 && nh.n_descsz > 0) {
+                std::string& h = *static_cast<std::string*>(out);
+                char two[3];
+                for (unsigned k = 0; k < nh.n_descsz; ++k) {
+                  std::snprintf(two, sizeof two, "%02x", static_cast<unsigned char>(desc[k]));
+                  h += two;
+                }
+                return 1;
+              }
+              p = desc + up(nh.n_descsz);
+            }
+          }
+          return 1;  // (the first entry is the program itself: the libraries after it are not looked at)
+        },
+        &hex);
+    if (!hex.empty()) return "id/" + hex;
+    struct stat st;
+    if (stat("/proc/self/exe", &st) != 0) return std::string();
+    return std::to_string(st.st_size) + "/" + std::to_string(st.st_mtime);
+  }();
+  return id;
+}
 
 bool loadBuildCache(const char* kind, const std::string& key, std::string* blob) {
   const std::string full = std::string(kind) + "\n" + binaryId() + "\n" + key;

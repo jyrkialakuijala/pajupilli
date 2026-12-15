@@ -1,3 +1,4 @@
+#include "plate.h"
 #include "organ.h"
 #include "kerneltime.h"
 #include "compass.h"
@@ -1717,8 +1718,7 @@ static std::string organCachePath(const char* inst) {
   auto mix = [&h](const void* d, size_t n) {
     for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(d)[i]) * 1099511628211ull;
   };
-  mix(&st.st_size, sizeof st.st_size);
-  mix(&st.st_mtime, sizeof st.st_mtime);
+  mix(binaryIdentity().data(), binaryIdentity().size());
   mix(&gDisposition, sizeof gDisposition);
   mix(&gTemperament, sizeof gTemperament);
   if (tunedToMaqam()) mix(keyTuning().cents, sizeof keyTuning().cents);
