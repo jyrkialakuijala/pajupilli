@@ -40,6 +40,10 @@ struct HandStroke {
   double thumb = 0, melody = 0;  // dB
   bool chop = false;        // the stroke's end by the palm (PJ_GUITAR_CHOP): the heel lands on the strings as its keys are let go
   double ahead = 0;         // s its keys come early in -play, for its centre to land on the beat (strumAhead; 0: the first string on it)
+  // Flamenco (flamencoPiece()): the stroke a finger's flick out of the hand (rasgueado; 0 none, 1 e, 2 a, 3 m, 4 i, 5 i
+  // coming back up, 6 the thumb), and a golpe with it (the ring finger's tap on the top, dB re a mezzo-forte one; -100 none).
+  int rasg = 0;
+  double golpe = -100;
 };
 struct HandPlan {
   std::vector<HandStroke> strokes;  // by onset

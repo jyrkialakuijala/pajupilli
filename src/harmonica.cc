@@ -487,6 +487,19 @@ void HarmonicaPlayer::applyBreath() {
   // (... but not past what the reeds stand: a bend's push on a loud note went over 3.1 kPa and B4 at
   // velocity 124, bent, choked to -84 dB. Over the map's top, 2.7 kPa, the player holds back, the breath
   // bending softly to 2.95 kPa at most; the plain notes never reach it. PJ_HARP_PCAP 0: as before.)
+  // A soft note from silence speaks at once (OrchestraReview, keyboards 13: A4 at v30 reached -3 dB of its held level
+  // only in 355 ms, the reed growing slowly near its threshold): the player sets the reed going with the breath of
+  // velocity PJ_HARP_ONSET_VEL (80; 64 reached -3 dB in 166 ms, 95 bloomed 6 dB over the held level) for PJ_HARP_ONSET_MS (40) ms and lets it down to the soft one over
+  // PJ_HARP_ONSET_EASE_MS (80) with a raised cosine; louder notes as before. PJ_HARP_ONSET_VEL=0: not.
+  {
+    static const double kOnVel = knob("PJ_HARP_ONSET_VEL", 80), kOnMs = knob("PJ_HARP_ONSET_MS", 40) * 1e-3, kOnEase = knob("PJ_HARP_ONSET_EASE_MS", 80) * 1e-3;
+    const double u = now_ - startAt_;
+    const double w = u < kOnMs ? 1.0 : u < kOnMs + kOnEase ? 0.5 + 0.5 * std::cos(M_PI * (u - kOnMs) / kOnEase) : 0.0;
+    if (kOnVel > 0 && w > 0) {
+      const double floor = pressure(int(kOnVel)) * p / pressure(int(v));  // (the bend's and the scoop's push kept)
+      if (floor > p) p += w * (floor - p);
+    }
+  }
   static const double kCap = knob("PJ_HARP_PCAP", 1);
   if (kCap > 0 && p > 2700) p = 2700 + 250 * std::tanh((p - 2700) / 250);
   m_.setThroat(kVibP * vib_);
@@ -515,6 +528,7 @@ void HarmonicaPlayer::noteOn(int midi, int velocity) {
   vel_ = velocity;
   blowing_ = true;
   noteOnAt_ = now_;
+  if (attack) startAt_ = now_;
   endBreath_ = false;
   // The tongue: a hard key builds the breath behind it and lets go; a soft one is a breath attack.
   const double v = velocity / 127.0;

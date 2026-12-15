@@ -919,7 +919,9 @@ double temperamentOf(OrganTemperament temperament, int key) {
   const double kirnberger[12] = {-S / 4, -S / 4, -S / 4, -S / 4, 0, 0, -(P - S), 0, 0, 0, 0, 0};
   const double neidhardt[12] = {-P / 6, -P / 6, -P / 6, -P / 12, 0, -P / 12, -P / 12, -P / 12, 0, -P / 12, -P / 12, 0};
   const double lehman[12] = {-P / 6, -P / 6, -P / 6, -P / 6, 0, 0, 0, -P / 12, -P / 12, -P / 12, P / 12, -P / 6};
-  const double* d = temperament == kKirnberger3 ? kirnberger : temperament == kNeidhardt ? neidhardt : lehman;
+  // (Werckmeister III, 1691: C-G, G-D, D-A and B-F# narrowed by a quarter of the Pythagorean comma, the rest pure: C-E 390 c)
+  const double werckmeister3[12] = {-P / 4, -P / 4, -P / 4, 0, 0, -P / 4, 0, 0, 0, 0, 0, 0};
+  const double* d = temperament == kKirnberger3 ? kirnberger : temperament == kNeidhardt ? neidhardt : temperament == kWerckmeister3 ? werckmeister3 : lehman;
   auto at = [&](int target) {  // (up the circle from C to this pitch class: against equal)
     double c = 0;
     for (int i = 0, q = 0; q != target; ++i, q = (q + 7) % 12) c += kPure + d[i] - 700;
@@ -1441,6 +1443,22 @@ PipeVoicing voicing(Family f, double hz, Voice voice = Voice::kNone) {
     v.edgeDrive = knob("PJ_JET_EDGEDRIVE", 0.5);
     v.slowGain = knob("PJ_JET_SLOWGAIN", 0.5);
     v.slowGrow = knob("PJ_JET_SLOWGROW", 0.5);
+  }
+  // The treble's speech (OrchestraReview, keyboards 13: C5 and C6 spoke with no 3-10 kHz transient, -0.5 dB under
+  // their steady tone in the first 60 ms): a small pipe's mouth is narrower, its jet's eddies quicker (their
+  // frequency ~ the jet's speed over the mouth's height), its tone locking sooner: its puff reaches higher, the
+  // corner from 3.06 kHz at C4 up as (f / 262 Hz)^PJ_ORGAN_PUFFHZ_EXP (0.75; C5 5.1 kHz, C6 8.7), louder by up to
+  // x PJ_ORGAN_PUFF_TREBLE (6.3, +16 dB: the owner, 2026-12-15, of x 10: "puff is too much ... this amount of puff
+  // would indicate maximal exposure ... perhaps 4 db less puff would be ok"; each pipe's puff is aimed its own way,
+  // PJ_ORGAN_PUFFLOBE; x 5, 8, 12 filled C5's first 20 ms in 3-10 kHz from -10 to -7, -5, -2 dB under the steady tone, never over it) and shorter, PJ_ORGAN_PUFF_TREBLE_S (0.025) s at most, both whole from C5 (by the
+  // octave's log from C4). (The voicing's puff was the middle's: x 1, 3 and 15 at C5 gave -0.5, +0.5 and +6 dB in
+  // 3-10 kHz over the steady tone, the last ringing +3 dB for 0.1 s.) PJ_ORGAN_PUFF_TREBLE=1, _S=0, EXP=0: as before.
+  if (hz > 262) {
+    static const double kPuffExp = knob("PJ_ORGAN_PUFFHZ_EXP", 0.75), kPuffTreble = knob("PJ_ORGAN_PUFF_TREBLE", 6.3), kPuffS = knob("PJ_ORGAN_PUFF_TREBLE_S", 0.025);
+    const double w = std::clamp(std::log2(hz / 262), 0.0, 1.0);
+    if (kPuffExp > 0) v.puffHz = 3060 * std::pow(hz / 262, kPuffExp);
+    v.puff *= 1 + w * (kPuffTreble - 1);
+    if (kPuffS > 0) v.puffTime = std::min(v.puffTime, (1 - w) * v.puffTime + w * kPuffS);
   }
   // The wind's pitch: a flue ~0.5 c flat per 1 % of sag (research §4a.3: the
   // full organ's ~8 % sag, ~4 c, as the user chose).
@@ -2103,6 +2121,7 @@ const struct { const char* name; OrganTemperament t; const char* shown; } kTunin
     {"kirnberger3", kKirnberger3, "Kirnberger III"},
     {"neidhardt", kNeidhardt, "Neidhardt 1724, for a large town"},
     {"lehman", kLehman, "Lehman's Bach tuning"},
+    {"werckmeister3", kWerckmeister3, "Werckmeister III (1691)"},
 };
 }  // namespace
 bool organTuningByName(const std::string& name, OrganTemperament& t) {

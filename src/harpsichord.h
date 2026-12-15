@@ -43,9 +43,10 @@ PianoDesign harpsichordDesign();
 
 // The player. The registers: `harpsichord` 8' + 8' (General MIDI's), `-8` the
 // back 8' alone, `-full` 16' 8' 8' 4'; PJ_HPSI_STOPS (e.g. "16,8,4") says
-// otherwise. The sustain pedal is a register pedal, as the revival
-// instruments had: down, it adds the 16' and the 4' to what is drawn (they
-// take hold at the next pluck). Keys outside F1 .. F6 are folded in by octaves.
+// otherwise. The sustain pedal: none by default, as a period harpsichord has none (a file's CC 64 is a
+// pianist's pedalling, and it drew the 16' and the 4' in the middle of a piece: OrchestraReview, keyboards
+// 12); PJ_HPSI_PEDAL=1: a register pedal, as the revival instruments had: down, it adds the 16' and the 4'
+// to what is drawn (they take hold at the next pluck). Keys outside F1 .. F6 are folded in by octaves.
 class HarpsichordPlayer : public Performer {
  public:
   static constexpr int kChoirs = 4, kKeys = 61, kLow = 29;  // choirs: 8' back, 8' front, 4', 16'
@@ -57,10 +58,11 @@ class HarpsichordPlayer : public Performer {
   void seed(unsigned) override {}
 
  private:
+  bool buff_[kChoirs] = {};  // (a row with the buff (lute) stop on: its felt resting on the strings by the nut)
   int keyOf(int midi) const;
   PianoModel& m_;
   bool on_[kChoirs] = {true, true, false, false};
-  struct Due { double in; int key; double speed; };
+  struct Due { double in; int key; double speed; bool buff = false; };
   std::vector<Due> due_;  // jacks on their way up
 };
 

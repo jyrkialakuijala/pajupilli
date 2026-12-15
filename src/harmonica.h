@@ -160,6 +160,7 @@ class HarmonicaPlayer : public Performer {
   int vel_ = 80;
   bool breathing_ = false, tongued_ = false;
   double offAt_ = -1e9, onAt_ = -1e9, noteOnAt_ = -1e9;
+  double startAt_ = -1e9;  // (a note from silence began: its onset's breath, applyBreath)
   double scoop_ = 0;           // the attack's bend (semitones, decaying)
   double tractCorr_ = 0.04;    // the tract's tuning above the bent pitch (log), set by ear
   double handOpenAt_ = -1;     // when the hands open on this note (s after its start; -1: not)

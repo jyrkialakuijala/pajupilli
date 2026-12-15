@@ -160,6 +160,9 @@ struct GuitarSpec {
   // much under the spec's, so that such a note, its attack over, sounds at its pitch; a harder one starts sharp and glides
   // down to it, a softer one sounds a little flat.
   double stretchTuned[6] = {0, 0, 0, 0, 0, 0};
+  // Or the player's stroke itself (m: the fundamental's swing at the string's middle that he tunes by, its attack over; 0: none):
+  // stretchTuned is then worked out when the guitar is made, at the strings' tensions then (an open tuning retuned by ear).
+  double stretchMm = 0;
 };
 GuitarSpec classicalGuitar();  // with the PJ_GUITAR_* knobs
 GuitarSpec electricGuitar(const char* name);  // "clean-guitar": a three-pickup solid-body
@@ -290,6 +293,9 @@ class Guitar {
   void kick(float v) { str_[0].v[0][0] += v; str_[0].active = true; asleep_ = false; }
   // (tests, Tube::testClick: an impulse towards the top at the bridge, in the next step)
   void bodyClick(float impulse) { bodyClick_ += impulse; asleep_ = false; }
+  // The golpe (flamenco; OrchestraReview, guitars 7): a finger's tap on the top by the bridge (on the golpeador), `impulse`
+  // N s into the top as a half sine over `secs` (the ring finger's flesh pad and nail on the plate: ~2.5-3.5 ms).
+  void tap(double impulse, double secs) { tapImp_ = impulse; tapT_ = secs > 2e-4 ? secs : 2e-4; tapAt_ = 0; asleep_ = false; }
   int nanResets() const { return nanResets_; }
   double frequency(int s) const;  // as stopped now
   // The fretless's left hand (GuitarSpec::board; any guitar can): string s stopped `semis`
@@ -418,6 +424,7 @@ class Guitar {
   float clickB0_ = 0, clickA1_ = 0, clickA2_ = 0;
   bool asleep_ = true;
   float bodyClick_ = 0;  // (Guitar::bodyClick: N s)
+  double tapImp_ = 0, tapT_ = 0, tapAt_ = 1e9;  // (Guitar::tap: N s, s, s into it)
   int quiet_ = 0;
   int nanResets_ = 0;
   static constexpr double kPlant_ = 0.005, kFlesh_ = 0.0022, kNail_ = 0.0005;  // s: the finger's rise; its two slips

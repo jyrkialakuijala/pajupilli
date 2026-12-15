@@ -2388,7 +2388,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         }
         // (the snare's own circling brush, and a swirl the file holds, stop there too: any band, any kit)
         SongClock::get().brushEnd = cut;
-        std::fprintf(stderr, "  (the brushes: the final note at %.1f s; no brush swirls from %.1f s)\n", final, cut);
+        // (said only where a drum plays: an organ's or a choir's log has no brushes to stop; OrchestraReview, keyboards 13)
+        if (std::any_of(notes.begin(), notes.end(), [](const DrumPlanNote& nn) { return nn.drum; }))
+          std::fprintf(stderr, "  (the brushes: the final note at %.1f s; no brush swirls from %.1f s)\n", final, cut);
       }
       if (final > 0 && drummer) {
         const double bar = 4 * (song.tempo.empty() ? 0.5 : song.tempo.back().len);
@@ -3081,6 +3083,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     ampedPiece() = dir.amped;
     pieceEra() = dir.jazz || dir.amped ? 4 : dir.style == Direction::kBaroque ? 1 : dir.style == Direction::kRomantic ? 3 : dir.style == Direction::kClassical ? 2 : 0;
     rotaryRoom() = dir.sparse || dir.ballad;
+    balladPiece() = dir.ballad;
+    flamencoPiece() = dir.flamenco;
+    tangoPiece() = dir.tango;
     std::fprintf(stderr, "  (the director: %s)\n", dir.jazzWhy.c_str());
     // The maqam and the iqa' (src/maqam.h, src/iqa.h): the whole band's tuning, set before any
     // instrument is built or calibrated; its rhythm, for the players of the percussion.
@@ -3433,6 +3438,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         dir.cues.push_back(v);
         ++planned;
       }
+      if (planned > 0)  // (none planned, an organ's or a piano's piece: not said)
       std::fprintf(stderr, "  the director's vibrato and phrase ends: planned for every part's notes (%d)%s\n", planned,
                    dir.acts ? "" : dir.self ? ", the winds' read lines their whole reading" : ", only that");
     }
@@ -8562,6 +8568,56 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     std::fprintf(stderr, "  guitar  %2d: %s: %s\n", ch + 1, p.inst->name, plan.summary.c_str());
     handPlans[id] = std::move(plan);
+  }
+  // Tango's arrastre (OrchestraReview, keyboards 5): the bandoneón drags into a bar's first beat, its chord begun half a
+  // beat early (0.1 .. 0.2 s) soft and swelled into the beat by the bellows (AccordionPlayer), on every other bar's
+  // downbeat chord of three keys or more; a key of the channel let go within that time before is let go just before
+  // it. PJ_TANGO_DRAG=0: not.
+  tangoDrags().clear();
+  if (tangoPiece() && knob("PJ_TANGO_DRAG", 1) > 0 && !song.tempo.empty() && song.div > 0) {
+    const double barBeats = song.barTicks > 0 ? std::max(1.0, double(song.barTicks) / song.div) : 4.0;
+    int moved = 0;
+    for (auto& [id, p] : parts) {
+      if (id % 128 != 23 || id / 128 == 9) continue;
+      const int ch = id / 128;
+      // (the channel's chords: note-ons within 30 ms of each other)
+      std::vector<std::vector<size_t>> chords;
+      for (size_t i = 0; i < song.ev.size(); ++i) {
+        const Event& e = song.ev[i];
+        if ((e.status & 15) != ch || (e.status & 0xf0) != 0x90 || e.b == 0 || e.skip) continue;
+        if (!chords.empty() && e.t - song.ev[chords.back()[0]].t < 0.03) chords.back().push_back(i);
+        else chords.push_back({i});
+      }
+      int lastBar = -1000, dragged = -1000;
+      for (const std::vector<size_t>& c : chords) {
+        const Event& e0 = song.ev[c[0]];
+        const double b = double(e0.tick) / song.div, inBar = b - barBeats * std::floor(b / barBeats + 1e-6);
+        const int bar = int(std::floor(b / barBeats + 1e-6));
+        if (c.size() < 3 || inBar > 0.02 || bar == lastBar) continue;
+        lastBar = bar;
+        if (bar - dragged < 2) continue;
+        size_t k = 0;
+        while (k + 1 < song.tempo.size() && song.tempo[k + 1].t <= e0.t) ++k;
+        const double d = std::clamp(0.5 * song.tempo[k].len, 0.1, 0.2), was = e0.t, t = was - d;
+        if (t < 0.05) continue;
+        dragged = bar;
+        for (size_t at : c) {
+          for (size_t i = at; i-- > 0 && song.ev[i].t >= t - 0.001;) {
+            Event& o = song.ev[i];
+            if ((o.status & 15) == ch && o.a == song.ev[at].a && ((o.status & 0xf0) == 0x80 || ((o.status & 0xf0) == 0x90 && o.b == 0)))
+              o.t = std::max(0.0, t - 0.001);
+          }
+          song.ev[at].t = t;
+        }
+        tangoDrags().push_back({t, d});
+        ++moved;
+      }
+    }
+    if (moved) {
+      std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+      std::sort(tangoDrags().begin(), tangoDrags().end());
+      std::fprintf(stderr, "  (tango: %d arrastres, the chords swelled into the bar's first beat)\n", moved);
+    }
   }
   // The drums of a jazz set (a brush or jazz kit, jazz, a piano and an upright bass) with a grand
   // in the room (the owner, 2026-11-29: "the drums are too closely mic'ed in comparison to the

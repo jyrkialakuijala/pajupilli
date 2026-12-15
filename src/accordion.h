@@ -146,6 +146,10 @@ class AccordionPlayer : public Performer {
   int vel_ = 80;
   int bodyVel_ = 0;        // (a held part's accent the attack's, bodyNext: the arm eases to this after it)
   double bodyIn_ = -1;     // (... in so many s)
+  // Tango's marcato (tangoPiece()): the arm's pressure x armX_ (the push, the drag), let down to x marcatoP_ in so many
+  // s (marcatoIn_, over marcatoTau_), its keys let go in so many s (marcatoKeys_).
+  double marcatoIn_ = -1, marcatoTau_ = 0.04, marcatoP_ = 1, armX_ = 1, dragLeft_ = -1, dragLen_ = 0, dragFrom_ = 1, pushX_ = 1, pushS_ = 0, marcatoOff_ = -1, marcatoAt_ = -1e9, keyAt_[128] = {};
+  bool marcatoKeys_[128] = {};
   int keyVel_[128] = {};  // (each held key's velocity)
   void easeArm();
   double travel_ = 0, travelMax_ = 3.5, lastOff_ = -1e9;

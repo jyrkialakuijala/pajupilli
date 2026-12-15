@@ -1,3 +1,4 @@
+#include "director.h"
 #include "guitarinst.h"
 #include "compass.h"
 #include "heard.h"
@@ -40,7 +41,17 @@ namespace {
 GuitarSpec specFor(const Instrument& inst) {
   if (std::strcmp(inst.name, "steel-guitar") == 0) return steelGuitar();
   if (jazzGuitarInstrument(inst)) return jazzGuitar();
-  return std::strcmp(inst.name, "nylon-guitar") == 0 ? classicalGuitar() : electricGuitar(inst.name);
+  if (std::strcmp(inst.name, "nylon-guitar") != 0) return electricGuitar(inst.name);
+  GuitarSpec g = classicalGuitar();
+  if (flamencoPiece() && knob("PJ_FLAMENCO_BODY", 1) > 0) {
+    // The flamenco guitar (OrchestraReview, guitars 7): cypress back and sides and a thinner spruce top, a lower bridge
+    // and action: a lighter box above the air mode (its plates x0.75 under the bridge: more of the string's pull taken
+    // and given out at once), the notes shorter (the strings' losses x1.25), the attack drier and brighter. (Its buzz on
+    // the frets, the low action's, not yet: GuitarSpec::fretContact costs.)
+    for (size_t i = 1; i < g.body.size(); ++i) g.body[i].mass *= 0.75;
+    for (GuitarString& st : g.str) { st.loss0 *= 1.25; st.loss1 *= 1.25; }
+  }
+  return g;
 }
 }  // namespace
 
@@ -1045,8 +1056,14 @@ void GuitarPlayer::play() {
       // nail's edge in about 0.15 ms at a mezzo-forte, quicker the faster the finger (the slide's length over its speed,
       // ~v^-0.5), not the 0.5 ms that held every partial above ~1.5 kHz down (the 3.15 kHz band of E3 at v90 -48 dB under
       // the peak; the steel guitar's bare finger 0.11 ms). The flesh's slip stays. PJ_NYLON_NAILSLIP=1: as before.
-      static const double kNylonSlip = knob("PJ_NYLON_NAILSLIP", 0.3);
-      if (!electric_ && !steel_) hand.edge = kNylonSlip * std::clamp(std::pow(v / 0.7, -0.5), 0.75, 1.5);
+      // The owner (2026-12-14): "both A and B are valid and show the ranges": the old release's colour at velocity 40 and
+      // below, the quick one's at 100 and above, and between them a mix, 65 % of the quick one round 70 (PJ_NYLON_EDGEMIX),
+      // the release times mixed.
+      static const double kNylonSlip = knob("PJ_NYLON_NAILSLIP", 0.3), kEdgeMix = std::clamp(knob("PJ_NYLON_EDGEMIX", 0.65), 0.0, 1.0);
+      if (!electric_ && !steel_) {
+        const double vel = 127 * v, w = vel <= 70 ? kEdgeMix * std::clamp((vel - 40) / 30, 0.0, 1.0) : kEdgeMix + (1 - kEdgeMix) * std::clamp((vel - 70) / 30, 0.0, 1.0);
+        hand.edge = 1 - w + w * kNylonSlip * std::clamp(std::pow(v / 0.7, -0.5), 0.75, 1.5);
+      }
       fingerAgo_[fing] = 0;
       lastFinger_ = fing;
     } else if (hs && (strum || count > 1) && !a.pinch && !palm31) {
@@ -1134,12 +1151,25 @@ void GuitarPlayer::play() {
     lineString_ = count == 1 && !strum ? best : -1;
     lineKey_ = key;
     let_[best].on = false;
+    // Flamenco's rasgueado (HandStroke::rasg): each flick the nail's edge, out quick and hard; a golpe with the stroke's
+    // first string, the ring finger's tap on the top (PJ_GUITAR_GOLPE N s at a mezzo-forte one; 0: none).
+    bool flick = false;
+    if (hs && hs->rasg > 0 && strum && !electric_ && !steel_) {
+      static const double kGolpe = knob("PJ_GUITAR_GOLPE", 0.0015), kFlickEdge = knob("PJ_GUITAR_FLICKEDGE", 0.45);
+      flick = true;
+      static const double kFlickDb = knob("PJ_GUITAR_FLICKDB", -4.5);  // (one finger's flick, not the hand's weight: as loud as the strum it replaces)
+      depthNow *= std::pow(10.0, kFlickDb / 20);
+      hand.edge = kFlickEdge;
+      nailNow = std::max(nailNow, 0.85);
+      const double gu = ur(), gv = ur();  // (drawn whether it taps or not: PJ_GUITAR_GOLPE=0 changes nothing else)
+      if (order == 0 && hs->golpe > -50 && kGolpe > 0) g.tap(kGolpe * std::pow(10.0, std::clamp(hs->golpe, -9.0, 6.0) / 20) * (0.9 + 0.2 * gu), 0.0025 + 0.001 * gv);
+    }
     const double stroke = depthNow;
     depthNow *= keyDepth(key, a.velocity);
     due_.push_back({delay, best, scoop ? int(fret + scoopFrom) : fret, depthNow, angleNow, nailNow, where, strum ? (strumWay_ > 0 ? 1 : 2) : 0, (electric_ || steel_) && !bare ? 0.0 : clack, palm, palmAt, how});
     due_.back().bare = bare;
     due_.back().stroke = stroke;
-    due_.back().touched = fing >= 0;
+    due_.back().touched = fing >= 0 || flick;
     due_.back().touch = hand;
     due_.back().slip = slip;
     due_.back().hold = hold;

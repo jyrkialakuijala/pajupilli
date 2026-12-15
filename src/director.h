@@ -213,6 +213,12 @@ struct Direction {
   // director's own reading (PJ_DIRECTOR_IDIOM, 1; 0: every piece read as before).
   std::string idiom, idiomWhy;
   bool folk = false, machine = false;
+  // Flamenco (OrchestraReview, guitars 7): a nylon guitar's piece named for a palo (soleá, bulerías, alegrías, seguiriya,
+  // tangos, rumba, farruca, sevillanas ...) or flamenco: its compás kept, not a Baroque reading; the guitarist's
+  // rasgueado, golpe and picado (src/handplan.cc, src/guitarinst.cc). PJ_FLAMENCO: -1 by the name (the default), 1, 0.
+  bool flamenco = false;
+  // Tango (OrchestraReview, keyboards 5): a bandoneón's piece named tango, milonga or the like: its marcato.
+  bool tango = false;
   // A small band (at most three parts besides the drums: a singer, a bass, a keyboard) or a ballad
   // (slow: a quarter of 0.75 s or longer, under 80 a minute): room for a keyboard's rotary
   // speaker (the owner's: the electric piano into its Leslies).
@@ -230,6 +236,14 @@ bool& jazzPiece();
 bool& ampedPiece();
 // ... a small band or a ballad (Direction::sparse, ballad): room for a rotary speaker.
 bool& rotaryRoom();
+// ... a ballad (Direction::ballad): the jazz guitar's amp keeps its stiff, warm cone (src/guitaramp.cc, the owner 2026-12-14).
+bool& balladPiece();
+// ... flamenco (Direction::flamenco): the nylon guitarist's rasgueado, golpe and picado, a flamenco guitar.
+bool& flamencoPiece();
+// ... tango (Direction::tango): the bandoneón's marcato en cuatro (src/accordion.cc).
+bool& tangoPiece();
+// ... its arrastres: (the moved onset, s; how long before its beat, s), drawn by midifile.cc, swelled by the bandoneón.
+std::vector<std::pair<double, double>>& tangoDrags();
 // ... its era as the director read it (0: not read, 1 Baroque, 2 Classical, 3 Romantic, 4 jazz or a band): the Baroque's
 // players string their violins, violas and cellos with gut (src/bassinst.cc).
 int& pieceEra();

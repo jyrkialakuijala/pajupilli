@@ -9,6 +9,9 @@
 
 #include "harpsichordboard_data.h"
 #include "knob.h"
+#include "streams.h"
+#include "rng.h"
+#include "organ.h"
 #include "songclock.h"
 #include "vmath.h"
 #include "maqam.h"
@@ -50,11 +53,18 @@ PianoDesign harpsichordDesign() {
   // wire's loss x0.75, PJ_HPSI_LOSS: 2-8 kHz +1.5 .. 4.5 dB at the pluck, +3.5 .. 6.5 dB as it rings;
   // PJ_HPSI_PLECTRUM scales the tongue's stiffness)
   const double lossK = knob("PJ_HPSI_LOSS", 0.75), pluckAt = knob("PJ_HPSI_PLUCKAT", 0.8), plectrumK = knob("PJ_HPSI_PLECTRUM", 1.0);
-  // The tuning: just on the song's key (a MIDI file's; alone: C), PJ_HPSI_TONIC (0 = C .. 11 = B)
-  // says otherwise; PJ_HPSI_TUNING=equal: equal temperament.
+  // The tuning (OrchestraReview, keyboards 2): a historical temperament, Werckmeister III (1691) by default, as a
+  // harpsichordist tunes for a Baroque evening (every key playable, the near keys' thirds sweeter); PJ_HPSI_TUNING
+  // names another (meantone, kirnberger3, neidhardt, lehman, tet12 or equal) or just: just on the song's key (a MIDI
+  // file's; alone: C; PJ_HPSI_TONIC 0 = C .. 11 = B), as before 2026-12-14 (its D-A a wolf of 680 c in C).
   static const double kJust[12] = {1, 16.0 / 15, 9.0 / 8, 6.0 / 5, 5.0 / 4, 4.0 / 3, 45.0 / 32, 3.0 / 2, 8.0 / 5, 5.0 / 3, 9.0 / 5, 15.0 / 8};
   const char* tuning = std::getenv("PJ_HPSI_TUNING");
-  const bool just = !(tuning && std::strcmp(tuning, "equal") == 0);
+  const bool just = tuning && std::strcmp(tuning, "just") == 0;
+  OrganTemperament temper = kWerckmeister3;
+  if (tuning && !just && !organTuningByName(tuning, temper)) temper = std::strcmp(tuning, "equal") == 0 ? kTet12 : kWerckmeister3;
+  // The two 8' choirs tuned to each other by ear, never exactly: the front one 0.3-0.9 c off the back, either way, key
+  // by key (OrchestraReview, keyboards 3: in unison their sum swayed with the pluck's phase). PJ_HPSI_UNISON (c; 0: alike).
+  static const double kUnison = knob("PJ_HPSI_UNISON", 0.6);
   int tonic = SongClock::get().tonic >= 0 ? SongClock::get().tonic : 0;
   if (std::getenv("PJ_HPSI_TONIC")) tonic = ((std::atoi(std::getenv("PJ_HPSI_TONIC")) % 12) + 12) % 12;
   // The scales (research/harpsichord_clavi.md 2.2, harpsichord.md 3): Taskin's 8' and 4' shortened
@@ -77,8 +87,16 @@ PianoDesign harpsichordDesign() {
       // interval from the tonic a ratio of small numbers, every octave
       // alike, the tonic itself where equal temperament has it), or equal.
       const int step = ((midi - tonic) % 12 + 12) % 12;
-      const double tuned = tunedToMaqam() ? a4 / 440 * tunedHz(midi) : just ? a4 * std::exp2((midi - step - 69) / 12.0) * kJust[step] : a4 * std::exp2((midi - 69) / 12.0);
-      const double pitch = tuned * (c == 2 ? 2.0 : c == 3 ? 0.5 : 1.0);
+      const double tuned = tunedToMaqam() ? a4 / 440 * tunedHz(midi)
+                           : just       ? a4 * std::exp2((midi - step - 69) / 12.0) * kJust[step]
+                                        : a4 * std::exp2((midi - 69 + temperamentCentsOf(temper, midi) / 100) / 12.0);
+      double unison = 1;
+      if (c == 1 && kUnison > 0) {
+        Rng r(streamSeed(Stream::kHpsiUnison, uint32_t(midi)));
+        const double u = r.unit(), side = r.unit() < 0.5 ? -1 : 1;
+        unison = std::exp2(side * kUnison * (0.5 + u) / 1200);
+      }
+      const double pitch = tuned * unison * (c == 2 ? 2.0 : c == 3 ? 0.5 : 1.0);
       double L, d;
       bool brass;
       if (c < 2) { L = 0.952 * along(k8, l8, 7, midi); d = along(k8, d8, 7, midi); brass = midi < 48; }
@@ -203,10 +221,15 @@ HarpsichordPlayer::HarpsichordPlayer(PianoModel& m) : Performer(m), m_(m) {
     int eights = 0;
     for (const char* p = st; *p;) {
       const int v = std::atoi(p);
-      if (v == 8) on_[std::min(eights++, 1)] = true;
-      else if (v == 4) on_[2] = true;
-      else if (v == 16) on_[3] = true;
-      while (*p && *p != ',') ++p;
+      int c = -1;
+      if (v == 8) c = std::min(eights++, 1);
+      else if (v == 4) c = 2;
+      else if (v == 16) c = 3;
+      if (c >= 0) on_[c] = true;
+      while (*p && *p != ',') {
+        if (*p == 'b' && c >= 0) buff_[c] = true;  // (e.g. "8b,8": the back 8' buffed)
+        ++p;
+      }
       if (*p) ++p;
     }
   }
@@ -241,16 +264,23 @@ void HarpsichordPlayer::noteOn(int midi, int velocity) {
   // director's level holds through a phrase, so the hands change keyboards only between them.
   static const bool kManuals = knob("PJ_HPSI_MANUALS", 1) > 0;
   bool use[kChoirs];
-  for (int c = 0; c < kChoirs; ++c) use[c] = on_[c] || (hold_ && c >= 2);
+  static const bool kRegisterPedal = knob("PJ_HPSI_PEDAL", 0) > 0;
+  for (int c = 0; c < kChoirs; ++c) use[c] = on_[c] || (kRegisterPedal && hold_ && c >= 2);
+  // (and in its quietest echoes, the director's level under PJ_HPSI_BUFF_LEVEL (0.3), the upper manual's 8' with the
+  // buff drawn: a lute's short notes, now and then (the owner, 2026-12-15, of the stop: "B is a good lute stop/buff");
+  // 0: never)
+  static const double kBuffLevel = knob("PJ_HPSI_BUFF_LEVEL", 0.3);
+  bool buffNow = false;
   if (kManuals && cued_ && on_[0] && on_[1] && cue_.v[kCueLevel] < 0.46f) {
     std::fill(use, use + kChoirs, false);
     use[1] = true;
+    buffNow = cue_.v[kCueLevel] < kBuffLevel;
   }
   int row = 0;
   for (int i = 0; i < kChoirs; ++i) {
     const int c = order[i];
     if (!use[c]) continue;
-    due_.push_back({row * 0.0006 / speed, c * kKeys + n, speed});  // (0.6 mm of key travel between rows)
+    due_.push_back({row * 0.0006 / speed, c * kKeys + n, speed, buff_[c] || (buffNow && c == 1)});  // (0.6 mm of key travel between rows)
     ++row;
   }
 }
@@ -259,7 +289,10 @@ void HarpsichordPlayer::noteOff(int midi) {
   const int n = keyOf(midi);
   // The jacks fall back: every choir's damper for this key lands (those of
   // the rows that are off never left).
-  for (int c = 0; c < kChoirs; ++c) m_.piano().damper(c * kKeys + n, true);
+  for (int c = 0; c < kChoirs; ++c) {
+    m_.piano().damperHeight(c * kKeys + n, 0);  // (a buffed pluck's felt back to resting)
+    m_.piano().damper(c * kKeys + n, true);
+  }
   for (size_t i = 0; i < due_.size();)
     if (due_[i].key % kKeys == n) due_.erase(due_.begin() + i); else ++i;
 }
@@ -271,7 +304,11 @@ void HarpsichordPlayer::render(float* out, int n) {
     tick(m / fs_);
     for (size_t j = 0; j < due_.size();) {
       if ((due_[j].in -= m / fs_) <= 0) {
-        m_.piano().damper(due_[j].key, false);
+        // (a buffed row: its damper stays on the strings, the felt resting lightly, PJ_HPSI_BUFF_H of its weight
+        // carried (OrchestraReview, keyboards 12: the buff or lute stop, a short, muted, lute-like note))
+        static const double kBuffH = knob("PJ_HPSI_BUFF_H", 0.85);
+        if (due_[j].buff) m_.piano().damperHeight(due_[j].key, kBuffH);
+        else m_.piano().damper(due_[j].key, false);
         m_.piano().strike(due_[j].key, due_[j].speed);
         due_.erase(due_.begin() + j);
       } else {

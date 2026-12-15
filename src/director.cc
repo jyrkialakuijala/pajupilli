@@ -9,6 +9,7 @@
 #include "breathplan.h"
 #include "volumeline.h"
 #include "heard.h"
+#include "sing_iberia.h"
 
 #include <algorithm>
 #include <array>
@@ -137,6 +138,22 @@ bool& ampedPiece() {
 bool& rotaryRoom() {
   static bool room = false;
   return room;
+}
+bool& balladPiece() {
+  static bool ballad = false;
+  return ballad;
+}
+bool& flamencoPiece() {
+  static bool flamenco = false;
+  return flamenco;
+}
+bool& tangoPiece() {
+  static bool tango = false;
+  return tango;
+}
+std::vector<std::pair<double, double>>& tangoDrags() {
+  static std::vector<std::pair<double, double>> drags;
+  return drags;
 }
 
 int& pieceEra() {
@@ -316,6 +333,44 @@ static bool readIdiom(const DirInput& in, Direction& d) {
     for (const char* f : {"reel", "reels", "jig", "jigs", "hornpipe", "polka", "strathspey", "raga"})
       if (w == f) word = f;
     a = b;
+  }
+  // Flamenco: a nylon guitar, and the names say a palo or flamenco (sing_iberia.h's list, and the guitar's own forms).
+  {
+    bool nylon = false;
+    for (int c = 0; c < 16; ++c) nylon |= chN[c] >= 8 && prog[c] == 24;
+    std::string palo;
+    bool named = iberiaCanteAbout(text, &palo);
+    if (!named) {
+      std::string w = " ";
+      for (char ch : text) w += std::isalpha((unsigned char)ch) || (unsigned char)ch >= 0x80 ? ch : ' ';
+      for (const char* f : {"rumba", "sevillanas", "farruca", "guajira", "zapateado", "rondeña", "rondena", "minera", "petenera", "garrotín",
+                            "garrotin", "colombiana", "falseta", "rasgueado", "cantiñas", "cantinas"})
+        if (w.find(std::string(" ") + f) != std::string::npos) { named = true; palo = f; break; }
+    }
+    static const double kFlamenco = knob("PJ_FLAMENCO", -1);
+    if (kFlamenco > 0.5 || (kFlamenco < 0 && nylon && named)) {
+      d.flamenco = true;
+      d.idiom = "Flamenco";
+      d.idiomWhy = palo.empty() ? "PJ_FLAMENCO" : strf("a nylon guitar's %s", palo.c_str());
+      return true;  // (its chords strummed: never a Baroque reading)
+    }
+  }
+  // Tango: a bandoneón (GM 24, the tango accordion), and the names say tango, milonga or one of its masters.
+  {
+    bool bandoneon = false;
+    for (int c = 0; c < 16; ++c) bandoneon |= chN[c] >= 8 && prog[c] == 23;
+    std::string w = " ";
+    for (char ch : text) w += std::isalpha((unsigned char)ch) ? ch : ' ';
+    const char* named = nullptr;
+    for (const char* f : {"tango", "milonga", "piazzolla", "libertango", "pugliese", "troilo", "gardel", "cumparsita", "canyengue"})
+      if (!named && w.find(std::string(" ") + f) != std::string::npos && w.find(" tangos") == std::string::npos) named = f;
+    static const double kTango = knob("PJ_TANGO", -1);
+    if (kTango > 0.5 || (kTango < 0 && bandoneon && named)) {
+      d.tango = true;
+      d.idiom = "Tango";
+      d.idiomWhy = named ? strf("a bandoneón's piece named %s", named) : "PJ_TANGO";
+      return true;  // (its chords struck together on the beats: never a Baroque reading)
+    }
   }
   if (allSynth && steps) {
     d.machine = true;
@@ -2446,7 +2501,11 @@ static Direction directOwn(const DirInput& in) {
   if (d.vibOnly) {
     d.mutes.clear();
     d.echoes.clear();
-    d.summary = outWhy + "\n  the vibrato planned for every part (only that: the rest is the file's)" + lineWhy;
+    // (not said where no part has a player's vibrato: the keyboards, the mallets and the organs, GM 0-20 (OrchestraReview,
+    // keyboards 13))
+    bool vibrating = false;
+    for (int p = 21; p < 128; ++p) vibrating |= in.program[p] > 0;
+    d.summary = outWhy + (vibrating ? "\n  the vibrato planned for every part (only that: the rest is the file's)" : "") + lineWhy;
     return d;
   }
   if (self) {

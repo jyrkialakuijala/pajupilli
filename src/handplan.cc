@@ -6,7 +6,9 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 
+#include "director.h"
 #include "knob.h"
 #include "rng.h"
 
@@ -90,11 +92,24 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
   // notes over a bass the thumb plays on its own (single low notes between the chords, within the 4 beats round) is
   // plucked by i-m-a together, a pinch of the fingers, not strummed: no up strokes. (The bossa review: a
   // three-note chord over a thumb bass came out as a folk strum, 24 down and 8 up. PJ_GUITAR_BLOCK=0: as before.)
-  static const bool kBlock = knob("PJ_GUITAR_BLOCK", 1) > 0;
-  if (kBlock && nylon)
+  // The owner (2026-12-14, f14): the strum "more modest and more interesting in the long run", the block "more energetic and
+  // joyful but can become boring sooner": the block only in the loudest third of the four-bar phrases (by their notes' mean
+  // velocity, at least one phrase), the strum elsewhere. PJ_GUITAR_BLOCK: 1 by the phrase (the default), 2 always, 0 never.
+  static const int kBlock = int(knob("PJ_GUITAR_BLOCK", 1));
+  std::map<int, std::pair<double, int>> phraseVel;  // (a four-bar phrase: its notes' summed velocity, how many)
+  for (size_t i = 0; i < G; ++i)
+    for (size_t k : g[i].n) { auto& pv = phraseVel[g[i].bar / 4]; pv.first += notes[k].vel; ++pv.second; }
+  std::vector<std::pair<double, int>> byLevel;
+  for (const auto& [ph, pv] : phraseVel) byLevel.push_back({pv.first / pv.second, ph});
+  std::sort(byLevel.rbegin(), byLevel.rend());
+  std::set<int> hot;
+  for (size_t k = 0; k < std::max<size_t>(1, (byLevel.size() + 2) / 3) && k < byLevel.size(); ++k) hot.insert(byLevel[k].second);
+  auto blockPhrase = [&](int bar) { return kBlock >= 2 || hot.count(bar / 4) > 0; };
+  if (kBlock > 0 && nylon)
     for (size_t i = 0; i < G; ++i) {
       const std::vector<size_t>& v = g[i].n;
       if (!g[i].strum || v.size() < 3 || v.size() > 4 || notes[v.back()].key - notes[v.front()].key > 12 || notes[v.front()].key < 52) continue;
+      if (!blockPhrase(g[i].bar)) continue;
       int thumb = 0;
       for (size_t j = 0; j < G; ++j)
         if (std::fabs(g[j].beat - g[i].beat) <= 4 && g[j].n.size() == 1 && notes[g[j].n[0]].key < notes[v.front()].key - 4) ++thumb;
@@ -191,6 +206,8 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
   }
 
   // The strokes.
+  int rasgs = 0, golpes = 0, rollAt = 0;
+  const bool flamenco = flamencoPiece();
   int strums = 0, chops = 0, downs = 0, ups = 0, plucked = 0, pinches = 0, fingerBars = 0, alternating = 0, lastBass = -1;
   double lastBassBeat = -10;
   for (int b = 0; b < B; ++b) fingerBars += bare[b] && seen[b];
@@ -253,6 +270,39 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
         static const bool kChop = knob("PJ_GUITAR_CHOP", 1) > 0;  // (on since 2026-12-06: "guitar strumming got better"; 0 off)
         if (kChop && s.way > 0 && backbeat && (kind == kFolk || kind == kSixteen) && sound < 0.5 * next && sound < 0.6 * q && i + 1 < G) s.chop = true;
         s.speed = 1 + (s.speed - 1) * std::min(1.0, kPattern);
+      }
+      // Flamenco's rasgueado (OrchestraReview, guitars 7; Strumming.md 2.3): a run of strokes closer than ~0.15 s is one
+      // continuous roll, the fingers flicking out one after another, e-a-m-i down and the i back up, each flick a fast
+      // stroke over the strings (~10 ms, x3 a pick's sweep), the roll's accent where the beat falls; a stroke on its own
+      // is the index down (or up between two). Its keys come early only by its own short sweep (strumAhead by speed). The
+      // golpe: the ring finger's tap on the top with an accented down stroke on the beat (its notes over the part's mean
+      // velocity by 6, or a roll's first on a bar's first beat). PJ_GUITAR_RASGUEADO=0: strummed as any other.
+      static const bool kRasg = knob("PJ_GUITAR_RASGUEADO", 1) > 0;
+      if (kRasg && flamenco && nylon && x.strum) {
+        const bool inRoll = i && before < 0.15, rollOn = i + 1 < G && next < 0.15;
+        if (inRoll && !plan.strokes.empty() && plan.strokes.back().rasg > 0) rollAt = rollAt % 5 + 1;
+        else rollAt = rollOn ? 1 : 0;
+        const double f = x.beat + 0.06 - std::floor(x.beat + 0.06) - 0.06;
+        const bool onBeat = f < 0.1;
+        if (rollAt > 0) {
+          s.rasg = rollAt;
+          s.way = rollAt == 5 ? -1 : 1;
+          s.speed = rollAt == 5 ? 2.5 : 3.0;
+          s.weight = (onBeat ? 1.0 : 0.0) + (rollAt == 1 ? -0.8 : rollAt == 2 ? -0.4 : rollAt == 5 ? -0.6 : 0.0) + 0.3 * r.sym();
+        } else {
+          s.rasg = 4;
+          s.way = onBeat || before > 0.4 ? 1 : -1;
+          s.speed = 2.2;
+          s.weight = (onBeat ? 0.6 : -0.3) + 0.2 * r.sym();
+        }
+        s.late = 0;
+        s.skip = 0;
+        s.chop = false;
+        double vmax = 0;
+        for (size_t k : x.n) vmax = std::max(vmax, double(notes[k].vel));
+        if (s.way > 0 && onBeat && (vmax >= vm + 6 || (x.in < 0.1 && rollAt <= 1))) s.golpe = (vmax - vm) / 4 + 0.5 * r.sym();
+        ++rasgs;
+        golpes += s.golpe > -50;
       }
       ++strums;
       chops += s.chop;
@@ -326,6 +376,7 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
     plan.summary += say;
     for (const auto& [k, n] : kinds) if (n >= 0.1 * strums) { std::snprintf(say, sizeof say, ", %s %.0f %%", kKind[k], 100.0 * n / strums); plan.summary += say; }
     if (ghosts) { std::snprintf(say, sizeof say, ", %d ghosts", ghosts); plan.summary += say; }
+    if (rasgs) { std::snprintf(say, sizeof say, "; flamenco: %d strokes in rasgueado, %d golpes", rasgs, golpes); plan.summary += say; }
     if (chops) { std::snprintf(say, sizeof say, ", %d chopped by the palm", chops); plan.summary += say; }
   }
   if (kDebug)

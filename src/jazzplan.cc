@@ -1,3 +1,4 @@
+#include "director.h"
 #include "jazzplan.h"
 #include "gtrtune.h"
 
@@ -108,6 +109,9 @@ JazzManner lineManner(const char* instrument) {
     if (in == x.name) {
       m.slur = all * x.slur; m.slide = all * x.slide; m.scoop = x.scoop; m.half = all * x.half; m.gliss = all * x.gliss; m.lowest = x.lowest;
     }
+  // Flamenco's picado (OrchestraReview, guitars 7): the runs every note struck, i-m rest strokes, "the opposite of slurring";
+  // the ligados left to the falsetas' turns (a third of the classical hand's), no scoops. PJ_FLAMENCO_SLUR (x).
+  if (in == "nylon-guitar" && flamencoPiece()) { m.slur *= knob("PJ_FLAMENCO_SLUR", 0.33); m.scoop = 0; }
   return m;
 }
 

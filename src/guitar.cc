@@ -15,6 +15,17 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr float kBodyOutScale = 0.4f;  // (PJ_BODY_OUT: the pull in N to the output; set to the body's level: kaikukoppa)
 double urand(Rng& r) { return r.unit(); }  // 0 .. 1
+
+// The guitars' tension modulation (OrchestraReview, guitars 9; GuitarSpec::stretch): each string's E A from the part that carries
+// its tension (a plain string all of it; a wound one its core: steel or nylon floss), x PJ_GUITAR_STRETCHX (0: none, as
+// before 2026-12-14); tuned by ear on a stroke leaving `tune` m at the string's middle.
+void setStretch(GuitarSpec& g, const double (&coreM)[6], double youngPa, double tune) {
+  static const double kX = knob("PJ_GUITAR_STRETCHX", 1.0), kTune = knob("PJ_GUITAR_TUNEMM", 1.0);
+  if (kX <= 0) return;
+  for (int i = 0; i < 6; ++i) g.stretch[i] = youngPa * M_PI / 4 * coreM[i] * coreM[i] * kX;
+  g.stretchMm = tune * kTune;
+}
+constexpr double kIn = 0.0254;
 }  // namespace
 
 GuitarSpec classicalGuitar() {
@@ -51,6 +62,9 @@ GuitarSpec classicalGuitar() {
   g.ringOvertones = knob("PJ_GUITAR_RING23", 0.55);
   g.ringOvertones45 = knob("PJ_GUITAR_RING45", 0.78);
   g.radiate = 9.6e-3 * knob("PJ_GUITAR_OUT", 1.0);
+  // (Nylon, E ~4.5 GPa: the trebles whole, 0.71-1.02 mm; the basses' multifilament floss ~0.55-0.65 mm and softer, ~3 GPa,
+  // taken as nylon's at a smaller core.)
+  setStretch(g, {0.52e-3, 0.48e-3, 0.44e-3, 1.02e-3, 0.82e-3, 0.71e-3}, 4.5e9, 0.5e-3);
   return g;
 }
 
@@ -115,6 +129,7 @@ GuitarSpec electricGuitar(const char* name) {
   g.select[0] = kSel[pos][0];
   g.select[1] = kSel[pos][1];
   g.pots = 125e3;  // (250 k volume and 250 k tone, both full up)
+  setStretch(g, {0.018 * kIn, 0.015 * kIn, 0.012 * kIn, 0.017 * kIn, 0.013 * kIn, 0.010 * kIn}, 200e9, 0.4e-3);  // (10-46: the wound ones' hex cores)
   g.palmSat = knob("PJ_EGTR_PALMSAT", 30.0);
   if (std::strcmp(name, "overdriven-guitar") == 0 || std::strcmp(name, "distortion-guitar") == 0) {
     // A twin-humbucker solid-body (GM 30 and 31, 2.4, 13; distortion_guitar.md 10.7: the same hot bridge pickup): 628 mm, 22 frets; the same strings 6 % slacker and 13 % more
@@ -188,6 +203,7 @@ GuitarSpec steelGuitar() {
     fq *= 1.075;
   }
   g.radiate = 9.6e-3 * knob("PJ_STEEL_OUT", 1.0);
+  setStretch(g, {0.019 * kIn, 0.016 * kIn, 0.013 * kIn, 0.010 * kIn, 0.016 * kIn, 0.012 * kIn}, 200e9, 0.5e-3);  // (12-53: the wound strings' hex cores)
   g.click = knob("PJ_STEEL_CLICK", 1.0) * 0.035;  // (the first 5 ms above 5 kHz at -11 dB of the whole: FluidR3's, build note 1.3)
   g.wound = 4;
   return g;
@@ -288,6 +304,7 @@ GuitarSpec jazzGuitar() {
     const double ref = 0.9 * 0.032 * 0.032;
     for (int i = 0; i < 6; ++i) g.steel[i] = fastPow((i < 4 ? 0.9 : 1.0) * d[i] * d[i] / ref, 0.8);
   }
+  setStretch(g, {0.020 * kIn, 0.017 * kIn, 0.014 * kIn, 0.011 * kIn, 0.016 * kIn, 0.012 * kIn}, 200e9, 0.4e-3);  // (flatwound 12-52's cores)
   return g;
 }
 
@@ -333,6 +350,11 @@ Guitar::Guitar(double fs, const GuitarSpec& spec) : s_(spec), fs_(fs), dt_(1 / f
       if (sel < 0 || sel >= int(s_.pickups.size())) continue;
       const double g = s_.pickups[sel].gap[i], h = 1e-6;
       fieldSlope_[p][i] = (field(sel, g - h) - field(sel, g + h)) / (2 * h);
+    }
+  if (s_.stretchMm > 0)  // (GuitarSpec::stretchMm: tuned by ear at the tensions now, the slacker string's stroke wider by its give)
+    for (int i = 0; i < kStrings; ++i) {
+      const double a = s_.stretchMm * s_.give[i];
+      s_.stretchTuned[i] = s_.stretch[i] * M_PI * M_PI * a * a / (8 * s_.scale * s_.scale * s_.str[i].tension);
     }
   for (int i = 0; i < kStrings; ++i) {
     if (s_.stretch[i] > 0) str_[i].dTT = -s_.stretchTuned[i];  // (at rest: as tuned, GuitarSpec::stretchTuned)
@@ -1313,6 +1335,10 @@ float Guitar::run() {
   if (bodyClick_ != 0) {  // (tests, Guitar::bodyClick: one step's force; PJ_BODY_OUT's fy sees it)
     fy += bodyClick_ / dt;
     bodyClick_ = 0;
+  }
+  if (tapAt_ < tapT_) {  // (Guitar::tap: the half sine's force, its integral the impulse)
+    fy += float(tapImp_ * kPi / (2 * tapT_) * std::sin(kPi * tapAt_ / tapT_));
+    tapAt_ += dt_;
   }
   // The body under the bridge: each resonance takes its own mix of the two
   // pulls, and moves the bridge its own way.

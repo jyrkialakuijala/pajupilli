@@ -1,4 +1,6 @@
 #include "accordion.h"
+#include "songclock.h"
+#include "director.h"
 
 #include <algorithm>
 #include <cmath>
@@ -580,6 +582,7 @@ bool AccordionPlayer::voicesKeys() const {
 
 void AccordionPlayer::noteOn(int midi, int velocity) {
   const bool chord = now_ - lastOnAt_ < 0.03;  // (keys struck together: one chord, its loudest the arm's)
+  if (now_ - marcatoAt_ > 0.03 && marcatoIn_ < 0 && dragLeft_ <= 0) armX_ = 1;  // (a note after a marcato's: the arm as the keys ask)
   articulate(midi, velocity, held_ > 0);
   if (airBellows()) {
     const bool past = m_.direction() < 0 ? pos_ >= turnAt_ : pos_ <= 1 - turnAt_;
@@ -631,6 +634,54 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
     bodyIn_ = nextBody_ > 0 && nextBody_ < velocity ? kBodyHold + (bandoneon_ ? 0.03 : 0.045) * (1 - 0.8 * v) : -1;
     bodyVel_ = nextBody_;
   }
+  // Tango's marcato en cuatro (OrchestraReview, keyboards 5): a bandoneón's chord on the beat let go after
+  // PJ_TANGO_SHORT (0.5) of a beat if the file holds it longer: short and hard, the beat of the orchestra típica
+  // (1: as written), and struck by the arm: x PJ_TANGO_PUSH (1.5) of the key's pressure for PJ_TANGO_PUSH_MS (50) ms,
+  // then x 0.85 for its body (1: no push), through armX_, which render()'s every block keeps on the keys' pressure.
+  if (bandoneon_ && tangoPiece()) {
+    const SongClock& sc = SongClock::get();
+    const double f = sc.beat - std::floor(sc.beat + 0.08);
+    static const double kPush = knob("PJ_TANGO_PUSH", 1.5), kPushMs = knob("PJ_TANGO_PUSH_MS", 50) * 1e-3, kShort = knob("PJ_TANGO_SHORT", 0.5);
+    // (a chord: another key struck within 30 ms, both on the beat; a melody note held from before is not of it)
+    int with = 0;
+    for (int k = 0; k < 128; ++k) with += k != (midi & 127) && down_[k] && now_ - keyAt_[k] < 0.03;
+    // (an arrastre, midifile.cc: the chord begun early, soft, the arm swelling into the beat over 0.45 of the drag; its
+    // keys let go half a beat after the beat)
+    const auto& drags = tangoDrags();
+    const auto dr = std::lower_bound(drags.begin(), drags.end(), std::make_pair(sc.now - 0.03, 0.0));
+    if (dr != drags.end() && std::fabs(dr->first - sc.now) < 0.03) {
+      if (now_ - marcatoAt_ > 0.03) {
+        marcatoAt_ = now_;
+        std::fill(marcatoKeys_, marcatoKeys_ + 128, false);
+        marcatoOff_ = dr->second + (kShort < 1 ? kShort * sc.beatLen : 1e9);
+      }
+      // (the drag from x PJ_TANGO_DRAG_FROM (0.35) of the chord's pressure, swelled as the square of the time to the
+      // whole of it at the beat, where the marcato's push lands: render())
+      static const double kDragFrom = knob("PJ_TANGO_DRAG_FROM", 0.35);
+      dragFrom_ = kDragFrom;
+      dragLen_ = dragLeft_ = dr->second;
+      pushX_ = kPush;
+      pushS_ = kPushMs;
+      marcatoIn_ = -1;
+      m_.setArm(pressure(vel_) * (armX_ = kDragFrom), 0.003);  // (quickly: the bellows let down from the chord before)
+      for (int k = 0; k < 128; ++k) marcatoKeys_[k] = marcatoKeys_[k] || (down_[k] && now_ - keyAt_[k] < 0.03);
+      marcatoKeys_[midi & 127] = true;
+    } else if (sc.valid && std::fabs(f) < 0.08 && with > 0) {
+      if (now_ - marcatoAt_ > 0.03) {
+        marcatoAt_ = now_;
+        marcatoIn_ = kPushMs;
+        marcatoTau_ = 0.04;
+        std::fill(marcatoKeys_, marcatoKeys_ + 128, false);
+        marcatoOff_ = kShort < 1 ? kShort * sc.beatLen : -1;
+      }
+      // (at every key of the chord: each one has set the arm to its own pressure above)
+      m_.setArm(pressure(vel_) * (armX_ = kPush), 0.003);
+      marcatoP_ = kPush > 1 ? 0.85 : 1;
+      for (int k = 0; k < 128; ++k) marcatoKeys_[k] = marcatoKeys_[k] || (down_[k] && now_ - keyAt_[k] < 0.03);
+      marcatoKeys_[midi & 127] = true;
+    }
+  }
+  keyAt_[midi & 127] = now_;
   m_.press(midi, velocity);
   nextBody_ = 0;
 }
@@ -644,6 +695,8 @@ void AccordionPlayer::noteOff(int midi) {
     if (kTrace) std::fprintf(stderr, "bellows %.3f s: rest, at %.3f\n", now_, pos_);
     lastOff_ = now_;
     m_.setArm(0, 0.06);  // the arm rests
+    armX_ = 1;
+    marcatoIn_ = dragLeft_ = -1;
   } else {
     easeArm();
   }
@@ -692,6 +745,21 @@ void AccordionPlayer::render(float* out, int n) {
       pos_ = std::clamp(pos_ - m_.direction() * m_.air() * dt / kVol, 0.0, 1.0);
       if (held_ > 0 && (m_.direction() < 0 ? pos_ >= 1 : pos_ <= 0)) turnBellows();
     }
+    if (dragLeft_ > 0 && held_ > 0) {  // (an arrastre: swelled into the beat, the push on it)
+      if ((dragLeft_ -= dt) > 0) {
+        const double u = 1 - dragLeft_ / dragLen_;
+        armX_ = dragFrom_ + (1 - dragFrom_) * u * u;
+      } else {
+        m_.setArm(pressure(vel_) * (armX_ = pushX_), 0.003);
+        marcatoIn_ = pushS_;
+        marcatoP_ = pushX_ > 1 ? 0.85 : 1;
+        marcatoTau_ = 0.04;
+      }
+    }
+    if (marcatoIn_ >= 0 && (marcatoIn_ -= dt) < 0 && held_ > 0) m_.setArm(pressure(vel_) * (armX_ = marcatoP_), marcatoTau_);  // (the marcato's push let down)
+    if (marcatoOff_ >= 0 && (marcatoOff_ -= dt) < 0)  // (... and its chord let go, short)
+      for (int k = 0; k < 128; ++k)
+        if (marcatoKeys_[k] && down_[k]) noteOff(k);
     if (held_ > 0) {
       travel_ += dt;
       // Out of bellows in the middle of a phrase: turned under the notes.
@@ -705,7 +773,7 @@ void AccordionPlayer::render(float* out, int n) {
         vel_ = bodyVel_;
         m_.setArm(pressure(vel_), kBodyTau);
       }
-      m_.setArmPressure(pressure(vel_));  // (the breath controller, on a held note)
+      m_.setArmPressure(pressure(vel_) * armX_);  // (the breath controller, on a held note; x tango's marcato)
     }
     m_.setBend(std::min(roll_, 0.0));
     m_.process(out + i, m);

@@ -52,7 +52,7 @@ void setOrganDisposition(int d);
 // The tuning (-tuning NAME, on either organ; see Organ.md). The two adaptive ones keep equal
 // temperament with held notes drawn towards just intervals: kJyrkiSpectral (the default) by where
 // the sounding pipes' partials meet, kJyrkiHeuristic by a table of the intervals (3rds, 6ths, 7ths ...).
-enum OrganTemperament { kJyrkiSpectral, kJyrkiHeuristic, kTet12, kMeantone, kKirnberger3, kNeidhardt, kLehman };
+enum OrganTemperament { kJyrkiSpectral, kJyrkiHeuristic, kTet12, kMeantone, kKirnberger3, kNeidhardt, kLehman, kWerckmeister3 };
 void setOrganTemperament(OrganTemperament t);
 double temperamentCentsOf(OrganTemperament t, int midi);  // (a fixed temperament against equal, for the piano too)
 double organTuningLookAhead();  // (seconds -play should look ahead for the tuning: jyrki-heuristic's; else 0)

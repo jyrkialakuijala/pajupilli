@@ -44,6 +44,8 @@
   is printed while the files play.
 - A listening experiment is an A vs B pair on one `mpv` line, A then B, both cut so that the difference to listen to
   starts at 2 seconds into each file.
+- Whenever a past listening request is mentioned again (a pair still waiting for the owner's verdict, a reminder), its
+  full command block is given again with it (the `echo` and `mpv` lines, full paths), never only its name.
 - Each file of a pair is 10-25 seconds long (the owner, 2026-12-13; this overrides the global 10-40 s): long enough to
   judge, short enough to make quickly. Render only that much: `-secs` does not stop `-play`, so a passage from a long
   piece is rendered from a copy of the file cut a few seconds after the excerpt ends (with `-start_time` a couple of

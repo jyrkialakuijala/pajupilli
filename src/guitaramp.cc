@@ -1,4 +1,6 @@
 #include "guitaramp.h"
+
+#include "director.h"
 #include "heard.h"
 
 #include <algorithm>
@@ -821,8 +823,20 @@ GuitarAmp::GuitarAmp(double fs, const Preset& p) : fs_(fs), fsOs_(fs * std::max(
     // A closed 1x15 jazz speaker (research/jazz_guitar.md 5 [E]): the closed box's resonance at
     // 85 Hz (12 dB an octave under), flat to 1.5 kHz, -3 dB at 2.5 kHz, 24 dB an octave above
     // 3.5 kHz; a stiff, clean cone: no break-up peaks.
-    const Eq e[4] = {{1, 85, 1.0, 0}, {2, 2500, 0.9, -2}, {0, 3700, 0.54, 0}, {0, 3700, 1.31, 0}};
-    for (const Eq& q : e) cab_[nCab_++] = eq(q, fs);
+    // The cone breaks up (OrchestraReview, guitars 10; Amplification.md 7.1): above ~3 kHz a paper cone no longer moves as one
+    // piston; its rings and segments ring on their own, peaks and dips over a slower fall (12 dB an octave from 4.2 kHz,
+    // 24 above 7 kHz), so the pick's click at 3-5 kHz comes through as it does from a real 15", where the clean
+    // cone's 24 dB an octave from 3.7 kHz stopped it (the 4 kHz band of a v127 E3 92 dB under the peak).
+    // The owner (2026-12-14): "A is better for ballads, B is better for rhythmic playing": a ballad keeps the stiff cone.
+    // PJ_JAZZ_CONE: -1 by the piece (the default), 1 always breaking up, 0 always stiff, as before 2026-12-14.
+    static const double kCone = knob("PJ_JAZZ_CONE", -1);
+    if (kCone > 0.5 || (kCone < 0 && !balladPiece())) {
+      const Eq e[7] = {{1, 85, 1.0, 0}, {2, 2500, 0.9, -2}, {0, 4200, 0.7, 0}, {2, 2900, 4.0, 4}, {2, 4300, 5.0, 3}, {2, 6200, 4.0, 2}, {0, 7000, 0.7, 0}};
+      for (const Eq& q : e) cab_[nCab_++] = eq(q, fs);
+    } else {
+      const Eq e[4] = {{1, 85, 1.0, 0}, {2, 2500, 0.9, -2}, {0, 3700, 0.54, 0}, {0, 3700, 1.31, 0}};
+      for (const Eq& q : e) cab_[nCab_++] = eq(q, fs);
+    }
   }
   // A guitar preset's fixed filters after its stages (the bass presets set theirs below).
   if (!(p.blend > 0 || p.studio > 0) && p.voices > 0) {

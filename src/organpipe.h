@@ -120,6 +120,7 @@ struct PipeVoicing {
   double breath = 0;        // the jet's turbulence radiated (a soft hiss above ~1 kHz), ~ its speed
   double puff = 0;          // the onset's puff: the wind rushing through the opening pallet and the jet
   double puffTime = 0.06;   // turbulent until the tone locks (its level, its decay in s)
+  double puffHz = 0;        // the puff's low-pass corner (Hz; 0: ~3.06 kHz, a one-pole of 0.33 at the output's rate)
   // A chimney (Rohrflöte, Rohrgedackt): the stopper's tube half-opens the
   // top, so the even modes speak too (weakly: evenLevel x their weight), and
   // its own resonance lifts the harmonics around chimneyK (by chimneyBoost x,
@@ -257,7 +258,7 @@ class FluePipe {
     static const bool kOsNoise = knob("PJ_ORGAN_OSNOISE", 1) != 0;
     const double r = kOsNoise ? std::max(1, os) : 1.0;
     breathA_ = float(1 - std::pow(1 - 0.41, 1 / r));
-    puffA_ = float(1 - std::pow(1 - 0.33, 1 / r));
+    puffA_ = float(1 - std::pow(v.puffHz > 0 ? std::exp(-2 * M_PI * v.puffHz * std::max(1, os) / fs) : 1 - 0.33, 1 / r));
     toeA_ = float(1 - std::exp(-2 * M_PI * 1500.0 / fs));
     toeG_ = float(std::sqrt(3.0 * (2 - toeA_) / toeA_));  // (a one-pole's uniform noise to unit rms)
     noiseG_ = float(std::sqrt(r));

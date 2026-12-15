@@ -277,6 +277,7 @@ enum class Stream : uint16_t {
   kSingerTurn = 267,  // jazzsinger.cc JazzSinger::turn (the singer's turn and nod into the room by its phrases, by the singer)
   kBagpipeTenor = 268,  // reedplayer.cc the bagpipe's second tenor drone (by the player, key and slot)
   kMbiraRattle = 269,  // rattle.h / modalinst.cc the mbira's machachara rattles (by the player)
+  kHpsiUnison = 270,  // harpsichord.cc the front 8' tuned against the back one by ear (by the key)
 };
 
 }  // namespace pajupilli
