@@ -96,3 +96,48 @@ Details: `research/synth_bass.md` 7-8, `research/bass_lead.md`, `research/wave_m
 - [ ] Measure the kick's and the brass's levels again.
 - [ ] Tests that depend on random draws or on picked seeds (`tools/test.py`). `played_notes` judges each note on one draw (`-note`, unseeded): the oboe's D4 (2026-12-03, damped x1.5) breaks there and on none of 16 seeded wanderers, where the old setting broke on 6 of 16; a note's verdict could be the share of several draws.
 - [x] (Done 2026-12-02, `src/puhuja/CHANGES.md`: `nextNoise(fixedRng_)`, the old generator and the knob gone.) The noise generator in puhuja's `line.cc` (a switch to the proper one exists, `LINE_NOISE_RNG` 1, default off), against the no-home-made-RNG rule (a change needs its `src/puhuja/CHANGES.md` entry).
+
+# Action items (2026-12-15, the singer's words after puhuja's import)
+
+Measured with `tools/singerwords.py` on the lead voice alone (Whisper large-v3; results and renders in
+`listen/1215/words/`): Gute Nacht (baritone, German) and Les roses d'Ispahan (mezzo, French), before puhuja's
+import (13 Dec 19:19), the import alone (19:46) and 9d64c8c.
+
+| | before | import alone | 9d64c8c |
+|---|---|---|---|
+| Gute Nacht: words heard sung | 33 % | 36 % | 33 % |
+| Les roses: words heard sung | 2 % | 1 % | 2 % |
+
+The import did not make either song less clear. Vowels sit on their beats (0 ms) and phrase ends within 8 ms of
+the cut-off in all six.
+
+## puhuja's French reader (first)
+
+- [ ] puhuja speaking Les roses' words is heard 21 % (German: 57 %), so the sung French cannot be clearer than
+  that. One line spoken: "Les roses d'Ispahan dans leur gaine de mousse, les jasmins de Mossoul, les fleurs de
+  l'oranger" heard as "La rose disparaît de l'orgueil de mousse, l'éros mène mon sou, la fleur de l'orage".
+  Measure which French sounds Whisper mishears (nasal vowels, liaison, the French r, the u vowel), mend them in
+  puhuja itself (~/puhuja), then bring the change into `src/puhuja` with its `CHANGES.md` entry. Each fix gets a
+  listening pair; the speech byte-identity check covers the other languages.
+- [ ] Then the sung French against the spoken: Whisper's text of the sung voice is mostly made-up subtitles
+  ("sous-titres par Jeremy Diaz"), as it gives when it hears no speech.
+
+## The sung German
+
+- [ ] Gute Nacht's sung words are heard 0.57 as often as the same words spoken (the tool's mark 0.70), before
+  the import too. A phrase's first word 42 % sung (70 % spoken), the others 32 % (55 %).
+
+## Left from the import (2026-12-13/14)
+
+- [ ] The singers' intonation rows of the seven other voices (profondo, bass, tenor, countertenor, contralto,
+  soprano, coloratura) are 4-41 c off at the shelf of 0 dB on today's voice (the fold coupling of e95872c came
+  after their practice). Practise them as the mezzo and the baritone were (3533e1f): on one frozen worktree,
+  `-singer-intonation VOICE ...`, about an hour for two voices; when they are sung again.
+- [ ] English phrase variation: puhuja draws it from a home-made hash (FNV), the copy from `rng.h`. Moving puhuja
+  to its own `rng.h` changes its English speech: needs puhuja's word test and a listening pair.
+- [ ] About 40 failing pajupilli tests outside the singers, partly other sessions' work in progress: sort them by
+  owner before fixing.
+- [ ] `singer/deliveries.table` is not in git; the styles check (`tools/singerstyles.py --check`) fails in a
+  fresh worktree without it.
+- [ ] `tools/singerwords.py` falls over when the GPU is full (other sessions held 28 of 32 GB): run with
+  `CUDA_VISIBLE_DEVICES=` for the CPU, or fall back to the CPU by itself.
