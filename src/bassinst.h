@@ -499,6 +499,10 @@ class BowPlayer : public BassPlayer {
   // One of a section (vary): its stops this much off (cents), its bow's speed x and pressure +,
   // its vibrato beginning this much later (s).
   double seatCents_ = 0, seatSpeed_ = 1, seatPress_ = 0, seatVibDelay_ = 0;
+  // (PJ_SEAT_NOTE_EAR: each section seat draws its own per-note pitch error and pulls it toward
+  // the section mean over ~0.5 s; OrchestraReview Cello #11.)
+  unsigned seatId_ = 0, seatNoteSeq_ = 0;
+  double seatNoteCents_[4] = {};
   // ... and its bow: the share of the hair it uses before it turns, and (seated_) each stroke begun
   // somewhere else in the bow, so that a section's bow changes are staggered.
   double seatBow_ = 1;

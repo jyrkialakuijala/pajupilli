@@ -66,7 +66,20 @@ class ReedPianoModel : public Tube {
   double dampStep_ = 0;
   double barV_ = 0, barDecay_ = 0, barScale_ = 1;
   double hpX_ = 0, hpY_ = 0;
+  double dcX_ = 0, dcY_ = 0;
   double tremRate_ = 5.7, tremDepth_ = 0.35, tremPh_ = 0, ldr_ = 1;
+  bool speaker_ = true;
+  struct Biquad {
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+    double run(double x) {
+      const double y = b0 * x + z1;
+      z1 = b1 * x - a1 * y + z2;
+      z2 = b2 * x - a2 * y;
+      return y;
+    }
+    void reset() { z1 = z2 = 0; }
+  };
+  Biquad spk_[3];
   float last_ = 0;
 };
 

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <tuple>
 #include <type_traits>
@@ -18,6 +19,7 @@
 #include "violinbowlevels_data.h"
 #include "violinoldbowlevels_data.h"
 #include "knob.h"
+#include "director.h"
 #include "vmath.h"
 #include "maqam.h"
 #include "songclock.h"
@@ -150,6 +152,17 @@ const BassString (&jazzGutStrings())[4] {
   }();
   (void)built;
   return g;
+}
+
+// Modern post-1970 rope-core steel double bass strings (Thomastik Spirocore Mittel / Belcanto medium,
+// 106 cm scale: tensions ~270-285 N, low bending stiffness, low internal damping for > 2 s E1 sustain
+// and open upper partials around 1.6 kHz, steel torsional speed 5.2x and Q 34).
+const BassString (&steelBassStrings())[4] {
+  static const BassString s[4] = {{41.203, 1.06, 275, 1.5e-4, 0.24, 0.11, 7.5e4, 0.0080, 5.2, 34},
+                                  {55.0, 1.06, 280, 1.1e-4, 0.22, 0.10, 7.0e4, 0.0072, 5.2, 34},
+                                  {73.416, 1.06, 285, 0.8e-4, 0.20, 0.09, 6.5e4, 0.0064, 5.2, 34},
+                                  {97.999, 1.06, 270, 0.6e-4, 0.20, 0.08, 6.0e4, 0.0056, 5.2, 34}};
+  return s;
 }
 
 // A Baroque player's gut strings (the director's Baroque reading: src/bassinst.cc; research/bow_landing.md "Lighter
@@ -1644,7 +1657,7 @@ void Bass::reset() {
 }
 
 void Bass::pluck(int si, double stoppedLength, double depth, double where, double angle, int finger, double padWidth,
-                 double release) {
+                 double release, double edgeScale, double padScale) {
   Str& s = str_[si];
   const double len = stoppedLength > 0 ? stoppedLength : s.def.length;
   if (std::fabs(len - s.len) > 1e-6 || s.stopped != (stoppedLength > 0) || s.bendCents != 0) {
@@ -1708,9 +1721,12 @@ void Bass::pluck(int si, double stoppedLength, double depth, double where, doubl
     s.holdDamp = 120;
   }
   if (padWidth > 0) pad = padWidth;
+  else if (padScale != 1.0) pad *= padScale;
   if (release > 0) {  // (the flesh's own release: the whole pull let go as one fall of this time constant, below)
     s.slip = 0;
     s.cut = 8 * release;
+  } else if (edgeScale != 1.0) {
+    s.cut *= edgeScale;
   }
   // The pad at `where` from the bridge: each mode's shape averaged over it.
   // The force that holds the string `depth` aside there:
@@ -3879,6 +3895,16 @@ void Bass::bankSnap() {
 void Bass::violaIdeal() {
   static const bool kOn = knob("PJ_VIOLA_IDEAL", 1) > 0;  // (heard: "I like viola ideal", 2026-12-07)
   if (!kOn || &spec_ != &kViolaSpec) return;
+  // (PJ_VIOLA_REAL: auto (default) uses the built 410 mm viola body (A0 ~225 Hz, B1 ~356/427 Hz)
+  // in Baroque/Classical orchestral & chamber repertoire while keeping the owner's ideal viola in
+  // solo and Romantic playing; 1/on: always real; 0/off: always ideal. OrchestraReview Violin/Viola #6.)
+  static const int kReal = [] {
+    const char* s = std::getenv("PJ_VIOLA_REAL");
+    if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
+    if (std::strcmp(s, "off") == 0 || std::strcmp(s, "0") == 0) return 0;
+    return 1;
+  }();
+  if (kReal == 1 || (kReal < 0 && (pieceEra() == 1 || pieceEra() == 2))) return;
   double plate = 1, air = 1;
   for (int it = 0; it < 3; ++it) {
     body_.setVariation(plate, air);

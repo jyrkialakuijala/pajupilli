@@ -127,7 +127,7 @@ class HandDrum {
   } st_[2];
   static bool busy(const Striker& k) { return k.active && (k.lastF > 0 || k.mute || !k.hit); }
   void throwStriker(Striker& k, double speed, double r, double theta, const Gesture& gs);
-  double clickG_ = 1;
+  double clickG_ = 1, lastSpeed_ = 2.0;
   // The pipe: modal pressures, their speeds; the swept volume's history.
   int np_ = 0;
   double pw_[4] = {}, pg_[4] = {}, pp_[4] = {}, pv_[4] = {}, pmean_[4] = {};

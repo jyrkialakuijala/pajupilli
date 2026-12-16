@@ -563,11 +563,27 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
     return plan;
   }
   if (trio) {
-    // One registration a section: the right hand on the Hauptwerk, the left
-    // on the Positiv; at each structural change (a general pause, a tempo's
-    // change: a new section) the left hand to the other of the Positiv and the
-    // swell, a little more (a clearly slower section a little less).
+    // One registration per trio movement (PJ_ORGAN_TRIO_ONE=1, OrchestraReview Keyboards #9): Bach's
+    // trio sonatas are played with equal-weight flutes/mutations throughout a movement, no registrant
+    // switching manuals mid-movement and no heavy Principal shouting over the Positiv flute.
+    // (PJ_ORGAN_TRIO_ONE=0: change manuals/stops at internal sections, as before.)
+    static const bool kOne = knob("PJ_ORGAN_TRIO_ONE", 1) > 0;
     const bool jan = organDisposition() == 1;  // (after Janakkala: its Rückpositiv, Brustwerk, Hauptwerk and Pedal alike)
+    if (kOne) {
+      const char* right = jan ? "j_hw_rohrflot8,j_hw_flot4" : "rohrflote8,octave4";
+      const char* left = jan ? "j_rp_gedackt8,j_rp_rohrflot4" : "rohrgedackt8,gedacktflote4";
+      const char* bass = jan ? "j_p_subbass16,j_p_octav8" : "subbass16,octavbass8";
+      OrganPlanChange c{0, std::string(right) + "," + left + "," + bass, 1, {}, ""};
+      c.manuals[upper[0]] = 0;
+      c.manuals[upper[1]] = 2;
+      c.manuals[pedal] = 3;
+      std::snprintf(buf, sizeof buf, "bar 1: the right hand Hauptwerk %s, the left %s %s; Pedal %s",
+                    right, jan ? "Rückpositiv" : "Positiv", left, bass);
+      c.what = buf;
+      plan.summary += c.what + "\n";
+      plan.changes.push_back(c);
+      return plan;
+    }
     const char* const kLeftM[2][3] = {{"rohrgedackt8,gedacktflote4", "rohrgedackt8,posoctave4", "rohrgedackt8,gedacktflote4,sesquialtera"},
                                       {"gedackt8,flute4", "gedackt8,flute4,nasard223", "gedackt8,flute4,waldflote2"}};
     const char* const kLeftJ[2][3] = {{"j_rp_gedackt8,j_rp_rohrflot4", "j_rp_gedackt8,j_rp_octav4", "j_rp_gedackt8,j_rp_rohrflot4,j_rp_sesquialter"},

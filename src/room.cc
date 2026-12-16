@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <cstdio>
 #ifdef __AVX512F__
@@ -102,7 +103,13 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
   // ratio p/q up to 9 (log distance x sqrt(pq)), then the evenest first 400 modes; 0.5 % of those within 0.02 of
   // their mean spacing of the next, 28 % before. PJ_ROOM_SHAPE=0: as before.
   const bool shape = knob("PJ_ROOM_SHAPE", 1) > 0;
-  const double rl = shape ? 2.1340 * 1.2200 : 2, rw = shape ? 2.1340 : 1.4, rh = shape ? 1 : 0.7;
+  // (PJ_CONCERT_NARROW, 1: a narrower shoebox for the 18 000 m^3 symphony hall, 2.771 : 1.347 : 1 ->
+  // 46.8 x 22.8 x 16.9 m (Musikverein/Boston width), 0.0 % clustered modes in the first 400 and first
+  // side-wall reflections at 44-50 ms instead of 69-74 ms on the 31.6 m box. 0: the old 2.604:2.134:1.)
+  const bool narrowConcert = std::strcmp(spec.name, "concert") == 0 && knob("PJ_CONCERT_NARROW", 1) > 0;
+  const double rl = narrowConcert ? 2.771 : shape ? 2.1340 * 1.2200 : 2;
+  const double rw = narrowConcert ? 1.347 : shape ? 2.1340 : 1.4;
+  const double rh = narrowConcert ? 1.0 : shape ? 1 : 0.7;
   const double v = std::max(spec.volume, 1.0), a = std::cbrt(v / (rl * rw * rh));
   const double len = rl * a, wid = rw * a, hei = rh * a;
   const double surface = 2 * (len * wid + len * hei + wid * hei);
@@ -225,8 +232,13 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
   // (0.4 x the mean), front, back and ceiling 0.8 x, the audience floor 2.5 x.
   if (spec.volume > 0) {
     // (PJ_CONCERT_LISTENER: the symphony hall's main microphones, m from the players; further back,
-    // less of the direct sound against the reflections and the reverberation)
-    const double listener = std::strcmp(spec.name, "concert") == 0 ? knob("PJ_CONCERT_LISTENER", spec.listener) : spec.listener;
+    // less of the direct sound against the reflections and the reverberation. -seat stalls / PJ_SEAT_POS=stalls:
+    // a concertgoer's seat at 2.6x critical distance, +8..+12 dB room over direct.)
+    const char* seatEnv = std::getenv("PJ_SEAT_POS");
+    const bool stalls = seatEnv && std::strcmp(seatEnv, "stalls") == 0;
+    const double rc = std::sqrt(absorption / (16 * M_PI));
+    const double listenerBase = std::strcmp(spec.name, "concert") == 0 ? knob("PJ_CONCERT_LISTENER", spec.listener) : spec.listener;
+    const double listener = stalls ? std::max(listenerBase, 2.6 * rc) : listenerBase;
     const double ys = std::min(3.0, 0.2 * len), ym = std::min(ys + listener, len - 1);
     // (further back than the stage's line, RoomSpec::back: towards the front wall, 0.6 m from it at
     // the least; every path that much sooner, so that a kit back there still plays with the band)
@@ -239,7 +251,7 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
     auto image = [](int u, double c, double d) { return u % 2 == 0 ? u * d + c : (u + 1) * d - c; };
     for (int s = 0; s < ns; ++s)
       for (int mic = 0; mic < 2; ++mic) {
-        const double sx = std::clamp(wid / 2 + x[s], 0.3, wid - 0.3), sy = yb, sz = std::min(1.2, hei / 2);
+        const double sx = std::clamp(wid / 2 + x[s] + spec.stageX, 0.3, wid - 0.3), sy = yb, sz = std::min(1.2, hei / 2);
         const double mx = wid / 2 + (mic ? 1.0 : -1.0), my = ym, mz = std::min(1.5, hei / 2);
         const double ax = std::sin(kMicAngle) * (mic ? 1 : -1), ay = -std::cos(kMicAngle);  // towards the stage
         // (PJ_ROOM_ORDER: how many bounces the paths are followed for, 2 .. 5.)
@@ -1632,7 +1644,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
     if (wholeBlock) {
       const int nd = dip ? int(hasDip_[s]) : 0;
       const float* dr = dip ? &dring_[size_t(kDirParts * s) * kSpan] : nullptr;
-      const float* ur = &upRing_[size_t(s) * kSpan];
+      const float* ur = !upRing_.empty() ? &upRing_[size_t(s) * kSpan] : nullptr;
       const bool turning = nd == kDirParts && beamMove_[s] == 2;
       auto tapInto = [&](MicAcc& A, const Tap& tp, int k) __attribute__((always_inline)) {
         const int at = (rpos_ - tp.delay) & (kRing - 1);

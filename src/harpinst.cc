@@ -386,22 +386,27 @@ void HarpPlayer::play() {
     const double v = std::clamp(q.vel, 1, 127) / 127.0;
     const int s = q.string;
     // (how far: Chadefaux's pulls were measured down to a 17.6 cm string; a shorter one is drawn
-    // out less, as much of its length as that one)
-    p.depth = 0.0005 * fastPow(18.0, v) * std::min(1.0, h.length(s) / 0.176);
+    // out less, as much of its length as that one. PJ_HARP_DYN_EDGE, 1: stronger full-hand bass
+    // wire pull below C2 (+5 dB at C1 tapering to C2) and velocity-sharpened fingertip release
+    // width/off/place so ff gains >= 30% centroid brightness over mp; OrchestraReview Cello #10. 0: old.)
+    static const bool kDynEdge = knob("PJ_HARP_DYN_EDGE", 1) > 0;
+    const double bassPull = kDynEdge && s < 7 ? fastPow(10.0, 5.0 * (7 - s) / 7.0 / 20.0) : 1.0;
+    p.depth = 0.0005 * fastPow(18.0, v) * std::min(1.0, h.length(s) / 0.176) * bassPull;
     // (the middle of the string, a little higher up in the treble; near the board when asked)
     double at = 0.37 + 0.05 * s / 46.0 + 0.02 * (ur() - 0.5);
+    if (kDynEdge) at += 0.03 - 0.11 * fastPow(v, 1.3);
     if (bright >= 1.6) at = std::clamp(0.12 - 0.05 * (bright - 1.6) / 0.9, 0.06, 0.12);
     else at *= std::clamp(1.25 - 0.25 * bright, 0.85, 1.2);
-    p.at = at;
+    p.at = std::clamp(at, 0.06, 0.48);
     const bool thumb = finger == 0;
-    p.width = thumb ? 0.025 : 0.02;
+    p.width = kDynEdge ? (thumb ? 0.030 : 0.026) * fastPow(0.22, fastPow(v, 1.2)) : (thumb ? 0.025 : 0.02);
     static const double kAngle[4] = {0.30, 0.45, 0.40, 0.35};  // (rad off the strings' plane: thumb .. ring finger)
     static const double kAngleX = knob("PJ_HARP_ANGLE", 1.0);  // (x the release's angle off the strings' plane; 0: in it)
     p.angle = kAngleX * (kAngle[std::clamp(finger, 0, 3)] + 0.25 * (ur() - 0.5));
     p.pull = std::clamp(0.8 / h.frequency(s), 0.004, 0.025);
     p.slip = (0.0035 - 0.0015 * v) * (0.8 + 0.4 * ur());
     p.carry = 0.0003 + 0.0012 * v;
-    p.off = 0.0005;
+    p.off = kDynEdge ? 0.0014 * fastPow(0.18 / 1.4, fastPow(v, 1.1)) : 0.0005;
     if (gliss) {
       // (the finger sliding across: in the plane, hardly stopping, lighter)
       p.depth *= 0.7;

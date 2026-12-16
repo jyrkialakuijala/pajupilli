@@ -289,6 +289,7 @@ void HandDrum::strike(double speed, double r, double theta, const Gesture& gs, i
 }
 
 void HandDrum::throwStriker(Striker& k, double speed, double r, double theta, const Gesture& gs) {
+  lastSpeed_ = std::fabs(speed);
   shapeAt(r, theta, s_.band * gs.band, k.phi, k.gPhi);
   k.r = r;
   k.mass = s_.mass * gs.mass;
@@ -367,6 +368,7 @@ void HandDrum::reset() {
   for (int n = 0; n < 4; ++n) pp_[n] = pv_[n] = sx_[n] = sv_[n] = 0;
   pbar1_ = 0;
   prev_ = hpC_ = lastC_ = 0;
+  lastSpeed_ = 0.45 * std::max(0.5, s_.vmax);
   footPrev_ = shellPrev_ = 0;
   std::fill(footDelay_.begin(), footDelay_.end(), 0.0f);
   asleep_ = true;
@@ -537,7 +539,12 @@ float HandDrum::sample() {
   const float Fall = F + kShellClick * ss_.lastF;
   hpC_ = aC * (hpC_ + Fall - lastC_);
   lastC_ = Fall;
-  const float out = float(s_.gain * (yHead + footOut + shellOut + clickK_ * clickG_ * hpC_));
+  // Harder hand/stick strikes shorten Hertz contact time and brighten the >2 kHz attack share
+  // monotonically from v24 to v127 (PJ_HD_VELBRIGHT=1, OrchestraReview Drums #2; 0: flat clickG_).
+  static const bool kVelBright = knob("PJ_HD_VELBRIGHT", 1) > 0;
+  const double vShare = lastSpeed_ / std::max(0.5, s_.vmax);
+  const double velClick = kVelBright ? std::pow(std::clamp(vShare / 0.45, 0.12, 2.5), 1.45) : 1.0;
+  const float out = float(s_.gain * (yHead + footOut + shellOut + clickK_ * clickG_ * velClick * hpC_));
   if (!std::isfinite(out)) { reset(); return 0; }
   if (std::fabs(out) < 1e-6f && !st_[0].active && !st_[1].active && !st_[0].pend && !st_[1].pend && !ss_.active) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
@@ -751,9 +758,15 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
     g.lift = 0.8 + 0.5 * ur();
     if (hand) g.mass *= 0.92;  // (the weaker hand)
     if (mute) {
-      g.muteForce = 0.6 + 0.8 * ur();
-      g.muteTime = 0.6 + 0.7 * ur();
-      g.muteDamp = 0.7 + 0.6 * ur();
+      // (PJ_CONGA_MUTE_DEAD=1, OrchestraReview Drums #4: firmer, longer closed-conga mute brings
+      // the 451 Hz partial T60 under 0.08 s; 0: prior closed-tone press.)
+      static const bool kDeadMute = knob("PJ_CONGA_MUTE_DEAD", 1) > 0;
+      const double fMul = (kDeadMute && m_.kind() == 0) ? 1.35 : 1.0;
+      const double tMul = (kDeadMute && m_.kind() == 0) ? 1.25 : 1.0;
+      const double dMul = (kDeadMute && m_.kind() == 0) ? 1.50 : 1.0;
+      g.muteForce = (0.6 + 0.8 * ur()) * fMul;
+      g.muteTime = (0.6 + 0.7 * ur()) * tMul;
+      g.muteDamp = (0.7 + 0.6 * ur()) * dMul;
       // (the closed tone's fingers lie in across the head, a quarter of its radius in from where the hand landed,
       // where the head's fundamental moves: at the stroke's own place by the rim they barely damped it, the closed
       // tone 2.9 dB under the open at 0.1 s; now 13. PJ_HD_MUTEIN: how far in, 0: where the hand landed)

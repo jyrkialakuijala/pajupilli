@@ -16,10 +16,10 @@ namespace pajupilli {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRho = 1.2, kC = 343.0;
-const char* const kNames[6] = {"ride-cymbal", "ride-cymbal-2", "crash-cymbal", "crash-cymbal-2", "splash-cymbal",
-                               "china-cymbal"};
+const char* const kNames[9] = {"ride-cymbal", "ride-cymbal-2", "crash-cymbal", "crash-cymbal-2", "splash-cymbal",
+                               "china-cymbal", "tam-tam", "suspended-cymbal", "clash-cymbals"};
 int whichOf(const Instrument& inst) {
-  for (int i = 0; i < 6; ++i)
+  for (int i = 0; i < 9; ++i)
     if (std::strcmp(inst.name, kNames[i]) == 0) return i;
   return -1;
 }
@@ -72,12 +72,15 @@ CymbalSpec cymbalSpec(int which) {
       p.lossA = 0.0045; p.lossB = 0.35; p.split = 0.012; p.seed = 21;
       s.ride = true; s.bowAt = 0.62; s.bellR = 0.065;
       {  // (to FluidR3's ride: 500 Hz 5.6 -> 3.8 s, 2 kHz 2.5 -> 3.9 s, ...; its highs then held
-         // ~25 % longer than the recording's, the user's: 4 kHz 0.88, 8 kHz 1.0, 12.5 kHz 1.2 were)
+         // ~25 % longer than the recording's, the user's: 4 kHz 0.88, 8 kHz 1.0, 12.5 kHz 1.2 were;
+         // PJ_RIDE_RING, 1.35 (OrchestraReview Drums #6): lengthens the 22" ride to >= 4.5 s in 1-4 kHz
+         // so it sustains at least as long as the crashes; 1.0: prior FluidR3 decays.)
+        static const double kRideRing = std::max(0.2, knob("PJ_RIDE_RING", 1.35));
         const double f[7] = {250, 500, 1000, 2000, 4000, 8000, 12500};
         const double m[7] = {1.47, 1.47, 1.15, 0.64, 0.70, 0.80, 0.96};
         s.nFix = 7;
         std::copy(f, f + 7, s.fixF);
-        std::copy(m, m + 7, s.fixMul);
+        for (int i = 0; i < 7; ++i) s.fixMul[i] = m[i] / kRideRing;
       }
       break;
     case 1: {  // 20" medium ride, drier: heavier, more damped in the highs, a bigger bell
@@ -135,6 +138,32 @@ CymbalSpec cymbalSpec(int which) {
       std::copy(t, t + 6, s.bellT60);
       break;
     }
+    case 6: {  // 36" orchestral tam-tam (OrchestraReview Percussion #6): thick spun bronze,
+               // shallow dome (~87 Hz stretching cutoff), >20 s low-band T60, delayed von Karman bloom.
+      p.radius = 0.457; p.thickness = 2.0e-3; p.domeRadius = sphere(p.radius, 0.016);
+      p.top = knob("PJ_TAMTAM_TOP", 10000);
+      p.lossA = 0.0020; p.lossB = 0.22; p.split = 0.025; p.seed = 27;
+      p.bloomTop = 10000;
+      s.ride = false; s.bellR = 0.0; s.bellGain = 0.0; s.wood = 0.0;
+      s.micZ = 0.7; s.gain = 1.2;
+      break;
+    }
+    case 7: {  // 18" orchestral suspended cymbal: thin B20 bronze for soft yarn-mallet swells and rolls.
+      p.radius = 0.2286; p.thickness = 0.95e-3; p.domeRadius = sphere(p.radius, 0.026);
+      p.lossA = 0.008 / kCrashRing; p.lossB = 0.65 / kCrashRing; p.split = 0.010; p.seed = 28;
+      s.ride = false; s.bellR = 0.055; s.bellGain = 0.45; s.wood = 0.0;
+      const double f[6] = {1000, 1530, 2110, 2690, 3400, 4190};
+      std::copy(f, f + 6, s.bellF);
+      break;
+    }
+    case 8: {  // 18" symphonic clash cymbals (piatti): heavier B20 bronze pair, long shimmer.
+      p.radius = 0.2286; p.thickness = 1.45e-3; p.domeRadius = sphere(p.radius, 0.028);
+      p.lossA = 0.0042; p.lossB = 0.32; p.split = 0.018; p.seed = 29;
+      s.ride = false; s.bellR = 0.060; s.bellGain = 0.55; s.wood = 0.0;
+      const double f[6] = {920, 1410, 1940, 2480, 3140, 3860};
+      std::copy(f, f + 6, s.bellF);
+      break;
+    }
   }
   // The bloom (PlateSpec::bloomRate): the edge-struck cymbals' cascade on a hard stroke.
   // Its threshold each plate's core energy at a velocity ~70 stroke on the edge (75: crashes
@@ -157,15 +186,16 @@ CymbalSpec cymbalSpec(int which) {
   // core's top handing on up at PJ_CYM_NLSINK (3e8) x (its motion / thickness)^4 1/s. It takes the
   // bloom's place.
   if (knob("PJ_CYM_NL", 1) > 0) {
-    p.nlCore = knob("PJ_CYM_NLCORE", 1500);
+    const bool tam = which == 6;
+    p.nlCore = knob(tam ? "PJ_TAMTAM_NLCORE" : "PJ_CYM_NLCORE", tam ? 650 : 1500);
     p.nlAiry = knob("PJ_CYM_NLAIRY", p.nlAiry);
     p.nlDome = knob("PJ_CYM_NLDOME", p.nlDome);
     p.nlPrune = knob("PJ_CYM_NLPRUNE", p.nlPrune);
-    p.nlGate = knob("PJ_CYM_NLGATE", p.nlGate);
+    p.nlGate = knob(tam ? "PJ_TAMTAM_NLGATE" : "PJ_CYM_NLGATE", tam ? 0.03 : p.nlGate);
     p.nlEvery = std::max(1, int(knob("PJ_CYM_NLEVERY", p.nlEvery)));
-    p.nlSink = knob("PJ_CYM_NLSINK", 3e8);
+    p.nlSink = knob(tam ? "PJ_TAMTAM_NLSINK" : "PJ_CYM_NLSINK", tam ? 2.5e8 : 3e8);
     p.nlSinkPow = knob("PJ_CYM_NLSINKPOW", p.nlSinkPow);
-    p.nlPass = knob("PJ_CYM_NLPASS", p.nlPass);
+    p.nlPass = knob(tam ? "PJ_TAMTAM_NLPASS" : "PJ_CYM_NLPASS", tam ? 0.35 : p.nlPass);
     p.bloomRate = 0;
   }
   // (The cup as a piston over the mode sum: set so a bell stroke is a few dB
@@ -182,10 +212,10 @@ CymbalSpec cymbalSpec(int which) {
   // octave all but 0.2 dB of its energy), so these take a quarter of it,
   // PJ_CYM_DOME, until the plate has its true profile.)
   if (!s.ride) {
-    p.domeTaper = knob("PJ_CYM_TAPER", 1.4);
-    const double h = p.radius * p.radius / (2 * p.domeRadius) * knob("PJ_CYM_DOME", 0.25);
+    p.domeTaper = which == 6 ? knob("PJ_TAMTAM_TAPER", 0.6) : knob("PJ_CYM_TAPER", 1.4);
+    const double h = p.radius * p.radius / (2 * p.domeRadius) * (which == 6 ? 1.0 : knob("PJ_CYM_DOME", 0.25));
     p.domeRadius = sphere(p.radius, h);
-    p.felt *= knob("PJ_CYM_FELT", 1);
+    p.felt *= knob("PJ_CYM_FELT", which == 6 ? 0.2 : 1.0);
   } else {
     p.domeTaper = knob("PJ_CYM_RIDETAPER", 0);
   }
@@ -440,6 +470,13 @@ void Cymbal::stick(double speed, double r, double theta, bool shoulder) {
   sv_ = -speed;
   stickOn_ = true;
   sAge_ = 0;
+}
+
+void Cymbal::mallet(double speed, double r, double theta, double mass, double K) {
+  stick(speed, r, theta, false);
+  sm_ = mass;
+  sK_ = K;
+  clickK_[0] = clickK_[1] = 0;
 }
 
 float Cymbal::sample() {
@@ -825,8 +862,8 @@ void CymbalPlayer::noteOn(int midi, int velocity) {
     c.brush().rest(0);
   }
   static const bool allBrush = knob("PJ_CYM_BRUSH", 0) > 0;
-  const bool brush = allBrush || midi >= 73;
-  const int k = midi >= 73 ? midi - 24 : midi;
+  const bool brush = m_.which() < 6 && (allBrush || midi >= 73);
+  const int k = brush && midi >= 73 ? midi - 24 : midi;
   const CymbalSpec& s = c.spec();
   const double R = c.plate().radius(), speed = stickSpeed(velocity, dyn_) * (1 + 0.05 * (ur() - 0.5));
   const double th = 2 * kPi * (0.1 + 0.08 * (ur() - 0.5));  // the side of the cymbal facing the drummer
@@ -893,6 +930,31 @@ void CymbalPlayer::noteOn(int midi, int velocity) {
       // Live: the keys from the edge (low) to the bell (high).
       const double u = std::clamp((k - 36) / 48.0, 0.0, 1.0);
       c.stick(speed, (0.97 - 0.9 * u) * R, th, false);
+    }
+  } else if (m_.which() == 6) {
+    // 36" tam-tam: heavy fleece beater (~220 g, soft Hertz contact ~5 ms) off-centre so low modes
+    // receive the impulse at t=0 and von Karman stretching blooms highs 0.3-1.0 s later.
+    c.mallet(0.75 * speed, (0.35 + 0.10 * ur()) * R, th, knob("PJ_TAMTAM_BEATER", 0.22), knob("PJ_TAMTAM_K", 1.8e6));
+  } else if (m_.which() == 7) {
+    // 18" suspended cymbal: key 58 or 83 holds an alternating two-mallet yarn roll; other keys play
+    // a single soft yarn-mallet stroke near the outer bow.
+    if (k == 58 || midi == 83) {
+      rolling_ = true;
+      rollVel_ = velocity;
+      rollNext_ = 0;
+      rollTh_ = th;
+    } else {
+      c.mallet(0.85 * speed, (0.78 + 0.06 * ur()) * R, th, knob("PJ_SUSP_MALLET", 0.032), knob("PJ_SUSP_K", 3.0e6));
+    }
+  } else if (m_.which() == 8) {
+    // 18" orchestral clash cymbals (piatti): key 58 chokes to the chest; otherwise a bronze-on-bronze
+    // glancing edge crash with two overlapping micro-clashes over 5-14 ms.
+    if (k == 58) {
+      noteChoke_ = 1;
+    } else {
+      c.mallet(1.05 * speed, (0.92 + 0.03 * ur()) * R, th, 0.045, 2.0e8);
+      pending_.push_back({0.004 + 0.003 * ur(), 0.72 * speed, (0.88 + 0.05 * ur()) * R, th + 0.7 + 0.5 * ur(), 0.035, 1.8e8});
+      pending_.push_back({0.010 + 0.005 * ur(), 0.48 * speed, (0.84 + 0.06 * ur()) * R, th - 0.9 - 0.5 * ur(), 0.028, 1.5e8});
     }
   } else {
     if (k == 53) c.stick(speed, 0.5 * s.bellR, th, false);
@@ -987,8 +1049,36 @@ void CymbalPlayer::swirl(double dt) {
   c.wake();
 }
 
+void CymbalPlayer::rollStep(double dt) {
+  Cymbal& c = m_.cymbal();
+  const double R = c.plate().radius();
+  if (rolling_) {
+    rollNext_ -= dt;
+    if (rollNext_ <= 0) {
+      const double v = std::clamp(rollVel_, 1, 127) / 127.0;
+      const double rate = 12.0 + 4.0 * v;
+      rollHand_ ^= 1;
+      const double th = rollTh_ + (rollHand_ ? kPi : 0.0) + 0.12 * (ur() - 0.5);
+      const double sp = 0.55 * stickSpeed(rollVel_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0)) * (1 + 0.06 * (ur() - 0.5));
+      c.mallet(sp, (0.80 + 0.04 * (ur() - 0.5)) * R, th, knob("PJ_SUSP_MALLET", 0.032), knob("PJ_SUSP_K", 3.0e6));
+      rollNext_ = (1.0 / rate) * (1 + 0.08 * (ur() - 0.5));
+    }
+  }
+  for (size_t i = 0; i < pending_.size();) {
+    pending_[i].left -= dt;
+    if (pending_[i].left <= 0) {
+      const PendingHit& h = pending_[i];
+      c.mallet(h.speed, h.r, h.th, h.mass, h.K);
+      pending_.erase(pending_.begin() + long(i));
+    } else {
+      ++i;
+    }
+  }
+}
+
 void CymbalPlayer::noteOff(int midi) {
   if (midi == 84) { swirl_ = false; return; }
+  if (m_.which() == 7 && (midi == 58 || midi == 83)) { rolling_ = false; return; }
   static const bool chokes = knob("PJ_CYM_NOTEOFF", 0) > 0;
   if (chokes) noteChoke_ = 1;
 }
@@ -1005,9 +1095,10 @@ void CymbalPlayer::render(float* out, int n) {
     choked_ += (want - choked_) * (1 - std::exp(-m / fs_ / 0.01));
     c.choke(choked_ > 1e-3 ? choked_ : 0.0);
     swirl(m / fs_);
+    rollStep(m / fs_);
     m_.process(out + i, m);
   }
-  blowing_ = !c.asleep();
+  blowing_ = rolling_ || !pending_.empty() || !c.asleep();
 }
 
 }  // namespace pajupilli

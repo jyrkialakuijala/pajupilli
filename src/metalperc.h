@@ -95,6 +95,10 @@ class MetalPercPlayer : public Performer {
   double ur();
   MetalPercModel& m_;
   bool hold_ = false;
+  // Triangle corner roll (key 82, PJ_TRI_ROLL; OrchestraReview Percussion #7).
+  bool rolling_ = false;
+  int rollVel_ = 80, rollSide_ = 0;
+  double rollNext_ = 0;
   Rng rng_{streamSeed(Stream::kMetalPerc)};
 };
 

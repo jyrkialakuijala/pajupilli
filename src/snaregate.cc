@@ -276,7 +276,7 @@ std::string planDrumGates(const DrumGateInput& in) {
 bool tomsClose() { return gGates.close; }
 
 const DrumGate* drumGate(const char* inst) {
-  if (gGates.snare.on && std::strcmp(inst, "stick-snare") == 0) return &gGates.snare;
+  if (gGates.snare.on && (std::strcmp(inst, "stick-snare") == 0 || std::strcmp(inst, "concert-snare") == 0)) return &gGates.snare;
   for (int i = 0; i < 6; ++i)
     if (gGates.tom[i].on && std::strcmp(inst, kToms[i].inst) == 0) return &gGates.tom[i];
   return nullptr;

@@ -183,7 +183,7 @@ struct HeardNote {
 
 class JazzSinger {
  public:
-  enum Style { kJazz, kBallad, kBebop, kBaroque, kClassical, kRomantic, kFolk, kAuto };
+  enum Style { kJazz, kBallad, kBebop, kBaroque, kClassical, kRomantic, kFolk, kOpera, kAuto };
   // A style by its name (the style files' names: jazz, ballad, ...); kAuto: none of them.
   static Style styleNamed(const char* name);
   ~JazzSinger() { if (eachDump_) std::fclose(eachDump_); }

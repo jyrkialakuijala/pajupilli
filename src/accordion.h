@@ -48,9 +48,14 @@ class AccordionModel : public Tube {
  public:
   explicit AccordionModel(const Instrument& inst);
   static constexpr int kLo = 24, kHi = 108;
+  static constexpr int kBaseKeys = kHi - kLo + 1;
+  static constexpr int kStradChord0 = kBaseKeys;       // 12 Stradella chord buttons folded into F3..E4 (MIDI 53..64)
+  static constexpr int kStradBass0 = kBaseKeys + 12;   // 12 Stradella bass octave/counterbass punch reeds (MIDI 48..59)
   void press(int midi, int velocity);
+  void pressStradella(int midi, int velocity, bool chord, bool silentKnock = false);
+  void releaseStradella(int midi, bool chord, bool silentKnock = false);
   void voiceKey(int midi, double db);
-  void release(int midi);
+  void release(int midi, bool silentKnock = false);
   // The arm: the bellows' pressure (Pa) it aims for, and how fast it gets
   // there (s).
   void setArm(double pa, double tau) { armP_ = pa; armTau_ = tau; }
@@ -101,14 +106,15 @@ class AccordionModel : public Tube {
   float half(float* hist, int& pos, float x0, float x1);
   std::vector<Key> keys_;
   std::vector<int> active_;
-  bool bandoneon_, dry_ = false;
+  int stradHold_[24] = {};  // reference counts for the 12 chord + 12 bass Stradella buttons
+  bool bandoneon_, dry_ = false, stradella_ = false;
   double fs2_;
   int dir_ = 1;
   double pb_ = 0, armP_ = 0, armTau_ = 0.03, bend_ = 0, flow_ = 0;
   // The radiation's filters (at 2x): the cassotto's low-pass, the grille's,
   // the pull side's (the reeds sounding into the bellows); the bandoneón's
   // reed blocks and box.
-  double cass1_ = 0, cass2_ = 0, grille_ = 0, pull_ = 0, pullS_ = 0, block_ = 0;
+  double cass1_ = 0, cass2_ = 0, grille_ = 0, pull_ = 0, pullS_ = 0, block_ = 0, valve_ = 0;
   double aCass_, aGrille_, aPull_, aBlock_ = 1;
   static constexpr int kHalf = 48;
   float histM_[2 * kHalf] = {}, histS_[2 * kHalf] = {};
@@ -142,8 +148,12 @@ class AccordionPlayer : public Performer {
   AccordionModel& m_;
   bool bandoneon_;
   bool down_[128] = {};
+  uint8_t keyMode_[128] = {};  // 0 normal manual, 1 Stradella chord button, 2 Stradella bass (+ counterbass punch)
   int held_ = 0;
   int vel_ = 80;
+  int lastOnKey_ = -1, lastOnVel_ = 80;
+  double lastBassAt_ = -1e9;
+  bool stradellaSeen_ = false;
   int bodyVel_ = 0;        // (a held part's accent the attack's, bodyNext: the arm eases to this after it)
   double bodyIn_ = -1;     // (... in so many s)
   // Tango's marcato (tangoPiece()): the arm's pressure x armX_ (the push, the drag), let down to x marcatoP_ in so many

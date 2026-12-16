@@ -31,7 +31,7 @@ class ReedPlayer : public WindPlayer {
   double bendCents() const override;  // the wheel's bend the ear aims for (cents)
   double scoopNow() const;   // a scoop's roll now (src/reedplayer.cc)
   double scoopAmt_ = 0, scoopRise_ = 0.08;
-  Rng scoopRng_{0x5c00b};  // (its own draws: a scoop chosen or not leaves the player's other randomness as it was)
+  Rng scoopRng_{streamSeed(Stream::kReedScoop, 0)};  // (its own draws: a scoop chosen or not leaves the player's other randomness as it was)
   double pitchTrim() const override;
   void setHold(bool h) override;
   void render(float* out, int n) override;
@@ -71,6 +71,7 @@ class ReedPlayer : public WindPlayer {
   double riseX_ = 1;  // (a practised start's breath rise, x the plain one: undone at the next slur)
   // A bagpipe: the bag's steady pressure, no lips, no tongue; notes split by grace notes.
   bool bag_ = false;
+  bool shehnai_ = false;  // Indian double reed: vocalic meend glides, kan touch graces, straight tone (PJ_SHEHNAI_IDIOM)
   // Its drones: a pipe for each low key held (below the chanter), tuned to it.
   struct Drone { int midi = -1; DronePipe pipe, twin; };  // (twin: a second tenor, PJ_BAGPIPE_TENORS)
   Drone drones_[4];
@@ -78,6 +79,9 @@ class ReedPlayer : public WindPlayer {
   bool droneOn_ = false;
   double lungHeld_ = 0;  // the breath while the note was blown (for the release)
   double graceLeft_ = 0;
+  int graceSeq_[4] = {};     // Highland gracing (doubling, throw on D, birl, grip) or shehnai kan grace queue
+  double graceDur_[4] = {};
+  int graceN_ = 0, graceIdx_ = 0;
   bool primePending_ = false;  // the start's ring of the air column, at the tongue's release
   double playedDyn_ = 0.5;
   double trimHeard_ = 0;  // (pitchTrim: what the ear hears beyond what is known of the note, cents)

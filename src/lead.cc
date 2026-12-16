@@ -197,11 +197,11 @@ static double pipeTopRatio(int key) {
 // them each its own sound circuit (research/synth_leads.md section 4).
 const LeadPatch kPatches[] = {
     // 82 Sawtooth: the ramp alone.
-    [] { LeadPatch p{"lead-saw"}; p.velCut = 12; return p; }(),
+    [] { LeadPatch p{"lead-saw"}; p.velCut = 12; p.velBal = true; return p; }(),
     // 81 Square: a comparator on the ramp; its threshold swept slowly by its
     // own triangle (a pulse width 48.5..51.5 %): hollow, odd harmonics, moving.
     [] { LeadPatch p{"lead-square"}; p.saw = 0; p.pulse = 1; p.pwm = 0.015; p.cutoff = 6; p.fltEnv = 0.7; p.velCut = 12;
-         p.ampD = 0.4; p.ampS = 0.8; return p; }(),
+         p.velBal = true; p.ampD = 0.4; p.ampS = 0.8; return p; }(),
     // 83 Calliope: the ramp rectified into a triangle, a differential pair
     // rounds it into a near-sine; breath from a junction's noise, its band
     // through a delay-line comb at the note's period (pitched breath, as a
@@ -252,7 +252,7 @@ const LeadPatch kPatches[] = {
     [] { LeadPatch p{"synth-bass-1"}; p.saw = 0; p.fusion = 0.5; p.makeup = 7.2;
          p.osc[0] = {0, 4, 0.14, 0, 0}; p.osc[1] = {0, 0, 0.6, 1.0, 0, true};
          p.osc[1].twin = true; p.osc[1].triWarp = 0.5; p.osc[1].atKey = 0;
-         p.ampA = 0.001; p.ampD = 0.7; p.ampS = 0.15; p.cutoff = -13; p.velCut = 12; p.fltEnv = 1.9; p.fltA = 0.0015; p.fltD = 0.18;
+         p.ampA = 0.001; p.ampD = 0.7; p.ampS = 0.15; p.cutoff = -13; p.velCut = 12; p.velBal = true; p.fltEnv = 1.9; p.fltA = 0.0015; p.fltD = 0.18;
          p.fltS = 0.08; p.resScale = 0.8; p.relMul = 0.4; return p; }(),
     // 40 Synth Bass 2, the rubbery one: a pulse, narrower under a harder key, its edge wandering (32 LFOs), and the folded
     // triangle (62, left and right) on one clock, begun with the key; a resonant filter that opens a little later than the
@@ -261,15 +261,15 @@ const LeadPatch kPatches[] = {
          p.osc[0] = {0, 0, 0, 0, -0.8, true, 0.42, 0.2}; p.osc[1] = {0, 0, 0, 0.8, 0, true};
          p.osc[0].warp = 0.06; p.osc[0].atKey = 0.5;
          p.osc[1].twin = true; p.osc[1].triWarp = 0.5; p.osc[1].atKey = 0.5;
-         p.ampA = 0.001; p.ampD = 0.5; p.ampS = 0.35; p.cutoff = -13; p.velCut = 12; p.fltEnv = 1.6; p.fltA = 0.003; p.fltD = 0.22;
+         p.ampA = 0.001; p.ampD = 0.5; p.ampS = 0.35; p.cutoff = -13; p.velCut = 12; p.velBal = true; p.fltEnv = 1.6; p.fltA = 0.003; p.fltD = 0.22;
          p.fltS = 0.08; p.resScale = 1.25; p.relMul = 0.4; return p; }(),
     // The clean ones, as both were until 2026-11-30: steady, no LFOs, the same from note to note, for a line that is busy itself
     // (the director's choice, bassLine; research/synth_bass.md 8). 1: the ramp and its octave below (/2), a low
     // cutoff that a fast filter envelope snaps open, resonant. 2: a narrow pulse ring-modulated by its octave square, a sine.
     [] { LeadPatch p{"synth-bass-1-clean"}; p.sub = 0.7; p.ampA = 0.002; p.ampD = 0.6; p.ampS = 0.7; p.cutoff = -12;
-         p.fltEnv = 1.6; p.fltA = 0.002; p.fltD = 0.12; p.fltS = 0.05; p.resScale = 1.2; p.relMul = 0.4; return p; }(),
+         p.velBal = true; p.fltEnv = 1.6; p.fltA = 0.002; p.fltD = 0.12; p.fltS = 0.05; p.resScale = 1.2; p.relMul = 0.4; return p; }(),
     [] { LeadPatch p{"synth-bass-2-clean"}; p.saw = 0; p.pulse = 0.8; p.pw = 0.3; p.sine = 0.6; p.ring = 0.5;
-         p.drive = 0.25; p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.6; p.cutoff = -6; p.fltEnv = 1.2; p.fltA = 0.003;
+         p.drive = 0.25; p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.6; p.cutoff = -6; p.velBal = true; p.fltEnv = 1.2; p.fltA = 0.003;
          p.fltD = 0.2; p.fltS = 0.1; p.relMul = 0.4; return p; }(),
     // 51 Synth Strings 1: two cores 12 c apart and a swept pulse, a slow bow
     // (attack), a long release, the bucket-brigade ensemble (chorus).
@@ -2540,7 +2540,9 @@ void LeadPlayer::render(float* out, int n) {
       static const double kLineCut = knob("PJ_LINE_SYNTHCUT", 10);
       const double lineCut = SongClock::get().playing ? kLineCut * breathCtl_ : 0.0;
       static const double kVelCut = knob("PJ_CALLIOPE_VEL", 1);
-      c.cutoff = 69 + 0.5 * (cv_ - 69) + knobSemis + formantNow_ + P.cutoff + kVelCut * P.velCut * (velAmt_ - 0.6) +
+      static const bool kVelBal = knob("PJ_SYNTH_VELBAL", 1) > 0;
+      const double velCut = kVelBal && P.velBal ? std::max(P.velCut, 22.0) : P.velCut;
+      c.cutoff = 69 + 0.5 * (cv_ - 69) + knobSemis + formantNow_ + P.cutoff + kVelCut * velCut * (velAmt_ - 0.6) +
                  kFltEnv_ * P.fltEnv * flt_.v * velAmt_ * velAmt_ + ctlCut_ + lineCut;
       if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.cutoff += 8.0 * flt_.v;
       // The resonance: the knob, and the key's speed: a fast key rings more
@@ -2549,10 +2551,15 @@ void LeadPlayer::render(float* out, int n) {
     }
     // (The drum synths (GM 118, 119; the MIDI player's toms and snares): the
     // key's speed sets the level as a struck drum's does, ~velocity^1.6, the
-    // General MIDI curve's ~30 dB from 16 to 127 (tools/velcurve.py); the
+    // General MIDI curve's ~30 dB from 16 to 127 (tools/velcurve.py); GM 39/40/81/82
+    // under PJ_SYNTH_VELBAL=1 keep ~10-12 dB of VCA span with wider velCut; the
     // other leads keep a synth's gentle velocity, +-20 %.)
+    static const bool kVelBal = knob("PJ_SYNTH_VELBAL", 1) > 0;
     const bool drum = std::strcmp(lead_.instrument().family, "tom") == 0 || std::strcmp(lead_.instrument().family, "drum") == 0;
-    c.peak = (0.4 + 0.6 * dyn) * (drum ? fastPow(std::max(velAmt_, 0.01), 1.6) : 0.6 + 0.4 * velAmt_);
+    const double vca = drum ? fastPow(std::max(velAmt_, 0.01), 1.6)
+                     : (kVelBal && P.velBal) ? 0.28 + 0.72 * velAmt_
+                                             : 0.6 + 0.4 * velAmt_;
+    c.peak = (0.4 + 0.6 * dyn) * vca;
     if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.peak *= 1.45;
     c.level = amp_.v * c.peak;
     fltPeak_ = std::max(fltPeak_, flt_.v);

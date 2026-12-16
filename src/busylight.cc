@@ -302,6 +302,10 @@ std::vector<double> planBusyLight(const std::vector<LightNote>& notes, LightStat
   std::vector<double> ons(by.size());
   double longest = 0;
   for (size_t i = 0; i < by.size(); ++i) ons[i] = notes[by[i]].on, longest = std::max(longest, std::min(20.0, notes[by[i]].off - notes[by[i]].on));
+  // (PJ_VOICING_UNISON, 1: a part doubling the melody in unison or octaves over at least half of
+  // its note takes the melody's role (0.5) instead of an accompanying part's (1.0), so unison
+  // openings are not thinned against Violin I. 0: as before.)
+  static const bool kUnison = knob("PJ_VOICING_UNISON", 1) > 0;
   for (size_t i = 0; i < notes.size(); ++i) {
     const LightNote& n = notes[i];
     if (!n.holds || n.drum) continue;
@@ -315,16 +319,18 @@ std::vector<double> planBusyLight(const std::vector<LightNote>& notes, LightStat
     if (busy <= 0.02) continue;
     // (its crowd: the other parts' notes sounding with it, by their share of its time and their nearness in pitch)
     double crowd = 0;
+    bool doublesMelody = false;
     for (size_t j = size_t(std::lower_bound(ons.begin(), ons.end(), n.on - longest) - ons.begin()); j < by.size() && ons[j] < n.off; ++j) {
       const LightNote& m = notes[by[j]];
       if (m.ch == n.ch || m.drum) continue;
       const double ov = std::min(n.off, m.off) - std::max(n.on, m.on);
       if (ov <= 0) continue;
+      if (kUnison && m.melody && (m.key % 12) == (n.key % 12) && ov >= 0.5 * len) doublesMelody = true;
       const double near = 1 - std::min(1.0, std::abs(m.key - n.key) / 12.0);
       crowd += near * ov / len;
     }
     const double crowdW = 0.4 + 0.6 * ramp(crowd, 0.5, 2.5);
-    const double role = n.climax ? 0.3 : n.melody ? 0.5 : 1.0;
+    const double role = n.climax ? 0.3 : (n.melody || doublesMelody) ? 0.5 : 1.0;
     const double d = -kOn * kDb * busy * crowdW * lenW * role;
     if (d > -0.05) continue;
     db[i] = d;

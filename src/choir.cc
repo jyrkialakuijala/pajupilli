@@ -183,7 +183,7 @@ SingerPlayer::SingerPlayer(SingerModel& m)
 // One of a pool of voices (a choir's singers are seated after: vary): its own singer, not voice 0's.
 void SingerPlayer::seed(unsigned s) {
   if (!seated_) voice(0, streamSeed(Stream::kChoirPoolVoice, unsigned(m_.part()), s), streamSeed(Stream::kChoirPoolSinger, s));
-  rng_.reseed((uint64_t(9157) << 32) | s);
+  rng_.reseed(streamSeed(Stream::kChoirPlayer, s));
 }
 
 void SingerPlayer::vary(unsigned seat) {

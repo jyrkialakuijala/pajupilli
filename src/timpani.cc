@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstdlib>
 #include <cstring>
 
 #include "knob.h"
@@ -22,6 +23,44 @@ struct Size { double inch, radius; int lo, hi; };
 constexpr Size kSizes[] = {
     {32, 0.406, 36, 44}, {29, 0.368, 45, 49}, {26, 0.330, 50, 54}, {23, 0.292, 55, 58}, {20, 0.254, 59, 64},
 };
+// (PJ_TIMP_WINDOWS, 1: F3 and F#3 move to the 23 in. drum and Bb3 to the 20 in. so each key sits
+// in its kettle's sweet spot (research/timpani.md 1.1) instead of over-stretching the 26 and 23,
+// and the (1,1) dipole decay saturates smoothly above ka = 0.95 instead of hitting a 0.6 s cliff
+// across F3-D4. 0: the old windows and ka^8 with 0.6 s floor.)
+bool timpWindows() {
+  static const bool k = knob("PJ_TIMP_WINDOWS", 1) > 0;
+  return k;
+}
+const Size& drumSize(int index) {
+  static constexpr Size kSweet[] = {
+      {32, 0.406, 36, 44}, {29, 0.368, 45, 49}, {26, 0.330, 50, 52}, {23, 0.292, 53, 57}, {20, 0.254, 58, 64},
+  };
+  const int i = std::clamp(index, 0, 4);
+  return timpWindows() ? kSweet[i] : kSizes[i];
+}
+double mainT60(double ka) {
+  if (!timpWindows()) return std::max(0.6, 1 / (0.25 + 0.83 * std::pow(ka, 8)));
+  constexpr double ka0 = 0.95;
+  if (ka <= ka0) return 1 / (0.25 + 0.83 * std::pow(ka, 8));
+  static const double r0 = 0.83 * std::pow(ka0, 8), s0 = 8 * 0.83 * std::pow(ka0, 7);
+  constexpr double kCap = 0.95;
+  return 1 / (0.25 + r0 + kCap * (1 - std::exp(-s0 * (ka - ka0) / kCap)));
+}
+
+// Head material (research/timpani.md 12.3; OrchestraReview Percussion #5; PJ_TIMP_HEAD):
+// 0 / "mylar" (default), 1 / "calf" (even 2-3 s decays, stronger high-mode film loss, gentler stretch),
+// 2 / "goat" (Viennese: even 2-3 s decays, stronger (1,1), cleaner inharmonics).
+int timpHeadKind() {
+  static const int k = [] {
+    const char* e = std::getenv("PJ_TIMP_HEAD");
+    if (!e || !*e) return 0;
+    if (std::strcmp(e, "calf") == 0) return 1;
+    if (std::strcmp(e, "goat") == 0) return 2;
+    if (std::strcmp(e, "mylar") == 0) return 0;
+    return std::clamp(std::atoi(e), 0, 2);
+  }();
+  return k;
+}
 
 // The pitched family's measured ratios, (1,1) .. (6,1) [T] (2.3).
 constexpr double kFamily[] = {1.0, 1.50, 1.98, 2.44, 2.90, 3.37};
@@ -47,7 +86,7 @@ double midiHz(double midi) { return tunedHz(midi); }
 bool timpaniInstrument(const Instrument& inst) { return std::strcmp(inst.name, "timpani") == 0; }
 
 Kettle::Kettle(double fs, int index) : fs_(fs), dt_(1 / fs) {
-  const Size& z = kSizes[std::clamp(index, 0, 4)];
+  const Size& z = drumSize(index);
   radius_ = z.radius;
   lo_ = z.lo;
   hi_ = z.hi;
@@ -55,18 +94,20 @@ Kettle::Kettle(double fs, int index) : fs_(fs), dt_(1 / fs) {
   // The head's tension: the bare film's (1,1) where the loaded one is at the middle of the drum's
   // range (only the modes' count and the stretch depend on it: their frequencies are set below).
   const double fMid = midiHz(0.5 * (z.lo + z.hi));
-  const double sig11 = kSigma + 0.35 * radius_ / 0.33;
-  const double fBare = fMid * std::sqrt(sig11 / kSigma);
+  const int headKind = timpHeadKind();
+  const double sigma = headKind == 1 ? 0.30 : headKind == 2 ? 0.28 : kSigma;
+  const double sig11 = sigma + 0.35 * radius_ / 0.33;
+  const double fBare = fMid * std::sqrt(sig11 / sigma);
   HeadSpec h;
   h.radius = radius_;
-  h.sigma = kSigma;
+  h.sigma = sigma;
   const double c = 2 * kPi * radius_ * fBare / 3.832;
-  h.tension = kSigma * c * c;
+  h.tension = sigma * c * c;
   static const double kModes = knob("PJ_TIMP_MODES", 500);
   h.top = std::clamp(std::sqrt(kModes) * c / (kPi * radius_), 600.0, 4000.0);
   h.airMass = 0;
-  h.split = 0.004;  // (a well-cleared head: 12.1)
-  h.stretch = knob("PJ_TIMP_STRETCH", 9e5);
+  h.split = headKind == 2 ? 0.0025 : 0.004;  // (a well-cleared head: 12.1; Viennese goat cleaner)
+  h.stretch = knob("PJ_TIMP_STRETCH", 9e5) * (headKind == 1 ? 0.5 : headKind == 2 ? 0.7 : 1.0);
   h.seed = 61 + uint32_t(index);
   head_.reset(new Membrane(fs, h));
   const int n = head_->modes();
@@ -100,7 +141,7 @@ void Kettle::retune() {
   // (the fits below were made at ka under ~1.6: at a small drum's top, beyond their data, they
   // fell under the main tone; 12.3's table for B3 and F#3 keeps them ~1.5 and ~2.1 times).
   const double ka11 = 2 * kPi * f11_ * radius_ / kC;
-  const double tMain = std::max(0.6, 1 / (0.25 + 0.83 * std::pow(ka11, 8)));
+  const double tMain = mainT60(ka11);
   for (int k = 0; k < n; ++k) {
     const int m = h.diameters(k), c = h.circles(k);
     double hz, sigRef;
@@ -121,7 +162,7 @@ void Kettle::retune() {
       t = (c == 1 && f11_ < 80) ? 0.7 : 0.3;
     } else if (c == 1) {
       const double t3 = std::max(t31, 2.1 * tMain);
-      if (m == 1) t = std::max(0.6, 1 / (0.25 + 0.83 * std::pow(ka, 8)));
+      if (m == 1) t = mainT60(ka);
       else if (m == 2) t = std::max(1.5 * tMain, 1 / (0.083 + 0.036 * std::pow(ka, 6)));
       else if (m == 3) t = t3;
       else t = std::clamp(std::min(t3, 4.5) * 0.9 * fastPow(0.85, m - 4), 0.8, 4.5);
@@ -134,6 +175,18 @@ void Kettle::retune() {
       // 3.5 % stretched octave, rang 29-31 dB over it, clanging.)
       static const bool k12 = knob("PJ_TIMP_12DECAY", 1) > 0;
       if (k12 && m == 1 && c == 2) t = std::clamp(2.5 * std::pow(0.2, (ka - 1.82) / 0.25), 0.5, 1.2);
+    }
+    const int headKind = timpHeadKind();
+    if (headKind > 0) {
+      if (c == 1 && m >= 1 && m <= 3) {
+        const double base = t * (m == 1 ? 1.25 : 1.0);
+        const double add = headKind == 1 ? 0.08 + 0.00035 * hz : 0.06 + 0.00028 * hz;
+        t = std::min(headKind == 1 ? 2.8 : 3.0, 1 / (1 / std::max(base, 0.1) + add));
+      } else if (c > 1) {
+        t *= headKind == 2 ? 0.65 : 0.75;  // (skin heads damp inharmonic partials faster, goat most cleanly)
+      } else if (m >= 4) {
+        t = 1 / (1 / std::max(t, 0.1) + (headKind == 1 ? 0.0006 : 0.00045) * hz);
+      }
     }
     if (hz > 600) t = std::min(t, std::max(0.15, 600 / hz));
     if (m == 1 && c == 1) t11_ = t * kDecay;
@@ -168,11 +221,24 @@ void Kettle::retune() {
   for (int e = 0; e < 2; ++e) {
     wReTo_[e].assign((n + 15) / 16 * 16, 0.0f);
     wImTo_[e].assign((n + 15) / 16 * 16, 0.0f);
+    const int headKind = timpHeadKind();
     for (int k = 0; k < n; ++k) {
-      const double s = kRho / (2 * kPi) * (h.diameters(k) == 0 ? kThump : 1.0), w = 2 * kPi * h.frequency(k);
+      const double goat11 = headKind == 2 && h.diameters(k) == 1 && h.circles(k) == 1 ? 1.25 : 1.0;
+      const double s = kRho / (2 * kPi) * (h.diameters(k) == 0 ? kThump : goat11), w = 2 * kPi * h.frequency(k);
       // (the term g v: Re g times the speed, and Im g times the speed a quarter period on, w q)
       wReTo_[e][k] = float(s * g[e][k].real());
       wImTo_[e][k] = float(-s * g[e][k].imag() * w);
+    }
+  }
+  // (Sympathetic coupling: modal effective area of the pitched (1,1)..(3,1) modes by acoustic reciprocity.)
+  symp_.clear();
+  for (int k = 0; k < n; ++k) {
+    const int m = h.diameters(k), c = h.circles(k);
+    if (c == 1 && m >= 1 && m <= 3) {
+      const double wr = 0.5 * (wReTo_[0][k] + wReTo_[1][k]);
+      const double wi = 0.5 * (wImTo_[0][k] + wImTo_[1][k]);
+      const double w = std::max(1.0, 2 * kPi * hzTo_[k]);
+      symp_.push_back({k, float((2 * kPi / kRho) * std::hypot(wr, wi / w))});
     }
   }
   // The pedal on a ringing head: every mode glides to its new frequency and decay, and the weights
@@ -275,6 +341,14 @@ void Kettle::damp(bool on) {
   }
 }
 
+void Kettle::sympathize(float pressure) {
+  if (handTo_ > 1.5 || std::fabs(pressure) < 1e-5f || symp_.empty()) return;
+  const float p = std::clamp(pressure, -20.0f, 20.0f);
+  if (asleep_) { asleep_ = false; quiet_ = 0; }
+  float* f = head_->force();
+  for (const SympMode& sm : symp_) f[sm.idx] += sm.gain * p;
+}
+
 float Kettle::sample(float& side) {
   side = 0;
   if (asleep_) return 0;
@@ -374,11 +448,25 @@ const float* TimpaniModel::takeSide(int n) {
 
 float TimpaniModel::sample() {
   static const float g = float(knob("PJ_TIMP_OUT", 1.0 / 16));
-  float y = 0, s = 0;
-  for (auto& k : k_) {
-    float side;
-    y += k->sample(side);
+  // (PJ_TIMP_SYMP, 1: weak acoustic/stand sympathetic coupling between undamped kettles' (1,1)..(3,1)
+  // modes; scale 0.10 keeps round-trip loop gain < -18 dB at exact unison and puts A2 (2,1) -> D3 (1,1)
+  // near -38 dB; off when a kettle is damped. OrchestraReview Percussion #11. 0: independent kettles.)
+  static const float kSymp = float(knob("PJ_TIMP_SYMP", 1.0)) * 0.10f;
+  float y = 0, s = 0, out[8] = {};
+  const int nk = std::min(int(k_.size()), 8);
+  for (int i = 0; i < nk; ++i) {
+    float side = 0;
+    out[i] = k_[i]->sample(side);
+    y += out[i];
     s += side;
+  }
+  if (kSymp > 0) {
+    for (int i = 0; i < nk; ++i) {
+      float inc = 0;
+      for (int j = 0; j < nk; ++j)
+        if (j != i && out[j] != 0) inc += out[j] / float(0.8 + 0.5 * std::abs(i - j));
+      if (inc != 0) k_[i]->sympathize(kSymp * inc);
+    }
   }
   last_ = g * y;
   side_.push_back(g * float(outScale()) * s);
@@ -396,7 +484,7 @@ double TimpaniPlayer::ur() { return rng_.unit(); }
 
 int TimpaniPlayer::drumFor(int midi) {
   for (int i = 0; i < 5; ++i)
-    if (midi <= kSizes[i].hi) return i;
+    if (midi <= drumSize(i).hi) return i;
   return 4;
 }
 

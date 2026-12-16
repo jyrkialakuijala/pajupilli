@@ -604,7 +604,7 @@ bool singerThroatOn() { return throatKnob() != 0; }
 JazzSinger::Style JazzSinger::styleNamed(const char* name) {
   const std::string s = name ? name : "";
   return s == "jazz" ? kJazz : s == "ballad" ? kBallad : s == "bebop" ? kBebop : s == "baroque" ? kBaroque : s == "classical" ? kClassical
-         : s == "romantic" ? kRomantic : s == "folk" ? kFolk : kAuto;
+         : s == "romantic" ? kRomantic : s == "folk" ? kFolk : (s == "opera" || s == "operatic") ? kOpera : kAuto;
 }
 
 int JazzSinger::licenceOf(Style s, int layer, double* density) {
@@ -2970,8 +2970,16 @@ void JazzSinger::plan(Style style) {
   std::sort(vels.begin(), vels.end());
   const double usual = iois.empty() ? 0.4 : iois[iois.size() / 2];
   const int usualVel = vels[vels.size() / 2];
-  if (style == kAuto) {
-    style = styleNamed(std::getenv("PJ_SINGER_STYLE"));
+  // Honour explicit PJ_SINGER_STYLE even when the score's era chose a style (PJ_SINGER_STYLE_FORCE=1,
+  // OrchestraReview Voices #10; 0: only used when style == kAuto as before).
+  static const bool kStyleForce = knobD("PJ_SINGER_STYLE_FORCE", 1) > 0;
+  const Style envStyle = styleNamed(std::getenv("PJ_SINGER_STYLE"));
+  if (kStyleForce && envStyle != kAuto) {
+    if (style != kAuto && style != envStyle)
+      std::fprintf(stderr, "  (singer style overridden to %s by PJ_SINGER_STYLE)\n", kSingerStyles[envStyle].name);
+    style = envStyle;
+  } else if (style == kAuto) {
+    style = envStyle;
     if (style == kAuto) style = usual > 0.5 ? kBallad : usual < 0.2 ? kBebop : kJazz;
   }
   {  // (Finnish and Estonian words: the runo song, the tango, the Lied: src/sing_finnic.h)
@@ -3153,7 +3161,7 @@ void JazzSinger::plan(Style style) {
         y.cons[0] = leg ? 0 : 'l';
         y.nucleus = hi - lo > 0 && high > 0.8 ? 'a' : 'a';
         if (energy < 0.35) y.nucleus = 'o';
-      } else if (style == kRomantic) {  // open a, o on liquids and nasals
+      } else if (style == kRomantic || style == kOpera) {  // open a, o on liquids and nasals
         y.cons[0] = leg ? 0 : first ? 'l' : "lmln"[r % 4];
         y.nucleus = energy < 0.5 ? 'o' : 'a';
       } else if (style == kFolk) {  // diddle-um
@@ -3532,7 +3540,7 @@ void JazzSinger::plan(Style style) {
   weigh(style);
   // (Mandarin words: the Chinese manner, the tones' inflections and the ornaments, src/sing_zh.h)
   zh_ = mandarinManner(!lyr_.empty() && lang_ == LyricLang::kMandarin, note_, lyr_, syllOf_, newSyl_, salt_,
-                       std::getenv("PJ_SINGER_STYLE") && (style == kClassical || style == kRomantic));
+                       std::getenv("PJ_SINGER_STYLE") && (style == kClassical || style == kRomantic || style == kOpera));
   // (a piece in a maqam, or Arabic words: the tarab manner, its ornaments in the maqam's steps, slides and qafla, src/sing_tarab.h)
   tarab_ = noLevel_ || hindustaniPiece().on /* (a raga's piece is tuned as a maqam's is, and is not one: src/sing_hindustani.h) */ ? nullptr : tarabPlan(&note_, lyr_.empty() ? std::vector<char>() : newSyl_, !lyr_.empty() && lyricArabic(lang_), salt_);
 }
@@ -3658,7 +3666,7 @@ void JazzSinger::weigh(Style style) {
   const int n = int(note_.size());
   weight_.assign(n, 0.0f);
   wordStart_.assign(n, 0);
-  const bool latin = style == kBaroque || style == kClassical || style == kRomantic;
+  const bool latin = style == kBaroque || style == kClassical || style == kRomantic || style == kOpera;
   std::vector<double> lens;
   for (const SungNote& s : note_) lens.push_back(s.off - s.on);
   std::sort(lens.begin(), lens.end());
@@ -3874,6 +3882,13 @@ void JazzSinger::vibOf(int index, double len, double* depthOut, double* delayOut
   if (vr.vibDelayMostS > 0 && len > vr.vibLeastS) {
     if (!n.cued) depth = kVib;
     delay = std::min(delay, vr.vibDelayMostS);
+  }
+  // Operatic school (PJ_SINGER_OPERA=1, OrchestraReview Voices Opera coach #4): wider vibrato (~+-40 c
+  // for Verdi/Puccini vs +-27 c Lied) blooming early on held notes.
+  static const double kOperaVib = knobD("PJ_SINGER_OPERA_VIB", 1.45);
+  if (style_ == kOpera && knobD("PJ_SINGER_OPERA", 1) > 0 && depth > 0) {
+    depth *= kOperaVib;
+    delay = std::min(delay, 0.04);
   }
   // A straight start (the owner, 2026-12-06: "vibrato use of the singer could be a little more elegant -- like
   // sometimes singing 2 or 2.5 beats without vibrato, then switching during the note"): a long note sung plain
@@ -5553,6 +5568,22 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           registerShape(*reg_, p.first + j, x * len, len, practiseLoss_ ? forceWant_ : lined ? wantNow : 0.0, &ex.back(), &g, squeezeLoss);
           if (reg_->dPress != 1.0f) breathGain.push_back({ex.back().t, g});
         }  // (thick or thin fold, the closed phase by the level, a flip: src/sing_registers.h)
+        // Baritone singer's formant up the range (PJ_BARI_FORMANT=1, OrchestraReview Voices #8):
+        // narrow the epilarynx tube (Expr::ring -> ~0.32 cm^2) as pitch rises from A2 (45) through D3/F3/A3
+        // so the ~2.5 kHz singer's formant cluster holds its level instead of dropping off; 0: unchanged.
+        static const bool kBariFmt = knobD("PJ_BARI_FORMANT", 1) > 0;
+        if (kBariFmt && throat() > 0 && std::strcmp(kVoices[voice_].name, "baritone") == 0 && n.key > 45) {
+          const double u = std::clamp((n.key - 45.0) / 12.0, 0.0, 1.0);
+          const double s = u * u * (3.0 - 2.0 * u);
+          static const float kBariRing = float(knobD("PJ_BARI_RING", 0.72));
+          ex.back().ring = std::max(ex.back().ring, float(kBariRing * s));
+          ex.back().tilt += float(1.8 * s);
+        }
+        // Operatic school projection (PJ_SINGER_OPERA=1): sustain epilarynx ring to carry over the orchestra.
+        if (style_ == kOpera && knobD("PJ_SINGER_OPERA", 1) > 0 && throat() > 0) {
+          static const float kOperaRing = float(knobD("PJ_SINGER_OPERA_RING", 0.55));
+          ex.back().ring = std::max(ex.back().ring, kOperaRing);
+        }
       }
     }
     if (const char* e = std::getenv("PJ_SINGER_RAW_AT")) {  // (what the voice is asked, every 8th point)

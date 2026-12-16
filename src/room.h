@@ -60,6 +60,7 @@ struct RoomSpec {
   // sound in relation to the dry sound"; src/midifile.cc PJ_LEAD_WETX).
   double wetRatio = 1;
   bool floating = false;  // (a floating part's own larger room (src/midifile.cc): its reverb is the room's, no send fixed by the instrument)
+  double stageX = 0;      // (the part's place across the stage, m from centre, - left .. + right; OrchestraConfiguration.md)
 };
 // "dry" (no room), "studio", "smallhall", "hall" (default), "concert" (a symphony hall), "church"; nullptr if unknown.
 const RoomSpec* findRoom(const std::string& name);

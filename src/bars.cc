@@ -141,7 +141,14 @@ BarDesign celestaDesign() {
   const double hard = knob("PJ_CEL_HARD", 1.0), off = knob("PJ_CEL_OFFCENTRE", 2e-3), plate = knob("PJ_CEL_PLATE", 11.0);
   const double restrikeLeft = std::clamp(knob("PJ_CEL_RESTRIKE", 0.5), 0.01, 1.0), restrikeTime = knob("PJ_CEL_RESTRIKE_TIME", 1.5e-3);
   const double damper = knob("PJ_CEL_DAMPER", 46), boxTilt = knob("PJ_CEL_BOXTILT", 0.5), flat = knob("PJ_CEL_OVERTONEFLAT", 0.99);
-  const double ring[6] = {12, 11, 9, 6, 3, 1.0};  // s to -60 dB at C3, C4 .. C8
+  // (PJ_CEL_VOICING, 1: the box voiced to research/celesta.md's 8 / 5 / 3 / 1.5 s at C4..C7 by
+  // stronger plate-to-box coupling kappa (kappa / zeta_r <= 0.39 across the compass), and the felt's
+  // stiffness rising gently with velocity so the 5.35x plate overtone opens smoothly across pp..ff
+  // instead of stepping between v100 and v127. 0: the old table and fixed felt stiffness.)
+  const bool voicing = knob("PJ_CEL_VOICING", 1) > 0;
+  if (voicing) { d.velStiffLo = 1.35; d.velStiffHi = 1.85; d.velStiffPow = 1.0; }
+  const double ringOld[6] = {12, 11, 9, 6, 3, 1.0}, ringNew[6] = {10, 8, 5, 3, 1.5, 0.8};  // s to -60 dB at C3, C4 .. C8
+  const double* ring = voicing ? ringNew : ringOld;
   const double E = 206e9, rho = 7850, nu = 0.29, cb = std::sqrt(E / rho), ct = std::sqrt(E / (2 * (1 + nu)) / rho);
   Rng rng(streamSeed(Stream::kCelestaBuild));  // (a bare 88 until 2026-12-05)
   for (int i = 0; i < d.keys; ++i) {
@@ -224,6 +231,14 @@ BarDesign glockenspielDesign() {
   d.speedLo = 0.3; d.speedHi = 3.5;
   const double E = 206e9, rho = 7850, nu = 0.29, cb = std::sqrt(E / rho), ct = std::sqrt(E / (2 * (1 + nu)) / rho);
   const double zeta = knob("PJ_GLOCK_LOSS", 2e-4), rail = knob("PJ_GLOCK_RAIL", 3.0), hard = knob("PJ_GLOCK_HARD", 1.0);
+  // (PJ_GLOCK_VELHARD, 1: a phenolic/hard-plastic head compressing onto its core so the contact time
+  // tracks 1/f1 up to C8, taming the 5.28x strike partial (+20 dB at G5 with the rigid brass K) and
+  // opening brightness across pp..ff; PJ_GLOCK_MALLET: 0 default, >0 brass x4 K, <0 rubber x0.25 K.
+  // 0: the fixed 1.5e9..4e9 stiffness as before.)
+  const bool velHard = knob("PJ_GLOCK_VELHARD", 1) > 0;
+  const double mallet = knob("PJ_GLOCK_MALLET", 0);
+  const double malletK = mallet > 0 ? 4.0 : mallet < 0 ? 0.25 : 1.0;
+  if (velHard) { d.velStiffLo = 0.30; d.velStiffHi = 2.25; d.velStiffPow = 1.4; }
   // The bars as Timoshenko beams (PJ_GLOCK_TIMO 1; 0: the thin bar's, as before): at 9.5 mm on 108
   // .. 252 mm the overtones come lower, 1 : 2.73 : 5.28 : 8.57 at G5, 1 : 2.62 : 4.81 : 7.32 at C8
   // (Fletcher & Rossing ch. 19's glockenspiel bar: 1 : 2.71 : 5.15 : 8.43), each bar ~2 % longer.
@@ -271,7 +286,7 @@ BarDesign glockenspielDesign() {
       if (k.f1 * k.ratio[m] > 21000) { k.hit[m] = k.hitVary[m] = 0; k.rad[m] = 0; }
     // A hard mallet head (brass or hard plastic) on a thin shaft.
     k.mallet = 0.022;
-    k.K = hard * logLerp(1.5e9, 4e9, i / (d.keys - 1.0));
+    k.K = hard * malletK * logLerp(velHard ? 4.5e7 : 1.5e9, velHard ? 2.5e9 : 4e9, i / (d.keys - 1.0));
     k.p = 1.5;
     k.x = 0.7 * ((i + 0.5) / d.keys - 0.5);
   }
@@ -360,9 +375,14 @@ BarDesign xylophoneDesign() {
   // Tuned 1 : 3 : 6; hard mallets; the notes short.
   const double r[4] = {1, 3.0, 6.1, 9.9};
   const double hard = knob("PJ_XYLO_HARD", 1.0);
-  return woodBars("xylophone", 65, 44, r, 0.38, 0.13, 0.040, 0.036, 0.019, knob("PJ_XYLO_LOSS", 0.0045),
-                  knob("PJ_XYLO_TUBE", 1.3), 0.020, hard * 3e8, hard * 8e8, 0.36, 0.04, 1.4, 1.1, knob("PJ_XYLO_OVERTONE", 1.0), nullptr,
+  // (PJ_XYLO_VELHARD, 1: hard-plastic/rubber mallet compression with velocity so pp stays woody and
+  // ff cracks bright instead of holding a flat centroid across velocity. 0: fixed 3e8..8e8 K.)
+  const bool velHard = knob("PJ_XYLO_VELHARD", 1) > 0;
+  BarDesign d = woodBars("xylophone", 65, 44, r, 0.38, 0.13, 0.040, 0.036, 0.019, knob("PJ_XYLO_LOSS", 0.0045),
+                  knob("PJ_XYLO_TUBE", 1.3), 0.020, hard * 3e8, hard * (velHard ? 2.0e9 : 8e8), 0.36, 0.04, 1.4, 1.1, knob("PJ_XYLO_OVERTONE", 1.0), nullptr,
                   barsComputed() ? barshape::kXylophone : nullptr, kXyloComputedSound);
+  if (velHard) { d.velStiffLo = 0.025; d.velStiffHi = 2.0; d.velStiffPow = 1.35; }
+  return d;
 }
 
 // --- Tubular bells (research/tubular_bells.md): church bells C2 .. B3, tubes C4 .. G5,
@@ -608,8 +628,14 @@ void castBellKey(BarKey& k, double fs, bool carillon, Rng& rng) {
   static const double lv[9] = {-10, -6, -6, -22, 0, -5, -8, -12, -16};
   static const double t60[9] = {90, 50, 45, 15, 22, 7, 4, 2.5, 1.8};  // (s, a C4 bell) [est]
   static const double dsp[9] = {0.0025, 0.004, 0.003, 0.002, 0.0015, 0.0012, 0.001, 0.001, 0.001};
+  // (PJ_BELLS_CARILLON_CLAPPER, 1: above G5 a treble carillon clapper ball is 40-180 g of bare iron,
+  // not 273 g; the old heavy clapper's 0.36 ms contact low-passed the nominal (2 f_s) and superquint
+  // so small bells struck like a sine an octave low. 0: the old clapper mass and 3e9 stiffness.)
+  static const bool kCarClapper = knob("PJ_BELLS_CARILLON_CLAPPER", 1) > 0;
   const double M = std::max(12.0, 2000 * std::pow(fs / 261.6, -3.0)), nrm = 1.5 / std::sqrt(0.25 * M);
-  const double mh = std::clamp(1.5 * std::cbrt(M / 2000), 0.25, 6.0);
+  const double mh = carillon && kCarClapper
+                        ? std::clamp(0.18 * std::pow(830.6 / fs, 1.2), 0.035, 0.25)
+                        : std::clamp(1.5 * std::cbrt(M / 2000), 0.25, 6.0);
   const double size = std::pow(261.6 / fs, 0.8);
   // (PJ_BELLS_ORDERS, 1: each partial's doublet heard by its own order round the bell, m = 2, 2, 3, 3, 4, 4,
   // 5, 6, 7 nodal meridians (hum, prime, tierce, quint, nominal, superquint, octave nominal and above:
@@ -646,8 +672,8 @@ void castBellKey(BarKey& k, double fs, bool carillon, Rng& rng) {
   // or take 2 degrees (a hung bell's hammer or clapper meets it where it always does): +-0.035 rad.)
   k.thetaVary = orders ? 0.035 : 0.2;
   // (A carillon's clappers are bare iron: the soft face there a lighter touch of it.)
-  static const double carK = knob("PJ_BELLS_CARILLON", 3e9);
-  k.mallet = mh; k.K = carillon ? carK : padK; k.p = 1.5; k.hyst = carillon ? 0.05 : 0.3;
+  static const double carK = knob("PJ_BELLS_CARILLON", kCarClapper ? 1.5e10 : 3e9);
+  k.mallet = mh; k.K = carillon ? carK : padK; k.p = 1.5; k.hyst = carillon ? (kCarClapper ? 0.02 : 0.05) : 0.3;
   k.mallet2 = mh; k.K2 = ironK; k.p2 = 1.5; k.hyst2 = 0.02;
   k.knock[0] = k.knock[1] = 0;
 }
@@ -658,7 +684,15 @@ BarDesign tubularBellsDesign() {
   d.name = "tubular-bells";
   d.lowMidi = 36;
   d.keys = 73;  // C2 .. C8
-  d.speedLo = 0.5; d.speedHi = 3.0;
+  // (PJ_BELLS_DYN, 1: a wider velocity curve (0.09..3.8 m/s, power 1.80, keeping v80 within 0.5 dB
+  // of the old 1.75 m/s) and rawhide stiffness rising with velocity (0.35..1.40) so tubular bells
+  // span ~35 dB pp..ff with monotonic brightness instead of 11.8 dB. 0: the old 0.5..3.0 m/s curve.)
+  if (knob("PJ_BELLS_DYN", 1) > 0) {
+    d.speedLo = 0.09; d.speedHi = 3.8; d.speedPow = 1.80;
+    d.velStiffLo = 0.35; d.velStiffHi = 1.40; d.velStiffPow = 1.0;
+  } else {
+    d.speedLo = 0.5; d.speedHi = 3.0;
+  }
   d.micDist = 1.5;
   // Dampers: a key's note-off brings the felt down unless the pedal (CC 64) holds them all off
   // (BarsPlayer::noteOff, setHold).

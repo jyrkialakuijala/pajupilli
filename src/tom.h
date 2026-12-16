@@ -114,7 +114,7 @@ class Tom {
   void throwStick(Stick& s, double speed, double r, double theta);
 
   bool stickOn() const { return st_[0].on || st_[1].on; }
-  double lastF_ = 0;
+  double lastF_ = 0, lastSpeed_ = 1.5;
   // The drag: its path and time.
   double dT_ = -1, dDur_ = 0, dX_ = 0, dY_ = 0, dDx_ = 0, dDy_ = 0, dAng_ = 0;
   std::vector<float> micB_[2], micR_[2];

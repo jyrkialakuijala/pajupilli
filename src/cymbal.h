@@ -89,7 +89,8 @@ struct CymbalSpec {
   // 2026-12-04).
   double click = 0;
 };
-// The six: 0 ride 22", 1 ride 20", 2 crash 16", 3 crash 18", 4 splash 10", 5 china 18".
+// The six: 0 ride 22", 1 ride 20", 2 crash 16", 3 crash 18", 4 splash 10", 5 china 18",
+// plus orchestral (OrchestraReview Percussion #6): 6 tam-tam 36", 7 suspended-cymbal 18", 8 clash-cymbals 18".
 CymbalSpec cymbalSpec(int which);
 
 class Cymbal {
@@ -114,6 +115,8 @@ class Cymbal {
   Cymbal& operator=(const Cymbal&) = delete;
   // A stick: the tip (or the shoulder) at `speed` m/s, r from the centre (m), theta.
   void stick(double speed, double r, double theta, bool shoulder);
+  // A soft yarn/fleece mallet or bronze clash impact: custom mass (kg) and Hertz stiffness (N/m^1.5).
+  void mallet(double speed, double r, double theta, double mass, double K);
   Brush& brush() { return *brush_; }
   Plate& plate() { return plate_; }
   // The hand on the edge: 0 off .. 1 a full grip.
@@ -254,7 +257,7 @@ class CymbalPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(52361) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kCymbalPlayer, s)); }
   static double stickSpeed(int velocity, double dynamics);  // m/s
 
  private:
@@ -263,6 +266,7 @@ class CymbalPlayer : public Performer {
   double angle();      // the side facing the drummer, wandering (rad)
   double lean(int velocity);  // how much a brush stroke is leaned on, 0 .. 1
   void swirl(double dt);       // the brush swirled, one block
+  void rollStep(double dt);    // suspended cymbal yarn-mallet roll & clash glancing hits
   CymbalModel& m_;
   // The swirl: held, how hard (N), where in its turn, the loop's middle
   // (share of the radius) and where it is going, turns left there, the
@@ -278,12 +282,18 @@ class CymbalPlayer : public Performer {
   Turn swAim_, swNow_;
   double swThTo_ = 0, swThHome_ = 0;
   int swTurn_ = 0;
-  Rng rng_{52361};
+  Rng rng_{streamSeed(Stream::kCymbalPlayer, 0)};
   // The drift: where the hand is, where it goes, strokes left at this place.
   double bow_ = 0, bowTo_ = 0, home_ = 0, wander_ = 0, thWander_ = 0;
   int held_ = 0, side_ = 1;
   double choked_ = 0, noteChoke_ = 0;
   int velHist_[16] = {}, velN_ = 0;
+  // Orchestral suspended-cymbal yarn-mallet roll (key 58 / 83) and clash-cymbal glancing hits.
+  bool rolling_ = false;
+  int rollVel_ = 80, rollHand_ = 0;
+  double rollNext_ = 0, rollTh_ = 0.6;
+  struct PendingHit { double left, speed, r, th, mass, K; };
+  std::vector<PendingHit> pending_;
 };
 
 }  // namespace pajupilli

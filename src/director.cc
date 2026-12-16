@@ -2334,11 +2334,15 @@ static Direction directOwn(const DirInput& in) {
         // beside the ride, changing only at its sections; a jitter's or a beat pattern's not)
         const float own = ridden ? float(kRideLine) * wl * (rd[k].line - ref) : 0.0f;
         d.keyVel[idx[k]] = std::clamp(int(std::lround(ref + own + wa * rd[k].accent)), 1, 127);
-        // (the body keeps PJ_VELBODY of the accent; a short note all of it: an eighth or less, from there less up to a quarter)
+        // (the body keeps PJ_VELBODY of the accent; a short note all of it: an eighth or less, from there less up to a quarter.
+        // PJ_VELBODY_LONG, 1: a whole note (len >= 3.5 beats, ramping from 2.5) is a sustained dynamic level, not an accent
+        // whose body drops back down, leaving half-note accents at len = 2 untouched. OrchestraReview Flute #6; 0: as before.)
         static const double kBody = knob("PJ_VELBODY", 0.12);
+        static const bool kBodyLong = knob("PJ_VELBODY_LONG", 1) > 0;
         if (kBody >= 0 && kBody < 1) {
           const double len = double(part[k].tickOff - part[k].tick) / div;
-          const double keep = kBody + (1 - kBody) * std::clamp((1.0 - len) / 0.5, 0.0, 1.0);
+          double keep = kBody + (1 - kBody) * std::clamp((1.0 - len) / 0.5, 0.0, 1.0);
+          if (kBodyLong) keep = std::max(keep, kBody + (1 - kBody) * std::clamp((len - 2.5) / 1.0, 0.0, 1.0));
           d.bodyVel[idx[k]] = std::clamp(int(std::lround(ref + own + keep * wa * rd[k].accent)), 1, 127);
         }
         lineGlides += rd[k].lineEnd != rd[k].line;
@@ -2631,6 +2635,30 @@ static Direction directOwn(const DirInput& in) {
       st.push_back({cb, cb + lc, 1 + g});
       st.push_back({cb + lc, e, 1 - x});
       ++rubatos;
+    }
+  }
+  // Phrase-final tempo lengthening for Classical and Romantic ensembles (OrchestraReview Together #6;
+  // PJ_PHRASE_FINAL_SLOW, 1): lengthen the last 1.5 beats of each phrase by 4-8 % scaled by cadence
+  // weight, keeping mean tempo within 1-2 %, with no catch-up needed at a breath. 0: off.
+  if (static const double kFinalSlow = knob("PJ_PHRASE_FINAL_SLOW", 1.0);
+      kFinalSlow > 0 && !gFreeTime && !baroque && !in.ownTime && !d.folk && !d.machine && in.drums.empty() && in.tempo.size() <= 1 && np > 0) {
+    const double baseSlow = kFinalSlow * kRit * (romantic ? 0.08 : 0.055);
+    for (int p = 0; p < np; ++p) {
+      const double s = double(d.phrases[p].first) / div, e = double(d.phrases[p].second) / div;
+      if (e - s < 4.0 || e > lastBeat - ritLen) continue;
+      bool clear = true;
+      for (const Stretch& f : fermataSt) clear &= f.to <= s || f.from >= e;
+      if (!clear) continue;
+      // (cadence weight: stronger when the phrase is >= 8 beats or closes with a longer note/breath)
+      double cad = e - s >= 8.0 ? 1.0 : 0.72;
+      double endLen = 0;
+      for (size_t i = 0; i < nt.size(); ++i) {
+        const double off = double(nt[i].tickOff) / div;
+        if (off > e - 1.5 && off <= e + 0.05) endLen = std::max(endLen, double(nt[i].tickOff - nt[i].tick) / div);
+      }
+      if (endLen >= 1.5) cad = std::min(1.15, cad * 1.15);
+      const double span = std::min(1.5, 0.25 * (e - s));
+      st.push_back({e - span, e, 1 + baseSlow * cad});
     }
   }
   // The soloist's own time (-rubato, gFreeTime): the tempo map is the phrasing's, as performers' timing is measured

@@ -58,9 +58,12 @@ PipeVoicing gedackt(double hz) {
   v.breath = knob("PJ_GEDACKT_BREATH", 0.04);
   // The puff at each note's start (the recorded Bourdon: the noise between
   // its harmonics 20-30 dB above its steady breath for ~100-200 ms in the
-  // bass, less and shorter up high).
-  v.puff = knob("PJ_GEDACKT_PUFF", 0.25) * std::max(1.0, std::sqrt(262 / hz));
-  v.puffTime = std::clamp(0.1 * fastPow(262 / hz, 0.4), 0.04, 0.2);
+  // bass, less and shorter up high; PJ_ORGAN_TREBLE_TRANSIENT=1 adds a crisp
+  // speech consonant above C5 so treble pipes do not start like a sine wave).
+  static const bool kTrebTr = knob("PJ_ORGAN_TREBLE_TRANSIENT", 1) > 0;
+  const double trebPuff = kTrebTr && hz > 523.25 ? 1 + 2.2 * std::clamp(std::log2(hz / 523.25), 0.0, 2.5) : 1.0;
+  v.puff = knob("PJ_GEDACKT_PUFF", 0.25) * std::max(1.0, std::sqrt(262 / hz)) * trebPuff;
+  v.puffTime = std::clamp(0.1 * fastPow(262 / hz, 0.4), kTrebTr ? 0.025 : 0.04, 0.2);
   // A big pipe's foot and its bore fill slowly: the bass speaks gently, its
   // wind rising over ~20 ms at 8' C (the recorded Bourdon's bass ~100-260 ms
   // to speak), the treble promptly.
@@ -238,7 +241,8 @@ PipeVoicing principal(double hz) {
   v.bias = knob("PJ_PRIN_BIAS", 0.3);
   v.harmFeed = knob("PJ_PRIN_HFEED", 0.2);
   v.harmLead = knob("PJ_PRIN_LEAD", 0.0);
-  v.chiff = knob("PJ_PRIN_CHIFF", 8.0);
+  static const bool kTrebTr = knob("PJ_ORGAN_TREBLE_TRANSIENT", 1) > 0;
+  v.chiff = knob("PJ_PRIN_CHIFF", 8.0) * (kTrebTr ? std::clamp(std::sqrt(hz / 262), 1.0, 2.5) : 1.0);
   v.chiffTime = std::clamp(0.03 * fastPow(262 / hz, 0.3), 0.025, 0.06);  // (at least as long as a small pipe takes to speak)  // (tried: the foot fills too fast for it to tell; an open question)
   v.driveNorm = knob("PJ_PRIN_DNORM", 0.0);
   v.biasFrac = knob("PJ_PRIN_BFRAC", 0.4);
@@ -251,8 +255,9 @@ PipeVoicing principal(double hz) {
   v.jetRad = knob("PJ_PRIN_JETRAD", 0.3);
   v.jetLp = 3.0;
   v.breath = knob("PJ_PRIN_BREATH", 0.03);
-  v.puff = knob("PJ_PRIN_PUFF", 0.2) * std::max(1.0, std::sqrt(262 / hz));
-  v.puffTime = std::clamp(0.08 * std::pow(262 / hz, 0.5), 0.02, 0.2);
+  const double trebPuff = kTrebTr && hz > 523.25 ? 1 + 2.2 * std::clamp(std::log2(hz / 523.25), 0.0, 2.5) : 1.0;
+  v.puff = knob("PJ_PRIN_PUFF", 0.2) * std::max(1.0, std::sqrt(262 / hz)) * trebPuff;
+  v.puffTime = std::clamp(0.08 * std::pow(262 / hz, 0.5), kTrebTr ? 0.025 : 0.02, 0.2);
   v.footRise = knob("PJ_PRIN_FOOT", 0.012) * std::clamp(std::pow(262 / hz, 1.0), 0.2, 4.0);
   static const double kAir = knob("PJ_PRIN_AIR", 0.95);
   v.drive = hz < 523.25 ? fastPow(523.25 / hz, kAir) : fastPow(523.25 / hz, knob("PJ_PRIN_TREBLE", 1.0));
@@ -906,13 +911,14 @@ OrganTemperament gTemperament = kJyrkiSpectral;
 // well temperaments: each fifth of the circle from C by how far it is tempered from pure.
 double temperamentOf(OrganTemperament temperament, int key) {
   if (tunedToMaqam()) return keyCents(key);  // (the piece's maqam: src/maqam.h)
-  if (temperament == kJyrkiSpectral || temperament == kJyrkiHeuristic || temperament == kTet12) return 0;
+  const double pcShift = concertPitchCents();
+  if (temperament == kJyrkiSpectral || temperament == kJyrkiHeuristic || temperament == kTet12) return pcShift;
   const int pc = key % 12;
   if (temperament == kMeantone) {
     static const int kLow = int(knob("PJ_ORGAN_MEANTONE_LOW", -3));
     const double kFifth = 1200 * std::log2(5.0) / 4;
     const int f = kLow + ((pc * 7 - kLow) % 12 + 12) % 12;
-    return (kFifth - 700) * (f - 3);
+    return (kFifth - 700) * (f - 3) + pcShift;
   }
   const double kPure = 1200 * std::log2(1.5), P = 12 * kPure - 8400, S = 1200 * std::log2(81.0 / 80);  // (the Pythagorean and syntonic commas)
   // (C-G G-D D-A A-E E-B B-F# F#-C# C#-G# G#-Eb Eb-Bb Bb-F F-C)
@@ -927,7 +933,7 @@ double temperamentOf(OrganTemperament temperament, int key) {
     for (int i = 0, q = 0; q != target; ++i, q = (q + 7) % 12) c += kPure + d[i] - 700;
     return c;
   };
-  return at(pc) - at(9);
+  return at(pc) - at(9) + pcShift;
 }
 double temperamentCents(int key) { return temperamentOf(gTemperament, key); }
 bool ofThisOrgan(const Stop& st) { return (std::strncmp(st.token, "j_", 2) == 0) == (gDisposition == 1); }
@@ -1517,14 +1523,19 @@ void OrganModel::addRank(int stop) {
   // (its offset against the other ranks, -1 .. 1 of PJ_ORGAN_RANK_HZ; the
   // two stopped flutes set: the Rohrgedackt at 0 Hz, the Gedackt +0.15 Hz,
   // PJ_ORGAN_ROHR_HZ, PJ_ORGAN_GEDACKT_HZ: their pair's slow beat)
+  // (PJ_ORGAN_SWELL_TUNE=1, OrchestraReview Keyboards #10: tune the Swell's stops to the Hauptwerk
+  // at playing temperature (warm 0 C) and tighten unison rank/pipe drift (~0.045 Hz) so two unison 8'
+  // stops breathe gently without a 9-10 dB dry cipher swing over 1-7 s; 0: old 0.3 C / 0.22 Hz drift.)
+  static const bool kSwellTune = knob("PJ_ORGAN_SWELL_TUNE", 1) > 0;
   double rankHz = rng.uniform();
   {
-    static const double kRohr = knob("PJ_ORGAN_ROHR_HZ", 0.0), kGed = knob("PJ_ORGAN_GEDACKT_HZ", 0.15),
-                        kRank = knob("PJ_ORGAN_RANK_HZ", 1.0 / 4.5);
+    static const double kRohr = knob("PJ_ORGAN_ROHR_HZ", 0.0),
+                        kGed = knob("PJ_ORGAN_GEDACKT_HZ", kSwellTune ? 0.04 : 0.15),
+                        kRank = knob("PJ_ORGAN_RANK_HZ", kSwellTune ? 0.045 : 1.0 / 4.5);
     const std::string tok = kStops[stop].token;
     if (kRank > 0 && (tok == "gedackt8" || tok == "rohrgedackt8")) rankHz = (tok == "gedackt8" ? kGed : kRohr) / kRank;
   }
-  const double warm = st.div == kSW ? knob("PJ_SWELL_WARM", 0.3) : 0.0;  // degrees C over the church
+  const double warm = st.div == kSW ? knob("PJ_SWELL_WARM", kSwellTune ? 0.0 : 0.3) : 0.0;  // degrees C over the church
   const double warmCents = 1200 * std::log2(std::sqrt((293.15 + warm) / 293.15));
   const bool pedal = st.div == kPed;
   const int lo = std::max(kLo, st.fromKey), hi = std::min(pedal ? kPedalHi : kHi, st.toKey ? st.toKey : 127);  // (the Pedal: 32 keys, C2..G4 as played)
@@ -1551,7 +1562,8 @@ void OrganModel::addRank(int stop) {
     // (a little life: each pipe +- 1/4.5 Hz off its stop, its stop +- 1/4.5 Hz off
     // the others: two pipes beat at most ~0.44 Hz whatever their pitch, a slow
     // swell; pure intervals alone sound clinical)
-    static const double kPipeHz = knob("PJ_ORGAN_DETUNE_HZ", 1.0 / 4.5), kRankHz = knob("PJ_ORGAN_RANK_HZ", 1.0 / 4.5);
+    static const double kPipeHz = knob("PJ_ORGAN_DETUNE_HZ", kSwellTune ? 0.045 : 1.0 / 4.5),
+                        kRankHz = knob("PJ_ORGAN_RANK_HZ", kSwellTune ? 0.045 : 1.0 / 4.5);
     // (the céleste's offset and the pipes' and ranks' life x every unison's PJ_DETUNE: src/detune.h)
     const double dA = detuneAll();
     const double cents = warmCents + dA * (st.cents + kDetune * rng.uniform()) + temperamentCents(m);

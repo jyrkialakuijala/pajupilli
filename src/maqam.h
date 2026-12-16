@@ -27,13 +27,20 @@ struct KeyTuning {
 };
 KeyTuning& keyTuning();
 inline bool tunedToMaqam() { return keyTuning().on; }
+// Concert pitch (A4 in Hz, default 440; set by -pitch or PJ_PITCH: e.g. 443 for German/Austrian
+// orchestral pitch, 415 for Baroque; OrchestraReview Together #7).
+double& concertPitch();
+inline double concertPitchCents() {
+  const double a = concertPitch();
+  return a == 440.0 ? 0.0 : 1200.0 * std::log2(a / 440.0);
+}
 // A key's offset (cents); a pitch between two keys (a glide): between theirs.
 inline double keyCents(int midi) {
   const KeyTuning& k = keyTuning();
-  return k.on ? k.cents[((midi % 12) + 12) % 12] : 0.0;
+  return (k.on ? k.cents[((midi % 12) + 12) % 12] : 0.0) + concertPitchCents();
 }
 inline double keyCentsAt(double midi) {
-  if (!keyTuning().on) return 0.0;
+  if (!keyTuning().on) return concertPitchCents();
   const double f = std::floor(midi + 1e-9), u = std::max(0.0, midi - f);
   return keyCents(int(f)) + (u > 0 ? u * (keyCents(int(f) + 1) - keyCents(int(f))) : 0.0);
 }

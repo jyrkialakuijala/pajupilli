@@ -45,12 +45,11 @@ class WorkPool {
       for (int i = 0; i < n; ++i) f(i);
       return;
     }
-    // (A worker late from the last round may already take items of this one:
-    // the job is published before the counter it takes them by.)
     f_.store(&f, std::memory_order_relaxed);
     n_.store(n, std::memory_order_relaxed);
     done_.store(0, std::memory_order_relaxed);
-    next_.store(0, std::memory_order_release);
+    next_.store(0, std::memory_order_relaxed);
+    open_.store(true, std::memory_order_release);
     {
       std::lock_guard<std::mutex> lk(m_);
       gen_.fetch_add(1, std::memory_order_release);
@@ -58,6 +57,8 @@ class WorkPool {
     if (sleepers_.load(std::memory_order_acquire) > 0) cv_.notify_all();
     work();
     while (done_.load(std::memory_order_acquire) < n) spin();
+    open_.store(false, std::memory_order_seq_cst);
+    while (inWork_.load(std::memory_order_acquire) > 0) spin();
   }
 
  private:
@@ -88,18 +89,20 @@ class WorkPool {
       }
       seen = gen_.load(std::memory_order_acquire);
       if (quit_.load(std::memory_order_acquire)) return;
-      work();
+      inWork_.fetch_add(1, std::memory_order_seq_cst);
+      if (open_.load(std::memory_order_seq_cst)) work();
+      inWork_.fetch_sub(1, std::memory_order_release);
     }
   }
 
   std::vector<std::thread> workers_;
   std::atomic<const std::function<void(int)>*> f_{nullptr};
   std::atomic<int> n_{0};
-  std::atomic<int> next_{0}, done_{0}, sleepers_{0};
+  std::atomic<int> next_{0}, done_{0}, sleepers_{0}, inWork_{0};
   std::atomic<unsigned> gen_{0};
   std::mutex m_;
   std::condition_variable cv_;
-  std::atomic<bool> quit_{false};
+  std::atomic<bool> open_{false}, quit_{false};
 };
 
 // The one pool everything renders on (-play's parts, an ensemble's voices, an organ's swell

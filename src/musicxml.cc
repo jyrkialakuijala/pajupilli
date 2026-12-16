@@ -187,9 +187,12 @@ bool unzipMember(const std::vector<uint8_t>& z, const std::string& want, std::st
     p += 46 + nlen + xlen + clen;
     if (names) names->push_back(name);
     if (name != want) continue;
-    if (loc + 30 > z.size() || le(&z[loc], 4) != 0x04034b50) return false;
-    const size_t data = loc + 30 + le(&z[loc + 26], 2) + le(&z[loc + 28], 2);
-    if (data + csize > z.size()) return false;
+    const size_t locOff = loc;
+    if (locOff > z.size() || z.size() - locOff < 30 || le(&z[locOff], 4) != 0x04034b50) return false;
+    const size_t hdrExtra = size_t(le(&z[locOff + 26], 2)) + size_t(le(&z[locOff + 28], 2));
+    if (z.size() - locOff - 30 < hdrExtra) return false;
+    const size_t data = locOff + 30 + hdrExtra;
+    if (csize > z.size() - data) return false;
     if (method == 0) { out->assign(z.begin() + long(data), z.begin() + long(data + csize)); return true; }
     if (method != 8) return false;
     z_stream s{};
@@ -262,6 +265,8 @@ struct PNote {
   bool arp = false, arpDown = false;
   bool fermata = false;
   bool caesura = false, breath = false;  // (a caesura after the note: time stops; a breath mark: a lift taken from it)
+  int bow = 0;            // +1 down-bow, -1 up-bow (<technical>)
+  bool pizzNote = false, harmonic = false;
   std::string lyric;
   int vel = 80;
   bool merged = false;  // (a tie's continuation, joined to the note before)
@@ -283,7 +288,9 @@ int stepOf(char c) {
 // The alteration a key signature gives a step (sharps: F C G D A E B; flats the other way).
 int keyAlter(int fifths, char step) {
   static const char kOrder[] = "FCGDAEB";
-  const int at = int(std::strchr(kOrder, step) - kOrder);
+  const char* p = std::strchr(kOrder, std::toupper(uint8_t(step)));
+  if (!p) return 0;
+  const int at = int(p - kOrder);
   if (fifths > 0) return at < fifths ? 1 : 0;
   if (fifths < 0) return 6 - at < -fifths ? -1 : 0;
   return 0;
@@ -292,7 +299,8 @@ int keyAlter(int fifths, char step) {
 // The diatonic neighbour of a written note (dir +1 above, -1 below) in the key, its accidental given or not.
 int neighbour(char step, int octave, int fifths, int dir, int accidental /* 99: none */) {
   static const char kSteps[] = "CDEFGAB";
-  int i = int(std::strchr(kSteps, step) - kSteps) + dir;
+  const char* p = std::strchr(kSteps, std::toupper(uint8_t(step)));
+  int i = (p ? int(p - kSteps) : 0) + dir;
   if (i > 6) { i = 0; ++octave; }
   if (i < 0) { i = 6; --octave; }
   const char s = kSteps[i];
@@ -458,14 +466,28 @@ static bool oneOf(const std::string& w, std::initializer_list<const char*> l) {
 // softer), a gradual hastening (x > 1, "accel.", "stringendo", "string.", "en pressant"), back to the tempo ("a
 // tempo", "im Tempo", "au mouvement"; to the first: "Tempo I", "Tempo primo", "come prima", "Erstes Tempo", "1er
 // mouvement"); and louder or softer ("cresc.", "dim.", "decresc.").
-struct WordsSay { double gradual = 0; bool aTempo = false, primo = false; int dyn = 0; };
+struct WordsSay { double gradual = 0; bool aTempo = false, primo = false, mezza = false; int dyn = 0, pizz = 0, sord = 0; };
 static WordsSay wordsSay(const std::vector<Word>& t) {
   WordsSay r;
   for (size_t i = 0; i < t.size(); ++i) {
     const std::string& w = t[i].w;
     const std::string next = i + 1 < t.size() ? t[i + 1].w : "";
+    // ("senza sord.", "ohne Dämpfer", "sans sourdine", "via sordino": mute off, before the negation skip)
+    if (oneOf(w, {"senza", "sans", "ohne", "via"}) && oneOf(next, {"sord", "sordino", "sordini", "sourdine", "dampfer", "mute"})) {
+      r.sord = -1;
+      ++i;
+      continue;
+    }
+    if (w == "non" && oneOf(next, {"pizz", "pizzicato"})) { r.pizz = -1; ++i; continue; }
     // ("non ritenuto", "nicht zurückhalten", "senza rall.", "sans ralentir": not)
     if (i > 0 && oneOf(t[i - 1].w, {"non", "nicht", "senza", "sans", "ohne", "no", "not", "without"})) continue;
+    if (oneOf(w, {"pizz", "pizzicato"})) r.pizz = 1;
+    else if (w == "arco") r.pizz = -1;
+    if ((oneOf(w, {"con", "avec", "mit"}) && oneOf(next, {"sord", "sordino", "sordini", "sourdine", "dampfer"})) ||
+        oneOf(w, {"sordino", "sordini", "sourdine", "muted", "stopped", "gestopft", "bouche", "bouché"}))
+      r.sord = 1;
+    else if (w == "open" && t.size() == 1) r.sord = -1;
+    if (oneOf(w, {"mezza", "sotto"}) && next == "voce") r.mezza = true;
     if (oneOf(w, {"cresc", "crescendo", "cres", "crescend"})) r.dyn = 1;
     else if (oneOf(w, {"dim", "dimin", "diminuendo", "decresc", "decrescendo", "decr", "descresc"})) r.dyn = -1;
     if ((w == "tempo" && oneOf(next, {"i", "1", "primo", "1o", "io"})) || (oneOf(w, {"1o", "1mo", "primo"}) && next == "tempo") || (w == "come" && next == "prima") ||
@@ -1020,6 +1042,11 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
   struct WordTempo { double q, rate, rel; };  // a tempo the words name (beats a minute) or change (rel)
   std::vector<WordTempo> wordTempos;
   static const bool kWholeWords = knob("PJ_MXL_WORDS_WHOLE", 1) > 0;
+  // (PJ_MXL_DETAILS, 1: read <technical> (up-bow, down-bow, pizzicato, harmonic) and words
+  // pizz./arco/con sord./senza sord./mezza voce; OrchestraReview Together #11. 0: as before.)
+  static const bool kDetails = knob("PJ_MXL_DETAILS", 1) > 0;
+  std::vector<std::vector<std::pair<double, bool>>> sordSpans(parts.size()), pizzSpans(parts.size());
+  int pizzMarks = 0, sordMarks = 0, techMarks = 0, mezzaMarks = 0;
   std::vector<Ctrl> ctrls;
   std::vector<std::pair<double, double>> fermatas;
   std::vector<double> caesuras;  // (where a caesura's pause stands: the end of its note)
@@ -1054,7 +1081,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
           const double q = q0 + pos + (e.kid("offset") ? e.kidNum("offset", 0) / st.div : 0);
           const XNode* snd = e.tag == "sound" ? &e : e.kid("sound");
           if (snd && snd->get("tempo") && std::atof(snd->get("tempo")) > 0) tempos.push_back({q, std::atof(snd->get("tempo"))});
-          bool dynGiven = false;
+          bool dynGiven = false, pizzWord = false;
           for (const XNode& dt : e.kids) {
             if (dt.tag != "direction-type") continue;
             for (const XNode& x : dt.kids) {
@@ -1087,6 +1114,23 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
                 if (kWholeWords) {
                   const std::vector<Word> t = plainWords(x.text);
                   const WordsSay say = wordsSay(t);
+                  if (kDetails) {
+                    if (say.pizz && !part.vocal) {
+                      ctrls.push_back({q, int(pi), 80, uint8_t(say.pizz > 0 ? 127 : 0)});
+                      pizzSpans[pi].push_back({q, say.pizz > 0});
+                      pizzWord = true;
+                      ++pizzMarks;
+                    }
+                    if (say.sord && !part.vocal) {
+                      sordSpans[pi].push_back({q, say.sord > 0});
+                      ++sordMarks;
+                    }
+                    if (say.mezza && !dynGiven) {
+                      dyn[pi].push_back({q, 52, 0, 0});
+                      dynGiven = true;
+                      ++mezzaMarks;
+                    }
+                  }
                   if (say.dyn) wedges[pi].push_back({q, -1, say.dyn});
                   if (say.aTempo) (say.primo ? tempoPrimo : aTempo).push_back(q);
                   else if (say.gradual > 0) graduals.push_back({q, say.gradual});
@@ -1132,6 +1176,12 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
                 else if (t == "change") { ctrls.push_back({q, int(pi), 64, 0}); ctrls.push_back({q + 0.06, int(pi), 64, 127}); }
               }
             }
+          }
+          if (kDetails && !pizzWord && !part.vocal && snd && snd->get("pizzicato")) {
+            const bool on = std::strcmp(snd->get("pizzicato"), "yes") == 0;
+            ctrls.push_back({q, int(pi), 80, uint8_t(on ? 127 : 0)});
+            pizzSpans[pi].push_back({q, on});
+            ++pizzMarks;
           }
           if (!dynGiven && snd && snd->get("dynamics") && e.tag == "direction") {
             // (a dynamic written only as a sound: its level)
@@ -1241,6 +1291,13 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
                 if (n.orn) {
                   n.upper = neighbour(step, octave, st.fifths, 1, n.orn == 't' || n.orn == 'M' ? acc : 99) + st.transpose;
                   n.lower = neighbour(step, octave, st.fifths, -1, n.orn == 'm' ? acc : 99) + st.transpose;
+                }
+              } else if (x.tag == "technical" && kDetails) {
+                for (const XNode& tc : x.kids) {
+                  if (tc.tag == "down-bow") { n.bow = 1; ++techMarks; }
+                  else if (tc.tag == "up-bow") { n.bow = -1; ++techMarks; }
+                  else if (tc.tag == "harmonic") { n.harmonic = true; ++techMarks; }
+                  else if (tc.tag == "pluck" || tc.tag == "snap-pizzicato" || tc.tag == "pizzicato") { n.pizzNote = true; ++techMarks; }
                 }
               }
             }
@@ -1636,6 +1693,17 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     return v;
   };
   auto lineVel = [&](int part, double nq) { return lineUpTo(lineUpTo, part, nq, wedges[size_t(part)].size()); };
+  for (size_t pi = 0; pi < parts.size(); ++pi) {
+    auto byQ = [](const std::pair<double, bool>& a, const std::pair<double, bool>& b) { return a.first < b.first; };
+    std::stable_sort(sordSpans[pi].begin(), sordSpans[pi].end(), byQ);
+    std::stable_sort(pizzSpans[pi].begin(), pizzSpans[pi].end(), byQ);
+  }
+  auto spanOn = [](const std::vector<std::pair<double, bool>>& sp, double nq) {
+    bool on = false;
+    for (const auto& [sq, val] : sp)
+      if (sq <= nq + 1e-6) on = val;
+    return on;
+  };
   auto velocity = [&](const PNote& n) {
     double v = lineVel(n.part, n.q);
     const double around = v;
@@ -1643,8 +1711,26 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
       if (d.kind == 1 && std::abs(d.q - n.q) < 1e-6) v += pushOf(d.vel, around);
       else if (kRelMarks && d.kind == 2 && std::abs(d.q - n.q) < 1e-6) v += pushOf(d.vel > 100 ? kFpPush * 1.4 : kFpPush, around);
     v += pushOf(n.accent, around);
+    if (kDetails) {
+      if (spanOn(sordSpans[size_t(n.part)], n.q)) v -= 10;
+      if (n.bow != 0) v += n.bow > 0 ? 3 : -2;
+      if (n.harmonic) v -= 8;
+    }
     return std::clamp(int(std::lround(v)), 1, 127);
   };
+  if (kDetails) {
+    for (const PNote& n : notes)
+      if (n.pizzNote && !parts[size_t(n.part)].vocal && !spanOn(pizzSpans[size_t(n.part)], n.q)) {
+        ctrls.push_back({n.q, n.part, 80, 127});
+        ctrls.push_back({n.q + std::max(0.05, n.len), n.part, 80, 0});
+      }
+    // (Brass con sord. / gestopft / stopped spans -> CC 67 for Horn::setMute; OrchestraReview Brass #5.)
+    for (size_t pi = 0; pi < parts.size(); ++pi) {
+      const int pr = parts[pi].program;
+      if (pr >= 56 && pr <= 60)
+        for (const auto& [sq, on] : sordSpans[pi]) ctrls.push_back({sq, int(pi), 67, on ? 127 : 0});
+    }
+  }
 
   // The notes as sounded: grace notes, ornaments, tremolos, arpeggios, lengths.
   struct Out { int part; double on, off; int key, vel; std::string lyric; int line = 0; int staff = 1; };
@@ -2192,6 +2278,10 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     }
     if (hairpinsIn > 0) {
       std::snprintf(b, sizeof b, "; %d sung notes with a hairpin through them", hairpinsIn);
+      *log += b;
+    }
+    if (pizzMarks + sordMarks + techMarks + mezzaMarks > 0) {
+      std::snprintf(b, sizeof b, "; score marks: %d pizz/arco, %d sord., %d mezza voce, %d technical", pizzMarks, sordMarks, mezzaMarks, techMarks);
       *log += b;
     }
   }

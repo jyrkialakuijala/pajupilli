@@ -105,6 +105,10 @@ struct BarDesign {
   double knockF[4] = {}, knockT[4] = {}, knockG[4] = {};
   double micDist = 1.0, micApart = 0.6;
   double speedLo = 0.4, speedHi = 3.0;  // the mallet's speed at the softest and the hardest key (m/s)
+  double speedPow = 1.5;                // ... velocity curve's power
+  // Velocity-dependent contact stiffness on face 0 (1, 1: fixed): a rawhide, phenolic or felt head
+  // compresses stiffer on a harder blow, scaling K across velStiffLo .. velStiffHi by v^velStiffPow.
+  double velStiffLo = 1.0, velStiffHi = 1.0, velStiffPow = 1.5;
   // A wound mallet's material by the stroke: a soft one lands on the yarn alone, a hard one goes
   // through it to the core; how much (0: one mallet for every stroke; see Bars::strike).
   double velHard = 0;

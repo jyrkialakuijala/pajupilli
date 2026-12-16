@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
+#include "director.h"
 #include "knob.h"
+#include "popmode.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -109,6 +112,32 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
       wallOn_ = true;
     }
   }
+  // Saxophone mouthpiece voicing by style (PJ_SAX_MOUTHPIECE: auto, jazz/baffle, classical/chamber, off;
+  // OrchestraReview Saxophones #10): a baffle lifts 2-4 kHz +4.5 dB in jazz/pop/rock/R&B while a large
+  // classical chamber rolls it back -1.5 dB (~5.5-6 dB contrast between jazz and -style classical).
+  if (std::strcmp(inst.family, "sax") == 0) {
+    const char* mp = std::getenv("PJ_SAX_MOUTHPIECE");
+    const bool off = mp && (std::strcmp(mp, "off") == 0 || std::strcmp(mp, "0") == 0);
+    if (!off) {
+      const bool forceBaffle = mp && (std::strcmp(mp, "jazz") == 0 || std::strcmp(mp, "baffle") == 0);
+      const bool forceChamber = mp && (std::strcmp(mp, "classical") == 0 || std::strcmp(mp, "chamber") == 0);
+      const bool autoMode = !mp || !*mp || std::strcmp(mp, "auto") == 0;
+      const bool baffle = forceBaffle || (autoMode && (jazzPiece() || popPiece() || ampedPiece()));
+      const bool chamber = forceChamber || (!baffle && autoMode && pieceEra() >= 1 && pieceEra() <= 3);
+      if (baffle || chamber) {
+        const double fc = baffle ? 2900.0 : 3000.0, q = baffle ? 0.9 : 0.8, gdb = baffle ? 4.5 : -1.5;
+        const double w = 2 * M_PI * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
+        const double A = fastPow(10.0, gdb / 40.0);
+        const double a0 = 1 + al / A;
+        mpB_[0] = (1 + al * A) / a0;
+        mpB_[1] = -2 * cw / a0;
+        mpB_[2] = (1 - al * A) / a0;
+        mpA_[0] = -2 * cw / a0;
+        mpA_[1] = (1 - al / A) / a0;
+        mpOn_ = true;
+      }
+    }
+  }
   target_.tongue = 0;
   target_.lung = 0;
   cur_ = target_;
@@ -120,6 +149,7 @@ void Reed::resetAir() {
   if (wall_) wall_->reset(), wallQ_ = 0;
   x_ = v_ = dp_ = u_ = pm_ = ut_ = 0;
   glotLp_ = noiseLp_ = noiseHp_ = 0;
+  mpZ1_ = mpZ2_ = 0;
 }
 
 void Reed::settle() {
@@ -348,7 +378,14 @@ float Reed::sample() {
   u_ = u + un;
   dp_ = pm_ - pmid;
   if (wall_) wallQ_ = float(wall_->step(bore_));
-  const float y = finish(radiate(0));
+  double rad = radiate(0);
+  if (mpOn_) {
+    const double o = mpB_[0] * rad + mpZ1_;
+    mpZ1_ = mpB_[1] * rad - mpA_[0] * o + mpZ2_;
+    mpZ2_ = mpB_[2] * rad - mpA_[1] * o;
+    rad = o;
+  }
+  const float y = finish(float(rad));
   if (kProbe > 0) {
     prYY_ += double(y) * y;
     prDD_ += (y - prY_) * (y - prY_);

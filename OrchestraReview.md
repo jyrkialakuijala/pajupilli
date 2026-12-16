@@ -103,6 +103,22 @@ Item numbers refer to each chapter's ranked list below.
 - *Round 2* chapters (pianos, organs, free reeds, guitars, basses and the rest): only the three items named in round 1
   were taken up.
 
+**Audit and implementation designs (2026-12-15, see `OrchestraReviewFixes.md`)**
+
+- Code audit at `213a5fb` found several items listed under *Not done* above already implemented by other sessions:
+  section bass mono high-pass (`PJ_ROOM_BASSMONO` / `PJ_ROOM_BASSMONO_LATE`, `src/room.cc`), denser hall network
+  (`PJ_ROOM_DENSE`, 32 lines), clarinet throat Bb refit (`clarinet-row1211`, `src/gmkeys_data.h`), timpani (1,2)
+  ka-dependent decay (`PJ_TIMP_12DECAY`, `src/timpani.cc`), timpani/cymbal `streamSeed` and comment hygiene,
+  MusicXML exact-word `rit`/`calando`/`caesura` and tempo reading (`src/musicxml.cc`), track names and
+  BWV/HWV/TWV/BuxWV/RV Baroque detection (`PJ_TRACK_NAMES`, `src/midifile.cc`, `src/director.cc`), and Round 2
+  guitars, tango, harmonica, organ treble puff and harpsichord (`d07aecd`).
+- Concrete, knob-gated implementation designs (with Python Hertz-contact ODE verifications for the bar instruments)
+  are written up in `OrchestraReviewFixes.md` for: tubular-bell dynamic range (*Percussion* #2), glockenspiel 5.3x
+  strike balance and glockenspiel/xylophone velocity brightness (#3), celesta box coupling and felt curve (#9),
+  carillon nominal-led strike (#10), timpani drum windows and high-ka decay (#4), orchestral brass straight tone by
+  style (*Brass* #4), trombone glissando position planner (*Brass* #8), unison/octave equality in `voicing.cc`
+  (*Together* #5), and the remaining hand-composed seeds (*Round 2 Across* #8).
+
 ## Across the chapters: what the panel would fix first
 
 1. **Dynamics as a fader, not as the instrument** (flute, oboe, bassoon; horn and tuba past mf; tubular bells 12 dB;

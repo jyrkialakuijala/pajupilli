@@ -72,6 +72,24 @@ SnareSpec snareSpec() {
   return s;
 }
 
+SnareSpec concertSnareSpec() {
+  // 14" x 6.5" orchestral concert snare (OrchestraReview Percussion #8): deeper shell, higher
+  // crisp batter/snare tuning, and 14 heavier cable/gut-like snares with longer, more sensitive
+  // buzz response for soft rolls and orchestral articulation.
+  SnareSpec s = snareSpec();
+  s.batter.tension = knob("PJ_CSNARE_TENSION", 3300);
+  s.snareHead.tension = knob("PJ_CSNARE_TENSION2", 2900);
+  s.air.volume = kPi * 0.178 * 0.178 * knob("PJ_CSNARE_DEPTH", 0.165);
+  s.wires = int(knob("PJ_CSNARE_WIRES", 14));
+  s.wireSpacing = knob("PJ_CSNARE_WIRESPACING", 0.0085);
+  s.wireMu = knob("PJ_CSNARE_WIREMU", 0.018);
+  s.wireTension = knob("PJ_CSNARE_WIRETENSION", 10);
+  s.wireLoss = knob("PJ_CSNARE_WIRELOSS", 0.10);
+  s.wirePress = knob("PJ_CSNARE_WIREPRESS", 0.05e-3);
+  s.wireDirect = knob("PJ_CSNARE_WIREDIRECT", 4.5);
+  return s;
+}
+
 Snare::Snare(double fs, const SnareSpec& spec)
     : s_(spec), fs_(fs), dt_(1 / fs), bat_(fs, spec.batter), sn_(fs, spec.snareHead), air_(spec.air) {
   brush_[0].reset(new Brush(fs, bat_, spec.brush, 1));
@@ -231,7 +249,14 @@ void Snare::reset() {
   bat_.reset();
   sn_.reset();
   air_.leak = 0;
+  prev_[0] = prev_[1] = hpW_ = hpT_ = lastW_ = lastT_ = 0;
   dprev_[0] = dprev_[1] = dip_[0] = dip_[1] = hpH_[0] = hpH_[1] = lastH_[0] = lastH_[1] = 0;
+  side_ = 0;
+  wireF_ = 0;
+  xForce_ = 0;
+  xT_ = -1;
+  xLie_ = 0;
+  for (Knock& k : knock_) k.x = k.v = 0;
   std::fill(wq_.begin(), wq_.end(), 0.0f);
   std::fill(wv_.begin(), wv_.end(), 0.0f);
   settle();

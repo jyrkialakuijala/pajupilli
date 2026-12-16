@@ -119,10 +119,15 @@ Result playNote(int midi, double secs, double dyn, std::vector<float>* keep) {
   std::vector<float> x(n);
   pl.noteOn(midi, 90);
   v.render(x.data(), n);
-  const int a = n * 2 / 3, len = n - a;
-  const double f0 = noteFrequency(midi);
+  const bool timp = std::strcmp(gInst->name, "timpani") == 0;
+  // (Timpani: measure the principal (1,1) mode early before the longer-ringing (2,1)/(3,1)
+  // overtones take over the tail, and bound the pitch search around f0; OrchestraReview Percussion #12.)
+  const int a = timp ? std::min(n / 2, int(0.08 * kFs)) : n * 2 / 3;
+  const int len = timp ? std::max(1, std::min(n - a, int(0.57 * kFs))) : n - a;
+  const double f0 = tunedHz(midi);
+  const double span = timp ? 1.35 : 2.2;
   Result r;
-  r.f = estimatePitch(x.data() + a, len, kFs, f0 / 2.2, f0 * 2.2, &r.clarity);
+  r.f = estimatePitch(x.data() + a, len, kFs, f0 / span, f0 * span, &r.clarity);
   r.rms = rms(x.data() + a, len);
   // Steadiness from 0.4 s on: the spread of the pitch over frames of >= 6
   // periods (cents, rms) and the level's (max - min) / mean.
@@ -839,6 +844,16 @@ int run(int argc, char** argv) {
       room = findRoom(next());
       if (!room) { std::fprintf(stderr, "-room: dry, studio, smallhall, hall, concert or church\n"); return 1; }
       roomGiven = true;
+    }
+    else if (a == "-seat") {
+      const std::string s = next();
+      if (s != "conductor" && s != "stalls") { std::fprintf(stderr, "-seat: conductor or stalls\n"); return 1; }
+      setenv("PJ_SEAT_POS", s.c_str(), 1);
+    }
+    else if (a == "-pitch") {
+      const double p = std::atof(next());
+      if (p < 380.0 || p > 480.0) { std::fprintf(stderr, "-pitch: A4 in Hz (380 .. 480, e.g. 415, 440, 443)\n"); return 1; }
+      concertPitch() = p;
     }
     else if (a == "-fuzz") { const double fs = std::atof(next()); return fuzz(fs, unsigned(std::atoi(next()))); }
     else if (a == "-nantest") return nanTest();

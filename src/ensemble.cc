@@ -125,7 +125,7 @@ static float upDownMake(const Instrument& in) {
   const bool ride = has("ride-cymbal"), cymbal = has("cymbal") && !has("reverse");
   const float louder = float(fastPow(10.0, (ride ? rideDb : cymbal ? crashDb : 0) / 20));
   if (upDb >= 0) return louder;
-  const double db = ride ? 2.8 : cymbal ? 3.1 : has("hi-hat") ? 2.1 : has("brush-snare") ? 1.0 : has("stick-snare") ? 0.8 : 0.0;
+  const double db = ride ? 2.8 : cymbal ? 3.1 : has("hi-hat") ? 2.1 : has("brush-snare") ? 1.0 : (has("stick-snare") || has("concert-snare")) ? 0.8 : 0.0;
   return louder * float(fastPow(10.0, k * db * (-upDb / 10) / 20));
 }
 
@@ -270,6 +270,7 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
       smallRoom.rt60 = booth.rt60 * std::pow(studio.rt60 / booth.rt60, f);
       smallRoom.listener = booth.listener * std::pow(studio.listener / booth.listener, f);
     }
+    smallRoom.stageX = room->stageX;
     const RoomSpec* spec[3] = {&smallRoom, room, findRoom("gated")};
     for (int c = 0; c < 3; ++c) {
       std::vector<double> xc;

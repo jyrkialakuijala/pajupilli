@@ -88,7 +88,7 @@ PianoDesign harpsichordDesign() {
       // alike, the tonic itself where equal temperament has it), or equal.
       const int step = ((midi - tonic) % 12 + 12) % 12;
       const double tuned = tunedToMaqam() ? a4 / 440 * tunedHz(midi)
-                           : just       ? a4 * std::exp2((midi - step - 69) / 12.0) * kJust[step]
+                           : just       ? a4 * (concertPitch() / 440) * std::exp2((midi - step - 69) / 12.0) * kJust[step]
                                         : a4 * std::exp2((midi - 69 + temperamentCentsOf(temper, midi) / 100) / 12.0);
       double unison = 1;
       if (c == 1 && kUnison > 0) {

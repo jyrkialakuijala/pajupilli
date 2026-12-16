@@ -43,6 +43,10 @@ FreeReedBuild buildFor(double hz, bool bandoneon) {
     b.q *= 1.25;
     b.closeP = 2500;
   } else {
+    // (PJ_ACC_BRIGHT_P: raise accordion closeP from 1.5 to 2.4 kPa so fortissimo bellows (2.2-2.4 kPa)
+    // do not press the reed tongue into choke-darkening; 0: 1.5 kPa as before.)
+    static const bool kBrightP = knob("PJ_ACC_BRIGHT_P", 1) > 0;
+    if (kBrightP) b.closeP = knob("PJ_ACC_CLOSEP", 2400);
     // The accordion's treble tongues stiffer with their pitch from ~1 kHz (a tongue's closing pressure goes as
     // (thickness / length)^3, and the short ones keep their steel's thickness), as the square root: x1.45 at
     // C7, x2 at C8. At the common 1.5 kPa the arm's fortissimo (2.2 kPa at velocity 127) pressed them into the
@@ -146,6 +150,20 @@ const TuneTable& tuneTable(double fs, bool bandoneon) {
 std::string& nextRegister() {
   static std::string r;
   return r;
+}
+
+// Stradella left hand (OrchestraReview Keyboards #12):
+// PJ_ACC_STRADELLA=auto (default, 1): engages on accordion oom-pah accompaniment (bass < C3 + chords in C3..E4),
+// PJ_ACC_STRADELLA=1 (2): always active for bass < C3 and chords < C4,
+// PJ_ACC_STRADELLA=0 (0): off, plain 16'+8' bass as before.
+int stradellaMode() {
+  static const int mode = [] {
+    const char* e = std::getenv("PJ_ACC_STRADELLA");
+    if (!e || !*e || std::strcmp(e, "auto") == 0) return 1;
+    if (std::strcmp(e, "0") == 0 || std::strcmp(e, "off") == 0 || std::strcmp(e, "false") == 0) return 0;
+    return 2;
+  }();
+  return mode;
 }
 
 }  // namespace
@@ -274,6 +292,51 @@ AccordionModel::AccordionModel(const Instrument& inst)
     o.put(earKept[kind]);
     storeBuildCache("accordionear", earKey, o.s);
   }
+  // Stradella left hand (OrchestraReview Keyboards #12): 12 narrow-octave three-reed chord buttons folded into
+  // F3..E4 (MIDI 53..64: 8' cassotto + 8' outside + 4' outside, pan -0.5) and 12 bass/counterbass octave punch
+  // reeds (4' in cassotto, C3..B3, pan -0.5) coupled to bass keys < C3. Built after the manual keys so the
+  // existing keys' RNG and ear cache stay untouched when PJ_ACC_STRADELLA=0.
+  stradella_ = !bandoneon_ && stradellaMode() > 0;
+  if (stradella_) {
+    keys_.resize(kBaseKeys + 24);
+    for (int pc = 0; pc < 12; ++pc) {
+      // Narrow-octave Stradella chord button: fold pitch class into F3..E4 (53..64), three reeds (8'+8'+4').
+      const int chordMidi = 53 + ((pc - 5 + 12) % 12);
+      const double chz = tunedHz(chordMidi);
+      Key& ck = keys_[kStradChord0 + pc];
+      const struct { double hz; bool cass; } csets[3] = {
+          {chz, true}, {chz * centsRatio(0.6), false}, {2 * chz, false}};
+      for (const auto& s : csets)
+        for (int dir = 0; dir < 2; ++dir) {
+          FreeReedBuild b = buildFor(s.hz, false);
+          b.set *= 1 + 0.04 * urand();
+          b.clear *= 1 + 0.08 * urand();
+          FreeReed r;
+          r.setup(fs2_, b);
+          r.tune(tt.at(s.hz));
+          ck.reeds.push_back(r);
+          ck.group.push_back(s.cass ? 1 : 0);
+        }
+      ck.pan = -0.5f;
+      ck.voice = 0.72f;
+      // Stradella bass counterbass/octave punch reed (4' in cassotto, C3..B3): adds bite to the 16'+8' fundamental.
+      const int bassMidi = 48 + pc;
+      const double bhz = tunedHz(bassMidi);
+      Key& bk = keys_[kStradBass0 + pc];
+      for (int dir = 0; dir < 2; ++dir) {
+        FreeReedBuild b = buildFor(bhz, false);
+        b.set *= 1 + 0.04 * urand();
+        b.clear *= 1 + 0.08 * urand();
+        FreeReed r;
+        r.setup(fs2_, b);
+        r.tune(tt.at(bhz));
+        bk.reeds.push_back(r);
+        bk.group.push_back(1);
+      }
+      bk.pan = -0.5f;
+      bk.voice = 0.55f;
+    }
+  }
   // The radiation (research/free_reeds.md §3.2): the cassotto lowers the
   // highs (two poles at ~1.4 kHz), the grille and the box the very top; on
   // the pull the reeds sound into the bellows, a little duller. The
@@ -346,20 +409,50 @@ void AccordionModel::press(int midi, int velocity) {
   }
 }
 
+void AccordionModel::pressStradella(int midi, int velocity, bool chord, bool silentKnock) {
+  if (!stradella_) { press(midi, velocity); return; }
+  const int pc = ((midi % 12) + 12) % 12;
+  const int slot = (chord ? 0 : 12) + pc;
+  const int idx = (chord ? kStradChord0 : kStradBass0) + pc;
+  ++stradHold_[slot];
+  Key& k = keys_[idx];
+  k.down = true;
+  k.speed = 1 / (0.006 - 0.004 * std::clamp(velocity / 127.0, 0.0, 1.0));
+  if (std::find(active_.begin(), active_.end(), idx) == active_.end()) active_.push_back(idx);
+  static const double kAction = knob("PJ_ACC_ACTION", 1);
+  if (!silentKnock && kAction > 0 && stradHold_[slot] == 1) {
+    const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
+    knock(kAction * 1.4 * v * v, 1750, 2.2, 1.3, k.pan);
+  }
+}
+
+void AccordionModel::releaseStradella(int midi, bool chord, bool silentKnock) {
+  if (!stradella_) { release(midi, silentKnock); return; }
+  const int pc = ((midi % 12) + 12) % 12;
+  const int slot = (chord ? 0 : 12) + pc;
+  const int idx = (chord ? kStradChord0 : kStradBass0) + pc;
+  if (stradHold_[slot] > 0) --stradHold_[slot];
+  if (stradHold_[slot] > 0) return;
+  Key& k = keys_[idx];
+  k.down = false;
+  static const double kAction = knob("PJ_ACC_ACTION", 1);
+  if (!silentKnock && kAction > 0 && k.open > 0.3) knock(kAction * 1.3, 500, 1.5, 3.0, k.pan);
+}
+
 void AccordionModel::voiceKey(int midi, double db) {
   while (midi < kLo) midi += 12;
   while (midi > kHi) midi -= 12;
   keys_[midi - kLo].voice = float(fastPow(10.0, db / 20));
 }
 
-void AccordionModel::release(int midi) {
+void AccordionModel::release(int midi, bool silentKnock) {
   while (midi < kLo) midi += 12;
   while (midi > kHi) midi -= 12;
   Key& k = keys_[midi - kLo];
   k.down = false;
   // The pallet shut by its spring onto the leather: a dull knock, the same however the key is let go.
   static const double kAction = knob("PJ_ACC_ACTION", 1);
-  if (kAction > 0 && k.open > 0.3) knock(kAction * (bandoneon_ ? 1.3 : 1.0) * 1.4, bandoneon_ ? 700 : 520, 1.5, 3.0, k.pan);
+  if (!silentKnock && kAction > 0 && k.open > 0.3) knock(kAction * (bandoneon_ ? 1.3 : 1.0) * 1.4, bandoneon_ ? 700 : 520, 1.5, 3.0, k.pan);
 }
 
 void AccordionModel::knock(double amp, double hz, double q, double ms, float pan) {
@@ -392,9 +485,10 @@ void AccordionModel::resetAir() {
     k.down = false;
   }
   active_.clear();
+  std::fill(stradHold_, stradHold_ + 24, 0);
   pb_ = 0;
   knocks_.clear();
-  cass1_ = cass2_ = grille_ = pull_ = pullS_ = block_ = 0;
+  cass1_ = cass2_ = grille_ = pull_ = pullS_ = block_ = valve_ = 0;
 }
 
 float AccordionModel::half(float* hist, int& pos, float x0, float x1) {
@@ -507,9 +601,19 @@ float AccordionModel::sample() {
     cass1_ += aCass_ * (cIn - cass1_);
     cass2_ += aCass_ * (cass1_ - cass2_);
     double y = 1.4 * cass2_ + sum[0][0] + pullS_;
+    // The leather valve (ventile) and reed-block aperture open with bellows pressure (PJ_ACC_BRIGHT_P=1,
+    // OrchestraReview Keyboards #4): at pp the barely-lifted valve softens highs, at ff it stands wide open
+    // so energy above 2.5 kHz rises monotonically with pressure instead of darkening; 0: static block/grille.
+    static const bool kBrightP = knob("PJ_ACC_BRIGHT_P", 1) > 0;
+    const double uP = std::clamp((std::fabs(pb_) - 180.0) / 2100.0, 0.0, 1.0);
     if (bandoneon_) {
-      block_ += aBlock_ * (y - block_);
+      const double aBlk = kBrightP ? 1 - std::exp(-2 * M_PI * (280.0 * fastPow(1350.0 / 280.0, uP)) / fs2_) : aBlock_;
+      block_ += aBlk * (y - block_);
       y = block_;
+    } else if (kBrightP) {
+      const double aVlv = 1 - std::exp(-2 * M_PI * (950.0 * fastPow(14000.0 / 950.0, fastPow(uP, 0.85))) / fs2_);
+      valve_ += aVlv * (y - valve_);
+      y = valve_;
     }
     grille_ += aGrille_ * (y - grille_);
     // The valves turning over as the bellows pass through zero: each sounding key's flaps let go of their
@@ -572,7 +676,10 @@ double AccordionPlayer::pressure(int velocity) const {
     return x >= 0.1 ? 220 * fastPow(10.0, x) : 2200 * fastPow(10.0, 0.1 - 1) * x / 0.1;
   }
   const double v = std::clamp(velocity / 127.0 + breathCtl_, 0.0, 1.2);
-  return 220 * fastPow(10.0, v);
+  // (PJ_ACC_DYN_WIDE=1: 130..2405 Pa gives >= 18 dB dynamic range from v30 to v127 while keeping mf near
+  // ~750-850 Pa; 0: 220..2200 Pa, ~11-12 dB range as before.)
+  static const bool kWide = knob("PJ_ACC_DYN_WIDE", 1) > 0;
+  return kWide ? 130 * fastPow(18.5, v) : 220 * fastPow(10.0, v);
 }
 
 bool AccordionPlayer::voicesKeys() const {
@@ -682,14 +789,52 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
     }
   }
   keyAt_[midi & 127] = now_;
-  m_.press(midi, velocity);
+  // Stradella left-hand routing (OrchestraReview Keyboards #12):
+  // In auto mode (PJ_ACC_STRADELLA=auto), a bass key < C3 followed within 2 s by a simultaneous chord in C3..E4
+  // engages the Stradella left hand: the chord notes fold onto the narrow-octave three-reed chord buttons (F3..E4)
+  // and bass notes < C3 add the 4' counterbass/octave punch reed. PJ_ACC_STRADELLA=1 forces Stradella on every
+  // bass key < C3 and left-hand chord < C4; 0 leaves the plain 16'+8' bass untouched.
+  const int sm = bandoneon_ ? 0 : stradellaMode();
+  const int mk = midi & 127;
+  uint8_t mode = 0;
+  if (sm > 0) {
+    if (midi < 48) {
+      lastBassAt_ = now_;
+      if (sm == 2 || stradellaSeen_) mode = 2;
+    } else if (midi <= 64 && chord && (sm == 2 ? midi < 60 : (now_ - lastBassAt_ < 2.0))) {
+      mode = 1;
+      stradellaSeen_ = true;
+      // Promote the chord's first key (struck < 30 ms earlier) into the Stradella chord bank too.
+      if (lastOnKey_ >= 48 && lastOnKey_ <= (sm == 2 ? 59 : 64) && down_[lastOnKey_] && keyMode_[lastOnKey_] == 0) {
+        m_.release(lastOnKey_, true);
+        m_.pressStradella(lastOnKey_, lastOnVel_, true, true);
+        keyMode_[lastOnKey_] = 1;
+      }
+    }
+  }
+  keyMode_[mk] = mode;
+  if (mode == 1) {
+    m_.pressStradella(midi, velocity, true);
+  } else {
+    m_.press(midi, velocity);
+    if (mode == 2) m_.pressStradella(midi, velocity, false, true);
+  }
+  lastOnKey_ = mk;
+  lastOnVel_ = velocity;
   nextBody_ = 0;
 }
 
 void AccordionPlayer::noteOff(int midi) {
-  if (down_[midi & 127]) --held_;
-  down_[midi & 127] = false;
-  m_.release(midi);
+  const int mk = midi & 127;
+  if (down_[mk]) --held_;
+  down_[mk] = false;
+  if (keyMode_[mk] == 1) {
+    m_.releaseStradella(midi, true);
+  } else {
+    m_.release(midi);
+    if (keyMode_[mk] == 2) m_.releaseStradella(midi, false, true);
+  }
+  keyMode_[mk] = 0;
   if (held_ == 0) {
     static const bool kTrace = knob("PJ_ACC_TRACE", 0) > 0;
     if (kTrace) std::fprintf(stderr, "bellows %.3f s: rest, at %.3f\n", now_, pos_);

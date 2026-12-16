@@ -9,7 +9,9 @@
 #include <numeric>
 #include <cstring>
 
+#include "director.h"
 #include "knob.h"
+#include "popmode.h"
 #include "rng.h"
 #include "slurs.h"
 #include "songclock.h"
@@ -76,6 +78,17 @@ double stopLength(const Bass& b, int s, int semis) {
   if (tunedToMaqam()) return b.openLength(s) / std::exp2(et / 12.0);
   const double fEt = sp.strings[s].f0 * std::exp2(et / 12.0);
   return b.openLength(s) / std::exp2((et + kRingTune * ringCents(sp, fEt) / 100) / 12.0);
+}
+
+// Natural vibrato depth (cents each way in first position): the contrabass plays straight in folk,
+// jazz and Baroque continuo, and uses ~11 c (~22-30 c peak-to-peak up the neck, ~4.7 Hz) on long
+// Romantic orchestral notes (OrchestraReview Cello #7; PJ_BASS_STYLE_VIB 0: straight always).
+double bassVibNat(const BassSpec& sp) {
+  if (sp.vibNat > 0) return sp.vibNat;
+  static const double kDepth = knob("PJ_BASS_STYLE_VIB", 1.0);
+  if (kDepth > 0 && &sp == &kDoubleBassSpec && pieceEra() == 3 && !jazzPiece() && !popPiece())
+    return 11.0 * kDepth;
+  return 0.0;
 }
 
 }  // namespace
@@ -199,6 +212,10 @@ extern const Instrument kPlucked[] = {
     {"crash-cymbal-2", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"splash-cymbal", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"china-cymbal", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    // Orchestral cymbals & gong (src/cymbal.cc; OrchestraReview Percussion #6): 36" tam-tam, 18" suspended cymbal (58/83 roll), 18" clash pair.
+    {"tam-tam", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    {"suspended-cymbal", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    {"clash-cymbals", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The toms (src/tom.cc): General MIDI's drum keys 41 .. 50, one drum a key (24 up: brushed).
     {"tom-10", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"tom-12", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
@@ -240,6 +257,8 @@ extern const Instrument kPlucked[] = {
     {"bell-tree", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The snare with sticks (src/sticksnare.cc; research/stick_snare.md): 36 roll .. 44.
     {"stick-snare", 0, 36, 44, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    // The orchestral concert snare (14" x 6.5", deeper shell, cable/gut wires; OrchestraReview Percussion #8).
+    {"concert-snare", 0, 36, 44, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The church organ's first rank (src/organ.cc; research/church_organ.md): Gedackt 8', C2..C7.
     {"gedackt-8", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "organ"},
     {"rohrgedackt-8", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "organ"},
@@ -253,8 +272,10 @@ extern const Instrument kPlucked[] = {
     // and bass (General MIDI 22), the bandoneón (24, the tango accordion).
     {"accordion", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "accordion"},
     {"bandoneon", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "bandoneon"},
-    // The chromatic harmonica (src/harmonica.cc; research/harmonica.md): 16 holes, C3..D7 (General MIDI 23).
+    // The chromatic harmonica (src/harmonica.cc; research/harmonica.md): 16 holes, C3..D7 (General MIDI 23),
+    // and the 10-hole Richter diatonic blues harmonica (-inst blues-harmonica; OrchestraReview Keyboards #11).
     {"harmonica", 0, 48, 98, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "harmonica"},
+    {"blues-harmonica", 0, 55, 101, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "harmonica"},
     // The reed organ (src/harmonium.cc; research/reed_organ.md): a pressure harmonium, C2..C7 (General MIDI 21).
     {"reed-organ", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "reed organ"},
     // The tonewheel organ through its rotary speaker (src/tonewheel.cc, src/rotary.cc; research/tonewheel_organ.md,
@@ -379,10 +400,19 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   // (tests: PJ_SEAT n: this instrument built as a section's n-th, Bass::vary)
   static const int kSeat = int(knob("PJ_SEAT", 0));
   if (kSeat > 0) bass_.vary(unsigned(kSeat));
-  // The plucked double bass on its own gut strings, from their gauges (src/bass.cc jazzGutStrings;
+  // The plucked double bass's strings by era (PJ_BASS_STRINGS: auto, gut, steel): in pop/rock/R&B
+  // (ampedPiece or popPiece) post-1970 rope-core steel strings (steelBassStrings(), longer E1 sustain
+  // and brighter upper partials); in classic jazz/acoustic/solo, gut strings (jazzGutStrings();
   // PJ_BASS_GUTPHYS 0: the guessed set it shares with the bowed contrabass).
   static const bool kGutPhys = knob("PJ_BASS_GUTPHYS", 1) > 0;
-  if (!bowed_ && kGutPhys && &bass_.spec() == &kDoubleBassSpec) bass_.restring(jazzGutStrings(), true);
+  if (!bowed_ && &bass_.spec() == &kDoubleBassSpec) {
+    const char* bs = std::getenv("PJ_BASS_STRINGS");
+    const bool forceSteel = bs && std::strcmp(bs, "steel") == 0;
+    const bool forceGut = bs && std::strcmp(bs, "gut") == 0;
+    const bool useSteel = forceSteel || (!forceGut && (!bs || std::strcmp(bs, "auto") == 0) && (ampedPiece() || popPiece()));
+    if (useSteel) bass_.restring(steelBassStrings(), true);
+    else if (kGutPhys) bass_.restring(jazzGutStrings(), true);
+  }
   // A Baroque piece's violin, viola and cello on gut (src/bass.cc baroqueGutStrings; the director's era, pieceEra).
   // PJ_GUT_STRINGS: -1 by the era, 0 never, 1 always.
   static const int kGut = int(knob("PJ_GUT_STRINGS", -1));
@@ -833,7 +863,11 @@ void BassPlayer::noteOn(int midi, int velocity) {
     sinceAny_ = 0;
     return;
   }
-  double where = std::clamp(place - 0.03 * (v - 0.5) + 0.01 * urand(), 0.06, 0.5);
+  // (PJ_BASS_PLUCK_BRIGHT: a hard double-bass pluck shifts closer to the bridge, compresses the
+  // fingertip pad narrower, and snaps off its calloused edge faster so brightness climbs cleanly
+  // from pp to ff; 0: the flatter velocity law as before.)
+  static const bool kPluckBright = knob("PJ_BASS_PLUCK_BRIGHT", 1) > 0;
+  double where = std::clamp(place - (kPluckBright ? 0.10 : 0.03) * (v - 0.5) + 0.01 * urand(), 0.06, 0.5);
   // Fast notes (the last pluck under 250 ms ago, fully by 120 ms): the hand
   // moves to the gap by the bridge (sul ponticello: tight and clear), and
   // the two fingertips take turns.
@@ -878,7 +912,9 @@ void BassPlayer::noteOn(int midi, int velocity) {
     // (a maqam: the finger at its degree; src/maqam.h)
     const double deg = (keyCents(b.spec().open[s] + semis) - keyCents(b.spec().open[s])) / 100;
     const bool under = !graceFrom && plan.how == BassStroke::kScoop && semis + int(plan.from) >= 1 && s == plan.string;
-    b.pluck(s, under ? pluckLength(s, semis + int(plan.from)) : semis ? b.openLength(s) / std::exp2((semis + graceFrom + b.spec().openFlat[s] + deg) / 12.0) : 0, depth, where, angle, finger);
+    const double padScale = kPluckBright ? std::clamp(1.25 - 0.95 * fastPow(v, 1.2), 0.25, 1.3) : 1.0;
+    const double edgeScale = kPluckBright ? std::clamp(1.45 - 1.25 * fastPow(v, 1.1), 0.18, 1.5) : 1.0;
+    b.pluck(s, under ? pluckLength(s, semis + int(plan.from)) : semis ? b.openLength(s) / std::exp2((semis + graceFrom + b.spec().openFlat[s] + deg) / 12.0) : 0, depth, where, angle, finger, 0.0, 0.0, edgeScale, padScale);
     if (under) {
       scoopIn_[s] = 0.015;  // (from where the string leaves the finger)
       scoopSecs_[s] = plan.secs;
@@ -1141,9 +1177,11 @@ void BowPlayer::blockStart() {
 }
 
 void BowPlayer::vary(unsigned seat) {
+  seatId_ = seat;
   Rng r(streamSeed(Stream::kBowSeat, seat));
   auto u = [&]() { return r.sym(); };  // -1 .. 1
-  seatCents_ = 6 * u();
+  static const bool kNoteEar = knob("PJ_SEAT_NOTE_EAR", 1) > 0;
+  seatCents_ = (kNoteEar ? 2.5 : 6.0) * u();
   vib_.rateMul = 1 + 0.12 * u();
   vib_.depthMul = 1 + 0.3 * u();
   seatVibDelay_ = 0.075 * (1 + u());
@@ -1406,6 +1444,12 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
     b.tap(s, kBatt * (0.0003 + 0.0012 * v) * std::sqrt(len / b.openLength(s)), std::max(0.01, len - std::max(0.02, dist_[s])), 0.0);
   }
   if (semis > 0) hand_ = semis;
+  // (PJ_SEAT_NOTE_EAR, 1: a section seat draws a fresh per-note stop error (SD ~5.2 c; combined
+  // with seatCents_ ~5.5-7 c) and pulls it toward the section mean over ~0.5 s while held.)
+  static const bool kSeatNoteEar = knob("PJ_SEAT_NOTE_EAR", 1) > 0;
+  seatNoteCents_[s] = kSeatNoteEar && seatId_ > 0 && semis > 0 && !harmonic
+                          ? 9.0 * Rng(streamSeed(Stream::kBowSeatNote, seatId_ & 0xffff, uint32_t(midi & 127), (++seatNoteSeq_) & 0xffff)).sym()
+                          : 0.0;
   lastVel_ = velocity;
   lastString_ = s;
   note_ = midi;
@@ -2069,7 +2113,11 @@ void BowPlayer::pizzKey(int midi, int velocity) {
   static const bool kEar = knob("PJ_STRING_EAR", 1) > 0;
   static const bool kBassToo = knob("PJ_STRING_EAR_BASS", 0) > 0;
   const bool hears = kEar && ear_ && (kBassToo || !bass);
-  if (semis) b.bend(st, seatCents_ + (hears ? earCents_ : 0.0));
+  static const bool kSeatNoteEar = knob("PJ_SEAT_NOTE_EAR", 1) > 0;
+  const double noteErr = kSeatNoteEar && seatId_ > 0 && semis > 0
+                             ? 9.0 * Rng(streamSeed(Stream::kBowSeatNote, seatId_ & 0xffff, uint32_t(midi & 127), (++seatNoteSeq_) & 0xffff)).sym()
+                             : 0.0;
+  if (semis) b.bend(st, seatCents_ + noteErr + (hears ? earCents_ : 0.0));
   // The stopping fingertip is a soft end: it takes a little of the wave at every reflection, so a
   // stopped string loses more the higher it sounds (PJ_PIZZ_STOPLOSS, 1/s a kHz of its fundamental:
   // a violin's C6 dies ~26 dB a second faster, a cello's C3 ~3 dB; an open string, on the nut, not).
@@ -2688,7 +2736,7 @@ void BowPlayer::strike(int midi, int velocity) {
     // only; 2 the shaken ones too)
     static const int kStopOpen = int(knob("PJ_BOW_STOPOPEN", 2));
     const double len = cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 1e9;
-    const bool shaken = (cued_ && b.spec().vibNat > 0 && vibScale_ >= 0.4 && len >= vibDelay_ + 0.3) || wheelVib() > 0.005;
+    const bool shaken = (cued_ && bassVibNat(b.spec()) > 0 && vibScale_ >= 0.4 && len >= vibDelay_ + 0.3) || wheelVib() > 0.005;
     avoidOpen_ = (kStopOpen >= 1 && (bentNext_ || std::fabs(roll_) > 0.005)) || (kStopOpen >= 2 && shaken);
     for (int k = 0; k < 4; ++k)  // (a slow line's kept finger judged by this key: a chord's leap, no vibrato)
       if (kept_[k] >= 0 && keptSlow_[k] && !keptOk_[k]) {
@@ -3185,14 +3233,14 @@ void BowPlayer::render(float* out, int n) {
           const bool finger = (relHand() ? fingerKey_[s] > open_[s] && b.stopped(s) : key_[s] > open_[s]) && !harm_[s];
           if (finger) {
             const bool shake = kAfter > 0 && handVib_[s] > 0 && offT_[s] < 5 * kAfter;
-            const double amp = shake ? kVibOwn * b.spec().vibNat * vibLenK(b, s) *
+            const double amp = shake ? kVibOwn * bassVibNat(b.spec()) * vibLenK(b, s) *
                                            vib_.depthMul * handVib_[s] * std::min(std::exp(-offT_[s] / kAfter), ringNarrow(s)) : 0.0;
             b.bend(s, releaseRing(s, shake ? amp / vib_.depthMul * vib : 0.0, amp, bdt));
           } else {
             rel_[s].listen = false;  // (the finger off: nothing to roll, the ear off the string)
           }
         } else if (kAfter > 0 && handVib_[s] > 0 && key_[s] > open_[s] && !harm_[s] && offT_[s] < 5 * kAfter) {
-          const double own = kVibOwn * b.spec().vibNat * vibLenK(b, s) * vib *
+          const double own = kVibOwn * bassVibNat(b.spec()) * vibLenK(b, s) * vib *
                              handVib_[s] * std::exp(-offT_[s] / kAfter);
           b.bend(s, aimBase_[s] + own + tone_[s]);
         }
@@ -3555,7 +3603,7 @@ void BowPlayer::render(float* out, int n) {
       if (kGrow) {
         // (from the director's delay; with no director, the wheel's own 0.3 s)
         const double u = std::clamp((hs - (cued_ ? vibDelay_ + seatVibDelay_ : 0.3)) / kGrowRise, 0.0, 1.0);
-        const double width = kVibOwn * b.spec().vibNat * lenK * vibScale_;  // (the full width, cents either way)
+        const double width = kVibOwn * bassVibNat(b.spec()) * lenK * vibScale_;  // (the full width, cents either way)
         if (u <= 0 || width <= 0) grown = 0;
         else if (width <= kGrowStart) grown = u;
         else {
@@ -3565,7 +3613,7 @@ void BowPlayer::render(float* out, int n) {
         }
       }
       handVib_[s] = std::max(vibScale_ * grown, shortVib_ * std::clamp(since_[s] / 0.04, 0.0, 1.0));
-      const double own = kVibOwn * b.spec().vibNat * lenK * (kGrow ? wheel : vib) * handVib_[s];
+      const double own = kVibOwn * bassVibNat(b.spec()) * lenK * (kGrow ? wheel : vib) * handVib_[s];
       // (the tuning by ear, Performer::setTuning: the ensemble's just intervals and the band's pull,
       // src/ensemble.cc retune, src/windear.cc; the violin, the viola and the cello, on a stopped
       // note: an open string is where it is, and so is a harmonic. PJ_STRING_EAR=0: tempered.)
@@ -3583,7 +3631,8 @@ void BowPlayer::render(float* out, int n) {
       }
       // (the melody's expressive intonation, the director's kCueIntone: on a stopped single note, not a double stop's)
       const double lean = cued_ && !(ds_[s]) ? double(cue_.v[kCueIntone]) : 0.0;
-      aimCents_[s] = cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + (hears ? earCents_ : 0.0) + dsPure_[s] + detune + lean;
+      if (seatNoteCents_[s] != 0.0) seatNoteCents_[s] *= std::exp(-bdt / 0.5);
+      aimCents_[s] = cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + seatNoteCents_[s] + (hears ? earCents_ : 0.0) + dsPure_[s] + detune + lean;
       aimBase_[s] = aimCents_[s] - cents - own;
       b.bend(s, key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] : 0.0);
       rel_[s].ringBend = key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] : 0.0;

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "director.h"
 #include "knob.h"
 #include "rng.h"
 #include "heldaim.h"
@@ -961,7 +962,15 @@ void Player::render(float* out, int n) {
     // Each player's own rotating vibrato (performer.h: Vibrato), its rate
     // drifting a little with the breath support (~1 Hz wander), breathing.
     const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
-    const double vib = vibratoDepth();
+    // (PJ_FLUTE_NAT_VIB, 1: Boehm flutes carry natural breath vibrato on held notes even without
+    // a director cue (~10 % pressure depth in modern/Romantic playing, ~6 % Classical, ~2 % Baroque/HIP;
+    // OrchestraReview Flute #5). Excluded: Baroque flute, recorders, whistles, ocarina, shakuhachi,
+    // pan flutes. Respects vibOut() (PJ_VIB=0) and blooms smoothly via vib_.env(). 0: old.)
+    static const double kFluteNatVib = knob("PJ_FLUTE_NAT_VIB", 1.0);
+    const bool boehm = !pipes_ && !flattBy_ && !shaku_;
+    const double natBase = pieceEra() == 1 ? 0.02 : pieceEra() == 2 ? 0.06 : 0.10;
+    const double natVib = boehm && kFluteNatVib > 0 ? vibOut() * (kFluteNatVib * natBase) * vib_.depthMul * vib_.env() : 0.0;
+    const double vib = std::max(vibratoDepth(), natVib);
     // Accented attack: a short pressure overshoot.
     double accent = 1 + 0.25 * velAccent_ * std::exp(-sinceOn_ / 0.04);
     accent *= jugK;  // (a jug's pop: Player::jugKick_)

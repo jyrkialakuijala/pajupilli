@@ -5,6 +5,7 @@
 #include <elf.h>
 #include <link.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -127,8 +128,9 @@ void storeBuildCache(const char* kind, const std::string& key, const std::string
   }
   const std::string path = cachePath(kind, key);
   if (path.empty()) return;
-  // (written aside and renamed: a reader never sees half a file)
-  const std::string tmp = path + ".tmp" + std::to_string(getpid());
+  // (written aside and renamed: a reader never sees half a file; unique per call across threads)
+  static std::atomic<uint64_t> gTmpSeq{0};
+  const std::string tmp = path + ".tmp" + std::to_string(getpid()) + "." + std::to_string(gTmpSeq.fetch_add(1, std::memory_order_relaxed));
   FILE* f = std::fopen(tmp.c_str(), "wb");
   if (!f) return;
   const uint64_t nk = full.size(), nb = blob.size();

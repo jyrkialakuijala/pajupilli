@@ -61,12 +61,26 @@ struct StringSection {
   int maxDiv;
   int prefer;
 };
-const StringSection kStringSections[] = {
+constexpr int kNumStringSections = 4;
+const StringSection kStringSections[kNumStringSections] = {
     {"violin", 12, 55, 103, 4, +1},
     {"viola", 6, 48, 72, 3, 0},
     {"cello", 3, 36, 60, 3, -1},
     {"contrabass", 3, 28, 43, 1, -1},
 };
+// (PJ_STRINGS_RANGES, 1: 6 cellos reaching C5 (covering A4 melodies and giving 2 cellos per note on
+// a three-note low chord), 5 violas to E5, 12 violins, and 3 contrabasses dividing up to two keys
+// in octaves (to E3); OrchestraReview Cello #6. 0: the old 12/6/3/3 table capped at C4 and G2.)
+const StringSection* stringSections() {
+  static const StringSection kBetter[kNumStringSections] = {
+      {"violin", 12, 55, 103, 4, +1},
+      {"viola", 5, 48, 76, 3, 0},
+      {"cello", 6, 36, 72, 3, -1},
+      {"contrabass", 3, 28, 52, 2, -1},
+  };
+  static const bool kOn = knob("PJ_STRINGS_RANGES", 1) > 0;
+  return kOn ? kBetter : kStringSections;
+}
 
 bool gShareOn = false;  // (-play: Ensemble::shareStrings)
 
@@ -181,11 +195,12 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
       share_.reset(new StringShare);
       theShare() = share_;
       std::vector<Member> members;
-      for (const StringSection& d : kStringSections) {
+      const StringSection* secs = stringSections();
+      for (int sec = 0; sec < kNumStringSections; ++sec) {
+        const StringSection& d = secs[sec];
         const Instrument* in = findInstrument(d.inst);
         if (!in) continue;
         share_->cals.emplace_back(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
-        const int sec = int(&d - kStringSections);
         for (int i = 0; i < d.players; ++i) {
           StringShare::Seat t;
           t.slot = int(members.size());
@@ -222,16 +237,17 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
   // (the seats first: the players' habits are drawn on this section's own stream. On the shared kEnsembleSpread
   // seed every section of a render drew the same habits: an orchestra's ten string sections at once, the seed
   // audit 2026-12-12)
+  const StringSection* secs = stringSections();
   unsigned habitSeats = 0;
-  for (const StringSection& d : kStringSections)
-    if (findInstrument(d.inst)) habitSeats += unsigned(d.players);
+  for (int sec = 0; sec < kNumStringSections; ++sec)
+    if (findInstrument(secs[sec].inst)) habitSeats += unsigned(secs[sec].players);
   const unsigned seat0 = takeSeats(habitSeats);  // (this render's: src/rng.h)
   srng_.reseed(streamSeed(Stream::kSectionHabits, seat0));
-  for (const StringSection& d : kStringSections) {
+  for (int sec = 0; sec < kNumStringSections; ++sec) {
+    const StringSection& d = secs[sec];
     const Instrument* in = findInstrument(d.inst);
     if (!in) continue;
     kidCals_.emplace_back(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
-    const int sec = int(&d - kStringSections);
     for (int i = 0; i < d.players; ++i) {
       // (its seat: the desks further back answer a little later, 4 ms a desk, and everyone has
       // a habit of its own, up to 5 ms early or late)
@@ -350,10 +366,11 @@ void Ensemble::shareAssign() {
   StringShare& sh = *share_;
   auto rnd = [&]() { return sh.rng.unit(); };  // 0 .. 1
   auto gauss = [&]() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; };
-  const int nsec = int(sizeof kStringSections / sizeof kStringSections[0]);
+  const StringSection* secs = stringSections();
+  const int nsec = kNumStringSections;
   struct Entry { int who, key; };
   for (int sec = 0; sec < nsec; ++sec) {
-    const StringSection& d = kStringSections[sec];
+    const StringSection& d = secs[sec];
     const double secAt = 0.004 * std::min(sec, 2) + 0.008 * gauss();
     std::vector<int> who;  // this section's players
     for (int i = 0; i < int(sh.seats.size()); ++i)
@@ -434,7 +451,8 @@ void Ensemble::shareRender(float* left, float* right, int n) {
   // players are turned up to make the same power together (PJ_STRINGS_SHARE_COMP, 1; at most
   // 6 dB: a part left with a quarter of its players).
   static const double kComp = knob("PJ_STRINGS_SHARE_COMP", 1.0);
-  const int nsec = int(sizeof kStringSections / sizeof kStringSections[0]);
+  const StringSection* secs = stringSections();
+  const int nsec = kNumStringSections;
   for (size_t c = 0; c < sh.clients.size(); ++c) {
     int has = 0, alone = 0;
     for (int sec = 0; sec < nsec; ++sec) {
@@ -444,7 +462,7 @@ void Ensemble::shareRender(float* left, float* right, int n) {
         mine += t.sec == sec && t.wantWho == int(c);
       }
       bool keys = false;
-      for (int k = kStringSections[sec].lo; k <= kStringSections[sec].hi && !keys; ++k) keys = sh.clients[c]->held[k] > 0;
+      for (int k = secs[sec].lo; k <= secs[sec].hi && !keys; ++k) keys = sh.clients[c]->held[k] > 0;
       has += mine;
       if (keys) alone += all;
     }
@@ -542,8 +560,8 @@ void Ensemble::sectAssign() {
   const double off = kSpread * (slow_ ? 0.35 : 0.06), move = kSpread * (slow_ ? 0.10 : 0.03);
   // (the orchestra's four sections, or the part's own one: initBowed)
   const StringSection own{ownInst_, ownSeats_.players, lo_, hi_, ownSeats_.maxDiv, ownSeats_.prefer};
-  const StringSection* secs = own_ ? &own : kStringSections;
-  const int nsec = own_ ? 1 : int(sizeof kStringSections / sizeof kStringSections[0]);
+  const StringSection* secs = own_ ? &own : stringSections();
+  const int nsec = own_ ? 1 : kNumStringSections;
   for (int sec = 0; sec < nsec; ++sec) {
     const StringSection& d = secs[sec];
     // The section's own moment, for all its players alike and anew every time: the sections do

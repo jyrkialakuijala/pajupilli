@@ -110,6 +110,8 @@ class Performer {
   // do nothing with it.
   virtual void setPizzicato(double /*x*/) {}
   virtual void setColLegno(double /*x*/) {}  // (a bowed string's col legno, CC 81: 0 off, 1 tratto, 2 battuto)
+  // Brass muting / hand-stopping (CC 67 soft pedal or MusicXML con sord. / gestopft: 0 open .. 1 muted/stopped).
+  virtual void setMute(double /*x*/) {}
   // (-play) The file's own ride of the level (its expression, CC 11, held notes' level moved in the file), dB against
   // the usual (expression 100), smoothed, block by block. A player that plays it (the bow: BowPlayer::setLevelRide) plays
   // its keys at that level and gives back its own change of level, so the fader's level stays the file's; the rest

@@ -241,7 +241,7 @@ void Ensemble::hitOff(int key, bool all, bool force) {
     if (all && !force && now_ < h.tuttiAt + kMin) { h.offAt = h.tuttiAt + kMin; continue; }
     for (size_t e = 0; e < h.next; ++e) {
       const HitEvent& ev = h.ev[e];
-      if (!ev.on || (!all && !kids_[ev.section].stops)) continue;
+      if (ev.section < 0 || !ev.on || (!all && !kids_[ev.section].stops)) continue;
       kids_[ev.section].ens->noteOff(ev.pitch);
     }
     if (all) {
@@ -250,7 +250,7 @@ void Ensemble::hitOff(int key, bool all, bool force) {
     } else {
       // (the sections that stop play nothing more of this hit)
       for (size_t e = h.next; e < h.ev.size(); ++e)
-        if (kids_[h.ev[e].section].stops) h.ev[e].section = -1;
+        if (h.ev[e].section >= 0 && kids_[h.ev[e].section].stops) h.ev[e].section = -1;
     }
   }
 }

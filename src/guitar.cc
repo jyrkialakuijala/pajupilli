@@ -36,11 +36,17 @@ GuitarSpec classicalGuitar() {
   // The strings (research/guitars.md 1.1): three of plain nylon, three of
   // silvered copper wound on nylon floss. Nylon loses more than steel, the
   // high overtones most; the wound basses ring longer.
+  // (PJ_NYLON_VOICE=1, OrchestraReview Guitars #5: lighten plain-nylon treble damping so E5 holds
+  // -20 dB past 1 s and 2-4 kHz upper partials stay open; 0: prior heavier treble damping.)
+  static const bool kNylonVoice = knob("PJ_NYLON_VOICE", 1) > 0;
   const double lossT = knob("PJ_GUITAR_LOSS", 1.0), lossHigh = knob("PJ_GUITAR_LOSSHIGH", 1.0);
   const double f[6] = {82.41, 110.0, 146.83, 196.0, 246.94, 329.63};
   const double T[6] = {62, 68, 70, 61, 62, 83};
   const double B[6] = {1.0e-5, 1.0e-5, 1.0e-5, 9.3e-5, 3.7e-5, 1.6e-5};
-  const double l0[6] = {1.1, 1.2, 1.3, 1.6, 1.8, 2.0}, l1[6] = {0.10, 0.11, 0.12, 0.30, 0.33, 0.36};
+  const double l0[6] = {kNylonVoice ? 1.05 : 1.1, kNylonVoice ? 1.15 : 1.2, kNylonVoice ? 1.2 : 1.3,
+                        kNylonVoice ? 1.25 : 1.6, kNylonVoice ? 1.35 : 1.8, kNylonVoice ? 1.45 : 2.0};
+  const double l1[6] = {kNylonVoice ? 0.09 : 0.10, kNylonVoice ? 0.10 : 0.11, kNylonVoice ? 0.11 : 0.12,
+                        kNylonVoice ? 0.16 : 0.30, kNylonVoice ? 0.17 : 0.33, kNylonVoice ? 0.18 : 0.36};
   for (int i = 0; i < 6; ++i) g.str[i] = {f[i], T[i], B[i], lossT * l0[i], lossT * lossHigh * l1[i]};
   // The body (3.1): the air with the top, the top's own, the back's, the
   // next plate and air modes; then the plates' many more, each lighter in

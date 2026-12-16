@@ -96,6 +96,10 @@ class Reed : public Tube {
   double meetAt_ = 1, meet_ = 1;
   // (Diagnosis, PJ_REEDPROBE: the mouth pressure against the closing pressure, the share of the cycle shut.)
   std::unique_ptr<SaxWall> wall_;  // (PJ_SAX_WALL: the bell's brass wall, src/saxwall.h)
+  // Saxophone mouthpiece voicing by style (PJ_SAX_MOUTHPIECE: auto, jazz/baffle, classical/chamber, off;
+  // post-bore RBJ biquad so calibration and pitch stay untouched).
+  bool mpOn_ = false;
+  double mpB_[3] = {1, 0, 0}, mpA_[2] = {0, 0}, mpZ1_ = 0, mpZ2_ = 0;
   double prN_ = 0, prG_ = 0, prShut_ = 0, prT_ = 0, prH_ = 0, prK_ = 0, kEff_ = 0, prY_ = 0, prYY_ = 0, prDD_ = 0, prWallPk_ = 0;
 };
 

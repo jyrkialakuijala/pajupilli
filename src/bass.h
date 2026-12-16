@@ -161,6 +161,9 @@ extern const BassSpec kDoubleBassSpec, kCelloSpec, kViolaSpec, kViolinSpec, kFid
 // The plucked jazz double bass's gut strings from their gauges and the material (src/bass.cc); the
 // bowed contrabass keeps the spec's.
 const BassString (&jazzGutStrings())[4];
+// Modern post-1970 steel-core rope-wound double bass strings (Spirocore Mittel / Belcanto medium,
+// 106 cm scale: tighter, lower damping for > 2 s E1 sustain and open upper partials; src/bass.cc).
+const BassString (&steelBassStrings())[4];
 // A Baroque player's gut strings for the violin, the viola or the cello (src/bass.cc baroqueGutStrings): plain gut for
 // the upper ones, silver wound on gut below, from their gauges at A 440. nullptr: no such set for this spec.
 const BassString* baroqueGutStrings(const BassSpec& sp);
@@ -191,7 +194,7 @@ class Bass {
   // (Strings stepped more than once a sample: the modes above ~19 kHz are not plucked, tapered off
   // to nothing at 24 kHz, so that nothing above the output's band reaches the body's mean.)
   void pluck(int s, double stoppedLength, double depth, double where = 0.2, double angle = 0.3, int finger = -1,
-             double pad = 0, double release = 0);
+             double pad = 0, double release = 0, double edgeScale = 1.0, double padScale = 1.0);
   // The left hand moves on a sounding string: a new length over `glide` s
   // (a slide; short: a hammer-on or pull-off), without a pluck.
   void setLength(int s, double stoppedLength, double glide);

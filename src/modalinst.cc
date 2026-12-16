@@ -1021,18 +1021,31 @@ void ModalModel::build1() {
       // modes 0, 1, 2 coupled as Monteil et al. measured (G3: alpha5..8 =
       // 0.24, 0.34, 0.88, 0.53 in mm and time x the fundamental): the octave
       // takes the energy within ~20 ms and gives it back, the steel pan's bloom.
+      // (PJ_PAN_VOICE, 1: Trinidadian steel pan per-register 3rd partial — octave+fifth 3x on low
+      // notes E3..E4 with x0*x1 <-> x2 quadratic coupling, double-octave 4x from F4 up — plus
+      // velocity-compressing rubber-tip contact in noteOn. OrchestraReview World #11; 0: 4x everywhere.)
+      static const bool kPanVoice = knob("PJ_PAN_VOICE", 1) > 0;
+      const float kPan3Ratio[6] = {1, 2, 3, 4.8f, 5.85f, 7.7f};
+      const float kPanLow3Ratio[6] = {1, 1.973f, 2.99f, 4.831f, 5.848f, 7.71f};
       const ModeList m{6, kPanRatio, kPanT60, kPanAmp, 1.0f, 440, 0.002f};
+      const ModeList m3{6, kPan3Ratio, kPanT60, kPanAmp, 1.0f, 440, 0.002f};
       for (int k = 0; k < 31; ++k) {
         ModalSet::Def d;
+        const bool third = kPanVoice && k < 5;  // C4..E4: 1 : 2 : 3
         const double f = hz(60 + k), w = 2 * M_PI * f;
-        struckDef(d, m, f, 0.015, streamSeed(Stream::kStruckTube, uint32_t(k)));
-        // x0'' += -c5 x0 x1, x1'' += -c6 x0^2 - c7 x1 x2, x2'' += -c8 x1^2.
+        struckDef(d, third ? m3 : m, f, 0.015, streamSeed(Stream::kStruckTube, uint32_t(k)));
+        // x0'' += -c5 x0 x1, x1'' += -c6 x0^2 - c7 x1 x2, x2'' += -c8 x1^2 (or x0 x1 <-> x2 for 3x).
         const double w2 = w * w * 1000;
         d.nq = 4;
         d.quad[0] = {0, 0, 1, float(0.24 * w2)};
         d.quad[1] = {1, 0, 0, float(0.34 * w2)};
-        d.quad[2] = {1, 1, 2, float(0.88 * w2)};
-        d.quad[3] = {2, 1, 1, float(0.53 * w2)};
+        if (third) {
+          d.quad[2] = {1, 0, 2, float(0.45 * w2)};
+          d.quad[3] = {2, 0, 1, float(0.45 * w2)};
+        } else {
+          d.quad[2] = {1, 1, 2, float(0.88 * w2)};
+          d.quad[3] = {2, 1, 1, float(0.53 * w2)};
+        }
         static const float part[6] = {0.1f, 0.06f, 0.04f, 0.02f, 0.02f, 0.02f};
         supportCoupling(d, part);
         S.setVib(k, d);
@@ -1051,7 +1064,7 @@ void ModalModel::build1() {
       // note's radiation x 1.62 (f / E3)^0.5 (PJ_PAN_LOWRAD, PJ_PAN_LOWTILT; fitted: in -play E3..B3
       // at -24.4..-24.6 dB at velocity 90, C4..D#4 at -24.4..-25.2; without it 4-6 dB under, falling).
       static const float kLowRad = float(knob("PJ_PAN_LOWRAD", 1.62)), kLowTilt = float(knob("PJ_PAN_LOWTILT", 0.5));
-      const ModeList low{6, kPanLowRatio, kPanLowT60, kPanAmp, 1.0f, 197.5f, 0.002f};
+      const ModeList low{6, kPanVoice ? kPanLow3Ratio : kPanLowRatio, kPanLowT60, kPanAmp, 1.0f, 197.5f, 0.002f};
       for (int k = 0; k < 8; ++k) {
         ModalSet::Def d;
         const double f = hz(52 + k), w = 2 * M_PI * f;
@@ -1061,8 +1074,13 @@ void ModalModel::build1() {
         d.nq = 4;
         d.quad[0] = {0, 0, 1, float(0.24 * w2)};
         d.quad[1] = {1, 0, 0, float(0.34 * w2)};
-        d.quad[2] = {1, 1, 2, float(0.88 * w2)};
-        d.quad[3] = {2, 1, 1, float(0.53 * w2)};
+        if (kPanVoice) {
+          d.quad[2] = {1, 0, 2, float(0.45 * w2)};
+          d.quad[3] = {2, 0, 1, float(0.45 * w2)};
+        } else {
+          d.quad[2] = {1, 1, 2, float(0.88 * w2)};
+          d.quad[3] = {2, 1, 1, float(0.53 * w2)};
+        }
         static const float part[6] = {0.025f, 0.015f, 0.01f, 0.005f, 0.005f, 0.005f};
         supportCoupling(d, part);
         S.setVib(31 + k, d);
@@ -2179,17 +2197,31 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         // the bachi (~170 g) in contact 3-6 ms; a hard hit stretches the head:
         // up to a semitone sharp at first (tension modulation, settling in
         // ~0.25 s).
-        mass = 0.3;
-        // (PJ_TAIKO_RECIPE 1: the two (0,1) modes' decays in research/steelpan_taiko.md 2.6's order,
-        // the in-phase dipole 2.5 s, the radiating monopole 1.35 s; 0: 1.35 and 1.2 s, as before)
-        static const bool kRecipe = knob("PJ_TAIKO_RECIPE", 1) > 0;
-        float t60[9];
-        std::copy(kTaikoT60, kTaikoT60 + 9, t60);
-        if (kRecipe) t60[0] = 2.5f, t60[1] = 1.35f;
-        struckDef(d, {9, kTaikoRatio, t60, kTaikoAmp, 0.0f, 100, 0.002f}, hz(midi), mass, rng_.next());
-        d.glide = 0.12f;
-        d.glideRef = 3e-3f;
-        mallet = 0.17; K = 3e6; speed = 7.5 * amp;
+        // (PJ_TAIKO_KA, 1: upper keys >= 70 play the oak bachi rim stroke "ka" (centroid > 1.5 kHz);
+        // hold_ damps head strokes into a short "tsuku". OrchestraReview World #10; 0: head only.)
+        static const bool kTaikoKa = knob("PJ_TAIKO_KA", 1) > 0;
+        if (kTaikoKa && midi >= 70) {
+          static const float kKaRatio[6] = {1.0f, 1.62f, 2.38f, 3.15f, 4.22f, 5.45f};
+          static const float kKaT60[6] = {0.075f, 0.055f, 0.042f, 0.032f, 0.025f, 0.018f};
+          static const float kKaAmp[6] = {0.65f, 1.0f, 0.85f, 0.55f, 0.35f, 0.2f};
+          mass = 0.04;
+          const double kf = 820.0 * std::exp2((midi - 70) / 12.0);
+          struckDef(d, {6, kKaRatio, kKaT60, kKaAmp, 0.0f, 1000, 0.005f}, kf, mass, rng_.next());
+          mallet = 0.03; K = 2e8; speed = 3.2 * amp;
+        } else {
+          mass = 0.3;
+          // (PJ_TAIKO_RECIPE 1: the two (0,1) modes' decays in research/steelpan_taiko.md 2.6's order,
+          // the in-phase dipole 2.5 s, the radiating monopole 1.35 s; 0: 1.35 and 1.2 s, as before)
+          static const bool kRecipe = knob("PJ_TAIKO_RECIPE", 1) > 0;
+          float t60[9];
+          std::copy(kTaikoT60, kTaikoT60 + 9, t60);
+          if (kRecipe) t60[0] = 2.5f, t60[1] = 1.35f;
+          struckDef(d, {9, kTaikoRatio, t60, kTaikoAmp, 0.0f, 100, 0.002f}, hz(midi), mass, rng_.next());
+          d.glide = 0.12f;
+          d.glideRef = 3e-3f;
+          mallet = 0.17; K = 3e6; speed = 7.5 * amp;
+        }
+        s_.damp(vib, kTaikoKa && midi < 70 && hold_ ? 10.0 : 0.0);
       }
       if (own < 0) {
         if (t == ModalModel::kTinkle) {
@@ -2274,9 +2306,14 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       s_.damp(vib, 0);
       if (s_.energy(vib) < 1e-6) s_.retune(vib, std::exp2(strikeCents(s_.def(vib), midi) / 1200));  // (a note at rest: tuned by ear)
       kotoCents_[midi] = 1200 * std::log2(s_.ratio(vib));
-      // A rubber-tipped stick (~30 g, Hertz ~5e6: 1-2 ms on the note); the lower pan's fatter
-      // tip ~2e6 (the contact ~1.4 x as long).
-      s_.strike(vib, 0.03, 2.6 * amp, vib < 31 ? 5e6 : 2e6, 1.5);
+      // A rubber-tipped stick (~30 g, Hertz ~5e6 at v80: 1.5 ms on the note); the lower pan's
+      // fatter tip ~2e6. Under PJ_PAN_VOICE (1), the rubber sleeve compresses onto the wood core
+      // with velocity (0.25..1.8)^2.2 so soft strokes stay mellow (~3.4 ms at v40) and hard strokes
+      // brighten crisply (~0.97 ms at v120; OrchestraReview World #11). 0: fixed K.
+      static const bool kPanVoice = knob("PJ_PAN_VOICE", 1) > 0;
+      const double baseK = vib < 31 ? 5e6 : 2e6;
+      const double velK = kPanVoice ? baseK * fastPow(std::clamp(velocity / 80.0, 0.25, 1.8), 2.2) : baseK;
+      s_.strike(vib, 0.03, 2.6 * amp, velK, 1.5);
       {
         // A long note rolled (PJ_PAN_ROLL, 1), as a pannist sustains one: the two sticks in turn while it is held,
         // a note the director says sounds 0.95 s or more (kCueOwnLen: longer than a beat but at the slowest tempi); 13 strokes a second at C4 to 18 at F#6 on

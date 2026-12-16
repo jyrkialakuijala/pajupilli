@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "maqam.h"
 #include "rng.h"
 #include "streams.h"
 #include "vmath.h"
@@ -23,6 +24,20 @@ void setRot(double w, double sigma, double dt, double& c, double& s, double& d) 
   d = std::exp(-sigma * dt);
 }
 
+void rbj(double* b, double* a, int type, double f, double q, double gainDb, double fs) {
+  const double w = 2 * M_PI * f / fs, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
+  const double A = fastPow(10.0, gainDb / 40);
+  double b0, b1, b2, a0, a1, a2;
+  if (type == 0) {  // low-pass
+    b0 = (1 - cw) / 2, b1 = 1 - cw, b2 = (1 - cw) / 2, a0 = 1 + al, a1 = -2 * cw, a2 = 1 - al;
+  } else if (type == 1) {  // high-pass
+    b0 = (1 + cw) / 2, b1 = -(1 + cw), b2 = (1 + cw) / 2, a0 = 1 + al, a1 = -2 * cw, a2 = 1 - al;
+  } else {  // peak
+    b0 = 1 + al * A, b1 = -2 * cw, b2 = 1 - al * A, a0 = 1 + al / A, a1 = -2 * cw, a2 = 1 - al / A;
+  }
+  b[0] = b0 / a0, b[1] = b1 / a0, b[2] = b2 / a0, a[0] = a1 / a0, a[1] = a2 / a0;
+}
+
 double reedSpeed(int velocity) {
   static const double kVmax = knob("PJ_REEDPIANO_VMAX", 3.5);
   static const double kExp = knob("PJ_REEDPIANO_VELEXP", 1.5);
@@ -36,6 +51,8 @@ ReedPianoModel::ReedPianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
   static const double kWear = knob("PJ_REEDPIANO_WEAR", 0.5);
   static const double kVib = knob("PJ_REEDPIANO_VIB", 0.35);
   static const double kRate = knob("PJ_REEDPIANO_RATE", 5.7);
+  static const bool kPickupNew = knob("PJ_REEDPIANO_PICKUP", 1) > 0;
+  speaker_ = knob("PJ_REEDPIANO_SPEAKER", 1) > 0;
   tremRate_ = kRate;
   tremDepth_ = kVib;
 
@@ -44,6 +61,16 @@ ReedPianoModel::ReedPianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
   const double rc = 680e3 * 240e-12;
   barDecay_ = std::exp(-dt_ / rc);
   barScale_ = dt_ / 240e-12;
+  // Built-in 200A twin oval speakers: 120 Hz baffle rolloff, 2.8 kHz cone presence, 5.8 kHz top rolloff.
+  {
+    double b[3], a[2];
+    rbj(b, a, 1, 120, 0.72, 0, inst.fs);
+    spk_[0] = {b[0], b[1], b[2], a[0], a[1]};
+    rbj(b, a, 2, 2800, 1.1, 4.0, inst.fs);
+    spk_[1] = {b[0], b[1], b[2], a[0], a[1]};
+    rbj(b, a, 0, 5800, 0.7, 0, inst.fs);
+    spk_[2] = {b[0], b[1], b[2], a[0], a[1]};
+  }
 
   keys_.resize(kKeys);
   const double fs = inst.fs;
@@ -53,7 +80,7 @@ ReedPianoModel::ReedPianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     Rng h(streamSeed(Stream::kReedPianoWear, k));
     Key& K = keys_[k];
     const double t = k / double(kKeys - 1);  // 0 at A1, 1 at C7
-    const double f0 = 440.0 * std::exp2((midi - 69) / 12.0) * std::exp2(kWear * 1.5 * h.sym() / 1200.0);
+    const double f0 = tunedHz(midi) * std::exp2(kWear * 1.5 * h.sym() / 1200.0);
 
     // Effective modal mass at tip: ~1.5 g at A1 (reed + solder) down to ~0.18 g at C7.
     const double mass = 1.5e-3 * std::exp(-2.1 * t);
@@ -82,9 +109,12 @@ ReedPianoModel::ReedPianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
       setRot(m.w, m.sigma, dts, m.cs, m.ss, m.ds);
     }
 
-    // Electrostatic slot pickup: asymmetric bell C(x) = Cr / (1 + u^2 + asym * u), u = (x - x0) / w.
+    // Electrostatic slot pickup: asymmetric bell C(x) = Cr / (1 + u^2 + asym * u).
+    // (PJ_REEDPIANO_PICKUP 1: u = (x + x0) / w, x0 ~ 0.25 w off the slot's centre so pp stays
+    // sweet and fundamental-led while hard blows cross the slot for asymmetric 200A bark;
+    // 0: the earlier u = (x - x0) / w calibration.)
     K.w = 1.2e-3 * (1.2 - 0.4 * t);
-    K.x0 = (0.28 + 0.06 * h.sym() * kWear) * K.w;
+    K.x0 = ((kPickupNew ? 0.25 : 0.28) + 0.05 * h.sym() * kWear) * K.w;
     K.asym = 0.28;
     K.sens = 1.0 + 0.08 * kWear * h.sym();
 
@@ -125,7 +155,7 @@ ReedPianoModel::ReedPianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
       }
       return std::hypot(T.m[0].re, T.m[0].im);
     };
-    const double targetTipV = 1.0 * (1.1 - 0.45 * t);
+    const double targetTipV = (kPickupNew ? 0.45 : 1.0) * (1.1 - 0.45 * t);
     const double targetAmp = targetTipV / K.m[0].w0;
     const double got = blow(1.0);
     if (got > 0) K.action = targetAmp / got;
@@ -133,6 +163,7 @@ ReedPianoModel::ReedPianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
 }
 
 void ReedPianoModel::resetAir() {
+  Tube::resetAir();
   for (Key& K : keys_) {
     for (Mode& m : K.m) m.re = m.im = 0;
     K.hammer = false;
@@ -140,9 +171,10 @@ void ReedPianoModel::resetAir() {
     K.quiet = 0;
   }
   awake_ = 0;
-  barV_ = hpX_ = hpY_ = 0;
+  barV_ = hpX_ = hpY_ = dcX_ = dcY_ = 0;
   tremPh_ = 0;
   ldr_ = 1;
+  for (Biquad& b : spk_) b.reset();
 }
 
 void ReedPianoModel::strike(int key, double speed) {
@@ -230,7 +262,8 @@ float ReedPianoModel::sample() {
       v -= K.m[n].w * K.m[n].im;
     }
     // Electrostatic pickup: C(x) = Cr / (1 + u^2 + a*u), i = V0 * dC/dt
-    const double u = (x - K.x0) / K.w;
+    static const bool kPickupNew = knob("PJ_REEDPIANO_PICKUP", 1) > 0;
+    const double u = (kPickupNew ? x + K.x0 : x - K.x0) / K.w;
     const double q = std::max(0.25, 1 + u * u + K.asym * u);
     const double dCdx = -(2 * u + K.asym) / (K.w * q * q);
     iSum += K.sens * dCdx * v;
@@ -257,13 +290,24 @@ float ReedPianoModel::sample() {
   hpX_ = barV_;
   hpY_ = hp;
 
-  // 200A LED/LDR tremolo at ~5.7 Hz
+  // 200A LED/LDR tremolo at ~5.7 Hz (faster attack than release, as the CdS cell follows the LED)
   tremPh_ += tremRate_ * dt_;
   if (tremPh_ >= 1.0) tremPh_ -= 1.0;
   const double target = 1.0 - tremDepth_ * 0.5 * (1.0 - std::sin(2 * M_PI * tremPh_));
-  ldr_ += (target - ldr_) * (1 - std::exp(-dt_ / 0.015));
+  const double tc = target < ldr_ ? 0.012 : 0.035;
+  ldr_ += (target - ldr_) * (1 - std::exp(-dt_ / tc));
 
-  last_ = float(hp * ldr_);
+  double out = hp * ldr_;
+  if (speaker_) {
+    // Asymmetric BJT preamp soft-clip into the twin oval speakers (the 120 Hz HP removes any even-order DC).
+    const double sat = 0.45 * fastTanh(2.2 * (out + 0.18 * out * out));
+    const double dc = aHp * (dcY_ + sat - dcX_);
+    dcX_ = sat;
+    dcY_ = dc;
+    out = spk_[2].run(spk_[1].run(spk_[0].run(dc)));
+  }
+
+  last_ = float(out);
   return finish(last_);
 }
 
@@ -271,8 +315,11 @@ ReedPianoPlayer::ReedPianoPlayer(ReedPianoModel& m) : Performer(m), m_(m) {}
 
 void ReedPianoPlayer::noteOn(int midi, int velocity) {
   if (midi < ReedPianoModel::kLowest || midi >= ReedPianoModel::kLowest + ReedPianoModel::kKeys) return;
+  articulate(midi, velocity, false);
   keyDown_[midi] = true;
-  m_.strike(midi - ReedPianoModel::kLowest, reedSpeed(velocity));
+  note_ = midi;
+  blowing_ = true;
+  m_.strike(midi - ReedPianoModel::kLowest, std::max(0.03, reedSpeed(velocity) * hardness_));
 }
 
 void ReedPianoPlayer::noteOff(int midi) {
@@ -297,13 +344,13 @@ void ReedPianoPlayer::sustainPedal(int cc) {
 }
 
 bool ReedPianoPlayer::setKnob(int k, double x) {
-  if (k == 3) {
+  if (k == 2) {  // K3: tremolo rate (3 .. 9 Hz, 200A ~5.7 Hz)
     rate_ = 3.0 + 6.0 * std::clamp(x, 0.0, 1.0);
     if (depth_ < 0) depth_ = 0.35;
     m_.setTremolo(rate_, depth_);
     return true;
   }
-  if (k == 4) {
+  if (k == 3) {  // K4: tremolo intensity
     depth_ = std::clamp(x, 0.0, 1.0);
     if (rate_ < 0) rate_ = 5.7;
     m_.setTremolo(rate_, depth_);

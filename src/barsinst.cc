@@ -178,23 +178,29 @@ void BarsPlayer::noteOn(int midi, int velocity) {
 void BarsPlayer::stroke(int key, int velocity, double scale) {
   const BarDesign& d = m_.bars().design();
   const double v = std::clamp(velocity, 1, 127) / 127.0;
-  const double speed = scale * (d.speedLo + (d.speedHi - d.speedLo) * std::pow(v, 1.5)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0));
+  const double speed = scale * (d.speedLo + (d.speedHi - d.speedLo) * std::pow(v, d.speedPow)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0));
   // (With the hard face the player strikes a little lighter: the change of face is heard as a
-  // brighter, harder stroke more than a louder one.)
-  static const double ease = knob("PJ_BELLS_HARD_EASE", 0.75);
+  // brighter, harder stroke more than a louder one. With PJ_BELLS_DYN the rawhide curve spans the
+  // full dynamic range and 0.85 avoids a level dip at the velocity-100 face switch.)
+  static const double ease = knob("PJ_BELLS_HARD_EASE", knob("PJ_BELLS_DYN", 1) > 0 ? 0.85 : 0.75);
   const int face = faceFor(velocity);
+  const bool second = face == 1 && d.key[key].mallet2 > 0;
   // (A wound mallet: the yarn takes the soft strokes as it always did, a hard one goes through
   // to the core: x1.04 of the hardness at velocity 64, x1.17 at 100, x1.35 at 127; hardness
   // factors on K^(1/3.5), as the vibraphone's. Full up to B3, none from C5: above, the yarn's
   // contact is as long as the bar's period, and a firmer one raises the fundamental itself (C5
   // +11 dB at 127, the key table's dynamics); the players' upper mallets are the harder ones.)
   const double wound = d.velHard * std::clamp((72.0 - (d.lowMidi + key)) / 12.0, 0.0, 1.0);
-  const double hard = wound > 0 ? std::pow(1 + wound * 0.35 * v * v * v, 3.5) : 1.0;
+  const double woundHard = wound > 0 ? std::pow(1 + wound * 0.35 * v * v * v, 3.5) : 1.0;
   // (The stroke a little lighter for it, hardness^-0.3, so the harder head adds its highs more than
   // its level: at 127 C3 -1 dB, C4 +2, F#4 +3.5; PJ_MARIMBA_VELHARD_KEEP.)
   static const double keep = knob("PJ_MARIMBA_VELHARD_KEEP", 0.3);
-  const double sp = speed * std::pow(hard, -keep);
-  m_.bars().strike(key, face == 1 && m_.bars().design().key[key].mallet2 > 0 ? sp * ease : sp, face, hard);
+  const double sp = speed * std::pow(woundHard, -keep);
+  // (Velocity-stiffening contact on face 0: moves K with velocity without attenuating the strike speed.)
+  const double stiff = !second && (d.velStiffLo != 1.0 || d.velStiffHi != 1.0)
+                           ? d.velStiffLo * std::pow(d.velStiffHi / d.velStiffLo, std::pow(v, d.velStiffPow))
+                           : 1.0;
+  m_.bars().strike(key, second ? sp * ease : sp, face, woundHard * stiff);
   static const bool kLog = std::getenv("PJ_ROLL_LOG") != nullptr;  // (each stroke, for the tests)
   if (kLog) std::fprintf(stderr, "barstroke %.4f key %d%s\n", clock_, key, scale < 0.95 ? " roll" : "");
   lastStroke_ = clock_;

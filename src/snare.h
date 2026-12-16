@@ -43,7 +43,8 @@ struct SnareSpec {
   double tipAim = 0.6;         // the wire ends' own sound: its share that goes out to the brush's side, at the rim
   double gain = 1;
 };
-SnareSpec snareSpec();  // the jazz snare, with the PJ_SNARE_* knobs
+SnareSpec snareSpec();         // the jazz snare, with the PJ_SNARE_* knobs
+SnareSpec concertSnareSpec();  // 14" x 6.5" orchestral concert snare (PJ_CSNARE_*)
 
 class Snare {
  public:

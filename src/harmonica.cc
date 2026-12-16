@@ -1,5 +1,6 @@
 #include "harmonica.h"
 #include "heard.h"
+#include "songclock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +16,10 @@ namespace pajupilli {
 
 bool HarmonicaModel::revFix() { static const bool v = knob("PJ_HARP_REVFIX", 1) > 0; return v; }
 
-bool harmonicaInstrument(const Instrument& inst) { return std::strcmp(inst.name, "harmonica") == 0; }
+bool bluesHarmonicaInstrument(const Instrument& inst) { return std::strcmp(inst.name, "blues-harmonica") == 0; }
+bool harmonicaInstrument(const Instrument& inst) {
+  return std::strcmp(inst.name, "harmonica") == 0 || bluesHarmonicaInstrument(inst);
+}
 
 namespace {
 
@@ -34,7 +38,11 @@ FreeReedBuild harmonicaReed(double hz) {
   b.plate = 1.05e-3;
   b.width = std::min(b.width, 2.8e-3);
   b.cell = 0.35e-6 * b.len / 13e-3;
-  b.closeP = 2600 * fastPow(hz / 262, 0.17);
+  // (PJ_HARP_BRIGHT_P: stiffer top reeds, f^0.28 vs f^0.17, keep C6 from choking at v127 (2.7 kPa)
+  // while leaving C4 at 2.6 kPa; 0: f^0.17 as before.)
+  static const bool kBrightP = knob("PJ_HARP_BRIGHT_P", 1) > 0;
+  const double stiffExp = knob("PJ_HARP_STIFF_EXP", kBrightP ? 0.28 : 0.17);
+  b.closeP = 2600 * fastPow(hz / 262, stiffExp);
   return b;
 }
 
@@ -48,6 +56,48 @@ double smooth01(double x) {
   return x * x * (3 - 2 * x);
 }
 
+// Parse PJ_HARP_KEY (e.g. "C", "A", "Bb", "G", "D", "F" or semitone offset) into -5..+5 (G3..F4 Richter harp keys).
+int parseHarpKey(const char* e, int fallback) {
+  if (!e || !*e) return fallback;
+  if ((e[0] == '-' || e[0] == '+' || (e[0] >= '0' && e[0] <= '9'))) {
+    int s = ((std::atoi(e) % 12) + 12) % 12;
+    return s > 5 ? s - 12 : s;
+  }
+  static const struct { const char* name; int pc; } kKeys[] = {
+      {"C", 0}, {"C#", 1}, {"Db", 1}, {"D", 2}, {"D#", 3}, {"Eb", 3}, {"E", 4}, {"F", 5},
+      {"F#", 6}, {"Gb", 6}, {"G", 7}, {"G#", 8}, {"Ab", 8}, {"A", 9}, {"A#", 10}, {"Bb", 10}, {"B", 11}};
+  for (const auto& k : kKeys) {
+    if (std::strlen(e) == std::strlen(k.name)) {
+      bool eq = true;
+      for (size_t i = 0; k.name[i]; ++i) {
+        const char a = e[i] >= 'A' && e[i] <= 'Z' ? char(e[i] + 32) : e[i];
+        const char b = k.name[i] >= 'A' && k.name[i] <= 'Z' ? char(k.name[i] + 32) : k.name[i];
+        if (a != b) eq = false;
+      }
+      if (eq) return k.pc > 5 ? k.pc - 12 : k.pc;
+    }
+  }
+  return fallback;
+}
+
+// Bend limit mode (PJ_HARP_BEND_LIMIT): "auto" (default, 1: enforced on 10-hole diatonic, chromatic untouched),
+// "1" (2: enforced on both diatonic and valved chromatic), "0" (0: unlimited).
+int bendLimitMode() {
+  static const int mode = [] {
+    const char* e = std::getenv("PJ_HARP_BEND_LIMIT");
+    if (!e || !*e || std::strcmp(e, "auto") == 0) return 1;
+    if (std::strcmp(e, "0") == 0 || std::strcmp(e, "off") == 0) return 0;
+    return 2;
+  }();
+  return mode;
+}
+
+bool bulletMicFor(bool diatonic) {
+  const char* e = std::getenv("PJ_HARP_BULLET");
+  if (!e || !*e || std::strcmp(e, "auto") == 0) return diatonic;
+  return std::strcmp(e, "0") != 0 && std::strcmp(e, "off") != 0;
+}
+
 }  // namespace
 
 // Solo tuning, the middle octave of a Richter harp in every octave: per four holes blow C E G C,
@@ -58,25 +108,103 @@ int HarmonicaModel::noteOf(int h, int row, int dir) {
   return 48 + 12 * (h / 4) + (dir == 0 ? kBlow[h % 4] : kDraw[h % 4]) + row;
 }
 
+// 10-hole Richter diatonic layout (Marine Band / Chicago blues harp, OrchestraReview Keyboards #11):
+// blow C4 E4 G4 C5 E5 G5 C6 E6 G6 C7, draw D4 G4 B4 D5 F5 A5 B5 D6 F6 A6, shifted by keyShift semitones.
+int HarmonicaModel::diatonicNoteOf(int h, int dir, int keyShift) {
+  static const int kBlow[kDiatonicHoles] = {0, 4, 7, 12, 16, 19, 24, 28, 31, 36};
+  static const int kDraw[kDiatonicHoles] = {2, 7, 11, 14, 17, 21, 23, 26, 29, 33};
+  h = std::clamp(h, 0, kDiatonicHoles - 1);
+  return 60 + keyShift + (dir == 0 ? kBlow[h] : kDraw[h]);
+}
+
+double HarmonicaModel::maxBendSt(int h, int dir) const {
+  if (diatonic_) {
+    // Authentic Richter bend limits (semitones down): draw holes 1..6 (1, 2, 3, 1, 0.25, 1),
+    // blow holes 8..10 (1, 1, 2); other reeds only deflect slightly (~0.15 st).
+    static const double kDrawMax[kDiatonicHoles] = {1.0, 2.0, 3.0, 1.0, 0.25, 1.0, 0.15, 0.15, 0.15, 0.15};
+    static const double kBlowMax[kDiatonicHoles] = {0.15, 0.15, 0.15, 0.15, 0.15, 0.15, 0.15, 1.0, 1.0, 2.0};
+    h = std::clamp(h, 0, kDiatonicHoles - 1);
+    return dir == 1 ? kDrawMax[h] : kBlowMax[h];
+  }
+  // Valved chromatic: draw reeds bend about a semitone in the low/mid register, less up top; blow reeds hardly bend.
+  return dir == 1 ? (h < 8 ? 1.0 : h < 12 ? 0.6 : 0.25) : 0.25;
+}
+
 HarmonicaModel::HarmonicaModel(const Instrument& inst) : Tube(inst), fs2_(2 * inst.fs), dt_(1 / (2 * inst.fs)) {
   ct_ = 40e-6 / (kRho * kC * kC);  // the mouth, ~40 cm^3
   ch_ = 75e-6 / (kRho * kC * kC);  // the cupped hands, ~75 cm^3 of air
   check_ = std::getenv("PJ_HARP_CHECK") != nullptr;
+  diatonic_ = bluesHarmonicaInstrument(inst);
+  if (diatonic_) {
+    const SongClock& sc = SongClock::get();
+    int defShift = 0;  // C harp default; second position (cross harp) when a song key is known
+    if (sc.tonic >= 0) {
+      int k = (sc.tonic + 5) % 12;
+      defShift = k > 5 ? k - 12 : k;
+    }
+    keyShift_ = parseHarpKey(std::getenv("PJ_HARP_KEY"), defShift);
+  }
+  bullet_ = bulletMicFor(diatonic_);
+  // Cupped Green Bullet mic + small tweed amp filter coefficients (at output rate fs).
+  {
+    const double fs = inst.fs;
+    // 2nd-order Butterworth HPF at 220 Hz.
+    const double w0 = 2 * M_PI * 220.0 / fs, cw0 = std::cos(w0), al0 = std::sin(w0) / (2 * 0.7071);
+    const double a0 = 1 + al0;
+    bHpB0_ = (1 + cw0) / (2 * a0); bHpB1_ = -(1 + cw0) / a0; bHpB2_ = bHpB0_;
+    bHpA1_ = -2 * cw0 / a0; bHpA2_ = (1 - al0) / a0;
+    // Resonant crystal-element mid-hump: +6 dB at 1350 Hz, Q 1.4.
+    const double wp = 2 * M_PI * 1350.0 / fs, cwp = std::cos(wp), alp = std::sin(wp) / (2 * 1.4);
+    const double A = std::pow(10.0, 6.0 / 40.0), ap0 = 1 + alp / A;
+    bPkB0_ = (1 + alp * A) / ap0; bPkB1_ = -2 * cwp / ap0; bPkB2_ = (1 - alp * A) / ap0;
+    bPkA1_ = -2 * cwp / ap0; bPkA2_ = (1 - alp / A) / ap0;
+    bLpA_ = 1 - std::exp(-2 * M_PI * 3400.0 / fs);
+    bDcA_ = std::exp(-2 * M_PI * 20.0 / fs);
+  }
+  buildReeds();
+}
+
+void HarmonicaModel::setDiatonic(bool on, int keyShift) {
+  const int ks = parseHarpKey(std::getenv("PJ_HARP_KEY"), keyShift);
+  if (on == diatonic_ && ks == keyShift_) return;
+  diatonic_ = on;
+  keyShift_ = ks;
+  bullet_ = bulletMicFor(diatonic_);
+  buildReeds();
+}
+
+void HarmonicaModel::buildReeds() {
+  reeds_.clear();
   Rng rng(0xa5a5f00du);
   auto urand = [&rng] { return rng.sym(); };  // -1 .. 1
-  for (int h = 0; h < kHoles; ++h)
-    for (int row = 0; row < 2; ++row)
+  if (diatonic_) {
+    for (int h = 0; h < kDiatonicHoles; ++h)
       for (int dir = 0; dir < 2; ++dir) {
-        const double hz = tunedHz(noteOf(h, row, dir));
+        const double hz = tunedHz(diatonicNoteOf(h, dir, keyShift_));
         FreeReedBuild b = harmonicaReed(hz);
         b.set *= 1 + 0.05 * urand();  // each reed gapped by hand
         Reed r;
         r.r.setup(fs2_, b);
         r.hole = h;
-        r.row = row;
+        r.row = 0;
         r.dir = dir;
         reeds_.push_back(r);
       }
+  } else {
+    for (int h = 0; h < kHoles; ++h)
+      for (int row = 0; row < 2; ++row)
+        for (int dir = 0; dir < 2; ++dir) {
+          const double hz = tunedHz(noteOf(h, row, dir));
+          FreeReedBuild b = harmonicaReed(hz);
+          b.set *= 1 + 0.05 * urand();  // each reed gapped by hand
+          Reed r;
+          r.r.setup(fs2_, b);
+          r.hole = h;
+          r.row = row;
+          r.dir = dir;
+          reeds_.push_back(r);
+        }
+  }
   // Tuned in place (the reed in its chamber, the mouth and the cupped hands round it), at
   // mezzo-forte, twice; within the tuner's ~1 c.
   for (size_t i = 0; i < reeds_.size(); ++i) {
@@ -168,8 +296,9 @@ bool HarmonicaModel::asleep() const {
 void HarmonicaModel::resetAir() {
   Tube::resetAir();
   for (Reed& e : reeds_) e.r.reset();
-  pL_ = ut_ = pm_ = ph_ = uo_ = prevUo_ = prevUm_ = holdGap_ = 0;
+  pL_ = ut_ = pm_ = ph_ = uo_ = prevUo_ = prevUm_ = pressLp_ = holdGap_ = 0;
   uMean_ = nHp_ = nLp1_ = nLp2_ = prevUn_ = 0;
+  bHpX1_ = bHpX2_ = bHpY1_ = bHpY2_ = bPkX1_ = bPkX2_ = bPkY1_ = bPkY2_ = bLp_ = bDcX_ = bDcY_ = 0;
   breathP_ = 0;
   turning_ = false;
   for (int h = 0; h < kHoles; ++h) lip_[h] = lipTarget_[h] = 0;
@@ -240,10 +369,11 @@ float HarmonicaModel::step() {
   bool blow = false, draw = false;
   for (int i : active_) {
     Reed& e = reeds_[i];
-    const double open = lip_[e.hole] * row[e.row];
+    const double open = lip_[e.hole] * (diatonic_ ? 1.0 : row[e.row]);
     const double r = kHole / std::max(open * open, 1e-6);
     const double s = e.dir == 0 ? 1 : -1;
-    const bool leaks = e.dir != dir_ && e.hole >= kHoles - kUnvalved;
+    // On a 10-hole diatonic harp every chamber is unvalved: blow and draw reeds share one slot.
+    const bool leaks = e.dir != dir_ && (diatonic_ || e.hole >= kHoles - kUnvalved);
     const double sup = e.dir == dir_ ? std::max(s * (pm_ - ph_), 0.0) : leaks ? std::min(s * (pm_ - ph_), 0.0) : 0.0;
     if (sup == 0 && e.r.quiet()) continue;
     e.r.sample(sup, r);
@@ -320,7 +450,16 @@ float HarmonicaModel::step() {
     static const double kRef = 2e-4;  // m^3/s: a mezzo-forte note's mean flow
     un = kNoise * 0.04 * uMean_ * std::sqrt(uMean_ / kRef) * nLp2_;
   }
-  const double out = proj * kRho / (4 * M_PI) * ((uo_ - prevUo_) + 0.1 * (um - prevUm_) + (un - prevUn_)) * fs2_;
+  double out = proj * kRho / (4 * M_PI) * ((uo_ - prevUo_) + 0.1 * (um - prevUm_) + (un - prevUn_)) * fs2_;
+  // (PJ_HARP_BRIGHT_P: soft breath rounds off through the narrow lip/slot gap (~1.5 kHz), hard breath
+  // opens wide (~16 kHz) so energy above 2.5 kHz rises monotonically from pp to ff; 0: bypass.)
+  static const bool kBrightP = knob("PJ_HARP_BRIGHT_P", 1) > 0;
+  if (kBrightP) {
+    const double uP = std::clamp((std::fabs(pL_) - 300.0) / 2300.0, 0.0, 1.0);
+    const double aP = 1 - std::exp(-2 * M_PI * (1500.0 * fastPow(16000.0 / 1500.0, fastPow(uP, 0.85))) * dt);
+    pressLp_ += aP * (out - pressLp_);
+    out = pressLp_;
+  }
   prevUo_ = uo_;
   prevUm_ = um;
   prevUn_ = un;
@@ -334,7 +473,23 @@ float HarmonicaModel::sample() {
     refreshActive();
   }
   const float a = step(), b = step();
-  last_ = float(kOut) * down_.process(a, b);
+  double y = kOut * down_.process(a, b);
+  if (bullet_) {
+    // Cupped Green Bullet microphone + small tweed tube amp overdrive (OrchestraReview Keyboards #11):
+    // 220 Hz HPF -> +6 dB @ 1.35 kHz crystal peak -> 3.4 kHz rolloff -> asymmetric tube soft-clip -> 20 Hz DC blocker.
+    static const double kDrive = knob("PJ_HARP_BULLET_DRIVE", 3.2);
+    const double hp = bHpB0_ * y + bHpB1_ * bHpX1_ + bHpB2_ * bHpX2_ - bHpA1_ * bHpY1_ - bHpA2_ * bHpY2_;
+    bHpX2_ = bHpX1_; bHpX1_ = y; bHpY2_ = bHpY1_; bHpY1_ = hp;
+    const double pk = bPkB0_ * hp + bPkB1_ * bPkX1_ + bPkB2_ * bPkX2_ - bPkA1_ * bPkY1_ - bPkA2_ * bPkY2_;
+    bPkX2_ = bPkX1_; bPkX1_ = hp; bPkY2_ = bPkY1_; bPkY1_ = pk;
+    bLp_ += bLpA_ * (pk - bLp_);
+    const double x = kDrive * bLp_;
+    const double sat = fastTanh(x + 0.14 * x * x) / std::max(0.5, 0.55 * kDrive);
+    bDcY_ = sat - bDcX_ + bDcA_ * bDcY_;
+    bDcX_ = sat;
+    y = bDcY_;
+  }
+  last_ = float(y);
   return finish(last_);
 }
 
@@ -364,36 +519,72 @@ void HarmonicaModel::seed(unsigned s) {
   if (kOwn) noise_.reseed(streamSeed(Stream::kHarmonicaNoise, s));
 }
 
+void HarmonicaPlayer::setBlues(bool on, int keyShift) {
+  m_.setDiatonic(on, keyShift);
+  hole_ = std::min(hole_, m_.holesCount() - 1);
+  row_ = 0;
+}
+
 void HarmonicaPlayer::decide(bool attack) {
   sounding_.clear();
   if (held_.empty()) return;
   const double fill = m_.lungFill();
   // The lungs: full, blowing is easier; empty, drawing (+: favours blow).
   const double lungs = 2 * (fill - 0.5);
-  auto fold = [](int m) {
-    while (m < HarmonicaModel::kLo) m += 12;
-    while (m > HarmonicaModel::kHi) m -= 12;
+  const bool dia = m_.diatonic();
+  const int nHoles = m_.holesCount();
+  const int lo = dia ? 60 + m_.keyShift() : HarmonicaModel::kLo;
+  const int hi = dia ? 96 + m_.keyShift() : HarmonicaModel::kHi;
+  auto fold = [lo, hi](int m) {
+    while (m < lo) m += 12;
+    while (m > hi) m -= 12;
     return m;
   };
   if (held_.size() == 1) {
     // One line: the place that keeps the breath, then the slide, then the mouth where it is.
     const int m = fold(held_[0].midi);
     double best = 1e9;
-    Place p{0, 0, 0};
-    for (int h = 0; h < HarmonicaModel::kHoles; ++h)
-      for (int row = 0; row < 2; ++row)
+    Place p{0, 0, 0, 0};
+    if (dia) {
+      // First look for an unbent Richter blow/draw reed, or a hole-reachable draw/blow bend (e.g. 2D/3D/4D/6D blue notes).
+      for (int h = 0; h < nHoles; ++h)
         for (int d = 0; d < 2; ++d) {
-          if (HarmonicaModel::noteOf(h, row, d) != m) continue;
-          double c = (d != dir_ ? (attack ? 1.5 : 10) : 0) - 8 * lungs * (d == 0 ? 1 : -1) +
-                     (row != row_ ? 3 : 0) + 0.3 * std::abs(h - hole_);
-          if (c < best) { best = c; p = {h, row, d}; }
+          const int rn = m_.noteFor(h, 0, d);
+          const double maxB = m_.maxBendSt(h, d);
+          const int diff = m - rn;  // 0: straight reed; -1..-3: hole bend
+          if (diff > 0 || -diff > maxB + 0.05) continue;
+          // Prefer unbent notes when available, else bend within hole limit (second position favours 2D/3D/4D bends).
+          const double bendPen = diff == 0 ? 0.0 : 2.5 + 1.2 * (-diff);
+          const double c = bendPen + (d != dir_ ? (attack ? 1.5 : 10) : 0) - 6 * lungs * (d == 0 ? 1 : -1) +
+                           0.3 * std::abs(h - hole_);
+          if (c < best) { best = c; p = {h, 0, d, double(diff)}; }
         }
+      // Fallback for the 3 overblow-only notes (Eb4, F#5, C#6 in C): nearest reed within 1 semitone.
+      if (best >= 1e8) {
+        for (int h = 0; h < nHoles; ++h)
+          for (int d = 0; d < 2; ++d) {
+            const int rn = m_.noteFor(h, 0, d);
+            const double c = 10 * std::abs(m - rn) + 0.3 * std::abs(h - hole_);
+            if (c < best) { best = c; p = {h, 0, d, 0.0}; }
+          }
+      }
+    } else {
+      for (int h = 0; h < HarmonicaModel::kHoles; ++h)
+        for (int row = 0; row < 2; ++row)
+          for (int d = 0; d < 2; ++d) {
+            if (HarmonicaModel::noteOf(h, row, d) != m) continue;
+            double c = (d != dir_ ? (attack ? 1.5 : 10) : 0) - 8 * lungs * (d == 0 ? 1 : -1) +
+                       (row != row_ ? 3 : 0) + 0.3 * std::abs(h - hole_);
+            if (c < best) { best = c; p = {h, row, d, 0.0}; }
+          }
+    }
     sounding_.push_back({held_[0].midi, p});
   } else {
     // A chord: one breath. The direction whose notes are louder on average (a bonus for more
     // notes, the lungs' leaning, a little for staying), then the slide most of them want, then
     // the holes: the narrowest span, at most four under the lips.
     struct Opt { int midi, vel; std::vector<Place> at; };
+    const int nRows = dia ? 1 : 2;
     double score[2];
     for (int d = 0; d < 2; ++d) {
       int n = 0;
@@ -401,32 +592,32 @@ void HarmonicaPlayer::decide(bool attack) {
       for (const Held& hn : held_) {
         const int m = fold(hn.midi);
         bool ok = false;
-        for (int h = 0; h < HarmonicaModel::kHoles && !ok; ++h)
-          for (int row = 0; row < 2; ++row) ok |= HarmonicaModel::noteOf(h, row, d) == m;
+        for (int h = 0; h < nHoles && !ok; ++h)
+          for (int row = 0; row < nRows; ++row) ok |= m_.noteFor(h, row, d) == m;
         if (ok) { ++n; sum += hn.vel; }
       }
       score[d] = n ? sum / n + 6 * n + 15 * lungs * (d == 0 ? 1 : -1) + (d == dir_ && !attack ? 5 : 0) : -1e9;
     }
     const int d = score[1] > score[0] ? 1 : 0;
-    int bestRow = row_, bestN = -1, bestV = -1;
-    for (int row = 0; row < 2; ++row) {
+    int bestRow = dia ? 0 : row_, bestN = -1, bestV = -1;
+    for (int row = 0; row < nRows; ++row) {
       int n = 0, v = 0;
       for (const Held& hn : held_)
-        for (int h = 0; h < HarmonicaModel::kHoles; ++h)
-          if (HarmonicaModel::noteOf(h, row, d) == fold(hn.midi)) { ++n; v += hn.vel; break; }
+        for (int h = 0; h < nHoles; ++h)
+          if (m_.noteFor(h, row, d) == fold(hn.midi)) { ++n; v += hn.vel; break; }
       if (n > bestN || (n == bestN && (v > bestV || (v == bestV && row == row_)))) { bestN = n; bestV = v; bestRow = row; }
     }
     std::vector<Opt> opts;
     for (const Held& hn : held_) {
       Opt o{hn.midi, hn.vel, {}};
-      for (int h = 0; h < HarmonicaModel::kHoles; ++h)
-        if (HarmonicaModel::noteOf(h, bestRow, d) == fold(hn.midi)) o.at.push_back({h, bestRow, d});
+      for (int h = 0; h < nHoles; ++h)
+        if (m_.noteFor(h, bestRow, d) == fold(hn.midi)) o.at.push_back({h, bestRow, d, 0.0});
       if (!o.at.empty()) opts.push_back(o);
     }
     // The lips' window: four holes; the one that holds the most (by velocity), nearest the mouth.
     double best = -1e9;
     int bestW = 0;
-    for (int w = 0; w + 4 <= HarmonicaModel::kHoles; ++w) {
+    for (int w = 0; w + 4 <= nHoles; ++w) {
       double v = 0;
       for (const Opt& o : opts)
         for (const Place& p : o.at)
@@ -434,11 +625,11 @@ void HarmonicaPlayer::decide(bool attack) {
       v -= 0.5 * std::abs(w + 1.5 - hole_);
       if (v > best) { best = v; bestW = w; }
     }
-    std::vector<bool> used(HarmonicaModel::kHoles, false);
+    std::vector<bool> used(size_t(nHoles), false);
     for (const Opt& o : opts)
       for (const Place& p : o.at)
-        if (p.hole >= bestW && p.hole < bestW + 4 && !used[p.hole]) {
-          used[p.hole] = true;
+        if (p.hole >= bestW && p.hole < bestW + 4 && !used[size_t(p.hole)]) {
+          used[size_t(p.hole)] = true;
           sounding_.push_back({o.midi, p});
           break;
         }
@@ -460,9 +651,23 @@ void HarmonicaPlayer::decide(bool attack) {
 // The cup for the highest note sounding (its pitch as played: folded into the compass).
 double HarmonicaPlayer::cupNow() const {
   int top = -1;
-  for (auto& s : sounding_) top = std::max(top, HarmonicaModel::noteOf(s.second.hole, s.second.row, s.second.dir));
+  for (auto& s : sounding_) top = std::max(top, m_.noteFor(s.second.hole, s.second.row, s.second.dir));
   if (top < 0) return HarmonicaModel::cupFor(0);
   return HarmonicaModel::cupFor(440 * std::exp2((top - 69) / 12.0));
+}
+
+// Effective downward bend (<= 0, semitones) combining the hole's auto-bend (diatonic blue notes),
+// pitch wheel, and attack scoop, clamped to the hole's physical bend limit when enabled.
+double HarmonicaPlayer::bendDownNow() const {
+  const double autoB = sounding_.empty() ? 0.0 : sounding_.back().second.bendSt;
+  double down = autoB + std::min(2 * roll_, 0.0) + scoop_;
+  const int lim = bendLimitMode();
+  if ((lim >= 2 || (lim == 1 && m_.diatonic())) && !sounding_.empty()) {
+    const Place& p = sounding_.back().second;
+    const double cap = m_.maxBendSt(p.hole, p.dir);
+    if (down < -cap) down = -cap;
+  }
+  return down;
 }
 
 void HarmonicaPlayer::applyBreath() {
@@ -479,7 +684,7 @@ void HarmonicaPlayer::applyBreath() {
       }
   v /= sounding_.size();
   const double bendSt = 2 * roll_;
-  const double down = std::min(bendSt, 0.0) + scoop_;
+  const double down = bendDownNow();
   // Bending, the breath is pushed harder; an upward bend is only a softer breath (a few cents).
   // (the throat's vibrato: a pulse of the breath's pressure at the throat, the larger part of it on a plain note)
   static const double kVibP = knob("PJ_HARP_VIBP", 0.25);  // (at the director's usual depth: ~1.5-2 dB, 5-8 c on a plain note)
@@ -640,7 +845,7 @@ void HarmonicaPlayer::render(float* out, int n) {
       // The tract: neutral (~500 Hz, Q 1.2), or tuned ~4 % above the bent pitch of the lead note.
       int lead = held_.back().midi;
       for (auto& s : sounding_) lead = s.first;
-      const double down = std::min(2 * roll_, 0.0) + scoop_;
+      const double down = bendDownNow();
       // (the lead note as its reed plays it: one outside the compass folded by octaves as `decide`
       // folds it, in the piece's tuning, tunedHz. PJ_HARP_BENDAIM 0: the key clamped to 48..98 at equal
       // temperament, as before 2026-12-04: a bent E7 aimed at D7 while E6's reed sounded, and in a
@@ -649,7 +854,7 @@ void HarmonicaPlayer::render(float* out, int n) {
       double fN = 440 * std::exp2((std::clamp(lead, 48, 98) - 69) / 12.0);
       if (kAim && !sounding_.empty()) {
         const Place& p = sounding_.back().second;
-        fN = tunedHz(HarmonicaModel::noteOf(p.hole, p.row, p.dir));
+        fN = tunedHz(m_.noteFor(p.hole, p.row, p.dir));
       }
       // Bending, the player tunes the tract above the wanted pitch and listens: too low, the
       // tongue moves the resonance up (the reed pulled less), too high, down (~30 ms).

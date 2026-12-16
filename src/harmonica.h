@@ -34,16 +34,28 @@
 
 namespace pajupilli {
 
-bool harmonicaInstrument(const Instrument& inst);  // -inst harmonica
+bool harmonicaInstrument(const Instrument& inst);  // -inst harmonica, blues-harmonica
+bool bluesHarmonicaInstrument(const Instrument& inst);  // -inst blues-harmonica
 
 class HarmonicaModel : public Tube {
  public:
   explicit HarmonicaModel(const Instrument& inst);
   ~HarmonicaModel() override;
   static constexpr int kHoles = 16;
+  static constexpr int kDiatonicHoles = 10;
   static constexpr int kLo = 48, kHi = 98;
   // The note of hole h (0..15), slide row (0 out, 1 in), direction (0 blow, 1 draw).
   static int noteOf(int h, int row, int dir);
+  // 10-hole Richter diatonic layout (h 0..9, dir 0 blow / 1 draw) shifted by keyShift semitones (0 = C harp).
+  static int diatonicNoteOf(int h, int dir, int keyShift = 0);
+  // Maximum downward bend (semitones) physically reachable on hole h, direction dir (Richter diatonic or valved chromatic).
+  double maxBendSt(int h, int dir) const;
+  bool diatonic() const { return diatonic_; }
+  int holesCount() const { return diatonic_ ? kDiatonicHoles : kHoles; }
+  int keyShift() const { return keyShift_; }
+  int noteFor(int h, int row, int dir) const { return diatonic_ ? diatonicNoteOf(h, dir, keyShift_) : noteOf(h, row, dir); }
+  // Switch into 10-hole Richter diatonic mode (e.g. second position in a blues file, OrchestraReview Keyboards #11).
+  void setDiatonic(bool on, int keyShift = 0);
 
   // The player's controls.
   void setBreath(double pa) {  // the lungs' target (Pa, signed: + blow)
@@ -71,7 +83,7 @@ class HarmonicaModel : public Tube {
   void setTremolo(double depth, double hz) { tremDepth_ = depth; tremHz_ = hz; }
   // The player's ear on the lead note: the reed (hole, row, dir) whose pitch it follows, and the
   // pitch it hears (Hz; 0: not sounding).
-  void setEar(int h, int row, int dir) { earReed_ = (h * 2 + row) * 2 + dir; }
+  void setEar(int h, int row, int dir) { earReed_ = diatonic_ ? (h * 2 + dir) : ((h * 2 + row) * 2 + dir); }
   double heardHz() const { return earAge_ < 3 * earPeriod_ ? fs2_ / earPeriod_ : 0; }
   int breathDir() const { return dir_; }          // the breath's direction now (0 blow, 1 draw)
   double breath() const { return pL_; }
@@ -96,10 +108,20 @@ class HarmonicaModel : public Tube {
   void controlStep() override {}
   float sample() override;
   float step();                     // one sample at 2x
+  void buildReeds();
   double calibrate(int i);          // the speaking pitch of reed i, alone, at mezzo-forte
   void refreshActive();
-  std::vector<Reed> reeds_;         // index ((h * 2 + row) * 2 + dir)
+  std::vector<Reed> reeds_;         // index ((h * 2 + row) * 2 + dir), or (h * 2 + dir) when diatonic_
   std::vector<int> active_;
+  bool diatonic_ = false;
+  int keyShift_ = 0;                // Richter harp key offset in semitones (0 = C, -3 = A, +2 = D, ...)
+  bool bullet_ = false;             // cupped bullet-mic + tweed amp overdrive (PJ_HARP_BULLET)
+  double bHpX1_ = 0, bHpX2_ = 0, bHpY1_ = 0, bHpY2_ = 0;
+  double bPkX1_ = 0, bPkX2_ = 0, bPkY1_ = 0, bPkY2_ = 0;
+  double bLp_ = 0, bDcX_ = 0, bDcY_ = 0;
+  double bHpB0_ = 1, bHpB1_ = 0, bHpB2_ = 0, bHpA1_ = 0, bHpA2_ = 0;
+  double bPkB0_ = 1, bPkB1_ = 0, bPkB2_ = 0, bPkA1_ = 0, bPkA2_ = 0;
+  double bLpA_ = 1, bDcA_ = 0.997;
   double fs2_, dt_;
   // The breath and the tract.
   double throat_ = 0;
@@ -115,11 +137,11 @@ class HarmonicaModel : public Tube {
   // The hands.
   double handA_ = 0.01, handTarget_ = 0.01, cupBase_ = 0.012, handTau_ = 0.1, ph_ = 0, uo_ = 0, ch_;
   double tremDepth_ = 0, tremHz_ = 6.5, tremPh_ = 0, tremWander_ = 0;
-  double prevUo_ = 0, prevUm_ = 0;
+  double prevUo_ = 0, prevUm_ = 0, pressLp_ = 0;
   // The breath's noise: the air's turbulence in the slots and past the lips, a flow of its own
   // (the mean flow x a band of noise), radiated with the rest; its own generator.
   double uMean_ = 0, nHp_ = 0, nLp1_ = 0, nLp2_ = 0, prevUn_ = 0;
-  Rng noise_{0x6a7b1ULL};
+  Rng noise_{streamSeed(Stream::kHarmonicaNoise, 0)};
   int earReed_ = -1;
   double earMean_ = 0, earPrev_ = 0, earPeriod_ = 1e9, earAge_ = 1e9;
   Rng rng_{streamSeed(Stream::kHarmonicaReeds)};
@@ -139,8 +161,9 @@ class HarmonicaPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool) override {}
-  void seed(unsigned s) override { rng_.reseed((uint64_t(1234567) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kHarmonicaPlayer, s)); }
   void setAccompaniment(double busy) override { busy_ += 0.01 * (busy - busy_); }
+  void setBlues(bool on, int keyShift = 0);
   // CC 2, a breath controller: the breath itself in place of the keys' velocity, from the first one on, up to a
   // little past velocity 127's (the cap, PJ_HARP_PCAP, holding it under what the reeds stand). PJ_HARP_CC2 0: not
   // taken, as before 2026-12-05.
@@ -148,9 +171,10 @@ class HarmonicaPlayer : public Performer {
 
  private:
   struct Held { int midi, vel; double at; int body = 0; };  // (body: bodyNext's, its accent the attack's; 0: as vel)
-  struct Place { int hole, row, dir; };
+  struct Place { int hole, row, dir; double bendSt = 0; };  // bendSt <= 0: automatic hole bend for diatonic blue/missing notes
   void decide(bool attack);
   void applyBreath();
+  double bendDownNow() const;
   double cupNow() const;
   double pressure(int vel) const;
   HarmonicaModel& m_;
@@ -172,7 +196,7 @@ class HarmonicaPlayer : public Performer {
   // factors and its coming in; vib_ its value now (-1..1 x depth), read by the breath and the tract.
   double vibPh_ = 0, vibRateK_ = 1, vib_ = 0;
   WheelBloom bloom_;
-  Rng rng_{1234567};
+  Rng rng_{streamSeed(Stream::kHarmonicaPlayer, 0)};
   double urand() { return rng_.unit(); }
 };
 

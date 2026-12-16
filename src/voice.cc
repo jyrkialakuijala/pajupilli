@@ -335,9 +335,19 @@ std::unique_ptr<Performer> Voice::makePlayer(Tube& t) {
 
 Voice::Voice(const Instrument& inst)
     : model_(makeModel(inst)), player_(makePlayer(*model_)), rs_(int(inst.fs), 48000) {
-  if (!tunedToMaqam() || inst.plucked() || inst.modal() || inst.circuit() || inst.droneLo >= 0) return;
-  for (int k = 0; k < 12; ++k) bend_ |= tubeCents(k) != 0;
-  if (!bend_) return;
+  // Great Highland bagpipe pitch (PJ_BAGPIPE_A, e.g. 475 Hz; 0: concert pitch 440 Hz, OrchestraReview World #3):
+  // resamples chanter + drones together by bagA / 440 so all pipes stay locked in just intonation.
+  const double bagA = inst.droneLo >= 0 ? knob("PJ_BAGPIPE_A", 0) : 0;
+  const bool bagPitch = bagA > 200 && std::fabs(bagA - 440.0) > 0.1;
+  if (!bagPitch && ((!tunedToMaqam() && concertPitchCents() == 0) || inst.plucked() || inst.modal() || inst.circuit() || inst.droneLo >= 0)) return;
+  if (bagPitch) {
+    bend_ = true;
+    ratio_ = bagA / 440.0;
+  } else {
+    for (int k = 0; k < 12; ++k) bend_ |= tubeCents(k) != 0;
+    if (!bend_) return;
+    ratio_ = std::exp2(concertPitchCents() / 1200.0);
+  }
   // 16-tap Kaiser-windowed sinc, 64 phases (and their neighbours, linearly between).
   constexpr int kTaps = 16, kPh = 64;
   const double beta = 7;
@@ -361,9 +371,12 @@ void Voice::render(float* out, int n, const float* room) {
   for (int i = 0; i < n;) {
     const int m = std::min(kBlock, n - i);
     // The length for the note now (through a glide: between the two), moved as the fingers move, 8 ms.
+    const double bagA = model_->instrument().droneLo >= 0 ? knob("PJ_BAGPIPE_A", 0) : 0;
     const int note = player_->sounding();
     double want = ratio_;
-    if (note >= 0) {
+    if (bagA > 200 && std::fabs(bagA - 440.0) > 0.1) {
+      want = bagA / 440.0;
+    } else if (note >= 0) {
       const double at = player_->soundingAt(), f = std::floor(at + 1e-9), u = at - f;
       const double c = tubeCents(int(f)) + (u > 1e-9 ? u * (tubeCents(int(f) + 1) - tubeCents(int(f))) : 0.0) + player_->pitchTrim();
       want = std::exp2(c / 1200);

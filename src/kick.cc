@@ -323,6 +323,13 @@ void Kick::hand(double len) {
   res_.setDamping(x, xl, hand_.holdHz);
 }
 
+void Kick::damp(double x) {
+  hand_.t = -1;
+  handX_ = handXl_ = x;
+  bat_.setDamping(x);
+  res_.setDamping(x);
+}
+
 void Kick::reset() {
   hand_.t = -1;
   handX_ = handXl_ = 1;
@@ -521,6 +528,17 @@ void KickPlayer::noteOn(int midi, int velocity) {
   const double r = m_.kick().home() + (midi == 35 ? 0.10 : 0.0) + 0.03 * (ur() - 0.5);
   m_.kick().strike(beaterSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, hold_ || always);
   m_.kick().hand(kickLengthNow(m_.instrument().name));
+  onAt_ = now_;
+}
+
+void KickPlayer::noteOff(int midi) {
+  // (PJ_CASSA_DAMP, 1: on the gran cassa (concert-bass-drum), a short note (< 0.8 s) is damped by
+  // the player's hand/knee at note-off (within ~0.2 s), while long/open strokes ring out freely;
+  // OrchestraReview Percussion #1. 0: never damped at note-off.)
+  static const bool kCassaDamp = knob("PJ_CASSA_DAMP", 1) > 0;
+  if (kCassaDamp && midi == note_ && !hold_ && onAt_ >= 0 && now_ - onAt_ < 0.8 &&
+      std::strcmp(m_.instrument().name, "concert-bass-drum") == 0)
+    m_.kick().damp(12.0);
 }
 
 void KickPlayer::render(float* out, int n) {
@@ -529,6 +547,7 @@ void KickPlayer::render(float* out, int n) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
     m_.process(out + i, m);
+    now_ += m / fs_;
   }
   blowing_ = !m_.kick().asleep();
 }

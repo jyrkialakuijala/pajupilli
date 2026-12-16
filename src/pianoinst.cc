@@ -942,7 +942,7 @@ PianoPlayer::PianoPlayer(PianoModel& m) : Performer(m), m_(m) {
   }
   if (dulcimer(m.instrument())) { lo_ = m.instrument().lo; hi_ = m.instrument().hi; }  // (G2 .. A6: src/bassinst.cc)
   if (knob("PJ_PIANO_STRIKELIMITS", 0) != 0 && std::strcmp(m.instrument().name, "grand-piano") == 0)
-    for (int k = 0; k < Piano::kKeys; ++k)
+    for (int k = 0; k < m_.piano().keys(); ++k)
       std::fprintf(stderr, "limit %d len %.4f patch %.4f nmax %.2f\n", k + kLowest, m_.piano().length(k), m_.piano().hammerPatch(k),
                    2 * m_.piano().length(k) / m_.piano().hammerPatch(k));
 }
@@ -964,7 +964,7 @@ double PianoPlayer::hammerSpeed(double velocity, double dynamics, double top) {
 void PianoPlayer::noteOn(int midi, int velocity) {
   midi = fold(midi);
   const int key = midi - kLowest;
-  if (key < 0 || key >= Piano::kKeys) return;
+  if (key < 0 || key >= m_.piano().keys()) return;
   articulate(midi, velocity, false);
   down_[key] = true;
   note_ = midi;
@@ -1099,7 +1099,7 @@ void PianoPlayer::softPedal(int cc) {
 void PianoPlayer::noteOff(int midi) {
   midi = fold(midi);
   const int key = midi - kLowest;
-  if (key < 0 || key >= Piano::kKeys) return;
+  if (key < 0 || key >= m_.piano().keys()) return;
   down_[key] = false;
   roll2_.release(key);
   if (!hold_ && !sost_[key]) m_.piano().damper(key, true);
@@ -1114,7 +1114,7 @@ void PianoPlayer::sostenuto(int cc) {
   const bool d = cc >= 64;
   if (d == sostDown_) return;
   sostDown_ = d;
-  for (int k = 0; k < Piano::kKeys; ++k) {
+  for (int k = 0; k < m_.piano().keys(); ++k) {
     if (d) { sost_[k] = down_[k]; continue; }  // (caught: the keys held as it goes down; their dampers are up already)
     if (sost_[k] && !down_[k] && !hold_) m_.piano().damper(k, true);
     sost_[k] = false;
@@ -1132,7 +1132,7 @@ void PianoPlayer::setHold(bool h) {
   if (!h) lastUp_ = false;
   if (last) nextSpeed_ = 0.01;  // (the rail comes down without a knock)
   const double speed = pedalMoved(h);
-  for (int k = 0; k < Piano::kKeys; ++k)
+  for (int k = 0; k < m_.piano().keys(); ++k)
     if (h) m_.piano().damper(k, false);
     else if (!down_[k] && !sost_[k]) {
       m_.piano().damper(k, true, speed, m_.piano().design().pedalUp * landLoud_);

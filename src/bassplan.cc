@@ -358,33 +358,47 @@ int rootOf(const std::vector<BassOrnNote>& notes, std::size_t i, double bar) {
 }  // namespace
 
 bool readsBlues(const std::vector<BassOrnNote>& bass, const std::vector<BassOrnBand>& band, double bar, std::string* why) {
-  int chords = 0, sevenths = 0;
-  int root[12] = {};
+  static const bool kSolo = knob("PJ_BLUES_SOLO", 1) > 0;
+  int chords = 0, bassBars = 0, sevenths = 0;
+  int root[12] = {}, bassRoot[12] = {};
+  double pcCount[12] = {}, pcAll = 0;
   for (std::size_t i = 0; i < bass.size(); ++i) {
+    const int pc = ((bass[i].key % 12) + 12) % 12;
+    pcCount[pc] += 1;
+    pcAll += 1;
     const double pos = bass[i].beat - bar * std::floor(bass[i].beat / bar + 1e-6);
     if (pos > 0.1) continue;
+    ++bassBars;
+    ++bassRoot[pc];
     double w[12];
     heard(band, bass[i].t, std::max(0.8, bass[i].off - bass[i].t), w);
-    const int r = bass[i].key % 12;
     double all = 0;
     for (double x : w) all += x;
     if (all <= 0) continue;
     ++chords;
-    ++root[r];
-    sevenths += w[(r + 10) % 12] > 0.06 * all && w[(r + 11) % 12] < 0.5 * w[(r + 10) % 12] && w[(r + 4) % 12] > 0.04 * all;
+    ++root[pc];
+    sevenths += w[(pc + 10) % 12] > 0.06 * all && w[(pc + 11) % 12] < 0.5 * w[(pc + 10) % 12] && w[(pc + 4) % 12] > 0.04 * all;
   }
+  for (const BassOrnBand& b : band) { pcCount[((b.key % 12) + 12) % 12] += 0.5; pcAll += 0.5; }
+  const int* useRoot = chords > 0 ? root : bassRoot;
+  const int useBars = chords > 0 ? chords : bassBars;
   int best = 0;
   double bestShare = 0;
   for (int t = 0; t < 12; ++t) {
-    const double s = root[t] + root[(t + 5) % 12] + root[(t + 7) % 12];
+    const double s = useRoot[t] + useRoot[(t + 5) % 12] + useRoot[(t + 7) % 12];
     if (s > bestShare) { bestShare = s; best = t; }
   }
-  (void)best;
-  const double sh = chords ? bestShare / chords : 0, sv = chords ? double(sevenths) / chords : 0;
-  const bool yes = chords >= 12 && sh >= 0.85 && sv >= 0.45;
+  const double sh = useBars ? bestShare / useBars : 0, sv = chords ? double(sevenths) / chords : 0;
+  // Blues colour over the tonic (b3, b5/#4, b7): catches sparse-comping blues (e.g. 100 % I-IV-V with
+  // 15 % downbeat b7s) and solo/one-chord Delta boogies where `band` is empty (OrchestraReview Guitars #11).
+  const double blueShare = pcAll > 0 ? (pcCount[(best + 3) % 12] + pcCount[(best + 6) % 12] + pcCount[(best + 10) % 12]) / pcAll : 0;
+  const bool yes = (chords >= 12 && sh >= 0.85 && sv >= 0.45) ||
+                   (kSolo && bassBars >= 8 && sh >= 0.90 && (sv >= 0.12 || blueShare >= 0.10));
   if (why) {
-    char s[120];
-    std::snprintf(s, sizeof s, "%s: %d %% of the bars on I, IV and V, the flat seventh in %d %%", yes ? "blues" : "not blues", int(100 * sh), int(100 * sv));
+    char s[160];
+    std::snprintf(s, sizeof s, "%s: %d %% of the bars on I, IV and V, the flat seventh in %d %%%s",
+                  yes ? "blues" : "not blues", int(100 * sh), int(100 * sv),
+                  (yes && !(chords >= 12 && sh >= 0.85 && sv >= 0.45)) ? " (blues colour/boogie)" : "");
     *why = s;
   }
   return yes;

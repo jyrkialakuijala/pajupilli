@@ -27,11 +27,11 @@
 
 namespace pajupilli {
 
-bool stickSnare(const Instrument& inst);  // -inst stick-snare
+bool stickSnare(const Instrument& inst);  // -inst stick-snare, concert-snare
 
 class StickSnare {
  public:
-  explicit StickSnare(double fs);
+  explicit StickSnare(double fs, const SnareSpec& spec = snareSpec());
   // A stroke of hand 0 or 1: speed (m/s), at r (share of the radius), theta
   // (rad); mass: what of the stick is behind it (kg).
   void stick(int hand, double speed, double r, double theta, double mass = 0.015);
@@ -70,8 +70,9 @@ class StickSnare {
   double fs_, dt_, R_;
   Stick st_[2];
   std::vector<Ring> stickRing_, hoop_;
-  float hpC_ = 0, lastC_ = 0, side_ = 0;
+  float hpC_ = 0, lastC_ = 0, hpW_ = 0, lastW_ = 0, side_ = 0;
   double lastF_ = 0, K_ = 2e8, lastSpeed_ = 1;
+  bool lastRim_ = false;
   Rng rng_{streamSeed(Stream::kStickSnareBuild)};
   int quiet_ = 0;
 };

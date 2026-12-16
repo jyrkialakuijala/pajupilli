@@ -63,6 +63,8 @@ class Kick {
   // The magical hand (src/kicklength.h) for the stroke just struck: it lifts now, holds the body
   // through `len` s and comes down on both heads to end the drum there (0: none; the drum rings).
   void hand(double len);
+  // Hand/knee damping on both heads (1: open, > 1: damped; gran cassa note-off).
+  void damp(double x);
   double home() const { return home_; }  // the kind's own strike place (share of the radius: kKicks' where, PJ_KICK_WHERE)
   // The room's sound outside each head this sample (Pa): it presses on them
   // (the band's bass notes ring the drum along). Loud enough, it wakes it.
@@ -133,7 +135,7 @@ class KickPlayer : public Performer {
  public:
   explicit KickPlayer(KickModel& m);
   void noteOn(int midi, int velocity) override;
-  void noteOff(int) override {}
+  void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
   void seed(unsigned s) override { rng_.reseed((uint64_t(4241) << 32) | s); }  // (the kick's tag over the seat's seed: Rng mixes)
@@ -143,6 +145,7 @@ class KickPlayer : public Performer {
   double ur();
   KickModel& m_;
   Rng rng_{4241u};
+  double now_ = 0, onAt_ = -1;
 };
 
 }  // namespace pajupilli

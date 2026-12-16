@@ -348,6 +348,7 @@ void Tom::stick(double speed, double r, double theta) {
 }
 
 void Tom::throwStick(Stick& s, double speed, double r, double theta) {
+  lastSpeed_ = std::fabs(speed);
   bat_.shape(std::min(r, 0.95) * bat_.radius(), theta, s.phi.data());
   double g = 0;
   for (int k = 0; k < bat_.modes(); ++k) g += double(s.phi[k]) * s.phi[k];
@@ -412,6 +413,7 @@ void Tom::reset() {
   brush_->rest(0);
   prev_[0] = prev_[1] = 0;
   hpC_ = lastC_ = 0;
+  lastSpeed_ = 1.5;
   asleep_ = true;
 }
 
@@ -496,8 +498,12 @@ float Tom::sample() {
   }
   // What the modes do not carry: the stick's click and the wire ends'
   // ticks, above the batter's top (a force on a light film moves the air at
-  // once: rho F / (2 pi sigma r)).
-  const float Fc = float(s_.click) * F + float(s_.tss) * brush_->force();
+  // once: rho F / (2 pi sigma r)). Under PJ_TOM_VELBRIGHT=1 (OrchestraReview Drums #2),
+  // harder stick strokes shorten Hertz contact time (tc ~ v^-1/5) and lift the >2 kHz click
+  // share monotonically with velocity (0: constant s_.click as before).
+  static const bool kVelBright = knob("PJ_TOM_VELBRIGHT", 1) > 0;
+  const float spClick = kVelBright ? float(std::pow(std::clamp(lastSpeed_ / 1.5, 0.15, 4.5), 1.35)) : 1.0f;
+  const float Fc = float(s_.click) * spClick * F + float(s_.tss) * brush_->force();
   const float aC = float(std::exp(-2 * kPi * s_.batter.top * dt_));
   hpC_ = aC * (hpC_ + Fc - lastC_);
   lastC_ = Fc;

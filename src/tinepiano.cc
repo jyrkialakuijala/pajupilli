@@ -228,6 +228,11 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     // Modes 2 and 3: T60 30 .. 150 ms and 10 .. 50 ms, shortest in the bass.
     const double t = std::clamp((midi - 21) / 87.0, 0.0, 1.0);
     const double t60[3] = {6.91 * Q / (M_PI * f0), 0.03 + 0.12 * t, 0.01 + 0.04 * t};
+    // (PJ_TINE_TOPBELL: the tuning spring sits near mode 2's node (~0.78 L), not at its tip
+    // antinode; giving upper modes the full spring mass ms crushed C6-C7's 5.8-9x bell partial by
+    // 8-11 dB. 0.15 ms for n >= 1 restores the top-octave bell ping while leaving mode 0 untouched;
+    // 0: full ms on all modes, as before.)
+    static const bool kTopBell = knob("PJ_TINE_TOPBELL", 1) > 0;
     K.nm = 0;
     for (int n = 0; n < 3; ++n) {
       const double f = f0 * ratios[n];
@@ -236,7 +241,7 @@ TinePianoModel::TinePianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
       m.w = m.w0 = 2 * M_PI * f;
       m.sigma = 6.91 / t60[n];
       m.phiS = shape(n, xs);
-      m.mass = kRhoA * L / 4 + ms;  // (tip-normalised: the beam's quarter, the spring at the tip)
+      m.mass = kRhoA * L / 4 + (n == 0 || !kTopBell ? ms : 0.15 * ms);  // (tip-normalised: beam quarter + spring share)
       setRot(m.w, 6.91 / t60[n], dt_, m.c, m.s, m.d);
       setRot(m.w, 6.91 / t60[n], dt_ / kSub, m.cs, m.ss, m.ds);
       ++K.nm;

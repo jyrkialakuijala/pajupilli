@@ -673,7 +673,15 @@ void GuitarPlayer::play() {
   // another within 60 ms are found stroke by stroke, below.)
   const HandStroke* hs = handNow();
   const bool bare = hs ? hs->bare && !driven_ && !muted_ : !electric_ && !steel_;
-  const bool together = hs ? hs->strum && asked_.size() >= 3 : asked_.size() >= 5 || (asked_.size() >= 3 && strumming_ > 0);
+  // Bossa / fingerstyle block pinch (PJ_GUITAR_PINCH=1, OrchestraReview Guitars #3): on a bare-hand
+  // guitar, a 3-4 note chord over a held thumb bass (or a 3-note treble block >= G3) is plucked
+  // together by i-m-a with a few ms spread and no alternating up-strokes, not swept as a strum.
+  static const bool kPinch = knob("PJ_GUITAR_PINCH", 1) > 0;
+  const bool bassHeld = held_[0] || held_[1] || held_[2];
+  const int loMidi = asked_.empty() ? 0 : asked_.front().midi;
+  const bool pinchChord = kPinch && bare && (asked_.size() == 3 || asked_.size() == 4) &&
+                          ((bassHeld && loMidi >= 52) || (asked_.size() == 3 && loMidi >= 55));
+  const bool together = pinchChord ? false : (hs ? hs->strum && asked_.size() >= 3 : asked_.size() >= 5 || (asked_.size() >= 3 && strumming_ > 0));
   if (together) {
     // Which way. The strumming hand swings like a pendulum, down and up,
     // whether or not it touches the strings: a chord that comes one swing
@@ -888,11 +896,15 @@ void GuitarPlayer::play() {
     const bool thumb = fing >= 0 ? fing == 0 : (order == 0 && count > 1) || best < 3;
     const double depth = (0.25e-3 + 2.6e-3 * fastPow(v, 1.4)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) * (0.9 + 0.2 * ur());
     // Flesh alone when soft; a little nail from the middle; much, and its knock, at the hardest.
-    const double e = std::clamp((v - 0.32) / 0.5, 0.0, 1.0), ease = e * e * (3 - 2 * e);
-    const double nail = std::clamp((thumb ? 0.5 : 0.8) * ease + 0.2 * (hardness_ - 1), 0.0, 1.0);
+    // (PJ_NYLON_VOICE=1, OrchestraReview Guitars #5: classical players engage flesh+nail from mp
+    // onward so mf-f notes carry clear nail brilliance while pp remains warm flesh; 0: as before.)
+    static const bool kNylonVoice = knob("PJ_NYLON_VOICE", 1) > 0;
+    const bool nylonBare = kNylonVoice && bare && !electric_ && !steel_;
+    const double e = std::clamp(nylonBare ? (v - 0.14) / 0.56 : (v - 0.32) / 0.5, 0.0, 1.0), ease = e * e * (3 - 2 * e);
+    const double nail = std::clamp((thumb ? (nylonBare ? 0.65 : 0.5) : (nylonBare ? 0.92 : 0.8)) * ease + 0.2 * (hardness_ - 1), 0.0, 1.0);
     const double clack = (thumb ? 0.5 : 1.0) * std::clamp((v - 0.84) / 0.16, 0.0, 1.0);
     const double angle = thumb ? 0.9 + 0.3 * ur() : 0.6 + 0.3 * ur();
-    const double spread = count > 1 ? (0.009 - 0.006 * v) * (0.8 + 0.4 * ur()) : 0;
+    const double spread = count > 1 ? ((pinchChord ? 0.004 - 0.0025 * v : 0.009 - 0.006 * v) * (0.8 + 0.4 * ur())) : 0;
     double nailNow = nail, angleNow = angle, where = 1, depthNow = depth;
     if (count == 1) {
       // The same note again: each stroke its own.
@@ -928,10 +940,10 @@ void GuitarPlayer::play() {
     // A run of strings one after another across the guitar: this one the
     // third or later within 60 ms of the one before, the same way.
     bool strum = together;
-    if (!together && count <= 2) {
+    if (!together && !pinchChord && count <= 2) {
       const int way = strokeString_[0] >= 0 ? (best > strokeString_[0] ? 1 : best < strokeString_[0] ? -1 : 0) : 0;
       const int wayBefore = strokeString_[1] >= 0 && strokeString_[0] >= 0 ? (strokeString_[0] > strokeString_[1] ? 1 : strokeString_[0] < strokeString_[1] ? -1 : 0) : 0;
-      const bool run = !(hs && !hs->strum && bare) && way != 0 && way == wayBefore && strokeAgo_[0] < 0.06 && strokeAgo_[1] < 0.12;
+      const bool run = !(hs && !hs->strum && bare) && !(kPinch && bare && bassHeld) && way != 0 && way == wayBefore && strokeAgo_[0] < 0.06 && strokeAgo_[1] < 0.12;
       if (run) {
         strumming_ = 1.5;
         strumWay_ = way;
@@ -1782,8 +1794,12 @@ void HarmonicsPlayer::play() {
     // A rounder stroke than the clean guitar's (the pick pushed over 2-3.5 ms, not 0.6-1.2): on the
     // antinode, the stroke's quick edge would ring the harmonic's 3rd partial as loud as itself.
     const double rise = std::clamp((0.0035 - 0.0015 * v) * knob("PJ_GHARM_RISE", 1.0), 0.0005, 0.004);
-    // The fingertip: on the node from the pick to 30-60 ms after; a little off it (+-0.7 mm).
-    const double touch = (0.03 + 0.03 * ur()) * lift_, off = (ur() - 0.5) * 0.0014;
+    // The fingertip: on the node from the pick to 30-60 ms after; a little off it (+-0.7 mm at
+    // the 12th fret, tighter at the 7th and 5th where the node's slope is steeper; PJ_GHARM_PURE=0:
+    // uniform scatter as before).
+    static const bool kPure = knob("PJ_GHARM_PURE", 1) > 0;
+    const double touch = (0.03 + 0.03 * ur()) * lift_;
+    const double off = (ur() - 0.5) * 0.0014 * (kPure ? 2.0 / std::max(2, n) : 1.0);
     // A string sounding at another fret is stopped first (the pick comes 4 ms after the asking,
     // always, so the timing stays even).
     if (note_on_[s] >= 0 && fretOf_[s] != fret) g.damp(s, 1500);
@@ -1831,7 +1847,13 @@ void HarmonicsPlayer::render(float* out, int n) {
           due_.erase(due_.begin() + j);
           continue;
         }
-        g.touch(d.string, d.n, d.touch, rate_, 0.004, d.off);
+        // (PJ_GHARM_PURE: at the 7th (n=3) and 5th (n=4) frets, sin^2(pi/n) is 0.75 and 0.50 of the
+        // 12th fret's 1.0, leaving the fundamental half as damped in dB; scaling the touch rate by
+        // 1 / sin^2(pi/n) keeps every natural harmonic pure while leaving n=2 untouched.)
+        static const bool kPure = knob("PJ_GHARM_PURE", 1) > 0;
+        const double sn = std::sin(M_PI / std::max(2, d.n));
+        const double r = kPure ? rate_ / std::max(0.1, sn * sn) : rate_;
+        g.touch(d.string, d.n, d.touch, r, 0.004, d.off);
         g.pick(d.string, d.depth, d.where, d.angle, d.rise);
         due_.erase(due_.begin() + j);
       } else {

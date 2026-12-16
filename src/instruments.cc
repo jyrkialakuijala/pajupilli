@@ -320,7 +320,12 @@ double gmKeyDb(const Instrument& inst, int key) {
 
 double velocityGainDb(const Instrument& inst, int velocity, int key) {
   const VelGain* t = velGainOf(inst);
-  double vdb = t ? tableDb(*t, velocity) : 0;
+  // (PJ_BAGPIPE_FLAT_VEL, 1: a bagpipe chanter runs at one steady bag pressure, so its velocity
+  // gain is held at its nominal v100 level (matching -play's PJ_BAGPIPE_VEL=100) rather than
+  // riding a 40 dB MIDI fader in -seq or when PJ_BAGPIPE_VEL=0. OrchestraReview Round 2 #1.)
+  static const bool kBagFlat = knob("PJ_BAGPIPE_FLAT_VEL", 1) > 0;
+  const int v = kBagFlat && std::strcmp(inst.family, "bagpipe") == 0 ? 100 : velocity;
+  double vdb = t ? tableDb(*t, v) : 0;
   // (GM 39/40/81/82: keep ~10-12 dB of level span from v20 to v127; the rest moves into velCut.)
   if (std::strncmp(inst.name, "synth-bass-1", 12) == 0 || std::strncmp(inst.name, "synth-bass-2", 12) == 0 ||
       std::strcmp(inst.name, "lead-square") == 0 || std::strcmp(inst.name, "lead-saw") == 0)
@@ -459,7 +464,7 @@ double strokeHold(const Instrument& inst) {
   struct Hold { const char* name; double ms; };
   static const Hold kHolds[] = {
       {"grand-piano", 25}, {"bright-piano", 25}, {"upright-piano", 25}, {"honky-tonk", 25}, {"electric-grand", 25},
-      {"electric-piano-1", 20}, {"electric-piano-2", 20}, {"harpsichord", 20}, {"harpsichord-8", 20}, {"harpsichord-full", 20}, {"clavi", 20}, {"clavi-late", 20}, {"clavi-early", 20}, {"celesta", 20}, {"glockenspiel", 20},
+      {"electric-piano-1", 20}, {"electric-piano-reed", 20}, {"electric-piano-2", 20}, {"harpsichord", 20}, {"harpsichord-8", 20}, {"harpsichord-full", 20}, {"clavi", 20}, {"clavi-late", 20}, {"clavi-early", 20}, {"celesta", 20}, {"glockenspiel", 20},
       {"vibraphone", 30}, {"marimba", 20}, {"dulcimer", 20}, {"double-bass", 35}, {"pizzicato-strings", 60},
       {"nylon-guitar", 20}, {"steel-guitar", 20}, {"jazz-guitar", 25}, {"clean-guitar", 20}, {"muted-guitar", 20}, {"overdriven-guitar", 20},
       {"distortion-guitar", 20}, {"guitar-harmonics", 20}, {"electric-bass", 25}, {"pick-bass", 20}, {"fretless-bass", 25},

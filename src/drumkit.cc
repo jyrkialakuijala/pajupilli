@@ -108,9 +108,19 @@ Drum drumFor(int k, Kit kit, bool gs, int program) {
     if (k == 30) return {"ride-cymbal", 51};
     if (k >= 31 && k <= 34) return {"perc-extras", k};
     if (k == 39) return {"perc-extras", 21};
-    if (k == 57) return {"crash-cymbal", 49};
-    if (k == 59) return {"crash-cymbal-2", 57};
-    if (k == 37 || k == 38 || k == 40) return {"stick-snare", k};
+    // (PJ_ORCH_CYMBALS, 1: Orchestra kit 55 -> 18" suspended cymbal, 57/59 -> 18" orchestral clash
+    // cymbals, 88 -> 36" tam-tam; 0: kit crashes as before. OrchestraReview Percussion #6.)
+    static const bool kOrchCym = knob("PJ_ORCH_CYMBALS", 1) > 0;
+    if (kOrchCym && k == 55) return {"suspended-cymbal", 55};
+    if (k == 57) return {kOrchCym ? "clash-cymbals" : "crash-cymbal", 49};
+    if (k == 59) return {kOrchCym ? "clash-cymbals" : "crash-cymbal-2", 57};
+    if (kOrchCym && k == 88) return {"tam-tam", 52};
+    // (PJ_CONCERT_SNARE, 1: the Orchestra kit's snare is the 14" x 6.5" concert snare with cable/gut
+    // wires and held closed roll on GS/GM2 key 25; 0: stick-snare as before. OrchestraReview Percussion #8.)
+    static const bool kConcertSnare = knob("PJ_CONCERT_SNARE", 1) > 0;
+    const char* orchSnare = kConcertSnare ? "concert-snare" : "stick-snare";
+    if (k == 37 || k == 38 || k == 40) return {orchSnare, k};
+    if (gs && k == 25 && kConcertSnare) return {"concert-snare", 36};
     kit = Kit::kStandard;
   }
   if (caxixiPlays() && (k == kKeyCaxixi || k == kKeyCaxixi + 1)) return {"caxixi", 60 + k - kKeyCaxixi};
@@ -485,7 +495,8 @@ bool drumCalGm2() {
   return k;
 }
 bool givesUp(const char* inst, int key) {
-  return (key == 44 && std::strcmp(inst, "hi-hat") == 0) || (key == 37 && newDrumTable() && std::strcmp(inst, "stick-snare") == 0);
+  return (key == 44 && std::strcmp(inst, "hi-hat") == 0) ||
+         (key == 37 && newDrumTable() && (std::strcmp(inst, "stick-snare") == 0 || std::strcmp(inst, "concert-snare") == 0));
 }
 // The table: re-emitted 2026-12-04 (each drum as loud against the band as the SoundFonts' is against theirs, its own
 // curve measured anew: the cymbals had risen 7-9 dB against the band since 2026-11-21, the hi-hat fallen 3-6;
@@ -509,7 +520,7 @@ double ownShift(const char* inst, int key) {
   // (the conga's rebound stroke taken back whole, PJ_HD_REBOUNDW 1: its open tones' mean 0.85 dB further down)
   if (aim && std::strcmp(inst, "conga") == 0) return key == 63 || key == 64 ? (knob("PJ_HD_REBOUNDW", 1.0) >= 1 ? -1.65 : -0.8) : 0.0;
   if (std::strcmp(inst, "wood-blocks") == 0) return 20 * std::log10(blocksGain() / 0.18);  // (woodperc.cc)
-  return key == 37 && std::strcmp(inst, "stick-snare") == 0 ? x : 0.0;
+  return key == 37 && (std::strcmp(inst, "stick-snare") == 0 || std::strcmp(inst, "concert-snare") == 0) ? x : 0.0;
 }
 struct DrumCalState {
   bool on = false;
@@ -540,6 +551,9 @@ struct DrumCalState {
   static const char* canon(const char* inst) {
     // (the gran cassa only when the kit plays it, PJ_ORCH_KICK: the orchestra hit's own is as built)
     static const bool kGranCassa = knob("PJ_ORCH_KICK", 0) > 0;
+    if (std::strcmp(inst, "concert-snare") == 0) return "stick-snare";
+    if (std::strcmp(inst, "tam-tam") == 0 || std::strcmp(inst, "suspended-cymbal") == 0 || std::strcmp(inst, "clash-cymbals") == 0)
+      return "crash-cymbal-2";
     return std::strncmp(inst, "jazz-kick", 9) == 0 || std::strcmp(inst, "studio-kick") == 0 ||
                    (kGranCassa && std::strcmp(inst, "concert-bass-drum") == 0)
                ? "jazz-kick"
@@ -746,7 +760,8 @@ const char* chooseKick(const KickSetup& s, std::string* why) {
   if (s.kitProgram == 16) return say("studio-kick", "the Power kit: the ported, damped studio kick");
   if (!s.jazz) {
     if (s.classical && !s.electricBass && !s.amped && s.orchestral >= std::max(2, (s.parts + 1) / 2) && s.kicksPerBeat < 0.3)
-      return say("jazz-kick-22", "an orchestra: the big drum, damped");
+      return kGranCassa ? say("concert-bass-drum", "an orchestra: the gran cassa, 34\", open (PJ_ORCH_KICK)")
+                        : say("jazz-kick-22", "an orchestra: the big drum, damped");
     const bool floor4 = s.kicksPerBeat >= 0.85 && s.kickOnBeat >= 0.85 && s.kickVel >= 100;
     if (s.electricBass || s.amped || floor4) return say("studio-kick", "pop, rock, funk or disco: the ported, damped studio kick");
     return say("jazz-kick-20", "acoustic, not jazz (bossa, folk, a ballad): the open 20\"");
@@ -879,6 +894,7 @@ int drumVelocity(int gmKey, Kit kit, int velocity, int program, bool gs) {
     if (const int j = lowKeyRow(gmKey, kit, gs, program, &rk); j >= 0) return s.map[kitIndex(drumKitNow())][rk][j][std::min(velocity, 127)];
   }
   if ((program == 24 || program == 25) && drumMachineKey(program == 25, gmKey)) return velocity;  // (a machine's own accent and level)
+  if (orchestraKit(program) && gs && gmKey == 25) gmKey = 38;  // (GS/GM2 concert snare roll: as the snare's key)
   if (orchestraKit(program) && gmKey >= 27 && gmKey <= 59) {
     if (gmKey >= 41 && gmKey <= 53) return velocity;  // (the timpani: a General MIDI program's own level)
     if (gmKey >= 27 && gmKey <= 29) gmKey = gmKey == 27 ? 42 : gmKey == 28 ? 44 : 46;

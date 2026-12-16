@@ -16,9 +16,11 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kRho = 1.2;
 }  // namespace
 
-bool stickSnare(const Instrument& inst) { return std::strcmp(inst.name, "stick-snare") == 0; }
+bool stickSnare(const Instrument& inst) {
+  return std::strcmp(inst.name, "stick-snare") == 0 || std::strcmp(inst.name, "concert-snare") == 0;
+}
 
-StickSnare::StickSnare(double fs) : snare_(fs), fs_(fs), dt_(1 / fs) {
+StickSnare::StickSnare(double fs, const SnareSpec& spec) : snare_(fs, spec), fs_(fs), dt_(1 / fs) {
   R_ = snare_.batter().radius();
   K_ = knob("PJ_SSNARE_K", 2e8);  // hickory on the coated film (N/m^1.5), as the toms'
   for (Stick& s : st_) s.phi.assign(snare_.batter().modes(), 0.0f);
@@ -71,6 +73,7 @@ void StickSnare::stick(int hand, double speed, double r, double theta, double ma
 
 void StickSnare::throwStick(Stick& s, double speed, double r, double theta, double mass) {
   lastSpeed_ = speed;
+  lastRim_ = mass > 0.02;  // (rimShot throws 0.03 kg * kMass; keep its click cap calibrated)
   Membrane& b = snare_.batter();
   b.shape(std::min(r, 0.95) * R_, theta, s.phi.data());
   double g = 0;
@@ -148,7 +151,8 @@ void StickSnare::reset() {
   for (Stick& s : st_) s.on = s.pend = false;
   for (Ring& r : stickRing_) r.x = r.v = 0;
   for (Ring& r : hoop_) r.x = r.v = 0;
-  hpC_ = lastC_ = 0;
+  hpC_ = lastC_ = hpW_ = lastW_ = 0;
+  lastRim_ = false;
   quiet_ = 0;
 }
 
@@ -229,16 +233,33 @@ float StickSnare::sample() {
   // (the stick's speed brightens the click up to 3.5 m/s, not past it (PJ_SSNARE_SPMAX, 1; 2 as on 2026-12-12: the open rim shot
   // at v127 6.7 dB over its 2026-12-11 level, the snare itself unchanged))
   static const double kSpMax = knob("PJ_SSNARE_SPMAX", 1.0);
-  const float spMul = float(std::clamp(lastSpeed_ / 3.5, 0.1, kSpMax));
-  const float click = kClick * (spMul * spMul) * float(kRho / (2 * kPi * 0.26 * 0.5)) * hpC_;
-  y += rn + click;
+  // Hertz contact stiffening & wire crispness rising with stick speed (PJ_SSNARE_VELBRIGHT=1,
+  // OrchestraReview Drums #2): harder strokes shorten contact time (tc ~ v^-1/5) and slap the snare wires
+  // harder, lifting 2-8 kHz share monotonically from v24 to v127; 0: prior flat cap.
+  static const bool kVelBright = knob("PJ_SSNARE_VELBRIGHT", 1) > 0;
+  const float spMul = kVelBright
+                          ? float(std::pow(std::clamp(lastSpeed_ / 1.8, 0.08, lastRim_ ? 1.9 : 3.5), 1.35))
+                          : float(std::clamp(lastSpeed_ / 3.5, 0.1, kSpMax));
+  const float click = kClick * (kVelBright ? spMul : spMul * spMul) * float(kRho / (2 * kPi * 0.26 * 0.5)) * hpC_;
+  float wireSnap = 0;
+  if (kVelBright) {
+    const float wf = float(snare_.wireForce());
+    const float aW = float(std::exp(-2 * kPi * 3200.0 * dt_));
+    hpW_ = aW * (hpW_ + wf - lastW_);
+    lastW_ = wf;
+    static const float kWireBright = float(knob("PJ_SSNARE_WIREBRIGHT", 2.2));
+    const float wSp = float(std::pow(std::clamp(lastSpeed_ / 2.2, 0.05, 2.8), 1.25));
+    wireSnap = kWireBright * wSp * float(kRho / (2 * kPi * 0.10 * 0.75)) * hpW_;
+  }
+  y += rn + click + wireSnap;
   side_ = sd + rnSide;
   if (!std::isfinite(y)) { reset(); return 0; }
   if (std::fabs(y) < 1e-6f && !touching()) ++quiet_; else quiet_ = 0;
   return y;
 }
 
-StickSnareModel::StickSnareModel(const Instrument& inst) : Tube(inst), d_(inst.fs) {}
+StickSnareModel::StickSnareModel(const Instrument& inst)
+    : Tube(inst), d_(inst.fs, std::strcmp(inst.name, "concert-snare") == 0 ? concertSnareSpec() : snareSpec()) {}
 
 void StickSnareModel::resetAir() {
   Tube::resetAir();

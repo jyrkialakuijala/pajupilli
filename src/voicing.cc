@@ -43,7 +43,7 @@ const double kGmSlope = 33.3;
 int voicingKind(const char* name) {
   if (!name) return 0;
   for (const char* n : {"grand-piano", "bright-piano", "electric-grand", "honky-tonk", "upright-piano", "electric-piano-1",
-                        "electric-piano-2", "celesta", "vibraphone", "marimba", "dulcimer", "harp",
+                        "electric-piano-reed", "electric-piano-2", "celesta", "vibraphone", "marimba", "dulcimer", "harp",
                         // (one player's hands or mallets, velocity its loudness: the clavinet, the mallets, the thumbs, the
                         // steel pan's sticks, the koto's picks, a synthesist's keys)
                         "clavi", "clavi-late", "clavi-early", "glockenspiel", "xylophone", "tubular-bells", "kalimba",
@@ -223,6 +223,10 @@ std::vector<double> planVoicing(const std::vector<VoiceNote>& nt, const VoicedPa
   for (int ch = 0; ch < 16; ++ch)
     if (homo[ch] && part[ch].melody) melody = ch;
   const double k = kScale * kAcross * kSection;
+  // (PJ_VOICING_UNISON, 1: when every sounding part plays the same pitch class in unison or octaves
+  // — e.g. Beethoven op. 18/1 bars 1-4 — no voice hierarchy is applied; and a top part in exact
+  // unison with the melody shares its top lift. 0: as before.)
+  static const bool kUnison = knob("PJ_VOICING_UNISON", 1) > 0;
   std::vector<int> live;  // (the lines' notes struck before, held on)
   int added = 0;
   for (int i = 0; i < n; ++i) {
@@ -236,6 +240,7 @@ std::vector<double> planVoicing(const std::vector<VoiceNote>& nt, const VoicedPa
     for (int j = i - 1; j >= 0 && nt[j].t >= t - 0.030; --j) with.push_back(j);
     for (int j = i + 1; j < n && nt[j].t <= t + 0.030; ++j) with.push_back(j);
     int above = 0, below = 0, lines = 1;
+    bool allOctave = true, melodyUnison = false;
     bool seen[16] = {};
     seen[nt[i].ch] = true;
     for (int j : with) {
@@ -244,11 +249,14 @@ std::vector<double> planVoicing(const std::vector<VoiceNote>& nt, const VoicedPa
       ++lines;
       above += nt[j].key > nt[i].key;
       below += nt[j].key < nt[i].key;
+      if ((nt[j].key % 12) != (nt[i].key % 12)) allOctave = false;
+      if (nt[j].ch == melody && nt[j].key == nt[i].key) melodyUnison = true;
     }
     if (lines < 3) continue;
     const bool top = above == 0, bass = below == 0 && !top;
-    const bool tune = nt[i].ch == melody;
-    double db = top ? (tune ? 3.0 : 1.0) : bass ? (tune ? 0.0 : -0.5) : (tune ? 0.0 : -2.0);
+    const bool tune = nt[i].ch == melody || (kUnison && top && melodyUnison);
+    double db = (kUnison && allOctave) ? 0.0
+                : top ? (tune ? 3.0 : 1.0) : bass ? (tune ? 0.0 : -0.5) : (tune ? 0.0 : -2.0);
     out[i] += k * db;
     if (st) st->across += 1;
   }

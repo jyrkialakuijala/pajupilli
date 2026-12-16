@@ -6,7 +6,9 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "director.h"
 #include "knob.h"
+#include "popmode.h"
 #include "rng.h"
 #include "vmath.h"
 
@@ -230,6 +232,48 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     bellCk_ = 1 / (fs_ * c2);
   }
   addRadiators(bellCell_ >= 0, endX);  // (the branch's flow: Tube's "window" radiator, at the bell)
+  // Stopped horn & orchestral straight mute radiation filter (OrchestraReview Brass #5):
+  // - horn: 2-pole HP at 950 Hz (-11..-27 dB under 500 Hz) + 2.8 kHz (+10 dB, Q 2.6) nasal buzz;
+  //   active via PJ_HORN_STOPPED=1 or runtime CC 67 / MusicXML gestopft/con sord.
+  // - trumpet/trombone/tuba: 2-pole HP at 1050 Hz (-13..-29 dB under 500 Hz) + 2.1 kHz (+8 dB, Q 2.2)
+  //   straight mute on CC 67 / con sord.
+  // - muted-trumpet (GM 60): under PJ_MUTE_STRAIGHT (auto default: non-jazz orchestral pieces,
+  //   keeping Miles Davis Harmon mute for jazz/pop/ballads and solo tests), shapes the bell toward
+  //   the brighter orchestral straight-mute peak (+5 dB at 2.2 kHz).
+  {
+    auto mkHp = [this](Biquad& q, double fc, double Q) {
+      const double w0 = 2 * M_PI * fc / fs_, c = std::cos(w0), s = std::sin(w0), a = s / (2 * Q), n = 1 + a;
+      q.b0 = (1 + c) / (2 * n); q.b1 = -(1 + c) / n; q.b2 = (1 + c) / (2 * n);
+      q.a1 = -2 * c / n; q.a2 = (1 - a) / n;
+    };
+    auto mkPk = [this](Biquad& q, double fc, double Q, double db) {
+      const double A = std::pow(10.0, db / 40.0), w0 = 2 * M_PI * fc / fs_, c = std::cos(w0), s = std::sin(w0);
+      const double a = s / (2 * Q), n = 1 + a / A;
+      q.b0 = (1 + a * A) / n; q.b1 = -2 * c / n; q.b2 = (1 - a * A) / n;
+      q.a1 = -2 * c / n; q.a2 = (1 - a / A) / n;
+    };
+    muteIsHorn_ = std::strcmp(inst.name, "horn") == 0;
+    muteIsHarmon_ = std::strcmp(inst.name, "muted-trumpet") == 0;
+    muteAlpha_ = 1 - std::exp(-1.0 / (0.015 * fs_));
+    if (muteIsHorn_) {
+      mkHp(muteHp_, 950.0, 0.7071);
+      mkPk(mutePk_, 2800.0, 2.6, 10.0);
+      if (knob("PJ_HORN_STOPPED", 0) > 0) muteTarget_ = muteNow_ = 1.0;
+    } else if (muteIsHarmon_) {
+      mkPk(mutePk_, 2200.0, 1.8, 5.0);
+      static const int kStraight = [] {
+        const char* s = std::getenv("PJ_MUTE_STRAIGHT");
+        if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
+        if (std::strcmp(s, "off") == 0 || std::strcmp(s, "0") == 0) return 0;
+        return 1;
+      }();
+      const bool orchStyle = !jazzPiece() && !popPiece() && !balladPiece() && pieceEra() >= 1 && pieceEra() <= 3;
+      if (kStraight == 1 || (kStraight < 0 && orchStyle)) muteTarget_ = muteNow_ = 1.0;
+    } else {
+      mkHp(muteHp_, 1050.0, 0.7071);
+      mkPk(mutePk_, 2100.0, 2.2, 8.0);
+    }
+  }
   target_.tongue = 0;
   target_.lung = 0;
   target_.reed = 200;
@@ -367,6 +411,8 @@ void Horn::resetAir() {
   nlIn_ = nlOut_ = 0;
   nlMax_ = -1e9;
   nlPrev_ = nlPrev2_ = nlLp1_ = nlLp2_ = 0;
+  muteHp_.reset();
+  mutePk_.reset();
 }
 
 void Horn::fadeBore(float g) {
@@ -641,6 +687,13 @@ float Horn::sample() {
     outRing_[(outPos_ + at) & (kOutRing - 1)] += float(radGain_[0] * 0.5 * (q - nlPrev2_));
     nlPrev2_ = nlPrev_;
     nlPrev_ = q;
+  }
+  if (muteTarget_ > 1e-4 || muteNow_ > 1e-4) {
+    muteNow_ += muteAlpha_ * (muteTarget_ - muteNow_);
+    const double dry = y;
+    double m = muteIsHarmon_ ? mutePk_.run(dry) : mutePk_.run(muteHp_.run(dry));
+    if (muteIsHorn_) m += 0.12 * std::tanh(3.5 * m) * std::fabs(m);  // (stopped horn metallic buzz)
+    y = float(dry + muteNow_ * (m - dry));
   }
   return finish(y);
 }

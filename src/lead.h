@@ -160,6 +160,7 @@ struct LeadPatch {
   // The key's speed into the cutoff, semitones a unit of velocity about 0.6, the whole note (the filter envelope's
   // reach goes as velocity^2 and passes; this stays): 0 none.
   double velCut = 0;
+  bool velBal = false;  // (GM 39/40/81/82: wider cutoff & ~10-12 dB VCA velocity span, PJ_SYNTH_VELBAL)
   ClockOscBank::Osc osc[ClockOscBank::kOsc] = {};
 };
 

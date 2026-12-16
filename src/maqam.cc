@@ -13,6 +13,15 @@ KeyTuning& keyTuning() {
   return k;
 }
 
+double& concertPitch() {
+  static double a4 = [] {
+    const char* e = std::getenv("PJ_PITCH");
+    const double v = e && *e ? std::atof(e) : 440.0;
+    return v >= 380.0 && v <= 480.0 ? v : 440.0;
+  }();
+  return a4;
+}
+
 namespace {
 
 std::string gAsk;  // (-maqam; empty: PJ_DIRECTOR_MAQAM, else auto)

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include "instrument.h"
@@ -60,8 +61,16 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
     : Tube(inst), kind_(std::strcmp(inst.name, "cowbell") == 0 ? kCowbell : kTriangle), set_(inst.fs) {
   if (kind_ == kTriangle) {
     // Steel: E 200 GPa, 7850 kg/m^3. A 10 mm rod, 0.57 m (three 19 cm sides).
+    // PJ_TRI_SIZE: small (0.45 m, 6" bright orchestral), medium (0.57 m, 8" default), large (0.66 m, 9").
     const double d = knob("PJ_TRI_D", 0.010);
-    L_ = knob("PJ_TRI_L", 0.57);
+    const double defL = [] {
+      const char* s = std::getenv("PJ_TRI_SIZE");
+      if (!s || !*s) return 0.57;
+      if (std::strcmp(s, "small") == 0) return 0.45;
+      if (std::strcmp(s, "large") == 0) return 0.66;
+      return 0.57;
+    }();
+    L_ = knob("PJ_TRI_L", defL);
     const double c = std::sqrt(2e11 / 7850), kappa = d / 4 * c;  // sqrt(EI / rho A) = r_g c
     const double mass = 7850 * kPi * d * d / 4 * L_;
     const double top = 17000;
@@ -93,10 +102,13 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
       def.n = n;
       for (int k = 0; k < n; ++k) {
         const double f = def.freq[k];
-        // T60: about 3 s through the 1 - 6 kHz (the recorded open triangle's
-        // 2 - 3 s, its sample cut short), shorter above (the air, the rod's own
-        // loss): 1.2 s at 10 kHz, 0.7 s at 15 kHz.
-        const double t = f < 6000 ? std::min(5.0, 3.0 * std::pow(2000 / f, 0.25)) : 2.28 * fastPow(6000 / f, 1.3);
+        // T60: an uncut orchestral triangle rings 6-8 s through 1-6 kHz (EDC -40 dB past 4 s;
+        // OrchestraReview Percussion #7; PJ_TRI_UNCUT 1), shorter above (the air and rod loss:
+        // ~2.9 s at 10 kHz, ~1.7 s at 15 kHz). 0: the old 2-3 s fit from a cut sample.
+        static const bool kUncut = knob("PJ_TRI_UNCUT", 1) > 0;
+        const double t = kUncut
+                             ? (f < 6000 ? std::min(9.5, 7.2 * std::pow(2000 / f, 0.22)) : 5.65 * fastPow(6000 / f, 1.3))
+                             : (f < 6000 ? std::min(5.0, 3.0 * std::pow(2000 / f, 0.25)) : 2.28 * fastPow(6000 / f, 1.3));
         def.t60[k] = float(t * knob("PJ_TRI_T60", 1.0));
         // A thin rod radiates its low modes poorly (a line dipole, ka << 1).
         def.rad[k] = float(std::min(2.0, std::pow(f / 2000, 0.5)));
@@ -167,8 +179,12 @@ void MetalPercModel::excite(double where, double place) {
     const double p = std::clamp(place, 0.0, 1.0);
     const bool top = p >= 0.5;
     const double u = top ? (p - 0.5) * 2 : p * 2;  // where within the zone, 0 .. 1
-    static const double kLowBody = knob("PJ_COWBELL_BODY_LOW", 0.4), kLowCrown = knob("PJ_COWBELL_CROWN_LOW", 0.2),
-                        kHiTop = knob("PJ_COWBELL_TOP_HI", 1.0);
+    // (PJ_COWBELL_EVEN=1, OrchestraReview Drums #8: keep mouth/body/crown within ~4-5 dB at equal
+    // velocity while preserving top strokes' drier, brighter tonal contrast over the mouth; 0: as before.)
+    static const bool kEven = knob("PJ_COWBELL_EVEN", 1) > 0;
+    static const double kLowBody = knob("PJ_COWBELL_BODY_LOW", kEven ? 0.42 : 0.4),
+                        kLowCrown = knob("PJ_COWBELL_CROWN_LOW", kEven ? 0.28 : 0.2),
+                        kHiTop = knob("PJ_COWBELL_TOP_HI", kEven ? 1.5 : 1.0);
     const double low = top ? kLowBody + (kLowCrown - kLowBody) * u : 1 - 0.2 * u;
     for (int k = 0; k < d.n; ++k) {
       if (k >= kBellN) {
@@ -217,7 +233,9 @@ void MetalPercModel::strikeBell(double speed, double where, double place, double
   // g, and a stiffer local contact: a shorter one that reaches the walls'
   // high modes). The tip is further out on the stick than the shoulder: it
   // moves faster for the same swing (x 1.4).
-  static const double kTipSpeed = knob("PJ_COWBELL_TIP_SPEED", 1.9), kTipMass = knob("PJ_COWBELL_TIP", 0.007);
+  static const bool kEven = knob("PJ_COWBELL_EVEN", 1) > 0;
+  static const double kTipSpeed = knob("PJ_COWBELL_TIP_SPEED", kEven ? 2.45 : 1.9),
+                      kTipMass = knob("PJ_COWBELL_TIP", kEven ? 0.011 : 0.007);
   const bool top = p >= 0.5;
   const double mass = top ? kTipMass : knob("PJ_COWBELL_STICK", 0.02), K = knob("PJ_COWBELL_K", 2e9) * (top ? 2 : 1);
   set_.strike(0, mass, speed * (top ? kTipSpeed : 1), K, 1.5);
@@ -298,8 +316,18 @@ void MetalPercPlayer::noteOn(int midi, int velocity) {
   note_ = midi;
   blowing_ = true;
   if (m_.kind() == MetalPercModel::kTriangle) {
-    // 80: the hand clasps it (and chokes what rings); 81 (or any other key):
-    // open, the hand off, unless the hold keeps it on.
+    // 80: the hand clasps it (and chokes what rings); 82: held corner roll (16-20 alternations/s
+    // between the two inner sides near the top corner, evened within +-1.5 dB; PJ_TRI_ROLL 1);
+    // 81 (or any other key): open single stroke on the bottom side.
+    static const bool kRoll = knob("PJ_TRI_ROLL", 1) > 0;
+    if (kRoll && midi == 82) {
+      m_.setHand(hold_);
+      rolling_ = true;
+      rollVel_ = velocity;
+      rollNext_ = 0;
+      return;
+    }
+    if (midi == 80) rolling_ = false;
     m_.setHand(midi == 80 || hold_);
     // The bottom side: the middle third of the rod, a little elsewhere each time.
     m_.strike(speed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), 0.42 + 0.12 * ur());
@@ -329,7 +357,9 @@ void MetalPercPlayer::noteOn(int midi, int velocity) {
   }
 }
 
-void MetalPercPlayer::noteOff(int) {}
+void MetalPercPlayer::noteOff(int midi) {
+  if (m_.kind() == MetalPercModel::kTriangle && midi == 82) rolling_ = false;
+}
 
 void MetalPercPlayer::setHold(bool h) {
   hold_ = h;
@@ -340,7 +370,20 @@ void MetalPercPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
-    tick(m / fs_);
+    const double dt = m / fs_;
+    tick(dt);
+    if (rolling_ && m_.kind() == MetalPercModel::kTriangle) {
+      rollNext_ -= dt;
+      if (rollNext_ <= 0) {
+        const double v = std::clamp(rollVel_, 1, 127) / 127.0;
+        const double rate = 16.0 + 4.0 * v;  // 16..20 alternations/s
+        rollSide_ ^= 1;
+        // (adjacent inner faces near the top corner: u = 0.29 and 0.36, slight scatter, evened velocity)
+        const double where = (rollSide_ ? 0.36 : 0.29) + 0.015 * (ur() - 0.5);
+        m_.strike(0.72 * speed(rollVel_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0)) * (1 + 0.04 * (ur() - 0.5)), where);
+        rollNext_ = (1.0 / rate) * (1 + 0.06 * (ur() - 0.5));
+      }
+    }
     m_.process(out + i, m);
   }
 }

@@ -21,6 +21,7 @@
 //     after.
 #pragma once
 
+#include <algorithm>
 #include <memory>
 
 #include "flute.h"  // Embouchure
@@ -57,6 +58,8 @@ class Horn : public Tube {
   // note has: out to bend down, in to bend up, never shorter than 1st position).
   bool hasSlide() const { return lp_.slide != nullptr; }
   void setSlideBend(double cents);
+  // Hand-stopping (horn) or orchestral straight mute (trumpet/trombone/tuba): 0 open .. 1 muted/stopped.
+  void setMute(double amt) { muteTarget_ = std::clamp(amt, 0.0, 1.0); }
 
  public:
   void process(float* out, int n) override;
@@ -138,6 +141,20 @@ class Horn : public Tube {
   // beside the bore's own low-ka load at the last cell.
   int bellCell_ = -1;
   double bellG_ = 0, bellCk_ = 0, bellPc_ = 0, bellW_ = 0;
+  // Hand-stopping / orchestral straight mute radiation filter (Horn::setMute; OrchestraReview Brass #5).
+  struct Biquad {
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+    double run(double x) {
+      const double y = b0 * x + z1;
+      z1 = b1 * x - a1 * y + z2;
+      z2 = b2 * x - a2 * y;
+      return y;
+    }
+    void reset() { z1 = z2 = 0; }
+  };
+  Biquad muteHp_, mutePk_;
+  double muteTarget_ = 0, muteNow_ = 0, muteAlpha_ = 1;
+  bool muteIsHorn_ = false, muteIsHarmon_ = false;
 };
 
 }  // namespace pajupilli

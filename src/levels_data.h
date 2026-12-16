@@ -74,6 +74,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"clavi", -3.5f},
     {"electric-piano-2", -9.9f},
     {"electric-piano-1", 1.0f},
+    {"electric-piano-reed", 1.0f},
     {"clavi-late", -4.0f},
     {"clavi-early", -9.4f},
     {"brush-snare", 12.0f},
@@ -121,6 +122,9 @@ constexpr LevelTrim kLevelTrims[] = {
     {"crash-cymbal-2", 24.3f},
     {"splash-cymbal", 31.8f},
     {"china-cymbal", 26.0f},
+    {"tam-tam", 18.0f},           // (36" orchestral tam-tam, src/cymbal.cc)
+    {"suspended-cymbal", 24.3f},  // (as crash-cymbal-2: 18" thin orchestral suspended cymbal)
+    {"clash-cymbals", 22.0f},     // (18" orchestral clash pair, src/cymbal.cc)
     {"timpani", -2.9f},  // (measured -25.3 LUFS at three notes)
     {"harp", 7.1f},  // (measured -35.3 LUFS at three notes, the median -28.2)
     {"tom-10", 2.5f},
@@ -155,6 +159,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"fx-echoes", -3.4f},  // (tools/levels.py's measure(): -24.8 LUFS untrimmed, the median -28.2; its echoes in the loudest second)
     {"perc-extras", 10.1f},  // (12 dB under the common level, by hand: small sounds, and their clicks peak high)
     {"stick-snare", -1.0f},  // (by hand: 2 dB under the common level, so an accent (velocity 127) peaks near 1.2)
+    {"concert-snare", -1.0f},  // (as stick-snare: orchestral concert snare, src/snare.cc concertSnareSpec)
     {"vibraphone-25r", -0.8f},  // (the vibraphone with Balter 25R mallets: brighter and louder at velocity 90)
     // (the organ's registrations, each trimmed to the common level; within one, the stops' own
     // balance, src/organ.cc's regulation: the Gedackt in its swell boxes 3/4 open, the
@@ -179,6 +184,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"accordion", -3.7f},  // (measured -24.5 LUFS at three notes, the median -28.2)
     {"bandoneon", -5.7f},  // (measured -22.5 LUFS)
     {"harmonica", 2.2f},  // (measured -30.4 LUFS with the hands cupped)
+    {"blues-harmonica", 1.5f},  // (10-hole Richter diatonic through cupped bullet mic)
     {"reed-organ", 9.3f},  // (measured -37.5 LUFS, stops 1 + 4)
     {"tonewheel", 0.6f},           // (its output x5 (+14 dB: a Rotary is loud, the room hears it so; heard from 4 m in a room, ~3 dB under
                                   // its close microphones), then 3 dB over the common level: in a

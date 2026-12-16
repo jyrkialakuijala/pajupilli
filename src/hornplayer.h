@@ -29,6 +29,7 @@ class HornPlayer : public WindPlayer {
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   void setHold(bool h) override;
+  void setMute(double x) override { horn_.setMute(x); }
   void render(float* out, int n) override;
   void seed(unsigned s) override;
   // One of a brass section (src/brasssect.cc): its own pitch a few cents off (the lips aim
@@ -82,6 +83,7 @@ class HornPlayer : public WindPlayer {
   // (A practised slur's lead, leadLeft_: the valves go when it runs out; the lips went at the key.)
   int prevNote_ = -1;
   int prevSlideNote_ = -1;  // (the last note, for its slide position)
+  int glissAltNote_ = -1, glissAltPrev_ = 0;  // (PJ_TROMB_GLISS: temporary alternate slide position for same-partial glissando)
   double kSlideTongue_;
   double kContactZSoft_ = 0;  // (PJ_LIPCONTACTZ_SOFT: the contact's damping up to mezzo-forte, x PJ_LIPCONTACTZ)
   double kLip2Dyn_ = 0;  // (PJ_LIP2_DYN: the inward lip mode's share falling with the dynamics)

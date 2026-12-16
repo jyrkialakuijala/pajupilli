@@ -300,7 +300,7 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     for (int i = 0; i < N; ++i) {
       const double phi = 2 * M_PI * i / N;
       const double u = (phi + de1 * std::sin(phi + pe1) + de2 * std::sin(2 * phi + pe2)) * T / (2 * M_PI);
-      const int k = int(u) % T, k1 = (k + 1) % T;
+      const int k = ((int(std::floor(u)) % T) + T) % T, k1 = (k + 1) % T;
       const double w = 0.5 * (1 - std::cos(M_PI * (u - std::floor(u))));
       const double th = 2 * M_PI * u + pos[k] + (pos[k1] - pos[k]) * w;
       // The wobble works through the gap: the wheel's own eccentricity and ovality and its shaft's

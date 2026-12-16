@@ -172,7 +172,7 @@ class SingerPlayer : public Performer {
   SingerModel& m_;
   const ChoirVariant* var_;
   const ChoirPart& part_;
-  Rng rng_{uint64_t(9157) << 32};  // (as seed(0); 9157 alone is the scrapers')
+  Rng rng_{streamSeed(Stream::kChoirPlayer, 0)};
   // The seat's own.
   double vibRate_ = 5.3, vibExt_ = 35, vibDelay_ = 0.3, levelDb_ = 0, breath_ = 0.2, vowelSeat_ = 0;
   // The knobs: the vowel (-1: the variant's), the openness; both glided (~40 ms).

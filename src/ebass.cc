@@ -172,7 +172,10 @@ ElectricBassModel::ElectricBassModel(const Instrument& inst)
   if (knob("PJ_EBASS_DI", 0) > 0) return;
   GuitarAmp::Preset ap = pick ? GuitarAmp::bassStack() : slap == 1 ? GuitarAmp::slapDi() : slap == 2 ? GuitarAmp::slapSquash() : GuitarAmp::fingerStack();
   if (!slap) ap = GuitarAmp::svtChannel(ap, bassChannel(pick));
-  ap.blend = bassDiShare();
+  // (PJ_SLAP_RIG=1, OrchestraReview Guitars #1: keep slapDi's 75 % and slapSquash's 80 % DI share
+  // instead of overwriting them with bassDiShare()'s non-jazz 20 %; 0: overwrite as before.)
+  static const bool kSlapRig = knob("PJ_SLAP_RIG", 1) > 0;
+  if (!slap || !kSlapRig) ap.blend = bassDiShare();
   amp_.reset(new GuitarAmp(inst.fs, ap));
   amp_->connect({L, R, coilC, pots}, cable);
 }
@@ -837,7 +840,9 @@ void SlapBassPlayer::strike(int s, int fret, const Asked& a) {
   if (t == kPop) {
     // The pop: the finger hooks under the string between the neck's end and the neck pickup,
     // pulls it out from the body and lets it slip off its callus; it slams back onto the frets.
-    const double depth = (prog_ == 2 ? 0.6e-3 + 6.5e-3 * fastPow(v, 1.6) : 0.5e-3 + 6.0e-3 * fastPow(v, 1.6)) * dynK *
+    // (PJ_SLAP_RIG=1: firmer pop pull so pop peak stands with or over the thumb at equal velocity; 0: as before.)
+    static const double kPopBoost = knob("PJ_SLAP_RIG", 1) > 0 ? knob("PJ_SLAP_POPBOOST", 1.22) : 1.0;
+    const double depth = (prog_ == 2 ? 0.6e-3 + 6.5e-3 * fastPow(v, 1.6) : 0.5e-3 + 6.0e-3 * fastPow(v, 1.6)) * kPopBoost * dynK *
                          (0.9 + 0.2 * ur());
     const double from = std::clamp((prog_ == 2 ? 0.20 : 0.215) * std::exp2(0.35 * (1 - brightness_)) + 0.02 * (ur() - 0.5), 0.12, 0.3);
     const double angle = -1.45 + 0.16 * (ur() - 0.5);

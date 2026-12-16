@@ -278,6 +278,10 @@ enum class Stream : uint16_t {
   kBagpipeTenor = 268,  // reedplayer.cc the bagpipe's second tenor drone (by the player, key and slot)
   kMbiraRattle = 269,  // rattle.h / modalinst.cc the mbira's machachara rattles (by the player)
   kHpsiUnison = 270,  // harpsichord.cc the front 8' tuned against the back one by ear (by the key)
+  kHarmonicaPlayer = 271,  // harmonica.h HarmonicaPlayer::seed (by the voice; was (1234567 << 32) | s)
+  kChoirPlayer = 272,  // choir.h / choir.cc SingerPlayer::seed (by the voice; was (9157 << 32) | s)
+  kCymbalPlayer = 273,  // cymbal.h CymbalPlayer::seed (by the voice; was (52361 << 32) | s)
+  kBowSeatNote = 274,  // bassinst.cc BowPlayer per-note seat intonation draw (by seat, key, note count; PJ_SEAT_NOTE_EAR)
 };
 
 }  // namespace pajupilli

@@ -490,12 +490,15 @@ GuitarAmp::Preset GuitarAmp::slapDi() {
   p.di[2] = {3, 10000, 0.7, 4};
   p.dis = 3;
   p.diAlign = true;
+  // (PJ_SLAP_RIG=1, OrchestraReview Guitars #1: faster, firmer FET limiting catches 3.6x slap peaks
+  // before the master limiter pulls the band down, while balancing pop and thumb cleanly; 0: as before.)
+  static const bool kSlapRig = knob("PJ_SLAP_RIG", 1) > 0;
   p.studio = int(knob("PJ_BAMP_STUDIO", 2));
-  p.stRatio = knob("PJ_BAMP_RATIO", 4);
-  p.stAt = knob("PJ_BAMP_THRESHOLD", 0.08);
-  p.stAttack = 0.0008;
+  p.stRatio = knob("PJ_BAMP_RATIO", kSlapRig ? 6 : 4);
+  p.stAt = knob("PJ_BAMP_THRESHOLD", kSlapRig ? 0.045 : 0.08);
+  p.stAttack = kSlapRig ? 0.0004 : 0.0008;
   p.stRelease = 0.15;
-  p.stMakeup = knob("PJ_BAMP_MAKEUP", 4);
+  p.stMakeup = knob("PJ_BAMP_MAKEUP", kSlapRig ? 2.8 : 4);
   return p;
 }
 

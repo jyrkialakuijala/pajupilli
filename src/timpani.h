@@ -67,6 +67,7 @@ class Kettle {
   // speed (m/s), r (share of the radius), theta; hard: x this mallet's stiffness (the two differ)
   void stroke(double speed, double r, double theta, double hard = 1);
   void damp(bool on);                                   // the hand on the head, or off
+  void sympathize(float pressure);                      // weak air/stand coupling from neighbouring kettles (off when damped)
   float sample(float& side);
   void reset();                                         // the head still (the sound's last sample with it)
   bool asleep() const { return asleep_; }
@@ -83,6 +84,8 @@ class Kettle {
   // weights): from, now, to; its length and where it is (samples).
   std::vector<double> hzFrom_, hzCur_, hzTo_, tFrom_, tCur_, tTo_, mass_;
   std::vector<float> wReFrom_[2], wImFrom_[2], wReTo_[2], wImTo_[2];
+  struct SympMode { int idx; float gain; };
+  std::vector<SympMode> symp_;  // pitched (1,1)..(3,1) modes' acoustic coupling area (m^2 / sqrt(kg))
   int glideLen_ = 0, glideAt_ = 0, glideTick_ = 0, glideEvery_ = 4;
   double glideSec_ = -1;
   double f11_ = 0, t11_ = 1;

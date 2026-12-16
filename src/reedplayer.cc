@@ -9,6 +9,7 @@
 
 #include "calibrate.h"
 #include "director.h"
+#include "iqa.h"
 #include "knob.h"
 #include "slurs.h"
 #include "vmath.h"
@@ -88,6 +89,7 @@ ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
   // A bagpipe's chanter reed sits in the bag: no lips to tune or bend with,
   // the bag's pressure steady.
   bag_ = std::strcmp(inst_.family, "bagpipe") == 0;
+  shehnai_ = std::strcmp(inst_.name, "shehnai") == 0;
   if (bag_) ear_ = false;
 }
 
@@ -141,6 +143,7 @@ double ReedPlayer::bendCents() const {
   if (std::strcmp(f, "sax") == 0) down = 100, up = 40;
   else if (std::strcmp(f, "clarinet") == 0) down = 60, up = 25;
   else if (std::strcmp(f, "duduk") == 0) down = 150, up = 50;
+  else if (shehnai_) down = 200, up = 120;
   return roll * (roll < 0 ? down : up);
 }
 
@@ -230,6 +233,15 @@ void ReedPlayer::noteOn(int midi, int velocity) {
         scoopRise_ = 0.06 + 0.05 * rise;
       }
     }
+    // Shehnai vocalic meend glide (PJ_SHEHNAI_IDIOM=1, OrchestraReview World):
+    // on slurred or close stepwise/3rd-5th intervals, glide smoothly from the previous pitch into the target.
+    static const bool kShehnai = knob("PJ_SHEHNAI_IDIOM", 1) > 0;
+    if (shehnai_ && kShehnai && from >= 0 && from != midi && std::abs(midi - from) <= 5 &&
+        (legato || sinceOff_ < 0.22)) {
+      const double st = std::clamp(0.7 * (from - midi), -2.0, 1.5);
+      scoopAmt_ = st;
+      scoopRise_ = 0.085 + 0.035 * scoopRng_.unit();
+    }
   }
   // A key harder (or softer) than the note can be played: the dynamics stop
   // at the note's calibrated range, and the attack with them (the tongue, the
@@ -275,25 +287,72 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   velAccent_ = a == kAccent ? 1.2 * over : a == kTu ? 0.5 * over : 0;
   if (bag_) {
     // The bag: the same pressure whatever the key; the piper never tongues. A
-    // note struck again (or tongued) is split from the last by a grace note:
-    // high G, or E on high G and A; from silence the bag's air starts the reed.
+    // note struck again (or tongued) is split from the last by Highland gracing:
+    // throw on D, birl on low A, doublings on B/C#/E/F#, grip, or single high-G/E gracenote.
     velDynTarget_ = velDyn_ = velAccent_ = 0;
     bodyIn_ = -1, course_ = BodyCourse{};  // (no body of its own: the bag's)
     // (The bag keeps the reed going between keys: a key soon after a release is
     // split by a grace note, not started again.)
     if (a != kSlur && a != kBreath && (blowing_ || sinceOff_ < 0.08)) {
-      const int g = note_ < 79 + inst_.transpose ? 79 : 76;
-      if (const NoteInfo* gi = info(g + inst_.transpose)) {
-        reed_.setHoles(gi->holes, 2);
-        graceLeft_ = 0.030;
+      static const bool kGracing = knob("PJ_BAGPIPE_GRACING", 1) > 0;
+      graceN_ = graceIdx_ = 0;
+      auto pushGrace = [&](int written, double dur) {
+        const int g = written + inst_.transpose;
+        if (graceN_ < 4 && info(g)) {
+          graceSeq_[graceN_] = g;
+          graceDur_[graceN_] = dur;
+          ++graceN_;
+        }
+      };
+      const int wTo = note_ - inst_.transpose;
+      const int wFrom = from >= 0 ? from - inst_.transpose : -1;
+      const bool accented = a == kAccent || (cued_ && cue_.v[kCueAccent] >= 0.4f);
+      if (kGracing && wTo == 74 && wFrom >= 67 && wFrom <= 73) {
+        // Throw on D: low G -> D -> C# -> D.
+        pushGrace(67, 0.024); pushGrace(74, 0.020); pushGrace(73, 0.024);
+      } else if (kGracing && wTo == 69 && (wFrom == 69 || (wFrom == 71 && accented))) {
+        // Birl on low A: low G -> A -> low G -> A.
+        pushGrace(67, 0.022); pushGrace(69, 0.020); pushGrace(67, 0.022);
+      } else if (kGracing && (wTo == 71 || wTo == 73 || wTo == 76 || wTo == 78) && (wTo == wFrom || accented)) {
+        // Highland doubling: high G -> note -> secondary cut (D5 on B/C#, F#5 on E, G5 on F#) -> note.
+        const int cut2 = wTo <= 73 ? 74 : wTo == 76 ? 78 : 79;
+        pushGrace(79, 0.024); pushGrace(wTo, 0.020); pushGrace(cut2, 0.024);
+      } else if (kGracing && wFrom >= 67 && wFrom <= 73 && (wTo == 76 || wTo == 78) && !accented && scoopRng_.unit() < 0.35) {
+        // Grip into E/F#: low G -> D -> low G -> note.
+        pushGrace(67, 0.022); pushGrace(74, 0.020); pushGrace(67, 0.022);
+      } else {
+        // Single gracenote: high G (79), or E (76) on high G and high A.
+        pushGrace(wTo < 79 ? 79 : 76, 0.030);
+      }
+      if (graceN_ > 0) {
+        reed_.setHoles(info(graceSeq_[0])->holes, 2);
+        graceLeft_ = graceDur_[0];
       }
       blowing_ = true;
       return;
     }
+    graceN_ = graceIdx_ = 0;
+    graceLeft_ = 0;
     applyNote(a == kSlur ? kSlur : kBreath);
     return;
   }
+  graceN_ = graceIdx_ = 0;
+  graceLeft_ = 0;
   applyNote(a);
+  // Shehnai kan touch grace note on phrase starts / accents (PJ_SHEHNAI_IDIOM=1): brief 28 ms upper/lower touch.
+  static const bool kShehnai = knob("PJ_SHEHNAI_IDIOM", 1) > 0;
+  if (shehnai_ && kShehnai && !legato && (sinceOff_ > 0.25 || a == kAccent) && scoopRng_.unit() < 0.4) {
+    const int step = scoopRng_.unit() < 0.7 ? 2 : -2;
+    const int gk = note_ + step;
+    if (info(gk)) {
+      graceSeq_[0] = gk;
+      graceDur_[0] = 0.028;
+      graceN_ = 1;
+      graceIdx_ = 0;
+      graceLeft_ = 0.028;
+      reed_.setHoles(info(gk)->holes, 2.5);
+    }
+  }
 }
 
 void ReedPlayer::noteOff(int midi) {
@@ -667,7 +726,15 @@ void ReedPlayer::render(float* out, int n) {
     tick(bdt);
     if (leadLeft_ > 0 && (leadLeft_ -= bdt) <= 0 && note_ >= 0) reed_.setHoles(leadHoles_, leadSpeed_);
     sinceSlur_ += bdt;
-    if (graceLeft_ > 0 && (graceLeft_ -= bdt) <= 0 && note_ >= 0) reed_.setHoles(info(note_)->holes, 2);
+    if (graceLeft_ > 0 && (graceLeft_ -= bdt) <= 0 && note_ >= 0) {
+      if (++graceIdx_ < graceN_) {
+        reed_.setHoles(info(graceSeq_[graceIdx_])->holes, 2);
+        graceLeft_ = graceDur_[graceIdx_];
+      } else {
+        graceN_ = graceIdx_ = 0;
+        reed_.setHoles(info(note_)->holes, 2);
+      }
+    }
     if (gliding()) glideEar();
     if (ear_ && note_ >= 0) earClock_ += bdt;
     {  // wander: breath support (~1 Hz), lips (~2 Hz)
@@ -691,10 +758,55 @@ void ReedPlayer::render(float* out, int n) {
     // (performer.h: Vibrato, a rotating complex number, breathing.)
     const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
     // (A clarinet, rp.vib < 0, plays straight: classical clarinettists use none; a file's mod
-    // wheel asks it for one, and in a jazz piece (the director's reading) it plays the vibrato
-    // the director plans, from the jaw, as the New Orleans and swing clarinettists do.)
-    const bool straight = rp.vib < 0 && !jazzPiece();
-    const double vib = straight ? wheelVibratoDepth() : vibratoDepth();
+    // wheel asks it for one, and in a jazz piece (or folk/klezmer/maqam under PJ_CLAR_FOLK_VIB,
+    // default 1; OrchestraReview Flute #13) it plays the vibrato the director plans, from the jaw,
+    // as the New Orleans, swing and klezmer clarinettists do.)
+    static const bool kClarFolk = knob("PJ_CLAR_FOLK_VIB", 1) > 0;
+    const bool clarVib = !bag_ && (jazzPiece() || (kClarFolk && (tunedToMaqam() || iqaPiece().on || flamencoPiece() || tangoPiece())));
+    const bool straight = (rp.vib < 0 && !clarVib) || (shehnai_ && knob("PJ_SHEHNAI_IDIOM", 1) > 0);
+    double vib = straight ? wheelVibratoDepth() : vibratoDepth();
+    // (Orchestral double-reed vibrato by school, PJ_REED_VIB_SCHOOL: auto (default), french/modern (1),
+    // viennese (2: straight tone, wheel only), baroque (3: light ornament), off (0: legacy).
+    // OrchestraReview Oboe/EH/Bassoon #5: long oboe/EH/bassoon notes bloom with intensity-led breath
+    // vibrato even without a director reading in French/modern style, or play straight in Viennese.)
+    const bool orchDbl = !bag_ && (std::strcmp(inst_.name, "oboe") == 0 ||
+                                   std::strcmp(inst_.name, "english-horn") == 0 ||
+                                   std::strcmp(inst_.name, "bassoon") == 0);
+    if (orchDbl) {
+      static const int kSchool = [] {
+        const char* s = std::getenv("PJ_REED_VIB_SCHOOL");
+        if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
+        if (std::strcmp(s, "off") == 0 || std::strcmp(s, "0") == 0) return 0;
+        if (std::strcmp(s, "french") == 0 || std::strcmp(s, "modern") == 0 || std::strcmp(s, "1") == 0) return 1;
+        if (std::strcmp(s, "viennese") == 0 || std::strcmp(s, "2") == 0) return 2;
+        if (std::strcmp(s, "baroque") == 0 || std::strcmp(s, "3") == 0) return 3;
+        return -1;
+      }();
+      if (kSchool == 2) {
+        vib = wheelVibratoDepth();
+      } else if (kSchool != 0) {
+        const int era = pieceEra();
+        const double base = kSchool == 1   ? 0.08
+                            : kSchool == 3 ? 0.025
+                            : era == 1     ? 0.025
+                            : era == 2     ? 0.045
+                                           : 0.08;
+        const double nat = vibOut() * (base * rp.vibScale) * vib_.depthMul * vib_.env();
+        if (nat > vib) vib = nat;
+      }
+    }
+    // (Jazz ballad saxophone vibrato, PJ_SAX_BALLAD_VIB, default 1: wide, slow, late-blooming jaw
+    // vibrato (+-20-30 c at ~5 Hz from ~40% of held notes; OrchestraReview Saxophones #4). 0: as before.)
+    const bool isSax = std::strcmp(inst_.family, "sax") == 0;
+    if (isSax && jazzPiece() && balladPiece()) {
+      static const double kBalVib = knob("PJ_SAX_BALLAD_VIB", 1.0);
+      if (kBalVib > 0) {
+        const double late = std::clamp((sinceOn_ - 0.35) / 0.55, 0.0, 1.0);
+        const double smooth = late * late * (3.0 - 2.0 * late);
+        const double bv = vibOut() * (0.048 * kBalVib * rp.vibScale) * vib_.depthMul * smooth;
+        if (bv > vib) vib = bv;
+      }
+    }
     const double jaw = rp.vib < 0 ? (straight ? 0.0 : 1.0) : rp.vib;
     if (note_ >= 0) {
       static const bool kDynFree = knob("PJ_DYNFREE", 0) > 0;  // (diagnosis: the dynamics past the note's calibrated range)
@@ -823,6 +935,19 @@ void ReedPlayer::render(float* out, int n) {
     if (blowing_) lungHeld_ = lung_;
     else if (lungHeld_ > 0) e.tongue *= std::clamp(lung_ / lungHeld_, 0.0, 1.0);
     flutterTongue(bdt, 1, e.tongue);  // flutter tongue (or a growl)
+    // (Blues / R&B / jazz saxophone vocal-cord growl on hard accented notes, PJ_SAX_GROWL, default 1:
+    // 25-40 Hz throat modulation blooming after the attack; OrchestraReview Saxophones #4. 0: off.)
+    if (isSax && note_ >= 0 && (ampedPiece() || (jazzPiece() && !balladPiece()))) {
+      static const double kGrowl = knob("PJ_SAX_GROWL", 1.0);
+      const bool hardAccent = keyVel_ >= 112 || (cued_ && cue_.v[kCueAccent] >= 0.75f);
+      if (kGrowl > 0 && hardAccent && flutter_ <= 0) {
+        const double env = std::clamp((sinceOn_ - 0.03) / 0.06, 0.0, 1.0);
+        const double gDepth = std::clamp(0.32 * kGrowl * env, 0.0, 0.6);
+        flutterPhase_ += 2 * M_PI * (flutterRate_ * 1.15) * bdt;
+        if (flutterPhase_ > 2 * M_PI) flutterPhase_ -= 2 * M_PI;
+        e.tongue *= 1.0 - gDepth * 0.5 * (1.0 + std::sin(flutterPhase_));
+      }
+    }
     e.lung = lung_ * (1 + (1 - jaw) * vib * sv) * (1 + 0.04 * wander_ * w1b_);
     e.glottis = 1.5e-4 * back;  // (the back syllable's valve: above)
     e.noise = 0.01 * noiseCtl_ * std::exp(-setFocus_ * setNow_);

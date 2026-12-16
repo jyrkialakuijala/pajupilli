@@ -6,8 +6,10 @@
 #include <cstring>
 
 #include "detune.h"
+#include "director.h"
 #include "knob.h"
 #include "lipcontact.h"
+#include "popmode.h"
 #include "slurs.h"
 #include "vmath.h"
 
@@ -241,6 +243,10 @@ void HornPlayer::inhale(double secs, double litres, bool nose) {
 }
 
 void HornPlayer::stopBlowing() {
+  if (glissAltNote_ >= 0 && glissAltNote_ < 128) {
+    fingering[glissAltNote_] = glissAltPrev_;
+    glissAltNote_ = -1;
+  }
   pendingOff_ = 0;
   blowing_ = false;
   sinceOff_ = 0;
@@ -263,6 +269,34 @@ void HornPlayer::applyNote(Attack a) {
   const bool trill = trillSense_.at(prevNote_, note_, sinceOn_);
   const bool practised = slurring && slurGesture(tabName_.c_str(), prevNote_, note_, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &g, sinceOn_, trill);
   if (practised && g.fails) a = kDa;
+  // Restore any temporary alternate slide position set by a previous trombone glissando.
+  if (glissAltNote_ >= 0 && glissAltNote_ < 128) {
+    fingering[glissAltNote_] = glissAltPrev_;
+    glissAltNote_ = -1;
+  }
+  // Trombone glissando slide-position planner (PJ_TROMB_GLISS=1, OrchestraReview Brass #8):
+  // when gliding on a slide instrument, prefer an alternate position (kTromboneAlt) that shares
+  // the source note's partial so the slide sweeps smoothly along one partial (e.g. Bb3 1st -> E3 7th
+  // on partial 4, D4 1st -> Ab3 7th on partial 5, F4 1st -> B3 7th on partial 6) without breaking
+  // across partials. 0: default fingering as before.
+  static const bool kTrombGliss = knob("PJ_TROMB_GLISS", 1) > 0;
+  if (kTrombGliss && glide && (!ov || !*ov) && inst_.design && inst_.design->lip && inst_.design->lip->slide &&
+      prevNote_ >= 0 && prevNote_ != note_ && prevPartial_ > 0) {
+    const NoteInfo* prevI = played(prevNote_);
+    const char prevValve = prevI && prevI->holes && prevI->holes[0] && prevI->holes[1] ? prevI->holes[1] : 'o';
+    const NoteInfo* cur = played(note_);
+    if (cur && cur->harmonic != prevPartial_) {
+      for (int alt = 0; alt <= 1; ++alt) {
+        const NoteInfo* cand = noteInfo(inst_, note_, alt);
+        if (cand && cand->holes && cand->holes[0] && cand->holes[1] == prevValve && cand->harmonic == prevPartial_) {
+          glissAltNote_ = note_;
+          glissAltPrev_ = fingering[note_];
+          fingering[note_] = alt;
+          break;
+        }
+      }
+    }
+  }
   const char* holes = ov && *ov ? ov : played(note_)->holes;
   // (a trombone: the gesture's number is the slide's own speed: its time x 1 / fingers, where the
   // horn takes the square root of what it is given; slower can be steadier, the note arriving
@@ -474,8 +508,23 @@ void HornPlayer::render(float* out, int n) {
     double lungTarget = 0;
     // Vibrato (from the breath), fading in after 300 ms; a horn player seldom uses it.
     // (performer.h: Vibrato, a rotating complex number, breathing.)
+    // (PJ_BRASS_STRAIGHT: in orchestral/classical/Romantic playing — not jazz, pop or ballad —
+    // brass play straight unless the file's mod wheel asks for vibrato (wheelVibratoDepth), as the
+    // clarinet does (src/reedplayer.cc). 1 (default): all orchestral brass straight; 2: horn and
+    // tuba straight, trumpet and trombone keep the director's vibrato; 0: legacy vibrato.)
     const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
-    const double vib = vibratoDepth();
+    static const int kStraight = int(std::lround(knob("PJ_BRASS_STRAIGHT", 1)));
+    const bool lightStyle = jazzPiece() || popPiece() || balladPiece();
+    const bool hornOrTuba = std::strcmp(inst_.name, "horn") == 0 || std::strcmp(inst_.name, "tuba") == 0;
+    const bool straight = !lightStyle && (kStraight == 1 || (kStraight == 2 && hornOrTuba));
+    const double vib = straight ? wheelVibratoDepth() : vibratoDepth();
+    // (PJ_BRASS_HELD_WANDER, 1: a straight solo brass note held past its attack gets natural breath
+    // and lip micro-wander (~1.5-3 c pitch sd, ~0.2-0.4 dB level sd instead of 0.3-0.9 c / 0.1 dB;
+    // OrchestraReview Brass #12), ramped in after 0.3 s so attacks, slurs and partial slots stay steady. 0: old.)
+    static const double kHeldWander = knob("PJ_BRASS_HELD_WANDER", 1.0);
+    const double heldW = kHeldWander > 0 && straight && !section_ && vib < 1e-4
+                             ? kHeldWander * std::clamp((sinceOn_ - 0.3) / 0.5, 0.0, 1.0)
+                             : 0.0;
     if (note_ >= 0) {
       static const bool kDynFree = knob("PJ_DYNFREE", 0) > 0;  // (diagnosis: the dynamics past the note's calibrated range)
       const double dyn = kDynFree ? std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0)
@@ -581,7 +630,7 @@ void HornPlayer::render(float* out, int n) {
       // PJ_BRASS_PREHEAR_SLUR=1: slurred notes too, for that practice.)
       else if (ear_ && kPrehear && (preheard_ || kPrehearSlur)) fl *= std::exp(kPrehear * earCents_ / 600);
       fl *= std::exp(reseatNow_ + heldLift_);
-      fl *= 1 + 0.004 * wander_ * w2b_;
+      fl *= 1 + (0.004 + 0.0022 * heldW) * wander_ * w2b_;
       // ... then they come into the note from a little below: above, the
       // oscillation can stay on the sharp side of a jump in the slot.
       fl *= std::exp(slurLip_ * slur - slurDip_ * (std::exp(-sinceSlur_ / slurDipT_) - slur) * (sinceSlur_ < 1e8));
@@ -650,7 +699,7 @@ void HornPlayer::render(float* out, int n) {
     e.tongue *= tongueStop();
     flutterTongue(bdt, 1, e.tongue);  // flutter tongue (or a growl)
     static const double kJawBreath = knob("PJ_JAW_BREATH", 0.5);  // (the breath's pulse under the jaw's vibrato, its share)
-    e.lung = lung_ * (1 + (slideVibNow_ ? 0.25 : jawVibNow_ ? kJawBreath : 1.0) * vib * sv) * (1 + 0.03 * wander_ * w1b_);  // (the arm's vibrato: a little of the breath's with it)
+    e.lung = lung_ * (1 + (slideVibNow_ ? 0.25 : jawVibNow_ ? kJawBreath : 1.0) * vib * sv) * (1 + (0.03 + 0.018 * heldW) * wander_ * w1b_);  // (the arm's vibrato: a little of the breath's with it)
     e.glottis = 1.5e-4;
     e.noise = 0.01 * noiseCtl_ * std::exp(-setFocus_ * setNow_);
     e.air = air_ * std::exp(-setFocus_ * setNow_);
