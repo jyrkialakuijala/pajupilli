@@ -965,7 +965,15 @@ std::vector<LyricSyl> russianSyllables(const std::vector<std::string>& texts, Ly
     std::vector<Seg> segs;
     if (lead > 0) {
       // (the preposition's consonants take their voice from the word's first sound; the word is read as itself)
-      segs = read(own, accentAt >= 0 ? accentAt - int(lead) : -1, church, light, ctx, &how);
+      std::vector<float> ownLw;
+      Ctx ownCtx = ctx;
+      if (lw.size() > lead) {
+        ownLw.assign(lw.begin() + long(lead), lw.end());
+        ownCtx.w = &ownLw;
+      } else {
+        ownCtx.w = nullptr;
+      }
+      segs = read(own, accentAt >= 0 ? accentAt - int(lead) : -1, church, light, ownCtx, &how);
       for (Seg& s : segs) s.at += int(lead);
       std::vector<Seg> pre;
       const char32_t first = own.empty() ? 0 : own[0];

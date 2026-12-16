@@ -1696,8 +1696,11 @@ void LangReader::process(std::string_view text, bool final) {
           std::vector<std::string> ws;
           lang_.spell(v, ws);
           w = ws.back();
-          if (!w.empty() && w.back() != 'e' && w.compare(w.size() - 3, 3, "tré") != 0) w.pop_back();
-          if (w.size() >= 3 && w.compare(w.size() - 3, 3, "tré") == 0) w = w.substr(0, w.size() - 3) + "tre";
+          const std::string kTre = "tré";
+          if (w.size() >= kTre.size() && w.compare(w.size() - kTre.size(), kTre.size(), kTre) == 0)
+            w = w.substr(0, w.size() - kTre.size()) + "tre";
+          else if (!w.empty() && w.back() != 'e')
+            w.pop_back();
           w += "esim";
         }
         w += after == 0xaa ? "a" : "o";
@@ -1743,9 +1746,9 @@ void LangReader::process(std::string_view text, bool final) {
           else if (piece == "drei") ord = "dritt";
           else if (piece == "sieben") ord = "siebt";
           else if (piece == "acht") ord = "acht";
-          else if (piece.size() >= 3 && (piece.compare(piece.size() - 3, 3, "zig") == 0 ||
-                                         piece.compare(piece.size() - 3, 3, "ßig") == 0 ||
-                                         piece == "hundert" || piece == "tausend"))
+          else if ((piece.size() >= 3 && piece.compare(piece.size() - 3, 3, "zig") == 0) ||
+                   (piece.size() >= 4 && piece.compare(piece.size() - 4, 4, "ßig") == 0) ||
+                   piece == "hundert" || piece == "tausend")
             ord = piece + "st";
           else ord = piece + "t";
           ord += in(lastWord_, kStrong) ? "e" : "en";

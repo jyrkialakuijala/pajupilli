@@ -1236,6 +1236,16 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   2.5 (x 1.25) for the singers, the countertenor at puhuja's 2 (PJ_SINGER_FOLD_SHEAR_CT). Not yet heard.
 - For puhuja: a per-voice coupling knob, or a singing mode that keeps the stiffer coupling.
 
+### 2026-12-16: four code-audit bug fixes in `puhuja.cc` and `langreader.cc`
+- Motivation: code audit found four concrete bugs affecting singing breaths, short held-edge vowels, default larynx construction, and Italian/German UTF-8 ordinal spelling.
+- Change:
+  1. `puhuja.cc` (`Synth::Synth`): construct `larynx_ = makeLarynx(carrier_)` instead of hardcoding `Carrier::Physical` while `carrier_` defaults to `Carrier::String`.
+  2. `puhuja.cc` (`Synth::breathPoint`): size the pause `stops` (and `PUHUJA_BREATH_TRACE` output) from `nextInhaleMs_` rather than the un-overridden `ms` so `setFirstBreath()` durations do not overlap the first note or insert spurious silence.
+  3. `puhuja.cc` (vowel keyframe builder with `Shape::heldFrom` / `Shape::heldTo`): bound `in` to at most `0.5 * ((c - w) - a)` (and skip when `<= 1e-6`) so short vowels never append keyframes out of chronological order.
+  4. `langreader.cc` (Italian and German ordinals): compare `"tré"` and `"ßig"` using their 4-byte UTF-8 lengths instead of 3, avoiding corrupting UTF-8 on `23º`/`33º` and mispronouncing `30.` (`"dreißigte"` -> `"dreißigste"`).
+- Judged by: static inspection and compilation/test verification.
+- For puhuja: all four are standalone bug fixes suitable to carry straight upstream.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

@@ -90,7 +90,7 @@ void deConsonants(const U& s, bool onset, bool initial, std::vector<P>* out) {
     else if (starts(s, i, "ng")) take(2, {P::NG});
     else if (starts(s, i, "nk")) take(2, {P::NG, P::K});
     else if (starts(s, i, "ss")) take(2, {P::S});
-    else if (i + 1 < s.size() && s[i + 1] == c && std::strchr("lmnrtfpkbdg", int(c < 0x80 ? c : 0)) && c) ++i;  // (a doubled letter: one sound)
+    else if (i + 1 < s.size() && s[i + 1] == c && c > 0 && c < 0x80 && std::strchr("lmnrtfpkbdg", int(c))) ++i;  // (a doubled letter: one sound)
     else if (onset && i == 0 && initial && (starts(s, i, "sp") || starts(s, i, "st"))) take(2, {P::SH, s[i + 1] == 'p' ? P::P : P::T});
     else {
       const bool last = i + 1 == s.size();
@@ -346,7 +346,7 @@ void romance(const std::vector<U>& syl, LyricLang lang, std::vector<LyricSyl>* o
   for (size_t k = 0; k < n; ++k) {
     U s = syl[k];
     if (french && k + 1 == n)  // (a word's silent final letters: s, t, d, x, z, p, g, as a cluster)
-      while (s.size() > 1 && std::strchr("stdxzpg", int(s.back() < 0x80 ? s.back() : 0)) && s.back() && !roVowel(s[s.size() - 2])) s.pop_back();
+      while (s.size() > 1 && s.back() > 0 && s.back() < 0x80 && std::strchr("stdxzpg", int(s.back())) && !roVowel(s[s.size() - 2])) s.pop_back();
     LyricSyl y;
     y.wordStart = k == 0;
     y.wordEnd = k + 1 == n;
@@ -584,8 +584,12 @@ bool lexicon(const std::vector<U>& syl, LyricLang lang, std::vector<LyricSyl>* o
       return c == 0xe0 || c == 0xe1 || c == 0xe8 || c == 0xe9 || c == 0xec || c == 0xed || c == 0xf2 || c == 0xf3 || c == 0xf9 || c == 0xfa;
     };
     int accIdx = -1, vIdx = 0;
-    for (size_t i = 0; i < whole.size(); ++i) {
-      if (roVowel(whole[i])) {
+    if (!whole.empty() && isAcc(whole.back())) {
+      accIdx = int(g.size()) - 1;
+    } else {
+      for (size_t i = 0; i < whole.size(); ++i) {
+        if (!roVowel(whole[i])) continue;
+        if ((whole[i] == 'i' || whole[i] == 'u') && i + 1 < whole.size() && roVowel(whole[i + 1])) continue;
         if (isAcc(whole[i])) accIdx = vIdx;
         ++vIdx;
       }

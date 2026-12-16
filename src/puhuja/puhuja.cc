@@ -2576,7 +2576,7 @@ Synth::Synth(float sampleRate, float baseF0) : fs_(sampleRate), baseF0_(baseF0 >
   pulse_ = &kMalePulse;
   voice_.f0 = baseF0_;
   { static const float kChinkM = param("GAP_CHINK_M", -1.0f); if (kChinkM >= 0) voice_.glottalGap = kChinkM; }  // (GAP agent29; see setVoice)
-  larynx_ = makeLarynx(Carrier::Physical);
+  larynx_ = makeLarynx(carrier_);
   larynx_->init(fs_, voice_.f0, &rng_);
   larynx_->setPulse(*pulse_);
   setTract(tract_);  // the line is the default tract: initialise and attach it
@@ -3148,12 +3148,12 @@ void Synth::breathPoint(bool sentence, bool paragraph, bool snatched, bool plann
   nextInhaleSnatched_ = snatched;
   // Debug: PUHUJA_BREATH_TRACE=file writes every breath taken (timeline s, ms, kind, the planned air before it).
   static FILE* btrace = std::getenv("PUHUJA_BREATH_TRACE") ? std::fopen(std::getenv("PUHUJA_BREATH_TRACE"), "w") : nullptr;
-  if (btrace) std::fprintf(btrace, "%.4f\t%.0f\t%d\t%.0f\n", timeline_ / fs_, ms, paragraph ? 2 : sentence ? 1 : 0, planVolume_), std::fflush(btrace);
+  if (btrace) std::fprintf(btrace, "%.4f\t%.0f\t%d\t%.0f\n", timeline_ / fs_, nextInhaleMs_, paragraph ? 2 : sentence ? 1 : 0, planVolume_), std::fflush(btrace);
   // ... and a short silent hold after it before the first sound (the inhale
   // ran up to it: its noise just before a vowel was heard as ð, "a" -> "the").
   // (the first breath's hold, setFirstBreath: whole stops, silent after the inhale)
   const float held = !hasSpoken_ && firstBreathMs_ >= 0 ? firstBreathHoldMs_ : 0.0f;
-  const int stops = static_cast<int>(std::ceil(ms / 15.0f)) + kBreathHoldStops + static_cast<int>(std::lround(held / 15.0f));
+  const int stops = static_cast<int>(std::ceil(nextInhaleMs_ / 15.0f)) + kBreathHoldStops + static_cast<int>(std::lround(held / 15.0f));
   for (int i = 0; i < stops; ++i) push(Ph::Stop);
   atWordStart_ = true;
   planVolume_ = kLungMax;
@@ -8016,17 +8016,19 @@ void Synth::emit(const Token& tok, const Ph* next) {
         // (as addHeld, with a second keyframe 10 ms inside each end that was moved: two keyframes at one value keep
         // the line through them from swinging out before a leap and past it after)
         const double a = tok.shape.heldFrom >= 0 ? std::min(tok.shape.heldFrom, 0.25f) : 0.25, b = tok.shape.heldTo >= 0 ? std::max(tok.shape.heldTo, 0.75f) : 0.75;
-        const double c = 0.5 * (a + b), w = 0.5 * (b - a) * kVowelPointSpread, in = std::min(0.010 * fs_ / std::max(dur, 1.0), 0.1);
+        const double c = 0.5 * (a + b), w = 0.5 * (b - a) * kVowelPointSpread;
+        const double margin = kFormantPointTargets ? std::max(0.0, (c - w) - a) : std::max(0.0, c - a);
+        const double in = std::min({0.010 * fs_ / std::max(dur, 1.0), 0.1, 0.5 * margin});
         addKeyframe(p, t0 + a * dur, true);
         k_.back().edge = kFormantPointTargets;
-        if (tok.shape.heldFrom >= 0) addKeyframe(p, t0 + (a + in) * dur, true);
+        if (tok.shape.heldFrom >= 0 && in > 1e-6) addKeyframe(p, t0 + (a + in) * dur, true);
         if (kFormantPointTargets) {
           addKeyframe(p, t0 + (c - w) * dur, true);
           addKeyframe(p, t0 + (c + w) * dur, true);
         } else {
           addKeyframe(p, t0 + c * dur, true);
         }
-        if (tok.shape.heldTo >= 0) addKeyframe(p, t0 + (b - in) * dur, true);
+        if (tok.shape.heldTo >= 0 && in > 1e-6) addKeyframe(p, t0 + (b - in) * dur, true);
         addKeyframe(p, t0 + b * dur, true);
         k_.back().edge = kFormantPointTargets;
       }

@@ -5597,11 +5597,12 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
     {
       static const float kFryAll = float(knobD("PJ_SINGER_FRY_ALL", 0));  // (research: every point in fry)
       if (kFryAll > 0) for (Synth::Expr& e : ex) e.fry = kFryAll;
-      else if (!fry_.empty()) {  // (the fry planned: planFry)
-        int k = p.first;
+      else if (!fry_.empty() && sungAt.size() == size_t(p.count)) {  // (the fry planned: planFry)
+        int j = 0;
         for (Synth::Expr& e : ex) {
-          while (k + 1 < p.first + p.count && e.t >= note_[size_t(k + 1)].on - 0.03) ++k;
-          e.fry = fryAt(k, e.t);
+          while (j + 1 < p.count && e.t >= sungAt[size_t(j + 1)] - 0.03) ++j;
+          const int k = p.first + j;
+          e.fry = fryAt(k, note_[size_t(k)].on + (e.t - sungAt[size_t(j)]));
         }
       }
     }

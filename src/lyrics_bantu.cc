@@ -596,8 +596,12 @@ std::vector<LyricSyl> bantuSyllables(const std::vector<std::string>& texts, Lyri
         else if (c == 0xe2 && k + 2 < t.size() && static_cast<unsigned char>(t[k + 1]) == 0x80 && static_cast<unsigned char>(t[k + 2]) == 0xbf) { pieces.emplace_back(); k += 2; }
         else pieces.back().push_back(char(c));
         // (an apostrophe with letters after it in the text, "l'i": the first word ends there, its vowel elided)
-        const bool apo = c == '\'' || (c == 0x99 && k >= 2 && static_cast<unsigned char>(t[k - 1]) == 0x80 && static_cast<unsigned char>(t[k - 2]) == 0xe2);
-        const bool ngApo = swahili && pieces.back().size() >= 3 && pieces.back().compare(pieces.back().size() - 3, 2, "ng") == 0;
+        const bool apoAscii = c == '\'';
+        const bool apoCurly = c == 0x99 && k >= 2 && static_cast<unsigned char>(t[k - 1]) == 0x80 && static_cast<unsigned char>(t[k - 2]) == 0xe2;
+        const bool apo = apoAscii || apoCurly;
+        const size_t apoLen = apoAscii ? 1 : 3;
+        const bool ngApo = swahili && apo && pieces.back().size() >= apoLen + 2 &&
+                           pieces.back().compare(pieces.back().size() - apoLen - 2, 2, "ng") == 0;
         if (apo && !ngApo && k + 1 < t.size() && std::isalpha(static_cast<unsigned char>(t[k + 1]))) pieces.emplace_back();
       }
       for (size_t pc = 0; pc < pieces.size(); ++pc) {

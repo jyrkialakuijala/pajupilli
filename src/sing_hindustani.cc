@@ -607,7 +607,7 @@ std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>& notes, con
       } else {  // murki: at the end, turning toward the next note
         x.hold = HindPlan::Gesture::kMurki;
         const bool nextDown = notes[size_t(i) + 1].key < s.key;
-        x.steps = nextDown ? std::vector<float>{float(up), 0.0f, float(up), 0.0f} : std::vector<float>{float(dn), 0.0f, float(up), 0.0f};
+        x.steps = nextDown ? std::vector<float>{float(up), 0.0f, float(dn), 0.0f} : std::vector<float>{float(dn), 0.0f, float(up), 0.0f};
       }
       x.stepS = 0.055 + 0.02 * r2;
       if (x.steps.size() * x.stepS > 0.6 * len) x.steps.clear(), x.hold = HindPlan::Gesture::kStraight;

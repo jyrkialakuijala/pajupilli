@@ -964,8 +964,9 @@ void Ensemble::setChoirStyle(int style) { globalChoirStyle() = style; }
 void Ensemble::choirTune() {
   ChoirState& C = *choir_;
   const int cStyle = activeChoirStyle();
-  static const bool kGeorgian = cStyle == 4;
-  static const bool kOn = ji_ && !tunedToMaqam() && cStyle != 3 && !kGeorgian && knob("PJ_CHOIR_JI", 1) != 0;
+  static const bool kChoirJi = knob("PJ_CHOIR_JI", 1) != 0;
+  const bool kGeorgian = cStyle == 4;
+  const bool kOn = ji_ && !tunedToMaqam() && cStyle != 3 && !kGeorgian && kChoirJi;
   const bool ear = listens();
   if (!kOn) {  // (no JI pull: Georgian scale table, band pull, or tempered)
     if (kGeorgian) {
