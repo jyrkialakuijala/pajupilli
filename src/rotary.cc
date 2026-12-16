@@ -402,7 +402,8 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
       {hx, hy, 2 * kLid, hc, hs, kSlat * kInside},             // the lid (the slats' share)
       {hx, hy, -2 * kBoard, hc, hs, kSlat * kInside},          // the motor board
   };
-  const double leak = horn_[0].read(60) + horn_[1].read(60) + horn_[2].read(60);  // (the base's, not turning)
+  const double baseD = 60.0 * fs_ / 48000.0;
+  const double leak = horn_[0].read(baseD) + horn_[1].read(baseD) + horn_[2].read(baseD);  // (the base's, not turning)
   float mic[2] = {0, 0};
   for (int m = 0; m < 2 && !rays; ++m) {  // (the close microphones: not when radiating into a room)
     const double mx = micX_[m], my = micY_[m];
@@ -451,7 +452,8 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
     mic[m] = float(sum);
   }
   // The drum's fixed low part, a little later (the lower compartment), to both.
-  const float fixedLo = drumFixed_[(dfw_ - 60) & 2047];
+  const int fixedD = std::clamp(int(std::lround(60.0 * fs_ / 48000.0)), 1, 2047);
+  const float fixedLo = drumFixed_[(dfw_ - fixedD) & 2047];
   drumFixed_[dfw_] = float(drumLo_);
   dfw_ = (dfw_ + 1) & 2047;
   // The cabinet's tail (Householder FDN).

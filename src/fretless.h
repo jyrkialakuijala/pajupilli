@@ -64,6 +64,7 @@ class FretlessBassModel : public Tube {
   double testResponse() const override { return last_; }
   const float* takeSide(int n) override;
   void resetAir() override;
+  void seedVoice(unsigned s);
   // The strings retuned (src/basstune.h), as the two-pickup bass's (src/ebass.h).
   void setTuning(const BassTuning& t);
   const BassTuning& tuning() const { return tuning_; }
@@ -73,6 +74,7 @@ class FretlessBassModel : public Tube {
   float sample() override;
   Guitar g_;
   BassTuning tuning_;
+  unsigned voice_ = 0;
   int nanSeen_ = 0;  // g_.nanResets() already answered with a resetAir()
   float strings();   // g_.sample(), with the tests' kick in and a caught NaN answered
   std::unique_ptr<GuitarAmp> amp_;
@@ -94,7 +96,7 @@ class FretlessBassPlayer : public Performer, public SlurringBass {
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   void render(float* out, int n) override;
-  void setHold(bool h) override { hold_ = h; }
+  void setHold(bool h) override;
   void seed(unsigned s) override;
   void setBand(const SoundingSet* band, int self) override { band_ = band; self_ = self; }
   double tuning(int key) const override;

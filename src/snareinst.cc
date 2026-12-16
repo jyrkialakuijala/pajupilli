@@ -229,6 +229,8 @@ void SnarePlayer::noteOn(int midi, int velocity) {
   if (midi == 37) {  // the cross-stick: no brush stroke, and the left hand is not circling
     s.crossStick((lifted_ ? kSoft : 1.0) * (0.3 + 2.7 * fastPow(std::clamp(velocity, 1, 127) / 127.0, 1.4)));
     sinceTap_ = 100;  // (that hand holds the stick)
+    static const bool kXstickStop = knob("PJ_SNARE_XSTICK_STOP", 1) > 0;
+    if (kXstickStop) { brushing_ = false; swirl_ = false; }
     return;
   }
   // How far apart the strokes come (the middle of the last few gaps): the

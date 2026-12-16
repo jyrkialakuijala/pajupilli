@@ -74,38 +74,17 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
     const double c = std::sqrt(2e11 / 7850), kappa = d / 4 * c;  // sqrt(EI / rho A) = r_g c
     const double mass = 7850 * kPi * d * d / 4 * L_;
     const double top = 17000;
-    nVib_ = 2;
-    for (int fam = 0; fam < 2; ++fam) {
-      ModalSet::Def def;
-      def.one = true;
-      def.modalMass = float(mass);  // (shapes of mean square 1)
-      def.zShare = 0;
-      int n = 0;
-      Rng r(streamSeed(Stream::kMetalPercFamily, uint32_t(fam)));  // (each family its own draws)
-      for (int m = 1; n < 40; ++m) {
-        const double b = freeRoot(m);
-        // Across the plane the corners stiffen the bending: 4 % at the first
-        // mode (156 / 162 Hz measured), about 12 % from the fourth up (the
-        // recorded triangle's second family), each a little apart.
-        const double up = fam == 0 ? 1.0 : 1 + std::min(0.12, 0.04 + 0.027 * (m - 1)) + 0.03 * (r.unit() - 0.5);
-        const double f = b * b / (2 * kPi * L_ * L_) * kappa * up;
-        if (f > top) break;
-        def.freq[n] = float(f);
-        beta_[fam][n] = b;
-        ++n;
-      }
-      nBend_[fam] = n;
-      // In the plane, the rod's first longitudinal modes (c / 2L, the corners
-      // turning a stroke across a side into a push along the next).
-      if (fam == 0)
-        for (int k = 1; k <= 3 && n < ModalSet::kModes; ++k) def.freq[n++] = float(k * c / (2 * L_));
-      def.n = n;
-      for (int k = 0; k < n; ++k) {
+    // (PJ_TRI_SINGLECONTACT=1: pack both bending families and the longitudinal modes into one
+    // ModalSet vibrator so a single 20 g steel beater drives all modes through one coupled Hertz
+    // contact at the physical 25-degree slant ratio (-6.6 dB out-of-plane), instead of striking
+    // each family with an independent full-mass beater; 0: two separate vibrators as before.)
+    static const bool kSingleContact = knob("PJ_TRI_SINGLECONTACT", 1) > 0;
+    nVib_ = kSingleContact ? 1 : 2;
+    nLong_ = 0;
+    auto fillProps = [&](ModalSet::Def& def, int from, int to, Rng& r) {
+      static const bool kUncut = knob("PJ_TRI_UNCUT", 1) > 0;
+      for (int k = from; k < to; ++k) {
         const double f = def.freq[k];
-        // T60: an uncut orchestral triangle rings 6-8 s through 1-6 kHz (EDC -40 dB past 4 s;
-        // OrchestraReview Percussion #7; PJ_TRI_UNCUT 1), shorter above (the air and rod loss:
-        // ~2.9 s at 10 kHz, ~1.7 s at 15 kHz). 0: the old 2-3 s fit from a cut sample.
-        static const bool kUncut = knob("PJ_TRI_UNCUT", 1) > 0;
         const double t = kUncut
                              ? (f < 6000 ? std::min(9.5, 7.2 * std::pow(2000 / f, 0.22)) : 5.65 * fastPow(6000 / f, 1.3))
                              : (f < 6000 ? std::min(5.0, 3.0 * std::pow(2000 / f, 0.25)) : 2.28 * fastPow(6000 / f, 1.3));
@@ -114,7 +93,69 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
         def.rad[k] = float(std::min(2.0, std::pow(f / 2000, 0.5)));
         def.side[k] = float(0.5 * def.rad[k] * ((r.next() >> 63) ? 1 : -1));
       }
-      set_.setVib(fam, def);
+    };
+    if (kSingleContact) {
+      ModalSet::Def def;
+      def.one = true;
+      def.modalMass = float(mass);  // (shapes of mean square 1)
+      def.zShare = 0;
+      int n = 0;
+      for (int fam = 0; fam < 2; ++fam) {
+        const int start = n;
+        int nb = 0;
+        Rng r(streamSeed(Stream::kMetalPercFamily, uint32_t(fam)));  // (each family its own draws)
+        for (int m = 1; nb < 28 && n < ModalSet::kModes - (fam == 0 ? 3 : 0); ++m) {
+          const double b = freeRoot(m);
+          const double up = fam == 0 ? 1.0 : 1 + std::min(0.12, 0.04 + 0.027 * (m - 1)) + 0.03 * (r.unit() - 0.5);
+          const double f = b * b / (2 * kPi * L_ * L_) * kappa * up;
+          if (f > top) break;
+          def.freq[n++] = float(f);
+          beta_[fam][nb++] = b;
+        }
+        nBend_[fam] = nb;
+        if (fam == 0) {
+          for (int k = 1; k <= 3 && n < ModalSet::kModes; ++k) {
+            def.freq[n++] = float(k * c / (2 * L_));
+            ++nLong_;
+          }
+        }
+        fillProps(def, start, n, r);
+      }
+      def.n = n;
+      set_.setVib(0, def);
+    } else {
+      for (int fam = 0; fam < 2; ++fam) {
+        ModalSet::Def def;
+        def.one = true;
+        def.modalMass = float(mass);  // (shapes of mean square 1)
+        def.zShare = 0;
+        int n = 0;
+        Rng r(streamSeed(Stream::kMetalPercFamily, uint32_t(fam)));  // (each family its own draws)
+        for (int m = 1; n < 40; ++m) {
+          const double b = freeRoot(m);
+          // Across the plane the corners stiffen the bending: 4 % at the first
+          // mode (156 / 162 Hz measured), about 12 % from the fourth up (the
+          // recorded triangle's second family), each a little apart.
+          const double up = fam == 0 ? 1.0 : 1 + std::min(0.12, 0.04 + 0.027 * (m - 1)) + 0.03 * (r.unit() - 0.5);
+          const double f = b * b / (2 * kPi * L_ * L_) * kappa * up;
+          if (f > top) break;
+          def.freq[n] = float(f);
+          beta_[fam][n] = b;
+          ++n;
+        }
+        nBend_[fam] = n;
+        // In the plane, the rod's first longitudinal modes (c / 2L, the corners
+        // turning a stroke across a side into a push along the next).
+        if (fam == 0) {
+          for (int k = 1; k <= 3 && n < ModalSet::kModes; ++k) {
+            def.freq[n++] = float(k * c / (2 * L_));
+            ++nLong_;
+          }
+        }
+        def.n = n;
+        fillProps(def, 0, n, r);
+        set_.setVib(fam, def);
+      }
     }
     gain_ = knob("PJ_TRI_GAIN", 0.025);  // (to the program's scale: a peak ~0.3 at velocity 100)
   } else {
@@ -156,13 +197,23 @@ void MetalPercModel::excite(double where, double place) {
     // slant: in the plane mostly, a little across it (cos / sin of 25 deg);
     // the longitudinal modes through the corners (a fifth).
     const double u = std::clamp(where, 0.02, 0.98);
-    for (int fam = 0; fam < 2; ++fam) {
+    const double w0 = std::cos(25 * kPi / 180), w1 = std::sin(25 * kPi / 180);
+    if (nVib_ == 1) {
       float shape[ModalSet::kModes] = {};
-      const double w = fam == 0 ? std::cos(25 * kPi / 180) : std::sin(25 * kPi / 180);
-      for (int k = 0; k < nBend_[fam]; ++k) shape[k] = float(w * freeShape(beta_[fam][k], u));
-      if (fam == 0)
-        for (int k = nBend_[0], j = 1; k < set_.def(0).n; ++k, ++j) shape[k] = float(0.2 * std::sqrt(2.0) * std::cos(j * kPi * u));
-      set_.setExcitation(fam, shape);
+      int idx = 0;
+      for (int k = 0; k < nBend_[0]; ++k) shape[idx++] = float(w0 * freeShape(beta_[0][k], u));
+      for (int j = 1; j <= nLong_; ++j) shape[idx++] = float(0.2 * std::sqrt(2.0) * std::cos(j * kPi * u));
+      for (int k = 0; k < nBend_[1]; ++k) shape[idx++] = float(w1 * freeShape(beta_[1][k], u));
+      set_.setExcitation(0, shape);
+    } else {
+      for (int fam = 0; fam < 2; ++fam) {
+        float shape[ModalSet::kModes] = {};
+        const double w = fam == 0 ? w0 : w1;
+        for (int k = 0; k < nBend_[fam]; ++k) shape[k] = float(w * freeShape(beta_[fam][k], u));
+        if (fam == 0)
+          for (int k = nBend_[0], j = 1; k < set_.def(0).n; ++k, ++j) shape[k] = float(0.2 * std::sqrt(2.0) * std::cos(j * kPi * u));
+        set_.setExcitation(fam, shape);
+      }
     }
   } else {
     // Two zones. The mouth (place < 0.5: the side of the stick on the open
@@ -206,8 +257,8 @@ void MetalPercModel::strike(double speed, double where) {
   if (kind_ == kTriangle) {
     // A steel beater (20 g at its tip): steel on steel, crossed rods (Hertz,
     // K = 4/3 E* sqrt(R), R ~ 4 mm: ~9e9 N/m^1.5): over in tens of us.
-    for (int fam = 0; fam < 2; ++fam)
-      set_.strike(fam, 0.02, speed * (fam == 0 ? 1.0 : 1.0), 9e9, 1.5);
+    for (int fam = 0; fam < nVib_; ++fam)
+      set_.strike(fam, 0.02, speed, 9e9, 1.5);
   } else {
     // A wooden stick's shaft on the iron edge (20 g at the shaft; hickory on
     // iron, stiff: K ~2e9 N/m^1.5, a contact of ~0.1 ms that reaches the

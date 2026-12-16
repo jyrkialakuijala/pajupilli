@@ -43,7 +43,16 @@ FreeReedBuild harmoniumReed(double hz, Voicing v) {
   b.set *= knob("PJ_HARM_SET", 0.5);
   b.closeP = knob("PJ_HARM_STIFF", 3000);
   static const double kSoft = knob("PJ_HARM_SOFTEND", 0.5);
-  b.closeP *= 1 - kSoft * std::clamp((std::fabs(std::log2(hz / 440)) - 1) / 1.5, 0.0, 1.0);
+  // (PJ_HARM_TOPSTIFF=1: only soften the weighted bass reeds below A4, and gently stiffen the top
+  // octave above ~1.5 kHz so 4' Clairon reeds up to C8 do not choke silent at ff / high wind while
+  // still speaking at pp; 0: symmetric softening of both ends as before.)
+  static const bool kTopStiff = knob("PJ_HARM_TOPSTIFF", 1) > 0;
+  if (kTopStiff) {
+    if (hz < 440) b.closeP *= 1 - kSoft * std::clamp((std::log2(440 / hz) - 1) / 1.5, 0.0, 1.0);
+    else b.closeP *= 1 + 0.15 * std::clamp(std::log2(hz / 1500) / 1.5, 0.0, 1.0);
+  } else {
+    b.closeP *= 1 - kSoft * std::clamp((std::fabs(std::log2(hz / 440)) - 1) / 1.5, 0.0, 1.0);
+  }
   // The reed's cell (research/reed_organ.md §4.4): its Helmholtz resonance with the pallet's
   // opening ~1.2-3 kHz.
   b.cell = 1.5e-6 * std::pow(b.len / 13e-3, 1.5);
@@ -272,7 +281,7 @@ void HarmoniumModel::resetAir() {
     k.down = false;
   }
   active_.clear();
-  pL_ = use_ = useAvg_ = front_ = front2_ = back1_ = back2_ = 0;
+  pL_ = use_ = useAvg_ = tremNow_ = front_ = front2_ = back1_ = back2_ = 0;
   pH_[0] = pH_[1] = 0;
   meta_[0] = meta_[1] = lid_[0] = lid_[1] = 0;
   for (Key& k : keys_) k.tickPos = 1e9;
@@ -395,9 +404,20 @@ const float* HarmoniumModel::takeSide(int n) {
 
 HarmoniumPlayer::HarmoniumPlayer(HarmoniumModel& m) : Performer(m), m_(m) {}
 
+bool HarmoniumPlayer::breathController(double x) {
+  static const bool kCc2 = knob("PJ_HARM_CC2", 1) > 0;
+  if (!kCc2) return false;
+  feetCtl_ = std::clamp(x, 0.0, 1.0);
+  return true;
+}
+
 // The feet's pressure for a velocity (Pa): ~300 at the softest (the reeds, felt-damped in their
 // cells, just speak) to ~2.2 kPa fortissimo (§8.3).
 double HarmoniumPlayer::pressure(int velocity) const {
+  if (feetCtl_ >= 0) {
+    const double x = feetCtl_;
+    return x >= 0.1 ? 300 * fastPow(7.3, x) : 300 * fastPow(7.3, 0.1) * x / 0.1;
+  }
   const double v = std::clamp(velocity / 127.0 + breathCtl_, 0.0, 1.2);
   return 300 * fastPow(7.3, v);
 }

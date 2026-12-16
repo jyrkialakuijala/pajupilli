@@ -32,8 +32,8 @@ struct SteadyLips {
   double contact, contactZ, lip2Dyn, contactZSoft;
 };
 constexpr SteadyLips kSteadyLips[] = {
-    {"trumpet", 0, 1, 0},     {"muted-trumpet", 4, 0.5, 0}, {"trombone", 4, 0.75, 0},
-    {"horn", 4, 1, 0},        {"tuba", 8, 1, 0},
+    {"trumpet", 0, 1, 0, 0},     {"muted-trumpet", 4, 0.5, 0, 0}, {"trombone", 4, 0.75, 0, 0},
+    {"horn", 4, 1, 0, 0},        {"tuba", 8, 1, 0, 0},
 };
 
 inline double lipContactKnob(const char* inst, const char* k, double def, bool steady = true) {

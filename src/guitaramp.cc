@@ -1479,6 +1479,8 @@ void GuitarAmp::reset() {
     t.F1 = p_.adaa ? triodeF(t.u1) : 0;
   }
   pot_.z = hpOut_.z = coil_.z = inHp_.z = 0;
+  wahRes_.z1 = wahRes_.z2 = 0;
+  wahLp_.z = 0;
   if (spk_) spk_->reset();
   for (Biquad& b : microRes_) b.z1 = b.z2 = 0;
   coneLast_ = 0;

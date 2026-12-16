@@ -859,6 +859,8 @@ void Guitar::pluck(int s, double depth, double fromBridge, double angle, double 
   // meets the nail's rounded back: one broad, soft place.
   shapeAt(st, shape, st.fromBridge, st.wNail, strum ? 0 : 0.003);
   push(st, shape, st.pushN, angle);
+  st.pkOn = false;
+  st.thOn = false;
   st.clock = 0;
   st.dampRate = 0;
   st.active = true;
@@ -886,6 +888,8 @@ void Guitar::pick(int s, double depth, double fromBridge, double angle, double r
   st.fbMode[0] = st.fbMode[1] = -1;
   st.holdN = 0;
   std::copy(&st.pushF[0][0], &st.pushF[0][0] + 2 * kMaxModes, &st.pushN[0][0]);
+  st.pkOn = false;
+  st.thOn = false;
   st.clock = 0;
   st.dampRate = 0;
   st.active = true;
@@ -1007,6 +1011,8 @@ void Guitar::pluckPad(int s, double depth, double fromBridge, double angle, doub
   std::copy(&st.pushF[0][0], &st.pushF[0][0] + 2 * kMaxModes, &st.pushN[0][0]);
   st.fbMode[0] = st.fbMode[1] = -1;
   st.holdN = 0;
+  st.pkOn = false;
+  st.thOn = false;
   st.clock = 0;
   st.dampRate = 0;
   st.active = true;
@@ -1033,6 +1039,7 @@ void Guitar::pickContact(int s, double depth, double fromBridge, double angle, d
   st.pkF = 0;
   st.pkSlip = false;
   st.pkOn = true;
+  st.thOn = false;
   st.clock = 1e9;  // (no finger)
   st.fbMode[0] = st.fbMode[1] = -1;
   st.holdN = 0;
@@ -1298,7 +1305,12 @@ void Guitar::reset() {
       tune(st, i, false);
     }
     st.clock = 1e9;
+    st.clickT = 1e9;
     st.pkOn = false;
+    st.thOn = false;
+    st.fbMode[0] = st.fbMode[1] = -1;
+    st.holdN = 0;
+    st.touchN = 0;
     st.restN = 0;
     st.rubRate = 0;
     st.rubT = 1e9;
@@ -1311,6 +1323,8 @@ void Guitar::reset() {
   bridgeV_ = bridgeVz_ = 0;
   side_ = acoustic_ = 0;
   clickX1_ = clickX2_ = clickY1_ = clickY2_ = 0;
+  bodyClick_ = 0;
+  tapAt_ = 1e9;
   quiet_ = 0;
   asleep_ = true;
 }

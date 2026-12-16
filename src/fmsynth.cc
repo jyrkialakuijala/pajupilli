@@ -239,6 +239,7 @@ FmSynthModel::FmSynthModel(const Instrument& inst) : Tube(inst) {
 }
 
 void FmSynthModel::resetAir() {
+  Tube::resetAir();
   notes_.clear();
   pos_ = 64;
   hpZ_[0] = hpZ_[1] = 0;
@@ -278,9 +279,31 @@ void FmSynthModel::keyOn(int midi, int velocity) {
       for (Gen& g : n.gens)
         for (Op& o : g.op) o.env.keyDown(false);
     }
-  if (int(notes_.size()) >= kMax) {  // the oldest released note, else the oldest, gives way
-    auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
-    notes_.erase(it != notes_.end() ? it : notes_.begin());
+  if (int(notes_.size()) >= kMax) {  // steal the quietest released note (else quietest held) to avoid clicks
+    static const bool kQuietSteal = knob("PJ_DX_STEAL_QUIET", 1) > 0;
+    if (kQuietSteal) {
+      auto level = [](const Note& nt) {
+        double s = 0;
+        for (const Gen& g : nt.gens) s += double(g.op[1].gain) + double(g.op[3].gain) + double(g.op[5].gain);
+        return s * nt.norm;
+      };
+      auto best = notes_.begin();
+      bool bestRel = !best->down;
+      double bestLvl = level(*best);
+      for (auto it = notes_.begin() + 1; it != notes_.end(); ++it) {
+        const bool rel = !it->down;
+        const double lvl = level(*it);
+        if ((rel && !bestRel) || (rel == bestRel && lvl < bestLvl)) {
+          best = it;
+          bestRel = rel;
+          bestLvl = lvl;
+        }
+      }
+      notes_.erase(best);
+    } else {
+      auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
+      notes_.erase(it != notes_.end() ? it : notes_.begin());
+    }
   }
   // The generators struck together, as a piano's unison is (PJ_DX_INPHASE; 0: each generator's
   // operators at their own free-running phases, as before 2026-12-05): each operator's phase drawn

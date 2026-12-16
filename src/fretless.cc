@@ -65,10 +65,17 @@ FretlessBassModel::FretlessBassModel(const Instrument& inst) : Tube(inst), g_(in
   amp_->connect({L, R, coilC, pots}, cable);
 }
 
+void FretlessBassModel::seedVoice(unsigned s) {
+  voice_ = s;
+  g_.seedVoice(s);
+  if (amp_) amp_->seedVoice(s);
+}
+
 void FretlessBassModel::setTuning(const BassTuning& t) {
   if (t == tuning_) return;
   tuning_ = t;
   g_ = Guitar(instrument().fs, bassRetuned(fretlessBass(), t, bassStretch(t), bassTuneMm(instrument())));
+  g_.seedVoice(voice_);
   nanSeen_ = 0;
 }
 
@@ -190,7 +197,7 @@ FretlessBassPlayer::~FretlessBassPlayer() {
 
 void FretlessBassPlayer::seed(unsigned s) {
   rng_.reseed(streamSeed(Stream::kFretlessPlayer, s));
-  m_.bass().seedVoice(s);  // (the strings' own noises by the voice: the squeak's knocks, Stream::kGuitarRubVoice)
+  m_.seedVoice(s);  // (the strings' noises and the amp's hiss by the voice)
   // The player's own: a bias (0 +- 3 c), his vibrato's rate (4.75-5.25 Hz: with each note's +-5 %, 4.5-5.5 Hz; it was
   // 4.6-5.4 before the notes', which let a note go to 4.37).
   bias_ = errSd_ > 0 ? 3 * (2 * ur() - 1) : 0.0;
@@ -434,6 +441,13 @@ void FretlessBassPlayer::start(size_t k) {
   last_ = s;
   sinceNote_ = 0;
   if (l.fret > 0) hand_ = std::clamp(hand_ + 0.5 * (l.fret - 1 - hand_), 1.0, 14.0);
+}
+
+void FretlessBassPlayer::setHold(bool h) {
+  hold_ = h;
+  if (h) return;
+  for (int s = 0; s < n_; ++s)
+    if (!line_[s].held) m_.bass().damp(s, 40);
 }
 
 void FretlessBassPlayer::release(int midi) {

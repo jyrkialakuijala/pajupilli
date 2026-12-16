@@ -335,12 +335,10 @@ void ReedPianoPlayer::setHold(bool h) {
 }
 
 void ReedPianoPlayer::sustainPedal(int cc) {
-  const bool down = cc >= 38;
-  press_ = cc < 38 ? 1.0 : cc < 76 ? 0.55 - 0.45 * (cc - 38) / 38.0 : 1.0;
-  setHold(down);
-  if (down && press_ < 1.0)
-    for (int k = ReedPianoModel::kLowest; k < ReedPianoModel::kLowest + ReedPianoModel::kKeys; ++k)
-      if (!keyDown_[k]) m_.damp(k - ReedPianoModel::kLowest, true, press_);
+  cc = std::clamp(cc, 0, 127);
+  const bool full = cc >= 76;
+  press_ = cc < 38 ? 1.0 : !full ? 0.55 - 0.45 * (cc - 38) / 38.0 : 1.0;
+  setHold(full);
 }
 
 bool ReedPianoPlayer::setKnob(int k, double x) {

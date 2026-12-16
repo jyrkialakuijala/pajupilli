@@ -132,7 +132,10 @@ class AccordionPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool) override {}  // (no sustain pedal)
-  void seed(unsigned s) override { rng_.reseed((uint64_t(4242) << 32) | s); }  // (kept: src/rng.h)
+  void seed(unsigned s) override {
+    rng_.reseed((uint64_t(4242) << 32) | s);  // (kept: src/rng.h)
+    vib_.seed(s);
+  }
   // CC 2: the arm itself, in place of the keys' velocity, from the first one on.
   // (the key's level its reeds' voicing, the bellows the file's velocity; PJ_ACC_VOICEKEYS=0: as before)
   bool voicesKeys() const override;
@@ -168,6 +171,8 @@ class AccordionPlayer : public Performer {
   bool airBellows() const;
   void turnBellows();
   double pos_ = 0.5, turnAt_ = 0.9;
+  Vibrato vib_;
+  double vibNow_ = 0, vibT_ = 10.0;
   Rng rng_{4242};  // (kept: src/rng.h)
   double urand() { return rng_.unit(); }
 };

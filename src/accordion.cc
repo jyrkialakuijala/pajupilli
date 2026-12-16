@@ -487,8 +487,12 @@ void AccordionModel::resetAir() {
   active_.clear();
   std::fill(stradHold_, stradHold_ + 24, 0);
   pb_ = 0;
+  flow_ = 0;
   knocks_.clear();
   cass1_ = cass2_ = grille_ = pull_ = pullS_ = block_ = valve_ = 0;
+  std::fill(std::begin(histM_), std::end(histM_), 0.0f);
+  std::fill(std::begin(histS_), std::end(histS_), 0.0f);
+  posM_ = posS_ = 0;
 }
 
 float AccordionModel::half(float* hist, int& pos, float x0, float x1) {
@@ -918,7 +922,22 @@ void AccordionPlayer::render(float* out, int n) {
         vel_ = bodyVel_;
         m_.setArm(pressure(vel_), kBodyTau);
       }
-      m_.setArmPressure(pressure(vel_) * armX_);  // (the breath controller, on a held note; x tango's marcato)
+      // Bellows vibrato / bandoneón knee shake on mod wheel (CC 1, PJ_ACC_BELLOWS_VIB): modulates
+      // arm pressure up to +-16 % at ~5.2 Hz (bandoneón) / ~6.0 Hz (accordion) with organic wander.
+      static const double kBelVib = knob("PJ_ACC_BELLOWS_VIB", 1.0);
+      double vibMul = 1.0;
+      if (kBelVib > 0) {
+        vibNow_ += std::min(1.0, dt / 0.15) * (modWheel_ - vibNow_);
+        if (vibNow_ > 1e-4) {
+          vibT_ += dt;
+          const double rate = bandoneon_ ? 5.2 : 6.0;
+          const double wave = vib_.step(dt, rate, vibT_, std::clamp(vel_ / 127.0, 0.0, 1.0), wander_);
+          vibMul = 1.0 + 0.16 * kBelVib * vibNow_ * wave;
+        }
+      }
+      m_.setArmPressure(pressure(vel_) * armX_ * vibMul);  // (the breath controller, on a held note; x tango's marcato)
+    } else {
+      vibNow_ += std::min(1.0, dt / 0.15) * (0.0 - vibNow_);
     }
     m_.setBend(std::min(roll_, 0.0));
     m_.process(out + i, m);

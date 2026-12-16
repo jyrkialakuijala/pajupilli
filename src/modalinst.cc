@@ -3,6 +3,7 @@
 #include "modalinst.h"
 
 #include <algorithm>
+#include <atomic>
 #include <numeric>
 #include <cmath>
 #include <cstdio>
@@ -810,7 +811,9 @@ void ModalModel::build1() {
       // the first overtone ~5.9 x the fundamental (Chapman: 5.3..6.8, below
       // the ideal cantilever's 6.27: the part behind the bridge), the next
       // ~16.5 x; the fundamental rings ~3.4 s, the overtones 0.1..0.4 s.
-      pool = 16;
+      // (PJ_KALIMBA_POOL: 24 tines before stealing, 16 before; avoids pitch-warped steals on busy runs.)
+      static const int kKalimbaPool = std::clamp(int(knob("PJ_KALIMBA_POOL", 24)), 1, ModalSet::kMaxVib);
+      pool = kKalimbaPool;
       // (The pressure bar holds the tine: a small share of its root force
       // reaches the box.)
       static const float part[3] = {0.25f, 0.13f, 0.08f};
@@ -1000,7 +1003,10 @@ void ModalModel::build1() {
       // eight new keys a second gave the next one a bell 1.5 s from its stroke, still at about -20 dB,
       // whose ring then moved to the new pitch; of 24, 3 s on, ~-40 dB.)
       static const int kTinklePool = std::clamp(int(knob("PJ_TINKLE_POOL", 24)), 1, ModalSet::kMaxVib);
-      pool = type_ == kTaiko ? 6 : type_ == kTinkle ? kTinklePool : 12;
+      static const int kAgogoPool = std::clamp(int(knob("PJ_AGOGO_POOL", 16)), 1, ModalSet::kMaxVib);
+      static const int kBlockPool = std::clamp(int(knob("PJ_BLOCK_POOL", 16)), 1, ModalSet::kMaxVib);
+      static const int kTaikoPool = std::clamp(int(knob("PJ_TAIKO_POOL", 10)), 1, ModalSet::kMaxVib);
+      pool = type_ == kTaiko ? kTaikoPool : type_ == kTinkle ? kTinklePool : type_ == kAgogo ? kAgogoPool : kBlockPool;
       // (A mezzo-forte hit near a tenth of full scale.)
       gain = type_ == kTinkle ? 0.0008 : type_ == kAgogo ? 0.017 : type_ == kWoodblock ? 0.03 : 0.4;
       for (int i = 0; i < pool; ++i) {
@@ -1187,7 +1193,9 @@ void ModalModel::build1() {
         });
         for (std::thread& t : th) t.join();
         if (!path.empty()) {
-          const std::string tmp = path + ".tmp" + std::to_string(getpid());
+          static std::atomic<unsigned> revTmpSeq{0};
+          const std::string tmp = path + ".tmp" + std::to_string(getpid()) + "." +
+                                  std::to_string(revTmpSeq.fetch_add(1, std::memory_order_relaxed));
           if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
             bool ok = true;
             for (int l = 0; l < 3; ++l)
@@ -2075,8 +2083,9 @@ void ModalPlayer::noteOn(int midi, int velocity) {
             s_.knock(-6 * kSkin * amp, 0.0008, 0.001);
           }
         }
-        if (t == ModalModel::kSitar && velocity > 90) {  // the chikari, struck after a loud stroke
-          for (int c = 3; c < 5; ++c) s_.pluck(m_.strings[c].vib, 1.5 * amp, 0.0015, 0.001, 0.0002, 0.7);
+        if (t == ModalModel::kSitar && velocity > 90) {  // the two chikari (strings[4..5]), struck after a loud stroke
+          for (int c = 4; c < 6 && c < int(m_.strings.size()); ++c)
+            s_.pluck(m_.strings[c].vib, 1.5 * amp, 0.0015, 0.001, 0.0002, 0.7);
         }
       }
       break;
@@ -2108,8 +2117,16 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       ModalSet::Def d = s_.def(vib);
       const double r = hz(midi) / d.freq[0];
       for (int k = 0; k < d.n; ++k) d.freq[k] = float(d.freq[k] * r);
-      // Shorter tines (higher) ring a little shorter.
-      d.t60[0] = float(3.4 * fastPow(262 / hz(midi), 0.4));
+      // Shorter tines (higher) ring a little shorter — fundamental and overtones alike
+      // (PJ_KALIMBA_SCALE 1: scale modes 1..2 with (262/f)^0.5; 0: fixed 0.35 / 0.12 s as before).
+      const double kf = hz(midi);
+      d.t60[0] = float(3.4 * fastPow(262 / kf, 0.4));
+      static const bool kKalimbaScale = knob("PJ_KALIMBA_SCALE", 1) > 0;
+      if (kKalimbaScale) {
+        const double sc = fastPow(262 / kf, 0.5);
+        d.t60[1] = float(std::clamp(0.35 * sc, 0.06, 0.70));
+        d.t60[2] = float(std::clamp(0.12 * sc, 0.025, 0.25));
+      }
       {
         const double c = strikeCents(d, midi), q = std::exp2(c / 1200);
         for (int k = 0; k < d.n; ++k) d.freq[k] = float(d.freq[k] * q);
@@ -2180,18 +2197,27 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         // 595 -> 628 Hz from velocity 30 to 127 (with K 3e9, ~0.05 ms, every stroke the same
         // colour); the gain 0.02 -> 0.017 for the level it gained (PJ_AGOGO_K).
         static const double tipK = knob("PJ_AGOGO_K", 3e8);
-        mallet = tip; K = tipK;
+        // (PJ_AGOGO_VELHARD 1: wooden stick tip compresses onto denser grain with velocity, anchored at
+        // calibration v90 so soft strokes stay warm and hard strokes brighten ~1.5x; 0: fixed tipK.)
+        static const bool kAgogoVelHard = knob("PJ_AGOGO_VELHARD", 1) > 0;
+        mallet = tip;
+        K = kAgogoVelHard ? tipK * fastPow(std::clamp(velocity / 90.0, 0.25, 1.8), 2.5) : tipK;
       } else if (t == ModalModel::kWoodblock) {
         mass = 0.03;
         struckDef(d, {5, kBlockRatio, kBlockT60, kBlockAmp, 1.0f, 800, 0}, hz(midi), mass, rng_.next());
         // The stick on wood ~0.5 ms (a harder, shorter contact clicks: its
         // step in velocity spreads over every band); the lip's upper partials
         // a little down too: the knock's click ~8 dB under what it was.
+        // (PJ_BLOCK_VELHARD 1: stick tip stiffens with velocity anchored at v90 and hard strokes excite
+        // the slit lip's upper modes crisper without collapsing soft high notes; 0: fixed K=5e7 and 0.8.)
+        static const bool kBlockVelHard = knob("PJ_BLOCK_VELHARD", 1) > 0;
+        const float lipVel = kBlockVelHard ? float(fastPow(std::clamp(velocity / 90.0, 0.4, 1.6), 0.45)) : 1.0f;
         for (int k = 2; k < d.n; ++k) {
-          d.exc[k] *= 0.8f;
+          d.exc[k] *= 0.8f * lipVel;
           d.rad[k] *= 0.8f;
         }
-        mallet = 0.02; K = 5e7;
+        mallet = 0.02;
+        K = kBlockVelHard ? 5e7 * fastPow(std::clamp(velocity / 90.0, 0.68, 1.8), 2.2) : 5e7;
       } else {
         // The head (cowhide ~3.4 kg/m^2, 48 cm): ~0.3 kg moving at its centre;
         // the bachi (~170 g) in contact 3-6 ms; a hard hit stretches the head:
@@ -2464,10 +2490,13 @@ void ModalPlayer::rollStrokes() {
   while (panRoll_.due(clock_, rng_, &from, &to, &scale)) {
     const double dyn = std::clamp(0.4 + 0.6 * dyn_ + breathCtl_, 0.2, 1.6);
     const double amp = std::min(1.0, 0.75 * scale * fastPow(rollV_, 1.6) * dyn);
+    static const bool kPanVoice = knob("PJ_PAN_VOICE", 1) > 0;
     for (int i = from; i < to; ++i) {
       const int midi = panRoll_.keys()[i], vib = vibOf_[midi];
       if (vib < 0 || !held_[midi]) continue;
-      s_.strike(vib, 0.03, 2.6 * amp, vib < 31 ? 5e6 : 2e6, 1.5);
+      const double baseK = vib < 31 ? 5e6 : 2e6;
+      const double velK = kPanVoice ? baseK * fastPow(std::clamp(rollV_ * scale * 127.0 / 80.0, 0.25, 1.8), 2.2) : baseK;
+      s_.strike(vib, 0.03, 2.6 * amp, velK, 1.5);
       if (kLog) std::fprintf(stderr, "panstroke %.4f key %d roll\n", clock_, midi);
     }
   }

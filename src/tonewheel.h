@@ -179,7 +179,9 @@ class TonewheelModel : public Tube {
   struct Chan { double shelf = 0, tone = 0, dc = 0, out = 0; };
   Chan chan_[4];
   // The preamp and the pedal.
-  double expr_ = 0.8, exprTarget_ = 0.8, shelf_ = 0, tone_ = 0;
+  double expr_ = 0.8, exprTarget_ = 0.8, shelf_ = 0, tone_ = 0, pedalLp_ = 0, pedalA_ = 0;
+  // Mechanical keybed bottoming thump (upper, lower): damped 110 Hz wooden rail resonator.
+  double thumpX_[2] = {}, thumpV_[2] = {};
   double valveDc_ = 0, microZ_[4] = {};  // (the valve stage's bias drift; the microphonics' resonance)
   std::vector<float> microRing_;
   int microPos_ = 0;

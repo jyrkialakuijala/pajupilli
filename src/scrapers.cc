@@ -169,7 +169,9 @@ ScraperModel::ScraperModel(const Instrument& inst) : Tube(inst), dt_(1 / inst.fs
     sPin_.emplace_back();
     sPin_.back().set(fs, p[0], p[1], p[2]);
   }
+  static constexpr double kPinSpread[kPins] = {0.87, 0.93, 0.98, 1.03, 1.08, 1.15};
   for (int i = 0; i < kPins; ++i) {
+    for (int k = 0; k < 3; ++k) sPinEach_[i][k].set(fs, pin[k][0] * kPinSpread[i], pin[k][1], pin[k][2]);
     pGap_[i] = 1.0e-3 + 0.8e-3 * ur();
     pM_[i] = 0.4e-3 + 0.3e-3 * ur();
     px_[i] = (ur() - 0.5) * pGap_[i];
@@ -188,7 +190,12 @@ void ScraperModel::resetAir() {
   for (int i = 0; i < kTines; ++i) tv_[i] = 0, ty_[i] = 1, tTouch_[i] = false;
   for (Ring& r : sBox_) r.re = r.im = 0;
   for (Ring& r : sPin_) r.re = r.im = 0;
+  for (int i = 0; i < kPins; ++i)
+    for (int k = 0; k < 3; ++k) sPinEach_[i][k].re = sPinEach_[i][k].im = 0;
+  for (Ring& r : gRidge_) r.re = r.im = 0;
   gClick_.re = gClick_.im = wNoise_.re = wNoise_.im = 0;
+  gLastF_ = mLast_ = 0;
+  prevA_ = 0;
   gOn_ = cOn_ = false;
   for (int k = 0; k < kHead; ++k) hx_[k] = hv_[k] = 0;
   sx_ = sv_ = 0;
@@ -439,7 +446,7 @@ float ScraperModel::cuica() {
   // sliding friction at the speed it leaves).
   double vf[kHead], vc = 0, Y = 0;
   for (int k = 0; k < kHead; ++k) {
-    const double w = hw0_[k] * thumb_, g = hg_[k] * cDamp_ * (cOn_ ? 1.0 : 1.0);
+    const double w = hw0_[k] * thumb_ * thumbBend_, g = hg_[k] * cDamp_;
     vf[k] = hv_[k] + dt_ * (-w * w * hx_[k] - 2 * g * hv_[k]);
     vc += vf[k];
     Y += dt_ / hm_[k];
@@ -482,7 +489,10 @@ float ScraperModel::vibraslap() {
   sv_ += a * dt_;
   sx_ += sv_ * dt_;
   // The pins fly free inside; the box's walls catch them (restitution 0.45).
-  float in = 0, pin = 0;
+  // (PJ_VIBRASLAP_PINS=1: each pin excites its own detuned 3-mode metallic ring bank so the six
+  // teeth clatter at distinct pitches rather than sharing one identical 3-mode chord; 0: shared sPin_.)
+  static const bool kPerPin = knob("PJ_VIBRASLAP_PINS", 1) > 0;
+  float in = 0, pin = 0, pinEach[kPins] = {};
   for (int i = 0; i < kPins; ++i) {
     pv_[i] -= a * dt_;  // (in the box's frame the box's acceleration acts on them)
     px_[i] += pv_[i] * dt_;
@@ -493,13 +503,20 @@ float ScraperModel::vibraslap() {
       px_[i] = px_[i] > 0 ? half : -half;
       ++impacts_;
       in += float(J);
-      pin += float(J * (0.6 + 0.8 * ur()));
+      const float pj = float(J * (0.6 + 0.8 * ur()));
+      pin += pj;
+      pinEach[i] = pj;
     }
   }
   static const float kOut = float(knob("PJ_VIBRASLAP_OUT", 25));
   float y = 0;
   for (Ring& r : sBox_) y += r.step(in);
-  for (Ring& r : sPin_) y += r.step(pin);
+  if (kPerPin) {
+    for (int i = 0; i < kPins; ++i)
+      for (int k = 0; k < 3; ++k) y += sPinEach_[i][k].step(pinEach[i]);
+  } else {
+    for (Ring& r : sPin_) y += r.step(pin);
+  }
   return kOut * y;
 }
 
@@ -519,7 +536,11 @@ float ScraperModel::whistle() {
   // (The jet's turbulence drives the cavity too: there is always a little
   // to grow from, and the saturation never chokes the start.)
   const double A0 = std::max(1.0 * std::pow(b, 2.5), 1e-3);
-  const double w = 2 * kPi * 3200 * fm, Q = 25, kappa = 0.2;
+  // Breath-driven pitch rise (PJ_WHISTLE_PITCH=1): harder blowing sharpens the jet-edge tone
+  // (~+55 c from soft release to full blast, anchored at mf b=0.65); 0: fixed 3200 Hz as before.
+  static const double kPitchRise = knob("PJ_WHISTLE_PITCH", 1.0);
+  const double breathPitch = kPitchRise > 0 ? std::exp2(0.55 * kPitchRise * (b - 0.65) / 12.0) : 1.0;
+  const double w = 2 * kPi * 3200 * breathPitch * fm, Q = 25, kappa = 0.2;
   const double h = dt_ / 2;
   for (int s = 0; s < 2; ++s) {
     const double drive = kappa * w * (b * am - std::min(wp_ * wp_ / (A0 * A0), 4.0));
@@ -635,9 +656,12 @@ void ScraperPlayer::noteOff(int midi) {
 
 void ScraperPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
+  static const bool kCuicaBend = knob("PJ_CUICA_BEND", 1) > 0;
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    if (kCuicaBend && m_.kind() == ScraperModel::Kind::kCuica)
+      m_.setThumbBend(std::exp2((2.0 * roll_ + 5.0 * std::max(0.0, breathCtl_)) / 12.0));
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

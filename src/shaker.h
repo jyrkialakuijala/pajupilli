@@ -243,10 +243,13 @@ class ShakerPlayer : public Performer {
   Rng hand_rng_{streamSeed(Stream::kTambourineHand)};
   // The shaker's last stroke: where it fell in the beat (its weight: 2 on the beat, 1 on the half, 0 between) and how hard.
   int lastWeight_ = -1, lastVel_ = 0;
-  double clock_ = 0, lastTamb_ = -1e9;  // s
+  double clock_ = 0, lastTamb_ = -1e9, lastCab_ = -1e9;  // s
   bool tambHeld_ = false, tambPlanned_ = false;
   double tambHeldT_ = 0;
   int tambVel_ = 0, tambDir_ = 1;
+  // Held jingle-bell key: continuous rhythmic shaking while held past ~0.35 s (PJ_JINGLE_HOLD).
+  bool jingleHeld_ = false;
+  double jingleHeldT_ = 0, jingleNext_ = 0, jingleSpeed_ = 0;
 };
 
 }  // namespace pajupilli

@@ -75,6 +75,7 @@ class ElectricBassModel : public Tube {
     return sideOut_.data();
   }
   void resetAir() override;
+  void seedVoice(unsigned s);
   // The strings retuned (src/basstune.h): the new set at rest; the player's hand counts from tuning().
   void setTuning(const BassTuning& t);
   const BassTuning& tuning() const { return tuning_; }
@@ -84,6 +85,7 @@ class ElectricBassModel : public Tube {
   float sample() override;
   Guitar g_;
   BassTuning tuning_;
+  unsigned voice_ = 0;
   int nanSeen_ = 0;  // g_.nanResets() already answered with a resetAir()
   float strings();   // g_.sample(), with the tests' kick in and a caught NaN answered
   // The amp, the DI and the compressor; or (PJ_EBASS_DI) the bare DI: the coils with their pots
@@ -118,7 +120,7 @@ class BassLinePlayer : public Performer, public SlurringBass {
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   void render(float* out, int n) override;
-  void setHold(bool h) override { hold_ = h; }
+  void setHold(bool h) override;
   // (PJ_EBASS_KEYFORCE: the key's level, gmKeyDb, is how hard the hand plucks that key, the stroke itself the
   // velocity row's alone, as the double bass's PJ_BASS_KEYFORCE: the finger and pick basses; the slap basses
   // and the fretless take both rows as gains, src/instruments.cc velocityAsGain)
@@ -126,7 +128,7 @@ class BassLinePlayer : public Performer, public SlurringBass {
   void voiceKey(int midi, double db) override { keyDb_ = db, keyFor_ = midi; }
   // (the player's stream by the voice: its registry entry, Stream::kEbassPlayer; until 2026-12-05 the hand-made
   // (4242 << 32) | s, re-rolled)
-  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kEbassPlayer, s)); vibRng_.reseed(streamSeed(Stream::kEbassWheelVib, s)); m_.bass().seedVoice(s); }
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kEbassPlayer, s)); vibRng_.reseed(streamSeed(Stream::kEbassWheelVib, s)); m_.seedVoice(s); }
   // (-play) The left hand's ornaments (src/bassplan.h).
   void setOrnaments(const std::vector<BassOrn>& o) { orns_ = o; ornAt_ = 0; }
   // (-play) The director's tuning (src/basstune.h): the strings rebuilt, the hand counting from the new open strings.

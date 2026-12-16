@@ -48,10 +48,19 @@ void bassStrings(GuitarSpec& g, bool flats) {
   g.tilt = 0.3;
   g.tiltJitter = 0.3;
   g.towardsLoss = 1.15;
-  // The neck: its second and third bending modes (Fleischer), heavier than a guitar's: the
-  // bass strings are four times as heavy. The second makes the G string's dead spot.
+  // The neck: its bending modes (Fleischer), heavier than a guitar's: the bass strings are four
+  // times as heavy. The second (~147 Hz) makes the G string's dead spot.
+  // (PJ_EBASS_NECK4 1: include the heavy whole-instrument 1st mode at 64 Hz and upper 4th neck/headstock
+  // mode at 520 Hz beside 147 and 290 Hz, keeping open E1 T60 > 20 s; 0: 2 modes only, as before.)
   const double neck = knob("PJ_EBASS_NECK", 1.0);
-  g.body = {{knob("PJ_EBASS_DEADHZ", 147), 25, 0.5 / neck, 0, 0, 0.15}, {290, 30, 0.8 / neck, 0, 0, -0.1}};
+  if (knob("PJ_EBASS_NECK4", 1) > 0) {
+    g.body = {{64, 15, 8.0 / neck, 0, 0, 0.1},
+              {knob("PJ_EBASS_DEADHZ", 147), 25, 0.5 / neck, 0, 0, 0.15},
+              {290, 30, 0.8 / neck, 0, 0, -0.1},
+              {520, 35, 1.5 / neck, 0, 0, 0.12}};
+  } else {
+    g.body = {{knob("PJ_EBASS_DEADHZ", 147), 25, 0.5 / neck, 0, 0, 0.15}, {290, 30, 0.8 / neck, 0, 0, -0.1}};
+  }
   g.radiate = 0;
   // The steel in each string's section, against the D's (all wound: ~60 % of the section).
   const double d[6] = {0.100, 0.080, 0.065, 0.045, 0.065, 0.065};
@@ -118,7 +127,7 @@ GuitarSpec splitCoilBass() {
 GuitarSpec bassRetuned(const GuitarSpec& spec, const BassTuning& t, bool stretch, double tuneMm) {
   GuitarSpec g = spec;
   const double lossT = knob("PJ_EBASS_LOSS", 1.0);
-  constexpr double kEtaE = 0.001, kNeck = 0.17;
+  constexpr double kEtaE = 0.001;
   if (t.strings == 4 && t.open[0] != 28) {
     const double r = std::exp2((t.open[0] - 28) / 12.0);
     GuitarString& st = g.str[0];

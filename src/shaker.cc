@@ -1142,6 +1142,8 @@ void ShakerPlayer::noteOn(int midi, int velocity) {
                                               : Shaker::Cabasa::kSlap;
     if (how != Shaker::Cabasa::kTurn) cabDir_ = -cabDir_;
     if (how == Shaker::Cabasa::kShake) {
+      static const bool kCabRest = knob("PJ_CABASA_REST", 1) > 0;
+      if (kCabRest && clock_ - lastCab_ > 0.6) cabCount_ = 0;
       const SongClock& clk = SongClock::get();
       const int beat = clk.valid ? int(std::floor(clk.beat + 0.25)) & 3 : cabCount_ & 3;
       static const double kAccent[4] = {1.0, 0.8, 0.9, 0.7};
@@ -1149,6 +1151,7 @@ void ShakerPlayer::noteOn(int midi, int velocity) {
       if (iq.n > 0 && clk.valid) v *= 0.75 + 0.35 * std::min(1.0, 1.5 * iq.weight(clk.beat));  // (the cycle's strokes: src/iqa.h)
       else v *= kAccent[beat];
     }
+    lastCab_ = clock_;
     ++cabCount_;
     m_.shaker().cabasa(v, how, cabDir_);
     hand_ ^= 1;
@@ -1160,6 +1163,12 @@ void ShakerPlayer::noteOn(int midi, int velocity) {
     return;
   }
   m_.shaker().stroke(v, t == Shaker::Type::kCaxixi ? midi & 1 : hand_);  // (a caxixi's keys: even the gourd, odd the basket)
+  if (t == Shaker::Type::kJingleBell) {
+    jingleHeld_ = true;
+    jingleHeldT_ = 0;
+    jingleNext_ = 0;
+    jingleSpeed_ = v;
+  }
   hand_ ^= 1;
 }
 
@@ -1218,6 +1227,7 @@ void ShakerPlayer::tambourineOn(int velocity) {
 }
 
 void ShakerPlayer::noteOff(int) {
+  jingleHeld_ = false;
   if (m_.shaker().type() == Shaker::Type::kTambourine) {
     tambHeld_ = false;
     if (!tambPlanned_) m_.shaker().tambourineRollEnd();
@@ -1261,6 +1271,23 @@ void ShakerPlayer::render(float* out, int n) {
       if (marHeld_ > (clk.valid ? 0.75 * clk.beatLen : 0.4)) {
         marRolling_ = true;
         m_.shaker().maracaRoll(marHand_, marSpeed_);
+      }
+    }
+    // A jingle-bell key held past a single stroke (~0.35 s; in a song 3/4 of a beat): continuous
+    // rhythmic sleigh-bell shaking (~6.5 Hz) until released (PJ_JINGLE_HOLD=0: single hit only).
+    static const bool kJingleHold = knob("PJ_JINGLE_HOLD", 1) > 0;
+    if (kJingleHold && jingleHeld_) {
+      const double dt = m / fs_;
+      jingleHeldT_ += dt;
+      const SongClock& clk = SongClock::get();
+      const double thresh = clk.valid ? 0.75 * clk.beatLen : 0.35;
+      if (jingleHeldT_ > thresh) {
+        jingleNext_ -= dt;
+        if (jingleNext_ <= 0) {
+          m_.shaker().stroke(jingleSpeed_ * (0.65 + 0.14 * (0.5 + 0.5 * hand_rng_.uniform())), hand_);
+          hand_ ^= 1;
+          jingleNext_ = 0.15 * (0.85 + 0.3 * (0.5 + 0.5 * hand_rng_.uniform()));
+        }
       }
     }
     m_.process(out + i, m);

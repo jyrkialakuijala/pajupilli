@@ -66,6 +66,8 @@ class ScraperModel : public Tube {
   // The cuica: the cloth's stroke, peak speed (m/s), grip (N), duration (s),
   // the thumb's pitch ratio at the start and the end, extra damping (x).
   void rub(double speed, double grip, double dur, double thumb0, double thumb1, double damp);
+  // Real-time thumb tension bend multiplier on the cuica (pitch wheel / aftertouch; 1 = unbent).
+  void setThumbBend(double mul) { thumbBend_ = std::clamp(mul, 0.5, 2.5); }
   // The vibraslap: the slap's speed (m/s).
   void slap(double speed);
   // The whistle: the breath (0 .. 1) for dur (s).
@@ -128,7 +130,7 @@ class ScraperModel : public Tube {
   // pitch now (the thumb), the cloth.
   static constexpr int kHead = 6;
   double hx_[kHead] = {}, hv_[kHead] = {}, hw0_[kHead] = {}, hm_[kHead] = {}, hg_[kHead] = {}, hvol_[kHead] = {};
-  double thumb_ = 1, thumb0_ = 1, thumb1_ = 1, cDamp_ = 1;
+  double thumb_ = 1, thumb0_ = 1, thumb1_ = 1, thumbBend_ = 1, cDamp_ = 1;
   double ct_ = 0, cDur_ = 0, cSpeed_ = 0, cGrip_ = 0;
   bool cOn_ = false;
   double prevA_ = 0;
@@ -139,6 +141,7 @@ class ScraperModel : public Tube {
   static constexpr int kPins = 6;
   double px_[kPins] = {}, pv_[kPins] = {}, pGap_[kPins] = {}, pM_[kPins] = {};
   std::vector<Ring> sBox_, sPin_;
+  Ring sPinEach_[kPins][3];  // per-pin detuned metallic resonators (PJ_VIBRASLAP_PINS)
 
   // Whistle: the cavity (pressure, its rate), the breath's envelope, the pea.
   double wp_ = 0, wq_ = 0, wBreath_ = 0, wTarget_ = 0, wt_ = 0, wDur_ = 0, peaPh_ = 0, peaRate_ = 30;

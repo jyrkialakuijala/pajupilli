@@ -69,6 +69,8 @@ void SurdoModel::setHand(bool on) {
 void SurdoModel::resetAir() {
   Tube::resetAir();
   drum_.reset();
+  std::fill(delay_.begin(), delay_.end(), 0.0f);
+  delayPos_ = 0;
 }
 
 const float* SurdoModel::takeSide(int n) {

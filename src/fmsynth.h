@@ -54,7 +54,7 @@ class FmSynthModel : public Tube {
   void takeEarly(int n, float* l, float* r, float g) override { les_.takeEarly(n, l, r, g); }
   // (the voice's instance, src/voice.h: its Leslies' draws and its generators' phases its own; two FM
   // pianos in a piece shared both before 2026-12-05. Instance 0 draws the phases as before)
-  void seed(unsigned s) override { Tube::seed(s); les_.seed(s); rng_.reseed(streamSeed(Stream::kFmSynth, s)); }
+  void seed(unsigned s) override { Tube::seed(s); les_.seed(s); rng_.reseed(streamSeed(Stream::kFmSynth, s)); if (amp_) amp_->seedVoice(s); }
 
   // The FM synth envelope generator (MSFA's Env): levels in 1/2^24 octave, a step every block.
   struct Env {

@@ -131,7 +131,9 @@ void ModalSet::coefs(Vib& v) {
         v.c00[p][k] = v.c01[p][k] = v.c10[p][k] = v.c11[p][k] = 0;
         continue;
       }
-      const double w = 2 * M_PI * f, s = kLn1000 / d.t60[k] + v.dampRate + v.extra[k];
+      // (Uniform damping is applied per-sample by v.dampMul in sample(); do not add v.dampRate here,
+      // or coefs() called during a damped glide/retune double-damps and bakes stale dampRate in.)
+      const double w = 2 * M_PI * f, s = kLn1000 / d.t60[k] + v.extra[k];
       if (p == 0) v.tmW2[k] = float(w * w);
       const double wd = std::sqrt(std::max(w * w - s * s, 1e-6)), e = std::exp(-s * dt_);
       const double c = std::cos(wd * dt_), sn = std::sin(wd * dt_);

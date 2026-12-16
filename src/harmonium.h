@@ -101,10 +101,13 @@ class HarmoniumPlayer : public Performer {
   // a change of its velocity, the wind of every sounding key with it, as before)
   bool voicesKeys() const override;
   void voiceKey(int midi, double db) override { m_.voiceKey(midi, db); }
+  // CC 2: the feet themselves, in place of the keys' velocity, from the first one on.
+  bool breathController(double x) override;
   void seed(unsigned) override {}
 
  private:
   double pressure(int velocity) const;
+  double feetCtl_ = -1;  // (CC 2, 0..1; < 0: none sent, the keys' velocity and pressure)
   HarmoniumModel& m_;
   bool down_[128] = {}, sustained_[128] = {};
   int held_ = 0, vel_[2] = {80, 80}, feetVel_ = 80;  // (vel_: each half's wind, the knee's; feetVel_: the feet's)

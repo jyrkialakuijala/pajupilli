@@ -180,10 +180,17 @@ ElectricBassModel::ElectricBassModel(const Instrument& inst)
   amp_->connect({L, R, coilC, pots}, cable);
 }
 
+void ElectricBassModel::seedVoice(unsigned s) {
+  voice_ = s;
+  g_.seedVoice(s);
+  if (amp_) amp_->seedVoice(s);
+}
+
 void ElectricBassModel::setTuning(const BassTuning& t) {
   if (t == tuning_) return;
   tuning_ = t;
   g_ = Guitar(instrument().fs, bassRetuned(bassFor(instrument()), t, bassStretch(t), bassTuneMm(instrument())));
+  g_.seedVoice(voice_);
   nanSeen_ = 0;
 }
 
@@ -306,6 +313,13 @@ void BassLinePlayer::noteOn(int midi, int velocity) {
   const double keyDb = keyFor_ == midi ? keyDb_ : 0.0;
   keyFor_ = -1;
   asked_.push_back({midi, velocity, takeStroke(), keyDb});
+}
+
+void BassLinePlayer::setHold(bool h) {
+  hold_ = h;
+  if (h) return;
+  for (int s = 0; s < n_; ++s)
+    if (!held_[s]) m_.bass().damp(s, offDamp_);
 }
 
 void BassLinePlayer::noteOff(int midi) {

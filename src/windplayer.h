@@ -61,7 +61,8 @@ class WindPlayer : public Performer {
   void armBody(int body) {
     static const double kHold = knob("PJ_VELBODY_HOLD", 0.04);
     bodyIn_ = -1;
-    course_ = body > 0 ? nextCourse_ : BodyCourse{};
+    if (body > 0) course_ = nextCourse_;
+    else course_ = BodyCourse{};
     nextCourse_ = BodyCourse{};
     courseAge_ = 0;
     if (body > 0) bodyDyn_ = kVelDyn_ * (body - 64) / 63.0, bodyIn_ = nextSfzHold_ >= 0 ? nextSfzHold_ : kHold;

@@ -363,6 +363,7 @@ class Bass {
   void seed(unsigned s) {
     voice_ = s;  // (the overtones' characters: a solo instrument but the first its own, Stream::kBowOvertoneVoice)
     rng_.reseed(streamSeed(Stream::kBowNoise, s));
+    fhRng_.reseed(streamSeed(Stream::kFholeTurb, s));
     if (nBand_ > 1) seedBands(s);
     // (the body's modes' own lobes, drawn by the voice: BassBody::setLobes; PJ_BODY_LOBES the strength G, 0: none;
     // 0.6 heard on the Sarabande and a quartet, "with lobes sounds better", 2026-12-06)

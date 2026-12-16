@@ -462,9 +462,14 @@ Bass::Bass(double fs, const BassSpec& sp)
   holeLevel_ = float(sp.holeLevel);
   pickupLevel_ = float(sp.pickupLevel);
   topLevel_ = float(sp.topLevel);
-  floorG_ = float(sp.floorGain * knob("PJ_FLOOR", 1.0));  // (PJ_FLOOR 0: a dead floor)
-  floorW_ = float(2 * M_PI * sp.floorF);
-  floorD_ = float(2 * M_PI * sp.floorF / sp.floorQ);
+  // (PJ_BASS_FLOOR 1: endpin coupling into a wooden stage floor for the double bass — 55 Hz, Q 2.5,
+  // supporting E1/A1 below its 66 Hz air resonance as the cello's floor supports C2/D2; 0: off.)
+  const bool bassFloor = &sp == &kDoubleBassSpec && knob("PJ_BASS_FLOOR", 1) > 0;
+  const double fg = bassFloor ? 1.1e-5 : sp.floorGain;
+  const double ff = bassFloor ? 55.0 : sp.floorF;
+  floorG_ = float(fg * knob("PJ_FLOOR", 1.0));  // (PJ_FLOOR 0: a dead floor)
+  floorW_ = float(2 * M_PI * ff);
+  floorD_ = float(2 * M_PI * ff / sp.floorQ);
   setLowModes(sp);
   setBodyNl(sp);
   setStage(sp);
@@ -1619,17 +1624,30 @@ void Bass::reset() {
   dsHairOn_ = 0;
   for (Bands& B : bands_)  // (PJ_BOW_BANDS: the bands' motion, not their shapes)
     for (int b = 0; b < kBandMax; ++b) B.noise[b] = B.f[b] = B.hw[b] = B.hv[b] = B.hvPrev[b] = B.margin[b] = B.dip[b] = B.fa[b] = 0, B.slip[b] = B.tr[b] = false, B.qn[b] = 0;
-  for (int i = 0; i < kStrings; ++i) nX_[i] = nV_[i] = nN_[i] = nSlow_[i] = nYs_[i] = nLine_[i] = 0, nOff_[i] = nThrown_[i] = false;
+  for (int i = 0; i < kStrings; ++i) {
+    nX_[i] = nV_[i] = nN_[i] = nSlow_[i] = nYs_[i] = nLine_[i] = 0;
+    nOff_[i] = nThrown_[i] = false;
+    shY_[i] = shVY_[i] = shZ_[i] = shVZ_[i] = shAY_[i] = shAZ_[i] = crossY_[i] = crossZ_[i] = 0;
+    dsSlowB_[i] = dsSlowT_[i] = dsYp_[i] = dsNSlow_[i] = dsDN_[i] = slipM_[i] = 0;
+    dsSlowOn_[i] = false;
+    xferQ0_[i] = xferQN_[i] = 0;
+    xferL_[i] = xferM_[i] = xferF_[i] = xferDrop_[i] = xferPk_[i] = 0;
+    xferMOk_[i] = xferTr_[i] = false;
+  }
   for (Str& s : str_) {
     s.bowOn = false;
-    s.bowV = s.bowF = s.bowVTo = s.bowFTo = s.bowTurn = s.bowVm = 0;
+    s.landing = s.biting = s.biteFree = s.nBite = s.bouncing = false;
+    s.bowV = s.bowF = s.bowFm = s.bowVTo = s.bowFTo = s.bowTurn = s.bowVm = 0;
     s.bowNoise = s.bowTw = 0;  // (the hair's grip and the string's twist: a NaN kept there came back)
     hairU_[&s - str_] = hairV_[&s - str_] = 0;
     std::memset(s.q, 0, sizeof s.q);
     std::memset(s.v, 0, sizeof s.v);
+    std::memset(s.tq, 0, sizeof s.tq);
+    std::memset(s.tv, 0, sizeof s.tv);
     std::memset(s.aq, 0, sizeof s.aq);
     std::memset(s.av, 0, sizeof s.av);
-    s.fingerClock = 1e9;
+    s.touchClock = s.boardClock = s.behindClock = s.fingerClock = 1e9;
+    s.touchN = 1;
     s.active = false;
   }
   uy_ = vy_ = uz_ = vz_ = ay_ = az_ = ut_ = vt_ = at_ = prevVy_ = prevVz_ = 0;

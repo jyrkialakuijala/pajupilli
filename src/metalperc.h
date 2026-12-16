@@ -68,6 +68,7 @@ class MetalPercModel : public Tube {
   int nVib_ = 1;
   double L_ = 0.57;            // the rod's length (m)
   int nBend_[2] = {0, 0};      // bending modes per family (then the longitudinal ones)
+  int nLong_ = 0;              // longitudinal modes on family 0
   double beta_[2][48] = {};    // their roots (beta L)
   bool hand_ = false;
   double gain_ = 1;

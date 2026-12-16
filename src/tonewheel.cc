@@ -356,9 +356,13 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     flRng_.reseed(seedOf(serial, 7, 0));
   }
   microRing_.assign(size_t(0.02 * fs) + 8, 0.0f);
-  // The scanner's line (~0.8 ms).
-  line_.assign(256, 0.0f);
-  lineL_.assign(256, 0.0f);
+  // The scanner's line (~0.8 ms; power of two sized for sample rate: 256 at 48 kHz, larger at 96/192 kHz).
+  size_t scanLen = 256;
+  const size_t scanNeed = size_t(0.005 * fs) + 16;
+  while (scanLen < scanNeed) scanLen <<= 1;
+  line_.assign(scanLen, 0.0f);
+  lineL_.assign(scanLen, 0.0f);
+  pedalA_ = 1 - std::exp(-2 * M_PI * 350.0 / fs);
   {
     // The cabinets (PJ_ROTARY_COUNT, 1-4; 4): each its parts off nominal (+-7 %, PJ_ROTARY_SPREAD),
     // its own speed and horn-to-drum ratio, its own place and facing in the room. Their speeds
@@ -672,6 +676,13 @@ void TonewheelModel::schedule(Key& k, int velocity, bool closing) {
   // first 2 ms, the design's 10-20; it had been 5-9, the louder high wheels' tone over it.)
   static const double kRamp = knob("PJ_TONEWHEEL_RAMP", 0.33);
   if (closing) k.rampClose = kRamp * (0.12 + 0.88 * (1 - v) * (1 - v)) * 1e-3;
+  // Subtle wooden keybed bottoming thump on manual key press (research/tonewheel_character.md §4.10;
+  // PJ_TONEWHEEL_KEYTHUMP=0: off). Velocity-scaled impulse into the 110 Hz damped rail resonator.
+  static const double kKeyThump = knob("PJ_TONEWHEEL_KEYTHUMP", 1.0);
+  if (closing && kKeyThump > 0 && k.div != kPedal) {
+    const double w0 = 2 * M_PI * 110.0;
+    thumpV_[k.div] += kKeyThump * 0.02 * v * std::sqrt(v) * w0;
+  }
   k.velocity = velocity;
 }
 
@@ -737,7 +748,8 @@ void TonewheelModel::resetAir() {
   static const bool kFull = knob("PJ_TONEWHEEL_FULLRESET", 1) != 0;
   if (!kFull) return;
   std::fill(lineL_.begin(), lineL_.end(), 0.0f);
-  lineLp_ = lineLpL_ = 0;
+  lineLp_ = lineLpL_ = pedalLp_ = 0;
+  thumpX_[0] = thumpX_[1] = thumpV_[0] = thumpV_[1] = 0;
   for (Chan& c : chan_) c = Chan{};
   valveDc_ = 0;
   std::fill(std::begin(microZ_), std::end(microZ_), 0.0);
@@ -889,6 +901,13 @@ float TonewheelModel::sample() {
   const double perc = 1.4 * percGain * percBus;
   if (kPercVib) upper += perc;
   pedal = gainP_[0] * bus[kPedal][0] + gainP_[1] * bus[kPedal][1];
+  // Hammond B-3 pedal division passive low-pass filter (L20 / R80-86, ~350 Hz; PJ_TONEWHEEL_PEDAL_LP=0: off):
+  // rolls off harsh upper partials on the 2-contact pedal busbars while leaving fundamentals untouched (-0.04..-0.15 dB).
+  static const bool kPedalLp = knob("PJ_TONEWHEEL_PEDAL_LP", 1) > 0;
+  if (kPedalLp) {
+    pedalLp_ += pedalA_ * (pedal - pedalLp_);
+    pedal = pedalLp_;
+  }
   // The scanner: a delay line read back and forth (6.87 Hz) by the rotating capacitor; the upper's
   // and the lower's each their own line under the one scanner (so each manual's signal stays its
   // own for the Rotaries it feeds).
@@ -919,6 +938,21 @@ float TonewheelModel::sample() {
   // (at the gain the chorus gives a partial whose two paths drift in phase, 0.7 x sqrt 2 = 1, as in the
   // vibratos: a high ping in the chorus was heard ~0.7 through it, a low one up to 1.4)
   if (!kPercVib) U += perc;
+  // Advance mechanical keybed thump resonator (110 Hz, tau=8 ms; bypasses scanner vibrato).
+  {
+    const double w0 = 2 * M_PI * 110.0, gT = 1.0 / 0.008;
+    for (int d = 0; d < 2; ++d) {
+      if (std::fabs(thumpX_[d]) > 1e-12 || std::fabs(thumpV_[d]) > 1e-9) {
+        const double aT = -2 * gT * thumpV_[d] - w0 * w0 * thumpX_[d];
+        thumpV_[d] += aT * dt;
+        thumpX_[d] += thumpV_[d] * dt;
+      } else {
+        thumpX_[d] = thumpV_[d] = 0;
+      }
+    }
+    U += thumpX_[0];
+    L += thumpX_[1];
+  }
   // The power supply's hum (the mains and its harmonics through the preamp's grounds) under it all.
   static const double kHum = knob("PJ_TONEWHEEL_HUM", 1.0) * 3e-4;
   const double hum = kHum * (std::sin(2 * M_PI * 60 * t_) + 0.5 * std::sin(2 * M_PI * 120 * t_ + 1) + 0.3 * std::sin(2 * M_PI * 180 * t_ + 2));
