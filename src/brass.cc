@@ -4,8 +4,25 @@
 // two in step.
 #include "instrument.h"
 
+#include <array>
+#include <cstddef>
+
 namespace pajupilli {
 namespace {
+
+template <std::size_t N>
+constexpr std::array<BorePoint, N> scaleBore(const BorePoint (&src)[N], double s) {
+  std::array<BorePoint, N> out{};
+  for (std::size_t i = 0; i < N; ++i) out[i] = {src[i].x * s, src[i].d * s};
+  return out;
+}
+
+template <std::size_t N>
+constexpr std::array<ValveDef, N> scaleValves(const ValveDef (&src)[N], double s) {
+  std::array<ValveDef, N> out{};
+  for (std::size_t i = 0; i < N; ++i) out[i] = {src[i].x * s, src[i].len * s, src[i].d * s, src[i].semis};
+  return out;
+}
 
 // Single horn in F (research/horns.md section 9). From the lips: the cup (a
 // volume), the throat (4.4 mm), the backbore to 8 mm, a conical leadpipe to
@@ -58,10 +75,17 @@ const ValveDef kHornValves[] = {
 const LipParams kHornLips = {1.5e-6, 5.0, 7.5, 0.010, 0.074, 1.5e-5, 7.5, 300, 9000, 0.85,
                              1.3, 3.0, 0.7, kHornValves, 3, nullptr, 0, 0, 1.7, 1519};
 
-// Written C3..C6 (sounding F2..F5): the standard single F horn fingerings,
+// Written F#2..C6 (sounding B1..F5; OrchestraReview Brass #6: lower octave F#2..B2 on partial 2
+// with valves 123..2 gives sounding B1..E2 at pitch without folding): standard single F horn fingerings,
 // "123" = valves 1, 2, 3 ('x' pressed); the partial of the open or valved horn.
 const NoteInfo kHornNotes[] = {
-    {"ooo", 2},   // C3
+    {"xxx", 2},   // F#2 (sounding B1)
+    {"xox", 2},   // G2  (sounding C2)
+    {"oxx", 2},   // Ab2 (sounding C#2)
+    {"xxo", 2},   // A2  (sounding D2)
+    {"xoo", 2},   // Bb2 (sounding Eb2)
+    {"oxo", 2},   // B2  (sounding E2)
+    {"ooo", 2},   // C3  (sounding F2)
     {"xxx", 3},   // C#3
     {"xox", 3},   // D3
     {"oxx", 3},   // Eb3
@@ -108,6 +132,12 @@ const NoteInfo kHornNotes[] = {
 // insecure (the calibration chooses per note). Up high the partials lie a
 // semitone apart: partial 16 with valves is sharp, partial 15 the remedy.
 const NoteInfo kHornAlt[] = {
+    {nullptr, 0},  // F#2
+    {nullptr, 0},  // G2
+    {nullptr, 0},  // Ab2
+    {nullptr, 0},  // A2
+    {nullptr, 0},  // Bb2
+    {nullptr, 0},  // B2
     {nullptr, 0},  // C3
     {nullptr, 0},  // C#3
     {nullptr, 0},  // D3
@@ -539,12 +569,34 @@ const NoteInfo kTubaAlt[] = {
 const Design kTubaDesign = {kTubaBore, int(sizeof kTubaBore / sizeof kTubaBore[0]), nullptr, 0, kTubaNotes, 0.0,
                             5234.3, false, nullptr, 0, {}, {}, &kTubaLips, kTubaAlt};
 
+// German rotary-valve C trumpet (OrchestraReview Brass #11): exact 2^(-2/12) acoustic scale of the
+// Bb trumpet (written/sounding F#3..F6 at concert pitch, transpose 0).
+constexpr double kCTruScale = 0.8908987181403393;
+const auto kCTruBore = scaleBore(kTrumpetBore, kCTruScale);
+const auto kCTruValves = scaleValves(kTrumpetValves, kCTruScale);
+const LipParams kCTruLips = {0.92e-6, 3.7, 7.5, 0.010, 0.074, 1.46e-5, 7.0, 600, 20000, 0.74,
+                             1.3, 3.0, 1.05, kCTruValves.data(), 3, nullptr, 0, 0, 0.9 * kCTruScale, 870 * kCTruScale,
+                             30.9 * kCTruScale, 57.5 * kCTruScale, 1.2, 2.2};
+const Design kCTruDesign = {kCTruBore.data(), int(kCTruBore.size()), nullptr, 0, kTrumpetNotes, 0.0,
+                            1416.5 * kCTruScale, false, nullptr, 0, {}, {}, &kCTruLips, kTrumpetAlt};
+
+// Orchestral F tuba (OrchestraReview Brass #11): exact 2^(-5/12) acoustic scale of the CC tuba
+// (pitched a perfect fourth higher: transpose +5 on the CC fingering chart -> sounding A1..Bb4).
+constexpr double kFTubaScale = 0.7491535384383407;
+const auto kFTubaBore = scaleBore(kTubaBore, kFTubaScale);
+const auto kFTubaValves = scaleValves(kTubaValves, kFTubaScale);
+const LipParams kFTubaLips = {8.2e-6, 3.6, 7.5, 0.015, 0.074, 2.9e-5, 11.5, 320, 8500, 0.86,
+                              1.3, 3.0, 1.05, kFTubaValves.data(), 4, nullptr, 0, 0, 0.5 * kFTubaScale, 1300 * kFTubaScale,
+                              0, 0, 1.2, 2.2};
+const Design kFTubaDesign = {kFTubaBore.data(), int(kFTubaBore.size()), nullptr, 0, kTubaNotes, 0.0,
+                             5234.3 * kFTubaScale, false, nullptr, 0, {}, {}, &kFTubaLips, kTubaAlt};
+
 }  // namespace
 
 // Horn in F: sounds a fifth below written; 32 kHz (dx 11.2 mm, 342 cells and
 // the loops).
 extern const Instrument kBrass[] = {
-    {"horn", -7, 48, 84, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kHornDesign, "horn"},
+    {"horn", -7, 42, 84, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kHornDesign, "horn"},
     // B-flat trumpet: sounds a tone below written; 48 kHz (dx 7.5 mm, 190 cells and the loops).
     {"trumpet", -2, 54, 87, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kTrumpetDesign, "trumpet"},
     // Tenor trombone (F attachment), at pitch; 32 kHz (dx 11.2 mm, 249 cells, the
@@ -553,6 +605,11 @@ extern const Instrument kBrass[] = {
     // CC tuba, at pitch; 20 kHz (dx 17.9 mm, 282 cells and the loops).
     {"tuba", 0, 28, 65, 1, 1, 1, 20000, 0, false, false, 0, 0.3, Kind::kLip, &kTubaDesign, "tuba"},
     {"muted-trumpet", -2, 54, 86, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kMutedTrumpetDesign, "trumpet"},
+    // German/orchestral brass variants (OrchestraReview Brass #11):
+    {"rotary-trumpet", -2, 54, 87, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kTrumpetDesign, "trumpet"},
+    {"rotary-trumpet-c", 0, 54, 87, 0.890899, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kCTruDesign, "trumpet"},
+    {"double-horn", -7, 42, 84, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kHornDesign, "horn"},
+    {"f-tuba", 5, 28, 65, 0.749154, 1, 1, 24000, 0, false, false, 0, 0.3, Kind::kLip, &kFTubaDesign, "tuba"},
 };
 extern const int kNumBrass = int(sizeof kBrass / sizeof kBrass[0]);
 

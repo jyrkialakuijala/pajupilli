@@ -422,7 +422,26 @@ void Guitar::tune(Str& st, int index, bool place) {
     const bool on = f < top;
     if (on) n = k;
     for (int dir = 0; dir < 2; ++dir) {
-      const double w = 2 * kPi * f * (dir ? 1 + (s_.alongJitter > 0 ? st.split[i] : s_.alongDetune) : 1.0);
+      double w = 2 * kPi * f * (dir ? 1 + (s_.alongJitter > 0 ? st.split[i] : s_.alongDetune) : 1.0);
+      // (PJ_GUITAR_OPENTUNE=1, OrchestraReview Guitars #8: compensate the fundamental for the
+      // body's reactive admittance at the bridge -- as a guitarist tunes open strings by ear and
+      // a luthier compensates the saddle -- so nylon open G3 (-13 c), steel D/G/E and clean low
+      // strings sit within ~1-2 c instead of pulled flat by nearby top/neck modes; 0 restores prior.)
+      static const bool kOpenTune = knob("PJ_GUITAR_OPENTUNE", 1) > 0;
+      if (kOpenTune && k == 1 && !s_.body.empty()) {
+        const double ct = st.ct[0], sn = st.st[0];
+        double reY = 0;
+        for (const GuitarSpec::Mode& bm : s_.body) {
+          if (bm.mass <= 0 || bm.f <= 0 || bm.q <= 0) continue;
+          const double g = dir == 0 ? ct + bm.along * sn : bm.along * ct - sn;
+          const double wb = 2 * kPi * bm.f;
+          const double d2 = wb * wb - w * w, damp = w * wb / bm.q;
+          reY += (g * g) * d2 / (bm.mass * (d2 * d2 + damp * damp));
+        }
+        const double factor = std::clamp(std::sqrt(std::max(0.5, 1.0 + (2.0 * d.tension * (1 + st.dTT) / st.len) * reY)),
+                                         std::exp2(-12.0 / 1200), std::exp2(12.0 / 1200));
+        w *= factor;
+      }
       st.w[dir][i] = float(w);
       st.cs[dir][i] = float(std::cos(w * dt_));
       st.sn[dir][i] = float(std::sin(w * dt_));

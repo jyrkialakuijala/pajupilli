@@ -27,10 +27,12 @@ const double kHammer[4] = {0.19, 0.21, 0.19, 0.19}, kPull[4] = {0.30, 0.255, 0.2
 }
 
 bool guitarInstrument(const Instrument& inst) {
-  return std::strcmp(inst.name, "nylon-guitar") == 0 || std::strcmp(inst.name, "clean-guitar") == 0 ||
+  return std::strcmp(inst.name, "nylon-guitar") == 0 || std::strcmp(inst.name, "flamenco-guitar") == 0 ||
+         std::strcmp(inst.name, "clean-guitar") == 0 ||
          std::strcmp(inst.name, "muted-guitar") == 0 || std::strcmp(inst.name, "overdriven-guitar") == 0 ||
          std::strcmp(inst.name, "distortion-guitar") == 0 || guitarHarmonics(inst) ||
-         std::strcmp(inst.name, "steel-guitar") == 0 || jazzGuitarInstrument(inst);
+         std::strcmp(inst.name, "steel-guitar") == 0 || std::strcmp(inst.name, "slide-guitar") == 0 ||
+         jazzGuitarInstrument(inst);
 }
 
 bool jazzGuitarInstrument(const Instrument& inst) { return std::strcmp(inst.name, "jazz-guitar") == 0; }
@@ -39,15 +41,15 @@ bool guitarHarmonics(const Instrument& inst) { return std::strcmp(inst.name, "gu
 
 namespace {
 GuitarSpec specFor(const Instrument& inst) {
-  if (std::strcmp(inst.name, "steel-guitar") == 0) return steelGuitar();
+  if (std::strcmp(inst.name, "steel-guitar") == 0 || std::strcmp(inst.name, "slide-guitar") == 0) return steelGuitar();
   if (jazzGuitarInstrument(inst)) return jazzGuitar();
-  if (std::strcmp(inst.name, "nylon-guitar") != 0) return electricGuitar(inst.name);
+  const bool isFlam = std::strcmp(inst.name, "flamenco-guitar") == 0;
+  if (std::strcmp(inst.name, "nylon-guitar") != 0 && !isFlam) return electricGuitar(inst.name);
   GuitarSpec g = classicalGuitar();
-  if (flamencoPiece() && knob("PJ_FLAMENCO_BODY", 1) > 0) {
+  if ((isFlam || flamencoPiece()) && knob("PJ_FLAMENCO_BODY", 1) > 0) {
     // The flamenco guitar (OrchestraReview, guitars 7): cypress back and sides and a thinner spruce top, a lower bridge
     // and action: a lighter box above the air mode (its plates x0.75 under the bridge: more of the string's pull taken
-    // and given out at once), the notes shorter (the strings' losses x1.25), the attack drier and brighter. (Its buzz on
-    // the frets, the low action's, not yet: GuitarSpec::fretContact costs.)
+    // and given out at once), the notes shorter (the strings' losses x1.25), the attack drier and brighter.
     for (size_t i = 1; i < g.body.size(); ++i) g.body[i].mass *= 0.75;
     for (GuitarString& st : g.str) { st.loss0 *= 1.25; st.loss1 *= 1.25; }
   }
@@ -187,7 +189,8 @@ GuitarPlayer::GuitarPlayer(GuitarModel& m) : Performer(m), m_(m) {
   strumFree_ = knob("PJ_GUITAR_STRUMFREE", 0.05);  // how often a strum goes against the hand's swing
   sameAsLastBar_ = knob("PJ_GUITAR_STRUMBAR", 0.3);  // how often the last bar's way at this place wins over a different reading
   electric_ = m.guitar().electric();
-  steel_ = std::strcmp(m.instrument().name, "steel-guitar") == 0;
+  steel_ = std::strcmp(m.instrument().name, "steel-guitar") == 0 || std::strcmp(m.instrument().name, "slide-guitar") == 0;
+  if (std::strcmp(m.instrument().name, "slide-guitar") == 0) slide_ = true;
   muted_ = std::strcmp(m.instrument().name, "muted-guitar") == 0;
   distorted_ = std::strcmp(m.instrument().name, "distortion-guitar") == 0;
   driven_ = distorted_ || std::strcmp(m.instrument().name, "overdriven-guitar") == 0;

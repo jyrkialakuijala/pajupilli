@@ -172,6 +172,9 @@ extern const Instrument kModals[] = {
     {"helicopter", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "sfx"},
     {"applause", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "sfx"},
     {"gunshot", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "sfx"},
+    // Zimbabwean mbira dzavadzimu (OrchestraReview World #7): machachara buzzers, deze calabash
+    // resonator and Nyamaropa non-equal tuning (chromatic kalimba stays GM-safe by default).
+    {"mbira", 0, 36, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "kalimba"},
 };
 extern const int kNumModals = int(sizeof kModals / sizeof kModals[0]);
 
@@ -184,6 +187,7 @@ ModalModel::ModalModel(const Instrument& inst) : Tube(inst), set_(inst.fs) {
   for (int i = 0; i < int(sizeof names / sizeof names[0]); ++i)
     if (std::strcmp(inst.name, names[i]) == 0) type_ = Type(i);
   if (std::strncmp(inst.name, "vibraphone", 10) == 0) type_ = kVibraphone;  // (and its mallet variants)
+  if (std::strcmp(inst.name, "mbira") == 0) type_ = kKalimba;
   build();
   // (PJ_VIB_BARS=0: the vibraphone as one point in the room, its bars' places only in its sides)
   if (type_ == kVibraphone && !sfx && knob("PJ_VIB_BARS", 1) != 0) {
@@ -240,6 +244,7 @@ void ModalModel::resetAir() {
   set_.reset();
   if (sfx) sfx->reset();
   for (RevVoice& v : revV) v.pos = -1;
+  dezeZ_[0][0] = dezeZ_[0][1] = dezeZ_[1][0] = dezeZ_[1][1] = 0;
 }
 
 const float* ModalModel::takeSide(int n) {
@@ -408,6 +413,16 @@ float ModalModel::sample() {
     ++resets_;
     y = 0;
     sd = 0;
+  }
+  if (dezeOn_) {
+    double d = y;
+    for (int s = 0; s < 2; ++s) {
+      const double o = dezeB_[s][0] * d + dezeZ_[s][0];
+      dezeZ_[s][0] = dezeB_[s][1] * d - dezeA_[s][0] * o + dezeZ_[s][1];
+      dezeZ_[s][1] = dezeB_[s][2] * d - dezeA_[s][1] * o;
+      d = o;
+    }
+    y = float(d);
   }
   if (rattle_) {
     y += float(rattleOut_ * rattle_->step(rattleIn_ * y));
@@ -853,6 +868,30 @@ void ModalModel::build1() {
           rattle_->setup(fs_, streamSeed(Stream::kMbiraRattle, 0xffff), kN);
           rattleIn_ = 4.5 / kLift;
           rattleOut_ = kOut;
+        }
+        // Deze calabash gourd resonator (PJ_MBIRA_DEZE; default 1 on -inst mbira, 0 on chromatic kalimba)
+        // and Shona Nyamaropa non-equal tuning + per-instrument spread drawn once from streamSeed
+        // (PJ_MBIRA_NYAMAROPA; OrchestraReview World #7).
+        const bool isMbira = std::strcmp(inst_.name, "mbira") == 0;
+        if (knob("PJ_MBIRA_DEZE", isMbira ? 1 : 0) > 0) {
+          auto mkPk = [this](int idx, double fc, double q, double gdb) {
+            const double w = 2 * M_PI * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
+            const double A = fastPow(10.0, gdb / 40.0), a0 = 1 + al / A;
+            dezeB_[idx][0] = (1 + al * A) / a0;
+            dezeB_[idx][1] = -2 * cw / a0;
+            dezeB_[idx][2] = (1 - al * A) / a0;
+            dezeA_[idx][0] = -2 * cw / a0;
+            dezeA_[idx][1] = (1 - al / A) / a0;
+          };
+          mkPk(0, 215.0, 2.6, 5.0);
+          mkPk(1, 485.0, 3.2, 2.8);
+          dezeOn_ = true;
+        }
+        if (knob("PJ_MBIRA_NYAMAROPA", isMbira ? 1 : 0) > 0) {
+          static const double kNyamaropa[12] = {0, -14, -10, +18, -16, -8, -12, +4, -10, -14, +16, -18};
+          const uint32_t seed = uint32_t(std::max(0.0, knob("PJ_MBIRA_SEED", 1)));
+          Rng tr(streamSeed(Stream::kMbiraTuning, seed));
+          for (int pc = 0; pc < 12; ++pc) mbiraCents_[pc] = kNyamaropa[pc] + 8.0 * tr.sym();
         }
       }
       break;
@@ -2128,7 +2167,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         d.t60[2] = float(std::clamp(0.12 * sc, 0.025, 0.25));
       }
       {
-        const double c = strikeCents(d, midi), q = std::exp2(c / 1200);
+        const double c = strikeCents(d, midi) + m_.mbiraCents(midi), q = std::exp2(c / 1200);
         for (int k = 0; k < d.n; ++k) d.freq[k] = float(d.freq[k] * q);
         kotoCents_[midi] = c;
       }

@@ -73,8 +73,9 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   kSoftAir_ = knob("PJ_HORNSOFTAIR", 0);
   {
     const char* n = inst_.name;
-    const bool soft = !std::strcmp(n, "horn") || !std::strcmp(n, "trombone") || !std::strcmp(n, "tuba");
-    kSoftLips_ = knob("PJ_HORNSOFTLIPS", soft ? 2 : !std::strcmp(n, "trumpet") ? 1 : 0);
+    const bool soft = !std::strcmp(inst_.family, "horn") || !std::strcmp(n, "trombone") || !std::strcmp(inst_.family, "tuba");
+    const bool openTp = !std::strcmp(n, "trumpet") || !std::strcmp(n, "rotary-trumpet") || !std::strcmp(n, "rotary-trumpet-c");
+    kSoftLips_ = knob("PJ_HORNSOFTLIPS", soft ? 2 : openTp ? 1 : 0);
   }
   // The bell turned with the dynamics (the owner: "turning the horn down when playing pianissimo
   // and flaring it towards the listener when playing forte"; research/horns.md 5.3: above
@@ -82,8 +83,9 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   // PJ_BELLTURN_SOFT dB at pp .. 0 at mezzo-forte .. PJ_BELLTURN_LOUD dB at ff, the instrument
   // moving over ~0.15 s. By the dynamics asked for, not the note's calibrated range: a note
   // the lips cannot play louder still has its bell. PJ_BELLTURN=0: the bell stays.
-  kBellTurn_ = knob("PJ_BELLTURN", std::strcmp(inst_.name, "horn") == 0 ? 1 : 0) > 0;
-  kBellAim_ = std::strcmp(inst_.name, "trumpet") == 0 && knob("PJ_TP_AIM", 1) > 0;
+  kBellTurn_ = knob("PJ_BELLTURN", std::strcmp(inst_.family, "horn") == 0 ? 1 : 0) > 0;
+  kBellAim_ = (std::strcmp(inst_.name, "trumpet") == 0 || std::strcmp(inst_.name, "rotary-trumpet") == 0 ||
+               std::strcmp(inst_.name, "rotary-trumpet-c") == 0) && knob("PJ_TP_AIM", 1) > 0;
   kTpBeam_ = knob("PJ_TP_BEAM", 6);
   aimK_ = float(1 - std::exp(-2 * M_PI * 1500 / fs_));
   kBellSoft_ = knob("PJ_BELLTURN_SOFT", -12);
@@ -120,7 +122,7 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
 }
 
 void HornPlayer::seed(unsigned s) {
-  rng_.reseed(familySeed((uint64_t(4242) << 32) | s, Stream::kBrassPlayer, s));
+  rng_.reseed(streamSeed(Stream::kBrassPlayer, s));
   airIn_.seed(s);
   vib_.seed(s);
   if (s == 0) return;
@@ -132,7 +134,7 @@ void HornPlayer::seed(unsigned s) {
 // push +-15 % and its decay +-20 %.
 void HornPlayer::vary(unsigned seat) {
   static const double kCents = knob("PJ_BRASS_CENTS", 4);
-  Rng r(familySeed((uint64_t(0x1234567) << 32) | seat, Stream::kBrassPlayerSeat, seat));
+  Rng r(streamSeed(Stream::kBrassPlayerSeat, seat));
   auto u = [&]() { return r.sym(); };  // (a stream per seat: the seats' draws independent)
   section_ = true;
   // (stratified, not drawn: five players drawn at random can all land within a cent or two)
@@ -247,6 +249,9 @@ void HornPlayer::stopBlowing() {
     fingering[glissAltNote_] = glissAltPrev_;
     glissAltNote_ = -1;
   }
+  ripActive_ = false;
+  ripTail_ = 0;
+  tubaLowW_ = 0;
   pendingOff_ = 0;
   blowing_ = false;
   sinceOff_ = 0;
@@ -281,7 +286,7 @@ void HornPlayer::applyNote(Attack a) {
   // across partials. 0: default fingering as before.
   static const bool kTrombGliss = knob("PJ_TROMB_GLISS", 1) > 0;
   if (kTrombGliss && glide && (!ov || !*ov) && inst_.design && inst_.design->lip && inst_.design->lip->slide &&
-      prevNote_ >= 0 && prevNote_ != note_ && prevPartial_ > 0) {
+      prevNote_ >= 0 && note_ >= 0 && note_ < 128 && prevNote_ != note_ && prevPartial_ > 0) {
     const NoteInfo* prevI = played(prevNote_);
     const char prevValve = prevI && prevI->holes && prevI->holes[0] && prevI->holes[1] ? prevI->holes[1] : 'o';
     const NoteInfo* cur = played(note_);
@@ -297,6 +302,26 @@ void HornPlayer::applyNote(Attack a) {
       }
     }
   }
+  // Horn upward rip (PJ_HORN_RIP=1, OrchestraReview Brass #10): on a wide upward glide (>= 5 semis)
+  // on the French horn, pace the lip sweep across 150-260 ms so it audibly walks partials 9-15 on
+  // the destination valve series, and damp the arrival pressure spike instead of jumping +10 dB.
+  // 0: prior glide timing and pressure step.
+  static const bool kHornRip = knob("PJ_HORN_RIP", 1) > 0;
+  ripActive_ = false;
+  ripTail_ = 0;
+  if (kHornRip && glide && std::strcmp(inst_.family, "horn") == 0 && prevNote_ >= 0 && note_ - prevNote_ >= 5) {
+    ripActive_ = true;
+    glideDur_ = std::clamp(glideDur_, 0.15, 0.26);
+    horn_.setGlide(0.0);  // (set destination valve combination cleanly so upper partials 9-15 align in one series)
+  }
+  // Tuba low-entry intonation (PJ_TUBA_LOWENTRY=1, OrchestraReview Brass #7): below E2 (MIDI <= 40,
+  // full from C2/36 down to Bb1/34), moderate the initial +150% breath-pressure blast and relax the
+  // initial lip tension slightly so Bb1 locks onto its bore slot within +-20 c by 100 ms instead of
+  // starting +50..+83 c sharp; decays cleanly before 0.4 s so steady held notes are untouched. 0: prior.
+  static const bool kTubaLow = knob("PJ_TUBA_LOWENTRY", 1) > 0;
+  tubaLowW_ = (kTubaLow && a != kSlur && std::strcmp(inst_.family, "tuba") == 0 && note_ <= 42)
+                  ? std::clamp((42.0 - note_) / 6.0, 0.0, 1.0)
+                  : 0.0;
   const char* holes = ov && *ov ? ov : played(note_)->holes;
   // (a trombone: the gesture's number is the slide's own speed: its time x 1 / fingers, where the
   // horn takes the square root of what it is given; slower can be steadier, the note arriving
@@ -535,12 +560,30 @@ void HornPlayer::render(float* out, int n) {
       const double p0 = std::clamp(lp.k * f * fastPow(f / 261.6, 0.45) * low, lp.pressLo, lp.pressHi);
       // The push brings the breath up to a speaking pressure: a loud note's
       // own is most of the way there (pushed as hard, it overblows).
-      const double push = std::clamp((1 + atkPush_) * std::exp(-kDynP_ * (dyn - 0.5)) - 1, 0.0, atkPush_);
-      const double accent = 1 + (0.25 * velAccent_ + push) * std::exp(-sinceOn_ / kAtkT_);
+      const double atkP = atkPush_ * (1.0 - 0.45 * tubaLowW_);
+      const double atkT = kAtkT_ * (1.0 - 0.30 * tubaLowW_);
+      const double push = std::clamp((1 + atkP) * std::exp(-kDynP_ * (dyn - 0.5)) - 1, 0.0, atkP);
+      const double accent = 1 + (0.25 * velAccent_ + push) * std::exp(-sinceOn_ / atkT);
       const double slur = std::exp(-sinceSlur_ / slurLipT_), slurA = std::exp(-sinceSlur_ / slurAirT_);
-      if (blowing_)
+      if (blowing_) {
         lungTarget = p0 * std::exp(kDynP_ * (dyn - 0.5) * (dyn < 0.5 ? 1 - kSoftAir_ : 1)) * pressTrim[note_] * kP_ * pressScale_ * accent *
                      std::max(0.1, 1 + slurAir_ * slurA);
+        if (ripActive_) {
+          if (gliding()) {
+            const double gm = glideMix();
+            // Gentle rip support swell (+10% mid-rip, easing back to 0.92x at arrival so the top partial lands cleanly without a +10 dB spike).
+            lungTarget *= 1.0 + 0.10 * std::sin(M_PI * gm) - 0.08 * gm * gm;
+            ripEndP_ = lungTarget;
+          } else {
+            ripActive_ = false;
+            ripTail_ = 0.06;
+          }
+        } else if (ripTail_ > 0 && ripEndP_ > 0) {
+          const double alpha = std::clamp(ripTail_ / 0.06, 0.0, 1.0);
+          lungTarget = ripEndP_ * alpha + lungTarget * (1.0 - alpha);
+          ripTail_ = std::max(0.0, ripTail_ - bdt);
+        }
+      }
       // The lips: calibrated per note and dynamics; the bend; the ear.
       static const double kPrehear = knob("PJ_BRASS_PREHEAR", 1);
       static const bool kPrehearSlur = knob("PJ_BRASS_PREHEAR_SLUR", 0) > 0;
@@ -634,6 +677,7 @@ void HornPlayer::render(float* out, int n) {
       // ... then they come into the note from a little below: above, the
       // oscillation can stay on the sharp side of a jump in the slot.
       fl *= std::exp(slurLip_ * slur - slurDip_ * (std::exp(-sinceSlur_ / slurDipT_) - slur) * (sinceSlur_ < 1e8));
+      if (tubaLowW_ > 0) fl *= std::exp(-0.025 * tubaLowW_ * std::exp(-sinceOn_ / 0.14));
       e.reed = fl;
       e.lipPress = std::exp(-lp.dynH * kDynH_ * std::max(0.0, dyn - 0.5) - kSoftLips_ * std::max(0.0, 0.5 - dyn));
       // The set through a practised slur: the opening, the lips' firmness, the vowel.
@@ -869,6 +913,23 @@ void HornPlayer::render(float* out, int n) {
       for (int j = 0; j < m; ++j) {
         bellLp_ += k * (out[i + j] - bellLp_);
         out[i + j] += g * (out[i + j] - bellLp_);
+      }
+    }
+    // Trombone low-register (C2..E2) and top F5 voicing (PJ_TROMBONE_ENDS=1, OrchestraReview Brass #9):
+    // C2..E2 fell 25 dBA under F3..C4 past the key-row's +10 dB floor at E2, and F5 (12th partial)
+    // dropped >3 dB under E5; smooth gain trim brings C2..E2 up (+10..+2 dB) and F5 up (+3 dB),
+    // leaving F2..E5 (MIDI 41..76) at 0 dB and calibration/pitch untouched; 0 restores prior.
+    if (horn_.hasSlide()) {
+      static const bool kTbEnds = knob("PJ_TROMBONE_ENDS", 1) > 0;
+      double targetGain = 1.0;
+      if (kTbEnds && note_ >= 0) {
+        if (note_ < 41) targetGain = fastPow(10.0, (2.0 * (41 - note_)) / 20.0);  // E2 +2 .. C2 +10 dB
+        else if (note_ >= 77) targetGain = fastPow(10.0, 3.0 / 20.0);             // F5 +3 dB
+      }
+      tbEndGain_ += (1 - std::exp(-bdt / 0.01)) * (targetGain - tbEndGain_);
+      if (std::fabs(tbEndGain_ - 1.0) > 1e-4) {
+        const float tg = float(tbEndGain_);
+        for (int j = 0; j < m; ++j) out[i + j] *= tg;
       }
     }
     if (airIn_.on()) for (int j = 0; j < m; ++j) out[i + j] += airIn_.sample();

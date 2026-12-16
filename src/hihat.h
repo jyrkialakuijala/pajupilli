@@ -140,7 +140,7 @@ class HiHat {
   float prev_[2] = {}, hp_[2] = {}, hpIn_[2] = {};
   Rng rng_{streamSeed(Stream::kHihatNoise)};
   float side_ = 0;
-  bool asleep_ = true;
+  bool asleep_ = true, resetting_ = false;
   int quiet_ = 0;
 };
 

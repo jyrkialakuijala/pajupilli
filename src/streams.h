@@ -282,6 +282,7 @@ enum class Stream : uint16_t {
   kChoirPlayer = 272,  // choir.h / choir.cc SingerPlayer::seed (by the voice; was (9157 << 32) | s)
   kCymbalPlayer = 273,  // cymbal.h CymbalPlayer::seed (by the voice; was (52361 << 32) | s)
   kBowSeatNote = 274,  // bassinst.cc BowPlayer per-note seat intonation draw (by seat, key, note count; PJ_SEAT_NOTE_EAR)
+  kMbiraTuning = 275,  // modalinst.cc Mbira per-instrument Nyamaropa non-equal tuning spread (PJ_MBIRA_NYAMAROPA)
 };
 
 }  // namespace pajupilli

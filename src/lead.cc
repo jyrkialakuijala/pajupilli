@@ -380,6 +380,19 @@ const LeadPatch kPatches[] = {
     [] { LeadPatch p{"pad-sweep"}; p.saw = 0.8; p.second = 0.8; p.detune = 0.1; p.phaser = 1; p.phaserRate = 0.12;
          p.ampA = 0.3; p.ampD = 2; p.ampS = 0.9; p.cutoff = -10; p.fltEnv = 1.4; p.fltA = 2.5; p.fltD = 3; p.fltS = 0.6;
          p.resScale = 0.85; p.relMul = 2.5; return p; }(),
+    // 303-style acid synth bass (OrchestraReview Electric/Electronic #6, PJ_SYNTH_303=1): single saw (or
+    // square via PJ_303_WAVE=square) through a squelchy diode-ladder filter (high-pass feedback preserves
+    // bass while resonating hard), accent (vel >= 100) boosting cutoff + VCA + snapping decay, slide strictly
+    // on overlapping/tied notes (~55 ms RC glide without retriggering envelopes).
+    [] { LeadPatch p{"acid-bass"};
+         const char* w = std::getenv("PJ_303_WAVE");
+         const bool sq = w && (std::strcmp(w, "square") == 0 || std::strcmp(w, "pulse") == 0);
+         p.saw = sq ? 0.0 : 1.0; p.pulse = sq ? 1.0 : 0.0; p.pw = 0.5;
+         p.drive = 0.35; p.diode = knob("PJ_SYNTH_303", 1) > 0 ? 1.0 : 0.0;
+         p.glide = 0.055; p.accent = 2.0; p.velBal = true;
+         p.ampA = 0.001; p.ampD = 0.45; p.ampS = 0.30; p.relMul = 0.22;
+         p.cutoff = -15; p.velCut = 16; p.fltEnv = 2.2; p.fltA = 0.0015; p.fltD = 0.22; p.fltS = 0.04;
+         p.resScale = 1.55; return p; }(),
 };
 constexpr int kNumPatches = int(sizeof(kPatches) / sizeof(kPatches[0]));
 
@@ -420,6 +433,7 @@ extern const Instrument kLeads[] = {
     {"pad-halo", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
     {"pad-sweep", 0, 24, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "pad"},
     {"fx-crystal", 0, 48, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "fx"},
+    {"acid-bass", 0, 20, 72, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kCircuit, &kLeadSawDesign, "bass"},
 };
 extern const int kNumLeads = int(sizeof(kLeads) / sizeof(kLeads[0]));
 
@@ -722,10 +736,10 @@ void Lead::resetAir() {
   bellRaw_ = bellGain_ = lvOff_ = 0;
   std::fill(y_, y_ + 4, 0.0);
   std::fill(w_, w_ + 4, 0.0);
-  y4Prev_ = 0;
+  y4Prev_ = fbLp_ = 0;
   std::fill(yR_, yR_ + 4, 0.0);
   std::fill(wR_, wR_ + 4, 0.0);
-  y4PrevR_ = 0;
+  y4PrevR_ = fbLpR_ = 0;
   jack_ = jackS_ = 0;
   side_.clear();
   if (!simple_) {
@@ -1893,28 +1907,54 @@ float Lead::sample() {
     std::copy(y_, y_ + 4, yR_);
     std::copy(w_, w_ + 4, wR_);
     y4PrevR_ = y4Prev_;
+    fbLpR_ = fbLp_;
     stereo_ = true;
   }
   // (The state and the block's constants in locals: the stores to y_ and w_ would otherwise
   // make every one of them be read again; one reciprocal of VT for the ten tanh.)
-  auto ladder = [&](const double x, double* y_, double* w_, double& y4Prev_, const int steps) {
-    const double ivt = 2 / vt2_, isk = ivt * (64 / M_LN2), lim = 19 * vt2_, vg = vt2_ * g_, r4 = 4 * res_;
+  const bool diode = patch_->diode > 0;
+  const double hpA = diode ? 1 - std::exp(-2 * M_PI * 120.0 / (os_ > 1 ? fs_ * os_ : 2 * fs_)) : 0.0;
+  auto ladder = [&](const double x, double* y_, double* w_, double& y4Prev_, double& fbLp_, const int steps) {
+    const double ivt = 2 / vt2_, isk = ivt * (64 / M_LN2), lim = 19 * vt2_, vg = vt2_ * g_;
     const double o0 = ka * vo[0], o1 = ka * vo[1], o2 = ka * vo[2], o3 = ka * vo[3], o4 = ka * vo[4];
     double y0 = y_[0], y1 = y_[1], y2 = y_[2], y3 = y_[3], w0 = w_[0], w1 = w_[1], w2 = w_[2], w3 = w_[3];
     double yp = y4Prev_;
-    for (int k = 0; k < steps; ++k) {
-      const double fb = 0.5 * (y3 + yp);
-      yp = y3;
-      // (Each differential pair with its offset: its tanh not centred: even harmonics.)
-      const double in = ladderTanh(x - r4 * fb + o0, lim, ivt, isk);
-      y0 += vg * (in - w0);
-      w0 = ladderTanh(y0 + o1, lim, ivt, isk);
-      y1 += vg * (w0 - w1);
-      w1 = ladderTanh(y1 + o2, lim, ivt, isk);
-      y2 += vg * (w1 - w2);
-      w2 = ladderTanh(y2 + o3, lim, ivt, isk);
-      y3 += vg * (w2 - w3);
-      w3 = ladderTanh(y3 + o4, lim, ivt, isk);
+    if (!diode) {
+      const double r4 = 4 * res_;
+      for (int k = 0; k < steps; ++k) {
+        const double fb = 0.5 * (y3 + yp);
+        yp = y3;
+        // (Each differential pair with its offset: its tanh not centred: even harmonics.)
+        const double in = ladderTanh(x - r4 * fb + o0, lim, ivt, isk);
+        y0 += vg * (in - w0);
+        w0 = ladderTanh(y0 + o1, lim, ivt, isk);
+        y1 += vg * (w0 - w1);
+        w1 = ladderTanh(y1 + o2, lim, ivt, isk);
+        y2 += vg * (w1 - w2);
+        w2 = ladderTanh(y2 + o3, lim, ivt, isk);
+        y3 += vg * (w2 - w3);
+        w3 = ladderTanh(y3 + o4, lim, ivt, isk);
+      }
+    } else {
+      const double vg0 = vt2_ * std::min(0.85, 1.8 * g_);
+      const double r4 = std::min(4.6, 4.4 * res_);
+      double flp = fbLp_;
+      for (int k = 0; k < steps; ++k) {
+        const double fbRaw = 0.5 * (y3 + yp);
+        yp = y3;
+        flp += hpA * (fbRaw - flp);
+        const double fb = fbRaw - flp;  // (303 high-pass coupling in feedback preserves low end while squelching)
+        const double in = ladderTanh(x - r4 * fb + o0, lim, ivt, isk);
+        y0 += vg0 * (in - w0);
+        w0 = ladderTanh(y0 + o1, lim, ivt, isk);
+        y1 += vg * (w0 - w1);
+        w1 = ladderTanh(y1 + o2, lim, ivt, isk);
+        y2 += vg * (w1 - w2);
+        w2 = ladderTanh(y2 + o3, lim, ivt, isk);
+        y3 += vg * (w2 - w3);
+        w3 = ladderTanh(y3 + o4, lim, ivt, isk);
+      }
+      fbLp_ = flp;
     }
     y_[0] = y0; y_[1] = y1; y_[2] = y2; y_[3] = y3;
     w_[0] = w0; w_[1] = w1; w_[2] = w2; w_[3] = w3;
@@ -1933,8 +1973,8 @@ float Lead::sample() {
     coreStep(saw);
     const double x = (simple_ ? (saw - mid) : sound(saw)) * kInX + testDp_;  // (tests: a drive into the ladder)
     testDp_ = 0;
-    ladder(x, y_, w_, y4Prev_, 2);
-    if (twins) ladder(xR_ * kIn, yR_, wR_, y4PrevR_, 2);
+    ladder(x, y_, w_, y4Prev_, fbLp_, 2);
+    if (twins) ladder(xR_ * kIn, yR_, wR_, y4PrevR_, fbLpR_, 2);
     y3 = y_[3];
     if (bellOn) bellRaw_ = bellSine();
   } else {
@@ -1944,7 +1984,7 @@ float Lead::sample() {
       coreStep(saw);
       const double x = (simple_ ? (saw - mid) : sound(saw)) * kInX + testDp_;
       testDp_ = 0;
-      ladder(x, y_, w_, y4Prev_, 1);
+      ladder(x, y_, w_, y4Prev_, fbLp_, 1);
       dec_.put(y_[3]);
       if (bellOn) decB_.put(bellSine());
     }
@@ -2429,7 +2469,10 @@ void LeadPlayer::noteOn(int midi, int velocity) {
   // (The pads have no portamento: a glide gesture is a plain slur there.)
   const bool pad = std::strcmp(lead_.instrument().family, "pad") == 0 || std::strcmp(lead_.instrument().family, "fx") == 0;
   const bool slide = lead_.patch().accent > 0 && legato;
-  glideTau_ = art == kArtGlide && !pad ? std::max(0.02, glideDur_ / 2.5) : (art == kArtSlur || slide) ? lead_.patch().glide : 0;
+  const bool acidOnlyOverlap = lead_.patch().accent >= 2.0;
+  glideTau_ = art == kArtGlide && !pad ? std::max(0.02, glideDur_ / 2.5)
+              : acidOnlyOverlap        ? (slide ? lead_.patch().glide : 0)
+              : (art == kArtSlur || slide) ? lead_.patch().glide : 0;
   if (portaFrom_ >= 0 && !pad) {  // (the file's portamento: the CV from the last key, its lag by the interval)
     const double dur = std::abs(midi - portaFrom_) / 12.0 * portaRate_;
     cv_ = portaFrom_ + keyCents(portaFrom_) / 100 + 2 * roll_;
@@ -2498,9 +2541,10 @@ void LeadPlayer::render(float* out, int n) {
     // Envelopes: hardness shortens the attack; the release knob sets the release.
     const double hard = std::max(0.3, hardness_);
     const LeadPatch& P = lead_.patch();
+    const bool acidAcc = P.accent >= 2.0 && velAmt_ >= 99.5 / 127.0;
     // (a file's attack and release times, CC 73 and 72: x ctlAtk_, x ctlRel_)
     amp_.step(gate_, P.ampA / hard * ctlAtk_, P.ampD, P.ampS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_), bdt);
-    flt_.step(gate_, P.fltA / hard * ctlAtk_, P.fltD, P.fltS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_), bdt);
+    flt_.step(gate_, P.fltA / hard * ctlAtk_, acidAcc ? P.fltD * 0.5 : P.fltD, P.fltS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_), bdt);
     // Vibrato: the voice's own LFO on the CV (in the circuit). None at the
     // attack; after the note's delay it comes in along the note's own path:
     // the depth rising (a smoothstep to a random power), the rate usually
@@ -2544,10 +2588,11 @@ void LeadPlayer::render(float* out, int n) {
       const double velCut = kVelBal && P.velBal ? std::max(P.velCut, 22.0) : P.velCut;
       c.cutoff = 69 + 0.5 * (cv_ - 69) + knobSemis + formantNow_ + P.cutoff + kVelCut * velCut * (velAmt_ - 0.6) +
                  kFltEnv_ * P.fltEnv * flt_.v * velAmt_ * velAmt_ + ctlCut_ + lineCut;
-      if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.cutoff += 8.0 * flt_.v;
+      if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.cutoff += (P.accent >= 2.0 ? 16.0 : 8.0) * flt_.v;
       // The resonance: the knob, and the key's speed: a fast key rings more
       // (the knob's reading moved by up to +-0.2 around a mezzo key).
-      c.res = resonance(air_ + ctlRes_ + 0.4 * (velAmt_ - 0.5)) * P.resScale;
+      c.res = resonance(air_ + ctlRes_ + 0.4 * (velAmt_ - 0.5) + (acidAcc ? 0.10 : 0.0)) * P.resScale;
+      if (P.diode > 0) c.res = std::min(c.res, 0.96);
     }
     // (The drum synths (GM 118, 119; the MIDI player's toms and snares): the
     // key's speed sets the level as a struck drum's does, ~velocity^1.6, the
@@ -2560,7 +2605,7 @@ void LeadPlayer::render(float* out, int n) {
                      : (kVelBal && P.velBal) ? 0.28 + 0.72 * velAmt_
                                              : 0.6 + 0.4 * velAmt_;
     c.peak = (0.4 + 0.6 * dyn) * vca;
-    if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.peak *= 1.45;
+    if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.peak *= P.accent >= 2.0 ? 1.55 : 1.45;
     c.level = amp_.v * c.peak;
     fltPeak_ = std::max(fltPeak_, flt_.v);
     c.fltOpen = fltPeak_;  // (as far as this note's filter has opened: the phaser stays in as it settles)

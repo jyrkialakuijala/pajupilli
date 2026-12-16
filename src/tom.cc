@@ -405,15 +405,17 @@ void Tom::reset() {
   res_.reset();
   air_.leak = 0;
   for (Stick& s : st_) {
-    s.on = s.pend = false;
-    s.zs = 1; s.vs = 0;
+    s.on = s.pend = s.hit = false;
+    s.zs = 1; s.vs = 0; s.x = 0;
     s.age = 0;
   }
   dT_ = -1;
   brush_->rest(0);
+  pOutB_ = pOutR_ = 0;
   prev_[0] = prev_[1] = 0;
   hpC_ = lastC_ = 0;
   lastSpeed_ = 1.5;
+  quiet_ = 0;
   asleep_ = true;
 }
 
@@ -545,6 +547,8 @@ float TomModel::strip(float x, int c) {
 void TomModel::resetAir() {
   Tube::resetAir();
   tom_.reset();
+  std::fill(delay_.begin(), delay_.end(), 0.0f);
+  delayPos_ = 0;
   for (int c = 0; c < 2; ++c) ex_[c][0] = ex_[c][1] = ey_[c][0] = ey_[c][1] = 0;
 }
 

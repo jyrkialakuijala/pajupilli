@@ -946,9 +946,13 @@ void Piano::build() {
       const double EA = kE * M_PI * std::sqrt(d4) / 4;
       // (PJ_PIANO_GLIDEBASS: the wound bass's rise x this, up to E2, back to 1 by C4: the core's
       // stretch alone gives E1 under 3 cents at ff, a concert grand's is put at +6 to +12.)
-      static const double kBass = knob("PJ_PIANO_GLIDEBASS", 3);
+      // (PJ_PIANO_GLIDE_REAL=1, OrchestraReview Keyboards #5: keep ff tension glide within ~2-5 c
+      // on grand and upright bass/tenor instead of +12..+16 c; 0 restores the prior 3x bass rise.)
+      static const bool kGlideReal = knob("PJ_PIANO_GLIDE_REAL", 1) > 0;
+      static const double kBass = knob("PJ_PIANO_GLIDEBASS", kGlideReal ? 1.35 : 3.0);
       const double bass = fastPow(d_.glideBass > 0 ? d_.glideBass : kBass, std::clamp((60 - (st.key + 21)) / 20.0, 0.0, 1.0));
-      st.glideK = float(d_.glide * bass * EA * M_PI * M_PI / (4 * s.len * s.len) / 2 / (2 * s.tension));
+      const double glideScale = kGlideReal ? 0.55 : 1.0;
+      st.glideK = float(glideScale * d_.glide * bass * EA * M_PI * M_PI / (4 * s.len * s.len) / 2 / (2 * s.tension));
     }
     st.nl = 0;
     if (d_.longShare > 0 && s.B > 0) {
@@ -1808,7 +1812,19 @@ void Piano::strike(int key, double speed) {
     static const double kUnaNap = knob("PJ_UNA_NAP", 1.8);
     const double unaUp = std::clamp((key + 21 - 69) / 18.0, 0.0, 1.0);  // (less up the treble, where the blow lasts half a period)
     const double unaNap = 1 + (kUnaNap - 1) * (1 - 0.9 * unaUp) * std::min(1.0, 1.5 * una_);
-    k.napPack = float(unaNap * d_.napPack * std::exp((1 - a1) * std::log(kSoft) + a2 * std::log(kHard) + mid + brill));
+    // (PJ_PIANO_MIDBRIGHT=1, OrchestraReview Keyboards #2: prevent the C5 kMid (0.3) fade-out from
+    // thickening the nap toward kHard (0.5) at ff, and continue packing the middle-register nap
+    // onto the hard core from 3.5 to 7.0 m/s so C4-C5 keep brightening past v110; 0 restores prior.)
+    static const bool kMidBright = knob("PJ_PIANO_MIDBRIGHT", 1) > 0;
+    double hardTerm = a2 * std::log(kHard) + mid;
+    if (kMidBright) {
+      const double c5Floor = place * from * std::log(std::min(kMid, kHard));
+      if (hardTerm > c5Floor && a2 > 0) hardTerm = std::min(hardTerm, c5Floor + (1 - from) * (hardTerm - c5Floor));
+      const double ff = speed > 3.5 ? std::clamp(std::log(speed / 3.5) / std::log(7.0 / 3.5), 0.0, 1.0) : 0.0;
+      const double midReg = std::clamp((key + 21 - 48) / 5.0, 0.0, 1.0) * std::clamp((84 - (key + 21)) / 7.0, 0.0, 1.0);
+      hardTerm += ff * midReg * std::log(0.45);
+    }
+    k.napPack = float(unaNap * d_.napPack * std::exp((1 - a1) * std::log(kSoft) + hardTerm + brill));
   }
   if (d_.vowelDb > 0 && speed > 0)
     for (int j = 0; j < k.ns; ++j) blowVowel(speed, d_.vowelDb, k.f1, k.B, str_[k.s0 + j].n, key + 21, vw_ + str_[k.s0 + j].off);
@@ -2412,7 +2428,11 @@ void Piano::hammer(Key& k) {
     if (s.tack <= 0) continue;
     if (!touching[j] && s.dPrev > 0 && k.vh > 0) {
       s.tickLeft = std::max(2, int(d_.tackTime / dt_ + 0.5));
-      s.tickAmp = std::min(s.tack * k.vh, 4 * s.tack);  // (capped: the head gives at a hard blow)
+      // (PJ_HONKY_VELBRIGHT=1, OrchestraReview Keyboards #6: scale the tack impulse nonlinearly with
+      // hammer speed so pp barely kisses the metal while ff slams it, keeping centroid rising with velocity.)
+      static const bool kHonkyVb = knob("PJ_HONKY_VELBRIGHT", 1) > 0;
+      s.tickAmp = kHonkyVb ? std::min(s.tack * 2.0f * fastPow(k.vh / 2.0f, 1.55f), 10.0f * s.tack)
+                           : std::min(s.tack * k.vh, 4 * s.tack);  // (capped: the head gives at a hard blow)
       s.tickN = s.tickLeft;
     }
     if (s.tickLeft > 0) {

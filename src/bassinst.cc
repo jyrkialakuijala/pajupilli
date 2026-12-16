@@ -160,9 +160,11 @@ extern const Instrument kPlucked[] = {
     {"music-box", 0, 36, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "music box"},
     // The classical guitar (src/guitar.cc): E2 .. B5; notes outside are moved in by octaves.
     {"nylon-guitar", 0, 28, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "guitar"},
+    {"flamenco-guitar", 0, 28, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "guitar"},
     {"clean-guitar", 0, 28, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "guitar"},
     // The steel-string acoustic (GM 26; src/guitar.cc steelGuitar()): a dreadnought, flatpicked.
     {"steel-guitar", 0, 28, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "guitar"},
+    {"slide-guitar", 0, 28, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "guitar"},
     // The jazz guitar (GM 27; src/guitar.cc jazzGuitar(), src/jazzguitar.cc): an laminated archtop, flatwounds, into a
     // clean jazz amp; E2 .. C6 (notes outside folded in by octaves).
     {"jazz-guitar", 0, 28, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "guitar"},

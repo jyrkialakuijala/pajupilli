@@ -34,6 +34,7 @@
 // band-pass follows the playing's loudness).
 #pragma once
 
+#include <algorithm>
 #include <vector>
 
 #include "performer.h"
@@ -123,10 +124,13 @@ class ClaviPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  // CC 67 (soft pedal) / MusicXML mute slides the mechanical yarn mute bar (0..1; PJ_CLAV_CC_MUTE).
+  void setMute(double x) override { muteCtl_ = std::clamp(x, 0.0, 1.0); }
   void seed(unsigned) override {}
 
  private:
   ClaviModel& m_;
+  double muteCtl_ = 0;
   bool keyDown_[ClaviModel::kKeys] = {};
   // (a key the hold keeps down, struck again: the tangent let go, the new stroke this much later, s;
   // its speed)

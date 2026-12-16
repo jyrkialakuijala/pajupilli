@@ -801,6 +801,22 @@ GuitarAmp::GuitarAmp(double fs, const Preset& p) : fs_(fs), fsOs_(fs * std::max(
     const Eq e[7] = {{1, 48, 1.0, 0}, {1, 35, 0.6, 0}, {2, 500, 1.4, -2}, {2, 1800, 2.0, 2.5}, {0, 2600, 0.8, 0}, {3, 3800, 0.9, 12}, {0, 14000, 0.7, 0}};
     for (int i = phys ? 2 : 0; i < 7; ++i) cab_[nCab_++] = eq(e[i], fs);
   }
+  // Guitar paper-cone breakup (PJ_AMP_CONE_BREAKUP=1, OrchestraReview Guitars #10, Amplification.md 7.1):
+  // when a 12" paper cone is driven hard (2x12 open back or 4x12 25 W British), standing bending waves
+  // radiate level-dependent odd+even harmonics in 3-5 kHz before the cabinet's >5 kHz roll-off; zero
+  // linear gain at small signal (response() unchanged) and exact zero DC (bandpass).
+  if (!bass_ && p.cabinet <= 1) {
+    const double cb = knob("PJ_AMP_CONE_BREAKUP", 1.0);
+    if (cb > 0) {
+      coneBreak_ = (p.cabinet == 0 ? 0.28 : 0.18) * cb;
+      const double w = 2 * kPi * std::min(3700.0, 0.45 * fs) / fs, al = std::sin(w) / (2 * 1.5), a0 = 1 + al;
+      coneBp_.b0 = al / a0;
+      coneBp_.b1 = 0;
+      coneBp_.b2 = -al / a0;
+      coneBp_.a1 = -2 * std::cos(w) / a0;
+      coneBp_.a2 = (1 - al) / a0;
+    }
+  }
   if (phys) {
     spk_.reset(new BassSpeaker(fs, p.spk));
     const double mk = knob("PJ_AMP_MICRO", 1.0);
@@ -1470,6 +1486,7 @@ void GuitarAmp::reset() {
   input_.z1 = input_.z2 = 0;
   for (Biquad& b : cab_) b.z1 = b.z2 = 0;
   for (Biquad& b : post_) b.z1 = b.z2 = 0;
+  coneBp_.z1 = coneBp_.z2 = 0;
   for (int i = 0; i < 4; ++i) up_[i].z1 = up_[i].z2 = down_[i].z1 = down_[i].z2 = 0;
   for (int i = 0; i < kMaxStages; ++i) {
     Tube& t = t_[i];
@@ -1555,6 +1572,15 @@ float GuitarAmp::process(float emf) {
   if (spk_) {
     coneLast_ = spk_->run(x / p_.clip);
     x = coil_.run(coneLast_);
+  }
+  if (coneBreak_ > 0) {
+    // Purely nonlinear cone-edge breakup: O(u^3) near zero (linear gain 0), zero-DC bandpass @ 3.7 kHz
+    // placed ahead of cab_ so the cabinet's 5-7 kHz roll-off keeps 5-10 kHz free of harshness.
+    static const double kBiasT = std::tanh(0.4), kBiasS = 3.0 / (std::cosh(0.4) * std::cosh(0.4));
+    const double u = std::clamp(x / p_.clip, -3.0, 3.0);
+    const double s1 = fastTanh(4.5 * u) - 4.5 * u;
+    const double s2 = fastTanh(3.0 * u + 0.4) - kBiasT - kBiasS * u;
+    x += coneBreak_ * p_.clip * coneBp_.run(0.18 * (s1 + 0.6 * s2));
   }
   for (int i = 0; i < nCab_; ++i) x = cab_[i].run(x);
   if (strip_ && !bass_) return float(strip(x / p_.clip));

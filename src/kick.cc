@@ -340,10 +340,14 @@ void Kick::reset() {
   air_.leak = 0;
   active_ = false;
   pend_ = false;
+  touch_ = hit_ = left_ = false;
+  lastF_ = 0;
+  pOutB_ = pOutR_ = 0;
   gN_ = 0;
   zb_ = 1; vb_ = 0;
   prev_[0] = prev_[1] = 0;
   hpC_ = lastC_ = 0;
+  quiet_ = 0;
   asleep_ = true;
 }
 
@@ -462,6 +466,8 @@ KickModel::KickModel(const Instrument& inst)
 void KickModel::resetAir() {
   Tube::resetAir();
   kick_.reset();
+  std::fill(delay_.begin(), delay_.end(), 0.0f);
+  delayPos_ = 0;
 }
 
 const float* KickModel::takeSide(int n) {

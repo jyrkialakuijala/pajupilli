@@ -283,8 +283,9 @@ class GuitarAmp {
   void gate(double x);     // the gate's detector, at the base rate
   double fs_, fsOs_;
   Preset p_;
-  Biquad input_, cab_[10], up_[4], down_[4], post_[2];
+  Biquad input_, cab_[10], up_[4], down_[4], post_[2], coneBp_;
   int nCab_ = 0, nPost_ = 0;
+  double coneBreak_ = 0;  // (PJ_AMP_CONE_BREAKUP: guitar paper-cone nonlinear breakup gain; 0 off)
   Tube t_[kMaxStages];
   OnePole pot_, hpOut_, inHp_;
   Biquad wahRes_;

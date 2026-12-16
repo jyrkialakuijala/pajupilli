@@ -158,9 +158,11 @@ bool planJoinsFor(const Instrument& w) {
 // dB an octave a wind grows by itself going up (a chromatic scale at one level, K-weighted).
 double lineSlope(const Instrument& w) {
   static const struct { const char* n; double s; } k[] = {
-      {"trumpet", 5.0}, {"muted-trumpet", 5.0}, {"trombone", 5.8}, {"tuba", 5.4}, {"horn", 2.8}, {"brass-section", 6.9}, {"soprano-sax", 1.5},
-      {"alto-sax", 3.6}, {"tenor-sax", 1.7}, {"baritone-sax", 2.6}, {"oboe", 2.7}, {"english-horn", 2.2}, {"clarinet", 1.7}, {"piccolo", 2.9},
-      {"flute", 2.8}, {"baroque-flute", 2.8}, {"panflute", 3.8}, {"shakuhachi", 3.2}, {"whistle", 2.8}, {"ocarina", 4.4}};
+      {"trumpet", 5.0}, {"rotary-trumpet", 5.0}, {"rotary-trumpet-c", 5.0}, {"muted-trumpet", 5.0}, {"trombone", 5.8}, {"tuba", 5.4}, {"f-tuba", 5.4}, {"horn", 2.8}, {"double-horn", 2.8}, {"brass-section", 6.9}, {"soprano-sax", 1.5},
+      {"alto-sax", 3.6}, {"tenor-sax", 1.7}, {"baritone-sax", 2.6}, {"oboe", 2.7}, {"wiener-oboe", 2.7}, {"baroque-oboe", 2.7}, {"english-horn", 2.2},
+      {"clarinet", 1.7}, {"clarinet-a", 1.7}, {"oehler-clarinet", 1.7}, {"eb-clarinet", 1.7}, {"bass-clarinet", 1.7}, {"piccolo", 2.9},
+      {"flute", 2.8}, {"baroque-flute", 2.8}, {"panflute", 3.8}, {"shakuhachi", 3.2},
+      {"whistle", 2.8}, {"whistle-c", 2.8}, {"low-whistle", 2.8}, {"ocarina", 4.4}};
   for (const auto& x : k) if (std::strcmp(x.n, w.name) == 0) return x.s;
   return 0;
 }
@@ -185,7 +187,7 @@ LineMeans lineMeans(const Instrument& w, double lv, int key) {
   if (brassSectionInstrument(w)) return {0.2 * x, (kDb - 4.5) * x};
   // The winds: more breath than a fader's player, for the colour; the rest as their loudness.
   static const struct { const char* n; double share, even; } kW[] = {
-      {"trumpet", 0.45, 1}, {"trombone", 0.45, 1}, {"muted-trumpet", 0.8, 1}, {"clarinet", 0.45, 1}, {"shakuhachi", 1, 0.5},
+      {"trumpet", 0.45, 1}, {"rotary-trumpet", 0.45, 1}, {"rotary-trumpet-c", 0.45, 1}, {"trombone", 0.45, 1}, {"muted-trumpet", 0.8, 1}, {"clarinet", 0.45, 1}, {"clarinet-a", 0.45, 1}, {"oehler-clarinet", 0.45, 1}, {"eb-clarinet", 0.45, 1}, {"bass-clarinet", 0.45, 1}, {"shakuhachi", 1, 0.5},
       // (the recorders: their breath does not move their level (their maps flat, 2026-12-03), so the line is
       // their gain; their keys kept as they are, every note equally loud as heard (approved 2026-12-02), not
       // evened by the K-weighted map)
@@ -595,8 +597,40 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
       // program the file does not use, as the recorders' are (gRecorderSlot). The panel, 2026-12-11: "an
       // instrument that cannot be named from a file does not exist for users". PJ_NAMED_INST=0: not.)
       if (knob("PJ_NAMED_INST", 1) > 0) {
-        static const struct { const char* inst; std::initializer_list<const char*> words; } kNamed[] = {
-            {"duduk", {"duduk", "dudukh", "tsiranapogh", "balaban", "mey"}},
+        static const struct { const char* inst; std::initializer_list<const char*> words; std::initializer_list<const char*> phrases; } kNamed[] = {
+            {"duduk", {"duduk", "dudukh", "tsiranapogh", "balaban", "mey"}, {}},
+            {"clarinet-a", {}, {"clarinet in a", "a clarinet", "klarinette in a"}},
+            {"oehler-clarinet", {"oehler"}, {"german clarinet", "oehler clarinet"}},
+            {"eb-clarinet", {"requinto"}, {"eb clarinet", "e-flat clarinet", "es-klarinette", "piccolo clarinet"}},
+            {"bass-clarinet", {"bassklarinette"}, {"bass clarinet", "clarinette basse", "clarinetto basso"}},
+            {"wiener-oboe", {}, {"wiener oboe", "viennese oboe"}},
+            {"baroque-oboe", {}, {"baroque oboe", "oboe da caccia", "oboe d'amore"}},
+            {"french-bassoon", {"basson"}, {"french bassoon"}},
+            {"contrabassoon", {"contrabassoon", "kontrafagott", "contrebasson", "controfagotto"}, {"contra bassoon"}},
+            {"rotary-trumpet", {}, {"rotary trumpet", "german trumpet", "bb rotary"}},
+            {"rotary-trumpet-c", {}, {"c trumpet", "trumpet in c", "trompete in c"}},
+            {"double-horn", {}, {"double horn", "f/bb horn", "alexander horn"}},
+            {"f-tuba", {}, {"f tuba", "tuba in f", "bass tuba"}},
+            {"mbira", {"mbira", "dzavadzimu"}, {"mbira dzavadzimu"}},
+            {"flamenco-guitar", {}, {"flamenco guitar", "guitarra flamenca"}},
+            {"slide-guitar", {"bottleneck", "dobro"}, {"slide guitar", "resonator guitar"}},
+            {"whistle-c", {}, {"whistle in c", "c whistle", "tin whistle in c"}},
+            {"low-whistle", {}, {"low whistle", "low d whistle"}},
+            {"acid-bass", {"303", "tb303", "acidbass"}, {"tb-303", "acid bass"}},
+        };
+        auto hasPhrase = [&](int tr, std::initializer_list<const char*> list) {
+          if (tr < 0 || tr >= int(song->trackName.size())) return false;
+          std::string lo;
+          for (unsigned char c : song->trackName[tr]) lo.push_back(char(std::tolower(c)));
+          for (const char* p : list) {
+            const size_t len = std::strlen(p);
+            for (size_t pos = lo.find(p); pos != std::string::npos; pos = lo.find(p, pos + 1)) {
+              const bool leftOk = pos == 0 || !std::isalpha(static_cast<unsigned char>(lo[pos - 1]));
+              const bool rightOk = pos + len == lo.size() || !std::isalpha(static_cast<unsigned char>(lo[pos + len]));
+              if (leftOk && rightOk) return true;
+            }
+          }
+          return false;
         };
         bool used[128] = {};
         for (const Raw& r : raw)
@@ -605,7 +639,7 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
           const Instrument* in = findInstrument(nm.inst);
           if (!in) continue;
           for (int tr = 0; tr < ntr; ++tr) {
-            if (!named(tr, nm.words)) continue;
+            if (!named(tr, nm.words) && !hasPhrase(tr, nm.phrases)) continue;
             int ch = -1;
             for (const Raw& r : raw)
               if (r.track == tr && (r.s & 0xf0) == 0x90 && r.b > 0 && (r.s & 15) != 9) { ch = r.s & 15; break; }

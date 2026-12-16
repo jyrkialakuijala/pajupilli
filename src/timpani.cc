@@ -307,6 +307,12 @@ void Kettle::rebase() {
 
 void Kettle::reset() {
   head_->reset();
+  for (Mallet& ml : mallet_) {
+    ml.on = false;
+    ml.lastX = 0;
+  }
+  glideLen_ = 0;
+  quiet_ = 0;
   rebase();
 }
 
@@ -543,6 +549,7 @@ void TimpaniPlayer::strike(int d, double speed, double r, double theta, double h
   Kettle& k = m_.kettle(d);
   k.damp(false);
   handOn_[d] = false;
+  holdDamp_[d] = false;
   dampAt_[d] = -1;
   k.stroke(speed, r, theta, hard);
   lastStroke_[d] = now_;
@@ -633,14 +640,29 @@ void TimpaniPlayer::noteOn(int midi, int velocity) {
   lastStroke_[d] = now_;
   onAt_[midi] = now_;
   drumOf_[midi] = d;
-  // A held key's roll: with the mod wheel up at once; or, with PJ_TIMP_ROLL, after 0.6 s held.
-  static const bool kHeldRoll = knob("PJ_TIMP_ROLL", 0) > 0;
-  if (flutter_ > 0.05 || kHeldRoll) {
+  // A held key's roll: with the mod wheel (CC 1) or flutter up at once; or, with PJ_TIMP_ROLL, after 0.6 s held.
+  // (PJ_TIMP_MODROLL=1: answer MIDI CC 1 modWheel_ as well as flutter_; 0: flutter_ only, as before.)
+  static const bool kHeldRoll = knob("PJ_TIMP_ROLL", 0) > 0, kModRoll = knob("PJ_TIMP_MODROLL", 1) > 0;
+  const double wheelCtl = std::max(flutter_, kModRoll ? modWheel_ : 0.0);
+  if (wheelCtl > 0.05 || kHeldRoll) {
     rollKey_[d] = midi;
     rollVel_[d] = velocity;
-    rollNext_[d] = now_ + (flutter_ > 0.05 ? 1 / rollRate(d) : 0.6);
+    rollNext_[d] = now_ + (wheelCtl > 0.05 ? 1 / rollRate(d) : 0.6);
   } else {
     rollKey_[d] = -1;
+  }
+}
+
+void TimpaniPlayer::setHold(bool h) {
+  hold_ = h;
+  if (h) return;
+  static const bool kHoldDamp = knob("PJ_TIMP_HOLD_DAMP", 1) > 0;
+  if (!kHoldDamp) return;
+  for (int d = 0; d < m_.kettles(); ++d) {
+    if (holdDamp_[d]) {
+      holdDamp_[d] = false;
+      dampAt_[d] = now_ + 0.15;
+    }
   }
 }
 
@@ -649,7 +671,10 @@ void TimpaniPlayer::noteOff(int midi) {
   const int d = drumOf_[midi];
   if (d < 0) return;
   if (rollKey_[d] == midi) rollKey_[d] = -1;
-  if (hold_) return;
+  if (hold_) {
+    if (now_ - onAt_[midi] >= 0.22 && lastStroke_[d] <= onAt_[midi] + 1e-9) holdDamp_[d] = true;
+    return;
+  }
   // A note held long enough for the hand to get there is damped, unless the drum is struck
   // again first; a short one rings on (fast passages are not damped stroke by stroke).
   if (now_ - onAt_[midi] >= 0.22 && lastStroke_[d] <= onAt_[midi] + 1e-9) dampAt_[d] = now_ + 0.15;
@@ -672,8 +697,10 @@ void TimpaniPlayer::render(float* out, int n) {
         const double th = kPi + (hand_ ? half : -half) + 0.1 * (ur() - 0.5);
         const double hs = hand_ ? 1 : -1;
         hand_ ^= 1;
+        static const bool kModRoll = knob("PJ_TIMP_MODROLL", 1) > 0;
+        const double wheelCtl = std::max(flutter_, kModRoll ? modWheel_ : 0.0);
         const double level = 0.85 + 0.3 * std::clamp(dyn_ + breathCtl_, 0.0, 1.0);
-        const double wheel = flutter_ > 0.05 ? 0.4 + 0.75 * flutter_ : 1.0;
+        const double wheel = wheelCtl > 0.05 ? 0.4 + 0.75 * wheelCtl : 1.0;
         strike(d, 0.85 * malletSpeed(rollVel_[d]) * level * wheel * (1 + 0.12 * (ur() - 0.5)) * (1 - 0.04 * kHands * hs), r + 0.02 * kHands * hs, th, fastPow(1.3, -kHands * hs));
         rollNext_[d] = now_ + (1 + 0.1 * (ur() - 0.5)) / rollRate(d);
       }

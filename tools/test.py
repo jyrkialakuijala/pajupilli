@@ -7633,10 +7633,11 @@ def tonewheel():
           clicks[1] - clicks[0] > 6 and 2 < pings[1] - pings[0] < 8,
           f'click {clicks[0]:.0f} -> {clicks[1]:.0f} dB over the tone; ping {pings[1] - pings[0]:+.1f} dB (velocity 30 -> 127)')
     from scipy.signal import hilbert, sosfiltfilt
-    # The Rotaries: four cabinets by default, each its parts off (+-7 %), their speeds the factors
+    # The Rotaries: four cabinets (PJ_ROTARY_COUNT=4), each its parts off (+-7 %), their speeds the factors
     # away from simple ratios (the centre 1.172, left 1.081, right 0.953, back 0.827): the second
     # (left) 0.922 x the first (centre), with the published horn/drum ratio (1.20 on slow).
-    r_ = run(['-inst', 'tonewheel', '-seq', 'on 60 90 wait 0.3 off 60', '-o', wav], env={'PJ_ROTARY_LOG': '1', 'PJ_ROTARY_LOG2': '1'})
+    r_ = run(['-inst', 'tonewheel', '-seq', 'on 60 90 wait 0.3 off 60', '-o', wav],
+             env={'PJ_ROTARY_COUNT': '4', 'PJ_ROTARY_LOG': '1', 'PJ_ROTARY_LOG2': '1'})
     os.remove(wav)
     c1 = [list(map(float, l_[l_.index('rotary t'):].split()[2::2])) for l_ in r_.stderr.splitlines() if 'rotary t ' in l_]
     c2 = [list(map(float, l_[l_.index('rotary2 t'):].split()[2::2])) for l_ in r_.stderr.splitlines() if 'rotary2 t ' in l_]
@@ -7668,7 +7669,7 @@ def tonewheel():
     with open(mid_, 'wb') as fh:
         fh.write(b'MThd' + struct.pack('>IHHH', 6, 1, 3, 480) + trk(0, [(0, 76, 1920), (7680, 76, 480)]) +
                  trk(1, [(2880, 60, 1920), (2880, 64, 1920)]) + trk(2, [(5760, 36, 1920)]))
-    r_ = run(['-play', mid_, '-o', wav], env={'PJ_ROTARY_MIXLOG': '1'})
+    r_ = run(['-play', mid_, '-o', wav], env={'PJ_ROTARY_COUNT': '4', 'PJ_ROTARY_MIXLOG': '1'})
     os.remove(mid_)
     if os.path.exists(wav):
         os.remove(wav)

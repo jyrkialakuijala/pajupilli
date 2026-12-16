@@ -152,7 +152,8 @@ class Horn : public Tube {
     }
     void reset() { z1 = z2 = 0; }
   };
-  Biquad muteHp_, mutePk_;
+  Biquad muteHp_, mutePk_, voice_[2];
+  int voiceN_ = 0;
   double muteTarget_ = 0, muteNow_ = 0, muteAlpha_ = 1;
   bool muteIsHorn_ = false, muteIsHarmon_ = false;
 };

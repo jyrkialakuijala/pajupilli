@@ -304,6 +304,7 @@ void ClaviModel::resetAir() {
   std::fill(kre_, kre_ + kKnock, 0.0);
   std::fill(kim_, kim_ + kKnock, 0.0);
   hpX_ = hpY_ = lp1_ = lp2_ = lp3_ = env_ = ic1_ = ic2_ = 0;
+  fade_ = 0;
   std::memset(sos_, 0, sizeof sos_);
   // (the swept filter's place and mix: kept where they are, unless a NaN reached them)
   if (!std::isfinite(fc_)) fc_ = 800;
@@ -589,7 +590,8 @@ void ClaviPlayer::render(float* out, int n) {
     const double x = std::clamp((brightness_ - 0.3) / 2.2, 0.0, 0.999);
     m_.setTone(kTone >= 0 ? int(kTone) : kOrder[int(x * 7)]);
     m_.setPickup(kPick >= 0 ? int(kPick) : std::min(3, int(std::clamp(air_, 0.0, 0.999) * 4)));
-    m_.setMute(kMute);
+    static const bool kCcMute = knob("PJ_CLAV_CC_MUTE", 1) > 0;
+    m_.setMute(kMute > 0 ? kMute : kCcMute ? muteCtl_ : 0.0);
     m_.setPressure(kPress >= 0 ? kPress : kBend * std::clamp(2 * breathCtl_, 0.0, 1.0));
     m_.setWah(kWah >= 0 ? kWah : std::fabs(roll_) > 0.05 ? 0.5 * (roll_ + 1) : -1);
     m_.setEnvelope(kEnv >= 0 ? kEnv : std::clamp((vibDepth_ - 0.06) / 0.09, 0.0, 1.0));

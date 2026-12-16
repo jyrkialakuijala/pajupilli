@@ -1246,6 +1246,15 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
 - Judged by: static inspection and compilation/test verification.
 - For puhuja: all four are standalone bug fixes suitable to carry straight upstream.
 
+### 2026-12-16: port upstream puhuja code-audit bug fixes (`d352fa4`, `4bb6536`, `150a358`)
+- Motivation: bring in the three rounds of upstream puhuja bug fixes (DSP core, vocal folds, transmission line, synthesizer event/plosive/pause scheduling, and English/multilingual readers) while keeping all of pajupilli's singing customizations (`vqcs`, `setSungVowelEdges`, `setFoldShear`, etc.) intact.
+- Change: 3-way merged upstream `49d6b7c..150a358` across 16 shared files (`block.cc`, `english.cc`, `english.h`, `folds.cc`, `grid.cc`, `inflate.h`, `langreader.cc`, `larynx.cc`, `line.cc`, `line.h`, `params.h`, `prosody.cc`, `puhuja.cc`, `puhuja.h`, `string.cc`, `tract.cc`). Key fixes include:
+  - DSP/folds/tract: converging-glottis Bernoulli pressure on mass 2 (`folds.cc`), anchor zeroing before/after smoothing and reversed-flow glottal separation pressure (`string.cc`, `block.cc`), `PulseLarynx` phase wrap (`larynx.cc`), `lipCapLn_` glide outside constriction branch, Re-lag decay/reset, `LINE_IFACE_HMEAN` orifice/jet scaling, `hfF2Bw_` factor and tract length floor (`line.cc`), plus bounds/safety fixes (`grid.cc`, `inflate.h`, `params.h`, `prosody.cc`, `tract.cc`).
+  - Synthesizer (`puhuja.cc`, `puhuja.h`): `eventFields()` coverage, post-plosive state/event forwarding (including `Cls::Stop` pressure cut, `Ph::H`, `vqcs`, `lineTrill`, nasal/fric-Re/press), pause `relaxAt_`/`pauseEventT_` ordering and voicing check, `emitAffricate()` clearing `prevWasPause_`/`relaxAt_` and wiring `LINE_JH_INIT_FRIC_AG`/`LINE_CHI_AG`, Line soft-onset `e.ag >= 0` guard, honoring `Shape::place`/`shapeAs`/`length`/`level` in `emitPlosive()`, schwa F2 fallback, `back` `slitDelay`, `narrow.ac = rel.ac`, and `Shape::tap` (keeping single alveolar tap `ɾ` distinct from trilled `r` during adjacent-consonant merging).
+  - Frontends (`english.cc`, `english.h`, `langreader.cc`): unit/abbreviation ordering, single-letter initial handling, short ALL-CAPS words, quote/newline `speechTag_` & `inQuote_`, decimal/comma/negative/decade numbers, `applyForeign()` distinct hits, UTF-8 breath planning, `"the"`/`"to"` before `planBreaths()`/`durations()`, `EN_FLAP_CS`, `-dict` `userGiven`, `erMed` share fallback, and `langreader.cc` sonority/geminate/liaison/lowercase fixes.
+- Judged by: verified upstream in puhuja (`make -j && make test && make asan` passed on `150a358`); pajupilli build/test/listening pending local compile.
+- For puhuja: already upstream in commits `d352fa4`, `4bb6536`, and `150a358`.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

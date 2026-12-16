@@ -20,6 +20,7 @@ HiHatModel::HiHatModel(const Instrument& inst) : Tube(inst), hat_(inst.fs) {}
 void HiHatModel::resetAir() {
   Tube::resetAir();
   hat_.reset();
+  shelfM_ = shelfS_ = 0;
 }
 
 float HiHatModel::sample() {
@@ -138,7 +139,7 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
       foot_ = kOpen;
     }
     strokeVel_ = velocity;
-    liftIn_ = closeIn_ = -1;
+    liftIn_ = closeIn_ = splashIn_ = -1;
   } else if (midi == 42) {
     closeForce_ = 25 + 35 * v;
     // (the foot down, or only resting on the pedal: the plates touching, pressed lightly: loose, washy)
@@ -154,7 +155,7 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
     strokeVel_ = velocity;
     foot_ = kDown;
     since42_ = 0;
-    liftIn_ = closeIn_ = -1;
+    liftIn_ = closeIn_ = splashIn_ = -1;
   } else if (midi == 44) {
     closeSpeed_ = 0.25 + 1.0 * v;
     closeForce_ = 20 + 60 * v;
@@ -190,6 +191,27 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
     strokeIn_ = -1;
     // Keeping time with the foot: it comes up again, ready for the next.
     liftIn_ = since42_ > 1.5 ? 0.18 : -1;
+    splashIn_ = -1;
+  } else if (midi == 48 && knob("PJ_HH_SPLASH", 1) > 0) {
+    // Jazz foot splash (key 48, PJ_HH_SPLASH): quick heel-toe pedal clash that snaps back open
+    // ~14 ms later so both plates ring freely without choking.
+    closeSpeed_ = 0.5 + 0.9 * v;
+    closeForce_ = 12 + 28 * v;
+    closeLand_ = 0;
+    lean();
+    h.holdNear(false);
+    if (foot_ == kDown) {
+      h.pedal(0.7, 0.7, closeForce_, leanX_, leanY_);
+      closeIn_ = 0.012;
+      splashIn_ = 0.026;
+    } else {
+      h.pedal(0, closeSpeed_, closeForce_, leanX_, leanY_);
+      closeIn_ = -1;
+      splashIn_ = 0.014;
+    }
+    foot_ = kOpen;
+    height_ = 0.7;
+    strokeIn_ = liftIn_ = -1;
   }
   velHist_[velN_++ % 16] = velocity;
   hadStroke_ = true;
@@ -227,6 +249,7 @@ void HiHatPlayer::footController(double x) {
   cc4_ = std::clamp(x, 0.0, 1.0);
   if (foot_ != kOpen) return;  // (closed or resting: it waits for the next 46)
   if (cc4_ >= 1) {             // all the way down: the open hat closed by the foot (the chick on the ringing pair)
+    splashIn_ = -1;
     hold(0, closeSpeed_);
     foot_ = kDown;
     return;
@@ -238,6 +261,12 @@ void HiHatPlayer::control(double dt) {
   HiHat& h = m_.hat();
   since42_ += dt;
   if (closeIn_ >= 0 && (closeIn_ -= dt) < 0) h.pedal(0, closeSpeed_, closeForce_, leanX_, leanY_, closeLand_, kEase);
+  if (splashIn_ >= 0 && (splashIn_ -= dt) < 0) {
+    h.holdNear(false);
+    h.pedal(0.8, 0.9, closeForce_, leanX_, leanY_);
+    height_ = 0.8;
+    foot_ = kOpen;
+  }
   if (strokeIn_ >= 0 && (strokeIn_ -= dt) < 0) stroke(strokeVel_);
   if (liftIn_ >= 0 && (liftIn_ -= dt) < 0 && foot_ == kDown) {
     lean();

@@ -137,7 +137,7 @@ class TimpaniPlayer : public Performer {
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   void render(float* out, int n) override;
-  void setHold(bool h) override { hold_ = h; }
+  void setHold(bool h) override;
   void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kTimpaniPlayer, s)); }
   static double malletSpeed(int velocity);  // m/s
   static int drumFor(int midi);  // the key's own drum
@@ -159,7 +159,7 @@ class TimpaniPlayer : public Performer {
   double onAt_[128] = {};
   int drumOf_[128];
   double lastStroke_[8] = {}, dampAt_[8];
-  bool handOn_[8] = {};  // (the damping hand on the head since)
+  bool handOn_[8] = {}, holdDamp_[8] = {};  // (the damping hand on the head; damp deferred by hold_)
   // Rolls: a held key's (its key, the next stroke, its velocity), and a written-out one's
   // strokes (evened, each a little late: the one waiting).
   int rollKey_[8], rollVel_[8] = {};

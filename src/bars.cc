@@ -814,11 +814,15 @@ BarDesign musicBoxDesign() {
   d.micApart = 0.2;
   d.speedLo = 0.5; d.speedHi = 1.5;  // (a pin bends every tooth much alike)
   const double zeta = knob("PJ_MUSICBOX_LOSS", 8e-4), boxCorner = knob("PJ_MUSICBOX_BOX", 300), slip = knob("PJ_MUSICBOX_SLIP", 0.5e-3);
-  // A tooth clamped at its root: 1 : 6.27 : 17.5 : 34.4.
-  const double r[4] = {1, 6.267, 17.55, 34.39};
+  // A tooth clamped at its root: uniform 1 : 6.267 : 17.55 : 34.39; leaded bass teeth carry a tip
+  // mass (mu ~ 0.25 at C4 tapering to 0 in the treble), lowering the fundamental more than the
+  // overtones so their ratios rise to 1 : 7.208 : 21.41 : 43.42 (PJ_MUSICBOX_LEAD=1; 0: uniform).
+  static const bool kLead = knob("PJ_MUSICBOX_LEAD", 1) > 0;
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
     const double t = i / (d.keys - 1.0);
+    const double lead = kLead ? (1 - t) * (1 - t) : 0.0;
+    const double r[4] = {1.0, 6.267 + 0.941 * lead, 17.55 + 3.86 * lead, 34.39 + 9.03 * lead};
     k.f1 = pitch(d.lowMidi + i);
     const double mass = logLerp(2.5e-3, 0.25e-3, t), nrm = 1 / std::sqrt(mass);  // (the bass teeth leaded)
     for (int m = 0; m < 4; ++m) {
@@ -983,6 +987,8 @@ void Bars::reset() {
     k.engage = k.damperWant;
     k.touchT = -1;
     k.sx = k.sv = k.tq = k.tv = 0;
+    k.mx = k.mv = 0;
+    k.rub = k.dPrev = 0;
     k.gA = k.gB = 1;
     k.dgA = k.dgB = 0;
     std::fill(k.line, k.line + 8, 0.0f);
@@ -992,6 +998,7 @@ void Bars::reset() {
   nActive_ = 0;
   prevL_ = prevR_ = side_ = 0;
   knockIn_ = 0;
+  knockOn_ = false;
   for (Case& c : case_) c.x = c.v = 0;
 }
 
@@ -1051,10 +1058,14 @@ void Bars::strike(int key, double speed, int face, double hardness) {
     k.gB = float(c - sn);
     k.dgA = k.dgB = 0;
   }
+  const bool wasActive = k.active;
   if (!k.active) { k.active = true; k.quiet = 0; active_[nActive_++] = key; }
   if (b.pluck) {
-    // Bent by the pin and let go: each mode starts from where the bending
-    // force held it (on top of whatever it was doing).
+    // Bent by the pin and let go: when a ringing tooth is caught again, the pin/damper absorbs
+    // half its existing energy before snapping off (PJ_MUSICBOX_REPLUCK=1; 0: pure additive).
+    static const bool kMbRepluck = knob("PJ_MUSICBOX_REPLUCK", 1) > 0;
+    if (kMbRepluck && wasActive)
+      for (int m = 0; m < k.nm; ++m) { k.q[m] *= 0.7f; k.v[m] *= 0.7f; }
     const double force = b.K * speed;
     for (int m = 0; m < k.nm; ++m) k.q[m] += float(k.hit[m] * force / k.w2[m]);
     knockIn_ += float(force * fs_ * 0.02);

@@ -99,7 +99,7 @@ class HiHatPlayer : public Performer {
   Rng rng_{streamSeed(Stream::kHiHatPlayer)};
   enum Foot { kDown, kReady, kOpen } foot_ = kDown;
   double leanX_ = 0, leanY_ = 0;
-  double strokeIn_ = -1, closeIn_ = -1, liftIn_ = -1, since42_ = 100;
+  double strokeIn_ = -1, closeIn_ = -1, liftIn_ = -1, splashIn_ = -1, since42_ = 100;
   int strokeVel_ = 0;
   double closeSpeed_ = 0.6, closeForce_ = 30, closeLand_ = 0;
   static constexpr double kEase = 1.5e-3;  // (the foot eases off over the rims' last 1.5 mm)

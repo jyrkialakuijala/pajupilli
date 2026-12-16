@@ -571,6 +571,7 @@ void PulseLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   // mouth pressure, the lungs, the onset and offset of the vibration, its
   // weakening under a constriction and the breath noise all come from them,
   // so the stops and fricatives are the same under either source.
+  const int sinceClose = folds_.sinceClose();
   folds_.step(c, out);
   const float dt = c.phaseStep;
   if (out.closed && kShapedLocked) {
@@ -578,7 +579,7 @@ void PulseLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     // closure it restarts, with the period the folds just made, and takes
     // the loudness of the cycle that just ended. If the folds do not close
     // again the pulse finishes its cycle and stays in its closed phase.
-    const float period = std::clamp(static_cast<float>(folds_.sinceClose() + 1), fs_ / 500.0f, fs_ / 40.0f);
+    const float period = std::clamp(static_cast<float>(sinceClose + 1), fs_ / 500.0f, fs_ / 40.0f);
     sPhase_ = 0;
     // Run a little fast (kShapedPeriodShare of the period just measured):
     // the folds' cycles vary by a few per cent, and a pulse still falling
@@ -606,15 +607,20 @@ void PulseLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   // Each slope step is smoothed over the sample before and after it (the
   // one at the restart has no "before": the folds decide when it comes).
   for (int i = 0; i < n; ++i) {
-    const float t = sPhase_ - pulseAt_[i];
-    if (t >= 0 && t < sDt_)
-      slope += 0.5f * (pulseSlope_[i] - pulseSlope_[(i + n - 1) % n]) * polyBlep(t, sDt_);
-    else if (t < 0 && t > -sDt_)
-      slope += 0.5f * (pulseSlope_[i] - pulseSlope_[(i + n - 1) % n]) * polyBlep(1.0f + t, sDt_);
+    const float jump = 0.5f * (pulseSlope_[i] - pulseSlope_[(i + n - 1) % n]);
+    float t = sPhase_ - pulseAt_[i];
+    if (!kShapedLocked) {
+      if (t < 0) t += 1.0f;
+      slope += jump * polyBlep(t, sDt_);
+    } else if (t >= 0 && t < sDt_) {
+      slope += jump * polyBlep(t, sDt_);
+    } else if (t < 0 && t > -sDt_) {
+      slope += jump * polyBlep(1.0f + t, sDt_);
+    }
   }
   tri_ += slope * sDt_;
   tri_ -= tri_ * kTriLeak_;
-  sPhase_ = std::min(sPhase_ + sDt_, 1.0f);
+  sPhase_ = kShapedLocked ? std::min(sPhase_ + sDt_, 1.0f) : sPhase_ + sDt_;
   // The folds' loudness, cycle by cycle, with the fast guard (see
   // kShapedFastFloor).
   const float vib = kShapedLocked ? std::min(folds_.cyclePeak(), folds_.fast() / kShapedFastFloor) / kShapedAcFull

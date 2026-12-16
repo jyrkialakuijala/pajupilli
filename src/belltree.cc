@@ -69,6 +69,7 @@ void BellTreeModel::resetAir() {
   Tube::resetAir();
   set_.reset();
   next_ = kBells;
+  at_ = 0;
 }
 
 const float* BellTreeModel::takeSide(int n) {
@@ -100,6 +101,7 @@ void BellTreePlayer::render(float* out, int n) {
     tick(m / fs_);
     m_.process(out + i, m);
   }
+  blowing_ = !m_.asleep();
 }
 
 }  // namespace pajupilli

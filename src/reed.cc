@@ -112,6 +112,29 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
       wallOn_ = true;
     }
   }
+  auto addPeak = [&](double fc, double q, double gdb) {
+    if (mpN_ >= kMaxVoiceBiquads || fc <= 0 || fc >= 0.45 * fs_) return;
+    const double w = 2 * M_PI * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
+    const double A = fastPow(10.0, gdb / 40.0), a0 = 1 + al / A;
+    mpB_[mpN_][0] = (1 + al * A) / a0;
+    mpB_[mpN_][1] = -2 * cw / a0;
+    mpB_[mpN_][2] = (1 - al * A) / a0;
+    mpA_[mpN_][0] = -2 * cw / a0;
+    mpA_[mpN_][1] = (1 - al / A) / a0;
+    ++mpN_;
+  };
+  auto addHighShelf = [&](double fc, double q, double gdb) {
+    if (mpN_ >= kMaxVoiceBiquads || fc <= 0 || fc >= 0.45 * fs_) return;
+    const double w = 2 * M_PI * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
+    const double A = fastPow(10.0, gdb / 40.0), sqA = 2 * std::sqrt(A) * al;
+    const double a0 = (A + 1) - (A - 1) * cw + sqA;
+    mpB_[mpN_][0] = A * ((A + 1) + (A - 1) * cw + sqA) / a0;
+    mpB_[mpN_][1] = -2 * A * ((A - 1) + (A + 1) * cw) / a0;
+    mpB_[mpN_][2] = A * ((A + 1) + (A - 1) * cw - sqA) / a0;
+    mpA_[mpN_][0] = 2 * ((A - 1) - (A + 1) * cw) / a0;
+    mpA_[mpN_][1] = ((A + 1) - (A - 1) * cw - sqA) / a0;
+    ++mpN_;
+  };
   // Saxophone mouthpiece voicing by style (PJ_SAX_MOUTHPIECE: auto, jazz/baffle, classical/chamber, off;
   // OrchestraReview Saxophones #10): a baffle lifts 2-4 kHz +4.5 dB in jazz/pop/rock/R&B while a large
   // classical chamber rolls it back -1.5 dB (~5.5-6 dB contrast between jazz and -style classical).
@@ -124,19 +147,79 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
       const bool autoMode = !mp || !*mp || std::strcmp(mp, "auto") == 0;
       const bool baffle = forceBaffle || (autoMode && (jazzPiece() || popPiece() || ampedPiece()));
       const bool chamber = forceChamber || (!baffle && autoMode && pieceEra() >= 1 && pieceEra() <= 3);
-      if (baffle || chamber) {
-        const double fc = baffle ? 2900.0 : 3000.0, q = baffle ? 0.9 : 0.8, gdb = baffle ? 4.5 : -1.5;
-        const double w = 2 * M_PI * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
-        const double A = fastPow(10.0, gdb / 40.0);
-        const double a0 = 1 + al / A;
-        mpB_[0] = (1 + al * A) / a0;
-        mpB_[1] = -2 * cw / a0;
-        mpB_[2] = (1 - al * A) / a0;
-        mpA_[0] = -2 * cw / a0;
-        mpA_[1] = (1 - al / A) / a0;
-        mpOn_ = true;
-      }
+      if (baffle || chamber) addPeak(baffle ? 2900.0 : 3000.0, baffle ? 0.9 : 0.8, baffle ? 4.5 : -1.5);
     }
+  }
+  // German Oehler clarinet school (OrchestraReview Flute/Clarinet #10, Across #8): narrower stiffer
+  // reed & darker focused clarion (-4 dB around 3.2 kHz, slightly higher reed damping) on -inst
+  // oehler-clarinet or when PJ_CLAR_SCHOOL=german; default boehm leaves clarinet bit-identical.
+  if (std::strcmp(inst.family, "clarinet") == 0) {
+    const char* sch = std::getenv("PJ_CLAR_SCHOOL");
+    const bool off = sch && (std::strcmp(sch, "off") == 0 || std::strcmp(sch, "0") == 0 || std::strcmp(sch, "boehm") == 0);
+    const bool german = !off && (std::strcmp(inst.name, "oehler-clarinet") == 0 ||
+                                 (sch && (std::strcmp(sch, "german") == 0 || std::strcmp(sch, "oehler") == 0)));
+    if (german) {
+      kQr_ *= 1.15;
+      addPeak(3200.0, 0.75, -4.0);
+    }
+  }
+  // Bassoon progressive reed contact (PJ_BASSOON_CONTACT=1, OrchestraReview Oboe/Bassoon #9): a
+  // wired bassoon reed curls progressively onto its lay instead of slamming into a hard stop,
+  // softening ff upper-harmonic glare and smoothing loud low-register starts; 0 restores meetAt=1, contact=0.
+  const bool isBassoonFam = std::strcmp(inst.family, "bassoon") == 0;
+  if (isBassoonFam && knob("PJ_BASSOON_CONTACT", 1) > 0) {
+    if (!std::getenv("PJ_REEDMEETAT")) meetAt_ = 0.72;
+    if (!std::getenv("PJ_REEDCONTACT")) contact_ = 0.35;
+  }
+  // Bassoon formant warmth (PJ_BASSOON_FORMANT=1, OrchestraReview Oboe/Bassoon #4) and French
+  // basson / contrabassoon voicing (Oboe/Bassoon #11): Heckel bassoon dual-formant contour (+4 dB
+  // @ 475 Hz, +2.5 dB @ 1150 Hz); Buffet French basson (+3.5 dB @ 1350 Hz vocal reediness, -2.5 dB
+  // @ 220 Hz lighter low end); contrabassoon (+3.5 dB @ 180 Hz sub-bass, +2.0 dB @ 480 Hz).
+  if (std::strcmp(inst.name, "bassoon") == 0 && knob("PJ_BASSOON_FORMANT", 1) > 0) {
+    addPeak(475.0, 1.4, 4.0);
+    addPeak(1150.0, 1.5, 2.5);
+  } else if (std::strcmp(inst.name, "french-bassoon") == 0) {
+    addPeak(1350.0, 1.1, 3.5);
+    addPeak(220.0, 0.8, -2.5);
+  } else if (std::strcmp(inst.name, "contrabassoon") == 0) {
+    addPeak(180.0, 1.0, 3.5);
+    addPeak(480.0, 1.2, 2.0);
+  }
+  // English horn pear-bell bulb (PJ_EH_BULB=1, OrchestraReview Oboe/Bassoon #7): the liebesfuss
+  // cavity lifts the 400-630 Hz warmth band (+5 dB @ 510 Hz) and eases 2 kHz (-3 dB @ 2050 Hz).
+  if (std::strcmp(inst.name, "english-horn") == 0 && knob("PJ_EH_BULB", 1) > 0) {
+    addPeak(510.0, 1.35, 5.0);
+    addPeak(2050.0, 1.1, -3.0);
+  }
+  // Oboe bell lip & vent radiation (PJ_OBOE_BELL=1, OrchestraReview Oboe/Bassoon #7) and Viennese
+  // / Baroque oboe variants (Oboe/Bassoon #11): Wiener Oboe (+3.5 dB @ 1050 Hz, -3.5 dB @ 2700 Hz,
+  // softer reed damping); Baroque oboe (mellow woody +2.5 dB @ 880 Hz, -4.5 dB shelf above 2.1 kHz).
+  if (std::strcmp(inst.name, "oboe") == 0 && knob("PJ_OBOE_BELL", 1) > 0) {
+    addPeak(1250.0, 1.3, 2.5);
+  } else if (std::strcmp(inst.name, "wiener-oboe") == 0) {
+    kQr_ *= 1.15;
+    addPeak(1050.0, 1.1, 3.5);
+    addPeak(2700.0, 0.9, -3.5);
+  } else if (std::strcmp(inst.name, "baroque-oboe") == 0) {
+    if (!std::getenv("PJ_REEDMEETAT")) meetAt_ = 0.62;
+    if (!std::getenv("PJ_REEDCONTACT")) contact_ = 0.35;
+    addPeak(880.0, 1.0, 2.5);
+    addHighShelf(2100.0, 0.75, -4.5);
+  }
+  // Duduk dark cylindrical character (PJ_DUDUK_DARK=1, OrchestraReview Oboe/Bassoon #10, World #6):
+  // huge soft reed closing progressively onto its lay plus warm fundamental-led radiation (+4.5 dB
+  // @ 420 Hz, -9 dB high shelf above 1.35 kHz) so the duduk stays mellow rather than zurna-bright.
+  if (std::strcmp(inst.name, "duduk") == 0 && knob("PJ_DUDUK_DARK", 1) > 0) {
+    if (!std::getenv("PJ_REEDMEETAT")) meetAt_ = 0.65;
+    if (!std::getenv("PJ_REEDCONTACT")) contact_ = 0.45;
+    addPeak(420.0, 0.9, 4.5);
+    addHighShelf(1350.0, 0.7, -9.0);
+  }
+  // Renaissance shawm outdoor pirouette brilliance (PJ_SHAWM_BRIGHT=1, OrchestraReview Oboe/Bassoon #10):
+  // projecting upper spectrum (+6 dB high shelf above 1.8 kHz, +2.5 dB @ 2.8 kHz) clearly above the oboe.
+  if (std::strcmp(inst.name, "shawm") == 0 && knob("PJ_SHAWM_BRIGHT", 1) > 0) {
+    addHighShelf(1800.0, 0.75, 6.0);
+    addPeak(2800.0, 1.2, 2.5);
   }
   target_.tongue = 0;
   target_.lung = 0;
@@ -149,7 +232,7 @@ void Reed::resetAir() {
   if (wall_) wall_->reset(), wallQ_ = 0;
   x_ = v_ = dp_ = u_ = pm_ = ut_ = 0;
   glotLp_ = noiseLp_ = noiseHp_ = 0;
-  mpZ1_ = mpZ2_ = 0;
+  for (int s = 0; s < kMaxVoiceBiquads; ++s) mpZ_[s][0] = mpZ_[s][1] = 0;
 }
 
 void Reed::settle() {
@@ -379,10 +462,10 @@ float Reed::sample() {
   dp_ = pm_ - pmid;
   if (wall_) wallQ_ = float(wall_->step(bore_));
   double rad = radiate(0);
-  if (mpOn_) {
-    const double o = mpB_[0] * rad + mpZ1_;
-    mpZ1_ = mpB_[1] * rad - mpA_[0] * o + mpZ2_;
-    mpZ2_ = mpB_[2] * rad - mpA_[1] * o;
+  for (int s = 0; s < mpN_; ++s) {
+    const double o = mpB_[s][0] * rad + mpZ_[s][0];
+    mpZ_[s][0] = mpB_[s][1] * rad - mpA_[s][0] * o + mpZ_[s][1];
+    mpZ_[s][1] = mpB_[s][2] * rad - mpA_[s][1] * o;
     rad = o;
   }
   const float y = finish(float(rad));

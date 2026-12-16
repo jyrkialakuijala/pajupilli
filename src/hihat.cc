@@ -157,18 +157,27 @@ HiHat::HiHat(double fs, const HiHatSpec& spec)
 }
 
 void HiHat::reset() {
+  if (resetting_) return;
+  resetting_ = true;
   top_.reset();
   bot_.reset();
+  brush_->rest(0);
   t_ = Body();
   b_ = Body();
   b_.ax = s_.tilt;
   // Closed, the foot resting on the pedal.
   target_ = 0;
+  land_ = 0;
+  landT_ = -1;
   holdNear(true, false);
   rod_ = -force_ / s_.clutchK;
   rodV_ = 0;
   p_ = u_ = 0;
   press_ = 0;
+  touching_ = 0;
+  knocks_ = 0;
+  std::fill(fRim_.begin(), fRim_.end(), 0.0f);
+  std::fill(was_.begin(), was_.end(), uint8_t(0));
   stickOn_ = false;
   prev_[0] = prev_[1] = hp_[0] = hp_[1] = hpIn_[0] = hpIn_[1] = 0;
   // Let it settle onto the lower plate.
@@ -178,6 +187,7 @@ void HiHat::reset() {
   prev_[0] = prev_[1] = hp_[0] = hp_[1] = 0;
   asleep_ = true;
   quiet_ = 0;
+  resetting_ = false;
 }
 
 void HiHat::pedal(double open, double speed, double force, double leanX, double leanY, double land, double ease) {

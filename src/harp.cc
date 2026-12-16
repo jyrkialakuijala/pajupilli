@@ -313,17 +313,20 @@ void Harp::pedal(int letter, int pos) {
 }
 
 void Harp::reset() {
-  for (Str& st : str_) {
+  for (int s = 0; s < kStrings; ++s) {
+    Str& st = str_[s];
     for (int p = 0; p < 2; ++p) {
       std::fill(st.x[p], st.x[p] + kMaxModes, 0.0f);
       std::fill(st.v[p], st.v[p] + kMaxModes, 0.0f);
     }
+    const bool damped = st.touching || st.dampRate > 0 || st.handOn;
     st.clock = 1e9;
     st.eps = 0;
     st.energy = 0;
     st.touching = false;
     st.dampRate = 0;
     st.handOn = false;
+    if (damped) hands(s);
   }
   std::fill(bx_.begin(), bx_.end(), 0.0f);
   std::fill(bv_.begin(), bv_.end(), 0.0f);
@@ -332,6 +335,9 @@ void Harp::reset() {
   std::fill(ring_.begin(), ring_.end(), 0.0f);
   std::fill(ringLow_.begin(), ringLow_.end(), 0.0f);
   std::fill(powRing_.begin(), powRing_.end(), 0.0f);
+  ringPos_ = 0;
+  clock_ = 0;
+  quiet_ = 0;
   side_ = 0;
   asleep_ = true;
 }

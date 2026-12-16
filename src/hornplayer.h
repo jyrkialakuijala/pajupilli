@@ -84,6 +84,11 @@ class HornPlayer : public WindPlayer {
   int prevNote_ = -1;
   int prevSlideNote_ = -1;  // (the last note, for its slide position)
   int glissAltNote_ = -1, glissAltPrev_ = 0;  // (PJ_TROMB_GLISS: temporary alternate slide position for same-partial glissando)
+  bool ripActive_ = false;  // (PJ_HORN_RIP: horn upward rip walking partials without arrival spike)
+  double ripTail_ = 0;      // (post-rip arrival pressure damping clock, s)
+  double ripEndP_ = 0;      // (smoothed lung pressure held across rip arrival)
+  double tubaLowW_ = 0;     // (PJ_TUBA_LOWENTRY: low-entry weight for Bb1..E2 onset settle)
+  double tbEndGain_ = 1.0;  // (PJ_TROMBONE_ENDS: smoothed low C2..E2 and top F5 level trim)
   double kSlideTongue_;
   double kContactZSoft_ = 0;  // (PJ_LIPCONTACTZ_SOFT: the contact's damping up to mezzo-forte, x PJ_LIPCONTACTZ)
   double kLip2Dyn_ = 0;  // (PJ_LIP2_DYN: the inward lip mode's share falling with the dynamics)

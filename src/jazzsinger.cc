@@ -2120,7 +2120,7 @@ int JazzSinger::practiseDynamics(const char* outPath) {
         js.play_.assign(1, 0.0f); js.bright_.assign(1, 0.0f); js.mischief_.assign(1, 0.0f);
         js.playV_.assign(1, 0.0f); js.brightV_.assign(1, 0.0f);
         js.flip_.assign(1, 0); js.again_.assign(1, 0);
-        js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, {}, false});
+        js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
         js.diss_.assign(1, 0.0f);
         js.findLeans();
         js.buildLine();
@@ -2309,7 +2309,7 @@ std::vector<float> JazzSinger::heldNote(const std::string& voice, int key, char 
   js.play_.assign(1, 0.0f); js.bright_.assign(1, 0.0f); js.mischief_.assign(1, 0.0f);
   js.playV_.assign(1, 0.0f); js.brightV_.assign(1, 0.0f);
   js.flip_.assign(1, 0); js.again_.assign(1, 0);
-  js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, {}, false});
+  js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
   js.diss_.assign(1, 0.0f);
   js.findLeans();
   js.buildLine();
@@ -2391,7 +2391,7 @@ int JazzSinger::practiseVowels(const char* outPath) {
         js.play_.assign(1, 0.0f); js.bright_.assign(1, 0.0f); js.mischief_.assign(1, 0.0f);
         js.playV_.assign(1, 0.0f); js.brightV_.assign(1, 0.0f);
         js.flip_.assign(1, 0); js.again_.assign(1, 0);
-        js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, {}, false});
+        js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
         js.diss_.assign(1, 0.0f);
         js.findLeans();
         js.buildLine();
@@ -2526,7 +2526,7 @@ int JazzSinger::practiseIntonation(const char* outPath, const std::vector<std::s
     js.play_.assign(1, 0.0f); js.bright_.assign(1, 0.0f); js.mischief_.assign(1, 0.0f);
     js.playV_.assign(1, 0.0f); js.brightV_.assign(1, 0.0f);
     js.flip_.assign(1, 0); js.again_.assign(1, 0);
-    js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, {}, false});
+    js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
     js.diss_.assign(1, 0.0f);
     js.findLeans();
     js.buildLine();
@@ -2953,7 +2953,7 @@ void JazzSinger::plan(Style style) {
       fresh = note_[i - 1].phraseEnd || note_[i].sectionBreath || gap > 0.35 || (len > 6 && gap > 0.1);
       if (!fresh && len > 10) fresh = true, lastResort_[size_t(i)] = 1;
     }
-    if (fresh) phrase_.push_back(Phrase{i, 0, 0, 0, 0, {}, false});
+    if (fresh) phrase_.push_back(Phrase{i, 0, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
     ++phrase_.back().count;
   }
   // How the part moves: its usual time from note to note, its usual loudness, its range.
@@ -4823,7 +4823,8 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           }
         }
       if (sh.heldTo < 0)
-        if (const double w = stepInto(j + 1); w > 0) sh.heldTo = float(std::max(0.75, 1 - kStepBefore * w / std::max(ms, 1.0)));      if (sh.heldFrom < 0 && hiatusAt(j))
+        if (const double w = stepInto(j + 1); w > 0) sh.heldTo = float(std::max(0.75, 1 - kStepBefore * w / std::max(ms, 1.0)));
+      if (sh.heldFrom < 0 && hiatusAt(j))
         if (const double w = stepInto(j, true); w > 0) {
           sh.sungAt = float(std::min(0.3, std::max(arriveMs, (1 - kStepBefore) * w) / std::max(ms, 1.0)));
           if (!dry_) {
@@ -6881,7 +6882,7 @@ int JazzSinger::practise(const char* outPath, int jobs) {
       js.flip_.assign(n, 0); js.again_.assign(n, 0);
       js.style_ = kJazz;
       js.wordStart_[0] = 1;
-      js.phrase_.push_back(Phrase{0, n, 0, 0, 0, {}, false});
+      js.phrase_.push_back(Phrase{0, n, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
       js.tryWay_ = w;
       js.tryWayAt_ = q;
       js.noLevel_ = true;
@@ -6908,7 +6909,7 @@ int JazzSinger::practise(const char* outPath, int jobs) {
     js.flip_.assign(n, 0); js.again_.assign(n, 0);
     js.style_ = kJazz;
     js.wordStart_[0] = 1;
-    js.phrase_.push_back(Phrase{0, n, 0, 0, 0, {}, false});
+    js.phrase_.push_back(Phrase{0, n, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
     js.tryWay_ = w;
     js.tryNote_ = note;
     js.tryNoteSet_ = noteSet;

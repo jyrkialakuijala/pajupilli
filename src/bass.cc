@@ -300,7 +300,10 @@ extern const BassSpec kViolaSpec = {
     // (the bow's reach on middle C: 2.1 kHz at pp, 3.3 at p, 5.2 at mf, 7.5 from f on)
     // (PJ_VIOLA_REACH: the bow's place by how loud and its wandering, as the violin's: BassSpec::bowReach; tilted at pp half
     // as far, PJ_VIOLA_TILT, bowTiltMax)
-    int(knob("PJ_VIOLA_OS", 2)), knob("PJ_VIOLA_BRIGHT", 0.75), knob("PJ_VIOLA_BANK", 14), knob("PJ_VIOLA_REACH", 0.3), 900, 9000, 80, 4500,
+    // (PJ_VIOLIN_HIREACH=1, OrchestraReview Violin & viola #3: extend the upper body bank to 12 kHz
+    // on viola and 14 kHz on violin/fiddle so >8 kHz bow partials radiate naturally; 0 restores prior.)
+    int(knob("PJ_VIOLA_OS", 2)), knob("PJ_VIOLA_BRIGHT", 0.75), knob("PJ_VIOLA_BANK", 14), knob("PJ_VIOLA_REACH", 0.3),
+    900, knob("PJ_VIOLIN_HIREACH", 1) > 0 ? 12000.0 : 9000.0, 80, 4500,
     // (the cello's grip and ear, weaknesses.md 2.2: measured here, not taken; approved as it was)
     knob("PJ_VIOLA_GRIP", 1), knob("PJ_VIOLA_EAR", -1), kBowBandsSolo, kBowNew >= 1, knob("PJ_VIOLA_TILT", 0.5),
     knob("PJ_VIOLA_WANDER", 0.55)};
@@ -330,7 +333,7 @@ extern const BassSpec kViolinSpec = {
     kViolinOld ? 0 : knob("PJ_VIOLIN_BANK", 14), 1,
     // (the bank: the viola's band at the violin's size, 410 / 356 = 1.15 x its frequencies; one per
     // 95 Hz, the viola's 80 x its plates' area, 0.75 x, over their thickness, ~0.9 x)
-    1100, 10000, 95, kBankCornerViolin,
+    1100, knob("PJ_VIOLIN_HIREACH", 1) > 0 ? 14000.0 : 10000.0, 95, kBankCornerViolin,
     knob("PJ_VIOLIN_GRIP", 1), knob("PJ_VIOLIN_EAR", -1), kBowBandsSolo, kBowNew >= 1};  // (the cello's grip and ear: measured, not taken)
 
 // The fiddle (Violin.md, Step 2): the violin with a fiddler's setup. Its body, bridge and bow the
@@ -346,7 +349,7 @@ extern const BassSpec kFiddleSpec = {
     22.0, 2.04, 0.0374, 30.6, 0.60, 1.30, kViolinBowLevels, kViolinBowLevelLo, kViolinBowLevelN,
     0.65, knob("PJ_FIDDLE_VIB", 8), 0, 72, 2.5, {0.0392, 0.0196, 0, -0.0196}, 0, 0.0015,
     knob("PJ_ARCO_ATTACK", 0.2), 0.9, int(knob("PJ_VIOLIN_OS", 2)), knob("PJ_VIOLIN_BRIGHT", 0.75),
-    knob("PJ_VIOLIN_BANK", 14), 1, 1100, 10000, 95, kBankCornerViolin};
+    knob("PJ_VIOLIN_BANK", 14), 1, 1100, knob("PJ_VIOLIN_HIREACH", 1) > 0 ? 14000.0 : 10000.0, 95, kBankCornerViolin};
 
 Bass::Bass(double fs, const BassSpec& sp)
     : spec_(sp), fs_(fs * std::max(1, sp.oversample)), dt_(1 / fs_), fsOut_(fs), dtOut_(1 / fs),
@@ -1119,9 +1122,15 @@ void Bass::bowShape(Str& s) {
     const double wRef = (kWmaxEnv > 0 ? kWmaxEnv : spec_.bowWmax) / os_;
     // (At one step a sample the reach cannot grow past 0.5 rad: the force only narrows it below
     // f, the softer the stroke the rounder the corner it leaves: the cello and the double bass.)
-    const double wTop = os_ > 1 ? std::min(0.5, wRef * s.bowBright) : wRef * std::min(1.0f, s.bowBright);
+    // (PJ_VIOLIN_HIREACH=1, OrchestraReview Violin & viola #3: at os_ > 1 (96 kHz violin/viola),
+    // open the bow-reach cap from 0.5 rad (7.6 kHz) to 0.72 rad (~11.0 kHz) with a gentler 4th-order
+    // roll-off above kWmax so G/D strings radiate above 8 kHz while keeping high notes above 400 Hz in tune.)
+    static const bool kHiReach = knob("PJ_VIOLIN_HIREACH", 1) > 0;
+    const double wCap = kHiReach ? 0.72 : 0.5;
+    const double wTop = os_ > 1 ? std::min(wCap, wRef * s.bowBright) : wRef * std::min(1.0f, s.bowBright);
     const double kWmax = wTop <= 0.5 ? wTop : wTop - (wTop - 0.5) * std::clamp((s.w[0][0] / (2 * M_PI) - 400) / 400, 0.0, 1.0);
-    const double taper = 1 / (1 + std::pow(s.wdt[0][i] / kWmax, 6));
+    const double r = s.wdt[0][i] / kWmax;
+    const double taper = kHiReach && os_ > 1 ? 1 / (1 + r * r * r * r) : 1 / (1 + std::pow(r, 6));
     reach = kWmax;
     // (Under a finger lying at 1/n of the string only every n-th mode lives:
     // the bow drives those.)

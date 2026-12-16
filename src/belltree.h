@@ -26,6 +26,7 @@ class BellTreeModel : public Tube {
   // A sweep down the stack: the beater's speed (m/s), the run's length (s).
   void sweep(double speed, double dur);
   double testResponse() const override { return last_; }
+  bool asleep() const { return next_ >= kBells && set_.asleep(); }
   const float* takeSide(int n) override;
   void resetAir() override;
   void seed(unsigned s) override { Tube::seed(s); rng_.reseed(streamSeed(Stream::kBellTreeStroke, s)); }

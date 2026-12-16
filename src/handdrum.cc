@@ -359,9 +359,10 @@ void HandDrum::reset() {
   rimC_ = 0;
   ss_.active = false;
   ss_.lastF = 0;
+  head_.setDamping(1.0);
   head_.reset();
   for (Striker& k : st_) {
-    k.active = k.pend = false;
+    k.active = k.pend = k.hit = k.mute = false;
     k.zb = 1; k.vb = 0;
     k.lastF = 0;
   }
@@ -371,6 +372,8 @@ void HandDrum::reset() {
   lastSpeed_ = 0.45 * std::max(0.5, s_.vmax);
   footPrev_ = shellPrev_ = 0;
   std::fill(footDelay_.begin(), footDelay_.end(), 0.0f);
+  footPos_ = 0;
+  quiet_ = 0;
   asleep_ = true;
 }
 
@@ -1047,10 +1050,22 @@ void HandDrumPlayer::dampCheck() {
 
 void HandDrumPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
+  // Elbow / palm glissando on conga, bongo and darbuka (PJ_HD_BEND=1; 0: fixed tuning): pitch wheel
+  // (+-200 c) plus aftertouch/pressure (up to +250 c upward palm press) bends the head tension live.
+  static const bool kBend = knob("PJ_HD_BEND", 1) > 0;
   for (int i = 0; i < n; i += kBlock) {
     if (dAt_ >= 0 && now_ + i / fs_ >= dAt_) dampCheck();  // (in the block it falls in)
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    if (kBend && m_.kind() != 2) {
+      const double cents = std::clamp(bendCents() * roll_ + 250.0 * std::max(0.0, breathCtl_), -600.0, 600.0);
+      const double want = std::exp2(cents / 1200.0);
+      if (std::fabs(want - bendRatio_) > 1e-4) {
+        bendRatio_ = want;
+        m_.drum(0).setPitch(want);
+        if (m_.kind() != 3) m_.drum(1).setPitch(want);
+      }
+    }
     m_.process(out + i, m);
   }
   now_ += n / fs_;

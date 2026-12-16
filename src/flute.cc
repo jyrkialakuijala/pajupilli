@@ -104,6 +104,13 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
   agcA_ = 1 - std::exp(-1 / (knob("PJ_AGCT", 4) * 1e-3 * fs_));
   kTurbIn_ = knob("PJ_TURBIN", 4);  // jet turbulence gain (it now passes the jet's low-pass)
   kEdge_ = knob("PJ_EDGE", 4) * inst.noise;  // direct edge hiss (x the instrument's breath noise)
+  // Piccolo breath noise and middle-octave purity (OrchestraReview Flute/Clarinet #9): at the
+  // piccolo's fast jet speeds, edge hiss (~Uj^3) and jet turbulence ran ~8 dB high in the upper
+  // two octaves; PJ_PICC_NOISE=1 / PJ_PICC_TURB=1 restore prior piccolo noise bit-for-bit.
+  if (std::strcmp(inst.name, "piccolo") == 0) {
+    kEdge_ *= knob("PJ_PICC_NOISE", 0.4);
+    kTurbIn_ *= knob("PJ_PICC_TURB", 0.6);
+  }
   kSpread_ = knob("PJ_SPREAD", 0.1);
   kJetLp_ = knob("PJ_JETLP", 2);
   kEtaMax_ = knob("PJ_ETAMAX", 3) * 1e-3 * inst.emb;  // a hard limit for safety (PJ_AGC limits the swing)
@@ -471,6 +478,8 @@ void Flute::controlStep() {
   glide(cur_.jetLen, target_.jetLen);
   glide(cur_.uncovered, target_.uncovered);
   glide(cur_.y0, target_.y0);
+  glide(cur_.agcSwing, target_.agcSwing);
+  glide(cur_.breathColour, target_.breathColour);
   glide(cur_.face, target_.face);
   glide(cur_.noise, target_.noise);
   glide(cur_.air, target_.air);
@@ -489,6 +498,20 @@ void Flute::controlStep() {
   updateHoles(blockDt);
   holeLosses();
   jetCoefs();
+  if (std::fabs(cur_.breathColour) > 1e-4) {
+    const double gdb = 4.5 * std::clamp(cur_.breathColour, -1.0, 1.0);
+    const double w = 2 * M_PI * std::min(1400.0, 0.4 * fs_) / fs_, cw = std::cos(w), sw = std::sin(w);
+    const double al = sw / (2 * 0.7), A = fastPow(10.0, gdb / 40.0), sqA = 2 * std::sqrt(A) * al;
+    const double a0 = (A + 1) - (A - 1) * cw + sqA;
+    colB_[0] = A * ((A + 1) + (A - 1) * cw + sqA) / a0;
+    colB_[1] = -2 * A * ((A - 1) + (A + 1) * cw) / a0;
+    colB_[2] = A * ((A + 1) + (A - 1) * cw - sqA) / a0;
+    colA_[0] = 2 * ((A - 1) - (A + 1) * cw) / a0;
+    colA_[1] = ((A + 1) - (A - 1) * cw - sqA) / a0;
+    colOn_ = true;
+  } else {
+    colOn_ = false;
+  }
 }
 
 // The jet lowpass's step x and the edge hiss's centre a (rad per sample), from
@@ -545,6 +568,8 @@ void Flute::settle() {
   cur_.jetLen = target_.jetLen;
   cur_.uncovered = target_.uncovered;
   cur_.y0 = target_.y0;
+  cur_.agcSwing = target_.agcSwing;
+  cur_.breathColour = target_.breathColour;
   cur_.face = target_.face;
   cur_.noise = target_.noise;
   cur_.air = target_.air;
@@ -563,6 +588,7 @@ void Flute::resetAir() {
     ghost1_[h] = ghost2_[h] = 0;
   }
   ghostOn_ = false;
+  colZ_[0] = colZ_[1] = 0;
   pulseNow_ = pulseStep_ = 0;  // (not pulseAmp_: a note just asked for, the ensemble starts it fresh after)
   pm_ = uj_ = 0;
   xi_ = jl1_ = jl2_ = xiLow_ = dl1_ = dl2_ = agcEnv_ = 0;
@@ -668,7 +694,7 @@ float Flute::sample() {
       // Douglas 1980), not a clipped square wave.
       const double lin = cg * xd;
       agcEnv_ += agcA_ * (lin * lin - agcEnv_);
-      const double a = std::sqrt(2 * agcEnv_) / (kAgc_ * b);
+      const double a = std::sqrt(2 * agcEnv_) / (kAgc_ * cur_.agcSwing * b);
       cg /= std::sqrt(1 + a * a);
     }
     eta = kEtaSign_ * (cg * xd - kRel_ * xi_);
@@ -802,6 +828,12 @@ float Flute::sample() {
       y += float(g);
       if (e < 1e-14) ghostOn_ = false;
     }
+  }
+  if (colOn_) {
+    const double o = colB_[0] * y + colZ_[0];
+    colZ_[0] = colB_[1] * y - colA_[0] * o + colZ_[1];
+    colZ_[1] = colB_[2] * y - colA_[1] * o;
+    y = float(o);
   }
   return finish(y);
 }

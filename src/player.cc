@@ -14,6 +14,7 @@
 #include "rng.h"
 #include "heldaim.h"
 #include "longnote.h"
+#include "maqam.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -126,6 +127,13 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
   air_ = knob("PJ_AIR", 0.35);
   wander_ = knob("PJ_WANDER", 1);
   kAttackKick_ = knob("PJ_ATTACKKICK", 1);
+  // Ocarina swell, wobble & residual hiss steadying (PJ_OCARINA_STEADY=1, OrchestraReview
+  // Saxophones/Flutes #9): keeps wobble < 1.5 c, post-attack overshoot < 1 dB, noise < -30 dB.
+  if (std::strcmp(inst_.name, "ocarina") == 0 && knob("PJ_OCARINA_STEADY", 1) > 0) {
+    wander_ *= 0.30;
+    kAttackKick_ *= 0.20;
+    breath_ *= 0.55;
+  }
   kKickW_ = knob("PJ_KICKW", 0.2);
   kSlurKick_ = knob("PJ_SLURKICK", 1.9);
   kVentKickT_ = knob("PJ_VENTKICKT", 0.04);
@@ -423,7 +431,7 @@ void Player::noteOff(int midi) {
 // How hard to kick an upward register slur: with little air the jet needs a
 // firm push, with a lot of air a full kick overblows past the note (piccolo D7).
 void Player::seed(unsigned s) {
-  rng_.reseed(familySeed((uint64_t(s) << 32) | 4242, Stream::kFlutePlayer, s));
+  rng_.reseed(streamSeed(Stream::kFlutePlayer, s));
   aimSeed_ = s;
   vib_.seed(s);
   tkk_ = knob("PJ_PAN_TKK", 0) > 0;
@@ -909,6 +917,27 @@ void Player::render(float* out, int n) {
       // where the jet swings further (even harmonics need offset ~ swing).
       e.y0 = kY0_ * ke * fastPow(261.6 / fw, kY0Exp_) * brightness_ * 1e-3 * (1 + 0.3 * wander_ * w2b_) *
              (1 - kKickY_ * regKick_) * std::exp(-kGeoY_ * geo);
+      // Flute low-register H2/H3 balance & dynamic jet swing (PJ_FLUTE_LOWH3=1, OrchestraReview
+      // Flute/Clarinet #3 & #4): in the concert flute's low octave (C4..C5), ease y0 slightly out
+      // of the tanh H3 null (~0.9 b -> ~0.65 b) and let the jet swing ceiling grow with dynamics
+      // so mf C4 carries a real 3rd harmonic (-8..-15 dB) and ff brightens cleanly; 0 restores prior.
+      e.agcSwing = 1.0;
+      static const bool kLowH3 = knob("PJ_FLUTE_LOWH3", 1) > 0;
+      if (kLowH3 && inst_.kind == Kind::kFlute && (!std::strcmp(inst_.name, "flute") || !std::strcmp(inst_.name, "flute-c"))) {
+        const double lowReg = std::clamp((523.25 - fw) / 261.6, 0.0, 1.0);
+        if (lowReg > 0) {
+          e.y0 *= 1.0 - 0.28 * lowReg;
+          e.agcSwing = 1.0 + lowReg * (0.35 + 0.55 * (dyn - 0.5));
+        }
+      }
+      // Duct & edge flute breath colour (PJ_DUCT_COLOUR=1, OrchestraReview Saxophones/Flutes #1):
+      // velocity/dynamics tilts the upper spectrum (-4.5 dB at pp .. +4.5 dB at ff above 1.4 kHz,
+      // exact bypass at mf dyn=0.5) so recorder, whistle, ocarina, shakuhachi and panflute brighten
+      // ~1.25-1.4x from v20 to v127 without pulling pitch; 0 restores flat timbre bit-for-bit.
+      e.breathColour = 0.0;
+      static const bool kDuctCol = knob("PJ_DUCT_COLOUR", 1) > 0;
+      if (kDuctCol && (inst_.kind == Kind::kDuct || inst_.kind == Kind::kEndBlown) && !bottles_)
+        e.breathColour = std::clamp(2.0 * (dyn - 0.5), -1.0, 1.0);
       e.noise = breath_ * noiseCtl_ * inst_.noise * (0.4 + 1.7 * air) * (mura > 0 ? fastPow(10.0, mura / 20) : 1.0);
       if (blowing_) lungTarget = 0.8 * f * std::exp(kDynP_ * (dyn - 0.5)) * pressTrim[en] * kP_ * pressScale_ * (1 + kKickP_ * regKick_);
       if (blowing_ && sinceSlur_ < 2) lungTarget *= std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_));
@@ -1096,7 +1125,13 @@ void Player::render(float* out, int n) {
         static const double kShadeMax = knob("PJ_REC_SHADE_MAX", 0.9), kFlatOk = knob("PJ_REC_FLAT_OK", 6);
         const bool shading = shadePitch_ && flute_.hoverable() && shadeD_ < kShadeMax - 0.01;
         const double was = earCorr_;
-        listen(out + i, m, ear_ && (!fl || flattNear_ < 0.05) ? earCorr_ : none, earCents_ + ownCents[note_], earClock_, flute_.duct() ? 150 : 116,
+        // Expressive solo leading-tone intonation (PJ_WIND_LEADING=1, OrchestraReview Flute/Clarinet #11):
+        // in a playing tonal piece without ensemble JI override, lift the leading tone (degree 11) +7 c.
+        static const double kLeadCents = knob("PJ_WIND_LEADING", 1) > 0 ? 7.0 : 0.0;
+        const SongClock& sc = SongClock::get();
+        const double leadC = kLeadCents > 0 && sc.playing && sc.tonic >= 0 && !tunedToMaqam() &&
+                             std::fabs(earCents_) < 0.5 && ((note_ - sc.tonic) % 12 + 12) % 12 == 11 ? kLeadCents : 0.0;
+        listen(out + i, m, ear_ && (!fl || flattNear_ < 0.05) ? earCorr_ : none, earCents_ + ownCents[note_] + leadC, earClock_, flute_.duct() ? 150 : 116,
                kTrillTune_);
         if (shading && earCorr_ < was) earCorr_ = was;
         // (and a soft note's flatness, to PJ_REC_FLAT_OK cents, left as it is: a recorder's piano sits a little low,

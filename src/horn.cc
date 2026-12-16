@@ -55,7 +55,8 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   // stable), the shocks' viscosity PJ_BRASS_NLQ. The side chain (brassy()) is then not used.
   // Default on for trumpet and trombone (heard and approved 2026-12-10: "trumpet and trombone got better");
   // PJ_BRASS_NL=0 turns it off, PJ_BRASS_NL=1 turns it on for all brass.
-  const bool nlDefault = std::strcmp(inst.name, "trumpet") == 0 || std::strcmp(inst.name, "trombone") == 0;
+  const bool nlDefault = std::strcmp(inst.name, "trumpet") == 0 || std::strcmp(inst.name, "rotary-trumpet") == 0 ||
+                         std::strcmp(inst.name, "rotary-trumpet-c") == 0 || std::strcmp(inst.name, "trombone") == 0;
   const bool kNlBore = knob("PJ_BRASS_NL", nlDefault ? 1 : 0) > 0;
   // (the viscosity: 1.2 stays inside the explicit parabolic CFL limit 2 q^2 |dv|/c Courant <= 0.5,
   // whereas 2..3 blew up trombone -fuzz and damped 1-8 kHz)
@@ -90,7 +91,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   // and the practice's fingers x1.34 on that, its valve changes clicked: their 2-16 kHz 18-20 dB over the new note's
   // (2026-12-06, the owner: "ventil mechanism for tuba is too loud"). PJ_VALVESTROKE_TUBA=0.007 PJ_VALVEMIN_TUBA=0: as
   // before.
-  const bool bigValves = !std::strcmp(inst.name, "tuba");
+  const bool bigValves = std::strcmp(inst.family, "tuba") == 0;
   kStroke_ = lipContactKnob(inst.name, "PJ_VALVESTROKE", bigValves ? 0.018 : 0.007, false);
   kStrokeMin_ = lipContactKnob(inst.name, "PJ_VALVEMIN", bigValves ? 0.012 : 0, false);
   kRelease_ = knob("PJ_VALVEUP", 1.3);    // a valve's spring: the return stroke, x the press
@@ -117,7 +118,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   // PJ_HORN_HAND scales it (1; 0: none, bells up, as before 2026-12-03).
   static const double kHand = knob("PJ_HORN_HAND", 1), kHandShare = knob("PJ_HAND_SHARE", 0.45),
                       kHandLen = knob("PJ_HAND_MM", 110) * 1e-3;
-  const double hand = std::strcmp(inst.name, "horn") == 0 ? std::clamp(kHand * kHandShare, 0.0, 0.95) : 0.0;
+  const double hand = std::strcmp(inst.family, "horn") == 0 ? std::clamp(kHand * kHandShare, 0.0, 0.95) : 0.0;
   // (and the main slide pushed in for it, as a hornist tunes with the hand in: PJ_HAND_CUT_MM (32, 14.5 c) of the
   // cylinder after the valves taken out, partials 2..16 then -8 .. +9 c of F's series, where the hand left them
   // -6 .. -23; tools/brass.py's with_hand the same)
@@ -252,7 +253,14 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
       q.b0 = (1 + a * A) / n; q.b1 = -2 * c / n; q.b2 = (1 - a * A) / n;
       q.a1 = -2 * c / n; q.a2 = (1 - a / A) / n;
     };
-    muteIsHorn_ = std::strcmp(inst.name, "horn") == 0;
+    auto mkHs = [this](Biquad& q, double fc, double Q, double db) {
+      const double A = std::pow(10.0, db / 40.0), w0 = 2 * M_PI * fc / fs_, c = std::cos(w0), s = std::sin(w0);
+      const double a = s / (2 * Q), sq = 2 * std::sqrt(A) * a, n = (A + 1) - (A - 1) * c + sq;
+      q.b0 = A * ((A + 1) + (A - 1) * c + sq) / n; q.b1 = -2 * A * ((A - 1) + (A + 1) * c) / n;
+      q.b2 = A * ((A + 1) + (A - 1) * c - sq) / n;
+      q.a1 = 2 * ((A - 1) - (A + 1) * c) / n; q.a2 = ((A + 1) - (A - 1) * c - sq) / n;
+    };
+    muteIsHorn_ = std::strcmp(inst.family, "horn") == 0;
     muteIsHarmon_ = std::strcmp(inst.name, "muted-trumpet") == 0;
     muteAlpha_ = 1 - std::exp(-1.0 / (0.015 * fs_));
     if (muteIsHorn_) {
@@ -272,6 +280,21 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     } else {
       mkHp(muteHp_, 1050.0, 0.7071);
       mkPk(mutePk_, 2100.0, 2.2, 8.0);
+    }
+    // German/orchestral brass variant radiation voicing (OrchestraReview Brass #11; unity DC,
+    // applied after bell radiation so calibration and bore tuning stay untouched):
+    if ((std::strcmp(inst.name, "rotary-trumpet") == 0 || std::strcmp(inst.name, "rotary-trumpet-c") == 0) &&
+        knob("PJ_ROTARY_VOICE", 1) > 0) {
+      mkPk(voice_[0], 950.0, 1.0, 2.0);
+      mkHs(voice_[1], 3200.0, 0.75, -3.0);
+      voiceN_ = 2;
+    } else if (std::strcmp(inst.name, "double-horn") == 0 && knob("PJ_DOUBLE_HORN_VOICE", 1) > 0) {
+      mkPk(voice_[0], 1650.0, 1.1, 2.2);
+      voiceN_ = 1;
+    } else if (std::strcmp(inst.name, "f-tuba") == 0 && knob("PJ_FTUBA_VOICE", 1) > 0) {
+      mkPk(voice_[0], 600.0, 1.0, 2.5);
+      mkPk(voice_[1], 85.0, 0.9, -2.0);
+      voiceN_ = 2;
     }
   }
   target_.tongue = 0;
@@ -413,6 +436,8 @@ void Horn::resetAir() {
   nlPrev_ = nlPrev2_ = nlLp1_ = nlLp2_ = 0;
   muteHp_.reset();
   mutePk_.reset();
+  voice_[0].reset();
+  voice_[1].reset();
 }
 
 void Horn::fadeBore(float g) {
@@ -695,6 +720,7 @@ float Horn::sample() {
     if (muteIsHorn_) m += 0.12 * std::tanh(3.5 * m) * std::fabs(m);  // (stopped horn metallic buzz)
     y = float(dry + muteNow_ * (m - dry));
   }
+  for (int s = 0; s < voiceN_; ++s) y = float(voice_[s].run(y));
   return finish(y);
 }
 

@@ -62,8 +62,12 @@ class HarpsichordPlayer : public Performer {
   int keyOf(int midi) const;
   PianoModel& m_;
   bool on_[kChoirs] = {true, true, false, false};
+  bool down_[kKeys] = {};
   struct Due { double in; int key; double speed; bool buff = false; };
   std::vector<Due> due_;  // jacks on their way up
+  // Wooden jack-return tick & rail thump on key release (PJ_HPSI_JACKTICK).
+  struct JackTick { double in, t, fRail, fTongue, amp; };
+  std::vector<JackTick> ticks_;
 };
 
 }  // namespace pajupilli

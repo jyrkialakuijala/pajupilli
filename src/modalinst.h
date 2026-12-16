@@ -129,9 +129,18 @@ class ModalModel : public Tube {
   ModalSet set_;
   float last_ = 0;
   // The mbira's machachara (rattle.h; PJ_MBIRA_BUZZ): the rattles, the board's acceleration (m/s^2) a unit of
-  // the model's signal gives, and the rattles' sound into it.
+  // the model's signal gives, and the rattles' sound into it; plus optional deze gourd resonator
+  // (PJ_MBIRA_DEZE) and per-instrument Nyamaropa non-equal tuning offsets (PJ_MBIRA_NYAMAROPA).
   std::unique_ptr<RattleBank> rattle_;
   double rattleIn_ = 0, rattleOut_ = 0;
+  bool dezeOn_ = false;
+  double dezeB_[2][3] = {{1, 0, 0}, {1, 0, 0}};
+  double dezeA_[2][2] = {{0, 0}, {0, 0}};
+  double dezeZ_[2][2] = {{0, 0}, {0, 0}};
+  double mbiraCents_[12] = {};
+ public:
+  double mbiraCents(int midi) const { return mbiraCents_[((midi % 12) + 12) % 12]; }
+ private:
   std::vector<float> side_, sideOut_;
   std::vector<float> partPlace_;
   std::vector<std::vector<float>> part_;

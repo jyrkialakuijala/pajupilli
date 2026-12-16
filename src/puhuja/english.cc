@@ -365,6 +365,7 @@ const char* const kTens[] = {"",      "",      "twenty",  "thirty", "forty",
                              "fifty", "sixty", "seventy", "eighty", "ninety"};
 
 void spellBelow1000(unsigned n, std::vector<std::string>& out) {
+  n %= 1000;
   if (n >= 100) {
     out.push_back(kOnes[n / 100]);
     out.push_back("hundred");
@@ -1530,7 +1531,6 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
               red *= (fem && kFwF >= 0 ? kFwF : kFw) * (vowel ? fv : fc);
             }
           }
-          if (synth_.female() && kDFem != 1.0f && m > 0) m = std::pow(m, kDFem);
           // (RHYTHM2 agent34, lab knobs; < 0: DUR_CS_M) the male's share per class: DUR_CS_M_V1 / V0 (stressed /
           // unstressed vowels), NAS, VLSTOP, VDSTOP, VLFRIC, VDFRIC, H, LIQ, GLIDE; DUR_CS_M_OTHER (the rest).
           static const float kDMcls[11] = {
@@ -1573,7 +1573,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
             if (vd && kDMPv >= 0) kDMaleC = kDMPv;
             if (vd && kDFPv >= 0) kDFemC = kDFPv;
           }
-          if (synth_.female() && kDFemC != kDFem && m > 0) m = std::pow(m, kDFemC / kDFem);  // (kDFem applied above)
+          if (synth_.female() && kDFemC != 1.0f && m > 0) m = std::pow(m, kDFemC);
           if (!synth_.female() && kDMaleC != 1.0f && m > 0) m = std::pow(m, kDMaleC);
           // (RHYTHM2 agent34, lab knobs; 0: off) a shortened vowel stays at least DUR_CS_VMIN_M (male) / DUR_CS_VMIN_F
           // (female) ms (or its own length, if shorter).
@@ -1769,6 +1769,7 @@ void EnglishReader::addWord(const std::string& raw) {
       if (!contrast && synth_.plannedAir() < kSeamBreathAir) synth_.breathPoint(false);
     }
   }
+  lastWordStart_ = phrase_.size();
   if (given) {  // as the user gave it: no homograph, reading or acronym rule
     lastWord_ = w;
     bool primary = false;
@@ -1777,6 +1778,7 @@ void EnglishReader::addWord(const std::string& raw) {
     if (!t.empty()) {
       phrase_.push_back({std::move(t), inlined ? primary : !isFunctionWord(w), w});
       phrase_.back().source = sourceWord_;
+      phrase_.back().userGiven = true;
     }
     return;
   }
@@ -1821,8 +1823,28 @@ void EnglishReader::addWord(const std::string& raw) {
     }
     pronounceable = pronounceable && anyV;
   }
+  // Common short 2-3 letter words that LTS rules handle cleanly (so they are not in exceptions()),
+  // which should still be spoken as words rather than spelled out in ALL-CAPS headings.
+  auto isCommonShortWord = [](const std::string& s) {
+    if (isFunctionWord(s) && s != "us") return true;
+    if (s.size() > 3) return false;
+    static const char* const kShort[] = {
+        "act", "add", "age", "ago", "aid", "aim", "air", "all", "arm", "art", "ask", "bad", "bag", "bar", "bed", "big",
+        "bit", "box", "boy", "bus", "buy", "car", "cat", "cup", "cut", "day", "die", "dog", "dry", "due", "ear", "eat",
+        "egg", "end", "era", "eye", "far", "fat", "fee", "few", "fit", "fix", "fly", "fun", "gap", "gas", "get", "go",
+        "god", "got", "gun", "guy", "hat", "hit", "hot", "how", "ice", "ill", "job", "joy", "key", "kid", "law", "lay",
+        "led", "leg", "let", "lie", "lip", "lot", "low", "mad", "man", "map", "men", "met", "mix", "mom", "mud", "net",
+        "new", "no", "not", "now", "nut", "odd", "off", "oh", "oil", "old", "one", "out", "owe", "own", "pan", "pay",
+        "pen", "pet", "pie", "pig", "pin", "pit", "pop", "pot", "put", "ran", "rat", "raw", "red", "rid", "row", "rub",
+        "run", "sad", "sat", "saw", "say", "sea", "see", "set", "shy", "sin", "sir", "sit", "six", "ski", "sky", "son",
+        "sum", "sun", "tax", "tea", "ten", "tie", "tip", "toe", "ton", "too", "top", "toy", "try", "two", "up", "use",
+        "van", "via", "war", "way", "web", "wet", "why", "win", "wit", "won", "yes", "yet", "zoo"};
+    for (const char* p : kShort)
+      if (s == p) return true;
+    return false;
+  };
   const bool acronym = capsWord_ && w.size() >= 2 && w.size() <= 5 && !pronounceable &&
-                       exceptions().find(w) == exceptions().end();
+                       !isCommonShortWord(w) && exceptions().find(w) == exceptions().end();
   if ((!vowel && w.size() <= 6) || acronym) {
     for (size_t k = 0; k < w.size(); ++k)
       if (w[k] >= 'a' && w[k] <= 'z') {
@@ -1851,9 +1873,13 @@ void EnglishReader::addNumber(const std::string& digits) {
   std::vector<std::string> words;
   const bool point = pointDigits_;  // digits after a decimal point
   pointDigits_ = false;
+  const bool hadComma = numberHadComma_;
+  numberHadComma_ = false;
   if (centsNext_) {  // $3.50: the cents ("fifty cents", "five cents")
     centsNext_ = false;
-    const unsigned n = std::stoul(digits);
+    ordinalNext_ = false;
+    pluralNext_ = false;
+    const unsigned n = std::stoul(digits.substr(0, 2));
     spellBelow1000(n, words);
     for (const auto& w : words) addWord(w);
     if (centsPence_) addWord(n == 1 ? "penny" : "pence");
@@ -1872,6 +1898,8 @@ void EnglishReader::addNumber(const std::string& digits) {
       fractionPlural_ = many;
     } else {
       addWord(w);
+      ordinalNext_ = false;
+      pluralNext_ = false;
       return;
     }
   }
@@ -1879,7 +1907,7 @@ void EnglishReader::addNumber(const std::string& digits) {
   if (point || digits.size() > 12 || (digits.size() > 1 && digits[0] == '0')) {
     // digit by digit, at most kMaxDigits of them
     for (size_t k = 0; k < digits.size() && k < kMaxDigits; ++k) words.push_back(kOnes[digits[k] - '0']);
-  } else if (!ordinalNext_ && ((year >= 1100 && year <= 1999) || (year >= 2010 && year <= 2099))) {
+  } else if (!ordinalNext_ && !dollarNext_ && !hadComma && ((year >= 1100 && year <= 1999) || (year >= 2010 && year <= 2099))) {
     // years in pairs: 1963 "nineteen sixty three", 1900 "nineteen hundred",
     // 1905 "nineteen oh five"
     spellBelow1000(year / 100, words);
@@ -1925,7 +1953,7 @@ void EnglishReader::addNumber(const std::string& digits) {
   for (const auto& w : words) addWord(w);
   if (dollarNext_) {  // $ £ €
     static const char* const kCurrency[][2] = {{"dollar", "dollars"}, {"pound", "pounds"}, {"euro", "euros"}};
-    addWord(kCurrency[dollarNext_ - 1][digits == "1" ? 0 : 1]);
+    addWord(kCurrency[dollarNext_ - 1][digits == "1" && !point ? 0 : 1]);
     dollarNext_ = 0;
   }
   // For a unit or "am" / "pm" after the number ("5 km", "7 pm").
@@ -2022,21 +2050,27 @@ bool loadEnglishDictionary(const std::string& path, std::string* error) {
   }
   char line[1024];
   int n = 0;
+  std::string s;
   while (fgets(line, sizeof line, f)) {
+    s.append(line);
+    if (!s.empty() && s.back() != '\n' && !feof(f)) continue;
     ++n;
-    std::string s(line);
-    if (const size_t hash = s.find('#'); hash != std::string::npos) s.resize(hash);
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
-    if (s.empty()) continue;
-    const size_t tab = s.find('\t');
+    std::string cur = std::move(s);
+    s.clear();
+    if (const size_t hash = cur.find('#'); hash != std::string::npos) cur.resize(hash);
+    while (!cur.empty() && (cur.back() == '\n' || cur.back() == '\r' || cur.back() == ' ' || cur.back() == '\t')) cur.pop_back();
+    if (cur.empty()) continue;
+    const size_t tab = cur.find('\t');
     if (tab == std::string::npos) {
       if (error) *error = path + ":" + std::to_string(n) + ": expected word<TAB>[[ARPAbet]] or word<TAB>respelling";
       fclose(f);
       return false;
     }
-    const std::string word = lower(s.substr(0, tab));
-    std::string value = s.substr(tab + 1);
-    value.erase(0, value.find_first_not_of(" \t"));
+    const std::string word = lower(cur.substr(0, tab));
+    std::string value = cur.substr(tab + 1);
+    const size_t v0 = value.find_first_not_of(" \t");
+    if (v0 == std::string::npos) value.clear();
+    else value.erase(0, v0);
     UserEntry e;
     if (value.size() > 4 && value.compare(0, 2, "[[") == 0 && value.compare(value.size() - 2, 2, "]]") == 0)
       e.tokens = inlineTokens(std::string_view(value).substr(2, value.size() - 4));
@@ -2082,15 +2116,21 @@ const WeakForm kWeakForms[] = {
 template <size_t N>
 void applyForeign(std::vector<EnglishReader::Word>& phrase, const ForeignWord (&table)[N]) {
   int hits = 0;
-  for (const auto& w : phrase)
-    for (const auto& f : table) hits += w.text == f.word;
+  for (const auto& f : table)
+    for (const auto& w : phrase)
+      if (!w.userGiven && w.text == f.word) {
+        ++hits;
+        break;
+      }
   if (hits < 2) return;
-  for (auto& w : phrase)
+  for (auto& w : phrase) {
+    if (w.userGiven) continue;
     for (const auto& f : table)
       if (w.text == f.word) {
         w.tokens = arpaTokens(f.arpa);
         w.accent = true;
       }
+  }
 }
 
 // Loudness shape of a phrase (dB, vowels).
@@ -2200,15 +2240,25 @@ struct BreathItem {
 };
 }  // namespace
 
+const char* foldLatin1(unsigned char b);
+
 std::string EnglishReader::restOfSentence() const {
-  if (lookPos_ + 1 >= lookahead_.size()) return std::string();
-  const char at = lookahead_[lookPos_];
+  if (sentenceEnded_ || lookPos_ + 1 >= lookahead_.size()) return std::string();
+  const unsigned char at = static_cast<unsigned char>(lookahead_[lookPos_]);
   if (at == '.' || at == '!' || at == '?' || at == '\n') return std::string();  // the phrase ends the sentence
+  if (at == 0xe2 && lookPos_ + 2 < lookahead_.size() &&
+      static_cast<unsigned char>(lookahead_[lookPos_ + 1]) == 0x80 &&
+      static_cast<unsigned char>(lookahead_[lookPos_ + 2]) == 0xa6) return std::string();  // …
   std::string_view rest(lookahead_);
   rest = rest.substr(lookPos_ + 1);
   size_t end = rest.size();
   for (size_t k = 0; k < rest.size(); ++k) {
-    const char c = rest[k];
+    const unsigned char c = static_cast<unsigned char>(rest[k]);
+    if (c == 0xe2 && k + 2 < rest.size() && static_cast<unsigned char>(rest[k + 1]) == 0x80 &&
+        static_cast<unsigned char>(rest[k + 2]) == 0xa6) {
+      end = k;
+      break;
+    }
     if (c == '\n' || ((c == '.' || c == '!' || c == '?') && (k + 1 == rest.size() || rest[k + 1] == ' ' || rest[k + 1] == '\n' || rest[k + 1] == '\r' || rest[k + 1] == '\t'))) {
       end = k + 1;
       break;
@@ -2269,15 +2319,32 @@ void EnglishReader::planBreaths() {
   bool sawEnd = false;
   {
     std::string rest = restOfSentence();
-    // Dashes (also the UTF-8 ones) and other marks beyond ASCII separate
-    // words with a pause; a curly apostrophe is an apostrophe.
+    // Fold Latin-1 letters, keep curly apostrophes, treat real dashes (--/–/—) as pauses,
+    // and split hyphenated compounds or curly quotes with plain spaces.
     for (size_t k = 0; k < rest.size(); ++k) {
       const unsigned char c = static_cast<unsigned char>(rest[k]);
-      if (c == 0xe2 && k + 2 < rest.size() && static_cast<unsigned char>(rest[k + 1]) == 0x80 && static_cast<unsigned char>(rest[k + 2]) == 0x99) {
-        rest.replace(k, 3, "'");
-      } else if (c == '-' || c >= 0x80) {
-        rest.replace(k, 1, " , ");
+      if (c == 0xc3 && k + 1 < rest.size()) {
+        const char* f = foldLatin1(static_cast<unsigned char>(rest[k + 1]));
+        if (*f) {
+          rest.replace(k, 2, f);
+          k += strlen(f) - 1;
+          continue;
+        }
+      }
+      if (c == 0xe2 && k + 2 < rest.size() && static_cast<unsigned char>(rest[k + 1]) == 0x80) {
+        const unsigned char d = static_cast<unsigned char>(rest[k + 2]);
+        if (d == 0x99) { rest.replace(k, 3, "'"); continue; }
+        if (d == 0x93 || d == 0x94) { rest.replace(k, 3, " , "); k += 2; continue; }
+        if (d == 0x98 || d == 0x9c || d == 0x9d) { rest.replace(k, 3, " "); continue; }
+        if (d == 0xa6) { rest.replace(k, 3, "."); continue; }
+      }
+      if (c == '-' && k + 1 < rest.size() && rest[k + 1] == '-') {
+        rest.replace(k, 2, " , ");
         k += 2;
+      } else if (c == '-') {
+        rest[k] = ' ';
+      } else if (c >= 0x80) {
+        rest.replace(k, 1, " ");
       }
     }
     int nextPlace = 0;  // after this phrase's end: a boundary with a pause
@@ -2553,6 +2620,16 @@ void EnglishReader::sayPhrase(char end) {
     if (pw.text == "can" && cannotSentences_ > 0) pw.accent = true;
     if (pw.text == "cannot" || pw.text == "can't") cannotSentences_ = 2;
   }
+  // Demonstrative "that" (after a preposition, before a content word: "to
+  // that day") is accented; the conjunction and relative "that" are not.
+  // Must run before weak-form reduction so "that" keeps DH AE1 T.
+  static const char* const kPrep[] = {"to", "on", "in", "at", "of", "for", "from", "with", "by",
+                                      "about", "like", "into"};
+  for (size_t w = 1; w + 1 < phrase_.size(); ++w) {
+    if (phrase_[w].text != "that" || !phrase_[w + 1].accent) continue;
+    for (const char* p : kPrep)
+      if (phrase_[w - 1].text == p) phrase_[w].accent = true;
+  }
   applyForeign(phrase_, kGerman);
   applyForeign(phrase_, kLatin);
   // Weak forms: an unaccented function word inside a phrase is said with a
@@ -2563,9 +2640,9 @@ void EnglishReader::sayPhrase(char end) {
   // "And" opening a phrase is said in full (CMUdict's first reading is the
   // weak ənd): "And yet the same" with ənd came back as "In the end",
   // "Then we have".
-  if (!phrase_.empty() && phrase_[0].text == "and") phrase_[0].tokens = arpaTokens("AE1 N D");
+  if (!phrase_.empty() && !phrase_[0].userGiven && phrase_[0].text == "and") phrase_[0].tokens = arpaTokens("AE1 N D");
   for (size_t w = 1; w + 1 < phrase_.size(); ++w) {
-    if (phrase_[w].accent) continue;
+    if (phrase_[w].accent || phrase_[w].userGiven) continue;
     // have/has/had are weak only as auxiliaries ("have been", "has made");
     // as main verbs they keep the full form ("have a big dog": weak, it was
     // heard as "gonna be").
@@ -2582,14 +2659,34 @@ void EnglishReader::sayPhrase(char end) {
     static const float kForWeakRounded = param("EN_FOR_ROUNDED", 1.0f);  // Jyrki 2026-11-06: "forwhich-ro.wav is good" (kennedy 856, unchanged)
     if (t == "for" && kForWeakRounded > 0.5f) phrase_[w].tokens = arpaTokens("F AO0 R");
   }
-  // Demonstrative "that" (after a preposition, before a content word: "to
-  // that day") is accented; the conjunction and relative "that" are not.
-  static const char* const kPrep[] = {"to", "on", "in", "at", "of", "for", "from", "with", "by",
-                                      "about", "like", "into"};
-  for (size_t w = 1; w + 1 < phrase_.size(); ++w) {
-    if (phrase_[w].text != "that" || !phrase_[w + 1].accent) continue;
-    for (const char* p : kPrep)
-      if (phrase_[w - 1].text == p) phrase_[w].accent = true;
+  // "the" before a vowel sound is "thee" (ði): "the heirs" with ðə ran into
+  // one syllable, "theirs". Done before planBreaths() and durations() so
+  // Klatt timing and air estimates see IY0 rather than AH0.
+  {
+    static const uint8_t kDHThe = arpaToken("DH"), kIY0 = arpaToken("IY0");
+    for (size_t w = 0; w + 1 < phrase_.size(); ++w) {
+      if (phrase_[w].userGiven || phrase_[w].text != "the" || phrase_[w + 1].tokens.empty()) continue;
+      if (!isVowelToken(phrase_[w + 1].tokens[0])) continue;
+      auto& t = phrase_[w].tokens;
+      if (t.size() == 2 && t[0] == kDHThe) t[1] = kIY0;
+    }
+  }
+  // "to" before a vowel sound keeps a rounded vowel, tʊ / tu, and links into
+  // the next word through a short w ("the power to abolish").
+  if (kToBeforeVowel > 0.5f) {
+    static const uint8_t kT = arpaToken("T"), kAH0 = arpaToken("AH0"), kUH0 = arpaToken("UH0"),
+                         kUW0 = arpaToken("UW0");
+    for (size_t w = 0; w + 1 < phrase_.size(); ++w) {
+      if (phrase_[w].userGiven || phrase_[w].text != "to" || phrase_[w + 1].tokens.empty()) continue;
+      const uint8_t nt = phrase_[w + 1].tokens[0];
+      if (!isVowelToken(nt)) continue;
+      if (kToWeakOnly > 0.5f) {
+        const char* nn = kEnglishTokens[nt - 0x80];
+        if (nn[strlen(nn) - 1] != '0') continue;
+      }
+      auto& t = phrase_[w].tokens;
+      if (t.size() == 2 && t[0] == kT && t[1] == kAH0) t[1] = kToBeforeVowel > 1.5f ? kUW0 : kUH0;
+    }
   }
   // Opposites contrasted in the phrase ("well or ill", "the rich and the
   // poor") are both emphasised; not when they form one term ("black and
@@ -2702,8 +2799,9 @@ void EnglishReader::sayPhrase(char end) {
       // "people", "trouble"): a syllabic l (l̩), no schwa (with it "little"
       // was "lit-tuhl", a schwa and an l of 90 ms each).
       static const uint8_t kL = tokenOf("L");
-      if (n >= 4 && t[n - 1] == kL && t[n - 2] == kAH0 && !isVowelToken(t[n - 3]) && t[n - 3] != kL &&
-          baseName(t[n - 3]) != "R" && baseName(t[n - 3]) != "N" && baseName(t[n - 3]) != "M" && baseName(t[n - 3]) != "NG") {
+      const size_t n2 = t.size();
+      if (n2 >= 4 && t[n2 - 1] == kL && t[n2 - 2] == kAH0 && !isVowelToken(t[n2 - 3]) && t[n2 - 3] != kL &&
+          baseName(t[n2 - 3]) != "R" && baseName(t[n2 - 3]) != "N" && baseName(t[n2 - 3]) != "M" && baseName(t[n2 - 3]) != "NG") {
         t.erase(t.end() - 2);
         word.syllabicL = true;
       }
@@ -3154,37 +3252,6 @@ void EnglishReader::sayPhrase(char end) {
     }
   }
   const std::vector<std::vector<float>> dur = durations();
-  // "the" before a vowel sound is "thee" (ði): "the heirs" with ðə ran into
-  // one syllable, "theirs". The spelling does not tell (heir, hour, honest,
-  // but not union): the next word's first sound does.
-  {
-    static const uint8_t kIY0 = tokenOf("IY0");
-    for (size_t w = 0; w + 1 < phrase_.size(); ++w) {
-      if (phrase_[w].text != "the" || phrase_[w + 1].tokens.empty()) continue;
-      if (!isVowelToken(phrase_[w + 1].tokens[0])) continue;
-      auto& t = phrase_[w].tokens;
-      if (t.size() == 2 && t[0] == kDH) t[1] = kIY0;
-    }
-  }
-  // "to" before a vowel sound keeps a rounded vowel, tʊ / tu, and links into
-  // the next word through a short w ("the power to abolish": the reference
-  // readings start the vowel at F1 300-350, F2 850-1300 and rise into the ə;
-  // the weak tə ran into abolish's ə as one flat 160 ms schwa).
-  if (kToBeforeVowel > 0.5f) {
-    static const uint8_t kT = tokenOf("T"), kAH0 = tokenOf("AH0"), kUH0 = tokenOf("UH0"),
-                         kUW0 = tokenOf("UW0");
-    for (size_t w = 0; w + 1 < phrase_.size(); ++w) {
-      if (phrase_[w].text != "to" || phrase_[w + 1].tokens.empty()) continue;
-      const uint8_t nt = phrase_[w + 1].tokens[0];
-      if (!isVowelToken(nt)) continue;
-      if (kToWeakOnly > 0.5f) {
-        const char* nn = kEnglishTokens[nt - 0x80];
-        if (nn[strlen(nn) - 1] != '0') continue;
-      }
-      auto& t = phrase_[w].tokens;
-      if (t.size() == 2 && t[0] == kT && t[1] == kAH0) t[1] = kToBeforeVowel > 1.5f ? kUW0 : kUH0;
-    }
-  }
   // American flap: t or d after a vowel (or r) and before an unstressed
   // vowel in the same word ("city", "better", "water"): a quick voiced tap
   // instead of a full, aspirated t.
@@ -3192,7 +3259,10 @@ void EnglishReader::sayPhrase(char end) {
   // full t in "poverty", 65 ms of silence while the pressure builds and a
   // 30 ms puff at the release; the tap had neither, and the listener lost
   // the t. kFlapping 1 restores the American tap.)
-  if (kFlapping > 0.5f || kFlapSyllabicL > 0.5f) {
+  // (STOP agent31 round AC, lab; 0: off) EN_FLAP_CS 1: the tap also in a phrase of 2+ words (connected speech;
+  // single words keep the full t): the reference readings tap "whatever", "liberty", "it is" (a voiced 10-40 ms dip).
+  static const float kFlapCs = param("EN_FLAP_CS", 0.0f);
+  if (kFlapping > 0.5f || kFlapSyllabicL > 0.5f || (kFlapCs > 0.5f && phrase_.size() >= 2)) {
     static const uint8_t kT = tokenOf("T"), kD = tokenOf("D"), kR = tokenOf("R");
     auto unstressedVowel = [](uint8_t t) {
       if (!isVowelToken(t)) return false;
@@ -3208,9 +3278,6 @@ void EnglishReader::sayPhrase(char end) {
         // flap merged the words for listeners ("better than").
         // ... or a syllabic l or n ("little", "button"): the tap is there too.
         const bool syllabic = i + 2 == t.size() && (phrase_[w].syllabicL || phrase_[w].syllabicN);
-        // (STOP agent31 round AC, lab; 0: off) EN_FLAP_CS 1: the tap also in a phrase of 2+ words (connected speech;
-        // single words keep the full t): the reference readings tap "whatever", "liberty", "it is" (a voiced 10-40 ms dip).
-        static const float kFlapCs = param("EN_FLAP_CS", 0.0f);
         const bool csFlap = kFlapCs > 0.5f && phrase_.size() >= 2;
         if (kFlapping <= 0.5f && !csFlap && !(i + 2 == t.size() && phrase_[w].syllabicL)) continue;
         if (i + 1 >= t.size() || !(unstressedVowel(t[i + 1]) || syllabic)) continue;
@@ -3495,7 +3562,7 @@ void EnglishReader::sayPhrase(char end) {
         // ɜ+ɹ: the vowel's share (EN_ER_SHARE), the whole ɜ x EN_ER_LEN, a stressed one x EN_ER_LONG_LEN as well (ER agent
         // 2026-11-11 lab knobs; 0.8 / 1 / 1 as before).
         static const float kErShare = param("EN_ER_SHARE", 0.735048504f), kErLen = param("EN_ER_LEN", 1.0f), kErLongLen = param("EN_ER_LONG_LEN", 1.0f);
-        const float firstShare = erInit ? kErInitShare : erMed && kErMedShare >= 0 ? kErMedShare : s.ph[0] == Ph::ER ? (erOnset ? kErOnsetShare : kErShare)
+        const float firstShare = erInit ? kErInitShare : erMed && kErMedShare >= 0 ? kErMedShare : (s.ph[0] == Ph::ER || erMed) ? (erOnset ? kErOnsetShare : kErShare)
                                  : s.n == 2 && s.ph[0] == Ph::A && s.ph[1] == Ph::UH ? kAwFirstShare : oy ? kOyFirstShare : ey ? (eyClosed && kEyClosedShare >= 0 ? kEyClosedShare : kEyFirstShare)
                                  : s.n == 2 && s.ph[0] == Ph::A && s.ph[1] == Ph::IH && kAyFirstShare >= 0 ? kAyFirstShare : 0.6f;
         const float share = s.n == 1 ? 1.0f : k == 0 ? firstShare : 1.0f - firstShare;
@@ -4117,8 +4184,9 @@ const char* const kUnits[][3] = {
     {"mhz", "megahertz", "megahertz"}, {"ghz", "gigahertz", "gigahertz"}, {"kw", "kilowatt", "kilowatts"},
     {"kwh", "kilowatt hour", "kilowatt hours"}};
 
-void EnglishReader::endWord() {
-  if (!word_.empty()) ++sourceWord_;
+bool EnglishReader::endWord() {
+  bool expandedUnit = false;
+  if (!word_.empty() || (!digits_.empty() && !pointDigits_ && !centsNext_ && !fractionNext_)) ++sourceWord_;
   capsWord_ = !word_.empty() && wordCaps_ == static_cast<int>(word_.size());
   wordCaps_ = 0;
   if (!word_.empty()) {
@@ -4134,6 +4202,7 @@ void EnglishReader::endWord() {
         phrase_.push_back({arpaTokens(kLetterNames[ch - 'a']), ch == 'm', std::string(1, ch)});
         phrase_.back().source = sourceWord_;
       }
+      expandedUnit = true;
     } else if (unit) {
       std::string u = unit;
       for (size_t a = 0, b; a < u.size(); a = b + 1) {
@@ -4141,15 +4210,19 @@ void EnglishReader::endWord() {
         if (b == std::string::npos) b = u.size();
         addWord(u.substr(a, b - a));
       }
+      expandedUnit = true;
     } else {
       addWord(word_);
     }
     numberJustSaid_ = false;
+    dollarNext_ = 0;
   }
   capsWord_ = false;
   if (!digits_.empty()) addNumber(digits_);
+  else numberHadComma_ = false;
   word_.clear();
   digits_.clear();
+  return expandedUnit;
 }
 
 void EnglishReader::flush() {
@@ -4173,12 +4246,11 @@ const Abbreviation kAbbreviations[] = {
     {"gov", "governor"}, {"sen", "senator"}, {"rep", "representative"}, {"mt", "mount"},
     {"etc", "et cetera", true}, {"approx", "approximately", true}, {"dept", "department", true}};
 
-bool EnglishReader::expandAbbreviation(bool bare) {
-  Word& last = phrase_.back();
-  if (last.text.size() == 1) return true;  // an initial: keep reading
+bool EnglishReader::expandAbbreviation(bool bare, bool singleLetter, const std::string& rawWord, size_t beforePhrase) {
+  if (singleLetter && phrase_.back().text.size() == 1 && rawWord != "i") return true;  // an initial: keep reading
   for (const Abbreviation& a : kAbbreviations) {
-    if (last.text != a.abbr || (bare && !a.bare)) continue;
-    phrase_.pop_back();
+    if (rawWord != a.abbr || (bare && !a.bare)) continue;
+    phrase_.resize(beforePhrase);
     std::string full = a.full;
     size_t p = 0;
     while (p < full.size()) {
@@ -4195,10 +4267,11 @@ bool EnglishReader::expandAbbreviation(bool bare) {
 // Latin-1 letters (second byte of the UTF-8 pair C3 xx, both cases) folded
 // to ASCII, so that "Schöneberg" or "café" stay one word.
 const char* foldLatin1(unsigned char b) {
-  static const char* const kFold[64] = {
+  static const char* const kFold[32] = {
       "a", "a", "a", "a", "a", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",
       "d", "n", "o", "o", "o", "o", "o", "", "o", "u", "u", "u", "u", "y", "th", "ss"};
   if (b < 0x80 || b > 0xbf) return "";
+  if (b == 0xbf) return "y";  // ÿ (U+00FF; 0x9F is ß "ss")
   return kFold[(b - 0x80) & 0x1f];
 }
 
@@ -4307,6 +4380,8 @@ void EnglishReader::push(std::string_view input) {
         endWord();
         ++sourceWord_;
         addWord("[[" + std::string(text.substr(i + 2, close - i - 2)) + "]]");
+        newlines_ = 0;
+        sentenceEnded_ = false;
         i = close + 1;
         continue;
       }
@@ -4315,6 +4390,8 @@ void EnglishReader::push(std::string_view input) {
     if (c == 0xc2 && i + 1 < text.size() && static_cast<unsigned char>(text[i + 1]) == 0xa3) {
       endWord();
       dollarNext_ = 2;
+      newlines_ = 0;
+      sentenceEnded_ = false;
       ++i;
       continue;
     }
@@ -4322,6 +4399,8 @@ void EnglishReader::push(std::string_view input) {
         static_cast<unsigned char>(text[i + 2]) == 0xac) {
       endWord();
       dollarNext_ = 3;
+      newlines_ = 0;
+      sentenceEnded_ = false;
       i += 2;
       continue;
     }
@@ -4330,6 +4409,8 @@ void EnglishReader::push(std::string_view input) {
       endWord();
       numberJustSaid_ = false;
       addWord(one ? "degree" : "degrees");
+      newlines_ = 0;
+      sentenceEnded_ = false;
       ++i;
       const char s = i + 1 < text.size() ? static_cast<char>(text[i + 1] | 0x20) : 0;
       const bool alone = i + 2 >= text.size() || !isalpha(static_cast<unsigned char>(text[i + 2]));
@@ -4375,6 +4456,8 @@ void EnglishReader::push(std::string_view input) {
       if (*f) {
         if (!digits_.empty()) endWord();
         word_ += f;
+        newlines_ = 0;
+        sentenceEnded_ = false;
         ++i;
         continue;
       }
@@ -4389,8 +4472,7 @@ void EnglishReader::push(std::string_view input) {
         if (d == 0x9d) closeQuote();  // ” closes a quotation
         i += 2;
       }
-    }
-    if (c == '"') {  // straight quote: opening if it does not follow a word
+    } else if (c == '"') {  // straight quote: opening if it does not follow a word
       const bool opening = i == 0 || text[i - 1] == ' ' || text[i - 1] == '\n' || text[i - 1] == '(';
       if (!opening) closeQuote();  // a closing quote
       c = opening ? '"' : ' ';
@@ -4402,6 +4484,15 @@ void EnglishReader::push(std::string_view input) {
     if (c == '(' || c == ')') c = '|';
     if (c != '\n' && c != '\r' && c != ' ') newlines_ = 0;
     if (c > ' ' && c != '.' && c != '!' && c != '?' && c != '"' && c != '\'') sentenceEnded_ = false;
+    // 1990's, 80's (also curly ’): a decade, "nineteen nineties"
+    if (c == '\'' && !digits_.empty() && word_.empty() && digits_.back() == '0' &&
+        i + 1 < text.size() && (text[i + 1] == 's' || text[i + 1] == 'S') &&
+        (i + 2 >= text.size() || !isalpha(static_cast<unsigned char>(text[i + 2])))) {
+      pluralNext_ = true;
+      ++i;
+      endWord();
+      continue;
+    }
     if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c == '\'' && !word_.empty())) {
       // 1990s, 80s: a decade, "nineteen nineties"
       if (!digits_.empty() && word_.empty() && (c == 's' || c == 'S') && digits_.back() == '0' &&
@@ -4431,9 +4522,11 @@ void EnglishReader::push(std::string_view input) {
       digits_ += static_cast<char>(c);
       continue;
     }
-    if (c == ',' && !digits_.empty() && i + 1 < text.size() && text[i + 1] >= '0' &&
-        text[i + 1] <= '9')
+    if (c == ',' && !centsNext_ && !pointDigits_ && !digits_.empty() && i + 1 < text.size() && text[i + 1] >= '0' &&
+        text[i + 1] <= '9') {
+      numberHadComma_ = true;
       continue;  // 1,000
+    }
     // $3.50: "three dollars and fifty cents"
     if (c == '.' && !digits_.empty() && dollarNext_ && i + 2 < text.size() && isdigit(static_cast<unsigned char>(text[i + 1])) &&
         isdigit(static_cast<unsigned char>(text[i + 2])) &&
@@ -4451,27 +4544,52 @@ void EnglishReader::push(std::string_view input) {
       fractionNext_ = true;
       continue;
     }
-    // -5: "minus five" (a minus right before a number)
-    if (c == '-' && digits_.empty() && word_.empty() && i + 1 < text.size() &&
-        isdigit(static_cast<unsigned char>(text[i + 1])) && (i == 0 || text[i - 1] == ' ' || text[i - 1] == '(')) {
-      addWord("minus");
-      continue;
+    // -5, -$5, $-5: "minus five [dollars]" (a minus right before a number or currency)
+    if (c == '-' && digits_.empty() && word_.empty() && i + 1 < text.size()) {
+      const unsigned char n1 = static_cast<unsigned char>(text[i + 1]);
+      const bool numNext = isdigit(n1) ||
+                           (n1 == '$' && i + 2 < text.size() && isdigit(static_cast<unsigned char>(text[i + 2]))) ||
+                           (n1 == 0xc2 && i + 3 < text.size() && static_cast<unsigned char>(text[i + 2]) == 0xa3 &&
+                            isdigit(static_cast<unsigned char>(text[i + 3]))) ||
+                           (n1 == 0xe2 && i + 4 < text.size() && static_cast<unsigned char>(text[i + 2]) == 0x82 &&
+                            static_cast<unsigned char>(text[i + 3]) == 0xac &&
+                            isdigit(static_cast<unsigned char>(text[i + 4])));
+      const unsigned char prev = i > 0 ? static_cast<unsigned char>(text[i - 1]) : 0;
+      const bool prevOk = i == 0 || dollarNext_ != 0 || prev == ' ' || prev == '\n' || prev == '\r' || prev == '\t' ||
+                          prev == '(' || prev == '[' || prev == '"' || prev == ',' || prev == ':' || prev == ';' ||
+                          prev == '=' || prev == '$' ||
+                          (i >= 3 && static_cast<unsigned char>(text[i - 3]) == 0xe2 &&
+                           static_cast<unsigned char>(text[i - 2]) == 0x80 && prev == 0x9c);
+      if (numNext && prevOk) {
+        addWord("minus");
+        continue;
+      }
     }
     if (c == '.' && !digits_.empty() && i + 1 < text.size() && text[i + 1] >= '0' &&
         text[i + 1] <= '9') {
+      const int savedDollar = dollarNext_;
+      dollarNext_ = 0;
       endWord();  // 3.14: "three point one four"
+      dollarNext_ = savedDollar;
       addWord("point");
       pointDigits_ = true;
       continue;
     }
     const bool afterWord = !word_.empty();
-    endWord();
+    const bool singleInitial = word_.size() == 1 && wordCaps_ == 1 &&
+                               i + 1 < text.size() && text[i + 1] != '\n' && text[i + 1] != '\r';
+    const std::string rawWord = word_;
+    const bool expandedUnit = endWord();
+    const bool canExpand = afterWord && !expandedUnit && !phrase_.empty() && lastWordStart_ < phrase_.size();
+    // A full stop right after an abbreviation or a capital initial ("Mr.",
+    // "U.S.", "John F. Kennedy") does not end the sentence.
+    if (c == '.' && canExpand &&
+        expandAbbreviation(false, singleInitial, rawWord, lastWordStart_)) continue;
+    if (c != '.' && canExpand)
+      expandAbbreviation(true, false, rawWord, lastWordStart_);
     if (c == '%') addWord("percent");
     if (c == '$') dollarNext_ = 1;
-    // A full stop right after an abbreviation or a single letter ("Mr.",
-    // "U.S.", "John F. Kennedy") does not end the sentence.
-    if (c == '.' && afterWord && !phrase_.empty() && expandAbbreviation(false)) continue;
-    if (c != '.' && afterWord && !phrase_.empty()) expandAbbreviation(true);
+    else if (c != ' ' && c != '\t' && c != '-') dollarNext_ = 0;
     // Repeated punctuation ("?!", "...", ",,") is one break: after a break
     // with nothing said since, further marks are ignored.
     const bool words = !phrase_.empty();
@@ -4513,10 +4631,12 @@ void EnglishReader::push(std::string_view input) {
         synth_.breathPoint(false);  // only when the air is running low
         break;
       case '"':  // opening quotation: set off by a short pause
+        if (words) {
+          sayPhrase(',');
+          pause(kQuotePauseStops);
+        }
+        speechTag_ = false;
         inQuote_ = true;
-        if (!words) break;
-        sayPhrase(',');
-        pause(kQuotePauseStops);
         break;
       case '.': case '!': case '?':
         if (!words) break;
@@ -4544,6 +4664,7 @@ void EnglishReader::push(std::string_view input) {
           sayPhrase(',');
           pause(kCommaPauseStops);
         }
+        speechTag_ = false;
         ++newlines_;
         // A line ending right after a sentence (one paragraph per line, as
         // in the Kennedy text): half the paragraph pause; an empty line the

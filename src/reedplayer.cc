@@ -11,7 +11,9 @@
 #include "director.h"
 #include "iqa.h"
 #include "knob.h"
+#include "popmode.h"
 #include "slurs.h"
+#include "songclock.h"
 #include "vmath.h"
 #include "maqam.h"
 
@@ -40,18 +42,16 @@ ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
   // little range of their own; with it the shawm's G4, B4, D5 went flat at the loud side) keep 0.
   {
     const std::string n = inst_.name;
-    const bool sax = n.find("-sax") != std::string::npos, full = sax || n == "clarinet" || n == "bassoon";
-    // (the bassoon's opening 1.0: at 1.5 its E4 after a long loud F4 broke an octave low in a piece (played_notes,
-    // 2026-12-05); at 1.0 in tune, its notes off by more than 20 c 31 of 364 against 30, its v20..v127 -4.5..+1.4 dB
-    // against -5.7..+2.0)
-    // (the double reeds but the oboe, 2026-12-05, by tools/reedcheck.py, v20 -> v127 dB and notes over 20 c of their
-    // whole compass, off -> on: the English horn 3.3 -> 6.9 dB, 5 -> 9 notes (its G3 an octave up from v64 either way),
-    // the duduk 5.5 -> 7.8, 6 -> 8, at 1.0 and 2.0; the shawm 0.0 -> 3.6, 5 -> 4, the shehnai 1.1 -> 3.6, 26 -> 22, at
-    // 1.0 and 3.0. A damping of 3 cost the English horn and the duduk more (10, 14 notes). The oboe keeps 0: its slurs
-    // are practised without it)
+    const bool sax = n.find("-sax") != std::string::npos,
+               full = sax || std::strcmp(inst_.family, "clarinet") == 0 || std::strcmp(inst_.family, "bassoon") == 0;
     const bool dbl = n == "english-horn" || n == "duduk", hard = n == "shawm" || n == "shehnai";
-    kDynOpen_ = knob("PJ_REEDDYNOPEN", n == "bassoon" || dbl || hard ? 1.0 : full ? 1.5 : 0.0);
-    kDynDamp_ = knob("PJ_REEDDYNDAMP", full || hard ? 3.0 : dbl ? 2.0 : 0.0);
+    // Oboe reed-driven dynamic brightness (PJ_OBOE_DYN=1, OrchestraReview Oboe/Bassoon #1): enables
+    // gentle bite opening (0.85) and soft-lip damping (1.6) on oboe variants; at mezzo-forte (dyn=0.5)
+    // both factors equal exactly 1.0 so practised mf slurs stay untouched; 0 restores 0/0.
+    const bool oboeDyn = (n == "oboe" || n == "wiener-oboe" || n == "baroque-oboe") && knob("PJ_OBOE_DYN", 1) > 0;
+    const bool bsn = std::strcmp(inst_.family, "bassoon") == 0;
+    kDynOpen_ = knob("PJ_REEDDYNOPEN", bsn || dbl || hard ? 1.0 : oboeDyn ? 0.85 : full ? 1.5 : 0.0);
+    kDynDamp_ = knob("PJ_REEDDYNDAMP", full || hard ? 3.0 : dbl ? 2.0 : oboeDyn ? 1.6 : 0.0);
   }
   // The saxophone's colour with the dynamics (PJ_SAX_COLOUR, 0.7 by default; 1 full, 0 off, as before 2026-12-06). The bite above
   // scales the reed's opening and the breath together, so the reed plays the same oscillation smaller: on a
@@ -119,8 +119,8 @@ void ReedPlayer::aim(double dt) {
 
 void ReedPlayer::seed(unsigned s) {
   aimSeed_ = s;
-  rng_.reseed(familySeed((uint64_t(s) << 32) | 4242, Stream::kReedPlayer, s));
-  scoopRng_.reseed(familySeed((uint64_t(s) << 32) | 5151, Stream::kReedScoop, s));
+  rng_.reseed(streamSeed(Stream::kReedPlayer, s));
+  scoopRng_.reseed(streamSeed(Stream::kReedScoop, s));
   vib_.seed(s);
   if (s == 0) return;
   for (int i = 0; i < 4; ++i) urand();
@@ -215,6 +215,8 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   toneFrom_ = from;
   toneGap_ = blowing_ ? 0.0 : sinceOff_;
   note_ = midi;
+  fallLeft_ = 0;
+  fallStep_ = 0;
   // A jazz saxophonist's scoop (PJ_SAX_SCOOP, 1; 0: none, as before 2026-12-03): a tongued note
   // that starts under its pitch, the jaw dropped, and rises into it. Chosen by rule, as a player
   // does: seldom on its own (0.1), more on an accent (+0.25, the director's), at a phrase's start
@@ -367,9 +369,20 @@ void ReedPlayer::noteOff(int midi) {
     keyVel_ = 64;
     applyNote(slurPlan(from, kSlur, true));
   } else if (!hold_) {
-    blowing_ = false;
-    sinceOff_ = 0;
-    released();
+    // Jazz/blues saxophone phrase-end fall (PJ_SAX_FALL=1, OrchestraReview Saxophones #4; 2 forces
+    // on held accented notes in -seq): smoothly drops pitch ~3-4 semitones over 120 ms on release.
+    static const double kFall = knob("PJ_SAX_FALL", 1.0);
+    const bool isSax = std::strcmp(inst_.family, "sax") == 0;
+    const bool wantFall = isSax && kFall > 0 && sinceOn_ >= 0.25 && keyVel_ >= 70 && note_ >= inst_.lo + inst_.transpose + 4 &&
+                          (kFall >= 2.0 || ((jazzPiece() || popPiece() || ampedPiece()) && cued_ && cue_.v[kCuePhraseEnd] > 0.5f));
+    if (wantFall) {
+      fallLeft_ = fallDur_ = 0.12;
+      fallStep_ = 0;
+    } else {
+      blowing_ = false;
+      sinceOff_ = 0;
+      released();
+    }
   }
 }
 
@@ -769,9 +782,8 @@ void ReedPlayer::render(float* out, int n) {
     // viennese (2: straight tone, wheel only), baroque (3: light ornament), off (0: legacy).
     // OrchestraReview Oboe/EH/Bassoon #5: long oboe/EH/bassoon notes bloom with intensity-led breath
     // vibrato even without a director reading in French/modern style, or play straight in Viennese.)
-    const bool orchDbl = !bag_ && (std::strcmp(inst_.name, "oboe") == 0 ||
-                                   std::strcmp(inst_.name, "english-horn") == 0 ||
-                                   std::strcmp(inst_.name, "bassoon") == 0);
+    const bool orchDbl = !bag_ && (std::strcmp(inst_.family, "oboe") == 0 ||
+                                   std::strcmp(inst_.family, "bassoon") == 0);
     if (orchDbl) {
       static const int kSchool = [] {
         const char* s = std::getenv("PJ_REED_VIB_SCHOOL");
@@ -782,15 +794,19 @@ void ReedPlayer::render(float* out, int n) {
         if (std::strcmp(s, "baroque") == 0 || std::strcmp(s, "3") == 0) return 3;
         return -1;
       }();
-      if (kSchool == 2) {
+      const int effSchool = kSchool >= 0 ? kSchool
+                            : std::strcmp(inst_.name, "wiener-oboe") == 0 ? 2
+                            : std::strcmp(inst_.name, "baroque-oboe") == 0 ? 3
+                                                                           : -1;
+      if (effSchool == 2) {
         vib = wheelVibratoDepth();
-      } else if (kSchool != 0) {
+      } else if (effSchool != 0) {
         const int era = pieceEra();
-        const double base = kSchool == 1   ? 0.08
-                            : kSchool == 3 ? 0.025
-                            : era == 1     ? 0.025
-                            : era == 2     ? 0.045
-                                           : 0.08;
+        const double base = effSchool == 1   ? 0.08
+                            : effSchool == 3 ? 0.025
+                            : era == 1       ? 0.025
+                            : era == 2       ? 0.045
+                                             : 0.08;
         const double nat = vibOut() * (base * rp.vibScale) * vib_.depthMul * vib_.env();
         if (nat > vib) vib = nat;
       }
@@ -851,6 +867,22 @@ void ReedPlayer::render(float* out, int n) {
       }
       lip *= 1 + 2 * jaw * vib * sv;
       if (backW > 0 && backLip_ != 0) lip *= std::exp(backLip_ * backW);
+      if (fallLeft_ > 0) {
+        fallLeft_ = std::max(0.0, fallLeft_ - bdt);
+        const double fu = 1.0 - fallLeft_ / std::max(1e-3, fallDur_);
+        const int step = fu > 0.78 ? 3 : fu > 0.50 ? 2 : fu > 0.22 ? 1 : 0;
+        if (step > fallStep_) {
+          fallStep_ = step;
+          if (const NoteInfo* fi = info(note_ - step)) reed_.setHoles(fi->holes, 2.0);
+        }
+        lip *= std::exp(-0.55 * fu);
+        lungTarget *= std::max(0.15, 1.0 - 0.72 * fu * fu);
+        if (fallLeft_ <= 0) {
+          blowing_ = false;
+          sinceOff_ = 0;
+          released();
+        }
+      }
       e.reed = lip;
       // The top notes: the lips rolled out (less lip on the blades).
       // (from the compass's old top where it grew past it: the notes built above it take the whole roll, those below
@@ -1010,8 +1042,13 @@ void ReedPlayer::render(float* out, int n) {
     const double range = rq.voiceFrom > 0 && note_ - inst_.transpose >= rq.voiceFrom && kVoiceEar > 0 &&
                                  std::strcmp(inst_.family, "clarinet") != 0
                              ? std::min(kEarRange_, kVoiceEar) : kEarRange_;
-    if (ear_ && note_ >= 0 && earClock_ > kEarStart_)
-      listen(out + i, m, earCorr_, earCents_ + bendCents() + (bag_ ? chanterJustCents(inst_, note_) : 0), earClock_, 150, 0.05, 0, range);
+    if (ear_ && note_ >= 0 && earClock_ > kEarStart_) {
+      static const double kLeadCents = knob("PJ_WIND_LEADING", 1) > 0 ? 7.0 : 0.0;
+      const SongClock& sc = SongClock::get();
+      const double leadC = !bag_ && kLeadCents > 0 && sc.playing && sc.tonic >= 0 && !tunedToMaqam() &&
+                           std::fabs(earCents_) < 0.5 && ((note_ - sc.tonic) % 12 + 12) % 12 == 11 ? kLeadCents : 0.0;
+      listen(out + i, m, earCorr_, earCents_ + bendCents() + leadC + (bag_ ? chanterJustCents(inst_, note_) : 0), earClock_, 150, 0.05, 0, range);
+    }
   }
 }
 

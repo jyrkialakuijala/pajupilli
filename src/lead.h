@@ -109,8 +109,11 @@ struct LeadPatch {
   // and sustain, a pitch envelope (semitones at a full-velocity strike, falling
   // with its time constant, s: a drum's skin).
   double relMul = 1, fltA = 0.006, fltD = 0.25, fltS = 0.25, pitchEnv = 0, pitchTau = 0.05;
-  // 303-style accent: from velocity ~100 up, opens the filter envelope and VCA by a step.
+  // 303-style accent: from velocity ~100 up, opens the filter envelope and VCA by a step
+  // (>= 2: full 303 wow-circuit with shortened decay and resonance kick).
   double accent = 0;
+  // Diode-ladder character (0: transistor ladder; > 0: 303-style high-pass feedback + 18 dB/oct stage-0).
+  double diode = 0;
   // The pads' parts (GM 89-96):
   //   - bell: the core's sine times the second core's sine (a ring modulator
   //     on two inharmonic cores: the partials at the sum and the difference),
@@ -505,10 +508,10 @@ class Lead : public Tube {
   // Autotune: cents per C (MIDI 0, 12, ... 120), interpolated.
   double tune_[11] = {};
   // Ladder (4 stages, stepped at stepRate_), amplifier.
-  double yR_[4] = {}, wR_[4] = {}, y4PrevR_ = 0;  // the right's ladder (a twin: src/clockosc.h)
+  double yR_[4] = {}, wR_[4] = {}, y4PrevR_ = 0, fbLpR_ = 0;  // the right's ladder (a twin: src/clockosc.h)
   bool stereo_ = false;  // (a twin's right: its own ladder and amplifier)
   double xR_ = 0;  // the right's drive this sample
-  double y_[4] = {}, w_[4] = {}, y4Prev_ = 0, g_ = 0.1, res_ = 0.3, vt2_ = 0.0514;
+  double y_[4] = {}, w_[4] = {}, y4Prev_ = 0, fbLp_ = 0, g_ = 0.1, res_ = 0.3, vt2_ = 0.0514;
   // (the ladder's cutoff and resonance move sample by sample to the block's settings: per block they stepped)
   double dG_ = 0, dRes_ = 0;
   double level_ = 0;

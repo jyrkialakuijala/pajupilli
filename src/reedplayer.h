@@ -104,6 +104,9 @@ class ReedPlayer : public WindPlayer {
   bool duLegato_ = false, duSlur_ = false, duStill_ = false;
   double backClock_ = 1e9, backClose_ = 0.003, backHeld_ = 0, backRelease_ = 0.01, backFloor_ = 0.1, backMouth_ = 1;
   double backPush_ = 0, backLip_ = 0;
+  // Jazz/blues saxophone phrase-end downward fall (PJ_SAX_FALL=1, OrchestraReview Saxophones #4).
+  double fallLeft_ = 0, fallDur_ = 0.12;
+  int fallStep_ = 0;
 };
 
 }  // namespace pajupilli

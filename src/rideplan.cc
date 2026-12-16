@@ -1271,7 +1271,7 @@ std::vector<FootStroke> planFoot(const std::vector<BassPlayed>& piano, const std
     vels.push_back(p.velocity);
   }
   std::sort(vels.begin(), vels.end());
-  const double med = vels[vels.size() / 2], low = vels[vels.size() / 5];
+  const double med = vels[vels.size() / 2];
   auto level = [&](double a, double z) {
     double v = 0;
     int c = 0;
@@ -2455,7 +2455,7 @@ std::vector<Breath> planBreath(const std::vector<BassPlayed>& piano, std::string
   return out;
 }
 
-BassManner chooseBassManner(const std::vector<PocketNote>& notes, const std::vector<DrumTempo>& tempo, double bpb,
+BassManner chooseBassManner(const std::vector<PocketNote>& notes, const std::vector<DrumTempo>& tempo, double /*bpb*/,
                             const std::vector<Groove>& grooves, bool latin) {
   BassManner x;
   static const int kWhich = int(knob("PJ_BASS_MANNER", 0));

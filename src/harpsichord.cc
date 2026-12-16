@@ -249,6 +249,7 @@ int HarpsichordPlayer::keyOf(int midi) const {
 
 void HarpsichordPlayer::noteOn(int midi, int velocity) {
   const int n = keyOf(midi);
+  down_[n] = true;
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
@@ -287,14 +288,26 @@ void HarpsichordPlayer::noteOn(int midi, int velocity) {
 
 void HarpsichordPlayer::noteOff(int midi) {
   const int n = keyOf(midi);
+  const bool wasDown = down_[n];
+  down_[n] = false;
   // The jacks fall back: every choir's damper for this key lands (those of
   // the rows that are off never left).
+  int choirs = 0;
   for (int c = 0; c < kChoirs; ++c) {
+    if (on_[c]) ++choirs;
     m_.piano().damperHeight(c * kKeys + n, 0);  // (a buffed pluck's felt back to resting)
     m_.piano().damper(c * kKeys + n, true);
   }
   for (size_t i = 0; i < due_.size();)
     if (due_[i].key % kKeys == n) due_.erase(due_.begin() + i); else ++i;
+  // Wooden jack-return tick on release: jack falls ~6 ms onto the rail while the pivoted tongue
+  // flicks past the string (research/harpsichord.md §9; PJ_HPSI_JACKTICK=0: off).
+  static const double kTick = knob("PJ_HPSI_JACKTICK", 1.0);
+  if (wasDown && kTick > 0 && choirs > 0) {
+    const double u = n / double(kKeys - 1);
+    const double scale = kTick * 0.0014 * std::sqrt(double(choirs));
+    ticks_.push_back({0.006, 0.0, 420.0 + 200.0 * u, 2400.0 + 800.0 * u, scale});
+  }
 }
 
 void HarpsichordPlayer::render(float* out, int n) {
@@ -317,8 +330,33 @@ void HarpsichordPlayer::render(float* out, int n) {
     }
     m_.piano().setVoicing(std::exp2(brightness_ - 1) * hardness_);  // (the plectra's voicing)
     m_.process(out + i, m);
+    if (!ticks_.empty()) {
+      const double dt = 1.0 / fs_;
+      for (int s = 0; s < m; ++s) {
+        double add = 0;
+        for (size_t j = 0; j < ticks_.size();) {
+          JackTick& tk = ticks_[j];
+          if (tk.in > 0) {
+            tk.in -= dt;
+            ++j;
+            continue;
+          }
+          const double t = tk.t;
+          tk.t += dt;
+          if (t > 0.035) {
+            ticks_[j] = ticks_.back();
+            ticks_.pop_back();
+            continue;
+          }
+          add += tk.amp * (std::exp(-t / 0.0035) * std::sin(2 * M_PI * tk.fRail * t) +
+                           0.45 * std::exp(-t / 0.0018) * std::sin(2 * M_PI * tk.fTongue * t));
+          ++j;
+        }
+        out[i + s] += float(add);
+      }
+    }
   }
-  blowing_ = !m_.piano().asleep() || !due_.empty();
+  blowing_ = !m_.piano().asleep() || !due_.empty() || !ticks_.empty();
 }
 
 }  // namespace pajupilli

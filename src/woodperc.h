@@ -42,6 +42,7 @@ class WoodPercModel : public Tube {
   // of its width, from the middle over the slot).
   void strike(int which, double speed, double along, double across);
   double testResponse() const override { return last_; }
+  bool asleep() const { return set_.asleep(); }
   const float* takeSide(int n) override;
   void resetAir() override;
 

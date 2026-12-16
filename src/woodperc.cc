@@ -86,10 +86,18 @@ void WoodPercModel::define(int vib, double f0, double detune) {
     // tuned to it); its upper modes short (the fingers on them). The striker,
     // held at an end, rings short throughout.
     def.modalMass = 0.16f;
+    // Thick rosewood clave cylinders (20 cm x 3 cm, d/L = 0.15, E/G ~ 14, kappa = 0.9): Timoshenko
+    // shear and rotary inertia lower the upper bending modes from 2.76/5.40/8.93x to 2.18/3.41/4.63x
+    // while keeping the fundamental exact (PJ_CLAVES_TIMO=1; 0: thin Euler-Bernoulli bar).
+    static const bool kTimo = knob("PJ_CLAVES_TIMO", 1) > 0;
+    constexpr double kRgL = 0.03 / (4.0 * 0.20), kShear = kRgL * kRgL * (1.0 + 14.0 / 0.9);
     const double b1 = freeRoot(1);
+    const double s1 = kTimo ? b1 * b1 / std::sqrt(1 + b1 * b1 * kShear) : b1 * b1;
     int n = 0;
     for (int m = 1; m <= 4; ++m) {
-      const double f = f0 * (1 + detune) * freeRoot(m) * freeRoot(m) / (b1 * b1);
+      const double bm = freeRoot(m);
+      const double sm = kTimo ? bm * bm / std::sqrt(1 + bm * bm * kShear) : bm * bm;
+      const double f = f0 * (1 + detune) * sm / s1;
       if (f > 20000) break;
       def.freq[n] = float(f);
       const double t = vib == 0 ? (m == 1 ? 0.30 : 0.09 / m) : (m == 1 ? 0.12 : 0.04 / m);
@@ -213,6 +221,7 @@ void WoodPercPlayer::render(float* out, int n) {
     tick(m / fs_);
     m_.process(out + i, m);
   }
+  blowing_ = !m_.asleep();
 }
 
 }  // namespace pajupilli

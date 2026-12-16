@@ -155,6 +155,14 @@ class ModalSet {
   // a vibraphone's bars, each at its own place in the room.
   void keepEach(bool on) { keepEach_ = on; }
   float each(int i) const { return eachY_[i]; }
+  bool asleep() const {
+    if (kickT_ < kickDur_) return false;
+    for (int i = 0; i < nVib_; ++i)
+      if (vib_[i].awake) return false;
+    for (int j = 0; j < nb_; ++j)
+      if (bx_[j] * bx_[j] + bv_[j] * bv_[j] > 1e-18f) return false;
+    return true;
+  }
   void reset();
 
  private:

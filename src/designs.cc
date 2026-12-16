@@ -88,6 +88,87 @@ const NoteInfo kClarinetNotes[] = {
 };
 const Design kClarinetDesign = {kClarinetBore, 9, kClarinetHoles, 19, kClarinetNotes, 3.73, 595.8, false, nullptr, 0, {0.012, 0.00042, 8e+06, 3000, 0.35, 0.00012, 0, 0, 1600, 2100, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
+// Clarinet in A (OrchestraReview Flute/Clarinet #10, Across #8): cylindrical bore scaled by 2^(1/12)
+// (exact acoustic similarity, -1 semitone relative to Bb: sounding C#3..A6, written E3..C7).
+const BorePoint kClarinetABore[] = {
+    {0.00, 11.63}, {12.71, 16.16}, {31.78, 18.10}, {63.57, 15.47}, {551.77, 15.68}, {578.25, 18.54}, {599.44, 24.37}, {618.51, 38.14}, {631.23, 63.57}};
+const HoleDef kClarinetAHoles[] = {
+    {115.80, 3.18, 13.77, 1.27, 6.36, kNormallyClosed},  // 1 register
+    {150.34, 5.30, 7.42, 1.59, 10.59, kNormallyClosed},  // 2 A#4
+    {174.71, 5.76, 7.20, 1.70, 11.02, kNormallyClosed},  // 3 A4
+    {199.81, 6.23, 6.99, 1.91, 11.55, kNormallyClosed},  // 4 G#4
+    {214.75, 7.64, 6.89, 8.48, 15.89, kFingerHole},      // 5 G4
+    {231.60, 7.16, 6.67, 2.12, 12.50, kNormallyClosed},  // 6 F#4
+    {255.12, 8.14, 6.46, 8.48, 15.89, kFingerHole},      // 7 F4
+    {266.56, 8.38, 6.25, 8.48, 15.89, kFingerHole},      // 8 E4
+    {287.86, 8.57, 6.14, 2.54, 13.88, kNormallyClosed},  // 9 D#4
+    {304.28, 8.88, 5.93, 8.48, 15.89, kFingerHole},      // 10 D4
+    {328.01, 9.50, 5.72, 2.86, 14.83, kNormallyClosed},  // 11 C#4
+    {346.34, 9.38, 5.51, 8.48, 15.89, kFingerHole},      // 12 C4
+    {373.04, 10.44, 5.40, 3.18, 15.79, kNormallyClosed}, // 13 B3
+    {397.19, 9.87, 5.19, 8.48, 15.89, kFingerHole},      // 14 A#3
+    {419.87, 10.13, 4.98, 8.48, 15.89, kFingerHole},     // 15 A3
+    {451.44, 11.84, 4.77, 3.60, 17.16, kNormallyClosed}, // 16 G#3
+    {481.10, 12.31, 4.66, 3.71, 17.59, 0},               // 17 G3
+    {512.67, 12.78, 4.45, 3.81, 18.12, 0},               // 18 F#3
+    {546.26, 13.24, 4.24, 4.03, 18.54, 0},               // 19 F3
+};
+const Design kClarinetADesign = {kClarinetABore, 9, kClarinetAHoles, 19, kClarinetNotes, 3.95, 631.23, false, nullptr, 0, {0.012, 0.00042, 8e+06, 2832, 0.36, 0.00012, 0, 0, 1600, 2100, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+
+// Clarinet in Eb (OrchestraReview Flute/Clarinet #10): cylindrical bore scaled by 2^(-3/12)
+// (exact acoustic similarity, +3 semitones relative to Bb: sounding G3..Eb7, written E3..C7).
+const BorePoint kEbClarinetBore[] = {
+    {0.00, 9.23}, {10.09, 12.82}, {25.23, 14.36}, {50.45, 12.28}, {437.94, 12.45}, {458.96, 14.72}, {475.78, 19.34}, {490.92, 30.27}, {501.01, 50.45}};
+const HoleDef kEbClarinetHoles[] = {
+    {91.91, 2.52, 10.93, 1.01, 5.05, kNormallyClosed},  // 1 register
+    {119.32, 4.20, 5.89, 1.26, 8.41, kNormallyClosed},  // 2 A#4
+    {138.66, 4.57, 5.72, 1.35, 8.75, kNormallyClosed},  // 3 A4
+    {158.59, 4.94, 5.55, 1.51, 9.17, kNormallyClosed},  // 4 G#4
+    {170.45, 6.06, 5.47, 6.73, 12.61, kFingerHole},     // 5 G4
+    {183.82, 5.68, 5.30, 1.68, 9.92, kNormallyClosed},  // 6 F#4
+    {202.49, 6.46, 5.13, 6.73, 12.61, kFingerHole},     // 7 F4
+    {211.57, 6.65, 4.96, 6.73, 12.61, kFingerHole},     // 8 E4
+    {228.47, 6.80, 4.88, 2.02, 11.02, kNormallyClosed}, // 9 D#4
+    {241.51, 7.05, 4.71, 6.73, 12.61, kFingerHole},     // 10 D4
+    {260.34, 7.54, 4.54, 2.27, 11.77, kNormallyClosed}, // 11 C#4
+    {274.89, 7.44, 4.37, 6.73, 12.61, kFingerHole},     // 12 C4
+    {296.08, 8.28, 4.29, 2.52, 12.53, kNormallyClosed}, // 13 B3
+    {315.25, 7.84, 4.12, 6.73, 12.61, kFingerHole},     // 14 A#3
+    {333.25, 8.04, 3.95, 6.73, 12.61, kFingerHole},     // 15 A3
+    {358.31, 9.40, 3.78, 2.86, 13.62, kNormallyClosed}, // 16 G#3
+    {381.85, 9.77, 3.70, 2.94, 13.96, 0},               // 17 G3
+    {406.91, 10.14, 3.53, 3.03, 14.38, 0},              // 18 F#3
+    {433.57, 10.51, 3.36, 3.20, 14.72, 0},              // 19 F3
+};
+const Design kEbClarinetDesign = {kEbClarinetBore, 9, kEbClarinetHoles, 19, kClarinetNotes, 3.14, 501.01, false, nullptr, 0, {0.0105, 0.00038, 9e+06, 3568, 0.34, 9e-05, 0, 0, 1700, 2250, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+
+// Bass clarinet in Bb (OrchestraReview Flute/Clarinet #10): cylindrical bore scaled 2.0x
+// (exact acoustic similarity, -1 octave relative to Bb clarinet: sounding D2..Bb5, written E3..C7).
+const BorePoint kBassClarinetBore[] = {
+    {0.00, 21.96}, {24.00, 30.50}, {60.00, 34.16}, {120.00, 29.20}, {1041.60, 29.60}, {1091.60, 35.00}, {1131.60, 46.00}, {1167.60, 72.00}, {1191.60, 120.00}};
+const HoleDef kBassClarinetHoles[] = {
+    {218.60, 6.00, 26.00, 2.40, 12.00, kNormallyClosed},  // 1 register
+    {283.80, 10.00, 14.00, 3.00, 20.00, kNormallyClosed}, // 2 A#4
+    {329.80, 10.88, 13.60, 3.20, 20.80, kNormallyClosed}, // 3 A4
+    {377.20, 11.76, 13.20, 3.60, 21.80, kNormallyClosed}, // 4 G#4
+    {405.40, 14.42, 13.00, 16.00, 30.00, kFingerHole},    // 5 G4
+    {437.20, 13.52, 12.60, 4.00, 23.60, kNormallyClosed}, // 6 F#4
+    {481.60, 15.36, 12.20, 16.00, 30.00, kFingerHole},    // 7 F4
+    {503.20, 15.82, 11.80, 16.00, 30.00, kFingerHole},    // 8 E4
+    {543.40, 16.18, 11.60, 4.80, 26.20, kNormallyClosed}, // 9 D#4
+    {574.40, 16.76, 11.20, 16.00, 30.00, kFingerHole},    // 10 D4
+    {619.20, 17.94, 10.80, 5.40, 28.00, kNormallyClosed}, // 11 C#4
+    {653.80, 17.70, 10.40, 16.00, 30.00, kFingerHole},    // 12 C4
+    {704.20, 19.70, 10.20, 6.00, 29.80, kNormallyClosed}, // 13 B3
+    {749.80, 18.64, 9.80, 16.00, 30.00, kFingerHole},     // 14 A#3
+    {792.60, 19.12, 9.40, 16.00, 30.00, kFingerHole},     // 15 A3
+    {852.20, 22.36, 9.00, 6.80, 32.40, kNormallyClosed},  // 16 G#3
+    {908.20, 23.24, 8.80, 7.00, 33.20, 0},                // 17 G3
+    {967.80, 24.12, 8.40, 7.20, 34.20, 0},                // 18 F#3
+    {1031.20, 25.00, 8.00, 7.60, 35.00, 0},               // 19 F3
+};
+const Design kBassClarinetDesign = {kBassClarinetBore, 9, kBassClarinetHoles, 19, kClarinetNotes, 7.46, 1191.60, false, nullptr, 0, {0.015, 0.00055, 6.5e+06, 1500, 0.36, 0.00024, 0, 0, 1500, 2000, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+
 // Oboe, Bb3..F6 (D6..F6 voiced, 2026-12-13)
 // A narrow cone and a double reed; octave vents for the second register,
 // the third register by search among vented fingerings. The reed: the lips
@@ -319,6 +400,35 @@ const NoteInfo kBassoonNotes[] = {
 // carried the note into another state and held it there. Wrong-state starts of the attack
 // matrix, tools/attacks.py: 15 -> 4 of 288.)
 const Design kBassoonDesign = {kBassoonBore, 5, kBassoonHoles, 21, kBassoonNotes, 7.47, 2625.5, false, nullptr, 0, {0.013, 0.0006, 1e+07, 1100, 0.35, 6e-05, 0, 1.3e-05, 2500, 3800, 0, 1, 0, 1, 3e-4, 0.1, 1, 65}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+
+// Contrabassoon (OrchestraReview Oboe/Bassoon #11): conical bore scaled 2.0x
+// (exact acoustic similarity, -1 octave relative to bassoon: sounding Bb0..B3, written Bb1..B4).
+const BorePoint kContrabassoonBore[] = {
+    {0.00, 5.64}, {110.00, 7.52}, {710.00, 17.00}, {5051.00, 79.08}, {5251.00, 85.40}};
+const HoleDef kContrabassoonHoles[] = {
+    {747.60, 4.00, 20.00, 2.40, 14.00, kNormallyClosed},  // 1 vent2
+    {1220.40, 4.00, 20.00, 2.40, 14.00, kNormallyClosed}, // 2 vent1
+    {1404.80, 14.14, 50.00, 16.00, 30.00, kFingerHole},   // 3 F3
+    {1474.40, 14.98, 50.00, 16.00, 30.00, kFingerHole},   // 4 E3
+    {1603.60, 15.88, 50.00, 4.80, 25.80, kNormallyClosed},// 5 D#3
+    {1729.60, 16.84, 28.00, 16.00, 30.00, kFingerHole},   // 6 D3
+    {1869.20, 17.86, 28.00, 5.40, 27.80, kNormallyClosed},// 7 C#3
+    {2016.40, 18.92, 28.00, 16.00, 30.00, kFingerHole},   // 8 C3
+    {2160.40, 20.06, 28.00, 16.00, 30.00, kFingerHole},   // 9 B2
+    {2330.00, 21.26, 28.00, 6.40, 31.20, kNormallyClosed},// 10 A#2
+    {2472.00, 22.54, 28.00, 16.00, 30.00, kFingerHole},   // 11 A2
+    {2654.00, 23.88, 28.00, 7.20, 33.80, kNormallyClosed},// 12 G#2
+    {2858.20, 25.32, 12.00, 7.60, 35.40, 0},              // 13 G2
+    {3078.00, 26.84, 12.00, 8.00, 36.80, kNormallyClosed},// 14 F#2
+    {3263.40, 28.44, 12.00, 8.60, 38.40, 0},              // 15 F2
+    {3473.40, 30.14, 12.00, 9.00, 40.20, 0},              // 16 E2
+    {3722.00, 31.94, 12.00, 9.60, 42.00, kNormallyClosed},// 17 D#2
+    {3954.00, 32.00, 12.00, 9.60, 42.00, 0},              // 18 D2
+    {4228.80, 32.00, 12.00, 9.60, 42.00, kNormallyClosed},// 19 C#2
+    {4506.20, 32.00, 12.00, 9.60, 42.00, 0},              // 20 C2
+    {4800.40, 32.00, 12.00, 9.60, 42.00, 0},              // 21 B1
+};
+const Design kContrabassoonDesign = {kContrabassoonBore, 5, kContrabassoonHoles, 21, kBassoonNotes, 14.94, 5251.0, false, nullptr, 0, {0.018, 0.0008, 7.5e+06, 550, 0.36, 0.00012, 0, 3.5e-05, 2200, 3400, 0, 1, 0, 1, 3e-4, 0.1, 1, 65}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Duduk in A, A3..C#5
 // A cylindrical bore and a large soft double reed; diatonic finger holes,
@@ -769,6 +879,30 @@ const NoteInfo kWhistleNotes[] = {
     {"xxoooo", 2},  // 93 A6 (+1 c passive)
 };
 const Design kWhistleDesign = {kWhistleBore, 2, kWhistleHoles, 6, kWhistleNotes, 1.87, 258.8, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.001, 0.008, 0.002, 0.008, 0.0015, 0.025, 0.0002, 300, 2600}};
+
+// Irish whistle in C, C5..G6 (OrchestraReview Saxophones #10): high D scaled by 2^(2/12).
+const BorePoint kWhistleCBore[] = {{0.0, 14.03}, {290.49, 14.03}};
+const HoleDef kWhistleCHoles[] = {
+    {123.58, 5.51, 1.35, 8.98, 16.84, kFingerHole},
+    {149.85, 7.95, 1.35, 8.98, 16.84, kFingerHole},
+    {165.79, 5.37, 1.35, 8.98, 16.84, kFingerHole},
+    {193.74, 4.44, 1.35, 8.98, 16.84, kFingerHole},
+    {202.83, 4.84, 1.35, 8.98, 16.84, kFingerHole},
+    {228.08, 4.01, 1.35, 8.98, 16.84, kFingerHole},
+};
+const Design kWhistleCDesign = {kWhistleCBore, 2, kWhistleCHoles, 6, kWhistleNotes, 2.10, 290.49, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.00112, 0.00898, 0.00224, 0.00898, 0.00168, 0.02806, 0.00022, 270, 2400}};
+
+// Irish Low D whistle, D4..A5 (OrchestraReview Saxophones #10): high D scaled x2 (an octave down, wider bore, softer breathy low register).
+const BorePoint kLowWhistleBore[] = {{0.0, 25.00}, {517.6, 25.00}};
+const HoleDef kLowWhistleHoles[] = {
+    {220.2, 9.82, 2.4, 16.0, 30.0, kFingerHole},
+    {267.0, 14.16, 2.4, 16.0, 30.0, kFingerHole},
+    {295.4, 9.56, 2.4, 16.0, 30.0, kFingerHole},
+    {345.2, 7.92, 2.4, 16.0, 30.0, kFingerHole},
+    {361.4, 8.62, 2.4, 16.0, 30.0, kFingerHole},
+    {406.4, 7.14, 2.4, 16.0, 30.0, kFingerHole},
+};
+const Design kLowWhistleDesign = {kLowWhistleBore, 2, kLowWhistleHoles, 6, kWhistleNotes, 3.74, 517.6, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.002, 0.016, 0.004, 0.016, 0.0030, 0.050, 0.0004, 180, 1800}};
 
 // Shakuhachi 1.8 (in D), D4..A6
 // End-blown: the lips cover part of the top's rim, which bends the pitch
@@ -1440,6 +1574,8 @@ const Design kBaritoneSaxDesign = {kBaritoneSaxBore, 6, kBaritoneSaxHoles, 22, k
 
 extern const Instrument kDesigned[] = {
     {"clarinet", -2, 52, 96, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
+    {"clarinet-a", -3, 52, 96, 1.059463, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetADesign, "clarinet"},
+    {"oehler-clarinet", -2, 52, 96, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
     {"oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
     {"english-horn", -7, 58, 88, 1.5, 1, 1, 48000, 0, false, false, 0, 0.4, Kind::kDoubleReed, &kEnglishHornDesign, "oboe"},
     {"bassoon", 0, 34, 71, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
@@ -1454,6 +1590,8 @@ extern const Instrument kDesigned[] = {
     {"bass-recorder", 0, 53, 79, 1, 1, 1.5, 36000, 0, false, false, 0, 1, Kind::kDuct, &kBassRecorderDesign, "recorder", -1, 0.6},
     {"baroque-flute", 0, 62, 93, 1, 1, 0.85, 48000, 0, false, false, 0, 1, Kind::kFlute, &kBaroqueFluteDesign, "flute", -1, 0.5},
     {"whistle", 0, 74, 93, 1, 1, 0.8, 96000, 0, false, false, 0, 0.8, Kind::kDuct, &kWhistleDesign, "whistle"},
+    {"whistle-c", 0, 72, 91, 1.122462, 1, 0.85, 96000, 0, false, false, 0, 0.8, Kind::kDuct, &kWhistleCDesign, "whistle"},
+    {"low-whistle", 0, 62, 81, 2.0, 1, 1.1, 48000, 0, false, false, 0, 0.9, Kind::kDuct, &kLowWhistleDesign, "whistle", -1, 1.35},
     {"shakuhachi", 0, 62, 93, 1, 1, 1.3, 48000, 0, false, false, 0, 1, Kind::kEndBlown, &kShakuhachiDesign, "shakuhachi"},
     // (the ocarina's breath noise x0.3, 2026-12-13: blown at up to 7000 Pa, its edge hiss (~U^3) stood 24 dB under the
     // tone at A4, 19 at C5, 13 at G5 and 11 at D6, a hiss over a pure vessel's tone; now 32, 28, 23 and 21; 1: as before)
@@ -1464,7 +1602,14 @@ extern const Instrument kDesigned[] = {
     {"alto-sax", -9, 58, 90, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kAltoSaxDesign, "sax"},
     {"tenor-sax", -14, 58, 90, 1.33333, 1, 1, 36000, 0, false, false, 0, 0.4, Kind::kReed, &kTenorSaxDesign, "sax"},
     {"baritone-sax", -21, 58, 90, 2, 1, 1, 24000, 0, false, false, 0, 0.45, Kind::kReed, &kBaritoneSaxDesign, "sax"},
+    // Orchestral woodwind variants (OrchestraReview Flute/Clarinet #10, Oboe/Bassoon #11):
+    {"eb-clarinet", 3, 52, 96, 0.840896, 1, 1, 64000, 0, false, false, 0, 0.5, Kind::kReed, &kEbClarinetDesign, "clarinet"},
+    {"bass-clarinet", -14, 52, 96, 2.0, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kReed, &kBassClarinetDesign, "clarinet"},
+    {"wiener-oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
+    {"baroque-oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
+    {"french-bassoon", 0, 34, 71, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
+    {"contrabassoon", -12, 34, 71, 2.0, 1, 1, 24000, 0, false, false, 0, 0.7, Kind::kDoubleReed, &kContrabassoonDesign, "bassoon"},
 };
-extern const int kNumDesigned = 23;
+extern const int kNumDesigned = int(sizeof(kDesigned) / sizeof(kDesigned[0]));
 
 }  // namespace pajupilli

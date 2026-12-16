@@ -27,6 +27,8 @@ struct Embouchure {
   double jetLen = 8e-3;     // lip to edge W (m)
   double uncovered = 6e-3;  // embouchure hole width left open by the lower lip (m)
   double y0 = 0.1e-3;       // jet offset from the labium edge (m)
+  double agcSwing = 1;      // (flute) jet swing AGC ceiling scale (PJ_FLUTE_LOWH3: grows with breath in low octave)
+  double breathColour = 0;  // (duct/edge flutes) dynamics-driven spectral tilt (-1 pp .. +1 ff; PJ_DUCT_COLOUR)
   double noise = 0.01;      // turbulence, in units of the jet velocity
   double air = 0.35;        // 0 focused .. 1 airy: unfocused jet, edge hiss
   double glottis = 1.5e-4;  // glottal opening (m^2): 1.5 cm^2 open .. ~3 mm^2 a slit
@@ -157,6 +159,9 @@ class Flute : public Tube {
   double ghost1_[kRingH] = {}, ghost2_[kRingH] = {}, ghostA1_[kRingH] = {}, ghostA2_[kRingH] = {};
   bool ringOn_ = false, ghostOn_ = false;
   void trackPipe(int k);
+  // Duct/edge-flute breath-colour high-shelf (PJ_DUCT_COLOUR: unity DC, zero pitch shift, bypass at 0).
+  bool colOn_ = false;
+  double colB_[3] = {1, 0, 0}, colA_[2] = {0, 0}, colZ_[2] = {0, 0};
 };
 
 }  // namespace pajupilli

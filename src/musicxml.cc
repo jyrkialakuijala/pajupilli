@@ -1728,7 +1728,7 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
     for (size_t pi = 0; pi < parts.size(); ++pi) {
       const int pr = parts[pi].program;
       if (pr >= 56 && pr <= 60)
-        for (const auto& [sq, on] : sordSpans[pi]) ctrls.push_back({sq, int(pi), 67, on ? 127 : 0});
+        for (const auto& [sq, on] : sordSpans[pi]) ctrls.push_back({sq, int(pi), 67, uint8_t(on ? 127 : 0)});
     }
   }
 

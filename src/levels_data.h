@@ -11,9 +11,17 @@ constexpr LevelTrim kLevelTrims[] = {
     {"alto", 1.0f},
     {"bass", -1.3f},
     {"clarinet", 3.6f},
+    {"clarinet-a", 3.6f},
+    {"oehler-clarinet", 3.8f},
+    {"eb-clarinet", 2.5f},
+    {"bass-clarinet", 4.5f},
     {"oboe", -0.5f},
+    {"wiener-oboe", -0.2f},
+    {"baroque-oboe", 0.5f},
     {"english-horn", -3.1f},
     {"bassoon", -0.6f},
+    {"french-bassoon", -0.8f},
+    {"contrabassoon", 1.5f},
     {"duduk", 4.7f},
     {"shawm", -1.7f},
     {"shehnai", 2.4f},
@@ -24,6 +32,8 @@ constexpr LevelTrim kLevelTrims[] = {
     {"tenor-recorder", 9.0f},  // (tools/recorderlevels.py)
     {"bass-recorder", 9.6f},  // (tools/recorderlevels.py)
     {"whistle", 6.9f},
+    {"whistle-c", 6.9f},
+    {"low-whistle", 5.5f},
     {"shakuhachi", 1.3f},
     {"ocarina", 1.7f},  // (levels.py measure() untrimmed: -29.9 LUFS on the breath curve, against the median -28.2; tools/levels.py -emit will redo it)
     {"panflute", 5.9f},  // (by hand, 2026-11-27: 3 dB over tools/levels.py's 2.9, by ear)
@@ -33,10 +43,14 @@ constexpr LevelTrim kLevelTrims[] = {
     {"tenor-sax", -2.7f},
     {"baritone-sax", -3.5f},
     {"horn", 5.0f},
+    {"double-horn", 4.8f},
     {"trumpet", 1.7f},
+    {"rotary-trumpet", 2.0f},
+    {"rotary-trumpet-c", 2.0f},
     {"muted-trumpet", 17.9f},
     {"trombone", 9.7f},
     {"tuba", 13.7f},  // (2026-12-06: the refitted bore 3.3 dB under the old at the same trim, tools/levels.py measure, so kept its level)
+    {"f-tuba", 11.5f},
     {"brass-section", -3.6f},  // (by hand, 2026-11-28: 9.6 dB under levels.py's +4.8, measured while every seat's first note played 8 dB soft (src/brasssect.cc dynAt): a key now 2 dB over a lone trumpet, as designed; 2026-12-05 +1.2 dB: the seats on the calibration's lip curve, PJ_LIPCURVE_SECTION, put a key +0.8 dB over it)
     {"lead-saw", 0.8f},
     {"lead-square", -2.9f},
@@ -53,6 +67,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"synth-bass-2", 2.8f},
     {"synth-bass-1-clean", 0.8f},  // (the synth-bass-1 of before 2026-11-30)
     {"synth-bass-2-clean", 2.8f},  // (the synth-bass-2 of before 2026-11-30)
+    {"acid-bass", 2.8f},
     {"synth-strings-1", -2.3f},
     {"synth-strings-2", -1.9f},
     {"synth-voice", 1.3f},
@@ -87,7 +102,9 @@ constexpr LevelTrim kLevelTrims[] = {
     {"music-box", 23.0f},
     {"dulcimer", 26.2f},  // (tools/levels.py's measure, 2026-12-03, its own board: -54.4 LUFS untrimmed, the median -28.2; on the grand's board it read 9.4 dB louder)
     {"nylon-guitar", 23.0f},
+    {"flamenco-guitar", 21.5f},
     {"steel-guitar", 22.5f},  // (3 dB over the nylon guitar on the same picked and strummed passage, K-weighted)
+    {"slide-guitar", 22.5f},
     {"clean-guitar", 10.3f},  // (measured -38.5 LUFS at three notes)
     {"jazz-guitar", 0.0f},  // (measured -28.3 LUFS at three notes against the median -28.2; its level is in the model, src/guitarinst.cc)
     {"overdriven-guitar", -4.5f},  // (measured -23.7 LUFS at three notes)

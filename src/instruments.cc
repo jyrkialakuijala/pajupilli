@@ -121,7 +121,15 @@ double drumTrimDb(const char* inst);  // (drumkit.cc: a drum at the SoundFonts' 
 // its own, src/levels_data.h).
 // The SoundFonts' Fiddle sits 0.2 dB under their Violin against their piano (research/gm_levels.md:
 // +5.3 against +5.5 dB at velocity 96).
-const char* calibName(const char* inst) { return std::strcmp(inst, "fiddle") == 0 ? "violin" : inst; }
+const char* calibName(const char* inst) {
+  if (std::strcmp(inst, "fiddle") == 0) return "violin";
+  if (std::strcmp(inst, "oehler-clarinet") == 0) return "clarinet";
+  if (std::strcmp(inst, "wiener-oboe") == 0 || std::strcmp(inst, "baroque-oboe") == 0) return "oboe";
+  if (std::strcmp(inst, "french-bassoon") == 0) return "bassoon";
+  if (std::strcmp(inst, "rotary-trumpet") == 0) return "trumpet";
+  if (std::strcmp(inst, "double-horn") == 0) return "horn";
+  return inst;
+}
 
 double gmLevelDb(const char* inst) {
   static const bool off = std::getenv("PJ_NOGMLEVELS") != nullptr;

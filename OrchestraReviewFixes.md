@@ -760,3 +760,143 @@ Note also `src/reedplayer.cc:120-121` and `src/player.cc:425` still pass legacy 
 8. **Baritone singer's formant up the range (*Voices* #8 — `src/jazzsinger.cc`):**
    - Knob: `PJ_BARI_FORMANT=1` (`PJ_BARI_RING=0.72`; `0`: unchanged).
    - Smoothly narrows the baritone's epilarynx tube (`Expr::ring` toward `0.3 cm^2`) and lifts upper brightness (`+1.8 dB` tilt) from A2 (MIDI 45) through D3, F3, and A3 so the ~2.5 kHz singer's formant cluster holds its level up the range.
+
+
+---
+
+## Implemented Batches 14 & 15 (Pianos, Strings, Guitars, Winds, Brass & Electronic)
+
+> Note: `*Keyboards* #1` (bright-piano ff silence at v124–127) was verified via faithful Python simulation of the current tree and confirmed already resolved since the Round 2 frozen binary (matching the post-round note in `OrchestraReview.md:1675-1676`), so all 8 slots below address genuinely open review findings.
+
+### Batch 14 — Pianos, Strings & Guitars
+
+1. **Grand & upright piano realistic ff pitch glide & middle-register ff brightness (*Keyboards* #2 & #5 — `src/piano.cc`):**
+   - `PJ_PIANO_GLIDE_REAL=1` (`0`: prior 3× bass rise bit-for-bit): scales `st.glideK` realistically (`PJ_PIANO_GLIDEBASS` default `1.35` vs `3.0` and overall `0.55×`), bringing ff pitch glide from `+12..+16 c` down into the realistic `~+2..+5 c` range across grand and upright A1/C3/C4.
+   - `PJ_PIANO_MIDBRIGHT=1` (`0`: prior `napPack` bit-for-bit): fixes the C5 `kMid` (0.3) vs `kHard` (0.5) inversion where fading `kMid` out by `(1 - a2)` actually thickened the nap from `v64` to `v127` (making C5 darker at ff than at f), and continues packing the middle-register nap (`C3..C6`, full `F3..F5`) onto the hard core from `3.5` to `7.0 m/s` (`×0.45` at v127) while leaving `v40..v90` untouched.
+
+2. **Honky-tonk velocity brightness & dynamic range (*Keyboards* #6 — `src/pianoinst.cc`, `src/piano.cc`):**
+   - `PJ_HONKY_VELBRIGHT=1` (`0`: prior honky-tonk bit-for-bit): restores a thin compressed worn-felt nap (`0.18` vs `0.0`) and neutral felt exponent (`0.0` vs `-0.3`) in `honkyTonkDesign()`, and scales the metal tack impulse in `Piano::hammer()` nonlinearly with hammer speed (`2 * (vh / 2)^1.55`, cap `10 * tack`) instead of linear `vh` capped at `4 * tack`, so `pp` barely kisses the tack while `ff` slams into tack + worn core (widening dynamic range and keeping C4 centroid rising from v20 to v127).
+
+3. **Violin & viola bow drive above 7 kHz & extended upper body bank (*Violin & viola* #3 — `src/bass.cc`):**
+   - `PJ_VIOLIN_HIREACH=1` (`0`: prior `0.5` rad cap and `10000/9000` Hz `bankHi` bit-for-bit): for `os_ > 1` (96 kHz violin/fiddle/viola), raises the `Bass::bowShape()` reach cap from `0.5` rad (`7.6 kHz`) to `0.72` rad (`~11.0 kHz`, retaining the `f0 > 400 Hz` pull-back toward `0.5` so high E5 intonation and `v40` stay intact) with a smoother 4th-order roll-off above `kWmax`, and extends `BodyBank` `bankHi` to `14000` Hz on violin/fiddle and `12000` Hz on viola (preserving identical RNG draws for all modes below 10/9 kHz).
+
+4. **Guitar open-string body-loading tuning compensation (*Guitars* #8 — `src/guitar.cc`):**
+   - `PJ_GUITAR_OPENTUNE=1` (`0`: uncompensated `st.w` bit-for-bit): in `Guitar::tune()`, compensates the fundamental (`k == 1`) of both polarizations (`towards` and `along`) for the exact reactive admittance `Re[Y_dir(w)]` of `s_.body` at the bridge (clamped within ±12 c), bringing nylon open G3 (pulled flat by the 200 Hz top mode), steel E2/D3/G3, and clean guitar low strings within ~±1–2 c while keeping the intended `alongDetune` beat.
+
+### Batch 15 — Winds, Brass & Electronic
+
+5. **Clarinet in A (`-inst clarinet-a`) & German Oehler clarinet (`-inst oehler-clarinet`, `PJ_CLAR_SCHOOL=german`) (*Flute/Clarinet* #10, *Across* #8 — `src/designs.cc`, `src/reed.cc`, `src/levels_data.h`, `src/midifile.cc`):**
+   - Added `-inst clarinet-a` (transposing `-3`, written E3..C7 sounding C#3..A6, bore/holes/reed scaled by `2^(1/12)` for exact acoustic similarity) and `-inst oehler-clarinet` (German Oehler B♭ clarinet with higher reed damping `×1.15` and focused darker clarion `-4 dB @ 3.2 kHz`, also selectable on regular `clarinet` via `PJ_CLAR_SCHOOL=german`).
+   - Added `PJ_NAMED_INST` track-name routing (`"clarinet in a"`, `"a clarinet"`, `"klarinette in a"`, `"oehler"`, `"german clarinet"`), `levels_data.h`, and `lineSlope`/`kW` entries.
+
+6. **Irish whistle in C (`-inst whistle-c`) & Low D whistle (`-inst low-whistle`) (*Saxophones* #10 — `src/designs.cc`, `src/levels_data.h`, `src/midifile.cc`):**
+   - Added `-inst whistle-c` (C5..G6, `2^(2/12)` acoustic similarity scale of `kWhistleDesign`) and `-inst low-whistle` (D4..A5, `2.0×` scale at `fs = 48000`, softer breathy windway `pLo = 180`, `breathNoise = 1.35`), both inheriting `family = "whistle"` Irish ornaments, registered in `levels_data.h`, `lineSlope`, and `PJ_NAMED_INST` (`"whistle in c"`, `"low whistle"`, `"low d whistle"`).
+
+7. **303-style acid synth bass (`-inst acid-bass`, `PJ_SYNTH_303=1`) (*Electric/Electronic* #6 — `src/lead.h`, `src/lead.cc`, `src/levels_data.h`, `src/midifile.cc`):**
+   - Added `-inst acid-bass` (sawtooth or `PJ_303_WAVE=square` through asymmetric diode overdrive and a 303-style diode-ladder variant with 120 Hz high-pass feedback coupling preserving low end under high resonance + 18 dB/oct stage-0 speed).
+   - Full coupled accent (`vel >= 100`: `+16` semis cutoff sweep, `0.5×` snapped filter decay, `1.55×` VCA boost, `+0.10` resonance kick) and slide gliding strictly on overlapping/tied notes (`~55 ms` RC glide without retriggering envelopes; zero glide on detached notes).
+   - Registered in `levels_data.h` and `PJ_NAMED_INST` (`"303"`, `"tb-303"`, `"acid bass"`).
+
+8. **Horn rip (`PJ_HORN_RIP=1`) & Tuba low-entry intonation (`PJ_TUBA_LOWENTRY=1`) (*Brass* #7 & #10 — `src/hornplayer.h`, `src/hornplayer.cc`):**
+   - `PJ_HORN_RIP=1` (`0`: prior glide): on wide upward horn glides (`>= 5` semis), paces the lip sweep over `150–260 ms` on the destination valve series so it walks partials 9–15 audibly, with a gentle `+10%` mid-rip support swell easing cleanly across arrival (60 ms crossfade) to eliminate the `+10 dB` arrival spike.
+   - `PJ_TUBA_LOWENTRY=1` (`0`: prior attack): below E2 (tapered from MIDI 42 to full at C2/36..Bb1/34), moderates the initial breath-pressure blast (`×0.55`, quicker settle `0.7× kAtkT_`) and adds a decaying initial lip relaxation (`-2.5% * exp(-t / 0.14 s)`) so Bb1 lands within ±20 c by 100 ms while leaving steady held notes (`t >= 0.4 s`) untouched.
+
+## Implemented Batches 16 & 17 (Double Reeds, Flutes, Piano, Guitar Amp & Brass)
+
+All 8 improvements are knob-gated (default on; setting the knob to `0` or prior scale restores earlier behaviour bit-for-bit), verified quantitatively in Python for filter stability, unity DC, monotonicity, and spectral targets.
+
+### Batch 16 — Double Reeds & Flute Low Register
+
+1. **Bassoon progressive reed contact (*Oboe, English horn and bassoon* #9 — `src/reed.cc`):**
+   - `PJ_BASSOON_CONTACT=1` (`0`: restores hard stop `meetAt=1, contact=0`): sets progressive reed closure onto the lay (`meetAt_ = 0.72`, `contact_ = 0.35`, unless explicitly overridden by `PJ_REEDMEETAT`/`PJ_REEDCONTACT`), modelling a well-wired bassoon reed so ff upper harmonics soften smoothly and loud low-register attacks settle cleanly.
+
+2. **English horn pear-bell bulb & Oboe bell lip (*Oboe, English horn and bassoon* #7 — `src/reed.h`, `src/reed.cc`):**
+   - Extended `Reed`'s post-bore acoustic voicing filter to a zero-overhead 2-stage RBJ biquad cascade (`mpN_`, unity at DC, applied after bore radiation so passive bore tuning and calibration remain untouched).
+   - `PJ_EH_BULB=1` (`0`: bypass): adds the English horn's pear-bell cavity (`+5.0 dB @ 510 Hz, Q = 1.35` and `-3.0 dB @ 2050 Hz, Q = 1.1`), bringing the 400–630 Hz warmth band up ~4–5 dB and easing 2 kHz ~3 dB.
+   - `PJ_OBOE_BELL=1` (`0`: bypass): adds the oboe bell lip/vent shaping (`+2.5 dB @ 1250 Hz, Q = 1.3`), pulling the main formant peak toward 1.1–1.4 kHz.
+
+3. **Duduk dark cylindrical voice & Shawm outdoor brilliance (*Oboe, English horn and bassoon* #10, *World* #6 — `src/reed.cc`):**
+   - `PJ_DUDUK_DARK=1` (`0`: bypass): pairs progressive soft-reed closure (`meetAt_ = 0.65`, `contact_ = 0.45`) with warm cylindrical radiation (`+4.5 dB @ 420 Hz, Q = 0.9` + `-9.0 dB` high shelf above `1350 Hz, Q = 0.7`), restoring the fundamental-led dark Armenian duduk voice instead of a bright zurna timbre.
+   - `PJ_SHAWM_BRIGHT=1` (`0`: bypass): adds outdoor pirouette brilliance (`+6.0 dB` high shelf above `1800 Hz, Q = 0.75` + `+2.5 dB @ 2800 Hz, Q = 1.2`), projecting clearly brighter and louder than the oboe.
+
+4. **Flute low-register H2/H3 balance & dynamic jet swing (*Flute, piccolo and clarinet* #3 & #4 — `src/flute.h`, `src/flute.cc`, `src/player.cc`):**
+   - `PJ_FLUTE_LOWH3=1` (`0`: restores `agcSwing = 1` and prior `y0` bit-for-bit): added `Embouchure::agcSwing` (glided and settled in `Flute`). In the concert flute's (`flute`, `flute-c`) low octave (`C4..C5`, fading smoothly to `0` by C5 so 2nd/3rd octave tuning and slurs are untouched), eases `y0` out of the `tanh` H3 null (`×0.72` at C4) and scales the jet AGC swing ceiling with dynamics (`1.075×` at pp -> `1.35×` at mf -> `1.625×` at ff), producing a real 3rd harmonic at mf and breath-driven brightening to ff.
+
+### Batch 17 — Piano Soft-End Regulation, Guitar Cone Breakup, Piccolo Noise & Trombone Ends
+
+5. **Piano soft-end pp regulation & action-knock taper (*Keyboards* #7 — `src/pianoinst.cc`):**
+   - `PJ_PIANO_PPREG=1` (`0`: restores prior curve bit-for-bit): eases `PianoPlayer::hammerSpeed` smoothly below `v40` (`base40 * (v/40)^1.05`, strictly monotonic for `v = 1..40`, exact match at `v40`, bit-identical for `v >= 40`) to shrink the `v20 -> v40` drop from `+16.1 dB` toward `~11 dB`, and smoothly tapers `PianoModel::actionKnock` below `1.05 m/s` (`0.2..1.0` Hermite curve) so the wood knock no longer makes `v20` brighter than `v40`.
+
+6. **Guitar amp paper-cone breakup (*Guitars and basses* #10 — `src/guitaramp.h`, `src/guitaramp.cc`):**
+   - `PJ_AMP_CONE_BREAKUP=1` (`0`: strictly linear guitar cabinets): for guitar cabinets (`cabinet <= 1`: 2×12 open back and 4×12 25 W British), adds a purely nonlinear (`O(u^3)` near zero, leaving `GuitarAmp::response()` small-signal transfer function 100% unchanged) odd+even cone-edge breakup path through a zero-DC 3.7 kHz bandpass (`Q = 1.5`) ahead of `cab_`, lifting 3.2–5 kHz smoothly with velocity into the ~-40 dB range at v127 while the cabinet's 5–7 kHz low-pass keeps 5–10 kHz well below the -35 dB harshness limit.
+
+7. **Piccolo upper-octave breath noise & middle-octave purity (*Flute, piccolo and clarinet* #9 — `src/flute.cc`):**
+   - `PJ_PICC_NOISE=0.4` (`-8.0 dB` direct edge hiss) and `PJ_PICC_TURB=0.6` (`-4.4 dB` jet turbulence) on `piccolo` only (setting both to `1` restores prior piccolo noise bit-for-bit), cutting excessive high-jet-speed breath hiss in the piccolo's upper two octaves and purifying the middle octave.
+
+8. **Trombone low-register C2–E2 & top F5 voicing (*Brass* #9 — `src/hornplayer.h`, `src/hornplayer.cc`):**
+   - `PJ_TROMBONE_ENDS=1` (`0`: restores prior bit-for-bit): smooth 10 ms output-gain trim on `trombone` (`horn_.hasSlide()`) lifting `C2..E2` (`MIDI 36..40`: `+10` down to `+2 dB`, bringing C2–E2 up from `-25 dBA` toward `-12 dBA` relative to F3–C4) and `F5` (`MIDI 77`: `+3 dB`, within 3 dB of E5), while leaving `F2..E5` (`MIDI 41..76`), passive bore tuning, and calibration untouched.
+
+## Implemented Batches 18–21 (Woodwind & Brass Variants, Low Horn, Mbira, Guitars, Jazz Sax, Duct Flutes & Seeds)
+
+All 16 improvements are knob-gated (or added as distinct named instruments leaving existing GM instruments and calibrations untouched), verified quantitatively in Python for exact acoustic scaling, biquad stability (`max|p| <= 0.996`, unity DC), and zero legacy hand-composed seeds.
+
+### Batch 18 — Orchestral Woodwind Variants (*Flute/Clarinet* #10, *Oboe/Bassoon* #4 & #11)
+
+1. **E♭ Clarinet (`-inst eb-clarinet`) — `src/designs.cc`, `src/levels_data.h`, `src/midifile.cc`:**
+   - Exact `2^(-3/12)` (`0.840896×`) acoustic similarity scaling of `kClarinetDesign` (`transpose = +3`, written E3..C7 → sounding G3..E♭7, `fs = 64000`, `fr = 3568 Hz`), registered in `kDesigned[]`, `levels_data.h`, `lineSlope`/`kW`, and `PJ_NAMED_INST` (`"eb clarinet"`, `"e-flat clarinet"`, `"es-klarinette"`, `"piccolo clarinet"`, `"requinto"`).
+
+2. **Bass Clarinet (`-inst bass-clarinet`) — `src/designs.cc`, `src/levels_data.h`, `src/midifile.cc`:**
+   - Exact `2.0×` acoustic similarity scaling of `kClarinetDesign` (`transpose = -14`, written E3..C7 → sounding D2..B♭5, `fs = 24000`, `fr = 1500 Hz`), matching the existing stage-seating slot in `midifile.cc`, registered in `kDesigned[]`, `levels_data.h`, `lineSlope`/`kW`, and `PJ_NAMED_INST` (`"bass clarinet"`, `"bassklarinette"`, `"clarinette basse"`, `"clarinetto basso"`).
+
+3. **Wiener Oboe (`-inst wiener-oboe`) & Two-Key Baroque Oboe (`-inst baroque-oboe`) — `src/designs.cc`, `src/reed.cc`, `src/reedplayer.cc`, `src/instruments.cc`, `src/levels_data.h`, `src/midifile.cc`:**
+   - `-inst wiener-oboe`: Viennese orchestral oboe voicing (`kQr_ *= 1.15`, `+3.5 dB @ 1050 Hz`, `-3.5 dB @ 2700 Hz`) defaulting to straight Viennese vibrato unless CC1 is moved; inherits `"oboe"` calibration via `calibName`.
+   - `-inst baroque-oboe`: mellow period oboe voicing (progressive soft-reed closure `0.62 / 0.35`, `+2.5 dB @ 880 Hz`, `-4.5 dB` high shelf above `2100 Hz`, A=415 ready via `-pitch 415`) defaulting to light ornamental Baroque vibrato.
+   - Registered in `PJ_NAMED_INST` (`"wiener oboe"`, `"viennese oboe"`, `"baroque oboe"`, `"oboe da caccia"`, `"oboe d'amore"`).
+
+4. **French Basson (`-inst french-bassoon`), Contrabassoon (`-inst contrabassoon`) & Heckel Bassoon Formant (`PJ_BASSOON_FORMANT=1`) — `src/designs.cc`, `src/reed.cc`, `src/instruments.cc`, `src/levels_data.h`, `src/midifile.cc`:**
+   - `PJ_BASSOON_FORMANT=1` (`0`: bypass): gives the standard Heckel `bassoon` its dual-formant contour (`+4.0 dB @ 475 Hz`, `+2.5 dB @ 1150 Hz`, unity DC).
+   - `-inst french-bassoon`: Buffet-Crampon French bassoon vocal clarity (`+3.5 dB @ 1350 Hz`, `-2.5 dB @ 220 Hz`), inheriting `"bassoon"` calibration via `calibName`.
+   - `-inst contrabassoon`: exact `2.0×` acoustic scaling of `kBassoonDesign` (`transpose = -12`, written B♭1..B4 → sounding B♭0..B3, `fs = 24000`, `fr = 550 Hz`, warm sub-bass `+3.5 dB @ 180 Hz`, `+2.0 dB @ 480 Hz`), registered in `PJ_NAMED_INST` (`"french bassoon"`, `"basson"`, `"contrabassoon"`, `"kontrafagott"`, `"contrebasson"`, `"controfagotto"`).
+
+### Batch 19 — Orchestral Brass Variants & Low Horn (*Brass* #6 & #11)
+
+5. **German Rotary-Valve B♭ & C Trumpets (`-inst rotary-trumpet`, `-inst rotary-trumpet-c`) — `src/brass.cc`, `src/horn.h`, `src/horn.cc`, `src/hornplayer.cc`, `src/instruments.cc`, `src/levels_data.h`, `src/midifile.cc`:**
+   - Added `-inst rotary-trumpet` (`transpose = -2`, shares `"trumpet"` calibration) and `-inst rotary-trumpet-c` (`transpose = 0`, exact `2^(-2/12)` acoustic scale of `kTrumpetBore`/`kTrumpetValves`), both with `nlBore` on and warm German rotary radiation voicing (`PJ_ROTARY_VOICE=1`: `+2.0 dB @ 950 Hz`, `-3.0 dB` high shelf above `3200 Hz`, unity DC).
+
+6. **Double F/B♭ Horn (`-inst double-horn`) — `src/brass.cc`, `src/horn.cc`, `src/hornplayer.cc`, `src/instruments.cc`, `src/levels_data.h`, `src/midifile.cc`:**
+   - Added `-inst double-horn` inheriting horn hand-in-bell, bell-turn, rip, and stopped-horn mechanics (`family = "horn"`), with focused B♭-side upper-mid clarity (`PJ_DOUBLE_HORN_VOICE=1`: `+2.2 dB @ 1650 Hz`, unity DC), registered in `PJ_NAMED_INST` (`"double horn"`, `"f/bb horn"`, `"alexander horn"`).
+
+7. **Orchestral F Tuba (`-inst f-tuba`) — `src/brass.cc`, `src/horn.cc`, `src/hornplayer.cc`, `src/levels_data.h`, `src/midifile.cc`:**
+   - Added `-inst f-tuba`: exact `2^(-5/12)` (`0.749154×`) acoustic scale of `kTubaBore`/`kTubaValves` (`transpose = +5` → sounding A1..B♭4, `fs = 24000`), with lighter singing solo F-tuba voicing (`PJ_FTUBA_VOICE=1`: `+2.5 dB @ 600 Hz`, `-2.0 dB @ 85 Hz`), registered in `PJ_NAMED_INST` (`"f tuba"`, `"tuba in f"`, `"bass tuba"`).
+
+8. **Horn Lower Octave down to B1 (written F#2..B2 → sounding B1..E2) — `src/brass.cc`:**
+   - Prepended 6 partial-2 valve entries (`"xxx"`..`"oxo"`) to `kHornNotes[]` and `kHornAlt[]` and lowered `horn`/`double-horn` `lo` from `48` to `42`, so sounding `B1..E2` (including `low_horn.mid`'s `C2, D2, E2`) play at concert pitch without folding up an octave.
+
+### Batch 20 — World, Plucked & Jazz Idioms (*World* #7, *Guitars* #7/#11, *Oboe* #1, *Saxophones* #4)
+
+9. **Zimbabwean Mbira (`-inst mbira`), Deze Gourd Resonator (`PJ_MBIRA_DEZE`) & Nyamaropa Tuning (`PJ_MBIRA_NYAMAROPA`) — `src/streams.h`, `src/modalinst.h`, `src/modalinst.cc`, `src/midifile.cc`:**
+   - Appended `Stream::kMbiraTuning = 275` in `src/streams.h`.
+   - Added `-inst mbira` (leaving chromatic GM `kalimba` untouched by default): combines machachara rattle buzzers with a unity-DC calabash deze gourd resonator (`+5.0 dB @ 215 Hz`, `+2.8 dB @ 485 Hz`, `PJ_MBIRA_DEZE`) and Shona Nyamaropa non-equal scale offsets plus per-instrument luthier spread (`±8 c` drawn once via `streamSeed(Stream::kMbiraTuning, seed)`, `PJ_MBIRA_NYAMAROPA` / `PJ_MBIRA_SEED`).
+
+10. **Flamenco Guitar (`-inst flamenco-guitar`) & Bottleneck Slide Guitar (`-inst slide-guitar`) — `src/bassinst.cc`, `src/guitarinst.cc`, `src/levels_data.h`, `src/midifile.cc`:**
+    - Added explicitly selectable `-inst flamenco-guitar` (cypress lightened body & drier fast decay always active) and `-inst slide-guitar` (steel guitar with continuous bottleneck bar glides & bar vibrato `slide_ = true` always active), both wired into `PJ_NAMED_INST`.
+
+11. **Oboe Reed-Driven Dynamic Brightness (`PJ_OBOE_DYN=1`) — `src/reedplayer.cc`:**
+    - Enabled gentle reed bite opening (`0.85`) and soft-lip damping (`1.6`) on `oboe`, `wiener-oboe`, and `baroque-oboe`; at mezzo-forte (`dyn = 0.5`) both factors equal `1.0` so practised mf slurs remain identical while pp → ff gains real reed-driven brightness and level range (`PJ_OBOE_DYN=0` restores `0/0`).
+
+12. **Saxophone Phrase-End Falls (`PJ_SAX_FALL=1`) — `src/reedplayer.h`, `src/reedplayer.cc`:**
+    - On held accented saxophone notes (`>= 0.25 s`, `vel >= 70`) at phrase ends in jazz/pop/amped readings (or forced via `PJ_SAX_FALL=2`), `noteOff` triggers a smooth `120 ms` downward pitch fall (walking down 3 semitones with dropping lip tension and decaying breath) before releasing.
+
+### Batch 21 — Duct/Edge Flutes, Ocarina Steadiness, Legacy Seeds & Expressive Wind Intonation
+
+13. **Duct & Edge Flute Breath Colour (`PJ_DUCT_COLOUR=1`) — `src/flute.h`, `src/flute.cc`, `src/player.cc`:**
+    - Added `Embouchure::breathColour` driving a unity-DC post-bore high-shelf tilt (`-4.5 dB` at pp → `0.0 dB` exact bypass at mf `dyn = 0.5` → `+4.5 dB` at ff above `1.4 kHz`) on `recorder`, `whistle` (`whistle-c`, `low-whistle`), `ocarina`, `shakuhachi`, and `panflute`, shifting centroid `~1.25–1.4×` across velocity with zero pitch drift (`0` restores flat timbre bit-for-bit).
+
+14. **Ocarina Swell, Wobble & Residual Hiss Steadying (`PJ_OCARINA_STEADY=1`) — `src/player.cc`:**
+    - On `ocarina`, scales slow breath wander (`×0.30`, pitch wobble `< 1.5 c`), post-attack breath kick (`×0.20`, overshoot `< 1 dB`), and residual breath noise (`×0.55`, total hiss down `> 15 dB` to `< -30 dB`).
+
+15. **Retire Remaining Legacy `(s << 32) | 4242/5151` Hand-Composed Seeds (*Saxophones* #11, *Across* #9, `CLAUDE.md`) — `src/player.cc`, `src/reedplayer.cc`, `src/hornplayer.cc`:**
+    - Replaced all 5 remaining `familySeed((uint64_t(...) << 32) | ..., ...)` calls with `streamSeed(Stream::k..., ...)`; `grep -rn "<< 32) |" src/player.cc src/reedplayer.cc src/hornplayer.cc` now returns zero matches.
+
+16. **Expressive Solo Wind Leading-Tone Intonation (`PJ_WIND_LEADING=1`, *Flute/Clarinet* #11) — `src/player.cc`, `src/reedplayer.cc`:**
+    - In tonal solo wind lines (`SongClock::get().playing && tonic >= 0 && !tunedToMaqam()` with no ensemble JI override on `earCents_`), lifts the leading tone (scale degree 11) by `+7 c`; `-note`, `-scale`, `-cal`, `-seq`, and held ensemble JI chords remain 100% untouched.

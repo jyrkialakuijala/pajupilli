@@ -74,9 +74,11 @@ static PianoDesign honkyTonkDesign(PianoDesign d) {
   };
   static const double kWorn = knob("PJ_HONKY_WORN", 8.0);
   // (a bar-room upright's bright, metallic voice: the hammers hard and narrow, the strings' highs
-  // ringing longer)
-  static const double kHard = knob("PJ_HONKY_HARD", -0.3), kNarrow = knob("PJ_HONKY_NARROW", 1.0), kRing = knob("PJ_HONKY_RING", 1.0);
-  static const double kNap = knob("PJ_HONKY_NAP", 0.0);
+  // ringing longer; PJ_HONKY_VELBRIGHT=1, OrchestraReview Keyboards #6: keep a thin compressed
+  // surface nap and non-flattening felt exponent so soft strokes stay warmer and brightness rises to ff)
+  static const bool kHonkyVb = knob("PJ_HONKY_VELBRIGHT", 1) > 0;
+  static const double kHard = knob("PJ_HONKY_HARD", kHonkyVb ? 0.0 : -0.3), kNarrow = knob("PJ_HONKY_NARROW", 1.0), kRing = knob("PJ_HONKY_RING", 1.0);
+  static const double kNap = knob("PJ_HONKY_NAP", kHonkyVb ? 0.18 : 0.0);
   d.hammerWidth *= kNarrow;
   // (no hiss over the top: the strings' modes kept to ~9 kHz, the hard hammers exciting nothing
   // above; PJ_HONKY_TOP)
@@ -759,9 +761,17 @@ void PianoModel::concertHall(bool on) {
 void PianoModel::actionKnock(int key, double hammerSpeed) {
   if (!actOn_ || hammerSpeed <= 0) return;
   const int b = std::clamp(key * kActBands / std::max(1, piano_.keys()), 0, kActBands - 1);
-  // (Pa at the microphones: a forte stroke's ~0.05 Pa; its four resonances by their share)
+  // (Pa at the microphones: a forte stroke's ~0.05 Pa; its four resonances by their share;
+  // PJ_PIANO_PPREG=1, OrchestraReview Keyboards #7: taper the action-rail knock smoothly on soft
+  // pp blows below 1.05 m/s so the wood knock does not outshine the string at v20; v >= 40 unchanged)
+  static const bool kPpReg = knob("PJ_PIANO_PPREG", 1) > 0;
+  double knockTaper = 1.0;
+  if (kPpReg && hammerSpeed < 1.05) {
+    const double t = std::clamp((hammerSpeed - 0.35) / 0.70, 0.0, 1.0);
+    knockTaper = 0.2 + 0.8 * t * t * (3.0 - 2.0 * t);
+  }
   static const float kAmp[kActModes] = {1.0f, 0.4f, 0.15f, 0.05f};  // the thump kept, the wood's click above ~600 Hz -5, -10, -16 dB under what it was (by ear)
-  const float a = float(actGain_ * 0.004 * std::pow(hammerSpeed, 1.5));
+  const float a = float(actGain_ * 0.004 * std::pow(hammerSpeed, 1.5) * knockTaper);
   const int midi = key + 21;
   // (up the keyboard the wood's upper resonances (640 Hz - 2.3 kHz), which sit on the upper
   // partials of the notes from C5 up and made their first 30 ms a bright honky burst over a
@@ -956,9 +966,18 @@ int PianoPlayer::fold(int midi) const {  // (an instrument of a smaller compass:
 // (top: the hammer's speed at velocity 127 and dynamics 0.5, m/s; above 5.35 the extra comes in from
 // velocity ~89 up, quadratically, the rest of the curve as it was)
 double PianoPlayer::hammerSpeed(double velocity, double dynamics, double top) {
-  const double v = std::clamp(velocity, 1.0, 127.0) / 127.0;
+  static const bool kPpReg = knob("PJ_PIANO_PPREG", 1) > 0;
+  const double vc = std::clamp(velocity, 1.0, 127.0);
+  const double v = vc / 127.0;
   const double extra = top != 5.35 ? (top - 5.35) * std::pow(std::clamp((v - 0.7) / 0.3, 0.0, 1.0), 2) : 0.0;
-  return (0.35 + 5.0 * fastPow(v, 1.7) + extra) * (0.7 + 0.6 * std::clamp(dynamics, 0.0, 1.0));
+  // (PJ_PIANO_PPREG=1, OrchestraReview Keyboards #7: ease the soft-end let-off curve below v40 so
+  // v20 -> v40 stays within ~11 dB rather than a 16-21 dB drop; exact match at v40 and v >= 40 identical)
+  double base = 5.0 * fastPow(v, 1.7);
+  if (kPpReg && vc < 40.0) {
+    static const double kBase40 = 5.0 * std::pow(40.0 / 127.0, 1.7);
+    base = kBase40 * fastPow(vc / 40.0, 1.05);
+  }
+  return (0.35 + base + extra) * (0.7 + 0.6 * std::clamp(dynamics, 0.0, 1.0));
 }
 
 void PianoPlayer::noteOn(int midi, int velocity) {
