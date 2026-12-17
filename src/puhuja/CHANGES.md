@@ -318,6 +318,28 @@ A change with no entry here is a mistake.
   {before,noref,after}.wav` (noref: all but `b8737a3`'s values). Heard: "after is more interesting, more powerful"
   (2026-12-13): taken whole. The singers' note, interval and intonation tables practised again on the new voice
   (`listen/1213/intone2`).
+- Up to puhuja's main, 2026-12-17 (the author: "copy puhuja changes to pajupilli's copy of puhuja"): upstream's
+  commits `2cd03a7..19e1e46` on the copy's files, replayed one by one as patches (the copy is not upstream's file plus
+  its own changes everywhere: its langreader.cc and the IPA sounds of the newer languages in puhuja.cc predate
+  upstream's rule languages, so a whole-file merge on `2cd03a7` was not possible). Taken: the planning / rendering
+  contract comment at struct Event (`58127b5`); English line ends without meaning read as spaces (`25ab11d`,
+  EN_UNWRAP 1); slightly breathy phrase ends (`911c139`); high vowels louder (`b9f0399`); phrase endings (`db2f6d7`);
+  secondary stress shorter (`273c099`); function-word, phrase-first and schwa vowels shorter (`b44ace3`); shallower
+  pitch dips between accents (`fd754ad`); sentence ends falling before the last vowel (`52bb867`); cavity knobs only
+  for the phonemes with a shape (`433d352`); the typed param schema, the multi-constriction tract option and the
+  clinical timing knobs, all off by default (`e301afb`); and the knob search's values 1209-1256 (`49d6b7c`, `c67db53`,
+  `19e1e46`: 47 moved). Each owner-approved on speech by ear (the prosody commits) or chosen by the knob search. Not
+  taken: `5e38ba7` (the removal of VQCS, the line's breath and squeeze, GAP_BREATH: off by default here and unused
+  by the singers; four of its hunks did not apply, a half removal would be worse than none), `e816571` (four dead
+  knobs' removal, three hunks did not apply), `73c5641` (this copy's own singing interfaces going upstream: already
+  here); `d352fa4`, `4bb6536`, `150a358` were ported on 2026-12-16. Checked: every knob this copy shares with
+  `19e1e46` has upstream's value; upstream's only are the newer languages' (AR_ ES_ ET_ HI_ JA_ LA_ PT_ RU_ SW_ ZH_
+  ZU_, their IPA sounds' LINE_*), this copy's only are VQCS_*, GAP_BREATH*, LINE_BREATH*, LINE_SQUEEZE_*, DUR_CS_M_OTHER.
+  Built (no warning in src/puhuja); the singer groups (lead_singer, sing_line, singer_styles, singer_chest,
+  singers_together, voice_oohs, singer_turn, finnic_singing, iberian_lyrics): 63 of 64 checks pass, the one failure
+  (singer_styles: src/singerstyle_data.h not what singer/styles/*.style give) the same without this sync. Motivation
+  as before: the author wants upstream's speech model under the singers. Not yet measured in bands or heard on a
+  song; the singers' practised tables were learned before it.
 
 ## How it is built
 
