@@ -625,6 +625,8 @@ void PianoModel::resetAir() {
   for (int b = 0; b < kActBands; ++b) tick_[b] = tickHp_[b][0] = tickHp_[b][1] = 0;
   for (Pearl& p : pearl_)
     for (int m = 0; m < kPearlModes; ++m) p.re[m] = p.im[m] = 0;
+  last_ = 0;
+  side_.clear();
 }
 
 void PianoModel::process(float* out, int n) {
@@ -1087,7 +1089,22 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   // since 2026-12-06; 5.35: as before. Its rows (brighttrim_data.h) choose the stroke below it, as the grand's do.)
   static const double kBrightTop = knob("PJ_BRIGHT_TOPSPEED", 7);
   const bool bright = std::strcmp(m_.instrument().name, "bright-piano") == 0;
-  const double hs = hammerSpeed(played, dyn_, grand ? kTop : up ? kUpTop : bright ? kBrightTop : 5.35);
+  double hs = hammerSpeed(played, dyn_, grand ? kTop : up ? kUpTop : bright ? kBrightTop : 5.35);
+  // (PJ_PIANO_TREBLE_EVEN=1, OrchestraReview Keyboards #6: smooth the grand's C6->D#6 step and
+  // top-2.5-octave roll-off (D#6..C8) and the upright's 13 dB F#6->A6 drop without touching A0..C6;
+  // 0: restores prior hammerSpeed bit-for-bit.)
+  static const bool kTrebleEven = knob("PJ_PIANO_TREBLE_EVEN", 1) > 0;
+  if (kTrebleEven) {
+    if (grand && midi > 84) {
+      const double u = std::clamp((midi - 84) / 24.0, 0.0, 1.0);
+      const double dip = 0.16 * std::exp(-0.5 * std::pow((midi - 87.5) / 2.0, 2));
+      hs = std::min(1.15 * kTop, hs * (1.0 + 0.42 * u + dip));
+    } else if (up && !honky && midi > 90) {
+      const double u = std::clamp((midi - 90) / 3.0, 0.0, 1.0);
+      const double v = std::clamp((midi - 93) / 15.0, 0.0, 1.0);
+      hs = std::min(1.18 * kUpTop, hs * (1.0 + 0.55 * u * u * (3 - 2 * u) + 0.18 * v));
+    }
+  }
   if (strikeSrc)
     logStrike({midi, velocity, float(played), float(m_.piano().strikeAt(key)), float(strikeWant), float(pianoMidStrikeShare(midi)), strikeSrc, strikeWhyNow});
   m_.piano().strike(key, hs * (1 - 0.25 * nearer_));
@@ -1113,6 +1130,11 @@ void PianoPlayer::softPedal(int cc) {
   const double d = std::clamp(cc, 0, 127) / 127.0;
   if (upright(m_.instrument())) nearer_ = d;
   else m_.piano().setUnaCorda(d);
+}
+
+void PianoPlayer::setMute(double x) {
+  static const bool kMuteUna = knob("PJ_PIANO_MUTE_UNA", 1) > 0;
+  if (kMuteUna) softPedal(int(std::lround(std::clamp(x, 0.0, 1.0) * 127)));
 }
 
 void PianoPlayer::noteOff(int midi) {
@@ -1231,7 +1253,10 @@ void PianoPlayer::render(float* out, int n) {
         for (int k = from; k < to; ++k) {
           const int key = roll2_.keys()[k];
           if (!down_[key]) continue;
-          const double hs = 0.8 * scale * hammerSpeed(rollVel_, dyn_);
+          // Expression/breath swells hammered-dulcimer tremolo rolls (PJ_DULCIMER_ROLLEXPR=1; 0: dyn_ only).
+          static const bool kRollExpr = knob("PJ_DULCIMER_ROLLEXPR", 1) > 0;
+          const double rollDyn = std::clamp(dyn_ + (kRollExpr ? breathCtl_ : 0.0), 0.0, 1.0);
+          const double hs = 0.8 * scale * hammerSpeed(rollVel_, rollDyn);
           m_.piano().strike(key, hs);
           m_.actionKnock(key, hs);
           if (kLog) std::fprintf(stderr, "dulcimerstroke %.4f key %d roll\n", t_, key + kLowest);

@@ -690,7 +690,8 @@ void Ensemble::keyOn(int key, int velocity) {
   if (brass_) { brassOn(key, velocity); return; }
   if (strings_) { sectOn(key, velocity); return; }
   if (!kids_.empty()) { hitOn(key, velocity); return; }
-  if (!f_.empty() && bagDrone(f_[0].v->instrument(), key)) {
+  if (f_.empty()) return;  // (nothing to play: an ensemble whose init took no voice, src/orchhit.cc's PJ_HIT_ONLY)
+  if (bagDrone(f_[0].v->instrument(), key)) {
     f_[0].active = true;  // (computed while the drones sound: the player's busy() keeps it)
     f_[0].v->player().noteOn(key, velocity);
     return;

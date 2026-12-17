@@ -323,8 +323,13 @@ static BarDesign woodBars(const char* name, int lowMidi, int keys, const double*
       if (k.f1 * k.ratio[m] > 21000) { k.hit[m] = k.hitVary[m] = 0; k.rad[m] = 0; }
     // The tube: closed below, a quarter of the wavelength long, its mouth
     // under the bar's middle. It sounds the fundamental and shortens it.
+    // (PJ_MARIMBA_TUBE_EVEN=1, OrchestraReview World p.2563: marimba tube air damping zetaAir 0.022
+    // instead of 0.012 keeps bar-tube coupling kappa / (zetaAir - zetaOwn) = 0.64 < 1 while preserving
+    // identical target ringLoss, eliminating the 4 Hz C4 doublet pitch swing; 0 restores 0.012.)
+    static const bool kMarimbaTubeEven = knob("PJ_MARIMBA_TUBE_EVEN", 1) > 0;
+    const double zetaAir = kMarimbaTubeEven && std::strcmp(name, "marimba") == 0 ? 0.022 : 0.012;
     const double rad = 0.027 - 0.012 * t, area = kPi * rad * rad, tube = kC / (4 * k.f1);
-    resonator(&k, 0.004 * (2 * urand(rng) - 1), 0.012, k.loss[0] * ringShorter, area, kRho * area * tube / 2, d.micDist,
+    resonator(&k, 0.004 * (2 * urand(rng) - 1), zetaAir, k.loss[0] * ringShorter, area, kRho * area * tube / 2, d.micDist,
               std::exp2(-tubeTilt * (lowMidi + i - 60) / 12.0));
     // (The bar's own sound: the overtones, which no tube helps.)
     for (int m = 1; m < k.modes; ++m) k.rad[m] *= overtone;

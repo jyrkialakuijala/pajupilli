@@ -136,6 +136,14 @@ PianoDesign grandDesign() {
     // turned glassy, three partials level with the fundamental, where the
     // recorded grands keep the fundamental well over the rest at any blow.)
     s.colour = lerp(knob("PJ_PIANO_COLOUR", 2.0), knob("PJ_PIANO_COLOURTOP", 0.8), (key - 40) / 24.0);
+    // Middle-register C4..C5 ff brightness continuity (PJ_PIANO_MID_FF=1, OrchestraReview Keyboards #7):
+    // keep felt hardening rising cleanly through v90..v127 across keys 36..54 (A3..D#5, peaking at F#4)
+    // without touching bass or the glassy top two octaves (0: prior linear lerp bit-for-bit).
+    static const double kMidFf = knob("PJ_PIANO_MID_FF", 1.0);
+    if (kMidFf > 0 && key >= 36 && key <= 54) {
+      const double u = (key - 45.0) / 9.0;
+      s.colour += 0.55 * kMidFf * (1.0 - u * u) * (1.0 - u * u);
+    }
     // The top octave and a half: soft again at a gentle blow (hard felt on a light hammer
     // gave even the softest notes there a clear second partial).
     s.colour += knob("PJ_PIANO_COLOURHIGH", 2.0) * std::clamp((key - 68) / 8.0, 0.0, 1.0);
@@ -1260,11 +1268,23 @@ void Piano::boardNow() {
     const float *lr = &loadR_[size_t(k) * kB], *lx = &loadX_[size_t(k) * kB];
     for (int m = 0; m < kB; ++m) { r[m] += lr[m]; x[m] += lx[m]; }
   }
+  // Each resonance's width at the bridge, eta f: the wood's loss alone makes it follow the frequency (a
+  // constant Q). The owner's (2026-12-16, then 2026-12-17: a quarter, not half): three quarters of it the
+  // frequency's (logarithmic), a quarter the basilar membrane's critical band, the ERB (Glasberg & Moore 1990: 24.7 (4.37 f/kHz + 1) Hz), on a log scale: eta x ((ERB(f)/f) /
+  // (ERB(fa)/fa))^w, the same at fa (PJ_PIANO_BOARD_ERB_HZ, 1000), wider under it (x1.28 at 100 Hz, x1.09 at
+  // 300), a little narrower over it (x0.96 at 4 kHz). PJ_PIANO_BOARD_ERB w (0.25; 0: the wood's alone, as before).
+  if (int(bwShape_.size()) != kB) {
+    static const double kW = knob("PJ_PIANO_BOARD_ERB", 0.25), kFa = knob("PJ_PIANO_BOARD_ERB_HZ", 1000);
+    auto erbRel = [](double f) { return 24.7 * (4.37 * f / 1000 + 1) / f; };
+    bwShape_.resize(kB);
+    for (int m = 0; m < kB; ++m)
+      bwShape_[m] = kW == 0 ? 1.0 : std::pow(erbRel(std::max(20.0, double(d_.board.freq[m]))) / erbRel(kFa), kW);
+  }
   for (int m = 0; m < kB; ++m) {
     const double w0 = 2 * M_PI * d_.board.freq[m];
     // (velocity * (R + iX) opposes the motion: R damps, -w X adds to the stiffness.)
     const double w = std::sqrt(std::clamp(w0 * w0 - w0 * x[m], 0.5 * w0 * w0, 2.0 * w0 * w0)), wdt = w / fs_;
-    const double rate = 0.5 * (etaScale * d_.board.loss[m] * w + std::max(r[m], 0.0));
+    const double rate = 0.5 * (etaScale * bwShape_[m] * d_.board.loss[m] * w + std::max(r[m], 0.0));
     const double g = std::exp(-std::min(rate, 0.35 * w) / fs_);
     bcs_[m] = float(g * std::cos(wdt));
     bsn_[m] = float(g * std::sin(wdt));
@@ -1319,7 +1339,9 @@ void Piano::reset() {
     for (int i = 0; i < Str::kLong; ++i) s.lx[i] = s.lv[i] = 0;
   }
   std::memset(ring_, 0, sizeof(float) * kP * kRing);
-  side_ = 0;
+  std::fill(region_, region_ + kRegions, 0.0f);
+  ringPos_ = quiet_ = clock_ = 0;
+  pick_ = side_ = 0;
   asleep_ = true;
   dozePeak_ = 0;
   census();

@@ -156,6 +156,7 @@ class BrassSectionModel : public Tube {
   ~BrassSectionModel() override;
   Ensemble& ensemble() { return *ens_; }
   double testResponse() const override { return 0; }
+  void resetAir() override;
 
  private:
   void controlStep() override {}
@@ -170,10 +171,12 @@ class BrassSectionPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  void setMute(double x) override;
   void seed(unsigned) override {}
 
  private:
   BrassSectionModel& m_;
+  double mute_ = 0;
 };
 
 }  // namespace pajupilli

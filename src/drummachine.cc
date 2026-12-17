@@ -11,8 +11,9 @@
 namespace pajupilli {
 
 bool analogKit(const Instrument& inst) { return std::strcmp(inst.name, "analog-kit") == 0; }
+bool tr909Kit(const Instrument& inst) { return std::strcmp(inst.name, "tr-909") == 0; }
 bool electronicKit(const Instrument& inst) { return std::strcmp(inst.name, "electronic-kit") == 0; }
-bool drumMachine(const Instrument& inst) { return analogKit(inst) || electronicKit(inst); }
+bool drumMachine(const Instrument& inst) { return analogKit(inst) || tr909Kit(inst) || electronicKit(inst); }
 
 bool drumMachineKey(bool analog, int key) {
   static const int kAnalog[] = {35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 56, 62, 63, 64, 70, 75};
@@ -885,8 +886,9 @@ float electronicGain(int key) {
 }  // namespace
 
 DrumMachineModel::DrumMachineModel(const Instrument& inst)
-    : Tube(inst), analog_(analogKit(inst)), sh_(new Shared(inst.fs)), c_(53) {
+    : Tube(inst), analog_(analogKit(inst) || tr909Kit(inst)), sh_(new Shared(inst.fs)), c_(53) {
   const double fs = inst.fs;
+  const bool is909 = tr909Kit(inst);
   const double shiftDb = knob("PJ_DM_SHIFT", kShiftDb), shift = std::pow(10.0, shiftDb / 20);
   auto put = [&](int key, Circuit* c) {
     // (the 808's low conga no higher than with the shift before: 1 dB more would peak at 1.67 at velocity 127)
@@ -895,27 +897,30 @@ DrumMachineModel::DrumMachineModel(const Instrument& inst)
     c_[size_t(key - 35)].reset(c);
   };
   if (analog_) {
-    put(35, new BassDrum808(fs, 49.5, 1.6, 2500));  // (the decay control up: the long boom)
-    put(36, new BassDrum808(fs, 56.0, 0.75, 4000));
+    // TR-909 techno voicing (OrchestraReview Drums #12, GS program 26): punchier shorter-decay kick with
+    // brighter attack click, snappier bright snare, tighter toms, and crisp shimmering hi-hats.
+    put(35, new BassDrum808(fs, is909 ? 54.0 : 49.5, is909 ? 0.65 : 1.6, is909 ? 4200 : 2500));
+    put(36, new BassDrum808(fs, is909 ? 62.0 : 56.0, is909 ? 0.35 : 0.75, is909 ? 5500 : 4000));
     {
-      auto* r = new Ringer808(fs, 455, 0.030, 1667, 0.025, 0.55);
+      auto* r = new Ringer808(fs, is909 ? 510 : 455, 0.030, is909 ? 1850 : 1667, 0.025, 0.55);
       r->rim = true;
       r->kIn = 0.12f;
       put(37, r);
     }
-    put(38, new Snare808(fs, 0.45f, 0.55f));
+    put(38, new Snare808(fs, is909 ? 0.78f : 0.45f, is909 ? 0.90f : 0.55f));
     put(39, new Clap808(fs));
-    put(40, new Snare808(fs, 0.65f, 0.8f));
+    put(40, new Snare808(fs, is909 ? 0.88f : 0.65f, is909 ? 0.95f : 0.8f));
     static const int tomKey[6] = {41, 43, 45, 47, 48, 50};
-    static const double tomHz[6] = {82, 100, 123, 152, 183, 222}, tomT60[6] = {0.60, 0.55, 0.48, 0.43, 0.38, 0.34};
+    static const double tomHz808[6] = {82, 100, 123, 152, 183, 222}, tomT60_808[6] = {0.60, 0.55, 0.48, 0.43, 0.38, 0.34};
+    static const double tomHz909[6] = {92, 114, 138, 168, 204, 246}, tomT60_909[6] = {0.38, 0.35, 0.31, 0.28, 0.25, 0.22};
     for (int i = 0; i < 6; ++i) {
-      auto* r = new Ringer808(fs, tomHz[i], tomT60[i]);
-      r->noiseMix = 0.06f;
+      auto* r = new Ringer808(fs, is909 ? tomHz909[i] : tomHz808[i], is909 ? tomT60_909[i] : tomT60_808[i]);
+      r->noiseMix = is909 ? 0.10f : 0.06f;
       put(tomKey[i], r);
     }
-    put(42, new Hat808(fs, 0.012));
-    put(44, new Hat808(fs, 0.008));
-    put(46, new Hat808(fs, 0.095));
+    put(42, new Hat808(fs, is909 ? 0.016 : 0.012));
+    put(44, new Hat808(fs, is909 ? 0.010 : 0.008));
+    put(46, new Hat808(fs, is909 ? 0.145 : 0.095));
     put(49, new Cymbal808(fs));
     put(56, new Cowbell808(fs));
     put(62, new Ringer808(fs, 410, 0.17));
@@ -944,6 +949,10 @@ void DrumMachineModel::resetAir() {
     c->awake = false;
   }
   awake_.clear();
+  sh_->bp1.clear();
+  sh_->bp2.clear();
+  sh_->metal = false;
+  last_ = 0;
 }
 
 bool DrumMachineModel::asleep() const { return awake_.empty(); }
@@ -1002,6 +1011,18 @@ void DrumMachinePlayer::soundController(int cc, int value) {
   else if (cc == 76 || cc == 71) tuneMul_ = std::exp2(0.5 * u);    // Tune: +-6 semitones
   else return;
   m_.setKnobs(decayMul_, tuneMul_, toneMul_);
+}
+
+bool DrumMachinePlayer::setKnob(int k, double x) {
+  static const bool kKnobs = knob("PJ_DM_KNOBS", 1) > 0;
+  if (!kKnobs) return false;
+  const double u = 2.0 * std::clamp(x, 0.0, 1.0) - 1.0;
+  if (k == 0) decayMul_ = std::exp2(2.0 * u);       // K1: decay (0.25x .. 4x)
+  else if (k == 1) toneMul_ = std::exp2(2.0 * u);   // K2: tone/brightness (0.25x .. 4x)
+  else if (k == 2) tuneMul_ = std::exp2(0.5 * u);   // K3: tune (+-6 semitones)
+  else return false;
+  m_.setKnobs(decayMul_, tuneMul_, toneMul_);
+  return true;
 }
 
 void DrumMachinePlayer::noteOn(int midi, int velocity) {

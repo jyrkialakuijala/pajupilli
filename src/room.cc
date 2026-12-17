@@ -28,6 +28,7 @@ constexpr RoomSpec kRooms[] = {
     {"smallhall", 600, 0.95, 2},
     {"hall", 2500, 1.8, 3},       // a chamber-music hall
     {"concert", 18000, 2.0, 8},   // a symphony hall: where the timpani belong (research/timpani.md 12.8b)
+    {"vineyard", 18000, 2.0, 8},  // Berlin Philharmonie vineyard terrace variant (OrchestraReview Together #8)
     {"church", 15000, 4.0, 6},    // a stone church
     {"gated", 3000, 4.0, 3, 0.5},  // a big live room, its ambience compressed and gated (80s snare, toms)
 };
@@ -106,7 +107,8 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
   // (PJ_CONCERT_NARROW, 1: a narrower shoebox for the 18 000 m^3 symphony hall, 2.771 : 1.347 : 1 ->
   // 46.8 x 22.8 x 16.9 m (Musikverein/Boston width), 0.0 % clustered modes in the first 400 and first
   // side-wall reflections at 44-50 ms instead of 69-74 ms on the 31.6 m box. 0: the old 2.604:2.134:1.)
-  const bool narrowConcert = std::strcmp(spec.name, "concert") == 0 && knob("PJ_CONCERT_NARROW", 1) > 0;
+  const bool narrowConcert = (std::strcmp(spec.name, "concert") == 0 || std::strcmp(spec.name, "vineyard") == 0) &&
+                             knob("PJ_CONCERT_NARROW", 1) > 0;
   const double rl = narrowConcert ? 2.771 : shape ? 2.1340 * 1.2200 : 2;
   const double rw = narrowConcert ? 1.347 : shape ? 2.1340 : 1.4;
   const double rh = narrowConcert ? 1.0 : shape ? 1 : 0.7;
@@ -237,7 +239,8 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
     const char* seatEnv = std::getenv("PJ_SEAT_POS");
     const bool stalls = seatEnv && std::strcmp(seatEnv, "stalls") == 0;
     const double rc = std::sqrt(absorption / (16 * M_PI));
-    const double listenerBase = std::strcmp(spec.name, "concert") == 0 ? knob("PJ_CONCERT_LISTENER", spec.listener) : spec.listener;
+    const double listenerBase = (std::strcmp(spec.name, "concert") == 0 || std::strcmp(spec.name, "vineyard") == 0)
+                                    ? knob("PJ_CONCERT_LISTENER", spec.listener) : spec.listener;
     const double listener = stalls ? std::max(listenerBase, 2.6 * rc) : listenerBase;
     const double ys = std::min(3.0, 0.2 * len), ym = std::min(ys + listener, len - 1);
     // (further back than the stage's line, RoomSpec::back: towards the front wall, 0.6 m from it at
@@ -302,6 +305,27 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
                 early_.push_back(sc);
               }
             }
+        // Vineyard hall early lateral terrace reflections (30-60 ms after direct sound, OrchestraReview
+        // Together #8): active for -room vineyard or PJ_CONCERT_VINEYARD=1 on concert, T20 unchanged.
+        const bool vineyard = std::strcmp(spec.name, "vineyard") == 0 ||
+                              (std::strcmp(spec.name, "concert") == 0 && knob("PJ_CONCERT_VINEYARD", 0) > 0);
+        if (vineyard) {
+          const double halfW = 8.75;  // 17.5 m terrace span -> lateral arrivals ~31-42 ms after direct
+          for (int side : {-1, 1}) {
+            const double wallX = wid / 2 + side * halfW;
+            const double dx = (2 * wallX - sx) - mx, dy = sy - my, dz = sz - mz;
+            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const int d = std::max(0, int(std::lround(r / kC * fs)) - lead);
+            if (d >= kRing - kBlock) continue;
+            const double cosT = (dx * ax + dy * ay) / std::max(r, 1e-9);
+            const double g = 0.62 * bSide * (kMicPattern + (1 - kMicPattern) * cosT);
+            Tap tp{s, mic, d, float(g / std::max(r, 0.5)), side, 0, 0};
+            tp.n[0] = float(dx / std::max(r, 1e-9));
+            tp.n[1] = float(-dy / std::max(r, 1e-9));
+            tp.n[2] = float(-dz / std::max(r, 1e-9));
+            early_.push_back(tp);
+          }
+        }
       }
     // The reverberant field reaches a directional microphone weaker than an
     // omni: energy a^2 + (1 - a)^2 / 3.

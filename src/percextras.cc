@@ -68,6 +68,7 @@ PercExtrasModel::PercExtrasModel(const Instrument& inst) : Tube(inst), dt_(1.0 /
 void PercExtrasModel::resetAir() {
   Tube::resetAir();
   ev_.clear();
+  last_ = 0;
 }
 
 void PercExtrasModel::addMode(Event& e, double hz, double t60, double w, double inP, double inN) {

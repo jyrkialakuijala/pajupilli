@@ -1,6 +1,7 @@
 #include "sfx.h"
 #include "vmath.h"
 #include "knob.h"
+#include "maqam.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,7 +13,10 @@ bool kBreathVel() {
   static const bool v = knob("PJ_BREATH_VEL", 1) > 0;
   return v;
 }
-double hz(double midi) { return 440 * std::exp2((midi - 69) / 12); }
+double hz(double midi) {
+  static const bool kPitch = knob("PJ_SFX_PITCH", 1) > 0;
+  return 440 * std::exp2((midi - 69 + (kPitch ? concertPitchCents() / 100.0 : 0.0)) / 12);
+}
 
 // The ringer's two gongs (stamped steel bowls, ~70 and ~60 mm, on a centre
 // stud), 16 modes each: {frequency (Hz), t60 (s), the mode's shape where the
@@ -259,6 +263,20 @@ void Sfx::fretStringOn(int s) {
 }
 
 Sfx::Sfx(Type t, double fs) : t_(t), fs_(fs), dt_(1 / fs), set_(fs) {
+  breathOnA_ = 1 - std::exp(-dt_ / 0.08);
+  breathOffA_ = 1 - std::exp(-dt_ / 0.15);
+  phoneOnA_ = 1 - std::exp(-dt_ / ringRise_);
+  phoneOffA_ = 1 - std::exp(-dt_ / 0.03);
+  restOnA_ = 1 - std::exp(-dt_ / 0.01);
+  restOffA_ = 1 - std::exp(-dt_ / 0.3);
+  heliOnA_ = 1 - std::exp(-dt_ / 1.5);
+  heliOffA_ = 1 - std::exp(-dt_ / 3.0);
+  // Sample-rate scaled one-pole coefficients (exact 0.6, 0.05, 0.45, 0.85 at 48 kHz).
+  auto srAlpha = [&](double a48) { return fs == 48000.0 ? a48 : 1 - std::pow(1 - a48, 48000.0 / fs); };
+  hissLpA_ = srAlpha(0.6);
+  hissHpA_ = srAlpha(0.05);
+  heliLpBase_ = srAlpha(0.45);
+  gunLpA_ = srAlpha(0.85);
   switch (t_) {
     case kFret:
       fretStringOn(0);
@@ -346,6 +364,7 @@ void Sfx::reset() {
   set_.reset();
   singer_.reset();
   for (Bubble& b : bub_) b.on = false;
+  bubDc_ = bubSdDc_ = hissLp_ = hissHp_ = 0;
   for (Clapper& c : cl_) { c.y1 = c.y2 = 0; c.on = false; c.t = 1e9; }
   ringing_.clear();
   for (Shout& s : shout_) {
@@ -353,15 +372,23 @@ void Sfx::reset() {
     s.t = 1e9;
   }
   bx_ = by_ = tract1_ = tract2_ = 0;
+  sylT_ = 1e9;
+  slideT_ = 1e9;
+  windPh_ = 0;
   shotT_ = 1e9;
-  env_ = spin_ = 0;
+  gunLp_ = 0;
+  env_ = spin_ = heliLp_ = 0;
+  rotPh_ = tailPh_ = whinePh_ = 0;
+  std::fill(std::begin(pulseAmp_), std::end(pulseAmp_), 0.0f);
+  held_ = false;
+  ctl_ = clapCtl_ = shoutCtl_ = glideCtl_ = 0;
   for (Gong& g : gong_) {
     std::fill(g.q, g.q + Gong::kN, 0.0f);
     std::fill(g.v, g.v + Gong::kN, 0.0f);
     g.pitch = -1;
   }
   nHeld_ = nRing_ = cur_ = nDefer_ = 0;
-  phoneT_ = 0;
+  phoneT_ = ringPh_ = 0;
   lastSide_ = 1;
   armX_ = armV_ = ballX_ = ballV_ = ringEnv_ = restEnv_ = 0;
 }
@@ -401,8 +428,11 @@ void Sfx::noteOn(int midi, double vel) {
     // The key's velocity: how fast the ring current comes up (0.3 s soft ..
     // 15 ms hard), so how soon the arm swings fully; not how loud. (The
     // first key's: the others only add gongs.)
-    if (nHeld_ == 0) ringRise_ = 0.3 * std::pow(0.05, std::clamp(vel, 0.02, 1.0));
-    if (nHeld_ == 0) phoneT_ = 0;  // (the ring starts: the relay's hold from here)
+    if (nHeld_ == 0) {
+      ringRise_ = 0.3 * std::pow(0.05, std::clamp(vel, 0.02, 1.0));
+      phoneOnA_ = 1 - std::exp(-dt_ / ringRise_);
+      phoneT_ = 0;  // (the ring starts: the relay's hold from here)
+    }
     {
       int* d = std::remove(phoneDefer_, phoneDefer_ + nDefer_, midi);  // (struck again: held on)
       nDefer_ = int(d - phoneDefer_);
@@ -547,7 +577,7 @@ float Sfx::sample(float* side) {
       break;
     }
     case kBreath: {
-      env_ += (1 - std::exp(-dt_ / (held_ ? 0.08 : 0.15))) * ((held_ ? 1.0 : 0.0) - env_);
+      env_ += (held_ ? breathOnA_ : breathOffA_) * ((held_ ? 1.0 : 0.0) - env_);
       if (++ctl_ >= 16) {
         ctl_ = 0;
         const double vowel = std::clamp((key_ - 40) / 10.0, 0.0, 4.0);
@@ -636,8 +666,8 @@ float Sfx::sample(float* side) {
       }
       // The froth: bubbles too small and many to follow, a hiss.
       const float n = urand();
-      hissLp_ += 0.6 * (n - hissLp_);
-      hissHp_ += 0.05 * (hissLp_ - hissHp_);
+      hissLp_ += hissLpA_ * (n - hissLp_);
+      hissHp_ += hissHpA_ * (hissLp_ - hissHp_);
       y += float(0.15 * std::sqrt(vel_ * env_) * (hissLp_ - hissHp_));
       y *= 0.38f;
       sd *= 0.38f;
@@ -729,13 +759,13 @@ float Sfx::sample(float* side) {
           for (int i = 0; i < n; ++i) noteOff(keys[i]);
         }
       }
-      ringEnv_ += (1 - std::exp(-dt_ / (held_ ? ringRise_ : 0.03))) * ((held_ ? 1.0 : 0.0) - ringEnv_);
+      ringEnv_ += (held_ ? phoneOnA_ : phoneOffA_) * ((held_ ? 1.0 : 0.0) - ringEnv_);
       // At rest (~0.3 s after the keys are let go, the swing gone) the ball
       // lies against the rim of the gong on its nearer side (with one key the
       // key's own, the bigger) and damps it, each mode by how much it swings
       // there: some of its partials, its fundamental too, die sooner; the
       // others ring on.
-      restEnv_ += (1 - std::exp(-dt_ / (held_ ? 0.01 : 0.3))) * ((held_ ? 0.0 : 1.0) - restEnv_);
+      restEnv_ += (held_ ? restOnA_ : restOffA_) * ((held_ ? 0.0 : 1.0) - restEnv_);
       ringPh_ = std::fmod(ringPh_ + 20 * dt_, 1.0);
       // The gongs slide toward their keys while keys are held (in pitch,
       // 0.4 s; retuned every 64 samples, ringing on); let go, they stay.
@@ -807,7 +837,7 @@ float Sfx::sample(float* side) {
       break;
     }
     case kHeli: {
-      spin_ += (1 - std::exp(-dt_ / (held_ ? 1.5 : 3.0))) * ((held_ ? 1.0 : 0.0) - spin_);
+      spin_ += (held_ ? heliOnA_ : heliOffA_) * ((held_ ? 1.0 : 0.0) - spin_);
       if (spin_ < 1e-4) break;
       // Its flight (PJ_HELI_FLY; 0: one place, as before 2026-12-03): circling 60 m round a point 100 m
       // off (its bearing within +-34 deg of ahead), 30 m up, at 35 m/s (a 10.8 s turn): 45 .. 163 m away.
@@ -815,7 +845,7 @@ float Sfx::sample(float* side) {
       // the farther (the one-pole's corner ~ 1/r), Doppler on the rotors' and the turbine's rates
       // (1 / (1 + v_r / c): +-10 %), and its direction (the side signal, the bearing's sine).
       static const bool kFly = knob("PJ_HELI_FLY", 1) > 0;
-      double dop = 1, gain = 1, lp = 0.45, pan = 0;
+      double dop = 1, gain = 1, lp = heliLpBase_, pan = 0;
       if (kFly) {
         constexpr double R = 60, D = 100, H = 30, V = 35, C = 343, Ref = 80;
         auto at = [&](double a, double* x, double* z) {
@@ -829,7 +859,7 @@ float Sfx::sample(float* side) {
         const double r = std::sqrt(x * x + z * z + H * H), r2 = std::sqrt(x2 * x2 + z2 * z2 + H * H);
         dop = 1 / (1 + (r2 - r) / dt_ / C);
         gain = Ref / r;
-        lp = std::min(0.9, 0.45 * Ref / r);
+        lp = std::min(0.9, heliLpBase_ * Ref / r);
         pan = 0.8 * x / std::hypot(x, z);
         orbAng_ += dA;
         if (orbAng_ > 2 * M_PI) orbAng_ -= 2 * M_PI;
@@ -977,8 +1007,8 @@ float Sfx::sample(float* side) {
       // it had 0.25 T of net area, an offset under every shot)
       auto blast = [&](double tb) { return tb >= 0 ? (1 - tb / T) * std::exp(-tb / T) : 0.0; };
       o += shotAmp_ * (blast(t - shotLead_) + shotReflG_ * blast(t - shotLead_ - shotRefl_));
-      heliLp_ += 0.85 * (o - heliLp_);  // (a little band limit)
-      y = float(shotP_ * heliLp_);
+      gunLp_ += gunLpA_ * (o - gunLp_);  // (a little band limit)
+      y = float(shotP_ * gunLp_);
       shotT_ += dt_;
       break;
     }

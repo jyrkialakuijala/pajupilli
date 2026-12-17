@@ -169,11 +169,13 @@ void ReedPianoModel::resetAir() {
     K.hammer = false;
     K.awake = false;
     K.quiet = 0;
+    K.dampOn = K.dampTarget = 1;
   }
   awake_ = 0;
   barV_ = hpX_ = hpY_ = dcX_ = dcY_ = 0;
   tremPh_ = 0;
   ldr_ = 1;
+  last_ = 0;
   for (Biquad& b : spk_) b.reset();
 }
 
@@ -363,8 +365,12 @@ void ReedPianoPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    // Mod wheel (-seq modwheel or MIDI CC 1) and channel pressure deepen the 200A tremolo (PJ_REEDPIANO_CTL=1).
+    static const bool kCtl = knob("PJ_REEDPIANO_CTL", 1) > 0;
+    const double wheel = std::max(flutter_, kCtl ? modWheel_ : 0.0);
     double depth = depth_ >= 0 ? depth_ : kDepth;
-    depth += (1 - depth) * std::clamp(flutter_, 0.0, 1.0);
+    depth += (1 - depth) * std::clamp(wheel, 0.0, 1.0);
+    if (kCtl) depth += 0.4 * std::clamp(breathCtl_, 0.0, 1.0);
     m_.setTremolo(rate_ > 0 ? rate_ : kRate, std::min(0.9, depth));
     m_.setBend(std::clamp(bendCents() * roll_, -2400.0, 2400.0));
     m_.process(out + i, m);

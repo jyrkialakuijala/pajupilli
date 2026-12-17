@@ -159,8 +159,10 @@ class Flute : public Tube {
   double ghost1_[kRingH] = {}, ghost2_[kRingH] = {}, ghostA1_[kRingH] = {}, ghostA2_[kRingH] = {};
   bool ringOn_ = false, ghostOn_ = false;
   void trackPipe(int k);
-  // Duct/edge-flute breath-colour high-shelf (PJ_DUCT_COLOUR: unity DC, zero pitch shift, bypass at 0).
+  // Duct/edge-flute breath-colour high-shelf (PJ_DUCT_COLOUR: unity DC, zero pitch shift, bypass at 0)
+  // plus concert-flute headjoint voicing tilt (PJ_FLUTE_HEAD: modern/wood/soldered).
   bool colOn_ = false;
+  double headColDb_ = 0;
   double colB_[3] = {1, 0, 0}, colA_[2] = {0, 0}, colZ_[2] = {0, 0};
 };
 

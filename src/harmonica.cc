@@ -303,6 +303,7 @@ void HarmonicaModel::resetAir() {
   turning_ = false;
   for (int h = 0; h < kHoles; ++h) lip_[h] = lipTarget_[h] = 0;
   active_.clear();
+  last_ = 0;
   down_.reset();
 }
 
@@ -653,7 +654,8 @@ double HarmonicaPlayer::cupNow() const {
   int top = -1;
   for (auto& s : sounding_) top = std::max(top, m_.noteFor(s.second.hole, s.second.row, s.second.dir));
   if (top < 0) return HarmonicaModel::cupFor(0);
-  return HarmonicaModel::cupFor(440 * std::exp2((top - 69) / 12.0));
+  static const bool kCupPitch = knob("PJ_HARP_CUPPITCH", 1) > 0;
+  return HarmonicaModel::cupFor(kCupPitch ? tunedHz(top) : 440 * std::exp2((top - 69) / 12.0));
 }
 
 // Effective downward bend (<= 0, semitones) combining the hole's auto-bend (diatonic blue notes),
@@ -892,10 +894,11 @@ void HarmonicaPlayer::render(float* out, int n) {
       handsOpen_ = true;
       m_.setHands(std::max(cupNow(), kCupped + (kOpen - kCupped) * (0.4 + 0.6 * drama)), 0.1 + 0.15 * urand());
     }
-    // The tremolo: CC1, or the player's habit on a long note (after ~0.35 s).
+    // The tremolo: CC1 (-seq wheel or modwheel, PJ_HARP_MODWHEEL=1), or the player's habit on a long note (after ~0.35 s).
+    static const bool kMod = knob("PJ_HARP_MODWHEEL", 1) > 0;
     const double held = now_ - noteOnAt_;
     const double habit = !held_.empty() && held > 0.35 ? habitTrem_ * smooth01((held - 0.35) / 0.4) : 0;
-    m_.setTremolo(std::max(flutter_, habit), 6.5);
+    m_.setTremolo(std::max(std::max(flutter_, kMod ? modWheel_ : 0.0), habit), 6.5);
     static const bool kDebug = std::getenv("PJ_HARP_DEBUG") != nullptr;
     if (kDebug && int(now_ * 1000) % 10 == 0)
       say(stderr, "%.3f hole %d row %d held %zu snd %zu dir %d pL %.0f bdir %d scoop %.2f corr %.2f heard %.0f lung %.2f\n", now_, hole_, row_, held_.size(),

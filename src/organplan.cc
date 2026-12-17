@@ -120,7 +120,11 @@ OrganPlan planContinuo(const std::vector<OrganNote>& notes, int tpq, long barTic
   OrganPlan plan;
   plan.pedalDetached = true;
   const bool jan = organDisposition() == 1;
-  const bool positive = company.stage != "church" && company.stage != "concert";
+  // Baroque continuo positive registration (PJ_ORGAN_CONTINUO_POS=1, OrchestraReview Together p.1606):
+  // Bach's cantata/oratorio continuo plays a chamber positive (Gedackt 8', gentle Flute 4' at most
+  // in tuttis) rather than a festive 8'+4'+2'+Principal church tutti; 0 restores stage-only check.
+  static const bool kContPos = knob("PJ_ORGAN_CONTINUO_POS", 1) > 0;
+  const bool positive = kContPos || (company.stage != "church" && company.stage != "concert");
   // The organ's pedal line, if it has its own track: the lowest, one voice, within the compass.
   std::map<int, TrackStats> st;
   for (const OrganNote& n : notes) {

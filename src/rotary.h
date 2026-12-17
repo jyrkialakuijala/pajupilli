@@ -190,6 +190,8 @@ class LesliePair {
   void reset() {
     room_.reset();
     for (Rotary& r : les_) r.reset();
+    earlyL_.clear();
+    earlyR_.clear();
   }
 
  private:

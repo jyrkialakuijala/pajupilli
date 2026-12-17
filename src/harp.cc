@@ -220,7 +220,11 @@ void Harp::tune(int s) {
     const double M = d / 4 * std::sqrt(w / kNuAir);
     const double etaAir = kRhoAir / rhoEff * (2 * std::sqrt(2.0) * M + 1) / (M * M);
     const double lambda = B * k * k / (1 + B * k * k);
-    const double eta = (etaAir + (mat == 0 ? kWire : etaE * lambda)) * st.alive[i] * disc * kRing;
+    // Top-octave C7 gut decay polish (PJ_HARP_FF_BUZZ=1, OrchestraReview Low Strings p.409):
+    // bring C7 (s >= 40) decay gently from 1.4 s toward ~0.95 s while keeping C1..C6 unchanged.
+    static const bool kTopTrim = knob("PJ_HARP_FF_BUZZ", 1) > 0;
+    const double topTrim = kTopTrim && s >= 40 ? 1.0 + 0.45 * (s - 39.0) / 7.0 : 1.0;
+    const double eta = (etaAir + (mat == 0 ? kWire : etaE * lambda)) * st.alive[i] * disc * kRing * topTrim;
     const double g = std::exp(-(0.5 * eta * w + ends) * dt_);
     const double wOld = st.w[i];
     for (int p = 0; p < 2; ++p) {

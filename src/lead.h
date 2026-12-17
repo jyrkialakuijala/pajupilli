@@ -351,6 +351,7 @@ class Lead : public Tube {
   // The cascade's leveller (its gain, its target), and the samples since
   // this attack (the envelopes' memory grows with it, up to 1.5 s).
   double cLev_ = 1, cLevT_ = 1, cAge_ = 0;
+  double cAttA_ = 0, cGainA_ = 0, cLevA_ = 0;  // (per-instance sample-rate time constants, not function-local statics)
   // ... and the whole sound's envelope, kept per control block (16 samples)
   // for the resonators' delayed views of it; each one's delay.
   static constexpr int kTotRing = 4096;  // blocks (~1.4 s at 48 kHz)
@@ -448,9 +449,10 @@ class Lead : public Tube {
   Decimator otaDec_;
   int otaLag_ = 0, lagPos_ = 0;
   std::vector<double> lagY_, lagS_, lagC_;
-  // The chorus's wet in the sides, the dry in the middle (PJ_CHORUS_STEREO): its side now.
+  // The chorus's wet in the sides, the dry in the middle (PJ_CHORUS_STEREO), and the 3-phase
+  // string-machine ensemble's quadrature stereo spread (PJ_ENS_STEREO): their side now.
   double sineK_ = 1.6, sineKT_ = 1.6, sineTanhK_ = std::tanh(1.6), breathVel_ = 1;  // (velShape)
-  bool chorusStereo_ = false, xfmrPost_ = false;  // (and the transformer past the amplifier: PJ_XFMR_POST)
+  bool chorusStereo_ = false, ensStereo_ = false, xfmrPost_ = false;  // (and the transformer past the amplifier: PJ_XFMR_POST)
   double chSide_ = 0, chEc_ = 0, chEy_ = 0, chEa_ = 0, xfDc_ = 0, xfDcA_ = 0;
   // The ladder's late feedback made up (PJ_LADDER_COMP): its cutoff and resonance placed where an
   // ideal ladder's are (the resonance at the cutoff, r 1 the edge of oscillation); the resonance
@@ -526,6 +528,7 @@ class LeadPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  void setMute(double x) override { mute_ = std::clamp(x, 0.0, 1.0); }
   // A file's sound controllers, about the patch as it is (64): CC 74 the cutoff +-24 semitones, CC 71
   // the resonance knob +-0.5, CC 73 and 72 the attack and release times x 1/16 .. 16 (2 a 16th).
   void soundController(int cc, int v) override {
@@ -554,6 +557,7 @@ class LeadPlayer : public Performer {
   ClockOscBank::Shape shape_;
   KnobRide ride_;
   double ctlCut_ = 0, ctlRes_ = 0, ctlAtk_ = 1, ctlRel_ = 1;  // (soundController)
+  double mute_ = 0;                                           // (setMute / CC 67 soft pedal, PJ_SYNTH_MUTE)
   std::vector<SettledNote> settled_;  // (the roots and fifths' vibrato, src/riffplan.h: none or later)
   double settledLater_ = 0.4;
   void settle(int midi);

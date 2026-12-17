@@ -122,12 +122,13 @@ double drumTrimDb(const char* inst);  // (drumkit.cc: a drum at the SoundFonts' 
 // The SoundFonts' Fiddle sits 0.2 dB under their Violin against their piano (research/gm_levels.md:
 // +5.3 against +5.5 dB at velocity 96).
 const char* calibName(const char* inst) {
-  if (std::strcmp(inst, "fiddle") == 0) return "violin";
-  if (std::strcmp(inst, "oehler-clarinet") == 0) return "clarinet";
+  if (std::strcmp(inst, "fiddle") == 0 || std::strcmp(inst, "kontra") == 0) return "violin";
+  if (std::strcmp(inst, "oehler-clarinet") == 0 || std::strcmp(inst, "classical-clarinet") == 0) return "clarinet";
   if (std::strcmp(inst, "wiener-oboe") == 0 || std::strcmp(inst, "baroque-oboe") == 0) return "oboe";
   if (std::strcmp(inst, "french-bassoon") == 0) return "bassoon";
   if (std::strcmp(inst, "rotary-trumpet") == 0) return "trumpet";
-  if (std::strcmp(inst, "double-horn") == 0) return "horn";
+  if (std::strcmp(inst, "double-horn") == 0 || std::strcmp(inst, "wiener-horn") == 0) return "horn";
+  if (std::strcmp(inst, "german-trombone") == 0) return "trombone";
   return inst;
 }
 
@@ -136,7 +137,7 @@ double gmLevelDb(const char* inst) {
   if (off) return 0;
   // (PJ_PIZZ_OLD=1: the bowed pizzicato section at its old level, -3.7 dB: the row's 10.6 is the plucked one's)
   static const bool pizzOld = knob("PJ_PIZZ_OLD", 0) > 0;
-  const double own = std::strcmp(inst, "fiddle") == 0 ? -0.2 : pizzOld && std::strcmp(inst, "pizzicato-strings") == 0 ? -14.3 : 0;
+  const double own = std::strcmp(inst, "fiddle") == 0 || std::strcmp(inst, "kontra") == 0 ? -0.2 : pizzOld && std::strcmp(inst, "pizzicato-strings") == 0 ? -14.3 : 0;
   inst = calibName(inst);
   for (const GmLevel& t : kGmLevels)
     if (std::strcmp(t.name, inst) == 0) return t.db + own;
@@ -320,10 +321,21 @@ double gmKeyDb(const Instrument& inst, int key) {
   while (key < foldLo) key += 12;
   while (key > foldHi) key -= 12;
   if (key <= row->key[0]) return row->db[0];
+  // (PJ_BASS_KEYSMOOTH=1, OrchestraReview Cello/Contrabass #3: smooth the stale +-6..8 dB
+  // semitone dips on contrabass E1/A1/E2/E3/F#3 and spikes on G2/C3 with a 5-point triangular
+  // trend, bringing step SD from 3.6 dB to 1.4 dB while keeping mean level unchanged; 0: raw row.)
+  static const bool kBassSmooth = knob("PJ_BASS_KEYSMOOTH", 1) > 0;
+  auto rowVal = [&](int idx) -> double {
+    if (!kBassSmooth || std::strcmp(row->name, "contrabass") != 0) return row->db[idx];
+    static constexpr double kW[5] = {1, 2, 3, 2, 1};
+    double num = 0;
+    for (int j = 0; j < 5; ++j) num += kW[j] * row->db[std::clamp(idx + j - 2, 0, row->n - 1)];
+    return 0.15 * row->db[idx] + 0.85 * (num / 9.0);
+  };
   for (int i = 1; i < row->n; ++i)
     if (key <= row->key[i])
-      return row->db[i - 1] + (key - row->key[i - 1]) * (row->db[i] - row->db[i - 1]) / double(row->key[i] - row->key[i - 1]);
-  return row->db[row->n - 1];
+      return rowVal(i - 1) + (key - row->key[i - 1]) * (rowVal(i) - rowVal(i - 1)) / double(row->key[i] - row->key[i - 1]);
+  return rowVal(row->n - 1);
 }
 
 double velocityGainDb(const Instrument& inst, int velocity, int key) {
@@ -446,7 +458,7 @@ double bowSpeakAhead(const Instrument& inst, int key, int velocity) {
                          {25, 25, 23, 20, 17, 20, 20, 17, 17, 20, 20, 17, 15, 14}}}};
   static const double kScale = knob("PJ_BOW_AHEAD", 1);
   if (kScale <= 0) return 0;
-  const char* name = std::strcmp(inst.name, "fiddle") == 0 ? "violin" : inst.name;
+  const char* name = std::strcmp(inst.name, "fiddle") == 0 || std::strcmp(inst.name, "kontra") == 0 ? "violin" : inst.name;
   for (const Row& r : kRows) {
     if (std::strcmp(name, r.name) != 0) continue;
     const double x = std::clamp((key - r.lo) / 3.0, 0.0, r.n - 1.0), y = std::clamp((velocity - 50) / 30.0, 0.0, 2.0);
@@ -553,7 +565,7 @@ bool& noteLeadsApplied() {
 }
 
 bool velocityAsGain(const Instrument& inst) {
-  return !inst.oneVoice() || std::strcmp(inst.name, "fiddle") == 0 || std::strcmp(inst.name, "contrabass") == 0 ||
+  return !inst.oneVoice() || std::strcmp(inst.name, "fiddle") == 0 || std::strcmp(inst.name, "kontra") == 0 || std::strcmp(inst.name, "contrabass") == 0 ||
          std::strcmp(inst.name, "cello") == 0 || std::strcmp(inst.name, "viola") == 0 ||
          std::strcmp(inst.name, "violin") == 0 ||
          // (the slap basses: one line, its velocity the player's (thumb or pop, ghost, how hard);

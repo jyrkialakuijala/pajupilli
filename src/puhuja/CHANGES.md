@@ -1255,6 +1255,25 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
 - Judged by: verified upstream in puhuja (`make -j && make test && make asan` passed on `150a358`); pajupilli build/test/listening pending local compile.
 - For puhuja: already upstream in commits `d352fa4`, `4bb6536`, and `150a358`.
 
+### 2026-12-16: sung-note f0 onset fixes (`SUNG_ONSET_FIX`, `SUNG_F0_MONOTONE`)
+- Motivation: a 4 s sung note drifted -77 c / +113 c over its first 0.8 s (OrchestraReview Voices #3). Two
+  causes: the pitch knot inserted at `sungAt` after a rest kept the stale rest pitch until 0.25*dur (the
+  pitch-anchor loop took `kf.t > tc` strictly, so a knot exactly at `tc` was skipped), and the Catmull-Rom f0
+  spline overshot across the 250:1 spacing between the onset knot and the 0.25*dur held-vowel keyframe.
+- Change: `puhuja.h` gains `Keyframe::sung` (a keyframe part of a sung note). `puhuja.cc` `Synth::emit`:
+  `isSungVowel` (a token with a pitch target and `Shape::sungAt >= 0`) marks every keyframe at/after the
+  vowel's `t0` as `sung`; `insertKnot` and `addKeyframe`'s pending knot are marked at creation. `emit`'s
+  pitch-anchor loop under `SUNG_ONSET_FIX=1` (default) sets `kf.p[kF0Mul] = target * kf.f0Mod` for
+  `kf.t >= tc` on sung notes, so the knot after a rest lands on pitch at 8 ms; `0`: strictly `> tc` as
+  before. `startSegment` under `SUNG_F0_MONOTONE=1` (default) applies the existing monotone tangent clamp
+  (flat at a local extreme, slopes limited to 3x the secant — the `kAV` voicing-level clamp) to the `kF0Mul`
+  segment when either endpoint is `sung`; `0`: the cubic as before. Speech is untouched: no speech keyframe
+  carries `sung`, so both knobs read false paths for speech.
+- Judged by: static inspection and the clean build; the drift measurements are the review's
+  (OrchestraReviewFixes.md batch 29 #15). Listening on long sung notes pending.
+- For puhuja: a knob pair plus a `Keyframe` flag; would go in natively as part of the sung-note support
+  (`setSungVowelEdges`'s territory).
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

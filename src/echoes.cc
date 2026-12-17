@@ -77,6 +77,7 @@ void EchoesModel::resetAir() {
   }
   idleLimit_ = kTape;
   idle_ = idleLimit_ + 1;
+  last_ = 0;
 }
 
 const float* EchoesModel::takeSide(int n) {
@@ -337,10 +338,18 @@ bool EchoesPlayer::setKnob(int k, double x) {
 
 void EchoesPlayer::render(float* out, int n) {
   constexpr int kBlock = 64;
+  static const bool kModVib = knob("PJ_FX_MODVIB", 1) > 0;
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
-    m_.setBend(2.0 * roll_);
+    double vib = 0;
+    const double wheel = kModVib ? std::clamp(std::max(modWheel_, flutter_), 0.0, 1.0) : 0.0;
+    if (wheel > 1e-4) {
+      vibPh_ += 5.5 * m / fs_;
+      vibPh_ -= std::floor(vibPh_);
+      vib = 0.45 * wheel * std::sin(kTwoPi * vibPh_);
+    }
+    m_.setBend((kModVib ? bendCents() / 100.0 : 2.0) * roll_ + vib);
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

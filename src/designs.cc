@@ -4,6 +4,7 @@
 // The instruments described by their geometry, fingerings and excitation
 // (the flute family is in src/flute.cc).
 #include "instrument.h"
+#include "knob.h"
 
 namespace pajupilli {
 namespace {
@@ -1017,6 +1018,44 @@ const NoteInfo kOcarinaNotes[] = {
 };
 const Design kOcarinaDesign = {kOcarinaBore, 2, kOcarinaHoles, 12, kOcarinaNotes, 3.73, 70.4, true, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.0009, 0.01, 0.0045, 0.01, 0.003, 0.02, 0.00015, 400, 7000}};
 
+// Soprano C ocarina (A5..F7) and Bass C ocarina (A3..F5) (OrchestraReview Saxophones & World Flutes #11):
+// exact Helmholtz acoustic similarity scaling of the 12-hole alto C vessel (x0.5 and x2.0).
+const BorePoint kSopranoOcarinaBore[] = {
+    {0.0, 18.00}, {500.0, 18.00}};
+const HoleDef kSopranoOcarinaHoles[] = {
+    {5.0, 1.685, 2.0, 4.0, 7.5, kFingerHole},
+    {7.0, 1.225, 2.0, 4.0, 7.5, kFingerHole},
+    {9.0, 2.055, 2.0, 4.0, 7.5, kFingerHole},
+    {11.0, 2.365, 2.0, 4.0, 7.5, kFingerHole},
+    {13.0, 1.675, 2.0, 4.0, 7.5, kFingerHole},
+    {15.0, 2.850, 2.0, 4.0, 7.5, kFingerHole},
+    {17.0, 3.260, 2.0, 4.0, 7.5, kFingerHole},
+    {19.0, 3.725, 2.0, 4.0, 7.5, kFingerHole},
+    {21.0, 2.555, 2.0, 4.0, 7.5, kFingerHole},
+    {23.0, 4.470, 2.0, 4.0, 7.5, kFingerHole},
+    {25.0, 5.285, 2.0, 4.0, 7.5, kFingerHole},
+    {27.0, 3.765, 2.0, 4.0, 7.5, kFingerHole},
+};
+const Design kSopranoOcarinaDesign = {kSopranoOcarinaBore, 2, kSopranoOcarinaHoles, 12, kOcarinaNotes, 1.865, 35.2, true, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.00055, 0.006, 0.0023, 0.006, 0.0016, 0.011, 0.00012, 480, 7500}};
+
+const BorePoint kBassOcarinaBore[] = {
+    {0.0, 72.00}, {2000.0, 72.00}};
+const HoleDef kBassOcarinaHoles[] = {
+    {20.0, 6.74, 8.0, 16.0, 30.0, kFingerHole},
+    {28.0, 4.90, 8.0, 16.0, 30.0, kFingerHole},
+    {36.0, 8.22, 8.0, 16.0, 30.0, kFingerHole},
+    {44.0, 9.46, 8.0, 16.0, 30.0, kFingerHole},
+    {52.0, 6.70, 8.0, 16.0, 30.0, kFingerHole},
+    {60.0, 11.40, 8.0, 16.0, 30.0, kFingerHole},
+    {68.0, 13.04, 8.0, 16.0, 30.0, kFingerHole},
+    {76.0, 14.90, 8.0, 16.0, 30.0, kFingerHole},
+    {84.0, 10.22, 8.0, 16.0, 30.0, kFingerHole},
+    {92.0, 17.88, 8.0, 16.0, 30.0, kFingerHole},
+    {100.0, 21.14, 8.0, 16.0, 30.0, kFingerHole},
+    {108.0, 15.06, 8.0, 16.0, 30.0, kFingerHole},
+};
+const Design kBassOcarinaDesign = {kBassOcarinaBore, 2, kBassOcarinaHoles, 12, kOcarinaNotes, 7.46, 140.8, true, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.0014, 0.017, 0.0085, 0.017, 0.0055, 0.036, 0.0002, 260, 5000}};
+
 // Pan flute (nai, toyo), chromatic, C3..C7
 // One stopped pipe per note, blown across the rim.
 const BorePoint kPanfluteBore[] = {
@@ -1570,15 +1609,25 @@ const NoteInfo kBaritoneSaxNotes[] = {
 };
 const Design kBaritoneSaxDesign = {kBaritoneSaxBore, 6, kBaritoneSaxHoles, 22, kBaritoneSaxNotes, 7.47, 2132.1, false, nullptr, 0, {0.017, 0.0009, 2.4e+06, 1150, 0.3, 0.00036, 0, 0, 1300, 1900, 1, 0.3, 1, 1, 0, 0, 1, 87, 88}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
+// Bassoon internal waveguide rate (PJ_BASSOON_FS: 24000 default matching cal_data.h, or 36000/48000
+// for full-band rendering without the 7.5 kHz wall; OrchestraReview Oboe/Bassoon #8).
+double bassoonFs() {
+  const double f = knob("PJ_BASSOON_FS", 24000.0);
+  if (f >= 44000.0) return 48000.0;
+  if (f >= 32000.0) return 36000.0;
+  return 24000.0;
+}
+
 }  // namespace
 
 extern const Instrument kDesigned[] = {
     {"clarinet", -2, 52, 96, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
     {"clarinet-a", -3, 52, 96, 1.059463, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetADesign, "clarinet"},
     {"oehler-clarinet", -2, 52, 96, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
+    {"classical-clarinet", -2, 52, 96, 1, 1, 1, 48000, 0, false, false, 0, 0.45, Kind::kReed, &kClarinetDesign, "clarinet"},
     {"oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
     {"english-horn", -7, 58, 88, 1.5, 1, 1, 48000, 0, false, false, 0, 0.4, Kind::kDoubleReed, &kEnglishHornDesign, "oboe"},
-    {"bassoon", 0, 34, 71, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
+    {"bassoon", 0, 34, 71, 1, 1, 1, bassoonFs(), 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
     {"duduk", 0, 57, 73, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kDoubleReed, &kDudukDesign, "duduk"},
     {"shawm", 0, 62, 74, 1, 1, 1, 48000, 0, false, false, 0, 0.2, Kind::kDoubleReed, &kShawmDesign, "shawm"},
     {"shehnai", 0, 60, 79, 1, 1, 1, 48000, 0, false, false, 0, 0.25, Kind::kDoubleReed, &kShehnaiDesign, "shehnai"},
@@ -1596,6 +1645,8 @@ extern const Instrument kDesigned[] = {
     // (the ocarina's breath noise x0.3, 2026-12-13: blown at up to 7000 Pa, its edge hiss (~U^3) stood 24 dB under the
     // tone at A4, 19 at C5, 13 at G5 and 11 at D6, a hiss over a pure vessel's tone; now 32, 28, 23 and 21; 1: as before)
     {"ocarina", 0, 69, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kDuct, &kOcarinaDesign, "ocarina", -1, 0.3},
+    {"soprano-ocarina", 0, 81, 101, 0.5, 1, 1, 64000, 0, false, false, 0, 0.4, Kind::kDuct, &kSopranoOcarinaDesign, "ocarina", -1, 0.25},
+    {"bass-ocarina", 0, 57, 77, 2.0, 1, 1, 48000, 0, false, false, 0, 0.6, Kind::kDuct, &kBassOcarinaDesign, "ocarina", -1, 0.35},
     {"panflute", 0, 48, 96, 1, 1, 0.8, 96000, 0, false, false, 0, 1, Kind::kEndBlown, &kPanfluteDesign, "panflute"},
     {"bottle", 0, 36, 108, 1, 1, 1, 96000, 0, false, false, 0, 1, Kind::kEndBlown, &kBottleDesign, "bottle"},
     {"soprano-sax", -2, 58, 89, 0.666667, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kSopranoSaxDesign, "sax"},
@@ -1607,7 +1658,7 @@ extern const Instrument kDesigned[] = {
     {"bass-clarinet", -14, 52, 96, 2.0, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kReed, &kBassClarinetDesign, "clarinet"},
     {"wiener-oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
     {"baroque-oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
-    {"french-bassoon", 0, 34, 71, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
+    {"french-bassoon", 0, 34, 71, 1, 1, 1, bassoonFs(), 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
     {"contrabassoon", -12, 34, 71, 2.0, 1, 1, 24000, 0, false, false, 0, 0.7, Kind::kDoubleReed, &kContrabassoonDesign, "bassoon"},
 };
 extern const int kNumDesigned = int(sizeof(kDesigned) / sizeof(kDesigned[0]));

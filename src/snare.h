@@ -101,7 +101,7 @@ class Snare {
   double xForce_ = 0, xT_ = -1, xLie_ = 0;
   float side_ = 0;
   double wireF_ = 0;
-  bool asleep_ = true;
+  bool asleep_ = true, resetting_ = false;
   int quiet_ = 0;
 };
 

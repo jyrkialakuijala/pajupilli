@@ -128,6 +128,29 @@ Result playNote(int midi, double secs, double dyn, std::vector<float>* keep) {
   const double span = timp ? 1.35 : 2.2;
   Result r;
   r.f = estimatePitch(x.data() + a, len, kFs, f0 / span, f0 * span, &r.clarity);
+  // (PJ_PITCH_OCTCHECK=1, OrchestraReview Flute/Clarinet #12: on high-register notes (> 1.2 kHz,
+  // e.g. piccolo C#7), breath noise can nudge YIN's first-period dip slightly above 0.15 so it
+  // latches onto the 2x sub-octave lag even when the tone is cleanly at f0. Verify via Hann-windowed
+  // Goertzel power at f0 vs f0/2 before accepting a sub-octave read; genuine octave-low faults stay flagged.)
+  static const bool kOctCheck = knob("PJ_PITCH_OCTCHECK", 1) > 0;
+  if (kOctCheck && !timp && f0 > 1200 && r.f > 0 && r.f < 0.6 * f0 && len >= 256) {
+    auto gpow = [&](double freq) {
+      const double w = 2 * M_PI * freq / kFs, c = 2 * std::cos(w);
+      double s1 = 0, s2 = 0;
+      const int gn = std::min(len, 4096);
+      for (int k = 0; k < gn; ++k) {
+        const double s0 = x[a + k] * (0.5 - 0.5 * std::cos(2 * M_PI * k / gn)) + c * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+      }
+      return s1 * s1 + s2 * s2 - c * s1 * s2;
+    };
+    if (gpow(f0) > 4.0 * gpow(0.5 * f0)) {
+      double cHi = 0;
+      const double fHi = estimatePitch(x.data() + a, len, kFs, f0 / 1.35, f0 * 1.35, &cHi);
+      if (fHi > 0) r.f = fHi, r.clarity = cHi;
+    }
+  }
   r.rms = rms(x.data() + a, len);
   // Steadiness from 0.4 s on: the spread of the pitch over frames of >= 6
   // periods (cents, rms) and the level's (max - min) / mean.

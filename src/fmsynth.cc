@@ -245,6 +245,8 @@ void FmSynthModel::resetAir() {
   hpZ_[0] = hpZ_[1] = 0;
   if (amp_) amp_->reset();
   les_.reset();
+  last_ = 0;
+  side_.clear();
 }
 
 const float* FmSynthModel::takeSide(int n) {
@@ -510,14 +512,16 @@ void FmSynthPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    static const bool kMod = knob("PJ_FMPIANO_MODWHEEL", 1) > 0;
+    const double wheel = std::max(flutter_, kMod ? modWheel_ : 0.0);
     double vib = 0;  // (cents)
     if (!m_.rotary() && kWheelC > 0) {
       lfoPh_ += kLfoHz * m / fs_;
       lfoPh_ -= std::floor(lfoPh_);
-      vib = kWheelC * std::clamp(flutter_, 0.0, 1.0) * std::sin(2 * M_PI * lfoPh_);
+      vib = kWheelC * std::clamp(wheel, 0.0, 1.0) * std::sin(2 * M_PI * lfoPh_);
     }
     m_.setBend(2.0 * roll_ + vib / 100);
-    m_.setRotaryFast(flutter_ >= 0.5);  // (the mod wheel: fast from 64, as the organ's)
+    m_.setRotaryFast(wheel >= 0.5);  // (the mod wheel: fast from 64, as the organ's)
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

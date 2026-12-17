@@ -233,6 +233,8 @@ HandDrum::HandDrum(double fs, const HandDrumSpec& spec) : s_(spec), fs_(fs), dt_
   // The contact's own sound above the head's modes: the force on the film
   // moves the air at once (rho F / (2 pi sigma d)).
   clickK_ = s_.click * 0.5 * kRho / (2 * kPi * s_.head.sigma * d0);
+  static const double kClickCap = knob("PJ_HD_CLICKCAP", 2000);  // (0: the head's top, as before 2026-12-12)
+  aC_ = float(std::exp(-2 * kPi * (kClickCap > 0 ? std::min(s_.head.top, kClickCap) : s_.head.top) * dt_));
 }
 
 void HandDrum::shapeAt(double r, double theta, double band, std::vector<float>& phi, double& g) {
@@ -290,6 +292,9 @@ void HandDrum::strike(double speed, double r, double theta, const Gesture& gs, i
 
 void HandDrum::throwStriker(Striker& k, double speed, double r, double theta, const Gesture& gs) {
   lastSpeed_ = std::fabs(speed);
+  static const bool kVelBright = knob("PJ_HD_VELBRIGHT", 1) > 0;
+  const double vShare = lastSpeed_ / std::max(0.5, s_.vmax);
+  velClick_ = kVelBright ? std::pow(std::clamp(vShare / 0.45, 0.12, 2.5), 1.45) : 1.0;
   shapeAt(r, theta, s_.band * gs.band, k.phi, k.gPhi);
   k.r = r;
   k.mass = s_.mass * gs.mass;
@@ -302,7 +307,7 @@ void HandDrum::throwStriker(Striker& k, double speed, double r, double theta, co
   k.muteForce = s_.muteForce * gs.muteForce;
   k.muteLeft = s_.muteTime * gs.muteTime;
   k.muteDamp = s_.muteDamp * gs.muteDamp;
-  head_.setDamping(gs.muteForce > 1.5 ? 14.0 : 1.0);
+  head_.setDamping(std::max(gs.muteForce > 1.5 ? 14.0 : 1.0, muteDampMul_));
   k.muteFade = 0.03;
   k.pend = false;
   if (gs.muteR >= 0) shapeAt(gs.muteR, theta, s_.band * 0.6, k.phiMute, k.gMute);
@@ -359,6 +364,7 @@ void HandDrum::reset() {
   rimC_ = 0;
   ss_.active = false;
   ss_.lastF = 0;
+  muteDampMul_ = 1.0;
   head_.setDamping(1.0);
   head_.reset();
   for (Striker& k : st_) {
@@ -369,7 +375,9 @@ void HandDrum::reset() {
   for (int n = 0; n < 4; ++n) pp_[n] = pv_[n] = sx_[n] = sv_[n] = 0;
   pbar1_ = 0;
   prev_ = hpC_ = lastC_ = 0;
+  clickG_ = 1;
   lastSpeed_ = 0.45 * std::max(0.5, s_.vmax);
+  velClick_ = 1.0;
   footPrev_ = shellPrev_ = 0;
   std::fill(footDelay_.begin(), footDelay_.end(), 0.0f);
   footPos_ = 0;
@@ -534,20 +542,12 @@ float HandDrum::sample() {
   for (int k = 0, m = head_.modes(); k < m; ++k) sh += mic_[k] * v[k];
   const float yHead = (sh - prev_) * float(fs_);
   prev_ = sh;
-  // The contact's own sound above the head's top.
-  static const double kClickCap = knob("PJ_HD_CLICKCAP", 2000);  // (0: the head's top, as before 2026-12-12)
-  const float aC = float(std::exp(-2 * kPi * (kClickCap > 0 ? std::min(s_.head.top, kClickCap) : s_.head.top) * dt_));
   // (with the stick's blow on the steel: the shell's higher modes, above the four, PJ_TIMBAL_SHELLCLICK)
   static const float kShellClick = float(knob("PJ_TIMBAL_SHELLCLICK", 0.03));
   const float Fall = F + kShellClick * ss_.lastF;
-  hpC_ = aC * (hpC_ + Fall - lastC_);
+  hpC_ = aC_ * (hpC_ + Fall - lastC_);
   lastC_ = Fall;
-  // Harder hand/stick strikes shorten Hertz contact time and brighten the >2 kHz attack share
-  // monotonically from v24 to v127 (PJ_HD_VELBRIGHT=1, OrchestraReview Drums #2; 0: flat clickG_).
-  static const bool kVelBright = knob("PJ_HD_VELBRIGHT", 1) > 0;
-  const double vShare = lastSpeed_ / std::max(0.5, s_.vmax);
-  const double velClick = kVelBright ? std::pow(std::clamp(vShare / 0.45, 0.12, 2.5), 1.45) : 1.0;
-  const float out = float(s_.gain * (yHead + footOut + shellOut + clickK_ * clickG_ * velClick * hpC_));
+  const float out = float(s_.gain * (yHead + footOut + shellOut + clickK_ * clickG_ * velClick_ * hpC_));
   if (!std::isfinite(out)) { reset(); return 0; }
   if (std::fabs(out) < 1e-6f && !st_[0].active && !st_[1].active && !st_[0].pend && !st_[1].pend && !ss_.active) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
@@ -565,15 +565,39 @@ HandDrumModel::HandDrumModel(const Instrument& inst) : Tube(inst), kind_(kindOf(
 void HandDrumModel::resetAir() {
   Tube::resetAir();
   for (auto& d : drums_) d->reset();
+  last_ = 0;
+  side_.clear();
+}
+
+const float* HandDrumModel::takeSide(int n) {
+  static const bool kStereo = knob("PJ_HD_STEREO", 1) > 0;
+  if (!kStereo || kind_ == 3) return nullptr;
+  sideOut_.assign(n, 0.0f);
+  const int have = int(side_.size()), m = std::min(n, have);
+  std::copy(side_.end() - m, side_.end(), sideOut_.end() - m);
+  side_.clear();
+  return sideOut_.data();
 }
 
 float HandDrumModel::sample() {
   static const float g = float(knob("PJ_HD_OUT", 1.0 / 8));
-  last_ = g * (drums_[0]->sample() + (kind_ != 3 ? drums_[1]->sample() : 0.0f));
+  static const bool kStereo = knob("PJ_HD_STEREO", 1) > 0;
+  const float d0 = drums_[0]->sample();
+  const float d1 = kind_ != 3 ? drums_[1]->sample() : 0.0f;
+  last_ = g * (d0 + d1);
+  if (kStereo && kind_ != 3) side_.push_back(g * float(outScale()) * 0.25f * (d0 - d1));
   return finish(last_);
 }
 
 HandDrumPlayer::HandDrumPlayer(HandDrumModel& m) : Performer(m), m_(m) {}
+
+void HandDrumPlayer::setMute(double x) {
+  static const bool kMute = knob("PJ_HD_MUTE", 1) > 0;
+  if (!kMute) return;
+  const double mul = 1.0 + 3.5 * std::clamp(x, 0.0, 1.0);
+  m_.drum(0).setMuteDamp(mul);
+  if (m_.kind() != 3) m_.drum(1).setMuteDamp(mul);
+}
 
 double HandDrumPlayer::ur() {
   return rng_.unit();

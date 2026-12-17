@@ -933,7 +933,7 @@ void JazzGuitarPlayer::render(float* out, int n) {
       // at the full wheel (20: a jazz player's finger is shallow, the plan's own 6-12; 0: not read, as
       // before 2026-12-04), the deeper of it and the plan's.)
       static const double kWheel = knob("PJ_JAZZ_WHEEL", 20.0);
-      wheelC_[s] += ((held_[s] && fret_[s] > 0 ? kWheel * modWheel_ : 0.0) - wheelC_[s]) * std::min(1.0, dt / 0.06);
+      wheelC_[s] += ((held_[s] && fret_[s] > 0 ? kWheel * std::max(modWheel_, flutter_) : 0.0) - wheelC_[s]) * std::min(1.0, dt / 0.06);
       if (vib_[s] <= 0 && std::fabs(pushed) < 0.5 && wheelC_[s] < 0.5) { if (vibW_[s].turns() != 0) { g.bend(s, 0); vibW_[s].setAngle(0); } continue; }
       vibW_[s].turn(dt, 5.2);  // (the finger's wheel, vibwheel.h: from the note upwards and back, a turn a push)
       g.bend(s, pushed + std::max(vib_[s] * (o.on ? o.vib : 6.0), wheelC_[s]) * (0.5 - 0.5 * vibW_[s].re()));

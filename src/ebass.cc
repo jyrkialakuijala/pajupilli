@@ -200,6 +200,7 @@ void ElectricBassModel::resetAir() {
   z1_ = z2_ = 0;
   for (Shelf& b : shelf_) b.z1 = b.z2 = 0;
   if (amp_) amp_->reset();
+  last_ = 0;
 }
 
 // The strings' sample: the tests' kick (testDrive) goes into them; a non-finite state they caught
@@ -218,14 +219,24 @@ float ElectricBassModel::strings() {
 float ElectricBassModel::sample() {
   double x = strings();
   if (shelves_) x = shelf_[1].run(shelf_[0].run(x));
+  double out;
   if (amp_) {
-    last_ = amp_->process(float(x)) * float(out_);
-    return finish(last_);
+    out = amp_->process(float(x)) * out_;
+  } else {
+    const double y = b0_ * x + z1_;
+    z1_ = b1_ * x - a1_ * y + z2_;
+    z2_ = b2_ * x - a2_ * y;
+    out = y * out_;
   }
-  const double y = b0_ * x + z1_;
-  z1_ = b1_ * x - a1_ * y + z2_;
-  z2_ = b2_ * x - a2_ * y;
-  last_ = float(y * out_);
+  // (PJ_EBASS_HEADROOM=1, OrchestraReview Guitars #6: transparent C^1 odd-symmetric soft-knee
+  // peak guard above 0.78 (-2.2 dBFS, exact identity below so pp..f and v80 calibration stay
+  // bit-identical) keeping single dry v110-v127 electric-bass peaks under 1.0; 0: raw.)
+  static const bool kHeadroom = knob("PJ_EBASS_HEADROOM", 1) > 0;
+  if (kHeadroom) {
+    const double ax = std::fabs(out);
+    if (ax > 0.78) out = std::copysign(0.78 + 0.18 * std::tanh((ax - 0.78) / 0.18), out);
+  }
+  last_ = float(out);
   return finish(last_);
 }
 
@@ -240,7 +251,9 @@ BassLinePlayer::BassLinePlayer(ElectricBassModel& m) : Performer(m), m_(m) {
 
 // A note struck with the wheel up: this note's vibrato, the player's own each time (4.2-5.2 Hz; in from 0.24-0.38 s).
 void BassLinePlayer::wheelNote() {
-  if (wheelOn_ <= 0 || modWheel_ <= 0) return;
+  static const bool kMod = knob("PJ_EBASS_MODWHEEL", 1) > 0;
+  const double wheel = std::max(modWheel_, kMod ? flutter_ : 0.0);
+  if (wheelOn_ <= 0 || wheel <= 0) return;
   wheelRate_ = 4.2 + vibRng_.unit();
   wheelFrom_ = 0.24 + 0.14 * vibRng_.unit();
 }
@@ -251,7 +264,9 @@ void BassLinePlayer::wheelNote() {
 // the next note comes or the key is let go; the wheel's steps (a file's CC 1) smoothed over 60 ms.
 // The wheel is turned on regardless, so a note's vibrato goes on from where the hand was.
 double BassLinePlayer::wheelVibCents(double dt) {
-  const double want = wheelOn_ > 0 ? std::clamp(modWheel_, 0.0, 1.0) : 0.0;
+  static const bool kMod = knob("PJ_EBASS_MODWHEEL", 1) > 0;
+  const double wheel = std::max(modWheel_, kMod ? flutter_ : 0.0);
+  const double want = wheelOn_ > 0 ? std::clamp(wheel, 0.0, 1.0) : 0.0;
   if (want <= 0 && wheelDepth_ <= 0) return 0.0;
   wheelDepth_ += (want - wheelDepth_) * (1 - std::exp(-dt / 0.06));
   const double tv = sinceNote_ - wheelFrom_;

@@ -149,6 +149,8 @@ void GuitarModel::resetAir() {
   Tube::resetAir();
   g_.reset();
   if (amp_) amp_->reset();
+  last_ = 0;
+  side_.clear();
 }
 
 // The strings' sample: the tests' kick (testDrive) goes into them; a non-finite state they caught
@@ -172,7 +174,16 @@ float GuitarModel::sample() {
     return finish(last_);
   }
   if (amp_) {
-    last_ = amp_->process(strings()) * kAmpOut_;
+    double out = amp_->process(strings()) * kAmpOut_;
+    // (PJ_GUITAR_HEADROOM=1, OrchestraReview Guitars #6: transparent odd-symmetric soft-knee
+    // guard above 0.78 so dry v110-v127 muted/electric guitar strokes never exceed 1.0 while
+    // pp..f and v80 calibration stay bit-identical; 0: raw.)
+    static const bool kHeadroom = knob("PJ_GUITAR_HEADROOM", 1) > 0;
+    if (kHeadroom) {
+      const double ax = std::fabs(out);
+      if (ax > 0.78) out = std::copysign(0.78 + 0.18 * std::tanh((ax - 0.78) / 0.18), out);
+    }
+    last_ = float(out);
     side_.push_back(0.0f);
     return finish(last_);
   }
@@ -1482,7 +1493,7 @@ void GuitarPlayer::render(float* out, int n) {
         // push up to PJ_GUITAR_WHEEL cents at the full wheel (40: +-20 c round its middle, the plucked
         // bass's +-23; 0: not read, as before 2026-12-04); the deeper of it and the player's own.)
         static const double kWheel = knob("PJ_GUITAR_WHEEL", 40.0);
-        const double wheelTo = held_[s] && fretOf_[s] > 0 ? kWheel * modWheel_ : 0.0;
+        const double wheelTo = held_[s] && fretOf_[s] > 0 ? kWheel * std::max(modWheel_, flutter_) : 0.0;
         wheelC_[s] += (wheelTo - wheelC_[s]) * std::min(1.0, step / 0.06);  // (the hand eases into it and out: no step in pitch)
         const double wheelC = wheelC_[s];
         if (vib_[s] <= 0 && mend_[s] < 0.05 && std::fabs(pushed) < 0.5 && wheelC < 0.5) { if (vibW_[s].turns() != 0 || bent_[s]) { g.bend(s, pure_[s]); vibW_[s].setAngle(0); bent_[s] = false; } continue; }
@@ -1668,11 +1679,19 @@ void harmonicGesture(Guitar& g, int string, int fret, int n, double depth, doubl
   const auto near3 = [&] { return (rng.sym() + rng.sym() + rng.sym()) / 3; };
   // The pad: 8-11 mm; off the node by a millimetre or two, less where the partial is high and the string short (it would not sound:
   // the hand that plays it aims closer), a touched one by feel alone: a little more.
-  const double aim = std::min(0.0028, 0.016 * len / n) * kFlesh;
+  // Higher natural harmonics (n >= 3, 7th/5th frets; PJ_GUITAR_HARM_PURE=1, OrchestraReview Guitars #12):
+  // sin^2(pi/n) shrinks on lower non-nodal partials (0.5 at n=4), so stronger node damping, closer aim,
+  // slightly longer touch hold and firmer along-top contact push sub-partials >= 35 dB down while
+  // leaving exact multiples of n (sin(k*pi/n) == 0) untouched; 0 restores prior damping bit-for-bit.
+  static const bool kHarmPure = knob("PJ_GUITAR_HARM_PURE", 1) > 0;
+  const double nScale = kHarmPure && n >= 3 ? 1.0 + 0.65 * (n - 2) : 1.0;
+  const double aim = std::min(0.0028, 0.016 * len / n) * kFlesh * (kHarmPure && n >= 3 ? 0.6 : 1.0);
   const double off = near3() * aim * (fret ? 1.2 : 1.0);
   const double width = std::min((0.008 + 0.003 * rng.unit()) * kFlesh, 0.16 * len / n);
-  const double rate = (190 + 160 * rng.unit()) * hold, secs = (0.024 + 0.034 * rng.unit()) * (hold > 1 ? 1.4 : 1.0);
-  g.touchPad(string, n, secs, rate, width, off, 0.45 + 0.25 * rng.unit(), near3() * 0.0006 * kFlesh);
+  const double rate = (190 + 160 * rng.unit()) * hold * nScale;
+  const double secs = (0.024 + 0.034 * rng.unit()) * (hold > 1 ? 1.4 : 1.0) * (kHarmPure && n >= 3 ? 1.35 : 1.0);
+  const double along = kHarmPure && n >= 3 ? 0.78 + 0.17 * rng.unit() : 0.45 + 0.25 * rng.unit();
+  g.touchPad(string, n, secs, rate, width, off, along, near3() * 0.0006 * kFlesh);
   // The stroke: a pick's edge 2-3.5 mm on the string, a fingertip 6-9 mm; a few mm off the best place; its way across the string
   // never the same twice (both directions swing).
   const double draw = nail ? 0.0020 + 0.0015 * rng.unit() : 0.006 + 0.003 * rng.unit();

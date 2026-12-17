@@ -105,16 +105,29 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
   std::set<int> hot;
   for (size_t k = 0; k < std::max<size_t>(1, (byLevel.size() + 2) / 3) && k < byLevel.size(); ++k) hot.insert(byLevel[k].second);
   auto blockPhrase = [&](int bar) { return kBlock >= 2 || hot.count(bar / 4) > 0; };
-  if (kBlock > 0 && nylon)
+  if (kBlock > 0 && nylon) {
+    // Bossa/choro fingerstyle block pinch across all phrases (PJ_GUITAR_BOSSA_PINCH=1,
+    // OrchestraReview Guitars #3): when >= 40 % of a nylon part's 3-4 note chords sit over
+    // a thumb bass (bossa/fingerstyle texture), pinch i-m-a together throughout instead of
+    // strumming the quieter 2/3 of phrases (0: loudest-third phrases only, as before).
+    static const bool kBossaAll = knob("PJ_GUITAR_BOSSA_PINCH", 1) > 0;
+    int candChords = 0, thumbChords = 0;
+    std::vector<char> hasThumb(G, 0);
     for (size_t i = 0; i < G; ++i) {
       const std::vector<size_t>& v = g[i].n;
       if (!g[i].strum || v.size() < 3 || v.size() > 4 || notes[v.back()].key - notes[v.front()].key > 12 || notes[v.front()].key < 52) continue;
-      if (!blockPhrase(g[i].bar)) continue;
+      ++candChords;
       int thumb = 0;
       for (size_t j = 0; j < G; ++j)
         if (std::fabs(g[j].beat - g[i].beat) <= 4 && g[j].n.size() == 1 && notes[g[j].n[0]].key < notes[v.front()].key - 4) ++thumb;
-      if (thumb >= 2) g[i].strum = false;
+      if (thumb >= 2) hasThumb[i] = 1, ++thumbChords;
     }
+    const bool bossaAll = kBossaAll && candChords >= 4 && thumbChords * 5 >= candChords * 2;
+    for (size_t i = 0; i < G; ++i) {
+      if (!hasThumb[i]) continue;
+      if (bossaAll || blockPhrase(g[i].bar)) g[i].strum = false;
+    }
+  }
 
   // The tool, bar by bar: the cost of each over the bars, a change costing 6 (2 where there is a second's rest before).
   const int b0 = g.front().bar, B = g.back().bar - b0 + 1;

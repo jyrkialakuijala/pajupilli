@@ -110,6 +110,23 @@ class OrganWind {
       div_[d].bellC = p_.bellowsC * div_[d].boxC;
     }
   }
+  // Reset dynamic wind pressures, flows, grooves, and tremulant motor state while preserving configuration.
+  void reset() {
+    plenum_ = 1.2;
+    minP_ = 1;
+    for (Div& d : div_) {
+      d.p = d.pb = d.pc = 1;
+      d.x = d.x0;
+      d.xv = d.demand = d.last = d.charge = d.openC = d.qt = 0;
+      d.tremPhase = 0;
+      d.motor = 0.4;
+      d.ventPos = d.since = d.cycle = 0;
+      d.ventOpen = false;
+    }
+    for (auto& row : groove_)
+      for (Groove& g : row) g = Groove();
+    active_.clear();
+  }
   // The pressure the pipes of division d stand on: its pallet box's (or, with no box, its reservoir's).
   float pressure(int d) const { return float(p_.box ? div_[d].pb : div_[d].p); }
   double reservoir(int d) const { return div_[d].p; }

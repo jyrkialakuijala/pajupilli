@@ -15,22 +15,25 @@ constexpr double kPi = 3.14159265358979323846;
 
 bool hiHat(const Instrument& inst) { return std::strcmp(inst.name, "hi-hat") == 0; }
 
-HiHatModel::HiHatModel(const Instrument& inst) : Tube(inst), hat_(inst.fs) {}
+HiHatModel::HiHatModel(const Instrument& inst) : Tube(inst), hat_(inst.fs) {
+  shelfA_ = float(1 - std::exp(-2 * M_PI * 3000 / fs_));
+}
 
 void HiHatModel::resetAir() {
   Tube::resetAir();
   hat_.reset();
   shelfM_ = shelfS_ = 0;
+  last_ = 0;
+  side_.clear();
 }
 
 float HiHatModel::sample() {
   static const float g = float(knob("PJ_HAT_OUT", 1.0 / 3));
   // The highs 3 dB down, as the cymbals' (src/cymbal.cc: heard from a little further off).
   static const float kHi = float(fastPow(10.0, knob("PJ_CYM_HIGHS", -4.3) / 20) - 1);
-  static const float kA = float(1 - std::exp(-2 * M_PI * 3000 / fs_));
   const float x = hat_.sample(), sd = hat_.side();
-  shelfM_ += kA * (x - shelfM_);
-  shelfS_ += kA * (sd - shelfS_);
+  shelfM_ += shelfA_ * (x - shelfM_);
+  shelfS_ += shelfA_ * (sd - shelfS_);
   last_ = g * (x + kHi * (x - shelfM_));
   side_.push_back(g * float(outScale()) * (sd + kHi * (sd - shelfS_)));
   return finish(last_);
@@ -213,7 +216,10 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
     height_ = 0.7;
     strokeIn_ = liftIn_ = -1;
   }
-  velHist_[velN_++ % 16] = velocity;
+  // Only track stick strokes (42/46) in the running accent median so soft pedal chicks (44)
+  // do not pull the median down and trigger false accented shoulder hits (PJ_HH_VELHIST_STICK=1).
+  static const bool kStickHist = knob("PJ_HH_VELHIST_STICK", 1) > 0;
+  if (!kStickHist || midi == 42 || midi == 46) velHist_[velN_++ % 16] = velocity;
   hadStroke_ = true;
   next_ = -1;
 }
@@ -248,8 +254,8 @@ double HiHatPlayer::foot46() const {
 void HiHatPlayer::footController(double x) {
   cc4_ = std::clamp(x, 0.0, 1.0);
   if (foot_ != kOpen) return;  // (closed or resting: it waits for the next 46)
+  closeIn_ = splashIn_ = -1;
   if (cc4_ >= 1) {             // all the way down: the open hat closed by the foot (the chick on the ringing pair)
-    splashIn_ = -1;
     hold(0, closeSpeed_);
     foot_ = kDown;
     return;

@@ -295,10 +295,25 @@ float ClapModel::sample() {
   return finish(last_);
 }
 
+bool ClapModel::asleep() const {
+  for (const Person& h : people_)
+    if (h.on) return false;
+  for (const Hit& h : hits_)
+    if (h.on) return false;
+  return true;
+}
+
 void ClapModel::resetAir() {
   Tube::resetAir();
   hits_.clear();
-  for (Person& h : people_) h.on = false;
+  for (Person& h : people_) {
+    h.on = false;
+    h.p = h.U = h.Uprev = h.Fprev = 0;
+    h.n1 = h.n2 = h.t1 = h.t2 = h.b1 = h.b2 = 0;
+  }
+  sinceClap_ = 1 << 30;
+  last_ = sd_ = 0;
+  side_.clear();
 }
 
 const float* ClapModel::takeSide(int n) {
@@ -336,6 +351,7 @@ void ClapPlayer::render(float* out, int n) {
     tick(m / fs_);
     m_.process(out + i, m);
   }
+  blowing_ = !m_.asleep();
 }
 
 }  // namespace pajupilli

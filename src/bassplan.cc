@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <tuple>
 
 #include "basstune.h"
+#include "director.h"
 #include "knob.h"
 #include "rng.h"
 
@@ -146,6 +148,19 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
       if (hand.upright && (x.key == 40 || x.key == 52)) pr *= 0.35;
       // (Eighths of a line at leisure are said one by one.)
       pr *= std::clamp((0.5 - ioi[j]) / 0.22, 0.35, 1.0);
+      // Upright walking-bass hammer/pull style gate (PJ_BASS_WALK_HAMMER: auto (default: bebop/jazz
+      // articulates cleanly with right-hand fingers x0.25, village/folk keeps full), 1 always, 0 never;
+      // OrchestraReview Guitars p.2146).
+      if (hand.upright) {
+        static const int kWalkHam = [] {
+          const char* s = std::getenv("PJ_BASS_WALK_HAMMER");
+          if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
+          if (std::strcmp(s, "0") == 0 || std::strcmp(s, "off") == 0) return 0;
+          return 1;
+        }();
+        if (kWalkHam == 0) pr = 0.0;
+        else if (kWalkHam < 0 && jazzPiece()) pr *= 0.25;
+      }
       if (u < hand.slur * said * pr) {
         want[j] = 1;
         if (std::abs(iv) == 1 && ioi[j] >= 0.1) want[j] = u2 < (hand.upright ? 0.8 : 0.3 * hand.slide) ? 2 : 1;

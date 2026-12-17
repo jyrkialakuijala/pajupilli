@@ -150,7 +150,7 @@ class SingerPlayer : public Performer {
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   void render(float* out, int n) override;
-  void setHold(bool h) override { hold_ = h; }
+  void setHold(bool h) override;
   void seed(unsigned s) override;
   void vary(unsigned seat) override;
   void setVariant(const ChoirVariant& v) { var_ = &v; }
@@ -185,7 +185,7 @@ class SingerPlayer : public Performer {
   int body_ = 64;            // (the note's body velocity, bodyNext: the lungs let go to it after the onset)
   BodyCourse course_;        // (... and its course over the note, bodyCourseNext)
   double bodyAt_ = -1e9;     // (... from when: clock_)
-  bool releasing_ = false, breathing_ = false;
+  bool releasing_ = false, breathing_ = false, keyDown_ = false;
   double t_ = 0, noteNow_ = 60, noteCents_ = 0, startOff_ = 0, jawJit_ = 0, lung_ = 0, onsetAir_ = 0, tuneNow_ = 0;
   // A run's notes: each slurred note pulsed by the breath (the clock, the last onset, the pulse's start, length, depth).
   double clock_ = 0, lastOnAt_ = -1, pulseAt_ = -1, pulseLen_ = 0, pulseDepth_ = 0, glideTau_ = 0.035;
@@ -203,6 +203,7 @@ class ChoirModel : public Tube {
   ~ChoirModel() override;
   Ensemble& ensemble() { return *ens_; }
   double testResponse() const override { return 0; }
+  void resetAir() override;
 
  private:
   void controlStep() override {}

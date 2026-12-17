@@ -183,6 +183,13 @@ class Ensemble {
   // it is hard), the next note the voice played last; a chord's keys get voices of their own.
   void setMono(bool on) { mono_ = on; }
   int size() const { return int(f_.size()); }
+  bool busy() const {
+    for (const Slot& s : f_)
+      if (s.v->player().busy()) return true;
+    for (const Section& k : kids_)
+      if (k.ens->busy()) return true;
+    return false;
+  }
   // (A synthesizer's part, its circuits on, is silent until its first key: the oscillators' bleed
   // through the closed amplifiers and the mains hum, 83 to 101 dB down, are heard from it on.
   // weaknesses.md 2.7. PJ_SYNTH_PREKEY=1: from the start, as before.)

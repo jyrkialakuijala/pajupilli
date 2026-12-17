@@ -30,6 +30,7 @@
 //     after it), never too often.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <string>
@@ -173,6 +174,7 @@ class TonewheelModel : public Tube {
   std::vector<float> line_;
   int linePos_ = 0;
   double scanPh_ = 0, lineLp_ = 0, lineLpL_ = 0;
+  double scanAHi_ = 0, scanALo_ = 0, scanAFix_ = 0;
   std::vector<float> lineL_;  // (the lower manual's own line under the scanner)
   // (each Rotary's channel of the console's amplification: the expression's bass shelf, the tone,
   // the valve's bias)
@@ -180,9 +182,11 @@ class TonewheelModel : public Tube {
   Chan chan_[4];
   // The preamp and the pedal.
   double expr_ = 0.8, exprTarget_ = 0.8, shelf_ = 0, tone_ = 0, pedalLp_ = 0, pedalA_ = 0;
+  double toneA_ = 0, shelfA_ = 0, capInA_ = 0, capOutA_ = 0;
   // Mechanical keybed bottoming thump (upper, lower): damped 110 Hz wooden rail resonator.
   double thumpX_[2] = {}, thumpV_[2] = {};
   double valveDc_ = 0, microZ_[4] = {};  // (the valve stage's bias drift; the microphonics' resonance)
+  double microB0_ = 0, microB1_ = 0, microA1_ = 0, microA2_ = 0;
   std::vector<float> microRing_;
   int microPos_ = 0;
   double t_ = 0;
@@ -216,6 +220,7 @@ class TonewheelPlayer : public Performer {
   void setRegistration(const TonewheelRegistration& r) { m_.setRegistration(r); rotaryFast_ = r.rotaryFast; m_.setRotaryFast(r.rotaryFast); }
   void render(float* out, int n) override;
   void setHold(bool h) override;  // the sustain pedal: the Rotary fast while it is down
+  void setMute(double x) override { mute_ = std::clamp(x, 0.0, 1.0); }
   // The Rotary set from outside (a MIDI file's CC82: 0 stop, 1 slow, 2 fast; or a plan): the
   // player's own riding of it stops.
   void setRotary(int state);
@@ -286,7 +291,7 @@ class TonewheelPlayer : public Performer {
   // The riders: the expression from the velocities, the Rotary from the music's intensity, until
   // the file (or the player) sends its own.
   bool exprSeen_ = false, rotarySeen_ = false;
-  double lastBreath_ = 0, lastFlutter_ = 0;
+  double lastBreath_ = 0, lastFlutter_ = 0, lastModWheel_ = 0, mute_ = 0;
   int lastRotaryKnob_ = -1;
   bool laterDone_ = false;
   double baseDrive_ = 1;

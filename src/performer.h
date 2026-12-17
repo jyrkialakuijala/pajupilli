@@ -101,6 +101,9 @@ class Performer {
   // The cents one unit of the lip roll bends (setLipRoll's 1: General MIDI's +-2 semitones for most);
   // 0: the wheel is not a pitch bend here (the lips, a wah, a bellows), a file's bend range unread.
   virtual double bendCents() const { return 200; }
+  // Fixed input-gesture lookahead latency (s) that -play should compensate by advancing event times
+  // (e.g. JazzGuitarPlayer's 8 ms chord-gathering window; 0 for zero-latency instruments).
+  virtual double latency() const { return 0; }
   // A file's sound controllers (General MIDI 2: CC 71 the resonance, 72 the release time, 73 the
   // attack time, 74 the brightness; 64 the patch as it is): an instrument that has them takes them.
   virtual void soundController(int /*cc*/, int /*v*/) {}

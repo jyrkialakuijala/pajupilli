@@ -40,7 +40,11 @@ class SciFiModel : public Tube {
   void setRing(double x) { ring_ = x; }      // K4: how long the ping rings held (0.25 .. 64 s)
   bool asleep() const { return notes_.empty(); }
   double testResponse() const override { return last_; }
-  void resetAir() override { notes_.clear(); }
+  void resetAir() override {
+    Tube::resetAir();
+    notes_.clear();
+    last_ = 0;
+  }
 
   struct Note {
     int midi = 0;
@@ -92,6 +96,7 @@ class SciFiPlayer : public Performer {
  private:
   SciFiModel& m_;
   bool keyDown_[128] = {}, sounding_[128] = {};
+  double vibPh_ = 0;
 };
 
 }  // namespace pajupilli

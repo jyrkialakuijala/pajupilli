@@ -38,6 +38,7 @@ class ModalModel : public Tube {
   explicit ModalModel(const Instrument& inst);
   Type type() const { return type_; }
   ModalSet& set() { return set_; }
+  bool asleep() const;
   double testResponse() const override { return last_; }
   const float* takeSide(int n) override;
   void resetAir() override;
@@ -149,7 +150,7 @@ class ModalModel : public Tube {
 
 class ModalPlayer : public Performer {
  public:
-  double bendCents() const override { return m_.type() == ModalModel::kSitar ? 500 : 100; }  // (the sitar's meend upward)
+  double bendCents() const override;  // (sitar 500 c upward meend; koto 200 c whole-tone oshide; others 100 c)
   explicit ModalPlayer(ModalModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
@@ -211,6 +212,9 @@ class ModalPlayer : public Performer {
   double strokeAt_ = -1e9;
   int strokeVel_ = 0, strokeSi_ = -1;
   bool strokeUp_ = false;
+  // Sitar jhala rhythmic chikari pulse (PJ_SITAR_JHALA=1, OrchestraReview World p.2480).
+  double jhalaNext_ = -1, jhalaUntil_ = 0, jhalaStep_ = 0.16, jhalaAmp_ = 0;
+  int jhalaIdx_ = 0;
   int velOf_[128] = {};
   int lastKey_[ModalSet::kMaxVib] = {};  // (the key each vibrator sounded last, its key let go or not)
   void fingerTouch(int si, bool pull, double amp, double oldLen);

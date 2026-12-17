@@ -176,6 +176,8 @@ float WoodPercModel::sample() {
 void WoodPercModel::resetAir() {
   Tube::resetAir();
   set_.reset();
+  last_ = 0;
+  side_.clear();
 }
 
 const float* WoodPercModel::takeSide(int n) {

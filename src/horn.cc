@@ -56,7 +56,8 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   // Default on for trumpet and trombone (heard and approved 2026-12-10: "trumpet and trombone got better");
   // PJ_BRASS_NL=0 turns it off, PJ_BRASS_NL=1 turns it on for all brass.
   const bool nlDefault = std::strcmp(inst.name, "trumpet") == 0 || std::strcmp(inst.name, "rotary-trumpet") == 0 ||
-                         std::strcmp(inst.name, "rotary-trumpet-c") == 0 || std::strcmp(inst.name, "trombone") == 0;
+                         std::strcmp(inst.name, "rotary-trumpet-c") == 0 || std::strcmp(inst.name, "trombone") == 0 ||
+                         std::strcmp(inst.name, "german-trombone") == 0;
   const bool kNlBore = knob("PJ_BRASS_NL", nlDefault ? 1 : 0) > 0;
   // (the viscosity: 1.2 stays inside the explicit parabolic CFL limit 2 q^2 |dv|/c Courant <= 0.5,
   // whereas 2..3 blew up trombone -fuzz and damped 1-8 kHz)
@@ -92,7 +93,8 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   // (2026-12-06, the owner: "ventil mechanism for tuba is too loud"). PJ_VALVESTROKE_TUBA=0.007 PJ_VALVEMIN_TUBA=0: as
   // before.
   const bool bigValves = std::strcmp(inst.family, "tuba") == 0;
-  kStroke_ = lipContactKnob(inst.name, "PJ_VALVESTROKE", bigValves ? 0.018 : 0.007, false);
+  const bool wienerHorn = std::strcmp(inst.name, "wiener-horn") == 0;
+  kStroke_ = lipContactKnob(inst.name, "PJ_VALVESTROKE", bigValves ? 0.018 : wienerHorn ? 0.009 : 0.007, false);
   kStrokeMin_ = lipContactKnob(inst.name, "PJ_VALVEMIN", bigValves ? 0.012 : 0, false);
   kRelease_ = knob("PJ_VALVEUP", 1.3);    // a valve's spring: the return stroke, x the press
   kMu_ = knob("PJ_LIPMU", 1);             // the lips' mass per area, x the design's
@@ -210,8 +212,14 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     // sqrt(S) along the flare (its power kept).
     const double sc = bore_.area(nlCell_), sb = M_PI * 0.25 * std::pow(diameterAt(d, d.end * 1e-3), 2);
     nlGain_ = std::sqrt(sb / sc) * sc / (kRho * kC);
-    nlLpA_ = 1 - std::exp(-2 * M_PI * 2500 / fs_);
+    // (PJ_TUBA_FF_BRASS=1, OrchestraReview Brass #3: raise tuba side-chain bell corner to 3.6 kHz
+    // and smoothly open ff brassiness radiation above mf pressure (> 1200 Pa) so ff tuba lifts
+    // the 2-4 kHz band toward -25 dB without moving pp/mf tone or calibration; 0: prior bit-for-bit.)
+    const bool tubaFf = std::strcmp(inst.family, "tuba") == 0 && knob("PJ_TUBA_FF_BRASS", 1) > 0;
+    nlLpA_ = 1 - std::exp(-2 * M_PI * (tubaFf ? 3600.0 : 2500.0) / fs_);
     nlLpB_ = 1 - std::exp(-2 * M_PI * std::min(8000.0, 0.3 * fs_) / fs_);
+    nlEnvA_ = 1 - std::exp(-1.0 / (0.020 * fs_));
+    nlTubaBoost_ = tubaFf ? 2.0 : 0.0;
   }
   bore_.update();
   // The bell's radiation load. The bore's own (bore.cc) is Levine-Schwinger at low ka: the end
@@ -260,6 +268,13 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
       q.b2 = A * ((A + 1) + (A - 1) * c - sq) / n;
       q.a1 = 2 * ((A - 1) - (A + 1) * c) / n; q.a2 = ((A + 1) - (A - 1) * c - sq) / n;
     };
+    auto mkLs = [this](Biquad& q, double fc, double Q, double db) {
+      const double A = std::pow(10.0, db / 40.0), w0 = 2 * M_PI * fc / fs_, c = std::cos(w0), s = std::sin(w0);
+      const double a = s / (2 * Q), sq = 2 * std::sqrt(A) * a, n = (A + 1) + (A - 1) * c + sq;
+      q.b0 = A * ((A + 1) - (A - 1) * c + sq) / n; q.b1 = 2 * A * ((A - 1) - (A + 1) * c) / n;
+      q.b2 = A * ((A + 1) - (A - 1) * c - sq) / n;
+      q.a1 = -2 * ((A - 1) + (A + 1) * c) / n; q.a2 = ((A + 1) + (A - 1) * c - sq) / n;
+    };
     muteIsHorn_ = std::strcmp(inst.family, "horn") == 0;
     muteIsHarmon_ = std::strcmp(inst.name, "muted-trumpet") == 0;
     muteAlpha_ = 1 - std::exp(-1.0 / (0.015 * fs_));
@@ -291,10 +306,26 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     } else if (std::strcmp(inst.name, "double-horn") == 0 && knob("PJ_DOUBLE_HORN_VOICE", 1) > 0) {
       mkPk(voice_[0], 1650.0, 1.1, 2.2);
       voiceN_ = 1;
+    } else if (std::strcmp(inst.name, "wiener-horn") == 0 && knob("PJ_WIENER_HORN_VOICE", 1) > 0) {
+      mkPk(voice_[0], 420.0, 1.0, 2.5);
+      mkHs(voice_[1], 1900.0, 0.70, -3.2);
+      voiceN_ = 2;
+    } else if (std::strcmp(inst.name, "german-trombone") == 0 && knob("PJ_GERMAN_TB_VOICE", 1) > 0) {
+      mkPk(voice_[0], 580.0, 1.1, 2.0);
+      mkHs(voice_[1], 2600.0, 0.75, -3.0);
+      voiceN_ = 2;
     } else if (std::strcmp(inst.name, "f-tuba") == 0 && knob("PJ_FTUBA_VOICE", 1) > 0) {
       mkPk(voice_[0], 600.0, 1.0, 2.5);
       mkPk(voice_[1], 85.0, 0.9, -2.0);
       voiceN_ = 2;
+    } else if (muteIsHarmon_ && knob("PJ_MUTE_FF_EDGE", 1) > 0) {
+      // Harmon/straight mute sub-1 kHz attenuation (-8.5 dB low-shelf under 900 Hz) + cavity presence
+      // (+2.5 dB @ 2.4 kHz) so G4's fundamental no longer dominates by +8..10 dB, paired with odd-symmetric
+      // ff cavity brassiness in sample() (OrchestraReview Brass #5/#7; 0 restores prior).
+      mkLs(voice_[0], 900.0, 0.7071, -8.5);
+      mkPk(voice_[1], 2400.0, 1.4, 2.5);
+      voiceN_ = 2;
+      muteFfEdge_ = true;
     }
   }
   target_.tongue = 0;
@@ -433,7 +464,7 @@ void Horn::resetAir() {
   glotLp_ = noiseLp_ = noiseHp_ = 0;
   nlIn_ = nlOut_ = 0;
   nlMax_ = -1e9;
-  nlPrev_ = nlPrev2_ = nlLp1_ = nlLp2_ = 0;
+  nlPrev_ = nlPrev2_ = nlLp1_ = nlLp2_ = nlEnv_ = 0;
   muteHp_.reset();
   mutePk_.reset();
   voice_[0].reset();
@@ -707,7 +738,13 @@ float Horn::sample() {
     // 1999): a pole at 2.5 kHz and one at 8.
     nlLp1_ += nlLpA_ * (brassy(pPlus) - nlLp1_);
     nlLp2_ += nlLpB_ * (nlLp1_ - nlLp2_);
-    const double q = nlGain_ * nlLp2_;
+    double nlMul = 1.0;
+    if (nlTubaBoost_ > 0) {
+      nlEnv_ += nlEnvA_ * (std::fabs(pPlus) - nlEnv_);
+      const double u = std::clamp((nlEnv_ - 1200.0) / 3300.0, 0.0, 1.0);
+      nlMul = 1.0 + nlTubaBoost_ * u * u;
+    }
+    const double q = nlGain_ * nlMul * nlLp2_;
     const int at = std::max(1, radDelay_[0] + int(std::lround(nlD0_)) - kNlLook);
     outRing_[(outPos_ + at) & (kOutRing - 1)] += float(radGain_[0] * 0.5 * (q - nlPrev2_));
     nlPrev2_ = nlPrev_;
@@ -721,6 +758,11 @@ float Horn::sample() {
     y = float(dry + muteNow_ * (m - dry));
   }
   for (int s = 0; s < voiceN_; ++s) y = float(voice_[s].run(y));
+  if (muteFfEdge_) {
+    // Odd-symmetric cavity brassiness at ff (zero DC, linear at pp..mf, feeds 2..6 kHz harmonics at ff).
+    const double d = y, u = 15.0 * d;
+    y = float(d + (0.18 / 15.0) * std::tanh(u) * std::fabs(u));
+  }
   return finish(y);
 }
 

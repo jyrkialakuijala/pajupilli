@@ -52,6 +52,13 @@ class Reed : public Tube {
     primeLen_ = std::max(1, int(cycles * fs_ / hz));
     primeAt_ = 0;
   }
+  // Percussive reed slap-tongue transient (OrchestraReview Flute/Clarinet #13):
+  // zero-DC suction-release flow pop injected into the mouthpiece cell over durSec (~3 ms).
+  void slapPulse(double peak, double durSec) {
+    slapAmp_ = peak;
+    slapLen_ = std::max(2, int(durSec * fs_));
+    slapAt_ = 0;
+  }
 
   double testResponse() const override { return bore_.s.p()[ec_]; }
   void resetAir() override;
@@ -63,6 +70,8 @@ class Reed : public Tube {
   const SaxWall* wall() const { return wall_.get(); }
   // Closing pressure at mezzo-forte lips: the reed's own scale of pressure (Pa).
   double closingPressure() const { return inst_.design->reed.k * inst_.design->reed.h0; }
+  void setThroatRes(double x) { throatRes_ = x; }
+  void setDamDrone(double hz, double gain) { damHz_ = hz; damTarget_ = gain; }
 
  public:
   void process(float* out, int n) override;
@@ -85,6 +94,8 @@ class Reed : public Tube {
   double pm_ = 0, u_ = 0, ut_ = 0, mouthX_ = 1;
   double primeAmp_ = 0, primeW_ = 0;
   int primeLen_ = 0, primeAt_ = 0;
+  double slapAmp_ = 0;
+  int slapLen_ = 0, slapAt_ = 0;
   double glotLp_ = 0, noiseLp_ = 0, noiseHp_ = 0, glotA_, noiseA_, noiseHpA_;
   double kNoise_, kSweep_, kLipH_, kGlotNoise_, kFr_ = 1, kQr_ = 1;
   double psi_ = 0;  // the double reed's duct loss (the design's, or PJ_REEDPSI)
@@ -99,11 +110,13 @@ class Reed : public Tube {
   // Post-bore acoustic voicing biquad cascade (saxophone mouthpiece, Oehler clarinet, English horn
   // pear-bell bulb, oboe bell lip, duduk dark cylindrical radiation, shawm outdoor brilliance;
   // applied after bore radiation so calibration and passive bore tuning stay untouched).
-  static constexpr int kMaxVoiceBiquads = 2;
+  static constexpr int kMaxVoiceBiquads = 3;
   int mpN_ = 0;
-  double mpB_[kMaxVoiceBiquads][3] = {{1, 0, 0}, {1, 0, 0}};
-  double mpA_[kMaxVoiceBiquads][2] = {{0, 0}, {0, 0}};
-  double mpZ_[kMaxVoiceBiquads][2] = {{0, 0}, {0, 0}};
+  double mpB_[kMaxVoiceBiquads][3] = {{1, 0, 0}, {1, 0, 0}, {1, 0, 0}};
+  double mpA_[kMaxVoiceBiquads][2] = {{0, 0}, {0, 0}, {0, 0}};
+  double mpZ_[kMaxVoiceBiquads][2] = {{0, 0}, {0, 0}, {0, 0}};
+  double throatRes_ = 0;
+  double damHz_ = 0, damTarget_ = 0, damEnv_ = 0, damPh_ = 0, damLp_ = 0;
   double prN_ = 0, prG_ = 0, prShut_ = 0, prT_ = 0, prH_ = 0, prK_ = 0, kEff_ = 0, prY_ = 0, prYY_ = 0, prDD_ = 0, prWallPk_ = 0;
 };
 

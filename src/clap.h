@@ -59,6 +59,7 @@ class ClapModel : public Tube {
   // Another voice: its claps' draws its own (the people stay whose they were built).
   void seed(unsigned s) override { Tube::seed(s); rng_.reseed(streamSeed(Stream::kHandClapVoice, s)); }
   double testResponse() const override { return last_; }
+  bool asleep() const;
   const float* takeSide(int n) override;
   void resetAir() override;
 

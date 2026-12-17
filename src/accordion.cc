@@ -251,6 +251,12 @@ AccordionModel::AccordionModel(const Instrument& inst)
       }
     }
     double first[2] = {};  // (each direction's set 0 reed as tuned)
+    double firstSet[2] = {}, firstClear[2] = {};
+    // Accordion musette pressure-tracking stability (PJ_ACC_MUSETTE_EVEN=1, OrchestraReview
+    // Keyboards p.1877): keep the flat/sharp musette outer reeds matched in tongue set/clearance
+    // to the centre reed (+-1 % vs +-5/10 %) so the tuner's beat rate stays steady from p to ff.
+    static const bool kMusEven = knob("PJ_ACC_MUSETTE_EVEN", 1) > 0;
+    const bool musette = !bandoneon_ && !dry_ && m >= 48 && sets.size() == 3;
     for (size_t si = 0; si < sets.size(); ++si)
       for (int dir = 0; dir < 2; ++dir) {
         const Set& s = sets[si];
@@ -263,8 +269,14 @@ AccordionModel::AccordionModel(const Instrument& inst)
                                         : s.hz * std::exp2(1.0 * urand() / 1200);
         if (si == 0) first[dir] = hzR;
         FreeReedBuild b = buildFor(hzR, bandoneon_);
-        b.set *= 1 + 0.05 * urand();
-        b.clear *= 1 + 0.1 * urand();
+        if (kMusEven && musette && si > 0) {
+          b.set = firstSet[dir] * (1 + 0.01 * urand());
+          b.clear = firstClear[dir] * (1 + 0.015 * urand());
+        } else {
+          b.set *= 1 + 0.05 * urand();
+          b.clear *= 1 + 0.1 * urand();
+        }
+        if (si == 0) { firstSet[dir] = b.set; firstClear[dir] = b.clear; }
         FreeReed r;
         r.setup(fs2_, b);
         r.tune(tt.at(hzR));
@@ -493,6 +505,8 @@ void AccordionModel::resetAir() {
   std::fill(std::begin(histM_), std::end(histM_), 0.0f);
   std::fill(std::begin(histS_), std::end(histS_), 0.0f);
   posM_ = posS_ = 0;
+  last_ = 0;
+  side_.clear();
 }
 
 float AccordionModel::half(float* hist, int& pos, float x0, float x1) {
@@ -733,8 +747,9 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
   for (int k = 0; k < 128; ++k)
     if (k != (midi & 127) && down_[k]) top = k;
   const int before = kLast || (midi >= top && !chord) ? 0 : vel_;
-  if (!down_[midi & 127]) ++held_;
+  if (!down_[midi & 127] && !sustained_[midi & 127]) ++held_;
   down_[midi & 127] = true;
+  sustained_[midi & 127] = false;
   keyVel_[midi & 127] = velocity;
   if (velocity >= before) {
     vel_ = velocity;
@@ -830,8 +845,14 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
 
 void AccordionPlayer::noteOff(int midi) {
   const int mk = midi & 127;
-  if (down_[mk]) --held_;
+  if (!down_[mk]) return;
   down_[mk] = false;
+  static const bool kHold = knob("PJ_ACC_HOLD", 1) > 0;
+  if (kHold && hold_) {
+    sustained_[mk] = true;
+    return;
+  }
+  --held_;
   if (keyMode_[mk] == 1) {
     m_.releaseStradella(midi, true);
   } else {
@@ -844,6 +865,35 @@ void AccordionPlayer::noteOff(int midi) {
     if (kTrace) std::fprintf(stderr, "bellows %.3f s: rest, at %.3f\n", now_, pos_);
     lastOff_ = now_;
     m_.setArm(0, 0.06);  // the arm rests
+    armX_ = 1;
+    marcatoIn_ = dragLeft_ = -1;
+  } else {
+    easeArm();
+  }
+}
+
+void AccordionPlayer::setHold(bool h) {
+  hold_ = h;
+  static const bool kHold = knob("PJ_ACC_HOLD", 1) > 0;
+  if (!kHold || h) return;
+  bool any = false;
+  for (int mk = 0; mk < 128; ++mk) {
+    if (!sustained_[mk]) continue;
+    sustained_[mk] = false;
+    any = true;
+    if (held_ > 0) --held_;
+    if (keyMode_[mk] == 1) {
+      m_.releaseStradella(mk, true);
+    } else {
+      m_.release(mk);
+      if (keyMode_[mk] == 2) m_.releaseStradella(mk, false, true);
+    }
+    keyMode_[mk] = 0;
+  }
+  if (!any) return;
+  if (held_ == 0) {
+    lastOff_ = now_;
+    m_.setArm(0, 0.06);
     armX_ = 1;
     marcatoIn_ = dragLeft_ = -1;
   } else {
@@ -869,7 +919,7 @@ void AccordionPlayer::easeArm() {
   if (kLast) return;
   int w = 0;
   for (int k = 0; k < 128; ++k)
-    if (down_[k]) w = std::max(w, keyVel_[k]);
+    if (down_[k] || sustained_[k]) w = std::max(w, keyVel_[k]);
   if (w > 0 && w < vel_) {
     vel_ = w;
     m_.setArm(pressure(w), 0.12);
@@ -927,7 +977,8 @@ void AccordionPlayer::render(float* out, int n) {
       static const double kBelVib = knob("PJ_ACC_BELLOWS_VIB", 1.0);
       double vibMul = 1.0;
       if (kBelVib > 0) {
-        vibNow_ += std::min(1.0, dt / 0.15) * (modWheel_ - vibNow_);
+        const double wheel = std::max(modWheel_, flutter_);
+        vibNow_ += std::min(1.0, dt / 0.15) * (wheel - vibNow_);
         if (vibNow_ > 1e-4) {
           vibT_ += dt;
           const double rate = bandoneon_ ? 5.2 : 6.0;

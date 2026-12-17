@@ -425,18 +425,22 @@ void Cymbal::brushFeel() {
 
 void Cymbal::reset() {
   plate_.reset();
+  brush_->rest(0);
   z_ = vz_ = ax_ = wx_ = ay_ = wy_ = 0;
   stickOn_ = false;
   std::fill(bRe_, bRe_ + 6, 0.0f);
   std::fill(bIm_, bIm_ + 6, 0.0f);
   std::fill(wRe_, wRe_ + 3, 0.0f);
   std::fill(wIm_, wIm_ + 3, 0.0f);
-  prev_[0] = prev_[1] = bPrev_ = 0;
+  prev_[0] = prev_[1] = bPrev_ = side_ = 0;
   for (int mic = 0; mic < 2; ++mic) {
     std::fill(clickBuf_[mic], clickBuf_[mic] + kClickLen, 0.0f);
     std::fill(clickZ_[mic], clickZ_[mic] + 3, 0.0f);
     clickHp_[mic] = clickIn_[mic] = 0;
   }
+  clickPos_ = 0;
+  std::fill(group_, group_ + kGroups, 0.0f);
+  std::fill(gPrev_, gPrev_ + kGroups, 0.0f);
   choke_ = 0;
   asleep_ = true;
   quiet_ = 0;
@@ -692,6 +696,11 @@ const float* CymbalModel::takePart(int n, int j) {
 void CymbalModel::resetAir() {
   Tube::resetAir();
   cym_.reset();
+  shelfM_ = shelfS_ = 0;
+  std::fill(gShelf_, gShelf_ + Cymbal::kGroups, 0.0f);
+  last_ = 0;
+  side_.clear();
+  for (auto& p : part_) p.clear();
 }
 
 void CymbalModel::process(float* out, int n) {
@@ -1090,8 +1099,12 @@ void CymbalPlayer::render(float* out, int n) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
     // The hand on the edge: the breath (pressure) grabs it; a choking
-    // note-off holds on until the next stroke.
-    const double want = std::max(std::clamp((breathCtl_ - 0.15) / 0.35, 0.0, 1.0), noteChoke_ > 0 ? 1.0 : 0.0);
+    // note-off holds on until the next stroke. Suppress pressure choke while
+    // actively rolling a suspended cymbal so breathCtl_ swells the roll cleanly
+    // instead of choking it (PJ_SUSP_ROLLNOCHOKE=1; 0: prior).
+    static const bool kNoChoke = knob("PJ_SUSP_ROLLNOCHOKE", 1) > 0;
+    const double pressChoke = (kNoChoke && rolling_) ? 0.0 : std::clamp((breathCtl_ - 0.15) / 0.35, 0.0, 1.0);
+    const double want = std::max(pressChoke, noteChoke_ > 0 ? 1.0 : 0.0);
     choked_ += (want - choked_) * (1 - std::exp(-m / fs_ / 0.01));
     c.choke(choked_ > 1e-3 ? choked_ : 0.0);
     swirl(m / fs_);

@@ -41,6 +41,14 @@ BarsPlayer::BarsPlayer(BarsModel& m) : Performer(m), m_(m) {}
 
 int BarsPlayer::keyOf(int midi) const {
   const int lo = m_.bars().lowMidi(), hi = lo + m_.bars().keys() - 1;
+  // Orchestral tubular bells written in C3..B3 (Berlioz Fantastique chimes, OrchestraReview
+  // Percussion #18): in a conducted ensemble play on the chime tubes an octave up (C4..B4)
+  // rather than the church bell, keeping church bells for solo / -note renders.
+  // (PJ_BELLS_ORCH_OCT: 1 auto in conducted ensemble, 2 always tubes, 0 church bell as before.)
+  static const int kOrchOct = int(knob("PJ_BELLS_ORCH_OCT", 1));
+  if (kOrchOct > 0 && std::strcmp(m_.bars().design().name, "tubular-bells") == 0 &&
+      midi >= 48 && midi < 60 && (kOrchOct >= 2 || (band_ && cued_)))
+    midi += 12;
   while (midi < lo) midi += 12;
   while (midi > hi) midi -= 12;
   return midi - lo;

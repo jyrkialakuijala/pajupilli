@@ -13,6 +13,7 @@
 
 #include "kittune.h"
 #include "knob.h"
+#include "maqam.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -139,7 +140,9 @@ bool melodicTom(const Instrument& inst) { return std::strcmp(inst.name, "melodic
 TomSpec concertTomSpec(int midi) {
   TomSpec s;
   s.frame = true;
-  const double f = 440 * std::exp2((midi - 69) / 12.0) * knob("PJ_MTOM_TUNE", 1.0);
+  // Concert pitch (-pitch HZ) and maqam tuning on melodic-tom (PJ_MTOM_PITCH=1; 0: 440 Hz ET).
+  const double cents = knob("PJ_MTOM_PITCH", 1) > 0 ? keyCents(midi) : 0.0;
+  const double f = 440 * std::exp2((midi - 69 + cents / 100.0) / 12.0) * knob("PJ_MTOM_TUNE", 1.0);
   s.note = f;
   // The size by the note: 12 in. at C3, ~ f^-0.6 (16 in. near G#2, 8 in. near C4), 18 in. the
   // largest, 6 in. the smallest (from about A4 up the 6 in. head is drawn tighter): a roto-tom's
@@ -233,6 +236,7 @@ TomSpec tomSpec(const char* name) {
 
 Tom::Tom(double fs, const TomSpec& spec)
     : s_(tuned(fs, spec)), fs_(fs), dt_(1 / fs), bat_(fs, s_.batter), res_(fs, s_.reso), air_(s_.air) {
+  aC_ = float(std::exp(-2 * kPi * s_.batter.top * dt_));
   brush_.reset(new Brush(fs, bat_, s_.brush, uint32_t(s_.note)));
   for (Stick& s : st_) s.phi.assign(bat_.modes(), 0.0f);
   // The microphones over the batter: each mode of a head by its shape,
@@ -349,6 +353,8 @@ void Tom::stick(double speed, double r, double theta) {
 
 void Tom::throwStick(Stick& s, double speed, double r, double theta) {
   lastSpeed_ = std::fabs(speed);
+  static const bool kVelBright = knob("PJ_TOM_VELBRIGHT", 1) > 0;
+  spClick_ = kVelBright ? float(std::pow(std::clamp(lastSpeed_ / 1.5, 0.15, 4.5), 1.35)) : 1.0f;
   bat_.shape(std::min(r, 0.95) * bat_.radius(), theta, s.phi.data());
   double g = 0;
   for (int k = 0; k < bat_.modes(); ++k) g += double(s.phi[k]) * s.phi[k];
@@ -401,6 +407,8 @@ void Tom::setOutside(float pBatter, float pReso) {
 }
 
 void Tom::reset() {
+  bat_.setDamping(1);
+  if (!s_.frame) res_.setDamping(1);
   bat_.reset();
   res_.reset();
   air_.leak = 0;
@@ -413,8 +421,10 @@ void Tom::reset() {
   brush_->rest(0);
   pOutB_ = pOutR_ = 0;
   prev_[0] = prev_[1] = 0;
-  hpC_ = lastC_ = 0;
+  hpC_ = lastC_ = side_ = 0;
+  lastF_ = 0;
   lastSpeed_ = 1.5;
+  spClick_ = 1.0f;
   quiet_ = 0;
   asleep_ = true;
 }
@@ -503,11 +513,8 @@ float Tom::sample() {
   // once: rho F / (2 pi sigma r)). Under PJ_TOM_VELBRIGHT=1 (OrchestraReview Drums #2),
   // harder stick strokes shorten Hertz contact time (tc ~ v^-1/5) and lift the >2 kHz click
   // share monotonically with velocity (0: constant s_.click as before).
-  static const bool kVelBright = knob("PJ_TOM_VELBRIGHT", 1) > 0;
-  const float spClick = kVelBright ? float(std::pow(std::clamp(lastSpeed_ / 1.5, 0.15, 4.5), 1.35)) : 1.0f;
-  const float Fc = float(s_.click) * spClick * F + float(s_.tss) * brush_->force();
-  const float aC = float(std::exp(-2 * kPi * s_.batter.top * dt_));
-  hpC_ = aC * (hpC_ + Fc - lastC_);
+  const float Fc = float(s_.click) * spClick_ * F + float(s_.tss) * brush_->force();
+  hpC_ = aC_ * (hpC_ + Fc - lastC_);
   lastC_ = Fc;
   const float rMic = float(std::hypot(s_.micX, s_.micZ));
   const float click = -float(kRho / (2 * kPi * s_.batter.sigma * rMic)) * hpC_;
@@ -550,6 +557,8 @@ void TomModel::resetAir() {
   std::fill(delay_.begin(), delay_.end(), 0.0f);
   delayPos_ = 0;
   for (int c = 0; c < 2; ++c) ex_[c][0] = ex_[c][1] = ey_[c][0] = ey_[c][1] = 0;
+  last_ = 0;
+  side_.clear();
 }
 
 const float* TomModel::takeSide(int n) {
@@ -596,6 +605,12 @@ double TomPlayer::brushSpeed(int velocity, double dynamics) {
   static const double ex = knob("PJ_TOM_BEXP", 1.5);
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   return (0.12 + 2.6 * fastPow(v, ex)) * (0.7 + 0.6 * std::clamp(dynamics, 0.0, 1.0));
+}
+
+void TomPlayer::setMute(double x) {
+  static const bool kMute = knob("PJ_TOM_MUTE", 1) > 0;
+  if (!kMute) return;
+  m_.tom().damp(1.0 + 3.5 * std::clamp(x, 0.0, 1.0));
 }
 
 void TomPlayer::noteOn(int midi, int velocity) {
@@ -695,6 +710,16 @@ Tom& MelodicTomModel::drum(int midi) {
 void MelodicTomModel::resetAir() {
   Tube::resetAir();
   for (auto& d : d_) d->reset();
+  bent_.assign(d_.size(), 1.0);
+  last_ = 0;
+  side_.clear();
+}
+
+void MelodicTomModel::setMute(double x) {
+  static const bool kMute = knob("PJ_TOM_MUTE", 1) > 0;
+  if (!kMute) return;
+  const double d = 1.0 + 3.5 * std::clamp(x, 0.0, 1.0);
+  for (auto& drum : d_) drum->damp(d);
 }
 
 bool MelodicTomModel::asleep() const {
@@ -729,6 +754,8 @@ float MelodicTomModel::sample() {
 }
 
 MelodicTomPlayer::MelodicTomPlayer(MelodicTomModel& m) : Performer(m), m_(m) {}
+
+void MelodicTomPlayer::setMute(double x) { m_.setMute(x); }
 
 void MelodicTomPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);

@@ -132,6 +132,7 @@ class Horn : public Tube {
   static constexpr int kNlRing = 256, kNlLook = 48;
   int nlCell_ = -1;
   double nlK_ = 0, nlK0_ = 0, nlD0_ = 0, nlGain_ = 0, nlPrev_ = 0, nlPrev2_ = 0, nlLpA_ = 1, nlLpB_ = 1, nlLp1_ = 0, nlLp2_ = 0;
+  double nlEnv_ = 0, nlEnvA_ = 0, nlTubaBoost_ = 0;
   float nlVal_[kNlRing] = {};
   double nlT_[kNlRing] = {};
   long nlIn_ = 0, nlOut_ = 0;
@@ -155,7 +156,7 @@ class Horn : public Tube {
   Biquad muteHp_, mutePk_, voice_[2];
   int voiceN_ = 0;
   double muteTarget_ = 0, muteNow_ = 0, muteAlpha_ = 1;
-  bool muteIsHorn_ = false, muteIsHarmon_ = false;
+  bool muteIsHorn_ = false, muteIsHarmon_ = false, muteFfEdge_ = false;
 };
 
 }  // namespace pajupilli

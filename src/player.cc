@@ -15,6 +15,7 @@
 #include "heldaim.h"
 #include "longnote.h"
 #include "maqam.h"
+#include "organ.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -159,10 +160,16 @@ void Player::noteOn(int midi, int velocity) {
   if (!ownFresh_) own_.on = false;
   ownFresh_ = false;
   pressKey(midi);
-  // (a tin whistle's repeated note, its air still on: a cut. Another note: its own attack, as before.)
+  // (a tin whistle's repeated note, its air still on: a cut; under PJ_WHISTLE_CUT_CHANGE=1,
+  // OrchestraReview Saxophones/Flutes #5, accented/strong-beat steps between different notes in a
+  // connected whistle line also take a crisp upper-finger cut, 0: repeated notes only.)
   // (the shakuhachi's: an atari, a finger struck on the note's first vent; Ro, all closed, has none: its breath alone)
-  const bool cut = cutWait_ > 0 && midi == note_ && blowing_ &&
-                   (shaku_ ? std::strpbrk(info(midi)->holes, "oh") != nullptr : info(midi)->holes[0] != 'o');  // (not over the open C#)
+  static const bool kCutChange = knob("PJ_WHISTLE_CUT_CHANGE", 1) > 0;
+  const bool whistleChangeCut = kCutChange && whistle_ && cutWait_ > 0 && midi != note_ && blowing_ &&
+                                info(midi)->holes[0] != 'o' && ((cued_ && cue_.v[kCueAccent] >= 0.35f) || velocity >= 88);
+  const bool cut = (cutWait_ > 0 && midi == note_ && blowing_ &&
+                    (shaku_ ? std::strpbrk(info(midi)->holes, "oh") != nullptr : info(midi)->holes[0] != 'o')) ||
+                   whistleChangeCut;  // (not over the open C#)
   cutWait_ = 0;
   const bool legato = note_ >= 0 && blowing_ && (stackTop_ > 1 || hold_);
   const Articulation art = articulate(midi, velocity, legato);
@@ -369,6 +376,7 @@ void Player::noteOn(int midi, int velocity) {
   // the bottom hand's notes, else the finger two above the last closed hole, the top one over B; none
   // over the open C# (it is tongued: as the players do, a "tip" of the tongue). 20-35 ms, the finger
   // quick. (The whistle players' cuts: Larsen, The Essential Guide to Irish Flute and Tin Whistle.)
+  rollStage_ = 0;
   if (cut) {
     const char* holes = info(midi)->holes;
     int k = 0;
@@ -391,6 +399,30 @@ void Player::noteOn(int midi, int velocity) {
       leadHoles_ = holes;
       leadSpeed_ = 2.0;
       leadLeft_ = 0.02 + 0.015 * cutRng_.unit();
+    }
+  } else if (whistle_ && !shaku_ && cued_ && cue_.v[kCueOwnLen] >= 0.30f) {
+    // Traditional Irish whistle long roll on held notes in a reel/jig (PJ_WHISTLE_ROLL=1, OrchestraReview
+    // Saxophones #5; 2 forces every eligible note, 0 disables): brief upper cut (~22 ms) followed by a
+    // brief lower finger strike/tap (~22 ms) inside the sustained note.
+    static const int kRoll = int(knob("PJ_WHISTLE_ROLL", 1));
+    if (kRoll > 0) {
+      const char* holes = info(midi)->holes;
+      int k = 0;
+      while (k < kHoles && holes[k] && holes[k] != 'o') ++k;
+      if (k > 0 && k < 6 && holes[k] == 'o' && (kRoll >= 2 || cutRng_.unit() < 0.65)) {
+        const int lift = k >= 4 ? 2 : std::max(0, k - 2);
+        std::strncpy(rollCutHoles_, holes, kHoles);
+        rollCutHoles_[kHoles] = '\0';
+        rollCutHoles_[lift] = 'o';
+        std::strncpy(rollTapHoles_, holes, kHoles);
+        rollTapHoles_[kHoles] = '\0';
+        rollTapHoles_[k] = 'x';
+        rollBaseHoles_ = holes;
+        const double len = std::min(double(cue_.v[kCueOwnLen]), 0.9);
+        rollAt_ = std::clamp(0.32 * len, 0.085, 0.24);
+        rollStep_ = std::clamp(0.28 * len, 0.075, 0.20);
+        rollStage_ = 1;
+      }
     }
   }
 }
@@ -489,7 +521,15 @@ void Player::setHold(bool h) {
 const char* Player::holesFor(int midi) {
   trillCover_ = 1;
   onTrillKey_ = false;
-  if (!trill_ || midi == trillBase_) return info(midi)->holes;
+  if (!trill_ || midi == trillBase_) {
+    // (PJ_FLUTE_HARMONIC=1, OrchestraReview Flute/Clarinet #13: play upper-register flute notes
+    // on the low-octave fundamental fingering overblown onto harmonic 2 for veiled orchestral
+    // harmonic timbre; 0: normal fingerings bit-for-bit.)
+    static const bool kHarm = knob("PJ_FLUTE_HARMONIC", 0) > 0;
+    if (kHarm && inst_.kind == Kind::kFlute && !pipes_ && midi - 12 >= inst_.lo + inst_.transpose && info(midi - 12))
+      return info(midi - 12)->holes;
+    return info(midi)->holes;
+  }
   onTrillKey_ = true;
   trillClock_ = 0;
   heldTold_ = false;
@@ -757,6 +797,26 @@ void Player::render(float* out, int n) {
       }
     }
     if (leadLeft_ > 0 && (leadLeft_ -= bdt) <= 0) flute_.setHoles(leadHoles_, leadSpeed_);
+    if (rollStage_ > 0 && blowing_ && note_ >= 0 && rollBaseHoles_) {
+      if ((rollAt_ -= bdt) <= 0) {
+        if (rollStage_ == 1) {
+          flute_.setHoles(rollCutHoles_, 2.0);
+          leadHoles_ = rollBaseHoles_;
+          leadSpeed_ = 2.0;
+          leadLeft_ = 0.022;
+          rollAt_ = rollStep_;
+          rollStage_ = 2;
+        } else {
+          flute_.setHoles(rollTapHoles_, 2.0);
+          leadHoles_ = rollBaseHoles_;
+          leadSpeed_ = 2.0;
+          leadLeft_ = 0.022;
+          rollStage_ = 0;
+        }
+      }
+    } else if (!blowing_) {
+      rollStage_ = 0;
+    }
     if (gliding()) glideEar();
     double lipTarget = trillCover_;
     const bool trillEar = onTrillKey_ && trill_;
@@ -940,6 +1000,16 @@ void Player::render(float* out, int n) {
         e.breathColour = std::clamp(2.0 * (dyn - 0.5), -1.0, 1.0);
       e.noise = breath_ * noiseCtl_ * inst_.noise * (0.4 + 1.7 * air) * (mura > 0 ? fastPow(10.0, mura / 20) : 1.0);
       if (blowing_) lungTarget = 0.8 * f * std::exp(kDynP_ * (dyn - 0.5)) * pressTrim[en] * kP_ * pressScale_ * (1 + kKickP_ * regKick_);
+      // (PJ_FLUTE_WHISTLE, OrchestraReview Flute/Clarinet #13: 1 forces contemporary whistle-tone
+      // voicing on transverse flutes — low jet speed, centred pure fundamental, gentle air halo;
+      // 0: normal flute bit-for-bit.)
+      static const bool kWhistle = knob("PJ_FLUTE_WHISTLE", 0) > 0;
+      if (kWhistle && inst_.kind == Kind::kFlute && !pipes_) {
+        lungTarget *= 0.48;
+        e.y0 *= 0.35;
+        e.agcSwing = 0.45;
+        e.noise *= 1.6;
+      }
       if (blowing_ && sinceSlur_ < 2) lungTarget *= std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_));
       lungTarget *= 1 - kPanEndP_ * endAir_;  // (a phrase's end: a lower breath through the wider lips)
       if (pipes_ && bend_ > 0) lungTarget *= std::exp(kTiltBreath * bend_);
@@ -1131,7 +1201,19 @@ void Player::render(float* out, int n) {
         const SongClock& sc = SongClock::get();
         const double leadC = kLeadCents > 0 && sc.playing && sc.tonic >= 0 && !tunedToMaqam() &&
                              std::fabs(earCents_) < 0.5 && ((note_ - sc.tonic) % 12 + 12) % 12 == 11 ? kLeadCents : 0.0;
-        listen(out + i, m, ear_ && (!fl || flattNear_ < 0.05) ? earCorr_ : none, earCents_ + ownCents[note_] + leadC, earClock_, flute_.duct() ? 150 : 116,
+        // Baroque traverso Kirnberger III unequal temperament & historical A4 (OrchestraReview
+        // Flute/Clarinet p.625): PJ_BAROQUE_FLUTE_TEMP=1 applies Kirnberger III during -play
+        // (2: always; 0: 12-TET); PJ_BAROQUE_FLUTE_A4 (e.g. 415 or 392; 0: built A440) tracks the
+        // physically scaled bore pitch.
+        double bfC = 0.0;
+        if (std::strcmp(inst_.name, "baroque-flute") == 0) {
+          static const int kBfTemp = int(knob("PJ_BAROQUE_FLUTE_TEMP", 1));
+          if (kBfTemp > 0 && (kBfTemp >= 2 || sc.playing) && !tunedToMaqam() && std::fabs(earCents_) < 0.5)
+            bfC += temperamentCentsOf(kKirnberger3, note_);
+          static const double kBfA4 = knob("PJ_BAROQUE_FLUTE_A4", 0.0);
+          if (kBfA4 > 350.0 && kBfA4 < 500.0) bfC += 1200.0 * std::log2(kBfA4 / 440.0);
+        }
+        listen(out + i, m, ear_ && (!fl || flattNear_ < 0.05) ? earCorr_ : none, earCents_ + ownCents[note_] + leadC + bfC, earClock_, flute_.duct() ? 150 : 116,
                kTrillTune_);
         if (shading && earCorr_ < was) earCorr_ = was;
         // (and a soft note's flatness, to PJ_REC_FLAT_OK cents, left as it is: a recorder's piano sits a little low,

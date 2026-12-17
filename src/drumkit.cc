@@ -42,7 +42,7 @@ void liveKit(Kit* kit, int* program) {
   const char* k = std::getenv("PJ_KIT");
   if (!k || !*k) return;
   static const struct { const char* name; int program; } kNames[] = {
-      {"standard", 0}, {"sticks", 0}, {"room", 8}, {"power", 16}, {"electronic", 24}, {"analog", 25}, {"jazz", 32}, {"brush", 40}, {"orchestra", 48}};
+      {"standard", 0}, {"sticks", 0}, {"room", 8}, {"power", 16}, {"electronic", 24}, {"analog", 25}, {"tr909", 26}, {"techno", 26}, {"jazz", 32}, {"brush", 40}, {"orchestra", 48}};
   int p = -1;
   for (const auto& n : kNames)
     if (std::strcmp(k, n.name) == 0) p = n.program;
@@ -99,9 +99,11 @@ Drum drumFor(int k, Kit kit, bool gs, int program) {
       if (s.key == k) return {s.inst, s.note};
     if (k < 13) return {nullptr, -1};
   }
+  // GS Program 26 TR-909 kit (PJ_TR909_KIT=1, OrchestraReview Drums #12; 0 routes program 26 to analog-kit as before).
+  static const bool kTr909 = knob("PJ_TR909_KIT", 1) > 0;
   if ((program == 24 || program == 25 || program == 26) && drumMachineKey(program >= 25, k))
-    return {program >= 25 ? "analog-kit" : "electronic-kit", k};
-  if (program == 24 || program == 25) kit = Kit::kStandard;
+    return {program == 26 && kTr909 ? "tr-909" : program >= 25 ? "analog-kit" : "electronic-kit", k};
+  if (program == 24 || program == 25 || program == 26) kit = Kit::kStandard;
   if (orchestraKit(program)) {
     if (k >= 41 && k <= 53) return {"timpani", k};
     if (k >= 27 && k <= 29) return {"hi-hat", k == 27 ? 42 : k == 28 ? 44 : 46};
@@ -893,7 +895,7 @@ int drumVelocity(int gmKey, Kit kit, int velocity, int program, bool gs) {
     int rk = 0;
     if (const int j = lowKeyRow(gmKey, kit, gs, program, &rk); j >= 0) return s.map[kitIndex(drumKitNow())][rk][j][std::min(velocity, 127)];
   }
-  if ((program == 24 || program == 25) && drumMachineKey(program == 25, gmKey)) return velocity;  // (a machine's own accent and level)
+  if ((program == 24 || program == 25 || program == 26) && drumMachineKey(program >= 25, gmKey)) return velocity;  // (a machine's own accent and level)
   if (orchestraKit(program) && gs && gmKey == 25) gmKey = 38;  // (GS/GM2 concert snare roll: as the snare's key)
   if (orchestraKit(program) && gmKey >= 27 && gmKey <= 59) {
     if (gmKey >= 41 && gmKey <= 53) return velocity;  // (the timpani: a General MIDI program's own level)

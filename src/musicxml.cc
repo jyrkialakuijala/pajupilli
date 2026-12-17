@@ -466,7 +466,7 @@ static bool oneOf(const std::string& w, std::initializer_list<const char*> l) {
 // softer), a gradual hastening (x > 1, "accel.", "stringendo", "string.", "en pressant"), back to the tempo ("a
 // tempo", "im Tempo", "au mouvement"; to the first: "Tempo I", "Tempo primo", "come prima", "Erstes Tempo", "1er
 // mouvement"); and louder or softer ("cresc.", "dim.", "decresc.").
-struct WordsSay { double gradual = 0; bool aTempo = false, primo = false, mezza = false; int dyn = 0, pizz = 0, sord = 0; };
+struct WordsSay { double gradual = 0; bool aTempo = false, primo = false, mezza = false, dolce = false, marcato = false; int dyn = 0, pizz = 0, sord = 0; };
 static WordsSay wordsSay(const std::vector<Word>& t) {
   WordsSay r;
   for (size_t i = 0; i < t.size(); ++i) {
@@ -488,6 +488,8 @@ static WordsSay wordsSay(const std::vector<Word>& t) {
       r.sord = 1;
     else if (w == "open" && t.size() == 1) r.sord = -1;
     if (oneOf(w, {"mezza", "sotto"}) && next == "voce") r.mezza = true;
+    if (oneOf(w, {"dolce", "dolcissimo", "cantabile", "espressivo"})) r.dolce = true;
+    if (oneOf(w, {"marcato", "pesante", "marcatissimo"})) r.marcato = true;
     if (oneOf(w, {"cresc", "crescendo", "cres", "crescend"})) r.dyn = 1;
     else if (oneOf(w, {"dim", "dimin", "diminuendo", "decresc", "decrescendo", "decr", "descresc"})) r.dyn = -1;
     if ((w == "tempo" && oneOf(next, {"i", "1", "primo", "1o", "io"})) || (oneOf(w, {"1o", "1mo", "primo"}) && next == "tempo") || (w == "come" && next == "prima") ||
@@ -1127,6 +1129,14 @@ bool musicXmlToMidi(const std::string& path, std::vector<uint8_t>* smf, std::str
                     }
                     if (say.mezza && !dynGiven) {
                       dyn[pi].push_back({q, 52, 0, 0});
+                      dynGiven = true;
+                      ++mezzaMarks;
+                    } else if (say.dolce && !dynGiven) {
+                      dyn[pi].push_back({q, 58, 0, 0});
+                      dynGiven = true;
+                      ++mezzaMarks;
+                    } else if (say.marcato && !dynGiven) {
+                      dyn[pi].push_back({q, 96, 0, 0});
                       dynGiven = true;
                       ++mezzaMarks;
                     }

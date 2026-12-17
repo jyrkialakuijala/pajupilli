@@ -131,7 +131,8 @@ class AccordionPlayer : public Performer {
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   void render(float* out, int n) override;
-  void setHold(bool) override {}  // (no sustain pedal)
+  // Sustain pedal (CC 64, PJ_ACC_HOLD=1): holds released keys open until pedal lifts; 0: no-op.
+  void setHold(bool h) override;
   void seed(unsigned s) override {
     rng_.reseed((uint64_t(4242) << 32) | s);  // (kept: src/rng.h)
     vib_.seed(s);
@@ -151,6 +152,7 @@ class AccordionPlayer : public Performer {
   AccordionModel& m_;
   bool bandoneon_;
   bool down_[128] = {};
+  bool sustained_[128] = {};
   uint8_t keyMode_[128] = {};  // 0 normal manual, 1 Stradella chord button, 2 Stradella bass (+ counterbass punch)
   int held_ = 0;
   int vel_ = 80;

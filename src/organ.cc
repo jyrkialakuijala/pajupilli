@@ -1516,6 +1516,21 @@ void OrganModel::writePitchLog() const {
 // pipes sharper), placed on its division's divided chest (the C side in the
 // left enclosure, the C# side in the right, the biggest at the outer ends;
 // the big basses offset or in the façade). Calibrated afterwards.
+// Historical/disposition concert pitch (PJ_ORGAN_PITCH: 0/auto = 440 Hz default; "baroque"/415,
+// "chorton"/465, "schnitger"/489, or explicit Hz in 380..500; OrchestraReview Keyboards #9).
+static double organA4() {
+  static const double kA4 = [] {
+    const char* s = std::getenv("PJ_ORGAN_PITCH");
+    if (!s || !*s || std::strcmp(s, "auto") == 0) return 440.0;
+    if (std::strcmp(s, "baroque") == 0 || std::strcmp(s, "cammerton") == 0) return 415.0;
+    if (std::strcmp(s, "chorton") == 0) return 465.0;
+    if (std::strcmp(s, "schnitger") == 0) return 489.0;
+    const double v = std::atof(s);
+    return (v >= 380.0 && v <= 500.0) ? v : 440.0;
+  }();
+  return kA4;
+}
+
 void OrganModel::addRank(int stop) {
   const Stop& st = kStops[stop];
   const double fs = fs_;
@@ -1551,8 +1566,9 @@ void OrganModel::addRank(int stop) {
     const double r = st.ratio > 0 ? st.ratio : st.comp[std::clamp((m - 36) / 12, 0, 4)];
     return st.breakKey && m >= st.breakKey ? r / 2 : r;
   };
+  const double a4 = organA4();
   for (int m = lo; m <= hi; ++m) {
-    const double hz = 440 * std::exp2((m - 69) / 12.0) * ratio(m);
+    const double hz = a4 * std::exp2((m - 69) / 12.0) * ratio(m);
     (offset(hz) ? nOff : nChest)[(m - lo) % 2]++;
   }
   int iChest[2] = {0, 0}, iOff[2] = {0, 0};
@@ -1567,7 +1583,7 @@ void OrganModel::addRank(int stop) {
     // (the céleste's offset and the pipes' and ranks' life x every unison's PJ_DETUNE: src/detune.h)
     const double dA = detuneAll();
     const double cents = warmCents + dA * (st.cents + kDetune * rng.uniform()) + temperamentCents(m);
-    const double hz = 440 * std::exp2((m - 69) / 12.0 + cents / 1200) * ratio(m) + dA * (rankHz * kRankHz + kPipeHz * rng.uniform());
+    const double hz = a4 * std::exp2((m - 69) / 12.0 + cents / 1200) * ratio(m) + dA * (rankHz * kRankHz + kPipeHz * rng.uniform());
     Pipe pp;
     // (the smallest pipes run oversampled: their jet's travel a few samples
     // at 48 kHz, too coarse for them to lock)
@@ -1594,6 +1610,15 @@ void OrganModel::addRank(int stop) {
     } else {
       {
       PipeVoicing v = voicing(st.fam, hz, voiceOf(st.token));
+      // (a compound stop's ranks, the Mixtur's, the Cymbel's, the Sesquialtera's (ratio 0, by the key's octave):
+      // 3-5 small pipes speak at every key, each with the treble's puff the owner set on single notes; in the
+      // Toccata's pleno the Mixtur's puff stood at -18 dB of its tone in 2-6 kHz (-17 Janakkala's), the 2'
+      // -23, the 8' -37: the owner heard "some register huffing and puffing about 8 dB too loud" (2026-12-17).
+      // PJ_ORGAN_MIXTURE_PUFF_DB, -8; 0: as before.)
+      if (st.ratio <= 0) {
+        static const double kMixPuff = fastPow(10.0, knob("PJ_ORGAN_MIXTURE_PUFF_DB", -8) / 20);
+        v.puff *= kMixPuff;
+      }
       if (pedal) {  // (the pedal's pipes in their towers, behind walls: their breath and puff dark and softer)
         v.noiseLp = knob("PJ_PEDAL_NOISELP", 800);
         v.breath *= 0.5;
@@ -2092,7 +2117,11 @@ void OrganModel::closeOn(int division, int midi) {
   refreshKeys();
 }
 
-void setOrganDisposition(int d) { gDisposition = d; }
+void setOrganDisposition(int d) {
+  gDisposition = d;
+  if (d == 1 || std::fabs(organA4() - 440.0) > 0.1)
+    std::fprintf(stderr, "  (organ: %s, a' = %.1f Hz)\n", organDispositionName(), organA4());
+}
 int organDisposition() { return gDisposition; }
 void setOrganTemperament(OrganTemperament t) { gTemperament = t; }
 double temperamentCentsOf(OrganTemperament t, int midi) { return temperamentOf(t, midi); }
@@ -2230,8 +2259,8 @@ void OrganModel::setTremulants() {
   static const double kWholeLoad = knob("PJ_TREM_WHOLELOAD", 1.22);
   wind_.setTremWhole(tremAll_, (tremRateSw_ > 0 ? tremRateSw_ : kRate) * (tremAll_ ? kWholeLoad : 1.0), kDepth * g);
   if (tremAll_) return;
-  wind_.setTremulant(kSW, tremSw_, tremRateSw_ > 0 ? tremRateSw_ : kRate, kDepth * g);
-  wind_.setTremulant(kPos, tremPos_, tremRatePos_ > 0 ? tremRatePos_ : kRate * 1.05, kDepth * 0.7 * g);
+  wind_.setTremulant(kSW, tremSw_ || modTrem_, tremRateSw_ > 0 ? tremRateSw_ : kRate, kDepth * g);
+  wind_.setTremulant(kPos, tremPos_ || modTrem_, tremRatePos_ > 0 ? tremRatePos_ : kRate * 1.05, kDepth * 0.7 * g);
 }
 
 // A flue pipe about to speak, silent until now: its modes set vibrating as
@@ -2461,10 +2490,33 @@ void OrganModel::resetAir() {
   for (Pipe& p : pipes_) {
     p.p.reset();
     p.y = 0;
+    if (p.decOn) {
+      p.dec.reset();
+      p.decTop.reset();
+      p.decPuff.reset();
+      p.decClear = true;
+    }
+    p.caseLp = p.caseLp2 = 0;
+    p.speech.z1 = p.speech.z2 = p.speech.tiltLp = p.speech.darkLp = p.speech.e = 0;
+    p.speech.was = false;
+    p.speech.hold = 0;
   }
   for (Enclosure& e : enc_) e.reset();
+  wind_.reset();
+  for (Mic& mc : mic_) {
+    mc.lo1 = mc.lo2 = 0;
+    std::fill(std::begin(mc.ringL), std::end(mc.ringL), 0.0f);
+    std::fill(std::begin(mc.ringR), std::end(mc.ringR), 0.0f);
+  }
+  eLo1_[0] = eLo1_[1] = eLo2_[0] = eLo2_[1] = 0;
   if (paths_) nave_.reset();
   if (naveOn_) late_.reset();
+  earlyL_.clear();
+  earlyR_.clear();
+  lateL_.clear();
+  lateR_.clear();
+  side_.clear();
+  last_ = 0;
   blockPos_ = kBlock;
 }
 
@@ -2934,7 +2986,7 @@ void OrganModel::justSolve() {
   if (kSpectral)
     for (int i = 0; i < n; ++i) {
       const int m = note[i];
-      const double keyHz = 440 * std::exp2((m - 69) / 12.0);
+      const double keyHz = organA4() * std::exp2((m - 69) / 12.0);
       auto addPipe = [&](const Pipe& pp) {
         if (!pp.keyed) return;
         for (int q = 0; q < int(pp.spectrum.size()); ++q) {
@@ -3425,6 +3477,9 @@ void OrganPlayer::render(float* out, int n) {
   } else {
     m_.setSwell(std::clamp(1.5 * (dyn_ + breathCtl_), 0.03, 1.0));
   }
+  // MIDI CC 1 / mod wheel engages the Swell/Positiv tremulant from 0.5 up (PJ_ORGAN_MODTREM=1; 0: off).
+  static const bool kModTrem = knob("PJ_ORGAN_MODTREM", 1) > 0;
+  if (kModTrem) m_.setModTrem(std::max(modWheel_, flutter_) >= 0.5);
   constexpr int kBlock = 16;
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);

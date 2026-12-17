@@ -208,7 +208,13 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
           t.late = std::strcmp(d.inst, "contrabass") == 0;
           t.habit = 0.004 * (i / 2) + 0.005 * share_->rng.sym();
           share_->seats.push_back(t);
-          members.push_back(Member{in, share_->cals.back().get()});
+          // Section contrabasses seated centre-right behind the cellos (PJ_STRSECT_BASS_SEAT=1, OrchestraReview
+          // Cello/Bass #1): seating them at x = +4.7..+5.6 m outside the +-1 m mic pair created a 1.73 m path
+          // difference (lambda/2 at 99 Hz), putting 30-120 Hz in anti-phase (-0.63 correlation); +0.90..+1.80 m
+          // keeps right-side imaging while restoring > +0.5 low-band correlation and mono sum. 0 restores prior.
+          Member mem{in, share_->cals.back().get()};
+          if (t.late && knob("PJ_STRSECT_BASS_SEAT", 1) > 0) mem.x = 0.90 + 0.45 * i;
+          members.push_back(mem);
         }
       }
       share_->ens.reset(new Ensemble(members, false, room));
@@ -253,7 +259,9 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
       // a habit of its own, up to 5 ms early or late)
       const double habit = 0.004 * (i / 2) + 0.005 * srng_.sym();
       sp_.push_back({int(members.size()), sec, -1, -1, 0.0, 64, std::strcmp(d.inst, "contrabass") == 0, habit});
-      members.push_back(Member{in, kidCals_.back().get()});
+      Member mem{in, kidCals_.back().get()};
+      if (std::strcmp(d.inst, "contrabass") == 0 && knob("PJ_STRSECT_BASS_SEAT", 1) > 0) mem.x = 0.90 + 0.45 * i;
+      members.push_back(mem);
     }
   }
   Section s;

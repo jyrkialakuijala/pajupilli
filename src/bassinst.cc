@@ -102,12 +102,16 @@ extern const Instrument kPlucked[] = {
     // The viola (research/viola.md): the cello's construction with a viola's strings, body and
     // bridge, C3 .. E6 stopped, harmonics to E7.
     {"viola", 0, 48, 100, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kBassDesign, "viola"},
+    // The built 410 mm classical/orchestral viola body (A0 ~225 Hz, B1 ~356/427 Hz; OrchestraReview Violin/Viola #6).
+    {"classical-viola", 0, 48, 100, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kBassDesign, "viola"},
     // The violin (research/viola.md, Toward the violin): the viola's construction at its size, G3 ..
     // C7 stopped, harmonics to A7.
     {"violin", 0, 55, 105, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kBassDesign, "violin"},
     // The fiddle (Violin.md, Step 2): the violin with a fiddler's setup, steel strings and a flatter
     // bridge. (Was STK's bowed waveguide, now -inst fiddle-waveguide: src/modalinst.cc.)
     {"fiddle", 0, 55, 105, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kBassDesign, "fiddle"},
+    // The Transylvanian flat-bridge kontra (OrchestraReview Violin & viola #13): crisp 3-string chords.
+    {"kontra", 0, 55, 105, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kBassDesign, "fiddle"},
     // The concert grand (src/piano.cc, src/pianoinst.cc): A0 .. C8.
     {"grand-piano", 0, 21, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "piano"},
     // The bright piano (General MIDI 2): a semi-concert grand, the 229 cm grand (src/brightgrand.cc).
@@ -233,6 +237,8 @@ extern const Instrument kPlucked[] = {
     {"harp", 0, 21, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "harp"},
     // The triangle and the cowbell (src/metalperc.cc): General MIDI's drum keys 80, 81 and 56.
     {"triangle", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    {"small-triangle", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    {"large-triangle", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"cowbell", 0, 36, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The guiro, cuica, vibraslap and whistle (src/scrapers.cc): General MIDI's drum keys 73/74, 78/79, 58, 71/72 (the pea whistle).
     {"charrasca", 0, 73, 76, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
@@ -247,8 +253,9 @@ extern const Instrument kPlucked[] = {
     {"timbale", 0, 65, 66, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The small sounds below 35 (src/percextras.cc; research/gm2_extras.md).
     {"perc-extras", 0, 20, 34, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
-    // The drum machines (src/drummachine.cc): GS's TR-808 set (program 25) and Electronic set (24), each one voice.
+    // The drum machines (src/drummachine.cc): GS's TR-808 (25), TR-909 (26) and Electronic (24), each one voice.
     {"analog-kit", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    {"tr-909", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"electronic-kit", 0, 36, 52, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The hand clap, claves and wood blocks, surdo, bell tree (src/clap.cc, woodperc.cc, surdo.cc,
     // belltree.cc; research/clap_claves_surdo.md): General MIDI's 39, 75 .. 77; GM2's 86/87, 84.
@@ -295,15 +302,17 @@ extern const int kNumPlucked = sizeof(kPlucked) / sizeof(kPlucked[0]);
 
 bool bowedBass(const Instrument& inst) {
   return std::strcmp(inst.name, "contrabass") == 0 || std::strcmp(inst.name, "cello") == 0 ||
-         std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0 ||
-         std::strcmp(inst.name, "fiddle") == 0;
+         std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "classical-viola") == 0 ||
+         std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0 ||
+         std::strcmp(inst.name, "kontra") == 0;
 }
 
 static const BassSpec& specOf(const Instrument& inst) {
   return std::strcmp(inst.name, "cello") == 0    ? kCelloSpec
-         : std::strcmp(inst.name, "viola") == 0  ? kViolaSpec
+         : std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "classical-viola") == 0 ? kViolaSpec
          : std::strcmp(inst.name, "violin") == 0 ? kViolinSpec
          : std::strcmp(inst.name, "fiddle") == 0 ? kFiddleSpec
+         : std::strcmp(inst.name, "kontra") == 0 ? kKontraSpec
                                                  : kDoubleBassSpec;
 }
 
@@ -323,7 +332,7 @@ StopHand stopHand(const char* inst) {
   h.top = sp.top;
   h.length = sp.strings[0].length;
   const std::string n = inst;
-  h.reach = n == "viola" ? 0.12 : n == "cello" ? 0.135 : n == "contrabass" || n == "double-bass" ? 0.13 : 0.11;
+  h.reach = n == "viola" || n == "classical-viola" ? 0.12 : n == "cello" ? 0.135 : n == "contrabass" || n == "double-bass" ? 0.13 : 0.11;
   if (!bowedBass(in) && n != "double-bass") h = StopHand();  // (another instrument: a violin's)
   return h;
 }
@@ -341,7 +350,9 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   //     its top up and tilted some 30 degrees towards the listener, the treble side nearer them.
   static const float kStanding[9] = {-1, 0, 0, 0, 0, -1, 0, 1, 0};
   static const float kUnderChin[9] = {0, 0.866f, -0.5f, -1, 0, 0, 0, 0.5f, 0.866f};
-  const bool chin = std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0;
+  const bool chin = std::strcmp(inst.name, "viola") == 0 || std::strcmp(inst.name, "classical-viola") == 0 ||
+                    std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0 ||
+                    std::strcmp(inst.name, "kontra") == 0;
   std::copy_n(chin ? kUnderChin : kStanding, 9, axes_);
   // How the player moves it (turnStep; PJ_STRINGS_MOVE scales it, 0: held still; degrees and seconds):
   //   - the body's slow sway, about the vertical (sd, its time), and nod, the scroll up and down;
@@ -386,7 +397,8 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   }
   bShare_ = float(knob("PJ_BODY_BEAM", 1.0));  // (the beam kept straight ahead, PJ_BODY_BEAM_KEEP: heard better, 2026-12-07)
   if (bShare_ > 0) {
-    const double f1 = std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0 ? 1500
+    const double f1 = std::strcmp(inst.name, "violin") == 0 || std::strcmp(inst.name, "fiddle") == 0 ||
+                              std::strcmp(inst.name, "kontra") == 0 ? 1500
                       : std::strcmp(inst.name, "viola") == 0                                         ? 1200
                       : cello                                                                        ? 700
                                                                                                      : 450;
@@ -399,21 +411,28 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
     }
     for (int k = 0; k < 3; ++k) beam_[2 + k] = axes_[6 + k];
   }
+  if (std::strcmp(inst.name, "classical-viola") == 0) bass_.restoreBuiltViola();
   // (tests: PJ_SEAT n: this instrument built as a section's n-th, Bass::vary)
   static const int kSeat = int(knob("PJ_SEAT", 0));
   if (kSeat > 0) bass_.vary(unsigned(kSeat));
   // The plucked double bass's strings by era (PJ_BASS_STRINGS: auto, gut, steel): in pop/rock/R&B
   // (ampedPiece or popPiece) post-1970 rope-core steel strings (steelBassStrings(), longer E1 sustain
-  // and brighter upper partials); in classic jazz/acoustic/solo, gut strings (jazzGutStrings();
+  // and brighter upper partials) with bridge-piezo pickup blend (PJ_BASS_ERA_PICKUP=1, OrchestraReview
+  // Guitars #4); in classic jazz/acoustic/solo, gut strings (jazzGutStrings();
   // PJ_BASS_GUTPHYS 0: the guessed set it shares with the bowed contrabass).
   static const bool kGutPhys = knob("PJ_BASS_GUTPHYS", 1) > 0;
+  static const bool kEraPickup = knob("PJ_BASS_ERA_PICKUP", 1) > 0;
   if (!bowed_ && &bass_.spec() == &kDoubleBassSpec) {
     const char* bs = std::getenv("PJ_BASS_STRINGS");
     const bool forceSteel = bs && std::strcmp(bs, "steel") == 0;
     const bool forceGut = bs && std::strcmp(bs, "gut") == 0;
     const bool useSteel = forceSteel || (!forceGut && (!bs || std::strcmp(bs, "auto") == 0) && (ampedPiece() || popPiece()));
-    if (useSteel) bass_.restring(steelBassStrings(), true);
-    else if (kGutPhys) bass_.restring(jazzGutStrings(), true);
+    if (useSteel) {
+      bass_.restring(steelBassStrings(), true);
+      if (kEraPickup) bass_.setMics(knob("PJ_BASS_STEEL_FAR", 0.40), knob("PJ_BASS_STEEL_HOLE", 0.15), knob("PJ_BASS_STEEL_PICKUP", 0.45));
+    } else if (kGutPhys) {
+      bass_.restring(jazzGutStrings(), true);
+    }
   }
   // A Baroque piece's violin, viola and cello on gut (src/bass.cc baroqueGutStrings; the director's era, pieceEra).
   // PJ_GUT_STRINGS: -1 by the era, 0 never, 1 always.
@@ -428,6 +447,9 @@ void BassModel::resetAir() {
   // (the felt bank's correction and the beam's crossovers: a NaN kept there reset the voice at every block, no sound)
   std::memset(eqS_, 0, sizeof eqS_);
   bs_[0] = bs_[1] = 0;
+  last_ = 0;
+  side_.clear();
+  for (auto& d : dip_) d.clear();
 }
 
 void BassModel::process(float* out, int n) {
@@ -611,12 +633,23 @@ int BassPlayer::pickString(int midi) const {
   int best = -1;
   double bestCost = 1e9;
   const double fresh = std::exp(-sinceAny_ / 0.8);  // how present the last note still is
+  // (PJ_STRING_ERA_FINGER=1, OrchestraReview Violin & viola #11: adapt open-string & position
+  // costs by era — Baroque invites open strings and 1st position; Romantic avoids open strings
+  // in cantilena and shifts comfortably up the neck; Classical/jazz/pop/single-note keep 0.5/0.8.
+  // 0: fixed 0.5/0.8 as before.)
+  static const bool kEraFinger = knob("PJ_STRING_ERA_FINGER", 1) > 0;
+  double posCost = 0.5, openCost = 0.8;
+  if (kEraFinger && !jazzPiece() && !popPiece()) {
+    const int era = pieceEra();
+    if (era == 1) posCost = 0.72, openCost = 0.15;
+    else if (era == 3) posCost = 0.42, openCost = 1.85;
+  }
   for (int k = 0; k < 4; ++k) {
     const int pos = midi - open_[k];
     if (pos < 0 || pos > 26) continue;
     if (key_[k] >= 0 && key_[k] != midi) continue;  // held by another key
-    double cost = 0.5 * pos;
-    if (pos == 0) cost += 0.8 * fresh;
+    double cost = posCost * pos;
+    if (pos == 0) cost += openCost * fresh;
     else if (hand_ >= 0) cost += 0.6 * std::abs(pos - hand_) * fresh;
     if (lastString_ >= 0 && k != lastString_) cost += 1.2 * fresh;
     if (cost < bestCost) { bestCost = cost; best = k; }
@@ -1083,7 +1116,7 @@ void BassPlayer::render(float* out, int n) {
 static double tremStrokes(const char* name) {
   static const bool kBy = knob("PJ_TREM_BYINST", 1) > 0;
   if (!kBy) return 13.0;
-  if (std::strcmp(name, "violin") == 0 || std::strcmp(name, "fiddle") == 0) return 14.0;
+  if (std::strcmp(name, "violin") == 0 || std::strcmp(name, "fiddle") == 0 || std::strcmp(name, "kontra") == 0) return 14.0;
   if (std::strcmp(name, "cello") == 0) return 11.5;
   if (std::strcmp(name, "contrabass") == 0) return 9.5;
   return 13.0;
@@ -1112,7 +1145,7 @@ BowPlayer::BowPlayer(BassModel& m) : BassPlayer(m), wait_(m.bass().spec().pizzWa
   if (const char* t = std::getenv("PJ_BOW_RIDE_TEST")) setLevelRide(std::atof(t));
   {
     const std::string n = inst_.name;
-    sulInst_ = n == "violin" || n == "fiddle" ? 0 : n == "viola" ? 1 : n == "cello" ? 2 : -1;
+    sulInst_ = n == "violin" || n == "fiddle" || n == "kontra" ? 0 : n == "viola" ? 1 : n == "cello" ? 2 : -1;
     m_.bass().setHighVeil(sulInst_ >= 0);
   }  // (tests: -seq, -note played at a ride, dB)
 }
@@ -1127,7 +1160,7 @@ double BowPlayer::rideDrop(double db) const {
   static const double kViolin[4] = {0, 8.8, 13.9, 17.4}, kViola[4] = {0, 8.6, 16.5, 20.3}, kCello[4] = {0, 10.4, 17.4, 21.0},
                       kBass[4] = {0, 9.6, 14.6, 16.9};
   const std::string n = inst_.name;
-  const double* t = n == "violin" || n == "fiddle" ? kViolin : n == "viola" ? kViola : n == "cello" ? kCello : kBass;
+  const double* t = n == "violin" || n == "fiddle" || n == "kontra" ? kViolin : n == "viola" ? kViola : n == "cello" ? kCello : kBass;
   const double x = std::max(0.0, -db / 10);  // (0 .. 3 the table's steps; a ride up: its first step's slope)
   if (db > 0) return -t[1] * db / 10;
   const int i = std::min(2, int(x));
@@ -3355,6 +3388,15 @@ void BowPlayer::render(float* out, int n) {
         speed *= even;
         dEven[s] = even;
       }
+      // Cello C2..F#2 ff velocity-to-loudness headroom (PJ_CELLO_VEL_EVEN=1, OrchestraReview Low Strings #9):
+      // open ff speed headroom gently on the C string above v=0.65 (zero change for v <= 0.65 and G2+),
+      // paired with closer ff bridge reach below and unclamped ff bowBright in src/bass.cc; 0 restores prior.
+      static const bool kCelloVel = knob("PJ_CELLO_VEL_EVEN", 1) > 0;
+      if (kCelloVel && &b.spec() == &kCelloSpec && key_[s] < 43 && v > 0.65) {
+        const double lowC = std::clamp((43 - key_[s]) / 7.0, 0.0, 1.0);
+        const double hiV = std::clamp((v - 0.65) / 0.35, 0.0, 1.0);
+        speed *= 1.0 + 0.15 * lowC * hiV;
+      }
       // A key the plan put on a lower string than its own (sulNext: sul G, sul D ...): the string's own sound there
       // against the key's own string's, measured on single notes (tools/sullevels.py), evened by ear with the bow
       // (PJ_SUL_EVEN of it, 0.7; at most PJ_SUL_EVEN_MAX dB, 12): the player keeping the line one voice as it goes up the
@@ -3378,8 +3420,13 @@ void BowPlayer::render(float* out, int n) {
       static const double kReach = knob("PJ_BOW_REACH", 1), kWander = knob("PJ_BOW_WANDER", 0.15);
       const bool reach = kReach > 0 && b.spec().bowReach > 0;  // (the violin and the fiddle; the viola and the cello by PJ_VIOLA_REACH, PJ_CELLO_REACH)
       const double loud = std::clamp(v + 2 * kLinePlace * std::clamp(breathCtl_, -0.5, 0.5), 0.0, 1.0);
-      // (towards the bridge x bowReach's value: the violin's 1, ff at half its mf place; the cello's and the viola's less)
-      const double byLoud = loud < 0.5 ? fastPow(1.45, 1 - 2 * loud) : fastPow(0.5, std::min(1.0, b.spec().bowReach) * (2 * loud - 1));
+      // (towards the bridge x bowReach's value: the violin's 1, ff at half its mf place; the cello's and the viola's less;
+      // under PJ_CELLO_VEL_EVEN=1, cello C2..C#3 move further toward the bridge at f..ff so v80->v120 gains level cleanly)
+      const double celloReach = kCelloVel && &b.spec() == &kCelloSpec && key_[s] < 50
+                                    ? 0.25 * std::clamp((50 - key_[s]) / 14.0, 0.0, 1.0)
+                                    : 0.0;
+      const double byLoud = loud < 0.5 ? fastPow(1.45, 1 - 2 * loud)
+                                       : fastPow(0.5, std::min(1.0, b.spec().bowReach + celloReach) * (2 * loud - 1));
       // (high on a lower string, above its 7th semitone (sul G, sul D ...): the bow cannot come nearer the bridge as fast
       // as the string shortens; the place, a share of the sounding length, grows as (open / sounding / 1.5)^PJ_HIGH_PLACE
       // (0.5: the distance from the bridge as the root of the length): the harmonics over 1 / beta fall, the note veiled,
@@ -3431,6 +3478,11 @@ void BowPlayer::render(float* out, int n) {
         pressure -= kTipLight * std::pow(std::clamp(bowAt_ / b.hairLength(), 0.0, 1.0), 1.5);
       static const double kBellPress = knob("PJ_BELL_PRESS", 0.25);
       pressure -= kBellPress * fallBy;
+      // Bow-economy arm-weight compensation (PJ_BOW_SAVE_WEIGHT=1, OrchestraReview Violin & viola #4):
+      // when PJ_BOW_SAVE slows the bow (saveF < 1) and draws nearer the bridge, add compensating arm weight
+      // so held forte/ff notes keep their loudness within ~1 dB instead of dropping 2.5-3 dB (0: no added weight).
+      static const double kSaveWeight = knob("PJ_BOW_SAVE_WEIGHT", 1.0);
+      if (kSaveWeight > 0 && saveF < 1.0) pressure = std::min(1.25, pressure + 0.45 * kSaveWeight * (1.0 - saveF));
       if (shape_[s] == 2 && shapeLen_[s] > 0) pressure += 0.25 * std::exp(-std::pow((strokeT_[s] / shapeLen_[s] - 0.2) / 0.18, 2));  // (porte)
       static const double kTratto = knob("PJ_LEGNO_TRATTO_P", -0.1);
       if (legno_ == 1) pressure = std::min(pressure, kTratto);  // (tratto: the wood grips little: a whisper of the pitch)
@@ -3754,6 +3806,9 @@ std::vector<bool> planBassSlaps(const std::vector<BassSlapNote>& notes, int div,
   std::vector<bool> slap(notes.size(), false);
   static const double kMode = knob("PJ_BASS_SLAP", 1);
   if (kMode < 0.5 || kMode > 1.5 || notes.empty()) return slap;  // (2: the velocity decides, in the player)
+  // Upright ballad slap restraint (PJ_BASS_BALLAD_NOSLAP=1, OrchestraReview Guitars p.2080): suppress
+  // rockabilly/swing fingerboard slaps in lyrical jazz ballads even when stored at double-time BPM; 0 restores prior.
+  if (knob("PJ_BASS_BALLAD_NOSLAP", 1) > 0 && balladPiece()) return slap;
   static const int kMin = std::max(1, int(knob("PJ_BASS_SLAP_MIN", 2))), kMax = std::max(kMin, int(knob("PJ_BASS_SLAP_MAX", 16)));
   static const double kSlow = knob("PJ_BASS_SLAP_BPM", 100);
   const long bar = barTicks > 0 ? barTicks : 4L * div;

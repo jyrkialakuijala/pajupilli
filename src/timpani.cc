@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
 #include "maqam.h"
 #include "band.h"
@@ -108,7 +109,9 @@ Kettle::Kettle(double fs, int index) : fs_(fs), dt_(1 / fs) {
   h.airMass = 0;
   h.split = headKind == 2 ? 0.0025 : 0.004;  // (a well-cleared head: 12.1; Viennese goat cleaner)
   h.stretch = knob("PJ_TIMP_STRETCH", 9e5) * (headKind == 1 ? 0.5 : headKind == 2 ? 0.7 : 1.0);
-  h.seed = 61 + uint32_t(index);
+  // Route kettle head mode-split seed through streamSeed (PJ_TIMP_STREAMSEED=1, OrchestraReview Percussion #12; 0 restores 61 + index).
+  static const bool kTimpSeed = knob("PJ_TIMP_STREAMSEED", 1) > 0;
+  h.seed = kTimpSeed ? uint32_t(streamSeed(Stream::kTimpaniHead, uint32_t(index))) : 61 + uint32_t(index);
   head_.reset(new Membrane(fs, h));
   const int n = head_->modes();
   ideal_.resize(n);
@@ -367,7 +370,23 @@ float Kettle::sample(float& side) {
   }
   for (Mallet& ml : mallet_) {
     if (!ml.on) continue;
-    static const double kK = knob("PJ_TIMP_K", 1.6e8), kA = knob("PJ_TIMP_ALPHA", 2.54), kM = knob("PJ_TIMP_MASS", 0.028);
+    // Mallet hardness preset (PJ_TIMP_MALLET: auto/medium, soft, hard, wood/leather, or numeric
+    // stiffness scale; OrchestraReview Percussion #9): varies felt stiffness, exponent and mass
+    // while keeping default medium identical to the calibrated 28 g felt.
+    struct MalletSpec { double kScale, mScale; };
+    static const MalletSpec kMal = []() -> MalletSpec {
+      const char* m = std::getenv("PJ_TIMP_MALLET");
+      if (!m || !*m || std::strcmp(m, "auto") == 0 || std::strcmp(m, "medium") == 0) return {1.0, 1.0};
+      if (std::strcmp(m, "soft") == 0 || std::strcmp(m, "flannel") == 0) return {0.35, 1.18};
+      if (std::strcmp(m, "hard") == 0 || std::strcmp(m, "staccato") == 0) return {4.0, 0.85};
+      if (std::strcmp(m, "wood") == 0 || std::strcmp(m, "leather") == 0 || std::strcmp(m, "hip") == 0)
+        return {25.0, 0.68};
+      const double s = std::clamp(std::atof(m), 0.1, 40.0);
+      return {s > 0 ? s : 1.0, 1.0};
+    }();
+    static const double kK = knob("PJ_TIMP_K", 1.6e8) * kMal.kScale;
+    static const double kA = knob("PJ_TIMP_ALPHA", 2.54);
+    static const double kM = knob("PJ_TIMP_MASS", 0.028) * kMal.mScale;
     const double hh = h.height(ml.phi.data()), hv = h.speed(ml.phi.data());
     const double free = (hh - ml.zs) + dt_ * (hv - ml.vs), G = ml.sG + dt_ * dt_ / kM;
     double f = 0, x = 0;
@@ -621,9 +640,17 @@ void TimpaniPlayer::noteOn(int midi, int velocity) {
   const double half = rolled ? 0.06 / (r * a) : 0.12;
   const double th = kPi + (hand_ ? half : -half) + (rolled ? 0.1 : 0.06) * (ur() - 0.5);
   // The two hands are not alike (timpani.h): the spot, the speed, the mallet. The same key again:
-  // the other hand; another key: the leading hand.
+  // the other hand; another key: the leading hand. In quiet rolls (PJ_TIMP_PP_ROLL=1,
+  // OrchestraReview Percussion #16), ease hand asymmetry down toward Viennese pp evenness while
+  // keeping full lively alternation from mf up (0: fixed kHands at all dynamics).
+  static const bool kPpRoll = knob("PJ_TIMP_PP_ROLL", 1) > 0;
+  double hEff = kHands;
+  if (rolled && kPpRoll) {
+    const double u = std::clamp((velocity - 18.0) / 54.0, 0.0, 1.0);
+    hEff *= 0.20 + 0.80 * u * u * (3.0 - 2.0 * u);
+  }
   const double hs = hand_ ? 1 : -1;
-  const double r2 = r + 0.02 * kHands * hs, hard = fastPow(1.3, -kHands * hs), handSpeed = 1 - 0.04 * kHands * hs;
+  const double r2 = r + 0.02 * hEff * hs, hard = fastPow(1.3, -hEff * hs), handSpeed = 1 - 0.04 * hEff * hs;
   hand_ ^= 1;
   const double level = 0.85 + 0.3 * std::clamp(dyn_, 0.0, 1.0);
   double speed = malletSpeed(velocity) * (1 + 0.04 * (ur() - 0.5)) * level;
@@ -661,6 +688,7 @@ void TimpaniPlayer::setHold(bool h) {
   for (int d = 0; d < m_.kettles(); ++d) {
     if (holdDamp_[d]) {
       holdDamp_[d] = false;
+      dampFrom_[d] = now_;
       dampAt_[d] = now_ + 0.15;
     }
   }
@@ -671,13 +699,24 @@ void TimpaniPlayer::noteOff(int midi) {
   const int d = drumOf_[midi];
   if (d < 0) return;
   if (rollKey_[d] == midi) rollKey_[d] = -1;
+  static const bool kNoteLen = knob("PJ_TIMP_NOTELEN", 1) > 0;
+  const double dur = now_ - onAt_[midi];
+  const double minDur = kNoteLen ? 0.14 : 0.22;
   if (hold_) {
-    if (now_ - onAt_[midi] >= 0.22 && lastStroke_[d] <= onAt_[midi] + 1e-9) holdDamp_[d] = true;
+    if (dur >= minDur && lastStroke_[d] <= onAt_[midi] + 1e-9) holdDamp_[d] = true;
     return;
   }
   // A note held long enough for the hand to get there is damped, unless the drum is struck
   // again first; a short one rings on (fast passages are not damped stroke by stroke).
-  if (now_ - onAt_[midi] >= 0.22 && lastStroke_[d] <= onAt_[midi] + 1e-9) dampAt_[d] = now_ + 0.15;
+  // Under PJ_TIMP_NOTELEN=1 (OrchestraReview Percussion #17), medium notes (0.14..0.22 s) ring
+  // briefly before damping (0.24..0.18 s) and long held notes damp promptly (0.15..0.09 s).
+  if (dur >= minDur && lastStroke_[d] <= onAt_[midi] + 1e-9) {
+    const double wait = !kNoteLen   ? 0.15
+                        : dur < 0.22 ? 0.24 - 0.75 * (dur - 0.14)
+                                     : std::clamp(0.15 - 0.12 * (dur - 0.22), 0.09, 0.15);
+    dampFrom_[d] = now_;
+    dampAt_[d] = now_ + wait;
+  }
 }
 
 void TimpaniPlayer::render(float* out, int n) {
@@ -698,14 +737,22 @@ void TimpaniPlayer::render(float* out, int n) {
         const double hs = hand_ ? 1 : -1;
         hand_ ^= 1;
         static const bool kModRoll = knob("PJ_TIMP_MODROLL", 1) > 0;
+        static const bool kPpRoll = knob("PJ_TIMP_PP_ROLL", 1) > 0;
         const double wheelCtl = std::max(flutter_, kModRoll ? modWheel_ : 0.0);
         const double level = 0.85 + 0.3 * std::clamp(dyn_ + breathCtl_, 0.0, 1.0);
         const double wheel = wheelCtl > 0.05 ? 0.4 + 0.75 * wheelCtl : 1.0;
-        strike(d, 0.85 * malletSpeed(rollVel_[d]) * level * wheel * (1 + 0.12 * (ur() - 0.5)) * (1 - 0.04 * kHands * hs), r + 0.02 * kHands * hs, th, fastPow(1.3, -kHands * hs));
+        double hEff = kHands;
+        if (kPpRoll) {
+          const double effVel = std::clamp(rollVel_[d] * level * wheel, 0.0, 127.0);
+          const double u = std::clamp((effVel - 18.0) / 54.0, 0.0, 1.0);
+          hEff *= 0.20 + 0.80 * u * u * (3.0 - 2.0 * u);
+        }
+        strike(d, 0.85 * malletSpeed(rollVel_[d]) * level * wheel * (1 + 0.12 * (ur() - 0.5)) * (1 - 0.04 * hEff * hs),
+               r + 0.02 * hEff * hs, th, fastPow(1.3, -hEff * hs));
         rollNext_[d] = now_ + (1 + 0.1 * (ur() - 0.5)) / rollRate(d);
       }
       if (dampAt_[d] >= 0 && now_ >= dampAt_[d]) {
-        if (lastStroke_[d] < dampAt_[d] - 0.15) {
+        if (lastStroke_[d] <= dampFrom_[d] + 1e-9) {
           m_.kettle(d).damp(true);
           handOn_[d] = true;
         }

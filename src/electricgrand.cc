@@ -237,6 +237,7 @@ void ElectricGrandCircuit::setBrilliance(int b) {
 void ElectricGrandCircuit::reset() {
   hpX_ = hpY_ = 0;
   for (Biquad* q : {&bass_, &middle_, &treble_, &brill_}) q->x1 = q->x2 = q->y1 = q->y2 = 0;
+  ph_ = 0;
   ldrG_[0] = ldrG_[1] = 0;
 }
 
@@ -288,6 +289,8 @@ void ElectricGrandModel::resetAir() {
   Tube::resetAir();
   piano_.reset();
   circuit_.reset();
+  last_ = 0;
+  side_.clear();
 }
 
 const float* ElectricGrandModel::takeSide(int n) {
@@ -376,7 +379,9 @@ void ElectricGrandPlayer::render(float* out, int n) {
     tick(m / fs_);
     m_.piano().setVoicing(hardness_);
     m_.circuit().setTreble(std::clamp((brightness_ - 1) / 1.5, -1.0, 1.0));
-    const double depth = kTrem >= 0 ? kTrem : std::clamp(vibDepth_ / 0.15, 0.0, 1.0);
+    // MIDI CC 1 (mod wheel) drives the CP-80 stereo tremolo depth alongside K4 vibrato (PJ_CP_MODTREM=1; 0: K4 only).
+    static const bool kModTrem = knob("PJ_CP_MODTREM", 1) > 0;
+    const double depth = kTrem >= 0 ? kTrem : std::max(std::clamp(vibDepth_ / 0.15, 0.0, 1.0), kModTrem ? modWheel_ : 0.0);
     const double speed = kSpeed >= 0 ? kSpeed : std::clamp((vibRate_ - 4) / 3, 0.0, 1.0);
     m_.circuit().setTremolo(depth, speed);
     m_.process(out + i, m);

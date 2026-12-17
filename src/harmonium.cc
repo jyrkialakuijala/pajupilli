@@ -287,6 +287,8 @@ void HarmoniumModel::resetAir() {
   for (Key& k : keys_) k.tickPos = 1e9;
   downM_.reset();
   downS_.reset();
+  last_ = 0;
+  side_.clear();
 }
 
 float HarmoniumModel::sample() {
@@ -560,7 +562,8 @@ void HarmoniumPlayer::render(float* out, int n) {
     } else {
       m_.setFeet(0, 0.2);
     }
-    m_.setTremolo(modWheel_);
+    static const bool kWheel = knob("PJ_HARM_WHEEL", 1) > 0;
+    m_.setTremolo(std::max(modWheel_, kWheel ? flutter_ : 0.0));
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

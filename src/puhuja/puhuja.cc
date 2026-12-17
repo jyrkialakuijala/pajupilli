@@ -3266,6 +3266,7 @@ void Synth::addKeyframe(const Params& p, double t, bool vowel) {
       kf.t = pendingKnotT_;
       kf.vowel = false;
       kf.edge = true;
+      kf.sung = true;
       kf.f0Mod = 1;
       k_.push_back(kf);
     }
@@ -3299,6 +3300,7 @@ void Synth::insertKnot(double t) {
   kf.t = t;
   kf.vowel = false;
   kf.edge = true;
+  kf.sung = true;
   kf.f0Mod = 1;
   k_.insert(k_.begin() + static_cast<std::ptrdiff_t>(i), kf);
 }
@@ -8079,7 +8081,11 @@ void Synth::emit(const Token& tok, const Ph* next) {
       // (a sung note: its pitch reached at sungAt, a knot there; see insertKnot. Not where a flip or a melisma's step
       // placed the vowel's first keyframe itself, Shape::heldFrom.)
       static const bool kSungKnots = param("SUNG_PITCH_KNOTS", 1.0f) > 0;
-      if (kSungKnots && pitched && tok.pitchEnd != kNoPitch && tok.shape.sungAt >= 0 && tok.shape.heldFrom < 0) insertKnot(t0 + tok.shape.sungAt * dur);
+      const bool isSungVowel = pitched && tok.pitchEnd != kNoPitch && tok.shape.sungAt >= 0;
+      if (kSungKnots && isSungVowel && tok.shape.heldFrom < 0) insertKnot(t0 + tok.shape.sungAt * dur);
+      if (isSungVowel)
+        for (Keyframe& kf : k_)
+          if (kf.t >= t0) kf.sung = true;
       f1Prev_ = p[kF1];
       f1PrevT_ = t0 + 0.75 * dur;
       for (int k = 0; k < 3; ++k) rangePrevF_[k] = p[kF1 + k];
@@ -8129,9 +8135,13 @@ void Synth::emit(const Token& tok, const Ph* next) {
             pitchAnchor_ = dv;
           }
         }
+        static const bool kSungOnsetFix = param("SUNG_ONSET_FIX", 1.0f) > 0;
         for (Keyframe& kf : k_) {
           if (pitchAnchorT_ < 0 || kf.t <= pitchAnchorT_) {
-            if (kf.t > tc) kf.p[kF0Mul] = target * kf.f0Mod;  // after the centre
+            // (SUNG_ONSET_FIX=1, OrchestraReview Voices #3: include kf.t == tc on sung notes so the
+            // pitch knot inserted at sungAt after a rest takes target immediately instead of sitting
+            // at the stale rest pitch until 0.25*dur; 0: strictly > tc as before.)
+            if (kf.t > tc || (kSungOnsetFix && isSungVowel && kf.t >= tc)) kf.p[kF0Mul] = target * kf.f0Mod;  // at/after the centre
             continue;
           }
           float f = kf.t >= tc ? 1.0f : static_cast<float>((kf.t - pitchAnchorT_) / (tc - pitchAnchorT_));
@@ -12644,11 +12654,12 @@ bool Synth::startSegment() {
     // Tangents scaled to the [0,1] parameter of this segment.
     float m1 = static_cast<float>((k2.p[i] - k0.p[i]) / d02 * h);
     float m2 = static_cast<float>((k3.p[i] - k1.p[i]) / d13 * h);
-    if (i == kAV) {
-      // The voicing level is kept monotone between keyframes (flat at a
-      // keyframe that is a local extreme, slopes limited to 3x the secant):
-      // a quiet sound after a loud one (n after ɹ, "dare not") dipped below
-      // its own level, and the vowel after it rose from there.
+    static const bool kSungF0Mono = param("SUNG_F0_MONOTONE", 1.0f) > 0;
+    if (i == kAV || (kSungF0Mono && i == kF0Mul && (k1.sung || k2.sung))) {
+      // The voicing level (and sung note f0 splines, SUNG_F0_MONOTONE=1, OrchestraReview Voices #3)
+      // are kept monotone between keyframes (flat at a keyframe that is a local extreme, slopes
+      // limited to 3x the secant): prevents Catmull-Rom overshoot across uneven onset/knot vs
+      // 0.25*dur held-vowel spacing on long sung notes while leaving speech bit-identical.
       const float d = p2 - p1;
       if ((p1 - k0.p[i]) * d <= 0) m1 = 0;
       if ((k3.p[i] - p2) * d <= 0) m2 = 0;

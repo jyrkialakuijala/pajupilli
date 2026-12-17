@@ -123,6 +123,12 @@ class OrganModel : public Tube {
   // The tremulants' rates for the piece (Hz; 0: their own, PJ_TREM_RATE): the organist's speed knob,
   // set to a subdivision of the beat (src/midifile.cc, PJ_TREM_SYNC). The motor's phase stays free.
   void setTremRates(double sw, double pos) { tremRateSw_ = sw; tremRatePos_ = pos; setTremulants(); }
+  // Mod-wheel tremulant engagement (PJ_ORGAN_MODTREM): pulls Swell/Positiv tremulant without altering stop state.
+  void setModTrem(bool on) {
+    if (on == modTrem_) return;
+    modTrem_ = on;
+    setTremulants();
+  }
   // The pedal's stops on the lowest key held on any manual below the split
   // (when a part has no pedal of its own).
   void setAutoPedal(bool on) {
@@ -330,7 +336,7 @@ class OrganModel : public Tube {
   int bassKey(int lowest);
   bool byManual_ = false, autoPedal_ = false, zones_ = false;    // ("all": playing by manuals, the registration set by setRegistration)
   bool manualRanks_ = false;
-  bool tremSw_ = false, tremPos_ = false, tremAll_ = false, tremDoux_ = false;  // (tremall: the whole organ's; tremdoux: gentle)
+  bool tremSw_ = false, tremPos_ = false, tremAll_ = false, tremDoux_ = false, modTrem_ = false;  // (tremall: the whole organ's; tremdoux: gentle)
   double tremRateSw_ = 0, tremRatePos_ = 0;  // (the piece's rates, Hz; 0 their own)
   int split_ = 55;
   std::vector<Pipe> pipes_;

@@ -184,6 +184,13 @@ class Player : public WindPlayer {
   double kJoinTongue_, joinLen_ = 0;
   double touchScale() const;
   int slurDir_ = 0;
+  // Irish whistle long roll on held notes (PJ_WHISTLE_ROLL): scheduled mid-note upper cut + lower strike/tap.
+  int rollStage_ = 0;
+  double rollAt_ = 0;
+  double rollStep_ = 0;
+  char rollCutHoles_[kHoles + 1] = {};
+  char rollTapHoles_[kHoles + 1] = {};
+  const char* rollBaseHoles_ = nullptr;
 };
 
 }  // namespace pajupilli

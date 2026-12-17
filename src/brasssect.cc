@@ -15,6 +15,7 @@
 #include "ensemble.h"
 #include "hornplayer.h"
 #include "knob.h"
+#include "popmode.h"
 #include "rng.h"
 #include "vmath.h"
 
@@ -55,6 +56,19 @@ const BrassSeatDef kOrchestralSeats[] = {
     {"trombone", "tb2", kBrTrombone, 40, 70, 43, 65, 2.4},
     {"trombone", "tb3", kBrTrombone, 36, 65, 38, 60, 3.1},
     {"tuba", "tuba", kBrTuba, 28, 58, 31, 53, 3.8},
+};
+// (European seating, OrchestraReview Brass #11: horns left & back, trumpets + trombones + tuba together on the right)
+const BrassSeatDef kOrchestralSeatsEuro[] = {
+    {"trumpet", "tp1", kBrTrumpet, 58, 82, 62, 79, 1.0},
+    {"trumpet", "tp2", kBrTrumpet, 55, 79, 60, 77, 1.6},
+    {"horn", "hn1", kBrHorn, 45, 77, 53, 74, -1.2},
+    {"horn", "hn3", kBrHorn, 45, 77, 52, 72, -1.9},
+    {"horn", "hn2", kBrHorn, 43, 72, 48, 67, -2.6},
+    {"horn", "hn4", kBrHorn, 41, 70, 45, 65, -3.3},
+    {"trombone", "tb1", kBrTrombone, 40, 72, 46, 67, 2.2},
+    {"trombone", "tb2", kBrTrombone, 40, 70, 43, 65, 2.8},
+    {"trombone", "tb3", kBrTrombone, 36, 65, 38, 60, 3.4},
+    {"tuba", "tuba", kBrTuba, 28, 58, 31, 53, 4.0},
 };
 
 // ---- Chords ----
@@ -204,7 +218,23 @@ int brassLowLimit(int d) { return d >= 1 && d <= 11 ? kLowLimit[d] : 0; }
 
 const BrassSeatDef* brassSeats(int mode, int* n) {
   if (mode == kBrassBigBand) { *n = int(sizeof kBigBandSeats / sizeof kBigBandSeats[0]); return kBigBandSeats; }
-  if (mode == kBrassOrchestral) { *n = int(sizeof kOrchestralSeats / sizeof kOrchestralSeats[0]); return kOrchestralSeats; }
+  if (mode == kBrassOrchestral) {
+    // (PJ_BRASS_SEATING: auto (default) chooses European seating in Baroque/Classical/Romantic
+    // orchestral pieces, US otherwise; european/1 forces Euro, us/0 forces US; OrchestraReview Brass #11.)
+    static const int kSeat = [] {
+      const char* s = std::getenv("PJ_BRASS_SEATING");
+      if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
+      if (std::strcmp(s, "us") == 0 || std::strcmp(s, "0") == 0) return 0;
+      return 1;
+    }();
+    const bool euro = kSeat == 1 || (kSeat < 0 && pieceEra() >= 1 && pieceEra() <= 3 && !jazzPiece() && !popPiece());
+    if (euro) {
+      *n = int(sizeof kOrchestralSeatsEuro / sizeof kOrchestralSeatsEuro[0]);
+      return kOrchestralSeatsEuro;
+    }
+    *n = int(sizeof kOrchestralSeats / sizeof kOrchestralSeats[0]);
+    return kOrchestralSeats;
+  }
   *n = int(sizeof kPopSeats / sizeof kPopSeats[0]);
   return kPopSeats;
 }
@@ -844,13 +874,24 @@ BrassSectionModel::BrassSectionModel(const Instrument& inst) : Tube(inst) {
   ens_.reset(new Ensemble(inst, cal, 1, std::getenv("PJ_BRASS_SHOW") != nullptr, nullptr));
 }
 BrassSectionModel::~BrassSectionModel() = default;
+void BrassSectionModel::resetAir() {
+  Tube::resetAir();
+  ens_->resetAir();
+}
 
 void BrassSectionPlayer::noteOn(int midi, int velocity) {
   m_.ensemble().noteOn(midi, velocity);
+  note_ = midi;
   blowing_ = true;
 }
 void BrassSectionPlayer::noteOff(int midi) { m_.ensemble().noteOff(midi); }
 void BrassSectionPlayer::setHold(bool h) { m_.ensemble().setHold(h); }
+void BrassSectionPlayer::setMute(double x) {
+  static const bool kCtl = knob("PJ_BRASS_SECT_CTL", 1) > 0;
+  if (!kCtl) return;
+  mute_ = std::clamp(x, 0.0, 1.0);
+  m_.ensemble().all(&Performer::setMute, mute_);
+}
 
 void BrassSectionPlayer::render(float* out, int n) {
   Ensemble& e = m_.ensemble();
@@ -859,10 +900,11 @@ void BrassSectionPlayer::render(float* out, int n) {
   e.all(&Performer::setLipRoll, roll_);
   e.all(&Performer::setAir, air_);
   e.all(&Performer::setFlutter, flutter_);
+  static const bool kCtl = knob("PJ_BRASS_SECT_CTL", 1) > 0;
+  if (kCtl) e.all(&Performer::setModWheel, modWheel_);
   e.render(out, n);
   // Still sounding while a seat is (its keys, its tails): an outer ensemble lets the voice go after.
-  blowing_ = false;
-  for (int i = 0; i < e.size() && !blowing_; ++i) blowing_ = e.player(i).busy();
+  blowing_ = e.busy();
   // (the Voice applies the section's level trim: the section's ensemble does too)
   const float g = float(1 / levelTrim(inst_));
   for (int i = 0; i < n; ++i) out[i] *= g;
@@ -950,8 +992,11 @@ void Ensemble::brassBuild(int mode) {
   B.committed.assign(n, -1);
   for (int i = 0; i < n; ++i) {
     const BrassSeatDef& d = B.voicer->seat(i);
-    // (a seat's lips as at HEAD: PJ_BRASS_STEADY is the solo players', lipcontact.h)
-    const Instrument* in = &plainLips(*findInstrument(d.inst));
+    // Brass section loud-side ff form (PJ_BRASS_SECT_FF=1, OrchestraReview Brass #1):
+    // give section seats the calibrated solo ff lip form instead of plainLips so section
+    // chords crescendo monotonically through v127 with rising centroid (0: plainLips as before).
+    static const bool kSectFf = knob("PJ_BRASS_SECT_FF", 1) > 0;
+    const Instrument* in = kSectFf ? findInstrument(d.inst) : &plainLips(*findInstrument(d.inst));
     auto& c = B.cals[d.inst];
     if (!c) c.reset(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
     Member m{in, c.get()};

@@ -3,6 +3,7 @@
 // The bores are designed with tools/brass.py (transfer matrices): keep the
 // two in step.
 #include "instrument.h"
+#include "knob.h"
 
 #include <array>
 #include <cstddef>
@@ -591,6 +592,17 @@ const LipParams kFTubaLips = {8.2e-6, 3.6, 7.5, 0.015, 0.074, 2.9e-5, 11.5, 320,
 const Design kFTubaDesign = {kFTubaBore.data(), int(kFTubaBore.size()), nullptr, 0, kTubaNotes, 0.0,
                              5234.3 * kFTubaScale, false, nullptr, 0, {}, {}, &kFTubaLips, kTubaAlt};
 
+// Tuba internal waveguide rate (PJ_TUBA_FS: 0 keeps the calibrated 20/24 kHz defaults matching
+// cal_data.h; 32000 or 48000 opens the upper band above 10 kHz for ff brassiness and tongue noise;
+// OrchestraReview Brass p.1070).
+double tubaFs(double def) {
+  const double f = knob("PJ_TUBA_FS", 0.0);
+  if (f >= 44000.0) return 48000.0;
+  if (f >= 30000.0) return 32000.0;
+  if (f >= 22000.0) return 24000.0;
+  return def;
+}
+
 }  // namespace
 
 // Horn in F: sounds a fifth below written; 32 kHz (dx 11.2 mm, 342 cells and
@@ -602,14 +614,16 @@ extern const Instrument kBrass[] = {
     // Tenor trombone (F attachment), at pitch; 32 kHz (dx 11.2 mm, 249 cells, the
     // slide's 134 stretched up to 2x).
     {"trombone", 0, 36, 77, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kTromboneDesign, "trombone"},
-    // CC tuba, at pitch; 20 kHz (dx 17.9 mm, 282 cells and the loops).
-    {"tuba", 0, 28, 65, 1, 1, 1, 20000, 0, false, false, 0, 0.3, Kind::kLip, &kTubaDesign, "tuba"},
+    // CC tuba, at pitch; 20 kHz default (dx 17.9 mm, 282 cells and the loops; PJ_TUBA_FS=32000|48000).
+    {"tuba", 0, 28, 65, 1, 1, 1, tubaFs(20000), 0, false, false, 0, 0.3, Kind::kLip, &kTubaDesign, "tuba"},
     {"muted-trumpet", -2, 54, 86, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kMutedTrumpetDesign, "trumpet"},
     // German/orchestral brass variants (OrchestraReview Brass #11):
     {"rotary-trumpet", -2, 54, 87, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kTrumpetDesign, "trumpet"},
     {"rotary-trumpet-c", 0, 54, 87, 0.890899, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kCTruDesign, "trumpet"},
     {"double-horn", -7, 42, 84, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kHornDesign, "horn"},
-    {"f-tuba", 5, 28, 65, 0.749154, 1, 1, 24000, 0, false, false, 0, 0.3, Kind::kLip, &kFTubaDesign, "tuba"},
+    {"wiener-horn", -7, 42, 84, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kHornDesign, "horn"},
+    {"german-trombone", 0, 36, 77, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kTromboneDesign, "trombone"},
+    {"f-tuba", 5, 28, 65, 0.749154, 1, 1, tubaFs(24000), 0, false, false, 0, 0.3, Kind::kLip, &kFTubaDesign, "tuba"},
 };
 extern const int kNumBrass = int(sizeof kBrass / sizeof kBrass[0]);
 

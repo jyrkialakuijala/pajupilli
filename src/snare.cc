@@ -246,8 +246,12 @@ void Snare::settle() {
 }
 
 void Snare::reset() {
+  if (resetting_) return;
+  resetting_ = true;
   bat_.reset();
   sn_.reset();
+  brush_[0]->rest(0);
+  brush_[1]->rest(0);
   air_.leak = 0;
   prev_[0] = prev_[1] = hpW_ = hpT_ = lastW_ = lastT_ = 0;
   dprev_[0] = dprev_[1] = dip_[0] = dip_[1] = hpH_[0] = hpH_[1] = lastH_[0] = lastH_[1] = 0;
@@ -260,6 +264,7 @@ void Snare::reset() {
   std::fill(wq_.begin(), wq_.end(), 0.0f);
   std::fill(wv_.begin(), wv_.end(), 0.0f);
   settle();
+  resetting_ = false;
 }
 
 float Snare::sample() {

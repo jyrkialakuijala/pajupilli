@@ -148,10 +148,14 @@ void StickSnare::rimShot(int hand, double speed, double theta) {
 
 void StickSnare::reset() {
   snare_.reset();
-  for (Stick& s : st_) s.on = s.pend = false;
+  for (Stick& s : st_) {
+    s.on = s.pend = s.hit = false;
+    s.z = 1; s.v = 0; s.x = 0; s.age = 0;
+  }
   for (Ring& r : stickRing_) r.x = r.v = 0;
   for (Ring& r : hoop_) r.x = r.v = 0;
-  hpC_ = lastC_ = hpW_ = lastW_ = 0;
+  hpC_ = lastC_ = hpW_ = lastW_ = side_ = 0;
+  lastF_ = 0;
   lastRim_ = false;
   quiet_ = 0;
 }
@@ -264,6 +268,8 @@ StickSnareModel::StickSnareModel(const Instrument& inst)
 void StickSnareModel::resetAir() {
   Tube::resetAir();
   d_.reset();
+  last_ = 0;
+  side_.clear();
 }
 
 const float* StickSnareModel::takeSide(int n) {
@@ -374,7 +380,10 @@ void StickSnarePlayer::rollStep(double dt) {
       const double w = std::clamp(rollVel_ / 127.0, 0.0, 1.0);
       const double rate = 2 * (6 + 3 * w);  // both hands
       const int h = (hand_ ^= 1);
-      const double v0 = 0.7 * stickSpeed(rollVel_, dyn_) * (1 + 0.08 * (ur() - 0.5));
+      // Expression/pressure swells concert & kit buzz rolls (PJ_SSNARE_ROLLEXPR=1; 0: dyn_ only).
+      static const bool kRollExpr = knob("PJ_SSNARE_ROLLEXPR", 1) > 0;
+      const double rollDyn = std::clamp(dyn_ + (kRollExpr ? breathCtl_ : 0.0), 0.0, 1.0);
+      const double v0 = 0.7 * stickSpeed(rollVel_, rollDyn) * (1 + 0.08 * (ur() - 0.5));
       const int n = 3 + int(2 * w + ur());
       double t = 0, gap = (0.030 - 0.008 * w) * (1 + 0.1 * (ur() - 0.5)), v = v0;
       bounces_.push_back({rollT_, h, v});

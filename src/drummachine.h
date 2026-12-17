@@ -38,9 +38,10 @@
 
 namespace pajupilli {
 
-bool analogKit(const Instrument& inst);      // -inst analog-kit
-bool electronicKit(const Instrument& inst);  // -inst electronic-kit
-bool drumMachine(const Instrument& inst);    // either
+bool analogKit(const Instrument& inst);      // -inst analog-kit (GS TR-808, program 25)
+bool tr909Kit(const Instrument& inst);       // -inst tr-909 (GS TR-909 / Techno, program 26)
+bool electronicKit(const Instrument& inst);  // -inst electronic-kit (GS Electronic, program 24)
+bool drumMachine(const Instrument& inst);    // any drum machine
 // Whether the kit (analog: true; electronic: false) has a sound of its own on this GM key.
 bool drumMachineKey(bool analog, int key);
 
@@ -80,6 +81,7 @@ class DrumMachinePlayer : public Performer {
   void setHold(bool) override {}
   void seed(unsigned) override {}
   void soundController(int cc, int value) override;
+  bool setKnob(int k, double x) override;
 
  private:
   DrumMachineModel& m_;

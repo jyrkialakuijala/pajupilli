@@ -96,8 +96,10 @@ class Sfx {
   void fretStringOn(int s);
   bool bodySet_ = false;
   int built_ = 0;  // (the strings built, a bit each)
-  // breath-noise / helicopter / applause / seashore: an envelope 0..1
+  // breath-noise / helicopter / applause / seashore: an envelope 0..1 and precomputed per-sample alphas
   double env_ = 0;
+  double breathOnA_ = 0, breathOffA_ = 0, phoneOnA_ = 0, phoneOffA_ = 0, restOnA_ = 0, restOffA_ = 0;
+  double heliOnA_ = 0, heliOffA_ = 0, hissLpA_ = 0.6, hissHpA_ = 0.05, heliLpBase_ = 0.45, gunLpA_ = 0.85;
   // seashore
   struct Bubble { float re, im, c, s, decay, chirp, amp, pan, w; bool on; };  // (w: the rotation's angle a sample)
   std::vector<Bubble> bub_;
@@ -173,7 +175,7 @@ class Sfx {
   Rng shoutRng_{streamSeed(Stream::kSfxShout)};  // (their own: a shout leaves the clapping as it was)  // the clappers whose palms' air rings (or who clap within this block)
   int clapCtl_ = 0;
   // gunshot
-  double shotT_ = 1e9, shotT0_ = 0.002, shotP_ = 1, delayN_ = 0.0;
+  double shotT_ = 1e9, shotT0_ = 0.002, shotP_ = 1, gunLp_ = 0;
   // (each shot's geometry, PJ_GUN_PLACES: the listener's distance, the crack's lead over the blast, the
   // ground reflection's delay and strength, the blast's level by the distance)
   double shotLead_ = 0.004, shotRefl_ = 0.0025, shotReflG_ = 0.5, shotAmp_ = 1;

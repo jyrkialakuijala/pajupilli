@@ -98,6 +98,7 @@ class HandDrum {
   void reset();
   bool asleep() const { return asleep_; }
   void setPitch(double ratio) { head_.setPitch(ratio); }
+  void setMuteDamp(double mul) { muteDampMul_ = mul; head_.setDamping(mul); }
   const HandDrumSpec& spec() const { return s_; }
   Membrane& head() { return head_; }
 
@@ -128,7 +129,8 @@ class HandDrum {
   } st_[2];
   static bool busy(const Striker& k) { return k.active && (k.lastF > 0 || k.mute || !k.hit); }
   void throwStriker(Striker& k, double speed, double r, double theta, const Gesture& gs);
-  double clickG_ = 1, lastSpeed_ = 2.0;
+  double clickG_ = 1, lastSpeed_ = 2.0, velClick_ = 1.0, muteDampMul_ = 1.0;
+  float aC_ = 0;
   // The pipe: modal pressures, their speeds; the swept volume's history.
   int np_ = 0;
   double pw_[4] = {}, pg_[4] = {}, pp_[4] = {}, pv_[4] = {}, pmean_[4] = {};
@@ -162,6 +164,7 @@ class HandDrumModel : public Tube {
   HandDrum& drum(int i) { return *drums_[kind_ == 3 ? 0 : i]; }
   int kind() const { return kind_; }  // 0 conga, 1 bongo, 2 timbale, 3 darbuka (one drum, both [0] and [1])
   double testResponse() const override { return last_; }
+  const float* takeSide(int n) override;
   void resetAir() override;
 
  private:
@@ -170,6 +173,7 @@ class HandDrumModel : public Tube {
   std::vector<std::unique_ptr<HandDrum>> drums_;  // [0] the high, [1] the low
   int kind_ = 0;
   float last_ = 0;
+  std::vector<float> side_, sideOut_;
 };
 
 // The player. Keys: General MIDI's 60 Hi Bongo, 61 Low Bongo, 62 Mute Hi
@@ -185,6 +189,7 @@ class HandDrumPlayer : public Performer {
   void tightNext(double how) { tight_ = how; }
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
+  void setMute(double x) override;
   void seed(unsigned s) override {
     rng_.reseed((uint64_t(6007) << 32) | s);
     tRng_.reseed(streamSeed(Stream::kTimbalStroke, s));

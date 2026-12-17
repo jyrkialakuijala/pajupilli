@@ -538,6 +538,7 @@ class Piano {
   float *nw_;             // n / omega: the mode's x to its slope's share (n a_n, m)
   // The soundboard.
   float *bx_, *bv_, *bcs_, *bsn_, *bf_, *ba_, *binv_;
+  std::vector<double> bwShape_;  // (each board resonance's loss factor x this: its width half the frequency's, half the ear's ERB; boardNow)
   std::vector<float> loadR_, loadX_;  // [key][resonance]: a damped key's strings as a load on it (1/s)
   bool boardStale_ = false;           // a damper moved: the board's resonances are to be set again
   float *phi_;            // [key][mode]

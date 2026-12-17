@@ -99,7 +99,7 @@ class Kick {
   int gN_ = 0, gLen_ = 1;
   double lastF_ = 0;
   std::vector<float> micB_[2], micR_[2];
-  float prev_[2] = {}, hpC_ = 0, lastC_ = 0, side_ = 0;
+  float prev_[2] = {}, hpC_ = 0, lastC_ = 0, aC_ = 0, side_ = 0;
   bool asleep_ = true;
   int quiet_ = 0;
   float pOutB_ = 0, pOutR_ = 0;  // the room outside the batter and the resonant head (Pa)
@@ -138,6 +138,7 @@ class KickPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  void setMute(double x) override;
   void seed(unsigned s) override { rng_.reseed((uint64_t(4241) << 32) | s); }  // (the kick's tag over the seat's seed: Rng mixes)
   static double beaterSpeed(int velocity, double dynamics);  // m/s
 
@@ -145,7 +146,7 @@ class KickPlayer : public Performer {
   double ur();
   KickModel& m_;
   Rng rng_{4241u};
-  double now_ = 0, onAt_ = -1;
+  double now_ = 0, onAt_ = -1, mute_ = 0;
 };
 
 }  // namespace pajupilli

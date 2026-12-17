@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include "knob.h"
@@ -111,6 +112,13 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
     kEdge_ *= knob("PJ_PICC_NOISE", 0.4);
     kTurbIn_ *= knob("PJ_PICC_TURB", 0.6);
   }
+  // Ceramic ocarina breath-hiss purity (OrchestraReview Saxophones & World Flutes #11): blown at
+  // high pressure, the ocarina's edge hiss (~Uj^3) stood ~15-20 dB below the tone; PJ_OCARINA_PURE=1
+  // lowers >4 kHz edge hiss and turbulence ~12 dB for a cleaner ceramic vessel tone (0: as before).
+  if (std::strcmp(inst.family, "ocarina") == 0 && knob("PJ_OCARINA_PURE", 1) > 0) {
+    kEdge_ *= knob("PJ_OCARINA_NOISE", 0.25);
+    kTurbIn_ *= knob("PJ_OCARINA_TURB", 0.45);
+  }
   kSpread_ = knob("PJ_SPREAD", 0.1);
   kJetLp_ = knob("PJ_JETLP", 2);
   kEtaMax_ = knob("PJ_ETAMAX", 3) * 1e-3 * inst.emb;  // a hard limit for safety (PJ_AGC limits the swing)
@@ -151,6 +159,23 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
     embLong_ = kEmbLong * inst.emb;
     embRin_ = kEmbRin * inst.emb;
     embChimney_ = kEmbChimney * inst.emb;
+    // Flute headjoint riser/undercut voicing (PJ_FLUTE_HEAD: modern/default, wood, soldered;
+    // OrchestraReview Flute/Clarinet p.608): wood deepens the chimney, softens undercut/turbulence
+    // and warms >2.2 kHz; soldered uses a crisp shallower riser with brighter projection.
+    if (std::strcmp(inst.family, "flute") == 0) {
+      const char* hd = std::getenv("PJ_FLUTE_HEAD");
+      if (hd && (std::strcmp(hd, "wood") == 0 || std::strcmp(hd, "grenadilla") == 0)) {
+        embChimney_ *= 1.25;
+        embRin_ *= 1.04;
+        kEdge_ *= 0.80;
+        kTurbIn_ *= 0.88;
+        headColDb_ = -2.8;
+      } else if (hd && (std::strcmp(hd, "soldered") == 0 || std::strcmp(hd, "french") == 0)) {
+        embChimney_ *= 0.90;
+        embRin_ *= 0.97;
+        headColDb_ = 2.2;
+      }
+    }
     holeT_ = kHoleT * inst.bore;
     channel_ = kChannel;
     embA_ = 0.5 * boreDiameter(cork_);
@@ -197,21 +222,28 @@ void Flute::buildDesign() {
   }
   // The window (a duct: the window cut in the head; end-blown: the open top,
   // partly covered by the lower lip) at d.excite from the top.
-  cork_ = d.excite * 1e-3;
-  embChimney_ = j.chimney;
+  // Historical Baroque traverso pitch scaling (PJ_BAROQUE_FLUTE_A4: 0 = built A440, or 415/392 Hz;
+  // OrchestraReview Flute/Clarinet p.625): scales all linear bore/hole/embouchure dimensions by 440/a4.
+  double bfS = 1.0;
+  if (std::strcmp(inst_.name, "baroque-flute") == 0) {
+    const double a4 = knob("PJ_BAROQUE_FLUTE_A4", 0.0);
+    if (a4 > 350.0 && a4 < 500.0) bfS = 440.0 / a4;
+  }
+  cork_ = d.excite * 1e-3 * bfS;
+  embChimney_ = j.chimney * bfS;
   const Design* dp = &d;
-  setGeometry([dp](double x) { return designDiameter(*dp, x); }, cork_, d.end * 1e-3, d.closedEnd);
-  embA_ = 0.5 * designDiameter(d, cork_);
-  embLong_ = inst_.kind == Kind::kDuct ? j.w : 2 * embA_;
+  setGeometry([dp, bfS](double x) { return designDiameter(*dp, x / bfS) * bfS; }, cork_, d.end * 1e-3 * bfS, d.closedEnd);
+  embA_ = 0.5 * designDiameter(d, cork_ / bfS) * bfS;
+  embLong_ = (inst_.kind == Kind::kDuct ? j.w : 2 * embA_);
   // The window's opening at the bore: a duct's window as cut; an end's rim: the bore.
   embRin_ = inst_.kind == Kind::kDuct ? std::sqrt(j.w * j.window / M_PI) : embA_;
   if (inst_.kind == Kind::kFlute) {  // a transverse flute's embouchure hole, the concert flute's x emb
-    embLong_ = kEmbLong * inst_.emb;
-    embRin_ = kEmbRin * inst_.emb;
+    embLong_ = kEmbLong * inst_.emb * bfS;
+    embRin_ = kEmbRin * inst_.emb * bfS;
   }
   for (int i = 0; i < d.nHoles; ++i) {
     const HoleDef& h = d.holes[i];
-    addHole(h.x * 1e-3, 0.5e-3 * h.d, h.t * 1e-3, h.padH * 1e-3, 0.5e-3 * h.cup, h.flags);
+    addHole(h.x * 1e-3 * bfS, 0.5e-3 * h.d * bfS, h.t * 1e-3 * bfS, h.padH * 1e-3 * bfS, 0.5e-3 * h.cup * bfS, h.flags);
   }
   finishHoles();
   restHoles(d.notes[0].holes);
@@ -498,9 +530,10 @@ void Flute::controlStep() {
   updateHoles(blockDt);
   holeLosses();
   jetCoefs();
-  if (std::fabs(cur_.breathColour) > 1e-4) {
-    const double gdb = 4.5 * std::clamp(cur_.breathColour, -1.0, 1.0);
-    const double w = 2 * M_PI * std::min(1400.0, 0.4 * fs_) / fs_, cw = std::cos(w), sw = std::sin(w);
+  const double gdb = 4.5 * std::clamp(cur_.breathColour, -1.0, 1.0) + headColDb_;
+  if (std::fabs(gdb) > 1e-4) {
+    const double fc0 = std::fabs(cur_.breathColour) > 1e-4 ? 1400.0 : 2200.0;
+    const double w = 2 * M_PI * std::min(fc0, 0.4 * fs_) / fs_, cw = std::cos(w), sw = std::sin(w);
     const double al = sw / (2 * 0.7), A = fastPow(10.0, gdb / 40.0), sqA = 2 * std::sqrt(A) * al;
     const double a0 = (A + 1) - (A - 1) * cw + sqA;
     colB_[0] = A * ((A + 1) + (A - 1) * cw + sqA) / a0;

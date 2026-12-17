@@ -342,12 +342,55 @@ extern const BassSpec kViolinSpec = {
 // at 0.26 x 42 / 48 = 0.23 rad and double stops and drones come easier. A little less vibrato (8
 // cents in the first position, the violinist's 12), and no pizzicato (a short note in a reel is
 // bowed: no key waits for it).
+// Old-time fiddle cross-tuning (PJ_FIDDLE_TUNING: standard/gdae, aeae, gdgd, adae; OrchestraReview
+// World p.2530): physically retunes the four open fiddle strings (scaling T ~ r^2, B ~ 1/r^2 at
+// constant wire mass/length) so cross-tuned drones and open resonances speak natively.
+namespace {
+int fiddleOpenMidi(int s) {
+  static const int kStd[4] = {55, 62, 69, 76};
+  static const int kAeae[4] = {57, 64, 69, 76};
+  static const int kGdgd[4] = {55, 62, 67, 74};
+  static const int kAdae[4] = {57, 62, 69, 76};
+  const char* t = std::getenv("PJ_FIDDLE_TUNING");
+  if (t && std::strcmp(t, "aeae") == 0) return kAeae[s];
+  if (t && std::strcmp(t, "gdgd") == 0) return kGdgd[s];
+  if (t && std::strcmp(t, "adae") == 0) return kAdae[s];
+  return kStd[s];
+}
+BassString fiddleTunedString(int s) {
+  static const int kStd[4] = {55, 62, 69, 76};
+  BassString st = kFiddleStrings[s];
+  const int dm = fiddleOpenMidi(s) - kStd[s];
+  if (dm != 0) {
+    const double r = std::exp2(dm / 12.0);
+    st.f0 *= r;
+    st.tension *= r * r;
+    st.stiff /= r * r;
+  }
+  return st;
+}
+}  // namespace
+
 extern const BassSpec kFiddleSpec = {
-    {kFiddleStrings[0], kFiddleStrings[1], kFiddleStrings[2], kFiddleStrings[3]}, {55, 62, 69, 76}, 96,
+    {fiddleTunedString(0), fiddleTunedString(1), fiddleTunedString(2), fiddleTunedString(3)},
+    {fiddleOpenMidi(0), fiddleOpenMidi(1), fiddleOpenMidi(2), fiddleOpenMidi(3)}, 96,
     0.011, knob("PJ_FIDDLE_CROWN", 0.23), 0.0011, 4500, 0.15, 2800, 0.35, 0.014, 170, 12, 6e4, 8.0, 5e4, 5.0,
     0.033, 0.041, 0.328 / 6, 0.050, 0.010, 45.0, 6e-6, 17.0, &kViolinBodyData,
     22.0, 2.04, 0.0374, 30.6, 0.60, 1.30, kViolinBowLevels, kViolinBowLevelLo, kViolinBowLevelN,
     0.65, knob("PJ_FIDDLE_VIB", 8), 0, 72, 2.5, {0.0392, 0.0196, 0, -0.0196}, 0, 0.0015,
+    knob("PJ_ARCO_ATTACK", 0.2), 0.9, int(knob("PJ_VIOLIN_OS", 2)), knob("PJ_VIOLIN_BRIGHT", 0.75),
+    knob("PJ_VIOLIN_BANK", 14), 1, 1100, knob("PJ_VIOLIN_HIREACH", 1) > 0 ? 14000.0 : 10000.0, 95, kBankCornerViolin};
+
+// The Transylvanian flat-bridge kontra (háromhúros brácsa; OrchestraReview Violin & viola #13):
+// a village-band accompaniment viola/fiddle with a nearly flat bridge crown (PJ_KONTRA_CROWN 0.035 rad
+// vs violin 0.26 / fiddle 0.23) so the bow catches three chord strings simultaneously in crisp offbeat
+// accompaniment, steel strings, dry unvibrated tone (vibNat 0), and no pizzicato wait.
+extern const BassSpec kKontraSpec = {
+    {kFiddleStrings[0], kFiddleStrings[1], kFiddleStrings[2], kFiddleStrings[3]}, {55, 62, 69, 76}, 96,
+    0.011, knob("PJ_KONTRA_CROWN", 0.035), 0.0011, 4500, 0.15, 2800, 0.35, 0.014, 170, 12, 6e4, 8.0, 5e4, 5.0,
+    0.033, 0.041, 0.328 / 6, 0.050, 0.010, 45.0, 6e-6, 17.0, &kViolinBodyData,
+    22.0, 2.04, 0.0374, 30.6, 0.55, 1.30, kViolinBowLevels, kViolinBowLevelLo, kViolinBowLevelN,
+    0.65, 0, 0, 72, 2.5, {0.0392, 0.0196, 0, -0.0196}, 0, 0.0015,
     knob("PJ_ARCO_ATTACK", 0.2), 0.9, int(knob("PJ_VIOLIN_OS", 2)), knob("PJ_VIOLIN_BRIGHT", 0.75),
     knob("PJ_VIOLIN_BANK", 14), 1, 1100, knob("PJ_VIOLIN_HIREACH", 1) > 0 ? 14000.0 : 10000.0, 95, kBankCornerViolin};
 
@@ -366,7 +409,7 @@ Bass::Bass(double fs, const BassSpec& sp)
   // the bass get theirs (heard x PJ_BANK_LOWGAIN, 0: felt only).
   {
     static const double kFeel = knob("PJ_BANK_FEEL", 0.1);  // (0.7 with its spectral correction heard better on single notes, 2026-12-07; in pieces at 0.7 a 1-1.5 kHz hump, F5 read as its octave, pulled notes: 0.1 "better than 0, could be lower, perhaps 0.05", 2026-12-08: 0.05 itself broke the contrabass A1 (-19 c) and the fiddle E5 (its octave), 0.1 clean)
-    const bool violin = &sp == &kViolinSpec || &sp == &kFiddleSpec, viola = &sp == &kViolaSpec, cello = &sp == &kCelloSpec;
+    const bool violin = &sp == &kViolinSpec || &sp == &kFiddleSpec || &sp == &kKontraSpec, viola = &sp == &kViolaSpec, cello = &sp == &kCelloSpec;
     const double kappa0 = violin ? kBankKappaViolin : viola ? kBankKappaViola : cello ? kBankKappaCello : kBankKappaBass;
     if (kFeel > 0) {
       bankKappa_ = kFeel * kappa0;
@@ -450,7 +493,7 @@ Bass::Bass(double fs, const BassSpec& sp)
     // (dealers' 68 .. 74), its balance and hair a guess between; cello 80 g (78 .. 83), hair 70 N
     // [Mansour2], balance a guess; bass (French) ~135 g (125 .. 140), hair a guess. The stick's bending
     // as heavy as it is (a guess).
-    const bool violin = &sp == &kViolinSpec || &sp == &kFiddleSpec;
+    const bool violin = &sp == &kViolinSpec || &sp == &kFiddleSpec || &sp == &kKontraSpec;
     bowMass_ = violin ? 0.060 : &sp == &kViolaSpec ? 0.070 : &sp == &kCelloSpec ? 0.080 : 0.135;
     bowBalance_ = violin ? 0.19 : &sp == &kViolaSpec ? 0.185 : &sp == &kCelloSpec ? 0.175 : 0.16;
     hairT_ = violin ? 60 : &sp == &kViolaSpec ? 65 : &sp == &kCelloSpec ? 70 : 80;
@@ -1126,9 +1169,25 @@ void Bass::bowShape(Str& s) {
     // open the bow-reach cap from 0.5 rad (7.6 kHz) to 0.72 rad (~11.0 kHz) with a gentler 4th-order
     // roll-off above kWmax so G/D strings radiate above 8 kHz while keeping high notes above 400 Hz in tune.)
     static const bool kHiReach = knob("PJ_VIOLIN_HIREACH", 1) > 0;
+    static const bool kTopHill = knob("PJ_VIOLIN_TOPHILL", 1) > 0;
+    static const bool kCelloVel = knob("PJ_CELLO_VEL_EVEN", 1) > 0;
     const double wCap = kHiReach ? 0.72 : 0.5;
-    const double wTop = os_ > 1 ? std::min(wCap, wRef * s.bowBright) : wRef * std::min(1.0f, s.bowBright);
-    const double kWmax = wTop <= 0.5 ? wTop : wTop - (wTop - 0.5) * std::clamp((s.w[0][0] / (2 * M_PI) - 400) / 400, 0.0, 1.0);
+    // (PJ_CELLO_VEL_EVEN=1, OrchestraReview Low Strings #9: on cello C/G strings at f..ff where bowBright
+    // already crossed 1.0 at v80, let wTop grow gently up to 1.18 * wRef (~4.5 kHz) instead of flattening
+    // at 1.0, leaving pp..mf (bowBright <= 1.0) bit-for-bit untouched; 0 restores prior.)
+    const double celloBoost = kCelloVel && os_ == 1 && &spec_ == &kCelloSpec && (&s - str_) <= 1 && s.bowBright > 1.0f
+                                  ? 1.0 + 0.18 * std::clamp((double(s.bowBright) - 1.0) / 0.8, 0.0, 1.0)
+                                  : 1.0;
+    const double wTop = os_ > 1 ? std::min(wCap, wRef * s.bowBright) : wRef * std::min(1.0f, s.bowBright) * celloBoost;
+    const double f0Hz = s.w[0][0] / (2 * M_PI);
+    double kWmax = wTop <= 0.5 ? wTop : wTop - (wTop - 0.5) * std::clamp((f0Hz - 400) / 400, 0.0, 1.0);
+    // (PJ_VIOLIN_TOPHILL=1, OrchestraReview Violin & viola #9: above 1100 Hz (E6..C7) on os_ > 1 violin/fiddle,
+    // smoothly reopen kWmax with bowBright up to 0.68 rad so A6-C7 H2 sits within ~10 dB of H1 and E6 upper
+    // harmonics grow with velocity, leaving 400..1100 Hz (E5, A5) untouched; 0 restores prior.)
+    if (kTopHill && os_ > 1 && wTop > 0.5 && f0Hz > 1100.0) {
+      const double topW = std::clamp((f0Hz - 1100.0) / 500.0, 0.0, 1.0);
+      kWmax = std::min(0.68, kWmax + (wTop - kWmax) * topW);
+    }
     const double r = s.wdt[0][i] / kWmax;
     const double taper = kHiReach && os_ > 1 ? 1 / (1 + r * r * r * r) : 1 / (1 + std::pow(r, 6));
     reach = kWmax;
@@ -3247,10 +3306,26 @@ void Bass::stepStrings() {
         // string under it move; the arm presses with the force asked: normalForce)
         float turnK = 1;
         if (s.bowTurn > 0) {
+          static const bool kTurnClean = knob("PJ_BOW_CHANGE_CLEAN", 1) > 0;
           static const float kTurnFloor = float(knob("PJ_ARCO_TURN_FLOOR", 0.3));
           const float to = std::fabs(s.bowVTo);
-          if (s.bowV * s.bowVTo > 0 && std::fabs(s.bowV) > 0.9f * to) s.bowTurn = 0;
-          else turnK = std::max(kTurnFloor, std::fabs(s.bowV) / std::max(1e-4f, std::min(s.bowTurn, to)));
+          const float ref = std::max(1e-4f, std::min(s.bowTurn, to));
+          if (kTurnClean) {
+            // (PJ_BOW_CHANGE_CLEAN=1, OrchestraReview Violin & viola #8: ease lighter into the zero-crossing
+            // to avoid static-friction snag, then bring normal force back ahead of velocity (sqrt) on the new
+            // stroke and clear at 0.98 * to with no step jump so the string settles without a +20 c sharp tail.)
+            const float u = std::clamp(std::fabs(s.bowV) / ref, 0.0f, 1.0f);
+            const float fl = std::min(kTurnFloor, 0.18f);
+            if (s.bowV * s.bowVTo > 0) {
+              if (std::fabs(s.bowV) > 0.98f * to) s.bowTurn = 0;
+              else turnK = fl + (1.0f - fl) * std::sqrt(u);
+            } else {
+              turnK = fl + (1.0f - fl) * u;
+            }
+          } else {
+            if (s.bowV * s.bowVTo > 0 && std::fabs(s.bowV) > 0.9f * to) s.bowTurn = 0;
+            else turnK = std::max(kTurnFloor, std::fabs(s.bowV) / ref);
+          }
         }
         float base = kElastic && elastic_ >= 2 ? normalForce(si, s, vy, vz, turnK, dt) : s.bowF;
         if (dsDN_[si] != 0) base = std::max(0.0f, base + dsDN_[si]);  // (a double stop: its share of the arm's weight now)
@@ -3479,6 +3554,14 @@ void Bass::stepStrings() {
       for (int i = 0; i < kModes; ++i) e += s.stretch[i] * (s.q[0][i] * s.q[0][i] + s.q[1][i] * s.q[1][i]);
       const double elLen = s.def.length * (1 + kPeg);  // (bridge to peg)
       if (kSpread > 0) e *= float(s.len / (s.len + kSpread * std::max(0.0, elLen - s.len)));
+      // (PJ_CELLO_HI_HOLD=1, OrchestraReview Low Strings #8: on high cello thumb-position stops above
+      // half-string (A4..A5, s.len < 0.52 * L_open), attenuate excess 1/L_stop tension-mod rise so held
+      // high notes stay within +-6 c across dynamics without drifting +12..29 c sharp; 0 restores prior.)
+      static const bool kCelloHiHold = knob("PJ_CELLO_HI_HOLD", 1) > 0;
+      if (kCelloHiHold && &spec_ == &kCelloSpec && s.len < 0.52 * s.def.length) {
+        const double r = std::clamp(s.len / (0.52 * s.def.length), 0.25, 1.0);
+        e *= float(std::pow(r, 1.25));
+      }
       eps = 0.5f * std::min(e, 0.06f);  // (at most ~+50 c)
       epsP = eps;
       if (kTmBridge > 0) {  // (dT / T = E A / (T L) x the long part's stretch by the bridge's top, L the stretch's length)
@@ -4052,7 +4135,7 @@ void Bass::a0Tune() {
 void Bass::twistInit(uint32_t voice) {
   twist_.clear();
   twist_.setFeel(1);
-  const bool violin = &spec_ == &kViolinSpec || &spec_ == &kFiddleSpec, viola = &spec_ == &kViolaSpec, cello = &spec_ == &kCelloSpec;
+  const bool violin = &spec_ == &kViolinSpec || &spec_ == &kFiddleSpec || &spec_ == &kKontraSpec, viola = &spec_ == &kViolaSpec, cello = &spec_ == &kCelloSpec;
   const double tw[2] = {violin ? 350.0 : viola ? 280.0 : cello ? 120.0 : 75.0, violin ? 400.0 : viola ? 330.0 : cello ? 145.0 : 90.0};
   const double cbr[2] = {violin ? 380.0 : viola ? 310.0 : cello ? 130.0 : 80.0, violin ? 440.0 : viola ? 365.0 : cello ? 155.0 : 100.0};
   const double y = (violin || viola ? 0.12 : cello ? 0.04 : 0.015) * twistScale_;  // (at the feet; the bridge top sees ~1.3 x (violin), 3.5 x (cello), 2 x (bass) of it)

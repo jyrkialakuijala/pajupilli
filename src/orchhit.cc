@@ -131,10 +131,10 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
   hi_ = kOrchestraHit.hi;
   const SectionDef* defs = kOld ? kOldSections : kSections;
   const size_t nDefs = kOld ? std::size(kOldSections) : std::size(kSections);
-  for (const SectionDef& d : std::vector<SectionDef>(defs, defs + nDefs)) {
+  static const char* const only = std::getenv("PJ_HIT_ONLY");  // (listening to one section: its instrument's name)
+  auto addSection = [&](const SectionDef& d) {
     const Instrument* in = findInstrument(d.inst);
-    static const char* const only = std::getenv("PJ_HIT_ONLY");  // (listening to one section: its instrument's name)
-    if (!in || (only && std::strcmp(only, d.inst) != 0)) continue;
+    if (!in) return;
     Section s;
     if (std::strcmp(in->family, "orchestra") == 0) {
       // (the string section, the hit's own: not a client of a played file's string orchestra)
@@ -158,6 +158,21 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
     s.roll = d.roll;
     s.fixedKey = d.fixedKey;
     kids_.push_back(std::move(s));
+  };
+  for (const SectionDef& d : std::vector<SectionDef>(defs, defs + nDefs))
+    if (!only || std::strcmp(only, d.inst) == 0) addSection(d);
+  // (PJ_HIT_ONLY naming no section left the orchestra with neither sections nor voices: the next key
+  // fell through Ensemble::keyOn's dispatches onto f_[0] of the empty pool and crashed there. Say so
+  // and play the whole hit, as without PJ_HIT_ONLY.)
+  if (only && kids_.empty()) {
+    std::string have;
+    for (const SectionDef& d : std::vector<SectionDef>(defs, defs + nDefs))
+      if (have.find(d.inst) == std::string::npos) {
+        if (!have.empty()) have += ", ";
+        have += d.inst;
+      }
+    std::fprintf(stderr, "PJ_HIT_ONLY=%s is no section of the hit (%s): playing the whole hit\n", only, have.c_str());
+    for (const SectionDef& d : std::vector<SectionDef>(defs, defs + nDefs)) addSection(d);
   }
 }
 

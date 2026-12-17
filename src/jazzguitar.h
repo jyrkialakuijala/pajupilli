@@ -74,6 +74,7 @@ class JazzGuitarPlayer : public Performer {
   // (-reinstrument) Keys under the low E: octave and twelfth pinched; over the top fret: harmonics.
   void setBeyond(bool on) { beyond_ = on; }
   void setPlaces(const std::vector<FitPlace>& p) { places_ = p; placeAt_ = 0; }
+  double latency() const override { return gather_; }
   void seed(unsigned s) override { rng_.reseed((uint64_t(2707) << 32) | s); m_.seedVoice(s); }
 
  private:

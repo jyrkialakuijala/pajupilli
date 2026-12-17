@@ -194,7 +194,6 @@ double Rotary::normal() {
 void Rotary::process(float in, float& left, float& right, float* rays) {
   if (!built_) build();
   const double kHornR = hornR_, kDrumR = drumR_;
-  static const double kMic = knob("PJ_ROTARY_MIC", 0.4);
   static const double kDummy = knob("PJ_ROTARY_DUMMY", 0.16);
   static const double kBack[3] = {-4, -12, -18};  // the mouth's loss behind it, low / mid / high (dB)
   // (the beam 10^(kBack (1 - cos) / 40), as an exponential: half a power's work)
@@ -407,7 +406,6 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
   float mic[2] = {0, 0};
   for (int m = 0; m < 2 && !rays; ++m) {  // (the close microphones: not when radiating into a room)
     const double mx = micX_[m], my = micY_[m];
-    (void)kMic;
     double sum = 0;
     // The horn: the direct path and the two side walls' images (mirrored in y, turning the
     // other way), each with its Doppler and the mouth's beam.
@@ -637,6 +635,7 @@ void Rotary::reset() {
   std::fill(std::begin(drumFixed_), std::end(drumFixed_), 0.0f);
   windLp_ = windHp_ = 0;
   rattleX_ = rattleV_ = rattleHp_ = rattleIn_ = 0;
+  click_ = clickPh_ = 0;
   for (auto& f : fdn_) std::fill(f.begin(), f.end(), 0.0f);
   rayMean_ = 0;
 }
@@ -648,10 +647,13 @@ void RotaryRoom::reset() {
 
 void LesliePair::setup(double fs, Stream flaws, Stream parts, uint32_t instance) {
   static const double kSpeed[2] = {1.1724, 1.0811};
+  // Use published Leslie 122 horn/drum ratios (1.20 slow, 1.17 fast) on both cabinets (PJ_LESLIEPAIR_122=1;
+  // 0: cabinet 0 falls back to kRatio=1.6 as before).
+  static const bool k122 = knob("PJ_LESLIEPAIR_122", 1) > 0;
   flaws_ = flaws, parts_ = parts, built_ = true;
   for (int c = 0; c < 2; ++c)
     les_[c].setup(fs, streamSeed(flaws, instance, uint32_t(c)), streamSeed(parts, instance, uint32_t(c)), 0.07, false, kSpeed[c],
-                  c ? 1.20 : 0.0, c ? 1.17 : 0.0);
+                  (k122 || c) ? 1.20 : 0.0, (k122 || c) ? 1.17 : 0.0);
   room_.setup(fs, {{0.3, 2.0, 25 * M_PI / 180}, {0.3, -2.0, -25 * M_PI / 180}});
   roomMics_ = std::getenv("PJ_ROTARY_MICS") == nullptr || std::string(std::getenv("PJ_ROTARY_MICS")) != "close";
 }

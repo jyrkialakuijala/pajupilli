@@ -35,6 +35,7 @@
 #include "performer.h"
 #include "piano.h"
 #include "pianoinst.h"
+#include "rng.h"
 
 namespace pajupilli {
 
@@ -55,12 +56,13 @@ class HarpsichordPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned) override {}
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kHpsiQuill, s)); }
 
  private:
   bool buff_[kChoirs] = {};  // (a row with the buff (lute) stop on: its felt resting on the strings by the nut)
   int keyOf(int midi) const;
   PianoModel& m_;
+  Rng rng_{streamSeed(Stream::kHpsiQuill, 0)};
   bool on_[kChoirs] = {true, true, false, false};
   bool down_[kKeys] = {};
   struct Due { double in; int key; double speed; bool buff = false; };

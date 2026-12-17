@@ -292,7 +292,15 @@ class BowPlayer : public BassPlayer {
     static const bool kRunVib = knob("PJ_BAROQUE_RUN_VIB", 0) > 0;
     const bool run = era == 0 && !kRunVib && c.v[kCueVibNear] < 0.5f;
     shortVib_ = c.v[kCueVibNear] > 0 && !run ? kShortVib * share * c.v[kCueVibWould] : 0.0;
-    m_.bass().setMute(c.v[kCueMute] > 0.5f);
+    cueMute_ = c.v[kCueMute] > 0.5f;
+    m_.bass().setMute(cueMute_ || ccMute_);
+  }
+  // Con sordino bridge mute via MIDI CC 67 / MusicXML (PJ_STRINGS_CC_MUTE=1; 0: ignored).
+  void setMute(double x) override {
+    static const bool kCcMute = knob("PJ_STRINGS_CC_MUTE", 1) > 0;
+    if (!kCcMute) return;
+    ccMute_ = x > 0.5;
+    m_.bass().setMute(cueMute_ || ccMute_);
   }
   // Every key plucked (pizzicato strings): no wait, no bow, each key a pluck at once (pizzKey).
   // false: as the instrument's own. (PJ_PIZZ_OLD=1: as before 2026-12-03, only the wait taken
@@ -546,6 +554,7 @@ class BowPlayer : public BassPlayer {
   double dsLastRel_[2] = {}, dsIdx_[2] = {};  // (the second listen's last period counted and its count: PJ_DS_PURE_STEADY)
   unsigned dsRelLo_ = 0, dsRelHi_ = 0;
   bool dsListened_ = true;
+  bool cueMute_ = false, ccMute_ = false;
   StopHand stop_;
   Rng graceRng_{streamSeed(Stream::kBowGrace)};  // (PJ_BOW_GRACE's draws: seed() gives each voice its own)
   double graceT_[4] = {}, graceDist_[4] = {}, graceRoll_[4] = {};

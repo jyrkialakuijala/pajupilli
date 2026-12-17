@@ -67,12 +67,15 @@ ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
   // threshold gamma ~ 1 + 0.2 qr; PJ_SAXC_COMP, 0.2), the support a subtone needs.
   {
     const bool sax = std::strcmp(inst_.family, "sax") == 0;
+    const bool shn = std::strcmp(inst_.name, "shehnai") == 0 && knob("PJ_SHEHNAI_BRIGHT", 1) > 0;
     // (PJ_SAX_COLOUR is the amount, the soft damping's exponent x it: 0.5 since 2026-12-06, the owner liking both the
     // before and colour1 pairs, "perhaps something that would take 50 % of both"; then "0.7x color1 and 0.3x before": 0.7; 1 colour1, 0 as before)
+    // (PJ_SHEHNAI_BRIGHT=1, OrchestraReview World: conical-bore shehnai soft-lip damping below mf so velocity moves
+    // spectral centroid instead of acting like a fader; at mf (dyn=0.5) damping is unchanged; 0 restores prior.)
     const double amount = sax ? std::max(0.0, knob("PJ_SAX_COLOUR", 0.7)) : 0.0;
     const bool on = amount > 0;
-    kColSoft_ = on ? amount * knob("PJ_SAXC_SOFT", 6) : 0;
-    kColComp_ = on ? knob("PJ_SAXC_COMP", 0.2) : 0;
+    kColSoft_ = on ? amount * knob("PJ_SAXC_SOFT", 6) : shn ? knob("PJ_SHEHNAI_SOFT", 4.0) : 0;
+    kColComp_ = on ? knob("PJ_SAXC_COMP", 0.2) : shn ? knob("PJ_SHEHNAI_COMP", 0.15) : 0;
   }
   kVelDyn_ = knob("PJ_VELDYN", 0.35);
   kRollLip_ = knob("PJ_ROLLLIP", 0.5);  // pitch bend: lip force x e^(+-0.5)
@@ -90,6 +93,8 @@ ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
   // the bag's pressure steady.
   bag_ = std::strcmp(inst_.family, "bagpipe") == 0;
   shehnai_ = std::strcmp(inst_.name, "shehnai") == 0;
+  duduk_ = std::strcmp(inst_.name, "duduk") == 0;
+  if (duduk_ && knob("PJ_DUDUK_EXPRESS", 1) > 0) vibRate_ = 4.1;
   if (bag_) ear_ = false;
 }
 
@@ -141,7 +146,21 @@ double ReedPlayer::bendCents() const {
   const char* f = inst_.family;
   double down = 50, up = 25;
   if (std::strcmp(f, "sax") == 0) down = 100, up = 40;
-  else if (std::strcmp(f, "clarinet") == 0) down = 60, up = 25;
+  else if (std::strcmp(f, "clarinet") == 0) {
+    // (PJ_CLAR_GLISS_BEND=1, OrchestraReview Flute/Clarinet #13: expand clarinet wheel bend
+    // range up to +-PJ_CLAR_BEND_SEMI (default 2, up to 12 semitones for Rhapsody in Blue
+    // finger-slide glissandi & klezmer sírás) while preserving lip-bend sensitivity for small
+    // rolls; 0: legacy -60/+25 c.)
+    static const bool kClarGliss = knob("PJ_CLAR_GLISS_BEND", 1) > 0;
+    static const double kClarSemi = std::clamp(knob("PJ_CLAR_BEND_SEMI", 2.0), 0.6, 12.0);
+    if (kClarGliss) {
+      down = 100.0 * kClarSemi;
+      up = 100.0 * kClarSemi;
+    } else {
+      down = 60;
+      up = 25;
+    }
+  }
   else if (std::strcmp(f, "duduk") == 0) down = 150, up = 50;
   else if (shehnai_) down = 200, up = 120;
   return roll * (roll < 0 ? down : up);
@@ -178,7 +197,14 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     d->midi = midi;
     const uint32_t slot = uint32_t(d - drones_);
     // (each pipe's noise by the player too, the seat Ensemble gives: two pipers' drones are not one stream)
-    const double hz = tunedHz(midi) * (1 + 0.0015 * urand());
+    static const double kBagRatio = [] {
+      const char* bp = std::getenv("PJ_BAGPIPE_PITCH");
+      if (!bp || !*bp) return 1.0;
+      if (std::strcmp(bp, "highland") == 0 || std::strcmp(bp, "band") == 0) return 475.0 / 440.0;
+      const double v = std::atof(bp);
+      return (v >= 420.0 && v <= 500.0) ? v / 440.0 : 1.0;
+    }();
+    const double hz = tunedHz(midi) * kBagRatio * (1 + 0.0015 * urand());
     d->pipe.start(fs_, hz, streamSeed(Stream::kBagpipeDrone, aimSeed_, uint32_t(midi), slot));
     // A Highland pipe's three drones are two tenors and a bass: a drone within an octave of the chanter's low A is a
     // tenor, and its twin starts with it. The piper tunes the tenors to each other until the beat all but stops: the
@@ -193,6 +219,7 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     return;
   }
   if (!info(midi)) return;
+  sobLeft_ = 0;
   pressKey(midi);
   const bool legato = note_ >= 0 && blowing_ && (stackTop_ > 1 || hold_);
   // (held into the room: a new phrase after a rest or a phrase's end; src/heldaim.h)
@@ -215,8 +242,26 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   toneFrom_ = from;
   toneGap_ = blowing_ ? 0.0 : sinceOff_;
   note_ = midi;
+  glissFing_ = midi;
   fallLeft_ = 0;
   fallStep_ = 0;
+  // Percussive reed slap tongue (PJ_REED_SLAP_TONGUE, OrchestraReview Flute/Clarinet #13):
+  // auto (default) triggers on short accented jazz/pop attacks on bass clarinet, baritone or tenor sax;
+  // 1 on any staccato accent vel >= 110; 2 on every detached single-reed note (-seq test); 0 off.
+  if (!legato && !bag_ && (std::strcmp(inst_.family, "clarinet") == 0 || std::strcmp(inst_.family, "sax") == 0)) {
+    static const int kSlap = [] {
+      const char* s = std::getenv("PJ_REED_SLAP_TONGUE");
+      if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
+      return std::atoi(s);
+    }();
+    const bool bigReed = std::strcmp(inst_.name, "bass-clarinet") == 0 ||
+                         std::strcmp(inst_.name, "baritone-sax") == 0 ||
+                         std::strcmp(inst_.name, "tenor-sax") == 0;
+    const bool shortAccent = velocity >= 115 && cued_ && cue_.v[kCueOwnLen] > 0 && cue_.v[kCueOwnLen] < 0.16f;
+    const bool fire = kSlap == 2 || (kSlap == 1 && velocity >= 110) ||
+                      (kSlap < 0 && bigReed && (jazzPiece() || popPiece()) && shortAccent);
+    if (fire) reed_.slapPulse(3.5e-4 * (velocity / 127.0), 0.003);
+  }
   // A jazz saxophonist's scoop (PJ_SAX_SCOOP, 1; 0: none, as before 2026-12-03): a tongued note
   // that starts under its pitch, the jaw dropped, and rises into it. Chosen by rule, as a player
   // does: seldom on its own (0.1), more on an accent (+0.25, the director's), at a phrase's start
@@ -375,9 +420,16 @@ void ReedPlayer::noteOff(int midi) {
     const bool isSax = std::strcmp(inst_.family, "sax") == 0;
     const bool wantFall = isSax && kFall > 0 && sinceOn_ >= 0.25 && keyVel_ >= 70 && note_ >= inst_.lo + inst_.transpose + 4 &&
                           (kFall >= 2.0 || ((jazzPiece() || popPiece() || ampedPiece()) && cued_ && cue_.v[kCuePhraseEnd] > 0.5f));
+    // Armenian duduk expressive falling sob on phrase-end releases (PJ_DUDUK_EXPRESS=1,
+    // OrchestraReview World p.2518; 2 forces in -seq, 0 off).
+    static const double kDudukExp = knob("PJ_DUDUK_EXPRESS", 1.0);
+    const bool wantSob = duduk_ && kDudukExp > 0 && sinceOn_ >= 0.38 &&
+                         (kDudukExp >= 2.0 || (cued_ && cue_.v[kCuePhraseEnd] > 0.5f));
     if (wantFall) {
       fallLeft_ = fallDur_ = 0.12;
       fallStep_ = 0;
+    } else if (wantSob) {
+      sobLeft_ = sobDur_ = 0.085;
     } else {
       blowing_ = false;
       sinceOff_ = 0;
@@ -484,6 +536,15 @@ double ReedPlayer::primeOf(int note) const {
     if (voicedNote(note)) return 0;
     const NoteInfo* i = info(note);
     return i && i->harmonic >= 2 ? (std::strcmp(inst_.name, "soprano-sax") == 0 ? kSop : kSax) : 0;
+  }
+  if (own == 0 && note >= 0 && std::strcmp(inst_.family, "oboe") == 0) {
+    // Oboe skilled start (PJ_OBOE_PRIME, default 8e-5 m^3/s, OrchestraReview Oboe/Bassoon #2):
+    // rings the bore at the note's pitch on tongued attacks (as bassoon & English horn already do)
+    // to eliminate flat-then-snap attacks on oboe/wiener-oboe/baroque-oboe; 0 restores prior.
+    static const double kOboe = knob("PJ_OBOE_PRIME", 8e-5);
+    static const bool kCal = knob("PJ_OBOE_PRIME_CAL", 0) > 0;
+    if (SaxWall::calibrating && !kCal) return 0;
+    return kOboe > 0 ? kOboe : 0;
   }
   if (own > 0 || note < 0 || std::strcmp(inst_.family, "clarinet") != 0) return own;
   static const double kClar = knob("PJ_CLAR_PRIME", 1e-4);
@@ -823,6 +884,17 @@ void ReedPlayer::render(float* out, int n) {
         if (bv > vib) vib = bv;
       }
     }
+    // (Armenian duduk deep slow lip vibrato, PJ_DUDUK_EXPRESS=1, OrchestraReview World p.2518:
+    // ~4.1 Hz lip vibrato blooming smoothly over 0.22..0.85 s on held notes in -play (2: always, 0: off).)
+    if (duduk_) {
+      static const double kDudukExp = knob("PJ_DUDUK_EXPRESS", 1.0);
+      if (kDudukExp > 0 && (kDudukExp >= 2.0 || SongClock::get().playing)) {
+        const double late = std::clamp((sinceOn_ - 0.22) / 0.63, 0.0, 1.0);
+        const double smooth = late * late * (3.0 - 2.0 * late);
+        const double dv = vibOut() * (0.075 * std::min(kDudukExp, 2.0) * rp.vibScale) * vib_.depthMul * smooth;
+        if (dv > vib) vib = dv;
+      }
+    }
     const double jaw = rp.vib < 0 ? (straight ? 0.0 : 1.0) : rp.vib;
     if (note_ >= 0) {
       static const bool kDynFree = knob("PJ_DYNFREE", 0) > 0;  // (diagnosis: the dynamics past the note's calibrated range)
@@ -836,9 +908,14 @@ void ReedPlayer::render(float* out, int n) {
       // velocity and the keys' levels (src/gmkeys_data.h) move it too. Without it the alto's F#6 sounded the same
       // from v40 to v120. 0: none.)
       static const double kVoiceGain = knob("PJ_REED_VOICEGAIN", 16);
-      voiceGainDb_ = rp.voiceFrom > 0 && note_ - inst_.transpose >= rp.voiceFrom && !kDynFree && !bag_
-                         ? kVoiceGain * (voiceOver_ + std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0) - dyn)
-                         : 0.0;
+      static const double kBagHiA = knob("PJ_BAGPIPE_HIA", 1.0);
+      // Highland bagpipe chanter high-A (MIDI 81, G#5 80; OrchestraReview World #3): open top bore radiates
+      // 9-10 dB weaker than E5; gentle radiation trim brings high A within +-2 dB of E5 (PJ_BAGPIPE_HIA=0: off).
+      const double bagTopDb = bag_ && kBagHiA > 0 && note_ >= 80 ? (note_ >= 81 ? 7.5 : 4.0) * kBagHiA : 0.0;
+      voiceGainDb_ = bag_ ? bagTopDb
+                          : rp.voiceFrom > 0 && note_ - inst_.transpose >= rp.voiceFrom && !kDynFree
+                                ? kVoiceGain * (voiceOver_ + std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0) - dyn)
+                                : 0.0;
       const double lo = noteFrequency(inst_.lo), hi = noteFrequency(rp.pressTop > 0 ? rp.pressTop : inst_.hi);
       const double fw = glideFrequency() * std::exp2(-inst_.transpose / 12.0);
       const double u = std::clamp(std::log(fw / lo) / std::log(hi / lo), 0.0, 1.0);
@@ -867,6 +944,40 @@ void ReedPlayer::render(float* out, int n) {
       }
       lip *= 1 + 2 * jaw * vib * sv;
       if (backW > 0 && backLip_ != 0) lip *= std::exp(backLip_ * backW);
+      if (note_ >= 0 && std::strcmp(inst_.family, "clarinet") == 0) {
+        static const bool kThroatRes = knob("PJ_CLAR_THROAT_RES", 1) > 0;
+        const int wn = note_ - inst_.transpose;
+        reed_.setThroatRes(kThroatRes && wn >= 67 && wn <= 70 ? 1.0 : 0.0);
+      }
+      if (duduk_) {
+        // Armenian duduk dam tonic drone (PJ_DUDUK_DAM: auto (default: -play only), on/1, off/0, or MIDI key 36..72).
+        static const int kDamMode = [] {
+          const char* s = std::getenv("PJ_DUDUK_DAM");
+          if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
+          if (std::strcmp(s, "0") == 0 || std::strcmp(s, "off") == 0) return 0;
+          if (std::strcmp(s, "1") == 0 || std::strcmp(s, "on") == 0) return 57;
+          const int m = std::atoi(s);
+          return (m >= 36 && m <= 72) ? m : 57;
+        }();
+        const bool damOn = (kDamMode > 0) || (kDamMode < 0 && SongClock::get().playing);
+        const int damKey = kDamMode > 0 ? kDamMode : 57;
+        reed_.setDamDrone(noteFrequency(damKey), damOn && (blowing_ || sinceOff_ < 0.8) ? 0.009 : 0.0);
+      }
+      if (note_ >= 0 && std::strcmp(inst_.family, "clarinet") == 0 && knob("PJ_CLAR_GLISS_BEND", 1) > 0) {
+        if (std::fabs(roll_) > 0.25) {
+          const double bc = bendCents();
+          const int target = std::clamp(note_ + int(std::lround(bc / 100.0)), inst_.lo + inst_.transpose, inst_.hi + inst_.transpose);
+          if (target != glissFing_ && info(target)) {
+            glissFing_ = target;
+            reed_.setHoles(info(target)->holes, 0.35);
+          }
+        } else if (glissFing_ != note_ && info(note_)) {
+          // (the wheel back to centre: the fingers follow it home, or the note would keep the gliss's
+          // fingering — a bore up to PJ_CLAR_BEND_SEMI semitones off — until the next noteOn)
+          glissFing_ = note_;
+          reed_.setHoles(info(note_)->holes, 0.35);
+        }
+      }
       if (fallLeft_ > 0) {
         fallLeft_ = std::max(0.0, fallLeft_ - bdt);
         const double fu = 1.0 - fallLeft_ / std::max(1e-3, fallDur_);
@@ -878,6 +989,17 @@ void ReedPlayer::render(float* out, int n) {
         lip *= std::exp(-0.55 * fu);
         lungTarget *= std::max(0.15, 1.0 - 0.72 * fu * fu);
         if (fallLeft_ <= 0) {
+          blowing_ = false;
+          sinceOff_ = 0;
+          released();
+        }
+      }
+      if (sobLeft_ > 0) {
+        sobLeft_ = std::max(0.0, sobLeft_ - bdt);
+        const double su = 1.0 - sobLeft_ / std::max(sobDur_, 1e-3);
+        lip *= std::exp(-0.32 * su * su);
+        lungTarget *= std::max(0.18, 1.0 - 0.78 * su * su);
+        if (sobLeft_ <= 0) {
           blowing_ = false;
           sinceOff_ = 0;
           released();

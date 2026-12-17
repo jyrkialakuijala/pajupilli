@@ -73,7 +73,7 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   kSoftAir_ = knob("PJ_HORNSOFTAIR", 0);
   {
     const char* n = inst_.name;
-    const bool soft = !std::strcmp(inst_.family, "horn") || !std::strcmp(n, "trombone") || !std::strcmp(inst_.family, "tuba");
+    const bool soft = !std::strcmp(inst_.family, "horn") || !std::strcmp(inst_.family, "trombone") || !std::strcmp(inst_.family, "tuba");
     const bool openTp = !std::strcmp(n, "trumpet") || !std::strcmp(n, "rotary-trumpet") || !std::strcmp(n, "rotary-trumpet-c");
     kSoftLips_ = knob("PJ_HORNSOFTLIPS", soft ? 2 : openTp ? 1 : 0);
   }
@@ -83,13 +83,16 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
   // PJ_BELLTURN_SOFT dB at pp .. 0 at mezzo-forte .. PJ_BELLTURN_LOUD dB at ff, the instrument
   // moving over ~0.15 s. By the dynamics asked for, not the note's calibrated range: a note
   // the lips cannot play louder still has its bell. PJ_BELLTURN=0: the bell stays.
-  kBellTurn_ = knob("PJ_BELLTURN", std::strcmp(inst_.family, "horn") == 0 ? 1 : 0) > 0;
+  // (Viennese horn: in the Musikverein the bell stays aimed toward the back wall rather than swinging
+  // forward at ff; OrchestraReview Brass p.1093. Override with PJ_BELLTURN=1 if desired.)
+  kBellTurn_ = knob("PJ_BELLTURN", std::strcmp(inst_.family, "horn") == 0 && std::strcmp(inst_.name, "wiener-horn") != 0 ? 1 : 0) > 0;
   kBellAim_ = (std::strcmp(inst_.name, "trumpet") == 0 || std::strcmp(inst_.name, "rotary-trumpet") == 0 ||
                std::strcmp(inst_.name, "rotary-trumpet-c") == 0) && knob("PJ_TP_AIM", 1) > 0;
   kTpBeam_ = knob("PJ_TP_BEAM", 6);
   aimK_ = float(1 - std::exp(-2 * M_PI * 1500 / fs_));
   kBellSoft_ = knob("PJ_BELLTURN_SOFT", -12);
-  kBellLoud_ = knob("PJ_BELLTURN_LOUD", 12);
+  // (Viennese horn: sound reflects gently off the back wall rather than aiming sharply forward at ff)
+  kBellLoud_ = knob("PJ_BELLTURN_LOUD", std::strcmp(inst_.name, "wiener-horn") == 0 ? 6 : 12);
   bellK_ = 1 - std::exp(-2 * M_PI * knob("PJ_BELLTURN_HZ", 400) / fs_);
   // The horn's bell turned as the bell it is (PJ_HORN_BEAM, 1 since 2026-12-05, the owner: "horn_beam1.wav is ok"; 0: instead of the shelf above): the dynamics move its
   // pose, its angle off the listener 60 degrees at pianissimo, 30 at mezzo-forte (the reference: heard
@@ -110,7 +113,7 @@ HornPlayer::HornPlayer(Horn& h) : WindPlayer(h), horn_(h) {
     kContactZSoft_ = zs > 0 && z > 0 && lipContactOn(inst_) ? zs / z : 0;
   }
   // (not the horn's plain lips; under its ff form only where the calibration finds a note needs it, Calibration::lip2)
-  kLip2Dyn_ = std::strcmp(inst_.name, "horn") != 0 || brassFF(inst_) ? lipContactKnob(inst_, "PJ_LIP2_DYN", brassFF(inst_) ? brassFF(inst_)->lip2Dyn : 0) : 0;
+  kLip2Dyn_ = std::strcmp(inst_.family, "horn") != 0 || brassFF(inst_) ? lipContactKnob(inst_, "PJ_LIP2_DYN", brassFF(inst_) ? brassFF(inst_)->lip2Dyn : 0) : 0;
   // The low register's breath (LipParams::lowP; weaknesses.md 10.1, approved 2026-12-04): under lowHz x (lowHz / f)^lowP,
   // the trombone's f^1.45 becoming f^0.45 there (C2 ~1.0 / 1.9 / 3.6 kPa at pp / mf / ff), for its heavier lips
   // (src/horn.cc: the two belong together; the lips alone, without this breath, do not speak at C2).
@@ -205,7 +208,7 @@ void HornPlayer::noteOn(int midi, int velocity) {
   // (Lips that come together when soft (kSoftLips_, not the horn's own): its soft key is the light "da"
   // by default, as fix 1: breathed in from rest, the trombone's G3 at a key of 16 spoke 44 c flat and
   // the tuba's C2 not at all, both in tune from the tongue.)
-  const bool da = kBreathFix == 1 || (kBreathFix == 0 && kSoftLips_ > 0 && std::strcmp(inst_.name, "horn") != 0);
+  const bool da = kBreathFix == 1 || (kBreathFix == 0 && kSoftLips_ > 0 && std::strcmp(inst_.family, "horn") != 0);
   const bool breath = art == kArtBreath && velocity < 35 * hardness_ && !da;
   const Attack a = art == kArtSlur || art == kArtGlide ? kSlur
                    : art == kArtTongueLegato || art == kArtDu ? kDa
@@ -540,7 +543,7 @@ void HornPlayer::render(float* out, int n) {
     const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
     static const int kStraight = int(std::lround(knob("PJ_BRASS_STRAIGHT", 1)));
     const bool lightStyle = jazzPiece() || popPiece() || balladPiece();
-    const bool hornOrTuba = std::strcmp(inst_.name, "horn") == 0 || std::strcmp(inst_.name, "tuba") == 0;
+    const bool hornOrTuba = std::strcmp(inst_.family, "horn") == 0 || std::strcmp(inst_.family, "tuba") == 0;
     const bool straight = !lightStyle && (kStraight == 1 || (kStraight == 2 && hornOrTuba));
     const double vib = straight ? wheelVibratoDepth() : vibratoDepth();
     // (PJ_BRASS_HELD_WANDER, 1: a straight solo brass note held past its attack gets natural breath
@@ -568,6 +571,13 @@ void HornPlayer::render(float* out, int n) {
       if (blowing_) {
         lungTarget = p0 * std::exp(kDynP_ * (dyn - 0.5) * (dyn < 0.5 ? 1 - kSoftAir_ : 1)) * pressTrim[note_] * kP_ * pressScale_ * accent *
                      std::max(0.1, 1 + slurAir_ * slurA);
+        // Double F/Bb horn thumb-valve high-register focus (PJ_DOUBLE_HORN_BB=1, OrchestraReview Brass #11):
+        // above sounding F4 (written C5), switching to the shorter Bb side gives steadier projection on partials 6..8.
+        static const bool kDoubleBb = knob("PJ_DOUBLE_HORN_BB", 1) > 0;
+        if (kDoubleBb && std::strcmp(inst_.name, "double-horn") == 0 && note_ >= 65) {
+          const double bbW = std::clamp((note_ - 64) / 6.0, 0.0, 1.0);
+          lungTarget *= 1.0 + 0.06 * bbW;
+        }
         if (ripActive_) {
           if (gliding()) {
             const double gm = glideMix();
@@ -618,9 +628,9 @@ void HornPlayer::render(float* out, int n) {
       // (without vibrato -0, +6): with 0.4 -2 and -13, D4 -13 -> -3; it takes the trumpet's.)
       static const double kJawDownTp = knob("PJ_JAW_DOWN", 0.4), kJawDownOthers = knob("PJ_JAW_DOWN_OTHERS", 1);
       static const double kJawDownMuted = knob("PJ_JAW_DOWN_MUTED", kJawDownTp);
-      const double kJawDown = std::strcmp(inst_.name, "trumpet") == 0 ? kJawDownTp
-                              : std::strcmp(inst_.name, "muted-trumpet") == 0 ? kJawDownMuted
-                                                                              : kJawDownOthers;
+      const double kJawDown = std::strcmp(inst_.name, "muted-trumpet") == 0 ? kJawDownMuted
+                              : std::strcmp(inst_.family, "trumpet") == 0   ? kJawDownTp
+                                                                            : kJawDownOthers;
       static const bool kJawMean = knob("PJ_JAW_DOWN_MEAN", 1) > 0;
       // (PJ_JAW_TUBA: the tuba's jaw depth, x this. At 1 its broad low slots follow the lips further, +-30 c at the
       // usual depth (A2 -40..+57), and its G1 went silent within a second (-37 -> -67 dB).)
@@ -629,11 +639,11 @@ void HornPlayer::render(float* out, int n) {
       // -70 dB; G2 and G#2 at the full wheel); with the jaw off they held. On by default since 2026-12-04, heard and approved; the tuba's 0.5 and its low fade too.)
       static const double kJawTuba = knob("PJ_JAW_TUBA", 0.5);
       static const bool kJawHornLow = knob("PJ_JAW_HORN_LOW", 1) > 0;
-      const bool hornNow = std::strcmp(inst_.name, "horn") == 0;
+      const bool hornNow = std::strcmp(inst_.family, "horn") == 0;
       // (PJ_JAW_TUBA_LOW=1: the tuba's depth falling further below C2, to x0.6 of it at G1 and under: at the full wheel
       // its G1 died at 0.5 and held at 0.35, where the middle swung only +-6..10 c.)
       static const bool kJawTubaLow = knob("PJ_JAW_TUBA_LOW", 1) > 0;
-      const double jawInst = std::strcmp(inst_.name, "tuba") == 0
+      const double jawInst = std::strcmp(inst_.family, "tuba") == 0
                                  ? kJawTuba * (kJawTubaLow ? std::clamp(0.6 + 0.4 * (note_ - 31) / 5.0, 0.6, 1.0) : 1.0)
                              : hornNow && kJawHornLow        ? std::clamp(0.25 + 0.75 * (note_ - 42) / 12.0, 0.25, 1.0)
                                                              : 1.0;
@@ -684,6 +694,13 @@ void HornPlayer::render(float* out, int n) {
       const double set = sinceSlur_ < 8 * setT_ ? std::exp(-(sinceSlur_ / setT_) * (sinceSlur_ / setT_)) : 0;
       e.lipPress *= std::exp(setAperture_ * set);
       e.lipQ = std::exp(setFirm_ * set);
+      {
+        static const bool kDoubleBb = knob("PJ_DOUBLE_HORN_BB", 1) > 0;
+        if (kDoubleBb && std::strcmp(inst_.name, "double-horn") == 0 && note_ >= 65) {
+          const double bbW = std::clamp((note_ - 64) / 6.0, 0.0, 1.0);
+          e.lipQ *= 1.0 + 0.12 * bbW;
+        }
+      }
       // PJ_LIP2_DYN=g: louder, the inward lip mode's share x e^(-g (dyn - 0.5)) (above mezzo-forte
       // only): loud lips open outward (brass/sci.md: at the trumpet's share the loud slot folds into a
       // flat and a sharp branch with the note between them). The lips' pressing (PJ_LIPDYNH) stays its own.
@@ -726,7 +743,11 @@ void HornPlayer::render(float* out, int n) {
     // trumpet's cracks 29 -> 26 at a higher cost: not theirs. PJ_BRASS_QUIET set: that for every brass.)
     if (quietS_ < 0) {
       const double q = knob("PJ_BRASS_QUIET", -1);
-      quietS_ = (q >= 0 ? q : brassSteady() || brassFF(inst_) ? 4 : horn_.hasSlide() ? knob("PJ_BRASS_QUIET_TROMBONE", 4) : 0) * 1e-3;
+      // Solo horn quick tongued notes (PJ_BRASS_QUIET_HORN, 4 ms; OrchestraReview Brass #2): fade lingering
+      // standing waves in the 3.7 m horn bore during the tongue seal so 50 ms chromatic runs (C#4-D4-Eb4)
+      // don't lock onto a flat/wrong partial; 0 restores prior.
+      const bool isHorn = std::strcmp(inst_.family, "horn") == 0;
+      quietS_ = (q >= 0 ? q : brassSteady() || brassFF(inst_) ? 4 : horn_.hasSlide() ? knob("PJ_BRASS_QUIET_TROMBONE", 4) : isHorn ? knob("PJ_BRASS_QUIET_HORN", 4) : 0) * 1e-3;
     }
     const double kQuiet = quietS_;
     // (faded sample by sample (PJ_BRASS_QUIET_SMOOTH 1): once a block of 16 the bore's wave fell 8 % in a step, a buzz
@@ -783,7 +804,9 @@ void HornPlayer::render(float* out, int n) {
     // the trumpet's 2460 slurs of the grid with PJ_SLUR_LAND, 20 -> 3 land 15 c or more off the note tongued, 1 over 30 c
     // (G#5 -> G5, its G5 wavering +-25 c, never settled enough to be heard), none failing; PJ_BRASS_RESEAT=0: as before.)
     static const double kReseatTp = knob("PJ_BRASS_RESEAT", 0.15), kReseatOthers = knob("PJ_BRASS_RESEAT_OTHERS", 0);
-    const double kReseat = std::strcmp(inst_.name, "trumpet") == 0 ? kReseatTp : kReseatOthers;
+    const double kReseat = std::strcmp(inst_.family, "trumpet") == 0 && std::strcmp(inst_.name, "muted-trumpet") != 0
+                               ? kReseatTp
+                               : kReseatOthers;
     static const double kReseatC = knob("PJ_BRASS_RESEAT_C", 20);
     static const double kReseatDur = knob("PJ_BRASS_RESEAT_MS", 40) * 1e-3;
     if (kReseat > 0 && reseatArm_ && note_ >= 0) {

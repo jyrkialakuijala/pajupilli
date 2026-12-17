@@ -202,6 +202,7 @@ KickSpec kickSpec(const char* name) {
 Kick::Kick(double fs, const KickSpec& spec)
     : s_(spec), fs_(fs), dt_(1 / fs), bat_(fs, spec.batter), res_(fs, spec.reso), air_(spec.air) {
   phi_.assign(bat_.modes(), 0.0f);
+  aC_ = float(std::exp(-2 * kPi * s_.batter.top * dt_));
   home_ = s_.beaterR;
   handAlpha_ = 1e9;
   for (const Membrane* h : {&bat_, &res_})
@@ -346,7 +347,7 @@ void Kick::reset() {
   gN_ = 0;
   zb_ = 1; vb_ = 0;
   prev_[0] = prev_[1] = 0;
-  hpC_ = lastC_ = 0;
+  hpC_ = lastC_ = side_ = 0;
   quiet_ = 0;
   asleep_ = true;
 }
@@ -442,8 +443,7 @@ float Kick::sample() {
   // The felt's thump above what the modes carry: the contact force on the
   // light film moves the air at once (rho F / (2 pi sigma r)), heard round the
   // shell; only its part above the batter's top.
-  const float aC = float(std::exp(-2 * kPi * s_.batter.top * dt_));
-  hpC_ = aC * (hpC_ + F - lastC_);
+  hpC_ = aC_ * (hpC_ + F - lastC_);
   lastC_ = F;
   const float rMic = float(s_.micZ + s_.depth);
   const float click = float(s_.click * 0.5 * kRho / (2 * kPi * s_.batter.sigma * rMic)) * hpC_;
@@ -468,6 +468,8 @@ void KickModel::resetAir() {
   kick_.reset();
   std::fill(delay_.begin(), delay_.end(), 0.0f);
   delayPos_ = 0;
+  last_ = 0;
+  side_.clear();
 }
 
 const float* KickModel::takeSide(int n) {
@@ -519,7 +521,20 @@ double KickPlayer::beaterSpeed(int velocity, double dynamics) {
 void KickPlayer::setHold(bool h) {
   hold_ = h;
   static const bool always = knob("PJ_KICK_BURY", 0) > 0;
-  m_.kick().setBury(h || always);
+  static const bool kMute = knob("PJ_KICK_MUTE", 1) > 0;
+  m_.kick().setBury(h || always || (kMute && mute_ > 0.5 && std::strcmp(m_.instrument().name, "concert-bass-drum") != 0));
+}
+
+void KickPlayer::setMute(double x) {
+  static const bool kMute = knob("PJ_KICK_MUTE", 1) > 0;
+  if (!kMute) return;
+  mute_ = std::clamp(x, 0.0, 1.0);
+  if (std::strcmp(m_.instrument().name, "concert-bass-drum") == 0) {
+    m_.kick().damp(1.0 + 4.0 * mute_);
+  } else {
+    static const bool always = knob("PJ_KICK_BURY", 0) > 0;
+    m_.kick().setBury(hold_ || always || mute_ > 0.5);
+  }
 }
 
 void KickPlayer::noteOn(int midi, int velocity) {
@@ -527,13 +542,16 @@ void KickPlayer::noteOn(int midi, int velocity) {
   note_ = midi;
   blowing_ = true;
   static const bool always = knob("PJ_KICK_BURY", 0) > 0;
+  static const bool kMute = knob("PJ_KICK_MUTE", 1) > 0;
+  const bool cassa = std::strcmp(m_.instrument().name, "concert-bass-drum") == 0;
   // 35 a little lower on the head (more ring), 36 nearer the middle; each
   // stroke a little elsewhere (the foot is not a machine).
   // (from the kind's own place: the jazz kicks 0.12 R, the studio kick 0.06, at the middle; was
   // 0.12 for every kind, the table's place unread)
   const double r = m_.kick().home() + (midi == 35 ? 0.10 : 0.0) + 0.03 * (ur() - 0.5);
-  m_.kick().strike(beaterSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, hold_ || always);
+  m_.kick().strike(beaterSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, hold_ || always || (kMute && !cassa && mute_ > 0.5));
   m_.kick().hand(kickLengthNow(m_.instrument().name));
+  if (kMute && cassa && mute_ > 0) m_.kick().damp(1.0 + 4.0 * mute_);
   onAt_ = now_;
 }
 

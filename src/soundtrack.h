@@ -131,6 +131,7 @@ class AeolianPlayer : public Performer {
  private:
   AeolianModel& m_;
   bool keyDown_[128] = {}, sounding_[128] = {};
+  double vibPh_ = 0;
 };
 
 }  // namespace pajupilli

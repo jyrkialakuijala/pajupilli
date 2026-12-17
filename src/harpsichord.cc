@@ -110,11 +110,14 @@ PianoDesign harpsichordDesign() {
       s.tension = s.mu * (2 * L * pitch) * (2 * L * pitch);
       s.B = M_PI * M_PI * M_PI * E * d * d * d * d / (64 * s.tension * L * L);
       if (c == 3 && midi < 48) s.B *= 0.15;  // (the 16' bass overspun: a thin core under a wrap of the same mass)
-      // Where its row plucks: an eighth of the string from the nut in the
-      // bass to a third in the treble (x PJ_HPSI_PLUCKAT); the front 8' 15 mm further on; the
-      // 4' and the 16' their own.
+      // Where its row plucks: an eighth of the string from the nut in the bass to a third in the
+      // treble (x PJ_HPSI_PLUCKAT); on a French double (Taskin 1769, PJ_HPSI_NASAL_UPPER=1,
+      // OrchestraReview Keyboards p.1822) the upper-manual front 8' (c == 1) plucks 15 mm nearer
+      // the nut for its genuinely brighter, thinner nasal echo colour (0: +15 mm further, as before);
+      // the 4' and the 16' their own.
+      static const bool kNasalUpper = knob("PJ_HPSI_NASAL_UPPER", 1) > 0;
       double beta = c == 2 ? 0.15 + 0.20 * t : c == 3 ? 0.10 + 0.15 * t : 0.125 + 0.20 * t;
-      if (c == 1) beta += 0.015 / L;
+      if (c == 1) beta = kNasalUpper ? std::max(0.065, beta - 0.015 / L) : beta + 0.015 / L;
       s.strike = std::min(beta * pluckAt, 0.5);
       // The plectrum: a Delrin tongue of 1200 N/m that lets go at 1.2 N in
       // the treble to 2.5 N in the bass (more for the 16', less for the 4').
@@ -263,7 +266,23 @@ void HarpsichordPlayer::noteOn(int midi, int velocity) {
   // forte ritornellos on the lower manual, the two 8' coupled (and the 4', the 16' where drawn);
   // its echoes and quiet episodes on the upper, the front 8' alone, brighter and thinner. The
   // director's level holds through a phrase, so the hands change keyboards only between them.
+  // Explicit manual coupler (PJ_HPSI_COUPLE: auto, 1 coupled always, 0 uncoupled upper solo) and
+  // buff/lute stop (PJ_HPSI_BUFF: auto, 0 off, 1/front, back, both; OrchestraReview Keyboards #12).
   static const bool kManuals = knob("PJ_HPSI_MANUALS", 1) > 0;
+  static const int kCouple = [] {
+    const char* s = std::getenv("PJ_HPSI_COUPLE");
+    if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
+    if (std::strcmp(s, "0") == 0 || std::strcmp(s, "off") == 0 || std::strcmp(s, "upper") == 0) return 0;
+    return 1;
+  }();
+  static const int kBuffMode = [] {
+    const char* s = std::getenv("PJ_HPSI_BUFF");
+    if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
+    if (std::strcmp(s, "0") == 0 || std::strcmp(s, "off") == 0) return 0;
+    if (std::strcmp(s, "back") == 0) return 2;
+    if (std::strcmp(s, "both") == 0) return 3;
+    return 1;
+  }();
   bool use[kChoirs];
   static const bool kRegisterPedal = knob("PJ_HPSI_PEDAL", 0) > 0;
   for (int c = 0; c < kChoirs; ++c) use[c] = on_[c] || (kRegisterPedal && hold_ && c >= 2);
@@ -272,16 +291,27 @@ void HarpsichordPlayer::noteOn(int midi, int velocity) {
   // 0: never)
   static const double kBuffLevel = knob("PJ_HPSI_BUFF_LEVEL", 0.3);
   bool buffNow = false;
-  if (kManuals && cued_ && on_[0] && on_[1] && cue_.v[kCueLevel] < 0.46f) {
+  if (kCouple == 0 && on_[1]) {
     std::fill(use, use + kChoirs, false);
     use[1] = true;
-    buffNow = cue_.v[kCueLevel] < kBuffLevel;
+  } else if (kCouple != 1 && kManuals && cued_ && on_[0] && on_[1] && cue_.v[kCueLevel] < 0.46f) {
+    std::fill(use, use + kChoirs, false);
+    use[1] = true;
+    buffNow = kBuffMode < 0 && cue_.v[kCueLevel] < kBuffLevel;
   }
+  // Per-stroke quill micro-variation (PJ_HPSI_QUILLVAR=1, OrchestraReview Keyboards p.1817):
+  // real plectra vary slightly in release speed (+-4 %) and inter-row stagger (+-0.18 ms) from
+  // stroke to stroke instead of repeating bit-identically (0: bit-identical as before).
+  static const double kQuillVar = knob("PJ_HPSI_QUILLVAR", 1.0);
   int row = 0;
   for (int i = 0; i < kChoirs; ++i) {
     const int c = order[i];
     if (!use[c]) continue;
-    due_.push_back({row * 0.0006 / speed, c * kKeys + n, speed, buff_[c] || (buffNow && c == 1)});  // (0.6 mm of key travel between rows)
+    const double sp = kQuillVar > 0 ? speed * (1.0 + 0.04 * kQuillVar * rng_.sym()) : speed;
+    const double jitter = kQuillVar > 0 && row > 0 ? 0.00018 * kQuillVar * rng_.sym() : 0.0;
+    const bool bf = buff_[c] || (kBuffMode == 1 && c == 1) || (kBuffMode == 2 && c == 0) ||
+                    (kBuffMode == 3 && c < 2) || (kBuffMode < 0 && buffNow && c == 1);
+    due_.push_back({std::max(0.0, row * 0.0006 / sp + jitter), c * kKeys + n, sp, bf});  // (0.6 mm of key travel between rows)
     ++row;
   }
 }

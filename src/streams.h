@@ -283,6 +283,8 @@ enum class Stream : uint16_t {
   kCymbalPlayer = 273,  // cymbal.h CymbalPlayer::seed (by the voice; was (52361 << 32) | s)
   kBowSeatNote = 274,  // bassinst.cc BowPlayer per-note seat intonation draw (by seat, key, note count; PJ_SEAT_NOTE_EAR)
   kMbiraTuning = 275,  // modalinst.cc Mbira per-instrument Nyamaropa non-equal tuning spread (PJ_MBIRA_NYAMAROPA)
+  kHpsiQuill = 276,  // harpsichord.h/.cc per-stroke quill speed and stagger micro-variation (PJ_HPSI_QUILLVAR)
+  kTimpaniHead = 277,  // timpani.cc Kettle membrane mode-split seed (PJ_TIMP_STREAMSEED; was 61 + index)
 };
 
 }  // namespace pajupilli

@@ -196,11 +196,13 @@ void ScraperModel::resetAir() {
   gClick_.re = gClick_.im = wNoise_.re = wNoise_.im = 0;
   gLastF_ = mLast_ = 0;
   prevA_ = 0;
-  gOn_ = cOn_ = false;
+  gOn_ = gTouch_ = cOn_ = false;
   for (int k = 0; k < kHead; ++k) hx_[k] = hv_[k] = 0;
   sx_ = sv_ = 0;
   for (int i = 0; i < kPins; ++i) pv_[i] = 0;
-  wp_ = wq_ = wBreath_ = wTarget_ = 0;
+  wp_ = wq_ = wBreath_ = wTarget_ = wt_ = wDur_ = 0;
+  quiet_ = 0;
+  last_ = 0;
   asleep_ = true;
 }
 

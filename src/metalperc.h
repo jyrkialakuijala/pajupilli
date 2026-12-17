@@ -52,9 +52,11 @@ class MetalPercModel : public Tube {
   // toward them, 60 tipped up), and how fast (s); held false: mounted, still,
   // toward the listener.
   void turn(double degrees, double seconds, bool held);
-  // The hand on the triangle (0: off, 1: clasped).
+  // The hand on the triangle (0: off, 1: clasped; setHandDegree supports partial finger-muting 0..1).
   void setHand(bool on);
+  void setHandDegree(double degree);
   bool hand() const { return hand_; }
+  bool asleep() const { return set_.asleep(); }
   double testResponse() const override { return last_; }
   const float* takeSide(int n) override;
   void resetAir() override;
@@ -71,6 +73,7 @@ class MetalPercModel : public Tube {
   int nLong_ = 0;              // longitudinal modes on family 0
   double beta_[2][48] = {};    // their roots (beta L)
   bool hand_ = false;
+  double handDeg_ = 0;
   double gain_ = 1;
   float last_ = 0, sd_ = 0;
   // The held bell's turning: its walls' partials (over ~1.1 kHz) beam along
@@ -96,9 +99,10 @@ class MetalPercPlayer : public Performer {
   double ur();
   MetalPercModel& m_;
   bool hold_ = false;
-  // Triangle corner roll (key 82, PJ_TRI_ROLL; OrchestraReview Percussion #7).
+  double muteDeg_ = 0;
+  // Triangle corner roll (key 82, PJ_TRI_ROLL; or held key 81 with mod wheel, PJ_TRI_MODROLL).
   bool rolling_ = false;
-  int rollVel_ = 80, rollSide_ = 0;
+  int rollKey_ = -1, rollVel_ = 80, rollSide_ = 0;
   double rollNext_ = 0;
   Rng rng_{streamSeed(Stream::kMetalPerc)};
 };

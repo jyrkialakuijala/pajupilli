@@ -147,6 +147,9 @@ void SingerModel::resetAir() {
   Tube::resetAir();
   g_.reset();
   hum_.reset();
+  asleep_ = true;
+  quiet_ = 0;
+  last_ = 0;
 }
 
 void SingerModel::controlStep() {
@@ -247,6 +250,7 @@ void SingerPlayer::noteOn(int midi, int velocity) {
   }
   cur_ = midi;
   vel_ = velocity;
+  keyDown_ = true;
   course_ = nextBody_ > 0 ? nextCourse_ : BodyCourse{}, nextCourse_ = BodyCourse{};
   body_ = nextBody_ > 0 ? nextBody_ : velocity, nextBody_ = 0;
   bodyAt_ = clock_;
@@ -291,7 +295,19 @@ void SingerPlayer::noteOn(int midi, int velocity) {
 }
 
 void SingerPlayer::noteOff(int midi) {
-  if (midi == cur_ && !hold_) releasing_ = true, offAt_ = clock_;
+  if (midi != cur_) return;
+  keyDown_ = false;
+  if (!hold_) releasing_ = true, offAt_ = clock_;
+}
+
+void SingerPlayer::setHold(bool h) {
+  hold_ = h;
+  // Releasing sustain releases any note whose key went up while held (PJ_CHOIR_HOLD_REL=1; 0: prior).
+  static const bool kHoldRel = knob("PJ_CHOIR_HOLD_REL", 1) > 0;
+  if (kHoldRel && !h && cur_ >= 0 && !keyDown_ && !releasing_) {
+    releasing_ = true;
+    offAt_ = clock_;
+  }
 }
 
 void SingerPlayer::render(float* out, int n) {
@@ -414,6 +430,10 @@ void SingerPlayer::render(float* out, int n) {
       double extent = vibExt_ * V.vibrato * (dir ? double(cue_.v[kCueVibDepth]) : 1.0);
       if (cStyle == 1) extent = std::min(extent * 0.25, 7.5);  // Baroque/Lutheran: <= 13 c
       else if (cStyle == 3) extent *= 0.25;  // Bulgarian: straighter chest sound
+      // MIDI CC 1 / mod wheel adds expressive choral vibrato (PJ_CHOIR_MODVIB=1; 0: ignored).
+      static const bool kModVib = knob("PJ_CHOIR_MODVIB", 1) > 0;
+      const double wheel = kModVib ? std::max(modWheel_, flutter_) : 0.0;
+      if (wheel > 0.05) extent += 35.0 * wheel;
       if (!kGrow) {
         vib = extent / 100 * smooth(t_, vDelay, vDelay + 0.35);
       } else {
@@ -435,8 +455,9 @@ void SingerPlayer::render(float* out, int n) {
     static const double kTopOpen = knob("PJ_CHOIR_TOPOPEN", 1);
     if (part_.female && vowel < 3) vowel += (3 - vowel) * kTopOpen * smooth(noteNow_, 79, 84);
     // Resonance tuning: the women keep R1 just above f0 once f0 nears it; the men nudge R1 onto
-    // 2 f0 when it is near.
-    const double f0n = 440 * std::exp2((noteNow_ - 69) / 12);
+    // 2 f0 when it is near. Track concert pitch / maqam via tunedHz (PJ_CHOIR_R1PITCH=1; 0: fixed 440).
+    static const bool kR1Pitch = knob("PJ_CHOIR_R1PITCH", 1) > 0;
+    const double f0n = kR1Pitch ? tunedHz(noteNow_) : 440 * std::exp2((noteNow_ - 69) / 12);
     // (R1 found at the singer's steady breath, the seat's and the knobs': not the onset's extra air, nor
     // whatever the chink was when the table was first asked (0.2 at a fresh seat, where the sopranos sing
     // 0.25 .. 0.6: R1 aimed 70 Hz low, the jaw opened too far). PJ_CHOIR_R1BREATH 0: as before 2026-12-05.)
@@ -500,9 +521,14 @@ ChoirModel::ChoirModel(const Instrument& inst) : Tube(inst) {
   ens_.reset(new Ensemble(inst, cal, 1, false, nullptr));
 }
 ChoirModel::~ChoirModel() = default;
+void ChoirModel::resetAir() {
+  Tube::resetAir();
+  ens_->resetAir();
+}
 
 void ChoirPlayer::noteOn(int midi, int velocity) {
   m_.ensemble().noteOn(midi, velocity);
+  note_ = midi;
   blowing_ = true;
 }
 void ChoirPlayer::noteOff(int midi) { m_.ensemble().noteOff(midi); }
@@ -515,7 +541,10 @@ void ChoirPlayer::render(float* out, int n) {
   e.all(&Performer::setBreath, breathCtl_);
   e.all(&Performer::setLipRoll, roll_);
   e.all(&Performer::setAir, air_);
+  e.all(&Performer::setModWheel, modWheel_);
+  e.all(&Performer::setFlutter, flutter_);
   e.render(out, n);
+  blowing_ = e.busy();
   // (the Voice applies the choir's level trim: the singers' ensemble does too)
   const float g = float(1 / levelTrim(inst_));
   for (int i = 0; i < n; ++i) out[i] *= g;

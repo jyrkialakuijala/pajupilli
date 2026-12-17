@@ -91,6 +91,10 @@ class Tom {
   void gripYields(const double* grips, int n, double* out);
   void setStickMass(double kg) { s_.stickMass = kg; }
   void setPitch(double ratio) { bat_.setPitch(ratio); }  // (the frame turned: the head's tension)
+  void damp(double x) {
+    bat_.setDamping(x);
+    if (!s_.frame) res_.setDamping(x);
+  }
 
  private:
   TomSpec s_;
@@ -115,6 +119,7 @@ class Tom {
 
   bool stickOn() const { return st_[0].on || st_[1].on; }
   double lastF_ = 0, lastSpeed_ = 1.5;
+  float spClick_ = 1.0f, aC_ = 0;
   // The drag: its path and time.
   double dT_ = -1, dDur_ = 0, dX_ = 0, dY_ = 0, dDx_ = 0, dDy_ = 0, dAng_ = 0;
   std::vector<float> micB_[2], micR_[2];
@@ -158,6 +163,7 @@ class TomPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
+  void setMute(double x) override;
   void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kTomPlayer, s)); m_.tom().hand().reseed(s, 0); }
   static double stickSpeed(int velocity, double dynamics);  // m/s
   static double brushSpeed(int velocity, double dynamics);  // m/s
@@ -182,6 +188,7 @@ class MelodicTomModel : public Tube {
   bool asleep() const;
   // The pitch wheel: every frame turned, the ringing heads with them (a sleeping drum when struck).
   void setBend(double cents) { bend_ = std::exp2(cents / 1200); }
+  void setMute(double x);
 
  private:
   void controlStep() override {}
@@ -205,6 +212,7 @@ class MelodicTomPlayer : public Performer {
   void noteOff(int) override {}
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
+  void setMute(double x) override;
   void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kMelodicTomPlayer, s)); }
 
  private:

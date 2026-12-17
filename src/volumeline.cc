@@ -331,10 +331,37 @@ LinePlan planVolumeLines(const std::vector<LinePart>& parts, const LineSetting& 
     if (f >= 0) yc[k] = slow[size_t(f)][k], wc[k] = 1;
   }
   const std::vector<double> common = smoothLine(yc, wc, slowT);
+  // Unison & octave-doubled line equal balance (PJ_DIRECTOR_UNISON_EVEN=1, OrchestraReview Together #5):
+  // when a part doubles the foreground part in unison or exact octave (same pitch class, co-onset within
+  // a quarter beat, e.g. Beethoven op. 18/1 opening), give it equal foreground status so Violin II / Viola /
+  // Cello are not artificially ducked by s.under (-2.5 dB) under Violin I; 0 restores prior foreground share.
+  static const bool kUnisonEven = knob("PJ_DIRECTOR_UNISON_EVEN", 1) > 0;
+  auto noteAt = [&](size_t pi, long t) -> const LineWish* {
+    const auto& v = parts[pi].notes;
+    auto it = std::upper_bound(v.begin(), v.end(), t, [](long tk, const LineWish& w) { return tk < w.on; });
+    if (it != v.begin()) {
+      const LineWish& w = *std::prev(it);
+      if (w.on <= t && t < w.off) return &w;
+    }
+    return nullptr;
+  };
+  const long coWin = std::max(1L, long(s.div / 4));
   for (size_t p = 0; p < P; ++p) {
     // (how far it is in the foreground: a smooth share, a bar to change)
     std::vector<double> yh(N, 0), wh(N, 1);
-    for (size_t k = 0; k < N; ++k) yh[k] = fore(p, long(k) * g) ? 1 : 0;
+    for (size_t k = 0; k < N; ++k) {
+      const long t = long(k) * g;
+      bool isFore = fore(p, t);
+      if (!isFore && kUnisonEven) {
+        const int fg = out.foreground[std::min(nbars - 1, size_t(t / s.bar))];
+        if (fg >= 0 && fg != int(p)) {
+          const LineWish* wp = noteAt(p, t);
+          const LineWish* wf = noteAt(size_t(fg), t);
+          if (wp && wf && (wp->key % 12) == (wf->key % 12) && std::labs(wp->on - wf->on) <= coWin) isFore = true;
+        }
+      }
+      yh[k] = isFore ? 1 : 0;
+    }
     const std::vector<double> share = smoothLine(yh, wh, 1.0 * double(s.bar) / g);
     PlannedLine pl;
     pl.ch = parts[p].ch;

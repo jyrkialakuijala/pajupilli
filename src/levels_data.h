@@ -13,6 +13,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"clarinet", 3.6f},
     {"clarinet-a", 3.6f},
     {"oehler-clarinet", 3.8f},
+    {"classical-clarinet", 4.0f},
     {"eb-clarinet", 2.5f},
     {"bass-clarinet", 4.5f},
     {"oboe", -0.5f},
@@ -36,6 +37,8 @@ constexpr LevelTrim kLevelTrims[] = {
     {"low-whistle", 5.5f},
     {"shakuhachi", 1.3f},
     {"ocarina", 1.7f},  // (levels.py measure() untrimmed: -29.9 LUFS on the breath curve, against the median -28.2; tools/levels.py -emit will redo it)
+    {"soprano-ocarina", 0.5f},
+    {"bass-ocarina", 3.5f},
     {"panflute", 5.9f},  // (by hand, 2026-11-27: 3 dB over tools/levels.py's 2.9, by ear)
     {"bottle", 6.7f},  // (by hand, 2026-11-27: 3 dB over tools/levels.py's 3.7, as the pan flute)
     {"soprano-sax", -9.1f},
@@ -44,11 +47,13 @@ constexpr LevelTrim kLevelTrims[] = {
     {"baritone-sax", -3.5f},
     {"horn", 5.0f},
     {"double-horn", 4.8f},
+    {"wiener-horn", 4.8f},
     {"trumpet", 1.7f},
     {"rotary-trumpet", 2.0f},
     {"rotary-trumpet-c", 2.0f},
     {"muted-trumpet", 17.9f},
     {"trombone", 9.7f},
+    {"german-trombone", 9.7f},
     {"tuba", 13.7f},  // (2026-12-06: the refitted bore 3.3 dB under the old at the same trim, tools/levels.py measure, so kept its level)
     {"f-tuba", 11.5f},
     {"brass-section", -3.6f},  // (by hand, 2026-11-28: 9.6 dB under levels.py's +4.8, measured while every seat's first note played 8 dB soft (src/brasssect.cc dynAt): a key now 2 dB over a lone trumpet, as designed; 2026-12-05 +1.2 dB: the seats on the calibration's lip curve, PJ_LIPCURVE_SECTION, put a key +0.8 dB over it)
@@ -80,8 +85,10 @@ constexpr LevelTrim kLevelTrims[] = {
     {"contrabass", 1.3f},
     {"cello", -5.4f},
     {"viola", -5.1f},  // (measured against the cello; tools/levels.py -emit will redo it)
+    {"classical-viola", -5.1f},
     {"violin", -8.8f},  // (measured against the viola; tools/levels.py -emit will redo it. Violin.md Step 1: 2.6 dB louder; the bow's place by loudness 1.5)
     {"fiddle", -9.7f},  // (the violin's, and 0.9 dB louder than it, measured: Violin.md Step 2)
+    {"kontra", -9.7f},  // (Transylvanian flat-bridge kontra: fiddle setup)
     {"grand-piano", 11.8f},  // (by hand, 2026-11-28: 2 dB over tools/levels.py's 9.8, by ear)
     {"bright-piano", 10.7f},  // (with gmlevels_data.h's -4.5: at the grand's level, C3-C5 as played in the room, A-weighted)
     {"upright-piano", 4.1f},  // (2026-12-03: 6.2 less the 2.1 dB the grand's later work added, tools/levels.py's measure)
@@ -151,6 +158,8 @@ constexpr LevelTrim kLevelTrims[] = {
     {"tom-16", -4.5f},
     {"tom-16-low", -3.4f},
     {"triangle", 0.9f},
+    {"small-triangle", 0.9f},
+    {"large-triangle", 0.9f},
     {"cowbell", -3.9f},
     {"conga", 3.0f},
     {"bongo", 7.9f},

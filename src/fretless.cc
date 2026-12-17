@@ -84,8 +84,12 @@ void FretlessBassModel::resetAir() {
   g_.reset();
   z1_ = z2_ = 0;
   hpX_ = hpY_ = 0;
+  pos_ = 0;
+  lfo_ = 0;
   std::fill(line_.begin(), line_.end(), 0.0f);
   if (amp_) amp_->reset();
+  last_ = 0;
+  side_.clear();
 }
 
 const float* FretlessBassModel::takeSide(int n) {
@@ -143,6 +147,13 @@ float FretlessBassModel::sample() {
     const double mix = 0.35 * chorus_;
     side_.push_back(float(outScale() * mix * 0.5 * (wl - wr)));
     y += mix * 0.5 * (wl + wr);
+  }
+  // (PJ_EBASS_HEADROOM=1, OrchestraReview Guitars #6: odd-symmetric soft-knee peak guard above 0.78
+  // so dry v110-v127 fretless-bass notes never clip 1.0 while pp..f stays bit-identical; 0: raw.)
+  static const bool kHeadroom = knob("PJ_EBASS_HEADROOM", 1) > 0;
+  if (kHeadroom) {
+    const double ax = std::fabs(y);
+    if (ax > 0.78) y = std::copysign(0.78 + 0.18 * std::tanh((ax - 0.78) / 0.18), y);
   }
   last_ = float(y);
   return finish(last_);
@@ -526,7 +537,9 @@ void FretlessBassPlayer::steer(int s, double dt) {
   const double tv = l.age - l.vibDelay;
   const double env = l.held && tv > 0 ? (tv < 0.2 ? 0.5 - 0.5 * std::cos(M_PI * tv / 0.2) : 1.0) : 0.0;
   l.vib.turn(dt, rate);  // (the finger's wheel, vibwheel.h: the plain turn, read as a sine)
-  const double vib = (depth * env + 25 * std::clamp(flutter_, 0.0, 1.0) * (l.held ? 1.0 : 0.0)) * l.vib.im();
+  static const bool kMod = knob("PJ_FRETLESS_MODWHEEL", 1) > 0;
+  const double wheel = std::max(flutter_, kMod ? modWheel_ : 0.0);
+  const double vib = (depth * env + 25 * std::clamp(wheel, 0.0, 1.0) * (l.held ? 1.0 : 0.0)) * l.vib.im();
   const double pos = std::max(0.3, (l.slide ? l.pos : l.fret + cents / 100) + (vib + 200 * roll_) / 100);
   if (!l.slide) l.pos = l.fret + cents / 100;
   m_.bass().stop(s, pos);

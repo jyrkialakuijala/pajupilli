@@ -1550,6 +1550,10 @@ The words of a lyric track are not read: the singer scats.
   - `PJ_PIANO_SYMLEN`: the same for every string above the reference key (off; heard as "also good").
   - `PJ_PIANO_REARSYM`: the same for the segments behind the bridge (off).
   - `PJ_PIANO_OPENSYMDB`, `PJ_PIANO_SYMDB`: dB lower, for the undamped strings or for every string.
+  - `PJ_PIANO_BOARD_ERB` (0.25 since 2026-12-17, the owner's (0.5 the day before), not yet heard; 0: as before): each soundboard resonance's width at
+    the bridge, the wood's loss factor x f (a constant Q), made three quarters the frequency's and a quarter the ear's
+    critical band (ERB, Glasberg & Moore 1990) on a log scale: eta x ((ERB(f)/f) / (ERB(fa)/fa))^0.25, the same at
+    fa (`PJ_PIANO_BOARD_ERB_HZ`, 1000), x1.28 at 100 Hz, x1.09 at 300, x0.96 at 4 kHz (0.5: x1.64, x1.20, x0.93).
   - `PJ_PIANO_SYMLOCAL=1` (off, not heard yet): the treble bridge's extra give (`PJ_PIANO_TOPBRIDGE`)
     counts as each key's own. A string only ringing along is coupled as if the extra give were not
     there. That takes 1–4 dB off the sympathy above 1.5 kHz; played notes are unchanged.
@@ -1891,6 +1895,10 @@ parts, key by key, then its electronics.
   `PJ_TINEPIANO_SOFTEXP`, `PJ_TINEPIANO_KNEE`; the slowest blow 0.02 m/s, `PJ_TINEPIANO_FLOOR`) so that the soft end
   keeps the General MIDI curve: every key E1..E7 at velocity 16, its level off the keyboard's trend 3.7 -> 2.5 dB sd.
   The regulation's search (~1 s) is kept in ~/.cache/pajupilli (tinepiano-*.bin).
+- **Level:** each output trimmed after its electronics to the Suitcase's loudness in -play (refitted 2026-12-16 on
+  Recordame and Caravan2: the Leslies had played 3-6 dB under, the combo 1-5, the DI 3), and all 1.4 dB up: the
+  owner's "6 dB louder" for Recordame's Rhodes (-31.5 -> -25.5 LUFS, level with the bass). A level change goes there
+  (`kTrimDb`), not into `src/levels_data.h`, whose trim drives the Leslies' and the combo's knees.
 - **Not yet:** the tine against the pole or the damper at ff, the Mark I/II damper snap-back, a near-tuned
   tonebar (the classic ladder's picture), the 88's top section through its 4.7 nF. Left out on purpose: sympathetic
   ringing through the rail (a tine moves as a sine at its f0, and no other tine lies within f0/Q of it: the pickup's

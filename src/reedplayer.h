@@ -72,6 +72,7 @@ class ReedPlayer : public WindPlayer {
   // A bagpipe: the bag's steady pressure, no lips, no tongue; notes split by grace notes.
   bool bag_ = false;
   bool shehnai_ = false;  // Indian double reed: vocalic meend glides, kan touch graces, straight tone (PJ_SHEHNAI_IDIOM)
+  bool duduk_ = false;    // Armenian duduk: slow deep lip vibrato & sobbing drops (PJ_DUDUK_EXPRESS)
   // Its drones: a pipe for each low key held (below the chanter), tuned to it.
   struct Drone { int midi = -1; DronePipe pipe, twin; };  // (twin: a second tenor, PJ_BAGPIPE_TENORS)
   Drone drones_[4];
@@ -107,6 +108,10 @@ class ReedPlayer : public WindPlayer {
   // Jazz/blues saxophone phrase-end downward fall (PJ_SAX_FALL=1, OrchestraReview Saxophones #4).
   double fallLeft_ = 0, fallDur_ = 0.12;
   int fallStep_ = 0;
+  // Armenian duduk expressive phrase-end falling sob (PJ_DUDUK_EXPRESS=1, OrchestraReview World p.2518).
+  double sobLeft_ = 0, sobDur_ = 0.085;
+  // Active fingering during wide clarinet glissando bends (PJ_CLAR_GLISS_BEND).
+  int glissFing_ = -1;
 };
 
 }  // namespace pajupilli

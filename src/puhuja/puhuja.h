@@ -100,6 +100,7 @@ struct Keyframe {
   bool edge = false;   // a held target's edge: not a formant point (see splineAt)
   float f0Mod = 1;     // micro-intonation on top of the pitch line
   Ph ph = Ph::Stop;    // the phoneme it belongs to (the sentence planner's demands)
+  bool sung = false;   // part of a sung note (monotone f0 spline: avoids long-note onset overshoot)
 };
 
 // Articulatory event: starts movements of the airway openings at time t,

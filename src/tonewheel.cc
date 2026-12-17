@@ -362,7 +362,22 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
   while (scanLen < scanNeed) scanLen <<= 1;
   line_.assign(scanLen, 0.0f);
   lineL_.assign(scanLen, 0.0f);
+  scanAHi_ = 1 - std::exp(-2 * M_PI * 7500.0 / fs);
+  scanALo_ = 1 - std::exp(-2 * M_PI * 3800.0 / fs);
+  scanAFix_ = 1 - std::exp(-2 * M_PI * 7000.0 / fs);
   pedalA_ = 1 - std::exp(-2 * M_PI * 350.0 / fs);
+  toneA_ = 1 - std::exp(-2 * M_PI * 1000.0 / fs);
+  shelfA_ = 1 - std::exp(-2 * M_PI * 250.0 / fs);
+  capInA_ = 1 - std::exp(-2 * M_PI * 8.0 / fs);
+  capOutA_ = 1 - std::exp(-2 * M_PI * 5.0 / fs);
+  {
+    const double w0 = 2 * M_PI * knob("PJ_TONEWHEEL_MICROHZ", 3300) / fs, q = 8;
+    const double al = std::sin(w0) / (2 * q), a0 = 1 + al, cw = std::cos(w0);
+    microB0_ = (1 - cw) / 2 / a0;
+    microB1_ = (1 - cw) / a0;
+    microA1_ = -2 * cw / a0;
+    microA2_ = (1 - al) / a0;
+  }
   {
     // The cabinets (PJ_ROTARY_COUNT, 1-4; 4): each its parts off nominal (+-7 %, PJ_ROTARY_SPREAD),
     // its own speed and horn-to-drum ratio, its own place and facing in the room. Their speeds
@@ -748,6 +763,12 @@ void TonewheelModel::resetAir() {
   static const bool kFull = knob("PJ_TONEWHEEL_FULLRESET", 1) != 0;
   if (!kFull) return;
   std::fill(lineL_.begin(), lineL_.end(), 0.0f);
+  linePos_ = microPos_ = 0;
+  upperHeld_ = false;
+  last_ = 0;
+  mains_ = 0;
+  std::fill(load_, load_ + kWheels + 1, 0.0);
+  std::fill(loadNext_, loadNext_ + kWheels + 1, 0.0);
   lineLp_ = lineLpL_ = pedalLp_ = 0;
   thumpX_[0] = thumpX_[1] = thumpV_[0] = thumpV_[1] = 0;
   for (Chan& c : chan_) c = Chan{};
@@ -920,15 +941,23 @@ float TonewheelModel::sample() {
     // (the full sweep 0.72 ms of the line's 0.8 (PJ_TONEWHEEL_SCANMS): V1 / V2 / V3 +-8 / 11 / 20 c, the notes'
     // +-6-9 / 9-13 / 18-26 (research/tonewheel_organ.md 9); 0.55 ms before 2026-12-03 gave +-6 / 8 / 15)
     static const double kScan = knob("PJ_TONEWHEEL_SCANMS", 0.72) * 1e-3;
+    // Progressive LC-line low-pass smearing across the 18-section delay line (research/tonewheel_organ.md §9;
+    // PJ_TONEWHEEL_SCANDISP=1: tap cutoff 7.5 kHz near tap 1 down to 3.8 kHz at full depth; 0: fixed 7 kHz).
+    static const bool kScanDisp = knob("PJ_TONEWHEEL_SCANDISP", 1) > 0;
+    const double tapFrac = kDepth[(reg_.vibrato - 1) % 3 + 1] * tri;
+    const double lpA = kScanDisp ? scanAHi_ + tapFrac * (scanALo_ - scanAHi_) : scanAFix_;
     const double depth = kDepth[(reg_.vibrato - 1) % 3 + 1] * kScan * fs;
     const double rp = linePos_ - (1 + depth * tri);
     const int i = int(std::floor(rp));
     const double f = rp - i;
     const int m = int(line_.size()) - 1;
-    auto scan = [&](std::vector<float>& line, double& lp, double in) {
-      line[linePos_] = float(in);
+    // Keep both delay lines continuously written while vibrato is enabled so switching a manual's tab
+    // mid-piece never reads stale audio from an earlier chord.
+    line_[linePos_] = float(upper);
+    lineL_[linePos_] = float(lower);
+    auto scan = [&](const std::vector<float>& line, double& lp, double in) {
       const double wet = line[i & m] + (line[(i + 1) & m] - line[i & m]) * f;
-      lp += (1 - std::exp(-2 * M_PI * 7000 / fs)) * (wet - lp);
+      lp += lpA * (wet - lp);
       return reg_.vibrato >= 4 ? 0.7 * (in + lp) : lp;
     };
     if (reg_.vibUpper) U = scan(line_, lineLp_, upper);
@@ -981,12 +1010,9 @@ float TonewheelModel::sample() {
     // 2026-12-03 made the loop -4 dB at the peak: with no Rotary, the console hearing its own steady tone, the G7
     // wheel (3136 Hz) rang up 7.8 dB over its neighbours in every footage that took it)
     static const double kMicro = fastPow(10.0, knob("PJ_TONEWHEEL_MICRO", -40) / 20);
-    static const double w0 = 2 * M_PI * knob("PJ_TONEWHEEL_MICROHZ", 3300) / fs, q = 8;
-    static const double al = std::sin(w0) / (2 * q), a0 = 1 + al, cw = std::cos(w0);
-    static const double lb0 = (1 - cw) / 2 / a0, lb1 = (1 - cw) / a0, a1 = -2 * cw / a0, a2 = (1 - al) / a0;
     const int len = int(microRing_.size());
     const double heard = microRing_[(microPos_ - int(0.006 * fs) + len) % len];
-    vib = lb0 * heard + lb1 * microZ_[0] + lb0 * microZ_[1] - a1 * microZ_[2] - a2 * microZ_[3];  // (the electrode's displacement)
+    vib = microB0_ * heard + microB1_ * microZ_[0] + microB0_ * microZ_[1] - microA1_ * microZ_[2] - microA2_ * microZ_[3];  // (the electrode's displacement)
     microZ_[1] = microZ_[0];
     microZ_[0] = heard;
     microZ_[3] = microZ_[2];
@@ -1003,13 +1029,13 @@ float TonewheelModel::sample() {
   static const float kShare[5] = {1, 1, float(knob("PJ_ROTARY_TWOGAIN", 0.54)), 0.37f, float(knob("PJ_ROTARY_FOURGAIN", 0.38))};
   const float share = kShare[nc];
   static const double kGain = fastPow(10.0, knob("PJ_TONEWHEEL_BRIGHT", 3.0) / 20) - 1;  // (the tone: the mids and highs up)
-  static const double kA = 1 - std::exp(-2 * M_PI * 1000 / fs), kShelfA = 1 - std::exp(-2 * M_PI * 250 / fs);
+  const double kA = toneA_, kShelfA = shelfA_;
   static const double kValve = knob("PJ_TONEWHEEL_VALVE", 1.0) * 0.45;
   static const double kMod = knob("PJ_TONEWHEEL_MICROMOD", 0.6);  // (the valves hear ~1/8 of the signal: ~1 % of gain)
   const double hiss = 2e-6 * rng_.sym();  // (the preamp's hiss)
   // (the valve stage's coupling capacitors: at its grid ~8 Hz; at its output ~5 Hz, the lowest
   // wheel's 32.7 Hz 0.1 dB down)
-  const double capIn = 1 - std::exp(-2 * M_PI * 8 / fs), capOut = 1 - std::exp(-2 * M_PI * 5 / fs);
+  const double capIn = capInA_, capOut = capOutA_;
   double y = 0, yc[4];
   float l = 0, r = 0;
   for (int c = 0; c < nc; ++c) {
@@ -1232,8 +1258,17 @@ void TonewheelPlayer::ride(double dt) {
     m_.setRotaryFast(rotaryFast_);
   }
   lastFlutter_ = flutter_;
-  if (exprSeen_) m_.setExpression(std::clamp(exprShape_ * (0.5 + breathCtl_), 0.0, 1.0));
-  else m_.setExpression(std::clamp(exprShape_ * std::clamp(0.45 + 0.55 * (velSmooth_ - 20) / 107, 0.35, 1.0), 0.0, 1.0));
+  static const bool kModRotary = knob("PJ_TONEWHEEL_MODROTARY", 1) > 0;
+  if (kModRotary && modWheel_ != lastModWheel_) {
+    rotarySeen_ = true;
+    rotaryFast_ = modWheel_ >= 0.5;
+    m_.setRotaryFast(rotaryFast_);
+  }
+  lastModWheel_ = modWheel_;
+  static const bool kTwMute = knob("PJ_TONEWHEEL_MUTE", 1) > 0;
+  const double muteMul = kTwMute ? 1.0 - 0.35 * mute_ : 1.0;
+  if (exprSeen_) m_.setExpression(std::clamp(exprShape_ * muteMul * (0.5 + breathCtl_), 0.0, 1.0));
+  else m_.setExpression(std::clamp(exprShape_ * muteMul * std::clamp(0.45 + 0.55 * (velSmooth_ - 20) / 107, 0.35, 1.0), 0.0, 1.0));
   // The intensity: notes a second, weighted by loudness, over ~2 s; the piece's usual over ~20 s.
   sinceSwitch_ += dt;
   sinceNote_ += dt;

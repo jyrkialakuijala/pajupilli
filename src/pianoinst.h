@@ -204,6 +204,7 @@ class PianoPlayer : public Performer {
   // The soft pedal (CC 67): a grand's una corda; an upright's moves the hammers nearer (a softer blow, the
   // same felt and strings).
   void softPedal(int cc);
+  void setMute(double x) override;
   // The sostenuto (CC 66; PJ_PIANO_SOSTENUTO=0: ignored as before): pressed, it catches the dampers of the keys down
   // at that moment and holds them up until it is let go; the keys played after it are damped as usual.
   void sostenuto(int cc);

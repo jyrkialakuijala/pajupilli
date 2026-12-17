@@ -92,7 +92,7 @@ void Singer::reset() {
   gLp_ = 0;
   nLp_ = nHp_ = 0;
   fLp_ = fHp_ = 0;
-  cArea_ = cTarget_ = 0;
+  cArea_ = cTarget_ = cFric_ = 0;
   cBound_ = -1;
   phase_ = 0;
   lung_ = 0;

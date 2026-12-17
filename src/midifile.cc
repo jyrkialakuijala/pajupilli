@@ -158,11 +158,11 @@ bool planJoinsFor(const Instrument& w) {
 // dB an octave a wind grows by itself going up (a chromatic scale at one level, K-weighted).
 double lineSlope(const Instrument& w) {
   static const struct { const char* n; double s; } k[] = {
-      {"trumpet", 5.0}, {"rotary-trumpet", 5.0}, {"rotary-trumpet-c", 5.0}, {"muted-trumpet", 5.0}, {"trombone", 5.8}, {"tuba", 5.4}, {"f-tuba", 5.4}, {"horn", 2.8}, {"double-horn", 2.8}, {"brass-section", 6.9}, {"soprano-sax", 1.5},
+      {"trumpet", 5.0}, {"rotary-trumpet", 5.0}, {"rotary-trumpet-c", 5.0}, {"muted-trumpet", 5.0}, {"trombone", 5.8}, {"german-trombone", 5.8}, {"tuba", 5.4}, {"f-tuba", 5.4}, {"horn", 2.8}, {"double-horn", 2.8}, {"wiener-horn", 2.8}, {"brass-section", 6.9}, {"soprano-sax", 1.5},
       {"alto-sax", 3.6}, {"tenor-sax", 1.7}, {"baritone-sax", 2.6}, {"oboe", 2.7}, {"wiener-oboe", 2.7}, {"baroque-oboe", 2.7}, {"english-horn", 2.2},
-      {"clarinet", 1.7}, {"clarinet-a", 1.7}, {"oehler-clarinet", 1.7}, {"eb-clarinet", 1.7}, {"bass-clarinet", 1.7}, {"piccolo", 2.9},
+      {"clarinet", 1.7}, {"clarinet-a", 1.7}, {"oehler-clarinet", 1.7}, {"classical-clarinet", 1.7}, {"eb-clarinet", 1.7}, {"bass-clarinet", 1.7}, {"piccolo", 2.9},
       {"flute", 2.8}, {"baroque-flute", 2.8}, {"panflute", 3.8}, {"shakuhachi", 3.2},
-      {"whistle", 2.8}, {"whistle-c", 2.8}, {"low-whistle", 2.8}, {"ocarina", 4.4}};
+      {"whistle", 2.8}, {"whistle-c", 2.8}, {"low-whistle", 2.8}, {"ocarina", 4.4}, {"soprano-ocarina", 4.4}, {"bass-ocarina", 4.4}};
   for (const auto& x : k) if (std::strcmp(x.n, w.name) == 0) return x.s;
   return 0;
 }
@@ -187,7 +187,7 @@ LineMeans lineMeans(const Instrument& w, double lv, int key) {
   if (brassSectionInstrument(w)) return {0.2 * x, (kDb - 4.5) * x};
   // The winds: more breath than a fader's player, for the colour; the rest as their loudness.
   static const struct { const char* n; double share, even; } kW[] = {
-      {"trumpet", 0.45, 1}, {"rotary-trumpet", 0.45, 1}, {"rotary-trumpet-c", 0.45, 1}, {"trombone", 0.45, 1}, {"muted-trumpet", 0.8, 1}, {"clarinet", 0.45, 1}, {"clarinet-a", 0.45, 1}, {"oehler-clarinet", 0.45, 1}, {"eb-clarinet", 0.45, 1}, {"bass-clarinet", 0.45, 1}, {"shakuhachi", 1, 0.5},
+      {"trumpet", 0.45, 1}, {"rotary-trumpet", 0.45, 1}, {"rotary-trumpet-c", 0.45, 1}, {"trombone", 0.45, 1}, {"german-trombone", 0.45, 1}, {"muted-trumpet", 0.8, 1}, {"clarinet", 0.45, 1}, {"clarinet-a", 0.45, 1}, {"oehler-clarinet", 0.45, 1}, {"eb-clarinet", 0.45, 1}, {"bass-clarinet", 0.45, 1}, {"shakuhachi", 1, 0.5},
       // (the recorders: their breath does not move their level (their maps flat, 2026-12-03), so the line is
       // their gain; their keys kept as they are, every note equally loud as heard (approved 2026-12-02), not
       // evened by the K-weighted map)
@@ -601,6 +601,7 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
             {"duduk", {"duduk", "dudukh", "tsiranapogh", "balaban", "mey"}, {}},
             {"clarinet-a", {}, {"clarinet in a", "a clarinet", "klarinette in a"}},
             {"oehler-clarinet", {"oehler"}, {"german clarinet", "oehler clarinet"}},
+            {"classical-clarinet", {}, {"classical clarinet", "boxwood clarinet", "mozart clarinet", "5-key clarinet"}},
             {"eb-clarinet", {"requinto"}, {"eb clarinet", "e-flat clarinet", "es-klarinette", "piccolo clarinet"}},
             {"bass-clarinet", {"bassklarinette"}, {"bass clarinet", "clarinette basse", "clarinetto basso"}},
             {"wiener-oboe", {}, {"wiener oboe", "viennese oboe"}},
@@ -610,6 +611,8 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
             {"rotary-trumpet", {}, {"rotary trumpet", "german trumpet", "bb rotary"}},
             {"rotary-trumpet-c", {}, {"c trumpet", "trumpet in c", "trompete in c"}},
             {"double-horn", {}, {"double horn", "f/bb horn", "alexander horn"}},
+            {"wiener-horn", {}, {"wiener horn", "viennese horn", "vienna horn"}},
+            {"german-trombone", {"konzertposaune"}, {"german trombone", "deutsche posaune"}},
             {"f-tuba", {}, {"f tuba", "tuba in f", "bass tuba"}},
             {"mbira", {"mbira", "dzavadzimu"}, {"mbira dzavadzimu"}},
             {"flamenco-guitar", {}, {"flamenco guitar", "guitarra flamenca"}},
@@ -617,6 +620,12 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
             {"whistle-c", {}, {"whistle in c", "c whistle", "tin whistle in c"}},
             {"low-whistle", {}, {"low whistle", "low d whistle"}},
             {"acid-bass", {"303", "tb303", "acidbass"}, {"tb-303", "acid bass"}},
+            {"kontra", {"kontra", "bracsa", "br\xc3\xa1" "csa"}, {"three-string viola", "flat-bridge viola"}},
+            {"classical-viola", {}, {"classical viola", "baroque viola", "real viola"}},
+            {"small-triangle", {}, {"small triangle", "6-inch triangle", "piccolo triangle"}},
+            {"large-triangle", {}, {"large triangle", "10-inch triangle", "bass triangle"}},
+            {"soprano-ocarina", {}, {"soprano ocarina", "high ocarina"}},
+            {"bass-ocarina", {}, {"bass ocarina", "low ocarina"}},
         };
         auto hasPhrase = [&](int tr, std::initializer_list<const char*> list) {
           if (tr < 0 || tr >= int(song->trackName.size())) return false;
@@ -3149,6 +3158,21 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     flamencoPiece() = dir.flamenco;
     tangoPiece() = dir.tango;
     std::fprintf(stderr, "  (the director: %s)\n", dir.jazzWhy.c_str());
+    // Director concert-pitch tradition option (PJ_PITCH_TRADITION=1|baroque|german, OrchestraReview Together #7):
+    // off (0) by default to keep A=440 tests unchanged; when opted in and neither -pitch nor PJ_PITCH overrode
+    // concertPitch(), sets Baroque readings to A=415 Hz and conducted German/Austrian orchestral readings to A=443 Hz.
+    if (const char* pt = std::getenv("PJ_PITCH_TRADITION"); pt && *pt && std::strcmp(pt, "0") != 0 &&
+        concertPitch() == 440.0 && !std::getenv("PJ_PITCH")) {
+      const bool wantBaroque = std::strcmp(pt, "1") == 0 || std::strcmp(pt, "baroque") == 0 || std::strcmp(pt, "on") == 0;
+      const bool wantGerman = std::strcmp(pt, "1") == 0 || std::strcmp(pt, "german") == 0 || std::strcmp(pt, "on") == 0;
+      if (wantBaroque && dir.style == Direction::kBaroque && !dir.jazz && !dir.amped) {
+        concertPitch() = 415.0;
+        std::fprintf(stderr, "  (tradition pitch: Baroque A = 415 Hz; PJ_PITCH_TRADITION)\n");
+      } else if (wantGerman && dir.conducted > 0 && (dir.style == Direction::kClassical || dir.style == Direction::kRomantic)) {
+        concertPitch() = 443.0;
+        std::fprintf(stderr, "  (tradition pitch: orchestral A = 443 Hz; PJ_PITCH_TRADITION)\n");
+      }
+    }
     // The maqam and the iqa' (src/maqam.h, src/iqa.h): the whole band's tuning, set before any
     // instrument is built or calibrated; its rhythm, for the players of the percussion.
     keyTuning() = dir.maqam.tuning;
@@ -3300,8 +3324,17 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         horn[ch] |= p >= 56 && p <= 71;
         orch[ch] |= (p >= 40 && p <= 60) || (p >= 68 && p <= 75);
         ks.brassSection |= p == 61;
-        ks.electricBass |= p >= 33 && p <= 39;
-        ks.uprightBass |= p == 32;
+        // Resolve bass program via forProgram() (PJ_KICK_BASS_SYNC=1, OrchestraReview Guitars p.2082):
+        // when jazzBand swaps GM 33/35 to double-bass (gJazzUpright), report upright bass rather than
+        // electric bass to chooseKick so jazz ballads select the 16"/18" jazz kick; 0 restores raw GM check.
+        static const bool kKickBassSync = knob("PJ_KICK_BASS_SYNC", 1) > 0;
+        const Instrument* bi = kKickBassSync && p >= 32 && p <= 39 ? forProgram(p) : nullptr;
+        if (bi && std::strcmp(bi->name, "double-bass") == 0) {
+          ks.uprightBass = true;
+        } else {
+          ks.electricBass |= p >= 33 && p <= 39;
+          ks.uprightBass |= p == 32;
+        }
         ks.organ |= p >= 16 && p <= 18;
       }
       for (int c = 0; c < 16; ++c) { ks.parts += chan[c]; ks.horns += horn[c]; ks.orchestral += orch[c]; }
@@ -3388,7 +3421,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             kl.keys.push_back(e.a);
             if (!kl.inst) {
               const int kp = kitProg(pk);
-              kl.inst = kp >= 25 && kp <= 26 ? "analog-kit" : kp == 24 && e.a == 36 ? "electronic-kit" : chosenKick() ? chosenKick() : "jazz-kick";
+              static const bool kTr909 = knob("PJ_TR909_KIT", 1) > 0;
+              kl.inst = kp == 26 && kTr909 ? "tr-909" : kp >= 25 && kp <= 26 ? "analog-kit" : kp == 24 && e.a == 36 ? "electronic-kit" : chosenKick() ? chosenKick() : "jazz-kick";
             }
           }
           kl.jazz = ks.jazz;
@@ -3611,8 +3645,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (q >= order.size() || o.seg.empty()) continue;
           const Span& sp = spans[order[q]];
           if ((song.ev[sp.on].status & 15) == 9 || (sp.inst && (std::strcmp(sp.inst->family, "organ") == 0 || isTonewheel(sp.inst)))) continue;
-          // (nor a bass line: nobody trills a walking bass; nor the plucked instruments of other traditions, whose graces
-          // are their own: the sitar's meend, the koto's oshi-de; the review of 2026-12-11)
+          // (nor a bass line: nobody trills a walking bass; nor jazz parts unless jazz ornaments,
+          // PJ_NO_JAZZ_ORN=1, OrchestraReview Guitars #2; nor the plucked instruments of other traditions,
+          // whose graces are their own: the sitar's meend, the koto's oshi-de; the review of 2026-12-11)
+          static const bool kNoJazzOrn = knob("PJ_NO_JAZZ_ORN", 1) > 0;
+          if (dir.jazz && kNoJazzOrn) continue;
           if (sp.inst && (std::strcmp(sp.inst->family, "bass") == 0 || sp.inst->circuit()))
             continue;
           if (sp.inst && [&] {
@@ -7751,6 +7788,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (!on.empty() && organIsContinuo(on, company) && organCompanyIsChamber(company)) {
         room = findRoom("hall");
         std::fprintf(stderr, "  (chamber music over an organ's continuo: in the hall, on a positive organ)\n");
+      } else if (!organOnly && dir.style == Direction::kBaroque && knob("PJ_CANTATA_ROOM", 1) > 0) {
+        // Baroque cantata/oratorio with organ + orchestra/choir (OrchestraReview Together p.1535):
+        // Bach's occupied Thomaskirche sat near 1.8-2.0 s, not a 4.0 s stone cathedral that smears 3/8 runs.
+        room = findRoom("concert");
+        std::fprintf(stderr, "  (Baroque cantata/oratorio with organ: in the concert/Thomaskirche acoustic)\n");
       } else if (denseAt > 0 && densest >= denseAt && !organOnly) {
         room = findRoom("concert");
         std::fprintf(stderr, "  (an organ, but dense: %.0f notes a second at the most: in the concert hall, on its organ)\n", densest);
@@ -9197,9 +9239,26 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   // The choir parts that do not sing in sections are one choir (PJ_CHOIR_SHARED, 1; src/choir.cc
   // joinChoir): the aahs, the oohs, the choir pad and the lead voice's few, the same singers.
-  if (dir.style == 1)
-    for (auto& [id, p] : parts)
-      if (id / 128 != 9 && std::strcmp(p.inst->family, "choir") == 0) p.ens->setChoirStyle(1);
+  // Choir tradition by director style & piece title/names (OrchestraReview Voices #5 & #9):
+  // 1 Baroque/Lutheran, 2 Gospel/spiritual, 3 Bulgarian/Balkan, 4 Georgian (non-JI scale).
+  {
+    int cStyle = dir.style == 1 ? 1 : 0;
+    std::string lo;
+    const std::string meta = path + " " + song.title + " " + song.names;
+    lo.reserve(meta.size());
+    for (char c : meta) lo += std::isalpha(uint8_t(c)) ? char(std::tolower(uint8_t(c))) : ' ';
+    lo = " " + lo + " ";
+    auto hasCh = [&](std::initializer_list<const char*> ws) {
+      for (const char* w : ws) if (lo.find(std::string(" ") + w + " ") != std::string::npos) return true;
+      return false;
+    };
+    if (hasCh({"georgian", "kartuli", "krimanchuli", "chakrulo", "shen khar", "tsintskaro"})) cStyle = 4;
+    else if (hasCh({"bulgarian", "bulgaria", "balkan", "mystere", "kaval sviri", "polegnala"})) cStyle = 3;
+    else if (hasCh({"gospel", "spiritual", "hallelujah gospel", "amazing grace", "oh happy day", "mahalia"})) cStyle = 2;
+    if (cStyle > 0)
+      for (auto& [id, p] : parts)
+        if (id / 128 != 9 && std::strcmp(p.inst->family, "choir") == 0) p.ens->setChoirStyle(cStyle);
+  }
   if (knob("PJ_CHOIR_SHARED", 1) > 0) {
     Ensemble* host = nullptr;
     for (auto& [id, p] : parts) {
@@ -10553,6 +10612,27 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   if (skipped) std::fprintf(stderr, "  (%d drum notes on keys with nothing built: silent)\n", skipped);
   if (unbuilt) std::fprintf(stderr, "  (%d notes on programs with nothing near built: silent)\n", unbuilt);
+  // Compensate players with a fixed gesture-gathering window (e.g. jazz-guitar's 8 ms gather_,
+  // OrchestraReview Guitars p.2150; PJ_JAZZ_LEAD=1; 0: leave 8 ms late as before).
+  if (knob("PJ_JAZZ_LEAD", 1) > 0) {
+    bool shifted = false;
+    int pr[16] = {};
+    for (Event& e : song.ev) {
+      const int kind = e.status & 0xf0, ch = e.status & 15;
+      if (kind == 0xc0) { pr[ch] = e.a; continue; }
+      if (ch == 9 || (kind != 0x80 && kind != 0x90)) continue;
+      const auto it = parts.find(ch * 128 + pr[ch]);
+      if (it == parts.end() || !it->second.ens || it->second.ens->size() == 0) continue;
+      const double lat = it->second.ens->player(0).latency();
+      if (lat > 0) {
+        const double nt = std::max(0.0, e.t - lat);
+        e.ahead += e.t - nt;
+        e.t = nt;
+        shifted = true;
+      }
+    }
+    if (shifted) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
+  }
   // Second pass: play.
   std::fill(prog, prog + 16, 0);
   noteOwner.clear();
@@ -11820,12 +11900,14 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
               if (id / 128 == ch && p.ens)
                 for (int q = 0; q < p.ens->size(); ++q)
                   if (auto* pp = dynamic_cast<PianoPlayer*>(&p.ens->player(q))) pp->sostenuto(e.b);
-          if (e.a == 67)  // the soft pedal (pianos: una corda; brass: stopped horn / straight mute)
+          if (e.a == 67)  // the soft pedal (pianos: una corda; brass/strings/clavinet: mute)
             for (auto& [id, p] : parts)
               if (id / 128 == ch && p.ens) {
+                bool isPiano = false;
                 for (int q = 0; q < p.ens->size(); ++q)
-                  if (auto* pp = dynamic_cast<PianoPlayer*>(&p.ens->player(q))) pp->softPedal(e.b);
-                if (p.inst && p.inst->lip()) p.ens->all(&Performer::setMute, e.b / 127.0);
+                  if (auto* pp = dynamic_cast<PianoPlayer*>(&p.ens->player(q))) { pp->softPedal(e.b); isPiano = true; }
+                static const bool kMuteAll = knob("PJ_CC67_MUTE_ALL", 1) > 0;
+                if (p.inst && (p.inst->lip() || (kMuteAll && !isPiano))) p.ens->all(&Performer::setMute, e.b / 127.0);
               }
           if (e.a == 64) band.pedal(ch, e.b >= 64);
           if (e.a == 64) keysVideoPedal(e.t - startT, ch, e.b);
@@ -11872,14 +11954,20 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
               if (id / 128 == ch && brassSectionInstrument(*p.inst)) p.ens->brassExpression(e.b / 127.0);
           }
           if (e.a == 1)  // the mod wheel: the harmonica's hand tremolo; the Tonewheel's Rotary (fast from 64); the timpani's roll;
-                         // the electric piano's Leslies (fast from 64)
+                         // the electric piano's Leslies (fast from 64); shakuhachi tamane/koro-koro, sax growl/flutter, flute flutter
+                         // (PJ_WIND_CC1_FLUTTER=1, OrchestraReview Saxophones #4 / Shakuhachi; 0 restores prior dispatch).
             for (auto& [id, p] : parts) {
+              static const bool kWindCC1 = knob("PJ_WIND_CC1_FLUTTER", 1) > 0;
+              const bool windFlutter = kWindCC1 && (std::strcmp(p.inst->name, "shakuhachi") == 0 ||
+                                                    std::strcmp(p.inst->family, "sax") == 0 ||
+                                                    std::strcmp(p.inst->name, "flute") == 0 ||
+                                                    std::strcmp(p.inst->name, "piccolo") == 0);
               if (hears(id, p) && (harmonicaInstrument(*p.inst) || std::strcmp(p.inst->name, "timpani") == 0 ||
                                    std::strcmp(p.inst->name, "electric-piano-1") == 0 ||
                                    std::strcmp(p.inst->name, "electric-piano-reed") == 0 ||
                                    std::strcmp(p.inst->name, "electric-piano-2") == 0 ||
                                    std::strcmp(p.inst->name, "fretless-bass") == 0 || std::strncmp(p.inst->name, "vibraphone", 10) == 0 ||
-                                   (std::strcmp(p.inst->family, "tonewheel") == 0 && rotaryFrom(p))))
+                                   (std::strcmp(p.inst->family, "tonewheel") == 0 && rotaryFrom(p)) || windFlutter))
                 p.ens->all(&Performer::setFlutter, e.b / 127.0);
               else if (hears(id, p) && kModWheel && std::strcmp(p.inst->family, "tonewheel") != 0)
                 p.ens->all(&Performer::setModWheel, e.b / 127.0);  // (the rest: the vibrato, as General MIDI's)

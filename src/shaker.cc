@@ -1034,6 +1034,8 @@ ShakerModel::ShakerModel(const Instrument& inst)
 void ShakerModel::resetAir() {
   Tube::resetAir();
   sh_.reset();
+  last_ = 0;
+  side_.clear();
 }
 
 const float* ShakerModel::takeSide(int n) {

@@ -294,19 +294,29 @@ static bool readIdiom(const DirInput& in, Direction& d) {
   auto synth = [](int p) { return p == 38 || p == 39 || p == 62 || p == 63 || (p >= 80 && p <= 103 && p != 85); };
   auto folkProg = [](int p) { return (p >= 104 && p <= 111) || (p >= 75 && p <= 79 && p != 76) || (p >= 21 && p <= 23); };
   bool allSynth = true, steps = false, hammond = false, electric = false, strum = false;
+  static const bool kSoulGuard = knob("PJ_DIRECTOR_SOUL_GUARD", 1) > 0;
+  const bool cantataLike = in.drums.empty() && (in.program[40] + in.program[41] + in.program[42] + in.program[52] + in.program[53] > 0);
   for (int c = 0; c < 16; ++c) {
     if (chN[c] < 8) continue;
     allSynth &= synth(prog[c]);
-    if (chN[c] >= 16) {  // (a sequencer's steps: one short length)
+    if (chN[c] >= (kSoulGuard && allSynth ? 8 : 16)) {  // (a sequencer's steps: one short length)
       std::map<long, int> len;
+      int vLo = 127, vHi = 0;
       for (const DirNote& x : in.notes)
-        if (x.ch == c) ++len[x.tickOff - x.tick];
+        if (x.ch == c) {
+          ++len[x.tickOff - x.tick];
+          vLo = std::min(vLo, x.vel);
+          vHi = std::max(vHi, x.vel);
+        }
       int most = 0;
       long at = 0;
       for (auto& [l, k] : len) if (k > most) { most = k; at = l; }
-      steps |= most >= 0.8 * chN[c] && at <= in.div / 2;
+      const bool flatShort = kSoulGuard && allSynth && chN[c] < 16 && (vHi - vLo) <= 4;
+      steps |= (chN[c] >= 16 || flatShort) && most >= 0.8 * chN[c] && at <= in.div / 2;
     }
-    hammond |= prog[c] == 16 || prog[c] == 17;
+    // Soul/gospel Hammond organ guard (PJ_DIRECTOR_SOUL_GUARD=1, OrchestraReview Electric #4): include GM 19
+    // Rock Organ (prog 18) when not a Baroque string/choral cantata so soul organ vamps suppress classical hairpins.
+    hammond |= prog[c] == 16 || prog[c] == 17 || (kSoulGuard && prog[c] == 18 && !cantataLike);
     electric |= prog[c] >= 26 && prog[c] <= 31;
     if (prog[c] == 24) {  // (a nylon guitar strummed, a rasgueado: its chords struck whole)
       int onsets = 0, full = 0;
@@ -820,11 +830,20 @@ static Direction directOwn(const DirInput& in) {
       arc.push_back({std::max(s, e - bar / 2), float(l)});
       arc.push_back({std::max(s + 1, e - 1), float(l + 0.03 * kDyn)});
     } else {
-      const double a = (romantic ? 0.20 : 0.12) + (p == top ? 0.06 : 0.0);
+      // Isolated soft long notes (1-2 note phrases, OrchestraReview Flute/Clarinet p.599, PJ_NO_ISO_SWELL=1):
+      // damp the automatic Romantic swell hairpin so isolated soft whole notes hold poised instead of
+      // swelling +6 dB and sagging on every note (0: full hairpin on every phrase as before).
+      static const bool kNoIsoSwell = knob("PJ_NO_ISO_SWELL", 1) > 0;
+      int pNotes = 0;
+      if (kNoIsoSwell)
+        for (const DirNote& x : nt)
+          if (x.tick >= s && x.tick < e && ++pNotes > 2) break;
+      const double isoK = kNoIsoSwell && pNotes <= 2 ? 0.25 : 1.0;
+      const double a = ((romantic ? 0.20 : 0.12) + (p == top ? 0.06 : 0.0)) * isoK;
       const long c = climax[p] >= 0 ? std::clamp(nt[climax[p]].tick, s + (e - s) / 4, e - (e - s) / 8) : s + 2 * (e - s) / 3;
-      arc.push_back({s, float(0.5 - 0.04 * kDyn)});
+      arc.push_back({s, float(0.5 - 0.04 * isoK * kDyn)});
       arc.push_back({c, float(0.5 + a * kDyn)});
-      arc.push_back({std::max(c + 1, e - 1), float(0.5 - 0.08 * kDyn)});
+      arc.push_back({std::max(c + 1, e - 1), float(0.5 - 0.08 * isoK * kDyn)});
     }
   }
   std::sort(arc.begin(), arc.end());
@@ -2326,7 +2345,14 @@ static Direction directOwn(const DirInput& in) {
       if (!varied) continue;
       std::nth_element(lines.begin(), lines.begin() + lines.size() / 2, lines.end());
       const float ref = lines[lines.size() / 2];
-      auto levelOf = [&](float v) { return float(wl * kVelLine * std::clamp(33.3 * std::log10(std::max(1.0f, v) / ref) / 20, -0.4, 0.4)); };
+      // (PJ_TUTTI_DYNSPAN=1.65, OrchestraReview Together #10: in conducted orchestral pieces,
+      // expand the piece-relative dynamic span around the median mark so mf (v80) -> f (v96)
+      // moves 4-6 dB(A) instead of ~2.6 dB while v == ref stays unchanged and non-orchestral
+      // pieces are bit-identical; 1.0: prior span.)
+      static const double kTuttiSpan = knob("PJ_TUTTI_DYNSPAN", 1.65);
+      const double spanMul = d.conducted > 0 ? kTuttiSpan : 1.0;
+      const double spanCap = d.conducted > 0 && kTuttiSpan > 1.0 ? 0.45 : 0.4;
+      auto levelOf = [&](float v) { return float(wl * kVelLine * std::clamp(spanMul * 33.3 * std::log10(std::max(1.0f, v) / ref) / 20, -spanCap, spanCap)); };
       ++lineParts;
       for (size_t k = 0; k < rd.size(); ++k) {
         if (!ridden) velLine[ch].push_back({part[k].tick, part[k].tickOff, levelOf(rd[k].line), levelOf(rd[k].lineEnd)});
@@ -2352,9 +2378,32 @@ static Direction directOwn(const DirInput& in) {
   }
 
   // --- Each part's level: the arc, the melody a little over the others, its swells.
+  static const bool kUnisonEven = knob("PJ_DIRECTOR_UNISON_EVEN", 1) > 0;
+  std::vector<std::pair<long, int>> melTicks;
+  if (kUnisonEven && channels >= 2 && melody >= 0) {
+    for (int i = 0; i < n; ++i)
+      if (nt[i].ch == melody) melTicks.push_back({nt[i].tick, nt[i].key % 12});
+    std::sort(melTicks.begin(), melTicks.end());
+  }
   for (int ch = 0; ch < 16; ++ch) {
     if (chNotes[ch] == 0 || in.ridden[ch] || (self && !speaks(ch))) continue;
-    const float off = float(kDyn * (channels < 2 ? 0.0 : ch == melody ? 0.05 : -0.02));
+    // Unison/octave-doubled part balance (PJ_DIRECTOR_UNISON_EVEN=1, OrchestraReview Together #5):
+    // if a non-melody channel doubles the melody in unison/octave on >= 40% of its notes, don't duck it -0.02.
+    bool doublesMelody = false;
+    if (!melTicks.empty() && ch != melody) {
+      int matched = 0, total = 0;
+      const long coWin = std::max(1L, long(div / 4));
+      for (int i = 0; i < n; ++i) {
+        if (nt[i].ch != ch) continue;
+        ++total;
+        const int pc = nt[i].key % 12;
+        auto it = std::lower_bound(melTicks.begin(), melTicks.end(), std::make_pair(nt[i].tick - coWin, -1));
+        for (; it != melTicks.end() && it->first <= nt[i].tick + coWin; ++it)
+          if (it->second == pc) { ++matched; break; }
+      }
+      doublesMelody = total > 0 && 5 * matched >= 2 * total;
+    }
+    const float off = float(kDyn * (channels < 2 ? 0.0 : (ch == melody || doublesMelody) ? 0.05 : -0.02));
     std::vector<long> at;
     for (auto& a : arc) at.push_back(a.first);
     for (const Swell& s : swells[ch]) { at.push_back(s.on); at.push_back(s.peak); at.push_back(s.off); }

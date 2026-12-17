@@ -879,6 +879,39 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
   };
   auto bandHit = [&](size_t i) { return near(i, 0.025, [](const PocketNote& p) { return p.who != PocketNote::kDrum && p.who != PocketNote::kBass; }) >= 3; };
   auto isKick = [](const PocketNote& p) { return p.who == PocketNote::kDrum && (p.key == 35 || p.key == 36); };
+  // Band beat-phase alignment for fast-tempo feathered kicks (PJ_POCKET_FAST_BOMB=1, OrchestraReview Drums #9):
+  // when a file starts with a fixed lead-in (e.g. 0.5 s = 1.667 beats at 200 bpm), quarter-note walking bass
+  // and feathered kicks cluster tightly around a constant fractional beat offset phase0; measure on-beat
+  // alignment against phase0 (when circular concentration R >= 0.7) and allow 40 ms bass co-onset tolerance
+  // so feathered quarters aren't misclassified as bombs while genuine off-beat bombs still fire. 0 restores raw grid.
+  static const bool kFastBomb = knob("PJ_POCKET_FAST_BOMB", 1) > 0;
+  double beatPhase0 = 0.0;
+  if (kFastBomb) {
+    double cSum = 0.0, sSum = 0.0;
+    int pCnt = 0;
+    for (size_t i = 0; i < n; ++i)
+      if (notes[i].who == PocketNote::kBass) {
+        const double ang = 2.0 * M_PI * (at[i] - std::floor(at[i]));
+        cSum += std::cos(ang);
+        sSum += std::sin(ang);
+        ++pCnt;
+      }
+    if (pCnt < 8) {
+      cSum = sSum = 0.0;
+      pCnt = 0;
+      for (size_t i = 0; i < n; ++i)
+        if (isKick(notes[i])) {
+          const double ang = 2.0 * M_PI * (at[i] - std::floor(at[i]));
+          cSum += std::cos(ang);
+          sSum += std::sin(ang);
+          ++pCnt;
+        }
+    }
+    if (pCnt >= 4 && std::hypot(cSum, sSum) / pCnt >= 0.70) {
+      beatPhase0 = std::atan2(sSum, cSum) / (2.0 * M_PI);
+      if (beatPhase0 < 0.0) beatPhase0 += 1.0;
+    }
+  }
   int feathers = 0, bombs = 0, comps = 0, accents = 0, fills = 0;
   std::vector<size_t> toms;
   for (size_t i = 0; i < n; ++i) {
@@ -911,10 +944,12 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
       o = accent ? std::min(d, 0.0) - 2 * kOn : d + 4 * kOn;
       ++(accent ? accents : comps);
     } else if (isKick(p)) {
-      const double f = at[i] - std::floor(at[i]);
-      // (on the beat: on the file's grid, or sounding with a bass note: a file whose grid is not the
+      const double shifted = at[i] - beatPhase0;
+      const double f = shifted - std::floor(shifted);
+      // (on the beat: on the file's/band's grid, or sounding with a bass note: a file whose grid is not the
       // music's (begun at 0.5 s, an unmarked pickup) still has its kicks with the walking bass, feathered)
-      const bool on = f < 0.15 || f > 0.85 || near(i, 0.025, [](const PocketNote& x) { return x.who == PocketNote::kBass; }) >= 1;
+      const double bassWin = kFastBomb ? 0.040 : 0.025;
+      const bool on = f < 0.15 || f > 0.85 || near(i, bassWin, [](const PocketNote& x) { return x.who == PocketNote::kBass; }) >= 1;
       const bool bomb = p.velocity >= kickMed + 12 || (!on && p.velocity >= kickMed);
       if (bomb) { o = std::min(d, 0.0) - 5 * kOn; ++bombs; }
       else {  // (feathered: with the bassist, who may lean in the file)

@@ -157,7 +157,7 @@ struct BassSpec {
   // C's fundamental dipped 3 dB 540 ms of 5 s against 380 without, the test's bow turns).
   double bowWander = 1;
 };
-extern const BassSpec kDoubleBassSpec, kCelloSpec, kViolaSpec, kViolinSpec, kFiddleSpec;
+extern const BassSpec kDoubleBassSpec, kCelloSpec, kViolaSpec, kViolinSpec, kFiddleSpec, kKontraSpec;
 // The plucked jazz double bass's gut strings from their gauges and the material (src/bass.cc); the
 // bowed contrabass keeps the spec's.
 const BassString (&jazzGutStrings())[4];
@@ -355,6 +355,11 @@ class Bass {
   // (the wood resonances up to 6 % off), the air 8 %, the losses 25 % and the bridge's mass
   // 8 %, its upper resonances its own (BodyBank), and where it is heard from.
   void vary(unsigned seat);
+  // Restore the authentic 410 mm built viola body (A0 ~225 Hz, B1 ~356/427 Hz; OrchestraReview Violin/Viola #6).
+  void restoreBuiltViola() {
+    body_.setVariation(1.0, 1.0);
+    idealPlate_ = idealAir_ = 1.0;
+  }
   int bowBands() const { return nBand_; }  // (the bow's bands across its ribbon: 1, the one contact)
   bool bowNew() const { return bowNew_; }  // (the bands' set, BassSpec::bowNew: off on a section's seat)
   // (the player's ear for the surface sound, BassSpec::slipEar: under 0 by the bands, 1.2 with them, none with one contact)

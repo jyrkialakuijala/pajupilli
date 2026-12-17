@@ -158,7 +158,7 @@ class TimpaniPlayer : public Performer {
   int lastKey_ = -1;  // (the key struck last: another key begins with the leading hand again)
   double onAt_[128] = {};
   int drumOf_[128];
-  double lastStroke_[8] = {}, dampAt_[8];
+  double lastStroke_[8] = {}, dampAt_[8], dampFrom_[8] = {};
   bool handOn_[8] = {}, holdDamp_[8] = {};  // (the damping hand on the head; damp deferred by hold_)
   // Rolls: a held key's (its key, the next stroke, its velocity), and a written-out one's
   // strokes (evened, each a little late: the one waiting).

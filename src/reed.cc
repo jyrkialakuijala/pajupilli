@@ -84,11 +84,25 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
     for (int it = 0; it < 50; ++it) (moved(0.5 * (lo + hi)) < y ? lo : hi) = 0.5 * (lo + hi);
     return 0.5 * (lo + hi);
   };
-  auto diameter = [dp, unmoved](double x) { return designDiameterAt(*dp, 1e-3 * unmoved(x * 1e3)); };
-  setGeometry(diameter, half, 1e-3 * moved(d.end), d.closedEnd);
+  // Highland bagpipe concert pitch scaling (PJ_BAGPIPE_PITCH: 440 default, "highland"/475 for modern
+  // pipe-band pitch ~+132 c; OrchestraReview World p.2502): exact acoustic similarity scaling of the
+  // chanter bore, tone holes and reed frequency (default 440 leaves bagpipe bit-identical).
+  double bagS = 1.0;
+  if (std::strcmp(inst.family, "bagpipe") == 0) {
+    const char* bp = std::getenv("PJ_BAGPIPE_PITCH");
+    double hz = 440.0;
+    if (bp && *bp) {
+      if (std::strcmp(bp, "highland") == 0 || std::strcmp(bp, "band") == 0) hz = 475.0;
+      else if (const double v = std::atof(bp); v >= 420.0 && v <= 500.0) hz = v;
+    }
+    bagS = 440.0 / hz;
+    if (std::fabs(bagS - 1.0) > 1e-6) kFr_ /= bagS;
+  }
+  auto diameter = [dp, unmoved, bagS](double x) { return designDiameterAt(*dp, 1e-3 * unmoved(x * 1e3 / bagS)) * bagS; };
+  setGeometry(diameter, half, 1e-3 * moved(d.end) * bagS, d.closedEnd);
   for (int i = 0; i < d.nHoles; ++i) {
     const HoleDef& h = d.holes[i];
-    addHole(1e-3 * moved(h.x), 0.5e-3 * h.d, h.t * 1e-3, h.padH * 1e-3, 0.5e-3 * h.cup, h.flags);
+    addHole(1e-3 * moved(h.x) * bagS, 0.5e-3 * h.d * bagS, h.t * 1e-3 * bagS, h.padH * 1e-3 * bagS, 0.5e-3 * h.cup * bagS, h.flags);
   }
   finishHoles();
   restHoles(d.notes[0].holes);
@@ -150,15 +164,24 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
       if (baffle || chamber) addPeak(baffle ? 2900.0 : 3000.0, baffle ? 0.9 : 0.8, baffle ? 4.5 : -1.5);
     }
   }
-  // German Oehler clarinet school (OrchestraReview Flute/Clarinet #10, Across #8): narrower stiffer
-  // reed & darker focused clarion (-4 dB around 3.2 kHz, slightly higher reed damping) on -inst
-  // oehler-clarinet or when PJ_CLAR_SCHOOL=german; default boehm leaves clarinet bit-identical.
+  // German Oehler & Classical 5-key boxwood clarinet schools (OrchestraReview Flute/Clarinet #10, p.625):
+  // Oehler: narrower stiffer reed & darker focused clarion (-4 dB around 3.2 kHz);
+  // Classical boxwood (Mozart K. 622 / Lotz): softer progressive reed contact, warm chalumeau (+2 dB @ 760 Hz)
+  // and mellow wooden upper roll-off (-5.5 dB shelf above 2.4 kHz). Default boehm leaves clarinet bit-identical.
   if (std::strcmp(inst.family, "clarinet") == 0) {
     const char* sch = std::getenv("PJ_CLAR_SCHOOL");
     const bool off = sch && (std::strcmp(sch, "off") == 0 || std::strcmp(sch, "0") == 0 || std::strcmp(sch, "boehm") == 0);
-    const bool german = !off && (std::strcmp(inst.name, "oehler-clarinet") == 0 ||
-                                 (sch && (std::strcmp(sch, "german") == 0 || std::strcmp(sch, "oehler") == 0)));
-    if (german) {
+    const bool classical = !off && (std::strcmp(inst.name, "classical-clarinet") == 0 ||
+                                    (sch && (std::strcmp(sch, "classical") == 0 || std::strcmp(sch, "boxwood") == 0)));
+    const bool german = !off && !classical && (std::strcmp(inst.name, "oehler-clarinet") == 0 ||
+                                               (sch && (std::strcmp(sch, "german") == 0 || std::strcmp(sch, "oehler") == 0)));
+    if (classical) {
+      if (!std::getenv("PJ_REEDMEETAT")) meetAt_ = 0.68;
+      if (!std::getenv("PJ_REEDCONTACT")) contact_ = 0.35;
+      kQr_ *= 1.18;
+      addPeak(760.0, 1.0, 2.0);
+      addHighShelf(2400.0, 0.72, -5.5);
+    } else if (german) {
       kQr_ *= 1.15;
       addPeak(3200.0, 0.75, -4.0);
     }
@@ -178,9 +201,13 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   if (std::strcmp(inst.name, "bassoon") == 0 && knob("PJ_BASSOON_FORMANT", 1) > 0) {
     addPeak(475.0, 1.4, 4.0);
     addPeak(1150.0, 1.5, 2.5);
+    // Bassoon upper-band reed presence (PJ_BASSOON_AIR=1, OrchestraReview Oboe/Bassoon #8):
+    // gentle +2.5 dB shelf above 5.5 kHz (unity DC, zero pitch shift) lifting upper reed sheen.
+    if (knob("PJ_BASSOON_AIR", 1) > 0) addHighShelf(5500.0, 0.72, 2.5);
   } else if (std::strcmp(inst.name, "french-bassoon") == 0) {
     addPeak(1350.0, 1.1, 3.5);
     addPeak(220.0, 0.8, -2.5);
+    if (knob("PJ_BASSOON_AIR", 1) > 0) addHighShelf(5500.0, 0.72, 2.5);
   } else if (std::strcmp(inst.name, "contrabassoon") == 0) {
     addPeak(180.0, 1.0, 3.5);
     addPeak(480.0, 1.2, 2.0);
@@ -232,6 +259,9 @@ void Reed::resetAir() {
   if (wall_) wall_->reset(), wallQ_ = 0;
   x_ = v_ = dp_ = u_ = pm_ = ut_ = 0;
   glotLp_ = noiseLp_ = noiseHp_ = 0;
+  slapAt_ = slapLen_ = 0;
+  throatRes_ = 0;
+  damEnv_ = damPh_ = damLp_ = 0;
   for (int s = 0; s < kMaxVoiceBiquads; ++s) mpZ_[s][0] = mpZ_[s][1] = 0;
 }
 
@@ -421,6 +451,11 @@ float Reed::sample() {
     q -= primeAmp_ * w * w * std::sin(primeW_ * primeAt_);
     ++primeAt_;
   }
+  if (slapAt_ < slapLen_) {  // zero-DC reed slap-tongue suction-release pop
+    const double u = (slapAt_ + 0.5) / slapLen_, sw = std::sin(M_PI * u);
+    q -= slapAmp_ * (1.0 - 2.0 * u) * sw * sw;
+    ++slapAt_;
+  }
   const double R = pm_ - pOld - beta * (jIn + ur + q);
   const double bA = beta * A, kk = 1 + beta * ki;
   const double s = (-bA + std::sqrt(bA * bA + 4 * kk * std::fabs(R))) / (2 * kk);
@@ -467,6 +502,23 @@ float Reed::sample() {
     mpZ_[s][0] = mpB_[s][1] * rad - mpA_[s][0] * o + mpZ_[s][1];
     mpZ_[s][1] = mpB_[s][2] * rad - mpA_[s][1] * o;
     rad = o;
+  }
+  if (throatRes_ > 1e-4) {
+    // Clarinet throat-tone (written G4..Bb4) right-hand resonance-key warmth
+    // (PJ_CLAR_THROAT_RES=1, OrchestraReview Flute/Clarinet p.612; odd-symmetric, zero DC).
+    const double u = 4.0 * rad;
+    rad += throatRes_ * (0.16 / 4.0) * std::tanh(u) * std::fabs(u);
+  }
+  if (damHz_ > 20.0 && (damTarget_ > 1e-5 || damEnv_ > 1e-5)) {
+    // Armenian duduk dam tonic drone (PJ_DUDUK_DAM, OrchestraReview World #6): soft warm cylindrical
+    // reed spectrum (odd-dominant + 520 Hz mellow LP) breathing gently under the solo melody.
+    const double tau = damTarget_ > damEnv_ ? 0.35 : 0.60;
+    damEnv_ += (1.0 - std::exp(-dt / tau)) * (damTarget_ - damEnv_);
+    damPh_ += 2.0 * M_PI * damHz_ * dt;
+    if (damPh_ > 2.0 * M_PI) damPh_ -= 2.0 * M_PI;
+    const double raw = std::sin(damPh_) + 0.14 * std::sin(2.0 * damPh_) + 0.32 * std::sin(3.0 * damPh_) + 0.10 * std::sin(5.0 * damPh_);
+    damLp_ += (1.0 - std::exp(-2.0 * M_PI * 520.0 * dt)) * (raw - damLp_);
+    rad += damEnv_ * damLp_;
   }
   const float y = finish(float(rad));
   if (kProbe > 0) {

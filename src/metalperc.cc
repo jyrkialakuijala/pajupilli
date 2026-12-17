@@ -54,7 +54,8 @@ constexpr int kBellHiN = int(sizeof kBellHiRatio / sizeof kBellHiRatio[0]);
 }  // namespace
 
 bool metalPerc(const Instrument& inst) {
-  return std::strcmp(inst.name, "triangle") == 0 || std::strcmp(inst.name, "cowbell") == 0;
+  return std::strcmp(inst.name, "triangle") == 0 || std::strcmp(inst.name, "small-triangle") == 0 ||
+         std::strcmp(inst.name, "large-triangle") == 0 || std::strcmp(inst.name, "cowbell") == 0;
 }
 
 MetalPercModel::MetalPercModel(const Instrument& inst)
@@ -63,7 +64,9 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
     // Steel: E 200 GPa, 7850 kg/m^3. A 10 mm rod, 0.57 m (three 19 cm sides).
     // PJ_TRI_SIZE: small (0.45 m, 6" bright orchestral), medium (0.57 m, 8" default), large (0.66 m, 9").
     const double d = knob("PJ_TRI_D", 0.010);
-    const double defL = [] {
+    const double defL = [&] {
+      if (std::strcmp(inst.name, "small-triangle") == 0) return 0.45;
+      if (std::strcmp(inst.name, "large-triangle") == 0) return 0.66;
       const char* s = std::getenv("PJ_TRI_SIZE");
       if (!s || !*s) return 0.57;
       if (std::strcmp(s, "small") == 0) return 0.45;
@@ -302,14 +305,18 @@ void MetalPercModel::turn(double degrees, double seconds, bool held) {
   if (!held) ang_ = 0;
 }
 
-void MetalPercModel::setHand(bool on) {
-  if (on == hand_) return;
-  hand_ = on;
-  // The hand clasps the triangle: every mode dies within ~0.4 s (T60). (A
-  // cowbell held in the hand is the cowbell's own shorter ring.)
+void MetalPercModel::setHandDegree(double degree) {
+  const double deg = std::clamp(degree, 0.0, 1.0);
+  if (std::fabs(deg - handDeg_) < 1e-4) return;
+  handDeg_ = deg;
+  hand_ = deg >= 0.5;
+  // The hand clasps the triangle: every mode dies within ~0.4 s (T60) at full clasp,
+  // scaling smoothly as deg^2 for partial finger-damping (OrchestraReview Percussion #6).
   static const double rate = 6.91 / knob("PJ_TRI_MUTE_T60", 0.4);
-  for (int i = 0; i < nVib_; ++i) set_.damp(i, on ? rate : 0);
+  for (int i = 0; i < nVib_; ++i) set_.damp(i, deg * deg * rate);
 }
+
+void MetalPercModel::setHand(bool on) { setHandDegree(on ? 1.0 : 0.0); }
 
 float MetalPercModel::sample() {
   float y = float(gain_) * set_.sample();
@@ -339,7 +346,11 @@ float MetalPercModel::sample() {
 void MetalPercModel::resetAir() {
   Tube::resetAir();
   set_.reset();
+  hand_ = false;
+  handDeg_ = 0;
   lp1_ = lp2_ = ang_ = angTo_ = 0;
+  last_ = sd_ = 0;
+  side_.clear();
 }
 
 const float* MetalPercModel::takeSide(int n) {
@@ -367,19 +378,25 @@ void MetalPercPlayer::noteOn(int midi, int velocity) {
   note_ = midi;
   blowing_ = true;
   if (m_.kind() == MetalPercModel::kTriangle) {
+    // (PJ_TRI_MUTE_DEGREE=1, OrchestraReview Percussion #6: CC 74 brightness below neutral 1.0
+    // smoothly presses fingers onto the triangle from open (1.0 -> 0) to full clasp (0.5 -> 1); 0: off.)
+    static const bool kDeg = knob("PJ_TRI_MUTE_DEGREE", 1) > 0;
+    muteDeg_ = kDeg ? std::clamp((1.0 - brightness_) / 0.5, 0.0, 1.0) : 0.0;
     // 80: the hand clasps it (and chokes what rings); 82: held corner roll (16-20 alternations/s
     // between the two inner sides near the top corner, evened within +-1.5 dB; PJ_TRI_ROLL 1);
     // 81 (or any other key): open single stroke on the bottom side.
-    static const bool kRoll = knob("PJ_TRI_ROLL", 1) > 0;
-    if (kRoll && midi == 82) {
-      m_.setHand(hold_);
+    static const bool kRoll = knob("PJ_TRI_ROLL", 1) > 0, kModRoll = knob("PJ_TRI_MODROLL", 1) > 0;
+    const bool wheelRoll = kModRoll && midi == 81 && std::max(modWheel_, flutter_) > 0.05;
+    if ((kRoll && midi == 82) || wheelRoll) {
+      m_.setHandDegree(hold_ ? 1.0 : muteDeg_);
       rolling_ = true;
+      rollKey_ = midi;
       rollVel_ = velocity;
       rollNext_ = 0;
       return;
     }
-    if (midi == 80) rolling_ = false;
-    m_.setHand(midi == 80 || hold_);
+    if (midi == 80) { rolling_ = false; rollKey_ = -1; }
+    m_.setHandDegree((midi == 80 || hold_) ? 1.0 : muteDeg_);
     // The bottom side: the middle third of the rod, a little elsewhere each time.
     m_.strike(speed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), 0.42 + 0.12 * ur());
   } else {
@@ -409,15 +426,30 @@ void MetalPercPlayer::noteOn(int midi, int velocity) {
 }
 
 void MetalPercPlayer::noteOff(int midi) {
-  if (m_.kind() == MetalPercModel::kTriangle && midi == 82) rolling_ = false;
+  if (m_.kind() == MetalPercModel::kTriangle && (midi == 82 || midi == rollKey_)) {
+    rolling_ = false;
+    rollKey_ = -1;
+  }
 }
 
 void MetalPercPlayer::setHold(bool h) {
   hold_ = h;
-  if (m_.kind() == MetalPercModel::kTriangle && h) m_.setHand(true);
+  static const bool kHoldRel = knob("PJ_TRI_HOLD_REL", 1) > 0;
+  if (m_.kind() == MetalPercModel::kTriangle) {
+    if (h) m_.setHandDegree(1.0);
+    else if (kHoldRel) m_.setHandDegree(muteDeg_);
+  }
 }
 
 void MetalPercPlayer::render(float* out, int n) {
+  static const bool kDeg = knob("PJ_TRI_MUTE_DEGREE", 1) > 0;
+  if (kDeg && m_.kind() == MetalPercModel::kTriangle) {
+    const double d = std::clamp((1.0 - brightness_) / 0.5, 0.0, 1.0);
+    if (std::fabs(d - muteDeg_) > 1e-4) {
+      muteDeg_ = d;
+      if (!hold_) m_.setHandDegree(muteDeg_);
+    }
+  }
   constexpr int kBlock = 16;
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
@@ -437,6 +469,7 @@ void MetalPercPlayer::render(float* out, int n) {
     }
     m_.process(out + i, m);
   }
+  blowing_ = rolling_ || !m_.asleep();
 }
 
 }  // namespace pajupilli
