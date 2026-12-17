@@ -1610,14 +1610,25 @@ void OrganModel::addRank(int stop) {
     } else {
       {
       PipeVoicing v = voicing(st.fam, hz, voiceOf(st.token));
-      // (a compound stop's ranks, the Mixtur's, the Cymbel's, the Sesquialtera's (ratio 0, by the key's octave):
+      // (a compound stop's ranks, the Mixturen's, the Cymbel's, the Scharfs' (ratio 0, breaking back by the key's octave;
+      // not the Sesquialtera's fixed ranks, a solo colour):
       // 3-5 small pipes speak at every key, each with the treble's puff the owner set on single notes; in the
       // Toccata's pleno the Mixtur's puff stood at -18 dB of its tone in 2-6 kHz (-17 Janakkala's), the 2'
-      // -23, the 8' -37: the owner heard "some register huffing and puffing about 8 dB too loud" (2026-12-17).
-      // PJ_ORGAN_MIXTURE_PUFF_DB, -8; 0: as before.)
+      // -23, the 8' -37: the owner heard "some register huffing and puffing about 8 dB too loud" (2026-12-17); of
+      // 0, -8 and -12 dB, the Mixtur alone: "-12 db seems correct for mixtur puff", then "-12 db is good, but could be -15 db for mixtur".
+      // PJ_ORGAN_MIXTURE_PUFF_DB, -15; 0: as before.)
       if (st.ratio <= 0) {
-        static const double kMixPuff = fastPow(10.0, knob("PJ_ORGAN_MIXTURE_PUFF_DB", -8) / 20);
+        static const double kMixPuff = fastPow(10.0, knob("PJ_ORGAN_MIXTURE_PUFF_DB", -15) / 20);
         v.puff *= kMixPuff;
+      }
+      // (the small ranks, 2 2/3' and smaller (ratio 3 and up: the Quinte, the 2', the Terz, the Larigot, the 1'): from
+      // tenor C up every pipe sounds at C5 or over, where the treble's puff is x 6.3; in BWV 541's pleno the 2''s
+      // puff stood at -15 dB of its tone in 2-6 kHz on both organs, over the 4''s -22 .. -24 and the 8''s -33: the
+      // owner, "prelude_bwv541 both versions have too much puffing" (2026-12-17). PJ_ORGAN_SMALLRANK_PUFF_DB, -12;
+      // 0: as before.)
+      else if (st.ratio >= 3) {
+        static const double kSmallPuff = fastPow(10.0, knob("PJ_ORGAN_SMALLRANK_PUFF_DB", -12) / 20);
+        v.puff *= kSmallPuff;
       }
       if (pedal) {  // (the pedal's pipes in their towers, behind walls: their breath and puff dark and softer)
         v.noiseLp = knob("PJ_PEDAL_NOISELP", 800);

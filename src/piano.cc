@@ -1269,12 +1269,12 @@ void Piano::boardNow() {
     for (int m = 0; m < kB; ++m) { r[m] += lr[m]; x[m] += lx[m]; }
   }
   // Each resonance's width at the bridge, eta f: the wood's loss alone makes it follow the frequency (a
-  // constant Q). The owner's (2026-12-16, then 2026-12-17: a quarter, not half): three quarters of it the
-  // frequency's (logarithmic), a quarter the basilar membrane's critical band, the ERB (Glasberg & Moore 1990: 24.7 (4.37 f/kHz + 1) Hz), on a log scale: eta x ((ERB(f)/f) /
-  // (ERB(fa)/fa))^w, the same at fa (PJ_PIANO_BOARD_ERB_HZ, 1000), wider under it (x1.28 at 100 Hz, x1.09 at
-  // 300), a little narrower over it (x0.96 at 4 kHz). PJ_PIANO_BOARD_ERB w (0.25; 0: the wood's alone, as before).
+  // constant Q). The owner's (2026-12-16; by ear 2026-12-17 of 0, 25-50 %: "30 is good"): 70 % of it the
+  // frequency's (logarithmic), 30 % the basilar membrane's critical band, the ERB (Glasberg & Moore 1990: 24.7 (4.37 f/kHz + 1) Hz), on a log scale: eta x ((ERB(f)/f) /
+  // (ERB(fa)/fa))^w, the same at fa (PJ_PIANO_BOARD_ERB_HZ, 1000), wider under it (x1.34 at 100 Hz, x1.11 at
+  // 300), a little narrower over it (x0.96 at 4 kHz). PJ_PIANO_BOARD_ERB w (0.3; 0: the wood's alone, as before).
   if (int(bwShape_.size()) != kB) {
-    static const double kW = knob("PJ_PIANO_BOARD_ERB", 0.25), kFa = knob("PJ_PIANO_BOARD_ERB_HZ", 1000);
+    static const double kW = knob("PJ_PIANO_BOARD_ERB", 0.3), kFa = knob("PJ_PIANO_BOARD_ERB_HZ", 1000);
     auto erbRel = [](double f) { return 24.7 * (4.37 * f / 1000 + 1) / f; };
     bwShape_.resize(kB);
     for (int m = 0; m < kB; ++m)

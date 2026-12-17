@@ -1550,10 +1550,10 @@ The words of a lyric track are not read: the singer scats.
   - `PJ_PIANO_SYMLEN`: the same for every string above the reference key (off; heard as "also good").
   - `PJ_PIANO_REARSYM`: the same for the segments behind the bridge (off).
   - `PJ_PIANO_OPENSYMDB`, `PJ_PIANO_SYMDB`: dB lower, for the undamped strings or for every string.
-  - `PJ_PIANO_BOARD_ERB` (0.25 since 2026-12-17, the owner's (0.5 the day before), not yet heard; 0: as before): each soundboard resonance's width at
-    the bridge, the wood's loss factor x f (a constant Q), made three quarters the frequency's and a quarter the ear's
-    critical band (ERB, Glasberg & Moore 1990) on a log scale: eta x ((ERB(f)/f) / (ERB(fa)/fa))^0.25, the same at
-    fa (`PJ_PIANO_BOARD_ERB_HZ`, 1000), x1.28 at 100 Hz, x1.09 at 300, x0.96 at 4 kHz (0.5: x1.64, x1.20, x0.93).
+  - `PJ_PIANO_BOARD_ERB` (0.3 since 2026-12-17, by ear of 0 and 0.25-0.5: "30 is good"; 0: as before): each soundboard resonance's width at
+    the bridge, the wood's loss factor x f (a constant Q), made 70 % the frequency's and 30 % the ear's
+    critical band (ERB, Glasberg & Moore 1990) on a log scale: eta x ((ERB(f)/f) / (ERB(fa)/fa))^0.3, the same at
+    fa (`PJ_PIANO_BOARD_ERB_HZ`, 1000), x1.34 at 100 Hz, x1.11 at 300, x0.96 at 4 kHz (0.5: x1.64, x1.20, x0.93).
   - `PJ_PIANO_SYMLOCAL=1` (off, not heard yet): the treble bridge's extra give (`PJ_PIANO_TOPBRIDGE`)
     counts as each key's own. A string only ringing along is coupled as if the extra give were not
     there. That takes 1–4 dB off the sympathy above 1.5 kHz; played notes are unchanged.
@@ -3145,7 +3145,14 @@ modes fade out over the last six, else the last one rang the harmonic above it, 
     2026-12-04; the Posaune 16′ keeps its own `PJ_POSAUNE_REL*`, Organ.md).
 
   E.g. the plenum: `PJ_ORGAN_STOPS=principal8,octave4,quinte223,superoctave2,mixtur5,cymbel3,subbass16,octavbass8,choralbass4,pedmixtur4`;
-  the cornet: `gedackt8,flute4,nasard223,waldflote2,terz135`. The families: stopped wood (the
+  the cornet: `gedackt8,flute4,nasard223,waldflote2,terz135`. A compound stop's ranks (the Mixturen, the
+  Cymbel, the Scharfs, the pedal's Mixtur, each rank breaking back by the key's octave; not the Sesquialtera,
+  a solo colour of fixed ranks: 3-5 small pipes at each key, each with the treble's puff) puff
+  `PJ_ORGAN_MIXTURE_PUFF_DB` (-15 since 2026-12-17, by ear of 0, -8, -12: "-12 db is good, but could be -15 db"; 0: as before) under a single stop's: in the
+  Toccata's pleno the Mixtur's puff stood at -18 dB of its tone in 2-6 kHz, the 2′'s at -23, the 8′'s at -37. The small ranks, 2⅔′ and smaller (all from tenor C over C5, where the treble's puff is x6.3), puff
+  `PJ_ORGAN_SMALLRANK_PUFF_DB` (-12, since 2026-12-17, heard "good"; 0: as before) under it: in BWV 541's pleno the
+  2′'s stood at -15 dB of its tone, over the 4′'s -22 and the 8′'s -33.
+  The families: stopped wood (the
   Gedackt's voicing), chimney (the Rohrgedackt's), open principal (the Principal's), open flute (a wide
   scale: the octave ~-20 dB, the upper harmonics falling fast). The smallest pipes (above 2.5 kHz) run
   2x or 4x oversampled and their jets are deflected by the flow / their mouth's width, so even the 1⅗′'s
@@ -3290,7 +3297,10 @@ at each section), a cantus firmus (the melody on the swell's cornet, the accompa
 Positiv's flutes), a meditative piece (slow, long notes: the swell's Gamba and Voix céleste), a chordal
 one (the romantic grand chœur: the fonds coupled, the swell opening, the reeds at the climaxes), a
 contrapuntal one (the organo pleno: Principal 8′ 4′ 2′ and the Mixtur, the pedal's principals and
-Posaune; a step more at each new section), a long contrapuntal one (built up phrase by phrase); the
+Posaune; a step more at each new section; a section whose pedal is busy, 2.5 notes a second or more in a third
+of its phrases with the pedal (`PJ_ORGAN_PEDAL_BUSY`, 2.5; 0: as before), drawn without its slow speakers, the
+open 16′ and 32′ flues (~215 ms to -3 dB at C2) and the 16′ and 32′ reeds, the Subbass 16′ their 16′: the owner,
+2026-12-17, heard "good"), a long contrapuntal one (built up phrase by phrase); the
 sections are the tempo's changes and the general pauses (each a little more than the last, a clearly
 slower one less). Each division keeps its own stops (no couplers but the grand chœur's), so each line
 has its own colour. The pedal is detached in the Baroque styles (a quarter of each note given to
@@ -3300,7 +3310,12 @@ a cold 16′ Principal's fundamental reaches −10 dB only after ~140 ms and −
 quick line detached by a quarter (0.14-0.18 s sounding) spoke or not by a few ms, a note struck
 cold nearly without its fundamental and one struck while its pipe still rang (its key released
 under 0.3 s before: ~+10 dB) with it: some notes penetrating, others missing. Organists detach the
-pedal less in quick passages.
+pedal less in quick passages. Since 2026-12-17 (the owner: "the bass notes from pedal should not be
+shortened when the next note is not the same note again") a pedal note is held to its written end, not
+detached nor lifted for a phrase's breath, unless the same key follows at once: only then the release
+above, for its pipe to speak again (`PJ_ORGAN_PEDAL_LEGATO`, 1; 0: the detached pedal above). The
+manuals' strong beats (a longer detaching before them) are counted in the meter in force at the note,
+from the bar where it began (a file opening with a 1/4 bar, the Passacaglia's, had made every beat strong).
 
 **Tuning by the spectra** (on; `PJ_JI_SPECTRAL=0`: the interval table above alone): each
 key's spectrum from its sounding pipes' modelled partials (each pipe's harmonics as its model sounds them
@@ -3464,7 +3479,15 @@ ahead of the key's last release; `PJ_PLAY_BASS_LEAD` scales it); the
 pedal's soft registrations (pp, p) have the Gedacktbass 8′ with the Subbass 16′, its prompt speech the
 attack the 16′ catches up to. Trills (two keys a step apart alternating, 8 notes or
 more) stay legato, unshortened; a perfectly quantized one is played alive, ~25 % slower at its start
-quickening to ~25 % faster at its end (`PJ_ORGAN_TRILL`, 0.25).
+quickening to ~25 % faster at its end (`PJ_ORGAN_TRILL`, 0.25). A deep note (G2 or under) left sounding alone
+right after the other parts (ended within 1.5 s before it or while it sounds), alone 0.8 s or more (the end of an
+intro, a verse, the piece; the Toccata's low D after its opening run; not a pedal solo's own notes) is held a little longer, 15 % of its lone stretch, 0.15 .. 0.6 s
+(`PJ_ORGAN_LONE_HOLD`), and the next entry waits 0.3 s more (`PJ_ORGAN_LONE_PAUSE`): the owner's custom, 2026-12-17,
+heard "good"; 0, 0: as before. A pedal point (Orgelpunkt), a deep note held two bars or more (or 3 s) while
+the harmony moves over it, is never stopped before its time: held to its written end, without the pedal's detaching
+or a phrase end's breath (`PJ_ORGAN_PEDAL_POINT`, 1; the owner, 2026-12-17; 0: as before, up to 0.29 s cut off).
+The Toccata has 3 (the low D at its opening, the fugue's coda), BWV 541's fugue its last G, the Passacaglia its final
+C; the Passacaglia's own theme notes are no pedal points and stay detached. `PJ_ORGAN_POINT_TRACE` lists them.
 
 **A head start from the room** (off for now): a pipe about to speak given what the field at its mouth
 already holds at its partials. Set into its modes at the key (`PJ_ORGAN_PRESET=1`) it sped a C4 with C3

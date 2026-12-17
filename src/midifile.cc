@@ -10473,17 +10473,97 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         const Instrument* in = forProgram(progs2[ech]);
         return in && std::strcmp(in->name, "organ-plan") == 0;
       };
+      // (a deep note sounding alone, G2 or under, as written, right after the other parts: the end of an
+      // intro, of a verse, of the piece, the Toccata's low D under its opening run; the organist holds it a
+      // little longer and lets the church ring before going on (the owner, 2026-12-17: "it is customary to
+      // elongate it a bit and make a short pause before continuing"). Its lone stretch: from the other
+      // parts' last release (another track or channel sounding up to 1.5 s before it: the Toccata's run ends 0.75 s
+      // before its low D) to the next entry or
+      // its own end, 0.8 s or more (not a pedal solo's own notes, the Passacaglia's theme). That stretch
+      // longer by PJ_ORGAN_LONE_HOLD (0.15) of it, 0.15 .. 0.6 s, and the next entry PJ_ORGAN_LONE_PAUSE
+      // (0.3) s later still: ended there, the note's release held and a silence; going on under the next
+      // entry, the note sounding on alone. 0, 0: as before.)
+      {
+        static const double kHold = knob("PJ_ORGAN_LONE_HOLD", 0.15), kPause = knob("PJ_ORGAN_LONE_PAUSE", 0.3);
+        struct N { double on, off; int key, ch, track, rawCh; size_t offIdx; };
+        std::vector<N> ns;
+        std::map<int, size_t> open;
+        int pg[16] = {};
+        for (size_t i = 0; i < song.ev.size(); ++i) {
+          const Event& e = song.ev[i];
+          const int ech = e.status & 15, kind = e.status & 0xf0;
+          if (kind == 0xc0) pg[ech] = e.a;
+          if (ech == 9) continue;
+          if (kind == 0x90 && e.b > 0) {
+            open[ech * 128 + e.a] = ns.size();
+            const Instrument* in = forProgram(pg[ech]);
+            ns.push_back({e.t, -1, e.a, (in && std::strcmp(in->name, "organ-plan") == 0) ? ech : -1, e.track, ech, 0});
+          } else if (kind == 0x80 || kind == 0x90) {
+            auto it = open.find(ech * 128 + e.a);
+            if (it == open.end()) continue;
+            ns[it->second].off = e.t, ns[it->second].offIdx = i;
+            open.erase(it);
+          }
+        }
+        struct Lone { double from, to; size_t k; };
+        std::vector<Lone> lone;
+        if (kHold > 0 || kPause > 0)
+          for (size_t k = 0; k < ns.size(); ++k) {
+            const N& n = ns[k];
+            if (n.ch < 0 || n.off < 0 || n.key > 43 || n.off - n.on < 0.8) continue;
+            double from = n.on, to = n.off;
+            bool other = false;
+            for (size_t q = 0; q < ns.size(); ++q) {
+              const N& o = ns[q];
+              if (q == k || o.off < 0 || o.on >= n.off - 0.05 || o.off <= n.on - 1.5) continue;
+              if (o.on <= n.on + 0.05) {  // (sounding as it began, or just before: its release)
+                from = std::max(from, std::min(o.off, n.off));
+                other |= o.track != n.track || o.rawCh != n.rawCh;
+              } else {
+                to = std::min(to, o.on);  // (the next entry)
+              }
+            }
+            if (std::getenv("PJ_ORGAN_LONE_TRACE"))
+              std::fprintf(stderr, "    (deep note %d at %.2f-%.2f s: alone %.2f-%.2f, after another part %d)\n", n.key, n.on, n.off, from, to, int(other));
+            if (other && to - from >= 0.8) lone.push_back({from, to, k});
+          }
+        for (size_t r = lone.size(); r-- > 0;) {  // (the last first: each one's later time moves the ones after it)
+          const Lone& L = lone[r];
+          const N& n = ns[L.k];
+          const double hold = std::clamp(kHold * (L.to - L.from), 0.15, 0.6) * (kHold > 0), after = hold + kPause;
+          const bool ends = L.to >= n.off - 1e-6;
+          for (size_t i = 0; i < song.ev.size(); ++i)
+            if (ends && i == n.offIdx) song.ev[i].t += hold;
+            else if (song.ev[i].t >= L.to - 1e-6) song.ev[i].t += after;
+        }
+        if (!lone.empty()) {
+          std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
+          std::fprintf(stderr, "    (%zu deep notes sounding alone after the other parts, held on and a pause after them, the church ringing)\n", lone.size());
+        }
+      }
+      std::vector<double> allStarts;  // (every organ note-on's time: the harmony moving over a pedal point)
       for (const Event& e : song.ev) {
         const int ech = e.status & 15, kind = e.status & 0xf0;
         if (kind == 0xc0) progs2[ech] = e.a;
         if (kind == 0x90 && e.b > 0 && onOrgan(ech)) {
+          allStarts.push_back(e.t);
           starts[ech * 128 + e.a].push_back(e.t);
           lineStarts[ech * 1000 + e.track].push_back(e.t);
           lineTicks[ech * 1000 + e.track].push_back(e.tick);
         }
       }
       std::fill(progs2, progs2 + 16, 0);
-      int shortened = 0, repeats = 0, softened = 0, phraseEnds = 0, led = 0, breaths = 0;
+      std::sort(allStarts.begin(), allStarts.end());
+      std::vector<std::pair<uint64_t, long>> meterList = song.meters;  // (a bar's ticks where the note is: the
+      std::sort(meterList.begin(), meterList.end());                   // Passacaglia's file opens with a 1/4 bar)
+      auto barAt = [&](uint64_t tick) {
+        long b = bar;
+        for (const auto& [t, len] : meterList)
+          if (t <= tick) b = len;
+          else break;
+        return b;
+      };
+      int shortened = 0, repeats = 0, softened = 0, phraseEnds = 0, led = 0, breaths = 0, pedalPoints = 0, pedalHeld = 0;
       std::map<int, double> lastOff;  // (channel * 128 + key: its last note's release, articulated)
       int held = 0;                   // (organ notes held now, as written)
       double lastAnyOff = -1;         // (the last release, as written)
@@ -10565,7 +10645,18 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             softened += touch > 0.2;
           }
           // (the next strong beat: a bar's start, or its middle in an even metre)
-          const bool strong = e.tick % bar == 0 || (bar % (2 * song.div) == 0 && e.tick % (bar / 2) == 0);
+          // (counted in the meter in force there, from the bar where it began: a file opening with a 1/4
+          // bar, the Passacaglia's, made every beat strong)
+          bool strong;
+          {
+            uint64_t t0 = 0;
+            long b = bar;
+            for (const auto& [t, len] : meterList)
+              if (t <= e.tick) t0 = t, b = len;
+              else break;
+            const uint64_t at = e.tick - t0;
+            strong = at % b == 0 || (b % (2 * song.div) == 0 && at % (b / 2) == 0);
+          }
           double gap = !baroque ? (pedalNote ? 0.03 : 0.0)
                        : (pedalNote ? std::clamp(0.25 * dur, 0.06, 0.18) : std::clamp(0.12 * dur, 0.025, 0.09)) * (strong ? 1.6 : 1.0);
           // (the same key again at once: its pipe would only sound on)
@@ -10587,6 +10678,30 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             }
           }
           gap = std::min(gap, (phraseEnd || lineEnd || restAfter ? 0.17 : 0.6) * dur);
+          // (a pedal point, an Orgelpunkt: a deep note (G2 or under, or the pedal's) held two bars or more, or
+          // 3 s, while the harmony moves over it, other notes struck at 3 or more moments in it (not a
+          // Passacaglia theme's bar-long notes, nor a bass walking down in whole bars: those keep their detached
+          // articulation); held to its written end,
+          // not detached nor lifted for a breath (the owner, 2026-12-17: "if the low pedal sound is
+          // 'orgelpunkt' then it shouldn't be stopped before its time"). Only a repeat of its key at once
+          // keeps the release its pipe needs to speak again. PJ_ORGAN_PEDAL_POINT 0: as before.)
+          {
+            static const bool kPoint = knob("PJ_ORGAN_PEDAL_POINT", 1) > 0;
+            if (kPoint && gap > 0 && (pedalNote || e.a <= 43) &&
+                (e.tick - song.ev[it->second].tick >= 2 * barAt(song.ev[it->second].tick) || dur >= 3.0)) {
+              int moments = 0;
+              double last = -1;
+              for (auto q = std::upper_bound(allStarts.begin(), allStarts.end(), on + 0.05);
+                   q != allStarts.end() && *q < e.t - 0.05; ++q)
+                if (*q - last > 0.05) ++moments, last = *q;
+              if (moments >= 3) {
+                if (std::getenv("PJ_ORGAN_POINT_TRACE"))
+                  std::fprintf(stderr, "    (pedal point %d at %.2f-%.2f s, %d moments over it: %.2f s not cut)\n", e.a, on, e.t, moments, gap);
+                gap = (nx != st.end() && *nx - e.t < 0.03) ? std::min(gap, 0.03) : 0.0;
+                ++pedalPoints;
+              }
+            }
+          }
           // (a pedal note sounds at least its big pipes' speech and 0.1 s more, or, written shorter,
           // all but 25 ms: a 16' Principal's fundamental takes ~0.2 s to reach -6 dB, so a fast line
           // detached by a quarter would speak or not by a few ms, its notes struck cold nearly
@@ -10595,6 +10710,17 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (pedalNote && baroque && !(nx != st.end() && *nx - e.t < 0.03)) {
             const double need = std::min(dur + ledBy - 0.025, speech + 0.1);
             gap = std::max(0.0, std::min(gap, dur + ledBy - need));
+          }
+          // (a pedal note is held to its written end unless its next note is the same key again at once: then
+          // only the release its pipe needs to speak again. Not detached, nor lifted for a phrase's breath (the
+          // owner, 2026-12-17: "the bass notes from pedal should not be shortened when the next note is not the
+          // same note again"). PJ_ORGAN_PEDAL_LEGATO 0: as before, the Baroque pedal detached by a quarter.)
+          {
+            static const bool kPedalLegato = knob("PJ_ORGAN_PEDAL_LEGATO", 1) > 0;
+            if (kPedalLegato && pedalNote && !(nx != st.end() && *nx - e.t < 0.03)) {
+              pedalHeld += gap > 0;
+              gap = 0;
+            }
           }
           if (gap > 0) {
             e.t -= gap;
@@ -10605,8 +10731,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         }
       }
       std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
+      if (pedalHeld) std::fprintf(stderr, "    (%d pedal notes held to their written end: not the same key next)\n", pedalHeld);
+      if (pedalPoints) std::fprintf(stderr, "    (%d pedal points, the harmony moving over a held deep note: held to their written end)\n", pedalPoints);
       std::fprintf(stderr, "    (%s: %d notes shortened, %d of them repeated notes, %d phrase ends lifted early; %d notes with a softer finger, %d of them phrase ends; %d bass notes played ahead)\n",
-                   baroque ? "toucher ordinaire, the Baroque's articulate legato; the pedal detached"
+                   baroque ? "toucher ordinaire, the Baroque's articulate legato on the manuals"
                            : "legato absolu, the romantic's: held", shortened, repeats, breaths, softened, phraseEnds, led);
     }
   }

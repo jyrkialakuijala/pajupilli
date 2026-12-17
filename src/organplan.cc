@@ -63,6 +63,33 @@ const char* const* ladderHW() { return organDisposition() == 1 ? kJanHW : kMainH
 const char* const* ladderSW() { return organDisposition() == 1 ? kJanSW : kMainSW; }
 const char* const* ladderPos() { return organDisposition() == 1 ? kJanPos : kMainPos; }
 const char* const* ladderPed() { return organDisposition() == 1 ? kJanPed : kMainPed; }
+// (a busy pedal line: its slow speakers left out (the owner, 2026-12-17: "when bass is very active, then it is not
+// a good idea to take registration where there is a long start of the sound (like in bassoon16)"). Measured at C2,
+// to -3 dB of the steady tone: the open 16' ~215 ms (the Principal, the Violon), the Untersatz 32' ~150, the Subbass
+// 16' ~135; the 16' and 32' reeds' tone forming slowly. Busy: a section (the plan's part) whose pedal plays
+// PJ_ORGAN_PEDAL_BUSY (2.5) notes a second or more in a third or more of its phrases with the pedal, drawn so for
+// the whole section, as an organist registers it once; their 16' then the Subbass's. PJ_ORGAN_PEDAL_BUSY 0: as before.)
+double pedalBusyRate() { static const double k = knob("PJ_ORGAN_PEDAL_BUSY", 2.5); return k; }
+std::string pedalFor(int level, bool busy) {
+  const std::string all = ladderPed()[level];
+  if (!busy) return all;
+  static const char* const kSlow[] = {"principalbass16", "violonbass16", "untersatz32", "posaune16", "contraposaune32",
+                                      "j_p_principal16", "j_p_posaun16", "j_p_dulcian16"};
+  std::string out;
+  bool sixteen = false;
+  for (size_t at = 0; at <= all.size();) {
+    const size_t e = std::min(all.find(',', at), all.size());
+    const std::string t = all.substr(at, e - at);
+    at = e + 1;
+    bool slow = false;
+    for (const char* k : kSlow) slow |= t == k;
+    if (slow || t.empty()) continue;
+    sixteen |= t == "subbass16" || t == "j_p_subbass16";
+    out += (out.empty() ? "" : ",") + t;
+  }
+  if (!sixteen) out = std::string(organDisposition() == 1 ? "j_p_subbass16" : "subbass16") + (out.empty() ? "" : ",") + out;
+  return out;
+}
 const char* divName(int d) {
   static const char* const kMain[4] = {"Hauptwerk", "Schwellwerk", "Positiv", "Pedal"}, *const kJan[4] = {"Hauptwerk", "Brustwerk", "Rückpositiv", "Pedal"};
   return (organDisposition() == 1 ? kJan : kMain)[d];
@@ -640,6 +667,7 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
     double density;  // upper notes a bar
     int voices;      // tracks sounding
     bool pedal;
+    double pedRate = 0;  // the pedal's notes a second
   };
   std::vector<Phrase> ph;
   for (size_t p = 0; p < parts.size(); ++p) {
@@ -659,6 +687,14 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
     f.density = up / 8.0;
     f.voices = int(sounding.size());
     f.pedal = ped >= 2;
+    f.pedRate = ped / std::max(1e-3, 8.0 * barTicks / tpq * 60 / bpmAt(f.at + barTicks));
+  }
+  std::map<int, bool> partBusy;  // (a section's pedal busy: its quick speakers drawn through it)
+  {
+    std::map<int, int> played, busy;
+    for (const Phrase& f : ph)
+      if (f.pedal) ++played[f.part], busy[f.part] += pedalBusyRate() > 0 && f.pedRate >= pedalBusyRate();
+    for (auto& [p, n] : played) partBusy[p] = busy[p] * 3 >= n && busy[p] > 0;
   }
   // The level: each part building from its start to its end, the texture
   // nudging it; a step at a time upwards; the manualiter phrases a contrast.
@@ -754,8 +790,9 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
       if (!grandChoeur)
         for (int d = 0; d < 3; ++d)
           if (used[d]) reg += std::string(reg.empty() ? "" : ",") + (d == 0 ? ladderHW() : d == 1 ? ladderSW() : ladderPos())[shown];
+      const std::string pedStops = pedalFor(shown, partBusy[f.part]);
       if (pedal >= 0) {
-        reg += std::string(",") + ladderPed()[shown];
+        reg += std::string(",") + pedStops;
         man[pedal] = 3;
       }
       const int hands = man.empty() ? 0 : man.begin()->second;
@@ -775,7 +812,7 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
       } else {
         for (int d = 0; d < 3; ++d)
           if (used[d]) stops += std::string(stops.empty() ? "" : "; ") + divName(d) + " " + (d == 0 ? ladderHW() : d == 1 ? ladderSW() : ladderPos())[shown];
-        if (pedal >= 0) stops += std::string("; Pedal ") + ladderPed()[shown] + (!f.pedal ? " (resting)" : "");
+        if (pedal >= 0) stops += std::string("; Pedal ") + pedStops + (!f.pedal ? " (resting)" : pedStops != ladderPed()[shown] ? " (busy: the quick speakers)" : "");
       }
       std::snprintf(buf, sizeof buf, "bar %ld: %s: %s | %s", f.at / barTicks + 1, kLevelName[shown], lines.c_str(), stops.c_str());
       c.what = buf;
