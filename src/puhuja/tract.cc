@@ -45,9 +45,10 @@ struct AreaPre {
     if (front) {
       const float xe = s.length - s.lLip;
       const float hb = std::min(0.5f, 0.5f * s.lFront);
+      const float hOut = std::min(0.25f, 0.5f * std::max(s.lFront, 0.05f));
       lnFront = std::log(s.mFront);
       frIn = Ramp(xe - s.lFront - hb, xe - s.lFront + hb);
-      frOut = Ramp(xe - 0.25f, xe + 0.25f);
+      frOut = Ramp(xe - hOut, xe + hOut);
     }
     xcL = s.xc * s.length;
     wcM = std::max(s.wc, 0.2f);
@@ -55,7 +56,8 @@ struct AreaPre {
     scM = std::min(s.sc, 1.0f);
     lnAc = std::log(std::max(s.ac, 0.05f));
     lnLip = std::log(std::max(s.aLip, 0.05f));
-    lip = Ramp(s.length - s.lLip - 0.5f, s.length - s.lLip + 0.5f);
+    const float hLip = std::min(0.5f, 0.5f * std::max(s.lLip, 0.05f));
+    lip = Ramp(s.length - s.lLip - hLip, s.length - s.lLip + hLip);
   }
   float area(float x) const {
     // The base: larynx tube, then pharynx, then mouth, in log area.
@@ -95,7 +97,7 @@ inline float cos2Half(float d) {
   const float c[] = {1.0f, -2.4674011f, 2.0293560f, -0.66763150f, 0.11766490f, -0.012903506f, 0.00096478745f, -5.2321e-5f};
   float p = c[7];
   for (int i = 6; i >= 0; --i) p = p * u + c[i];
-  return p;
+  return std::max(0.0f, p);  // clamp tiny (-2.6e-6) Taylor undershoot at |d| = 1
 }
 
 std::vector<float> TractShape::sections(int n) const {

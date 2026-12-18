@@ -340,6 +340,21 @@ A change with no entry here is a mistake.
   (singer_styles: src/singerstyle_data.h not what singer/styles/*.style give) the same without this sync. Motivation
   as before: the author wants upstream's speech model under the singers. Not yet measured in bands or heard on a
   song; the singers' practised tables were learned before it.
+- Up to puhuja's main, 2026-12-18 (the author: "copy to pajupilli's puhuja", then "commit and push to github"):
+  upstream's commits `19e1e46..107ce99` on the copy's files, replayed one by one as patches as on 2026-12-17. Taken:
+  the physics upgrades behind `PHYS_UPGRADE` (`f4b942d`: the line's ALE pumping, wall and lip radiation, the folds'
+  and strings' coupling; on by default as upstream), 16 numerical fixes (`17e36a5`), the vocal tract, lip, palate,
+  teeth and fold acoustics (`a965c89`), `STRING_SHEAR` 2.0 -> 5.2 chosen by the owner's ear (`b49ebff`), and the knob
+  search's values (`0303849`, `972f5ca`, `311b30c`, `107ce99`). Seven hunks did not apply and were ported by hand:
+  `F0_DIP_AT_VL_CS` and `GAP_RE_E` in kEnd, `setHeadResonanceVoiceGate` in puhuja.h, setVoice's `womanBlend_` and
+  the female f0 lines, the `STORY_GRAIN` block, `lc.womanBlend`, and larynx.cc's source shelves (the copy's VQCS
+  corner kept; its low shelves now `memo(..., oneMinusExp)` as upstream's). Not taken: `a965c89`'s ʍ case (this copy's
+  IPA table predates upstream's newer sounds). Built (no warning in src/puhuja). The singer groups: 60 of 64 pass;
+  singer_styles fails as before; three new failures: lead_singer's soft note (velocity 30) 157 cents flat and
+  10.4 dB down, singer_chest's chest level (-18.1 dB at the fundamental), both from `PHYS_UPGRADE` (they pass with
+  `PUHUJA_PARAMS='PHYS_UPGRADE 0'`); and finnic_singing's Finlandia vibrato 13.8 -> 6.2 cents (asks > 12), which
+  moves so on any perturbation (one knob by 1e-6 does it), not a specific change. The singers' practised tables and
+  the 2026-12-18 `LARYNX_SQ_SHEAR` 0.45 were set with `STRING_SHEAR` 2.0. Not yet heard on a song.
 - Singing-only `LARYNX_SHEAR_MIN` floor (`0.62`, `src/puhuja/larynx.cc`, 2026-12-17): after upstream lowered
   `STRING_SHEAR` from `6.508` to `2.0` (`2.5` for singers via `PJ_SINGER_FOLD_SHEAR_X=1.25`), `LARYNX_SQ_SHEAR=0.35`
   multiplied forte-singing (`f`, `squeeze ~ 0.85..1.0`) shear down to `~0.88..1.02`, below `string.cc`'s `~1.0`

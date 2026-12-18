@@ -139,11 +139,11 @@ void FoldLarynx::init(float fs, float baseF0, Rng* rng) {
   (void)baseF0;
   fs_ = fs;
   rng_ = rng;
-  kVibTrack_ = 1.0f - std::exp(-1.0f / msToSamples(10, fs_));
+  kVibTrack_ = static_cast<float>(-std::expm1(-1.0 / msToSamples(10, fs_)));
   foldAcHp2_.highPass(250.0f, fs_);
-  kPitchRelax_ = 1.0f - std::exp(-1.0f / msToSamples(200, fs_));
-  kBreathyCompFollow_ = 1.0f - std::exp(-1.0f / msToSamples(8.0f, fs_));
-  kMicroSmooth_ = 1.0f - std::exp(-2.0f * kPi * kMicroHz / fs_);
+  kPitchRelax_ = static_cast<float>(-std::expm1(-1.0 / msToSamples(200, fs_)));
+  kBreathyCompFollow_ = static_cast<float>(-std::expm1(-1.0 / msToSamples(8.0f, fs_)));
+  kMicroSmooth_ = static_cast<float>(-std::expm1(-2.0 * 3.14159265358979323846 * kMicroHz / fs_));
   // A 6th-order Butterworth (three identical Q 0.707 sections drooped
   // 3.7 dB at 12-16 kHz).
   const float aaQ[3] = {0.5176f, 0.7071f, 1.9319f};
@@ -161,7 +161,9 @@ void FoldLarynx::settle() {
   core_->reset();
   VocalFolds::Input in{0, 0, 0.7f, kFoldRestPressed};
   in.female = female_;
-  for (int i = 0; i < static_cast<int>(0.05f * fs_); ++i) core_->step(1.0f / fs_, in);
+  const int nSteps = static_cast<int>(0.05f * kFoldOversample * fs_);
+  const float dt = 1.0f / (kFoldOversample * fs_);
+  for (int i = 0; i < nSteps; ++i) core_->step(dt, in);
   prevFlow_ = core_->flow();
 }
 
@@ -266,8 +268,14 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   const float irregular = c.irregular;
   in.q *= 1.0f + kTensionJitter * irregular * micro[0];
   in.ps *= 1.0f + kPressureShimmer * micro[2];
-  in.q *= 1.0f + (c.female && kCycleJitterF >= 0 ? kCycleJitterF : kCycleJitter) * c.cycleJitter * cycleJ_;
-  in.ps *= 1.0f + (c.female && kCycleShimmerF >= 0 ? kCycleShimmerF : kCycleShimmer) * c.cycleShimmer * cycleS_;
+  const float fw = c.womanBlend >= 0.0f ? std::clamp(c.womanBlend, 0.0f, 1.0f) : (c.female ? 1.0f : 0.0f);
+  static const bool kFemPhys = paramFlag("VOICE_FEMALE_PHYS", false);
+  const float jitF = kCycleJitterF > 0.0f ? kCycleJitterF : (kFemPhys ? 0.0045f : kCycleJitterF >= 0.0f ? kCycleJitterF : kCycleJitter);
+  const float shimF = kCycleShimmerF > 0.0f ? kCycleShimmerF : (kFemPhys ? 0.020f : kCycleShimmerF >= 0.0f ? kCycleShimmerF : kCycleShimmer);
+  const float jitEff = kCycleJitter + fw * (jitF - kCycleJitter);
+  const float shimEff = kCycleShimmer + fw * (shimF - kCycleShimmer);
+  in.q *= 1.0f + jitEff * c.cycleJitter * cycleJ_;
+  in.ps *= 1.0f + shimEff * c.cycleShimmer * cycleS_;
   // Round AC (CREAK agent31): period doubling at a creaky phrase end, alternate cycles stronger / weaker and longer /
   // shorter (0: off, as before).
   if (c.creakJ > 0) in.q *= 1.0f + c.creakJ * cycleJ_;
@@ -301,7 +309,8 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   // fading to x1 as the glottis opens past breathy (a per-voice STRING_REST: the open quotient, H1-H2). 1: as before.
   {
     static const float restX = param("LARYNX_REST_X", 0.97714456f), restXF = param("LARYNX_REST_X_F", -1.0f);
-    const float x = c.female && restXF >= 0 ? restXF : restX;
+    const float xF = restXF >= 0 ? restXF : restX;
+    const float x = restX + fw * (xF - restX);
     if (x != 1.0f) {
       const float k = 1.0f + (x - 1.0f) * (1.0f - smoothstep(kAgBreathy, kAgOpen, ag));
       in.rest *= k;
@@ -334,26 +343,32 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   // above, whole: the coupling is the physics (the halved flow and feedback
   // of the first version were patches for an uncalibrated fold flow, review
   // 2026-11-01).
+  static const bool kSchurGlottis = paramFlag("LINE_SCHUR_GLOTTIS", paramFlag("PHYS_UPGRADE", true));
   if (line_) line_->setLungPressure(in.ps);
   for (int k = 0; k < kFoldOversample; ++k) {
     if (line_) {
       in.p1 = p1_;
       in.ps = line_->subglottalPressure();
+      in.tractZ = kSchurGlottis ? line_->glottalImpedance() : 0.0f;
       line_->setGlottalArea(core_->area());
     }
     const float raw = core_->step(1.0f / (kFoldOversample * fs_), in);
     // (pajupilli, singing: LarynxControl::tiltDb) y + (G - 1) (y - lp(y)); the low-pass keeps running at 0 dB.
     const auto tilt = [&](float y) {
-      if (!(c.tiltHz == mTA_.in)) mTA_.in = c.tiltHz, mTA_.out = 1.0f - std::exp(-2.0f * 3.14159265f * c.tiltHz / (kFoldOversample * fs_));
+      if (std::isfinite(c.tiltHz) && !(c.tiltHz == mTA_.in))
+        mTA_.in = c.tiltHz, mTA_.out = static_cast<float>(-std::expm1(-2.0 * 3.14159265358979323846 * c.tiltHz / (kFoldOversample * fs_)));
       srcLpT_ += mTA_.out * (y - srcLpT_);
       if (c.tiltDb == 0.0f) return y;
-      if (!(c.tiltDb == mTG_.in)) mTG_.in = c.tiltDb, mTG_.out = std::pow(10.0f, c.tiltDb / 20.0f) - 1.0f;
+      if (std::isfinite(c.tiltDb) && !(c.tiltDb == mTG_.in)) mTG_.in = c.tiltDb, mTG_.out = std::pow(10.0f, c.tiltDb / 20.0f) - 1.0f;
       return y + mTG_.out * (y - srcLpT_);
     };
     if (line_) {
-      const float db1Full = c.female && kSrcShelfFDb > -900 ? kSrcShelfFDb : kSrcShelfDb;
-      const float db2Full = c.female && kSrcShelf2FDb > -900 ? kSrcShelf2FDb : kSrcShelf2Db;
-      const float dbDFull = c.female && kSrcDipFDb > -900 ? kSrcDipFDb : kSrcDipDb;
+      const float db1F = kSrcShelfFDb > -900 ? (kFemPhys && kSrcShelfFDb == 0.0f ? 3.0f : kSrcShelfFDb) : kSrcShelfDb;
+      const float db2F = kSrcShelf2FDb > -900 ? kSrcShelf2FDb : kSrcShelf2Db;
+      const float dbDF = kSrcDipFDb > -900 ? kSrcDipFDb : kSrcDipDb;
+      const float db1Full = kSrcShelfDb + fw * (db1F - kSrcShelfDb);
+      const float db2Full = kSrcShelf2Db + fw * (db2F - kSrcShelf2Db);
+      const float dbDFull = kSrcDipDb + fw * (dbDF - kSrcDipDb);
       const float cs1 = c.female ? kVqcsShelfFDb : kVqcsShelfDb, cs2 = c.female ? kVqcsShelf2FDb : kVqcsShelf2Db;
       const float csL = c.female ? kVqcsLowFDb : kVqcsLowDb;
       if (db1Full != 0.0f || db2Full != 0.0f || dbDFull != 0.0f || cs1 != 0.0f || cs2 != 0.0f || csL != 0.0f) {
@@ -362,14 +377,20 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
         if (cs1 != 0.0f) db1 += cs1 * c.cs * c.shelfScale;  // (VQCS agent33)
         if (cs2 != 0.0f) db2 += cs2 * c.cs * c.shelfScale;
         // y = x + (G - 1) (x - lp(x)): unity below the corner, G above it.
-        const float hz1 = c.female && kSrcShelfFHz > 0 ? kSrcShelfFHz : c.female && db1Full == 0.0f && kVqcsShelfFHz > 0 ? kVqcsShelfFHz : kSrcShelfHz;
-        const float hz2 = c.female && kSrcShelf2FHz > 0 ? kSrcShelf2FHz : c.female && db2Full == 0.0f && kVqcsShelf2FHz > 0 ? kVqcsShelf2FHz : kSrcShelf2Hz;
-        const auto memo = [](Memo& m, float x, auto f) { if (!(x == m.in)) { m.in = x; m.out = f(x); } return m.out; };
+        // (pajupilli's copy keeps its VQCS corner where the female's own shelf is 0)
+        const float hz1F = kSrcShelfFHz > 0 ? kSrcShelfFHz : db1Full == 0.0f && kVqcsShelfFHz > 0 ? kVqcsShelfFHz : (kFemPhys ? 2600.0f : kSrcShelfHz);
+        const float hz2F = kSrcShelf2FHz > 0 ? kSrcShelf2FHz : db2Full == 0.0f && kVqcsShelf2FHz > 0 ? kVqcsShelf2FHz : kSrcShelf2Hz;
+        const float hz1 = kSrcShelfHz + fw * (hz1F - kSrcShelfHz);
+        const float hz2 = kSrcShelf2Hz + fw * (hz2F - kSrcShelf2Hz);
+        const auto memo = [](Memo& m, float x, auto f) {
+          if (std::isfinite(x) && !(x == m.in)) { m.in = x; m.out = f(x); }
+          return m.out;
+        };
         const auto p10 = [](float x) { return std::pow(10.0f, x); };
-        const auto ex = [](float x) { return std::exp(x); };
+        const auto oneMinusExp = [](float x) { return static_cast<float>(-std::expm1(static_cast<double>(x))); };
         const float g1 = memo(mG1_, db1 / 20.0f, p10) - 1.0f, g2 = memo(mG2_, db2 / 20.0f, p10) - 1.0f;
-        const float a1 = 1.0f - memo(mA1_, -2.0f * 3.14159265f * hz1 / (kFoldOversample * fs_), ex);
-        const float a2 = 1.0f - memo(mA2_, -2.0f * 3.14159265f * hz2 / (kFoldOversample * fs_), ex);
+        const float a1 = memo(mA1_, -2.0f * 3.14159265f * hz1 / (kFoldOversample * fs_), oneMinusExp);
+        const float a2 = memo(mA2_, -2.0f * 3.14159265f * hz2 / (kFoldOversample * fs_), oneMinusExp);
         srcLp_ += a1 * (raw - srcLp_);
         const float y1 = raw + g1 * (raw - srcLp_);
         srcLp2_ += a2 * (y1 - srcLp2_);
@@ -388,11 +409,11 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
           y2 = o;
         }
         if (csL != 0.0f) {  // (VQCS agent33) the low shelf: y + (G - 1) lp(y)
-          const float aL = 1.0f - memo(mAL_, -2.0f * 3.14159265f * (c.female ? kVqcsLowFHz : kVqcsLowHz) / (kFoldOversample * fs_), ex);
+          const float aL = memo(mAL_, -2.0f * 3.14159265f * (c.female ? kVqcsLowFHz : kVqcsLowHz) / (kFoldOversample * fs_), oneMinusExp);
           srcLpL_ += aL * (y2 - srcLpL_);
           float lowBand = srcLpL_;
           if (kVqcsLowHpHz > 0.0f) {  // (FEMV agent34) minus the DC / drift below VQCS_LOW_HP_HZ
-            const float aH = 1.0f - memo(mAH_, -2.0f * 3.14159265f * kVqcsLowHpHz / (kFoldOversample * fs_), ex);
+            const float aH = memo(mAH_, -2.0f * 3.14159265f * kVqcsLowHpHz / (kFoldOversample * fs_), oneMinusExp);
             srcLpLH_ += aH * (y2 - srcLpLH_);
             lowBand -= srcLpLH_;
           }
@@ -454,9 +475,12 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     // (the correction's range was 0.7-1.4: with the string folds swinging
     // wider the voice sat at 93 Hz against a commanded 126 and the
     // controller could not reach it, the sentence a flat drone, 2026-11-02)
-    if (physVib_ > pitchLearnVib && measured > 0.5f * target && measured < 2.0f * target)
+    // Decouple vibrato from the pitch-correction loop: when f0Track > 0, steer toward
+    // the note center rather than chasing the 5-7 Hz vibrato modulation with cycle lag.
+    const float pitchRef = c.f0Track > 0.0f ? c.f0Track : target;
+    if (physVib_ > pitchLearnVib && measured > 0.5f * pitchRef && measured < 2.0f * pitchRef)
       pitchCorrTarget_ = std::clamp(
-          pitchCorrTarget_ * static_cast<float>(std::pow(static_cast<double>(target) / measured, pitchControl)),
+          pitchCorrTarget_ * static_cast<float>(std::pow(static_cast<double>(pitchRef) / measured, pitchControl)),
           kPitchCorrMin, kPitchCorrMax);
   }
   // The correction glides over about a cycle instead of jumping at each
@@ -627,7 +651,7 @@ void PulseLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     }
   }
   tri_ += slope * sDt_;
-  tri_ -= tri_ * kTriLeak_;
+  tri_ -= (tri_ - pulseMean_) * kTriLeak_;
   sPhase_ = kShapedLocked ? std::min(sPhase_ + sDt_, 1.0f) : sPhase_ + sDt_;
   // The folds' loudness, cycle by cycle, with the fast guard (see
   // kShapedFastFloor).
@@ -685,7 +709,7 @@ void WaveLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     edge(rise, -1.0f / rise - 1.0f / fallLen);
     edge(kTriangleOpenQuotient, 1.0f / fallLen);
     tri_ += slope * dt;
-    tri_ -= tri_ * kTriLeak_;
+    tri_ -= (tri_ - 0.5f * kTriangleOpenQuotient) * kTriLeak_;
     g = (tri_ - 0.5f * kTriangleOpenQuotient) * kTriangleGain;  // zero mean
   } else if (phase < kOpenQuotient) {
     // Glottal pulse: derivative of the flow pulse U = x^2 - x^3 during the

@@ -30,7 +30,7 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_11_HA", 0.232067825f},
     {"LINE_CAV_12_FA", -0.380344693f},
     {"LINE_CAV_12_FL", -0.659646676f},
-    {"LINE_CAV_12_HA", -0.571167413f},  // force2 (2026-12-05)
+    {"LINE_CAV_12_HA", -0.538837182f},  // fast4 (2026-12-17)
     {"LINE_CAV_13_FA", 0.0792205298f},
     {"LINE_CAV_13_FL", -0.0377516858f},
     {"LINE_CAV_13_HA", -0.189952539f},  // force2 (2026-12-05)
@@ -140,7 +140,7 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_16_HL", -1.04545102f},  // force1 (2026-12-04)
     {"EN_ACC_DIP_ST_F", 5.54938957f},  // force1 (2026-12-04)
     {"LINE_CAV_4_HL", -0.143411762f},  // force1 (2026-12-04)
-    {"RED_S_N_W", 0.14150944f},  // force2 (2026-12-05)
+    {"RED_S_N_W", 0.150000006f},  // fast5 (2026-12-17)
   };
   return m;
 }
