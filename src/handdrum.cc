@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -56,6 +57,7 @@ double tensionFor(HeadSpec h, double f01, double pipeL = 0, double footA = 0, bo
 HandDrumSpec handSpec(int kind, bool high) {
   HandDrumSpec s;
   static const double tune = std::exp2(knob("PJ_HD_TUNE", 0) / 12);  // semitones, all drums
+  static const bool kHdSeed = knob("PJ_HD_STREAMSEED", 1) > 0;  // (OrchestraReview Round 2 #8: route head seeds through streamSeed; 0: bare 21..27)
   if (kind == 0) {  // congas: rawhide over a 76 cm barrel, tuned by the (1,1) open tone (a fourth apart)
     s.head.radius = high ? 0.149 : 0.159;
     s.head.sigma = knob("PJ_CONGA_SIGMA", 1.6);
@@ -65,7 +67,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.head.lossKnee = knob("PJ_CONGA_KNEE", 1500);
     s.head.split = 0.012;
     s.head.stretch = knob("PJ_CONGA_STRETCH", 4.5e6);
-    s.head.seed = high ? 21 : 22;
+    s.head.seed = kHdSeed ? uint32_t(streamSeed(Stream::kHandDrumHead, uint32_t(high ? 1 : 0))) : uint32_t(high ? 21 : 22);
     s.pipeL = knob("PJ_CONGA_PIPE", 0.76);
     s.footA = 0.115;
     s.head.tension = tensionFor(s.head, f, s.pipeL, s.footA, true);
@@ -79,11 +81,16 @@ HandDrumSpec handSpec(int kind, bool high) {
     const double f = (high ? knob("PJ_BONGO_HI", 523) : knob("PJ_BONGO_LO", 392)) * tune;
     s.head.tension = tensionFor(s.head, f);
     s.head.top = knob("PJ_BONGO_TOP", 3500);
-    s.head.zeta01 = 0.008; s.head.zeta0 = 0.004; s.head.zeta = knob("PJ_BONGO_ZETA", 0.0015);
+    // (PJ_BONGO_RING=1, OrchestraReview Drums #7: lower bongo (0,1)/(1,1) damping so open-tone ring
+    // lengthens from ~0.04 s toward ~0.08-0.11 s; 0 restores 0.008 / 0.004.)
+    static const bool kBongoRing = knob("PJ_BONGO_RING", 1) > 0;
+    s.head.zeta01 = kBongoRing ? 0.0045 : 0.008;
+    s.head.zeta0 = kBongoRing ? 0.0022 : 0.004;
+    s.head.zeta = knob("PJ_BONGO_ZETA", 0.0015);
     s.head.lossKnee = knob("PJ_BONGO_KNEE", 2000);
     s.head.split = 0.012;
     s.head.stretch = knob("PJ_BONGO_STRETCH", 2.8e6);
-    s.head.seed = high ? 23 : 24;
+    s.head.seed = kHdSeed ? uint32_t(streamSeed(Stream::kHandDrumHead, uint32_t(high ? 3 : 2))) : uint32_t(high ? 23 : 24);
     s.pipeL = knob("PJ_BONGO_PIPE", 0);  // (15 cm deep, as wide: no pipe, as the timbale)
     s.footA = 0.045;
     s.pipeQ = 8;
@@ -105,7 +112,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.head.lossKnee = knob("PJ_DARB_KNEE", 7000);
     s.head.split = 0.008;
     s.head.stretch = knob("PJ_DARB_STRETCH", 0.15e6)  /* (0.15e6: with the lighter damping of 2026-12-12, 0.3e6 took a v127 dum 8 dB over its 2026-12-11 level and up to 622 Hz, a crack and not a dum; at 0.15e6 its old 3.07 peak, 385 Hz; the teks unchanged) */  /* (stepped outright: a light head this tight blows up at 0.9e6) */;
-    s.head.seed = 27;
+    s.head.seed = kHdSeed ? uint32_t(streamSeed(Stream::kHandDrumHead, 6u)) : 27u;
     s.bowlV = knob("PJ_DARB_BOWL", 0.0050);
     s.neckA = knob("PJ_DARB_NECK", 0.055);
     s.neckL = 0.20;
@@ -126,7 +133,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.head.lossKnee = 3000;
     s.head.split = 0.004;
     s.head.stretch = knob("PJ_TIMBAL_STRETCH", 0.9e6);
-    s.head.seed = high ? 25 : 26;
+    s.head.seed = kHdSeed ? uint32_t(streamSeed(Stream::kHandDrumHead, uint32_t(high ? 5 : 4))) : uint32_t(high ? 25 : 26);
     // (A 16 cm shell 36 cm across is no pipe: its air is mostly a mass on the
     // head, which the head's own air loading stands for. With the pipe model
     // its "first mode" at 315 Hz pulled the 330 Hz note to 224 Hz.)
@@ -748,17 +755,21 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       partnerSpeed = ka ? 2.0 + 0.15 * ur() : 3.2;
     }
   }
+  // (PJ_DARB_TEK_CRACK=1, OrchestraReview Drums #10: brighten Egyptian darbuka tek/ka rim contact
+  // and give darbuka sakka slaps a crisp metallic rim crack; 0 restores prior generic hand-drum contact.)
+  static const bool kDarbCrack = knob("PJ_DARB_TEK_CRACK", 1) > 0;
   if (tek || ka) {
-    g.band = 0.6;
-    g.K = 1.7;
+    g.band = kDarbCrack && m_.kind() == 3 ? 0.38 : 0.6;
+    g.K = kDarbCrack && m_.kind() == 3 ? 3.2 : 1.7;
     g.mass = (ka ? 0.7 : 1.0) * (0.9 + 0.2 * ur());
     g.lift = 1.8;
+    if (kDarbCrack && m_.kind() == 3) g.click = 2.8 * (0.4 + 1.8 * v * v);
   } else if (m_.kind() != 2 && stroke != kTone) {
     if (stroke == kSlap) {
       r = 0.93 + 0.03 * ur();
       g.mass = 0.12 * (0.9 + 0.2 * ur());
       g.K = 14.0;
-      g.band = 0.35;
+      g.band = kDarbCrack && m_.kind() == 3 ? 0.25 : 0.35;
       g.lift = 2.0;  // (the fingertips snap off: a short, hard contact)
       // (4.5: a slap stands a little over the open tone, as measured on 2026-12-11 (v127 peak 2.4 against the tone's
       // 1.5), its first 30 ms centred at 812 Hz; 180, from 2026-12-12, put it 40 dB over the tone on a conga and
@@ -766,7 +777,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       static const double kSlapClick = knob("PJ_HD_SLAPCLICK", 4.5);
       // (a bongo's x1.5 (PJ_BONGO_SLAP): its slap 6 dB under its 2026-12-11 level without it, at it with this)
       static const double kBongoSlap = knob("PJ_BONGO_SLAP", 1.5);
-      g.click = kSlapClick * (m_.kind() == 1 ? kBongoSlap : 1.0) * (0.8 + 0.4 * ur());  // (the crack: the cupped fingers' air squeezed out)
+      g.click = kSlapClick * (m_.kind() == 1 ? kBongoSlap : kDarbCrack && m_.kind() == 3 ? 1.55 : 1.0) * (0.8 + 0.4 * ur());  // (the crack: the cupped fingers' air squeezed out)
       partnerSpeed *= 1.1;
     } else {
       r = 0.08 + 0.12 * ur();
@@ -887,6 +898,15 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   static const bool kLogHd = knob("PJ_HD_LOG", 0) > 0;
   if (kLogHd) std::fprintf(stderr, "handdrum %.3f key %d v%d r %.3f mass %.3f K %.3f band %.3f speed %.3f mute %.2f\n", now_, midi, velocity, r, g.mass, g.K, g.band, speed * partnerSpeed, g.muteForce);
   if ((m_.kind() == 1 || m_.kind() == 2) && stroke != kSlap) g.click *= (0.2 + 2.5 * v * v);  // (the tone's crack; a slap's own click is its own)
+  // (PJ_HD_VELBRIGHT=1, OrchestraReview Drums #2: monotonic >2 kHz velocity brightness on bongos &
+  // timbales via velocity-dependent contact stiffness K (0.55x at v24 -> 1.85x at v127) and footprint
+  // band (1.15x -> 0.78x), shortening contact duration at higher velocities; 0 restores prior.)
+  static const bool kHdVelBright = knob("PJ_HD_VELBRIGHT", 1) > 0;
+  if (kHdVelBright && (m_.kind() == 1 || m_.kind() == 2)) {
+    const double uv = std::clamp((v - 0.18) / 0.82, 0.0, 1.0);
+    g.K *= 0.55 + 1.30 * uv * uv;
+    g.band *= 1.15 - 0.37 * uv;
+  }
   d.strike(speed * partnerSpeed, r, th, g, hand);
 }
 

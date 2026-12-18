@@ -340,6 +340,14 @@ A change with no entry here is a mistake.
   (singer_styles: src/singerstyle_data.h not what singer/styles/*.style give) the same without this sync. Motivation
   as before: the author wants upstream's speech model under the singers. Not yet measured in bands or heard on a
   song; the singers' practised tables were learned before it.
+- Singing-only `LARYNX_SHEAR_MIN` floor (`0.62`, `src/puhuja/larynx.cc`, 2026-12-17): after upstream lowered
+  `STRING_SHEAR` from `6.508` to `2.0` (`2.5` for singers via `PJ_SINGER_FOLD_SHEAR_X=1.25`), `LARYNX_SQ_SHEAR=0.35`
+  multiplied forte-singing (`f`, `squeeze ~ 0.85..1.0`) shear down to `~0.88..1.02`, below `string.cc`'s `~1.0`
+  oscillation threshold, causing silent fold collapses (`-40..-55 dB`) on baritone `A3..F4` at `f` and cracks on
+  bass `D4` and baritone `Eb4`. Flooring `in.shear >= LARYNX_SHEAR_MIN` (`0.62` -> total shear `>= 1.24`) inside
+  the singing-only `(thin != 0 || squeeze != 0)` path prevents forte fold collapse while leaving single-note `ff`
+  (`sq ~ 0.60`, `in.shear ~ 0.66`) unclipped so `registers_yodel`'s `pp..ff` closed-quotient span stays intact;
+  zero effect on speech.
 
 ## How it is built
 

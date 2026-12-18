@@ -1,6 +1,8 @@
 // A player of one instrument: turns keys into fingerings, breath, tongue and
-// lips. The flutist (player.h) and the reed player (reedplayer.h) share these
-// controls, the calibration trims and the ear.
+// lips. Written for the flutist (player.h) and the reed player (reedplayer.h), who share these
+// controls, the calibration trims and the ear; by now the common base of every instrument's player
+// (drums, pianos, strings, choirs, effects: Voice::makePlayer in voice.cc has the roster), so a
+// control that every player should answer belongs here, not in the flutist.
 #pragma once
 
 #include <algorithm>
@@ -237,14 +239,15 @@ class Performer {
   const NoteInfo* info(int midi) const { return noteInfo(inst_, midi); }
   // The fingering the player uses: the calibration's choice.
   const NoteInfo* played(int midi) const {
-    const NoteInfo* a = noteInfo(inst_, midi, fingering[midi]);
+    const NoteInfo* a = noteInfo(inst_, midi, fingering[midi & 127]);
     return a ? a : info(midi);
   }
   const Instrument& instrument() const { return inst_; }
   // The last note-on's articulation (Performer::articulate), by name.
   const char* articulation() const {
     static const char* const kNames[] = {"slur", "glide", "tongued legato", "du", "tu", "breath", "accent"};
-    return kNames[lastArt_];
+    static_assert(sizeof(kNames) / sizeof(kNames[0]) == kArtAccent + 1, "a name for every Articulation");
+    return lastArt_ >= 0 && lastArt_ <= kArtAccent ? kNames[lastArt_] : "?";
   }
 
  protected:

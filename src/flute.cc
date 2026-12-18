@@ -135,6 +135,8 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
   kGlassHand_ = knob("PJ_GLASS_HAND", 1);
   kGlassTune_ = knob("PJ_GLASS_TUNE", 0);
   kGlassKey_ = knob("PJ_GLASS_KEY", 1);
+  glassUpA_ = 1 - std::exp(-1 / (1e-3 * fs_));
+  glassDownA_ = 1 - std::exp(-1 / (0.1 * fs_));
   if (inst.design) {
     buildDesign();
   } else {
@@ -622,11 +624,13 @@ void Flute::resetAir() {
   }
   ghostOn_ = false;
   colZ_[0] = colZ_[1] = 0;
+  glassEnv_ = glassPrev_ = 0;
   pulseNow_ = pulseStep_ = 0;  // (not pulseAmp_: a note just asked for, the ensemble starts it fresh after)
   pm_ = uj_ = 0;
   xi_ = jl1_ = jl2_ = xiLow_ = dl1_ = dl2_ = agcEnv_ = 0;
   noiseLp_ = noiseHp_ = glotLp_ = edgeLow_ = edgeBand_ = 0;
   std::fill(vHist_, vHist_ + kHist, 0.0f);
+  hPos_ = 0;
 }
 
 void Flute::process(float* out, int n) {
@@ -811,15 +815,14 @@ float Flute::sample() {
   // breath) it rang up to 17 x full scale at the output (fuzz seed 2; seed 7 13 x). A held scale
   // at velocity 127 reaches 0.09, random playing 1.5-2 (coincidences too): the ceiling 21 dB over
   // the music. A follower of its peak (1 ms up, 100 ms down) turns the gain down smoothly.
-  {
+  if (anyGlass) {
     static const double kCeil = knob("PJ_GLASS_CEIL", 1.0);
     double gWin = 0;  // (the window's radiation gain: the glass is heard through it)
     for (int r = 0; r < nRad_; ++r)
       if (radCell_[r] == -1) gWin = radGain_[r];
     const double a = std::fabs(qg - glassPrev_) * gWin;
     glassPrev_ = qg;
-    const double up = 1 - std::exp(-1 / (1e-3 * fs_)), down = 1 - std::exp(-1 / (0.1 * fs_));
-    glassEnv_ += (a > glassEnv_ ? up : down) * (a - glassEnv_);
+    glassEnv_ += (a > glassEnv_ ? glassUpA_ : glassDownA_) * (a - glassEnv_);
     if (kCeil > 0 && glassEnv_ > kCeil) qg *= kCeil / glassEnv_;
   }
   // --- Radiation: d(flow)/dt of each opening, delayed to the listener.

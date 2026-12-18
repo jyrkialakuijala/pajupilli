@@ -82,6 +82,7 @@ struct PianoKey {
   bool hasDamper = true;
   double damper = 0, damperLen = 0, damperRate = 0;  // its place (share), felt length (m), rate (1/s)
   double damperMass = 0;  // the head, its wire and lever as they land on the strings (kg; 0: no landing force)
+  double damperSpring = 0;  // upright lever damper spring preload (N; 0: gravity-held grand)
 };
 
 // A piano as data: the grand (grandDesign()), and what is built on the same

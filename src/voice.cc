@@ -1,5 +1,9 @@
 #include "voice.h"
 
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -71,6 +75,16 @@ double besselI0(double x) {
   return s;
 }
 
+// makePlayer's model as the class its player takes. makeModel and makePlayer are two chains of the same
+// predicates kept in step by hand: one that falls out of step (a new family tested in one and not the other) is
+// said here at the voice's making and stops the program, where a static_cast went on to play another class's
+// memory.
+template <class T>
+T& as(Tube& t) {
+  if (T* p = dynamic_cast<T*>(&t)) return *p;
+  std::fprintf(stderr, "voice: the model built for %s is not the one its player takes (Voice::makeModel and makePlayer out of step)\n", t.instrument().name);
+  std::abort();
+}
 }  // namespace
 
 Resampler::Resampler(int inRate, int outRate) {
@@ -150,7 +164,7 @@ const float* Voice::dipole(int n, int k) {
 const float* Voice::dipoleAxes() const { return rs_.identity() ? model_->dipoleAxes() : nullptr; }
 void Voice::face(double yaw) { model_->face(yaw); }
 const float* Voice::dipoleBeam() const { return rs_.identity() ? model_->dipoleBeam() : nullptr; }
-int Voice::dipoleParts() const { return model_->dipoleParts(); }
+int Voice::dipoleParts() const { return rs_.identity() ? model_->dipoleParts() : 0; }  // (none where dipole() gives none)
 
 int Voice::parts() const { return rs_.identity() || model_->beamAtOut() ? model_->parts() : 0; }
 const float* Voice::partPlaces() const { return rs_.identity() || model_->beamAtOut() ? model_->partPlaces() : nullptr; }
@@ -224,120 +238,129 @@ std::unique_ptr<Tube> Voice::makeModel(const Instrument& inst) {
 }
 
 std::unique_ptr<Performer> Voice::makePlayer(Tube& t) {
-  if (t.instrument().reed()) return std::unique_ptr<Performer>(new ReedPlayer(static_cast<Reed&>(t)));
-  if (t.instrument().lip()) return std::unique_ptr<Performer>(new HornPlayer(static_cast<Horn&>(t)));
-  if (t.instrument().circuit()) return std::unique_ptr<Performer>(new LeadPlayer(static_cast<Lead&>(t)));
+  if (t.instrument().reed()) return std::unique_ptr<Performer>(new ReedPlayer(as<Reed>(t)));
+  if (t.instrument().lip()) return std::unique_ptr<Performer>(new HornPlayer(as<Horn>(t)));
+  if (t.instrument().circuit()) return std::unique_ptr<Performer>(new LeadPlayer(as<Lead>(t)));
   if (t.instrument().plucked() && harpsichord(t.instrument()))
-    return std::unique_ptr<Performer>(new HarpsichordPlayer(static_cast<PianoModel&>(t)));
+    return std::unique_ptr<Performer>(new HarpsichordPlayer(as<PianoModel>(t)));
   if (t.instrument().plucked() && grandPiano(t.instrument()))
-    return std::unique_ptr<Performer>(new PianoPlayer(static_cast<PianoModel&>(t)));
+    return std::unique_ptr<Performer>(new PianoPlayer(as<PianoModel>(t)));
   if (t.instrument().plucked() && choirSinger(t.instrument()))
-    return std::unique_ptr<Performer>(new SingerPlayer(static_cast<SingerModel&>(t)));
+    return std::unique_ptr<Performer>(new SingerPlayer(as<SingerModel>(t)));
   if (t.instrument().plucked() && choirInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new ChoirPlayer(static_cast<ChoirModel&>(t)));
+    return std::unique_ptr<Performer>(new ChoirPlayer(as<ChoirModel>(t)));
   if (t.instrument().plucked() && brassSectionInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new BrassSectionPlayer(static_cast<BrassSectionModel&>(t)));
+    return std::unique_ptr<Performer>(new BrassSectionPlayer(as<BrassSectionModel>(t)));
   if (t.instrument().plucked() && electricGrand(t.instrument()))
-    return std::unique_ptr<Performer>(new ElectricGrandPlayer(static_cast<ElectricGrandModel&>(t)));
+    return std::unique_ptr<Performer>(new ElectricGrandPlayer(as<ElectricGrandModel>(t)));
   if (t.instrument().plucked() && clavi(t.instrument()))
-    return std::unique_ptr<Performer>(new ClaviPlayer(static_cast<ClaviModel&>(t)));
+    return std::unique_ptr<Performer>(new ClaviPlayer(as<ClaviModel>(t)));
   if (t.instrument().plucked() && fmPiano(t.instrument()))
-    return std::unique_ptr<Performer>(new FmSynthPlayer(static_cast<FmSynthModel&>(t)));
+    return std::unique_ptr<Performer>(new FmSynthPlayer(as<FmSynthModel>(t)));
   if (t.instrument().plucked() && tinepiano(t.instrument()))
-    return std::unique_ptr<Performer>(new TinePianoPlayer(static_cast<TinePianoModel&>(t)));
+    return std::unique_ptr<Performer>(new TinePianoPlayer(as<TinePianoModel>(t)));
   if (t.instrument().plucked() && reedpiano(t.instrument()))
-    return std::unique_ptr<Performer>(new ReedPianoPlayer(static_cast<ReedPianoModel&>(t)));
+    return std::unique_ptr<Performer>(new ReedPianoPlayer(as<ReedPianoModel>(t)));
   if (t.instrument().plucked() && sciFi(t.instrument()))
-    return std::unique_ptr<Performer>(new SciFiPlayer(static_cast<SciFiModel&>(t)));
+    return std::unique_ptr<Performer>(new SciFiPlayer(as<SciFiModel>(t)));
   if (t.instrument().plucked() && fxRain(t.instrument()))
-    return std::unique_ptr<Performer>(new RainPlayer(static_cast<RainModel&>(t)));
+    return std::unique_ptr<Performer>(new RainPlayer(as<RainModel>(t)));
   if (t.instrument().plucked() && fxSoundtrack(t.instrument()))
-    return std::unique_ptr<Performer>(new AeolianPlayer(static_cast<AeolianModel&>(t)));
+    return std::unique_ptr<Performer>(new AeolianPlayer(as<AeolianModel>(t)));
   if (t.instrument().plucked() && fxAtmosphere(t.instrument()))
-    return std::unique_ptr<Performer>(new AtmospherePlayer(static_cast<AtmosphereModel&>(t)));
+    return std::unique_ptr<Performer>(new AtmospherePlayer(as<AtmosphereModel>(t)));
   if (t.instrument().plucked() && fxBrightness(t.instrument()))
-    return std::unique_ptr<Performer>(new SingingArcPlayer(static_cast<SingingArcModel&>(t)));
+    return std::unique_ptr<Performer>(new SingingArcPlayer(as<SingingArcModel>(t)));
   if (t.instrument().plucked() && fxGoblins(t.instrument()))
-    return std::unique_ptr<Performer>(new PyrophonePlayer(static_cast<PyrophoneModel&>(t)));
+    return std::unique_ptr<Performer>(new PyrophonePlayer(as<PyrophoneModel>(t)));
   if (t.instrument().plucked() && fxEchoes(t.instrument()))
-    return std::unique_ptr<Performer>(new EchoesPlayer(static_cast<EchoesModel&>(t)));
+    return std::unique_ptr<Performer>(new EchoesPlayer(as<EchoesModel>(t)));
   if (t.instrument().plucked() && barInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new BarsPlayer(static_cast<BarsModel&>(t)));
+    return std::unique_ptr<Performer>(new BarsPlayer(as<BarsModel>(t)));
   if (t.instrument().plucked() && guitarHarmonics(t.instrument()))
-    return std::unique_ptr<Performer>(new HarmonicsPlayer(static_cast<GuitarModel&>(t)));
+    return std::unique_ptr<Performer>(new HarmonicsPlayer(as<GuitarModel>(t)));
   if (t.instrument().plucked() && jazzGuitarInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new JazzGuitarPlayer(static_cast<GuitarModel&>(t)));
+    return std::unique_ptr<Performer>(new JazzGuitarPlayer(as<GuitarModel>(t)));
   if (t.instrument().plucked() && guitarInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new GuitarPlayer(static_cast<GuitarModel&>(t)));
+    return std::unique_ptr<Performer>(new GuitarPlayer(as<GuitarModel>(t)));
   if (t.instrument().plucked() && fretlessBassInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new FretlessBassPlayer(static_cast<FretlessBassModel&>(t)));
+    return std::unique_ptr<Performer>(new FretlessBassPlayer(as<FretlessBassModel>(t)));
   if (t.instrument().plucked() && pickBassInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new PickBassPlayer(static_cast<ElectricBassModel&>(t)));
+    return std::unique_ptr<Performer>(new PickBassPlayer(as<ElectricBassModel>(t)));
   if (t.instrument().plucked() && slapBassInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new SlapBassPlayer(static_cast<ElectricBassModel&>(t), slapBassInstrument(t.instrument())));
+    return std::unique_ptr<Performer>(new SlapBassPlayer(as<ElectricBassModel>(t), slapBassInstrument(t.instrument())));
   if (t.instrument().plucked() && electricBassInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new ElectricBassPlayer(static_cast<ElectricBassModel&>(t)));
+    return std::unique_ptr<Performer>(new ElectricBassPlayer(as<ElectricBassModel>(t)));
   if (t.instrument().plucked() && organRank(t.instrument()))
-    return std::unique_ptr<Performer>(new OrganPlayer(static_cast<OrganModel&>(t)));
+    return std::unique_ptr<Performer>(new OrganPlayer(as<OrganModel>(t)));
   if (t.instrument().plucked() && accordionInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new AccordionPlayer(static_cast<AccordionModel&>(t)));
+    return std::unique_ptr<Performer>(new AccordionPlayer(as<AccordionModel>(t)));
   if (t.instrument().plucked() && harmonicaInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new HarmonicaPlayer(static_cast<HarmonicaModel&>(t)));
+    return std::unique_ptr<Performer>(new HarmonicaPlayer(as<HarmonicaModel>(t)));
   if (t.instrument().plucked() && harmoniumInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new HarmoniumPlayer(static_cast<HarmoniumModel&>(t)));
+    return std::unique_ptr<Performer>(new HarmoniumPlayer(as<HarmoniumModel>(t)));
   if (t.instrument().plucked() && tonewheelInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new TonewheelPlayer(static_cast<TonewheelModel&>(t)));
+    return std::unique_ptr<Performer>(new TonewheelPlayer(as<TonewheelModel>(t)));
   if (t.instrument().plucked() && hiHat(t.instrument()))
-    return std::unique_ptr<Performer>(new HiHatPlayer(static_cast<HiHatModel&>(t)));
+    return std::unique_ptr<Performer>(new HiHatPlayer(as<HiHatModel>(t)));
   if (t.instrument().plucked() && jazzKick(t.instrument()))
-    return std::unique_ptr<Performer>(new KickPlayer(static_cast<KickModel&>(t)));
+    return std::unique_ptr<Performer>(new KickPlayer(as<KickModel>(t)));
   if (t.instrument().plucked() && shakerInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new ShakerPlayer(static_cast<ShakerModel&>(t)));
+    return std::unique_ptr<Performer>(new ShakerPlayer(as<ShakerModel>(t)));
   if (t.instrument().plucked() && cymbal(t.instrument()))
-    return std::unique_ptr<Performer>(new CymbalPlayer(static_cast<CymbalModel&>(t)));
+    return std::unique_ptr<Performer>(new CymbalPlayer(as<CymbalModel>(t)));
   if (t.instrument().plucked() && jazzTom(t.instrument()))
-    return std::unique_ptr<Performer>(new TomPlayer(static_cast<TomModel&>(t)));
+    return std::unique_ptr<Performer>(new TomPlayer(as<TomModel>(t)));
   if (t.instrument().plucked() && melodicTom(t.instrument()))
-    return std::unique_ptr<Performer>(new MelodicTomPlayer(static_cast<MelodicTomModel&>(t)));
+    return std::unique_ptr<Performer>(new MelodicTomPlayer(as<MelodicTomModel>(t)));
   if (t.instrument().plucked() && timpaniInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new TimpaniPlayer(static_cast<TimpaniModel&>(t)));
+    return std::unique_ptr<Performer>(new TimpaniPlayer(as<TimpaniModel>(t)));
   if (t.instrument().plucked() && harpInstrument(t.instrument()))
-    return std::unique_ptr<Performer>(new HarpPlayer(static_cast<HarpModel&>(t)));
+    return std::unique_ptr<Performer>(new HarpPlayer(as<HarpModel>(t)));
   if (t.instrument().plucked() && metalPerc(t.instrument()))
-    return std::unique_ptr<Performer>(new MetalPercPlayer(static_cast<MetalPercModel&>(t)));
+    return std::unique_ptr<Performer>(new MetalPercPlayer(as<MetalPercModel>(t)));
   if (t.instrument().plucked() && brushSnare(t.instrument()))
-    return std::unique_ptr<Performer>(new SnarePlayer(static_cast<SnareModel&>(t)));
+    return std::unique_ptr<Performer>(new SnarePlayer(as<SnareModel>(t)));
   if (t.instrument().plucked() && stickSnare(t.instrument()))
-    return std::unique_ptr<Performer>(new StickSnarePlayer(static_cast<StickSnareModel&>(t)));
+    return std::unique_ptr<Performer>(new StickSnarePlayer(as<StickSnareModel>(t)));
   if (t.instrument().plucked() && scraper(t.instrument()))
-    return std::unique_ptr<Performer>(new ScraperPlayer(static_cast<ScraperModel&>(t)));
+    return std::unique_ptr<Performer>(new ScraperPlayer(as<ScraperModel>(t)));
   if (t.instrument().plucked() && handDrum(t.instrument()))
-    return std::unique_ptr<Performer>(new HandDrumPlayer(static_cast<HandDrumModel&>(t)));
+    return std::unique_ptr<Performer>(new HandDrumPlayer(as<HandDrumModel>(t)));
   if (t.instrument().plucked() && percExtras(t.instrument()))
-    return std::unique_ptr<Performer>(new PercExtrasPlayer(static_cast<PercExtrasModel&>(t)));
+    return std::unique_ptr<Performer>(new PercExtrasPlayer(as<PercExtrasModel>(t)));
   if (t.instrument().plucked() && drumMachine(t.instrument()))
-    return std::unique_ptr<Performer>(new DrumMachinePlayer(static_cast<DrumMachineModel&>(t)));
+    return std::unique_ptr<Performer>(new DrumMachinePlayer(as<DrumMachineModel>(t)));
   if (t.instrument().plucked() && handClap(t.instrument()))
-    return std::unique_ptr<Performer>(new ClapPlayer(static_cast<ClapModel&>(t)));
+    return std::unique_ptr<Performer>(new ClapPlayer(as<ClapModel>(t)));
   if (t.instrument().plucked() && woodPerc(t.instrument()))
-    return std::unique_ptr<Performer>(new WoodPercPlayer(static_cast<WoodPercModel&>(t)));
+    return std::unique_ptr<Performer>(new WoodPercPlayer(as<WoodPercModel>(t)));
   if (t.instrument().plucked() && surdo(t.instrument()))
-    return std::unique_ptr<Performer>(new SurdoPlayer(static_cast<SurdoModel&>(t)));
+    return std::unique_ptr<Performer>(new SurdoPlayer(as<SurdoModel>(t)));
   if (t.instrument().plucked() && bellTree(t.instrument()))
-    return std::unique_ptr<Performer>(new BellTreePlayer(static_cast<BellTreeModel&>(t)));
+    return std::unique_ptr<Performer>(new BellTreePlayer(as<BellTreeModel>(t)));
   if (t.instrument().plucked()) {
-    BassModel& b = static_cast<BassModel&>(t);
+    BassModel& b = as<BassModel>(t);
     return std::unique_ptr<Performer>(bowedBass(t.instrument()) ? new BowPlayer(b) : new BassPlayer(b));
   }
-  if (t.instrument().modal()) return std::unique_ptr<Performer>(new ModalPlayer(static_cast<ModalModel&>(t)));
-  return std::unique_ptr<Performer>(new Player(static_cast<Flute&>(t)));
+  if (t.instrument().modal()) return std::unique_ptr<Performer>(new ModalPlayer(as<ModalModel>(t)));
+  return std::unique_ptr<Performer>(new Player(as<Flute>(t)));
 }
 
 Voice::Voice(const Instrument& inst)
     : model_(makeModel(inst)), player_(makePlayer(*model_)), rs_(int(inst.fs), 48000) {
-  // Great Highland bagpipe pitch (PJ_BAGPIPE_A, e.g. 475 Hz; 0: concert pitch 440 Hz, OrchestraReview World #3):
+  // Great Highland bagpipe pitch (PJ_BAGPIPE_A, e.g. 475 Hz; 0, and any value up to 200 Hz, which is no pipe's A:
+  // concert pitch 440 Hz, OrchestraReview World #3):
   // resamples chanter + drones together by bagA / 440 so all pipes stay locked in just intonation.
-  const double bagA = inst.droneLo >= 0 ? knob("PJ_BAGPIPE_A", 0) : 0;
+  // (Over 880 Hz, an octave above concert pitch, is no pipe's A either: the ratio sizes the resampler's buffers, so
+  // such a value is refused with a message and concert pitch played.)
+  double asked = inst.droneLo >= 0 ? knob("PJ_BAGPIPE_A", 0) : 0;
+  if (!(asked <= 880)) {
+    static std::atomic<bool> said{false};  // (once, not for every voice)
+    if (!said.exchange(true)) std::fprintf(stderr, "PJ_BAGPIPE_A=%g: not a pipe's A (over 200, up to 880 Hz): concert pitch 440 Hz used\n", asked);
+    asked = 0;
+  }
+  const double bagA = bagA_ = asked;
   const bool bagPitch = bagA > 200 && std::fabs(bagA - 440.0) > 0.1;
   if (!bagPitch && ((!tunedToMaqam() && concertPitchCents() == 0) || inst.plucked() || inst.modal() || inst.circuit() || inst.droneLo >= 0)) return;
   if (bagPitch) {
@@ -371,7 +394,7 @@ void Voice::render(float* out, int n, const float* room) {
   for (int i = 0; i < n;) {
     const int m = std::min(kBlock, n - i);
     // The length for the note now (through a glide: between the two), moved as the fingers move, 8 ms.
-    const double bagA = model_->instrument().droneLo >= 0 ? knob("PJ_BAGPIPE_A", 0) : 0;
+    const double bagA = bagA_;  // (the constructor's: not read from the environment every block)
     const int note = player_->sounding();
     double want = ratio_;
     if (bagA > 200 && std::fabs(bagA - 440.0) > 0.1) {
@@ -422,6 +445,7 @@ void Voice::render(float* out, int n, const float* room) {
 }
 
 void Voice::core(float* out, int n, const float* room) {
+  if (n <= 0) return;  // (an empty block: nothing to render, and the room's last sample, room[n - 1], is not there)
   const float g = float(instrument().gain * levelTrim(instrument()));
   if (rs_.identity()) {
     if (room) model_->setRoom(room, n);

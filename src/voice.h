@@ -51,7 +51,7 @@ class Voice {
   const float* dipoleAxes() const;
   const float* dipoleBeam() const;  // (Tube::dipoleBeam)
   void face(double yaw);             // (Tube::face)
-  int dipoleParts() const;  // (3, or 8 with the second order: Tube::dipoleParts)
+  int dipoleParts() const;  // (3, or 8 with the second order: Tube::dipoleParts; 0 where dipole() is null, a resampled model)
   // Its parts at their own places (Tube::parts), or none.
   int parts() const;
   const float* partPlaces() const;
@@ -69,8 +69,11 @@ class Voice {
   std::unique_ptr<Performer> player_;
   Resampler rs_;
   // A blown instrument in a maqam with keys beyond its lips' reach (src/maqam.h, tubeCents): the model
-  // runs a little faster or slower than it is heard, as a shorter or longer instrument.
+  // runs a little faster or slower than it is heard, as a shorter or longer instrument. Also a piece off
+  // concert pitch (concertPitchCents), and the bagpipe at its own A (PJ_BAGPIPE_A, voice.cc: the chanter and
+  // the drones resampled together by A / 440).
   bool bend_ = false;
+  double bagA_ = 0;                   // (PJ_BAGPIPE_A for a bagpipe, Hz, read once; 0: not a bagpipe or not set)
   double ratio_ = 1, frac_ = 0;       // (model samples a sample heard, now; where between two of them)
   std::vector<float> bin_, bh_, bout_, broom_;  // (the coming ones, its interpolator's phases, scratch)
   void core(float* out, int n, const float* room);

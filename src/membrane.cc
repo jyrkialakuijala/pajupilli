@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <mutex>
 
 #include "rng.h"
 
@@ -10,54 +12,94 @@ namespace pajupilli {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRho = 1.2, kC = 343.0;
+constexpr int kMemRadii = 96;  // must match Membrane::kRadii
 
 double urand(Rng& r) { return r.unit(); }  // 0 .. 1
+
+struct BesselZero {
+  double j, j1;
+  float tab[kMemRadii + 1];
+};
+
+struct BesselRow {
+  double x = 0, y = 0;
+  bool init = false;
+  std::vector<BesselZero> zeros;
+};
+
+// The zeros of J_m and their normalized radial shapes J_m(j_mn r / R) are pure mathematical constants:
+// compute lazily once per m and reuse across every Membrane constructed in the process.
+void besselZerosFor(int m, double jmax, std::vector<BesselZero>& out) {
+  static std::mutex mu;
+  static std::vector<BesselRow> rows;
+  std::lock_guard<std::mutex> lk(mu);
+  if (m >= int(rows.size())) rows.resize(size_t(m + 1));
+  BesselRow& row = rows[m];
+  if (!row.init) {
+    row.x = std::max(m + 0.5, 0.5);
+    row.y = std::cyl_bessel_j(double(m), row.x);
+    row.init = true;
+  }
+  while (row.x + 0.05 < jmax + 0.05) {
+    const double x = row.x + 0.05;
+    const double y = std::cyl_bessel_j(double(m), x);
+    if ((row.y < 0) != (y < 0)) {
+      double a = row.x, b = x, ya = row.y;
+      for (int it = 0; it < 50; ++it) {
+        const double mid = 0.5 * (a + b), ym = std::cyl_bessel_j(double(m), mid);
+        if ((ya < 0) != (ym < 0)) b = mid; else { a = mid; ya = ym; }
+      }
+      BesselZero z;
+      z.j = 0.5 * (a + b);
+      z.j1 = std::cyl_bessel_j(double(m + 1), z.j);
+      for (int i = 0; i <= kMemRadii; ++i)
+        z.tab[i] = float(std::cyl_bessel_j(double(m), z.j * i / kMemRadii));
+      row.zeros.push_back(z);
+    }
+    row.x = x;
+    row.y = y;
+  }
+  out.clear();
+  for (const BesselZero& z : row.zeros) {
+    if (z.j <= jmax) out.push_back(z);
+    else break;
+  }
+}
 }  // namespace
 
 Membrane::Membrane(double fs, const HeadSpec& spec) : spec_(spec), fs_(fs), dt_(1 / fs) {
+  static_assert(kMemRadii == kRadii, "kMemRadii must match Membrane::kRadii");
   const double R = spec.radius, c = std::sqrt(spec.tension / spec.sigma);
   const double jmax = 2 * kPi * spec.top * R / c;
   struct Mode { double f; int m, fam, kind; double norm, vol, c0, s0; int n; double split; };
   std::vector<Mode> modes;
+  std::vector<BesselZero> zeros;
   Rng rng(streamSeed(Stream::kMembrane, uint32_t(spec.seed)));
   int fam = 0;
   for (int m = 0;; ++m) {
     // The zeros of J_m up to jmax (the first lies above m).
-    std::vector<double> zeros;
-    double x0 = std::max(m + 0.5, 0.5), y0 = std::cyl_bessel_j(double(m), x0);
-    for (double x = x0 + 0.05; x < jmax + 0.05; x += 0.05) {
-      const double y = std::cyl_bessel_j(double(m), x);
-      if ((y0 < 0) != (y < 0)) {
-        double a = x - 0.05, b = x, ya = y0;
-        for (int it = 0; it < 50; ++it) {
-          const double mid = 0.5 * (a + b), ym = std::cyl_bessel_j(double(m), mid);
-          if ((ya < 0) != (ym < 0)) b = mid; else { a = mid; ya = ym; }
-        }
-        if (0.5 * (a + b) <= jmax) zeros.push_back(0.5 * (a + b));
-      }
-      y0 = y;
-    }
+    besselZerosFor(m, jmax, zeros);
     if (zeros.empty()) {
       if (m > jmax) break;
       continue;
     }
     maxM_ = m;
     for (size_t zi = 0; zi < zeros.size(); ++zi) {
-      const double j = zeros[zi];
+      const double j = zeros[zi].j;
       const int nc = int(zi) + 1;
       const double f0 = j * c / (2 * kPi * R);
-      const double j1 = std::cyl_bessel_j(double(m + 1), j);
+      const double j1 = zeros[zi].j1;
       double mass = spec.sigma * kPi * R * R * j1 * j1 * (m == 0 ? 1.0 : 0.5);
       double vol = 0, f = f0;
       if (m == 0) {
-        vol = 2 * kPi * R * R * std::cyl_bessel_j(1.0, j) / j;  // the shape's integral over the head
+        vol = 2 * kPi * R * R * j1 / j;  // the shape's integral over the head
         const double share = vol / (kPi * R * R);
         const double air = spec.airMass * (8.0 / 3) * kRho * R * R * R * share * share;
         f = f0 * std::sqrt(mass / (mass + air));
         mass += air;
       }
       tab_.resize(size_t(fam + 1) * (kRadii + 1));
-      for (int i = 0; i <= kRadii; ++i) tab_[size_t(fam) * (kRadii + 1) + i] = float(std::cyl_bessel_j(double(m), j * i / kRadii));
+      std::memcpy(&tab_[size_t(fam) * (kRadii + 1)], zeros[zi].tab, sizeof(zeros[zi].tab));
       const double nrm = 1 / std::sqrt(mass);
       if (m == 0) {
         modes.push_back({f, 0, fam, 0, nrm, vol * nrm, 1, 0, nc, 1});
@@ -96,8 +138,11 @@ Membrane::Membrane(double fs, const HeadSpec& spec) : spec_(spec), fs_(fs), dt_(
 }
 
 void Membrane::coefs() {
+  const bool hasPad = int(padW_.size()) == n_;
   for (int k = 0; k < n_; ++k) {
-    const double a = alpha_[k] * (freq_[k] < lowHz_ ? dampLow_ : damp_), w0 = std::sqrt(double(w2_[k]));
+    const double dBase = freq_[k] < lowHz_ ? dampLow_ : damp_;
+    const double dEff = hasPad ? std::max(0.0, 1.0 + (dBase - 1.0) * padW_[k]) : dBase;
+    const double a = alpha_[k] * dEff, w0 = std::sqrt(double(w2_[k]));
     const double w = std::sqrt(std::max(w0 * w0 - a * a, 1.0));
     const double g = std::exp(-a * dt_), c = std::cos(w * dt_), s = std::sin(w * dt_);
     // (q, v) one sample on, exactly, for the damped swing.
@@ -112,6 +157,7 @@ void Membrane::setMode(int k, double hz, double t60, double mass) {
   const double f = hz * split_[k], w = 2 * kPi * f;
   freq_[k] = f;
   w2_[k] = float(w * w);
+  stretchValid_ = false;
   alpha_[k] = float(6.907755 / std::max(t60, 1e-3));  // (amplitude: ln 1000 / T60)
   if (mass != massX_[k]) {
     const double g = std::sqrt(massX_[k] / mass);
@@ -129,6 +175,7 @@ void Membrane::setPitch(double ratio) {
     freq_[k] *= r;
   }
   pitch_ = ratio;
+  stretchValid_ = false;
   coefs();
 }
 
@@ -144,6 +191,12 @@ void Membrane::setDamping(double x, double xLow, double lowHz) {
   damp_ = x;
   dampLow_ = xLow;
   lowHz_ = lowHz;
+  coefs();
+}
+
+void Membrane::setPadWeights(const float* w) {
+  if (!w) padW_.clear();
+  else padW_.assign(w, w + n_);
   coefs();
 }
 
@@ -179,17 +232,49 @@ void Membrane::step() {
   const float* __restrict a12 = a12_.data();
   const float* __restrict a21 = a21_.data();
   const float* __restrict a22 = a22_.data();
-  float g = 0;
   if (stretchK_ > 0) {
-    float e = 0;
-    for (int k = 0; k < n; ++k) e += w2[k] * q[k] * q[k];
-    g = stretchK_ * e;  // the tension's rise, as a share
-  }
-  for (int k = 0; k < n; ++k) {
-    const float qk = q[k], vk = v[k] + dt * (f[k] - g * w2[k] * qk);
-    q[k] = a11[k] * qk + a12[k] * vk;
-    v[k] = a21[k] * qk + a22[k] * vk;
-    f[k] = 0;
+    if (!stretchValid_) {
+      float e = 0;
+      for (int k = 0; k < n; ++k) e += w2[k] * q[k] * q[k];
+      stretchE_ = e;
+      stretchValid_ = true;
+    }
+    const float gdt = dt * stretchK_ * stretchE_;  // the tension's rise, as a share, times dt
+    float eNext = 0;
+    if (dirtyF_) {
+      for (int k = 0; k < n; ++k) {
+        const float qk = q[k], w2k = w2[k], vk = v[k] + dt * f[k] - gdt * w2k * qk;
+        const float qn = a11[k] * qk + a12[k] * vk;
+        q[k] = qn;
+        v[k] = a21[k] * qk + a22[k] * vk;
+        f[k] = 0;
+        eNext += w2k * qn * qn;
+      }
+      dirtyF_ = false;
+    } else {
+      for (int k = 0; k < n; ++k) {
+        const float qk = q[k], w2k = w2[k], vk = v[k] - gdt * w2k * qk;
+        const float qn = a11[k] * qk + a12[k] * vk;
+        q[k] = qn;
+        v[k] = a21[k] * qk + a22[k] * vk;
+        eNext += w2k * qn * qn;
+      }
+    }
+    stretchE_ = eNext;
+  } else if (dirtyF_) {
+    for (int k = 0; k < n; ++k) {
+      const float qk = q[k], vk = v[k] + dt * f[k];
+      q[k] = a11[k] * qk + a12[k] * vk;
+      v[k] = a21[k] * qk + a22[k] * vk;
+      f[k] = 0;
+    }
+    dirtyF_ = false;
+  } else {
+    for (int k = 0; k < n; ++k) {
+      const float qk = q[k], vk = v[k];
+      q[k] = a11[k] * qk + a12[k] * vk;
+      v[k] = a21[k] * qk + a22[k] * vk;
+    }
   }
 }
 
@@ -197,6 +282,9 @@ void Membrane::reset() {
   std::fill(q_.begin(), q_.end(), 0.0f);
   std::fill(v_.begin(), v_.end(), 0.0f);
   std::fill(f_.begin(), f_.end(), 0.0f);
+  stretchE_ = 0;
+  dirtyF_ = false;
+  stretchValid_ = true;
 }
 
 double Membrane::energy() const {

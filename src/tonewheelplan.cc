@@ -118,13 +118,17 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
       } else if (g.size() - lo == 1) {
         // A single note: the tune keeps its manual while it moves by steps; a leap down into
         // the low register goes to the bass division (pedals or lower manual).
+        // (PJ_TONEWHEEL_BASS_CONT=1, OrchestraReview Electric #5: keep a stepwise walking bass line
+        // on bassDiv when it briefly steps across G3 (56..58) instead of splitting mid-line; 0: prior.)
+        static const bool kBassCont = knob("PJ_TONEWHEEL_BASS_CONT", 1) > 0;
         const TonewheelNote* n = g[lo];
         int div;
         if (!chords && mode == 'S') div = TonewheelModel::kUpper;
         else if (mayPedal && n->pitch <= 55) div = bassDiv;
+        else if (kBassCont && mayPedal && lastDiv == bassDiv && lastSingle >= 0 && n->pitch <= 58 && std::abs(n->pitch - lastSingle) <= 4) div = bassDiv;
         else if (lastSingle >= 0 && std::abs(n->pitch - lastSingle) <= 5) div = lastDiv;
         else div = n->pitch < 55 ? TonewheelModel::kLower : TonewheelModel::kUpper;
-        if (div != TonewheelModel::kPedal) { lastSingle = n->pitch; lastDiv = div; }
+        if (kBassCont || div != TonewheelModel::kPedal) { lastSingle = n->pitch; lastDiv = div; }
         plan.division[{n->ch * 128 + n->pitch, n->on}] = div;
         ++counts[div];
       } else {

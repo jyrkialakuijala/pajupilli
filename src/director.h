@@ -237,7 +237,10 @@ bool& ampedPiece();
 // ... a small band or a ballad (Direction::sparse, ballad): room for a rotary speaker.
 bool& rotaryRoom();
 // ... a ballad (Direction::ballad): the jazz guitar's amp keeps its stiff, warm cone (src/guitaramp.cc, the owner 2026-12-14).
-bool& balladPiece();
+inline bool& balladPiece() {
+  static bool ballad = false;
+  return ballad;
+}
 // ... flamenco (Direction::flamenco): the nylon guitarist's rasgueado, golpe and picado, a flamenco guitar.
 bool& flamencoPiece();
 // ... tango (Direction::tango): the bandoneón's marcato en cuatro (src/accordion.cc).

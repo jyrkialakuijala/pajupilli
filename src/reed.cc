@@ -107,6 +107,9 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   finishHoles();
   restHoles(d.notes[0].holes);
   addRadiators(false, 0);
+  damUpA_ = 1.0 - std::exp(-1.0 / (0.35 * fs_));
+  damDnA_ = 1.0 - std::exp(-1.0 / (0.60 * fs_));
+  damLpA_ = 1.0 - std::exp(-2.0 * M_PI * 520.0 / fs_);
   // The saxophone's bell wall (PJ_SAX_WALL, 1; 0 none, as before 2026-12-06: src/saxwall.h): the bore's
   // cells over its last 2.2 bell radii.
   if (std::strcmp(inst.family, "sax") == 0 && !SaxWall::calibrating && knob("PJ_SAX_WALL", 0) > 0) {
@@ -254,11 +257,21 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   controlStep();
 }
 
+void Reed::snapTract() {
+  cur_.tract = target_.tract;
+  cur_.tractHz = target_.tractHz;
+  cur_.tractQ = target_.tractQ;
+  cur_.tractHiss = target_.tractHiss;
+  static const double kTractQ = knob("PJ_TRACTQ", 6);
+  tractHissScale_ = cur_.tractQ > 0 ? std::pow(std::min(1.0, kTractQ / cur_.tractQ), cur_.tractHiss) : 1.0;
+}
+
 void Reed::resetAir() {
   Tube::resetAir();
   if (wall_) wall_->reset(), wallQ_ = 0;
-  x_ = v_ = dp_ = u_ = pm_ = ut_ = 0;
+  x_ = v_ = h_ = dp_ = u_ = pm_ = ut_ = 0;
   glotLp_ = noiseLp_ = noiseHp_ = 0;
+  primeAt_ = primeLen_ = 0;
   slapAt_ = slapLen_ = 0;
   throatRes_ = 0;
   damEnv_ = damPh_ = damLp_ = 0;
@@ -277,6 +290,8 @@ void Reed::settle() {
   cur_.tractHz = target_.tractHz;
   cur_.tractQ = target_.tractQ;
   cur_.tractHiss = target_.tractHiss;
+  static const double kTractQ = knob("PJ_TRACTQ", 6);
+  tractHissScale_ = cur_.tractQ > 0 ? std::pow(std::min(1.0, kTractQ / cur_.tractQ), cur_.tractHiss) : 1.0;
   cur_.noise = target_.noise;
   cur_.air = target_.air;
 }
@@ -295,6 +310,8 @@ void Reed::controlStep() {
   cur_.tractHz *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.tractHz, 50.0) / std::max(cur_.tractHz, 50.0)));
   cur_.tractQ = target_.tractQ;
   cur_.tractHiss = target_.tractHiss;
+  static const double kTractQ = knob("PJ_TRACTQ", 6);
+  tractHissScale_ = cur_.tractQ > 0 ? std::pow(std::min(1.0, kTractQ / cur_.tractQ), cur_.tractHiss) : 1.0;
   cur_.glottis += (1 - std::exp(-blockDt / 0.0005)) * (target_.glottis - cur_.glottis);
   tongue_ += (1 - std::exp(-blockDt / 0.001)) * (target_.tongue - tongue_);
   // The lips: more force closes the reed (smaller rest opening) and stiffens
@@ -409,7 +426,7 @@ float Reed::sample() {
   // baritone's F6 wavered in level by 18 %, the calibration found it steady only at dynamics 0.5, lips x2.0 and
   // breath x0.7, 9 dB under its neighbours; scaled, 7 %, dynamics 0.45..1.0, lips x1.5, level with them.
   // The power, Embouchure::tractHiss: 1, PJ_REED_VOICEHISS; the soprano's 0, driven whole, ReedParams::voiceHiss.)
-  const double hissT = cur_.tractQ > 0 ? hiss * std::pow(std::min(1.0, kTractQ / cur_.tractQ), cur_.tractHiss) : hiss;
+  const double hissT = hiss * tractHissScale_;
   ut_ = (ut_ + dt / mt * (cur_.lung + hissT - pm_)) / (1 + dt * rt / mt);
   pm_ = (cm / dt * pm_ + (1 - w) * gIn * (cur_.lung + hiss) + w * ut_ - u_) / (cm / dt + (1 - w) * gIn);
   // --- The bore, then the mouthpiece cell with the reed flow (trapezoidal).
@@ -512,12 +529,11 @@ float Reed::sample() {
   if (damHz_ > 20.0 && (damTarget_ > 1e-5 || damEnv_ > 1e-5)) {
     // Armenian duduk dam tonic drone (PJ_DUDUK_DAM, OrchestraReview World #6): soft warm cylindrical
     // reed spectrum (odd-dominant + 520 Hz mellow LP) breathing gently under the solo melody.
-    const double tau = damTarget_ > damEnv_ ? 0.35 : 0.60;
-    damEnv_ += (1.0 - std::exp(-dt / tau)) * (damTarget_ - damEnv_);
+    damEnv_ += (damTarget_ > damEnv_ ? damUpA_ : damDnA_) * (damTarget_ - damEnv_);
     damPh_ += 2.0 * M_PI * damHz_ * dt;
     if (damPh_ > 2.0 * M_PI) damPh_ -= 2.0 * M_PI;
     const double raw = std::sin(damPh_) + 0.14 * std::sin(2.0 * damPh_) + 0.32 * std::sin(3.0 * damPh_) + 0.10 * std::sin(5.0 * damPh_);
-    damLp_ += (1.0 - std::exp(-2.0 * M_PI * 520.0 * dt)) * (raw - damLp_);
+    damLp_ += damLpA_ * (raw - damLp_);
     rad += damEnv_ * damLp_;
   }
   const float y = finish(float(rad));

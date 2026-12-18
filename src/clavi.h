@@ -90,6 +90,8 @@ class ClaviModel : public Tube {
     std::vector<float> yarn;   // per joined mode: the yarn's decay (1/s)
     bool down = false, knocked = false;
     double t = 0, tau = 1e-3, h = 1e-3, speed = 1;  // the tangent's travel
+    double tipAmp = 0, tipRe = 0, tipIm = 0;  // elastic rubber-tip anvil rebound rotator (PJ_CLAV_TIP_CONTACT)
+    int tipLeft = 0;
     double stretch = 1;        // the pressing's tuning (ratio) now on the speaking modes
     int quiet = 0;
   };
@@ -106,6 +108,10 @@ class ClaviModel : public Tube {
   double hpX_ = 0, hpY_ = 0, lp1_ = 0, lp2_ = 0, lp3_ = 0;
   double sos_[2][8][2] = {};
   double wah_ = -1, envAmt_ = 0, env_ = 0, fxMix_ = 0, ic1_ = 0, ic2_ = 0, fc_ = 800;
+  // Precomputed per-sample filter coefficients and rubber-tip rotator (from dt_).
+  double aHp30_ = 0, aLp14k_ = 0, aLp20_ = 0, aHp40_ = 0, aLp15k_ = 0, aLp5k_ = 0;
+  double aEnvAtk_ = 0, aEnvRel_ = 0, aFxMix_ = 0, aFc_ = 0;
+  double tipPr_ = 1, tipPi_ = 0;
   float last_ = 0;
   double dt_;
 };

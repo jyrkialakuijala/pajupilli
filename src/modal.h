@@ -139,6 +139,9 @@ class ModalSet {
   void knock(double force, double dur, double delay = 0);
   // The linear couplings of vibrator i x s (a vibraphone's fan: 1 open, ~0 closed).
   void setCoupling(int i, float s) { vib_[i].couple = s; }
+  // Single-mode frequency ratio and extra damping (1/s) modulation (vibraphone fan tube detuning & orifice loss).
+  void setModeMod(int i, int mode, float freqScale, float extraLoss);
+  bool vibAwake(int i) const { return i >= 0 && i < nVib_ && vib_[i].awake; }
   // A damper (a finger, the hand, a felt): every mode of i dies at `rate` 1/s (0: off).
   void damp(int i, double rate);
   // A finger resting on i at one place (a koto's left hand pressing behind the ji): each mode
@@ -194,7 +197,7 @@ class ModalSet {
     // Bow.
     bool bowOn = false, slipping = true;
     float bowV = 0, bowF = 0, bowVTo = 0, bowFTo = 0, bowK = 0.01f, bowSum = 0, bowNoise = 0;
-    bool awake = false;
+    bool awake = false, modeMod = false;
     int quiet = 0;
     float oNow = 0, oPrev = 0;  // (keepEach: its radiated velocity sum, now and a sample ago)
     int nv = 16;  // the modes stepped: n rounded up to a vector

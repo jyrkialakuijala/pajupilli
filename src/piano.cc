@@ -88,7 +88,9 @@ PianoDesign grandDesign() {
           break;
         }
       static const double kSw = knob("PJ_PIANO_SW", 1.0), kWoundMh = knob("PJ_PIANO_WOUNDMH", 0.0);
-      s.mh = 1e-3 * w * kSw + (key <= 20 ? kWoundMh : 0.0);
+      // Owner listening feedback: 1 g lighter hammer strike weight across the compass (10.9..4.5 g; 0: prior).
+      static const double kMhTrim = knob("PJ_PIANO_MH_TRIM", 1.0);
+      s.mh = std::max(1.5e-3, 1e-3 * (w * kSw - kMhTrim)) + (key <= 20 ? kWoundMh : 0.0);
     }
     static const double pk[] = {1, 16, 40, 76, 88}, hp[] = {2.2, 2.3, 2.5, 3.0, 3.1};
     static const double hk[] = {1, 16, 30, 49, 64, 76, 88};
@@ -220,6 +222,15 @@ PianoDesign grandDesign() {
       const double oct = (key - 40) / 12.0;
       s.nap = knob("PJ_PIANO_NAP", 1.4e-3) * std::exp2(-knob("PJ_PIANO_NAPTHIN", 1.2) * std::max(oct, 0.0));
       s.napK = knob("PJ_PIANO_NAPK", 1200) * std::exp2(oct * (oct > 0 ? knob("PJ_PIANO_NAPSLOPE", 2.5) : knob("PJ_PIANO_NAPSLOPEBASS", 0.8)));
+    }
+    // Owner listening feedback: slightly softer hammers (core felt x PJ_PIANO_KSOFT, outer nap x kSoft^0.4)
+    // so the 1 g lighter hammers net slightly warmer and rounder across pp..ff (1.0 restores prior bit-for-bit).
+    {
+      static const double kSoft = std::clamp(knob("PJ_PIANO_KSOFT", 0.75), 0.1, 4.0);
+      if (kSoft != 1.0) {
+        s.K *= kSoft;
+        s.napK *= fastPow(kSoft, 0.4);
+      }
     }
     if (key == 20) {
       s.K *= knob("PJ_PIANO_E2_K", 1.0);
@@ -651,7 +662,7 @@ void Piano::build() {
     {
       static const double kDForce = knob("PJ_PIANO_DFORCE", 2.0);
       key_[k].dM = float(std::max(1e-3, s.damperMass));
-      key_[k].dW = float(kDForce * 9.81 * std::max(1e-3, s.damperMass));
+      key_[k].dW = float(kDForce * (s.damperSpring > 0 ? s.damperSpring : 9.81 * std::max(1e-3, s.damperMass)));
     }
     for (int j = 0; j < s.strings; ++j) {
       Str st;
@@ -1012,12 +1023,21 @@ void Piano::build() {
   // sqrt of it more at those bridge points).
   {
     const double kTopBridge = d_.topBridge;
+    // Treble bridge evenness above D#6 / A6 (PJ_PIANO_TREBLE_EVEN=1, OrchestraReview Keyboards #6):
+    // gently lifts top-octave bridge mobility on grand (from D#6/87 up to +2.5 dB at C8) and upright
+    // (from A6/93 up to +4.0 dB at C8) so the top 2.5 octaves stay within 12 dB A-weighted; 0 restores prior.
+    static const bool kTrebleEven = knob("PJ_PIANO_TREBLE_EVEN", 1) > 0;
+    const bool isUp = d_.name && (std::strcmp(d_.name, "upright-piano") == 0 || std::strcmp(d_.name, "honky-tonk") == 0);
     for (int k = 0; k < kKeys && kTopBridge != 1; ++k) {
       const double kr = std::clamp((k + 21 - 72) / 36.0, 0.0, 1.0);
       if (kr <= 0) continue;
+      const double midi = k + 21;
+      const double evenGain = !kTrebleEven ? 1.0
+                              : isUp ? fastPow(10.0, 4.0 * std::clamp((midi - 93.0) / 15.0, 0.0, 1.0) / 20.0)
+                                     : fastPow(10.0, 2.5 * std::clamp((midi - 87.0) / 21.0, 0.0, 1.0) / 20.0);
       for (int m = 0; m < kB; ++m) {
         const double fr = std::clamp((d_.board.freq[m] - 800) / 1200.0, 0.0, 1.0);
-        phi_[size_t(k) * kB + m] *= float(std::sqrt(1 + (kTopBridge - 1) * kr * fr));
+        phi_[size_t(k) * kB + m] *= float(std::sqrt(1 + (kTopBridge - 1) * kr * fr) * evenGain);
       }
     }
   }
@@ -2059,6 +2079,8 @@ void Piano::damperContact(Key& k) {
   }
   float head = 0;  // (the felt's push on the head, less its weight)
   bool touch = false;
+  static const bool kUpSpring = knob("PJ_UP_DAMPER_SPRING", 1) > 0;
+  const float side = (d_.damperSide > 0 && kUpSpring) ? -1.0f : 1.0f;
   const float Fq0 = F0 / kDPts, Kq = dFeltK_ / kDPts;
   const float invFq0 = 1 / Fq0, invD0 = 1 / d0;
   bool allOn = true;
@@ -2078,7 +2100,7 @@ void Piano::damperContact(Key& k) {
     feltSums(s, uq, udq, n);
     bool push = false;
     for (int q = 0; q < kDPts; ++q) {
-      const float u = uq[q], ud = udq[q];
+      const float u = side * uq[q], ud = side * udq[q];
       // (its push less the resting one; touching while pressed in and pushing)
       const float dev = Kq * (u - k.hy) + Rq * (ud - k.hv);
       const bool on = u - k.hy + d0 > 0 && dev > -Fq0;
@@ -2090,13 +2112,13 @@ void Piano::damperContact(Key& k) {
       Fq[q] = Fs * cStep_;
       if (Fs != 0) {
         push = true;
-        for (int r = q + 1; r < kDPts; ++r) udq[r] -= s.dG[r][q] * Fq[q];
+        for (int r = q + 1; r < kDPts; ++r) udq[r] -= side * s.dG[r][q] * Fq[q];
       }
       head += on ? dev : -Fq0;
     }
     if (push) {
       const float *k0 = dkp_[0] + s.off, *k1 = dkp_[1] + s.off, *k2 = dkp_[2] + s.off, *k3 = dkp_[3] + s.off;
-      const float f0 = Fq[0], f1 = Fq[1], f2 = Fq[2], f3 = Fq[3];
+      const float f0 = side * Fq[0], f1 = side * Fq[1], f2 = side * Fq[2], f3 = side * Fq[3];
       for (int i = 0; i < n; ++i) v[i] -= k0[i] * f0 + k1[i] * f1 + k2[i] * f2 + k3[i] * f3;
     }
   }
@@ -2402,28 +2424,44 @@ void Piano::hammer(Key& k) {
       } else if (b > 0 && k.nap > 0) {
         // The nap on the felt, two springs in a row: at the force g the nap
         // is pressed nap g / (g + c) (c = napK nap) and the felt under it
-        // (g / K)^(1/p). g + A g h(d(g)) ... = b, solved for g (Newton, from
-        // below: the left side rises with g and is concave).
-        // (With napPack the nap gives out: as soft at first, nap g / c, but flat at napPack of
-        // its depth, n (1 - exp(-g / (n c / nap))): a hard blow goes through it to the felt.)
-        const float c = k.napK * k.nap, ip = 1 / p, iK = 1 / K;
+        // (g / K)^(1/p).
+        // (PJ_PIANO_HAMMER_SAFE=1, OrchestraReview Keyboards #1: solve in felt compression x in [0, b]
+        // via strictly monotone bracketed bisection, matching the concert grand's relaxMix solver above;
+        // eliminates Newton divergence/NaN silence at v124-127 on bright-piano G#2-E3/C4 and upright
+        // caused by the h == 0 hysteresis kink. 0 restores the legacy Newton loop.)
+        static const bool kHammerSafe = knob("PJ_PIANO_HAMMER_SAFE", 1) > 0;
+        const float c = k.napK * k.nap;
         const float nD = k.nap * k.napPack, nF = c * k.napPack;
         const auto napD = [&](float x) { return k.napPack > 0 ? nD * (1 - std::exp(-x / nF)) : k.nap * x / (x + c); };
-        const auto napS = [&](float x) { return k.napPack > 0 ? k.nap / c * std::exp(-x / nF) : k.nap * c / ((x + c) * (x + c)); };
-        float g = 0;
-        d = 0;
-        for (int it = 0; it < 12; ++it) {
-          const float dn = napD(g), dm = fastPow(g * iK, ip);
-          d = dn + dm;
-          const float dd = napS(g) + (g > 1e-12f ? ip * dm / g : 1e6f);
-          const float h = std::max(0.0f, 1 + kHyst * (d - s.dPrev) / dt_);
-          const float r = d + A * g * h - b;
-          const float dr = dd + A * (h + g * kHyst / dt_ * dd);
-          g = std::max(0.0f, g - r / dr);
-          if (it == 0 && g <= 0) g = 1e-6f;
+        if (kHammerSafe) {
+          float lo = 0, hi = b, x = 0, g = 0, h = 1;
+          for (int it = 0; it < 22; ++it) {
+            x = 0.5f * (lo + hi);
+            g = K * fastPow(x, p);
+            d = napD(g) + x;
+            h = std::max(0.0f, 1 + kHyst * (d - s.dPrev) / dt_);
+            (d + A * g * h > b ? hi : lo) = x;
+          }
+          d = std::min(d, b);
+          f = g * h;
+        } else {
+          const float ip = 1 / p, iK = 1 / K;
+          const auto napS = [&](float x) { return k.napPack > 0 ? k.nap / c * std::exp(-x / nF) : k.nap * c / ((x + c) * (x + c)); };
+          float g = 0;
+          d = 0;
+          for (int it = 0; it < 12; ++it) {
+            const float dn = napD(g), dm = fastPow(g * iK, ip);
+            d = dn + dm;
+            const float dd = napS(g) + (g > 1e-12f ? ip * dm / g : 1e6f);
+            const float h = std::max(0.0f, 1 + kHyst * (d - s.dPrev) / dt_);
+            const float r = d + A * g * h - b;
+            const float dr = dd + A * (h + g * kHyst / dt_ * dd);
+            g = std::max(0.0f, g - r / dr);
+            if (it == 0 && g <= 0) g = 1e-6f;
+          }
+          d = std::min(b, napD(g) + fastPow(g * iK, ip));
+          f = g * std::max(0.0f, 1 + kHyst * (d - s.dPrev) / dt_);
         }
-        d = std::min(b, napD(g) + fastPow(g * iK, ip));
-        f = g * std::max(0.0f, 1 + kHyst * (d - s.dPrev) / dt_);
       } else if (b > 0) {
         d = std::min(b, std::max(s.dPrev, 1e-7f));
         for (int it = 0; it < 6; ++it) {

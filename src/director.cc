@@ -139,10 +139,6 @@ bool& rotaryRoom() {
   static bool room = false;
   return room;
 }
-bool& balladPiece() {
-  static bool ballad = false;
-  return ballad;
-}
 bool& flamencoPiece() {
   static bool flamenco = false;
   return flamenco;
@@ -2198,7 +2194,11 @@ static Direction directOwn(const DirInput& in) {
       ++bellN[kind];
     }
   }
-  if (bellAmt > 0 && bellN[0] + bellN[1] + bellN[2] + bellN[3] + bellSwells)
+  static const bool kOrganCleanLog = knob("PJ_ORGAN_CLEAN_LOG", 1) > 0;
+  bool anyNonKey = false;
+  for (int p = 21; p < 128; ++p) anyNonKey |= in.program[p] > 0;
+  const bool organOnlyLog = kOrganCleanLog && !anyNonKey && in.drums.empty();
+  if (bellAmt > 0 && !organOnlyLog && bellN[0] + bellN[1] + bellN[2] + bellN[3] + bellSwells)
     std::fprintf(stderr, "  the strings' bell articulation (x%.2f): %d notes detached, %d running leaps lifted, %d two-note slurs tapered, %d phrase ends let go; %d walking-bass bell-tones, %d suspensions swelled into\n",
                  bellAmt, bellN[0], bellN[1], bellN[2], bellN[3], bellWalk, bellSwells);
   // The ensemble's bowings agreed (PJ_ENSEMBLE_BOWING, 1; 0: each part its own): string players who play together mark
@@ -2690,7 +2690,7 @@ static Direction directOwn(const DirInput& in) {
   // PJ_PHRASE_FINAL_SLOW, 1): lengthen the last 1.5 beats of each phrase by 4-8 % scaled by cadence
   // weight, keeping mean tempo within 1-2 %, with no catch-up needed at a breath. 0: off.
   if (static const double kFinalSlow = knob("PJ_PHRASE_FINAL_SLOW", 1.0);
-      kFinalSlow > 0 && !gFreeTime && !baroque && !in.ownTime && !d.folk && !d.machine && in.drums.empty() && in.tempo.size() <= 1 && np > 0) {
+      kFinalSlow > 0 && channels >= 2 && !gFreeTime && !baroque && !in.ownTime && !d.folk && !d.machine && in.drums.empty() && in.tempo.size() <= 1 && np > 0) {
     const double baseSlow = kFinalSlow * kRit * (romantic ? 0.08 : 0.055);
     for (int p = 0; p < np; ++p) {
       const double s = double(d.phrases[p].first) / div, e = double(d.phrases[p].second) / div;

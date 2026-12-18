@@ -3,10 +3,12 @@
 #include <memory>
 #include <mutex>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "gmkeys_data.h"
 #include "gmlevels_data.h"
@@ -17,9 +19,6 @@
 #include "instrument.h"
 #include "knob.h"
 #include "vmath.h"
-
-#include <cmath>
-#include <cstring>
 
 namespace pajupilli {
 
@@ -72,7 +71,7 @@ constexpr NoteInfo kNotes[38] = {
     {"xoxxooxxxoxooxoo", 3},  // 95 B6 (D trill key as the vent; the 11th key down, 2026-12-03: the old xoxxooxxxooooxoo
                               // "+1 c" was a mixture of two states the calibration read between them, played +8..+15 c;
                               // now 0..+1 c at v40..v120; with the D# trill key +21)
-    {"xxxoooxoxxxooxoo", 4},  // 96 C7 (2026-12-03: the 4th and 6th keys up, of all one or two keys from the old
+    {"xxxoooxoxxxooxoo", 4},  // 96 C7 (2026-12-03: the 5th and 6th keys up, of all one or two keys from the old
                               // xxxoxxxoxxxooxoo, +28..+39 c in -play at the lips' limit: 0 c at v40..v120 by breath x1.45,
                               // clarity 0.99; no gizmo: with it the B foot's C7 was +50 c)
 };
@@ -151,7 +150,7 @@ double levelTrimByName(const char* name) {
   return fastPow(10.0, drum / 20);
 }
 }  // namespace
-// (Asked for every voice every block: the last answers kept, by the name's address, each
+// (Asked for every voice every block: the last answers kept, by the instrument's address, each
 // thread its own.)
 double levelTrim(const Instrument& inst) {
   static const bool off = std::getenv("PJ_NOLEVELS") != nullptr;
@@ -207,12 +206,29 @@ double gmDb(double v) { return 33.3 * std::log10(v / 90); }
 
 int velocityByDb(int velocity, double db) {
   if (db == 0) return velocity;
-  return std::clamp(int(std::lround(90 * std::pow(10.0, (gmDb(velocity) + db) / 33.3))), 1, 127);
+  // (a velocity under 1 has no level to move: taken as 1, the softest stroke)
+  return std::clamp(int(std::lround(90 * std::pow(10.0, (gmDb(std::max(velocity, 1)) + db) / 33.3))), 1, 127);
 }
 
 double gmKeyDb(const Instrument& inst, int key) {
   static const bool off = std::getenv("PJ_NOGMKEYS") != nullptr;
   if (off || key < 0) return 0;
+  // (the rows are counted by hand, src/gmkeys_data.h: n within the lists, the keys ascending, nothing listed past n;
+  // a slip there would level every key after it one off, or read 0 dB, without a word)
+  // (A row found wrong is named and not used: its instrument plays every key at 0 dB, as one with no row. The dB
+  // list's own length cannot be told from here: a short one reads 0 dB for its last keys.)
+  static const std::vector<const GmKeys*> kBadRows = [] {
+    std::vector<const GmKeys*> bad;
+    for (const GmKeys& t : kGmKeys) {
+      bool ok = t.n >= 0 && t.n <= 88 && (t.n == 88 || t.key[t.n] == 0);
+      for (int i = 0; ok && i + 1 < t.n; ++i) ok = t.key[i] < t.key[i + 1];
+      if (!ok) {
+        std::fprintf(stderr, "gmkeys_data.h: the row %s has its count or its keys' order wrong: not used\n", t.name);
+        bad.push_back(&t);
+      }
+    }
+    return bad;
+  }();
   // (asked at every note: the instrument's row kept, by the name's address)
   thread_local const char* name = nullptr;
   thread_local const GmKeys* row = nullptr;
@@ -263,10 +279,13 @@ double gmKeyDb(const Instrument& inst, int key) {
     // fitted to that, harp-row1205h)
     // (PJ_CLARINET_KEYROW=0: the clarinet's row as it was until 2026-12-11, clarinet-row1211: fitted to an
     // older build, it asked the throat G#4 for +8.2 dB, and that note now speaks 8 dB over its neighbours)
-    if (std::strcmp(want, "clarinet") == 0 && knob("PJ_CLARINET_KEYROW", 1) <= 0)
+    // (both asked of the instrument's plain name, not of `want`: PJ_KEYROW_TREND=0 has by now renamed it to
+    // NAME-row1205k, and these two knobs' own rows could not be reached together with it)
+    const char* const plain = calibName(inst.name);
+    if (std::strcmp(plain, "clarinet") == 0 && knob("PJ_CLARINET_KEYROW", 1) <= 0)
       for (const GmKeys& t : kGmKeys)
         if (std::strcmp(t.name, "clarinet-row1211") == 0) want = t.name;
-    if (std::strcmp(want, "harp") == 0 && knob("PJ_HARP_POWER", 1) <= 0)
+    if (std::strcmp(plain, "harp") == 0 && knob("PJ_HARP_POWER", 1) <= 0)
       for (const GmKeys& t : kGmKeys)
         if (std::strcmp(t.name, "harp-row1205h") == 0) want = t.name;
     // (PJ_PIANO_KEYROW=0: the pianos' rows as they were until 2026-12-05, NAME-row1205p, or none: the grand, the
@@ -300,13 +319,17 @@ double gmKeyDb(const Instrument& inst, int key) {
     if (row && row->n > 0 && row->key[0] < foldLo) foldLo = 0, foldHi = 127;  // (a row by the key asked: the old ones)
   }
   if (!row || row->n == 0) return 0;
+  if (!kBadRows.empty() && std::find(kBadRows.begin(), kBadRows.end(), row) != kBadRows.end()) return 0;
   // The bagpipe's chanter at one level from low G to high A: the bag is squeezed to a single pressure, and on a
   // good chanter high A is as strong as the rest. Its row (a font's trend, 2 dB over at low G, 4 dB under at high
   // A) was applied to the whole voice, the drones with it: they dipped under every high note. Now its mean over
   // the chanter's compass for every key (PJ_BAGPIPE_KEYROW 0; 1: the row, as before 2026-12-13).
+  // (kept by the row and the instrument: the mean is over this instrument's compass, and another instrument on the
+  // same row keeps the row)
   thread_local const GmKeys* flatRow = nullptr;
+  thread_local const Instrument* flatInst = nullptr;
   thread_local double flatDb = 0;
-  if (row != flatRow && std::strcmp(inst.family, "bagpipe") == 0) {
+  if ((row != flatRow || &inst != flatInst) && std::strcmp(inst.family, "bagpipe") == 0) {
     static const bool kRow = knob("PJ_BAGPIPE_KEYROW", 0) > 0;
     if (!kRow) {
       double sum = 0;
@@ -314,13 +337,13 @@ double gmKeyDb(const Instrument& inst, int key) {
       for (int i = 0; i < row->n; ++i)
         if (row->key[i] >= inst.lo + inst.transpose && row->key[i] <= inst.hi + inst.transpose) sum += row->db[i], ++n;
       flatRow = row;
+      flatInst = &inst;
       flatDb = n ? sum / n : 0;
     }
   }
-  if (row == flatRow) return flatDb;
+  if (row == flatRow && &inst == flatInst) return flatDb;
   while (key < foldLo) key += 12;
   while (key > foldHi) key -= 12;
-  if (key <= row->key[0]) return row->db[0];
   // (PJ_BASS_KEYSMOOTH=1, OrchestraReview Cello/Contrabass #3: smooth the stale +-6..8 dB
   // semitone dips on contrabass E1/A1/E2/E3/F#3 and spikes on G2/C3 with a 5-point triangular
   // trend, bringing step SD from 3.6 dB to 1.4 dB while keeping mean level unchanged; 0: raw row.)
@@ -332,6 +355,7 @@ double gmKeyDb(const Instrument& inst, int key) {
     for (int j = 0; j < 5; ++j) num += kW[j] * row->db[std::clamp(idx + j - 2, 0, row->n - 1)];
     return 0.15 * row->db[idx] + 0.85 * (num / 9.0);
   };
+  if (key <= row->key[0]) return rowVal(0);  // (the first key and under it: the same smoothed value the keys over it start from)
   for (int i = 1; i < row->n; ++i)
     if (key <= row->key[i])
       return rowVal(i - 1) + (key - row->key[i - 1]) * (rowVal(i) - rowVal(i - 1)) / double(row->key[i] - row->key[i - 1]);
@@ -350,6 +374,10 @@ double velocityGainDb(const Instrument& inst, int velocity, int key) {
   if (std::strncmp(inst.name, "synth-bass-1", 12) == 0 || std::strncmp(inst.name, "synth-bass-2", 12) == 0 ||
       std::strcmp(inst.name, "lead-square") == 0 || std::strcmp(inst.name, "lead-saw") == 0)
     vdb *= 0.35;
+  // (The gain is at most +6 dB, the velocity's and the key's together: a key row asks up to +10 dB (the top keys of
+  // the trumpet, horn, clarinet, flute and piccolo), and what is over 6 dB is not given as gain. Where the instrument
+  // plays the key's level by its stroke instead, velocityRemap, there is no such cap: there what the hardest stroke
+  // cannot reach is spread over the dynamics. The room is fed with this gain too, src/ensemble.cc.)
   return std::min(6.0, vdb + gmKeyDb(inst, key));
 }
 
@@ -402,7 +430,7 @@ double padSpeakAhead(const Instrument& inst, int velocity) {
                               {"pad-sweep", {0.44f, 0.23f, 0.22f}},    {"choir-pad", {0.66f, 0.64f, 0.42f}},
                               {"fx-soundtrack", {0.56f, 0.59f, 0.66f}}, {"fx-goblins", {0.91f, 0.78f, 0.73f}}};
   static const double kScale = knob("PJ_PAD_AHEAD", 1.0), kMax = knob("PJ_PAD_AHEAD_MAX", 0.7);
-  if (kScale <= 0) return 0;
+  if (kScale <= 0 || kMax <= 0) return 0;
   for (const Row& r : kRows)
     if (std::strcmp(inst.name, r.name) == 0) {
       const double v = std::clamp(velocity, 1, 127);
@@ -432,8 +460,16 @@ double brassSpeakAhead(const Instrument& inst, int key, int velocity) {
                         {40, 40, 43, 41, 41, 41, 62, 62, 49, 46, 44, 45, 45}}}};
   static const double kScale = knob("PJ_BRASS_SOLO_AHEAD", 1);
   if (kScale <= 0) return 0;
+  // (PJ_ORCH_ANSATZ=1, OrchestraReview Together #9: orchestral brass variants — rotary/C trumpet,
+  // double/Wiener horn, German trombone, F tuba — inherit their family's -10 dB speaking-time table.)
+  static const bool kOrchAnsatz = knob("PJ_ORCH_ANSATZ", 1) > 0;
+  const char* match = inst.name;
+  if (kOrchAnsatz && std::strcmp(inst.name, "muted-trumpet") != 0 &&
+      (std::strcmp(inst.family, "trumpet") == 0 || std::strcmp(inst.family, "horn") == 0 ||
+       std::strcmp(inst.family, "trombone") == 0 || std::strcmp(inst.family, "tuba") == 0))
+    match = inst.family;
   for (const Row& r : kRows) {
-    if (std::strcmp(inst.name, r.name) != 0) continue;
+    if (std::strcmp(match, r.name) != 0) continue;
     const double x = std::clamp((key - r.lo) / 3.0, 0.0, r.n - 1.0), y = std::clamp((velocity - 40) / 40.0, 0.0, 2.0);
     const int i = std::min(int(x), r.n - 2), j = std::min(int(y), 1);
     const double fx = x - i, fy = y - j;
@@ -471,7 +507,7 @@ double bowSpeakAhead(const Instrument& inst, int key, int velocity) {
 }
 
 double notePull(const Instrument& inst) {
-  static const double kPull = knob("PJ_BASS_PULL_MS", 15) * knob("PJ_BASS_AHEAD", 1) / 1000;
+  static const double kPull = std::max(0.0, knob("PJ_BASS_PULL_MS", 15)) * std::max(0.0, knob("PJ_BASS_AHEAD", 1)) / 1000;  // (s, never negative)
   return std::strcmp(inst.name, "double-bass") == 0 ? kPull : 0.0;
 }
 
@@ -480,7 +516,7 @@ double strokeHold(const Instrument& inst) {
   // 25 ms by the quickest finger. A plucked string is first drawn aside and let go: the double bass's pull is 15 ms, then the stopping
   // finger lifts. A plectrum, a jack's quill, a tine's hammer, a mallet: ~15-20 ms. The pizzicato section's players pluck up to ~40 ms
   // apart. PJ_STROKE_HOLD scales it (1; 0: none).)
-  static const double kOn = knob("PJ_STROKE_HOLD", 1);
+  static const double kOn = std::max(0.0, knob("PJ_STROKE_HOLD", 1));  // (never negative: a hold is a time)
   struct Hold { const char* name; double ms; };
   static const Hold kHolds[] = {
       {"grand-piano", 25}, {"bright-piano", 25}, {"upright-piano", 25}, {"honky-tonk", 25}, {"electric-grand", 25},
@@ -513,7 +549,7 @@ double noteAhead(const Instrument& inst, int key, int velocity) {
       {"electric-bass", -3.6, 14.2, 0, 40},  {"pick-bass", -3.2, 25.3, 0.17, 48},
       {"fretless-bass", -4.5, 16.7, 0, 77},  {"slap-bass-1", -5.6, 7.6, 0.66, 116},
       {"slap-bass-2", -4.6, 5.3, 0.39, 200}};
-  static const double kBass = knob("PJ_BASS_AHEAD", 1), kBow = knob("PJ_BASS_BOW_MAX", 30);
+  static const double kBass = std::max(0.0, knob("PJ_BASS_AHEAD", 1)), kBow = knob("PJ_BASS_BOW_MAX", 30);
   for (const BassAhead& b : kBasses)
     if (std::strcmp(inst.name, b.name) == 0) {
       double ms = b.D + b.A * std::exp2(-b.p * (key - 28) / 12.0 - std::clamp(velocity, 1, 127) / b.V);
@@ -585,6 +621,7 @@ int velocityRemap(const Instrument& inst, int velocity, int key, double extraDb)
   const VelGain* t = velGainOf(inst);
   const double kdb = gmKeyDb(inst, key) + extraDb;
   if (!t && kdb == 0) return velocity;
+  velocity = std::clamp(velocity, 1, 127);  // (0 or less has no level in dB: the softest stroke, not the hardest)
   // (What the hardest stroke cannot reach is given up evenly over the dynamics, in dB, so every
   // velocity keeps its own stroke: asked straight, nylon guitar's C4 (+4.2 dB) struck 127 from
   // velocity 88 up, and the top third of a file's dynamics played one stroke.)
@@ -679,10 +716,16 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
     if (const char* e = std::getenv("PJ_TRYFINGER")) {
       const std::string s = e;
       const size_t eq = s.find('='), co = s.find(':');
-      if (eq != std::string::npos) {
+      if (eq != std::string::npos && (co == std::string::npos || co > eq)) {
         t.midi = std::atoi(s.c_str());
         t.holes = s.substr(eq + 1, co == std::string::npos ? std::string::npos : co - eq - 1);
         t.harmonic = co == std::string::npos ? 0 : std::atoi(s.c_str() + co + 1);
+      }
+      // (the holes by their alphabet, instrument.h: o open, x closed, h half-holed, 1 .. 9 tenths; the key a MIDI key)
+      const bool holesOk = t.holes.find_first_not_of("oxh123456789") == std::string::npos;
+      if (eq == std::string::npos || eq == 0 || (co != std::string::npos && co < eq) || t.holes.empty() || !holesOk || t.midi < 0 || t.midi > 127 || t.harmonic < 0) {
+        std::fprintf(stderr, "PJ_TRYFINGER=%s not understood (MIDI=HOLES or MIDI=HOLES:HARMONIC, as 77=xxxhoooo:2; the holes of o, x, h and 1 .. 9): ignored\n", e);
+        t = Try();
       }
     }
     return t;
@@ -725,7 +768,8 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
   // v90 up and in every slur into it): both vents open (ooxxxxxxxxoxoxooxoxoo), lips x1.86, -6..+1 c at every
   // velocity and slur, dynamics 0.20..0.50 (were 0.35..0.60); the upper vent alone reached 1.0 but sat -22..-30 c
   // loud. PJ_BASSOON_BB3=0: both on the lower vent, as before.
-  if (inst.design && (w == 57 || w == 58) && std::strcmp(inst.name, "bassoon") == 0) {
+  // (the French bassoon too: the same design and the bassoon's calibration, calibName, which was practised on these)
+  if (inst.design && (w == 57 || w == 58) && std::strcmp(calibName(inst.name), "bassoon") == 0) {
     static const bool kUpper = knob("PJ_BASSOON_BB3", 1) > 0;
     static const NoteInfo kA3 = [&inst] { NoteInfo n = inst.design->notes[57 - inst.lo]; n.holes = "ooxxxxxxxxoxoxooxoxoo"; return n; }();
     static const NoteInfo kBb3 = [&inst] { NoteInfo n = inst.design->notes[58 - inst.lo]; n.holes = "oxxxxxxxxooxoxooxoxoo"; return n; }();
@@ -771,7 +815,15 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
     static const NoteInfo kF4n = [&inst] { NoteInfo n = inst.design->notes[65 - inst.lo]; n.holes = kF4.c_str(); return n; }();
     static const NoteInfo kG4n = [&inst] { NoteInfo n = inst.design->notes[67 - inst.lo]; n.holes = kG4.c_str(); return n; }();
     const std::string& f = w == 65 ? kF4 : kG4;
-    if (f != "0") return w == 65 ? &kF4n : &kG4n;
+    // (a fingering by the holes' alphabet, instrument.h; anything else, said once, is the design's half hole, as "0")
+    static const bool kF4ok = kF4.find_first_not_of("oxh123456789") == std::string::npos, kG4ok = kG4.find_first_not_of("oxh123456789") == std::string::npos;
+    static const bool said = [] {
+      if (!kF4ok && kF4 != "0") std::fprintf(stderr, "PJ_DUDUK_F4=%s is not a fingering (o, x, h, 1 .. 9; 0: the design's): the design's used\n", kF4.c_str());
+      if (!kG4ok && kG4 != "0") std::fprintf(stderr, "PJ_DUDUK_G4=%s is not a fingering (o, x, h, 1 .. 9; 0: the design's): the design's used\n", kG4.c_str());
+      return true;
+    }();
+    (void)said;
+    if (f != "0" && (w == 65 ? kF4ok : kG4ok)) return w == 65 ? &kF4n : &kG4n;
   }
   if (!inst.design && w == 86 && std::strcmp(inst.name, "piccolo") == 0 && knob("PJ_PICC_CONE", 1) > 0) {
     static const NoteInfo kD6c = [] { NoteInfo n = kNotes[86 - 59]; n.holes = "xooxxxxxxooxoooo"; return n; }();
@@ -824,7 +876,8 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
     return &kDs6;
   }
   static const bool kOboeTop = knob("PJ_OBOE_TOP", 1) > 0;
-  if (kOboeTop && inst.design && (w == 83 || w == 84) && std::strcmp(inst.name, "oboe") == 0) {
+  // (the Wiener and the Baroque oboe too: the same design and the oboe's calibration, calibName)
+  if (kOboeTop && inst.design && (w == 83 || w == 84) && std::strcmp(calibName(inst.name), "oboe") == 0) {
     static const NoteInfo kTop[2] = {{"oxxxoxooooxoooxoo", 2}, {"oxxoxxoxooxoooxoo", 2}};
     return &kTop[w - 83];
   }

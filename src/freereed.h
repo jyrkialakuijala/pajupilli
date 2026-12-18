@@ -101,7 +101,9 @@ class FreeReed {
     b2_ = a12_;  // the velocity's response to a held force
   }
   // The duct's air x s (a pallet half shut: the player's bend).
-  void setDuct(double s) { ductNow_ = b_.duct * s; }
+  // (s kept above 0.05: both solves divide by the duct, and a negative bend knob would otherwise make it <= 0, NaN
+  // from then on in the tongue's state)
+  void setDuct(double s) { ductNow_ = b_.duct * (s > 0.05 ? s : 0.05); }
   double ratio() const { return ratio_; }
   double hz() const { return b_.hz * ratio_; }
   void reset() { z_ = v_ = p1_ = u_ = uPrev_ = up_ = upPrev_ = 0; }

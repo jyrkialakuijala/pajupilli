@@ -71,6 +71,7 @@
 // (closed and breathy .. the jaw open, clear); until turned, the variant's vowel and openness.
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include "hum.h"

@@ -686,8 +686,11 @@ void ModalModel::build1() {
         for (; n < 13; ++m)
           if (inScale(m)) taraf[n++] = m;
       }
+      // Sitar sympathetic taraf halo polish (PJ_SITAR_TARAF_RING=1, OrchestraReview World #1):
+      // slightly longer sympathetic sustain (11 vs 8 s) and clearer bridge coupling (0.145 vs 0.12); 0: prior.
+      static const bool kTarafRing = knob("PJ_SITAR_TARAF_RING", 1) > 0;
       for (int t : taraf) {
-        const int i = addString(hz(t), 0.55, 18 * r * r, 1e-5, 16, 8, 1600, 0.12, 0.003);
+        const int i = addString(hz(t), 0.55, 18 * r * r, 1e-5, 16, kTarafRing ? 11.0 : 8.0, 1600, kTarafRing ? 0.145 : 0.12, 0.003);
         ModalSet::Def d = S_def(S, i);
         d.one = true;  // (y only: they ring along, never plucked)
         strings[i].one = true;
@@ -705,11 +708,32 @@ void ModalModel::build1() {
       // A Deering Eagle II (Woodhouse, Politzer & Mansour 2021; research/
       // banjo_koto.md): open G, the 5th string 0.50 m, the others 0.67 m;
       // tensions as measured; the modes die in 100-200 ms below 1 kHz.
-      addString(hz(67), 0.50, 54.5, 3e-5, 48, 1.4, 2500, 0.14, 0.002);  // 5th: g4
-      addString(hz(50), 0.67, 56.5, 5.6e-5, 48, 1.4, 2500, 0.104, 0.002);  // 4th: D3 (wound)
-      addString(hz(55), 0.67, 45.7, 3e-5, 48, 1.4, 2500, 0.104, 0.002);    // 3rd: G3
-      addString(hz(59), 0.67, 51.9, 2.5e-5, 48, 1.4, 2500, 0.104, 0.002);  // 2nd: B3
-      addString(hz(62), 0.67, 60.7, 1.4e-5, 48, 1.4, 2500, 0.104, 0.002);  // 1st: D4
+      static const float hm = float(knob("PJ_BANJO_HEAD", 8.0));
+      // Open-string Mylar-head bridge-loading pitch pre-compensation (PJ_BANJO_OPENTUNE=1,
+      // OrchestraReview World #12): compensates coupled-head susceptance shift on the 5 undriven
+      // open strings so sympathetic open strings ring dead in tune; 0 restores uncompensated f0.
+      static const bool kBanjoTune = knob("PJ_BANJO_OPENTUNE", 1) > 0;
+      auto banjoHz = [&](int midi, double L, double T) {
+        const double f0 = hz(midi);
+        if (!kBanjoTune) return f0;
+        static const double kHF[14] = {277.0, 550.0, 580.0, 831.0, 842.0, 978.0, 1084.0, 1320.0, 1549.0, 1771.0, 1991.0, 600.0, 3000.0, 5000.0};
+        static const double kHT[14] = {0.0238267, 0.2, 0.189655, 0.158845, 0.15677, 0.157464, 0.142066, 0.133333, 0.113622, 0.0993789, 0.0883978, 0.022, 0.00366667, 0.0022};
+        static const double kHM[14] = {0.008, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.006, 0.0022, 0.01, 0.01};
+        const double w0 = 2 * M_PI * f0;
+        double sum = 0.0;
+        for (int m = 0; m < 14; ++m) {
+          const double wm = 2 * M_PI * kHF[m], gm = 2 * std::log(1000.0) / kHT[m];
+          const double diff = wm * wm - w0 * w0;
+          sum += diff / ((kHM[m] * hm) * (diff * diff + (gm * w0) * (gm * w0)));
+        }
+        const double dw = std::clamp(-(T / L) * sum, -0.04, 0.04);
+        return f0 / (1.0 + dw);
+      };
+      addString(banjoHz(67, 0.50, 54.5), 0.50, 54.5, 3e-5, 48, 1.4, 2500, 0.14, 0.002);  // 5th: g4
+      addString(banjoHz(50, 0.67, 56.5), 0.67, 56.5, 5.6e-5, 48, 1.4, 2500, 0.104, 0.002);  // 4th: D3 (wound)
+      addString(banjoHz(55, 0.67, 45.7), 0.67, 45.7, 3e-5, 48, 1.4, 2500, 0.104, 0.002);    // 3rd: G3
+      addString(banjoHz(59, 0.67, 51.9), 0.67, 51.9, 2.5e-5, 48, 1.4, 2500, 0.104, 0.002);  // 2nd: B3
+      addString(banjoHz(62, 0.67, 60.7), 0.67, 60.7, 1.4e-5, 48, 1.4, 2500, 0.104, 0.002);  // 1st: D4
       // Each string's tension moves with its own swing and with the bridge (research/banjo_koto.md 1.2,
       // 10: Politzer's "ring"): steel, E 200 GPa, the plain diameters 0.24 / 0.25 (the wound 4th's core) /
       // 0.33 / 0.28 / 0.25 mm; 5 cm behind the bridge to the tailpiece, the break angle 12.5 degrees (the
@@ -735,7 +759,6 @@ void ModalModel::build1() {
       // stiffness (~20 kN/m): the 500-800 Hz formant; the bridge hills (3, 5 kHz).
       // The bridge stands off-centre on the head (as the shamisen's koma, PJ_SHAMISEN_KOMA=8): it meets a heavier
       // effective mass (PJ_BANJO_HEAD, 8.0) than the centre's 8 g, so the open strings are not pulled 20-33 c flat.
-      static const float hm = float(knob("PJ_BANJO_HEAD", 8.0));
       body({277.0f, 550.0f, 580.0f, 831.0f, 842.0f, 978.0f, 1084.0f, 1320.0f, 1549.0f, 1771.0f, 1991.0f, 600.0f, 3000.0f, 5000.0f},
            {0.0238267f, 0.2f, 0.189655f, 0.158845f, 0.15677f, 0.157464f, 0.142066f, 0.133333f, 0.113622f, 0.0993789f, 0.0883978f, 0.022f, 0.00366667f, 0.0022f},
            {0.008f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.006f * hm, 0.0022f * hm, 0.01f * hm, 0.01f * hm},
@@ -756,8 +779,34 @@ void ModalModel::build1() {
         strings[0].contacts.push_back({0.80 - 0.010, 0.002, -0.02e-3, 1.5e7});
         S.setVib(0, d);
       }
-      addString(hz(53), 0.80, 35, 3e-5, 48, 3.2, 2500, 0.08, 0.003);
-      addString(hz(60), 0.80, 30, 3e-5, 48, 3.0, 2500, 0.08, 0.003);
+      // Traditional shamisen tunings (PJ_SHAMISEN_TUNING: honchoshi [default C3-F3-C4], niagari [C3-G3-C4],
+      // sansagari [C3-F3-Bb3], or auto by SongClock key in -play).
+      int s2Midi = 53, s3Midi = 60;
+      double s2T = 35, s2B = 3e-5, s3T = 30, s3B = 3e-5;
+      if (const char* stune = std::getenv("PJ_SHAMISEN_TUNING")) {
+        bool niagari = std::strcmp(stune, "niagari") == 0;
+        bool sansagari = std::strcmp(stune, "sansagari") == 0;
+        if (std::strcmp(stune, "auto") == 0) {
+          const SongClock& clk = SongClock::get();
+          if (clk.playing && clk.tonic >= 0) {
+            if (clk.tonic == 10 || (clk.minor && clk.tonic == 5)) sansagari = true;
+            else if (clk.tonic == 7 || (!clk.minor && clk.tonic == 0)) niagari = true;
+          }
+        }
+        if (niagari) {
+          s2Midi = 55;
+          const double r2 = std::exp2(2.0 / 12.0);
+          s2T *= r2 * r2;
+          s2B /= r2 * r2;
+        } else if (sansagari) {
+          s3Midi = 58;
+          const double r3 = std::exp2(-2.0 / 12.0);
+          s3T *= r3 * r3;
+          s3B /= r3 * r3;
+        }
+      }
+      addString(hz(s2Midi), 0.80, s2T, s2B, 48, 3.2, 2500, 0.08, 0.003);
+      addString(hz(s3Midi), 0.80, s3T, s3B, 48, 3.0, 2500, 0.08, 0.003);
       // The skin (Kokubun 2012): its first mode 151.7 Hz (Q ~50), the higher
       // ones a square membrane's; the frame 570, 631, 672 Hz; the whole
       // instrument 67.6, 85.4 Hz. The bridge (koma) is light on the skin.
@@ -1293,6 +1342,8 @@ ModalPlayer::ModalPlayer(ModalModel& m) : Performer(m), m_(m), s_(m.set()) {
 double ModalPlayer::bendCents() const {
   if (m_.type() == ModalModel::kSitar) return 500;
   if (m_.type() == ModalModel::kKoto && knob("PJ_KOTO_WHEEL_HOLD", 1) > 0) return 200;
+  if ((m_.type() == ModalModel::kShamisen || m_.type() == ModalModel::kBanjo) && knob("PJ_MODAL_WHEEL200", 1) > 0)
+    return 200;
   return 100;
 }
 
@@ -2107,6 +2158,20 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       // The finger stops the string (its exc: the pluck place, now a larger
       // share of the shorter string, made with it).
       m_.stopString(si, hz(midi));
+      // Sync lastCents_ with the freshly stopped string so a held pitch wheel is applied immediately
+      // instead of being silently dropped by the delta guard in render() (PJ_MODAL_WHEEL200=1).
+      static const bool kWheel200 = knob("PJ_MODAL_WHEEL200", 1) > 0;
+      if (kWheel200) {
+        lastCents_[vib] = 0;
+        if (roll_ != 0) {
+          const double holdC = t == ModalModel::kSitar ? 500 * std::max(0.0, roll_) : 200 * roll_;
+          if (std::fabs(holdC) >= 0.2) {
+            const double base = hz(midi) / (st.fStop > 0 ? st.fStop : st.f0);
+            s_.retune(vib, base * std::exp2(holdC / 1200));
+            lastCents_[vib] = holdC;
+          }
+        }
+      }
       {
         const double F = (t == ModalModel::kSitar ? 6 : t == ModalModel::kShamisen ? 5 : 3) * 1.25 * amp;
         // (The pick's let-go faster on a harder stroke (pluckSlip): 0.2 ms at velocity 96 as before, ~0.15 at
@@ -2374,8 +2439,12 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         const double base = mallet == 21 ? 2.0 : mallet == 22 ? 1.7 : mallet == 24 ? 0.6 : mallet == 25 ? 2.3 : 1.4;
         const double alpha = mallet == 25 ? 2.0 : 2.5;
         static const double kVel = knob("PJ_VIB_VELHARD", 1.0);
+        // (PJ_VIB_SOFT_WARM=1, OrchestraReview Percussion #3: soften soft-velocity yarn contact
+        // slightly so pp/mp vibraphone chords glow warmly without metallic clack while mf/ff keep
+        // crisp attack; 0 restores -0.25 + 0.6 * w * w.)
+        static const bool kSoftWarm = knob("PJ_VIB_SOFT_WARM", 1) > 0;
         const double w = std::clamp(velocity, 1, 127) / 127.0;
-        const double h = hardness_ * base * (1 + kVel * (-0.25 + 0.6 * w * w));
+        const double h = hardness_ * base * (1 + kVel * (kSoftWarm ? -0.35 + 0.70 * w * w : -0.25 + 0.6 * w * w));
         // (alpha 2.0 against 2.5: K rescaled to the same force at 0.2 mm.)
         const double K = 2.6e10 * std::pow(h, 3.5) * fastPow(2e-4, 2.5 - alpha);
         // Where the mallet lands: never twice on the same spot. The drawn shares (exc) are the free
@@ -2659,7 +2728,11 @@ void ModalPlayer::render(float* out, int n) {
           const ModalModel::Str& sv = m_.strings[v];
           const double base = t == ModalModel::kKoto ? kotoRatio_[v] : hz(k) / (sv.fStop > 0 ? sv.fStop : sv.f0);
           static const double kKotoSpan = knob("PJ_KOTO_WHEEL_HOLD", 1) > 0 ? 200.0 : 100.0;
-          double cents = t == ModalModel::kSitar ? 500 * std::max(0.0, roll_) : t == ModalModel::kKoto ? kKotoSpan * roll_ : 100 * roll_;
+          static const double kPluckSpan = knob("PJ_MODAL_WHEEL200", 1) > 0 ? 200.0 : 100.0;
+          double cents = t == ModalModel::kSitar ? 500 * std::max(0.0, roll_)
+                         : t == ModalModel::kKoto ? kKotoSpan * roll_
+                         : (t == ModalModel::kShamisen || t == ModalModel::kBanjo) ? kPluckSpan * roll_
+                                                                                  : 100 * roll_;
           if (t == ModalModel::kFiddle) cents += 100 * vibOut() * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
           // (A file's mod wheel, General MIDI's vibrato, on the plucked four: the left hand pressing or pulling
           // the string and letting it back, never under the note (a koto's yuri behind the ji, a sitar's pull),
@@ -2702,12 +2775,22 @@ void ModalPlayer::render(float* out, int n) {
         for (int v = 0; v < ModalModel::kVibBars; ++v) a[v] = Rng(streamSeed(Stream::kVibBars, uint32_t(v))).sym();
         return a;
       }();
+      static const bool kVibFanPhys = knob("PJ_VIB_FAN_PHYS", 1) > 0;
       for (int v = 0; v < ModalModel::kVibBars; ++v) {
         const int pc = (ModalModel::kVibLo + v) % 12;
         const bool acc = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
         const double disc = kDisc * kDiscAt[v];
         const double open = 0.15 + 0.85 * std::fabs(std::cos(fanPh_ + kFanPh + disc + (acc ? rowAcc : 0)));
-        s_.setCoupling(v, float(1 - depth * (1 - open)));
+        const double closed = depth * (1.0 - open);
+        s_.setCoupling(v, float(1.0 - closed));
+        if (kVibFanPhys && s_.vibAwake(v)) {
+          // Closing the butterfly disc constricts the resonator tube mouth: lowers quarter-wave tube
+          // resonance ~35 c (pulling the coupled bar fundamental) and adds viscous orifice damping.
+          const float fScale = float(std::exp2(-35.0 * closed / 1200.0));
+          const float t60Air = s_.def(v).t60[ModalModel::kVibAir];
+          const float extraLoss = t60Air > 0 ? float(1.5 * closed * closed * (6.907755 / t60Air)) : 0.0f;
+          s_.setModeMod(v, ModalModel::kVibAir, fScale, extraLoss);
+        }
       }
     }
     m_.process(out + i, m);

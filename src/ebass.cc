@@ -497,9 +497,27 @@ void BassLinePlayer::render(float* out, int n) {
       const double x = std::min(1.0, q.t / q.secs), at = q.from + (q.to - q.from) * x * x * (3 - 2 * x), f = std::floor(at);
       const double step = std::clamp((at - f - 0.25) / 0.5, 0.0, 1.0);
       if (q.last > -1e8 && std::lround(at) != std::lround(q.last)) g.crown(s, 0.03, 0.008);
+      // Roundwound finger-on-winding slide squeak on fretted electric/pick basses (PJ_EBASS_SLIDESQUEAK=1).
+      static const bool kSlideSqueak = knob("PJ_EBASS_SLIDESQUEAK", 1) > 0;
+      const bool flats = pickBassInstrument(m_.instrument()) && knob("PJ_PBASS_FLATS", 0) > 0.5;
+      if (kSlideSqueak && !flats && q.last > -1e8) {
+        const double scale = g.spec().scale;
+        const double posNow = scale * (1.0 - std::exp2(-at / 12.0));
+        const double posPrev = scale * (1.0 - std::exp2(-q.last / 12.0));
+        const double vSlide = std::fabs(posNow - posPrev) * (fs_ / m);
+        static const double kPitch[5] = {0.42e-3, 0.36e-3, 0.30e-3, 0.26e-3, 0.22e-3};
+        const int pi = std::clamp(s + (n_ == 4 ? 1 : 0), 0, 4);
+        if (x < 1 && vSlide > 0.03)
+          g.rub(s, vSlide / kPitch[pi], 1.1 * std::sqrt(std::min(vSlide, 2.0) / 0.5));
+        else
+          g.rub(s, 0, 0);
+      }
       q.last = at;
       g.stop(s, x >= 1 ? q.to : f + step * step * (3 - 2 * step));
-      if (x >= 1) q.on = false;
+      if (x >= 1) {
+        if (kSlideSqueak && !flats) g.rub(s, 0, 0);
+        q.on = false;
+      }
     }
     // Pitch bend: the last note's string pushed (up to two semitones; a fretted note only); the mod wheel's vibrato on it.
     const double wv = wheelVibCents(m / fs_);
@@ -586,8 +604,11 @@ void PickBassPlayer::strike(int s, int fret, const Asked& a) {
   const double push = (pushPp_ + (pushFf_ - pushPp_) * v) * (0.8 + 0.4 * ur());
   const double speed = std::max(depth, 1e-4) / push;
   const double slip = slip_ * std::sqrt(0.3 / speed);
-  // Where: 10 cm from the saddle, over the pickup's bridge end (+-6 mm a stroke).
-  const double from = std::clamp(place_ * std::exp2(1 - brightness_) + 0.012 * (ur() - 0.5), 0.03, 0.3);
+  // Where: 10 cm from the saddle, over the pickup's bridge end (+-6 mm a stroke; PJ_PBASS_AIR=1 shifts
+  // slightly closer to the bridge on harder pick strokes for monotonic velocity brightness).
+  static const bool kPbassAir = knob("PJ_PBASS_AIR", 1) > 0;
+  const double velShift = kPbassAir ? (1.04 - 0.08 * v) : 1.0;
+  const double from = std::clamp(place_ * std::exp2(1 - brightness_) * velShift + 0.012 * (ur() - 0.5), 0.03, 0.3);
   // Down along the body and a little into it; up along it and a little out (+-0.05 rad).
   const double angle = (up_ ? M_PI + 0.18 : 0.25) + 0.1 * (ur() - 0.5);
   // The palm on the string near the saddle (lifted a little on accents), or the felt.
@@ -871,12 +892,16 @@ void SlapBassPlayer::strike(int s, int fret, const Asked& a) {
     // pulls it out from the body and lets it slip off its callus; it slams back onto the frets.
     // (PJ_SLAP_RIG=1: firmer pop pull so pop peak stands with or over the thumb at equal velocity; 0: as before.)
     static const double kPopBoost = knob("PJ_SLAP_RIG", 1) > 0 ? knob("PJ_SLAP_POPBOOST", 1.22) : 1.0;
-    const double depth = (prog_ == 2 ? 0.6e-3 + 6.5e-3 * fastPow(v, 1.6) : 0.5e-3 + 6.0e-3 * fastPow(v, 1.6)) * kPopBoost * dynK *
+    // (PJ_SLAP_POP_EDGE=1, OrchestraReview Guitars #1: soft-limit extreme v > 0.88 pop depth to
+    // keep v127 peaks clean under 0 dBFS while tightening finger slip for crisp metallic fret-slam; 0: prior.)
+    static const bool kPopEdge = knob("PJ_SLAP_POP_EDGE", 1) > 0;
+    const double vPop = kPopEdge && v > 0.88 ? 0.88 + 0.12 * std::tanh((v - 0.88) / 0.12) : v;
+    const double depth = (prog_ == 2 ? 0.6e-3 + 6.5e-3 * fastPow(vPop, 1.6) : 0.5e-3 + 6.0e-3 * fastPow(vPop, 1.6)) * kPopBoost * dynK *
                          (0.9 + 0.2 * ur());
     const double from = std::clamp((prog_ == 2 ? 0.20 : 0.215) * std::exp2(0.35 * (1 - brightness_)) + 0.02 * (ur() - 0.5), 0.12, 0.3);
     const double angle = -1.45 + 0.16 * (ur() - 0.5);
     const double width = prog_ == 2 ? 0.003 : 0.006;
-    const double slip = prog_ == 2 ? 0.0003 - 0.0001 * v : 0.00035 - 0.0002 * v;
+    const double slip = (prog_ == 2 ? 0.0003 - 0.0001 * v : 0.00035 - 0.0002 * v) * (kPopEdge ? 0.82 : 1.0);
     double rise = (rise_[midi] > 0 ? rise_[midi] : 0.02) + delay_[midi];
     if (idx > 0) rise += 0.003 + 0.005 * ur();  // (a double stop: the second finger a little after)
     g.pop(s, depth, from, angle, width, rise, slip);

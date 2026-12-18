@@ -255,6 +255,7 @@ void Player::noteOn(int midi, int velocity) {
   // A pan flute's (a bottle's) fast run, tongued through: its syllables from the director's
   // groups, the front "t" / "d" and the back "g" / "k". Its tongued legato elsewhere: the tip's "l".
   // (Not a trill on its keys, not a glide.)
+  static const bool kFluteDouble = knob("PJ_FLUTE_DOUBLE", 1) > 0;
   if (pipes_ && tongueCue_ > 0 && art != kArtGlide && !trill_) {
     const bool back = tongueCue_ == 2 || tongueCue_ == 5 || (tongueCue_ == 4 && tkk_);
     // (the user's syllables: a pair "ta-ga", a three "da-da-ga" / "da-ga-ga"; a very soft key's
@@ -264,6 +265,14 @@ void Player::noteOn(int midi, int velocity) {
     practised_ = false;
   } else if (pipes_ && art == kArtTongueLegato) {
     a1 = kLu;
+  } else if (kFluteDouble && inst_.kind == Kind::kFlute && !pipes_ && !shaku_ &&
+             tongueCue_ > 0 && art != kArtGlide && !trill_ && a != kSlur && a != kBreath) {
+    // Director double/triple tonguing on transverse Boehm & Baroque flutes (PJ_FLUTE_DOUBLE=1).
+    const bool back = tongueCue_ == 2 || tongueCue_ == 5 || (tongueCue_ == 4 && tkk_);
+    const bool three = tongueCue_ >= 3;
+    a1 = back ? ((a == kAccent || !legato || velocity >= 80) ? kKu : kGu)
+              : a == kAccent ? kAccent : (!three && velocity >= 50) ? kTu : kDu;
+    practised_ = false;
   }
   tongueCue_ = 0;
   // Semi-slurred (the director's kCueJoin, or a live overlapped key struck a little harder than the one
@@ -515,7 +524,12 @@ double Player::slurKick(int to) {
 
 void Player::setHold(bool h) {
   hold_ = h;
-  if (!h && stackTop_ == 0) blowing_ = false;
+  if (!h && stackTop_ == 0 && blowing_) {
+    blowing_ = false;
+    sinceOff_ = 0;
+    rollStage_ = 0;
+    released();
+  }
 }
 
 const char* Player::holesFor(int midi) {
@@ -703,8 +717,10 @@ void Player::direct(const Cue& c) {
   }
   flattPeak_ = c.v[kCueSwell] > 0 && c.v[kCueSwellPeak] > 0 ? std::clamp(double(c.v[kCueSwellPeak]), 0.2, 0.8) : 0.55;
   flattClimax_ = c.v[kCueClimax] > 0.5f ? 1 : 0;
+  static const bool kFluteDouble = knob("PJ_FLUTE_DOUBLE", 1) > 0;
+  if (pipes_ || (kFluteDouble && inst_.kind == Kind::kFlute && !shaku_))
+    tongueCue_ = int(std::lround(c.v[kCueTongue]));
   if (!pipes_) return;
-  tongueCue_ = int(std::lround(c.v[kCueTongue]));
   endSoft_ = c.v[kCuePhraseEnd] > 0.5f && c.v[kCuePhraseEnd] < 1.5f;  // (the piece's own end: as written)
   vibDepth_ *= kPanVib_;
   const double deep = std::clamp(double(c.v[kCueVibDepth]) - 0.8, -0.8, 0.7);
@@ -716,6 +732,13 @@ void Player::direct(const Cue& c) {
   own_ = longShape(c, kPanExp_, kPanCresc_, kPanDecr_, kPanLong_, endSoft_, wander_ * urand());
   ownFresh_ = true;
   ownSink_ = 0;
+}
+
+double Player::bendCents() const {
+  if (knob("PJ_FLUTE_BEND", 1) <= 0) return 0;
+  if (shaku_) return 150;
+  if (pipes_) return 80;
+  return 50;
 }
 
 // The long note's own shape now (Player::direct, src/longnote.h), followed in ~60 ms: a breath, not a step.
@@ -935,7 +958,9 @@ void Player::render(float* out, int n) {
         else ct = cm + (ch - cm) * std::min(1.0, (dyn - 0.5) / (kCalDynHi - 0.5));
         ct = std::exp(ct) * glideCover(en, dyn);
       }
-      e.uncovered = (6.0 - 2.5 * t) * 1e-3 * ke * ct * trillLip_ * std::exp(0.3 * roll_ - kBend_ * bend_);
+      static const bool kFluteBend = knob("PJ_FLUTE_BEND", 1) > 0;
+      const double rollK = (kFluteBend && roll_ != 0) ? (shaku_ ? 0.50 : 0.42) : 0.3;
+      e.uncovered = (6.0 - 2.5 * t) * 1e-3 * ke * ct * trillLip_ * std::exp(rollK * roll_ - kBend_ * bend_);
       // (the airier phrase end sags flat: the lips uncover a little more, by ear)
       // (a small rim bends far: x (261.6 / f)^0.5, at most 0.35; fitted C3..G6)
       if (endAir_ > 0) e.uncovered *= std::exp(std::min(0.35, kPanEndTune_ * std::sqrt(261.6 / fw)) * endAir_ * kPanEndAir_ / 0.3);
@@ -975,19 +1000,30 @@ void Player::render(float* out, int n) {
       e.air = air;
       // Jet offset at the edge: players aim further off-centre on low notes,
       // where the jet swings further (even harmonics need offset ~ swing).
-      e.y0 = kY0_ * ke * fastPow(261.6 / fw, kY0Exp_) * brightness_ * 1e-3 * (1 + 0.3 * wander_ * w2b_) *
-             (1 - kKickY_ * regKick_) * std::exp(-kGeoY_ * geo);
-      // Flute low-register H2/H3 balance & dynamic jet swing (PJ_FLUTE_LOWH3=1, OrchestraReview
-      // Flute/Clarinet #3 & #4): in the concert flute's low octave (C4..C5), ease y0 slightly out
-      // of the tanh H3 null (~0.9 b -> ~0.65 b) and let the jet swing ceiling grow with dynamics
-      // so mf C4 carries a real 3rd harmonic (-8..-15 dB) and ff brightens cleanly; 0 restores prior.
+      static const bool kOcarinaCalm = knob("PJ_OCARINA_CALM", 1) > 0;
+      const bool isOcarina = std::strcmp(inst_.family, "ocarina") == 0;
+      const double wScale = kOcarinaCalm && isOcarina ? 0.35 : 1.0;
+      e.y0 = kY0_ * ke * fastPow(261.6 / fw, kY0Exp_) * brightness_ * 1e-3 * (1 + 0.3 * wander_ * wScale * w2b_) *
+             (1 - kKickY_ * (kOcarinaCalm && isOcarina ? 0.35 : 1.0) * regKick_) * std::exp(-kGeoY_ * geo);
+      // Piccolo middle-octave purity (PJ_PICC_PURE=1, OrchestraReview Flute/Clarinet #9): centre the
+      // jet gently on E6..B6 (MIDI 88..95) so E6 keeps a pure fundamental (centroid <= 1.6*f0); 0: prior.
+      static const bool kPiccPure = knob("PJ_PICC_PURE", 1) > 0;
+      if (kPiccPure && std::strcmp(inst_.name, "piccolo") == 0 && note_ >= 88 && note_ <= 95) e.y0 *= 0.78;
+      // Flute low-register H2/H3 balance & full-compass dynamic jet swing (PJ_FLUTE_LOWH3=1,
+      // PJ_FLUTE_JET_DYN=1; OrchestraReview Flute/Clarinet #3 & #4): ease low-octave y0 out of the
+      // H3 null and scale jet swing monotonically with dynamics across all registers of transverse
+      // flutes and piccolo (1.0 at mf dyn=0.5, 0.72 at pp, 1.42 at ff) so v100/v115/v127 stay distinct.
       e.agcSwing = 1.0;
       static const bool kLowH3 = knob("PJ_FLUTE_LOWH3", 1) > 0;
-      if (kLowH3 && inst_.kind == Kind::kFlute && (!std::strcmp(inst_.name, "flute") || !std::strcmp(inst_.name, "flute-c"))) {
-        const double lowReg = std::clamp((523.25 - fw) / 261.6, 0.0, 1.0);
-        if (lowReg > 0) {
-          e.y0 *= 1.0 - 0.28 * lowReg;
-          e.agcSwing = 1.0 + lowReg * (0.35 + 0.55 * (dyn - 0.5));
+      static const bool kJetDyn = knob("PJ_FLUTE_JET_DYN", 1) > 0;
+      if (inst_.kind == Kind::kFlute && !pipes_) {
+        if (kJetDyn) e.agcSwing = std::clamp(1.0 + 0.26 * (dyn - 0.5) + 0.50 * std::max(0.0, dyn - 0.5), 0.90, 1.40);
+        if (kLowH3 && (!std::strcmp(inst_.name, "flute") || !std::strcmp(inst_.name, "flute-c"))) {
+          const double lowReg = std::clamp((523.25 - fw) / 261.6, 0.0, 1.0);
+          if (lowReg > 0) {
+            e.y0 *= 1.0 - 0.28 * lowReg;
+            e.agcSwing = std::max(e.agcSwing, 1.0 + lowReg * (0.35 + 0.55 * (dyn - 0.5)));
+          }
         }
       }
       // Duct & edge flute breath colour (PJ_DUCT_COLOUR=1, OrchestraReview Saxophones/Flutes #1):
@@ -998,8 +1034,18 @@ void Player::render(float* out, int n) {
       static const bool kDuctCol = knob("PJ_DUCT_COLOUR", 1) > 0;
       if (kDuctCol && (inst_.kind == Kind::kDuct || inst_.kind == Kind::kEndBlown) && !bottles_)
         e.breathColour = std::clamp(2.0 * (dyn - 0.5), -1.0, 1.0);
-      e.noise = breath_ * noiseCtl_ * inst_.noise * (0.4 + 1.7 * air) * (mura > 0 ? fastPow(10.0, mura / 20) : 1.0);
+      // Nai pan-flute chromatic accidental tilt colour (PJ_NAI_TILT_COLOR=1, OrchestraReview
+      // Saxophones/Flutes #7): tilted chromatic pipes sound darker and ~2.5 dB softer than open pipes.
+      static const bool kNaiTilt = knob("PJ_NAI_TILT_COLOR", 1) > 0;
+      if (kNaiTilt && pipes_ && !bottles_ && tilted_)
+        e.breathColour = std::max(-1.0, e.breathColour - 0.55);
+      // Shakuhachi velocity-scaled muraiki breath noise (PJ_SHAKU_MURAIKI=1, OrchestraReview
+      // Saxophones/Flutes #6): scales edge/breath hiss from 0.55x at pp to 2.4x at ff (~-30..-18 dB).
+      static const bool kShakuMura = knob("PJ_SHAKU_MURAIKI", 1) > 0;
+      const double shakuNoise = (kShakuMura && shaku_) ? fastPow(2.2, 2.0 * (dyn - 0.5)) : 1.0;
+      e.noise = breath_ * noiseCtl_ * inst_.noise * (0.4 + 1.7 * air) * shakuNoise * (mura > 0 ? fastPow(10.0, mura / 20) : 1.0);
       if (blowing_) lungTarget = 0.8 * f * std::exp(kDynP_ * (dyn - 0.5)) * pressTrim[en] * kP_ * pressScale_ * (1 + kKickP_ * regKick_);
+      if (kNaiTilt && pipes_ && !bottles_ && tilted_) lungTarget *= 0.85;
       // (PJ_FLUTE_WHISTLE, OrchestraReview Flute/Clarinet #13: 1 forces contemporary whistle-tone
       // voicing on transverse flutes — low jet speed, centred pure fundamental, gentle air halo;
       // 0: normal flute bit-for-bit.)
@@ -1022,15 +1068,16 @@ void Player::render(float* out, int n) {
         const double lo = noteFrequency(inst_.lo), hi = noteFrequency(inst_.hi);
         const double u = std::clamp(std::log(fw / lo) / std::log(hi / lo), 0.0, 1.0);
         const double p0 = j.press * fastPow(j.pressHi / j.press, u);
-        e.y0 = j.y0 + 0.1e-3 * (brightness_ - 1) * (1 + 0.3 * wander_ * w2b_);
+        e.y0 = j.y0 + 0.1e-3 * (brightness_ - 1) * (1 + 0.3 * wander_ * wScale * w2b_);
         // The top notes: ocarina players tuck the chin (head down) to steady
         // the hard breath and cut the wind noise: half the breath noise in the
         // top sixth of the range.
         e.noise *= 1 - 0.5 * std::clamp((u - 0.83) / 0.17, 0.0, 1.0);
         // The breath tunes by ear on the note (the ear's correction), the
         // roll (pitch bend) blows harder or softer.
-        lungTarget = blowing_ ? p0 * coverTrim[en] * glideCover(en, dyn) * trillLip_ * std::exp(kDuctDynP_ * (dyn - 0.5) + 0.4 * roll_) *
-                                    pressScale_ * (1 + 0.5 * kKickP_ * regKick_) *
+        const double ductRollK = (kFluteBend && roll_ != 0) ? 0.50 : 0.4;
+        lungTarget = blowing_ ? p0 * coverTrim[en] * glideCover(en, dyn) * trillLip_ * std::exp(kDuctDynP_ * (dyn - 0.5) + ductRollK * roll_) *
+                                    pressScale_ * (1 + 0.5 * kKickP_ * (kOcarinaCalm && isOcarina ? 0.35 : 1.0) * regKick_) *
                                     (sinceSlur_ < 2 ? std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_)) : 1.0)
                               : 0;
       }
@@ -1066,9 +1113,9 @@ void Player::render(float* out, int n) {
     // OrchestraReview Flute #5). Excluded: Baroque flute, recorders, whistles, ocarina, shakuhachi,
     // pan flutes. Respects vibOut() (PJ_VIB=0) and blooms smoothly via vib_.env(). 0: old.)
     static const double kFluteNatVib = knob("PJ_FLUTE_NAT_VIB", 1.0);
-    const bool boehm = !pipes_ && !flattBy_ && !shaku_;
+    const bool boehm = inst_.kind == Kind::kFlute && !pipes_ && !flattBy_ && !shaku_;
     const double natBase = pieceEra() == 1 ? 0.02 : pieceEra() == 2 ? 0.06 : 0.10;
-    const double natVib = boehm && kFluteNatVib > 0 ? vibOut() * (kFluteNatVib * natBase) * vib_.depthMul * vib_.env() : 0.0;
+    const double natVib = boehm && kFluteNatVib > 0 && wander_ > 0 ? vibOut() * (kFluteNatVib * natBase) * vib_.depthMul * vib_.env() : 0.0;
     const double vib = std::max(vibratoDepth(), natVib);
     // Accented attack: a short pressure overshoot.
     double accent = 1 + 0.25 * velAccent_ * std::exp(-sinceOn_ / 0.04);
@@ -1213,7 +1260,12 @@ void Player::render(float* out, int n) {
           static const double kBfA4 = knob("PJ_BAROQUE_FLUTE_A4", 0.0);
           if (kBfA4 > 350.0 && kBfA4 < 500.0) bfC += 1200.0 * std::log2(kBfA4 / 440.0);
         }
-        listen(out + i, m, ear_ && (!fl || flattNear_ < 0.05) ? earCorr_ : none, earCents_ + ownCents[note_] + leadC + bfC, earClock_, flute_.duct() ? 150 : 116,
+        // Pitch-wheel target offset so Player's ear follows the bend instead of undoing it (PJ_FLUTE_BEND=1).
+        static const bool kFluteBend = knob("PJ_FLUTE_BEND", 1) > 0;
+        const double bendC = kFluteBend
+                                 ? (shaku_ ? (roll_ < 0 ? 150.0 : 60.0) * roll_ : (pipes_ ? 80.0 : 50.0) * roll_)
+                                 : 0.0;
+        listen(out + i, m, ear_ && (!fl || flattNear_ < 0.05) ? earCorr_ : none, earCents_ + ownCents[note_] + leadC + bfC + bendC, earClock_, flute_.duct() ? 150 : 116,
                kTrillTune_);
         if (shading && earCorr_ < was) earCorr_ = was;
         // (and a soft note's flatness, to PJ_REC_FLAT_OK cents, left as it is: a recorder's piano sits a little low,

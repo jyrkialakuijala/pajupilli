@@ -17,7 +17,8 @@ SlideMeans slideMeans(const char* nm, bool wind, bool circuit) {
   if (is("violin") || is("viola") || is("cello") || is("strings") || is("slow-strings") || is("fretless-bass")) m.up = m.down = 200;
   else if (is("choir") || is("voice-oohs")) m.up = m.down = 200;
   else if (is("koto")) { m.up = knob("PJ_KOTO_WHEEL_HOLD", 1) > 0 ? 200 : 100; m.down = 100; }
-  else if (is("fiddle") || is("shamisen") || is("banjo")) m.up = m.down = 100;
+  else if (is("shamisen") || is("banjo")) m.up = m.down = knob("PJ_MODAL_WHEEL200", 1) > 0 ? 200 : 100;
+  else if (is("fiddle")) m.up = m.down = 100;
   else if (is("sitar")) m.up = 500;        // (the meend: only pulled, only up)
   else if (is("steel-guitar")) m.up = 200;
   else if (circuit) m.up = m.down = 200;

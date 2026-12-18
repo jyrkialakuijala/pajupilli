@@ -533,6 +533,7 @@ void HarpPlayer::render(float* out, int n) {
     for (size_t j = 0; j < due_.size();) {
       if (due_[j].at <= now_) {
         h.pluck(due_[j].string, due_[j].p);
+        if (Harp::hasDiscs(due_[j].string)) lastStr_ = due_[j].string;
         if (verbose_) {
           static const char* const kNames[7] = {"C", "D", "E", "F", "G", "A", "B"};
           const int st = due_[j].string, pos = Harp::hasDiscs(st) ? h.pedalOf(st % 7) : 0;
@@ -576,6 +577,17 @@ void HarpPlayer::render(float* out, int n) {
         endDamped_ = true;
         dampStrings(Harp::kStrings, 60, 1e-9);
       }
+    }
+    // Pedal glissando via pitch wheel on the most recently plucked ringing string (PJ_HARP_PEDAL_GLISS=1).
+    static const bool kPedalGliss = knob("PJ_HARP_PEDAL_GLISS", 1) > 0;
+    if (kPedalGliss) {
+      if (lastStr_ >= 0 && Harp::hasDiscs(lastStr_)) {
+        if (std::fabs(roll_) > 0.25 && h.energy(lastStr_) > 1e-6)
+          h.glidePedal(lastStr_, std::clamp(std::round(roll_ * 2.0), -1.0, 1.0));
+        else if (std::fabs(roll_) < 0.1)
+          h.glidePedal(lastStr_, 0.0);
+      }
+      h.stepGlides(m / fs_);
     }
     m_.process(out + i, m);
     static const int kDbg = int(knob("PJ_HARP_ENERGY", -1));

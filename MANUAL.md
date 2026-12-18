@@ -3313,7 +3313,12 @@ open 16′ and 32′ flues (~215 ms to -3 dB at C2) and the 16′ and 32′ reed
 2026-12-17, heard "good"), a long contrapuntal one (built up phrase by phrase); the
 sections are the tempo's changes and the general pauses (each a little more than the last, a clearly
 slower one less). Each division keeps its own stops (no couplers but the grand chœur's), so each line
-has its own colour. The pedal is detached in the Baroque styles (a quarter of each note given to
+has its own colour; but at ff and fff the manuals are coupled (Koppeln, `PJ_ORGAN_KOPPEL`, 1; 0: none, as before
+2026-12-18; the owner: "using organ without the koppels is conservative in volume and expression"): a manual the
+hands play takes the other two manuals' pipes on its keys too (Pos/HW and SW/HW on the Hauptwerk; HW/SW and Pos/SW
+on the swell; HW/Pos and SW/Pos on the Positiv), each drawn at the level, so a chord sounds 3x the pipes, and at fff
+the Hauptwerk to the Pedal (HW/Ped) as well. Only a manual no line plays is coupled in (one with its own line would
+lose its colour). BWV 541 from bar 28 (ff): +2.4 LU on the large organ, +1.7 on Janakkala. The pedal is detached in the Baroque styles (a quarter of each note given to
 silence, 60-180 ms, more before a strong beat), held in the romantic ones. But a pedal note always
 sounds its big pipes' speech and 0.1 s more (~0.26 s at 16′ D; written shorter, all of it but 25 ms):
 a cold 16′ Principal's fundamental reaches −10 dB only after ~140 ms and −6 dB after ~200 ms, so a
@@ -5521,7 +5526,9 @@ waits for 10 s again, never longer. While playing it prints the bar and the time
 bad moment can be named (`PJ_PLAY_TICK`, s; 0 for none); writing a file, its progress says the same of
 the place rendered (`rendering 40 % (bar 5, 0:11)`). The bar is the score's: the song's clock (the
 articulation's and the director's timing in it) mapped to the file's ticks by its events, counted through
-its time signatures, an upbeat written as its own shorter first bar numbered 0. A file is scaled to
+its time signatures, an upbeat written as its own shorter first bar numbered 0. An organ's registration changes are printed as
+they come, at their bar and time: the stops put in (`+`) and taken off (`-`), and the registration in force
+where the playing starts, whole (`bar 12, 0:24  organ: + subbass16; - principalbass16, posaune16`). A file is scaled to
 its peak, a stream passes a soft knee over 0.9. Schubert's piano (8 min) renders at about
 3× real time. The parts render side by side on up to 16 threads (`PJ_PLAY_THREADS`; the synth
 circuits together, as they share a board) and mix in their usual order, so the result is the

@@ -1758,7 +1758,8 @@ def cfloat(v):
 
 def emit(write=True):
     """Rewrites src/slur_data.h from the json; write=False: only returns its text."""
-    out = ['// Written by tools/slurs.py emit from tools/slurs/*.json: do not edit (src/slurs.h).',
+    out = ['#pragma once',
+           '// Written by tools/slurs.py emit from tools/slurs/*.json: do not edit (src/slurs.h).',
            '// {instrument, the key left (-1: the general way), interval, dynamics, the speed (s the',
            '//  note left had sounded: 0.6 settled, 0.1 only just spoken; 0: a trill\'s own way, the key',
            '//  its lower note, the interval up),',

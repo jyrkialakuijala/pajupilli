@@ -14,8 +14,8 @@ constexpr GmLevel kGmLevels[] = {
     {"electric-piano-2", -5.5f},  // GM 6 Electric Piano 2
     {"harpsichord", -0.0f},  // GM 7 Harpsichord
     {"clavi", -1.4f},  // GM 8 Clavi
-    {"clavi-late", -0.9f},  // (by hand 2026-12-03: the clavi's, and back to its own place against it, src/levels_data.h's,
-    {"clavi-early", 2.0f},  // (by hand) which its key and velocity rows' strokes left (late 0.5, early 3.4 dB under; PJ_LINES=0))
+    {"clavi-late", -0.9f},  // (by hand 2026-12-03: the clavi's, and back to its own place against it, src/levels_data.h's, which its key and velocity rows' strokes left: 0.5 dB under; PJ_LINES=0)
+    {"clavi-early", 2.0f},  // (by hand 2026-12-03, as clavi-late above: the clavi's, and back to its own place against it, which its rows' strokes left 3.4 dB under; PJ_LINES=0)
     {"celesta", -4.5f},  // GM 9 Celesta
     {"glockenspiel", -4.8f},  // GM 10 Glockenspiel
     {"music-box", -4.6f},  // GM 11 Music Box

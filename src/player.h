@@ -25,6 +25,7 @@ class Player : public WindPlayer {
   void render(float* out, int n) override;
   void seed(unsigned s) override;
   void direct(const Cue& c) override;
+  double bendCents() const override;
 
  private:
   // (kGu, kKu: the back of the tongue, "ga", "ka": a fast run's second syllable; kLu: the tip

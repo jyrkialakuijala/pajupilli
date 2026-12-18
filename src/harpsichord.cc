@@ -87,9 +87,13 @@ PianoDesign harpsichordDesign() {
       // interval from the tonic a ratio of small numbers, every octave
       // alike, the tonic itself where equal temperament has it), or equal.
       const int step = ((midi - tonic) % 12 + 12) % 12;
+      // Track ensemble concertPitch() on historical temperaments too (PJ_HPSI_CONCERT_PITCH=1,
+      // OrchestraReview Keyboards #2 / Together #7; at A=440 this factor is 1.0 bit-for-bit; 0 restores prior).
+      static const bool kHpsiPitch = knob("PJ_HPSI_CONCERT_PITCH", 1) > 0;
+      const double pitchScale = kHpsiPitch ? concertPitch() / 440.0 : 1.0;
       const double tuned = tunedToMaqam() ? a4 / 440 * tunedHz(midi)
                            : just       ? a4 * (concertPitch() / 440) * std::exp2((midi - step - 69) / 12.0) * kJust[step]
-                                        : a4 * std::exp2((midi - 69 + temperamentCentsOf(temper, midi) / 100) / 12.0);
+                                        : a4 * pitchScale * std::exp2((midi - 69 + temperamentCentsOf(temper, midi) / 100) / 12.0);
       double unison = 1;
       if (c == 1 && kUnison > 0) {
         Rng r(streamSeed(Stream::kHpsiUnison, uint32_t(midi)));

@@ -8,9 +8,12 @@
 #include <cstdlib>
 #include <string>
 #include <cstring>
+#include <map>
+#include <utility>
 #include <mutex>
 
 #include "knob.h"
+#include "rng.h"
 #include "plate.h"
 #include "detune.h"
 #include "vmath.h"
@@ -100,7 +103,9 @@ double speakingHz(FreeReed r, double fs, double supply) {
 // ~1 Hz.
 struct TuneTable {
   double r[121] = {};
-  void build(double fs, bool bandoneon) {
+  // Returns how many reeds did not speak in the tuner's window (their ratio left as it was: not to be kept on disk).
+  int build(double fs, bool bandoneon) {
+    int failed = 0;
     for (int m = 12; m <= 120; ++m) {
       const double hz = 440 * std::exp2((m - 69) / 12.0);
       FreeReed reed;
@@ -113,11 +118,18 @@ struct TuneTable {
       static const double kTuneP = knob("PJ_ACC_TUNEPA", 800);  // (also the ear's, AccordionModel)
       for (int it = 0; it < 2; ++it) {
         const double got = speakingHz(reed, fs, bandoneon ? 1000 : kTuneP);
-        if (got > 0) ratio *= hz / got;
+        if (got > 0) {
+          ratio *= hz / got;
+        } else if (it == 1) {
+          ++failed;
+          std::fprintf(stderr, "accordion: the %s reed of key %d (%.1f Hz) did not speak at the tuner's %g Pa, left untuned\n",
+                       bandoneon ? "bandoneon's" : "accordion's", m, hz, bandoneon ? 1000 : kTuneP);
+        }
         reed.tune(ratio);
       }
       r[m] = ratio;
     }
+    return failed;
   }
   double at(double hz) const {
     const double m = std::clamp(69 + 12 * std::log2(hz / 440), 12.0, 119.999);
@@ -127,24 +139,25 @@ struct TuneTable {
 };
 
 const TuneTable& tuneTable(double fs, bool bandoneon) {
-  static TuneTable t[2];
-  static std::once_flag once[2];
-  std::call_once(once[bandoneon], [&] {
-    // (kept for the next run, src/plate.h's build cache: the table is 109 reeds each blown and timed twice, 0.6-0.9 s
-    // of every start; keyed on this binary, the rate and every knob set)
-    char head[64];
-    std::snprintf(head, sizeof head, "%a %d\n", fs, int(bandoneon));
-    const std::string key = head + knobsKey();
-    std::string blob;
-    TuneTable& tt = t[bandoneon];
-    if (loadBuildCache("accordiontune", key, &blob) && blob.size() == sizeof tt.r) {
-      std::memcpy(tt.r, blob.data(), sizeof tt.r);
-    } else {
-      t[bandoneon].build(fs, bandoneon);
-      storeBuildCache("accordiontune", key, std::string(reinterpret_cast<const char*>(tt.r), sizeof tt.r));
-    }
-  });
-  return t[bandoneon];
+  // (one table for each rate and kind, as the disk cache's key has it: a second rate in the same process builds its own)
+  static std::mutex mu;
+  static std::map<std::pair<double, bool>, TuneTable> tables;
+  std::lock_guard<std::mutex> lock(mu);
+  const auto at = tables.find({fs, bandoneon});
+  if (at != tables.end()) return at->second;
+  TuneTable& tt = tables[{fs, bandoneon}];
+  // (kept for the next run, src/plate.h's build cache: the table is 109 reeds each blown and timed twice, 0.6-0.9 s
+  // of every start; keyed on this binary, the rate and every knob set)
+  char head[64];
+  std::snprintf(head, sizeof head, "%a %d\n", fs, int(bandoneon));
+  const std::string key = head + knobsKey();
+  std::string blob;
+  if (loadBuildCache("accordiontune", key, &blob) && blob.size() == sizeof tt.r) {
+    std::memcpy(tt.r, blob.data(), sizeof tt.r);
+  } else if (tt.build(fs, bandoneon) == 0) {  // (a table with a reed that did not speak is not kept: measured again next run)
+    storeBuildCache("accordiontune", key, std::string(reinterpret_cast<const char*>(tt.r), sizeof tt.r));
+  }
+  return tt;
 }
 
 std::string& nextRegister() {
@@ -153,15 +166,19 @@ std::string& nextRegister() {
 }
 
 // Stradella left hand (OrchestraReview Keyboards #12):
-// PJ_ACC_STRADELLA=auto (default, 1): engages on accordion oom-pah accompaniment (bass < C3 + chords in C3..E4),
-// PJ_ACC_STRADELLA=1 (2): always active for bass < C3 and chords < C4,
-// PJ_ACC_STRADELLA=0 (0): off, plain 16'+8' bass as before.
+// PJ_ACC_STRADELLA unset, empty or "auto" (mode 1): engages on accordion oom-pah accompaniment (bass < C3 + chords
+// in C3..E4),
+// PJ_ACC_STRADELLA="1", "on", "true" or "always" (mode 2): always active for bass < C3 and chords < C4,
+// PJ_ACC_STRADELLA="0", "off" or "false" (mode 0): off, plain 16'+8' bass as before.
+// Any other value: a warning, and auto.
 int stradellaMode() {
   static const int mode = [] {
     const char* e = std::getenv("PJ_ACC_STRADELLA");
     if (!e || !*e || std::strcmp(e, "auto") == 0) return 1;
     if (std::strcmp(e, "0") == 0 || std::strcmp(e, "off") == 0 || std::strcmp(e, "false") == 0) return 0;
-    return 2;
+    if (std::strcmp(e, "1") == 0 || std::strcmp(e, "on") == 0 || std::strcmp(e, "true") == 0 || std::strcmp(e, "always") == 0) return 2;
+    std::fprintf(stderr, "PJ_ACC_STRADELLA=%s not understood (auto, 0/off/false, 1/on/true/always): auto\n", e);
+    return 1;
   }();
   return mode;
 }
@@ -184,7 +201,9 @@ AccordionModel::AccordionModel(const Instrument& inst)
     const std::string reg = env ? env : nextRegister();
     dry_ = !bandoneon_ && reg == "dry";
   }
-  Rng rng(0x5eed1234u);
+  // (PJ_ACC_STREAMSEED=1, OrchestraReview Round 2 #8: route reed scatter through streamSeed; 0: bare 0x5eed1234u)
+  static const bool kAccSeed = knob("PJ_ACC_STREAMSEED", 1) > 0;
+  Rng rng(kAccSeed ? streamSeed(Stream::kAccordionReed) : uint64_t(0x5eed1234u));
   auto urand = [&rng] { return rng.sym(); };
   // The octave pairs (the bandoneón's 8' + 4', the accordion's bass 16' + 8', its dry 8' + 4') tuned as built, by
   // ear: the table's ratio is a nominal reed's, and each tongue's own set and clearance (the scatter below) moved
@@ -210,7 +229,7 @@ AccordionModel::AccordionModel(const Instrument& inst)
     if (earFs[kind] != fs2_) earKept[kind].clear(), earFs[kind] = fs2_;
   }
   // (and kept for the next run, src/plate.h's build cache: the bandoneon's pairs took 0.4 s of every start)
-  bool earNew = false;
+  bool earNew = false, earFailed = false;
   std::string earKey;
   if (ear) {
     char head[64];
@@ -289,6 +308,10 @@ AccordionModel::AccordionModel(const Instrument& inst)
           if (kept[at] == 0) {
             const double got = speakingHz(r, fs2_, tuneP);
             kept[at] = got > 0 ? r.ratio() * want / got : r.ratio();
+            if (got <= 0) {  // (not kept on disk as if it were tuned: measured again next run)
+              earFailed = true;
+              std::fprintf(stderr, "accordion: a reed of key %d (%.1f Hz) did not speak for the tuner's ear, left at the table's pitch\n", m, hzR);
+            }
             earNew = true;
           }
           r.tune(kept[at]);
@@ -299,7 +322,7 @@ AccordionModel::AccordionModel(const Instrument& inst)
       }
     k.pan = m < 48 && !bandoneon_ ? -0.5f : bandoneon_ ? float(std::clamp((m - 66) / 30.0, -0.5, 0.5)) : 0.3f;
   }
-  if (earNew) {
+  if (earNew && !earFailed) {
     BlobOut o;
     o.put(earKept[kind]);
     storeBuildCache("accordionear", earKey, o.s);
@@ -623,7 +646,7 @@ float AccordionModel::sample() {
     // OrchestraReview Keyboards #4): at pp the barely-lifted valve softens highs, at ff it stands wide open
     // so energy above 2.5 kHz rises monotonically with pressure instead of darkening; 0: static block/grille.
     static const bool kBrightP = knob("PJ_ACC_BRIGHT_P", 1) > 0;
-    const double uP = std::clamp((std::fabs(pb_) - 180.0) / 2100.0, 0.0, 1.0);
+    const double uP = std::clamp((std::max(std::fabs(pb_), 0.70 * armP_) - 180.0) / 2100.0, 0.0, 1.0);
     if (bandoneon_) {
       const double aBlk = kBrightP ? 1 - std::exp(-2 * M_PI * (280.0 * fastPow(1350.0 / 280.0, uP)) / fs2_) : aBlock_;
       block_ += aBlk * (y - block_);
@@ -697,7 +720,7 @@ double AccordionPlayer::pressure(int velocity) const {
   // (PJ_ACC_DYN_WIDE=1: 130..2405 Pa gives >= 18 dB dynamic range from v30 to v127 while keeping mf near
   // ~750-850 Pa; 0: 220..2200 Pa, ~11-12 dB range as before.)
   static const bool kWide = knob("PJ_ACC_DYN_WIDE", 1) > 0;
-  return kWide ? 130 * fastPow(18.5, v) : 220 * fastPow(10.0, v);
+  return kWide ? 145 * fastPow(16.6, v) : 220 * fastPow(10.0, v);
 }
 
 bool AccordionPlayer::voicesKeys() const {
@@ -747,7 +770,10 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
   for (int k = 0; k < 128; ++k)
     if (k != (midi & 127) && down_[k]) top = k;
   const int before = kLast || (midi >= top && !chord) ? 0 : vel_;
-  if (!down_[midi & 127] && !sustained_[midi & 127]) ++held_;
+  // (a key struck again while it is still down, or kept by the pedal: its first press is let go below, without a
+  // knock, before the new one, so that the Stradella buttons' hold counts and the manual key follow one press)
+  const bool again = down_[midi & 127] || sustained_[midi & 127];
+  if (!again) ++held_;
   down_[midi & 127] = true;
   sustained_[midi & 127] = false;
   keyVel_[midi & 127] = velocity;
@@ -755,7 +781,22 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
     vel_ = velocity;
     // The arm: a harder key, a quicker push (the bandoneón's marcato quicker still).
     const double v = std::clamp(velocity / 127.0, 0.0, 1.0);
-    m_.setArm(pressure(velocity), (bandoneon_ ? 0.03 : 0.045) * (1 - 0.8 * v) + 0.003);
+    // Bandoneon ff immediate marcato pre-load (PJ_BN_FF_MARCATO=1, OrchestraReview Keyboards #5):
+    // on strong attacks (vel >= 100) outside tango chord drags, give the bellows a brief 40 ms 1.45x
+    // arm push so C6/A4 at v127 reaches -3 dB under 60 ms instead of swelling over 400 ms; 0 restores prior.
+    static const bool kBnMarc = knob("PJ_BN_FF_MARCATO", 1) > 0;
+    if (bandoneon_ && kBnMarc && velocity >= 100 && !tangoPiece() && dragLeft_ <= 0) {
+      const double u = std::clamp((velocity - 99.0) / 28.0, 0.0, 1.0);
+      armX_ = 1.0 + 0.45 * u;
+      marcatoAt_ = now_;
+      marcatoIn_ = 0.04;
+      marcatoTau_ = 0.03;
+      marcatoP_ = 1.0;
+      marcatoOff_ = -1;
+      m_.setArm(pressure(velocity) * armX_, 0.002);
+    } else {
+      m_.setArm(pressure(velocity), (bandoneon_ ? 0.03 : 0.045) * (1 - 0.8 * v) + 0.003);
+    }
     static const double kBodyHold = knob("PJ_VELBODY_HOLD", 0.04);
     bodyIn_ = nextBody_ > 0 && nextBody_ < velocity ? kBodyHold + (bandoneon_ ? 0.03 : 0.045) * (1 - 0.8 * v) : -1;
     bodyVel_ = nextBody_;
@@ -831,6 +872,14 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
       }
     }
   }
+  if (again) {
+    if (keyMode_[mk] == 1) {
+      m_.releaseStradella(midi, true, true);
+    } else {
+      m_.release(midi, true);
+      if (keyMode_[mk] == 2) m_.releaseStradella(midi, false, true);
+    }
+  }
   keyMode_[mk] = mode;
   if (mode == 1) {
     m_.pressStradella(midi, velocity, true);
@@ -847,6 +896,7 @@ void AccordionPlayer::noteOff(int midi) {
   const int mk = midi & 127;
   if (!down_[mk]) return;
   down_[mk] = false;
+  marcatoKeys_[mk] = false;  // (let go by the file: the marcato's timer no longer cuts a later note on this key)
   static const bool kHold = knob("PJ_ACC_HOLD", 1) > 0;
   if (kHold && hold_) {
     sustained_[mk] = true;
@@ -866,7 +916,7 @@ void AccordionPlayer::noteOff(int midi) {
     lastOff_ = now_;
     m_.setArm(0, 0.06);  // the arm rests
     armX_ = 1;
-    marcatoIn_ = dragLeft_ = -1;
+    marcatoIn_ = dragLeft_ = marcatoOff_ = -1;
   } else {
     easeArm();
   }
@@ -895,7 +945,7 @@ void AccordionPlayer::setHold(bool h) {
     lastOff_ = now_;
     m_.setArm(0, 0.06);
     armX_ = 1;
-    marcatoIn_ = dragLeft_ = -1;
+    marcatoIn_ = dragLeft_ = marcatoOff_ = -1;
   } else {
     easeArm();
   }

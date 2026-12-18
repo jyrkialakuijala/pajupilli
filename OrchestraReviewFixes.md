@@ -1147,3 +1147,365 @@ All 16 items below are verified quantitatively in Python (Hertz-contact ODEs, bi
 
 16. **Berlin Philharmonie Vineyard Hall Variant (`-room vineyard`, `PJ_CONCERT_VINEYARD=1`) — `src/room.cc`:**
     - Adds `-room vineyard` (and `PJ_CONCERT_VINEYARD=1` on `concert`) with `18 000 m³` / `T20 = 2.0 s` and low lateral terrace-wall reflections (`17.5 m` terrace span, arriving `+25..+43 ms` after direct sound right inside the 30–60 ms lateral-envelopment window).
+
+---
+
+## Batches 38–41 — Winds/Reeds, Brass/Strings/Bass, Percussion/World & Ensemble Direction (2026-12-17)
+
+### Batch 38 — Woodwinds, Flutes & World Reeds Expressive Control (*Saxophones/Flutes* #4/#5; *World* #3, p.2528)
+
+1. **CC1 Mod-Wheel Flutter / Growl Dispatch for Winds (`PJ_WIND_CC1_FLUTTER=1`) — `src/midifile.cc`:**
+   - Forwards MIDI CC1 to `Performer::setFlutter` on `shakuhachi` (*tamane* / *koro-koro*), `sax` family (growl/flutter), and `flute`/`piccolo` (flutter-tongue), rather than limiting CC1 flutter dispatch to harmonica/timpani/electric pianos/tonewheel (`0` restores prior dispatch).
+
+2. **Irish Tin Whistle Traditional Long-Note Rolls (`PJ_WHISTLE_ROLL=1`) — `src/player.h`, `src/player.cc`:**
+   - On sustained whistle notes (`>= 0.30 s`) in reel/jig/folk style (`cuts_` enabled, non-shakuhachi), executes a traditional Irish long roll mid-note: a brief `22 ms` upper cut followed by a `22 ms` lower finger strike/tap (`2` forces every eligible note, `0` disables).
+
+3. **Shehnai Velocity Timbre Brightness (`PJ_SHEHNAI_BRIGHT=1`) — `src/reedplayer.cc`:**
+   - Enables conical-bore soft-lip damping below mezzo-forte (`kColSoft_ = 4.0`, `kColComp_ = 0.15`, matching `PJ_SAX_COLOUR` physics) on `shehnai` so soft notes warm and veil while loud notes stay piercing and bright instead of acting like a flat fader (`dyn = 0.5` unchanged; `0` restores prior).
+
+4. **Bagpipe Chanter High-A5 Radiation Level Balance (`PJ_BAGPIPE_HIA=1`) — `src/reedplayer.cc`:**
+   - Adds a smooth radiation trim (`+4.0 dB` on G#5 / `+7.5 dB` on high A5, ramped over `voiceGain_`) on the Highland bagpipe chanter so high A5 stands within `±2 dB` of E5 instead of dropping `-9..10 dB` (`0` restores prior).
+
+### Batch 39 — Brass Attacks, Section Bass Phase Coherence & Upright Ballad Consistency (*Brass* #2; *Cello/Bass* #1; *Guitars* p.2080–2082)
+
+5. **Solo Horn Quick-Tongued Quiet Bore Restart (`PJ_BRASS_QUIET_HORN=4`) — `src/hornplayer.cc`:**
+   - Enables the `4 ms` sample-by-sample bore standing-wave fade during the tongue seal on solo `horn` family quick tongued notes (`< 1.0 s` after rest), matching the trombone's `PJ_BRASS_QUIET_TROMBONE` so rapid chromatic passages (`C#4-D4-Eb4` with 50 ms gaps) do not lock onto a flat partial (`0` restores prior).
+
+6. **String Section Contrabass Low-Band Stereo Correlation (`PJ_STRSECT_BASS_SEAT=1`) — `src/stringsect.cc`:**
+   - Seats the 3 section contrabasses centre-right behind the cellos (`x = +0.90, +1.35, +1.80 m`) instead of `x = +4.7..+5.6 m` outside the `±1 m` mic pair (where `Δr = 1.73 m = λ/2` at 99 Hz put 30–120 Hz into `-0.48` mean / `-1.00` min anti-phase); restores `+0.46` mean 30–120 Hz correlation and `-1.52 dB` mono-vs-stereo sum while keeping right-side imaging (`0` restores prior).
+
+7. **Upright Double Bass Ballad Slap Restraint (`PJ_BASS_BALLAD_NOSLAP=1`) — `src/bassinst.cc`:**
+   - Suppresses `planBassSlaps` when `balladPiece()` is active so lyrical jazz ballads (even stored at double-time BPM) do not trigger rockabilly/swing fingerboard slaps (`0` restores prior).
+
+8. **Kick Selection Upright-vs-Electric Bass Consistency (`PJ_KICK_BASS_SYNC=1`) — `src/midifile.cc`:**
+   - Resolves bass programs 32–39 via `forProgram(p)` when populating `KickSetup`, so jazz files whose fretless/finger bass is reassigned to `double-bass` (`gJazzUpright`) report `uprightBass` to `chooseKick` and select the 16"/18" jazz kick instead of `"an electric bass: 20\""` (`0` restores raw GM check).
+
+### Batch 40 — Taiko Glide, Marimba Tube Coupling, TR-909 Kit & Timpani Seed Hygiene (*World* #10, p.2563; *Drums* #12; *Percussion* #12)
+
+9. **Taiko Hard-Stroke Tension-Modulation Pitch Glide (`PJ_TAIKO_GLIDE=1`) — `src/modalinst.cc`:**
+   - Recalibrates `kTaiko` `d.glideRef` (`3e-3f -> 1.15e-3f`) to the `v120` modal displacement (~0.81 mm) so fortissimo bachi `don` strokes start `~+50 c` sharp and settle over `~0.25 s` instead of `+7.5 c` (`0` restores `3e-3f`).
+
+10. **Marimba C4 Bar-Tube Doublet Steadiness (`PJ_MARIMBA_TUBE_EVEN=1`) — `src/bars.cc`:**
+    - Raises marimba resonator tube air damping `zetaAir` (`0.012 -> 0.022`) while preserving exact target `ringLoss` via `κ = sqrt(4 ζ_air (ζ_want - ζ_own))`, lowering `κ / (ζ_air - ζ_own)` from `0.965` (strong-coupling bifurcation) to `0.636` so C4 stays pitch-steady without a 4 Hz doublet (`0` restores `0.012`).
+
+11. **TR-909 Techno Drum Machine Kit & GS Program 26 (`-inst tr-909`, `PJ_TR909_KIT=1`) — `src/drummachine.h`, `src/drummachine.cc`, `src/bassinst.cc`, `src/drumkit.cc`, `src/kicklength.cc`, `src/midifile.cc`:**
+    - Adds `-inst tr-909` (`tr909Kit`, `PJ_KIT=tr909`/`techno`, GS Program 26) built on the drum-machine circuit engine with punchy shorter-decay 909 kicks (`62 Hz / 0.35 s / 5.5 kHz` click; `54 Hz / 0.65 s` low), brighter crispy snare (`tone 0.78, snappy 0.90`), tighter toms, and shimmering hats (`0.016 / 0.145 s`), plus fixes `program == 26` velocity passthrough (`0` routes program 26 to `analog-kit`).
+
+12. **Timpani Kettle Mode-Split Seed Hygiene (`PJ_TIMP_STREAMSEED=1`) — `src/streams.h`, `src/timpani.cc`:**
+    - Appends `Stream::kTimpaniHead = 277` to `src/streams.h` and routes `Kettle` `h.seed` through `streamSeed(Stream::kTimpaniHead, index)` instead of bare `61 + index` (`0` restores prior).
+
+### Batch 41 — Fast-Tempo Pocket, Unison Balance, Soul/Sequencer Guard & Tradition Pitch (*Drums* #9; *Together* #5/#7; *Electric* #4)
+
+13. **Fast-Tempo Jazz Bomb Beat-Phase Alignment (`PJ_POCKET_FAST_BOMB=1`) — `src/rideplan.cc`:**
+    - Computes circular-mean fractional beat phase `beatPhase0` of walking bass / quarter-note kicks (when concentration `R >= 0.70`, e.g., a 0.5 s lead-in = `1.667` beats at 200 bpm) and widens bass co-onset tolerance (`25 -> 40 ms`) so feathered quarters classify as `48/48` on-beat (`0 bombs`) while true off-beat bombs still fire (`0` restores raw grid).
+
+14. **Ensemble Unison & Octave-Doubled Line Equal Balance (`PJ_DIRECTOR_UNISON_EVEN=1`) — `src/volumeline.cc`, `src/director.cc`:**
+    - Gives non-foreground parts equal foreground status during unison/octave-doubled spans (same pitch class, co-onset within a quarter beat, e.g. Beethoven op. 18/1 opening) and removes the `-0.02` under-melody offset on doubled parts (`O(n log n)` lookup; `0` restores prior).
+
+15. **Soul/Gospel Hammond Organ & Short Step-Sequencer Style Guard (`PJ_DIRECTOR_SOUL_GUARD=1`) — `src/director.cc`:**
+    - Includes GM 19 Rock Organ (`prog 18`, guarded against drumless string/choral Baroque cantatas) in `hammond` so soul/gospel organ vamps read as `"Band"` (suppressing classical hairpins/echoes), and recognizes flat-velocity 8–15 step synth loops (`allSynth`, velocity spread `<= 4`) as `"Electronic"` (`0` restores prior).
+
+16. **Director Concert-Pitch Tradition Option (`PJ_PITCH_TRADITION=1|baroque|german`) — `src/midifile.cc`:**
+    - Opt-in (`0` default so A=440 tests remain bit-identical): when neither `-pitch` nor `PJ_PITCH` is set, sets Baroque readings to `A = 415 Hz` and conducted Classical/Romantic orchestral readings to `A = 443 Hz` before instrument calibration.
+
+
+## Batches 42–45 — Keyboards/Free-Reed Physics, Bowed-String Body/Fingering, Brass/Woodwind Precision, Drums Velocity Brightness, Vocal Onsets & Orchestral *Ansatz*
+
+### Batch 42 — Keyboards & Free Reeds Physics (*Keyboards* #1, #2, #5, #6; *Together* #7)
+
+1. **Bright-Piano / Upright / Honky-Tonk `v127` Monotone Bracketed Hammer Solver (`PJ_PIANO_HAMMER_SAFE=1`) — `src/piano.cc`:**
+   - Replaces the unguarded 12-step Newton loop in `Piano::hammer` (`b > 0 && k.nap > 0`) with a 22-iteration strictly monotone bracketed bisection in felt compression `x ∈ [0, b]` (matching the concert grand's `relaxMix` branch; relative residual `<= 1.5e-7`), eliminating `v124–127` Newton divergence / NaN silence on `bright-piano` (`G#2–E3`, `C4`) caused by the `h == 0` hysteresis kink (`0` restores the legacy Newton loop).
+
+2. **Grand & Upright Treble Bridge Mobility Evenness (`PJ_PIANO_TREBLE_EVEN=1`) — `src/piano.cc`:**
+   - Gently lifts treble bridge mobility `phi_` above `D#6` (MIDI `87`, up to `+2.5 dB` at `C8` on grand) and above `A6` (MIDI `93`, up to `+4.0 dB` at `C8` on upright/honky-tonk) so the top 2.5 octaves stay even within `12 dB` A-weighted (`0` restores prior).
+
+3. **Bandoneon `ff` Immediate Marcato Pre-Load (`PJ_BN_FF_MARCATO=1`) — `src/accordion.cc`:**
+   - On strong bandoneon attacks (`velocity >= 100`, outside tango chord drags), applies a crisp `40 ms` up-to-`1.45x` bellows arm pre-load (`armX_`, `marcatoIn_ = 0.04`, `marcatoTau_ = 0.03`, `0.002 s` arm ramp) so `C6`/`A4` at `v127` reaches `-3 dB` in `< 60 ms` instead of swelling over `400 ms` (`0` restores prior).
+
+4. **Harpsichord Historical Temperament Concert-Pitch Tracking (`PJ_HPSI_CONCERT_PITCH=1`) — `src/harpsichord.cc`:**
+   - Multiplies the default historical-temperament (Werckmeister III / unequal) harpsichord tuning by `concertPitch() / 440.0` so harpsichord tracks `-pitch 415` / `-pitch 443` / `PJ_PITCH_TRADITION=1` in tune with the ensemble (identically `1.0` at `A=440`; `0` restores prior).
+
+### Batch 43 — Bowed Strings Body, Vibrato & Fingering Precision (*Violin* #5, #7, #11; *Cello/Bass* #3)
+
+5. **Violin/Viola Upper Body-Bank Q Damping (`PJ_BODY_BANK_Q`) — `src/bass.cc`:**
+   - Lowers default upper body-bank `Q` from razor-sharp `35` (`-3.06 dB` drop at `±25 c`, causing 10–14 dB vibrato AM tremolo) to physically damped `20.0` on violin/viola (`-1.25 dB` at `±25 c`) and `26.0` on cello/bass (`-1.94 dB`) across solo init and `vary()` (`35` restores prior bit-for-bit).
+
+6. **Violin Open-E5 & Viola Eb3 Body-Mode Guard (`PJ_BODY_OPEN_GUARD=1`) — `src/bass.cc`:**
+   - In `Bass::bankSnap()`, forbids snapping strong bank modes within `±35 c` of violin open `E5` (`+700 c` re A440) or viola `Eb3`/`Eb4` (`-1800 c` / `-600 c`); in `Bass::violaIdeal()`, shifts target `B1-` from `303 Hz` (`-45.8 c` from Eb3's 2nd harmonic at `311.1 Hz`) to `294 Hz` (`-98.0 c` clear) so viola Eb3 speaks cleanly on its fundamental (`0` restores prior).
+
+7. **Contrabass E/A Family Body-Mode Guard (`PJ_CB_EA_EVEN=1`) — `src/bass.cc`:**
+   - In `Bass::bankSnap()`, avoids snapping strong bank modes on `kDoubleBassSpec` onto `A` (`pc == 0`) or `E` (`pc == 7`) pitch classes so the contrabass E/A family stays even in energy (`0` restores prior).
+
+8. **Bowed String 4-Finger Hand-Position & Shift-Cost Model (`PJ_BOW_POS_DP=1`) — `src/bassinst.cc`:**
+   - Refines `BassPlayer::pickString` so staying inside the 4-semitone hand frame costs light finger reach (`0.20 * dist`), while shifting outside pays a true shift cost (`0.80 + 1.1 + 0.55 * (dist - 4)`), keeping phrases in natural positions (`0` restores `0.6 * dist`).
+
+### Batch 44 — Brass `ff` *Cuivré* & Woodwind Precision (*Brass* #3; *Oboe* #2; *Flute/Clarinet* #8; *Saxophones* #3)
+
+9. **Horn `ff` *Cuivré* & Headroom Past Folded `dynHi` (`PJ_HORN_FF_BRASS=1`) — `src/horn.h`, `src/horn.cc`, `src/hornplayer.h`, `src/hornplayer.cc`:**
+   - Generalizes `Horn`'s nonlinear side-chain boost (`nlFfBoost_ = 1.6`, `nlFfLo_ = 1500 Pa`, `nlLpA_` corner `3.2 kHz`, plus `setCuivre(over)` adding `+3.5 * over` to shock radiation) and smoothly extends `HornPlayer` output level by `+18 dB * (wantDyn - dyn)` whenever requested dynamics exceed the horn's calibrated non-folded `dynHi[note_]`; keeps `pp..mf` and lip pitch slots 100% untouched while lifting `ff` level and 1.5–4 kHz *cuivré* ring monotonically to `v127` (`0` restores prior).
+
+10. **Oboe & English Horn Attack Lip Pre-Set & Faster Ear Lock (`PJ_OBOE_LIP_PRESET=1`) — `src/reedplayer.cc`:**
+    - Pre-seeds `earCorr_` from `-startOff / earSlope` (clamped to `±0.18`, outside `SaxWall::calibrating`) on oboe/English horn tongued attacks so the physical reed starts placed on the bore's resonance peak instead of flat, and shortens ear engagement delay from `0.15 s` to `0.045 s` so attacks settle smoothly within 40–50 ms instead of snapping late (`0` restores prior).
+
+11. **Clarinet Wide Downward Slurred Leaps Into Chalumeau (`PJ_CLAR_LEAP_DOWN=1`) — `src/reedplayer.cc`:**
+    - Extends `ReedPlayer::slurPlan()` for clarinet downward slurs `>= 8` semitones across the break (`a->harmonic > b->harmonic && b->harmonic == 1`) whenever no working practised slur exists (or `gesture_.fails`), applying an `18 ms` light tongue damping touch (`ringing_ = true; ringT_ = max(ringT_, 0.018); return kDu`) so the clarion standing wave clears and the chalumeau fundamental locks in cleanly (`0` restores prior).
+
+12. **Baritone Sax Low-Register Fundamental Prime & Attack Guard (`PJ_BARISAX_LOW=1`) — `src/reedplayer.cc`:**
+    - Adds a gentle fundamental bore prime (`1.2e-4 m^3/s`, outside `SaxWall::calibrating`) on `baritone-sax` low notes (`C#2..G2`, MIDI `37..43`, `harmonic == 1`) at tongue release and moderates the `velAccent_` breath spike (`0.20 -> 0.10`) on `C#2..F2` so the 2.2 m cone speaks cleanly on `H1` (`< 120 ms`, `H2 < H1 + 6 dB`) without jumping an octave (`0` restores prior).
+
+### Batch 45 — Drums Velocity Brightness, Vocal Held-Note Onsets & Orchestral *Ansatz* (*Drums* #2; *Voices* #3; *Together* #9)
+
+13. **Toms Velocity-Dependent Stick-Tip Contact Stiffness (`PJ_TOM_VELK=1`) — `src/tom.h`, `src/tom.cc`:**
+    - Stores per-stroke Hertz contact stiffness `Stick::k = s_.stickK * pow(clamp(speed / 1.5, 0.20, 3.0), 0.70)` (`0.36x` at `v24` -> `1.0x` at `v80` -> `1.99x` at `v127`, shifting attack cutoff `0.50x -> 1.60x`), shortening contact time and raising >2 kHz attack brightness monotonically with velocity (`0` restores fixed `s_.stickK`).
+
+14. **Bongos & Timbales Monotonic >2 kHz Velocity Brightness (`PJ_HD_VELBRIGHT=1`) — `src/handdrum.cc`:**
+    - Scales fingertip/stick contact stiffness `g.K` (`0.55x` at `v24` -> `1.85x` at `v127`) and footprint `g.band` (`1.15x -> 0.78x`) monotonically with stroke velocity on bongos and timbales (`m_.kind() == 1 || 2`), raising first-30 ms >2 kHz brightness across `v24..v127` (`0` restores prior).
+
+15. **Singer Held-Note Practised Arrival Overshoot Restraint (`PJ_SINGER_LONG_ARRIVE=1`) — `src/jazzsinger.cc`:**
+    - On sustained classical/choral notes (`len > 0.6 s`), smoothly restrains `way[j].over` toward `<= 15 c` and shortens `overMs` by `65%` (`full` at `len >= 1.4 s`) so long held aria notes like `"ben"` land within `±20 c` over `0.05..0.35 s` while short notes and jazz/pop/folk keep their full practised arrival (`0` restores prior).
+
+16. **Orchestral Unified `-10 dB` Speaking-Time *Ansatz* (`PJ_ORCH_ANSATZ=1`) — `src/instruments.cc`, `src/midifile.cc`:**
+    - Maps German/European orchestral brass variants (`rotary-trumpet`, `c-trumpet`, `double-horn`, `wiener-horn`, `german-trombone`, `f-tuba`) onto their family's `-10 dB` `brassSpeakAhead` table, and adds velocity-scaled `-10 dB` entry compensation (`flute`/`oboe`/`clarinet`/`bassoon` families, `string-section`, `brass-section`, pulling preceding note-offs cleanly before shifted detached attacks) during conducted `-play` renders (`0` restores prior).
+
+---
+
+## Batches 46–49 — Keyboards/Percussion, Guitars/Basses/World, Strings/Harp/Brass/Choir & Woodwinds/Drum Kit (2026-12-17)
+
+### Batch 46 — Keyboards, Upright Damper, Vibraphone & Timpani (*weaknesses.md* §4–§5)
+
+1. **Clavinet Elastic Rubber-Tip Anvil Contact (`PJ_CLAV_TIP_CONTACT=1`) — `src/clavi.h`, `src/clavi.cc`:**
+   - Scales effective tangent anvil deflection `s.h` with key speed around `0.90 m/s` (`0.22..1.45 mm`) while preserving physical travel time `tau = 1e-3 / speed`, and adds a zero-DC damped 0.6 ms half-period rubber-tip elastic compression/rebound transient upon anvil seating (`0` restores fixed `1 mm` raised-cosine ramp).
+
+2. **Upright Piano & Honky-Tonk Spring-Pressed Hammer-Side Contact Damper (`PJ_UP_DAMPER_SPRING=1`) — `src/piano.h`, `src/piano.cc`, `src/upright.cc`:**
+   - Adds `PianoKey::damperSpring` preload (`0.26..0.15 N`) for vertical upright lever dampers and wires `d_.damperSide` (`+1` hammer-side contact reflection with matching `dG` coupling sign) into `Piano::damperContact()`, restoring brisk upright bass damping while leaving grand/bright/electric-grand bit-identical (`0` restores `0.6x` gravity hold and fixed side).
+
+3. **Vibraphone Physical Fan Tube Detuning & Viscous Orifice Damping (`PJ_VIB_FAN_PHYS=1`) — `src/modal.h`, `src/modal.cc`, `src/modalinst.cc`:**
+   - Adds single-mode `ModalSet::setModeMod(i, mode, freqScale, extraLoss)` so closing butterfly discs physically lower the quarter-wave resonator tube pitch (`-35 c * closed`) and raise viscous mouth damping on awake bars instead of scalar coupling tremolo alone (`0` restores scalar coupling).
+
+4. **Timpani 2.5 cm Circular Felt Mallet Patch & Localized 3-Fingertip Hand Pad (`PJ_TIMP_PATCH=1`) — `src/membrane.h`, `src/membrane.cc`, `src/timpani.cc`:**
+   - Replaces single-point `h.shape()` in `Kettle::stroke()` with a deterministic 5-point 2.5 cm circular felt disk quadrature (spatially averaging short-wavelength modes) and adds `Membrane::setPadWeights()` driven by a 3-fingertip footprint at `(0.75 R, pi)` so hand muting damps antinodal modes preferentially (`0` restores point strike and uniform scalar damping).
+
+### Batch 47 — Rotary Leslie 122 Amp, Electric Guitars, Guitar Tube Amps & Fretless Bass (*weaknesses.md* §6–§8)
+
+5. **Rotary Cabinet 3-Stage Leslie 122 Valve Amp & Output-Transformer Flux Saturation (`PJ_ROTARY_AMP_MODEL=1`) — `src/rotary.h`, `src/rotary.cc`:**
+   - Replaces static `tanh(x + 0.12)` with dynamic 12AU7 cathode-bias shift (`4 ms` attack / `60 ms` release, unity small-signal slope), 6550 push-pull soft clip, and leaky 32 Hz iron output-transformer core flux saturation (`O(Phi^3)`), and engages the 4x oversampler from `drive >= 3.0` (covering `rock-organ` at `5.0`; `0` restores static curve and `kOsDrive = 6.0`).
+
+6. **Solid-Body Electric Guitar Cantilever Neck Mobility & Fret-Dependent Dead Spot (`PJ_EGTR_NECKPHYS=1`) — `src/guitar.cc`:**
+   - Raises bolt-on neck modal masses (`0.12/0.20 kg -> 0.55/0.90 kg`) to realistic solid-body mobility (`~0.034 m/(s*N)`), differentiates set-neck mahogany dual-humbuckers (`232/370 Hz`, `0.85/1.30 kg`), and scales string-neck coupling reciprocally in `Guitar::tune()` by the cantilever bending profile `0.20 + 0.80 * sin^2(pi * fret / 17)` (`0` restores prior).
+
+7. **Electric Guitar Tube Amp Dynamic NFB Release & Output Transformer Core Saturation (`PJ_AMP_NFB_RELEASE=1`, `PJ_AMP_GUITAR_OT=1`) — `src/guitaramp.h`, `src/guitaramp.cc`:**
+   - Tracks power-stage incremental gain `g_inc` into a 2 ms `nfbFrac_` smoother (`[0.25, 1.0]`) to relax post-clip Presence/Resonance (`post_[]`) as power tubes saturate, and adds odd-symmetric 28 Hz output-transformer core flux saturation (`O(Phi^3)`, zero small-signal gain change) on guitar tube heads (`0` restores static `post_[]` / no OT).
+
+8. **Fretless Bass Touched Artificial Octave Harmonics Above D#4 & Optional 70% DI Studio Rig (`PJ_FRETLESS_ARTHARM=1`, `PJ_FRETLESS_RIG=0`) — `src/fretless.cc`:**
+   - Plays notes `E4..D#5` without a natural harmonic as Jaco-style stopped artificial octave harmonics (`g.stop` + `g.touch(s, 2, ...)`) instead of folding down an octave (`0` restores prior); keeps `bassDiShare()` (`0.20` non-jazz) by default so the 15" fliptop retains `>4 dB` `0.3-1 kHz` mwah bloom over fretted (`PJ_FRETLESS_RIG=1` switches to `fretlessDi()`'s 70% DI-heavy blend).
+
+### Batch 48 — Pick/Electric Bass, Shamisen/Banjo, Violin/Fiddle & Concert Harp (*weaknesses.md* §8–§9; *OrchestraReview* Strings/World)
+
+9. **Pick Bass 8.5 kHz Modal Air, Velocity Bridge Shift & Fretted Bass Roundwound Slide Squeak (`PJ_PBASS_AIR=1`, `PJ_EBASS_SLIDESQUEAK=1`) — `src/bassspec.cc`, `src/ebass.cc`:**
+   - Raises `splitCoilBass()` modal ceiling from `5 kHz` to `8.5 kHz` and adds subtle velocity bridge-shift (`1.06 - 0.14 * v`) in `PickBassPlayer::strike()`, and drives `Guitar::rub()` roundwound finger-on-winding slide squeak during non-hammer slides in `BassLinePlayer::render()` (`0` restores prior).
+
+10. **Shamisen Traditional Tunings, ±200 c Pitch Wheel & Stale `lastCents_` Held-Bend Fix (`PJ_SHAMISEN_TUNING`, `PJ_MODAL_WHEEL200=1`) — `src/modalinst.cc`, `src/zahfa.cc`:**
+    - Adds `PJ_SHAMISEN_TUNING` (`honchoshi` default, `niagari`, `sansagari`, `auto` by `SongClock` key), expands shamisen and banjo pitch-wheel span to `±200 c` (`bendCents()`, `render()`, `slideMeans()`), and syncs `lastCents_[vib]` on `stopString()` so held wheel bends on shamisen, banjo, and sitar are applied immediately rather than silently dropped (`0` restores prior).
+
+11. **Violin, Fiddle & Kontra Measured String Inharmonicity `B` (`PJ_VIOLIN_STIFF=1`) — `src/bass.cc`:**
+    - Replaces the 3–5x too-supple placeholder `stiff` constants with measured values (`{2.2e-4, 1.2e-4, 7.5e-5, 4.5e-5}` violin; `{2.4e-4, 1.4e-4, 8.5e-5, 4.5e-5}` fiddle/kontra) with capped `(L_open / L_stop)^2` stopped-length scaling (`<= 2.5e-3`) and `tuneTo` normalization (`0` restores prior).
+
+12. **Concert Harp Pedal Glissando & Physical Fork-Disc `ff` Contact Buzz (`PJ_HARP_PEDAL_GLISS=1`, `PJ_HARP_DISC_BUZZ=1`) — `src/harp.h`, `src/harp.cc`, `src/harpinst.h`, `src/harpinst.cc`:**
+    - Wires MIDI pitch bend (`roll_`) on the most recently plucked ringing disc-equipped string into smooth 35 ms `Harp::glidePedal()` pitch transitions without damping the string, and adds passive energy-bounded fork-pin graze scattering into near-neck upper modes at `ff` strain (`eps > 0.0045`) and during pedal glides (`0` restores prior).
+
+### Batch 49 — Solo Brass Cup Guard, Choir Glottis, Flutes Bend/Double-Tonguing & Drum Kit Brushes/Hi-Hat (*weaknesses.md* §10–§13)
+
+13. **Solo Brass Physical Cup-Pressure Cavitation & Overpressure Guard (`PJ_BRASS_CUP_SAFE=1`) — `src/horn.cc`:**
+    - Applies a `C1`-smooth physical floor below `-45 kPa` approaching `-85 kPa` (above `-1 atm` vacuum) and symmetric `+80 kPa` overpressure ceiling on `p[ec_]`, staying bit-for-bit identity on all normal `pp..ff` notes while stopping sub-vacuum blowups and `+5.9..7.2 FS` fuzz spikes (`0` restores unbounded cup pressure).
+
+14. **Choir Glottal Phonation Threshold, Chest-to-Head Passaggio, Pressure-to-Pitch Coupling & Crisp Baroque Entries (`PJ_CHOIR_GLOTTIS=1`) — `src/singer.h`, `src/singer.cc`, `src/choir.cc`:**
+    - Adds pitch-dependent `P_th` onset breathiness, female/male passaggio head-voice `oq`/`cq`/`ta` morphing, zero-DC transient subglottal pressure-to-pitch coupling (`lung_ - lungSlow_`), and tightens Baroque/Lutheran `cStyle == 1` onset `tau *= 0.65` (`0` restores prior).
+
+15. **Air-Jet Woodwind Pitch-Wheel Ear Tracking & Boehm/Baroque Flute Director Double/Triple Tonguing (`PJ_FLUTE_BEND=1`, `PJ_FLUTE_DOUBLE=1`) — `src/player.h`, `src/player.cc`:**
+    - Overrides `Player::bendCents()` (`150 c` shakuhachi, `80 c` panflute/bottle, `50 c` flutes/ducts) and adds `bendC` to `listen()`'s target pitch so `Player`'s ear follows pitch-wheel bends instead of undoing them; consumes director `kCueTongue` on transverse flutes in `Player::direct()` and `Player::noteOn()` to engage existing `kKu`/`kGu` back-of-tongue syllables (`0` restores prior).
+
+16. **Brush Snare Held Roll & Open Rim-Edge Accent + Hi-Hat-Led Jazz Groove Planner (`PJ_BRUSH_EXTRAS=1`, `PJ_RIDE_HAT_TIME=1`) — `src/streams.h`, `src/drumkit.cc`, `src/snareinst.h`, `src/snareinst.cc`, `src/rideplan.cc`:**
+    - Routes GS 25 / XG 29 snare roll (`key 43`, alternating two-hand brush flicks via dedicated `Stream::kBrushExtras`) and XG 34 open rim shot (`key 44`, rim-edge brush slap + scaled hoop ping keeping the left-hand swirl intact) in `SnarePlayer`; falls back to closed/open hi-hat (`42`/`46`) time-keeping in `planRide()` when a piece has `< 16` ride strokes (`0` restores prior).
+
+
+---
+
+## 2026-12-17 — Batches 46–61: 16-Batch Orchestral, Keyboard, Wind, String, World, Percussion & Synth Polish
+
+64 targeted, knob-gated improvements across 31 source files (default `1` / enabled; `0` or legacy value restores prior behavior bit-for-bit; zero overlap with pre-existing dirty files; zero DC introduced).
+
+### Batch 46 — Choir/Lyrics & Organ-Log Hygiene (*Voices* #5, #6, #9; *Keyboards* #7)
+
+1. **Bulgarian Open-Throat Chest Ring (`PJ_CHOIR_BULG_RING=1`) — `src/choir.cc`:**
+   - On Bulgarian choir seats (`cStyle == 3`), boosts subglottal chest drive (`press * 1.45`, capped 5000 Pa), quickens onset (`tau * 0.45`), and opens the tract (`vowelTo >= 4.0`, `openTarget >= 1.65`) for authentic flat-throat Balkan chest ring (`0` restores prior).
+2. **Raw-MIDI 4-Part Hymn Lyric Lending (`PJ_HYMN_MIDI_LEND=1`) — `src/midifile.cc`:**
+   - In `readSong()`, lends lyrics from a lyrical track to lyricless vocal/choral tracks whose note-on ticks align `>= 70%` within `div / 16` (`lent = true`) so raw `.mid` SATB hymns sing together cleanly (`0` restores prior).
+3. **Extended Choir Section Track-Name Detection (`PJ_CHOIR_NAMES_EXT=1`) — `src/midifile.cc`:**
+   - Recognizes `"choral"`, `"choeur"`, `"voices"`, `"singers"`, `"koor"`, and `"kuoro"` alongside existing choir keywords for `choirSection = true` (`0` restores prior).
+4. **Keyboard/Organ Bell-Log Suppression (`PJ_ORGAN_CLEAN_LOG=1`) — `src/director.cc`:**
+   - Suppresses string bell-articulation log lines when all piece programs are GM `0..20` keyboards/organs (`!anyNonKey && !in.drums`; `0` restores prior).
+
+### Batch 47 — Organ/Tonewheel Bass Continuity & Harmonica `ff` Bark / Overblows (*Keyboards* #4, #7, #11)
+
+5. **Tonewheel Walking-Bass Split Continuity (`PJ_TONEWHEEL_BASS_CONT=1`) — `src/tonewheelplan.cc`:**
+   - Keeps stepwise walking-bass lines (`56..58`, within `<= 4` st of `lastSingle`) on `bassDiv` across MIDI 55 instead of jumping to `kUpper` (`0` restores prior).
+6. **Pipe Organ Pedal Bass Excursion Tolerance (`PJ_ORGAN_BASS_CONT=1`) — `src/organplan.cc`:**
+   - Relaxes `low.overPedal` threshold (`0.05 -> 0.12`) so low bass tracks with brief excursions above G4 remain on `Pedal` (`0` restores prior).
+7. **Harmonica High-Reed `ff` Bark (`PJ_HARP_FF_BARK=1`) — `src/harmonica.h`, `src/harmonica.cc`:**
+   - Raises high-reed `stiffExp` above C5 (`0.28 -> 0.31`, C6 `closeP` `3832 -> 3994 Pa`) and adds a velocity-gated (`v >= 90`) odd-symmetric zero-DC reed-slot bark shaper in `HarmonicaModel::sample()` (`0` restores prior).
+8. **Diatonic Blues Harmonica Overblow Reed Selection (`PJ_HARP_OVERBLOW=1`) — `src/harmonica.cc`:**
+   - On diatonic overblow-only notes (`best >= 1e8`), prefers authentic blow reeds 1 semitone below target (`d == 0 && m - rn == 1 && h in 3..6`; `0` restores prior).
+
+### Batch 48 — Top/Low Strings & Cello Schelleng (*Strings* #1, #2, #3, #5)
+
+9. **Violin/Viola High-Stop Bridge/Fingerboard Compliance Lift (`PJ_TOP_STRING_TUNE=1`) — `src/bassinst.cc`:**
+   - Smooth `+0.92..+5.50 c` compensation across top fingerboard stops (`semis 19..24`) on violin/viola (`C#7/D#7`, `F6/G6`; `0` restores prior).
+10. **Contrabass Low-String Bow-Change Floor (`PJ_CB_G1_BOWCHANGE=1`) — `src/bassinst.cc`:**
+    - Maintains a `+0.12` bow-force turnaround floor over `45 ms` on contrabass `key <= 45` so `G1` never drops Helmholtz catch across bow changes (`0` restores prior).
+11. **Upper/Middle String Bow-Change Tail Ease (`PJ_BOW_CHANGE_TAIL=1`) — `src/bassinst.cc`:**
+    - Eases excess turnaround bow force (`-0.10` over `35 ms`) on violin/viola/cello bow changes so open strings settle cleanly within `<= 5 c` (`0` restores prior).
+12. **Cello Steady-Bow Schelleng Window (`PJ_CELLO_SCHELLENG=1`) — `src/bassinst.cc`:**
+    - Clamps steady cello bow force (`strokeT > 0.08`) inside safe Helmholtz bounds (`[0.12, 0.92]` low, `[0.18, 0.88]` at `>= C5`; `0` restores prior).
+
+### Batch 49 — Oboe, Soprano Sax, Sax Bottom Notes & Bassoon (*Oboe/Bassoon* #1, #6; *Saxophones* #2, #4)
+
+13. **Oboe Top-Register Slur & `F6` Guard (`PJ_OBOE_TOP_GUARD=1`) — `src/reedplayer.cc`:**
+    - Applies a `10 ms` crisp tongue reset on unpractised/failing upward oboe slurs into `C6+` (`Bb5 -> C6`) and sets a `voicedLo` floor `0.45` on oboe `F6` (`m >= 89`; `0` restores prior).
+14. **Soprano Sax Loud Downward Octave Slur Touch (`PJ_SOPSAX_OCT_SLUR=1`) — `src/reedplayer.cc`:**
+    - Lengthens `soprano-sax` loud (`keyVel >= 80`) downward octave slur tongue touch `ringT_` from `8 ms` to `18 ms` (`C5 -> C4`; `0` restores prior).
+15. **Non-Baritone Sax Bottom-Key Pitch Pre-Seed (`PJ_SAX_LOW_TUNE=1`) — `src/reedplayer.cc`:**
+    - Pre-seeds `earCorr_` from `-startOff / earSlope` (clamped `±0.14`, outside calibration) on the bottom 4 keys of non-baritone saxophones (`0` restores prior).
+16. **Bassoon Tenor/Low Guard (`PJ_BSN_TENOR_GUARD=1`) — `src/reedplayer.cc`:**
+    - Moderates bassoon `D2..F3` (`note <= 53`) `velAccent_` (`0.20 -> 0.08`) to stop `E3 ff` flat dip, and extends `leapRing` (`0.022 s`) + `voicedLo` (`0.42`) to bassoon `C5..E5` (`>= 72`; `0` restores prior).
+
+### Batch 50 — String Section Baroque Band & Seating Arcs (*Strings* #10, #11; *Together* #2)
+
+17. **Baroque String Section 4-4-2-2-1 Sizing (`PJ_STRSECT_BAROQUE=1`) — `src/stringsect.cc`:**
+    - Uses period `8 vln, 2 vla, 2 vc, 1 cb` chamber sizing when `pieceEra() == 1` (`0` restores full Romantic sizing).
+18. **Orchestral String Desk Seating Arcs (`PJ_STRSECT_ARC=1`) — `src/stringsect.cc`:**
+    - Seats desks along realistic orchestral arcs (`violin -2.8..-0.7 m`, `viola -0.4..+0.6 m`, `cello +0.8..+2.0 m`, `contrabass +0.9..+1.8 m`) in both shared and standalone `initStrings()` (`0` restores prior).
+19. **Baroque String Section Bow Weight & Sheen (`PJ_STRSECT_BAROQUE_WAY=1`) — `src/stringsect.cc`:**
+    - Sets lighter Baroque bow air (`0.28`) and cleaner treble projection (`1.05`) in `stringWay()` (`0` restores prior).
+20. **Baroque Chamber Entry Spread (`PJ_STRSECT_BAROQUE_SPREAD=1`) — `src/stringsect.cc`:**
+    - Tightens onset spread (`0.65x`) for the smaller Baroque band in `shareAssign()` (`0` restores prior).
+
+### Batch 51 — Room Low-Freq Evenness & Concert Harp (*Room* #1, #2; *Harp* #2, #4)
+
+21. **Concert/Vineyard FDN Low-Frequency Mode Evenness (`PJ_ROOM_LOW_EVEN=1`) — `src/room.cc`:**
+    - Widens the 32-line concert/vineyard FDN delay spread (`0.42..1.85 mfp`, `13.6..61.7 ms`, golden-ratio jitter) to dissolve low-frequency mode clustering `< 150 Hz` (`0` restores prior).
+22. **Concert/Vineyard Vertical Comb Softening (`PJ_ROOM_SEAT_AVG=1`) — `src/room.cc`:**
+    - Softens 2nd-order floor/ceiling early reflection comb dips (`0.85x`) in concert and vineyard halls (`0` restores prior).
+23. **Concert Harp Bass Soundboard Coupling (`PJ_HARP_BASS_BOARD=1`) — `src/harp.cc`:**
+    - Lifts `C1..B1` (`s < 7`) soundboard coupling `st.out[i]` smoothly up to `+3.0 dB` at C1 tapering to `0 dB` at C2 (`0` restores prior).
+24. **Concert Harp `ff` Pedal-Disc Buzz Edge (`PJ_HARP_DISC_BUZZ=1`) — `src/harp.cc`:**
+    - Adds an odd-symmetric zero-DC pedal-disc harmonic buzz gated strictly above `|out| > 0.22` (`0` restores prior).
+
+### Batch 52 — Violin/Viola Pitch/Clarity & Kontra (*Strings* #1, #4, #9; *World* #6)
+
+25. **Violin/Viola `ff` Synthetic-Core Tension-Mod Cap (`PJ_VIOLIN_TMOD_CAP=1`) — `src/bass.cc`:**
+    - Softly compresses extreme `ff` tension-modulation stretch `e > 0.008` (`+42.2 c -> +12.0 c` ceiling) on violin/viola without reducing bow amplitude (`0` restores prior).
+26. **Violin Velocity Brightness Slope (`PJ_VIOLIN_VEL_BRIGHT=1`) — `src/bass.cc`:**
+    - Steepens violin `bowBright` (`clamp(pow(bowBright, 1.45), 0.30, 3.0)`, neutral at `1.0`) and keeps `PJ_VIOLIN_HIREACH`'s 4th-order roll-off gated to `r > 1 && bowBright > 1.0` (`f/ff`) so soft `v40` notes keep the steep 6th-order taper and `E5` 4–8 kHz energy rises cleanly across `v40 -> v110` (`0` restores prior).
+27. **Classical 410 mm Viola Body Projection (`PJ_VIOLA_REAL_CLARITY=1`) — `src/bass.cc`:**
+    - Lifts built classical-viola body-bank projection (`bankG_ *= 1.12`; `0` restores prior).
+28. **Transylvanian Kontra Crisp Chop (`PJ_KONTRA_CHOP=1`) — `src/bassinst.cc`:**
+    - Sharpens `kontra` stroke attack (`0.65x`) with earlier rosin bite (`vel >= 75`; `0` restores prior).
+
+### Batch 53 — Cello Catch, Contrabass B2 & Old-Time Fiddle (*Strings* #2, #3; *World* #5)
+
+29. **Cello Soft/Loud Catch Window (`PJ_CELLO_SOFT_CATCH=1`) — `src/bassinst.cc`:**
+    - Adds `+0.08` initial catch floor on soft low cello (`<= D3, v <= 0.25`) plus steady `+0.10` catch floor on `C2..G2` (`<= 43`) so `pp C2` holds period-1 Helmholtz lock, and eases `-0.06` on loud `G2` (`v > 0.85`; `0` restores prior).
+30. **Contrabass `Bb2..C3` Wolf-Zone Stabilization (`PJ_CB_B2_CLARITY=1`) — `src/bassinst.cc`:**
+    - Moderates contrabass `Bb2..C3` (`MIDI 46..48`) bow speed (`0.72x`) so `B2` (`123.5 Hz`, whose sub-octave sits on `A0 = 66 Hz`) stays in clean period-1 lock instead of overdriving into period-2 / sub-octave (`0` restores prior).
+31. **Old-Time Fiddle Accented Scoop (`PJ_FIDDLE_SLIDE=1`) — `src/bassinst.cc`:**
+    - Adds a `38 ms` traditional `-60 c` upward finger scoop on accented (`vel >= 85`) stopped fiddle attacks (`semis >= 2`; `0` restores prior).
+32. **Old-Time Fiddle Consonant Open-String Drone (`PJ_FIDDLE_DRONE=1`) — `src/bassinst.cc`:**
+    - Keeps the adjacent lower open string (`s - 1`) undamped on stopped consonant unison/fifth fiddle melody notes (`key > open`, preserving open `E5` cleanly; `0` restores prior).
+
+### Batch 54 — Flute, Piccolo, Shakuhachi & Ocarina (*Flute/Clarinet* #1, #2, #9; *World* #7)
+
+33. **Transverse Flute & Piccolo Full-Compass Dynamic Jet Swing (`PJ_FLUTE_JET_DYN=1`) — `src/player.cc`:**
+    - Extends `agcSwing` across `pp..ff` (`0.70` at pp, `1.00` at mf, `1.49` at ff) on transverse flutes and piccolos (`0` restores prior).
+34. **Piccolo Middle-Octave Jet Centering (`PJ_PICC_PURE=1`) — `src/player.cc`:**
+    - Centres piccolo `E6..B6` (`MIDI 88..95`) jet offset (`y0 *= 0.78`) for cleaner middle-octave tone (`0` restores prior).
+35. **Shakuhachi Monotonic *Muraiki* Breath Curve (`PJ_SHAKU_MURAIKI=1`) — `src/player.cc`:**
+    - Scales shakuhachi breath turbulence monotonically with velocity (`0.45x` at pp -> `1.00x` at mf -> `2.20x` at ff; `0` restores prior).
+36. **Ocarina Pitch Calmness & Overshoot Restraint (`PJ_OCARINA_CALM=1`) — `src/player.cc`:**
+    - Calms ocarina pitch wander (`0.35x`) and post-attack `regKick_` overshoot (`0.35x`; `0` restores prior).
+
+### Batch 55 — Wind Body Hold, Clarinet Throat, Horn Low Octave & Seed Hygiene (*Winds* #4; *Clarinet* #5; *Brass* #6; *Round 2* #8)
+
+37. **Sustained Wind Velocity Dynamic Preservation (`PJ_WIND_LONG_HOLD=0` opt-in) — `src/windplayer.h`:**
+    - Opt-in knob (`0` default, since `director.cc` `PJ_VELBODY_LONG=1` already preserves whole notes `>= 2.5..3.5` beats without overriding `PJ_VELBODY` on 2-beat half-note accents).
+38. **Clarinet Throat `A/Bb` Level Balance (`PJ_CLAR_THROAT_BAL=1`) — `src/reedplayer.cc`:**
+    - Trims clarinet throat `Bb` (`written 70`, `-2.5 dB`) and `A` (`written 69`, `-1.2 dB`) via `voiceGainDb_` (`0` restores prior).
+39. **Horn Low-Octave Attack Moderation (`PJ_HORN_LOW_OCT=0` opt-in) — `src/hornplayer.cc`:**
+    - Opt-in knob (`0` default, as full `atkPush_` is required for horn `B1..D2` to speak reliably during calibration).
+40. **Harmonica Reed-Gap Seed Hygiene (`PJ_HARP_STREAMSEED=1`) — `src/streams.h`, `src/harmonica.cc`:**
+    - Appends `Stream::kHarmonicaGap = 278` and routes `HarmonicaModel::buildReeds()` (`0xa5a5f00du`) through `streamSeed(Stream::kHarmonicaGap)` (`0` restores bare literal).
+
+### Batch 56 — Brass Section Loud Headroom & World Plucks (*Brass* #1; *World* #2, #3, #8)
+
+41. **Brass Section Loud-Side Headroom (`PJ_BRASS_SECT_LOUD=1`) — `src/brasssect.cc`:**
+    - Smoothly extends brass-section `ff` gain (`+3.5 dB` above `v96` to `v127`, bit-identical `<= 96`; `0` restores prior).
+42. **Banjo Mylar-Head Bridge-Loading Open-String Compensation (`PJ_BANJO_OPENTUNE=1`) — `src/modalinst.cc`:**
+    - Pre-compensates all 5 open banjo strings for Mylar-head bridge-loading susceptance (`g4 +2.45 c`, `D3 +2.63 c`, `G3 +2.39 c`, `B3 +2.77 c`, `D4 +1.40 c`; `0` restores prior).
+43. **Sitar Sympathetic *Taraf* Ring & Bridge Coupling (`PJ_SITAR_TARAF_RING=1`) — `src/modalinst.cc`:**
+    - Lengthens sitar *taraf* ring (`8 -> 11 s`) and lifts bridge coupling (`0.12 -> 0.145`; `0` restores prior).
+44. **Koto Traditional *Choshi* + *Oshide* Preference (`PJ_KOTO_CHOSHI_PREF=1`) — `src/kotoplan.cc`:**
+    - Raises default `PJ_KOTO_CHOSHI` foreign-tone press threshold (`0.30 -> 0.38`) so melodies with passing tones remain in traditional *choshi* + *oshide* (`0` restores `0.30`).
+
+### Batch 57 — Nai Tilt, Raga Accompaniment, Brass Euro Seating & Oboe Wide Slurs (*World* #4, #9; *Brass* #11; *Oboe* #6)
+
+45. **Panpipe/Nai Tilted Chromatic Pipe Color (`PJ_NAI_TILT_COLOR=1`) — `src/player.cc`:**
+    - Darkens `e.breathColour` (`-0.55`) and trims `lungTarget` (`0.85x`) on tilted chromatic nai pipes (`0` restores prior).
+46. **Hindustani Raga Auto-Trigger with Drone/Tabla Accompaniment (`PJ_RAGA_DRONE_ACCOMP=1`) — `src/sing_hindustani.cc`:**
+    - Lowers sitar/shehnai raga auto-trigger from `>= 50%` to `>= 1/3` of notes (`ind >= 6 && ind * 3 >= ind + other`) so drone/tabla-accompanied raga pieces engage cleanly (`0` restores `>= 50%`).
+47. **European/German Orchestral Brass Seating (`PJ_BRASS_EURO_SEAT=1`) — `src/brasssect.cc`:**
+    - Seats orchestral brass in German/European layout (`horns -1.6..-0.7 m`, `trumpets -0.2..+0.4 m`, `trombones +1.0..+1.8 m`, `tuba +2.2 m`) in Classical/Romantic `kBrassOrchestral` mode or `PJ_BRASS_SEATING=german` (`0` restores US seating).
+48. **Oboe & English Horn Wide Slur Guard (`PJ_OBOE_WIDE_SLUR=1`) — `src/reedplayer.cc`:**
+    - Applies an `8 ms` crisp tongue reset on unpractised/failing oboe/English horn octave-plus slurs (`|from - note_| >= 10`; `0` restores prior).
+
+### Batch 58 — Hand Drums Ring, Darbuka Tek/Sakka, Seed Hygiene & Timpani Muffling (*Drums* #7, #10; *Round 2* #8; *Percussion* #11)
+
+49. **Bongo Open-Tone Ring (`PJ_BONGO_RING=1`) — `src/handdrum.cc`:**
+    - Lowers bongo `zeta01` (`0.008 -> 0.0045`) and `zeta0` (`0.004 -> 0.0022`) so `(0,1)/(1,1)` ring lengthens smoothly (`~1.8x`; `0` restores prior).
+50. **Darbuka Brighter Egyptian `Tek` & Cracking `Sakka` (`PJ_DARB_TEK_CRACK=1`) — `src/handdrum.cc`:**
+    - Sharpens darbuka `tek`/`ka` contact (`g.band = 0.38`, `g.K = 3.2`, velocity-scaled `g.click = 2.8 * (0.4 + 1.8 * v * v)`) and gives `sakka` (`kSlap`) a crisp rim crack (`g.band = 0.25`, `g.click *= 1.55`; `0` restores prior).
+51. **Hand-Drum Membrane Seed Hygiene (`PJ_HD_STREAMSEED=1`) — `src/streams.h`, `src/handdrum.cc`:**
+    - Appends `Stream::kHandDrumHead = 279` and routes conga/bongo/timbale/darbuka `head.seed` literals (`21..27`) through `streamSeed(Stream::kHandDrumHead, ...)` (`0` restores bare literals).
+52. **Timpani Clashing-Kettle Automatic Muffling (`PJ_TIMP_MUFFLE_CLASH=1`) — `src/timpani.cc`:**
+    - In `TimpaniPlayer::noteOn()`, damps any other unrolled kettle tuned a semitone or tritone away (`pc in {1, 6, 11}`) so sympathetic ring never muddies harmony while consonant fifths/fourths/octaves ring freely (`0` restores prior).
+
+### Batch 59 — Guitars Bottleneck Blues, Open-String Cap, Slap-Bass & Vibraphone Yarn (*Guitars* #1, #8, #11; *Percussion* #3)
+
+53. **Delta Blues Bottleneck Slide-Guitar (`PJ_SLIDE_BLUES=1`) — `src/guitarinst.cc`:**
+    - Leaves `slide-guitar` blue minor thirds unpulled (`pull_ = 0` unless `PJ_GUITAR_PULL` is set) and deepens glass-slide vibrato (`vibrato_ *= 1.25`; `0` restores prior).
+54. **Guitar Open-String Body-Loading Compensation Cap (`PJ_GUITAR_OPENTUNE_CAP=18`) — `src/guitar.cc`:**
+    - Widens `PJ_GUITAR_OPENTUNE` clamp from `±12 c` to `±18 c` so nylon open `G3` (`-13 c`) compensates fully to `0 c` (`12` restores prior).
+55. **Slap Bass Pop Headroom & Fret-Slam Edge (`PJ_SLAP_POP_EDGE=1`) — `src/ebass.cc`:**
+    - Soft-limits extreme `v > 0.88` pop pull depth (`0.88 + 0.12 * tanh((v - 0.88) / 0.12)`) while tightening finger `slip` (`0.82x`) for crisp metallic fret-slam without `v127` clipping (`0` restores prior).
+56. **Vibraphone Soft-Mallet Yarn Warmth (`PJ_VIB_SOFT_WARM=1`) — `src/modalinst.cc`:**
+    - Softens low-velocity vibraphone mallet hardness (`-0.35 + 0.70 * w * w` vs `-0.25 + 0.60 * w * w`, identical at `v127`, warmer at `v24..v50`; `0` restores prior).
+
+### Batch 60 — Broad Synth Velocity-to-Cutoff, 303 Accent Snap, Drum Machine Accent & Hi-Hat Bar-1 Accents (*Electric* #6, #7; *Drums* #1, #12)
+
+57. **Broad Synth Patch Velocity-to-Cutoff Balance (`PJ_SYNTH_CUTBAL=1`) — `src/lead.cc`:**
+    - Enables `velBal` + `velCut = 12` on `lead-charang`, `lead-fifths`, `lead-bass+lead`, `synth-brass-1`, `synth-brass-2`, and `pad-polysynth` (`0` restores prior).
+58. **Synth-Bass-2 303 Accent Decay & Resonance Snap (`PJ_303_ACCENT_SNAP=1`) — `src/lead.cc`:**
+    - On `synth-bass-2` (`P.accent >= 1.0 && P.accent < 2.0`), accents `>= v105` shorten filter decay (`0.70 * P.fltD`) and lift resonance (`+0.08`; `0` restores prior).
+59. **TR-808 / TR-909 Global Accent Bus Curve (`PJ_DM_ACCENT_CURVE=1`) — `src/drummachine.cc`:**
+    - Applies analog accent-bus drive (`min(1.15, v * (1 + 0.14 * (vel - 104) / 23))` for `vel >= 105`; `0` restores linear `velocity / 127.0`).
+60. **Hi-Hat Relative-Median Accents from Bar 1 (`PJ_HIHAT_RELACC=1`) — `src/hihatinst.cc`:**
+    - Engages relative-median accent detection from `velN_ >= 2` (was `>= 4`) with `+12` margin (was `+15`) so early accents speak immediately (`0` restores prior).
+
+### Batch 61 — Timpani Era Head, Seed Hygiene & German Orchestral Brass Section (*Percussion* #5; *Round 2* #8; *Brass* #11)
+
+61. **Timpani Period Calf/Goat Head Auto-Era (`PJ_TIMP_ERA_HEAD=1`) — `src/timpani.cc`:**
+    - In `timpHeadKind()`, when `PJ_TIMP_HEAD` is unset (`auto`), selects Viennese goat (`2`) in Baroque/Classical (`pieceEra 1..2`), calf (`1`) in Romantic (`pieceEra 3`), and modern Mylar (`0`) in modern/dry `-seq` (`pieceEra 0`, evaluated per-piece without stale caching; `0` restores Mylar always).
+62. **Accordion Reed Scatter Seed Hygiene (`PJ_ACC_STREAMSEED=1`) — `src/streams.h`, `src/accordion.cc`:**
+    - Appends `Stream::kAccordionReed = 280` and routes `AccordionModel`'s bare `0x5eed1234u` through `streamSeed(Stream::kAccordionReed)` (`0` restores bare literal).
+63. **Kick / Gran-Cassa Membrane Seed Hygiene (`PJ_KICK_STREAMSEED=1`) — `src/streams.h`, `src/kick.cc`:**
+    - Appends `Stream::kKickHead = 281` and routes `kickSpec()` batter/reso head seeds (`11/12`, `131/132`) through `streamSeed(Stream::kKickHead, ...)` (`0` restores bare literals).
+64. **German/Austrian Orchestral Brass Section Instruments (`PJ_BRASS_SECT_GERMAN=1`) — `src/brasssect.cc`:**
+    - In German/European orchestral seating (`wantEuro`), routes orchestral brass section seats to `rotary-trumpet`, `double-horn`, and `german-trombone` (keying `B.cals` by resolved instrument name; `0` restores standard `trumpet`/`horn`/`trombone`).

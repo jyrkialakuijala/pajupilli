@@ -201,7 +201,16 @@ GuitarPlayer::GuitarPlayer(GuitarModel& m) : Performer(m), m_(m) {
   sameAsLastBar_ = knob("PJ_GUITAR_STRUMBAR", 0.3);  // how often the last bar's way at this place wins over a different reading
   electric_ = m.guitar().electric();
   steel_ = std::strcmp(m.instrument().name, "steel-guitar") == 0 || std::strcmp(m.instrument().name, "slide-guitar") == 0;
-  if (std::strcmp(m.instrument().name, "slide-guitar") == 0) slide_ = true;
+  if (std::strcmp(m.instrument().name, "slide-guitar") == 0) {
+    slide_ = true;
+    // (PJ_SLIDE_BLUES=1, OrchestraReview Guitars #11: bottleneck blues keeps expressive blue
+    // minor thirds unpulled and leans deeper into glass-slide vibrato; 0 restores prior pull/vib.)
+    static const bool kSlideBlues = knob("PJ_SLIDE_BLUES", 1) > 0;
+    if (kSlideBlues) {
+      if (!std::getenv("PJ_GUITAR_PULL")) pull_ = 0.0;
+      vibrato_ *= 1.25;
+    }
+  }
   muted_ = std::strcmp(m.instrument().name, "muted-guitar") == 0;
   distorted_ = std::strcmp(m.instrument().name, "distortion-guitar") == 0;
   driven_ = distorted_ || std::strcmp(m.instrument().name, "overdriven-guitar") == 0;

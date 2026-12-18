@@ -62,7 +62,7 @@ class Membrane : public Surface {
   // The modes' own coordinates, for what couples to all of them at once.
   const float* q() const override { return q_.data(); }
   const float* v() const override { return v_.data(); }
-  float* force() override { return f_.data(); }            // (generalised force, per mode)
+  float* force() override { dirtyF_ = true; return f_.data(); }            // (generalised force, per mode)
   const float* volume() const { return vol_.data(); }  // the volume a mode sweeps per unit q (m^3)
   // One sample: the forces pushed since the last, then the modes' own swing.
   void step();
@@ -72,6 +72,8 @@ class Membrane : public Surface {
   void setDamping(double x);
   // ... the modes under lowHz (Hz) x xLow instead (the magical kick's hand holding the body, src/kicklength.h).
   void setDamping(double x, double xLow, double lowHz);
+  // Per-mode damping pad weights (nullptr: uniform; when set, damping scale is 1 + (damp - 1) * w[k]).
+  void setPadWeights(const float* w);
   // Every mode at `ratio` x its frequency now set (the tension x ratio^2: the air's load is the same,
   // so all of them alike), as the head swings; 1: as set.
   void setPitch(double ratio);
@@ -86,9 +88,10 @@ class Membrane : public Surface {
   std::vector<float> norm_, c0_, s0_;      // 1 / sqrt(mass); the pair's own angle
   std::vector<float> tab_;                 // [family][kRadii + 1]: J_m(j r / R)
   std::vector<float> q_, v_, f_, vol_, w2_;
-  std::vector<float> a11_, a12_, a21_, a22_, alpha_;
+  std::vector<float> a11_, a12_, a21_, a22_, alpha_, padW_;
   int maxM_ = 0;
-  float stretchK_ = 0;
+  float stretchK_ = 0, stretchE_ = 0;
+  bool dirtyF_ = false, stretchValid_ = true;
   double damp_ = 1, pitch_ = 1, dampLow_ = 1, lowHz_ = 0;
   void coefs();
   static constexpr int kRadii = 96;

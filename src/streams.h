@@ -1,6 +1,8 @@
 // Every random stream's purpose (src/rng.h): one entry for each line, or family of lines, that
 // seeds a stream; never two purposes on one entry. An entry's number is in its streams' seeds:
 // add new ones at the end, never renumber or reuse one (a removed entry's number stays unused).
+// A seed carries 15 bits of the number (src/rng.h streamSeed): entries are 1 .. 32767. tools/seedaudit.py checks
+// the order, the range and that no number is used twice before it does anything else.
 #pragma once
 
 #include <cstdint>
@@ -239,8 +241,8 @@ enum class Stream : uint16_t {
   kDirectorBowStrokes = 229,  // director.cc the bowed strokes a phrase's bowing allows by the era's practice (kCueStrokes; by the channel and the phrase: one draw a phrase, a section's players alike by sharing the cue)
   kPianoRear = 230,  // piano.cc Piano::build (each string behind the bridge its own few cents; by the design's seed and the key: was ((seed << 8) | 6) << 8 | key)
   kPianoDamperRegulation = 231,  // piano.cc Piano::build (each damper's regulation, how much lift is left when the others touch; by the design's seed: was (seed << 8) | 3)
-  kDirectorBowSlurs = 233,  // director.cc a bowed Baroque solo's phrase, its quick notes' bowing (JoinNote::bowPattern; by the channel and the phrase)
   kPianoMicArray = 232,  // piano.cc Piano::build (PJ_PIANO_ARRAY's microphone gaps; by the design's seed: was (seed << 8) | 5)
+  kDirectorBowSlurs = 233,  // director.cc a bowed Baroque solo's phrase, its quick notes' bowing (JoinNote::bowPattern; by the channel and the phrase)
   kSoulDelivery = 234,  // sing_soul.cc soulPlan (the blues, gospel and soul singer's delivery: which notes are scooped, fall off, lie back, flip; by the singer and the note)
   kSoulRuns = 235,  // sing_soul.cc soulPlan (the same singer's runs: which long notes take one, its figure and rate; by the singer and the note)
   kTarab = 236,  // sing_tarab.cc planTarab (the Arabic singer's ornaments, which notes of a melisma take one and which kind, the qafla's form; by the singer)
@@ -285,6 +287,11 @@ enum class Stream : uint16_t {
   kMbiraTuning = 275,  // modalinst.cc Mbira per-instrument Nyamaropa non-equal tuning spread (PJ_MBIRA_NYAMAROPA)
   kHpsiQuill = 276,  // harpsichord.h/.cc per-stroke quill speed and stagger micro-variation (PJ_HPSI_QUILLVAR)
   kTimpaniHead = 277,  // timpani.cc Kettle membrane mode-split seed (PJ_TIMP_STREAMSEED; was 61 + index)
+  kHarmonicaGap = 278,  // harmonica.cc HarmonicaModel::buildReeds hand-gapped reed scatter (PJ_HARP_STREAMSEED; was 0xa5a5f00du)
+  kHandDrumHead = 279,  // handdrum.cc handSpec membrane mode-split seeds (PJ_HD_STREAMSEED; was 21..27)
+  kAccordionReed = 280,  // accordion.cc AccordionModel reed scatter (PJ_ACC_STREAMSEED; was 0x5eed1234u)
+  kKickHead = 281,  // kick.cc kickSpec batter/reso membrane mode-split seeds (PJ_KICK_STREAMSEED; was 11/12, 131/132)
+  kBrushExtras = 282,  // snareinst.cc SnarePlayer held brush roll (GS 25 / XG 29) & rim-edge accent (XG 34) (PJ_BRUSH_EXTRAS)
   kOrganPosauneWood = 283,  // organ.cc each Posaune 16' pipe's wooden resonator, its own build (PJ_POSAUNE_WOOD)
 };
 

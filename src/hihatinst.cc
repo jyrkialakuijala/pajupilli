@@ -86,11 +86,17 @@ void HiHatPlayer::stroke(int velocity) {
     // small touches, not one blow.)
     h.brush().strike(0.6 * speed, (6 + 3 * ur()) * 1e-3, (4 + 2 * v) * 1e-3, 0.0);
     h.wake();
-  } else if (velN_ >= 4 && velocity >= [&] {
+  // (PJ_HIHAT_RELACC=1, OrchestraReview Drums #1: engage relative-median accent detection from
+  // bar 1 (velN_ >= 2, +12 margin) so early accents speak immediately at any groove dynamic;
+  // 0 restores velN_ >= 4, +15.)
+  } else if ([&] {
+    static const bool kRelAcc = knob("PJ_HIHAT_RELACC", 1) > 0;
+    const int minN = kRelAcc ? 2 : 4, margin = kRelAcc ? 12 : 15;
+    if (velN_ < minN) return false;
     int k = std::min(velN_, 16), b[16];
     std::copy(velHist_, velHist_ + k, b);
     std::nth_element(b, b + k / 2, b + k);
-    return b[k / 2] + 15;
+    return velocity >= b[k / 2] + margin;
   }()) {
     if (hatAccentShoulder()) h.stick(0.8 * speed, 0.85 * R, th, true);  // (the shoulder near the edge)
     else h.stick(1.2 * speed, (0.72 + 0.06 * (ur() - 0.5)) * R, th, false);   // (the tip, harder, a little further out)

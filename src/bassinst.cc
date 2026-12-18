@@ -75,9 +75,16 @@ double stopLength(const Bass& b, int s, int semis) {
   static const double kRingTune = knob("PJ_RING_TUNE", 1.0);
   const BassSpec& sp = b.spec();
   const double et = semis + sp.openFlat[s] + (keyCents(sp.open[s] + semis) - keyCents(sp.open[s])) / 100;  // (a maqam: its degrees)
-  if (tunedToMaqam()) return b.openLength(s) / std::exp2(et / 12.0);
+  // Top-register stopped-string compliance offset (PJ_TOP_STRING_TUNE=1, OrchestraReview L69):
+  // extreme high stops (semis >= 19, violin C#7/D#7 and viola F6/G6) lose 5-7 c to bridge/board
+  // compliance with almost no vibrato; lift smoothly up to +5.5 c from semis 19..24; 0 restores prior.
+  static const bool kTopTune = knob("PJ_TOP_STRING_TUNE", 1) > 0;
+  const double topLift = (kTopTune && semis >= 19 && (&sp == &kViolinSpec || &sp == &kViolaSpec))
+                             ? 0.055 * std::clamp((semis - 18.0) / 6.0, 0.0, 1.0)
+                             : 0.0;
+  if (tunedToMaqam()) return b.openLength(s) / std::exp2((et + topLift) / 12.0);
   const double fEt = sp.strings[s].f0 * std::exp2(et / 12.0);
-  return b.openLength(s) / std::exp2((et + kRingTune * ringCents(sp, fEt) / 100) / 12.0);
+  return b.openLength(s) / std::exp2((et + topLift + kRingTune * ringCents(sp, fEt) / 100) / 12.0);
 }
 
 // Natural vibrato depth (cents each way in first position): the contrabass plays straight in folk,
@@ -644,13 +651,22 @@ int BassPlayer::pickString(int midi) const {
     if (era == 1) posCost = 0.72, openCost = 0.15;
     else if (era == 3) posCost = 0.42, openCost = 1.85;
   }
+  // Four-finger hand-position & shift-cost model (PJ_BOW_POS_DP=1, OrchestraReview Violin #11):
+  // staying within the 4-semitone hand frame costs only light finger reach (0.20/st), while leaving the
+  // frame pays a real position-shift cost (1.1 + 0.55*(dist-4)), keeping phrases in natural positions; 0 restores 0.6*dist.
+  static const bool kPosModel = knob("PJ_BOW_POS_DP", 1) > 0;
   for (int k = 0; k < 4; ++k) {
     const int pos = midi - open_[k];
     if (pos < 0 || pos > 26) continue;
     if (key_[k] >= 0 && key_[k] != midi) continue;  // held by another key
     double cost = posCost * pos;
-    if (pos == 0) cost += openCost * fresh;
-    else if (hand_ >= 0) cost += 0.6 * std::abs(pos - hand_) * fresh;
+    if (pos == 0) {
+      cost += openCost * fresh;
+    } else if (hand_ >= 0) {
+      const int dist = std::abs(pos - hand_);
+      if (kPosModel) cost += (dist <= 4 ? 0.20 * dist : 0.80 + 1.1 + 0.55 * (dist - 4)) * fresh;
+      else cost += 0.6 * dist * fresh;
+    }
     if (lastString_ >= 0 && k != lastString_) cost += 1.2 * fresh;
     if (cost < bestCost) { bestCost = cost; best = k; }
   }
@@ -3407,6 +3423,13 @@ void BowPlayer::render(float* out, int n) {
         const int pos = key_[s] - open_[s];
         if (pos >= 0 && pos < kSulLevelPos) speed *= fastPow(10.0, std::clamp(-kSulEven * double(kSulLevels[sulInst_][s][pos]), -kSulMax, kSulMax) / 20);
       }
+      // Contrabass B2 wolf-zone / bow-turn stabilization (PJ_CB_B2_CLARITY=1, OrchestraReview L69):
+      // B2 (MIDI 47, 123.5 Hz) sits above main wood (112 Hz) with its sub-octave on A0 (66 Hz), and
+      // kBowLevels' -5.5 dB entry pushed its bow speed to 0.43 m/s (turning at 1.16 s and exciting
+      // period-2 / sub-octave reading); moderating bow speed to 0.72x keeps clean period-1 lock.
+      static const bool kCbB2 = knob("PJ_CB_B2_CLARITY", 1) > 0;
+      const bool cbB2 = kCbB2 && &b.spec() == &kDoubleBassSpec && key_[s] >= 46 && key_[s] <= 48 && !harm_[s];
+      if (cbB2) speed *= 0.72;
       // Its place: the knob's; a louder note nearer the bridge. Between the
       // bridge and the fingerboard's end.
       // (PJ_LINES: the level too, 0.45 of a velocity's whole way to a unit of it: nearer the bridge as it grows)
@@ -3460,13 +3483,16 @@ void BowPlayer::render(float* out, int n) {
       // the bow out on a high note that crunches; 0.3: the open strings' ff place (18 mm, +-27 %) is kept as it was)
       static const double kNear = knob("PJ_BOW_BAND_NEAR", 0.3);
       const double nearest = std::max(0.75 * b.spec().hair, b.bowBands() > 1 && kNear > 0 ? 0.5 * b.spec().hair * (1 - 0.6 * tiltOwn) / kNear : 0.0);
-      const double dist = std::clamp(beta * place * wander * hue * (1 + graceDist_[s] * graceLeft) * b.length(s) / harmN_[s], std::min(nearest, 0.5 * b.spec().boardEnd),
-                                     0.95 * b.spec().boardEnd);
+      double dist = std::clamp(beta * place * wander * hue * (1 + graceDist_[s] * graceLeft) * b.length(s) / harmN_[s], std::min(nearest, 0.5 * b.spec().boardEnd),
+                               0.95 * b.spec().boardEnd);
       // Its pressure, the air knob; a hard key bites at the start (martele);
       // a harmonic wants a light, fast bow.
       // (the bell's clean start: a hard key's bite halved at full bell, PJ_BELL_BITE 0.5)
       static const double kBellBite = knob("PJ_BELL_BITE", 0.5);
-      const double bite = std::clamp((vel_[s] - 100) / 27.0, 0.0, 1.0) * std::max(0.0, 1 - strokeT_[s] / 0.07) * (1 - kBellBite * bell_);
+      static const bool kKontraChop = knob("PJ_KONTRA_CHOP", 1) > 0;
+      const bool isKontra = kKontraChop && &b.spec() == &kKontraSpec;
+      const double bite = std::clamp((vel_[s] - (isKontra ? 75 : 100)) / (isKontra ? 40.0 : 27.0), 0.0, 1.0) *
+                          std::max(0.0, 1 - strokeT_[s] / (isKontra ? 0.045 : 0.07)) * (1 - kBellBite * bell_);
       double pressure = std::clamp(0.5 + 1.1 * (air_ - 0.35) + 0.3 * bite + seatPress_, -0.3, 1.2);
       if (harm_[s]) pressure -= 0.15;
       pressure += 0.15 * colour_;  // (the colour: lighter towards the fingerboard, a little more weight nearer the bridge)
@@ -3491,10 +3517,39 @@ void BowPlayer::render(float* out, int n) {
       // is a join and not a glissando's whine; PJ_SUL_LIGHT of the pressure's window)
       static const double kLight = knob("PJ_SUL_LIGHT", 0.15);
       if (s == slideS_ && slideT_ < slideDur_) pressure -= kLight * std::sin(M_PI * slideT_ / slideDur_);
+      // Contrabass G1 bow-change catch floor (PJ_CB_G1_BOWCHANGE=1, OrchestraReview L70): keep a
+      // brief pressure floor across zero-velocity turnarounds on heavy E1/A1 strings (MIDI <= 45).
+      static const bool kCbTurn = knob("PJ_CB_G1_BOWCHANGE", 1) > 0;
+      if (kCbTurn && &b.spec() == &kDoubleBassSpec && key_[s] <= 45 && sinceTurn_ < 0.045)
+        pressure = std::min(1.25, pressure + 0.12 * (1.0 - sinceTurn_ / 0.045));
+      // Violin/Viola/Cello bow-change slip-rate tail restraint (PJ_BOW_CHANGE_TAIL=1, Violin #8):
+      // ease excess pressure transient over 35 ms on multi-band open-string or heavy (> 0.72) turnarounds
+      // so open-D settles <= 5 c without starving single-contact fiddle/kontra open E5 into double-slip; 0: prior.
+      static const bool kTurnTail = knob("PJ_BOW_CHANGE_TAIL", 1) > 0;
+      if (kTurnTail && &b.spec() != &kDoubleBassSpec && b.bowBands() > 1 && !harm_[s] && sinceTurn_ < 0.035 &&
+          (key_[s] == open_[s] || pressure > 0.72))
+        pressure = std::max(-0.2, pressure - 0.10 * (1.0 - sinceTurn_ / 0.035));
+      // Cello Schelleng Helmholtz bow-pressure window (PJ_CELLO_SCHELLENG=1, Cello #2): hold steady
+      // cello strokes inside safe Helmholtz bounds so G2 v80 3 s and D5 v100 never slip regimes.
+      static const bool kCelloSch = knob("PJ_CELLO_SCHELLENG", 1) > 0;
+      if (kCelloSch && &b.spec() == &kCelloSpec && !harm_[s] && strokeT_[s] > 0.08 && !trem && legno_ == 0)
+        pressure = std::clamp(pressure, key_[s] >= 72 ? 0.18 : 0.12, key_[s] >= 72 ? 0.88 : 0.92);
+      // Cello elastic-bow stage-1 soft-low & loud-G2 catch stability (PJ_CELLO_SOFT_CATCH=1,
+      // OrchestraReview L71): firm soft low catch (<= D3 at v <= 0.25, keeping a gentle steady
+      // catch floor on C2..G2 so pp C2 holds period-1 Helmholtz lock) and ease loud G2 (v > 0.85).
+      static const bool kCelloSoft = knob("PJ_CELLO_SOFT_CATCH", 1) > 0;
+      if (kCelloSoft && &b.spec() == &kCelloSpec && !harm_[s] && !trem && legno_ == 0) {
+        if (key_[s] <= 50 && v <= 0.25) {
+          if (strokeT_[s] < 0.25) pressure += 0.08 * (1.0 - strokeT_[s] / 0.25);
+          if (key_[s] <= 43) pressure += 0.10;
+        } else if (key_[s] == 43 && v > 0.85) {
+          pressure -= 0.06 * std::clamp((v - 0.85) / 0.15, 0.0, 1.0);
+        }
+      }
       // How fast the stroke starts: a soft key eases in over ~130 ms, a hard
       // one in ~12 ms (the hardness knob scales it); a change of direction
       // takes ~15 ms.
-      const double attack = std::clamp((0.14 - 0.13 * v) * b.spec().attackScale / hardness_, 0.006, 0.25);
+      const double attack = std::clamp((0.14 - 0.13 * v) * b.spec().attackScale * (isKontra ? 0.65 : 1.0) / hardness_, 0.006, 0.25);
       // The ear (BassSpec::slipEar): a cellist hears the string whistle on its surface (slipping
       // twice a period, under the least force the bow needs) and leans in; hears it crushed (caught
       // less than once a period) and eases. Judged over 4 periods (at least 25 ms), once the
@@ -3688,7 +3743,22 @@ void BowPlayer::render(float* out, int n) {
       if (seatNoteCents_[s] != 0.0) seatNoteCents_[s] *= std::exp(-bdt / 0.5);
       aimCents_[s] = cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + seatNoteCents_[s] + (hears ? earCents_ : 0.0) + dsPure_[s] + detune + lean;
       aimBase_[s] = aimCents_[s] - cents - own;
-      b.bend(s, key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] : 0.0);
+      // Old-time fiddle quick upward grace slide & open-string sympathetic drone (PJ_FIDDLE_SLIDE=1,
+      // PJ_FIDDLE_DRONE=1; OrchestraReview Violin #20 / World #4): accented stopped fiddle notes scoop
+      // up ~60 c over 38 ms, and adjacent open strings ring undamped on consonant melody notes; 0: prior.
+      static const bool kFidSlide = knob("PJ_FIDDLE_SLIDE", 1) > 0;
+      static const bool kFidDrone = knob("PJ_FIDDLE_DRONE", 1) > 0;
+      double fidSlide = 0.0;
+      if (&b.spec() == &kFiddleSpec && !harm_[s]) {
+        if (kFidSlide && vel_[s] >= 85 && key_[s] - open_[s] >= 2 && strokeT_[s] < 0.038) {
+          const double su = 1.0 - strokeT_[s] / 0.038;
+          fidSlide = -60.0 * su * su;
+        }
+        if (kFidDrone && s >= 1 && !on_[s - 1] && key_[s] > open_[s] &&
+            ((key_[s] - open_[s - 1]) % 12 == 0 || (key_[s] - open_[s - 1]) % 12 == 7))
+          b.damp(s - 1, 0.0);
+      }
+      b.bend(s, key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] + fidSlide : 0.0);
       rel_[s].ringBend = key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] : 0.0;
     }
     // A double stop's bow: one stick, drawn at one speed (the mean of what each note's dynamics,

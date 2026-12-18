@@ -143,6 +143,7 @@ class HarpPlayer : public Performer {
   bool stopShort() const;
   bool keyed_ = false;   // the pedals set to the song's key
   bool verbose_ = false;
+  int lastStr_ = -1;     // most recently plucked disc-equipped string (for pedal glissando)
 };
 
 }  // namespace pajupilli

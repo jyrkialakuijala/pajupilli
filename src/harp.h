@@ -79,6 +79,9 @@ class Harp {
   // but the three without discs.
   void pedal(int letter, int pos);
   int pedalOf(int letter) const { return pedal_[letter]; }
+  // Smooth pedal glissando on a single ringing disc-equipped string (semi offset clamped to [-1, +1] total pos).
+  void glidePedal(int s, double semi);
+  void stepGlides(double dt);
   // Which MIDI pitch string s sounds now; its natural pitch; whether it follows the pedals.
   int sounds(int s) const;
   static int natural(int s);
@@ -124,6 +127,7 @@ class Harp {
     bool handOn = false;        // hand[] is in force
     double energy = 0, energyPlane = 0;
     float eps = 0;              // the tension's rise now (share of T)
+    float glide = 0, glideTarget = 0, buzzT = 0;  // pedal glissando offset (semitones) and disc scrape timer (s)
     bool loud = false;          // its stretch is worth computing
   };
   void tune(int s);

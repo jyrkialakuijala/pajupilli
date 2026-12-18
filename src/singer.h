@@ -97,8 +97,8 @@ class Singer {
   void setTuneBreath(double b);
 
  private:
-  bool sung_ = false;
-  double effort_ = 1, gLp_ = 0, gK_ = 1;  // 1 / the pitch's share; the folds' opening smoothed, its step
+  bool sung_ = false, female_ = false;
+  double effort_ = 1, gLp_ = 0, gK_ = 1, lungSlow_ = 0;  // 1 / the pitch's share; the folds' opening smoothed, its step; slow lung tracker
   double jaw_ = 0, jitMul_ = 1, shimMul_ = 1, lenSung_ = 0.175;
   static constexpr int kSungRows = 6;  // u ʊ ɔ ɑ (sung), e i (spoken)
   float sungLn_[kSungRows][kN] = {}, sungOpen_[kSungRows][kN] = {};  // the sung rows (log m^2): the jaw at 0 and at 1

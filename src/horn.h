@@ -60,6 +60,8 @@ class Horn : public Tube {
   void setSlideBend(double cents);
   // Hand-stopping (horn) or orchestral straight mute (trumpet/trombone/tuba): 0 open .. 1 muted/stopped.
   void setMute(double amt) { muteTarget_ = std::clamp(amt, 0.0, 1.0); }
+  // Extra ff cuivre shock brassiness above calibrated dynHi on horn (PJ_HORN_FF_BRASS).
+  void setCuivre(double over) { nlCuivre_ = std::clamp(over, 0.0, 1.0); }
 
  public:
   void process(float* out, int n) override;
@@ -113,7 +115,7 @@ class Horn : public Tube {
   bool nlBore_ = false;   // (PJ_BRASS_NL: the steepening in the bore, Bore::setNonlinear)
   // Mouth.
   double pm_ = 0, u_ = 0, ut_ = 0;
-  double kTractQ_;
+  double kTractQ_, tractDtOverMt_ = 0, tractDen_ = 1;
   double glotLp_ = 0, noiseLp_ = 0, noiseHp_ = 0, glotA_, noiseA_, noiseHpA_;
   double kNoise_, kSweep_, kGlotNoise_, kQ_, kEps_, kPress_ = 1, kRelease_, kStroke_, kStrokeMin_ = 0, kMu_, kHk_, kW_, kIn2_, kInQ_, kInA_, kQExp_;
   double inA_ = 0;  // the inward mode's share now: kInA_ x the embouchure's (PJ_LIP2_DYN)
@@ -132,7 +134,7 @@ class Horn : public Tube {
   static constexpr int kNlRing = 256, kNlLook = 48;
   int nlCell_ = -1;
   double nlK_ = 0, nlK0_ = 0, nlD0_ = 0, nlGain_ = 0, nlPrev_ = 0, nlPrev2_ = 0, nlLpA_ = 1, nlLpB_ = 1, nlLp1_ = 0, nlLp2_ = 0;
-  double nlEnv_ = 0, nlEnvA_ = 0, nlTubaBoost_ = 0;
+  double nlEnv_ = 0, nlEnvA_ = 0, nlFfBoost_ = 0, nlFfLo_ = 1200.0, nlCuivre_ = 0;
   float nlVal_[kNlRing] = {};
   double nlT_[kNlRing] = {};
   long nlIn_ = 0, nlOut_ = 0;

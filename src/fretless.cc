@@ -60,7 +60,10 @@ FretlessBassModel::FretlessBassModel(const Instrument& inst) : Tube(inst), g_(in
   }
   if (knob("PJ_EBASS_DI", 0) > 0) return;
   GuitarAmp::Preset ap = GuitarAmp::fretlessDi();
-  ap.blend = knob("PJ_FRETLESS_BLEND", bassDiShare());
+  // Keep bassDiShare() by default (20% DI outside jazz so the 15" fliptop keeps >4 dB 0.3-1 kHz mwah
+  // bloom over fretted; PJ_FRETLESS_RIG=1 restores fretlessDi()'s 70% DI-heavy studio blend).
+  static const bool kFretlessRig = knob("PJ_FRETLESS_RIG", 0) > 0;
+  ap.blend = knob("PJ_FRETLESS_BLEND", kFretlessRig ? ap.blend : bassDiShare());
   amp_.reset(new GuitarAmp(inst.fs, ap));
   amp_->connect({L, R, coilC, pots}, cable);
 }
@@ -305,8 +308,16 @@ void FretlessBassPlayer::start(size_t k) {
   int midi = p.midi;
   if (midi < kOpen[0]) compassNote(Compass::kFolded, midi, kOpen[0], kTopStopped);
   while (midi < kOpen[0]) midi += 12;
+  static const bool kArtHarm = knob("PJ_FRETLESS_ARTHARM", 1) > 0;
   int hn = 0, hs = -1;
+  bool artHarm = false;
   if (midi > kTopStopped || (harmonics_ && midi >= 60)) hs = harmonicFor(midi, &hn);
+  if (hs < 0 && kArtHarm && midi > kTopStopped && midi <= kTopStopped + 12) {
+    // Jaco-style touched artificial octave harmonic above D#4: stop an octave lower and touch the midpoint.
+    artHarm = true;
+    hn = 2;
+    midi -= 12;
+  }
   if (hs < 0)
     while (midi > kTopStopped) midi -= 12;
   const double v = p.vel / 127.0;
@@ -384,13 +395,13 @@ void FretlessBassPlayer::start(size_t k) {
   Line& l = line_[s];
   l = Line();
   l.midi = p.midi;
-  l.key = hs >= 0 ? p.midi : midi;
+  l.key = (hs >= 0 || artHarm) ? p.midi : midi;
   l.held = true;
   l.joins = hn == 0 && p.plan.joins && s == p.plan.string;
   l.harmonic = hn;
   l.fret = hs >= 0 ? 0 : fret;
   l.vibDelay = 0.2 + 0.15 * ur();
-  touched(p.midi, s, hs >= 0 ? 0 : fret, kOpen, n_, 0, hs >= 0 ? BassTouch::kHarmonic : BassTouch::kPluck);
+  touched(p.midi, s, hs >= 0 ? 0 : fret, kOpen, n_, 0, (hs >= 0 || artHarm) ? BassTouch::kHarmonic : BassTouch::kPluck);
   l.vib.setAngle(ur());
   l.vibRate = vibRate_ * (0.95 + 0.1 * ur());
   double e0 = 0, w = 0;
@@ -436,11 +447,12 @@ void FretlessBassPlayer::start(size_t k) {
   finger_ = sinceNote_ < 0.4 ? 1 - finger_ : 0;
   const int finger = finger_;
   double depth = (0.4e-3 + 4.6e-3 * fastPow(v, 1.4)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) * (finger ? 1.06 : 1.0) * (0.93 + 0.14 * ur());
-  const double from = std::clamp(place_ * std::exp2(1 - brightness_) * (1.05 - 0.15 * v) + (finger ? 0.006 : 0.0) + 0.008 * (ur() - 0.5), 0.04, 0.3);
+  double from = std::clamp(place_ * std::exp2(1 - brightness_) * (1.05 - 0.15 * v) + (finger ? 0.006 : 0.0) + 0.008 * (ur() - 0.5), 0.04, 0.3);
   const double angle = angle_ - 0.1 + 0.2 * ur();
   if (hn) {
-    // A natural harmonic: the fingertip on the node from the stroke to 40-60 ms after; dug in harder.
+    // A natural or artificial harmonic: the fingertip on the node from the stroke to 40-60 ms after; dug in harder.
     depth *= 1.6;
+    if (artHarm) from = std::min(from, 0.22 * g.spec().scale * std::exp2(-l.fret / 12.0));
     g.touch(s, hn, 0.04 + 0.02 * ur(), 300, 0.004, (ur() - 0.5) * 0.0014);
   }
   g.pluckPad(s, depth, from, angle, pad_, (0.002 + 0.002 * (1 - v) - 0.0008 * snap_ * v * v * v) * rise_,

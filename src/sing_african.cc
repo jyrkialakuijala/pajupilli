@@ -82,6 +82,8 @@ void africanChoirPlan(std::vector<ChoirLine> lines) {
     std::sort(l.notes.begin(), l.notes.end(), [](const ChoirNote& a, const ChoirNote& b) { return a.on < b.on; });
     if (std::any_of(l.notes.begin(), l.notes.end(), [](const ChoirNote& n) { return lyricHasLetters(n.lyric); })) sung.push_back(l);
   }
+  if (!asked.empty() && asked != "auto" && asked != "isicathamiya" && asked != "mbube" && asked != "makwaya")
+    std::fprintf(stderr, "PJ_CHOIR_MANNER=%s not understood (0, off, none, auto, isicathamiya, mbube, makwaya): chosen by the rules\n", asked.c_str());
   const int forced = asked == "isicathamiya" ? SingManner::kIsicathamiya : asked == "mbube" ? SingManner::kMbube : asked == "makwaya" ? SingManner::kMakwaya : SingManner::kNone;
   if (sung.size() < (forced ? 2u : 3u)) return;
   // The words' language: what most lines' words are guessed to be, as each singer guesses its own (PJ_SINGER_LANG

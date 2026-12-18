@@ -133,22 +133,22 @@ const NoteInfo kHornNotes[] = {
 // insecure (the calibration chooses per note). Up high the partials lie a
 // semitone apart: partial 16 with valves is sharp, partial 15 the remedy.
 const NoteInfo kHornAlt[] = {
-    {nullptr, 0},  // F#2
-    {nullptr, 0},  // G2
-    {nullptr, 0},  // Ab2
-    {nullptr, 0},  // A2
-    {nullptr, 0},  // Bb2
-    {nullptr, 0},  // B2
-    {nullptr, 0},  // C3
-    {nullptr, 0},  // C#3
-    {nullptr, 0},  // D3
-    {nullptr, 0},  // Eb3
-    {nullptr, 0},  // E3
-    {nullptr, 0},  // F3
-    {"xxx", 4},   // F#3
-    {"xox", 4},   // G3
-    {nullptr, 0},  // G#3
-    {nullptr, 0},  // A3
+    {"xxx+160", 2},  // F#2 (sounding B1: 3rd slide pulled for sharp 1+2+3)
+    {"xox+80", 2},   // G2  (sounding C2: 3rd slide pulled for sharp 1+3)
+    {"oxx+50", 2},   // Ab2 (sounding C#2: 3rd slide pulled for sharp 2+3)
+    {"oox", 2},      // A2  (sounding D2: valve 3 alone for sharp 1+2)
+    {nullptr, 0},    // Bb2
+    {nullptr, 0},    // B2
+    {nullptr, 0},    // C3
+    {"xxx+160", 3},  // C#3 (sounding F#2: 3rd slide pulled for sharp 1+2+3)
+    {"xox+80", 3},   // D3  (sounding G2: 3rd slide pulled for sharp 1+3)
+    {"oxx+50", 3},   // Eb3 (sounding G#2: 3rd slide pulled for sharp 2+3)
+    {"oox", 3},      // E3  (sounding A2: valve 3 alone for sharp 1+2)
+    {nullptr, 0},    // F3
+    {"xxx", 4},      // F#3
+    {"xox", 4},      // G3
+    {"oxx+50", 4},   // G#3 (sounding C#3: 3rd slide pulled for sharp 2+3)
+    {"oox", 4},      // A3  (sounding D3: valve 3 alone for sharp 1+2)
     {"xxx", 5},   // Bb3
     {"xox", 5},   // B3
     {"oxx", 5},   // C4

@@ -149,6 +149,7 @@ class Flute : public Tube {
   static constexpr int kGlassBanks = 3;
   GlassBank glass_[kGlassBanks];
   double glassEnv_ = 0, glassPrev_ = 0;  // (the glass's radiated flow rate, its peak followed: the ceiling's gain)
+  double glassUpA_ = 0, glassDownA_ = 0;
   double kGlass_ = 1, kGlassH_ = 1, kGlassQ_ = 1, kGlassHand_ = 1, kGlassTune_ = 0, kGlassKey_ = 1, kGlassHeard_ = 1;
   // The pipe put down rings on (research/panflute.md 6: ~25 ms at G4): band-passes follow the sounding pipe's
   // first three harmonics in the output, and at a change of pipe their state rings on in free resonators at the

@@ -246,16 +246,31 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
     if (hornPh_ > 2 * M_PI) hornPh_ -= 2 * M_PI;
     if (drumPh_ > 2 * M_PI) drumPh_ -= 2 * M_PI;
   }
-  // The amp: a soft clip, a little asymmetric (the push-pull pair a little off balance), its
-  // drive easing as the supply sags under a loud passage.
+  // The amp: under PJ_ROTARY_AMP_MODEL=1, a 3-stage Leslie 122 circuit (12AU7 driver with dynamic
+  // cathode-bias shift -> 6550 push-pull soft clip -> leaky 32 Hz output-transformer core flux
+  // saturation, exact unity small-signal slope, 4x oversampled from drive >= 3.0); 0 restores the
+  // static tanh(x + 0.12) curve and PJ_ROTARY_OSDRIVE=6.0.
   const double gIn = drive_ / (1 + 0.6 * sag_);
-  static const double kT12 = std::tanh(0.12);  // (what does not change is found once: this, the one-poles' steps,
-  // the drive's power, the rays' directions: they were every sample's)
-  static const double kOsDrive = knob("PJ_ROTARY_OSDRIVE", 6.0);
-  if (!os_ && kOsDrive > 0 && drive_ > kOsDrive) os_ = true;
+  static const double kT12 = std::tanh(0.12);
+  static const bool kAmpModel = knob("PJ_ROTARY_AMP_MODEL", 1) > 0;
+  static const double kOsDrive = knob("PJ_ROTARY_OSDRIVE", kAmpModel ? 3.0 : 6.0);
+  if (!os_ && kOsDrive > 0 && drive_ >= kOsDrive) os_ = true;
+  auto ampStage = [&](double u, double dts) -> double {
+    if (!kAmpModel) return (fastTanh(u * gIn + 0.12) - kT12) / (1 - kT12 * kT12);
+    const double vIn = u * gIn;
+    const double pos = std::max(0.0, vIn - 0.15);
+    const double bA = pos > bias_ ? std::min(1.0, dts / 0.004) : std::min(1.0, dts / 0.060);
+    bias_ = std::min(0.35, bias_ + bA * (pos - bias_));
+    const double off = 0.08 + 0.55 * bias_, tOff = fastTanh(off);
+    const double u1 = (fastTanh(vIn + off) - tOff) / (1.0 - tOff * tOff);
+    const double u2 = fastTanh(1.10 * u1) / 1.10;
+    const double wOt = std::min(0.5, 2 * M_PI * 32.0 * dts);
+    flux_ += wOt * (u2 - flux_);
+    return u2 - 0.18 * (flux_ * flux_ * flux_) / (1.0 + flux_ * flux_);
+  };
   double y;
   if (!os_) {
-    y = (fastTanh(in * gIn + 0.12) - kT12) / (1 - kT12 * kT12);
+    y = ampStage(in, dt_);
   } else {
     // (four sub-samples: the input zero-stuffed and low-passed, the curve, low-passed again, every
     // fourth kept)
@@ -269,10 +284,11 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
       }
       return v;
     };
+    const double dt4 = 0.25 * dt_;
     y = 0;
     for (int i = 0; i < 4; ++i) {
       const double u = sos(i == 0 ? 4.0 * in : 0.0, osUp_);
-      const double d = sos((fastTanh(u * gIn + 0.12) - kT12) / (1 - kT12 * kT12), osDown_);
+      const double d = sos(ampStage(u, dt4), osDown_);
       if (i == 3) y = d;
     }
   }
@@ -297,10 +313,13 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
   // the square of its speed, sent out through the horn (so it swirls with it).
   double wind = 0;
   {
+    // Scale single-cabinet horn wind so fast vs slow idle stands ~8 dB over generator leakage
+    // (research/rotary.md §15; PJ_ROTARY_WIND=1 restores prior 4-cabinet level).
+    static const double kWind = knob("PJ_ROTARY_WIND", 2.75);
     const double sp = hornW_ / hornFast_;
     windLp_ += a5000_ * (normal() - windLp_);
     windHp_ += a1500_ * (windLp_ - windHp_);
-    wind = noise_ * 4e-4 * sp * sp * (windLp_ - windHp_);
+    wind = noise_ * kWind * 4e-4 * sp * sp * (windLp_ - windHp_);
   }
   // The horn's bands, into their delay lines.
   hornLo_ += aLo_ * (hi - hornLo_);
@@ -625,7 +644,7 @@ void RotaryRoom::step(const float (*rays)[Rotary::kRays], int nc, double& el, do
 }
 
 void Rotary::reset() {
-  sag_ = outDc_ = 0;
+  sag_ = bias_ = flux_ = outDc_ = 0;
   for (auto* z : {osUp_, osDown_})
     for (int k = 0; k < 4; ++k) z[k][0] = z[k][1] = 0;
   lp1_[0] = lp1_[1] = hp1_[0] = hp1_[1] = 0;

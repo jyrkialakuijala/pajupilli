@@ -313,6 +313,7 @@ class GuitarAmp {
   bool peaks_ = false;
   double peak_[kMaxStages + 1] = {};
   double sag_ = 0, sagA_ = 0, gridA_ = 0, gridRel_ = 0;
+  double nfbFrac_ = 1.0, nfbA_ = 0, otPhi_ = 0, otW_ = 0;
   double compEnv_ = 0, compAtk_ = 0, compRel_ = 0, compMakeup_ = 1;
   // The noise: a generator's state, the hum's one period, where in it.
   Rng noise_{streamSeed(Stream::kGuitarAmpHiss)};  // (by the voice: seedVoice)

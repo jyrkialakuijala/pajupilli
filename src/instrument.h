@@ -60,7 +60,8 @@ struct ReedParams {
   double sd;      //   area sd (m^2) (0: a single reed)
   double press;   // mezzo-forte mouth pressure at the lowest note (Pa)
   double pressHi; // ... at the top of the range (Pa)
-  double vib;     // vibrato: from the breath (oboe, bassoon), or the jaw (sax): 0..1
+  double vib;     // vibrato: from the breath (oboe, bassoon), or the jaw (sax): 0..1; -1: played straight (the
+                  // clarinets, the bagpipe: no vibrato unless the file's wheel asks, then the jaw's whole, reedplayer.cc)
   // How the reed closes on the lay: where the blades begin to meet (share of
   // the closure; 1: at the tip only, the opening's width unchanged until
   // shut), and the blades' contact stiffness there (x the reed's; 0: the hard

@@ -37,12 +37,7 @@ class Reed : public Tube {
   // A few cycles of flow at hz into the mouthpiece (peak m^3/s), from now:
   // the player's start (ReedParams::prime).
   // The mouth's resonance (Embouchure::tract) set at once to what was asked, not glided in.
-  void snapTract() {
-    cur_.tract = target_.tract;
-    cur_.tractHz = target_.tractHz;
-    cur_.tractQ = target_.tractQ;
-    cur_.tractHiss = target_.tractHiss;
-  }
+  void snapTract();
   // The mouth's volume, x its own (the back of the tongue raised for a "ku" leaves the whole mouth before the reed,
   // and the "oh" behind it: src/reedplayer.cc, PJ_REED_KU_MOUTH).
   void setMouth(double x) { mouthX_ = x; }
@@ -116,7 +111,9 @@ class Reed : public Tube {
   double mpA_[kMaxVoiceBiquads][2] = {{0, 0}, {0, 0}, {0, 0}};
   double mpZ_[kMaxVoiceBiquads][2] = {{0, 0}, {0, 0}, {0, 0}};
   double throatRes_ = 0;
+  double tractHissScale_ = 1;
   double damHz_ = 0, damTarget_ = 0, damEnv_ = 0, damPh_ = 0, damLp_ = 0;
+  double damUpA_ = 0, damDnA_ = 0, damLpA_ = 0;
   double prN_ = 0, prG_ = 0, prShut_ = 0, prT_ = 0, prH_ = 0, prK_ = 0, kEff_ = 0, prY_ = 0, prYY_ = 0, prDD_ = 0, prWallPk_ = 0;
 };
 

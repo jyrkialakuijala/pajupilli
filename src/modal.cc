@@ -51,6 +51,7 @@ void ModalSet::reset() {
     v.bowF = v.bowV = 0;
     v.awake = false;
     v.oNow = v.oPrev = 0;
+    if (v.modeMod) { v.modeMod = false; coefs(v); }
   }
   std::fill(eachY_, eachY_ + kMaxVib, 0.0f);
   std::fill(bx_, bx_ + kBody, 0.0f);
@@ -110,6 +111,30 @@ void ModalSet::setVibMoved(int i, const Def& d, double oldLen, double newLen) {
 }
 
 void ModalSet::setExcitation(int i, const float* shape) { std::copy(shape, shape + kModes, vib_[i].exc); }
+
+void ModalSet::setModeMod(int i, int mode, float freqScale, float extraLoss) {
+  if (i < 0 || i >= nVib_) return;
+  Vib& v = vib_[i];
+  const Def& d = v.def;
+  if (mode < 0 || mode >= d.n || d.t60[mode] <= 0) return;
+  v.modeMod = true;
+  const double r = v.ratio * v.glideNow * double(freqScale);
+  const int np = d.one ? 1 : 2;
+  for (int p = 0; p < np; ++p) {
+    const double f = d.freq[mode] * r;
+    if (f <= 0 || f > 0.45 * fs_) {
+      v.c00[p][mode] = v.c01[p][mode] = v.c10[p][mode] = v.c11[p][mode] = 0;
+      continue;
+    }
+    const double w = 2 * M_PI * f, s = kLn1000 / d.t60[mode] + v.extra[mode] + double(extraLoss);
+    const double wd = std::sqrt(std::max(w * w - s * s, 1e-6)), e = std::exp(-s * dt_);
+    const double c = std::cos(wd * dt_), sn = std::sin(wd * dt_);
+    v.c00[p][mode] = float(e * (c + s / wd * sn));
+    v.c01[p][mode] = float(e * sn / wd);
+    v.c10[p][mode] = float(-e * w * w * sn / wd);
+    v.c11[p][mode] = float(e * (c - s / wd * sn));
+  }
+}
 
 void ModalSet::coefs(Vib& v) {
   const Def& d = v.def;

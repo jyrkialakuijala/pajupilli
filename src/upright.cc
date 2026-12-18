@@ -46,7 +46,9 @@ PianoDesign uprightDesign() {
     // hammers' side of the strings and are pressed onto them by springs, not their weight: they
     // push the strings the way the hammers do, land quicker (0.18 m/s from a key, the spring
     // behind it), and are lighter (a small head on a wooden lever: x 0.6 of the grand's).
+    static const bool kUpSpring = knob("PJ_UP_DAMPER_SPRING", 1) > 0;
     s.damperMass *= 0.6;
+    if (kUpSpring && s.hasDamper) s.damperSpring = lerp(0.26, 0.15, (key - 1) / 69.0);
   }
   d.damperSide = 1;
   d.damperFall = 0.18;

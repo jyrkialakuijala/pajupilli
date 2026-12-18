@@ -24,6 +24,7 @@
 // PJ_CHOIR_MANNER_LOG=1: the shared events' times. PJ_CHOIR_MANNER_ONLY=N: channel N's singer alone heard (measuring).
 // PJ_CHOIR_MANNER_VIB, PJ_CHOIR_MANNER_BASS_DB, PJ_CHOIR_MANNER_LEVEL, PJ_CHOIR_MANNER_LOUD, PJ_CHOIR_MANNER_LEAD_DB, PJ_CHOIR_MANNER_AHEAD_MS,
 // PJ_CHOIR_MANNER_SLIDE (x the slides' share and depth), PJ_CHOIR_MANNER_FALL (x the falls'): the manner's amounts.
+// PJ_CHOIR_MANNER_SWELL: isicathamiya's swell alone (mbube and makwaya have none, whatever it says).
 #ifndef PAJUPILLI_SING_AFRICAN_H_
 #define PAJUPILLI_SING_AFRICAN_H_
 

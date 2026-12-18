@@ -1,13 +1,34 @@
 // Every model idea is a knob: an environment variable with a default.
 #pragma once
 
+#include <cctype>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <set>
+#include <string>
 
 namespace pajupilli {
 
+// A number; also "on", "true", "yes" (1), "off", "false", "no" (0) and "auto" (the default), for the knobs that are
+// read as words elsewhere. Anything else (a typo, "abc", "475Hz") was read as 0 by atof without a word, which turned
+// a feature off or put 0 where a model divides: it is now said once for each knob, and the default used.
 inline double knob(const char* name, double def) {
   const char* v = std::getenv(name);
-  return v && *v ? std::atof(v) : def;
+  if (!v || !*v) return def;
+  char* end = nullptr;
+  const double x = std::strtod(v, &end);
+  while (end != v && *end && std::isspace(static_cast<unsigned char>(*end))) ++end;
+  if (end != v && !*end) return x;
+  if (std::strcmp(v, "on") == 0 || std::strcmp(v, "true") == 0 || std::strcmp(v, "yes") == 0) return 1;
+  if (std::strcmp(v, "off") == 0 || std::strcmp(v, "false") == 0 || std::strcmp(v, "no") == 0) return 0;
+  if (std::strcmp(v, "auto") == 0) return def;
+  static std::mutex mu;
+  static std::set<std::string> said;
+  std::lock_guard<std::mutex> lock(mu);
+  if (said.insert(name).second) std::fprintf(stderr, "%s=%s is not a number: the default %g used\n", name, v, def);
+  return def;
 }
 
 // PJ_BODY_OUT=1: an instrument with a body (the bowed family, the pianos, harpsichords and dulcimer, the harp, the

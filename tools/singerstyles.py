@@ -13,7 +13,7 @@ import glob, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAYERS = ('time', 'inflection', 'ornament', 'paraphrase', 'form', 'text')
 LEVELS = ('as written', 'conventions only', 'expected variation', 'improvised')
-ORDER = ('jazz', 'ballad', 'bebop', 'baroque', 'classical', 'romantic', 'folk')  # JazzSinger::Style's order
+ORDER = ('jazz', 'ballad', 'bebop', 'baroque', 'classical', 'romantic', 'folk', 'opera')  # JazzSinger::Style's order
 VALUES = ('layback_ms', 'stress_scoop_st', 'turn_chance', 'turn_mischief', 'word_gap_share', 'word_gap_most_ms', 'phrase_clock', 'vib_least_s', 'vib_delay_most_s', 'vib_rate_x', 'vib_man_halfway', 'vib_man_start', 'release_s', 'cons_sung_x', 'cons_hiss_x')
 
 

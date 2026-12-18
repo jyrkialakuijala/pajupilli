@@ -100,6 +100,9 @@ GuitarSpec splitCoilBass() {
   GuitarSpec g;
   g.name = "pick-bass";
   bassStrings(g, knob("PJ_PBASS_FLATS", 0) > 0.5);
+  // Raise pick-bass modal ceiling from 5 kHz to 8.5 kHz so hard plectrum strokes retain 4-8 kHz air
+  // on A1..G3+ (PJ_PBASS_AIR=1; 0 restores 5 kHz).
+  if (knob("PJ_PBASS_AIR", 1) > 0) g.topHz = knob("PJ_EBASS_TOP", 8500);
   // (The field along the string: a 4.8 mm pole 3.4 mm under it, ~12 mm at half its height:
   // a Gaussian's sigma ~5 mm [E]; the J's 7 is as uncertain. What a pick's top keeps above 3 kHz.)
   const double volts = 0.15 * std::sqrt(6.4 / 3.3) * knob("PJ_PBASS_VOLTS", 1.0), width = knob("PJ_PBASS_WIDTH", 5e-3);

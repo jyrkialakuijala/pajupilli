@@ -1163,8 +1163,9 @@ void PianoPlayer::sostenuto(int cc) {
 }
 
 void PianoPlayer::setHold(bool h) {
-  if (h != held_) {  // (the pedal's changes on stdout, as they are heard: src/heard.h)
-    sayAt(t_ + SongClock::get().start, std::string(m_.instrument().name) + ": sustain pedal " + (h ? "down" : "up"));
+  if (h != held_) {
+    static const bool kPedalLog = knob("PJ_PIANO_PEDAL_LOG", 0) > 0;
+    if (kPedalLog) sayAt(t_ + SongClock::get().start, std::string(m_.instrument().name) + ": sustain pedal " + (h ? "down" : "up"));
     held_ = h;
   }
   hold_ = h;

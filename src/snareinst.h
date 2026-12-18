@@ -106,6 +106,7 @@ class SnarePlayer : public Performer {
   void setHold(bool h) override { hold_ = h; }
   void seed(unsigned s) override {
     rng_.reseed(streamSeed(Stream::kSnarePlayer, s));
+    extraRng_.reseed(streamSeed(Stream::kBrushExtras, s));
     voice_ = s;
     m_.snare().hand(0).reseed(s, 0);
     m_.snare().hand(1).reseed(s, 1);
@@ -189,6 +190,11 @@ class SnarePlayer : public Performer {
   double alone_ = 0;  // (1: the left hand swirls alone, the right keeping the time on a cymbal)
   bool tapHand_ = false;  // the right hand is tapping, not circling
   size_t tapCue_ = 0;     // (the next of the song clock's tap cues)
+  // Held brush roll (GS 25 / XG 29 -> key 43) & rim-edge brush accent (XG 34 -> key 44) (PJ_BRUSH_EXTRAS=1).
+  Rng extraRng_{streamSeed(Stream::kBrushExtras, 0)};
+  bool rolling_ = false;
+  int rollVel_ = 80, rollHand_ = 1;
+  double rollTimer_ = 0;
 };
 
 }  // namespace pajupilli

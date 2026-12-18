@@ -59,6 +59,22 @@ const char* const kJanPed[8] = {
     "j_p_subbass16", "j_p_subbass16", "j_p_subbass16,j_p_octav8", "j_p_subbass16,j_p_octav8", "j_p_subbass16,j_p_octav8,j_p_octav4",
     "j_p_principal16,j_p_octav8,j_p_octav4,j_p_posaun16", "j_p_principal16,j_p_subbass16,j_p_octav8,j_p_octav4,j_p_mixtur4,j_p_posaun16",
     "j_p_principal16,j_p_subbass16,j_p_octav8,j_p_octav4,j_p_nachthorn2,j_p_mixtur4,j_p_posaun16,j_p_dulcian16,j_p_trommet8"};
+// What a manual brings when coupled to another at ff and fff: its principal chorus (its Principal, Octaves and
+// Mixtur or Scharf, a flue 8' under it), for weight and brilliance; not its solo colours (the Cromorne, the
+// Oboe, the Regal, the Krummhorn, the Sesquialtera, the Nasard and Terz) nor a manual 16', which stacked on
+// the Hauptwerk's plenum sounded nasal and thick (the owner, 2026-12-18, of the first Koppel demos: "aesthetically
+// it isn't a great experience"); no second 8' of another family beside its principal (a unison doubling muddies a
+// polyphonic plenum: the owner's registration guide, 2026-12-18), the Brustwerk's Gedackt its only 8'; the reed
+// capping the chorus at fff. [division: HW, SW, Pos][0 ff, 1 fff]
+const char* const kMainCouple[3][2] = {
+    {"principal8,octave4,superoctave2,mixtur5", "principal8,octave4,superoctave2,mixtur5,trompete8"},
+    {"swprincipal8,swoctave4,pleinjeu4", "swprincipal8,swoctave4,pleinjeu4,trompette8"},
+    {"posprincipal8,posoctave4,posoctave2,scharf4", "posprincipal8,posoctave4,posoctave2,scharf4"}};
+const char* const kJanCouple[3][2] = {
+    {"j_hw_principal8,j_hw_octav4,j_hw_octav2,j_hw_mixtur5", "j_hw_principal8,j_hw_octav4,j_hw_octav2,j_hw_mixtur5,j_hw_trommet8"},
+    {"j_bw_gedackt8,j_bw_gedacktflot4,j_bw_octav2,j_bw_scharff3", "j_bw_gedackt8,j_bw_gedacktflot4,j_bw_octav2,j_bw_sedetz1,j_bw_scharff3"},
+    {"j_rp_principal8,j_rp_octav4,j_rp_waltflot2,j_rp_scharff4", "j_rp_principal8,j_rp_octav4,j_rp_waltflot2,j_rp_scharff4"}};
+const char* coupledChorus(int div, int level) { return (organDisposition() == 1 ? kJanCouple : kMainCouple)[div][level >= 7 ? 1 : 0]; }
 const char* const* ladderHW() { return organDisposition() == 1 ? kJanHW : kMainHW; }
 const char* const* ladderSW() { return organDisposition() == 1 ? kJanSW : kMainSW; }
 const char* const* ladderPos() { return organDisposition() == 1 ? kJanPos : kMainPos; }
@@ -389,8 +405,9 @@ bool organCompanyIsChamber(const OrganCompany& company) {
 }
 
 OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks, const std::vector<long>& partStartsIn,
-                    const std::vector<std::pair<long, double>>& tempo, const OrganCompany* company) {
+                    const std::vector<std::pair<long, double>>& tempo, const OrganCompany* company, long upbeat) {
   OrganPlan plan;
+  auto barNo = [&](long at) { return at < upbeat ? 0L : (at - upbeat) / barTicks + 1; };  // (as the score numbers them)
   if (notes.empty()) return plan;
   if (company && organIsContinuo(notes, *company)) return planContinuo(notes, tpq, barTicks, *company);
   // The sections: the tempo's changes, and the general pauses (every line
@@ -460,7 +477,10 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
       on += byMean[i].n;
     }
     others /= std::max(1, on);
-    if (low.overPedal < 0.05 && low.poly <= 2 && low.lo >= 24 && others - low.mean >= 7) pedal = low.track;
+    // (PJ_ORGAN_BASS_CONT=1, OrchestraReview Electric #5 / Keyboards #9: allow a clearly low bass
+    // track with up to 12% brief excursions above G4 to stay continuously on Pedal; 0 restores 5%.)
+    static const double kPedOverMax = knob("PJ_ORGAN_BASS_CONT", 1) > 0 ? 0.12 : 0.05;
+    if (low.overPedal < kPedOverMax && low.poly <= 2 && low.lo >= 24 && others - low.mean >= 7) pedal = low.track;
   }
   std::vector<int> upper;
   for (auto it = byMean.rbegin(); it != byMean.rend(); ++it)
@@ -639,7 +659,7 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
       c.manuals[upper[0]] = 0;
       c.manuals[upper[1]] = left ? 1 : 2;
       c.manuals[pedal] = 3;
-      std::snprintf(buf, sizeof buf, "bar %ld: the right hand Hauptwerk %s, the left %s %s; Pedal %s", secs[i] / barTicks + 1,
+      std::snprintf(buf, sizeof buf, "bar %ld: the right hand Hauptwerk %s, the left %s %s; Pedal %s", barNo(secs[i]),
                     kRight[step], left ? "Schwellwerk" : "Positiv", kLeft[left][step], kBass[step]);
       c.what = buf;
       plan.summary += c.what + "\n";
@@ -672,7 +692,8 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
   std::vector<Phrase> ph;
   for (size_t p = 0; p < parts.size(); ++p) {
     const long a = parts[p], b = p + 1 < parts.size() ? parts[p + 1] : end;
-    for (long t = a; t < b; t += phrase)
+    // (the first phrase takes an upbeat with it: the phrases then begin on the score's bars 1, 9, 17 ...)
+    for (long t = a; t < b; t = (p == 0 && t == a && upbeat > 0) ? a + upbeat + phrase : t + phrase)
       if (b - t >= 4 * barTicks || t == a) ph.push_back({t, int(p), 0, 0, false});  // (a short tail joins the phrase before)
   }
   for (Phrase& f : ph) {
@@ -790,6 +811,49 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
       if (!grandChoeur)
         for (int d = 0; d < 3; ++d)
           if (used[d]) reg += std::string(reg.empty() ? "" : ",") + (d == 0 ? ladderHW() : d == 1 ? ladderSW() : ladderPos())[shown];
+      // (the manual couplers in the loudest: a manual the hands play takes the other two's pipes on its keys too
+      // at ff and fff, each drawn at the level, so a chord sounds 3x the pipes, and at fff the Hauptwerk to the
+      // Pedal as well (the owner, 2026-12-18: "using organ without the koppels is conservative in volume and
+      // expression"; and
+      // 2026-12-18: "the organ could use more in ff and fff situations by having a switch that allows hauptwerk to
+      // also play positive or also play schwellwerk ... these are called koppel", and "playing schwellwerk can
+      // play hauptwerk and positive, and positive hauptwerk and schwellwerk"). The Hauptwerk takes the Positiv
+      // first, the swell and the Positiv the Hauptwerk first. Only a manual no line plays is coupled in: one with
+      // its own line would lose its colour to the other's. Not the grand choeur's, coupled its own way.
+      // PJ_ORGAN_KOPPEL 0: none, as before.)
+      std::string koppel;
+      bool coupledIn[3] = {false, false, false};  // (a manual drawn only to be coupled: its chorus)
+      {
+        static const bool kKoppel = knob("PJ_ORGAN_KOPPEL", 1) != 0;
+        if (kKoppel && !grandChoeur && shown >= 6) {
+          static const char* const kTok[3] = {"hw", "sw", "pos"};
+          static const int kPrefer[3][2] = {{2, 1}, {0, 2}, {0, 1}};  // (to the Hauptwerk, the swell, the Positiv)
+          bool drawn[3] = {used[0], used[1], used[2]};
+          for (int d = 0; d < 3; ++d) {
+            if (!used[d]) continue;
+            std::string into;
+            for (int j = 0, n = 0; j < 2; ++j) {
+              const int from = kPrefer[d][j];
+              if (used[from]) continue;
+              if (!drawn[from]) reg += std::string(",") + coupledChorus(from, shown), coupledIn[from] = true;
+              drawn[from] = true;
+              reg += std::string(",") + kTok[from] + "-" + kTok[d];
+              into += std::string(into.empty() ? "" : " and ") + divName(from);
+              ++n;
+            }
+            if (!into.empty()) koppel += std::string(koppel.empty() ? "" : "; ") + into + " coupled to the " + divName(d);
+          }
+          for (int d = 0; d < 3; ++d) used[d] = used[d] || drawn[d];  // (listed with their stops; the swell box opened as at its level)
+        }
+        // (the Hauptwerk to the Pedal, HW/Ped, from f, where the pedal plays: its principals' 4' and 2' and Mixtur
+        // bring the bass line's upper harmonics, so it stays audible and crisp under the manuals (the owner's
+        // registration guide, 2026-12-18: "almost always use at least one Pedal coupler for hymns, fugues, and
+        // standard repertoire"). Not under a cantus firmus or a quiet meditative piece, nor in a trio (planned apart).)
+        if (kKoppel && shown >= 5 && pedal >= 0 && f.pedal && cantus < 0 && !meditative) {
+          reg += ",hw-ped";
+          koppel += std::string(koppel.empty() ? "" : "; ") + divName(0) + " coupled to the Pedal";
+        }
+      }
       const std::string pedStops = pedalFor(shown, partBusy[f.part]);
       if (pedal >= 0) {
         reg += std::string(",") + pedStops;
@@ -811,10 +875,11 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
         stops = std::string("coupled: ") + reg;
       } else {
         for (int d = 0; d < 3; ++d)
-          if (used[d]) stops += std::string(stops.empty() ? "" : "; ") + divName(d) + " " + (d == 0 ? ladderHW() : d == 1 ? ladderSW() : ladderPos())[shown];
+          if (used[d]) stops += std::string(stops.empty() ? "" : "; ") + divName(d) + " " + (coupledIn[d] ? coupledChorus(d, shown) : (d == 0 ? ladderHW() : d == 1 ? ladderSW() : ladderPos())[shown]);
         if (pedal >= 0) stops += std::string("; Pedal ") + pedStops + (!f.pedal ? " (resting)" : pedStops != ladderPed()[shown] ? " (busy: the quick speakers)" : "");
+        if (!koppel.empty()) stops += "; " + koppel;
       }
-      std::snprintf(buf, sizeof buf, "bar %ld: %s: %s | %s", f.at / barTicks + 1, kLevelName[shown], lines.c_str(), stops.c_str());
+      std::snprintf(buf, sizeof buf, "bar %ld: %s: %s | %s", barNo(f.at), kLevelName[shown], lines.c_str(), stops.c_str());
       c.what = buf;
       plan.summary += c.what + "\n";
       plan.changes.push_back(c);

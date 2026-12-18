@@ -152,11 +152,19 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
   // tap, fell on the same keys in both channels (their levels' correlation 0.25 against 0): the grand's treble
   // jumped by 4.5 dB a semitone in the late sound alone against 3.0 for a diffuse field.)
   static const bool kDense = knob("PJ_ROOM_DENSE", 1) > 0;
+  // (PJ_ROOM_LOW_EVEN=1, OrchestraReview Cello/Bass #4: widen prime FDN delay spread (0.42..1.85 mfp)
+  // with golden-ratio fractional dispersion in concert/vineyard halls to break up low-frequency mode
+  // clustering under 150 Hz; 0 restores uniform 0.5..1.6 mfp.)
+  static const bool kLowEven = knob("PJ_ROOM_LOW_EVEN", 1) > 0;
+  const bool hallLowEven = kLowEven && kDense && (std::strcmp(spec.name, "concert") == 0 || std::strcmp(spec.name, "vineyard") == 0);
   nl_ = kDense ? kLines : kLines / 2;
   double g2 = 0;
   for (int k = 0; k < nl_; ++k) {
     // Spread 0.5 .. 1.6 mean free paths, prime lengths (no common echoes).
-    int n = int(mfp / kC * fs * (0.5 + 1.1 * k / (nl_ - 1)));
+    const double frac = double(k) / (nl_ - 1);
+    const double gr = hallLowEven ? 0.03 * (std::fmod(k * 0.61803398875, 1.0) - 0.5) : 0.0;
+    const double span = hallLowEven ? (0.42 + 1.43 * frac + gr) : (0.5 + 1.1 * frac);
+    int n = int(mfp / kC * fs * span);
     n = std::max(n, 2 * kBlock + 1);
     if (kDense && k > 0) n = std::max(n, len_[k - 1] + 1);  // (no two alike)
     while (!isPrime(n)) ++n;
@@ -273,6 +281,11 @@ Room::Room(const RoomSpec& spec, const std::vector<double>& x, double fs) : spec
               const int hits = std::abs(z), first = (hits + 1) / 2, second = hits / 2;
               g *= fastPow(bFloor, z < 0 ? first : second);
               g *= fastPow(bCeil, z > 0 ? first : second);
+              // (PJ_ROOM_SEAT_AVG=1, OrchestraReview Cello/Bass #4: soften hard 2nd-order vertical
+              // floor/ceiling comb dips in concert/vineyard halls for smoother low-register response; 0: prior.)
+              static const bool kSeatAvg = knob("PJ_ROOM_SEAT_AVG", 1) > 0;
+              if (kSeatAvg && z != 0 && order >= 2 && (std::strcmp(spec.name, "concert") == 0 || std::strcmp(spec.name, "vineyard") == 0))
+                g *= 0.85;
               const double cosT = (dx * ax + dy * ay) / std::max(r, 1e-9);
               g *= kMicPattern + (1 - kMicPattern) * cosT;
               Tap tp{s, mic, d, float(g / std::max(r, 0.5)), u, w, z};

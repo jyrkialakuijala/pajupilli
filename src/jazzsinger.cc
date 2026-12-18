@@ -5333,7 +5333,16 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         if (hasWay[j]) {
           const double tin = x * len;
           const int dir = wayDir[j];
-          aim += float(dir * way[j].over * std::max(0.0, 1 - tin / std::max(1e-3, way[j].overMs * 1e-3)));
+          // (PJ_SINGER_LONG_ARRIVE=1, OrchestraReview Voices #3: on sustained classical/choral held notes
+          // (>0.6 s), restrain the practised legato arrival overshoot toward <=15 c and settle sooner so
+          // long notes like "ben" land within +-20 c over 0.05..0.35 s instead of overshooting +113 c;
+          // short notes and jazz/pop/folk keep their full practised arrival; 0 restores prior.)
+          static const bool kLongArrive = knobD("PJ_SINGER_LONG_ARRIVE", 1) > 0;
+          const bool classicalHold = kLongArrive && len > 0.6 && (style_ == kAuto || styleRow().classicalSchool);
+          const double lw = classicalHold ? std::clamp((len - 0.6) / 0.8, 0.0, 1.0) : 0.0;
+          const double overC = way[j].over * (1.0 - lw) + std::clamp(double(way[j].over), -15.0, 15.0) * lw;
+          const double overMs = std::max(1e-3, way[j].overMs * (1.0 - 0.65 * lw) * 1e-3);
+          aim += float(dir * overC * std::max(0.0, 1 - tin / overMs));
           breath = float(std::exp(kLn10 * (way[j].dipDb * std::max(0.0, 1 - tin / 0.08) / 20 / 1.5)));
         } else {
           // (a note with no practised way starting from silence on a vowel: the voice comes on under

@@ -44,6 +44,7 @@
 
 #include "ensemble.h"
 #include "bassinst.h"
+#include "director.h"
 #include "knob.h"
 #include "vmath.h"
 
@@ -78,7 +79,17 @@ const StringSection* stringSections() {
       {"cello", 6, 36, 72, 3, -1},
       {"contrabass", 3, 28, 52, 2, -1},
   };
+  // Baroque chamber string band (PJ_STRSECT_BAROQUE=1, OrchestraReview Cello/Bass #13: 4-4-2-2-1
+  // period band instead of a 26-player Romantic symphonic mass in Baroque readings; 0: full size).
+  static const StringSection kBaroque[kNumStringSections] = {
+      {"violin", 8, 55, 103, 4, +1},
+      {"viola", 2, 48, 76, 2, 0},
+      {"cello", 2, 36, 72, 2, -1},
+      {"contrabass", 1, 28, 52, 1, -1},
+  };
   static const bool kOn = knob("PJ_STRINGS_RANGES", 1) > 0;
+  static const bool kBaroqueOn = knob("PJ_STRSECT_BAROQUE", 1) > 0;
+  if (kBaroqueOn && pieceEra() == 1) return kBaroque;
   return kOn ? kBetter : kStringSections;
 }
 
@@ -213,7 +224,18 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
           // difference (lambda/2 at 99 Hz), putting 30-120 Hz in anti-phase (-0.63 correlation); +0.90..+1.80 m
           // keeps right-side imaging while restoring > +0.5 low-band correlation and mono sum. 0 restores prior.
           Member mem{in, share_->cals.back().get()};
-          if (t.late && knob("PJ_STRSECT_BASS_SEAT", 1) > 0) mem.x = 0.90 + 0.45 * i;
+          // Orchestral desk seating arcs (PJ_STRSECT_ARC=1, OrchestraReview Cello/Bass #5): violins
+          // left (-2.8..-0.7 m), violas centre-left (-0.4..+0.6 m), cellos centre-right (+0.8..+2.0 m),
+          // contrabasses behind right (+0.90..+1.80 m via PJ_STRSECT_BASS_SEAT); 0 restores prior.
+          static const bool kArc = knob("PJ_STRSECT_ARC", 1) > 0;
+          if (t.late && knob("PJ_STRSECT_BASS_SEAT", 1) > 0) {
+            mem.x = 0.90 + 0.45 * i;
+          } else if (kArc) {
+            const double frac = d.players > 1 ? double(i) / (d.players - 1) : 0.5;
+            if (std::strcmp(d.inst, "violin") == 0) mem.x = -2.8 + 2.1 * frac;
+            else if (std::strcmp(d.inst, "viola") == 0) mem.x = -0.4 + 1.0 * frac;
+            else if (std::strcmp(d.inst, "cello") == 0) mem.x = 0.8 + 1.2 * frac;
+          }
           members.push_back(mem);
         }
       }
@@ -260,7 +282,15 @@ void Ensemble::initStrings(const Instrument& inst, const RoomSpec* room) {
       const double habit = 0.004 * (i / 2) + 0.005 * srng_.sym();
       sp_.push_back({int(members.size()), sec, -1, -1, 0.0, 64, std::strcmp(d.inst, "contrabass") == 0, habit});
       Member mem{in, kidCals_.back().get()};
-      if (std::strcmp(d.inst, "contrabass") == 0 && knob("PJ_STRSECT_BASS_SEAT", 1) > 0) mem.x = 0.90 + 0.45 * i;
+      static const bool kArcStand = knob("PJ_STRSECT_ARC", 1) > 0;
+      if (std::strcmp(d.inst, "contrabass") == 0 && knob("PJ_STRSECT_BASS_SEAT", 1) > 0) {
+        mem.x = 0.90 + 0.45 * i;
+      } else if (kArcStand) {
+        const double frac = d.players > 1 ? double(i) / (d.players - 1) : 0.5;
+        if (std::strcmp(d.inst, "violin") == 0) mem.x = -2.8 + 2.1 * frac;
+        else if (std::strcmp(d.inst, "viola") == 0) mem.x = -0.4 + 1.0 * frac;
+        else if (std::strcmp(d.inst, "cello") == 0) mem.x = 0.8 + 1.2 * frac;
+      }
       members.push_back(mem);
     }
   }
@@ -355,8 +385,13 @@ void Ensemble::stringWay(Performer& p, const Instrument& in, const StringClient&
     p.setBrightness(0.7);
     // (the release is the players leaving one after another; a slowly lifted bow whistles)
   } else {
-    p.setHardness(1.3);
-    p.setBrightness(1.25);
+    // Baroque period string-section playing style (PJ_STRSECT_BAROQUE_WAY=1, OrchestraReview Cello #13):
+    // lighter bow air and cleaner brightness in Baroque readings instead of Mahlerian symphonic weight.
+    static const bool kBaroqueWay = knob("PJ_STRSECT_BAROQUE_WAY", 1) > 0;
+    const bool bar = kBaroqueWay && pieceEra() == 1;
+    p.setHardness(bar ? 1.15 : 1.3);
+    p.setBrightness(bar ? 1.05 : 1.25);
+    if (bar) p.setAir(0.28);
   }
   // (tremolo: each bow shaking, ~13 strokes a second on its own clock; pizzicato: every key plucked,
   // never bowed: BowPlayer::pizzKey)
@@ -369,7 +404,9 @@ void Ensemble::stringWay(Performer& p, const Instrument& in, const StringClient&
 
 // The shared orchestra's dealing: as sectAssign below, over every client's keys.
 void Ensemble::shareAssign() {
-  static const double kSpread = knob("PJ_STRINGS_SPREAD", 1.0);
+  static const double kSpreadBase = knob("PJ_STRINGS_SPREAD", 1.0);
+  static const bool kBarSpread = knob("PJ_STRSECT_BAROQUE_SPREAD", 1) > 0;
+  const double kSpread = kSpreadBase * (kBarSpread && pieceEra() == 1 ? 0.65 : 1.0);
   const double kLate = bowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;  // (the others' wait: PJ_PIZZ_LIVE, PJ_PIZZ_FILE only)
   StringShare& sh = *share_;
   auto rnd = [&]() { return sh.rng.unit(); };  // 0 .. 1

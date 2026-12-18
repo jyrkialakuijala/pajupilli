@@ -12,6 +12,9 @@ was gone (a key's fixed wear drawn anew at each strike, a calibration's trials) 
 --programs plays every General MIDI program's instrument (three keys, then a four-note chord), dry.
 A file is played whole with -play (-o to a scratch wav). Each render's records are kept apart:
 a seed shared by two separate renders is no collision.
+
+Before any render it reads src/streams.h and stops if an entry's number is used twice or the numbers do not
+rise down the file.
 """
 import argparse
 import collections
@@ -64,7 +67,26 @@ def programs():
     return jobs
 
 
+def streams_order():
+    """src/streams.h's own rule, checked: every entry numbered, no number twice, the numbers rising down
+    the file (a new entry is added at the end). Returns the faults as lines of text."""
+    faults, seen, last = [], {}, None
+    for n, line in enumerate(open(os.path.join(ROOT, 'src', 'streams.h')), 1):
+        m = re.match(r'\s*(k\w+)\s*=\s*(\d+)\s*,', line)
+        if not m: continue
+        name, num = m.group(1), int(m.group(2))
+        if num in seen: faults.append(f'src/streams.h:{n}: {name} = {num}, the number of {seen[num]}')
+        elif not 0 < num < 32768: faults.append(f'src/streams.h:{n}: {name} = {num}: outside 1 .. 32767, the 15 bits a seed carries (src/rng.h streamSeed)')
+        elif last is not None and num < last[1]: faults.append(f'src/streams.h:{n}: {name} = {num} after {last[0]} = {last[1]}: not at the end')
+        seen.setdefault(num, name)
+        last = (name, num)
+    return faults
+
+
 def main():
+    faults = streams_order()
+    for f in faults: print(f)
+    if faults: sys.exit(1)
     ap = argparse.ArgumentParser()
     ap.add_argument('-j', type=int, default=8)
     ap.add_argument('--programs', action='store_true')

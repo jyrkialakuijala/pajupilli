@@ -1029,7 +1029,12 @@ void DrumMachinePlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
-  m_.hit(midi, velocity / 127.0);
+  // (PJ_DM_ACCENT_CURVE=1, OrchestraReview Drums #12: authentic TR-808/909 global accent bus drive
+  // above v104 so accented machine hits punch cleanly through the groove; 0 restores linear v / 127.)
+  static const bool kAccCurve = knob("PJ_DM_ACCENT_CURVE", 1) > 0;
+  double v = velocity / 127.0;
+  if (kAccCurve && velocity >= 105) v = std::min(1.15, v * (1.0 + 0.14 * (velocity - 104) / 23.0));
+  m_.hit(midi, v);
 }
 
 void DrumMachinePlayer::render(float* out, int n) {

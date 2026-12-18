@@ -12,6 +12,7 @@
 
 #include "kittune.h"
 #include "knob.h"
+#include "rng.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -155,11 +156,13 @@ KickSpec kickSpec(const char* name) {
   s.batter.lossKnee = s.reso.lossKnee = 1500;
   s.batter.stretch = knob("PJ_KICK_STRETCH", 1.1e6);
   s.reso.stretch = knob("PJ_KICK_STRETCH2", 0.8e6);
-  s.batter.seed = 11;
-  s.reso.seed = 12;
+  // (PJ_KICK_STREAMSEED=1, OrchestraReview Round 2 #8: route kick/gran-cassa head seeds through streamSeed; 0: bare 11/12, 131/132)
+  static const bool kKickSeed = knob("PJ_KICK_STREAMSEED", 1) > 0;
+  s.batter.seed = kKickSeed ? uint32_t(streamSeed(Stream::kKickHead, 0u)) : 11u;
+  s.reso.seed = kKickSeed ? uint32_t(streamSeed(Stream::kKickHead, 1u)) : 12u;
   if (k.hz > 0) {  // (the gran cassa: heads of its own, apart from a kit's kick sounding with it)
-    s.batter.seed = 131;
-    s.reso.seed = 132;
+    s.batter.seed = kKickSeed ? uint32_t(streamSeed(Stream::kKickHead, 2u)) : 131u;
+    s.reso.seed = kKickSeed ? uint32_t(streamSeed(Stream::kKickHead, 3u)) : 132u;
   }
   s.depth = k.deepInch * 0.0254 * knob("PJ_KICK_DEPTH", 1.0);
   s.air.volume = kPi * R * R * s.depth;

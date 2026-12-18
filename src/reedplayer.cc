@@ -181,7 +181,11 @@ double ReedPlayer::pitchTrim() const {
 
 void ReedPlayer::setHold(bool h) {
   hold_ = h;
-  if (!h && stackTop_ == 0) blowing_ = false;
+  if (!h && stackTop_ == 0 && blowing_) {
+    blowing_ = false;
+    sinceOff_ = 0;
+    released();
+  }
 }
 
 void ReedPlayer::noteOn(int midi, int velocity) {
@@ -202,7 +206,9 @@ void ReedPlayer::noteOn(int midi, int velocity) {
       if (!bp || !*bp) return 1.0;
       if (std::strcmp(bp, "highland") == 0 || std::strcmp(bp, "band") == 0) return 475.0 / 440.0;
       const double v = std::atof(bp);
-      return (v >= 420.0 && v <= 500.0) ? v / 440.0 : 1.0;
+      if (v >= 420.0 && v <= 500.0) return v / 440.0;
+      std::fprintf(stderr, "PJ_BAGPIPE_PITCH=%s not understood (highland, band, or the A in Hz, 420 .. 500): 440 Hz used\n", bp);
+      return 1.0;
     }();
     const double hz = tunedHz(midi) * kBagRatio * (1 + 0.0015 * urand());
     d->pipe.start(fs_, hz, streamSeed(Stream::kBagpipeDrone, aimSeed_, uint32_t(midi), slot));
@@ -252,7 +258,9 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     static const int kSlap = [] {
       const char* s = std::getenv("PJ_REED_SLAP_TONGUE");
       if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
-      return std::atoi(s);
+      if (s[1] == 0 && s[0] >= '0' && s[0] <= '2') return s[0] - '0';
+      std::fprintf(stderr, "PJ_REED_SLAP_TONGUE=%s not understood (auto, 0, 1, 2): auto used\n", s);
+      return -1;
     }();
     const bool bigReed = std::strcmp(inst_.name, "bass-clarinet") == 0 ||
                          std::strcmp(inst_.name, "baritone-sax") == 0 ||
@@ -472,19 +480,26 @@ bool ReedPlayer::rings(int from, int to) const {
 // 0.2 s (2 of 28 ways; at 0.6 none).
 double ReedPlayer::voicedLo(int m) const {
   static const double kFloorAll = knob("PJ_REED_VOICEFLOOR", 0.35), kFloorClar = knob("PJ_CLAR_VOICEFLOOR", 0.6);
+  static const bool kOboeTop = knob("PJ_OBOE_TOP_GUARD", 1) > 0;
+  static const bool kBsnTenor = knob("PJ_BSN_TENOR_GUARD", 1) > 0;
   const double kFloor = kFloorAll > 0 && std::strcmp(inst_.family, "clarinet") == 0 ? kFloorClar : kFloorAll;
   const auto& rp = inst_.design->reed;
-  if (kFloor <= 0 || rp.voiceFrom <= 0 || m - inst_.transpose < rp.voiceFrom) return dynLo[m];
-  return std::min(std::max(dynLo[m], kFloor), std::max(dynLo[m], dynHi[m]));
+  double lo = dynLo[m];
+  if (kFloor > 0 && rp.voiceFrom > 0 && m - inst_.transpose >= rp.voiceFrom) lo = std::max(lo, kFloor);
+  if (kOboeTop && std::strcmp(inst_.family, "oboe") == 0 && m >= 89) lo = std::max(lo, 0.45);
+  if (kBsnTenor && std::strcmp(inst_.family, "bassoon") == 0 && m >= 72) lo = std::max(lo, 0.42);
+  return std::min(lo, std::max(dynLo[m], dynHi[m]));
 }
 
 double ReedPlayer::leapRing(int from, int to, double gap) const {
   if (from < 0 || to < 0) return 0;
-  if (std::strcmp(inst_.name, "bassoon") == 0) {
+  if (std::strcmp(inst_.family, "bassoon") == 0) {
     static const double kB = knob("PJ_BSN_LEAPTONGUE", 0.02);
+    static const bool kBsnTop = knob("PJ_BSN_TENOR_GUARD", 1) > 0;
     const NoteInfo *a = info(from), *b = info(to);
-    if (kB <= 0 || !a || !b || b->harmonic < 4 || to == from || to - from == 1) return 0;
-    return std::max(0.0, kB - gap);
+    const bool highBsn = (b && b->harmonic >= 4) || (kBsnTop && to >= 72);
+    if (kB <= 0 || !a || !b || !highBsn || to == from || to - from == 1) return 0;
+    return std::max(0.0, (kBsnTop && to >= 72 ? std::max(kB, 0.022) : kB) - gap);
   }
   static const double kT = knob("PJ_CLAR_LEAPTONGUE", 0.04);
   if (kT <= 0 || from <= to || std::strcmp(inst_.family, "clarinet") != 0) return 0;
@@ -531,10 +546,16 @@ double ReedPlayer::primeOf(int note) const {
   // octave low) and B5 now speak at once, its starts 48 -> 26 of 306 wrong for 20 ms or more; C6 still 35 ms low)
   if (own == 0 && note >= 0 && std::strcmp(inst_.family, "sax") == 0) {
     static const double kSax = knob("PJ_SAX_PRIME", 1e-4), kSop = knob("PJ_SAX_PRIME_SOP", 1e-4);
+    static const double kBariLow = knob("PJ_BARISAX_LOW", 1.0);
     static const bool kCal = knob("PJ_SAX_PRIME_CAL", 0) > 0;
     if (SaxWall::calibrating && !kCal) return 0;
     if (voicedNote(note)) return 0;
     const NoteInfo* i = info(note);
+    // (PJ_BARISAX_LOW=1, OrchestraReview Saxophones #3: baritone sax low register C#2..G2 (MIDI 37..43)
+    // gets a gentle fundamental bore prime at tongue release so the 2.2 m cone locks immediately onto
+    // H1 (< 120 ms speech, H2 < H1 + 6 dB) instead of jumping to its octave; 0 restores prior.)
+    if (kBariLow > 0 && std::strcmp(inst_.name, "baritone-sax") == 0 && note <= 43 && i && i->harmonic == 1)
+      return kBariLow * 1.2e-4;
     return i && i->harmonic >= 2 ? (std::strcmp(inst_.name, "soprano-sax") == 0 ? kSop : kSax) : 0;
   }
   if (own == 0 && note >= 0 && std::strcmp(inst_.family, "oboe") == 0) {
@@ -564,15 +585,68 @@ ReedPlayer::Attack ReedPlayer::slurPlan(int from, Attack a, bool plain) {
     ringT_ = lr;
     return kDu;
   }
+  static const bool kClarLeapDown = knob("PJ_CLAR_LEAP_DOWN", 1) > 0;
+  static const bool kOboeTopSlur = knob("PJ_OBOE_TOP_GUARD", 1) > 0;
+  const auto clarDownTouch = [&]() -> bool {
+    if (!kClarLeapDown || std::strcmp(inst_.family, "clarinet") != 0 || from - note_ < 8) return false;
+    const NoteInfo *aInfo = info(from), *bInfo = info(note_);
+    return aInfo && bInfo && aInfo->harmonic > bInfo->harmonic && bInfo->harmonic == 1;
+  };
+  static const bool kOboeWideSlur = knob("PJ_OBOE_WIDE_SLUR", 1) > 0;
+  const auto oboeTopTouch = [&]() -> bool {
+    return kOboeTopSlur && std::strcmp(inst_.family, "oboe") == 0 && note_ >= 84 && from < note_;
+  };
+  const auto oboeWideTouch = [&]() -> bool {
+    return kOboeWideSlur && std::strcmp(inst_.family, "oboe") == 0 && std::abs(from - note_) >= 10;
+  };
   if (slurGesture(inst_.name, from, note_, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &gesture_, sinceOn_, trill)) {
-    if (gesture_.fails) return kDu;
+    if (gesture_.fails) {
+      if (clarDownTouch()) {
+        ringing_ = true;
+        ringT_ = std::max(ringT_, 0.018);
+      } else if (oboeTopTouch()) {
+        ringing_ = true;
+        ringT_ = std::max(ringT_, 0.010);
+      } else if (oboeWideTouch()) {
+        ringing_ = true;
+        ringT_ = std::max(ringT_, 0.008);
+      }
+      return kDu;
+    }
     practised_ = true;
     if (gesture_.tongue <= 0) return kSlur;
     ringing_ = true;
     ringT_ = gesture_.tongue;
     return kDu;
   }
+  if (clarDownTouch()) {
+    // (PJ_CLAR_LEAP_DOWN=1, OrchestraReview Flute/Clarinet #8: wide downward slurred leaps >= 8
+    // semitones from clarion/altissimo into chalumeau use an 18 ms light tongue damping touch to clear
+    // the upper-register standing wave so the note lands on its fundamental, not its twelfth; 0: prior.)
+    ringing_ = true;
+    ringT_ = std::max(ringT_, 0.018);
+    return kDu;
+  }
+  if (oboeTopTouch()) {
+    // (PJ_OBOE_TOP_GUARD=1, OrchestraReview L73: upward unpractised oboe slur into C6+ (e.g. Bb5->C6)
+    // gets a 10 ms crisp tongue reset so C6 does not crack; 0 restores prior.)
+    ringing_ = true;
+    ringT_ = std::max(ringT_, 0.010);
+    return kDu;
+  }
+  if (oboeWideTouch()) {
+    // (PJ_OBOE_WIDE_SLUR=1, OrchestraReview Oboe #6: unpractised octave-plus oboe/English horn slurs
+    // get an 8 ms crisp tongue reset to settle within < 60 ms and +-10 c; 0 restores prior.)
+    ringing_ = true;
+    ringT_ = std::max(ringT_, 0.008);
+    return kDu;
+  }
   ringing_ = rings(from, note_);
+  // (PJ_SOPSAX_OCT_SLUR=1, OrchestraReview L74: soprano sax loud downward octave slur (e.g. C5->C4
+  // at v90-100) uses an 18 ms tongue touch instead of 8 ms to clear the upper octave; 0 restores 8 ms.)
+  static const bool kSopOct = knob("PJ_SOPSAX_OCT_SLUR", 1) > 0;
+  if (kSopOct && ringing_ && std::strcmp(inst_.name, "soprano-sax") == 0 && from - note_ == 12 && keyVel_ >= 80)
+    ringT_ = std::max(ringT_, 0.018);
   return ringing_ ? kDu : kSlur;
 }
 
@@ -652,7 +726,29 @@ void ReedPlayer::applyNote(Attack a) {
   practised_ = false;
   blowing_ = true;
   duLegato_ = false;  // (duShape, for a du)
-  if (!gliding()) earCorr_ = 0;
+  if (!gliding()) {
+    earCorr_ = 0;
+    // (PJ_OBOE_LIP_PRESET=1, OrchestraReview Oboe/Bassoon #2: pre-place the oboe/English horn lips
+    // from the calibrated startOff/earSlope map on tongued starts so notes speak on pitch from the
+    // release of the tongue instead of starting flat and snapping late; 0 restores zero pre-set.)
+    static const bool kOboePreset = knob("PJ_OBOE_LIP_PRESET", 1) > 0;
+    static const bool kSaxLowTune = knob("PJ_SAX_LOW_TUNE", 1) > 0;
+    const bool isOboePre = kOboePreset && std::strcmp(inst_.family, "oboe") == 0;
+    const bool isSaxLow = kSaxLowTune && std::strcmp(inst_.family, "sax") == 0 &&
+                          std::strcmp(inst_.name, "baritone-sax") != 0 &&
+                          note_ - (inst_.lo + inst_.transpose) <= 3;
+    if ((isOboePre || isSaxLow) && ear_ && !bag_ && a != kSlur && !SaxWall::calibrating) {
+      const double lo = dynLo[note_], hi = std::max(lo, dynHi[note_]);
+      const double d0 = std::clamp(dyn_ + breathCtl_ + velDynTarget_, lo, hi);
+      const double u = hi > lo ? std::clamp((d0 - lo) / (hi - lo), 0.0, 1.0) * (Calibration::kOffs - 1) : 0;
+      const int k = std::min(int(u), Calibration::kOffs - 2);
+      const double off0 = startOff[note_][k] + (u - k) * (startOff[note_][k + 1] - startOff[note_][k]);
+      const double sl0 = earSlope[note_][k] + (u - k) * (earSlope[note_][k + 1] - earSlope[note_][k]);
+      const double lim = isOboePre ? 0.18 : 0.14;
+      if (std::fabs(sl0) > 20.0 && std::fabs(off0) > 2.0)
+        earCorr_ = std::clamp(-off0 / sl0, -lim, lim);
+    }
+  }
   earClock_ = 0;
   lastCross_ = -1;
   switch (a) {
@@ -853,6 +949,7 @@ void ReedPlayer::render(float* out, int n) {
         if (std::strcmp(s, "french") == 0 || std::strcmp(s, "modern") == 0 || std::strcmp(s, "1") == 0) return 1;
         if (std::strcmp(s, "viennese") == 0 || std::strcmp(s, "2") == 0) return 2;
         if (std::strcmp(s, "baroque") == 0 || std::strcmp(s, "3") == 0) return 3;
+        std::fprintf(stderr, "PJ_REED_VIB_SCHOOL=%s not understood (auto, off, french, modern, viennese, baroque, 0 .. 3): auto used\n", s);
         return -1;
       }();
       const int effSchool = kSchool >= 0 ? kSchool
@@ -912,10 +1009,18 @@ void ReedPlayer::render(float* out, int n) {
       // Highland bagpipe chanter high-A (MIDI 81, G#5 80; OrchestraReview World #3): open top bore radiates
       // 9-10 dB weaker than E5; gentle radiation trim brings high A within +-2 dB of E5 (PJ_BAGPIPE_HIA=0: off).
       const double bagTopDb = bag_ && kBagHiA > 0 && note_ >= 80 ? (note_ >= 81 ? 7.5 : 4.0) * kBagHiA : 0.0;
+      // Clarinet throat-register A4/Bb4 gentle balance (PJ_CLAR_THROAT_BAL=1, OrchestraReview
+      // Flute/Clarinet #2): trim throat Bb (written 70, -2.5 dB) and throat A (69, -1.2 dB) so throat
+      // Bb sits naturally 2-4 dB under sounding A4 instead of shouting; 0 restores prior.
+      static const bool kClarThroat = knob("PJ_CLAR_THROAT_BAL", 1) > 0;
+      const int wnThroat = note_ - inst_.transpose;
+      const double clarThroatDb = (kClarThroat && std::strcmp(inst_.family, "clarinet") == 0 && (wnThroat == 69 || wnThroat == 70))
+                                      ? (wnThroat == 70 ? -2.5 : -1.2)
+                                      : 0.0;
       voiceGainDb_ = bag_ ? bagTopDb
-                          : rp.voiceFrom > 0 && note_ - inst_.transpose >= rp.voiceFrom && !kDynFree
-                                ? kVoiceGain * (voiceOver_ + std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0) - dyn)
-                                : 0.0;
+                          : (rp.voiceFrom > 0 && note_ - inst_.transpose >= rp.voiceFrom && !kDynFree
+                                 ? kVoiceGain * (voiceOver_ + std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0) - dyn)
+                                 : 0.0) + clarThroatDb;
       const double lo = noteFrequency(inst_.lo), hi = noteFrequency(rp.pressTop > 0 ? rp.pressTop : inst_.hi);
       const double fw = glideFrequency() * std::exp2(-inst_.transpose / 12.0);
       const double u = std::clamp(std::log(fw / lo) / std::log(hi / lo), 0.0, 1.0);
@@ -923,7 +1028,12 @@ void ReedPlayer::render(float* out, int n) {
       // (The attack's accent no higher than the note's loudest calibrated
       // pressure: past it, a low oboe note breaks into its octave and stays.)
       const double hiP = std::exp(kDynP_ * (std::max(dynLo[note_], dynHi[note_]) - dyn));
-      const double accent = std::min(1 + 0.2 * velAccent_ * std::exp(-sinceOn_ / 0.05), std::max(1.0, hiP));
+      static const double kBariLowAtk = knob("PJ_BARISAX_LOW", 1.0);
+      static const bool kBsnAtkGuard = knob("PJ_BSN_TENOR_GUARD", 1) > 0;
+      const double atkK = (kBariLowAtk > 0 && note_ <= 41 && std::strcmp(inst_.name, "baritone-sax") == 0) ? 0.10
+                          : (kBsnAtkGuard && note_ <= 53 && std::strcmp(inst_.family, "bassoon") == 0)     ? 0.08
+                                                                                                            : 0.2;
+      const double accent = std::min(1 + atkK * velAccent_ * std::exp(-sinceOn_ / 0.05), std::max(1.0, hiP));
       const double open = std::exp(kDynOpen_ * (dyn - 0.5));  // (the bite: above)
       e.lipPress = open;
       if (blowing_)
@@ -957,10 +1067,18 @@ void ReedPlayer::render(float* out, int n) {
           if (std::strcmp(s, "0") == 0 || std::strcmp(s, "off") == 0) return 0;
           if (std::strcmp(s, "1") == 0 || std::strcmp(s, "on") == 0) return 57;
           const int m = std::atoi(s);
-          return (m >= 36 && m <= 72) ? m : 57;
+          if (m >= 36 && m <= 72) return m;
+          // (until 2026-12-18 anything else, a mistyped "of" too, turned the drone on at A3)
+          std::fprintf(stderr, "PJ_DUDUK_DAM=%s not understood (auto, on, off, or a MIDI key 36 .. 72): auto used\n", s);
+          return -1;
         }();
-        const bool damOn = (kDamMode > 0) || (kDamMode < 0 && SongClock::get().playing);
-        const int damKey = kDamMode > 0 ? kDamMode : 57;
+        const SongClock& sc = SongClock::get();
+        const bool damOn = (kDamMode > 0) || (kDamMode < 0 && sc.playing);
+        // Auto mode tracks the piece's tonic in the duduk's low octave D3..C#4 (A -> 57 unchanged;
+        // PJ_DUDUK_DAM_TONIC=0 restores fixed A3 57).
+        static const bool kDamTonic = knob("PJ_DUDUK_DAM_TONIC", 1) > 0;
+        const int autoKey = kDamTonic && sc.tonic >= 0 ? 50 + (sc.tonic - 2 + 12) % 12 : 57;
+        const int damKey = kDamMode > 0 ? kDamMode : autoKey;
         reed_.setDamDrone(noteFrequency(damKey), damOn && (blowing_ || sinceOff_ < 0.8) ? 0.009 : 0.0);
       }
       if (note_ >= 0 && std::strcmp(inst_.family, "clarinet") == 0 && knob("PJ_CLAR_GLISS_BEND", 1) > 0) {
@@ -1164,7 +1282,11 @@ void ReedPlayer::render(float* out, int n) {
     const double range = rq.voiceFrom > 0 && note_ - inst_.transpose >= rq.voiceFrom && kVoiceEar > 0 &&
                                  std::strcmp(inst_.family, "clarinet") != 0
                              ? std::min(kEarRange_, kVoiceEar) : kEarRange_;
-    if (ear_ && note_ >= 0 && earClock_ > kEarStart_) {
+    static const bool kOboeEarFast = knob("PJ_OBOE_LIP_PRESET", 1) > 0;
+    const double earStart = (kOboeEarFast && !SaxWall::calibrating && sinceSlur_ > 0.25 && std::strcmp(inst_.family, "oboe") == 0)
+                                ? std::min(kEarStart_, 0.045)
+                                : kEarStart_;
+    if (ear_ && note_ >= 0 && earClock_ > earStart) {
       static const double kLeadCents = knob("PJ_WIND_LEADING", 1) > 0 ? 7.0 : 0.0;
       const SongClock& sc = SongClock::get();
       const double leadC = !bag_ && kLeadCents > 0 && sc.playing && sc.tonic >= 0 && !tunedToMaqam() &&

@@ -212,14 +212,16 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     // sqrt(S) along the flare (its power kept).
     const double sc = bore_.area(nlCell_), sb = M_PI * 0.25 * std::pow(diameterAt(d, d.end * 1e-3), 2);
     nlGain_ = std::sqrt(sb / sc) * sc / (kRho * kC);
-    // (PJ_TUBA_FF_BRASS=1, OrchestraReview Brass #3: raise tuba side-chain bell corner to 3.6 kHz
-    // and smoothly open ff brassiness radiation above mf pressure (> 1200 Pa) so ff tuba lifts
-    // the 2-4 kHz band toward -25 dB without moving pp/mf tone or calibration; 0: prior bit-for-bit.)
+    // (PJ_TUBA_FF_BRASS=1, PJ_HORN_FF_BRASS=1, OrchestraReview Brass #3: raise tuba/horn side-chain
+    // bell corner (3.6 / 3.2 kHz) and smoothly open ff brassiness radiation above mf pressure (> 1200 /
+    // 1500 Pa) plus horn cuivre excess above dynHi so ff blooms without moving pp/mf or calibration; 0: prior.)
     const bool tubaFf = std::strcmp(inst.family, "tuba") == 0 && knob("PJ_TUBA_FF_BRASS", 1) > 0;
-    nlLpA_ = 1 - std::exp(-2 * M_PI * (tubaFf ? 3600.0 : 2500.0) / fs_);
+    const bool hornFf = std::strcmp(inst.family, "horn") == 0 && knob("PJ_HORN_FF_BRASS", 1) > 0;
+    nlLpA_ = 1 - std::exp(-2 * M_PI * (tubaFf ? 3600.0 : hornFf ? 3200.0 : 2500.0) / fs_);
     nlLpB_ = 1 - std::exp(-2 * M_PI * std::min(8000.0, 0.3 * fs_) / fs_);
     nlEnvA_ = 1 - std::exp(-1.0 / (0.020 * fs_));
-    nlTubaBoost_ = tubaFf ? 2.0 : 0.0;
+    nlFfBoost_ = tubaFf ? 2.0 : hornFf ? 1.6 : 0.0;
+    nlFfLo_ = hornFf ? 2200.0 : 1200.0;
   }
   bore_.update();
   // The bell's radiation load. The bore's own (bore.cc) is Levine-Schwinger at low ka: the end
@@ -447,6 +449,13 @@ void Horn::settle() {
   cur_.inward = target_.inward;
   cur_.tract = target_.tract;
   cur_.tractHz = target_.tractHz;
+  {
+    const double dt = 1 / fs_, cm = kMouthVol / (kRho * kC * kC);
+    const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
+    const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ_;
+    tractDtOverMt_ = dt / mt;
+    tractDen_ = 1 + dt * rt / mt;
+  }
   cur_.noise = target_.noise;
   cur_.air = target_.air;
 }
@@ -459,12 +468,14 @@ void Horn::resetAir() {
     valve_[k].awake = valve_[k].cp != 0;
   }
   out_.x = out_.v = in_.x = in_.v = 0;
-  dp_ = u_ = pm_ = ut_ = 0;
+  h_ = dp_ = u_ = pm_ = ut_ = 0;
   bellPc_ = bellW_ = 0;
   glotLp_ = noiseLp_ = noiseHp_ = 0;
   nlIn_ = nlOut_ = 0;
   nlMax_ = -1e9;
-  nlPrev_ = nlPrev2_ = nlLp1_ = nlLp2_ = nlEnv_ = 0;
+  nlPrev_ = nlPrev2_ = nlLp1_ = nlLp2_ = nlEnv_ = nlCuivre_ = 0;
+  std::memset(nlVal_, 0, sizeof(nlVal_));
+  std::memset(nlT_, 0, sizeof(nlT_));
   muteHp_.reset();
   mutePk_.reset();
   voice_[0].reset();
@@ -569,6 +580,13 @@ void Horn::controlStep() {
   cur_.lipQ *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.lipQ, 0.05) / std::max(cur_.lipQ, 0.05)));
   cur_.tract += (1 - std::exp(-blockDt / 0.004)) * (std::clamp(target_.tract, 0.0, 1.0) - cur_.tract);
   cur_.tractHz *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.tractHz, 50.0) / std::max(cur_.tractHz, 50.0)));
+  {
+    const double dt = 1 / fs_, cm = kMouthVol / (kRho * kC * kC);
+    const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
+    const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ_;
+    tractDtOverMt_ = dt / mt;
+    tractDen_ = 1 + dt * rt / mt;
+  }
   H_ = std::clamp(kHk_ * lp_.hk / fl * cur_.lipPress, 0.0, 3e-3);  // (a tuba's low notes: 2.5 mm)
   cur_.inward += (1 - std::exp(-blockDt / 0.02)) * (target_.inward - cur_.inward);
   inA_ = kInA_ * cur_.inward;
@@ -673,9 +691,7 @@ float Horn::sample() {
   // mouth's volume its spring: a resonance at tractHz the lips see (ut_ always integrated, so
   // it is in step when the tongue shapes it).
   const double w = cur_.tract;
-  const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
-  const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ_;
-  ut_ = (ut_ + dt / mt * (cur_.lung + hiss - pm_)) / (1 + dt * rt / mt);
+  ut_ = (ut_ + tractDtOverMt_ * (cur_.lung + hiss - pm_)) / tractDen_;
   pm_ = (cm / dt * pm_ + (1 - w) * gIn * (cur_.lung + hiss) + w * ut_ - u_) / (cm / dt + (1 - w) * gIn);
   // --- The valve links (from this step's pressures), the bores, the links' flows.
   float* p = bore_.s.p();
@@ -720,8 +736,22 @@ float Horn::sample() {
   noiseLp_ += noiseA_ * (whiteNoise() - noiseLp_);
   noiseHp_ += noiseHpA_ * (noiseLp_ - noiseHp_);
   const double un = kNoise_ * (0.5 + cur_.air) * cur_.noise / 0.01 * (noiseLp_ - noiseHp_) * u;
-  const double pmid = pm_ - D + beta * un;
-  p[ec_] = float(2 * pmid - pOld);
+  // Physical cup-pressure cavitation/overpressure guard (PJ_BRASS_CUP_SAFE=1): strictly identity on
+  // all normal pp..ff notes (|p_cup| < 25 kPa), C1-smooth floor approaching -85 kPa (above -1 atm
+  // vacuum) to stop sub-vacuum blowups and +5.9..7.2 FS spikes on extreme rapid attacks; 0: raw.
+  static const bool kCupSafe = knob("PJ_BRASS_CUP_SAFE", 1) > 0;
+  double pmid = pm_ - D + beta * un;
+  double pNew = 2 * pmid - pOld;
+  if (kCupSafe) {
+    if (pNew < -45000.0) {
+      pNew = -45000.0 - 40000.0 * fastTanh((-45000.0 - pNew) / 40000.0);
+      pmid = 0.5 * (pOld + pNew);
+    } else if (pNew > 80000.0) {
+      pNew = 80000.0 + 40000.0 * fastTanh((pNew - 80000.0) / 40000.0);
+      pmid = 0.5 * (pOld + pNew);
+    }
+  }
+  p[ec_] = float(pNew);
   u_ = u + un;
   dp_ = pm_ - pmid;
   float y = radiate(bellW_);
@@ -739,10 +769,10 @@ float Horn::sample() {
     nlLp1_ += nlLpA_ * (brassy(pPlus) - nlLp1_);
     nlLp2_ += nlLpB_ * (nlLp1_ - nlLp2_);
     double nlMul = 1.0;
-    if (nlTubaBoost_ > 0) {
+    if (nlFfBoost_ > 0 || nlCuivre_ > 0) {
       nlEnv_ += nlEnvA_ * (std::fabs(pPlus) - nlEnv_);
-      const double u = std::clamp((nlEnv_ - 1200.0) / 3300.0, 0.0, 1.0);
-      nlMul = 1.0 + nlTubaBoost_ * u * u;
+      const double u = std::clamp((nlEnv_ - nlFfLo_) / 3300.0, 0.0, 1.0);
+      nlMul = 1.0 + nlFfBoost_ * u * u + 3.5 * nlCuivre_;
     }
     const double q = nlGain_ * nlMul * nlLp2_;
     const int at = std::max(1, radDelay_[0] + int(std::lround(nlD0_)) - kNlLook);

@@ -902,7 +902,7 @@ def rubato():
         mid, wav = os.path.join(d, 'r.mid'), os.path.join(d, 'r.wav')
         open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(o)) + o)
         for r in ('0', '1'):
-            p = run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_RUBATO=r))
+            p = run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_RUBATO=r, PJ_PIANO_PEDAL_LOG='1'))
             got[r] = ([float(m.group(1)) for m in re.finditer(r'([\d.]+) s  grand-piano: sustain pedal', p.stdout + p.stderr)], len(open(wav, 'rb').read()))
     a, b = got['0'][0], got['1'][0]
     sh = [1000 * (y - x) for x, y in zip(a, b)]
@@ -11149,6 +11149,223 @@ def singer_chest():
           ok, f'at the fundamental {low:+.1f} dB, 2-8 kHz {high:+.1f} dB')
 
 
+def singer_ranges():
+    """All solo singer voices across their declared ranges (kVoices in src/jazzsinger.cc) plus a
+    Winterreise/01-style baritone German passaggio test (p, mf, f): every note in range sounds
+    clearly, stays in tune, and shows no voice crack (octave/subharmonic break, sudden pitch jump,
+    aperiodic fold collapse, or mid-note dropout)."""
+    from concurrent.futures import ThreadPoolExecutor
+    import numpy as np
+
+    PITCHES = [('C', 0), ('C', 1), ('D', 0), ('D', 1), ('E', 0), ('F', 0),
+               ('F', 1), ('G', 0), ('G', 1), ('A', 0), ('A', 1), ('B', 0)]
+    NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
+    mname = lambda m: f'{NAMES[m % 12]}{m // 12 - 1}'
+
+    def make_xml(part, clef, line, items, tempo=96, title='Lied'):
+        # items: list of (midi_or_None, dur_quarters, syl, dyn_or_None)
+        div = 4
+        body = ''
+        total = 0
+        for m, dq, syl, dyn in items:
+            d = int(round(dq * div))
+            total += d
+            if dyn:
+                body += f'<direction placement="below"><direction-type><dynamics><{dyn}/></dynamics></direction-type></direction>'
+            if m is None:
+                body += f'<note><rest/><duration>{d}</duration><voice>1</voice></note>'
+            else:
+                st, al = PITCHES[m % 12]
+                alt = f'<alter>{al}</alter>' if al else ''
+                body += (f'<note><pitch><step>{st}</step>{alt}<octave>{m // 12 - 1}</octave></pitch>'
+                         f'<duration>{d}</duration><voice>1</voice>'
+                         f'<lyric number="1"><syllabic>single</syllabic><text>{syl}</text></lyric></note>')
+        return (f'<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">'
+                f'<work><work-title>{title}</work-title></work>'
+                f'<part-list><score-part id="P1"><part-name>{part}</part-name></score-part></part-list>'
+                f'<part id="P1"><measure number="1"><attributes><divisions>{div}</divisions>'
+                f'<key><fifths>0</fifths></key><time><beats>{(total + 3) // 4}</beats><beat-type>4</beat-type></time>'
+                f'<clef><sign>{clef}</sign><line>{line}</line></clef></attributes>'
+                f'<direction><sound tempo="{tempo}"/></direction>{body}</measure></part></score-partwise>\n')
+
+    def yin_frame(w, fs, f0):
+        N = len(w)
+        min_lag = max(2, int(fs / (2.35 * f0)))
+        max_lag = min(N // 2 - 2, int(fs / (0.42 * f0)))
+        half = N - max_lag - 1
+        if half < 32 or max_lag <= min_lag + 2:
+            return 0.0, 1.0
+        nfft = 1 << (N + half - 1).bit_length()
+        cc = np.fft.irfft(np.fft.rfft(w, nfft) * np.conj(np.fft.rfft(w[:half], nfft)), nfft)[:max_lag + 1]
+        e0 = float(np.dot(w[:half], w[:half]))
+        cs = np.empty(N + 1, dtype=float)
+        cs[0] = 0.0
+        np.cumsum(w * w, out=cs[1:])
+        e_tau = cs[half:half + max_lag + 1] - cs[:max_lag + 1]
+        d = np.maximum(0.0, e0 + e_tau - 2.0 * cc)
+        cmnd = np.ones(max_lag + 1, dtype=float)
+        run = np.cumsum(d[1:])
+        nz = run > 1e-20
+        idx = np.arange(1, max_lag + 1)
+        cmnd[1:][nz] = d[1:][nz] * idx[nz] / run[nz]
+        sub = cmnd[min_lag:max_lag + 1]
+        # Shortest local minimum comparable to the global minimum: avoids bouncing to 2*T on clean
+        # low-bass vibrato/shimmer frames (cmnd[T] ~ 0.12..0.30) and avoids strong-H2 T/2 false positives,
+        # while catching true octave-up cracks (cmnd[T/2] <= 1.5*gmin) and period-doubling (cmnd[T] >> 1.5*cmnd[2*T]).
+        gmin_i = int(np.argmin(sub))
+        gmin = float(sub[gmin_i])
+        thresh = min(0.35, max(0.03, 1.5 * gmin))
+        cand = np.where((sub[1:-1] <= thresh) &
+                        (sub[1:-1] <= sub[:-2]) & (sub[1:-1] <= sub[2:]))[0]
+        tau = min_lag + 1 + int(cand[0]) if len(cand) else min_lag + gmin_i
+        if min_lag < tau < max_lag:
+            a, b, c = cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]
+            den = a - 2.0 * b + c
+            tau_est = tau + (max(-0.5, min(0.5, 0.5 * (a - c) / den)) if abs(den) > 1e-12 else 0.0)
+        else:
+            tau_est = float(tau)
+        t_nom = int(round(fs / f0))
+        lo_t, hi_t = max(min_lag, int(0.85 * t_nom)), min(max_lag, int(1.18 * t_nom))
+        c_f0 = float(np.min(cmnd[lo_t:hi_t + 1])) if hi_t >= lo_t else 1.0
+        return 1200.0 * math.log2((fs / tau_est) / f0), float(cmnd[tau]), c_f0
+
+    def parse_landmarks(stderr):
+        out = []
+        pending = None
+        for ln in stderr.splitlines():
+            m = re.search(r'landmark\s+\d+\s+([\d.]+)\s+([\d.]+)\s+cons\s+[-+\d.]+\s+vowel\s+([-+\d.]+)\s+vend\s+([-+\d.]+)\s+wend\s+[-+\d.]+\s+\S+\s+(\S+)', ln)
+            if m:
+                on, off, vo, ve, txt = float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), m.group(5)
+                pending = (on + vo / 1000.0, off + ve / 1000.0, txt)
+                continue
+            k = re.search(r'landkey\s+\d+\s+([\d.]+)\s+(\d+)', ln)
+            if k and pending is not None:
+                vs, ve, txt = pending
+                out.append((vs, ve, int(k.group(2)), txt))
+                pending = None
+        return out
+
+    def inspect_voice(tag, part, clef, line, items, tempo, extra_env):
+        fs = 48000
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, f'{tag}.musicxml')
+            dump = os.path.join(d, f'{tag}.f32')
+            wav = os.path.join(d, f'{tag}.wav')
+            open(path, 'w', encoding='utf-8').write(make_xml(part, clef, line, items, tempo=tempo))
+            env = {'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_STYLE': 'romantic',
+                   'PJ_SINGER_REGISTERS': '1', 'PJ_SINGER_LANDMARKS': '1', 'PJ_SINGER_DUMP': dump, **extra_env}
+            r = run(['-play', path, '-room', 'dry', '-o', wav], env=env)
+            sig = np.fromfile(dump, dtype=np.float32).astype(float) if os.path.exists(dump) else np.zeros(1)
+        if r.returncode != 0 or len(sig) < fs // 2 or not np.isfinite(sig).all():
+            return [f'render failed (rc={r.returncode}, len={len(sig)})'], 0
+        notes = parse_landmarks(r.stderr)
+        if not notes:
+            return ['no landmark notes parsed'], 0
+        # Measure interior RMS of every note to detect silent/stalled dropouts.
+        rms_all = []
+        for vs, ve, midi, _ in notes:
+            a, b = int((vs + 0.14) * fs), int((ve - 0.10) * fs)
+            if b > a + 480 and b <= len(sig):
+                rms_all.append(float(np.sqrt(np.mean(sig[a:b] ** 2)) + 1e-12))
+        med_rms = float(np.median(rms_all)) if rms_all else 0.0
+        bad = []
+        checked = 0
+        for vs, ve, midi, txt in notes:
+            f0 = 440.0 * (2.0 ** ((midi - 69) / 12.0))
+            win = max(int(0.050 * fs), int(3.5 * fs / f0))
+            hop = int(0.010 * fs)
+            t0, t1 = vs + 0.15, ve - 0.12
+            if t1 - t0 < win / fs + 0.04:
+                continue
+            checked += 1
+            a, b = int(t0 * fs), min(len(sig), int(t1 * fs))
+            seg = sig[a:b]
+            n_rms = float(np.sqrt(np.mean(seg ** 2)) + 1e-12)
+            if n_rms < 1e-3 or (med_rms > 1e-3 and 20.0 * math.log10(n_rms / med_rms) < -26.0):
+                bad.append(f'{mname(midi)}({txt}): silent ({20*math.log10(n_rms/max(med_rms,1e-12)):+.1f} dB)')
+                continue
+            cs, aps, cf0s, frms = [], [], [], []
+            for p in range(0, len(seg) - win + 1, hop):
+                w = seg[p:p + win]
+                c, ap, cf0 = yin_frame(w, fs, f0)
+                cs.append(c)
+                aps.append(ap)
+                cf0s.append(cf0)
+                frms.append(float(np.sqrt(np.mean(w ** 2)) + 1e-12))
+            if len(cs) < 5:
+                continue
+            cs = np.array(cs)
+            aps = np.array(aps)
+            cf0s = np.array(cf0s)
+            frms = np.array(frms)
+            med_c = float(np.median(cs))
+            med_fr = float(np.median(frms))
+            jumps = np.abs(np.diff(cs))
+            max_jump = float(jumps.max()) if len(jumps) else 0.0
+            max_ap = float(np.percentile(aps, 95))
+            dip_db = float(20.0 * np.log10(np.min(frms) / max(med_fr, 1e-12)))
+            jump_flags = np.concatenate(([False], jumps > 140.0))
+            crack_mask = (np.abs(cs) > 150.0) | jump_flags | (aps > 0.40) | (20.0 * np.log10(frms / max(med_fr, 1e-12)) < -20.0)
+            crack_share = float(np.mean(crack_mask))
+            if abs(med_c) > 40.0 or crack_share > 0.12:
+                bad.append(f'{mname(midi)}({txt}): med {med_c:+.0f} c [{cs.min():+.0f}..{cs.max():+.0f}], crack {crack_share*100:.0f}% (jump {max_jump:.0f} c, ap {max_ap:.2f}, cf0 {np.percentile(cf0s, 90):.2f}, dip {dip_db:.1f} dB)')
+        return bad, checked
+
+    # 1. All 8 solo voices across their declared kVoices ranges (baritone stepped densely through passaggio).
+    VOICES = [
+        ('profondo',     'Basso profondo', 'F', 4, [33, 36, 39, 42, 45, 48, 51, 54, 57]),
+        ('bass',         'Bass',           'F', 4, [40, 43, 46, 49, 52, 55, 58, 60, 62, 65]),
+        ('baritone',     'Baritone',       'F', 4, [38, 41, 45, 48, 52, 55, 57, 59, 61, 63, 65, 67]),
+        ('tenor',        'Tenor',          'F', 4, [48, 51, 54, 57, 60, 62, 64, 66, 68, 70, 72]),
+        ('countertenor', 'Countertenor',   'G', 2, [52, 55, 58, 61, 64, 67, 70, 73, 76]),
+        ('contralto',    'Contralto',      'G', 2, [53, 56, 59, 62, 65, 68, 71, 74, 77]),
+        ('mezzo',        'Mezzo-soprano',  'G', 2, [57, 60, 63, 66, 69, 72, 75, 78, 81]),
+        ('soprano',      'Soprano',        'G', 2, [60, 63, 66, 69, 72, 75, 78, 81, 84]),
+    ]
+    vowels = ('la', 'le', 'lo', 'lu')
+    jobs = []
+    for tag, part, clef, line, ks in VOICES:
+        items = []
+        for idx, k in enumerate(ks):
+            items.append((k, 2.0, vowels[idx % len(vowels)], 'mf' if idx == 0 else None))
+            if idx % 4 == 3 and idx + 1 < len(ks):
+                items.append((None, 0.5, '', None))
+        # Disable intentional bottom-key Strohbass fry (PJ_SINGER_FRY=0) on pure range sweep so lo..hi tests fold stability.
+        jobs.append((tag, part, clef, line, items, 96, {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_FRY': '0'}))
+
+    # 2. Baritone Winterreise/01 (Gute Nacht) German passaggio & register stress test at p, mf, f.
+    winter_line = [
+        (65, 1.5, 'Fremd'), (64, 1.5, 'bin'), (62, 1.5, 'ich'), (57, 1.5, 'ein'),
+        (53, 1.5, 'ge'), (50, 2.0, 'zo'), (None, 0.5, ''),
+        (57, 1.5, 'fremd'), (58, 1.5, 'zieh'), (60, 1.5, 'ich'), (62, 1.5, 'wie'),
+        (63, 1.5, 'der'), (64, 1.5, 'aus'), (65, 2.0, 'Nacht'), (None, 0.5, ''),
+        (65, 1.5, 'der'), (62, 1.5, 'Mai'), (58, 1.5, 'war'), (57, 1.5, 'mir'),
+        (55, 1.5, 'ge'), (53, 1.5, 'wo'), (52, 1.5, 'gen'), (50, 2.0, 'gen'),
+    ]
+    for dyn in ('p', 'mf', 'f'):
+        items = [(k, dq, syl, dyn if i == 0 else None) for i, (k, dq, syl) in enumerate(winter_line)]
+        jobs.append((f'winterreise_{dyn}', 'Baritone', 'F', 4, items, 96, {'PJ_SINGER_LANG': 'de'}))
+
+    results = {}
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        futs = {tag: ex.submit(inspect_voice, tag, part, clef, line, items, tempo, env)
+                for tag, part, clef, line, items, tempo, env in jobs}
+        for tag, fut in futs.items():
+            results[tag] = fut.result()
+
+    for tag, _, _, _, ks in VOICES:
+        bad, n_ok = results[tag]
+        check(f'singer range ({tag}, {mname(ks[0])}..{mname(ks[-1])}): clean, in tune, no voice cracks',
+              n_ok >= len(ks) - 1 and not bad,
+              f'{n_ok}/{len(ks)} notes' + (f'; cracked/off: {bad}' if bad else ''))
+
+    for dyn in ('p', 'mf', 'f'):
+        bad, n_ok = results[f'winterreise_{dyn}']
+        check(f'singer range (baritone Winterreise/01 passaggio D3..F4 at {dyn}): no voice cracks',
+              n_ok >= 18 and not bad,
+              f'{n_ok} notes' + (f'; cracked/off: {bad}' if bad else ''))
+
+
 def singer_ornament_licence():
     """The director's ornaments asked of the singer's licence (SingerDesign.md 6.4, 6.5; 17 step 5): on a sung part
     the style's ornament layer decides. The Romantic file (as written) takes none, the Classical (conventions only,
@@ -13224,7 +13441,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

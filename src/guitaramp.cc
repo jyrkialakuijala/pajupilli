@@ -916,6 +916,8 @@ GuitarAmp::GuitarAmp(double fs, const Preset& p) : fs_(fs), fsOs_(fs * std::max(
     tsGain_ = r2 / 4.7e3;
   }
   sagA_ = 1 - std::exp(-1 / (0.1 * fsOs_));
+  nfbA_ = 1 - std::exp(-1 / (0.002 * fsOs_));
+  otW_ = std::min(0.5, 2 * kPi * 28.0 / fsOs_);
   // Grid current: it charges the coupling capacitor through the stage before (~0.9 ms), which
   // lets go through the grid resistor (~22 ms).
   gridA_ = 1 - std::exp(-1 / (0.0009 * fsOs_));
@@ -1445,7 +1447,24 @@ double GuitarAmp::chain(double x) {
   const double lim = p_.clip * (1 - p_.sagDepth * std::min(1.0, sag_ / p_.clip));
   const double a = std::fabs(x) / lim;
   if constexpr (kPeaks) peak_[kMaxStages] = std::max(peak_[kMaxStages], a);
-  return hpOut_.run(p_.knee == 2 ? x / std::sqrt(1 + a * a) : x / std::cbrt(1 + a * a * a));
+  static const bool kNfbRel = knob("PJ_AMP_NFB_RELEASE", 1) > 0;
+  if (kNfbRel) {
+    // Power-tube incremental gain falls as the output stage clips, opening the global NFB loop
+    // so Presence/Resonance naturally recede instead of exaggerating post-clip fizz and boom.
+    const double gInc = p_.knee == 2 ? 1.0 / ((1 + a * a) * std::sqrt(1 + a * a))
+                                     : 1.0 / ((1 + a * a * a) * std::cbrt(1 + a * a * a));
+    nfbFrac_ += nfbA_ * (std::clamp(gInc, 0.25, 1.0) - nfbFrac_);
+  }
+  double y = p_.knee == 2 ? x / std::sqrt(1 + a * a) : x / std::cbrt(1 + a * a * a);
+  static const bool kGuitarOt = knob("PJ_AMP_GUITAR_OT", 1) > 0;
+  if (kGuitarOt && !bass_ && p_.clip > 0 && p_.cabinet <= 2) {
+    // Output-transformer iron core flux saturation (odd-symmetric O(Phi^3), zero small-signal change).
+    const double u = y / p_.clip;
+    otPhi_ += otW_ * (u - otPhi_);
+    const double q = otPhi_ / 0.25;
+    y -= p_.clip * 0.10 * (q * q * q) / (1.0 + q * q);
+  }
+  return hpOut_.run(y);
 }
 
 // The gate's detector, on the guitar's own signal (before the amp: the noise the preamp makes
@@ -1510,6 +1529,8 @@ void GuitarAmp::reset() {
   tsIn_.z = tsLeg_.z = tsCap_.z = tsTone_.z = 0;
   std::fill(tz_, tz_ + 3, 0.0);
   sag_ = compEnv_ = gateEnv_ = gatePeak_ = gateReopen_ = 0;
+  nfbFrac_ = 1.0;
+  otPhi_ = 0;
   gateT_ = 0;
   gateOpen_ = gateQuick_ = false;
   gateDb_ = p_.gateAt > 0 ? -80 : 0;
@@ -1567,8 +1588,12 @@ float GuitarAmp::process(float emf) {
     }
     x = out;
   }
-  // The power stage's resonance and presence; the speaker.
-  for (int i = 0; i < nPost_; ++i) x = post_[i].run(x);
+  // The power stage's resonance and presence (modulated by live NFB loop gain when PJ_AMP_NFB_RELEASE=1); the speaker.
+  static const bool kNfbRel = knob("PJ_AMP_NFB_RELEASE", 1) > 0;
+  for (int i = 0; i < nPost_; ++i) {
+    const double yp = post_[i].run(x);
+    x = (kNfbRel && !linear_) ? x + nfbFrac_ * (yp - x) : yp;
+  }
   if (spk_) {
     coneLast_ = spk_->run(x / p_.clip);
     x = coil_.run(coneLast_);

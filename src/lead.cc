@@ -219,7 +219,8 @@ const LeadPatch kPatches[] = {
     // 85 Charang: two cores 7 c apart (they beat), an asymmetric diode
     // overdrive (compressed, sustaining), a mid scoop after it.
     [] { LeadPatch p{"lead-charang"}; p.second = 1; p.detune = 0.07; p.drive = 1; p.notch = 1;
-         p.ampA = 0.003; p.ampD = 0.8; p.ampS = 0.85; p.cutoff = 3; p.fltEnv = 0.6; p.resScale = 0.6; return p; }(),
+         p.ampA = 0.003; p.ampD = 0.8; p.ampS = 0.85; p.cutoff = 3; p.fltEnv = 0.6; p.resScale = 0.6;
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
     // 86 Voice: a narrow (glottal) pulse and the ramp into four formant
     // band-passes, "oo" for a soft key to "ah" for a hard one; breath through
     // them too; a bucket-brigade chorus after the amplifier.
@@ -230,7 +231,7 @@ const LeadPatch kPatches[] = {
     // by soft sync from the first core's reset (every second reset finds it
     // near its top); a sine wavefolder on the pair.
     [] { LeadPatch p{"lead-fifths"}; p.second = 0.8; p.secondSemis = 12 * std::log2(1.5) - 0.03; p.syncWin = 0.04;
-         p.fold = 1; return p; }(),
+         p.fold = 1; if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
     // 88 Bass + Lead: the 1985 Italian DCO synth's way (research/bass_lead.md 5, 6): two staircase
     // oscillators on two clocks the voices share, 4 c apart; the lead, 8', a saw and a pulse switched
     // together (35 % under a soft key, 15 % under a hard one); the bass, 16', a saw and the folded triangle,
@@ -240,7 +241,8 @@ const LeadPatch kPatches[] = {
          p.osc[1].twin = true;
          p.osc[1].triWarp = 0.5;  // (the triangle's 62 steps each wandering in length: the owner, "organic, analog")
          p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.85; p.cutoff = 10; p.fltEnv = 1.3; p.fltA = 0.002; p.fltD = 0.35;
-         p.fltS = 0.3; p.resScale = 0.6; p.relMul = 0.4; return p; }(),
+         p.fltS = 0.3; p.resScale = 0.6; p.relMul = 0.4;
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
     // ... the same, its triangle still (the owner, 2026-11-29: "like I remember crumar bit 01 sound").
     [] { LeadPatch p{"lead-bass+lead-nolfo"}; p.saw = 0; p.fusion = 0.25; p.makeup = 4;
          p.osc[0] = {0, -2, 1.0, 0, -1.2, true, 0.35, 0.15}; p.osc[1] = {-12, 2, 1.0, 1.24, 0, true};
@@ -291,10 +293,12 @@ const LeadPatch kPatches[] = {
     // 63 Synth Brass 1: two cores 6 c apart; the filter opens slower than the
     // amplifier speaks, overshoots and settles (the "bwah").
     [] { LeadPatch p{"synth-brass-1"}; p.second = 1; p.detune = 0.06; p.ampA = 0.012; p.ampD = 0.5; p.ampS = 0.85;
-         p.cutoff = -8; p.fltEnv = 1.6; p.fltA = 0.06; p.fltD = 0.35; p.fltS = 0.45; p.resScale = 0.5; return p; }(),
+         p.cutoff = -8; p.fltEnv = 1.6; p.fltA = 0.06; p.fltD = 0.35; p.fltS = 0.45; p.resScale = 0.5;
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
     // 64 Synth Brass 2: the ramp and a wide pulse, softer and slower.
     [] { LeadPatch p{"synth-brass-2"}; p.pulse = 0.6; p.pw = 0.4; p.ampA = 0.025; p.ampD = 0.6; p.ampS = 0.85;
-         p.cutoff = -10; p.fltEnv = 1.3; p.fltA = 0.11; p.fltD = 0.5; p.fltS = 0.5; p.resScale = 0.4; return p; }(),
+         p.cutoff = -10; p.fltEnv = 1.3; p.fltA = 0.11; p.fltD = 0.5; p.fltS = 0.5; p.resScale = 0.4;
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
     // 118 Melodic Tom, as it was until 2026-12-04 (-inst melodic-tom-circuit; now a set of
     // concert toms, src/tom.cc): the sine, its pitch falling from a few semitones above; the
     // stick's noise; it dies away held.
@@ -324,7 +328,8 @@ const LeadPatch kPatches[] = {
     // the chorus (the 1980s poly's single-chip voice).
     [] { LeadPatch p{"pad-polysynth"}; p.pulse = 0.6; p.pwm = 0.18; p.sub = 0.4; p.hpf = 140; p.chorus = 1;
          p.ampA = 0.015; p.ampD = 0.9; p.ampS = 0.75; p.cutoff = 2; p.fltEnv = 1.0; p.fltA = 0.01; p.fltD = 0.6;
-         p.fltS = 0.35; p.resScale = 0.5; p.relMul = 1.6; return p; }(),
+         p.fltS = 0.35; p.resScale = 0.5; p.relMul = 1.6;
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
     // 92 Choir: not a circuit: three singers per key, each a vocal tract as
     // puhuja's (src/singer.h) on a glottis at the note's pitch, singing aah,
     // eeh, iih, ooh or uuh (the brightness knob: dark u .. bright i); the air
@@ -2577,9 +2582,13 @@ void LeadPlayer::render(float* out, int n) {
     const double hard = std::max(0.3, hardness_);
     const LeadPatch& P = lead_.patch();
     const bool acidAcc = P.accent >= 2.0 && velAmt_ >= 99.5 / 127.0;
+    // (PJ_303_ACCENT_SNAP=1, OrchestraReview Electric #6: on synth-bass-2, strong accents >= v105
+    // shorten filter decay and nudge resonance up for acid-303 squelch snap; 0 restores flat decay/res.)
+    static const bool kAccSnap = knob("PJ_303_ACCENT_SNAP", 1) > 0;
+    const bool bassAcc = kAccSnap && P.accent >= 1.0 && P.accent < 2.0 && velAmt_ >= 104.5 / 127.0;
     // (a file's attack and release times, CC 73 and 72: x ctlAtk_, x ctlRel_)
     amp_.step(gate_, P.ampA / hard * ctlAtk_, P.ampD, P.ampS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_), bdt);
-    flt_.step(gate_, P.fltA / hard * ctlAtk_, acidAcc ? P.fltD * 0.5 : P.fltD, P.fltS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_), bdt);
+    flt_.step(gate_, P.fltA / hard * ctlAtk_, acidAcc ? P.fltD * 0.5 : bassAcc ? P.fltD * 0.70 : P.fltD, P.fltS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_), bdt);
     // Vibrato: the voice's own LFO on the CV (in the circuit). None at the
     // attack; after the note's delay it comes in along the note's own path:
     // the depth rising (a smoothstep to a random power), the rate usually
@@ -2633,7 +2642,7 @@ void LeadPlayer::render(float* out, int n) {
       if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.cutoff += (P.accent >= 2.0 ? 16.0 : 8.0) * flt_.v;
       // The resonance: the knob, and the key's speed: a fast key rings more
       // (the knob's reading moved by up to +-0.2 around a mezzo key).
-      c.res = resonance(air_ + ctlRes_ + 0.4 * (velAmt_ - 0.5) + (acidAcc ? 0.10 : 0.0)) * P.resScale;
+      c.res = resonance(air_ + ctlRes_ + 0.4 * (velAmt_ - 0.5) + (acidAcc ? 0.10 : bassAcc ? 0.08 : 0.0)) * P.resScale;
       if (P.diode > 0) c.res = std::min(c.res, 0.96);
     }
     // (The drum synths (GM 118, 119; the MIDI player's toms and snares): the

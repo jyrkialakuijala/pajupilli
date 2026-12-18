@@ -34,8 +34,9 @@ bool brushKitWanted() {
   return k && std::strcmp(k, "brush") == 0;
 }
 
-// The live kit (-inst drums, -pads drums): PJ_KIT names it: brush (the default), standard (sticks), jazz,
-// orchestra, power, room, electronic, analog; or a kit program's number, 0 .. 127 as sent.
+// The live kit (-inst drums, -pads drums): PJ_KIT names it: brush (the default), standard or sticks, jazz,
+// orchestra, power, room, electronic, analog, tr909 or techno; or a kit program's number, 0 .. 127 as sent.
+// (The names in lower case, as written here.)
 void liveKit(Kit* kit, int* program) {
   *kit = Kit::kBrush;
   *program = 40;
@@ -47,7 +48,7 @@ void liveKit(Kit* kit, int* program) {
   for (const auto& n : kNames)
     if (std::strcmp(k, n.name) == 0) p = n.program;
   if (p < 0 && std::isdigit((unsigned char)k[0])) p = std::clamp(std::atoi(k), 0, 127);
-  if (p < 0) { std::fprintf(stderr, "PJ_KIT=%s: not a kit (standard, jazz, brush, orchestra, power, room, electronic, analog, or 0 .. 127)\n", k); return; }
+  if (p < 0) { std::fprintf(stderr, "PJ_KIT=%s: not a kit (standard, sticks, jazz, brush, orchestra, power, room, electronic, analog, tr909, techno, or 0 .. 127)\n", k); return; }
   *program = p;
   *kit = kitFor(p) == Kit::kBrush ? Kit::kBrush : kitFor(p) == Kit::kJazz ? Kit::kJazz : Kit::kStandard;
 }
@@ -165,8 +166,9 @@ Drum drumFor(int k, Kit kit, bool gs, int program) {
   // XG's (its brush strokes and extra snares live there) unless they
   // say they are GS or General MIDI 2 (clicks, scratches, sticks).
   if (k < 35) {
+    static const bool kBrushExtras = knob("PJ_BRUSH_EXTRAS", 1) > 0;
     if (gs) {
-      if (k == 25) return {"brush-snare", 38};                 // snare roll (until one is built: a tap)
+      if (k == 25) return {"brush-snare", kBrushExtras ? 43 : 38};  // snare roll (PJ_BRUSH_EXTRAS=1: held alternating brush roll)
       if (k >= 26 && k <= 34) return {"perc-extras", k};
       return {nullptr, -1};
     }
@@ -187,9 +189,9 @@ Drum drumFor(int k, Kit kit, bool gs, int program) {
       case 26: return {"brush-snare", 40};                     // brush swirl
       case 27: return {"brush-snare", 39};                     // brush slap
       case 28: return {"brush-snare", 40};                     // brush swirl, the lighter one
-      case 29: return {"brush-snare", 38};                     // snare roll (until one is built)
-      case 31: return {"brush-snare", 38};                     // low snare
-      case 34: return {"brush-snare", 37};                     // open rim shot (until one is built: the cross-stick)
+      case 29: return {"brush-snare", kBrushExtras ? 43 : 38};  // snare roll (PJ_BRUSH_EXTRAS=1: held alternating brush roll)
+      case 31: return {"brush-snare", 38};                      // low snare
+      case 34: return {"brush-snare", kBrushExtras ? 44 : 37};  // open rim shot (PJ_BRUSH_EXTRAS=1: brush rim-edge accent keeping swirl)
       case 33: return {"jazz-kick-20", 36};                    // low bass drum
       case 13: return {"surdo", 86};                           // surdo, mute
       case 14: return {"surdo", 87};                           // surdo, open
@@ -593,6 +595,12 @@ struct DrumCalState {
     // trim: the jingle bell 5-7 dB over the fonts' level, 7-11 dB over the tambourine. PJ_DRUMCAL_GM2=0: as before.)
     if (newDrumTable() && drumCalGm2())
       for (const DrumCal& c : kDrumCalGm2) rows.push_back(c);
+    // (every row's kit and key index the tables below: one outside them is left out and named)
+    for (size_t i = rows.size(); i-- > 0;)
+      if (rows[i].kit < 0 || rows[i].kit > 2 || rows[i].key < 0 || rows[i].key > 127) {
+        std::fprintf(stderr, "drum calibration: row %zu (kit %d, key %d) is outside kits 0 .. 2, keys 0 .. 127: left out\n", i, int(rows[i].kit), int(rows[i].key));
+        rows.erase(rows.begin() + long(i));
+      }
     for (DrumCal& c : rows)
       if (const Drum d = drumFor(c.key, kKits[c.kit], false); d.inst)
         for (float& o : c.own) o += float(ownShift(d.inst, c.key));
@@ -716,7 +724,17 @@ double drumGainDb(const char* inst) { return drumCal().on ? std::min(drumLevelDb
 double drumTrimDb(const char* inst) { return drumCal().on ? std::max(drumLevelDb(inst) - 6.0, 0.0) : 0; }
 
 const char*& chosenKick() {
-  static const char* k = [] { const char* e = std::getenv("PJ_KICK_KIND"); return e && *e ? e : nullptr; }();
+  // (PJ_KICK_KIND: one of the kicks below; another name would play no bass drum at all, so it is refused with a
+  // message and the piece's own choice kept)
+  static const char* k = []() -> const char* {
+    const char* e = std::getenv("PJ_KICK_KIND");
+    if (!e || !*e) return nullptr;
+    static const char* const kKinds[] = {"jazz-kick", "jazz-kick-16", "jazz-kick-20", "jazz-kick-22", "studio-kick", "concert-bass-drum"};
+    for (const char* kind : kKinds)
+      if (std::strcmp(e, kind) == 0) return e;
+    std::fprintf(stderr, "PJ_KICK_KIND=%s: not a kick (jazz-kick, jazz-kick-16, jazz-kick-20, jazz-kick-22, studio-kick, concert-bass-drum): ignored\n", e);
+    return nullptr;
+  }();
   return k;
 }
 
@@ -812,11 +830,15 @@ double fit(int iv) {
 
 void planKit(const char* kick, const double pc[12], const double bass[12], std::string* why) {
   static const double kOn = knob("PJ_KIT_TUNE", 1);
-  const KitPlan* p = &kPlans[0];
+  const KitPlan* p = nullptr;
   // (the gran cassa keeps its own pitch; the rest of the kit as the 22"'s)
   const char* plan = std::strcmp(kick, "concert-bass-drum") == 0 ? "jazz-kick-22" : kick;
   for (const KitPlan& q : kPlans)
     if (std::strcmp(q.kick, plan) == 0) p = &q;
+  if (!p) {  // (a kick with no plan of its own: the bop kit's, and said so)
+    std::fprintf(stderr, "kit tuning: no plan for the kick '%s': the kit tuned as the bop kit's (%s)\n", kick, kPlans[0].kick);
+    p = &kPlans[0];
+  }
   KitTuning& t = kitTuning();
   // The shift: the whole kit together, -2 .. +2 semitones, its notes against the piece's (the bass's
   // twice; the kick and the two common toms weighed most), a small cost for each semitone moved.
@@ -901,8 +923,9 @@ int drumVelocity(int gmKey, Kit kit, int velocity, int program, bool gs) {
     if (gmKey >= 41 && gmKey <= 53) return velocity;  // (the timpani: a General MIDI program's own level)
     if (gmKey >= 27 && gmKey <= 29) gmKey = gmKey == 27 ? 42 : gmKey == 28 ? 44 : 46;
     if (gmKey == 30) gmKey = 51;
+    // (each key moved once, as drumFor routes it: 59 to the second cymbal's row, 57, not on through 57 to 49)
     if (gmKey == 59) gmKey = 57;
-    if (gmKey == 57) gmKey = 49;
+    else if (gmKey == 57) gmKey = 49;
   }
   if ((gmKey >= kKeyCowbellStroke0 && gmKey < kKeyCowbellStroke0 + 16) || (gmKey >= kKeyCowbellMounted0 && gmKey < kKeyCowbellMounted0 + 16)) gmKey = 56;  // (a cowbell stroke: as the cowbell's key)
   // (The güiro's soft scrapes come nearer its firm ones: a velocity under 96 is moved PJ_GUIRO_SOFT (0.5) of

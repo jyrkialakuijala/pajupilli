@@ -392,11 +392,20 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
       if (y.t <= t) x = &y;
     return x->beat + (t - x->t) / x->len;
   };
-  // The ride: flat (the file's velocities one to three, or spread under 4) or played in.
+  // The ride (or hi-hat fallback when PJ_RIDE_HAT_TIME=1 and < 16 ride strokes): flat or played in.
+  static const bool kHatTime = knob("PJ_RIDE_HAT_TIME", 1) > 0;
   std::vector<int> rv;
   for (size_t i : idx)
     if (isRide(notes[i].key)) rv.push_back(notes[i].velocity);
-  if (rv.size() < 16) return out;  // (the ride doesn't keep the time)
+  bool hatTime = false;
+  if (rv.size() < 16 && kHatTime) {
+    rv.clear();
+    for (size_t i : idx)
+      if (notes[i].key == 42 || notes[i].key == 46) rv.push_back(notes[i].velocity);
+    hatTime = true;
+  }
+  if (rv.size() < 16) return out;  // (neither ride nor hi-hat keeps the time)
+  auto isTime = [&](int k) { return hatTime ? (k == 42 || k == 46) : isRide(k); };
   double mean = 0, var = 0;
   for (int v : rv) mean += v;
   mean /= rv.size();
@@ -429,7 +438,7 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
   double odd = 0, even = 0;
   int no = 0, ne = 0;
   for (size_t i : idx) {
-    if (!isRide(notes[i].key)) continue;
+    if (!isTime(notes[i].key)) continue;
     const Place p = placeOf(notes[i].t);
     if (!p.on) continue;
     if (p.beat % 2) { even += notes[i].velocity; ++ne; }
@@ -461,7 +470,7 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
   static const double kLean = knob("PJ_RIDE_LEAN", 1.0), kSkip = knob("PJ_RIDE_SKIP", 6.0), kFollow = knob("PJ_RIDE_FOLLOW", 4.0);
   Rng rng(0x51de);
   auto gauss = [&] { float a, b; rng.pair(a, b); float c, d; rng.pair(c, d); return (a + b + c + d) * 0.866; };  // (sd ~1)
-  const Curve ride = curveFor(51);
+  const Curve ride = curveFor(51), timeCurve = hatTime ? curveFor(42) : ride;
   // Straight: each stroke's place on the band's beat, and which eights can be told.
   struct Slot { double beat = 0; int kind = -1; double dt = 0; };  // (kind: 0 a beat, 1 a skip, 2 a middle partial, -1 left)
   std::vector<Slot> slot(idx.size());
@@ -476,7 +485,7 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
     std::vector<double> allOff;
     for (size_t i : idx) {
       const DrumPlanNote& n = notes[i];
-      if (!isRide(n.key)) continue;
+      if (!isTime(n.key)) continue;
       const double b = beatAt(n.t - bandNow->at(beatAt(n.t))), f = b - std::floor(b);
       if (f > 0.42 && f < 0.82) { offBeat[long(std::floor(b / (8 * beatsPerBar)))].push_back(f); allOff.push_back(f); }
     }
@@ -487,7 +496,7 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
     for (size_t j = 0; j < idx.size(); ++j) {
       const DrumPlanNote& n = notes[idx[j]];
       const double len = lenAt(n.t), b = beatAt(n.t - bandNow->at(beatAt(n.t))), f = b - std::floor(b);
-      const bool r = isRide(n.key) || n.key == 53;
+      const bool r = isTime(n.key) || (!hatTime && n.key == 53);
       if (!r && n.key != 44) continue;
       const double ratio = drummerSwing(60 / len), skip0 = std::min(ratio / (1 + ratio), 1 - std::min(0.45, 0.1 / len));
       const auto own = offBeat.find(long(std::floor(b / (8 * beatsPerBar))));
@@ -509,7 +518,7 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
       x.dt = (x.beat - b) * len;
       const long ph = long(std::floor(b / (8 * beatsPerBar)));
       if (r) off[ph].push_back(x.dt);
-      if (r && x.kind == 0) level[ph].push_back(ride.at(n.velocity));
+      if (r && x.kind == 0) level[ph].push_back(timeCurve.at(n.velocity));
     }
     for (auto& [ph, v] : level) {
       std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
@@ -571,7 +580,7 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
         dropBar = p.bar;
         dropThis = rng.uniform() < -0.8;
       }
-      if (!p.on && dropThis && p.beat % 2 == 1 && n.key != 42) {
+      if (!p.on && dropThis && p.beat % 2 == 1 && n.key != 42 && n.key != 46) {
         o.drop = true;
         ++dropped;
       }
@@ -582,7 +591,7 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
     } else if (pattern) {
       // Played in: its own accents; the lean if its beats are even; half the following.
       const auto pb8 = phraseBase.find(long(std::floor(slot[j].beat / (8 * beatsPerBar))));
-      if (straighten && isRide(n.key) && slot[j].kind >= 0 && pb8 != phraseBase.end()) {
+      if (straighten && isTime(n.key) && slot[j].kind >= 0 && pb8 != phraseBase.end()) {
         const int beat = int(std::lround(slot[j].beat) % std::lround(beatsPerBar));
         double want = pb8->second + (slot[j].kind == 0 ? (beat % 2 ? 0.5 : -0.5) * lean : -0.5 * std::fabs(lean) - kSkip);
         const double own = db - want;  // (a third of its own; an accent, 5 dB and more over, two thirds)
@@ -613,15 +622,17 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
       }
     }
     o.velocity = c.vel(db);
-    if (isRide(n.key) && !o.drop) { lo = std::min(lo, db); hi = std::max(hi, db); }
+    if (isTime(n.key) && !o.drop) { lo = std::min(lo, db); hi = std::max(hi, db); }
   }
   if (summary) {
     char buf[400];
     std::snprintf(buf, sizeof buf,
-                  "the drummer's ride: %s (%zu strokes%s); 2 and 4 +%.1f dB, the skip -%.0f dB under 1 and 3; following the band +-%.0f dB; "
-                  "%d skips left out, %d strokes loosened, the foot ahead on %d; the ride %.1f .. %.1f dB",
+                  "the drummer's %s: %s (%zu strokes%s); 2 and 4 +%.1f dB, the skip -%.0f dB under 1 and 3; following the band +-%.0f dB; "
+                  "%d skips left out, %d strokes loosened, the foot ahead on %d; the %s %.1f .. %.1f dB",
+                  hatTime ? "hi-hat" : "ride",
                   flat ? "flat in the file, played as the drummer's" : straighten ? "played in, made straight" : "played in, its accents kept", rv.size(),
-                  !flat && evenBeats ? ", its even beats leaned" : "", kLean, kSkip, kFollow, dropped, moved, footAhead, lo, hi);
+                  !flat && evenBeats ? ", its even beats leaned" : "", kLean, kSkip, kFollow, dropped, moved, footAhead,
+                  hatTime ? "hi-hat" : "ride", lo, hi);
     *summary = buf;
     if (straighten) {
       std::snprintf(buf, sizeof buf, "; straight on the band's beat: %d strokes, %.0f ms off it before, %.0f after (rms); %d doubles joined, %d strokes left as played",

@@ -225,6 +225,14 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     in.restLow = in.restTop = m2Apart * th * std::clamp(1.0f - m2Close * sq, 0.1f, 1.6f) + (sq < 0 ? -sqApart * sq * (1.0f - th) : 0.0f);
   }
   if (c.shearX != 1.0f) in.shear *= c.shearX;  // (pajupilli, singing: LarynxControl::shearX, the singers' stiffer coupling)
+  // (pajupilli, singing: after STRING_SHEAR dropped 6.508 -> 2.0, LARYNX_SQ_SHEAR=0.35 at forte squeeze
+  // pulled total shear down to ~0.88..1.02, below string.cc's ~1.0 stall cliff, stalling baritone A3..F4 at f.
+  // Flooring singing in.shear at LARYNX_SHEAR_MIN (0.62 -> total shear >= 1.24) prevents forte fold collapse
+  // while leaving baritone D3 ff (sq~0.60, in.shear~0.66) unclipped for registers_yodel; zero effect on speech.)
+  if (c.thin != 0.0f || c.squeeze != 0.0f) {
+    static const float kShearMin = param("LARYNX_SHEAR_MIN", 0.62f);
+    if (kShearMin > 0.0f && in.shear < kShearMin) in.shear = kShearMin;
+  }
   // A half-open glottis (breathy h between vowels) lets the folds sag in
   // pitch (-2.4 st in "few who"), faster than the pitch control learns:
   // the tension makes up for it, following the opening over ~8 ms (at

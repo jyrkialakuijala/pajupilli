@@ -2,11 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <cstring>
-
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "knob.h"
 #include "vmath.h"
@@ -115,6 +113,7 @@ double Performer::coverAt(int note, double dyn) const {
   // and A4 at 0.9 waver 21-29 c, the trombone's repeats spread 1.3 dB, the pop section's balance
   // falls to +3.2 dB: not yet.)
   static const bool kCurve = knob("PJ_BRASS_LIPCURVE", 0) > 0;
+  static_assert(Calibration::kCurve > 5, "the lip curve's middle point, index 5, is the anchor below");
   if ((kCurve || lipCurve_) && note >= 0 && note < 128 && coverCurve[note][5] > 0) {
     const float* c = coverCurve[note];
     const double x = std::clamp(dyn, 0.0, 1.0) * (Calibration::kCurve - 1);

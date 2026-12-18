@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <vector>
 
 #include "band.h"
@@ -43,6 +44,9 @@ int activeChoirStyle() {
     if (std::strcmp(e, "gospel") == 0) return 2;
     if (std::strcmp(e, "bulgarian") == 0) return 3;
     if (std::strcmp(e, "georgian") == 0) return 4;
+    static std::atomic<bool> said{false};  // (asked at every note: said once)
+    if (*e && std::strcmp(e, "auto") != 0 && !said.exchange(true))
+      std::fprintf(stderr, "PJ_CHOIR_STYLE=%s not understood (baroque, lutheran, gospel, bulgarian, georgian): the piece's own style used\n", e);
   }
   return globalChoirStyle();
 }
@@ -351,7 +355,9 @@ void SingerPlayer::render(float* out, int n) {
     const double pitchMul = std::clamp(fastPow(1.4, (note - mid) / 12), 0.6, 2.0);
     press = std::min(press * pitchMul, 5000.0);
     const int cStyle = activeChoirStyle();
-    if (cStyle == 2 || cStyle == 3) press = std::min(press * 1.35, 5000.0);  // Gospel / Bulgarian: chest, firmer
+    static const bool kBulgRing = knob("PJ_CHOIR_BULG_RING", 1) > 0;
+    if (cStyle == 3 && kBulgRing) press = std::min(press * 1.45, 5000.0);  // Bulgarian open-throat chest ring
+    else if (cStyle == 2 || cStyle == 3) press = std::min(press * 1.35, 5000.0);  // Gospel / Bulgarian: chest, firmer
     // (a bell group's first note: the diaphragm's and the body's impulse as it speaks, the appoggio's accent, before the
     // fall; BodyCourse::impulse of the pressure, a raised-cosine hump PJ_BELL_IMPULSE_AT .. + PJ_BELL_IMPULSE_LEN s
     // from the key: src/busylight.h)
@@ -367,7 +373,12 @@ void SingerPlayer::render(float* out, int n) {
     if (on && m_.asleep()) m_.wake();
     const double target = on ? press : 0;
     double tau;
-    if (target > lung_) tau = V.attack * onsetMul_ * (1 + V.softness) * (cStyle == 2 ? 0.35 : 1.0);
+    static const bool kChoirGlottis = knob("PJ_CHOIR_GLOTTIS", 1) > 0;
+    const double styleTau = cStyle == 2 ? 0.35
+                            : (cStyle == 3 && kBulgRing) ? 0.45
+                            : (cStyle == 1 && kChoirGlottis) ? 0.65
+                                                             : 1.0;
+    if (target > lung_) tau = V.attack * onsetMul_ * (1 + V.softness) * styleTau;
     else tau = breathing_ ? 0.05 : V.release;
     lung_ += (1 - std::exp(-dt / tau)) * (target - lung_);
     // (PJ_CHOIR_ONSETLOG: each fresh onset's lungs, how long from the key to 50 % and 90 % of the pressure aimed at)
@@ -388,9 +399,12 @@ void SingerPlayer::render(float* out, int n) {
     const double kg = 1 - std::exp(-dt / 0.04);
     double vowelTo = knobVowel_ >= 0 ? knobVowel_ : V.vowel[m_.part()];
     if (cStyle == 1) vowelTo = std::min(5.0, vowelTo + 0.35);  // Baroque/Lutheran: brighter [a]
+    else if (cStyle == 3 && kBulgRing) vowelTo = std::max(vowelTo, 4.0);  // Bulgarian: bright open-throat [a]
     else if (cStyle == 2 || cStyle == 3) vowelTo = std::max(vowelTo, 3.7);  // Gospel/Bulgarian: open [a]
     vowelNow_ = vowelNow_ < 0 ? vowelTo : vowelNow_ + kg * (vowelTo - vowelNow_);
-    const double openTarget = (cStyle == 2 || cStyle == 3) ? std::max(knobOpen_, 1.45) : knobOpen_;
+    const double openTarget = (cStyle == 3 && kBulgRing) ? std::max(knobOpen_, 1.65)
+                              : (cStyle == 2 || cStyle == 3) ? std::max(knobOpen_, 1.45)
+                                                             : knobOpen_;
     openNow_ += kg * (openTarget - openNow_);
     const double openJaw = openNow_ > 0.5 ? 1.2 * (openNow_ - 0.5) : -0.6 * (0.5 - openNow_);
     const double openAir = (cStyle == 2 || cStyle == 3) ? 0.0 : openNow_ < 0.5 ? 0.6 * (0.5 - openNow_) : -0.2 * (openNow_ - 0.5);

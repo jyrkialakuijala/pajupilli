@@ -84,7 +84,7 @@ class Rotary {
   void build();
   bool fast_ = false, brake_ = false;
   double boost_ = 1;
-  double drive_ = 1, sag_ = 0;
+  double drive_ = 1, sag_ = 0, bias_ = 0, flux_ = 0;
   // (the amp run at 4 x the rate once it is driven past PJ_ROTARY_OSDRIVE (6: past every preset's,
   // the rock organ's 5; the overdrive knob's x8 reaches 40): its harmonics no longer fold back,
   // src/oversample_data.h's 192 kHz low-pass up and down; once on, it stays on (no step))

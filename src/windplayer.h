@@ -26,10 +26,20 @@ class WindPlayer : public Performer {
   int stackTop_ = 0, stack_[16];
   int keyVel_ = 64;
   void pressKey(int midi) {
+    if (midi < 0 || midi > 127) return;
     held_[midi] = 1;
+    // Deduplicate midi in stack_ before pushing so overlapping note-ons never overflow stack_[16] (PJ_WIND_STACK=1).
+    static const bool kDedup = knob("PJ_WIND_STACK", 1) > 0;
+    if (kDedup) {
+      int w = 0;
+      for (int r = 0; r < stackTop_; ++r)
+        if (stack_[r] != midi) stack_[w++] = stack_[r];
+      stackTop_ = w;
+    }
     if (stackTop_ < 16) stack_[stackTop_++] = midi;
   }
   void liftKey(int midi) {
+    if (midi < 0 || midi > 127) return;
     held_[midi] = 0;
     int w = 0;
     for (int r = 0; r < stackTop_; ++r)
@@ -65,7 +75,15 @@ class WindPlayer : public Performer {
     else course_ = BodyCourse{};
     nextCourse_ = BodyCourse{};
     courseAge_ = 0;
-    if (body > 0) bodyDyn_ = kVelDyn_ * (body - 64) / 63.0, bodyIn_ = nextSfzHold_ >= 0 ? nextSfzHold_ : kHold;
+    if (body > 0) {
+      bodyDyn_ = kVelDyn_ * (body - 64) / 63.0;
+      // (PJ_WIND_LONG_HOLD: opt-in (0 default, since director.cc PJ_VELBODY_LONG=1 already preserves
+      // whole notes >= 2.5..3.5 beats without overriding PJ_VELBODY on 2-beat half-note accents).)
+      static const bool kLongHold = knob("PJ_WIND_LONG_HOLD", 0) > 0;
+      if (kLongHold && nextSfzHold_ < 0 && !course_.on() && cued_ && cue_.v[kCueNoteLen] >= 0.55f && velDynTarget_ > bodyDyn_)
+        bodyDyn_ = 0.5 * (bodyDyn_ + velDynTarget_);
+      bodyIn_ = nextSfzHold_ >= 0 ? nextSfzHold_ : kHold;
+    }
     // (a sforzando's air let go at its own pace, the conductor's (Performer::sforzandoNext); else the usual 60 ms)
     velLag_ = body > 0 && nextSfzTau_ > 0 ? nextSfzTau_ : 0.06;
     nextSfzHold_ = nextSfzTau_ = -1;

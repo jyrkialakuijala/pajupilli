@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "director.h"
 #include "knob.h"
 #include "rng.h"
 #include "vmath.h"
@@ -49,18 +50,24 @@ double mainT60(double ka) {
 }
 
 // Head material (research/timpani.md 12.3; OrchestraReview Percussion #5; PJ_TIMP_HEAD):
-// 0 / "mylar" (default), 1 / "calf" (even 2-3 s decays, stronger high-mode film loss, gentler stretch),
+// 0 / "mylar" (default in modern/dry -seq), 1 / "calf" (even 2-3 s decays, stronger high-mode film loss, gentler stretch),
 // 2 / "goat" (Viennese: even 2-3 s decays, stronger (1,1), cleaner inharmonics).
+// Under PJ_TIMP_ERA_HEAD=1, unset PJ_TIMP_HEAD auto-selects goat in Baroque/Classical (pieceEra 1..2),
+// calf in Romantic (pieceEra 3), and mylar in modern/dry -seq (pieceEra 0); 0 restores mylar always.
 int timpHeadKind() {
-  static const int k = [] {
+  static const int kExplicit = [] {
     const char* e = std::getenv("PJ_TIMP_HEAD");
-    if (!e || !*e) return 0;
+    if (!e || !*e || std::strcmp(e, "auto") == 0) return -1;
     if (std::strcmp(e, "calf") == 0) return 1;
     if (std::strcmp(e, "goat") == 0) return 2;
     if (std::strcmp(e, "mylar") == 0) return 0;
     return std::clamp(std::atoi(e), 0, 2);
   }();
-  return k;
+  if (kExplicit >= 0) return kExplicit;
+  static const bool kEraHead = knob("PJ_TIMP_ERA_HEAD", 1) > 0;
+  if (!kEraHead) return 0;
+  const int era = pieceEra();
+  return (era == 1 || era == 2) ? 2 : era == 3 ? 1 : 0;
 }
 
 // The pitched family's measured ratios, (1,1) .. (6,1) [T] (2.3).
@@ -114,6 +121,27 @@ Kettle::Kettle(double fs, int index) : fs_(fs), dt_(1 / fs) {
   h.seed = kTimpSeed ? uint32_t(streamSeed(Stream::kTimpaniHead, uint32_t(index))) : 61 + uint32_t(index);
   head_.reset(new Membrane(fs, h));
   const int n = head_->modes();
+  // Localized 3-fingertip hand-damping pad at the playing spot (0.75 R, pi) so hand muting damps
+  // antinodal modes rapidly while letting nodal modes decay naturally (PJ_TIMP_PATCH=1).
+  static const bool kTimpPatch = knob("PJ_TIMP_PATCH", 1) > 0;
+  if (kTimpPatch && n > 0) {
+    const double rPad = 0.75 * radius_, dTh = 0.035 / std::max(rPad, 0.05);
+    std::vector<float> tmp(n), sum2(n, 0.0f);
+    for (int f = -1; f <= 1; ++f) {
+      head_->shape(rPad, kPi + f * dTh, tmp.data());
+      for (int k = 0; k < n; ++k) sum2[k] += tmp[k] * tmp[k];
+    }
+    double p11 = 0;
+    int n11 = 0;
+    for (int k = 0; k < n; ++k)
+      if (head_->diameters(k) == 1 && head_->circles(k) == 1) { p11 += sum2[k]; ++n11; }
+    p11 = n11 > 0 ? p11 / n11 : 1.0;
+    if (p11 > 1e-12) {
+      std::vector<float> padW(n);
+      for (int k = 0; k < n; ++k) padW[k] = float(std::clamp(0.18 + 0.82 * (sum2[k] / p11), 0.18, 2.5));
+      head_->setPadWeights(padW.data());
+    }
+  }
   ideal_.resize(n);
   for (int k = 0; k < n; ++k) ideal_[k] = head_->frequency(k) / head_->split(k) / fBare;
   for (Mallet& ml : mallet_) ml.phi.assign(n, 0.0f);
@@ -324,7 +352,31 @@ void Kettle::stroke(double speed, double r, double theta, double hard) {
   Mallet& ml = mallet_[lastMallet_];
   ml.hard = hard;
   Membrane& h = *head_;
-  h.shape(std::clamp(r, 0.0, 0.95) * radius_, theta, ml.phi.data());
+  static const bool kTimpPatch = knob("PJ_TIMP_PATCH", 1) > 0;
+  const double r0 = std::clamp(r, 0.0, 0.95) * radius_;
+  if (kTimpPatch) {
+    // 2.5 cm circular felt contact patch (5-point disk quadrature): spatially averages short-wavelength
+    // modes (k * patchR > 1) that a felt timpani ball cannot excite as a mathematical point.
+    const double pr = 0.0125, rMax = 0.96 * radius_;
+    const double dTh = pr / std::max(r0, 0.03);
+    const double pts[5][3] = {
+        {r0, theta, 0.40},
+        {std::clamp(r0 - pr, 0.0, rMax), theta, 0.15},
+        {std::clamp(r0 + pr, 0.0, rMax), theta, 0.15},
+        {r0, theta - dTh, 0.15},
+        {r0, theta + dTh, 0.15},
+    };
+    const int nm = h.modes();
+    std::vector<float> tmp(nm);
+    std::fill(ml.phi.begin(), ml.phi.end(), 0.0f);
+    for (const auto& pt : pts) {
+      h.shape(pt[0], pt[1], tmp.data());
+      const float w = float(pt[2]);
+      for (int k = 0; k < nm; ++k) ml.phi[k] += w * tmp[k];
+    }
+  } else {
+    h.shape(r0, theta, ml.phi.data());
+  }
   double g = 0;
   for (int k = 0; k < h.modes(); ++k) g += double(ml.phi[k]) * ml.phi[k];
   ml.sG = dt_ * dt_ * g;
@@ -667,6 +719,24 @@ void TimpaniPlayer::noteOn(int midi, int velocity) {
   lastStroke_[d] = now_;
   onAt_[midi] = now_;
   drumOf_[midi] = d;
+  // Clashing-kettle automatic muffling (PJ_TIMP_MUFFLE_CLASH=1, OrchestraReview Percussion #11):
+  // when striking kettle d, damp any other unrolled kettle tuned a semitone or tritone away so
+  // sympathetic ring never muddies the new harmony (0: leave neighbouring kettles open).
+  static const bool kMuffleClash = knob("PJ_TIMP_MUFFLE_CLASH", 1) > 0;
+  if (kMuffleClash) {
+    for (int o = 0; o < m_.kettles(); ++o) {
+      if (o == d || handOn_[o] || rollKey_[o] >= 0) continue;
+      const double op = m_.kettle(o).pitch();
+      if (op <= 0) continue;
+      const int om = int(std::lround(69.0 + 12.0 * std::log2(op / 440.0)));
+      const int pc = ((midi - om) % 12 + 12) % 12;
+      if (pc == 1 || pc == 6 || pc == 11) {
+        m_.kettle(o).damp(true);
+        handOn_[o] = true;
+        dampAt_[o] = -1;
+      }
+    }
+  }
   // A held key's roll: with the mod wheel (CC 1) or flutter up at once; or, with PJ_TIMP_ROLL, after 0.6 s held.
   // (PJ_TIMP_MODROLL=1: answer MIDI CC 1 modWheel_ as well as flutter_; 0: flutter_ only, as before.)
   static const bool kHeldRoll = knob("PJ_TIMP_ROLL", 0) > 0, kModRoll = knob("PJ_TIMP_MODROLL", 1) > 0;

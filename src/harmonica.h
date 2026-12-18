@@ -75,6 +75,7 @@ class HarmonicaModel : public Tube {
   void setLips(int h, double open, double tau);   // a hole uncovered (1) or blocked (0)
   void setTract(double hz, double q) { tractHz_ = hz; tractQ_ = q; }
   void setThroat(double x) { throat_ = x; }  // the throat's vibrato: the lungs' pressure x (1 + x), past the breath's own lag
+  void setBark(double b) { barkDrive_ = std::clamp(b, 0.0, 1.0); }  // ff reed-slot nonlinear edge (PJ_HARP_FF_BARK)
   void setHands(double a, double tau) { handTarget_ = a; handTau_ = tau; }  // the opening's radius (m)
   void setCupBase(double a) { cupBase_ = a; }  // the note's cupped opening: the hands turned out only past it
   // The cupped hands' opening for a note (m): wider for the top notes, so the hands' resonance stays
@@ -116,6 +117,7 @@ class HarmonicaModel : public Tube {
   bool diatonic_ = false;
   int keyShift_ = 0;                // Richter harp key offset in semitones (0 = C, -3 = A, +2 = D, ...)
   bool bullet_ = false;             // cupped bullet-mic + tweed amp overdrive (PJ_HARP_BULLET)
+  double barkDrive_ = 0;            // ff reed-slot edge (PJ_HARP_FF_BARK)
   double bHpX1_ = 0, bHpX2_ = 0, bHpY1_ = 0, bHpY2_ = 0;
   double bPkX1_ = 0, bPkX2_ = 0, bPkY1_ = 0, bPkY2_ = 0;
   double bLp_ = 0, bDcX_ = 0, bDcY_ = 0;

@@ -992,15 +992,42 @@ void Ensemble::brassBuild(int mode) {
   B.committed.assign(n, -1);
   for (int i = 0; i < n; ++i) {
     const BrassSeatDef& d = B.voicer->seat(i);
+    // European/German orchestral brass seating & instruments (PJ_BRASS_EURO_SEAT=1, PJ_BRASS_SECT_GERMAN=1,
+    // OrchestraReview Brass #11): in Classical/Romantic orchestral mode or PJ_BRASS_SEATING=german, place
+    // horns left-centre (-1.6..-0.7 m), trumpets centre (-0.2..+0.4 m), trombones right (+1.0..+1.8 m),
+    // tuba far-right (+2.2 m), and route seats to German rotary-trumpet / double-horn / german-trombone.
+    static const bool kEuroSeat = knob("PJ_BRASS_EURO_SEAT", 1) > 0;
+    static const bool kGermanInst = knob("PJ_BRASS_SECT_GERMAN", 1) > 0;
+    const char* bsEnv = std::getenv("PJ_BRASS_SEATING");
+    const bool wantEuro = kEuroSeat && ((bsEnv && std::strcmp(bsEnv, "german") == 0) ||
+                                        (!bsEnv && mode == kBrassOrchestral && (pieceEra() == 2 || pieceEra() == 3)));
+    const char* instName = d.inst;
+    if (wantEuro && kGermanInst) {
+      const char* alt = d.kind == kBrTrumpet ? "rotary-trumpet"
+                        : d.kind == kBrHorn ? "double-horn"
+                        : d.kind == kBrTrombone ? "german-trombone"
+                                                : nullptr;
+      if (alt && findInstrument(alt)) instName = alt;
+    }
     // Brass section loud-side ff form (PJ_BRASS_SECT_FF=1, OrchestraReview Brass #1):
     // give section seats the calibrated solo ff lip form instead of plainLips so section
     // chords crescendo monotonically through v127 with rising centroid (0: plainLips as before).
     static const bool kSectFf = knob("PJ_BRASS_SECT_FF", 1) > 0;
-    const Instrument* in = kSectFf ? findInstrument(d.inst) : &plainLips(*findInstrument(d.inst));
-    auto& c = B.cals[d.inst];
+    const Instrument* in = kSectFf ? findInstrument(instName) : &plainLips(*findInstrument(instName));
+    auto& c = B.cals[instName];
     if (!c) c.reset(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
     Member m{in, c.get()};
-    m.x = d.x;
+    if (wantEuro) {
+      int kIdx = 0;
+      for (int j = 0; j < i; ++j) kIdx += B.voicer->seat(j).kind == d.kind;
+      if (d.kind == kBrHorn) m.x = -1.6 + 0.30 * kIdx;
+      else if (d.kind == kBrTrumpet) m.x = -0.2 + 0.30 * kIdx;
+      else if (d.kind == kBrTrombone) m.x = 1.0 + 0.40 * kIdx;
+      else if (d.kind == kBrTuba) m.x = 2.2;
+      else m.x = d.x;
+    } else {
+      m.x = d.x;
+    }
     members.push_back(m);
     BrassState::Seat& s = B.seats[i];
     s.slot = i;
@@ -1269,6 +1296,11 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           // the row was never heard and its fits ran to the limits for nothing)
           static const bool kRows = knob("PJ_BRASS_KEYROWS", 1) > 0;
           if (velGain_) g *= fastPow(10.0, velocityGainDb(*B.inst, s.vel, kRows ? s.want : -1) / 20);
+          // Brass section loud-side headroom (PJ_BRASS_SECT_LOUD=1, OrchestraReview Brass #1):
+          // smoothly extends section ff gain (+3.5 dB above v96 to v127) so v20..v127 stays >= 20 dB
+          // monotone alongside the calibrated ff lip form; pp..f (vel <= 96) is untouched bit-for-bit.
+          static const bool kSectLoud = knob("PJ_BRASS_SECT_LOUD", 1) > 0;
+          if (kSectLoud && s.vel > 96) g *= fastPow(10.0, (3.5 * (s.vel - 96) / 31.0) / 20.0);
           if (B.ivDb[s.want] != 0) g *= fastPow(10.0, B.ivDb[s.want] / 20);
           s.vgTo = g;
           s.vgBody = 0;

@@ -152,6 +152,22 @@ ClaviModel::ClaviModel(const Instrument& inst)
     kpr_[r] = d * std::cos(kw_[r] * dt_);
     kpi_[r] = d * std::sin(kw_[r] * dt_);
   }
+  aHp30_ = std::exp(-2 * M_PI * 30 * dt_);
+  aLp14k_ = 1 - std::exp(-2 * M_PI * 14000 * dt_);
+  aLp20_ = 1 - std::exp(-2 * M_PI * 20 * dt_);
+  aHp40_ = std::exp(-2 * M_PI * 40 * dt_);
+  aLp15k_ = 1 - std::exp(-2 * M_PI * 15000 * dt_);
+  aLp5k_ = 1 - std::exp(-2 * M_PI * 5000 * dt_);
+  aEnvAtk_ = 1 - std::exp(-dt_ / 0.003);
+  aEnvRel_ = 1 - std::exp(-dt_ / 0.08);
+  aFxMix_ = 1 - std::exp(-dt_ / 0.02);
+  aFc_ = 1 - std::exp(-dt_ / 0.005);
+  {
+    constexpr double kTipW = M_PI / 0.0006, kTipA = 1.0 / 0.0007;
+    const double d = std::exp(-kTipA * dt_);
+    tipPr_ = d * std::cos(kTipW * dt_);
+    tipPi_ = d * std::sin(kTipW * dt_);
+  }
 }
 
 // A bank's per-sample turns from its decays, its tuning x ratio.
@@ -241,13 +257,17 @@ void ClaviModel::strike(int key, double speed) {
     turns(s.s, ratio);
     sideTurns(s, ratio);
   }
+  static const bool kTip = knob("PJ_CLAV_TIP_CONTACT", 1) > 0;
   s.down = true;
   s.s.on = true;
   s.knocked = false;
   s.t = 0;
-  s.h = 1e-3;
   s.speed = std::max(speed, 0.05);
-  s.tau = s.h / s.speed;
+  s.tau = 1e-3 / s.speed;
+  s.h = kTip ? 1e-3 * std::clamp(fastPow(s.speed / 0.90, 0.72), 0.22, 1.45) : 1e-3;
+  s.tipAmp = kTip ? 1.8e-4 * std::clamp(fastPow(s.speed / 0.90, 1.4), 0.05, 2.5) : 0.0;
+  s.tipRe = s.tipIm = 0;
+  s.tipLeft = 0;
   s.quiet = 0;
 }
 
@@ -299,6 +319,8 @@ void ClaviModel::resetAir() {
     // release still lets the bend go.)
     s.s.on = s.down;
     s.t = s.tau;
+    s.tipAmp = s.tipRe = s.tipIm = 0;
+    s.tipLeft = 0;
     s.knocked = true;
   }
   std::fill(kre_, kre_ + kKnock, 0.0);
@@ -351,45 +373,87 @@ float ClaviModel::sample() {
         u = s.h * 0.5 * (1 - std::cos(ph));
         ud = s.h * 0.5 * M_PI / s.tau * std::sin(ph);
         udd = s.h * 0.5 * (M_PI / s.tau) * (M_PI / s.tau) * std::cos(ph);
-      } else if (!s.knocked) {
-        // The tip lands on the anvil: the frame is struck (by the key's speed).
-        s.knocked = true;
-        for (int r = 0; r < kKnock; ++r) kim_[r] -= kKnockAmt * 5e-5 * kKnockW[r] * s.speed;  // (~10 dB under a loud E6 in its first 60 ms)
+      } else {
+        if (!s.knocked) {
+          // The tip lands on the anvil: the frame is struck (by the key's speed).
+          s.knocked = true;
+          if (s.tipAmp > 0) {
+            s.tipRe = s.tipAmp;
+            s.tipIm = 0;
+            s.tipLeft = int(0.0024 / dt_);
+          }
+          for (int r = 0; r < kKnock; ++r) kim_[r] -= kKnockAmt * 5e-5 * kKnockW[r] * s.speed;  // (~10 dB under a loud E6 in its first 60 ms)
+        }
+        // Elastic rubber-tip anvil compression/rebound transient (zero net displacement / zero DC; rotator, no trig).
+        if (s.tipLeft > 0) {
+          constexpr double kTipW = M_PI / 0.0006, kTipA = 1.0 / 0.0007;
+          const double cs = s.tipRe, sn = s.tipIm;
+          u += sn;
+          ud += kTipW * cs - kTipA * sn;
+          udd += (kTipA * kTipA - kTipW * kTipW) * sn - 2 * kTipA * kTipW * cs;
+          s.tipRe = tipPr_ * cs - tipPi_ * sn;
+          s.tipIm = tipPr_ * sn + tipPi_ * cs;
+          --s.tipLeft;
+        }
       }
       s.t += dt_;
       const float drv = float(udd + kacc);
       Bank& b = s.s;
-      const bool side = !s.side.re.empty();
-      double hc = 0, hb = 0;
-      for (int i = 0; i < b.n; ++i) {
-        const float re = b.re[i], im = b.im[i] + b.drive[i] * drv;
-        float nr = b.pr[i] * re - b.pi[i] * im, ni = b.pr[i] * im + b.pi[i] * re;
-        if (side) {
-          Side& h = s.side;
-          const float sre = h.re[i], sim = h.im[i] + h.tilt * b.drive[i] * drv;
-          float hr = h.pr[i] * sre - h.pi[i] * sim, hi = h.pr[i] * sim + h.pi[i] * sre;
+      const int n = b.n;
+      float* __restrict bre = b.re.data();
+      float* __restrict bim = b.im.data();
+      const float* __restrict bpr = b.pr.data();
+      const float* __restrict bpi = b.pi.data();
+      const float* __restrict bw = b.w.data();
+      const float* __restrict bwc = b.wc.data();
+      const float* __restrict bwb = b.wb.data();
+      const float* __restrict bdrv = b.drive.data();
+      float yCf = 0, vCf = 0, yBf = 0, vBf = 0, hcf = 0, hbf = 0;
+      if (!s.side.re.empty()) {
+        Side& h = s.side;
+        float* __restrict hre = h.re.data();
+        float* __restrict him = h.im.data();
+        const float* __restrict hpr = h.pr.data();
+        const float* __restrict hpi = h.pi.data();
+        const float hg = h.g, htilt = h.tilt * drv;
+        for (int i = 0; i < n; ++i) {
+          const float re = bre[i], im = bim[i] + bdrv[i] * drv;
+          const float nr0 = bpr[i] * re - bpi[i] * im, ni0 = bpr[i] * im + bpi[i] * re;
+          const float sre = hre[i], sim = him[i] + bdrv[i] * htilt;
+          const float hr0 = hpr[i] * sre - hpi[i] * sim, hi0 = hpr[i] * sim + hpi[i] * sre;
           // Coupled at the tip: each swing pushes the other (i g dt x the other).
-          const float vr = nr - h.g * hi, vi = ni + h.g * hr;
-          hr -= h.g * ni;
-          hi += h.g * nr;
-          nr = vr;
-          ni = vi;
-          h.re[i] = hr;
-          h.im[i] = hi;
-          const float hv = -b.w[i] * hi;
-          hc += b.wc[i] * hv;
-          hb += b.wb[i] * hv;
+          const float nr = nr0 - hg * hi0, ni = ni0 + hg * hr0;
+          const float hr = hr0 - hg * ni0, hi = hi0 + hg * nr0;
+          hre[i] = hr;
+          him[i] = hi;
+          bre[i] = nr;
+          bim[i] = ni;
+          const float wi = bw[i], wci = bwc[i], wbi = bwb[i];
+          const float hv = -wi * hi, v = -wi * ni;
+          hcf += wci * hv;
+          hbf += wbi * hv;
+          yCf += wci * nr;
+          vCf += wci * v;
+          yBf += wbi * nr;
+          vBf += wbi * v;
         }
-        b.re[i] = nr;
-        b.im[i] = ni;
-        const float v = -b.w[i] * ni;
-        yC += b.wc[i] * nr;
-        vC += b.wc[i] * v;
-        yB += b.wb[i] * nr;
-        vB += b.wb[i] * v;
+      } else {
+        for (int i = 0; i < n; ++i) {
+          const float re = bre[i], im = bim[i] + bdrv[i] * drv;
+          const float nr = bpr[i] * re - bpi[i] * im, ni = bpr[i] * im + bpi[i] * re;
+          bre[i] = nr;
+          bim[i] = ni;
+          const float v = -bw[i] * ni, wci = bwc[i], wbi = bwb[i];
+          yCf += wci * nr;
+          vCf += wci * v;
+          yBf += wbi * nr;
+          vBf += wbi * v;
+        }
       }
-      vC += 0.056 * hc;  // (the sideways swing, 25 dB down at the pickups)
-      vB += 0.056 * hb;
+      yC += yCf;
+      vC += vCf + 0.056 * hcf;  // (the sideways swing, 25 dB down at the pickups)
+      yB += yBf;
+      vB += vBf + 0.056 * hbf;
       yC += u * s.dC / s.L;
       vC += (ud + kvel) * s.dC / s.L;
       yB += u * s.dB / s.L;
@@ -397,22 +461,32 @@ float ClaviModel::sample() {
     }
     if (s.j.on) {
       Bank& b = s.j;
-      double jv = 0, jw = 0;
-      for (int i = 0; i < b.n; ++i) {
-        const float re = b.re[i], im = b.im[i];
-        const float nr = b.pr[i] * re - b.pi[i] * im, ni = b.pr[i] * im + b.pi[i] * re;
-        b.re[i] = nr;
-        b.im[i] = ni;
-        const float v = -b.w[i] * ni;
-        yC += b.wc[i] * nr;
-        jv += b.wc[i] * v;
-        yB += b.wb[i] * nr;
-        jw += b.wb[i] * v;
+      const int n = b.n;
+      float* __restrict bre = b.re.data();
+      float* __restrict bim = b.im.data();
+      const float* __restrict bpr = b.pr.data();
+      const float* __restrict bpi = b.pi.data();
+      const float* __restrict bw = b.w.data();
+      const float* __restrict bwc = b.wc.data();
+      const float* __restrict bwb = b.wb.data();
+      float yCf = 0, jvf = 0, yBf = 0, jwf = 0;
+      for (int i = 0; i < n; ++i) {
+        const float re = bre[i], im = bim[i];
+        const float nr = bpr[i] * re - bpi[i] * im, ni = bpr[i] * im + bpi[i] * re;
+        bre[i] = nr;
+        bim[i] = ni;
+        const float v = -bw[i] * ni, wci = bwc[i], wbi = bwb[i];
+        yCf += wci * nr;
+        jvf += wci * v;
+        yBf += wbi * nr;
+        jwf += wbi * v;
       }
       // (On the joined string the pickups stand at the same distances from the tailpiece.)
-      vC += jv;
-      vB += jw;
-      if (std::fabs(jv) + std::fabs(jw) < 1e-7) {
+      yC += yCf;
+      yB += yBf;
+      vC += jvf;
+      vB += jwf;
+      if (std::fabs(jvf) + std::fabs(jwf) < 1e-7f) {
         if (++s.quiet > 2400) {
           b.on = false;
           std::fill(b.re.begin(), b.re.end(), 0.0f);
@@ -437,24 +511,22 @@ float ClaviModel::sample() {
     // The C: no transformer, no tone switches. Two germanium stages: a
     // coupling high-pass, an uneven soft clip (the negative swing sooner),
     // a roll-off near 14 kHz (3 nF).
-    const double aHp = std::exp(-2 * M_PI * 30 * dt_);
-    const double hp = aHp * (hpY_ + x - hpX_);
+    const double hp = aHp30_ * (hpY_ + x - hpX_);
     hpX_ = x;
     hpY_ = hp;
     const double c = 0.8;
     const double cl = hp >= 0 ? c * fastTanh(hp / c) : 0.6 * c * fastTanh(hp / (0.6 * c));
-    lp1_ += (1 - std::exp(-2 * M_PI * 14000 * dt_)) * (cl - lp1_);
-    lp3_ += (1 - std::exp(-2 * M_PI * 20 * dt_)) * (lp1_ - lp3_);  // (the clip's offset, blocked)
+    lp1_ += aLp14k_ * (cl - lp1_);
+    lp3_ += aLp20_ * (lp1_ - lp3_);  // (the clip's offset, blocked)
     y = lp1_ - lp3_;
   } else {
     // The transformer (a gentle band: 40 Hz .. 15 kHz) and stage 1 (its
     // feedback's 8.2 pF: a roll-off from 5 kHz).
-    const double aHp = std::exp(-2 * M_PI * 40 * dt_);
-    const double hp = aHp * (hpY_ + x - hpX_);
+    const double hp = aHp40_ * (hpY_ + x - hpX_);
     hpX_ = x;
     hpY_ = hp;
-    lp1_ += (1 - std::exp(-2 * M_PI * 15000 * dt_)) * (hp - lp1_);
-    lp2_ += (1 - std::exp(-2 * M_PI * 5000 * dt_)) * (lp1_ - lp2_);
+    lp1_ += aLp15k_ * (hp - lp1_);
+    lp2_ += aLp5k_ * (lp1_ - lp2_);
     // The tone switches (and the old setting fading out after a change).
     const auto& sos = model_ == Model::kLate ? clavtone::kSosLate : clavtone::kSos;
     auto run = [&](int bits, double (*st)[2], double in) {
@@ -488,7 +560,7 @@ float ClaviModel::sample() {
   // band-pass follows the playing's loudness (300 Hz .. 2.5 kHz, Q 3.5).
   {
     const double a = std::fabs(y);
-    env_ += (a > env_ ? 1 - std::exp(-dt_ / 0.003) : 1 - std::exp(-dt_ / 0.08)) * (a - env_);
+    env_ += (a > env_ ? aEnvAtk_ : aEnvRel_) * (a - env_);
     double target = 0, fc = fc_, q = 4;
     if (wah_ >= 0) {
       target = 1;
@@ -499,8 +571,8 @@ float ClaviModel::sample() {
       fc = 300 * fastPow(2500 / 300.0, std::clamp(env_ * envAmt_ * 2, 0.0, 1.0));
       q = 3.5;
     }
-    fxMix_ += (1 - std::exp(-dt_ / 0.02)) * (target - fxMix_);
-    fc_ += (1 - std::exp(-dt_ / 0.005)) * (fc - fc_);
+    fxMix_ += aFxMix_ * (target - fxMix_);
+    fc_ += aFc_ * (fc - fc_);
     if (fxMix_ > 1e-4) {
       const double g = std::tan(M_PI * std::min(fc_, 0.4 / dt_) * dt_), k = 1 / q;
       const double a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;

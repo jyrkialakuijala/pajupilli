@@ -400,9 +400,16 @@ Bass::Bass(double fs, const BassSpec& sp)
   noiseK_ = float(1 - fastPow(0.7, 1.0 / os_));  // (the rosin's flicker: the same band at any rate)
   gripFlicker_ = float(sp.gripFlicker);
   bankLo_ = sp.bankLo, bankHi_ = sp.bankHi, bankStep_ = sp.bankStep, bankCorner_ = sp.bankCorner;
+  // Upper body-bank Q (PJ_BODY_BANK_Q, OrchestraReview Violin #5): Q=35 (~25 c half-bandwidth) caused
+  // 10-14 dB AM tremolo on +-25 c vibrato; physically damped corpus modes above 800 Hz sit near Q=20
+  // on violin/viola and Q=26 on cello/bass (35 restores prior bit-for-bit).
+  const double defBankQ = knob("PJ_BODY_BANK_Q", sp.strings[0].f0 > 120 ? 20.0 : 26.0);
+  bankQ_ = defBankQ;
   if (sp.bankGain > 0) {
-    bank_.init(fs, sp.bankLo, sp.bankHi, sp.bankStep, 35, 7, sp.bankCorner);
-    bankG_ = float(sp.bankGain);
+    bank_.init(fs, sp.bankLo, sp.bankHi, sp.bankStep, defBankQ, 7, sp.bankCorner);
+    // Preserve total RMS radiation energy when lowering Q from 35 (unit-peak biquads scale power ~ 1/Q),
+    // keeping open-E5 H2 (1318 Hz) balanced against H1 (659 Hz); 1.0 bit-for-bit at Q=35.
+    bankG_ = float(sp.bankGain * std::sqrt(defBankQ / 35.0));
   }
   // The bank felt by the bridge (PJ_BANK_FEEL, x each design's kappa: what makes the bank's mean admittance at the
   // strings' termination in its band equal the grid's there, tools: the bridge probe; 0 until heard). The cello and
@@ -416,7 +423,7 @@ Bass::Bass(double fs, const BassSpec& sp)
       if (sp.bankGain <= 0) {
         bankLo_ = cello ? 450 : 280, bankHi_ = cello ? 6000 : 4000, bankStep_ = cello ? 35 : 18, bankCorner_ = cello ? 2500 : 1500;
         bankG_ = float(knob("PJ_BANK_LOWGAIN", 0));
-        bank_.init(fs, bankLo_, bankHi_, bankStep_, 35, 7, bankCorner_);
+        bank_.init(fs, bankLo_, bankHi_, bankStep_, defBankQ, 7, bankCorner_);
       }
       bank_.setFeel(float(bankKappa_));
       bankSnap();  // (the solo instrument's bank, drawn here; a seat's again by its voice, bankInit)
@@ -985,7 +992,8 @@ void Bass::vary(unsigned seat) {
   if (bankG_ <= 0 && violin) bankG_ = 14;
   if (bankG_ > 0 || bankKappa_ > 0) {
     bankG_ *= float(1 + 0.3 * u());
-    bankQ_ = 35 * (1 + 0.15 * u());
+    const double baseQ = knob("PJ_BODY_BANK_Q", spec_.strings[0].f0 > 120 ? 20.0 : 26.0);
+    bankQ_ = baseQ * (1 + 0.15 * u());
     bankInit(voice_);  // (by the voice, as Bass::seed draws it; was 7 + seat on kBodyBank, alike between sections)
   }
   // Its low modes its own: the neck's and the body's bending within +-6 % (a whole-body mode
@@ -1079,10 +1087,23 @@ void Bass::tune(Str& s) {
   };
   const double open = s.stopped ? 1.0 : 0.33;
   // (restring's stopStiff: the stopped string's stiffness by its own length, B ~ 1 / l^2, and the
-  // finger where the fundamental is in tune; else the open string's B throughout, as built)
-  const double stiff = stopStiff_ ? d.stiff * std::pow(d.length / s.len, 2) : d.stiff;
+  // finger where the fundamental is in tune; PJ_VIOLIN_STIFF=1 applies measured violin/fiddle B
+  // values with capped stopped-length scaling and tuneTo normalization; 0 restores old supple constants.)
+  static const bool kVlnStiff = knob("PJ_VIOLIN_STIFF", 1) > 0;
+  const bool vlnModern = kVlnStiff && !stopStiff_ &&
+                         (&spec_ == &kViolinSpec || &spec_ == &kFiddleSpec || &spec_ == &kKontraSpec);
+  double baseStiff = d.stiff;
+  if (vlnModern) {
+    static constexpr double kVlnB[4] = {2.2e-4, 1.2e-4, 7.5e-5, 4.5e-5};
+    static constexpr double kFidB[4] = {2.4e-4, 1.4e-4, 8.5e-5, 4.5e-5};
+    const int si = int(&s - str_);
+    baseStiff = (&spec_ == &kViolinSpec ? kVlnB : kFidB)[std::clamp(si, 0, 3)];
+  }
+  const double stiff = (stopStiff_ || vlnModern)
+                           ? std::min(vlnModern ? 2.5e-3 : 1.0, baseStiff * std::pow(d.length / std::max(1e-4, s.len), 2))
+                           : d.stiff;
   static const double kTuneK = knob("PJ_BASS_TUNEK", 2);
-  const double tuneTo = stopStiff_ ? std::sqrt(1 + stiff * kTuneK * kTuneK) : 1.0;
+  const double tuneTo = (stopStiff_ || vlnModern) ? std::sqrt(1 + stiff * kTuneK * kTuneK) : 1.0;
   // (high on a lower string, above its 7th semitone: a string loses about the same share of its energy each cycle, and
   // its overtones there run faster than the open string's of the same rank: the rank's losses x (open / sounding /
   // 1.5)^PJ_HIGH_LOSS (1); the wound low strings high up are veiled so. The top string as before: heard and approved)
@@ -1178,7 +1199,14 @@ void Bass::bowShape(Str& s) {
     const double celloBoost = kCelloVel && os_ == 1 && &spec_ == &kCelloSpec && (&s - str_) <= 1 && s.bowBright > 1.0f
                                   ? 1.0 + 0.18 * std::clamp((double(s.bowBright) - 1.0) / 0.8, 0.0, 1.0)
                                   : 1.0;
-    const double wTop = os_ > 1 ? std::min(wCap, wRef * s.bowBright) : wRef * std::min(1.0f, s.bowBright) * celloBoost;
+    // (PJ_VIOLIN_VEL_BRIGHT=1, OrchestraReview L72: steeper violin bowBright scaling (pow 1.45,
+    // neutral at 1.0, floored at 0.30) so soft E5 stays warm and 4-8 kHz rises cleanly across
+    // v40 -> v110 even with E5's +4 dB bow-level evening; 0 restores prior.)
+    static const bool kVlnVelBr = knob("PJ_VIOLIN_VEL_BRIGHT", 1) > 0;
+    const double brEff = (kVlnVelBr && os_ > 1 && &spec_ == &kViolinSpec)
+                             ? std::clamp(fastPow(double(s.bowBright), 1.45), 0.30, 3.0)
+                             : double(s.bowBright);
+    const double wTop = os_ > 1 ? std::min(wCap, wRef * brEff) : wRef * std::min(1.0f, s.bowBright) * celloBoost;
     const double f0Hz = s.w[0][0] / (2 * M_PI);
     double kWmax = wTop <= 0.5 ? wTop : wTop - (wTop - 0.5) * std::clamp((f0Hz - 400) / 400, 0.0, 1.0);
     // (PJ_VIOLIN_TOPHILL=1, OrchestraReview Violin & viola #9: above 1100 Hz (E6..C7) on os_ > 1 violin/fiddle,
@@ -1189,7 +1217,11 @@ void Bass::bowShape(Str& s) {
       kWmax = std::min(0.68, kWmax + (wTop - kWmax) * topW);
     }
     const double r = s.wdt[0][i] / kWmax;
-    const double taper = kHiReach && os_ > 1 ? 1 / (1 + r * r * r * r) : 1 / (1 + std::pow(r, 6));
+    // Keep steep 6th-order roll-off in the passband (r <= 1) and on soft strokes (bowBright <= 1)
+    // so pianissimo/piano notes stay warm; open smoothly toward 4th-order above kWmax only at f/ff.
+    const double r2 = r * r, r4 = r2 * r2, r6 = r4 * r2;
+    const double hiBlend = kHiReach && os_ > 1 && r > 1.0 ? std::clamp((double(s.bowBright) - 1.0) / 0.5, 0.0, 1.0) : 0.0;
+    const double taper = hiBlend > 0.0 ? (1.0 - hiBlend) / (1.0 + r6) + hiBlend / (1.0 + r4) : 1.0 / (1.0 + r6);
     reach = kWmax;
     // (Under a finger lying at 1/n of the string only every n-th mode lives:
     // the bow drives those.)
@@ -1474,9 +1506,13 @@ void Bass::bow(int si, double speed, double force, double where, double rise, do
   // presses 1 + (it - 1) (n - 1) / 15: the E 1.22, the A (9) 1.35, the D (14) 1.56)
   if (nBand_ > 1 && force > 0) {
     static const double kBandForce = knob("PJ_BOW_BAND_FORCE", 1.65);
+    // With elastic hair (PJ_BOW_ELASTIC >= 1) on violin/viola, hair compliance lowers the ff
+    // crush threshold near the bridge; ease the band-force boost there (bit-identical when elastic_ == 0).
+    static const double kElEase = knob("PJ_ELASTIC_BAND_EASE", 1) > 0 ? 0.55 : 1.0;
     const double beta = where * s.touchN / std::max(1e-3, s.len);
     const double share = (bandCount(s) - 1) / double(kBandMax - 1);
-    force *= 1 + (kBandForce - 1) * share * std::clamp((0.12 - beta) / 0.06, 0.0, 1.0);
+    const double ease = (elastic_ >= 1 && os_ > 1) ? kElEase : 1.0;
+    force *= 1 + (kBandForce - 1) * ease * share * std::clamp((0.12 - beta) / 0.06, 0.0, 1.0);
   }
   // The force against a forte stroke's (40 cm/s) at this place: how sharp the string's corner
   // leaves the hair (BassSpec::bowBright).
@@ -3562,6 +3598,12 @@ void Bass::stepStrings() {
         const double r = std::clamp(s.len / (0.52 * s.def.length), 0.25, 1.0);
         e *= float(std::pow(r, 1.25));
       }
+      // (PJ_VIOLIN_TMOD_CAP=1, OrchestraReview Violin #1: softly compress extreme ff synthetic-core
+      // tension-mod stretch on violin/viola above 0.008 (~+7 c) so open-G v20->v127 stays realistic
+      // without losing ff bow amplitude; 0 restores linear cap at 0.06.)
+      static const bool kVlnTmodCap = knob("PJ_VIOLIN_TMOD_CAP", 1) > 0;
+      if (kVlnTmodCap && (&spec_ == &kViolinSpec || &spec_ == &kViolaSpec) && e > 0.008f)
+        e = 0.008f + 0.006f * std::tanh((e - 0.008f) / 0.012f);
       eps = 0.5f * std::min(e, 0.06f);  // (at most ~+50 c)
       epsP = eps;
       if (kTmBridge > 0) {  // (dT / T = E A / (T L) x the long part's stretch by the bridge's top, L the stretch's length)
@@ -3968,10 +4010,24 @@ void Bass::bankSnap() {
     }
     std::sort(cand.begin(), cand.end(), [&](double a, double b) { return std::fabs(centsOf(a) - fc) < std::fabs(centsOf(b) - fc); });
     auto keyOf = [&](double c) { return ((int(std::floor(c / 100)) % 12) + 12) % 12; };  // (its key, or the one below it)
+    static const bool kOpenGuard = knob("PJ_BODY_OPEN_GUARD", 1) > 0;
+    static const bool kCbEaEven = knob("PJ_CB_EA_EVEN", 1) > 0;
+    const bool isViolin = &spec_ == &kViolinSpec || &spec_ == &kFiddleSpec;
+    const bool isViola = &spec_ == &kViolaSpec;
+    const bool isCb = &spec_ == &kDoubleBassSpec;
     double pick = cand.front();
     for (double to : cand) {
       const double c = centsOf(to);
       if (std::fabs(c - fc) > 300.5) break;
+      // Guard violin open E5 (659.25 Hz) and viola Eb3/Eb4 (155.6/311.1 Hz) from strong bank modes
+      // (PJ_BODY_OPEN_GUARD=1, OrchestraReview Violin #7), and contrabass E/A pitch classes from
+      // uneven energy drain (PJ_CB_EA_EVEN=1, Cello/Bass #3); 0 restores prior.
+      if (kOpenGuard && isViolin && std::fabs(c - 700.0) < 35.0) continue;
+      if (kOpenGuard && isViola && (std::fabs(c + 1800.0) < 35.0 || std::fabs(c + 600.0) < 35.0)) continue;
+      if (kCbEaEven && isCb) {
+        const int pc = keyOf(c + 50.0);
+        if (pc == 7 || pc == 0) continue;  // (cents from A440: 0 = A, 7 = E)
+      }
       bool free = true;
       for (const auto& e : taken.at) {
         if (std::fabs(e.first - c) < kApart) free = false;
@@ -4014,13 +4070,23 @@ void Bass::violaIdeal() {
     if (std::strcmp(s, "off") == 0 || std::strcmp(s, "0") == 0) return 0;
     return 1;
   }();
-  if (kReal == 1 || (kReal < 0 && (pieceEra() == 1 || pieceEra() == 2))) return;
+  if (kReal == 1 || (kReal < 0 && (pieceEra() == 1 || pieceEra() == 2))) {
+    // Classical/real 410 mm viola clarity (PJ_VIOLA_REAL_CLARITY=1, OrchestraReview Violin #6):
+    // lift upper body-bank projection gently (+12%) so the real viola speaks clearly beside violins.
+    if (knob("PJ_VIOLA_REAL_CLARITY", 1) > 0 && bankG_ > 0) bankG_ *= 1.12f;
+    return;
+  }
   double plate = 1, air = 1;
+  // (PJ_BODY_OPEN_GUARD=1, OrchestraReview Violin #7: place ideal-viola B1- at 294 Hz instead of
+  // 303 Hz so B1- stays ~100 c clear of Eb3's 2nd harmonic at 311.1 Hz, preventing Eb3 from jumping
+  // up an octave to Eb4; 0 restores 303 Hz.)
+  static const bool kViolaEbGuard = knob("PJ_BODY_OPEN_GUARD", 1) > 0;
+  const double targetB1 = kViolaEbGuard ? 294.0 : 303.0;
   for (int it = 0; it < 3; ++it) {
     body_.setVariation(plate, air);
     const double b1 = body_.b1Hz(air);
     if (b1 <= 0) return;
-    plate *= std::pow(303 / b1, 2);
+    plate *= std::pow(targetB1 / b1, 2);
   }
   for (int it = 0; it < 3; ++it) {
     body_.setVariation(plate, air);

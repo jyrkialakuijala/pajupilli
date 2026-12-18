@@ -88,7 +88,8 @@ bool organCompanyIsChamber(const OrganCompany& company);
 // registered softer). General pauses (every line silent a beat or more) also
 // begin sections.
 OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks, const std::vector<long>& partStarts,
-                    const std::vector<std::pair<long, double>>& tempo = {}, const OrganCompany* company = nullptr);
+                    const std::vector<std::pair<long, double>>& tempo = {}, const OrganCompany* company = nullptr,
+                    long upbeat = 0);  // (upbeat: an opening bar shorter than the rest, its ticks: the bars counted after it)
 
 // The registration of a level (0 ppp .. 7 fff) with the hands on a division,
 // the pedal's under them if it plays.

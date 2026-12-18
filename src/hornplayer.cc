@@ -153,14 +153,17 @@ void HornPlayer::vary(unsigned seat) {
 
 void HornPlayer::setHold(bool h) {
   hold_ = h;
-  if (!h && stackTop_ == 0) blowing_ = false;
+  if (!h && stackTop_ == 0 && (blowing_ || pendingOff_ > 0)) stopBlowing();
 }
 
 // The breath start's fix (PJ_BRASS_BREATHFIX, below in noteOn; the horn's own PJ_HORN_BREATHFIX where set).
-static int breathFixFor(const char* name) {
+// Under PJ_HORN_VAR_BREATHFIX=1 (default), double-horn and wiener-horn share horn's approved soft-start fix (0: "horn" only).
+static int breathFixFor(const Instrument& inst) {
   static const int all = int(knob("PJ_BRASS_BREATHFIX", brassSteady() ? 2 : 0));
   static const int horn = int(knob("PJ_HORN_BREATHFIX", 1));
-  return std::strcmp(name, "horn") == 0 && horn >= 0 ? horn : all;
+  static const bool var = knob("PJ_HORN_VAR_BREATHFIX", 1) > 0;
+  const bool isHorn = var ? std::strcmp(inst.family, "horn") == 0 : std::strcmp(inst.name, "horn") == 0;
+  return isHorn && horn >= 0 ? horn : all;
 }
 
 void HornPlayer::noteOn(int midi, int velocity) {
@@ -204,7 +207,7 @@ void HornPlayer::noteOn(int midi, int velocity) {
   // none worse; the soft start rises twice as quickly (to 6 dB of its level: median 0.32 -> 0.16 s). 1, the light "da"
   // the others play: the same held notes, and the short soft ones speak too (key 28, 0.5 s: as before A2 -72, C3 -70,
   // F3 -50 dB in -play, with 2 C3 -48, with 1 -38..-41); in -play's A2 at 32, held, 2 still -63 dB, 1 -32.)
-  const int kBreathFix = breathFixFor(inst_.name);
+  const int kBreathFix = breathFixFor(inst_);
   // (Lips that come together when soft (kSoftLips_, not the horn's own): its soft key is the light "da"
   // by default, as fix 1: breathed in from rest, the trombone's G3 at a key of 16 spoke 44 c flat and
   // the tuba's C2 not at all, both in tune from the tongue.)
@@ -444,7 +447,7 @@ void HornPlayer::applyNote(Attack a) {
       return;
     case kBreath: {  // the lips start on the breath alone
       static const double kRiseKnob = knob("PJ_BRASS_BREATH_RISE", -1);
-      const double kRise = kRiseKnob >= 0 ? kRiseKnob : breathFixFor(inst_.name) == 2 ? 0.015 : 0.040;
+      const double kRise = kRiseKnob >= 0 ? kRiseKnob : breathFixFor(inst_) == 2 ? 0.015 : 0.040;
       tongueClosed_ = 0;
       tongueRelease_ = 0.001;
       lungAttack_ = kRise;
@@ -510,7 +513,7 @@ void HornPlayer::applyNote(Attack a) {
   lungAttack_ *= 1 + 0.15 * wander_ * urand();
   // The push: less on a breath attack, more on an accent.
   static const double kBreathPushKnob = knob("PJ_BRASS_BREATH_PUSH", -1);
-  const double kBreathPush = kBreathPushKnob >= 0 ? kBreathPushKnob : breathFixFor(inst_.name) == 2 ? 1.0 : 0.5;
+  const double kBreathPush = kBreathPushKnob >= 0 ? kBreathPushKnob : breathFixFor(inst_) == 2 ? 1.0 : 0.5;
   atkPush_ = kAtkP_ * (a == kBreath ? kBreathPush : a == kDa ? 0.8 : 1.0);
   tongueClock_ = 0;
   sinceOn_ = 0;
@@ -553,18 +556,28 @@ void HornPlayer::render(float* out, int n) {
     const double heldW = kHeldWander > 0 && straight && !section_ && vib < 1e-4
                              ? kHeldWander * std::clamp((sinceOn_ - 0.3) / 0.5, 0.0, 1.0)
                              : 0.0;
+    static const bool kHornFf = knob("PJ_HORN_FF_BRASS", 1) > 0;
+    const bool isHornFam = std::strcmp(inst_.family, "horn") == 0;
+    double hornOver = 0.0;
     if (note_ >= 0) {
       static const bool kDynFree = knob("PJ_DYNFREE", 0) > 0;  // (diagnosis: the dynamics past the note's calibrated range)
-      const double dyn = kDynFree ? std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0)
-                                  : std::clamp(dyn_ + breathCtl_ + velDyn_, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));
+      const double wantDyn = std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0);
+      const double dyn = kDynFree ? wantDyn
+                                  : std::clamp(wantDyn, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));
+      if (kHornFf && !kDynFree && isHornFam && wantDyn > dyn) hornOver = wantDyn - dyn;
       const double f = glideFrequency();  // (a glide: the lips slide through the partials)
       // ~ f^1.45 (the calibration's choice: x0.65 at F2, x1.4 at A4 of ~ f).
       const double low = kLowHz_ > 0 && kLowP_ != 0 && f < kLowHz_ ? fastPow(kLowHz_ / f, kLowP_) : 1.0;  // (the low register's)
       const double p0 = std::clamp(lp.k * f * fastPow(f / 261.6, 0.45) * low, lp.pressLo, lp.pressHi);
       // The push brings the breath up to a speaking pressure: a loud note's
       // own is most of the way there (pushed as hard, it overblows).
-      const double atkP = atkPush_ * (1.0 - 0.45 * tubaLowW_);
-      const double atkT = kAtkT_ * (1.0 - 0.30 * tubaLowW_);
+      // Horn lower-octave B1..E2 (partial 2, MIDI <= 40) entry guard (PJ_HORN_LOW_OCT: opt-in,
+      // default 0 because full atkPush_ is needed for B1..D2 to speak reliably during calibration).
+      static const bool kHornLowOct = knob("PJ_HORN_LOW_OCT", 0) > 0;
+      const double hornLowW = (kHornLowOct && isHornFam && note_ <= 40) ? std::clamp((41.0 - note_) / 5.0, 0.0, 1.0) : 0.0;
+      const double lowW = std::max(tubaLowW_, hornLowW);
+      const double atkP = atkPush_ * (1.0 - 0.45 * lowW);
+      const double atkT = kAtkT_ * (1.0 - 0.30 * lowW);
       const double push = std::clamp((1 + atkP) * std::exp(-kDynP_ * (dyn - 0.5)) - 1, 0.0, atkP);
       const double accent = 1 + (0.25 * velAccent_ + push) * std::exp(-sinceOn_ / atkT);
       const double slur = std::exp(-sinceSlur_ / slurLipT_), slurA = std::exp(-sinceSlur_ / slurAirT_);
@@ -953,6 +966,19 @@ void HornPlayer::render(float* out, int n) {
       if (std::fabs(tbEndGain_ - 1.0) > 1e-4) {
         const float tg = float(tbEndGain_);
         for (int j = 0; j < m; ++j) out[i + j] *= tg;
+      }
+    }
+    // Horn ff headroom and cuivre bloom past the folded calibrated dynHi (PJ_HORN_FF_BRASS=1,
+    // OrchestraReview Brass #3): keeps the lip safely inside its calibrated non-folded pitch slot
+    // while extending level monotonically up to v127 (+18 dB per unit dyn above dynHi) and opening
+    // the shock-wave brassiness side-chain; at pp..mf (wantDyn <= dynHi) gain is 1.0 bit-for-bit.
+    if (isHornFam) {
+      horn_.setCuivre(hornOver);
+      const double targetFf = kHornFf && hornOver > 0 ? fastPow(10.0, (18.0 * hornOver) / 20.0) : 1.0;
+      hornFfGain_ += (1 - std::exp(-bdt / 0.02)) * (targetFf - hornFfGain_);
+      if (std::fabs(hornFfGain_ - 1.0) > 1e-4) {
+        const float hg = float(hornFfGain_);
+        for (int j = 0; j < m; ++j) out[i + j] *= hg;
       }
     }
     if (airIn_.on()) for (int j = 0; j < m; ++j) out[i + j] += airIn_.sample();

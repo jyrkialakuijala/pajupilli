@@ -233,6 +233,29 @@ void SnarePlayer::noteOn(int midi, int velocity) {
     if (kXstickStop) { brushing_ = false; swirl_ = false; }
     return;
   }
+  if (midi == 43) {  // held alternating brush roll (GS 25 / XG 29; PJ_BRUSH_EXTRAS=1)
+    rolling_ = true;
+    rollVel_ = velocity;
+    rollTimer_ = 0;
+    rollHand_ = 1;
+    brushing_ = true;
+    sinceTap_ = 0;
+    return;
+  }
+  if (midi == 44) {  // open rim-edge brush accent (XG 34; PJ_BRUSH_EXTRAS=1, keeps left-hand swirl intact)
+    const double vel = std::clamp(velocity, 1, 127) / 127.0;
+    const double rRim = (0.76 + 0.04 * (extraRng_.unit() - 0.5)) * R;
+    const double thRim = -0.55 + 0.25 * (extraRng_.unit() - 0.5);
+    Brush& bh = s.hand(1);
+    bh.jump(rRim * std::cos(thRim), rRim * std::sin(thRim), 1.2 + 0.2 * (extraRng_.unit() - 0.5));
+    const double vRim = strokeSpeed(velocity, dyn_) * (lifted_ ? fastPow(kSoft, 0.8) : 1.0);
+    hit(bh, vRim * 1.1 * slapGain(), 1.0e-3, 1.8e-3, 0.025);
+    s.crossStick((lifted_ ? kSoft : 1.0) * 0.38 * (0.3 + 2.7 * fastPow(vel, 1.4)));
+    rhT_ = -1;
+    sinceTap_ = 0;
+    brushing_ = true;
+    return;
+  }
   // How far apart the strokes come (the middle of the last few gaps): the
   // left hand's swoosh fills each gap. Its weight follows the strokes'.
   if (sinceTap_ > 0.06 && sinceTap_ < 2.0) {
@@ -330,6 +353,7 @@ void SnarePlayer::noteOn(int midi, int velocity) {
 void SnarePlayer::noteOff(int midi) {
   if (midi == 40) swirl_ = false;
   if (midi == 42) rhAway_ = false;
+  if (midi == 43) rolling_ = false;
 }
 
 void SnarePlayer::control(double dt) {
@@ -340,6 +364,22 @@ void SnarePlayer::control(double dt) {
   Snare& s = m_.snare();
   Brush &lh = s.hand(0), &rh = s.hand(1);
   const double R = s.batter().radius(), dynK = swoosh_ * (0.6 + 0.8 * std::clamp(dyn_, 0.0, 1.0));
+  // Held alternating brush roll (GS 25 / XG 29 -> key 43; PJ_BRUSH_EXTRAS=1).
+  if (rolling_) {
+    rollTimer_ -= dt;
+    if (rollTimer_ <= 0) {
+      const double vel = std::clamp(rollVel_, 1, 127) / 127.0;
+      rollTimer_ = (0.048 - 0.014 * vel) * (0.85 + 0.30 * extraRng_.unit());
+      rollHand_ ^= 1;
+      const double rr = (0.38 + 0.14 * extraRng_.unit()) * R;
+      const double th = (rollHand_ ? -0.55 : 2.35) + 0.3 * (extraRng_.unit() - 0.5);
+      Brush& bh = s.hand(rollHand_);
+      bh.jump(rr * std::cos(th), rr * std::sin(th), rollHand_ ? 1.2 : 2.0);
+      hit(bh, strokeSpeed(rollVel_, dyn_) * (0.65 + 0.20 * extraRng_.unit()), 1.4e-3, 0.8e-3, 0.015);
+      sinceTap_ = 0;
+    }
+    return;
+  }
   // The right hand's stroke, drawn on across the head.
   bool rhBusy = !rh.up() && rhT_ >= 0;
   if (rhT_ >= 0) {

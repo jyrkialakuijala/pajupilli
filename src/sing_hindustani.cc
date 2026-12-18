@@ -175,9 +175,13 @@ std::string readRaga(const MaqamInput& in, const std::vector<std::string>& lyric
   // phrase on the sitar read no raga, its tarafs tuned to F# for the G it never plays. PJ_RAGA_BY_INST=0: not.)
   bool byInstrument = false;
   if (!indian && knob("PJ_RAGA_BY_INST", 1) > 0) {
+    // (PJ_RAGA_DRONE_ACCOMP=1, OrchestraReview World #1: recognize sitar/shehnai raga pieces even
+    // when accompanied by a tanpura drone + tabla (>= 1/3 of notes, >= 6 notes); 0 restores >= 50%.)
+    static const bool kDroneAccomp = knob("PJ_RAGA_DRONE_ACCOMP", 1) > 0;
     int ind = 0, other = 0;
     for (const MaqamInput::Note& n : in.notes) (n.program == 104 || n.program == 111 ? ind : other) += 1;
-    if (ind >= 8 && ind >= other) byInstrument = true, why = "a sitar's or a shehnai's part";
+    if ((kDroneAccomp && ind >= 6 && ind * 3 >= ind + other) || (!kDroneAccomp && ind >= 8 && ind >= other))
+      byInstrument = true, why = "a sitar's or a shehnai's part";
   }
   if (!indian && !byInstrument) return "";
   // The drone: a channel on one or two pitch classes (four notes or more); Sa the one struck most.

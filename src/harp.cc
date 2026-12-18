@@ -189,7 +189,7 @@ Harp::Harp(double fs) : fs_(fs), dt_(1 / fs) {
 void Harp::tune(int s) {
   namespace hb = harpboard;
   Str& st = str_[s];
-  const double r = hasDiscs(s) ? std::exp2(-(st.pos + 1) / 12.0) : 1.0;
+  const double r = hasDiscs(s) ? std::exp2(-(st.pos + 1 + st.glide) / 12.0) : 1.0;
   const double L = st.full * r, B = st.B / (r * r);
   // (the piece's maqam, src/maqam.h: the string at its pedal's key)
   const double f0 = hb::kFull[s] / std::sqrt(1 + st.B) / r * std::exp2(keyCents(int(std::lround(69 + 12 * std::log2(hb::kFull[s] / r / 440)))) / 1200);
@@ -237,7 +237,12 @@ void Harp::tune(int s) {
     }
     st.w[i] = float(w);
     st.in[i] = float(-2 / (k * kPi) * w);
-    st.out[i] = float(st.mu * L / (k * kPi));
+    // Bottom-octave C1..B1 soundboard coupling lift (PJ_HARP_BASS_BOARD=1, OrchestraReview Cello/Bass #10):
+    // raises C1..G1 wire-string board drive gently (+3.0 dB at C1 tapering to 0 dB at C2) so C1 sits
+    // cleanly within 8 dB of C2; 0 restores prior.
+    static const bool kBassBoard = knob("PJ_HARP_BASS_BOARD", 1) > 0;
+    const double bassLift = kBassBoard && s < 7 ? fastPow(10.0, 3.0 * (7 - s) / 7.0 / 20.0) : 1.0;
+    st.out[i] = float(st.mu * L / (k * kPi) * bassLift);
     st.stretch[i] = float(st.EA * kPi * kPi * k * k / (4 * st.T * L * L * w * w));
   }
   hands(s);
@@ -310,10 +315,34 @@ void Harp::pedal(int letter, int pos) {
   pos = std::clamp(pos, -1, 1);
   pedal_[letter] = pos;
   for (int s = letter; s < kStrings; s += 7)
-    if (hasDiscs(s) && str_[s].pos != pos) {
+    if (hasDiscs(s) && (str_[s].pos != pos || str_[s].glide != 0 || str_[s].glideTarget != 0)) {
       str_[s].pos = pos;
+      str_[s].glide = str_[s].glideTarget = 0;
       tune(s);
     }
+}
+
+void Harp::glidePedal(int s, double semi) {
+  if (s < 0 || s >= kStrings || !hasDiscs(s)) return;
+  Str& st = str_[s];
+  const float target = float(std::clamp(st.pos + semi, -1.0, 1.0) - st.pos);
+  if (std::fabs(target - st.glideTarget) > 1e-4f) {
+    st.glideTarget = target;
+    st.buzzT = 0.025f;
+  }
+}
+
+void Harp::stepGlides(double dt) {
+  const float a = float(1.0 - std::exp(-dt / 0.035));
+  for (int s = 0; s < kStrings; ++s) {
+    Str& st = str_[s];
+    if (st.buzzT > 0) st.buzzT = std::max(0.0f, st.buzzT - float(dt));
+    if (std::fabs(st.glideTarget - st.glide) > 1e-4f) {
+      st.glide += a * (st.glideTarget - st.glide);
+      if (std::fabs(st.glideTarget - st.glide) <= 1e-4f) st.glide = st.glideTarget;
+      tune(s);
+    }
+  }
 }
 
 void Harp::reset() {
@@ -324,13 +353,16 @@ void Harp::reset() {
       std::fill(st.v[p], st.v[p] + kMaxModes, 0.0f);
     }
     const bool damped = st.touching || st.dampRate > 0 || st.handOn;
+    const bool glid = st.glide != 0 || st.glideTarget != 0;
     st.clock = 1e9;
     st.eps = 0;
+    st.glide = st.glideTarget = st.buzzT = 0;
     st.energy = 0;
     st.touching = false;
     st.dampRate = 0;
     st.handOn = false;
-    if (damped) hands(s);
+    if (glid) tune(s);
+    else if (damped) hands(s);
   }
   std::fill(bx_.begin(), bx_.end(), 0.0f);
   std::fill(bv_.begin(), bv_.end(), 0.0f);
@@ -434,6 +466,21 @@ float Harp::sample() {
       }
     }
     st.eps = eps;
+    // Physical brass fork-disc graze at ff amplitudes or during pedal glissando (PJ_HARP_DISC_BUZZ=1):
+    // passive energy transfer from fundamental into near-neck upper modes (zero DC, energy bounded).
+    static const bool kDiscBuzz = knob("PJ_HARP_DISC_BUZZ", 1) > 0;
+    if (kDiscBuzz && hasDiscs(s) && (st.pos >= 0 || st.buzzT > 0) && (eps > 0.0045f || st.buzzT > 0)) {
+      const float ex = std::max(0.0f, eps - 0.0045f) + (st.buzzT > 0 ? 0.004f * (st.buzzT / 0.025f) : 0.0f);
+      const float xfer = std::min(0.0018f, 0.03f * std::sqrt(ex));
+      const float v0 = st.v[0][0];
+      if (xfer > 0 && std::fabs(v0) > 1e-9f) {
+        st.v[0][0] = v0 * (1.0f - xfer);
+        const float drive = v0 * xfer * 0.22f;
+        const int hi = std::min(n, 24);
+        for (int i = 3; i < hi; ++i)
+          if (st.w[i] > 0) st.v[0][i] += drive * std::sin(float((i + 1) * kPi * 0.05));
+      }
+    }
     // Its ends' pull on the board: across the string in its plane (cos 35 of it towards the
     // board's normal), the tension's rise along it (sin 35), and across the plane (the eyelet).
     const float fn = -cosT * sumT + sinT_ * float(st.T) * eps * dt, fs = -sumS;
@@ -520,10 +567,18 @@ float Harp::sample() {
     const int i0 = (ringPos_ - powDelayI_) & (kRing - 1);
     p = 0.5f * (ll + rl) + powRing_[i0] + powDelayF_ * (powRing_[(i0 - 1) & (kRing - 1)] - powRing_[i0]);
   }
-  const float out = kOut_ * p;
+  float out = kOut_ * p;
   if (!std::isfinite(out)) {
     reset();
     return 0;
+  }
+  // Concert-harp ff disc-pin buzz harmonic edge (PJ_HARP_DISC_BUZZ=1, OrchestraReview Cello/Bass #10):
+  // odd-symmetric zero-DC shimmer strictly gated above high ff excursion (|out| > 0.22), 0 at pp..mf.
+  static const bool kDiscBuzz = knob("PJ_HARP_DISC_BUZZ", 1) > 0;
+  if (kDiscBuzz && std::fabs(out) > 0.22f) {
+    const float ex = std::fabs(out) - 0.22f;
+    const float sgn = out >= 0 ? 1.0f : -1.0f;
+    out += sgn * 0.14f * std::tanh(4.0f * ex) * ex;
   }
   if (count) {
     double e = 0, eb = 0;

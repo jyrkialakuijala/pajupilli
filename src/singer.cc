@@ -96,6 +96,7 @@ void Singer::reset() {
   cBound_ = -1;
   phase_ = 0;
   lung_ = 0;
+  lungSlow_ = 0;
   drift_ = 0;
   shaped_ = false;
 }
@@ -197,12 +198,15 @@ void Singer::control(double f0, double vowel, double lung, double breath, double
     cFric_ = std::clamp(std::log(a1 / std::max(cArea_, 1e-3)) / std::log(a1 / a0), 0.0, 1.0);
   }
   lung_ += (1 - std::exp(-dt / 0.005)) * (lung - lung_);
+  lungSlow_ += (1 - std::exp(-dt / 0.25)) * (lung_ - lungSlow_);
   breath_ = breath;
   // The pitch: the note, this singer's offset and slow drift (a few cents),
-  // its own vibrato.
+  // its own vibrato, and (PJ_CHOIR_GLOTTIS=1) zero-DC transient subglottal pressure-to-pitch coupling.
+  static const bool kGlottis = knob("PJ_CHOIR_GLOTTIS", 1) > 0;
   drift_ += std::sqrt(dt) * 3 * urand() - dt / 1.5 * drift_;
   vib_.turn(dt, vibRate * vibRateMul_);  // (its wheel, vibwheel.h: the plain turn, read as a sine)
-  const double cents = scatter_ + drift_ + 100 * vibDepth * vib_.im();
+  const double pCents = (sung_ && kGlottis) ? std::clamp(2.5 * (lung_ - lungSlow_) / 1000.0, -6.0, 6.0) : 0.0;
+  const double cents = scatter_ + drift_ + pCents + 100 * vibDepth * vib_.im();
   f0_ = f0 * std::exp2(cents / 1200);
   // Louder: more of the folds' length opens, the open phase shortens and
   // the closing gets quicker (more high harmonics).
@@ -224,7 +228,23 @@ void Singer::control(double f0, double vowel, double lung, double breath, double
     static const double kTaSoft = knob("PJ_SUNG_TA_SOFT", 0.3) * 1e-3, kTaLoud = knob("PJ_SUNG_TA_LOUD", 0.08) * 1e-3;
     cq_ = std::max(kCqMin, 0.46 - kCq * std::min(loud, 1.1));
     static const double kLnTa = std::log(std::max(kTaLoud, 1e-12) / std::max(kTaSoft, 1e-9));
-    const double ta = kTaSoft * std::exp(kLnTa * std::min(loud, 1.0));
+    double ta = kTaSoft * std::exp(kLnTa * std::min(loud, 1.0));
+    if (kGlottis) {
+      // 1) Pitch-dependent glottal phonation threshold: soft onsets/releases emerge from breath.
+      const double pTh = 150.0 + 180.0 * std::clamp((f0 - 110.0) / 700.0, 0.0, 1.0);
+      const double tU = std::clamp((lung_ - 0.55 * pTh) / (0.85 * pTh), 0.0, 1.0);
+      const double thr = tU * tU * (3.0 - 2.0 * tU);
+      aMax_ *= thr;
+      if (lung_ > 2.0) breath_ = std::min(1.0, breath_ + (1.0 - thr) * 0.22);
+      // 2) Chest-to-head passaggio register morph (women B4-G5, men C#4-A4).
+      const double note = 69.0 + 12.0 * std::log2(std::max(f0, 20.0) / 440.0);
+      const double pLo = female_ ? 71.0 : 61.0, pHi = female_ ? 79.0 : 69.0;
+      const double hU = std::clamp((note - pLo) / (pHi - pLo), 0.0, 1.0);
+      const double head = hU * hU * (3.0 - 2.0 * hU);
+      oq_ = std::min(0.84, oq_ + 0.09 * head);
+      cq_ = std::min(0.48, cq_ + 0.06 * head);
+      ta *= (1.0 + 0.35 * head);
+    }
     gK_ = ta > 0 ? 1 - std::exp(-dts_ / ta) : 1;
   } else {
     gK_ = 1;
@@ -272,6 +292,7 @@ void Singer::setVoicing(const Voicing& v) {
       }
     }
   for (auto& t : r1Tab_) std::fill(t, t + 7, 0.0f);
+  female_ = v.female;
   sung_ = true;
   lenSung_ = 0.01 * v.lengthCm;
   lenMul_ = 1;

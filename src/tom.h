@@ -84,7 +84,10 @@ class Tom {
   const TomSpec& spec() const { return s_; }
   Membrane& batter() { return bat_; }
   Membrane& reso() { return res_; }
-  Brush& hand() { return *brush_; }
+  Brush& hand() {
+    if (!brush_) brush_.reset(new Brush(fs_, bat_, s_.brush, uint32_t(s_.note)));
+    return *brush_;
+  }
   bool touching() const { return stickOn() && lastF_ > 0; }
   double note() const { return s_.note; }
   // (The frame drums' grip: each grip's stroke on this head, what is left in its (0,1), into out[n].)
@@ -107,6 +110,7 @@ class Tom {
     std::vector<float> phi;      // the stick tip's place, each mode's share
     double zs = 1, vs = 0;       // the stick tip: height over the head's rest (m), speed
     double sG = 0;               // what the head gives there in one sample, per unit force (m/N)
+    double k = 0;                // stroke Hertz contact stiffness (PJ_TOM_VELK)
     int age = 0;
     bool on = false;
     double x = 0;                // its dent last sample (m)
@@ -119,7 +123,7 @@ class Tom {
 
   bool stickOn() const { return st_[0].on || st_[1].on; }
   double lastF_ = 0, lastSpeed_ = 1.5;
-  float spClick_ = 1.0f, aC_ = 0;
+  float spClick_ = 1.0f, aC_ = 0, clickK_ = 0;
   // The drag: its path and time.
   double dT_ = -1, dDur_ = 0, dX_ = 0, dY_ = 0, dDx_ = 0, dDy_ = 0, dAng_ = 0;
   std::vector<float> micB_[2], micR_[2];

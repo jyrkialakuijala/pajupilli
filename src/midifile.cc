@@ -468,8 +468,12 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
           std::string tn(d.begin() + long(p), d.begin() + long(p + n));
           for (char& c : tn) c = std::isalpha(uint8_t(c)) ? char(std::tolower(uint8_t(c))) : ' ';
           tn = " " + tn + " ";
+          static const bool kChoirNamesExt = knob("PJ_CHOIR_NAMES_EXT", 1) > 0;
           for (const char* w : {"choir", "chorus", "satb", "chor", "coro"})
             if (tn.find(std::string(" ") + w + " ") != std::string::npos) song->voiceHint[tr].choirSection = true;
+          if (kChoirNamesExt)
+            for (const char* w : {"choral", "choeur", "voices", "singers", "koor", "kuoro"})
+              if (tn.find(std::string(" ") + w + " ") != std::string::npos) song->voiceHint[tr].choirSection = true;
         }
         if (type == 0x01 && n > 17 && p + n <= end && std::string(d.begin() + long(p), d.begin() + long(p + 17)) == "pajupilli voice: ") {
           const std::string v(d.begin() + long(p + 17), d.begin() + long(p + n));
@@ -847,6 +851,65 @@ bool readSong(const std::string& path, Song* song, std::string* err) {
     song->ev.push_back({t0 + (r.tick - tempo[k].first) * tempo[k].second, r.order, r.s, r.a, r.b, r.track, r.tick});
     if (!lyricAt.empty() && (r.s & 0xf0) == 0x90 && r.b > 0)
       if (auto l = lyricAt.find({r.track, r.tick}); l != lyricAt.end()) song->ev.back().lyric = l->second;
+  }
+  // Hymn syllable lending for raw MIDI files (PJ_HYMN_MIDI_LEND=1, OrchestraReview Voices #2):
+  // when lower vocal/choral tracks have no lyrics of their own but share >= 70% of their note-on
+  // ticks (within div/16) with a lyrical track, lend those syllables so all four hymn parts sing words.
+  static const bool kHymnLend = knob("PJ_HYMN_MIDI_LEND", 1) > 0;
+  if (kHymnLend && !song->score && !song->lyrics.empty()) {
+    std::map<int, int> trProg;
+    std::map<int, std::vector<size_t>> trNotes;
+    std::map<int, int> trLyricCnt;
+    for (size_t i = 0; i < song->ev.size(); ++i) {
+      const Event& e = song->ev[i];
+      if ((e.status & 0xf0) == 0xc0) trProg[e.track] = e.a;
+      if ((e.status & 0xf0) == 0x90 && e.b > 0 && (e.status & 15) != 9) {
+        trNotes[e.track].push_back(i);
+        if (e.lyric >= 0) ++trLyricCnt[e.track];
+      }
+    }
+    int donor = -1, donorN = 0;
+    for (const auto& [tr, cnt] : trLyricCnt)
+      if (cnt > donorN) donor = tr, donorN = cnt;
+    if (donor >= 0 && donorN >= 4) {
+      std::vector<std::pair<uint64_t, int>> donorSyl;
+      for (size_t i : trNotes[donor])
+        if (song->ev[i].lyric >= 0) donorSyl.push_back({song->ev[i].tick, song->ev[i].lyric});
+      std::sort(donorSyl.begin(), donorSyl.end());
+      const uint64_t tol = uint64_t(std::max(1, div / 16));
+      for (const auto& [tr, idx] : trNotes) {
+        if (tr == donor || trLyricCnt[tr] > 0 || idx.size() < 4) continue;
+        const int pr = trProg.count(tr) ? trProg[tr] : -1;
+        bool vocal = (pr >= 52 && pr <= 54) || (song->voiceHint.count(tr) && (song->voiceHint[tr].choirSection || !song->voiceHint[tr].voice.empty()));
+        if (!vocal && tr >= 0 && tr < int(song->trackName.size())) {
+          std::string tn = song->trackName[tr];
+          for (char& c : tn) c = char(std::tolower(uint8_t(c)));
+          for (const char* w : {"soprano", "alto", "tenor", "bass", "basso", "choir", "chor", "coro", "voice", "vocal"})
+            if (tn.find(w) != std::string::npos) { vocal = true; break; }
+        }
+        if (!vocal) continue;
+        int matched = 0;
+        std::vector<std::pair<size_t, int>> assign;
+        for (size_t i : idx) {
+          const uint64_t tk = song->ev[i].tick;
+          auto it = std::lower_bound(donorSyl.begin(), donorSyl.end(), std::make_pair(tk > tol ? tk - tol : uint64_t(0), -1));
+          int bestL = -1;
+          uint64_t bestD = tol + 1;
+          for (; it != donorSyl.end() && it->first <= tk + tol; ++it) {
+            const uint64_t d = it->first > tk ? it->first - tk : tk - it->first;
+            if (d < bestD) bestD = d, bestL = it->second;
+          }
+          if (bestL >= 0) { ++matched; assign.push_back({i, bestL}); }
+        }
+        if (double(matched) / idx.size() >= 0.70) {
+          for (const auto& [i, li] : assign) {
+            const int newIdx = int(song->lyrics.size());
+            song->lyrics.push_back({song->ev[i].tick, tr, song->lyrics[size_t(li)].text, true});
+            song->ev[i].lyric = newIdx;
+          }
+        }
+      }
+    }
   }
   return true;
 }
@@ -6913,10 +6976,15 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     // 30 ms of its first as much. The earlier note let go before it, as a bass's. So a quartet's cello, slower to speak
     // soft, sounds with the violins.)
     static const double kBowLine = knob("PJ_BOW_AHEAD_LINE", 0.5);
+    static const bool kOrchAnsatz = knob("PJ_ORCH_ANSATZ", 1) > 0;
     int bowHeld[16] = {}, bowEntries = 0;
     double bowFree[16], bowStart[16], bowAhead[16] = {};
+    int windHeld[16] = {}, windEntries = 0;
+    double windFree[16], windStart[16], windAhead[16] = {};
     for (double& f : bowFree) f = -1e9;
     for (double& f : bowStart) f = -1e9;
+    for (double& f : windFree) f = -1e9;
+    for (double& f : windStart) f = -1e9;
     for (size_t ei = 0; ei < song.ev.size(); ++ei) {
       Event& e = song.ev[ei];
       const int ch = e.status & 15, kind = e.status & 0xf0;
@@ -6981,16 +7049,47 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           bowFree[ch] = was;
         }
       }
+      // (PJ_ORCH_ANSATZ=1, OrchestraReview Together #9: align orchestral woodwind and string-section
+      // perceived -10 dB onsets to the same beat target as solo strings and brass during conducted
+      // renders, preserving the director's human per-beat spread; 0 restores prior.)
+      bool windLead = false;
+      if (kOrchAnsatz && dir.acts && ch != 9 && !bowed && !bass) {
+        const double uv = std::clamp((e.b - 40) / 80.0, 0.0, 1.0);
+        double wsp = 0;
+        if (std::strcmp(in->family, "flute") == 0) wsp = (0.042 - 0.020 * uv);
+        else if (std::strcmp(in->family, "oboe") == 0) wsp = (0.040 - 0.020 * uv);
+        else if (std::strcmp(in->family, "clarinet") == 0) wsp = (0.038 - 0.020 * uv);
+        else if (std::strcmp(in->family, "bassoon") == 0) wsp = (0.054 - 0.024 * uv);
+        else if (std::strcmp(in->name, "string-section") == 0) wsp = (0.048 - 0.022 * uv);
+        else if (std::strcmp(in->name, "brass-section") == 0) wsp = (0.065 - 0.025 * uv);
+        if (wsp > 0) {
+          windLead = true;
+          if (on) {
+            if (was - windStart[ch] > 0.03) {
+              const bool slur = e.cue >= 0 && e.cue < int(dir.cues.size()) && std::lround(dir.cues[size_t(e.cue)].v[kCueJoin]) == 1;
+              windAhead[ch] = windHeld[ch] > 0 ? 0.0
+                              : was - windFree[ch] > 0.03 ? std::min(wsp, was - windFree[ch] - 0.03)
+                              : slur ? 0.0 : 0.4 * wsp;
+              windStart[ch] = was;
+              windEntries += windAhead[ch] > 0;
+            }
+            ahead = std::max(ahead, windAhead[ch]);
+            ++windHeld[ch];
+          } else if (windHeld[ch] > 0 && --windHeld[ch] == 0) {
+            windFree[ch] = was;
+          }
+        }
+      }
       double lead = wait + ahead;
       const int id = ch * 128 + (piano ? e.a : 0);
       if (on) {
-        if (ahead > 0 && (piano || bass || bowed))
+        if (ahead > 0 && (piano || bass || bowed || windLead))
           for (const Off& o : offs[id])
             if (o.was <= was) song.ev[o.i].t = std::min(song.ev[o.i].t, std::max(0.0, was - lead - 0.001));
         if (piano) offs[id].clear();
         else if (offs[id].size() > 16) offs[id].erase(offs[id].begin(), offs[id].end() - 16);
         if (bass) lastOn[ch] = {was, ahead, e.a};
-      } else if (piano || bass || bowed) {
+      } else if (piano || bass || bowed || windLead) {
         if (bass && lastOn[ch].key >= 0 && lastOn[ch].key != e.a && was - lastOn[ch].was < 0.1) lead += lastOn[ch].ahead;
         offs[id].push_back({size_t(&e - song.ev.data()), was});
       }
@@ -7002,6 +7101,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (moved) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
     if (padEntries) std::fprintf(stderr, "  the slow pads' entries after a rest: %d early by their build time\n", padEntries);
     if (bowEntries) std::fprintf(stderr, "  the bowed strings: %d notes early by their speaking time\n", bowEntries);
+    if (windEntries) std::fprintf(stderr, "  the orchestral winds/sections: %d notes early by their speaking time\n", windEntries);
     noteLeadsApplied() = true;
     // What drives the swirl's wheel (snareinst.h): the strokes of those who keep the time, as they are played and heard.
     {
@@ -10266,7 +10366,26 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     OrganCompany company = organCompany(song);
     company.stage = room ? room->name : "dry";
-    p.plan.reset(new OrganPlan(planOrgan(notes, song.div, song.barTicks ? song.barTicks : 4L * song.div, starts, bpm, &company)));
+    // (its bar: the meter that holds the most of the piece, not the first one's alone: BWV 582's file opens with a
+    // 1/4 upbeat bar, and the plan's 8-bar phrases were 8 quarters; an opening bar shorter than the next meter's,
+    // written as its own, is the upbeat, its ticks passed on)
+    long planBar = song.barTicks ? song.barTicks : 4L * song.div, upbeat = 0;
+    {
+      std::vector<std::pair<uint64_t, long>> mt = song.meters;
+      std::sort(mt.begin(), mt.end());
+      uint64_t endTick = 0;
+      for (const Event& e : song.ev) endTick = std::max(endTick, e.tick);
+      std::map<long, uint64_t> held;  // (a bar's ticks -> the ticks it holds)
+      for (size_t i = 0; i < mt.size(); ++i) {
+        const uint64_t to = i + 1 < mt.size() ? mt[i + 1].first : endTick;
+        if (to > mt[i].first) held[mt[i].second] += to - mt[i].first;
+      }
+      uint64_t most = 0;
+      for (auto& [len, n] : held)
+        if (n > most) most = n, planBar = len;
+      if (mt.size() > 1 && mt[0].first == 0 && mt[1].first == uint64_t(mt[0].second) && mt[1].second > mt[0].second) upbeat = mt[0].second;
+    }
+    p.plan.reset(new OrganPlan(planOrgan(notes, song.div, planBar, starts, bpm, &company, upbeat)));
     // The tremulants' speed by the beat (PJ_TREM_SYNC; 0: their own rate always). An organist with a
     // tremulant's speed knob sets it once for the piece: to the subdivision of the beat (eighths, triplet
     // eighths, sixteenths, sextuplets) nearest the motor's own rate, if one lies within PJ_TREM_SYNCTOL
@@ -12437,6 +12556,52 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::snprintf(out, sizeof out, "bar %d, %d:%02d", bar, s / 60, s % 60);
     return std::string(out);
   };
+  // (an organ's registration changes, as they come: the stops put in (+) and taken off (-) at the bar and the
+  // time of the first event of their tick; the registration in force where the playing starts, whole)
+  struct StopChange { double t; std::string text; };
+  std::vector<StopChange> stopChanges;
+  for (auto& [id, p] : parts) {
+    if (!p.plan) continue;
+    auto join = [](const std::vector<std::string>& v) {
+      std::string out;
+      for (const std::string& t : v) out += (out.empty() ? "" : ", ") + t;
+      return out;
+    };
+    std::vector<std::string> was;
+    bool first = true;
+    for (size_t i = 0; i < p.plan->changes.size(); ++i) {
+      const OrganPlanChange& c = p.plan->changes[i];
+      std::vector<std::string> now;
+      for (size_t at = 0; at <= c.registration.size();) {
+        const size_t e = std::min(c.registration.find(',', at), c.registration.size());
+        if (e > at) now.push_back(c.registration.substr(at, e - at));
+        at = e + 1;
+      }
+      const auto ev = std::find_if(song.ev.begin(), song.ev.end(), [&](const Event& x) { return long(x.tick) >= c.tick; });
+      const double t = ev == song.ev.end() ? song.ev.back().t : ev->t;
+      const bool nextBeforeStart = i + 1 < p.plan->changes.size() && [&] {
+        const auto en = std::find_if(song.ev.begin(), song.ev.end(), [&](const Event& x) { return long(x.tick) >= p.plan->changes[i + 1].tick; });
+        return (en == song.ev.end() ? song.ev.back().t : en->t) <= startT + 1e-6;
+      }();
+      if (nextBeforeStart) { was = now; continue; }  // (over before the start: the next one in force there)
+      if (first) {
+        stopChanges.push_back({std::max(t, startT), "organ: " + join(now)});
+        first = false;
+      } else {
+        std::vector<std::string> added, removed;
+        for (const std::string& x : now)
+          if (std::find(was.begin(), was.end(), x) == was.end()) added.push_back(x);
+        for (const std::string& x : was)
+          if (std::find(now.begin(), now.end(), x) == now.end()) removed.push_back(x);
+        if (!added.empty() || !removed.empty())
+          stopChanges.push_back({t, "organ:" + (added.empty() ? std::string() : " + " + join(added)) +
+                                        (removed.empty() ? std::string() : (added.empty() ? " - " : "; - ") + join(removed))});
+      }
+      was = now;
+    }
+  }
+  std::stable_sort(stopChanges.begin(), stopChanges.end(), [](const StopChange& a, const StopChange& b) { return a.t < b.t; });
+  size_t stopNext = 0;
   const auto t0 = std::chrono::steady_clock::now();
   if (streaming) heardLive(true);  // (to the device: the players' timed messages wait for their moment, src/heard.h)
   std::thread renderer(renderSong);
@@ -12450,10 +12615,16 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   };
   if (!streaming) {
     while (ready.load(std::memory_order_acquire) < total.load(std::memory_order_acquire)) {
+      for (const double at = double(ready.load()) / kRate + startT; stopNext < stopChanges.size() && at >= stopChanges[stopNext].t; ++stopNext) {
+        std::fprintf(stderr, "\r  %s  %s%16s\n", whereAt(stopChanges[stopNext].t).c_str(), stopChanges[stopNext].text.c_str(), "");
+        lastPct = -1;
+      }
       progress(ready.load(), "rendering");
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     renderer.join();
+    for (; stopNext < stopChanges.size() && stopChanges[stopNext].t <= double(total.load()) / kRate + startT; ++stopNext)
+      std::fprintf(stderr, "\r  %s  %s%16s\n", whereAt(stopChanges[stopNext].t).c_str(), stopChanges[stopNext].text.c_str(), "");
     all.resize(2 * total.load());
     std::fprintf(stderr, "\r  rendered %.1f s%24s\n", total.load() / double(kRate), "");
   } else {
@@ -12502,6 +12673,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         std::fprintf(stderr, "  %s\n", whereAt(nextTick).c_str());
         nextTick += kTick;
       }
+      for (; stopNext < stopChanges.size() && heard >= stopChanges[stopNext].t; ++stopNext)
+        std::fprintf(stderr, "  %s  %s\n", whereAt(stopChanges[stopNext].t).c_str(), stopChanges[stopNext].text.c_str());
       heardUntil(heard);
     }
     snd_pcm_drain(pcm);

@@ -135,7 +135,10 @@ std::vector<int> choshiSet(const Choshi& c, int root) {
 // 2026-12-13: the review's hirajoshi phrase with five passing tones was tuned chromatically, 0 % pressed; now
 // kumoijoshi on D, 28 % pressed).
 bool choshi(const Hist& h, std::vector<int>* out, std::string* name) {
-  static const double kShare = knob("PJ_KOTO_CHOSHI", 0.3);
+  // (PJ_KOTO_CHOSHI_PREF=1, OrchestraReview World #9: raise default foreign-tone press share to 0.38
+  // so melodies with a handful of passing tones stay in traditional choshi with oshide; 0 restores 0.30.)
+  static const bool kPref = knob("PJ_KOTO_CHOSHI_PREF", 1) > 0;
+  static const double kShare = knob("PJ_KOTO_CHOSHI", kPref ? 0.38 : 0.30);
   if (kShare <= 0 || h.empty()) return false;
   double wsum = 0;
   for (const auto& [p, w] : h) wsum += w;
