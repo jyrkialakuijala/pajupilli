@@ -12400,13 +12400,53 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       ready.store(n + kBlock, std::memory_order_release);
     }
   };
+  // Where the song is, as a bar of the score and its minutes and seconds: the song's clock (seconds, the
+  // articulation's and the director's timing in it) mapped to the file's ticks by the events themselves, between
+  // two of them linearly, then counted in bars through the time signatures (a first bar shorter than the next
+  // meter's, written as its own meter, is the upbeat: bar 0, as a score numbers it).
+  std::vector<std::pair<double, double>> clockTicks;  // (seconds, ticks: both rising)
+  for (const Event& e : song.ev)
+    if (clockTicks.empty() || (e.t > clockTicks.back().first && double(e.tick) >= clockTicks.back().second))
+      clockTicks.push_back({e.t, double(e.tick)});
+  std::vector<std::pair<uint64_t, long>> barMeters = song.meters;
+  std::sort(barMeters.begin(), barMeters.end());
+  if (barMeters.empty() || barMeters.front().first > 0)
+    barMeters.insert(barMeters.begin(), {0, song.barTicks > 0 ? song.barTicks : 4L * song.div});
+  const bool upbeat = barMeters.size() > 1 && barMeters[1].first == uint64_t(barMeters[0].second) &&
+                      barMeters[1].second > barMeters[0].second;
+  auto whereAt = [&](double secs) {
+    double tick = 0;
+    if (!clockTicks.empty()) {
+      const auto it = std::upper_bound(clockTicks.begin(), clockTicks.end(), std::make_pair(secs, 1e300));
+      if (it == clockTicks.begin()) tick = clockTicks.front().second;
+      else if (it == clockTicks.end()) tick = clockTicks.back().second;
+      else {
+        const auto& a = *(it - 1);
+        const auto& b = *it;
+        tick = a.second + (b.second - a.second) * (secs - a.first) / std::max(1e-9, b.first - a.first);
+      }
+    }
+    double bars = 0;
+    for (size_t i = 0; i < barMeters.size(); ++i) {
+      const double from = double(barMeters[i].first), to = i + 1 < barMeters.size() ? double(barMeters[i + 1].first) : 1e300;
+      if (tick < from) break;
+      bars += (std::min(tick, to) - from) / double(std::max(1L, barMeters[i].second));
+    }
+    const int bar = int(std::floor(bars + 1e-6)) + (upbeat ? 0 : 1), s = int(std::max(0.0, secs) + 0.5);
+    char out[48];
+    std::snprintf(out, sizeof out, "bar %d, %d:%02d", bar, s / 60, s % 60);
+    return std::string(out);
+  };
   const auto t0 = std::chrono::steady_clock::now();
   if (streaming) heardLive(true);  // (to the device: the players' timed messages wait for their moment, src/heard.h)
   std::thread renderer(renderSong);
   int lastPct = -1;
   auto progress = [&](size_t at, const char* what) {
     const int pct = int(100.0 * at / frames);
-    if (pct / 10 != lastPct / 10) { std::fprintf(stderr, "\r  %s %3d %%", what, pct); lastPct = pct; }
+    if (pct / 10 != lastPct / 10) {
+      std::fprintf(stderr, "\r  %s %3d %% (%s)", what, pct, whereAt(double(at) / kRate + startT).c_str());
+      lastPct = pct;
+    }
   };
   if (!streaming) {
     while (ready.load(std::memory_order_acquire) < total.load(std::memory_order_acquire)) {
@@ -12415,7 +12455,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     renderer.join();
     all.resize(2 * total.load());
-    std::fprintf(stderr, "\r  rendered %.1f s\n", total.load() / double(kRate));
+    std::fprintf(stderr, "\r  rendered %.1f s%24s\n", total.load() / double(kRate), "");
   } else {
     snd_pcm_t* pcm = nullptr;
     if (snd_pcm_open(&pcm, device.c_str(), SND_PCM_STREAM_PLAYBACK, 0) < 0 ||
@@ -12459,8 +12499,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (snd_pcm_delay(pcm, &queued) < 0) queued = 0;
       const double heard = (double(i) - std::max<snd_pcm_sframes_t>(queued, 0)) / kRate + startT;
       while (kTick > 0 && heard >= nextTick) {
-        const int s = int(nextTick + 0.5);
-        std::fprintf(stderr, "  %d:%02d\n", s / 60, s % 60);
+        std::fprintf(stderr, "  %s\n", whereAt(nextTick).c_str());
         nextTick += kTick;
       }
       heardUntil(heard);

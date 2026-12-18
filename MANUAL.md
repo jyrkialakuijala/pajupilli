@@ -5516,9 +5516,12 @@ sounds every key (the electric grand, the plucks) gets the stroke that sounds th
 file played hot throughout (its median velocity over 96: a sequencer's default) is scaled
 down together until the median is 96 (`PJ_PLAY_VELMEDIAN`). Playing starts once 10 s are rendered
 (`PJ_PLAY_LEAD`, s), and should the rendering fall behind (a song heavier than real time), it
-waits for 10 s again, never longer. While playing it prints the time heard every 5 s (`0:05`,
-`0:10` ...; what the audio device still holds taken off), so a muddy or otherwise bad moment
-can be named (`PJ_PLAY_TICK`, s; 0 for none). A file is scaled to
+waits for 10 s again, never longer. While playing it prints the bar and the time heard every 5 s
+(`bar 3, 0:05`, `bar 5, 0:10` ...; what the audio device still holds taken off), so a muddy or otherwise
+bad moment can be named (`PJ_PLAY_TICK`, s; 0 for none); writing a file, its progress says the same of
+the place rendered (`rendering 40 % (bar 5, 0:11)`). The bar is the score's: the song's clock (the
+articulation's and the director's timing in it) mapped to the file's ticks by its events, counted through
+its time signatures, an upbeat written as its own shorter first bar numbered 0. A file is scaled to
 its peak, a stream passes a soft knee over 0.9. Schubert's piano (8 min) renders at about
 3× real time. The parts render side by side on up to 16 threads (`PJ_PLAY_THREADS`; the synth
 circuits together, as they share a board) and mix in their usual order, so the result is the
