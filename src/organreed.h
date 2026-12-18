@@ -92,8 +92,8 @@ class ReedPipe {
     const double f = hz_ * ratio;
     for (size_t i = 0; i < k_.size(); ++i) {
       const int k = k_[i];
-      const double fk = f * k * (1 + 0.002 * (k - 1));
-      const double q = std::min(v_.qCap, v_.q1 * fastPow(double(k), v_.qRise));
+      const double fk = f * (1 + resDetune_) * k * (1 + stretch_ * (k - 1));
+      const double q = std::min(v_.qCap, v_.q1 * fastPow(double(k), v_.qRise)) * qScale_ / (1 + leak_ / k);
       const double r = std::exp(-M_PI * fk / (q * fs_)), w = 2 * M_PI * fk / fs_;
       a1_[i] = float(2 * r * std::cos(w));
       a2_[i] = float(-r * r);
@@ -140,6 +140,16 @@ class ReedPipe {
   // that the settled foot pressure is the chest's, and the tone unchanged. hz: the system's frequency.
   void setReleaseDamp(double x) { releaseDamp_ = float(x); }
   void setReleaseNoise(double x) { releaseNoise_ = float(x); }
+  void scaleNoise(double x) { v_.noise *= x; }  // (the turbulence through the gap x this: a stop's own air)
+  // A wooden resonator's own build (each Posaune box of its own tree, dried its own way, perhaps leaking at a
+  // joint): its modes' frequencies x (1 + detune) (its effective length), their stretch a mode (0.002 by
+  // default: its taper and joints), their losses' Q x qScale (the wall's density, grain and finish), a leak's
+  // further loss, the most at the lowest modes (Q / (1 + leak / k)), and its output x level. The tongue as tuned.
+  void individualize(double detune, double stretch, double qScale, double leak, double level) {
+    resDetune_ = detune, stretch_ = stretch, qScale_ = qScale, leak_ = leak;
+    v_.level *= level;
+    tune(ratio_);
+  }
   void setCloseScale(double x) { closeScale_ = x; }  // (the airflow's closing time x this)
   void setValveScale(double x) { valveScale_ = x; }  // (the pallet's opening time x this: a snappier one)
   void setGroove(double hz, double resist, double turb, double bleed) {
@@ -282,6 +292,7 @@ class ReedPipe {
   double moveTime_ = 0.01;
   bool grooveOn_ = false;
   float releaseDamp_ = 0, releaseNoise_ = 0, turbState_ = 1;
+  double resDetune_ = 0, stretch_ = 0.002, qScale_ = 1, leak_ = 0;  // (its resonator's own build: individualize)
   double closeScale_ = 1;
   double valveScale_ = 1;
   float grooveW_ = 0, grooveR_ = 0, grooveK_ = 0, grooveB_ = 0, grooveDrive_ = 1, grooveQ_ = 0;

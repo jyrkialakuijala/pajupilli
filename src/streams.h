@@ -285,6 +285,7 @@ enum class Stream : uint16_t {
   kMbiraTuning = 275,  // modalinst.cc Mbira per-instrument Nyamaropa non-equal tuning spread (PJ_MBIRA_NYAMAROPA)
   kHpsiQuill = 276,  // harpsichord.h/.cc per-stroke quill speed and stagger micro-variation (PJ_HPSI_QUILLVAR)
   kTimpaniHead = 277,  // timpani.cc Kettle membrane mode-split seed (PJ_TIMP_STREAMSEED; was 61 + index)
+  kOrganPosauneWood = 283,  // organ.cc each Posaune 16' pipe's wooden resonator, its own build (PJ_POSAUNE_WOOD)
 };
 
 }  // namespace pajupilli

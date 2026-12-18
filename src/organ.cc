@@ -1747,6 +1747,34 @@ void OrganModel::addRank(int stop) {
       pp.p.r.setReleaseDamp(std::strncmp(kStops[stop].token, "j_", 2) == 0 ? knob("PJ_JPOSAUN_RELDAMP", 200) : knob("PJ_POSAUNE_RELDAMP", 200));
       pp.p.r.setReleaseNoise(knob("PJ_POSAUNE_RELNOISE", 4));  // (the release's hiss: its turbulence gone with the wind, not back)
       pp.p.r.setCloseScale(knob("PJ_POSAUNE_CLOSE", 0.5));       // (the airflow's closing time x this)
+      // (its air: the turbulence through the tongue's gap, x the flow, so loudest as the pipe speaks, and its
+      // release's hiss; mostly over 6 kHz: -6 dB took its 6-12 kHz 4.8 dB down, 2-6 kHz 0.7, its tone unchanged.
+      // The owner, 2026-12-18: "posaune16 should have 6 db less puffing sound". PJ_POSAUNE_NOISE_DB, -6; 0: as before)
+      pp.p.r.scaleNoise(fastPow(10.0, knob("PJ_POSAUNE_NOISE_DB", -6) / 20));
+      // (each pipe's wooden resonator its own: every box of a different tree, its wood's density and grain,
+      // dried its own way, perhaps a small leak at a joint (the owner, 2026-12-18: "the pipes shouldn't sound
+      // exactly the same"). Drawn per pipe: its effective length +-0.3 % (the resonator's modes against the
+      // tongue: its colour and a cent's pull), its modes' stretch 0.002 x (1 +- 0.5), its wall losses' Q
+      // x e^(+-0.15), one pipe in four leaking (its Q / (1 + leak / k), leak 0.1 .. 0.4: the lowest modes
+      // the most), its level +-0.5 dB. PJ_POSAUNE_WOOD scales the spreads (1; 0: all alike, as before).)
+      {
+        static const double kWood = knob("PJ_POSAUNE_WOOD", 1);
+        if (kWood > 0) {
+          Rng wood(streamSeed(Stream::kOrganPosauneWood, uint32_t(stop), uint32_t(m)));
+          const double detune = kWood * 0.003 * wood.sym(), stretch = 0.002 * (1 + kWood * 0.5 * wood.sym());
+          const double qScale = std::exp(kWood * 0.15 * wood.sym());
+          const bool leaks = wood.unit() < 0.25;
+          const double leak = leaks ? kWood * (0.1 + 0.3 * wood.unit()) : 0.0;
+          // (the losses take ~0.3 dB on average (the Passacaglia's theme, the Posaune alone, the master's
+          // song level taken out; 0.6 dB apart note to note): regulated back by the voicer for the stop, each
+          // pipe's own spread kept)
+          const double level = fastPow(10.0, kWood * (0.3 + 0.5 * wood.sym()) / 20);
+          pp.p.r.individualize(detune, stretch, qScale, leak, level);
+          if (std::getenv("PJ_POSAUNE_WOOD_TRACE"))
+            std::fprintf(stderr, "    (posaune %s key %d: resonator %+.2f %%, stretch %.4f, Q x %.2f, leak %.2f, level %+.2f dB)\n",
+                         kStops[stop].token, m, 100 * detune, stretch, qScale, leak, 20 * std::log10(level));
+        }
+      }
       Pipe::Speech& sp = pp.speech;
       sp.on = kDb != 0 || kColor != 0 || knob("PJ_POSAUNE_DARK_DB", -8) != 0;
       sp.b0 = float((1 + al * A) / a0), sp.b1 = float(-2 * std::cos(w) / a0), sp.b2 = float((1 - al * A) / a0);

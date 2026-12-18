@@ -3142,7 +3142,17 @@ modes fade out over the last six, else the last one rang the harmonic above it, 
     damped as the pallet closes by `PJ_REED_RELDAMP` (20) x its own damping (x (65.4 Hz / f)^
     `PJ_REED_RELDAMPEXP`, 0), its closing time x `PJ_REED_CLOSE` (1): without them the reeds' 4-12 kHz
     band swelled 8-16 dB for ~100 ms after key-up in the bass (`PJ_REED_RELEASE=0`: as before
-    2026-12-04; the Posaune 16′ keeps its own `PJ_POSAUNE_REL*`, Organ.md).
+    2026-12-04; the Posaune 16′ keeps its own `PJ_POSAUNE_REL*`, Organ.md). The Posaune 16′'s air, the
+    turbulence through its tongue's gap (loudest as it speaks, and its release's hiss, mostly over 6 kHz), is
+    `PJ_POSAUNE_NOISE_DB` (-6 since 2026-12-18, the owner: "posaune16 should have 6 db less puffing sound";
+    Janakkala's Posaun 16′ too; 0: as before): the Passacaglia's opening theme 3.5 dB less over 6 kHz.
+    Each Posaune pipe's wooden resonator is its own build (every box of a different tree, its density and
+    grain, dried its own way, perhaps leaking at a joint; the owner, 2026-12-18: "the pipes shouldn't sound
+    exactly the same"): drawn per pipe, its effective length +-0.3 % (its modes against the tongue: its colour
+    and a cent's pull), its modes' stretch 0.002 x (1 +- 0.5), its wall losses' Q x e^(+-0.15), one pipe in four
+    leaking (Q / (1 + leak / k), leak 0.1-0.4: the lowest modes the most), its level +-0.5 dB, the stop
+    regulated back by 0.3 dB (`PJ_POSAUNE_WOOD`, 1, scales the spreads; 0: all alike; `PJ_POSAUNE_WOOD_TRACE`
+    lists each pipe's draw). Both organs' Posaune 16′; they stand in the pedal towers behind the case, as built.
 
   E.g. the plenum: `PJ_ORGAN_STOPS=principal8,octave4,quinte223,superoctave2,mixtur5,cymbel3,subbass16,octavbass8,choralbass4,pedmixtur4`;
   the cornet: `gedackt8,flute4,nasard223,waldflote2,terz135`. A compound stop's ranks (the Mixturen, the
