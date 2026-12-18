@@ -1758,6 +1758,39 @@ instrument, not from an EQ:
   With the grand's voicing -0.0/+4.3/+2.9/+2.8, at 60 the tenor/middle/treble +3.8/+5.9/+2.3. Each key is played by the
   stroke that keeps its level (`src/brighttrim_data.h`, `tools/pianotrim.py --bright`, `PJ_BRIGHT_GRANDTRIM`).
 
+**The physics review (2026-12-18, GrandPiano.md 14; every pair heard B better).** The grand, the bright piano and the
+upright: their boards' lowest resonances damped as computed, the keys' levels on the heard sound only (reciprocal
+sympathy, `PJ_PIANO_LEVELOUT`), the glide sparing stiffness (`PJ_PIANO_GLIDESTIFF`), the damper's grip off the bridge
+(`PJ_PIANO_GRIPOFF`), the blow 0.1 off the vertical (`PJ_PIANO_TILT`), the unisons 12 x wider (`PJ_PIANO_MISTUNE`), each
+string met unevenly (`PJ_PIANO_UNEVEN`), no blow vowels (`PJ_PIANO_VOWEL` 0; the softest blows keep their few
+overtones), the pedal's landing at 1.3 (`PJ_PIANO_PEDALUP`). Their levels kept by `PJ_PIANO_REVIEW_DB` (-1.9),
+`PJ_UP_REVIEW_DB` (-3.9). `PJ_UP_REVIEW=0`, `PJ_BRIGHT_REVIEW=0`: those two as before. The harpsichord: its board as
+computed, the jacks' grip and the glide (`PJ_HPSI_REVIEW`, `PJ_HPSI_REVIEW_DB` -3.4). The treble hammers given back the
+gram `PJ_PIANO_MH_TRIM` took, from C5 to none at C6 (`PJ_PIANO_MH_BACK` 1; `PJ_PIANO_MH_BACKFROM`, `PJ_PIANO_MH_BACKTOP`).
+
+**The bright piano as a Yamaha C7** (`PJ_BRIGHT_C7`, 1; 0: the Steinway's break): its bass bridge A0 .. G2 (23 wound
+keys), the long bridge from G#2 (`PJ_BRIGHT_C7_GS2`, 1.40 m), its bridges' own sections and places on its board
+(`tools/brightboard.py`, `BRIGHT_C7`); level `PJ_BRIGHT_C7_DB` (0: its middle as before, its bass +4.5 LU heavier). Mellower than the grand at velocities 20-35
+(-2 dB above max(1.5 kHz, 3.5 f0)), brighter from 50 (+3..6 dB). `PJ_BRIGHT_LIFT_DB` (0): a fixed lift of the highs.
+
+**The air on the board** (`PJ_PIANO_AIR`, 1; 0: none): the sound around a piano pushes its board, by reciprocity with
+its radiation, and through the bridge its strings: a singer, a saxophone, a flute beside it rings in its strings with
+the pedal down. The room's pressure at the piano, and the other parts' sound at `PJ_PIANO_AIR_R` (1.5 m), high-passed
+at `PJ_PIANO_AIR_HZ` (120 Hz: the case's open underside). About 20-25 dB under the mix while a loud saxophone or a
+flute plays over a pedalled piano.
+
+**-out_mp4**: a harpsichord's keyboard is drawn as one, the naturals dark, the sharps light (`PJ_NOTES_HARPSICHORD=0`: as a
+piano's), its two manuals one above the other, each key lit on the manual it was played on (`PJ_NOTES_TWOMANUALS=0`: one).
+
+**The harpsichord's hands and registration plan** (2026-12-18). Its notes are told to the melody's hand and the
+accompaniment's (`PJ_HPSI_HANDS`, 1): by the file's tracks where it has two of fair size, else by the skyline. Its stops are
+planned by the director's terraces and the piece's style (`PJ_HPSI_PLAN`, 1; off with `PJ_HPSI_STOPS`, `PJ_HPSI_COUPLE`, or
+`harpsichord-8`), changed between phrases: an echo on the upper manual's nasal 8' (the buff in the quietest); the middle with
+the hands apart, the melody on the upper's 8', the accompaniment on the lower's warm 8'; the tutti (`PJ_HPSI_TUTTI`, 0.72)
+on the lower coupled, 8' 8' 4' (German), 8' 8' (French), 8' 4' (Italian), the German 16' at the climaxes (`PJ_HPSI_16AT`,
+0.85) unless the bass runs. The style from the composer (and the title): French (Couperin, Rameau, ...), Italian or
+intimate (Scarlatti, Frescobaldi, the virginalists, ...), else German (the Hass double's own).
+
 ### Upright piano
 
 `-inst upright-piano`, A0 to C8: the same strings, hammers and dampers on a 121 cm upright's

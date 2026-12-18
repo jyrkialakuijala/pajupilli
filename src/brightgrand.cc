@@ -34,18 +34,34 @@ PianoDesign brightGrandDesign() {
   static const double kNapK = knob("PJ_BRIGHTGRAND_NAPK", 1.0);    // ... and its stiffness, x the grand's
   static const double kColour = knob("PJ_BRIGHTGRAND_COLOUR", 0.0);  // the felt's hardening under a hard blow, + the grand's
   static const double kMass = knob("PJ_BRIGHTGRAND_MASS", 1.0);     // the hammers' mass, x the grand's
+  // (The Yamaha C7's scale, the owner 2026-12-18: "bright piano should copy from Yamaha C7 design, particularly the bridge
+  // design". Its bass bridge carries A0 .. G2, 23 copper-wound keys (the break G2 / G#2 since the scale of ~1990, a
+  // technician's account), where the Steinway D's carries 20 (A0 .. E2): F2, F#2 and G2 wound too, on the bass bridge's
+  // treble end, the wound law carried on (G2 1.10 m); the long bridge from G#2, its lowest plain string
+  // PJ_BRIGHT_C7_GS2 (1.40 m), growing to the grand's lengths by C5. PJ_BRIGHT_C7 0: as before, the break at E2 / F2.)
+  static const int kWound = knob("PJ_BRIGHT_C7", 1) != 0 ? 23 : 20;
+  const PianoKey g20 = d.key[19];  // (the grand's top wound string: the core and tension the added wound keys take)
+  const double gLenPlain = d.key[kWound].len;
+  const double kPlain0 = kWound == 23 ? knob("PJ_BRIGHT_C7_GS2", 1.40) / gLenPlain : kF2;
   for (int key = 1; key <= 88; ++key) {
     PianoKey& s = d.key[key - 1];
     const double f = 440 * std::exp2((key - 49) / 12.0);
-    if (key <= 20) {  // copper-wound: the grand's core and tension on a shorter string: B ~ 1 / L^2
+    if (key <= kWound) {  // copper-wound: the grand's core and tension on a shorter string: B ~ 1 / (T L^2)
       const double len = kA0 * fastPow(kE2 / kA0, (key - 1) / 19.0);
-      s.B *= (s.len / len) * (s.len / len);
+      if (key > 20) {  // (wound here, plain on the grand: its top wound string's core, tension and losses)
+        s.tension = g20.tension;
+        s.B = g20.B * (g20.len / len) * (g20.len / len);
+        s.loss = g20.loss;
+        s.b2 = g20.b2;
+      } else {
+        s.B *= (s.len / len) * (s.len / len);
+      }
       s.len = len;
       s.mu = s.tension / ((2 * s.len * f) * (2 * s.len * f));
     } else if (key < 52) {  // plain: the grand's wire (a little thinner low down), shorter: B ~ d^2 / L^4
-      const double t = (key - 21) / 31.0;
+      const double t = (key - kWound - 1) / double(51 - kWound);
       const double dia = lerp(1.2e-3, 0.775e-3, (key - 21) / 67.0) * lerp(kGauge, 1.0, t);
-      s.len *= kF2 * fastPow(1 / kF2, t);
+      s.len *= kPlain0 * fastPow(1 / kPlain0, t);
       s.mu = kRho * M_PI * dia * dia / 4;
       s.tension = s.mu * (2 * s.len * f) * (2 * s.len * f);
       s.B = M_PI * M_PI * M_PI * kE * dia * dia * dia * dia / (256 * s.mu * f * f * s.len * s.len * s.len * s.len);
@@ -57,6 +73,19 @@ PianoDesign brightGrandDesign() {
     s.napK *= kNapK;
     s.colour += kColour * std::clamp((key - 20) / 20.0, 0.0, 1.0);
     s.mh *= kMass;
+  }
+  // (the wound strings' softer hammers (grandDesign's on keys 1-20, back by 25) carried to the C7's own wound keys:
+  // 1-23, back by 28, as the upright's are to its break)
+  if (kWound != 20) {
+    const double kK = knob("PJ_PIANO_KWOUND", 0.6), kC = knob("PJ_PIANO_COLOURWOUND", 2.0), kP = knob("PJ_PIANO_PIVOTWOUND", 12.0);
+    for (int key = 21; key <= kWound + 5; ++key) {
+      PianoKey& s = d.key[key - 1];
+      const double wg = std::clamp((25 - key) / 5.0, 0.0, 1.0), wu = std::clamp((kWound + 5 - key) / 5.0, 0.0, 1.0);
+      if (wu <= wg) continue;
+      s.K *= fastPow(kK, wu - wg);
+      s.colour *= (1 + (kC - 1) * wu) / (1 + (kC - 1) * wg);
+      s.pivot *= fastPow(kP, wu - wg);
+    }
   }
   tuneByPartials(&d);
   // The keys evened to the concert grand's balance over the keyboard, as a voicer evens a scale

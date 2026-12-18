@@ -587,6 +587,33 @@ within 0.001 dBA): `notes-reach{1,0.5,0.25}.wav` (D3 F3 A3 C4 E4 G#4 and a chord
 **The default (2026-12-11).** The owner: "reach0.5.wav is ok". `PJ_PIANO_MIDREACH` 0.5 by default (`kPianoMidReachDefault`,
 `src/piano.h`); 1: as before.
 
+## 14. The physics review (2026-12-18)
+
+A review of the model as wave physics: the string-board exchange (`in_` / `out_`) checked exact against the bridge loss
+(T / L) Re Y to 1-10 % at C4-C7, converging with the sample rate. Six corrections, each heard as an A/B pair by the
+owner, B better every time (`listen/piano-review/`), then carried to the bright piano and the upright:
+
+- **The board's lowest resonances damped as computed.** `tools/pianoboard.py` made the patches' air up to full radiation
+  for the microphones and then counted that made-up air as loss: the 77 Hz resonance's loss factor 0.72, as computed
+  0.051 (the fine grid agrees). `RAD_LOSS_MAKEUP` 0; the bright board's 0.76 and the upright's 1.07 likewise to 0.05.
+- **Reciprocal sympathy** (`PJ_PIANO_LEVELOUT`): the keys' levels (`lenGain`, up to +9.7 dB at A0) had scaled a key's
+  push on the board and, inverted, its intake: key i drove key j by lenGain_i / lenGain_j. Now a second board driven by
+  the levelled pushes is the one heard; the strings meet the first.
+- **The glide spares stiffness** (`PJ_PIANO_GLIDESTIFF`): df_n / f_n = (dT / 2T) / (1 + B n^2).
+- **The damper's grip off the bridge** (`PJ_PIANO_GRIPOFF`): the felt's force is the damper's, not the bridge's.
+- **Unisons and polarisation:** the tilt 0.4 had made an aftersound the locked unisons (0.08-0.03 c) did not; now the
+  blow 0.1 off the vertical, the unisons 12 x wider (~1 c bass, 0.36 c top), each string met unevenly (`PJ_PIANO_UNEVEN`).
+  The 1-4 kHz partials still fall at 14-20 dB/s (recorded 17-30); at 6 x they fell at 23-38.
+- **No blow vowels** (`PJ_PIANO_VOWEL` 0).
+
+The levels kept: the grand's strings x `PJ_PIANO_REVIEW_DB` (-1.9), the upright's `PJ_UP_REVIEW_DB` (-3.9); the bright
+piano came out as loud. `PJ_UP_REVIEW=0`, `PJ_BRIGHT_REVIEW=0`: those two as before (their boards stay the new ones).
+
+**Open: the felt is a wall.** `PJ_PIANO_FELTLOG=1` prints each key's effective exponent dln F / dln d, nap and felt in a
+row: 20-33 at C3-C4 for 10-40 N a string (measured felts: about 2-4). The nap saturates within a few newtons and the core
+under it gives ~0.2 mm more up to 40 N; the middle's hardening layers are not the cause (14-19 without them). Likely
+under the "plastic" middle (sections 9-13); re-voicing it as one smooth power law waits for the owner.
+
 ## 7. Sources
 
 - Russell, The piano hammer as a nonlinear spring: https://www.acs.psu.edu/drussell/piano/nonlinearhammer.html

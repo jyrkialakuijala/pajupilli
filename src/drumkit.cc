@@ -89,17 +89,19 @@ int sfxKitKey(int gsKey) {
 }
 
 Drum drumFor(int k, Kit kit, bool gs, int program) {
-  // The Orchestra kit (GS and General MIDI 2, program 49): keys 41 .. 53 thirteen timpani, F2 .. F3, at
+  // The Orchestra kit (GS and General MIDI 2: program 49 counted from 1, 48 here and in a file): keys 41 .. 53 thirteen timpani, F2 .. F3, at
   // their pitch; the concert bass drum (35, 36: the piece's kick, the big damped one, chooseKick), the
-  // concert snare under sticks (38, 40) and its side stick, the castanets (39), two concert cymbals (57,
-  // 59: the crashes, until a pair clashed by hand is built), its own hi-hat and ride below 35 (27 .. 30)
-  // and GS's sticks and clicks (31 .. 34); the rest as the Standard kit. (Applause, 88: not built.)
+  // concert snare under sticks (38, 40) and its side stick, the castanets (39), the suspended cymbal (55), the
+  // pair of cymbals clashed by hand (57, 59) and the tam-tam (88, GS's applause key) with PJ_ORCH_CYMBALS (1, the
+  // default; 0: the kit's crashes, and 55 and 88 as the Standard kit), its own hi-hat and ride below 35 (27 .. 30)
+  // and GS's sticks and clicks (31 .. 34); the rest as the Standard kit.
   // The Electronic (24) and Analog (25) kits: the drum machines' circuits (src/drummachine.cc) on the keys
   // they define; the rest from the Standard kit, as the sets fall back.
   if (program == 56) {  // (GS's SFX kit: its keys moved under 13 as the file is read, src/midifile.cc)
     for (const SfxKey& s : kSfx)
       if (s.key == k) return {s.inst, s.note};
-    if (k < 13) return {nullptr, -1};
+    // (2 and 3 are the caxixi's, as the table above leaves them free: they go on to it when it plays)
+    if (k < 13 && !(caxixiPlays() && (k == kKeyCaxixi || k == kKeyCaxixi + 1))) return {nullptr, -1};
   }
   // GS Program 26 TR-909 kit (PJ_TR909_KIT=1, OrchestraReview Drums #12; 0 routes program 26 to analog-kit as before).
   static const bool kTr909 = knob("PJ_TR909_KIT", 1) > 0;
@@ -243,13 +245,14 @@ Drum drumFor(int k, Kit kit, bool gs, int program) {
 }
 
 const char* drumName(int k) {
-  static const char* const kNames[47] = {
+  static const char* const kNames[] = {
       "bass drum 2", "bass drum 1", "side stick", "snare 1", "hand clap", "snare 2", "low tom 2", "closed hi-hat",
       "low tom 1", "pedal hi-hat", "mid tom 2", "open hi-hat", "mid tom 1", "high tom 2", "crash 1", "high tom 1",
       "ride 1", "china", "ride bell", "tambourine", "splash", "cowbell", "crash 2", "vibraslap", "ride 2",
       "high bongo", "low bongo", "mute high conga", "open high conga", "low conga", "high timbale", "low timbale",
       "high agogo", "low agogo", "cabasa", "maracas", "short whistle", "long whistle", "short guiro", "long guiro",
       "claves", "high wood block", "low wood block", "mute cuica", "open cuica", "mute triangle", "open triangle"};
+  static_assert(sizeof(kNames) / sizeof(kNames[0]) == 81 - 35 + 1, "drumName: one name for each key 35 .. 81");
   if (k == 82) return "shaker";
   if (k == 83) return "jingle bell";
   if (k == 84) return "bell tree";
@@ -266,7 +269,8 @@ std::vector<float> melodyActivity(const std::vector<DrumPlanNote>& notes, const 
     const DrumTempo* m = nullptr;
     for (const DrumTempo& x : tempo)
       if (x.t <= n.t) m = &x;
-    const double b = m ? m->beat + (n.t - m->t) / m->len : n.t / 0.5;
+    // (a tempo entry of no length, two marks at one time in a broken file: its own beat, nothing divided by 0)
+    const double b = m ? m->beat + (m->len > 0 ? (n.t - m->t) / m->len : 0.0) : n.t / 0.5;
     end = std::max(end, b);
     if (!n.drum && n.key >= 60) on.insert(std::lround(4 * b));
   }
@@ -286,7 +290,7 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
     const DrumTempo* m = nullptr;
     for (const DrumTempo& x : tempo)
       if (x.t <= t) m = &x;
-    return m ? m->beat + (t - m->t) / m->len : t / 0.5;
+    return m ? m->beat + (m->len > 0 ? (t - m->t) / m->len : 0.0) : t / 0.5;
   };
   auto timeAt = [&](double b) {
     const DrumTempo* m = nullptr;
@@ -483,7 +487,7 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
 
 // Each drum at the SoundFonts' level (tools/gmcompare.py kits --emit: drumcal_data.h). The table
 // holds, for a kit's key, how loud the fonts' average stroke is at four velocities and how loud
-// pajupilli's own is at eight (both against a piano's note in the same file, dB). An instrument
+// pajupilli's own is at ten (kDrumCalGrid, kDrumCalGridN; both against a piano's note in the same file, dB). An instrument
 // rings all its keys in one voice, so its level is one gain (drumGainDb, drumTrimDb: enough for its key that
 // needs the most at velocity 127) and each key's the stroke's strength (drumVelocity: the velocity
 // at which its own curve reaches the fonts' level). PJ_NODRUMCAL: neither.
@@ -927,6 +931,11 @@ int drumVelocity(int gmKey, Kit kit, int velocity, int program, bool gs) {
     // (each key moved once, as drumFor routes it: 59 to the second cymbal's row, 57, not on through 57 to 49)
     if (gmKey == 59) gmKey = 57;
     else if (gmKey == 57) gmKey = 49;
+    // (39 plays the castanets, drumFor: struck at the file's velocity as General MIDI 2's own castanets key, 85,
+    // which has no row; until 2026-12-18 by the hand clap's row, 39, which softened them by up to 7 velocity steps.
+    // 55, the suspended cymbal, keeps the splash's row: a cymbal's, no row of its own measured; 31 .. 34 and 88
+    // have none.)
+    if (gmKey == 39) gmKey = 85;
   }
   if ((gmKey >= kKeyCowbellStroke0 && gmKey < kKeyCowbellStroke0 + 16) || (gmKey >= kKeyCowbellMounted0 && gmKey < kKeyCowbellMounted0 + 16)) gmKey = 56;  // (a cowbell stroke: as the cowbell's key)
   // (The güiro's soft scrapes come nearer its firm ones: a velocity under 96 is moved PJ_GUIRO_SOFT (0.5) of

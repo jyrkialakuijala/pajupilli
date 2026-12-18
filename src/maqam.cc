@@ -1,5 +1,7 @@
 #include "maqam.h"
 
+#include "knob.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -15,9 +17,12 @@ KeyTuning& keyTuning() {
 
 double& concertPitch() {
   static double a4 = [] {
+    // (a number of hertz, 380 .. 480; anything else is said and 440 used: until 2026-12-18 without a word)
     const char* e = std::getenv("PJ_PITCH");
-    const double v = e && *e ? std::atof(e) : 440.0;
-    return v >= 380.0 && v <= 480.0 ? v : 440.0;
+    const double v = knob("PJ_PITCH", 440.0);
+    if (v >= 380.0 && v <= 480.0) return v;
+    std::fprintf(stderr, "PJ_PITCH=%s is outside 380 .. 480 Hz: 440 used\n", e ? e : "");
+    return 440.0;
   }();
   return a4;
 }
@@ -91,8 +96,8 @@ std::string wordIn(const std::string& text, int* weight) {
 
 // "maqam NAME" (or makam) in a piece's names: that maqam of the table.
 const Maqam* namedInTitle(const std::string& text) {
-  const char* off = std::getenv("PJ_MAQAM_TITLE");
-  if (off && *off == '0') return nullptr;
+  static const bool kOff = knob("PJ_MAQAM_TITLE", 1) <= 0;  // (0, "off", "no": as the other knobs)
+  if (kOff) return nullptr;
   std::string low;
   for (char ch : text) low += char(std::tolower((unsigned char)ch));
   for (const char* key : {"maqam ", "makam "})
@@ -147,17 +152,41 @@ bool setMaqam(const std::string& s) {
 MaqamReading readMaqam(const MaqamInput& in) {
   MaqamReading r;
   const char* env = std::getenv("PJ_DIRECTOR_MAQAM");
-  const std::string ask = !gAsk.empty() ? gAsk : env && *env ? env : "auto";
-  const size_t colon = ask.find(':');
+  std::string ask = !gAsk.empty() ? gAsk : env && *env ? env : "auto";
+  size_t colon = ask.find(':');
+  // (PJ_DIRECTOR_MAQAM is held to what -maqam is, setMaqam: a name not of the table is said and the piece read by
+  // itself, where it was passed over without a word; and a tonic that is not a number, "hijaz:" or "rast:abc", is
+  // said and the tonic read from the piece, where atoi made it 0, C)
+  if (gAsk.empty() && ask != "auto" && ask.substr(0, colon) != "auto" && ask.substr(0, colon) != "off" && !byName(ask.substr(0, colon))) {
+    static bool said = false;
+    if (!said) std::fprintf(stderr, "PJ_DIRECTOR_MAQAM=%s: no such maqam (auto, off or one of the table, src/maqam.cc): the piece is read by itself\n", ask.c_str());
+    said = true;
+    ask = "auto";
+    colon = std::string::npos;
+  }
   const std::string askName = ask.substr(0, colon);
-  const int askTonic = colon == std::string::npos ? -1 : ((std::atoi(ask.c_str() + colon + 1) % 12) + 12) % 12;
+  int askTonic = -1;
+  if (colon != std::string::npos) {
+    const std::string num = ask.substr(colon + 1);
+    const bool digits = !num.empty() && num.size() <= 3 && num.find_first_not_of("0123456789", num[0] == '-' ? 1 : 0) == std::string::npos && num != "-";
+    if (digits) askTonic = ((std::atoi(num.c_str()) % 12) + 12) % 12;
+    else {
+      static bool said = false;
+      if (!said) std::fprintf(stderr, "the maqam asked, %s: its tonic is not a number (a pitch class, 0 = C .. 11 = B): read from the piece\n", ask.c_str());
+      said = true;
+    }
+  }
+  // (a broken file's notes: a key outside 0 .. 127 is left out, a note ending before it starts has no length, and
+  // the ticks a quarter are at least 1, so nothing is indexed under 0 and no loop starts from a negative tick)
+  const int div = std::max(1, in.div);
 
   // Each pitch class by how long it sounds (a note at most a bar), all and in the bass; the notes the
   // file itself bends by about a quarter tone.
   double h[12] = {}, b[12] = {}, total = 0, bassTotal = 0;
   int own = 0, exotic = 0, rock = 0;
   for (const MaqamInput::Note& n : in.notes) {
-    const double len = std::min(double(n.tickOff - n.tick) / std::max(1, in.div), 4.0);
+    if (n.key < 0 || n.key > 127) continue;
+    const double len = std::clamp(double(n.tickOff - n.tick) / div, 0.0, 4.0);
     h[n.key % 12] += len;
     total += len;
     if (n.key < 52) { b[n.key % 12] += len; bassTotal += len; }
@@ -197,6 +226,7 @@ MaqamReading readMaqam(const MaqamInput& in) {
     std::vector<std::pair<long, int>> ev;  // (tick, +-(key + 1))
     long end = 0;
     for (const MaqamInput::Note& n : in.notes) {
+      if (n.key < 0 || n.key > 127) continue;
       ev.push_back({n.tick, n.key + 1});
       ev.push_back({n.tickOff, -(n.key + 1)});
       end = std::max(end, n.tickOff);
@@ -205,8 +235,8 @@ MaqamReading readMaqam(const MaqamInput& in) {
     int count[12] = {}, sounding[128] = {};
     size_t e = 0;
     long beats = 0, triads = 0;
-    end = std::min(end, 20000L * std::max(1, in.div));  // (a malformed file: not for ever)
-    for (long t = in.div / 4; t < end; t += std::max(1, in.div)) {
+    end = std::min(end, 20000L * div);  // (a malformed file: not for ever)
+    for (long t = div / 4; t < end; t += div) {
       for (; e < ev.size() && ev[e].first <= t; ++e) {
         int& c = count[(std::abs(ev[e].second) - 1) % 12];
         c = std::max(0, c + (ev[e].second > 0 ? 1 : -1));
@@ -295,7 +325,8 @@ MaqamReading readMaqam(const MaqamInput& in) {
     // Each key's time, and of it what one steady bend of 35 to 65 c holds: three quarters of it, that is the key's pitch.
     double all[12] = {}, bent[12] = {}, sum[12] = {};
     for (const MaqamInput::Note& n : in.notes) {
-      const double len = std::min(double(n.tickOff - n.tick) / std::max(1, in.div), 4.0), c = n.bend * 200.0 / 8192;
+      if (n.key < 0 || n.key > 127) continue;
+      const double len = std::clamp(double(n.tickOff - n.tick) / div, 0.0, 4.0), c = n.bend * 200.0 / 8192;
       all[n.key % 12] += len;
       if (!n.moved && std::fabs(c) >= 35 && std::fabs(c) <= 65) { bent[n.key % 12] += len; sum[n.key % 12] += len * c; }
     }
@@ -318,7 +349,7 @@ MaqamReading readMaqam(const MaqamInput& in) {
     const char* name = "bayati";
     for (int i = 0; i < 12; ++i) {
       if (!r.absorbed[i]) continue;
-      // (the neutral tone's key: over it when the bend lowers it; a sixth: husayni, bayati's kin)
+      // (the neutral tone's key: over it when the bend lowers it; a sixth: husayni's place, bayati's kin, which the table has not: named bayati)
       const int up = c[i] < 0 ? 0 : 1;
       const struct { int below; const char* name; } kAs[] = {{2 - up, "bayati"}, {9 - up, "bayati"}, {4 - up, "rast"}, {11 - up, "rast"}};
       for (const auto& a : kAs) {
@@ -337,6 +368,9 @@ MaqamReading readMaqam(const MaqamInput& in) {
     // The other keys: pure fifths from it.
     set(r, *byName("kurd"), tonic);
     r.maqam = name;
+    // (the tuning's name too, for those who play in its steps, src/sing_tarab.h: it stayed "kurd", whose second is a
+    // semitone, under a piece read as bayati or rast)
+    if (const Maqam* named = byName(name)) r.tuning.maqam = named->name;
     for (int i = 0; i < 12; ++i) {
       if (r.absorbed[i]) r.tuning.cents[i] = float(c[i]);
     }

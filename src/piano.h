@@ -161,6 +161,9 @@ struct PianoDesign {
   // The blow's vowel: how deep (dB) the valleys between the formants the hammer speaks through
   // (Piano::voiceBlow; 0: none).
   double vowelDb = 0;
+  // (the gentlest blows' few overtones (blowVowel's count) kept with the vowels off: the grand's pair of 2026-12-18 took
+  // the valleys away at velocities 40-90, where the count does nothing; under velocity ~20 it is what keeps them round)
+  bool softFew = false;
   // The bass's bloom, as a bell's: its upper partials take the blow at once but come out through
   // the bridge each at its own later time, some much later (x how deep; 0: none).
   double bloom = 0;
@@ -226,6 +229,13 @@ struct PianoDesign {
   // bridge point. bridgeIn and bridgeBass then set only the dampers' grip (Piano::build, PJ_PIANO_DGRIP), as
   // voiced with them: a released note stops as before.)
   bool bridgeRecip = false;
+  // (Three corrections of 2026-12-18 (the grand's physics review), each a design's choice; the concert grand takes them
+  // (designFor, src/pianoinst.cc), the pianos built on it as before until heard there.
+  //   levelOut: the keys' levels (lenGain) on the heard sound only, a second board for the strings' exchange, so the
+  //     sympathy between keys is reciprocal (Piano::build, PJ_PIANO_LEVELOUT);
+  //   glideStiff: the pitch's rise at a loud blow spares each partial's stiffness share, / (1 + B n^2) (PJ_PIANO_GLIDESTIFF);
+  //   gripOff: the damper felt's grip is not passed to the bridge (PJ_PIANO_GRIPOFF).)
+  bool levelOut = false, glideStiff = false, gripOff = false;
   // The bridge: a soundboard's resonances (tools/pianoboard.py), loaded by
   // the damped strings standing on it; or a heavy lossy support that does
   // not move (each string's end gives to a resistance of supportR kg/s: a
@@ -320,6 +330,9 @@ class Piano {
   // One sample: the two microphones' mean (Pa), side(): half their difference;
   // or the pickup (N).
   float sample(float testForce = 0);
+  // The air's pressure on the board this sample (Pa, the difference across it): what the other players' sound and the
+  // room push the board with (PianoModel: the room's pressure at the piano, x PJ_PIANO_AIR). Taken by the next sample().
+  void air(float p) { airP_ = p; }
   float side() const { return side_; }
   // The board in regions (keepRegions(true) first): its patches in kRegions groups by where they
   // lie (four across, bass to treble; two deep, the keyboard's half and the tail's), each group's
@@ -539,6 +552,10 @@ class Piano {
   float *nw_;             // n / omega: the mode's x to its slope's share (n a_n, m)
   // The soundboard.
   float *bx_, *bv_, *bcs_, *bsn_, *bf_, *ba_, *binv_;
+  float *bxP_, *bvP_, *bfP_, *baP_;
+  std::vector<float> airV_;  // (each resonance's volume over the whole board: a pressure's push on it, by reciprocity)
+  float airP_ = 0;  // (the board the strings meet, PJ_PIANO_LEVELOUT: driven by their push without the keys' levels)
+  bool twoBoards_ = false;
   std::vector<double> bwShape_;  // (each board resonance's loss factor x this: its width half the frequency's, half the ear's ERB; boardNow)
   std::vector<float> loadR_, loadX_;  // [key][resonance]: a damped key's strings as a load on it (1/s)
   bool boardStale_ = false;           // a damper moved: the board's resonances are to be set again

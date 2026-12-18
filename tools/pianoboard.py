@@ -53,6 +53,10 @@ BRIDGES = (range(1, 21), range(21, 89))   # the keys on the bass bridge, on the 
 BRIDGE_MIN = 0.07               # the top of the long bridge: no nearer the front edge than this (m)
 RAD_FROM, RAD_FULL = 50.0, 120.0   # the board radiates fully from RAD_FULL up, rising from RAD_FROM (Hz)
 RAD_POWER = 1.0                 # how much of that make-up is taken (in dB: x this; 0: the patches' own radiation)
+RAD_LOSS_MAKEUP = 0.0           # the radiation's loss factor from the patches' own air motion (0, since 2026-12-18, the
+                                # owner of the pair: "board_damping_b.wav is better") or from the made-up one (1, as
+                                # before): the make-up is a level for the microphones, not air the board loses its
+                                # energy to (with it the 77 Hz resonance's loss factor 0.72, without 0.05)
 PATCH = 0.20                    # the patches' size (m)
 # (For other boards, set by their tools; as here, the grand's:)
 N_KEYS = 88                     # the points on the bridges ("keys": the harpsichord's are its 244 strings)
@@ -320,9 +324,10 @@ def solve():
         sel = (f >= lo) & (f < hi)
         if sel.any():
             print(f'  radiation {lo}-{hi} Hz: the patches carry {np.median(have[sel] / full[sel]):.2f} of full radiation')
+    patch_raw = patch_vol
     patch_vol = patch_vol * np.maximum(1.0, share * full / np.maximum(have, 1e-12))[None, :] ** RAD_POWER
     key_patch = [int(np.argmin(np.hypot(*(patch_pos - np.array(bridge_point(k))).T))) for k in range(1, N_KEYS + 1)]
-    return dict(f=f, phi=phi, patch_pos=patch_pos, patch_vol=patch_vol, key_patch=key_patch, mass=M.sum(),
+    return dict(f=f, phi=phi, patch_pos=patch_pos, patch_vol=patch_vol, patch_raw=patch_raw, key_patch=key_patch, mass=M.sum(),
                 area=len(M) * D * D, n=len(M), K=K, M=M, shapes=shapes, idx=idx, origin=origin, pos=pos)
 
 
@@ -404,7 +409,9 @@ def main():
     f = np.concatenate([r['f'], tf])
     phi = np.concatenate([r['phi'], tphi], axis=1)
     vol = np.concatenate([r['patch_vol'], tvol], axis=1)
-    eta = loss_factors(f, r['patch_pos'], vol)
+    # (the air the board loses to: its own motion's, or the made-up one's, RAD_LOSS_MAKEUP)
+    lossVol = vol if RAD_LOSS_MAKEUP else np.concatenate([r['patch_raw'], tvol], axis=1)
+    eta = loss_factors(f, r['patch_pos'], lossVol)
     # The broad ones above the plate's own each stand for some seven real resonances: made
     # as broad as those together (or single notes of the top octaves find peaks and gaps
     # between them that the real board, its resonances overlapping tenfold, has not), and

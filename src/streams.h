@@ -294,6 +294,9 @@ enum class Stream : uint16_t {
   kBrushExtras = 282,  // snareinst.cc SnarePlayer held brush roll (GS 25 / XG 29) & rim-edge accent (XG 34) (PJ_BRUSH_EXTRAS)
   kOrganPosauneWood = 283,  // organ.cc each Posaune 16' pipe's wooden resonator, its own build (PJ_POSAUNE_WOOD)
   kDrumMachineNoise = 284,  // drummachine.cc DrumMachineModel::Shared: the 808's and 909's noise source (snare, clap, maracas, hats' hiss), by the voice
+  kLastStream = kDrumMachineNoise,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
 };
+// (a seed carries 15 bits of the number: an entry over 32767 would share a seed with another, without a word)
+static_assert(static_cast<unsigned>(Stream::kLastStream) <= 32767, "streams.h: an entry's number is over 32767");
 
 }  // namespace pajupilli

@@ -186,6 +186,7 @@ struct Event {
   bool aspBurst = false;  // an aspirated release: the puff's noise starts
   float creak = -1;       // creaky voice from now on (0..1; < 0: unchanged)
   float lineTrill = -1;   // the tongue tip's trill closes the line's constriction this deep (0..1; < 0: unchanged)
+  float lineLateral = -1, lineSublingual = -1;  // lateral /l/ supralingual pocket & /r, er/ sublingual cavity (0..1; < 0: unchanged)
   // NASAL agent32: the nasal walls' radiation scale / the nasal HF loss bandwidth from now on; lineNasGeom 1: the
   // connected-speech nasal areas (NAS_*_A_CS, NAS_END_X_CS), 0: the base ones (< 0: unchanged)
   float lineNasRad = -1, lineNasHf = -1, lineNasGeom = -1;
@@ -292,6 +293,9 @@ class Synth {
   void setTiltHz(float hz) { tiltHz_ = hz; }
   // (pajupilli, singing: CHANGES.md 2026-12-14) the folds' layers' coupling x shearX for this voice (LarynxControl::shearX).
   void setFoldShear(float shearX) { foldShear_ = shearX; }
+  // (pajupilli, singing: CHANGES.md 2026-12-18) the per-cycle jitter and shimmer (LARYNX_CYCLE_JITTER, _SHIMMER, the
+  // voice's cycleJitter / cycleShimmer) x these for this voice: a trained singer's cycles vary far less than speech's.
+  void setCycleVariation(float jitterX, float shimmerX) { cycleJitterX_ = jitterX, cycleShimmerX_ = shimmerX; }
   // (pajupilli, singing: CHANGES.md 2026-11-25) What the singer knows of the folds' tension by pitch, so a note
   // starts near its pitch and the controller (the ear) only trims: x[i] multiplies the tension at loHz x 2^(i/12),
   // between the entries by the pitch's logarithm, the end ones beyond. Empty: nothing known (1).
@@ -980,6 +984,7 @@ class Synth {
   float lineTrill_ = 0;   // Event::lineTrill: how far each tap of the trill closes the line's constriction
   float lineTrillAmp_ = 0, lineTrillPhase_ = 0;  // ... its depth now (smoothed) and its own cycle
   bool lineTrillSet_ = false;  // the last token set it (the next one opens it again)
+  bool lineLateralSet_ = false, lineSublingualSet_ = false;
   float kTrillDecay_ = 0, kTrillAttack_ = 0;
 
   // Voicing source state.
@@ -1122,6 +1127,7 @@ class Synth {
   float planPitchVmax_ = -1;  // (setPitchSpeed)
   float exprTilt_ = 0, tiltHz_ = 1200;  // (Expr::tilt, setTiltHz)
   float foldShear_ = 1;  // (setFoldShear)
+  float cycleJitterX_ = 1, cycleShimmerX_ = 1;  // (setCycleVariation)
   float exprOpen_ = 0, exprAdduct_ = 1, exprNeutral_ = 0, exprFront_ = 0, exprTall_ = 0;
   float creakTarget_ = 0, creakNow_ = 0, kCreakFollow_ = 0;  // creaky irregularity
   float liqShelfNow_ = 0, liqShelfTarget_ = 0;  // LIQ agent31: extra source shelf share in an ɹ / l (LIQ_R_SHELF ...)

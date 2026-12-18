@@ -59,6 +59,8 @@ class ReedPipe {
     v_ = v;
     hz_ = hz;
     rng_.reseed(seed);
+    static const long kSkip = long(knob("PJ_ORGAN_NOISE_SKIP", 0));  // (its air alone moved: ReedPipe's as FluePipe's)
+    for (long i = 0; i < kSkip; ++i) rng_.next();
     k_.clear();
     for (int k = 1; int(k_.size()) < v.maxModes; k += v.cylinder ? 2 : 1) {
       if (hz * k > std::min(0.4 * fs, v.rollHz * 1.5)) break;

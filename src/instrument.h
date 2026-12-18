@@ -211,8 +211,9 @@ struct Instrument {
   double head;       // head shortened by (mm, own size): keeps the scale with
                      // an embouchure hole relatively smaller (alto, bass) or
                      // bigger (piccolo) than the flute's
-  double gain;       // output level, as if miked: the bass flute is ~15 dB
-                     // quieter than the flute, the piccolo louder
+  double gain;       // on the model's output, to bring it to the instrument's level as if miked:
+                     // the bass flute's model is the quietest and takes the most (x3), the
+                     // piccolo's the loudest (x0.7); not the instruments' own loudness
   Kind kind = Kind::kFlute;
   const Design* design = nullptr;
   const char* family = "flute";  // the ensemble's label ("flute 2", "sax 1")
@@ -259,7 +260,7 @@ double gmLevelDb(const char* inst);       // -play: its GM program's level again
 double velocityGainDb(const Instrument& inst, int velocity, int key = -1);
 int velocityByDb(int velocity, double db);  // (the velocity db louder on General MIDI's curve, 1..127)
 // (-play) Each key's level against the instrument's others where the SoundFonts have it (dB,
-// src/gmkeys_data.h: tools/gmcompare.py keys --emit). PJ_NOGMKEYS: 0.
+// src/gmkeys_data.h: tools/gmcompare.py keys --emit). PJ_NOGMKEYS=1: none.
 double gmKeyDb(const Instrument& inst, int key);
 // Whether that is a gain on the voice (a voice a note: winds, synths; a
 // one-line bowed string) or, for one voice sounding every key (a piano's,

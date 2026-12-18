@@ -56,7 +56,7 @@ def kw(x,sr=48000):
 from concurrent.futures import ThreadPoolExecutor
 P={'trumpet':(56,54,84),'trombone':(57,40,74),'tuba':(58,28,60),'horn':(60,41,77),
 'soprano-sax':(64,58,87),'alto-sax':(65,50,80),'tenor-sax':(66,45,75),'baritone-sax':(67,38,68),'oboe':(68,58,90),'english-horn':(69,52,81),'bassoon':(70,34,72),'clarinet':(71,50,88),
-'piccolo':(72,74,100),'flute':(73,60,94),'panflute':(75,55,91),'shakuhachi':(77,60,88),'whistle':(78,74,96),'ocarina':(79,72,90),
+'piccolo':(72,74,100),'flute':(73,60,94),'panflute':(75,55,91),'shakuhachi':(77,62,93),'whistle':(78,74,96),'ocarina':(79,69,89),
 # (2026-12-03: each recorder on its own keys, and the winds that took the fallback; a fourth item: the GM
 # instrument the file's program plays, reinstrumented onto this one. "recorder" is the alto's design: its row
 # is written as the alto's below. The old "recorder" row was the soprano's keys under GM 74's name.)

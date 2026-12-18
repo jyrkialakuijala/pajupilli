@@ -49,8 +49,8 @@ class DrumMachineModel : public Tube {
  public:
   explicit DrumMachineModel(const Instrument& inst);
   ~DrumMachineModel() override;
-  // A stroke on a GM key; v: 0 .. 1 (the velocity / 127), up to 1.15 for an accent driven past the full trigger
-  // (DrumMachinePlayer::noteOn, PJ_DM_ACCENT_CURVE). Keys the kit lacks: nothing.
+  // A stroke on a GM key; v: 0 .. 1 (the velocity / 127), over 1 (to 1.15) for an accent driven past the full trigger
+  // (DrumMachinePlayer::noteOn, PJ_DM_ACCENT_TOP, 1.07). Keys the kit lacks: nothing.
   void hit(int key, double v);
   void setKnobs(double decayMul, double tuneMul, double toneMul);
   void seed(unsigned s) override;  // (the noise source, by the voice)

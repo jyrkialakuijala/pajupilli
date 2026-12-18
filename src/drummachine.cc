@@ -107,9 +107,8 @@ inline float softplus(float x) { return x > 20 ? x : float(std::log1p(std::exp(x
 struct Accent {
   float volts, level, full;
   explicit Accent(double v) {
-    // (Over 1: the accent bus driven past the full trigger, up to 1.15 (15.5 V), DrumMachinePlayer::noteOn's
-    // PJ_DM_ACCENT_CURVE for velocities over 104. Held to 1 here until 2026-12-18, which made every velocity
-    // from 117 up the same stroke.)
+    // (Over 1: the accent bus driven past the full trigger, as far as PJ_DM_ACCENT_TOP lets
+    // DrumMachinePlayer::noteOn go (1: not at all).)
     v = std::clamp(v, 0.0, 1.15);
     volts = float(4 + 10 * v);
     full = float(fastPow(std::max(v, 1e-4), 5.0 / 3.0));
@@ -1043,7 +1042,16 @@ void DrumMachinePlayer::noteOn(int midi, int velocity) {
   // above v104 so accented machine hits punch cleanly through the groove; 0 restores linear v / 127.)
   static const bool kAccCurve = knob("PJ_DM_ACCENT_CURVE", 1) > 0;
   double v = velocity / 127.0;
-  if (kAccCurve && velocity >= 105) v = std::min(1.15, v * (1.0 + 0.14 * (velocity - 104) / 23.0));
+  // (The curve reaches 1.14 at velocity 127, and the full trigger, 1, at 117: held to 1 until 2026-12-18, every
+  // velocity from 117 up was one stroke. Now what lies over 0.95 (velocity 113 up) is laid on 0.95 .. PJ_DM_ACCENT_TOP,
+  // so each velocity keeps its own stroke. The top 1.07 by the owner's ear, 2026-12-18 ("mid is ok", between 1 and
+  // 1.14): the accented bars of a groove 0.3 .. 0.9 dB louder than at 1. 1: velocity 127 as loud as before that day,
+  // 113 .. 126 up to 0.5 dB softer. 1.14: the curve as written, velocity 127 about 2 dB louder (3 on the toms).)
+  static const double kAccTop = std::clamp(knob("PJ_DM_ACCENT_TOP", 1.07), 1.0, 1.15);
+  if (kAccCurve && velocity >= 105) {
+    v *= 1.0 + 0.14 * (velocity - 104) / 23.0;
+    if (v > 0.95) v = 0.95 + (v - 0.95) * (kAccTop - 0.95) / (1.14 - 0.95);
+  }
   m_.hit(midi, v);
 }
 

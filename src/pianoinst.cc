@@ -302,6 +302,32 @@ static void midCoreOf(PianoDesign* d) {
   }
 }
 
+// The physics review of 2026-12-18 (GrandPiano.md 14), the concert grand's pairs each heard B better, the owner then asking
+// the same of the bright piano and the upright: the blow 0.1 off the vertical (PJ_PIANO_TILT; 0.4 before, set so high to make
+// an aftersound the locked unisons did not), the unisons 12 x the old spread (PJ_PIANO_MISTUNE: ~1 c in the bass, 0.36 c at
+// the top; 0.08 .. 0.03 c before), each string met a little unevenly (uneven: the grand's is set with its level rows,
+// PJ_PIANO_UNEVEN; the others here, 0.1 mm and +-8 %), and three corrections (PianoDesign::levelOut, glideStiff, gripOff).
+// The honky-tonk keeps its own mistuning and stays as it was.
+static void reviewPhysics(PianoDesign* d, bool uneven) {
+  d->tilt = knob("PJ_PIANO_TILT", 0.1);
+  const double mistune = knob("PJ_PIANO_MISTUNE", 12.0) * detuneAll();
+  d->unisonCents[0] = mistune * 0.08;
+  d->unisonCents[1] = mistune * 0.03;
+  if (uneven) {
+    static const double kUneven = knob("PJ_PIANO_UNEVEN", 1);
+    d->unevenGap = kUneven * knob("PJ_PIANO_UNEVENGAP", 1e-4);
+    d->unevenHard = kUneven * knob("PJ_PIANO_UNEVENHARD", 0.08);
+  }
+  d->levelOut = knob("PJ_PIANO_LEVELOUT", 1) != 0;
+  d->glideStiff = knob("PJ_PIANO_GLIDESTIFF", 1) != 0;
+  d->gripOff = knob("PJ_PIANO_GRIPOFF", 1) != 0;
+  // (the pedal's landing and knock: set 4 dB over their physics by ear (pedalUp 1.6, 2026-11-22) on a board whose lowest
+  // resonances were damped 10-14 x too much; on the board as computed they ring through it more (the grand's landing
+  // -19.7 dB under a chord's peak at 1.6, -26.5 on the old board). 1.3: -21.3, and a slow release still 3.4 dB softer
+  // than a quick one (1.0: -22.7, but the slow release only 2.5 dB softer))
+  d->pedalUp = knob("PJ_PIANO_PEDALUP", 1.3);
+}
+
 static PianoDesign uprightGrandWork(PianoDesign d, bool honky) {
   static const bool kOn = knob("PJ_UP_GRANDWORK", 1) != 0;
   if (!kOn) return d;
@@ -345,6 +371,8 @@ static PianoDesign uprightGrandWork(PianoDesign d, bool honky) {
   // (the honky-tonk's tacks heard as before over the brighter blow: their knock x PJ_HONKY_TACKWORK, 1.15; the attacks'
   // 2-6 kHz +1.2 dB over the tackless, as it was, where at x 1 it fell to +0.5: tools/test.py honky_tonk)
   if (honky) d.tackHard *= knob("PJ_HONKY_TACKWORK", 1.15);
+  // (the review's physics, PJ_UP_REVIEW 1; 0: as before 2026-12-18)
+  if (!honky && knob("PJ_UP_REVIEW", 1) != 0) reviewPhysics(&d, true);
   return d;
 }
 
@@ -365,7 +393,11 @@ static PianoDesign designFor(const Instrument& inst) {
   d.topUp = knob("PJ_PIANO_TOPUP", 1.5);
   d.topF0 = knob("PJ_PIANO_TOPF0", 1.0);
   d.napPack = knob("PJ_PIANO_NAPPACK", 1.0);
-  d.vowelDb = knob("PJ_PIANO_VOWEL", 12);  // (the blow's vowels, y u o a e i: 0 none)
+  // (the blow's vowels, y u o a e i: 0 none; none since 2026-12-18, the owner of the grand's pair: "vowel_b is better"
+  // (2-5 dB less 4-8 kHz with them); the bright piano too unless PJ_BRIGHT_REVIEW=0, then 12 as before)
+  static const bool kBrightReview = knob("PJ_BRIGHT_REVIEW", 1) != 0;  // (the review's physics on the bright piano too; 0: as before)
+  d.vowelDb = knob("PJ_PIANO_VOWEL", bright && !kBrightReview ? 12 : 0);
+  d.softFew = true;  // (the soft blows' few overtones, kept whatever the vowels)
   d.bloom = knob("PJ_PIANO_BLOOM", 1);  // (the bass's partials coming out one after another, as a bell's: 0 none)
   d.hiDecay = knob("PJ_PIANO_HIDECAY", 0.5);  // (the upper partials' sustain, from the mid-bass up: more, shorter)
   seatsOf(&d);
@@ -453,7 +485,7 @@ static PianoDesign designFor(const Instrument& inst) {
     static const double kMidStrike = strikeMidOwn(), kGrade = knob("PJ_PIANO_NAPGRADE", 0);  // (held to PJ_PIANO_STRIKEMIN/MAX)
     static const double kMidMh = knob("PJ_PIANO_MIDMH", kPianoMidMhDefault);
     static const double kMidMhK = fastPow(kMidMh, knob("PJ_PIANO_MIDMHFELT", kPianoMidMhFeltDefault));
-    static const double kUneven = knob("PJ_PIANO_UNEVEN", 0);
+    static const double kUneven = knob("PJ_PIANO_UNEVEN", 1);
     for (int midi = kPianoStrikeLo; midi <= kPianoStrikeHi; ++midi) {
       PianoKey& s = d.key[midi - 21];
       const double share = pianoMidStrikeShare(midi);
@@ -487,6 +519,7 @@ static PianoDesign designFor(const Instrument& inst) {
       d.unevenHard = kUneven * knob("PJ_PIANO_UNEVENHARD", 0.08);
     }
     d.napLayers = int(knob("PJ_PIANO_NAPLAYERS", 6));
+    reviewPhysics(&d, false);
     d.napCentre = knob("PJ_PIANO_NAPCENTRE", 0.5);
   }
   // (the concert grand's felt the hereditary one, PJ_PIANO_RELAXMIX: its share, 0 .. 1; the owner 2026-12-02, after
@@ -520,17 +553,40 @@ static PianoDesign designFor(const Instrument& inst) {
   // loses there and what its unisons and sympathy take is its board's admittance at its bridge point; weaknesses.md
   // bright-piano. Not heard)
   d.bridgeRecip = (bright ? knob("PJ_BRIGHT_RECIP", 1) : knob("PJ_PIANO_RECIP", 1)) != 0;
+  if (bright && kBrightReview) reviewPhysics(&d, true);
   return d;
 }
 
 PianoModel::PianoModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, designFor(inst)) {
+  // (The concert grand's level through the physics review (2026-12-18): its board's lowest resonances as computed, the
+  // reciprocal sympathy, the unisons and no vowels left it 1.3 .. 2.6 LU louder (+1.9 in the mean of three passages,
+  // the bass the most), the pairs heard level-matched: its strings x PJ_PIANO_REVIEW_DB (-1.9) so that it stands in a
+  // mix, and against its own action's knock, where it stood. 0: as they come.)
+  if (std::strcmp(inst.name, "grand-piano") == 0) trim_ = float(std::pow(10.0, knob("PJ_PIANO_REVIEW_DB", -1.9) / 20));
+  // (the upright the same way, +3.9 LU on the review's bass passage: x PJ_UP_REVIEW_DB (-3.9) when PJ_UP_REVIEW is on; the
+  // bright piano came out as loud as before, its bass up as much as its treble down)
+  if (std::strcmp(inst.name, "upright-piano") == 0 && knob("PJ_UP_REVIEW", 1) != 0)
+    trim_ = float(std::pow(10.0, knob("PJ_UP_REVIEW_DB", -3.9) / 20));
+  // (the harpsichord likewise, its board's lowest resonances as computed (+3.4 LU on a test passage): x PJ_HPSI_REVIEW_DB)
+  // (the bright piano as the Yamaha C7 (its 23-key bass bridge, PJ_BRIGHT_C7) came out +4.5 LU on a bass passage, its middle as before (the doubled-piano test): its bass the heavier; x PJ_BRIGHT_C7_DB, 0)
+  if (std::strcmp(inst.name, "bright-piano") == 0 && knob("PJ_BRIGHT_C7", 1) != 0)
+    trim_ = float(std::pow(10.0, knob("PJ_BRIGHT_C7_DB", 0.0) / 20));
+  if (std::strcmp(inst.name, "harpsichord") == 0) trim_ = float(std::pow(10.0, knob("PJ_HPSI_REVIEW_DB", -3.4) / 20));
   // (the dulcimer's courses: only those of its compass ring; the piano's other keys are never computed and
   // do not ring along: PJ_DULCIMER_ALLKEYS=1, all 88 as before)
   if (dulcimer(inst) && !knob("PJ_DULCIMER_ALLKEYS", 0))
     for (int k = 0; k < piano_.keys(); ++k)
       if (k + 21 < inst.lo || k + 21 > inst.hi) piano_.sympathetic(k, false);
   if (std::strncmp(inst.name, "harpsichord", 11) != 0) {
-    const double db[2] = {knob("PJ_PIANO_EQ1_DB", 1.0), knob("PJ_PIANO_EQ2_DB", 1.0)}, hz[2] = {knob("PJ_PIANO_EQ1_HZ", 1000), knob("PJ_PIANO_EQ2_HZ", 3000)};
+    double db[2] = {knob("PJ_PIANO_EQ1_DB", 1.0), knob("PJ_PIANO_EQ2_DB", 1.0)}, hz[2] = {knob("PJ_PIANO_EQ1_HZ", 1000), knob("PJ_PIANO_EQ2_HZ", 3000)};
+    // (The bright piano kept a shade brighter than the grand (the owner, research/bright_grand.md 11) through the physics
+    // review of 2026-12-18, which darkened it against the new grand by 2.5-4 dB: PJ_BRIGHT_LIFT_DB (4.5), half on each shelf, so
+    // the full lift above 3 kHz; only with PJ_BRIGHT_REVIEW on.)
+    if (std::strcmp(inst.name, "bright-piano") == 0 && knob("PJ_BRIGHT_REVIEW", 1) != 0) {
+      const double lift = knob("PJ_BRIGHT_LIFT_DB", 0.0);
+      db[0] += lift / 2;
+      db[1] += lift / 2;
+    }
     for (int k = 0; k < 2; ++k) {
       eqG_[k] = float(std::pow(10.0, db[k] / 20) - 1);
       eqA_[k] = float(1 - std::exp(-2 * M_PI * hz[k] / inst.fs));
@@ -637,9 +693,22 @@ float PianoModel::sample() {
   // (The microphones' pressure, Pa at 0.65 m over the strings: a mezzo-forte
   // middle C peaks near 1 Pa.)
   static const float g = float(knob("PJ_PIANO_GAIN", 1.0 / 6));
-  float y = g * piano_.sample(float(testDp_));  // (tests: a force on the bridge at middle C)
+  // (The sound around the piano pushes its board (2026-12-18, the owner: "so that the singer's voice, if she sings close
+  // to the piano, resonates in the piano and its strings too", more for a loud saxophone, fff singing, a flute's
+  // focused partials): the room's pressure here (its reverberation and the other players' direct sound; between parts,
+  // src/midifile.cc, PJ_PIANO_AIR_R) on the board, x PJ_PIANO_AIR (1: as physics has it roughly; 0: none). The board
+  // feels the difference across it: a long wave reaches its underside round the rim, so a first-order high-pass at
+  // PJ_PIANO_AIR_HZ (120 Hz, a wave twice the path round a grand's rim) stands for that.)
+  static const float kAir = float(knob("PJ_PIANO_AIR", 1.0));
+  static const float kAirA = float(1 - std::exp(-2 * M_PI * knob("PJ_PIANO_AIR_HZ", 120) / fs()));
+  if (kAir != 0 && room_ && roomPos_ < roomN_) {
+    const float p = room_[roomPos_++];
+    airLp_ += kAirA * (p - airLp_);
+    piano_.air(kAir * (p - airLp_));
+  }
+  float y = g * trim_ * piano_.sample(float(testDp_));  // (tests: a force on the bridge at middle C)
   testDp_ = 0;
-  float sd = g * float(outScale()) * piano_.side();
+  float sd = g * trim_ * float(outScale()) * piano_.side();
   // (a mild lift of the highs, the author 2026-11-28: "perhaps piano would benefit from mild eq -- something like
   // adding highs: +1 db above 1 kHz and another +1 db above 3 kHz". Two first-order shelves, PJ_PIANO_EQ1_DB (1) from
   // PJ_PIANO_EQ1_HZ (1000) and PJ_PIANO_EQ2_DB (1) from PJ_PIANO_EQ2_HZ (3000); the pianos, not the harpsichord.)
@@ -742,7 +811,7 @@ float PianoModel::sample() {
   if (!part_.empty()) {
     if (part_[0].size() >= 1 << 15)  // (nobody takes them: played without a room)
       for (auto& p : part_) p.clear();
-    const float gp = g * float(outScale());
+    const float gp = g * trim_ * float(outScale());
     float sum = 0;
     for (int j = 0; j < Piano::kRegions; ++j) {
       // (a band's knock from its front region: the board's regions are 2 x band + 0 at the front)
@@ -1021,7 +1090,7 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   double strikeWant = 0;
   if (grand) {
     static const double kMidStrike = strikeMidOwn(), kGrade = knob("PJ_PIANO_NAPGRADE", 0);  // (held to PJ_PIANO_STRIKEMIN/MAX)
-    static const double kMidMh = knob("PJ_PIANO_MIDMH", kPianoMidMhDefault), kUneven = knob("PJ_PIANO_UNEVEN", 0);
+    static const double kMidMh = knob("PJ_PIANO_MIDMH", kPianoMidMhDefault), kUneven = knob("PJ_PIANO_UNEVEN", 1);
     static const bool kAttackTrim = knob("PJ_PIANO_ATTACKTRIM", 1) != 0;
     const int midi = key + kLowest;
     strikeSrc = strikeNext_ > 0 ? 'n' : gPieceStrike > 0 ? 'p' : 'o';

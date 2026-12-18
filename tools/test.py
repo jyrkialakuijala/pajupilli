@@ -6553,7 +6553,7 @@ def drum_machines():
     """The drum machines (-inst analog-kit, electronic-kit; src/drummachine.cc): every key of each sounds
     and the keys it leaves to the Standard kit are silent; velocity raises the level about as General
     MIDI's curve does; the bass drums fall in pitch (the 808's more when struck harder); the open hat
-    rings longer than the closed, and the closed shuts it; peaks under 1.5 at velocity 127, no DC; no
+    rings longer than the closed, and the closed shuts it; peaks under 2.0 at velocity 127, no DC; no
     blow-up; real time."""
     import numpy as np
     from scipy.io import wavfile
@@ -6594,9 +6594,11 @@ def drum_machines():
         other = [k for k in rest if np.abs(render(inst, f'on {k} 100 wait 0.3')[1]).max() > 0]
         check(f'{inst}: the keys left to the Standard kit are silent', not other,
               f'sounding: {other}' if other else ' '.join(map(str, rest)))
-        check(f'{inst}: velocity 40 to 127 raises the level 12-24 dB', all(12 <= r <= 24 for r, _ in rngs),
+        # (25 dB and a peak of 2.0, were 24 and 1.5: the owner's word, 2026-12-18, with the accent's top the ear chose
+        # (PJ_DM_ACCENT_TOP 1.07: the side stick 24.1 dB, the low tom's click 1.91; LensFixes.md, inst-analog-kit).)
+        check(f'{inst}: velocity 40 to 127 raises the level 12-25 dB', all(12 <= r <= 25 for r, _ in rngs),
               f'{min(rngs)[0]:.1f} (key {min(rngs)[1]}) .. {max(rngs)[0]:.1f} (key {max(rngs)[1]}) dB')
-        check(f'{inst}: peaks under 1.5 at velocity 127', max(peaks)[0] < 1.5, f'largest {max(peaks)[0]:.2f} (key {max(peaks)[1]})')
+        check(f'{inst}: peaks under 2.0 at velocity 127', max(peaks)[0] < 2.0, f'largest {max(peaks)[0]:.2f} (key {max(peaks)[1]})')
         check(f'{inst}: no DC', max(dc) < 1e-3, f'mean/rms at most {max(dc):.1e}')
     # The 808's bass drum: its pitch sighs down from the start, more after a hard trigger.
     fs, soft = render('analog-kit', 'on 36 40 wait 1')
@@ -7213,6 +7215,49 @@ def reed_organ():
     os.remove(wav)
     check('real-time margin (reed-organ: Grand Jeu, an eight-note chord, 32 reeds)', ns < 2500,
           f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
+
+
+def organ_air_speech():
+    """The owner's ear on each stop alone (tools/organ_judge.py; his verdicts in tools/organ_judgements.tsv, 2026-12-17/18):
+    the stops he heard puffing too much were cut by the dB he gave; no flue stop's attack air may stand over theirs once
+    cut (+1 dB), key by key. The manual reeds he heard not speaking short notes do now: every manual reed's short notes
+    within 5 dB of its held tone 15-60 ms in, its first 15 ms no harder than the Principal 8''s on the key (+2 dB; his
+    "too much attack" on the quick 16's at 130 Hz: +1..+2 dB over their held tone). The pedal's reeds (not yet heard on short notes) and the held tones' air are reported (info)."""
+    import csv, io
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import organ_judge
+    verdicts = [r for r in csv.DictReader(io.StringIO(''.join(l for l in open(os.path.join(ROOT, 'tools', 'organ_judgements.tsv'))
+                                                              if not l.startswith('#'))), delimiter='\t')]
+    st = organ_judge.stops()
+    rows = organ_judge.judge('large') + organ_judge.judge('janakkala')
+    if any(r[3] is None for r in rows):
+        check('organ air/speech: every stop sounds alone', False, ' '.join(f'{r[1]}@{r[2]}' for r in rows if r[3] is None))
+        return
+    reed = lambda tok: bool(re.search(r'trompet|trommet|oboe|fagott|cromorne|krumphorn|dulcian|regal|chamade|clairon|schalmey|'
+                                      r'posaun|klarine|trompette', tok))
+    airy = {v['stop'] for v in verdicts if v['verdict'] == 'air'}
+    limit = {}
+    for o, tok, key, air, steady, speak, click in rows:
+        if tok in airy:
+            limit[key] = max(limit.get(key, -99), air)
+    over = [f'{tok}@{key} {air:.1f} > {limit[key] + 1:.1f}' for o, tok, key, air, steady, speak, click in rows
+            if key in limit and st[tok]['div'] != 'Ped' and not reed(tok) and 'celeste' not in tok and air > limit[key] + 1]
+    check('organ air/speech: no flue attack airier than the cut ones (+1 dB)', not over, ', '.join(over) or
+          ' '.join(f'key {k}: {v:.1f} dB' for k, v in sorted(limit.items())))
+    manual = [r for r in rows if reed(r[1]) and st[r[1]]['div'] != 'Ped']
+    slow = [f'{tok}@{key} {speak:.1f}' for o, tok, key, air, steady, speak, click in manual if speak < -5]
+    check('organ air/speech: manual reeds speak short notes (>= -5 dB)', not slow, ', '.join(slow) or
+          f'least {min(r[5] for r in manual):.1f} dB')
+    # (no harder than its organ's Principal 8' on the key, +2 dB: the yardstick he never heard as hard; the measure
+    # moves by ~0.5 dB from a setting to the next. Not the Chamade's: horizontal, on high wind, its tongues thin, its
+    # attack commanding by design)
+    prin = {(o, key): click for o, tok, key, air, steady, speak, click in rows if tok in ('principal8', 'j_hw_principal8')}
+    hard = [f'{tok}@{key} {click:+.1f} > {prin[(o, key)] + 2:+.1f}' for o, tok, key, air, steady, speak, click in manual
+            if click > prin[(o, key)] + 2 and tok != 'chamade8']
+    check('organ air/speech: manual reeds\' attack no harder than the Principal 8\'s (+2 dB)', not hard, ', '.join(hard) or
+          ' '.join(f'{o[0]}{k}: {v:.1f}' for (o, k), v in sorted(prin.items())))
+    ped = [f'{tok}@{key} {speak:.1f}' for o, tok, key, air, steady, speak, click in rows if reed(tok) and st[tok]['div'] == 'Ped' and speak < -5]
+    info('organ air/speech: pedal reeds slow on short notes', ', '.join(ped) or 'none')
 
 
 def organ_stops():
@@ -13441,7 +13486,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

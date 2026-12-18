@@ -34,19 +34,43 @@ LENGTH = 1.70  # the board's length (m): the grand's 2.12 less what the shorter 
 grand_length = pb.speaking_length
 
 
+# The Yamaha C7 (the owner, 2026-12-18: "particularly the bridge design should be changed from Steinway's"): its bass
+# bridge carries A0 .. G2, 23 wound keys (the break G2 / G#2), the long bridge G#2 .. C8; neither bridge on a cantilever,
+# both of laminated maple capped (a bass bridge as tall as its strings need to clear the long bridge's, not the
+# Steinway's 57-66 mm cantilevered one). BRIGHT_C7=0: as before (the Steinway's break at E2 / F2, one section).
+C7 = os.environ.get('BRIGHT_C7', '1') != '0'
+WOUND = 23 if C7 else 20
+GS2 = float(os.environ.get('BRIGHT_C7_GS2', 1.40))   # the lowest plain string, G#2 (m): as src/brightgrand.cc
+
+
 def speaking_length(key):
     """The semi-concert grand's strings (m): as src/brightgrand.cc builds them."""
-    if key <= 20:
+    if key <= WOUND:
         return 1.66 * (1.16 / 1.66) ** ((key - 1) / 19)
     if key >= 52:
         return grand_length(key)
-    return grand_length(key) * 0.76 * (1 / 0.76) ** ((key - 21) / 31)
+    r = GS2 / grand_length(WOUND + 1) if C7 else 0.76
+    return grand_length(key) * r * (1 / r) ** ((key - WOUND - 1) / (51 - WOUND))
+
+
+def bridge_point(key):
+    """Where key 1..88's strings cross their bridge (m): pianoboard.bridge_point's layout with the C7's break."""
+    L = speaking_length(key)
+    if key <= WOUND:
+        return 0.30 + 0.72 * L, 0.26 + (key - 1) * 0.019
+    return max(pb.BRIDGE_MIN, L - min(0.07, 0.45 * L)), 0.22 + (key - WOUND - 1) / (88 - WOUND - 1) * 1.08
 
 
 pb.OUTLINE = [(x if x <= KEEP else KEEP + (x - KEEP) * (LENGTH - KEEP) / (2.12 - KEEP), y) for x, y in pb.OUTLINE]
 pb.speaking_length = speaking_length
 pb.EVEN = float(os.environ.get('BRIGHTGRAND_EVEN', pb.EVEN))
-pb.GRAIN = math.atan2(pb.bridge_point(88)[1] - pb.bridge_point(21)[1], pb.bridge_point(88)[0] - pb.bridge_point(21)[0])
+if C7:
+    pb.bridge_point = bridge_point
+    pb.BRIDGES = (range(1, WOUND + 1), range(WOUND + 1, 89))
+    pb.BRIDGE_SECTION = ((1, 0.034, 0.050), (WOUND, 0.032, 0.046), (WOUND + 1, 0.034, 0.036), (52, 0.030, 0.032),
+                         (88, 0.025, 0.027))
+pb.GRAIN = math.atan2(pb.bridge_point(88)[1] - pb.bridge_point(WOUND + 1)[1],
+                      pb.bridge_point(88)[0] - pb.bridge_point(WOUND + 1)[0])
 
 
 def main():
@@ -55,7 +79,10 @@ def main():
     f = np.concatenate([r['f'], tf])
     phi = np.concatenate([r['phi'], tphi], axis=1)
     vol = np.concatenate([r['patch_vol'], tvol], axis=1)
-    eta = pb.loss_factors(f, r['patch_pos'], vol)
+    # (the air the board loses to: its own motion's, not the made-up level's (pianoboard.py RAD_LOSS_MAKEUP, 0 since
+    # 2026-12-18, the grand's pair heard B better; the owner then asked the same here))
+    lossVol = vol if pb.RAD_LOSS_MAKEUP else np.concatenate([r['patch_raw'], tvol], axis=1)
+    eta = pb.loss_factors(f, r['patch_pos'], lossVol)
     # (as the grand's: the broad ones as broad as the real ones they stand for, the plate's own
     # from 250 Hz up made up to EVEN times broader)
     broad = np.arange(len(f)) >= pb.N_MODES

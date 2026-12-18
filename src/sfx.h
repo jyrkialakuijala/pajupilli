@@ -161,7 +161,7 @@ class Sfx {
     bool on;
   };
   std::vector<Clapper> cl_;
-  std::vector<int> ringing_;
+  std::vector<int> ringing_;  // the clappers whose palms' air rings (or who clap within this block)
   // The shouters (puhuja's tract, singer.h, with its constrictions): each
   // "bra-vo" a score of the lungs, the folds' pitch, the vowel and the lips'
   // and tongue tip's closures.
@@ -172,7 +172,7 @@ class Sfx {
   };
   Shout shout_[3];
   int shoutCtl_ = 0, nextShout_ = 0;
-  Rng shoutRng_{streamSeed(Stream::kSfxShout)};  // (their own: a shout leaves the clapping as it was)  // the clappers whose palms' air rings (or who clap within this block)
+  Rng shoutRng_{streamSeed(Stream::kSfxShout)};  // (their own: a shout leaves the clapping as it was)
   int clapCtl_ = 0;
   // gunshot
   double shotT_ = 1e9, shotT0_ = 0.002, shotP_ = 1, gunLp_ = 0;

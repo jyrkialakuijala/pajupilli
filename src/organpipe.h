@@ -272,6 +272,10 @@ class FluePipe {
       v_.chiffTime *= 1 + 0.5 * v_.chiffVar * u2;
     }
     if (v_.edge > 0 && v_.edgeVar > 0) v_.edge *= std::exp(v_.edgeVar * rng_.uniform());  // (its cut-up and nicks)
+    // (PJ_ORGAN_NOISE_SKIP n: its noise drawn n steps further along its own stream, its build as it was: two
+    // renders differing only in their air, whose difference is the air alone (tools/test.py organ_air_speech))
+    static const long kSkip = long(knob("PJ_ORGAN_NOISE_SKIP", 0));
+    for (long i = 0; i < kSkip; ++i) rng_.next();
     slow_ = v_.slowGain != 0 || v_.slowGrow != 0;
     gsV_ = -1;
     gs_ = 1;

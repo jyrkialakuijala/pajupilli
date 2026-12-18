@@ -218,7 +218,7 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     // (a head voice that closes; under zero a falsetto that lets more air through).
     static const float m2Mass = param("LARYNX_M2_MASS", 0.7f), m2Apart = param("LARYNX_M2_APART", 0.007f), m2Close = param("LARYNX_M2_CLOSE", 0.8f);
     static const float m2Depth = param("LARYNX_M2_DEPTH", 0.7f), m2Shear = param("LARYNX_M2_SHEAR", 1.0f), m2Coll = param("LARYNX_M2_COLL", 2.0f);
-    static const float sqShear = param("LARYNX_SQ_SHEAR", 0.35f), sqColl = param("LARYNX_SQ_COLL", 0.5f), sqApart = param("LARYNX_SQ_APART", 0.001f);
+    static const float sqShear = param("LARYNX_SQ_SHEAR", 0.45f), sqColl = param("LARYNX_SQ_COLL", 0.5f), sqApart = param("LARYNX_SQ_APART", 0.001f);
     const float th = std::clamp(c.thin, 0.0f, 1.0f), sq = std::clamp(c.squeeze, -1.5f, 1.2f), sqW = sq * (1.0f - 0.5f * th);
     in.mass *= std::pow(m2Mass, th);
     in.shear = std::pow(m2Shear, th) * std::pow(sqShear, sqW);
@@ -229,8 +229,9 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   if (c.shearX != 1.0f) in.shear *= c.shearX;  // (pajupilli, singing: LarynxControl::shearX, the singers' stiffer coupling)
   // (pajupilli, singing: after STRING_SHEAR dropped 6.508 -> 2.0, LARYNX_SQ_SHEAR=0.35 at forte squeeze
   // pulled total shear down to ~0.88..1.02, below string.cc's ~1.0 stall cliff, stalling baritone A3..F4 at f.
-  // Flooring singing in.shear at LARYNX_SHEAR_MIN (0.62 -> total shear >= 1.24) prevents forte fold collapse
-  // while leaving baritone D3 ff (sq~0.60, in.shear~0.66) unclipped for registers_yodel; zero effect on speech.)
+  // Flooring singing in.shear at LARYNX_SHEAR_MIN (0.62 -> total shear >= 1.24) prevents forte fold collapse;
+  // zero effect on speech. 2026-12-18: LARYNX_SQ_SHEAR 0.35 -> 0.45 (above, CHANGES.md): with it the floor acts only
+  // over a squeeze of about 0.9 on the thick fold, a safety rather than the cure.)
   if (c.thin != 0.0f || c.squeeze != 0.0f) {
     static const float kShearMin = param("LARYNX_SHEAR_MIN", 0.62f);
     if (kShearMin > 0.0f && in.shear < kShearMin) in.shear = kShearMin;

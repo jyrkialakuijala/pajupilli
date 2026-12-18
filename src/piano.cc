@@ -91,7 +91,14 @@ PianoDesign grandDesign() {
       // Owner listening feedback: full bass hammer weight at A0 (11.9 g), tapering linearly to
       // PJ_PIANO_MH_TRIM (1.0 g) lighter at C8 (4.5 g before treble scaling; 0: prior).
       static const double kMhTrim = knob("PJ_PIANO_MH_TRIM", 1.0);
-      const double trim = kMhTrim * (key - 1) / 87.0;
+      // (The high register given its weight back: the owner the same day, "they sound a bit powerless now on some
+      // tracks". PJ_PIANO_MH_BACK 1: the trim fades out from PJ_PIANO_MH_BACKFROM (MIDI 72, C5) to none at
+      // PJ_PIANO_MH_BACKTOP (84, C6) and up; 0: as above. Every piano built on this design. The pair heard B better,
+      // 2026-12-18: on since.)
+      static const double kBack = knob("PJ_PIANO_MH_BACK", 1), kBackFrom = knob("PJ_PIANO_MH_BACKFROM", 72),
+                          kBackTop = knob("PJ_PIANO_MH_BACKTOP", 84);
+      const double back = kBack * std::clamp((key + 20 - kBackFrom) / std::max(kBackTop - kBackFrom, 1.0), 0.0, 1.0);
+      const double trim = kMhTrim * (key - 1) / 87.0 * (1 - back);
       s.mh = std::max(1.5e-3, 1e-3 * (w * kSw - trim)) + (key <= 20 ? kWoundMh : 0.0);
     }
     static const double pk[] = {1, 16, 40, 76, 88}, hp[] = {2.2, 2.3, 2.5, 3.0, 3.1};
@@ -529,6 +536,27 @@ void Piano::build() {
       }
     }
   }
+  // (PJ_PIANO_FELTLOG=1, a diagnostic: each key's hammer as a law of force against compression, felt and nap in a row,
+  // the nap at the design's packing (a moderate blow): its effective exponent dln F / dln d at 2, 10 and 40 N a string,
+  // and the compression there (mm). The measured felts' exponents lie at about 2 .. 4.)
+  if (knob("PJ_PIANO_FELTLOG", 0) != 0 && nKeys_ == 88) {
+    std::fprintf(stderr, "key  midi  felt p      p_eff at 2 N  10 N  40 N    d (mm) at 2 N  10 N  40 N\n");
+    for (int k = 0; k < kKeys; ++k) {
+      const double K = sc[k].K, pp = sc[k].p, nap = sc[k].nap, nK = sc[k].napK, pack = d_.napPack > 0 ? d_.napPack : 0;
+      const double nD = nap * pack, nF = nK * nap * pack, c = nK * nap;
+      double pe[3], dd[3];
+      const double Fs[3] = {2, 10, 40};
+      for (int i = 0; i < 3; ++i) {
+        const double F = Fs[i], dm = std::pow(F / K, 1 / pp);
+        const double dn = nap <= 0 ? 0 : pack > 0 ? nD * (1 - std::exp(-F / nF)) : nap * F / (F + c);
+        const double sn = nap <= 0 ? 0 : pack > 0 ? nD / nF * std::exp(-F / nF) : nap * c / ((F + c) * (F + c));
+        dd[i] = dn + dm;
+        pe[i] = dd[i] / (F * sn + dm / pp);
+      }
+      std::fprintf(stderr, "%3d  %4d  %6.2f      %6.2f  %5.2f  %5.2f        %6.3f %5.3f %5.3f\n", k + 1, k + 21, pp, pe[0], pe[1], pe[2],
+                   1e3 * dd[0], 1e3 * dd[1], 1e3 * dd[2]);
+    }
+  }
   // How many modes each string has: in whole registers of 16.
   const double top = d_.top, topTreble = std::min(0.45 * fs_, d_.topTreble);
   int count[PianoDesign::kMaxKeys];
@@ -694,6 +722,16 @@ void Piano::build() {
   for (int q = 0; q < kDPts; ++q) { dsh_[q] = take(total_); dshw_[q] = take(total_); dkp_[q] = take(total_); }
   bx_ = take(kB); bv_ = take(kB); bcs_ = take(kB); bsn_ = take(kB); bf_ = take(kB); ba_ = take(kB); binv_ = take(kB);
   bacc_ = take(kB);
+  bxP_ = take(kB); bvP_ = take(kB); bfP_ = take(kB); baP_ = take(kB);
+  // (PJ_PIANO_LEVELOUT: the keys' levels (lenGain: the long strings' length, the voicer's levelDb) taken out of the
+  // strings' exchange with the board, where they made it one-sided (key i drove key j's strings by lenGain_i /
+  // lenGain_j: the bass the treble's up to 9.7 dB too much, the treble the bass's as much too little), and put on
+  // what is heard alone: a second board, the same resonances, driven by each key's push x its level, is the one the
+  // microphones hear; the strings meet the first, driven by their push as it is. A key's own sound, its sustain and
+  // its unison's locking are as before; only what passes between keys changes. 0: one board, as before.)
+  twoBoards_ = false;
+  if (d_.levelOut)
+    for (int k = 0; k < kKeys; ++k) twoBoards_ = twoBoards_ || key_[k].lenGain != 1;
   phi_ = take(size_t(kB) * kKeys);
   pvol_ = take(size_t(kB) * kP);
   ring_ = take(size_t(kP) * kRing);
@@ -856,7 +894,11 @@ void Piano::build() {
       sn_[m] = float(g * std::sin(wdt));
       cs1_[m] = float(g * std::cos(wdt * sideTune));
       sn1_[m] = float(g * std::sin(wdt * sideTune));
-      wdt_[m] = float(wdt); cs0_[m] = cs_[m]; sn0_[m] = sn_[m]; cs10_[m] = cs1_[m]; sn10_[m] = sn1_[m];
+      // (the pitch's rise at a loud blow moves the tension's share of a partial's frequency only: f_n^2 = n^2 f0^2
+      // (1 + B n^2), f0^2 ~ T, f0^2 B ~ E I, so df_n / f_n = (dT / 2T) / (1 + B n^2), a stiff high partial rising less
+      // (C4's 30th 20 % less). PJ_PIANO_GLIDESTIFF 1; 0: every partial by the same ratio, as before.)
+      wdt_[m] = float(d_.glideStiff ? wdt / (1 + Bf * n * n) : wdt);
+      cs0_[m] = cs_[m]; sn0_[m] = sn_[m]; cs10_[m] = cs1_[m]; sn10_[m] = sn1_[m];
       const double sign = n % 2 ? 1 : -1;  // (-1)^(n+1)
       in_[m] = float(-2 * sign / (n * M_PI) * w * (d_.bridgeRecip ? 1.0 : d_.bridgeIn * fastPow(d_.bridgeBass, std::clamp((72 - (st.key + 21)) / 24.0, 0.0, 1.0))));
       nw_[m] = float(n / w);
@@ -1081,6 +1123,13 @@ void Piano::build() {
   // (The board's data: [patch][resonance], this board's count of each.)
   for (int p = 0; p < kP; ++p)
     std::memcpy(pvol_ + size_t(p) * kB, d_.board.patchVol + size_t(p) * d_.board.n, sizeof(float) * kB);
+  // (A pressure p on the board, even over it, pushes resonance m by p times its volume, the sum of the patches': the
+  // same numbers that make its sound, by reciprocity. (The lowest resonances' volumes are made up to full radiation
+  // for the microphones, tools/pianoboard.py: here a little too much push under ~120 Hz, under the high-pass the
+  // case's open underside makes, PianoModel.))
+  airV_.assign(size_t(kB), 0.0f);
+  for (int p = 0; p < kP; ++p)
+    for (int m = 0; m < kB; ++m) airV_[size_t(m)] += pvol_[size_t(p) * kB + m];
   // The microphones. Each patch is a small source in a wall: its sound
   // arrives after its distance, weaker by it (rho / 2 pi r times the air's
   // acceleration), and by the microphone's pattern at its angle.
@@ -1324,6 +1373,9 @@ void Piano::reset() {
   std::memset(bx_, 0, sizeof(float) * kB);
   std::memset(bv_, 0, sizeof(float) * kB);
   std::memset(ba_, 0, sizeof(float) * kB);
+  std::memset(bxP_, 0, sizeof(float) * kB);
+  std::memset(bvP_, 0, sizeof(float) * kB);
+  std::memset(baP_, 0, sizeof(float) * kB);
   if (!outFull_.empty()) std::memcpy(out_, outFull_.data(), sizeof(float) * total_);
   if (!cs0_.empty()) {
     std::memcpy(cs_, cs0_.data(), sizeof(float) * total_); std::memcpy(sn_, sn0_.data(), sizeof(float) * total_);
@@ -1870,7 +1922,7 @@ void Piano::strike(int key, double speed) {
     }
     k.napPack = float(unaNap * d_.napPack * std::exp((1 - a1) * std::log(kSoft) + hardTerm + brill));
   }
-  if (d_.vowelDb > 0 && speed > 0)
+  if ((d_.vowelDb > 0 || d_.softFew) && speed > 0)
     for (int j = 0; j < k.ns; ++j) blowVowel(speed, d_.vowelDb, k.f1, k.B, str_[k.s0 + j].n, key + 21, vw_ + str_[k.s0 + j].off);
   if (d_.keyKnock > 0 && speed > 0) knock(d_.keyKnock * speed, d_.keyKnockTime, key);
   wake();
@@ -2540,7 +2592,7 @@ static inline void swing(int n, float e, float e1, float dy0, float dy1, const f
                          const float* __restrict out, const float* __restrict dm, float* __restrict x0,
                          float* __restrict v0, float* __restrict x1, float* __restrict v1,
                          const float* __restrict c0, const float* __restrict s0, const float* __restrict c1,
-                         const float* __restrict s1, float* sum0p, float* sum1p) {
+                         const float* __restrict s1, float* sum0p, float* sum1p, float kGripOut) {
   // (n: a whole number of 16s: the modes past a string's top are padding at rest, all their
   // numbers 0, so every pass is a whole vector and nothing is left over at the end)
   // (every array here is a string's place in Piano::mem_, 64-byte aligned: Piano::build() checks it. A merged key's
@@ -2559,14 +2611,18 @@ static inline void swing(int n, float e, float e1, float dy0, float dy1, const f
   float sum0 = 0, sum1 = 0;
   if (e > 0 || e1 > 0) {
     // (e: the damper's grip on the up-and-down swing, e1 on the sideways one)
+    // (The bridge feels the string's tension at its end, the turn's change of speed; the felt's grip is a force at
+    // the damper, taken by the damper's head, not the bridge: PJ_PIANO_GRIPOFF 1. 0: the grip's change of speed
+    // passed to the bridge too, as before -- in quadrature, ~10 % of the fundamental's push at A0, 2 % at C4.)
     for (int i = 0; i < n; ++i) {
       const float g = 1 - e * (1 - dm[i]), g1 = 1 - e1 * (1 - dm[i]);
       const float xa = x0[i] + in[i] * dy0, xb = x1[i] + in[i] * dy1;
-      const float va = g * (v0[i] * c0[i] - xa * s0[i]), vb = g1 * (v1[i] * c1[i] - xb * s1[i]);
+      const float ra = v0[i] * c0[i] - xa * s0[i], rb = v1[i] * c1[i] - xb * s1[i];
+      const float va = g * ra, vb = g1 * rb;
       x0[i] = g * (xa * c0[i] + v0[i] * s0[i]);
       x1[i] = g1 * (xb * c1[i] + v1[i] * s1[i]);
-      sum0 += out[i] * (va - v0[i]);
-      sum1 += out[i] * (vb - v1[i]);
+      sum0 += out[i] * (ra - v0[i] + kGripOut * (va - ra));
+      sum1 += out[i] * (rb - v1[i] + kGripOut * (vb - rb));
       v0[i] = va;
       v1[i] = vb;
     }
@@ -2610,7 +2666,9 @@ float Piano::sample(float testForce) {
   PJ_KERNEL_TIME("Piano::sample");
   if (boardStale_) boardNow();
   if (asleep_) {
-    if (testForce == 0) {
+    // (the air wakes it when it could be heard through it: over ~0.02 Pa, 60 dB at the board)
+    if (testForce == 0 && std::fabs(airP_) <= 0.02f) {
+      airP_ = 0;
       if (keepRegions_) std::fill(region_, region_ + kRegions, 0.0f);
       return 0;
     }
@@ -2627,6 +2685,7 @@ float Piano::sample(float testForce) {
     if (d_.glide > 0) glideStep(k);
   }
   std::memset(bf_, 0, sizeof(float) * kB);
+  if (twoBoards_) std::memset(bfP_, 0, sizeof(float) * kB);
   float pick = 0, bodyIn = 0;  // (bodyIn: what the strings give the board, PJ_BODY_OUT)
   // The keys four at a time: how far the bridge moved under each in the last sample (four
   // independent sums over the board's modes), their strings, their push on the board (its force
@@ -2635,8 +2694,8 @@ float Piano::sample(float testForce) {
     const int g = std::min(4, nActive_ - a0);
     const float* ph[4];
     for (int u = 0; u < 4; ++u) ph[u] = phi_ + size_t(activeKeys_[a0 + std::min(u, g - 1)]) * kB;
-    float acc[4], F4[4] = {0, 0, 0, 0};
-    dot4(ph, ba_, kB, acc);
+    float acc[4], F4[4] = {0, 0, 0, 0}, F4P[4] = {0, 0, 0, 0};
+    dot4(ph, twoBoards_ ? baP_ : ba_, kB, acc);
     for (int u = 0; u < g; ++u) {
       const int ki = activeKeys_[a0 + u];
       Key& k = key_[ki];
@@ -2688,7 +2747,7 @@ float Piano::sample(float testForce) {
       const float e = e1 >= 0 ? (k.damperDown ? (k.lin ? (1 + k.grip) * (1 - k.carry) : std::min(1.0f, k.grip * k.engage)) : 0.0f) : k.engage;
       if (e1 < 0) e1 = e;
       // (The longer singing is the free strings': under the damper they lose to the bridge as before.)
-      const float dy = k.acc * k.invLenGain * (k.damperDown ? (k.softStep > 0 ? 1 + k.engage * (k.inBack - 1) : k.inBack) : k.fresh ? 1.0f : k.symBack) * (k.own ? 1.0f : k.symDrive) * k.symNow;
+      const float dy = k.acc * (twoBoards_ ? 1.0f : k.invLenGain) * (k.damperDown ? (k.softStep > 0 ? 1 + k.engage * (k.inBack - 1) : k.inBack) : k.fresh ? 1.0f : k.symBack) * (k.own ? 1.0f : k.symDrive) * k.symNow;
       float F = 0, Fp = 0;
       for (int j = 0; j < k.ns; ++j) {
         const Str& s = str_[k.s0 + j];
@@ -2698,7 +2757,7 @@ float Piano::sample(float testForce) {
         const size_t o = s.off;
         if (s.use == 0) continue;  // (PJ_PIANO_DOZE: all of it left out, or computed as the key's first; nothing stretches it)
         swing(s.use, e, e1, dy, kSide * dy, in_ + o, (k.merged ? mOut_ : out_) + o, damp_ + o, x_[0] + o, v_[0] + o, x_[1] + o,
-              v_[1] + o, cs_ + o, sn_ + o, cs1_ + o, sn1_ + o, &sum0, &sum1);
+              v_[1] + o, cs_ + o, sn_ + o, cs1_ + o, sn1_ + o, &sum0, &sum1, d_.gripOff ? 0.0f : 1.0f);
         F -= sum0 + kSide * sum1;
         if (pickup_) Fp -= sum0 + pickSide_ * sum1;
         if (s.longLeft > 0) {
@@ -2708,11 +2767,14 @@ float Piano::sample(float testForce) {
         }
       }
       pick += d_.pickupGain[ki] * Fp;
-      F4[u] = F * k.lenGain * k.symNow + (k.rearN ? rearStep(k, F) : 0.0f);
+      const float rear = k.rearN ? rearStep(k, F) : 0.0f;
+      F4[u] = F * k.lenGain * k.symNow + rear;
+      F4P[u] = F * k.symNow + rear;
       bodyIn += F4[u];
       if (ki == dumpKey_) std::fwrite(&F4[u], sizeof(float), 1, dump_);
     }
     axpy4(bf_, ph, F4, kB);
+    if (twoBoards_) axpy4(bfP_, ph, F4P, kB);
   }
   if (knocks_ > 0) {  // (the knocks in the case, at the rim)
     float f = 0;
@@ -2722,6 +2784,8 @@ float Piano::sample(float testForce) {
       if (q.at >= 0) {  // (a key's: at its own bridge point)
         const float* ph = phi_ + size_t(q.at) * kB;
         for (int m = 0; m < kB; ++m) bf_[m] += ph[m] * fq;
+        if (twoBoards_)
+          for (int m = 0; m < kB; ++m) bfP_[m] += ph[m] * fq;
       } else {
         f += fq;
       }
@@ -2730,10 +2794,21 @@ float Piano::sample(float testForce) {
     const float* tp = trapPhi_.data();
     if (f != 0)
       for (int m = 0; m < kB; ++m) bf_[m] += tp[m] * f;
+    if (f != 0 && twoBoards_)
+      for (int m = 0; m < kB; ++m) bfP_[m] += tp[m] * f;
   }
+  if (airP_ != 0 && kB) {  // (the air's push, PianoModel's PJ_PIANO_AIR)
+    const float a = airP_ * dt_;
+    for (int m = 0; m < kB; ++m) bf_[m] += airV_[size_t(m)] * a;
+    if (twoBoards_)
+      for (int m = 0; m < kB; ++m) bfP_[m] += airV_[size_t(m)] * a;
+  }
+  airP_ = 0;
   if (testForce != 0 && kB) {  // (tests: a force at middle C's bridge point)
     const float* ph = phi_ + size_t(39) * kB;
     for (int m = 0; m < kB; ++m) bf_[m] += ph[m] * testForce * dt_;
+    if (twoBoards_)
+      for (int m = 0; m < kB; ++m) bfP_[m] += ph[m] * testForce * dt_;
     bodyIn += testForce * dt_;  // (PJ_BODY_OUT: the test's force is the strings' signal)
   }
   // The soundboard's resonances.
@@ -2748,6 +2823,15 @@ float Piano::sample(float testForce) {
     bv_[m] = vn;
     bacc_[m] = a;
   }
+  if (twoBoards_)  // (the board the strings meet: PJ_PIANO_LEVELOUT)
+    for (int m = 0; m < kB; ++m) {
+      const float vv = bvP_[m] + bfP_[m];
+      const float xn = bxP_[m] * bcs_[m] + vv * bsn_[m];
+      const float vn = vv * bcs_[m] - bxP_[m] * bsn_[m];
+      baP_[m] = (xn - bxP_[m]) * binv_[m];
+      bxP_[m] = xn;
+      bvP_[m] = vn;
+    }
   // (How far the bridge moved under each sounding key: taken at the next sample's start.)
   // The air each patch of the board moves, and what of it reaches the two
   // microphones now.
@@ -2878,7 +2962,7 @@ float Piano::sample(float testForce) {
     if (doze_ > 0) dozeTick();
     if (changed) census();
     float board = 0;
-    for (int m = 0; m < kB; ++m) board += bx_[m] * bx_[m] + bv_[m] * bv_[m];
+    for (int m = 0; m < kB; ++m) board += bx_[m] * bx_[m] + bv_[m] * bv_[m] + bxP_[m] * bxP_[m] + bvP_[m] * bvP_[m];
     if (!hammers && !landing_ && !knocks_ && loud < 1e-13f && board < 1e-16f && (quiet_ = wasQuiet + 1) > 2) {  // (and the air has carried the last of it)
       for (int d = 0; d < 2; ++d) {
         std::memset(x_[d], 0, sizeof(float) * total_);
@@ -2887,6 +2971,9 @@ float Piano::sample(float testForce) {
       std::memset(bx_, 0, sizeof(float) * kB);
       std::memset(bv_, 0, sizeof(float) * kB);
       std::memset(ba_, 0, sizeof(float) * kB);
+      std::memset(bxP_, 0, sizeof(float) * kB);
+      std::memset(bvP_, 0, sizeof(float) * kB);
+      std::memset(baP_, 0, sizeof(float) * kB);
       for (Key& k : key_) k.acc = 0;
       std::memset(ring_, 0, sizeof(float) * kP * kRing);
       asleep_ = true;

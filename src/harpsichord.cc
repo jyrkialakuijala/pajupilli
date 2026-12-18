@@ -1,4 +1,9 @@
 #include "harpsichord.h"
+
+#include <atomic>
+#include <cctype>
+#include <initializer_list>
+#include <string>
 #include "director.h"
 
 #include <algorithm>
@@ -40,6 +45,12 @@ PianoDesign harpsichordDesign() {
   PianoDesign des = grand;
   des.name = "harpsichord";
   des.pedalNoise = 0;  // (a jack's cloth is no piano damper; no pedal)
+  // (The grand's physics review of 2026-12-18 (GrandPiano.md 14), where it holds for a harpsichord: the jacks' cloth grips
+  // the string, not the bridge (gripOff), and the pitch's rise at a strong pluck spares the stiffness share (glideStiff,
+  // small on thin wire). Its board's lowest resonances are damped as computed (tools/harpsichordboard.py). Not here: the
+  // keys' levels (none set: the sympathy was reciprocal already), the hammer's tilt and vowels, the unisons (its choirs
+  // are tuned as registers). PJ_HPSI_REVIEW=0: the two as before.)
+  if (knob("PJ_HPSI_REVIEW", 1) != 0) des.gripOff = des.glideStiff = true;
   des.keys = kChoirs * kKeys;
   // Its own boards (tools/harpsichordboard.py): the main board under the 8' and 4' bridges, the
   // 16' its own strip by the bentside, each string on its own bridge. PJ_HPSI_GRANDBOARD=1: the
@@ -219,6 +230,29 @@ PianoDesign harpsichordDesign() {
   return des;
 }
 
+namespace {
+std::atomic<int> gHpsiStyle{0};
+}  // namespace
+
+void setHarpsichordStyle(int style) { gHpsiStyle = style; }
+
+int harpsichordStyleOf(const std::string& composer, const std::string& title) {
+  std::string s = composer + " " + title;
+  for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+  const auto has = [&](std::initializer_list<const char*> w) {
+    for (const char* x : w)
+      if (s.find(x) != std::string::npos) return true;
+    return false;
+  };
+  if (has({"couperin", "rameau", "anglebert", "chambonni", "royer", "duphly", "forqueray", "balbastre", "marchand",
+           "clerambault", "cl\xc3\xa9rambault", "daquin", "le roux", "jacquet", "armand-louis", "dandrieu", "ordre"}))
+    return 1;
+  if (has({"scarlatti", "frescobaldi", "pasquini", "galuppi", "marcello", "durante", "soler", "seixas", "byrd", "bull",
+           "gibbons", "farnaby", "sweelinck", "zipoli", "rossi", "merula", "storace", "picchi", "fitzwilliam"}))
+    return 2;
+  return 0;
+}
+
 HarpsichordPlayer::HarpsichordPlayer(PianoModel& m) : Performer(m), m_(m) {
   const char* name = m.instrument().name;
   if (!std::strcmp(name, "harpsichord-8")) on_[1] = false;
@@ -240,6 +274,13 @@ HarpsichordPlayer::HarpsichordPlayer(PianoModel& m) : Performer(m), m_(m) {
       if (*p) ++p;
     }
   }
+  // (The registration plan (the owner, 2026-12-18, of a large concert harpsichord: "the player designs a registration
+  // plan before playing ... terraced", by the style, the texture, the structure): PJ_HPSI_PLAN, on unless the stops or
+  // the coupler are given (PJ_HPSI_STOPS, PJ_HPSI_COUPLE) or the back 8' alone is asked for (harpsichord-8). Every row
+  // is then at hand, its strings computed (the plan draws them by the terraces: noteOn).)
+  plan_ = knob("PJ_HPSI_PLAN", 1) != 0 && !std::getenv("PJ_HPSI_STOPS") && !std::getenv("PJ_HPSI_COUPLE") &&
+          std::strcmp(name, "harpsichord-8") != 0;
+  if (plan_) std::fill(on_, on_ + kChoirs, true);
   // (the rows switched off: their dampers taken as holding, their strings left out of the
   // sympathetic ringing, not computed. PJ_HPSI_OFFROWS 1: ringing along, as before.)
   static const bool kOffRows = knob("PJ_HPSI_OFFROWS", 0) != 0;
@@ -273,6 +314,7 @@ void HarpsichordPlayer::noteOn(int midi, int velocity) {
   // Explicit manual coupler (PJ_HPSI_COUPLE: auto, 1 coupled always, 0 uncoupled upper solo) and
   // buff/lute stop (PJ_HPSI_BUFF: auto, 0 off, 1/front, back, both; OrchestraReview Keyboards #12).
   static const bool kManuals = knob("PJ_HPSI_MANUALS", 1) > 0;
+  static const float kTutti = float(knob("PJ_HPSI_TUTTI", 0.72));
   static const int kCouple = [] {
     const char* s = std::getenv("PJ_HPSI_COUPLE");
     if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
@@ -295,18 +337,66 @@ void HarpsichordPlayer::noteOn(int midi, int velocity) {
   // 0: never)
   static const double kBuffLevel = knob("PJ_HPSI_BUFF_LEVEL", 0.3);
   bool buffNow = false;
-  if (kCouple == 0 && on_[1]) {
+  lastManual_ = 0;
+  if (plan_) {
+    // The plan (PJ_HPSI_PLAN, above), by the director's terraces, which hold through a phrase (its stops change between
+    // phrases, at a new terrace, not within one):
+    //   - an echo, a quiet episode (level under 0.46): the upper manual's nasal 8' alone, the buff in the quietest;
+    //   - the middle: the hands apart (harpsichordHands), the melody's on the upper's nasal 8', the accompaniment's on
+    //     the lower's warm 8'; one line, or hands not told apart: the two 8's coupled (Italian: the warm 8' alone);
+    //   - the tutti (PJ_HPSI_TUTTI, 0.72): the lower coupled, 8' 8' 4' (German), 8' 8' (French: no 4', no 16'), 8' 4'
+    //     (Italian); the German its 16' at the climaxes (from PJ_HPSI_16AT, 0.85), unless the bass runs (4 notes a
+    //     second or more over the last 2 s: the 16' would rumble).
+    static const float k16At = float(knob("PJ_HPSI_16AT", 0.85));
+    const int style = gHpsiStyle;
+    const float L = cued_ ? cue_.v[kCueLevel] : 0.5f;
+    if (n < 19 || hand_ == 0) {  // (a bass note: under C3, or the accompaniment's hand)
+      bassRate_ = bassRate_ * std::exp(-(clock_ - bassT_) / 2.0) + 0.5;
+      bassT_ = clock_;
+    }
+    if (std::fabs(L - planL_) > 0.02f) {
+      planL_ = L;
+      plan16_ = style == 0 && L >= k16At && bassRate_ * std::exp(-(clock_ - bassT_) / 2.0) < 4.0;
+    }
+    std::fill(use, use + kChoirs, false);
+    if (L < 0.46f) {
+      use[1] = true;
+      lastManual_ = 1;
+      buffNow = kBuffMode < 0 && L < kBuffLevel;
+    } else if (L < kTutti) {
+      if (hand_ >= 0) use[hand_ == 1 ? 1 : 0] = true, lastManual_ = hand_ == 1 ? 1 : 0;
+      else if (style == 2) use[0] = true;
+      else use[0] = use[1] = true;
+    } else {
+      use[0] = true;
+      use[1] = style != 2;
+      use[2] = style != 1;
+      use[3] = plan16_;
+    }
+  } else if (kCouple == 0 && on_[1]) {
     std::fill(use, use + kChoirs, false);
     use[1] = true;
+    lastManual_ = 1;
   } else if (kCouple != 1 && kManuals && cued_ && on_[0] && on_[1] && cue_.v[kCueLevel] < 0.46f) {
     std::fill(use, use + kChoirs, false);
     use[1] = true;
     buffNow = kBuffMode < 0 && cue_.v[kCueLevel] < kBuffLevel;
+    lastManual_ = 1;
+  } else if (kCouple != 1 && kManuals && hand_ >= 0 && on_[0] && on_[1] && !(cued_ && cue_.v[kCueLevel] >= kTutti)) {
+    // (Melody and accompaniment, the hands apart (the owner, 2026-12-18): the melody's hand on the upper manual, its
+    // front 8' (nearer the nut on this double: the nasal solo voice), the accompaniment's on the lower uncoupled, its
+    // back 8' alone (with the coupler in it would be the two 8's against the melody's one); the forte tutti (the
+    // director's level from PJ_HPSI_TUTTI, 0.72) both hands on the lower coupled, the echoes both on the upper, above.)
+    std::fill(use, use + kChoirs, false);
+    use[hand_ == 1 ? 1 : 0] = true;
+    lastManual_ = hand_ == 1 ? 1 : 0;
   }
   // Per-stroke quill micro-variation (PJ_HPSI_QUILLVAR=1, OrchestraReview Keyboards p.1817):
   // real plectra vary slightly in release speed (+-4 %) and inter-row stagger (+-0.18 ms) from
   // stroke to stroke instead of repeating bit-identically (0: bit-identical as before).
   static const double kQuillVar = knob("PJ_HPSI_QUILLVAR", 1.0);
+  rows_[n] = 0;
+  for (int c = 0; c < kChoirs; ++c) rows_[n] += use[c];
   int row = 0;
   for (int i = 0; i < kChoirs; ++i) {
     const int c = order[i];
@@ -326,9 +416,9 @@ void HarpsichordPlayer::noteOff(int midi) {
   down_[n] = false;
   // The jacks fall back: every choir's damper for this key lands (those of
   // the rows that are off never left).
-  int choirs = 0;
+  int choirs = plan_ ? rows_[n] : 0;  // (the plan: the rows this key plucked)
   for (int c = 0; c < kChoirs; ++c) {
-    if (on_[c]) ++choirs;
+    if (on_[c] && !plan_) ++choirs;
     m_.piano().damperHeight(c * kKeys + n, 0);  // (a buffed pluck's felt back to resting)
     m_.piano().damper(c * kKeys + n, true);
   }
@@ -349,6 +439,7 @@ void HarpsichordPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    clock_ += m / fs_;
     for (size_t j = 0; j < due_.size();) {
       if ((due_[j].in -= m / fs_) <= 0) {
         // (a buffed row: its damper stays on the strings, the felt resting lightly, PJ_HPSI_BUFF_H of its weight

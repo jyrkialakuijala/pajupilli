@@ -46,6 +46,11 @@ void keysVideoBegin(const std::string& title, const std::string& composer, bool 
 // Tonewheel's lower), 3 the Positiv. rings: the strings ring on under the sustain pedal (a piano). staff: a score's
 // staff (1 the right hand, 2 the left; 0 not known).
 void keysVideoNoteOn(double t, int ch, int raw, int key, int vel, int track, int role, bool rings, int staff = 0);
+// A channel played on a harpsichord: when most of the keys drawn are its, the keyboard is a harpsichord's, the naturals
+// dark and the sharps light (the owner, 2026-12-18).
+void keysVideoHarpsichord(int ch);
+// The last key's manual on a two-manual harpsichord (0 lower, 1 upper): after its keysVideoNoteOn.
+void keysVideoManual(int ch, int raw, int manual);
 // A church organ's key (src/organ.h): div its division (0 Hauptwerk, 1 Swell, 2 Positiv, 3 Pedal), key as played
 // (folded into the manual, the Pedal's octave raised). Its notes make the video a console.
 void keysVideoOrganNote(double t, int ch, int raw, int key, int vel, int track, int div);

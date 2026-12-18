@@ -1597,19 +1597,28 @@ void OrganModel::addRank(int stop) {
       // Trechterregal "a bit too slow". In the Toccata's 62 ms notes the Trompete 8' stood 6-9 dB under its held
       // note 15-60 ms in, the 16' 7-12, the Oboe 4-6, the Principal 8' 0-3. The tongue grew from rest slowly: its
       // pallet opening over 20 ms, its foot filling over 4 more, its swing damped at Q 20, so the wind's step gave it
-      // little kick. A pallet x PJ_REED_SPEAK_PALLET (0.3), the foot in PJ_REED_SPEAK_FOOT s (0.001), the tongue at
-      // Q PJ_REED_SPEAK_TQ (60; Q 10 slower still, 40 between): the Trompete 8''s short notes -0.6..-2.8 dB, as the
-      // Principal's, its held tone's 2-6 kHz within 0.7 dB. Not the pedal's (the Posaune its own pallet and groove).
+      // little kick. Its boot filled in the action's pallet time x PJ_REED_SPEAK_PALLET (0.15; 0.3: the Trompete 8'
+      // 1-2 dB slower), the foot in PJ_REED_SPEAK_FOOT s (0.001), the tongue at Q PJ_REED_SPEAK_TQ (60; Q 10 slower
+      // still, 100 no quicker): short notes 15-60 ms in, against the held note, the Trompete 8' -3..-4 dB, the 16'
+      // -1.5..-3, Janakkala's Trommet 16' -2.5..-4, Dulcian 16' -3.5..-5.5, the Oboe -1..-3, the Krumphorn
+      // -3..-8 (its cylinder slower); held tones' 2-6 kHz within ~1 dB. Not the pedal's (the Posaune its own
+      // pallet and groove).
       // PJ_REED_SPEAK=0: as before)
       static const bool kSpeak = knob("PJ_REED_SPEAK", 1) != 0;
       const double tqBefore = rv.tongueQ;
+      // (the boot's and the foot's times x (440 Hz / f)^PJ_REED_SPEAK_EXP (1; 0.5: the 16's at 130 Hz over their held
+      // tone in their first 15 ms, +1..+2 dB, tools/test.py organ_air_speech), at least 1, at most 4: a rise short against a treble
+      // pipe's period was a step against a bass one's, its first 5 ms a click (the Trompete 16': -7 dB of its held
+      // tone, before -30): "janakkala_j_hw_trommet8_B_speak.wav is ok at high register, but too much attack in low",
+      // "trompete have too much attack now"; the Oboe's x 2 throughout ("oboe8 has too much attack"))
+      const double speakSlow = std::clamp(fastPow(knob("PJ_REED_SPEAK_REF", 440) / hz, knob("PJ_REED_SPEAK_EXP", 1.0)), 1.0, 4.0) * (st.fam == kOboe ? knob("PJ_REED_SPEAK_OBOE", 2) : 1.0);
       if (kSpeak && !pedal) {
-        rv.footRise = knob("PJ_REED_SPEAK_FOOT", 0.001);
+        rv.footRise = std::min(rv.footRise, knob("PJ_REED_SPEAK_FOOT", 0.001) * speakSlow);
         rv.tongueQ = knob("PJ_REED_SPEAK_TQ", 60);
       }
       pp.p.r.setup(fs, hz, rv, streamSeed(Stream::kOrganReedPipe, uint32_t(stop), uint32_t(m)));
       // (the pallet's time is the action's, per key; its wind reaches a reed's boot x this)
-      if (kSpeak && !pedal) pp.p.r.setValveScale(knob("PJ_REED_SPEAK_PALLET", 0.3));
+      if (kSpeak && !pedal) pp.p.r.setValveScale(std::min(1.0, knob("PJ_REED_SPEAK_PALLET", 0.15) * speakSlow));
       // (every reed's release as the Posaune's in kind (Organ.md "The release puff"): its turbulence
       // follows the foot's pressure down as p^PJ_REED_RELNOISE and not back up, so the gap the stopped
       // tongue leaves open does not hiss; its tongue damped as the pallet closes, PJ_REED_RELDAMP x its
@@ -1660,12 +1669,20 @@ void OrganModel::addRank(int stop) {
       // huffing"; then "janakkala-flot4 puffs 2.5 db too much", "janakkala rohrflot4 puffs 2db too much". Their puff, the onset's turbulence until the tone locks, x the table's dB; PJ_ORGAN_STOP_PUFF=0:
       // as before)
       {
-        struct StopPuff { const char* token; double db; };
-        static const StopPuff kStopPuff[] = {{"fluteharm8", -4}, {"octave4", -4}, {"rohrflote8", -4}, {"j_hw_flot4", -2.5}, {"j_rp_rohrflot4", -2}};
+        // (from: the key the cut starts at, full an octave above; 0: the whole compass. "quinte223 puffing too
+        // much in higher register, I'd like -4 db there", "blockflote4 ... -3 db there": from middle C, full from C5)
+        struct StopPuff { const char* token; double db; int from; };
+        static const StopPuff kStopPuff[] = {{"fluteharm8", -4, 0}, {"octave4", -4, 0},      {"rohrflote8", -4, 0},
+                                             {"j_hw_flot4", -2.5, 0}, {"j_rp_rohrflot4", -2, 0}, {"quinte223", -4, 60},
+                                             {"blockflote4", -3, 60},
+                                             // (found by the judge, tools/test.py organ_air_speech, not yet heard: over the cut
+                                             // stops' air at C5 and C6 by 1-4 dB)
+                                             {"gedacktflote4", -5, 60}, {"j_bw_gedacktflot4", -2, 60}};
         static const bool kOn = knob("PJ_ORGAN_STOP_PUFF", 1) != 0;
         if (kOn)
           for (const StopPuff& sp : kStopPuff)
-            if (std::strcmp(st.token, sp.token) == 0) v.puff *= fastPow(10.0, sp.db / 20);
+            if (std::strcmp(st.token, sp.token) == 0)
+              v.puff *= fastPow(10.0, sp.db * (sp.from > 0 ? std::clamp((m - sp.from) / 12.0, 0.0, 1.0) : 1.0) / 20);
       }
       if (pedal) {  // (the pedal's pipes in their towers, behind walls: their breath and puff dark and softer)
         v.noiseLp = knob("PJ_PEDAL_NOISELP", 800);

@@ -30,6 +30,8 @@
 // buff and lute stops and the pedal instrument of the plan.)
 #pragma once
 
+#include <string>
+
 #include <vector>
 
 #include "performer.h"
@@ -40,6 +42,10 @@
 namespace pajupilli {
 
 bool harpsichord(const Instrument& inst);  // -inst harpsichord, harpsichord-8, harpsichord-full
+// The registration plan's style (HarpsichordPlayer, PJ_HPSI_PLAN): 0 German / orchestral (the default: this instrument's
+// own), 1 French, 2 Italian / intimate; by the composer (and the title), harpsichordStyleOf; set once a piece.
+int harpsichordStyleOf(const std::string& composer, const std::string& title);
+void setHarpsichordStyle(int style);
 PianoDesign harpsichordDesign();
 
 // The player. The registers: `harpsichord` 8' + 8' (General MIDI's), `-8` the
@@ -57,9 +63,21 @@ class HarpsichordPlayer : public Performer {
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
   void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kHpsiQuill, s)); }
+  // The manual the last key was played on: 0 the lower (the 8's coupled, the forte), 1 the upper (the front 8' alone,
+  // the echoes); for -out_mp4's two manuals.
+  int lastManual() const { return lastManual_; }
+  // The next key's hand (src/midifile.cc harpsichordHands): 1 the melody's, 0 the accompaniment's, -1 one line.
+  void setHand(int h) { hand_ = h; }
 
  private:
-  bool buff_[kChoirs] = {};  // (a row with the buff (lute) stop on: its felt resting on the strings by the nut)
+  bool buff_[kChoirs] = {};
+  int lastManual_ = 0, hand_ = -1;
+  // (the registration plan, PJ_HPSI_PLAN: on; its last terrace level, its 16' at it; the bass's onsets a second, a
+  // leaky count over 2 s; the clock)
+  bool plan_ = false, plan16_ = false;
+  int rows_[kKeys] = {};  // (the rows each key plucked last: its jacks' return ticks)
+  float planL_ = -1;
+  double bassRate_ = 0, bassT_ = 0, clock_ = 0;  // (a row with the buff (lute) stop on: its felt resting on the strings by the nut)
   int keyOf(int midi) const;
   PianoModel& m_;
   Rng rng_{streamSeed(Stream::kHpsiQuill, 0)};

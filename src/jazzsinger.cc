@@ -277,6 +277,14 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   // D5 flat, 48-83 c at 2.5, 182 c at 3.
   static const float kFoldShearX = float(knobD("PJ_SINGER_FOLD_SHEAR_X", 1.25)), kFoldShearCt = float(knobD("PJ_SINGER_FOLD_SHEAR_CT", 1));
   s.setFoldShear(!std::strcmp(vt.name, "countertenor") ? kFoldShearCt : kFoldShearX);
+  // The cycles' own variation (2026-12-18): puhuja's per-cycle shimmer, a 2.8 % step of the lung pressure at every
+  // closure (LARYNX_CYCLE_SHIMMER, fitted to speech; a woman's voice has none), is taken up by a man's folds under D3
+  // into 3 to 7 % jitter from one cycle to the next, a rough, cracking low voice (the low singers' notes over 3 %: 51
+  // of 144 in a sweep of all voices at pp and f; with it off 9, at a quarter 20). A trained singer's cycles vary far
+  // less than speech's. PJ_SINGER_SHIMMER_X: the singers' shimmer x this; PJ_SINGER_JITTER_X the same for the
+  // tension's per-cycle jitter (1: as puhuja has them).
+  static const float kShimmerX = float(knobD("PJ_SINGER_SHIMMER_X", 0.25)), kJitterX = float(knobD("PJ_SINGER_JITTER_X", 1));
+  s.setCycleVariation(kJitterX, kShimmerX);
   // The closure plain (2026-11-29, the author: the thickening "would allow to adjust heuristics related to the
   // waveform shape that have been built into the vocal cord dynamics ... or remove or simplify some of those"):
   // four of the speech model's helpers at the closure are left out for every singer (Synth::setPlainClosure).

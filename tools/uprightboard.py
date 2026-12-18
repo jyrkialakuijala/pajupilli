@@ -72,7 +72,10 @@ def main():
     f = np.concatenate([r['f'], tf])
     phi = np.concatenate([r['phi'], tphi], axis=1)
     vol = np.concatenate([r['patch_vol'], tvol], axis=1)
-    eta = pb.loss_factors(f, r['patch_pos'], vol)
+    # (the air the board loses to: its own motion's, not the made-up level's (pianoboard.py RAD_LOSS_MAKEUP, 0 since
+    # 2026-12-18, the grand's pair heard B better; the owner then asked the same here))
+    lossVol = vol if pb.RAD_LOSS_MAKEUP else np.concatenate([r['patch_raw'], tvol], axis=1)
+    eta = pb.loss_factors(f, r['patch_pos'], lossVol)
     broad = np.arange(len(f)) >= pb.N_MODES
     widen = np.where(broad, np.maximum(pb.TAIL_ETA / eta, 1.0),
                      1.0 + (pb.EVEN - 1.0) * np.clip(np.log(np.maximum(f, 1.0) / 250.0) / np.log(4.0), 0.0, 1.0))

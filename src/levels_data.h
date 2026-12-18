@@ -3,7 +3,7 @@
 // so) and some of them lie beyond that bound (cymbals, hi-hat, dulcimer, music box, harpsichords, guitars: up to
 // +31.8 dB). Emitting the file again would lose the hand rows: merge, do not overwrite.
 // An instrument without a row plays at 0 dB (levelTrimByName, src/instruments.cc): the electric grand, vibraphone,
-// steel drums, taiko, sitar, banjo, shamisen, koto and kalimba have none (lens review 2026-12-17, LensFixes.md: not
+// steel drums, taiko, sitar, banjo, shamisen, koto, kalimba, strings, slow-strings, tremolo-strings, pizzicato-strings and orchestra-hit have none (lens review 2026-12-17, LensFixes.md: not
 // added, their file levels in src/gmlevels_data.h were measured as they are).
 #pragma once
 namespace pajupilli {

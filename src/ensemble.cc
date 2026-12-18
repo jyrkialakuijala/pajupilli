@@ -1176,6 +1176,13 @@ void Ensemble::retune() {
   }
 }
 
+bool Ensemble::wantsOutside() const {
+  if (!rooms_[0] && !rooms_[1] && !rooms_[2]) return false;  // (played without a room: no air to share)
+  for (const auto& s : f_)
+    if (s.v && std::strcmp(s.v->instrument().family, "piano") == 0) return true;
+  return false;
+}
+
 void Ensemble::render(float* left, float* right, int n) {
   CompassScope compassScope(&compass_);  // (a key a player takes up later, a stroke's hold)
   if (choir_) { choirRender(left, right, n); return; }
@@ -1482,6 +1489,13 @@ void Ensemble::block(float* left, float* right, int n) {
     }
     for (int i = 0; i < nf; ++i)
       for (int j = 0; j < n; ++j) at[i][j] *= roomFb_;
+    if (outPos_ < outside_.size()) {  // (the other parts' sound, at the pianos only: addOutside)
+      const int m = int(std::min<size_t>(size_t(n), outside_.size() - outPos_));
+      for (int i = 0; i < nf; ++i)
+        if (std::strcmp(f_[i].v->instrument().family, "piano") == 0)
+          for (int j = 0; j < m; ++j) at[i][j] += outside_[outPos_ + size_t(j)];
+      outPos_ += size_t(n);
+    }
     for (int j = 0; j < n; ++j) { left[j] *= k; right[j] *= k; }
     for (int i : go)
       if (f_[i].v->ownEarly()) {  // (through its room's microphones, as the room's own early sound)

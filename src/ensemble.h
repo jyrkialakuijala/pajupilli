@@ -392,7 +392,10 @@ class Ensemble {
   double sectionTrimDb(int key);
   int sectionTrim(int key, int velocity);
   void sectionTrimOff(int key);
-  const RoomSpec* choirRoom_ = nullptr;
+  // (the choir's room kept by value: setChoirRole builds the choir again after -play's parts are made, when the
+  // part's own seated RoomSpec is gone. Until 2026-12-18 a pointer to it: freed stack read at the rebuild.)
+  RoomSpec choirRoomSpec_{};
+  bool choirHasRoom_ = false;
   void choirAssign();
   void choirTune();  // (the chord tuned by the spectra: src/choir.cc)
   // (a file's choir parts as one choir: src/choir.cc joinChoir)
@@ -416,6 +419,10 @@ class Ensemble {
   // (near: a microphone close to that place, blended in: its direct and early sound x this at the
   // listener, the reverberation it raises in the room as it was)
   // (slot2: a second place sharing the sound half and half with the first: between two seats, where no seat is)
+  // The other parts' sound at this part's pianos (Pa, src/midifile.cc): the next render's n samples, added to the room's
+  // pressure each piano hears (PianoModel: on its board). wantsOutside: it has a piano to push.
+  void addOutside(const float* p, int n) { outside_.assign(p, p + n); outPos_ = 0; }
+  bool wantsOutside() const;
   void setFeed(int slot, std::function<void(float*, int)> f, float near = 1, int slot2 = -1) {
     feedSlot_ = slot; feed_ = std::move(f); feedNear_ = near; feedSlot2_ = slot2;
   }
@@ -534,6 +541,8 @@ class Ensemble {
   std::vector<int> roomSlots_[3];
   bool room_ = false;  // in rooms at all (not dry)
   static int reverbChannel(const Instrument& in);
+  std::vector<float> outside_;
+  size_t outPos_ = 0;
   float roomFb_ = std::getenv("PJ_ROOMFB") ? float(std::atof(std::getenv("PJ_ROOMFB"))) : 1.0f;  // room into the bores
   std::vector<float> srcBuf_;  // physical pressures for the room
   std::vector<float> partBuf_;  // ... the sources' parts at their places (Tube::parts)

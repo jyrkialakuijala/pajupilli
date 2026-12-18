@@ -123,6 +123,8 @@ class PianoModel : public Tube {
   float breathSample();
   Rng footRng_{streamSeed(Stream::kPianoFootVoice)};  // (seed(): by the voice)
   float actGain_ = 0, hallAct_ = 1, blendAct_ = 1;
+  float trim_ = 1;
+  float airLp_ = 0;  // (the air's pressure under the high-pass of the case's open underside: its low-passed part)  // (the concert grand's strings x this: its level kept through the physics review of 2026-12-18)
   double hallShare_ = 0;
   // The top keys' hammer tick: the hard felt on a short, thin string, a faint hiss of high,
   // inharmonic overtones gone in a few ms (above ~4 kHz; from D6, fully from E7).

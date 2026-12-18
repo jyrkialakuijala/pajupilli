@@ -355,6 +355,27 @@ A change with no entry here is a mistake.
   `PUHUJA_PARAMS='PHYS_UPGRADE 0'`); and finnic_singing's Finlandia vibrato 13.8 -> 6.2 cents (asks > 12), which
   moves so on any perturbation (one knob by 1e-6 does it), not a specific change. The singers' practised tables and
   the 2026-12-18 `LARYNX_SQ_SHEAR` 0.45 were set with `STRING_SHEAR` 2.0. Not yet heard on a song.
+- One more, 2026-12-18 evening (the author: "copy ~/puhuja's more recent changes into pajupilli, and the other way
+  around if applicable"): upstream's `99c9751` ("Add anatomically missing vocal tract and sinonasal structures", on
+  puhuja's local main, after `a965c89`), replayed as a patch on line.cc, line.h, puhuja.cc and puhuja.h: the
+  laryngeal ventricle and false folds (`LINE_VENTRICLE`, the false folds' constriction by Expr::grit), the sphenoid
+  and frontal sinuses (`LINE_SPHENOID`), the nasal valve (`LINE_NASAL_VALVE`), the nose's bony wall
+  (`LINE_NASAL_WALL_RIGID`), the lateral pocket of l and the sublingual cavity of r (`LINE_LATERAL_POCKET`,
+  `LINE_SUBLINGUAL`, Event::lineLateral / lineSublingual), the teeth's obstacle and the nose's turbulence
+  (`LINE_TEETH_OBSTACLE`, `LINE_NASAL_NOISE`); all on with `PHYS_UPGRADE`, as upstream. Two hunks of puhuja.cc
+  did not apply (the forwarding of an event after a plosive, where the copy also forwards `vqcs`) and were ported by
+  hand; the lines changed are then upstream's count in each file (173, 16, 28, 2). Built, no warning in src/puhuja.
+  The singer groups (lead_singer, sing_line, singer_styles, singer_chest, singers_together, voice_oohs, singer_turn,
+  finnic_singing, iberian_lyrics): the three failures of the entry above remain (the lead singer's velocity 30 line
+  -11.2 dB and its G4 -332 c, the baritone's chest -19.0 dB at the fundamental, Finlandia's vibrato 9.2 c), and they
+  are that entry's, not this commit's: with the eight new knobs at 0 in the environment the same checks read
+  -11.3 dB and -327 c, and -18.6 dB; with `PHYS_UPGRADE=0` lead_singer and singer_chest pass. Motivation as before:
+  the author wants upstream's speech model under the singers. Not heard on a song. The other way: the copy's singing
+  interfaces that upstream lacked (setFoldShear and LarynxControl::shearX, `LARYNX_SHEAR_MIN`, `LARYNX_SQ_SHEAR`
+  0.45, setCycleVariation, setSungVowelEdges, Keyframe::sung with `SUNG_ONSET_FIX` and `SUNG_F0_MONOTONE`) were
+  ported onto puhuja's branch `from-pajupilli-2026-12-18` (worktree /home/jyrki/puhuja-from-pajupilli, from
+  `99c9751`), uncommitted there; speech with them is cmp-identical to `99c9751` on five English sentences (three in
+  the male voice, two in the female) and one Italian.
 - Singing-only `LARYNX_SHEAR_MIN` floor (`0.62`, `src/puhuja/larynx.cc`, 2026-12-17): after upstream lowered
   `STRING_SHEAR` from `6.508` to `2.0` (`2.5` for singers via `PJ_SINGER_FOLD_SHEAR_X=1.25`), `LARYNX_SQ_SHEAR=0.35`
   multiplied forte-singing (`f`, `squeeze ~ 0.85..1.0`) shear down to `~0.88..1.02`, below `string.cc`'s `~1.0`
@@ -1318,6 +1339,30 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   (OrchestraReviewFixes.md batch 29 #15). Listening on long sung notes pending.
 - For puhuja: a knob pair plus a `Keyframe` flag; would go in natively as part of the sung-note support
   (`setSungVowelEdges`'s territory).
+
+### 2026-12-18: the singers' per-cycle shimmer (Synth::setCycleVariation) and the squeeze's coupling (LARYNX_SQ_SHEAR 0.45)
+- Motivation: cracks and squeaks in the singers after the puhuja syncs of 2026-12-16/17 (the author). Measured on
+  the lead singer alone (PJ_SINGER_DUMP): (1) the low men's voices rough: puhuja's per-cycle shimmer, a step of the
+  lung pressure at every closure of 2.8 % (LARYNX_CYCLE_SHIMMER 0.028, fitted to speech; the female voice's
+  LARYNX_CYCLE_SHIMMER_F 0, none) is taken up by the folds under D3 into 3 to 7 % jitter from one cycle to the next
+  (a bass's E2 5.1 %, its C#3 1.4 %; a trained voice under 1 %): in a sweep of all eight voices at pp and f on
+  la/lee/loo, 51 of the profondo's, bass's and baritone's 144 notes over 3 %, 7 unstable; the upper voices clean.
+  Present at the 2026-12-14 build as well. (2) the squeak: the baritone's D4 "wie" at forte in the Winterreise
+  passaggio test fell out of its colliding oscillation at the w into a near sine 200 cents sharp, 30 dB under the
+  note, for 350 ms (the thick fold's coupling at a forte squeeze, x 0.35 per unit, too weak since STRING_SHEAR 2);
+  LARYNX_SHEAR_MIN 0.62 (2026-12-17) shortened it, not gone.
+- Change: puhuja.h `Synth::setCycleVariation(jitterX, shimmerX)` scales LarynxControl::cycleJitter / cycleShimmer
+  for one voice (puhuja.cc, where lc.cycleJitter / lc.cycleShimmer are set). Speech: unchanged (1, 1). The lead
+  singer calls it with PJ_SINGER_JITTER_X 1, PJ_SINGER_SHIMMER_X 0.25 (jazzsinger.cc). larynx.cc LARYNX_SQ_SHEAR
+  0.35 -> 0.45 (the squeeze is singing only: speech unchanged); LARYNX_SHEAR_MIN kept as a safety.
+- Judged by: the sweep (tools-free, scratch): rough notes 51 -> 14, unstable 7 -> 3, the men's jitter under D3
+  2.9-4.2 % -> 1.4-2.3 %, women unchanged; the shimmer x 0 / 0.1 / 0.25 / 0.5 / 1: 9 / 13 / 20 / 22 / 51 rough.
+  The D4 squeak: 350 ms (as it was), 180 ms (shimmer alone), 50 ms, the w itself (with LARYNX_SQ_SHEAR 0.45).
+  registers_yodel's closed share pp -> ff 0.38 -> 0.40 before, 0.38 -> 0.44 now (the check asks +0.07). Gute Nacht's
+  first 40 bars: pitch flips 9 -> 5. Listening pairs listen/1218/. Not yet heard. The practised tables (intonation,
+  dynamics) predate 2026-12-16 and miss by up to 260 c on the baritone's soft D4 (PJ_SINGER_INTONE_PROBE): to be
+  practised again on this voice.
+- For puhuja: a per-voice variation scale (a singing mode, or the voice preset's cycleShimmer for a trained voice).
 
 ## The form of an entry
 

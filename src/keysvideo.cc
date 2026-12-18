@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "knob.h"
+#include <set>
 #include "bassplan.h"
 #include "organ.h"
 #include "rng.h"
@@ -37,6 +38,7 @@ struct KNote {
   int hand = 0;        // the colour: 0 right hand / main manual, 1 left hand / Pedal, 2 Swell, 3 Positiv
   double tailEnd = 0;  // its ring under the pedal ends (s; <= off: none)
   int organDiv = -1;   // a church organ's division (0 Hauptwerk, 1 Swell, 2 Positiv, 3 Pedal; -1: not the organ's)
+  int manual = 0;      // a two-manual harpsichord's: 0 the lower, 1 the upper
 };
 struct KPedal { double t; int ch; float depth; };
 
@@ -45,6 +47,7 @@ std::atomic<bool> gOn{false};
 std::vector<KNote> gNotes;
 std::vector<KPedal> gPedal;
 std::map<int, size_t> gOpen;  // ch * 128 + raw -> its note
+std::set<int> gHarpsichordCh;  // (keysVideoHarpsichord)
 std::vector<std::pair<double, std::string>> gReg;  // the organ's registrations, as drawn
 std::vector<std::pair<double, float>> gSwell;      // ... its swell box's opening
 struct SungPoint { double t; float midi, db; };
@@ -68,6 +71,17 @@ bool gScore = false;
 }  // namespace
 
 void keysVideoEnable(bool on) { gOn = on; }
+
+void keysVideoManual(int ch, int raw, int manual) {
+  std::lock_guard<std::mutex> lock(gMutex);
+  const auto it = gOpen.find(ch * 128 + raw);
+  if (it != gOpen.end() && it->second < gNotes.size()) gNotes[it->second].manual = manual;
+}
+
+void keysVideoHarpsichord(int ch) {
+  std::lock_guard<std::mutex> lock(gMutex);
+  gHarpsichordCh.insert(ch);
+}
 bool keysVideoEnabled() { return gOn; }
 
 void keysVideoBegin(const std::string& title, const std::string& composer, bool score) {
@@ -582,6 +596,8 @@ struct Scene {
   std::map<int, std::vector<KPedal>> pedal;  // the keyboard channels'
   double fall = 3.2;
   bool glowOn = true, hasPedal = false;
+  bool harpsichord = false;  // (a harpsichord's keyboard: the naturals dark, the sharps light)
+  bool twoManuals = false;   // (... and its two manuals, the upper behind: every harpsichord here is a double)
   std::vector<float> background;  // the paper, the guides
   // The church organ's console (src/keysvideo.h): three manuals (0 III, 1 II, 2 I) and the pedalboard, the stop
   // buttons above the notes, lit while drawn.
@@ -628,7 +644,8 @@ float lampAt(const std::vector<std::pair<double, double>>& on, double t) {
 // A keyboard's keys from top to bottom, their depth and tint (src/keysvideo.h's "keys going down").
 void drawKeyboard(Canvas& cv, const Scene& s, int top, int bottom, int blackH, const float* depth, const Rgb* tint) {
   const Layout& L = s.L;
-  const Rgb gap = scale(s.th->black, 0.9f);
+  // (a harpsichord's dark naturals parted by a lighter gap, as the light key wood shows between them)
+  const Rgb gap = s.harpsichord ? mix(s.th->black, s.th->white, 0.45f) : scale(s.th->black, 0.9f);
   cv.rect(L.left - 3, float(top), L.right + 3, float(bottom) + 2, gap, 1.0f);
   const float lip = std::min(5.0f, 0.06f * (bottom - top));
   for (int k = L.lo; k <= L.hi; ++k) {
@@ -637,7 +654,7 @@ void drawKeyboard(Canvas& cv, const Scene& s, int top, int bottom, int blackH, c
     const float x0 = L.x0[k] + 0.5f, x1 = L.x1[k] - 0.5f;
     // (the key down: its front a little higher, the gap under it shows; tinted by its hand, more near the back)
     const float front = float(bottom) - 3.5f * d;
-    Rgb c = s.th->white;
+    Rgb c = s.harpsichord ? s.th->black : s.th->white;
     if (d > 0) c = mix(c, tint[k], 0.55f * d);
     cv.rect(x0, float(top), x1, front - lip, c, 1.0f);
     if (d > 0) cv.rect(x0, float(top), x1, front - lip, tint[k], 0.38f * d, 0.05f * d);
@@ -651,7 +668,7 @@ void drawKeyboard(Canvas& cv, const Scene& s, int top, int bottom, int blackH, c
     if (!isBlack(k)) continue;
     const float d = depth[k];
     const float x0 = L.x0[k], x1 = L.x1[k];
-    Rgb c = s.th->black;
+    Rgb c = s.harpsichord ? s.th->white : s.th->black;
     if (d > 0) c = mix(c, tint[k], 0.70f * d);
     const float end = float(top + blackH) - 2.0f * d;
     const float bevel = (0.13f - 0.08f * d) * blackH;  // (its front face: shorter as it goes down)
@@ -1315,7 +1332,7 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
     for (auto it = first; it != s.notes.end() && it->on < t + s.fall; ++it) {
       const KNote& n = *it;
       if (n.key < L.lo || n.key > L.hi) continue;
-      const int row = s.console ? consoleRow(n) : 0;
+      const int row = s.console ? consoleRow(n) : s.twoManuals ? (n.manual == 1 ? 0 : 1) : 0;
       const Rgb hand = s.th->hand[n.hand];
       const float v = float(n.vel) / 127.0f;
       // (the tonal depth: a soft note's colour leans to the paper)
@@ -1376,7 +1393,12 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
   }
   // The keyboard; the console's manuals, top to bottom (each under the one above's overhang), the pedalboard.
   const int top = L.kbTop, bottom = L.kbBottom;
-  if (!s.console) {
+  if (!s.console && s.twoManuals) {  // (the upper manual first, behind; the lower under its overhang)
+    const int mid = (top + bottom) / 2;
+    const int bh = int(0.63f * float(mid - top));
+    drawKeyboard(cv, s, top, mid, bh, depth[0], tint[0]);
+    drawKeyboard(cv, s, mid, bottom, bh, depth[1], tint[1]);
+  } else if (!s.console) {
     drawKeyboard(cv, s, top, bottom, L.blackH, depth[0], tint[0]);
   } else {
     for (int m = 0; m < 3; ++m) drawKeyboard(cv, s, s.manTop[m], s.manBottom[m], s.manBlackH, depth[m], tint[m]);
@@ -1439,6 +1461,10 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   {
     std::lock_guard<std::mutex> lock(gMutex);
     s.notes = gNotes;
+    size_t hn = 0;
+    for (const KNote& n : s.notes) hn += gHarpsichordCh.count(n.ch);
+    s.harpsichord = !s.notes.empty() && 2 * hn > s.notes.size() && knob("PJ_NOTES_HARPSICHORD", 1) != 0;
+    s.twoManuals = s.harpsichord && knob("PJ_NOTES_TWOMANUALS", 1) != 0;
     title = gTitle, composer = gComposer, score = gScore;
     for (const KPedal& p : gPedal) s.pedal[p.ch].push_back(p);
     s.swell = gSwell;
@@ -1673,6 +1699,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     const int whiteH = int(std::clamp(4.2f * ww, 80.0f, hasWords ? 110.0f : 132.0f));
     L.kbBottom = hasWords ? std::min(700, wordsTop - 34) : bandH ? L.H - 12 - bandH : L.H - 42;
     L.kbTop = L.kbBottom - (bandH ? std::min(whiteH, 96) : whiteH);
+    if (s.twoManuals) L.kbTop = L.kbBottom - int(1.5f * float(L.kbBottom - L.kbTop));  // (two manuals, each 3/4 as deep)
     if (bandH) L.blackH = int(0.63f * (L.kbBottom - L.kbTop));
     if (!bandH) L.blackH = int(0.63f * whiteH);
     L.line = L.kbTop - 5;

@@ -174,7 +174,7 @@ const HoleDef kBassClarinetHoles[] = {
 };
 const Design kBassClarinetDesign = {kBassClarinetBore, 9, kBassClarinetHoles, 19, kClarinetNotes, 7.46, 1191.60, false, nullptr, 0, {0.015, 0.00055, 6.5e+06, 1500, 0.36, 0.00024, 0, 0, 1500, 2000, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Oboe, Bb3..F6 (D6..F6 voiced, 2026-12-13)
+// Oboe, Bb3..F6 (D6..F6 voiced, 2026-12-13; C#6 too since 2026-12-18)
 // A narrow cone and a double reed; octave vents for the second register,
 // the third register by search among vented fingerings. The reed: the lips
 // damp it well (1/Q 0.9), and its blades meet from the sides over the last
@@ -235,6 +235,9 @@ const NoteInfo kOboeNotes[] = {
     // (C#6: both octave vents open and the C5 hole closed, passive in tune. The C#5 fingering with the upper
     // vent, oxoooxoxooxoxoxoo, +13 c passive, had its first resonance at 636 Hz as strong: the reed
     // fell to it, D#5 20 c flat, from every key and velocity.)
+    // (Voiced since 2026-12-18, ReedParams::voiceFrom 85: unvoiced it spoke 1100 c low at every velocity, tongued and
+    // slurred, tools/reedcheck.py oboe 83 87 6 of 44 starts off; voiced 0 of 44. The English horn's written C#6 has
+    // its own fingering and stays unvoiced, voiceFrom 86.)
     {"oooxoxoxooxoxoxoo", 2},  // 85 C#6 (+0 c passive)
     // (D6..F6, 2026-12-13, on the third resonance, voiced (ReedParams::voiceFrom, src/reedplayer.cc), the mouth tuned
     // to the note; unvoiced they held too (the English horn's E6 then 19 c flat, and in a played line of 249 notes 23
@@ -395,7 +398,7 @@ const NoteInfo kBassoonNotes[] = {
     {"xo4xxxxooxoxoxooxoxoo", 3},  // 67 G4 (found)
     {"xohxxxoooxoxoxooxoxoo", 3},  // 68 G#4 (found)
     // (A4..B4, 2026-12-12: long fingerings, most holes down and a key or two of the long joint open, with the lower
-    // flick vent open and the first hole shaded, the half-hole's way again, on a high resonance (the sixth peak of the
+    // flick vent open and, on A4 and A#4, the first hole shaded, the half-hole's way again (B4's is closed), on a high resonance (the sixth peak of the
     // passive impedance, 35 c flat of the note: the lips take it up). A4 found by -note and the attack among the
     // fingerings whose passive peaks fall there (-imp), A#4 and B4 by -note over every vent, shade and one or two holes
     // changed from the note below; then each played apart 32 ways (v20..v127 from silence, after 50 and 200 ms of rest
@@ -1627,6 +1630,10 @@ const NoteInfo kBaritoneSaxNotes[] = {
     {"oxooooxoxoxoxoxooxoxoo", 2},  // 89 F6 (palm keys)
     {"ooooooxoxoxoxoxooxoxoo", 2},  // 90 F#6 (palm keys)
 };
+// (The baritone's reed differs from the other three saxophones' on purpose in three values: the blades meet
+// gradually (meetAt 0.3, contact 1; theirs 1, 0) and the ear tunes from the note's start (earStart 0; theirs 0.1 s).
+// As it stands tools/reedcheck.py baritone-sax 37 69 has 0 of 376 starts off by 20 c (six velocities, tongued and
+// slurred from the neighbours, 2026-12-18), so the others' ear delay has nothing to mend here.)
 const Design kBaritoneSaxDesign = {kBaritoneSaxBore, 6, kBaritoneSaxHoles, 22, kBaritoneSaxNotes, 7.47, 2132.1, false, nullptr, 0, {0.017, 0.0009, 2.4e+06, 1150, 0.3, 0.00036, 0, 0, 1300, 1900, 1, 0.3, 1, 1, 0, 0, 1, 87, 88}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // (The counts the designs above give by hand, against their tables: a hole or a bore point added without its count

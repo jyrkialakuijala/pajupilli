@@ -626,7 +626,12 @@ void Ensemble::initChoir(const Instrument& inst, const RoomSpec* room, int role,
   lo_ = inst.lo;
   hi_ = inst.hi;
   choirInst_ = &inst;
-  choirRoom_ = room;
+  {  // (a copy first: `room` may be this choir's own choirRoomSpec_, at a rebuild)
+    const bool has = room != nullptr;
+    const RoomSpec copy = has ? *room : RoomSpec{};
+    choirRoomSpec_ = copy;
+    choirHasRoom_ = has;
+  }
   choir_ = std::make_shared<ChoirState>();
   ChoirState& C = *choir_;
   C.var = &choirVariant(inst);
@@ -1303,7 +1308,8 @@ void Ensemble::setChoirRole(int part, int index, int count) {
   if (!choir_ || !choirInst_) return;
   part = std::clamp(part, 0, kChoirParts - 1);
   const SoundingSet* band = band_;
-  initChoir(*choirInst_, choirRoom_, part, index, count);
+  const RoomSpec keep = choirRoomSpec_;
+  initChoir(*choirInst_, choirHasRoom_ ? &keep : nullptr, part, index, count);
   band_ = band;
 }
 

@@ -241,6 +241,7 @@ struct Event {
   bool skip = false;   // (-start_time: a note over before the start)
   uint8_t foot = 0;    // (the pianist's body: the foot 1 a tap, 2 a stamp, 3 a ball, 4 a heel; a breath 5 in, 6 out, a its length / 20 ms; status 0xa0, b the strength; a trumpeter's 7, 8 the nose: a / 100 s, b / 25 l)
   uint8_t body = 0;    // (a held part's note-on: the velocity its body keeps, Direction::bodyVel; 0: the key's)
+  int8_t hand = -1;    // (a harpsichord's note-on: 1 the melody's hand, 0 the accompaniment's; -1 one line: harpsichordHands)
   BodyCourse course{};  // (... and its course over the note, from it: src/bodycourse.h, the busy texture's bell shapes)
   uint8_t air = 0, airLitres = 0;  // (a trumpet's note-on: the breath before it, / 100 s (128: the nose), / 25 l: src/breathplan.h)
   float tight = 0;     // (a hand drum's stroke held tighter: the second closing dum)
@@ -1206,6 +1207,61 @@ void planPianists(Song& song, bool baroque, bool keepMarked) {
 // most PJ_HANDS_LEAD (25 ms). Every other note of a chord a few ms early or late (the fingers' scatter: "tens of ms",
 // less in a professional's: sd PJ_HANDS_SCATTER, 5 ms, at most 12). Only on a score's piano channels (a played
 // file has its own); the note-offs stay. PJ_HANDS=0: as written.
+// A harpsichordist's hands on the two manuals (the owner, 2026-12-18: "hands (or accompaniment / melody) to be separated
+// and accompaniment to be played on lower manual and melody on higher, or solos on higher"): each harpsichord note-on
+// told to the melody's hand (1) or the accompaniment's (0). By the file's tracks where the part has two of fair size
+// (each 15 % of its notes or more: the higher in the mean the melody's); else by the skyline: the top note of each
+// onset the melody's, the rest the accompaniment's, and a lone note an octave or more under the melody as it has gone
+// lately (a leaky mean, 2 s) the accompaniment's too. A part that is one line (under 10 % accompaniment) keeps -1.
+// HarpsichordPlayer::setHand takes it; PJ_HPSI_HANDS=0: none.
+static void harpsichordHands(Song& song) {
+  if (knob("PJ_HPSI_HANDS", 1) == 0) return;
+  int prog[16] = {};
+  std::vector<size_t> on[16];
+  for (size_t i = 0; i < song.ev.size(); ++i) {
+    const Event& e = song.ev[i];
+    const int ch = e.status & 15, k = e.status & 0xf0;
+    if (k == 0xc0) prog[ch] = e.a;
+    if (k != 0x90 || e.b == 0 || ch == 9 || e.skip) continue;
+    const Instrument* in = forProgram(prog[ch]);
+    if (in && harpsichord(*in)) on[ch].push_back(i);
+  }
+  for (int ch = 0; ch < 16; ++ch) {
+    std::vector<size_t>& v = on[ch];
+    if (v.size() < 8) continue;
+    std::map<int, std::pair<size_t, double>> tracks;  // track -> notes, pitch sum
+    for (size_t i : v) { auto& t = tracks[song.ev[i].track]; ++t.first; t.second += song.ev[i].a; }
+    std::vector<std::pair<double, int>> fair;  // (mean pitch, track)
+    for (const auto& [tr, t] : tracks)
+      if (t.first >= 0.15 * double(v.size())) fair.push_back({t.second / double(t.first), tr});
+    std::vector<int8_t> hand(v.size(), 0);
+    if (fair.size() >= 2) {
+      const int top = std::max_element(fair.begin(), fair.end())->second;
+      for (size_t j = 0; j < v.size(); ++j) hand[j] = song.ev[v[j]].track == top ? 1 : 0;
+    } else {
+      double mel = -1, lastT = 0;
+      for (size_t j = 0; j < v.size();) {
+        size_t e = j;
+        while (e < v.size() && song.ev[v[e]].tick == song.ev[v[j]].tick) ++e;
+        size_t top = j;
+        for (size_t q = j; q < e; ++q)
+          if (song.ev[v[q]].a > song.ev[v[top]].a) top = q;
+        const double t = song.ev[v[j]].t, p = song.ev[v[top]].a;
+        const bool lone = e - j == 1 && mel >= 0 && p <= mel - 12;
+        for (size_t q = j; q < e; ++q) hand[q] = (q == top && !lone) ? 1 : 0;
+        if (!lone) mel = mel < 0 ? p : mel + (1 - std::exp(-(t - lastT) / 2.0)) * (p - mel), lastT = t;
+        j = e;
+      }
+    }
+    size_t acc = 0;
+    for (int8_t h : hand) acc += h == 0;
+    if (acc < 0.10 * double(v.size())) continue;
+    for (size_t j = 0; j < v.size(); ++j) song.ev[v[j]].hand = hand[j];
+    std::fprintf(stderr, "  (the harpsichord, channel %d: its hands on two manuals, %zu notes the melody's, %zu the accompaniment's, by %s)\n",
+                 ch + 1, v.size() - acc, acc, fair.size() >= 2 ? "its tracks" : "the skyline");
+  }
+}
+
 static void pianoHands(Song& song) {
   static const bool kOn = knob("PJ_HANDS", 1) > 0;
   static const double kLead = knob("PJ_HANDS_LEAD", 25) * 1e-3, kScatter = knob("PJ_HANDS_SCATTER", 5) * 1e-3;
@@ -1518,6 +1574,7 @@ struct Part {
   // The guard (PJ_PART_CEIL): the part blew up (its air to be reset; it stays silent until its
   // room is quiet, then fades back in), how often, its largest sample so far.
   bool blown = false, resetNow = false;
+  int wantsAir = -1;  // (it has a piano the others' sound pushes: Ensemble::wantsOutside; -1 not asked yet)
   int blowups = 0;
   std::vector<std::pair<size_t, size_t>> blownSpans;  // (frames: each blow-up, from 250 ms before the guard caught it)
   float fadeIn = 1, maxPeak = 0;
@@ -6930,6 +6987,17 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // notes are played ... like a machine"); a part with its own marks as written. PJ_MXL_PEDAL=0: as written.)
   static const bool kScorePedal = knob("PJ_MXL_PEDAL", 1) > 0;
   if (song.score) pianoHands(song);
+  harpsichordHands(song);
+  {  // (the harpsichord's registration plan by the piece's style: its composer, its title)
+    const int st = harpsichordStyleOf(song.composer, song.title);
+    setHarpsichordStyle(st);
+    bool any = false;
+    for (const Event& e : song.ev)
+      if ((e.status & 0xf0) == 0xc0 && (e.status & 15) != 9)
+        if (const Instrument* in = forProgram(e.a); in && harpsichord(*in)) any = true;
+    if (any && knob("PJ_HPSI_PLAN", 1) != 0)
+      std::fprintf(stderr, "  (the harpsichord's registration planned in the %s manner)\n", st == 1 ? "French" : st == 2 ? "Italian" : "German");
+  }
   if (gPianist || (song.score && kScorePedal)) planPianists(song, dir.acts && dir.style == Direction::kBaroque, !gPianist);
   planVibes(song);
   // (PJ_PLAY_DUMP=FILE: every note as planned, "on off channel key velocity", and the pedal, for a look at the performance)
@@ -12074,6 +12142,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
               vel = played;
             }
           }
+          if (e.hand >= 0 && !std::strcmp(it->second.inst->family, "harpsichord") && it->second.ens->size() > 0)  // (its hand: harpsichordHands)
+            if (auto* hp = dynamic_cast<HarpsichordPlayer*>(&it->second.ens->player(0))) hp->setHand(e.hand);
           it->second.ens->noteOn(pk, ch == 9 ? drumVelocity(e.a, kitOf(prog[ch]), e.b, kitProg(prog[ch]), song.gs) : vel);
           ++it->second.played;
           if (ch == 9 && keysVideoEnabled()) keysVideoDrum(e.t - startT, e.a, e.b, it->second.inst->name);  // (-out_mp4: the kit)
@@ -12085,8 +12155,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                 for (const BassTouch& bt : sb->takeTouches()) keysVideoBassTouch(ch, bt);
             }
             const bool piano = !std::strcmp(fam, "piano");
+            if (!std::strcmp(fam, "harpsichord")) keysVideoHarpsichord(ch);
             if (piano || !std::strcmp(fam, "organ") || !std::strcmp(fam, "harpsichord") || !std::strcmp(fam, "clavi") || !std::strcmp(fam, "tonewheel"))
               keysVideoNoteOn(e.t - startT, ch, e.a, pk, e.b, e.track, -1, piano, song.score ? scoreStaff(ch, e.tick, e.a) : 0);
+            if (!std::strcmp(fam, "harpsichord") && it->second.ens->size() > 0)  // (the manual it was played on)
+              if (auto* hp = dynamic_cast<HarpsichordPlayer*>(&it->second.ens->player(0))) keysVideoManual(ch, e.a, hp->lastManual());
           }
         } else if (kind == 0x80 || kind == 0x90) {
           auto it = noteOwner.find(ch * 128 + e.a);
@@ -12425,6 +12498,44 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
         }
       });
+      // The other parts' sound at the pianos (PianoModel, PJ_PIANO_AIR): each part's sound as its listener had it (its
+      // fader as last set, Pa at the listener / PJ_OUT), brought back to 1 m by the listener's distance and out to the
+      // piano by 1 / PJ_PIANO_AIR_R (1.5 m: a singer, a saxophone beside the piano), into the piano's room for its next
+      // block. Rough on purpose: the sources' rooms are each part's own, their reverberation comes along.
+      {
+        static const bool kAirOn = knob("PJ_PIANO_AIR", 1.0) != 0;
+        static const float kAirR = float(knob("PJ_PIANO_AIR_R", 1.5)), kOutS = float(knob("PJ_OUT", 0.3));
+        if (kAirOn && parts.size() > 1) {
+          bool any = false;
+          for (auto& [id, p] : parts) {
+            if (p.wantsAir < 0) p.wantsAir = p.ens->wantsOutside() ? 1 : 0;
+            any |= p.wantsAir == 1;
+          }
+          if (any) {
+            std::vector<float> all(kBlock, 0.0f), own;
+            std::vector<std::vector<float>> each;
+            for (auto& [id, p] : parts) {
+              const Room* rm = p.ens->mainRoom();
+              const float dl = rm ? float(rm->spec().listener) : 3.0f;
+              const float g = (p.faderG < 0 ? 1.0f : p.faderG) * dl / (kOutS * kAirR);
+              each.emplace_back(kBlock);
+              for (int j = 0; j < kBlock; ++j) {
+                each.back()[size_t(j)] = 0.5f * g * (p.l[j] + p.r[j]);
+                all[size_t(j)] += each.back()[size_t(j)];
+              }
+            }
+            size_t q = 0;
+            for (auto& [id, p] : parts) {
+              if (p.wantsAir == 1) {
+                own.resize(kBlock);
+                for (int j = 0; j < kBlock; ++j) own[size_t(j)] = all[size_t(j)] - each[q][size_t(j)];
+                p.ens->addOutside(own.data(), kBlock);
+              }
+              ++q;
+            }
+          }
+        }
+      }
       for (auto& [id, p] : parts) {
         if (p.resetNow) {  // (the guard's reset, here, out of the render threads: a shared part is another's too)
           p.ens->resetAir();

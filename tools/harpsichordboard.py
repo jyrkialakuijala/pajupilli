@@ -252,7 +252,10 @@ def board(which):
     off = [k - 1 for k in range(1, N + 1) if k not in on]
     r['phi'][off, :] = 0
     f, phi, vol = r['f'], r['phi'], r['patch_vol']
-    eta = pb.loss_factors(f, r['patch_pos'], vol)
+    # (the air the board loses to: its own motion's, not the made-up level's (pianoboard.py RAD_LOSS_MAKEUP, 0 since
+    # 2026-12-18, the grand's pair heard B better))
+    raw = vol if pb.RAD_LOSS_MAKEUP else r['patch_raw']
+    eta = pb.loss_factors(f, r['patch_pos'], raw)
     widen = 1.0 + (pb.EVEN - 1.0) * np.clip(np.log(np.maximum(f, 1.0) / 250.0) / np.log(4.0), 0.0, 1.0)
     # (the bridge's impedance where the plate's own resonances end: 1 / its mean conductance over
     # the last half octave, the median over the board's keys)
@@ -263,7 +266,7 @@ def board(which):
     f = np.concatenate([f, tf])
     phi = np.concatenate([phi, tphi], axis=1)
     vol = np.concatenate([vol, tvol], axis=1)
-    eta = pb.loss_factors(f, r['patch_pos'], vol)
+    eta = pb.loss_factors(f, r['patch_pos'], np.concatenate([raw, tvol], axis=1))
     broad = np.arange(len(f)) >= pb.N_MODES
     widen = np.where(broad, np.maximum(pb.TAIL_ETA / eta, 1.0),
                      1.0 + (pb.EVEN - 1.0) * np.clip(np.log(np.maximum(f, 1.0) / 250.0) / np.log(4.0), 0.0, 1.0))

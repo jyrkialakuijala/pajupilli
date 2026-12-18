@@ -3521,6 +3521,8 @@ static uint64_t eventFields(const Event& e) {
   bit(e.lineRaise >= 0);
   bit(e.lineSink >= 0);
   bit(e.lineTrill >= 0);
+  bit(e.lineLateral >= 0);
+  bit(e.lineSublingual >= 0);
   bit(e.shFall >= 0);
   return m;
 }
@@ -5061,6 +5063,23 @@ void Synth::emit(const Token& tok, const Ph* next) {
   } else if (lineTrillSet_) {
     e.lineTrill = 0;
     lineTrillSet_ = false;
+  }
+  const bool isLateral = tok.ph == Ph::L || tok.shape.shapeAs == static_cast<unsigned char>(1 + static_cast<int>(Ph::L));
+  if (isLateral) {
+    e.lineLateral = 1.0f;
+    lineLateralSet_ = true;
+  } else if (lineLateralSet_) {
+    e.lineLateral = 0.0f;
+    lineLateralSet_ = false;
+  }
+  const bool isSublingual = tok.ph == Ph::RR || tok.ph == Ph::ER ||
+                            tok.shape.shapeAs == static_cast<unsigned char>(1 + static_cast<int>(Ph::RR));
+  if (isSublingual) {
+    e.lineSublingual = 1.0f;
+    lineSublingualSet_ = true;
+  } else if (lineSublingualSet_) {
+    e.lineSublingual = 0.0f;
+    lineSublingualSet_ = false;
   }
   if (tok.ph == Ph::SH && shFullVowel && kLineShVowelAc != 1.0f && e.ac > 0) e.ac *= kLineShVowelAc;  // (LINE_SH_VOWEL_AC)
   // Stress as a push of the diaphragm (Jyrki 2026-11-04: "a soft pulse in
@@ -9570,7 +9589,7 @@ void Synth::emit(const Token& tok, const Ph* next) {
                                   (lastPh_ == Ph::T && kTFinalPressMsFwd >= 0 ? kTFinalPressMsFwd : kLineFinalPressMs) > 0);
     const bool fwdStop = in.cls == Cls::Stop && (stopNeedsPress || e.speech >= 0 || (tract_ != Tract::Line && (e.ag >= 0 || e.an >= 0)));
     const bool fwdPress = (tok.ph == Ph::VV || tok.ph == Ph::NG) && e.press >= 0;
-    if (fwdH || fwdStop || e.liqShelf >= 0 || e.vqcs >= 0 || e.lineTrill >= 0 || e.inhaleMs > 0 ||
+    if (fwdH || fwdStop || e.liqShelf >= 0 || e.vqcs >= 0 || e.lineTrill >= 0 || e.lineLateral >= 0 || e.lineSublingual >= 0 || e.inhaleMs > 0 ||
         e.lineNasRad >= 0 || e.lineNasGeom >= 0 || e.lineNasSin >= 0 ||
         e.lineNasK >= 0 || e.lineNasHf >= 0 ||
         (fwdFricRe && (e.lineFricReSmooth >= 0 || e.lineFricReMul >= 0 || e.lineFricReBoth >= 0)) ||
@@ -9579,6 +9598,8 @@ void Synth::emit(const Token& tok, const Ph* next) {
       q.liqShelf = e.liqShelf;
       q.vqcs = e.vqcs;  // (VQCS agent33)
       q.lineTrill = e.lineTrill;  // ... and the trill's start or end (a trilled r after a stop, "treno"; the vowel after a stop that followed one, "carta")
+      q.lineLateral = e.lineLateral;
+      q.lineSublingual = e.lineSublingual;
       q.inhaleMs = e.inhaleMs;
       q.inhaleSnatched = e.inhaleSnatched;
       q.lineNasRad = e.lineNasRad;
@@ -11113,6 +11134,8 @@ void Synth::emitPlosive(const Token& tok, const Ph* next) {
     if (lastPh_ == Ph::S || lastPh_ == Ph::SH) close.lineNoiseLp = 0.0f;
     if (liqShelfSet_) { close.liqShelf = 0.0f; liqShelfSet_ = false; }
     if (lineTrillSet_) { close.lineTrill = 0.0f; lineTrillSet_ = false; }
+    if (lineLateralSet_) { close.lineLateral = 0.0f; lineLateralSet_ = false; }
+    if (lineSublingualSet_) { close.lineSublingual = 0.0f; lineSublingualSet_ = false; }
   }
   addEvent(close);
   if (lateBreath) {
@@ -13324,6 +13347,8 @@ float Synth::tick() {
     }
     if (e.pop >= 0) popTarget_ = e.pop;
     if (e.lineTrill >= 0) lineTrill_ = e.lineTrill;
+    if (e.lineLateral >= 0) line_.setLateral(e.lineLateral);
+    if (e.lineSublingual >= 0) line_.setSublingual(e.lineSublingual);
     // Debug: PUHUJA_EVENT_TRACE prints every event as it is applied.
     static const bool evTrace = std::getenv("PUHUJA_EVENT_TRACE") != nullptr;
     if (evTrace)
@@ -14138,6 +14163,7 @@ float Synth::tick() {
       lc.diplo = kCrEndDiplo * endE_;
     }
     if (diploX_ + exprGrit_ > 0) lc.diplo = std::max(lc.diplo, diploX_ + exprGrit_);  // (setDiplo: a singer's faint subharmonic; Expr::grit: a growl on a vowel)
+    if (tract_ == Tract::Line) line_.setFalseFoldConstr(exprGrit_);
     if (!expr_.empty() && exprFry_ > 0.001f) {  // (Expr::fry: the creaky mechanism, M0; CHANGES.md 2026-12-10)
       // LINE_FRY_IRR: x the creak's irregularity; _DIPLO: the alternate cycles' pressure +-; _JIT, _SHIM: per-cycle
       // tension and pressure deviations; _PS: the breath x (1 - _PS fry); _SQ: + the medial squeeze (a long closed
@@ -14210,7 +14236,7 @@ float Synth::tick() {
         if (l > 0.0f && tract_ == Tract::Line && (static_cast<long long>(t_) & 15) == 0) line_.setCsAspLp(l, vqcsNow_);
       }
     }
-    lc.cycleJitter = voice_.cycleJitter;
+    lc.cycleJitter = voice_.cycleJitter * cycleJitterX_;  // (setCycleVariation)
     lc.female = female_;
     lc.womanBlend = womanBlend_;
     // Round AA (VQ2 agent29): the source shelf only where the tract is open (ac >= LARYNX_SRC_SHELF_OPEN cm^2, fading
@@ -14266,7 +14292,7 @@ float Synth::tick() {
         }
       }
     }
-    lc.cycleShimmer = voice_.cycleShimmer;
+    lc.cycleShimmer = voice_.cycleShimmer * cycleShimmerX_;  // (setCycleVariation)
     for (int k = 0; k < 3; ++k) lc.formant[k] = p[kF1 + k] * voice_.formant[k];
     lc.bw[0] = p[kB1];
     lc.bw[1] = p[kB2];

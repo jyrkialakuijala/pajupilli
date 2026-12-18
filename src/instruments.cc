@@ -211,7 +211,9 @@ int velocityByDb(int velocity, double db) {
 }
 
 double gmKeyDb(const Instrument& inst, int key) {
-  static const bool off = std::getenv("PJ_NOGMKEYS") != nullptr;
+  // (PJ_NOGMKEYS=1: no rows. A knob as the others since 2026-12-18: 0, "off" or empty leaves the rows on; until
+  // then any value, 0 too, turned them off.)
+  static const bool off = knob("PJ_NOGMKEYS", 0) > 0;
   if (off || key < 0) return 0;
   // (the rows are counted by hand, src/gmkeys_data.h: n within the lists, the keys ascending, nothing listed past n;
   // a slip there would level every key after it one off, or read 0 dB, without a word)
@@ -913,6 +915,8 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi, int k) {
   const NoteInfo* n = noteInfo(inst, midi);
   if (!n || k == 0) return n;
   if (k != 1 || !inst.design || !inst.design->alt) return nullptr;
+  // (a fingering tried by PJ_TRYFINGER on this key is played, not the alternative the calibration chose there)
+  if (n != &inst.design->notes[midi - inst.transpose - inst.lo]) return n;
   const NoteInfo* a = &inst.design->alt[midi - inst.transpose - inst.lo];
   return a->holes ? a : nullptr;
 }

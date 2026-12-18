@@ -914,7 +914,11 @@ void BrassSectionPlayer::render(float* out, int n) {
 
 struct BrassState {
   const Instrument* inst = nullptr;
-  const RoomSpec* room = nullptr;
+  // (the room kept by value: the section is built again when the piece's plan names its manner (setBrassMode), long
+  // after initBrass, and the caller's RoomSpec, a part's own seated room in -play, is gone by then. Until 2026-12-18
+  // a pointer to it was kept: the rebuild read freed stack, a wrong room without a word or a crash in Room::Room.)
+  RoomSpec roomSpec{};
+  bool hasRoom = false;
   int mode = kBrassPop;
   std::unique_ptr<BrassVoicer> voicer;
   struct Seat {
@@ -963,7 +967,8 @@ void Ensemble::initBrass(const Instrument& inst, const RoomSpec* room) {
   brass_ = std::make_shared<BrassState>();
   BrassState& B = *brass_;
   B.inst = &inst;
-  B.room = room;
+  B.hasRoom = room != nullptr;
+  if (room) B.roomSpec = *room;
   B.verbose = verbose_ || std::getenv("PJ_BRASS_SHOW");
   B.lead = noteLeadsApplied() ? noteLead(inst) : 0;
   std::fill(B.ghostOf, B.ghostOf + 128, -1);
@@ -1037,7 +1042,7 @@ void Ensemble::brassBuild(int mode) {
     s.bendSpeed = 1 + 0.15 * (2 * B.rnd() - 1);
   }
   Section s;
-  s.ens.reset(new Ensemble(members, false, B.room));
+  s.ens.reset(new Ensemble(members, false, B.hasRoom ? &B.roomSpec : nullptr));
   s.ens->quiet_ = true;
   s.ens->mixFixed_ = true;  // (the section's own balance: brassRender)
   // (the held chord tuned by its partials, as the organ's keys: the overtones lock. At full

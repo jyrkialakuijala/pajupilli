@@ -39,7 +39,9 @@ ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
   // then the tree around it moved (the old table alone 89 -> 102 ms the same evening): to be practised again on
   // a settled tree. The English horn (its G3 at
   // the soft side -44 c, its F5 an octave down), the duduk, the shawm and the shehnai (loud reeds with
-  // little range of their own; with it the shawm's G4, B4, D5 went flat at the loud side) keep 0.
+  // little range of their own; with it the shawm's G4, B4, D5 went flat at the loud side) kept 0.
+  // (As the defaults below stand, later rounds gave them their own: the oboes 0.85 and 1.6 with PJ_OBOE_DYN, the
+  // English horn and duduk 1.0 and 2.0, the shawm and shehnai 1.0 and 3.0. The sentences above are the history.)
   {
     const std::string n = inst_.name;
     const bool sax = n.find("-sax") != std::string::npos,
@@ -293,7 +295,26 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     static const bool kShehnai = knob("PJ_SHEHNAI_IDIOM", 1) > 0;
     if (shehnai_ && kShehnai && from >= 0 && from != midi && std::abs(midi - from) <= 5 &&
         (legato || sinceOff_ < 0.22)) {
-      const double st = std::clamp(0.7 * (from - midi), -2.0, 1.5);
+      // (PJ_SHEHNAI_MEEND, 1: the glide starts on the previous note's pitch, at most 400 c away: the interval's
+      // cents over what bendCents gives a unit of roll here, 200 c down and 120 c up. 0, as until 2026-12-18: 0.7 of
+      // the interval in units of roll, which began a step up 40 c under the note left (-140 c for a semitone, -280 for
+      // a tone, -400 for a minor third) and a step down short of it (84 c for a semitone, 180 at most).)
+      static const bool kFromPitch = knob("PJ_SHEHNAI_MEEND", 1) > 0;
+      // (And no deeper than the note glided into holds its register under, PJ_SHEHNAI_MEEND_HOLD, 1: measured over
+      // every tongued pair within 5 semitones, C4 .. G5, at velocity 90 after a 70 ms gap, the second note's pitch
+      // half a second in. Without the glide 2 of 170 pairs were off by 50 c; with the old one 29, with this one from
+      // the previous pitch 24, nearly all an octave off for the whole note: a glide up into D5, F#5 or G5 held the
+      // low register, one down into E4, F4 or D#5 overblew. The depths below are the deepest of 400, 200, 100, 50
+      // and 0 c at which no pair into that note failed; then, from the same pairs at velocities 60 and 115, none up
+      // into E5 or F5 (soft, they held the low register) and none down into G#4, D5 or E5 (loud, they overblew).
+      // 0: 400 c everywhere, as measured first.)
+      static const bool kHold = knob("PJ_SHEHNAI_MEEND_HOLD", 1) > 0;
+      //                                   C4   C#4  D4   D#4  E4   F4   F#4  G4   G#4  A4   A#4  B4   C5   C#5  D5   D#5  E5   F5   F#5  G5
+      static const int kUpTo[20] = {400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 50, 0, 0, 0, 0, 0};
+      static const int kDownTo[20] = {400, 400, 400, 400, 50, 0, 50, 400, 0, 400, 400, 400, 400, 400, 0, 0, 0, 400, 400, 400};
+      const bool inTable = kHold && midi >= 60 && midi <= 79;
+      const double cents = std::clamp(100.0 * (from - midi), -double(inTable ? kUpTo[midi - 60] : 400), double(inTable ? kDownTo[midi - 60] : 400));
+      const double st = kFromPitch ? (cents < 0 ? cents / 200.0 : cents / 120.0) : std::clamp(0.7 * (from - midi), -2.0, 1.5);
       scoopAmt_ = st;
       scoopRise_ = 0.085 + 0.035 * scoopRng_.unit();
     }
@@ -659,6 +680,9 @@ ReedPlayer::Attack ReedPlayer::slurPlan(int from, Attack a, bool plain) {
 //   - tenor and high (G3 and over, the oboe's whole compass): a very light, quick stroke, the "tu"/"tu" shape firmer:
 //     the lips a shade firmer through the release, so the note does not sag flat.
 // The column is still sounding, so the du is not a start: it takes the embouchure practised for the slur between the two
+// (As the code stands the two helps to the embouchure named above, the breath eased in the low register and the lips
+// firmer in the high, are off: PJ_REED_DU_EASE and PJ_REED_DU_LIP are 0 by default; the tongue's floor, hold and
+// release differ by register as said.)
 // notes (src/slurs.h: the breath, the lips, the fingers' lead), with the touch above on top, and not the start practised
 // from silence (attackGesture), whose push of the breath sent the bassoon's vented A3 and Bb3 into the wrong regime (up to
 // 65 c flat, or an octave's half partials) in a fast Baroque run. A "tu" in a line does the same with a full closure
@@ -695,9 +719,18 @@ void ReedPlayer::duShape() {
 
 void ReedPlayer::applyNote(Attack a) {
   // PJ_HOLES: any fingering (experiments).
-  const char* ov = std::getenv("PJ_HOLES");
+  // (read once and held to the fingerings' letters, as PJ_TRYFINGER is: anything else is said and not played)
+  static const std::string kHoles = [] {
+    const char* e = std::getenv("PJ_HOLES");
+    std::string h = e ? e : "";
+    if (h.find_first_not_of("oxh123456789") != std::string::npos) {
+      std::fprintf(stderr, "PJ_HOLES=%s: not a fingering (o, x, h, 1 .. 9 for each hole): ignored\n", h.c_str());
+      h.clear();
+    }
+    return h;
+  }();
   reed_.setGlide(takeHoleGlide());
-  const char* holes = ov && *ov ? ov : info(note_)->holes;
+  const char* holes = !kHoles.empty() ? kHoles.c_str() : info(note_)->holes;
   const double fingerSpeed = std::exp2((keyVel_ - 64) / 63.0) * (practised_ ? gesture_.fingers : 1);
   leadLeft_ = 0;
   tongueFloor_ = 0;
