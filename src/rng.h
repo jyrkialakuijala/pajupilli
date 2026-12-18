@@ -1,8 +1,8 @@
 // A noise source worth its name: xoshiro256** (Blackman & Vigna 2018; period
 // 2^256 - 1, every output bit passing BigCrush and PractRand), its state
 // seeded through splitmix64 so nearby seeds (pipe 36, pipe 37 ...) give
-// unrelated streams. pair() takes one 64-bit output as two independent
-// 32-bit halves: two noises per sample from one step, neither a successor of
+// unrelated streams. pair() takes two separate 24-bit fields of one 64-bit
+// output (bits 40-63 and 8-31: a float's mantissa each): two noises per sample from one step, neither a successor of
 // the other (an LCG stepped twice gives pairs on its lattice).
 #pragma once
 

@@ -267,7 +267,10 @@ double gmKeyDb(const Instrument& inst, int key);
 bool velocityAsGain(const Instrument& inst);
 // (-play) How long before its note an instrument's player wants the note
 // (s): the maracas' woosh from the chest before the slap that falls on the
-// note. A file player that sends such notes that much early sets
+// note, the orchestra hit's run-up, and whatever else instruments.cc's noteLead
+// gives a lead (the bowed strings' and their sections' timed pizzicato under
+// PJ_PIZZ_FILE, the fretless and slap basses, the brass section, the tambourine,
+// the harp: each by its own knob, told there). A file player that sends such notes that much early sets
 // noteLeadsApplied() = true; the player then lands its sound that much after
 // the note it gets. Live: 0, nothing early.
 double noteLead(const Instrument& inst);
@@ -294,8 +297,8 @@ double notePull(const Instrument& inst);
 // 10 dB of its held level, as the brass section's seats start (src/brasssect.cc speakTime). 0 for others.
 double brassSpeakAhead(const Instrument& inst, int key, int velocity);
 // A violinist's, a violist's or a cellist's start ahead of the beat (s; a fiddler's as the violinist's), by its own speaking time
-// (tools/bowahead.py: the key to its sound within 10 dB of its held level, as -play plays it): 10 .. 25 ms the violin and the
-// viola, the cello 15 .. 25 ms loud and 45 .. 60 ms soft. The file player takes it whole after a rest, a share of it on a
+// (tools/bowahead.py: the key to its sound within 10 dB of its held level, as -play plays it): the violin 10 .. 27 ms, the viola
+// 12 .. 25 ms, the cello 14 .. 25 ms loud and 45 .. 62 ms soft (the table's own least and most). The file player takes it whole after a rest, a share of it on a
 // new stroke straight out of the last note, none on a slur (src/midifile.cc). PJ_BOW_AHEAD scales it (1; 0: none, as before
 // 2026-12-09). 0 for others (the contrabass's is its noteAhead).
 double bowSpeakAhead(const Instrument& inst, int key, int velocity);

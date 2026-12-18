@@ -254,7 +254,7 @@ const NoteInfo kOboeNotes[] = {
 // contact 0.2): the high partials as dark (H5-10 against H1-2: -1.6 dB, against -0.2 for the
 // old reed), 2 notes of 84 unsteady (C#6 loud, as before) against 14; the gain 0.33 keeps its
 // level.)
-const Design kOboeDesign = {kOboeBore, 7, kOboeHoles, 17, kOboeNotes, 3.73, 623.7, false, nullptr, 0, {0.007, 0.00025, 4.8e+07, 3000, 0.9, 9e-05, 0, 4.5e-06, 5000, 7000, 0, 0.55, 0.2, 0.5, 0, 0.15, 0.5, 85, 86}, {0, 0, 0, 0, 0, 0, 0, 0, 0}, nullptr, nullptr, 1.5};  // (holeNl 1.5: src/tube.cc)
+const Design kOboeDesign = {kOboeBore, 7, kOboeHoles, 17, kOboeNotes, 3.73, 623.7, false, nullptr, 0, {0.007, 0.00025, 4.8e+07, 3000, 0.9, 9e-05, 0, 4.5e-06, 5000, 7000, 0, 0.55, 0.2, 0.5, 0, 0.15, 0.5, 85, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}, nullptr, nullptr, 1.5};  // (holeNl 1.5: src/tube.cc)
 
 // English horn in F, written Bb3..E6 (D6..E6 voiced, 2026-12-13)
 // A narrow cone and a double reed; octave vents for the second register,
@@ -984,9 +984,9 @@ const Design kShakuhachiDesign = {kShakuhachiBore, 7, kShakuhachiHoles, 5, kShak
 // a duct forms the jet.
 // The breath (the jet's last two numbers: Pa at A4 and at F6) follows the
 // vessel's breath curve: every note sounds in tune, steady and clear on one
-// regime only, at 400 Pa on A4 rising to 7000 Pa on F6 (x18, about the square
-// of the pitch, as the jet's travel time across the window must keep pace
-// with the period). Planned at 320..1300 Pa, F5..F6 needed more than the
+// regime only, at 400 Pa on A4 rising to 7000 Pa on F6 (x17.5 over a pitch
+// ratio of 3.17: more than the pitch's square, x10, which is what the jet's
+// travel time across the window keeping pace with the period would ask alone). Planned at 320..1300 Pa, F5..F6 needed more than the
 // calibration's x2.5 and fell 4x lower onto a weak, breathy side regime
 // (pitch 35..45 c per 5 % breath, against 15 on the main one, breaking at
 // mezzo-forte): 20 dB quieter than E5 and up to 60 c sharp at forte.
@@ -1613,6 +1613,10 @@ const NoteInfo kBaritoneSaxNotes[] = {
     {"oxxxxxxxxxooxoxooxoxoo", 2},  // 82 A#5 (+22 c passive)
     {"oxxxxxxxxoxoxoxooxoxoo", 2},  // 83 B5 (+30 c passive)
     {"oxxxxxxxooxoxoxooxoxoo", 2},  // 84 C6 (+40 c passive)
+    // (C#6: the fingering the soprano, the alto and the tenor each gave up (it spoke an octave low or stayed sharp
+    // there). The baritone holds it: calibrated +1 c held (-note 64, its sounding E4), and tools/reedcheck.py over
+    // sounding 62 .. 66 has 0 of 44 starts (six velocities, tongued and slurred from the neighbours) off by 20 c,
+    // 2026-12-18. Kept.)
     {"oxxxxxxoxoxoxoxooxoxoo", 2},  // 85 C#6 (+78 c passive)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+43 c passive)
     {"oxxxoxxoxoxoxoxooxoxoo", 2},  // 87 D#6 (+18 c passive)
@@ -1687,6 +1691,33 @@ static_assert(sizeof(kTenorSaxBore) / sizeof(kTenorSaxBore[0]) == 6, "kTenorSaxD
 static_assert(sizeof(kTenorSaxHoles) / sizeof(kTenorSaxHoles[0]) == 22, "kTenorSaxDesign: nHoles");
 static_assert(sizeof(kBaritoneSaxBore) / sizeof(kBaritoneSaxBore[0]) == 6, "kBaritoneSaxDesign: nBore");
 static_assert(sizeof(kBaritoneSaxHoles) / sizeof(kBaritoneSaxHoles[0]) == 22, "kBaritoneSaxDesign: nHoles");
+// (The fingering tables against the written keys lo .. hi their instruments have in kDesigned below: noteInfo reads
+// notes[key - lo] by that range alone, so a row added or taken away without the range, or the range without the row,
+// would read past the table or lose the top key without a word. A table several instruments share has one row a key
+// for each of them: a change of its length is a change of every one's range.)
+static_assert(sizeof(kClarinetNotes) / sizeof(kClarinetNotes[0]) == 45, "kClarinetNotes: the clarinets' 52 .. 96 (clarinet, clarinet-a, oehler-, classical-, eb-, bass-clarinet)");
+static_assert(sizeof(kOboeNotes) / sizeof(kOboeNotes[0]) == 32, "kOboeNotes: the oboes' 58 .. 89 (oboe, wiener-oboe, baroque-oboe)");
+static_assert(sizeof(kEnglishHornNotes) / sizeof(kEnglishHornNotes[0]) == 31, "kEnglishHornNotes: english-horn 58 .. 88");
+static_assert(sizeof(kBassoonNotes) / sizeof(kBassoonNotes[0]) == 38, "kBassoonNotes: the bassoons' 34 .. 71 (bassoon, french-bassoon, contrabassoon)");
+static_assert(sizeof(kDudukNotes) / sizeof(kDudukNotes[0]) == 17, "kDudukNotes: duduk 57 .. 73");
+static_assert(sizeof(kShawmNotes) / sizeof(kShawmNotes[0]) == 13, "kShawmNotes: shawm 62 .. 74");
+static_assert(sizeof(kShehnaiNotes) / sizeof(kShehnaiNotes[0]) == 20, "kShehnaiNotes: shehnai 60 .. 79");
+static_assert(sizeof(kBagpipeNotes) / sizeof(kBagpipeNotes[0]) == 15, "kBagpipeNotes: bagpipe 67 .. 81");
+static_assert(sizeof(kSopranoRecorderNotes) / sizeof(kSopranoRecorderNotes[0]) == 27, "kSopranoRecorderNotes: soprano-recorder 72 .. 98");
+static_assert(sizeof(kRecorderNotes) / sizeof(kRecorderNotes[0]) == 27, "kRecorderNotes: recorder and alto-recorder 65 .. 91");
+static_assert(sizeof(kTenorRecorderNotes) / sizeof(kTenorRecorderNotes[0]) == 27, "kTenorRecorderNotes: tenor-recorder 60 .. 86");
+static_assert(sizeof(kBassRecorderNotes) / sizeof(kBassRecorderNotes[0]) == 27, "kBassRecorderNotes: bass-recorder 53 .. 79");
+static_assert(sizeof(kBaroqueFluteNotes) / sizeof(kBaroqueFluteNotes[0]) == 32, "kBaroqueFluteNotes: baroque-flute 62 .. 93");
+static_assert(sizeof(kBaroqueFluteAlt) / sizeof(kBaroqueFluteAlt[0]) == 32, "kBaroqueFluteAlt: baroque-flute 62 .. 93, a row a key as kBaroqueFluteNotes");
+static_assert(sizeof(kWhistleNotes) / sizeof(kWhistleNotes[0]) == 20, "kWhistleNotes: the whistles' 20 keys (whistle 74 .. 93, whistle-c 72 .. 91, low-whistle 62 .. 81)");
+static_assert(sizeof(kShakuhachiNotes) / sizeof(kShakuhachiNotes[0]) == 32, "kShakuhachiNotes: shakuhachi 62 .. 93");
+static_assert(sizeof(kOcarinaNotes) / sizeof(kOcarinaNotes[0]) == 21, "kOcarinaNotes: the ocarinas' 21 keys (ocarina 69 .. 89, soprano-ocarina 81 .. 101, bass-ocarina 57 .. 77)");
+static_assert(sizeof(kPanfluteNotes) / sizeof(kPanfluteNotes[0]) == 49, "kPanfluteNotes: panflute 48 .. 96");
+static_assert(sizeof(kBottleNotes) / sizeof(kBottleNotes[0]) == 73, "kBottleNotes: bottle 36 .. 108");
+static_assert(sizeof(kSopranoSaxNotes) / sizeof(kSopranoSaxNotes[0]) == 32, "kSopranoSaxNotes: soprano-sax 58 .. 89");
+static_assert(sizeof(kAltoSaxNotes) / sizeof(kAltoSaxNotes[0]) == 33, "kAltoSaxNotes: alto-sax 58 .. 90");
+static_assert(sizeof(kTenorSaxNotes) / sizeof(kTenorSaxNotes[0]) == 33, "kTenorSaxNotes: tenor-sax 58 .. 90");
+static_assert(sizeof(kBaritoneSaxNotes) / sizeof(kBaritoneSaxNotes[0]) == 33, "kBaritoneSaxNotes: baritone-sax 58 .. 90");
 
 // Bassoon internal waveguide rate (PJ_BASSOON_FS: 24000 default, the rate its calibration was practised at, or
 // 36000/48000 for full-band rendering without the 7.5 kHz wall; OrchestraReview Oboe/Bassoon #8). Only these three

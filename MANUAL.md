@@ -3316,9 +3316,22 @@ slower one less). Each division keeps its own stops (no couplers but the grand c
 has its own colour; but at ff and fff the manuals are coupled (Koppeln, `PJ_ORGAN_KOPPEL`, 1; 0: none, as before
 2026-12-18; the owner: "using organ without the koppels is conservative in volume and expression"): a manual the
 hands play takes the other two manuals' pipes on its keys too (Pos/HW and SW/HW on the Hauptwerk; HW/SW and Pos/SW
-on the swell; HW/Pos and SW/Pos on the Positiv), each drawn at the level, so a chord sounds 3x the pipes, and at fff
-the Hauptwerk to the Pedal (HW/Ped) as well. Only a manual no line plays is coupled in (one with its own line would
-lose its colour). BWV 541 from bar 28 (ff): +2.4 LU on the large organ, +1.7 on Janakkala. The pedal is detached in the Baroque styles (a quarter of each note given to
+on the swell; HW/Pos and SW/Pos on the Positiv), so a chord sounds 3x the pipes. A coupled manual brings its
+principal chorus only (Principal 8′, Octaves, its Mixtur or Scharf; at fff the swell's Trompette), not its solo
+colours nor a second 8′ flute: coupled with its ff colours (Cromorne, Oboe, Regal, Krummhorn, a 16′) it sounded
+nasal and thick ("aesthetically it isn't a great experience"); the choruses: "better with koppeln". The Hauptwerk
+is coupled to the Pedal (HW/Ped) from f wherever the pedal plays, its 4′, 2′ and Mixtur keeping the bass line
+crisp (not under a cantus firmus, a meditative piece or a trio). Only a manual no line plays is coupled in (one
+with its own line would lose its colour). BWV 541 from bar 28 (ff): +2.8 LU on the large organ, +1.3 on Janakkala.
+
+The plan counts its bars in the meter that holds most of the piece, after an upbeat written as its own shorter
+bar (BWV 582's file opens with a 1/4 bar: its 8-bar phrases had been 8 quarters, its changes off the variations).
+From the owner's BWV 582 guide (2026-12-18), as general rules: the Hauptwerk's mp and mf a principal chorus, 8′ +
+4′ then 8′ + 4′ + 2′, no flute doubling the Principal 8′ (`PJ_ORGAN_CHORUS_LADDER`, 1); one phrase with the pedal
+between two without it stays in their relief on the softer manual (Var. 12 between 11 and 13;
+`PJ_ORGAN_RELIEF_BLOCK`, 1); a long first section ends at fff even with more to come (the Passacaglia's Var.
+19-20 in the full organ before the fugue begins at f; `PJ_ORGAN_FIRST_TUTTI`, 1); a short last section, under 16
+bars, is the closing cadence, held at the peak on the full pedal (`PJ_ORGAN_CADENCE_PEAK`, 1). Each 0: as before. The pedal is detached in the Baroque styles (a quarter of each note given to
 silence, 60-180 ms, more before a strong beat), held in the romantic ones. But a pedal note always
 sounds its big pipes' speech and 0.1 s more (~0.26 s at 16′ D; written shorter, all of it but 25 ms):
 a cold 16′ Principal's fundamental reaches −10 dB only after ~140 ms and −6 dB after ~200 ms, so a

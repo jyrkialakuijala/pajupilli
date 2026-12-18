@@ -17,7 +17,7 @@ class Resampler {
  public:
   Resampler(int inRate, int outRate);
   bool identity() const { return L_ == M_; }
-  // Inputs needed for the next n outputs.
+  // Inputs needed for the next n outputs (0 for n <= 0, which process() takes as nothing to do).
   int needed(int n) const;
   // Consume `needed(n)` inputs from `in`, write n outputs.
   void process(const float* in, float* out, int n);
@@ -80,7 +80,8 @@ class Voice {
   std::vector<float> in_, room_;
   float roomLast_ = 0;
   // A side or directional part with a NaN / Inf in it (its model reset that block): silence in
-  // its place, so it does not reach the room or the mix.
+  // its place, so it does not reach the room or the mix. One buffer for all three (side, dipole, part):
+  // the pointer they return holds until the next call of any of them, no longer.
   std::vector<float> zeros_;
   const float* finite(const float* p, int n);
 };

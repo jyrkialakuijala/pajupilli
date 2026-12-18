@@ -47,7 +47,8 @@ void liveKit(Kit* kit, int* program) {
   int p = -1;
   for (const auto& n : kNames)
     if (std::strcmp(k, n.name) == 0) p = n.program;
-  if (p < 0 && std::isdigit((unsigned char)k[0])) p = std::clamp(std::atoi(k), 0, 127);
+  // (a number: digits alone and 0 .. 127; "130" was taken as 127 and "24x" as 24 without a word)
+  if (p < 0 && std::strspn(k, "0123456789") == std::strlen(k) && std::strlen(k) <= 3 && std::atoi(k) <= 127) p = std::atoi(k);
   if (p < 0) { std::fprintf(stderr, "PJ_KIT=%s: not a kit (standard, sticks, jazz, brush, orchestra, power, room, electronic, analog, tr909, techno, or 0 .. 127)\n", k); return; }
   *program = p;
   *kit = kitFor(p) == Kit::kBrush ? Kit::kBrush : kitFor(p) == Kit::kJazz ? Kit::kJazz : Kit::kStandard;
@@ -1001,14 +1002,15 @@ std::string DrumKit::describe() const {
   std::string s;
   for (int p = 0; p < int(parts_.size()); ++p) {
     s += std::string("  ") + parts_[p].inst->name + ":";
-    for (int k = 35; k <= 87; ++k)
+    // (every key: the effects kit and the General MIDI 2 keys lie under 35. A part without a key keeps its colon.)
+    for (int k = 0; k < 128; ++k)
       if (part_[k] == p) s += std::string(" ") + std::to_string(k) + " " + drumName(k) + ",";
-    s.back() = '\n';
+    if (s.back() == ',') s.back() = '\n'; else s += '\n';
   }
   s += "  silent (not built):";
-  for (int k = 35; k <= 87; ++k)
+  for (int k = 0; k < 128; ++k)
     if (part_[k] < 0 && *drumName(k)) s += std::string(" ") + std::to_string(k) + " " + drumName(k) + ",";
-  s.back() = '\n';
+  if (s.back() == ',') s.back() = '\n'; else s += '\n';
   return s;
 }
 

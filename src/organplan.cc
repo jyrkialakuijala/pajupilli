@@ -75,7 +75,18 @@ const char* const kJanCouple[3][2] = {
     {"j_bw_gedackt8,j_bw_gedacktflot4,j_bw_octav2,j_bw_scharff3", "j_bw_gedackt8,j_bw_gedacktflot4,j_bw_octav2,j_bw_sedetz1,j_bw_scharff3"},
     {"j_rp_principal8,j_rp_octav4,j_rp_waltflot2,j_rp_scharff4", "j_rp_principal8,j_rp_octav4,j_rp_waltflot2,j_rp_scharff4"}};
 const char* coupledChorus(int div, int level) { return (organDisposition() == 1 ? kJanCouple : kMainCouple)[div][level >= 7 ? 1 : 0]; }
-const char* const* ladderHW() { return organDisposition() == 1 ? kJanHW : kMainHW; }
+// (the Hauptwerk's mp and mf built as a principal chorus, 8' + 4', then 8' + 4' + 2', no second 8' of a flute beside
+// the principal (the owner's guides, 2026-12-18: "avoid doubling two stops of the same pitch ... in Baroque
+// polyphony, as it muddies articulation"; BWV 582's first variations "Principals 8' + 4'", then "a crisp 8' + 4' +
+// 2' chorus"). PJ_ORGAN_CHORUS_LADDER 0: the flutes doubling as before.)
+const char* const kMainHWChorus[8] = {kMainHW[0], kMainHW[1], kMainHW[2], "principal8,octave4", "principal8,octave4,superoctave2",
+                                      kMainHW[5], kMainHW[6], kMainHW[7]};
+const char* const kJanHWChorus[8] = {kJanHW[0], kJanHW[1], kJanHW[2], "j_hw_principal8,j_hw_octav4", "j_hw_principal8,j_hw_octav4,j_hw_octav2",
+                                     kJanHW[5], kJanHW[6], kJanHW[7]};
+const char* const* ladderHW() {
+  static const bool kChorus = knob("PJ_ORGAN_CHORUS_LADDER", 1) != 0;
+  return organDisposition() == 1 ? (kChorus ? kJanHWChorus : kJanHW) : (kChorus ? kMainHWChorus : kMainHW);
+}
 const char* const* ladderSW() { return organDisposition() == 1 ? kJanSW : kMainSW; }
 const char* const* ladderPos() { return organDisposition() == 1 ? kJanPos : kMainPos; }
 const char* const* ladderPed() { return organDisposition() == 1 ? kJanPed : kMainPed; }
@@ -716,6 +727,9 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
     for (const Phrase& f : ph)
       if (f.pedal) ++played[f.part], busy[f.part] += pedalBusyRate() > 0 && f.pedRate >= pedalBusyRate();
     for (auto& [p, n] : played) partBusy[p] = busy[p] * 3 >= n && busy[p] > 0;
+    // (not the closing cadence, a short last section held at the peak: its final chords on the full pedal, the
+    // Posaune and the 32')
+    if (knob("PJ_ORGAN_CADENCE_PEAK", 1) != 0 && parts.size() > 1 && end - parts.back() < 16 * barTicks) partBusy[int(parts.size()) - 1] = false;
   }
   // The level: each part building from its start to its end, the texture
   // nudging it; a step at a time upwards; the manualiter phrases a contrast.
@@ -735,10 +749,21 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
     // adagio after an allegro) less; the last reaching fff if it is long.
     if (p == 0) {
       secStart = longPart ? 3 : 4;
-      secPeak = longPart ? (parts.size() > 1 ? 6 : 7) : 5;
+      // (a long first section ends at fff even with more to come: a passacaglia's last variations in the full
+      // organ before its fugue begins again at f (the owner's BWV 582 guide, 2026-12-18: "Var. 19-20: Full organ
+      // (Tutti)"); PJ_ORGAN_FIRST_TUTTI 0: ff, as before)
+      static const bool kFirstTutti = knob("PJ_ORGAN_FIRST_TUTTI", 1) != 0;
+      secPeak = longPart ? (parts.size() > 1 && !kFirstTutti ? 6 : 7) : 5;
     } else {
       const double ratio = bpmAt(parts[p] + barTicks) / bpmAt(parts[p - 1] + barTicks);
-      if (ratio < 0.75) {
+      // (a short last section, under 16 bars, its tempo slowing or not, is the piece's closing cadence, an Adagio
+      // after the fugue's last pause: held at the peak, not taken softer as an adagio movement would be, nor
+      // started a step under it as a new section (BWV 582's last bars: "let
+      // the final C-minor/Picardy-third cadence bloom into the room"); PJ_ORGAN_CADENCE_PEAK 0: softer, as before)
+      static const bool kCadencePeak = knob("PJ_ORGAN_CADENCE_PEAK", 1) != 0;
+      if (kCadencePeak && p + 1 == parts.size() && len < 16 * barTicks) {
+        secStart = secPeak = prevPeak;
+      } else if (ratio < 0.75) {
         secStart = std::max(1, secStart - 2);
         secPeak = std::min(secStart + 1, 6);
       } else {
@@ -777,7 +802,13 @@ OrganPlan planOrgan(const std::vector<OrganNote>& notes, int tpq, long barTicks,
       // manual; single lines, a solo's or a trio's: each on its own)
       int shown = level;
       std::vector<int> divs = polyphonic || grandChoeur || pleno ? std::vector<int>{0} : std::vector<int>{0, 1, 2};
-      if (pedal >= 0 && !f.pedal && k > 0) {
+      // (one phrase with the pedal between two without it stays in their relief, on the softer manual: BWV 582's
+      // Var. 12 between 11 and 13 (the owner's guide, 2026-12-18: "Variations 11-13 ... the crucial architectural
+      // break. Drop down in volume"); PJ_ORGAN_RELIEF_BLOCK 0: back up for it, as before)
+      static const bool kReliefBlock = knob("PJ_ORGAN_RELIEF_BLOCK", 1) != 0;
+      const bool sandwiched = kReliefBlock && pedal >= 0 && f.pedal && k > 0 && k + 1 < idx.size() &&
+                              !ph[idx[k - 1]].pedal && !ph[idx[k + 1]].pedal;
+      if (pedal >= 0 && (!f.pedal || sandwiched) && k > 0) {
         shown = std::max(0, level - (f.density < 0.6 * median ? 3 : 2));
         divs = polyphonic || pleno ? std::vector<int>{f.density < 0.6 * median ? 1 : 2} : std::vector<int>{2, 1, 2};
       }

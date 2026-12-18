@@ -204,7 +204,9 @@ class Performer {
   float coverCurve[128][Calibration::kCurve] = {};  // (Calibration::curve)
   void setCalibration(const Calibration& c) {
     for (int i = 0; i < 128; ++i) {
-      const NoteInfo* ni = inst_.design && i >= inst_.lo && i <= inst_.hi ? noteInfo(inst_, i) : nullptr;
+      // (i is a sounding key, as noteInfo takes it: noteInfo holds it to the written lo .. hi itself. A test of i
+      // against lo .. hi here was the written range on a sounding key, off by the transposition.)
+      const NoteInfo* ni = inst_.design ? noteInfo(inst_, i) : nullptr;
       ownCents[i] = ni && ni->natural && c.ok[i] ? c.cents[i] : 0;
       coverTrim[i] = c.cover[i];
       coverLoTrim[i] = c.coverLo[i];
@@ -322,7 +324,7 @@ class Performer {
   bool project_ = false;
   Rng projRng_{streamSeed(Stream::kLeadProject)};
   double projSideTo_ = 0, projDown_[2] = {0.09, 0.09}, projSideS_[2] = {0, 0}, projDrift_ = 0;
-  double projPosed_[2] = {-1, -1}, projRest_ = 1e9, projOn_ = 0;
+  double projPosed_[2] = {-1, -1}, projRest_ = 1e9, projOn_ = 0, projEnding_ = 0;  // (projEnding_: s since the phrase's end was cued)
   int projNote_ = -1;
   Tube& tube_;
   const Instrument& inst_;

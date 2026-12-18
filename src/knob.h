@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,7 +21,7 @@ inline double knob(const char* name, double def) {
   char* end = nullptr;
   const double x = std::strtod(v, &end);
   while (end != v && *end && std::isspace(static_cast<unsigned char>(*end))) ++end;
-  if (end != v && !*end) return x;
+  if (end != v && !*end && std::isfinite(x)) return x;  // ("nan" and "inf" are numbers to strtod, not to a model)
   if (std::strcmp(v, "on") == 0 || std::strcmp(v, "true") == 0 || std::strcmp(v, "yes") == 0) return 1;
   if (std::strcmp(v, "off") == 0 || std::strcmp(v, "false") == 0 || std::strcmp(v, "no") == 0) return 0;
   if (std::strcmp(v, "auto") == 0) return def;

@@ -81,7 +81,10 @@ Performer::Articulation Performer::decide(int midi, int velocity, bool overlap) 
     return kArtSlur;
   }
   if (blowing_ || now_ - lastOffAt_ < kDetache_) return velocity > 90 / hard ? kArtTu : kArtDu;
-  if (velocity < 35 * hardness_) return kArtBreath;
+  // (Hardness raises the breath attack's limit and lowers the accent's: over about 1.6 they cross, and the breath
+  // test, first, took every stroke under 35 x hardness, the ones hard enough for an accent too. An accent cue from
+  // the director gives up to 1.9. Now a stroke over the accent's limit is an accent, whatever the breath's limit.)
+  if (velocity < 35 * hardness_ && !(velocity > 90 / hard)) return kArtBreath;
   if (velocity > 90 / hard) return kArtAccent;
   return kArtTu;
 }
@@ -114,6 +117,7 @@ double Performer::coverAt(int note, double dyn) const {
   // falls to +3.2 dB: not yet.)
   static const bool kCurve = knob("PJ_BRASS_LIPCURVE", 0) > 0;
   static_assert(Calibration::kCurve > 5, "the lip curve's middle point, index 5, is the anchor below");
+  note = std::clamp(note, 0, 127);  // (both ways below read 128-key tables)
   if ((kCurve || lipCurve_) && note >= 0 && note < 128 && coverCurve[note][5] > 0) {
     const float* c = coverCurve[note];
     const double x = std::clamp(dyn, 0.0, 1.0) * (Calibration::kCurve - 1);
@@ -212,15 +216,18 @@ void Performer::project(const float* out, int n) {
     const bool crest = cued_ && cue_.v[kCueClimax] > 0.5f, ending = cued_ && cue_.v[kCuePhraseEnd] > 0.5f;
     down = -12 * deg * (loud - 0.5) - 3 * deg * accent - (crest ? 4 * deg : 0.0);
     side = projSideTo_;
+    // (the bow out of a phrase over 0.8 s from where its ending is cued: counted from the phrase's start until
+    // 2026-12-18, which made it a step for every phrase longer than that)
+    projEnding_ = ending ? projEnding_ + dt : 0;
     if (ending) {
-      const double e = std::min(1.0, projOn_ / 0.8);
+      const double e = std::min(1.0, projEnding_ / 0.8);
       down += 12 * deg * e;
       side *= 1 - 0.5 * e;
     }
     if (!on) down = projDown_[0];  // (a short rest: held where it was)
   }
+  // (not wrapped at 2 pi: sin(1.3 x) below does not repeat there, and the pose stepped a degree every 10 s)
   projDrift_ += dt * 2 * M_PI * 0.1;
-  if (projDrift_ > 2 * M_PI) projDrift_ -= 2 * M_PI;
   down += 1.0 * deg * std::sin(1.3 * projDrift_);
   side += 2.0 * deg * std::sin(projDrift_);
   down = std::clamp(kScale * down, -20 * deg, 25 * deg);

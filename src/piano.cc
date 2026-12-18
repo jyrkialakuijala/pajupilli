@@ -88,9 +88,11 @@ PianoDesign grandDesign() {
           break;
         }
       static const double kSw = knob("PJ_PIANO_SW", 1.0), kWoundMh = knob("PJ_PIANO_WOUNDMH", 0.0);
-      // Owner listening feedback: 1 g lighter hammer strike weight across the compass (10.9..4.5 g; 0: prior).
+      // Owner listening feedback: full bass hammer weight at A0 (11.9 g), tapering linearly to
+      // PJ_PIANO_MH_TRIM (1.0 g) lighter at C8 (4.5 g before treble scaling; 0: prior).
       static const double kMhTrim = knob("PJ_PIANO_MH_TRIM", 1.0);
-      s.mh = std::max(1.5e-3, 1e-3 * (w * kSw - kMhTrim)) + (key <= 20 ? kWoundMh : 0.0);
+      const double trim = kMhTrim * (key - 1) / 87.0;
+      s.mh = std::max(1.5e-3, 1e-3 * (w * kSw - trim)) + (key <= 20 ? kWoundMh : 0.0);
     }
     static const double pk[] = {1, 16, 40, 76, 88}, hp[] = {2.2, 2.3, 2.5, 3.0, 3.1};
     static const double hk[] = {1, 16, 30, 49, 64, 76, 88};
@@ -223,10 +225,10 @@ PianoDesign grandDesign() {
       s.nap = knob("PJ_PIANO_NAP", 1.4e-3) * std::exp2(-knob("PJ_PIANO_NAPTHIN", 1.2) * std::max(oct, 0.0));
       s.napK = knob("PJ_PIANO_NAPK", 1200) * std::exp2(oct * (oct > 0 ? knob("PJ_PIANO_NAPSLOPE", 2.5) : knob("PJ_PIANO_NAPSLOPEBASS", 0.8)));
     }
-    // Owner listening feedback: slightly softer hammers (core felt x PJ_PIANO_KSOFT, outer nap x kSoft^0.4)
-    // so the 1 g lighter hammers net slightly warmer and rounder across pp..ff (1.0 restores prior bit-for-bit).
+    // Owner listening feedback: softer hammers (core felt x PJ_PIANO_KSOFT = 0.63, outer nap x kSoft^0.4)
+    // paired with linearly tapered treble weight trim (1.0 restores prior bit-for-bit).
     {
-      static const double kSoft = std::clamp(knob("PJ_PIANO_KSOFT", 0.75), 0.1, 4.0);
+      static const double kSoft = std::clamp(knob("PJ_PIANO_KSOFT", 0.63), 0.1, 4.0);
       if (kSoft != 1.0) {
         s.K *= kSoft;
         s.napK *= fastPow(kSoft, 0.4);

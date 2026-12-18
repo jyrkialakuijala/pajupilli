@@ -35,7 +35,7 @@ namespace pajupilli {
 
 struct KickLengthInput {
   std::vector<double> beats;  // the kick's strokes (35, 36), in quarter notes, in order
-  std::vector<int> keys;      // ... their keys
+  std::vector<int> keys;      // ... their keys, one a stroke: as many as beats (otherwise no plan)
   const char* inst = nullptr; // what plays them: "analog-kit", "electronic-kit", or the chosen kick (src/kick.cc)
   bool jazz = false, ballad = false, classical = false, brushes = false;
   const char* played = nullptr;  // a played record's style, where the kick rings as it is (folk, bluegrass, punk, a garage band; nullptr: none)

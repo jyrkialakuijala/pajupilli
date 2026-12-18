@@ -64,6 +64,7 @@ std::string planKickLength(const KickLengthInput& in) {
   if (in.classical || in.brushes || in.ballad) return no(in.classical ? "an orchestra" : in.brushes ? "brushes" : "a ballad");
   if (open && (in.jazz || kMode < 2)) return no(in.jazz ? "a jazz kick, open" : "an open kick, not the studio's");
   if (in.played && kMode < 2) return no(in.played);
+  if (in.keys.size() != in.beats.size()) return no("the strokes' keys and beats differ in number");
   // The strokes, a doubled one (35 with 36, a flam) once.
   std::vector<double> on;
   int k35 = 0;

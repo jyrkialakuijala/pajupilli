@@ -1591,7 +1591,25 @@ void OrganModel::addRank(int stop) {
     if (isReed(st.fam)) {
       pp.os = 1;  // (a reed runs 2x oversampled inside)
       pp.p.reed = true;
-      pp.p.r.setup(fs, hz, reedVoicing(st.fam, hz, voiceOf(st.token)), streamSeed(Stream::kOrganReedPipe, uint32_t(stop), uint32_t(m)));
+      ReedVoicing rv = reedVoicing(st.fam, hz, voiceOf(st.token));
+      // (the manual reeds' speech: by ear (each stop alone, 2026-12-18) "trompete16 and trompete8 ... don't speak
+      // short notes", "oboe8 also doesn't speak fast and reliably", Janakkala's Trommets, Krumphorn, Dulcian and
+      // Trechterregal "a bit too slow". In the Toccata's 62 ms notes the Trompete 8' stood 6-9 dB under its held
+      // note 15-60 ms in, the 16' 7-12, the Oboe 4-6, the Principal 8' 0-3. The tongue grew from rest slowly: its
+      // pallet opening over 20 ms, its foot filling over 4 more, its swing damped at Q 20, so the wind's step gave it
+      // little kick. A pallet x PJ_REED_SPEAK_PALLET (0.3), the foot in PJ_REED_SPEAK_FOOT s (0.001), the tongue at
+      // Q PJ_REED_SPEAK_TQ (60; Q 10 slower still, 40 between): the Trompete 8''s short notes -0.6..-2.8 dB, as the
+      // Principal's, its held tone's 2-6 kHz within 0.7 dB. Not the pedal's (the Posaune its own pallet and groove).
+      // PJ_REED_SPEAK=0: as before)
+      static const bool kSpeak = knob("PJ_REED_SPEAK", 1) != 0;
+      const double tqBefore = rv.tongueQ;
+      if (kSpeak && !pedal) {
+        rv.footRise = knob("PJ_REED_SPEAK_FOOT", 0.001);
+        rv.tongueQ = knob("PJ_REED_SPEAK_TQ", 60);
+      }
+      pp.p.r.setup(fs, hz, rv, streamSeed(Stream::kOrganReedPipe, uint32_t(stop), uint32_t(m)));
+      // (the pallet's time is the action's, per key; its wind reaches a reed's boot x this)
+      if (kSpeak && !pedal) pp.p.r.setValveScale(knob("PJ_REED_SPEAK_PALLET", 0.3));
       // (every reed's release as the Posaune's in kind (Organ.md "The release puff"): its turbulence
       // follows the foot's pressure down as p^PJ_REED_RELNOISE and not back up, so the gap the stopped
       // tongue leaves open does not hiss; its tongue damped as the pallet closes, PJ_REED_RELDAMP x its
@@ -1601,10 +1619,17 @@ void OrganModel::addRank(int stop) {
       // further down; PJ_REED_RELDAMPEXP x (65.4 / f)^exp, 0: none (the tongue's own damping already
       // follows its pitch). PJ_REED_RELEASE=0: the other reeds as before 2026-12-04, their 4-12 kHz band
       // swelling 8-16 dB for 60-175 ms after key-up below middle C (the Contra Posaune's at every key))
+      // (every reed's air, the turbulence through its tongue's gap, x PJ_REED_NOISE_DB (0 dB: as voiced): for
+      // measuring each stop's air against its tone, -120 takes it away)
+      static const double kReedNoise = fastPow(10.0, knob("PJ_REED_NOISE_DB", 0) / 20);
+      if (kReedNoise != 1) pp.p.r.scaleNoise(kReedNoise);
       static const bool kRel = knob("PJ_REED_RELEASE", 1) != 0;
       if (kRel) {
         pp.p.r.setReleaseNoise(knob("PJ_REED_RELNOISE", 4));
-        pp.p.r.setReleaseDamp(knob("PJ_REED_RELDAMP", 20) * fastPow(65.4 / hz, knob("PJ_REED_RELDAMPEXP", 0.0)));
+        // (a tongue less damped while it sounds damped as before at the pallet shut: (1 + releaseDamp) x its own
+        // damping kept, the release's blat unchanged)
+        const double rd = knob("PJ_REED_RELDAMP", 20) * fastPow(65.4 / hz, knob("PJ_REED_RELDAMPEXP", 0.0));
+        pp.p.r.setReleaseDamp((1 + rd) * rv.tongueQ / tqBefore - 1);
         pp.p.r.setCloseScale(knob("PJ_REED_CLOSE", 1));
       }
     } else {
@@ -1629,6 +1654,18 @@ void OrganModel::addRank(int stop) {
       else if (st.ratio >= 3) {
         static const double kSmallPuff = fastPow(10.0, knob("PJ_ORGAN_SMALLRANK_PUFF_DB", -12) / 20);
         v.puff *= kSmallPuff;
+      }
+      // (stops whose attack huffed too much by ear, each alone on the Toccata's opening (the stop tours,
+      // 2026-12-18): "fluteharm8, octave4 and rohrflote8 huff too much in the beginning, each can be 4 db less
+      // huffing"; then "janakkala-flot4 puffs 2.5 db too much", "janakkala rohrflot4 puffs 2db too much". Their puff, the onset's turbulence until the tone locks, x the table's dB; PJ_ORGAN_STOP_PUFF=0:
+      // as before)
+      {
+        struct StopPuff { const char* token; double db; };
+        static const StopPuff kStopPuff[] = {{"fluteharm8", -4}, {"octave4", -4}, {"rohrflote8", -4}, {"j_hw_flot4", -2.5}, {"j_rp_rohrflot4", -2}};
+        static const bool kOn = knob("PJ_ORGAN_STOP_PUFF", 1) != 0;
+        if (kOn)
+          for (const StopPuff& sp : kStopPuff)
+            if (std::strcmp(st.token, sp.token) == 0) v.puff *= fastPow(10.0, sp.db / 20);
       }
       if (pedal) {  // (the pedal's pipes in their towers, behind walls: their breath and puff dark and softer)
         v.noiseLp = knob("PJ_PEDAL_NOISELP", 800);
@@ -1750,7 +1787,10 @@ void OrganModel::addRank(int stop) {
       // (its air: the turbulence through the tongue's gap, x the flow, so loudest as the pipe speaks, and its
       // release's hiss; mostly over 6 kHz: -6 dB took its 6-12 kHz 4.8 dB down, 2-6 kHz 0.7, its tone unchanged.
       // The owner, 2026-12-18: "posaune16 should have 6 db less puffing sound". PJ_POSAUNE_NOISE_DB, -6; 0: as before)
-      pp.p.r.scaleNoise(fastPow(10.0, knob("PJ_POSAUNE_NOISE_DB", -6) / 20));
+      // (Janakkala's Posaun 16' 3 dB further, -9 in all: "janakkala pedal posaun16 has 3 db too much leaky
+      // turbulant noise in its sound" (the owner, 2026-12-18); PJ_JAN_POSAUN_NOISE_DB, -3; 0: as the large organ's)
+      const bool janPosaun = std::strcmp(st.token, "j_p_posaun16") == 0;
+      pp.p.r.scaleNoise(fastPow(10.0, (knob("PJ_POSAUNE_NOISE_DB", -6) + (janPosaun ? knob("PJ_JAN_POSAUN_NOISE_DB", -3) : 0)) / 20));
       // (each pipe's wooden resonator its own: every box of a different tree, its wood's density and grain,
       // dried its own way, perhaps a small leak at a joint (the owner, 2026-12-18: "the pipes shouldn't sound
       // exactly the same"). Drawn per pipe: its effective length +-0.3 % (the resonator's modes against the

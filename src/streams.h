@@ -293,6 +293,7 @@ enum class Stream : uint16_t {
   kKickHead = 281,  // kick.cc kickSpec batter/reso membrane mode-split seeds (PJ_KICK_STREAMSEED; was 11/12, 131/132)
   kBrushExtras = 282,  // snareinst.cc SnarePlayer held brush roll (GS 25 / XG 29) & rim-edge accent (XG 34) (PJ_BRUSH_EXTRAS)
   kOrganPosauneWood = 283,  // organ.cc each Posaune 16' pipe's wooden resonator, its own build (PJ_POSAUNE_WOOD)
+  kDrumMachineNoise = 284,  // drummachine.cc DrumMachineModel::Shared: the 808's and 909's noise source (snare, clap, maracas, hats' hiss), by the voice
 };
 
 }  // namespace pajupilli

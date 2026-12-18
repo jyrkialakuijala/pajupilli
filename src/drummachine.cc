@@ -107,7 +107,10 @@ inline float softplus(float x) { return x > 20 ? x : float(std::log1p(std::exp(x
 struct Accent {
   float volts, level, full;
   explicit Accent(double v) {
-    v = std::clamp(v, 0.0, 1.0);
+    // (Over 1: the accent bus driven past the full trigger, up to 1.15 (15.5 V), DrumMachinePlayer::noteOn's
+    // PJ_DM_ACCENT_CURVE for velocities over 104. Held to 1 here until 2026-12-18, which made every velocity
+    // from 117 up the same stroke.)
+    v = std::clamp(v, 0.0, 1.15);
     volts = float(4 + 10 * v);
     full = float(fastPow(std::max(v, 1e-4), 5.0 / 3.0));
     level = full * 14 / volts;
@@ -136,7 +139,7 @@ struct Trigger {
 // the noise source; computed once a sample while some metal rings.
 struct DrumMachineModel::Shared {
   double fs, dt;
-  Rng rng{20240905u};
+  Rng rng{streamSeed(Stream::kDrumMachineNoise)};  // (the machine's one noise source; by the voice: DrumMachineModel::seed)
   double ph[6] = {0.11, 0.53, 0.29, 0.87, 0.41, 0.67};  // (where the free-running oscillators are)
   float sum6 = 0, cow = 0, band1 = 0, band2 = 0;
   Svf bp1, bp2;
@@ -941,6 +944,13 @@ DrumMachineModel::DrumMachineModel(const Instrument& inst)
 }
 
 DrumMachineModel::~DrumMachineModel() = default;
+
+// (Each machine its own noise: two of them in a piece, the 808 and the 909, hissed the same samples before
+// 2026-12-18, both from one number written here.)
+void DrumMachineModel::seed(unsigned s) {
+  Tube::seed(s);
+  sh_->rng.reseed(streamSeed(Stream::kDrumMachineNoise, s));
+}
 
 void DrumMachineModel::resetAir() {
   Tube::resetAir();

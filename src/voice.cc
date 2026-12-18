@@ -88,6 +88,13 @@ T& as(Tube& t) {
 }  // namespace
 
 Resampler::Resampler(int inRate, int outRate) {
+  // (A rate of 0 or less, an instrument made without its fs: the filter below would be NaN throughout (0 / 0) or
+  // read before its table (a negative step). Said, and played as it comes, without resampling.)
+  if (inRate <= 0 || outRate <= 0) {
+    std::fprintf(stderr, "resampler: a rate of %d Hz to %d Hz is no rate: not resampled\n", inRate, outRate);
+    L_ = M_ = 1;
+    return;
+  }
   const int g = std::gcd(inRate, outRate);
   L_ = outRate / g;
   M_ = inRate / g;
@@ -112,11 +119,13 @@ Resampler::Resampler(int inRate, int outRate) {
 }
 
 int Resampler::needed(int n) const {
+  if (n <= 0) return 0;
   if (identity()) return n;
   return int((j_ + n - 1) * M_ / L_ + 1 - nin_);
 }
 
 void Resampler::process(const float* in, float* out, int n) {
+  if (n <= 0) return;  // (no outputs: no inputs taken, the history as it was)
   if (identity()) {
     std::copy(in, in + n, out);
     return;
@@ -352,10 +361,10 @@ Voice::Voice(const Instrument& inst)
   // Great Highland bagpipe pitch (PJ_BAGPIPE_A, e.g. 475 Hz; 0, and any value up to 200 Hz, which is no pipe's A:
   // concert pitch 440 Hz, OrchestraReview World #3):
   // resamples chanter + drones together by bagA / 440 so all pipes stay locked in just intonation.
-  // (Over 880 Hz, an octave above concert pitch, is no pipe's A either: the ratio sizes the resampler's buffers, so
+  // (Under 200 Hz or over 880 Hz, an octave above concert pitch, is no pipe's A either: the ratio sizes the resampler's buffers, so
   // such a value is refused with a message and concert pitch played.)
   double asked = inst.droneLo >= 0 ? knob("PJ_BAGPIPE_A", 0) : 0;
-  if (!(asked <= 880)) {
+  if (asked != 0 && !(asked > 200 && asked <= 880)) {  // (0: not set; 75 for 475 is said too)
     static std::atomic<bool> said{false};  // (once, not for every voice)
     if (!said.exchange(true)) std::fprintf(stderr, "PJ_BAGPIPE_A=%g: not a pipe's A (over 200, up to 880 Hz): concert pitch 440 Hz used\n", asked);
     asked = 0;

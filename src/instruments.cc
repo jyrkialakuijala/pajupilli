@@ -266,7 +266,8 @@ double gmKeyDb(const Instrument& inst, int key) {
         if (olds == t.name) want = t.name;
     }
     // (PJ_KEYROW_TREND=0: the rows as they were until 2026-12-05 for the strings, guitars, basses, ethnic
-    // instruments, percussion and sound effects refitted that day, NAME-row1205k: they copied the fonts' sample
+    // instruments, percussion and sound effects refitted that day, and for every other instrument that has a
+    // NAME-row1205k row (the clarinet among them), NAME-row1205k: they copied the fonts' sample
     // zones; now the fonts' cubic trend less the model's own keys, tools/keytrend.py --suffix -row1205k)
     static const bool oldTrend = knob("PJ_KEYROW_TREND", 1) <= 0;
     std::string oldk;
@@ -723,7 +724,10 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
       }
       // (the holes by their alphabet, instrument.h: o open, x closed, h half-holed, 1 .. 9 tenths; the key a MIDI key)
       const bool holesOk = t.holes.find_first_not_of("oxh123456789") == std::string::npos;
-      if (eq == std::string::npos || eq == 0 || (co != std::string::npos && co < eq) || t.holes.empty() || !holesOk || t.midi < 0 || t.midi > 127 || t.harmonic < 0) {
+      // (the key and the resonance digits alone: atoi reads "abc" and "7x" as 0 and 7 without a word)
+      const bool digits = eq != std::string::npos && eq > 0 && s.find_first_not_of("0123456789") == eq &&
+                          (co == std::string::npos || (co + 1 < s.size() && s.find_first_not_of("0123456789", co + 1) == std::string::npos));
+      if (!digits || eq == std::string::npos || eq == 0 || (co != std::string::npos && co < eq) || t.holes.empty() || !holesOk || t.midi < 0 || t.midi > 127 || t.harmonic < 0) {
         std::fprintf(stderr, "PJ_TRYFINGER=%s not understood (MIDI=HOLES or MIDI=HOLES:HARMONIC, as 77=xxxhoooo:2; the holes of o, x, h and 1 .. 9): ignored\n", e);
         t = Try();
       }
