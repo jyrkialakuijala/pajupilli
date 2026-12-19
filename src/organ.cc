@@ -1666,18 +1666,20 @@ void OrganModel::addRank(int stop) {
       }
       // (stops whose attack huffed too much by ear, each alone on the Toccata's opening (the stop tours,
       // 2026-12-18): "fluteharm8, octave4 and rohrflote8 huff too much in the beginning, each can be 4 db less
-      // huffing"; then "janakkala-flot4 puffs 2.5 db too much", "janakkala rohrflot4 puffs 2db too much". Their puff, the onset's turbulence until the tone locks, x the table's dB; PJ_ORGAN_STOP_PUFF=0:
+      // huffing"; then "janakkala-flot4 puffs 2.5 db too much", "janakkala rohrflot4 puffs 2db too much"; later "fluteharm8 has 2 db too much puffing", "rohrflote8 has 2 db too much puffing": both -6. Their puff, the onset's turbulence until the tone locks, x the table's dB; PJ_ORGAN_STOP_PUFF=0:
       // as before)
       {
         // (from: the key the cut starts at, full an octave above; 0: the whole compass. "quinte223 puffing too
         // much in higher register, I'd like -4 db there", "blockflote4 ... -3 db there": from middle C, full from C5)
         struct StopPuff { const char* token; double db; int from; };
-        static const StopPuff kStopPuff[] = {{"fluteharm8", -4, 0}, {"octave4", -4, 0},      {"rohrflote8", -4, 0},
+        static const StopPuff kStopPuff[] = {{"fluteharm8", -6, 0}, {"octave4", -4, 0},      {"rohrflote8", -6, 0},
                                              {"j_hw_flot4", -2.5, 0}, {"j_rp_rohrflot4", -2, 0}, {"quinte223", -4, 60},
                                              {"blockflote4", -3, 60},
+                                             {"blockflote4", -4, 0},  // ("blockflote4 has 4 db too much puffing", heard with the -3 above: both apply)
+                                             {"cymbel3", -3, 0},  // ("cymbel3 has 3 db too much puffing")
                                              // (found by the judge, tools/test.py organ_air_speech, not yet heard: over the cut
                                              // stops' air at C5 and C6 by 1-4 dB)
-                                             {"gedacktflote4", -5, 60}, {"j_bw_gedacktflot4", -2, 60}};
+                                             {"gedacktflote4", -5, 60}, {"j_bw_gedacktflot4", -2, 60}, {"j_rp_gedackt8", -1, 60}};
         static const bool kOn = knob("PJ_ORGAN_STOP_PUFF", 1) != 0;
         if (kOn)
           for (const StopPuff& sp : kStopPuff)
@@ -1691,6 +1693,26 @@ void OrganModel::addRank(int stop) {
         static const double kPedalPuff = fastPow(10.0, knob("PJ_PEDAL_PUFF_DB", -3) / 20);
         v.puff *= 0.5 * kPedalPuff;
       }
+      // The puff even over the compass (the owner, 2026-12-19: "puffing may be happening only in the highest register
+      // and then be completely absent in lowest"). The puff alone against the held tone, A-weighted: the Principal 8'
+      // -25 dB at C3, -36 at C4, -32 at C5, -22 at C6, -17 at C7 (the treble's x 6.3 and its voicing's rise over a
+      // middle with neither). By the pipe's own pitch, dB at each half octave from F#2 (92.5 Hz) to C7, the ends held:
+      // the hole round C4 filled, the top lowered. PJ_ORGAN_PUFF_EVEN, the share of it (1); 0: as before. The pedal's as they were.
+      static const double kPuffEven = knob("PJ_ORGAN_PUFF_EVEN", 1);
+      if (kPuffEven != 0 && !pedal) {
+        static const double kEvenDb[] = {0, 2, 6, 9, 3, 4, -1, -3, -5, -6};
+        const double x = std::clamp(2 * std::log2(hz / 261.63) + 3, 0.0, 9.0);
+        const int i = std::min(int(x), 8);
+        double db = kEvenDb[i] + (x - i) * (kEvenDb[i + 1] - kEvenDb[i]);
+        // (the stopped pipes' middle puffs ~6 dB over the Principal's already: 0.15 of the filling; whole, the
+        // Gedackts and the Bourdon were airier at C4 and C5 than the stops the owner had cut, tools/test.py organ_air_speech)
+        if (v.stopped && db > 0) db *= knob("PJ_ORGAN_PUFF_EVEN_STOPPED", 0.15);
+        v.puff *= fastPow(10.0, kPuffEven * db / 20);
+      }
+      // (every flue's puff together, dB, for measuring: the puff only adds to the output, so the render less one
+      // at -200 is the puff alone; 0: as it is)
+      static const double kPuffAll = fastPow(10.0, knob("PJ_ORGAN_PUFF_DB", 0) / 20);
+      if (kPuffAll != 1) v.puff *= kPuffAll;
       pp.p.f.setup(fs * pp.os, hz, v, streamSeed(Stream::kOrganFluePipe, uint32_t(stop), uint32_t(m)), pp.os);
     }
     }

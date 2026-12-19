@@ -1,0 +1,31 @@
+# The owner's verdicts on the organ's stops, heard alone (tools/organ_judge.py; tools/test.py organ_air_speech).
+# verdict: air (too much attack air, cut as given), slow (short notes did not speak), hard (too much attack),
+# steady (too much air in the held tone). keys: the keys it was heard on (all: the compass; from N: from key N up).
+# The limits the test holds every stop to are these stops' values once fixed, as measured by the judge.
+date	organ	stop	keys	verdict	fix	quote
+2026-12-17	both	mixtur5	all	air	puff -15 dB	-12 db is good, but could be -15 db for mixtur
+2026-12-17	both	(2 2/3' and smaller)	all	air	puff -12 dB	prelude_bwv541 both versions have too much puffing
+2026-12-18	large	fluteharm8	all	air	puff -4 dB	fluteharm8, octave4 and rohrflote8 huff too much in the beginning, each can be 4 db less huffing
+2026-12-18	large	octave4	all	air	puff -4 dB	(as above)
+2026-12-18	large	rohrflote8	all	air	puff -4 dB	(as above)
+2026-12-18	janakkala	j_hw_flot4	all	air	puff -2.5 dB	janakkala-flot4 puffs 2.5 db too much
+2026-12-18	janakkala	j_rp_rohrflot4	all	air	puff -2 dB	janakkala rohrflot4 puffs 2db too much
+2026-12-18	large	quinte223	from 60	air	puff -4 dB, full from 72	quinte223 puffing too much in higher register, I'd like -4 db there
+2026-12-18	large	blockflote4	from 60	air	puff -3 dB, full from 72	blockflote4 puffing too much in the higher register, I'd like -3 db there
+2026-12-18	janakkala	j_p_posaun16	all	steady	reed air -3 dB	janakkala pedal posaun16 has 3 db too much leaky turbulant noise in its sound
+2026-12-18	large	trompete16	all	slow	PJ_REED_SPEAK	trompete16 and trompete8 have other problems, they don't speak short notes
+2026-12-18	large	trompete8	all	slow	PJ_REED_SPEAK	(as above)
+2026-12-18	large	oboe8	all	slow	PJ_REED_SPEAK	oboe8 also doesn't speak fast and reliably
+2026-12-18	janakkala	j_hw_trommet16	all	slow	PJ_REED_SPEAK	janakkala trommet16 and trommet8 are a bit too slow
+2026-12-18	janakkala	j_hw_trommet8	all	slow	PJ_REED_SPEAK	(as above)
+2026-12-18	janakkala	j_bw_krumphorn8	all	slow	PJ_REED_SPEAK	janakkala krumphorn8 also speaks a bit too slow, not as bad as trompetes
+2026-12-18	janakkala	j_rp_dulcian16	all	slow	PJ_REED_SPEAK	janakkala dulcian16 and trechterregal8 speak a bit too slow
+2026-12-18	janakkala	j_rp_trechterregal8	all	slow	PJ_REED_SPEAK	(as above)
+2026-12-18	large	trompete16	all	hard	PJ_REED_SPEAK by pitch	trompete have too much attack now
+2026-12-18	large	oboe8	all	hard	PJ_REED_SPEAK_OBOE 2	oboe8 has too much attack
+2026-12-18	janakkala	j_hw_trommet8	to 71	hard	PJ_REED_SPEAK by pitch	janakkala_j_hw_trommet8_B_speak.wav is ok at high register, but too much attack in low
+2026-12-18	large	fluteharm8	all	air	puff -6 dB (was -4)	fluteharm8 has 2 db too much puffing
+2026-12-18	large	rohrflote8	all	air	puff -6 dB (was -4)	rohrflote8 has 2 db too much puffing
+2026-12-18	large	cymbel3	all	air	puff -3 dB	cymbel3 has 3 db too much puffing
+2026-12-18	large	blockflote4	all	air	puff -4 dB more, whole compass (on top of -3 from C4)	blockflote4 has 4 db too much puffing
+2026-12-19	large	fluteharm8	all	uneven	every manual flue: PJ_ORGAN_PUFF_EVEN 1	puffing may be happening only in the highest register and then be completely absent in lowest

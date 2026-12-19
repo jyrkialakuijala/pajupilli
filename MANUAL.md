@@ -3195,6 +3195,10 @@ modes fade out over the last six, else the last one rang the harmonic above it, 
   Toccata's pleno the Mixtur's puff stood at -18 dB of its tone in 2-6 kHz, the 2′'s at -23, the 8′'s at -37. The small ranks, 2⅔′ and smaller (all from tenor C over C5, where the treble's puff is x6.3), puff
   `PJ_ORGAN_SMALLRANK_PUFF_DB` (-12, since 2026-12-17, heard "good"; 0: as before) under it: in BWV 541's pleno the
   2′'s stood at -15 dB of its tone, over the 4′'s -22 and the 8′'s -33.
+  `PJ_ORGAN_PUFF_EVEN` (1, since 2026-12-19; 0: as before) evens the manual flues' puff over the compass by each pipe's
+  own pitch: +9 dB at C4, +4 at C5, -3 at C6, -6 at C7 (the stopped pipes' filling x `PJ_ORGAN_PUFF_EVEN_STOPPED`, 0.15);
+  against the held tone (A-weighted) the Principal 8' went from -36 dB at C4 and -17 at C7 to -27 and -23.
+  `PJ_ORGAN_PUFF_DB` (0) trims every flue's puff, for measuring.
   The families: stopped wood (the
   Gedackt's voicing), chimney (the Rohrgedackt's), open principal (the Principal's), open flute (a wide
   scale: the octave ~-20 dB, the upper harmonics falling fast). The smallest pipes (above 2.5 kHz) run
