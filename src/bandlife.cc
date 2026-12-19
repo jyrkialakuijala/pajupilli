@@ -18,7 +18,7 @@ int personOf(int p) { return p >= 24 && p <= 31 ? 0 : bassProgram(p) ? 1 : p == 
 bool nameOf(int p, CallWord* w) {
   if (p == 105) *w = CallWord::kBanjo;
   else if (p == 110 || p == 40) *w = CallWord::kFiddle;
-  else if (p >= 24 && p <= 28) *w = CallWord::kGuitar;
+  else if (p >= 24 && p <= 31) *w = CallWord::kGuitar;  // (all of personOf's guitars: 29 .. 31 led but were never named)
   else if (bassProgram(p)) *w = CallWord::kBass;
   else return false;
   return true;

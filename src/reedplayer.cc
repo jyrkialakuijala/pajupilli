@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -183,7 +184,10 @@ double ReedPlayer::pitchTrim() const {
 
 void ReedPlayer::setHold(bool h) {
   hold_ = h;
-  if (!h && stackTop_ == 0 && blowing_) {
+  // (a fall or a sob under way releases its note when it ends, once: the pedal let go mid-fall must not
+  // release it early and then a second time at the fall's end, which would take the next note's
+  // articulation from the fall's end and arm a tongue-stop on a silent note, lens review T9b3385bb)
+  if (!h && stackTop_ == 0 && blowing_ && fallLeft_ <= 0 && sobLeft_ <= 0) {
     blowing_ = false;
     sinceOff_ = 0;
     released();
@@ -203,15 +207,9 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     d->midi = midi;
     const uint32_t slot = uint32_t(d - drones_);
     // (each pipe's noise by the player too, the seat Ensemble gives: two pipers' drones are not one stream)
-    static const double kBagRatio = [] {
-      const char* bp = std::getenv("PJ_BAGPIPE_PITCH");
-      if (!bp || !*bp) return 1.0;
-      if (std::strcmp(bp, "highland") == 0 || std::strcmp(bp, "band") == 0) return 475.0 / 440.0;
-      const double v = std::atof(bp);
-      if (v >= 420.0 && v <= 500.0) return v / 440.0;
-      std::fprintf(stderr, "PJ_BAGPIPE_PITCH=%s not understood (highland, band, or the A in Hz, 420 .. 500): 440 Hz used\n", bp);
-      return 1.0;
-    }();
+    // (the pipes' A, one parse with the chanter's geometry, src/reed.cc's bagpipePitchHz: the two never
+    // disagree and an invalid value is said once, lens review T03500ece)
+    static const double kBagRatio = bagpipePitchHz() / 440.0;
     const double hz = tunedHz(midi) * kBagRatio * (1 + 0.0015 * urand());
     d->pipe.start(fs_, hz, streamSeed(Stream::kBagpipeDrone, aimSeed_, uint32_t(midi), slot));
     // A Highland pipe's three drones are two tenors and a bass: a drone within an octave of the chanter's low A is a
@@ -226,7 +224,16 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     (void)velocity;
     return;
   }
-  if (!info(midi)) return;
+  if (!info(midi)) {
+    // (a key outside the written range is no note: said once per voice, not for every key of a file, so
+    // "out of range" is distinguishable from "the model failed to speak", lens review T7fbffa59)
+    if (!droppedSaid_) {
+      droppedSaid_ = true;
+      std::fprintf(stderr, "%s: key %d outside the written range (MIDI %d .. %d): ignored\n", inst_.name, midi,
+                   inst_.lo + inst_.transpose, inst_.hi + inst_.transpose);
+    }
+    return;
+  }
   sobLeft_ = 0;
   pressKey(midi);
   const bool legato = note_ >= 0 && blowing_ && (stackTop_ > 1 || hold_);
@@ -577,7 +584,14 @@ double ReedPlayer::primeOf(int note) const {
     // H1 (< 120 ms speech, H2 < H1 + 6 dB) instead of jumping to its octave; 0 restores prior.)
     if (kBariLow > 0 && std::strcmp(inst_.name, "baritone-sax") == 0 && note <= 43 && i && i->harmonic == 1)
       return kBariLow * 1.2e-4;
-    return i && i->harmonic >= 2 ? (std::strcmp(inst_.name, "soprano-sax") == 0 ? kSop : kSax) : 0;
+    // (the baritone's own, PJ_SAX_PRIME_BARI (5e-4; 1e-4: as before 2026-12-19): its bore is twice the alto's in
+    // every length, so the same ring takes about four times the flow. At 1e-4 its sounding E4 and F#4 (written C#6,
+    // D#6) began in another register for 50-260 ms at every velocity; over its sounding E4's neighbours C4..A4, six
+    // velocities, 19 of 60 starts wrong for 20 ms or more, now 8, 1960 ms in all -> 330, the attack's overshoot over
+    // the held level +0.5 -> +0.8 dB (8e-4: 5 and 250 ms, +1.2 dB). Lens review T26487913.)
+    static const double kBari = knob("PJ_SAX_PRIME_BARI", 5e-4);
+    if (!(i && i->harmonic >= 2)) return 0;
+    return std::strcmp(inst_.name, "soprano-sax") == 0 ? kSop : std::strcmp(inst_.name, "baritone-sax") == 0 ? kBari : kSax;
   }
   if (own == 0 && note >= 0 && std::strcmp(inst_.family, "oboe") == 0) {
     // Oboe skilled start (PJ_OBOE_PRIME, default 8e-5 m^3/s, OrchestraReview Oboe/Bassoon #2):
@@ -729,8 +743,21 @@ void ReedPlayer::applyNote(Attack a) {
     }
     return h;
   }();
+  // (its length the instrument's holes' count: a short pattern would leave the top holes open and a long
+  // one cut, both without a word -- said and the design's fingering used, lens review T9ea02b18)
+  const std::string* holesSrc = nullptr;
+  if (!kHoles.empty()) {
+    if (int(kHoles.size()) != inst_.design->nHoles) {
+      static std::atomic<bool> saidLen{false};  // (once, not for every note of a file)
+      if (!saidLen.exchange(true))
+        std::fprintf(stderr, "PJ_HOLES=%s: %zu holes, %s has %d: not understood, the design's fingering used\n",
+                     kHoles.c_str(), kHoles.size(), inst_.name, inst_.design->nHoles);
+    } else {
+      holesSrc = &kHoles;
+    }
+  }
   reed_.setGlide(takeHoleGlide());
-  const char* holes = !kHoles.empty() ? kHoles.c_str() : info(note_)->holes;
+  const char* holes = holesSrc ? holesSrc->c_str() : info(note_)->holes;
   const double fingerSpeed = std::exp2((keyVel_ - 64) / 63.0) * (practised_ ? gesture_.fingers : 1);
   leadLeft_ = 0;
   tongueFloor_ = 0;
@@ -791,6 +818,13 @@ void ReedPlayer::applyNote(Attack a) {
       // landed 47 c flat)
       lungAttack_ /= riseX_;
       riseX_ = 1;
+      // (traced here, before the return: the trace at the end is past this case, and slurred starts are
+      // the very ones the comments say fall an octave, lens review T7e78fc02; the ear's correction with
+      // them, lens review T3b594c12)
+      static const bool kTraceSlur = knob("PJ_REED_TONGUE_TRACE", 0) > 0;
+      if (kTraceSlur)
+        std::fprintf(stderr, "reed %s %d: slur closed %.4f release %.4f floor %.2f rise %.4f push %+.3f/%.3f lip %+.3f/%.3f vowel %.2f earCorr %+.3f\n",
+                     inst_.name, note_, tongueClosed_, tongueRelease_, tongueFloor_, lungAttack_, slurAir_, slurAirT_, slurLip_, slurLipT_, setVowel_, earCorr_);
       return;
     case kBreath:  // the reed starts on the breath alone: a slow push, no tongue
       tongueClosed_ = 0;
@@ -906,12 +940,13 @@ void ReedPlayer::applyNote(Attack a) {
   static const bool kSnap = knob("PJ_REED_VOICESNAP", 1) > 0;
   const ReedParams& rq = inst_.design->reed;
   voiceSnap_ = kSnap && primePending_ && rq.voiceFrom > 0 && note_ - inst_.transpose >= rq.voiceFrom;
-  // (PJ_REED_TONGUE_TRACE=1: each start's tongue and breath, on stderr)
+  // (PJ_REED_TONGUE_TRACE=1: each start's tongue and breath, on stderr; slurred starts trace at their
+  // case above, lens review T7e78fc02. The ear's correction with them, lens review T3b594c12.)
   static const bool kTrace = knob("PJ_REED_TONGUE_TRACE", 0) > 0;
   if (kTrace)
-    std::fprintf(stderr, "reed %s %d: %s closed %.4f release %.4f floor %.2f rise %.4f push %+.3f/%.3f lip %+.3f/%.3f vowel %.2f started %d duslur %d back %d\n",
+    std::fprintf(stderr, "reed %s %d: %s closed %.4f release %.4f floor %.2f rise %.4f push %+.3f/%.3f lip %+.3f/%.3f vowel %.2f earCorr %+.3f started %d duslur %d back %d\n",
                  inst_.name, note_, a == kSlur ? "slur" : a == kBreath ? "breath" : a == kDu ? "du" : a == kTu ? "tu" : "accent",
-                 tongueClosed_, tongueRelease_, tongueFloor_, lungAttack_, slurAir_, slurAirT_, slurLip_, slurLipT_, setVowel_, int(started), int(duSlur_), int(backClock_ == 0));
+                 tongueClosed_, tongueRelease_, tongueFloor_, lungAttack_, slurAir_, slurAirT_, slurLip_, slurLipT_, setVowel_, earCorr_, int(started), int(duSlur_), int(backClock_ == 0));
 }
 
 void ReedPlayer::render(float* out, int n) {
@@ -1099,8 +1134,12 @@ void ReedPlayer::render(float* out, int n) {
           if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
           if (std::strcmp(s, "0") == 0 || std::strcmp(s, "off") == 0) return 0;
           if (std::strcmp(s, "1") == 0 || std::strcmp(s, "on") == 0) return 57;
-          const int m = std::atoi(s);
-          if (m >= 36 && m <= 72) return m;
+          // (the digits alone, and strtol not atoi: "57x" is not a key and a long run overflows atoi,
+          // lens review T4fe47954)
+          if (*s && s[strspn(s, "0123456789")] == '\0') {
+            const long m = std::strtol(s, nullptr, 10);
+            if (m >= 36 && m <= 72) return int(m);
+          }
           // (until 2026-12-18 anything else, a mistyped "of" too, turned the drone on at A3)
           std::fprintf(stderr, "PJ_DUDUK_DAM=%s not understood (auto, on, off, or a MIDI key 36 .. 72): auto used\n", s);
           return -1;
@@ -1302,8 +1341,10 @@ void ReedPlayer::render(float* out, int n) {
     // The wheel (the lip bend): the ear aims where the lips are taking the note, not back at it; before
     // 2026-12-03 it aimed at the note and undid the bend (a full wheel down: 2-9 c on the saxes). How far
     // the lips can bend a reed (PJ_REEDBEND, 0: the old aim): a sax a semitone down and 40 c up (jazz's
-    // lipped bends and falls), the clarinet 60 / 25, the double reeds 50 / 25, the duduk 150 / 50 (its
-    // pitch "bends a long way with the lips").
+    // lipped bends and falls), the clarinet 200 / 200 c under PJ_CLAR_GLISS_BEND=1 (the default; its
+    // PJ_CLAR_BEND_SEMI 2 semitones each way, for Rhapsody in Blue's glissandi) and 60 / 25 with it 0,
+    // the shehnai 200 / 120, the double reeds 50 / 25, the duduk 150 / 50 (its pitch "bends a long way
+    // with the lips"; lens review Te8545f66).
     // (A voiced top note's neighbouring regime lies a semitone away: the ear listens within PJ_REED_VOICEEAR c of it
     // (90), not kEarRange_. At 120 the soprano's D#6 started from silence softly in -play locked a semitone sharp in
     // 3 of 24 starts, the ear pressing the lips to their limit against it; at 90, none (0 of 72 starts of D#6-F6). At
@@ -1324,7 +1365,9 @@ void ReedPlayer::render(float* out, int n) {
       const SongClock& sc = SongClock::get();
       const double leadC = !bag_ && kLeadCents > 0 && sc.playing && sc.tonic >= 0 && !tunedToMaqam() &&
                            std::fabs(earCents_) < 0.5 && ((note_ - sc.tonic) % 12 + 12) % 12 == 11 ? kLeadCents : 0.0;
-      listen(out + i, m, earCorr_, earCents_ + bendCents() + leadC + (bag_ ? chanterJustCents(inst_, note_) : 0), earClock_, 150, 0.05, 0, range);
+      // (the ear hears the model, before any resampling: only the pipes built at another A, PJ_BAGPIPE_PITCH, move its aim)
+      static const double kPipesA = 1200 * std::log2(bagpipePitchHz() / 440.0);
+      listen(out + i, m, earCorr_, earCents_ + bendCents() + leadC + (bag_ ? chanterJustCents(inst_, note_) + kPipesA : 0), earClock_, 150, 0.05, 0, range);
     }
   }
 }

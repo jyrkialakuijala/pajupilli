@@ -32,6 +32,43 @@ double designDiameterAt(const Design& d, double x) {
 
 }  // namespace
 
+double bagpipePitchHz() {
+  // (the A the pipes are tuned to, one parse for the chanter's geometry here and the drones' tuning in
+  // src/reedplayer.cc: "475abc" is garbage, not 475 -- strtod to its end; an invalid value is said once)
+  static const double hz = [] {
+    const char* bp = std::getenv("PJ_BAGPIPE_PITCH");
+    if (!bp || !*bp) return 440.0;
+    if (std::strcmp(bp, "highland") == 0 || std::strcmp(bp, "band") == 0) return 475.0;
+    char* end = nullptr;
+    const double v = std::strtod(bp, &end);
+    if (end && *end == '\0' && v >= 420.0 && v <= 500.0) return v;
+    std::fprintf(stderr, "PJ_BAGPIPE_PITCH=%s not understood (highland, band, or the A in Hz, 420 .. 500): 440 Hz used\n", bp);
+    return 440.0;
+  }();
+  return hz;
+}
+
+double bagpipeResampleHz() {
+  static const double hz = [] {
+    const double a = knob("PJ_BAGPIPE_A", 0);
+    if (a == 0) return 0.0;
+    if (!(a > 200 && a <= 880)) {  // (75 for 475 is said too)
+      std::fprintf(stderr, "PJ_BAGPIPE_A=%g: not a pipe's A (over 200, up to 880 Hz): concert pitch 440 Hz used\n", a);
+      return 0.0;
+    }
+    // (PJ_BAGPIPE_PITCH already builds the pipes at its A, bore, reed and drones: resampled on top, 475 and 475 put
+    // the drones at 513. The one that builds the pipes is kept, lens review T526cc133.)
+    if (std::fabs(bagpipePitchHz() - 440.0) > 0.1) {
+      std::fprintf(stderr, "PJ_BAGPIPE_A=%g and PJ_BAGPIPE_PITCH (%g Hz) both set: the pitch is moved once, by PJ_BAGPIPE_PITCH\n", a, bagpipePitchHz());
+      return 0.0;
+    }
+    return a;
+  }();
+  return hz;
+}
+
+double bagpipeSoundingHz() { return bagpipeResampleHz() > 0 ? bagpipeResampleHz() : bagpipePitchHz(); }
+
 Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   const Design& d = *inst.design;
   {
@@ -41,11 +78,29 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
     noiseHpA_ = 1 - fastPow(1 - 0.026, r);
   }
   kNoise_ = knob("PJ_REEDNOISE", 0.02);   // turbulence in the slit, x the flow
-  kSweep_ = knob("PJ_REEDSWEEP", 1);      // the reed's swept flow
+  // (the swept flow and the damping x: a negative runs the reed's solvers backwards -- the trapezoid's
+  // det through zero, the implicit step's kk through it, NaN for good -- so a negative is refused with
+  // the default, lens review T5753bc50. With both at least 0, det = 1 + hd g + hd^2 w2 is at least 1
+  // and kk = 1 + beta ki at least 1, and neither divides by zero.)
+  kSweep_ = [] {
+    const double v = knob("PJ_REEDSWEEP", 1);
+    if (v < 0) {
+      std::fprintf(stderr, "PJ_REEDSWEEP=%g: not a swept flow (0 or more): the default 1 used\n", v);
+      return 1.0;
+    }
+    return v;
+  }();  // the reed's swept flow
   kLipH_ = knob("PJ_LIPH", 0.6);          // lip force closes the reed: H ~ (lip)^-kLipH
   kGlotNoise_ = knob("PJ_GLOTNOISE", 0.5);
   kFr_ = knob("PJ_REEDFR", 1);  // the reed's resonance, x the design's
-  kQr_ = knob("PJ_REEDQ", 1);   // its damping, x the design's
+  kQr_ = [] {
+    const double v = knob("PJ_REEDQ", 1);
+    if (v < 0) {
+      std::fprintf(stderr, "PJ_REEDQ=%g: not a damping (0 or more): the default 1 used\n", v);
+      return 1.0;
+    }
+    return v;
+  }();  // its damping, x the design's
   // (Experiments: a double reed's duct loss, in place of the design's.)
   psi_ = rp_.psi;
   contact_ = knob("PJ_REEDCONTACT", rp_.contact);  // the blades' contact stiffness, x the reed's (0: the hard stop alone)
@@ -84,18 +139,13 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
     for (int it = 0; it < 50; ++it) (moved(0.5 * (lo + hi)) < y ? lo : hi) = 0.5 * (lo + hi);
     return 0.5 * (lo + hi);
   };
-  // Highland bagpipe concert pitch scaling (PJ_BAGPIPE_PITCH: 440 default, "highland"/475 for modern
-  // pipe-band pitch ~+132 c; OrchestraReview World p.2502): exact acoustic similarity scaling of the
-  // chanter bore, tone holes and reed frequency (default 440 leaves bagpipe bit-identical).
+  // Highland bagpipe concert pitch scaling (PJ_BAGPIPE_PITCH, bagpipePitchHz above: 440 default,
+  // "highland"/475 for modern pipe-band pitch ~+132 c; OrchestraReview World p.2502): exact acoustic
+  // similarity scaling of the chanter bore, tone holes and reed frequency (default 440 leaves bagpipe
+  // bit-identical).
   double bagS = 1.0;
   if (std::strcmp(inst.family, "bagpipe") == 0) {
-    const char* bp = std::getenv("PJ_BAGPIPE_PITCH");
-    double hz = 440.0;
-    if (bp && *bp) {
-      if (std::strcmp(bp, "highland") == 0 || std::strcmp(bp, "band") == 0) hz = 475.0;
-      else if (const double v = std::atof(bp); v >= 420.0 && v <= 500.0) hz = v;
-    }
-    bagS = 440.0 / hz;
+    bagS = 440.0 / bagpipePitchHz();
     if (std::fabs(bagS - 1.0) > 1e-6) kFr_ /= bagS;
   }
   auto diameter = [dp, unmoved, bagS](double x) { return designDiameterAt(*dp, 1e-3 * unmoved(x * 1e3 / bagS)) * bagS; };
@@ -110,8 +160,8 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   damUpA_ = 1.0 - std::exp(-1.0 / (0.35 * fs_));
   damDnA_ = 1.0 - std::exp(-1.0 / (0.60 * fs_));
   damLpA_ = 1.0 - std::exp(-2.0 * M_PI * 520.0 / fs_);
-  // The saxophone's bell wall (PJ_SAX_WALL, 1; 0 none, as before 2026-12-06: src/saxwall.h): the bore's
-  // cells over its last 2.2 bell radii.
+  // The saxophone's bell wall (PJ_SAX_WALL=1 on, 0 -- the default -- none, as before 2026-12-06:
+  // src/saxwall.h; lens review Tfbf396d1): the bore's cells over its last 2.2 bell radii.
   if (std::strcmp(inst.family, "sax") == 0 && !SaxWall::calibrating && knob("PJ_SAX_WALL", 0) > 0) {
     const double dx = bore_.dx(), x0 = bore_.x0(), rEnd = 0.5 * diameter(endX_);
     const double len = 2.2 * rEnd;
@@ -270,6 +320,8 @@ void Reed::resetAir() {
   Tube::resetAir();
   if (wall_) wall_->reset(), wallQ_ = 0;
   x_ = v_ = h_ = dp_ = u_ = pm_ = ut_ = 0;
+  played_ = false;  // (reset means reset: the "never blown, the reed is free" passive state again, not the
+                    // damped one a first blow latched for the process, lens review T1252f257)
   glotLp_ = noiseLp_ = noiseHp_ = 0;
   primeAt_ = primeLen_ = 0;
   slapAt_ = slapLen_ = 0;
@@ -367,7 +419,8 @@ float Reed::sample() {
   double rb0 = b0_, rb1 = b1_;  // (how this step's force moves the reed: PJ_REEDIMPLICIT below)
   bool stopped = false;
   {
-    // (Experiments, off by default: PJ_REEDCONTACT.) A double reed's blades
+    // (Experiments. PJ_REEDCONTACT; on by default for the designs that ask it: PJ_BASSOON_CONTACT,
+    // PJ_DUDUK_DARK, the classical clarinet and the baroque oboe, src/reed.h.) A double reed's blades
     // need not slam shut: past contactAt of the closure they meet
     // progressively and the reed stiffens and is damped (Avanzini & van
     // Walstijn 2004: a reed curling onto its lay). A spring of contact x the
@@ -410,7 +463,16 @@ float Reed::sample() {
   const double dpg = std::max(std::fabs(cur_.lung - pm_), 1.0);
   const double gg = ag * std::sqrt(2 / (kRho * dpg));
   const double gIn = 1 / (1 / gg + kAirwayR);
-  static const double kMouthMul = knob("PJ_MOUTHVOL", 1);  // (experiments: the mouth's volume, x)
+  // (experiments: the mouth's volume, x. 0 would leave the cavity no volume: mt = 1 / (wt^2 cm) and
+  // rt = sqrt(mt / cm) divide by it, ut_ and pm_ NaN for good -- refused with the default, lens review Tfe24cd0a)
+  static const double kMouthMul = [] {
+    const double v = knob("PJ_MOUTHVOL", 1);
+    if (!(v > 0)) {
+      std::fprintf(stderr, "PJ_MOUTHVOL=%g: not a mouth's volume (over 0): the default 1 used\n", v);
+      return 1.0;
+    }
+    return v;
+  }();
   double cm = kMouthMul * kMouthVol / (kRho * kC * kC);
   if (mouthX_ != 1) cm *= mouthX_;  // (a "ku"'s mouth: setMouth)
   const double vg = gIn * (cur_.lung - pm_) / ag;
@@ -433,8 +495,9 @@ float Reed::sample() {
   float pOld, jIn;
   stepBore(&pOld, &jIn);
   const double c = bore_.compliance(ec_), beta = 0.5 * dt / c;
-  // Closing pushes air into the mouthpiece. (Experiments, off by default:
-  // PJ_REEDMEETAT.) A double reed's blades meeting from the sides past
+  // Closing pushes air into the mouthpiece. (Experiments. PJ_REEDMEETAT; on by default for the
+  // designs that ask it: PJ_BASSOON_CONTACT, PJ_DUDUK_DARK, the classical clarinet and the
+  // baroque oboe, src/reed.h.) A double reed's blades meeting from the sides past
   // meetAt of the closure: the parts in contact sweep no more and pass no
   // flow, so the slit narrows and the flow fades out instead of stopping
   // dead at the tip. (On the oboe: 1-3 dB off harmonics 6-10; the reed still
@@ -494,12 +557,14 @@ float Reed::sample() {
     prK_ += kEff_;
     if (wall_) prWallPk_ = std::max(prWallPk_, wall_->peakOverH());
     if (prT_ >= kProbe) {
-      std::fprintf(stderr, "reedprobe gamma %.3f shut %.1f %% H %.3f mm k %.2e pm %.0f level %.1f dB bright %.0f Hz\n", prG_ / prN_,
-                   100 * prShut_ / prN_, 1e3 * prH_ / prN_, prK_ / prN_, pm_, 10 * std::log10(prYY_ / prN_ + 1e-20),
+      // (the instrument named, as the tongue trace and the project log name theirs: a render with several
+      // reed voices interleaves their probes, lens review Tc1a90b64)
+      std::fprintf(stderr, "reedprobe %s gamma %.3f shut %.1f %% H %.3f mm k %.2e pm %.0f level %.1f dB bright %.0f Hz\n", instrument().name,
+                   prG_ / prN_, 100 * prShut_ / prN_, 1e3 * prH_ / prN_, prK_ / prN_, pm_, 10 * std::log10(prYY_ / prN_ + 1e-20),
                    fs_ / (2 * M_PI) * 2 * std::asin(std::min(1.0, 0.5 * std::sqrt(prDD_ / (prYY_ + 1e-30)))));
       if (wall_)
-        std::fprintf(stderr, "wallprobe peak %.3g of h, energy %.3g J, flow out %.3g m^3/s, nonlinear ran %ld samples\n",
-                     prWallPk_, wall_->energy(), wallQ_, wall_->nlRuns_);
+        std::fprintf(stderr, "wallprobe %s peak %.3g of h, energy %.3g J, flow out %.3g m^3/s, nonlinear ran %ld samples\n",
+                     instrument().name, prWallPk_, wall_->energy(), wallQ_, wall_->nlRuns_);
       prWallPk_ = 0;
       prT_ = prN_ = prG_ = prShut_ = prH_ = prK_ = prYY_ = prDD_ = 0;
     }

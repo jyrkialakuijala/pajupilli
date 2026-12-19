@@ -24,6 +24,7 @@ extern char** environ;
 #include "knob.h"
 #include "slurs.h"
 #include "voice.h"
+#include "reed.h"
 #include "maqam.h"
 
 namespace pajupilli {
@@ -1550,6 +1551,9 @@ static void calibrateNoteCore(const Instrument& inst, int m, double a4, Calibrat
 
 static void calibrateNote(const Instrument& inst, int m, double a4, Calibration* cal) {
   a4 *= std::exp2(chanterJustCents(inst, m) / 1200);
+  // (and at the pipes' own A, PJ_BAGPIPE_PITCH or PJ_BAGPIPE_A: learned at 440, the lips held a 475 Hz chanter down to
+  // about 450 against drones at 475)
+  if (inst.droneLo >= 0) a4 *= bagpipeSoundingHz() / 440.0;
   calibrateNoteCore(inst, m, a4, cal);
   restEdges(inst, m, a4, cal);
 }

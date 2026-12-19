@@ -159,6 +159,7 @@ class AccordionPlayer : public Performer {
   int lastOnKey_ = -1, lastOnVel_ = 80;
   double lastBassAt_ = -1e9;
   bool stradellaSeen_ = false;
+  double lastStradellaChordAt_ = -1e9;  // (now_ of the last chord key sent to the Stradella buttons)
   int bodyVel_ = 0;        // (a held part's accent the attack's, bodyNext: the arm eases to this after it)
   double bodyIn_ = -1;     // (... in so many s)
   // Tango's marcato (tangoPiece()): the arm's pressure x armX_ (the push, the drag), let down to x marcatoP_ in so many

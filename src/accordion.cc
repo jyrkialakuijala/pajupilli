@@ -854,16 +854,23 @@ void AccordionPlayer::noteOn(int midi, int velocity) {
   // engages the Stradella left hand: the chord notes fold onto the narrow-octave three-reed chord buttons (F3..E4)
   // and bass notes < C3 add the 4' counterbass/octave punch reed. PJ_ACC_STRADELLA=1 forces Stradella on every
   // bass key < C3 and left-hand chord < C4; 0 leaves the plain 16'+8' bass untouched.
+  // Auto mode lets go again (2026-12-18, lens review T361f1bc0: it held for the rest of the piece): a bass key that
+  // comes kStradellaHold seconds after the last Stradella chord is a plain bass line, not the oom of an oom-pah, and
+  // plays without the punch reed until a chord answers a bass again. 8 s: four bars of a quick waltz, two of a slow
+  // tango, so a bass run inside an accompaniment keeps its sound. PJ_ACC_STRADELLA_HOLD (seconds; 0: held for good).
+  static const double kStradellaHold = knob("PJ_ACC_STRADELLA_HOLD", 8.0);
   const int sm = bandoneon_ ? 0 : stradellaMode();
   const int mk = midi & 127;
   uint8_t mode = 0;
   if (sm > 0) {
     if (midi < 48) {
       lastBassAt_ = now_;
+      if (sm == 1 && stradellaSeen_ && kStradellaHold > 0 && now_ - lastStradellaChordAt_ > kStradellaHold) stradellaSeen_ = false;
       if (sm == 2 || stradellaSeen_) mode = 2;
     } else if (midi <= 64 && chord && (sm == 2 ? midi < 60 : (now_ - lastBassAt_ < 2.0))) {
       mode = 1;
       stradellaSeen_ = true;
+      lastStradellaChordAt_ = now_;
       // Promote the chord's first key (struck < 30 ms earlier) into the Stradella chord bank too.
       if (lastOnKey_ >= 48 && lastOnKey_ <= (sm == 2 ? 59 : 64) && down_[lastOnKey_] && keyMode_[lastOnKey_] == 0) {
         m_.release(lastOnKey_, true);

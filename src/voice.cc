@@ -363,13 +363,7 @@ Voice::Voice(const Instrument& inst)
   // resamples chanter + drones together by bagA / 440 so all pipes stay locked in just intonation.
   // (Under 200 Hz or over 880 Hz, an octave above concert pitch, is no pipe's A either: the ratio sizes the resampler's buffers, so
   // such a value is refused with a message and concert pitch played.)
-  double asked = inst.droneLo >= 0 ? knob("PJ_BAGPIPE_A", 0) : 0;
-  if (asked != 0 && !(asked > 200 && asked <= 880)) {  // (0: not set; 75 for 475 is said too)
-    static std::atomic<bool> said{false};  // (once, not for every voice)
-    if (!said.exchange(true)) std::fprintf(stderr, "PJ_BAGPIPE_A=%g: not a pipe's A (over 200, up to 880 Hz): concert pitch 440 Hz used\n", asked);
-    asked = 0;
-  }
-  const double bagA = bagA_ = asked;
+  const double bagA = bagA_ = inst.droneLo >= 0 ? bagpipeResampleHz() : 0;  // (src/reed.cc: held to a pipe's A, and to one knob)
   const bool bagPitch = bagA > 200 && std::fabs(bagA - 440.0) > 0.1;
   if (!bagPitch && ((!tunedToMaqam() && concertPitchCents() == 0) || inst.plucked() || inst.modal() || inst.circuit() || inst.droneLo >= 0)) return;
   if (bagPitch) {

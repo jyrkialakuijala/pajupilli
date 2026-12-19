@@ -17,7 +17,9 @@ Status of the runs, 2026-12-18 06:00:
 | inst-analog-kit | 25 / 25 | worked through below |
 | inst-applause | 25 / 25 | worked through below |
 | inst-bagpipe | 25 / 25 | worked through below |
-| inst-bandoneon | started 16:11 (17 files) | not touched |
+| inst-bandoneon | 25 / 25 | worked through below |
+| inst-banjo | 25 / 25 | worked through below |
+| inst-baritone-sax | 24 / 25, accepted by the owner | worked through below |
 
 ## inst-accordion (2026-12-17)
 
@@ -887,3 +889,201 @@ mpv /home/jyrki/pajupilli/listen/lens-shehnai-meend-before.wav /home/jyrki/pajup
 ```
 
 Owner's verdict, 2026-12-18: "they are both ok, castanets and shehnai": both adopted.
+
+## inst-bandoneon (2026-12-18, evening)
+
+45 findings; most repeat earlier runs under new IDs (build files and headers missing from the snapshot, `M_PI`,
+MSVC builtins, C++17 not pinned, cache validation, positional initialisers, `PJ_TUNEDPERC_KEYROW`'s reach,
+`PJ_SINGER_MANNER`, `PJ_LINES` / `LV_OFFSET`, the brass section's row): see those sections.
+
+Fixed:
+
+- **T361f1bc0** Stradella auto mode never let go: after the first bass + chord pattern every bass key under C3
+  had the punch reed for the rest of the piece. Now a bass key that comes `PJ_ACC_STRADELLA_HOLD` (8 s; 0: held
+  for good, as before) after the last Stradella chord plays plain, until a chord answers a bass again
+  (`src/accordion.cc`, `src/accordion.h`). The bandoneon itself has no Stradella hand (`bandoneon_`), so this is
+  heard on the accordions. Pair: `listen/lens-stradella-release-before/after.wav`.
+- **Tc71f79b2** `PJ_TRYFINGER`: the harmonic bounded to one digit (1 .. 9) and the key to three, so no `atoi`
+  overflow; a longer run is refused with the message (`src/instruments.cc`).
+- **T0520254f** the recorder's and the alto recorder's identical key rows say on both that they are a pair
+  (`src/gmkeys_data.h`).
+- **Tcfc47f32** `src/levels_data.h`: a row-less instrument plays at 0 dB, a drum kit's piece at its `drumTrimDb`.
+- **T5ef26c7f** (and the earlier runs' same finding) the brass section's key row: measured at last, after the
+  crash below. With the old row the keys lay 3.0 dB rms off the SoundFonts' trend (4-5 dB over at the bottom,
+  2-5 under at the top): the -24.6 dB was a real correction of a model some 25 dB louder at its top, not a
+  silenced top. One refinement round (x0.8 of what was missed): 1.4 dB rms off the trend, steps 2.1 -> 1.3 dB rms
+  (max 4.9). The row's comment says what it is. Pair: `listen/lens-brass-section-row-before/after.wav`.
+
+Found on the way (committed in 28e710f): the brass section and the choir kept a pointer to a part's seated
+`RoomSpec` that was gone when the section was built again (`setBrassMode`, `setChoirRole`): a wrong room or a
+segmentation fault in `Room::Room`, which is what killed the brass row measurement three times. Both keep the
+room by value (`src/brasssect.cc`, `src/choir.cc`, `src/ensemble.h`). The file that crashed renders to its end.
+
+Left: **T9f336395** (the bassoon's Bb3/A3 statics shared by bassoon and French bassoon: one design today, the
+finding is about a future second one), **T361f1bc0**'s alternative (documenting the latch) not needed;
+the structural and portability findings as in the earlier sections.
+
+## inst-banjo (2026-12-18, night)
+
+48 findings, most of them structure, portability and provenance repeats (missing headers and tools in the
+snapshot, dispatch chains, duplicated resamplers, knob conventions, the recorder pair: already marked).
+
+Fixed:
+
+- **Td252b7ba** a piece of fewer than 16 notes that names its maqam in its title was not tuned (the size guard
+  returned before the title was read). The guard lets a titled piece through (`src/maqam.cc`). Pair:
+  `listen/lens-banjo-rast-before/after.wav` (fourteen notes on the banjo, as a cumbus, titled "Maqam Rast": before
+  equal temperament in the studio, after rast on C with E -45 c and B -43 c, in the small hall as Arabic pieces are).
+- **T68d172e7** the triad scan's events skip notes of no or negative length: their off sorted before their on and
+  left the key sounding to the scan's end, moving the "triads on other roots" share that decides for or against a
+  maqam (`src/maqam.cc`).
+- **T9919d680** `bandPull` with a listener without partials returns no pull instead of 0 / 0 (`src/band.cc`).
+- **T90ccf589** (the part with an effect) guitars on programs 29 .. 31 could lead a solo but were never called by
+  name at its end: `nameOf` names all of `personOf`'s guitars (`src/bandlife.cc`). The one-table refactoring: left.
+- **Te7441156** `SoundingSet::step`'s floor: the comment says what it is (an absolute floor on what the band hears,
+  on purpose); no change of behaviour.
+
+Brass section tests (from the room fix's check, 3.6 hours each on the loaded machine): on the build before the room
+fix "a key against a trumpet" +8.8 dB (asks 1-3) and velocity 40 -> 127 34.8 dB (asks 10-17); with the fix +8.8 dB
+and 22.4 dB. Both failures are older than the fix, which brought the velocity range nearer; not looked into further.
+The choir groups pass with the fix.
+
+Left: **T4d6188b6** (the +6 dB cap on velocity gain + key row: documented where it is applied), **T15ddb103**
+(hands and finger slaps only in 4/4: a design limit, to be said in bandlife.h or generalised), **Tf73fb259** (band
+life seeded by note count: a re-roll of every bluegrass piece, not without the owner), **T4741e2f6**, **Tdfe1424b**
+(negative knob values), **T916c4bf1** (the three raw getenv switches; PJ_NOGMKEYS was done in the applause round),
+**T4e593d20** (the harpsichord's 0 dB row), and the structural ones.
+
+Owner's verdict, 2026-12-18 night, on the banjo pair: "ok for middle east tuning, but not for bluegrass". The title
+fix stays; and a string band (the banjo and the fiddle a tenth of the notes, with the acoustic guitars a quarter,
+two instruments at least, hardly any orchestra, brass, synth or distortion: -play's own rule) is never read as
+Arabic or Middle Eastern, whatever its tune is called; only a maqam asked for by name still tunes it
+(`src/maqam.cc`). Checked on a made string band tune titled "Maqam Hijaz Breakdown" (banjo, fiddle, guitar, a hijaz
+scale over a drone on D): before, "Arabic or Middle Eastern (7 points ...)", tuned to hijaz on D; now "a string
+band: no maqam read from its name", equal temperament, the bluegrass playing as before. The Rast example (a banjo
+alone is no band) is still tuned. `tools/test.py tuning arabic_lyrics`: 0 failed.
+
+Owner's verdict, 2026-12-18 night, on the brass section row pair: "the brass section got better": the refined row
+is adopted.
+
+Owner's verdict, 2026-12-18 night: "lens-stradella-release-after.wav is ok": the Stradella release (8 s) is adopted.
+
+## inst-baritone-sax (2026-12-19)
+
+57 problems, 11 of them never verified by the review: it stopped at 24 of 25 reviewers when the local model server
+went away, and the owner took it as complete ("we can pretend that we don't need the reviewer 25"). The fixes were
+begun by a pi session, taken over by a second session, and finished here after the machine restarted.
+
+### Fixed: heard
+
+- **T26487913** the baritone's second register, tongued, began in a wrong register. Most of it was two notes, its
+  sounding E4 and F#4 (written C#6, D#6): wrong for 50 .. 260 ms at every velocity. The ring that starts the note
+  (`PJ_SAX_PRIME`, 1e-4 m^3/s) was one size for all saxophones, and the baritone's bore is twice the alto's in every
+  length, so the same ring takes about four times the flow. It has its own now, `PJ_SAX_PRIME_BARI`, 5e-4 (1e-4: as
+  before) (`src/reedplayer.cc`). Sounding C4 .. A4, six velocities from silence:
+
+  | prime | starts wrong for 20 ms or more, of 60 | wrong in all | overshoot over the held level, mean / max |
+  | --- | --- | --- | --- |
+  | 1e-4 (before) | 19 | 1960 ms | 0.5 / 4.4 dB |
+  | 3e-4 | 11 | 855 ms | 0.7 / 4.4 dB |
+  | 5e-4 (now) | 8 | 330 ms | 0.8 / 4.7 dB |
+  | 8e-4 | 5 | 250 ms | 1.2 / 5.1 dB |
+
+  What is left at 5e-4 is G#4 and A4 at v30 .. v50, voiced notes the ring does not serve, and edges of 20 .. 25 ms.
+- **T526cc133** both bagpipe pitch knobs set moved the pitch twice (the drones at 513 Hz). Moved once now, by
+  `PJ_BAGPIPE_PITCH`, with a message. Found behind it: either knob alone was wrong too. The calibration and the ear
+  still tuned the chanter to 440, so against drones at 475 Hz its notes lay -86 .. +74 cents off; both aim at the
+  pipes' own A now (`bagpipeSoundingHz`, `src/reed.cc`; `src/calibrate.cc`, `src/reedplayer.cc`). The nine chanter
+  notes of a scale, drones off, cents from just on 475 Hz (G4 A4 B4 C#5 D5 E5 F#5 G5 A5):
+
+  | knob at 475 | before | now |
+  | --- | --- | --- |
+  | `PJ_BAGPIPE_PITCH` | -20 +9 +34 +52 +74 +7 -1 +3 -26 | 0 +20 +1 0 +1 0 0 0 0 |
+  | `PJ_BAGPIPE_A` | +11 -8 -14 -60 -64 -12 +31 -86 -65 | 0 +3 0 0 +1 0 0 0 -1 |
+
+  (A4's +20: see "found on the way".) The bagpipe at 440 is the same byte for byte.
+- **T9b3385bb** the sustain pedal let go during a saxophone's fall or a duduk's sob released the note a second time
+  at the fall's end; now once, at its end (`ReedPlayer::setHold`). A tenor fall with the pedal in it renders
+  differently from that moment on.
+
+### Fixed: refused, said or checked
+
+- **Tfe24cd0a, T5753bc50** `PJ_MOUTHVOL` of 0 or less, a negative `PJ_REEDQ` or `PJ_REEDSWEEP`: NaN for good;
+  refused with a message, the default used. `setMouth` is held over 0 the same way.
+- **T03500ece** (6 reviewers) `PJ_BAGPIPE_PITCH` parsed in two places, "475abc" taken: one parse.
+- **T9ea02b18** `PJ_HOLES` of another length than the instrument's holes: refused, said once. (Nothing read past the
+  string before: `setHoles` stops at its end.)
+- **T4fe47954** `PJ_DUDUK_DAM=57x`: refused.
+- **T7fbffa59** a key outside a reed's compass was dropped without a word: said once a voice.
+- **T1252f257** `Reed::resetAir` left `played_` set: cleared. Renders are the same.
+- **Tb44f794e** the asserts pin the fingering tables' lengths, not the ranges: `checkDesignRanges`
+  (`src/designs.cc`), asked once by `findInstrument`, names an instrument whose range and table differ and stops.
+  Tried on a copy with the alto's range grown by a key: "written range 58 .. 91 is 34 keys, its fingering table has
+  33 rows".
+- **T2159f7b9** `kVelGainVels` must rise: a `static_assert`.
+- **T7e78fc02, T3b594c12, Tc1a90b64** the reed traces: slurred starts and the ear's correction in
+  `PJ_REED_TONGUE_TRACE`, the instrument's name in the reed and wall probes.
+- Comments: **Tfbf396d1** (`PJ_SAX_WALL` is off by default), **T25463ad2** (the designs that use contact and meeting
+  blades), **Te8545f66** (the clarinet's lip bend, 200 c), **Tef0166ce** (the Baroque flute's taper), **Tbd4fc55b**
+  (`linemap_data.h` is by the sounding key; in `tools/linemap.py` too).
+
+### Refuted
+
+- **T0ed956bb** the shakuhachi's A6 "3 semitones flat": `-note 93` is +4 c. **T7ba1447b** its two all-open rows: C#5
+  +2 c, G6 +2 c played; a bore's third resonance need not lie at three times its first.
+- **T6d127dc1** a key that failed its calibration keeps its settings on purpose: they are the nearest that were found
+  (`verifyNote`'s comment). **T1c63ff85** the lip trims are `exp()` of something: never 0.
+- **T8ee3cd4b** the main output without a NaN test: the render loop in `src/tube.h` resets the model and silences the
+  block; the family test's "NaN recovery" passes.
+- **T3425f2f0** the once-only message: the knob is one value a process. Nor does a maqam or concert pitch move the
+  bagpipe after a refusal (`Voice`'s constructor returns before that for an instrument with drones).
+- **T5902e1ca** (its mechanism) an octave error never reaches the ear's range test: `listen` takes only periods
+  within a factor 1.3 of the note. `tools/reedcheck.py` and `tools/attacks.py` find those from renders.
+- **T860e0a27** rows alike at every breath are the recorders' and the whistles', which are blown at one breath. The
+  baritone's D#2 at breath 0.1 (-24.6 dB) and the shehnai's C#5 (-22.1) are the bottom of rows that rise all the way,
+  notes that hardly speak there, not single bad cells. Not measured again.
+- **Tee194894** the two low-note guards: measured in an earlier run (T39f5e1a1), 0 of 124 starts off.
+- **Tff473a44** `PJ_SYNTH_PREKEY` is read in `src/ensemble.cc`, **Te0dd9ea3** `kVelResponses` in `src/voicing.cc`;
+  **Tf062d2ac, T9cf4a8b6, T42827fd4, Tecb3e5d2, T2981f41f, T43dc799e, Ta3bc9625, T1f268137, Te66261f4** the tools and the build are missing
+  from the reviewers' copy only.
+
+### Left, and why
+
+- **Te919b9c6** `Rng`'s default seed of 1: some members are made so and seeded before they draw;
+  `tools/seedaudit.py` finds two live streams on one seed. **T489fef97** what that audit leaves out (`alike()`, the
+  calibration's trials) is left out on purpose.
+- **Tcb46db4e** `velocityRemap` gives back a velocity as it came where there is nothing to remap: on purpose (agogo
+  run). **T6bb90fee** the bassoon's A3 and Bb3 statics: one design today (bandoneon run). **T0ccff38f** the
+  recorder's two rows: marked as a pair there. **T717b2619** a short dB list, **T6cf0e914** the unread
+  `kLineMap_recorder`, **T720fc30f** hand rows in generated files, **T854f5956, Tb03c8871, Td456f65e** the environment and a
+  pointer in debug output: left before, same reasons.
+- **Tf5933e3d, Td0f13b11, T3d54670d, T25bb9402** structure (positional initialisers, the key rows' and fingerings'
+  special cases, four lists for a new instrument): refactors without a fault to mend.
+- **T56bbbaec, Tad1597f5** measurements quoted in comments without their full settings: true of the old ones.
+
+### Found on the way, open
+
+- The bagpipe's low A (A4), slurred up from G4 in `-play`, settles into a warbling state instead of a plain tone:
+  partials at 435.6 Hz with sidebands 24.5 Hz apart, for the whole note. The same before this run; alone
+  (`-note 69`) and in `-seq` the note is plain, -1 c.
+- `tools/test.py slurs`: the oboe's slurs settle late, nine in ten within 187 ms (limit 90; it was 89 on 2026-12-04),
+  4 of 378 failing. The same numbers on the build from before this run; which change brought it back was not looked for.
+
+### Checks
+
+Built with `make -j3`. `tools/test.py woodwinds family bagpipe_drones nan_recovery played_notes register_map
+slur_stability tuning`: 0 failed; `slurs`: the oboe's alone, above. `tools/reedcheck.py baritone-sax 49 69`: 0 of 232
+off by 20 c. The baritone's starts over its whole compass (sounding 37 .. 69, six velocities): 10 of 198 wrong for
+20 ms or more. Alto, tenor and soprano keep their prime.
+
+### Listening
+
+The owner, 2026-12-19: "bagpipe got much better, baritone improved a little, take after for both". Both kept.
+
+```sh
+# Lens review, baritone saxophone run. A: before the fixes, B: after. The tune enters at 2 s in every file.
+echo "Baritone sax alone, A before, B after. From 2 s: the first two notes (E4, F#4) and each time they come back. A begins them with a blip in a wrong register, B should speak at once. Judge also whether B's attacks are too hard."
+mpv /home/jyrki/pajupilli/listen/lens-baritone-sax-starts-before.wav /home/jyrki/pajupilli/listen/lens-baritone-sax-starts-after.wav
+echo "Bagpipe at Highland pitch (PJ_BAGPIPE_PITCH=475), A before, B after. From 2 s, where the tune enters over the drones: A's chanter is out of tune with the drones, up to 74 cents; B should lock to them."
+mpv /home/jyrki/pajupilli/listen/lens-bagpipe-highland-before.wav /home/jyrki/pajupilli/listen/lens-bagpipe-highland-after.wav
+```

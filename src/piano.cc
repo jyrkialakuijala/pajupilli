@@ -2,6 +2,9 @@
 #include "kerneltime.h"
 
 #include <algorithm>
+#include <string>
+#include <mutex>
+#include <map>
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -45,6 +48,52 @@ double stiffness(int key) {
 double lerp(double a, double b, double t) { return a + (b - a) * std::clamp(t, 0.0, 1.0); }
 
 }  // namespace
+
+// A board's resonances from a file named by the environment variable `var` (PJ_PIANO_BOARDFILE, PJ_BRIGHT_BOARDFILE: for
+// trying a board before it is emitted -- tools/pianoboard.py or tools/brightboard.py -binary FILE writes one: int32
+// modes, int32 patches, then float32 freq[modes], loss[modes], phi[88][modes], patchPos[patches][2],
+// patchVol[patches][modes]). Read once a variable; unset or unreadable: the design's board kept.
+void pianoBoardFile(const char* var, PianoDesign* d) {
+  struct Alt {
+    int n = 0, p = 0;
+    std::vector<float> freq, loss, phi, pos, vol;
+  };
+  static std::mutex mu;
+  static std::map<std::string, Alt> alts;
+  std::lock_guard<std::mutex> lock(mu);
+  auto it = alts.find(var);
+  if (it == alts.end()) {
+    Alt a;
+    const char* path = std::getenv(var);
+    if (path && *path) {
+      FILE* f = std::fopen(path, "rb");
+      int32_t hdr[2] = {0, 0};
+      if (!f || std::fread(hdr, sizeof hdr, 1, f) != 1 || hdr[0] <= 0 || hdr[1] <= 0 || hdr[1] > 64) {
+        std::fprintf(stderr, "%s %s: unreadable, the built-in board kept\n", var, path);
+      } else {
+        const size_t n = size_t(hdr[0]), p = size_t(hdr[1]);
+        a.freq.resize(n), a.loss.resize(n), a.phi.resize(88 * n), a.pos.resize(2 * p), a.vol.resize(p * n);
+        bool ok = true;
+        for (std::vector<float>* v : {&a.freq, &a.loss, &a.phi, &a.pos, &a.vol})
+          ok = ok && std::fread(v->data(), sizeof(float), v->size(), f) == v->size();
+        if (ok) a.n = int(n), a.p = int(p);
+        else std::fprintf(stderr, "%s %s: short, the built-in board kept\n", var, path);
+      }
+      if (f) std::fclose(f);
+    }
+    it = alts.emplace(var, std::move(a)).first;
+  }
+  const Alt& alt = it->second;
+  if (alt.n > 0) {
+    d->board.n = alt.n;
+    d->board.patches = alt.p;
+    d->board.freq = alt.freq.data();
+    d->board.loss = alt.loss.data();
+    d->board.phi = alt.phi.data();
+    d->board.patchVol = alt.vol.data();
+    d->board.patchPos = alt.pos.data();
+  }
+}
 
 PianoDesign grandDesign() {
   PianoDesign des;
@@ -298,48 +347,7 @@ PianoDesign grandDesign() {
   des.board.phi = pianoboard::kPhi;
   des.board.patchVol = pianoboard::kPatchVol;
   des.board.patchPos = pianoboard::kPatchPos;
-  {
-    // (PJ_PIANO_BOARDFILE=file: another board's resonances, for trying a board before it is emitted -- tools/pianoboard.py
-    // -binary FILE writes one: int32 modes, int32 patches, then float32 freq[modes], loss[modes], phi[88][modes],
-    // patchPos[patches][2], patchVol[patches][modes]. Read once; unset: the built-in board, src/pianoboard_data.h.)
-    struct Alt {
-      int n = 0, p = 0;
-      std::vector<float> freq, loss, phi, pos, vol;
-    };
-    static const Alt alt = [] {
-      Alt a;
-      const char* path = std::getenv("PJ_PIANO_BOARDFILE");
-      if (!path || !*path) return a;
-      FILE* f = std::fopen(path, "rb");
-      int32_t hdr[2] = {0, 0};
-      if (!f || std::fread(hdr, sizeof hdr, 1, f) != 1 || hdr[0] <= 0 || hdr[1] <= 0 || hdr[1] > 64) {
-        std::fprintf(stderr, "PJ_PIANO_BOARDFILE %s: unreadable, the built-in board kept\n", path);
-        if (f) std::fclose(f);
-        return a;
-      }
-      const size_t n = size_t(hdr[0]), p = size_t(hdr[1]);
-      a.freq.resize(n), a.loss.resize(n), a.phi.resize(88 * n), a.pos.resize(2 * p), a.vol.resize(p * n);
-      bool ok = true;
-      for (std::vector<float>* v : {&a.freq, &a.loss, &a.phi, &a.pos, &a.vol})
-        ok = ok && std::fread(v->data(), sizeof(float), v->size(), f) == v->size();
-      std::fclose(f);
-      if (!ok) {
-        std::fprintf(stderr, "PJ_PIANO_BOARDFILE %s: short, the built-in board kept\n", path);
-        return Alt();
-      }
-      a.n = int(n), a.p = int(p);
-      return a;
-    }();
-    if (alt.n > 0) {
-      des.board.n = alt.n;
-      des.board.patches = alt.p;
-      des.board.freq = alt.freq.data();
-      des.board.loss = alt.loss.data();
-      des.board.phi = alt.phi.data();
-      des.board.patchVol = alt.vol.data();
-      des.board.patchPos = alt.pos.data();
-    }
-  }
+  pianoBoardFile("PJ_PIANO_BOARDFILE", &des);
   des.boardLoss = knob("PJ_PIANO_ETA", 1.0);  // the board's own loss (x the wood's and the air's)
   des.stringLoad = knob("PJ_PIANO_STRINGLOAD", 1.0);
   // The two microphones: pressure-gradient ("differential", figure-of-eight)

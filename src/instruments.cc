@@ -94,6 +94,7 @@ const Instrument kFlutes[] = {
 // The designed instruments (src/designs.cc).
 extern const Instrument kDesigned[];
 extern const int kNumDesigned;
+void checkDesignRanges();  // (src/designs.cc)
 // The brass (src/brass.cc).
 extern const Instrument kBrass[];
 extern const int kNumBrass;
@@ -194,6 +195,13 @@ const VelGain* velGainOf(const Instrument& inst) {
     if (std::strcmp(t.name, calibName(inst.name)) == 0) return &t;
   return nullptr;
 }
+// (tableDb divides by the steps between the table's velocities: checked as the file is built, lens review T2159f7b9)
+constexpr bool velocitiesRise() {
+  for (int i = 0; i + 1 < kVelGainN; ++i)
+    if (kVelGainVels[i] >= kVelGainVels[i + 1]) return false;
+  return kVelGainVels[0] >= 1 && kVelGainVels[kVelGainN - 1] == 127;
+}
+static_assert(velocitiesRise(), "velgain_data.h: kVelGainVels must rise from 1 or more to 127");
 double tableDb(const VelGain& t, double v) {
   v = std::clamp(v, double(kVelGainVels[0]), 127.0);
   int i = 0;
@@ -438,7 +446,7 @@ double padSpeakAhead(const Instrument& inst, int velocity) {
     if (std::strcmp(inst.name, r.name) == 0) {
       const double v = std::clamp(velocity, 1, 127);
       const double s = v < 80 ? r.at[0] + (r.at[1] - r.at[0]) * (v - 50) / 30 : r.at[1] + (r.at[2] - r.at[1]) * (v - 80) / 20;
-      return kScale * std::clamp(s, 0.0, kMax);
+      return std::clamp(kScale * s, 0.0, kMax);  // (the most after the scale: it bounds what is returned)
     }
   return 0;
 }
@@ -650,6 +658,8 @@ const Instrument& plainLips(const Instrument& inst) {
 }
 
 const Instrument* findInstrument(const std::string& name) {
+  static const bool checked = (checkDesignRanges(), true);
+  (void)checked;
   for (const Instrument& i : kFlutes)
     if (name == i.name) return &i;
   for (int k = 0; k < kNumDesigned; ++k)
@@ -726,11 +736,13 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
       }
       // (the holes by their alphabet, instrument.h: o open, x closed, h half-holed, 1 .. 9 tenths; the key a MIDI key)
       const bool holesOk = t.holes.find_first_not_of("oxh123456789") == std::string::npos;
+      // (the resonance one digit, the key three at most: atoi on a longer run overflows; lens review Tc71f79b2)
+      const bool tooLong = eq > 3 || (co != std::string::npos && s.size() - co - 1 > 1);
       // (the key and the resonance digits alone: atoi reads "abc" and "7x" as 0 and 7 without a word)
       const bool digits = eq != std::string::npos && eq > 0 && s.find_first_not_of("0123456789") == eq &&
                           (co == std::string::npos || (co + 1 < s.size() && s.find_first_not_of("0123456789", co + 1) == std::string::npos));
-      if (!digits || eq == std::string::npos || eq == 0 || (co != std::string::npos && co < eq) || t.holes.empty() || !holesOk || t.midi < 0 || t.midi > 127 || t.harmonic < 0) {
-        std::fprintf(stderr, "PJ_TRYFINGER=%s not understood (MIDI=HOLES or MIDI=HOLES:HARMONIC, as 77=xxxhoooo:2; the holes of o, x, h and 1 .. 9): ignored\n", e);
+      if (!digits || eq == std::string::npos || eq == 0 || (co != std::string::npos && co < eq) || t.holes.empty() || !holesOk || t.midi < 0 || t.midi > 127 || t.harmonic < 0 || t.harmonic > 9 || tooLong) {
+        std::fprintf(stderr, "PJ_TRYFINGER=%s not understood (MIDI=HOLES or MIDI=HOLES:HARMONIC, as 77=xxxhoooo:2, the harmonic 1 .. 9; the holes of o, x, h and 1 .. 9): ignored\n", e);
         t = Try();
       }
     }

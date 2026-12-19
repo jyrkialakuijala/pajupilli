@@ -106,6 +106,7 @@ PianoDesign brightGrandDesign() {
   d.board.phi = brightboard::kPhi;
   d.board.patchVol = brightboard::kPatchVol;
   d.board.patchPos = brightboard::kPatchPos;
+  pianoBoardFile("PJ_BRIGHT_BOARDFILE", &d);  // (a board to try: tools/brightboard.py -binary FILE)
   // (the board's own loss x 0.7: the long-sustaining aged spruce, the hard rim; a dealer's claim, a
   // small step: middle C's fall to -40 dB 9.5 s, the grand's 5.7)
   d.boardLoss *= knob("PJ_BRIGHTGRAND_ETA", 0.7);

@@ -269,6 +269,8 @@ struct PianoDesign {
 
 // The concert grand (research/piano.md), with the PJ_PIANO_* knobs.
 PianoDesign grandDesign();
+// A board from the file the environment variable `var` names (PJ_PIANO_BOARDFILE, PJ_BRIGHT_BOARDFILE), if it does.
+void pianoBoardFile(const char* var, PianoDesign* d);
 // The hammered dulcimer (src/dulcimer.cc): its own scale, hammers and unisons.
 PianoDesign dulcimerDesign();
 // A large harpsichord (src/harpsichord.cc): four choirs, each string a key, plucked.

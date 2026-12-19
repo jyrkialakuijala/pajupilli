@@ -110,6 +110,8 @@ class ReedPlayer : public WindPlayer {
   int fallStep_ = 0;
   // Armenian duduk expressive phrase-end falling sob (PJ_DUDUK_EXPRESS=1, OrchestraReview World p.2518).
   double sobLeft_ = 0, sobDur_ = 0.085;
+  // (a key outside the written range said once per voice, lens review T7fbffa59)
+  bool droppedSaid_ = false;
   // Active fingering during wide clarinet glissando bends (PJ_CLAR_GLISS_BEND).
   int glissFing_ = -1;
 };

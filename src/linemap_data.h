@@ -1,5 +1,6 @@
 // Made by tools/linemap.py: the winds' loudness (K-weighted dB, dry, velocity 80) by key and breath
-// (0.1 .. 0.9), over each instrument's own smooth scale at the middle breath.
+// (0.1 .. 0.9), over each instrument's own smooth scale at the middle breath. A row a key, from `lo` up: the key that
+// SOUNDS (a transposing wind's written key + its transpose), as windLoudness (src/volumeline.cc) is asked.
 #pragma once
 namespace pajupilli {
 struct LineMap { const char* inst; int lo, n; const float* db; };

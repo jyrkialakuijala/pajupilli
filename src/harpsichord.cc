@@ -138,6 +138,12 @@ PianoDesign harpsichordDesign() {
       // the treble to 2.5 N in the bass (more for the 16', less for the 4').
       s.pluckK = 1200 * plectrumK;
       s.pluckLimit = voice * (c == 2 ? 0.7 : c == 3 ? 1.4 : 1.0) * (2.5 - 1.3 * t);
+      // (The lower manual's back 8' voiced lighter, its quills letting go 2 dB under the upper's solo 8' (the owner,
+      // 2026-12-18, of the hands apart: "accompaniment shouldn't be level matched but slightly lower in volume, like 2 db
+      // lower"): the string's swing goes with the force it is let go at. With the registration plan on (PJ_HPSI_PLAN),
+      // x 10^(PJ_HPSI_ACC_DB / 20), -2; also in the tutti, coupled, as on a double voiced for its solo row.)
+      static const bool kPlanVoice = knob("PJ_HPSI_PLAN", 1) != 0 && !std::getenv("PJ_HPSI_STOPS") && !std::getenv("PJ_HPSI_COUPLE");
+      if (c == 0 && kPlanVoice) s.pluckLimit *= std::pow(10.0, knob("PJ_HPSI_ACC_DB", -2.0) / 20);
       s.pluckSide = 0.33;  // (the string leaves 1 mm sideways to 3 mm up)
       // (the quill's tip: soft for its first PJ_HPSI_TIP mm, 0.4; the force begun with a corner
       // rang the string's low modes for the 5-12 ms the jack pushes, a thump before the snap: a

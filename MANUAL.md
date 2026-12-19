@@ -598,7 +598,8 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
   tongued notes: none silent (5 before), the rise to full level 20 ms (30), 14 ending over
   20 c off (27). Bb3–Eb4 (on the speaker vents, built flat) still settle slowly: they need
   their fingerings refitted. The English horn starts so too, the clarinet in its clarion, and
-  the saxophones in their second register (`PJ_SAX_PRIME`, the soprano's `PJ_SAX_PRIME_SOP`;
+  the saxophones in their second register (`PJ_SAX_PRIME`, the soprano's `PJ_SAX_PRIME_SOP`, the
+  baritone's `PJ_SAX_PRIME_BARI`, five times the others' for its bore of twice the length;
   the calibration learns the notes without it): tongued, those notes began in the first
   register, an octave low, for 20–75 ms (the soprano's Bb5 35 ms at every velocity). The column
   rings at the sounding pitch (`PJ_PRIME_SOUNDING`; before 2026-12-13 at the written one, a
@@ -1789,7 +1790,8 @@ planned by the director's terraces and the piece's style (`PJ_HPSI_PLAN`, 1; off
 the hands apart, the melody on the upper's 8', the accompaniment on the lower's warm 8'; the tutti (`PJ_HPSI_TUTTI`, 0.72)
 on the lower coupled, 8' 8' 4' (German), 8' 8' (French), 8' 4' (Italian), the German 16' at the climaxes (`PJ_HPSI_16AT`,
 0.85) unless the bass runs. The style from the composer (and the title): French (Couperin, Rameau, ...), Italian or
-intimate (Scarlatti, Frescobaldi, the virginalists, ...), else German (the Hass double's own).
+intimate (Scarlatti, Frescobaldi, the virginalists, ...), else German (the Hass double's own). Under the plan the lower
+manual's back 8' is quilled 2 dB lighter than the upper's solo 8' (`PJ_HPSI_ACC_DB`, -2): the accompaniment under the melody.
 
 ### Upright piano
 
@@ -2075,7 +2077,9 @@ high G 16:9 (-4 c from equal temperament), B 9:8 (+4), C# 5:4 (-14), D 4:3 (-2),
 (-16); the chromatic notes between keep equal temperament (`PJ_BAGPIPE_JUST` 0: all equal). The
 calibration learns each note there and also counts a wandering player who holds it more than
 `PJ_CAL_DEAFC` (15) cents off as breaking, and the bag's ear aims at the same scale
-(`PJ_BAGPIPE_DEAF` 1: no ear).
+(`PJ_BAGPIPE_DEAF` 1: no ear). The pipes stand at A 440 Hz; `PJ_BAGPIPE_PITCH` (`highland` or `band`: 475, or an A
+of 420 .. 500 Hz) builds chanter, reed and drones at another, `PJ_BAGPIPE_A` (over 200, up to 880 Hz) plays the 440 Hz
+pipes faster or slower to reach it; with both set the first one counts.
 
 - **The engine**: each vibrator is its lowest modes, each a damped oscillator stepped exactly
   (its free motion over a sample a matrix of four numbers), in two directions a hair apart. Strings

@@ -199,7 +199,32 @@ MaqamReading readMaqam(const MaqamInput& in) {
     }
   }
   const Maqam* asked = askName != "auto" && askName != "off" ? byName(askName) : nullptr;
-  if (total <= 0 || (in.notes.size() < 16 && !asked)) return r;
+  // (a short piece is not judged by its notes; one that names its maqam in its title is still read, lens review
+  // Td252b7ba)
+  if (total <= 0 || (in.notes.size() < 16 && !asked && !namedInTitle(in.text))) return r;
+  // A string band (country, bluegrass) is never read as Arabic or Middle Eastern, whatever its tune is called and
+  // however its banjo and fiddle count among the instruments below (the owner, 2026-12-18: "ok for middle east tuning,
+  // but not for bluegrass"). -play's own rule (src/midifile.cc, stringBand): the banjo and the fiddle a tenth of the
+  // notes, with the acoustic guitars a quarter, two instruments at least, hardly any orchestra, brass, synth or
+  // distortion. Only a maqam asked for by name (PJ_DIRECTOR_MAQAM, -maqam) still tunes it.
+  if (!asked) {
+    double all = double(in.notes.size()) + double(in.drums.size()), picked = 0, guitars = 0, others = 0;
+    double byProgram[128] = {};
+    for (const MaqamInput::Note& n : in.notes) {
+      const int p = n.program;
+      if (p < 0 || p > 127) continue;
+      picked += p == 105 || p == 110;
+      guitars += p == 24 || p == 25;
+      byProgram[p] += 1;
+      others += p == 29 || p == 30 || (p >= 40 && p <= 43) || (p >= 48 && p <= 51) || (p >= 56 && p <= 63) || (p >= 68 && p <= 71) || (p >= 80 && p <= 103);
+    }
+    int band = 0;
+    for (double c : byProgram) band += c > 0 && c >= 0.03 * all;
+    if (band >= 2 && all >= 100 && picked >= 0.1 * all && picked + guitars >= 0.25 * all && others <= 0.1 * all) {
+      if (namedInTitle(in.text)) r.why = "a string band: no maqam read from its name";
+      return r;
+    }
+  }
   for (int i = 0; i < 12; ++i) { h[i] /= total; b[i] = bassTotal > 0.02 * total ? b[i] / bassTotal : h[i]; }
   const bool ownTones = own >= 12 && own >= 0.01 * double(in.notes.size());
   const bool rockBand = rock >= 0.03 * double(in.notes.size());  // (the overdriven guitars)
@@ -227,6 +252,9 @@ MaqamReading readMaqam(const MaqamInput& in) {
     long end = 0;
     for (const MaqamInput::Note& n : in.notes) {
       if (n.key < 0 || n.key > 127) continue;
+      // (a note of no length, or ending before it begins: its off would sort before its on and leave the key sounding
+      // to the scan's end; lens review T68d172e7)
+      if (n.tickOff <= n.tick) continue;
       ev.push_back({n.tick, n.key + 1});
       ev.push_back({n.tickOff, -(n.key + 1)});
       end = std::max(end, n.tickOff);

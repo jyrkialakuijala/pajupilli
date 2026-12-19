@@ -795,7 +795,7 @@ const NoteInfo kBassRecorderNotes[] = {
 const Design kBassRecorderDesign = {kBassRecorderBore, 8, kBassRecorderHoles, 10, kBassRecorderNotes, 4.98, 909.2, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.0013, 0.0185, 0.0029, 0.0185, 0.003, 0.09, 0.0002, 52, 1250}};
 
 // One-keyed Baroque flute (traverso) in D, D4..A6
-// Boxwood: a cylindrical head, a contracting conical body (19 -> 11.6 mm),
+// Boxwood: a cylindrical head, a contracting conical body (19 -> 14.0 mm, the foot opening to 14.8),
 // six small finger holes and one closed key (D#); a small round embouchure.
 // The chromatic notes fork-fingered: veiled and softer.
 const BorePoint kBaroqueFluteBore[] = {
@@ -1785,5 +1785,44 @@ extern const Instrument kDesigned[] = {
     {"contrabassoon", -12, 34, 71, 2.0, 1, 1, 24000, 0, false, false, 0, 0.7, Kind::kDoubleReed, &kContrabassoonDesign, "bassoon"},
 };
 extern const int kNumDesigned = int(sizeof(kDesigned) / sizeof(kDesigned[0]));
+
+// Each instrument's written range against the rows its fingering table really has: the asserts above pin the tables'
+// lengths alone, so a range grown in kDesigned without its rows still read past the table (lens review Tb44f794e).
+// Asked once, by findInstrument; a mismatch names the instrument and stops.
+void checkDesignRanges() {
+  static const struct { const NoteInfo* notes; int rows; } kTables[] = {
+      {kClarinetNotes, int(sizeof(kClarinetNotes) / sizeof(kClarinetNotes[0]))},
+      {kOboeNotes, int(sizeof(kOboeNotes) / sizeof(kOboeNotes[0]))},
+      {kEnglishHornNotes, int(sizeof(kEnglishHornNotes) / sizeof(kEnglishHornNotes[0]))},
+      {kBassoonNotes, int(sizeof(kBassoonNotes) / sizeof(kBassoonNotes[0]))},
+      {kDudukNotes, int(sizeof(kDudukNotes) / sizeof(kDudukNotes[0]))},
+      {kShawmNotes, int(sizeof(kShawmNotes) / sizeof(kShawmNotes[0]))},
+      {kShehnaiNotes, int(sizeof(kShehnaiNotes) / sizeof(kShehnaiNotes[0]))},
+      {kBagpipeNotes, int(sizeof(kBagpipeNotes) / sizeof(kBagpipeNotes[0]))},
+      {kSopranoRecorderNotes, int(sizeof(kSopranoRecorderNotes) / sizeof(kSopranoRecorderNotes[0]))},
+      {kRecorderNotes, int(sizeof(kRecorderNotes) / sizeof(kRecorderNotes[0]))},
+      {kTenorRecorderNotes, int(sizeof(kTenorRecorderNotes) / sizeof(kTenorRecorderNotes[0]))},
+      {kBassRecorderNotes, int(sizeof(kBassRecorderNotes) / sizeof(kBassRecorderNotes[0]))},
+      {kBaroqueFluteNotes, int(sizeof(kBaroqueFluteNotes) / sizeof(kBaroqueFluteNotes[0]))},
+      {kWhistleNotes, int(sizeof(kWhistleNotes) / sizeof(kWhistleNotes[0]))},
+      {kShakuhachiNotes, int(sizeof(kShakuhachiNotes) / sizeof(kShakuhachiNotes[0]))},
+      {kOcarinaNotes, int(sizeof(kOcarinaNotes) / sizeof(kOcarinaNotes[0]))},
+      {kPanfluteNotes, int(sizeof(kPanfluteNotes) / sizeof(kPanfluteNotes[0]))},
+      {kBottleNotes, int(sizeof(kBottleNotes) / sizeof(kBottleNotes[0]))},
+      {kSopranoSaxNotes, int(sizeof(kSopranoSaxNotes) / sizeof(kSopranoSaxNotes[0]))},
+      {kAltoSaxNotes, int(sizeof(kAltoSaxNotes) / sizeof(kAltoSaxNotes[0]))},
+      {kTenorSaxNotes, int(sizeof(kTenorSaxNotes) / sizeof(kTenorSaxNotes[0]))},
+      {kBaritoneSaxNotes, int(sizeof(kBaritoneSaxNotes) / sizeof(kBaritoneSaxNotes[0]))},
+  };
+  for (const Instrument& in : kDesigned) {
+    int rows = -1;
+    for (const auto& t : kTables)
+      if (t.notes == in.design->notes) rows = t.rows;
+    if (rows == in.hi - in.lo + 1) continue;
+    std::fprintf(stderr, "%s: written range %d .. %d is %d keys, its fingering table has %d rows%s (src/designs.cc)\n", in.name, in.lo, in.hi,
+                 in.hi - in.lo + 1, rows, rows < 0 ? " (not in checkDesignRanges' list)" : "");
+    std::abort();
+  }
+}
 
 }  // namespace pajupilli

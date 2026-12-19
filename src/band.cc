@@ -160,7 +160,8 @@ void SoundingSet::step(double dt) {
   const size_t before = n_.size();
   for (BandNote& n : n_)
     if (n.fall > 0) n.level *= fastPow(10.0, -n.fall * dt / 20);
-  // (-40 dB under a velocity-127 note: gone)
+  // (under -40 dB of a velocity-127 note, whatever it was struck at: not heard by the others any more, gone from
+  // the set. An absolute floor on purpose: the set is what the band hears, not what sounds.)
   n_.erase(std::remove_if(n_.begin(), n_.end(), [](const BandNote& n) { return n.level < 0.01; }), n_.end());
   if (n_.size() != before) ++version_;
   // The winds' common healing (drift()).
@@ -204,6 +205,10 @@ double bandPull(const SoundingSet& band, const BandListener& me, double* weight,
   for (int i = 0; i < np; ++i) {
     pw[i] = me.pw[i];
     pow2 += pw[i] * pw[i];
+  }
+  if (pow2 <= 0) {  // (a listener without partials hears no pull; 0 / 0 before, lens review T9919d680)
+    if (earWeight) *earWeight = 0;
+    return 0;
   }
   for (int i = 0; i < np; ++i) pw[i] /= std::sqrt(pow2);
   const double f0 = me.f0;

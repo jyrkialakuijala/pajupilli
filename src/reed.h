@@ -29,6 +29,17 @@
 
 namespace pajupilli {
 
+// PJ_BAGPIPE_PITCH: the A the pipes are tuned to (440 default, "highland"/"band" 475 for the modern
+// pipe-band pitch, or the A in Hz 420 .. 500). One parse for the chanter's geometry (Reed's constructor)
+// and the drones' tuning (src/reedplayer.cc), so the two never disagree and an invalid value is said
+// once (lens review T03500ece).
+double bagpipePitchHz();
+// PJ_BAGPIPE_A: the pipes built at 440 and resampled to this A (src/voice.cc); 0: not set, refused, or
+// PJ_BAGPIPE_PITCH set too.
+double bagpipeResampleHz();
+// The A the pipes sound at, by either knob: what the calibration tunes the chanter to.
+double bagpipeSoundingHz();
+
 class Reed : public Tube {
  public:
   explicit Reed(const Instrument& inst);
@@ -40,7 +51,8 @@ class Reed : public Tube {
   void snapTract();
   // The mouth's volume, x its own (the back of the tongue raised for a "ku" leaves the whole mouth before the reed,
   // and the "oh" behind it: src/reedplayer.cc, PJ_REED_KU_MOUTH).
-  void setMouth(double x) { mouthX_ = x; }
+  // (held over 0: a mouth of no volume divides by it, as PJ_MOUTHVOL=0 did; PJ_REED_KU_MOUTH=0 came here)
+  void setMouth(double x) { mouthX_ = std::max(x, 0.01); }
   void prime(double peak, double hz, double cycles) {
     primeAmp_ = peak;
     primeW_ = 2 * M_PI * hz / fs_;
@@ -94,9 +106,12 @@ class Reed : public Tube {
   double glotLp_ = 0, noiseLp_ = 0, noiseHp_ = 0, glotA_, noiseA_, noiseHpA_;
   double kNoise_, kSweep_, kLipH_, kGlotNoise_, kFr_ = 1, kQr_ = 1;
   double psi_ = 0;  // the double reed's duct loss (the design's, or PJ_REEDPSI)
-  // (Experiments, off by default.) The blades' progressive closing: a contact
-  // spring past contactAt (PJ_REEDCONTACT*), and its trapezoid matrix; the
-  // slit narrowing from the sides past meetAt (PJ_REEDMEET*).
+  // (Experiments. The blades' progressive closing: a contact spring past contactAt
+  // (PJ_REEDCONTACT*), and its trapezoid matrix; the slit narrowing from the sides
+  // past meetAt (PJ_REEDMEET*). Off unless a design asks for them: PJ_BASSOON_CONTACT
+  // (1) for the bassoon family, PJ_DUDUK_DARK (1) for the duduk, and the classical
+  // clarinet and the baroque oboe set them by name (an env override still turns them
+  // off; lens review T25463ad2).
   double contact_ = 0, contactAt_ = 0.5, contactD_ = 0.5;
   double c00_ = 1, c01_ = 0, c10_ = 0, c11_ = 1, cb0_ = 0, cb1_ = 0;
   double meetAt_ = 1, meet_ = 1;

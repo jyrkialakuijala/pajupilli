@@ -583,7 +583,7 @@ PianoModel::PianoModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, des
     // review of 2026-12-18, which darkened it against the new grand by 2.5-4 dB: PJ_BRIGHT_LIFT_DB (4.5), half on each shelf, so
     // the full lift above 3 kHz; only with PJ_BRIGHT_REVIEW on.)
     if (std::strcmp(inst.name, "bright-piano") == 0 && knob("PJ_BRIGHT_REVIEW", 1) != 0) {
-      const double lift = knob("PJ_BRIGHT_LIFT_DB", 0.0);
+      const double lift = knob("PJ_BRIGHT_LIFT_DB", 1.125);  // (2026-12-19: "b2 [2.25] is great, or perhaps an even mixture of B and B2")
       db[0] += lift / 2;
       db[1] += lift / 2;
     }
