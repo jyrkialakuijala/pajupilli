@@ -516,7 +516,7 @@ def cmd_emit(a):
     L = ['// Written by tools/intervals.py emit from research/intervals/*.json: do not edit (src/intervaltrim.h).',
          '// {instrument, slurred (1) or detached (0), dB for the interval -12 .. +12 (index interval + 12)}: the level a',
          '// player asks more of a note by the interval it comes by, %g of what the practice heard against the mean of every' % TRIM_SHARE,
-         '// interval into the same key (from %g dB, at most %g); none for the struck and plucked (their old note rings on).' % (TRIM_MIN, TRIM_MAX),
+         '// interval into the same key (from %g dB, at most %g, then divided by how far the instrument answers a trim); none for the struck and plucked (their old note rings on).' % (TRIM_MIN, TRIM_MAX),
          '#pragma once', 'namespace pajupilli {', 'struct IntervalTrimRow { const char* name; int slur; float db[25]; };',
          'static const IntervalTrimRow kIntervalTrims[] = {']
     seen = set(); used = {}

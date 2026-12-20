@@ -114,7 +114,7 @@ void ReedPlayer::aim(double dt) {
   }
   const bool on = note_ >= 0 && blowing_;
   const double loud = std::clamp(dyn_ + breathCtl_ + velDyn_, 0.0, 1.0);
-  const double high = note_ >= 0 ? std::clamp((note_ - inst_.lo - 24) / 12.0, 0.0, 1.0) : 0.0;  // (its top octave and over)
+  const double high = note_ >= 0 ? std::clamp((note_ - (inst_.hi + inst_.transpose - 12)) / 12.0, 0.0, 1.0) : 0.0;  // (over its top octave, sounding)
   const double accent = cued_ ? std::max(0.0, double(cue_.v[kCueAccent])) : 0.0;
   double down = 0, side = 0, turn = 0;
   heldAim_.step(dt, on, loud, high, accent, aimEnd_, sinceOn_, sinceOff_, &down, &side, &turn);
@@ -130,6 +130,9 @@ void ReedPlayer::seed(unsigned s) {
   rng_.reseed(streamSeed(Stream::kReedPlayer, s));
   scoopRng_.reseed(streamSeed(Stream::kReedScoop, s));
   vib_.seed(s);
+  // heldAim_ is seeded lazily in aim() under a once-only guard; clearing it re-seeds heldAim_ with the new
+  // aimSeed_ on the next aim(), so a re-seeded player matches a fresh one (lens review T5b13a5c3).
+  aimKind_ = false;
   if (s == 0) return;
   for (int i = 0; i < 4; ++i) urand();
   ownWays();
@@ -216,9 +219,9 @@ void ReedPlayer::noteOn(int midi, int velocity) {
     // tenor, and its twin starts with it. The piper tunes the tenors to each other until the beat all but stops: the
     // twin within +-0.35 c of the first (a beat of a tenth of a hertz at A3 at most), its own reed noise
     // (PJ_BAGPIPE_TENORS 2; 1: one pipe a key, as before 2026-12-13).
-    static const int kTenors = int(knob("PJ_BAGPIPE_TENORS", 2));
+    static const bool kTenors = knob("PJ_BAGPIPE_TENORS", 2) >= 2;
     d->twin.stop();
-    if (kTenors >= 2 && midi >= inst_.lo + inst_.transpose + 2 - 12)
+    if (kTenors && midi >= inst_.lo + inst_.transpose + 2 - 12)
       d->twin.start(fs_, hz * (1 + 0.0002 * urand()), streamSeed(Stream::kBagpipeTenor, aimSeed_, uint32_t(midi), slot));
     blowing_ = true;
     (void)velocity;
@@ -261,8 +264,10 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   fallLeft_ = 0;
   fallStep_ = 0;
   // Percussive reed slap tongue (PJ_REED_SLAP_TONGUE, OrchestraReview Flute/Clarinet #13):
-  // auto (default) triggers on short accented jazz/pop attacks on bass clarinet, baritone or tenor sax;
-  // 1 on any staccato accent vel >= 110; 2 on every detached single-reed note (-seq test); 0 off.
+  // auto (default) triggers on short loud jazz/pop attacks on bass clarinet, baritone or tenor sax
+  // (velocity 115+, note under 160 ms); 1 on any detached note at velocity 110+; 2 on every detached
+  // single-reed note (-seq test); 0 off. (The triggers are velocity and length, no accent cue; the
+  // comment said "accented" and "staccato accent", lens review T80fa3e3a.)
   if (!legato && !bag_ && (std::strcmp(inst_.family, "clarinet") == 0 || std::strcmp(inst_.family, "sax") == 0)) {
     static const int kSlap = [] {
       const char* s = std::getenv("PJ_REED_SLAP_TONGUE");
@@ -404,7 +409,8 @@ void ReedPlayer::noteOn(int midi, int velocity) {
         // Grip into E/F#: low G -> D -> low G -> note.
         pushGrace(67, 0.022); pushGrace(74, 0.020); pushGrace(67, 0.022);
       } else {
-        // Single gracenote: high G (79), or E (76) on high G and high A.
+        // Single gracenote: high G (79), or E (76) on high G and high A; with PJ_BAGPIPE_GRACING=0 too, which leaves out
+        // only the groups above (OrchestraReviewFixes.md).
         pushGrace(wTo < 79 ? 79 : 76, 0.030);
       }
       if (graceN_ > 0) {
@@ -1325,8 +1331,9 @@ void ReedPlayer::render(float* out, int n) {
       else if (!any && droneOn_ && note_ < 0) blowing_ = false;  // (the last drone gone quiet)
       droneOn_ = any;
     }
-    // (An error over 120 cents is another regime, not a matter for the lips:
-    // chasing the attack's flat start pushed the duduk's A4 into G4.)
+    // (The lips chase an error only under 35 cents: past that the note is in another regime, not a matter
+    // for the lips — chasing the attack's flat start pushed the duduk's A4 into G4. (The ear's own regime
+    // is wider, 120 cents, PJ_REEDEARRANGE; the gate below is the 35, lens review Tff880fcc.))
     if (note_ >= 0 && (trimNote_ != note_ || earClock_ < 0.06)) {
       trimNote_ = note_;
       trimHeard_ = 0;

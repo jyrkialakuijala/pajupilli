@@ -133,7 +133,9 @@ const char* calibName(const char* inst) {
 }
 
 double gmLevelDb(const char* inst) {
-  static const bool off = std::getenv("PJ_NOGMLEVELS") != nullptr;
+  // (PJ_NOGMLEVELS as the others since this run: 0, "off" or empty leaves the rows on; a raw getenv != nullptr
+  // took any value, 0 too, for off, lens review Ted9e3ca4.)
+  static const bool off = knob("PJ_NOGMLEVELS", 0) > 0;
   if (off) return 0;
   // (PJ_PIZZ_OLD=1: the bowed pizzicato section at its old level, -3.7 dB: the row's 10.6 is the plucked one's)
   static const bool pizzOld = knob("PJ_PIZZ_OLD", 0) > 0;
@@ -154,7 +156,8 @@ double levelTrimByName(const char* name) {
 // (Asked for every voice every block: the last answers kept, by the instrument's address, each
 // thread its own.)
 double levelTrim(const Instrument& inst) {
-  static const bool off = std::getenv("PJ_NOLEVELS") != nullptr;
+  // (PJ_NOLEVELS as the others: 0, "off" or empty leaves the trims on, lens review Ted9e3ca4.)
+  static const bool off = knob("PJ_NOLEVELS", 0) > 0;
   if (off) return 1;
   // (by the instrument's address, not its name's: a brass section's seat shares the name with its
   // own lips, Instrument::plainLips)
@@ -181,7 +184,8 @@ double levelTrim(const Instrument& inst) {
 // 90; measured by tools/velcurve.py -emit. PJ_NOVELGAIN: none.
 namespace {
 const VelGain* velGainOf(const Instrument& inst) {
-  static const bool off = std::getenv("PJ_NOVELGAIN") != nullptr;
+  // (PJ_NOVELGAIN as the others: 0, "off" or empty leaves the rows on, lens review Ted9e3ca4.)
+  static const bool off = knob("PJ_NOVELGAIN", 0) > 0;
   if (off) return nullptr;
   if (lipContactOn(inst))  // (the lips' soft contact on: its own rows, lipcontact.h)
     for (const VelGain& t : kVelGainsContact)
@@ -225,8 +229,8 @@ double gmKeyDb(const Instrument& inst, int key) {
   if (off || key < 0) return 0;
   // (the rows are counted by hand, src/gmkeys_data.h: n within the lists, the keys ascending, nothing listed past n;
   // a slip there would level every key after it one off, or read 0 dB, without a word)
-  // (A row found wrong is named and not used: its instrument plays every key at 0 dB, as one with no row. The dB
-  // list's own length cannot be told from here: a short one reads 0 dB for its last keys.)
+  // (A row found wrong is named and not used: its instrument plays every key at 0 dB, as one with no row. The
+  // lists' lengths against n are checked as the file is built, src/gmkeys_data.h.)
   static const std::vector<const GmKeys*> kBadRows = [] {
     std::vector<const GmKeys*> bad;
     for (const GmKeys& t : kGmKeys) {
@@ -583,8 +587,10 @@ double noteAhead(const Instrument& inst, int key, int velocity) {
   // keys up to C6, velocities 32-127), and how late in the bands a low note shares with the chord
   // over it: their mean 7.4 ms rms with none, 1.3 with this (9.9 without the velocity).
   // PJ_PIANO_AHEAD_VEL (64): the velocity that halves it (0: none).)
-  static const double kPiano = knob("PJ_PIANO_AHEAD_MS", 26) / 1000, kLow = knob("PJ_PIANO_AHEAD_LOW", 0.6),
-                      kVel = knob("PJ_PIANO_AHEAD_VEL", 64);
+  // (floored at 0, as the bass's and the kick's leads are: a negative PJ_PIANO_AHEAD_MS would play the
+  // pianos late instead of being refused, lens review T02a63fa2)
+  static const double kPiano = std::max(0.0, knob("PJ_PIANO_AHEAD_MS", 26)) / 1000,
+                      kLow = knob("PJ_PIANO_AHEAD_LOW", 0.6), kVel = knob("PJ_PIANO_AHEAD_VEL", 64);
   for (const char* n : {"grand-piano", "bright-piano", "upright-piano", "honky-tonk"})
     if (std::strcmp(inst.name, n) == 0) {
       const double r = std::exp2((key - 28) / 12.0);
@@ -828,8 +834,9 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
   // 1.00 but its loud side started 80 c flat from silence. PJ_DUDUK_F4, PJ_DUDUK_G4: the fingering (0: the
   // design's half hole, as before).
   if (inst.design && (w == 65 || w == 67) && std::strcmp(inst.name, "duduk") == 0) {
-    static const std::string kF4 = [] { const char* e = std::getenv("PJ_DUDUK_F4"); return std::string(e ? e : "xxxx5oooo"); }();
-    static const std::string kG4 = [] { const char* e = std::getenv("PJ_DUDUK_G4"); return std::string(e ? e : "xxx3ooooo"); }();
+    // (an empty string is no fingering: taken as unset, as knob() takes it, lens review Tac489992)
+    static const std::string kF4 = [] { const char* e = std::getenv("PJ_DUDUK_F4"); return std::string(e && *e ? e : "xxxx5oooo"); }();
+    static const std::string kG4 = [] { const char* e = std::getenv("PJ_DUDUK_G4"); return std::string(e && *e ? e : "xxx3ooooo"); }();
     static const NoteInfo kF4n = [&inst] { NoteInfo n = inst.design->notes[65 - inst.lo]; n.holes = kF4.c_str(); return n; }();
     static const NoteInfo kG4n = [&inst] { NoteInfo n = inst.design->notes[67 - inst.lo]; n.holes = kG4.c_str(); return n; }();
     const std::string& f = w == 65 ? kF4 : kG4;
@@ -927,7 +934,8 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi, int k) {
   const NoteInfo* n = noteInfo(inst, midi);
   if (!n || k == 0) return n;
   if (k != 1 || !inst.design || !inst.design->alt) return nullptr;
-  // (a fingering tried by PJ_TRYFINGER on this key is played, not the alternative the calibration chose there)
+  // (a key with a fingering of its own in noteInfo, PJ_TRYFINGER's or an instrument's mended one, plays that, not the
+  // design's alternative)
   if (n != &inst.design->notes[midi - inst.transpose - inst.lo]) return n;
   const NoteInfo* a = &inst.design->alt[midi - inst.transpose - inst.lo];
   return a->holes ? a : nullptr;

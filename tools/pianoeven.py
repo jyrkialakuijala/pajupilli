@@ -148,7 +148,7 @@ def write_rows(new, comment):
                 out.append(old)
             continue  # (the new row goes at the top)
         out.append(line)
-        if re.match(r'\s*const GmKeys kGmKeys\[\] = \{', line):
+        if re.match(r'\s*(?:const|constexpr) GmKeys kGmKeys\[\] = \{', line):
             for nm in new:
                 ks = sorted(new[nm])
                 out.append('    {"%s", %d, {%s}, {%s}},  // %s' % (nm, len(ks), ', '.join(map(str, ks)),

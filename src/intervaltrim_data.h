@@ -1,7 +1,7 @@
 // Written by tools/intervals.py emit from research/intervals/*.json: do not edit (src/intervaltrim.h).
 // {instrument, slurred (1) or detached (0), dB for the interval -12 .. +12 (index interval + 12)}: the level a
 // player asks more of a note by the interval it comes by, 0.8 of what the practice heard against the mean of every
-// interval into the same key (from 0.5 dB, at most 4); none for the struck and plucked (their old note rings on).
+// interval into the same key (from 0.5 dB, at most 4, then divided by how far the instrument answers a trim); none for the struck and plucked (their old note rings on).
 #pragma once
 namespace pajupilli {
 struct IntervalTrimRow { const char* name; int slur; float db[25]; };

@@ -12,12 +12,23 @@
 //   a line in perceived loudness;
 // - NAME-rowMMDD...: a row as it was until that date, kept for its knob (PJ_KEYROW_TREND, PJ_PIANO_KEYROW, ...:
 //   gmKeyDb says which).
-// n is the count of both lists and the keys ascend: counted by hand in a hand row, and checked once at the first
-// lookup (gmKeyDb: the keys ascending within n).
+// n is the count of both lists, checked as the file is built; the keys ascend, checked once at the first lookup
+// (gmKeyDb).
 #pragma once
 namespace pajupilli {
-struct GmKeys { const char* name; int n; int key[88]; float db[88]; };
-const GmKeys kGmKeys[] = {
+struct GmKeys {
+  const char* name;
+  int n;
+  int key[88] = {};
+  float db[88] = {};
+  // (both lists must hold n values: a row that does not stops the build, at the throw)
+  template <int K, int D>
+  constexpr GmKeys(const char* name_, int n_, const int (&k)[K], const float (&d)[D]) : name(name_), n(n_) {
+    if (K != n_ || D != n_ || n_ > 88) throw "gmkeys_data.h: n is not the length of a row's keys and of its dB values";
+    for (int i = 0; i < n_; ++i) key[i] = k[i], db[i] = d[i];
+  }
+};
+constexpr GmKeys kGmKeys[] = {
     {"grand-piano-row1205e", 88, {21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108}, {0.7f, 0.7f, -0.2f, 0.6f, 0.6f, 2.0f, 1.4f, 2.5f, 0.0f, -0.1f, 0.2f, 0.2f, 1.6f, -0.3f, -0.3f, 0.0f, 1.0f, 1.4f, 1.0f, 0.9f, 1.0f, 0.3f, -0.3f, -0.1f, 1.4f, 0.4f, 0.2f, -0.0f, -0.1f, 1.0f, 1.7f, 0.9f, 1.1f, -0.2f, -0.5f, 0.4f, 0.9f, 2.2f, 2.0f, 0.0f, -1.9f, -2.3f, -1.5f, 0.7f, 1.3f, 4.1f, 5.2f, 8.0f, 1.8f, 0.3f, -0.7f, 0.0f, 2.1f, 0.0f, -0.6f, -0.3f, -0.2f, 0.1f, 1.1f, 1.4f, -0.1f, -0.5f, 0.2f, 2.6f, 0.7f, 2.8f, 3.9f, 0.3f, -1.9f, -2.7f, -0.9f, 0.5f, -0.6f, 4.4f, 2.2f, 3.0f, 4.1f, 1.7f, 1.0f, 0.1f, 0.5f, -1.8f, -1.4f, -0.8f, 0.2f, 1.1f, 0.7f, 0.6f}},  // grand-piano by evenness alone (tools/pianoeven.py), kept by hand (PJ_PIANO_LOUDROW=0)
     {"grand-piano", 88, {21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108}, {0.7f, 0.7f, -0.2f, 0.6f, 0.6f, 2.0f, 1.4f, 2.5f, 0.0f, -0.1f, 0.2f, 0.2f, 1.6f, -0.3f, -0.3f, 0.0f, 1.0f, 1.4f, 1.0f, 0.9f, 1.0f, 0.3f, -0.3f, -0.1f, 1.4f, 0.4f, 0.2f, -0.0f, -0.1f, 1.0f, 1.7f, 0.9f, 1.1f, -0.2f, -0.5f, 0.4f, 0.9f, 2.2f, 2.0f, 0.0f, -1.9f, -2.3f, -1.5f, 0.7f, 1.3f, 4.1f, 5.2f, 8.0f, 1.8f, 0.3f, -0.7f, 0.0f, 2.1f, 0.0f, -0.6f, -0.3f, -0.2f, 0.1f, 1.1f, 1.4f, -0.1f, -0.5f, 0.2f, 1.6f, 1.1f, 1.2f, 1.6f, 2.0f, 1.7f, 2.6f, 4.5f, 9.3f, 10.9f, 12.0f, 12.0f, 12.0f, 12.0f, 6.6f, 5.2f, 0.3f, -2.0f, -2.7f, -3.2f, -2.9f, -2.9f, -3.3f, -3.4f, -3.4f}},  // by hand 2026-12-05, tools/pianoeven.py, the treble from C6 by tools/pianoloud.py: toward a line in perceived loudness (PJ_PIANO_KEYROW, PJ_PIANO_LOUDROW)
     {"bright-piano-row1205e", 88, {21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108}, {1.5f, 0.6f, -0.5f, 0.8f, 0.8f, 2.1f, 3.4f, 3.0f, 0.3f, 0.2f, 0.5f, 1.1f, 2.0f, -1.3f, -0.8f, 2.2f, 1.3f, -1.4f, -2.1f, -0.3f, 1.8f, 5.1f, 7.2f, 1.5f, 2.3f, 1.3f, -0.4f, -0.9f, -0.5f, -1.2f, -0.7f, 1.2f, 1.4f, 1.6f, 1.9f, 1.7f, 1.7f, 1.2f, -0.1f, -0.7f, -1.7f, -1.3f, 0.2f, 2.1f, 2.3f, 7.0f, 8.0f, 8.0f, 1.0f, 0.2f, 0.9f, 1.7f, 0.9f, -0.6f, -0.6f, -0.7f, 0.6f, 2.2f, 1.0f, -0.3f, -0.6f, -0.2f, -0.0f, 1.0f, 8.0f, 2.0f, 0.7f, -0.3f, 1.9f, 1.9f, -2.8f, 1.1f, -0.6f, 1.6f, 6.5f, 3.3f, 2.3f, -1.4f, 0.7f, 0.8f, 0.4f, 0.3f, -0.1f, -0.3f, -0.7f, 2.7f, 1.7f, 0.0f}},  // bright-piano by evenness alone (tools/pianoeven.py), kept by hand (PJ_PIANO_LOUDROW=0)

@@ -20,6 +20,7 @@ Status of the runs, 2026-12-18 06:00:
 | inst-bandoneon | 25 / 25 | worked through below |
 | inst-banjo | 25 / 25 | worked through below |
 | inst-baritone-sax | 24 / 25, accepted by the owner | worked through below |
+| inst-baritone-sax, second review | 25 / 25 | worked through below |
 
 ## inst-accordion (2026-12-17)
 
@@ -1079,6 +1080,7 @@ off by 20 c. The baritone's starts over its whole compass (sounding 37 .. 69, si
 ### Listening
 
 The owner, 2026-12-19: "bagpipe got much better, baritone improved a little, take after for both". Both kept.
+Heard again, 2026-12-20: "baritone-sax after is much better".
 
 ```sh
 # Lens review, baritone saxophone run. A: before the fixes, B: after. The tune enters at 2 s in every file.
@@ -1086,4 +1088,195 @@ echo "Baritone sax alone, A before, B after. From 2 s: the first two notes (E4, 
 mpv /home/jyrki/pajupilli/listen/lens-baritone-sax-starts-before.wav /home/jyrki/pajupilli/listen/lens-baritone-sax-starts-after.wav
 echo "Bagpipe at Highland pitch (PJ_BAGPIPE_PITCH=475), A before, B after. From 2 s, where the tune enters over the drones: A's chanter is out of tune with the drones, up to 74 cents; B should lock to them."
 mpv /home/jyrki/pajupilli/listen/lens-bagpipe-highland-before.wav /home/jyrki/pajupilli/listen/lens-bagpipe-highland-after.wav
+```
+
+## inst-baritone-sax, second review (2026-12-19)
+
+The same snapshot (the sources of 2026-12-18 22:42, from before the fixes above) was reviewed again to 25 of 25 reviewers, which wrote over
+the first list: 48 problems under new IDs, most of them the first list's. Begun by a pi session (seven edits, six kept), finished here.
+
+### Fixed
+
+- **Td717d117** no velocity row for the duduk, bass clarinet, clarinet in A and contrabassoon, which a file reaches by its track's name: a
+  part followed the model's own few dB. Own rows measured (`src/velgain_data.h`). Level against velocity 88, a part at one velocity:
+
+  | instrument | v16 / v48 / v127 before | now | General MIDI's curve |
+  | --- | --- | --- | --- |
+  | duduk | -3.3 / -2.9 / +2.3 | -24.6 / -8.8 / +5.3 | -24.7 / -8.8 / +5.3 |
+  | bass-clarinet | -5.6 / -5.5 / +4.2 | -24.7 / -8.9 / +5.2 | |
+  | clarinet-a | -7.7 / -7.6 / +6.1 | -24.7 / -9.2 / +5.2 | |
+  | contrabassoon | -3.0 / -2.3 / +1.5 | -24.7 / -8.8 / +5.3 | |
+
+  In an ordinary `-play` the volume lines carry the dynamics and the rows matter little: from a phrase at 90 to one at 40 the duduk drops
+  1.3 dB (0.6 before), the other three as before. With `PJ_LINES=0` the duduk drops 7.4 dB (3.2 before). The E flat clarinet follows the curve
+  by itself within 1 dB from velocity 16 up: no row. The shawm is reached by `-inst` alone: not measured.
+- **T6ec76aea** the held reed's lift in its high register (6 degrees at the most; of the reeds only the clarinet, the oboe and the English
+  horn are held so) began two octaves over the WRITTEN low note, compared with the SOUNDING key: E5 on the clarinet, A#5 on the oboe, never
+  on the English horn (top A5). Over the top octave of the sounding compass now (`ReedPlayer::aim`): from A#5, F5 and A4.
+- **T5b13a5c3** a player seeded again kept its hold's old stream (pi).
+- **Ted9e3ca4** `PJ_NOLEVELS`, `PJ_NOGMLEVELS`, `PJ_NOVELGAIN` are knobs as `PJ_NOGMKEYS` is: 0, "off" or empty leaves the rows on (pi). All
+  tools pass 1. (Left as flags in the alto sax run, Tbdb88ab4.)
+- **T7cb5edc9, T6a98c81c** (a short dB list in `gmkeys_data.h`), **Tab78fbab** (a map's `n` in `linemap_data.h`): checked as the file is
+  built. Tried on copies with a key taken out and an `n` one too large: neither builds. The emitting tools write the same structs.
+- **T1cc4b21d** `checkDesignRanges` also asks a letter a hole in every fingering; all 30 designs have it.
+- **Tac489992** an empty `PJ_DUDUK_F4` / `_G4` is unset (pi). **T02a63fa2** a negative `PJ_PIANO_AHEAD_MS` is 0 (pi). **Td4d45830**
+  `PJ_BAGPIPE_TENORS` compared as a number, not cast.
+- Comments: **T80fa3e3a** the slap tongue's condition is velocity and length (pi); **Tff880fcc** the trim's 35 cents (pi); **T530d24bf** which
+  fingerings pass over an alternative; **T15c5431b** trims under 0.5 dB come of the division by the instrument's answer; **T4738c832** the line
+  maps' layout; **T25c94591** the unread recorder map says so; **T65c47586** the velocity rows set by hand.
+
+### Fixed before, in the first list
+
+**Tb00bf1fa** (T526cc133), **Ta3cb7c8b** (T03500ece), **Ta262558d** (T1252f257), **T3979f1d7** (Tfbf396d1), **T4242463f** (Tef0166ce).
+
+### Refuted
+
+- **Tdf833f20** `PJ_BAGPIPE_GRACING=0` still plays a single grace note: so it is meant ("0: single high-G/E only",
+  `OrchestraReviewFixes.md`); without one a repeated note would not be heard as two. pi's change was taken back; the comment says it.
+- **Tf094ca87** the drones do not set `blowing_` once the chanter has played: the chanter is silent in a rest here, and a note after it
+  starts the reed, with nothing to split by a grace. A bag that sounds through the rests would be another instrument, not a repair.
+- **T0face83a** the fiddle's -0.2 dB against rows 1.4 dB apart: the rows are trims on our own levels, not the fonts' levels; those are +5.5
+  and +5.3 (`research/gm_levels.md`).
+- **Tf1aaad2e** `urand()` is `WindPlayer`'s, on the player's registered stream. **T2c1a9de6** `src/player.cc` clears `runFrom_` at every note.
+- **T3e34213b** `PJ_SYNTH_PREKEY` is read in `src/ensemble.cc` and `src/main.cc`. **T53e02920** `LICENSE` is Apache 2.0; **T671be8f6**
+  `src/lipcontact.h` is there; **Tdbe41411, T31dd94ca, T271c6658, T9d24aed7, Tb12affa6, T2081a27b, T8e61e172** the build and the tools are missing
+  from the reviewers' copy only.
+- **T81162711** the stale `heard_` after a wrong register: the trim is set to 0 at every new note; as T5902e1ca above.
+
+### Left, and why
+
+- **Tae64224b** the brass "+ff" maps' scratch script (`ffmap.py`) is indeed not kept: they would be measured again with `tools/linemap.py`'s
+  measure. **Te47cca15** levels measured from the SoundFonts, no part of them copied: naming them in the README is the owner's choice.
+- **Tde817903** no print of the knobs a run used: useful, not a fault. **Ta1330fde** word knobs with their own parsers: they take words.
+- **Tc4fd3120** (as T489fef97), **T4bf7df43** (as Tee194894), **Tcc019473** (as T720fc30f), **T0a3909ec** (as T854f5956): the same reasons. **Tb80b8ef3**
+  the rows hold for the default dynamics: so do all measured rows.
+
+### Found on the way, open
+
+- The duduk hardly makes dynamics in `-play`: 1.3 dB from velocity 90 to 40, where the oboe drops 5.9, the clarinet 3.8 and the bassoon 3.6.
+
+### Checks
+
+Built with `make -j3`. `tools/test.py woodwinds family bagpipe_drones nan_recovery register_map played_notes tuning slur_stability`: 0
+failed; `slurs`: the oboe's alone, 4 of 378 and 187 ms, the same numbers as before this run. A short part in a dry room on General MIDI 1,
+41, 66, 69, 71, 72, 74 and 110 renders the same byte for byte before and after.
+
+### Listening
+
+```sh
+# Lens review, baritone sax run, second list. A: before, B: after.
+echo "Duduk alone, A before, B after. The first phrase is loud in both. From 2 s the soft phrase: B should be a little softer, about 1.5 dB. A small difference; judge whether B's soft phrases still carry."
+mpv /home/jyrki/pajupilli/listen/lens-duduk-dynamics-before.wav /home/jyrki/pajupilli/listen/lens-duduk-dynamics-after.wav
+```
+
+The owner, 2026-12-20: "duduk-after is better". The four velocity rows (Td717d117) stay; where the section below says they are left, this one holds.
+
+## inst-baritone-sax (2026-12-19, second pass, 25 of 25)
+
+The run was resumed from its own snapshot and finished at 25 of 25 reviewers: 81 findings merged into 46 problems,
+0 unverified, 15 rejected by verification, stop "expert budget reached"; the verifier refuted 12 of its 12
+canaries. Most items re-report what the first pass above already fixed or left; the rest are knob edge cases,
+comments and provenance claims. Worked against the live tree, which a second session was editing at the same time
+— two fixes (T6ec76aea, Td4d45830) had already landed there and are recorded as found, not made, here.
+
+### Fixed
+
+- **Ted9e3ca4** `PJ_NOGMLEVELS` / `PJ_NOLEVELS` / `PJ_NOVELGAIN` were read as `getenv(name) != nullptr`, so an
+  empty value or `0` — which `knob.h` reads as off — still switched the trim off. They read `knob(name, 0) > 0`
+  now, as `PJ_NOGMKEYS` did on 2026-12-18 (`src/instruments.cc`).
+- **Tac489992** `PJ_DUDUK_F4` / `PJ_DUDUK_G4` took an empty string as a fingering and silently replaced the
+  instrument's own; empty is unset now and the default stands (`src/instruments.cc`).
+- **T02a63fa2** `noteAhead`'s piano branch returned a negative `PJ_PIANO_AHEAD_MS` unclamped, playing the note
+  late; it is floored at 0 (`src/instruments.cc`).
+- **T5b13a5c3** `ReedPlayer::seed()` re-seeded the voice but not `heldAim_`, so a re-seeded player kept the old
+  aim's stream; `aimKind_ = false` is set before the early return, so `heldAim_` re-seeds with the new `aimSeed_`
+  (`src/reedplayer.cc`).
+- Comments: **Tff880fcc** (the `trimHeard_` chase is the lips under 35 cents; 120 cents is `PJ_REEDEARRANGE`, the
+  ear's regime) and **T80fa3e3a** (`PJ_REED_SLAP_TONGUE` fires on velocity and note length; no accent cue is read).
+
+### Found, not made here (the second session)
+
+- **T6ec76aea** `aim()`'s held-aim "high" came from `inst_.lo + 24`, pinning it at 0 for several reeds; it is the
+  instrument's top octave now (`src/reedplayer.cc`).
+- **Td4d45830** `PJ_BAGPIPE_TENORS` turned a validated-but-unbounded double into an `int`; it is compared `>= 2`
+  now, with no implementation-defined conversion.
+
+### Already done or no fault (re-reports of the first pass)
+
+- **Ta3cb7c8b** an invalid `PJ_BAGPIPE_PITCH` in the chanter: one parse, the "not understood" message once
+  (first pass T03500ece; `src/reed.cc:45`). **Ta262558d** `Reed::resetAir` and `played_`: cleared there
+  (T1252f257; `src/reed.cc:323`). **T3e34213b** `PJ_SYNTH_PREKEY` is read (`src/ensemble.cc:1324`,
+  `src/main.cc:1230`; Tff473a44). **T3979f1d7** `PJ_SAX_WALL`'s comment matches the code's 0 (Tfbf396d1).
+  **T4242463f** the Baroque flute's bore comment now reads 19 -> 14.0 mm with the foot to 14.8, matching
+  `kBaroqueFluteBore` (Tef0166ce).
+
+### Refuted
+
+- **Tf1aaad2e** the jitter is not outside the registry: `urand()` is `WindPlayer::urand()`
+  (`streamSeed(kWindPlayer, 0)`), and `ReedPlayer::seed()` reseeds it through `streamSeed(kReedPlayer, s)`;
+  `tools/seedaudit.py` covers it.
+- **Tdbe41411, T31dd94ca, T271c6658, T9d24aed7, Tb12affa6, T8e61e172** "the build system, entry point, seed
+  audit, generators and research notes are absent": all are in the tree (`Makefile`, `src/main.cc`,
+  `tools/seedaudit.py`, `tools/velcurve.py`, `tools/velresponse.py`, `tools/recorderlevels.py`, `weaknesses.md`,
+  `OrchestraReview*.md`); the reviewers' copy narrows them out. **Tae64224b** `ffmap.py` is kept outside the repo
+  on purpose, as the finding itself says.
+
+### Left, and why
+
+- **Tdf833f20** `PJ_BAGPIPE_GRACING=0` leaves out only the ornamental groups (throw, birl, doubling, grip); the
+  catch-all single gracenote still plays. A second session documented this as intended (`OrchestraReviewFixes.md`,
+  `src/reedplayer.cc:404`); the lens review wanted it gated. Left as the tree has it, the disagreement noted.
+- **Tb00bf1fa** two knobs set the bagpipe pitch: the first pass consolidated them onto `PJ_BAGPIPE_PITCH`
+  (`bagpipeSoundingHz`); the single knob is the cross-check.
+- **T4bf7df43** `PJ_BARISAX_LOW` covers `note <= 43` in `primeOf` but `note_ <= 41` in the attack guard. The two
+  gates serve different mechanisms (bore prime vs attack pressure) and the comment's C#2..G2 is 37..43; whether
+  the accent guard should reach 43 is the owner's call. Left.
+- **Tf094ca87** `note_` is never reset to -1 (`noteOff` restores the stack or leaves it), so the `blowing_`
+  recovery at `src/reedplayer.cc:1330-1331` is unreachable after the first note. `blowing_` is set by
+  noteOn/noteOff, so the recovery is redundant rather than wrong; whether the "drone on, chanter silent" state
+  matters is for the owner. Left.
+- **Tde817903, T81162711** the PJ_* knob switches and the ear's `heard_` are not recorded or printed: feature
+  gaps, recurring.
+- **T53e02920** no license or copyright statement: a project-level decision for the owner.
+- **Tab78fbab, T7cb5edc9, T1cc4b21d** hand-maintained counts and invariants (`LineMap.n`, `gmkeys_data.h`'s
+  "both lists", `designs.cc`'s holes-string length): structural; the asserts that exist were added by the first
+  pass.
+- **Ta1330fde** knobs that bypass `knob()` with hand-written parsers: the duduk F4/G4 go through it now; the rest
+  are left as before.
+- **Tc4fd3120** seed-collision control: `tools/seedaudit.py` is the control; "the implementation is missing" is
+  not so.
+- **Td717d117** duduk, shawm and the unmapped clarinet/bassoon variants have no velocity-gain row: that needs
+  measured rows, not guessed ones.
+- **T65c47586, Tcc019473** hand-edited rows in `velgain_data.h` and `levels_data.h`: the generators exist; the
+  rows are calibration the tools do not re-derive. Left.
+- **T671be8f6** the brass "+ff" rows hold only under a `lipcontact.h` / `PJ_FF_DB` configuration: a config note,
+  left with the rest of the brass provenance.
+- **T0face83a** `gmLevelDb`'s -0.2 dB fiddle/kontra offset rests on a SoundFont gap the current data no longer
+  shows: needs a measurement. Left.
+- **T15c5431b, T530d24bf, T4738c832, T2c1a9de6** comment and contract notes (`intervaltrim_data.h`'s "from
+  0.5 dB", the `noteInfo` bypass attribution, the file's layout contract, `runFrom_`'s promised -1): true of the
+  comments; left for a comment pass rather than mixed into behaviour.
+- **Tb80b8ef3** the velgain rows that keep reed levels in a mix compensate the reed's "bite": by design at the
+  default dynamics. Left.
+- **T0a3909ec** raw environment values echoed unsanitized into stderr: low risk, left.
+- **Te47cca15** data derived from third-party soundfonts with no attribution: a licensing question for the owner.
+- **T25c94591** the orphaned `kLineMap_recorder`: left in the first pass (T6cf0e914).
+
+### Checks
+
+`make -j3`, no warnings. `tools/test.py family bagpipe_drones tuning register_map`: 0 failed (17 s), RT margin
+311 ns/sample, NaN recovery passes. `tools/seedaudit.py` lists no two live streams on one seed.
+
+### Listening
+
+The default render did not change this pass. A baritone-sax phrase and a bagpipe motif both come out byte-identical
+from the pre-pass and the post-pass binary (md5 `4bd1be2b...` and `b9297cc9...`): every fix here is a knob edge
+case, a comment or a determinism fix, none of which a default `-seq` touches. The first pass's pair above stays the
+listening reference for this instrument.
+
+```sh
+# This pass changed no default render, so there is no new A/B; the pair below is the first pass's, kept as the
+# reference for the baritone saxophone (the wrong-register starts it fixed).
+echo "Baritone sax, first pass: A before, B after. From 2 s the first two notes (E4, F#4) speak at once in B; in A they blip in a wrong register first."
+mpv /home/jyrki/pajupilli/listen/lens-baritone-sax-starts-before.wav /home/jyrki/pajupilli/listen/lens-baritone-sax-starts-after.wav
 ```

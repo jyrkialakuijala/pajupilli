@@ -1136,6 +1136,18 @@ def lv_emit(R, gain=0.9):
 # ---------------------------------------------------------------------------------------------
 # Each key's level against the instrument's others (research/gm_keys.md, src/gmkeys_data.h)
 
+GMKEYS_STRUCT = '''struct GmKeys {
+  const char* name;
+  int n;
+  int key[88] = {};
+  float db[88] = {};
+  // (both lists must hold n values: a row that does not stops the build, at the throw)
+  template <int K, int D>
+  constexpr GmKeys(const char* name_, int n_, const int (&k)[K], const float (&d)[D]) : name(name_), n(n_) {
+    if (K != n_ || D != n_ || n_ > 88) throw "gmkeys_data.h: n is not the length of a row's keys and of its dB values";
+    for (int i = 0; i < n_; ++i) key[i] = k[i], db[i] = d[i];
+  }
+};'''
 KY_VELS = (64, 100)  # (not the profile probe's: the table is not fitted to the notes the distance is scored on)
 KY_SLOT, KY_HOLD = 2.2, 1.2
 KY_DATA = os.path.join(os.path.dirname(DATA), 'keys.json')
@@ -1301,8 +1313,8 @@ def ky_emit(R, gain=0.8):
          '// (FluidR3, TimGM6mb, Jnsgm2, SGM) give its General MIDI program: every key, velocities 64 and 100, its',
          '// loudest 400 ms, K-weighted, against a piano\'s C3, C4, C5 in the same file. research/gm_keys.md.',
          '// (src/instruments.cc gmKeyDb: a gain on the note, or the stroke that sounds so loud). PJ_NOGMKEYS=1: none.',
-         '#pragma once', 'namespace pajupilli {', 'struct GmKeys { const char* name; int n; int key[88]; float db[88]; };',
-         'const GmKeys kGmKeys[] = {'] + L + ['};', '}  // namespace pajupilli']
+         '#pragma once', 'namespace pajupilli {', GMKEYS_STRUCT,
+         'constexpr GmKeys kGmKeys[] = {'] + L + ['};', '}  // namespace pajupilli']
     open(KY_HEADER, 'w').write('\n'.join(H) + '\n')
     print('wrote %s (%d instruments)' % (KY_HEADER, len(L)), file=sys.stderr)
 

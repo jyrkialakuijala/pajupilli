@@ -51,6 +51,10 @@
   piece is rendered from a copy of the file cut a few seconds after the excerpt ends (with `-start_time` a couple of
   seconds before it), never the piece to its end: `tools/cutmid.py IN.mid OUT.mid END_S SCALE`. A cut copy no longer matches its `tempos.tsv` line (the size is
   checked): give its scale with `PJ_TEMPO_SCALE`.
+- Closeness is measured, not asked (the owner, 2026-12-20): which of several renders is nearer to which (is B nearer to
+  A or to C) is answered with Zimtohrli (`pyohrli`, loaded as in `tools/continuity.py`), never by a listening request.
+  Compare every pair, from where the difference starts, at 48 kHz and matched loudness, and report the distances. The
+  owner is asked only what a distance cannot tell: which one sounds better, and what is wrong with it.
 
 ## Machine load
 

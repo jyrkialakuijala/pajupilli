@@ -91,7 +91,16 @@ if __name__=='__main__':
     for n,r in res.items():
         a=np.array([r[k] for k in sorted(r)]); print(n,min(r),max(r),'mid',np.round(a[:,4]).astype(int).tolist())
     r=np.load(W+'/linemap.npy',allow_pickle=True).item()
-    out=['// Made by tools/linemap.py: the winds\' loudness (K-weighted dB, dry, velocity 80) by key and breath','// (0.1 .. 0.9), over each instrument\'s own smooth scale at the middle breath. A row a key, from `lo` up: the key that','// SOUNDS (a transposing wind\'s written key + its transpose), as windLoudness (src/volumeline.cc) is asked.','#pragma once','namespace pajupilli {','struct LineMap { const char* inst; int lo, n; const float* db; };']
+    out=['// Made by tools/linemap.py: the winds\' loudness (K-weighted dB, dry, velocity 80) by key and breath','// (0.1 .. 0.9), over each instrument\'s own smooth scale at the middle breath. A row a key, from `lo` up: the key that','// SOUNDS (a transposing wind\'s written key + its transpose), as windLoudness (src/volumeline.cc) is asked;','// nine values a row, the breath rising from 0.1 to 0.9 in steps of 0.1 (the middle breath, 0.5, is the fifth).','#pragma once','namespace pajupilli {',*'''struct LineMap {
+  const char* inst;
+  int lo, n;
+  const float* db;
+  // (n rows of nine: an array of another length stops the build, at the throw)
+  template <int N>
+  constexpr LineMap(const char* inst_, int lo_, int n_, const float (&db_)[N]) : inst(inst_), lo(lo_), n(n_), db(db_) {
+    if (N != 9 * n_) throw "linemap_data.h: n is not the rows of a map's array";
+  }
+};'''.split('\n')]
     L=[]
     for n,m in r.items():
         ks=sorted(m); a=np.array([m[k] for k in ks]); mid=a[:,4]
@@ -107,10 +116,10 @@ if __name__=='__main__':
         # breath response made non-decreasing-ish (a player's map is smooth): light smoothing along breath
         s=d.copy(); s[:,1:-1]=.25*d[:,:-2]+.5*d[:,1:-1]+.25*d[:,2:]
         nm='kLineMap_'+n.replace('-','_')
-        out.append('inline const float %s[] = {'%nm)
+        out.append('inline constexpr float %s[] = {'%nm)
         for row in s: out.append('    '+' '.join('%.1ff,'%v for v in row))
         out.append('};'); L.append('    {"%s", %d, %d, %s},'%(n,ks[0],len(ks),nm))
         if n=='alto-recorder': L.append('    {"recorder", %d, %d, %s},'%(ks[0],len(ks),nm))
         j=np.diff(mid[good]); print(f'{n:13s} resid rms {e[good].std():.1f} max {abs(e[good]).max():.1f} semitone rms {j.std():.1f}  bad {(~good).sum()}  breath span {np.median(a[:,8]-a[:,0]):.1f} (.3->.7 {np.median(a[:,6]-a[:,2]):.1f})')
-    out.append('inline const LineMap kLineMaps[] = {'); out+=L; out+=['};','}  // namespace pajupilli','']
+    out.append('inline constexpr LineMap kLineMaps[] = {'); out+=L; out+=['};','}  // namespace pajupilli','']
     open(ROOT+'/src/linemap_data.h','w').write('\n'.join(out))

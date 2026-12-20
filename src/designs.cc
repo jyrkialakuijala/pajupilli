@@ -4,6 +4,7 @@
 // The instruments described by their geometry, fingerings and excitation
 // (the flute family is in src/flute.cc).
 #include <cstdio>
+#include <cstring>
 
 #include "instrument.h"
 #include "knob.h"
@@ -1818,7 +1819,16 @@ void checkDesignRanges() {
     int rows = -1;
     for (const auto& t : kTables)
       if (t.notes == in.design->notes) rows = t.rows;
-    if (rows == in.hi - in.lo + 1) continue;
+    if (rows == in.hi - in.lo + 1) {
+      // (and a letter a hole in every row: a short one leaves its last holes open, a long one's last are not read)
+      for (int i = 0; i < rows; ++i)
+        if (const char* h = in.design->notes[i].holes; h && int(std::strlen(h)) != in.design->nHoles) {
+          std::fprintf(stderr, "%s: the fingering of written key %d, %s, has %d letters for %d holes (src/designs.cc)\n", in.name, in.lo + i, h,
+                       int(std::strlen(h)), in.design->nHoles);
+          std::abort();
+        }
+      continue;
+    }
     std::fprintf(stderr, "%s: written range %d .. %d is %d keys, its fingering table has %d rows%s (src/designs.cc)\n", in.name, in.lo, in.hi,
                  in.hi - in.lo + 1, rows, rows < 0 ? " (not in checkDesignRanges' list)" : "");
     std::abort();

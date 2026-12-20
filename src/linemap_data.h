@@ -1,10 +1,20 @@
 // Made by tools/linemap.py: the winds' loudness (K-weighted dB, dry, velocity 80) by key and breath
 // (0.1 .. 0.9), over each instrument's own smooth scale at the middle breath. A row a key, from `lo` up: the key that
-// SOUNDS (a transposing wind's written key + its transpose), as windLoudness (src/volumeline.cc) is asked.
+// SOUNDS (a transposing wind's written key + its transpose), as windLoudness (src/volumeline.cc) is asked;
+// nine values a row, the breath rising from 0.1 to 0.9 in steps of 0.1 (the middle breath, 0.5, is the fifth).
 #pragma once
 namespace pajupilli {
-struct LineMap { const char* inst; int lo, n; const float* db; };
-inline const float kLineMap_trumpet[] = {
+struct LineMap {
+  const char* inst;
+  int lo, n;
+  const float* db;
+  // (n rows of nine: an array of another length stops the build, at the throw)
+  template <int N>
+  constexpr LineMap(const char* inst_, int lo_, int n_, const float (&db_)[N]) : inst(inst_), lo(lo_), n(n_), db(db_) {
+    if (N != 9 * n_) throw "linemap_data.h: n is not the rows of a map's array";
+  }
+};
+inline constexpr float kLineMap_trumpet[] = {
     -3.1f, -2.9f, -2.0f, -1.3f, -1.3f, -0.9f, -0.2f, 0.1f, 0.1f,
     -2.1f, -1.8f, -0.9f, -0.3f, -0.3f, -0.2f, -0.1f, -0.0f, -0.1f,
     -1.3f, -0.8f, 0.0f, 0.5f, 0.7f, 1.0f, 1.1f, 1.2f, 1.2f,
@@ -37,7 +47,7 @@ inline const float kLineMap_trumpet[] = {
     -8.9f, -9.3f, -8.6f, -7.1f, -5.7f, -4.2f, -3.0f, -2.5f, -2.4f,
     -8.4f, -8.7f, -8.1f, -6.5f, -4.9f, -3.4f, -2.3f, -1.8f, -1.8f,
 };
-inline const float kLineMap_trombone[] = {
+inline constexpr float kLineMap_trombone[] = {
     -4.6f, -2.8f, -1.0f, 0.0f, -0.3f, -1.1f, -1.1f, -0.6f, -0.4f,
     -4.5f, -2.8f, -1.2f, -0.2f, -0.4f, -0.9f, -1.0f, -0.9f, -1.0f,
     -4.4f, -2.9f, -1.3f, -0.3f, -0.3f, -0.6f, -0.5f, -0.3f, -0.4f,
@@ -74,7 +84,7 @@ inline const float kLineMap_trombone[] = {
     -8.3f, -5.9f, -3.1f, -0.2f, 2.3f, 4.7f, 7.4f, 10.6f, 14.1f,
     -4.7f, -3.7f, -1.6f, 0.9f, 3.2f, 5.5f, 8.2f, 11.5f, 14.8f,
 };
-inline const float kLineMap_tuba[] = {
+inline constexpr float kLineMap_tuba[] = {
     -7.6f, -5.2f, -3.3f, -2.4f, -3.6f, -5.9f, -7.6f, -8.3f, -8.3f,
     -6.9f, -4.9f, -3.1f, -1.6f, -0.8f, -0.5f, -0.6f, -0.7f, -0.8f,
     -2.7f, -2.1f, -1.3f, -0.3f, 0.5f, 0.7f, 0.7f, 0.6f, 0.6f,
@@ -109,7 +119,7 @@ inline const float kLineMap_tuba[] = {
     -5.5f, -3.7f, -1.9f, -0.4f, 0.9f, 2.2f, 3.1f, 3.5f, 3.6f,
     -5.7f, -3.7f, -1.7f, 0.1f, 1.4f, 2.2f, 2.5f, 2.5f, 2.5f,
 };
-inline const float kLineMap_horn[] = {
+inline constexpr float kLineMap_horn[] = {
     0.3f, -0.0f, 0.2f, 0.8f, 1.6f, 2.7f, 4.0f, 5.7f, 7.5f,
     -2.5f, -2.8f, -2.6f, -2.0f, -1.2f, -0.1f, 1.4f, 3.1f, 4.8f,
     -2.4f, -2.8f, -2.5f, -1.8f, -0.8f, 0.5f, 2.0f, 3.8f, 5.7f,
@@ -148,7 +158,7 @@ inline const float kLineMap_horn[] = {
     -9.7f, -6.8f, -3.6f, -0.2f, 3.2f, 6.8f, 10.0f, 12.5f, 14.7f,
     -10.2f, -9.8f, -7.9f, -4.5f, -0.9f, 2.7f, 6.4f, 10.2f, 14.1f,
 };
-inline const float kLineMap_soprano_sax[] = {
+inline constexpr float kLineMap_soprano_sax[] = {
     0.3f, 0.2f, 0.2f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.4f,
     3.5f, 3.6f, 3.7f, 4.5f, 6.1f, 8.0f, 9.9f, 11.5f, 12.9f,
     -4.1f, -4.1f, -3.8f, -2.6f, -1.5f, -1.1f, -1.0f, -1.0f, -1.0f,
@@ -180,7 +190,7 @@ inline const float kLineMap_soprano_sax[] = {
     -8.3f, -5.7f, -3.4f, -1.7f, -0.9f, -0.7f, -0.7f, -0.7f, -0.7f,
     -5.4f, -3.1f, -0.8f, 1.5f, 4.0f, 6.0f, 6.9f, 7.1f, 7.2f,
 };
-inline const float kLineMap_alto_sax[] = {
+inline constexpr float kLineMap_alto_sax[] = {
     -1.8f, -1.7f, -1.3f, -0.3f, 0.7f, 1.0f, 1.0f, 1.0f, 1.0f,
     -3.8f, -3.6f, -2.7f, -1.1f, 0.8f, 2.6f, 3.7f, 4.1f, 4.1f,
     0.0f, 1.1f, 1.4f, 1.8f, 3.0f, 4.7f, 5.5f, 4.6f, 4.1f,
@@ -213,7 +223,7 @@ inline const float kLineMap_alto_sax[] = {
     -12.0f, -9.8f, -7.6f, -5.5f, -3.4f, -1.4f, 0.6f, 2.6f, 4.6f,
     -8.2f, -7.7f, -6.0f, -3.9f, -1.9f, -0.1f, 1.8f, 3.7f, 5.5f,
 };
-inline const float kLineMap_tenor_sax[] = {
+inline constexpr float kLineMap_tenor_sax[] = {
     -2.5f, -2.3f, -1.8f, -0.6f, 1.1f, 2.7f, 3.8f, 4.1f, 4.2f,
     -2.8f, -2.7f, -2.4f, -1.2f, 0.6f, 2.2f, 2.8f, 2.9f, 2.8f,
     -2.8f, -2.1f, -1.3f, -0.1f, 0.8f, 1.5f, 2.2f, 2.4f, 2.4f,
@@ -246,7 +256,7 @@ inline const float kLineMap_tenor_sax[] = {
     -7.9f, -7.9f, -7.4f, -6.0f, -4.1f, -2.1f, -0.3f, 1.6f, 3.4f,
     -6.1f, -6.2f, -5.7f, -4.2f, -2.1f, 0.0f, 2.0f, 3.7f, 5.4f,
 };
-inline const float kLineMap_baritone_sax[] = {
+inline constexpr float kLineMap_baritone_sax[] = {
     -1.5f, -1.4f, -1.1f, -0.3f, 0.2f, 0.3f, 0.3f, 0.3f, 0.3f,
     -24.6f, -8.5f, -2.6f, -1.8f, -0.4f, 1.2f, 2.1f, 2.2f, 2.2f,
     -8.8f, -5.0f, -2.5f, -1.7f, -1.6f, -1.6f, -1.6f, -1.6f, -1.5f,
@@ -279,7 +289,7 @@ inline const float kLineMap_baritone_sax[] = {
     -8.5f, -6.4f, -4.1f, -1.9f, 0.2f, 2.4f, 4.6f, 6.8f, 8.8f,
     -5.2f, -3.1f, -0.9f, 1.5f, 3.8f, 6.1f, 8.3f, 10.4f, 12.5f,
 };
-inline const float kLineMap_oboe[] = {
+inline constexpr float kLineMap_oboe[] = {
     6.1f, 6.9f, 7.2f, 7.2f, 7.2f, 7.2f, 7.2f, 7.2f, 7.2f,
     -1.1f, -0.8f, -0.6f, -0.6f, -0.7f, -0.7f, -0.7f, -0.7f, -0.7f,
     -0.9f, -0.9f, -0.9f, -0.9f, -1.0f, -0.9f, -0.8f, -0.8f, -0.8f,
@@ -314,7 +324,7 @@ inline const float kLineMap_oboe[] = {
     -2.9f, -2.7f, -2.0f, -0.5f, 0.9f, 2.2f, 3.4f, 4.4f, 5.4f,
     -2.4f, -2.3f, -2.2f, -1.5f, -0.8f, -0.1f, 0.5f, 1.0f, 1.5f,
 };
-inline const float kLineMap_english_horn[] = {
+inline constexpr float kLineMap_english_horn[] = {
     -1.5f, -1.5f, -1.4f, -1.0f, 0.1f, 1.3f, 1.7f, 1.7f, 1.8f,
     -1.4f, -1.8f, -1.4f, -0.2f, 0.4f, 0.4f, 0.5f, 0.6f, 0.4f,
     2.0f, 2.1f, 2.1f, 2.1f, 2.1f, 2.1f, 2.2f, 2.2f, 2.2f,
@@ -346,7 +356,7 @@ inline const float kLineMap_english_horn[] = {
     -3.3f, -3.2f, -2.5f, -0.3f, 2.5f, 4.6f, 5.8f, 6.3f, 6.3f,
     -8.9f, -9.0f, -8.7f, -6.9f, -3.9f, -1.1f, 1.1f, 2.9f, 4.6f,
 };
-inline const float kLineMap_bassoon[] = {
+inline constexpr float kLineMap_bassoon[] = {
     -5.0f, -3.4f, -1.7f, -0.1f, 1.5f, 3.1f, 4.7f, 6.3f, 7.9f,
     -7.8f, -5.9f, -4.2f, -2.7f, -1.3f, 0.1f, 1.1f, 1.6f, 1.8f,
     -8.2f, -6.2f, -4.4f, -2.8f, -1.4f, -0.2f, 0.3f, 0.4f, 0.3f,
@@ -387,7 +397,7 @@ inline const float kLineMap_bassoon[] = {
     -3.9f, -3.8f, -3.4f, -2.3f, -0.9f, -0.2f, -0.1f, -0.1f, -0.1f,
     -2.4f, -1.2f, 0.0f, 1.5f, 3.1f, 4.7f, 5.7f, 5.9f, 5.8f,
 };
-inline const float kLineMap_clarinet[] = {
+inline constexpr float kLineMap_clarinet[] = {
     -13.5f, -13.8f, -13.5f, -11.3f, -7.0f, -2.0f, 2.0f, 5.1f, 7.5f,
     -5.0f, -5.0f, -4.8f, -3.3f, -0.3f, 2.9f, 5.4f, 7.5f, 9.4f,
     -8.0f, -7.8f, -6.9f, -4.2f, -0.5f, 3.1f, 6.9f, 10.6f, 13.7f,
@@ -428,7 +438,7 @@ inline const float kLineMap_clarinet[] = {
     -3.1f, -3.1f, -3.1f, -2.5f, -0.3f, 2.6f, 4.9f, 6.7f, 8.5f,
     0.1f, 0.2f, 0.1f, 0.5f, 2.2f, 5.0f, 7.6f, 9.8f, 12.0f,
 };
-inline const float kLineMap_piccolo[] = {
+inline constexpr float kLineMap_piccolo[] = {
     -7.2f, -6.5f, -6.0f, -5.6f, -5.1f, -4.7f, -4.4f, -4.2f, -3.9f,
     -1.4f, -0.8f, -0.3f, 0.2f, 0.7f, 1.1f, 1.4f, 1.7f, 2.1f,
     -3.3f, -2.8f, -2.3f, -1.8f, -1.2f, -0.8f, -0.5f, -0.1f, 0.5f,
@@ -457,7 +467,7 @@ inline const float kLineMap_piccolo[] = {
     3.1f, 3.1f, 3.2f, 3.3f, 3.4f, 3.7f, 3.9f, 4.1f, 4.3f,
     -0.9f, -0.9f, -0.7f, -0.3f, 0.2f, 0.7f, 1.2f, 1.7f, 2.3f,
 };
-inline const float kLineMap_flute[] = {
+inline constexpr float kLineMap_flute[] = {
     -4.6f, -3.6f, -2.9f, -2.6f, -2.3f, -2.1f, -1.9f, -2.1f, -2.6f,
     -2.8f, -2.2f, -1.5f, -1.0f, -0.7f, -0.5f, -0.3f, -0.2f, -0.4f,
     -2.2f, -1.5f, -0.9f, -0.4f, 0.1f, 0.4f, 0.6f, 0.6f, 0.3f,
@@ -494,7 +504,8 @@ inline const float kLineMap_flute[] = {
     -6.4f, -6.5f, -6.5f, -6.5f, -6.4f, -6.3f, -6.2f, -6.1f, -5.9f,
     2.8f, 3.2f, 3.3f, 3.3f, 3.3f, 3.4f, 3.4f, 3.2f, 2.9f,
 };
-inline const float kLineMap_recorder[] = {
+// (read by nothing since 2026-12-03: the soprano's keys under GM 74's name; it goes when the file is written again)
+inline constexpr float kLineMap_recorder[] = {
     0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f,
     -0.2f, -0.1f, -0.1f, -0.1f, -0.1f, -0.1f, -0.1f, -0.1f, -0.1f,
     -0.2f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f,
@@ -518,7 +529,7 @@ inline const float kLineMap_recorder[] = {
     0.0f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f,
     -0.3f, -0.3f, -0.3f, -0.3f, -0.3f, -0.3f, -0.3f, -0.3f, -0.3f,
 };
-inline const float kLineMap_panflute[] = {
+inline constexpr float kLineMap_panflute[] = {
     0.2f, 0.1f, 0.0f, -0.1f, -0.3f, -0.5f, -0.7f, -0.8f, -0.8f,
     0.4f, 0.3f, 0.2f, 0.1f, -0.1f, -0.3f, -0.4f, -0.4f, -0.4f,
     0.9f, 0.8f, 0.6f, 0.5f, 0.4f, 0.3f, 0.1f, -0.0f, 0.0f,
@@ -557,7 +568,7 @@ inline const float kLineMap_panflute[] = {
     0.3f, 0.5f, 0.6f, 0.8f, 0.9f, 1.0f, 1.2f, 1.5f, 1.9f,
     1.8f, 2.1f, 2.3f, 2.6f, 2.8f, 3.0f, 3.3f, 3.6f, 3.9f,
 };
-inline const float kLineMap_shakuhachi[] = {
+inline constexpr float kLineMap_shakuhachi[] = {
     7.7f, 7.9f, 8.3f, 8.8f, 9.5f, 10.1f, 10.6f, 10.9f, 11.3f,
     -1.0f, -0.6f, -0.1f, 0.5f, 0.9f, 1.0f, 0.9f, 1.1f, 1.9f,
     -2.3f, -3.6f, -2.9f, -2.0f, -1.3f, -0.0f, 1.4f, 3.4f, 6.2f,
@@ -591,7 +602,7 @@ inline const float kLineMap_shakuhachi[] = {
     -6.2f, -4.4f, -3.0f, -1.5f, -0.0f, 1.5f, 2.7f, 3.9f, 5.9f,
     -7.3f, -7.1f, -6.9f, -6.6f, -5.8f, -4.6f, -3.5f, -2.9f, -3.0f,
 };
-inline const float kLineMap_whistle[] = {
+inline constexpr float kLineMap_whistle[] = {
     -2.1f, -2.1f, -2.1f, -2.1f, -2.1f, -2.1f, -2.1f, -2.1f, -2.1f,
     1.9f, 1.9f, 1.9f, 1.9f, 1.9f, 1.9f, 1.9f, 1.9f, 1.9f,
     0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f,
@@ -616,7 +627,7 @@ inline const float kLineMap_whistle[] = {
     2.3f, 2.3f, 2.3f, 2.3f, 2.3f, 2.3f, 2.3f, 2.3f, 2.3f,
     -0.3f, -0.3f, -0.3f, -0.2f, -0.3f, -0.2f, -0.2f, -0.3f, -0.3f,
 };
-inline const float kLineMap_ocarina[] = {
+inline constexpr float kLineMap_ocarina[] = {
     -0.2f, -0.2f, -0.2f, -0.1f, -0.1f, -0.1f, -0.0f, -0.0f, 0.0f,
     -0.1f, -0.1f, -0.1f, -0.0f, 0.0f, 0.0f, 0.1f, 0.1f, 0.1f,
     -0.3f, -0.3f, -0.2f, -0.2f, -0.2f, -0.1f, -0.1f, -0.1f, -0.0f,
@@ -642,7 +653,7 @@ inline const float kLineMap_ocarina[] = {
 // (2026-12-03: the four recorders measured each on its own keys, -reinstrument recorder=<it>, by tools/linemap.py's
 // method (scratchpad recmap.py); "recorder", the alto's design, takes the alto's. The old "recorder" row was the
 // soprano's keys, 72..93, measured under GM 74's name.)
-inline const float kLineMap_soprano_recorder[] = {
+inline constexpr float kLineMap_soprano_recorder[] = {
     0.4f, 0.4f, 0.4f, 0.4f, 0.4f, 0.4f, 0.4f, 0.4f, 0.4f,
     0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f,
     -0.2f, -0.3f, -0.3f, -0.3f, -0.3f, -0.3f, -0.3f, -0.3f, -0.3f,
@@ -671,7 +682,7 @@ inline const float kLineMap_soprano_recorder[] = {
     -0.1f, -0.1f, -0.0f, -0.1f, -0.1f, -0.1f, -0.1f, -0.0f, -0.0f,
     -0.1f, -0.1f, -0.1f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f,
 };
-inline const float kLineMap_alto_recorder[] = {
+inline constexpr float kLineMap_alto_recorder[] = {
     1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f,
     -1.1f, -1.1f, -1.1f, -1.1f, -1.1f, -1.1f, -1.1f, -1.1f, -1.1f,
     -1.1f, -1.1f, -1.1f, -1.1f, -1.1f, -1.1f, -1.1f, -1.1f, -1.1f,
@@ -700,7 +711,7 @@ inline const float kLineMap_alto_recorder[] = {
     1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f,
     9.0f, 9.0f, 9.0f, 9.0f, 9.0f, 9.0f, 9.0f, 9.0f, 9.0f,
 };
-inline const float kLineMap_tenor_recorder[] = {
+inline constexpr float kLineMap_tenor_recorder[] = {
     1.1f, 1.1f, 1.1f, 1.1f, 1.1f, 1.1f, 1.1f, 1.1f, 1.1f,
     0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f,
     -1.8f, -1.8f, -1.9f, -1.9f, -1.9f, -1.9f, -1.9f, -1.8f, -1.9f,
@@ -729,7 +740,7 @@ inline const float kLineMap_tenor_recorder[] = {
     0.5f, 0.4f, 0.4f, 0.4f, 0.4f, 0.4f, 0.5f, 0.5f, 0.4f,
     3.1f, 3.0f, 3.0f, 3.0f, 3.0f, 3.0f, 3.0f, 3.0f, 3.0f,
 };
-inline const float kLineMap_bass_recorder[] = {
+inline constexpr float kLineMap_bass_recorder[] = {
     -1.4f, -0.4f, -0.1f, -0.1f, -0.1f, -0.1f, -0.1f, -0.1f, -0.1f,
     -0.8f, -0.2f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f,
     -0.2f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f, -0.2f,
@@ -760,7 +771,7 @@ inline const float kLineMap_bass_recorder[] = {
 };
 // (2026-12-03: the winds that took the fallback, measured as the others: flute-c, baroque-flute (-reinstrument
 // flute=<it>), bottle (48..96), bagpipe, shehnai, duduk and shawm (oboe=<it>).)
-inline const float kLineMap_flute_c[] = {
+inline constexpr float kLineMap_flute_c[] = {
     -3.3f, -2.2f, -1.5f, -1.2f, -1.0f, -0.7f, -0.5f, -0.7f, -1.1f,
     -2.5f, -1.9f, -1.2f, -0.7f, -0.4f, -0.2f, 0.0f, 0.1f, -0.1f,
     -2.3f, -1.6f, -0.9f, -0.4f, 0.0f, 0.4f, 0.6f, 0.5f, 0.3f,
@@ -799,7 +810,7 @@ inline const float kLineMap_flute_c[] = {
     -1.1f, -1.3f, -1.3f, -1.3f, -1.2f, -1.2f, -1.4f, -1.8f, -1.9f,
     -1.6f, -0.5f, 0.5f, 1.3f, 1.8f, 2.1f, 2.2f, 2.3f, 2.4f,
 };
-inline const float kLineMap_baroque_flute[] = {
+inline constexpr float kLineMap_baroque_flute[] = {
     -2.2f, -1.7f, -1.3f, -1.1f, -0.8f, -0.6f, -0.3f, -0.1f, -0.0f,
     -0.3f, 0.0f, 0.5f, 0.9f, 1.3f, 1.6f, 1.9f, 2.2f, 2.4f,
     1.5f, 1.6f, 1.7f, 1.7f, 1.8f, 1.7f, 1.6f, 1.4f, 1.2f,
@@ -833,7 +844,7 @@ inline const float kLineMap_baroque_flute[] = {
     5.2f, 6.0f, 6.7f, 7.2f, 7.5f, 7.7f, 7.9f, 8.2f, 8.5f,
     -4.7f, -4.7f, -4.6f, -4.8f, -5.0f, -5.1f, -5.1f, -5.0f, -4.9f,
 };
-inline const float kLineMap_bottle[] = {
+inline constexpr float kLineMap_bottle[] = {
     -2.8f, -3.0f, -3.0f, -3.0f, -3.0f, -2.9f, -2.8f, -2.6f, -2.4f,
     -1.4f, -1.5f, -1.5f, -1.5f, -1.5f, -1.5f, -1.4f, -1.1f, -1.0f,
     -0.8f, -0.9f, -1.0f, -1.0f, -0.9f, -0.8f, -0.8f, -0.6f, -0.2f,
@@ -884,7 +895,7 @@ inline const float kLineMap_bottle[] = {
     -1.1f, -0.8f, -0.5f, -0.2f, 0.1f, 0.4f, 0.8f, 1.2f, 1.7f,
     -1.1f, -0.7f, -0.2f, 0.2f, 0.6f, 0.9f, 1.4f, 1.8f, 2.1f,
 };
-inline const float kLineMap_bagpipe[] = {
+inline constexpr float kLineMap_bagpipe[] = {
     3.4f, 3.6f, 3.6f, 3.7f, 3.7f, 3.6f, 3.6f, 3.6f, 3.7f,
     -6.0f, -6.8f, -7.2f, -7.4f, -6.8f, -5.7f, -5.4f, -6.2f, -7.2f,
     1.1f, 1.5f, 1.6f, 1.1f, 0.2f, -0.1f, 0.3f, 0.9f, 1.1f,
@@ -901,7 +912,7 @@ inline const float kLineMap_bagpipe[] = {
     2.0f, 2.1f, 2.1f, 1.6f, 0.9f, 0.7f, 1.2f, 1.9f, 2.6f,
     -2.8f, -2.7f, -2.7f, -2.3f, -1.8f, -2.0f, -2.5f, -2.7f, -2.8f,
 };
-inline const float kLineMap_shehnai[] = {
+inline constexpr float kLineMap_shehnai[] = {
     8.2f, 8.2f, 8.2f, 8.2f, 8.2f, 8.2f, 8.2f, 8.2f, 8.3f,
     1.5f, 1.3f, 1.2f, 1.4f, 2.0f, 2.4f, 2.4f, 2.4f, 2.5f,
     0.3f, 0.4f, 0.4f, 0.3f, 0.3f, 0.4f, 0.5f, 0.5f, 0.5f,
@@ -923,7 +934,7 @@ inline const float kLineMap_shehnai[] = {
     -3.8f, -3.8f, -3.4f, -2.2f, -0.9f, -0.2f, 0.0f, -0.0f, -0.0f,
     1.0f, 1.0f, 1.0f, 1.0f, 0.9f, 0.9f, 1.0f, 1.0f, 0.9f,
 };
-inline const float kLineMap_duduk[] = {
+inline constexpr float kLineMap_duduk[] = {
     -1.9f, -2.0f, -1.8f, -1.3f, -0.8f, -0.6f, -0.6f, -0.5f, -0.4f,
     -6.0f, -6.0f, -5.4f, -3.8f, -2.8f, -2.6f, -2.5f, -2.5f, -2.7f,
     -3.2f, -3.1f, -2.6f, -0.8f, 1.6f, 3.5f, 4.2f, 4.3f, 4.3f,
@@ -942,7 +953,7 @@ inline const float kLineMap_duduk[] = {
     -3.5f, -3.5f, -3.2f, -2.0f, 0.1f, 2.4f, 4.8f, 7.0f, 9.0f,
     1.9f, 2.1f, 2.6f, 4.2f, 6.0f, 6.7f, 6.9f, 6.9f, 6.9f,
 };
-inline const float kLineMap_shawm[] = {
+inline constexpr float kLineMap_shawm[] = {
     11.9f, 11.9f, 12.0f, 12.7f, 14.0f, 15.7f, 17.1f, 18.3f, 19.6f,
     2.3f, 2.5f, 2.5f, 2.2f, 1.9f, 2.1f, 2.3f, 2.3f, 2.4f,
     -4.7f, -4.3f, -3.0f, -1.5f, -0.5f, -0.1f, 0.1f, 0.1f, 0.1f,
@@ -957,7 +968,7 @@ inline const float kLineMap_shawm[] = {
     -5.1f, -3.5f, -2.2f, -1.2f, -0.2f, 0.6f, 0.8f, 0.3f, -0.3f,
     -4.3f, -2.8f, -1.8f, -1.1f, -1.2f, -1.9f, -1.8f, -0.7f, 0.8f,
 };
-inline const float kLineMap_alto[] = {
+inline constexpr float kLineMap_alto[] = {
     -2.0f, -1.4f, -1.0f, -0.7f, -0.5f, -0.2f, 0.2f, 0.4f, 0.6f,
     -1.7f, -1.3f, -0.8f, -0.4f, -0.2f, 0.1f, 0.4f, 0.8f, 1.0f,
     -1.3f, -1.0f, -0.6f, -0.3f, 0.1f, 0.5f, 0.7f, 0.9f, 1.2f,
@@ -988,7 +999,7 @@ inline const float kLineMap_alto[] = {
     -2.5f, -2.0f, -1.5f, -0.9f, -0.5f, -0.1f, 0.2f, 0.7f, 1.2f,
     0.3f, 1.1f, 1.9f, 2.5f, 2.9f, 3.3f, 3.7f, 4.0f, 4.3f,
 };
-inline const float kLineMap_bass[] = {
+inline constexpr float kLineMap_bass[] = {
     -1.7f, -1.4f, -1.0f, -0.7f, -0.5f, -0.2f, 0.1f, 0.2f, 0.5f,
     -1.2f, -1.1f, -0.8f, -0.4f, -0.1f, 0.1f, 0.4f, 0.7f, 0.9f,
     -1.2f, -0.8f, -0.5f, -0.2f, 0.1f, 0.4f, 0.7f, 1.0f, 1.3f,
@@ -1018,7 +1029,7 @@ inline const float kLineMap_bass[] = {
     -11.1f, -10.5f, -10.0f, -9.6f, -9.1f, -8.7f, -8.3f, -7.9f, -7.5f,
 };
 // (trumpet with its ff form on, lipcontact.h brassFF: scratch ffmap.py, tools/linemap.py's measure)
-inline const float kLineMap_trumpet_ff[] = {
+inline constexpr float kLineMap_trumpet_ff[] = {
     -9.9f, -9.3f, -8.2f, -6.9f, -4.8f, -1.8f, 0.9f, 3.2f, 5.4f,
     -8.6f, -7.8f, -6.7f, -5.3f, -2.8f, 0.1f, 2.7f, 5.2f, 7.5f,
     -7.7f, -6.6f, -5.5f, -4.1f, -1.4f, 1.7f, 4.4f, 6.8f, 9.0f,
@@ -1052,7 +1063,7 @@ inline const float kLineMap_trumpet_ff[] = {
     -6.9f, -5.5f, -3.6f, -1.6f, 0.4f, 2.4f, 4.4f, 6.6f, 8.8f,
 };
 // (tuba with its ff form on, lipcontact.h brassFF: scratch ffmap.py, tools/linemap.py's measure)
-inline const float kLineMap_tuba_ff[] = {
+inline constexpr float kLineMap_tuba_ff[] = {
     -6.7f, -4.3f, -2.5f, -1.4f, -0.1f, 3.1f, 7.3f, 10.5f, 12.9f,
     -4.6f, -3.0f, -1.3f, -0.3f, 0.4f, 2.5f, 5.7f, 8.4f, 10.5f,
     -2.8f, -2.1f, -1.1f, -0.2f, 0.7f, 2.8f, 5.4f, 7.7f, 9.6f,
@@ -1088,7 +1099,7 @@ inline const float kLineMap_tuba_ff[] = {
     -9.2f, -7.4f, -5.4f, -3.2f, -0.6f, 1.7f, 3.8f, 6.1f, 8.3f,
 };
 // (horn with its ff form on, lipcontact.h brassFF: scratch ffmap.py, tools/linemap.py's measure)
-inline const float kLineMap_horn_ff[] = {
+inline constexpr float kLineMap_horn_ff[] = {
     -0.7f, -1.0f, -0.7f, 0.0f, 1.2f, 2.7f, 4.3f, 6.1f, 8.0f,
     -4.1f, -4.0f, -3.5f, -2.5f, -0.6f, 2.0f, 4.9f, 7.7f, 10.4f,
     -4.2f, -4.0f, -3.5f, -2.5f, -0.9f, 1.3f, 4.0f, 7.1f, 10.3f,
@@ -1128,7 +1139,7 @@ inline const float kLineMap_horn_ff[] = {
     -7.1f, -6.2f, -3.8f, -0.2f, 3.4f, 6.8f, 10.3f, 13.9f, 17.5f,
 };
 // (trombone with its ff form on, lipcontact.h brassFF: scratch ffmap.py, tools/linemap.py's measure)
-inline const float kLineMap_trombone_ff[] = {
+inline constexpr float kLineMap_trombone_ff[] = {
     -7.4f, -5.5f, -3.8f, -2.3f, -0.4f, 2.1f, 4.6f, 7.0f, 9.4f,
     -7.8f, -5.9f, -4.3f, -2.6f, -0.4f, 2.3f, 5.0f, 7.5f, 9.8f,
     -8.0f, -6.3f, -4.7f, -3.0f, -0.4f, 2.6f, 5.3f, 7.7f, 10.3f,
@@ -1165,7 +1176,7 @@ inline const float kLineMap_trombone_ff[] = {
     -5.1f, -3.0f, -0.6f, 2.1f, 4.8f, 7.3f, 10.5f, 14.2f, 17.6f,
     -2.9f, -1.5f, 0.6f, 3.6f, 6.5f, 9.2f, 12.4f, 15.9f, 19.0f,
 };
-inline const LineMap kLineMaps[] = {
+inline constexpr LineMap kLineMaps[] = {
     {"bass", 48, 27, kLineMap_bass},
     {"alto", 55, 29, kLineMap_alto},
     {"trumpet", 54, 31, kLineMap_trumpet},
