@@ -33,7 +33,7 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"LINE_CAV_12_HA", -0.538837182f},  // fast4 (2026-12-17)
     {"LINE_CAV_13_FA", 0.0792205298f},
     {"LINE_CAV_13_FL", -0.0377516858f},
-    {"LINE_CAV_13_HA", -0.189952539f},  // force2 (2026-12-05)
+    {"LINE_CAV_13_HA", -0.201349691f},  // force2 (2026-12-05)
     {"LINE_CAV_14_FA", -0.196082872f},
     {"LINE_CAV_14_FL", -0.0195905548f},
     {"LINE_CAV_14_HL", 0.806874037f},
@@ -93,6 +93,11 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"RED_S_P_V", 0.523298179f},  // force2 (2026-12-06)
     {"RED_S_P_W", 0.639278357f},  // force2 (2026-12-06)
     {"STRING_BULGE_HZ@f", 2400.0f},  // owner 2026-11-29: "for man and woman: new2" (male 1200, string.cc)
+    {"LINE_HF_BW@m", 300.0f},  // owner 2026-12-22, by ear, these three: narrower F2 / F3 (1.7-2.7 kHz about 240 -> 185 Hz)
+    {"LINE_HF_FC@m", 8000.0f},
+    {"LINE_PIRIFORM_Q@m", 12.0f},
+    {"RED_FULL@m", 0.5f},  // owner 2026-12-22, by ear: full vowels darker beside r and l
+    {"STRING_SHEAR@f", 3.5f},  // owner 2026-12-22, by ear: at 5.2 with STRING_CD 0.868 alternate cycles differed (male 5.2, string.cc)
     {"DUR_CS_FUNC@f", 1.0f},  // VOWDICT agent36 #2: female only, the pre-search value
     {"DUR_CS_H@f", 1.0f},  // VOWDICT agent36 #2: female only, the pre-search value
     {"EN_ACC_WORD_LEN@f", 1.0f},  // VOWDICT agent36 #2: female only, the pre-search value

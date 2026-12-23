@@ -195,7 +195,7 @@ class TransmissionLine {
   float rrInv_ = 0, lrInvDt_ = 0;  // the lips' load
   // How open the lips are for radiation (0: a rigid end). Only a true closure
   // (under ~0.03 cm^2) is sealed; a labial fricative's 0.1 cm^2 radiates.
-  float lipOpen_ = 1;
+  float lipOpen_ = 1, lipDecay_ = 1;
   bool subglottal_ = false;
   float wallLoss_ = 1.0f;  // multiplies the wall damping (set before the areas)
   alignas(64) float lossMul_[kMaxSections] = {};  // per-section multiplier of the viscous and wall losses (1 = none; 0 is treated as 1)
@@ -274,6 +274,7 @@ class VocalTractLine {
   void setSublingual(float amount) { sublingualTarget_ = std::clamp(amount, 0.0f, 1.0f); } // /r, er/ sublingual cavity [0, 1]
   void setOralHfMix(float consBw, float openness);  // the oral HF loss between consBw (closed) and the voice's (open)
   float oralHfBw_ = 100.0f;  // the voice's oral HF bandwidth (setFemale)
+  float hfCorner_ = 3000.0f;  // ... and its corner, Hz (LINE_HF_FC)
   bool oralSinus_ = false;  // a piriform side branch on the oral line (LINE_PIRIFORM_HZ)
   // (pajupilli, singing: CHANGES.md 2026-12-08) The piriform recesses for this voice, in place of LINE_PIRIFORM_*'s:
   // a side branch of `volume` cm^3 through a neck of `neck` cm^2, `at` cm above the folds, tuned to hz, its loss q. After init.
@@ -330,6 +331,7 @@ class VocalTractLine {
   // GAP agent29: the frication source's fade-out areas (LINE_FRIC_A0 / A1) x this for now (1: as set)
   void setSlitWiden(float w) { slitLogW_ = w > 0 && w != 1.0f ? std::log(w) : 0.0f; }
   // SH agent30: the frication source's fade-out window (LINE_FRIC_A0 .. A1 in log area) this many times as wide (1: as set)
+  void setHissDip(float g) { hissDip_ = g; }  // the hiss's share, after its envelope (a tongue moving between two slits)
   void setSlitSpan(float s) { slitSpan_ = s > 0 ? 1.0f / s : 1.0f; }
   // GAP agent29: the frication jet's critical Reynolds number x this for now (1: LINE_RE_CRIT)
   void setFricCritMul(float m) { critMulF_ = m > 0 ? m : 1.0f; }
@@ -447,6 +449,7 @@ class VocalTractLine {
   int lastNoiseK_ = -1, moveFromK_ = -1; float moveW_ = 0;
   float reLp_ = 0;  // LINE_NOISE_RE_MS: the jet's Reynolds number, low-passed
   float reMsNow_ = 0, reKNow_ = -1;  // GAP agent29 (setReMs)
+  float hissDip_ = 1.0f;
   float slitLogW_ = 0;  // GAP agent29 (setSlitWiden)
   float slitSpan_ = 1;  // SH agent30 (setSlitSpan; stored inverted)
   float critMulF_ = 1.0f;  // GAP agent29 (setFricCritMul)

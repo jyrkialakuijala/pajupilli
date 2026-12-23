@@ -158,6 +158,8 @@ void FoldLarynx::init(float fs, float baseF0, Rng* rng) {
 }
 
 void FoldLarynx::settle() {
+  stalledSamples_ = 0;
+  onsetWedge_ = 0;
   core_->reset();
   VocalFolds::Input in{0, 0, 0.7f, kFoldRestPressed};
   in.female = female_;
@@ -301,6 +303,18 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   // Its micro-variation: added after the rest position is set (before
   // it, the assignment overwrote it, and the jitter never acted).
   in.rest += kRestJitter * irregular * micro[1];
+  // A nearly closed, parallel slit can stay stationary after a pause despite
+  // voicing pressure. Allow 9 ms for normal cyclic closure. If still stalled,
+  // widen the lower edge by 5 micrometers over 1 ms, then relax over 10 ms
+  // as vibration resumes. Only the string model uses the separate edge gaps.
+  const bool stalled = ag >= 0.044f && ag < 0.060f && core_->area() < 0.0001f && c.ps > 1000.0f;
+  if (!stalled) stalledSamples_ = 0;
+  else if (stalledSamples_ <= fs_ * 0.009f) ++stalledSamples_;
+  if (stalledSamples_ > fs_ * 0.009f)
+    onsetWedge_ = std::min(1.0f, onsetWedge_ + 1000.0f / fs_);
+  else if (onsetWedge_ > 0)
+    onsetWedge_ = std::max(0.0f, onsetWedge_ - 100.0f / fs_);
+  in.restLow += 0.0005f * onsetWedge_;
   // A posterior gap (female voices): softer closure, stronger fundamental.
   // The two-mass folds take it in their rest area; a model with segments
   // along the cord places it at the posterior end itself.
@@ -671,6 +685,7 @@ void PulseLarynx::step(const LarynxControl& c, LarynxOutput& out) {
 void WaveLarynx::init(float fs, float baseF0, Rng* rng) {
   (void)baseF0;
   (void)rng;
+  fs_ = fs;
   kTriLeak_ = 2.0f * kPi * 5.0f / fs;  // ~5 Hz: removes drift, keeps the shape
 }
 
@@ -729,6 +744,48 @@ void WaveLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   }
   out.airPuff = 0;
   out.closed = false;
+  if (line_) {
+    // Drive the line at its substep rate (four per sample, as the folds do)
+    // with this waveform as a nonnegative glottal flow in cm^3/s. The peak
+    // follows the vibration estimate; a wide-open glottis (voiceless sounds)
+    // gets the shape's mean as a steady flow instead of pulses, as through
+    // abducted folds. Without this drive the line was never stepped and
+    // these carriers were silent with the line tract.
+    static const float kWaveLineFlow = param("WAVE_LINE_FLOW", 420.0f);  // peak flow at full vibration
+    constexpr int kSub = 4;
+    const float vib = std::clamp(c.vibDrive, 0.0f, 1.0f);
+    const float peak = kWaveLineFlow * vib;
+    line_->setLungPressure(kLungPressure * vib);
+    line_->setGlottalArea(std::max(c.ag, 0.005f));
+    const float wide = smoothstep(kAgBreathy, kAgOpen, c.ag);
+    const float steady = kind_ == Carrier::Square ? duty
+                           : kind_ == Carrier::Triangle ? 0.5f * kTriangleOpenQuotient
+                                                        : 0.25f;  // the shapes' cycle means
+    float sum = 0;
+    for (int k = 0; k < kSub; ++k) {
+      float ph = phase + dt * static_cast<float>(k + 1) / kSub;
+      if (ph >= 1.0f) ph -= 1.0f;
+      float shape;
+      if (kind_ == Carrier::Square) {
+        shape = ph < duty ? 1.0f : 0.0f;
+      } else if (kind_ == Carrier::Triangle) {
+        const float rise = duty * kTriangleOpenQuotient;
+        shape = ph < rise ? (rise > 0.0f ? ph / rise : 0.0f)
+                : ph < kTriangleOpenQuotient
+                    ? 1.0f - (ph - rise) / std::max(kTriangleOpenQuotient - rise, 1e-4f)
+                    : 0.0f;
+      } else if (ph < kOpenQuotient) {
+        const float x = ph / kOpenQuotient;
+        shape = (x * x - x * x * x) * 6.75f;  // the flow pulse, peak 1 (max of x^2-x^3 is 4/27)
+      } else {
+        shape = 0.0f;
+      }
+      const float flow = peak * (shape + wide * (steady - shape));
+      sum += flow;
+      line_->substep(flow);
+    }
+    out.flow = sum / kSub;
+  }
 }
 
 std::unique_ptr<Larynx> makeLarynx(Carrier c) {

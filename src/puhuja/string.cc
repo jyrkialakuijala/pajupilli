@@ -48,7 +48,7 @@ const float kTopStiff = param("STRING_TOPSTIFF", 1.05943399f) /* cost 852 compos
 // Shear coupling between the two layers relative to the wall spring
 // ("connected mildly"; below ~1 the layers do not drive each other enough
 // to oscillate against the static pressure).
-const float kShearRel = param("STRING_SHEAR", 5.2f) /* cost 852 composite 23.90/26.04 92b-cheap9 */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 3.4412, then 15 % back toward the earlier 2.275 (Jyrki: the more trained voice) */ /* 2026-12-17 5.2 by ear (owner, from a 2..8 listening set) */;
+const VoiceKnob kShearRel("STRING_SHEAR", 5.2f) /* cost 852 composite 23.90/26.04 92b-cheap9 */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 3.4412, then 15 % back toward the earlier 2.275 (Jyrki: the more trained voice) */ /* 2026-12-17 5.2 by ear (owner, from a 2..8 listening set) */;  // the male voice; the female 3.5 (tuned_defaults.h)
 // Damping ratios while open per layer; extra while touching the wall.
 constexpr float kZeta[L] = {0.1f, 0.4f};
 const float kZetaClosed = param("STRING_ZCLOSED", 0.07893083f) /* cost 5.3123456789012345 schwa-run2-dB */ /* 2026-11-04 LF fit (tools/lf_fit.py, ref/lf/fit2) 0.207612, then 15 % back toward the earlier 0.1868 (Jyrki: the more trained voice) */;
@@ -98,7 +98,7 @@ const float kInertance = param("STRING_INERTANCE", 0.007411131f) /* cost 874 com
 // through a slit of area a is that of an ideal orifice of kDischarge x a.
 // Without it the folds passed ~2x a real glottis's flow and the pressure
 // above them swung by a third of the lung pressure (review 2026-11-01).
-const float kDischarge = param("STRING_CD", 0.92f);  // (Jyrki 2026-11-04: 0.92, a smooth converging glottis; 1.0 from the search)  // (0.65-0.85 with the folds as tuned: the closure is lost, 31 % -> 20 % -> 1 %, 2026-11-01)
+const float kDischarge = param("STRING_CD", 0.867924544f);  // (0.868 by ear 2026-12-20, 0.764-0.92 tried; Jyrki 2026-11-04: 0.92, a smooth converging glottis; 1.0 from the search)  // (0.65-0.85 with the folds as tuned: the closure is lost, 31 % -> 20 % -> 1 %, 2026-11-01)
 const float kRhoOver2Cd2 = 0.5f * kRho / (kDischarge * kDischarge);  // rho / (2 Cd^2): the Bernoulli head per (u / a)^2
 // Rounding of the heard area (cm^2): the flow fades over this much area as a
 // lane closes instead of cutting off (Jyrki 2026-11-01: "closing should be a
@@ -106,7 +106,20 @@ const float kRhoOver2Cd2 = 0.5f * kRho / (kDischarge * kDischarge);  // rho / (2
 // frequencies are smeared"; with the line tract the step-like cut-off left
 // soft phrase ends as pure tones).
 const float kRound = param("STRING_ROUND", 0.00012336226f) /* cost 852 composite 23.90/26.04 92b-cheap9 */;  // (0.0005 until 2026-11-07, see kInertance)
-const float kRoundInv = 1.0f / kRound;
+const float kRoundInv = kRound > 0 ? 1.0f / kRound : 0.0f;
+
+// Shift softplus to zero at closure. Fade its offset away with a cubic
+// smoothstep so the area and slope match the physical slit at 30 radii.
+inline float heardArea(float a, bool plain) {
+  constexpr float kLn2 = 0.69314718f;
+  const float limit = 30.0f * kRound;
+  const float z = std::min(std::max(a, 0.0f), limit) * kRoundInv;
+  const float sp = std::max(kRound * (z + fastLog1pUnit(fastExp(-z)) - kLn2), 0.0f);
+  const float t = std::clamp((z - 10.0f) * 0.05f, 0.0f, 1.0f);
+  const float rounded = sp + (a - sp) * t * t * (3.0f - 2.0f * t);
+  return a <= 0 ? 0.0f : (plain || a >= limit ? a : rounded);
+}
+
 // ... and in time: a lane's heard channel may close no faster than this time
 // constant (ms; 0: at once). It opens at once.
 const float kCloseMs = param("STRING_CLOSEMS", 0.0f);
@@ -270,7 +283,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
     const float sqrt_stiff = j == 0 ? 1.0f : std::sqrt(kTopStiff);
     const float meanMass = layerMass * kMovingInv;
     kString[j] = (1.0f - kWallShare) * meanMass * w0 * w0 * stiff / (4.0f * s1 * s1);
-    kShear[j] = kShearRel * kWallShare * meanMass * w0 * w0 * stiff;
+    kShear[j] = kShearRel(in.female) * kWallShare * meanMass * w0 * w0 * stiff;
     if (in.shear != 1.0f) kShear[j] *= in.shear;  // (Input::shear: the layers moving as one edge)
     for (int l = 0; l < N; ++l) {
       kWall[j][l] = kWallShare * mass[j][l] * w0 * w0 * stiff;
@@ -321,8 +334,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
   // STRING_REVFLOW (1; 0: before 2026-12-13): the solution keeps the sign of C, so air pushed into a sealed tract can
   // flow back (the comments of 2026-11-03 said so, but |C| threw the sign away: the flow was never negative).
   static const bool kRevFlow = param("STRING_REVFLOW", 1.0f) != 0;
-  constexpr float kLn2 = 0.69314718f;
-  const float B2 = B * B, aRound = 30.0f * kRound;
+  const float B2 = B * B;
   const float closeMix = kCloseMs > 0 ? relaxShare(h, kCloseMs) : 0.0f;
   // Implicit Schur tract-impedance reaction per open lane (LINE_SCHUR_GLOTTIS):
   // cancels identically at steady state (u^{n+1} == u^n) and damps 1-substep acoustic overshoot.
@@ -348,13 +360,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
       const float uMag = 2 * C / (B + std::sqrt(B2 + 4 * A * C));
       const float uNew = kRevFlow && Cs < 0 ? -uMag : uMag;  // (STRING_REVFLOW 0: |C|, the flow never reversed, before 2026-12-13)
       u_[l] = open ? uNew : 0.0f;
-      // (the plain softplus left kRound ln 2 = 0.0014 cm^2 per shut lane, 0.02
-      // over the cord, half the open peak: a steady leak that kept the flow at
-      // 50 % of its mean through the closed phase, a dark breathy source,
-      // 2026-11-02; shifted by its value at zero a shut lane passes nothing)
-      const float z = std::min(std::max(a, 0.0f), aRound) * kRoundInv;
-      const float sp = std::max(kRound * (z + fastLog1pUnit(fastExp(-z)) - kLn2), 0.0f);
-      float af = a > aRound || (plain && open) ? a : open ? sp : 0.0f;  // (Input::plain: the area as it is)
+      float af = heardArea(a, plain);
       // The heard channel closes no faster than kCloseMs (it opens at once):
       // the area lags, so the flow still answers the pressure instantly (a lag
       // on the flow itself ran away against the sealed tract of a b, 2026-11-01).
@@ -367,7 +373,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
       const float C2s = B * uOut_[l] + drive, C2 = std::fabs(C2s);
       const float uoMag = 2 * C2 / (B + std::sqrt(B2 + 4 * A2 * C2));
       const float uo = kRevFlow && C2s < 0 ? -uoMag : uoMag;
-      uOut_[l] = moving ? uo : uOut_[l];
+      uOut_[l] = moving && af > 0.0f ? uo : 0.0f;
     }
   } else {
     // Physics FSI / Schur glottal flow: area-dependent lane inertance (~1/a around mean 0.002 cm^2),
@@ -398,9 +404,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
       u_[l] = open ? uNew : 0.0f;
       prevBl_[l] = open ? Bl : 0.0f;
 
-      const float z = std::min(std::max(a, 0.0f), aRound) * kRoundInv;
-      const float sp = std::max(kRound * (z + fastLog1pUnit(fastExp(-z)) - kLn2), 0.0f);
-      float af = a > aRound || (plain && open) ? a : open ? sp : 0.0f;
+      float af = heardArea(a, plain);
       if (kCloseMs > 0) {
         const float h0 = aHeard_[l];
         af = af < h0 ? h0 + (af - h0) * closeMix : af;
@@ -416,7 +420,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
       const float C2s = bRhs2 * uOut_[l] + drive, C2 = std::fabs(C2s);
       const float uoMag = 2.0f * C2 / (bLhs2 + std::sqrt(bLhs2 * bLhs2 + 4.0f * A2 * C2));
       const float uo = kRevFlow && C2s < 0 ? -uoMag : uoMag;
-      uOut_[l] = moving ? uo : uOut_[l];
+      uOut_[l] = moving && af > 0.0f ? uo : 0.0f;
       prevBlOut_[l] = (moving && af > 0.0f) ? Bl2 : 0.0f;
     }
   }

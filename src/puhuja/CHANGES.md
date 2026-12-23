@@ -376,6 +376,24 @@ A change with no entry here is a mistake.
   ported onto puhuja's branch `from-pajupilli-2026-12-18` (worktree /home/jyrki/puhuja-from-pajupilli, from
   `99c9751`), uncommitted there; speech with them is cmp-identical to `99c9751` on five English sentences (three in
   the male voice, two in the female) and one Italian.
+- Brought up to date 2026-12-23 (the author: "integrate ~/puhuja changes"): upstream's main from `99c9751` to
+  `1aabb01` (github.com/jyrkialakuijala/puhuja): LINE_ALE off by default (9a94e21, the buzz in the pauses), the
+  knob search's 1270-1300 and STRING_CD 0.868 by ear (ab1a8a6, 8b86650, bfad8d4), piped prosody and pronunciation
+  reading (03c625f), a smooth glottal opening, the stop's closed-channel flow and the tract's filtering scaled with
+  the sample rate (4223921), stalled folds restarted after a pause (c7dd240), audible dental fricatives, vowel length
+  by final voicing and every voice source at the string's level (024d47f, `carrierGain_`), the female voice's
+  STRING_SHEAR 3.5 (a per-voice `VoiceKnob` now), taps, RED_FULL and the narrower F2/F3 of the male voice, the lip
+  seal and the breathy phrase end's fade (ede19e3), and the clearer final t and k, the weak fricative fill and the
+  hiss dip between sh and a dental (1aabb01). Files: english.cc, grid.cc, larynx.cc/.h, line.cc/.h, params.h,
+  puhuja.cc/.h, string.cc, tuned_defaults.h, each merged three ways (base 99c9751, then ede19e3 for 1aabb01). Two
+  conflicts, resolved by hand: in puhuja.cc the copy's sung vowel edges (setSungVowelEdges) and upstream's RED_FULL
+  stand one after the other before the vowel's shape demand (one moves the edges, the other the shape); in string.cc
+  upstream's per-voice STRING_SHEAR (the male 5.2 as before, the female 3.5). Not taken: main.cc (its default faint
+  room, `-dry`), the Makefile, tests and tools. Built, no warning in src/puhuja. Singer groups (lead_singer,
+  sing_line, singer_styles, singer_chest, singers_together, voice_oohs, singer_turn, finnic_singing, iberian_lyrics,
+  choir, choir_pad): all pass but finnic_singing's Finlandia vibrato (5.7 cents, asks > 12), the fragile check
+  noted above. Motivation as before: the author wants upstream's speech model under the singers. The singers'
+  practised tables predate it; not heard on a song.
 - Singing-only `LARYNX_SHEAR_MIN` floor (`0.62`, `src/puhuja/larynx.cc`, 2026-12-17): after upstream lowered
   `STRING_SHEAR` from `6.508` to `2.0` (`2.5` for singers via `PJ_SINGER_FOLD_SHEAR_X=1.25`), `LARYNX_SQ_SHEAR=0.35`
   multiplied forte-singing (`f`, `squeeze ~ 0.85..1.0`) shear down to `~0.88..1.02`, below `string.cc`'s `~1.0`

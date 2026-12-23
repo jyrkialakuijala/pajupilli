@@ -275,6 +275,8 @@ class FoldLarynx : public Larynx {
   float prevFlow_ = 0;     // glottal flow one sample ago
   bool female_ = false;    // the voice the folds were settled for (setFemale)
   void settle();
+  int stalledSamples_ = 0;
+  float onsetWedge_ = 0;  // fraction of the lower edge opening used to restart voicing
   float flowMean_ = 0, physVib_ = 0;  // flow mean and fluctuation (~10 ms)
   float foldAc_ = 0;       // the folds' radiated-sound envelope
   Biquad foldAcHp2_;       // the folds' sound above 250 Hz, for its envelope
@@ -300,6 +302,9 @@ class PulseLarynx : public Larynx {
   float pulsePhase() const override { return sPhase_; }
   const char* name() const override { return "drawn pulse on two-mass folds"; }
   std::vector<Param> controls() const override;
+  // The folds inside run the line tract, as they do for Carrier::Physical:
+  // without this the line was never stepped and shaped was silent there.
+  void attachLine(VocalTractLine* line) override { folds_.attachLine(line); }
 
  private:
   void pulseAtPitch(float f0);  // the segment ends and slopes for this cycle
@@ -320,9 +325,16 @@ class WaveLarynx : public Larynx {
   void step(const LarynxControl& c, LarynxOutput& out) override;
   const char* name() const override;
   std::vector<Param> controls() const override;
+  // With a line tract attached, step() also drives the tract at its substep
+  // rate with the waveform as a glottal flow (cm^3/s): the line's output is
+  // the only sound in that mode, and without the drive these carriers were
+  // silent there.
+  void attachLine(VocalTractLine* line) override { line_ = line; }
 
  private:
   Carrier kind_;
+  VocalTractLine* line_ = nullptr;
+  float fs_ = 48000;
   float tri_ = 0, kTriLeak_ = 0;  // triangle: integrated slope (glottal flow)
 };
 
